@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -25,6 +25,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { NO_VERB_EXTENSIONS } from '@/features/extensions'
+import { floorFor } from '@/test/edition-folders'
 
 const SRC = resolve(__dirname, '../..')
 
@@ -44,10 +45,6 @@ const NO_VERB: ReadonlyArray<{ dir: string; why: string }> = [
     why: 'a read-only adoption report over a date range',
   },
 
-  {
-    dir: 'features/agent-tools',
-    why: 'each tool row carries its own verbs (install, sign in, review a version)',
-  },
   {
     dir: 'features/api-playground',
     why: 'the verb IS the request the operator composes in the form',
@@ -69,21 +66,12 @@ const NO_VERB: ReadonlyArray<{ dir: string; why: string }> = [
     why: 'one policy document, edited in place',
   },
   {
-    dir: 'features/communications',
-    why: 'composing is a route of its own (/communications/new)',
-  },
-  {
     dir: 'features/compliance',
     why: 'seven regimes in one screen; a page verb could not say which',
   },
-  { dir: 'features/evals', why: 'an evaluation is launched from a suite row' },
   {
     dir: 'features/eventing',
     why: 'the subscriptions tab holds three sections; the verb stays with its card',
-  },
-  {
-    dir: 'features/executive',
-    why: 'a printed report; its controls are a range and an export',
   },
   {
     dir: 'features/finops',
@@ -94,12 +82,8 @@ const NO_VERB: ReadonlyArray<{ dir: string; why: string }> = [
     why: 'a live status read; the engine offers no create',
   },
   {
-    dir: 'features/home',
-    why: 'New session leads the start line under the title, with its status and the proof link, in a row held from the first paint',
-  },
-  {
     dir: 'features/identity',
-    why: 'four tabs of federated estate; every write is per row',
+    why: 'People declares its verb, Invite, from its tab (features/console/people-tab.tsx); the edition panels write per row',
   },
   {
     dir: 'features/inference-proxy',
@@ -108,6 +92,10 @@ const NO_VERB: ReadonlyArray<{ dir: string; why: string }> = [
   {
     dir: 'features/inventory',
     why: 'a discovered estate: rows come from the engine, never from here',
+  },
+  {
+    dir: 'features/killswitch',
+    why: 'both stops sit in the state block beside the state they change; a header verb would split them',
   },
   {
     dir: 'features/logs',
@@ -125,6 +113,10 @@ const NO_VERB: ReadonlyArray<{ dir: string; why: string }> = [
   {
     dir: 'features/platforms',
     why: 'a platform inventory the engine discovers',
+  },
+  {
+    dir: 'features/posture',
+    why: "the server's posture, computed by the engine; nothing to create",
   },
   {
     dir: 'features/posture-export',
@@ -178,14 +170,6 @@ const NO_VERB: ReadonlyArray<{ dir: string; why: string }> = [
   {
     dir: 'features/usage',
     why: "a read of each account's limits and today's use; each account row links to its details",
-  },
-  {
-    dir: 'features/work',
-    why: 'work items arrive from sessions; the console decides them per row',
-  },
-  {
-    dir: 'features/workspace-dashboard',
-    why: 'a dashboard over one workspace',
   },
 ]
 
@@ -252,8 +236,9 @@ describe('the page header owns the verb, the filter row owns the filters', () =>
     }
     // The floor: a parser that returns nothing passes the assertion above for free.
     // 15 filter rows measured 2026-09-18, after this pass emptied eleven of them; the
-    // recordings page took one with it when recording moved to Business.
-    expect(rows).toBeGreaterThanOrEqual(11)
+    // recordings page took one with it when recording moved to Business. The Community
+    // tree holds two (the kill switch and the identity inventory, measured 2026-11-19).
+    expect(rows).toBeGreaterThanOrEqual(floorFor(11, 2))
     expect(found).toEqual([])
   })
 
@@ -293,7 +278,7 @@ describe('the page header owns the verb, the filter row owns the filters', () =>
     ).toEqual([])
     // A screen that GAINED a verb must lose its row, or the list stops meaning anything.
     expect(stale).toEqual([])
-    expect(withHeader.size).toBeGreaterThanOrEqual(49)
+    expect(withHeader.size).toBeGreaterThanOrEqual(floorFor(49, 20))
   })
 
   it('every declared screen carries a reason', () => {

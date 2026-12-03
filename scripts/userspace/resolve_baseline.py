@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Protect the current published release, or an older release at a release cut."""
@@ -13,13 +13,14 @@ import urllib.error
 import urllib.request
 
 API = 'https://api.github.com/repos/olivaresai/olivares/'
-# The MAJOR.MINOR line restarts at 0.1: a fresh install with no upgrade from the retired
-# 26.x tags. scripts/release-finalize-stable.sh names the same first release.
-FIRST_RELEASE = '0.1'
+FIRST_RELEASE = '1.0.0'
 
 
 def version(tag):
-    match = re.fullmatch(r'([0-9]+)\.([0-9]+)', tag)
+    zero = re.fullmatch(r'0\.(0|[1-9][0-9]*)', tag)
+    if zero:
+        return (0, int(zero.group(1)), 0)
+    match = re.fullmatch(r'([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', tag)
     if not match:
         raise ValueError('not a stable version: ' + tag)
     return tuple(map(int, match.groups()))
@@ -31,7 +32,7 @@ def older_tags(tags: Iterable[str], candidate: str, include_current: bool = Fals
     for tag in tags:
         try:
             parsed = version(tag)
-            if parsed < ceiling or (include_current and parsed == ceiling):
+            if parsed >= version(FIRST_RELEASE) and (parsed < ceiling or (include_current and parsed == ceiling)):
                 valid.append((parsed, tag))
         except ValueError:
             continue
@@ -49,11 +50,26 @@ def published(release):
     return bool(release.get('published_at') and not release['draft'] and not release['prerelease'])
 
 
+class MissingPredecessor(ValueError):
+    """Only the first release can qualify without a published predecessor."""
+
+
 def resolve(candidate: str, release_cut: bool = False) -> dict | None:
-    version(candidate)  # Validate before reading any release metadata.
-    if candidate == FIRST_RELEASE and release_cut:
-        return None  # The first release has no predecessor: 26.x has no upgrade path.
-    tags = subprocess.run(['git', 'tag', '--list'], capture_output=True, text=True, timeout=30)
+    if version(candidate) < version(FIRST_RELEASE):
+        raise ValueError('candidate precedes the first release')
+    if candidate == FIRST_RELEASE:
+        if release_cut:
+            return None
+        try:
+            first = get('releases/tags/' + FIRST_RELEASE)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None
+            raise
+        if first.get('tag_name') != FIRST_RELEASE:
+            raise ValueError('release metadata does not match the first release')
+        return dict(first, selection='first public release verified') if published(first) else None
+    tags = subprocess.run(['git', 'tag', '--list', '[1-9]*'], capture_output=True, text=True, timeout=30)
     if tags.returncode == 0:
         available = tags.stdout.splitlines()
         if not release_cut:
@@ -78,8 +94,8 @@ def resolve(candidate: str, release_cut: bool = False) -> dict | None:
     by_tag = {r['tag_name']: r for r in releases}
     for tag in older_tags(by_tag, candidate, include_current=not release_cut):
         return dict(by_tag[tag], selection='public release API fallback')
-    if candidate == FIRST_RELEASE:
-        return None  # 0.1 is not published yet, so development has no release to protect.
+    if not any(re.fullmatch(r'([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', tag) for tag in by_tag):
+        raise MissingPredecessor('no prior release')
     raise ValueError('no eligible published baseline for version ' + candidate)
 
 
@@ -92,10 +108,14 @@ if __name__ == '__main__':
     try:
         release = resolve(args.candidate_version, release_cut=args.release_cut)
         if release is None:
-            print('userspace baseline: first release; no published baseline', file=sys.stderr)
+            print('no prior release', file=sys.stderr)
         else:
             print('userspace baseline: ' + release['tag_name'] + ' (' + release['selection'] + ')', file=sys.stderr)
         print(json.dumps(release))
+    except MissingPredecessor as error:
+        print(str(error), file=sys.stderr)
+        print('null')
+        sys.exit(2)
     except (OSError, ValueError, urllib.error.URLError) as error:
         print('baseline unavailable: ' + str(error), file=sys.stderr)
         sys.exit(2)

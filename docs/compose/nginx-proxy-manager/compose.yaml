@@ -1,0 +1,22 @@
+# Nginx Proxy Manager for an Olivares AI Server: the proxy on 80 and 443, its admin UI on loopback port 81 only.
+# Put this file in /var/lib/olivares-apps/nginx-proxy-manager (root-owned, mode 0700), then run: sudo docker compose up -d
+# Reach the admin UI through SSH forwarding, for example: ssh -L 8181:127.0.0.1:81 <admin>@<server>, then http://127.0.0.1:8181
+# Open 80 and 443 in the firewalld zone your clients arrive in: see docs/compose/README.md.
+name: olivares-nginx-proxy-manager
+services:
+  app:
+    image: docker.io/jc21/nginx-proxy-manager@sha256:4393e642e233e5efd5adeb7f10918d4aaea71c9ed875b94190273fc8e87f9594
+    container_name: olivares-nginx-proxy-manager
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:80:80/tcp"
+      - "0.0.0.0:443:443/tcp"
+      - "127.0.0.1:81:81/tcp"
+    volumes:
+      - ./data:/data:z
+      - ./letsencrypt:/etc/letsencrypt:z
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: olv-npm

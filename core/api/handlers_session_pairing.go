@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,7 +24,7 @@ func (s *Server) handleSessionPairing(w http.ResponseWriter, r *http.Request, mc
 	}
 	token, session, err := s.authr.CreateSessionPairing(r.Context(), mc.Principal, input.Name)
 	if errors.Is(err, auth.ErrPairingName) || errors.Is(err, auth.ErrPairingLimit) {
-		s.badRequest(w, r, err.Error())
+		s.badRequest(w, r, s.sentinelText(r, err, auth.ErrPairingName, auth.ErrPairingLimit))
 		return
 	}
 	if err != nil {

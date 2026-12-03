@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Test the OTLP seed generator without an engine. The optional live branch verifies
@@ -197,7 +197,7 @@ fi
 m0="$TRABAJO/m0.py"
 if ! mutate_file "$GUION" "$m0" \
 	'            ts = ancla_ns - r.randint(0, max(dias - 1, 0)) * dia' \
-	'            ts = time.time_ns() - r.randint(0, max(dias - 1, 0)) * dia  # MUTANTE: reloj vivo'; then
+	'            ts = time.time_ns() - r.randint(0, max(dias - 1, 0)) * dia  # MUTANT: live clock'; then
 	malo "could NOT construct mutant 0 (live clock): its anchor is absent from the subject"
 elif python3 - "$m0" <<'PY2'
 import importlib.util, json, sys, time
@@ -322,7 +322,7 @@ fi
 mkdir -p "$TRABAJO/libnula"
 if ! mutate_file "$RAIZ/scripts/lib/redaccion.py" "$TRABAJO/libnula/redaccion.py" \
 	'        fuera = str(texto)' \
-	'        return str(texto)  # MUTANTE: la frontera no redacta nada
+	'        return str(texto)  # MUTANT: the boundary redacts nothing
         fuera = str(texto)'; then
 	malo "could NOT construct the null-boundary mutant: its anchor is absent from redaccion.py"
 elif ! OLIVARES_LIB_DIR="$TRABAJO/libnula" cred_arbitraria "$GUION" >/dev/null 2>&1; then
@@ -503,7 +503,7 @@ fi
 mkdir -p "$TRABAJO/lib-pelada" "$TRABAJO/lib-posicional"
 if mutate_file "$RAIZ/scripts/lib/redaccion.py" "$TRABAJO/lib-pelada/redaccion.py" \
 	'        if "://" not in url and "//" not in url and len(url) >= 8:' \
-	'        if False:  # MUTANTE: la credencial pelada ya no se recuerda'; then
+	'        if False:  # MUTANT: the bare credential is no longer remembered'; then
 	if ! OLIVARES_LIB_DIR="$TRABAJO/lib-pelada" cred_arbitraria "$GUION" >/dev/null 2>&1; then
 		paso "the mutant forgetting the BARE credential LEAKS: case 3-sexies detects it"
 	else
@@ -515,7 +515,7 @@ fi
 
 if mutate_file "$RAIZ/scripts/lib/redaccion.py" "$TRABAJO/lib-posicional/redaccion.py" \
 	'        fuera = _RX_USERINFO.sub("//<oculto>@", fuera)' \
-	'        pass  # MUTANTE: el texto ajeno ya no se tapa por posicion'; then
+	'        pass  # MUTANT: foreign text is no longer masked by position'; then
 	if ! OLIVARES_LIB_DIR="$TRABAJO/lib-posicional" cuerpo_400_aislado "$GUION" >/dev/null 2>&1; then
 		paso "the mutant removing POSITIONAL redaction LEAKS through the 400 body"
 	else
@@ -662,7 +662,7 @@ fi
 m2="$TRABAJO/m2.py"
 if ! mutate_file "$GUION" "$TRABAJO/m2-paso1.py" \
 	'    if "sessions" not in tot:' \
-	'    if False:  # MUTANTE: ausente vuelve a ser cero'; then
+	'    if False:  # MUTANT: absent becomes zero again'; then
 	malo "could NOT construct mutant 2 (step 1): its anchor is absent from the subject"
 elif ! mutate_file "$TRABAJO/m2-paso1.py" "$m2" \
 	'    return tot["sessions"]' \
@@ -670,7 +670,7 @@ elif ! mutate_file "$TRABAJO/m2-paso1.py" "$m2" \
 	malo "could NOT construct mutant 2 (step 2): the completing .get replacement was not applied"
 else
 	# Evaluate only after both substitutions produce the mutant file.
-	salida_m2="$(python3 - "$m2" <<'PY' 2>&1
+	output_m2="$(python3 - "$m2" <<'PY' 2>&1
 import importlib.util, sys
 s = importlib.util.spec_from_file_location("a", sys.argv[1])
 m = importlib.util.module_from_spec(s)
@@ -684,7 +684,7 @@ PY
 )"
 	r=$?
 	# A traceback is a crash, not evidence of the expected defect.
-	if command grep -q 'Traceback' <<<"$salida_m2"; then
+	if command grep -q 'Traceback' <<<"$output_m2"; then
 		malo "mutant 2 died with an EXCEPTION rather than the defect: does not establish case 8"
 	elif [ "$r" = "1" ]; then
 		paso 'the mutant restoring the defaulting get DIES: case 8 covers something'
@@ -708,7 +708,7 @@ fi
 cat > "$TRABAJO/doble.py" <<'PY2'
 import http.server, json, os, subprocess, sys, threading
 
-AJENO, AJENO_N = "equipo-ajeno-de-otro-carril", 99
+AJENO, AJENO_N = "team-of-another-lane", 99
 vistas = {}          # equipo -> set de session.id
 
 
@@ -745,8 +745,8 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
 
     def do_GET(self):
-        # ⛔ EL AJENO VA EL PRIMERO A PROPOSITO: sin el filtro por equipo, el control se queda con
-        #    esta fila y su guarda tiene que dispararse.
+        # ⛔ THE FOREIGN ONE GOES FIRST ON PURPOSE: without the team filter, the control keeps
+        #    this row and its guard has to fire.
         eq = [{"team": AJENO, "totals": {"sessions": AJENO_N}}]
         eq += [{"team": k, "totals": {"sessions": len(v)}} for k, v in sorted(vistas.items()) if k]
         cuerpo = json.dumps({"teams": eq}).encode()
@@ -794,7 +794,7 @@ fi
 mT="$TRABAJO/mT.py"
 if ! mutate_file "$GUION" "$mT" \
 	'            if (t.get("team") or "") == marca:' \
-	'            if True:  # MUTANTE: se pierde el filtro por equipo'; then
+	'            if True:  # MUTANT: the team filter is lost'; then
 	malo "could NOT construct the team-filter mutant: its anchor is absent from the subject"
 fi
 r="$(SLA=8 python3 "$TRABAJO/doble.py" "$mT" >"$OUTPUT" 2>&1; printf '%s' "$?")"
@@ -903,7 +903,7 @@ else
 		'        t = 0
         for _ in range(presupuesto):' \
 		'        t = 0
-        return mias(), 0  # MUTANTE: no espera a VER movimiento
+        return mias(), 0  # MUTANT: it does not wait to SEE movement
         for _ in range(presupuesto):'; then
 		malo "could NOT construct the movement-wait mutant: its anchor is absent from the subject"
 	elif [ -s "$TRABAJO/mMov.py" ] && ! cmp -s "$GUION" "$TRABAJO/mMov.py"; then
@@ -919,7 +919,7 @@ else
 
 	if mutate_file "$GUION" "$TRABAJO/mSuelo.py" \
 		'            if v is not None and n == v and t >= minimo:' \
-		'            if v is not None and n == v:  # MUTANTE: el suelo de espera ya no manda'; then
+		'            if v is not None and n == v:  # MUTANT: the wait floor no longer rules'; then
 		r="$(RETRASO=3 SLA=8 python3 "$TRABAJO/doble-dup.py" "$TRABAJO/mSuelo.py" >"$OUTPUT" 2>&1; printf '%s' "$?")"
 		if [ "$r" = "0" ] && casa 'second run does not'; then
 			paso "without the minimum wait, the control accepts idempotence for a DUPLICATING store: false success has a mutant"
@@ -961,7 +961,7 @@ fi
 # Removing the deadline guard must permit the unsupported verdict.
 if mutate_file "$GUION" "$TRABAJO/mSla.py" \
 	'    if sla <= 0:' \
-	'    if False:  # MUTANTE: vuelve a declarar idempotencia sin SLA declarado'; then
+	'    if False:  # MUTANT: it declares idempotence again without a declared SLA'; then
 	r="$(RETRASO=3 python3 "$TRABAJO/doble-lento.py" "$TRABAJO/mSla.py" >"$OUTPUT" 2>&1; printf '%s' "$?")"
 	if [ "$r" = "0" ]; then
 		paso "without the SLA guard, the control returns 0 again: case 6-sexies establishes that guard"
@@ -1008,7 +1008,7 @@ else
 	# Ignoring the second HTTP status must expose the false success.
 	if mutate_file "$GUION" "$TRABAJO/mCod.py" \
 		'    if not (200 <= cod2 < 300):' \
-		'    if False:  # MUTANTE: el codigo de la 2.a entrega deja de mirarse'; then
+		'    if False:  # MUTANT: the code of the 2nd delivery is no longer looked at'; then
 		r="$(SLA=8 python3 "$TRABAJO/doble-rechaza2.py" "$TRABAJO/mCod.py" >"$OUTPUT" 2>&1; printf '%s' "$?")"
 		if [ "$r" = "0" ]; then
 			paso "without checking the second-delivery status, rejection is treated as idempotence again: the case detects it"
@@ -1058,7 +1058,7 @@ if [ ! -s "$ARBOL_MUT/scripts/seed-adoption-otlp.py" ] || [ ! -s "$ARBOL_MUT/scr
 	malo "CANNOT INSPECT: could not copy the tree for the library mutant"
 elif ! mutate_file "$RAIZ/scripts/lib/redaccion.py" "$ARBOL_MUT/scripts/lib/redaccion.py" \
 	'        fuera = _RX_BEARER.sub(lambda m: m.group(1) + " <oculto>", fuera)' \
-	'        pass  # MUTANTE: el `Bearer` suelto deja de taparse'; then
+	'        pass  # MUTANT: a loose `Bearer` is no longer masked'; then
 	malo "CANNOT INSPECT: could not construct the bare \`Bearer\` mutant"
 else
 	IFS='|' read -r rcm fugasm bytesm <<<"$(corre_sujeto "$ARBOL_MUT")"
@@ -1078,7 +1078,7 @@ import http.server, json, os, subprocess, sys, threading
 
 POR_EQUIPO = 8
 MIOS = ["platform", "billing", "growth", "sre", "data", "mobile"]
-AJENO = "equipo-de-otro-carril"
+AJENO = "team-of-another-lane"
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -1143,7 +1143,7 @@ else
 	# Removing the seeded-team filter must make the unrelated row fail the result.
 	if mutate_file "$GUION" "$TRABAJO/mAjeno.py" \
 		'              if t.get("team") in mios and sesiones_de_fila(t) < a.por_equipo]' \
-		'              if sesiones_de_fila(t) < a.por_equipo]  # MUTANTE: sobre TODO el tenant'; then
+		'              if sesiones_de_fila(t) < a.por_equipo]  # MUTANT: over the WHOLE tenant'; then
 		r="$(python3 "$TRABAJO/doble-ajeno.py" "$TRABAJO/mAjeno.py" >"$OUTPUT" 2>&1; printf '%s' "$?")"
 		if [ "$r" = "1" ]; then
 			paso "measuring the whole tenant lets the unrelated row fail the seeded set (rc 1): the case establishes it"
@@ -1172,7 +1172,11 @@ print("MISSING", " ".join(sorted(motor - mias)) or "-")
 print("SOBRAN", " ".join(sorted(mias - motor)) or "-")
 PY
 )"
-if command grep -q '^NOPUDE' <<<"$output"; then
+if [ ! -d "$RAIZ/modules/claudeadoption" ]; then
+	# The Community export withholds Claude adoption: this tree has no
+	# engine contract to compare with. Where the module is, an unread contract fails.
+	printf 'skip the engine OTLP contract: this tree does not carry modules/claudeadoption\n'
+elif command grep -q '^NOPUDE' <<<"$output"; then
 	malo "could not read the engine contract: $output"
 elif ! command grep -q '^MISSING -$' <<<"$output"; then
 	malo "the seeded set does NOT cover the engine OTLP contract: $(command grep '^MISSING' <<<"$output")"
@@ -1323,7 +1327,7 @@ viejo = (
     '    return tot["sessions"]\n'
 )
 assert src.count(viejo) == 1, f"row anchor: {src.count(viejo)} matches"
-nuevo = '    return tot.get("sessions") or 0  # MUTANTE: ausente vuelve a caer a cero\n'
+nuevo = '    return tot.get("sessions") or 0  # MUTANT: absent falls back to zero again\n'
 open(sys.argv[2], "w").write(src.replace(viejo, nuevo, 1))
 PYM
 	if [ ! -s "$TRABAJO/mFila.py" ]; then
@@ -1354,7 +1358,7 @@ viejo = (
 )
 assert src.count(viejo) == 1, f"decoy anchor: {src.count(viejo)} matches"
 nuevo = (
-    '    if False:  # SENUELO: la guarda se va y la funcion cae en KeyError\n'
+    '    if False:  # DECOY: the guard goes away and the function falls into a KeyError\n'
     '        raise SystemExit(salir(RC_UNAVAILABLE,\n'
     '                               f"{ruta}: team row {t.get(\'team\')!r} contains `totals` WITHOUT "\n'
 )
@@ -1372,6 +1376,57 @@ else
 		paso "a CRASHING mutant is rejected as a valid mutant failure: the KeyError decoy demonstrates it"
 	fi
 fi
+
+# An engine that places adoption above its edition answers 403 edition_required. On a build that
+# says it is Community that is «not in this edition»: one line and rc 0, never «could not look» and never
+# a retry loop. A build that says it is a paid edition serves adoption, so the same refusal is a failure.
+adopcion_refusada() { # $1 = the edition the engine names; leaves the output in $OUTPUT, prints the rc
+	rm -f "$TRABAJO/edicion.port"
+	python3 - "$TRABAJO/edicion.port" "$1" <<'PYED' &
+import http.server, json, sys, threading
+edition = sys.argv[2]
+class H(http.server.BaseHTTPRequestHandler):
+    def answer(self, code, value):
+        body = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        if self.path.split("?")[0] == "/v1/server-info":
+            return self.answer(200, {"edition": edition})
+        self.answer(403, {"error": {"code": "edition_required", "edition": "business", "capability": "claudeadoption",
+                                    "message": "Adoption is part of Olivares AI Business."}})
+    def log_message(self, *a):
+        pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(srv.server_port))
+threading.Timer(40, srv.shutdown).start()
+srv.serve_forever()
+PYED
+	local pid=$! rc
+	for _ in $(seq 1 50); do [ -s "$TRABAJO/edicion.port" ] && break; sleep 0.1; done
+	rc="$(rc_de "$GUION" "http://127.0.0.1:$(cat "$TRABAJO/edicion.port" 2>/dev/null)" synthetic-edition-token tenant-x \
+		--otlp http://127.0.0.1:9/v1/metrics)"
+	kill "$pid" 2>/dev/null
+	wait "$pid" 2>/dev/null
+	printf '%s' "$rc"
+}
+ed_rc="$(adopcion_refusada community)"
+if [ "$ed_rc" = 0 ] && casa 'skipped, not in this edition \(Adoption is part of Olivares AI Business\.\)' && ! casa 'COULD NOT LOOK'; then
+	paso "Community: an edition refusal of the adoption summary is one skipped line and rc 0"
+else
+	malo "Community: an edition refusal of the adoption summary gave rc $ed_rc: $(head -c 300 "$OUTPUT")"
+fi
+for paga in business enterprise; do
+	ed_rc="$(adopcion_refusada "$paga")"
+	if [ "$ed_rc" != 0 ] && ! casa 'skipped, not in this edition'; then
+		paso "$paga: an edition refusal of the adoption summary fails the run (rc $ed_rc)"
+	else
+		malo "$paga: an edition refusal of the adoption summary was skipped or accepted (rc $ed_rc)"
+	fi
+done
 
 printf '\ntest-seed-adoption-otlp: %d passed, %d failed\n' "$ok" "$fail"
 [ "$fail" -eq 0 ] || exit 1

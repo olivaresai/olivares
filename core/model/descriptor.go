@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -156,6 +156,42 @@ type WorkspaceLineageSpec struct {
 	Unset WorkspaceUnsetSemantics
 }
 
+// OwnerLineageEncoding says how an owner column spells the person who owns a row.
+type OwnerLineageEncoding string
+
+const (
+	// OwnerLineageUserID means the column holds the owner's bare account id
+	// (model.User.ID).
+	OwnerLineageUserID OwnerLineageEncoding = "user_id"
+	// OwnerLineageUserActor means the column holds the owner's audit-actor form
+	// "user:<account id>" (auth.Principal.Actor of a person).
+	OwnerLineageUserActor OwnerLineageEncoding = "user_actor"
+)
+
+// OwnerLineageSpec DECLARES the column naming the one person a row belongs to,
+// for an entity that has no workspace lineage because it is a person's own data
+// (their saved views, their own tool account, the requests of the sessions they
+// launched). A workspace-confined Scope admits such an entity OWN-ROWS-ONLY: List
+// and Get see only the rows whose owner is the confined caller, and a write must
+// name the caller as owner. It is never inferred from a column name, exactly like
+// WorkspaceLineageSpec, and an entity declaring neither stays refused to a
+// confined caller. An entity declares at most one of the two: a row that has a
+// workspace is confined by it.
+type OwnerLineageSpec struct {
+	// Column is the entity column carrying the owner. Empty means none declared.
+	Column string
+	// Encoding says how the column spells the owner.
+	Encoding OwnerLineageEncoding
+}
+
+// Declared reports whether the entity declares an owner lineage.
+func (s OwnerLineageSpec) Declared() bool { return s.Column != "" }
+
+// ValidEncoding reports whether e is a known owner encoding.
+func (e OwnerLineageEncoding) ValidEncoding() bool {
+	return e == OwnerLineageUserID || e == OwnerLineageUserActor
+}
+
 // AuthorizationLeaseFenceSpec declares the exact row fields needed by the
 // payload-free authority locker to pin and OCC-touch a leased authorization
 // fact. The store compares a server-observed subject, fence and deadline and
@@ -210,6 +246,13 @@ type IndexSpec struct {
 // engine-specific type and never declares a base column: isolation is not
 // something a descriptor can opt out of.
 type EntityDescriptor struct {
+	// Preservation identifies material whose prior value must be evaluated by
+	// the registered disposition authority before a destructive mutation.
+	Preservation PreservationRole
+	// PreservesMaterialOnUpdate recognizes updates that leave a material
+	// projection and its ownership intact. Nil treats every update as a
+	// potential replacement. The store always evaluates deletion.
+	PreservesMaterialOnUpdate func(old, next Record) bool `json:"-"`
 	// Kind is the unique, namespaced entity kind.
 	Kind Kind
 	// Table is the physical table name. For module entities it must be
@@ -257,6 +300,10 @@ type EntityDescriptor struct {
 	// declared": the entity stays fully usable for the engine and for a
 	// tenant-wide principal, and is refused to a workspace-confined one.
 	WorkspaceLineage WorkspaceLineageSpec
+	// OwnerLineage declares the column naming the person a row belongs to, for an
+	// entity with no workspace lineage (OwnerLineageSpec). Zero means none: the
+	// entity stays refused to a workspace-confined principal.
+	OwnerLineage OwnerLineageSpec
 	// Internal marks bookkeeping rows a module keeps for itself (a guard's
 	// counter, epoch or replay token), not objects a user created. The rows are
 	// stored and confined like any other kind; only the workspace contents read
@@ -269,6 +316,12 @@ type EntityDescriptor struct {
 	// make Scope.Ext writable or readable under confinement; only the store's
 	// rows-only inherited reader may use this one-level relationship.
 	WorkspaceInheritedRead WorkspaceInheritedReadSpec
+	// WorkspaceInheritedAppend opts a WorkspaceInheritedRead child in to the store's one
+	// inherited writer (store.AppendInheritedExtension): a confined Scope may insert a row of
+	// it under a parent row it reads inside its department, the child's parent key taken from
+	// that row. Insert only: Scope.Ext stays closed, so no update or delete is reachable. It is
+	// named per entity, never implied by WorkspaceInheritedRead (a session's log).
+	WorkspaceInheritedAppend bool
 	// WorkspaceConfinedReadOnly opts an entity with a declared WorkspaceLineage
 	// into READ-ONLY exposure through a workspace-confined Scope.Ext: filtered
 	// Get/List (and DistinctProjector when the raw repository has it), while
@@ -381,3 +434,11 @@ type Codec[T any] struct {
 	// row record.
 	Decode func(BaseFields, Record) (T, error)
 }
+
+type PreservationRole uint8
+
+const (
+	PreservationOrdinary PreservationRole = iota
+	PreservationMaterial
+	PreservationAuthority
+)

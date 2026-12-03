@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,6 +18,10 @@ import (
 
 // seedRunRows creates run rows through the repository the runtime uses; a list or
 // pin read needs no supervised process.
+
+// Every caller in these tests is a tenant administrator: the runs and observed rows
+// they pin were launched by nobody, and other people's runs and observed rows are an
+// administrator's read (ownRunsFilter). Pins stay each caller's own.
 func seedRunRows(t *testing.T, st store.Store, tenant model.TenantID, state string, refs ...string) {
 	t.Helper()
 	ctx := context.Background()
@@ -83,8 +87,8 @@ func TestRunPinIsTheCallersOwn(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-own")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
-	colleague := h.viewerToken(admin, tenant, "w@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
+	colleague := h.userToken(admin, tenant, "w@pins.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateRunning, "run-1", "run-2")
 
 	r := h.do("POST", "/v1/m/sessions/runs/run-1/pin", viewer, tenantHdr(tenant))
@@ -152,7 +156,7 @@ func TestRunPinCeilingDropsTheOldest(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-cap")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
 	refs := make([]string, maxRunPins+1)
 	for i := range refs {
 		refs[i] = "run-" + string(rune('a'+i))
@@ -194,7 +198,7 @@ func TestRunPinRefusals(t *testing.T) {
 	admin := h.adminLogin()
 	tenantA := h.createOrg(admin, "pins-a")
 	tenantB := h.createOrg(admin, "pins-b")
-	viewer := h.viewerToken(admin, tenantA, "v@pins.io")
+	viewer := h.userToken(admin, tenantA, "v@pins.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenantA, stateRunning, "run-1")
 
 	if r := h.do("POST", "/v1/m/sessions/runs/nope/pin", viewer, tenantHdr(tenantA)); r.code != http.StatusNotFound {
@@ -223,7 +227,7 @@ func TestRunPinLeavesWhenTheSessionIsReleasedOrDeleted(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-life")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateStopped, "run-old")
 
 	if r := h.do("POST", "/v1/m/sessions/runs/run-old/pin", viewer, tenantHdr(tenant)); r.code != http.StatusOK {
@@ -263,7 +267,7 @@ func TestRunPinReadRefusesAReleasedRunWhoseRowWasLeftBehind(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-left")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateStopped, "run-left")
 	if r := h.do("POST", "/v1/m/sessions/runs/run-left/pin", viewer, tenantHdr(tenant)); r.code != http.StatusOK {
 		t.Fatalf("pin = %d %s", r.code, r.raw)
@@ -307,7 +311,7 @@ func TestRunPinRefusesAReleasedRun(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-released")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateCleaned, "run-gone")
 
 	r := h.do("POST", "/v1/m/sessions/runs/run-gone/pin", viewer, tenantHdr(tenant))
@@ -330,7 +334,7 @@ func TestRunPinAtTheCeilingDropsLeftoverRowsBeforeALivePin(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-heal")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
 	refs := make([]string, maxRunPins+1)
 	for i := range refs {
 		refs[i] = "run-" + string(rune('a'+i))
@@ -366,8 +370,8 @@ func TestRunPinReachesTheCallerPastTheListWindow(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-window")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
-	colleague := h.viewerToken(admin, tenant, "c@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
+	colleague := h.userToken(admin, tenant, "c@pins.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateRunning, "run-oldest", "run-middle", "run-newest")
 	if r := h.do("POST", "/v1/m/sessions/runs/run-oldest/pin", viewer, tenantHdr(tenant)); r.code != http.StatusOK {
 		t.Fatalf("pin = %d %s", r.code, r.raw)
@@ -397,7 +401,7 @@ func TestRunPinDoesNotChangeACursorTraversal(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-cursor")
-	viewer := h.viewerToken(admin, tenant, "v@pins-cursor.io")
+	viewer := h.userToken(admin, tenant, "v@pins-cursor.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateRunning, "run-a", "run-b", "run-c")
 	if r := h.do("POST", "/v1/m/sessions/runs/run-c/pin", viewer, tenantHdr(tenant)); r.code != http.StatusOK {
 		t.Fatalf("pin = %d %s", r.code, r.raw)
@@ -446,7 +450,7 @@ func TestRunPinStaysOutOfNarrowedLists(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-narrowed")
-	viewer := h.viewerToken(admin, tenant, "v@pins-narrowed.io")
+	viewer := h.userToken(admin, tenant, "v@pins-narrowed.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateRunning, "run-running")
 	seedRunRows(t, h.st, tenant, stateStopped, "run-stopped-old", "run-stopped-new")
 	seedProfileRunRows(t, h.st, tenant, "ppf_pins-a", "run-acct-a", "run-acct-a2")
@@ -550,8 +554,8 @@ func TestRunPinReleaseAndDeleteDropEveryPersonsPin(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-everyone")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
-	colleague := h.viewerToken(admin, tenant, "c@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
+	colleague := h.userToken(admin, tenant, "c@pins.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateStopped, "run-rel", "run-del")
 	for _, ref := range []string{"run-rel", "run-del"} {
 		for _, who := range []string{viewer, colleague} {
@@ -615,7 +619,8 @@ func TestRunPinWorksForAWorkspaceConfinedMember(t *testing.T) {
 	workspaceB := workAPICreateWorkspace(t, h, tenant, "pins-b")
 	seedRunIn(t, h.st, tenant, "run-a", workspaceA)
 	seedRunIn(t, h.st, tenant, "run-b", workspaceB)
-	confined := workAPIRoleTokenIn(t, h, admin, tenant, auth.RoleViewer, "confined@pins.io", workspaceA)
+	// The seeded runs have no launcher: an administrator's read, here confined to A.
+	confined := workAPIRoleTokenIn(t, h, admin, tenant, auth.RoleAdmin, "confined@pins.io", workspaceA)
 
 	r := h.do("GET", "/v1/m/sessions/runs", confined, tenantHdr(tenant))
 	if r.code != http.StatusOK {
@@ -687,8 +692,8 @@ func TestObservedSessionPinSharesTheRunPinsOrderAndCeiling(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "pins-observed")
-	viewer := h.viewerToken(admin, tenant, "v@pins.io")
-	colleague := h.viewerToken(admin, tenant, "w@pins.io")
+	viewer := h.userToken(admin, tenant, "v@pins.io", auth.RoleAdmin)
+	colleague := h.userToken(admin, tenant, "w@pins.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateRunning, "run-1")
 	obs := seedLiveRow(t, h.st, tenant, "obs-a", "")
 	other := seedLiveRow(t, h.st, tenant, "obs-b", "")

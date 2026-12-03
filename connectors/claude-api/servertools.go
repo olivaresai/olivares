@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // This file models the 2026 Anthropic-hosted SERVER tools on the request side and

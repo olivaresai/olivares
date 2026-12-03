@@ -1,23 +1,26 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Governed Git publication (modules/gitpublish): the approved publication targets, each
 // target's binding and intents, and the governed requests — push, pull request, merge — with
 // what each answer means. See DESIGN-NOTE.md in the assignment's evidence directory.
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { GitBranchPlus, Plus, RefreshCcw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AsyncSection, IntelPage, SectionCard } from '@/features/_intel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useAuth } from '@/lib/auth/context'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { governanceKeys } from '@/features/governance/api'
 import { gitpublishApi, gitpublishKeys } from './api'
 import { IntentSheet } from './intent-sheet'
 import { actionAuthority } from './model'
+import { Publications } from './publications'
 import { TargetFormDialog } from './target-form'
 import { TargetSheet } from './target-sheet'
 import './i18n'
@@ -29,6 +32,23 @@ export function GitPublicationView() {
   const [targetId, setTargetId] = useState<string | null>(null)
   const [intentId, setIntentId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const client = useQueryClient()
+  const [refreshing, setRefreshing] = useState(false)
+  const refresh = async () => {
+    setRefreshing(true)
+    try {
+      await Promise.all([
+        client.invalidateQueries({
+          queryKey: gitpublishKeys.all(activeTenant),
+        }),
+        client.invalidateQueries({
+          queryKey: governanceKeys.approvals(activeTenant),
+        }),
+      ])
+    } finally {
+      setRefreshing(false)
+    }
+  }
   const targets = useQuery({
     queryKey: gitpublishKeys.targets(activeTenant),
     queryFn: () => gitpublishApi.targets(),
@@ -44,18 +64,30 @@ export function GitPublicationView() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => void targets.refetch()}
+          disabled={refreshing}
+          onClick={() => void refresh()}
         >
           <RefreshCcw className="size-4" aria-hidden="true" />
           {t('actions.refresh')}
         </Button>
       }
       primaryAction={
-        isAdmin && activeWorkspace ? (
-          <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
-            <Plus className="size-4" aria-hidden="true" />
-            {t('actions.newTarget')}
-          </Button>
+        isAdmin ? (
+          // A target belongs to one workspace: without one chosen, the button says where
+          // to choose it instead of not being there.
+          <DisabledReason
+            disabled={!activeWorkspace}
+            reason={t('actions.newTargetNeedsWorkspace')}
+          >
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setCreating(true)}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              {t('actions.newTarget')}
+            </Button>
+          </DisabledReason>
         ) : undefined
       }
     >
@@ -144,6 +176,9 @@ export function GitPublicationView() {
           }
         </AsyncSection>
       </SectionCard>
+      {targets.data?.items.length ? (
+        <Publications targets={targets.data.items} />
+      ) : null}
 
       {targetId ? (
         <TargetSheet

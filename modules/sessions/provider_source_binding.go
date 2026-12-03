@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,8 +28,8 @@ import (
 // the same name is another ID and inherits nothing.
 
 const (
-	providerBindingKind  model.Kind = "sessions.provider_source_binding"
-	providerBindingTable            = "sessions_provider_source_binding"
+	providerBindingKind  = model.Kind("sessions.provider_source_binding")
+	providerBindingTable = "sessions_provider_source_binding"
 )
 
 // sessions.provider_source_binding columns.

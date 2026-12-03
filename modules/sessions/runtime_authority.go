@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,20 +8,21 @@ import (
 	"context"
 	"errors"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
 
 // The EFFECT-BOUNDARY authority check.
 //
-// ⛔ WHY THIS EXISTS, measured and not theorised. An independent review drove a
+// ⛔ WHY THIS EXISTS, measured and not theorized. An independent review drove a
 // real child through the real store and proved that after a successor took the
 // durable Claim (fence 1 → 2), the superseded launch could still write a turn,
 // interrupt one, end the process, and answer a provider approval with a GRANT.
 // Every one of those crossed the process boundary. The reason was the same in all
 // four: the checks that existed were about the RUN — its state, its live handle,
 // its launch generation on a row read moments earlier — and none of them put the
-// CLAIM row in the write set of the same transaction that authorised the effect.
+// CLAIM row in the write set of the same transaction that authorized the effect.
 //
 // A read of the current fence is not a check. Comparing the live fence against a
 // fresh read of the live fence compares a value with itself (claim.go says so at
@@ -56,7 +57,7 @@ import (
 // effect afterwards.
 func (m *Module) assertRunAuthority(ctx context.Context, lr *liveRun) error {
 	if lr == nil {
-		return conflictErr("no supervised launch to authorise")
+		return conflictErr("no supervised launch to authorize")
 	}
 	if current, ok := m.rt.getLive(lr.tenant, lr.runRef); !ok || current != lr {
 		// Cheap and first: a handle that is no longer the registered one cannot be
@@ -64,19 +65,32 @@ func (m *Module) assertRunAuthority(ctx context.Context, lr *liveRun) error {
 		// tell us about its successor.
 		return conflictErr("this launch is no longer the runtime's registered owner of the session")
 	}
-	return m.authorizedMutate(ctx, lr.tenant, lr.claim, func(sc store.Scope) error {
+	// A request of a person confined to a department on their own session (a stop, an
+	// interrupt) re-reads the profile the process was launched under in the transaction
+	// below, by its row id: the one Get of its kind their Scope answers there
+	// (api.WithAdmittedRow). The id is looked up with the engine's authority; a
+	// profile that is gone is refused below. Every other caller reads as before.
+	txCtx, row := ctx, model.ID("")
+	if caller, ok := api.RequestPrincipal(ctx); ok && lr.profile != nil && lr.profile.ProfileID != "" {
+		if _, confined := caller.ConfinedWorkspaceIn(lr.tenant); confined {
+			if prof, err := m.GetProfile(launchConfig(ctx), lr.tenant, lr.profile.ProfileID); err == nil {
+				txCtx, row = api.WithAdmittedRow(ctx, providerProfileKind, prof.ID), prof.ID
+			}
+		}
+	}
+	return m.authorizedMutate(txCtx, lr.tenant, lr.claim, func(sc store.Scope) error {
 		repo, err := sc.Ext(runKind)
 		if err != nil {
 			return err
 		}
-		rec, err := findRunRec(ctx, repo, lr.runRef)
+		rec, err := findRunRec(txCtx, repo, lr.runRef)
 		if err != nil {
 			return err
 		}
 		if err := assertLaunchOwnsRow(lr, rec); err != nil {
 			return err
 		}
-		return assertCurrentProfileHolds(ctx, sc, rec)
+		return assertCurrentProfileHoldsAt(txCtx, sc, rec, row)
 	})
 }
 
@@ -106,7 +120,7 @@ func (m *Module) assertRunAuthority(ctx context.Context, lr *liveRun) error {
 // the authority transaction commits, so no database lock is held across provider
 // I/O.
 //
-// ⛔ AND IT CHECKS EXACTLY ONE STATE. The neighbouring lifecycle facts are
+// ⛔ AND IT CHECKS EXACTLY ONE STATE. The neighboring lifecycle facts are
 // deliberately NOT revocation directions, and turning them into ones would be a
 // silent product change rather than a fix:
 //
@@ -114,7 +128,7 @@ func (m *Module) assertRunAuthority(ctx context.Context, lr *liveRun) error {
 //     (provider_profile.go). An operator disabling a profile is closing a door,
 //     not killing what is already through it.
 //   - the display name and `auth_source` are re-decided for the NEXT launch; the
-//     running child keeps the source its own launch was authorised under.
+//     running child keeps the source its own launch was authorized under.
 //   - driver, environment, config home and user home are immutable identity, so
 //     they cannot move under a live run at all.
 //
@@ -123,13 +137,26 @@ func (m *Module) assertRunAuthority(ctx context.Context, lr *liveRun) error {
 // assertRunAuthority, so reaping a child whose profile was retired still works.
 // Revoking the holder and stranding the process would be the worst of both.
 func assertCurrentProfileHolds(ctx context.Context, sc store.Scope, rec model.Record) error {
+	return assertCurrentProfileHoldsAt(ctx, sc, rec, "")
+}
+
+// assertCurrentProfileHoldsAt is assertCurrentProfileHolds reading the run's profile by its
+// row id when one is given (the one Get a confined Scope answers for it, api.WithAdmittedRow);
+// the row must still be the run's profile.
+func assertCurrentProfileHoldsAt(ctx context.Context, sc store.Scope, rec model.Record, row model.ID) error {
 	ref := rec.String(colRunProfileID)
 	if ref == "" {
 		// A legacy/unprofiled run answers to no profile. Refusing here would revoke
 		// every historical Claude run in the estate.
 		return nil
 	}
-	prof, err := findProfileRec(ctx, sc, ref)
+	var prof model.Record
+	var err error
+	if row.IsZero() {
+		prof, err = findProfileRec(ctx, sc, ref)
+	} else if prof, err = profileRecByID(ctx, sc, row); err == nil && prof.String(colPPRef) != ref {
+		err = ErrProfileNotFound
+	}
 	if err != nil {
 		if errors.Is(err, ErrProfileNotFound) {
 			// Deny-closed on ABSENCE, and it is a refusal rather than a 404: the run

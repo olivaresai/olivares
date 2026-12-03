@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,9 +15,6 @@ import (
 	claudeapi "github.com/olivaresai/olivares/connectors/claude-api"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/evals"
-	"github.com/olivaresai/olivares/modules/knowledge"
-	"github.com/olivaresai/olivares/modules/recording"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
@@ -42,18 +39,11 @@ type claudeInference struct {
 	judge           *claudeJudgeAdapter
 	embedder        *claudeEmbedderAdapter
 	knowledgeStatus *knowledgePlaneStatus
-	// recSummarizer is the recording.Summarizer over the SAME inference
-	// client as the judge (one credential, one gateway posture); nil keeps the
-	// recording module's honest 501.
-	recSummarizer *recordingSummarizerAdapter
+	// inf is the inference client the judge uses, nil without a credential. The
+	// licensed build's recording summarizer rides it (one credential, one gateway
+	// posture; recording.go); nil keeps the recording module's honest 501.
+	inf *claudeapi.Inference
 }
-
-// Compile-time proof the adapters satisfy the module seams they are injected into.
-var (
-	_ evals.Judge        = (*claudeJudgeAdapter)(nil)
-	_ evals.PairJudge    = (*claudeJudgeAdapter)(nil)
-	_ knowledge.Embedder = (*claudeEmbedderAdapter)(nil)
-)
 
 // ---- evals.Judge adapter ---------------------------------------------------------
 
@@ -82,66 +72,13 @@ type claudeJudgeAdapter struct {
 	log             *slog.Logger
 }
 
-// JudgingProtocol exposes the effective declared protocol without invoking a model.
-func (a *claudeJudgeAdapter) JudgingProtocol(modelRef string) (evals.ScoringProtocol, bool) {
-	p, ok := a.inf.DescribeJudge(modelRef, a.protocolContext)
-	return evals.ScoringProtocol{Implementation: p.Implementation, Version: p.Version, Provider: p.Provider, Model: p.Model, ConfigDigest: p.ConfigDigest}, ok
-}
-
-func (a *claudeJudgeAdapter) Judge(ctx context.Context, tenant model.TenantID, req evals.JudgeRequest) (evals.JudgeVerdict, error) {
-	res, resp, err := a.inf.JudgeWithResponse(ctx, claudeapi.JudgeInput{
-		ModelRef:  req.ModelRef,
-		Input:     req.Input,
-		Output:    req.Output,
-		Expected:  req.Expected,
-		Criterion: req.Criterion,
-	})
-	// Emit the runtime cost/forensic this billable call incurred (CLA-15/ANT2-15),
-	// even when the verdict failed to parse — the Messages call was still made and
-	// billed. Fail-open: a publish/transport hiccup never changes the eval outcome.
-	a.emitRuntime(ctx, tenant, resp)
-	if err != nil {
-		return evals.JudgeVerdict{ObservedModel: resp.Model}, err
-	}
-	return evals.JudgeVerdict{Score: res.Score, Passed: res.Passed, Reason: res.Reason, ObservedModel: resp.Model}, nil
-}
-
-// JudgePair implements evals.PairJudge over the SAME inference client/credential as
-// the pointwise judge: one ORDERED pairwise comparison per call — the
-// order-swap (two calls with the candidates exchanged) is the evals module's job,
-// so every PairJudge implementation inherits the position-bias mitigation. Like
-// Judge it emits the runtime cost/forensic of the billed call, fail-open.
-func (a *claudeJudgeAdapter) JudgePair(ctx context.Context, tenant model.TenantID, req evals.PairRequest) (evals.PairVerdict, error) {
-	res, resp, err := a.inf.JudgePairWithResponse(ctx, claudeapi.JudgePairInput{
-		ModelRef:     req.ModelRef,
-		Input:        req.Input,
-		Criterion:    req.Criterion,
-		OutputFirst:  req.OutputFirst,
-		OutputSecond: req.OutputSecond,
-	})
-	a.emitRuntime(ctx, tenant, resp)
-	if err != nil {
-		return evals.PairVerdict{}, err
-	}
-	// Map the connector's positional labels onto the module's exported ones —
-	// explicit, so neither package depends on the other's strings staying equal.
-	winner := evals.PairWinnerTie
-	switch res.Winner {
-	case claudeapi.PairWinnerFirst:
-		winner = evals.PairWinnerFirst
-	case claudeapi.PairWinnerSecond:
-		winner = evals.PairWinnerSecond
-	}
-	return evals.PairVerdict{Winner: winner, Reason: res.Reason}, nil
-}
-
 // emitRuntime publishes the cost lines + forensic findings of one governed judge
 // response. It runs only when a response actually came back (resp.ID set — a
 // transport error returns a zero response, nothing to account) and a sink is bound.
 // The advisor sub-line is CostType="advisor" (a SEPARATE spend), a refusal yields a
 // security finding and NO cost line, and thinking is already inside the top-level
 // output cost (never a second line) — RuntimeObservations enforces all of that.
-func (a *claudeJudgeAdapter) emitRuntime(ctx context.Context, tenant model.TenantID, resp claudeapi.MessageResponse) {
+func (a *claudeJudgeAdapter) emitRuntime(ctx context.Context, tenant model.TenantID, resp claudeapi.MessageResponse) { //nolint:unused // used by cmd/olivares/evals_judge_enterprise.go (//go:build enterprise)
 	if a.costSink == nil || resp.ID == "" {
 		return
 	}
@@ -165,9 +102,6 @@ func (a *claudeJudgeAdapter) emitRuntime(ctx context.Context, tenant model.Tenan
 func (ci claudeInference) bindRuntimeCostSink(sink runtimeObservationSink) {
 	if ci.judge != nil {
 		ci.judge.costSink = sink
-	}
-	if ci.recSummarizer != nil {
-		ci.recSummarizer.costSink = sink
 	}
 }
 
@@ -443,7 +377,7 @@ func loadClaudeInference(getenv func(string) string, inferenceDoer modelprovider
 		cfg.Doer = inferenceDoer // OBS-03: trace-instrument the engine→Claude hop
 		inf := claudeapi.NewInference(cfg)
 		ci.judge = &claudeJudgeAdapter{inf: inf, log: log, protocolContext: claudeapi.NewJudgeProtocolContext(cfg)}
-		ci.recSummarizer = &recordingSummarizerAdapter{inf: inf, log: log}
+		ci.inf = inf
 		log.Info("evals: wired Claude-backed llm_judge (Messages API)", "gateway", string(cfg.Gateway), "judge_model_default", cfg.DefaultModel)
 	}
 	ci.knowledgeStatus = newKnowledgePlaneStatus(localHashKnowledgeStatus(reasonEmbeddingsMissing), log)
@@ -474,26 +408,4 @@ func loadClaudeInference(getenv func(string) string, inferenceDoer modelprovider
 		log.Warn("knowledge: no usable embeddings provider configured; keeping zero-egress LocalHashEmbedder — retrieval is lexical, NOT semantic", "reason", embReason)
 	}
 	return ci
-}
-
-// evalsJudgeOptions / knowledgeEmbedderOptions return the WithJudge / WithEmbedder
-// options to apply, or nil when the seam is unconfigured (so buildModules keeps the
-// fail-closed default).
-func (ci claudeInference) evalsJudgeOptions() []evals.Option {
-	if ci.judge == nil {
-		return nil
-	}
-	// The SAME adapter backs both judge seams (one credential, one gateway posture):
-	// pointwise scoring for llm_judge/calibration and the ordered pairwise verdict
-	// the bias-mitigated A/B order-swaps.
-	return []evals.Option{evals.WithJudge(ci.judge), evals.WithPairJudge(ci.judge)}
-}
-
-// recordingOptions returns the WithSummarizer option for the recording
-// module, or nil when no inference credential is configured (honest 501).
-func (ci claudeInference) recordingOptions() []recording.Option {
-	if ci.recSummarizer == nil {
-		return nil
-	}
-	return []recording.Option{recording.WithSummarizer(ci.recSummarizer)}
 }

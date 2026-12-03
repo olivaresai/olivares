@@ -1,12 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { act, renderIntel, screen, waitFor } from '@/test/intel'
 import { FEATURE_EXTENSIONS } from '@/features/extensions'
-import { CONSOLE_ENTRIES } from '@/features/module-spec.gen'
+import { CONSOLE_ENTRIES, PLACED_MODULES } from '@/features/module-spec.gen'
 import { BUSINESS_ONLY_VIEW_IDS, FEATURE_VIEWS } from '@/features/registry'
+import { HOLDS_EDITION_FOLDERS, OVERLAY_VIEW_IDS } from '@/test/edition-folders'
 import {
   moduleEnabled,
   moduleOfPermission,
@@ -37,13 +40,34 @@ vi.mock('@/features/navigation/permitted-visit', () => ({
 }))
 
 import { RequirePermission } from '@/components/layout/require-permission'
+import { clientAtEdition } from '@/test/edition-tree'
 
-const storedBudgetsView = FEATURE_VIEWS.find((v) => v.id === 'storedBudgets')!
+// The gate's sample page is Community's own, so every tree tests the gate: Git publication,
+// a page of the gitpublish module, which an administrator may turn off.
+const gitPublicationView = FEATURE_VIEWS.find((v) => v.id === 'gitPublication')!
 
 afterEach(() => {
   act(() => useModulesStore.getState().setOff([]))
   auth.isSuperadmin = false
 })
+
+/** The edition and capability of each row of core/api placedRoutes, by route prefix, read
+ * from the engine's own table so a view that names a row never keeps a copy nobody checks. */
+function placedRouteRows(): Map<
+  string,
+  { edition: string; capability: string }
+> {
+  const source = readFileSync(
+    resolve(__dirname, '../../../core/api/edition_routes.go'),
+    'utf8',
+  )
+  const rows = new Map<string, { edition: string; capability: string }>()
+  for (const row of source.matchAll(
+    /\{"(\/v1\/[^"]+)", "[A-Z ]+", license\.Edition(\w+), "([^"]+)", /g,
+  ))
+    rows.set(row[1]!, { edition: row[2]!.toLowerCase(), capability: row[3]! })
+  return rows
+}
 
 describe('modules not enabled on this installation (ARCH C1)', () => {
   it('names a permission’s module by its first segment, in one spelling', () => {
@@ -96,17 +120,23 @@ describe('modules not enabled on this installation (ARCH C1)', () => {
     ).toBe(false)
     // The same permission on a sessions screen stays: sessions always runs.
     expect(moduleEnabled(off, 'sessions:delivery:read', 'sessions')).toBe(true)
+    // The screens are Engineer's (features/communications): the Community
+    // export withholds that folder, and its console registers none of them.
     expect(
       FEATURE_VIEWS.filter(
         (v) => moduleOfView(v.permission, v.id) === 'communication',
       ).map((v) => v.id),
-    ).toEqual([
-      'communications',
-      'communicationsInbox',
-      'communicationsNew',
-      'communicationsHandoffs',
-      'communicationsAdministration',
-    ])
+    ).toEqual(
+      HOLDS_EDITION_FOLDERS
+        ? [
+            'communications',
+            'communicationsInbox',
+            'communicationsNew',
+            'communicationsHandoffs',
+            'communicationsAdministration',
+          ]
+        : [],
+    )
   })
 
   // The module spec names each Community view's module once (core/modulespec
@@ -120,28 +150,35 @@ describe('modules not enabled on this installation (ARCH C1)', () => {
 
   it('every Community view of a built-in module takes its module from the spec', () => {
     const named = new Set(Object.values(CONSOLE_ENTRIES).flat())
-    expect(
-      [...named].filter((id) => !FEATURE_VIEWS.some((v) => v.id === id)).sort(),
-    ).toEqual(
-      // docs/editions.md: FinOps analysis, red-team execution, reporting, recording
-      // and deployment moved to Business. Their spec entries remain for the paid console
-      // extensions. Compliance is a Business page of shared source: a build that does not
-      // serve it leaves its entry unused too.
-      [
-        ...[
-          'finops',
-          'team-costs',
-          'redteam',
-          'reporting',
-          'deploy',
-          'recordings',
-          'session-viewer',
-        ].filter((id) => !FEATURE_EXTENSIONS.some((v) => v.id === id)),
-        ...BUSINESS_ONLY_VIEW_IDS.filter(
-          (id) => !FEATURE_VIEWS.some((v) => v.id === id),
-        ),
-      ].sort(),
-    )
+    const unused = [...named]
+      .filter((id) => !FEATURE_VIEWS.some((v) => v.id === id))
+      .sort()
+    // docs/editions.md: FinOps analysis, red-team execution, reporting, recording
+    // and deployment moved to Business. Their spec entries remain for the paid console
+    // extensions. Compliance is a Business page of shared source: a build that does not
+    // serve it leaves its entry unused too.
+    const moved = [
+      ...[
+        'finops',
+        'team-costs',
+        'redteam',
+        'reporting',
+        'deploy',
+        'recordings',
+        'session-viewer',
+      ].filter((id) => !FEATURE_EXTENSIONS.some((v) => v.id === id)),
+      ...BUSINESS_ONLY_VIEW_IDS.filter(
+        (id) => !FEATURE_VIEWS.some((v) => v.id === id),
+      ),
+      // Views only the licensed overlay holds (test/edition-folders.ts).
+      ...OVERLAY_VIEW_IDS.filter(
+        (id) => !FEATURE_VIEWS.some((v) => v.id === id),
+      ),
+    ].sort()
+    // The Community export withholds the edition folders, so the entries of
+    // their views are unused there as well: the moved ones are among them.
+    if (HOLDS_EDITION_FOLDERS) expect(unused).toEqual(moved)
+    else expect(unused).toEqual(expect.arrayContaining(moved))
     const unnamed = FEATURE_VIEWS.filter(
       (v) =>
         !FEATURE_EXTENSIONS.includes(v) &&
@@ -151,86 +188,171 @@ describe('modules not enabled on this installation (ARCH C1)', () => {
     expect(unnamed).toEqual([])
   })
 
+  // The views no spec title places, whose entry carries the placement itself: Retention is
+  // Business and reads below (EDITIONS A6), but its module, compliance, keeps its
+  // own refusal and has no title, so PLACED_MODULES does not name it.
+  const OWN_PLACEMENT: Readonly<
+    Record<string, { edition: 'business'; readsBelow: boolean }>
+  > = { retention: { edition: 'business', readsBelow: true } }
+
+  // The route gate places a module above Community (core/modulespec `edition`,
+  // `reads_below`); the console's view of it takes the same placement, never its own copy.
+  // A view whose route the engine places alone (core/api placedRoutes) names that route and
+  // takes that row's edition, read here from the engine's own table.
+  it('every view of a placed module takes its edition from the spec', () => {
+    const routeRows = placedRouteRows()
+    expect(routeRows.size).toBeGreaterThan(10)
+    const differs = FEATURE_VIEWS.filter(
+      (v) => !FEATURE_EXTENSIONS.includes(v),
+    ).flatMap((v) => {
+      const module = moduleOfView(v.permission, v.id) ?? ''
+      const placed = Object.hasOwn(PLACED_MODULES, module)
+        ? PLACED_MODULES[module]
+        : OWN_PLACEMENT[v.id]
+      if (v.placedRoute) {
+        const row = routeRows.get(v.placedRoute.prefix)
+        return !placed &&
+          v.readsBelow === undefined &&
+          row?.edition === v.minEdition &&
+          row?.capability === v.placedRoute.capability
+          ? []
+          : [v.id]
+      }
+      // The one read every edition serves inside a placed module (the engine's server-info
+      // placement.open: GET /v1/m/observability/attestation, the proof of origin of the
+      // running binary) keeps its page open below the module's edition.
+      const readsBelow = v.id === 'attestation' ? true : placed?.readsBelow
+      return v.minEdition === placed?.edition && v.readsBelow === readsBelow
+        ? []
+        : [v.id]
+    })
+    expect(differs).toEqual([])
+    // The cockpit, knowledge and evals are Engineer's folders, which the
+    // Community export withholds with their views: the tree that holds them
+    // pins them.
+    if (!HOLDS_EDITION_FOLDERS) return
+    const cockpit = FEATURE_VIEWS.find((v) => v.id === 'sessionsInWork')!
+    expect(cockpit.placedRoute).toEqual({
+      prefix: '/v1/m/sessions/cockpit',
+      capability: 'session-cockpit',
+    })
+    expect(cockpit.minEdition).toBe('engineer')
+    const knowledge = FEATURE_VIEWS.find((v) => v.id === 'knowledge')!
+    expect(knowledge.minEdition).toBe('engineer')
+    expect(knowledge.readsBelow).toBe(true)
+    const evals = FEATURE_VIEWS.find((v) => v.id === 'evals')!
+    expect(evals.minEdition).toBe('engineer')
+    // Every paid module keeps what it stored readable below its edition (2026-11-15).
+    expect(evals.readsBelow).toBe(true)
+  })
+
   it('absent from server-info means every module runs', () => {
     useModulesStore.getState().setOff(undefined)
     expect(useModulesStore.getState().off.size).toBe(0)
   })
 
   it('a page of a module that is not enabled says so plainly, never an error', () => {
-    useModulesStore.getState().setOff(['finops'])
+    useModulesStore.getState().setOff(['gitpublish'])
     renderIntel(
-      <RequirePermission view={storedBudgetsView}>
-        <p>Spend screen</p>
+      <RequirePermission view={gitPublicationView}>
+        <p>Publication screen</p>
       </RequirePermission>,
     )
     expect(
       screen.getByText(
-        'Consumption against each stored limit. Reserved capacity counts toward the limit.',
+        'Push commits, open pull requests and merge through approved Git targets',
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/not enabled on this installation/i)).toBeNull()
-    expect(screen.queryByText('Spend screen')).toBeNull()
+    expect(screen.queryByText('Publication screen')).toBeNull()
   })
 
   // The notice stands in for the whole view, so it carries the page's one h1. On an installation
   // without the communication plane, the five communication pages had none (accessibility run).
   it('a page of a module that is not enabled keeps its one heading', () => {
-    useModulesStore.getState().setOff(['finops'])
+    useModulesStore.getState().setOff(['gitpublish'])
     renderIntel(
-      <RequirePermission view={storedBudgetsView}>
-        <p>Spend screen</p>
+      <RequirePermission view={gitPublicationView}>
+        <p>Publication screen</p>
       </RequirePermission>,
     )
     const headings = screen.getAllByRole('heading', { level: 1 })
     expect(headings).toHaveLength(1)
-    expect(headings[0]).toHaveTextContent('Budgets')
+    expect(headings[0]).toHaveTextContent('Git publication')
   })
 
   it('a permitted page brings its own heading; the gate adds none', () => {
     useModulesStore.getState().setOff(undefined)
     renderIntel(
-      <RequirePermission view={storedBudgetsView}>
-        <p>Spend screen</p>
+      <RequirePermission view={gitPublicationView}>
+        <p>Publication screen</p>
       </RequirePermission>,
     )
-    expect(screen.getByText('Spend screen')).toBeInTheDocument()
+    expect(screen.getByText('Publication screen')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
   })
 
   it('an administrator turns the module on from its page (EU)', async () => {
-    const { modulesApi } = await import('@/features/settings/modules-settings')
+    const settings = await import('@/features/settings/modules-settings')
+    const { modulesApi, modulesKey } = settings
     vi.spyOn(modulesApi, 'get').mockResolvedValue({
       modules: [
-        { name: 'sessions', selected: true, running: true, always_on: true },
-        { name: 'consoleviews', selected: true, running: true },
-        { name: 'finops', selected: false, running: false },
+        {
+          name: 'sessions',
+          selected: true,
+          running: true,
+          applies_live: false,
+          always_on: true,
+        },
+        {
+          name: 'consoleviews',
+          selected: true,
+          running: true,
+          applies_live: false,
+        },
+        {
+          name: 'gitpublish',
+          selected: false,
+          running: false,
+          applies_live: false,
+        },
       ],
       running_sessions: 0,
     })
-    const select = vi
-      .spyOn(modulesApi, 'select')
-      .mockResolvedValue({ modules: [], restarting: false })
+    const select = vi.spyOn(modulesApi, 'select').mockResolvedValue({
+      running_sessions: 0,
+      modules: [],
+      restarting: false,
+    })
     auth.isSuperadmin = true
-    useModulesStore.getState().setOff(['finops'])
-    renderIntel(
-      <RequirePermission view={storedBudgetsView}>
-        <p>Spend screen</p>
-      </RequirePermission>,
-    )
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Turn on' }),
-    )
+    useModulesStore.getState().setOff(['gitpublish'])
+    // The button comes after a lazy page and the page's read of the modules. Polled against
+    // findBy's 5 s clock, a starved runner fired that deadline before the read's answer
+    // reached the page. The read is answered before the page opens, and the render is
+    // awaited where React settles it, so no clock decides.
+    const client = clientAtEdition('community')
+    client.setQueryDefaults(modulesKey, { gcTime: Infinity })
+    client.setQueryData(modulesKey, await modulesApi.get())
+    await act(async () => {
+      renderIntel(
+        <RequirePermission view={gitPublicationView}>
+          <p>Publication screen</p>
+        </RequirePermission>,
+        { queryClient: client },
+      )
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }))
     await waitFor(() =>
-      expect(select).toHaveBeenCalledWith(['consoleviews', 'finops']),
+      expect(select).toHaveBeenCalledWith(['consoleviews', 'gitpublish']),
     )
   })
 
   it('the same page renders when its module runs', () => {
     renderIntel(
-      <RequirePermission view={storedBudgetsView}>
-        <p>Spend screen</p>
+      <RequirePermission view={gitPublicationView}>
+        <p>Publication screen</p>
       </RequirePermission>,
     )
-    expect(screen.getByText('Spend screen')).toBeInTheDocument()
+    expect(screen.getByText('Publication screen')).toBeInTheDocument()
   })
 })

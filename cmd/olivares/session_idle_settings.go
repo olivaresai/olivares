@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,7 +10,30 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
+
+// idleStopStats counts the idle policy's stops since a time over the tenants this
+// node serves (servedWorkTenants), for the idle-stop read's last seven days.
+func idleStopStats(st store.Store, m *sessions.Module) func(context.Context, time.Time) (api.SessionIdleStopStats, error) {
+	return func(ctx context.Context, since time.Time) (api.SessionIdleStopStats, error) {
+		var out api.SessionIdleStopStats
+		tenants, err := servedWorkTenants(ctx, st)
+		if err != nil {
+			return out, err
+		}
+		for _, tenant := range tenants {
+			week, err := m.IdleStopStats(ctx, tenant, since)
+			if err != nil {
+				return api.SessionIdleStopStats{}, err
+			}
+			out.SessionsStopped += week.Stopped
+			out.SessionsResumed += week.Resumed
+		}
+		return out, nil
+	}
+}
 
 func (p *productSettings) SessionIdleSettings(ctx context.Context) (api.SessionIdleSettings, error) {
 	doc, _, err := p.load(ctx)

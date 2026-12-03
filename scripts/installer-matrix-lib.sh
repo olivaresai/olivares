@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -41,20 +41,22 @@ case "$command_name" in
 	payload)
 		[[ "$#" -eq 5 ]] || blind "payload needs CANDIDATE ARCHIVE WORK VERSION OS (empty ARCHIVE selects published assets)"
 		candidate="$1"; candidate_archive="$2"; work="$3"; release_version="$4"; os_name="$5"
+		home_dir="${HOME:-}"
+		[[ -n "$home_dir" ]] || blind "HOME is not set; the installer qualification installs under it"
 		if [[ -n "$candidate_archive" ]]; then
 			bash "${BASH_SOURCE[0]}" candidate-archive "$candidate_archive" "$candidate" "$work/archive" || exit $?
-			install -m 0755 "$work/archive/olivares" "$HOME/.local/bin/olivares" || fail "cannot install PR archive binary"
+			install -m 0755 "$work/archive/olivares" "$home_dir/.local/bin/olivares" || fail "cannot install PR archive binary"
 		else
 			root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 			release_base="https://github.com/olivaresai/olivares/releases/download/$release_version"
 			if ! curl -fsSL --range 0-0 "$release_base/checksums.txt" -o /dev/null; then
 				env OLIVARES_OS="$os_name" /bin/sh "$root/scripts/install.sh" \
-					--version "$release_version" --bindir "$HOME/.local/bin" --dry-run || exit $?
+					--version "$release_version" --bindir "$home_dir/.local/bin" --dry-run || exit $?
 				blind "public release network path unavailable; dry-run only"
 			fi
 			# Published payloads retain the production cosign identity and checksum verifier.
 			env OLIVARES_OS="$os_name" /bin/sh "$root/scripts/install.sh" \
-				--version "$release_version" --bindir "$HOME/.local/bin" || exit $?
+				--version "$release_version" --bindir "$home_dir/.local/bin" || exit $?
 		fi
 		;;
 	candidate-archive)

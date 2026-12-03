@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -19,7 +19,7 @@ vi.mock('@/lib/auth/context', () => ({
     principal: { user_id: 'u1', aal: 1 },
   }),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return {
     ...real,
@@ -30,9 +30,9 @@ vi.mock('./api', async (orig) => {
   }
 })
 
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { fixtureReadiness } from './launch-readiness.fixture'
-import { PROFILE_CHANGED_CODE } from './launch-readiness'
+import { PROFILE_CHANGED_CODE } from '@/lib/api/sessions/launch-readiness'
 import {
   LaunchReadinessPanel,
   useProfileLaunchReadiness,
@@ -93,7 +93,7 @@ describe('LaunchReadinessPanel — current observation', () => {
     )
     expect(qc.getQueryCache().getAll()[0].state.status).toBe('error')
     expect(
-      screen.getByText(/Your role cannot read this profile’s requirements\./),
+      screen.getByText(/Your role cannot read this account’s requirements\./),
     ).toBeInTheDocument()
     expect(
       screen.queryByText('Local requirements checked'),
@@ -120,7 +120,7 @@ describe('LaunchReadinessPanel — current observation', () => {
     })
     expect(
       await screen.findByText(
-        /Checking the selected profile’s local requirements/,
+        /Checking the selected account’s local requirements/,
       ),
     ).toBeInTheDocument()
     expect(
@@ -137,8 +137,8 @@ describe('LaunchReadinessPanel — current observation', () => {
 
   it.each([
     [401, 'unauthenticated', /The session is no longer authenticated/],
-    [403, 'forbidden', /Your role cannot read this profile’s requirements/],
-    [404, 'not_found', /This profile is not available in the current tenant/],
+    [403, 'forbidden', /Your role cannot read this account’s requirements/],
+    [404, 'not_found', /This account is not available in the current tenant/],
   ] as const)(
     'discards ready after a %s refetch',
     async (status, code, notice) => {
@@ -175,7 +175,7 @@ describe('LaunchReadinessPanel — current observation', () => {
       await qc.refetchQueries({ type: 'active' })
     })
     expect(
-      await screen.findByText(/The profile changed during inspection/),
+      await screen.findByText(/The account changed during inspection/),
     ).toBeInTheDocument()
     expect(
       screen.queryByText('Local requirements checked'),

@@ -1,18 +1,44 @@
 {
-  "_": "Recorded demo conversations. demo-tool.py answers from this file by exact prompt text and seed-demo-dataset.py launches the same sessions with the same prompts, so a transcript has one source. Plain prose only: no markdown, no tool bookkeeping. ending is exit, hold or linger: exit ends after the last turn, hold leaves the last turn in flight, linger closes the turn without growing usage. fixture transcripts are answered by the stand-ins but are not seeded. ask on a held turn is the one command the tool then asks a person to approve; only a fixture asks, so the canonical approval queue holds no session request.",
+  "_": "Recorded demo conversations. demo-tool.py answers from this file by exact prompt text and seed-demo-dataset.py launches the same sessions with the same prompts, so a transcript has one source. Plain prose only: no markdown, no tool bookkeeping. ending is exit, hold or linger: exit ends after the last turn, hold leaves the last turn in flight, linger closes the turn without growing usage. fixture transcripts are answered by the stand-ins but are not seeded. ask on a held turn is the one command the tool then asks a person to approve; only a fixture asks, so the canonical approval queue holds no session request. A say step may carry think, the reasoning the tool shows before that reply (Claude Code's thinking, Codex's reasoning summary, an ACP thought). A Claude Code tool step may carry subagent, the steps a subagent it started plays under that call (Task), and TodoWrite steps carry the task list. permission_mode, when a session has one, is the preset it launches with instead of the ask preset (default): Grok Build's own sandbox needs bubblewrap, and on a server without it the engine runs Grok Build only with full access (bypassPermissions).",
   "sessions": [
     {
       "name": "Refactor cart totals in checkout",
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "storefront-web",
-      "profile": "claude-lena",
+      "profile": "claude-admin",
       "ending": "hold",
       "cost_micro_usd": 1420000,
       "turns": [
         {
           "prompt": "Cart totals are calculated twice: once in the checkout component and once in the order service. Show me where they disagree and propose one owner for the calculation.",
           "steps": [
+            {
+              "tool": {
+                "name": "TodoWrite",
+                "command": "update the task list",
+                "input": {
+                  "todos": [
+                    {
+                      "content": "Read how the checkout component computes the total",
+                      "status": "in_progress",
+                      "activeForm": "Reading how the checkout component computes the total"
+                    },
+                    {
+                      "content": "Find where the order service rounds the total",
+                      "status": "pending",
+                      "activeForm": "Finding where the order service rounds the total"
+                    },
+                    {
+                      "content": "Propose one owner for the calculation",
+                      "status": "pending",
+                      "activeForm": "Proposing one owner for the calculation"
+                    }
+                  ]
+                },
+                "output": "Todos have been modified successfully."
+              }
+            },
             {
               "tool": {
                 "name": "Read",
@@ -35,7 +61,127 @@
               }
             },
             {
-              "say": "The component sums line items, adds the shipping quote and rounds with Math.round, while the order service applies the same rules but rounds before it stores the value. A cart with a fractional shipping estimate can therefore differ by one cent between the confirmation page and the invoice. I would make the order service the owner: the component sends line items and renders the total that comes back, and the local sum is removed. The service already stores the value used for the invoice, so the screen and the receipt would agree by construction."
+              "tool": {
+                "name": "Task",
+                "command": "explore the order service rounding",
+                "input": {
+                  "description": "Find where the order service rounds",
+                  "subagent_type": "Explore",
+                  "prompt": "Find where the order service computes and rounds an order total before it stores it, and report the file and line."
+                },
+                "output": "The order service rounds to cents in internal/orders/total.go line 58, before it stores the total used for the invoice.",
+                "subagent": [
+                  {
+                    "tool": {
+                      "name": "Grep",
+                      "command": "rg -n round internal/orders",
+                      "input": {
+                        "pattern": "round",
+                        "path": "internal/orders"
+                      },
+                      "output": "internal/orders/total.go:58: total := roundCents(sum + shipping)"
+                    }
+                  },
+                  {
+                    "tool": {
+                      "name": "Read",
+                      "command": "cat internal/orders/total.go",
+                      "input": {
+                        "file_path": "internal/orders/total.go"
+                      },
+                      "output": "Total sums the line items, adds the shipping quote, rounds to cents and stores the result for the invoice."
+                    }
+                  },
+                  {
+                    "tool": {
+                      "name": "Task",
+                      "command": "trace the invoice's read of the total",
+                      "input": {
+                        "description": "Trace where the invoice reads the total",
+                        "subagent_type": "general-purpose",
+                        "prompt": "Trace where the invoice reads the stored order total and whether it recomputes or rounds it again."
+                      },
+                      "output": "The invoice prints the stored total as is (internal/invoices/render.go) and rounds only the tax on it, in internal/invoices/tax.go line 22.",
+                      "subagent": [
+                        {
+                          "tool": {
+                            "name": "Read",
+                            "command": "cat internal/invoices/render.go",
+                            "input": {
+                              "file_path": "internal/invoices/render.go"
+                            },
+                            "output": "Render reads the stored order total and prints it on the invoice without recomputing it."
+                          }
+                        },
+                        {
+                          "tool": {
+                            "name": "Task",
+                            "command": "check the invoice tax rounding",
+                            "input": {
+                              "description": "Check the invoice's tax rounding",
+                              "subagent_type": "Explore",
+                              "prompt": "Check whether the invoice rounds the tax on the stored total again, and report the file and line."
+                            },
+                            "output": "The invoice computes tax on the stored, already rounded total in internal/invoices/tax.go line 22, so it rounds a second time only for tax.",
+                            "subagent": [
+                              {
+                                "tool": {
+                                  "name": "Grep",
+                                  "command": "rg -n roundTax internal/invoices",
+                                  "input": {
+                                    "pattern": "roundTax",
+                                    "path": "internal/invoices"
+                                  },
+                                  "output": "internal/invoices/tax.go:22: tax := roundTax(stored.Total * rate)"
+                                }
+                              },
+                              {
+                                "say": "The invoice computes tax on the stored, already rounded total in internal/invoices/tax.go line 22, so it rounds a second time only for tax."
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "say": "The invoice prints the stored total as is (internal/invoices/render.go) and rounds only the tax on it, in internal/invoices/tax.go line 22."
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "say": "The order service rounds to cents in internal/orders/total.go line 58, before it stores the total used for the invoice."
+                  }
+                ]
+              }
+            },
+            {
+              "tool": {
+                "name": "TodoWrite",
+                "command": "update the task list",
+                "input": {
+                  "todos": [
+                    {
+                      "content": "Read how the checkout component computes the total",
+                      "status": "completed",
+                      "activeForm": "Reading how the checkout component computes the total"
+                    },
+                    {
+                      "content": "Find where the order service rounds the total",
+                      "status": "completed",
+                      "activeForm": "Finding where the order service rounds the total"
+                    },
+                    {
+                      "content": "Propose one owner for the calculation",
+                      "status": "in_progress",
+                      "activeForm": "Proposing one owner for the calculation"
+                    }
+                  ]
+                },
+                "output": "Todos have been modified successfully."
+              }
+            },
+            {
+              "say": "The component sums line items, adds the shipping quote and rounds with Math.round, while the order service applies the same rules but rounds before it stores the value. A cart with a fractional shipping estimate can therefore differ by one cent between the confirmation page and the invoice. I would make the order service the owner: the component sends line items and renders the total that comes back, and the local sum is removed. The service already stores the value used for the invoice, so the screen and the receipt would agree by construction.",
+              "think": "The component and the service both add the shipping quote, but only the service rounds before it stores. A fractional shipping estimate is where they part by a cent, so one of them must own the total and the other must render it."
             }
           ],
           "usage": {
@@ -53,9 +199,11 @@
                 "name": "Edit",
                 "command": "edit src/checkout/Checkout.tsx",
                 "input": {
-                  "file_path": "src/checkout/Checkout.tsx"
+                  "file_path": "src/checkout/Checkout.tsx",
+                  "old_string": "export function Checkout({ cart, shippingQuote }) {\n  const subtotal = cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0)\n  const tax = Math.round(subtotal * cart.taxRate)\n  const total = Math.round(subtotal + tax + shippingQuote)",
+                  "new_string": "export function Checkout({ cart }) {\n  const { subtotal, tax, total } = cartTotals(cart)"
                 },
-                "output": "Removed the local sum and shipping rule; the component now renders order.total from the order response."
+                "output": "Removed the local sum and rounding; the component now takes subtotal, tax and total from cartTotals, the order service's own calculation."
               }
             },
             {
@@ -82,7 +230,7 @@
       "tool": "codex",
       "model": "gpt-5-codex",
       "folder": "payments-api",
-      "profile": "codex-marc",
+      "profile": "codex-noah",
       "ending": "linger",
       "cost_micro_usd": 880000,
       "turns": [
@@ -134,7 +282,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "infra",
-      "profile": "claude-sam",
+      "profile": "claude-daniel",
       "ending": "hold",
       "cost_micro_usd": 610000,
       "turns": [
@@ -217,7 +365,8 @@
               }
             },
             {
-              "say": "The export API returns one page of finished sessions with their tokens, cost and final state. A page carries a cursor; send it back to continue, and stop when has_more is false. A failed export keeps its identifier, so retrying with the same identifier returns the first result instead of starting a second export. I would document those three facts with one request and one response example."
+              "say": "The export API returns one page of finished sessions with their tokens, cost and final state. A page carries a cursor; send it back to continue, and stop when has_more is false. A failed export keeps its identifier, so retrying with the same identifier returns the first result instead of starting a second export. I would document those three facts with one request and one response example.",
+              "think": "The handler accepts a date range and a format, and streams the result. The page should lead with one request and its response, then the parameters and the limits."
             }
           ],
           "usage": {}
@@ -239,7 +388,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "storefront-web",
-      "profile": "claude-tomas",
+      "profile": "claude-sophia",
       "ending": "linger",
       "cost_micro_usd": 730000,
       "turns": [
@@ -331,7 +480,8 @@
               }
             },
             {
-              "say": "One medium advisory is reachable from the API runner and should be fixed this week. Two low advisories sit in packages only the tests import, so they can wait for the next dependency sweep. The provider lock file is already current, so the Terraform side needs no upgrade today."
+              "say": "One medium advisory is reachable from the API runner and should be fixed this week. Two low advisories sit in packages only the tests import, so they can wait for the next dependency sweep. The provider lock file is already current, so the Terraform side needs no upgrade today.",
+              "think": "Two packages have advisories with fixes in a minor release, and one only in a major release. The minor upgrades are safe tonight; the major one needs its own change."
             }
           ],
           "usage": {
@@ -381,7 +531,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "data-pipelines",
-      "profile": "claude-ana",
+      "profile": "claude-emma",
       "ending": "hold",
       "cost_micro_usd": 90000,
       "turns": [
@@ -409,7 +559,8 @@
               }
             },
             {
-              "say": "The query reads the whole shipments table and groups after the scan. The thirty day filter is selective, but there is no index that serves both the time range and the carrier grouping. A composite index on shipped_at and carrier_id would let the scan start at the range boundary and avoid the rows outside it. I would create it concurrently and measure the same query again."
+              "say": "The query reads the whole shipments table and groups after the scan. The thirty day filter is selective, but there is no index that serves both the time range and the carrier grouping. A composite index on shipped_at and carrier_id would let the scan start at the range boundary and avoid the rows outside it. I would create it concurrently and measure the same query again.",
+              "think": "The plan is a hash aggregate over a sequential scan: every shipment is read and the thirty day filter is applied afterwards. An index that starts with shipped_at would let the scan begin at the range boundary."
             }
           ],
           "usage": {
@@ -436,7 +587,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "payments-api",
-      "profile": "claude-lena",
+      "profile": "claude-liam",
       "ending": "exit",
       "cost_micro_usd": 420000,
       "turns": [
@@ -497,7 +648,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "payments-api",
-      "profile": "claude-ana",
+      "profile": "claude-emma",
       "ending": "exit",
       "cost_micro_usd": 310000,
       "turns": [
@@ -558,7 +709,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "docs-site",
-      "profile": "claude-ana",
+      "profile": "claude-emma",
       "ending": "exit",
       "cost_micro_usd": 280000,
       "turns": [
@@ -608,7 +759,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "data-pipelines",
-      "profile": "claude-ana",
+      "profile": "claude-emma",
       "ending": "exit",
       "cost_micro_usd": 190000,
       "turns": [
@@ -668,7 +819,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "data-pipelines",
-      "profile": "claude-tomas",
+      "profile": "claude-sophia",
       "ending": "exit",
       "cost_micro_usd": 350000,
       "turns": [
@@ -728,7 +879,7 @@
       "tool": "claude",
       "model": "claude-sonnet-5-5",
       "folder": "docs-site",
-      "profile": "claude-lena",
+      "profile": "claude-liam",
       "ending": "exit",
       "cost_micro_usd": 350000,
       "turns": [
@@ -799,7 +950,7 @@
       "tool": "codex",
       "model": "gpt-5-codex",
       "folder": "payments-api",
-      "profile": "codex-marc",
+      "profile": "codex-noah",
       "ending": "exit",
       "cost_micro_usd": 400000,
       "turns": [
@@ -929,7 +1080,8 @@
               }
             },
             {
-              "say": "The planner walks the shipped_at index backward and throws away about 2.5 million rows because the carrier filter is applied afterwards. A composite index on carrier_id and shipped_at descending lets it jump straight to the fifty rows it needs. Expect the query to drop from eleven seconds to a few milliseconds."
+              "say": "The planner walks the shipped_at index backward and throws away about 2.5 million rows because the carrier filter is applied afterwards. A composite index on carrier_id and shipped_at descending lets it jump straight to the fifty rows it needs. Expect the query to drop from eleven seconds to a few milliseconds.",
+              "think": "The planner walks the shipped_at index backward and applies the carrier filter afterwards, so it reads millions of rows to keep fifty. A composite index on carrier and shipped_at descending would answer from the index alone."
             }
           ],
           "usage": {
@@ -1004,12 +1156,12 @@
     },
     {
       "name": "Summarize the runbook changes",
-      "tool": "gemini-cli",
-      "model": "gemini-2.5-pro",
-      "folder": "docs-site",
-      "profile": "gemini-docs",
+      "tool": "antigravity",
+      "model": "gemini-4-neon",
+      "folder": "payments-api",
+      "profile": "antigravity-team",
       "ending": "exit",
-      "fixture": true,
+      "cost_micro_usd": null,
       "turns": [
         {
           "prompt": "Summarize what changed in the runbooks this week for the on-call handover.",
@@ -1038,6 +1190,269 @@
             }
           ],
           "final": true,
+          "usage": {}
+        }
+      ]
+    },
+    {
+      "name": "Explain the nightly orders export for on-call",
+      "tool": "antigravity",
+      "model": "gemini-4-neon",
+      "folder": "data-pipelines",
+      "profile": "antigravity-team",
+      "ending": "hold",
+      "cost_micro_usd": null,
+      "turns": [
+        {
+          "prompt": "Explain what the nightly orders export does and what on-call checks first when it fails.",
+          "steps": [
+            {
+              "tool": {
+                "name": "Shell",
+                "command": "grep -n \"def \" export_orders.py",
+                "input": {
+                  "command": "grep -n \"def \" export_orders.py"
+                },
+                "output": "1:def export_orders(day):"
+              }
+            },
+            {
+              "think": "The export is one function keyed by the day, so a failure is either a run that did not finish or a day that produced no file.",
+              "say": "The nightly job calls export_orders for the previous day and writes one file of that day's orders for billing. When it fails, on-call first checks whether the run finished, then whether the day's file exists and is not empty, and only then reruns the export for that one day."
+            }
+          ],
+          "usage": {}
+        },
+        {
+          "prompt": "Turn that into a three-sentence handover note for tonight's shift.",
+          "steps": [
+            {
+              "say": "The nightly orders export writes one file of the previous day's orders for billing. If it fails, check that the run finished and that the day's file exists and is not empty. Rerun the export for that day only."
+            }
+          ],
+          "hold": true,
+          "usage": {}
+        }
+      ]
+    },
+    {
+      "name": "Add backoff to the carrier tracking poller",
+      "tool": "kimi-code",
+      "model": "kimi-k2.5",
+      "folder": "data-pipelines",
+      "profile": "kimi-admin",
+      "ending": "hold",
+      "cost_micro_usd": null,
+      "turns": [
+        {
+          "prompt": "The carrier tracking poller hammers the carrier when it answers slowly. Find where it retries and propose a backoff.",
+          "steps": [
+            {
+              "tool": {
+                "name": "Shell",
+                "command": "grep -n \"retry\" tracking_poller.py",
+                "input": {
+                  "command": "grep -n \"retry\" tracking_poller.py"
+                },
+                "output": "14:    for attempt in range(5):\n15:        retry = fetch_status(shipment)"
+              }
+            },
+            {
+              "think": "The loop retries five times with no pause, so a slow carrier gets five requests in a burst.",
+              "say": "The poller retries five times in a row with no wait between attempts, in tracking_poller.py line 14. I propose an exponential backoff starting at two seconds and capped at one minute, with a little jitter so the shipments do not retry together."
+            }
+          ],
+          "usage": {}
+        },
+        {
+          "prompt": "Write the backoff into the poller and keep five attempts.",
+          "steps": [
+            {
+              "tool": {
+                "name": "Edit",
+                "command": "edit tracking_poller.py",
+                "input": {
+                  "command": "edit tracking_poller.py"
+                },
+                "output": "The retry loop now waits two, four, eight and sixteen seconds between attempts, with jitter, and still stops after five."
+              }
+            },
+            {
+              "say": "The poller now waits between attempts, doubling from two seconds with jitter, and still gives up after five tries. I am running the poller's tests next."
+            }
+          ],
+          "hold": true,
+          "usage": {}
+        }
+      ]
+    },
+    {
+      "name": "Tidy the staging Helm values",
+      "tool": "grok",
+      "model": "grok-code-fast-1",
+      "folder": "infra",
+      "profile": "grok-admin",
+      "ending": "exit",
+      "permission_mode": "bypassPermissions",
+      "cost_micro_usd": null,
+      "turns": [
+        {
+          "prompt": "List the staging Helm values that repeat what the chart already defaults to.",
+          "steps": [
+            {
+              "tool": {
+                "name": "Shell",
+                "command": "diff charts/api/values.yaml environments/staging/values.yaml",
+                "input": {
+                  "command": "diff charts/api/values.yaml environments/staging/values.yaml"
+                },
+                "output": "replicaCount, image.pullPolicy and service.port are the same in both files."
+              }
+            },
+            {
+              "say": "Three staging values repeat the chart defaults: replicaCount, image.pullPolicy and service.port. Removing them keeps staging identical and leaves only what staging changes."
+            }
+          ],
+          "usage": {}
+        },
+        {
+          "prompt": "Remove those three and tell me what is left in the staging values.",
+          "steps": [
+            {
+              "tool": {
+                "name": "Edit",
+                "command": "edit environments/staging/values.yaml",
+                "input": {
+                  "command": "edit environments/staging/values.yaml"
+                },
+                "output": "Removed replicaCount, image.pullPolicy and service.port."
+              }
+            },
+            {
+              "say": "Staging now sets only its hostname, its database secret name and the smaller resource requests. The rendered manifests are unchanged."
+            }
+          ],
+          "final": true,
+          "usage": {}
+        }
+      ]
+    },
+    {
+      "name": "Map the order status labels on the tracking page",
+      "tool": "qwen-code",
+      "model": "qwen3-coder-plus",
+      "folder": "storefront-web",
+      "profile": "qwen-admin",
+      "ending": "exit",
+      "cost_micro_usd": null,
+      "turns": [
+        {
+          "prompt": "Which order statuses does the tracking page show, and which label does each one get?",
+          "steps": [
+            {
+              "tool": {
+                "name": "Shell",
+                "command": "grep -n \"status\" src/tracking/labels.ts",
+                "input": {
+                  "command": "grep -n \"status\" src/tracking/labels.ts"
+                },
+                "output": "PICKED: Picked up, IN_TRANSIT: On the way, OUT_FOR_DELIVERY: Out for delivery, DELIVERED: Delivered"
+              }
+            },
+            {
+              "say": "The tracking page knows four statuses: picked up, on the way, out for delivery and delivered. A shipment held at customs has no label, so the page shows the raw status name."
+            }
+          ],
+          "usage": {}
+        },
+        {
+          "prompt": "Suggest a label for the customs hold that matches the others.",
+          "steps": [
+            {
+              "say": "Held at customs fits the other labels: short, in plain words, and it tells the customer why the parcel stopped. I would add it beside the four in labels.ts."
+            }
+          ],
+          "final": true,
+          "usage": {}
+        }
+      ]
+    },
+    {
+      "name": "Translate the carrier error codes for support",
+      "tool": "opencode",
+      "model": "deepseek/deepseek-chat",
+      "folder": "docs-site",
+      "profile": "opencode-deepseek",
+      "ending": "exit",
+      "cost_micro_usd": null,
+      "turns": [
+        {
+          "prompt": "Turn the carrier error codes in the integration guide into one plain sentence each for the support team.",
+          "steps": [
+            {
+              "tool": {
+                "name": "Read",
+                "command": "cat guides/carrier-errors.md",
+                "input": {
+                  "command": "cat guides/carrier-errors.md"
+                },
+                "output": "E101 address not found, E204 parcel over weight limit, E310 pickup window missed."
+              }
+            },
+            {
+              "say": "E101 means the carrier could not find the delivery address. E204 means the parcel is heavier than the service allows. E310 means the driver arrived after the pickup window closed."
+            }
+          ],
+          "usage": {}
+        },
+        {
+          "prompt": "Add what support should ask the customer for each one.",
+          "steps": [
+            {
+              "say": "For E101, ask for the full address with the unit number. For E204, ask for the weight on the label. For E310, ask when someone will be at the dock to hand the parcel over."
+            }
+          ],
+          "final": true,
+          "usage": {}
+        }
+      ]
+    },
+    {
+      "name": "Review the rate card parser",
+      "tool": "mistral-vibe",
+      "model": "devstral-2",
+      "folder": "payments-api",
+      "profile": "mistral-admin",
+      "ending": "linger",
+      "cost_micro_usd": null,
+      "turns": [
+        {
+          "prompt": "Review how the rate card parser handles a weight band with no upper limit.",
+          "steps": [
+            {
+              "tool": {
+                "name": "Read",
+                "command": "cat internal/rates/parser.go",
+                "input": {
+                  "command": "cat internal/rates/parser.go"
+                },
+                "output": "parseBand reads the lower and upper weight of each band and treats a missing upper weight as zero."
+              }
+            },
+            {
+              "think": "A band with no upper limit is read as ending at zero, so no parcel ever falls into it.",
+              "say": "parseBand treats a missing upper weight as zero, so the last band of a rate card, the one with no upper limit, never matches a parcel. Heavy parcels then get no rate and the quote fails."
+            }
+          ],
+          "usage": {}
+        },
+        {
+          "prompt": "What would a fix look like?",
+          "steps": [
+            {
+              "say": "Read a missing upper weight as no limit and match any parcel at or above the lower weight. A test with a heavy parcel on the last band would hold it."
+            }
+          ],
           "usage": {}
         }
       ]

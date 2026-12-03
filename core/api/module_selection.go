@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,12 +10,16 @@ import (
 	"net/http"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/modulespec"
 )
 
 // ModuleSelectionService reads and changes the deployment's module selection:
 // which optional modules the engine runs. The composition root implements it; a
-// change is recorded in the deployment settings and applied by restarting the
-// engine, so the reply says whether it is restarting.
+// change is recorded in the deployment settings and the running engine follows it
+// live. A change it can take only at start restarts the engine when no session
+// runs, so the reply says whether it is restarting; while one runs the change
+// waits for the next start (ErrModulesRestartUnavailable).
 type ModuleSelectionService interface {
 	ModuleSelection(ctx context.Context) (ModuleSelectionDTO, error)
 	SelectModules(ctx context.Context, actor auth.Principal, selected []string) (ModuleSelectionDTO, error)
@@ -27,10 +31,10 @@ type ModuleSelectionDTO struct {
 	// Restarting says the engine is restarting itself to apply the change; the
 	// console waits for it and reconnects.
 	Restarting bool `json:"restarting,omitempty"`
-	// RunningSessions is how many sessions this engine runs now. The restart that
-	// applies a change stops every one of them (each can be resumed), so the console
-	// and the CLI say so before and after Apply. Always sent: a reply without it is
-	// not a reply that says none run.
+	// RunningSessions is how many sessions this engine runs now. A change that needs
+	// a restart is not applied while any run, so the console and the CLI say so
+	// before and after Apply. Always sent: a reply without it is not a reply that
+	// says none run.
 	RunningSessions int `json:"running_sessions"`
 }
 
@@ -54,6 +58,14 @@ type ModuleStateDTO struct {
 	// ActivatedBy names the active edition add-ons (activation families) that run
 	// it although it may not be selected: enabling the family enabled it.
 	ActivatedBy []string `json:"activated_by,omitempty"`
+	// AppliesLive: turning this module on or off takes effect in the running engine
+	// at once, with no restart. False when the running engine cannot follow the
+	// change: it turns on or off a module whose wiring the engine builds when it
+	// starts (this one or one it requires), or it turns the inference proxy off while
+	// sessions route their model calls through it. The change is then saved and
+	// applies at the next start (503 modules_restart_unavailable). Always sent: an
+	// omitted false would read as unknown.
+	AppliesLive bool `json:"applies_live"`
 }
 
 var (
@@ -64,7 +76,8 @@ var (
 	// ErrModulesNotRecorded: the selection could not be saved. 503.
 	ErrModulesNotRecorded = errors.New("api: module selection not recorded in the deployment settings")
 	// ErrModulesRestartUnavailable: the selection is saved, but the engine could
-	// not restart itself to apply it. 503.
+	// not apply it now: it needs a restart and a session runs, or the restart
+	// failed. It applies at the next start. 503 modules_restart_unavailable.
 	ErrModulesRestartUnavailable = errors.New("api: the engine cannot restart itself to apply the module selection")
 )
 
@@ -105,10 +118,65 @@ func (s *Server) handleSelectModules(w http.ResponseWriter, r *http.Request, mc 
 		s.badRequest(w, r, RequestBodyErrorMessage(err, "selected is required: the modules to run, by name"))
 		return
 	}
+	refusal, err := s.moduleAboveEdition(r.Context(), svc, in.Selected)
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	if refusal != nil {
+		writeJSON(w, http.StatusForbidden, EditionRefusalBody(refusal))
+		return
+	}
 	dto, err := svc.SelectModules(r.Context(), p, in.Selected)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dto)
+}
+
+// moduleAboveEdition is the edition refusal of the first module the selection turns on that the
+// running edition does not hold (modules.json edition), or nil. A module that is on already
+// stays as it is, and so does one whose tables hold rows and whose placement keeps them readable
+// below its edition (reads_below): turning it on is how what a person stored stays readable,
+// exportable and removable. A module with a read every edition serves (openRoutes: the proof of
+// origin of the running binary, through observability) may be turned on too, for that read.
+// The refusal names the module's title, or the module itself. An
+// engine without an edition gate (Options.EditionRouteGate nil) checks no edition here either,
+// as it checks none on the routes.
+func (s *Server) moduleAboveEdition(ctx context.Context, svc ModuleSelectionService, selected []string) (*EditionRequiredError, error) {
+	if s.editionRouteGate == nil {
+		return nil, nil
+	}
+	running := s.runningEdition()
+	specs := map[string]modulespec.Spec{}
+	for _, spec := range modulespec.All() {
+		specs[spec.Namespace] = spec
+	}
+	var current map[string]ModuleStateDTO
+	for _, name := range selected {
+		spec, ok := specs[name]
+		if !ok || license.EditionCovers(running, spec.Edition) {
+			continue
+		}
+		if current == nil {
+			dto, err := svc.ModuleSelection(ctx)
+			if err != nil {
+				return nil, err
+			}
+			current = make(map[string]ModuleStateDTO, len(dto.Modules))
+			for _, m := range dto.Modules {
+				current[m.Name] = m
+			}
+		}
+		if was := current[name]; was.Selected || was.Running || was.HoldsData && spec.ReadsBelow || moduleHasOpenRoute(spec.Namespace) {
+			continue
+		}
+		title := spec.Title
+		if title == "" {
+			title = "The " + spec.Namespace + " module"
+		}
+		return NewEditionRequired(spec.Edition, spec.Namespace, title), nil
+	}
+	return nil, nil
 }

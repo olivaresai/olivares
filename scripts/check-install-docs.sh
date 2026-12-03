@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Community installation surfaces only; fleet publication is checked in the private distribution.
@@ -45,7 +45,7 @@ done
 
 version="$(awk '!/^[[:space:]]*(#|$)/ { print; exit }' "$ROOT/RELEASE-VERSION")"
 # The witness is bound to the current two-number release identity.
-printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+$' || blind 'RELEASE-VERSION must be MAJOR.MINOR'
+grep -Eq '^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<<"$version" || blind 'RELEASE-VERSION must be MAJOR.MINOR.PATCH'
 
 plain_version="$version"
 
@@ -212,16 +212,16 @@ scan_files=(
 )
 while IFS= read -r file; do scan_files+=("$file"); done <"$current"
 walked="$tmp/walked-docs"
-# ⛔ LOS NOMBRES DEL `find` VAN ENTRECOMILLADOS, Y NO ES ESTILO: el de arriba, sin comillas,
-# metia este fichero en la clase de `check-git-env-isolation.sh` — «construye un repositorio
-# desechable Y CORRE GIT»— sin que este guion invoque git ni una vez. Su predicado de pertenencia
-# es `mktemp -d|git init` (lo cumple el scratch de :97, que viene de main) Y ademas
-# `(^|[^-[:alnum:]_])git ` — y el punto del nombre satisface esa clase de caracter, con un espacio
-# detras. Resultado medido el 2026-09-04: la clase pasaba de 116 miembros a 121 y la pata daba
-# BROKEN acusando a este fichero de no aislar un entorno git que nunca toca.
-# Entrecomillar no cambia nada para `find` (no hay metacaracteres) y hace que el texto diga lo que
-# se quiere decir: un LITERAL exacto, que es justo lo que el bloque de arriba exige. La causa —un
-# predicado que no distingue una invocacion de un argumento— esta reportada al dueno del gate.
+# ⛔ THE `find` NAMES ARE QUOTED, AND IT IS NOT STYLE: the one above, unquoted,
+# put this file in the class of `check-git-env-isolation.sh` — «builds a disposable repository
+# AND RUNS GIT»— without this script invoking git even once. Its membership predicate
+# is `mktemp -d|git init` (met by the scratch at :97, which comes from main) AND also
+# `(^|[^-[:alnum:]_])git ` — and the dot of the name satisfies that character class, with a space
+# after it. Result measured on 2026-09-04: the class went from 116 members to 121 and the leg gave
+# BROKEN, accusing this file of not isolating a git environment it never touches.
+# Quoting changes nothing for `find` (there are no metacharacters) and makes the text say what
+# is meant: an exact LITERAL, which is just what the block above demands. The cause —a
+# predicate that does not tell an invocation from an argument— has been reported to the owner of the gate.
 if ! find "$ROOT/docs" \
 	\( -type d \( -name '2026-06' -o -name 'adr' -o -name 'archive' \
 		-o -name '.git' -o -name 'node_modules' -o -name 'vendor' \) -prune \) -o \
@@ -229,12 +229,12 @@ if ! find "$ROOT/docs" \
 	blind "cannot walk docs/ for release-bearing prose"
 fi
 [ -s "$walked" ] || blind "docs/ walk is empty"
-# El alcance del MARCADOR de plantilla y el del CALIFICATIVO pre-release NO son el
-# mismo, y confundirlos sobre-bloquea. `[VERIFICAR]` es una marca de TRABAJO legitima
-# en un documento de planificacion: medido hoy, seis viven en docs/launch/PLAN-* y
-# BORRADORES-*, que nadie publica. Su sujeto siempre fue la prosa PUBLICADA, asi que
-# conserva el censo de superficies; el calificativo, que si es una afirmacion sobre el
-# producto la lea quien la lea, usa la caminata entera.
+# The scope of the template MARKER and that of the pre-release QUALIFIER are NOT the
+# same, and confusing them over-blocks. `[VERIFICAR]` is a legitimate WORK marker
+# in a planning document: measured today, six live in docs/launch/PLAN-* and
+# BORRADORES-*, which nobody publishes. Its subject was always the PUBLISHED prose, so it
+# keeps the census of surfaces; the qualifier, which is a claim about the
+# product whoever reads it, uses the whole walk.
 surface_files=("${scan_files[@]}")
 while IFS= read -r file; do scan_files+=("$file"); done <"$walked"
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,10 +9,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/olivaresai/olivares/core/internal/store/dialect"
-	"github.com/olivaresai/olivares/core/store"
 	"log/slog"
 	"time"
+
+	"github.com/olivaresai/olivares/core/internal/store/dialect"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // Post-module admission extends the closed graph with a completed Community
@@ -131,7 +132,7 @@ func guardAdmissionRunUnits(
 	if session == nil {
 		return summary, errors.New("sqlstore: append-only guard runner: no reconcile-session provider, so a commit whose acknowledgement is lost could never be resolved")
 	}
-	if err := verifyGuardFenceCapability(ctx, conn); err != nil {
+	if err := verifyGuardManifestFenceCapability(ctx, conn, m); err != nil {
 		return summary, err
 	}
 
@@ -337,7 +338,12 @@ func guardAdmissionTransitionAfterModules(
 	var plans []guardUnitPlan
 	openCurrent := dia.Name() == store.EnginePostgres
 	if openCurrent {
-		if err := verifyGuardFenceCapability(ctx, tx); err != nil {
+		if err := verifyGuardManifestFenceCapability(ctx, tx, current); err != nil {
+			return history, err
+		}
+		// The reshape commits with the transition it belongs to (see
+		// transitionGuardEditionAfterModules).
+		if err := reshapeGuardsInTx(ctx, tx, edge); err != nil {
 			return history, err
 		}
 		keys := make([]guardKey, 0, len(current.Specs))
@@ -450,9 +456,10 @@ func guardAdmissionAttemptGuardClose(
 			return nil, err
 		}
 	}
-	fn := canonicalGuardDefinition().Function
-	if err := acquire(fn.Schema+"."+fn.Name+"()", fenceSharedFunctionStatement(fn.Schema, fn.Name)); err != nil {
-		return nil, err
+	for _, fn := range guardManifestFunctions(m) {
+		if err := acquire(fn.Schema+"."+fn.Name+"()", fenceSharedFunctionStatement(fn.Schema, fn.Name)); err != nil {
+			return nil, err
+		}
 	}
 	for _, l := range guardCloseLocks(keys) {
 		if err := acquire(l.displayRelation(), l.lockStatement()); err != nil {

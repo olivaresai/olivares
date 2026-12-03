@@ -18,7 +18,7 @@ und fasst ihre Roster-seitigen Begleiter zusammen.
 | Quelle (`kind`) | Was sie liest | Credential |
 |---|---|---|
 | `claude-api` | Nutzung & abgerechnete Kosten, Modell-/Workspace-Inventar, Claude Code Analytics, API-seitige MCP-/Server-Tool-Governance | Admin API Key (`admin_key`) |
-| `claude-compliance` | der Compliance-Activity-Feed (Evidenz-grade Events) + das Org-Directory | Activity-Feed-Key + ein **eigener** Compliance Access Key (Business) |
+| `claude-compliance` | der Compliance-Activity-Feed (Evidenz-grade Events) + das Org-Directory | Activity-Feed-Key + ein **eigener** Compliance Access Key (Olivares AI Business) |
 | `claude-console` | Org-IAM-Roster (Mitglieder, Rollen) → SSO/SCIM-Posture-Findings | Console-Credentials |
 | `claude-wif` | nicht-menschliche Identitäten (Service-Accounts `svac_…`, föderierte Identitäten) + ihre **erlaubten** Scope-Edges | WIF-Endpoint-Credentials |
 
@@ -77,7 +77,7 @@ Die Schlüssel, die zählen (aus dem ausgelieferten Descriptor; Defaults in Klam
 Der Claude Code Analytics Feed verfolgt Nutzung nur auf der **Claude API**.
 Flotten auf Claude Platform on AWS, Bedrock, Gemini Enterprise Agent Platform (formerly Vertex AI) oder Microsoft Foundry sind
 **nicht darin** — das Fehlen von Findings dort ist kein Beleg für das Fehlen. Für
-diese Oberflächen ist das [OTel Plane](/de/how-to/claude-code-enterprise-otel/) die
+diese Oberflächen ist das OTel Plane (Olivares AI Business) die
 Beobachtung, die du hast.
 :::
 
@@ -131,8 +131,8 @@ Findings (Shadow Auth, Surface-Degradation, WIF-Footguns) in **Security**.
 
 ## Verwandt
 
-- [Enterprise-OTel für Claude Code](/de/how-to/claude-code-enterprise-otel/) —
+- Enterprise-OTel für Claude Code (Olivares AI Business) —
   das Per-Session-Plane, das diese Org-Level-Feeds ergänzen.
-- [Budgets & FinOps-Guardrails](/de/how-to/cookbook/budgets-and-finops-guardrails/)
+- Budgets & FinOps-Guardrails (Olivares AI Business)
   — den Kostenstream in durchgesetzte Limits verwandeln.
 - [Connectoren & Coverage-Stufen](/de/reference/connectors/) — der vollständige Katalog.

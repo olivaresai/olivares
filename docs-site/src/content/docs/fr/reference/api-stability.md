@@ -8,44 +8,50 @@ description: >-
 ---
 
 Cette page constitue le **contrat de stabilité** de tout ce qui programme contre le
-control plane. Elle énonce ce qui est stable, comment une rupture de compatibilité est
+serveur. Elle énonce ce qui est stable, comment une rupture de compatibilité est
 signalée, et combien de temps une surface dépréciée continue de fonctionner. L'application
 de ces règles se trouve dans la base de code, pas dans la prose : la table de dépréciation,
 les en-têtes de réponse, les marqueurs OpenAPI et les vérifications de fenêtre ci-dessous
 sont tous pilotés par une unique déclaration dans le code (`core/api/stability.go`), et un
 retrait planifié plus tôt que la politique ne l'autorise **fait échouer le build**.
 
-:::note[Statut pré-1.0]
-Olivares AI est en pré-1.0 (voir [Honnêteté et limites](/fr/start/honesty-and-limits/)).
-Les mécanismes de signalisation présentés sur cette page sont déjà actifs ; les **fenêtres
-de support minimales s'appliquent à partir de la release 1.0/GA**. Jusque-là, la surface
-publiée est maintenue stable en pratique, mais les fenêtres formelles ci-dessous sont
-l'engagement que vous pourrez nous opposer à partir de la GA.
+:::note[Fenêtres de support]
+Les mécanismes de signalisation présentés sur cette page sont actifs, et les **fenêtres de support
+minimales ci-dessous s'appliquent depuis la 1.0<!-- release-fixed -->**, la première release d'Olivares AI. Ce qui reste au stade
+de conception ou prévu figure dans [Limites](/fr/start/honesty-and-limits/).
 :::
 
 ## Surfaces couvertes et paliers
 
+Ce tableau couvre les opérations disponibles dans votre édition. Pour Olivares AI Community, consultez les documents OpenAPI stable et bêta de cette édition.
+
 | Surface | Versionnée par | Palier aujourd'hui |
 |---|---|---|
-| Contrat REST cœur — les chemins du [document OpenAPI servi](/reference/api/) | majeur d'URL (`/v1/…`) | **stable** |
+| Contrat REST cœur — les chemins du [document OpenAPI servi](/reference/api/), dont les opérations de module stables listées ci-dessous | majeur d'URL (`/v1/…`) | **stable** |
 | Miroir gRPC — `ControlPlane` dans le package proto `olivares.api.v1` | majeur du package proto | **stable** (miroir figé) |
 | Ingestion en direct / fil de connecteur — package proto `olivares.sdk.v1` | majeur du package proto + `ProtocolVersion` du plugin | **stable** (figé) |
 | SDK de connecteur (Go) — modules `sdk`, `sdk/plugin` (surface d'auteur) | semver de module — tags `sdk/v*`, `sdk/plugin/v*` à partir de la première release publique | **stable v1** (contrat Go ; ligne filaire ci-dessus) |
-| [Contrat du bus d'événements](/fr/reference/events/) (AsyncAPI 3.0) — ses types d'événements sont aussi ce que la plateforme d'eventing livre aux [abonnements webhook externes](/fr/reference/events/#abonnements-externes-plateforme-deventing) ; les routes de gestion des abonnements sont des routes de module (`/v1/m/eventing/`, hors contrat), mais chaque **type d'événement** porte son propre palier de stabilité issu du catalogue dans le code | `info.version` (`1.0.0-preview`) | **beta** (document) ; paliers par type pour les types d'événements |
+| Contrat du bus d'événements (Olivares AI Engineer) (AsyncAPI 3.0) — ses types d'événements sont aussi ce que la plateforme d'eventing livre aux abonnements webhook externes (Olivares AI Engineer) ; les routes de gestion des abonnements sont des routes de module (`/v1/m/eventing/`, dans le document bêta ci-dessous), mais chaque **type d'événement** porte son propre palier de stabilité issu du catalogue dans le code | `info.version` (`1.0.0-preview`) | **beta** (document) ; paliers par type pour les types d'événements |
+| Routes de module qu'utilisent les parcours de la 1.0<!-- release-fixed --> — `/v1/m/sessions/runs`, `/workspaces`, `/provider-profiles`, `/provider-accounts`, `/providers` ; `/v1/m/agenttools/installs`, `/sign-in` ; `/v1/m/governance/approvals` ; `/v1/m/gitpublish` — dans le [document OpenAPI servi](/reference/api/) | majeur d'URL (`/v1/`) ; reflétées à partir des routes que les modules enregistrent | **stable** |
+| Toute autre route de module — `/v1/m/<ns>/…` — dans le [document bêta des routes de module](/reference/api-beta/) | majeur d'URL (`/v1/`) ; reflétées à partir des routes que les modules enregistrent | **beta** |
 | Provider Terraform | son propre semver (tags `terraform-provider-v*`) | **stable**, MAJEUR suit l'API v1 |
-| SDK clients (Go / Java / Python / TypeScript) | leur propre semver ; le MAJEUR suit le majeur de l'API à partir de la GA | **beta** (packages pré-1.0) |
-| Tout ce qui n'est pas listé — routes de module `/v1/m/<ns>/`, SCIM, fédération, internes | — | **hors contrat** |
+| SDK clients (Go / Java / Python / TypeScript) | leur propre semver ; le MAJEUR suit le majeur de l'API à partir de la GA | **beta** (packages en version 0.x) |
+| Tout ce qui n'est pas listé — SCIM, fédération, internes | — | **hors contrat** |
 
 **Paliers.** Une surface *stable* ne change pas de manière incompatible au sein de sa
 version majeure ; la supprimer ou la modifier exige le processus de dépréciation ci-dessous.
 Une surface *beta* peut encore changer de forme, mais bénéficie de la même signalisation et
-d'une fenêtre plus courte. Une surface *hors contrat* (notamment les routes de module
-délibérément placées en dehors du document OpenAPI — voir l'[aperçu de la référence](/fr/reference/))
+d'une fenêtre plus courte — les routes de module (`/v1/m/<ns>/…`) qui ne sont pas stables sont
+publiées dans un [document bêta](/reference/api-beta/) distinct, séparé du contrat stable pour que
+la surface stable reste identifiable. Une surface *hors contrat* (SCIM, fédération, internes)
 ne porte aucune promesse de compatibilité ; ses contrats vivent dans les interfaces typées
 livrées avec le produit.
 
-Chaque opération du document OpenAPI porte un marqueur `x-stability` lisible par machine,
-et le document lui-même renvoie à cette page dans `info.x-stability-policy`.
+:::caution[Routes de module en 1.0]
+La garantie de compatibilité de la version 1.0<!-- release-fixed --> et les délais de dépréciation ci-dessous couvrent les opérations de module du document OpenAPI stable. Les opérations du document bêta peuvent changer au cours de la série 1.x. Utilisez la console fournie avec le serveur pour ces opérations.
+:::
+
+Chaque opération des **deux** documents OpenAPI porte un marqueur `x-stability` lisible par machine — `stable` dans le [contrat stable](/reference/api/), `beta` dans le [document des routes de module](/reference/api-beta/) — et chaque document renvoie à cette page dans `info.x-stability-policy`.
 
 ## Ce qui compte comme une rupture de compatibilité
 
@@ -133,7 +139,7 @@ sont par ailleurs figés et `buf breaking` rejette d'emblée les modifications i
 
 - **Provider Terraform** — émet un WARN `tflog` (méthode, endpoint, dates,
   guide) une fois par méthode et chemin de requête uniques par exécution lorsqu'une réponse
-  du control plane porte un signal de dépréciation (une route paramétrée dépréciée
+  du serveur porte un signal de dépréciation (une route paramétrée dépréciée
   avertit une fois par ressource qu'elle touche), et envoie un `User-Agent` versionné
   pour que l'usage de clients dépréciés soit attribuable côté serveur.
 - **SDK Go** — fait remonter une `DeprecationNotice` une fois par endpoint (par défaut : un
@@ -151,7 +157,7 @@ sont par ailleurs figés et `buf breaking` rejette d'emblée les modifications i
 - [Utiliser les SDK clients](/fr/how-to/use-the-client-sdks/)
 - [Construire et livrer un connecteur](/fr/how-to/build-a-connector/) — le contrat et le cycle de
   vie du SDK de connecteur
-- [Gérer comme du code (Terraform)](/fr/how-to/manage-as-code/)
+- Gérer comme du code (Terraform) (Olivares AI Business)
 - [Module XIX — propre API + gérer-comme-du-code](/fr/reference/modules/xix-api-manage-as-code/)
-- [Bus d'événements (AsyncAPI 3.0)](/fr/reference/events/)
-- [Honnêteté et limites](/fr/start/honesty-and-limits/)
+- Bus d'événements (AsyncAPI 3.0) (Olivares AI Engineer)
+- [Limites](/fr/start/honesty-and-limits/)

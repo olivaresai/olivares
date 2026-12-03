@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# test-lane-preflight.sh — la batería de check-lane-preflight.sh.
+# test-lane-preflight.sh — the battery for check-lane-preflight.sh.
 #
-# ⛔ SEÑUELOS, NUNCA EL ENTORNO VIVO. Las propiedades rojas de este gate son «TMPDIR dentro de un
-#    repositorio», «TMPDIR noexec» y «falta node_modules», y probarlas contra el worktree real
-#    exigiría romperlo. Cada caso monta su propio repositorio desechable con su gancho y su
-#    Taskfile mínimos, así que la batería es determinista y no depende de qué carril corra hoy.
+# ⛔ DECOYS, NEVER THE LIVE ENVIRONMENT. This gate's red properties are «TMPDIR inside a
+#    repository», «noexec TMPDIR» and «node_modules missing», and testing them against the real worktree
+#    would require breaking it. Each case sets up its own disposable repository with its minimal hook and
+#    Taskfile, so the battery is deterministic and does not depend on which lane runs today.
 #
-# ⚠ Y EL SEÑUELO LLEVA LO QUE EL SUJETO LEE: el gate deriva su lista del GANCHO (`task <pata>` en
-#   la sección del gate pesado) y del `Taskfile.yml` (`private-leg.sh <pata> <dir>`). Un fixture
-#   sin esas dos mitades probaría que el gate no encuentra nada, no que sabe mirar.
+# ⚠ AND THE DECOY CARRIES WHAT THE SUBJECT READS: the gate derives its list from the HOOK (`task <leg>` in
+#   the heavy gate's section) and from `Taskfile.yml` (`private-leg.sh <leg> <dir>`). A fixture
+#   without those two halves would prove the gate finds nothing, not that it knows how to look.
 #
-# Salida: 0 todas pasan · 1 alguna falla · 2 no se pudo montar el banco.
+# Exit: 0 all pass · 1 some fail · 2 the bench could not be set up.
 set -uo pipefail
 LC_ALL=C
 export LC_ALL
 
-# Aislamiento de git OBLIGATORIO en esta clase: este fichero empareja `mktemp -d` con `git`, y sin
-# esto un GIT_DIR envenenado haria que el sandbox operase sobre el repositorio REAL. Lo exige
-# `lint:git-env` y va ANTES del primer mktemp, que es donde sirve.
+# Git isolation MANDATORY in this class: this file pairs `mktemp -d` with `git`, and without
+# it a poisoned GIT_DIR would make the sandbox operate on the REAL repository. `lint:git-env` requires it
+# and it goes BEFORE the first mktemp, which is where it is useful.
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -35,10 +35,10 @@ GATE="$RAIZ/scripts/check-lane-preflight.sh"
 	echo "test-lane-preflight: ⛔ COULD NOT CHECK: $GATE does not exist" >&2
 	exit 2
 }
-# El banco va FUERA del repositorio a propósito: dentro, el caso «TMPDIR fuera de un repo» sería
-# imposible de montar — que es exactamente la trampa que este gate existe para cazar.
-BANCO="$(mktemp -d "${TMPDIR:-/tmp}/lpf-XXXXXX")" || exit 2
-trap 'rm -rf "$BANCO"' EXIT
+# The bench goes OUTSIDE the repository on purpose: inside, the «TMPDIR outside a repo» case would be
+# impossible to set up — which is exactly the trap this gate exists to catch.
+BENCH="$(mktemp -d "${TMPDIR:-/tmp}/lpf-XXXXXX")" || exit 2
+trap 'rm -rf "$BENCH"' EXIT
 
 pass_count=0
 fail_count=0
@@ -51,8 +51,8 @@ comprobar() {
 		fail_count=$((fail_count + 1))
 	fi
 }
-dice() {
-	if grep -q "$2" "$BANCO/out.log" 2>/dev/null; then
+says() {
+	if grep -q "$2" "$BENCH/out.log" 2>/dev/null; then
 		printf '  ok    %-58s NAMES it\n' "$1"
 		pass_count=$((pass_count + 1))
 	else
@@ -61,46 +61,46 @@ dice() {
 	fi
 }
 
-# monta un repositorio desechable con gancho + Taskfile que declaran UNA pata privada
+# sets up a disposable repository with a hook + Taskfile that declare ONE private leg
 monta_repo() {
-	R="$BANCO/repo"
+	R="$BENCH/repo"
 	rm -rf "$R"
 	mkdir -p "$R/.githooks" "$R/priv"
 	git -C "$R" init -q 2>/dev/null || return 1
 	printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:priv\n' >"$R/.githooks/pre-push"
-	printf '  test:priv:\n    cmds:\n      - bash scripts/private-leg.sh test:priv priv npm run typecheck\n  otra:\n' >"$R/Taskfile.yml"
+	printf '  test:priv:\n    cmds:\n      - bash scripts/private-leg.sh test:priv priv npm run typecheck\n  other:\n' >"$R/Taskfile.yml"
 	printf '{"dependencies":{"x":"1"}}\n' >"$R/priv/package.json"
 	git -C "$R" add -A >/dev/null 2>&1
 	git -C "$R" -c user.email=b@b -c user.name=b commit -qm x >/dev/null 2>&1
 }
 
-correr() { # correr <tmpdir>
-	(cd "$BANCO/repo" && TMPDIR="$1" bash "$GATE") >"$BANCO/out.log" 2>&1
+run_gate() { # run_gate <tmpdir>
+	(cd "$BENCH/repo" && TMPDIR="$1" bash "$GATE") >"$BENCH/out.log" 2>&1
 }
 
 monta_repo || { echo "test-lane-preflight: ⛔ COULD NOT CHECK: could not set up the fixture repo" >&2; exit 2; }
 
-FUERA="$BANCO/tmp-fuera"
-mkdir -p "$FUERA"
+OUTSIDE="$BENCH/tmp-outside"
+mkdir -p "$OUTSIDE"
 
-# ── 1 · EL DEFECTO QUE TRAJO ESTE GATE: falta node_modules de una pata pesada ──────────────────
-correr "$FUERA"
+# ── 1 · THE DEFECT THAT BROUGHT THIS GATE: a heavy leg's node_modules is missing ──────────────────
+run_gate "$OUTSIDE"
 comprobar "missing node_modules in a heavy leg is REJECTED" 1 "$?"
-dice "and NAMES the directory" "priv"
+says "and NAMES the directory" "priv"
 
-# ── 2 · SUELO: con node_modules, pasa ─────────────────────────────────────────────────────────
-mkdir -p "$BANCO/repo/priv/node_modules"
-correr "$FUERA"
+# ── 2 · FLOOR: with node_modules, it passes ──────────────────────────────────────────────────────
+mkdir -p "$BENCH/repo/priv/node_modules"
+run_gate "$OUTSIDE"
 comprobar "with node_modules, passes" 0 "$?"
 
-# ── 3 · NO SOBRE-BLOQUEA: un package.json que NINGUNA pata pesada usa no cuenta ────────────────
-# La primera versión de este gate exigía node_modules en TODO package.json con dependencias y
-# marcaba seis directorios en un árbol cuyo push estaba pasando. Este caso lo impide.
-mkdir -p "$BANCO/repo/otro"
-printf '{"dependencies":{"y":"1"}}\n' >"$BANCO/repo/otro/package.json"
-git -C "$BANCO/repo" add -A >/dev/null 2>&1
-git -C "$BANCO/repo" -c user.email=b@b -c user.name=b commit -qm y >/dev/null 2>&1
-correr "$FUERA"
+# ── 3 · IT DOES NOT OVER-BLOCK: a package.json that NO heavy leg uses does not count ────────────────
+# The first version of this gate demanded node_modules in EVERY package.json with dependencies and
+# flagged six directories in a tree whose push was passing. This case prevents that.
+mkdir -p "$BENCH/repo/other"
+printf '{"dependencies":{"y":"1"}}\n' >"$BENCH/repo/other/package.json"
+git -C "$BENCH/repo" add -A >/dev/null 2>&1
+git -C "$BENCH/repo" -c user.email=b@b -c user.name=b commit -qm y >/dev/null 2>&1
+run_gate "$OUTSIDE"
 comprobar "a package.json used by no heavy leg does NOT block" 0 "$?"
 
 # 3-bis · Postgres cluster template (a repository gate).
@@ -111,25 +111,25 @@ PGP="${PGPASSWORD:-postgres}"
 export PGPASSWORD="$PGP"
 PGDSN="${OLIVARES_TEST_POSTGRES_SUPERUSER_DSN:-postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable}"
 if command -v psql >/dev/null 2>&1 && psql "$PGDSN" -tAc 'select 1' >/dev/null 2>&1; then
-	SENUELO="lpf_latin1_$$"
-	psql "$PGDSN" -q -c "DROP DATABASE IF EXISTS $SENUELO" >/dev/null 2>&1
-	if psql "$PGDSN" -q -c "CREATE DATABASE $SENUELO TEMPLATE template0 ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C'" >/dev/null 2>&1; then
-		(cd "$BANCO/repo" && TMPDIR="$FUERA" OLIVARES_PREFLIGHT_TEMPLATE_DB="$SENUELO" bash "$GATE") >"$BANCO/out.log" 2>&1
+	DECOY="lpf_latin1_$$"
+	psql "$PGDSN" -q -c "DROP DATABASE IF EXISTS $DECOY" >/dev/null 2>&1
+	if psql "$PGDSN" -q -c "CREATE DATABASE $DECOY TEMPLATE template0 ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C'" >/dev/null 2>&1; then
+		(cd "$BENCH/repo" && TMPDIR="$OUTSIDE" OLIVARES_PREFLIGHT_TEMPLATE_DB="$DECOY" bash "$GATE") >"$BENCH/out.log" 2>&1
 		comprobar "LATIN1 template is REJECTED" 1 "$?"
-		dice "and names the encoding it found" "LATIN1"
-		# ⛔ EL TESTIGO ERA `datistemplate` A SECAS Y UN MUTANTE LO SOBREVIVIO (2026-09-03): la cura
-		#    lleva DOS lineas con esa palabra, asi que borrar una dejaba pasar la comprobacion.
-		#    Un testigo que es subcadena de otra cosa comprueba la prosa, no la propiedad. Se
-		#    ancla a las dos mitades que hacen la cura CORRECTA: cambiar el encoding, y RESTAURAR
-		#    la plantilla — un mensaje que manda DROP sin el restore deja el cluster roto.
-		dice "and the remedy changes the encoding" "TEMPLATE template0"
-		dice "and the remedy RESTORES the template" "datistemplate=true"
-		psql "$PGDSN" -q -c "DROP DATABASE $SENUELO" >/dev/null 2>&1
+		says "and names the encoding it found" "LATIN1"
+		# ⛔ THE WITNESS WAS A BARE `datistemplate` AND A MUTANT SURVIVED IT (2026-09-03): the remedy
+		#    carries TWO lines with that word, so deleting one let the check pass.
+		#    A witness that is a substring of something else checks the prose, not the property. It is
+		#    anchored to the two halves that make the remedy CORRECT: changing the encoding, and RESTORING
+		#    the template — a message that sends DROP without the restore leaves the cluster broken.
+		says "and the remedy changes the encoding" "TEMPLATE template0"
+		says "and the remedy RESTORES the template" "datistemplate=true"
+		psql "$PGDSN" -q -c "DROP DATABASE $DECOY" >/dev/null 2>&1
 	else
 		printf '  NOTICE could not create the LATIN1 fixture database: the failing case was NOT exercised\n'
 	fi
-	# y el verde: la plantilla real de la caja, que hoy debe ser UTF8
-	(cd "$BANCO/repo" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+	# and the green: the box's real template, which today must be UTF8
+	(cd "$BENCH/repo" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 	rc_utf8=$?
 	enc_real="$(psql "$PGDSN" -tAc "select pg_encoding_to_char(encoding) from pg_database where datname='template1'" 2>/dev/null | tr -d '[:space:]')"
 	if [ "$enc_real" = "UTF8" ]; then
@@ -141,118 +141,118 @@ else
 	printf '  NOTICE PostgreSQL is unreachable: the 4 template cases were NOT exercised\n'
 fi
 
-# ── 3-ter · NO SOBRE-BLOQUEA: sin servidor, la seccion de Postgres calla y deja pasar ──────────
-(cd "$BANCO/repo" && TMPDIR="$FUERA" \
+# ── 3-ter · IT DOES NOT OVER-BLOCK: without a server, the Postgres section stays quiet and lets it pass ──────────
+(cd "$BENCH/repo" && TMPDIR="$OUTSIDE" \
 	OLIVARES_TEST_POSTGRES_SUPERUSER_DSN='postgres://x:x@127.0.0.1:5999/x?sslmode=disable&connect_timeout=2' \
-	bash "$GATE") >"$BANCO/out.log" 2>&1
+	bash "$GATE") >"$BENCH/out.log" 2>&1
 rc_inalcanzable=$?
-# ⛔ ESTE CASO SOLO VALE CON `psql` INSTALADO, y sin la guarda repetia el defecto que el comentario
-# de abajo documenta. Con DSN configurado y SIN cliente, la cura de la tanda 7 responde «no he
-# podido mirar» (2) A PROPOSITO: los tests de Postgres VAN a correr y su plantilla no la ha visto
-# nadie. Exigir 0 ahi es exigir el comportamiento de una caja CON cliente en una que no lo tiene, y
-# esta pata va DESNUDA en el gancho: dejaba rojo todo push desde cualquier caja sin psql.
+# ⛔ THIS CASE IS ONLY VALID WITH `psql` INSTALLED, and without the guard it repeated the defect the comment
+# below documents. With a DSN configured and NO client, the remedy of batch 7 answers «could not
+# look» (2) ON PURPOSE: the Postgres tests WILL run and nobody has seen their template. Demanding 0 there is
+# demanding the behavior of a box WITH a client on one that does not have it, and
+# this leg goes BARE in the hook: it left every push red from any box without psql.
 if command -v psql >/dev/null 2>&1; then
-	# ⛔ ESTA ASERCION EXIGIA 0 Y CERTIFICABA EL DEFECTO. Corregida 2026-09-04 (r27) tras el
-	#    HIGH-01 del tercer contraste de. El fixture PONE un DSN de superusuario
-	#    (127.0.0.1:5999, donde no hay nada) y exigia verde con el mensaje «se auto-saltan».
-	#    Ese mensaje es FALSO: `core/internal/pgtest/pgtest.go:289-298` hace `gateRun` con que
-	#    `superDSN != ""`, sin comprobar que nadie conteste. Con el DSN puesto la pata VA a
-	#    correr contra una plantilla que nadie miro, que es la clase de los 240 minutos. Un
-	#    banco que exige el verde del defecto no lo pasa por alto: lo CERTIFICA.
+	# ⛔ THIS ASSERTION DEMANDED 0 AND CERTIFIED THE DEFECT. Corrected 2026-09-04 (r27) after
+	#    HIGH-01 of the third contrast of. The fixture SETS a superuser DSN
+	#    (127.0.0.1:5999, where there is nothing) and demanded green with the message «they skip themselves».
+	#    That message is FALSE: `core/internal/pgtest/pgtest.go:289-298` does `gateRun` with
+	#    `superDSN != ""`, without checking that anyone answers. With the DSN set the leg WILL
+	#    run against a template nobody looked at, which is the class of the 240 minutes. A
+	#    bench that demands the defect's green does not overlook it: it CERTIFIES it.
 	comprobar "with an unreachable DSN, does NOT pass: reports COULD NOT CHECK" 2 "$rc_inalcanzable"
 else
 	comprobar "without psql and with an unreachable DSN, reports COULD NOT CHECK" 2 "$rc_inalcanzable"
 fi
-# ⛔ EL BANCO DISTINGUE POR MECANISMO, NO POR LA CADENA QUE ESPERA VER.
+# ⛔ THE BENCH DISTINGUISHES BY MECHANISM, NOT BY THE STRING IT EXPECTS TO SEE.
 #
-# La línea «auto-saltan» sólo se imprime DENTRO de `command -v psql`: con un DSN inalcanzable
-# y psql presente, el gate pregunta, no obtiene encoding y lo dice. Sin psql no hay a quién
-# preguntar, y el gate dice otra cosa — «no he podido mirar». Exigir la primera en una caja sin
-# cliente dejó esta batería ROJA en toda máquina sin psql, y va desnuda en el gancho: mataba
-# cualquier push. El caso entró desde una caja que sí lo tenía, que es como no se ve.
+# The «skip themselves» line is only printed INSIDE `command -v psql`: with an unreachable DSN
+# and psql present, the gate asks, gets no encoding and says so. Without psql there is no one to
+# ask, and the gate says something else — «could not look». Demanding the first on a box without a
+# client left this battery RED on every machine without psql, and it goes bare in the hook: it killed
+# any push. The case came in from a box that did have it, which is how it goes unseen.
 #
-# El AVISO no es cosmético: un banco que pasa por SALTARSE el caso no vale, y uno que dice qué
-# no pudo ejercitar, sí. Es el mismo patrón del caso 3 con sus cuatro plantillas.
+# The WARNING is not cosmetic: a bench that passes by SKIPPING the case is worthless, and one that says what
+# it could not exercise is worth something. It is the same pattern as case 3 with its four templates.
 if command -v psql >/dev/null 2>&1; then
-	# El literal cambia con la asercion de arriba y por la misma razon: el gate ya no puede
-	# decir «se auto-saltan» cuando hay DSN, porque no es verdad.
-	dice "and says they do NOT skip themselves" "tests will not skip automatically"
+	# The literal changes with the assertion above and for the same reason: the gate can no longer
+	# say «they skip themselves» when there is a DSN, because it is not true.
+	says "and says they do NOT skip themselves" "tests will not skip automatically"
 else
-		# El literal se COPIA del gate (check-lane-preflight.sh), no se parafrasea: alli va en
-		# MAYUSCULAS y `dice` compara con grep sensible a mayusculas, asi que la version en
-		# minusculas no casa con NADA y el caso acusaba al gate de callar cuando si habla.
-	dice "and SAYS it could not check the template" "COULD NOT CHECK: a PostgreSQL DSN is configured"
+		# The literal is COPIED from the gate (check-lane-preflight.sh), not paraphrased: there it is in
+		# UPPERCASE and `says` compares with a case-sensitive grep, so the lowercase version
+		# matches NOTHING and the case accused the gate of staying silent when it does speak.
+	says "and SAYS it could not check the template" "COULD NOT CHECK: a PostgreSQL DSN is configured"
 	printf '  NOTICE this host has no psql: the UNREACHABLE DSN branch was not exercised\n'
 fi
 
-# ── 3-quater · SIN `psql`: la condición es «¿van a correr los tests?», no «¿hay cliente?» ─────
-# ⛔ POR QUÉ, medido el 2026-09-04 por el contraste de norma de la tanda 7 y AFINADO al medirlo:
-#    el gate condicionaba en `command -v psql` y el banco condiciona en el DSN
-#    (`core/internal/pgtest.classify` → `gateSkip` sin DSN). Predicados distintos ⇒ un hueco
-#    alcanzable: SIN psql pero CON DSN los tests corren contra una plantilla que nadie miró, y el
-#    fallo llega a las cuatro horas. El contraste pedía rc 2 SIEMPRE; eso mataría todo push en
-#    toda caja sin cliente, así que la cura discrimina por el DSN. Los dos casos van aquí porque
-#    una guarda con dos ramas y un solo caso está probada a medias.
+# ── 3-quater · WITHOUT `psql`: the condition is «will the tests run?», not «is there a client?» ─────────────
+# ⛔ WHY, measured on 2026-09-04 by the batch 7 norm contrast and REFINED when measured:
+#    the gate conditioned on `command -v psql` and the bench conditions on the DSN
+#    (`core/internal/pgtest.classify` → `gateSkip` without a DSN). Different predicates ⇒ a
+#    reachable gap: WITHOUT psql but WITH a DSN the tests run against a template nobody looked at, and the
+#    failure arrives at four hours. The contrast asked for rc 2 ALWAYS; that would kill every push on
+#    every box without a client, so the remedy discriminates by the DSN. Both cases go here because
+#    a guard with two branches and a single case is half tested.
 #
-# El señuelo es un PATH sin `psql`: es lo que produce una caja sin cliente, sin desinstalar nada.
-SINPSQL="$BANCO/bin-sin-psql"
-mkdir -p "$SINPSQL"
+# The decoy is a PATH without `psql`: it is what a box without a client produces, without uninstalling anything.
+NOPSQL="$BENCH/bin-no-psql"
+mkdir -p "$NOPSQL"
 for h in sh bash env git python3 mktemp rm mkdir chmod grep sed awk printf cat tr wc; do
-	o="$(command -v "$h" 2>/dev/null)" && [ -n "$o" ] && ln -sf "$o" "$SINPSQL/$h" 2>/dev/null
+	o="$(command -v "$h" 2>/dev/null)" && [ -n "$o" ] && ln -sf "$o" "$NOPSQL/$h" 2>/dev/null
 done
-if PATH="$SINPSQL" command -v psql >/dev/null 2>&1; then
+if PATH="$NOPSQL" command -v psql >/dev/null 2>&1; then
 	printf '  NOTICE the PATH fixture still sees psql: the 2 cases without a client were NOT exercised\n'
 else
-	# (a) sin psql y SIN DSN: nada va a correr ⇒ 0, y lo DICE
-	(cd "$BANCO/repo" && PATH="$SINPSQL" TMPDIR="$FUERA" \
+	# (a) without psql and WITHOUT a DSN: nothing is going to run ⇒ 0, and it SAYS so
+	(cd "$BENCH/repo" && PATH="$NOPSQL" TMPDIR="$OUTSIDE" \
 		OLIVARES_TEST_POSTGRES_SUPERUSER_DSN= OLIVARES_TEST_POSTGRES_DSN= OLIVARES_TEST_POSTGRES_ADMIN_DSN= \
-		"$SINPSQL/bash" "$GATE") >"$BANCO/out.log" 2>&1
+		"$NOPSQL/bash" "$GATE") >"$BENCH/out.log" 2>&1
 	comprobar "without psql and without a DSN, does NOT block" 0 "$?"
-	dice "and says the leg will not run" "will not run"
-	dice "and the final line does NOT claim the template was checked" "was not checked"
+	says "and says the leg will not run" "will not run"
+	says "and the final line does NOT claim the template was checked" "was not checked"
 
-	# (b) sin psql y CON DSN: los tests SI corren ⇒ 2, no 0 y no 1
-	(cd "$BANCO/repo" && PATH="$SINPSQL" TMPDIR="$FUERA" \
+	# (b) without psql and WITH a DSN: the tests DO run ⇒ 2, not 0 and not 1
+	(cd "$BENCH/repo" && PATH="$NOPSQL" TMPDIR="$OUTSIDE" \
 		OLIVARES_TEST_POSTGRES_SUPERUSER_DSN='postgres://x:x@127.0.0.1:5432/x?sslmode=disable' \
-		"$SINPSQL/bash" "$GATE") >"$BANCO/out.log" 2>&1
+		"$NOPSQL/bash" "$GATE") >"$BENCH/out.log" 2>&1
 	comprobar "without psql and WITH a DSN, reports COULD NOT CHECK (2)" 2 "$?"
-	dice "and names the reason" "COULD NOT CHECK"
-	dice "and offers BOTH remedies" "unset the DSN"
+	says "and names the reason" "COULD NOT CHECK"
+	says "and offers BOTH remedies" "unset the DSN"
 fi
 
-# ── 3-quinquies · UNA PATA PESADA QUE EXIGE POSTGRES, SIN NADIE ESCUCHANDO ────────────────────
-# ⛔ POR QUE, medido el 2026-09-04: el gate de la tanda 7 en la caja 3 dio 13/16 con TRES rojas en
-#    0 s por no haber PostgreSQL, y este gate no dijo nada. El mecanismo NO es que los tests fallen
-#    —`pgtest.classify` los saltaria— sino que el envoltorio `with-pg-env.sh` REHUSA correr con una
-#    postura desconocida y sale 1. Y bajo el gancho siempre hay DSN, porque `OLIVARES_PG_LOCAL_DEFAULTS=1`
-#    hace que `pg-test-env.sh` la SINTETICE.
+# ── 3-quinquies · A HEAVY LEG THAT REQUIRES POSTGRES, WITH NOBODY LISTENING ────────────────────
+# ⛔ WHY, measured on 2026-09-04: the batch 7 gate on box 3 gave 13/16 with THREE reds in
+#    0 s for want of PostgreSQL, and this gate said nothing. The mechanism is NOT that the tests fail
+#    (`pgtest.classify` would skip them) but that the `with-pg-env.sh` wrapper REFUSES to run with an unknown
+#    posture and exits 1. And under the hook there is always a DSN, because `OLIVARES_PG_LOCAL_DEFAULTS=1`
+#    makes `pg-test-env.sh` SYNTHESIZE it.
 #
-# El senuelo trae las dos mitades que el gate lee —una pata pesada del gancho envuelta en
-# `with-pg-env.sh`, y un `pg-test-env.sh` propio que emite la DSN— porque un fixture sin ellas
-# probaria que el gate no encuentra nada, no que sabe mirar.
-LPG="$BANCO/lab-pg"
+# The decoy brings the two halves the gate reads — a heavy hook leg wrapped in
+# `with-pg-env.sh`, and its own `pg-test-env.sh` that emits the DSN — because a fixture without them
+# would prove the gate finds nothing, not that it knows how to look.
+LPG="$BENCH/lab-pg"
 rm -rf "$LPG"; mkdir -p "$LPG/.githooks" "$LPG/scripts"
-printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:pesada-pg\n' >"$LPG/.githooks/pre-push"
-printf '  test:pesada-pg:\n    cmds:\n      - bash scripts/with-pg-env.sh go test ./...\n  otra:\n' >"$LPG/Taskfile.yml"
+printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:heavy-pg\n' >"$LPG/.githooks/pre-push"
+printf '  test:heavy-pg:\n    cmds:\n      - bash scripts/with-pg-env.sh go test ./...\n  other:\n' >"$LPG/Taskfile.yml"
 git -C "$LPG" init -q 2>/dev/null
-emite_dsn() { # emite_dsn <puerto>
+emit_dsn() { # emit_dsn <port>
 	printf '#!/usr/bin/env bash\nprintf %%s\\\\n "export OLIVARES_TEST_POSTGRES_SUPERUSER_DSN=\\"postgres://u:p@127.0.0.1:%s/db?sslmode=disable\\""\n' "$1" >"$LPG/scripts/pg-test-env.sh"
 	chmod +x "$LPG/scripts/pg-test-env.sh"
 }
 
-# (a) nadie escucha en ese puerto -> RECHAZA y NOMBRA la pata
-emite_dsn 5999
-(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+# (a) nobody listens on that port -> REJECTS and NAMES the leg
+emit_dsn 5999
+(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 comprobar "heavy leg with Postgres and no listener is REJECTED" 1 "$?"
-dice "and NAMES the leg that will fail" "test:pesada-pg"
-dice "and says it will NOT be skipped" "with-pg-env.sh"
+says "and NAMES the leg that will fail" "test:heavy-pg"
+says "and says it will NOT be skipped" "with-pg-env.sh"
 
-# (b) NO sobre-bloquea: sin ninguna pata pesada envuelta, calla
-printf '  test:sin-pg:\n    cmds: ["true"]\n  otra:\n' >"$LPG/Taskfile.yml"
-printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:sin-pg\n' >"$LPG/.githooks/pre-push"
-(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+# (b) it does NOT over-block: without any wrapped heavy leg, it stays quiet
+printf '  test:no-pg:\n    cmds: ["true"]\n  other:\n' >"$LPG/Taskfile.yml"
+printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:no-pg\n' >"$LPG/.githooks/pre-push"
+(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 comprobar "without heavy legs using Postgres, does NOT block" 0 "$?"
-if grep -q "No listener" "$BANCO/out.log" 2>/dev/null; then
+if grep -q "No listener" "$BENCH/out.log" 2>/dev/null; then
 	printf '  FAIL  %-58s mentions Postgres when no leg uses it\n' "and does not mention Postgres"
 	fail_count=$((fail_count + 1))
 else
@@ -260,13 +260,13 @@ else
 	pasados_pg=1; pass_count=$((pass_count + 1))
 fi
 
-# (c) ALGO ESCUCHA Y NO ES POSTGRES -> RECHAZA. Anadido 2026-09-04 (r27) por el HIGH-01 del tercer
-#     contraste de: la sonda era un `connect` a secas, asi que un tunel, un contenedor rancio
-#     o cualquier proceso con ese puerto abierto la satisfacian, y las patas morian a los 45 min.
-#     El senuelo acepta la conexion y contesta algo que NO es la respuesta al SSLRequest.
-printf '  test:pesada-pg:\n    cmds:\n      - bash scripts/with-pg-env.sh go test ./...\n  otra:\n' >"$LPG/Taskfile.yml"
-printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:pesada-pg\n' >"$LPG/.githooks/pre-push"
-cat >"$BANCO/no-pg.py" <<'PYSRV'
+# (c) SOMETHING LISTENS AND IT IS NOT POSTGRES -> REJECTS. Added 2026-09-04 (r27) for HIGH-01 of the third
+#     contrast of: the probe was a bare `connect`, so a tunnel, a stale container or
+#     any process with that port open satisfied it, and the legs died at 45 min.
+#     The decoy accepts the connection and answers something that is NOT the response to the SSLRequest.
+printf '  test:heavy-pg:\n    cmds:\n      - bash scripts/with-pg-env.sh go test ./...\n  other:\n' >"$LPG/Taskfile.yml"
+printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:heavy-pg\n' >"$LPG/.githooks/pre-push"
+cat >"$BENCH/no-pg.py" <<'PYSRV'
 import socket, sys, threading, time
 srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 srv.bind(("127.0.0.1", 0)); srv.listen(4)
@@ -284,19 +284,19 @@ threading.Thread(target=serve, daemon=True).start()
 time.sleep(30)
 PYSRV
 if command -v python3 >/dev/null 2>&1; then
-	python3 "$BANCO/no-pg.py" "$BANCO/puerto" & NOPG_PID=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BANCO/puerto" ] && break; sleep 0.3; done
-	NOPG_PUERTO="$(cat "$BANCO/puerto" 2>/dev/null)"
-	if [ -n "$NOPG_PUERTO" ]; then
-		emite_dsn "$NOPG_PUERTO"
-		(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+	python3 "$BENCH/no-pg.py" "$BENCH/port" & NOPG_PID=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BENCH/port" ] && break; sleep 0.3; done
+	NOPG_PORT="$(cat "$BENCH/port" 2>/dev/null)"
+	if [ -n "$NOPG_PORT" ]; then
+		emit_dsn "$NOPG_PORT"
+		(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 		comprobar "a listener that does NOT speak Postgres (HTTP) is REJECTED" 1 "$?"
-		dice "and says it does not answer SSLRequest" "does not speak PostgreSQL"
-		# ⛔ Y EL CASO QUE DE VERDAD DUELE: un listener SSH. Su bandera «SSH-2.0-…» EMPIEZA POR 'S',
-		#    que es una de las dos respuestas validas al SSLRequest, asi que una sonda de un solo
-		#    byte lo acepta como PostgreSQL. Es el «tunel SSH que satisface el preflight» del
-		#    encargo, y la fila HTTP no lo cubre porque HTTP empieza por 'H'.
-		cat >"$BANCO/ssh.py" <<'PYSSH'
+		says "and says it does not answer SSLRequest" "does not speak PostgreSQL"
+		# ⛔ AND THE CASE THAT REALLY HURTS: an SSH listener. Its banner «SSH-2.0-…» STARTS WITH 'S',
+		#    which is one of the two valid answers to the SSLRequest, so a one-byte probe accepts it
+		#    as PostgreSQL. It is the «SSH tunnel that satisfies the preflight» of the
+		#    assignment, and the HTTP row does not cover it because HTTP starts with 'H'.
+		cat >"$BENCH/ssh.py" <<'PYSSH'
 import socket, sys, threading, time
 srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 srv.bind(("127.0.0.1", 0)); srv.listen(4)
@@ -312,14 +312,14 @@ def serve():
 threading.Thread(target=serve, daemon=True).start()
 time.sleep(30)
 PYSSH
-		python3 "$BANCO/ssh.py" "$BANCO/sshport" & SSH_PID=$!
-		for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BANCO/sshport" ] && break; sleep 0.3; done
-		SSH_PUERTO="$(cat "$BANCO/sshport" 2>/dev/null)"
-		if [ -n "$SSH_PUERTO" ]; then
-			emite_dsn "$SSH_PUERTO"
-			(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+		python3 "$BENCH/ssh.py" "$BENCH/sshport" & SSH_PID=$!
+		for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BENCH/sshport" ] && break; sleep 0.3; done
+		SSH_PORT="$(cat "$BENCH/sshport" 2>/dev/null)"
+		if [ -n "$SSH_PORT" ]; then
+			emit_dsn "$SSH_PORT"
+			(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 			comprobar "an SSH listener is NOT accepted as PostgreSQL" 1 "$?"
-			dice "and reports it: its banner starts with S and it is not Postgres" "does not speak PostgreSQL"
+			says "and reports it: its banner starts with S and it is not Postgres" "does not speak PostgreSQL"
 		else
 			printf '  NOTICE could not start the SSH fixture: that case was NOT exercised\n'
 		fi
@@ -332,51 +332,51 @@ else
 	printf '  NOTICE no python3: the non-Postgres listener case was NOT exercised\n'
 fi
 
-# (d) EL HELPER FALLA -> NO HE PODIDO MIRAR (2), NUNCA verde. Anadido 2026-09-04 (r27) por el
-#     HIGH-02: la forma vieja era `eval "$(bash pg-test-env.sh 2>/dev/null)" || true`, que perdia el
-#     estado del productor DOS veces (eval reporta el suyo; el `|| true` remata) y podia terminar en
-#     el OK COMPLETO. El testigo estatico que nombra el informe es `OLIVARES_PG_PROBE=bogus`, que el
-#     helper real rechaza con 2 (scripts/pg-test-env.sh:79-86); aqui el senuelo hace lo mismo.
-# (e) EL HELPER SALE 0 Y EMITE SHELL INVALIDO -> NO HE PODIDO MIRAR (2), nunca verde.
-#     Anadido 2026-09-04 (r27) por el BLOQUEANTE-03 del contraste, REPRODUCIDO antes de curar:
-#     con `eval "$exports"` sin comprobar, el `printf` de la linea siguiente restaura rc 0 y el
-#     subshell devuelve 0 con la DSN VACIA — el preflight imprimiendo OK donde el gancho muere.
-#     Es la misma clase que el `|| true` retirado, una linea mas abajo: el estado del productor
-#     lo pisa el comando que viene detras.
+# (d) THE HELPER FAILS -> COULD NOT LOOK (2), NEVER green. Added 2026-09-04 (r27) for
+#     HIGH-02: the old form was `eval "$(bash pg-test-env.sh 2>/dev/null)" || true`, which lost the
+#     producer's status TWICE (eval reports its own; the `|| true` tops it off) and could end in
+#     the FULL OK. The static witness the report names is `OLIVARES_PG_PROBE=bogus`, which the
+#     real helper rejects with 2 (scripts/pg-test-env.sh:79-86); here the decoy does the same.
+# (e) THE HELPER EXITS 0 AND EMITS INVALID SHELL -> COULD NOT LOOK (2), never green.
+#     Added 2026-09-04 (r27) for BLOCKER-03 of the contrast, REPRODUCED before curing:
+#     with an unchecked `eval "$exports"`, the `printf` on the next line restores rc 0 and the
+#     subshell returns 0 with an EMPTY DSN — the preflight printing OK where the hook dies.
+#     It is the same class as the removed `|| true`, one line further down: the producer's status
+#     is overwritten by the command that comes after it.
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "export FOO=(((sintaxis rota"\nexit 0\n' >"$LPG/scripts/pg-test-env.sh"
 chmod +x "$LPG/scripts/pg-test-env.sh"
-(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 comprobar "if the helper emits invalid shell, reports COULD NOT CHECK (2)" 2 "$?"
 
-printf '#!/usr/bin/env bash\necho "pg-test-env de prueba: rehuso" >&2\nexit 2\n' >"$LPG/scripts/pg-test-env.sh"
+printf '#!/usr/bin/env bash\necho "test pg-test-env: refusing" >&2\nexit 2\n' >"$LPG/scripts/pg-test-env.sh"
 chmod +x "$LPG/scripts/pg-test-env.sh"
-(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 comprobar "if pg-test-env.sh fails, reports COULD NOT CHECK (2)" 2 "$?"
-dice "and names the producer rc" "exited 2"
+says "and names the producer rc" "exited 2"
 
 
-# ── 3-sexies · EL AVISO DE LA PLANTILLA NO PUEDE LLEVAR LA CONTRASEÑA ─────────────────────────
-# ⛔ POR QUE, medido el 2026-09-04 (r27) sobre `origin/main`, señalado por PLAN-V269: el heredoc
-#    del aviso NO está entrecomillado, así que `$PG_DSN` se EXPANDÍA y el bloque de remediación
-#    imprimía el DSN de superusuario COMPLETO —con contraseña— al stderr de todo push cuya
-#    `template1` no fuera UTF8. Tres veces por aviso. La regla de la casa es «secretos por
-#    NOMBRE, nunca por valor», así que el bloque cita la variable y no su contenido.
+# ── 3-sexies · THE TEMPLATE WARNING MUST NOT CARRY THE PASSWORD ─────────────────────────
+# ⛔ WHY, measured on 2026-09-04 (r27) on `origin/main`, pointed out by PLAN-V269: the warning's
+#    heredoc is NOT quoted, so `$PG_DSN` was EXPANDED and the remediation block
+#    printed the COMPLETE superuser DSN — password included — to the stderr of every push whose
+#    `template1` was not UTF8. Three times per warning. The house rule is «secrets by
+#    NAME, never by value», so the block cites the variable and not its content.
 #
-# El caso corre en CUALQUIER caja, con o sin Postgres: un `psql` de pega en el PATH devuelve
-# LATIN1 y con eso se alcanza la rama del aviso. Lo que se comprueba es la AUSENCIA de la marca,
-# y para que la ausencia signifique algo se comprueba TAMBIÉN que el aviso se emitió.
-FAKEBIN="$BANCO/fakebin"
+# The case runs on ANY box, with or without Postgres: a fake `psql` on the PATH returns
+# LATIN1 and that reaches the warning branch. What is checked is the ABSENCE of the marker,
+# and for the absence to mean something it is ALSO checked that the warning was emitted.
+FAKEBIN="$BENCH/fakebin"
 mkdir -p "$FAKEBIN"
 printf '#!/usr/bin/env bash\n[ "${1:-}" = "--version" ] && { echo "psql (PostgreSQL) 15.0"; exit 0; }\necho LATIN1\n' >"$FAKEBIN/psql"
 chmod +x "$FAKEBIN/psql"
-MARCA='CONTRASENA-QUE-NO-DEBE-SALIR'
-playwright_output="$( (cd "$BANCO/repo" && PATH="$FAKEBIN:$PATH" TMPDIR="$FUERA" \
-	OLIVARES_TEST_POSTGRES_SUPERUSER_DSN="postgres://usr:${MARCA}@127.0.0.1:5432/db?sslmode=disable" \
+MARKER='PASSWORD-THAT-MUST-NOT-LEAK'
+playwright_output="$( (cd "$BENCH/repo" && PATH="$FAKEBIN:$PATH" TMPDIR="$OUTSIDE" \
+	OLIVARES_TEST_POSTGRES_SUPERUSER_DSN="postgres://usr:${MARKER}@127.0.0.1:5432/db?sslmode=disable" \
 	bash "$GATE") 2>&1 || true )"
 if case "$playwright_output" in *"uses LATIN1"*) true;; *) false;; esac; then
 	printf '  ok    %-58s emitted\n' "the template notice is emitted (case precondition)"
 	pass_count=$((pass_count + 1))
-	if case "$playwright_output" in *"$MARCA"*) true;; *) false;; esac; then
+	if case "$playwright_output" in *"$MARKER"*) true;; *) false;; esac; then
 		printf '  FAIL  %-58s the password APPEARS\n' "the notice does NOT contain the DSN password"
 		fail_count=$((fail_count + 1))
 	else
@@ -395,41 +395,41 @@ else
 fi
 
 
-# ── 3-septies · «ENVUELTA» NO ES «VA A CORRER»: las dos mitades del predicado ─────────────────
-# ⛔ POR QUE, medido el 2026-09-04 (r27) tras el bloqueante del contraste Codex y REPRODUCIDO antes
-#    de curarlo: la primera version de la guarda final trataba una receta ENVUELTA como prueba de
-#    que Postgres iba a ejecutarse. Con una pata envuelta, `psql` presente, ningun servidor
-#    alcanzable y sin DSN, el helper no emite ninguna DSN, `pgtest.classify` devuelve `gateSkip` y
-#    no corre NADA — pero el gate contestaba 2. Eso es SOBRE-BLOQUEO, y esta pata va DESNUDA en el
-#    gancho bajo `set -e`: habria matado todo push en esa caja.
+# ── 3-septies · «WRAPPED» IS NOT «WILL RUN»: the two halves of the predicate ─────────────────
+# ⛔ WHY, measured on 2026-09-04 (r27) after the Codex contrast's blocker and REPRODUCED before
+#    curing it: the first version of the final guard treated a WRAPPED recipe as proof
+#    that Postgres was going to run. With a wrapped leg, `psql` present, no server
+#    reachable and no DSN, the helper emits no DSN, `pgtest.classify` returns `gateSkip` and
+#    nothing runs — but the gate answered 2. That is OVER-BLOCKING, and this leg goes BARE in the
+#    hook under `set -e`: it would have killed every push on that box.
 #
-# Las dos mitades se prueban por separado, porque una sola no distingue la cura del defecto:
-#   (a) no hay DSN efectiva  -> NO bloquea (0): lo que se rompio y se curo
-#   (b) hay DSN efectiva y la postura no se pudo mirar -> 2: lo que la base dejaba pasar EN VERDE
-LPM="$BANCO/lab-modo"
+# The two halves are tested separately, because a single one does not tell the remedy from the defect:
+#   (a) there is no effective DSN  -> does NOT block (0): what broke and was cured
+#   (b) there is an effective DSN and the posture could not be looked at -> 2: what the base let through GREEN
+LPM="$BENCH/lab-mode"
 rm -rf "$LPM"; mkdir -p "$LPM/.githooks" "$LPM/scripts"
-printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:pesada-pg\n' >"$LPM/.githooks/pre-push"
-printf '  test:pesada-pg:\n    cmds:\n      - bash scripts/with-pg-env.sh go test ./...\n  otra:\n' >"$LPM/Taskfile.yml"
+printf 'pre-push: running the FULL gate locally (build + test + web).\ntask test:heavy-pg\n' >"$LPM/.githooks/pre-push"
+printf '  test:heavy-pg:\n    cmds:\n      - bash scripts/with-pg-env.sh go test ./...\n  other:\n' >"$LPM/Taskfile.yml"
 git -C "$LPM" init -q 2>/dev/null
-# `psql` que EXISTE y no obtiene encoding: fuerza «no pude mirar la plantilla» sin depender de la caja
-PSQLMUDO="$BANCO/psqlmudo"
-mkdir -p "$PSQLMUDO"
-printf '#!/usr/bin/env bash\n[ "${1:-}" = "--version" ] && { echo "psql (PostgreSQL) 15.0"; exit 0; }\nexit 1\n' >"$PSQLMUDO/psql"
-chmod +x "$PSQLMUDO/psql"
+# a `psql` that EXISTS and gets no encoding: it forces «could not look at the template» without depending on the box
+PSQLMUTE="$BENCH/psqlmute"
+mkdir -p "$PSQLMUTE"
+printf '#!/usr/bin/env bash\n[ "${1:-}" = "--version" ] && { echo "psql (PostgreSQL) 15.0"; exit 0; }\nexit 1\n' >"$PSQLMUTE/psql"
+chmod +x "$PSQLMUTE/psql"
 
-# (a) el helper no emite DSN: nada correra contra Postgres -> NO bloquea
+# (a) the helper emits no DSN: nothing will run against Postgres -> does NOT block
 printf '#!/usr/bin/env bash\nexit 0\n' >"$LPM/scripts/pg-test-env.sh"; chmod +x "$LPM/scripts/pg-test-env.sh"
 # This no-DSN fixture must not inherit the developer's configured test connection.
 # Clear only this invocation; the other cases retain their real PostgreSQL inputs.
-(cd "$LPM" && PATH="$PSQLMUDO:$PATH" TMPDIR="$FUERA" \
+(cd "$LPM" && PATH="$PSQLMUTE:$PATH" TMPDIR="$OUTSIDE" \
 	OLIVARES_TEST_POSTGRES_SUPERUSER_DSN='' OLIVARES_TEST_POSTGRES_DSN='' OLIVARES_TEST_POSTGRES_ADMIN_DSN='' \
-	bash "$GATE") >"$BANCO/out.log" 2>&1
+	bash "$GATE") >"$BENCH/out.log" 2>&1
 comprobar "wrapped leg WITHOUT an effective DSN does NOT block" 0 "$?"
 
-# (b) el helper SI emite DSN y hay algo que habla Postgres detras: la pata VA a correr contra una
-#     plantilla que nadie miro -> 2. El senuelo contesta al SSLRequest para que la sonda pase y el
-#     caso llegue a la guarda final en vez de morir antes en «nadie escucha».
-cat >"$BANCO/pg-fake.py" <<'PYSRV'
+# (b) the helper DOES emit a DSN and something that speaks Postgres is behind it: the leg WILL run against a
+#     template nobody looked at -> 2. The decoy answers the SSLRequest so the probe passes and the
+#     case reaches the final guard instead of dying earlier at «nobody listens».
+cat >"$BENCH/pg-fake.py" <<'PYSRV'
 import socket, struct, sys, threading, time
 srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 srv.bind(("127.0.0.1", 0)); srv.listen(4)
@@ -439,22 +439,22 @@ def serve():
         try: c, _ = srv.accept()
         except OSError: return
         try:
-            c.recv(64); c.sendall(b"N")     # respuesta de Postgres al SSLRequest
+            c.recv(64); c.sendall(b"N")     # Postgres's answer to the SSLRequest
         except OSError: pass
         finally: c.close()
 threading.Thread(target=serve, daemon=True).start()
 time.sleep(30)
 PYSRV
 if command -v python3 >/dev/null 2>&1; then
-	python3 "$BANCO/pg-fake.py" "$BANCO/pgport" & PGF_PID=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BANCO/pgport" ] && break; sleep 0.3; done
-	PGF_PUERTO="$(cat "$BANCO/pgport" 2>/dev/null)"
-	if [ -n "$PGF_PUERTO" ]; then
-		printf '#!/usr/bin/env bash\nprintf %%s\\n "export OLIVARES_TEST_POSTGRES_SUPERUSER_DSN=\\"postgres://u:p@127.0.0.1:%s/db?sslmode=disable\\""\n' "$PGF_PUERTO" >"$LPM/scripts/pg-test-env.sh"
+	python3 "$BENCH/pg-fake.py" "$BENCH/pgport" & PGF_PID=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BENCH/pgport" ] && break; sleep 0.3; done
+	PGF_PORT="$(cat "$BENCH/pgport" 2>/dev/null)"
+	if [ -n "$PGF_PORT" ]; then
+		printf '#!/usr/bin/env bash\nprintf %%s\\n "export OLIVARES_TEST_POSTGRES_SUPERUSER_DSN=\\"postgres://u:p@127.0.0.1:%s/db?sslmode=disable\\""\n' "$PGF_PORT" >"$LPM/scripts/pg-test-env.sh"
 		chmod +x "$LPM/scripts/pg-test-env.sh"
-		(cd "$LPM" && PATH="$PSQLMUDO:$PATH" TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+		(cd "$LPM" && PATH="$PSQLMUTE:$PATH" TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 		comprobar "with an effective DSN and an unchecked configuration, reports COULD NOT CHECK (2)" 2 "$?"
-		dice "and says a listener is not a session" "does not establish a usable session"
+		says "and says a listener is not a session" "does not establish a usable session"
 	else
 		printf '  NOTICE could not start the fake Postgres: half (b) was NOT exercised\n'
 	fi
@@ -464,22 +464,22 @@ else
 fi
 
 
-# ── 3-octies · EL SUJETO NO PUEDE ESTAR ROTO, y una bateria verde no lo garantiza ─────────────
-# ⛔ POR QUE, medido el 2026-09-04 (r27) y señalado por el contraste Codex (ALTO-03): dos `echo`
-#    de una cura mía acababan en `\\` en vez de `\` — un escapado equivocado al GENERAR el codigo,
-#    no al escribirlo. La continuacion de linea se rompe, la linea siguiente se EJECUTA como
-#    comando, y el gate imprime «command not found» dos veces en un camino real. La bateria
-#    estaba en 30/0 por encima de eso: ninguna asercion miraba si el sujeto se rompia, porque
-#    todas miraban rc y mensajes, y un `command not found` no cambia ni uno ni otro.
+# ── 3-octies · THE SUBJECT CANNOT BE BROKEN, and a green battery does not guarantee it ─────────────
+# ⛔ WHY, measured on 2026-09-04 (r27) and pointed out by the Codex contrast (HIGH-03): two `echo`s
+#    of a remedy of mine ended in `\\` instead of `\` — a wrong escape when GENERATING the code,
+#    not when writing it. The line continuation breaks, the next line is EXECUTED as a
+#    command, and the gate prints «command not found» twice on a real path. The battery
+#    was at 30/0 on top of that: no assertion looked at whether the subject broke, because
+#    all of them looked at rc and messages, and a `command not found` changes neither.
 #
-# Alcance declarado: comprueba los caminos que ESTA bateria ejercita, no el guion entero. Un
-# camino que nadie corre puede seguir roto, y este caso no lo vera.
+# Declared scope: it checks the paths THIS battery exercises, not the whole script. A
+# path nobody runs may still be broken, and this case will not see it.
 rotos=0
-comprueba_roto() { # comprueba_roto <etiqueta> <salida>
-	# ⛔ SIN TUBERIA DENTRO DEL BOOLEANO: una tuberia cuyo consumidor cierra pronto puede
-	#    devolver 141 EN EXITO bajo `pipefail`: el productor recibe SIGPIPE. `lint:sigpipe-booleans`
-	#    lo cazo en MI propio fichero (deuda 0 -> 4). Es la clase que llevo el dia adjudicando a
-	#    otros, cometida al escribir la guarda. La forma es la que el propio gate imprime.
+check_not_broken() { # check_not_broken <label> <output>
+	# ⛔ NO PIPE INSIDE THE BOOLEAN: a pipe whose consumer closes early may
+	#    return 141 ON SUCCESS under `pipefail`: the producer receives SIGPIPE. `lint:sigpipe-booleans`
+	#    caught it in MY own file (debt 0 -> 4). It is the class I have been adjudicating on
+	#    others all day, committed while writing the guard. The form is the one the gate itself prints.
 	roto_grep="$(printf '%s' "$2" | grep -inE 'command not found|syntax error|unbound variable' || true)"
 	if [ -n "$roto_grep" ]; then
 		printf '  FAIL  %-58s %s\n' "the subject does not fail: $1" "$(printf '%s\n' "$roto_grep" | head -1)"
@@ -487,12 +487,12 @@ comprueba_roto() { # comprueba_roto <etiqueta> <salida>
 		rotos=$((rotos + 1))
 	fi
 }
-PSQLMUDO2="$BANCO/psqlmudo2"; mkdir -p "$PSQLMUDO2"
-printf '#!/usr/bin/env bash\n[ "${1:-}" = "--version" ] && { echo "psql (PostgreSQL) 15.0"; exit 0; }\nexit 1\n' >"$PSQLMUDO2/psql"
-chmod +x "$PSQLMUDO2/psql"
-comprueba_roto "without a DSN"  "$( (cd "$BANCO/repo" && PATH="$PSQLMUDO2:$PATH" TMPDIR="$FUERA" bash "$GATE") 2>&1 || true )"
-comprueba_roto "with a DSN"  "$( (cd "$BANCO/repo" && PATH="$PSQLMUDO2:$PATH" TMPDIR="$FUERA" OLIVARES_TEST_POSTGRES_SUPERUSER_DSN='postgres://u:p@127.0.0.1:5999/d' bash "$GATE") 2>&1 || true )"
-comprueba_roto "without psql" "$( (cd "$BANCO/repo" && TMPDIR="$FUERA" bash "$GATE") 2>&1 || true )"
+PSQLMUTE2="$BENCH/psqlmute2"; mkdir -p "$PSQLMUTE2"
+printf '#!/usr/bin/env bash\n[ "${1:-}" = "--version" ] && { echo "psql (PostgreSQL) 15.0"; exit 0; }\nexit 1\n' >"$PSQLMUTE2/psql"
+chmod +x "$PSQLMUTE2/psql"
+check_not_broken "without a DSN"  "$( (cd "$BENCH/repo" && PATH="$PSQLMUTE2:$PATH" TMPDIR="$OUTSIDE" bash "$GATE") 2>&1 || true )"
+check_not_broken "with a DSN"  "$( (cd "$BENCH/repo" && PATH="$PSQLMUTE2:$PATH" TMPDIR="$OUTSIDE" OLIVARES_TEST_POSTGRES_SUPERUSER_DSN='postgres://u:p@127.0.0.1:5999/d' bash "$GATE") 2>&1 || true )"
+check_not_broken "without psql" "$( (cd "$BENCH/repo" && TMPDIR="$OUTSIDE" bash "$GATE") 2>&1 || true )"
 if [ "$rotos" -eq 0 ]; then
 	printf '  ok    %-58s 3 paths\n' "the subject does not fail on any path"
 	pass_count=$((pass_count + 1))
@@ -500,32 +500,32 @@ else
 	fail_count=$((fail_count + rotos))
 fi
 
-# ── 3-nonies · LOS CUATRO HUECOS QUE EL CONTRASTE NOMBRO Y LA BATERIA NO CUBRIA ───────────────
-# Cada uno con su mutante indicado en el acta: los cuatro SOBREVIVIAN a 30/0, que es la
-# definicion de un hueco de banco — no fallaban, es que nadie preguntaba.
+# ── 3-nonies · THE FOUR GAPS THAT THE CONTRAST NAMED AND THE BATTERY DID NOT COVER ───────────────
+# Each one with its mutant stated in the record: all four SURVIVED 30/0, which is the
+# definition of a bench gap — they did not fail, nobody was asking.
 
-# (f) ALTO-02 · el censo tiene que ver la llamada INDENTADA a `task test`, no solo `^task`.
-LCEN="$BANCO/lab-censo"; rm -rf "$LCEN"; mkdir -p "$LCEN/.githooks" "$LCEN/scripts"
+# (f) HIGH-02 · the census has to see the INDENTED call to `task test`, not only `^task`.
+LCEN="$BENCH/lab-census"; rm -rf "$LCEN"; mkdir -p "$LCEN/.githooks" "$LCEN/scripts"
 printf 'pre-push: running the FULL gate locally (build + test + web).\n\ttask test\n' >"$LCEN/.githooks/pre-push"
-printf '  test:\n    cmds:\n      - bash scripts/with-pg-env.sh go test ./...\n  otra:\n' >"$LCEN/Taskfile.yml"
+printf '  test:\n    cmds:\n      - bash scripts/with-pg-env.sh go test ./...\n  other:\n' >"$LCEN/Taskfile.yml"
 printf '#!/usr/bin/env bash\nprintf %%s\\n "export OLIVARES_TEST_POSTGRES_SUPERUSER_DSN=\\"postgres://u:p@127.0.0.1:5999/db\\""\n' >"$LCEN/scripts/pg-test-env.sh"
 chmod +x "$LCEN/scripts/pg-test-env.sh"
 git -C "$LCEN" init -q 2>/dev/null
-(cd "$LCEN" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+(cd "$LCEN" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 comprobar "an INDENTED leg with Postgres is also counted" 1 "$?"
-dice "and names it" "test"
+says "and names it" "test"
 
-# (g) MEDIO-01 · app/admin sin superusuario es HALLAZGO (1), no «no pude mirar» (2).
+# (g) MEDIUM-01 · app/admin without a superuser is a FINDING (1), not «could not look» (2).
 if ! command -v psql >/dev/null 2>&1; then
-	(cd "$BANCO/repo" && TMPDIR="$FUERA" OLIVARES_TEST_POSTGRES_DSN='postgres://u:p@127.0.0.1:5999/d' bash "$GATE") >"$BANCO/out.log" 2>&1
+	(cd "$BENCH/repo" && TMPDIR="$OUTSIDE" OLIVARES_TEST_POSTGRES_DSN='postgres://u:p@127.0.0.1:5999/d' bash "$GATE") >"$BENCH/out.log" 2>&1
 	comprobar "only app DSN, without superuser: FINDING (1), not 2" 1 "$?"
-	dice "and names gateMisconfigured by its source" "pgtest.go:289-298"
+	says "and names gateMisconfigured by its source" "pgtest.go:289-298"
 else
 	printf '  NOTICE this host HAS psql: the app-only branch without a client was NOT exercised\n'
 fi
 
-# (h) MEDIO-02 · la respuesta valida `S` (PgBouncer/Postgres con TLS) tambien es Postgres.
-cat >"$BANCO/pg-s.py" <<'PYS'
+# (h) MEDIUM-02 · the valid answer `S` (PgBouncer/Postgres with TLS) is also Postgres.
+cat >"$BENCH/pg-s.py" <<'PYS'
 import socket, sys, threading, time
 srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 srv.bind(("127.0.0.1", 0)); srv.listen(4)
@@ -542,14 +542,14 @@ threading.Thread(target=serve, daemon=True).start()
 time.sleep(30)
 PYS
 if command -v python3 >/dev/null 2>&1; then
-	python3 "$BANCO/pg-s.py" "$BANCO/sport" & PGS_PID=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BANCO/sport" ] && break; sleep 0.3; done
-	SP="$(cat "$BANCO/sport" 2>/dev/null)"
+	python3 "$BENCH/pg-s.py" "$BENCH/sport" & PGS_PID=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BENCH/sport" ] && break; sleep 0.3; done
+	SP="$(cat "$BENCH/sport" 2>/dev/null)"
 	if [ -n "$SP" ]; then
-		emite_dsn "$SP"
-		(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+		emit_dsn "$SP"
+		(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 		rc_s=$?
-		if [ "$rc_s" -eq 1 ] && grep -q "does not speak PostgreSQL" "$BANCO/out.log" 2>/dev/null; then
+		if [ "$rc_s" -eq 1 ] && grep -q "does not speak PostgreSQL" "$BENCH/out.log" 2>/dev/null; then
 			printf '  FAIL  %-58s the S response was rejected\n' "a server answering S IS PostgreSQL"
 			fail_count=$((fail_count + 1))
 		else
@@ -562,8 +562,8 @@ if command -v python3 >/dev/null 2>&1; then
 	kill "$PGS_PID" 2>/dev/null
 fi
 
-# (i) MEDIO-04 · un listener que acepta y CALLA no es «nadie escucha».
-cat >"$BANCO/mudo.py" <<'PYM'
+# (i) MEDIUM-04 · a listener that accepts and stays SILENT is not «nobody listens».
+cat >"$BENCH/mute.py" <<'PYM'
 import socket, sys, threading, time
 srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 srv.bind(("127.0.0.1", 0)); srv.listen(4)
@@ -572,21 +572,21 @@ def serve():
     while True:
         try: c, _ = srv.accept()
         except OSError: return
-        time.sleep(8)      # acepta y no contesta nunca
+        time.sleep(8)      # accepts and never answers
         try: c.close()
         except OSError: pass
 threading.Thread(target=serve, daemon=True).start()
 time.sleep(30)
 PYM
 if command -v python3 >/dev/null 2>&1; then
-	python3 "$BANCO/mudo.py" "$BANCO/mport" & MUDO_PID=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BANCO/mport" ] && break; sleep 0.3; done
-	MP="$(cat "$BANCO/mport" 2>/dev/null)"
+	python3 "$BENCH/mute.py" "$BENCH/mport" & MUTE_PID=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BENCH/mport" ] && break; sleep 0.3; done
+	MP="$(cat "$BENCH/mport" 2>/dev/null)"
 	if [ -n "$MP" ]; then
-		emite_dsn "$MP"
-		(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+		emit_dsn "$MP"
+		(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 		comprobar "a SILENT listener is not 'no listener'" 1 "$?"
-		if grep -q "No listener" "$BANCO/out.log" 2>/dev/null; then
+		if grep -q "No listener" "$BENCH/out.log" 2>/dev/null; then
 			printf '  FAIL  %-58s reports absence\n' "and diagnoses it as not speaking Postgres"
 			fail_count=$((fail_count + 1))
 		else
@@ -596,17 +596,17 @@ if command -v python3 >/dev/null 2>&1; then
 	else
 		printf '  NOTICE could not start the silent fixture: MEDIO-04 was NOT exercised\n'
 	fi
-	kill "$MUDO_PID" 2>/dev/null
+	kill "$MUTE_PID" 2>/dev/null
 fi
 
 
-# (j) MEDIO-04, LA OTRA MITAD · un destino que DESCARTA el SYN da timeout AL CONECTAR, y eso no
-#     es «nadie escucha»: es que no se pudo saber. El caso (i) —listener que acepta y calla— NO
-#     ejercita este camino, y se vio porque su mutante SOBREVIVIA: el timeout de (i) ocurre en el
-#     `recv`, ya cubierto. Un mutante que sobrevive es un hueco de banco, no un adorno.
+# (j) MEDIUM-04, THE OTHER HALF · a destination that DROPS the SYN times out AT CONNECT, and that is not
+#     «nobody listens»: it is that it could not be known. Case (i) — a listener that accepts and stays silent — does NOT
+#     exercise this path, and that was seen because its mutant SURVIVED: (i)'s timeout happens in the
+#     `recv`, already covered. A mutant that survives is a bench gap, not an ornament.
 #
-#     Lleva su PRECONDICION ejecutable porque depende de la red de la caja: si esa direccion no
-#     da timeout aqui, el caso se DECLARA no ejercitado en vez de pasar por casualidad.
+#     It carries its executable PRECONDITION because it depends on the box's network: if that address
+#     does not time out here, the case DECLARES itself not exercised instead of passing by chance.
 AGUJERO="10.255.255.1"
 if timeout 12 python3 -c '
 import socket, sys
@@ -617,9 +617,9 @@ except OSError: sys.exit(1)
 ' 2>/dev/null; then
 	printf '#!/usr/bin/env bash\nprintf %%s\\n "export OLIVARES_TEST_POSTGRES_SUPERUSER_DSN=\\"postgres://u:p@%s:5432/db\\""\n' "$AGUJERO" >"$LPG/scripts/pg-test-env.sh"
 	chmod +x "$LPG/scripts/pg-test-env.sh"
-	(cd "$LPG" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+	(cd "$LPG" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 	comprobar "a destination dropping SYN: NOT 'no listener'" 1 "$?"
-	if grep -q "No listener" "$BANCO/out.log" 2>/dev/null; then
+	if grep -q "No listener" "$BENCH/out.log" 2>/dev/null; then
 		printf '  FAIL  %-58s reports absence\n' "and a connection timeout is diagnosed separately"
 		fail_count=$((fail_count + 1))
 	else
@@ -630,26 +630,26 @@ else
 	printf '  NOTICE %s does not time out on this network: MEDIO-04 (connect) was NOT exercised\n' "$AGUJERO"
 fi
 
-# ── 4 · EL MUTANTE DEL TMPDIR: dentro de un repositorio ───────────────────────────────────────
-# Tumbó lint:mid-operation con 14/1 mientras el árbol estaba impecable.
-mkdir -p "$BANCO/repo/.tmp-dentro"
-correr "$BANCO/repo/.tmp-dentro"
+# ── 4 · THE TMPDIR MUTANT: inside a repository ───────────────────────────────────────
+# It took down lint:mid-operation at 14/1 while the tree was impeccable.
+mkdir -p "$BENCH/repo/.tmp-inside"
+run_gate "$BENCH/repo/.tmp-inside"
 comprobar "TMPDIR INSIDE a repository is REJECTED" 1 "$?"
-dice "and reports that it is inside" "INSIDE a repository"
+says "and reports that it is inside" "INSIDE a repository"
 
-# ── 5 · TMPDIR que no ejecuta ─────────────────────────────────────────────────────────────────
-# Se monta quitando el bit de ejecución al directorio, que es lo que un noexec produce a efectos
-# del sujeto: un guion recién escrito ahí no corre.
-NOEXEC="$BANCO/tmp-noexec"
+# ── 5 · TMPDIR that does not execute ──────────────────────────────────────────────────
+# It is set up by removing the execute bit from the directory, which is what a noexec produces as far as
+# the subject goes: a script freshly written there does not run.
+NOEXEC="$BENCH/tmp-noexec"
 mkdir -p "$NOEXEC"
 if command -v setfacl >/dev/null 2>&1 || true; then :; fi
-# Sin privilegios para montar noexec, se comprueba la OTRA mitad del predicado: un TMPDIR ausente
-# es NO HE PODIDO MIRAR, nunca limpio.
-correr "$BANCO/no-existe-este-tmpdir"
+# Without privileges to mount noexec, the OTHER half of the predicate is tested: an absent TMPDIR
+# is COULD NOT LOOK, never clean.
+run_gate "$BENCH/no-such-tmpdir"
 comprobar "a missing TMPDIR reports COULD NOT CHECK" 2 "$?"
 
-# ── 6 · Y fuera de un repositorio, el gate no adivina ─────────────────────────────────────────
-(cd "$BANCO" && TMPDIR="$FUERA" bash "$GATE") >"$BANCO/out.log" 2>&1
+# ── 6 · And outside a repository, the gate does not guess ─────────────────────────────────────
+(cd "$BENCH" && TMPDIR="$OUTSIDE" bash "$GATE") >"$BENCH/out.log" 2>&1
 comprobar "outside a repository reports COULD NOT CHECK, not clean" 2 "$?"
 
 echo "test-lane-preflight: $pass_count passed, $fail_count failed"

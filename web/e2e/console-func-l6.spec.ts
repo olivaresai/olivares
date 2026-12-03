@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -670,8 +670,8 @@ test('eventing authors, revisions, bulk work, replay, filters, and DLQ are live'
   await expect(page.getByText('Policy in force')).toBeVisible()
   await expect(page.getByText('Armed', { exact: true }).last()).toBeVisible()
 
-  await page.getByRole('button', { name: 'New subscription' }).click()
-  const createDialog = page.getByRole('dialog', { name: 'New subscription' })
+  await page.getByRole('button', { name: 'New webhook' }).click()
+  const createDialog = page.getByRole('dialog', { name: 'New webhook' })
   await createDialog
     .getByRole('textbox', { name: 'Name' })
     .fill(subscriptionName)

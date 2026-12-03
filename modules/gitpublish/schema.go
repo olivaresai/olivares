@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,8 @@ const (
 	// optimistic update) in the claim transaction, so two claims in one scope
 	// serialize on that row on every engine.
 	kindScope model.Kind = "gitpublish.scope"
+	// kindPRWatch is one session's linked or watched pull request on an approved target.
+	kindPRWatch model.Kind = "gitpublish.pr_watch"
 )
 
 // The None reasons of the text columns below: what each stored value is, with
@@ -38,6 +40,7 @@ const (
 	reasonIntentCredential   = "the credential binding id pinned at the claim, compared only with the binding current at dispatch: publish.go:317, publish.go:707"
 	reasonIntentRepository   = "the repository binding id pinned at the claim, compared only with the binding current at dispatch: publish.go:317, publish.go:708"
 	reasonRepoID             = "the host repository identity from the repository binding, compared only with the current binding: publish.go:317, publish.go:708, reconcile.go:165"
+	reasonFolderRef          = "the workspace_ref of the registered folder whose own remote the target is, an engine-minted id: records.go:70"
 	reasonPushPrefix         = "a branch-name prefix ending in a slash, validated and compared only with branch names: targets.go:47-48, targets.go:98, publish.go:429"
 	reasonMergeBases         = "comma-joined branch names, each validated and compared only with branch names: targets.go:101-102, publish.go:429, publish.go:436"
 	reasonEffect             = "an effect from a closed set: records.go:37-39, records.go:269"
@@ -72,11 +75,24 @@ const (
 	reasonObservationRequest = "the host's request id, cut to 128 characters of a fixed alphabet: connectors/gitpublish/result.go:119-132, publish.go:839"
 	reasonObservationAt      = "an RFC 3339 UTC instant written as a time: records.go:319, records.go:129-134"
 	reasonProposalRun        = "the session run whose approved proposal the intent carries out, a validated run id, only checked for presence, rendered and audited: publish.go:62-68, publish.go:585-600, audit.go:43"
+	reasonSessionRun         = "the session run a publication came from, a validated run id, recorded and only rendered: publish.go:487, records.go:240, routes.go:293"
 	reasonProposalApproval   = "the governance approval id the proposal spent, matched against the operation alphabet and only rendered and audited: publish.go:62-68, audit.go:43, routes.go:202"
 	reasonCommentState       = "a run result from a closed set, rendered in the external comment: comments.go:38-41, comments.go:72"
 	reasonPullRequestURL     = "an optional HTTPS pull-request URL bound to the approved repository, rendered in the external comment: publish.go:329, comments.go:73-74"
 	reasonObservedCommentID  = "a host issue-comment id read from the host, recorded as observation evidence and rendered only: publish.go:1040, routes.go:253"
 	reasonObservedCommentURL = "a host issue-comment URL returned for evidence, never fetched by the module: records.go:224, routes.go:253"
+	reasonPRWatchWorkspace   = "the workspace the watched target and session belong to, used only as authorization lineage: pr_watch.go:182"
+	reasonPRWatchTarget      = "a publication target row id, used only as a lookup filter: pr_watch.go:183"
+	reasonPRWatchSessionRun  = "the session run UUID that linked or watches the pull request, used only as a lookup filter: pr_watch.go:185"
+	reasonPRWatchURL         = "the canonical pull-request page URL derived from the approved repository binding, rendered only: pr_watch.go:187"
+	reasonPRWatchTitle       = "the pull request title read from the host and bounded at 512 bytes, rendered only: pr_watch.go:188"
+	reasonPRWatchState       = "a pull request state from a closed set (open, draft, closed, merged, unknown): pr_watch.go:189"
+	reasonPRWatchRef         = "a pull request branch name read from the host and bounded at 255 bytes: pr_watch.go:190"
+	reasonPRWatchSHA         = "a commit SHA read from the host: pr_watch.go:192"
+	reasonPRWatchChecks      = "a CI check aggregate state from a closed set (unknown, pending, passed, failed): pr_watch.go:193"
+	reasonPRWatchEvents      = "comma-joined event kinds from a closed set subscribed by the session: pr_watch.go:196"
+	reasonPRWatchCursorJSON  = "bounded JSON of seen review/comment IDs and delivered head_sha+event fingerprints, never principals: pr_watch.go:197"
+	reasonPRWatchObservedAt  = "an RFC 3339 UTC instant written and parsed as a time: pr_watch.go:198"
 )
 
 func none(reason string) *model.ColumnDecl { return model.None(reason) }
@@ -120,6 +136,7 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			text("push_prefix", reasonPushPrefix),
 			text("merge_bases", reasonMergeBases),
 			{Name: "created_by", Kind: model.KindText, Principal: model.Ref(model.EncodeUserRef, model.ClassEvidence)},
+			{Name: "folder_ref", Kind: model.KindText, Nullable: true, Principal: model.None(reasonFolderRef)},
 		},
 		Indexes: []model.IndexSpec{{
 			Name: "gitpublish_target_binding_uniq", Columns: []string{model.ColTenantID, "credential_binding", "repository_binding"}, Unique: true,
@@ -169,6 +186,7 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		nullIntField("req_cost_micro_usd"),
 		nullText("obs_comment_id", reasonObservedCommentID),
 		nullText("obs_comment_url", reasonObservedCommentURL),
+		nullText("session_run", reasonSessionRun),
 	}
 	if err := reg.Register(model.EntityDescriptor{
 		Kind:   kindIntent,
@@ -197,7 +215,7 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 	}); err != nil {
 		return err
 	}
-	return reg.Register(model.EntityDescriptor{
+	if err := reg.Register(model.EntityDescriptor{
 		Kind:  kindObservation,
 		Table: "gitpublish_observation",
 		Fields: []model.FieldSpec{
@@ -213,6 +231,35 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			{Name: "actor", Kind: model.KindText, Nullable: true, Principal: model.Ref(model.EncodeUserRef, model.ClassEvidence)},
 		},
 		AppendOnly:       true,
+		WorkspaceLineage: lineage(),
+	}); err != nil {
+		return err
+	}
+	return reg.Register(model.EntityDescriptor{
+		Kind:  kindPRWatch,
+		Table: "gitpublish_pr_watch",
+		Fields: []model.FieldSpec{
+			textIdx("workspace_id", reasonPRWatchWorkspace),
+			textIdx("target_id", reasonPRWatchTarget),
+			intField("pr_number"),
+			textIdx("session_run", reasonPRWatchSessionRun),
+			{Name: "created_by", Kind: model.KindText, Nullable: true, Principal: model.Ref(model.EncodeUserRef, model.ClassEvidence)},
+			text("pr_url", reasonPRWatchURL),
+			text("title", reasonPRWatchTitle),
+			text("state", reasonPRWatchState),
+			text("head_ref", reasonPRWatchRef),
+			text("base_ref", reasonPRWatchRef),
+			text("head_sha", reasonPRWatchSHA),
+			text("checks_state", reasonPRWatchChecks),
+			boolField("conflict"),
+			boolField("watching"),
+			text("watch_events", reasonPRWatchEvents),
+			text("cursor_json", reasonPRWatchCursorJSON),
+			text("last_observed_at", reasonPRWatchObservedAt),
+		},
+		Indexes: []model.IndexSpec{{
+			Name: "gitpublish_pr_watch_uniq", Columns: []string{model.ColTenantID, "session_run", "target_id", "pr_number"}, Unique: true,
+		}},
 		WorkspaceLineage: lineage(),
 	})
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package github
@@ -39,14 +39,14 @@ func TestCommitTreeValidatesTheCompleteBody(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			compares := 0
 			s := openGitHubHost(t, func(w http.ResponseWriter, r *http.Request) {
-				switch p := r.URL.Path; {
-				case p == r3Repo+"/commits/main":
+				switch p := r.URL.Path; p {
+				case r3Repo + "/commits/main":
 					_, _ = io.WriteString(w, base)
-				case p == r3Repo+"/commits/dev":
+				case r3Repo + "/commits/dev":
 					_, _ = io.WriteString(w, head)
-				case p == r3Repo+"/git/commits/"+head:
+				case r3Repo + "/git/commits/" + head:
 					_, _ = io.WriteString(w, object+tc.suffix)
-				case p == r3Repo+"/compare/"+base+"..."+head:
+				case r3Repo + "/compare/" + base + "..." + head:
 					compares++
 					writeGitHubFiles(w, "main.go")
 				default:

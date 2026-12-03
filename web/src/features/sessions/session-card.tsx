@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Link } from '@tanstack/react-router'
@@ -36,11 +36,13 @@ import { GovernancePanel } from '@/features/agentops/governance-panel'
 import { LiveConsole } from '@/features/agentops/live-console'
 import { EventsPanel, RunInfo } from '@/features/agentops/run-detail'
 import { RunStateBadge } from '@/features/agentops/run-state-badge'
-import { sessionNameLadder } from '@/features/home/work-line'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
+import { useAuth } from '@/lib/auth/context'
+import { useViewAccess } from '@/features/navigation/authorization'
 import { FEATURE_VIEWS } from '@/features/registry'
 import { LiveDot, RelTimeLabel, humanDurationSeconds } from '@/features/shared'
 import { NamedRef } from '@/features/shared/named-ref'
-import { tickLive, useSecondClock } from '@/features/shared/use-second-clock'
+import { tickLive, useClock } from '@/features/shared/clock'
 import { formatInt, formatMicroUsd, formatTokens } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AttributionChip } from './attribution-chip'
@@ -51,6 +53,7 @@ import {
   isLiveRun,
   isScopedRow,
   primaryRun,
+  runName,
   sessionNaming,
   type Capability,
   type ControlLevel,
@@ -69,9 +72,8 @@ export type { SessionTarget } from './session-target'
 
 /**
  * SessionCard — ONE card for one session, whether it was discovered or launched
- *. Both console entrances (`/sessions` under Visibility and `/agentops` under
- * Management) open this same card, and it always answers the two questions the split
- * screens could not:
+ *. The one console destination, `/sessions`, opens this card, and it always answers
+ * the two questions the split screens could not:
  *
  *  · PROVENANCE — did Olivares start this session, or does it only observe it? It is
  *    resolved against the ENGINE (`GET /runs?claude_session_id=…`, an exact store
@@ -161,6 +163,14 @@ function CardBody({
   const defaultRun = primaryRun(session.runs)
   const run = session.runs.find((r) => r.run_ref === selectedRun) ?? defaultRun
   const caps = capabilities({ ...session, runs: run ? [run] : [] }, grants)
+  // Its output and its ledger are its launcher's: oversight reaches another person's
+  // session for what it is, and the engine answers 404 to a read of either (readsContent),
+  // so the card offers neither for their session.
+  const { principal } = useAuth()
+  const content = !!run && !launchedByAnother(run, principal?.user_id)
+  // A tab chosen on one's own run that this run does not offer opens on its overview.
+  const shownTab =
+    !content && (tab === 'live' || tab === 'lifecycle') ? 'overview' : tab
   // The level describes the run the card is ACTING ON, not the session's strongest.
   // Seen on screen while switching runs: the header kept saying "Full control" (the
   // bridged run's reach) while the capability list correctly described the relayed one
@@ -171,6 +181,9 @@ function CardBody({
   // The one ladder, same call the rail makes — so the sheet and the row that opened it
   // can never tell the same session two different names.
   const naming = sessionNaming(session, t('untitled'))
+  // The access map is offered only where its page opens: its read is the administrator's.
+  const { navigable } = useViewAccess()
+  const accessMap = FEATURE_VIEWS.find((view) => view.id === 'accessMap')
 
   if (loading) {
     return (
@@ -185,9 +198,9 @@ function CardBody({
       <SheetHeader>
         <SheetTitle className="flex items-center gap-2">
           {session.provenance === 'launched' ? (
-            <Terminal className="size-4 text-accent-text" />
+            <Terminal className="size-4 text-text-2" />
           ) : (
-            <Activity className="size-4 text-accent-text" />
+            <Activity className="size-4 text-text-2" />
           )}
           {/* ⛔ A DETAIL SHEET IS NOT NAMED BY ITS REFERENCE, and this was the last
               surface that was. `sessionLabel`'s second rung used to be `sessionRef`, so
@@ -241,16 +254,18 @@ function CardBody({
 
       {grants.runRead && <SessionFailure run={run} />}
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={shownTab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="overview">{t('card.tabs.overview')}</TabsTrigger>
-          {run && <TabsTrigger value="live">{t('card.tabs.live')}</TabsTrigger>}
+          {content && (
+            <TabsTrigger value="live">{t('card.tabs.live')}</TabsTrigger>
+          )}
           {run && (
             <TabsTrigger value="governance">
               {t('card.tabs.governance')}
             </TabsTrigger>
           )}
-          {run && (
+          {content && (
             <TabsTrigger value="lifecycle">
               {t('card.tabs.lifecycle')}
             </TabsTrigger>
@@ -287,7 +302,7 @@ function CardBody({
         </TabsContent>
 
         <TabsContent value="live" className="mt-3">
-          {run ? (
+          {run && content ? (
             isLiveRun(run) && run.transport === 'stream-json' ? (
               <LiveConsole run={run} />
             ) : (
@@ -304,13 +319,13 @@ function CardBody({
           {run && (
             <GovernancePanel
               run={run}
-              onViewEvidence={() => setTab('lifecycle')}
+              onViewEvidence={content ? () => setTab('lifecycle') : undefined}
             />
           )}
         </TabsContent>
 
         <TabsContent value="lifecycle" className="mt-3">
-          {run && <EventsPanel runRef={run.run_ref} />}
+          {run && content && <EventsPanel runRef={run.run_ref} />}
         </TabsContent>
 
         <TabsContent value="details" className="mt-3 flex flex-col gap-4">
@@ -371,9 +386,7 @@ function CardBody({
           Feature routes are generated from the registry, so their paths are not in the
           static route union — the shell uses the same `as never` escape hatch. */}
       <div className="flex flex-wrap gap-2">
-        {FEATURE_VIEWS.some(
-          (view) => view.id === 'accessMap' && !view.hideInNav,
-        ) && (
+        {accessMap && !accessMap.hideInNav && navigable(accessMap) && (
           <Button variant="secondary" size="sm" asChild>
             <Link to={'/access-map' as never}>
               <Network className="size-3.5" />
@@ -389,7 +402,7 @@ function CardBody({
         </Button>
       </div>
 
-      <p className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-foreground">
+      <p className="flex items-start gap-1.5 text-metadata leading-snug text-muted-foreground">
         <ShieldCheck className="mt-0.5 size-3 shrink-0" />
         {t('detail.minimalData')}
       </p>
@@ -428,9 +441,9 @@ function ProvenanceBlock({
       <div className="flex flex-wrap items-center gap-2">
         <span
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-[11px] font-medium',
+            'inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-metadata font-medium',
             launched
-              ? 'border-accent-line bg-accent-soft text-accent-text'
+              ? 'border-line-strong bg-active text-text'
               : unknown
                 ? 'border-warning-line bg-warning-soft text-warning'
                 : 'border-border bg-muted text-muted-foreground',
@@ -446,7 +459,7 @@ function ProvenanceBlock({
           {t(`card.provenance.${badge}`)}
         </span>
         {session.runs.length > 1 && (
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-metadata text-muted-foreground">
             {t('card.provenance.multipleRuns', { n: session.runs.length })}
           </span>
         )}
@@ -466,12 +479,6 @@ function ProvenanceBlock({
           {session.runs.map((r) => {
             const active = r.run_ref === activeRun
             const many = session.runs.length > 1
-            const naming = sessionNameLadder(
-              r.name,
-              null,
-              t('untitled'),
-              r.title,
-            )
             return (
               <li key={r.run_ref}>
                 <button
@@ -487,9 +494,9 @@ function ProvenanceBlock({
                 >
                   <NamedRef
                     className="text-foreground"
-                    name={naming.from === 'untitled' ? null : naming.text}
+                    name={runName(r)}
                     reference={r.run_ref}
-                    fallback={naming.text}
+                    fallback={t('untitled')}
                   />
                   <RunStateBadge run={r} />
                   <span className="text-muted-foreground">
@@ -503,7 +510,7 @@ function ProvenanceBlock({
                     </span>
                   )}
                   {many && active && (
-                    <span className="text-[10px] uppercase tracking-wide text-accent-text">
+                    <span className="text-metadata uppercase tracking-wide text-text-2">
                       {t('card.activeRun')}
                     </span>
                   )}
@@ -514,7 +521,7 @@ function ProvenanceBlock({
         </ul>
       )}
       {session.runs.length > 1 && (
-        <p className="mt-1 text-[11px] text-muted-foreground">
+        <p className="mt-1 text-metadata text-muted-foreground">
           {t('card.pickRun')}
         </p>
       )}
@@ -589,7 +596,7 @@ function ControlBlock({
               <span>
                 {t(`card.cap.${c.id}`)}
                 {!c.available && c.reason && !shared && (
-                  <span className="ml-1 opacity-80">
+                  <span className="ml-1">
                     — {t(`card.cap.reason.${c.reason}`)}
                   </span>
                 )}
@@ -674,7 +681,7 @@ function RelatedObservations({
 /** The observed half: objective, running summary and live telemetry. */
 function Observed({ live, lang }: { live: LiveDTO; lang: string }) {
   const { t } = useTranslation('sessions')
-  const nowMs = useSecondClock(live.cc_state === 'active')
+  const nowMs = useClock(live.cc_state === 'active', { motion: true })
   // C2-DESIGN §3: an active session's elapsed figure ticks each second, extrapolated
   // from its last engine event; a session that is not active keeps the engine's figure.
   const tickedSeconds = tickLive(live, nowMs).duration_seconds
@@ -686,12 +693,12 @@ function Observed({ live, lang }: { live: LiveDTO; lang: string }) {
         </div>
       )}
       <div className="flex flex-col gap-2">
-        <Field
+        <SessionField
           label={t('detail.goal')}
           value={live.goal}
           fallback={t('detail.noGoal')}
         />
-        <Field
+        <SessionField
           label={t('detail.summary')}
           value={live.summary}
           fallback={t('detail.noSummary')}
@@ -760,7 +767,7 @@ function NotRead({ text }: { text: string }) {
   )
 }
 
-function Field({
+function SessionField({
   label,
   value,
   fallback,

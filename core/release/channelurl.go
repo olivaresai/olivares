@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -119,7 +119,7 @@ func (l ChannelLayout) SignatureURL() string { return l.ManifestURL() + ".sig" }
 //     the artifact read would move it, and the second read would serve a different
 //     release's asset. Deriving the tag from the manifest pins both to ONE release — the
 //     one whose signature the caller has already checked.
-//   - The release tag is the manifest's bare MAJOR.MINOR version.
+//   - The release tag is the manifest's bare MAJOR.MINOR.PATCH version (or historical 0.x).
 //
 // filename must be a bare leaf name. A signed manifest carries one, and refusing a
 // separator here names the reason instead of letting a percent-encoded slash come back as
@@ -127,7 +127,7 @@ func (l ChannelLayout) SignatureURL() string { return l.ManifestURL() + ".sig" }
 func (l ChannelLayout) ArtifactURL(version, filename string) (string, error) {
 	name := path.Base(filename)
 	// `.` and `..` survive path.Base UNCHANGED, so a name-equals-base test lets both through.
-	// A manifest is signed, not sanitised — ParseManifest only requires a non-empty filename —
+	// A manifest is signed, not sanitized — ParseManifest only requires a non-empty filename —
 	// and `..` spliced into a URL path is a traversal the server, not this process, resolves.
 	// Rejecting them costs one condition and removes the whole question.
 	if filename == "" || name != filename || name == "." || name == ".." ||
@@ -135,7 +135,7 @@ func (l ChannelLayout) ArtifactURL(version, filename string) (string, error) {
 		return "", fmt.Errorf("release: artifact name %q must be a bare filename", filename)
 	}
 	if _, err := ParseVersion(version); err != nil || (IsUnstamped(version) && l.tag == "") {
-		return "", fmt.Errorf("release: artifact version %q must be MAJOR.MINOR", version)
+		return "", fmt.Errorf("release: artifact version %q must be MAJOR.MINOR.PATCH", version)
 	}
 	if !l.ReleaseAssets() {
 		return l.base + "/" + l.channel + "/" + url.PathEscape(name), nil
@@ -263,7 +263,7 @@ func ResolveChannel(endpoint, channel string) (ChannelLayout, error) {
 			endpoint, ch)
 	}
 
-	// Any other host. Only the two EXPLICIT release shapes are recognised, most specific first;
+	// Any other host. Only the two EXPLICIT release shapes are recognized, most specific first;
 	// a bare `/releases` is NOT one of them, because on a foreign host it is indistinguishable
 	// from a directory base that happens to be called that.
 	if n >= 3 && segs[n-3].value == "releases" && segs[n-2].value == "latest" && segs[n-1].value == "download" {
@@ -343,7 +343,7 @@ func endpointPathStart(trimmed string, u *url.URL) (int, bool) {
 //
 // THE TRAILING DOT IS NOT PEDANTRY HERE. `github.com.` is the same name to DNS, and this
 // predicate's only job is to decide whether the DENY-CLOSED branch applies. Missing it would
-// send a github.com endpoint of an unrecognised shape into the static layout instead of into a
+// send a github.com endpoint of an unrecognized shape into the static layout instead of into a
 // refusal — which is the direction that hides a mistyped endpoint behind a transport error.
 func isGitHubHost(h string) bool {
 	host := strings.ToLower(strings.TrimSpace(h))

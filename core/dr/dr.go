@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -115,6 +115,12 @@ type Manifest struct {
 	// Keys is the signing-key material in the bundle, by fingerprint (the key
 	// bytes are encrypted; this records only what is needed to detect a wrong key).
 	Keys []KeyRef `json:"keys"`
+	// OperatorKeys names, by fingerprint, the signing keys the ledger depends on that
+	// the bundle does NOT carry: held by the operator (OLIVARES_AUDIT_SIGNING_KEY_FILE
+	// or its inline and CMEK forms), so a restore must be given the same key. It holds
+	// the audit key that signed the events when the bundle carries none. Bundles from
+	// before this field existed have none.
+	OperatorKeys []KeyRef `json:"operator_keys,omitempty"`
 	// SealerProbes has one entry per data-dir sealer key, carried or not, so a
 	// restore can check the key serve will open with against the source's. Bundles
 	// from 26.10.1 and earlier have none.
@@ -133,6 +139,10 @@ type Manifest struct {
 	// taken before the list existed has none: that is "not recorded", not
 	// "nothing left out".
 	NotIncluded []NotIncluded `json:"not_included,omitempty"`
+	// Masking is what the backup masked out of the trees it carries: how many stored values it
+	// read, and how many values (or a vault item's fields) were too short to mask, which the
+	// bundle may carry as they are.
+	Masking *Masking `json:"masking,omitempty"`
 	// Files binds every non-manifest payload in the bundle by path, size and
 	// digest. Authentication below covers this complete list.
 	Files []FileDigest `json:"files,omitempty"`
@@ -218,7 +228,19 @@ type TenantTip struct {
 	VerifiedAtBackup bool `json:"verified_at_backup"`
 	// VerifyReason is the first verification failure at backup time, or "".
 	VerifyReason string `json:"verify_reason,omitempty"`
+	// EventSigsVerified is how many non-checkpoint events carried a valid per-event
+	// signature at backup time (EventSigReport.Signed).
+	EventSigsVerified int `json:"event_sigs_verified,omitempty"`
+	// FirstBadEventSeq is the first sequence whose per-event signature failed at
+	// backup time (EventSigReport.FirstBadSeq), or 0 when every event verified.
+	FirstBadEventSeq int64 `json:"first_bad_event_seq,omitempty"`
 }
+
+// LedgerKeyFile is the data-directory file of the audit signing key, and the
+// name the manifest gives that key when the operator holds it. (Its name has no
+// «Audit» or «Action»: scripts/check-audit-action-labels.mjs reads a constant so
+// named, holding a dotted string, as an audit action that needs a console label.)
+const LedgerKeyFile = "audit-signing.key"
 
 // KeyRef is a signing key carried (encrypted) in the bundle, recorded by its
 // PUBLIC fingerprint so a restore can detect a wrong/substituted key without ever
@@ -247,22 +269,39 @@ type SealerProbe struct {
 	Probe string `json:"probe"`
 }
 
-// auditTip returns the manifest's tip for tenant, or (zero, false).
-func (m *Manifest) tip(tenant string) (TenantTip, bool) {
-	for _, t := range m.Tenants {
-		if t.Tenant == tenant {
-			return t, true
-		}
-	}
-	return TenantTip{}, false
-}
-
 // auditKey returns the manifest's audit-role key ref, or (zero, false).
 func (m *Manifest) auditKey() (KeyRef, bool) {
+	k, _, ok := m.AuditSigningKey()
+	return k, ok
+}
+
+// AuditSigningKey is the key that signed the ledger's events: the one the bundle
+// carries (carried), or the one the operator holds (OperatorKeys), which a restore
+// must be given.
+func (m *Manifest) AuditSigningKey() (ref KeyRef, carried, ok bool) {
 	for _, k := range m.Keys {
 		if k.Role == RoleAudit {
-			return k, true
+			return k, true, true
 		}
 	}
-	return KeyRef{}, false
+	for _, k := range m.OperatorKeys {
+		if k.Role == RoleAudit {
+			return k, false, true
+		}
+	}
+	return KeyRef{}, false, false
+}
+
+// Masking counts what a backup masked out of the trees it carries.
+type Masking struct {
+	// SecretValuesRead is how many stored values the backup read to mask them.
+	SecretValuesRead int `json:"secret_values_read"`
+	// SecretValuesShort is how many values (stored values, a vault item's fields, the
+	// sessions' tokens) were shorter than 8 characters, too short to mask without rewriting
+	// ordinary text: the bundle may carry them as they are.
+	SecretValuesShort int `json:"secret_values_short"`
+	// DataTreesLeftOut names each data tree the backup left out, by name: it had no store key
+	// in effect to open the values it would mask them of. Not included names them too, each
+	// with the step that brings it in.
+	DataTreesLeftOut []string `json:"data_trees_left_out,omitempty"`
 }

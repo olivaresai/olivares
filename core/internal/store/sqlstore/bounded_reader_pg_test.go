@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,6 +27,9 @@ var pgBoundedModes = []pgExecModeFact{
 	pgExecModeCacheStatement, pgExecModeCacheDescribe, pgExecModeDescribeExec,
 	pgExecModeExec, pgExecModeSimpleProtocol,
 }
+
+const brtLatinSample = "ñé"                                                                                                    // language-data: multibyte Latin-1 column fixture
+const brtUpdateFullSQL = "UPDATE brt_item SET note = 'ñé', payload = '\\x000102'::bytea, ratio = 2, amount = $1 WHERE id = $2" // language-data: multibyte SQL literal fixture
 
 func openBoundedPG(t *testing.T, pg pgtest.DSNs, mode pgExecModeFact) store.Store {
 	t.Helper()
@@ -74,7 +77,7 @@ func seedBoundedPG(t *testing.T, st store.Store) pgBoundedFixture {
 		if err != nil {
 			return err
 		}
-		specs := map[*model.ID]any{new(model.ID): nil, new(model.ID): "", &f.latin: "ñé", &f.euro: "€",
+		specs := map[*model.ID]any{new(model.ID): nil, new(model.ID): "", &f.latin: brtLatinSample, &f.euro: "€",
 			&f.large: strings.Repeat("x", 5000), new(model.ID): "{\"exact\":1}"}
 		i := 0
 		for target, spec := range specs {
@@ -98,7 +101,7 @@ func seedBoundedPG(t *testing.T, st store.Store) pgBoundedFixture {
 			f.itemNull.String())
 		pgBoundedExec(ctx, t, sc, "UPDATE brt_item SET note = '', payload = '\\x'::bytea, ratio = 1.5, doc = '{}', active = false WHERE id = $1",
 			f.itemEmpty.String())
-		pgBoundedExec(ctx, t, sc, "UPDATE brt_item SET note = 'ñé', payload = '\\x000102'::bytea, ratio = 2, amount = $1 WHERE id = $2",
+		pgBoundedExec(ctx, t, sc, brtUpdateFullSQL,
 			int64(math.MinInt64), f.itemFull.String())
 		return nil
 	}); err != nil {
@@ -193,7 +196,7 @@ func TestBoundedReaderPostgresQualifiedModes(t *testing.T) {
 							t.Errorf("empty row payload %#v note %#v", rec["payload"], rec["note"])
 						}
 					case f.itemFull:
-						if !reflect.DeepEqual(rec["payload"], []byte{0, 1, 2}) || rec["note"] != "ñé" ||
+						if !reflect.DeepEqual(rec["payload"], []byte{0, 1, 2}) || rec["note"] != brtLatinSample ||
 							rec["amount"] != int64(math.MinInt64) {
 							t.Errorf("full row = %#v", rec)
 						}

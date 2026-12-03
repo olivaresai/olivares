@@ -1,15 +1,15 @@
 ---
 title: "設定リファレンス"
-description: "Olivares AI コントロールプレーンの検証済み設定サーフェス：serve フラグ、環境変数、ストア選択、そして標準で出荷されるセキュアなデフォルト。"
+description: "Olivares AI サーバーの検証済み設定サーフェス：serve フラグ、環境変数、ストア選択、そして標準で出荷されるセキュアなデフォルト。"
 ---
 
-:::note[Business]
-監査エクスポート（`GET /v1/audit/export`、`olivares audit export`）、台帳の検証（`GET /v1/audit/verify`、`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`）、ディレクトリアーカイブ、外部アーカイブの検証には Business が必要です。Community では署名付き台帳、その読み取り、`olivares dr backup` を引き続き利用できます。証拠の操作は HTTP 501 または終了コード 9 を返します。監査転送および監査セグメントを含む DDIL 転送にも Business が必要です。
+:::note[Olivares AI Business]
+監査エクスポート（`GET /v1/audit/export`、`olivares audit export`）、ツリー証明（`olivares audit tree verify`、`olivares audit tree prove`）、ディレクトリアーカイブ、外部アーカイブの検証には Olivares AI Business が必要です。署名付き台帳、その読み取り、`olivares dr backup`、自分の台帳の確認（`olivares audit verify`、`GET /v1/audit/verify`）は、どのエディションでも利用できます。他のエディションでは、Olivares AI Business のルートとコマンドは HTTP 501 または終了コード 9 を返します。監査転送および監査セグメントを含む DDIL 転送にも Olivares AI Business が必要です。
 :::
 
-0.1 以降、KMS で封印した署名鍵と設定ファイル（CMEK）には Business バイナリが必要です。オペレーターが用意した署名鍵と `keys status` は Community に残ります。保管の宣言 BYOK（`OLIVARES_KEY_CUSTODY=byok`）と HYOK（`OLIVARES_LEDGER_CUSTODY=hyok`）、ホスト外でのチェックポイント署名（`OLIVARES_LEDGER_SIGNER`）、`olivares audit key-transition` には Business バイナリが必要で、Community は終了コード 9 で拒否します。Community は CMEK が設定された環境で、ストアを開く前や鍵を作成する前に処理を拒否します。`dr backup` と `keys unseal` には、お客様の KMS と Business を使用してください。復旧に有効なライセンスは不要です。
+0.1 以降、KMS で封印した署名鍵と設定ファイル（CMEK）には Olivares AI Business バイナリが必要です。オペレーターが用意した署名鍵と `keys status` は Olivares AI Community に残ります。保管の宣言 BYOK（`OLIVARES_KEY_CUSTODY=byok`）と HYOK（`OLIVARES_LEDGER_CUSTODY=hyok`）、ホスト外でのチェックポイント署名（`OLIVARES_LEDGER_SIGNER`）、`olivares audit key-transition` には Olivares AI Business バイナリが必要で、Olivares AI Community は終了コード 9 で拒否します。Olivares AI Community は CMEK が設定された環境で、ストアを開く前や鍵を作成する前に処理を拒否します。`dr backup` と `keys unseal` には、お客様の KMS と Olivares AI Business を使用してください。復旧に有効なライセンスは不要です。
 
-このページは、コントロールプレーンエンジン — `olivares` という名前の単一 Go バイナリ — の設定サーフェスを文書化します。`serve` サブコマンドが受け付けるフラグ、エンジンが起動時に読み取る環境変数、ストアとポリシー決定点がどのように選択されるか、そして設定がまったくない状態で有効になるセキュアなデフォルトをカバーします。
+このページは、エンジン — `olivares` という名前の単一 Go バイナリ — の設定サーフェスを文書化します。`serve` サブコマンドが受け付けるフラグ、エンジンが起動時に読み取る環境変数、ストアとポリシー決定点がどのように選択されるか、そして設定がまったくない状態で有効になるセキュアなデフォルトをカバーします。
 
 ここに列挙されたすべては、エンジン自身のコマンド定義とコンポジションルートから取られています。設定がソースで確認できない場合、それは列挙されません。これらのデフォルトの背後にある概念的なセキュリティ姿勢については [セキュリティモデル](/ja/explanation/security/security-model/) を、実行可能なエンドツーエンドのパスについては [セルフホスティング](/ja/how-to/self-hosting/) を参照してください。
 
@@ -17,7 +17,7 @@ description: "Olivares AI コントロールプレーンの検証済み設定サ
 エンジンは、肥大化した設定ファイルではなく、フラグと環境変数で設定されます。エンジンが読み取るすべての変数は以下に列挙され、ソース自体から生成されます。実際のソースを配線するシークレットは、環境変数で参照されるオペレータ保持のファイルに留まり — 決してストアには入りません。デフォルトは fail closed になるよう選ばれています：TLS オン、デフォルト認証情報なし、単回使用のセットアップトークン。バインドはデュアルスタックのワイルドカード（`:8443`、`:8444`）です。これはサーバーであり、安全性はバインドによるものではありませんでした。
 :::
 
-**NATS イベント配信:** Core NATS ブリッジと NATS JetStream には Business Identity & Scale が必要です。Community はプロセス内でイベントを配信します。
+**NATS イベント配信:** Core NATS ブリッジと NATS JetStream には Olivares AI Business Identity & Scale が必要です。Olivares AI Community はプロセス内でイベントを配信します。
 
 ## `serve` サブコマンド
 
@@ -26,8 +26,8 @@ description: "Olivares AI コントロールプレーンの検証済み設定サ
 | フラグ | デフォルト | 目的 |
 | --- | --- | --- |
 | `--listen` | `:8443` | HTTP リッスンアドレス（REST API + 組み込み Web UI）。 |
-| `--login-trusted-proxies` | `$OLIVARES_LOGIN_TRUSTED_PROXIES`、未設定なら空 | パスワードログインの試行回数制限に限って信頼するプロキシの CIDR。フラグに明示的な空の値を指定すると環境変数の値を無効にします。ネットワークポリシー、セッション、監査では引き続きトランスポート接続の相手を使用します。 |
-| `--grpc-listen` | `:8444` | gRPC リッスンアドレス（コントロールプレーン / コレクタインジェスト API）。 |
+| `--login-trusted-proxies` | `$OLIVARES_LOGIN_TRUSTED_PROXIES`、未設定なら空 | パスワードログインの試行回数制限のアドレスと、リクエストの転送されたホストおよびスキームについて信頼するプロキシの CIDR。フラグに明示的な空の値を指定すると環境変数の値を無効にします。ネットワークポリシー、セッション、監査では引き続きトランスポート接続の相手を使用します。 |
+| `--grpc-listen` | `:8444` | gRPC リッスンアドレス（サーバー / コレクタインジェスト API）。 |
 | `--data-dir` | `$OLIVARES_DATA_DIR`、既存の `./olivares-data` インストール、なければ `$XDG_DATA_HOME/olivares` または `~/.local/share/olivares` | データディレクトリ：監査署名鍵、TLS 素材、そして（SQLite の場合）ストアファイル。 |
 | `--engine` | `sqlite` | ストアエンジン：`sqlite` または `postgres`。 |
 | `--dsn` | 空（データディレクトリ内の SQLite ファイル） | ストア接続文字列。 |
@@ -78,7 +78,7 @@ TLS はデフォルトでオンです。`--tls-cert`/`--tls-key` が供給され
 
 ### 認可決定点（PDP）
 
-**エディション:** 外部 PDP は Business の機能です。Community ビルドは、`OLIVARES_PDP_ENGINE` に `cedar`、`opa`、またはその他のエンジン値が設定されていると起動を拒否します。拒否メッセージは Business を示し、終了コード 9 で終了します。未設定、空、または `none` はどのエディションでも有効です。
+**エディション:** 外部 PDP は Olivares AI Business の機能です。Olivares AI Community ビルドは、`OLIVARES_PDP_ENGINE` に `cedar`、`opa`、またはその他のエンジン値が設定されていると起動を拒否します。拒否メッセージは Olivares AI Business を示し、終了コード 9 で終了します。未設定、空、または `none` はどのエディションでも有効です。
 
 認可ポリシー決定点（policy decision point）はコンポジションルートで環境によって選択されます。ネイティブの属性ベースアクセス制御（ABAC）エンジンとロールベースアクセス制御（RBAC）が常に統治します。外部 PDP は、選択された場合、アクセスを決して広げることのできない追加の **制限専用（restrict-only）** レイヤーです。
 
@@ -102,7 +102,7 @@ deny-by-default モデル、アクセスグラフの閲覧が持つ特権的な�
 
 `OLIVARES_OTEL_PROVIDER_BAGGAGE_ALLOWLIST` には、`origin`、`key`、`values` フィールドを持つルールの JSON 配列を設定します。各ルールは、指定した HTTP(S) オリジン、baggage キー、秘密情報を含まない値との完全一致のみを許可します。上限は JSON 16 KiB、32 ルール、各ルール 8 値で、キーと値はそれぞれ 1～64 ASCII バイトです。`traceparent` と `tracestate` の継続はこのポリシーとは別であり、宛先の認可も別です。
 
-<!-- BEGIN GENERATED olivares-env-reference — regenerate with `bash scripts/check-config-env-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-env-reference: regenerate with `bash scripts/check-config-env-docs.sh --write`; do not edit by hand -->
 
 ### Complete variable reference
 
@@ -127,8 +127,8 @@ The table below is generated from the product's own sources: 296 variables and 1
 | `OLIVARES_AUDIT_LEGALHOLD_INTERVAL` | No | — | How often the long-horizon legal-hold sweep runs, as a Go duration. |
 | `OLIVARES_AUDIT_LEGALHOLD_RECONCILE` | No | — | ファイルパスではなくブール値のスイッチで、有効なリーガルホールドの対象テナントについて、アーカイブ済みの監査セグメントに Object Lock のリーガルホールドを設定する長期リーガルホールド・リコンサイラーを制御します。`enterprise` と `addon_reg` のビルドタグ付きでコンパイルされたビルドだけが、エンジンの起動時に読み取ります。変更は再起動後に反映されます。有効化するのは、`strconv.ParseBool` が true として受け付ける値（`true` や `1` など）だけです。未設定、false、または解析できない値では、エラーにならず無効のままです。また、Object Lock のリーガルホールドを設定できる sink 上に監査アーカイブが構成されていない限り、無効のままです。 |
 | `OLIVARES_AUDIT_META_BLINDING` | No | — | Whether audit metadata commitments are written blinded, and how strictly that is required. |
-| `OLIVARES_AUDIT_SIGNING_KEY` | No | — | Audit checkpoint signing key, inline. Prefer the file form so the key never sits in a process environment. |
-| `OLIVARES_AUDIT_SIGNING_KEY_FILE` | No | — | Path to the audit checkpoint signing key. This is the operator-held form. |
+| `OLIVARES_AUDIT_SIGNING_KEY` | No | — | The Ed25519 key that signs every audit event, inline: a PKCS#8 PEM or the base64 of the 64-byte key. Prefer the file form so the key never sits in a process environment. |
+| `OLIVARES_AUDIT_SIGNING_KEY_FILE` | No | — | Path to the operator-held Ed25519 key that signs every audit event: a PKCS#8 PEM (`openssl genpkey -algorithm ed25519 -out <file>`) or the base64 of the 64-byte key, readable by the service account and not by others (0640 root:olivares or 0600 olivares). Keep a copy with the backups: a restore needs it. |
 | `OLIVARES_AUDIT_SIGNING_KEY_WRAPPED_FILE` | No | — | Path to the audit signing key wrapped by a key management service, unwrapped at boot. |
 | `OLIVARES_AUDIT_SPOOL_MAX_BYTES` | No | — | Upper bound on the on-disk audit spool before the full-spool rule applies. |
 | `OLIVARES_AUDIT_SPOOL_ON_FULL` | No | — | What happens when the audit spool is full: the deny-closed posture refuses the write rather than dropping the record. |
@@ -158,9 +158,9 @@ The table below is generated from the product's own sources: 296 variables and 1
 | `OLIVARES_CODEX_HOOK_TENANT` | No | — | Tenant the Codex hook client reports. |
 | `OLIVARES_CODEX_HOOK_TOKEN` | No | — | Token the Codex hook client presents to the enforcement point. |
 | `OLIVARES_CODEX_HOOK_URL` | No | — | Base URL of the enforcement point the Codex hook client calls. |
-| `OLIVARES_COMMUNICATION_ACTIVATION` | No | — | REQUESTED K3 communication activation (`on` or `off`; default off), parsed at boot by cmd/olivares/communicationcomposition.go. `on` binds the local outbox pump witness and enables the dual runtime credential posture before the first leadership election; whether a communication credential can actually be minted is decided per launch from the EFFECTIVE readiness conjunction (store proof, sealer, directory resolver, permissions, pump), never from this flag alone. `on` needs both keyring files below; when either is not declared, cannot be opened or does not load, boot continues with K3 OFF and the cause visible (composition log, pump lane verdict `custody_unavailable`, non-effective readiness) while core, K1 and K2 serve. Only an unrecognized value is a configuration error. |
+| `OLIVARES_COMMUNICATION_ACTIVATION` | No | — | REQUESTED K3 communication activation (`on` or `off`; default off), read at boot only by Engineer and Business; a Community binary logs once that the variable is ignored. `on` binds the local outbox pump witness and enables the dual runtime credential posture before the first leadership election; whether a communication credential can actually be minted is decided per launch from the EFFECTIVE readiness conjunction (store proof, sealer, directory resolver, permissions, pump), never from this flag alone. `on` needs both keyring files below; when either is not declared, cannot be opened or does not load, boot continues with K3 OFF and the cause visible (composition log, pump lane verdict `custody_unavailable`, non-effective readiness) while core, K1 and K2 serve. Only an unrecognized value is a configuration error. |
 | `OLIVARES_COMMUNICATION_CONTENT_KEYRING_FILE` | Yes | — | Path to the JSON keyring the communication content sealer loads at boot (cmd/olivares/boot.go). Secret-bearing, so it is a file rather than a value: sealed message bodies are verified against the keys it carries, and an engine started without it cannot open content sealed by a peer that had one. |
-| `OLIVARES_COMMUNICATION_CURSOR_KEYRING_FILE` | Yes | — | Path to the JSON keyring (`olivares.communication-cursor-keyring.v1`) that signs and verifies inbox cursor navigation tokens, loaded at boot through the same custody mechanism as the content keyring (cmd/olivares/communicationcursorkeyring.go). Secret-bearing, so it is a file rather than a value; a rotated-out key marked `retired_at` keeps verifying for the token retention window and is dropped afterwards, and a restart never mints a fresh key. |
+| `OLIVARES_COMMUNICATION_CURSOR_KEYRING_FILE` | Yes | — | Path to the JSON keyring (`olivares.communication-cursor-keyring.v1`) that signs and verifies inbox cursor navigation tokens, loaded at boot through the same custody mechanism as the content keyring. Read only by Engineer and Business; a Community binary logs once that the variable is ignored. Secret-bearing, so it is a file rather than a value; a rotated-out key marked `retired_at` keeps verifying for the token retention window and is dropped afterwards, and a restart never mints a fresh key. |
 | `OLIVARES_COMMUNICATION_TOKEN` | Yes | — | セッション自身の通信認証情報。セッションランチャーが注入し、メッセージコマンドが読み取ります。起動経路で予約されているため、運用担当者が指定してはいけません。値は常にマスクされます。 |
 | `OLIVARES_COMPUTER_USE_CONFIG` | No | — | computer-use ゲートの JSON ポリシーファイルへのパス。`enterprise` と `addon_airs` のビルドタグ付きでコンパイルされたビルドだけが読み取ります。未設定の場合、ゲートは無効のままです。ファイルを読み取れない場合や解析できない場合は、ファイルを修正してエンジンを再起動するまで、すべての computer use を拒否します。 |
 | `OLIVARES_CONFIG_STRICT` | No | — | Set to `1` to make `olivares config effective` and `config validate` reject any unrecognized `OLIVARES_*` key. |
@@ -273,7 +273,7 @@ The table below is generated from the product's own sources: 296 variables and 1
 | `OLIVARES_LICENSE_PUBKEY` | No | — | Public key the engine verifies the license signature against. |
 | `OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS` | No | — | Set to `1` to make live ingest inspect observed references, which costs more per event. |
 | `OLIVARES_LOGIN_ENFORCEMENT` | No | — | ログイン強制（require-SSO とログイン用 IP 許可リスト）のブレークグラス・スイッチであり、ファイルパスではありません。エンジン起動時にすべてのビルドが読み取り、変更は再起動後に反映されます。`off`、`0`、`false`、`no`、`disabled` は、大文字小文字を問わず、前後の空白も無視して運用者のブレークグラスを選択します。未設定またはその他の値の場合、強制はコンソールから保存されたポスチャに従います。強制コンポーネントをリンクしたビルドは、保存内容にかかわらずそのポスチャの適用を停止し、警告を記録します。リンクしていないビルドも同じ意図的な選択を記録します。すなわち、この配備に強制の履歴と設定済みのポスチャがある場合に本来行う起動拒否を省略し、ノードの昇格時に永続的な運用者リカバリ・イベントを追記します。 |
-| `OLIVARES_LOGIN_TRUSTED_PROXIES` | No | — | パスワードログインの試行回数制限に使用するアドレスに限り、X-Forwarded-For による指定を信頼する IPv4/IPv6 プロキシの CIDR をカンマで区切った一覧。空の場合はどのプロキシも信頼しません。--login-trusted-proxies フラグが優先され、明示的な空の値も優先されます。無効な CIDR または空のリスト要素があると起動を拒否します。起動時に一度だけ読み込まれ、ポリシー、セッション、監査では引き続きトランスポート接続の相手を使用します。リクエストの上限である 8192 バイトと 64 エントリについては docs/SECURITY-HARDENING.md を参照してください。 |
+| `OLIVARES_LOGIN_TRUSTED_PROXIES` | No | — | パスワードログインの試行回数制限に使用するアドレスについては X-Forwarded-For、リクエストが届いたアドレス（パスキーの Relying Party、ステップアップの既定値、同一オリジンの確認、リンク）については X-Forwarded-Host と X-Forwarded-Proto による指定を信頼する IPv4/IPv6 プロキシの CIDR をカンマで区切った一覧。空の場合はどのプロキシも信頼せず、それ以外の相手からのこれらのヘッダーは無視されます。--login-trusted-proxies フラグが優先され、明示的な空の値も優先されます。無効な CIDR または空のリスト要素があると起動を拒否します。起動時に一度だけ読み込まれ、ポリシー、セッション、監査では引き続きトランスポート接続の相手を使用します。リクエストの上限である 8192 バイトと 64 エントリについては docs/SECURITY-HARDENING.md を参照してください。 |
 | `OLIVARES_LOG_LEVEL` | No | — | Minimum log level the engine emits: `debug`, `info`, `warn` or `error`. |
 | `OLIVARES_MCP_TASK_KILLSWITCH_SWEEP` | No | — | How often a running MCP task is re-checked against the kill switch, as a Go duration. |
 | `OLIVARES_METRICS_ALLOWED_CIDRS` | No | — | Comma-separated CIDR ranges allowed to scrape the metrics endpoint. |
@@ -317,12 +317,13 @@ The table below is generated from the product's own sources: 296 variables and 1
 | `OLIVARES_POLICY_SIGNING_KEY_WRAPPED_FILE` | No | — | Path to the policy signing key wrapped by a key management service. |
 | `OLIVARES_PQC_POSTURE_CONFIG` | No | — | ポスト量子ポスチャアセッサーの JSON 設定へのパス。`enterprise` のビルドタグ付きでコンパイルされたビルドが、`olivares enterprise pqc-posture` を実行するたびに読み取ります。エンジンの起動時には読み取りません。`{}` は CNSA 2.0 と目標年 2033 を選択します。未設定の場合、またはファイルを読み取れない場合や解析できない場合、このコマンドは PQC ポスチャが構成されていないと報告します。 |
 | `OLIVARES_PUBLIC_URL` | No | — | The address a browser reaches this console at, as scheme://host[:port]. It is what the startup panel prints and what the WebAuthn relying party is derived from, and it is independent of the listen address. The --public-url flag wins over this variable, and passing that flag empty clears it. Read at start-up only: a change takes a restart. Refused values are reported by field and failure class and are never echoed, and support bundles keep this value redacted. |
-| `OLIVARES_RATELIMIT_CONFIG` | No | — | Path to the JSON rate-limit policy the engine applies to its own endpoints. |
+| `OLIVARES_RATELIMIT_CONFIG` | No | — | Path to the JSON rate-limit policy the engine applies to its own endpoints. Without it, each person of an organization writes up to 20 requests per second (bursts of 40) and reads up to 50 (bursts of 100), and the people of one organization together up to 1000 writes per second (bursts of 2000) and 2500 reads (bursts of 5000); the policy's tiers `default` and `organization` change them. |
 | `OLIVARES_RATELIMIT_STORE` | No | — | Where rate-limit counters live, which decides whether limits are per replica or shared. |
 | `OLIVARES_RENDER_INSPECTOR_CONFIG` | No | — | レンダリングされた MCP App コンテンツを検査するインスペクターの JSON ポリシーファイルへのパス。`enterprise` と `addon_airs` のビルドタグ付きでコンパイルされたビルドだけが読み取ります。未設定の場合、その検査は無効のままです。ファイルを読み取れない場合や解析できない場合は、ファイルを修正してエンジンを再起動するまで、インスペクターがレンダリングされたすべてのコンテンツを拒否します。 |
 | `OLIVARES_REPORTING_CONFIG` | No | — | Path to the JSON configuration of the reporting add-on. Read by the Business edition. |
 | `OLIVARES_REPORTING_SCHEDULE_INTERVAL` | No | — | How often scheduled reports are generated, as a Go duration. |
 | `OLIVARES_REPORT_CACHE_DIR` | No | — | Directory where generated report artifacts are cached. |
+| `OLIVARES_REPORT_MAIL_DESTINATION` | No | — | Name of the email destination in the notification file that scheduled reports are mailed through, as the schedule's tenant: the destination's tenants list applies. Read only by the Business edition. Without it, or without a declared console address, a schedule refuses recipients. |
 | `OLIVARES_RETENTION_GOVERNOR_CONFIG` | No | — | 規制上の保持期間下限ガバナーの JSON 設定へのパス。`enterprise` と `addon_reg` のビルドタグ付きでコンパイルされたビルドだけが、エンジンの起動時に読み取ります。未設定の場合、保持期間の下限は強制しません。ファイルを読み取れない場合や解析できない場合は、ファイルを修正してエンジンを再起動するまで、すべての保持クラスの下限を 100 年にします。 |
 | `OLIVARES_RETENTION_SWEEP_INTERVAL` | No | — | How often the retention sweep deletes data past its retention window, as a Go duration. Read only by the Business edition; Community runs no sweep and ignores it. |
 | `OLIVARES_RTBF_DEPTH_CONFIG` | No | — | RTBF のクリプトシュレッド・コーディネーターの JSON 設定へのパス。`enterprise` と `addon_reg` のビルドタグ付きでコンパイルされたビルドだけが、エンジンの起動時に読み取ります。未設定の場合、オープンコアのクリプトシュレッディングは変わりません。ファイルを読み取れない場合や解析できない場合は、ファイルを修正してエンジンを再起動するまで、すべてのシュレッドをブロックします。 |
@@ -454,7 +455,7 @@ SQLite はここでおもちゃのデフォルトではありません。それ�
 
 ## 監査チェックポイント間隔
 
-監査台帳（audit ledger）は追記専用、ハッシュチェーン化（hash-chained）されており、Ed25519 署名されたチェックポイントによって固定されます。`--checkpoint-interval` は、すべてのテナントチェーンにわたって署名済みチェックポイントが書き込まれる頻度を制御します（デフォルト `1h`、`0` でチェックポイント作成を無効化）。ストアが閉じる前に最終シャットダウンチェックポイントが書き込まれるため、チェーンは間隔のときだけでなくクリーンシャットダウン時にも固定されます。署名済みエクスポートと転送のパスは [監査を Splunk に転送する](/ja/how-to/forward-audit-to-splunk/) でカバーされています。
+監査台帳（audit ledger）は追記専用、ハッシュチェーン化（hash-chained）されており、Ed25519 署名されたチェックポイントによって固定されます。`--checkpoint-interval` は、すべてのテナントチェーンにわたって署名済みチェックポイントが書き込まれる頻度を制御します（デフォルト `1h`、`0` でチェックポイント作成を無効化）。ストアが閉じる前に最終シャットダウンチェックポイントが書き込まれるため、チェーンは間隔のときだけでなくクリーンシャットダウン時にも固定されます。署名済みエクスポートと転送のパスは 監査を Splunk に転送する (Olivares AI Business) でカバーされています。
 
 ## セキュアなデフォルト
 
@@ -468,7 +469,7 @@ SQLite はここでおもちゃのデフォルトではありません。それ�
 | バインドアドレス | すべてのインターフェース | `--listen` と `--grpc-listen` はデフォルトで `:8443` と `:8444` です。エンジンを自ホストだけに制限するには、意図的に `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` を渡します。 |
 | 平文モード | オフ | `--insecure` が平文を提供する唯一の方法であり、gRPC のパスは劣化するのではなく fail closed します。ローカルホスト開発専用に意図されています。 |
 | デモシード | オフ | `--seed-demo` はデフォルトでオフであり、公開パスワードのデモ管理者を発行するため、いかなる非 loopback バインドも拒否します。 |
-| テレメトリのホームコール | オフ | エンジンはホームに電話をかけません。ベンダーへのテレメトリチャネルは存在せず、稼働の副作用として何かが送信されることもありません。アウトバウンド接続は、あなたが設定したソースに対して、および実行したときの `olivares upgrade` に対して存在します（`--endpoint` や `--bundle` で他を指さない限り更新チャネルに接続します）。これが、egress ゼロでの [エアギャップインストール](/ja/how-to/air-gap-install/) を可能にするものです。 |
+| テレメトリのホームコール | オフ | エンジンはホームに電話をかけません。ベンダーへのテレメトリチャネルは存在せず、稼働の副作用として何かが送信されることもありません。アウトバウンド接続は、あなたが設定したソースに対して、実行したときの `olivares upgrade` に対して、および Engineer または Business ライセンスでアクティベートしたサーバーのライセンスリースに対して存在します（`olivares upgrade` は `--endpoint` や `--bundle` で他を指さない限り更新チャネルに接続します）。これが、egress ゼロでの [エアギャップインストール](/ja/how-to/air-gap-install/) を可能にするものです。 |
 
 :::caution[デフォルトで到達可能、意図して制限]
 デフォルトのバインドはすべてのインターフェースで接続を受け付けます。これはサーバーであり、守っているのは TLS 有効、デフォルト認証情報なし、単回使用のセットアップトークンです。制限するほうが意図的なオペレータの決定です — バイナリなら `--listen 127.0.0.1:8443`、Compose スタックなら `OLIVARES_BIND=127.0.0.1`。非 loopback バインドを `--insecure` と組み合わせてはいけません。エンジンはその組み合わせを拒否します。
@@ -490,4 +491,4 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 
 これは検証済みの共通設定サーフェスです。マルチノードおよび相互 TLS トポロジのためのすべての高度なフラグを列挙するものでは **ありません** — それらは、[アーキテクチャ概要](/ja/explanation/architecture/overview/) で説明され [CLI リファレンス](/ja/reference/cli/) に完全に列挙される、分散およびエアギャップのデプロイメントに属します。設定が設計段階またはトポロジ固有のものである場合、それは安定したつまみとしてここに提示されるのではなく、そちらで文書化されます。
 
-製品が観測する範囲の境界と、カバレッジがどこでティア分けされるかについては、[正直さと限界](/ja/start/honesty-and-limits/) を読んでください。
+製品が観測する範囲の境界と、カバレッジがどこでティア分けされるかについては、[限界](/ja/start/honesty-and-limits/) を読んでください。

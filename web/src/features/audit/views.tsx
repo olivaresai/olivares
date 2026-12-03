@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { lazy } from 'react'
@@ -26,7 +26,7 @@ export const VIEWS = [
       sectionId: 'audit-recordings',
     },
     savedViewsFeatureId: 'audit',
-    helpHref: '/reference/modules/ix-security',
+    helpHref: '/explanation/security/security-model',
     icon: FileCheck2,
     permission: 'audit:read',
     element: lazyView(AuditView),

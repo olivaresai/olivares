@@ -1,23 +1,33 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Schedule configuration form for automated backups. The engine owns the cron
 // scheduler; this form reads/writes the {enabled, cron, retain_days} config and
-// adds no logic (ARCHITECTURE.md SS8).
+// adds no logic (ARCHITECTURE.md SS8). It also registers the backup disk Cockpit prepared
+// and mounted (local_target); the engine checks the disk and asks for the step-up.
+// Registering, changing or removing the offsite target asks for it too.
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
 import { withInlineCommands } from '@/components/ui/inline-commands'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { KvList, KvRow } from '@/components/ui/kv'
+import { MetricStat, StatGrid } from '@/components/ui/figures'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { drApi, drKeys } from './api'
-import type { DRSchedule, DROffsite } from './types'
-import { formatDateTime } from '@/lib/format'
+import type { BackupListItem, DRSchedule, DROffsite } from './types'
+import {
+  formatBytes,
+  formatDateTime,
+  formatDuration,
+  formatRelativeTime,
+} from '@/lib/format'
 
 const emptyOffsite: DROffsite = {
   endpoint: '',
@@ -28,26 +38,39 @@ const emptyOffsite: DROffsite = {
   gfs: { daily: 7, weekly: 4, monthly: 12, yearly: 0, keep_last: 1 },
 }
 
-function ProtectionStatus({ data }: { data: DRSchedule }) {
+function ProtectionStatus({
+  data,
+  compact = false,
+}: {
+  data: DRSchedule
+  compact?: boolean
+}) {
   const { t } = useTranslation('backups')
   return (
     <div className="flex flex-col gap-2" role="status">
-      <p>
-        {t('schedule.lastBackup')}:{' '}
-        {data.last_backup
-          ? formatDateTime(data.last_backup)
-          : t('schedule.notAvailable')}
-        {data.backup_age_seconds !== undefined && (
-          <>
-            {' '}
-            ·{' '}
-            {t('schedule.age', {
-              hours: Math.floor(data.backup_age_seconds / 3600),
-            })}
-          </>
-        )}
-        {data.rpo_exceeded && <> · {t('schedule.overdue')}</>}
-      </p>
+      {!compact && (
+        <p>
+          {t('schedule.lastBackup')}:{' '}
+          {data.last_backup
+            ? formatDateTime(data.last_backup)
+            : t('schedule.notAvailable')}
+          {data.backup_age_seconds !== undefined && (
+            <>
+              {' '}
+              ·{' '}
+              {t('schedule.age', {
+                hours: Math.floor(data.backup_age_seconds / 3600),
+              })}
+            </>
+          )}
+          {data.rpo_exceeded && <> · {t('schedule.overdue')}</>}
+        </p>
+      )}
+      {compact && data.rpo_exceeded && (
+        <p className="text-warning" role="alert">
+          {t('schedule.overdue')}
+        </p>
+      )}
       <p>
         {t('schedule.lastVerify')}:{' '}
         {data.last_verify
@@ -92,25 +115,134 @@ function ProtectionStatus({ data }: { data: DRSchedule }) {
             )}
           </p>
         )}
-      <p>
-        {t('schedule.freeSpace')}:{' '}
-        {data.target_free_bytes !== undefined
-          ? t('units.gigabytes', {
-              value: (data.target_free_bytes / 1024 ** 3).toFixed(1),
-            })
-          : t('schedule.notAvailable')}
-      </p>
+      {!compact && (
+        <p>
+          {t('schedule.freeSpace')}:{' '}
+          {data.target_free_bytes !== undefined
+            ? formatBytes(data.target_free_bytes)
+            : t('schedule.notAvailable')}
+        </p>
+      )}
     </div>
   )
 }
 
-export function BackupProtectionStatus() {
+export function BackupProtectionStatus({
+  backups = [],
+}: {
+  backups?: BackupListItem[]
+}) {
+  const { t } = useTranslation('backups')
   const q = useQuery({
     queryKey: drKeys.schedule(),
     queryFn: () => drApi.getSchedule(),
     refetchInterval: 60_000,
   })
-  return q.data ? <ProtectionStatus data={q.data} /> : null
+  const latest = backups.reduce<BackupListItem | undefined>(
+    (newest, backup) =>
+      !newest || Date.parse(backup.created_at) > Date.parse(newest.created_at)
+        ? backup
+        : newest,
+    undefined,
+  )
+  const last = q.data?.last_backup || latest?.created_at
+  const next = q.data?.enabled ? q.data.next_run : undefined
+  // When, in words, with the exact time under it: the figures strip of the component system.
+  return (
+    <>
+      {!q.data && q.error ? (
+        <QueryErrorState
+          error={q.error}
+          retry={() => void q.refetch()}
+          title={t('schedule.loadFailed')}
+        />
+      ) : null}
+      <section aria-label={t('summary.title')}>
+        <StatGrid className="mb-5">
+          <MetricStat
+            label={t('schedule.lastBackup')}
+            value={last ? formatRelativeTime(last) : t('schedule.notAvailable')}
+            caption={last ? formatDateTime(last) : undefined}
+            tone={q.data?.rpo_exceeded ? 'warning' : 'default'}
+          />
+          <MetricStat
+            label={t('summary.nextBackup')}
+            value={
+              next
+                ? formatRelativeTime(next)
+                : q.data && !q.data.enabled
+                  ? t('schedule.disabled')
+                  : t('summary.notReported')
+            }
+            caption={
+              next && q.data?.cron ? cronPreview(q.data.cron, t) : undefined
+            }
+          />
+          <MetricStat
+            label={t('summary.latestSize')}
+            value={
+              latest
+                ? formatBytes(latest.size_bytes)
+                : t('schedule.notAvailable')
+            }
+            caption={
+              latest?.duration_ms
+                ? t('summary.took', {
+                    duration: formatDuration(latest.duration_ms),
+                  })
+                : undefined
+            }
+          />
+        </StatGrid>
+      </section>
+    </>
+  )
+}
+
+export function BackupScheduleSummary() {
+  const { t } = useTranslation('backups')
+  const q = useQuery({
+    queryKey: drKeys.schedule(),
+    queryFn: () => drApi.getSchedule(),
+  })
+  const data = q.data
+  return (
+    <section
+      aria-labelledby="backup-schedule-summary"
+      className="mt-6 flex max-w-3xl flex-col gap-3"
+    >
+      <h2 id="backup-schedule-summary" className="text-heading">
+        {t('tabs.schedule')}
+      </h2>
+      {data ? (
+        <>
+          <KvList>
+            <KvRow label={t('summary.when')}>
+              {!data.enabled
+                ? t('schedule.disabled')
+                : data.cron
+                  ? cronPreview(data.cron, t)
+                  : t('schedule.notAvailable')}
+            </KvRow>
+            <KvRow label={t('summary.kept')}>
+              {t('summary.keptDays', { count: data.retain_days })}
+            </KvRow>
+            <KvRow label={t('summary.destination')}>
+              {data.offsite?.bucket
+                ? `${data.offsite.bucket}${data.offsite.prefix ? '/' + data.offsite.prefix : ''}`
+                : t('summary.local')}
+            </KvRow>
+            <KvRow label={t('schedule.freeSpace')}>
+              {formatBytes(data.target_free_bytes)}
+            </KvRow>
+          </KvList>
+          <ProtectionStatus data={data} compact />
+        </>
+      ) : (
+        <p className="text-body text-text-2">{t('summary.notReported')}</p>
+      )}
+    </section>
+  )
 }
 
 /** Best-effort human preview of a 5-field cron expression. Covers the common
@@ -164,6 +296,7 @@ export function BackupSchedule() {
   const [rpoHours, setRpoHours] = useState(24)
   const [rtoMinutes, setRtoMinutes] = useState<number | undefined>(undefined)
   const [offsite, setOffsite] = useState<DROffsite>(emptyOffsite)
+  const [localTarget, setLocalTarget] = useState('')
 
   // Status-only refreshes must not erase a draft. Actual policy changes still
   // reseed it, including a restore gate another administrator changed.
@@ -182,7 +315,8 @@ export function BackupSchedule() {
       data.verify_cron !== seeded?.verify_cron ||
       data.rpo_hours !== seeded?.rpo_hours ||
       data.rto_minutes !== seeded?.rto_minutes ||
-      data.offsite !== seeded?.offsite)
+      data.offsite !== seeded?.offsite ||
+      data.local_target !== seeded?.local_target)
   ) {
     setSeeded(data)
     setEnabled(data.enabled)
@@ -194,9 +328,11 @@ export function BackupSchedule() {
     setRpoHours(data.rpo_hours ?? 24)
     setRtoMinutes(data.rto_minutes)
     setOffsite(data.offsite ?? emptyOffsite)
+    setLocalTarget(data.local_target ?? '')
   }
 
   const saveMutation = usePrivilegedMutation<void, DRSchedule>({
+    stepUpAction: 'backups',
     mutationFn: () =>
       drApi.updateSchedule({
         enabled,
@@ -207,6 +343,12 @@ export function BackupSchedule() {
         rpo_hours: rpoHours,
         rto_minutes: rtoMinutes ?? 0,
         offsite,
+        // Sent only when it changed: the engine checks a named disk is mounted and
+        // writable and asks a system administrator for it, which a cron change must
+        // not depend on. Changing it asks for the step-up, retention on or off.
+        ...(localTarget.trim() !== (seeded?.local_target ?? '')
+          ? { local_target: localTarget.trim() }
+          : {}),
       }),
     invalidateKeys: [drKeys.schedule()],
     successMessage: t('schedule.updated'),
@@ -217,8 +359,18 @@ export function BackupSchedule() {
     if (!dirty) setDirty(true)
   }
 
-  if (scheduleQ.isLoading) {
-    return (
+  // Never a form seeded from nothing: its Save would write the defaults over
+  // the real schedule (copies off, offsite target and restore gate cleared).
+  // Until the first answer: its failure, or the wait (a first read paused
+  // offline is neither loading nor failed).
+  if (!data) {
+    return scheduleQ.error ? (
+      <QueryErrorState
+        error={scheduleQ.error}
+        retry={() => void scheduleQ.refetch()}
+        title={t('schedule.loadFailed')}
+      />
+    ) : (
       <div className="flex items-center gap-2 p-6 text-muted-foreground">
         <Spinner size="sm" />
         {t('schedule.loading')}
@@ -293,6 +445,23 @@ export function BackupSchedule() {
         />
       </Field>
 
+      <Field
+        label={t('schedule.localTarget')}
+        htmlFor="schedule-local-target"
+        description={t('schedule.localTargetDescription')}
+      >
+        <Input
+          id="schedule-local-target"
+          value={localTarget}
+          onChange={(e) => {
+            setLocalTarget(e.target.value)
+            markDirty()
+          }}
+          placeholder={t('schedule.localTargetPlaceholder')}
+          mono
+        />
+      </Field>
+
       <Field label={t('schedule.verifyCron')} htmlFor="verify-cron">
         <Input
           id="verify-cron"
@@ -334,6 +503,9 @@ export function BackupSchedule() {
           className="w-32"
         />
       </Field>
+      <p className="text-caption text-muted-foreground">
+        {t('schedule.offsiteDescription')}
+      </p>
       <div className="grid gap-4 sm:grid-cols-2">
         {(
           ['endpoint', 'bucket', 'region', 'prefix', 'credential_ref'] as const
@@ -411,9 +583,9 @@ export function BackupSchedule() {
         {scheduleQ.data?.dual_control_disarm_effective_at && (
           <p className="text-caption font-medium text-warning" role="status">
             {t('schedule.dualControlDisarmPending', {
-              when: new Date(
+              when: formatDateTime(
                 scheduleQ.data.dual_control_disarm_effective_at,
-              ).toLocaleString(),
+              ),
             })}{' '}
             {/* WHO asked is the load-bearing half of a two-person control, and the
                 engine has been sending it (core/api/dr_schedule.go

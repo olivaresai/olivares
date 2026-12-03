@@ -4,7 +4,7 @@
 # It is read-first/declarative from Olivares' point of view: the template only
 # scaffolds a catalog entity in the developer's own repository and registers it
 # with Backstage; it does not mutate the Olivares estate (creating an agent in
-# the control plane is a governed, HITL-gated action — module VII /).
+# the server is a governed, HITL-gated action — module VII /).
 #
 # apiVersion scaffolder.backstage.io/v1beta3 is BETA; Backstage is unpinned (see
 # README "Version caveat"). Verified against backstage.io scaffolder docs:
@@ -18,7 +18,7 @@ metadata:
   description: >-
     Scaffold a catalog-info.yaml for an AI agent and register it in your
     Backstage catalog as an Olivares-governed Component. Read-first: this does
-    not create or mutate anything in the Olivares control plane.
+    not create or mutate anything on the Olivares AI server.
   tags:
     - olivares
     - ai-agent

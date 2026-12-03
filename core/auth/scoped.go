@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,4 +26,10 @@ import "github.com/olivaresai/olivares/core/model"
 func ScopedPrincipal(id model.ID, displayName string, tenant model.TenantID, role string) Principal {
 	return newPrincipal(KindToken, "", id, false, displayName,
 		map[model.TenantID]string{tenant: role}, nil)
+}
+
+// ConfinedScopedPrincipal is ScopedPrincipal confined to one workspace (a department) of
+// tenant, as a confined membership is.
+func ConfinedScopedPrincipal(id model.ID, displayName string, tenant model.TenantID, role string, workspace model.ID) Principal {
+	return ScopedPrincipal(id, displayName, tenant, role).withConfinements(map[model.TenantID]model.ID{tenant: workspace})
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -80,6 +80,32 @@ export function frameFor(pathname: string): 'document' | 'work' {
     : 'document'
 }
 
+/** How wide a document is (CONCEPT §3.1): `page` is 1240 px, for lists and dashboards; `doc`
+ * the 920 px column, for settings and a page that reads as rows; `form` the 760 px column,
+ * for a page that is one form. The thread is full bleed: it is a workbench, not a document. */
+export type PageColumn = 'page' | 'doc' | 'form'
+
+/** The shell's own pages, which are not registry views, and their column. */
+const SHELL_COLUMNS: Readonly<Record<string, PageColumn>> = {
+  '/settings': 'doc',
+}
+
+/**
+ * The column a pathname's document is set in. A view declares `column: 'doc'` in its
+ * registry entry (AI tools does, with the three doors that open it) and every other path
+ * keeps the full page width: a table of many columns needs the width, a list of tools and
+ * profiles reads as a column. Exported for the test and for the shell.
+ */
+export function columnFor(pathname: string): PageColumn {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  const located = resolveLocation(path)
+  return (
+    (located.kind === 'view' && located.view.column) ||
+    SHELL_COLUMNS[path] ||
+    'page'
+  )
+}
+
 /**
  * The document frame: the console's 50-odd management views.
  *
@@ -91,28 +117,30 @@ export function frameFor(pathname: string): 'document' | 'work' {
 export function ConsolePage({
   children,
   className,
-  pad = 'default',
+  column = 'page',
 }: {
   children: ReactNode
   className?: string
-  /** `flush` drops the 16 px top padding. Home uses it so the first work row can
-   *  sit at header + title + composer (48 + 24 + 64 = 136). Other document
-   *  routes keep `default`. */
-  pad?: 'default' | 'flush'
+  column?: PageColumn
 }) {
   return (
     <div
       data-slot="console-page"
       className={cn(
-        'min-h-0 flex-1 overflow-y-auto print:overflow-visible',
+        'min-h-0 flex-1 scroll-py-2 overflow-y-auto print:overflow-visible',
         className,
       )}
     >
       <div
         data-slot="console-page-body"
         className={cn(
-          'mx-auto w-full max-w-page px-4 sm:px-6 print:max-w-none print:px-0 print:py-0',
-          pad === 'flush' ? 'pt-0 pb-4' : 'py-4',
+          'mx-auto w-full px-4 py-4 sm:px-6 print:max-w-none print:px-0 print:py-0',
+          // Whole class names, so the stylesheet scan finds each.
+          column === 'doc'
+            ? 'max-w-doc'
+            : column === 'form'
+              ? 'max-w-form'
+              : 'max-w-page',
         )}
       >
         {children}
@@ -160,12 +188,5 @@ export function RouteFrame({
   if (frameFor(pathname) === 'work') {
     return <WorkPane>{children}</WorkPane>
   }
-  const path = pathname.replace(/\/+$/, '') || '/'
-  return (
-    <ConsolePage
-      pad={resolveLocation(path).kind === 'home' ? 'flush' : 'default'}
-    >
-      {children}
-    </ConsolePage>
-  )
+  return <ConsolePage column={columnFor(pathname)}>{children}</ConsolePage>
 }

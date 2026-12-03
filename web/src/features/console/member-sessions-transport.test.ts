@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
@@ -41,6 +42,7 @@ it('ends the selected member sessions with the current action signal', async () 
   const controller = new AbortController()
   const dispatchGuard = vi.fn()
   await consoleApi.endMemberSessions(userID, {
+    tenant: 'tenant-a',
     signal: controller.signal,
     dispatchGuard,
   })
@@ -65,6 +67,7 @@ it('refuses an end request after an organization switch during session refresh',
   const stale = new Error('The action belongs to the previous organization.')
   const outcome = consoleApi
     .endMemberSessions(userID, {
+      tenant: 'tenant-a',
       dispatchGuard: () => {
         if (tenant !== 'tenant-a') throw stale
       },

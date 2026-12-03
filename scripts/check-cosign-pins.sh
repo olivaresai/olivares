@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -26,43 +26,43 @@ set -euo pipefail
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 export COSIGN_PINS_ROOT="${COSIGN_PINS_ROOT:-$ROOT}"
 
-# ⛔ EL `cd` VA GUARDADO, Y NO ES ESTILO: SIN ESTO LA GUARDA DE ABAJO NO SE ALCANZA NUNCA.
-# La herramienta ya sabe negarse bien —«no workflow files under … — wrong CI_PORTS_ROOT? refusing
-# to report a vacuous pass», con rc 2—, pero si el layout no está, este `cd` falla ANTES y `set -e`
-# corta con el error crudo del shell: `line 29: cd: …: No such file or directory`, rc 1. Un
-# veredicto de ceguera perfecto, inalcanzable por la línea que tiene delante.
+# ⛔ THE `cd` IS GUARDED, AND IT IS NOT STYLE: WITHOUT THIS THE GUARD BELOW IS NEVER REACHED.
+# The tool already knows how to refuse well —«no workflow files under … — wrong CI_PORTS_ROOT? refusing
+# to report a vacuous pass», with rc 2—, but if the layout is missing, this `cd` fails FIRST and `set -e`
+# cuts off with the shell's raw error: `line 29: cd: …: No such file or directory`, rc 1. A
+# perfect blindness verdict, unreachable by the line in front of it.
 #
-# Lo midió el carril de integración con el señuelo correcto —copiar el script a un árbol vacío, no un `cd`
-# del llamante, porque la raíz se resuelve desde `$0`— y aquí queda reproducido en los dos
-# sentidos: sin guarda rc=1 con el error del shell; con ella, rc=2 nombrando lo que falta.
+# The integration lane measured it with the right decoy —copying the script into an empty tree, not a caller's `cd`,
+# because the root is resolved from `$0`— and here it is reproduced in both
+# directions: without the guard rc=1 with the shell's error; with it, rc=2 naming what is missing.
 if ! cd "$ROOT/cmd/olivares" 2>/dev/null; then
 	echo "cosign-pins: COULD NOT CHECK: missing $ROOT/cmd/olivares, so cannot build the" >&2
 	echo "cosign-pins: checker. An unread tree cannot be reported as clean." >&2
 	exit 2
 fi
-# ⛔ `go run` COLAPSA EL CÓDIGO DE SALIDA DE LA HERRAMIENTA, y con él la TERCERA RESPUESTA.
-# Medido el 2026-08-15, aislado con un programa que hace `os.Exit(2)`: `go run` imprime
-# «exit status 2» y **sale 1**. Aquí eso importa más que en otros sitios: la herramienta usa el 2
-# para decir «no he podido mirar» —p.ej. raíz vacía, «no metadata found»— y el llamante recibía
-# «está roto». Un veredicto de ceguera degradado a rojo manda a alguien a arreglar lo que no
-# existe, y es justo la distinción que este árbol lleva el día entero defendiendo.
+# ⛔ `go run` COLLAPSES THE TOOL'S EXIT CODE, and with it the THIRD ANSWER.
+# Measured on 2026-08-15, isolated with a program that does `os.Exit(2)`: `go run` prints
+# «exit status 2» and **exits 1**. Here that matters more than elsewhere: the tool uses 2
+# to say «could not look» —e.g. empty root, «no metadata found»— and the caller received
+# «it is broken». A blindness verdict degraded to red sends someone to fix what does not
+# exist, and it is exactly the distinction this tree has been defending all day.
 #
-# Se compila y se ejecuta, que sí propaga. El directorio del binario NO puede ser `/tmp`: en este
-# contenedor está montado noexec (medido: execve da 126 allí y 7 en `$HOME`, `$HOME/.cache` y el
-# propio repo). Si no se puede compilar o ejecutar, el veredicto es 2 — no un verde.
-# ⛔ Y `$HOME` NO SE DA POR SUPUESTO. Medido el 2026-08-18 en build-host: este guion murio en
-# «HOME: unbound variable» bajo `set -u`, ANTES de llegar a su propio respaldo, porque el runner
-# corre sin `$HOME`. El gate contesto 2 —«no he podido mirar»— que es lo correcto, pero la
-# consecuencia es que el gate no corre en seis de las nueve maquinas.
+# It is compiled and executed, which does propagate. The binary's directory CANNOT be `/tmp`: in this
+# container it is mounted noexec (measured: execve gives 126 there and 7 in `$HOME`, `$HOME/.cache` and the
+# repo itself). If it cannot be compiled or executed, the verdict is 2 — not a green.
+# ⛔ And `$HOME` IS NOT TAKEN FOR GRANTED. Measured on 2026-08-18 on build-host: this script died on
+# «HOME: unbound variable» under `set -u`, BEFORE reaching its own fallback, because the runner
+# runs without `$HOME`. The gate answered 2 —«could not look»— which is correct, but the
+# consequence is that the gate does not run on six of the nine machines.
 #
-# El directorio no se elige: se PRUEBA. Un candidato vale solo si se puede crear ahi y EJECUTAR
-# algo — que es la propiedad que hace falta y la que `/tmp` no cumple en este contenedor. Se
-# prueba con un ejecutable de verdad, no mirando el modo ni el punto de montaje: `noexec` y un
-# bit ausente dan el mismo `permission denied` y aqui solo importa el resultado.
+# The directory is not chosen: it is PROVEN. A candidate is valid only if it is possible to create and EXECUTE
+# something there — which is the property that is needed and the one `/tmp` does not meet in this container. It is
+# proven with a real executable, not by looking at the mode or the mount point: `noexec` and a missing
+# bit give the same `permission denied` and here only the result matters.
 # shellcheck source=lib/exec-workdir.sh
 . "$ROOT/scripts/lib/exec-workdir.sh" || {
-	# Sin la lib el guion esta CIEGO, y eso es 2 — no el error crudo del shell. La bateria
-	# lo comprueba copiando este fichero solo a un arbol vacio.
+	# Without the lib the script is BLIND, and that is 2 — not the shell's raw error. The battery
+	# checks it by copying this file alone to an empty tree.
 	echo "check-cosign-pins: COULD NOT CHECK: missing scripts/lib/exec-workdir.sh" >&2
 	exit 2
 }
@@ -72,10 +72,10 @@ BINDIR="$(olivares_pick_exec_workdir gatebin)" || {
 	exit 2
 }
 
-# Y la cache de Go tampoco se da por supuesta, por la MISMA razon y con otro mensaje: sin `$HOME`,
-# `go build` muere con «build cache is required, but could not be located: GOCACHE is not defined
-# and neither $XDG_CACHE_HOME nor $HOME are defined» — que no menciona HOME como causa hasta el
-# final de la frase. Si no viene fijada, cuelga del directorio que acabamos de PROBAR.
+# And the Go cache is not taken for granted either, for the SAME reason and with another message: without `$HOME`,
+# `go build` dies with «build cache is required, but could not be located: GOCACHE is not defined
+# and neither $XDG_CACHE_HOME nor $HOME are defined» — which does not mention HOME as the cause until the
+# end of the sentence. If it does not come set, it hangs off the directory we have just PROVEN.
 if [ -z "${GOCACHE:-}" ] && [ -z "${HOME:-}" ] && [ -z "${XDG_CACHE_HOME:-}" ]; then
 	GOCACHE="$BINDIR/gocache"
 	mkdir -p "$GOCACHE" || {

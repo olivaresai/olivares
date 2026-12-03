@@ -1,9 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Add or edit one vault item: a name, what kind it is, and the fields of that kind. The
 // password can be generated; nothing typed here is kept once the dialog closes.
+import { focusOnMount } from '@/lib/focus-on-mount'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Dices, Eye, EyeOff, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -22,7 +23,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import {
   DEFAULT_PASSWORD_OPTIONS,
@@ -40,7 +41,19 @@ import {
 } from './model'
 import './i18n'
 
+// A value shorter than this many bytes cannot be told from ordinary text, so it cannot be
+// masked out of a tool's files or a backup if a tool prints it (the server's MinSecretValue).
+const MASKABLE_BYTES = 8
+
+/** True when a field holds something, but too little for a backup to mask it. */
+function tooShortToMask(value: string): boolean {
+  const bytes = new TextEncoder().encode(value).length
+  return bytes > 0 && bytes < MASKABLE_BYTES
+}
+
 export interface ItemFormProps {
+  /** The id the item is filed under (vault/<id>/<name>): the person's own, or a shared
+   * vault's. */
   userId: string
   /** The item being edited, already revealed; omitted when adding. */
   existing?: { row: VaultRow; item: VaultItem }
@@ -92,13 +105,21 @@ export function ItemForm({
     [boundary.tenant, boundary.epoch],
   )
   useForgetMutations(mutationKey)
+  // The tenant of the click travels in the variables: TanStack hands a pending
+  // mutation the newest options on every render, mutationFn included.
   const save = usePrivilegedMutation<
-    { name: string; item: VaultItem; description: string },
+    {
+      name: string
+      item: VaultItem
+      description: string
+      tenant: string | null
+    },
     unknown
   >({
+    stepUpAction: 'secrets',
     mutationKey,
-    mutationFn: async (v, authority) => {
-      const opts = { ...authority, tenant: boundary.tenant ?? undefined }
+    mutationFn: async ({ tenant, ...v }, authority) => {
+      const opts = { ...authority, tenant }
       if (!isEdit) {
         // The list on screen may be stale (another tab): saving over a name that exists
         // would replace that item, so look again just before writing.
@@ -118,7 +139,7 @@ export function ItemForm({
     mutationFn: () =>
       vaultApi.generate(options, { tenant: boundary.tenant ?? undefined }),
     onSuccess: (res) => {
-      setPassword(res.password)
+      setPassword(res.password ?? '')
       setShowPassword(true)
     },
     onError: (err) =>
@@ -150,6 +171,7 @@ export function ItemForm({
       name: existing?.row.name ?? entryName(userId, label.trim()),
       item,
       description: description.trim(),
+      tenant: boundary.tenant,
     })
   }
 
@@ -181,13 +203,18 @@ export function ItemForm({
                   ? t('vault:form.nameInvalid')
                   : undefined
             }
+            fix={
+              labelTaken
+                ? t('common:fix.pickOther')
+                : t('vault:form.nameInvalidFix')
+            }
             required
           >
             <Input
               id="vault-name"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              autoFocus
+              ref={focusOnMount}
               mono
               autoComplete="off"
               placeholder="bank"
@@ -208,7 +235,15 @@ export function ItemForm({
         )}
         {type === 'login' && (
           <>
-            <Field label={t('vault:form.username')} htmlFor="vault-username">
+            <Field
+              label={t('vault:form.username')}
+              htmlFor="vault-username"
+              description={
+                tooShortToMask(username.trim())
+                  ? t('vault:form.shortField')
+                  : undefined
+              }
+            >
               <Input
                 id="vault-username"
                 value={username}
@@ -218,7 +253,15 @@ export function ItemForm({
             </Field>
             {/* The input is not the Field's only child: the render prop hands its id and
                 labelling to the input, or the wrapper takes them and the input has no name. */}
-            <Field label={t('vault:form.password')} htmlFor="vault-password">
+            <Field
+              label={t('vault:form.password')}
+              htmlFor="vault-password"
+              description={
+                tooShortToMask(password)
+                  ? t('vault:form.shortField')
+                  : undefined
+              }
+            >
               {(control) => (
                 <div className="flex gap-2">
                   <Input
@@ -272,7 +315,11 @@ export function ItemForm({
           <Field
             label={t('vault:form.totp')}
             htmlFor="vault-totp"
-            description={t('vault:form.totpHint')}
+            description={
+              tooShortToMask(totp.trim())
+                ? `${t('vault:form.totpHint')}. ${t('vault:form.shortField')}`
+                : t('vault:form.totpHint')
+            }
             required={type === 'totp'}
           >
             <Input
@@ -288,6 +335,9 @@ export function ItemForm({
           label={t('vault:form.note')}
           htmlFor="vault-note"
           required={type === 'note'}
+          description={
+            tooShortToMask(note) ? t('vault:form.shortField') : undefined
+          }
         >
           <Textarea
             id="vault-note"
@@ -314,6 +364,7 @@ export function ItemForm({
             variant="secondary"
             onClick={onCancel}
             disabled={save.isPending}
+            offlineOk
           >
             {t('common:actions.cancel')}
           </Button>

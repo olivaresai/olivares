@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -96,4 +96,10 @@ func TestSessionMCPWriteToolFollowsTheAdmissionSeam(t *testing.T) {
 			t.Errorf("%s: olivares_work_command reached the work port = %v, want %v", tc.name, reached, tc.want)
 		}
 	}
+}
+
+// admitsThrough is the admission door a handler outside the module router gets in the
+// composition, over a real authorizer: the same Authorize the seam asks.
+func admitsThrough(az *auth.Authorizer) func(context.Context, auth.Request) bool {
+	return func(ctx context.Context, req auth.Request) bool { return az.Authorize(ctx, req).Allow }
 }

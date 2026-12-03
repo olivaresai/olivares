@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,7 +8,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import type { LiveDTO } from '@/features/sessions/types'
-import type { HandoffInboxItem } from '@/features/communications/types'
+import type { RailHandoff } from './offered-handoffs'
 import { railGroups, type RailState } from './session-rail-model'
 import { RailGlyph } from './session-rail'
 
@@ -48,7 +48,7 @@ const HANDOFF = {
     to: { kind: 'user', ref: 'user:sam' },
   },
   work_item: { id: 'wi_calibrate_dome_3' },
-} as unknown as HandoffInboxItem
+} as unknown as RailHandoff
 
 describe('railGroups', () => {
   it('uses the shared naming ladder, then the tool; the observed action is never the title', () => {
@@ -147,5 +147,25 @@ describe('RailGlyph', () => {
     // Any variant counts: the old glyph spun as `motion-safe:animate-spin`.
     expect(glyph.className).not.toMatch(/animate-/)
     expect(glyph).toHaveClass('rounded-full')
+  })
+
+  it('draws the working state with the static ring, and no other state with one', () => {
+    const { unmount } = render(<RailGlyph state="live" />)
+    expect(screen.getByRole('img', { name: 'Working' })).toHaveAttribute(
+      'data-ring',
+      'static',
+    )
+    unmount()
+    for (const [state, word] of [
+      ['need', 'Needs you'],
+      ['ended', 'Done'],
+      ['idle', 'Idle'],
+    ] as const) {
+      const view = render(<RailGlyph state={state} />)
+      expect(screen.getByRole('img', { name: word })).not.toHaveAttribute(
+        'data-ring',
+      )
+      view.unmount()
+    }
   })
 })

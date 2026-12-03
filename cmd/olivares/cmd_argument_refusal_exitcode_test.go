@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -72,9 +72,6 @@ func TestArgumentRefusalsAreUsageErrors(t *testing.T) {
 		{"audit tree checkpoint without a tenant", newAuditCmd,
 			[]string{"tree", "checkpoint", "--data-dir", dir},
 			"tenant required: pass --tenant or set $OLIVARES_TENANT"},
-		{"eventing subscriptions ls without a tenant", newEventingCmd,
-			[]string{"subscriptions", "ls", "--data-dir", dir},
-			"tenant required: pass --tenant or set $OLIVARES_TENANT"},
 		{"audit observe-report without a tenant", newAuditCmd,
 			[]string{"observe-report", "--data-dir", dir},
 			"tenant required: pass --tenant or set $OLIVARES_TENANT"},
@@ -95,6 +92,15 @@ func TestArgumentRefusalsAreUsageErrors(t *testing.T) {
 			"olivares security check: --feed <advisories.json> is required"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "audit observe-report without a tenant" && withheldInThisBuild([]string{"audit", "observe-report"}) {
+				// A build without the report's file refuses it, through the root as a user runs it,
+				// naming its edition before it reads a tenant.
+				code, msg := runArgvForCode(t, newRootCmd, append([]string{"audit"}, tc.argv...)...)
+				if code != exitcode.Edition || !strings.Contains(msg, "Business") {
+					t.Fatalf("observe-report = %d %s, want Business refusal", code, msg)
+				}
+				return
+			}
 			code, msg := runArgvForCode(t, tc.newCmd, tc.argv...)
 			if tc.name == "audit verify without a tenant" && !auditVerificationAvailable {
 				if code != exitcode.Edition || !strings.Contains(msg, "Business") {

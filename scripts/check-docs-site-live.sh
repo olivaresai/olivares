@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -34,9 +34,9 @@ HOST="docs.olivares.ai"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host)
-		# ⛔ `shift 2 || true` NO TERMINA cuando falta el valor: shift falla, `|| true` se traga el
-		# fallo, `$#` no baja y el bucle se repite para siempre. Un gate que se cuelga con un
-		# argumento mal escrito es peor que uno que falla: no da veredicto y nadie sabe por qué.
+		# ⛔ `shift 2 || true` DOES NOT TERMINATE when the value is missing: shift fails, `|| true` swallows the
+		# failure, `$#` does not go down and the loop repeats forever. A gate that hangs on a
+		# mistyped argument is worse than one that fails: it gives no verdict and nobody knows why.
 		if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
 			echo "check-docs-site-live: ⛔ --host requires a value." >&2
 			exit 2
@@ -51,9 +51,9 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-RAIZ="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
-REDIRECTS="$RAIZ/docs-site/public/_redirects"
-CONTENT="$RAIZ/docs-site/src/content/docs"
+ROOT="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
+REDIRECTS="$ROOT/docs-site/public/_redirects"
+CONTENT="$ROOT/docs-site/src/content/docs"
 
 command -v curl >/dev/null 2>&1 || {
 	echo "check-docs-site-live: ⛔ COULD NOT CHECK: curl is not installed." >&2
@@ -89,8 +89,8 @@ probe() {
 	printf '%s\n' "$out"
 }
 
-hallazgos=0
-ciego=0
+findings=0
+blind=0
 nota() { printf '  %s\n' "$*"; }
 
 echo "check-docs-site-live: https://$HOST"
@@ -112,63 +112,63 @@ if [ "$control_code" != "200" ]; then
 		"the host was reachable, but the published root is broken." >&2
 	exit 1
 fi
-nota "control positivo: / -> 200"
+nota "positive control: / -> 200"
 
 # ---------------------------------------------------------------------------------------------
 # 2 · THE REDIRECTS THE TREE PROMISES. Parsed, not typed.
 #     `_redirects` lines are: <source> <destination> [code]. Splats are matched by requesting the
 #     splat-less prefix, which is what an external mention actually looks like (/cli, /quickstart).
 # ---------------------------------------------------------------------------------------------
-reglas=0
-malformadas=0
-# ⛔ `set -f` ANTES DEL BUCLE, y no es ceremonia: `set -- $linea` sin comillas hace expansión de
-# RUTAS además de división en palabras, y las fuentes de `_redirects` llevan `*` por diseño
-# (`/cli/*`). Probado en esta caja: con un directorio `cli/` que contenga `a` y `b`,
-# `set -- "cli/*  /reference/cli/  301"` devuelve CUATRO campos —`cli/a cli/b /reference/cli/ 301`—
-# y el destino pasa a ser `cli/b`. El gate compararía entonces contra un destino inventado y
-# publicaría un hallazgo FALSO, o peor, daría por buena una comprobación que no hizo. Que hoy los
-# patrones sean absolutos (`/cli/*`) y `/cli/` no exista es suerte, no una guarda.
+rules_n=0
+malformed_n=0
+# ⛔ `set -f` BEFORE THE LOOP, and it is not ceremony: an unquoted `set -- $rule_line` does PATH
+# expansion on top of word splitting, and the sources in `_redirects` carry `*` by design
+# (`/cli/*`). Tested on this box: with a `cli/` directory containing `a` and `b`,
+# `set -- "cli/*  /reference/cli/  301"` returns FOUR fields —`cli/a cli/b /reference/cli/ 301`—
+# and the destination becomes `cli/b`. The gate would then compare against an invented destination and
+# publish a FALSE finding, or worse, pass a check it did not perform. That today the
+# patterns are absolute (`/cli/*`) and `/cli/` does not exist is luck, not a guard.
 set -f
-while IFS= read -r linea; do
-	case "$linea" in '' | '#'*) continue ;; esac
+while IFS= read -r rule_line; do
+	case "$rule_line" in '' | '#'*) continue ;; esac
 	# shellcheck disable=SC2086
-	set -- $linea
-	[ $# -ge 2 ] || { malformadas=$((malformadas + 1)); continue; }
+	set -- $rule_line
+	[ $# -ge 2 ] || { malformed_n=$((malformed_n + 1)); continue; }
 	src="$1" dst="$2" code="${3:-301}"
-	case "$src" in /*) ;; *) malformadas=$((malformadas + 1)); continue ;; esac
-	# ⛔ UNA REGLA CON SPLAT SE EJERCE CON EL SPLAT. `/cli/*` y `/cli` son DOS reglas en
-	# `_redirects` y este bucle probaba `/cli` para las dos — es decir, comprobaba la regla bare
-	# dos veces y el comodín NUNCA. Cloudflare documenta que `*` consume con avidez el resto de la
-	# ruta, así que que `/cli` redirija no dice nada de `/cli/algo`. Ahora cada regla se sondea en
-	# su propia forma: la bare tal cual, y la de splat con un segmento detrás.
+	case "$src" in /*) ;; *) malformed_n=$((malformed_n + 1)); continue ;; esac
+	# ⛔ A SPLAT RULE IS EXERCISED WITH THE SPLAT. `/cli/*` and `/cli` are TWO rules in
+	# `_redirects` and this loop probed `/cli` for both — that is, it checked the bare rule
+	# twice and the wildcard NEVER. Cloudflare documents that `*` greedily consumes the rest of the
+	# path, so the fact that `/cli` redirects says nothing about `/cli/something`. Now each rule is probed in
+	# its own form: the bare one as is, and the splat one with a segment after it.
 	case "$src" in
 	*'/*')
-		sonda="${src%\*}olivares-splat-probe"
+		probe_label="${src%\*}olivares-splat-probe"
 		# A destination with `:splat` ends in what the splat matched, which here is the probe itself.
 		dst="${dst//:splat/olivares-splat-probe}"
 		;;
 	# The platform matches an exact source by its literal key: ask for it as written.
-	*) sonda="$src" ;;
+	*) probe_label="$src" ;;
 	esac
-	[ -n "$sonda" ] || continue
-	reglas=$((reglas + 1))
-	respuesta="$(probe "https://$HOST$sonda")" || {
-		nota "⚠ COULD NOT CHECK $sonda (request failed)"
-		ciego=$((ciego + 1))
+	[ -n "$probe_label" ] || continue
+	rules_n=$((rules_n + 1))
+	probe_response="$(probe "https://$HOST$probe_label")" || {
+		nota "⚠ COULD NOT CHECK $probe_label (request failed)"
+		blind=$((blind + 1))
 		continue
 	}
-	got_code="${respuesta%% *}"
-	got_loc="${respuesta#* }"
+	got_code="${probe_response%% *}"
+	got_loc="${probe_response#* }"
 	if [ "$got_code" != "$code" ]; then
-		nota "✗ $sonda -> $got_code (the tree declares $code to $dst)"
-		hallazgos=$((hallazgos + 1))
+		nota "✗ $probe_label -> $got_code (the tree declares $code to $dst)"
+		findings=$((findings + 1))
 		continue
 	fi
-	# ⛔ EL DESTINO SE COMPARA POR RUTA, NO POR SUBCADENA. `*"$dst"*` aceptaba
-	# `https://otro-host.example/reference/cli/basura` — código correcto y subcadena correcta no
-	# son una Location correcta. El contraste reprodujo ese verde falso. Se extrae la RUTA de la
-	# Location (quitando esquema+host si los lleva) y se compara entera, tolerando sólo la barra
-	# final, que es la única variación que el propio sitio introduce.
+	# ⛔ THE DESTINATION IS COMPARED BY PATH, NOT BY SUBSTRING. `*"$dst"*` accepted
+	# `https://other-host.example/reference/cli/garbage` — a correct code and a correct substring are
+	# not a correct Location. The contrast run reproduced that false green. The PATH is extracted from the
+	# Location (stripping scheme+host if present) and compared whole, tolerating only the trailing
+	# slash, which is the only variation the site itself introduces.
 	loc_host=""
 	loc_path="$got_loc"
 	case "$got_loc" in
@@ -180,35 +180,35 @@ while IFS= read -r linea; do
 		;;
 	esac
 	if [ -n "$loc_host" ] && [ "$loc_host" != "$HOST" ]; then
-		nota "✗ $sonda -> $got_code hacia OTRO HOST ('$loc_host'), no hacia $HOST"
-		hallazgos=$((hallazgos + 1))
+		nota "✗ $probe_label -> $got_code to ANOTHER HOST ('$loc_host'), not to $HOST"
+		findings=$((findings + 1))
 		continue
 	fi
 	loc_path="${loc_path%%[?#]*}"
 	if [ "$loc_path" = "$dst" ] || [ "$loc_path" = "${dst%/}" ] || [ "$loc_path" = "${dst%/}/" ]; then
-		nota "✓ $sonda -> $got_code $loc_path"
+		nota "✓ $probe_label -> $got_code $loc_path"
 	else
-		nota "✗ $sonda -> $got_code but redirects to '$loc_path', not '$dst'"
-		hallazgos=$((hallazgos + 1))
+		nota "✗ $probe_label -> $got_code but redirects to '$loc_path', not '$dst'"
+		findings=$((findings + 1))
 	fi
 done <"$REDIRECTS"
 set +f
-nota "_redirects rules verified: $reglas (unreadable lines: $malformadas)"
-# ⛔ POSTCONDICIÓN: CERO REGLAS NO ES LIMPIO. Un `_redirects` vacío, truncado o enteramente
-# malformado hacía que este bucle no comprobara NADA y el gate saliera 0 — «no he mirado» escrito
-# como «está bien», que es el defecto que este repositorio persigue por encima de todos. Cero
-# reglas es NO HE PODIDO MIRAR (2), y una línea que el gate no entiende es un hallazgo, porque
-# Cloudflare IGNORA en silencio toda regla que no cumpla `source destination [code]`: una regla
-# ilegible aquí es una redirección que en producción no existe.
-if [ "$reglas" -eq 0 ]; then
+nota "_redirects rules verified: $rules_n (unreadable lines: $malformed_n)"
+# ⛔ POSTCONDITION: ZERO RULES IS NOT CLEAN. An empty, truncated or entirely
+# malformed `_redirects` made this loop check NOTHING and the gate exit 0 — «I did not look» written
+# as «it is fine», which is the defect this repository hunts above all others. Zero
+# rules is COULD NOT LOOK (2), and a line the gate does not understand is a finding, because
+# Cloudflare silently IGNORES any rule that does not satisfy `source destination [code]`: a rule
+# unreadable here is a redirect that does not exist in production.
+if [ "$rules_n" -eq 0 ]; then
 	echo "check-docs-site-live: ✗ no readable rules in $REDIRECTS." \
 		"An empty or malformed file leaves the check without input; it does not prove the site has no redirects." >&2
 	exit 1
 fi
-if [ "$malformadas" -gt 0 ]; then
-	nota "✗ $malformadas unreadable _redirects line(s) — Cloudflare ignores them" \
+if [ "$malformed_n" -gt 0 ]; then
+	nota "✗ $malformed_n unreadable _redirects line(s) — Cloudflare ignores them" \
 		"silently, so they promise a redirect that is missing in production"
-	hallazgos=$((hallazgos + 1))
+	findings=$((findings + 1))
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -217,20 +217,20 @@ fi
 #     demanded automatically — the property `console:walk` taught this repository to prefer
 #     (canon §0-COBERTURA: a gate says what its DISCOVERY reaches).
 # ---------------------------------------------------------------------------------------------
-rutas=0
+routes_n=0
 locales=""
 for dir in "$CONTENT"/*/; do
-	nombre="$(basename "$dir")"
+	dir_name="$(basename "$dir")"
 	# 2026-06 is the frozen version snapshot; it is served, but it is not a section of the
 	# current site and its own README forbids treating it as one.
-	case "$nombre" in 2026-06) continue ;; esac
-	# ⛔ LOCALES DESCUBIERTOS, NO TECLEADOS. Aquí había `case "$nombre" in de|es|fr|ja|ru|zh`, y
-	# una lista escrita a mano es la forma de gate que este repositorio ha encontrado rota más
-	# veces: el día que se publique un locale nuevo, el gate sigue verde sobre un árbol que ya no
-	# cubre, y nada lo dice. Un directorio de locale se reconoce por lo que ES —lleva su propio
-	# índice y su propio `how-to/`—, que es lo que lo distingue de una sección.
+	case "$dir_name" in 2026-06) continue ;; esac
+	# ⛔ LOCALES DISCOVERED, NOT TYPED. There used to be `case "$dir_name" in de|es|fr|ja|ru|zh`, and
+	# a hand-written list is the form of gate this repository has found broken most
+	# often: the day a new locale is published, the gate stays green over a tree it no longer
+	# covers, and nothing says so. A locale directory is recognized by what it IS —it carries its own
+	# index and its own `how-to/`—, which is what distinguishes it from a section.
 	if [ -f "$dir/index.mdx" ] && [ -d "$dir/how-to" ]; then
-		locales="${locales}${nombre}
+		locales="${locales}${dir_name}
 "
 		continue
 	fi
@@ -243,43 +243,43 @@ for dir in "$CONTENT"/*/; do
 	if [ ! -f "$dir/index.md" ] && [ ! -f "$dir/index.mdx" ]; then
 		continue
 	fi
-	rutas=$((rutas + 1))
-	respuesta="$(probe "https://$HOST/$nombre/")" || {
-		nota "⚠ COULD NOT CHECK /$nombre/"
-		ciego=$((ciego + 1))
+	routes_n=$((routes_n + 1))
+	probe_response="$(probe "https://$HOST/$dir_name/")" || {
+		nota "⚠ COULD NOT CHECK /$dir_name/"
+		blind=$((blind + 1))
 		continue
 	}
-	got_code="${respuesta%% *}"
+	got_code="${probe_response%% *}"
 	if [ "$got_code" != "200" ]; then
-		nota "✗ /$nombre/ -> $got_code (the section exists in the tree)"
-		hallazgos=$((hallazgos + 1))
+		nota "✗ /$dir_name/ -> $got_code (the section exists in the tree)"
+		findings=$((findings + 1))
 	fi
 done
-# ⛔ UN BUCLE SOBRE UNA VARIABLE SIN COMILLAS DEPENDE DE QUE EL SHELL DIVIDA EN PALABRAS, y zsh
-# NO lo hace: allí correría UNA sola vez sobre la cadena entera y el gate diría haber mirado un
-# locale sin mirar ninguno. Este fichero declara bash, pero un gate no debe depender de que su
-# shebang se respete: `while read` se comporta igual en los dos.
+# ⛔ A LOOP OVER AN UNQUOTED VARIABLE DEPENDS ON THE SHELL SPLITTING ON WORDS, and zsh
+# does NOT: there it would run ONCE over the whole string and the gate would claim to have looked at a
+# locale without looking at any. This file declares bash, but a gate must not depend on its
+# shebang being honored: `while read` behaves the same in both.
 while IFS= read -r loc; do
 	[ -n "$loc" ] || continue
-	rutas=$((rutas + 1))
-	respuesta="$(probe "https://$HOST/$loc/")" || {
+	routes_n=$((routes_n + 1))
+	probe_response="$(probe "https://$HOST/$loc/")" || {
 		nota "⚠ COULD NOT CHECK /$loc/"
-		ciego=$((ciego + 1))
+		blind=$((blind + 1))
 		continue
 	}
-	got_code="${respuesta%% *}"
+	got_code="${probe_response%% *}"
 	if [ "$got_code" != "200" ]; then
 		nota "✗ /$loc/ -> $got_code (the locale exists in the tree)"
-		hallazgos=$((hallazgos + 1))
+		findings=$((findings + 1))
 	fi
 done <<EOF
 $locales
 EOF
-nota "structural routes checked: $rutas"
-# ⛔ POSTCONDICIÓN, la hermana de la de reglas: si el descubrimiento no encuentra NADA —árbol
-# movido, ruta equivocada— este tramo no comprueba nada y el gate salía 0. Cero rutas es no haber
-# mirado, no un sitio correcto.
-if [ "$rutas" -eq 0 ]; then
+nota "structural routes checked: $routes_n"
+# ⛔ POSTCONDITION, the sister of the rules one: if discovery finds NOTHING —tree
+# moved, wrong path— this stretch checks nothing and the gate used to exit 0. Zero routes means not having
+# looked, not a correct site.
+if [ "$routes_n" -eq 0 ]; then
 	echo "check-docs-site-live: ✗ no structural routes discovered under" \
 		"$CONTENT. Discovering no routes does not verify the site." >&2
 	exit 1
@@ -290,27 +290,27 @@ fi
 #     nonsense path answers 200 the site is serving the index for everything, and every check
 #     above would pass while nothing works. This is the NEGATIVE control of the whole gate.
 # ---------------------------------------------------------------------------------------------
-respuesta="$(probe "https://$HOST/olivares-negative-control-$$/")" || respuesta=""
-if [ -z "$respuesta" ]; then
+probe_response="$(probe "https://$HOST/olivares-negative-control-$$/")" || probe_response=""
+if [ -z "$probe_response" ]; then
 	nota "⚠ COULD NOT CHECK the negative control"
-	ciego=$((ciego + 1))
-elif [ "${respuesta%% *}" != "404" ]; then
-	nota "✗ negative control: a nonexistent route returned ${respuesta%% *}, not 404 — the site is" \
+	blind=$((blind + 1))
+elif [ "${probe_response%% *}" != "404" ]; then
+	nota "✗ negative control: a nonexistent route returned ${probe_response%% *}, not 404 — the site is" \
 		"serving the index for every path, making the passes above meaningless"
-	hallazgos=$((hallazgos + 1))
+	findings=$((findings + 1))
 else
-	nota "control negativo: ruta inexistente -> 404"
+	nota "negative control: nonexistent route -> 404"
 fi
 
 # ---------------------------------------------------------------------------------------------
-if [ "$hallazgos" -gt 0 ]; then
-	echo "check-docs-site-live: $hallazgos finding(s) — the live site does not match" \
+if [ "$findings" -gt 0 ]; then
+	echo "check-docs-site-live: $findings finding(s) — the live site does not match" \
 		"this tree. Publish docs-site (workflow docs-site-deploy), then measure again." >&2
 	exit 1
 fi
-if [ "$ciego" -gt 0 ]; then
-	echo "check-docs-site-live: ⛔ COULD NOT CHECK $ciego probe(s). This is not a pass." >&2
+if [ "$blind" -gt 0 ]; then
+	echo "check-docs-site-live: ⛔ COULD NOT CHECK $blind probe(s). This is not a pass." >&2
 	exit 2
 fi
-echo "check-docs-site-live: ✔ the live site matches the tree ($reglas redirects, $rutas routes)"
+echo "check-docs-site-live: ✔ the live site matches the tree ($rules_n redirects, $routes_n routes)"
 exit 0

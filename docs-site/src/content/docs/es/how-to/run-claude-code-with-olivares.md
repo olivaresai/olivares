@@ -1,10 +1,10 @@
 ---
-title: "Ejecutar Claude Code con Olivares (co-despliegue)"
-description: "Co-despliega el control plane de Olivares y un runtime de Claude Code en una misma máquina Linux, seguro por defecto, de modo que el motor lance, gobierne y desmonte sesiones de Claude Code compartiendo un workspace — en cuatro topologías."
+title: "Ejecutar Claude Code con Olivares AI (co-despliegue)"
+description: "Co-despliega Olivares AI y un runtime de Claude Code en una misma máquina Linux, seguro por defecto, de modo que el motor lance, gobierne y desmonte sesiones de Claude Code compartiendo un workspace — en cuatro topologías."
 ---
 
 Esta es la mitad **Operate** de la historia Anthropic-first: no solo *observar* y
-*gobernar* Claude Code, sino **conducirlo**. El control plane lanza un proceso `claude`
+*gobernar* Claude Code, sino **conducirlo**. Olivares AI lanza un proceso `claude`
 real, puentea su I/O hacia un stream gobernado, ancla cada transición de ciclo de vida en
 el audit ledger y lo desmonta —sobre un workspace compartido, desde la API/CLI (y,
 más adelante, el portal), **sin SSH**—. Esta página co-despliega ambas mitades en un único host Linux
@@ -29,7 +29,7 @@ y sus restricciones honestas, están más abajo.
 
 ## Dos principios antes de empezar
 
-1. **Opt-in.** La imagen de Olivares **no lleva `claude`**. En Docker, Olivares instala las
+1. **Opt-in.** La imagen de Olivares AI **no lleva `claude`**. En Docker, Olivares AI instala las
    herramientas de agente en su volumen de datos y las conecta a través del producto cuando
    las pides; en nativo lo hace el add-on de instalación de abajo. Si no ejecutas Claude
    Code gobernado, no se instala nada.
@@ -42,26 +42,26 @@ y sus restricciones honestas, están más abajo.
 
 ## Las cuatro topologías de un vistazo
 
-| # | Olivares | Claude Code | Cómo lo conduce el motor | Estado |
+| # | Olivares AI | Claude Code | Cómo lo conduce el motor | Estado |
 |---|----------|-------------|----------------------------|--------|
 | 1 | Docker | Docker | **Mismo contenedor** (la imagen estándar), hijo del procRunner | **Recomendada** (misma vía gobernada que la 2) |
 | 2 | Nativo | Nativo | Mismo host (systemd), hijo del procRunner | **Recomendada**, probada end-to-end con smoke test |
 | 3 | Docker | Nativo (host) | Cross-namespace — no gobernable tal cual | Co-localiza en su lugar (ver abajo) |
-| 4 | Nativo | Docker (por sesión) | Contenedor por sesión vía la API de Docker | Pendiente (documentado) |
+| 4 | Nativo | Contenedor por sesión (podman o Docker) | Contenedor por sesión mediante la CLI de contenedores | Disponible donde el host tiene podman o Docker |
 
 Las dos topologías **co-localizadas** (1, 2) son el valor por defecto seguro. La topología 2 (nativa) está
 probada end-to-end por [`scripts/smoke-agentops.sh`](https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh);
 la topología 1 reutiliza la **misma** vía gobernada del procRunner, y la CI ejecuta la comprobación
-del runtime de agentes de la imagen (`scripts/qualify-container-agent-runtime.sh`). Las topologías 3 y 4 quieren al gobernador y al gobernado en
-contenedores *distintos*; puentear stdio a través de esa frontera necesita acceso a la API de Docker (un
-privilegio que el motor deliberadamente **no** toma por defecto). Sus vías honestas están
+del runtime de agentes de la imagen (`scripts/qualify-container-agent-runtime.sh`). La topología 3 quiere al gobernador y al gobernado en espacios de nombres *distintos*, algo
+que el motor no puede puentear. La topología 4 inicia el contenedor de la sesión con la CLI
+de contenedores del propio host, así que no necesita acceso a la API de Docker. Ambas están
 detalladas en [Topologías mixtas](#topologías-mixtas-3-y-4).
 
 ---
 
 ## Topología 1 — ambos en Docker (recomendada)
 
-El contenedor estándar del motor también ejecuta `claude`: Olivares instala las herramientas de
+El contenedor estándar del motor también ejecuta `claude`: Olivares AI instala las herramientas de
 agente en su volumen de datos y las conecta a través del producto. Non-root,
 sistema de ficheros raíz de solo lectura —la postura del compose base, sin segunda imagen ni
 fichero override.
@@ -73,8 +73,8 @@ Fija el motor por digest y verifícalo primero:
 <!-- release -->
 ```sh
 # verify the engine image you run (it is cosign-signed)
-cosign verify docker.io/olivaresai/olivares:0.9 \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+cosign verify docker.io/olivaresai/olivares:1.0.0 \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 export OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
@@ -115,7 +115,7 @@ nunca llega al instalador tras una comprobación fallida.
 (
 set -eu
 cd "$(mktemp -d)"
-ver=0.9
+ver=1.0.0
 base=https://github.com/olivaresai/olivares/releases/download/$ver
 curl -fsSLO $base/checksums.txt
 curl -fsSLO $base/checksums.txt.sig
@@ -202,13 +202,13 @@ de todo esto es [`scripts/smoke-agentops.sh`](https://github.com/olivaresai/oliv
 que levanta el co-despliegue nativo contra un `claude` falso hermético y comprueba que la
 sesión es gobernable de extremo a extremo.
 
-:::note[Solo `--isolation native` es funcional en esta release]
-`--isolation container` y `--isolation sandbox` son **valores de seam de compatibilidad hacia
-adelante, aún no cableados** (el Runner de contenedor por sesión es el follow-up documentado en
-[Topología 4](#topología-4--olivares-nativo-claude-en-un-contenedor-por-sesión)). El runner nativo
-**rechaza** un lanzamiento container/sandbox (con un error claro) en lugar de ejecutar silenciosamente
-`claude` sin el aislamiento que pediste. Usa `native` —bajo el co-despliegue de imagen estándar /
-systemd esa es la propia frontera endurecida de contenedor/host del motor.
+:::note[`--isolation container` necesita podman o Docker en el host del motor]
+`native` es el valor predeterminado. `container` ejecuta la sesión en un contenedor propio donde
+el host tiene podman o Docker (ver
+[Topología 4](#topología-4--olivares-ai-nativo-claude-en-un-contenedor-por-sesión)); donde no tiene ninguno de los dos, y para `sandbox`, que ningún runner
+ofrece todavía, el motor **rechaza** el lanzamiento con HTTP 422 (`isolation_unsupported`)
+antes de crear una ejecución, un directorio de workspace o una credencial. Ejecuta
+`olivares doctor` para ver qué runtime encontró el motor.
 :::
 
 :::caution[`bypassPermissions` debe ir detrás del gobierno]
@@ -225,7 +225,7 @@ PEP PreToolUse / presupuesto / kill-switch deciden qué puede hacer realmente la
 Estas separan al gobernador y al gobernado a través de una frontera de contenedor. Sé lúcido
 sobre lo que eso cuesta.
 
-### Topología 3 — Olivares en Docker, Claude en el host
+### Topología 3 — Olivares AI en Docker, Claude en el host
 
 **No hay vía gobernada limpia**: un motor contenedorizado no puede poseer el stdio de un
 proceso en los namespaces del host, y el transporte gobernado es stdio. Alcanzar un `claude`
@@ -234,22 +234,91 @@ del host exigiría compartir el namespace PID del host y montajes dentro del con
 en su lugar**: ejecuta ambos en la imagen estándar (eso *es* la topología 1), o
 ejecuta ambos nativos (topología 2). Es un límite real, declarado en vez de disimulado.
 
-### Topología 4 — Olivares nativo, Claude en un contenedor por sesión
+### Topología 4 — Olivares AI nativo, Claude en un contenedor por sesión
 
-Este es el hogar natural del **aislamiento de contenedor fresco por sesión**: cada sesión obtiene
-un contenedor `claude` endurecido recién creado (workspace bind-mounted, raíz de solo lectura, sin root,
-cap-drop), creado y desmontado por el motor a través de la API de Docker, con stdio puenteado
-vía attach/hijack de Docker. El seam del modelo de datos ya lo **modela** (`--isolation container`
-es un valor válido, y la primitiva de montaje del ejecutor que consumirá ya está entregada) —pero el
-runner detrás de él aún no está cableado, así que el runner nativo rechaza ese valor hoy (ver la
-nota anterior).
+Cada sesión se ejecuta en un contenedor nuevo y propio: el sistema de archivos raíz es de
+solo lectura, no se conserva ninguna capability, no se puede ganar ningún privilegio, y la
+sesión solo ve su workspace, el directorio de cuenta de la herramienta y el programa de la
+herramienta, montados desde el host. El motor lo inicia con la CLI de contenedores del host
+(`podman run` o `docker run`) y puentea su stdio exactamente como hace con un proceso hijo
+nativo. El motor no necesita socket de Docker ni privilegios adicionales: ejecuta la CLI
+como su propio usuario, que con podman es sin root (rootless).
 
-**Es un follow-up documentado, no entregado en esta release.** Manejar contenedores hermanos
-significa dar al motor acceso a la API de Docker (idealmente a través de un proxy de socket con mínimo
-privilegio) —una superficie de confianza que esta release evita deliberadamente en favor de la imagen
-estándar sin socket—. Elegir esta topología es elegir un aislamiento gobernador/gobernado más fuerte
-*a costa de* esa concesión de la API de Docker; llegará detrás del seam `isolation=container`
-existente. Hasta entonces, el valor por defecto seguro es la co-localización.
+```bash
+olivares session start . --isolation container
+```
+
+**El runtime.** El motor usa podman cuando está instalado y Docker en caso contrario; podman
+es lo que incluyen AlmaLinux y RHEL 10. `OLIVARES_SESSION_CONTAINER_RUNTIME` fija `podman` o
+`docker`, o desactiva (`off`) el aislamiento por contenedor. Para usar Docker CE en un
+Olivares AI Server, instálalo desde el repositorio oficial de Docker para tu distribución,
+elimina `podman-docker` (es el dueño del comando `docker`) y define
+`OLIVARES_SESSION_CONTAINER_RUNTIME=docker`. Reinicia el motor; `olivares doctor` muestra el
+runtime que encontró.
+
+**Dónde empiezan las sesiones en contenedor.** El primer proceso del contenedor es el
+programa del propio motor: comprueba que cada carpeta montada en el contenedor es la carpeta
+que el motor verificó (el mismo dispositivo y el mismo inodo) y solo entonces inicia la
+herramienta. Eso requiere un runtime que ejecute el contenedor en el propio kernel Linux del
+motor, como el usuario del motor: podman, rootless o rootful, o Docker Engine. Donde no se
+puede hacer la comprobación, el motor rechaza la sesión y nombra el runtime: un runtime en
+una máquina virtual (Docker Desktop, podman machine), un motor que no se ejecuta en Linux, o
+un usuario de contenedor distinto del del motor (Docker rootless, Docker con
+`userns-remap`). Una carpeta cuyo nombre llevaba a otro sitio cuando se creó el contenedor
+se rechaza con HTTP 409 y se registra en el registro de auditoría.
+
+**La imagen.** `OLIVARES_SESSION_CONTAINER_IMAGE` la nombra. La predeterminada,
+`localhost/olivares-session:latest`, se construye desde
+`packaging/container/session/Containerfile`: una shell, `git`, `ssh`, `curl`, `jq` y `rg` sobre
+Debian 13, y nada de la herramienta ni de sus ajustes, que monta el host. Los paquetes
+instalan la receta; construye la imagen una vez, desde el paquete o desde una copia del
+código fuente (`docker build` acepta los mismos argumentos). Desde el paquete:
+
+```bash
+podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+Desde una copia del código fuente:
+
+```bash
+podman build -f packaging/container/session/Containerfile -t localhost/olivares-session:latest packaging/container/session
+```
+
+Los almacenes de imágenes pertenecen a un usuario: construye la imagen como el usuario con el
+que se ejecuta el motor, y ejecuta `olivares doctor` como ese usuario para comprobarla.
+Mientras falte la imagen, `olivares doctor` lo indica, la preparación para lanzar sesiones
+informa `container_image_missing` y un lanzamiento en contenedor se rechaza con HTTP 422
+antes de que empiece nada. Nombra tu propia imagen con el prefijo `localhost/` para que se
+compruebe; una imagen nombrada de cualquier otra forma la descarga el runtime en el primer
+uso y no se comprueba. Tu propia imagen debe ser compatible con el programa de la herramienta
+del host, que se monta en ella, y contener lo que la herramienta invoca: una shell y `git`.
+
+**Rootless y etiquetas.** podman se ejecuta sin root cuando el motor se ejecuta con un usuario
+distinto de root, que es como lo ejecuta el usuario de servicio de un servidor. Un motor que
+se ejecuta como root obtiene contenedores rootful, igual que obtiene sesiones de root. En un
+host que aplica SELinux, los montajes de la sesión llevan la etiqueta `z`, que cambia para
+siempre la etiqueta de la carpeta y del directorio de cuenta, y una carpeta grande tarda en
+reetiquetarse.
+
+**Gobierno y red.** Un servidor que gobierna las llamadas de herramienta con hooks (el valor
+predeterminado) los mantiene en el contenedor. El programa del hook y los ajustes de la
+ejecución se montan en solo lectura, los managed settings de Claude Code del host se montan
+donde el contenedor los lee (`/etc/claude-code`), y un hook que no puede ejecutarse en la
+imagen (otra arquitectura, sin `/bin/sh`) bloquea la llamada de herramienta en lugar de
+dejarla pasar. Los hooks llaman al motor en su dirección de loopback. Una sesión vinculada a
+un proveedor en Proveedores, incluido un endpoint local de Ollama, se ejecuta sin red externa
+de contenedor. Un proxy del lado del motor impone el endpoint y la credencial vinculados; los
+relays de loopback transportan las peticiones de proveedor y de hook. La herramienta no puede
+eludir el proxy con una conexión externa directa ni con un socket Unix del host. Si no se
+puede establecer esta frontera, la sesión no se inicia. Un contenedor sin vincular que nombra
+un endpoint de loopback del motor usa la red del host; en caso contrario conserva la red
+predeterminada del runtime.
+
+**Requisitos de la imagen.** Una herramienta que es un único archivo de programa funciona;
+una que necesita su propio directorio a su lado, o un runtime como Node, necesita una imagen
+que lo contenga. La imagen necesita `/bin/sh`, `git` y lo que la herramienta invoca. Las
+skills asignadas y los worktrees de git necesitan aislamiento nativo. La co-localización, la
+imagen estándar, sigue siendo el valor predeterminado.
 
 ---
 
@@ -281,4 +350,4 @@ existente. Hasta entonces, el valor por defecto seguro es la co-localización.
 - [Conectar Claude Code](/how-to/connect-claude-code/) — la vía de observación cooperativa.
 - [Seguridad y endurecimiento](/how-to/security-hardening/) — la postura base del motor.
 - [Verificar una release](/how-to/verify-a-release/) — verificación cosign / SBOM / SLSA.
-- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#operate-claude-code-co-deployment) — la matriz de instalación, incluido este co-despliegue.
+- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — la matriz de instalación.

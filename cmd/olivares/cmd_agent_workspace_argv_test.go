@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -48,6 +48,10 @@ var workspaceVerbArgv = []struct {
 		"--tenant", "00000000-0000-0000-0000-000000000000"}},
 	{"agent workspace mv", []string{
 		"agent", "workspace", "mv", "ws-123", "notes/a.md", "notes/b.md",
+		"--server", "https://127.0.0.1:9", "--token", "t",
+		"--tenant", "00000000-0000-0000-0000-000000000000"}},
+	{"agent workspace rename", []string{
+		"agent", "workspace", "rename", "ws-123", "Contabilidad 2026",
 		"--server", "https://127.0.0.1:9", "--token", "t",
 		"--tenant", "00000000-0000-0000-0000-000000000000"}},
 	{"agent workspace rm-workspace", []string{

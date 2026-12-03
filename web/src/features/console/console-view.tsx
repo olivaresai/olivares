@@ -1,9 +1,20 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { SlidersHorizontal } from 'lucide-react'
-import { useCallback, useEffect } from 'react'
+import {
+  Bot,
+  Cable,
+  FolderTree,
+  KeyRound,
+  Link2,
+  Network,
+  Plug,
+  ShieldCheck,
+  SlidersHorizontal,
+  UserCog,
+} from 'lucide-react'
+import { Suspense, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PageHeader, WORK_CHROME_ROW } from '@/components/ui/page-header'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -13,13 +24,19 @@ import {
   type UrlStateDecoded,
 } from '@/lib/hooks/use-url-state'
 import './i18n'
+import { EditionRefusalNote } from '@/components/layout/query-error-state'
+import { Spinner } from '@/components/ui/spinner'
+import { EDITION_SLOTS } from '@/features/edition-slots'
+import { useAuth } from '@/lib/auth/context'
+import { ADMINISTRATION_TABS } from './administration-tabs'
+import { AgentSecretsSection } from './agent-secrets-section'
 import { AgentsTab } from './agents-tab'
-import { BindingsTab } from './bindings-tab'
+import { ConsoleAccessTab } from './console-access-tab'
+import { ConnectionsTab } from './connections-tab'
 import { ConnectorsTab } from './connectors-tab'
 import { RolesTab } from './roles-tab'
 import { ScopesTab } from './scopes-tab'
 import { SecretsTab } from './secrets-tab'
-import { WorkspaceConnectorsTab } from './workspace-connectors-tab'
 import {
   AGENT_CREATION,
   GROUP_CREATION,
@@ -28,10 +45,21 @@ import {
 } from './console-authority'
 import { WorkspaceSwitcher } from '@/components/layout/workspace-switcher'
 
+/** Each tab of Administration wears one sober icon beside its name; the name carries it. */
+const TAB_ICON = 'size-3.5 shrink-0'
+
+/** A department reviewer's posture decision is the sourcescope module's (EDITIONS P6,
+ * Engineer): that folder's fill answers it (features/sourcescope/edition-slots.ts), and a
+ * console without the folder holds none. The slot is fixed per build, so the hook is called
+ * the same way on every render. */
+const usePostureReview =
+  EDITION_SLOTS.usePostureReview ??
+  (() => ({ current: false, workspace: null, access: null }))
+
 /**
  * ConsoleView is the FASE X control console, Administration: the tenant's agents,
- * workspaces and agent-groups, source bindings, secrets and connectors. People, SSO, roles
- * and API keys are People & groups' (MOVED_TABS below). It composes one tab per surface;
+ * workspaces and agent-groups, source bindings, secrets and connectors. People, single
+ * sign-on, roles and API keys have places of their own (MOVED_TABS below). It composes one tab per surface;
  * each tab gates its privileged write actions behind RBAC + an AAL3 step-up (RequireAssurance) and
  * runs them through the standard privileged-mutation pattern. Hang their
  * own panels (sources, model governance) off this console.
@@ -51,30 +79,34 @@ import { WorkspaceSwitcher } from '@/components/layout/workspace-switcher'
  * that: owned key `tab`, known fallback, refused values cleared with replace
  * without touching unrelated search/hash, user clicks still replace.
  */
-const TAB_VALUES = [
-  'agents',
-  'scopes',
-  'roles',
-  'bindings',
-  'secrets',
-  'connectors',
-  'wsConnectors',
-] as const
+const TAB_VALUES = ADMINISTRATION_TABS
 
 /**
- * 0.5 ONE NAVIGATION — the tabs a tenant administrator finds in another place now, and where
- * an old `?tab=` link lands: People & groups holds people, SSO, roles and API keys, License
- * the edition. Roles stays here for a workspace (delegated) administrator, who cannot open
- * People & groups' copy of it, so these wait for the authority and are not route
+ * ONE NAVIGATION — the tabs a tenant administrator finds in another place now, and where an
+ * old `?tab=` link lands, at the anchor that place gives the section: People holds people,
+ * Settings › Sign-in single sign-on and API keys, Rules › Permissions roles and delegation,
+ * Settings › Edition the edition. Roles stays here for a workspace (delegated) administrator,
+ * who cannot open the copy on Permissions, so these wait for the authority and are not route
  * TAB_ALIASES (features/registry.tsx), which already land the old MCP gateway tab.
  */
 const MOVED_TABS: Readonly<
-  Record<string, { to: string; search?: Readonly<Record<string, string>> }>
+  Record<
+    string,
+    { to: string; search?: Readonly<Record<string, string>>; hash?: string }
+  >
 > = {
-  people: { to: '/identity', search: { tab: 'people' } },
-  sso: { to: '/identity', search: { tab: 'sso' } },
-  roles: { to: '/identity', search: { tab: 'roles' } },
-  apiKeys: { to: '/identity', search: { tab: 'apiKeys' } },
+  people: { to: '/identity' },
+  sso: {
+    to: '/settings',
+    search: { section: 'signIn' },
+    hash: 'single-sign-on',
+  },
+  roles: {
+    to: '/permissions',
+    search: { tab: 'policies' },
+    hash: 'delegation',
+  },
+  apiKeys: { to: '/settings', search: { section: 'signIn' }, hash: 'api-keys' },
   license: { to: '/settings', search: { section: 'edition' } },
 }
 
@@ -85,9 +117,15 @@ function decodeConsoleTab(
   raw: UrlState,
   fallback = FALLBACK_TAB,
   tenantAdmin = false,
+  systemAdmin = false,
 ): UrlStateDecoded<string> {
   const want = raw.tab
   if (want === undefined) {
+    return { value: fallback, issues: [] }
+  }
+  // Console access is a system administrator's (console-access-tab.tsx); anyone else's link
+  // to it lands on their first tab and keeps the address as it was.
+  if (want === 'access' && !systemAdmin) {
     return { value: fallback, issues: [] }
   }
   const moved = Object.hasOwn(MOVED_TABS, want)
@@ -107,25 +145,71 @@ function decodeConsoleTab(
   return { value: fallback, issues: ['tab'] }
 }
 
+/** The Bindings and Workspace Connectors tabs are the sourcescope module's (P6, Engineer): the
+ * build that carries it fills them (features/edition-slots.ts); a console without it names
+ * the edition there. */
+function SourceScopeTab({
+  tab,
+  title,
+}: {
+  tab: 'Bindings' | 'WorkspaceConnectors'
+  title: string
+}) {
+  const Tab = EDITION_SLOTS.SourceScopeTabs?.[tab]
+  if (!Tab)
+    return (
+      <div className="pt-4">
+        <EditionRefusalNote
+          refusal={{
+            edition: 'engineer',
+            capability: 'sourcescope',
+            message: title,
+          }}
+        />
+      </div>
+    )
+  return (
+    <Suspense fallback={<Spinner />}>
+      <Tab />
+    </Suspense>
+  )
+}
+
 export default function ConsoleView() {
   const { t } = useTranslation(['console', 'common'])
+  const { can } = useAuth()
   const authority = useConsoleOperation('', 'tenant:admin')
   const tenantAdmin = authority.current
   const agents = useConsoleOperation(AGENT_CREATION, 'agent:write')
   const groups = useConsoleOperation(GROUP_CREATION, 'agent:write')
   const grants = useConsoleOperation(GRANT_CREATION, 'governance:rbac:admin')
-  const fallback = tenantAdmin
-    ? FALLBACK_TAB
-    : agents.current
-      ? 'agents'
-      : groups.current
-        ? 'scopes'
-        : grants.current
-          ? 'roles'
-          : 'agents'
+  const postureReview = usePostureReview()
+  const systemAdmin = can('system:admin')
+  const fallback = systemAdmin
+    ? 'access'
+    : tenantAdmin
+      ? FALLBACK_TAB
+      : agents.current
+        ? 'agents'
+        : groups.current
+          ? 'scopes'
+          : grants.current
+            ? 'roles'
+            : postureReview.current
+              ? 'bindings'
+              : 'agents'
+  // The view reads only its own address. While a moved tab's redirect is under way the router
+  // already reports the new place's, whose `tab` (Permissions' `policies`) is not one of these:
+  // refusing it there would clear it from the page the person is being sent to.
+  const pathname = useRouterState({
+    select: (s: { location: { pathname: string } }) => s.location.pathname,
+  })
   const decode = useCallback(
-    (raw: UrlState) => decodeConsoleTab(raw, fallback, tenantAdmin),
-    [fallback, tenantAdmin],
+    (raw: UrlState): UrlStateDecoded<string> =>
+      pathname === '/console'
+        ? decodeConsoleTab(raw, fallback, tenantAdmin, systemAdmin)
+        : { value: fallback, issues: [] },
+    [pathname, fallback, tenantAdmin, systemAdmin],
   )
   const [tab, patchTab] = useValidatedUrlState(
     TAB_URL_KEYS,
@@ -162,15 +246,16 @@ export default function ConsoleView() {
       : undefined
   useEffect(() => {
     if (!moved) return
-    // An alias's redirect: the rest of the query and the hash come along, and the old
-    // address leaves history, so Back returns to where the link was followed from.
+    // An alias's redirect: the rest of the query comes along, and the hash unless the place
+    // gives the section an anchor of its own; the old address leaves history, so Back
+    // returns to where the link was followed from.
     void navigate({
       to: moved.to,
       search: ({ tab: _tab, ...rest }: Record<string, unknown>) => ({
         ...rest,
         ...moved.search,
       }),
-      hash: true,
+      hash: moved.hash ?? true,
       replace: true,
     } as never)
   }, [moved, navigate])
@@ -199,29 +284,59 @@ export default function ConsoleView() {
           icon={SlidersHorizontal}
         />
         <TabsList className="min-w-0">
-          <TabsTrigger value="agents">{t('console:tabs.agents')}</TabsTrigger>
-          <TabsTrigger value="scopes">{t('console:tabs.scopes')}</TabsTrigger>
-          {!tenantAdmin && (
-            <TabsTrigger value="roles">{t('console:tabs.roles')}</TabsTrigger>
+          {systemAdmin && (
+            <TabsTrigger value="access">
+              <ShieldCheck aria-hidden className={TAB_ICON} />
+              {t('console:tabs.access')}
+            </TabsTrigger>
           )}
+          <TabsTrigger value="agents">
+            <Bot aria-hidden className={TAB_ICON} />
+            {t('console:tabs.agents')}
+          </TabsTrigger>
           {tenantAdmin && (
             <>
-              <TabsTrigger value="bindings">
-                {t('console:tabs.bindings')}
-              </TabsTrigger>
               <TabsTrigger value="secrets">
+                <KeyRound aria-hidden className={TAB_ICON} />
                 {t('console:tabs.secrets')}
               </TabsTrigger>
               <TabsTrigger value="connectors">
+                <Plug aria-hidden className={TAB_ICON} />
                 {t('console:tabs.connectors')}
               </TabsTrigger>
-              <TabsTrigger value="wsConnectors">
-                {t('console:tabs.wsConnectors', 'Workspace Connectors')}
+              <TabsTrigger value="connections">
+                <Network aria-hidden className={TAB_ICON} />
+                {t('console:tabs.connections')}
               </TabsTrigger>
             </>
           )}
+          <TabsTrigger value="scopes">
+            <FolderTree aria-hidden className={TAB_ICON} />
+            {t('console:tabs.scopes')}
+          </TabsTrigger>
+          {!tenantAdmin && (
+            <TabsTrigger value="roles">
+              <UserCog aria-hidden className={TAB_ICON} />
+              {t('console:tabs.roles')}
+            </TabsTrigger>
+          )}
+          {(tenantAdmin || postureReview.current) && (
+            <TabsTrigger value="bindings">
+              <Link2 aria-hidden className={TAB_ICON} />
+              {t('console:tabs.bindings')}
+            </TabsTrigger>
+          )}
+          {tenantAdmin && (
+            <TabsTrigger value="wsConnectors">
+              <Cable aria-hidden className={TAB_ICON} />
+              {t('console:tabs.wsConnectors', 'Workspace Connectors')}
+            </TabsTrigger>
+          )}
         </TabsList>
       </div>
+      <TabsContent value="access">
+        <ConsoleAccessTab />
+      </TabsContent>
       <TabsContent value="agents" className="pt-0">
         <AgentsTab />
       </TabsContent>
@@ -232,16 +347,25 @@ export default function ConsoleView() {
         <RolesTab />
       </TabsContent>
       <TabsContent value="bindings" className="pt-0">
-        <BindingsTab />
+        <SourceScopeTab tab="Bindings" title={t('console:tabs.bindings')} />
       </TabsContent>
-      <TabsContent value="secrets" className="pt-0">
+      {/* The section heading keeps the tab row's own space above it (the gallery found it
+          pressed against the tabs). */}
+      <TabsContent value="secrets">
+        <AgentSecretsSection />
         <SecretsTab />
+      </TabsContent>
+      <TabsContent value="connections" flush>
+        <ConnectionsTab />
       </TabsContent>
       <TabsContent value="connectors" className="pt-0">
         <ConnectorsTab />
       </TabsContent>
       <TabsContent value="wsConnectors" className="pt-0">
-        <WorkspaceConnectorsTab />
+        <SourceScopeTab
+          tab="WorkspaceConnectors"
+          title={t('console:tabs.wsConnectors', 'Workspace Connectors')}
+        />
       </TabsContent>
     </Tabs>
   )

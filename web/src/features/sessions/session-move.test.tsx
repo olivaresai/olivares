@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,8 +7,12 @@
 // person reviews (a handoff). The console renders the engine's two routes and adds no
 // rule of its own: it offers only profiles of the session's tool for a move, and none of
 // its own profile.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -24,16 +28,22 @@ const { api, toast, auth } = vi.hoisted(() => ({
     deleteRun: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
-  auth: { can: (_: string): boolean => true },
+  auth: {
+    can: (_: string): boolean => true,
+    tenant: 't1' as string | null,
+  },
 }))
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 't1', can: (p: string) => auth.can(p) }),
+  useAuth: () => ({
+    activeTenant: auth.tenant,
+    can: (p: string) => auth.can(p),
+  }),
 }))
-vi.mock('@/features/agentops/auth-boundary', () => ({
+vi.mock('@/lib/api/sessions/auth-boundary', () => ({
   useAuthBoundary: () => ({ epoch: 1 }),
 }))
-vi.mock('@/features/agentops/api', async (orig) => ({
-  ...(await orig<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 vi.mock('@/features/agentops/turn-interrupt', () => ({
@@ -52,7 +62,7 @@ import {
   namesProfiles,
   profileLabel,
   type RunDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import type { Capability } from './provenance'
 import { RunActions } from './run-actions'
 import { MoveSessionDialog } from './session-move'
@@ -92,6 +102,7 @@ const handoffMode = async (user: ReturnType<typeof userEvent.setup>) =>
 beforeEach(() => {
   vi.clearAllMocks()
   auth.can = () => true
+  auth.tenant = 't1'
   api.listProfiles.mockResolvedValue({
     items: [
       profile('ppf_a', 'claude', 'Account A'),
@@ -134,7 +145,9 @@ describe('MoveSessionDialog — a move', () => {
 
     await user.click(screen.getByRole('option', { name: /Account B/ }))
     await user.click(screen.getByRole('button', { name: 'Move' }))
-    await waitFor(() => expect(api.move).toHaveBeenCalledWith('run_1', 'ppf_b'))
+    await waitFor(() =>
+      expect(api.move).toHaveBeenCalledWith('run_1', 'ppf_b', { tenant: 't1' }),
+    )
     expect(api.handoff).not.toHaveBeenCalled()
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
@@ -142,6 +155,40 @@ describe('MoveSessionDialog — a move', () => {
       ),
     )
     expect(onClose).toHaveBeenCalled()
+  })
+
+  // A move paused offline goes to the tenant it was confirmed in: the tenant travels in
+  // the mutation's variables, not in the closure react-query refreshes on a render.
+  it('keeps the tenant a paused move was confirmed in across a switch', async () => {
+    const user = userEvent.setup()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <MoveSessionDialog run={run()} onClose={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    await user.click(await screen.findByRole('combobox', { name: 'Account' }))
+    await user.click(await screen.findByRole('option', { name: /Account B/ }))
+    onlineManager.setOnline(false)
+    try {
+      await user.click(screen.getByRole('button', { name: 'Move' }))
+      expect(api.move).not.toHaveBeenCalled()
+
+      auth.tenant = 't2'
+      view.rerender(tree())
+      act(() => onlineManager.setOnline(true))
+
+      await waitFor(() =>
+        expect(api.move).toHaveBeenCalledWith('run_1', 'ppf_b', {
+          tenant: 't1',
+        }),
+      )
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 
   it('does not offer Move until an account is chosen', async () => {
@@ -216,10 +263,14 @@ describe('MoveSessionDialog — a handoff', () => {
 
     // What the person read is what is sent, edited or not.
     await waitFor(() =>
-      expect(api.handoff).toHaveBeenCalledWith('run_1', {
-        provider_profile_ref: 'ppf_codex',
-        summary: 'The task: migrate the schema.',
-      }),
+      expect(api.handoff).toHaveBeenCalledWith(
+        'run_1',
+        {
+          provider_profile_ref: 'ppf_codex',
+          summary: 'The task: migrate the schema.',
+        },
+        { tenant: 't1' },
+      ),
     )
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
@@ -250,10 +301,14 @@ describe('MoveSessionDialog — a handoff', () => {
     await user.type(summary, 'Reviewed: finish the rollout.')
     await user.click(screen.getByRole('button', { name: 'Start new session' }))
     await waitFor(() =>
-      expect(api.handoff).toHaveBeenCalledWith('run_1', {
-        provider_profile_ref: 'ppf_codex',
-        summary: 'Reviewed: finish the rollout.',
-      }),
+      expect(api.handoff).toHaveBeenCalledWith(
+        'run_1',
+        {
+          provider_profile_ref: 'ppf_codex',
+          summary: 'Reviewed: finish the rollout.',
+        },
+        { tenant: 't1' },
+      ),
     )
   })
 
@@ -354,10 +409,14 @@ describe('MoveSessionDialog — a handoff of a session that is not Claude Code',
     await user.click(screen.getByRole('option', { name: /Codex main/ }))
     await user.click(screen.getByRole('button', { name: 'Start new session' }))
     await waitFor(() =>
-      expect(api.handoff).toHaveBeenCalledWith('run_1', {
-        provider_profile_ref: 'ppf_codex',
-        summary: 'The task: migrate the schema.',
-      }),
+      expect(api.handoff).toHaveBeenCalledWith(
+        'run_1',
+        {
+          provider_profile_ref: 'ppf_codex',
+          summary: 'The task: migrate the schema.',
+        },
+        { tenant: 't1' },
+      ),
     )
     expect(api.move).not.toHaveBeenCalled()
   })

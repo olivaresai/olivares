@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,7 +28,7 @@ import (
 )
 
 // Provider aliases and profile schemas are checked on both storage engines.
-// SQLite alone does not prove the uniqueness/rollback behaviour this plane leans
+// SQLite alone does not prove the uniqueness/rollback behavior this plane leans
 // on (identity_crossbackend_test.go says why), so every table here has a Postgres
 // leg that is logged as NOT exercised when no server is configured, never
 // silently dropped.
@@ -376,6 +376,8 @@ func TestProviderProfile_API(t *testing.T) {
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "acme")
 	viewer := h.viewerToken(admin, tenant, "v@acme.com")
+	access := toolForPeople(t, h, tenant, "claude", admin, viewer)
+	m.rt.ProfileAccess = access
 	configA, userA, _, _ := twoHomes(t)
 
 	// A viewer reads; a viewer does not create.
@@ -387,6 +389,7 @@ func TestProviderProfile_API(t *testing.T) {
 		t.Fatalf("create = %d %s", r.code, r.raw)
 	}
 	ref, _ := r.body["profile_ref"].(string)
+	m.rt.ProfileAccess = access.withProfiles(ref)
 	if _, leaked := r.body["config_home"]; leaked || ref == "" {
 		t.Fatalf("create response leaks a path or has no ref: %s", r.raw)
 	}
@@ -716,7 +719,8 @@ func TestProviderAlias_ScopedBindWithin(t *testing.T) {
 // CURRENT module declares exactly what the 99a binary declared: the same tables,
 // guards and migrations — which is what keeps the store's guard-lineage identity
 // stable across the two boots — except sessions.live/timeline in their 99a shape
-// (the old UNIQUE (tenant_id, session_ref) index, none of the B1 columns) and
+// (the old UNIQUE (tenant_id, session_ref) index, none of the B1 columns, no
+// lineage) and
 // none of the B1 migration files. Opening a database through it produces the
 // schema an existing deployment upgrades FROM.
 type legacy99aRegistry struct{ store.ExtensionRegistry }
@@ -726,6 +730,8 @@ func (r legacy99aRegistry) Register(d model.EntityDescriptor) error {
 	case liveKind:
 		d.Fields = legacyLiveFields()
 		d.Indexes = []model.IndexSpec{{Name: "sessions_live_ref_uniq", Columns: []string{model.ColTenantID, colSessionRef}, Unique: true}}
+		// 99a's live rows carried no run lineage; this change added it.
+		d.WorkspaceLineage = model.WorkspaceLineageSpec{}
 	case timelineKind:
 		d.Fields = legacyTimelineFields()
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -51,6 +50,11 @@ var (
 	ErrBadSecretName = errors.New("auth: invalid secret name")
 	// ErrEmptySecretValue is returned when creating a new secret with no value.
 	ErrEmptySecretValue = errors.New("auth: a new secret requires a value")
+	// ErrSecretTooShort is a new value shorter than MinSecretValue for any stored secret but
+	// a person's vault item.
+	ErrSecretTooShort = errors.New("auth: a secret needs at least 8 characters")
+	// ErrSecretExists is returned by Create for a name the scope already holds.
+	ErrSecretExists = errors.New("auth: the secret already exists")
 )
 
 // SecretSealer seals/opens a secret value at rest, bound to its scope as AAD so a
@@ -71,25 +75,94 @@ type SecretView struct {
 	Description string
 	CreatedAt   model.Timestamp
 	UpdatedAt   model.Timestamp
+	// LastUsedAt is when the value's last recorded use was, and UsedBy what opened
+	// it (SecretUsedByEngine or SecretUsedByPerson). LastUsedByPerson is the person
+	// that use was for and LastUsedInSession its session; each is zero when unknown.
+	// They are kept with the row and written only with the record's entry of the use
+	// (secret_use.go), so they survive a restart.
+	LastUsedAt        model.Timestamp
+	UsedBy            string
+	LastUsedByPerson  model.ID
+	LastUsedInSession string
 }
+
+// What opened a secret's value, as SecretView.UsedBy says it.
+const (
+	// SecretUsedByEngine: the engine resolved a store: reference (a connector, a
+	// provider, a session, a deployment).
+	SecretUsedByEngine = "engine"
+	// SecretUsedByPerson: a person read the value back or took an authenticator code.
+	SecretUsedByPerson = "person"
+)
 
 // SecretStore owns the runtime secret store: sealed CRUD over the auth partition
 // plus the Resolve path the engine's reference resolver consumes.
 type SecretStore struct {
-	st     authStorage
-	sealer SecretSealer
+	st         authStorage
+	sealer     SecretSealer
+	fallbackFP fallbackFingerprint
+	// ledger writes the record of a tenant's secret in that tenant's own record.
+	ledger interface {
+		Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error
+	}
+	// recordUses says, at each use, whether uses go in the record (secret_use.go). The
+	// composition root sets it from the running edition (RecordUsesWhen); nil records
+	// none, as in Community.
+	recordUses func() bool
+	// recorded holds the uses (and refusals) already in the record since this engine
+	// started (secretUseKeyOf), so a repeated use changes nothing stored. recordMu
+	// serializes first uses, so each is recorded once. It holds at most the latest
+	// secretUseMemory keys: rememberedKeys is the ring of them, oldest first at
+	// rememberedNext, guarded by rememberedMu (remember).
+	recorded       sync.Map
+	recordMu       sync.Mutex
+	rememberedMu   sync.Mutex
+	rememberedKeys []string
+	rememberedNext int
+	// uses holds each secret's last use since the engine started while uses are not
+	// recorded, keyed by secretUseKey: such a read changes nothing stored.
+	uses sync.Map
+}
+
+// secretUse is one secret's last use kept in memory, in SecretStore.uses.
+type secretUse struct {
+	at model.Timestamp
+	by string
+	// person is who read a vault item back (by SecretUsedByPerson): its owner, the only
+	// reader Community admits, so their own list says «You», never «Another person». An
+	// engine use keeps no person or session: that record is the recorder's (EDITIONS.md X5).
+	person model.ID
+}
+
+func secretUseKey(scope model.TenantID, name string) string {
+	return scope.String() + "\x00" + name
+}
+
+// view is the row's non-secret view with its last use: the recorded one, or a later
+// one this engine kept in memory while uses were not recorded.
+func (s *SecretStore) view(e model.SecretEntry) SecretView {
+	v := toSecretView(e)
+	if u, ok := s.uses.Load(secretUseKey(e.Scope, e.Name)); ok && u.(secretUse).at.Time().After(v.LastUsedAt.Time()) {
+		v.LastUsedAt, v.UsedBy = u.(secretUse).at, u.(secretUse).by
+		v.LastUsedByPerson, v.LastUsedInSession = u.(secretUse).person, ""
+	}
+	return v
 }
 
 // NewSecretStore builds the service. A nil sealer makes writes fail closed (a
 // secret can never be stored or opened in cleartext) — reads of metadata still
 // work, but Put/Resolve return ErrNoSecretSealer.
 func NewSecretStore(st store.Store, sealer SecretSealer) *SecretStore {
-	return &SecretStore{st: st, sealer: sealer}
+	return &SecretStore{st: st, ledger: st, sealer: sealer}
 }
 
 // SealerWired reports whether a sealer is available (so the API/CLI can surface an
 // honest "secret writes disabled" posture rather than failing per request).
 func (s *SecretStore) SealerWired() bool { return s.sealer != nil }
+
+func (s *SecretStore) secretFingerprint(scope model.TenantID, name string, plaintext []byte) string {
+	return secretFingerprintWith(s.sealer, &s.fallbackFP, scope, name, plaintext)
+}
 
 // ValidateSecretName reports a non-empty message when name is not a valid secret
 // handle. A name is a non-secret reference target (`store:<name>`): printable,
@@ -118,6 +191,9 @@ func (s *SecretStore) load(ctx context.Context, scope model.TenantID, name strin
 		out model.SecretEntry
 		ok  bool
 	)
+	if isSecretKeyCheck(model.SecretEntry{Scope: scope, Name: strings.TrimSpace(name)}) {
+		return out, false, nil // the check value of the store's key is no secret
+	}
 	err := s.st.AuthView(ctx, func(as store.AuthScope) error {
 		rows, _, err := as.Secrets().List(ctx, model.Query{Filters: []model.Filter{
 			{Column: "scope", Op: model.OpEq, Value: scope.String()},
@@ -140,7 +216,7 @@ func (s *SecretStore) Get(ctx context.Context, scope model.TenantID, name string
 	if err != nil || !ok {
 		return SecretView{}, ok, err
 	}
-	return toSecretView(row), true, nil
+	return s.view(row), true, nil
 }
 
 // List returns the non-secret views for every secret in a scope, sorted by name.
@@ -159,7 +235,9 @@ func (s *SecretStore) List(ctx context.Context, scope model.TenantID) ([]SecretV
 	}
 	out := make([]SecretView, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, toSecretView(r))
+		if !isSecretKeyCheck(r) {
+			out = append(out, s.view(r))
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -178,9 +256,15 @@ func (s *SecretStore) Put(ctx context.Context, actor Principal, scope model.Tena
 func (s *SecretStore) put(ctx context.Context, actor Principal, scope model.TenantID, name, value, description string, authority *configurationAuthority, hint string) (SecretView, error) {
 	name = strings.TrimSpace(name)
 	if msg := ValidateSecretName(name); msg != "" {
-		return SecretView{}, fmt.Errorf("%w: %s", ErrBadSecretName, msg)
+		return SecretView{}, ClientErrorf(ErrBadSecretName, "%s", msg)
 	}
 	if err := refuseReservedSecret(actor, scope, name); err != nil {
+		return SecretView{}, err
+	}
+	if value != "" && s.sealer == nil {
+		return SecretView{}, ErrNoSecretSealer
+	}
+	if err := refuseShortSecret(scope, name, value); err != nil {
 		return SecretView{}, err
 	}
 	existing, found, err := s.load(ctx, scope, name)
@@ -199,7 +283,7 @@ func (s *SecretStore) put(ctx context.Context, actor Principal, scope model.Tena
 		if serr != nil {
 			return SecretView{}, serr
 		}
-		next.ValueSealed, next.Hint = sealed, fingerprint(value)
+		next.ValueSealed, next.Hint = sealed, s.secretFingerprint(scope, name, []byte(value))
 		if hint != "" {
 			next.Hint = hint
 		}
@@ -211,6 +295,11 @@ func (s *SecretStore) put(ctx context.Context, actor Principal, scope model.Tena
 	err = s.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		if authority != nil {
 			if err := authority.pin(ctx, as); err != nil {
+				return err
+			}
+		}
+		if value != "" {
+			if err := keepSecretKeyCheck(ctx, as, s.sealer, "first_seal"); err != nil {
 				return err
 			}
 		}
@@ -242,6 +331,83 @@ func (s *SecretStore) put(ctx context.Context, actor Principal, scope model.Tena
 	return view, err
 }
 
+// MinSecretValue is the shortest value, in bytes, a stored secret may have: a shorter one
+// cannot be told from ordinary text, so nothing can mask it out of a tool's files, a
+// transcript or a backup.
+const MinSecretValue = 8
+
+// refuseShortSecret refuses a new value shorter than MinSecretValue bytes for every stored
+// secret but a person's vault item, which is a document whose short fields a backup counts
+// instead. A value already stored stays readable and removable, and keeping it (an empty new
+// value) is not refused.
+func refuseShortSecret(scope model.TenantID, name, value string) error {
+	if value == "" || len(value) >= MinSecretValue {
+		return nil
+	}
+	if scope != GlobalSecretScope && strings.HasPrefix(name, PersonalVaultPrefix) {
+		return nil
+	}
+	return ClientErrorf(ErrSecretTooShort, "%s needs at least %d characters: a shorter secret cannot be told from ordinary text, so nothing could mask it out of a transcript or a backup. Store a longer value", name, MinSecretValue)
+}
+
+// Create stores a new secret and refuses a name the scope already holds with
+// ErrSecretExists, never replacing it: the first writer of a name wins, also when several
+// write it at once (the check and the write are one transaction, and the store's unique
+// name refuses a second row). Put is the create-or-update. An engine that makes its own
+// key on first use writes it with Create, then reads what the store holds.
+func (s *SecretStore) Create(ctx context.Context, actor Principal, scope model.TenantID, name, value, description string) (SecretView, error) {
+	name = strings.TrimSpace(name)
+	if msg := ValidateSecretName(name); msg != "" {
+		return SecretView{}, ClientErrorf(ErrBadSecretName, "%s", msg)
+	}
+	if err := refuseReservedSecret(actor, scope, name); err != nil {
+		return SecretView{}, err
+	}
+	if value == "" {
+		return SecretView{}, ErrEmptySecretValue
+	}
+	if s.sealer == nil {
+		return SecretView{}, ErrNoSecretSealer
+	}
+	if err := refuseShortSecret(scope, name, value); err != nil {
+		return SecretView{}, err
+	}
+	sealed, err := s.sealer.Seal(ctx, scope, []byte(value))
+	if err != nil {
+		return SecretView{}, err
+	}
+	err = s.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		if err := keepSecretKeyCheck(ctx, as, s.sealer, "first_seal"); err != nil {
+			return err
+		}
+		held, _, err := as.Secrets().List(ctx, model.Query{Filters: []model.Filter{
+			{Column: "scope", Op: model.OpEq, Value: scope.String()},
+			{Column: "name", Op: model.OpEq, Value: name},
+		}, Limit: 1})
+		if err != nil {
+			return err
+		}
+		if len(held) > 0 {
+			return ErrSecretExists
+		}
+		saved, err := as.Secrets().Create(ctx, model.SecretEntry{
+			Scope: scope, Name: name, Description: description, ValueSealed: sealed, Hint: s.secretFingerprint(scope, name, []byte(value)),
+		})
+		if errors.Is(err, store.ErrConflict) {
+			return ErrSecretExists
+		}
+		if err != nil {
+			return err
+		}
+		return auditAct(ctx, as, actor, "secret.put", secretEntryKind, saved.ID)
+	})
+	if err != nil {
+		return SecretView{}, err
+	}
+	view, _, err := s.Get(ctx, scope, name)
+	return view, err
+}
+
 // Delete removes a secret. A reference to a deleted secret then fails closed at
 // resolution (a connector cannot wire), which is the intended effect of removing
 // a credential. Returns ErrSecretNotFound if there is nothing to delete.
@@ -256,12 +422,24 @@ func (s *SecretStore) Delete(ctx context.Context, actor Principal, scope model.T
 	if !found {
 		return ErrSecretNotFound
 	}
-	return s.st.AuthMutate(ctx, func(as store.AuthScope) error {
+	err = s.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		if derr := as.Secrets().Delete(ctx, row.ID); derr != nil {
 			return derr
 		}
 		return auditAct(ctx, as, actor, "secret.delete", secretEntryKind, row.ID)
 	})
+	if err == nil {
+		// A secret made again under this name is a new secret: its first use is recorded.
+		prefix := secretUseKey(row.Scope, row.Name) + "\x00"
+		s.uses.Delete(secretUseKey(row.Scope, row.Name))
+		s.recorded.Range(func(k, _ any) bool {
+			if strings.HasPrefix(k.(string), prefix) {
+				s.recorded.Delete(k)
+			}
+			return true
+		})
+	}
+	return err
 }
 
 // reservedSecretNames holds the deployment-wide names the engine itself writes.
@@ -272,13 +450,25 @@ var reservedSecretNames sync.Map
 // a person's put or rm, from the CLI or the API, is refused. Call it from init.
 func ReserveSecretName(name string) { reservedSecretNames.Store(strings.TrimSpace(name), struct{}{}) }
 
-func refuseReservedSecret(actor Principal, scope model.TenantID, name string) error {
+func acmeDNSCredential(scope model.TenantID, name string) bool {
 	name = strings.TrimSpace(name)
+	return scope == GlobalSecretScope && (name == model.ACMETokenSecret || strings.HasPrefix(name, model.ACMESecretPrefix))
+}
+
+func isCertificateOperator(p Principal) bool {
+	return p.IsSystemOperator() && p.localVia == "server/acme"
+}
+
+func refuseReservedSecret(actor Principal, scope model.TenantID, name string) error {
+	if acmeDNSCredential(scope, name) && !isCertificateOperator(actor) {
+		return ClientErrorf(ErrBadSecretName, "only the certificate worker may change a DNS credential")
+	}
 	if scope != GlobalSecretScope || actor.IsSystemOperator() {
 		return nil
 	}
+	name = strings.TrimSpace(name)
 	if _, reserved := reservedSecretNames.Load(name); reserved {
-		return fmt.Errorf("%w: %q is managed by the engine and cannot be changed or removed by hand", ErrBadSecretName, name)
+		return ClientErrorf(ErrBadSecretName, "%q is managed by the engine and cannot be changed or removed by hand", name)
 	}
 	return nil
 }
@@ -312,6 +502,20 @@ func PersonalVaultName(p Principal, label string) (string, bool) {
 // (grants to users and groups, inheritance and forbids), never a copy per person.
 const SharedVaultURIPrefix = "vault:"
 
+// SessionSecretURIPrefix marks a folder Resource as the anchor of a secret that agents use:
+// its URI is secret:<name>, the name of the env/ entry it stands for, and a grant of the
+// secret is a scoped grant anchored at it (modules/governance session_secrets.go). The
+// anchor's row carries the secret's name, and a role reads Resource rows, so a list of
+// Resources leaves the anchor out (IsSessionSecretAnchor): a person finds a secret only in
+// the secret's own routes, and only one that was granted to them.
+const SessionSecretURIPrefix = "secret:"
+
+// IsSessionSecretAnchor reports whether a Resource of this kind and URI is the anchor of a
+// secret that agents use, registered or not.
+func IsSessionSecretAnchor(kind, uri string) bool {
+	return kind == "folder" && strings.HasPrefix(uri, SessionSecretURIPrefix)
+}
+
 // open loads a secret and opens its sealed value. It fails closed: a missing sealer is
 // ErrNoSecretSealer, a bad name ErrBadSecretName, a missing secret ErrSecretNotFound, a
 // value that does not open is the sealer's error. The returned bytes are a fresh copy
@@ -322,30 +526,27 @@ func (s *SecretStore) open(ctx context.Context, scope model.TenantID, name strin
 	}
 	name = strings.TrimSpace(name)
 	if msg := ValidateSecretName(name); msg != "" {
-		return model.SecretEntry{}, nil, fmt.Errorf("%w: %s", ErrBadSecretName, msg)
+		return model.SecretEntry{}, nil, ClientErrorf(ErrBadSecretName, "%s", msg)
 	}
 	row, ok, err := s.load(ctx, scope, name)
 	if err != nil {
 		return model.SecretEntry{}, nil, err
 	}
 	if !ok {
-		return model.SecretEntry{}, nil, fmt.Errorf("%w: %q", ErrSecretNotFound, name)
+		return model.SecretEntry{}, nil, ClientErrorf(ErrSecretNotFound, "%q", name)
 	}
 	value, err := s.sealer.Open(ctx, scope, row.ValueSealed)
 	return row, value, err
 }
 
-// Resolve opens a secret's sealed value to its plaintext — the hot path the
-// engine's reference resolver calls at Open for a `store:<name>` reference. It
-// fails closed like open. A tenant's personal vault item is refused: connectors, the
-// deploy executor and providers resolve names a tenant administrator chose, and
-// only the item's owner may read it back (Reveal).
+// Resolve opens a secret's sealed value to its plaintext for the engine's own use
+// (SecretUseEngine): ResolveFor with no person and no session. It fails closed like
+// open, and the use is in the record before the value is returned. A tenant's personal
+// vault item is refused: connectors, the deploy executor and providers resolve names a
+// tenant administrator chose, and only the item's owner may read it back (Reveal).
+// A caller that knows the person or the session calls ResolveFor.
 func (s *SecretStore) Resolve(ctx context.Context, scope model.TenantID, name string) ([]byte, error) {
-	if scope != GlobalSecretScope && strings.HasPrefix(strings.TrimSpace(name), PersonalVaultPrefix) {
-		return nil, fmt.Errorf("%w: a personal vault item is not a store reference", ErrBadSecretName)
-	}
-	_, value, err := s.open(ctx, scope, name)
-	return value, err
+	return s.ResolveFor(ctx, scope, name, SecretUse{Kind: SecretUseEngine})
 }
 
 // Reveal opens a secret's sealed value for a person and records the reveal on the
@@ -355,23 +556,126 @@ func (s *SecretStore) Resolve(ctx context.Context, scope model.TenantID, name st
 // was written: an audit failure refuses the reveal. Like Resolve it fails closed
 // (ErrNoSecretSealer, ErrSecretNotFound, the sealer's own error). Whether the actor
 // may see this secret is the caller's decision; the API admits only a vault owner.
+// isOneUseSessionRequestSecret reports whether name is a single-use secret sealed by
+// olivares_request_secret ("sreq/<approvalID>" or "vault/<uid>/sreq_<approvalID>").
+func isOneUseSessionRequestSecret(scope model.TenantID, name string) bool {
+	if scope == GlobalSecretScope {
+		return false
+	}
+	trimmed := strings.TrimSpace(name)
+	if strings.HasPrefix(trimmed, "sreq/") {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(trimmed, PersonalVaultPrefix); ok {
+		if _, leaf, ok := strings.Cut(rest, "/"); ok && strings.HasPrefix(leaf, "sreq_") {
+			return true
+		}
+	}
+	return false
+}
+
+// consumeOneUseSecret removes a single-use session request secret right after its first
+// successful resolution or reveal so a replay fails closed with ErrSecretNotFound.
+func (s *SecretStore) consumeOneUseSecret(ctx context.Context, scope model.TenantID, name string) {
+	if !isOneUseSessionRequestSecret(scope, name) {
+		return
+	}
+	op, err := NewSystemOperator("sessions.request-secret", "one-use session secret consumed")
+	if err != nil {
+		return
+	}
+	_ = s.Delete(context.WithoutCancel(ctx), op, scope, name)
+}
+
 func (s *SecretStore) Reveal(ctx context.Context, actor Principal, scope model.TenantID, name string) ([]byte, error) {
+	if acmeDNSCredential(scope, name) {
+		return nil, ClientErrorf(ErrBadSecretName, "a certificate DNS credential cannot be revealed")
+	}
 	row, value, err := s.open(ctx, scope, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		return auditAct(ctx, as, actor, "secret.reveal", secretEntryKind, row.ID)
-	}); err != nil {
+	if err := s.recordOpening(ctx, row, actor, "secret.reveal", SecretUseReveal); err != nil {
 		clear(value)
 		return nil, err
 	}
+	s.consumeOneUseSecret(ctx, scope, row.Name)
 	return value, nil
 }
 
 func toSecretView(e model.SecretEntry) SecretView {
-	return SecretView{
+	v := SecretView{
 		Name: e.Name, Hint: e.Hint, Description: e.Description,
 		CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
+	if u := e.LastUse; u.At != nil {
+		v.LastUsedAt, v.UsedBy = *u.At, SecretUsedByEngine
+		if u.Kind == string(SecretUseReveal) {
+			v.UsedBy = SecretUsedByPerson
+		}
+		v.LastUsedByPerson, v.LastUsedInSession = u.Person, u.Session
+	}
+	return v
+}
+
+// ReconcileSecretHints upgrades any pre-existing unsalted SHA-256 secret hints to
+// server-keyed HMAC fingerprints (and clears hex hints on unopenable rows) while
+// leaving personal vault kind labels ("login", "login+totp", "note", "totp")
+// untouched. When all hints are already reconciled it performs zero writes.
+func (s *SecretStore) ReconcileSecretHints(ctx context.Context) error {
+	if s.sealer == nil {
+		return nil
+	}
+	var ids []model.ID
+	err := s.st.AuthView(ctx, func(as store.AuthScope) error {
+		ids = nil
+		return store.WalkPages(ctx, as.Secrets().List, model.Query{Limit: rekeyPageSize}, rekeyMaxEntries,
+			func(rows []model.SecretEntry) error {
+				for _, row := range rows {
+					if isSecretKeyCheck(row) || isVaultKindHint(row.Hint) || !isHexFingerprintHint(row.Hint) {
+						continue
+					}
+					val, oerr := s.sealer.Open(ctx, row.Scope, row.ValueSealed)
+					_, changed := reconciledHexHint(s.sealer, &s.fallbackFP, row.Scope, row.Name, val, oerr, row.Hint)
+					clear(val)
+					if changed {
+						ids = append(ids, row.ID)
+					}
+				}
+				return nil
+			})
+	})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	err = s.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		secrets := as.Secrets()
+		for _, id := range ids {
+			row, gerr := secrets.Get(ctx, id)
+			if errors.Is(gerr, store.ErrNotFound) {
+				continue
+			}
+			if gerr != nil {
+				return gerr
+			}
+			if isSecretKeyCheck(row) || isVaultKindHint(row.Hint) || !isHexFingerprintHint(row.Hint) {
+				continue
+			}
+			val, oerr := s.sealer.Open(ctx, row.Scope, row.ValueSealed)
+			want, changed := reconciledHexHint(s.sealer, &s.fallbackFP, row.Scope, row.Name, val, oerr, row.Hint)
+			clear(val)
+			if !changed {
+				continue
+			}
+			row.Hint = want
+			if _, uerr := secrets.Update(ctx, row); uerr != nil {
+				return uerr
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, store.ErrNotLeader) || errors.Is(err, store.ErrReadOnly) {
+		return nil
+	}
+	return err
 }

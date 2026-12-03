@@ -1,16 +1,37 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { ADMIN_READS } from '@/features/navigation/admin-reads.fixture'
 import type { LiveDTO } from './types'
 
-const featureViews = vi.hoisted(() => [{ id: 'accessMap', hideInNav: true }])
-vi.mock('@/features/registry', () => ({ FEATURE_VIEWS: featureViews }))
+const featureViews = vi.hoisted(() => [
+  {
+    id: 'accessMap',
+    path: '/access-map',
+    permission: 'accessmap:graph:read',
+    hideInNav: true,
+  },
+  // Money is told only where the Usage place opens for the person.
+  {
+    id: 'usage',
+    hideInNav: false,
+    path: '/usage',
+    permission: 'sessions:account:read',
+  },
+])
+vi.mock('@/features/registry', () => ({
+  FEATURE_VIEWS: featureViews,
+  // The person's own key table reads this id (key hints beside session actions).
+  COST_VIEW: { id: 'usage' },
+  // No view yields its address here; the navigation model reads this when it loads.
+  YIELDED_VIEWS: new Map(),
+}))
 
 const perms = new Set<string>()
 vi.mock('@/lib/auth/context', () => ({
@@ -27,12 +48,25 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => undefined,
 }))
 
+// Every subscription the card asks for, so a test can read its filter and send a frame.
+interface StreamAsk {
+  enabled?: boolean
+  query?: Record<string, string>
+  onSnapshot: (snap: LiveDTO) => void
+}
+const streams = vi.hoisted(() => [] as StreamAsk[])
 vi.mock('@/features/shared', async () => {
   const actual =
     await vi.importActual<typeof import('@/features/shared')>(
       '@/features/shared',
     )
-  return { ...actual, useLiveStream: () => ({ status: 'open' }) }
+  return {
+    ...actual,
+    useLiveStream: (ask: StreamAsk) => {
+      streams.push(ask)
+      return { status: 'open' }
+    },
+  }
 })
 
 vi.mock('@/features/agentops/live-console', () => ({
@@ -77,7 +111,7 @@ vi.mock('./api', () => ({
   },
 }))
 
-vi.mock('@/features/agentops/api', () => ({
+vi.mock('@/lib/api/sessions/api', () => ({
   agentOpsApi: {
     listRuns: vi.fn(),
     getRun: vi.fn(),
@@ -94,7 +128,7 @@ vi.mock('@/features/agentops/api', () => ({
 }))
 
 import { ApiError } from '@/lib/api/errors'
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { sessionsApi } from './api'
 import { SessionCard } from './session-card'
 import type { SessionTarget } from './session-target'
@@ -116,6 +150,10 @@ const live: LiveDTO = {
 }
 
 const run: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run-1',
   name: 'nightly-indexer',
   transport: 'stream-json',
@@ -200,12 +238,26 @@ describe('SessionCard — offered routes', () => {
     ).toHaveAttribute('href', '/inventory')
   })
 
-  it('offers the access map when the edition view is available', async () => {
+  it('offers the access map to an administrator when the edition view is available', async () => {
     featureViews[0]!.hideInNav = false
+    for (const p of ADMIN_READS) perms.add(p)
     renderCard({ sessionRef: 'sess-ours' })
     expect(
       await screen.findByRole('link', { name: 'Access map' }),
     ).toHaveAttribute('href', '/access-map')
+  })
+
+  it("offers an editor no access map: its read is the administrator's", async () => {
+    // The card's own reads and none of the administrator's: an editor, for this door.
+    featureViews[0]!.hideInNav = false
+    renderCard({ sessionRef: 'sess-ours' })
+    expect(await screen.findByText('Launched')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Access map' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Discovered resources' }),
+    ).toHaveAttribute('href', '/inventory')
   })
 })
 
@@ -215,6 +267,7 @@ describe('failed session explanation', () => {
 
   it('shows the engine refusal and host remedy without offering the same failed launch', async () => {
     perms.add('sessions:run:write')
+    perms.add('sessions:stop:write')
     vi.mocked(agentOpsApi.getRun).mockResolvedValue({
       ...run,
       state: 'failed',
@@ -236,6 +289,7 @@ describe('failed session explanation', () => {
 
   it('shows a runtime failure even when activity exists and keeps retry available', async () => {
     perms.add('sessions:run:write')
+    perms.add('sessions:stop:write')
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
       items: [
         {
@@ -379,6 +433,40 @@ describe('SessionCard — provenance comes from the engine', () => {
     expect(screen.getByText('resumed')).toBeInTheDocument()
   })
 
+  // A run another person launched offers neither its output nor its ledger (the engine
+  // answers 404, readsContent): a tab open on the person's own run gives way to Overview.
+  it("opens another person's run on Overview when Live was open on one's own", async () => {
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [
+        run,
+        {
+          ...run,
+          run_ref: 'run-2',
+          name: 'their run',
+          acts_for: { kind: 'user', user_id: 'u-bob', name: 'Bob' },
+        },
+      ],
+      has_more: false,
+    })
+    const user = userEvent.setup()
+    renderCard({ sessionRef: 'sess-ours' })
+    await user.click(await screen.findByRole('tab', { name: 'Live' }))
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Live' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    )
+    await user.click(screen.getByText('their run').closest('button')!)
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: 'Live' })).toBeNull(),
+    )
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
   it('does not name a run by its raw reference', async () => {
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
       items: [run, { ...run, run_ref: 'run-anon', name: '' }],
@@ -397,6 +485,29 @@ describe('SessionCard — provenance comes from the engine', () => {
     ).not.toMatch(/font-mono/)
   })
 
+  it('names an unnamed, untitled run by its tool and folder, with no short reference', async () => {
+    const ref = '0190abcd-1234-7abc-8def-0123456789ab'
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [
+        run,
+        {
+          ...run,
+          run_ref: ref,
+          name: '',
+          provider_driver: 'claude',
+          workspace_path: '/srv/work/app',
+        },
+      ],
+      has_more: false,
+    })
+    renderCard({ sessionRef: 'sess-ours' })
+    const line = await screen.findByRole('button', {
+      name: /^Claude Code · app/,
+    })
+    expect(line).not.toHaveTextContent('Untitled session')
+    expect(line).not.toHaveTextContent('0190abcd')
+  })
+
   it('resolves the observed half from a run when opened from the operate side', async () => {
     renderCard({ runRef: 'run-1' })
     await waitFor(() =>
@@ -408,9 +519,12 @@ describe('SessionCard — provenance comes from the engine', () => {
 describe('SessionCard — control is what can be done, not what fits', () => {
   it('says FULL CONTROL for a live bridged run and offers Stop', async () => {
     perms.add('sessions:run:write')
+    perms.add('sessions:stop:write')
     renderCard({ sessionRef: 'sess-ours' })
-    expect(await screen.findByText('Full control')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+    expect(await screen.findByText('All actions')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'End session' }),
+    ).toBeInTheDocument()
   })
 
   it('says LIFECYCLE ONLY for a relayed run, and why its I/O cannot be shown', async () => {
@@ -427,6 +541,7 @@ describe('SessionCard — control is what can be done, not what fits', () => {
 
   it('says OBSERVE ONLY for a discovered session and offers no lifecycle button', async () => {
     perms.add('sessions:run:write')
+    perms.add('sessions:stop:write')
     perms.add('sessions:run:admin')
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
       items: [],
@@ -435,7 +550,7 @@ describe('SessionCard — control is what can be done, not what fits', () => {
     renderCard({ sessionRef: 'sess-found' })
     expect(await screen.findByText('Observe only')).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: 'Stop' }),
+      screen.queryByRole('button', { name: 'End session' }),
     ).not.toBeInTheDocument()
     // …and it explains that this is the PLANE's limit, not the caller's.
     expect(
@@ -447,9 +562,9 @@ describe('SessionCard — control is what can be done, not what fits', () => {
 
   it('blames the ROLE, not the plane, when a writer permission is missing', async () => {
     renderCard({ sessionRef: 'sess-ours' })
-    expect(await screen.findByText('Full control')).toBeInTheDocument()
+    expect(await screen.findByText('All actions')).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: 'Stop' }),
+      screen.queryByRole('button', { name: 'End session' }),
     ).not.toBeInTheDocument()
     expect(
       screen.getAllByText(/your role does not include it/i).length,
@@ -474,16 +589,31 @@ describe('SessionCard — control is what can be done, not what fits', () => {
       has_more: false,
     })
     renderCard({ sessionRef: 'sess-ours' })
-    expect(await screen.findByText('Full control')).toBeInTheDocument()
+    expect(await screen.findByText('All actions')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /relayed-run/ }))
     expect(await screen.findByText('Lifecycle only')).toBeInTheDocument()
-    expect(screen.queryByText('Full control')).not.toBeInTheDocument()
+    expect(screen.queryByText('All actions')).not.toBeInTheDocument()
   })
 
   it('shows the observed telemetry the two screens never showed together', async () => {
+    // The person may open Usage: the cost is theirs to read.
+    perms.add('sessions:account:read')
     renderCard({ sessionRef: 'sess-ours' })
     expect(await screen.findByText('$0.042')).toBeInTheDocument()
     expect(screen.getByText('timeline')).toBeInTheDocument()
+  })
+
+  it('shows a member the observed telemetry and the session cost', async () => {
+    // Usage does not open for a member; the cost of their own session is theirs (U1).
+    renderCard({ sessionRef: 'sess-ours' })
+    const input = await screen.findByText('Input tokens')
+    expect(input.closest('div')).toHaveTextContent('1,200')
+    expect(screen.getByText('Output tokens').closest('div')).toHaveTextContent(
+      '800',
+    )
+    expect(document.querySelector('[data-elapsed]')).not.toBeNull()
+    expect(screen.getByText('timeline')).toBeInTheDocument()
+    expect(document.querySelector('[data-cost]')).toHaveTextContent('$0.042')
   })
 
   it('says nothing was observed when the engine ANSWERS 404', async () => {
@@ -514,18 +644,21 @@ describe('SessionCard — control is what can be done, not what fits', () => {
   it('fires Stop only for a running run and a run writer', async () => {
     const user = userEvent.setup()
     perms.add('sessions:run:write')
+    perms.add('sessions:stop:write')
     renderCard({ sessionRef: 'sess-ours' })
 
-    await user.click(await screen.findByRole('button', { name: 'Stop' }))
+    await user.click(await screen.findByRole('button', { name: 'End session' }))
     // Stop asks first, as the person's setting says by default.
     await user.click(
-      await screen.findByRole('button', { name: 'Stop the session' }),
+      await screen.findByRole('button', { name: 'End the session' }),
     )
 
     // The fence argument is now always passed: none for a run with no work stamp
     // (the request carries no body, as before).
     await waitFor(() =>
-      expect(agentOpsApi.stop).toHaveBeenCalledWith('run-1', undefined),
+      expect(agentOpsApi.stop).toHaveBeenCalledWith('run-1', undefined, {
+        tenant: 't1',
+      }),
     )
   })
 
@@ -535,6 +668,7 @@ describe('SessionCard — control is what can be done, not what fits', () => {
   it('Stop on a work-bound run: no fence after submit, the exact fence during an active lease', async () => {
     const user = userEvent.setup()
     perms.add('sessions:run:write')
+    perms.add('sessions:stop:write')
     const bound = { ...run, work_item_id: 'item-a', work_lease_fence: 7 }
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
       items: [bound],
@@ -545,15 +679,17 @@ describe('SessionCard — control is what can be done, not what fits', () => {
       work_lease_state: 'ended',
     })
     const view = renderCard({ sessionRef: 'sess-ours' })
-    await user.click(await screen.findByRole('button', { name: 'Stop' }))
+    await user.click(await screen.findByRole('button', { name: 'End session' }))
     // Stop asks first, as the person's setting says by default.
     await user.click(
-      await screen.findByRole('button', { name: 'Stop the session' }),
+      await screen.findByRole('button', { name: 'End the session' }),
     )
     await waitFor(() => expect(agentOpsApi.stop).toHaveBeenCalledTimes(1))
+    // No fence after submit, in the tenant Stop was confirmed in.
     expect(vi.mocked(agentOpsApi.stop).mock.calls[0]).toEqual([
       'run-1',
       undefined,
+      { tenant: 't1' },
     ])
 
     view.unmount()
@@ -563,19 +699,22 @@ describe('SessionCard — control is what can be done, not what fits', () => {
       work_lease_state: 'active',
     })
     renderCard({ sessionRef: 'sess-ours' })
-    await user.click(await screen.findByRole('button', { name: 'Stop' }))
+    await user.click(await screen.findByRole('button', { name: 'End session' }))
     // Stop asks first, as the person's setting says by default.
     await user.click(
-      await screen.findByRole('button', { name: 'Stop the session' }),
+      await screen.findByRole('button', { name: 'End the session' }),
     )
     await waitFor(() =>
-      expect(agentOpsApi.stop).toHaveBeenCalledWith('run-1', 7),
+      expect(agentOpsApi.stop).toHaveBeenCalledWith('run-1', 7, {
+        tenant: 't1',
+      }),
     )
   })
 
   it('fires Resume for a resumable stopped run', async () => {
     const user = userEvent.setup()
     perms.add('sessions:run:write')
+    perms.add('sessions:stop:write')
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
       items: [{ ...run, state: 'stopped' }],
       has_more: false,
@@ -585,7 +724,9 @@ describe('SessionCard — control is what can be done, not what fits', () => {
     await user.click(await screen.findByRole('button', { name: 'Resume' }))
 
     await waitFor(() =>
-      expect(agentOpsApi.resume).toHaveBeenCalledWith('run-1'),
+      expect(agentOpsApi.resume).toHaveBeenCalledWith('run-1', undefined, {
+        tenant: 't1',
+      }),
     )
   })
 
@@ -605,7 +746,9 @@ describe('SessionCard — control is what can be done, not what fits', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Clean up' }))
 
       await waitFor(() =>
-        expect(agentOpsApi.cleanup).toHaveBeenCalledWith('run-1', false),
+        expect(agentOpsApi.cleanup).toHaveBeenCalledWith('run-1', false, {
+          tenant: 't1',
+        }),
       )
     },
   )
@@ -624,7 +767,9 @@ describe('SessionCard — control is what can be done, not what fits', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() =>
-      expect(agentOpsApi.deleteRun).toHaveBeenCalledWith('run-1'),
+      expect(agentOpsApi.deleteRun).toHaveBeenCalledWith('run-1', {
+        tenant: 't1',
+      }),
     )
   })
 
@@ -632,6 +777,7 @@ describe('SessionCard — control is what can be done, not what fits', () => {
     const user = userEvent.setup()
     perms.add('sessions:run:admin')
     perms.add('sessions:run:write')
+    perms.add('sessions:stop:write')
     // Never started: no conversation id, so the card is reached by its run.
     const neverStarted = {
       ...run,
@@ -658,9 +804,13 @@ describe('SessionCard — control is what can be done, not what fits', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() =>
-      expect(agentOpsApi.deleteRun).toHaveBeenCalledWith('run-1'),
+      expect(agentOpsApi.deleteRun).toHaveBeenCalledWith('run-1', {
+        tenant: 't1',
+      }),
     )
-    expect(agentOpsApi.cleanup).toHaveBeenCalledWith('run-1', false)
+    expect(agentOpsApi.cleanup).toHaveBeenCalledWith('run-1', false, {
+      tenant: 't1',
+    })
     expect(
       vi.mocked(agentOpsApi.cleanup).mock.invocationCallOrder[0],
     ).toBeLessThan(vi.mocked(agentOpsApi.deleteRun).mock.invocationCallOrder[0])
@@ -786,7 +936,7 @@ describe('SessionCard — a scoped row is named by its live_ref', () => {
         'lr-managed-a',
       ),
     )
-    expect(await screen.findByText('Full control')).toBeInTheDocument()
+    expect(await screen.findByText('All actions')).toBeInTheDocument()
     // Never by the provider's id, which two homes may share; only by the ids the plane
     // mints for this run, where its hook calls and turn usage are written (HU-R24),
     // and through the filtered list, which answers 200 when there is no row yet (first-hour check).
@@ -811,6 +961,61 @@ describe('SessionCard — a scoped row is named by its live_ref', () => {
     expect(vi.mocked(agentOpsApi.listRuns)).not.toHaveBeenCalledWith({
       claude_session_id: 'sess-dup',
     })
+  })
+
+  it('opened from a profiled run whose row is not proven yet, listens by run_ref and reads the run on its frame', async () => {
+    // A fresh session: the run is open before the tool has said its id, so it has no
+    // live_ref. The approval frame must reach the page now, not after the next poll.
+    vi.mocked(agentOpsApi.getRun).mockResolvedValue({
+      ...profiledRun,
+      live_ref: undefined,
+    })
+    renderCard({ runRef: 'run-a' })
+    await waitFor(() =>
+      expect(streams.at(-1)).toMatchObject({
+        enabled: true,
+        query: { run_ref: 'run-a' },
+      }),
+    )
+    const reads = vi.mocked(agentOpsApi.getRun).mock.calls.length
+    act(() => streams.at(-1)!.onSnapshot(managedLive))
+    await waitFor(() =>
+      expect(vi.mocked(agentOpsApi.getRun).mock.calls.length).toBeGreaterThan(
+        reads,
+      ),
+    )
+  })
+
+  it('reads the run again after a frame that arrived while an earlier read was in flight', async () => {
+    //: the wait-start frame can arrive while the read started by the frame
+    // before it is still in flight. That read began before the wait existed, so the
+    // page must read once more when it settles, not wait for the next poll.
+    vi.mocked(agentOpsApi.getRun).mockResolvedValue({
+      ...profiledRun,
+      live_ref: undefined,
+    })
+    renderCard({ runRef: 'run-a' })
+    await waitFor(() =>
+      expect(streams.at(-1)).toMatchObject({ query: { run_ref: 'run-a' } }),
+    )
+    await act(async () => {}) // the seed read settles
+    let settle: (r: RunDTO) => void = () => {}
+    vi.mocked(agentOpsApi.getRun).mockImplementationOnce(
+      () =>
+        new Promise<RunDTO>((resolve) => {
+          settle = resolve
+        }),
+    )
+    const before = vi.mocked(agentOpsApi.getRun).mock.calls.length
+    act(() => streams.at(-1)!.onSnapshot(managedLive)) // starts a read that stays open
+    await waitFor(() =>
+      expect(vi.mocked(agentOpsApi.getRun).mock.calls.length).toBe(before + 1),
+    )
+    act(() => streams.at(-1)!.onSnapshot(managedLive)) // the wait started meanwhile
+    await act(async () => settle({ ...profiledRun, live_ref: undefined }))
+    await waitFor(() =>
+      expect(vi.mocked(agentOpsApi.getRun).mock.calls.length).toBe(before + 2),
+    )
   })
 
   it('says DISCOVERED for an observed row that copies a run id: no process is proven for it', async () => {
@@ -871,6 +1076,31 @@ describe('SessionCard — a scoped row is named by its live_ref', () => {
     expect(onNavigate).toHaveBeenCalledWith({ liveRef: 'lr-observed-a' })
   })
 
+  it('tells a related row its cost and the rest of it to anyone, Usage open or not', async () => {
+    vi.mocked(sessionsApi.liveById).mockResolvedValue(managedLive)
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [profiledRun],
+      has_more: false,
+    })
+    vi.mocked(sessionsApi.live).mockResolvedValue({
+      items: [managedLive, observedLive],
+      has_more: false,
+    })
+    perms.add('sessions:account:read')
+    const { unmount } = renderCard({ liveRef: 'lr-managed-a' })
+    const related = await screen.findByTestId('related-observations')
+    expect(within(related).getByText('$0.042')).toBeInTheDocument()
+    unmount()
+    // A member keeps the cost of their own session.
+    perms.delete('sessions:account:read')
+    renderCard({ liveRef: 'lr-managed-a' })
+    const member = await screen.findByTestId('related-observations')
+    expect(within(member).getByText('$0.042')).toBeInTheDocument()
+    expect(within(member).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(member).getByText('psb_1')).toBeInTheDocument()
+    expect(member).toHaveTextContent('77 / 11')
+  })
+
   it('a profiled run whose id is not proven yet has no observed half — and borrows none', async () => {
     vi.mocked(agentOpsApi.getRun).mockResolvedValue({
       ...profiledRun,
@@ -907,6 +1137,8 @@ describe('SessionCard — a scoped row is named by its live_ref', () => {
   })
 
   it('extrapolates elapsed seconds only while active, from its last event', async () => {
+    // The person may open Usage: the cost is theirs to read.
+    perms.add('sessions:account:read')
     vi.mocked(sessionsApi.liveOne).mockResolvedValue({
       ...live,
       last_event_at: new Date(Date.now() - 61_000).toISOString(),

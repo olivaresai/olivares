@@ -1,15 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
 
 import (
-	"github.com/olivaresai/olivares/connectors/internal/redact"
-	"github.com/olivaresai/olivares/sdk/model"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/redact"
+	"github.com/olivaresai/olivares/sdk/model"
 )
 
 // Origin/resource kinds emitted by this connector (documented in the contract).

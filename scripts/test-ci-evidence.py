@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Evidence transport must never change the verdict of a test job."""
 
@@ -21,13 +21,43 @@ ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = {
     ('main-suite.yml', 'modules'), ('main-suite.yml', 'postgres'),
     ('main-suite.yml', 'invariants'),
-    ('mainline-ci.yml', 'web-bundle'),
-    ('pr-ci.yml', 'pr-web'), ('race-full.yml', 'setup'), ('pg-majors.yml', 'pg-majors'),
+    ('pg-majors.yml', 'pg-majors'),
     ('docs-site-artifact.yml', 'build'), ('security-feed.yml', 'package-and-verify'),
+    ('release-install-gate.yml', 'fetch'), ('release-install-gate.yml', 'build'), ('release-install-gate.yml', 'previous'),
+    # The `publish` job restores the patch the `generate` job uploads; the release candidate's build
+    # output is what the release steps download. Both are payloads, not evidence.
+    ('regenerate.yml', 'generate'), ('release-candidate.yml', 'build'),
+    # The seal job's overlay and the image built with it are what the draft attaches: payloads too.
+    ('release-candidate.yml', 'seal'), ('release-candidate.yml', 'image'),
 }
-REQUIRED_NAMES = {'cli-development-verification',
+# The console bundle is uploaded under one name by setup jobs and downloaded by the jobs that embed it; it is
+# named, not its job, because pr-web also uploads a failed first-use journey's trace, which is evidence.
+REQUIRED_NAMES = {'web-generation-${{ github.run_id }}-${{ github.run_attempt }}',
+                  'cli-development-verification',
                   'appliance-release-publication-${{ github.run_id }}-${{ github.run_attempt }}',
-                  'appliance-image-artifacts-${{ github.run_id }}-${{ github.run_attempt }}'}
+                  'appliance-image-artifacts-${{ github.run_id }}-${{ github.run_attempt }}',
+                  'community-tree-${{ github.run_id }}-${{ github.run_attempt }}',
+                  # The cmd/olivares, sqlstore and sessions test binaries community-partition or dev-test-binaries builds
+                  # once and the shard or pr-check legs download and run: payloads, so a failed upload must fail the job.
+                  'community-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}',
+                  'dev-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}',
+                  'community-inventory-${{ needs.build.outputs.tag }}',
+                  # Each battery shard's result, restored by community-record in the same run; and the record it writes,
+                  # the battery's proof for readers after the run.
+                  'battery-shard-${{ matrix.shard }}-${{ github.run_attempt }}',
+                  'battery-record-${{ github.run_attempt }}',
+                  # A race run's verified rows, which race-ledger.yml reads in a later run a person dispatches.
+                  'race-rows-${{ github.run_id }}-${{ github.run_attempt }}',
+                  # Each install-gate leg's session-ceilings record, downloaded by the verdict job in the same run.
+                  'gate-ceilings-${{ matrix.id }}'}
+
+
+# The go-times measurement a later run reads (ci-go-reached.py --record) keeps one day like every other upload;
+# main-suite's pin (scripts/test-main-suite-workflow.py) holds the same figure. It is still evidence: its upload
+# never blocks and a copy is kept on the runner first.
+LONG_LIVED = {# The producer receipt a later candidate run authenticates; the repository's default of 90 days.
+              # Every other upload keeps one day (the release owner's decision, 2026-11-24: the organization's Actions storage quota).
+              'community-inventory-${{ needs.build.outputs.tag }}': 90}
 
 
 class EvidenceWorkflowTests(unittest.TestCase):
@@ -45,7 +75,8 @@ class EvidenceWorkflowTests(unittest.TestCase):
                     release = (step['with']['name'] == publication and
                                CHECK.required_upload(workflow, path.name, publication))
                     with self.subTest(workflow=path.name, job=job, name=step['with']['name']):
-                        self.assertEqual(step['with'].get('retention-days'), 7 if release else 1)
+                        self.assertEqual(step['with'].get('retention-days'),
+                                         LONG_LIVED.get(step['with']['name'], 7 if release else 1))
         self.assertGreater(uploads, 0)
 
     def test_evidence_uploads_do_not_override_test_verdicts(self) -> None:
@@ -81,6 +112,48 @@ COPY = load_module('ci_evidence_copy', ROOT / '.github/actions/ci-evidence/prese
 
 
 class EvidenceLintTests(unittest.TestCase):
+    def test_a_download_named_by_an_expression_makes_the_matching_upload_a_payload(self) -> None:
+        # release-install-gate uploads gate-deb, gate-rpm and gate-container and downloads gate-${{ matrix.route }}:
+        # the downloading job restores exactly the names the expression can take, so those uploads must block.
+        workflow = {'jobs': {
+            'fetch': {'steps': [{'uses': 'actions/upload-artifact@v7', 'with': {'name': 'gate-deb', 'path': 'x'}},
+                                {'uses': 'actions/upload-artifact@v7', 'with': {'name': 'other', 'path': 'y'}}]},
+            'route': {'steps': [{'uses': 'actions/download-artifact@v7',
+                                 'with': {'name': 'gate-${{ matrix.route }}'}}]}}}
+        self.assertTrue(CHECK.required_upload(workflow, 'w.yml', 'gate-deb'))
+        self.assertFalse(CHECK.required_upload(workflow, 'w.yml', 'other'))
+
+    def test_a_download_through_the_host_cache_makes_its_upload_a_payload(self) -> None:
+        # pr-check's go-test-community and the battery's Community legs restore community-tree through the composite
+        # that downloads once per runner host: a failed upload of it must still block.
+        workflow = {'jobs': {
+            'export': {'steps': [{'uses': 'actions/upload-artifact@v7',
+                                  'with': {'name': 'community-tree-${{ github.run_id }}-${{ github.run_attempt }}',
+                                           'path': 'x'}}]},
+            'leg': {'steps': [{'uses': './.github/actions/download-artifact-cached',
+                               'with': {'name': 'community-tree-${{ github.run_id }}-${{ needs.export.outputs.attempt }}',
+                                        'path': 'y'}}]}}}
+        self.assertTrue(CHECK.required_upload(workflow, 'w.yml', 'community-tree-${{ github.run_id }}-${{ github.run_attempt }}'))
+        workflow['jobs']['leg']['steps'][0]['uses'] = './.github/actions/ci-evidence'
+        self.assertFalse(CHECK.required_upload(workflow, 'w.yml', 'community-tree-${{ github.run_id }}-${{ github.run_attempt }}'))
+
+    def test_the_planted_failure_read_back_exempts_one_exact_upload(self) -> None:
+        name = 'console-first-use-${{ github.run_id }}-${{ matrix.run }}'
+        workflow = {'jobs': {'journey': {'steps': [
+            {'uses': 'actions/upload-artifact@v7', 'with': {'name': name, 'path': 'x'}},
+            {'uses': 'actions/upload-artifact@v7', 'with': {'name': 'other', 'path': 'y'}},
+            {'uses': 'actions/download-artifact@v7', 'with': {'name': name}},
+            {'uses': 'actions/download-artifact@v7', 'with': {'name': 'other'}}]}}}
+        self.assertFalse(CHECK.required_upload(workflow, 'console-first-use.yml', name))
+        self.assertTrue(CHECK.required_upload(workflow, 'console-first-use.yml', 'other'))
+        self.assertTrue(CHECK.required_upload(workflow, 'another.yml', name))
+
+    def test_the_candidate_inventory_is_a_payload_with_its_own_retention(self) -> None:
+        name = 'community-inventory-${{ needs.build.outputs.tag }}'
+        self.assertTrue(CHECK.required_upload({'jobs': {}}, 'release-candidate.yml', name))
+        self.assertIn(name, REQUIRED_NAMES)
+        self.assertEqual(LONG_LIVED[name], 90)
+
     def setUp(self) -> None:
         self.workflow = yaml.safe_load((ROOT / '.github/workflows/release-first-hour.yml').read_text())
 

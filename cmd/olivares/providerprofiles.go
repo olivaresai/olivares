@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -49,7 +49,9 @@ const (
 // when there is no node-local state to persist in or the file cannot be read or
 // created; it returns an error only for an explicit override that is malformed,
 // because an operator who wrote a value expects it to be applied.
-func resolveExecutionEnvironmentRef(dataDir string, localStateAvailable bool, getenv func(string) string, log *slog.Logger) (string, error) {
+// With createIfMissing false, it never writes: a missing file returns an empty
+// identity, and an unreadable or malformed file returns its error to the caller.
+func resolveExecutionEnvironmentRef(dataDir string, localStateAvailable bool, getenv func(string) string, log *slog.Logger, createIfMissing bool) (string, error) {
 	if override := strings.TrimSpace(getenv(envExecutionEnvironmentID)); override != "" {
 		if !validExecutionEnvironmentRef(override) {
 			return "", fmt.Errorf("%s is set but not usable: it must be 1..%d printable bytes without whitespace, ':' or '|'", envExecutionEnvironmentID, maxExecutionEnvironmentRef)
@@ -68,6 +70,9 @@ func resolveExecutionEnvironmentRef(dataDir string, localStateAvailable bool, ge
 	case err == nil:
 		return ref, nil
 	case errors.Is(err, fs.ErrNotExist):
+		if !createIfMissing {
+			return "", nil
+		}
 		created, cerr := createExecutionEnvironmentFile(path)
 		if cerr == nil {
 			if log != nil {
@@ -82,6 +87,9 @@ func resolveExecutionEnvironmentRef(dataDir string, localStateAvailable bool, ge
 			}
 		}
 		err = cerr
+	}
+	if !createIfMissing {
+		return "", err
 	}
 	if log != nil {
 		log.Warn("execution environment: identity unavailable; profiled session launches are deny-closed (the legacy launch path is unaffected)", "path", path, "err", err)

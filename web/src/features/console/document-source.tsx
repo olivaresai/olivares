@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -14,9 +14,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { knowledgeApi, knowledgeKeys } from '@/features/knowledge/api'
+import { EDITION_SLOTS, type SlotChoice } from '@/features/edition-slots'
+import { downloadBlob } from '@/lib/api/download'
 import { useAuth } from '@/lib/auth/context'
-import { useModuleOn } from '@/stores/modules'
 import type {
   ConnectorInfo,
   ConnectorOnboardInput,
@@ -27,6 +27,13 @@ import type {
 /** The deletion safeguard a new document source starts with (percent). */
 export const DEFAULT_MAX_DELETE_PERCENT = '20'
 const NO_KB = '__none__'
+
+/** The knowledge bases (R11, Engineer) are the knowledge folder's: the Community console
+ * has none to choose from (features/edition-slots.ts). Read once, so the hook a render
+ * runs never changes. */
+const NO_KNOWLEDGE_BASES: readonly SlotChoice[] = []
+const useKnowledgeBases: (tenant: string | null) => readonly SlotChoice[] =
+  EDITION_SLOTS.knowledgeBases?.useList ?? (() => NO_KNOWLEDGE_BASES)
 
 /** The settings the engine itself reads on a document source. */
 export const DOCUMENT_KEYS = new Set(['kb', 'max_delete_percent'])
@@ -46,7 +53,10 @@ export function DocumentPreview({ docs }: { docs: PreviewDocument[] }) {
     )
   }
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <XScroll
+      className="rounded-lg border border-border"
+      accessibleLabel={t('connectors.previewTitle')}
+    >
       <StaticTable aria-label={t('connectors.previewTitle')}>
         <thead>
           <tr>
@@ -73,7 +83,7 @@ export function DocumentPreview({ docs }: { docs: PreviewDocument[] }) {
           ))}
         </tbody>
       </StaticTable>
-    </div>
+    </XScroll>
   )
 }
 
@@ -92,14 +102,7 @@ export function DocumentSchedule({
 }) {
   const { t } = useTranslation('console')
   const { activeTenant } = useAuth()
-  // Knowledge bases are the knowledge module's: not read while that module is off.
-  const knowledgeOn = useModuleOn('knowledge')
-  const kbs = useQuery({
-    queryKey: knowledgeKeys.kbs(activeTenant),
-    queryFn: () => knowledgeApi.listKbs(),
-    enabled: !!activeTenant && knowledgeOn,
-  })
-  const items = kbs.data?.items ?? []
+  const items = useKnowledgeBases(activeTenant)
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field
@@ -226,10 +229,5 @@ export function downloadDefinition(d: SourceDefinition) {
   const blob = new Blob([JSON.stringify(d, null, 2) + '\n'], {
     type: 'application/json',
   })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${d.name.replace(/[^A-Za-z0-9._-]/g, '_')}.json`
-  a.click()
-  URL.revokeObjectURL(url)
+  downloadBlob(blob, `${d.name.replace(/[^A-Za-z0-9._-]/g, '_')}.json`)
 }

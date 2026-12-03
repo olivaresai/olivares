@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package fal
@@ -20,9 +20,6 @@ import (
 // (stamped AsOf), never fabricated telemetry. The model list is a documented SUBSET:
 // fal's full registry (600+) is browsable but has no verified public list API, so the
 // connector ships a representative, operator-extensible set rather than a fake 600.
-
-// falPricingAsOf stamps the declared per-output prices.
-const falPricingAsOf = "2026-06-01"
 
 // Billable unit kinds fal uses (the CostType a metered sample carries).
 const (

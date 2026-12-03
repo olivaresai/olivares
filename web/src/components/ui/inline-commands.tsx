@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ReactNode } from 'react'
@@ -23,7 +23,10 @@ export function withInlineCommands(
     i % 2 === 1 && part.trim() !== '' ? (
       // A command with a <placeholder> does not run as written: it is shown, not copied.
       kind === 'code' || PLACEHOLDER.test(part) ? (
-        <code key={i} className="font-mono text-mono-s break-words">
+        <code
+          key={i}
+          className="rounded-[5px] bg-muted px-[5px] py-px font-mono text-mono break-words"
+        >
           {part}
         </code>
       ) : (

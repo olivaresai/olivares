@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -104,6 +104,7 @@ const (
 	colState                = "state"
 	colClaudeSessionID      = "claude_session_id"
 	colPID                  = "pid"
+	colRunProcessIdentity   = "process_identity"
 	colCredentialID         = "credential_id"
 	colExitCode             = "exit_code"
 	colReason               = "reason"
@@ -139,6 +140,12 @@ const (
 	// started by a handoff, or predates the column, names none.
 	colRunHandoffOf = "handoff_of"
 
+	// colRunEgressGrants is the JSON array of the destinations a person approved for
+	// this run after its proxy refused them (egress_grant.go), each "scheme://host:port".
+	// They live and die with the run and join the policy of its next launch. Nullable:
+	// a run with no grant, or one that predates the column, has none.
+	colRunEgressGrants = "egress_grants"
+
 	// colRunSourceURL is the page of the GitHub issue or pull request the session was
 	// started from (session_source_item.go): a link kept on the session, never the
 	// item's text. Nullable: a session started any other way has none.
@@ -150,11 +157,12 @@ const (
 	// prompt or transcript (minimal-data, docs/SECURITY-HARDENING.md). The column name "agent_ref"
 	// matches the observe entity's column but lives on a different table; the Go const is
 	// distinct (colAgentRef is the observe one).
-	colRunAgentRef    = "agent_ref"       // the agent NHI dimension the kill-switch/budget scope on
-	colPEPProvisioned = "pep_provisioned" // the managed PreToolUse PEP env was injected (tool-calls governed in line)
-	colRecordIO       = "record_io"       // the bridged I/O is anchored as governed ledger evidence
-	colApprovalRef    = "approval_ref"    // the HITL approval opened for a CRITICAL launch (empty otherwise)
-	colCritical       = "critical"        // a privileged launch (drove the HITL + mandatory recording floor)
+	colRunAgentRef          = "agent_ref"           // the agent NHI dimension the kill-switch/budget scope on
+	colPEPProvisioned       = "pep_provisioned"     // the managed PreToolUse PEP env was injected (tool-calls governed in line)
+	colRecordIO             = "record_io"           // the bridged I/O is anchored as governed ledger evidence
+	colApprovalRef          = "approval_ref"        // the HITL approval opened for a CRITICAL launch (empty otherwise)
+	colCritical             = "critical"            // a privileged launch (drove the HITL + mandatory recording floor)
+	colRunResumeApprovalRef = "resume_approval_ref" // the HITL launch approval opened when a resume waited on human approval
 
 	// SG-02-b admission stamp: the claim under which this run was last launched. A
 	// reference and a counter, never a secret.
@@ -164,7 +172,7 @@ const (
 	// colRunLauncherUserID is the account that launched the run, written once when the row is
 	// created and never changed by a resume (claim_holder is re-stamped by each resume). It is
 	// the account behind a token launch too, which the actor string does not carry. Evidence,
-	// not authority: the edition gate on steering reads it (steering_edition.go), and the engine's
+	// not authority: the edition gate on steering reads it (edition_steering.go), and the engine's
 	// resume names it beside the launch credential, whose own owner must be that account
 	// (runtime_engine_stop_resume.go), so it adds no authority.
 	colRunLauncherUserID = "launcher_user_id"
@@ -197,7 +205,7 @@ const (
 	// K2 work-kernel binding. These four columns are one nullable stamp: legacy
 	// runs have all four NULL, while a work-launched run records the exact
 	// WorkItem generation and lease authority under which it was dispatched.
-	// The Go names are run-specific because work_schema.go already owns the
+	// The Go names are run-specific because workitem_schema.go already owns the
 	// entity-level work_item_id and owner_epoch constants.
 	colRunWorkItemID      = "work_item_id"
 	colRunWorkLeaseFence  = "work_lease_fence"
@@ -221,7 +229,13 @@ const (
 	colRunProfileEnvRef     = "provider_environment_ref"
 	colRunProfileConfigHome = "provider_config_home"
 	colRunProfileUserHome   = "provider_user_home"
-	colRunSkillsSelection   = "skills_selection"
+	// colRunProfileOwnerRef is the person whose own login the run was launched (or moved)
+	// on: the profile's owner at that moment, NULL for a login nobody owned. The owned-login
+	// rule reads it (runLoginOwner), so a profile row that later loses its owner or is gone
+	// does not hand the live session, which still holds that person's vendor login, to
+	// anyone else (B1 6.3).
+	colRunProfileOwnerRef = "provider_profile_owner_ref"
+	colRunSkillsSelection = "skills_selection"
 	// The AUTHORIZED authentication source this run was launched under, and the
 	// readiness the provider itself reported. Two different things: the first is a
 	// decision somebody made before the launch (and it travels in the K4 dispatch
@@ -233,7 +247,7 @@ const (
 	// colRunProviderRecordRef (v26.10) is the PROVIDER RECORD this run's credential
 	// was resolved from. It is a reference and never a value, it is written with
 	// the rest of the snapshot BEFORE the spawn, and it is what makes "which
-	// credential authorised this session" answerable after a rotation, a rebinding
+	// credential authorized this session" answerable after a rotation, a rebinding
 	// or a revocation. NULL on a legacy run and on a profile that names none.
 	colRunProviderRecordRef = "provider_record_ref"
 	// colRunLiveRef (B2) is the id of the plane's MANAGED live row for this run,
@@ -263,11 +277,17 @@ const (
 	// Native result-frame window metadata only. NULL on older sessions means
 	// unknown; reconcileColumns adds this nullable field without a backfill.
 	colRunContextWindows = "context_windows"
+	colRunUsageCredited  = "usage_credited"
 
 	// colRunUsageLimit is the usage or rate limit the TOOL ended a turn with
 	// (runtime_limit.go): kind, reset time and the account that hit it. NULL means
 	// the last turn did not end on a limit; a later successful turn writes NULL again.
 	colRunUsageLimit = "usage_limit"
+
+	// colRunTurnFailed says the last turn ended on a provider error that is not a limit
+	// (runtime_limit.go): the process lives on, so the run state cannot say it. NULL
+	// means it did not; a later successful turn writes NULL again.
+	colRunTurnFailed = "turn_failed"
 
 	// colRunToolMode is the session's mode as the TOOL last reported it
 	// (runtime_tool_mode.go): Claude Code's permission mode, Codex's approval
@@ -330,9 +350,9 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			{Name: colRunResumeCredentialVersion, Kind: model.KindInt, Nullable: true},
 			{Name: colRunResumeCredentialSeal, Kind: model.KindText, Nullable: true, Principal: model.None("irreversible SHA-256 of a credential verifier; never bearer material or an identity: runtime.go:3087, runtime_engine_stop_resume.go:189")},
 			{Name: colRunEnvAllow, Kind: model.KindText, Nullable: true, Principal: model.None("JSON array of permitted environment variable names; never their values: runtime.go:1332-1333")},
-			{Name: colRunSecretEnv, Kind: model.KindText, Nullable: true, Principal: model.None("JSON array of {env, secret} NAMES of the vault secrets a run is given; never their values: session_secret_env.go:151, session_secret_env.go:165, runtime.go:1499")},
+			{Name: colRunSecretEnv, Kind: model.KindText, Nullable: true, Principal: model.None("JSON array of {env, secret} NAMES of the vault secrets a run is given, then of the bindings it keeps for a grant on its launcher, each with the granted secret's id, the HTTPS address it declares and, when the launch delivers nothing for it, a fixed reason code; never their values or the stand-ins a session holds: session_secret_values.go:93, session_secret_grants.go:215, session_secret_door.go:234, runtime.go:3735, runtime.go:2418")},
 			{Name: colRunGitRead, Kind: model.KindText, Nullable: true, Principal: model.None("the approved repository binding id a run gets a GitHub read credential for; never the token: session_git_read.go:144-157, runtime_dto.go:173")},
-			{Name: colRunCredentials, Kind: model.KindText, Nullable: true, Principal: model.None("JSON array of the NAMES of the managed credentials a run was given a way to use; never a secret or its location: session_credentials.go:235, runtime.go:1674, runtime_dto.go:203, session_move.go:171")},
+			{Name: colRunCredentials, Kind: model.KindText, Nullable: true, Principal: model.None("JSON array of the NAMES of the managed credentials a run was given a way to use; never a secret or its location: session_credentials.go:235, runtime.go:1674, runtime_dto.go:203, session_move.go:177")},
 			// Nullable for the expand-contract reason: an existing sessions_run gains it on the
 			// next boot. A launch records "[]" when it opens none, so a row with no value
 			// predates it and is unknown (usedRegistryTokens).
@@ -378,6 +398,9 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			// The session this one was handed off from. Nullable for the same
 			// expand-contract reason: an existing sessions_run gains it on the next boot.
 			{Name: colRunHandoffOf, Kind: model.KindText, Nullable: true, Principal: model.None("the run_ref of the session a handoff started this one from, a reference and never content: runtime.go:2874, runtime_dto.go:173")},
+			// The destinations approved for the run. Nullable for the same expand-contract
+			// reason: an existing sessions_run gains it on the next boot.
+			{Name: colRunEgressGrants, Kind: model.KindText, Nullable: true, Principal: model.None("JSON array of approved destination URLs, scheme://host:port, never an account: egress_grant.go:61, egress_grant.go:74")},
 			// The GitHub issue or pull request page the session was started from. Nullable for
 			// the same expand-contract reason: an existing sessions_run gains it on the next boot.
 			{Name: colRunSourceURL, Kind: model.KindText, Nullable: true, Principal: model.None("the public page URL of a GitHub issue or pull request the person named, kept as a link and never an account: runtime.go:3355, runtime_dto.go:225")},
@@ -401,6 +424,7 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			{Name: colRunCodexInputAttempted, Kind: model.KindBool, Nullable: true},
 			{Name: colClaudeSessionID, Kind: model.KindText, Nullable: true, Principal: model.None("the provider's own conversation id captured from the child's stream, shown only: runtime_bridge.go:180, runtime_dto.go:131")},
 			{Name: colPID, Kind: model.KindInt, Nullable: true},
+			{Name: colRunProcessIdentity, Kind: model.KindText, Nullable: true, Principal: model.None("the node, boot, pid and start time of the run's last launched process, never an account: process_identity.go:44, provider_account_owner_removal.go:242")},
 			{Name: colCredentialID, Kind: model.KindText, Nullable: true, Principal: model.None("the id of the per-run credential, a revocation handle and never the bearer value: runtime.go:2412, runtime_dto.go:133")},
 			{Name: colExitCode, Kind: model.KindInt, Nullable: true},
 			{Name: colReason, Kind: model.KindText, Nullable: true, Principal: model.None("the detail text of the last transition, shown only: runtime.go:2743, runtime_dto.go:135")},
@@ -414,6 +438,7 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			{Name: colPEPProvisioned, Kind: model.KindBool, Nullable: true},
 			{Name: colRecordIO, Kind: model.KindBool, Nullable: true},
 			{Name: colApprovalRef, Kind: model.KindText, Nullable: true, Principal: model.None("the id of the approval opened for a critical launch, shown only: runtime.go:2073, runtime_dto.go:144")},
+			{Name: colRunResumeApprovalRef, Kind: model.KindText, Nullable: true, Principal: model.None("the id of the launch approval a stopped run awaits before resuming, shown only: runtime.go:2284, runtime_dto.go:298")},
 			{Name: colCritical, Kind: model.KindBool, Nullable: true},
 			// SG-02-b: the admission stamp. The claim this run is operating under, written
 			// under that claim's own authority at launch, so a later governed write has a
@@ -428,7 +453,7 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			// existing sessions_run gains it on the next boot (reconcileColumns),
 			// and a row that predates it carries no lawful lineage.
 			{Name: colRunWorkScope, Kind: model.KindText, Nullable: true, Principal: model.None("references-only work authority snapshot for the current launch; never a bearer or live authorization verdict: modules/sessions/runtime_work_scope.go:57")},
-			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the run's authorization lineage, never an account: runtime_schema.go:319-323, identity_read.go:158")},
+			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the run's authorization lineage, never an account: runtime_schema.go:325-323, identity_read.go:158")},
 			{Name: colCommunicationWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id a communication credential was bound to: runtime_communication_credential.go:325, runtime_communication_credential.go:511")},
 			{Name: colWorkCredentialID, Kind: model.KindUUID, Nullable: true, Principal: pdeclNoneRuntimeCredentialHandle},
 			{Name: colWorkCredentialExpiresAt, Kind: model.KindTimestamp, Nullable: true},
@@ -448,6 +473,9 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			{Name: colRunProfileEnvRef, Kind: model.KindText, Nullable: true, Principal: pdeclNoneEnvRef},
 			{Name: colRunProfileConfigHome, Kind: model.KindText, Nullable: true, Principal: pdeclNoneHomePath},
 			{Name: colRunProfileUserHome, Kind: model.KindText, Nullable: true, Principal: pdeclNoneHomePath},
+			// Nullable for the same expand-contract reason: an existing sessions_run gains it
+			// on the next boot, and a run that predates it asks the profile row (runLoginOwner).
+			{Name: colRunProfileOwnerRef, Kind: model.KindText, Nullable: true, Principal: model.Ref(model.EncodeUserID, model.ClassEvidence)},
 			{Name: colRunSkillsSelection, Kind: model.KindJSON, Nullable: true, Principal: pdeclSkillsSelection},
 			// Nullable for the same expand-contract reason as the B1 stamp above: an
 			// existing sessions_run gains them on the next boot (reconcileColumns) and a
@@ -465,16 +493,18 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 			{Name: colRunCostMicroUSD, Kind: model.KindInt, Nullable: true},
 			{Name: colRunUsageModelRef, Kind: model.KindText, Nullable: true, Principal: model.None("the model id reported with the run's usage, shown only: runtime_usage.go:374, runtime_dto.go:160")},
 			{Name: colRunContextWindows, Kind: model.KindJSON, Nullable: true, Principal: model.None("model/window numbers reported by Claude Code, shown only: runtime_usage.go:411, session_activity.go:375")},
+			{Name: colRunUsageCredited, Kind: model.KindJSON, Nullable: true, Principal: model.None("per-model token and cost baselines credited by the session runtime, never user or prompt content: runtime_usage.go:702, runtime.go:2441")},
 			{Name: colRunResumeCancelled, Kind: model.KindBool, Nullable: true},
 			{Name: colRunResumeAfterLimit, Kind: model.KindBool, Nullable: true},
 			{Name: colRunResumeDismissed, Kind: model.KindBool, Nullable: true},
 			{Name: colLimitResumeUser, Kind: model.KindUUID, Nullable: true, Principal: model.Ref(model.EncodeUserID, model.ClassEvidence)},
 			{Name: colLimitResumeCredentialID, Kind: model.KindUUID, Nullable: true, Principal: model.Ref(model.EncodeCredentialID, model.ClassAuthority)},
-			{Name: colLimitResumeCredentialKind, Kind: model.KindText, Nullable: true, Principal: model.None("credential kind discriminator, not an identity: runtime_limit_resume.go:313")},
+			{Name: colLimitResumeCredentialKind, Kind: model.KindText, Nullable: true, Principal: model.None("credential kind discriminator, not an identity: runtime_limit_resume.go:318")},
 			{Name: colLimitResumeCredentialVersion, Kind: model.KindInt, Nullable: true},
-			{Name: colLimitResumeCredentialSeal, Kind: model.KindText, Nullable: true, Principal: model.None("irreversible verifier fingerprint, never bearer material or identity: runtime_limit_resume.go:313")},
+			{Name: colLimitResumeCredentialSeal, Kind: model.KindText, Nullable: true, Principal: model.None("irreversible verifier fingerprint, never bearer material or identity: runtime_limit_resume.go:318")},
 			{Name: colRunResumeAt, Kind: model.KindTimestamp, Nullable: true, Indexed: true},
 			{Name: colRunUsageLimit, Kind: model.KindJSON, Nullable: true, Principal: model.None("the limit kind, reset time and profile reference the tool reported, shown only: runtime_limit.go:51, runtime_limit.go:198, runtime_dto.go:231")},
+			{Name: colRunTurnFailed, Kind: model.KindBool, Nullable: true},
 			{Name: colRunToolMode, Kind: model.KindText, Nullable: true, Principal: model.None("the session's mode as the tool reported it, shown only: runtime_tool_mode.go:29-39, runtime_tool_mode.go:45-51, runtime_dto.go:211")},
 		},
 		// The run's authorization lineage. Unset is HIDDEN, never the tenant
@@ -513,6 +543,9 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 		WorkspaceInheritedRead: model.WorkspaceInheritedReadSpec{
 			ParentKind: runKind, ParentColumn: colRunRef, Column: colEvRunRef,
 		},
+		// A request of a person confined to a department appends to the log of their own
+		// session (its launch, a stop): inserted under the run, never updated.
+		WorkspaceInheritedAppend: true,
 		Fields: []model.FieldSpec{
 			{Name: colEvRunRef, Kind: model.KindText, Indexed: true, Principal: pdeclNoneRunRef},
 			{Name: colEvSeq, Kind: model.KindInt},

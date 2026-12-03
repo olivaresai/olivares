@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { lazy } from 'react'
@@ -7,7 +7,8 @@ import { lazyView } from '@/features/lazy-view'
 import type { ViewEntry } from '@/features/registry'
 
 // Estate kill switch console (one-click emergency stop, dual-control
-// re-enable, forced post-review, evidence pack, guardian containment rules).
+// re-enable, forced post-review, evidence pack; the guardian rules where a licensed
+// build adds them).
 const KillswitchView = lazy(() => import('./killswitch-view'))
 
 export const VIEWS = [
@@ -22,7 +23,10 @@ export const VIEWS = [
     },
     helpHref: '/how-to/cookbook/kill-switch-drill',
     icon: OctagonAlert,
-    permission: 'governance:killswitch:read',
+    // The page that engages and releases stops is the administrator's. The stop's state
+    // stays readable on governance:killswitch:read: the status line and a session's
+    // governance panel say why sessions stopped.
+    permission: 'governance:killswitch:admin',
     // ⌘K "Stop all agents" (console remake 26.10, CONCEPT-IA command menu): opens the
     // stop-all confirmation; engaging stays that confirmation's own button.
     commandActions: [

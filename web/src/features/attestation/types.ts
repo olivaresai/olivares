@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // DTOs for the supply-chain attestation view. Two provenance classes since:
 //
 //  • MEASURED — RunningBinaryAttestation mirrors GET /v1/m/observability/attestation
-//    (modules/observability attestation.go) 1:1: what the RUNNING process can prove
+//    (modules/attestation attestation.go) 1:1: what the RUNNING process can prove
 //    about itself, plus the measured release state (published / not_published, with
 //    the reason that decided it) and the never-fabricated not_verified signature.
 //  • DECLARED — the release-verification contract types below mirror
@@ -24,6 +24,8 @@
 
 /** crypto/fips140 mode of the running process. `version` present only when the
  *  FIPS 140-3 module is active. */
+import type { paths } from '@/lib/api/openapi.gen'
+
 export interface Fips140State {
   enabled: boolean
   version?: string
@@ -79,7 +81,7 @@ export interface TransparencyLogState {
   note: string
 }
 
-/** Epistemic class of the measured release verdict (modules/observability
+/** Epistemic class of the measured release verdict (modules/attestation
  *  provenanceDTO). `kind` is "self_declared" and `attested` is false on every
  *  response, and that constancy is deliberate: unlike `published` — whose old
  *  constancy WAS the defect, because the binary can read its own link-time stamps
@@ -92,7 +94,7 @@ export interface ReleaseProvenance {
 
 /** MEASURED release state of THIS binary. The backend derives it from the two
  *  link-time facts only the release ceremony sets together — an orderable
- *  main.version stamp and the embedded OTA anchor (modules/observability
+ *  main.version stamp and the embedded OTA anchor (modules/attestation
  *  attestation.go releaseIdentity) — so both polarities are reachable. Until
  *  2026-08-13 the backend emitted not_published for every build ever made, which
  *  is why `published: true` had never been rendered by anything but a fixture.
@@ -130,7 +132,7 @@ export interface PipelineState {
   note: string
 }
 
-/** GET /v1/m/observability/attestation (LIVE, modules/observability). */
+/** GET /v1/m/observability/attestation (LIVE, modules/attestation). */
 export interface RunningBinaryAttestation {
   binary: BinaryAttestation
   release: ReleaseState
@@ -192,8 +194,6 @@ export interface SlsaProvenance {
   /** How the reusable workflow is pinned. HONESTY: semver TAG, NOT a SHA — a SHA pin
    *  would break slsa-verifier's builder-ID check (docs/RELEASE-VERIFICATION.md). */
   reusable_workflow_pin: 'semver_tag' | 'sha' | string
-  /** The verify command an operator runs (slsa-verifier). */
-  verify_command: string
   status: VerificationStatus
   scp: string
 }
@@ -349,3 +349,9 @@ export interface ReleaseAttestation {
   airgap: AirgapContract
   helm: HelmChartContract
 }
+
+/** GET /v1/attestation/components, as the generated contract types it: every component the
+ * installation runs with the engine's verdict on its installed signed evidence. */
+export type ComponentEvidence =
+  paths['/v1/attestation/components']['get']['responses'][200]['content']['application/json']
+export type EvidenceComponent = ComponentEvidence['components'][number]

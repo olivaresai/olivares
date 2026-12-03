@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -136,7 +136,8 @@ func TestDROffsiteScheduleAuditsRefusedDelete(t *testing.T) {
 	}
 }
 
-// offsite_lock describes the bucket last checked, so only a new bucket clears it.
+// offsite_lock describes the bucket last checked, so only a new bucket or a new host
+// (the endpoint, or the region when no endpoint is set) clears it.
 func TestDRScheduleSetOffsiteClearsLockOnNewBucket(t *testing.T) {
 	target := drOffsite{Bucket: "recovery", CredentialRef: "store:dr-offsite", GFS: drGFS{Daily: 7}}
 	d := drSchedule{}
@@ -153,6 +154,26 @@ func TestDRScheduleSetOffsiteClearsLockOnNewBucket(t *testing.T) {
 	d.setOffsite(&moved)
 	if d.OffsiteLock != "" || d.Offsite.Bucket != "recovery-locked" {
 		t.Fatalf("new bucket kept the old bucket's lock state: %+v", d)
+	}
+	// With no endpoint the region names the host, so another region is another host (and,
+	// across AWS partitions, another bucket namespace); clearing the lock is the safe side.
+	d.OffsiteLock = "governance"
+	otherRegion := moved
+	otherRegion.Region = "eu-west-1"
+	d.setOffsite(&otherRegion)
+	if d.OffsiteLock != "" || d.Offsite.Region != "eu-west-1" {
+		t.Fatalf("a region change under the default endpoint kept the old bucket's lock state: %+v", d)
+	}
+	// A custom endpoint names the host; its region only signs the requests.
+	custom := moved
+	custom.Endpoint = "https://backup.example.com"
+	d.setOffsite(&custom)
+	d.OffsiteLock = "governance"
+	signing := custom
+	signing.Region = "auto"
+	d.setOffsite(&signing)
+	if d.OffsiteLock != "governance" {
+		t.Fatalf("a signing region change under a custom endpoint cleared the lock state: %+v", d)
 	}
 	d.OffsiteLock = "compliance"
 	d.setOffsite(&drOffsite{})

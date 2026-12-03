@@ -1,14 +1,10 @@
 {
-  "title": "Identidad",
+  "title": "Personas",
   "subtitle": "Quién puede iniciar sesión, qué puede hacer y cómo lo demuestra.",
   "ownSignInOnly": "Aquí puedes configurar tus propios factores de inicio de sesión. Un administrador de la organización cambia el resto de esta página.",
   "sections": "Secciones de identidad",
   "tabs": {
-    "federation": "Inicio de sesión único",
-    "inventory": "Inventario de identidades",
-    "mcp": "Auth MCP",
-    "login": "Acceso privilegiado",
-    "totp": "Factor TOTP"
+    "federation": "Inicio de sesión único"
   },
   "seam": {
     "badge": "Backend pendiente",
@@ -17,6 +13,10 @@
   "assurance": {
     "address": {
       "addressTitle": "Las passkeys no están disponibles en esta dirección.",
+      "fullNameBody": "Las passkeys necesitan el nombre completo de este servidor: abra",
+      "renewBody": "Las passkeys necesitan el nombre completo de este servidor, {{origin}}, y la autoridad de este servidor aún no lo cubre. Un administrador reemplaza la autoridad una vez en Ajustes › Dirección del servidor; después, cada dispositivo vuelve a confiar en el servidor desde la página de confianza.",
+      "renewAction": "Ajustes › Dirección del servidor",
+      "trustPage": "Confiar en este servidor",
       "ipBody": "Una parte confiante de passkey tiene que ser un nombre de dominio que el verificador de este despliegue acepte, y una dirección IP no lo es. Accede a esta consola por un nombre de host para registrar o usar una passkey.",
       "nameBody": "Una parte confiante de passkey tiene que ser un nombre de dominio que el verificador de este despliegue acepte, y este nombre de host no lo es: necesita un punto y solo letras ASCII, dígitos y guiones.",
       "insecureTitle": "Esta página no es un contexto seguro.",
@@ -37,10 +37,55 @@
       "identity": "Gestionar identidad",
       "providers": "Registrar o retirar una credencial de proveedor",
       "generic": "Esta acción",
-      "console": "Gestionar conectores",
+      "console": "Esta acción administrativa",
       "stepUpPolicy": "Cambiar la comprobación adicional para las acciones administrativas",
       "modules": "Activar o desactivar módulos",
-      "signing": "Activar o desactivar la firma de informes"
+      "signing": "Activar o desactivar la firma de informes",
+      "invitePerson": "Invitar a una persona",
+      "managePeople": "Cambiar personas e invitaciones",
+      "changeRole": "Cambiar el rol de una persona",
+      "suspendPerson": "Suspender a una persona",
+      "disablePerson": "Desactivar la cuenta de una persona",
+      "resetFactor": "Restablecer el autenticador de una persona",
+      "resetPassword": "Restablecer la contraseña de una persona",
+      "endSessions": "Cerrar los inicios de sesión de una persona",
+      "superadmin": "Cambiar quién es superadministrador",
+      "manageAccess": "Cambiar roles y accesos",
+      "sso": "Cambiar el inicio de sesión único",
+      "apiKeys": "Gestionar claves de API",
+      "secrets": "Cambiar secretos",
+      "connectors": "Gestionar conectores",
+      "agents": "Gestionar agentes",
+      "agentTools": "Instalar o cambiar herramientas de IA",
+      "folders": "Cambiar carpetas",
+      "terminal": "Abrir una terminal",
+      "backups": "Hacer copia de seguridad o restaurar el servidor",
+      "serverTrust": "Cambiar la dirección o el certificado del servidor",
+      "updates": "Actualizar el servidor",
+      "supportBundle": "Crear un paquete de soporte",
+      "license": "Cambiar la licencia",
+      "alerting": "Cambiar alertas",
+      "catalog": "Cambiar el catálogo",
+      "policies": "Cambiar políticas",
+      "approvals": "Decidir una solicitud o aprobación",
+      "guardian": "Detener o revisar sesiones",
+      "knowledge": "Cambiar el conocimiento",
+      "publishing": "Publicar cambios",
+      "skills": "Instalar o cambiar habilidades",
+      "inferenceProxy": "Cambiar el proxy de inferencia",
+      "modelAccess": "Cambiar el acceso a modelos",
+      "sandbox": "Cambiar un entorno aislado",
+      "sessions": "Cambiar una sesión",
+      "settings": "Cambiar los ajustes de la organización",
+      "revisions": "Restaurar una versión anterior",
+      "showPage": "Mostrar esta página",
+      "artifacts": "Cambiar artefactos de agentes",
+      "eventing": "Cambiar el enrutamiento de eventos",
+      "budgets": "Cambiar presupuestos",
+      "incidents": "Gestionar incidentes",
+      "models": "Cambiar modelos",
+      "security": "Gestionar casos de seguridad",
+      "admission": "Admitir un modelo o una herramienta"
     },
     "aal": {
       "aal1": "Inicio de sesión estándar",
@@ -63,10 +108,24 @@
     "cancelHint": "Al cerrar se cancela esta acción. Un registro o una autenticación ya enviados pueden completarse.",
     "registrationUnknownElsewhere": "No se pudo confirmar el registro. Es posible que la clave de acceso se haya guardado. Cierra este diálogo y revisa tus claves de acceso antes de iniciar otro registro.",
     "code": {
-      "title": "Inicia sesión con el código de tu aplicación de autenticación",
-      "body": "{{action}} requiere iniciar sesión con el código de tu aplicación de autenticación en esta instalación. Vuelve a iniciar sesión e introduce tu código.",
-      "signInAgain": "Volver a iniciar sesión"
-    }
+      "title": "Introduce el código de tu aplicación de autenticación",
+      "body": "{{action}} requiere en este servidor un código de tu aplicación de autenticación. Introduce el código que muestra ahora; después la acción continúa.",
+      "label": "Código de tu aplicación o un código de recuperación",
+      "confirm": "Confirmar",
+      "wrong": "Ese código no se aceptó. Introduce el código que muestra ahora tu aplicación o un código de recuperación sin usar.",
+      "locked": "Se rechazaron demasiados códigos. Espera unos minutos y vuelve a intentarlo.",
+      "failed": "No se pudo comprobar el código. La acción no ha continuado; vuelve a intentarlo.",
+      "setupTitle": "Configura tu aplicación de autenticación",
+      "setupBody": "{{action}} requiere en este servidor un código de una aplicación de autenticación, y tu cuenta aún no tiene ninguna. Configúrala aquí; después la acción continúa.",
+      "setupStart": "Configurar la aplicación de autenticación",
+      "continue": "Los he guardado, continuar",
+      "setupPassword": "Primero confirma tu contraseña: el autenticador que configures aquí contará entonces para esta acción."
+    },
+    "needsPassword": "Esta passkey se configuró después de iniciar sesión, así que cuenta cuando confirmes tu contraseña. Introdúcela abajo y vuelve a autenticarte.",
+    "passwordConfirmed": "Contraseña confirmada. Autentícate con tu passkey para continuar.",
+    "passwordLabel": "Tu contraseña",
+    "passwordConfirm": "Confirmar contraseña",
+    "passwordWrong": "Esa contraseña no es correcta."
   },
   "references": {
     "note": "Estándares que este panel refleja. El panel observa y verifica; no afirma estar certificado.",
@@ -97,9 +156,9 @@
   },
   "sso": {
     "title": "Inicio de sesión único (OIDC / SAML)",
-    "description": "El inicio de sesión único lo configura un superadministrador en Proveedor de identidad. Este panel comprueba la redirect URI exacta y muestra el estado de la conexión.",
+    "description": "Un superadministrador configura el inicio de sesión único. Este panel comprueba la redirect URI exacta y muestra el estado de la conexión.",
     "notConfigured": "Sin configurar",
-    "notConfiguredHint": "No hay ningún proveedor de identidad configurado, por lo que las peticiones de federación devuelven 501. Un superadministrador lo configura en Proveedor de identidad.",
+    "notConfiguredHint": "No hay ningún proveedor de identidad configurado, así que nadie inicia sesión con el inicio de sesión único.",
     "seamWhat": "El resumen del estado de la conexión SSO",
     "protocol": "Protocolo",
     "state": "Conexión",
@@ -110,14 +169,13 @@
     "redirectCheckHint": "Pega la redirect/ACS URI configurada en tu proveedor de identidad. Debe coincidir exactamente con el valor de arriba (RFC 9700).",
     "redirectMatch": "Coincidencia exacta — esta redirect URI es válida.",
     "redirectMismatch": "No coincide exactamente. El IdP debe usar la redirect URI de arriba, carácter por carácter.",
-    "configure": "Abrir Proveedor de identidad",
     "testLogin": "Iniciar un inicio de sesión de prueba"
   },
   "scim": {
     "title": "Aprovisionamiento SCIM 2.0",
     "description": "Aprovisionamiento entrante de usuarios y grupos. Estado de solo lectura del proveedor de servicio, los usuarios sincronizados y la evidencia de baja.",
     "seamWhat": "La configuración del proveedor de servicio SCIM",
-    "businessOnly": "El servidor SCIM entrante requiere Business. Quita a una persona de la organización en Personas.",
+    "businessOnly": "El servidor SCIM entrante requiere Olivares AI Business. Quita a una persona de la organización en Personas.",
     "patch": "PATCH",
     "filter": "Filtro",
     "filterMax": "Soportado (máx. {{n}})",
@@ -141,7 +199,11 @@
       "state": "Estado",
       "externalId": "ID externo",
       "lastModified": "Última modificación"
-    }
+    },
+    "baseUrl": "URL base de SCIM",
+    "issue": "Emitir un token para tu proveedor de identidad",
+    "issueHint": "Un token vinculado a esta organización con el rol Administrador, que necesitan las escrituras de usuarios y grupos de SCIM. Se muestra una sola vez: pégalo, con la URL base, en la configuración SCIM de tu proveedor de identidad.",
+    "issueFailed": "No se pudo emitir el token."
   },
   "roster": {
     "label": "Identidades no humanas y humanas",
@@ -165,7 +227,8 @@
       "principalType": "Filtrar por persona o herramienta",
       "kind": "Filtrar por tipo",
       "all": "Todas"
-    }
+    },
+    "loadedOnly": "La búsqueda solo abarca las filas cargadas hasta ahora; carga más para seguir."
   },
   "empty": {
     "nhiRoster": {
@@ -228,14 +291,7 @@
       "totp": "Las acciones administrativas de esta implantación piden iniciar sesión con un código de la app de autenticación.",
       "passkey": "Las acciones administrativas de esta implantación piden una llave de acceso."
     },
-    "passkeyTitle": "Registrar una passkey",
-    "passkeyDescription": "Da de alta una llave de seguridad por hardware o un autenticador de plataforma (WebAuthn / FIDO2) para un acceso privilegiado resistente al phishing.",
-    "registerPasskey": "Registrar una passkey",
-    "registering": "Sigue las instrucciones de tu autenticador…",
     "passkeySeamWhat": "El registro de passkey WebAuthn",
-    "registered": "Passkey registrada.",
-    "unsupported": "Este navegador no admite WebAuthn.",
-    "registerFailed": "El registro no se completó.",
     "ocsp": {
       "good": "Correcto",
       "revoked": "Revocado",
@@ -268,8 +324,7 @@
       "delete": "Eliminar",
       "deleteTitle": "Eliminar passkey",
       "deleteBody": "¿Eliminar la passkey \"{{name}}\"? Esta acción es permanente. Necesitarás otra passkey registrada para seguir iniciando sesión con una passkey.",
-      "deleted": "Passkey eliminada.",
-      "lastCredential": "No puedes eliminar tu única passkey. Registra otra primero."
+      "deleted": "Passkey eliminada."
     }
   },
   "sessions": {
@@ -346,7 +401,10 @@
   },
   "stepUpPolicy": {
     "title": "Verificación adicional para acciones administrativas",
-    "description": "Desactivada por defecto. Actívala para pedir un código del autenticador o una passkey antes de cambios administrativos como usuarios, proveedores de identidad, secretos o instalación de herramientas.",
+    "description": "Elige qué piden después de iniciar sesión los cambios administrativos, como las personas y sus roles, los proveedores de identidad, los secretos o la instalación de herramientas, y abrir una terminal: nada más, un código del autenticador o una passkey.",
+    "defaultNote": "Aún sin elegir. Mientras no elijas, los cambios de rol, las bajas de miembros, las invitaciones, añadir o eliminar una passkey y este ajuste piden a un administrador una passkey que funcione en esta dirección; todo lo demás no pide nada más. Es una confirmación, no una barrera: solo elegir «Clave de acceso» detiene una sesión robada o desatendida. Elegir una opción la aplica a todos los administradores y a todos los cambios.",
+    "defaultAsksYou": "Tienes una passkey que funciona aquí, así que se te pide.",
+    "defaultSkipsYou": "No tienes ninguna passkey que funcione aquí, así que no se te pide.",
     "options": {
       "none": "Desactivada",
       "totp": "Código del autenticador",

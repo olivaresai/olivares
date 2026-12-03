@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -93,6 +93,9 @@ type composeOlivares struct {
 	// StopGracePeriod is the Compose stop_grace_period, a Go duration ("60s"); empty
 	// when the file does not set it.
 	StopGracePeriod string `yaml:"stop_grace_period"`
+	Healthcheck     struct {
+		Test []string `yaml:"test"`
+	} `yaml:"healthcheck"`
 }
 
 func readComposeOlivares(t *testing.T, name string) composeOlivares {
@@ -173,4 +176,51 @@ func TestFirstBootWithoutDataDirFlagFollowsTheEnvironment(t *testing.T) {
 			t.Errorf("exit code = %d (err %v), want %d: the directory under $HOME holds no engine record", code, err, exitcode.Usage)
 		}
 	})
+}
+
+// A `docker run` of the release image without -v must not keep the data, CA and store key
+// in the container layer, and the image carries the readiness probe Compose already uses.
+func TestReleaseImageDeclaresDataVolumeAndHealthcheck(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "Dockerfile.release"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var volume, probe []string
+	volumeLine, seedLine := 0, 0
+	for i, line := range strings.Split(string(data), "\n") {
+		keyword, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch strings.ToUpper(keyword) {
+		case "COPY":
+			if strings.Contains(rest, "packaging/container/data-dir/ /var/lib/olivares/") {
+				seedLine = i + 1
+			}
+		case "VOLUME":
+			volumeLine = i + 1
+			if err := json.Unmarshal([]byte(rest), &volume); err != nil {
+				t.Fatalf("VOLUME is not the exec form: %v", err)
+			}
+		case "HEALTHCHECK":
+			_, cmd, ok := strings.Cut(rest, " CMD ")
+			if !ok {
+				t.Fatalf("HEALTHCHECK has no CMD: %q", rest)
+			}
+			if err := json.Unmarshal([]byte(cmd), &probe); err != nil {
+				t.Fatalf("HEALTHCHECK CMD is not the exec form: %v", err)
+			}
+		}
+	}
+	if strings.Join(volume, " ") != "/var/lib/olivares" {
+		t.Errorf("Dockerfile.release VOLUME = %q, want [/var/lib/olivares]", volume)
+	}
+	// Changes to a directory after its VOLUME line are discarded, so the seed must come first.
+	if seedLine == 0 || volumeLine < seedLine {
+		t.Errorf("VOLUME (line %d) must follow the COPY that seeds /var/lib/olivares (line %d)", volumeLine, seedLine)
+	}
+	compose := readComposeOlivares(t, "docker-compose.yml").Healthcheck.Test
+	if len(compose) < 2 || compose[0] != "CMD" {
+		t.Fatalf("docker-compose.yml healthcheck is not an exec CMD: %q", compose)
+	}
+	if got, want := strings.Join(probe, "\x00"), strings.Join(compose[1:], "\x00"); got != want {
+		t.Errorf("Dockerfile.release HEALTHCHECK = %q, want the Compose probe %q", probe, compose[1:])
+	}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -49,7 +49,7 @@ set -euo pipefail
 
 # The sentence the export curation script writes into the marker it stamps. Kept as one
 # literal so `--marker-signature` and the matrix can compare it against the generator.
-MARKER_SIGNATURE='This repository is the public, curated export of the Olivares AI control plane.'
+MARKER_SIGNATURE='This repository is the public, curated export of Olivares AI Community.'
 
 # Paths the export ALWAYS removes. Presence of any one of them means "this is a development
 # tree", whatever a file named PUBLIC-EXPORT.md claims. Kept short and stable on purpose:

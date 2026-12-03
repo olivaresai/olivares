@@ -55,10 +55,10 @@ El paquete completo orientado al comprador vive en el repositorio bajo `docs/tru
 - **Caso de seguridad del agente** — una plantilla de argumento estructurado de estilo
   CAE, prospectiva, con columnas honestas de riesgo residual.
 - **Riesgo de proveedor único** — la objeción de viabilidad respondida de forma
-  estructural: el núcleo AGPL es la plataforma de gobierno completa, sin nada
-  limitado internamente para vender una ampliación (una pequeña línea comercial
-  aditiva se compila por separado y se distribuye de forma privada, está ausente
-  del binario abierto y añade capacidades, nunca las resta del núcleo abierto); en
+  estructural: Olivares AI Community, la compilación AGPL, es la edición básica y
+  funciona por sí sola. Olivares AI Engineer y Olivares AI Business se compilan por
+  separado y se distribuyen de forma privada, ausentes del binario abierto, que
+  responde a lo que contienen con una línea que nombra la edición. En
   ese binario abierto la clave de licencia solo sirve como atestación y funciona
   offline — no habilita nada —, y las compilaciones son reproducibles y están
   atestadas por procedencia, de modo que la continuidad no depende de la
@@ -95,8 +95,8 @@ propio despliegue.
 
 ## Soporte y accesibilidad
 
-- Business incluye soporte por correo electrónico en horario laboral, con el mejor
-  esfuerzo posible y sin objetivo de respuesta. Enterprise añade objetivos no
+- Olivares AI Business incluye soporte por correo electrónico en horario laboral, con el mejor
+  esfuerzo posible y sin objetivo de respuesta. Olivares AI Enterprise añade objetivos no
   vinculantes de primera respuesta acordados en el contrato. El modelo de soporte
   y la vía de escalado se publican en `SUPPORT.md` y en la
   [oferta actual](https://olivares.ai/pricing); la cadena de escalado tiene hoy
@@ -123,7 +123,7 @@ través del [portal de cliente](https://licenses.olivares.ai/portal).
   plataforma a sí misma.
 - [Modelo de amenazas](/es/explanation/security/threat-model/) — adversarios y fronteras
   de confianza.
-- [Honestidad y límites](/es/start/honesty-and-limits/) — qué funciona hoy frente a lo
+- [Límites](/es/start/honesty-and-limits/) — qué funciona hoy frente a lo
   que está planificado, en todo el producto.
 - [Centro de confianza](https://olivares.ai/trust) — verificación pública de la
   cadena de suministro y estado de cumplimiento.

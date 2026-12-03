@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -278,5 +278,63 @@ func TestModuleTableCollisionRejected(t *testing.T) {
 		})
 	if !errors.Is(err, store.ErrInvalidDescriptor) {
 		t.Fatalf("collision: err = %v, want ErrInvalidDescriptor", err)
+	}
+}
+
+// An entry point cannot infer that an unregistered table is ordinary. Exercise
+// the SQL repository itself, including a caller that discards its error.
+func TestUnknownDestructiveEntryPointRefused(t *testing.T) {
+	ctx := t.Context()
+	st := openInitializedSQLiteTest(t, initializedSQLiteWidget)
+	tenant := provisionTenant(t, st, "unknown")
+	var row model.Record
+	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(widgetDescriptor.Kind)
+		if err != nil {
+			return err
+		}
+		row, err = repo.Create(ctx, model.Record{"label": "original", "count": int64(3)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id := model.ID(row.String(model.ColID))
+	for _, op := range []string{"delete", "update"} {
+		t.Run(op, func(t *testing.T) {
+			err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+				real, err := sc.Ext(widgetDescriptor.Kind)
+				if err != nil {
+					return err
+				}
+				repo := *real.(*genericRepo)
+				repo.desc.Kind = "rrw.unknown"
+				if op == "delete" {
+					err = repo.Delete(ctx, id)
+				} else {
+					next := model.Record{model.ColID: row[model.ColID], model.ColVersion: row[model.ColVersion], "label": "replacement", "count": int64(4)}
+					_, err = repo.Update(ctx, next)
+				}
+				if !errors.Is(err, store.ErrUnknownEntity) {
+					t.Fatalf("entry point returned %v", err)
+				}
+				return nil
+			})
+			if !errors.Is(err, store.ErrUnknownEntity) {
+				t.Fatalf("commit returned %v", err)
+			}
+			if err := st.View(ctx, tenant, func(sc store.Scope) error {
+				repo, err := sc.Ext(widgetDescriptor.Kind)
+				if err != nil {
+					return err
+				}
+				after, err := repo.Get(ctx, id)
+				if err == nil && (after.Int(model.ColVersion) != row.Int(model.ColVersion) || after.String("label") != "original") {
+					t.Fatalf("unknown disposition changed stored row")
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

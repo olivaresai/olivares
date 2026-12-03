@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -93,7 +93,7 @@ type uidInfo struct {
 	uid uint32
 }
 
-func (i uidInfo) Sys() any { return struct{ Uid uint32 }{i.uid} }
+func (i uidInfo) Sys() any { return struct{ Uid uint32 }{i.uid} } //nolint:staticcheck // ST1003: mirrors syscall.Stat_t, whose Uid field cmd_doctor reads by name
 
 // TestDoctorSystemPackageInstallPassesUnitManifestAndOwnership is the issue's
 // exit criterion end to end: a v2 manifest that lists the package unit, no --unit,

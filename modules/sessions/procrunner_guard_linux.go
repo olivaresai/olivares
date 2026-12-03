@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@
 package sessions
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,8 +17,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -36,6 +39,14 @@ const sessionGuardArg = "--session-guard-v1"
 // the engine, used only by one-shot worktree setup commands: every guard kills the
 // tree when its program exits, only this one reports whether it could.
 const sessionGuardKillTreeArg = "--session-guard-kill-tree-v1"
+
+// sessionGuardPrivateArg, right after the stage's flag, has the guard start the program as
+// the only child of a process init (processInitArg) in a PID, mount and IPC namespace of its own.
+const sessionGuardPrivateArg = "--private-processes"
+
+// processInitArg selects the init of a private view of processes: the first process of its
+// PID namespace, between the guard and the program.
+const processInitArg = "--process-init-v1"
 
 // sessionGuardCleanupFailedCode reports unconfirmed setup cleanup. Its trusted
 // counterpart is the outcome byte, never this status alone or setup output.
@@ -124,14 +135,24 @@ func watchEngine(cmd *exec.Cmd, killTreeOnExit bool) (*engineWatch, error) {
 	if len(argv) == 0 {
 		argv = []string{cmd.Path}
 	}
+	// A command that asked for a private view of processes (confine.PrivateProcesses) gets its
+	// PID namespace below the guard: the guard keeps the engine's view, so its tree kill and the
+	// way it ends, by the program's own signal, stay what they are.
+	var private []string
+	if cmd.SysProcAttr != nil && cmd.SysProcAttr.Cloneflags&syscall.CLONE_NEWPID != 0 {
+		cmd.SysProcAttr.Cloneflags &^= syscall.CLONE_NEWPID
+		private = []string{sessionGuardPrivateArg}
+	}
 	fd := 3 + len(cmd.ExtraFiles)
 	cmd.ExtraFiles = append(cmd.ExtraFiles, read)
 	stage := sessionGuardArg
-	guardArgs := []string{self, confine.HelperArg, stage, strconv.Itoa(fd), cmd.Path, "--"}
+	guardArgs := append([]string{self, confine.HelperArg, stage}, private...)
+	guardArgs = append(guardArgs, strconv.Itoa(fd), cmd.Path, "--")
 	if killTreeOnExit {
 		stage = sessionGuardKillTreeArg
 		cmd.ExtraFiles = append(cmd.ExtraFiles, outcomeWrite)
-		guardArgs = []string{self, confine.HelperArg, stage, strconv.Itoa(fd), strconv.Itoa(fd + 1), cmd.Path, "--"}
+		guardArgs = append([]string{self, confine.HelperArg, stage}, private...)
+		guardArgs = append(guardArgs, strconv.Itoa(fd), strconv.Itoa(fd+1), cmd.Path, "--")
 	}
 	cmd.Args = append(guardArgs, argv...)
 	cmd.Path = self
@@ -195,11 +216,17 @@ type SessionGuard struct{ watch *engineWatch }
 // GuardSession puts the session guard in front of cmd, a program the caller starts
 // itself. Call it last, after confinement rewrote cmd, so the guard is the process
 // started; call Started once cmd has started. When the program exits, the guard
-// kills what the session left running, including what left it with setsid.
+// kills what the session left running, including what left it with setsid. Stop the
+// session with End, never by killing the process: that is the guard, and what left the
+// session would outlive it. A cancellation of an exec.CommandContext command ends the
+// watch for the same reason. A WaitDelay is raised to the bound of the guard's tree kill.
 func GuardSession(cmd *exec.Cmd) (*SessionGuard, error) {
 	watch, err := watchEngine(cmd, false)
 	if err != nil {
 		return nil, err
+	}
+	if cmd.Cancel != nil {
+		cmd.Cancel = func() error { watch.endLifetime(); return nil }
 	}
 	return &SessionGuard{watch: watch}, nil
 }
@@ -223,6 +250,13 @@ func handlesSessionGuard(args []string) bool {
 // code, or ends by the signal that ended the program.
 func runSessionGuard(args []string) int {
 	killOnExit := len(args) > 0 && args[0] == sessionGuardKillTreeArg
+	private := len(args) > 1 && args[1] == sessionGuardPrivateArg
+	if private {
+		args = append(args[:1:1], args[2:]...)
+	} else {
+		// Only a process init reads the session's temporary directories (runProcessInit).
+		_ = os.Unsetenv(privateTempEnv)
+	}
 	if killOnExit {
 		if len(args) < 6 || args[4] != "--" {
 			return guardFailed("malformed setup arguments")
@@ -261,9 +295,61 @@ func runSessionGuard(args []string) int {
 		}
 		files = append(files, uintptr(i))
 	}
-	child, err := syscall.ForkExec(path, argv, &syscall.ProcAttr{Env: os.Environ(), Files: files, Sys: &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}}) // #nosec G204 -- path and argv are the launch chain the engine built for this session (watchEngine), the same program it would have started itself
+	attr := &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	var died, report *os.File        // the init's report of how the program ended
+	var specRead, specWrite *os.File // the launch chain handed to the process init off its command line
+	var specPayload []byte
+	if private {
+		// The init gets the descriptors the stages own at their numbers, its report pipe after
+		// them, and the program's launch chain on a one-shot pipe closed before exec: /proc/1/cmdline
+		// inside the session's PID namespace is readable by the kernel's procfs rules even with
+		// PR_SET_DUMPABLE cleared, so neither --protect paths nor session arguments belong on argv.
+		self, err := os.Executable()
+		if err != nil {
+			return guardFailed("locate the engine binary for the session's process init: " + err.Error())
+		}
+		self = strings.TrimSuffix(self, " (deleted)")
+		specPayload, err = json.Marshal(processInitSpec{Path: path, Argv: argv})
+		if err != nil {
+			return guardFailed("the process init's launch specification: " + err.Error())
+		}
+		// Numbered above the guard's own descriptors: the stages' range is closed below.
+		if died, report, err = pipeFrom(fd + 2); err != nil {
+			return guardFailed("the process init's report pipe: " + err.Error())
+		}
+		defer died.Close()
+		if specRead, specWrite, err = pipeFrom(fd + 4); err != nil {
+			_ = report.Close()
+			return guardFailed("the process init's launch pipe: " + err.Error())
+		}
+		reportIdx := len(files)
+		specIdx := reportIdx + 1
+		argv = []string{self, confine.HelperArg, processInitArg, strconv.Itoa(reportIdx), strconv.Itoa(specIdx)}
+		path = self
+		files = append(files, report.Fd(), specRead.Fd())
+		// Its IPC namespace too: no System V shared memory, semaphore or message queue of the
+		// engine or of another session is in its view.
+		attr.Cloneflags = syscall.CLONE_NEWPID | syscall.CLONE_NEWNS | syscall.CLONE_NEWIPC
+	}
+	child, err := syscall.ForkExec(path, argv, &syscall.ProcAttr{Env: os.Environ(), Files: files, Sys: attr}) // #nosec G204 -- path and argv are the launch chain the engine built for this session (watchEngine), the same program it would have started itself
+	if report != nil {
+		// Only the init writes the report: its reader must not wait on this copy.
+		_ = report.Close()
+	}
+	if specRead != nil {
+		_ = specRead.Close()
+	}
 	if err != nil {
+		if specWrite != nil {
+			_ = specWrite.Close()
+		}
 		return guardFailed(fmt.Sprint(&fs.PathError{Op: "fork/exec", Path: path, Err: err}))
+	}
+	if specWrite != nil {
+		go func(w *os.File, payload []byte) {
+			_, _ = w.Write(payload)
+			_ = w.Close()
+		}(specWrite, specPayload)
 	}
 	// The stages below own their descriptors now; a copy held here would keep
 	// their readiness pipe from ending when they fail.
@@ -271,23 +357,55 @@ func runSessionGuard(args []string) int {
 		_ = unix.Close(i)
 	}
 	dropCapabilities()
+	// From here the guard only waits: what it read of the binary to start is given back.
+	releaseStartupPages()
 	var engineGone atomic.Bool
+	// Of the engine's death and the program's end as the process init reports it, the first
+	// is the guard's end; the other waits on ending until the process is gone.
+	var ending sync.Mutex
 	go func() {
 		if _, err := io.Copy(io.Discard, engine); err != nil { // nil at EOF: every writer is gone, the engine died
 			fmt.Fprintln(os.Stderr, "olivares: session guard: cannot watch the engine, the session is not guarded:", err)
 			return
 		}
 		engineGone.Store(true)
+		ending.Lock()
 		if killOnExit {
 			os.Exit(endSetupTree(outcome))
 		}
 		os.Exit(endTree())
 	}()
+	// The process init says how the program ended the moment it reaps it, and that report is
+	// the session's end. The guard does not wait for the init's own exit to read the result:
+	// that exit ends with the kernel tearing down the init's namespaces, which on a loaded host
+	// takes seconds. A guard still waiting then was taken for a session that ignored its stop,
+	// and the engine's escalation turned a clean end into a kill.
+	//
+	// reported says the init reported the program's end, and so that the report's reader ends
+	// the guard; reportRead is closed once the report was read, or the pipe ended without one.
+	var reported atomic.Bool
+	reportRead := make(chan struct{})
+	if died != nil {
+		go func() {
+			end, ok := readProgramEnd(died)
+			if ok {
+				ending.Lock()
+				reported.Store(true)
+			}
+			close(reportRead)
+			if ok {
+				os.Exit(sessionOver(killOnExit, outcome, end, func() (int, error) { return killReported("/proc", os.Getpid(), child, reapChildren) }))
+			}
+		}()
+	}
 	for {
 		var status syscall.WaitStatus
 		pid, err := syscall.Wait4(-1, &status, 0, nil) // reaps what the session orphaned, too
 		if err == syscall.EINTR {
 			continue
+		}
+		if err == syscall.ECHILD && (engineGone.Load() || reported.Load()) {
+			select {} // the end that is under way reaped the last child itself and ends the guard when it is done
 		}
 		if err != nil {
 			if killOnExit {
@@ -303,40 +421,258 @@ func runSessionGuard(args []string) int {
 		if engineGone.Load() || engineClosed(fd) {
 			select {} // endTree ends the guard when it is done
 		}
-		// The session is over: what it started ends with it. A command the tool
-		// left running in the background is the guard's child by the subreaper,
-		// whatever process group it left for, so this pass reaches what a stop's
-		// group signal cannot.
-		survivors, err := killTree(os.Getpid())
-		if killOnExit {
-			failed := err != nil || survivors > 0
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "olivares: session guard: cannot list the setup's processes:", err)
-			}
-			if survivors > 0 {
-				fmt.Fprintf(os.Stderr, "olivares: session guard: %d setup processes could not be killed\n", survivors)
-			}
-			reportSessionGuardOutcome(outcome, failed)
-			if failed {
-				return sessionGuardCleanupFailedCode
-			}
-		} else {
-			// Unlike endTree, which has only the group left to signal, a program that
-			// ended by itself keeps its own exit status: the group kill would take this
-			// guard with it and turn that status into SIGKILL. So when the tree cannot be
-			// fully listed the guard kills what it did list, says what it could not on its
-			// stderr, the session's diagnostic output, and a later Stop still ends the group's members.
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "olivares: session guard: cannot list the session's processes, what it left running may still run:", err)
-			}
-			if survivors > 0 {
-				fmt.Fprintf(os.Stderr, "olivares: session guard: %d processes of the session could not be killed\n", survivors)
+		if died != nil {
+			// The process init is gone. Its report, when it made one, ends the guard; without
+			// one the init ended on its own (it could not start the program, or was killed),
+			// and its own status is all there is to read.
+			if <-reportRead; reported.Load() {
+				select {}
 			}
 		}
+		end := programEnd{status: status.ExitStatus()}
 		if status.Signaled() {
-			return egress.DieOfSignal(status.Signal())
+			end = programEnd{signal: status.Signal()}
 		}
-		return status.ExitStatus()
+		// A command the tool left running in the background is the guard's child by the
+		// subreaper, whatever process group it left for, so this pass reaches what a stop's
+		// group signal cannot.
+		return sessionOver(killOnExit, outcome, end, func() (int, error) { return killTree(os.Getpid()) })
+	}
+}
+
+// sessionOver is the guard's end once the session's program has ended by itself: what the
+// session started ends with it (kill), and the guard returns the program's exit code or ends
+// by the signal that ended the program. A setup reports whether its tree could be killed.
+func sessionOver(killOnExit bool, outcome *os.File, end programEnd, kill func() (survivors int, err error)) int {
+	survivors, err := kill()
+	if killOnExit {
+		failed := err != nil || survivors > 0
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "olivares: session guard: cannot list the setup's processes:", err)
+		}
+		if survivors > 0 {
+			fmt.Fprintf(os.Stderr, "olivares: session guard: %d setup processes could not be killed\n", survivors)
+		}
+		reportSessionGuardOutcome(outcome, failed)
+		if failed {
+			return sessionGuardCleanupFailedCode
+		}
+	} else {
+		// Unlike endTree, which has only the group left to signal, a program that
+		// ended by itself keeps its own exit status: the group kill would take this
+		// guard with it and turn that status into SIGKILL. So when the tree cannot be
+		// fully listed the guard kills what it did list, says what it could not on its
+		// stderr, the session's diagnostic output, and a later Stop still ends the group's members.
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "olivares: session guard: cannot list the session's processes, what it left running may still run:", err)
+		}
+		if survivors > 0 {
+			fmt.Fprintf(os.Stderr, "olivares: session guard: %d processes of the session could not be killed\n", survivors)
+		}
+	}
+	if end.signal != 0 {
+		return egress.DieOfSignal(end.signal)
+	}
+	return end.status
+}
+
+// programEnd is how a session's program ended: by signal, or with status when signal is 0.
+// The process init of a private view of processes writes it on its report pipe as two bytes,
+// the kind and its value, the moment it reaps the program.
+type programEnd struct {
+	signal syscall.Signal
+	status int
+}
+
+const (
+	programExited   = 'x'
+	programSignaled = 's'
+)
+
+func (e programEnd) report() []byte {
+	if e.signal != 0 {
+		return []byte{programSignaled, byte(e.signal)}
+	}
+	return []byte{programExited, byte(e.status)}
+}
+
+// readProgramEnd reads the process init's report. ok is false when the pipe ended without a
+// whole one: the init ended before it reaped a program.
+func readProgramEnd(report io.Reader) (end programEnd, ok bool) {
+	var b [2]byte
+	if _, err := io.ReadFull(report, b[:]); err != nil {
+		return end, false
+	}
+	switch {
+	case b[0] == programExited:
+		return programEnd{status: int(b[1])}, true
+	case b[0] == programSignaled && b[1] != 0:
+		return programEnd{signal: syscall.Signal(b[1])}, true
+	}
+	return end, false
+}
+
+// pipeFrom is a pipe whose two ends are numbered from min up, both close-on-exec.
+func pipeFrom(minimum int) (r, w *os.File, err error) {
+	var p [2]int
+	if err := unix.Pipe2(p[:], unix.O_CLOEXEC); err != nil {
+		return nil, nil, err
+	}
+	var moved [2]int
+	for i, f := range p {
+		moved[i], err = unix.FcntlInt(uintptr(f), unix.F_DUPFD_CLOEXEC, minimum)
+		_ = unix.Close(f)
+		if err != nil {
+			if i == 1 {
+				_ = unix.Close(moved[0])
+			} else {
+				_ = unix.Close(p[1])
+			}
+			return nil, nil, err
+		}
+	}
+	return os.NewFile(uintptr(moved[0]), "process-init-report"), os.NewFile(uintptr(moved[1]), "process-init-report"), nil
+}
+
+// handlesProcessInit reports whether args select the process init stage.
+func handlesProcessInit(args []string) bool { return len(args) > 0 && args[0] == processInitArg }
+
+// initEndingSignals are the signals the Go runtime ends a program on, with a traceback, when
+// the program is sent one. Sent to the process init with kill(2) (by the session itself: no
+// other session can name it), each still ends the session, now by that signal, as if the
+// program had died of it (runProcessInit). One queued with sigqueue(3) is not covered: its
+// code is not one the Go runtime reads as a signal a program sent, so a queued SEGV, BUS, FPE
+// or ILL still ends the init the Go way, with a traceback in the session's output and status 2.
+var initEndingSignals = map[syscall.Signal]bool{
+	syscall.SIGABRT: true, syscall.SIGSEGV: true, syscall.SIGBUS: true, syscall.SIGFPE: true,
+	syscall.SIGILL: true, syscall.SIGTRAP: true, syscall.SIGSYS: true, syscall.SIGSTKFLT: true,
+}
+
+// processInitSpec carries the confinement helper path and arguments from runSessionGuard to
+// runProcessInit over a close-on-exec pipe so they never appear in /proc/1/cmdline.
+type processInitSpec struct {
+	Path string   `json:"path"`
+	Argv []string `json:"argv"`
+}
+
+// runProcessInit is the first process of a session's private view of processes: args are
+// the stage's flag, its report descriptor and its launch-specification descriptor.
+// It reads the launch specification from that pipe and closes it, mounts the /proc of its
+// namespace before it starts anything, takes every signal as a
+// value (a Go default would end this init, and the kernel would then kill the program before
+// it flushed), starts the program and reaps every process of the namespace. The moment it
+// reaps the program it says on the report descriptor how the program ended, by its exit status
+// or by the signal that ended it (the kernel ignores a signal an init sends itself), and exits
+// with that status; the guard ends by the report (programEnd). A signal of initEndingSignals
+// sent to the init with kill(2) ends it the same way, named as the program's; every other
+// sent with kill(2) leaves it running, among them those a stop or the terminal sends the
+// session's process group (the program has its own copy of each).
+func runProcessInit(args []string) int {
+	if len(args) != 3 {
+		return guardFailed("malformed process init arguments")
+	}
+	reportFD, err := strconv.Atoi(args[1])
+	if err != nil || reportFD < 3 || reportFD > maxGuardFD {
+		return guardFailed("malformed process init arguments")
+	}
+	specFD, err := strconv.Atoi(args[2])
+	if err != nil || specFD != reportFD+1 || specFD > maxGuardFD {
+		return guardFailed("malformed process init arguments")
+	}
+	report := os.NewFile(uintptr(reportFD), "process-init-report")
+	unix.CloseOnExec(reportFD)
+	specPipe := os.NewFile(uintptr(specFD), "process-init-spec")
+	unix.CloseOnExec(specFD)
+	rawSpec, err := io.ReadAll(specPipe)
+	_ = specPipe.Close()
+	if err != nil {
+		return guardFailed("read the process init's launch specification: " + err.Error())
+	}
+	var spec processInitSpec
+	if err := json.Unmarshal(rawSpec, &spec); err != nil || spec.Path == "" || len(spec.Argv) == 0 {
+		return guardFailed("malformed process init launch specification")
+	}
+	path, argv := spec.Path, spec.Argv
+	if err := confine.MountPrivateProc(); err != nil {
+		return guardFailed("the session's private view of processes: " + err.Error())
+	}
+	// A session on the host's network gets a /tmp and a root of the children's TMPDIRs of its own
+	// (privateTemp), before anything of it runs; the program never sees the variable.
+	if raw, ok := os.LookupEnv(privateTempEnv); ok {
+		_ = os.Unsetenv(privateTempEnv)
+		var temp confine.PrivateTemp
+		if err := json.Unmarshal([]byte(raw), &temp); err != nil {
+			return guardFailed("the session's private temporary directories: " + err.Error())
+		}
+		if err := confine.MountPrivateTemp(temp); err != nil {
+			return guardFailed("the session's private temporary directories: " + err.Error())
+		}
+	}
+	// Nothing of this init is the session's to look at. Not dumpable, its /proc entries are
+	// root's there: the session cannot list its descriptors, among them the report pipe the
+	// guard ends by. (Opening one was refused already, by the confinement.)
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		return guardFailed("keep the process init out of the session's reach: " + err.Error())
+	}
+	runtime.LockOSThread() // Pdeathsig fires when the thread that forked the child exits
+	// The first end, the program's or a signal's, is the init's: it reports it and exits; a
+	// second waits on ending until the process is gone. The report comes first: the guard takes
+	// it as the session's end, and the kernel's teardown of this init's namespaces, which its
+	// exit then waits for, is no part of the session's result.
+	var ending sync.Mutex
+	endWith := func(end programEnd) int {
+		ending.Lock()
+		_, _ = report.Write(end.report())
+		if end.signal != 0 {
+			return 128 + int(end.signal)
+		}
+		return end.status
+	}
+	signals := make(chan os.Signal, 16)
+	signal.Notify(signals)
+	signal.Reset(syscall.SIGCHLD, syscall.SIGURG) // the end of a child, and the Go runtime's own
+	go func() {
+		for s := range signals {
+			if sig, ok := s.(syscall.Signal); ok && initEndingSignals[sig] {
+				os.Exit(endWith(programEnd{signal: sig}))
+			}
+		}
+	}()
+	files := []uintptr{0, 1, 2}
+	for i := 3; i < reportFD; i++ {
+		if _, err := unix.FcntlInt(uintptr(i), unix.F_GETFD, 0); err != nil {
+			files = append(files, ^uintptr(0))
+			continue
+		}
+		files = append(files, uintptr(i))
+	}
+	child, err := syscall.ForkExec(path, argv, &syscall.ProcAttr{Env: os.Environ(), Files: files, Sys: &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}}) // #nosec G204 -- the launch chain the guard was given
+	if err != nil {
+		return guardFailed(fmt.Sprint(&fs.PathError{Op: "fork/exec", Path: path, Err: err}))
+	}
+	for i := 3; i < reportFD; i++ {
+		_ = unix.Close(i)
+	}
+	dropCapabilities()
+	// From here the init only waits: what it read of the binary to start is given back.
+	releaseStartupPages()
+	for {
+		var status syscall.WaitStatus
+		pid, err := syscall.Wait4(-1, &status, 0, nil)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil {
+			return guardFailed("process init wait: " + err.Error())
+		}
+		if pid != child {
+			continue
+		}
+		// Exiting ends the namespace: the kernel kills what the program left in it.
+		if status.Signaled() {
+			return endWith(programEnd{signal: status.Signal()})
+		}
+		return endWith(programEnd{status: status.ExitStatus()})
 	}
 }
 
@@ -437,7 +773,18 @@ func dropCapabilities() {
 // and the next one that kills theirs end it. A process with SIGKILL pending cannot
 // finish a fork, so a pass that finds none is the end.
 func killTree(guard int) (survivors int, err error) {
-	return killTreeAt("/proc", guard)
+	return killTreeWith("/proc", guard, reapChildren)
+}
+
+// reapChildren collects the children that ended, so a killed one leaves the guard's
+// list. It never waits, and the guard's own wait loop may collect them first.
+func reapChildren() {
+	var status syscall.WaitStatus
+	for {
+		if pid, err := syscall.Wait4(-1, &status, syscall.WNOHANG, nil); pid <= 0 || err != nil {
+			return
+		}
+	}
 }
 
 // killPassPause is the wait between two kill passes, long enough for a killed
@@ -455,31 +802,73 @@ const killPasses = 2000
 // guard is its own process, so its pause is the default one.
 const treeKillBound = 2 * killPasses * defaultKillPassPause
 
-// killTreeAt is killTree at a procfs root. A pass kills every child it lists before
-// it looks at the error: a child whose state cannot be read is still killed, and
-// the error says the tree could not be proven empty. Such a child cannot be told
-// from a zombie, so it is signalled once and the passes go on until one finds
-// nothing new to kill: what it had started is the guard's child by then.
+// killTreeAt is killTree at a procfs root, without reaping: a test's fake listing
+// changes by itself.
 func killTreeAt(procfs string, guard int) (survivors int, err error) {
-	signalled := map[int]bool{}
+	return killTreeWith(procfs, guard, nil)
+}
+
+// killTreeWith ends only when the guard has no child left, live or zombie. A killed
+// multi-threaded program is a zombie while its last threads still exit, and its
+// children are handed to the guard only when the last one is gone: a pass that
+// stopped at a zombie ended the guard first, and the command the program had
+// started was left to PID 1. reap, when set, collects the zombies each pass.
+// A pass kills every child it lists before it looks at the error: a child whose
+// state cannot be read is still killed, and the error says the tree could not be
+// proven empty. Such a child cannot be told from a zombie, so it is signaled once
+// and the passes go on until one finds nothing new to kill: what it had started is
+// the guard's child by then.
+func killTreeWith(procfs string, guard int, reap func()) (survivors int, err error) {
+	return killListed(func() ([]int, int, error) { return childrenAt(procfs, guard) }, reap, killPasses)
+}
+
+// reportedEndPasses bounds the tree kill of a session whose process init reported the
+// program's end: a quarter of a second of pauses. The init is ending by then, and the kernel
+// with it every process of its namespace; the guard does not hold the session's result until
+// the kernel is done.
+const reportedEndPasses = 50
+
+// killReported is the tree kill once the process init reported the program's end. It kills and
+// counts at every level below the guard, not its children only: while the kernel tears down
+// the init's namespaces, what the session left running is still listed below the init, never
+// handed to the guard. The init itself is ending: the passes wait for it as for a zombie and
+// do not count it as running. One the kernel has not finished with when the passes end is
+// left to end by itself; whoever adopts the guard's children collects it.
+func killReported(procfs string, guard, initPID int, reap func()) (survivors int, err error) {
+	return killListed(func() ([]int, int, error) {
+		live, zombies, err := descendantsAt(procfs, guard)
+		if i := slices.Index(live, initPID); i >= 0 {
+			live, zombies = slices.Delete(live, i, i+1), zombies+1
+		}
+		return live, zombies, err
+	}, reap, reportedEndPasses)
+}
+
+// killListed is the tree kill's passes over what list finds: the processes that still run,
+// and the count of zombies.
+func killListed(list func() (live []int, zombies int, err error), reap func(), passes int) (survivors int, err error) {
+	signaled := map[int]bool{}
 	var unread error
-	for range killPasses {
-		live, err := liveChildrenAt(procfs, guard)
+	for range passes {
+		live, zombies, err := list()
 		if unread == nil {
 			unread = err
 		}
 		fresh := false
 		for _, pid := range live {
-			fresh = fresh || !signalled[pid]
-			signalled[pid] = true
+			fresh = fresh || !signaled[pid]
+			signaled[pid] = true
 			_ = syscall.Kill(pid, syscall.SIGKILL) // ESRCH: gone already; anything else shows as a survivor
 		}
-		if len(live) == 0 || (err != nil && !fresh) {
+		if (len(live) == 0 && zombies == 0) || (err != nil && !fresh) {
 			return 0, unread
 		}
 		time.Sleep(killPassPause)
+		if reap != nil {
+			reap()
+		}
 	}
-	live, err := liveChildrenAt(procfs, guard)
+	live, _, err := list()
 	if err == nil {
 		err = unread
 	}
@@ -487,7 +876,14 @@ func killTreeAt(procfs string, guard int) (survivors int, err error) {
 }
 
 // liveChildrenAt lists the children of pid that are not zombies, from the procfs
-// at root. The kernel keeps the list of a process's children in its own /proc
+// at root; childrenAt also counts the zombies.
+func liveChildrenAt(procfs string, pid int) ([]int, error) {
+	live, _, err := childrenAt(procfs, pid)
+	return live, err
+}
+
+// childrenAt lists the children of pid that are not zombies, and counts the zombies,
+// from the procfs at root. The kernel keeps the list of a process's children in its own /proc
 // entry (one file per thread), so the guard reads only what it needs: under
 // SELinux the engine may read the state of its tool's and commands' domains and no
 // other, and a walk of every pid died at the first process of anyone else. A
@@ -496,30 +892,63 @@ func killTreeAt(procfs string, guard int) (survivors int, err error) {
 // failure is an error, never evidence that the tree is empty. A listed child whose
 // state cannot be read stays in the list with the error, so a kill pass can still
 // end it.
-func liveChildrenAt(procfs string, pid int) ([]int, error) {
+func childrenAt(procfs string, pid int) (live []int, zombies int, err error) {
 	kids, ok, err := listedChildren(procfs, pid)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !ok {
 		return scannedChildren(procfs, pid)
 	}
-	var out []int
-	var unread error
-	for _, child := range kids {
-		state, _, err := processState(procfs, child)
+	return statesOf(procfs, kids)
+}
+
+// statesOf sorts listed processes into the ones that are not zombies and the count of
+// zombies. One whose state cannot be read stays in the list with the error.
+func statesOf(procfs string, pids []int) (live []int, zombies int, unread error) {
+	for _, pid := range pids {
+		state, _, err := processState(procfs, pid)
 		if err != nil {
-			out = append(out, child) // state unknown: kill it, and say it could not be read
+			live = append(live, pid) // state unknown: kill it, and say it could not be read
 			if unread == nil {
 				unread = err
 			}
 			continue
 		}
 		if isLive(state) {
-			out = append(out, child)
+			live = append(live, pid)
+		} else if state == "Z" {
+			zombies++
 		}
 	}
-	return out, unread
+	return live, zombies, unread
+}
+
+// descendantsAt is childrenAt for every level below pid: its children, theirs and so on. A
+// zombie is counted and its children still listed. A kernel without the children file lists
+// pid's own children only, by the walk.
+func descendantsAt(procfs string, pid int) (live []int, zombies int, err error) {
+	level, ok, err := listedChildren(procfs, pid)
+	if err != nil || !ok {
+		return childrenAt(procfs, pid)
+	}
+	for len(level) > 0 {
+		l, z, unread := statesOf(procfs, level)
+		live, zombies = append(live, l...), zombies+z
+		if err == nil {
+			err = unread
+		}
+		var next []int
+		for _, parent := range level {
+			kids, _, unlisted := listedChildren(procfs, parent) // none when it ended since it was listed
+			if err == nil {
+				err = unlisted
+			}
+			next = append(next, kids...)
+		}
+		level = next
+	}
+	return live, zombies, err
 }
 
 // listedChildren reads pid's children from /proc/<pid>/task/<tid>/children, each
@@ -555,16 +984,15 @@ func listedChildren(procfs string, pid int) (kids []int, ok bool, err error) {
 	return kids, ok, nil
 }
 
-// scannedChildren is liveChildrenAt without the kernel's list: every process's
+// scannedChildren is childrenAt without the kernel's list: every process's
 // parent, read from its stat. A record it cannot read leaves it unable to say whose
 // child that process is, so it returns the error and lists nothing, and the pass
 // kills nothing: only a kernel without CONFIG_PROC_CHILDREN reaches this.
-func scannedChildren(procfs string, pid int) ([]int, error) {
+func scannedChildren(procfs string, pid int) (live []int, zombies int, err error) {
 	entries, err := os.ReadDir(procfs)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var out []int
 	for _, e := range entries {
 		child, err := strconv.Atoi(e.Name())
 		if err != nil {
@@ -572,13 +1000,18 @@ func scannedChildren(procfs string, pid int) ([]int, error) {
 		}
 		state, ppid, err := processState(procfs, child)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		if isLive(state) && ppid == pid {
-			out = append(out, child)
+		if ppid != pid {
+			continue
+		}
+		if isLive(state) {
+			live = append(live, child)
+		} else if state == "Z" {
+			zombies++
 		}
 	}
-	return out, nil
+	return live, zombies, nil
 }
 
 // isLive reports whether a state letter from processState is a process that still

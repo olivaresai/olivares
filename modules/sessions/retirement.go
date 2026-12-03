@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,6 +30,13 @@ import (
 //     an MCP task it owns while its binding is open block the retirement until
 //     the tenant resolves them, as does a run the engine's own stop ended, which the
 //     next start resumes with the account's launch credential;
+//   - the account's own provider accounts (owner_ref) are retired, their sign-ins in
+//     progress stop, the account's terminals end, its live runs are stopped and the
+//     managed login homes are removed from this node (provider_account_owner_removal.go);
+//   - the keys the account added as its own (provider_record owner_ref) are revoked and
+//     their sealed values destroyed: nobody else ever used them, and nobody else does now;
+//     a run of the account, or on one of its own accounts, whose tool process may still
+//     be running, or a home on another node, blocks until it is gone;
 //   - a delivery or an audience arc naming the account and a WorkItem it owns are
 //     kept and reported by nothing: a delivery is bound to the tenant's
 //     membership, which the offboard already removed, and a WorkItem owner is a
@@ -46,7 +53,7 @@ const retirementModule = "sessions"
 // revoked.
 const communicationChannelRetireAudit = "sessions.communication.channel.retire"
 
-// retirementCovers are the counted columns this module's step reads.
+// retirementCovers lists the authority, obligation and content columns read by this step.
 var retirementCovers = []string{
 	string(templateKind) + "." + colTplOwner,
 	string(limitResumeSettingsKind) + "." + colLimitResumeOwner,
@@ -69,12 +76,15 @@ var retirementCovers = []string{
 	string(protocolInterruptKind) + "." + colInterruptRecipientUserID,
 	string(workItemKind) + "." + colWorkOwnerRef,
 	string(protocolBindingKind) + "." + colBindingMCPTaskJSON,
+	string(providerProfileKind) + "." + colPPOwnerRef,
+	string(providerProfileKind) + "." + colPPLaunchEnv,
+	string(providerRecordKind) + "." + colPROwnerPerson,
 }
 
 // RetirementStep returns this module's retirement step.
 func (m *Module) RetirementStep() auth.RetirementStep { return retirementStep{m: m} }
 
-// RetirementCovers returns the counted columns this module's step reads, as
+// RetirementCovers returns the columns this module's retirement step reads, as
 // kind.column.
 func (m *Module) RetirementCovers() []string { return append([]string(nil), retirementCovers...) }
 
@@ -89,9 +99,12 @@ func (s retirementStep) RetireUser(ctx context.Context, req auth.RetirementReque
 	if m == nil || m.Data == nil {
 		return auth.RetirementOutcome{}, errors.New("sessions: the retirement step has no data handle")
 	}
-	var out auth.RetirementOutcome
+	var (
+		out     auth.RetirementOutcome
+		removal personRemoval
+	)
 	err := m.Data.Mutate(ctx, req.Tenant, func(sc store.Scope) error {
-		out = auth.RetirementOutcome{}
+		out, removal = auth.RetirementOutcome{}, personRemoval{}
 		fact, err := auth.PinRetirement(ctx, sc, req)
 		if err != nil {
 			return err
@@ -115,14 +128,29 @@ func (s retirementStep) RetireUser(ctx context.Context, req auth.RetirementReque
 		if err := retireChannelGrants(ctx, sc, req.User); err != nil {
 			return err
 		}
+		// A connection granted to the person (Business): the person leaves its holders.
+		if err := retireConnectionHolder(ctx, sc, req.User); err != nil {
+			return err
+		}
+		// The person's own accounts are retired here, so they do not block below; their
+		// runs are collected to stop once this commits.
+		var held []string
+		if removal, held, err = m.removedPersonWithin(ctx, sc, req.Tenant, req.User); err != nil {
+			return err
+		}
 		blocking, unknown, err := retirementBlockers(ctx, sc, req)
 		if err != nil {
 			return err
 		}
-		out.Blocking, out.UnknownKinds, out.FactVersion = blocking, unknown, fact
+		out.Blocking, out.UnknownKinds, out.FactVersion = append(blocking, held...), unknown, fact
 		return nil
 	})
 	if err != nil {
+		return auth.RetirementOutcome{}, err
+	}
+	// Committed: the accounts are retired. The person's sign-ins, terminals and live runs
+	// end, and their free homes go.
+	if err := m.endRemovedPerson(ctx, req, removal); err != nil {
 		return auth.RetirementOutcome{}, err
 	}
 	return out, nil
@@ -347,6 +375,17 @@ func retirementBlockers(ctx context.Context, sc store.Scope, req auth.Retirement
 		{protocolBindingKind, colBindingMCPTaskJSON,
 			[]model.Filter{{Column: colBindingTerminal, Op: model.OpEq, Value: false}},
 			func(rec model.Record) bool { return !rec.Bool(colBindingTerminal) }},
+		// A person's own provider account holds their vendor login until it is retired. The
+		// step retires them first (removedPersonWithin), so this finds one only if that
+		// write did not hold, and the pass then stays blocked rather than retiring.
+		{providerProfileKind, colPPOwnerRef,
+			[]model.Filter{{Column: colPPOwnerRef, Op: model.OpEq, Value: user.String()}},
+			stateOutside(colPPState, ProfileRetired)},
+		// A key the person added as their own is revoked by the step too (revokeKeysOfPerson);
+		// one still live holds the pass.
+		{providerRecordKind, colPROwnerPerson,
+			[]model.Filter{{Column: colPROwnerPerson, Op: model.OpEq, Value: user.String()}},
+			stateOutside(colPRState, ProviderRecordRevoked)},
 	}
 	unknown, err := providerAccountRetirementUnknowns(ctx, sc)
 	if err != nil {

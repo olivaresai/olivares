@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,12 +43,12 @@ import (
 // — see classifyMatrixEnv — because a silent skip on a matrix test is indistinguishable from a
 // matrix that passed, which is the failure mode this file exists to end.
 
-// matrixScope is what keeps two lanes running this matrix at once from destroying each other.
+// matrixScope is what keeps two runs of this matrix at once from destroying each other.
 //
 // THE SERVERS ON 5436/5437/5438 ARE SHARED. A database or role named for the major alone —
 // `olv_shape_16` — is the same name in every container, and scratchDatabaseOn opens with
-// `DROP DATABASE IF EXISTS … WITH (FORCE)`, which would evict the other lane's connections and
-// take its fixtures with them. That is the failure mode with a different surface: work
+// `DROP DATABASE IF EXISTS … WITH (FORCE)`, which would evict the other run's connections and
+// take its fixtures with them. That is the shared-fixture failure mode with a different surface: work
 // that is invisible until it collides.
 //
 // The process id is the discriminator because it is unique among the processes that could be

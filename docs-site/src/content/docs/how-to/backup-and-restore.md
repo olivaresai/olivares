@@ -3,13 +3,13 @@ title: "Back up and restore"
 description: >-
   Encrypted, ledger-continuity-safe backups with olivares dr: scheduled
   bundles for SQLite and Postgres, the restore that verifies the chain, the
-  drill you can run without touching production — and the two keys that
+  drill you can run without touching production, and the two keys that
   decide whether your evidence survives.
 ---
 
-A control plane's backup has a harder job than most: it must come back with
+An Olivares AI backup has a harder job than most: it must come back with
 its **tamper-evident ledger provably intact**. `olivares dr` is built
-around that requirement — every bundle records per-tenant chain tips, restore
+around that requirement: every bundle records per-tenant chain tips, restore
 **fails non-zero if the restored ledger is not continuity-safe**, and
 `dr drill` checks backup-to-restore ledger continuity on a synthetic ledger
 in a scratch directory and prints the measured RTO; with `--scratch-dsn` it
@@ -17,27 +17,39 @@ runs the same round trip on PostgreSQL, in throwaway databases, and prints that
 RTO next to the SQLite one. It does not check grants, key custody or effects
 after the restore point, and it does not touch a production data directory.
 
-The bundle is encrypted under a **KEK you provide** — an Argon2id-derived
+The bundle is encrypted under a **KEK you provide**: an Argon2id-derived
 passphrase (`--passphrase-file`) or a raw 32-byte key from your KMS
 (`--kek-key-file`); exactly one is required. The audit and catalog signing
-keys travel **sealed** inside the bundle.
+keys travel **sealed** inside the bundle, and so does the server's certificate:
+the company certificate uploaded in Settings › Server address › Certificate, the
+server's own authority and its key. The restored server serves the certificate
+the server had, so every browser that trusted it reaches it at the same name.
+A certificate the deployment names outside the data directory (`--tls-cert`,
+`--tls-key`) stays the deployment's; `dr restore` then says so in one line.
 
-**The enrolled DR restore control supports PostgreSQL 15, 16, 17 and 18 in 26.10** (measured on 15.19, 16.15, 17.11 and 18.6). Other majors refuse with `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, where `<major>` is the detected server major. A control is never repaired: after an in-place major upgrade, a control that does not match the new major's catalog and permissions is refused.
+**The enrolled DR restore control supports PostgreSQL 15, 16, 17 and 18** (measured on 15.19, 16.15, 17.11 and 18.6). Other majors refuse with `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, where `<major>` is the detected server major. A control is never repaired: after an in-place major upgrade, a control that does not match the new major's catalog and permissions is refused.
 
 ## Back up
 
-**SQLite** (single node) — safe while `serve` is running (the snapshot uses
-`VACUUM INTO`; WAL allows the concurrent read):
+**SQLite** (single node): safe while `serve` is running (the snapshot uses
+`VACUUM INTO`; WAL allows the concurrent read). On a package install the data
+directory and its keys belong to the `olivares` service account, so run the
+backup with `sudo`, as the restore below does, and write it to a directory that
+exists. Create one once, owned by root and closed to everyone else:
 
 ```bash
-olivares dr backup \
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
   --data-dir /var/lib/olivares --engine sqlite \
-  --out /backups/olivares-dr-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
+  --out /var/backups/olivares/olivares-dr-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
   --passphrase-file <your-dr-passphrase-file>
 ```
 
-**Postgres** — a consistent `pg_dump --format=custom` driven by the same
-command (`--engine postgres --dsn … --admin-dsn …`), or hand it a pre-made dump
+When the output directory is missing the command says so and names the directory;
+when a file of the data directory is not readable it says which and asks for `sudo`.
+
+**Postgres**: a consistent `pg_dump --format=custom` driven by the same
+command (below), or hand it a pre-made dump
 with `--snapshot-file`. Running the dump directly **requires `--admin-dsn`**:
 `pg_dump` keeps `row_security=off` and aborts as the application role against
 `FORCE ROW LEVEL SECURITY` tables, so the command refuses up front rather than
@@ -46,13 +58,31 @@ companion bundle that pairs with your WAL-archiving PITR setup
 (`deploy/postgres/backup/pitr-setup.md`); the wrapper scripts
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` package the same flow.
 
-Two honesty switches worth knowing:
+On a postgres-prod install, run it as root with the connections `olivares setup`
+wrote for the service in `/etc/olivares/secrets`:
+
+```bash
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
+  --data-dir /var/lib/olivares --engine postgres \
+  --dsn file:/etc/olivares/secrets/app.dsn \
+  --owner-dsn file:/etc/olivares/secrets/owner.dsn \
+  --admin-dsn file:/etc/olivares/secrets/admin.dsn \
+  --out /var/backups/olivares/olivares-pg-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
+  --passphrase-file <your-dr-passphrase-file>
+```
+
+`--owner-dsn` is the owner role postgres-prod keeps apart from the application
+role: the backup runs its schema checks as that role and refuses without it. Leave
+it out only on a single-role database.
+
+Two switches worth knowing:
 
 - The backup **refuses to capture a ledger that does not verify** at backup
-  time — `--allow-unverified` exists, is logged, and is not recommended.
+  time: `--allow-unverified` exists, is logged, and is not recommended.
 - With a **pre-made** snapshot (`--snapshot-file`/`--pitr-ref`) and no
   `--admin-dsn`, the backup warns that the captured tenant set may be
-  RLS-limited and **incomplete** — the dump itself is fine, the manifest's
+  RLS-limited and **incomplete**: the dump itself is fine, the manifest's
   cross-tenant inventory is what needs the admin role. (Running `pg_dump`
   *directly* is a different case: it is refused outright, see above.)
 
@@ -71,6 +101,12 @@ the last backup and restore test, and says when every copy is on the data disk:
 
 ```bash
 olivares dr status
+```
+
+`olivares dr status` talks to the running engine, so it uses your saved sign-in (or `--server` / `OLIVARES_SERVER_URL` in scripts). On the server, sign in once with `olivares login` (see [The CLI on the server](/how-to/install-from-packages/#the-cli-on-the-server)), or run it as the service account without signing in:
+
+```bash
+sudo -u olivares olivares dr status
 ```
 
 Those copies and their key share a disk with the data, so a disk failure loses
@@ -100,7 +136,7 @@ Mirror bundles **offsite** and keep the KEK **separate from the bundles**
 (3-2-1): a same-host backup is not disaster recovery, and a bundle traveling
 with its passphrase is not encrypted in any sense that matters.
 
-## Drill — before you need it
+## Drill: before you need it
 
 `dr verify` checks a bundle **without touching your data directory**.
 On SQLite it restores into a scratch directory and verifies ledger continuity,
@@ -110,36 +146,92 @@ roles there, restores the bundle into it, verifies the ledger and drops
 both. Run the check with:
 
 ```bash
-olivares dr verify --in /backups/olivares-dr-<ts>.drbundle \
+sudo olivares dr verify --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
   --passphrase-file <your-dr-passphrase-file>
 
-# Postgres: a maintenance DSN of a server where databases and roles may be created
-olivares dr verify --in /backups/olivares-pg-<ts>.drbundle \
+# Postgres: a superuser maintenance DSN of the server (the role olivares setup uses)
+sudo olivares dr verify --in /var/backups/olivares/olivares-pg-<ts>.drbundle \
   --passphrase-file <your-dr-passphrase-file> \
   --scratch-dsn file:/run/secrets/scratch.dsn
 ```
+
+The DSN is a superuser's: an estate `olivares setup` provisioned carries the
+tenant inventory, and restoring it is a superuser step, as `dr restore
+--superuser-dsn` takes on a real target.
 
 The DSN is a `file:` or `env:` reference, never an inline credential. Without
 `--scratch-dsn` a Postgres bundle is checked for its digest and that its keys
 decrypt, and the output says the ledger was not restored.
 
 `dr inspect --in <bundle>` prints the manifest (no KEK needed, no secrets
-shown) — what engine, which tenants, which chain tips. Run the drill on the
+shown): what engine, which tenants, which chain tips. Run the drill on the
 same cadence as the backup; an unverified backup is a hope, not a control.
 
 ## Restore
 
+Install the same release on the machine first, from the package or as
+Olivares AI Server. The package starts the service as soon as it is installed,
+so the machine already holds a new, empty server: the restore replaces it. That
+takes `--force` and a declaration of who restores and why (`--operator` and
+`--reason`), which is recorded in the restored ledger. The engine must not run
+while its files are replaced: stop it, restore, then start it. A restore
+refuses while an engine answers for the data directory, and changes nothing.
+
+**SQLite:**
+
 ```bash
-olivares dr restore --in /backups/olivares-dr-<ts>.drbundle \
+sudo systemctl stop olivares
+sudo olivares dr restore --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
   --data-dir /var/lib/olivares --engine sqlite \
-  --passphrase-file <your-dr-passphrase-file>
+  --passphrase-file <your-dr-passphrase-file> \
+  --force --operator "<your name>" --reason "<why>"
+sudo systemctl start olivares
 ```
 
+**PostgreSQL:** first run `sudo olivares setup` with the postgres-prod profile,
+as on the first machine, so this machine has its database, its roles and their
+connection files. Then the same, with those connections and a database
+superuser's:
+
+```bash
+sudo systemctl stop olivares
+sudo olivares dr restore --in /var/backups/olivares/olivares-pg-<ts>.drbundle \
+  --data-dir /var/lib/olivares --engine postgres \
+  --dsn file:/etc/olivares/secrets/app.dsn \
+  --owner-dsn file:/etc/olivares/secrets/owner.dsn \
+  --admin-dsn file:/etc/olivares/secrets/admin.dsn \
+  --superuser-dsn file:<dba-dsn-file> \
+  --passphrase-file <your-dr-passphrase-file> \
+  --force --operator "<your name>" --reason "<why>"
+sudo systemctl start olivares
+```
+
+`--superuser-dsn` names a file, readable only by root, that holds a PostgreSQL
+superuser connection to the Olivares AI database itself: the superuser connection
+setup asked for, with `/olivares` at the end instead of `/postgres`. The restore
+uses it only to reinstate the tenant inventory setup installed, which the
+Olivares AI roles cannot recreate; delete the file once the restore is verified.
+On a single-role database, leave out `--owner-dsn`.
+
+On PostgreSQL 18, set `max_locks_per_transaction = 256` in the server's
+`postgresql.conf` and restart PostgreSQL before the restore: replacing the new
+server's estate drops and recreates every table in one transaction, and the
+default lock table is too small for that on 18 (15, 16 and 17 need no change).
+Without it the restore fails whole, changes nothing and names the setting.
+
+The restore runs as root, because the bundle and its passphrase are root's. The
+service runs as its own account, `olivares`, which owns the data directory: every
+file the restore writes there is given to that account, with the mode the engine
+gives it, so the service starts on the restored files with nothing more to do.
+What root owned there before keeps its owner.
+
 The restore sequence is deliberate: signing keys first (fail-closed on
-overwrite — `--force` is the explicit override), then the store snapshot,
+overwrite: `--force` is the explicit override), then the store snapshot,
 then it **boots the restored store and proves ledger continuity**, exiting
-non-zero if the chain is not safe. After any restore, re-verify against your
-**off-box** checkpoint pin — a restored older snapshot can pass a naive walk
+non-zero if the chain is not safe. With `--force` the previous store and keys
+stay beside the restored ones as `*.pre-restore-*`; remove them once you are
+satisfied. After any restore, re-verify against your
+**off-box** checkpoint pin: a restored older snapshot can pass a naive walk
 yet fail the off-box comparison
 ([troubleshooting § ledger](/how-to/troubleshooting/#the-ledger-fails-verification)).
 
@@ -151,12 +243,72 @@ it touches anything it saves a `pg_dump` of the database (through `--admin-dsn`,
 which is required here) beside the previous signing keys, which stay as
 `*.pre-restore-*`; remove them once you are satisfied.
 
+## In a container
+
+A server started with `docker run` as the README shows keeps its data in the
+`olivares-data` volume and runs as the image's own user, uid 65532. Back it up
+and restore it with one-off containers of the same image on that volume, so
+every file is written as that user, and keep the passphrase and the bundles in
+host directories that user owns.
+
+Once, on the server:
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/olivares-dr /srv/olivares-backups
+sudo sh -c 'umask 077; openssl rand -base64 32 > /srv/olivares-dr/passphrase'
+sudo chown 65532:65532 /srv/olivares-dr/passphrase
+```
+
+Back up and verify, while the server keeps running:
+
+```bash
+img=$(docker inspect --format '{{.Image}}' olivares)
+docker run --rm -v olivares-data:/var/lib/olivares \
+  -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups \
+  --entrypoint olivares "$img" dr backup --data-dir /var/lib/olivares --engine sqlite \
+  --out /backups/olivares-dr.drbundle --passphrase-file /dr/passphrase
+docker run --rm -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro \
+  --entrypoint olivares "$img" dr verify --in /backups/olivares-dr.drbundle \
+  --passphrase-file /dr/passphrase
+```
+
+Copy `/srv/olivares-backups/olivares-dr.drbundle` off the server, and keep
+`/srv/olivares-dr/passphrase` apart from it.
+
+To restore on a second machine, start a server there as the README shows (a new,
+empty server on its own `olivares-data` volume). Copy the bundle and the
+passphrase to it, and put them where that server's user reads them:
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/olivares-dr /srv/olivares-backups
+sudo install -m 0600 -o 65532 -g 65532 olivares-dr.drbundle /srv/olivares-backups/
+sudo install -m 0600 -o 65532 -g 65532 passphrase /srv/olivares-dr/
+```
+
+Then stop the server, restore into its volume and start it again. The restore
+replaces the new, empty server, which takes `--force` and the declaration
+(`--operator`, `--reason`):
+
+```bash
+img=$(docker inspect --format '{{.Image}}' olivares)
+docker stop olivares
+docker run --rm -v olivares-data:/var/lib/olivares \
+  -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro \
+  --entrypoint olivares "$img" dr restore --in /backups/olivares-dr.drbundle \
+  --data-dir /var/lib/olivares --engine sqlite --passphrase-file /dr/passphrase \
+  --force --operator "<your name>" --reason "<why>"
+docker start olivares
+```
+
+The Compose stack has its own
+[backup profile](/tutorials/getting-started/docker-compose/#3-encrypted-dr-backups-the-backup-profile).
+
 ## The two keys that decide everything
 
 | Key | Rule |
 |---|---|
 | **The DR KEK** (passphrase or raw key) | without it every bundle is noise. Store it in a different system than the bundles; losing both at once is the failure mode |
-| **`audit-signing.key`** (in the data dir) | back it up off-box at provisioning — the engine only **warns** on first boot, there is no enforced escrow, and a lost key makes the ledger permanently unverifiable. Pin the public key off-box too (`GET /v1/audit/pubkey`) |
+| **`audit-signing.key`** (in the data dir) | back it up off-box at provisioning: the engine only **warns** on first boot, there is no enforced escrow, and a lost key makes the ledger permanently unverifiable. Pin the public key off-box too (`GET /v1/audit/pubkey`) |
 
 For KMS-based custody of the signing keys themselves (BYOK envelopes,
 rotation ceremonies, `olivares keys`), see the

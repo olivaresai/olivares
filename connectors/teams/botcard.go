@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // botcard.go renders the REGISTERED-BOT half of the Teams Adaptive Card: a Bot
@@ -121,29 +121,29 @@ func universalActionVersion(v string) string {
 // comparing numerically. A missing minor is treated as 0; an unparseable version
 // is below everything (false).
 func atLeastVersion(v string, major, minor int) bool {
-	maj, min, ok := parseVersion(v)
+	maj, minimum, ok := parseVersion(v)
 	if !ok {
 		return false
 	}
 	if maj != major {
 		return maj > major
 	}
-	return min >= minor
+	return minimum >= minor
 }
 
 // parseVersion parses a "major" or "major.minor" version into integers.
-func parseVersion(v string) (maj, min int, ok bool) {
+func parseVersion(v string) (maj, minimum int, ok bool) {
 	parts := strings.SplitN(strings.TrimSpace(v), ".", 2)
 	maj, err := strconv.Atoi(strings.TrimSpace(parts[0]))
 	if err != nil {
 		return 0, 0, false
 	}
 	if len(parts) == 2 {
-		if min, err = strconv.Atoi(strings.TrimSpace(parts[1])); err != nil {
+		if minimum, err = strconv.Atoi(strings.TrimSpace(parts[1])); err != nil {
 			return 0, 0, false
 		}
 	}
-	return maj, min, true
+	return maj, minimum, true
 }
 
 // executeActions maps the notification's generic actions onto Action.Execute

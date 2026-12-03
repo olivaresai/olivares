@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -152,7 +152,13 @@ self_test() {
 
 self_test
 
-python3 scripts/check-migration-hashes.py
+case "${1:-}" in
+  '') python3 scripts/check-migration-hashes.py ;;
+  --first-install)
+    echo 'First-install migration replay: TestNewInstallationHidesPreviewsAndAnUpgradeKeepsThem (SQLite and PostgreSQL, functional battery).'
+    ;;
+  *) echo 'expected no argument or --first-install' >&2; exit 2 ;;
+esac
 
 echo "==> scanning SQL migrations for expand-contract online-safety"
 # Migration files follow NNNN_<phase>_name.sql. Scan the whole tree (engines embed

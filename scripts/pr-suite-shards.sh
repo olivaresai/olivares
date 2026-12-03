@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -51,6 +51,10 @@
 # second time. OLIVARES_SHARD_JSON=1 makes `run` pass -json to every `go test` and send its
 # own progress to stderr, so its stdout is exactly the event stream a scheduled report reads.
 set -uo pipefail
+# Every test is built with the test-only tag olivares_testabi, which no release build sets: with it a test
+# may cap the Landlock ABI (OLIVARES_TEST_LANDLOCK_ABI), so the paths of ABI 1 and 2 run on the runner's
+# newer kernel instead of skipping (and CI's skip policy refuses that skip).
+TAG_ARGS=(-tags olivares_testabi)
 
 SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="${OLIVARES_ROOT:-$SCRIPT_ROOT}"
@@ -469,11 +473,17 @@ except ValueError as exc:
 }
 
 UNIVERSE_FILE=""
+# The engine folder of the egress proofs (set by `run`). bash keeps ONE EXIT handler: a second `trap` anywhere in this
+# script replaces this one, so everything the run creates is removed here.
+ENGINE_DIR=""
 cleanup() {
+  rm -rf -- "${raw:-}"
   [ -n "$UNIVERSE_FILE" ] && rm -f "$UNIVERSE_FILE"
   [ -n "$GOLIST_ERR" ] && rm -f "$GOLIST_ERR"
+  [ -n "$ENGINE_DIR" ] && rm -rf -- "$ENGINE_DIR"
   return 0
 }
+raw=   # local to the function that makes it; the trap can run here, after it returned: then raw is this script's, empty
 trap cleanup EXIT
 
 need_universe() {
@@ -483,6 +493,68 @@ need_universe() {
   universe > "$UNIVERSE_FILE" || exit $?
   [ -s "$UNIVERSE_FILE" ] ||
     cannot "the package universe came back empty — refusing to shard nothing"
+}
+
+# ⛔ A NAME GROUP RUNS FROM A TEST BINARY BUILT ONCE. Every root shard used to compile and link the
+# same cmd/olivares test binary (about 270 s before the first test, a peak above 6 GiB). `build-tests <dir>` builds each package
+# that has name groups once (`go test -c`) and writes MANIFEST (package, file, directory); a shard that finds
+# OLIVARES_SHARD_TEST_BINARIES runs its group from the binary, in the package's directory as `go test` does, with the same
+# clock and expression, through test2json so the stream is the one the skip reader already reads. Without the variable,
+# without JSON (the plain log needs go test's own `ok` lines), or for a package the manifest does not name, it is
+# `go test` as before; a manifest that names a binary that is not there refuses the shard.
+run_group() { # <package> <-run expression> <clock>
+  local pkg="$1" re="$2" clock="$3" row="" file dir status
+  if [ -n "${OLIVARES_SHARD_TEST_BINARIES:-}" ] && [ "${#JSON_ARGS[@]}" -gt 0 ] && [ -f "$OLIVARES_SHARD_TEST_BINARIES/MANIFEST" ]; then
+    row="$(awk -F'\t' -v p="$pkg" '$1 == p { print; exit }' "$OLIVARES_SHARD_TEST_BINARIES/MANIFEST")"
+  fi
+  if [ -z "$row" ]; then
+    bash scripts/with-pg-env.sh go test -count=1 "${JSON_ARGS[@]}" "${TAG_ARGS[@]}" -timeout "$clock" -run "$re" "$pkg"
+    return $?
+  fi
+  IFS=$'\t' read -r _ file dir <<< "$row"
+  [ -x "$OLIVARES_SHARD_TEST_BINARIES/$file" ] ||
+    cannot "the manifest of $OLIVARES_SHARD_TEST_BINARIES names $file for $pkg and it is not an executable there"
+  say "pr-suite-shards: running $pkg from $file (built once, not compiled by this shard)"
+  (
+    cd "$ROOT/$dir" || exit 2
+    bash "$ROOT/scripts/with-pg-env.sh" "$OLIVARES_SHARD_TEST_BINARIES/$file" -test.count=1 "-test.timeout=$clock" "-test.run=$re" \
+      -test.v=test2json -test.paniconexit0 2>&1
+  ) | go tool test2json -p "$pkg"
+  # Both sides of the pipe, read at once: a converter that dies after the binary passed leaves the skip reader a
+  # missing or cut stream, and earlier groups' results would hide it. The binary's own failure keeps its status.
+  local -a statuses=("${PIPESTATUS[@]}")
+  status="${statuses[0]}"
+  [ "$status" -eq 0 ] || return "$status"
+  return "${statuses[1]}"
+}
+
+build_test_binaries() { # <dir> [pkg ...]
+  local dir="$1"; shift
+  local all_pkgs pkg file pkgdir
+  all_pkgs="$(partitioned_packages)"
+  local -a targets=()
+  if [ "$#" -gt 0 ]; then
+    for pkg in "$@"; do
+      if ! grep -Fxq "$pkg" <<<"$all_pkgs"; then
+        cannot "$pkg is not a partitioned package in ${SPEC:-the shard spec}"
+      fi
+      targets+=("$pkg")
+    done
+  else
+    while read -r pkg; do
+      [ -n "$pkg" ] || continue
+      targets+=("$pkg")
+    done <<< "$all_pkgs"
+  fi
+  mkdir -p "$dir" || cannot "cannot create $dir"
+  : > "$dir/MANIFEST.partial"
+  for pkg in "${targets[@]}"; do
+    file="$(printf '%s' "$pkg" | tr '/' '_').test"
+    go test -c "${TAG_ARGS[@]}" -o "$dir/$file" "$pkg" || { rm -f "$dir/MANIFEST.partial"; cannot "go test -c failed for $pkg: no binary, no manifest row"; }
+    pkgdir="$(go list -f '{{.Dir}}' "$pkg")" || cannot "cannot find the directory of $pkg"
+    printf '%s\t%s\t%s\n' "$pkg" "$file" "${pkgdir#"$ROOT"/}" >> "$dir/MANIFEST.partial"
+  done
+  mv "$dir/MANIFEST.partial" "$dir/MANIFEST"
 }
 
 case "${1:-}" in
@@ -545,6 +617,13 @@ case "${1:-}" in
     partitioned_packages
     ;;
 
+  build-tests)
+    # The test binaries of the packages that are split by test name, built once for the shards of a run.
+    D="${2:-}"; [ -n "$D" ] || cannot "usage: $0 build-tests <dir> [package ...]"
+    shift 2
+    build_test_binaries "$D" "$@"
+    ;;
+
   tests)
     P="${2:-}"; [ -n "$P" ] || cannot "usage: $0 tests <package>"
     package_tests "$P"
@@ -587,6 +666,10 @@ case "${1:-}" in
     S="${2:-${OLIVARES_TEST_SHARD:-}}"
     [ -n "$S" ] || cannot "no shard given: pass one as an argument or set OLIVARES_TEST_SHARD"
     known_shard "$S" || fail "unknown shard: $S (declared: $(shard_names | paste -sd, -))"
+    # ⛔ A RUNNER THAT LOST LANDLOCK MUST TURN THE SHARD RED. The confinement tests skip when the host cannot
+    # confine, and a skip is a pass: with this set (confine.RequireLandlock) the same tests fail instead.
+    export OLIVARES_TEST_REQUIRE_CONFINEMENT=1
+    export OLIVARES_TEST_EGRESS_ENFORCE="${OLIVARES_TEST_EGRESS_ENFORCE:-1}"
     # ⛔ A DISK THAT IS DYING REPORTS AS FAILING TESTS — the worst red there is, because the
     # failing lines name tests and never the disk, and the failure goes to a code lane.
     # Measured on main run 40185355549 (2026-10-25): seven cmd/olivares tests red across
@@ -633,6 +716,17 @@ case "${1:-}" in
     [ "${#JSON_ARGS[@]}" -eq 0 ] || LEG_OUT=2
     need_universe
     PKGS="$(assign "$S" "$UNIVERSE_FILE" | cut -f2)" || exit 1
+    # ⛔ THE SESSION-ISOLATION PROOFS RUN THE PRODUCT BINARY, AND NOTHING USED TO BUILD IT. TestArtifactBoundSessionNetwork,
+    # TestArtifactBoundSessionForwardsOnlyItsKey and TestArtifactPrivilegedLoopbackStartsOrNamesCause (modules/sessions/egress)
+    # skip unless OLIVARES_TEST_ENGINE_BIN names the engine, and ci/test-skips.json no longer allows that skip. The shard that
+    # runs the package builds the engine here, before its first go test, through the script main-suite's go-changed leg calls
+    # too; a failed build refuses the shard, and a skip of those tests is refused by scripts/ci-test-skips.py.
+    ENGINE_DIR="$(mktemp -d)" || cannot "no scratch directory for the engine binary of the egress proofs"
+    ENGINE_BIN="$(printf '%s\n' "$PKGS" | bash "$SCRIPT_ROOT/scripts/ci-engine-binary.sh" "$ENGINE_DIR")" ||
+      cannot "the engine binary that modules/sessions/egress's isolation proofs run did not build"
+    if [ -n "$ENGINE_BIN" ]; then
+      export OLIVARES_TEST_ENGINE_BIN="$ENGINE_BIN"
+    fi
     TO="$(printf '%s\n' "$RECORDS" | sed -n 's/^NUM go-timeout-minutes //p')"
     STEPC="$(printf '%s\n' "$RECORDS" | sed -n 's/^NUM step-ceiling-minutes //p')"
     # ⛔ THE BATTERIES' CLOCKS ARE A MULTIPLE OF THE DECLARED ONES, NEVER A SECOND SET. The
@@ -703,7 +797,7 @@ case "${1:-}" in
       # the very shape `fail-fast: false` exists to avoid one level up, where a red shard
       # must not cancel its siblings. The author of the change needs the whole shard's
       # report at that moment, not the first thing that broke.
-      bash scripts/with-pg-env.sh go test -count=1 "${JSON_ARGS[@]}" -timeout "${CLOCK}" "${PKG_ARGS[@]}" || rc=1
+      bash scripts/with-pg-env.sh go test -count=1 "${JSON_ARGS[@]}" "${TAG_ARGS[@]}" -timeout "${CLOCK}" "${PKG_ARGS[@]}" || rc=1
     fi
     # ⛔ ONE `go test` PER GROUP, AFTER the whole packages and never beside them. `-run` is an
     # option of the COMMAND and not of a package, so a group cannot share an invocation with
@@ -741,7 +835,7 @@ case "${1:-}" in
       RE_BYTES="$(printf '%s' "$RE" | wc -c)"
       CLOCK="$(clock)"
       say "pr-suite-shards: shard ${S} — group ${GNAME} of ${GPKG}: ${GSEL} of ${GTOTAL} test(s), go test -timeout ${CLOCK} -run (${RE_BYTES} bytes)"
-      bash scripts/with-pg-env.sh go test -count=1 "${JSON_ARGS[@]}" -timeout "${CLOCK}" -run "$RE" "$GPKG" || rc=1
+      run_group "$GPKG" "$RE" "$CLOCK" || rc=1
     done
     for leg in "${LEGS[@]}"; do
       [ -n "$leg" ] || continue
@@ -754,6 +848,6 @@ case "${1:-}" in
     ;;
 
   *)
-    cannot "usage: $0 {shards|matrix|partition <package>|packages <shard>|groups <shard>|partitioned|tests <package>|run-expr <package> <group>|legs <shard>|number <key>|run <shard>}"
+    cannot "usage: $0 {shards|matrix|partition <package>|packages <shard>|groups <shard>|partitioned|build-tests <dir>|tests <package>|run-expr <package> <group>|legs <shard>|number <key>|run <shard>}"
     ;;
 esac

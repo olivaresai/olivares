@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -109,7 +109,7 @@ func (c *pitrCluster) run(tool string, args ...string) {
 	}
 }
 
-// startCluster initialises a cluster in dir with the server's own defaults for
+// startCluster initializes a cluster in dir with the server's own defaults for
 // connections and locks, listening on loopback only. extra is appended to
 // postgresql.conf.
 //
@@ -186,6 +186,16 @@ func (c *pitrCluster) start() {
 func (c *pitrCluster) stop() {
 	c.t.Helper()
 	c.run("pg_ctl", "-D", c.data, "-m", "fast", "-w", "-t", "120", "stop")
+}
+
+// restartWith appends settings to the cluster's configuration and restarts it, so
+// settings read only at server start (max_locks_per_transaction) take effect. The last
+// line of postgresql.conf wins, so they override what startCluster wrote.
+func (c *pitrCluster) restartWith(settings string) {
+	c.t.Helper()
+	appendFileOrFatal(c.t, filepath.Join(c.data, "postgresql.conf"), "\n"+settings+"\n")
+	c.stop()
+	c.start()
 }
 
 func (c *pitrCluster) host() string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(c.port)) }
@@ -318,7 +328,7 @@ func TestDRPostgresPITRRestoresToAnInstantBetweenTwoAuditEvents(t *testing.T) {
 
 			// Ship the last segment, then lose the primary.
 			lastWAL := primary.scalar(`SELECT pg_walfile_name(pg_switch_wal())`)
-			deadline := time.Now().Add(60 * time.Second)
+			deadline := time.Now().Add(testHangBound)
 			for primary.scalar(`SELECT coalesce(last_archived_wal, '') FROM pg_stat_archiver`) < lastWAL {
 				if time.Now().After(deadline) {
 					t.Fatalf("the archiver did not ship %s within a minute", lastWAL)

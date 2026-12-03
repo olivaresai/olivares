@@ -1,13 +1,13 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Self-hostable status / uptime page for the Olivares control plane (REL-2).
+# Self-hostable status / uptime page for the Olivares AI server (REL-2).
 # Gatus (https://github.com/TwiN/gatus, MIT) is a single static binary that probes
 # endpoints, computes real uptime (1h/24h/7d/30d) + response-time history, serves a
 # public status page, and pushes alerts. It probes from OUTSIDE the engine, which
 # is the honest availability signal: a down engine cannot report its own downtime
 # (docs/17 §1.1), so the status page — not a self-scrape — is the authoritative
-# uptime source. Replace CONTROL_PLANE_HOST and pin the probe CA before exposing.
+# uptime source. Replace SERVER_HOST and pin the probe CA before exposing.
 #
 # Run: gatus --config status-page.gatus.yaml   (or the ghcr.io/twin/gatus image)
 
@@ -16,16 +16,16 @@ storage:
   path: /data/gatus.db        # persist uptime history across restarts
 
 ui:
-  title: "Olivares Control Plane — Status"
-  header: "Olivares.AI control-plane availability"
+  title: "Olivares AI status"
+  header: "Olivares AI server availability"
 
 endpoints:
   # Readiness is the authoritative availability SLI: 200 = serving, 503 = store
   # down / draining (core/api/metrics.go handleReadyz). Uptime % here is the
   # number the 99.5%/99.9% SLO (docs/17 §2) is measured against.
   - name: readiness
-    group: control-plane
-    url: "https://CONTROL_PLANE_HOST:8443/readyz"
+    group: server
+    url: "https://SERVER_HOST:8443/readyz"
     interval: 30s
     client:
       insecure: true          # self-signed probe cert by default; set false + pin the CA in prod
@@ -37,14 +37,14 @@ endpoints:
     alerts:
       - type: pagerduty       # or slack/email/teams/webhook — wire to your incident channel
         send-on-resolved: true
-        description: "Olivares control-plane readiness failing (availability SLO at risk)"
+        description: "Olivares AI readiness failing (availability SLO at risk)"
 
   # Liveness proves the process is up even when a dependency is down — it must NEVER
   # depend on backends (core/api/metrics.go handleLivez). If livez is green but
   # readyz is red, the engine is up with a wedged store: failover runbook, store branch.
   - name: liveness
-    group: control-plane
-    url: "https://CONTROL_PLANE_HOST:8443/livez"
+    group: server
+    url: "https://SERVER_HOST:8443/livez"
     interval: 30s
     client:
       insecure: true
@@ -64,8 +64,8 @@ endpoints:
   # would alert on every fresh deployment. The engine names what is unprovisioned
   # in `components[]`; only a real fault (degraded/outage) is an alert.
   - name: status-page
-    group: control-plane
-    url: "https://CONTROL_PLANE_HOST:8443/status"
+    group: server
+    url: "https://SERVER_HOST:8443/status"
     interval: 30s
     client:
       insecure: true
@@ -75,8 +75,8 @@ endpoints:
     alerts:
       - type: slack
         send-on-resolved: true
-        description: "Olivares control-plane /status reports non-operational state"
+        description: "Olivares AI /status reports non-operational state"
 
-# Public-facing component map for the status page. The control plane is a single
+# Public-facing component map for the status page. The server is a single
 # writer today (no partial/degraded availability with one replica, docs/17 §2.1):
 # readiness red == full outage. With HA this becomes a per-replica view.

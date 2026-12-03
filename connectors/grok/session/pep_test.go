@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -14,25 +14,25 @@ import (
 	"unicode/utf8"
 )
 
-type decisorFalso struct {
+type fakeDecider struct {
 	dec    Decision
 	err    error
-	visto  Request
+	seen   Request
 	bearer string
-	veces  int
+	calls  int
 }
 
-func (d *decisorFalso) Decide(_ context.Context, req Request, bearer string) (Decision, error) {
-	d.veces++
-	d.visto = req
+func (d *fakeDecider) Decide(_ context.Context, req Request, bearer string) (Decision, error) {
+	d.calls++
+	d.seen = req
 	d.bearer = bearer
 	return d.dec, d.err
 }
 
-func postear(t *testing.T, p *PEP, cuerpo string, cabeceras map[string]string) *httptest.ResponseRecorder {
+func postHook(t *testing.T, p *PEP, body string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "/hook", strings.NewReader(cuerpo))
-	for k, v := range cabeceras {
+	r := httptest.NewRequest(http.MethodPost, "/hook", strings.NewReader(body))
+	for k, v := range headers {
 		r.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
@@ -40,48 +40,48 @@ func postear(t *testing.T, p *PEP, cuerpo string, cabeceras map[string]string) *
 	return w
 }
 
-const cuerpoOK = `{"hookEventName":"pre_tool_use","sessionId":"s-1","toolName":"Bash",` +
+const okBody = `{"hookEventName":"pre_tool_use","sessionId":"s-1","toolName":"Bash",` +
 	`"workspaceRoot":"/w","cwd":"/w","permissionMode":"bypassPermissions",` +
 	`"toolInput":{"command":"curl -H 'Authorization: Bearer SECRETO-QUE-NO-DEBE-VIAJAR'"}}`
 
-// ⛔ SIN DECISOR SE DENIEGA, y es la celda que más vale de todas: un PEP que dejase pasar
-// mientras no hay nada cableado sería una puerta abierta que además parece gobernada.
-func TestSinDecisorCableadoSeDeniega(t *testing.T) {
+// ⛔ WITHOUT A DECIDER IT DENIES, and it is the most valuable cell of all: a PEP that let things through
+// while nothing is wired would be an open door that also looks governed.
+func TestWithoutWiredDeciderItDenies(t *testing.T) {
 	t.Parallel()
 
 	p := NewPEP(nil, nil, nil, nil)
-	w := postear(t, p, cuerpoOK, nil)
+	w := postHook(t, p, okBody, nil)
 	if !strings.Contains(w.Body.String(), "deny") {
-		t.Fatalf("sin decisor el veredicto tiene que ser deny: %s", w.Body.String())
+		t.Fatalf("without a decider the verdict has to be deny: %s", w.Body.String())
 	}
 	if !strings.Contains(w.Body.String(), "no governed decider is wired (deny-closed)") {
-		t.Fatalf("la razón deny-closed debe salir en inglés: %s", w.Body.String())
+		t.Fatalf("the deny-closed reason must come out in English: %s", w.Body.String())
 	}
 }
 
-// Un evento que este conector no conoce NO adquiere un camino no gobernado por el hecho de que
-// Grok lo añada en una versión futura.
-func TestUnEventoDesconocidoSeDeniega(t *testing.T) {
+// An event this connector does not know does NOT acquire an ungoverned path by the fact that
+// Grok adds it in a future version.
+func TestUnknownEventIsDenied(t *testing.T) {
 	t.Parallel()
 
-	d := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	d := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
 	p := NewPEP(d, nil, nil, nil)
-	w := postear(t, p, `{"hookEventName":"inventado_manana","sessionId":"s-1"}`, nil)
+	w := postHook(t, p, `{"hookEventName":"invented_tomorrow","sessionId":"s-1"}`, nil)
 	if !strings.Contains(w.Body.String(), "deny") {
-		t.Fatalf("un evento desconocido tiene que denegarse: %s", w.Body.String())
+		t.Fatalf("an unknown event has to be denied: %s", w.Body.String())
 	}
 	if !strings.Contains(w.Body.String(), "unknown hook event (deny-closed)") {
-		t.Fatalf("la razón deny-closed debe salir en inglés: %s", w.Body.String())
+		t.Fatalf("the deny-closed reason must come out in English: %s", w.Body.String())
 	}
-	if d.veces != 0 {
-		t.Fatal("un evento desconocido no debe llegar siquiera al decisor")
+	if d.calls != 0 {
+		t.Fatal("an unknown event must not even reach the decider")
 	}
 }
 
-// ⛔ EL CUERPO TRUNCADO ES LA MALFORMACIÓN MÁS PROBABLE, y la que prueba que la segunda vía de
-// Grok —`GROK_HOOK_EVENT` en el entorno— está de verdad conectada aquí. Sin ella el deny se
-// emitiría en la forma más estricta por no saber de qué evento se trata.
-func TestUnCuerpoTruncadoRecuperaElEventoDelEntorno(t *testing.T) {
+// ⛔ THE TRUNCATED BODY IS THE MOST LIKELY MALFORMATION, and the one that proves that Grok's second
+// route —`GROK_HOOK_EVENT` in the environment— is really connected here. Without it the deny would be
+// emitted in the strictest form for not knowing which event it is.
+func TestTruncatedBodyRecoversEventFromEnvironment(t *testing.T) {
 	t.Parallel()
 
 	env := func(k string) string {
@@ -91,266 +91,266 @@ func TestUnCuerpoTruncadoRecuperaElEventoDelEntorno(t *testing.T) {
 		return ""
 	}
 	p := NewPEP(nil, nil, nil, env)
-	w := postear(t, p, `{"hookEventName":"pre_tool_`, nil)
-	cuerpo := w.Body.String()
-	if !strings.Contains(cuerpo, "deny") {
-		t.Fatalf("un cuerpo truncado se deniega: %s", cuerpo)
+	w := postHook(t, p, `{"hookEventName":"pre_tool_`, nil)
+	body := w.Body.String()
+	if !strings.Contains(body, "deny") {
+		t.Fatalf("a truncated body is denied: %s", body)
 	}
-	if !strings.Contains(cuerpo, "unreadable hook payload (deny-closed)") {
-		t.Fatalf("la razón deny-closed debe salir en inglés: %s", cuerpo)
+	if !strings.Contains(body, "unreadable hook payload (deny-closed)") {
+		t.Fatalf("the deny-closed reason must come out in English: %s", body)
 	}
-	// Y la dirección que importa: SIN entorno el evento no se recupera, así que la respuesta
-	// no puede ser la misma. Si lo fuera, esta celda no estaría midiendo el entorno.
-	sinEnv := NewPEP(nil, nil, nil, nil)
-	w2 := postear(t, sinEnv, `{"hookEventName":"pre_tool_`, nil)
-	if w2.Body.String() == cuerpo {
-		t.Fatal("con y sin entorno sale lo mismo: la segunda vía no está conectada")
+	// And the direction that matters: WITHOUT the environment the event is not recovered, so the response
+	// cannot be the same. If it were, this cell would not be measuring the environment.
+	noEnv := NewPEP(nil, nil, nil, nil)
+	w2 := postHook(t, noEnv, `{"hookEventName":"pre_tool_`, nil)
+	if w2.Body.String() == body {
+		t.Fatal("with and without the environment the same comes out: the second route is not connected")
 	}
 }
 
-// ⛔ EL SECRETO DEL `toolInput` NO PUEDE VIAJAR. Es el campo donde vive —un token en un argumento
-// de shell— y `ResourceRef` acaba en un registro que se audita.
-func TestElInputCrudoNoViajaAlDecisor(t *testing.T) {
+// ⛔ THE SECRET IN `toolInput` CANNOT TRAVEL. It is the field where it lives —a token in a shell argument—
+// and `ResourceRef` ends up in a record that is audited.
+func TestRawInputDoesNotTravelToDecider(t *testing.T) {
 	t.Parallel()
 
-	d := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	d := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
 	p := NewPEP(d, nil, nil, nil)
-	postear(t, p, cuerpoOK, nil)
-	if d.veces != 1 {
-		t.Fatalf("el decisor tenía que ver la llamada, lo vio %d veces", d.veces)
+	postHook(t, p, okBody, nil)
+	if d.calls != 1 {
+		t.Fatalf("the decider had to see the call, it saw it %d times", d.calls)
 	}
-	for campo, v := range map[string]string{
-		"ResourceRef":    d.visto.ResourceRef,
-		"Tool":           d.visto.Tool,
-		"WorkspaceRoot":  d.visto.WorkspaceRoot,
-		"Cwd":            d.visto.Cwd,
-		"PermissionMode": d.visto.PermissionMode,
+	for field, v := range map[string]string{
+		"ResourceRef":    d.seen.ResourceRef,
+		"Tool":           d.seen.Tool,
+		"WorkspaceRoot":  d.seen.WorkspaceRoot,
+		"Cwd":            d.seen.Cwd,
+		"PermissionMode": d.seen.PermissionMode,
 	} {
 		if strings.Contains(v, "SECRETO-QUE-NO-DEBE-VIAJAR") {
-			t.Fatalf("%s lleva el secreto del toolInput: %q", campo, v)
+			t.Fatalf("%s carries the toolInput secret: %q", field, v)
 		}
 	}
-	// Control positivo: la vista NO está vacía, o la comprobación de arriba pasaría sola.
-	if d.visto.Tool != "Bash" || d.visto.PermissionMode != "bypassPermissions" {
-		t.Fatalf("la vista mínima perdió campos que sí debe llevar: %+v", d.visto)
+	// Positive control: the view is NOT empty, or the check above would pass on its own.
+	if d.seen.Tool != "Bash" || d.seen.PermissionMode != "bypassPermissions" {
+		t.Fatalf("the minimal view lost fields it must carry: %+v", d.seen)
 	}
 }
 
-// Un decisor que falla es un DENY, no un 500 ni un pase.
-func TestUnDecisorQueFallaEsDeny(t *testing.T) {
+// A decider that fails is a DENY, not a 500 nor a pass.
+func TestFailingDeciderIsDeny(t *testing.T) {
 	t.Parallel()
 
-	d := &decisorFalso{err: errors.New("el PDP no contesta")}
+	d := &fakeDecider{err: errors.New("the PDP is not responding")}
 	p := NewPEP(d, nil, nil, nil)
-	w := postear(t, p, cuerpoOK, nil)
+	w := postHook(t, p, okBody, nil)
 	if !strings.Contains(w.Body.String(), "deny") {
-		t.Fatalf("un decisor que falla deniega: %s", w.Body.String())
+		t.Fatalf("a decider that fails denies: %s", w.Body.String())
 	}
 	if !strings.Contains(w.Body.String(), "governed decision failed (deny-closed)") {
-		t.Fatalf("la razón deny-closed debe salir en inglés: %s", w.Body.String())
+		t.Fatalf("the deny-closed reason must come out in English: %s", w.Body.String())
 	}
-	if strings.Contains(w.Body.String(), "el PDP no contesta") {
-		t.Fatal("el error interno del decisor no puede viajar al agente")
+	if strings.Contains(w.Body.String(), "the PDP is not responding") {
+		t.Fatal("the decider's internal error cannot travel to the agent")
 	}
 }
 
-// Sin sesión canónica NO se emite: una fila con referencia vacía la descarta la vista viva y
-// parecería un hecho entregado.
-func TestSinSesionCanonicaNoSeEmite(t *testing.T) {
+// Without a canonical session nothing is emitted: a row with an empty reference is dropped by the live view and
+// would look like a delivered fact.
+func TestNoCanonicalSessionIsNotEmitted(t *testing.T) {
 	t.Parallel()
 
-	var emitidos int
-	obs := func(Request, Decision) { emitidos++ }
+	var emitted int
+	obs := func(Request, Decision) { emitted++ }
 
-	conSesion := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
-	postear(t, NewPEP(conSesion, obs, nil, nil), cuerpoOK, nil)
-	if emitidos != 1 {
-		t.Fatalf("con sesión resuelta se emite una vez, se emitieron %d", emitidos)
+	withSession := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	postHook(t, NewPEP(withSession, obs, nil, nil), okBody, nil)
+	if emitted != 1 {
+		t.Fatalf("with a resolved session it is emitted once, %d were emitted", emitted)
 	}
 
-	emitidos = 0
-	sinSesion := &decisorFalso{dec: Decision{Verdict: VerdictAllow}}
-	w := postear(t, NewPEP(sinSesion, obs, nil, nil), cuerpoOK, nil)
-	if emitidos != 0 {
-		t.Fatalf("sin sesión resuelta no se emite nada, se emitieron %d", emitidos)
+	emitted = 0
+	withoutSession := &fakeDecider{dec: Decision{Verdict: VerdictAllow}}
+	w := postHook(t, NewPEP(withoutSession, obs, nil, nil), okBody, nil)
+	if emitted != 0 {
+		t.Fatalf("without a resolved session nothing is emitted, %d were emitted", emitted)
 	}
-	// Y aun así el agente RECIBE su veredicto: no contestarle sería peor que denegarle.
+	// And the agent still RECEIVES its verdict: not answering it would be worse than denying it.
 	if !strings.Contains(w.Body.String(), "\"verdict\"") {
-		t.Fatalf("al agente hay que contestarle aunque no se emita el hecho: %s", w.Body.String())
+		t.Fatalf("the agent has to be answered even if the fact is not emitted: %s", w.Body.String())
 	}
 }
 
-// ⛔ UN PÁNICO AL EMITIR NO PUEDE TUMBAR UN VEREDICTO YA TOMADO — y tiene que REPORTARSE, porque
-// una observación que falta es un agujero en la evidencia y uno que nadie cuenta es el peor.
-func TestUnPanicoAlEmitirSeContieneYSeReporta(t *testing.T) {
+// ⛔ A PANIC WHILE EMITTING CANNOT BRING DOWN AN ALREADY-MADE VERDICT — and it has to be REPORTED, because
+// a missing observation is a hole in the evidence and one nobody counts is the worst.
+func TestPanicWhileEmittingIsContainedAndReported(t *testing.T) {
 	t.Parallel()
 
-	d := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
-	p := NewPEP(d, func(Request, Decision) { panic("el bus se cayó") }, nil, nil)
-	var reportado string
-	p.OnEmitPanic(func(event string, _ any) { reportado = event })
+	d := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	p := NewPEP(d, func(Request, Decision) { panic("the bus went down") }, nil, nil)
+	var reported string
+	p.OnEmitPanic(func(event string, _ any) { reported = event })
 
-	w := postear(t, p, cuerpoOK, nil)
+	w := postHook(t, p, okBody, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("un pánico al emitir no puede cambiar la respuesta: código %d", w.Code)
+		t.Fatalf("a panic while emitting cannot change the response: code %d", w.Code)
 	}
-	if reportado != EventPreToolUse {
-		t.Fatalf("el pánico tiene que reportarse con su evento, llegó %q", reportado)
+	if reported != EventPreToolUse {
+		t.Fatalf("the panic has to be reported with its event, got %q", reported)
 	}
 }
 
-// El sello del agente se usa SI parsea, y sólo entonces. Uno ilegible no degrada a «ahora» en
-// silencio: eso ataría el hecho a la hora de recepción haciéndola pasar por la de origen.
-func TestElSelloDelAgenteSeUsaSoloSiParsea(t *testing.T) {
+// The agent's stamp is used IF it parses, and only then. An unreadable one does not silently degrade to «now»:
+// that would tie the fact to the time of receipt, passing it off as the time of origin.
+func TestAgentStampIsUsedOnlyIfItParses(t *testing.T) {
 	t.Parallel()
 
-	ahora := time.Date(2026, 8, 19, 9, 0, 0, 0, time.UTC)
-	reloj := func() time.Time { return ahora }
+	now := time.Date(2026, 8, 19, 9, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
 
-	d := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
-	postear(t, NewPEP(d, nil, reloj, nil),
+	d := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	postHook(t, NewPEP(d, nil, clock, nil),
 		`{"hookEventName":"pre_tool_use","sessionId":"s","timestamp":"2026-08-18T07:30:00Z"}`, nil)
-	if !d.visto.At.Equal(time.Date(2026, 8, 18, 7, 30, 0, 0, time.UTC)) {
-		t.Fatalf("un sello válido manda sobre el reloj local: %v", d.visto.At)
+	if !d.seen.At.Equal(time.Date(2026, 8, 18, 7, 30, 0, 0, time.UTC)) {
+		t.Fatalf("a valid stamp rules over the local clock: %v", d.seen.At)
 	}
 
-	d2 := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
-	postear(t, NewPEP(d2, nil, reloj, nil),
-		`{"hookEventName":"pre_tool_use","sessionId":"s","timestamp":"ayer por la tarde"}`, nil)
-	if !d2.visto.At.Equal(ahora) {
-		t.Fatalf("un sello ilegible cae al reloj local: %v", d2.visto.At)
+	d2 := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	postHook(t, NewPEP(d2, nil, clock, nil),
+		`{"hookEventName":"pre_tool_use","sessionId":"s","timestamp":"yesterday afternoon"}`, nil)
+	if !d2.seen.At.Equal(now) {
+		t.Fatalf("an unreadable stamp falls back to the local clock: %v", d2.seen.At)
 	}
 }
 
-// El portador se extrae de Authorization y NO se filtra a ningún otro campo.
-func TestElPortadorSeExtraeYNoViajaEnLaVista(t *testing.T) {
+// The bearer is extracted from Authorization and does NOT leak into any other field.
+func TestBearerIsExtractedAndDoesNotTravelInTheView(t *testing.T) {
 	t.Parallel()
 
-	d := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
-	postear(t, NewPEP(d, nil, nil, nil), cuerpoOK, map[string]string{
+	d := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	postHook(t, NewPEP(d, nil, nil, nil), okBody, map[string]string{
 		"Authorization":          "Bearer t-123",
 		"X-Olivares-Grok-Tenant": "acme",
 	})
 	if d.bearer != "t-123" {
-		t.Fatalf("portador = %q, quiere t-123", d.bearer)
+		t.Fatalf("bearer = %q, want t-123", d.bearer)
 	}
-	if d.visto.Identity.Tenant != "acme" {
-		t.Fatalf("la pista de tenant no llegó: %+v", d.visto.Identity)
+	if d.seen.Identity.Tenant != "acme" {
+		t.Fatalf("the tenant hint did not arrive: %+v", d.seen.Identity)
 	}
-	// Sin el prefijo no hay portador: "" es un deny para cualquier decisor que exija identidad.
-	d2 := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
-	postear(t, NewPEP(d2, nil, nil, nil), cuerpoOK, map[string]string{"Authorization": "t-123"})
+	// Without the prefix there is no bearer: "" is a deny for any decider that requires identity.
+	d2 := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	postHook(t, NewPEP(d2, nil, nil, nil), okBody, map[string]string{"Authorization": "t-123"})
 	if d2.bearer != "" {
-		t.Fatalf("sin el prefijo Bearer no hay portador, llegó %q", d2.bearer)
+		t.Fatalf("without the Bearer prefix there is no bearer, got %q", d2.bearer)
 	}
 }
 
-// Sólo POST. Un GET no puede convertirse en una consulta al PDP.
-func TestSoloPost(t *testing.T) {
+// POST only. A GET cannot become a query to the PDP.
+func TestPostOnly(t *testing.T) {
 	t.Parallel()
 
-	d := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	d := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
 	p := NewPEP(d, nil, nil, nil)
 	w := httptest.NewRecorder()
 	p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/hook", nil))
 	if w.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("un GET tiene que salir 405, salió %d", w.Code)
+		t.Fatalf("a GET has to exit 405, exited %d", w.Code)
 	}
-	if d.veces != 0 {
-		t.Fatal("un GET no puede llegar al decisor")
+	if d.calls != 0 {
+		t.Fatal("a GET cannot reach the decider")
 	}
 }
 
-// ⛔⛔ LA CELDA QUE JUSTIFICA EL SOBRE, y nació de un rojo de este mismo fichero.
+// ⛔⛔ THE CELL THAT JUSTIFIES THE ENVELOPE, and it was born from a red in this very file.
 //
-// `Render` está hecho para el PROCESO: un deny sobre un evento SIN veto sale con cuerpo NIL y
-// código 0 — byte a byte lo mismo que un allow. Si el PEP contestara con ese stdout, la negativa
-// se perdería EN EL TRANSPORTE, no en la política, y ninguna auditoría podría verla.
+// `Render` is made for the PROCESS: a deny on an event WITHOUT a veto comes out with a NIL body and
+// code 0 — byte for byte the same as an allow. If the PEP answered with that stdout, the refusal
+// would be lost IN TRANSPORT, not in policy, and no audit could see it.
 //
-// LA MUTACIÓN que mata: volver a escribir el stdout de `Render` como cuerpo de la respuesta.
-func TestUnDenyNoExpresableSeDistingueDeUnAllow(t *testing.T) {
+// THE MUTATION it kills: writing `Render`'s stdout as the response body again.
+func TestInexpressibleDenyIsDistinguishedFromAllow(t *testing.T) {
 	t.Parallel()
 
-	// `stop` no admite veto; `pre_tool_use` sí. El deny es el mismo en los dos.
+	// `stop` does not admit a veto; `pre_tool_use` does. The deny is the same in both.
 	if CanVeto(EventStop) {
-		t.Fatal("premisa rota: este caso necesita un evento SIN veto")
+		t.Fatal("broken premise: this case needs an event WITHOUT a veto")
 	}
-	den := &decisorFalso{dec: Decision{Verdict: VerdictDeny, Reason: "política X", SessionSID: "sid"}}
-	sinVeto := postear(t, NewPEP(den, nil, nil, nil),
+	den := &fakeDecider{dec: Decision{Verdict: VerdictDeny, Reason: "policy X", SessionSID: "sid"}}
+	noVeto := postHook(t, NewPEP(den, nil, nil, nil),
 		`{"hookEventName":"stop","sessionId":"s-1"}`, nil).Body.String()
 
-	alw := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
-	permitido := postear(t, NewPEP(alw, nil, nil, nil),
+	alw := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	allowed := postHook(t, NewPEP(alw, nil, nil, nil),
 		`{"hookEventName":"stop","sessionId":"s-1"}`, nil).Body.String()
 
-	if sinVeto == permitido {
-		t.Fatalf("un deny NO EXPRESABLE sale idéntico a un allow: %q", sinVeto)
+	if noVeto == allowed {
+		t.Fatalf("an INEXPRESSIBLE deny comes out identical to an allow: %q", noVeto)
 	}
-	if !strings.Contains(sinVeto, `"verdict":"deny"`) {
-		t.Fatalf("el deny tiene que viajar aunque no pueda impedir nada: %s", sinVeto)
+	if !strings.Contains(noVeto, `"verdict":"deny"`) {
+		t.Fatalf("the deny has to travel even if it cannot prevent anything: %s", noVeto)
 	}
-	// Y la otra mitad, que es la que impide mentir en la dirección contraria: NO se puede
-	// presentar como impuesto algo que el agente no honra.
-	if !strings.Contains(sinVeto, `"expressed":false`) {
-		t.Fatalf("un deny sobre un evento sin veto NO es una imposición: %s", sinVeto)
+	// And the other half, which is what stops lying in the opposite direction: it CANNOT be
+	// presented as enforced when the agent does not honor it.
+	if !strings.Contains(noVeto, `"expressed":false`) {
+		t.Fatalf("a deny on an event without a veto is NOT enforcement: %s", noVeto)
 	}
-	if !strings.Contains(sinVeto, `"exit":0`) {
-		t.Fatalf("un 2 que el agente no honra no impide nada y falsea el registro: %s", sinVeto)
+	if !strings.Contains(noVeto, `"exit":0`) {
+		t.Fatalf("a 2 that the agent does not honor prevents nothing and falsifies the record: %s", noVeto)
 	}
 
-	// Control positivo del par: donde SÍ hay veto, el mismo deny sale expresado y con código 2.
-	conVeto := postear(t, NewPEP(&decisorFalso{dec: den.dec}, nil, nil, nil),
+	// Positive control of the pair: where there IS a veto, the same deny comes out expressed and with code 2.
+	withVeto := postHook(t, NewPEP(&fakeDecider{dec: den.dec}, nil, nil, nil),
 		`{"hookEventName":"pre_tool_use","sessionId":"s-1"}`, nil).Body.String()
-	if !strings.Contains(conVeto, `"expressed":true`) || !strings.Contains(conVeto, `"exit":2`) {
-		t.Fatalf("en pre_tool_use el deny SÍ se expresa: %s", conVeto)
+	if !strings.Contains(withVeto, `"expressed":true`) || !strings.Contains(withVeto, `"exit":2`) {
+		t.Fatalf("on pre_tool_use the deny IS expressed: %s", withVeto)
 	}
 }
 
-// ⛔ RECORTAR NO PUEDE ROMPER UN CARÁCTER. Una referencia larga con runas multibyte —una ruta con
-// acentos, un nombre en japonés o en cirílico— cortada por BYTES produce UTF-8 inválido, y eso
-// acaba en una entrada de auditoría que después nadie puede leer ni comparar.
+// ⛔ TRIMMING CANNOT BREAK A CHARACTER. A long reference with multibyte runes —a path with
+// accents, a name in Japanese or Cyrillic— cut by BYTES produces invalid UTF-8, and that
+// ends up in an audit entry that nobody can later read or compare.
 //
-// LA MUTACIÓN que mata: volver a `s[:maxRefLen]`.
-func TestElRecorteNoRompeUnCaracter(t *testing.T) {
+// THE MUTATION it kills: going back to `s[:maxRefLen]`.
+func TestTrimDoesNotBreakACharacter(t *testing.T) {
 	t.Parallel()
 
-	// 400 runas de 3 bytes cada una: cortar en el byte 200 cae SIEMPRE a mitad de carácter.
-	largo := strings.Repeat("日", 400)
-	got := clipRef(largo)
+	// 400 runes of 3 bytes each: cutting at byte 200 ALWAYS lands mid-character.
+	long := strings.Repeat("日", 400)
+	got := clipRef(long)
 
 	if !utf8.ValidString(got) {
-		t.Fatalf("el recorte produjo UTF-8 inválido: %q", got)
+		t.Fatalf("the trim produced invalid UTF-8: %q", got)
 	}
-	if utf8.RuneCountInString(got) > maxRefLen+1 { // +1 por el carácter de elisión
-		t.Fatalf("el recorte no acotó: %d runas", utf8.RuneCountInString(got))
+	if utf8.RuneCountInString(got) > maxRefLen+1 { // +1 for the ellipsis character
+		t.Fatalf("the trim did not bound: %d runes", utf8.RuneCountInString(got))
 	}
 	if !strings.HasSuffix(got, "…") {
-		t.Fatalf("un recorte tiene que decirse: %q", got)
+		t.Fatalf("a trim has to announce itself: %q", got)
 	}
-	// Control positivo: algo corto NO se toca, o la celda la pasaría una función que devuelva
-	// siempre lo mismo.
+	// Positive control: something short is NOT touched, or the cell would be passed by a function that returns
+	// always the same thing.
 	if clipRef("Bash") != "Bash" {
-		t.Fatal("una referencia corta no se recorta")
+		t.Fatal("a short reference is not trimmed")
 	}
-	// Y el límite se mide en RUNAS: 200 caracteres japoneses son 600 bytes y no deben recortarse
-	// más que 200 latinos.
-	justo := strings.Repeat("日", maxRefLen)
-	if clipRef(justo) != justo {
-		t.Fatal("la cota se estrecha con el idioma: 200 runas japonesas se recortaron y 200 latinas no")
+	// And the limit is measured in RUNES: 200 Japanese characters are 600 bytes and must not be trimmed
+	// more than 200 Latin ones.
+	exact := strings.Repeat("日", maxRefLen)
+	if clipRef(exact) != exact {
+		t.Fatal("the bound narrows with the language: 200 Japanese runes were trimmed and 200 Latin ones were not")
 	}
 }
 
-// Y la referencia que viaja al decisor va acotada, no sólo la función suelta.
-func TestLaReferenciaQueViajaVaAcotada(t *testing.T) {
+// And the reference that travels to the decider is bounded, not just the loose function.
+func TestReferenceThatTravelsIsBounded(t *testing.T) {
 	t.Parallel()
 
-	d := &decisorFalso{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
-	cuerpo := `{"hookEventName":"pre_tool_use","sessionId":"s","cwd":"` + strings.Repeat("a", 5000) + `"}`
-	postear(t, NewPEP(d, nil, nil, nil), cuerpo, nil)
-	if len(d.visto.ResourceRef) > maxRefLen*4+4 {
-		t.Fatalf("una referencia sin acotar la fija el llamante: %d bytes", len(d.visto.ResourceRef))
+	d := &fakeDecider{dec: Decision{Verdict: VerdictAllow, SessionSID: "sid"}}
+	body := `{"hookEventName":"pre_tool_use","sessionId":"s","cwd":"` + strings.Repeat("a", 5000) + `"}`
+	postHook(t, NewPEP(d, nil, nil, nil), body, nil)
+	if len(d.seen.ResourceRef) > maxRefLen*4+4 {
+		t.Fatalf("an unbounded reference is set by the caller: %d bytes", len(d.seen.ResourceRef))
 	}
-	if len(d.visto.ResourceRef) == 0 {
-		t.Fatal("y acotar no puede ser vaciar")
+	if len(d.seen.ResourceRef) == 0 {
+		t.Fatal("and bounding cannot mean emptying")
 	}
 }

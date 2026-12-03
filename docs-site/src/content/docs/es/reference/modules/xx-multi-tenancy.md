@@ -12,7 +12,7 @@ mismo**. No hay un módulo de tenancy separado que enchufar; en su lugar, el mod
 datos del núcleo lleva una frontera de tenant en cada entidad y el almacén la impone
 por debajo de cada consulta. Esta página es la referencia de lo que esa frontera
 garantiza hoy, y de las partes de la gestión de organizaciones que aún están en fase
-de diseño.
+de diseño. El aislamiento de tenants dentro de un despliegue forma parte de todas las ediciones; varias organizaciones en un mismo despliegue forman parte de Olivares AI Enterprise, un contrato.
 
 ## Qué es
 
@@ -67,10 +67,10 @@ El módulo XX no tiene superficie en el bus de eventos ni actuación. No consume
 `edge.observed`, no emite hallazgos ni llama a ningún proveedor: es el sustrato a
 *través* del cual escriben los demás módulos. Su único efecto observable es estructural:
 cada entidad que cualquier módulo persiste ya está acotada por tenant, y cada mutación
-sobre una entidad auditada se añade al [audit ledger encadenado por hash
-(hash-chained)](/es/reference/events/) de ese tenant dentro de la misma transacción.
+sobre una entidad auditada se añade al audit ledger encadenado por hash
+(hash-chained) (Olivares AI Engineer) de ese tenant dentro de la misma transacción.
 
-:::caution[Límites honestos]
+:::caution[Límites]
 - **Lo que el modelo de datos modela de verdad es `Org`-como-tenant + la frontera de
   aislamiento**, no la jerarquía completa de organizaciones. **Equipos, proyectos,
   administración delegada, roles por nivel y uso/facturación por org están en fase de
@@ -93,8 +93,8 @@ sobre una entidad auditada se añade al [audit ledger encadenado por hash
 
 ## Relacionado
 
-- [Catálogo de módulos](/es/reference/modules/overview/) — dónde encaja el módulo XX y su estado honesto de actuación.
+- [Catálogo de módulos](/es/reference/modules/overview/) — dónde encaja el módulo XX y su estado de actuación.
 - [Identidad, permisos y gobernanza](/es/reference/modules/vi-governance/) — roles y autoridad delegada dentro de un tenant.
 - [Visión general de la arquitectura](/es/explanation/architecture/overview/) — la capa de motor y el modelo de datos general.
-- [Referencia del bus de eventos](/es/reference/events/) — el audit ledger por tenant al que se añade cada mutación.
-- [Honestidad y límites](/es/start/honesty-and-limits/) — qué está construido hoy frente a lo que está en fase de diseño.
+- Referencia del bus de eventos (Olivares AI Engineer) — el audit ledger por tenant al que se añade cada mutación.
+- [Límites](/es/start/honesty-and-limits/) — qué está construido hoy frente a lo que está en fase de diseño.

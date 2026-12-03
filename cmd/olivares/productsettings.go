@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,7 +22,6 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	obstrace "github.com/olivaresai/olivares/core/observability/trace"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/reporting"
 )
 
 // The deployment settings record (core.deployment_settings) is the product state
@@ -46,15 +45,23 @@ type productSettingsDoc struct {
 	Tracing         *obstrace.Settings            `json:"tracing,omitempty"`
 	Version         string                        `json:"version"`
 	Activation      *ActivationManifest           `json:"activation,omitempty"`
+	// ActivationDefaultsApplied keeps a later disable/re-enable from resetting module choices.
+	ActivationDefaultsApplied bool `json:"activation_defaults_applied,omitempty"`
 	// Modules is the module selection (moduleprofile.go); absent until the
 	// first start that records one.
-	Modules          *moduleSelectionDoc     `json:"modules,omitempty"`
-	ReportingSigning *reporting.SigningState `json:"reporting_signing,omitempty"`
+	Modules *moduleSelectionDoc `json:"modules,omitempty"`
+	// ReportingSigning is the report-signing switch (Business, EDITIONS.md A9), kept as
+	// stored: only the licensed build reads and writes it (report_signing_settings.go),
+	// and a Community build carries it across every save unchanged.
+	ReportingSigning json.RawMessage `json:"reporting_signing,omitempty"`
 	// PreviewsHidden is recorded with a new installation's first module
 	// selection: its console navigation lists the first job only, and every
 	// other page keeps its address. An installation that existed before never
 	// has it, so its navigation lists everything it did.
 	PreviewsHidden bool `json:"previews_hidden,omitempty"`
+	// SSOSignIns are the identity providers' tested sign-ins (core/auth
+	// federation_sign_in.go owns them): kept whole by every other change.
+	SSOSignIns map[string]string `json:"sso_sign_ins,omitempty"`
 	// NotifyDestinations are the Slack and Teams destinations added in the console
 	// (notifydestinations.go). They hold secret references only, never a webhook URL.
 	NotifyDestinations []storedNotifyDestination `json:"notify_destinations,omitempty"`
@@ -62,6 +69,13 @@ type productSettingsDoc struct {
 	// (edition_settings.go). It is declared here because every writer rewrites the whole
 	// document through this struct: a key not declared would be lost at the next save.
 	Edition map[string]json.RawMessage `json:"edition,omitempty"`
+	// SSOClaims are the identity providers' last sign-in claims (core/auth
+	// federation_claims.go owns them, a day at most): kept whole by every other change.
+	SSOClaims json.RawMessage `json:"sso_claims,omitempty"`
+	// Invitations is how long an invitation stays valid (core/auth/invitation_policy.go). The
+	// authenticator writes it; it is declared here for the same reason as Edition: every writer
+	// rewrites the whole document through this struct.
+	Invitations *auth.InvitationPolicy `json:"invitations,omitempty"`
 }
 
 // productSettings reads and writes the record and keeps this node's file copy
@@ -84,7 +98,8 @@ func (p *productSettings) load(ctx context.Context) (productSettingsDoc, bool, e
 	var doc productSettingsDoc
 	var found bool
 	err := p.st.AuthView(ctx, func(as store.AuthScope) error {
-		rows, _, err := as.DeploymentSettings().List(ctx, model.Query{Filters: []model.Filter{}})
+		// One row per deployment (the deployment_settings_singleton index): a page of one holds it.
+		rows, _, err := as.DeploymentSettings().List(ctx, model.Query{Limit: 1})
 		if err != nil || len(rows) == 0 {
 			return err
 		}
@@ -152,13 +167,37 @@ func (p *productSettings) write(ctx context.Context, actor auth.Principal, actio
 		meta["kept_modules"] = keep
 	}
 	var selected []string
-	err = p.update(ctx, actor, action, meta, func(doc *productSettingsDoc) {
-		doc.Activation = m
-		if len(keep) > 0 && doc.Modules != nil {
-			doc.Modules.Selected = sortedUnion(doc.Modules.Selected, keep)
-			selected = doc.Modules.Selected
+	err = p.updateChecked(ctx, actor, action, meta, func(doc *productSettingsDoc) error {
+		selected = nil // a conflict retry must not publish the failed attempt's profile
+		delete(meta, "selected_modules")
+		add := slices.Clone(keep)
+		if thisEdition.activationDefaults != nil && !doc.ActivationDefaultsApplied {
+			defaults := thisEdition.activationDefaults(doc.Activation, m)
+			if len(defaults) > 0 {
+				doc.ActivationDefaultsApplied = true
+				add = sortedUnion(add, defaults)
+			}
 		}
-	})
+		doc.Activation = m
+		if len(add) == 0 {
+			return nil
+		}
+		if doc.Modules == nil {
+			node, found, err := loadNodeModuleSelection(p.dataDir)
+			if err != nil {
+				return fmt.Errorf("read the module selection before activation: %w", err)
+			}
+			if !found {
+				node = freshModuleSelectionAt(p.dataDir, "", osGetenv)
+			}
+			doc.Modules = &moduleSelectionDoc{Version: moduleProfileVersion, Selected: node}
+		}
+		doc.Modules.Selected = sortedUnion(doc.Modules.selectedModules(), add)
+		doc.Modules.UpdatedAt = p.now().UTC().Format(time.RFC3339)
+		selected = doc.Modules.Selected
+		meta["selected_modules"] = selected
+		return nil
+	}, false)
 	if err != nil || selected == nil {
 		return err
 	}
@@ -247,7 +286,8 @@ func (p *productSettings) updateOnce(ctx context.Context, actor auth.Principal, 
 		if err := auth.LockDeploymentSettings(ctx, as); err != nil {
 			return err
 		}
-		rows, _, err := as.DeploymentSettings().List(ctx, model.Query{Filters: []model.Filter{}})
+		// One row per deployment (the deployment_settings_singleton index): a page of one holds it.
+		rows, _, err := as.DeploymentSettings().List(ctx, model.Query{Limit: 1})
 		if err != nil {
 			return err
 		}
@@ -463,7 +503,7 @@ func recordingActivation(svc api.ActivationService, settings *productSettings, r
 
 func (s settingsRecordingActivation) ActivationApply(ctx context.Context, req api.ActivationApplyRequest) (api.ActivationStatusDTO, error) {
 	dto, err := s.ActivationService.ActivationApply(ctx, req)
-	if err != nil {
+	if err != nil || req.Action == "configure" && req.ValidateOnly {
 		return dto, err
 	}
 	// Only a durable record plus an accepted restart is success: anything less is

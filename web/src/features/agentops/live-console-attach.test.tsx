@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Profiler } from 'react'
@@ -9,7 +9,7 @@ import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
 import { LiveConsole } from './live-console'
 import './i18n'
-import type { RunDTO } from './types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
@@ -67,6 +67,10 @@ function ok(stream: ReadableStream<Uint8Array>) {
 }
 
 const baseRun: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run_a',
   name: 'session',
   transport: 'stream-json',
@@ -267,7 +271,19 @@ describe('LiveConsole attach continuity', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
   })
 
-  it('F1 state change on the same run preserves each displayed output exactly once', async () => {
+  it('F1 a turn that starts and ends keeps the one stream open', async () => {
+    const fetchMock = vi.fn((_url: string) => ok(openBody(output(1))))
+    vi.stubGlobal('fetch', fetchMock)
+    const view = wrap(baseRun)
+    await screen.findByText('fixture-line-1')
+    view.run({ ...baseRun, state: 'idle' })
+    view.run({ ...baseRun, state: 'running' })
+    await act(async () => bodies.at(-1)!.enqueue(enc.encode(output(2))))
+    await screen.findByText('fixture-line-2')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('F1 a relaunch on the same run preserves each displayed output exactly once', async () => {
     const urls: string[] = []
     const fetchMock = vi.fn((url: string) => {
       urls.push(url)
@@ -283,7 +299,7 @@ describe('LiveConsole attach continuity', () => {
     vi.stubGlobal('fetch', fetchMock)
     const view = wrap(baseRun)
     await screen.findByText('fixture-line-2')
-    view.run({ ...baseRun, state: 'idle' })
+    view.run({ ...baseRun, started_at: '2026-12-02T17:00:00Z' })
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     expect(urls[0]).toContain('from=0')
     expect(urls[1]).toContain('from=3')
@@ -332,7 +348,7 @@ describe('LiveConsole attach continuity', () => {
     expect(screen.getAllByText('fixture-line-1')).toHaveLength(1)
   })
 
-  it('F1 a state change after retention eviction reports dropped=7 next_seq=10', async () => {
+  it('F1 a relaunch after retention eviction reports dropped=7 next_seq=10', async () => {
     const urls: string[] = []
     let request = 0
     const fetchMock = vi.fn((url: string) => {
@@ -351,7 +367,7 @@ describe('LiveConsole attach continuity', () => {
     vi.stubGlobal('fetch', fetchMock)
     const view = wrap(baseRun)
     await screen.findByText('fixture-line-2')
-    view.run({ ...baseRun, state: 'idle' })
+    view.run({ ...baseRun, started_at: '2026-12-02T17:00:00Z' })
     await screen.findByText('fixture-line-10')
     expect(urls[1]).toContain('from=3')
     expect(screen.getByText(/7 frames dropped/)).toBeInTheDocument()

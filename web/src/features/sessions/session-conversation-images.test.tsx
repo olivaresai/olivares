@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { SessionConversation } from './session-conversation'
 import './i18n'
 
@@ -35,16 +35,20 @@ vi.mock('@/lib/auth/context', () => ({
 }))
 
 const api = vi.hoisted(() => ({ attachmentImage: vi.fn() }))
-vi.mock('@/features/agentops/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
-    ...(await importOriginal<typeof import('@/features/agentops/api')>())
+    ...(await importOriginal<typeof import('@/lib/api/sessions/api')>())
       .agentOpsApi,
     ...api,
   },
 }))
 
 const run: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run_1',
   name: 'session',
   authz_workspace_id: 'default-workspace',

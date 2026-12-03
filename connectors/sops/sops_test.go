@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package sops_test
@@ -17,7 +17,7 @@ import (
 // fakeDataKey is the marker baked into every per-recipient `enc` value in the
 // fixture (and into `mac`). It is the ENCRYPTED DATA KEY material; the no-leak test
 // asserts it NEVER appears in any emitted edge or snapshot identity.
-const fakeDataKey = "FAKEDATAKEY"
+const fakeDataKey = "FAKEDATAKEY" //nolint:unused // used by enterprise overlay source-overlay/connectors/sops/sops_business_test.go
 
 type capturingSink struct{ edges []model.EdgeObservation }
 
@@ -121,7 +121,7 @@ func TestPlainFileIgnored(t *testing.T) {
 	}
 }
 
-func keys(m map[string]identitysource.Identity) []string {
+func keys(m map[string]identitysource.Identity) []string { //nolint:unused // used by enterprise overlay source-overlay/connectors/sops/sops_business_test.go
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)

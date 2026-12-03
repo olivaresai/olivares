@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -16,16 +16,16 @@ import {
 } from '@/features/providers/api'
 import { useProviderBoundary } from '@/features/providers/auth-boundary'
 import { recordServesDriver } from '@/features/providers/kinds'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { AuthorityLostError } from './auth-boundary'
-import type { ProviderProfileDTO } from './types'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { AuthorityLostError } from '@/lib/api/sessions/auth-boundary'
+import type { ProviderProfileDTO } from '@/lib/api/sessions/types'
 
 export interface ProfileAuthenticationValue {
   source: string
   provider: string
 }
 const selectClass =
-  'h-9 w-full min-w-0 rounded-md border border-ctl-border bg-background px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'h-9 w-full min-w-0 rounded-md border border-ctl-border bg-background px-3 text-body focus-ring'
 
 /** The active records this driver can run on, by the engine's one rule (recordServesDriver
  * in providers/kinds.ts); every active record for `null`. The server revalidates record
@@ -138,6 +138,7 @@ export function ProfileAuthenticationFields({
                 variant="ghost"
                 size="sm"
                 onClick={() => void providers.query.refetch()}
+                offlineOk
               >
                 {t('profiles.authentication.retry')}
               </Button>
@@ -265,17 +266,25 @@ function AuthenticationEditor({
     value.source !== 'managed_injection' ||
     providers.records.some((r) => r.provider_ref === value.provider)
   const mutation = usePrivilegedMutation<
-    ProfileAuthenticationValue,
+    { next: ProfileAuthenticationValue; from: string | null },
     ProviderProfileDTO
   >({
+    stepUpAction: 'providers',
     mutationKey: agentOpsKeys.profile(tenant, epoch, profile.profile_ref),
-    mutationFn: (next) => {
+    // The tenant travels in the variables, captured at the click (react-query
+    // gives a paused mutation the newest render's closure); the hook also
+    // refuses a resume across tenants.
+    mutationFn: ({ next, from }, authority) => {
       if (!allowed || !valid) throw new AuthorityLostError()
-      return agentOpsApi.patchProfile(profile.profile_ref, {
-        auth_source: next.source,
-        provider_record_ref:
-          next.source === 'managed_injection' ? next.provider : '',
-      })
+      return agentOpsApi.patchProfile(
+        profile.profile_ref,
+        {
+          auth_source: next.source,
+          provider_record_ref:
+            next.source === 'managed_injection' ? next.provider : '',
+        },
+        { tenant: from, ...authority },
+      )
     },
     invalidateKeys: [
       agentOpsKeys.profiles(tenant, epoch),
@@ -296,7 +305,7 @@ function AuthenticationEditor({
       confirmLabel={t('profiles.authentication.save')}
       confirmDisabled={!valid}
       pending={mutation.isPending}
-      onConfirm={() => mutation.mutate(value)}
+      onConfirm={() => mutation.mutate({ next: value, from: tenant })}
     >
       <div className="flex flex-col gap-3">
         <ProfileAuthenticationFields

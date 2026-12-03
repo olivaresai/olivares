@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -170,11 +170,11 @@ func (s updateService) replaced(doc upgradeResult) bool {
 	if s.editionReplaced(doc) {
 		return true
 	}
-	running, err := release.ParseVersion(s.version)
+	running, err := release.ParseBuildVersion(s.version)
 	if err != nil {
 		return false
 	}
-	installed, err := release.ParseVersion(doc.Current)
+	installed, err := release.ParseBuildVersion(doc.Current)
 	return err == nil && release.Compare(running, installed) != 0
 }
 
@@ -210,8 +210,13 @@ func (s updateService) runningSessions() int {
 // UpdateStatus runs `olivares upgrade --check`. A check that fails (no network, no
 // release yet, an unverifiable manifest) still answers with the installed version and
 // upgrade's own reason, because that is what the page shows the administrator.
+// UpdateBaseline is what the Updates page shows before any check: no network.
+func (s updateService) UpdateBaseline(context.Context) api.UpdateStatusDTO {
+	return api.UpdateStatusDTO{Edition: s.edition, Version: s.version, RunningSessions: s.runningSessions(), EditionSwitch: s.editionSwitch()}
+}
+
 func (s updateService) UpdateStatus(ctx context.Context) (api.UpdateStatusDTO, error) {
-	dto := api.UpdateStatusDTO{Edition: s.edition, Version: s.version, RunningSessions: s.runningSessions(), EditionSwitch: s.editionSwitch()}
+	dto := s.UpdateBaseline(ctx)
 	doc, err := s.upgrade(ctx, false)
 	if err == nil && doc.Status == "" {
 		err = errors.New("the upgrade check returned no status")
@@ -225,10 +230,12 @@ func (s updateService) UpdateStatus(ctx context.Context) (api.UpdateStatusDTO, e
 	dto.Channel = doc.Channel
 	dto.Available = doc.Available
 	dto.UpdateAvailable = doc.Status == upgradeStatusAvailable
+	dto.ManifestVerified = doc.ManifestVerified
 	dto.ReleasedAt = doc.ReleasedAt
 	dto.Notes = doc.Notes
 	dto.Security = doc.Security
 	dto.Advisories = doc.Advisories
+	dto.Warnings = doc.Warnings
 	return dto, nil
 }
 

@@ -1,10 +1,10 @@
 ---
 title: "Conectar una fuente"
-description: "Cablea una fuente de observación real al control plane, comprende el modelo de connectors y elige la señal correcta por sistema."
+description: "Cablea una fuente de observación real al servidor, comprende el modelo de connectors y elige la señal correcta por sistema."
 ---
 
 :::note[Edición]
-Las fuentes de directorio (LDAP, Okta/Entra e IdP de agentes/cargas), el ciclo de vida de identidades gestionadas y el servidor SCIM entrante requieren los complementos Business/Enterprise. Community conserva la ingestión genérica, el catálogo de recursos, los hallazgos de seguridad, el Access Map, el inventario de identidades, SSO con un IdP, roles y bindings locales, políticas y aprobaciones. Oculta los paneles y comandos CLI de pago; sus rutas API publicadas devuelven HTTP `501`. Activar un módulo no añade su implementación Business.
+El SSO con un proveedor OIDC o SAML, SCIM, las fuentes de directorio (LDAP, Okta/Entra e IdP de agentes/cargas) y el ciclo de vida de identidades gestionadas, que llenan el inventario de identidades, requieren Olivares AI Business. Leer el inventario de identidades sigue en todas las ediciones. El Access Map y los hallazgos de seguridad están en Olivares AI Engineer y Olivares AI Business. Olivares AI Community conserva la ingestión genérica, el catálogo de recursos, las cuentas, roles y bindings locales, políticas y aprobaciones. Oculta los paneles y comandos CLI de pago; sus rutas API publicadas devuelven HTTP `501`. Activar un módulo no añade su implementación Olivares AI Business.
 :::
 
 Esta página explica el modelo general de connectors y cómo cablear una fuente real al motor. Si solo quieres conectar un agente de programación, empieza por [Conectar Claude Code](/es/how-to/connect-claude-code/) — esa es una fuente concreta en la ruta cooperativa, y esta página es el modelo que la sustenta.
@@ -35,15 +35,12 @@ Una observación de tipo edge transporta solo identificadores y una clasificaci�
 Un connector importa el SDK de connectors y nada más del producto. Nunca importa `/core` (el motor AGPL). Esa frontera se aplica en CI, y es lo que permite que los connectors se publiquen bajo Apache-2.0 y que terceros construyan los suyos propios sin fricción de copyleft. El mismo binario de connector se ejecuta en proceso o fuera de proceso sobre gRPC de forma idéntica. Consulta [Open core y licencias](/es/explanation/open-core-and-licensing/) para la frontera completa.
 
 Varias fuentes del **mismo** tipo de connector se pueden registrar y ejecutar a
-la vez (`CHANGELOG.md` `[26.9.0]` Fixed). El runtime indexaba cada fuente por el
-nombre Descriptor del connector, así que una segunda fila de roster de un tipo
-se persistía y listaba — y el motor la denegaba. Las fuentes se registran ahora
-bajo el nombre del operador (el `name` de la fila del roster), con el
-descriptor del connector al lado. `grok-home-a` y `grok-home-b` abren con su
+la vez. Cada fuente se registra bajo el nombre del operador (el `name` de la
+fila del roster), con el descriptor del connector al lado. `grok-home-a` y `grok-home-b` abren con su
 propia configuración y referencias de credencial, ejecutan su propia instancia
-y proceso, y rotan, fallan y se detienen de forma independiente. `sources plan`
-/ `validate` ya no anuncian la restricción de una instancia por connector que
-el motor ha dejado de aplicar. Dos entradas de identidad servidas por un
+y proceso, y rotan, fallan y se detienen de forma independiente. No se aplica
+ninguna restricción de una instancia por connector, y `sources plan` / `validate`
+no anuncian ninguna. Dos entradas de identidad servidas por un
 connector (`okta` y `entra` comparten `idp`) con `as_source: true` ahora
 cablean ambas. Esto no separa por sí solo dos sesiones de proveedor ni homes
 de configuración de extremo a extremo — eso es
@@ -88,7 +85,7 @@ Dos restricciones honestas la definen:
 Sus aristas son siempre `approximate`, por una razón concreta: el kernel atribuye un acceso a un proceso o contenedor — una identidad de runtime — no a un agente resuelto. El acceso en sí es ground truth (la syscall ocurrió); la confianza cualifica la *atribución*, que el módulo de access-map mejora una vez que liga la identidad a un agente.
 
 :::caution[El respaldo de kernel está en fase de diseño en su profundidad no cooperativa]
-La ruta cooperativa (auditoría nativa del almacén, OTEL) es el caso verificado y de alta fidelidad. El respaldo de kernel es sólido en diseño pero su atribución de extremo a extremo es la parte que aún se está demostrando. Trátalo como un respaldo que eleva el suelo, no como una fuente primaria terminada. Consulta [Honestidad y límites](/es/start/honesty-and-limits/).
+La ruta cooperativa (auditoría nativa del almacén, OTEL) es el caso verificado y de alta fidelidad. El respaldo de kernel es sólido en diseño pero su atribución de extremo a extremo es la parte que aún se está demostrando. Trátalo como un respaldo que eleva el suelo, no como una fuente primaria terminada. Consulta [Límites](/es/start/honesty-and-limits/).
 :::
 
 ### `mcp_annotation` — no confiable
@@ -127,7 +124,7 @@ El documento declara una lista de fuentes. Cada entrada de fuente selecciona un 
     {
       "name": "prod-postgres",
       "kind": "pgaudit",
-      "tenant": "acme",
+      "tenant": "larkspur",
       "config": {
         "...": "connector-specific settings"
       }
@@ -139,7 +136,7 @@ El documento declara una lista de fuentes. Cada entrada de fuente selecciona un 
 Los campos por encima del bloque `config` por connector — un nombre de fuente, el `kind` del connector, el `tenant` propietario y un intervalo de poll opcional para fuentes por lotes — son el contrato de cableado estable.
 
 :::caution[Las claves de config por connector se describen genéricamente aquí a propósito]
-Las claves exactas dentro del bloque `config` de cada connector (rutas de log, endpoints, referencias de credenciales) son propiedad de cada connector y no se reproducen aquí, porque publicar una clave no verificada sería peor que omitirla. Lee la propia documentación del connector para sus ajustes, o descríbelo genéricamente hasta que hayas confirmado las claves contra el connector que estás desplegando. No copies esquema que no hayas verificado. Consulta [Honestidad y límites](/es/start/honesty-and-limits/).
+Las claves exactas dentro del bloque `config` de cada connector (rutas de log, endpoints, referencias de credenciales) son propiedad de cada connector y no se reproducen aquí, porque publicar una clave no verificada sería peor que omitirla. Lee la propia documentación del connector para sus ajustes, o descríbelo genéricamente hasta que hayas confirmado las claves contra el connector que estás desplegando. No copies esquema que no hayas verificado. Consulta [Límites](/es/start/honesty-and-limits/).
 :::
 
 ### Una fuente no configurada avisa honestamente
@@ -154,7 +151,7 @@ Si has configurado un fichero, corrige la ruta, los permisos de lectura o el JSO
 
 ## Dónde se ejecuta esto
 
-El data plane — los collectors que ejecutan estas fuentes — **siempre se ejecuta en la infraestructura del cliente**, ya sea el control plane un único binario self-hosted, un despliegue distribuido o air-gapped. La fuente observa localmente y el motor ingiere. No hay telemetría obligatoria ni egreso del plano de control de forma predeterminada. Solo cruza tu perímetro lo que **tú** configuras para que lo cruce: llamadas a tus API de modelos, las salidas SIEM/webhook que conectas y un proveedor externo de embeddings si aprovisionas uno. Consulta [Self-hosting](/es/how-to/self-hosting/) y [Instalación air-gap](/es/how-to/air-gap-install/) para las topologías de despliegue.
+El data plane — los collectors que ejecutan estas fuentes — **siempre se ejecuta en la infraestructura del cliente**, ya sea el servidor un único binario self-hosted, un despliegue distribuido o air-gapped. La fuente observa localmente y el motor ingiere. No hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada. Solo cruza tu perímetro lo que **tú** configuras para que lo cruce: llamadas a tus API de modelos, las salidas SIEM/webhook que conectas y un proveedor externo de embeddings si aprovisionas uno. Consulta [Self-hosting](/es/how-to/self-hosting/) y [Instalación air-gap](/es/how-to/air-gap-install/) para las topologías de despliegue.
 
 ## Relacionado
 

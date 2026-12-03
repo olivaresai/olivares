@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,6 +10,11 @@
 // views, and an isolated Node executable that simulates the inventory command.
 // The guard runs unmodified, including its exact `go run ./tools/permsdump` argv.
 // This tests that boundary and its protocol, not the real Go inventory producer.
+//
+// export-closure: absent-by-design ci/edition-export-debt.txt — a file name written into the throwaway repositories, never read from this checkout
+// export-closure: absent-by-design modules/claudeadoption/api.go — a fixture module written into the throwaway repositories, never read from this checkout
+// export-closure: absent-by-design modules/access-map/module.go — a fixture module written into the throwaway repositories, never read from this checkout
+// export-closure: absent-by-design modules/health/api.go — a fixture module written into the throwaway repositories, never read from this checkout
 // Nothing outside the temp dir is touched, and no test-only bypass is
 // added to the guard to make this possible: a check with a back door for its own
 // battery has a back door.
@@ -38,6 +43,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPO = path.resolve(HERE, '..')
 const GUARD = path.join(HERE, 'check-console-perms.mjs')
 const REAL_RBAC = fs.readFileSync(path.join(REPO, 'web', 'src', 'lib', 'auth', 'rbac.ts'), 'utf8')
+const REAL_LICENSE_ENVELOPE = fs.readFileSync(path.join(REPO, 'core', 'license', 'envelope.go'), 'utf8')
 
 // The stub inventory. Three permissions, one per declaration form that matters:
 //   session:read        core, granted from viewer up (the CONCATENATED form)
@@ -189,6 +195,7 @@ function makeRepo(
     unreadableCompiler = false,
     unreadableStore = false,
     noGoModule = false,
+    noLicenseEnvelope = false,
     badInventoryJson = false,
     tsconfig = TSCONFIG, // null omits it; a string writes it verbatim (malformed JSON)
     rbac = REAL_RBAC, // null omits the file entirely
@@ -251,6 +258,7 @@ function makeRepo(
   write('web/src/jsx-shim/jsx-runtime.d.ts', JSX_SHIM)
   write('web/src/react.ts', REACT_STUB)
   if (rbac !== null) write('web/src/lib/auth/rbac.ts', rbac)
+  if (!noLicenseEnvelope) write('core/license/envelope.go', REAL_LICENSE_ENVELOPE)
   write('web/src/lib/auth/context.tsx', context)
   for (const [rel, body] of Object.entries(files)) write(rel, body)
 
@@ -674,6 +682,18 @@ ${view("  return can(viewById('session')!.permission)")}`
   }
   check('registry with unchanged built-ins remains readable',
     makeRepo({ 'web/src/features/builtins.tsx': registry() }), [])
+  // web/src/features/sessions/same-plain.ts tells a plain object by its
+  // prototype, `[Object.prototype, null].includes(Object.getPrototypeOf(v))`. A prototype that
+  // is only compared by identity is handed to nothing that could replace a method, and reading
+  // it turned every sealed registry, panel and edition seam of the console unreadable.
+  check('a prototype compared by identity in an includes list does not invalidate the built-ins',
+    makeRepo({ 'web/src/features/builtins.tsx': registry('const plain = (v: object) => [Object.prototype, null].includes(Object.getPrototypeOf(v))') }), [])
+  check('unreadable: a prototype in a list that is handed on still escapes',
+    makeRepo({ 'web/src/features/builtins.tsx': registry('const kept = [Array.prototype, null]; window.replaceFind(kept)') }),
+    ['unreadable - @ web/src/features/builtins.tsx:8'])
+  check('unreadable: a prototype in a list whose includes is not called still escapes',
+    makeRepo({ 'web/src/features/builtins.tsx': registry('window.replaceFind([Array.prototype].includes)') }),
+    ['unreadable - @ web/src/features/builtins.tsx:8'])
   check('unrelated shadow does not invalidate the actual standard built-ins',
     makeRepo({ 'web/src/features/builtins.tsx': registry('function unrelated(Object: { freeze: unknown }) { Object.freeze = null }') }), [])
   check('unreadable: assigned callable alias cannot hide an RBAC origin',
@@ -721,6 +741,16 @@ ${view("  return can(viewById('session')!.permission)")}`
     makeRepo({ 'web/src/features/global.tsx': registry('let event: globalThis.KeyboardEvent | undefined') }), [])
   check('unchanged computed standard constructor call remains readable',
     makeRepo({ 'web/src/features/global.tsx': registry('globalThis["Object"].freeze({ inert: true })') }), [])
+  // web/src/features/settings/web-push.ts asks `'PushManager' in window`. A presence test
+  // answers a boolean and hands the global object to nothing, and reading it turned every
+  // sealed registry, panel and edition seam of the console unreadable.
+  check('a presence test of a global object does not invalidate the built-ins',
+    makeRepo({ 'web/src/features/global.tsx': registry('const push = typeof window !== "undefined" && "PushManager" in window') }), [])
+  check('a presence test of a standard constructor does not invalidate the built-ins',
+    makeRepo({ 'web/src/features/global.tsx': registry('const own = "hasOwn" in Object') }), [])
+  check('unreadable: a global object beside a presence test still escapes',
+    makeRepo({ 'web/src/features/global.tsx': registry('if ("PushManager" in window) window.keep(window)') }),
+    ['unreadable - @ web/src/features/global.tsx:8'])
   check('shadowed global spelling is not the standard global object',
     makeRepo({ 'web/src/features/global.tsx': registry('function unrelated(globalThis: any, key: string) { globalThis[key].freeze = (v: unknown) => v }') }), [])
 }
@@ -892,12 +922,499 @@ export function Direct() {
   }
   check('direct empty sign-in extension filter resolves composition', makeRepo(direct), [])
 }
+// The console's debt (a ratchet that only falls): route permissions that entered main without a screen. Each is
+// NAMED, not only counted, so a permission that gets its screen has to leave the list and the number falls with it.
+// governance:session-secret:read and :admin entered with dc060d4bf2 and 4f79814b68 on 2026-11-13.
+function debtCases() {
+  const grants = { viewer: true, editor: true, admin: true, owner: true }
+  const DEBT = ['governance:session-secret:read', 'governance:session-secret:admin']
+  const routesFor = (permissions) => permissions.map((permission, i) => ({
+    method: 'GET', pattern: `/p-${i}`, permission, surface: 'console',
+  }))
+  const inventoryFor = (permissions) => ({
+    ...INVENTORY,
+    declared: { ...INVENTORY.declared, ...Object.fromEntries(permissions.map((p) => [p, { forms: ['route:debt'], grants }])) },
+    modules: [{ namespace: 'debt', routes: routesFor(permissions) }],
+  })
+  const filler = (n) => Array.from({ length: n }, (_, i) => `debt:filler-${i}:read`)
+  const files = { 'web/src/features/control.tsx': view('  return control') }
+  // Twenty ordinary orphans plus the two named debts is what main carries: 22, inside the ratchet, and the
+  // report names both debts and the commits they entered with.
+  checkExit('the two session-secret permissions are named debt and the twenty others plus them are within the ratchet',
+    makeRepo(files, { inventory: inventoryFor([...filler(20), ...DEBT]) }), 0,
+    /22 route permission\(s\) have no console surface \(ratchet 22\)[\s\S]*console debt: governance:session-secret:admin[\s\S]*console debt: governance:session-secret:read[\s\S]*dc060d4bf2/,
+    { args: [] })
+  // One more orphan than that is a new route without a screen: the number is never raised to let it pass.
+  checkExit('a twenty-first ordinary orphan beside the two debts exceeds the ratchet',
+    makeRepo(files, { inventory: inventoryFor([...filler(21), ...DEBT]) }), 1,
+    /23 route permission\(s\) have no console surface \(ratchet 22\)/, { args: [] })
+  // A fixture whose engine declares neither debt permission is not a tree that paid them: the debt list says
+  // nothing about routes it does not see, so it adds no finding there (a first version raised one in EVERY fixture
+  // and the whole battery went red, 24 of 192, on the runner).
+  checkExit('a tree with no session-secret routes gets no finding from the debt list',
+    makeRepo(files, { inventory: inventoryFor(filler(3)) }), 0,
+    /3 route permission\(s\) have no console surface \(ratchet 22\)/, { args: [] })
+  // The debt list only shrinks: a listed permission that now has a screen must leave the list, or the ratchet
+  // would keep a free slot that a new orphan could use.
+  const withScreen = { ...files, 'web/src/features/secrets.tsx': `import { useAuth } from '@/lib/auth/context'
+export function Secrets() {
+  const { can } = useAuth()
+  return can('governance:session-secret:read')
+}
+` }
+  checkExit('a debt permission that gained a console surface must leave the debt list',
+    makeRepo(withScreen, { inventory: inventoryFor([...filler(20), ...DEBT]) }), 1,
+    /governance:session-secret:read now has a console surface[\s\S]*remove it from CONSOLE_DEBT/, { args: [] })
+}
+// EDITIONS (the console's paid views). The engine inventory is the Community build's; a paid module's permission, read by
+// a view the manifest (ci/edition-paths.tsv) places at or above that edition, is declared in the paid build and is not
+// «undeclared». Editions are an ORDER, community < engineer < business: a read is fine only when the file that writes the
+// permission string is at or above the permission's edition; a lower file is `paid-ungated`. A file paid in the manifest
+// but still in the export's debt (ci/edition-export-debt.txt) ships as Community and says so.
+function editionReadCases() {
+  const MANIFEST = ['pattern\tedition\trows\tnote',
+    'modules/engmod/\tengineer\tX1\tfixture', 'modules/bizmod/\tbusiness\tX2\tfixture',
+    'web/src/features/engview/\tengineer\tX1\tfixture', 'web/src/features/bizview/\tbusiness\tX2\tfixture',
+    'web/src/features/debtview/\tengineer\tX1\tfixture', 'web/src/features/commview/\tcommunity\tV1\tfixture', ''].join('\n')
+  const read = (permission) => `import { useAuth } from '@/lib/auth/context'
+export function V() { const { can } = useAuth(); return can('${permission}') }
+`
+  const base = { 'web/src/features/control.tsx': view('  return control'), 'ci/edition-paths.tsv': MANIFEST }
+  checkExit('an engineer view reading its engineer module permission is declared in that edition, not undeclared',
+    makeRepo({ ...base, 'web/src/features/engview/view.tsx': read('engmod:thing:read') }), 0,
+    /declared in engineer \(modules\/engmod\/\), view gated to engineer: engmod:thing:read \(web\/src\/features\/engview\/view\.tsx:2\)/,
+    { args: [], stderrMustNotMatch: /\[(undeclared|paid-ungated)\]/ })
+  checkExit('a Community file reading an engineer permission is paid-ungated and names both editions',
+    makeRepo({ ...base, 'web/src/features/commview/view.tsx': read('engmod:thing:read') }), 1,
+    /commview\/view\.tsx:2: \[paid-ungated\].*placed community.*"engmod:thing:read".*engineer.*community\) is below.*\(engineer\)/,
+    { args: [] })
+  checkExit('an engineer file reading a Business permission is paid-ungated too: the order is not only paid against Community',
+    makeRepo({ ...base, 'web/src/features/engview/view.tsx': read('bizmod:thing:read') }), 1,
+    /engview\/view\.tsx:2: \[paid-ungated\].*placed engineer.*business.*\(engineer\) is below.*\(business\)/, { args: [] })
+  checkExit('a Business file reading an engineer permission is at or above it and passes',
+    makeRepo({ ...base, 'web/src/features/bizview/view.tsx': read('engmod:thing:read') }), 0,
+    /declared in engineer \(modules\/engmod\/\), view gated to business: engmod:thing:read/,
+    { args: [], stderrMustNotMatch: /\[(undeclared|paid-ungated)\]/ })
+  checkExit('fail-closed: a missing license envelope when the edition manifest exists is exit 2',
+    makeRepo({ ...base, 'web/src/features/engview/view.tsx': read('engmod:thing:read') }, { noLicenseEnvelope: true }), 2,
+    /cannot read edition order: .*envelope\.go is missing/, { args: [] })
+  checkExit('fail-closed: an inverted editionRank in core/license/envelope.go is exit 2',
+    makeRepo({
+      ...base,
+      'core/license/envelope.go': 'package license\nconst ( EditionCommunity = "community"; EditionEngineer = "engineer"; EditionBusiness = "business" )\nvar editionRank = map[string]int{EditionCommunity: 1, EditionBusiness: 2, EditionEngineer: 3}\n',
+      'web/src/features/engview/view.tsx': read('engmod:thing:read'),
+    }), 2,
+    /does not satisfy community < engineer < business/, { args: [] })
+  checkExit('a paid file still in the export debt ships as Community and is judged as Community, and says so',
+    makeRepo({ ...base, 'ci/edition-export-debt.txt': 'path\tweb/src/features/debtview/view.tsx\n',
+      'web/src/features/debtview/view.tsx': read('engmod:thing:read') }), 1,
+    /debtview\/view\.tsx:2: \[paid-ungated\].*placed Community by export debt, placed engineer/, { args: [] })
+  checkExit('a permission whose namespace no paid line places is still undeclared',
+    makeRepo({ ...base, 'web/src/features/engview/view.tsx': read('ghostmod:thing:read') }), 1,
+    /\[undeclared\].*"ghostmod:thing:read"/, { args: [] })
+  checkExit('without the manifest (the exported tree) every file is Community: the same read is undeclared as before',
+    makeRepo({ 'web/src/features/control.tsx': view('  return control'),
+      'web/src/features/engview/view.tsx': read('engmod:thing:read') }), 1,
+    /\[undeclared\].*"engmod:thing:read"/, { args: [] })
+  // The ORIGIN is the file that writes the string, not the generic reader that iterates it (main's registry readers).
+  checkExit('a generic Community reader of a registry written in a paid folder is judged by the registry file',
+    makeRepo({ ...base,
+      'web/src/features/engview/edition-views.tsx': `export const VIEWS = [{ id: 'eng', permission: 'engmod:thing:read' }] as const\n`,
+      'web/src/features/generic.tsx': `import { useAuth } from '@/lib/auth/context'
+import { VIEWS } from './engview/edition-views'
+export function G() { const { can } = useAuth(); return VIEWS.filter((v) => can(v.permission)) }
+`,
+    }), 0,
+    /declared in engineer \(modules\/engmod\/\), view gated to engineer: engmod:thing:read \(web\/src\/features\/engview\/edition-views\.tsx:1\)/,
+    { args: [], stderrMustNotMatch: /\[(undeclared|paid-ungated|unreadable)\]/ })
+}
+// The panel hook main's console now writes: `panels.filter((p) => (p.permission === undefined || can(p.permission)) && opens(p))`
+// with `const opens = useOpensAtEdition()`. `opens` answers a boolean about the panel's minimum edition and writes nothing,
+// so it cannot change which permission `can()` is asked: the filter stays readable. Only THAT declaration earns it (the
+// exported useOpensAtEdition of features/console/commercial-edition.ts, called with no argument into a const): any other
+// callee in the predicate is still an unknown the check will not assume.
+function panelEditionPredicateCases() {
+  const hook = (importLine, call) => `import { useAuth } from '@/lib/auth/context'
+${importLine}
+export function useOfferedPanels<P extends { readonly permission?: string; readonly minEdition?: string }>(panels: readonly P[]) {
+  const { can } = useAuth()
+  const opens = ${call}
+  return panels.filter(p => (p.permission === undefined || can(p.permission)) && opens(p))
+}`
+  const files = (array, importLine, call, extra = {}) => ({
+    'web/src/features/extensions.ts': `export const PANEL_EXTENSIONS = Object.freeze({ cards: Object.freeze(${array}) })`,
+    'web/src/features/console/commercial-edition.ts':
+      'export function useOpensAtEdition() { return (panel: { minEdition?: string }) => panel.minEdition === undefined }',
+    'web/src/features/panels.tsx': hook(importLine, call),
+    'web/src/features/screen.tsx': `import { useOfferedPanels } from './panels'
+import { PANEL_EXTENSIONS } from './extensions'
+${view('  return useOfferedPanels(PANEL_EXTENSIONS.cards) && control')}`,
+    ...extra,
+  })
+  const real = "import { useOpensAtEdition } from './console/commercial-edition'"
+  check('a panel filter that also asks useOpensAtEdition stays readable (empty composition)',
+    makeRepo(files('[]', real, 'useOpensAtEdition()')), [])
+  check('and a permission it carries is still checked against the engine',
+    makeRepo(files("[Object.freeze({ permission: 'ghost:read' })]", real, 'useOpensAtEdition()')),
+    ['undeclared ghost:read @ web/src/features/panels.tsx:6'])
+  check('and a declared permission it carries passes',
+    makeRepo(files("[Object.freeze({ permission: 'session:read' })]", real, 'useOpensAtEdition()')), [])
+  check('an unrelated predicate callee in the same filter is still unreadable',
+    makeRepo(files('[]', "import { mystery } from './other'", 'mystery()', { 'web/src/features/other.ts': 'export function mystery() { return (p: unknown) => !!p }' })),
+    ['unreadable - @ web/src/features/panels.tsx:6'])
+  check('a namesake useOpensAtEdition outside commercial-edition.ts is not the edition predicate',
+    makeRepo(files('[]', "import { useOpensAtEdition } from './elsewhere'", 'useOpensAtEdition()', { 'web/src/features/elsewhere.ts': 'export function useOpensAtEdition() { return (p: unknown) => !!p }' })),
+    ['unreadable - @ web/src/features/panels.tsx:6'])
+  check('the edition predicate called with an argument is not the declared shape',
+    makeRepo(files('[]', real, 'useOpensAtEdition(1 as never)')), ['unreadable - @ web/src/features/panels.tsx:6'])
+}
+// A module's directory is not always its namespace: modules/claudeadoption/ answers APINamespace() "adoption" and
+// modules/access-map/ answers "accessmap". The edition of a permission is the edition the manifest places its module's
+// DIRECTORY at, found by reading APINamespace() (an inline literal, or a package constant) in modules/*/, not by assuming
+// that modules/<namespace>/ exists.
+function editionNamespaceCases() {
+  const MANIFEST = ['pattern\tedition\trows\tnote',
+    'modules/claudeadoption/\tbusiness\tX1\tfixture', 'modules/access-map/\tengineer\tX2\tfixture',
+    'web/src/features/bizview/\tbusiness\tX1\tfixture', 'web/src/features/engview/\tengineer\tX2\tfixture', ''].join('\n')
+  const read = (permission) => `import { useAuth } from '@/lib/auth/context'
+export function V() { const { can } = useAuth(); return can('${permission}') }
+`
+  const modules = {
+    // the namespace is a package constant
+    'modules/claudeadoption/api.go': 'package claudeadoption\n\nconst Namespace = "adoption"\n\nfunc (m *Module) APINamespace() string { return Namespace }\n',
+    // the namespace is an inline literal
+    'modules/access-map/module.go': 'package accessmap\n\nfunc (m *Module) APINamespace() string { return "accessmap" }\n',
+    // a module nothing places
+    'modules/ghostdir/api.go': 'package ghostdir\n\nfunc (m *Module) APINamespace() string { return "ghostns" }\n',
+  }
+  const base = { 'web/src/features/control.tsx': view('  return control'), 'ci/edition-paths.tsv': MANIFEST, ...modules }
+  checkExit('a Business view reading its Business module permission is declared in business when the directory is not the namespace',
+    makeRepo({ ...base, 'web/src/features/bizview/view.tsx': read('adoption:thing:read') }), 0,
+    /declared in business \(modules\/claudeadoption\/\), view gated to business: adoption:thing:read/,
+    { args: [], stderrMustNotMatch: /\[(undeclared|paid-ungated)\]/ })
+  checkExit('an Engineer view reading an inline-literal namespace whose directory differs is declared in engineer',
+    makeRepo({ ...base, 'web/src/features/engview/view.tsx': read('accessmap:graph:read') }), 0,
+    /declared in engineer \(modules\/access-map\/\), view gated to engineer: accessmap:graph:read/,
+    { args: [], stderrMustNotMatch: /\[(undeclared|paid-ungated)\]/ })
+  checkExit('a Community file reading that Business permission is paid-ungated and names the module directory',
+    makeRepo({ ...base, 'web/src/features/commview/view.tsx': read('adoption:thing:read') }), 1,
+    /commview\/view\.tsx:2: \[paid-ungated\].*"adoption:thing:read".*modules\/claudeadoption\/ is placed business/, { args: [] })
+  checkExit('a module whose directory no paid line places leaves its permission undeclared',
+    makeRepo({ ...base, 'web/src/features/engview/view.tsx': read('ghostns:thing:read') }), 1,
+    /\[undeclared\].*"ghostns:thing:read"/, { args: [] })
+}
+
+// A support file named `.fixture.` is not a read, and is left out ONLY when the check can prove it: it has importers and
+// every one of them is a test file. A name is not trusted: a fixture a production file imports, one nothing imports, and a
+// file not named fixture that only tests import all stay judged.
+function fixtureSupportCases() {
+  const MANIFEST = ['pattern\tedition\trows\tnote', 'modules/engmod/\tengineer\tX1\tfixture',
+    'web/src/features/engview/\tengineer\tX1\tfixture', ''].join('\n')
+  const read = (permission) => `import { useAuth } from '@/lib/auth/context'
+export function V() { const { can } = useAuth(); return can('${permission}') }
+`
+  const list = "export const ADMIN_READS: ReadonlySet<string> = new Set(['engmod:thing:read'])\n"
+  const byTest = `import { ADMIN_READS } from './admin-reads.fixture'\nexport const size = ADMIN_READS.size\n`
+  const base = { 'web/src/features/control.tsx': view('  return control'), 'ci/edition-paths.tsv': MANIFEST,
+    'web/src/features/engview/view.tsx': read('engmod:thing:read') }
+  checkExit('a .fixture. file whose every importer is a test is not a read',
+    makeRepo({ ...base, 'web/src/features/navigation/admin-reads.fixture.ts': list,
+      'web/src/features/navigation/admin.test.tsx': byTest }), 0,
+    /admin-reads\.fixture\.ts is a test-only fixture \(every importer is a test: web\/src\/features\/navigation\/admin\.test\.tsx\)/,
+    { args: [], stderrMustNotMatch: /\[paid-ungated\]/ })
+  checkExit('the same fixture imported by a production file is still judged',
+    makeRepo({ ...base, 'web/src/features/navigation/admin-reads.fixture.ts': list,
+      'web/src/features/navigation/admin.test.tsx': byTest,
+      'web/src/features/navigation/use.tsx': `import { ADMIN_READS } from './admin-reads.fixture'\nexport const n = ADMIN_READS.size\n` }), 1,
+    /admin-reads\.fixture\.ts:1: \[paid-ungated\]/, { args: [] })
+  checkExit('a .fixture. file nothing imports is judged: no importer proves nothing',
+    makeRepo({ ...base, 'web/src/features/navigation/admin-reads.fixture.ts': list }), 1,
+    /admin-reads\.fixture\.ts:1: \[paid-ungated\]/, { args: [] })
+  checkExit('a file not named fixture that only tests import is judged: the name counts as well as the importers',
+    makeRepo({ ...base, 'web/src/features/navigation/admin-reads.ts': list,
+      'web/src/features/navigation/admin.test.tsx': byTest.replace('./admin-reads.fixture', './admin-reads') }), 1,
+    /admin-reads\.ts:1: \[paid-ungated\]/, { args: [] })
+}
+// An Engineer page that cross-links a Business module asks that module's permission through `may(p) = can(p) && on(p)`
+// with `on = useModuleEnabled()` («a module that is off is never asked»). The Console lead named THAT guard the gate
+// the rule learns that exact shape and no other. The same read without it stays a finding.
+const CONTROL_VIEW = view('  return control')
+function editionModuleGateCases() {
+  const MANIFEST = ['pattern\tedition\trows\tnote', 'modules/bizmod/\tbusiness\tX1\tfixture',
+    'web/src/features/engview/\tengineer\tX2\tfixture', ''].join('\n')
+  const hook = 'export function useModuleEnabled() { return (permission?: string) => !!permission }\n'
+  const view = (guard, importLine = "import { useModuleEnabled } from '@/stores/modules'") => `import { useAuth } from '@/lib/auth/context'
+${importLine}
+export function V() {
+  const { can } = useAuth()
+  const on = useModuleEnabled()
+  const may = (permission: string) => ${guard}
+  return may('bizmod:thing:read')
+}
+`
+  const base = (body, extra = {}) => ({ 'web/src/features/control.tsx': CONTROL_VIEW, 'ci/edition-paths.tsv': MANIFEST,
+    'web/src/stores/modules.ts': hook, 'web/src/features/engview/view.tsx': body, ...extra })
+  checkExit('an Engineer read of a Business permission behind useModuleEnabled is gated by it and is not a finding',
+    makeRepo(base(view('can(permission) && on(permission)'))), 0,
+    /declared in business \(modules\/bizmod\/\), view gated to engineer and by useModuleEnabled: bizmod:thing:read/,
+    { args: [], stderrMustNotMatch: /\[(undeclared|paid-ungated)\]/ })
+  checkExit('the operands may come in either order',
+    makeRepo(base(view('on(permission) && can(permission)'))), 0,
+    /view gated to engineer and by useModuleEnabled: bizmod:thing:read/, { args: [], stderrMustNotMatch: /\[paid-ungated\]/ })
+  checkExit('the SAME read without the guard is still paid-ungated',
+    makeRepo(base(view('can(permission)'))), 1, /engview\/view\.tsx:\d+: \[paid-ungated\].*"bizmod:thing:read"/, { args: [] })
+  checkExit('a guard whose second operand asks about something else is not the gate',
+    makeRepo(base(view("can(permission) && on('other')"))), 1, /\[paid-ungated\]/, { args: [] })
+  checkExit('a namesake useModuleEnabled that is not the stores/modules one is not the gate',
+    makeRepo(base(view('can(permission) && on(permission)', "import { useModuleEnabled } from '@/features/elsewhere'"),
+      { 'web/src/features/elsewhere.ts': hook })), 1, /\[paid-ungated\]/, { args: [] })
+  checkExit('an OR instead of an AND does not gate: the permission is asked whenever the module is off',
+    makeRepo(base(view('can(permission) || on(permission)'))), 1, /\[paid-ungated\]/, { args: [] })
+}
+// NAMED DEBT of paid-ungated reads: the Operations page and its status section, placed Community, ask
+// health:status:read, which only the Engineer health module declares, so in a Community build nobody holds it. They are listed
+// one by one (file + permission + the issue), exactly like the session-secret route permissions: the check is green with the
+// debt VISIBLE, the list covers nothing else, and an entry whose read stopped being ungated must leave it.
+function ungatedReadDebtCases() {
+  const MANIFEST = ['pattern\tedition\trows\tnote', 'modules/health/\tengineer\tX1\tfixture', ''].join('\n')
+  const read = (permission) => `import { useAuth } from '@/lib/auth/context'
+export function V() { const { can } = useAuth(); return can('${permission}') }
+`
+  // The debt is DATA, a committed file (ci/console-perms-ungated-debt.tsv: file, permission, issue, why), not a constant in the
+  // check: the product fix empties the file, and these cases keep their tests by writing their own.
+  const DEBT = ['file\tpermission\tissue\twhy',
+    'web/src/features/operations/operations-view.tsx\thealth:status:read\texample#1\tthe status section asks a permission only the Engineer health module declares',
+    'web/src/features/operations/views.tsx\thealth:status:read\texample#1\tthe page itself is gated on it', ''].join('\n')
+  const base = { 'web/src/features/control.tsx': view('  return control'), 'ci/edition-paths.tsv': MANIFEST,
+    'ci/console-perms-ungated-debt.tsv': DEBT,
+    'modules/health/api.go': 'package health\n\nfunc (m *Module) APINamespace() string { return "health" }\n' }
+  const both = { 'web/src/features/operations/operations-view.tsx': read('health:status:read'),
+    'web/src/features/operations/views.tsx': read('health:status:read') }
+  checkExit('the two Operations reads of health:status:read are named debt against their issue and the check is green',
+    makeRepo({ ...base, ...both }), 0,
+    /console debt: web\/src\/features\/operations\/operations-view\.tsx reads "health:status:read"[^\n]*example#1[\s\S]*console debt: web\/src\/features\/operations\/views\.tsx reads "health:status:read"[^\n]*example#1/,
+    { args: [], stderrMustNotMatch: /\[paid-ungated\]/ })
+  checkExit('another Community file reading the same permission is still a finding: the debt names files, not the permission',
+    makeRepo({ ...base, ...both, 'web/src/features/other/view.tsx': read('health:status:read') }), 1,
+    /other\/view\.tsx:2: \[paid-ungated\].*"health:status:read"/, { args: [] })
+  checkExit('a debt file whose read is gone must leave the list',
+    makeRepo({ ...base, ...both, 'web/src/features/operations/views.tsx': read('session:read') }), 1,
+    /operations\/views\.tsx[^\n]*no longer reads "health:status:read" without a gate: remove it from ci\/console-perms-ungated-debt\.tsv/, { args: [] })
+  checkExit('a tree without the debt files says nothing about them',
+    makeRepo({ ...base }), 0, undefined, { args: [], stderrMustNotMatch: /console-perms-ungated-debt|console debt: web\/src\/features\/operations/ })
+  const without = { ...base, ...both }
+  delete without['ci/console-perms-ungated-debt.tsv']
+  checkExit('without the debt file the same reads are findings: the debt is the file, not the check',
+    makeRepo(without), 1, /operations-view\.tsx:2: \[paid-ungated\]/, { args: [] })
+  checkExit('a debt line without an issue is refused: debt without an owner is not debt',
+    makeRepo({ ...base, ...both, 'ci/console-perms-ungated-debt.tsv': 'file\tpermission\tissue\twhy\nweb/src/features/operations/views.tsx\thealth:status:read\t\tno owner\n' }),
+    2, /ci\/console-perms-ungated-debt\.tsv.*issue/, { args: [] })
+}
+// The review of the rule found two ways to read a paid permission and go green: (1) only the FIRST literal of a file was judged, so
+// a gated `may('x')` followed by a bare `can('x')` passed; (2) a value BUILT from parts (a template) was attributed to the file
+// that happens to write the plain literal elsewhere, not to the call site that builds it. Both are findings; a literal handed
+// to the module switch itself (`on('x')`) is not a read and must not become one.
+function editionOriginHoleCases() {
+  const MANIFEST = ['pattern\tedition\trows\tnote', 'modules/engmod/\tengineer\tX1\tfixture',
+    'modules/bizmod/\tbusiness\tX3\tfixture', 'web/src/features/bizview/\tbusiness\tX2\tfixture',
+    'web/src/features/engview/\tengineer\tX1\tfixture', ''].join('\n')
+  const hook = 'export function useModuleEnabled() { return (permission?: string) => !!permission }\n'
+  const file = (body) => `import { useAuth } from '@/lib/auth/context'
+import { useModuleEnabled } from '@/stores/modules'
+export function V() {
+  const { can } = useAuth()
+  const on = useModuleEnabled()
+  const may = (permission: string) => can(permission) && on(permission)
+${body}
+}
+`
+  const base = (extra) => ({ 'web/src/features/control.tsx': CONTROL_VIEW, 'ci/edition-paths.tsv': MANIFEST,
+    'web/src/stores/modules.ts': hook, ...extra })
+  checkExit('a gated read followed by a BARE read of the same permission in an Engineer file is still a finding',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': file("  const a = may('bizmod:thing:read')\n  const b = can('bizmod:thing:read')\n  return a && b") })), 1,
+    /engview\/view\.tsx:8: \[paid-ungated\].*"bizmod:thing:read"/, { args: [] })
+  checkExit('the bare read first is a finding too (the order does not matter)',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': file("  const b = can('bizmod:thing:read')\n  const a = may('bizmod:thing:read')\n  return a && b") })), 1,
+    /engview\/view\.tsx:7: \[paid-ungated\]/, { args: [] })
+  checkExit('a literal handed to the module switch itself is not a read of the permission',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': file("  const a = may('bizmod:thing:read')\n  const m = on('bizmod:thing:read')\n  return a && m") })), 0,
+    /view gated to engineer and by useModuleEnabled: bizmod:thing:read/, { args: [], stderrMustNotMatch: /\[paid-ungated\]/ })
+  checkExit('a Community file BUILDING the permission from parts is judged at its own call site, not by a paid literal elsewhere',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/commview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nconst ns = 'engmod'\nexport function V() { const { can } = useAuth(); return can(`${ns}:thing:read`) }\n" })), 1,
+    /commview\/view\.tsx:3: \[paid-ungated\].*"engmod:thing:read"/, { args: [] })
+  checkExit('and the paid file that writes the plain literal is still fine',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n" })), 0,
+    /declared in engineer \(modules\/engmod\/\), view gated to engineer: engmod:thing:read/, { args: [], stderrMustNotMatch: /\[paid-ungated\]/ })
+  checkExit('a template HELD in a const and read through it is judged where it is built, not by a paid literal elsewhere',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/commview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nconst ns = 'engmod'\nconst P = `${ns}:thing:read`\nexport function V() { const { can } = useAuth(); return can(P) }\n" })), 1,
+    /commview\/view\.tsx:3: \[paid-ungated\].*"engmod:thing:read"/, { args: [] })
+  checkExit('a paid registry BUILT with a template, read by a Community generic reader, is judged at the registry (no false red)',
+    makeRepo(base({ 'web/src/features/engview/edition-views.tsx': "const ns = 'engmod'\nexport const VIEWS = [{ permission: `${ns}:thing:read` }]\n",
+      'web/src/features/generic.tsx': "import { useAuth } from '@/lib/auth/context'\nimport { VIEWS } from './engview/edition-views'\nexport function G() { const { can } = useAuth(); return VIEWS.filter((v) => can(v.permission)) }\n" })), 0,
+    /view gated to engineer: engmod:thing:read \(web\/src\/features\/engview\/edition-views\.tsx:2\)/, { args: [], stderrMustNotMatch: /\[paid-ungated\]/ })
+  checkExit('a template whose value only its declared TYPE carries (read through an identity helper in a paid file) is judged where it is built',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/engview/fmt.ts': 'export const fmt = (x: string) => `${x}`\n',
+      'web/src/features/commview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nimport { fmt } from '../engview/fmt'\nconst ns = 'engmod'\nexport const P = `${ns}:thing:read` as const\nexport function V(p: typeof P) { const { can } = useAuth(); return can(fmt(p)) }\n" })), 1,
+    /commview\/view\.tsx:4: \[paid-ungated\].*"engmod:thing:read"/, { args: [] })
+  checkExit('and a template typed as a UNION of literals, one of them a paid permission, is judged where it is built too',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/engview/fmt.ts': 'export const fmt = (x: string) => `${x}`\n',
+      'web/src/features/commview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nimport { fmt } from '../engview/fmt'\nconst f = Math.random() > 0.5\nexport const P = `${f ? 'engmod:thing' : 'session'}:read` as const\nexport function V(p: typeof P) { const { can } = useAuth(); return can(fmt(p)) }\n" })), 1,
+    /commview\/view\.tsx:4: \[paid-ungated\].*"engmod:thing:read"/, { args: [] })
+  checkExit('and a value a generic builder makes from a literal argument (mk(\'engmod\')) is judged where it is called',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/engview/fmt.ts': 'export const fmt = (x: string) => `${x}`\n',
+      'web/src/features/commview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nimport { fmt } from '../engview/fmt'\nfunction mk<T extends string>(n: T) { return `${n}:thing:read` as const }\nexport const P = mk('engmod')\nexport function V(p: typeof P) { const { can } = useAuth(); return can(fmt(p)) }\n" })), 1,
+    /commview\/view\.tsx:4: \[paid-ungated\].*"engmod:thing:read"/, { args: [] })
+  // the family of values a GENERIC builder makes, whatever the argument or the result: the callee decides, not the argument
+  const builderCase = (name, decls, line) => checkExit(`a generic builder's value, ${name}, is judged where it is built`,
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/engview/fmt.ts': 'export const fmt = (x: string) => `${x}`\n',
+      'web/src/features/commview/view.tsx': `import { useAuth } from '@/lib/auth/context'\nimport { fmt } from '../engview/fmt'\n${decls}\nexport function V(p: typeof P) { const { can } = useAuth(); return can(fmt(p)) }\n` })), 1,
+    new RegExp(`commview\\/view\\.tsx:${line}: \\[paid-ungated\\].*"engmod:thing:read"`), { args: [] })
+  const MK = 'function mk<T extends string>(n: T) { return `${n}:thing:read` as const }\n'
+  builderCase('fed by a const identifier', `${MK}const NS = 'engmod'\nexport const P = mk(NS)`, 5)
+  builderCase('fed by a literal under as const', `${MK}export const P = mk('engmod' as const)`, 4)
+  builderCase('fed by an enum member', `${MK}enum E { A = 'engmod' }\nexport const P = mk(E.A)`, 5)
+  builderCase('read as a property of its result', "function mk2<T extends string>(n: T) { return { p: `${n}:thing:read` as const } }\nexport const P = mk2('engmod').p", 4)
+  // Binary `+` string concatenation builds a permission string the same way a template does, so its origin is the file
+  // that concatenates it, never a paid literal elsewhere.
+  checkExit('a Community file BUILDING the permission with + concatenation is judged at its own call site, not by a paid literal elsewhere',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/commview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nconst ns = 'engmod'\nexport function V() { const { can } = useAuth(); return can(ns + ':thing:read') }\n" })), 1,
+    /commview\/view\.tsx:3: \[paid-ungated\].*"engmod:thing:read"/, { args: [] })
+  checkExit('a + concatenation HELD in a const and read through it is judged where it is built, not by a paid literal elsewhere',
+    makeRepo(base({ 'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/commview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nconst ns = 'engmod'\nconst P = ns + ':' + 'thing:read'\nexport function V() { const { can } = useAuth(); return can(P) }\n" })), 1,
+    /commview\/view\.tsx:3: \[paid-ungated\].*"engmod:thing:read"/, { args: [] })
+  checkExit('a paid registry BUILT with + concatenation, read by a Community generic reader, is judged at the registry (no false red)',
+    makeRepo(base({ 'web/src/features/engview/edition-views.tsx': "const ns = 'engmod'\nexport const VIEWS = [{ permission: ns + ':thing:read' }]\n",
+      'web/src/features/generic.tsx': "import { useAuth } from '@/lib/auth/context'\nimport { VIEWS } from './engview/edition-views'\nexport function G() { const { can } = useAuth(); return VIEWS.filter((v) => can(v.permission)) }\n" })), 0,
+    /view gated to engineer: engmod:thing:read \(web\/src\/features\/engview\/edition-views\.tsx:2\)/, { args: [], stderrMustNotMatch: /\[paid-ungated\]/ })
+  // Pin the test-only `.fixture.` skip inside the template and generic-builder origin loops as well.
+  const fixtureTemplateAndBuilder = [
+    "const ns = 'engmod'",
+    'export const T = `${ns}:thing:read` as const',
+    'function mk<K extends string>(k: K) { return `${k}:thing:read` as const }',
+    "export const B = mk('engmod')",
+    '',
+  ].join('\n')
+  checkExit('a test-only .fixture. file building a paid permission via template or generic builder is not an origin',
+    makeRepo(base({
+      'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/navigation/built.fixture.ts': fixtureTemplateAndBuilder,
+      'web/src/features/navigation/built.test.ts': "import { T, B } from './built.fixture'\nexport const pair = [T, B]\n",
+    })), 0,
+    /built\.fixture\.ts is a test-only fixture/,
+    { args: [], stderrMustNotMatch: /\[paid-ungated\]/ })
+  checkExit('the same .fixture. template/builder imported by a production file IS judged as an origin',
+    makeRepo(base({
+      'web/src/features/engview/view.tsx': "import { useAuth } from '@/lib/auth/context'\nexport function V() { const { can } = useAuth(); return can('engmod:thing:read') }\n",
+      'web/src/features/navigation/built.fixture.ts': fixtureTemplateAndBuilder,
+      'web/src/features/navigation/built.test.ts': "import { T, B } from './built.fixture'\nexport const pair = [T, B]\n",
+      'web/src/features/navigation/live.ts': "import { T } from './built.fixture'\nexport const live = T.length\n",
+    })), 1,
+    /built\.fixture\.ts:2: \[paid-ungated\]/, { args: [] })
+}
+function overviewFiguresCases() {
+  const MANIFEST = ['pattern\tedition\trows\tnote', 'modules/engmod/\tengineer\tX1\tfixture',
+    'web/src/features/engview/\tengineer\tX1\tfixture', ''].join('\n')
+  const hook = 'export function useModuleEnabled() { return (permission?: string) => !!permission }\n'
+  const overviewTs = (globExpr = "import.meta.glob<readonly OverviewFigure[]>('../*/overview-figure.tsx', { eager: true, import: 'OVERVIEW_FIGURES' })") => `export interface OverviewFigure {
+  id: string
+  order: number
+  permission: string
+  Figure: () => null
+}
+declare global {
+  interface ImportMeta {
+    glob<T>(pattern: string, options?: { eager?: boolean; import?: string }): Record<string, T>
+  }
+}
+export const OVERVIEW_FIGURES: readonly OverviewFigure[] = Object.values(${globExpr}).flat()
+`
+  const adminFigures = `import { useAuth } from '@/lib/auth/context'
+import { useModuleEnabled } from '@/stores/modules'
+import { OVERVIEW_FIGURES } from './overview-figures'
+export function AdminFigures() {
+  const { can } = useAuth()
+  const on = useModuleEnabled()
+  const shown: string[] = []
+  for (const { id, permission } of OVERVIEW_FIGURES)
+    if (can(permission) && on(permission)) shown.push(id)
+  return shown.length
+}
+`
+  const base = (extra = {}, globExpr) => ({
+    'web/src/features/control.tsx': CONTROL_VIEW,
+    'ci/edition-paths.tsv': MANIFEST,
+    'web/src/stores/modules.ts': hook,
+    'web/src/features/home/overview-figures.ts': overviewTs(globExpr),
+    'web/src/features/home/admin-figures.tsx': adminFigures,
+    ...extra,
+  })
+  checkExit('for-of destructured OVERVIEW_FIGURES resolves a paid folder figure to its folder edition',
+    makeRepo(base({
+      'web/src/features/engview/overview-figure.tsx': `import type { OverviewFigure } from '@/features/home/overview-figures'
+export const OVERVIEW_FIGURES = [{ id: 'eng', order: 20, permission: 'engmod:thing:read', Figure: () => null }] satisfies OverviewFigure[]
+`,
+    })), 0,
+    /declared in engineer \(modules\/engmod\/\), view gated to engineer: engmod:thing:read \(web\/src\/features\/engview\/overview-figure\.tsx:2\)/,
+    { args: [], stderrMustNotMatch: /\[(undeclared|paid-ungated|unreadable)\]/ })
+  check('an exported Community tree with no overview-figure.tsx folders resolves OVERVIEW_FIGURES to empty',
+    makeRepo({
+      'web/src/features/control.tsx': CONTROL_VIEW,
+      'web/src/stores/modules.ts': hook,
+      'web/src/features/home/overview-figures.ts': overviewTs(),
+      'web/src/features/home/admin-figures.tsx': adminFigures,
+    }), [])
+  check('an overview-figure.tsx carrying an undeclared permission is still caught',
+    makeRepo(base({
+      'web/src/features/engview/overview-figure.tsx': `import type { OverviewFigure } from '@/features/home/overview-figures'
+export const OVERVIEW_FIGURES = [{ id: 'eng', order: 20, permission: 'ghost:read', Figure: () => null }] satisfies OverviewFigure[]
+`,
+    })), ['undeclared ghost:read @ web/src/features/home/admin-figures.tsx:9'])
+  checkExit('a Community overview-figure.tsx reading an engineer permission is still paid-ungated',
+    makeRepo(base({
+      'web/src/features/commview/overview-figure.tsx': `import type { OverviewFigure } from '@/features/home/overview-figures'
+export const OVERVIEW_FIGURES = [{ id: 'comm', order: 20, permission: 'engmod:thing:read', Figure: () => null }] satisfies OverviewFigure[]
+`,
+    })), 1,
+    /commview\/overview-figure\.tsx:2: \[paid-ungated\].*"engmod:thing:read"/, { args: [] })
+  check('a non-eager or differently-patterned glob in overview-figures.ts fails closed when empty',
+    makeRepo(base({}, "import.meta.glob<readonly OverviewFigure[]>('../*/other.tsx', { eager: false })")),
+    ['unreadable - @ web/src/features/home/admin-figures.tsx:9'])
+}
+if (process.argv.includes('--edition-read-only')) {
+  editionReadCases()
+  panelEditionPredicateCases()
+  editionNamespaceCases()
+  fixtureSupportCases()
+  editionModuleGateCases()
+  ungatedReadDebtCases()
+  editionOriginHoleCases()
+  overviewFiguresCases()
+  console.log(`edition read regression: ${results.length - failures}/${results.length} pass`)
+  process.exit(failures ? 1 : 0)
+}
 if (process.argv.includes('--edition-only')) {
   editionCases()
   console.log(`edition regression: ${results.length - failures}/${results.length} pass`)
   process.exit(failures ? 1 : 0)
 }
 editionCases()
+debtCases()
+editionReadCases()
+panelEditionPredicateCases()
+editionNamespaceCases()
+fixtureSupportCases()
+editionModuleGateCases()
+ungatedReadDebtCases()
+editionOriginHoleCases()
+overviewFiguresCases()
 
 if (process.argv.includes('--global-only')) {
   computedGlobalCases()

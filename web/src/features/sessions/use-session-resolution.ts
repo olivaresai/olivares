@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -20,10 +20,10 @@
 //
 // Nothing about the resolution itself changed in the move: every comment below is the
 // one that was in `session-card.tsx`, and the card's own tests are the control.
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import type { RunDTO } from '@/features/agentops/types'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useLiveStream } from '@/features/shared'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
@@ -74,6 +74,7 @@ export function useSessionResolution(
   target: SessionTarget | null,
 ): SessionResolution {
   const { activeTenant, can } = useAuth()
+  const queryClient = useQueryClient()
   const canLiveRead = can('sessions:live:read')
   const canRunRead = can('sessions:run:read')
   const grants = {
@@ -81,6 +82,7 @@ export function useSessionResolution(
     runRead: canRunRead,
     runWrite: can('sessions:run:write'),
     runAdmin: can('sessions:run:admin'),
+    stop: can('sessions:stop:write'),
   }
 
   // Opened from a run row: the run itself announces the session it drives — a
@@ -139,18 +141,46 @@ export function useSessionResolution(
     liveRef
       ? snap.live_ref === liveRef
       : snap.session_ref === sessionRef && !isScopedRow(snap)
+  // Opened on a profiled run, the page listens by that run from the start: a fresh
+  // session's row is proven only once the tool reports its id, and the approval it asks
+  // for would otherwise wait for the next poll of the run. The filter does not move when
+  // live_ref arrives, so no frame is lost to a reconnect.
+  const streamRunRef = !target?.liveRef && seedProfiled ? target?.runRef : ''
   const [override, setOverride] = useState<LiveDTO | null>(null)
   const { status: streamStatus } = useLiveStream<LiveDTO>({
     path: '/v1/m/sessions/stream',
     events: ['session'],
-    query: liveRef
-      ? { live_ref: liveRef }
-      : sessionRef
-        ? { ref: sessionRef }
-        : undefined,
-    enabled: !!observedKey && canLiveRead,
+    query: streamRunRef
+      ? { run_ref: streamRunRef }
+      : liveRef
+        ? { live_ref: liveRef }
+        : sessionRef
+          ? { ref: sessionRef }
+          : undefined,
+    enabled: (!!streamRunRef || !!observedKey) && canLiveRead,
     onSnapshot: (snap) => {
-      if (matches(snap)) setOverride(snap)
+      if (!matches(snap) && !(streamRunRef && snap.run_ref === streamRunRef))
+        return
+      setOverride(snap)
+      // A tool's wait for a decision starts and ends on this stream. The run says it
+      // waits, so read it again now rather than on the next poll. A read already in
+      // flight is kept, but it may have started before this frame's change, so one
+      // more read follows when it settles; a burst of frames still asks for at most
+      // two (: the wait-start frame met the read of the frame before it).
+      if (snap.run_ref) {
+        const keep = { cancelRefetch: false }
+        for (const queryKey of [
+          agentOpsKeys.run(activeTenant, snap.run_ref),
+          agentOpsKeys.runs(activeTenant, runsParams),
+        ]) {
+          const filters = { queryKey, exact: true }
+          const stale = queryClient.isFetching(filters) > 0
+          const read = queryClient.invalidateQueries(filters, keep)
+          if (stale) {
+            void read.then(() => queryClient.invalidateQueries(filters, keep))
+          }
+        }
+      }
     },
   })
 

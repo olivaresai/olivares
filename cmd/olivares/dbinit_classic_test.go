@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,6 +44,15 @@ func TestDBInitThe26100InvocationKeepsItsResult(t *testing.T) {
 	t.Setenv("OLIVARES_DATA_DIR", dataDir)
 	args := []string{"init", "--superuser-dsn", "env:FH_DBINIT_COMPAT_MAINTENANCE",
 		"--app-password-file", dbInitPasswordFile(t, "fh-dbinit-compat-app-password")}
+	conn, err := pgx.Connect(ctx, maintenance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	// Roles are the cluster's, and other tests of this package provision on the same cluster
+	// (a generated olivares_app_<hex> stays after its database is dropped): what this test
+	// judges is what these two invocations add, not what the cluster already held.
+	generatedBefore := dbInitGeneratedNames(t, conn)
 	for run := 1; run <= 2; run++ { // the second run is the idempotent re-run
 		out, err := runDB(t, args...)
 		if err != nil {
@@ -62,23 +72,18 @@ func TestDBInitThe26100InvocationKeepsItsResult(t *testing.T) {
 			t.Fatalf("run %d split the owner or saved credentials:\n%s", run, out)
 		}
 	}
-	conn, err := pgx.Connect(ctx, maintenance)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(ctx)
 	var owner string
 	if err := conn.QueryRow(ctx, "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'olivares'").Scan(&owner); err != nil || owner != "olivares_app" {
 		t.Fatalf("database olivares owner = %q (%v), want the app role olivares_app", owner, err)
 	}
-	var generated, owners int
-	if err := conn.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM pg_database WHERE datname LIKE 'olivares\_%'),
-		(SELECT count(*) FROM pg_roles WHERE rolname LIKE 'olivares\_owner%' OR rolname LIKE 'olivares\_app\_%')`).Scan(&generated, &owners); err != nil {
-		t.Fatal(err)
+	var added []string
+	for _, name := range dbInitGeneratedNames(t, conn) {
+		if !slices.Contains(generatedBefore, name) {
+			added = append(added, name)
+		}
 	}
-	if generated != 0 || owners != 0 {
-		t.Fatalf("generated databases %d, generated or owner roles %d: want none", generated, owners)
+	if len(added) != 0 {
+		t.Fatalf("db init generated databases or owner roles %q: want none", added)
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "postgres")); !os.IsNotExist(err) {
 		t.Fatalf("db init wrote into the data directory: %v", err)
@@ -99,6 +104,25 @@ func TestDBInitThe26100InvocationKeepsItsResult(t *testing.T) {
 	if err != nil || !strings.Contains(out, "  app  : (password kept; not re-verified)") {
 		t.Fatalf("26.10.0 db init naming an existing role without a password file: %v\n%s", err, out)
 	}
+}
+
+// dbInitGeneratedNames lists the cluster's databases and roles named as quickstart's
+// provisioning names them (olivares_<hex>, olivares_app_<hex>, olivares_owner*), each
+// prefixed with its kind.
+func dbInitGeneratedNames(t *testing.T, conn *pgx.Conn) []string {
+	t.Helper()
+	rows, err := conn.Query(context.Background(), `
+		SELECT 'database ' || datname FROM pg_database WHERE datname LIKE 'olivares\_%'
+		UNION ALL
+		SELECT 'role ' || rolname FROM pg_roles WHERE rolname LIKE 'olivares\_owner%' OR rolname LIKE 'olivares\_app\_%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
 }
 
 // --print-sql shows the names its run uses: 26.10.0's names without --data-dir, the

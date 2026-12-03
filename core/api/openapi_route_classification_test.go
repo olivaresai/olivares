@@ -16,8 +16,6 @@ func TestAuthZENRouteClassificationPublicReason(t *testing.T) {
 		"GET /.well-known/authzen-configuration",
 		"POST /access/v1/evaluation",
 		"POST /access/v1/evaluations",
-		"POST /access/v1/search/subject",
-		"POST /access/v1/search/resource",
 		"POST /access/v1/search/action",
 		"POST /access/v1/access-review/export",
 	} {

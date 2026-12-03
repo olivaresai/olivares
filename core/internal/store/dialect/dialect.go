@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -237,6 +237,12 @@ type Dialect interface {
 	// LoginCapabilityControlStmts renders core v13's global login capability control
 	// relation (R5). Role-free: split-topology grants belong to the migration constructor.
 	LoginCapabilityControlStmts() []string
+
+	// RecordingFrameReleaseStmts renders core v37: the append-only recording frame release
+	// relation with its tenant and append-only guards, and on PostgreSQL the recording
+	// frame's own guard function. Role-free: the application role's revoke belongs to the
+	// migration constructor that knows the resolved roles.
+	RecordingFrameReleaseStmts() []string
 
 	// DirectoryWriterControlStmts renders core v7's raw directory-writer control.
 	// It is deliberately not an entity descriptor: runtime code may read it only

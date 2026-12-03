@@ -7,8 +7,8 @@ description: >-
   fuera de la máquina. Postura defensiva, por diseño.
 ---
 
-Esta es la **guía de endurecimiento del operador**: los pasos concretos para ejecutar el control
-plane de forma segura. Se sitúa *por encima* de las páginas explicativas —el
+Esta es la **guía de endurecimiento del operador**: los pasos concretos para ejecutar el
+servidor de forma segura. Se sitúa *por encima* de las páginas explicativas —el
 [modelo de seguridad](/es/explanation/security/security-model/) y el
 [modelo de amenazas](/es/explanation/security/threat-model/) explican los activos, las fronteras de
 confianza y por qué la postura es la que es—. Esta página es el *cómo*.
@@ -49,10 +49,20 @@ autenticación; los demás usuarios ven el requisito sin un control de edición.
 Exigir una passkey o un código de autenticación requiere primero demostrar que
 tu sesión puede usarlo. Usa **Gestionar proveedores de identidad** para configurar
 el inicio de sesión único.
+Mientras no elijas, los cambios de rol, las bajas de miembros, las invitaciones,
+añadir o eliminar una passkey y el propio ajuste piden a un administrador que tenga
+una passkey que funcione en esta dirección que la use. Es una confirmación, no una
+barrera: solo elegir **Clave de acceso** detiene una sesión robada o desatendida.
+
+Una passkey registrada también te permite iniciar sesión: la página de inicio ofrece **Usar
+una passkey** en cualquier dirección que sea un nombre de host (un navegador no usa passkeys
+en una dirección IP). La passkey debe verificarte con su PIN o biometría, y ese inicio de
+sesión cuenta durante 15 minutos como la prueba de passkey que pide **Passkey** como
+comprobación adicional.
 
 ### TLS mutuo para colectores remotos
 
-El collector de borde es una función Business; una compilación Community rechaza `olivares collector`. La opción `--grpc-client-ca` de abajo se aplica en el core.
+El collector de borde es una función Olivares AI Business; una compilación Olivares AI Community rechaza `olivares collector`. La opción `--grpc-client-ca` de abajo se aplica en el core.
 
 En la topología distribuida, los colectores de borde envían observaciones al core mediante
 **TLS mutuo** con certificado de cliente verificado. Actívalo dando al core una CA de cliente para que
@@ -72,7 +82,7 @@ TLS— y mantén una copia fuera de la máquina de la clave pública de auditor�
 
 ## 2. Gobierna las acciones destructivas con aprobaciones human-in-the-loop
 
-El control plane está gobernado por un core de autorización **deny-by-default** (RBAC, con un
+El servidor está gobernado por un core de autorización **deny-by-default** (RBAC, con un
 policy decision point Cedar/OPA opcional de solo-restricción que únicamente puede *quitar acceso*,
 nunca ampliarlo). Para el modelo —roles, el seam de política y la garantía de decisiones registradas—
 consulta [gobernar y aprobar](/es/how-to/govern-and-approve/). Los pasos operativos:
@@ -97,8 +107,7 @@ mismo RBAC deny-by-default y a la misma auditoría por lectura que todo lo demá
 
 ## 3. Verifica una release antes de ejecutarla
 
-Un control plane es un producto de seguridad —demuestra que una release es la que el proyecto publicó
-antes de ejecutarla—. La cadena completa (firma sobre los checksums, procedencia SLSA, SBOM
+Olivares AI se ejecuta con acceso a tus hosts y credenciales, así que demuestra que una release es la que el proyecto publicó antes de ejecutarla. La cadena completa (firma sobre los checksums, procedencia SLSA, SBOM
 y atestaciones OpenVEX, keyless online o totalmente offline) está en
 [verifica lo que descargaste](/es/how-to/verify-a-release/). La única regla que no tiene
 excepciones:
@@ -115,8 +124,8 @@ etiqueta mutable.
   Ed25519 se expone como una exportación **pull** autenticada en varios formatos SIEM, de modo que tu
   SIEM o store WORM conserve una copia inmutable que re-verifica la cadena offline. La
   copia fuera de la máquina es el control real frente a un host completamente comprometido —ver
-  [reenviar la auditoría a Splunk](/es/how-to/forward-audit-to-splunk/).
-- **Sin telemetría obligatoria ni egreso del plano de control de forma predeterminada.** El
+  reenviar la auditoría a Splunk (Olivares AI Business).
+- **Sin telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada.** El
   data plane (los colectores) siempre se ejecuta en tu infraestructura, y el access map
   almacena **relaciones, nunca payloads, secretos o PII** —datos mínimos es una propiedad
   del cable, no un ajuste—. Solo cruza tu perímetro lo que **tú** configuras para que lo

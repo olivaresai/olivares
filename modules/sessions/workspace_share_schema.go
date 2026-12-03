@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -51,14 +51,14 @@ type shareGuest struct {
 
 // Share link targets, fixed when the link is made.
 const (
-	shareTargetFile = "file"
-	shareTargetDir  = "dir"
+	shareTargetFile = "file" //nolint:unused // used by enterprise overlay module-overlay/sessions/share_links_enterprise.go
+	shareTargetDir  = "dir"  //nolint:unused // used by enterprise overlay module-overlay/sessions/share_links_enterprise.go
 )
 
 // Share link states. An expired link keeps state active: its end is expires_at.
 const (
-	shareActive  = "active"
-	shareRevoked = "revoked"
+	shareActive  = "active"  //nolint:unused // used by enterprise overlay module-overlay/sessions/share_links_enterprise.go
+	shareRevoked = "revoked" //nolint:unused // used by enterprise overlay module-overlay/sessions/share_links_enterprise.go
 )
 
 // registerWorkspaceShareSchema declares the share link entity.

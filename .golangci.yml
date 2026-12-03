@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # golangci-lint v2 configuration (schema version 2). Pinned tool: v2.12.2.
@@ -11,7 +11,7 @@
 version: "2"
 
 run:
-  timeout: 5m
+  timeout: 15m
   tests: true
   # Allow concurrent per-module runs to share the cache safely.
   allow-parallel-runners: true
@@ -20,20 +20,20 @@ linters:
   # `standard` = errcheck, govet, ineffassign, staticcheck, unused.
   default: standard
   enable:
-    # NO es "low noise", y decirlo invitaba a no mirarlo. Las cifras de esta nota estuvieron
-    # MAL desde que se escribio y se propagaron a otros tres ficheros: colgaban "217 de 473"
-    # (recuento CON los topes que este mismo bloque quita) y luego un desglose de 817
-    # apariciones cuyas filas sumaban 1022. Un desglose que no suma su propio total no es un
-    # desglose. Re-derivado el 2026-08-18 con `bash scripts/misspell-census.sh` sobre los doce
-    # modulos de go.work y los topes a 0: 978 hallazgos = 484 comentarios + 270 cadenas de
-    # test + 134 cadenas de produccion + 90 identificadores, y la herramienta SALE 1 si esas
-    # filas dejan de sumar. 120 formas distintas; las cinco mayores son ortografia britanica
-    # contra el `locale: US` que este fichero fija mas abajo (cancelled 146, licence 121,
-    # behaviour 102, organisation 73, catalogue 50). "Ni una errata" se sostiene; "todas son
-    # britanicas" NO: la cola trae falsos positivos como `adn` (13), el prefijo de los add-on
-    # de Dodo. Solo los identificadores necesitan criterio. NO copies estas cifras a mano a
-    # ningun otro sitio: corre el censo.
-    - misspell # ortografia en comentarios/cadenas; barato, y NO de bajo volumen
+    # It is NOT "low noise", and saying so invited people not to look at it. The figures in this
+    # note were WRONG from the moment they were written and spread to three other files: they hung
+    # "217 of 473" (a count WITH the caps this very block removes) and then a breakdown of 817
+    # occurrences whose rows added up to 1022. A breakdown that does not add up to its own total is not
+    # a breakdown. Re-derived on 2026-08-18 with `bash scripts/misspell-census.sh` over the twelve
+    # modules of go.work and the caps at 0: 978 findings = 484 comments + 270 test
+    # strings + 134 production strings + 90 identifiers, and the tool EXITS 1 if those
+    # rows stop adding up. 120 distinct forms; the five largest are British spelling
+    # against the `locale: US` this file sets below (cancelled 146, licence 121,
+    # behaviour 102, organisation 73, catalogue 50). "Not a single typo" holds; "all are
+    # British" does NOT: the tail has false positives such as `adn` (13), the prefix of the Dodo
+    # add-ons. Only the identifiers need judgment. Do NOT copy these figures by hand to
+    # any other place: run the census.
+    - misspell # spelling in comments/strings; cheap, and NOT low-volume
     - revive # golint successor; style + exported-symbol docs
   disable: []
 
@@ -71,22 +71,22 @@ linters:
       # MITRE is a proper noun (the org behind ATLAS/ATT&CK); the US dictionary
       # otherwise false-flags it as a misspelling of "miter". Mosquitto is the
       # Eclipse MQTT broker, false-flagged as a misspelling of "mosquito".
-      # Y la prosa en ESPANOL, que en este repositorio es deliberada (el canon, los hooks y
-      # buena parte de los comentarios van en espanol) y que un diccionario US lee como
-      # erratas inglesas. misspell no sabe saltarse un idioma, asi que la lista crece por
-      # MEDICION y no por prevision: estas cuatro apariciones son las que hay hoy, todas en
-      # cloud/control-plane, medidas el 2026-08-18. Los otros cuatro modulos grandes dieron
-      # CERO, asi que no se anaden palabras "por si acaso".
+      # And the SPANISH prose, which in this repository is deliberate (the canon, the hooks and
+      # a good part of the comments are in Spanish) and which a US dictionary reads as
+      # English typos. misspell cannot skip a language, so the list grows by
+      # MEASUREMENT and not by foresight: these four occurrences are the ones there are today, all in
+      # cloud/control-plane, measured on 2026-08-18. The other four large modules gave
+      # ZERO, so no words are added "just in case".
       ignore-rules:
         - mitre
         - mosquitto
         - dependencias
         - versiones
-        # `statuser` es la convencion `-er` de Go, no una errata de "statuses": nombra la
-        # variable que sostiene un `store.AuditSpoolStatuser` (core/residency/store.go:185,
-        # core/api/handlers_connector_health.go:332). Renombrarla romperia la correspondencia
-        # con el nombre del interfaz, que es justo lo que la convencion existe para dar.
-        # Medido el 2026-08-20: OCHO apariciones, TODAS como identificador y ninguna exportada.
+        # `statuser` is Go's `-er` convention, not a typo of "statuses": it names the
+        # variable that holds a `store.AuditSpoolStatuser` (core/residency/store.go:185,
+        # core/api/handlers_connector_health.go:332). Renaming it would break the correspondence
+        # with the interface name, which is exactly what the convention exists to give.
+        # Measured on 2026-08-20: EIGHT occurrences, ALL as an identifier and none exported.
         - statuser
 
   exclusions:
@@ -125,19 +125,19 @@ formatters:
       - builtin$
       - examples$
 
-# ── SIN TOPES, y no es preferencia: con los de por defecto este fichero MENTIA ────────
-# golangci-lint corta por defecto en `max-issues-per-linter: 50` y `max-same-issues: 3`,
-# y este repositorio no los fijaba, asi que heredaba los dos. Medido el 2026-08-18 sobre
-# cloud/control-plane con un solo linter: 50 hallazgos con los topes, **178 sin ellos**.
-# 3,6x en un modulo.
+# ── NO CAPS, and this is not a preference: with the defaults this file LIED ────────
+# golangci-lint cuts off by default at `max-issues-per-linter: 50` and `max-same-issues: 3`,
+# and this repository did not set them, so it inherited both. Measured on 2026-08-18 on
+# cloud/control-plane with a single linter: 50 findings with the caps, **178 without them**.
+# 3.6x in one module.
 #
-# El coste no es el numero: es que `CLAUDE.md` cita "473 hallazgos en nueve modulos" como
-# el tamano de la campana de lint, y esa cifra se tomo con los topes puestos. Es un SUELO
-# presentado como recuento, y una campana planificada contra el se queda corta sin que
-# nada lo diga. El sintoma estaba a la vista y no lo lei: un histograma con "3x behaviour,
-# 3x organisations, 3x cancelled, 3x catalogue" no es una distribucion, es `max-same-issues`.
+# The cost is not the number: it is that `CLAUDE.md` cites "473 findings across nine modules" as
+# the size of the lint campaign, and that figure was taken with the caps on. It is a FLOOR
+# presented as a count, and a campaign planned against it falls short without anything
+# saying so. The symptom was in plain sight and I did not read it: a histogram with "3x behaviour,
+# 3x organisations, 3x cancelled, 3x catalogue" is not a distribution, it is `max-same-issues`.
 #
-# Un gate que esconde hallazgos para que la salida sea comoda no es un gate. 0 = todos.
+# A gate that hides findings to keep the output comfortable is not a gate. 0 = all.
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

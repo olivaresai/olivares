@@ -7,10 +7,22 @@
     "7d": "7 日間",
     "30d": "30 日間"
   },
+  "adminOnly": "このサーバーのホスト、ディスク、バックアップはサーバー管理者に表示されます。必要な場合は管理者に依頼してください。",
+  "status": {
+    "heading": "コンポーネント",
+    "healthy": "すべて正常に動作しています。",
+    "healthyConfigured": "設定済みのものはすべて正常に動作しています。未設定: {{list}}。",
+    "attention": "対応が必要: {{list}}。"
+  },
   "host": {
     "heading": "ホスト",
     "keeps24": "ホストは 24 時間分の履歴を保持するため、グラフは直近 24 時間を表示します。",
     "unavailable": "このホストではホストのメトリクスを利用できません。報告できるのは Linux のみです。",
+    "verdict": {
+      "fine": "ホストのディスクとメモリには余裕があります。",
+      "disk": "データを保存しているディスクの使用率は {{pct}} です。",
+      "memory": "メモリの使用率は {{pct}} です。"
+    },
     "noHistory": "ホストはまだサンプルを記録していません。",
     "noFilesystems": "サイズを報告したファイルシステムはありません。",
     "noFolders": "セッションフォルダーはありません。",
@@ -76,5 +88,62 @@
   },
   "usage": {
     "heading": "使用量"
+  },
+  "statusPage": {
+    "title": "Olivares AI — ステータス",
+    "subtitle": "すべてのコンポーネントの現在の稼働状況。",
+    "unavailable": "ステータス情報は現在利用できません。",
+    "lastUpdated": "最終更新: {{time}}",
+    "overall": {
+      "operational": "すべてのシステムが正常稼働中",
+      "not_configured": "正常稼働中 — 任意機能が未設定",
+      "degraded": "一部システムに障害",
+      "outage": "重大なシステム障害"
+    },
+    "component": {
+      "api": "API",
+      "knowledge": "ナレッジ検索",
+      "store": "データベース",
+      "connectors": "コネクター",
+      "ingest": "データ取り込み",
+      "audit_spool": "監査スプール"
+    },
+    "status": {
+      "operational": "正常",
+      "not_configured": "未設定",
+      "degraded": "劣化",
+      "outage": "障害"
+    },
+    "refresh": "更新"
+  },
+  "figures": {
+    "live": "稼働中のセッション",
+    "liveCaption": "実行中、またはあなたを待っています",
+    "load": "負荷 · 1 分",
+    "loadCaption": "5 分 {{five}} · 15 分 {{fifteen}}",
+    "memory": "使用中のメモリ",
+    "of": "{{total}} 中",
+    "disk": "空きディスク",
+    "diskCaption": "{{mount}} の {{total}} 中",
+    "backup": "最新のバックアップ",
+    "noBackup": "まだありません",
+    "noBackupCaption": "このサーバーではまだバックアップが実行されていません",
+    "backupOld": "バックアップ目標より古い",
+    "update": "アップデート",
+    "updateAvailable": "{{version}} が利用可能",
+    "updateSecurity": "セキュリティ勧告を修正",
+    "upToDate": "最新です",
+    "updateChecked": "確認 {{time}}",
+    "availability": "可用性",
+    "windowHours": "過去 {{count}} 時間",
+    "windowMinutes": "過去 {{count}} 分",
+    "requestsPerMinute": "毎分リクエスト数",
+    "requestsCaption": "過去 5 分間",
+    "jobQueue": "ジョブキュー",
+    "jobQueueCaption": "処理待ちのイベント"
+  },
+  "chartEmpty": {
+    "title": "まだ表示するものがありません",
+    "description": "サーバーに表示する値ができ次第、このグラフに表示されます。"
   }
 }

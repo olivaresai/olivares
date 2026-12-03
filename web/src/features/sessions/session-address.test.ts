@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,6 +12,8 @@ import {
   DEFAULT_PANE,
   MAX_ADDRESS_LENGTH,
   addressOf,
+  agentOfPanel,
+  agentPanel,
   decodeSessionAddress,
   isSessionAddress,
   targetFromAddress,
@@ -183,6 +185,48 @@ describe('decodeSessionAddress — a bad value falls back AND says which', () =>
     }
     // Absent is the default (Context), not an issue.
     expect(decodeSessionAddress({ session: 'live:lr-1' }).issues).toEqual([])
+  })
+
+  // An agent a person opens has a tab of its own, `?panel=agent:<call id>` (the Agents tab):
+  // the call id is the tool's own, letters, digits, `_` and `-`, so the address keeps it, and
+  // nothing else that a link could use to carry text.
+  it("reads an agent's own tab, by its call id, and refuses anything else after agent:", () => {
+    for (const id of ['toolu_01AbC9xYz', 'call_7f3e-2', 'toolu_C']) {
+      const { value, issues } = decodeSessionAddress({
+        session: 'run:r1',
+        panel: `agent:${id}`,
+      })
+      expect(issues, id).toEqual([])
+      expect(value.panel, id).toBe(`agent:${id}`)
+    }
+    for (const bad of [
+      'agent:',
+      'agent:a b',
+      'agent:../x',
+      'agent:<b>',
+      `agent:${'x'.repeat(129)}`,
+      'Agent:toolu_1',
+    ]) {
+      const { value, issues } = decodeSessionAddress({
+        session: 'run:r1',
+        panel: bad,
+      })
+      expect(issues, bad).toEqual(['panel'])
+      expect(value.panel, bad).toBeUndefined()
+    }
+  })
+
+  // The pane and the cockpit write an agent's tab through one helper and read it back
+  // through the other, so the value they write is the one the address keeps.
+  it("writes and reads an agent's tab through one pair of helpers", () => {
+    const panel = agentPanel('toolu_01JZpXJf9zTAJfcn6KepRbGH')
+    expect(decodeSessionAddress({ session: 'run:r1', panel })).toEqual({
+      value: { address: 'run:r1', pane: 'narrative', panel },
+      issues: [],
+    })
+    expect(agentOfPanel(panel)).toBe('toolu_01JZpXJf9zTAJfcn6KepRbGH')
+    expect(agentOfPanel('agents')).toBeUndefined()
+    expect(agentOfPanel(undefined)).toBeUndefined()
   })
 
   it('an absent key is not an issue — it is the default', () => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,24 +14,30 @@ import (
 
 // The OpenAPI document is the published REST contract (DoD: "OpenAPI/proto
 // publicados"). It is built programmatically (so it is always valid JSON) once
-// per Server (in New — per-Server, not a package-level once, so a test-swapped
-// deprecation table is honored by the served endpoint too). Modules'
-// /v1/m/<ns>/ routes are not enumerated here — a module publishes its own
-// sub-spec; this document describes the engine surface that is stable for the
-// web UI and SDK clients.
+// per Server, lazily on the first GET /openapi.json using the deprecation table
+// New indexed (per-Server, not a package-level once, so a test-swapped
+// deprecation table is honored by the served endpoint too). This file describes the
+// engine's own paths. The module operations published as stable
+// (stable_module_operations.go) are reflected from the routes the modules register
+// and added to this document by StableOpenAPIDocument; the rest of the module
+// routes are in the beta document.
 
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
-	writeJSON(w, http.StatusOK, s.openapiDoc)
+	writeJSON(w, http.StatusOK, s.runningStableDocument())
 }
 
-// OpenAPIDocument returns the published OpenAPI 3.1 document as a Go value — the
-// exact document served at GET /openapi.json. It is exported so the build can
+// OpenAPIDocument returns the whole OpenAPI 3.1 document as a Go value: every operation the
+// binary registers. GET /openapi.json serves PublishedOpenAPI of it. It is exported so the build can
 // emit a committed spec snapshot for the web client's typed codegen WITHOUT a
 // running server (`olivares openapi` → web/openapi/openapi.json), keeping the
 // generated TypeScript reproducible and CI-checkable against this Go source.
 func OpenAPIDocument() map[string]any { return buildOpenAPI() }
 
 func buildOpenAPI() map[string]any {
+	return buildOpenAPIWithDeprecations(indexDeprecations(routeDeprecations))
+}
+
+func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]any {
 	obj := func(kv ...any) map[string]any {
 		m := map[string]any{}
 		for i := 0; i+1 < len(kv); i += 2 {
@@ -96,6 +102,9 @@ func buildOpenAPI() map[string]any {
 	idParam := obj("name", "id", "in", "path", "required", true,
 		"description", "Resource identifier (UUIDv7).",
 		"schema", obj("type", "string", "format", "uuid"))
+	groupUserParam := obj("name", "user_id", "in", "path", "required", true,
+		"description", "The person's user id (UUIDv7).",
+		"schema", obj("type", "string", "format", "uuid"))
 	agentIDParam := obj("name", "agentID", "in", "path", "required", true,
 		"description", "Agent identifier (UUIDv7).",
 		"schema", obj("type", "string", "format", "uuid"))
@@ -141,8 +150,12 @@ func buildOpenAPI() map[string]any {
 	// list operations are one handler (auditListInto): a parameter declared on only one
 	// of them is exactly how the system route came to publish that it accepts no query.
 	auditFromParam := obj("name", "from", "in", "query", "required", false,
-		"description", "Start from this sequence number. The page runs FORWARDS from it, in ascending sequence order; pair it with head_seq to address the newest events.",
+		"description", "Start from this sequence number. The page runs FORWARDS from it, in ascending sequence order; pair it with head_seq to address the newest events. With `order=desc` the page runs BACKWARDS from it (default: the head), and `next_from` is the next page's `from`.",
 		"schema", obj("type", "integer", "default", 1))
+	// The scan direction of the same handler, so both audit list operations declare it.
+	auditOrderParam := obj("name", "order", "in", "query", "required", false,
+		"description", "`asc` (the default) reads oldest first; `desc` reads newest first with the same filters and the filtered envelope: `next_from` is one below the last returned event while `has_more`, and `scan_complete` is true once the scan reached the first event. Any other value is a 400. A store without the backward scan answers 501 `audit_filter_unavailable`.",
+		"schema", obj("type", "string", "enum", arr("asc", "desc"), "default", "asc"))
 	// Repeatable, and declared as such: one occurrence per action family to leave out.
 	// It filters the VIEW only — the ledger still records every event, including the
 	// read this request performs, so an unfiltered page still returns them all.
@@ -159,12 +172,44 @@ func buildOpenAPI() map[string]any {
 		"description", "Only entries about sessions that work in this folder (the exact working-directory path, not a prefix: a trailing slash is another path), and the approval each session names now, with the same limits as `tool`. Combine it with `tool` to narrow both. It is given once. The system ledger refuses it (400). A deployment without the sessions module answers 501 `audit_filter_unavailable`.",
 		"schema", obj("type", "string"))
 
+	// The filters both audit list operations and the export read (parseAuditFilters): each is
+	// given once; an empty value clears it, never matches the empty string.
+	auditFilterParams := arr(
+		obj("name", "since", "in", "query", "required", false,
+			"description", "Only events at or after this instant (RFC 3339); any other value is a 400.",
+			"schema", obj("type", "string", "format", "date-time")),
+		obj("name", "until", "in", "query", "required", false,
+			"description", "Only events at or before this instant (RFC 3339); any other value is a 400.",
+			"schema", obj("type", "string", "format", "date-time")),
+		obj("name", "actor", "in", "query", "required", false,
+			"description", "Only events of this actor, matched exactly.",
+			"schema", obj("type", "string")),
+		obj("name", "action", "in", "query", "required", false,
+			"description", "Only events whose action starts with this prefix.",
+			"schema", obj("type", "string")),
+		obj("name", "target_kind", "in", "query", "required", false,
+			"description", "Only events about a target of this kind, matched exactly.",
+			"schema", obj("type", "string")),
+		obj("name", "target_id", "in", "query", "required", false,
+			"description", "Only events about this target id, matched exactly.",
+			"schema", obj("type", "string")),
+		obj("name", "q", "in", "query", "required", false,
+			"description", "Only events whose action, actor, target kind or target id contains this text, case ignored.",
+			"schema", obj("type", "string")),
+	)
+	auditListParams := func(params ...any) []any { return append(params, auditFilterParams...) }
+
 	errResponses := func() map[string]any {
 		return obj(
 			"400", jsonResp("Bad request", ref("Error")),
 			"401", jsonResp("Unauthenticated", ref("Error")),
 			"403", jsonResp("Forbidden", ref("Error")),
 			"404", jsonResp("Not found", ref("Error")),
+			// 408 request_abandoned is the transport's answer, not a route's: a request
+			// whose caller went away while the engine was deciding who it is or what it
+			// may do, or during the handler's read (abandoned.go, statusForRequest). The
+			// module documents carry the same sentence (RequestAbandonedResponse).
+			"408", jsonResp(requestAbandonedDescription, ref("Error")),
 			"409", jsonResp("Conflict / setup required", ref("Error")),
 			"429", jsonResp("Rate limited", ref("Error")),
 		)
@@ -231,6 +276,14 @@ func buildOpenAPI() map[string]any {
 		return o
 	}
 
+	// stillPublished keeps a success status an earlier document published and the handler never
+	// sends: a client generated from that document keeps the answer it was built with, and the
+	// status the handler does send is published beside it.
+	stillPublished := func(o map[string]any, status, sent string, content map[string]any) map[string]any {
+		o["responses"].(map[string]any)[status] = oas.StillPublished(sent, content)
+		return o
+	}
+
 	rawOp := func(id, summary string, tags []string, secured bool, desc string, contentTypes ...string) map[string]any {
 		o := op(id, summary, tags, secured, jsonResp("OK", obj("type", "object")), nil)
 		content := map[string]any{}
@@ -277,6 +330,14 @@ func buildOpenAPI() map[string]any {
 		"properties", obj("current_password", obj("type", "string", "writeOnly", true),
 			"new_password", obj("type", "string", "minLength", auth.MinPasswordLen, "writeOnly", true))))
 
+	memberPasswordReset := op204("resetMemberPassword",
+		"Set a temporary password for a member of the resolved tenant who forgot theirs: the person chooses their own at the next sign-in, every session of the account ends, and the reset is recorded as user.set_password without the password (409 sso_account for a person on single sign-on, account_has_own_credentials for an account this organization does not hold, cannot_reset_own_password for the caller's own; 403 when the member outranks the caller or the caller is confined to a workspace; 404 when the id is not a member; a person's session with the administrative step-up, never an API token)",
+		tagSystem, true, idParam, tenantParam)
+	memberPasswordReset["requestBody"] = body(obj("type", "object", "additionalProperties", false,
+		"required", arr("password"),
+		"properties", obj("password", obj("type", "string", "minLength", auth.MinPasswordLen, "writeOnly", true,
+			"description", "The temporary password; the person replaces it at the next sign-in."))))
+
 	paths := obj(
 		// ── Health ──────────────────────────────────────────────────────
 		"/healthz", obj("get", op("healthz", "Liveness probe", tagHealth, false,
@@ -304,6 +365,12 @@ func buildOpenAPI() map[string]any {
 		"/v1/setup", obj("post", op201("setupFirstAdmin", "Create the first organization and the superadmin that owns it, with the one-time setup token", tagAuth, false,
 			jsonResp("Created", ref("SetupResult")),
 			body(ref("SetupInput")))),
+		"/v1/setup/host-admin", obj(
+			"get", op("getHostAdminState", "Whether the first run offers the appliance's host administrator step", tagAuth, true,
+				jsonResp("OK", ref("HostAdminState")), nil),
+			"post", op201("createHostAdmin", "Create the product administrator's host account in wheel, once, with the unused setup token (seedless appliance only)", tagAuth, true,
+				jsonResp("Created", ref("HostAdminResult")),
+				body(ref("HostAdminInput")))),
 		"/v1/auth/login", obj("post", op("login", "Exchange email/password for a session token", tagAuth, false,
 			jsonResp("OK", ref("LoginResponse")),
 			body(ref("LoginInput")))),
@@ -319,7 +386,11 @@ func buildOpenAPI() map[string]any {
 		"/v1/auth/sessions/{id}", obj("delete", op204("deleteAuthSession",
 			"End one of the calling person's other sessions; cross-user ids are concealed and the current session is refused",
 			tagAuth, true, idParam)),
-		"/v1/account/password", obj("post", passwordChange),
+		"/v1/account/password", obj(
+			"get", op("getOwnPasswordStatus", "Read the signed-in person's local password status and the recorded time it was set", tagAuth, true,
+				jsonResp("Own password status", oas.SchemaFor[auth.PasswordStatus]()), nil),
+			"post", passwordChange),
+		"/v1/auth/token-exchange", obj("post", tokenExchangeOperation(obj, arr, bearer, tagAuth)),
 		"/v1/auth/refresh", obj("post", op("refreshToken", "Renew the calling session token (rotates the credential, extends expiry)", tagAuth, true,
 			jsonResp("OK", ref("SessionResponse")), nil)),
 		"/v1/auth/whoami", obj("get", op("whoami", "The calling principal and its tenant grants", tagAuth, true,
@@ -329,6 +400,17 @@ func buildOpenAPI() map[string]any {
 			jsonResp("OK", ref("CapabilityResults")),
 			body(ref("CapabilityQuestions")), tenantParam),
 			jsonResp("Common authorization evidence is unavailable; no target was resolved", ref("Error")))),
+		// OpenID AuthZEN 1.0 search (Search APIs, section 8), which the console's access review reads:
+		// who may do an action on a resource, and what a subject may do it on. The evaluation
+		// endpoints stay the external PEP's protocol (openapi_route_classification.go).
+		"/access/v1/search/subject", obj("post", op("searchAuthzenSubjects",
+			"Who may perform the action on the resource: the tenant's users and tokens the authorizer allows, one page of candidates scanned per request (AuthZEN 1.0 subject search). Needs authz:read; answers 404 while the operator has the AuthZEN search surface disabled and 403 outside its permitted network",
+			tagAuth, true,
+			jsonResp("OK", ref("AuthZENSearchResponse")), body(ref("AuthZENSearchRequest")), tenantParam)),
+		"/access/v1/search/resource", obj("post", op("searchAuthzenResources",
+			"What the subject may perform the action on: the tenant's resources, agents or sessions of resource.type the authorizer allows, one store page of candidates scanned per request (AuthZEN 1.0 resource search). Needs authz:read; answers 404 while the operator has the AuthZEN search surface disabled and 403 outside its permitted network",
+			tagAuth, true,
+			jsonResp("OK", ref("AuthZENSearchResponse")), body(ref("AuthZENSearchRequest")), tenantParam)),
 		"/v1/auth/effective-rights", obj("get", op("getEffectiveRights",
 			"One trustee's effective rights over one node: the subject, the node, the assurance the answer holds, the lineage path and each right's state. Needs authz:admin; answers 404 while the operator has the AuthZEN search surface disabled and 403 outside its permitted network",
 			tagAuth, true,
@@ -365,6 +447,15 @@ func buildOpenAPI() map[string]any {
 				"ok", obj("type", "boolean"),
 				"aal", obj("type", "integer", "description", "The session's authenticator assurance level after the step-up."),
 			), "required", arr("ok", "aal"))),
+			body(ref("WebAuthnCredentialInput")))),
+		"/v1/auth/webauthn/sign-in/options", obj("post", op("webauthnSignInOptions",
+			"Issue WebAuthn assertion options (challenge) to sign in with a passkey: no session, no allow-list, user verification required",
+			tagAuth, false,
+			jsonResp("OK", ref("WebAuthnCeremonyOptions")), nil)),
+		"/v1/auth/webauthn/sign-in", obj("post", op("webauthnSignIn",
+			"Sign in with a passkey: verify the browser's assertion and open a session at the passkey's assurance (401 on any refused assertion, like a wrong password)",
+			tagAuth, false,
+			jsonResp("OK", ref("SessionResponse")),
 			body(ref("WebAuthnCredentialInput")))),
 		"/v1/auth/webauthn/credentials", obj("get", op("listWebAuthnCredentials",
 			"The calling user's registered authenticators — id, label and registration time only, never key material",
@@ -458,7 +549,7 @@ func buildOpenAPI() map[string]any {
 		// ── Audit ──────────────────────────────────────────────────────
 		"/v1/audit", obj("get", op("listAuditEvents", "Read the tenant evidence ledger", tagAudit, true,
 			jsonResp("OK", auditListOf(ref("AuditEvent"))),
-			nil, tenantParam, auditFromParam, limitParam, auditExcludeActionParam, auditToolParam, auditFolderParam)),
+			nil, auditListParams(tenantParam, auditFromParam, limitParam, auditExcludeActionParam, auditToolParam, auditFolderParam, auditOrderParam)...)),
 		// The system route runs the SAME handler, so it has always accepted ?from and ?limit
 		// and the console has always sent them (web/src/features/audit/audit-view.tsx).
 		// Declaring them is a correction, not a widening: publishing no parameters made the
@@ -466,7 +557,7 @@ func buildOpenAPI() map[string]any {
 		// impossible a request the engine answers — and head_seq, whose whole use is to be
 		// paired with ?from, turned that contradiction into a load-bearing one.
 		"/v1/audit/system", obj("get", op("listSystemAuditEvents", "Read the system-tenant evidence ledger (cross-tenant ops; superadmin only)", tagAudit, true,
-			jsonResp("OK", auditListOf(ref("AuditEvent"))), nil, auditFromParam, limitParam, auditExcludeActionParam)),
+			jsonResp("OK", auditListOf(ref("AuditEvent"))), nil, auditListParams(auditFromParam, limitParam, auditExcludeActionParam, auditOrderParam)...)),
 		// The declared shape mirrors handleAuditVerify 1:1. It previously advertised
 		// five fields (valid/events_checked/checkpoints_checked/first_seq/last_seq)
 		// that the handler has never returned — a published contract describing a
@@ -488,10 +579,113 @@ func buildOpenAPI() map[string]any {
 						"description", "The three answers (core/audit CheckpointStatus): verified, verified BAD, or `pending` — nothing attested yet, which is NOT a failure and must not be rendered as one."),
 					"count", obj("type", "integer", "description", "Signed checkpoints found."),
 					"latest_attested_seq", obj("type", "integer", "description", "Highest sequence a valid checkpoint attests."),
+					"latest_attested_at", obj("type", "string", "format", "date-time", "description", "When the checkpoint attesting latest_attested_seq was signed; absent while nothing is attested."),
 					"first_bad_seq", obj("type", "integer", "description", "Sequence of the first checkpoint that failed verification, 0 when none."),
 					"reason", obj("type", "string", "description", "\"no-checkpoints\" for the empty case, else the first failure."),
 				)),
 			))), nil, tenantParam)),
+		"/v1/security/posture", obj("get", op("getSecurityPosture", "The security posture as this build enforces it: confinement, sign-in, the ledger's state and the enforcement points with their blocks (not itself recorded)", tagAudit, true,
+			jsonResp("OK", oas.Overlay(oas.SchemaFor[securityPosture](), obj("type", "object", "properties", obj(
+				"confinement", obj(
+					"description", "What a session can be confined in on this node; null when the engine was not told (no session runner wired).",
+					"anyOf", arr(obj("type", "object", "properties", obj(
+						"default", obj("type", "string", "description", "The isolation a session gets when it asks for none."),
+						"available", obj("type", "array", "items", obj("type", "string", "enum", arr("native", "container", "sandbox"))),
+						"folder", obj("type", "object", "description", "The engine's folder-confinement probe: Landlock on this host, or none with the reason.",
+							"properties", obj(
+								"mode", obj("type", "string", "enum", arr("landlock", "none")),
+								"abi", obj("type", "integer", "description", "The Landlock ABI; 0 when none."),
+								"reason", obj("type", "string", "description", "Why there is no Landlock here, or what limits it; empty otherwise."),
+							)),
+						"launches_refused", obj("type", "boolean", "description", "A native session must be confined to its folder and this host has no Landlock, so its launch is refused."),
+						"ceilings", obj("type", "object", "description", "The memory and task ceilings of a native session, as the engine found them on this node when it started or at its last launch.",
+							"properties", obj(
+								"state", obj("type", "string", "enum", arr("unknown", "applied", "missing", "shared", "off"), "description", "unknown: the engine has not checked yet; applied: each session runs in a systemd scope of its own that carries them; missing: sessions run without them on this host; shared: the engine runs in a container, and its sessions share the container's limits; off: no ceiling is configured."),
+								"reason", obj("type", "string", "description", "Why they are missing or shared; empty otherwise."),
+							)),
+					)), obj("type", "null"))),
+				"sign_in", obj("type", "object", "properties", obj(
+					"sso_configured", obj("type", "boolean"),
+					"sso_required", obj("type", "boolean", "description", "Password sign-in is refused for people the identity provider serves, as this build enforces it: a login policy is wired and an active identity provider backs it. Never true on a build that enforces no login policy."),
+					"sso_required_saved", obj("type", "boolean", "description", "The operator saved require-SSO, whether or not this build enforces it."),
+					"admin_step_up", obj("type", "string", "enum", arr("none", "totp", "passkey"), "description", "The saved policy; none while none is saved."),
+					"admin_step_up_default", obj("type", "boolean", "description", "No step-up policy was saved."),
+					"admin_step_up_asks", obj("type", "string", "enum", arr("none", "totp", "passkey"), "description", "What an administrative change asks of the caller now: the saved policy, or what the unsaved default asks (a passkey for an administrator holding one usable here)."),
+				)),
+				"audit", obj("type", "object", "properties", obj(
+					"ok", obj("type", "boolean", "description", "The ledger verdict of GET /v1/audit/verify."),
+					"chain_ok", obj("type", "boolean"),
+					"checked", obj("type", "integer", "description", "Links walked."),
+					"checkpoint_status", obj("type", "string", "enum", arr("ok", "failed", "pending")),
+					"checkpoints", obj("type", "integer"),
+					"latest_attested_seq", obj("type", "integer"),
+				)),
+				"enforcement", obj(
+					"description", "The places this node enforces a decision and the blocks they wrote to the ledger; null when the engine was not told its enforcement points.",
+					"anyOf", arr(obj("type", "object", "properties", obj(
+						"points", obj("type", "array", "items", obj("type", "object", "properties", obj(
+							"id", obj("type", "string", "enum", arr("claude_code_hook", "codex_hook", "grok_hook", "inference_proxy", "mcp_gate", "a2a_gate")),
+							"state", obj("type", "string", "enum", arr("on", "off", "not_in_edition")),
+							"edition", obj("type", "string", "description", "The edition that holds the point, when the running one does not."),
+							"blocks_today", obj("type", "integer", "description", "Refusals measured for this point since midnight UTC in the selected organization: from the ledger for a point that records each refusal, from its tally of the day for one that keeps a tally (the inference proxy, the A2A gate). Omitted when this edition does not hold the point or its count could not be read."),
+							"blocks_today_without_organization", obj("type", "integer", "description", "A tallying point's refusals of today of calls that named no organization. Told only to a deployment administrator; not in blocks_today."),
+						), "required", arr("id", "state"))),
+						"points_on", obj("type", "integer"),
+						"blocks_today", obj("description", "The sum over the counted points; null when the ledger view cannot be filtered. Partial while uncounted_points is not empty.", "anyOf", arr(obj("type", "integer"), obj("type", "null"))),
+						"blocks_today_without_organization", obj("type", "integer", "description", "The tallying points' refusals of today of calls that named no organization. Told only to a deployment administrator; not in blocks_today."),
+						"uncounted_points", obj("type", "array", "items", obj("type", "string"), "description", "The points that are on and write no refusal the posture can count: blocks_today leaves their blocks out."),
+						"since", obj("type", "string", "format", "date-time", "description", "The start of today in UTC."),
+						"recent_blocks", obj("type", arr("array", "null"), "description", "The ten newest blocks of the counted points, newest first.", "items", obj("type", "object", "properties", obj(
+							"point", obj("type", "string"),
+							"action", obj("type", "string"),
+							"actor", obj("type", "string"),
+							"target_kind", obj("type", "string"),
+							"target_id", obj("type", "string"),
+							"tool", obj("type", "string", "description", "What was refused, as the record names it; empty when it names none."),
+							"occurred_at", obj("type", "string", "format", "date-time"),
+							"seq", obj("type", "integer"),
+						))),
+					), "required", arr("points", "points_on", "blocks_today", "uncounted_points", "since", "recent_blocks")), obj("type", "null"))),
+			), "required", arr("confinement", "sign_in", "audit", "enforcement")))), nil, tenantParam)),
+		"/v1/attestation/components", obj("get", op("listAttestationComponents", "Every component this installation runs (the engine, its embedded first-party connectors, the tools a session runs and the organization's MCP servers) with the verdict on its installed signed evidence: signature, provenance, SBOM and vulnerability scan. A component without evidence is not read; nothing unverified carries a count (not itself recorded)", tagAudit, true,
+			jsonResp("OK", obj("type", "object", "properties", obj(
+				"trust", obj("type", "object", "description", "The installation's identity: its signed release receipt and independently provisioned pin, checked with the OTA key this build embeds.",
+					"properties", obj(
+						"established", obj("type", "boolean"),
+						"status", obj("type", "string", "enum", arr("not_verifiable", "mismatch"), "description", "Why the trust was not established; absent when it was."),
+						"reason", obj("type", "string", "description", "With status: trust_unavailable, invalid_record, unsupported, signature_mismatch or identity_mismatch."),
+						"release", evidenceReleaseSchema(),
+					), "required", arr("established", "release")),
+				"components", obj("type", "array", "items", obj("type", "object", "properties", obj(
+					"id", obj("type", "string", "description", "The evidence ID of a shipped component, the driver key of a tool, or the registry id of an MCP server."),
+					"kind", obj("type", "string", "enum", arr("engine", "connector", "tool", "mcp_server")),
+					"name", obj("type", "string"),
+					"version", obj("type", "string", "description", "The version the installation knows; absent when it knows none."),
+					"status", obj("type", "string", "enum", arr("verified_rehearsal", "verified_production", "not_read", "not_verifiable", "mismatch")),
+					"reason", obj("type", "string", "enum", arr("ok", "unreadable", "trust_unavailable", "invalid_record", "incomplete_evidence", "unsupported", "signature_mismatch", "identity_mismatch", "subject_mismatch", "document_mismatch")),
+					"observations", obj("type", arr("object", "null"), "description", "What the verified record says, each checked against the executable; null for every status but verified.",
+						"properties", obj(
+							"component_version", obj("type", "string"),
+							"origin", obj("type", "string"),
+							"release", evidenceReleaseSchema(),
+							"subject_sha256", obj("type", "string"),
+							"builder", obj("type", "string"),
+							"invocation", obj("type", "string"),
+							"sbom_format", obj("type", "string"),
+							"sbom_packages", obj("type", "integer"),
+							"scanner", obj("type", "string"),
+							"scanner_version", obj("type", "string"),
+							"scanned_at", obj("type", "string", "format", "date-time"),
+							"database", obj("type", "string"),
+							"database_revision", obj("type", "string"),
+							"severity", obj("type", "object", "properties", obj(
+								"critical", obj("type", "integer"), "high", obj("type", "integer"), "medium", obj("type", "integer"),
+								"low", obj("type", "integer"), "unknown", obj("type", "integer"),
+							), "required", arr("critical", "high", "medium", "low", "unknown")),
+						), "required", arr("component_version", "origin", "release", "subject_sha256", "builder", "invocation", "sbom_format", "sbom_packages", "scanner", "scanner_version", "scanned_at", "database", "database_revision", "severity")),
+				), "required", arr("id", "kind", "name", "status", "reason", "observations"))),
+				"read_at", obj("type", "string", "format", "date-time"),
+			), "required", arr("trust", "components", "read_at"))), nil, tenantParam)),
 		"/v1/audit/recent", obj("get", op("listRecentAuditEvents", "The newest ledger events, newest first, without audit reads (not itself recorded)", tagAudit, true,
 			jsonResp("OK", obj("type", "object", "properties", obj(
 				"items", obj("type", "array", "items", ref("AuditEvent")),
@@ -501,14 +695,30 @@ func buildOpenAPI() map[string]any {
 			obj("name", "limit", "in", "query", "required", false,
 				"description", "How many events, 1 to 50 (default 10).",
 				"schema", obj("type", "integer", "minimum", 1, "maximum", 50, "default", 10)))),
+		"/v1/audit/blocks", obj("get", op("countAuditBlocks", "How many tool calls were refused since a time (not itself recorded)", tagAudit, true,
+			jsonResp("OK", obj("type", "object", "properties", obj(
+				"count", obj("type", "integer", "description", "The tool calls refused since the time, by any enforcement point: ledger events whose action ends in .approval.deny (native approvals), .tool.deny (the Claude hook and the MCP gateway) or .hook.deny (the Codex and Grok hooks). A held-for-a-person ask is not a refusal."),
+				"since", obj("type", "string", "format", "date-time", "description", "The time the count starts from, in UTC."),
+			), "required", arr("count", "since"))),
+			nil, tenantParam,
+			obj("name", "since", "in", "query", "required", false,
+				"description", "An RFC 3339 time within the last 31 days (default: 24 hours ago).",
+				"schema", obj("type", "string", "format", "date-time")))),
 		"/v1/audit/export", obj("get", func() map[string]any {
-			o := rawOp("exportAuditLedger", "Export the ledger ("+audit.FormatList()+")", tagAudit, true,
+			o := rawOp("exportAuditLedger", "Export the ledger ("+audit.PullFormatList()+")", tagAudit, true,
 				"Exported ledger stream (format-dependent text or NDJSON)",
-				"text/plain", "application/x-ndjson")
-			o["parameters"] = arr(tenantParam,
+				"text/plain", "application/x-ndjson", "text/csv")
+			o["parameters"] = auditListParams(tenantParam,
 				obj("name", "format", "in", "query", "required", false,
 					"description", "Export format.",
-					"schema", obj("type", "string", "enum", auditFormatEnum(), "default", "cef")))
+					"schema", obj("type", "string", "enum", auditFormatEnum(), "default", "cef")),
+				obj("name", "from", "in", "query", "required", false,
+					"description", "The first sequence number to export; absent or empty is the start of the ledger. Any value that is not an integer is a 400.",
+					"schema", obj("type", "integer", "default", 1)),
+				obj("name", "to", "in", "query", "required", false,
+					"description", "The last sequence number to export; absent is the head. Not an integer, or below from, is a 400.",
+					"schema", obj("type", "integer")),
+				auditToolParam, auditFolderParam)
 			return o
 		}()),
 		"/v1/audit/pubkey", obj("get", op("getAuditPubkey", "The Ed25519 checkpoint verification key (PEM)", tagAudit, true,
@@ -529,9 +739,11 @@ func buildOpenAPI() map[string]any {
 			"get", op("listSuperadmins", "List superadmin accounts and their active/inactive status (superadmin)", tagUsers, true,
 				jsonResp("OK", listOf(ref("User"))), nil)),
 		"/v1/users/{id}/disable", obj(
-			"post", op204("disableSuperadmin", "Disable a superadmin account — non-destructive, reversible (superadmin, AAL3 step-up)", tagUsers, true, idParam)),
+			"post", stillPublished(op("disableSuperadmin", "Disable a superadmin account — non-destructive, reversible (superadmin, AAL3 step-up)", tagUsers, true,
+				jsonResp("OK: the account as it is now", ref("User")), nil, idParam), "204", "200 with the account", nil)),
 		"/v1/users/{id}/enable", obj(
-			"post", op204("enableSuperadmin", "Enable a previously disabled superadmin account (superadmin, AAL3 step-up)", tagUsers, true, idParam)),
+			"post", stillPublished(op("enableSuperadmin", "Enable a previously disabled superadmin account (superadmin, AAL3 step-up)", tagUsers, true,
+				jsonResp("OK: the account as it is now", ref("User")), nil, idParam), "204", "200 with the account", nil)),
 		"/v1/users/{id}/sessions", obj(
 			"delete", op204("deleteUserSessions", "End every live session of a member in the selected organization (user:write and step-up required; audited)", tagUsers, true, idParam, tenantParam)),
 
@@ -551,7 +763,7 @@ func buildOpenAPI() map[string]any {
 					"token", obj("type", "string", "description", "The opaque API key (olvk_…). Shown only once."),
 					"id", obj("type", "string", "format", "uuid"),
 					"name", obj("type", "string"),
-				))),
+				), "required", arr("token", "id", "name"))),
 				body(ref("IssueTokenInput")))),
 		"/v1/tokens/{id}", obj(
 			"delete", op204("revokeToken", "Revoke an API token", tagTokens, true, idParam)),
@@ -559,28 +771,64 @@ func buildOpenAPI() map[string]any {
 		// under "/v1/tokens/{id}", where the router registers only DELETE, so every
 		// generated client POSTed to a URL chi never routes and got a bare 405.
 		"/v1/tokens/{id}/rotate", obj(
-			"post", op("rotateToken", "Rotate an API token (issue new secret, revoke old)", tagTokens, true,
-				jsonResp("OK", obj("type", "object", "properties", obj(
+			"post", func() map[string]any {
+				rotated := obj("type", "object", "properties", obj(
 					"token", obj("type", "string", "description", "The new opaque API key (olvk_…). Shown only once."),
-					"id", obj("type", "string", "format", "uuid"),
-				))), nil, idParam)),
+					"id", obj("type", "string", "format", "uuid", "description", "The new token's id."),
+					"name", obj("type", "string"),
+					"revoked_id", obj("type", "string", "format", "uuid", "description", "The token it replaces, revoked now."),
+				), "required", arr("token", "id", "name", "revoked_id"))
+				return stillPublished(op201("rotateToken", "Rotate an API token (issue new secret, revoke old)", tagTokens, true,
+					jsonResp("Created", rotated), nil, idParam), "200", "201 with the new token", jsonContent(rotated))
+			}()),
 
 		// ── Memberships ────────────────────────────────────────────────
 		"/v1/memberships", obj("post", consentRequired(op201("grantMembership", "Grant a user a role in a tenant", tagSystem, true,
-			jsonResp("Created", obj("type", "object", "properties", obj(
-				"id", obj("type", "string", "format", "uuid"),
-				"user_id", obj("type", "string", "format", "uuid"),
-				"tenant", obj("type", "string"),
-				"role", obj("type", "string"),
-			))),
+			jsonResp("Created", ref("Membership")),
 			body(ref("GrantMembershipInput"))))),
 		"/v1/members", obj("get", op("listMembers", "List the resolved tenant's member roster (role, workspace scoping, groups)", tagSystem, true,
 			jsonResp("OK", listOf(ref("RosterMember"))),
 			nil, tenantParam, limitParam, cursorParam,
 			obj("name", "include_second_factors", "in", "query", "required", false,
 				"description", "Include accepted second-factor enrollment and enable cursor pagination (default 50, maximum 1000). Without this option the legacy complete roster is returned.", "schema", obj("type", "boolean", "default", false)))),
+		"/v1/members/default-role", func() map[string]any {
+			dto := obj("type", "object", "required", []string{"role", "choices"}, "properties", obj(
+				"role", obj("type", "string", "enum", []string{"viewer", "member", "editor", "admin"}, "description", "The role a new person from the organization's identity provider, directory or SCIM client receives."),
+				"choices", obj("type", "array", "items", obj("type", "string"), "description", "The roles this server lets the organization make its default, least first; never owner."),
+			))
+			return obj(
+				"get", op("getDefaultRole",
+					"The role a new person from the organization's identity provider, directory or SCIM client receives in the resolved tenant (member where this server gives the member role, viewer where it does not, until an administrator chooses another), and the roles it may be; an explicit role, as an invitation's, is never replaced by it",
+					tagSystem, true, jsonResp("OK", dto), nil, tenantParam),
+				"put", op("setDefaultRole",
+					"Choose the resolved tenant's default role among the existing roles up to admin, recorded on the tenant's ledger (400 for a role that may not be a default or that this server does not offer; 403 for a role above the caller's own; a signed-in person also needs the administrative step-up); the Olivares AI Business edition (403 edition_required in Community)",
+					tagSystem, true, jsonResp("OK", dto),
+					body(obj("type", "object", "required", []string{"role"}, "properties", obj(
+						"role", obj("type", "string", "description", "viewer, member (where the server offers it), editor or admin."),
+					))), tenantParam))
+		}(),
 		"/v1/members/{id}", obj("delete", op204("removeMember",
 			"Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up)",
+			tagSystem, true, idParam, tenantParam)),
+		"/v1/members/{id}/password", obj("post", memberPasswordReset),
+		"/v1/members/{id}/to-replace", obj("get", op("memberToReplace",
+			"What to replace now that a person has left the resolved tenant, as their newest removal (or, in Olivares AI Business, suspension) kept it: the secrets their sessions were given and the shared vault items they could read, by name and never a value (an empty list where the edition holds none); 404 when no removal or suspension of the person kept it; 403 when the caller is confined to a workspace",
+			tagSystem, true,
+			jsonResp("OK", obj("type", "object", "required", []string{"session_secrets", "vault_items", "removed_at"}, "properties", obj(
+				"session_secrets", obj("type", "array", "items", obj("type", "string"), "description", "The secrets the person's sessions were given, by name."),
+				"vault_items", obj("type", "array", "items", obj("type", "string"), "description", "The shared vault items the person could read, by name; empty where the edition has no shared vaults."),
+				"unread", obj("type", "string", "description", "Why the lists could not be read before the removal; absent when they were."),
+				"removed_at", obj("type", "string", "format", "date-time", "description", "When the removal, or the suspension, that kept the lists was recorded."),
+			))),
+			nil, idParam, tenantParam)),
+		"/v1/members/sso-claims", obj("get", op("listTenantSSOClaims",
+			"What the last sign-in through each of the resolved organization's identity providers asserted, refused or not, kept a day at most and replaced by the next sign-in; never a token, an IdP session or a secret. For the organization's administrators; each read is written to its ledger. Olivares AI Business edition: a Community build answers 403 edition_required",
+			tagSystem, true, jsonResp("OK", ref("SSOClaimsList")), nil, tenantParam)),
+		"/v1/members/{id}/suspend", obj("post", op204("suspendMember",
+			"Suspend a member of the resolved tenant: their sessions and tokens stop at once, while the membership, role and group places stay; reversible with reactivate; a signed-in person also needs the administrative step-up; the Olivares AI Business edition (501 departments_unavailable in Community)",
+			tagSystem, true, idParam, tenantParam)),
+		"/v1/members/{id}/reactivate", obj("post", op204("reactivateMember",
+			"Reactivate a suspended member of the resolved tenant: access returns as it was; a signed-in person also needs the administrative step-up; the Olivares AI Business edition (501 departments_unavailable in Community)",
 			tagSystem, true, idParam, tenantParam)),
 
 		// ── Directory: provisioned groups, invitations, onboarding ────
@@ -589,7 +837,34 @@ func buildOpenAPI() map[string]any {
 			tagDirectory, true,
 			jsonResp("OK", obj("type", "object", "properties", obj(
 				"groups", obj("type", "array", "items", ref("DirectoryGroup")),
-			), "required", arr("groups"))), nil, tenantParam)),
+			), "required", arr("groups"))), nil, tenantParam),
+			"post", op201("createGroup",
+				"Create a group of the operator's own (provisioned_by \"operator\"), for people a directory does not know, or with origin identity_provider a group the organization's identity provider fills (provisioned_by \"sign-in\", matched at sign-in by external_id of at most 256 characters, its roster the provider's: filled and emptied at each sign-in); the Olivares AI Business edition (501 departments_unavailable in Community; 409 when the name or the external id is in use)",
+				tagDirectory, true,
+				jsonResp("Created", obj("type", "object", "properties", obj(
+					"id", obj("type", "string", "format", "uuid"),
+					"display_name", obj("type", "string"),
+					"provisioned_by", obj("type", "string"),
+					"external_id", obj("type", "string"),
+				), "required", arr("id", "display_name", "provisioned_by"))),
+				body(obj("type", "object", "additionalProperties", false,
+					"required", arr("display_name"),
+					"properties", obj(
+						"display_name", obj("type", "string", "minLength", 1),
+						"origin", obj("type", "string", "enum", arr("identity_provider")),
+						"external_id", obj("type", "string"),
+					))),
+				tenantParam)),
+		"/v1/groups/{id}", obj("delete", op204("deleteGroup",
+			"Remove a group of the operator's own with its roster; its members keep their accounts and roles; a directory group is refused (403 group_origin_read_only); the Olivares AI Business edition (501 departments_unavailable in Community)",
+			tagDirectory, true, idParam, tenantParam)),
+		"/v1/groups/{id}/members/{user_id}", obj(
+			"put", op204("addGroupMember",
+				"Add a person of the tenant to a group of the operator's own; idempotent; the Olivares AI Business edition (501 departments_unavailable in Community)",
+				tagDirectory, true, idParam, groupUserParam, tenantParam),
+			"delete", op204("removeGroupMember",
+				"Take a person out of a group of the operator's own; idempotent; the Olivares AI Business edition (501 departments_unavailable in Community)",
+				tagDirectory, true, idParam, groupUserParam, tenantParam)),
 		"/v1/groups/{id}/role", obj("put", op("setGroupRole",
 			"Set (or clear, with an empty role) the role a group's members are elevated to in the group's tenant; ceiling-checked against the caller's authority",
 			tagDirectory, true,
@@ -633,6 +908,18 @@ func buildOpenAPI() map[string]any {
 			"List the tenant's pending (unaccepted, unexpired) invitations, without any token material",
 			tagDirectory, true,
 			jsonResp("OK", listOf(ref("Invite"))), nil, tenantParam)),
+		"/v1/invites/preview", obj("post", op("previewInvite",
+			"Show a pending invitation before it is accepted: the invitee's address, role, organization and inviter (the token is the gate; no authentication; never spends the token)",
+			tagAuth, false,
+			jsonResp("OK", obj("type", "object", "properties", obj(
+				"email", obj("type", "string", "format", "email"),
+				"role", obj("type", "string"),
+				"organization", obj("type", "string"),
+				"invited_by", obj("type", "string", "description", "The inviting administrator's display name; empty when unknown."),
+			), "required", arr("email", "role", "organization", "invited_by"))),
+			body(obj("type", "object", "additionalProperties", false,
+				"required", arr("token"),
+				"properties", obj("token", obj("type", "string", "writeOnly", true)))))),
 		"/v1/invites/accept", obj("post", op("acceptInvite",
 			"Redeem an invitation token: set the password, activate the account and mint a session (the single-use token is the gate; no authentication)",
 			tagAuth, false,
@@ -644,17 +931,14 @@ func buildOpenAPI() map[string]any {
 					"password", obj("type", "string", "format", "password", "minLength", 12, "writeOnly", true)))))),
 		"/v1/invites/{id}", obj("delete", op204("revokeInvite", "Delete a pending invitation", tagDirectory, true, idParam, tenantParam)),
 		"/v1/invites/{id}/resend", obj("post", op202("resendInvite",
-			"Rotate a pending invitation's secret and mail the new link to the invitee (409 invite_delivery_unavailable without a mailer)",
+			"Rotate a pending invitation's secret, voiding the old link, and mail the new link to the invitee or, with delivery=link, return its token once (409 invite_delivery_unavailable without a mailer and without delivery=link)",
 			tagDirectory, true,
-			jsonResp("Accepted", obj("type", "object", "properties", obj(
-				"id", obj("type", "string", "format", "uuid"),
-				"expires_at", obj("type", "string", "format", "date-time"),
-				"delivery", obj("type", "string", "enum", arr("sent", "failed"),
-					"description", "Whether the invitation email left the engine; the token travels only in the mail."),
-			), "required", arr("id", "expires_at", "delivery"))),
-			nil, idParam, tenantParam)),
+			jsonResp("Accepted", ref("InviteHandle")),
+			nil, idParam, tenantParam, obj("name", "delivery", "in", "query", "required", false,
+				"description", "link: return the new token in the response, for a link shown on the screen, instead of mailing it.",
+				"schema", obj("type", "string", "enum", arr("link"))))),
 		"/v1/onboard", obj("post", consentRequired(op201("onboardMember",
-			"Create-or-reuse an account and grant its tenant membership (membership:write, AAL3 step-up; mode invite emails a single-use token)",
+			"Create-or-reuse an account and grant its tenant membership (membership:write, AAL3 step-up; mode invite emails a single-use token, or returns it once with delivery link)",
 			tagDirectory, true,
 			jsonResp("Created", ref("OnboardResult")),
 			body(ref("OnboardInput")), tenantParam))),
@@ -703,6 +987,9 @@ func buildOpenAPI() map[string]any {
 			nil, idParam, tenantParam)),
 
 		// ── System (orgs) ──────────────────────────────────────────────
+		"/v1/system/invitations", obj(
+			"get", op("getInvitationSettings", "Read the invitations policy: how many days an invitation stays valid (superadmin)", tagSystem, true, jsonResp("OK", ref("InvitationSettings")), nil),
+			"put", op("saveInvitationSettings", "Save the invitations policy (superadmin, configured step-up)", tagSystem, true, jsonResp("OK", ref("InvitationSettings")), body(ref("InvitationSettings")))),
 		"/v1/system/session-idle", obj(
 			"get", op("getSessionIdleSettings", "Read instance session idle-stop settings (superadmin)", tagSystem, true, jsonResp("OK", ref("SessionIdleSettings")), nil),
 			"put", op("saveSessionIdleSettings", "Save instance session idle-stop settings (superadmin, configured step-up)", tagSystem, true, jsonResp("OK", ref("SessionIdleSettings")), body(ref("SessionIdleSettings")))),
@@ -751,6 +1038,24 @@ func buildOpenAPI() map[string]any {
 		"/v1/console/exposure", obj(
 			"get", op("getConsoleExposure", "Console exposure from local node facts; external reachability is not verified", tagConsole, true, jsonResp("OK", ref("ConsoleExposure")), nil),
 			"put", op("setConsoleExposure", "Set the managed public HTTPS console origin; requires configured administrative step-up and a restart", tagConsole, true, jsonResp("OK", ref("ConsoleExposureUpdate")), body(ref("ConsoleExposureInput")))),
+		"/v1/server/address", obj(
+			"get", op("getServerAddress", "The address a browser reaches this server at: the one it runs on, the saved one, and whether the deployment sets it", tagConsole, true, jsonResp("OK", ref("ServerAddress")), nil),
+			"put", op("setServerAddress", "Save the server's https address and restart the engine to serve it; when the server's own authority does not cover the address, a new one is made for it (ca_replaced, audited) and every device trusts the server once again; requires a configured administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerAddress")), body(ref("ConsoleExposureInput")))),
+		"/v1/server/port", obj(
+			"put", op("setServerPort", "Save the port the console listens on (0: the deployment's) and restart the engine to listen there; a port the server cannot listen on is refused and nothing changes; requires the administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerAddress")), body(ref("ServerPortInput")))),
+		"/v1/server/ca/replace", obj("post", op("replaceServerCA", "Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. Requires a configured administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerCAReplaced")), nil)),
+		"/v1/server/certificate", obj(
+			"get", op("getServerCertificate", "The certificate the server serves: who it names, who issued it, its expiry and fingerprint, and whether a company certificate may be uploaded", tagConsole, true, jsonResp("OK", ref("ServerCertificate")), nil),
+			"put", op("uploadServerCertificate", "Upload the company's certificate chain and private key (PEM) and serve them with no restart; requires a configured administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerCertificate")), body(ref("ServerCertificateUpload"))),
+			"delete", op("revertServerCertificate", "Serve the certificate of the server's own authority again; requires a configured administrative step-up", tagConsole, true, jsonResp("OK", ref("ServerCertificate")), nil)),
+		"/v1/server/acme", obj(
+			"get", op("getServerACME", "What is saved for the certificate the server obtains and renews by ACME DNS-01, and how the last attempt went; including provider field names and whether credentials are stored", tagConsole, true, jsonResp("OK", ref("ServerACME")), nil),
+			"put", op202("saveServerACME", "Save the ACME settings and seal the selected provider's credentials, then request a certificate in the background. Requires administrative step-up.", tagConsole, true, jsonResp("Accepted: the settings are saved and a certificate is being obtained", ref("ServerACME")), body(ref("ServerACMEInput"))),
+			"delete", op("removeServerACME", "Stop obtaining and renewing by ACME and forget the settings and this node's credentials. The current certificate stays in use. A deployment-wide DNS token other nodes may still read is kept and named in legacy_token. Requires administrative step-up.", tagConsole, true, jsonResp("OK", ref("ServerACME")), nil)),
+		"/v1/server/acme/legacy-token", obj(
+			"delete", op("retireServerACMELegacyToken", "Retire the deployment-wide DNS token for every node: the nodes known to read it are audited first and answered; they cannot obtain a certificate until each saves credentials of its own; 404 acme_legacy_token_absent when none is stored. Requires administrative step-up.", tagConsole, true, jsonResp("OK", ref("ACMELegacyToken")), nil)),
+		"/v1/server/ca.crt", obj("get", rawOp("getServerCACRT", "Public certificate of the server's own authority, PEM; 404 no_local_ca when another authority signed the served certificate", tagHealth, false,
+			"The CA certificate", "application/x-x509-ca-cert")),
 		"/v1/console/config/effective", obj("get", op("getEffectiveConfig", "Live effective configuration with secret-bearing values redacted", tagConsole, true,
 			jsonResp("OK", ref("EffectiveConfigResponse")), nil)),
 		"/v1/console/support-bundle", obj("post", rawOp("createSupportBundle", "Build and download a redacted support bundle (AAL3 step-up)", tagConsole, true,
@@ -764,10 +1069,12 @@ func buildOpenAPI() map[string]any {
 				jsonResp("OK", obj("type", "object", "properties", obj("name", obj("type", "string"), "action", obj("type", "string")))),
 				body(ref("SecretInput"))),
 			"delete", op204("deleteSecret", "Delete a sealed secret", tagConsole, true)),
-		"/v1/console/secrets/reveal", obj("post", op("revealSecret", "Reveal one vault item the caller owns or may read in a shared vault (step-up, audited, rate limited)", tagConsole, true,
-			jsonResp("OK", obj("type", "object", "properties", obj("name", obj("type", "string"), "value", obj("type", "string")))),
+		"/v1/console/secrets/reveal", obj("post", op("revealSecret", "Reveal one vault item the caller owns or, in Olivares AI Business, may read in a shared vault (step-up, audited, rate limited)", tagConsole, true,
+			jsonResp("OK", obj("type", "object", "properties", obj("name", obj("type", "string"), "value", obj("type", "string"),
+				"kind", obj("type", "string", "enum", arr(SecretKindPeopleRead),
+					"description", "The kind of secret read back: people_read, an item of a personal or shared vault. A secret that agents use is never revealed.")))),
 			body(ref("SecretInput")))),
-		"/v1/console/secrets/totp", obj("post", op("getVaultCode", "Current authenticator code of a vault item the caller owns or may read in a shared vault (step-up, audited, rate limited; never the seed)", tagConsole, true,
+		"/v1/console/secrets/totp", obj("post", op("getVaultCode", "Current authenticator code of a vault item the caller owns or, in Olivares AI Business, may read in a shared vault (step-up, audited, rate limited; never the seed)", tagConsole, true,
 			jsonResp("OK", ref("VaultCode")),
 			body(ref("SecretInput")))),
 		"/v1/console/secrets/generate", obj("post", op("generatePassword", "Generate a random password for the signed-in member; nothing is stored", tagConsole, true,
@@ -782,12 +1089,18 @@ func buildOpenAPI() map[string]any {
 					"license", obj("type", "string", "description", "Base64-encoded license blob"),
 					"acknowledge", obj("type", "boolean"),
 				)))),
-			"delete", op204("uninstallLicense", "Remove the installed license (revert to community)", tagConsole, true)),
+			"delete", stillPublished(op("uninstallLicense", "Remove the installed license (revert to community)", tagConsole, true,
+				jsonResp("OK: the license status after the removal", ref("LicenseStatus")), nil,
+				obj("name", "acknowledge", "in", "query", "required", false,
+					"description", "Accepted for the clients that send it; this engine refuses no removal for its absence.",
+					"schema", obj("type", "boolean", "default", false))), "204", "200 with the license status", nil)),
+		"/v1/console/edition/summary", obj("get", op("getEditionSummary", "Which modules placed in a higher edition than the running one are running, by the edition each needs; changes nothing", tagConsole, true,
+			jsonResp("OK", ref("EditionSummary")), nil)),
 		"/v1/console/connectors", obj(
 			"get", op("listConnectorCatalog", "List available connector types with their configuration fields", tagConsole, true,
 				jsonResp("OK", obj("type", "object", "properties", obj(
 					"connectors", obj("type", "array", "items", ref("ConnectorInfo")),
-				))), nil),
+				), "required", arr("connectors"))), nil),
 			"put", op("putConnector", "Onboard or update a connector instance", tagConsole, true,
 				jsonResp("OK", ref("ConnectorApplyResult")),
 				body(ref("ConnectorOnboardInput"))),
@@ -830,7 +1143,7 @@ func buildOpenAPI() map[string]any {
 			"get", op("listSources", "List configured source connectors and their status", tagConsole, true,
 				jsonResp("OK", obj("type", "object", "properties", obj(
 					"sources", obj("type", "array", "items", ref("SourceRosterEntry")),
-				))), nil),
+				), "required", arr("sources"))), nil),
 			"put", op("putSource", "Create or update a source connector", tagConsole, true,
 				jsonResp("OK", ref("SourceApplyResult")),
 				body(ref("SourceRosterInput"))),
@@ -844,6 +1157,11 @@ func buildOpenAPI() map[string]any {
 				jsonResp("OK", ref("SSOConfig")),
 				body(ref("SSOConfigInput"))),
 			"delete", op204("deleteSSOConfig", "Remove SSO/IdP configuration", tagConsole, true)),
+		"/v1/console/sso/claims", obj("get", op("listSSOClaims",
+			"What the last sign-in through each deployment-wide identity provider asserted, refused or not, kept a day at most and replaced by the next sign-in; never a token, an IdP session or a secret. Superadmin only; each read is written to the ledger. Olivares AI Business edition: a Community build answers 403 edition_required",
+			tagConsole, true, jsonResp("OK", ref("SSOClaimsList")), nil)),
+		"/v1/console/sso/require-sso", obj(
+			"delete", op204("releaseRequireSSO", "Turn require-SSO off on the deployment-wide provider, keeping the rest of it", tagConsole, true)),
 		// SUBPATH, not the parent (corrected 2026-08-05): chi registers POST on
 		// /console/sso/test.
 		"/v1/console/sso/test", obj(
@@ -939,6 +1257,24 @@ func buildOpenAPI() map[string]any {
 					"passphrase", obj("type", "string", "writeOnly", true,
 						"description", "Passphrase encrypting the backup keys; must meet the documented floor."),
 					"notes", obj("type", "string")))))),
+		"/v1/console/dr/backup/cli", obj("post", op201("recordCLIBackup",
+			"Record a backup that olivares dr backup took beside the serving engine, as its one ledger entry: the caller, the bundle's file name and how many stored secret values it read to mask them (501 without the DR service)",
+			tagConsole, true,
+			jsonResp("Created: the backup's ledger entry was written", obj("type", "object", "properties", obj(
+				"seq", obj("type", "integer", "format", "int64", "description", "The entry's sequence in the system ledger."),
+			), "required", arr("seq"))),
+			body(obj("type", "object", "additionalProperties", false,
+				"required", arr("bundle", "secret_values_read"),
+				"properties", obj(
+					"bundle", obj("type", "string", "minLength", 1, "maxLength", 255,
+						"description", "The bundle's file name, without a directory."),
+					"secret_values_short", obj("type", "integer", "minimum", 0,
+						"description", "How many values the backup could not mask, shorter than 8 characters; the bundle may carry them as they are."),
+					"data_trees_left_out", obj("type", "array", "maxItems", 32,
+						"items", obj("type", "string", "minLength", 1, "maxLength", 64, "pattern", "^[A-Za-z0-9._-]+$"),
+						"description", "Each data tree the backup left out, by name: no store key was in effect to open the stored values it would mask them of."),
+					"secret_values_read", obj("type", "integer", "minimum", 0,
+						"description", "How many stored secret values the backup read to mask them; a count, never a name or a value.")))))),
 		"/v1/console/dr/backups", obj("get", op("listBackups",
 			"List the backup directory's .drbundle files, newest first, with each bundle's manifest summary",
 			tagConsole, true,
@@ -949,8 +1285,14 @@ func buildOpenAPI() map[string]any {
 			"get", op("getBackup", "One backup's manifest and size by bundle id", tagConsole, true,
 				jsonResp("OK", ref("DRBackupDetail")),
 				nil, drIDParam("id", "The backup's bundle id (its filename).")),
-			"delete", op204("deleteBackup", "Delete one backup bundle by id", tagConsole, true,
-				drIDParam("id", "The backup's bundle id (its filename)."))),
+			"delete", func() map[string]any {
+				o := op204("deleteBackup", "Delete one backup bundle by id", tagConsole, true,
+					drIDParam("id", "The backup's bundle id (its filename)."))
+				o["responses"].(map[string]any)["202"] = jsonResp(
+					"Held by the dual-control gate: a distinct administrator account must delete the same backup (request_id)",
+					ref("DRRestoreApply"))
+				return o
+			}()),
 		"/v1/console/dr/backups/{id}/download", obj("get", func() map[string]any {
 			o := rawOp("downloadBackup",
 				"Download one backup bundle's verbatim bytes (.drbundle)",
@@ -1003,17 +1345,20 @@ func buildOpenAPI() map[string]any {
 			"Server-Sent Events stream of one DR job's progress: event: job frames with the DRJob payload, heartbeats as comments, until the job completes or fails",
 			tagConsole, true, "SSE stream of DR job progress", "text/event-stream"),
 			drIDParam("id", "The job id.")),
-		"/v1/console/appliance/storage/authorize", obj("post", op("authorizeStorageIntent", "Authorize one exact storage intent without changing a disk", tagConsole, true,
-			jsonResp("OK", obj("type", "object", "properties", obj("allowed", obj("type", "boolean"), "actor", obj("type", "string"), "valid_until", obj("type", "string", "format", "date-time")), "required", arr("allowed", "actor", "valid_until"))),
-			body(obj("type", "object", "additionalProperties", false, "properties", obj("task", obj("type", "string", "enum", arr("storage.backup", "storage.grow")), "target", obj("type", "string", "pattern", "^drive:[0-9a-f]{64}$"), "intent_digest", obj("type", "string", "pattern", "^[0-9a-f]{64}$")), "required", arr("task", "target", "intent_digest"))))),
 		"/v1/console/dr/schedule", obj(
 			"get", op("getDRSchedule", "The scheduled-backup configuration and its last run's outcome", tagConsole, true,
 				jsonResp("OK", ref("DRSchedule")), nil),
-			"put", op("putDRSchedule",
-				"Save the schedule (enabled, cron, retention); the dual-control restore gate's armed state is preserved, and server-owned bookkeeping fields are ignored",
-				tagConsole, true,
-				jsonResp("OK", ref("DRSchedule")),
-				body(ref("DRScheduleInput")))),
+			"put", func() map[string]any {
+				o := op("putDRSchedule",
+					"Save the schedule (enabled, cron, retention); the dual-control restore gate's armed state is preserved, and server-owned bookkeeping fields are ignored",
+					tagConsole, true,
+					jsonResp("OK", ref("DRSchedule")),
+					body(ref("DRScheduleInput")))
+				o["responses"].(map[string]any)["403"] = jsonResp(
+					"Forbidden, or step_up_required: the change needs the administrative step-up (retention turned on or shortened, local_target registered or changed, the offsite target registered, changed or removed, an offsite GFS count shortened), which an API token never meets",
+					ref("Error"))
+				return o
+			}()),
 		// ── Enterprise activation surface (501 on a community build) ──
 		"/v1/console/activation", obj("get", op("getActivationStatus",
 			"The edition's activation view: current edition and preset, each add-on's state and each preset's add-on keys",
@@ -1028,16 +1373,19 @@ func buildOpenAPI() map[string]any {
 					"preset", obj("type", "string", "description", "A preset to preview; name this or family."),
 					"family", obj("type", "string", "description", "One family to preview; name this or preset.")))))),
 		"/v1/console/activation/apply", obj("post", op("applyActivation",
-			"Enable or disable a preset or one family, or promote one add-on (AAL3 step-up; 501 without the activation service)",
+			"Enable or disable a preset or family, promote an add-on, or configure and test add-on settings under the deployment step-up policy",
 			tagConsole, true,
 			jsonResp("OK", ref("ActivationStatus")),
 			body(obj("type", "object", "additionalProperties", false,
 				"required", arr("action"),
 				"properties", obj(
-					"action", obj("type", "string", "enum", arr("enable", "disable", "promote")),
+					"action", obj("type", "string", "enum", arr("enable", "disable", "promote", "configure")),
 					"preset", obj("type", "string", "description", "For enable/disable: a preset; name this or family."),
 					"family", obj("type", "string", "description", "For enable/disable: one family on its own; name this or preset."),
-					"addon", obj("type", "string", "description", "Required for promote.")))))),
+					"addon", obj("type", "string", "description", "Required for promote or configure."),
+					"configuration", obj("type", "object", "additionalProperties", true, "description", "Edition configuration for configure. Never returned in activation status or audit metadata."),
+					"validate_only", obj("type", "boolean", "description", "For configure only: validate without applying settings or restarting."),
+					"expected_version", obj("type", "string", "description", "For configure: the configuration_version read from this add-on. A changed publication is refused with conflict.")))))),
 		// ── Module selection: which optional modules the engine runs ───
 		"/v1/console/modules", obj(
 			"get", op("getModuleSelection",
@@ -1045,7 +1393,7 @@ func buildOpenAPI() map[string]any {
 				tagConsole, true,
 				jsonResp("OK", ref("ModuleSelection")), nil),
 			"put", op("selectModules",
-				"Set which optional modules the engine runs; the engine restarts itself to apply the change (AAL3 step-up)",
+				"Set which optional modules the engine runs; the running engine follows the change without stopping a session (AAL3 step-up)",
 				tagConsole, true,
 				jsonResp("OK", ref("ModuleSelection")),
 				body(obj("type", "object", "additionalProperties", false,
@@ -1057,7 +1405,10 @@ func buildOpenAPI() map[string]any {
 			"get", op("getEngineUpdate",
 				"The running version, the newest signed release in the instance's channel with its notes, and whether it is newer",
 				tagConsole, true,
-				jsonResp("OK", ref("EngineUpdate")), nil)),
+				jsonResp("OK", ref("EngineUpdate")), nil,
+				obj("name", "check", "in", "query", "required", false,
+					"description", "`true` checks the release channel now and keeps the answer. Without it the read asks the network nothing: it answers the running version and the last check this engine made (checked_at), if any.",
+					"schema", obj("type", "string", "enum", arr("true"))))),
 		"/v1/console/updates/apply", obj(
 			"post", op("applyEngineUpdate",
 				"Install the newest release as the olivares upgrade command does and restart the engine on it (AAL3 step-up)",
@@ -1102,11 +1453,19 @@ func buildOpenAPI() map[string]any {
 		operation["responses"].(map[string]any)["503"] = jsonResp("Session idle settings unavailable", ref("Error"))
 	}
 	paths["/v1/system/host"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["501"] = jsonResp("Host metrics are not available on this platform", ref("Error"))
-	applyStability(paths)
+	applyStabilityWithDeps(paths, StabilityStable, deps)
 
 	schemas := obj(
+		"InvitationSettings", obj("type", "object", "required", []string{"ttl_days"}, "properties", obj(
+			"ttl_days", obj("type", "integer", "minimum", 1, "maximum", 30, "default", 7, "description", "Days an onboarding invitation stays valid, 1 to 30; seven until a window is saved. It applies to invitations sent or resent after it is saved.")),
+		),
 		"SessionIdleSettings", obj("type", "object", "required", []string{"idle_stop_minutes"}, "properties", obj(
-			"idle_stop_minutes", obj("type", "integer", "minimum", 0, "maximum", 10080, "default", 0, "description", "0 disables auto-stop; enabled values are 6..10080 minutes after the five-minute idle projection. Finished sessions are stopped only with no open view, approval, child, peer or newer message."))),
+			"idle_stop_minutes", obj("type", "integer", "minimum", 0, "maximum", 10080, "default", 0, "description", "0 disables auto-stop; enabled values are 6..10080 minutes after the five-minute idle projection. Finished sessions are stopped only with no open view, approval, child, peer or newer message."),
+			"last_7_days", obj("type", "object", "readOnly", true,
+				"description", "Read only, when the engine counts them: what the idle policy did in the last seven days.",
+				"required", []string{"sessions_stopped", "sessions_resumed"}, "properties", obj(
+					"sessions_stopped", obj("type", "integer", "minimum", 0, "description", "Sessions the idle policy stopped to free memory."),
+					"sessions_resumed", obj("type", "integer", "minimum", 0, "description", "Of those, the sessions resumed after their stop."))))),
 		"TracingSettings", obj("type", "object", "properties", obj(
 			"enabled", obj("type", "boolean"),
 			"endpoint", obj("type", "string", "maxLength", 4096, "description", "Collector host or HTTP(S) URL without credentials, query or fragment."),
@@ -1163,14 +1522,18 @@ func buildOpenAPI() map[string]any {
 			"user_id", obj("type", "string", "format", "uuid"),
 			"email", obj("type", "string"),
 			"display_name", obj("type", "string"),
-			"status", obj("type", "string", "enum", arr("active", "inactive", "error")),
+			"status", obj("type", "string", "enum", arr("active", "inactive", "error", "suspended"),
+				"description", "The account's own status, or suspended while the tenant has suspended the member (Olivares AI Business): sessions and tokens stop and the membership, role and groups stay."),
 			"external_id", obj("type", "string"),
 			"sso_only", obj("type", "boolean"),
+			"password_resettable", obj("type", "boolean", "description", "True when an administrator of this organization may reset the member's password (POST /v1/members/{id}/password): the organization holds the account's credentials and the person does not sign in through single sign-on."),
 			"second_factor_enrolled", obj("type", "boolean", "description", "True when a confirmed TOTP factor or registered passkey is enrolled; contains no credential material."),
-			"role", obj("type", "string", "enum", arr("viewer", "editor", "admin", "owner")),
+			"role", obj("type", "string", "enum", arr("viewer", "member", "editor", "admin", "owner")),
 			"workspace_ids", obj("type", "array", "items", obj("type", "string", "format", "uuid")),
 			"groups", obj("type", "array", "items", obj("type", "string")),
-		), "required", arr("user_id", "email", "status", "sso_only", "role")),
+			"active_sessions", obj("type", "integer", "description", "The member's live sign-in sessions that can act in this tenant; zero when they have none."),
+			"last_active_at", obj("type", "string", "format", "date-time", "description", "The last time a session that can act in this tenant was used, to within a minute. Absent when the member has never signed in."),
+		), "required", arr("user_id", "email", "status", "sso_only", "password_resettable", "role", "active_sessions")),
 
 		// ── Federated console search ─────────────────────────
 		"SearchResult", obj("type", "object", "properties", obj(
@@ -1220,6 +1583,10 @@ func buildOpenAPI() map[string]any {
 			"prev_hash", obj("type", "string", "description", "Hex-encoded SHA-256 of the previous event"),
 			"hash", obj("type", "string", "description", "Hex-encoded SHA-256 of this event"),
 			"sig", obj("type", "string", "description", "Base64-encoded Ed25519 signature"),
+			"decision", obj("type", "string", "description", "What the event's stored metadata records as decided; absent where it records none."),
+			"rule", obj("type", "string", "description", "The rule the event's stored metadata names (its rule name, else its rule id); absent where it names none."),
+			"metadata", obj("type", "object", "additionalProperties", obj("type", "string"),
+				"description", "The stored metadata the list shows, by allow-list: the role of a membership grant, role change, update or re-admission. Absent for every other event."),
 		), "required", arr("id", "seq", "occurred_at", "actor", "actor_kind", "action", "prev_hash", "hash")),
 
 		// ── User ────────────────────────────────────────────────────
@@ -1230,6 +1597,8 @@ func buildOpenAPI() map[string]any {
 			"status", obj("type", "string", "enum", arr("active", "inactive")),
 			"is_superadmin", obj("type", "boolean"),
 			"created_at", obj("type", "string", "format", "date-time"),
+			"password_change_required", obj("type", "boolean",
+				"description", "Present and true while the account holds a password someone else typed; its sessions answer 403 password_change_required until the person changes it."),
 		), "required", arr("id", "email", "status", "is_superadmin", "created_at")),
 
 		"CreatedUser", obj("type", "object", "properties", obj(
@@ -1363,6 +1732,7 @@ func buildOpenAPI() map[string]any {
 			"email", obj("type", "string", "format", "email"),
 			"password", obj("type", "string", "format", "password", "minLength", 12),
 			"organization", obj("type", "string", "description", "Optional name for the first organization; defaults to \"Default Organization\""),
+			"display_name", obj("type", "string", "maxLength", 128, "description", "Optional name of the first administrator, shown where they invite or act; defaults to \"Administrator\""),
 		), "required", arr("token", "email", "password")),
 
 		// SetupResult is the User shape (unchanged, flat) plus the organization
@@ -1378,6 +1748,19 @@ func buildOpenAPI() map[string]any {
 			"created_at", obj("type", "string", "format", "date-time"),
 			"organization", ref("Org"),
 		), "required", arr("id", "email", "status", "is_superadmin", "created_at", "organization")),
+
+		// The appliance's host administrator: the account Cockpit (9090) and SSH sign in with.
+		"HostAdminState", obj("type", "object", "properties", obj(
+			"state", obj("type", "string", "enum", arr("open", "admin_exists", "closed", "unavailable")),
+		), "required", arr("state")),
+		"HostAdminInput", obj("type", "object", "properties", obj(
+			"token", obj("type", "string", "description", "The unused one-time setup token shown on the machine's console"),
+			"account", obj("type", "string", "pattern", "^[a-z_][a-z0-9_-]{0,31}$", "description", "The host account name; not a system account's"),
+			"password", obj("type", "string", "format", "password", "minLength", 12, "maxLength", 256),
+		), "required", arr("token", "account", "password")),
+		"HostAdminResult", obj("type", "object", "properties", obj(
+			"account", obj("type", "string"),
+		), "required", arr("account")),
 
 		"SessionResponse", obj("oneOf", arr(ref("LoginResponse"), ref("BrowserSessionResponse"))),
 		"SessionPairingInput", obj("type", "object", "properties", obj("name", obj("type", "string", "minLength", 1, "maxLength", 80)), "required", arr("name")),
@@ -1492,6 +1875,8 @@ func buildOpenAPI() map[string]any {
 			"display_name", obj("type", "string"),
 			"email", obj("type", "string", "description", "Signed-in user email; omitted for token principals."),
 			"superadmin", obj("type", "boolean"),
+			"password_change_required", obj("type", "boolean",
+				"description", "Present and true while the account holds a password someone else typed: every other request answers 403 password_change_required until POST /v1/account/password succeeds."),
 			"grants", obj("type", "array", "items", obj("type", "object", "properties", obj(
 				"tenant", obj("type", "string"),
 				"role", obj("type", "string"),
@@ -1506,6 +1891,9 @@ func buildOpenAPI() map[string]any {
 				"confined_workspace", obj("type", "string",
 					"description", "Present only when this membership is confined to a workspace: "+
 						"the principal may act only within it, enforced server-side on every request."),
+				"confined_workspace_name", obj("type", "string",
+					"description", "The name of the workspace this membership is confined to, read in the "+
+						"principal's own tenant. Absent when the membership is not confined or the name cannot be read."),
 				"tenant_name", obj("type", "string",
 					"description", "The display name of this tenant's organization, read from the principal's "+
 						"own tenant (no cross-tenant read). Absent when it cannot be read."),
@@ -1525,14 +1913,53 @@ func buildOpenAPI() map[string]any {
 			"sso_providers", obj("type", "array", "items", obj("type", "object", "properties", obj(
 				"label", obj("type", "string"), "start_url", obj("type", "string"),
 			), "required", arr("label", "start_url"))),
+			"build", obj("type", "object", "description", "Running binary's self-reported identity; not a signature attestation. Absent when the embedder supplies none.", "properties", obj(
+				"commit", obj("type", "string"), "date", obj("type", "string"), "os", obj("type", "string"), "arch", obj("type", "string")), "required", arr("commit", "date", "os", "arch")),
 			"version", obj("type", "string"),
 			"engine", obj("type", "string"),
 			"setup_required", obj("type", "boolean"),
+			"passkey_sign_in", obj("type", "boolean",
+				"description", "A person can sign in with a passkey at the address this request came to (POST /v1/auth/webauthn/sign-in). False where that address cannot be a passkey relying party, such as an IP address, and, when the deployment declares its address, where the request's host is not that address's name."),
+			"passkey_origin", obj("type", "string",
+				"description", "The origin where passkeys work: the deployment's declared address (its console address, or an explicit relying party), else, while the relying party is taken from each request, this machine's own name (its fully qualified name, or its mDNS name <host>.local) at the request's port, when the certificate the server serves names it. The console names it to a person on another of this server's addresses, /setup included. Absent when there is none to name."),
 			"backup_key_required", obj("type", "boolean", "description", "Appliance setup requires confirmation that the recovery key was saved separately."),
 			"backup_key_path", obj("type", "string", "description", "The appliance's configured recovery-secret file, including an explicit passphrase-file override; absent when DR is unavailable."),
 			"edition", obj("type", "string"),
+			"roles", obj("type", "array", "items", obj("type", "string", "enum", arr("viewer", "member", "editor", "admin", "owner")),
+				"description", "The built-in roles this server gives a person, in rank order. The member role is listed only where the edition gives it; elsewhere assigning it answers 501 role_unavailable."),
+			"licensed_edition", obj("type", "string", "enum", arr("community", "engineer", "business", "enterprise"),
+				"description", "The edition the live license entitles; community without one. Absent for a product this build does not know. The build edition stays in edition."),
+			"placement", obj("type", "object", "description", "Where each placed capability lives: the engine's own table, read by the route gate. A client keeps no copy.",
+				"properties", obj(
+					"modules", obj("type", "array", "description", "Modules placed above Community, in registration order. Below its edition a module answers 403 edition_required, except GET, HEAD and DELETE when reads_below is true.",
+						"items", obj("type", "object", "properties", obj(
+							"namespace", obj("type", "string"),
+							"edition", obj("type", "string", "enum", arr("engineer", "business", "enterprise"), "description", "The lowest edition that holds the module."),
+							"reads_below", obj("type", "boolean", "description", "Stored data stays readable, exportable and removable below the edition."),
+							"title", obj("type", "string", "description", "The capability's name in English, as the refusal sentence uses it."),
+						), "required", arr("namespace", "edition", "reads_below", "title"))),
+					"routes", obj("type", "array", "description", "Routes outside the modules that are placed above Community. The verbs listed are refused below the edition; the others stay open.",
+						"items", obj("type", "object", "properties", obj(
+							"prefix", obj("type", "string", "description", "The route and every route below it."),
+							"methods", obj("type", "array", "items", obj("type", "string")),
+							"edition", obj("type", "string", "enum", arr("engineer", "business", "enterprise")),
+							"capability", obj("type", "string", "description", "The stable key edition_required carries."),
+							"title", obj("type", "string"),
+						), "required", arr("prefix", "methods", "edition", "capability", "title"))),
+					"open", obj("type", "array", "description", "Routes of a placed module that every edition serves: the verbs listed stay open below the module's edition.",
+						"items", obj("type", "object", "properties", obj(
+							"prefix", obj("type", "string", "description", "The route and every route below it."),
+							"methods", obj("type", "array", "items", obj("type", "string")),
+						), "required", arr("prefix", "methods"))),
+				), "required", arr("modules", "routes")),
 			"tls_pin_sha256", obj("type", "string",
 				"description", "The --pin-sha256 value of the certificate this engine serves (base64 SHA-256 of its SubjectPublicKeyInfo). Absent when the engine serves plain HTTP."),
+			"ca_fingerprint_sha256", obj("type", "string",
+				"description", "SHA-256 fingerprint (colon hex) of the server's own authority that signed the served certificate, to compare with the one the system shows before trusting it. Absent when another authority signed it."),
+			"ca_limited_to", obj("type", "array", "items", obj("type", "string"),
+				"description", "The names the server's own authority can vouch for, besides localhost and loopback. Absent for an authority from before the limit, which can vouch for any name."),
+			"ca_fingerprint_sha1", obj("type", "string",
+				"description", "SHA-1 fingerprint (colon hex) of the same authority, for systems that show only SHA-1 (Windows). Absent when another authority signed the served certificate."),
 			"modules_not_enabled", obj("type", "array", "items", obj("type", "string")),
 			"communication_ready", obj("type", "boolean"),
 			"previews_hidden", obj("type", "boolean",
@@ -1545,6 +1972,12 @@ func buildOpenAPI() map[string]any {
 				"plan", obj("type", "string"),
 				"support_tier", obj("type", "string"),
 				"support_profile", obj("type", "string"),
+				"expires_at", obj("type", "string", "format", "date-time"),
+				"paid_through", obj("type", "string", "format", "date-time"),
+				"lease_until", obj("type", "string", "format", "date-time"),
+				"grace_until", obj("type", "string", "format", "date-time"),
+				"renewed_by", obj("type", "string", "enum", arr("service", "file"),
+					"description", "How the next paid term reaches this server: service (renewed by this server with the license service, nothing to do) or file (the next term is a new license file to install before expires_at). Absent when there is nothing to say. Display only."),
 			)),
 			"protocol_currency", obj("type", "object", "properties", obj(
 				"mcp_revision", obj("type", "string"),
@@ -1618,15 +2051,25 @@ func buildOpenAPI() map[string]any {
 
 		// ── Console: secrets ────────────────────────────────────────
 		"SecretsList", obj("type", "object", "properties", obj(
-			"secrets", obj("type", "array", "items", obj("type", "object", "properties", obj(
+			"secrets", obj("type", "array", "items", obj("type", "object", "required", arr("name", "kind"), "properties", obj(
 				"name", obj("type", "string"),
 				"hint", obj("type", "string"),
 				"description", obj("type", "string"),
 				"created_at", obj("type", "string", "format", "date-time"),
 				"updated_at", obj("type", "string", "format", "date-time"),
+				"last_used_at", obj("type", "string", "format", "date-time",
+					"description", "When the value was last used. Where uses are recorded (Olivares AI Engineer and Olivares AI Business) it is the last recorded use (its first use in a session, the engine's first use of it since it started, or a person reading it back) and is kept across restarts; elsewhere it is the last opening since the engine started. Absent when unknown."),
+				"used_by", obj("type", "string", "enum", arr("engine", "person"),
+					"description", "What last opened the value: the engine resolving a store: reference, or a person reading it back."),
+				"last_used_by_person", obj("type", "string",
+					"description", "The id of the person the last recorded use was for; absent for the engine's own use."),
+				"last_used_in_session", obj("type", "string",
+					"description", "The session the last recorded use was for; absent outside a session."),
+				"kind", obj("type", "string", "enum", arr(SecretKindPeopleRead, SecretKindAgentsUse),
+					"description", "Which of the two kinds of secret this is: people_read for an item of a personal or shared vault, which its owner or a person granted the vault reads back and no session is given; agents_use for every other secret, which the engine opens for a session, a connector or a provider and nobody reads back."),
 			))),
 			"sealer_available", obj("type", "boolean"),
-		)),
+		), "required", arr("secrets", "sealer_available")),
 
 		"SecretInput", obj("type", "object", "properties", obj(
 			"name", obj("type", "string"),
@@ -1654,7 +2097,7 @@ func buildOpenAPI() map[string]any {
 		// ── Console: setup/health ───────────────────────────────────
 		"SetupStatus", obj("type", "object", "properties", obj(
 			"completed", obj("type", "boolean"),
-			"steps", obj("type", "array", "items", obj("type", "object", "properties", obj(
+			"steps", obj("type", "array", "items", obj("type", "object", "required", arr("id", "completed"), "properties", obj(
 				"id", obj("type", "string"),
 				"completed", obj("type", "boolean"),
 				"applicable", obj("type", "boolean", "description",
@@ -1697,11 +2140,31 @@ func buildOpenAPI() map[string]any {
 				"profile", obj("type", "string", "enum", arr("public_only")),
 				"reason", obj("type", "string"),
 				"updated_by", obj("type", "string"),
-			))),
+			), "required", arr("kb_name", "profile"))),
 			"update", ref("UpdateStatus"),
+			"installation", obj("type", "object", "description", "The installation's own figures, measured by this process: requests per minute, the share answered without a server error over the measured window, and the events waiting for their handlers.",
+				"properties", obj(
+					"requests_per_minute", obj("type", "number", "description", "Requests answered per minute, averaged over the last five complete minutes (fewer while the process has run less)."),
+					"availability", obj("type", "number", "minimum", 0, "maximum", 1, "description", "Share of the window's requests answered without a server error (5xx), 0 to 1; absent when the window holds none."),
+					"window_minutes", obj("type", "integer", "minimum", 0, "description", "How much of the 24-hour window this process has measured, in minutes."),
+					"queued_events", obj("type", "integer", "minimum", 0, "description", "Events waiting for their handlers now; absent where the engine has no bus to read."),
+				),
+				"required", arr("requests_per_minute", "window_minutes")),
+			"audit_spool", obj("type", "object", "description", "The audit spool's budget; absent when no budget is declared.",
+				"properties", obj(
+					"max_bytes", obj("type", "integer", "format", "int64"),
+					"used_bytes", obj("type", "integer", "format", "int64"),
+					"mode", obj("type", "string", "enum", arr("block", "degrade"),
+						"description", "What happens when the budget is met: block refuses governed writes, degrade drops them with declared-gap markers. An unset mode reports block."),
+					"engaged", obj("type", "boolean", "description", "The budget is met now: governed writes are being refused (block) or dropped (degrade)."),
+					"pending_drop_tenants", obj("type", "integer"),
+					"pending_drops", obj("type", "integer", "format", "int64"),
+				),
+				"required", arr("max_bytes", "used_bytes", "mode", "engaged")),
 			"tls_not_after", obj("type", "string", "format", "date-time"),
 			"tls_days_left", obj("type", "integer", "format", "int64"),
-		), "required", arr("healthy", "ready", "store_engine", "version")),
+		), "required", arr("healthy", "ready", "store_engine", "connectors_available", "connectors_configured",
+			"connectors_running", "connectors_error", "users", "sso_configured", "version", "retrieval_semantic", "installation")),
 
 		"UpdateStatus", obj("type", "object", "properties", obj(
 			"enabled", obj("type", "boolean"),
@@ -1719,6 +2182,82 @@ func buildOpenAPI() map[string]any {
 		"ConsoleExposure", obj("type", "object", "properties", obj(
 			"listen", obj("type", "string"), "grpc_listen", obj("type", "string"), "public_url", obj("type", "string"), "saved_public_url", obj("type", "string"), "tls", obj("type", "boolean"), "admin_step_up", obj("type", "string"), "external_reachability", obj("type", "string"), "addresses", obj("type", "array", "items", obj("type", "string")), "managed_public", obj("type", "boolean"))),
 		"ConsoleExposureInput", obj("type", "object", "required", []string{"public_url"}, "properties", obj("public_url", obj("type", "string"))),
+		"ServerAddress", oas.Overlay(oas.SchemaFor[ServerAddress](), obj("type", "object", "properties", obj(
+			"public_url", obj("type", "string", "description", "The address this engine runs on now; empty when none is declared."),
+			"saved_public_url", obj("type", "string", "description", "The address saved in the settings, applied at the next start."),
+			"set_by_deployment", obj("type", "boolean", "description", "--public-url or OLIVARES_PUBLIC_URL sets the address; a saved one does not apply and saving answers 409 address_set_by_deployment."),
+			"admin_step_up", obj("type", "string", "description", "The administrative step-up policy, none while the operator never saved one; saving an address needs a saved totp or passkey (409 exposure_requires_step_up)."),
+			"admin_step_up_default", obj("type", "boolean", "description", "Present and true while no policy is saved: every gate answers as none except the administrative actions of release gate J2 (role change, member removal, invitations, the step-up setting), which ask admin_step_up_default_asks of the caller."),
+			"admin_step_up_default_asks", obj("type", "string", "enum", arr("none", "passkey"), "description", "Present while no policy is saved: what those administrative actions ask of the caller at this address, passkey for an administrator holding a passkey proven here, none otherwise."),
+			"restarting", obj("type", "boolean", "description", "The engine is restarting to serve the saved address."),
+			"ca_replaceable", obj("type", "boolean", "description", "The server's own authority does not cover what the server serves (from before the limit to this server's names, not covering the declared address, or not permitting a name in ca_uncovered); POST /v1/server/ca/replace replaces it, at an administrator's request only."),
+			"ca_replaced", obj("type", "boolean", "description", "PUT only: saving this address made a new authority for the server, because the one it had did not cover the address. The restart serves it, and every device trusts the server once again from /trust. Absent otherwise."),
+			"ca_uncovered", obj("type", "array", "items", obj("type", "string"), "description", "The names and addresses this server serves that its own authority does not permit, so its certificate leaves them out (a new DHCP address, most often). Absent when it permits them all."),
+			"ca_rotated_at", obj("type", "string", "format", "date-time", "description", "When the engine replaced its own authority because the server's addresses changed outside the names the old one was limited to; every device has to trust the server again. Absent when that has not happened to the authority served now."),
+			"port", obj("type", "integer", "description", "The port the console listens on now."),
+			"saved_port", obj("type", "integer", "description", "The port saved in the settings, 0 for the deployment's; applied at the next start."),
+			"default_port", obj("type", "integer", "description", "The deployment's port, served when no port is saved: 8443 unless --listen names one."),
+			"port_set_by_deployment", obj("type", "boolean", "description", "--listen sets the port, or the engine runs in a container and the port people reach is the one it publishes; a saved one does not apply and saving answers 409 port_set_by_deployment."),
+			"port_error", obj("type", "string", "description", "Why this start could not listen on the saved port and serves default_port instead; absent when it serves the saved one."),
+			"port_pending", obj("type", "boolean", "description", "Present and true on the Server image while a saved port waits for the next start, when the image labels and opens it before the engine listens there; absent once the console listens on it."),
+			"port_apply_on_restart", obj("type", "boolean", "description", "Present and true on the Server image: a saved port is applied at the next start, never while the engine runs.")))),
+		"ServerPortInput", obj("type", "object", "required", []string{"port"}, "properties", obj("port", obj("type", "integer", "minimum", 0, "maximum", 65535, "description", "The port to listen on, or 0 for the deployment's."))),
+		"ServerCertificate", obj("type", "object", "required", []string{"source", "dns_names", "ip_addresses", "expires_soon", "address", "covers_address", "uploadable", "admin_step_up"}, "properties", obj(
+			"source", obj("type", "string", "enum", []string{"own_authority", "uploaded", "deployment", "none"}, "description", "own_authority: the server's own authority signed it; uploaded: an administrator's company certificate; deployment: --tls-cert and --tls-key name it; none: the engine serves plain HTTP."),
+			"subject", obj("type", "string"),
+			"issuer", obj("type", "string"),
+			"dns_names", obj("type", "array", "items", obj("type", "string")),
+			"ip_addresses", obj("type", "array", "items", obj("type", "string")),
+			"not_before", obj("type", "string", "format", "date-time"),
+			"not_after", obj("type", "string", "format", "date-time"),
+			"fingerprint_sha256", obj("type", "string", "description", "SHA-256 of the served certificate, colon hex."),
+			"expires_soon", obj("type", "boolean", "description", "The certificate expires within 30 days, or has expired."),
+			"address", obj("type", "string", "description", "The host the certificate must name: the server address the engine runs on; empty when none is declared."),
+			"covers_address", obj("type", "boolean", "description", "The served certificate names the server's address."),
+			"uploadable", obj("type", "boolean", "description", "A company certificate may be uploaded (not when --tls-cert and --tls-key name the pair)."),
+			"admin_step_up", obj("type", "string", "description", "The administrative step-up policy; changing the certificate needs totp or passkey (409 exposure_requires_step_up)."))),
+		"ServerCertificateUpload", obj("type", "object", "required", []string{"certificate_pem", "private_key_pem"}, "properties", obj(
+			"certificate_pem", obj("type", "string", "description", "The server's certificate, then the intermediate certificates (and the company's root when it is not a public one), PEM."),
+			"private_key_pem", obj("type", "string", "format", "password", "writeOnly", true, "description", "The certificate's private key, PEM, with no passphrase (PKCS#8, PKCS#1 or SEC 1). Never returned."))),
+		"ServerACME", obj("type", "object", "required", []string{"enabled", "directory", "token_stored", "providers", "provider_fields", "unavailable_providers", "address", "admin_step_up"}, "properties", obj(
+			"enabled", obj("type", "boolean", "description", "Settings are saved: the server obtains a certificate for its address and renews it 30 days before it expires."),
+			"directory", obj("type", "string", "description", "The ACME directory; Let's Encrypt's when none was saved."),
+			"email", obj("type", "string", "description", "The ACME account's contact address."),
+			"provider", obj("type", "string", "description", "The DNS provider that publishes the challenge's TXT record."),
+			"token_stored", obj("type", "boolean", "description", "Whether this provider has credentials in the sealed store. Values are never returned."),
+			"providers", obj("type", "array", "items", obj("type", "string"), "description", "The DNS providers this server can publish the record through."),
+			"provider_fields", obj("type", "array", "items", obj("type", "object", "required", []string{"name", "fields"}, "properties", obj(
+				"name", obj("type", "string"),
+				"fields", obj("type", "array", "items", obj("type", "object", "required", []string{"name", "secret"}, "properties", obj(
+					"name", obj("type", "string"), "secret", obj("type", "boolean"), "optional", obj("type", "boolean"), "file", obj("type", "boolean", "description", "Supply the file contents.")))),
+				"alternatives", obj("type", "array", "items", obj("type", "array", "items", obj("type", "string")))))),
+			"unavailable_providers", obj("type", "array", "description", "The DNS providers of the pinned ACME client the server does not offer, with why.", "items", obj("type", "object", "required", []string{"name", "reason", "detail", "sources"}, "properties", obj(
+				"name", obj("type", "string"),
+				"reason", obj("type", "string", "enum", arr("shut_down_upstream", "replaced_upstream", "runs_external_program", "waits_on_standard_input", "keeps_registrations_outside"), "description", "Why the server does not offer it."),
+				"detail", obj("type", "string", "description", "The reason in English."),
+				"sources", obj("type", "array", "items", obj("type", "string"), "description", "The ACME client's source lines that show the reason, as module@version/path:line.")))),
+			"last_attempt_at", obj("type", "string", "format", "date-time"),
+			"last_error", obj("type", "string", "description", "Why the last attempt did not issue; empty when it did."),
+			"last_issued_at", obj("type", "string", "format", "date-time"),
+			"address", obj("type", "string", "description", "The host the certificate names: the server address the engine runs on."),
+			"admin_step_up", obj("type", "string", "description", "The administrative step-up policy; a change needs totp or passkey (409 exposure_requires_step_up)."),
+			"legacy_token", ref("ACMELegacyToken"))),
+		"ACMELegacyToken", obj("type", "object", "required", []string{"name", "stored_at", "nodes", "retire_command"}, "description", "The deployment-wide DNS token that nodes without credentials of their own still read. Never its value.", "properties", obj(
+			"name", obj("type", "string", "description", "The sealed record's name."),
+			"stored_at", obj("type", "string", "format", "date-time", "description", "When the token was last stored."),
+			"nodes", obj("type", "array", "description", "The certificate directories known to read the token that have not saved credentials of their own since.", "items", obj("type", "object", "required", []string{"directory", "address", "since"}, "properties", obj(
+				"directory", obj("type", "string", "description", "The certificate directory's identifier."),
+				"address", obj("type", "string", "description", "The server address that node obtains its certificate for."),
+				"since", obj("type", "string", "format", "date-time", "description", "When the store first saw that node read the token.")))),
+			"retire_command", obj("type", "string", "description", "The command that lists these nodes and retires the token."))),
+		"ServerACMEInput", obj("type", "object", "required", []string{"email", "provider"}, "properties", obj(
+			"fields", obj("type", "object", "additionalProperties", obj("type", "string"), "writeOnly", true, "description", "Complete set of DNS provider fields. Omit to retain credentials for the same provider. Values never appear in responses."),
+			"directory", obj("type", "string", "description", "The https URL of the ACME directory; empty is Let's Encrypt's."),
+			"email", obj("type", "string", "description", "The ACME account's contact address."),
+			"provider", obj("type", "string", "description", "One of the providers GET lists."),
+			"token", obj("type", "string", "format", "password", "writeOnly", true, "description", "Cloudflare DNS API token accepted for compatibility. Omit to keep the existing same-provider credentials. Never returned."))),
+		"ServerCAReplaced", obj("type", "object", "properties", obj(
+			"restarting", obj("type", "boolean", "description", "The engine is restarting to make a new authority limited to this server's name."))),
 		"ConsoleExposureUpdate", obj("type", "object", "properties", obj("public_url", obj("type", "string"), "restart_required", obj("type", "boolean"))),
 		"EffectiveConfigResponse", obj("type", "object", "properties", obj(
 			"entries", obj("type", "array", "items", ref("EffectiveConfigEntry")),
@@ -1781,17 +2320,63 @@ func buildOpenAPI() map[string]any {
 			"invalid_subject", obj("type", "integer", "format", "int64", "minimum", 0),
 		), "required", arr("connected", "pending_msgs", "pending_bytes", "dropped", "publish_errors", "decode_errors", "gate_skipped", "invalid_subject")),
 
+		"EditionSummary", obj("type", "object", "required", arr("edition", "needs"), "properties", obj(
+			"edition", obj("type", "string", "enum", arr("community", "engineer", "business", "enterprise")),
+			"needs", obj("type", "array", "items", obj("type", "object", "required", arr("edition", "capabilities"), "properties", obj(
+				"edition", obj("type", "string", "enum", arr("engineer", "business", "enterprise")),
+				"capabilities", obj("type", "array", "items", obj("type", "object", "required", arr("capability", "title"), "properties", obj(
+					"capability", obj("type", "string"),
+					"title", obj("type", "string"),
+				))),
+			))),
+		)),
+
 		// ── Console: license ────────────────────────────────────────
-		"LicenseStatus", obj("type", "object", "properties", obj(
-			"valid", obj("type", "boolean"),
+		"LicenseStatus", obj("type", "object", "description", "The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer.", "properties", obj( //nolint:misspell // published description recorded by the userspace compatibility classification
+			"edition", obj("type", "string",
+				"description", "The build edition, set by how the binary was built and independent of the license: what a license change without a restart cannot change."),
+			"hot_apply", obj("type", "boolean", "description", "This engine applies a license change without a restart."),
+			"status", obj("type", "string", "description", "The license lifecycle; none without a license."),
+			"source", obj("type", "string", "description", "Where the license was read from; none without a license."),
+			"source_path", obj("type", "string", "description", "The file the license was read from, when it came from a file."),
+			"managed_externally", obj("type", "boolean",
+				"description", "A boot override (--license, OLIVARES_LICENSE or OLIVARES_LICENSE_PATH) outranks the data-dir file, so installing and removing a license here is refused: it is managed where the override is."),
+			"features", obj("type", "array", "items", obj("type", "string"), "description", "The capabilities the license attests."),
+			"issued_at", obj("type", "string", "format", "date-time"),
+			"renewal_diagnostic", obj("type", "string", "description", "Credential renewal failure and recovery action; absent without a failure. Contains no credential or transport details and grants no rights."),
+			"valid", obj("type", "boolean", "description", "Not sent by this engine; status says whether the license is valid."),
+			"license_fingerprint", obj("type", "string", "pattern", "^[0-9a-f]{64}$", "description", "SHA256 of the verified signed licence source after Go strings.TrimSpace removes leading and trailing whitespace. Interior bytes are unchanged; no payload decoding or reserialization. Omitted for absent or unverified material. Not an issuer-key fingerprint."), //nolint:misspell // published description recorded by the userspace compatibility classification
 			"licensee", obj("type", "string"),
 			"plan", obj("type", "string"),
 			"support_tier", obj("type", "string"),
 			"support_profile", obj("type", "string", "description", "Signed v3 product profile; separate from the legacy support relationship. Display only."),
-			"max_users", obj("type", "integer"),
+			"licensed_edition", obj("type", "string", "enum", arr("community", "engineer", "business", "enterprise"),
+				"description", "The edition the live license entitles; community without one. Absent for a product this build does not know. The build edition stays in edition."),
+			"addons", obj("type", "array",
+				"items", obj("type", "string", "enum", arr("regulated", "ai-runtime-security", "compliance-packs", "identity-scale")),
+				"description", "The business capability families the license holds as add-on grants that still run, in the canon's order. Present only while the license status is valid, and a grant counts only until its own end: absent for an expired license, for a family whose line ended, for a base line alone and for a flat license (its feature tags are informational, never a grant). A Community build stays Community whatever it says: the families run in the Olivares AI Business build. Display only."),
+			"paid_through", obj("type", "string", "format", "date-time"),
+			"lease_until", obj("type", "string", "format", "date-time"),
+			"grace_until", obj("type", "string", "format", "date-time", "description", "Issuer-attested post-term boundary; absent means no additional grace."),
+			"activation", obj("type", "string", "enum", arr("not_activated"),
+				"description", "not_activated when the license is valid but opens its edition only on the server it is activated on, and this server holds no activation for it; activation_command is then the command that activates it. Absent otherwise."),
+			"activation_command", obj("type", "string",
+				"description", "The command that activates the license on this server. Present only with activation."),
+			"renewal", obj("type", "string", "enum", arr("failing", "refused", "not_renewed"),
+				"description", "State of the instance lease of a license activated on this server, Olivares AI Business and Olivares AI Engineer builds only. failing: a renewal failed and the lease is still running. refused: the license service answered and refused the renewal. not_renewed: the lease ended without a renewal, and the edition is refused with license_not_renewed. Absent when renewals succeed, and always absent in Community."),
+			"renewal_warning", obj("type", "string",
+				"description", "The sentence to show for renewal, with the hours left while it is failing. Present with renewal."),
+			"instance_lease_until", obj("type", "string", "format", "date-time",
+				"description", "When the instance lease ends (failing, and refused while it runs) or ended (not_renewed). Present with renewal when a lease end is known."),
+			"renewed_by", obj("type", "string", "enum", arr("service", "file"),
+				"description", "How the next paid term of a valid license reaches this server. service: this server renews the license itself with the license service, so a renewal needs no new file, reinstall or restart. file: nothing on this server renews it, so the installed license ends at expires_at and the next term is a new license file to install before then. Absent when there is nothing to say (no valid term, or a license that opens its edition only once activated here and is not). Display only."),
+			"renewal_note", obj("type", "string",
+				"description", "The sentence olivares license status prints for renewed_by. Present with renewed_by."),
+			"active_on_this_server", obj("type", "boolean",
+				"description", "true while an instance lease of the valid license runs on this server, Olivares AI Business and Olivares AI Engineer builds only. A license is active on one server at a time; nothing in this answer counts servers or instances. Absent offline, in Community, and once the lease ended. Display only."),
 			"expires_at", obj("type", "string", "format", "date-time"),
-			"holder", obj("type", "string"),
-		)),
+			"holder", obj("type", "string", "description", "Not sent by this engine; licensee names whom the license was issued to."),
+		), "required", arr("edition", "hot_apply", "status", "source", "managed_externally")),
 
 		// ── Console: connectors ─────────────────────────────────────
 		"ConnectorInfo", obj("type", "object", "properties", obj(
@@ -1810,8 +2395,8 @@ func buildOpenAPI() map[string]any {
 				"secret", obj("type", "boolean"),
 				"default", obj("type", "string"),
 				"description", obj("type", "string"),
-			))),
-		)),
+			), "required", arr("key", "type", "required", "secret"))),
+		), "required", arr("kind", "transport", "fields_known", "hosting")),
 
 		"ConnectorOnboardInput", obj("type", "object", "properties", obj(
 			"name", obj("type", "string"),
@@ -1829,7 +2414,7 @@ func buildOpenAPI() map[string]any {
 			"persisted", obj("type", "boolean"),
 			"applied", obj("type", "boolean"),
 			"note", obj("type", "string"),
-		)),
+		), "required", arr("name", "action", "persisted", "applied")),
 
 		// ── Console: notification destinations ──────────────────────
 		"NotifyDestinationInput", obj("type", "object", "properties", obj(
@@ -1840,6 +2425,10 @@ func buildOpenAPI() map[string]any {
 				"description", "The Slack or Teams incoming-webhook URL (the webhook_url setting). Sealed on save and never returned. Blank keeps the stored value."),
 			"settings", obj("type", "object", "additionalProperties", obj("type", "string"),
 				"description", "The kind's settings, as listed in kinds[].fields. Values are typed, never secret references. A secret setting is sealed on save and never returned; left blank it keeps the stored value, and when the destination's address (url, smtp_host) changes every stored secret must be given again. Any other setting left out is cleared."),
+			"tenants", obj("type", "array", "items", obj("type", "string"),
+				"description", "The tenants that may address the destination, as the operator file's tenants list: a list, those tenants; an empty list, none. Left out on a new destination it is every tenant's; left out on an update it keeps the stored scope. A malformed tenant id is refused. Ignored by a test send."),
+			"all_tenants", obj("type", "boolean",
+				"description", "true makes the destination every tenant's, the explicit way to widen a scoped one. Refused beside tenants."),
 		), "required", arr("name")),
 
 		"NotifyDestination", obj("type", "object", "properties", obj(
@@ -1848,6 +2437,8 @@ func buildOpenAPI() map[string]any {
 			"source", obj("type", "string", "enum", arr("console", "file")),
 			"live", obj("type", "boolean"),
 			"webhook_host", obj("type", "string", "description", "The non-secret host the destination sends to: the webhook host or the SMTP server."),
+			"tenants", obj("type", "array", "items", obj("type", "string"),
+				"description", "The tenants that may address the destination. Absent, every tenant; an empty list, none."),
 		), "required", arr("name", "kind", "source", "live")),
 
 		"NotifyDestinationList", obj("type", "object", "properties", obj(
@@ -1882,14 +2473,24 @@ func buildOpenAPI() map[string]any {
 			"poll_seconds", obj("type", "integer"),
 			"enabled", obj("type", "boolean"),
 			"config", obj("type", "object", "additionalProperties", obj("type", "string")),
+			"plugin", obj("type", "object", "description", "The out-of-process connector this source runs, with the digest and signed bundle it is verified against; absent for a connector built in.",
+				"properties", obj(
+					"path", obj("type", "string"),
+					"sha256", obj("type", "string"),
+					"bundle", obj("type", "string"),
+					"predicate_types", obj("type", "array", "items", obj("type", "string")),
+				), "required", arr("path", "sha256", "bundle")),
 			"status", obj("type", "string"),
 			"source_mode", obj("type", "string", "enum", arr("export", "live")),
+			"id", obj("type", "string", "description", "The row's persistent id: it survives a rename and differs after a delete and a new create; what a source-to-profile binding names. Absent from an engine that predates it."),
+			"applied_revision", obj("type", "integer", "format", "int64",
+				"description", "The revision of this row this node's reconciler applied, the source_revision a binding on this node names; absent while the node has not applied it."),
 			// The connector serving this source, reported BESIDE its name. Two
 			// sources of one kind share it and differ in name; it is absent until
 			// the source is wired (a plugin self-describes only once launched), and
 			// it is read-only — observed from the running connector, never authored.
 			"component", obj("type", "string", "readOnly", true),
-		)),
+		), "required", arr("name", "tenant", "enabled", "status", "source_mode")),
 
 		"SourceApplyResult", obj("type", "object", "properties", obj(
 			"name", obj("type", "string"),
@@ -1897,7 +2498,7 @@ func buildOpenAPI() map[string]any {
 			"persisted", obj("type", "boolean"),
 			"applied", obj("type", "boolean"),
 			"note", obj("type", "string"),
-		)),
+		), "required", arr("name", "action", "persisted", "applied")),
 
 		// ── Console: SSO ────────────────────────────────────────────
 		// BOTH OF THESE WERE FICTION (corrected 2026-08-06), on two STABLE paths.
@@ -1920,7 +2521,7 @@ func buildOpenAPI() map[string]any {
 		// Formats and enums stay hand-written and are NOT pinned by that test: they are
 		// editorial, and the failure this closes is a name no decoder accepts.
 		"SSOConfig", obj("type", "object", "properties", obj(
-			"assurance_mapping", ref("FederationAssuranceMapping"),
+			"assurance_mapping", ref("FederationAssuranceMappingView"),
 			"display_name", obj("type", "string", "maxLength", 80),
 			"configured", obj("type", "boolean"),
 			"provider_available", obj("type", "boolean"),
@@ -1953,8 +2554,42 @@ func buildOpenAPI() map[string]any {
 			"groups_mapped_by", obj("type", "string"),
 			"claimed_domains", obj("type", "array", "items", obj("type", "string")),
 			"routed_by", obj("type", "string"),
+			"sign_in_tested", obj("type", "boolean", "description", "Whether somebody has signed in through this provider at its current settings; until then it backs no require-SSO."),
 			"updated_at", obj("type", "string", "format", "date-time"),
-		), "required", arr("configured", "provider_available")),
+		), "required", arr("configured", "provider_available", "redirect_uri", "require_sso", "network_allowlist", "enforced_by",
+			"scim_authoritative", "groups_mapped_by", "claimed_domains", "routed_by", "sign_in_tested")),
+
+		"SSOClaimsList", obj("type", "object", "properties", obj(
+			"claims", obj("type", "array", "items", ref("SSOClaimsEntry")),
+		), "required", arr("claims")),
+		"SSOClaimsEntry", obj("type", "object", "properties", obj(
+			"alias", obj("type", "string"),
+			"display_name", obj("type", "string"),
+			"claims", ref("SSOClaims"),
+			"mapping", obj("type", "array", "items", ref("SSOClaimsGroup"),
+				"description", "For an organization's provider: what each asserted group gives through the group mapper sign-in uses. Absent for a deployment-wide provider."),
+		), "required", arr("alias", "claims")),
+		"SSOClaimsGroup", obj("type", "object", "properties", obj(
+			"group", obj("type", "string", "description", "The group as the provider asserted it."),
+			"group_ids", obj("type", "array", "items", obj("type", "string"), "description", "Every organization group it matches."),
+			"mapped_role", obj("type", "string", "description", "The highest role those groups map to; absent when none maps one."),
+		), "required", arr("group", "group_ids")),
+		"SSOClaims", obj("type", "object", "properties", obj(
+			"at", obj("type", "string", "format", "date-time"),
+			"outcome", obj("type", "string", "enum", arr("signed_in", "refused")),
+			"refusal", obj("type", "string", "description", "The API code the person was answered with, when the sign-in was refused."),
+			"protocol", obj("type", "string"),
+			"issuer", obj("type", "string"),
+			"subject", obj("type", "string"),
+			"email", obj("type", "string"),
+			"email_verified", obj("type", "boolean"),
+			"display_name", obj("type", "string"),
+			"groups", obj("type", "array", "items", obj("type", "string")),
+			"groups_read", obj("type", "boolean"),
+			"groups_indeterminate", obj("type", "boolean"),
+			"groups_truncated", obj("type", "boolean", "description", "More groups were asserted than the 200 kept."),
+			"aal", obj("type", "integer"),
+		), "required", arr("at", "outcome", "email_verified", "groups_read", "aal")),
 
 		"SSOConfigInput", obj("type", "object", "properties", obj(
 			"assurance_mapping", ref("FederationAssuranceMapping"),
@@ -2103,6 +2738,8 @@ func buildOpenAPI() map[string]any {
 			"parent_group_id", obj("type", "string", "description", "The parent group's id; empty when the group is top-level."),
 			"workspace_id", obj("type", "string", "description", "The workspace where the group is placed; empty when unplaced or concealed from a workspace-confined caller."),
 			"members", obj("type", "integer", "description", "The group's member count."),
+			"member_ids", obj("type", "array", "items", obj("type", "string", "format", "uuid"),
+				"description", "The ids of the group's members; empty for a workspace-confined caller."),
 		), "required", arr("id", "display_name", "mapped_role", "parent_group_id", "workspace_id", "members")),
 
 		// ── Invitations and onboarding ──────────────────────────────
@@ -2122,24 +2759,36 @@ func buildOpenAPI() map[string]any {
 				"mode", obj("type", "string", "enum", arr("password", "invite"),
 					"description", "password: the admin sets the initial password. invite: email a single-use token. Empty defaults to password."),
 				"password", obj("type", "string", "format", "password", "writeOnly", true),
+				"delivery", obj("type", "string", "enum", arr("link"),
+					"description", "With mode invite: link returns the invitation's token once in the response, for a link shown on the screen, instead of mailing it. Empty mails it."),
 			), "required", arr("email")),
 		"OnboardResult", obj("type", "object", "properties", obj(
 			"user", ref("User"),
 			"created", obj("type", "boolean", "description", "false when an existing account was reused."),
-			"membership", obj("type", "object", "properties", obj(
-				"id", obj("type", "string", "format", "uuid"),
-				"user_id", obj("type", "string", "format", "uuid"),
-				"tenant", obj("type", "string"),
-				"role", obj("type", "string"),
-			), "required", arr("id", "user_id", "tenant", "role")),
-			"invite", obj("type", "object", "description", "Present only for mode=invite.",
-				"properties", obj(
-					"id", obj("type", "string", "format", "uuid"),
-					"expires_at", obj("type", "string", "format", "date-time"),
-					"delivery", obj("type", "string", "enum", arr("sent", "failed"),
-						"description", "Whether the invitation email left the engine; the token travels only in the mail."),
-				)),
+			"membership", ref("Membership"),
+			// Present only for mode=invite.
+			"invite", ref("InviteHandle"),
 		), "required", arr("user", "created", "membership")),
+
+		// A membership as a grant answers it (POST /v1/memberships, POST /v1/onboard).
+		"Membership", obj("type", "object", "properties", obj(
+			"id", obj("type", "string", "format", "uuid"),
+			"user_id", obj("type", "string", "format", "uuid"),
+			"tenant", obj("type", "string"),
+			"role", obj("type", "string"),
+			"workspace_id", obj("type", "string", "format", "uuid",
+				"description", "The workspace the membership is confined to; absent for a tenant-wide one."),
+		), "required", arr("id", "user_id", "tenant", "role")),
+
+		// An invitation as its creator sees it once (POST /v1/onboard with mode=invite,
+		// POST /v1/invites/{id}/resend): its id, its end and how its token left.
+		"InviteHandle", obj("type", "object", "properties", obj(
+			"id", obj("type", "string", "format", "uuid"),
+			"expires_at", obj("type", "string", "format", "date-time"),
+			"delivery", obj("type", "string", "enum", arr("sent", "failed", "link"),
+				"description", "sent or failed: whether the invitation email left the engine. link: the token is in this response, once."),
+			"token", obj("type", "string", "description", "The invitation's single-use token, present only with delivery link. Shown once; never listed, logged or audited."),
+		), "required", arr("id", "expires_at", "delivery")),
 
 		// ── Workspace summary and contents ──────────────────────────
 		"WorkspaceSummary", obj("type", "object", "properties", obj(
@@ -2174,7 +2823,9 @@ func buildOpenAPI() map[string]any {
 			"rotated", obj("type", "array", "items", obj("type", "string")),
 			"unchanged", obj("type", "integer"),
 			"rejected", obj("type", "array", "items", obj("type", "object",
-				"description", "One source the reconciler could not apply, with the reason.")),
+				"description", "One source the reconciler could not apply, with the reason.",
+				"properties", obj("name", obj("type", "string"), "reason", obj("type", "string")),
+				"required", arr("name", "reason"))),
 			"requires_restart", obj("type", "array", "items", obj("type", "string"),
 				"description", "Configuration domains this live reload does NOT cover; changes to them need a restart."),
 		), "required", arr("unchanged")),
@@ -2203,6 +2854,7 @@ func buildOpenAPI() map[string]any {
 			"tenant_count", obj("type", "integer"),
 			"notes", obj("type", "string"),
 			"duration_ms", obj("type", "integer", "format", "int64", "description", "How long the backup took to prepare, in milliseconds. Absent for a bundle taken before the manifest recorded it."),
+			"delete_requested_by", obj("type", "string", "description", "The administrator whose delete of this backup the dual-control gate holds for a distinct account. Absent when no delete is pending."),
 		), "required", arr("id", "filename", "size_bytes", "created_at", "engine", "tenant_count")),
 		"DRBackupDetail", obj("type", "object", "properties", obj(
 			"id", obj("type", "string"),
@@ -2267,6 +2919,7 @@ func buildOpenAPI() map[string]any {
 			"last_verify_status", obj("type", "string", "enum", arr("running", "completed", "failed")),
 			"last_verify_error", obj("type", "string"),
 			"last_verify_rto_ms", obj("type", "integer", "minimum", 0, "description", "How long the last completed scheduled restore test took, from extracting the bundle to the ledger re-verified."),
+			"last_verify_bundle", obj("type", "string", "description", "The copy the last scheduled restore test checked: the newest scheduled backup when the test began."),
 			"last_backup", obj("type", "string", "format", "date-time", "description", "Start of the last successfully written scheduled backup, including when its later offsite copy failed."),
 			"backup_age_seconds", obj("type", "integer", "minimum", 0),
 			"rpo_exceeded", obj("type", "boolean"),
@@ -2325,6 +2978,7 @@ func buildOpenAPI() map[string]any {
 			"addons", obj("type", "array", "items", obj("type", "object", "properties", obj(
 				"key", obj("type", "string"),
 				"title", obj("type", "string"),
+				"modules", obj("type", "array", "items", obj("type", "string"), "description", "Modules serving this add-on's capabilities; not exclusive licensing."),
 				"summary", obj("type", "string"),
 				"env", obj("type", "string"),
 				"preset", obj("type", "string"),
@@ -2333,7 +2987,10 @@ func buildOpenAPI() map[string]any {
 				"reason", obj("type", "string"),
 				"needs_secret", obj("type", "boolean"),
 				"in_build", obj("type", "boolean", "description", "The edition's catalog has the add-on. Absent means not known; false is an observed absence."),
-				"license_covered", obj("type", "boolean", "description", "The verified licence covers it. Absent means not known; false is an observed absence."),
+				"license_covered", obj("type", "boolean", "description", "The verified license covers it. Absent means not known; false is an observed absence."),
+				"configuration_template", obj("type", "object", "additionalProperties", true, "description", "Safe catalog defaults for the configuration form; never installed values."),
+				"configuration_url", obj("type", "string", "description", "The existing console page that owns these settings."),
+				"configuration_version", obj("type", "string", "description", "Opaque publication version to send as expected_version when configuring this add-on."),
 			), "required", arr("key", "title", "summary", "env", "preset", "state"))),
 			"presets", obj("type", "array", "items", obj("type", "object", "properties", obj(
 				"name", obj("type", "string"),
@@ -2342,6 +2999,7 @@ func buildOpenAPI() map[string]any {
 			"families", obj("type", "array", "description", "The groups the edition sells add-ons in; each is turned on or off as a whole.", "items", obj("type", "object", "properties", obj(
 				"key", obj("type", "string"),
 				"title", obj("type", "string"),
+				"modules", obj("type", "array", "items", obj("type", "string"), "description", "Stable union of modules serving this family's capabilities; not exclusive licensing."),
 				"addons", obj("type", "array", "items", obj("type", "string")),
 				"active", obj("type", "array", "description", "The add-ons of the family that are on now.", "items", obj("type", "string")),
 			), "required", arr("key", "title", "addons", "active"))),
@@ -2372,10 +3030,12 @@ func buildOpenAPI() map[string]any {
 					"description", "Its tables hold rows in this installation. A module that is not running keeps that data, but nothing acts on it."),
 				"activated_by", obj("type", "array", "items", obj("type", "string"),
 					"description", "The active edition add-ons that run it although it may not be selected."),
-			), "required", arr("name", "selected", "running"))),
+				"applies_live", obj("type", "boolean",
+					"description", "Turning it on or off takes effect in the running engine at once, with no restart. False when the running engine cannot follow the change: it turns on or off a module whose wiring the engine builds at start (this one or one it requires), or it turns the inference proxy off while sessions route their model calls through it. The change is then saved and applies at the next start."),
+			), "required", arr("name", "selected", "running", "applies_live"))),
 			"restarting", obj("type", "boolean", "description", "The engine is restarting itself to apply the change."),
 			"running_sessions", obj("type", "integer",
-				"description", "Sessions this engine runs now. The restart that applies a change stops every one of them; each can be resumed."),
+				"description", "Sessions this engine runs now. A module change that needs a restart is not applied while any run; it applies at the next start."),
 		), "required", arr("modules", "running_sessions")),
 
 		// ── Updates ─────────────────────────────────────────────────
@@ -2383,6 +3043,7 @@ func buildOpenAPI() map[string]any {
 			"edition", obj("type", "string", "enum", arr("community", "enterprise")),
 			"version", obj("type", "string", "description", "The version this engine runs now; after an apply it stays the old one until the engine has restarted."),
 			"channel", obj("type", "string"),
+			"manifest_verified", obj("type", "boolean", "description", "The existing upgrade check verified the available release manifest's signature. Omitted when not reported; never attests the running binary or downloaded artifact."),
 			"available", obj("type", "string", "description", "The newest release in the channel, when the check reached it."),
 			"update_available", obj("type", "boolean", "description", "The newest release is newer than the running version."),
 			"released_at", obj("type", "string", "format", "date-time"),
@@ -2395,14 +3056,16 @@ func buildOpenAPI() map[string]any {
 			"running_sessions", obj("type", "integer",
 				"description", "Sessions this engine runs now. The restart that applies an update stops every one of them; each can be resumed."),
 			"edition_switch", obj("type", "object", "additionalProperties", false,
-				"description", "Present on a Community build that holds a live Business or Enterprise license: the one next step to the licensed build for the way this engine was installed. The newest release above is then the licensed build.",
+				"description", "Present on a Community build that holds a live Olivares AI Engineer, Olivares AI Business or Olivares AI Enterprise license: the one next step to the licensed build for the way this engine was installed. The newest release above is then the licensed build.",
 				"required", arr("to", "install", "then", "console_action"),
 				"properties", obj(
-					"to", obj("type", "string", "enum", arr("business", "enterprise"), "description", "The edition the license entitles; both are one licensed build."),
+					"to", obj("type", "string", "enum", arr("engineer", "business", "enterprise"), "description", "The edition the license entitles; all are one licensed build."),
 					"install", obj("type", "string", "enum", arr("binary", "container", "package", "kubernetes"), "description", "How this engine was installed."),
 					"command", obj("type", "string", "description", "The exact command for this installation; empty where the manifest does it."),
 					"then", obj("type", "string", "description", "What follows the command."),
 					"console_action", obj("type", "boolean", "description", "The apply operation takes the step itself, so the console offers a button."))),
+			"checked_at", obj("type", "string", "format", "date-time", "description", "When the channel facts were checked; absent when this engine has not checked since it started."),
+			"warnings", obj("type", "array", "items", obj("type", "string"), "description", "What the pre-upgrade check of the last check found (a registered folder the update will refuse, a license CRL it could not record), in the upgrade command's words; absent when it found nothing or no check ran."),
 		), "required", arr("edition", "version", "update_available", "running_sessions")),
 
 		// ── Engine log buffer ───────────────────────────────────────
@@ -2417,11 +3080,37 @@ func buildOpenAPI() map[string]any {
 	)
 
 	addMCPGatewayContracts(paths, schemas)
+	addReachContracts(paths, schemas)
 	schemas["FederationAssuranceMapping"] = obj("type", "object", "properties", obj(
 		"amr", obj("type", arr("array", "null"), "items", obj("type", "string")),
 		"acr", obj("type", arr("array", "null"), "items", obj("type", "string")),
 		"saml_contexts", obj("type", arr("array", "null"), "items", obj("type", "string")),
 	), "description", "Exact upstream MFA values. Omitted/null amr accepts mfa or a signed combination of knowledge (pwd/pin) and possession (otp/hwk/swk); a single method never counts by default. Explicit amr lists replace these defaults with operator-owned exact matches. Omitted/null saml_contexts defaults to https://refeds.org/profile/mfa. ACR has no implicit values. Empty lists trust none. An empty object restores defaults; omission preserves the stored mapping.")
+	// The AuthZEN 1.0 search request and answer as the handlers decode and write them
+	// (handlers_authzen.go): an empty page.next_token means no more results.
+	schemas["AuthZENSearchRequest"] = oas.Overlay(oas.SchemaFor[azSearchRequest](), obj(
+		"type", "object", "description", "An AuthZEN 1.0 search: the subject, action and resource it is about, the context (assurance, a number, defaults to 3) and the page.",
+		"properties", obj(
+			"page", obj("type", "object", "properties", obj(
+				"token", obj("type", "string", "description", "The next_token of the previous page; absent for the first."),
+				"limit", obj("type", "integer", "minimum", 1, "maximum", authzenMaxLimit,
+					"description", "Candidates scanned for this page (default 100); a page returns those allowed, so it may hold fewer or none."),
+			)))))
+	schemas["AuthZENSearchResponse"] = oas.Overlay(oas.SchemaFor[azSearchResponse](), obj(
+		"type", "object", "description", "The subjects or resources allowed among the candidates of this page.",
+		"properties", obj(
+			"page", obj("type", "object", "properties", obj(
+				"next_token", obj("type", "string", "description", "The token of the next page; empty when the candidates are exhausted."),
+				"count", obj("type", "integer", "description", "Results in this page."),
+			)))))
+	// The mapping as a configuration read writes it: the three lists always, each null where the
+	// protocol's default rule applies. The input above may leave any of them out.
+	schemas["FederationAssuranceMappingView"] = obj("type", "object", "properties", obj(
+		"amr", obj("type", arr("array", "null"), "items", obj("type", "string")),
+		"acr", obj("type", arr("array", "null"), "items", obj("type", "string")),
+		"saml_contexts", obj("type", arr("array", "null"), "items", obj("type", "string")),
+	), "required", arr("amr", "acr", "saml_contexts"),
+		"description", "The provider's exact upstream MFA values as stored. A null list uses the protocol's default rule (amr: mfa or a signed combination of knowledge and possession; saml_contexts: https://refeds.org/profile/mfa; acr: none); an empty list trusts no value.")
 	addTOTPContract(paths, schemas)
 	addOSAccountContract(paths, schemas)
 	stampCorePermissions(paths)
@@ -2430,9 +3119,9 @@ func buildOpenAPI() map[string]any {
 	return obj(
 		"openapi", "3.1.0",
 		"info", obj(
-			"title", "Olivares AI control plane API",
+			"title", "Olivares AI API",
 			"version", "v1",
-			"description", "REST contract for the Olivares AI control plane. Authentication is an opaque bearer token (session olvs_… or API key olvk_…). Tenant is resolved from a bound token or the X-Olivares-Tenant header.",
+			"description", "REST contract for the Olivares AI server. Authentication is an opaque bearer token (session olvs_… or API key olvk_…). Tenant is resolved from a bound token or the X-Olivares-Tenant header.",
 			"license", obj("name", "AGPL-3.0-only"),
 			"x-stability-policy", stabilityPolicyURL),
 		"servers", arr(obj("url", "/", "description", "this engine")),
@@ -2462,11 +3151,11 @@ func buildOpenAPI() map[string]any {
 	)
 }
 
-// auditFormatEnum renders the ledger export formats for the OpenAPI parameter enum
+// auditFormatEnum renders the pull export's formats for the OpenAPI parameter enum
 // from the engine's own registry, so the published contract, the handler's accepted
 // values and the generated clients cannot disagree.
 func auditFormatEnum() []any {
-	known := audit.Formats()
+	known := audit.PullFormats()
 	out := make([]any, len(known))
 	for i, f := range known {
 		out[i] = string(f)
@@ -2483,6 +3172,22 @@ func apiErrorSchema() map[string]any {
 			"message", oas.Obj("type", "string"),
 			"module", oas.Obj("type", "string", "description", "With code module_not_enabled: the namespace of the module this node does not run."),
 			"remedy", oas.Obj("type", "string", "description", "When a person can act on the failure: the one next step, fixed text chosen by the code."),
+			"remedy_key", oas.Obj("type", "string", "description", "With remedy: its stable key, which a client translates; a client that does not know the key shows remedy."),
+			"edition", oas.Obj("type", "string", "enum", []any{"engineer", "business", "enterprise"}, "description", "On an edition refusal (edition_required, business_required, addon_requires_license and the other codes that send a person to an edition): the lowest edition that holds the capability; with addon_requires_license, the edition that includes the add-on."),
+			"capability", oas.Obj("type", "string", "description", "With code edition_required: the stable key of the capability, which a client translates. With code addon_requires_license: the add-on the refused operation needs, omitted when the refusal names none."),
+			"domain", oas.Obj("type", "string", "description", "With code domain_claimed: the email domain that another identity provider or directory already claims."),
+			"held_by_kind", oas.Obj("type", "string", "enum", []any{"directory", "identity_provider", "other_scope"}, "description", "With code domain_claimed: what holds the domain: a directory or an identity provider of the same scope, or one of another scope, which is never named."),
+			"held_by", oas.Obj("type", "string", "description", "With code domain_claimed and a holder of the same scope: the holder's display name."),
 		), "required", []any{"code", "message"}),
 	), "required", []any{"error"})
+}
+
+// evidenceReleaseSchema is the six coordinates of a release, as installed evidence and the
+// installation's trust name them; null where no release was authenticated.
+func evidenceReleaseSchema() map[string]any {
+	return oas.Obj("type", []any{"object", "null"}, "properties", oas.Obj(
+		"edition", oas.Obj("type", "string"), "version", oas.Obj("type", "string"),
+		"source_commit", oas.Obj("type", "string"), "core_commit", oas.Obj("type", "string"),
+		"platform", oas.Obj("type", "string"), "channel", oas.Obj("type", "string", "enum", []any{"rehearsal", "production"}),
+	), "required", []any{"edition", "version", "source_commit", "core_commit", "platform", "channel"})
 }

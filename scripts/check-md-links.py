@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-md-links.py — every relative markdown link, image and HTML src in a tree must
@@ -144,13 +144,13 @@ def srcset_candidates(value):
     return out
 
 
-# ⛔ UN ATRIBUTO SÓLO EXISTE DENTRO DE UNA ETIQUETA, y hasta 2026-08-26 esto no lo exigía.
+# ⛔ AN ATTRIBUTE ONLY EXISTS INSIDE A TAG, and until 2026-08-26 this was not required.
 #    `HTML_SRC` lleva `\b(?:src|href)\s*=`, y `\b` casa tras una barra: la prosa
-#    «Tus cinco dan `web/src=0`» de un buzón producía un hallazgo con destino `0`. Medido en
-#    el árbol: ~21 falsos positivos de esta forma, todos en `sessions/`, y ninguno era un
-#    enlace. Restringirlo al interior de `<...>` NO pierde las formas que la auditoría del
-#    2026-08-04 midió como escapes (mayúsculas, espacios, valores sin comillas): esas siguen
-#    siendo atributos y siguen viviendo dentro de la etiqueta.
+#    «Your five give `web/src=0`» from a mailbox produced a finding with destination `0`. Measured on
+#    the tree: ~21 false positives of this form, all in `sessions/`, and none was a
+#    link. Restricting it to the inside of `<...>` does NOT lose the forms that the audit of
+#    2026-08-04 measured as escapes (uppercase, spaces, unquoted values): those are still
+#    attributes and still live inside the tag.
 TAG = re.compile(r"<[^<>]*>")
 AUTOLINK = re.compile(
     r"<(?P<autolink>[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\x00-\x20<>]*|"
@@ -169,13 +169,13 @@ HTML_BLOCK_TAG = re.compile(
     r"thead|title|tr|track|ul)(?=[ \t\n\r\f]|/?>|$)", re.I)
 
 
-# ⛔ UN ENLACE DENTRO DE COMILLAS INVERTIDAS NO ES UN ENLACE. El guion honraba las CERCAS de
-#    bloque y no los tramos EN LÍNEA, así que la prosa que MUESTRA la forma de un enlace se
-#    contaba como enlace. Los dos casos medidos en el árbol el 2026-08-26 eran exactamente eso:
-#      ESTADO-PROYECTO.md:3460   «las rutas relativas de imágenes (`![](../../../../assets/…`)»
+# ⛔ A LINK INSIDE BACKTICKS IS NOT A LINK. The script honored the block FENCES but
+#    not the INLINE spans, so prose that SHOWS the form of a link was
+#    counted as a link. The two cases measured on the tree on 2026-08-26 were exactly that:
+#      ESTADO-PROYECTO.md:3460   «the relative image paths (`![](../../../../assets/…`)»
 #      docs/launch/reddit-pack.md:11  «The `![...](./assets/*.png)` references below are TODO»
-#    Ambos documentan la forma; ninguno enlaza. Se retiran los tramos en línea ANTES de buscar,
-#    con la regla de cierre de CommonMark (una serie de N backticks cierra con otra de N).
+#    Both document the form; neither links. Inline spans are removed BEFORE searching,
+#    with the CommonMark closing rule (a run of N backticks is closed by another of N).
 CODESPAN = re.compile(r"(?P<ticks>`+)(?!`)(?:(?!(?<!`)(?P=ticks)(?!`)).)*?"
                       r"(?<!`)(?P=ticks)(?!`)", re.S)
 # Consume unmatched runs whole so a suffix cannot open a shorter code span.
@@ -213,17 +213,17 @@ def targets_in(line: str, allow_definition: bool = True) -> list[str]:
     return out
 
 
-# ⛔ LA RAÍZ DEL GATE NO PUEDE SER UN `os.walk`, y es una medida: esta caja tiene **26 363**
-#    markdown bajo `.claude/worktrees/` frente a **4 417** trackeados en TODO el repositorio.
-#    Recorriéndolo entero, un fast-lint haría seis veces el trabajo del repositorio sobre
-#    ficheros que no son del repositorio — y su duración y su verde dependerían de qué
-#    worktrees efímeros haya en la caja ese día. Un control cuyo resultado depende del entorno
-#    no es un control. Excluir `.claude` a mano tampoco vale: ese directorio sólo está ignorado
-#    por `.git/info/exclude`, que es LOCAL y no viaja en el clon.
+# ⛔ THE ROOT OF THE GATE CANNOT BE AN `os.walk`, and this is a measurement: this box has **26 363**
+#    markdown files under `.claude/worktrees/` versus **4 417** tracked in the WHOLE repository.
+#    Walking it entirely, a fast-lint would do six times the work of the repository on
+#    files that are not the repository's — and its duration and its green would depend on which
+#    ephemeral worktrees happen to be on the box that day. A check whose result depends on the environment
+#    is not a check. Excluding `.claude` by hand is not enough either: that directory is only ignored
+#    by `.git/info/exclude`, which is LOCAL and does not travel in the clone.
 #
-#    Por eso hay DOS modos y ninguno sobra: `--tracked` para un repositorio (determinista,
-#    `git ls-files`) y el `os.walk` para un ÁRBOL SUELTO — que es el caso para el que este
-#    guion nació: el export curado no es un repositorio git.
+#    That is why there are TWO modes and neither is redundant: `--tracked` for a repository (deterministic,
+#    `git ls-files`) and the `os.walk` for a LOOSE TREE — which is the case this
+#    script was born for: the curated export is not a git repository.
 def tracked_md(root):
     out = subprocess.run(["git", "-C", root, "ls-files", "-z", "*.md", "*.mdx"],
                          capture_output=True, text=True)
@@ -233,7 +233,7 @@ def tracked_md(root):
 
 
 def _candidates(root, files):
-    """(dirpath, path, rel) de cada markdown a escanear. `files` = lista relativa ya elegida."""
+    """(dirpath, path, rel) of each markdown file to scan. `files` = already chosen relative list."""
     if files is not None:
         for rel in files:
             path = os.path.join(root, rel)
@@ -565,10 +565,10 @@ def unresolved(root, skips, files=None, routes=False):
                     cand = path
                 elif bare.startswith("/"):
                     # `routes`: en un sitio con enrutado propio (Starlight, Astro) un
-                    # destino absoluto es una RUTA que resuelve en el build, no un
-                    # fichero. Medido: 7 670 de los 8 854 hallazgos del árbol son de esa
-                    # forma. Sin este modo el gate es inservible sobre el 87 % de lo que
-                    # ve; con él, los relativos del MISMO fichero se siguen exigiendo.
+                    # absolute destination is a ROUTE that resolves at build time, not a
+                    # file. Measured: 7 670 of the 8 854 findings in the tree are of that
+                    # form. Without this mode the gate is useless over the 87 % of what
+                    # it sees; with it, the relative ones of the SAME file are still demanded.
                     if routes:
                         continue
                     cand = os.path.join(root, bare.lstrip("/"))
@@ -599,9 +599,14 @@ def unresolved(root, skips, files=None, routes=False):
 
 def self_test():
     failures = []
-    with tempfile.TemporaryDirectory() as td:
+    # The scanned tree and the directory outside it are siblings with fixed names under one temporary directory: the
+    # escape fixture's finding (`../outside`) is the same on every run, and both are removed at the end.
+    with tempfile.TemporaryDirectory() as box:
+        td = os.path.join(box, "tree")
+        os.makedirs(td)
         td_real = os.path.realpath(td)
-        outside = tempfile.mkdtemp()
+        outside = os.path.join(box, "outside")
+        os.makedirs(outside)
         os.makedirs(os.path.join(td, "docs"))
         os.makedirs(os.path.join(td, "assets"))
         open(os.path.join(td, "assets", "ok.png"), "w").close()
@@ -1086,62 +1091,67 @@ def self_test():
         # 7 dead refs + ../escape + symlink escape = 9 findings exactly (nothing green flagged)
         if len(got) != 9:
             failures.append(f"expected exactly 9 findings, got {len(got)}: {got}")
+        # The fixtures' findings are printed (main() below), and kept-checks compares a failing task's output with its
+        # base's line by line: a finding that names a random temporary directory is a new line on every run.
+        escape = [f for f in got if f.endswith(" [escapes the scanned tree]") and "sneaky.md" not in f]
+        if len(escape) != 1 or not re.fullmatch(r"README\.md:\d+: \.\./outside \[escapes the scanned tree\]", escape[0]):
+            failures.append(f"the escape fixture's finding is not the same on every run: {escape}")
         os.makedirs(os.path.join(td, "routes"))
         with open(os.path.join(td, "routes", "page.md"), "w") as fh:
             fh.write("[route](/reference/modules/overview/)\n")
         if unresolved(td, ["routes"]) != got:
             failures.append("--skip did not exclude the skipped subtree")
 
-        # ── CASO · el CÓDIGO DE SALIDA tiene que poder ser 1 ──────────────────────────────
-        #    Sin esto lo demás es decoración: un gate que no puede enrojecer certifica.
+        # ── CASE · the EXIT CODE has to be able to be 1 ──────────────────────────────
+        #    Without this the rest is decoration: a gate that cannot go red certifies.
         if main([td]) != 1:
             failures.append("main() returned 0 despite findings")
-        limpio = tempfile.mkdtemp()
-        with open(os.path.join(limpio, "ok.md"), "w", encoding="utf-8") as fh:
-            fh.write("[ext](https://x.y) y nada mas\n")
-        if main([limpio]) != 0:
+        clean_dir = tempfile.mkdtemp()
+        with open(os.path.join(clean_dir, "ok.md"), "w", encoding="utf-8") as fh:
+            fh.write("[ext](https://x.y) and nothing else\n")
+        if main([clean_dir]) != 0:
             failures.append("main() returned nonzero on a clean tree")
 
-        # ── CASO · un ATRIBUTO fuera de una etiqueta NO es un enlace ──────────────────────
-        #    `web/src=0` en prosa producia un hallazgo con destino `0`: ~21 en el arbol real.
-        with open(os.path.join(limpio, "prosa.md"), "w", encoding="utf-8") as fh:
-            fh.write("Tus cinco dan `web/src=0` y el href=gone/x.png de esta frase es prosa.\n")
-        if main([limpio]) != 0:
+        # ── CASE · an ATTRIBUTE outside a tag is NOT a link ──────────────────────────
+        #    `web/src=0` in prose produced a finding with destination `0`: ~21 in the real tree.
+        with open(os.path.join(clean_dir, "prose.md"), "w", encoding="utf-8") as fh:
+            fh.write("Your five give `web/src=0` and the href=gone/x.png of this sentence is prose.\n")
+        if main([clean_dir]) != 0:
             failures.append("src=/href= in prose was counted as a link")
-        #    ...y dentro de una etiqueta SIGUE contando, incluso sin comillas ni en minuscula.
-        with open(os.path.join(limpio, "etiqueta.md"), "w", encoding="utf-8") as fh:
-            fh.write("<IMG SRC=gone/dentro.png>\n")
-        if main([limpio]) != 1:
+        #    ...and inside a tag it STILL counts, even without quotes or in lowercase.
+        with open(os.path.join(clean_dir, "tag.md"), "w", encoding="utf-8") as fh:
+            fh.write("<IMG SRC=gone/inside.png>\n")
+        if main([clean_dir]) != 1:
             failures.append("an attribute inside a tag was not counted")
-        os.remove(os.path.join(limpio, "etiqueta.md"))
+        os.remove(os.path.join(clean_dir, "tag.md"))
 
-        # ── CASO · --routes: un destino ABSOLUTO es una RUTA de sitio, no un fichero ──────
-        with open(os.path.join(limpio, "ruta.md"), "w", encoding="utf-8") as fh:
-            fh.write("[r](/reference/modules/overview/)\n[rel](./no-existe.md)\n")
-        if main([limpio]) != 1:
+        # ── CASE · --routes: an ABSOLUTE destination is a site ROUTE, not a file ──────────
+        with open(os.path.join(clean_dir, "route.md"), "w", encoding="utf-8") as fh:
+            fh.write("[r](/reference/modules/overview/)\n[rel](./does-not-exist.md)\n")
+        if main([clean_dir]) != 1:
             failures.append("without --routes, a dead absolute destination must fail")
-        if main(["--routes", limpio]) != 1:
+        if main(["--routes", clean_dir]) != 1:
             failures.append("--routes must not hide a dead RELATIVE destination in the same file")
-        os.remove(os.path.join(limpio, "ruta.md"))
-        with open(os.path.join(limpio, "solo-ruta.md"), "w", encoding="utf-8") as fh:
+        os.remove(os.path.join(clean_dir, "route.md"))
+        with open(os.path.join(clean_dir, "route-only.md"), "w", encoding="utf-8") as fh:
             fh.write("[r](/reference/modules/overview/)\n")
-        if main([limpio]) != 1:
+        if main([clean_dir]) != 1:
             failures.append("a nonexistent absolute destination should fail without --routes")
-        if main(["--routes", limpio]) != 0:
+        if main(["--routes", clean_dir]) != 0:
             failures.append("--routes did not ignore an absolute destination")
 
-        # ── CASO · --tracked no ve lo que git no ve ──────────────────────────────────────
-        #    Es el acotado del gate: 26 363 markdown bajo .claude/worktrees frente a 4 417
-        #    trackeados. Un muerto en un fichero IGNORADO no enrojece; en uno trackeado, si.
+        # ── CASE · --tracked does not see what git does not see ──────────────────────────
+        #    It is the scoping of the gate: 26 363 markdown files under .claude/worktrees versus 4 417
+        #    tracked. A dead link in an IGNORED file does not go red; in a tracked one, it does.
         repo = tempfile.mkdtemp()
         for cmd in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
             subprocess.run(["git", "-C", repo] + cmd, check=True, capture_output=True)
-        os.makedirs(os.path.join(repo, "ignorado"))
+        os.makedirs(os.path.join(repo, "ignored"))
         with open(os.path.join(repo, ".gitignore"), "w") as fh:
-            fh.write("ignorado/\n")
-        with open(os.path.join(repo, "ignorado", "muerto.md"), "w") as fh:
-            fh.write("[x](no-existe.md)\n")
-        with open(os.path.join(repo, "vivo.md"), "w") as fh:
+            fh.write("ignored/\n")
+        with open(os.path.join(repo, "ignored", "dead.md"), "w") as fh:
+            fh.write("[x](does-not-exist.md)\n")
+        with open(os.path.join(repo, "live.md"), "w") as fh:
             fh.write("[ok](.gitignore)\n")
         subprocess.run(["git", "-C", repo, "add", "-A"], check=True, capture_output=True)
         subprocess.run(["git", "-C", repo, "commit", "-qm", "x"], check=True, capture_output=True)
@@ -1149,9 +1159,9 @@ def self_test():
             failures.append("loose-tree mode should detect the dead destination in the ignored directory")
         if main(["--tracked", repo]) != 0:
             failures.append("--tracked failed on an untracked file")
-        with open(os.path.join(repo, "roto.md"), "w") as fh:
-            fh.write("[x](no-existe.md)\n")
-        subprocess.run(["git", "-C", repo, "add", "roto.md"], check=True, capture_output=True)
+        with open(os.path.join(repo, "broken.md"), "w") as fh:
+            fh.write("[x](does-not-exist.md)\n")
+        subprocess.run(["git", "-C", repo, "add", "broken.md"], check=True, capture_output=True)
         if main(["--tracked", repo]) != 1:
             failures.append("--tracked missed a dead destination in a TRACKED file")
     if failures:
@@ -1185,12 +1195,12 @@ def main(argv):
     root = args[0] if args else "."
     files = tracked_md(root) if tracked else None
     found = unresolved(root, skips, files=files, routes=routes)
-    # ── LÍNEA BASE: un TRINQUETE, no una amnistía ────────────────────────────────────────
-    #    Los enlaces muertos que hoy existen son decisiones de CONTENIDO de otros dueños
-    #    (capturas del material de lanzamiento que nadie ha hecho, un contrato que se cita y
-    #    no existe). Congelarlos en silencio sería el defecto; la línea base los NOMBRA uno a
-    #    uno con su razón, el gate rechaza cualquiera que NO esté en ella, y **rechaza también
-    #    si la línea base tiene entradas que ya no ocurren**: así sólo puede encoger.
+    # ── BASELINE: a RATCHET, not an amnesty ──────────────────────────────────────────
+    #    The dead links that exist today are CONTENT decisions of other owners
+    #    (screenshots of the launch material that nobody has taken, a contract that is cited and
+    #    does not exist). Freezing them in silence would be the defect; the baseline NAMES them one by
+    #    one with its reason, the gate rejects any that is NOT in it, and it **also rejects
+    #    if the baseline has entries that no longer occur**: so it can only shrink.
     if baseline:
         try:
             with open(baseline, encoding="utf-8") as fh:
@@ -1200,21 +1210,21 @@ def main(argv):
             print(f"check-md-links: COULD NOT CHECK: {exc}", file=sys.stderr)
             return 2
         actual = {f.split(": ", 1)[0] for f in found}
-        nuevos = [f for f in found if f.split(": ", 1)[0] not in base]
-        rancios = sorted(base - actual)
-        for f in nuevos:
+        new_found = [f for f in found if f.split(": ", 1)[0] not in base]
+        stale = sorted(base - actual)
+        for f in new_found:
             print(f"NEW {f}")
-        for r in rancios:
+        for r in stale:
             print(f"STALE {r} — no longer occurs; remove it from {baseline}")
-        return 1 if (nuevos or rancios) else 0
+        return 1 if (new_found or stale) else 0
     for f in found:
         print(f)
-    # ⛔ HASTA 2026-08-26 ESTO ERA `return 0` INCONDICIONAL: imprimía los hallazgos y salía 0.
-    #    No existía ninguna rama que devolviera no-cero. Yo mismo publiqué «cero enlaces
-    #    muertos» leyendo ese 0 sobre una corrida con 8 854 hallazgos impresos delante.
-    #    Y el daño real no era la cifra: la fila decía «cablear este guion como fast-lint», y
-    #    cableado así habría sido un gate PERMANENTEMENTE VERDE, imposible de enrojecer,
-    #    ocupando un puesto en el hook y dando confianza sin dar información.
+    # ⛔ UNTIL 2026-08-26 THIS WAS AN UNCONDITIONAL `return 0`: it printed the findings and exited 0.
+    #    There was no branch that returned non-zero. I myself published «zero dead
+    #    links» reading that 0 over a run with 8 854 findings printed right in front of it.
+    #    And the real damage was not the figure: the row said «wire this script as fast-lint», and
+    #    wired like that it would have been a PERMANENTLY GREEN gate, impossible to turn red,
+    #    taking a slot in the hook and giving confidence without giving information.
     return 1 if found else 0
 
 

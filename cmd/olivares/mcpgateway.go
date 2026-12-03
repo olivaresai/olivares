@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,17 +8,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
-	mcpc "github.com/olivaresai/olivares/connectors/mcp"
-	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/finops"
-	"github.com/olivaresai/olivares/modules/sessions"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
+	a2a "github.com/olivaresai/olivares/connectors/a2a"
+	mcpc "github.com/olivaresai/olivares/connectors/mcp"
+	coreadmission "github.com/olivaresai/olivares/core/admission"
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // mcpgateway.go wires the agent-protocols GATEWAY in the composition root: the
@@ -82,8 +83,8 @@ func buildAgentGatewayServer(eng *engine, log *slog.Logger) (*http.Server, error
 		if issued {
 			authenticator = eng.sessionHooks.SessionCredentials
 		}
-		mux.Handle("/session/mcp", &sessionMCPHandler{authr: authenticator, issuedSessionOnly: issued, admits: eng.admits(), work: eng.sessionsMod.CallSessionWork,
-			configurer: eng, publisher: eng.sessionPublisher(), connections: eng.sessionsMod,
+		mux.Handle("/session/mcp", &sessionMCPHandler{authr: authenticator, issuedSessionOnly: issued, admits: eng.admits(), work: eng.sessionsMod.CallSessionWork, fromRun: eng.sessionBearerFrom,
+			streams: eng.sessionStreams, configurer: eng, publisher: eng.sessionPublisher(), secretRequester: eng.sessionSecretRequester(), connections: eng.sessionsMod,
 			checkOrchestration: func(ctx context.Context, p auth.Principal, tenant model.TenantID) error {
 				return scope.WithScope(ctx, p, tenant, false, func(store.Scope) error { return nil })
 			}})
@@ -105,6 +106,9 @@ func buildAgentGatewayServer(eng *engine, log *slog.Logger) (*http.Server, error
 			// catch-all so both the well-known doc and the /mcp endpoint reach it.
 			mux.Handle("/", rs)
 			mounted = true
+			if eng != nil {
+				eng.gatewayMounted.mcp = true
+			}
 			mcpRS = rs
 			mcpTenant = rsTenant
 			log.Info("agent-gateway: inline MCP Resource Server PEP mounted", "resource", cfg.MCP.Resource, "tools", len(cfg.MCP.Tools))
@@ -117,19 +121,33 @@ func buildAgentGatewayServer(eng *engine, log *slog.Logger) (*http.Server, error
 		} else {
 			mux.Handle("/a2a/push", pr)
 			mounted = true
+			if eng != nil {
+				eng.gatewayMounted.a2a = true
+			}
 			log.Info("agent-gateway: A2A push-notification receiver mounted", "audience", cfg.A2APush.Audience)
 		}
 	}
+	// The Agent Card path answers 404 unless the inbound server mounts and serves
+	// it, even when the MCP Resource Server holds the catch-all "/".
+	agentCard := http.NotFoundHandler()
 	if cfg.A2AInbound != nil {
 		inbound, err := buildA2AInboundServer(eng, cfg.A2AInbound)
 		if err != nil {
 			log.Error("agent-gateway: A2A inbound server PROVISIONED BUT NOT MOUNTED (deny-closed); fix a2a_inbound routing/trust configuration", "err", err)
 		} else {
 			mux.Handle("/a2a", inbound)
+			agentCard = inbound
 			mounted = true
+			if eng != nil {
+				eng.gatewayMounted.a2a = true
+			}
 			log.Info("agent-gateway: authenticated A2A SendMessage endpoint mounted", "routes", len(cfg.A2AInbound.Routes))
+			if strings.TrimSpace(cfg.A2AInbound.PublicURL) == "" {
+				log.Warn("agent-gateway: no A2A Agent Card is published; set a2a_inbound.public_url so A2A clients can discover this endpoint")
+			}
 		}
 	}
+	mux.Handle(a2a.WellKnownCardPath, agentCard)
 	// Any provisioned (non-nil) block reaches the constructor: an empty/misspelled
 	// tenants map must hit the deny-closed PROVISIONED-BUT-NOT-MOUNTED error below,
 	// never a silent skip.
@@ -167,7 +185,7 @@ func buildAgentGatewayServer(eng *engine, log *slog.Logger) (*http.Server, error
 	}
 	srv := eng.api.NewHTTPServer(addr)
 	srv.Handler = mux
-	mcpgateway.StartTaskKillSwitchSweep(srv, mcpRS, eng.killSwitch, mcpTenant, defaultStopSweepInterval, log)
+	eng.mcpTaskSweepDone = mcpgateway.StartTaskKillSwitchSweep(srv, mcpRS, eng.killSwitch, mcpTenant, defaultStopSweepInterval, log)
 	return srv, nil
 }
 
@@ -200,7 +218,7 @@ func buildMCPResourceServerWithDurableTaskStore(
 	// the in-process governed retrieval surface is enabled.
 	tools := append([]mcpc.ToolPolicy(nil), cfg.Tools...)
 	if cfg.Retrieval != nil && cfg.Retrieval.Enabled {
-		tools = append(tools, RetrievalToolPolicies(cfg.Retrieval.Scope)...)
+		tools = append(tools, RetrievalToolPolicies(cfg.Retrieval.Scope, cfg.Retrieval.WriteScope)...)
 	}
 	ts, err := mcpc.NewToolset(tools)
 	if err != nil {
@@ -243,19 +261,17 @@ func buildMCPResourceServerWithDurableTaskStore(
 
 	// wire the in-process governed retrieval upstream when enabled.
 	if cfg.Retrieval != nil && cfg.Retrieval.Enabled && eng.knowledgeMod != nil && !rsTenant.IsZero() {
-		ru, rerr := newRetrievalUpstream(retrievalUpstreamConfig{
-			Module: eng.knowledgeMod,
-			Store:  eng.store,
-			Tenant: rsTenant,
-			Role:   "viewer",
-			Log:    log,
-		})
+		var admission func(context.Context, auth.Request) bool
+		if eng.api != nil {
+			admission = eng.api.Admits
+		}
+		ru, rerr := buildGatewayRetrievalUpstream(eng.knowledgeMod, eng.store, rsTenant, admission, cfg.Retrieval.AllowedWorkspaces, log)
 		if rerr != nil {
 			return nil, "", fmt.Errorf("mcp gateway: retrieval upstream: %w", rerr)
 		}
 		upstream = ru
 		upstreamDescriptor = "in-process:governed-retrieval"
-		log.Info("mcp gateway: in-process governed retrieval upstream wired", "tenant", rsTenant.String(), "tools", "search_kb,fetch_document,list_kbs")
+		log.Info("mcp gateway: in-process governed retrieval upstream wired", "tenant", rsTenant.String(), "tools", "search_kb,fetch_document,list_kbs,memory_search,memory_put")
 	} else if cfg.Retrieval != nil && cfg.Retrieval.Enabled {
 		log.Warn("mcp gateway: retrieval enabled but knowledge module or tenant not available; retrieval tools will be in the toolset but the upstream is deny-closed")
 	}
@@ -295,11 +311,8 @@ func buildMCPResourceServerWithDurableTaskStore(
 			}
 		}
 	}
-	durableAdapter, durableAdapterOK := durableTasks.(*mcpDurableTaskStore)
-	if durableAdapterOK && upstreamDescriptor != "" {
-		if err := durableAdapter.bindUpstreamDescriptor(upstreamDescriptor); err != nil {
-			return nil, "", fmt.Errorf("mcp gateway: bind durable task upstream: %w", err)
-		}
+	if err := bindMCPDurableTaskUpstream(durableTasks, upstreamDescriptor); err != nil {
+		return nil, "", err
 	}
 	subscriptionLedger, err := buildMCPSubscriptionLedger(
 		eng, rsTenant, cfg.DurableSubscriptions, strings.TrimSpace(cfg.UpstreamURL),
@@ -325,7 +338,7 @@ func buildMCPResourceServerWithDurableTaskStore(
 
 	var taskGate mcpc.TaskGate
 	if eng.finops != nil && !rsTenant.IsZero() {
-		taskGate = mcpTaskGate{fin: eng.finops, tenant: rsTenant, log: log}
+		taskGate = mcpTaskGate{fin: eng.finops, tenant: rsTenant, runs: eng.moduleOn, log: log}
 	}
 
 	rs, err := mcpc.NewResourceServer(mcpc.ResourceServerConfig{
@@ -376,17 +389,8 @@ func buildMCPResourceServerWithDurableTaskStore(
 	if err != nil {
 		return nil, "", err
 	}
-	if durableAdapterOK && eng != nil && eng.sessionsMod != nil {
-		eng.sessionsMod.AddProtocolBindingSpecValidator(sessions.BindingProtocolMCP, durableAdapter)
-	}
-	if durableAdapterOK && upstream != nil && eng != nil && eng.protocolBindingReconciler != nil {
-		reconciler, err := newMCPProtocolBindingReconciler(durableAdapter, upstream)
-		if err != nil {
-			return nil, "", err
-		}
-		if err := eng.protocolBindingReconciler.Use(sessions.BindingProtocolMCP, reconciler); err != nil {
-			return nil, "", fmt.Errorf("mcp gateway: wire protocol binding reconcile adapter: %w", err)
-		}
+	if err := wireMCPDurableTaskBindings(eng, durableTasks, upstream); err != nil {
+		return nil, "", err
 	}
 	// The read-back is emitted LAST, once every seam is wired, so it only
 	// ever describes a Resource Server this function is about to return. Emitting
@@ -403,89 +407,6 @@ func buildMCPResourceServerWithDurableTaskStore(
 		DurableTaskStore:     mcpgateway.SeamState(durableTasks != nil),
 	})
 	return rs, rsTenant, nil
-}
-
-// buildMCPSubscriptionLedger resolves the optional operator-owned workspace
-// into the narrow sessions port. An omitted block leaves the ledger nil so the
-// connector returns 503 for subscriptions/listen without affecting other MCP
-// methods.
-func buildMCPSubscriptionLedger(
-	eng *engine,
-	tenant model.TenantID,
-	cfg *mcpgateway.DurableSubscriptionsConfig,
-	peerAuthority string,
-) (mcpc.SubscriptionLedger, error) {
-	if cfg == nil {
-		return nil, nil
-	}
-	if eng == nil || eng.sessionsMod == nil {
-		return nil, fmt.Errorf("mcp durable subscriptions: configured but sessions kernel is unavailable")
-	}
-	workspaceID, err := model.ParseID(strings.TrimSpace(cfg.WorkspaceID))
-	if err != nil || workspaceID.IsZero() {
-		return nil, fmt.Errorf("mcp durable subscriptions: invalid workspace_id")
-	}
-	ledger, err := newMCPSubscriptionLedger(tenant, workspaceID, peerAuthority, eng.sessionsMod)
-	if err != nil {
-		return nil, err
-	}
-	return ledger, nil
-}
-
-// buildMCPDurableTaskStore translates the JSON route into the strongly typed
-// composition adapter. A nil block is an explicit OFF state; a present but
-// incomplete block is refused instead of silently degrading to process-local Tasks.
-func buildMCPDurableTaskStore(
-	eng *engine,
-	tenant model.TenantID,
-	cfg *mcpgateway.DurableTasksConfig,
-) (mcpc.DurableTaskStore, error) {
-	if cfg == nil {
-		return nil, nil
-	}
-	if eng == nil || eng.sessionsMod == nil {
-		return nil, fmt.Errorf("mcp durable tasks: configured but sessions kernel is unavailable")
-	}
-	workspaceID, err := model.ParseID(strings.TrimSpace(cfg.WorkspaceID))
-	if err != nil || workspaceID.IsZero() {
-		return nil, fmt.Errorf("mcp durable tasks: invalid workspace_id")
-	}
-	bindingSpecID, err := model.ParseID(strings.TrimSpace(cfg.BindingSpecID))
-	if err != nil || bindingSpecID.IsZero() {
-		return nil, fmt.Errorf("mcp durable tasks: invalid binding_spec_id")
-	}
-	interruptChannelID, err := model.ParseID(strings.TrimSpace(cfg.InterruptChannelID))
-	if err != nil || interruptChannelID.IsZero() {
-		return nil, fmt.Errorf("mcp durable tasks: invalid interrupt_channel_id")
-	}
-	interruptSenderUserID, err := model.ParseID(strings.TrimSpace(cfg.InterruptSenderUserID))
-	if err != nil || interruptSenderUserID.IsZero() {
-		return nil, fmt.Errorf("mcp durable tasks: invalid interrupt_sender_user_id")
-	}
-	interruptRecipientUserID, err := model.ParseID(strings.TrimSpace(cfg.InterruptRecipientUserID))
-	if err != nil || interruptRecipientUserID.IsZero() || interruptRecipientUserID == interruptSenderUserID {
-		return nil, fmt.Errorf("mcp durable tasks: invalid interrupt_recipient_user_id")
-	}
-	policy, err := resolveProtocolRuntimePolicy(
-		cfg.ProtocolRuleRefs, cfg.ProtocolPermissionProfileRef, mcpTaskRuntimePolicy,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("mcp durable tasks: invalid protocol policy: %w", err)
-	}
-	store, err := newMCPDurableTaskStore(tenant, eng.sessionsMod, mcpDurableTaskStoreConfig{
-		WorkspaceID: workspaceID, BindingSpecID: bindingSpecID,
-		Generation: cfg.BindingSpecGeneration,
-		OwnerKind:  strings.TrimSpace(cfg.OwnerKind), OwnerRef: strings.TrimSpace(cfg.OwnerRef),
-		InterruptRoute: sessions.ProtocolInterruptRoute{
-			ChannelID: interruptChannelID, SenderUserID: interruptSenderUserID,
-			RecipientUserID: interruptRecipientUserID,
-		},
-		Policy: policy,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return store, nil
 }
 
 // buildA2APushReceiver builds the inbound A2A push receiver from config.
@@ -571,17 +492,20 @@ func mapMCPGateStatus(neutral string) mcpc.GateStatus {
 // mcpTaskGate adapts FinOps admission to durable MCP task creation. A durable task is
 // treated as long-lived session spend: definitive block/throttle caps deny the handle
 // before the client learns it, and a ledger that cannot be read denies it too, like the
-// other budget adapters.
+// other budget adapters. A task names no person, so only pooled budgets bind it, and they
+// are in force while FinOps runs on this node (EDITIONS.md U5; runs follows the live module
+// profile, nil means it runs): while it does not, a task is created without asking it.
 type mcpTaskGate struct {
 	fin    budgetChecker
 	tenant model.TenantID
+	runs   func(module string) bool
 	log    *slog.Logger
 }
 
 var _ mcpc.TaskGate = mcpTaskGate{}
 
 func (g mcpTaskGate) AuthorizeTask(ctx context.Context, intent mcpc.TaskIntent) (mcpc.TaskGateDecision, error) {
-	if g.fin == nil || g.tenant.IsZero() {
+	if g.fin == nil || g.tenant.IsZero() || (g.runs != nil && !g.runs("finops")) {
 		return mcpc.TaskGateDecision{Allow: true}, nil
 	}
 	// The key is the task's own id, so every question about one task lands on one
@@ -591,9 +515,9 @@ func (g mcpTaskGate) AuthorizeTask(ctx context.Context, intent mcpc.TaskIntent) 
 	if key == "" {
 		key = model.NewID().String()
 	}
-	res, err := g.fin.Reserve(ctx, g.tenant, finops.AdmissionRequest{
-		Scope: finops.AdmissionScopeScheduledJob,
-		Dims: finops.SpendDims{
+	res, err := g.fin.Reserve(ctx, g.tenant, coreadmission.AdmissionRequest{
+		Scope: coreadmission.AdmissionScopeScheduledJob,
+		Dims: coreadmission.SpendDims{
 			AgentRef:   intent.Subject,
 			SessionRef: intent.TaskID,
 			Gateway:    "mcp",
@@ -611,12 +535,12 @@ func (g mcpTaskGate) AuthorizeTask(ctx context.Context, intent mcpc.TaskIntent) 
 	}
 	if !res.Allowed {
 		switch res.Reason {
-		case finops.ReasonStoreUnreachable:
+		case coreadmission.ReasonStoreUnreachable:
 			return mcpTaskBudgetUnavailable(), nil
-		case finops.ReasonAdmissionIntegrity:
+		case coreadmission.ReasonAdmissionIntegrity:
 			// Refused in every posture: the ledger answered, and the refusal is not a cap.
 			return mcpc.TaskGateDecision{
-				Allow: false, Reason: finops.ReasonAdmissionIntegrity,
+				Allow: false, Reason: coreadmission.ReasonAdmissionIntegrity,
 				DeniedStatus: http.StatusServiceUnavailable,
 			}, nil
 		}

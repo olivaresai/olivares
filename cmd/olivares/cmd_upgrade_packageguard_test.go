@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,20 +41,20 @@ func TestUpgradeRefusesToReplaceThePackageOwnedBinary(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1 := buildStub(t, "26.700")
-	v2 := buildStub(t, "26.800")
+	v1 := buildStub(t, "1.7.0")
+	v2 := buildStub(t, "1.8.0")
 	pkg := writeTarget(t, v1) // the fake /usr/bin/olivares: a real, runnable binary
 	asInstalledPackage(t, pkg)
 
 	t.Run("refuses the in-place swap before any download", func(t *testing.T) {
-		f := newUpdFixture(t, "26.800", "26.600", v2)
+		f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 		downloaded := false
 		f.onArtifact = func() { downloaded = true }
 		out, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,
 			"--os", "linux", "--arch", "amd64", "--yes", "--data-dir", t.TempDir())
 		// The premise first, so a red run shows the defect itself: on unfixed main this
 		// prints the NEW version and reproduces the in-place swap the issue names.
-		if got := runsVersion(t, pkg); !strings.Contains(got, "26.700") {
+		if got := runsVersion(t, pkg); !strings.Contains(got, "1.7.0") {
 			t.Fatalf("the package-owned binary was replaced in place (now %q): the regression", got)
 		}
 		if err == nil {
@@ -81,7 +81,7 @@ func TestUpgradeRefusesToReplaceThePackageOwnedBinary(t *testing.T) {
 	})
 
 	t.Run("--check still shows the plan", func(t *testing.T) {
-		f := newUpdFixture(t, "26.800", "26.600", v2)
+		f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 		out, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,
 			"--os", "linux", "--arch", "amd64", "--check", "--data-dir", t.TempDir())
 		if err != nil {
@@ -90,23 +90,23 @@ func TestUpgradeRefusesToReplaceThePackageOwnedBinary(t *testing.T) {
 		if !strings.Contains(out, "upgrade available") {
 			t.Fatalf("--check should show the plan, got:\n%s", out)
 		}
-		if got := runsVersion(t, pkg); !strings.Contains(got, "26.700") {
+		if got := runsVersion(t, pkg); !strings.Contains(got, "1.7.0") {
 			t.Fatalf("--check must not swap: %q", got)
 		}
 	})
 
 	t.Run("an explicit --target still replaces the path it names", func(t *testing.T) {
-		f := newUpdFixture(t, "26.800", "26.600", v2)
+		f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 		other := writeTarget(t, v1)
 		_, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,
 			"--target", other, "--os", "linux", "--arch", "amd64", "--yes", "--data-dir", t.TempDir())
 		if err != nil {
 			t.Fatalf("an explicit --target is the staging path and keeps working: %v", err)
 		}
-		if got := runsVersion(t, other); !strings.Contains(got, "26.800") {
+		if got := runsVersion(t, other); !strings.Contains(got, "1.8.0") {
 			t.Fatalf("an explicit --target should still upgrade: %q", got)
 		}
-		if got := runsVersion(t, pkg); !strings.Contains(got, "26.700") {
+		if got := runsVersion(t, pkg); !strings.Contains(got, "1.7.0") {
 			t.Fatalf("the package-owned binary must stay untouched: %q", got)
 		}
 	})
@@ -116,16 +116,16 @@ func TestUpgradeRefusesToReplaceThePackageOwnedBinary(t *testing.T) {
 	// that published path must keep its exit-0 swap. A guard re-keyed on
 	// target == installedPackageBinary alone would turn this subtest red.
 	t.Run("an explicit --target naming the package path still replaces it", func(t *testing.T) {
-		f := newUpdFixture(t, "26.800", "26.600", v2)
+		f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 		_, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,
 			"--target", pkg, "--os", "linux", "--arch", "amd64", "--yes", "--data-dir", t.TempDir())
 		if err != nil {
 			t.Fatalf("an explicit --target naming the package path is the operator's choice: %v", err)
 		}
-		if got := runsVersion(t, pkg); !strings.Contains(got, "26.800") {
+		if got := runsVersion(t, pkg); !strings.Contains(got, "1.8.0") {
 			t.Fatalf("an explicit --target naming the package path should still upgrade: %q", got)
 		}
-		// Restore the 26.700 package binary the sibling subtests share.
+		// Restore the 1.7.0 package binary the sibling subtests share.
 		if err := os.WriteFile(pkg, v1, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -140,17 +140,17 @@ func TestUpgradeRefusesToReplaceThePackageOwnedBinary(t *testing.T) {
 		oldIn := inContainer
 		inContainer = func() bool { return true }
 		t.Cleanup(func() { inContainer = oldIn })
-		f := newUpdFixture(t, "26.800", "26.600", v2)
+		f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 		_, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,
 			"--os", "linux", "--arch", "amd64", "--yes", "--data-dir", dataDir)
 		if err != nil {
 			t.Fatalf("a container upgrades into its data volume: %v", err)
 		}
-		if got := runsVersion(t, pkg); !strings.Contains(got, "26.700") {
+		if got := runsVersion(t, pkg); !strings.Contains(got, "1.7.0") {
 			t.Fatalf("the image's package path was replaced in a container (%q)", got)
 		}
-		if got := runsVersion(t, appliedBinaryPath(dataDir)); !strings.Contains(got, "26.800") {
-			t.Fatalf("the data volume holds %q, want the applied 26.800", got)
+		if got := runsVersion(t, appliedBinaryPath(dataDir)); !strings.Contains(got, "1.8.0") {
+			t.Fatalf("the data volume holds %q, want the applied 1.8.0", got)
 		}
 	})
 }
@@ -175,7 +175,7 @@ func TestUpgradeRollbackStartsTheApplianceRollbackUnit(t *testing.T) {
 	}
 
 	applianceRollbackUnit = filepath.Join(t.TempDir(), "olivares-appliance-rollback.service")
-	if err := run(); err == nil || exitcode.From(err) != exitcode.Usage || !strings.Contains(err.Error(), "Olivares appliance") {
+	if err := run(); err == nil || exitcode.From(err) != exitcode.Usage || !strings.Contains(err.Error(), "Olivares AI Server") {
 		t.Fatalf("err = %v (exit %d), want a usage refusal naming the appliance", err, exitcode.From(err))
 	}
 	if len(started) != 0 {

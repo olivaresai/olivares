@@ -1,14 +1,67 @@
 {
   "recent": {
     "title": "最近の作業",
-    "description": "このデプロイメントが観測した直近 5 件のセッションです。",
     "openAll": "すべてのセッション",
     "emptyTitle": "セッションはまだありません",
     "emptyDescription": "開始したセッションはここに表示されます。",
     "emptyAction": "セッションを開始",
     "unavailableTitle": "最近の作業を読み込めませんでした",
     "unavailableDescription": "セッションの読み取りが応答しませんでした。上の数値には影響しません。",
-    "untitled": "無題のセッション"
+    "untitled": "無題のセッション",
+    "pull": "PR #{{number}}",
+    "pullBare": "プルリクエスト",
+    "pullOpen": "プルリクエストを開く"
+  },
+  "accounts": {
+    "title": "自分のアカウント",
+    "loading": "アカウントを読み込んでいます…",
+    "none": "{{tool}} の自分のアカウントはまだありません。開始するセッションは自分のアカウントで動作し、ほかの人は使えません。",
+    "confined": "あなたのメンバーシップは {{department}} に限定されています。プロバイダーのアカウントは管理者が用意します。",
+    "yourDepartment": "あなたの部門",
+    "create": "自分のアカウントを作成",
+    "createFailed": "アカウントを作成できませんでした。",
+    "createExists": "{{tool}} の自分のアカウントはすでにあるため、別のアカウントは作成できません。使えない場合は管理者に相談してください。",
+    "createForbidden": "あなたのロールでは自分のアカウントを作成できません。管理者に相談してください。",
+    "createNotAssigned": "{{tool}} はあなたに割り当てられていないため、自分のアカウントを作成できません。部門の管理者に相談してください。",
+    "createUnavailable": "このサーバーでは自分のアカウントを利用できません。",
+    "signInWaits": "サインインしていません。自分のアカウントへのサインインは、このサーバーではまだ利用できません。",
+    "signInNotAssigned": "{{tool}} はあなたに割り当てられていないため、このツールの自分のアカウントにサインインできません。部門の管理者に相談してください。",
+    "signedIn": "{{identity}} としてサインイン済み",
+    "signOut": "サインアウト",
+    "signingOut": "サインアウトしています…",
+    "settings": "設定",
+    "settingsFor": "{{tool}} の設定",
+    "signOutBusy": "このアカウントでまだセッションが実行中です。停止を求めました。終了したらもう一度サインアウトしてください。",
+    "signOutFailed": "このアカウントからサインアウトできませんでした。もう一度お試しください。",
+    "cannotIsolate": "このサーバーはあなたのログインを他の人のものと分離できないため、サインインは拒否されます。管理者が olivares doctor (セッション隔離のチェック) を実行して修正します。",
+    "disabled": "管理者によって無効化されています。",
+    "retired": "廃止済みです。[自分のアカウントを作成] で新しいアカウントを作成できます。",
+    "limit": "{{label}}: {{percent}}% 使用",
+    "unavailableTitle": "アカウントを読み込めませんでした",
+    "unavailableDescription": "読み込むまで、自分のアカウントがあるかどうかはわかりません。",
+    "expired": "サインインが終了したか期限切れです。もう一度サインインしてください。",
+    "notSignedIn": "サインインしていません。",
+    "otherTools": "ほかのツール",
+    "signInTool": "{{tool}} にサインイン",
+    "signInFirst": "先に自分のアカウントにサインインしてください。開始するセッションはそのアカウントで動作します。",
+    "signInFirstGo": "自分のアカウントへ",
+    "theirAccounts": "この人のアカウント",
+    "theirSignOutFailed": "このアカウントをサインアウトできませんでした。もう一度お試しください。",
+    "connectAnother": "ほかのツールを接続",
+    "signInShort": "サインイン"
+  },
+  "folders": {
+    "title": "あなたのフォルダー",
+    "start": "開始",
+    "startIn": "{{folder}} で開始",
+    "canWork": "作業できます",
+    "readOnly": "読み取り専用",
+    "showAll": "すべてのフォルダーを表示（{{total}}）",
+    "loading": "フォルダーを読み込んでいます",
+    "emptyTitle": "まだフォルダーがありません",
+    "emptyDescription": "管理者がフォルダーへのアクセスを付与すると、ここに表示されます。",
+    "unavailableTitle": "フォルダーを読み込めませんでした",
+    "unavailableDescription": "下のセッションには影響ありません。"
   },
   "empty": {
     "title": "まだ表示できるものがありません",
@@ -66,8 +119,63 @@
   },
   "overview": {
     "running": "実行中",
+    "greetingMorning": "おはようございます、{{name}}さん",
+    "greetingAfternoon": "こんにちは、{{name}}さん",
+    "greetingEvening": "こんばんは、{{name}}さん",
+    "greetingMorningAlone": "おはようございます",
+    "greetingAfternoonAlone": "こんにちは",
+    "greetingEveningAlone": "こんばんは",
+    "sentence": "対応が必要なものと、自動で進んでいるもの。",
     "recent": "最近",
     "wantsToRun": "{{session}} が次を実行しようとしています:",
-    "approvals": "承認: {{required}} 件中 {{approved}} 件"
+    "approvals": "承認: {{required}} 件中 {{approved}} 件",
+    "finishedToday": "今日終了",
+    "today": "今日"
+  },
+  "today": {
+    "sessions": "セッション",
+    "cost": "コスト",
+    "approvals": "承認待ち",
+    "blocks": "ブロックした呼び出し",
+    "failed": "失敗"
+  },
+  "limits": {
+    "title": "アカウントの上限"
+  },
+  "needs": {
+    "reply": "返信",
+    "replyTo": "{{title}} に返信",
+    "send": "送信"
+  },
+  "admin": {
+    "title": "あなたの組織",
+    "license": {
+      "label": "ライセンス",
+      "noLicense": "ライセンスなし",
+      "none": "設定 › エディション でライセンスを追加すると、Business のページが開きます。",
+      "valid": "有効",
+      "validUntil": "{{date}} まで有効",
+      "expiring": "{{date}} に期限切れ",
+      "grace": "{{date}} まで猶予期間中",
+      "expired": "{{date}} に期限切れになりました",
+      "invalid": "無効です: 理由は 設定 › エディション に表示されます。"
+    },
+    "people": {
+      "label": "ユーザー",
+      "caption": "この組織のメンバー",
+      "none": "まだ誰もいません: ユーザー から招待してください。",
+      "error": "メンバー一覧を読み込めませんでした。"
+    },
+    "sessions": {
+      "label": "セッション",
+      "caption": "現在実行中",
+      "error": "セッションを読み込めませんでした。"
+    },
+    "spend": {
+      "label": "支出",
+      "caption": "今日のセッションの支出",
+      "unknown": "今日のコストはまだ分かりません。",
+      "error": "支出を読み込めませんでした。"
+    }
   }
 }

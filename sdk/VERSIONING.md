@@ -1,9 +1,9 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Connector SDK — versioning & stability policy
+# Connector SDK: versioning & stability policy
 
 This is the stability contract for the **connector SDK**: the Go modules
 
@@ -20,13 +20,13 @@ generated REST clients) are a different surface with their own policy.
 
 ## What is stable (v1)
 
-**`sdk` — the author contract.** The interfaces and types a connector or
+**`sdk`: the author contract.** The interfaces and types a connector or
 module author programs against are **stable v1**:
 
 - `SourceConnector` (`Descriptor/Open/Gather/Close`), `OutputConnector`
   (`Descriptor/Open/Notify/Close`), `Sink`, `Notification`;
 - `Module`/`Host` (lifecycle; the out-of-process module transport is
-  **deprecated** — see honest limits);
+  **deprecated**, see limits);
 - `Descriptor`, `Config`, `ConfigField`, `ComponentType`, `APIVersion`;
 - `sdk/model`: the observation DTOs (`EdgeObservation`, `CostSample`,
   `FindingReport`), the sealed `Observation` sum type and the shared enums;
@@ -34,7 +34,7 @@ module author programs against are **stable v1**:
 - `sdk/siemwire`: the SIEM format names, the OCSF version pin and the SARIF encoder
   (stable, additive-only); the SIEM encoders ship in the Business build.
 
-**`sdk/plugin` — the author-facing transport surface.** `ServeSource`,
+**`sdk/plugin`: the author-facing transport surface.** `ServeSource`,
 `ServeOutput`, `Handshake`, `ProtocolVersion` and the dispense names are
 stable v1. The host-facing and collector-facing surfaces in the same module
 (`SourcePluginMap`/`OutputPluginMap`, `IngestSink`, the protobuf codecs and
@@ -90,20 +90,20 @@ protobuf `deprecated` option; the wire itself never breaks inside a major.
 
 **Announced deprecations:**
 
-- **2026-10-06 — the out-of-process module transport**: `ModulePluginName`
+- **2026-10-06, the out-of-process module transport**: `ModulePluginName`
   (godoc `// Deprecated:`) and `ModuleService`/`HostService` plus their
   `InitRequest`/`SubscribeRequest`/`LogRecord` messages (protobuf `deprecated`
-  option). It was never wired — no host glue, no `ServeModule` — so no plugin
+  option). It was never wired (no host glue, no `ServeModule`), so no plugin
   can exist that depends on it; the 24-month window is trivially safe. Removal,
   if it ever happens, is a future-major decision. Wiring it instead remains
   additive: a later release may un-deprecate and ship the glue.
 
-## Honest limits (what v1 does NOT promise)
+## Limits (what v1 does NOT promise)
 
-- **Out-of-process modules are not wired — and the transport is deprecated.**
+- **Out-of-process modules are not wired, and the transport is deprecated.**
   `ModuleService`/`HostService` are frozen in the proto, marked deprecated, and
   the host glue does not exist; external code today means **source,
-  content-source and output connectors**. Don't build on `ServeModule` — it
+  content-source and output connectors**. Don't build on `ServeModule`: it
   doesn't exist.
 - **Host-side external wiring covers observation sources, content sources and
   output connectors.** An external output connector is admitted identically to an
@@ -111,7 +111,7 @@ protobuf `deprecated` option; the wire itself never breaks inside a major.
   (`OLIVARES_NOTIFY_CONFIG`, a `plugin` stanza with a pinned digest + attestation
   bundle) and it runs only after the same deny-closed `connector_trust` gate,
   dispensed checksum-pinned and confined. It is delivered by destination NAME via
-  the notify routes — a notify sink, not a bus output subscribing to event types
+  the notify routes: a notify sink, not a bus output subscribing to event types
   (`Runtime.LoadOutputPlugin`, the bus path, is still unwired).
 - **In-process side-contracts don't cross the wire.** Type-asserted
   side-interfaces (e.g. catalog snapshots) work in-process only; an

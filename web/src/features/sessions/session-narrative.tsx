@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -19,7 +19,9 @@ import { SlidersHorizontal } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/ui/empty-state'
-import { useModelName } from '@/features/agentops/model-choices'
+import { useRunModelName } from '@/features/agentops/model-choices'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
+import { useAuth } from '@/lib/auth/context'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { ConversationItem } from './conversation-frames'
@@ -28,10 +30,15 @@ import {
   operatorName,
   runTitle,
   primaryRun,
+  sessionFolder,
+  sessionPlace,
+  isEngineStoppedRun,
+  runAwaitedApproval,
   sessionReference,
   sessionShortId,
   type UnifiedSession,
 } from './provenance'
+import { useFolderNames } from './folder-names'
 import { addressOf, type EvidenceBlock } from './session-address'
 import { hasThread } from './has-thread'
 import { modelMismatch } from './session-usage'
@@ -58,6 +65,7 @@ export function SessionNarrative({
   onOpenContext,
   onFolder,
   onUnknownFrames,
+  onFirstMessage,
   back,
   peerSessions,
   stacked,
@@ -82,7 +90,9 @@ export function SessionNarrative({
   onFolder?: (cwd: string | null) => void
   /** Told the raw frames this console does not read. */
   onUnknownFrames?: (frames: readonly string[]) => void
-  /** The way back to the list, below 761 px. */
+  /** Told whether the session waits for its first message, for the composer to ask. */
+  onFirstMessage?: (runRef: string, asks: boolean) => void
+  /** The way back to the list: a labelled link, at every width. */
   back?: ReactNode
   /** The sessions on the surface, from which "Can message" offers this one's peers. */
   peerSessions?: readonly UnifiedSession[]
@@ -92,10 +102,15 @@ export function SessionNarrative({
 }) {
   const { t } = useTranslation('sessions')
   const { target, session, live, loading, grants } = resolution
-  const modelName = useModelName(
-    primaryRun(session.runs)?.provider_profile_ref ?? session.profileRef,
+  const { principal } = useAuth()
+  const modelName = useRunModelName(
+    primaryRun(session.runs),
+    session.profileRef,
   )
   const [inUseModel, setInUseModel] = useState<string | null>(null)
+  // The folder by the name it was registered under («My files»), never the directory its
+  // owner's account id names: the header reads the same folder under the same key.
+  const folderNames = useFolderNames([primaryRun(session.runs)?.workspace_ref])
   // Opening a session is seeing it; the pane is where a session is open.
   useMarkSeen(session, !!target && !loading && grants.runRead)
 
@@ -133,13 +148,21 @@ export function SessionNarrative({
   const run = primaryRun(session.runs)
   const mismatch = modelMismatch(run, inUseModel)
   const caps = capabilities({ ...session, runs: run ? [run] : [] }, grants)
-  // ⛔ THE HEADING ANSWERS *WHICH* SESSION. It must not be the sentence the overview tells
-  //    (*what it did*), and it must not be the raw reference either, which is what
-  //    `sessionLabel` painted here in the monospaced face. So: the name its operator typed,
-  //    else the title the engine cut from its first message (it says which session this is,
-  //    as no later action does), else the distinguishing tail of the reference — whose whole value is on `title` and
-  //    in the identifiers block.
-  const named = operatorName(session) ?? runTitle(session)
+  // ⛔ THE HEADING ANSWERS *WHICH* SESSION, in words a person reads. It must not be the
+  //    sentence the overview tells (*what it did*), nor the raw reference. So: the name its
+  //    operator typed, else the title the engine cut from its first message (it says which
+  //    session this is, as no later action does), else where it works and with what
+  //    (`sessionPlace`, "Claude Code · billing-api"), as the lists call it, once its folder
+  //    is known: the tool alone is every session of that tool and tells none apart. Only
+  //    a session with none of these is headed by the distinguishing tail of its reference,
+  //    in the monospaced face; the tail and the whole reference stay on `title` and in the
+  //    identifiers block.
+  const named =
+    operatorName(session) ??
+    runTitle(session) ??
+    (sessionFolder(session, folderNames)
+      ? sessionPlace(session, folderNames)
+      : null)
   const shortId = sessionShortId(session)
   const reference = sessionReference(session)
   const titleHint = [named, shortId, reference]
@@ -190,6 +213,18 @@ export function SessionNarrative({
         >
           {t('card.idlePolicyStopped')}
         </p>
+      ) : run?.state === 'stopped' &&
+        (isEngineStoppedRun(run) || run.last_turn?.state === 'cut') ? (
+        <p
+          role="status"
+          className="border-b border-line px-3 py-2 text-body-sm text-text-2"
+        >
+          {t(
+            runAwaitedApproval(run)
+              ? 'card.engineCutApprovalStopped'
+              : 'card.engineCutStopped',
+          )}
+        </p>
       ) : null}
 
       {/* MC: a Grok Build or OpenCode run can reach MCP servers named in the tool's own
@@ -204,15 +239,32 @@ export function SessionNarrative({
         </p>
       ) : null}
 
+      {/* A secret granted to the person who started the session is not in it
+          yet. The engine says so; the sentence is shown as-is. */}
+      {run?.secret_grant_notice ? (
+        <p
+          role="note"
+          className="px-4 pt-2 text-caption text-text-2"
+          data-slot="secret-grant-notice"
+        >
+          {run.secret_grant_notice}
+        </p>
+      ) : null}
+
       {grants.runRead && run?.state === 'failed' && (
         <div className="px-4 py-3">
           <SessionFailure run={run} />
         </div>
       )}
 
-      {hasThread(resolution) && run ? (
+      {/* The conversation is its launcher's: oversight reaches another person's session for
+          what it is, never for its words (the engine answers 404, readsContent), so their
+          session's body is its overview and nothing of the conversation is asked. */}
+      {hasThread(resolution) &&
+      run &&
+      !launchedByAnother(run, principal?.user_id) ? (
         // Paths in the replies are read against the session's folder.
-        <PathRoot root={run.workspace_path}>
+        <PathRoot root={run.workspace_path} workspaceRef={run.workspace_ref}>
           <SessionConversation
             run={run}
             composerId={composerId}
@@ -220,6 +272,7 @@ export function SessionNarrative({
             onInspect={onInspect}
             onFolder={onFolder}
             onUnknownFrames={onUnknownFrames}
+            onFirstMessage={onFirstMessage}
             onModel={setInUseModel}
           />
         </PathRoot>

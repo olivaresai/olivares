@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -29,8 +30,9 @@ type Doer interface {
 var defaultHosts = []string{"api.github.com", "gitlab.com"}
 
 // ValidateEndpoint applies the endpoint trust rules to an API base: https, no
-// userinfo, query or fragment, no IP literal, no dot segments, the default port,
-// and a host that is a public default or on the operator's allowlist.
+// userinfo, query or fragment, no IP literal, no dot segments, a valid port
+// (the default, or the one the approved origin names: a LAN forge listens on its
+// own), and a host that is a public default or on the operator's allowlist.
 func ValidateEndpoint(raw string, allowed []string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -43,8 +45,10 @@ func ValidateEndpoint(raw string, allowed []string) error {
 	if host == "" || net.ParseIP(host) != nil {
 		return fmt.Errorf("%w: host must be a DNS name", ErrEndpoint)
 	}
-	if p := u.Port(); p != "" && p != "443" {
-		return fmt.Errorf("%w: port", ErrEndpoint)
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("%w: port", ErrEndpoint)
+		}
 	}
 	for _, seg := range strings.Split(u.Path, "/") {
 		if seg == ".." || seg == "." {
@@ -83,11 +87,18 @@ func refusePeer(_, address string, _ syscall.RawConn) error {
 	if err != nil {
 		return err
 	}
-	ip := net.ParseIP(host)
-	if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+	if RefusedPeer(net.ParseIP(host)) {
 		return fmt.Errorf("%w: peer address", ErrEndpoint)
 	}
 	return nil
+}
+
+// RefusedPeer reports whether a publication may not reach ip: no address, loopback,
+// link-local, unspecified or multicast. A LAN address is allowed: an on-premises forge
+// lives there. The plain Git path, which dials through the git binary, asks it of every
+// address its host resolves to before it pushes.
+func RefusedPeer(ip net.IP) bool {
+	return ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
 }
 
 // maxBody bounds any host response body the adapter decodes.

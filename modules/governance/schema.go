@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,8 +54,14 @@ const (
 	observedTable                = "governance_policy_observed"     // 26 chars
 	// The workstation tool inventory: the latest report per (scope, driver), written
 	// by the Business fleet check-in and never by Community (workstation_inventory.go).
-	workstationToolKind  model.Kind = "governance.workstation_tool"
-	workstationToolTable            = "governance_workstation_tool" // 27 chars (< 40-char cap)
+	workstationToolKind  = model.Kind("governance.workstation_tool")
+	workstationToolTable = "governance_workstation_tool" // 27 chars (< 40-char cap)
+	// An administrator's assignment of a workstation's API token to departments:
+	// one row per (token, department), written by the Business
+	// workstations module and read by the claude-policy console's department source.
+	WorkstationTokenDepartmentKind  = model.Kind("governance.workstation_token_department")
+	workstationTokenDepartmentTable = "governance_workstation_token_dept" // 33 chars
+	colWTDTokenID                   = "token_id"
 	// the estate kill switch — one mutable lifecycle row per emergency stop
 	// (active → reenabled, with a forced post-review closing the incident), plus
 	// the guardian-agent rule set (operator-authored auto-containment) and the
@@ -75,13 +81,13 @@ const (
 	// heuristic-suggested tier with the full governance lifecycle (classify →
 	// review → override). The effective tier is mirrored onto Agent.RiskTier
 	// for hot reads; this entity carries the audit trail and signal evidence.
-	agentRiskProfileKind  model.Kind = "governance.agent_risk_profile"
-	agentRiskProfileTable            = "governance_agent_risk_prof" // 26 chars (< 40-char cap)
+	agentRiskProfileKind  = model.Kind("governance.agent_risk_profile")
+	agentRiskProfileTable = "governance_agent_risk_prof" // 26 chars (< 40-char cap)
 	// per-tenant routine governance policy — the operator-authored cadence,
 	// concurrency and approval controls Claude Code Routines must satisfy. One
 	// mutable policy row per (tenant, name); no column holds a credential.
-	routinePolicyKind  model.Kind = "governance.routine_policy"
-	routinePolicyTable            = "governance_routine_policy" // 24 chars (< 40-char cap)
+	routinePolicyKind  = model.Kind("governance.routine_policy")
+	routinePolicyTable = "governance_routine_policy" // 24 chars (< 40-char cap)
 	// D-02: the DURABLE tier-floor signal ledger. One row per (tenant,
 	// canonical agent uuid, finding fingerprint) records a HIGH+ finding observed
 	// for an agent; the built-in high-tier floor ("TWO high+ findings within the
@@ -91,8 +97,8 @@ const (
 	// UUID reference and an external-id reference of the same agent SUM and two
 	// tenants' identical external ids never collide) and IDEMPOTENT (a re-delivered
 	// finding does not double-count). No column can hold a credential.
-	tierFloorSignalKind  model.Kind = "governance.tier_floor_signal"
-	tierFloorSignalTable            = "governance_tier_floor_signal" // 28 chars (< 40-char cap)
+	tierFloorSignalKind  = model.Kind("governance.tier_floor_signal")
+	tierFloorSignalTable = "governance_tier_floor_signal" // 28 chars (< 40-char cap)
 	// scoped administration + custom roles. customRole/permGroup are tenant-wide
 	// REUSABLE permission bundles (verb+kind); scopedGrant binds a subject to a role
 	// within a scope (workspace/agent-group/resource-class). All three project to the
@@ -110,19 +116,24 @@ const (
 // custom_role / permission_group columns (a reusable, tenant-wide permission
 // bundle of verb+kind permissions; minimal data — no column holds a credential).
 const (
-	colRBACName         = "name" // tenant-unique operator identity
-	colRBACDisplayName  = "display_name"
-	colRBACDescription  = "description"
-	colRBACSessionExact = "session_permissions_exact" // nullable: stored bundles retain legacy explicit session coverage
-	colRBACPerms        = "permissions"               // JSON array of "<kind>:<verb>" strings (direct perms)
-	colRBACGroups       = "groups"                    // JSON array of permission-group names a custom role includes
-	colRBACCreatedBy    = "created_by"                // audit-actor string — provenance only
+	colRBACName           = "name" // tenant-unique operator identity
+	colRBACDisplayName    = "display_name"
+	colRBACDescription    = "description"
+	colRBACSessionExact   = "session_permissions_exact"   // nullable: stored bundles retain legacy explicit session coverage
+	colRBACSessionVersion = "session_permissions_version" // nullable: the session split a bundle's lists were written at (sessionSplitVersion)
+	colRBACPerms          = "permissions"                 // JSON array of "<kind>:<verb>" strings (direct perms)
+	colRBACGroups         = "groups"                      // JSON array of permission-group names a custom role includes
+	colRBACCreatedBy      = "created_by"                  // audit-actor string — provenance only
 	// structured subtraction. A custom role may name a BUILT-IN role as its base
 	// and subtract from it, so "editor except models:keys:write" is one row that stays
 	// true as the catalog grows, instead of a snapshot enumeration that silently goes
 	// stale the day a module declares a new permission.
 	colRBACBaseRole = "base_role" // "" | a built-in role name whose perms this role starts from
 	colRBACExcludes = "excludes"  // JSON array of "<kind>:<verb>" subtracted LAST
+	// the Business distribution: reads the role takes away from its holder at the grant's
+	// scope, whatever else the holder holds (projected as a forbid). Opt-in, so a row
+	// without it means what it meant before.
+	colRBACDenies = "denies" // JSON array of "<kind>:read"
 )
 
 // scoped_grant columns (subject ← role @ scope; one active grant per the
@@ -278,6 +289,9 @@ const (
 	colEscalateAt         = "escalate_at"
 	colEscalatedAt        = "escalated_at" // set once when escalation emits — gates the finding against double-emit
 	colDecidedAt          = "decided_at"
+	// colGrantExpiresAt is when an approved grant ends, as its approvers chose (never later
+	// than the request's own expires_at). NULL when no approver chose one.
+	colGrantExpiresAt = "grant_expires_at"
 	// (F-02) single-use consume of an APPROVED request. colConsumedBy is the
 	// stable id of the one caller (the Claude Code tool_use_id) that spent the
 	// approval; colConsumedAt is when. An approved request is a ONE-SHOT token: the
@@ -341,7 +355,7 @@ const (
 // killswitch columns (one emergency-stop row; mutable lifecycle active →
 // reenabled, with a one-shot forced post-review closing the incident).
 const (
-	colKSScopeKind     = "scope_kind" // estate | agent
+	colKSScopeKind     = "scope_kind" // estate | agent | person | group | provider | node
 	colKSScopeRef      = "scope_ref"  // operator-given agent ref ("" for estate)
 	colKSAgentID       = "agent_id"   // resolved core agent UUID (when resolvable)
 	colKSAgentExternal = "agent_external_id"
@@ -383,13 +397,20 @@ const (
 	colGREnabled     = "enabled"
 	colGRMatchKinds  = "match_kinds"  // comma-separated exact finding kinds; "" = any (self-kinds always excluded)
 	colGRMinSeverity = "min_severity" // low|medium|high|critical floor a finding must reach
-	colGRAction      = "action"       // stop_agent | quarantine_nhi | stop_estate
+	colGRAction      = "action"       // stop_agent | quarantine_nhi | stop_estate | suspend_agent
 	colGRMode        = "mode"         // auto | approval (per-rule configurable HITL)
 	colGRCreatedBy   = "created_by"   // audit-actor string — provenance only
 	colGRNote        = "note"
 	// optional agent-tier filter — the rule fires only for findings about
 	// agents at or above this tier. Empty = no tier filter (any agent).
 	colGRAgentTier = "agent_tier"
+	// The circuit breaker's part of the one rule model (Business): how many matching
+	// findings within how many seconds fire the rule, and for how many seconds a
+	// suspend_agent response suspends the agent (0: until an administrator resets it).
+	// Null on a rule that fires on one finding.
+	colGRThreshold      = "threshold"
+	colGRWindowSeconds  = "window_seconds"
+	colGRSuspendSeconds = "suspend_seconds"
 )
 
 // guardian_action columns (what a rule did — or queued for human approval
@@ -552,7 +573,7 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		Fields: []model.FieldSpec{
 			{Name: colApprovalSessionRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.None("an operated session reference, never a user or credential identity: approvals.go:94")},
 			{Name: colSubjectKind, Kind: model.KindText, Indexed: true, Principal: model.None("an approval subject category, matched against approval policies and compared with \"agent\" only: approvals.go:314, killswitch.go:410")},
-			{Name: colSubjectRef, Kind: model.KindText, Indexed: true, Principal: model.None("an opaque approval subject compared verbatim with a gated action's subject: cmd/olivares/internal/approvalbridge/approvalbridge.go:574, killswitch.go:413")},
+			{Name: colSubjectRef, Kind: model.KindText, Indexed: true, Principal: model.None("an opaque approval subject compared verbatim with a gated action's subject: cmd/olivares/internal/approvalcore/approvalcore.go:592, killswitch.go:413")},
 			{Name: colAction, Kind: model.KindText, Indexed: true, Principal: model.None("a governed action name, matched against approval policies and the stop's action set: approvals.go:314, killswitch.go:384")},
 			// The requester's audit actor feeds the same separation-of-duty
 			// comparison as requested_by_user, which can only refuse a decision.
@@ -571,9 +592,18 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			{Name: colApproveCount, Kind: model.KindInt},
 			{Name: colRejectCount, Kind: model.KindInt},
 			{Name: colReason, Kind: model.KindText, Nullable: true, Principal: model.None("bounded operator prose, rendered only: approvals.go:94")},
-			{Name: colApprovalReview, Kind: model.KindJSON, Nullable: true, Principal: model.Nested(ApprovalReview{}, model.ClassEvidence,
-				model.Leaf("tool", model.None("a reviewed tool's display name, never resolved to a principal: approval_review.go:51")),
-				model.Leaf("text", model.None("bounded masked display facts, never execution or authority input: approval_review.go:51")))},
+			{Name: colApprovalReview, Kind: model.KindJSON, Nullable: true, Principal: model.Nested(approvalReviewRecord{}, model.ClassEvidence,
+				model.Leaf("tool", model.None("a reviewed tool's display name, never resolved to a principal: approval_review.go:151")),
+				model.Leaf("text", model.None("bounded masked display facts, never execution or authority input: approval_review.go:152")),
+				model.Leaf("security_warning", model.None("bounded masked provider security warning, rendered only: approval_review.go:153")),
+				model.Leaf("options[].id", model.None("an offered provider option identifier, compared only with option_id on decision: approval_review.go:154, approvals.go:914")),
+				model.Leaf("options[].label", model.None("bounded masked display label of an offered provider option, rendered only: approval_review.go:154")),
+				model.Leaf("selected_option", model.None("the offered option identifier chosen by the reviewer, returned to the waiting provider codec: approvals.go:1103")),
+				model.Leaf("secret_prompt.label", model.None("bounded display label for a requested secret prompt, never a secret value or principal: approval_review.go:142")),
+				model.Leaf("secret_prompt.placeholder", model.None("bounded optional placeholder hint for a requested secret prompt, never a secret value or principal: approval_review.go:143")),
+				model.Leaf("secret_prompt.url", model.None("optional https sign-in or setup URL for a requested secret prompt, rendered only: approval_review.go:144")),
+				model.Leaf("secret_prompt.delivery", model.None("closed delivery mode (secret_ref or file) for a requested secret prompt, never a principal: approval_review.go:145")),
+				model.Leaf("session_allowance_key", model.None("engine-derived action digest bound to the session process fence, never a principal; compared only with the request's key: approval_service.go:426")))},
 			{Name: colPolicyRef, Kind: model.KindText, Nullable: true, Principal: model.None("the id of the matched approval policy, rendered only: approvals.go:94")},
 			// The class of the change a publication proposes and the paths that
 			// decided it: set once at the request, matched against approval
@@ -589,6 +619,9 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			{Name: colEscalateAt, Kind: model.KindTimestamp, Nullable: true},
 			{Name: colEscalatedAt, Kind: model.KindTimestamp, Nullable: true},
 			{Name: colDecidedAt, Kind: model.KindTimestamp, Nullable: true},
+			// Added nullable like the consume markers below: the store's additive reconcile
+			// materializes it on an existing table.
+			{Name: colGrantExpiresAt, Kind: model.KindTimestamp, Nullable: true},
 			// (F-02): single-use consume markers, NULL until first consume. Added
 			// nullable so the store's additive reconcile materializes them on an existing
 			// table without a hand-authored migration (sqlstore reconcileColumns).
@@ -896,6 +929,26 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		return err
 	}
 
+	// A workstation's API token an administrator assigned to departments: one row per
+	// (token, department). Business writes it (enterprise/workstations); Community registers
+	// the table so lint:schema-parity holds, and never writes it.
+	if err := reg.Register(model.EntityDescriptor{
+		Kind:  WorkstationTokenDepartmentKind,
+		Table: workstationTokenDepartmentTable,
+		Fields: []model.FieldSpec{
+			// The token is a credential: the department files it receives are authority it holds.
+			{Name: colWTDTokenID, Kind: model.KindUUID, Principal: model.Ref(model.EncodeCredentialID, model.ClassAuthority)},
+			{Name: "department", Kind: model.KindText, Principal: model.None("a department, the slug of a workspace of the organization (core/store/scopetree.go:170-181); never a principal: Community's one reader selects a leaver's rows by token_id and deletes them whole: retirement.go:188-195")},
+		},
+		Indexes: []model.IndexSpec{{
+			Name:    "governance_workstation_token_dept_uniq",
+			Columns: []string{model.ColTenantID, "token_id", "department"},
+			Unique:  true,
+		}},
+	}); err != nil {
+		return err
+	}
+
 	// One durable generation domain per tenant. Transition writers serialize on
 	// the transaction barrier and update through the generic repository's CAS.
 	if err := reg.Register(model.EntityDescriptor{
@@ -964,16 +1017,20 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		Kind:  guardianRuleKind,
 		Table: guardianRuleTable,
 		Fields: []model.FieldSpec{
-			{Name: colGRName, Kind: model.KindText, Indexed: true, Principal: model.None("an operator rule label, rendered and copied into the action trail: guardian.go:142, guardian.go:709")},
+			{Name: colGRName, Kind: model.KindText, Indexed: true, Principal: model.None("an operator rule label, rendered and copied into the action trail: guardian_store.go:126")},
 			{Name: colGREnabled, Kind: model.KindBool, Indexed: true},
-			{Name: colGRMatchKinds, Kind: model.KindText, Nullable: true, Principal: model.None("comma-separated finding kinds matched against a finding's kind: guardian.go:650")},
-			{Name: colGRMinSeverity, Kind: model.KindText, Principal: model.None("a severity floor from a closed set: guardian.go:212, guardian.go:647")},
-			{Name: colGRAction, Kind: model.KindText, Principal: model.None("a containment action from a closed set: guardian.go:215-219")},
-			{Name: colGRMode, Kind: model.KindText, Principal: model.None("auto or approval: guardian.go:220-224")},
+			{Name: colGRMatchKinds, Kind: model.KindText, Nullable: true, Principal: model.None("comma-separated finding kinds matched against a finding's kind: guardian_store.go:127")},
+			{Name: colGRMinSeverity, Kind: model.KindText, Principal: model.None("a severity floor from a closed set: guardian_store.go:127")},
+			{Name: colGRAction, Kind: model.KindText, Principal: model.None("a containment action from a closed set: guardian_store.go:128")},
+			{Name: colGRMode, Kind: model.KindText, Principal: model.None("auto or approval: guardian_store.go:128")},
 			{Name: colGRCreatedBy, Kind: model.KindText, Principal: pdeclActorEvidence},
-			{Name: colGRNote, Kind: model.KindText, Nullable: true, Principal: model.None("bounded operator prose, rendered only: guardian.go:146")},
+			{Name: colGRNote, Kind: model.KindText, Nullable: true, Principal: model.None("bounded operator prose, rendered only: guardian_store.go:130")},
 			// agent-tier filter (nullable, reconciled additively).
 			{Name: colGRAgentTier, Kind: model.KindText, Nullable: true, Principal: pdeclRiskTier},
+			// The count, window and suspension of the one rule model (nullable, reconciled additively).
+			{Name: colGRThreshold, Kind: model.KindInt, Nullable: true},
+			{Name: colGRWindowSeconds, Kind: model.KindInt, Nullable: true},
+			{Name: colGRSuspendSeconds, Kind: model.KindInt, Nullable: true},
 		},
 		Indexes: []model.IndexSpec{{
 			// One rule per (tenant, name): names are the operator-facing identity.
@@ -998,11 +1055,14 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			{Name: colRBACDescription, Kind: model.KindText, Nullable: true, Principal: pdeclRBACProse},
 			{Name: colRBACPerms, Kind: model.KindJSON, Principal: pdeclStringList(pdeclPermission)},
 			{Name: colRBACSessionExact, Kind: model.KindBool, Nullable: true},
+			{Name: colRBACSessionVersion, Kind: model.KindInt, Nullable: true},
 			{Name: colRBACGroups, Kind: model.KindJSON, Nullable: true, Principal: pdeclStringList(model.None("a permission-group name, resolved against the tenant's permission groups: scopedadmin_handlers.go:511-514"))},
 			// additive nullable columns — an existing row reads back Base "" and
 			// Excludes nil, which is exactly the pre semantics (no base, no subtraction).
 			{Name: colRBACBaseRole, Kind: model.KindText, Nullable: true, Principal: model.None("a built-in role name or empty: scopedadmin_handlers.go:221")},
 			{Name: colRBACExcludes, Kind: model.KindJSON, Nullable: true, Principal: pdeclStringList(pdeclPermission)},
+			// the Business distribution: additive nullable column; an existing row reads back no denies.
+			{Name: colRBACDenies, Kind: model.KindJSON, Nullable: true, Principal: pdeclStringList(pdeclPermission)},
 			{Name: colRBACCreatedBy, Kind: model.KindText, Principal: pdeclActorEvidence},
 		},
 		Indexes: []model.IndexSpec{{
@@ -1027,6 +1087,7 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			{Name: colRBACDescription, Kind: model.KindText, Nullable: true, Principal: pdeclRBACProse},
 			{Name: colRBACPerms, Kind: model.KindJSON, Principal: pdeclStringList(pdeclPermission)},
 			{Name: colRBACSessionExact, Kind: model.KindBool, Nullable: true},
+			{Name: colRBACSessionVersion, Kind: model.KindInt, Nullable: true},
 			{Name: colRBACCreatedBy, Kind: model.KindText, Principal: pdeclActorEvidence},
 		},
 		Indexes: []model.IndexSpec{{
@@ -1077,6 +1138,12 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		return err
 	}
 
+	// The tenant's marker of access adoption (access_adoption.go): written once, with
+	// the grants that keep its people's reach, before default-deny holds there.
+	if err := registerAccessAdoption(reg); err != nil {
+		return err
+	}
+
 	// the per-agent risk/autonomy governance profile. One row per agent;
 	// the effective tier is mirrored onto Agent.RiskTier for hot reads but the
 	// full lifecycle (signals, operator vs suggested, review) lives here.
@@ -1110,21 +1177,21 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		Kind:  guardianActionKind,
 		Table: guardianActionTable,
 		Fields: []model.FieldSpec{
-			{Name: colGARule, Kind: model.KindUUID, Indexed: true, Principal: model.None("the id of the guardian rule that acted: guardian.go:432, guardian.go:1046")},
-			{Name: colGARuleName, Kind: model.KindText, Principal: model.None("a copy of the rule label, rendered and used as prose: guardian.go:171, guardian.go:1046")},
-			{Name: colGAFindingKind, Kind: model.KindText, Indexed: true, Principal: model.None("a finding kind label: guardian.go:172, guardian.go:1048")},
-			{Name: colGAFindingRef, Kind: model.KindText, Indexed: true, Principal: model.None("a finding digest used as the dedup key: guardian.go:664, guardian.go:729")},
-			{Name: colGASeverity, Kind: model.KindText, Principal: model.None("a finding severity label: guardian.go:173, guardian.go:1048")},
-			{Name: colGATargetKind, Kind: model.KindText, Principal: model.None("agent, identity or estate: guardian.go:676-690")},
+			{Name: colGARule, Kind: model.KindUUID, Indexed: true, Principal: model.None("the id of the guardian rule that acted: guardian_store.go:157")},
+			{Name: colGARuleName, Kind: model.KindText, Principal: model.None("a copy of the rule label, rendered and used as prose: guardian_store.go:157")},
+			{Name: colGAFindingKind, Kind: model.KindText, Indexed: true, Principal: model.None("a finding kind label: guardian_store.go:158")},
+			{Name: colGAFindingRef, Kind: model.KindText, Indexed: true, Principal: model.None("a finding digest used as the dedup key: guardian_store.go:158")},
+			{Name: colGASeverity, Kind: model.KindText, Principal: model.None("a finding severity label: guardian_store.go:159")},
+			{Name: colGATargetKind, Kind: model.KindText, Principal: model.None("agent, identity or estate: guardian_store.go:159")},
 			// An agent ref or an identity's roster external id; containment of the
-			// target only ever blocks or stops it (guardian.go:1046-1048).
+			// target only ever blocks or stops it (the R27 add-on's containment).
 			{Name: colGATargetRef, Kind: model.KindText, Nullable: true, Principal: model.Ref(model.EncodeExternalID, model.ClassRestrict)},
-			{Name: colGAAction, Kind: model.KindText, Principal: model.None("a containment action from a closed set: guardian.go:215-219, guardian.go:1047")},
-			{Name: colGAMode, Kind: model.KindText, Principal: model.None("auto or approval: guardian.go:220-224")},
-			{Name: colGAStatus, Kind: model.KindText, Indexed: true, Principal: model.None("a lifecycle status, compared at guardian.go:1024")},
-			{Name: colGAApprovalID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the id of the bound approval: guardian.go:1031")},
+			{Name: colGAAction, Kind: model.KindText, Principal: model.None("a containment action from a closed set: guardian_store.go:160")},
+			{Name: colGAMode, Kind: model.KindText, Principal: model.None("auto or approval: guardian_store.go:160")},
+			{Name: colGAStatus, Kind: model.KindText, Indexed: true, Principal: model.None("a lifecycle status, compared at guardian_store.go:161")},
+			{Name: colGAApprovalID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the id of the bound approval: guardian_store.go:161")},
 			{Name: colGAKillswitchID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the id of the stop the action engaged: killswitch_evidence.go:240")},
-			{Name: colGADetail, Kind: model.KindText, Nullable: true, Principal: model.None("an outcome text, rendered only: guardian.go:176")},
+			{Name: colGADetail, Kind: model.KindText, Nullable: true, Principal: model.None("an outcome text, rendered only: guardian_store.go:162")},
 			{Name: colGAExecutedAt, Kind: model.KindTimestamp, Nullable: true},
 		},
 		Indexes: []model.IndexSpec{{

@@ -12,7 +12,7 @@ Engine selbst**. Es gibt kein separates Mandanten-Modul zum Anbinden; stattdesse
 trägt das Kern-Datenmodell auf jeder Entität eine Mandantengrenze, und der Store
 setzt sie unterhalb jeder Query durch. Diese Seite ist die Referenz dafür, was diese
 Grenze heute garantiert, und für die Teile der Org-Verwaltung, die sich noch im
-Entwurfsstadium befinden.
+Entwurfsstadium befinden. Die Mandantentrennung innerhalb einer Bereitstellung gehört zu jeder Edition; mehrere Organisationen in einer Bereitstellung gehören zu Olivares AI Enterprise, einem Vertrag.
 
 ## Was es ist
 
@@ -72,10 +72,10 @@ Modul XX hat keine Event-Bus-Oberfläche und keine Aktuierung. Es konsumiert kei
 Substrat, *durch* das die anderen Module schreiben. Sein einziger beobachtbarer Effekt
 ist struktureller Natur: Jede Entität, die irgendein Modul persistiert, ist bereits
 mandantengebunden, und jede Mutation an einer auditierten Entität hängt innerhalb
-derselben Transaktion an das [hash-verkettete Audit-Ledger](/de/reference/events/) dieses
+derselben Transaktion an das hash-verkettete Audit-Ledger (Olivares AI Engineer) dieses
 Mandanten an.
 
-:::caution[Ehrliche Grenzen]
+:::caution[Grenzen]
 - **Was das Datenmodell tatsächlich modelliert, ist `Org`-als-Mandant + die
   Isolationsgrenze** — nicht die vollständige Org-Hierarchie. **Teams, Projekte,
   delegierte Administration, ebenenspezifische Rollen sowie Nutzung/Abrechnung pro Org
@@ -100,8 +100,8 @@ Mandanten an.
 
 ## Verwandt
 
-- [Modulkatalog](/de/reference/modules/overview/) — wo Modul XX einzuordnen ist und sein ehrlicher Aktuierungsstatus.
+- [Modulkatalog](/de/reference/modules/overview/) — wo Modul XX einzuordnen ist und sein Aktuierungsstatus.
 - [Identität, Berechtigungen & Governance](/de/reference/modules/vi-governance/) — Rollen und delegierte Autorität innerhalb eines Mandanten.
 - [Architekturüberblick](/de/explanation/architecture/overview/) — die Engine-Schicht und das allgemeine Datenmodell.
-- [Event-Bus-Referenz](/de/reference/events/) — das mandantenspezifische Audit-Ledger, an das jede Mutation anhängt.
-- [Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/) — was heute gebaut ist im Vergleich zum Entwurfsstadium.
+- Event-Bus-Referenz (Olivares AI Engineer) — das mandantenspezifische Audit-Ledger, an das jede Mutation anhängt.
+- [Grenzen](/de/start/honesty-and-limits/) — was heute gebaut ist im Vergleich zum Entwurfsstadium.

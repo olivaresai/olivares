@@ -1,12 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { renderWithProviders, withTestLicense } from '@/test/intel'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
+import { QueryClient } from '@tanstack/react-query'
+import { screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureApiClient } from '@/lib/api/client'
 import { WorkspaceContents } from './workspace-contents'
 
+const auth = { read: true }
 let requests: { url: string; tenant: string | null }[]
 
 function serve(body: unknown, status = 200) {
@@ -29,14 +32,17 @@ function show() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
-    <QueryClientProvider client={client}>
-      <WorkspaceContents tenant="tenant-a" workspaceId="ws/one" />
-    </QueryClientProvider>,
+  return renderWithProviders(
+    <WorkspaceContents tenant="tenant-a" workspaceId="ws/one" />,
+    {
+      queryClient: withTestLicense(client, 'engineer'),
+      auth: { can: (p: string) => p === 'agent:read' && auth.read },
+    },
   )
 }
 
 beforeEach(() => {
+  auth.read = true
   requests = []
   configureApiClient({
     getToken: () => null,
@@ -66,7 +72,7 @@ describe('WorkspaceContents reads the engine contents read', () => {
     // A person reads "Agent", not the engine's address of the kind; the address stays on hover.
     expect(rows.map((row) => row.textContent)).toEqual([
       'Agent2',
-      'Agent group1',
+      ...(HOLDS_EDITION_FOLDERS ? ['Agent group1'] : []),
       'Sessions work item≥ 1,000',
       'X core y4',
     ])
@@ -76,7 +82,7 @@ describe('WorkspaceContents reads the engine contents read', () => {
       ),
     ).toEqual([
       'core.agent',
-      'core.agent_group',
+      ...(HOLDS_EDITION_FOLDERS ? ['core.agent_group'] : []),
       'sessions.work_item',
       'x.core.y',
     ])
@@ -88,6 +94,16 @@ describe('WorkspaceContents reads the engine contents read', () => {
     ).toContainElement(table)
   })
 
+  it('hides the group count from an administrator without agent read', async () => {
+    auth.read = false
+    serve({
+      workspace_id: 'ws/one',
+      kinds: [{ kind: 'core.agent_group', count: 9, capped: false }],
+    })
+    show()
+    await screen.findByText('This workspace holds nothing yet.')
+    expect(screen.queryByText('Agent group')).toBeNull()
+  })
   it('says the workspace is empty when every kind counts zero', async () => {
     serve({
       workspace_id: 'ws/one',

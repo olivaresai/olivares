@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,7 +20,7 @@ import (
 // test did exactly that, and it passed while rows were being rebuilt from
 // non-empty values only — that is, while the original misalignment was back.
 //
-// THE PROPERTY pins that colour is additive: stripping SGR from the coloured form
+// THE PROPERTY pins that color is additive: stripping SGR from the colored form
 // yields the plain form byte for byte. The renderer asserts this about its own
 // primitives; this file asserts it about the DATA each command builds, which is
 // where a caller can still get it wrong — a cell padded before it is painted puts
@@ -28,10 +28,10 @@ import (
 //
 // Both need the command's data separated from the writing of it, which is why the
 // families expose a `…Fields`/`…Table` builder. A renderer built for a buffer
-// never colours, so a property about colour cannot be asserted through a function
+// never colors, so a property about color cannot be asserted through a function
 // that owns its own renderer.
 
-// plainOf renders draw with colour off and no terminal width, which is what a
+// plainOf renders draw with color off and no terminal width, which is what a
 // pipe gets.
 func plainOf(draw func(*termrender.Renderer)) string {
 	var b bytes.Buffer
@@ -40,7 +40,7 @@ func plainOf(draw func(*termrender.Renderer)) string {
 	return b.String()
 }
 
-// richOf renders draw with colour on at a stated width, which is what a terminal
+// richOf renders draw with color on at a stated width, which is what a terminal
 // gets. The width is explicit so the case decides between the column form and the
 // record form instead of inheriting the environment's COLUMNS.
 func richOf(draw func(*termrender.Renderer), width int) string {
@@ -59,11 +59,11 @@ func assertRichIsPlainPlusColour(t *testing.T, name string, width int, draw func
 	plain := b.String()
 	rich := richOf(draw, width)
 	if stripped := termrender.StripANSI(rich); stripped != plain {
-		t.Errorf("%s at width %d: stripping colour did not give the plain form.\nplain:\n%q\nstripped:\n%q",
+		t.Errorf("%s at width %d: stripping color did not give the plain form.\nplain:\n%q\nstripped:\n%q",
 			name, width, plain, stripped)
 	}
 	if width > 0 && !strings.Contains(rich, "\x1b[") {
-		t.Errorf("%s at width %d: the coloured form carries no escape sequence, so the property "+
+		t.Errorf("%s at width %d: the colored form carries no escape sequence, so the property "+
 			"above compared two identical strings and proved nothing", name, width)
 	}
 }
@@ -211,19 +211,25 @@ func TestProviderTableRecordFallbackKeepsEveryIdentifierWhole(t *testing.T) {
 //
 // Nothing is dropped: the status a script logged and the code a support
 // conversation quotes are still in the line, as the parenthetical they belong in.
+// transportEnvelopeFamily is one per-family error constructor, handed the engine's body.
+type transportEnvelopeFamily struct {
+	family string
+	err    func(body []byte) error
+}
+
+// transportEnvelopeFamilies are the constructors TestNoFamilyLeadsWithTheTransportEnvelope asks.
+// A test file the Community export withholds with its command adds that command's family in
+// its init (cmd_work_rewrap_test.go).
+var transportEnvelopeFamilies = []transportEnvelopeFamily{
+	{"modelstack", func(body []byte) error { return modelstackHTTPError(modelstackResult{Status: 422, Raw: body}) }},
+	{"datalane", func(body []byte) error { return datalaneHTTPError("sources", 404, body) }},
+	{"bootstrap", func(body []byte) error { return bootstrapHTTPError(422, body) }},
+}
+
 func TestNoFamilyLeadsWithTheTransportEnvelope(t *testing.T) {
 	body := []byte(`{"error":{"code":"invalid_argument","message":"set auth_source to provider_account_home"}}`)
-	cases := []struct {
-		family string
-		err    error
-	}{
-		{"work", workHTTPError(422, body)},
-		{"modelstack", modelstackHTTPError(modelstackResult{Status: 422, Raw: body})},
-		{"datalane", datalaneHTTPError("sources", 404, body)},
-		{"bootstrap", bootstrapHTTPError(422, body)},
-	}
-	for _, c := range cases {
-		got := c.err.Error()
+	for _, c := range transportEnvelopeFamilies {
+		got := c.err(body).Error()
 		if strings.Contains(got, "request failed: HTTP") {
 			t.Errorf("%s still leads with the transport envelope: %s", c.family, got)
 		}
@@ -266,7 +272,7 @@ func TestGovernanceTablesPlainGolden(t *testing.T) {
 }
 
 // TestGovernanceRichIsPlainPlusColour is the property over the governance family,
-// which is the one that colours a cell by a lifecycle status.
+// which is the one that colors a cell by a lifecycle status.
 func TestGovernanceRichIsPlainPlusColour(t *testing.T) {
 	switches := []cliKillSwitch{
 		{ID: "ks_01", ScopeKind: "tenant", ScopeRef: "ten_01", Status: "engaged", Source: "operator", EngagedBy: "usr_01"},

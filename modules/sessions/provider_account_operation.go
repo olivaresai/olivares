@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,17 +18,17 @@ import (
 // actor, credential, secret or human ownership inference. The existing audit
 // writer records the authorized actor of the completed account operation.
 const (
-	accountHomeOperationKind  model.Kind = "sessions.provider_account_home_operation"
-	accountHomeOperationTable            = "sessions_provider_account_home_operation"
-	colHOKey                             = "retry_key"
-	colHOEnv                             = "environment_ref"
-	colHODriver                          = "driver"
-	colHORequested                       = "requested_name"
-	colHOName                            = "account_name"
-	colHORef                             = "profile_ref"
-	colHORoot                            = "canonical_root"
-	colHOToken                           = "custody_token"
-	colHOState                           = "state"
+	accountHomeOperationKind  = model.Kind("sessions.provider_account_home_operation")
+	accountHomeOperationTable = "sessions_provider_account_home_operation"
+	colHOKey                  = "retry_key"
+	colHOEnv                  = "environment_ref"
+	colHODriver               = "driver"
+	colHORequested            = "requested_name"
+	colHOName                 = "account_name"
+	colHORef                  = "profile_ref"
+	colHORoot                 = "canonical_root"
+	colHOToken                = "custody_token"
+	colHOState                = "state"
 )
 
 func registerAccountHomeOperation(reg store.ExtensionRegistry) error {
@@ -37,11 +37,11 @@ func registerAccountHomeOperation(reg store.ExtensionRegistry) error {
 		{Name: colHOEnv, Kind: model.KindText, Principal: model.None("an execution-environment reference used to scope reservations and home custody: provider_account_operation.go:76, provider_account_operation.go:100, provider_account_files.go:196")},
 		{Name: colHODriver, Kind: model.KindText, Principal: model.None("a provider driver key compared only with the original retry intent: provider_account_operation.go:86, provider_account_retirement.go:74-75")},
 		{Name: colHORequested, Kind: model.KindText, Principal: model.None("an optional account label compared only for retry intent: provider_account_operation.go:86, provider_account_retirement.go:81-82")},
-		{Name: colHOName, Kind: model.KindText, Principal: model.None("the allocated provider label, reserved to avoid a second allocation: provider_account_operation.go:107, provider_account_home.go:177")},
-		{Name: colHORef, Kind: model.KindText, Principal: model.None("a provider profile reference used to recover registration and home custody, not a human identity: provider_account_home.go:164, provider_account_files.go:196")},
+		{Name: colHOName, Kind: model.KindText, Principal: model.None("the allocated provider label, reserved to avoid a second allocation: provider_account_operation.go:107, provider_account_home.go:178")},
+		{Name: colHORef, Kind: model.KindText, Principal: model.None("a provider profile reference used to recover registration and home custody, not a human identity: provider_account_home.go:165, provider_account_files.go:196")},
 		{Name: colHORoot, Kind: model.KindText, Principal: model.None("the canonical filesystem root planned for this operation: provider_account_files.go:190-191")},
 		{Name: colHOToken, Kind: model.KindText, Principal: model.None("a filesystem custody nonce read as a staging name and ownership marker, never an authentication credential: provider_account_files.go:201-205, provider_account_retirement.go:90")},
-		{Name: colHOState, Kind: model.KindText, Principal: model.None("reserved or complete, validated by the retirement reader: provider_account_home.go:163-173, provider_account_retirement.go:96-97")},
+		{Name: colHOState, Kind: model.KindText, Principal: model.None("reserved or complete, validated by the retirement reader: provider_account_home.go:164-173, provider_account_retirement.go:96-97")},
 	}
 	return reg.Register(model.EntityDescriptor{Kind: accountHomeOperationKind, Table: accountHomeOperationTable, Fields: fields, Indexes: []model.IndexSpec{
 		{Name: "home_operation_key", Columns: []string{model.ColTenantID, colHOEnv, colHOKey}, Unique: true},
@@ -62,14 +62,20 @@ func accountHomeAdmission(ctx context.Context, sc store.Scope, tenant model.Tena
 	if err != nil {
 		return nil, nil, err
 	}
-	locker, ok := sc.(store.TransactionLocker)
-	if !ok {
-		return nil, nil, errAccountHomeRetry
-	}
-	if err := locker.LockTransaction(ctx, "sessions.provider_account_home:"+tenant.String()); err != nil {
+	if err := lockAccountHomes(ctx, sc, tenant); err != nil {
 		return nil, nil, err
 	}
 	return profiles, ops, nil
+}
+
+// lockAccountHomes takes the tenant's account-home lock in sc's transaction: the lock
+// accountHomeAdmission takes, for a check that reads a profile and no operation.
+func lockAccountHomes(ctx context.Context, sc store.Scope, tenant model.TenantID) error {
+	locker, ok := sc.(store.TransactionLocker)
+	if !ok {
+		return errAccountHomeRetry
+	}
+	return locker.LockTransaction(ctx, "sessions.provider_account_home:"+tenant.String())
 }
 
 func accountOperationByKey(ctx context.Context, repo store.GenericRepo, env, key string) (model.Record, bool, error) {

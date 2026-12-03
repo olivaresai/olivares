@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,6 +35,7 @@ echo "caps=$(awk '/^Cap(Eff|Prm|Amb|Bnd):/ {print $2}' /proc/self/status | sort 
 `
 	for _, stage := range []string{"filesystem helper", "network supervisor"} {
 		t.Run(stage, func(t *testing.T) {
+			confine.RequireLandlock(t, 0)
 			dir := t.TempDir()
 			for path, content := range map[string]string{".git/hooks/pre-commit.sample": "#!/bin/sh\n", ".git/config": "[core]\n", ".git/HEAD": "ref: refs/heads/main\n"} {
 				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, path)), 0o755); err != nil {
@@ -46,19 +47,16 @@ echo "caps=$(awk '/^Cap(Eff|Prm|Amb|Bnd):/ {print $2}' /proc/self/status | sort 
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			cmd, state, err := confine.Command(ctx, confine.Policy{ReadWrite: []string{dir}}, "/bin/sh", "-c", script)
+			cmd, _, err := confine.Command(ctx, confine.Policy{ReadWrite: []string{dir}}, "/bin/sh", "-c", script)
 			if err != nil {
 				t.Fatal(err)
-			}
-			if state.Mode != confine.ModeLandlock {
-				t.Skip("this host cannot confine with Landlock: " + state.Reason)
 			}
 			mounts := confine.Mounts{
 				ReadOnly: []string{filepath.Join(dir, ".git/hooks"), filepath.Join(dir, ".git/config")},
 				Pin:      []string{filepath.Join(dir, ".git")},
 			}
 			if err := confine.WrapMounts(cmd, mounts); errors.Is(err, confine.ErrMountsUnavailable) {
-				t.Skip("this host does not allow user and mount namespaces: " + err.Error())
+				confine.RequireConfined(t, err)
 			} else if err != nil {
 				t.Fatal(err)
 			}

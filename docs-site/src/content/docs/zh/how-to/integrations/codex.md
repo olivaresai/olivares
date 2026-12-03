@@ -1,7 +1,7 @@
 ---
 title: 集成 Codex
 description: >-
-  将 Codex 纳入治理 control plane：连接器、managed config、受治理的 hook，
+  将 Codex 纳入 Olivares AI 的治理：连接器、managed config、受治理的 hook，
   以及运行后控制台中显示的内容。
 ---
 
@@ -30,7 +30,7 @@ automation credential 读取 Analytics、Compliance、Audit Logs 和已结算成
 - 一个 Codex PEP 专用的 loopback socket。默认值为 `127.0.0.1:8448`；不要与 Claude 或 Grok
   共用，因为各 agent 期望不同的 response format。
 
-1. 打开 **Control console**（`/console`），选择 **Connectors**。
+1. 打开 **Administration**（`/console`），选择 **Connectors**。
 2. 添加一个类型为 `codex` 的 source，指定稳定名称、tenant 和 batch interval。`300` 秒是 pilot
    的合理起点；请按 API budget 与 freshness objective 调整频率。
 3. 对企业 source，在 secret `api_key` field 中输入 credential，选择 `auth_mode`（`api_key` 或
@@ -93,7 +93,7 @@ olivares sources set \
 
 ### 2. 系统要求与受管值
 
-Olivares 将两层保持分离：
+Olivares AI 将两层保持分离：
 
 - `requirements.toml` 包含用户无法放宽的限制：approval policy、sandbox mode、web search、
   remote control、hook trust、禁止读取的内容和允许的 MCP server。
@@ -165,7 +165,7 @@ array 可能成功 parse，但 hook 从不运行。实测版本也不读取 `con
 }
 ```
 
-Olivares 启动时，如果 `OLIVARES_CODEX_HOOK_PEP_CONFIG` 指向有效 JSON，server 就会 mount：
+Olivares AI 启动时，如果 `OLIVARES_CODEX_HOOK_PEP_CONFIG` 指向有效 JSON，server 就会 mount：
 
 ```json
 {
@@ -174,7 +174,7 @@ Olivares 启动时，如果 `OLIVARES_CODEX_HOOK_PEP_CONFIG` 指向有效 JSON�
 }
 ```
 
-每个 instance 治理一个 tenant，决策来自 Olivares 中已配置的 PDP。client 使用
+每个 instance 治理一个 tenant，决策来自 Olivares AI 中已配置的 PDP。client 使用
 `OLIVARES_CODEX_HOOK_URL`、`OLIVARES_CODEX_HOOK_TOKEN`、`OLIVARES_CODEX_HOOK_TENANT`、
 `OLIVARES_CODEX_HOOK_AGENT`、`OLIVARES_CODEX_HOOK_ORG` 和 `OLIVARES_CODEX_HOOK_ACCOUNT`。
 通过 process 和 secrets manager 提供这些值；不要嵌入 `hooks.json`。
@@ -182,8 +182,8 @@ Olivares 启动时，如果 `OLIVARES_CODEX_HOOK_PEP_CONFIG` 指向有效 JSON�
 在把 hook 作为 fleet control 之前，必须设置 `allow_managed_hooks_only=true`。如果没有强制执行
 trust，Codex 可以省略 hook 而不产生 event 或 warning；静默的安装不能作为 enforcement evidence。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="需要升级认证 — AAL3（硬件、抗钓鱼）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="需要升级认证 — AAL3（硬件、抗钓鱼）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
 
 ## CLI 用法
 
@@ -264,11 +264,11 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","session_id":"019fc4c3-40c5-7371-
 拒绝包含在 Codex 解释的 JSON 中，因此 process 以 code `0` 退出。此 probe 验证 fail-closed client；
 还必须在 hook 被标记为 trusted 的主机上，测试 Codex 是否接受 `PreToolUse` event。
 
-## Control console
+## Console
 
 | 位置 | 显示内容 | 显示条件 |
 |---|---|---|
-| **Control console > Connectors**（`/console`） | source、mode、频率、非 secret 配置，以及 Test/Save/Reload action。 | 已持久化的 source 立即显示，但数据不会。 |
+| **Administration > Connectors**（`/console`） | source、mode、频率、非 secret 配置，以及 Test/Save/Reload action。 | 已持久化的 source 立即显示，但数据不会。 |
 | **Health > Connectors**（`/health`） | 连接器状态、消息、趋势和最近 activity。 | roster 重新加载后。 |
 | **Observability > Ingestion**（`/observability`） | `olivares.codex` 的 counter、observation type，以及首次/末次接收。 | `Gather` 发出数据后。这些 process 全局 counter 从 boot 开始，并在重启时归零。 |
 | **Budgets**（`/stored-budgets`） | 各已保存预算限额的消耗情况，由估算的 Analytics usage 以及启用时的日结成本计算得出。 | 需要有效 credential、`workspace_id` 和已授权 API；`costs` 要求明确 opt-in。 |
@@ -279,10 +279,10 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","session_id":"019fc4c3-40c5-7371-
 不要把 offline catalog 当作 models panel 含有 remote inventory 的证据。连接器向 runtime 提供 catalog，
 但此 tree 中没有 module consumer 把它发布到该屏幕。
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="覆盖整个资产域的存活性、可靠性与依赖关系——基于观测到的活动与陈旧性扫描推导得出，从不主动探测基础设施。">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="覆盖整个资产域的存活性、可靠性与依赖关系——基于观测到的活动与陈旧性扫描推导得出，从不主动探测基础设施。">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测——它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测——它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="覆盖整个资产域的存活性、可靠性与依赖关系，基于观测到的活动与陈旧性扫描推导得出，从不主动探测基础设施。">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="覆盖整个资产域的存活性、可靠性与依赖关系，基于观测到的活动与陈旧性扫描推导得出，从不主动探测基础设施。">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
 
 ## 生产环境使用
 
@@ -306,7 +306,7 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","session_id":"019fc4c3-40c5-7371-
 | `requirements.toml` | **强制执行用户无法放宽的系统限制**，包括只信任受管 hook。 |
 | `managed_config.toml` | **设置受管默认值。** 不会代替 `requirements.toml` 中的限制。 |
 | `codex-managed-config` | **观测并比较 drift。** 绝不修正主机上的文件。 |
-| `PreToolUse` 或 `PermissionRequest` 上的 `olivares codex-hook` | **可以阻止 action。** Codex 不接受 `permissionDecision=allow`；Olivares 以不干预表示 allow，并把 `ask` 请求转换为拒绝。 |
+| `PreToolUse` 或 `PermissionRequest` 上的 `olivares codex-hook` | **可以阻止 action。** Codex 不接受 `permissionDecision=allow`；Olivares AI 以不干预表示 allow，并把 `ask` 请求转换为拒绝。 |
 | `PostToolUse` 和 lifecycle event | **能力不对等的 evidence。** 后续 block 无法撤销已执行的工具，且 `SessionEnd` 没有 veto output。 |
 | Codex OTLP 接收端 | **此版本中仅部分接收。** 统计并排空 event，但尚未转换为 session 或 finding。 |
 

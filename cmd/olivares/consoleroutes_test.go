@@ -1,18 +1,22 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -23,6 +27,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/olivaresai/olivares/core/api"
 )
 
 // THE CLASS: A HAND-WRITTEN CONSOLE CLIENT CALLING A ROUTE THE ENGINE NEVER MOUNTS.
@@ -49,29 +55,12 @@ import (
 // /v1/agent-groups/*). A check against the document would have opened with ~34 false
 // positives and been switched off within the week. The router is the truth.
 
-// ⛔⛔ EL PUNTO CIEGO DE ESTE GUARDIÁN, MEDIDO EL 2026-08-18 Y DICHO AQUÍ PORQUE SU NOMBRE PROMETE
-//
-//	MÁS DE LO QUE MIDE. `TestEveryConsoleClientCallHitsARegisteredRoute` dice «every console
-//	client call» y **sólo ve las llamadas por el cliente tipado**: el regex de abajo casa
-//	`http.get|post|put|patch|delete` y **nada más**. La palabra `fetch` no aparece en este
-//	fichero ni una vez.
-//
-//	La consola usa `fetch` crudo en **14 ficheros** —exportaciones que necesitan la respuesta sin
-//	parsear (`fetchRawExport`, `audit/export.ts`, `model-ops/export.ts`, `posture-export`) y los
-//	flujos SSE (`shared/sse.ts`)—, así que esa familia entera es **invisible** para el test que
-//	existe justamente para cazar una llamada a una ruta que el motor no registra. Un `fetch` con
-//	un typo en la ruta pasa este gate y da 404 al operador.
-//
-// ⚠ Y NO ES LO MISMO QUE `consoleUnresolvedSites`, que es la otra lista de este fichero: allí están
-//
-//	los sitios que el parser VE y no puede resolver, y por eso se declaran uno a uno. Un `fetch`
-//	no está sin resolver: está **sin ver**. Lo primero se cuenta; lo segundo no aparece en ningún
-//	número, que es lo que lo hace peor.
-//
-//	Cómo salió a la luz: el censo de cobertura por namespace daba `m/posture 0/1`, y el fichero
-//	`web/src/features/posture-export/api.ts:87` llama a esa única ruta — con `fetch` crudo. Las
-//	dos afirmaciones eran ciertas a la vez, y sólo mirando el parser se ve cuál contesta qué.
-//
+// The typed client matcher alone misses raw fetch calls. On August 18, 2026, fourteen files used
+// fetch for unparsed export responses or SSE streams. The posture export called its sole route,
+// yet namespace coverage reported zero of one. A misspelled raw URL could therefore return 404
+// without a test failure. consoleUnresolvedSites records calls the parser recognizes but cannot
+// resolve. A transport it never sees contributes no entry there. The matchers below cover these
+// transports separately.
 // consoleAPIRe matches a typed client call. It accepts all three spellings the console
 // actually uses — a template literal, a SINGLE-QUOTED literal, or a path constant — and
 // the WithMeta/Raw wrapper verbs (web/src/lib/api/client.ts), because a call the parser
@@ -81,16 +70,14 @@ import (
 // at that boundary are not.
 var consoleAPIRe = regexp.MustCompile(`\bhttp\s*\.(get|post|put|patch|delete)(?:WithMeta|Raw)?\s*(?:<[^(]*?>)?\s*\(\s*(` + "`" + `[^` + "`" + `]*` + "`" + `|'[^']*'|[A-Za-z_$][\w$]*)`)
 
-// consoleDirectAPIRe casa las llamadas DIRECTAS a apiFetch/apiFetchWithMeta cuya ruta es
-// literal. Son el escape deliberado de `http.*` para cuerpos de bytes sin serializar; por tanto,
-// siguen siendo cliente tipado y el gate debe atribuirles su verbo exacto. El objeto de opciones
-// se acepta sólo si no tiene llaves anidadas: adivinar dónde termina un objeto TypeScript con un
-// regex convertiría una ruta dudosa en cobertura afirmada. Sin `method`, apiFetch usa GET.
+// consoleDirectAPIRe matches direct apiFetch and apiFetchWithMeta calls with literal paths. These
+// typed clients carry raw byte bodies. Read the exact method from flat options, defaulting to GET
+// as apiFetch does. Nested braces make the end of the options object ambiguous.
 var consoleDirectAPIRe = regexp.MustCompile(`(?s)\bapiFetch(?:WithMeta)?\s*(?:<[^(]*?>)?\s*\(\s*(` + "`" + `[^` + "`" + `]*` + "`" + `|'[^']*')\s*(?:,\s*\{([^{}]*)\})?\s*\)`)
 var consoleDirectAPIMethodRe = regexp.MustCompile(`(?i)\bmethod\s*:\s*['"](get|post|put|patch|delete)['"]`)
 
-// directAPIFetchesAsHTTP reescribe únicamente la representación que lee este parser. Conserva
-// el número de saltos para que fichero:línea siga nombrando el árbol real; el fuente no se toca.
+// directAPIFetchesAsHTTP rewrites the parser input in memory. Preserve newlines so diagnostics
+// point to the original source.
 func directAPIFetchesAsHTTP(text string) string {
 	return consoleDirectAPIRe.ReplaceAllStringFunc(text, func(call string) string {
 		m := consoleDirectAPIRe.FindStringSubmatch(call)
@@ -102,55 +89,25 @@ func directAPIFetchesAsHTTP(text string) string {
 	})
 }
 
-// consoleFetchRe casa las llamadas con `fetch` CRUDO, que el regex de arriba no ve: las
-// exportaciones que necesitan la respuesta sin parsear y los flujos SSE. Captura sólo la RUTA.
+// Raw fetch calls for exports and SSE streams can select their method in a separate options
+// object. Check that the router registers the path under some method. Assuming GET would reject
+// legitimate POST calls.
 //
-// ⛔ A PROPÓSITO NO CAPTURA EL MÉTODO, y esa es la decisión de diseño de este trozo. En un `fetch`
-//
-//	el verbo vive en el objeto de init (`{ method: 'POST' }`), a veces varias líneas más abajo y a
-//	veces en una variable. Suponer GET convertiría un `fetch(..., {method:'POST'})` legítimo en un
-//	**falso rojo** —«la consola llama a GET /x, que no existe»—, y un guardián que grita por lo
-//	correcto se desactiva en una semana. Así que estas llamadas se comprueban **agnósticas del
-//	método**: ¿existe esta RUTA bajo algún verbo? Es menos de lo que se comprueba a las tipadas, y
-//	es exactamente la pregunta que este test existe para responder — una ruta que el motor no
-//	registra da 404 se llame como se llame.
-//
-// trailingInterpRe casa un `${…}` al final que va PEGADO a texto literal, no precedido de `/`.
-//
-// ⛔ ESA CONDICIÓN ES EL ARREGLO, y me costó un falso positivo encontrarla. La primera versión
-//
-//	quitaba cualquier `${…}` final, «porque en un fetch crudo eso es la cadena de consulta». A
-//	veces sí —`${BASE}/export${qs ? …}`— y a veces es un PARÁMETRO DE RUTA con su propio segmento:
-//	`${BASE}/templates/${encodeURIComponent(type)}`. Al quitarlo, la ruta quedaba
-//	`/v1/m/reporting/templates` y el guardián acusaba al motor de no registrarla — cuando registra
-//	`/templates/{type}` en GET, PUT y DELETE (`modules/reporting/enterprise.go:105-107`).
-//
-//	El `[^/]` de delante distingue las dos: pegado al segmento es sufijo; con `/` delante es un
-//	parámetro y va a `{}` como cualquier otro.
+// trailingInterpRe matches a final interpolation attached directly to a literal segment. An
+// export may append its query this way. A slash before the interpolation starts a path parameter,
+// as in /templates/ followed by an encoded type. Removing that parameter would report the
+// collection route even though the router registers GET, PUT and DELETE on the individual
+// template.
 var trailingInterpRe = regexp.MustCompile(`([^/])\$\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}$`)
 
-// ⭐ AQUÍ DECÍA `fetch(?:RawExport)?`: un envoltorio cableado POR SU NOMBRE. Retirado el
-// 2026-08-19 y sustituido por la detección GENÉRICA de envoltorios de transporte (transportFnRe),
-// que lo reconoce por su FORMA —primer parámetro `path: string` que viaja tal cual a `fetch`— y
-// por tanto reconocerá también al siguiente, que con un nombre cableado habría vuelto a costar un
-// hallazgo. Medido en las dos direcciones antes de retirarlo: sin el nombre y CON lo genérico
-// salen 15 cubiertas y 74 huecos, los mismos que con el nombre; sin ninguno de los dos, 8 y 81.
-// Es la misma cuenta y una regla en vez de un caso — igual que `check-cli-registries` dejó de
-// llamarse `command-groups` cuando apareció la tercera instancia.
-// consoleStreamRe casa una suscripción a un flujo por el helper COMPARTIDO de SSE:
-// `useLiveStream<T>({ path: '/v1/m/sessions/stream', … })` o `subscribeStream({ path: … })`.
+// Transport wrappers are recognized by the path parameter they forward to fetch. The original
+// compliance wrapper accounted for seven additional covered paths when measured on August 19,
+// 2026. Recognizing the function shape also covers new wrappers with different names.
 //
-// ⛔ ES UN TERCER TRANSPORTE, y hasta hoy invisible. `features/shared/sse.ts:11` explica por qué no
-// usa `EventSource` nativo —el motor pide `Authorization` y `X-Olivares-Tenant`, y EventSource no
-// puede poner cabeceras—, así que hace `fetch` sobre una URL COMPUESTA. Resultado: ONCE rutas de
-// flujo y descarga contadas como «sin superficie» con 31 llamantes vivos.
-//
-// ⚠ Y NO LO ALCANZABA LA DETECCIÓN GENÉRICA DE ENVOLTORIOS, por dos razones que conviene decir en
-// vez de ampliarla a lo bruto: el helper recibe un OBJETO de opciones, no una ruta como primer
-// parámetro, y vive en OTRO FICHERO —esa detección es por fichero—. Se resuelve por la forma de la
-// LLAMADA, que es donde la ruta sí es literal.
-//
-// Agnóstico del método, como el `fetch` crudo y por lo mismo: el verbo lo decide el helper.
+// consoleStreamRe matches subscriptions through useLiveStream and subscribeStream. The shared SSE
+// helper supplies authorization and tenant headers through fetch. Eleven stream and download
+// routes with 31 callers were missing from coverage. The helper takes an options object and lives
+// in another file, so match the path at the call site. The helper chooses the HTTP method.
 var consoleStreamRe = regexp.MustCompile(`(?s)\b(?:useLiveStream|subscribeStream)\s*(?:<[^(]*?>)?\s*\(\s*\{[^}]*?path:\s*(` + "`" + `[^` + "`" + `]*` + "`" + `|'[^']*'|[A-Za-z_$][\w$]*)\s*[,}]`)
 
 // A stream path helper may be imported from its sibling API module. Resolve that
@@ -164,38 +121,30 @@ var consoleFetchRe = regexp.MustCompile(`\b(?:fetch|apiFetchRaw)\s*\(\s*(` + "`"
 // constRe matches a module-level absolute-path constant the calls interpolate.
 var constRe = regexp.MustCompile(`(?m)^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*'(/[^']*)'`)
 
-// pathMapRe casa un `const NOMBRE: Record<…> = { clave: <ruta>, … }` de nivel de fichero: el
-// idioma con el que la consola deletrea VARIAS rutas hermanas que el router registra por separado
-// (`ADMISSION_POLICY_PATH` en catalog/api.ts). Se resuelve entero o no se resuelve.
-//
-// ⛔ El cuerpo se acota con `\n\}` —la llave en COLUMNA CERO—, no con `[^}]*`. Medido el
-// 2026-08-19: `[^}]*` cortaba en la primera `}` del fichero, que es la de `${BASE}` dentro del
-// primer valor, y el mapa salía con el cuerpo truncado a `\n  mcp: ` + "`" + `${BASE` y CERO valores. Una
-// interpolación es una llave que no cierra nada: pararse en ella no es parar en el constructo.
+// pathMapRe matches a file-level object of sibling routes, such as ADMISSION_POLICY_PATH in
+// catalog/api.ts. The closing brace starts at column zero. Stopping at the first brace would
+// truncate the first template interpolation and lose the entire map.
 var pathMapRe = regexp.MustCompile(`(?ms)^[ \t]*const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]*)?=\s*\{(.*?)\n\}`)
 
-// pathMapValRe saca el valor de cada entrada del objeto, con comilla simple o con backtick.
-var pathMapValRe = regexp.MustCompile(":\\s*(?:'([^']*)'|\\x60([^\\x60]*)\\x60)")
+// pathMapValRe reads each single-quoted or backtick-delimited value.
+var pathMapValRe = regexp.MustCompile(`:\s*(?:'([^']*)'|\x60([^\x60]*)\x60)`)
 
-// mapaDeRutas resuelve esos objetos a su CONJUNTO de rutas. Devuelve nada para un mapa cuyo valor
-// no se pueda resolver ENTERO —una interpolación que no sea una constante conocida, o una ruta que
-// no empiece por `/`—, porque resolver la mitad de un mapa es exactamente lo que inventa rutas que
-// nadie llama. El precio de negarse es un sitio declarado irresoluble, que es visible; el precio de
-// resolver a medias es cobertura afirmada de más, que no lo es.
-func mapaDeRutas(text string, consts map[string]string) map[string][]string {
+// resolveRouteMaps resolves each map as a complete set of absolute paths. An unknown interpolation or
+// a relative path leaves the call explicitly unresolved. A partial map would overstate coverage.
+func resolveRouteMaps(text string, consts map[string]string) map[string][]string {
 	out := map[string][]string{}
 	for _, m := range pathMapRe.FindAllStringSubmatch(text, -1) {
 		vals := pathMapValRe.FindAllStringSubmatch(m[2], -1)
 		if len(vals) == 0 {
 			continue
 		}
-		rutas := make([]string, 0, len(vals))
+		resolvedRoutes := make([]string, 0, len(vals))
 		for _, v := range vals {
-			crudo := v[1]
-			if crudo == "" {
-				crudo = v[2]
+			rawValue := v[1]
+			if rawValue == "" {
+				rawValue = v[2]
 			}
-			p := simpleInterpRe.ReplaceAllStringFunc(crudo, func(sub string) string {
+			p := simpleInterpRe.ReplaceAllStringFunc(rawValue, func(sub string) string {
 				name := simpleInterpRe.FindStringSubmatch(sub)[1]
 				if c, ok := consts[name]; ok {
 					return c
@@ -203,13 +152,13 @@ func mapaDeRutas(text string, consts map[string]string) map[string][]string {
 				return sub
 			})
 			if !strings.HasPrefix(p, "/") || strings.Contains(p, "${") {
-				rutas = nil
+				resolvedRoutes = nil
 				break
 			}
-			rutas = append(rutas, p)
+			resolvedRoutes = append(resolvedRoutes, p)
 		}
-		if len(rutas) > 0 {
-			out[m[1]] = rutas
+		if len(resolvedRoutes) > 0 {
+			out[m[1]] = resolvedRoutes
 		}
 	}
 	return out
@@ -277,7 +226,7 @@ func consoleImportedPath(t *testing.T, file, text, name string, function bool) (
 		}
 		for _, symbol := range strings.Split(text[imp[2]:imp[3]], ",") {
 			fields := strings.Fields(symbol)
-			if len(fields) != 1 && !(len(fields) == 3 && fields[1] == "as") {
+			if len(fields) != 1 && (len(fields) != 3 || fields[1] != "as") {
 				continue
 			}
 			if fields[len(fields)-1] != name {
@@ -326,7 +275,7 @@ func consoleImportedPath(t *testing.T, file, text, name string, function bool) (
 					}
 					return s
 				})
-				return p, strings.HasPrefix(p, "/v1/") && !esCondicionalInterp(p)
+				return p, strings.HasPrefix(p, "/v1/") && !hasConditionalInterpolation(p)
 			}
 			return "", false
 		}
@@ -347,106 +296,79 @@ func consoleBindingInComment(text string, off int) bool {
 			return true
 		}
 	}
-	return enComentario(text, off)
+	return inComment(text, off)
 }
 
-// transportFnRe casa un ENVOLTORIO DE TRANSPORTE local: una función que recibe la ruta como
-// PRIMER parámetro y se la pasa tal cual a un `http.<verbo>`. `postDocument(path, document)` en
-// `features/compliance/api.ts:214` es el caso que lo destapó.
+// transportFnRe matches a local transport function whose first argument is a string path.
+// postDocument in compliance/api.ts forwards that argument to http.post. Its five callers pass
+// literal routes for DORA registration and incidents, OSCAL profiles, US law and sector depth.
+// Counting the forwarding call alone would miss all five.
 //
-// ⛔ POR QUÉ IMPORTA, medido el 2026-08-19: el parser sólo mira llamadas `http.X(...)`, así que de
-// un envoltorio veía SU interior —`http.post(path, …)`, con `path` no literal— y lo declaraba
-// irresoluble, mientras sus CINCO llamantes, que sí pasan rutas literales
-// (`${BASE}/dora/register`, `/dora/incidents`, `/oscal/profiles`, `/depth/us-law`,
-// `/depth/sector`), no los miraba NADIE. Resultado: cinco rutas contadas como «sin superficie de
-// consola» que la consola llama, más un sitio contado como ceguera que no lo era. El mismo error
-// que me hizo diseñar una pantalla de SSO que ya existía, un envoltorio más adentro.
-//
-// ⚠ EL VERBO SE LEE, NO SE SUPONE, y de ahí sale el límite de esta regla: exige UNA sola llamada
-// `http.<verbo>(<ese parámetro>` en el cuerpo. Un despachador que ramifica el verbo —`send()` en
-// `features/work/api.ts:632`, que elige PATCH/DELETE/POST según `intent.method`— NO casa y sigue
-// declarado, que es lo correcto: resolverlo exigiría el producto cartesiano ruta×verbo e
-// inventaría llamadas que la consola quizá no hace. Ensanchar la entrada de una guarda para
-// mejorar un informe es como se debilita una guarda sin querer.
-// ⚠ Y el parámetro se comprueba EN GO, no en el regex: RE2 no tiene retro-referencias, así que
-// `\2` ni compila (panic en init, medido). El regex captura nombre, primer parámetro y cuerpo; la
-// comprobación de que ESE parámetro es el que viaja como ruta la hace transporteVerbo.
-// ⚠ `async function` Y SIN TOPE DE CUERPO, las dos cosas medidas: `fetchRawExport` es `async` y
-// mide 1122 bytes, asi que ni el `function` pelado ni el tope de 800 la alcanzaban — y el
-// terminador viejo (`\n\s*\}`) cortaba en la primera llave ANIDADA, no al final de la funcion.
-// Tres formas distintas de no ver un envoltorio que estaba a la vista. RE2 no retrocede, asi que
-// pedir la llave a COLUMNA CERO acota sola y el tope no protegia de nada.
+// The body must forward the same parameter using a single method. A dispatcher that chooses
+// PATCH, DELETE or POST from intent.method stays unresolved: pairing every method with every path
+// would invent calls. Go checks parameter identity because RE2 has no backreferences. Match async
+// functions too, with the closing brace at column zero. The raw export wrapper was 1,122 bytes
+// long and contained nested braces, so a fixed length limit or the first indented closing brace
+// would truncate it.
 var transportFnRe = regexp.MustCompile(`(?ms)^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<[^(]*?>)?\s*\(\s*([A-Za-z_$][\w$]*)\s*:\s*string\s*,(.*?)\n\}`)
 
-// transporteVerbo devuelve el verbo con el que un envoltorio manda `param` como ruta, y `false` si
-// no lo hace o si lo hace con MÁS DE UNO. Ese segundo caso es el despachador que ramifica, y
-// devolver `false` es la respuesta correcta: elegir uno inventaría llamadas.
-func transporteVerbo(cuerpo, param string) (string, bool) {
+// wrapperMethod returns the method used to forward param as a path. A wrapper with no
+// forwarding call or with multiple methods has no single method to report.
+func wrapperMethod(body, param string) (string, bool) {
 	re := regexp.MustCompile(`\bhttp\.(get|post|put|patch|delete)(?:WithMeta|Raw)?\s*(?:<[^(]*?>)?\s*\(\s*` +
 		regexp.QuoteMeta(param) + `\s*[,)]`)
-	vistos := map[string]bool{}
-	for _, m := range re.FindAllStringSubmatch(cuerpo, -1) {
-		vistos[m[1]] = true
+	seenMethods := map[string]bool{}
+	for _, m := range re.FindAllStringSubmatch(body, -1) {
+		seenMethods[m[1]] = true
 	}
-	if len(vistos) == 0 {
-		// ⛔ ENVOLTORIO DE `fetch` CRUDO, y es una variante entera de la misma familia:
-		// `fetchRawExport(path, filename)` en `features/compliance/api.ts:82` baja OCHO
-		// exportaciones que el informe daba como «sin superficie» —dora, nis2, aims, las tres
-		// de depth y evidence—. Se resuelve AGNÓSTICO DEL MÉTODO, que es la decisión que este
-		// fichero ya documenta para el fetch crudo: el verbo vive en el objeto de init, a veces
-		// varias líneas más abajo, y suponer GET convertiría un POST legítimo en un falso rojo.
-		if regexp.MustCompile(`\b(?:fetch|apiFetchRaw)\s*\(\s*` + regexp.QuoteMeta(param) + `\s*[,)]`).MatchString(cuerpo) {
+	if len(seenMethods) == 0 {
+		// fetchRawExport in compliance/api.ts forwards eight exports through raw fetch. Its options may
+		// specify a method elsewhere, so these callers receive the same method-independent path check as
+		// direct fetch calls.
+		if regexp.MustCompile(`\b(?:fetch|apiFetchRaw)\s*\(\s*` + regexp.QuoteMeta(param) + `\s*[,)]`).MatchString(body) {
 			return "fetch", true
 		}
 		return "", false
 	}
-	if len(vistos) != 1 {
+	if len(seenMethods) != 1 {
 		return "", false
 	}
-	for v := range vistos {
+	for v := range seenMethods {
 		return v, true
 	}
 	return "", false
 }
 
-// pathFnMultiRe casa un helper de ruta cuyo cuerpo NO es un solo `return `template“: tiene
-// consts y ternarios, y por tanto devuelve un CONJUNTO de rutas posibles. `ssoConfigPath(scope,
-// alias)` en `features/console/api.ts:137` es el caso que lo obligó.
-//
-// ⛔ POR QUÉ VALE LA PENA, medido el 2026-08-19: DIECIOCHO de las 25 rutas que el informe daba
-// como «sin superficie» en el namespace `console` son `/v1/console/sso/*`, y la consola las llama
-// TODAS a través de ese helper. Ya me costó una vez ponerme a diseñar una pantalla de SSO que
-// existía. Descarté resolverlo por «sobre-ingeniería para un solo helper» y esa cuenta estaba mal
-// hecha: no es un helper, son dieciocho huecos falsos que invitan a construir lo ya construido.
-var pathFnMultiRe = regexp.MustCompile("(?ms)^\\s*(?:export\\s+)?(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)\\s*\\(([^)]*)\\)\\s*:\\s*string\\s*\\{(.{0,700}?)\\n\\}")
+// pathFnMultiRe matches a helper whose constants and conditional return expression produce a set
+// of paths. ssoConfigPath in console/api.ts accounted for eighteen of the twenty-five apparently
+// missing console routes in the August 2026 measurement.
+var pathFnMultiRe = regexp.MustCompile(`(?ms)^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*:\s*string\s*\{(.{0,700}?)\n\}`)
 
-// partirTernario devuelve (rama-verdadera, rama-falsa, true) de una expresión ternaria, ignorando
-// los `?` y `:` que viven DENTRO de una cadena o de una interpolación. Un `split` ingenuo por `?`
-// acierta `alias !== 'default' ? …` de casualidad y falla `${a ? b : c}` siempre; esto no
-// distingue por suerte.
-func partirTernario(expr string) (string, string, bool) {
-	prof, enCadena, comilla, inter := 0, false, byte(0), 0
+// splitConditional returns the two branches of a conditional expression. Ignore question marks and
+// colons inside strings and interpolations when locating the split.
+func splitConditional(expr string) (string, string, bool) {
+	depth, inString, quoteByte, interpolationDepth := 0, false, byte(0), 0
 	q, c := -1, -1
 	for i := 0; i < len(expr); i++ {
 		ch := expr[i]
 		switch {
-		case enCadena && ch == '$' && i+1 < len(expr) && expr[i+1] == '{':
-			inter++
+		case inString && ch == '$' && i+1 < len(expr) && expr[i+1] == '{':
+			interpolationDepth++
 			i++
-		case enCadena && inter > 0 && ch == '}':
-			inter--
-		case enCadena && inter == 0 && ch == comilla:
-			enCadena = false
-		case enCadena:
+		case inString && interpolationDepth > 0 && ch == '}':
+			interpolationDepth--
+		case inString && interpolationDepth == 0 && ch == quoteByte:
+			inString = false
+		case inString:
 		case ch == '`' || ch == '\'' || ch == '"':
-			enCadena, comilla = true, ch
+			inString, quoteByte = true, ch
 		case ch == '(':
-			prof++
+			depth++
 		case ch == ')':
-			prof--
-		case ch == '?' && prof == 0 && q < 0:
+			depth--
+		case ch == '?' && depth == 0 && q < 0:
 			q = i
-		case ch == ':' && prof == 0 && q >= 0 && c < 0:
+		case ch == ':' && depth == 0 && q >= 0 && c < 0:
 			c = i
 		}
 	}
@@ -456,16 +378,15 @@ func partirTernario(expr string) (string, string, bool) {
 	return expr[q+1 : c], expr[c+1:], true
 }
 
-// evalRuta evalúa una expresión de ruta a su CONJUNTO de valores posibles: un ternario da sus dos
-// ramas, una cadena da su contenido y un identificador da lo que valga ese `const`. Devuelve nil
-// ante cualquier otra forma — no se resuelve a medias, porque media resolución inventa rutas.
-func evalRuta(expr string, consts map[string][]string, prof int) []string {
+// evalPath enumerates the values of a path expression. Follow both conditional branches, string
+// literals and known constants. Leave all other shapes unresolved.
+func evalPath(expr string, consts map[string][]string, depth int) []string {
 	expr = strings.TrimSpace(expr)
-	if prof > 4 || expr == "" {
+	if depth > 4 || expr == "" {
 		return nil
 	}
-	if a, b, ok := partirTernario(expr); ok {
-		va, vb := evalRuta(a, consts, prof+1), evalRuta(b, consts, prof+1)
+	if a, b, ok := splitConditional(expr); ok {
+		va, vb := evalPath(a, consts, depth+1), evalPath(b, consts, depth+1)
 		if va == nil || vb == nil {
 			return nil
 		}
@@ -480,108 +401,84 @@ func evalRuta(expr string, consts map[string][]string, prof int) []string {
 	return nil
 }
 
-// pathSetFor evalúa el cuerpo de un helper a su CONJUNTO de rutas: resuelve cada `const` (que puede
-// ocupar VARIAS líneas) y sustituye su valor dentro de la expresión del `return`.
-//
-// ⚠ ACOTADO EN 8 A PROPÓSITO. Un cuerpo con más alternativas devuelve nil y el sitio queda
-// DECLARADO irresoluble, que es la respuesta honesta: enumerar 2^n inventaría llamadas que la
-// consola no hace, y sobre-declarar cobertura esconde huecos reales — el error opuesto al que esto
-// arregla, y peor, porque no se ve. La red que lo respalda es el test hermano: cada ruta emitida se
-// comprueba contra el registro del router, así que una rama inventada sale roja, no callada.
-func pathSetFor(cuerpo string) []string {
-	// Los enunciados se parten por `const `/`return `, no por línea: el `const` de ssoConfigPath
-	// ocupa TRES y una captura por línea se quedaba con `scope`, que no es una ruta.
-	corte := regexp.MustCompile(`(?m)^\s*(const\s+[A-Za-z_$][\w$]*\s*=|return\b)`)
-	idx := corte.FindAllStringSubmatchIndex(cuerpo, -1)
+// pathSetFor resolves each multiline constant and expands the return expression to absolute
+// paths. More than eight alternatives leave the site unresolved and visible in the inventory. The
+// companion test checks each emitted path against the router.
+func pathSetFor(body string) []string {
+	// Split at const and return statements. One constant in ssoConfigPath spans three lines.
+	statementStart := regexp.MustCompile(`(?m)^\s*(const\s+[A-Za-z_$][\w$]*\s*=|return\b)`)
+	idx := statementStart.FindAllStringSubmatchIndex(body, -1)
 	if len(idx) == 0 {
 		return nil
 	}
 	consts := map[string][]string{}
-	var salidas []string
+	var outputs []string
 	for n, loc := range idx {
-		fin := len(cuerpo)
+		end := len(body)
 		if n+1 < len(idx) {
-			fin = idx[n+1][0]
+			end = idx[n+1][0]
 		}
-		cabeza := strings.TrimSpace(cuerpo[loc[2]:loc[3]])
-		cuerpoExpr := cuerpo[loc[3]:fin]
-		if cabeza == "return" {
-			salidas = evalRuta(cuerpoExpr, consts, 0)
+		statement := strings.TrimSpace(body[loc[2]:loc[3]])
+		expressionBody := body[loc[3]:end]
+		if statement == "return" {
+			outputs = evalPath(expressionBody, consts, 0)
 			continue
 		}
-		nombre := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(cabeza, "const"), "="))
-		if v := evalRuta(cuerpoExpr, consts, 0); v != nil {
-			consts[nombre] = v
+		name := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(statement, "const"), "="))
+		if v := evalPath(expressionBody, consts, 0); v != nil {
+			consts[name] = v
 		}
 	}
-	// Y las salidas que INTERPOLAN un const (`${base}/idps/…`) se expanden con cada valor suyo.
-	// Sin este paso la rama que interpola no empieza por `/v1/` y el conjunto entero se descarta —
-	// que es exactamente lo que hizo la primera versión de este evaluador, en silencio.
-	for nombre, valores := range consts {
-		var siguiente []string
-		for _, sal := range salidas {
-			if !strings.Contains(sal, "${"+nombre+"}") {
-				siguiente = append(siguiente, sal)
+	// Expand each interpolated constant into all of its possible values before checking for an
+	// absolute path.
+	for name, values := range consts {
+		var expandedValues []string
+		for _, outputPath := range outputs {
+			if !strings.Contains(outputPath, "${"+name+"}") {
+				expandedValues = append(expandedValues, outputPath)
 				continue
 			}
-			for _, v := range valores {
-				siguiente = append(siguiente, strings.ReplaceAll(sal, "${"+nombre+"}", v))
+			for _, v := range values {
+				expandedValues = append(expandedValues, strings.ReplaceAll(outputPath, "${"+name+"}", v))
 			}
 		}
-		salidas = siguiente
-		if len(salidas) > 8 {
+		outputs = expandedValues
+		if len(outputs) > 8 {
 			return nil
 		}
 	}
-	if len(salidas) == 0 || len(salidas) > 8 {
+	if len(outputs) == 0 || len(outputs) > 8 {
 		return nil
 	}
-	for _, s := range salidas {
+	for _, s := range outputs {
 		if !strings.HasPrefix(s, "/v1/") {
 			return nil
 		}
 	}
-	return salidas
+	return outputs
 }
 
-// Una FÁBRICA DE INTENTS: `let path: string` + `let method = 'POST'` y un `switch` que asigna la
-// ruta y, cuando difiere, el verbo. `buildIntent` en `features/work/api.ts:550` es el caso.
+// buildIntent in work/api.ts selects the path and method together in each switch case. Tracking
+// these pairs accounts for the 21 session work routes previously missed, including transitions,
+// decisions, revocations and leases. The sender sees only intent.path and intent.method.
+// Combining them independently would invent requests.
 //
-// ⛔ POR QUÉ SE RESUELVE Y `send()` NO, que es la misma familia vista de cerca: en el DESPACHADOR
-// el verbo es `intent.method`, una variable, y emparejarlo con las rutas exigiría el producto
-// cartesiano ruta×verbo — inventar llamadas. En la FÁBRICA cada caso fija ruta Y verbo en el mismo
-// `case`: son PARES determinados, y enumerarlos no inventa nada. Las rutas viven donde el intent se
-// CONSTRUYE, no donde se manda, que es lo que ya decía la nota de `intent.path`.
-//
-// Medido el 2026-08-19: las 21 rutas de `m/sessions` que el informe daba como «sin superficie»
-// —transitions, decisions, decisions/{}/revoke y las seis de lease/*— salen todas de este switch.
-// interpConLlamadaRe casa una interpolación que INVOCA algo (`${id(x)}`, `${encodeURIComponent(y)}`)
-// y por tanto es un parámetro de ruta, no una constante.
-var interpConLlamadaRe = regexp.MustCompile(`\$\{[^{}]*\([^{}]*\)[^{}]*\}`)
+// interpolatedCallRe matches a function call inside an interpolation, such as id(x) or
+// encodeURIComponent(y). It represents a path parameter.
+var interpolatedCallRe = regexp.MustCompile(`\$\{[^{}]*\([^{}]*\)[^{}]*\}`)
 
 var intentPathRe = regexp.MustCompile(`(?m)^[ \t]*path = (.+)$`)
 var intentMethodRe = regexp.MustCompile(`(?m)^[ \t]*method = '([A-Z]+)'`)
 var intentDefaultRe = regexp.MustCompile(`(?m)^[ \t]*let method[^=]*= '([A-Z]+)'`)
 
-// enComentario dice si el desplazamiento cae en una línea de COMENTARIO.
-//
-// ⛔ POR QUÉ, medido el 2026-08-19: `features/compliance/api.ts:198` y `:650` son JSDoc que
-// EXPLICAN la API —«`http.post(path, <string>)` JSON-encodes its body argument»— y el parser los
-// contaba como sitios de llamada irresolubles. Dos de los siete del censo eran prosa.
-//
-// ⚠ Y LA DIRECCIÓN PELIGROSA ES LA OTRA, aunque hoy no ocurra: un comentario que citara
-// `http.get('/v1/m/foo')` marcaría esa ruta como CUBIERTA sin que nadie la llame. Medido hoy: 18
-// líneas de comentario mencionan `http.X` y NINGUNA cita una ruta `/v1`, con control positivo (el
-// mismo barrido encuentra las dos de compliance). Cero hoy no es cero mañana, y es el mismo defecto
-// que el integrador encontró en el gate de márgenes: derivar un dato de PROSA.
-//
-// Cubre `//`, `*` de JSDoc y `/*`. Un bloque cuyas líneas interiores no empiecen por `*` se le
-// escapa; prettier no las produce en este árbol, y decirlo aquí es más honesto que fingir un
-// analizador de comentarios dentro de un regex.
-func enComentario(text string, off int) bool {
-	ini := strings.LastIndexByte(text[:off], '\n') + 1
-	linea := strings.TrimSpace(text[ini:off])
-	return strings.HasPrefix(linea, "//") || strings.HasPrefix(linea, "*") || strings.HasPrefix(linea, "/*")
+// inComment recognizes line comments, block comment openers and JSDoc continuation lines. In
+// compliance/api.ts, two documentation examples had been reported as unresolved calls. A literal
+// route in such an example would incorrectly count as covered. Interior block-comment lines
+// without the leading asterisk fall outside this check.
+func inComment(text string, off int) bool {
+	start := strings.LastIndexByte(text[:off], '\n') + 1
+	lineText := strings.TrimSpace(text[start:off])
+	return strings.HasPrefix(lineText, "//") || strings.HasPrefix(lineText, "*") || strings.HasPrefix(lineText, "/*")
 }
 
 // callFnRe matches an interpolation that INVOKES such a helper: ${nhiPath(ref)}.
@@ -624,16 +521,10 @@ var simpleInterpRe = regexp.MustCompile(`\$\{([A-Za-z_$][\w$]*)\}`)
 // conditionalInterpRe matches a ${... ? ... : ...} interpolation.
 var conditionalInterpRe = regexp.MustCompile(`\$\{[^}]*\?[^}]*\}`)
 
-// esCondicionalInterp distingue un TERNARIO de una COALESCENCIA NULA dentro de `${…}`.
-//
-// ⛔ `conditionalInterpRe` casa cualquier `?`, y `${id(args.itemId ?? ”)}` lleva DOS: el operador
-// `??`, que no es una condición sino un valor por defecto. RE2 no tiene lookahead, así que se
-// quitan los `??` y se vuelve a preguntar — si queda un `?`, entonces sí es un ternario.
-//
-// Defecto PRE-EXISTENTE que sólo se vio al resolver la fábrica de intents: hasta entonces esas
-// rutas ni llegaban aquí, porque quedaban detrás de `intent.path`. Catorce sitios se declararon
-// «conditional interpolation» siendo rutas perfectamente concretas.
-func esCondicionalInterp(p string) bool {
+// hasConditionalInterpolation distinguishes a conditional expression from a nullish default in a template
+// interpolation. RE2 has no lookahead, so remove nullish operators before checking for a
+// remaining question mark. Fourteen intent paths were previously misclassified as conditional.
+func hasConditionalInterpolation(p string) bool {
 	return conditionalInterpRe.MatchString(strings.ReplaceAll(p, "??", ""))
 }
 
@@ -641,43 +532,37 @@ func esCondicionalInterp(p string) bool {
 //
 //	${active ? 'enable' : 'disable'}      ${ack ? '?acknowledge=true' : ''}
 //
-// ⛔ ÉSTAS SÍ SE PUEDEN ENUMERAR, y no hacerlo tenía un coste medible: sus rutas salían como «sin
-//
-//	superficie de consola» en la pata de cobertura —`/v1/users/{}/enable` y `/v1/console/license`—
-//	cuando la consola las llama. Una ceguera declarada sigue siendo ceguera, y aquí es evitable:
-//	dos ramas literales son dos rutas, no una incógnita.
-//
-// Lo que NO se enumera y sigue reportándose: una rama que no sea literal (una llamada, otra
-// variable) o más de DOS condicionales en la misma plantilla — 2^n crece rápido y una explosión
-// combinatoria inventaría rutas que nadie escribió.
+// Both branches identify concrete paths or query strings. Enumerating them accounts for calls
+// such as /v1/users/{}/enable and /v1/console/license. Nonliteral branches and templates with
+// more than two conditionals remain unresolved to bound the expansion.
 var literalTernaryRe = regexp.MustCompile(`\$\{[^}?']*\?\s*'([^']*)'\s*:\s*'([^']*)'\s*\}`)
 
-// expandLiteralTernaries devuelve TODAS las rutas que una plantilla puede producir, o nil si
-// queda algún condicional que no sabe enumerar. El tope de dos evita la explosión.
+// expandLiteralTernaries enumerates every path, or returns nil when a conditional remains
+// unresolved. Limit expansion to two conditionals.
 func expandLiteralTernaries(p string) []string {
 	out := []string{p}
 	for range 2 {
 		next := []string{}
-		expandio := false
+		expanded := false
 		for _, cand := range out {
 			m := literalTernaryRe.FindStringSubmatchIndex(cand)
 			if m == nil {
 				next = append(next, cand)
 				continue
 			}
-			expandio = true
+			expanded = true
 			a := cand[:m[0]] + cand[m[2]:m[3]] + cand[m[1]:]
 			b := cand[:m[0]] + cand[m[4]:m[5]] + cand[m[1]:]
 			next = append(next, a, b)
 		}
 		out = next
-		if !expandio {
+		if !expanded {
 			break
 		}
 	}
 	for _, cand := range out {
-		if esCondicionalInterp(cand) {
-			return nil // queda uno que no es de dos literales, o pasó del tope
+		if hasConditionalInterpolation(cand) {
+			return nil // a nonliteral conditional remains or expansion exceeded the bound
 		}
 	}
 	return out
@@ -713,6 +598,26 @@ func TestEveryConsoleClientCallHitsARegisteredRoute(t *testing.T) {
 	routed := walkEveryRoute(t)
 	calls, unresolved, rawFetches := parseConsoleClientCalls(t, filepath.Join("..", "..", "web", "src"))
 
+	// A Community build is held to the console the Community export carries. A call from a
+	// source the export withholds reaches a module the Community build does not
+	// carry either, so it is not checked against the Community routes; the licensed build,
+	// which carries both, checks it (and consoleroutes_enterprise_noids_test.go declares what
+	// its partial artifacts omit). The export's own selection decides what is withheld, and
+	// a call from a shipped source with no route still fails below.
+	var withheld map[string]bool
+	if !carriesWithheldModules() {
+		withheld = consoleExportWithheld(t, consoleSources(t, filepath.Join("..", "..", "web", "src")))
+	}
+	skipped := map[string]bool{}
+	shipped := func(c clientCall) bool {
+		if withheld[filepath.ToSlash(c.file)] {
+			skipped[filepath.ToSlash(c.file)] = true
+			return false
+		}
+		return true
+	}
+	defer func() { assertWithheldSkipIsNotVacuous(t, withheld, skipped) }()
+
 	if len(calls) == 0 {
 		t.Fatal("parsed ZERO client calls — the parser stopped discriminating and this test would pass vacuously")
 	}
@@ -724,6 +629,10 @@ func TestEveryConsoleClientCallHitsARegisteredRoute(t *testing.T) {
 		t.Logf("unresolved call site (not checked): %s:%d %s", u.file, u.line, u.path)
 	}
 	assertUnresolvedAreDeclared(t, unresolved)
+	// The attach stream's two declared sites (consoleUnresolvedSites, agentops/attach.ts) reach this route.
+	if !routed["GET /v1/m/sessions/runs/{}/attach"] {
+		t.Error("the console attaches to a run's stream through GET /v1/m/sessions/runs/{}/attach, which is not registered")
+	}
 
 	declared := map[string]consoleSeam{}
 	for _, s := range seams {
@@ -734,7 +643,7 @@ func TestEveryConsoleClientCallHitsARegisteredRoute(t *testing.T) {
 	var missing []string
 	for _, c := range calls {
 		key := c.method + " " + c.path
-		if routed[key] {
+		if routeServesCall(routed, c.method, c.path) || !shipped(c) {
 			continue
 		}
 		if s, ok := declared[key]; ok {
@@ -750,23 +659,23 @@ func TestEveryConsoleClientCallHitsARegisteredRoute(t *testing.T) {
 			"      an operator gets a 404 here. Mount it, or declare it in %s with a reason.", m, consoleSeamsPath)
 	}
 
-	// Las llamadas con `fetch` crudo, comprobadas AGNÓSTICAS DEL MÉTODO (ver consoleFetchRe).
-	rutasRegistradas := map[string]bool{}
+	// Raw fetch calls are checked by path regardless of method (see consoleFetchRe).
+	registeredPaths := map[string]bool{}
 	for k := range routed {
 		if i := strings.Index(k, " "); i >= 0 {
-			rutasRegistradas[k[i+1:]] = true
+			registeredPaths[k[i+1:]] = true
 		}
 	}
-	declaradas := map[string][]string{}
+	declaredPaths := map[string][]string{}
 	for _, sm := range seams {
-		declaradas[sm.Path] = append(declaradas[sm.Path], sm.Method+" "+sm.Path)
+		declaredPaths[sm.Path] = append(declaredPaths[sm.Path], sm.Method+" "+sm.Path)
 	}
-	var huerfanas []string
+	var orphaned []string
 	for _, f := range rawFetches {
-		if rutasRegistradas[f.path] {
+		if registeredPaths[f.path] || !shipped(f) {
 			continue
 		}
-		if keys := declaradas[f.path]; len(keys) > 0 {
+		if keys := declaredPaths[f.path]; len(keys) > 0 {
 			// Raw transports are method-agnostic. Count their exact path before
 			// rejecting a seam as unused, just as the orphan check does.
 			for _, key := range keys {
@@ -774,14 +683,13 @@ func TestEveryConsoleClientCallHitsARegisteredRoute(t *testing.T) {
 			}
 			continue
 		}
-		huerfanas = append(huerfanas, f.path+"   llamada con fetch en "+f.file+":"+strconv.Itoa(f.line))
+		orphaned = append(orphaned, f.path+"   fetched at "+f.file+":"+strconv.Itoa(f.line))
 	}
-	sort.Strings(huerfanas)
-	for _, h := range huerfanas {
-		t.Errorf("la consola llama con `fetch` a una ruta que el motor no registra: %s\n"+
-			"      el operador ve un 404. Móntala, o decláralaen %s con su motivo.", h, consoleSeamsPath)
+	sort.Strings(orphaned)
+	for _, h := range orphaned {
+		t.Errorf("the console fetches an unregistered route: %s\nMount it or declare it in %s with a reason.", h, consoleSeamsPath)
 	}
-	t.Logf("%d llamada(s) con `fetch` crudo comprobadas (agnósticas del método)", len(rawFetches))
+	t.Logf("%d raw fetch call(s) checked by path", len(rawFetches))
 
 	// A seam that is now MOUNTED must be removed from the register, or the register
 	// rots into a list of things that used to be broken. Both transports have now
@@ -803,38 +711,24 @@ func TestEveryConsoleClientCallHitsARegisteredRoute(t *testing.T) {
 	logConsoleCoverageByNamespace(t, routed, calls)
 }
 
-// logConsoleCoverageByNamespace imprime, POR NAMESPACE, cuántas rutas registra el motor y a
-// cuántas llega la consola.
-//
-// ⛔ POR QUÉ EXISTE. El backlog lleva estos porcentajes a mano —«sessions 23, evals 16, finops 13,
-//
-//	… m/posture (0 %)»— y se pudren en silencio, porque nada los re-deriva. Medido el 2026-08-18:
-//	`m/posture` figuraba al 0 % y tiene UNA ruta (`/export`) con UN llamante
-//	(`web/src/features/posture-export/api.ts:87`) y su vista montada. Es decir: 100 %.
-//
-//	No fue el único. Ese mismo día cinco afirmaciones del backlog salieron falsas al medirlas, y
-//	una de ellas venía marcada «verificado». Un número copiado a mano en un documento no envejece
-//	ruidosamente: envejece pareciendo vigente, y su coste es que alguien construya lo ya hecho o
-//	dé por bloqueado lo que funciona.
-//
-// ⚠ NO FALLA, INFORMA. Un namespace al 0 % puede ser correcto —una superficie de servidor a
-//
-//	servidor no tiene por qué tener consola— y este test no sabe cuál es cuál. Lo que hace es que
-//	la cifra salga del CÓDIGO en cada corrida, para que nadie tenga que copiarla.
+// logConsoleCoverageByNamespace counts registered routes and resolved console calls by namespace.
+// Report their intersection, including raw fetch callers. The posture export illustrated why
+// manually maintained percentages can go stale: the console called its single route through a raw
+// transport.
 func logConsoleCoverageByNamespace(t *testing.T, routed map[string]bool, calls []clientCall) {
 	t.Helper()
 	ns := func(key string) string {
-		// key es "MÉTODO /v1/m/<ns>/…" o "MÉTODO /v1/<otro>/…"
+		// A key contains a method followed by /v1/m/<namespace>/... or another /v1/ path.
 		i := strings.Index(key, " /")
 		if i < 0 {
 			return "?"
 		}
-		partes := strings.Split(strings.TrimPrefix(key[i+1:], "/"), "/")
-		if len(partes) >= 3 && partes[0] == "v1" && partes[1] == "m" {
-			return "m/" + partes[2]
+		segments := strings.Split(strings.TrimPrefix(key[i+1:], "/"), "/")
+		if len(segments) >= 3 && segments[0] == "v1" && segments[1] == "m" {
+			return "m/" + segments[2]
 		}
-		if len(partes) >= 2 && partes[0] == "v1" {
-			return partes[1]
+		if len(segments) >= 2 && segments[0] == "v1" {
+			return segments[1]
 		}
 		return "?"
 	}
@@ -842,93 +736,72 @@ func logConsoleCoverageByNamespace(t *testing.T, routed map[string]bool, calls [
 	for k := range routed {
 		total[ns(k)]++
 	}
-	llamadas := map[string]map[string]bool{}
+	callsByNamespace := map[string]map[string]bool{}
 	for _, c := range calls {
 		k := c.method + " " + c.path
 		if !routed[k] {
 			continue
 		}
 		n := ns(k)
-		if llamadas[n] == nil {
-			llamadas[n] = map[string]bool{}
+		if callsByNamespace[n] == nil {
+			callsByNamespace[n] = map[string]bool{}
 		}
-		llamadas[n][k] = true
+		callsByNamespace[n][k] = true
 	}
-	nombres := make([]string, 0, len(total))
+	namespaces := make([]string, 0, len(total))
 	for n := range total {
-		nombres = append(nombres, n)
+		namespaces = append(namespaces, n)
 	}
-	// Ascendente por cobertura: lo menos cubierto primero, que es lo que hay que mirar.
-	sort.Slice(nombres, func(i, j int) bool {
-		ci := float64(len(llamadas[nombres[i]])) / float64(total[nombres[i]])
-		cj := float64(len(llamadas[nombres[j]])) / float64(total[nombres[j]])
+	// List the least-covered namespace first.
+	sort.Slice(namespaces, func(i, j int) bool {
+		ci := float64(len(callsByNamespace[namespaces[i]])) / float64(total[namespaces[i]])
+		cj := float64(len(callsByNamespace[namespaces[j]])) / float64(total[namespaces[j]])
 		if ci != cj {
 			return ci < cj
 		}
-		return nombres[i] < nombres[j]
+		return namespaces[i] < namespaces[j]
 	})
-	// ⛔ EL PORCENTAJE ES UN SUELO, NO UNA MEDIDA, y decirlo aquí evita que la campaña C07-04 se
-	//    trabaje sobre una premisa falsa. Medido el 2026-08-19 abriendo dos namespaces:
-	//
-	//      · `m/sessions` daba 38/59 (64 %) y sus 21 «sin llamar» son el ciclo de vida de work-items
-	//        —lease acquire/renew/release/takeover/revoke, transiciones, asignaciones, dependencias—.
-	//        La consola las llama TODAS: `web/src/features/work/api.ts:568` construye
-	//        `${WORK_ITEMS}/${id(...)}/lease/acquire` y despacha por `intent.path`.
-	//      · `console` daba 31/57 y parte de sus 26 se alcanzan por `ssoConfigPath(scope, alias)`.
-	//
-	//    Los DOS ficheros están DECLARADOS en `consoleUnresolvedSites`, así que el instrumento ya
-	//    nombra su punto ciego — pero el porcentaje no lo reflejaba, y «m/sessions 64 %» se lee como
-	//    «faltan 21 pantallas» cuando no falta ninguna de ésas.
-	//
-	// ⇒ Se imprime la lista de sitios declarados junto al censo. Quien lea un namespace bajo debe
-	//   comprobar primero si su feature está aquí: si lo está, el número NO es cobertura.
-	declarados := make([]string, 0, len(consoleUnresolvedSites))
+	// The percentages are lower bounds. The sessions work-item dispatcher and console SSO path
+	// helpers once appeared to leave 21 and 26 paths uncovered respectively because their callers
+	// could not be resolved. Report declared unresolved sites with the totals so readers can
+	// investigate a low percentage.
+	declaredFiles := make([]string, 0, len(consoleUnresolvedSites))
 	for f := range consoleUnresolvedSites {
-		declarados = append(declarados, f)
+		declaredFiles = append(declaredFiles, f)
 	}
-	sort.Strings(declarados)
-	t.Logf("⚠ %d fichero(s) con sitios de llamada DECLARADOS irresolubles: las rutas que alcanzan NO",
-		len(declarados))
-	t.Logf("  pueden aparecer como cubiertas, así que los porcentajes de abajo son un SUELO:")
-	for _, f := range declarados {
+	sort.Strings(declaredFiles)
+	t.Logf("%d file(s) have declared unresolved calls.",
+		len(declaredFiles))
+	t.Logf("  Their target routes may be absent from coverage, so the percentages are lower bounds.")
+	for _, f := range declaredFiles {
 		t.Logf("      %s", f)
 	}
-	t.Logf("cobertura de consola por namespace (derivada, no copiada):")
-	for _, n := range nombres {
-		usadas := len(llamadas[n])
-		t.Logf("  %-24s %3d/%3d  %3.0f%%", n, usadas, total[n],
-			100*float64(usadas)/float64(total[n]))
+	t.Logf("console coverage by namespace:")
+	for _, n := range namespaces {
+		usedCount := len(callsByNamespace[n])
+		t.Logf("  %-24s %3d/%3d  %3.0f%%", n, usedCount, total[n],
+			100*float64(usedCount)/float64(total[n]))
 	}
 
-	// ⛔ Y LAS RUTAS QUE FALTAN, POR NOMBRE. El porcentaje dice el TAMAÑO del hueco y no dice CUÁL
-	//    es, y C07-04 —«resto por namespaces»— no se puede trabajar con un tamaño: alguien tiene que
-	//    abrir la ruta concreta y decidir si merece superficie o si es de CLI por diseño. Con sólo
-	//    `console 31/57` la única forma de avanzar era re-derivar la lista a mano en cada sesión.
-	//
-	//    Es la misma conversión que el hub ratificó como convención del backlog: «una cuenta describe
-	//    el tamaño de un problema; sólo una lista lo identifica».
-	//
-	// ⚠ Y SIGUE SIENDO UNA LISTA DE CANDIDATOS, NO DE DEFECTOS. Que la consola no llame a una ruta
-	//   NO la convierte en un hueco: hay rutas de CLI, de operador y de integración que no deben
-	//   tener pantalla. La lista sirve para ABRIRLAS una a una, que es el trabajo; el instrumento no
-	//   adjudica y este comentario existe para que nadie lea el volcado como una lista de defectos.
-	for _, n := range nombres {
-		if len(llamadas[n]) == len(total) && total[n] == len(llamadas[n]) {
+	// List the individual routes behind each namespace total. An operator can then decide whether
+	// each route needs a screen or belongs to a CLI or integration.
+	for _, n := range namespaces {
+		if len(callsByNamespace[n]) == len(total) && total[n] == len(callsByNamespace[n]) {
 			continue
 		}
-		faltan := make([]string, 0, total[n])
+		missingRoutes := make([]string, 0, total[n])
 		for k := range routed {
-			if ns(k) != n || llamadas[n][k] {
+			if ns(k) != n || callsByNamespace[n][k] {
 				continue
 			}
-			faltan = append(faltan, k)
+			missingRoutes = append(missingRoutes, k)
 		}
-		if len(faltan) == 0 {
+		if len(missingRoutes) == 0 {
 			continue
 		}
-		sort.Strings(faltan)
-		t.Logf("  %s — %d ruta(s) que la consola NO llama (candidatas, no defectos):", n, len(faltan))
-		for _, k := range faltan {
+		sort.Strings(missingRoutes)
+		t.Logf("  %s — %d route(s) without a resolved console caller (candidates for inspection):", n, len(missingRoutes))
+		for _, k := range missingRoutes {
 			t.Logf("      %s", k)
 		}
 	}
@@ -936,73 +809,42 @@ func logConsoleCoverageByNamespace(t *testing.T, routed map[string]bool, calls [
 
 const consoleSeamsPath = "../../scripts/console-route-seams.json"
 
-// consoleUnresolvedSites DECLARA, por fichero y por FORMA, cada sitio de llamada que el
-// parser no puede resolver. Sustituye a `consoleUnresolvedBudget`, que era un número.
+// consoleUnresolvedSites records each unresolved call shape and its occurrence count by file. A
+// single total could hide a newly unsupported shape when another shape became resolvable. Fail on
+// an undeclared shape, on a known shape whose count changes, and on a declaration that has gone
+// stale. Cases include parameters inside literal segments, non-enumerable branches, helpers that
+// receive paths as arguments, and runtime values.
 //
-// ⛔ POR QUÉ EL NÚMERO NO SERVÍA, y no es una opinión mía: lo decía su propio comentario.
-// «A count cannot tell "three more of a known shape" from "one instance of a shape we have
-// never seen", and the second is the one that matters.» Un contador tampoco distingue
-// ARREGLADO de EXCLUIDO — si alguien deja de resolver una forma y a la vez resuelve otra, el
-// total no se mueve y el instrumento calla. Y un presupuesto es, además, algo que se empuja:
-// pasó de 11 a 14 el 2026-08-12, con motivo legítimo, pero el gesto de subirlo es el mismo
-// que el de taparlo.
+// consoleMachineFacing records machine-facing routes by prefix or method and path, with an
+// individual reason for each.
 //
-// QUÉ FALLA AHORA, que son tres cosas distintas y cada una con su mensaje:
-//  1. una forma NUEVA, que nadie ha declarado — el caso que de verdad importa;
-//  2. MÁS sitios de una forma ya conocida — legítimo a veces, pero se declara, no se asume;
-//  3. una entrada declarada que YA NO aparece — para que la lista no se pudra afirmando
-//     límites que dejaron de existir. Es la dirección que un presupuesto nunca comprueba.
-//
-// Las formas de aquí abajo son irresolubles POR CLASE, no por omisión del parser: un
-// parámetro pegado dentro de un segmento, interpolaciones condicionales cuyas ramas no se
-// pueden enumerar, ayudantes que reciben la ruta como ARGUMENTO y rutas que son un valor de
-// tiempo de ejecución. Resolverlas pide enumeración de ramas, que es otra capacidad — no un
-// número más pequeño.
-// consoleMachineFacing declara, POR PREFIJO Y CON SU RAZÓN, las rutas cuyo cliente no es un
-// operador. Medidas una a una el 2026-08-19, no supuestas por namespace.
+// GET /healthz is not here: it is the supervisor's liveness probe and also the console's, which
+// reads it (anonymous, uncached) to follow the restart a port change asks for.
 var consoleMachineFacing = map[string]string{
-	"/.well-known/": "documentos de descubrimiento: los lee un cliente OAuth/AuthZEN, no una persona",
-	"/healthz":      "sonda de kubernetes",
-	"/livez":        "sonda de kubernetes",
-	"/readyz":       "sonda de kubernetes",
-	"/pod-readyz":   "sonda de kubernetes",
-	"/metrics":      "scrape de Prometheus",
-	"/openapi":      "la especificación de la API, servida a herramientas",
-	"/v1/ssf/":      "Shared Signals ENTRANTE: lo empuja el IdP",
+	"/.well-known/": "discovery documents for OAuth and AuthZEN clients",
+	"/livez":        "Kubernetes probe",
+	"/readyz":       "Kubernetes probe",
+	"/pod-readyz":   "Kubernetes probe",
+	"/metrics":      "Prometheus scrape",
+	"/openapi":      "API specification served to tools",
+	"/v1/ssf/":      "inbound Shared Signals sent by the IdP",
 
 	// Live boot binds these MCP protocol leaves; their clients are tools. The
 	// console manages the gateway through the separate /v1/console routes.
 	"/session/mcp":       "session MCP protocol: the launched tool uses its own session credential",
 	"/mcp/gateway/{}/{}": "MCP gateway protocol: the MCP client presents its audience-bound credential",
 
-	// ⛔ LAS PRIMITIVAS DEL ROSTER, y la consola hace BIEN en no llamarlas. Medido el 2026-08-19
-	// siguiendo la cadena entera, porque parecían dos huecos y no lo son:
-	//
-	//   `PutConnector`    sella los secretos del operador y LUEGO llama a `PutSource`
-	//                     (`connectoronboard.go:370-374`)
-	//   `DeleteConnector` llama a `DeleteSource` y DESPUÉS limpia las credenciales que esa
-	//                     fuente poseía (`connectoronboard.go:440-455`)
-	//
-	// ⇒ `PUT`/`DELETE /v1/console/sources` son las primitivas que esas dos ENVUELVEN. Llamarlas
-	// desde la consola saltaría el sellado —`SourceRosterInput.Config` espera REFERENCIAS, nunca
-	// un secreto literal— y dejaría credenciales huérfanas en el almacén. La pestaña de conectores
-	// ya ofrece editar y borrar sobre estas mismas entradas (`connectors-tab.tsx`: `editing` y
-	// `del` son `SourceRosterEntry`), sólo que por la ruta que SÍ sella y SÍ limpia.
-	//
-	// El `GET` de esa colección NO está aquí a propósito: la consola lo llama y debe llamarlo.
-	// Por eso las claves van cualificadas por método.
-	"PUT /v1/console/sources":    "primitiva del roster: la consola usa PUT /v1/console/connectors, que sella los secretos antes de llamarla",
-	"DELETE /v1/console/sources": "primitiva del roster: la consola usa DELETE /v1/console/connectors, que además limpia las credenciales que la fuente poseía",
+	// PutConnector seals credentials before calling PutSource. DeleteConnector calls DeleteSource and
+	// then removes its credentials. The console edits and deletes roster entries through these
+	// connector routes. Calling the lower-level operations directly would omit sealing or leave
+	// orphaned credentials. The console does use GET on the source collection, so qualify the two
+	// primitive operations by method.
+	"PUT /v1/console/sources":    "roster operation wrapped by PUT /v1/console/connectors, which seals credentials first",
+	"DELETE /v1/console/sources": "roster operation wrapped by DELETE /v1/console/connectors, which cleans up owned credentials",
 
-	// ⛔ AQUÍ HABÍA `/v1/scim/`, `/access/v1/` y `/v1/access-edges`, Y LA GUARDA LOS TUMBÓ EN EL
-	// PRIMER INTENTO. La consola SÍ llama a `GET /v1/scim/v2/Users`, `PATCH .../Users/{}`,
-	// `GET .../ServiceProviderConfig`, `POST /access/v1/search/{subject,resource}` y
-	// `POST /access/v1/access-review/export`: son superficies de consola, no de máquina. Clasificar
-	// un namespace ENTERO por su protocolo era la suposición cómoda, y era falsa — la misma forma
-	// que emparejar consola y motor por NOMBRE en vez de por RUTA. Lo que queda declarado está
-	// medido ruta a ruta, y las de SCIM que la consola no llama vuelven al hueco: que algunas se
-	// llamen prueba que ese namespace SÍ tiene superficie, así que las demás son trabajo abierto,
-	// no infraestructura.
+	// The console reads SCIM users and service configuration and calls access search and review
+	// endpoints. Declaring their entire namespaces as machine-facing would hide real console calls.
+	// Classify each operation separately.
 	// ── SCIM, route by route and WITH THE METHOD, because declaring the whole namespace was
 	// already refused by the guard: the console calls `GET /Users` and `GET /ServiceProviderConfig`,
 	// and removes a member with `DELETE /v1/members/{id}`. Its membership model is invite →
@@ -1010,29 +852,36 @@ var consoleMachineFacing = map[string]string{
 	// replacing and deleting users and groups) belongs to the IdP under RFC 7644, and a SCIM
 	// client reads the discovery documents.
 	//
-	// ⚠ Y SE DEJAN FUERA LAS LECTURAS a propósito: `GET /Users/{}`, `GET /Groups` y `GET /Groups/{}`
-	// siguen contando como hueco, porque una vista de detalle o un censo de grupos SÍ son pantalla
-	// plausible. Declararlas también sería cómodo y convertiría este mapa en una supresión.
-	"GET /v1/scim/v2/Schemas":       "documento de descubrimiento SCIM (RFC 7644 §4): lo lee un cliente SCIM",
-	"GET /v1/scim/v2/ResourceTypes": "documento de descubrimiento SCIM (RFC 7644 §4): lo lee un cliente SCIM",
-	"POST /v1/scim/v2/Users":        "aprovisionamiento: lo escribe el IdP; la consola invita por /v1/invites",
-	"PUT /v1/scim/v2/Users":         "aprovisionamiento: lo escribe el IdP",
+	// User detail and group reads remain candidates for a console surface.
+	// A person's and a group's own reads are the organization's SCIM client's (its identity
+	// provider: Entra, Okta…), which reconciles what it provisioned; no console screen reads them.
+	// The SCIM how-to names each (TestTheSCIMHowToNamesEveryEndpointASCIMClientReads).
+	"GET /v1/scim/v2/Users/{}":      "read by the organization's SCIM client (its identity provider) under RFC 7644; documented in the SCIM how-to",
+	"GET /v1/scim/v2/Groups":        "read by the organization's SCIM client (its identity provider) under RFC 7644; documented in the SCIM how-to",
+	"GET /v1/scim/v2/Schemas":       "SCIM discovery document read by a SCIM client (RFC 7644 section 4)",
+	"GET /v1/scim/v2/ResourceTypes": "SCIM discovery document read by a SCIM client (RFC 7644 section 4)",
+	"POST /v1/scim/v2/Users":        "provisioned by the IdP; the console invites via /v1/invites",
+	"PUT /v1/scim/v2/Users":         "provisioned by the IdP",
 	"PATCH /v1/scim/v2/Users":       "provisioning: written by the IdP; the console removes the member with DELETE /v1/members/{id}",
 	"DELETE /v1/scim/v2/Users":      "deprovisioning: written by the IdP; the console removes the member with DELETE /v1/members/{id}",
-	"POST /v1/scim/v2/Groups":       "aprovisionamiento de grupos: lo escribe el IdP",
-	"PUT /v1/scim/v2/Groups":        "aprovisionamiento de grupos: lo escribe el IdP",
-	"PATCH /v1/scim/v2/Groups":      "aprovisionamiento de grupos: lo escribe el IdP",
-	"DELETE /v1/scim/v2/Groups":     "aprovisionamiento de grupos: lo escribe el IdP",
-	"POST /v1/scim/v2/Events":       "señales SCIM ENTRANTES: las empuja el IdP",
+	"POST /v1/scim/v2/Groups":       "group provisioning by the IdP",
+	"PUT /v1/scim/v2/Groups":        "group provisioning by the IdP",
+	"PATCH /v1/scim/v2/Groups":      "group provisioning by the IdP",
+	"DELETE /v1/scim/v2/Groups":     "group provisioning by the IdP",
+	"POST /v1/scim/v2/Events":       "inbound SCIM events from the IdP",
 
 	// A machine consumes an approval; the operator approves it through the console
 	// (${BASE}/approvals list/create/get/sweep in features/governance/api.ts:102-122).
-	// The bridge consumes the token: cmd/olivares/internal/approvalbridge/approvalbridge.go:648
-	// and :692 were its only two callers in this measurement, identified by file and line.
+	// The bridge consumes the token: cmd/olivares/internal/approvalcore/approvalcore.go:660
+	// and :705 were its only two callers in this measurement, identified by file and line.
 	// Keep the FULL consume route as the key: an approvals prefix also matched cancel,
 	// decisions and sweep, which the console calls. The guard identified all four overlaps.
-	"POST /v1/m/governance/approvals/{}/consume": "el canje lo hace el puente (internal/approvalbridge/approvalbridge.go:692), no un operador",
-	"POST /v1/m/governance/breakglass/consume":   "lo canjea el puente de Business; la consola concede, no consume",
+	"POST /v1/m/governance/approvals/{}/consume": "redeemed by the approval bridge",
+	"POST /v1/m/governance/breakglass/consume":   "redeemed by the Business bridge; the console grants approvals",
+
+	// A workstation's own pull: `olivares claude-policy pull` calls it with the workstation's
+	// own credential (cmd_claudepolicy_pull.go). Community answers it 501.
+	"GET /v1/m/claude-policy/{}/artifact/own": "the workstation distribution agent pulls the signed policy file of its own workstation",
 
 	// FinOps admission: the three steps of one billable effect and the reconciliation JOB.
 	// Whoever reserves settles, with the handle it was answered with: the engine's own
@@ -1046,7 +895,7 @@ var consoleMachineFacing = map[string]string{
 	"POST /v1/m/finops/admission/release":   "returns an unused hold: called by the holder of the handle when the effect did not run",
 	"POST /v1/m/finops/admission/reconcile": "the reconciliation JOB (budget write): the engine's scheduler runs it; the operator reads GET /admission/reconciliation",
 
-	"/v1/auth/federation/": "arranque y retorno de federación: son NAVEGACIONES del navegador, no XHR",
+	"/v1/auth/federation/": "federation start and callback use browser navigation",
 	"/session/preview/": "browser-only passthrough to the session's app: session-preview.tsx loads the " +
 		"URL returned by POST /v1/m/sessions/runs/{}/preview in an iframe or link, not through a typed client",
 	"POST /v1/auth/token": "JWT-bearer OAuth grant: machine client, not the console agent-launch token exchange",
@@ -1057,68 +906,266 @@ var consoleUnresolvedSites = map[string]map[string]int{
 		"/v1/m/catalog/{}-admissions (parameter glued to a literal within one segment)": 1,
 	},
 	"web/src/features/console/api.ts": {
-		// ⛔ AQUÍ HABÍA DOS ENTRADAS Y EL PARSER YA LAS RESUELVE. Eran ternarios cuyas DOS ramas
-		//    son literales, y eso son rutas concretas y no una incógnita: se enumeran en dos. Sus
-		//    rutas salían como «sin superficie de consola» cuando la consola las llama — ceguera
-		//    evitable que además contagiaba el número que todo el mundo lee.
-		//    Lo que NO se enumera y sigue declarándose: una rama que no sea literal, o más de dos
-		//    condicionales en la misma plantilla — 2^n inventaría rutas que nadie escribió.
-		// ⭐ LOS CINCO SITIOS DE `ssoConfigPath` YA NO ESTÁN, y el censo lo exigió: al resolverlos
-		// dio DECLARACIÓN PODRIDA, que es su tercer modo de fallo —una entrada declarada que ya
-		// no aparece— y el que un simple contador nunca habría notado. Eran DIECIOCHO rutas
-		// `/v1/console/sso/*` contadas como «sin superficie» que la consola llama todas.
+		// Two formerly unresolved conditionals have literal branches and can now be enumerated.
+		// Nonliteral branches and templates with more than two conditionals remain unresolved. Resolving
+		// five ssoConfigPath call sites accounted for eighteen SSO routes and made their old declarations
+		// stale.
+	},
+	"web/src/features/console/edition-connections-api.ts": {
+		// A connection's department and subject grants are built by department() and subject()
+		// from the connection's own path (one(name)), which the parser does not follow.
+		"${one(name)}/grants/${encodeURIComponent(workspaceId)} (did not resolve to an absolute path)":  2,
+		"${one(name)}/subjects/${kind}/${encodeURIComponent(id)} (did not resolve to an absolute path)": 2,
 	},
 	"web/src/features/work/api.ts": {
-		// intent.path es un valor de tiempo de ejecución: la intención decide la ruta.
+		// The intent determines its path at runtime.
 		"intent (identifier is not a literal path constant)": 3,
+	},
+	"web/src/features/agentops/attach.ts": {
+		// 74f86058 moved the sessions API behind lib/api/sessions: the run's SSE attach path comes from
+		// runAttachPath there (`${RUNS}/${ref(r)}/attach`), a helper in another file the parser does not fold.
+		// The route both sites reach, GET /v1/m/sessions/runs/{}/attach, is asserted registered by
+		// TestEveryConsoleClientCallHitsARegisteredRoute.
+		"runAttachPath(runRef) (stream helper: path from a CROSS-FILE helper, not resolvable here)":      1,
+		"runAttachPath(opts.runRef) (stream helper: path from a CROSS-FILE helper, not resolvable here)": 1,
 	},
 }
 
-// assertUnresolvedAreDeclared compara lo observado con lo declarado en las DOS direcciones.
-// Sin la segunda, la lista envejecería afirmando límites que ya no existen — que es
-// exactamente lo que un presupuesto hace, y por lo que se cambia.
+// consoleFileWithheld reports whether a console source named in a declaration is absent
+// because this is the exported Community tree. That tree holds no
+// web/src/features/*/edition-views.tsx; the development tree and the licensed build hold
+// them, so there an absent file is a real stale declaration and stays red.
+func consoleFileWithheld(rel string) bool {
+	if held, _ := filepath.Glob(filepath.Join("..", "..", "web", "src", "features", "*", "edition-views.tsx")); len(held) > 0 {
+		return false
+	}
+	_, err := os.Stat(filepath.Join("..", "..", filepath.FromSlash(rel)))
+	return os.IsNotExist(err)
+}
+
+// isConsoleSource says whether the census reads a file of web/src: hand-written TypeScript.
+// Tests describe calls they mock; generated clients are covered by the document-vs-router
+// guards. Neither is a hand-written call site.
+func isConsoleSource(name string) bool {
+	if !strings.HasSuffix(name, ".ts") && !strings.HasSuffix(name, ".tsx") {
+		return false
+	}
+	return !strings.Contains(name, ".test.") && !strings.Contains(name, ".gen.")
+}
+
+// consoleSources lists the files under root the census reads, repository-relative with
+// forward slashes, as the export names them.
+func consoleSources(t *testing.T, root string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() && isConsoleSource(info.Name()) {
+			rel, err := filepath.Rel(filepath.Join("..", ".."), path)
+			if err != nil {
+				return err
+			}
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("list the console sources: %v", err)
+	}
+	return out
+}
+
+// withheldCountLine is the count the exporter's selection step reports for what it drops.
+var withheldCountLine = regexp.MustCompile(`(?m)^edition-export withheld-count=(\d+)$`)
+
+// consoleExportWithheld is the subset of sources the Community export withholds, as the
+// exporter selects it: scripts/check-edition-export.py --filter-paths, the step
+// scripts/export-public.sh runs, reads ci/edition-paths.tsv and ci/edition-export-debt.txt
+// and prints every path it keeps. The exported tree holds neither file and no withheld
+// source (consoleFileWithheld reads that tree the same way): there the set is empty.
+func consoleExportWithheld(t *testing.T, sources []string) map[string]bool {
+	t.Helper()
+	root := filepath.Join("..", "..")
+	if _, err := os.Stat(filepath.Join(root, "ci", "edition-paths.tsv")); os.IsNotExist(err) {
+		if held, _ := filepath.Glob(filepath.Join(root, "web", "src", "features", "*", "edition-views.tsx")); len(held) > 0 {
+			t.Fatal("this tree holds the edition folders but not ci/edition-paths.tsv: the census cannot tell what the export withholds")
+		}
+		return map[string]bool{}
+	}
+	sel := theExportSelection(root)
+	if sel.err != "" {
+		t.Fatal(sel.err)
+	}
+	withheld := map[string]bool{}
+	for _, source := range sources {
+		if !sel.universe[source] {
+			t.Fatalf("%s is outside the export selection this census reads (%s): add its tree to exportSelectionRoots",
+				source, strings.Join(exportSelectionRoots, ", "))
+		}
+		if !sel.kept[source] {
+			withheld[source] = true
+		}
+	}
+	return withheld
+}
+
+// exportSelectionRoots are the trees whose export selection the censuses read: the console sources under web/src
+// and the files of modules/sessions (the own-provider-account placement).
+var exportSelectionRoots = []string{"web/src", "modules/sessions"}
+
+// consoleSelection is the exporter's answer for every path under exportSelectionRoots, asked once per test binary:
+// scripts/check-edition-export.py takes 8-10 s idle and longer under load, and asked once per census it pushed this
+// package past its go test limit on loaded runners. err holds a failure, so every caller still fails on it.
+type exportAnswer struct {
+	universe map[string]bool
+	kept     map[string]bool
+	err      string
+}
+
+var (
+	consoleSelectionOnce sync.Once
+	consoleSelection     exportAnswer
+)
+
+func theExportSelection(root string) exportAnswer {
+	consoleSelectionOnce.Do(func() {
+		sel := &consoleSelection
+		sel.universe, sel.kept = map[string]bool{}, map[string]bool{}
+		var paths []string
+		for _, tree := range exportSelectionRoots {
+			err := filepath.Walk(filepath.Join(root, filepath.FromSlash(tree)), func(path string, info os.FileInfo, err error) error {
+				if err != nil || info.IsDir() || (tree == "web/src" && !isConsoleSource(info.Name())) {
+					return err
+				}
+				rel, err := filepath.Rel(root, path)
+				if err == nil {
+					paths = append(paths, filepath.ToSlash(rel))
+				}
+				return err
+			})
+			if err != nil {
+				sel.err = fmt.Sprintf("list the sources of %s: %v", tree, err)
+				return
+			}
+		}
+		python, err := exec.LookPath("python3")
+		if err != nil {
+			sel.err = "python3 is needed to read the export's selection of console sources (scripts/check-edition-export.py)"
+			return
+		}
+		cmd := exec.Command(python, "-I", filepath.Join("scripts", "check-edition-export.py"), "--filter-paths")
+		cmd.Dir = root
+		cmd.Stdin = strings.NewReader(strings.Join(paths, "\n") + "\n")
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			sel.err = fmt.Sprintf("the export's selection of console sources failed: %v\n%s", err, stderr.String())
+			return
+		}
+		for _, path := range paths {
+			sel.universe[path] = true
+		}
+		for _, line := range strings.Split(stdout.String(), "\n") {
+			if line != "" {
+				sel.kept[line] = true
+			}
+		}
+		// The exporter counts what it drops; a different count is a misread of its answer.
+		m := withheldCountLine.FindStringSubmatch(stderr.String())
+		if m == nil {
+			sel.err = "the export's selection reported no withheld count:\n" + stderr.String()
+			return
+		}
+		dropped := 0
+		for path := range sel.universe {
+			if !sel.kept[path] {
+				dropped++
+			}
+		}
+		if n, _ := strconv.Atoi(m[1]); n != dropped {
+			sel.err = fmt.Sprintf("the export withholds %d source(s); this census read %d", n, dropped)
+		}
+	})
+	return consoleSelection
+}
+
+// assertWithheldSkipIsNotVacuous holds the Community skip of the client-call census to the
+// export: in a tree that holds the edition folders it skips sources, every one of them a
+// source the export withholds, and among them the clients of two withheld modules, the
+// sandbox and the inventory, whose calls it would otherwise report. Where nothing is
+// withheld (the licensed build, the exported tree) it skips nothing.
+func assertWithheldSkipIsNotVacuous(t *testing.T, withheld, skipped map[string]bool) {
+	t.Helper()
+	for file := range skipped {
+		if !withheld[file] {
+			t.Errorf("the census skipped %s, which the export does not withhold", file)
+		}
+	}
+	held, _ := filepath.Glob(filepath.Join("..", "..", "web", "src", "features", "*", "edition-views.tsx"))
+	if len(withheld) == 0 {
+		if len(skipped) != 0 {
+			t.Errorf("the census skipped %d source(s) where the export withholds none", len(skipped))
+		}
+		if !carriesWithheldModules() && len(held) > 0 {
+			t.Error("a Community build of a tree that holds the edition folders read no withheld console source")
+		}
+		return
+	}
+	for _, sample := range []string{"web/src/features/sandbox/api.ts", "web/src/features/inventory/api.ts"} {
+		if !withheld[sample] {
+			t.Errorf("%s is not among the console sources the export withholds", sample)
+		} else if !skipped[sample] {
+			t.Errorf("%s is withheld, yet the census skipped none of its calls: the skip no longer reaches it", sample)
+		}
+	}
+	t.Logf("%d console source(s) the Community export withholds; the calls of %d of them were not checked against the Community routes", len(withheld), len(skipped))
+}
+
+// assertUnresolvedAreDeclared checks observations against declarations in both directions so the
+// inventory also catches obsolete entries.
 func assertUnresolvedAreDeclared(t *testing.T, unresolved []clientCall) {
 	t.Helper()
 
-	observado := map[string]map[string]int{}
+	observed := map[string]map[string]int{}
 	for _, u := range unresolved {
 		f := filepath.ToSlash(u.file)
 		if i := strings.Index(f, "web/src/"); i >= 0 {
 			f = f[i:]
 		}
-		if observado[f] == nil {
-			observado[f] = map[string]int{}
+		if observed[f] == nil {
+			observed[f] = map[string]int{}
 		}
-		observado[f][u.path]++
+		observed[f][u.path]++
 	}
 
-	for f, formas := range observado {
-		for forma, n := range formas {
-			esperado, ok := consoleUnresolvedSites[f][forma]
+	for f, shapes := range observed {
+		for shape, n := range shapes {
+			expectedCount, ok := consoleUnresolvedSites[f][shape]
 			if !ok {
-				t.Errorf("FORMA NUEVA sin declarar en %s: %q (%d sitio(s)).\n"+
-					"Es el caso que este control existe para ver: una clase de ruta que el parser "+
-					"no sabe plegar y que nadie ha mirado. Decláralo en consoleUnresolvedSites con "+
-					"su motivo, o enseña al parser a resolverlo — pero no lo dejes contarse solo.",
-					f, forma, n)
+				t.Errorf("undeclared call shape in %s: %q (%d site(s)). Resolve it or add the shape and reason to consoleUnresolvedSites.",
+					f, shape, n)
 				continue
 			}
-			if n != esperado {
-				t.Errorf("%s: la forma %q aparece %d vez/veces, declaradas %d.\n"+
-					"No es una forma nueva, es la MISMA creciendo (o encogiendo). Si crece por un "+
-					"motivo, decláralo aquí; si encoge, baja el número: una declaración que sobra "+
-					"afirma un límite que ya no existe.",
-					f, forma, n, esperado)
+			if n != expectedCount {
+				t.Errorf("%s: shape %q occurs %d time(s), inventory declares %d. Update the count after checking each site.",
+					f, shape, n, expectedCount)
 			}
 		}
 	}
 
-	for f, formas := range consoleUnresolvedSites {
-		for forma, esperado := range formas {
-			if observado[f][forma] == 0 {
-				t.Errorf("DECLARACIÓN PODRIDA en %s: %q se declara con %d sitio(s) y ya no aparece "+
-					"ninguno. Quítala. Una lista que sólo se puede ampliar es un presupuesto con "+
-					"otro nombre.", f, forma, esperado)
+	for f, shapes := range consoleUnresolvedSites {
+		if consoleFileWithheld(f) {
+			// The Community export withholds the paid console folders: a
+			// declaration about a file this tree does not hold has nothing to go stale
+			// against. A tree that holds the edition folders is held to every declaration,
+			// and a declared file that still exists is held to its shapes in every tree.
+			continue
+		}
+		for shape, expectedCount := range shapes {
+			if observed[f][shape] == 0 {
+				t.Errorf("stale declaration in %s: %q has %d declared site(s) but no longer occurs. Remove the entry.", f, shape, expectedCount)
 			}
 		}
 	}
@@ -1127,23 +1174,34 @@ func assertUnresolvedAreDeclared(t *testing.T, unresolved []clientCall) {
 var boundRouteSnapshot struct {
 	sync.Once
 	routes map[string]bool
+	// standIns are the namespaces an edition stand-in holds (api.EditionStandIn): this build
+	// serves only the few routes the stand-in registers, the licensed build all of them.
+	standIns map[string]bool
 }
 
 // The checks share one immutable production snapshot: boot runs once per process.
 // Each caller receives its own map so one check cannot change another's surface.
 func walkEveryRoute(t *testing.T) map[string]bool {
 	t.Helper()
-	boundRouteSnapshot.Do(func() { boundRouteSnapshot.routes = walkBoundRoutes(t) })
+	boundRouteSnapshot.Do(func() { boundRouteSnapshot.routes, boundRouteSnapshot.standIns = walkBoundRoutes(t) })
 	if len(boundRouteSnapshot.routes) == 0 {
 		t.Fatal("the router walk found no routes at all; this test would pass vacuously")
 	}
 	return maps.Clone(boundRouteSnapshot.routes)
 }
 
+// editionStandInNamespaces are the namespaces the bound production composition holds with an
+// edition stand-in, from the same snapshot as walkEveryRoute.
+func editionStandInNamespaces(t *testing.T) map[string]bool {
+	t.Helper()
+	walkEveryRoute(t)
+	return maps.Clone(boundRouteSnapshot.standIns)
+}
+
 // walkBoundRoutes walks the bound production composition, including edition HTTP
 // wrappers. Descriptive module factories have not received their live ports yet.
 // No ingest source is started and the engine's owned resources close with the test.
-func walkBoundRoutes(t *testing.T) map[string]bool {
+func walkBoundRoutes(t *testing.T) (map[string]bool, map[string]bool) {
 	t.Helper()
 	// The deadline only guards this census's own boot. One minute was a healthy
 	// runner's budget, not a product contract: on the 2026-10-27 scheduled
@@ -1177,7 +1235,13 @@ func walkBoundRoutes(t *testing.T) map[string]bool {
 	if len(routed) == 0 {
 		t.Fatal("the router walk found no routes at all; this test would pass vacuously")
 	}
-	return routed
+	standIns := map[string]bool{}
+	for _, m := range eng.editionModules {
+		if standIn, ok := m.(api.EditionStandIn); ok && standIn.IsEditionStandIn() {
+			standIns[m.APINamespace()] = true
+		}
+	}
+	return routed, standIns
 }
 
 // normalisePath reduces a path to its SHAPE: every parameter — chi's {id}, OpenAPI's
@@ -1211,24 +1275,20 @@ func normalisePath(p string) string {
 // parseConsoleClientCalls reads the hand-written typed clients and returns the concrete
 // (method, path-shape) pairs they call, plus the sites it could not resolve.
 func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unresolved []clientCall, rawFetches []clientCall) {
-	// ⛔ LISTA, NO CONTADOR — la misma lección que `consoleUnresolvedSites` en este mismo fichero.
-	//    Un número dice cuántas llamadas no se comprueban y no dice CUÁLES, así que nadie puede ir
-	//    a mirarlas ni notar que cambian de sitio.
-	var fetchNoComprobadas []string
-	enComentarios := 0
+	// Identify every unchecked call by location so a moved or newly unresolved call is visible.
+	var uncheckedFetches []string
+	commentCalls := 0
 	defer func() {
-		if len(fetchNoComprobadas) == 0 {
+		if len(uncheckedFetches) == 0 {
 			return
 		}
-		if enComentarios > 0 {
-			// Se DICE, no se calla: un parser que descarta en silencio es la misma clase de
-			// ceguera que contar prosa como llamada, sólo que del otro lado.
-			t.Logf("%d coincidencia(s) con forma de llamada IGNORADAS por estar en un comentario "+
-				"(JSDoc que explica la API, no código que la llama)", enComentarios)
+		if commentCalls > 0 {
+			// Report discarded comment examples separately from executable calls.
+			t.Logf("%d call-like match(es) ignored in comments describing the API", commentCalls)
 		}
-		sort.Strings(fetchNoComprobadas)
-		t.Logf("%d llamada(s) con `fetch` NO comprobadas, con nombre:", len(fetchNoComprobadas))
-		for _, x := range fetchNoComprobadas {
+		sort.Strings(uncheckedFetches)
+		t.Logf("%d unchecked fetch call(s), by location:", len(uncheckedFetches))
+		for _, x := range uncheckedFetches {
 			t.Logf("  %s", x)
 		}
 	}()
@@ -1240,13 +1300,7 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 		if info.IsDir() {
 			return nil
 		}
-		name := info.Name()
-		if !strings.HasSuffix(name, ".ts") && !strings.HasSuffix(name, ".tsx") {
-			return nil
-		}
-		// Tests describe calls they mock; generated clients are covered by the
-		// document-vs-router guards. Neither is a hand-written call site.
-		if strings.Contains(name, ".test.") || strings.Contains(name, ".gen.") {
+		if !isConsoleSource(info.Name()) {
 			return nil
 		}
 		src, err := os.ReadFile(path)
@@ -1260,43 +1314,37 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 		}
 		text = directAPIFetchesAsHTTP(text)
 		consts := consolePathConsts(text)
-		// Mapas de rutas hermanas (`const M: Record<K, string> = {…}`), resueltos DESPUÉS de las
-		// constantes porque sus valores interpolan alguna (`${BASE}/…`).
-		pathMaps := mapaDeRutas(text, consts)
-		// Envoltorios de transporte: se reescribe su INVOCACIÓN como el `http.<verbo>` que de
-		// verdad hace, para que el resto de la maquinaria —plantillas, constantes, pathFns,
-		// ternarios literales y la cola de normalización— resuelva sus llamantes sin duplicar
-		// nada. La DEFINICIÓN se protege antes: reescribirla la convertiría en
-		// `function http.post(` y volvería a producir el irresoluble que esto viene a quitar.
+		// Resolve sibling route maps after the constants their entries can interpolate.
+		pathMaps := resolveRouteMaps(text, consts)
+		// Rewrite each wrapper invocation as its underlying HTTP method. The parser can then resolve
+		// templates, constants, path helpers and literal branches normally. Protect the definition before
+		// rewriting its callers.
 		for _, m := range transportFnRe.FindAllStringSubmatch(text, -1) {
-			nombre, param, cuerpo := m[1], m[2], m[3]
-			verbo, ok := transporteVerbo(cuerpo, param)
+			name, param, body := m[1], m[2], m[3]
+			verb, ok := wrapperMethod(body, param)
 			if !ok {
 				continue
 			}
-			// ⛔ LA MARCA NO PUEDE CONTENER EL NOMBRE, y la primera versión sí lo llevaba: el
-			// regex de llamada casaba DENTRO de la marca y reescribía la definición igual,
-			// añadiendo un irresoluble nuevo en vez de quitarlo (compliance pasó de 3 a 4).
-			// The forwarding call is represented by its callers, not by its path parameter.
-			if verbo != "fetch" {
-				forward := regexp.MustCompile(`\bhttp\.` + verbo + `(?:WithMeta|Raw)?\s*(?:<[^(]*?>)?\s*\(\s*` + regexp.QuoteMeta(param) + `\s*[,)]`)
+			// The marker must omit the function name or the call matcher can rewrite the definition inside
+			// the marker. The forwarding call is represented by its callers.
+			if verb != "fetch" {
+				forward := regexp.MustCompile(`\bhttp\.` + verb + `(?:WithMeta|Raw)?\s*(?:<[^(]*?>)?\s*\(\s*` + regexp.QuoteMeta(param) + `\s*[,)]`)
 				definition := forward.ReplaceAllStringFunc(m[0], func(call string) string {
 					return strings.Replace(call, "http.", "transport.", 1)
 				})
 				text = strings.Replace(text, m[0], definition, 1)
 			}
-			marca := "\x00TRANSPORTE\x00"
-			text = strings.ReplaceAll(text, "function "+nombre, marca)
-			llamada := regexp.MustCompile(`(^|[^.\w$])` + regexp.QuoteMeta(nombre) + `\s*(?:<[^(]*?>)?\s*\(`)
-			destino := "http." + verbo + "("
-			if verbo == "fetch" {
-				destino = "fetch("
+			marker := "\x00TRANSPORTE\x00"
+			text = strings.ReplaceAll(text, "function "+name, marker)
+			wrapperCall := regexp.MustCompile(`(^|[^.\w$])` + regexp.QuoteMeta(name) + `\s*(?:<[^(]*?>)?\s*\(`)
+			replacement := "http." + verb + "("
+			if verb == "fetch" {
+				replacement = "fetch("
 			}
-			text = llamada.ReplaceAllString(text, "${1}"+destino)
-			text = strings.ReplaceAll(text, marca, "function "+nombre)
+			text = wrapperCall.ReplaceAllString(text, "${1}"+replacement)
+			text = strings.ReplaceAll(text, marker, "function "+name)
 		}
-		// Helpers cuyo cuerpo da un CONJUNTO de rutas (consts + ternarios). Se registran aparte
-		// de `pathFns` para que un helper de una sola ruta siga resolviéndose como siempre.
+		// Keep helpers that return sets of paths separate from single-path helpers.
 		type helperMulti struct {
 			params []string
 			set    []string
@@ -1319,57 +1367,50 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 			}
 			pathFnsMulti[m[1]] = helperMulti{params: params, set: set}
 		}
-		// ⛔ LOS ARGUMENTOS ACOTAN LAS RAMAS, y omitirlo produjo rutas INVENTADAS: con
-		// `${ssoConfigPath(scope)}/idps` emití las cuatro salidas del helper, incluidas las que
-		// dependen de `alias`, y salió `/v1/console/sso/idps/{}/idps`. Lo cazó el test hermano
-		// —«la consola llama a una ruta que el motor no registra»— en la primera corrida, que es
-		// justo por lo que esa red existe: sobre-emitir no puede pasar callado.
-		ramasDe := func(h helperMulti, args string) []string {
+		// The supplied arguments constrain the branches. Emitting alias-dependent paths from a call that
+		// passes only scope once invented an unregistered /v1/console/sso/idps/{}/idps route.
+		branchesFor := func(h helperMulti, args string) []string {
 			n := 0
 			if strings.TrimSpace(args) != "" {
 				n = len(strings.Split(args, ","))
 			}
 			var out []string
 			for _, r := range h.set {
-				posible := true
+				possible := true
 				for i := n; i < len(h.params); i++ {
 					if strings.Contains(r, h.params[i]) {
-						posible = false // depende de un parámetro que esta llamada no pasa
+						possible = false // depends on a parameter the call omits
 						break
 					}
 				}
-				if posible {
+				if possible {
 					out = append(out, r)
 				}
 			}
 			return out
 		}
-		// Fábrica de intents: cada `path = …` se reescribe como la llamada `http.<verbo>(…)` que
-		// ese caso produce, con el verbo del propio caso (o el `let method` por defecto). De atrás
-		// hacia delante, para que los desplazamientos sigan valiendo mientras se sustituye.
+		// Rewrite each intent assignment as a call with its case's method or the default method. Work
+		// backward to preserve the remaining offsets.
 		if d := intentDefaultRe.FindStringSubmatchIndex(text); d != nil {
-			porDefecto := text[d[2]:d[3]]
-			asignaciones := intentPathRe.FindAllStringSubmatchIndex(text, -1)
-			verbos := intentMethodRe.FindAllStringSubmatchIndex(text, -1)
-			for i := len(asignaciones) - 1; i >= 0; i-- {
-				verbo := porDefecto
-				sigue := len(text)
-				if i+1 < len(asignaciones) {
-					sigue = asignaciones[i+1][0]
+			defaultMethod := text[d[2]:d[3]]
+			assignments := intentPathRe.FindAllStringSubmatchIndex(text, -1)
+			methods := intentMethodRe.FindAllStringSubmatchIndex(text, -1)
+			for i := len(assignments) - 1; i >= 0; i-- {
+				verb := defaultMethod
+				nextAssignment := len(text)
+				if i+1 < len(assignments) {
+					nextAssignment = assignments[i+1][0]
 				}
-				for _, v := range verbos {
-					if v[0] > asignaciones[i][1] && v[0] < sigue {
-						verbo = text[v[2]:v[3]]
+				for _, v := range methods {
+					if v[0] > assignments[i][1] && v[0] < nextAssignment {
+						verb = text[v[2]:v[3]]
 					}
 				}
-				// ⛔ LA INTERPOLACIÓN CON LLAMADA SE NORMALIZA AQUÍ, y no después: contiene
-				// comillas (`${id(args.itemId ?? '')}`) y la captura del argumento del regex de
-				// llamada se corta en ellas — la ruta salía TRUNCADA como
-				// `/v1/m/sessions/work-items/${}`, perdiendo `/lease/acquire`, y se declaraba
-				// «parámetro pegado». Un `${CONST}` a secas se deja intacto para que la
-				// resolución de constantes siga funcionando.
-				expr := interpConLlamadaRe.ReplaceAllString(text[asignaciones[i][2]:asignaciones[i][3]], "{}")
-				text = text[:asignaciones[i][0]] + "http." + strings.ToLower(verbo) + "(" + expr + ")" + text[asignaciones[i][1]:]
+				// Normalize interpolated function calls before matching arguments. Quotes inside a nullish
+				// default can truncate the match and drop the rest of the path, such as /lease/acquire. Keep
+				// simple constant interpolations for the constant resolver.
+				expr := interpolatedCallRe.ReplaceAllString(text[assignments[i][2]:assignments[i][3]], "{}")
+				text = text[:assignments[i][0]] + "http." + strings.ToLower(verb) + "(" + expr + ")" + text[assignments[i][1]:]
 			}
 		}
 		pathFns := map[string]string{}
@@ -1400,11 +1441,11 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 			})
 		}
 		rel, _ := filepath.Rel(filepath.Join("..", ".."), path)
-		// Las llamadas con `fetch` crudo, con la MISMA resolución de constantes y ayudantes que las
-		// tipadas — lo único que cambia es que no se les atribuye verbo.
+		// Resolve raw fetch paths with the same constants and helpers as typed calls, without assigning
+		// an HTTP method.
 		for _, loc := range consoleStreamRe.FindAllStringSubmatchIndex(text, -1) {
-			if enComentario(text, loc[0]) {
-				enComentarios++
+			if inComment(text, loc[0]) {
+				commentCalls++
 				continue
 			}
 			raw := text[loc[2]:loc[3]]
@@ -1420,21 +1461,9 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 				}
 				p = value
 			}
-			// ⛔ LAS INTERPOLACIONES SE COLAPSAN ANTES DE CORTAR POR `?`, Y NO ES ORDEN ARBITRARIO.
-			// Cortando primero, un `?` que vive DENTRO de una interpolacion —un ternario, o el `??`
-			// de `${encodeURIComponent(ref ?? '')}`— trunca la ruta por la mitad y deja un `${` sin
-			// cerrar. `interpRe` ya no casa (le falta el `}`) y `normalisePath` escribe el `$`
-			// literal y se traga todo lo que sigue, INCLUIDO EL SEGMENTO FINAL.
-			//
-			// Medido el 2026-08-22 sobre `web/src/features/voice/session-surface.tsx:139`, que
-			// llama a `/v1/m/voice/sessions/${…}/stream`: salia como
-			// `/v1/m/voice/sessions/${}` —sin `/stream`— y el test acusaba al motor de no
-			// registrar una ruta que registra en `modules/voice/api.go:27`. Un rojo cronico en
-			// `main` que decia «el operador ve un 404» cuando no lo ve.
-			//
-			// Este fichero YA documenta el mismo defecto para la rama de `fetch` crudo (la nota de
-			// `trailingInterpRe`, mas abajo) y lo arreglo alli. La rama de `stream` se quedo
-			// cortando en crudo.
+			// Collapse interpolations before splitting off the query. A question mark in a ternary or a
+			// nullish default belongs to the interpolation. Splitting there would leave an unmatched opening
+			// brace and a literal dollar sign in the route.
 			p = interpRe.ReplaceAllString(p, "{}")
 			p = strings.SplitN(p, "?", 2)[0]
 			if !strings.HasPrefix(p, "/v1/") {
@@ -1448,8 +1477,8 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 			})
 		}
 		for _, loc := range consoleStreamOpaqueRe.FindAllStringSubmatchIndex(text, -1) {
-			if enComentario(text, loc[0]) {
-				enComentarios++
+			if inComment(text, loc[0]) {
+				commentCalls++
 				continue
 			}
 			expr := text[loc[2]:loc[3]]
@@ -1475,8 +1504,8 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 			})
 		}
 		for _, loc := range consoleFetchRe.FindAllStringSubmatchIndex(text, -1) {
-			if enComentario(text, loc[0]) {
-				enComentarios++
+			if inComment(text, loc[0]) {
+				commentCalls++
 				continue
 			}
 			raw := text[loc[2]:loc[3]]
@@ -1495,61 +1524,30 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 			}
 			p = strings.SplitN(p, "?", 2)[0]
 			if !strings.HasPrefix(p, "/v1/") {
-				// Rutas relativas, URLs completas a otro host y plantillas que quedan sin
-				// resolver no son afirmaciones sobre NUESTRO registro de rutas.
-				//
-				// ⛔ PERO SE CUENTAN, y esto es lo que separa este `continue` de un punto ciego.
-				//    Medido por mutación: `fetch(`${BASE}/export${qs ? `?${qs}` : ''}`)` lleva
-				//    backticks ANIDADOS y el regex de arriba corta en el primero, así que captura
-				//    un fragmento desbalanceado que nunca empieza por `/v1/`. Con un typo plantado
-				//    ahí a propósito el test seguía VERDE. La familia sigue sin comprobarse —un
-				//    parser de plantillas anidadas dentro de un regex es peor remedio— pero deja de
-				//    ser invisible: sale en el informe con su número.
+				// Track relative URLs, external URLs and unresolved templates separately. A raw fetch with a
+				// nested template literal can end the match early, so discarded paths must remain visible in the
+				// report.
 				if strings.Contains(raw, "${") {
-					fetchNoComprobadas = append(fetchNoComprobadas,
+					uncheckedFetches = append(uncheckedFetches,
 						"(no empieza por /v1/) "+rel+":"+strconv.Itoa(1+strings.Count(text[:loc[0]], "\n")))
 				}
 				continue
 			}
-			// MISMA normalización que las tipadas, y no una propia: `${encodeURIComponent(id)}`
-			// tiene que acabar en `{}` como lo deja el recorrido del router. Sin el paso de
-			// `interpRe` quedaba `${}` —con el dólar— y ONCE rutas correctas salían como
-			// inexistentes. Un guardián nuevo que grita por lo correcto dura una semana.
-			//
-			// ⛔ Y ANTES DE ESO SE QUITA UN `${…}` FINAL, que es la forma de la CADENA DE CONSULTA
-			//    en un `fetch` crudo: `fetch(`${BASE}/export${qs ? `?${qs}` : ''}`)`. El `?` vive
-			//    DENTRO de la interpolación, así que el `SplitN(p,"?")` de arriba no lo ve y el
-			//    sufijo acaba pegado al último segmento (`export{}`).
-			//
-			//    Medido por mutación, y por eso está escrito: la primera versión trataba eso como
-			//    «parámetro pegado» y hacía `continue` — con un typo plantado a propósito
-			//    (`/export` → `/exportt`) el test **SEGUÍA VERDE**. Un guardián nuevo que descarta
-			//    en silencio justo la familia que venía a cubrir no cubre nada.
+			// Use the same normalization as typed calls. Interpolated IDs become route parameters. Strip a
+			// final interpolation attached to the segment as a query suffix, preserving a parameter preceded
+			// by a slash.
 			p = trailingInterpRe.ReplaceAllString(p, "$1")
 			shaped := normalisePath(interpRe.ReplaceAllString(p, "{}"))
-			// Un parámetro PEGADO a texto literal dentro de un segmento es un enum que el router
-			// escribe entero: `{}` no casaría. NO se descarta en silencio — se cuenta, para que el
-			// número de comprobadas no incluya lo que no se pudo comprobar.
+			// A parameter attached to a literal within one segment can represent an enumerated route. Record
+			// the unresolved call explicitly.
 			if gluedParamSegment(shaped) {
-				// ⚠ AQUÍ CAEN TAMBIÉN LAS PLANTILLAS CON BACKTICKS ANIDADOS, y por eso esta rama
-				//    NO es una tecnicidad. `fetch(`${BASE}/export${qs ? `?${qs}` : ''}`)` se lee a
-				//    medias —el regex corta en el backtick interno— y el fragmento queda pegado al
-				//    último segmento. Medido por mutación: un typo plantado en esa ruta
-				//    (`/export` → `/exportt`) NO se caza. La familia de exportaciones con cadena
-				//    de consulta anidada sigue sin cubrir, y sale nombrada abajo en vez de
-				//    desaparecer en un contador.
-				fetchNoComprobadas = append(fetchNoComprobadas,
+				// Nested template literals also reach this branch when their inner backtick truncates an export
+				// path. An injected typo in such a path would escape the resolved-route check.
+				uncheckedFetches = append(uncheckedFetches,
 					shaped+"   "+rel+":"+strconv.Itoa(1+strings.Count(text[:loc[0]], "\n")))
-				// ⛔ PERO LA RUTA SE CUENTA COMO ALCANZADA, y esto es doble contabilidad del mismo
-				// punto ciego si no se hace: `/v1/m/knowledge/memory/export${}` no se puede
-				// VERIFICAR —el sufijo es una cadena de consulta dentro de la interpolación— pero
-				// la consola SÍ llama a esa ruta, y dejarla en el cubo de «sin superficie» dice
-				// que falta una pantalla que existe. Es el mismo defecto con el que empecé el día,
-				// reaparecido en la otra lista: una pata declara «no pude leer esto» y la otra
-				// convierte esa ceguera en «falta producto».
-				//
-				// Se recorta SÓLO el `${}` FINAL, que es la forma medida; cualquier otra queda
-				// como estaba. Y sigue saliendo nombrada arriba: alcanzada NO es verificada.
+				// Record the reachable export path separately. A query suffix can prevent exact verification even
+				// when the console demonstrably calls the base route. Keeping the two counts distinct avoids
+				// reporting a missing screen for that download.
 				if base := strings.TrimSuffix(shaped, "${}"); base != shaped && strings.HasPrefix(base, "/v1/") {
 					rawFetches = append(rawFetches, clientCall{
 						method: "", path: normalisePath(base), file: rel,
@@ -1566,21 +1564,17 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 			})
 		}
 		for _, loc := range consoleAPIRe.FindAllStringSubmatchIndex(text, -1) {
-			if enComentario(text, loc[0]) {
-				enComentarios++
+			if inComment(text, loc[0]) {
+				commentCalls++
 				continue
 			}
 			method := strings.ToUpper(text[loc[2]:loc[3]])
 			raw := text[loc[4]:loc[5]]
 			line := 1 + strings.Count(text[:loc[0]], "\n")
 			c := clientCall{method: method, file: rel, line: line}
-			// ⛔ LA COLA DE NORMALIZACIÓN VA EN UN CIERRE Y SE APLICA IGUAL A TODAS LAS RAMAS.
-			//    La primera versión enumeraba el ternario y hacía `continue`, saltándose esta
-			//    cola entera: las ramas salían con la query pegada (`?acknowledge=true`) y con
-			//    `${encodeURIComponent(id)}` sin normalizar a `{}`. El propio test lo cazó al
-			//    instante, acusando al motor de no registrar rutas que sí registra. Duplicar la
-			//    cola habría sido peor: dos copias del mismo predicado divergen.
-			emitir := func(p string, c clientCall) {
+			// Apply the normalization tail to every branch. An early return after expanding a conditional
+			// once left query strings and encoded ID expressions on the emitted paths.
+			emitCall := func(p string, c clientCall) {
 				// A QUERY STRING is not part of the route.
 				if i := strings.IndexByte(p, '?'); i >= 0 {
 					p = p[:i]
@@ -1621,31 +1615,26 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 					v, ok = pathFns[raw]
 				}
 				if !ok {
-					// Un helper de CONJUNTO: cada ruta posible es una llamada, y todas pasan por
-					// la misma cola de normalización. El test hermano las comprueba una a una
-					// contra el registro del router, así que sobre-emitir no puede pasar callado.
-					// El regex de llamada no captura los argumentos de esta forma, así que se
-					// asume que los pasa TODOS: es lo más permisivo, y si alguna llamada pasa
-					// menos, la ruta de más la caza el test hermano en voz alta.
-					if h, hay := pathFnsMulti[raw]; hay {
+					// Emit each possible helper result through the common normalization path. The matcher does not
+					// capture these arguments, so consider all parameters available. The registered-route test
+					// validates each emitted call.
+					if h, exists := pathFnsMulti[raw]; exists {
 						for _, r := range h.set {
-							emitir(r, c)
+							emitCall(r, c)
 						}
 						continue
 					}
 				}
 				if !ok {
-					// `M[kind]` — un índice sobre un mapa de rutas hermanas. La clave es un valor
-					// de tiempo de ejecución, así que se emiten TODAS: es lo más permisivo, y el
-					// test hermano comprueba cada una contra el registro, de modo que una ruta de
-					// más sale roja en vez de callada.
+					// A runtime key can select any path in this map. Emit every sibling path so the router test
+					// checks each one.
 					base := raw
 					if i := strings.IndexByte(base, '['); i > 0 {
 						base = base[:i]
 					}
-					if set, hay := pathMaps[base]; hay {
+					if set, exists := pathMaps[base]; exists {
 						for _, r := range set {
-							emitir(r, c)
+							emitCall(r, c)
 						}
 						continue
 					}
@@ -1657,19 +1646,18 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 				}
 				p = v
 			}
-			// `${helper(args)}/idps`: se sustituye la invocación por CADA ruta del conjunto y se
-			// emite una llamada por rama, con el resto de la plantilla intacto.
+			// Substitute each possible helper result and preserve the remainder of the template for that
+			// branch.
 			if m := callFnRe.FindStringSubmatch(p); m != nil {
-				if h, hay := pathFnsMulti[m[1]]; hay {
-					for _, r := range ramasDe(h, m[2]) {
-						emitir(strings.Replace(p, m[0], r, 1), c)
+				if h, exists := pathFnsMulti[m[1]]; exists {
+					for _, r := range branchesFor(h, m[2]) {
+						emitCall(strings.Replace(p, m[0], r, 1), c)
 					}
 					continue
 				}
 			}
-			// ⛔ VA ANTES de la guarda de ruta absoluta, y ahí estaba el fallo de la primera
-			// versión: `${ssoConfigPath(scope)}/idps` no empieza por `/`, así que la guarda lo
-			// declaraba irresoluble y mi enganche, puesto después, no llegaba a ejecutarse nunca.
+			// Expand the helper before requiring an absolute path. At this point the unexpanded template can
+			// begin with the helper expression.
 			if !strings.HasPrefix(p, "/") {
 				c.path = p + " (did not resolve to an absolute path)"
 				unresolved = append(unresolved, c)
@@ -1682,12 +1670,11 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 			// we report instead of crying wolf. This is checked BEFORE the query strip
 			// below, because the `?` of a ternary is not the `?` of a query string and
 			// stripping at it truncates the path mid-expression.
-			if esCondicionalInterp(p) {
-				// Si TODAS las ramas son literales, son rutas concretas y se enumeran: la
-				// consola las llama, y contarlas como no descubiertas es ceguera evitable.
-				if ramas := expandLiteralTernaries(p); ramas != nil {
-					for _, r := range ramas {
-						emitir(r, c)
+			if hasConditionalInterpolation(p) {
+				// Enumerate both literal branches so their routes count as covered.
+				if branches := expandLiteralTernaries(p); branches != nil {
+					for _, r := range branches {
+						emitCall(r, c)
 					}
 					continue
 				}
@@ -1695,7 +1682,7 @@ func parseConsoleClientCalls(t *testing.T, root string) (calls []clientCall, unr
 				unresolved = append(unresolved, c)
 				continue
 			}
-			emitir(p, c)
+			emitCall(p, c)
 		}
 		return nil
 	})
@@ -1730,75 +1717,43 @@ func loadConsoleSeams(t *testing.T) []consoleSeam {
 	return doc.Seams
 }
 
-// TestEveryEngineRouteHasAConsoleSurface es la dirección INVERSA, y es la que faltaba.
-//
-// ⛔ POR QUÉ NO BASTA CON LA DIRECTA NI CON EL VOLCADO. `TestEveryConsoleClientCallHitsARegisteredRoute`
-//
-//	pregunta «¿toda llamada de la consola llega a una ruta?» — una consola que no llamara a NADA la
-//	aprueba perfectamente. Y `logConsoleCoverageByNamespace` publica el reparto, pero es un LOGGER
-//	PURO: barrido de su cuerpo entero buscando `t.Errorf|t.Error|t.Fatal` ⇒ CERO. No puede fallar
-//	nunca, así que una ruta nueva que aterrice sin superficie de consola no rompe nada y nadie se
-//	entera.
-//
-//	Rescatado de `feature-el-contador-que-pasa-a-ser-lista` el 2026-08-19. Esa rama estaba a
-//	905 commits de `main` y un triaje la dio por SUPERADA; su refutador demostró que la supersesión
-//	era PARCIAL —main publicó la lista y no la gateó— y que retirarla perdía el único gate del
-//	árbol en esta dirección. No se mergeó la rama, que habría regresado `main`: se porta el delta
-//	vivo sobre el `main` de hoy, con la firma actual de `parseConsoleClientCalls`, que ahora
-//	devuelve TRES valores y no dos.
-//
-// Es un TRINQUETE, no un umbral: el conjunto sin cubrir sólo puede ENCOGER. Exigir cero hoy sería un
-// gate que nadie puede satisfacer, y un gate que nadie puede satisfacer es un gate que alguien
-// apaga — que es como este repositorio perdió cobertura antes.
+// TestEveryEngineRouteHasAConsoleSurface checks coverage from the router toward the console. The
+// forward check can pass when the console calls nothing. The namespace report lists routes but
+// cannot fail on a regression. Hold the number of uncalled routes to a measured ceiling and
+// identify the routes behind each change.
 func TestEveryEngineRouteHasAConsoleSurface(t *testing.T) {
 	deferredSurfaces := withEditionConsoleSurfaces(maps.Clone(consoleDeferredOperatorSurface))
 	routed := walkEveryRoute(t)
-	// ⛔ `rawFetches` SE DESCARTABA CON UN `_`, y ese carácter escondía una clase entera: una
-	// llamada con `fetch` crudo NO entraba en `calls`, así que toda ruta que la consola sólo
-	// alcanza por ahí —las exportaciones y los flujos— se contaba como «sin superficie». El test
-	// hermano SÍ las comprobaba contra el router; este las ignoraba. La misma medida, dos
-	// respuestas, por una variable tirada.
+	// Include raw fetch callers. An earlier count discarded them, reporting exports and streams as
+	// uncovered even though the forward check verified them against the router.
 	calls, unresolved, rawFetches := parseConsoleClientCalls(t, filepath.Join("..", "..", "web", "src"))
 
-	// ⛔⛔ LAS DOS POBLACIONES SE SEPARAN, Y ESTE FICHERO LAS CONFUNDÍA. Medido el 2026-08-19, el
-	//     mismo día que escribí este test: de las 160 «sin superficie», DIECISIETE eran las rutas
-	//     `/v1/console/sso/*` — y la consola SÍ las llama, desde `sso-tab.tsx`, con
-	//     `${ssoConfigPath(scope)}/idps`. La otra pata de este mismo fichero ya lo declara —
-	//     «unresolved call site (not checked): console/api.ts:1156 … (did not resolve)»— y ésta
-	//     las volvía a contar como descubiertas.
-	//
-	//     Es DOBLE CONTABILIDAD DEL MISMO PUNTO CIEGO, y el coste no es cosmético: leyendo «160»
-	//     me puse a diseñar una pantalla de SSO **que ya existe**. La regla del canon §0-COBERTURA
-	//     lo dice antes que yo: un gate dice lo que su DESCUBRIMIENTO alcanza, no lo que comprueba.
-	//
-	// ⚠ El trinquete sigue contando el TOTAL a propósito. Si contara sólo las «sin llamante», se
-	//   podría bajar moviendo rutas al cubo de «ilegible» — que es empeorar el parser para aprobar
-	//   el gate. Lo que cambia es el INFORME, no el umbral.
-	// ⛔⛔ AQUÍ HUBO UN REPARTO POR NOMBRE DE FEATURE Y ERA FALSO. Mapeaba `features/<nombre>` al
-	//     namespace de la ruta, y **no coinciden**: las 21 rutas de `m/sessions` las llama
-	//     `web/src/features/work/api.ts` —feature «work», namespace «sessions»—, así que la
-	//     heurística no ató nada y las contó como «sin llamante» cuando están cubiertas. Lo
-	//     verifiqué a mano: ese fichero construye `${WORK_ITEMS}/${id(itemId)}/acceptance` y
-	//     compañía, y el parser reporta CUATRO sitios irresolubles ahí.
-	//
-	//     ⇒ **La atribución no se puede hacer**, y fingirla es peor que no darla: un reparto que
-	//     parece preciso invita a actuar sobre él. Ya me pasó dos veces en una hora — primero
-	//     conté ceguera como ausencia, y luego «arreglé» eso con una heurística que erraba en el
-	//     namespace MÁS GRANDE. Lo que queda es la verdad sin adornar: cuántas rutas no tienen
-	//     llamada RESUELTA, cuántos sitios de llamada no se pudieron leer, y que cualquiera de
-	//     las primeras puede estar cubierta por uno de los segundos.
-	sitiosIlegibles := len(unresolved)
+	// The exported Community tree does not carry the console folders the export withholds, so
+	// a route only those folders call has no caller there, although the Community build still
+	// registers it. The development tree reads its sources as the export will (the exporter's
+	// own selection, consoleExportWithheld) and checks every such route
+	// (checkWithheldConsoleCallers). The exported tree holds the same declarations and sees its
+	// own callers, so it bounds what the shipped console leaves uncovered
+	// (checkExportedConsoleCallers). The licensed build carries every folder and has nothing to check.
+	exported := exportedTree()
+	var withheld map[string]bool
+	if !exported && !carriesWithheldModules() {
+		withheld = consoleExportWithheld(t, consoleSources(t, filepath.Join("..", "..", "web", "src")))
+	}
 
-	// ⛔ CONTROL POSITIVO, y sin él este test es peor que no tenerlo: con CERO llamadas parseadas
-	//    reportaría TODAS las rutas como descubiertas y se le creería.
+	// Distinguish routes with no resolved caller from those whose callers the parser cannot
+	// attribute. The SSO helper alone accounted for seventeen apparent gaps in an earlier count. A
+	// route with no resolved caller may be served by one of the unresolved sites. Report each
+	// population independently.
+	unresolvedCount := len(unresolved)
+
+	// Require positive evidence that the parser found clients before interpreting the uncovered
+	// count.
 	if len(calls) == 0 {
-		t.Fatal("se parsearon CERO llamadas de cliente: este test daría todas las rutas por descubiertas y se le creería")
+		t.Fatal("the parser found zero client calls: coverage cannot be measured")
 	}
 
-	called := map[string]bool{}
-	for _, c := range calls {
-		called[c.method+" "+c.path] = true
-	}
+	called := consoleCalledRoutes(calls).servedBy(routed)
 	deferredTouched := map[string]bool{}
 	isDeferredOperatorSurface := func(key string) (string, bool) {
 		reason, ok := deferredSurfaces[key]
@@ -1809,107 +1764,102 @@ func TestEveryEngineRouteHasAConsoleSurface(t *testing.T) {
 	}
 
 	byNamespace := map[string][]string{}
-	// ⛔ HAY RUTAS QUE NO DEBEN TENER PANTALLA NUNCA, y contarlas como hueco no es un número
-	// inflado: es una invitación a construirlas. Medido el 2026-08-19 sobre las 150 «sin llamada
-	// resuelta», TREINTA Y CUATRO eran de máquina — SCIM (RFC 7644: el cliente es el IdP, no un
-	// operador), las sondas de k8s, `/metrics`, los documentos OpenAPI, los `.well-known`, los
-	// endpoints AuthZEN que llama un PEP, los de token OAuth y el SSF entrante. Nadie va a abrir
-	// una pantalla para `/metrics`, y un informe que lo pide gasta sesiones en no-trabajo.
-	//
-	// ⚠ SE DECLARA CON RAZÓN Y ES FALSABLE POR LOS DOS LADOS, que es lo que la separa de una
-	// supresión: un prefijo que ya no case NINGUNA ruta registrada cae (declaración podrida), y
-	// una ruta declarada de máquina que SÍ tenga llamada de consola resuelta cae también —
-	// entonces o la clasificación está mal o la consola llama a algo que no debería.
-	maquinaTocada := map[string]bool{}
-	// Una clave con ESPACIO es método+ruta (`POST /v1/scim/v2/Users`); sin él es sólo prefijo de
-	// ruta. Hace falta la distinción porque en SCIM el MÉTODO decide de quién es el endpoint: el
-	// `GET /Users` lo llama la consola y el `POST /Users` lo escribe el IdP.
-	esDeMaquina := func(key string) (string, bool) {
-		ruta := key
+	// Machine-facing operations include identity provisioning, probes, metrics, discovery documents
+	// and signals. Require a reason for every declaration. Refuse a stale prefix and any
+	// machine-facing operation with a resolved console call.
+	matchedMachineRoutes := map[string]bool{}
+	// A key containing a space matches method and path. Other keys are path prefixes. The same SCIM
+	// collection can serve a console read and an identity provider write.
+	machineFacing := func(key string) (string, bool) {
+		routePath := key
 		if i := strings.IndexByte(key, ' '); i >= 0 {
-			ruta = key[i+1:]
+			routePath = key[i+1:]
 		}
-		for pref, razon := range consoleMachineFacing {
-			sujeto := ruta
+		for pref, reason := range consoleMachineFacing {
+			subject := routePath
 			if strings.ContainsRune(pref, ' ') {
-				sujeto = key
+				subject = key
 			}
-			matches := strings.HasPrefix(sujeto, pref)
+			matches := strings.HasPrefix(subject, pref)
 			if strings.ContainsRune(pref, ' ') {
 				// Method-qualified operations end at a path segment: /token
 				// must not classify the separate /token-exchange operation.
-				matches = sujeto == pref || strings.HasPrefix(sujeto, pref+"/")
+				matches = subject == pref || strings.HasPrefix(subject, pref+"/")
 			}
 			if matches {
-				maquinaTocada[pref] = true
-				return razon, true
+				matchedMachineRoutes[pref] = true
+				return reason, true
 			}
 		}
 		return "", false
 	}
 	for key := range routed {
-		if reason, ok := isDeferredOperatorSurface(key); ok && called[key] {
+		if reason, ok := isDeferredOperatorSurface(key); ok && called.has(key) {
 			t.Errorf("%s has a resolved console call but remains declared as deferred (%s): remove the stale declaration",
 				key, reason)
 		}
-		if _, ok := esDeMaquina(key); ok && called[key] {
-			t.Errorf("%s está declarada de MÁQUINA y la consola SÍ la llama: o la clasificación "+
-				"está mal, o la consola llama a algo que no le toca", key)
+		if _, ok := machineFacing(key); ok && called.has(key) {
+			t.Errorf("the console calls %s, which is declared machine-facing: check the caller and the classification", key)
 		}
 	}
+	// A build that does not carry the withheld modules (the Community build, and its export)
+	// registers no route of one (FinOps, for one), or only the few an edition stand-in serves
+	// (the models key references): a declaration in a namespace with no registered route, or
+	// in a stand-in's, describes the licensed build there. The licensed build checks them all.
+	registeredNamespace := map[string]bool{}
+	for key := range routed {
+		registeredNamespace[routeNamespace(key)] = true
+	}
+	standIns := editionStandInNamespaces(t)
+	withheldNamespace := func(key string) bool {
+		ns := routeNamespace(key)
+		return !carriesWithheldModules() && (!registeredNamespace[ns] || standIns[ns])
+	}
 	for pref := range consoleMachineFacing {
-		if !maquinaTocada[pref] {
-			t.Errorf("el prefijo de máquina %q ya no casa ninguna ruta registrada: una declaración "+
-				"podrida esconde huecos reales", pref)
+		if !matchedMachineRoutes[pref] && !withheldNamespace(pref) {
+			t.Errorf("machine-facing prefix %q no longer matches any registered route", pref)
 		}
 	}
 	for key := range deferredSurfaces {
-		if !deferredTouched[key] {
+		if !deferredTouched[key] && !withheldNamespace(key) {
 			t.Errorf("deferred console operation %q is no longer registered: remove or correct the stale declaration", key)
 		}
 	}
 
-	// Cobertura por `fetch` crudo, AGNÓSTICA DEL MÉTODO por la misma razón que la comprobación:
-	// en un `fetch` el verbo vive en el objeto de init y suponerlo convierte un POST legítimo en
-	// un falso rojo. Para la pregunta que este test hace —¿hay superficie de consola para esta
-	// ruta?— una descarga por `fetch` a esa ruta ES la superficie.
-	porFetch := map[string]bool{}
+	// Raw downloads and streams provide a console surface for the path. Their method may be selected
+	// in a separate options object.
+	rawFetchPaths := map[string]bool{}
 	for _, f := range rawFetches {
-		porFetch[f.path] = true
+		rawFetchPaths[f.path] = true
 	}
-	rutaDe := func(key string) string {
+	pathOf := func(key string) string {
 		if i := strings.IndexByte(key, ' '); i >= 0 {
 			return key[i+1:]
 		}
 		return key
 	}
 
-	uncovered, deMaquina, diferidas, cubiertasPorFetch := 0, 0, 0, 0
+	uncovered, machineCount, deferredCount, rawCovered := 0, 0, 0, 0
+	var uncoveredKeys []string
 	for key := range routed {
-		if called[key] {
+		if called.has(key) {
 			continue
 		}
 		if _, ok := isDeferredOperatorSurface(key); ok {
-			diferidas++
+			deferredCount++
 			continue
 		}
-		if _, ok := esDeMaquina(key); ok {
-			deMaquina++
+		if _, ok := machineFacing(key); ok {
+			machineCount++
 			continue
 		}
-		if porFetch[rutaDe(key)] {
-			cubiertasPorFetch++
+		if rawFetchPaths[pathOf(key)] {
+			rawCovered++
 			continue
 		}
 		uncovered++
-		ns := "core"
-		if parts := strings.Split(key, "/"); len(parts) > 3 && strings.HasPrefix(parts[1], "v1") {
-			if parts[2] == "m" && len(parts) > 3 {
-				ns = parts[3]
-			} else {
-				ns = parts[2]
-			}
-		}
+		uncoveredKeys = append(uncoveredKeys, key)
+		ns := routeNamespace(key)
 		byNamespace[ns] = append(byNamespace[ns], key)
 	}
 
@@ -1925,84 +1875,424 @@ func TestEveryEngineRouteHasAConsoleSurface(t *testing.T) {
 	})
 	for _, ns := range names {
 		sort.Strings(byNamespace[ns])
-		t.Logf("sin llamada resuelta — %s (%d): %s", ns, len(byNamespace[ns]),
+		t.Logf("without a resolved call — %s (%d): %s", ns, len(byNamespace[ns]),
 			strings.Join(byNamespace[ns], ", "))
 	}
-	if cubiertasPorFetch > 0 {
-		t.Logf("%d ruta(s) cubiertas por `fetch` CRUDO (agnóstico del método): la consola las alcanza, "+
-			"pero por descarga o flujo, no por el cliente tipado", cubiertasPorFetch)
+	if rawCovered > 0 {
+		t.Logf("%d route(s) reached by raw downloads or streams, checked independently of method", rawCovered)
 	}
-	if deMaquina > 0 {
-		t.Logf("%d ruta(s) declaradas DE MÁQUINA y descontadas: su cliente no es un operador", deMaquina)
+	if machineCount > 0 {
+		t.Logf("%d machine-facing route(s) excluded from the operator surface", machineCount)
 	}
-	if diferidas > 0 {
-		t.Logf("%d ruta(s) de operador REST/SDK diferidas de consola y declaradas individualmente", diferidas)
+	if deferredCount > 0 {
+		t.Logf("%d individually declared REST/SDK operator route(s) deferred from the console", deferredCount)
 	}
-	t.Logf("%d de %d ruta(s) registradas sin llamada de consola RESUELTA. El parser dejó %d sitio(s)"+
-		" de llamada SIN RESOLVER: cualquiera de esas rutas puede estar cubierta por uno de ellos, y"+
-		" esta prueba NO puede atribuirlos — la lista de arriba es un TECHO del hueco, no un censo",
-		uncovered, len(routed), sitiosIlegibles)
+	t.Logf("%d of %d registered route(s) have no resolved console call. %d unresolved call site(s) may cover some of them.",
+		uncovered, len(routed), unresolvedCount)
 
-	// ⛔ El control positivo que impide que esta advertencia se vuelva decorativa: si el parser no
-	//    reportara NINGÚN sitio irresoluble, la frase de arriba sería falsa y el número se leería
-	//    como un censo. Que los haya es una propiedad medida de este árbol — el test hermano
-	//    mantiene un CENSO DECLARADO de sitios irresolubles, con su razón cada uno, justo porque
-	//    los hay POR CLASE. (Era un número y lo sustituyó un mapa: un contador no dice CUÁLES.)
-	if sitiosIlegibles == 0 {
-		t.Fatal("cero sitios de llamada irresolubles: o el parser mejoró y esta advertencia sobra, " +
-			"o dejó de discriminar; en ambos casos hay que mirarlo antes de creerse el número")
+	// Check that the warning still has an observed cause. The companion test maintains the inventory
+	// of unresolved call sites and their reasons.
+	if unresolvedCount == 0 {
+		t.Fatal("zero unresolved call sites: verify whether the parser now resolves all sites or has stopped finding them")
 	}
 
-	if uncovered > consoleUncoveredBudget {
-		t.Errorf("%d rutas no tienen superficie de consola, trinquete %d: la superficie ENCOGIÓ, "+
-			"o aterrizó una ruta nueva sin ella. La lista está arriba — este número no se sube "+
-			"nunca para que pase", uncovered, consoleUncoveredBudget)
+	if withheld != nil {
+		checkWithheldConsoleCallers(t, routed, called, rawFetchPaths, calls, rawFetches, withheld,
+			func(key string) bool { _, ok := deferredSurfaces[key]; return ok },
+			func(key string) bool { _, ok := machineFacing(key); return ok })
+	}
+
+	budget := consoleUncoveredBudget
+	if carriesWithheldModules() {
+		budget = licensedConsoleUncoveredBudget
+	}
+	if exported {
+		// Not the dev tree's ratchet (it counts routes the withheld folders call), but the same
+		// question asked of this tree's own callers.
+		checkExportedConsoleCallers(t, routed, called, rawFetchPaths, uncoveredKeys, budget)
+		return
+	}
+	if uncovered > budget {
+		t.Errorf("%d routes have no console surface, ceiling %d. Review the missing callers listed above.", uncovered, budget)
 	}
 }
 
-// consoleUncoveredBudget es el trinquete: cuántas rutas registradas pueden no tener llamada de
-// consola. Sólo BAJA. Subirlo para que pase un rojo es apagar el gate, y queda en el historial de
-// quien lo suba.
+// checkWithheldConsoleCallers holds the development tree's Community build to the console the
+// export carries. A route is lost to the export when this tree's console calls it but no source
+// the export carries does (and it is neither deferred nor machine-facing). A lost route of a
+// namespace the shipped console calls nothing of counts on its own: the export withholds that
+// namespace's console whole. A lost route of a namespace the shipped console does call must be
+// declared in consoleWithheldCallerRoutes with its reason, so the Community console never loses a
+// control unnoticed. A declaration of a route that is not lost, or that sits in a namespace that
+// counts on its own, is stale and fails too.
+func checkWithheldConsoleCallers(
+	t *testing.T,
+	routed, called, rawFetchPaths map[string]bool,
+	calls, rawFetches []clientCall,
+	withheld map[string]bool,
+	deferred, machine func(string) bool,
+) {
+	t.Helper()
+	pathOf := func(key string) string {
+		if i := strings.IndexByte(key, ' '); i >= 0 {
+			return key[i+1:]
+		}
+		return key
+	}
+	calledShipped, fetchShipped := map[string]bool{}, map[string]bool{}
+	for _, c := range calls {
+		if !withheld[filepath.ToSlash(c.file)] {
+			calledShipped[c.method+" "+c.path] = true
+		}
+	}
+	for _, f := range rawFetches {
+		if !withheld[filepath.ToSlash(f.file)] {
+			fetchShipped[f.path] = true
+		}
+	}
+	shippedNamespace := map[string]bool{}
+	var lost []string
+	for key := range routed {
+		if calledShipped[key] || fetchShipped[pathOf(key)] {
+			shippedNamespace[routeNamespace(key)] = true
+			continue
+		}
+		if (called[key] || rawFetchPaths[pathOf(key)]) && !deferred(key) && !machine(key) {
+			lost = append(lost, key)
+		}
+	}
+	sort.Strings(lost)
+	withheldFolder := func(folder string) bool {
+		for path := range withheld {
+			if strings.HasPrefix(path, "web/src/"+folder+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	declarations := make(map[string]string, len(consoleWithheldCallerRoutes))
+	for _, row := range consoleWithheldCallerRoutes {
+		if _, twice := declarations[row[0]]; twice {
+			t.Errorf("consoleWithheldCallerRoutes declares %s twice", row[0])
+		}
+		declarations[row[0]] = row[1]
+	}
+	whole, declared := map[string]int{}, map[string]int{}
+	isLost := map[string]bool{}
+	for _, key := range lost {
+		isLost[key] = true
+		ns := routeNamespace(key)
+		if !shippedNamespace[ns] {
+			whole[ns]++
+			continue
+		}
+		if _, ok := declarations[key]; !ok {
+			t.Errorf("%s: the Community console calls other routes of %q, but only a folder the export "+
+				"withholds calls this one. Give it a caller the export carries, or declare it in "+
+				"consoleWithheldCallerRoutes with the reason Community has no control for it", key, ns)
+			continue
+		}
+		declared[ns]++
+	}
+	for key, reason := range declarations {
+		switch {
+		case strings.TrimSpace(reason) == "":
+			t.Errorf("consoleWithheldCallerRoutes declares %s without a reason", key)
+		case !isLost[key]:
+			t.Errorf("consoleWithheldCallerRoutes declares %s, which is not a route only withheld folders call: remove the entry", key)
+		case !shippedNamespace[routeNamespace(key)]:
+			t.Errorf("consoleWithheldCallerRoutes declares %s, whose namespace the export withholds whole and counts on its own: remove the entry", key)
+		default:
+			for _, folder := range reasonFolder.FindAllString(reason, -1) {
+				if !withheldFolder(folder) {
+					t.Errorf("consoleWithheldCallerRoutes declares %s with a reason naming %s, but the export withholds no console source there: correct the reason", key, folder)
+				}
+			}
+		}
+	}
+	t.Logf("%d route(s) lost to the export: by namespace withheld whole %v; declared, of namespaces the Community console calls, %v",
+		len(lost), whole, declared)
+}
+
+// checkExportedConsoleCallers bounds what the exported tree's console leaves uncovered. This tree
+// does not hold the withheld folders, but it holds both inputs the question needs: the shipped
+// callers (called, rawFetchPaths) and consoleWithheldCallerRoutes, which ships with this test. Every
+// uncovered route must be one of:
+//   - in a namespace the shipped console calls nothing of (the export withholds that console whole);
+//   - declared in consoleWithheldCallerRoutes;
+//   - one of at most budget others (consoleUncoveredBudget).
 //
-// RE-MEDIDO el 2026-08-20 sobre `main@f862d9494` con y dentro y el bundle regenerado:
-// **52** rutas registradas no tenian llamada de consola, y el trinquete se fijo en ESE numero, no
-// en uno de los dos que traian los PR.
-//
-// Y VOLVIO A BAJAR ESE MISMO DIA, unas horas despues: `fc8a275ae` cubrio una ruta mas —la vista
-// previa que el motor construia PARA la consola y que la consola nunca llamaba— y midio el censo
-// en **51**. Esa, y no 52, es la cifra que documenta la constante de abajo.
-//
-// The two PRs arrived with their own value and NEITHER was the measured one: one brought 56, the other
-// 53, y al fusionarlos el conflicto era literalmente esta linea. Elegir uno de los dos habria
-// dejado el trinquete flojo por 4 o por 1 — y un trinquete flojo no avisa de la primera ruta que
-// aterriza sin superficie, que es justo para lo que existe.
-//
-// Y la cifra que habia AQUI estaba obsoleta y se contradecia con la constante que documentaba:
-// decia «160 de 848» sobre `main@66056c562` mientras la constante era 53. Si 160 fuese cierto hoy,
-// este test estaria rojo. Una justificacion que no casa con el numero que justifica es peor que no
-// tenerla: invita a subir el trinquete «para alinearlo con el comentario».
-//
-// ⛔ Y VOLVIO A PASAR EXACTAMENTE ESO, UN COMMIT DESPUES de escribirse el parrafo de arriba:
-// `fc8a275ae` bajo la constante a 51 y dejo este bloque diciendo 52. Lo corrijo aqui, y dejo dicho
-// lo que el episodio ensena, porque no es «hay que acordarse»: la cifra vive en DOS sitios —el
-// texto y la constante— y sincronizarlos a mano falla incluso a quien acaba de escribir la
-// advertencia. Si alguien vuelve a encontrar este bloque desalineado, la salida NUNCA es subir la
-// constante para que case con el texto: es corregir el texto, que es lo unico de los dos que no
-// gatea nada. El numero manda desde la constante; el comentario solo la explica.
-//
-// Verificado por mutacion el 2026-08-20 sobre el par 51/50: a 51 pasa; a 50 falla nombrando las
-// rutas. Esa mutacion describe la GUARDA (`uncovered > consoleUncoveredBudget`), que no ha
-// cambiado. El VALOR, en cambio, es una medida nueva: 38, re-medido el 2026-08-24 por
-// `scripts/rebase-web-branch.sh` al rebasar sobre `main` — corre el censo y fija lo que mide, no
-// hereda el numero de la rama. El par 38/37 NO se ha vuelto a mutar; lo mutado es el mecanismo.
-//
-// RE-MEDIDO el 2026-08-29 sobre main@6c202d028: el parser no veía las dos llamadas directas a
-// `apiFetch` que mandan cuerpos crudos (`memory/import` y `restore/upload`). Al reconocerlas, el
-// techo real baja de 39 a 37. Mutación testigo: retirar la llamada de importación lo devuelve a
-// 38 y este gate falla contra 37; por eso 37, y no el presupuesto anterior, es el trinquete.
+// Every declared entry must also be uncovered here, in a namespace the shipped console calls. The
+// development tree decides which routes are lost to the export from what it reads; this check
+// asks the export itself, so a declaration the export contradicts fails here and not only on the
+// next batch. What it does not do: a route the export loses inside a namespace that has no
+// declared entry and no shipped caller is accepted as withheld whole, and the development tree
+// reports it only when its own shipped files call that namespace.
+func checkExportedConsoleCallers(
+	t *testing.T,
+	routed, called, rawFetchPaths map[string]bool,
+	uncovered []string,
+	budget int,
+) {
+	t.Helper()
+	shipped := map[string]bool{}
+	for key := range routed {
+		path := key
+		if i := strings.IndexByte(key, ' '); i >= 0 {
+			path = key[i+1:]
+		}
+		if called[key] || rawFetchPaths[path] {
+			shipped[routeNamespace(key)] = true
+		}
+	}
+	declared := make(map[string]bool, len(consoleWithheldCallerRoutes))
+	for _, row := range consoleWithheldCallerRoutes {
+		declared[row[0]] = true
+	}
+	isUncovered := make(map[string]bool, len(uncovered))
+	whole, declaredHere := 0, 0
+	var others []string
+	for _, key := range uncovered {
+		isUncovered[key] = true
+		switch {
+		case declared[key]:
+			declaredHere++
+		case !shipped[routeNamespace(key)]:
+			whole++
+		default:
+			others = append(others, key)
+		}
+	}
+	sort.Strings(others)
+	stale := make([]string, 0, len(declared))
+	for key := range declared {
+		stale = append(stale, key)
+	}
+	sort.Strings(stale)
+	for _, key := range stale {
+		switch {
+		case !isUncovered[key]:
+			t.Errorf("consoleWithheldCallerRoutes declares %s, but the exported tree's console has a caller for it "+
+				"or does not register it: remove the entry", key)
+		case !shipped[routeNamespace(key)]:
+			t.Errorf("consoleWithheldCallerRoutes declares %s, but the exported tree's console calls nothing in "+
+				"namespace %q: the development tree and the export disagree about what ships", key, routeNamespace(key))
+		}
+	}
+	if len(others) > budget {
+		t.Errorf("exported tree: %d route(s) without a console call are in a namespace the shipped console calls, "+
+			"are not declared in consoleWithheldCallerRoutes and exceed consoleUncoveredBudget %d: %s",
+			len(others), budget, strings.Join(others, ", "))
+	}
+	t.Logf("exported tree: %d route(s) without a resolved console call: %d in namespaces the shipped console "+
+		"does not call, %d declared, %d others (budget %d)", len(uncovered), whole, declaredHere, len(others), budget)
+}
+
+// reasonFolder finds the console folders (features/<name>) a declaration's reason names.
+var reasonFolder = regexp.MustCompile(`features/[a-z][a-z0-9-]*`)
+
+// routeNamespace names the namespace of a "METHOD /path" key as the census groups it.
+func routeNamespace(key string) string {
+	if parts := strings.Split(key, "/"); len(parts) > 3 && strings.HasPrefix(parts[1], "v1") {
+		if parts[2] == "m" {
+			return parts[3]
+		}
+		return parts[2]
+	}
+	return "core"
+}
+
+// consoleUncoveredBudget caps registered routes without a console caller. Measure the merged tree
+// instead of taking a budget from either parent or copying an old count from a comment. At
+// f862d9494 the count was 52, dropping to 51 when the preview call was added. Lowering the
+// ceiling to 50 then failed and named the routes. Later the two direct apiFetch calls for memory
+// import and restore upload brought the count from 39 to 37. Removing the import call raised it
+// to 38 and failed the gate.
 // It then drops to 35: the three session routes with no console caller, which the CLI serves, are
 // declared in consoleDeferredOperatorSurface.
-const consoleUncoveredBudget = 35
+//
+// It drops to 30 once the census reads the console the Community export carries
+// (checkWithheldConsoleCallers): the development tree's Community build then leaves 31 routes
+// without a caller (302 exported less the 271 lost to the export), and the workspace file search
+// gained its console caller in the batch that followed. The exported tree reads the same constant
+// as the bound on its undeclared routes in namespaces the shipped console calls
+// (checkExportedConsoleCallers).
+const consoleUncoveredBudget = 30
+
+// licensedConsoleUncoveredBudget keeps the licensed build at the value it last passed: this
+// census has not been measured there since the edition cut.
+const licensedConsoleUncoveredBudget = 35
+
+// The reasons of consoleWithheldCallerRoutes: each names the withheld console folder that calls
+// the route and the edition its placement row gives it.
+const (
+	withheldAlerting          = "the alerting console (features/alerting, Engineer, EDITIONS R19) manages notification destinations"
+	withheldSharedVaults      = "the shared vaults section (features/shared-vaults, Business, EDITIONS X7) lists, makes and shares vaults; Community answers these routes 501 business_required"
+	withheldSourceDiff        = "the source bindings console (features/source-diff, Engineer, EDITIONS P6) compares sources"
+	withheldPolicyDecision    = "the policy decision point is driven from the managed-policy and access-map consoles (features/claude-policy and features/access-map, Engineer, EDITIONS R7 and M1)"
+	withheldObservability     = "the local traces and metrics console (features/observability, Engineer, EDITIONS V12) reads it"
+	withheldProtocolBindings  = "the protocol bindings console (features/protocol-bindings, Engineer, EDITIONS K3) is the caller; a Community build answers it 403 edition_required"
+	withheldMCPServerWrites   = "the MCP server controls (features/console/edition-mcp-*, Engineer, EDITIONS R14) add, configure, test and switch a server and the sessions' tools; the Community console lists and removes what is stored"
+	withheldSharedProviders   = "Add profile and Create account (features/agent-tools/edition-* and features/agentops/edition-*, Engineer, EDITIONS P5) make an account nobody owns; a person's own account (.../provider-accounts/mine) stays in every edition"
+	withheldWork              = "features/work (Engineer, EDITIONS K2) is the console for work items, assignments, decisions and leases"
+	withheldCommunications    = "features/communications (Engineer, EDITIONS K3) is the console for channels, delivery, inbox and handoffs"
+	withheldCockpit           = "features/cockpit (Engineer, EDITIONS K1) reads the cross-session cockpit"
+	withheldSecretGrants      = "features/first-hour/edition-secret-grants-api.ts (Engineer, EDITIONS X4) writes the stored session secret and its grant"
+	withheldSSOWrites         = "the SSO provider form (features/console/sso-form.tsx and sso-api.ts, Business, EDITIONS I4) configures and tests a provider; the Business build retains stored configuration under a lower license"
+	withheldSSOStored         = "the single provider tab (features/console/sso-tab.tsx and sso-api.ts, Business, EDITIONS I4) reads and removes a stored provider, also under a lower license; a Community build answers 403 edition_required naming Business"
+	withheldNHILifecycle      = "the non-human identity lifecycle (features/identity/nhi-api.ts, Business, EDITIONS M5) lists, reads and governs agent identities; M7 remediation stays in the licensed build with the store"
+	withheldStoredNHI         = "features/identity/stored-nhi-remediation-api.ts (Engineer, EDITIONS M7) remediates a stored non-human identity"
+	withheldGroupManagement   = "features/agent-groups (Business, EDITIONS I9) authors groups and their memberships"
+	withheldFolderGrantWrites = "features/folder-grants (Engineer, EDITIONS T8) creates a folder grant"
+	withheldWorkAttachments   = "features/work (Engineer, EDITIONS K2) lists, attaches and detaches the sessions of a work item"
+)
+
+// withheldInheritanceFilters is the reason of the inheritance-filter routes, declared on its own so
+// the aligned block above keeps its columns.
+const withheldInheritanceFilters = "grant inheritance filters (features/console/roles-filters-*, Business, EDITIONS T9) mount under Roles through the InheritanceFilters edition slot; the Community console holds neither the section nor its client"
+
+// consoleWithheldCallerRoutes declares each route of a namespace the Community console calls
+// whose only console caller sits in a folder the export withholds, as {route, reason}.
+// checkWithheldConsoleCallers fails on a lost route missing here, on an entry that is not lost
+// and on a route declared twice. One line per route and no aligned columns, so two changes that
+// add entries at different places merge without touching each other's lines.
+var consoleWithheldCallerRoutes = [][2]string{
+	{"GET /v1/m/sessions/work-items/{}/session-attachments", withheldWorkAttachments},
+	{"PUT /v1/m/sessions/work-items/{}/session-attachments/{}", withheldWorkAttachments},
+	{"DELETE /v1/m/sessions/work-items/{}/session-attachments/{}", withheldWorkAttachments},
+	{"POST /v1/m/governance/nhi/{}/offboard", withheldStoredNHI},
+	{"POST /v1/m/governance/nhi/{}/offboard/finalize", withheldStoredNHI},
+	{"POST /v1/m/governance/nhi/{}/rotate", withheldStoredNHI},
+	{"POST /v1/agent-groups", withheldGroupManagement},
+	{"POST /v1/m/governance/rbac/grants", withheldFolderGrantWrites},
+	{"DELETE /v1/console/notify-destinations", withheldAlerting},
+	{"GET /v1/m/governance/vaults", withheldSharedVaults},
+	{"POST /v1/m/governance/vaults", withheldSharedVaults},
+	{"GET /v1/m/governance/vaults/{}/shares", withheldSharedVaults},
+	{"GET /v1/m/governance/vaults/{}/candidates", withheldSharedVaults},
+	{"PUT /v1/m/governance/vaults/{}/shares", withheldSharedVaults},
+	{"DELETE /v1/m/governance/vaults/{}/shares", withheldSharedVaults},
+	{"GET /v1/console/notify-destinations", withheldAlerting},
+	{"POST /v1/console/notify-destinations/test", withheldAlerting},
+	{"PUT /v1/console/notify-destinations", withheldAlerting},
+	{"GET /v1/console/sources/diff", withheldSourceDiff},
+	{"DELETE /v1/m/governance/pdp/active", withheldPolicyDecision},
+	{"GET /v1/m/governance/pdp/active", withheldPolicyDecision},
+	{"GET /v1/m/governance/pdp/tests", withheldPolicyDecision},
+	{"GET /v1/m/governance/pdp/versions", withheldPolicyDecision},
+	{"GET /v1/m/governance/pdp/versions/{}", withheldPolicyDecision},
+	{"POST /v1/m/governance/pdp/dry-run", withheldPolicyDecision},
+	{"POST /v1/m/governance/pdp/explain", withheldPolicyDecision},
+	{"POST /v1/m/governance/pdp/publish", withheldPolicyDecision},
+	{"POST /v1/m/governance/pdp/rollback", withheldPolicyDecision},
+	{"POST /v1/m/governance/pdp/validate", withheldPolicyDecision},
+	{"GET /v1/m/governance/rbac/inheritance-filters", withheldInheritanceFilters},
+	{"POST /v1/m/governance/rbac/inheritance-filters", withheldInheritanceFilters},
+	{"DELETE /v1/m/governance/rbac/inheritance-filters/{}", withheldInheritanceFilters},
+	{"GET /v1/m/observability/ingestion-health", withheldObservability},
+	{"GET /v1/m/observability/traces", withheldObservability},
+	{"GET /v1/m/observability/traces/{}", withheldObservability},
+	{"GET /v1/m/sessions/protocol-binding-specs", withheldProtocolBindings},
+	{"GET /v1/m/sessions/protocol-binding-specs/{}", withheldProtocolBindings},
+	{"GET /v1/m/sessions/protocol-bindings", withheldProtocolBindings},
+	{"POST /v1/m/consoleviews/access-requests", "features/tab-access-requests/api.ts (Business, EDITIONS R23) asks for access to a tab; Community has no control for it"},
+	{"GET /v1/m/sessions/usage/connections", "features/models/api.ts (Business, EDITIONS O2) reads the connections each person used for Usage › People; Community has no Usage page"},
+	{"GET /v1/m/sessions/usage/secrets", "features/models/api.ts (Engineer, EDITIONS U2 and X5) reads the caller's own uses of secrets for Usage; Community has no Usage page"},
+	{"GET /v1/m/sessions/protocol-bindings/{}", withheldProtocolBindings},
+	{"POST /v1/m/sessions/protocol-binding-specs", withheldProtocolBindings},
+	{"POST /v1/m/sessions/protocol-binding-specs/{}/activate", withheldProtocolBindings},
+	{"POST /v1/m/sessions/protocol-binding-specs/{}/disable", withheldProtocolBindings},
+	{"POST /v1/m/sessions/protocol-bindings/{}/reconcile", withheldProtocolBindings},
+	{"POST /v1/console/mcp-gateway/servers", withheldMCPServerWrites},
+	{"POST /v1/console/mcp-gateway/servers/{}/test", withheldMCPServerWrites},
+	{"PUT /v1/console/mcp-gateway/servers/{}", withheldMCPServerWrites},
+	{"PUT /v1/console/mcp-gateway/session-tools", withheldMCPServerWrites},
+	{"POST /v1/m/sessions/provider-accounts", withheldSharedProviders},
+	{"GET /v1/agent-groups", withheldGroupManagement},
+	{"GET /v1/groups", withheldGroupManagement},
+	{"POST /v1/groups", withheldGroupManagement},
+	{"GET /v1/console/reach", "features/reach computes a person at Engineer; features/organization-reach computes groups and departments at Business (M6)"},
+	{"GET /v1/m/sessions/usage", "features/usage and features/models read totals across sessions at Engineer (U2)"},
+	{"GET /v1/m/sessions/usage/limits", "features/usage/limits.ts reads each person's limits for Usage › People and Usage › Accounts at Engineer (U3)"},
+	{"PUT /v1/m/sessions/usage/limits", "features/usage/limits.ts sets a person's limit at Engineer, another person's at Business (U3, U5)"},
+	{"DELETE /v1/m/sessions/usage/limits/{}", "features/usage/limits.ts removes a person's limit at Engineer (U3)"},
+	{"POST /v1/m/governance/agents", "features/identity registers non-human identities in Business (M5)"},
+	{"POST /v1/m/governance/agents/{}/identity", "features/governance binds an identity at Engineer (M4)"},
+	{"GET /v1/m/sessions/connections", "features/console/edition-connections-api.ts lists the organization's connections at Business (X8)"},
+	{"PUT /v1/m/sessions/connections/{}", "features/console/edition-connections-api.ts adds or changes a connection at Business (X8)"},
+	{"DELETE /v1/m/sessions/connections/{}", "features/console/edition-connections-api.ts removes a connection at Business (X8)"},
+	{"DELETE /v1/m/sessions/work-items/{}/dependencies/{}", withheldWork},
+	{"GET /v1/m/sessions/channels", withheldCommunications},
+	{"GET /v1/m/sessions/channels/administration", withheldCommunications},
+	{"GET /v1/m/sessions/channels/{}", withheldCommunications},
+	{"GET /v1/m/sessions/channels/{}/grants", withheldCommunications},
+	{"GET /v1/m/sessions/cockpit", withheldCockpit},
+	{"GET /v1/m/sessions/decisions", withheldWork},
+	{"GET /v1/m/sessions/deliveries/{}", withheldCommunications},
+	{"GET /v1/m/sessions/deliveries/{}/handoff", withheldCommunications},
+	{"GET /v1/m/sessions/inbox", withheldCommunications},
+	{"GET /v1/m/sessions/inbox/cursors/personal/{}", withheldCommunications},
+	{"GET /v1/m/sessions/inbox/handoffs", withheldCommunications},
+	{"GET /v1/m/sessions/leases", withheldWork},
+	{"GET /v1/m/sessions/messages/{}", withheldCommunications},
+	{"GET /v1/m/sessions/work-items", withheldWork},
+	{"GET /v1/m/sessions/work-items/{}", withheldWork},
+	{"GET /v1/m/sessions/work-items/{}/acceptance", withheldWork},
+	{"GET /v1/m/sessions/work-items/{}/dependencies", withheldWork},
+	{"GET /v1/m/sessions/work-items/{}/events", withheldWork},
+	{"GET /v1/m/sessions/work-items/{}/lease", withheldWork},
+	{"GET /v1/m/sessions/work-stream", withheldWork},
+	{"PATCH /v1/m/sessions/channels", withheldCommunications},
+	{"PATCH /v1/m/sessions/work-items/{}", withheldWork},
+	{"PATCH /v1/m/sessions/work-items/{}/acceptance/{}", withheldWork},
+	{"POST /v1/m/sessions/channels", withheldCommunications},
+	{"POST /v1/m/sessions/channels/{}/grants", withheldCommunications},
+	{"POST /v1/m/sessions/channels/{}/grants/{}/revoke", withheldCommunications},
+	{"POST /v1/m/sessions/decisions", withheldWork},
+	{"POST /v1/m/sessions/decisions/{}/revoke", withheldWork},
+	{"POST /v1/m/sessions/deliveries/{}/ack", withheldCommunications},
+	{"POST /v1/m/sessions/handoffs", withheldCommunications},
+	{"POST /v1/m/sessions/handoffs/{}/responses", withheldCommunications},
+	{"POST /v1/m/sessions/messages/send", withheldCommunications},
+	{"POST /v1/m/sessions/work-items", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/acceptance", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/assignments", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/dependencies", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/lease/acquire", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/lease/clock-rebase", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/lease/release", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/lease/renew", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/lease/revoke", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/lease/takeover", withheldWork},
+	{"POST /v1/m/sessions/work-items/{}/transitions", withheldWork},
+	{"PUT /v1/m/governance/session-secrets", withheldSecretGrants},
+	{"PUT /v1/m/governance/session-secrets/{}/grants", withheldSecretGrants},
+	{"PUT /v1/m/sessions/inbox/cursors/personal/{}", withheldCommunications},
+	{"POST /v1/console/sso/idps/{}/test", withheldSSOWrites},
+	{"POST /v1/console/sso/tenants/{}/idps/{}/test", withheldSSOWrites},
+	{"POST /v1/console/sso/tenants/{}/test", withheldSSOWrites},
+	{"POST /v1/console/sso/test", withheldSSOWrites},
+	{"PUT /v1/console/sso", withheldSSOWrites},
+	{"PUT /v1/console/sso/idps/{}", withheldSSOWrites},
+	{"PUT /v1/console/sso/tenants/{}", withheldSSOWrites},
+	{"PUT /v1/console/sso/tenants/{}/idps/{}", withheldSSOWrites},
+	{"GET /v1/console/sso", withheldSSOStored},
+	{"DELETE /v1/console/sso", withheldSSOStored},
+	{"GET /v1/console/sso/idps/{}", withheldSSOStored},
+	{"DELETE /v1/console/sso/idps/{}", withheldSSOStored},
+	{"GET /v1/console/sso/tenants/{}", withheldSSOStored},
+	{"DELETE /v1/console/sso/tenants/{}", withheldSSOStored},
+	{"GET /v1/console/sso/tenants/{}/idps/{}", withheldSSOStored},
+	{"DELETE /v1/console/sso/tenants/{}/idps/{}", withheldSSOStored},
+	{"GET /v1/m/governance/nhi", withheldNHILifecycle},
+	{"GET /v1/m/governance/nhi/{}", withheldNHILifecycle},
+	{"GET /v1/m/governance/nhi/{}/events", withheldNHILifecycle},
+	{"GET /v1/m/governance/nhi/posture", withheldNHILifecycle},
+	{"POST /v1/m/governance/nhi/{}/restore", withheldNHILifecycle},
+	{"POST /v1/m/governance/nhi/sweep", withheldNHILifecycle},
+	{"PUT /v1/m/governance/nhi/{}/ownership", withheldNHILifecycle},
+	{"PUT /v1/m/governance/nhi/{}/policy", withheldNHILifecycle},
+}
 
 // consoleDeferredOperatorSurface is an exact, falsifiable inventory rather than a budget
 // increase or a namespace suppression. K3 messaging deliberately delivers the authenticated
@@ -2013,17 +2303,22 @@ const consoleUncoveredBudget = 35
 // Edition-specific dispositions are added to a clone at test execution, after
 // thisEdition has been initialized; this shared inventory stays immutable.
 var consoleDeferredOperatorSurface = map[string]string{
+	"DELETE /v1/console/sso/require-sso": "the teardown that lifts require-SSO under a lower or lapsed license; " +
+		"an operator reaches it through REST or the SDK until the Business sign-in policy view offers it",
+	"GET /v1/server/ca.crt": "the /trust page offers the certificate as a plain download link (an anchor with a fixed " +
+		"file name), not a typed call or a fetch; the route is public so a person can trust the server before signing in",
+	"PUT /v1/console/exposure": "the console saves the server's address through PUT /v1/server/address (Settings > Server " +
+		"address); this route stays for the REST/SDK operator who sets the same stored address without the restart check",
 	"POST /v1/m/gitpublish/targets/{}/issue-comments": "fixed run-result comments ship through the authenticated " +
 		"REST/SDK operation; the console shows publication intents but has no run-result submit control yet",
-	// The first console increment of K3 (I1, web/src/features/communications) delivered the
+	// The first console increment of communications (web/src/features/communications) delivered the
 	// EIGHT callers of the journey channel → notice → inbox → delivery/message → Ack; the second
-	// (I2, an internal design note (not shipped)) delivered the SEVEN of
+	// delivered the SEVEN of
 	// channel administration and the personal seen cursor — the administrable catalog, the grant
 	// history, PATCH, grant, revoke, cursor token and cursor advance — so their entries left this
 	// map too.
 	//
-	// AND THE FOUR HANDOFF ENTRIES LEFT IT WITH I3
-	// (an internal design note (not shipped)), which delivered their
+	// AND THE FOUR HANDOFF ENTRIES LEFT IT WITH THE THIRD INCREMENT, which delivered their
 	// callers in web/src/features/communications/api.ts: `offerHandoff` (POST /handoffs),
 	// `respondToHandoff` (POST /handoffs/{}/responses), `getHandoffDetail`
 	// (GET /deliveries/{}/handoff) and `listHandoffInbox` (GET /inbox/handoffs). They are
@@ -2031,7 +2326,7 @@ var consoleDeferredOperatorSurface = map[string]string{
 	// directions: the loop above turns a declared-but-called operation red, so a stale entry
 	// here would now be a failing test rather than a harmless note.
 	//
-	// The map was kept, EMPTY, between the I3 increment and the one below rather than
+	// The map was kept, EMPTY, between the third increment and the one below rather than
 	// deleted: it is the named, falsifiable inventory of console surface this repository
 	// defers on purpose, and the next increment that defers one needs somewhere to say so —
 	// with a reason, not a budget increase. That increment is the one below.
@@ -2048,6 +2343,17 @@ var consoleDeferredOperatorSurface = map[string]string{
 		"has no decision-detail screen that would show a reconstruction yet",
 	"GET /v1/m/sessions/providers/{}": "the providers screen lists, adds, tests, rotates and revokes; " +
 		"list and get return the same record, and there is no detail route that would read one",
+	// A route landed after the ratchet was last measured with a reason it has no console
+	// caller; the ratchet stays at 35 and the declaration names the reason. (Its companion,
+	// GET /v1/console/edition/summary, now has its caller: the Settings edition summary,
+	// web/src/features/console/edition-summary.tsx.)
+	"PUT /v1/m/models/ask/binding": "an administrator binds Ask to a routing policy with " +
+		"`olivares models ask bind`, which is the sentence the Ask panel shows where Ask is off; " +
+		"the console has no binding control",
+	"POST /v1/m/sessions/engine-keys/{}/release": "a person gives back the engine key their own account adopted at first run " +
+		"and returns to their own login; the first-run offer only adopts, and no screen offers the release yet",
+	"POST /v1/m/sessions/provider-accounts/{}/claim": "a person makes an unused ownerless tool login " +
+		"their own (legacy shared accounts, audited); the My accounts screen that offers it is not built yet",
 	"PUT /v1/m/sessions/workspaces/{}/setup-command": "the folder setup command ships as API and " +
 		"`olivares agent workspace setup`; this increment is engine and CLI only, and no console screen stores it yet",
 	"POST /v1/m/sessions/workspaces/{}/setup-command/approve": "approval of the exact setup command text ships as " +
@@ -2063,21 +2369,31 @@ var consoleDeferredOperatorSurface = map[string]string{
 		"no console panel yet, and Community answers 501 business_required",
 	"POST /v1/m/sessions/tool-rings/{}/rollback": "a ring is rolled back with `olivares tool ring rollback`; " +
 		"no console panel yet, and Community answers 501 business_required",
-	// Governed connections are Business: Community answers 501 business_required, and the Business
-	// build is driven from the CLI (`olivares connection ls|add|rm|test|grant|revoke`). Neither build
-	// has a console caller in this increment; the console panel adds its callers and removes these.
-	"GET /v1/m/sessions/connections": "connections are read with `olivares connection ls`; " +
-		"no console panel yet, and Community answers 501 business_required",
-	"PUT /v1/m/sessions/connections/{}": "a connection is added or changed with `olivares connection add`; " +
-		"no console panel yet, and Community answers 501 business_required",
-	"DELETE /v1/m/sessions/connections/{}": "a connection is removed with `olivares connection rm`; " +
-		"no console panel yet, and Community answers 501 business_required",
+	// Governed connections are Business: Community answers 501 business_required. The Business
+	// console's Connections panel lists, adds, changes and removes them
+	// (consoleWithheldCallerRoutes); the rest is driven from the CLI
+	// (`olivares connection test|grant|revoke`) until the panel calls it.
 	"POST /v1/m/sessions/connections/{}/test": "a connection is tried with `olivares connection test`; " +
 		"no console panel yet, and Community answers 501 business_required",
 	"PUT /v1/m/sessions/connections/{}/grants/{}": "a department is granted a connection with `olivares connection grant`; " +
 		"no console panel yet, and Community answers 501 business_required",
 	"DELETE /v1/m/sessions/connections/{}/grants/{}": "a grant is withdrawn with `olivares connection revoke`; " +
 		"no console panel yet, and Community answers 501 business_required",
+	// A person or a group as the holder of a connection: the same reason the six carry until
+	// the Connections screen is built. These two are new in 0.10, so below Business they
+	// answer the edition refusal of a new route, 403 edition_required.
+	"PUT /v1/m/sessions/connections/{}/subjects/{}/{}": "a person or a group is granted a connection with `olivares connection grant`; " +
+		"no console panel yet, and below Business the route answers 403 edition_required",
+	"DELETE /v1/m/sessions/connections/{}/subjects/{}/{}": "the grant of a person or a group is withdrawn with `olivares connection revoke`; " +
+		"no console panel yet, and below Business the route answers 403 edition_required",
+	// Secrets that agents use, granted: the session-secrets dialog lists them,
+	// registers one, grants it to a person and removes a grant. These two have no console
+	// caller in that minimal row; the portal's place for connections and secrets (dev
+	// package CS-15) adds them and removes these.
+	"GET /v1/m/governance/session-secrets/{}": "one secret is read through the REST and SDK operation; " +
+		"the list returns the same record, and no detail screen reads one yet",
+	"DELETE /v1/m/governance/session-secrets/{}": "a registration is removed with `olivares secrets grants unregister`; " +
+		"the session-secrets dialog does not remove one yet",
 	// The Roles tab reads complete records from the collection endpoints. Individual
 	// lookups remain REST/CLI surfaces until a console detail view needs them.
 	"GET /v1/m/governance/rbac/roles/{}": "`olivares governance rbac roles get` reads one role; " +
@@ -2114,16 +2430,6 @@ var consoleDeferredOperatorSurface = map[string]string{
 		"the console has no catalog revision import or retry-key flow",
 	"GET /v1/m/skills/packs/{}/diff": "published revision comparisons use `olivares skills diff`; " +
 		"the console checks candidate updates through POST /packs/{}/update and has no published-revision comparison",
-	//-executor.md ships saved Docker setup as REST APIs without console controls.
-	// The deployment console still reads structural readiness through GET /executor.
-	"GET /v1/m/deploy/executor/config": "saved executor setup is a documented administrator REST read; " +
-		"the deployment console reads GET /executor readiness and has no saved-setup form",
-	"PUT /v1/m/deploy/executor/config": "saved executor configuration is a documented administrator REST write; " +
-		"the deployment console has no socket and sealed-secret-reference setup form",
-	"POST /v1/m/deploy/executor/test": "the documented administrator REST probe tests saved Docker setup; " +
-		"the deployment console has no saved-setup connection-test control",
-	"GET /v1/m/orchestration/stream": "the orchestration SSE stream remains REST/SDK; " +
-		"the Business console reads graph, flows and schedules through typed queries",
 	// The work console lists and revokes decisions but has no decision-detail, decision-request
 	// answer or dead-letter replay control. The CLI serves each: `olivares work get decision`,
 	// `olivares message decision respond` and `olivares work replay event`.
@@ -2177,11 +2483,27 @@ func TestSkillsRoutesHaveConsoleDisposition(t *testing.T) {
 		"GET /v1/m/skills/packs/{}/diff",
 	} {
 		t.Run(key, func(t *testing.T) {
+			if !skillsHeld {
+				// A build without the skills catalog (EDITIONS R8, Engineer) registers none of
+				// its operations: the registry placeholder answers the namespace.
+				if routed[key] {
+					t.Fatal("a build without the skills catalog registers its operation")
+				}
+				return
+			}
 			if !routed[key] {
 				t.Fatal("the published skills operation must remain registered")
 			}
 			deferred := strings.TrimSpace(deferredSurfaces[key]) != ""
 			if key == "PUT /v1/m/skills/assignments/{}" {
+				// The Community export withholds the Skills console (Engineer), and the pin edit's
+				// caller with it: there it may only have no stale deferral.
+				if exportedTree() {
+					if deferred {
+						t.Fatal("the console pin edit must have no stale deferral in the exported tree")
+					}
+					return
+				}
 				if !called[key] || deferred {
 					t.Fatal("the console pin edit must retain its caller and have no stale deferral")
 				}
@@ -2227,12 +2549,15 @@ func TestDepartmentRoutesHaveEditionConsoleDisposition(t *testing.T) {
 // edition reads, or the Business build fails on a stale deferral once its caller lands.
 func TestFinOpsChangeCostDeferralIsCommunityOnly(t *testing.T) {
 	requireCommunityOnlyDeferral(t, "GET /v1/m/finops/spend/changes")
+	requireCommunityOnlyDeferral(t, "GET /v1/m/finops/spend/work-items/{}")
+	requireCommunityOnlyDeferral(t, "GET /v1/m/finops/spend/work-items")
 }
 
 // businessDeployRoutes are the deployment routes the Business console's one Deploy page calls:
 // definitions first, with plan, apply, verify, rollback, retire, revisions, edit and delete on a
-// definition, the wirings, the operations ledger and the executor readiness. Community answers
-// them with 501 and declares them once, in the Community block of withEditionConsoleSurfaces.
+// definition, the wirings, the operations ledger and the executor readiness. The Community build
+// does not register them: its export withholds the deploy module, and the registry placeholder
+// answers the namespace with the module's 501 refusal (core/modulespec/modules.json refusal).
 var businessDeployRoutes = []string{
 	"GET /v1/m/deploy/definitions",
 	"GET /v1/m/deploy/definitions/{}",
@@ -2250,11 +2575,17 @@ var businessDeployRoutes = []string{
 	"DELETE /v1/m/deploy/definitions/{}",
 }
 
-// Deployment controls belong to the Business console's Deploy page; Community keeps the deferrals.
-func TestDeploymentDeferralsAreCommunityOnly(t *testing.T) {
+// Deployment controls belong to the Business console's Deploy page, so no build defers them:
+// the Business build's console calls them, and the Community build does not register them.
+func TestDeploymentRoutesAreNeverDeferred(t *testing.T) {
 	for _, route := range businessDeployRoutes {
 		t.Run(route, func(t *testing.T) {
-			requireCommunityOnlyDeferral(t, route)
+			if _, shared := consoleDeferredOperatorSurface[route]; shared {
+				t.Fatalf("%s is deferred in the inventory every edition reads; the Business console calls it", route)
+			}
+			if reason := strings.TrimSpace(withEditionConsoleSurfaces(map[string]string{})[route]); reason != "" {
+				t.Fatalf("%s is deferred in the %s build (%s); the Business console calls it and Community does not register it", route, thisEdition.name, reason)
+			}
 		})
 	}
 }
@@ -2304,13 +2635,22 @@ func TestOrchestrationRoutesHaveEditionConsoleDisposition(t *testing.T) {
 		path := "/v1/m/orchestration/" + suffix
 		key := method + " " + path
 		t.Run(operation, func(t *testing.T) {
+			deferred := strings.TrimSpace(deferredSurfaces[key]) != ""
+			// A Community build does not carry the orchestration module: its placeholder
+			// keeps the module's refusal under the namespace and registers no route, so the
+			// console neither calls nor defers one.
+			if thisEdition.name == "community" {
+				if routed[key] || deferred || called[key] {
+					t.Fatalf("Community: registered %v, deferred %v, called %v; want none", routed[key], deferred, called[key])
+				}
+				return
+			}
 			if !routed[key] {
 				t.Fatal("the published orchestration operation must remain registered")
 			}
-			deferred := strings.TrimSpace(deferredSurfaces[key]) != ""
-			if thisEdition.name == "community" || suffix == "stream" {
+			if suffix == "stream" {
 				if !deferred || called[key] {
-					t.Fatal("the Community refusal or REST stream must retain its reason and have no console control")
+					t.Fatal("the REST stream must retain its reason and have no console control")
 				}
 			} else if !called[key] || deferred {
 				t.Fatal("the assembled Business console must have a caller and no stale Community deferral")
@@ -2402,6 +2742,23 @@ func TestPreviewAndExecutorRoutesHaveConsoleDisposition(t *testing.T) {
 		}
 	})
 	t.Run("REST executor setup", func(t *testing.T) {
+		// Deployment is Business (EDITIONS.md FL3): a Community build wires none of it (wire_deploy_noenterprise.go),
+		// the registry placeholder holds the namespace, and the Community export carries neither the executor's
+		// engine half (cmd/olivares/deployexec*.go) nor the deployment console. There the executor setup must not be
+		// registered at all; the licensed build keeps the console disposition below.
+		if thisEdition.name != "enterprise" {
+			for _, key := range []string{
+				"GET /v1/m/deploy/executor",
+				"GET /v1/m/deploy/executor/config",
+				"PUT /v1/m/deploy/executor/config",
+				"POST /v1/m/deploy/executor/test",
+			} {
+				if routed[key] {
+					t.Errorf("%s is registered in a Community build, which holds no deployment (Business)", key)
+				}
+			}
+			return
+		}
 		if !called["GET /v1/m/deploy/executor"] && strings.TrimSpace(deferredSurfaces["GET /v1/m/deploy/executor"]) == "" {
 			t.Fatal("the deployment console must retain its executor readiness read or declare its deferral")
 		}
@@ -2504,7 +2861,7 @@ func TestConsoleStreamImportedPathFunctions(t *testing.T) {
 		if len(raw) != wantRaw || len(unresolved) != wantUnresolved {
 			t.Fatalf("streams=%v unresolved=%v; want %d streams and %d unresolved sites", paths, unresolved, wantRaw, wantUnresolved)
 		}
-		if wantRaw == 2 && !mismasRutas(paths, []string{"/v1/m/first/runs/{}/stream", "/v1/m/second/runs/{}/stream"}) {
+		if wantRaw == 2 && !sameRoutes(paths, []string{"/v1/m/first/runs/{}/stream", "/v1/m/second/runs/{}/stream"}) {
 			t.Fatalf("imports lost their module scope: %v", paths)
 		}
 	}
@@ -2585,90 +2942,80 @@ func TestDirectAPIFetchSurfaceMutation(t *testing.T) {
 		return false
 	}
 	if !hasSurface() {
-		t.Fatal("la llamada directa a apiFetch debe contar como superficie POST")
+		t.Fatal("the direct apiFetch call must count as a POST surface")
 	}
 
-	// Mutante pedido: al quitar el transporte, la ruta deja de estar cubierta. Así se prueba la
-	// negativa; un parser que inventara la misma superficie desde BASE pasaría el caso positivo.
+	// Remove the transport to prove that the parser does not infer coverage from BASE alone.
 	mutant := strings.Replace(source, "apiFetch<unknown>", "withoutConsoleTransport<unknown>", 1)
 	if err := os.WriteFile(path, []byte(mutant), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if hasSurface() {
-		t.Fatal("el mutante sin transporte todavía aparece cubierto: la guarda inventa superficie")
+		t.Fatal("removing the transport still reports coverage")
 	}
 }
 
-// transporteVerbo decide si un envoltorio local puede resolverse, y su rama importante —«manda la
-// ruta con MÁS DE UN verbo, así que NO»— es hoy INALCANZABLE desde el árbol: ningún envoltorio
-// ramifica el verbo pasando su propio parámetro (`send()` en features/work usa `intent.path`, un
-// campo, así que ni siquiera casa la forma). Una rama que nadie puede disparar no está probada
-// porque el test pase: se fabrica el caso. Verificado por mutación — relajar `!= 1` a `< 1` NO
-// rompía nada antes de que existiera esta prueba.
+// Exercise a wrapper that forwards its path with two methods. The production dispatcher reads
+// intent.path instead of forwarding its parameter, so it cannot exercise this refusal. Accepting
+// any nonempty set of methods must fail this test.
 func TestTransportWrapperRefusesABranchingVerb(t *testing.T) {
-	unSoloVerbo := `
+	singleMethod := `
 	  const opts = { headers }
-	  return http.post<T>(ruta, undefined, opts)
+	  return http.post<T>(routePath, undefined, opts)
 	`
-	if v, ok := transporteVerbo(unSoloVerbo, "ruta"); !ok || v != "post" {
-		t.Fatalf("un envoltorio con UN verbo debe resolverse a post, dio (%q, %v)", v, ok)
+	if v, ok := wrapperMethod(singleMethod, "routePath"); !ok || v != "post" {
+		t.Fatalf("wrapper with one method: got (%q, %v), want (post, true)", v, ok)
 	}
 
-	// El caso que el árbol no tiene: el mismo parámetro sale por dos verbos distintos.
-	dosVerbos := `
-	  if (modo === 'parcial') {
-	    return http.patch<T>(ruta, body, opts)
+	// Forward the same parameter using two distinct methods.
+	twoMethods := `
+	  if (mode === 'partial') {
+	    return http.patch<T>(routePath, body, opts)
 	  }
-	  return http.post<T>(ruta, body, opts)
+	  return http.post<T>(routePath, body, opts)
 	`
-	if v, ok := transporteVerbo(dosVerbos, "ruta"); ok {
-		t.Fatalf("con DOS verbos hay que negarse: elegir uno inventaría llamadas que la consola "+
-			"quizá no hace, y eso debilita la guarda que este fichero existe para sostener. Dio %q", v)
+	if v, ok := wrapperMethod(twoMethods, "routePath"); ok {
+		t.Fatalf("wrapper with two methods unexpectedly resolved to %q", v)
 	}
 
-	// Y el que no manda SU parámetro como ruta tampoco es un transporte.
-	otraRuta := `return http.get<T>(OTRA_CONSTANTE, opts)`
-	if _, ok := transporteVerbo(otraRuta, "ruta"); ok {
-		t.Fatal("sólo es transporte si viaja SU propio parámetro como ruta")
+	// A wrapper that forwards a different value cannot supply the path.
+	otherPath := `return http.get<T>(OTHER_CONSTANT, opts)`
+	if _, ok := wrapperMethod(otherPath, "routePath"); ok {
+		t.Fatal("the wrapper must forward its own path parameter")
 	}
 }
 
-// pathSetFor tiene dos negativas que el árbol de hoy NO puede disparar —más de ocho ramas, y una
-// rama que no es ruta absoluta—, y una negativa que nadie puede provocar no está probada porque el
-// test pase: quitar el tope de 8 NO rompía nada. Se fabrica el caso.
+// Exercise the eight-branch bound and rejection of a relative branch, both otherwise unreachable
+// with the current helpers.
 func TestPathSetForRefusesWhatItCannotResolveHonestly(t *testing.T) {
-	// El caso bueno, para que las negativas de abajo no las pase un evaluador que diga nil siempre.
-	bueno := "\n\tconst base = scope\n\t\t? `/v1/console/sso/tenants/${id(scope)}`\n\t\t: '/v1/console/sso'\n" +
+	// A resolver that always returns nil must fail the positive case.
+	valid := "\n\tconst base = scope\n\t\t? `/v1/console/sso/tenants/${id(scope)}`\n\t\t: '/v1/console/sso'\n" +
 		"\treturn alias\n\t\t? `${base}/idps/${id(alias)}`\n\t\t: base\n"
-	if set := pathSetFor(bueno); len(set) != 4 {
-		t.Fatalf("dos ternarios sobre un const dan CUATRO rutas, dio %d: %v", len(set), set)
+	if set := pathSetFor(valid); len(set) != 4 {
+		t.Fatalf("two conditionals on a constant should produce four routes, got %d: %v", len(set), set)
 	}
 
-	// Más de ocho: cuatro consts binarios interpolados en el return son dieciséis.
+	// Four binary constants in the return expression already produce sixteen combinations.
 	var b strings.Builder
 	b.WriteString("\n")
 	for _, n := range []string{"a", "b", "c", "d"} {
 		fmt.Fprintf(&b, "\tconst %s = x ? `/v1/%s1` : `/v1/%s2`\n", n, n, n)
 	}
-	b.WriteString("\treturn y ? `${a}${b}${c}${d}` : `${a}${b}${c}${d}/otra`\n")
+	b.WriteString("\treturn y ? `${a}${b}${c}${d}` : `${a}${b}${c}${d}/other`\n")
 	if set := pathSetFor(b.String()); set != nil {
-		t.Fatalf("con %d ramas hay que negarse: enumerar 2^n inventa rutas que nadie escribió", len(set))
+		t.Fatalf("expected refusal above the branch limit, got %d routes", len(set))
 	}
 
-	// Una rama que no es ruta absoluta invalida el conjunto ENTERO: media resolución emite
-	// fragmentos que el router jamás registra, y eso sale rojo en el test hermano por lo equivocado.
-	if set := pathSetFor("\n\treturn c ? `/v1/console/sso` : `relativa/no`\n"); set != nil {
-		t.Fatalf("una rama relativa invalida el conjunto, dio %v", set)
+	// One relative branch invalidates the whole set. Partial results would claim routes the router
+	// never registered.
+	if set := pathSetFor("\n\treturn c ? `/v1/console/sso` : `relative/no`\n"); set != nil {
+		t.Fatalf("one relative branch must invalidate the set, got %v", set)
 	}
 }
 
-// El `??` de TypeScript no es un condicional, y confundirlo declara irresoluble una ruta concreta.
-// Hoy la distinción no la dispara el árbol —la fábrica de intents normaliza esas interpolaciones
-// antes—, así que va con su caso fabricado: una rama que nadie puede provocar no está probada
-// porque el test pase, y `??` es demasiado común en TypeScript para dejarla a la suerte.
-// mapaDeRutas resuelve un mapa de rutas hermanas, o no lo resuelve: media resolución inventa
-// rutas que nadie llama, y una ruta inventada se lee como cobertura.
-func mismasRutas(a, b []string) bool {
+// Nullish coalescing inside an interpolation leaves a concrete path. The intent factory normally
+// normalizes it before this point. A sibling route map is usable only if every entry resolves.
+func sameRoutes(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -2683,70 +3030,79 @@ func mismasRutas(a, b []string) bool {
 func TestMapaDeRutasResuelveEnteroONada(t *testing.T) {
 	consts := map[string]string{"BASE": "/v1/m/catalog"}
 
-	// ⭐ EL CASO QUE FALLÓ AL ESCRIBIRLO: la primera versión acotaba el cuerpo con `[^}]*` y
-	// cortaba en la `}` de `${BASE}`, devolviendo CERO valores con el mapa entero delante.
-	t.Run("una interpolación no termina el objeto", func(t *testing.T) {
-		got := mapaDeRutas("const M: Record<K, string> = {\n"+
+	// A closing brace inside a template interpolation belongs to the value and must not truncate the
+	// object.
+	t.Run("an interpolation does not terminate the object", func(t *testing.T) {
+		got := resolveRouteMaps("const M: Record<K, string> = {\n"+
 			"  mcp: `${BASE}/mcp-admission/policy`,\n"+
 			"  connector: `${BASE}/connector-admission/policy`,\n"+
 			"}\n", consts)
 		want := []string{"/v1/m/catalog/mcp-admission/policy", "/v1/m/catalog/connector-admission/policy"}
-		if !mismasRutas(got["M"], want) {
-			t.Fatalf("M = %v, quería %v", got["M"], want)
+		if !sameRoutes(got["M"], want) {
+			t.Fatalf("M = %v, want %v", got["M"], want)
 		}
 	})
 
-	t.Run("comillas simples también", func(t *testing.T) {
-		got := mapaDeRutas("const M = {\n  a: '/v1/m/x',\n}\n", consts)
-		if want := []string{"/v1/m/x"}; !mismasRutas(got["M"], want) {
-			t.Fatalf("M = %v, quería %v", got["M"], want)
+	t.Run("single-quoted strings", func(t *testing.T) {
+		got := resolveRouteMaps("const M = {\n  a: '/v1/m/x',\n}\n", consts)
+		if want := []string{"/v1/m/x"}; !sameRoutes(got["M"], want) {
+			t.Fatalf("M = %v, want %v", got["M"], want)
 		}
 	})
 
-	// Las dos negativas: si UNA entrada no se resuelve, el mapa entero se rechaza. Sin esto el
-	// resolutor emitiría las que sí puede y la llamada quedaría contada como cubierta a medias.
-	t.Run("rechaza el mapa entero si una interpolación es desconocida", func(t *testing.T) {
-		got := mapaDeRutas("const M = {\n  a: `${BASE}/x`,\n  b: `${DESCONOCIDA}/y`,\n}\n", consts)
-		if _, hay := got["M"]; hay {
-			t.Fatalf("resolvió a medias: %v", got["M"])
+	// Reject the whole map when a single entry cannot be resolved.
+	t.Run("reject the entire map for an unknown interpolation", func(t *testing.T) {
+		got := resolveRouteMaps("const M = {\n  a: `${BASE}/x`,\n  b: `${UNKNOWN}/y`,\n}\n", consts)
+		if _, exists := got["M"]; exists {
+			t.Fatalf("partially resolved a map: %v", got["M"])
 		}
 	})
 
-	t.Run("rechaza el mapa entero si un valor no es una ruta absoluta", func(t *testing.T) {
-		got := mapaDeRutas("const M = {\n  a: `${BASE}/x`,\n  b: `relativa/y`,\n}\n", consts)
-		if _, hay := got["M"]; hay {
-			t.Fatalf("aceptó una ruta relativa: %v", got["M"])
+	t.Run("reject the entire map for a relative route", func(t *testing.T) {
+		got := resolveRouteMaps("const M = {\n  a: `${BASE}/x`,\n  b: `relative/y`,\n}\n", consts)
+		if _, exists := got["M"]; exists {
+			t.Fatalf("accepted a relative route: %v", got["M"])
 		}
 	})
 
-	// Control positivo del propio control: sin esto, un `mapaDeRutas` que devolviera SIEMPRE nada
-	// pasaría las dos negativas de arriba y las dos positivas serían lo único que lo delata.
-	t.Run("un objeto sin valores de cadena no es un mapa de rutas", func(t *testing.T) {
-		if got := mapaDeRutas("const M = {\n  a: 1,\n}\n", consts); len(got) != 0 {
-			t.Fatalf("inventó un mapa: %v", got)
+	// Check the empty result for an object with no string values.
+	t.Run("an object without string values is not a route map", func(t *testing.T) {
+		if got := resolveRouteMaps("const M = {\n  a: 1,\n}\n", consts); len(got) != 0 {
+			t.Fatalf("invented a route map: %v", got)
 		}
 	})
 }
 
 func TestNullishCoalescingIsNotATernary(t *testing.T) {
-	casos := []struct {
-		nombre string
-		ruta   string
-		quiero bool
+	cases := []struct {
+		name      string
+		routePath string
+		want      bool
 	}{
-		{"coalescencia sola", "/v1/m/sessions/work-items/${id(args.itemId ?? '')}/lease/renew", false},
-		{"ternario de verdad", "/v1/m/x/${flag ? 'a' : 'b'}", true},
-		{"las dos cosas", "/v1/m/x/${id(a ?? '')}/${flag ? 'a' : 'b'}", true},
-		{"sin interpolación", "/v1/m/x/y", false},
+		{"nullish default only", "/v1/m/sessions/work-items/${id(args.itemId ?? '')}/lease/renew", false},
+		{"conditional only", "/v1/m/x/${flag ? 'a' : 'b'}", true},
+		{"both forms", "/v1/m/x/${id(a ?? '')}/${flag ? 'a' : 'b'}", true},
+		{"no interpolation", "/v1/m/x/y", false},
 	}
-	for _, c := range casos {
-		if got := esCondicionalInterp(c.ruta); got != c.quiero {
-			t.Errorf("%s: esCondicionalInterp(%q) = %v, quiero %v", c.nombre, c.ruta, got, c.quiero)
+	for _, c := range cases {
+		if got := hasConditionalInterpolation(c.routePath); got != c.want {
+			t.Errorf("%s: hasConditionalInterpolation(%q) = %v, want %v", c.name, c.routePath, got, c.want)
 		}
 	}
 }
 
 func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
+	// Single sign-on is Business (EDITIONS I4). The Community binary does not carry it: fresh or
+	// with providers stored before a downgrade, it answers its ten reads and removals 403
+	// edition_required naming Olivares AI Business, reading, returning and removing nothing stored
+	// (TestCommunityAnswersEverySSORouteNamingBusiness). A stored provider's read and removal are
+	// called from web/src by the Business client (features/console/sso-api.ts), and the inbound
+	// SCIM server's two reads (I7) by its Business client (features/identity/scim-api.ts), so
+	// none of them is deferred. Only the lists of a scope's providers have no caller in web/src:
+	// the licensed console's providers tab reads them.
+	for _, route := range []string{"GET /v1/console/sso/idps", "GET /v1/console/sso/tenants/{}/idps"} {
+		surfaces[route] = "Business single sign-on (I4): the licensed console's providers tab lists a scope's providers; Community answers 403 edition_required naming Business"
+	}
 	if !newTenantsCmd().HasSubCommands() {
 		maps.Copy(surfaces, map[string]string{
 			// The collection transports remain in the shared typed client. These
@@ -2756,18 +3112,20 @@ func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
 			"PUT /v1/system/orgs/{}/region": "Enterprise organization residency: Community answers 501 organizations_unavailable; its console control is private",
 			"PUT /v1/system/orgs/{}/status": "Enterprise organization status: Community answers 501 organizations_unavailable; its console control is private",
 			"GET /v1/system/residency":      "the configured-registry read remains an authenticated shared REST/SDK surface; its console selector is private",
-			// Recordings console pages are Business (dce1bacb1): this build has no caller for these
-			// routes. Tracked in.
-			"GET /v1/m/recording/config":                 "Recordings are Business: the Community console has no recording screen",
-			"GET /v1/m/recording/notice":                 "Recordings are Business: the Community console has no recording screen",
-			"GET /v1/m/recording/sessions":               "Recordings are Business: the Community console has no recording screen",
-			"GET /v1/m/recording/sessions/{}/export":     "Recordings are Business: the Community console has no recording screen",
-			"GET /v1/m/recording/sessions/{}/unified":    "Recordings are Business: the Community console has no recording screen",
-			"GET /v1/m/recording/sessions/{}/verify":     "Recordings are Business: the Community console has no recording screen",
-			"POST /v1/m/recording/ack":                   "Recordings are Business: the Community console has no recording screen",
-			"POST /v1/m/recording/sessions/{}/seal":      "Recordings are Business: the Community console has no recording screen",
-			"POST /v1/m/recording/sessions/{}/summarize": "Recordings are Business: the Community console has no recording screen",
-			"PUT /v1/m/recording/config":                 "Recordings are Business: the Community console has no recording screen",
+		})
+	}
+	if !carriesWithheldModules() {
+		const guardianRefused = "guardian rules are the R27 add-on's (Olivares AI Business): this build mounts the route " +
+			"with 403 edition_required only, and the guardian screen is the licensed console's"
+		maps.Copy(surfaces, map[string]string{
+			// Governance mounts the five routes with the refusal where the R27 add-on does not
+			// (modules/governance guardian_refusal.go); TestShippedConsoleCallsNoGuardianRoute holds
+			// the shipped console to calling none of them.
+			"GET /v1/m/governance/guardian/rules":       guardianRefused,
+			"POST /v1/m/governance/guardian/rules":      guardianRefused,
+			"PUT /v1/m/governance/guardian/rules/{}":    guardianRefused,
+			"DELETE /v1/m/governance/guardian/rules/{}": guardianRefused,
+			"GET /v1/m/governance/guardian/actions":     guardianRefused,
 		})
 	}
 	if thisEdition.departmentService == nil {
@@ -2823,44 +3181,257 @@ func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
 
 	if thisEdition.name == "community" {
 		maps.Copy(surfaces, map[string]string{
-			// Business orchestration retains these authenticated 501 contracts in Community.
-			// The private console owns their controls; each exact entry is still checked
-			// for stale registration or a returned Community caller.
-			"GET /v1/m/orchestration/graph":                             "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/graph/neighbors":                   "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/flows":                             "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/timeline":                          "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/schedules":                         "Business orchestration: Community answers 501; its console control is private",
-			"POST /v1/m/orchestration/schedules":                        "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/schedules/{}":                      "Business orchestration: Community answers 501; its console control is private",
-			"PATCH /v1/m/orchestration/schedules/{}":                    "Business orchestration: Community answers 501; its console control is private",
-			"POST /v1/m/orchestration/schedules/{}/fire":                "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/schedules/{}/decisions":            "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/schedules/{}/revisions":            "Business orchestration: Community answers 501; its console control is private",
-			"POST /v1/m/orchestration/schedules/{}/restore":             "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/decisions":                         "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/workflows":                         "Business orchestration: Community answers 501; its console control is private",
-			"POST /v1/m/orchestration/workflows":                        "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/workflows/{}":                      "Business orchestration: Community answers 501; its console control is private",
-			"PATCH /v1/m/orchestration/workflows/{}":                    "Business orchestration: Community answers 501; its console control is private",
-			"PUT /v1/m/orchestration/workflows/{}/steps":                "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/workflows/{}/revisions":            "Business orchestration: Community answers 501; its console control is private",
-			"POST /v1/m/orchestration/workflows/{}/restore":             "Business orchestration: Community answers 501; its console control is private",
-			"POST /v1/m/orchestration/workflows/{}/dry-run":             "Business orchestration: Community answers 501; its console control is private",
-			"POST /v1/m/orchestration/workflows/{}/run":                 "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/workflows/{}/runs":                 "Business orchestration: Community answers 501; its console control is private",
-			"GET /v1/m/orchestration/workflows/{}/runs/{}":              "Business orchestration: Community answers 501; its console control is private",
-			"POST /v1/m/orchestration/workflows/{}/runs/{}/reauthorize": "Business orchestration: Community answers 501; its console control is private",
-
+			// The default role of a new person from the organization's identity is set on the
+			// Business console's single sign-on and directory pages; Community, which has
+			// neither, reads it through REST and refuses the write with edition_required.
+			"GET /v1/members/default-role": "the default role of single sign-on is shown on the Business console's SSO and directory pages",
+			"PUT /v1/members/default-role": "choosing the default role of single sign-on is Business: Community answers edition_required",
+			// The claims debug view of single sign-on is shown on the Business console's SSO
+			// and identity pages; Community refuses both reads with edition_required.
+			"GET /v1/console/sso/claims": "the single sign-on claims view is on the Business console's SSO page",
+			"GET /v1/members/sso-claims": "the single sign-on claims view is on the Business console's identity page",
 			// Registered as a Business seam (38d3e1027): Community answers 501 business_required.
 			"GET /v1/m/governance/approvals/review-quality": "Business approval review quality: Community answers 501 business_required; its console control is private",
+			// Break-glass is Business (EDITIONS R22): Community answers 501 business_required on these
+			// routes, and the emergency grants page is the Business console's (its licensed client is
+			// web-overlay/src/features/governance/break-glass-api.ts), so this console calls none of them.
+			"GET /v1/m/governance/breakglass":            "Business break-glass: Community answers 501 business_required; its console control is private",
+			"GET /v1/m/governance/breakglass/{}":         "Business break-glass: Community answers 501 business_required; its console control is private",
+			"GET /v1/m/governance/breakglass/{}/uses":    "Business break-glass: Community answers 501 business_required; its console control is private",
+			"POST /v1/m/governance/breakglass":           "Business break-glass: Community answers 501 business_required; its console control is private",
+			"POST /v1/m/governance/breakglass/{}/review": "Business break-glass: Community answers 501 business_required; its console control is private",
+			"POST /v1/m/governance/breakglass/{}/revoke": "Business break-glass: Community answers 501 business_required; its console control is private",
+			// Policy export to AWS AgentCore is Business: its screen and client live in the licensed
+			// console, so this console calls neither route.
+			"POST /v1/m/governance/agentcore-export/plan":  "Business AgentCore policy export: its console control is the licensed console's",
+			"POST /v1/m/governance/agentcore-export/apply": "Business AgentCore policy export: its console control is the licensed console's",
 
 			// Business FinOps: the Business console's changes tab calls it, so the shared inventory must not defer it.
 			"GET /v1/m/finops/spend/changes": "Business FinOps cost per merged change: Community answers 501; its console control is private",
+			// Business FinOps: the Business console's work item overview calls it.
+			"GET /v1/m/finops/spend/work-items/{}": "Business cost of a work item's sessions: Community answers 501; its console control is private",
+			// Business FinOps: the Business console's Work table reads a page of items' costs at once.
+			"GET /v1/m/finops/spend/work-items": "Business cost of each listed work item's sessions: Community answers 501; its console control is private",
+
+			// The managed MCP gateway is Engineer (EDITIONS R14): its roster and server removal are
+			// the licensed console's gateway reader, so this console calls neither route.
+			"GET /v1/console/mcp-gateway":               "Engineer managed MCP gateway: the Community console reads none; its console control is the licensed console's",
+			"DELETE /v1/console/mcp-gateway/servers/{}": "Engineer managed MCP gateway: the Community console removes none; its console control is the licensed console's",
+
+			// Stored session secrets and their grants are Engineer (EDITIONS X4, the session-secrets
+			// placement): the Community console carries no grant control, and the licensed console's
+			// grant client calls these, so this console calls none of them.
+			"GET /v1/m/governance/session-secrets":              "Engineer stored session secrets: the Community console reads none; its console control is the licensed console's",
+			"DELETE /v1/m/governance/session-secrets/{}/grants": "Engineer session secret grants: the Community console removes none; its console control is the licensed console's",
+
+			// Session templates are Engineer as a whole (EDITIONS): the Community console carries
+			// none of their code, and the licensed console's template screens and launch picker call
+			// these, so this console calls none of them.
+			"GET /v1/m/sessions/templates":               "Engineer session templates: the Community console lists none; its console control is the licensed console's",
+			"GET /v1/m/sessions/templates/{}":            "Engineer session templates: the Community console reads none; its console control is the licensed console's",
+			"POST /v1/m/sessions/templates":              "Engineer session templates: the Community console creates none; its console control is the licensed console's",
+			"PUT /v1/m/sessions/templates/{}":            "Engineer session templates: the Community console changes none; its console control is the licensed console's",
+			"DELETE /v1/m/sessions/templates/{}":         "Engineer session templates: the Community console deletes none; its console control is the licensed console's",
+			"POST /v1/m/sessions/templates/{}/apply":     "Engineer session templates: the Community console previews none; its console control is the licensed console's",
+			"POST /v1/m/sessions/templates/{}/duplicate": "Engineer session templates: the Community console duplicates none; its console control is the licensed console's",
 		})
-		for _, route := range businessDeployRoutes {
-			surfaces[route] = "Business deployment: the Business console's one Deploy page calls it; Community answers 501"
+		// Sharing a session with named guests and a folder by link is Business (EDITIONS K4):
+		// Community registers these routes only to answer 403 edition_required, and their console
+		// controls (Shared sessions, a folder's links) are the Business console's.
+		for _, route := range []string{
+			"POST /v1/m/sessions/runs/{}/shares", "GET /v1/m/sessions/runs/{}/shares",
+			"POST /v1/m/sessions/runs/{}/shares/{}/revoke", "POST /v1/m/sessions/runs/{}/shares/{}/proposals/{}/decision",
+			"GET /v1/m/sessions/shares/{}", "POST /v1/m/sessions/shares/{}/proposals",
+			"POST /v1/m/sessions/workspaces/{}/shares", "GET /v1/m/sessions/workspaces/{}/shares",
+			"DELETE /v1/m/sessions/workspaces/{}/shares/{}",
+			"GET /v1/m/sessions/share-links/policy", "PUT /v1/m/sessions/share-links/policy",
+		} {
+			surfaces[route] = "Business sharing (EDITIONS K4): Community answers 403 edition_required; its console control is the Business console's"
 		}
+	} else {
+		//-executor.md ships saved Docker setup as REST APIs without console controls.
+		// The deployment console still reads structural readiness through GET /executor. Only a
+		// build that carries the deploy module registers these routes: the Community export
+		// withholds it (EDITIONS FL3).
+		maps.Copy(surfaces, map[string]string{
+			"GET /v1/m/deploy/executor/config": "saved executor setup is a documented administrator REST read; " +
+				"the deployment console reads GET /executor readiness and has no saved-setup form",
+			"PUT /v1/m/deploy/executor/config": "saved executor configuration is a documented administrator REST write; " +
+				"the deployment console has no socket and sealed-secret-reference setup form",
+			"POST /v1/m/deploy/executor/test": "the documented administrator REST probe tests saved Docker setup; " +
+				"the deployment console has no saved-setup connection-test control",
+		})
+		// Only a build that carries the orchestration module registers its routes: the
+		// Community export withholds it (EDITIONS R31).
+		surfaces["GET /v1/m/orchestration/stream"] = "the orchestration SSE stream remains REST/SDK; " +
+			"the Business console reads graph, flows and schedules through typed queries"
 	}
 	return surfaces
+}
+
+// calledRoutes answers whether the console calls a registered route.
+type calledRoutes map[string]bool
+
+// consoleCalledRoutes is every method and path shape the console calls.
+func consoleCalledRoutes(calls []clientCall) calledRoutes {
+	called := calledRoutes{}
+	for _, c := range calls {
+		called[c.method+" "+c.path] = true
+	}
+	return called
+}
+
+// has reports whether the console calls key. A route ending in /* is a wildcard the router
+// serves for every path below it, so a console call to any such path with the same method
+// is a call to it: the call to /servers/{}/versions/{} reaches GET /servers/*
+// (the Business distribution).
+func (c calledRoutes) has(key string) bool {
+	if c[key] {
+		return true
+	}
+	prefix, wildcard := strings.CutSuffix(key, "/*")
+	if !wildcard {
+		return false
+	}
+	for k := range c {
+		if strings.HasPrefix(k, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// routeServesCall reports whether a registered route serves the console's call: the route of
+// that method and path, or a wildcard route of that method (ending in /*) that the call's path
+// lies below. It is the call-side twin of calledRoutes.has (the Business distribution).
+func routeServesCall(routed map[string]bool, method, path string) bool {
+	if routed[method+" "+path] {
+		return true
+	}
+	for i := len(path) - 1; i > 0; i-- {
+		if path[i] == '/' && routed[method+" "+path[:i]+"/*"] {
+			return true
+		}
+	}
+	return paramRouteServing(routed, method, path) != ""
+}
+
+// paramRouteServing is the registered route of method that serves path where path writes a
+// literal and the route has a parameter ({}), segment by segment and at the same depth; among
+// several, the one the router prefers: the most literal segments, compared from the left. ""
+// when none does. A parameter in the call ({}) matches only a parameter: its value is unknown.
+func paramRouteServing(routed map[string]bool, method, path string) string {
+	want := strings.Split(path, "/")
+	best, bestKey := []bool(nil), ""
+	for key := range routed {
+		m, route, ok := strings.Cut(key, " ")
+		if !ok || m != method {
+			continue
+		}
+		have := strings.Split(route, "/")
+		if len(have) != len(want) {
+			continue
+		}
+		literal := make([]bool, len(have))
+		matches := true
+		for i := range have {
+			switch {
+			case have[i] == want[i]:
+				literal[i] = have[i] != "{}"
+			case have[i] == "{}" && want[i] != "{}":
+			default:
+				matches = false
+			}
+			if !matches {
+				break
+			}
+		}
+		if !matches {
+			continue
+		}
+		if best == nil || moreLiteral(literal, best) || (!moreLiteral(best, literal) && key < bestKey) {
+			best, bestKey = literal, key
+		}
+	}
+	return bestKey
+}
+
+// moreLiteral reports whether a holds a literal at the first segment where a and b differ.
+func moreLiteral(a, b []bool) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i]
+		}
+	}
+	return false
+}
+
+// servedBy adds to c, for each call no registered route serves by its exact shape, the
+// parameter route that serves it (paramRouteServing), so a route reached through a literal
+// counts as called (the Inventory sheet's owner write reaches PUT /entities/{kind}/{id}/owner).
+func (c calledRoutes) servedBy(routed map[string]bool) calledRoutes {
+	for key := range c {
+		if routed[key] {
+			continue
+		}
+		method, path, ok := strings.Cut(key, " ")
+		if !ok {
+			continue
+		}
+		if route := paramRouteServing(routed, method, path); route != "" {
+			c[route] = true
+		}
+	}
+	return c
+}
+
+// scimClientReads are the SCIM endpoints only the organization's SCIM client reads, with the
+// path as the SCIM how-to writes it.
+var scimClientReads = map[string]string{
+	"GET /v1/scim/v2/Users/{}":  "/v1/scim/v2/Users/{id}",
+	"GET /v1/scim/v2/Groups":    "/v1/scim/v2/Groups",
+	"GET /v1/scim/v2/Groups/{}": "/v1/scim/v2/Groups/{id}",
+}
+
+// The console declares no caller for an endpoint only the organization's SCIM client reads; the
+// SCIM how-to, in every language, names each of them, so the person who connects the identity
+// provider finds it, and each is declared machine-facing.
+func TestTheSCIMHowToNamesEveryEndpointASCIMClientReads(t *testing.T) {
+	pages := filepath.Join(repoRoot(t), "docs-site", "src", "content", "docs")
+	english := filepath.Join(pages, "how-to", "connectors", "sso-scim-identity.md")
+	if exportedTree() {
+		// The how-to is Olivares AI Business (ci/edition-paths.tsv, I4, I7 and M4), so the Community
+		// export does not carry it: there is no page to read here, only its absence to hold. The
+		// development and licensed trees read every copy of it.
+		if _, err := os.Stat(english); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the Community export carries %s (stat: %v), a page placed in Olivares AI Business", english, err)
+		}
+	} else {
+		docs, err := filepath.Glob(filepath.Join(pages, "*", "how-to", "connectors", "sso-scim-identity.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, doc := range append(docs, english) {
+			raw, err := os.ReadFile(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for route, path := range scimClientReads {
+				if !strings.Contains(string(raw), path+"\n") {
+					t.Errorf("%s does not name %s, which only a SCIM client reads (%s)", doc, path, route)
+				}
+			}
+		}
+	}
+	for route := range scimClientReads {
+		declared := false
+		for key := range consoleMachineFacing {
+			if route == key || strings.HasPrefix(route, key+"/") {
+				declared = true
+			}
+		}
+		if !declared {
+			t.Errorf("%s is read only by a SCIM client and is not declared machine-facing", route)
+		}
+	}
 }

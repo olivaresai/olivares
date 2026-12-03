@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -237,7 +237,8 @@ func (f Feed) Check(module, productVersion string) (Report, error) {
 		return Report{}, fmt.Errorf("%w: %q names a build with no version stamp, so no advisory range can be evaluated against it",
 			ErrVersionNotCheckable, strings.TrimSpace(productVersion))
 	}
-	cur, err := release.ParseVersion(productVersion)
+	// The product version is a build's: a release candidate is ordered below its release.
+	cur, err := release.ParseBuildVersion(productVersion)
 	if err != nil {
 		return Report{}, fmt.Errorf("%w: %q is not a semantic version: %w", ErrVersionNotCheckable, productVersion, err)
 	}

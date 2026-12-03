@@ -387,7 +387,7 @@
     }
   ],
   "schemaVersion": 39,
-  "tags": ["olivares", "control-plane", "performance"],
+  "tags": ["olivares", "server", "performance"],
   "templating": {
     "list": [
       {

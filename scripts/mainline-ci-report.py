@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """Reconcile completed mainline jobs with their GitHub tracking issues."""
@@ -30,20 +30,47 @@ def pages(request, path, field=None):
 
 # Each reported workflow and the events that start its main runs. mainline-ci reports only from
 # the public repository; battery and full-history secrets scans report wherever they run.
+LEGACY_WORKFLOWS = {"mainline-ci", "merge-gate-check", "secrets-weekly"}
 REPORTED = {"mainline-ci": {"push"}, "merge-gate-check": {"schedule", "push"}, "secrets-weekly": {"schedule"}}
 
+REPORTED.update({"pr-check": {"push"}})
+REPORTED.update({name: {"schedule"} for name in (
+    "main-suite", "race-full", "release-first-hour", "export-check", "drills-nightly",
+    "console-browser", "speed-rows", "e2e-claude", "pg-majors",
+)})
 
-def reportable(run, repo):
+# This script ships to the public Community repository. Everything added after the three legacy workflows reports only
+# from a private repository (the development one; the event's repository.private): anywhere else, the public
+# repository and every fork of it among them, it ends before any API call. No repository is named here: the published
+# tree must not name the private development repository.
+# New tracking issues one run may open; a job past the cap is filed by the next red run, never dropped for good.
+MAX_NEW_ISSUES_PER_RUN = 10
+
+
+def reportable(run, repo, private=False):
     name = run.get("name", "mainline-ci")
     # A run-name extends the workflow's name ("merge-gate-check main batteries"): match the prefix.
     if name.startswith("merge-gate-check"):
         name = "merge-gate-check"
     return (name in REPORTED and run.get("event") in REPORTED[name]
-            and (name != "mainline-ci" or repo == "olivaresai/olivares"))
+            and (name != "mainline-ci" or repo == "olivaresai/olivares")
+            and (name in LEGACY_WORKFLOWS or private is True))
 
 
-def reconcile_run(run, repo, request):
-    if (not reportable(run, repo)
+def community_record_cascaded(groups):
+    compile_jobs = [job for key, jobs in groups.items()
+                    if key == "compile" or key.startswith("compile / ") for job in jobs]
+    partition_jobs = groups.get("community-partition", [])
+    if not compile_jobs or not all(job.get("conclusion") == "success" for job in compile_jobs):
+        return True
+    if not partition_jobs or not all(job.get("conclusion") == "success" for job in partition_jobs):
+        return True
+    return any(job.get("conclusion") in {"cancelled", "timed_out", "startup_failure", None}
+               for job in groups.get("community-functional", []))
+
+
+def reconcile_run(run, repo, request, private=False):
+    if (not reportable(run, repo, private)
             or run.get("status") != "completed" or run.get("head_branch") != "main"
             or (run.get("head_repository") or {}).get("full_name") != repo):
         return
@@ -67,12 +94,18 @@ def reconcile_run(run, repo, request):
     issues = list(pages(request, f"{base}/issues?state=all"))
     # A merge's battery runs part of the shards; only the whole scheduled battery proves a recovery.
     partial = run.get("event") == "push" and run.get("name", "").startswith("merge-gate-check")
+    workflow = run.get("name", "mainline-ci")
+    is_battery = workflow == "merge-gate-check" or workflow.startswith("merge-gate-check")
+    opened = 0
     for name, jobs in groups.items():
+        if is_battery and name == "community-record" and community_record_cascaded(groups):
+            continue
         failed = [job for job in jobs if job["conclusion"] in FAILED]
         green = all(job["conclusion"] == "success" for job in jobs)
         if not failed and not green:
             continue
-        title = f"mainline-ci: job {name} failed on main"
+        prefix = "mainline-ci" if workflow in LEGACY_WORKFLOWS or workflow.startswith("merge-gate-check") else workflow
+        title = f"{prefix}: job {name} failed on main"
         matches = [issue for issue in issues if "pull_request" not in issue
                    and issue["user"]["login"] == BOT
                    and (issue["title"] == title or issue["title"].startswith(title + " @ "))]
@@ -105,8 +138,13 @@ def reconcile_run(run, repo, request):
                     body += f"\n- [{job['name']}]({job.get('html_url', url)}): {steps}."
                 if issue:
                     request("POST", path + "/comments", {"body": body})
+                elif opened >= MAX_NEW_ISSUES_PER_RUN:
+                    print(f"::warning::{title}: not filed, this run already opened {MAX_NEW_ISSUES_PER_RUN} issues; "
+                          "the next red run files it")
+                    continue
                 else:
                     request("POST", base + "/issues", {"title": title, "body": body})
+                    opened += 1
             if issue and issue["state"] == "closed":
                 request("PATCH", path, {"state": "open"})
         elif issue and issue["state"] == "open" and not partial:
@@ -143,7 +181,8 @@ def main():
         except urllib.error.HTTPError as error:
             raise RuntimeError(f"GitHub {method} {path}: HTTP {error.code}") from None
 
-    reconcile_run(event["workflow_run"], os.environ["GITHUB_REPOSITORY"], request)
+    private = (event.get("repository") or {}).get("private") is True
+    reconcile_run(event["workflow_run"], os.environ["GITHUB_REPOSITORY"], request, private)
 
 
 if __name__ == "__main__":

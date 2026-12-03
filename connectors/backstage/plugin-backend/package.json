@@ -1,7 +1,7 @@
 {
   "name": "@olivaresai/backstage-plugin-olivares-backend",
   "version": "0.1.0",
-  "description": "Backstage backend plugin: a read-only portal proxy that authenticates the Backstage user and forwards governed reads (inventory, live sessions, R/RW access-map + drift) to the Olivares AI control plane.",
+  "description": "Backstage backend plugin: a read-only portal proxy that authenticates the Backstage user and forwards governed reads (inventory, live sessions, R/RW access-map + drift) to the Olivares AI server.",
   "license": "Apache-2.0",
   "private": true,
   "main": "src/index.ts",

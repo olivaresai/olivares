@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,9 +8,9 @@
 import { useEffect, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth/context'
-import { useMinuteClock } from '@/components/layout/use-session-rail'
-import { currentAnswer } from '@/features/executive/derive'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { useClock } from '@/features/shared/clock'
+import { currentAnswer } from '@/features/shared/current-answer'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { sessionsApi, sessionsKeys } from '@/features/sessions/api'
 import { mergeSessions } from '@/features/sessions/provenance'
 import { dayIsFloorOf } from './now-sessions'
@@ -66,7 +66,7 @@ export function useRecentSessions() {
     [liveAnswer, runsAnswer],
   )
   // The minute clock moves "today" past midnight without a reload.
-  const now = useMinuteClock()
+  const now = useClock(true, { everyMs: 60_000 })
   // A page cut short hides a day's sessions only if all it holds is from that day on.
   const floor = (daysAgo: number) =>
     dayIsFloorOf(liveAnswer, runsAnswer, now, daysAgo)

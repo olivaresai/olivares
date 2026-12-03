@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 )
 
 // waitPump is a Pump whose Wait answers with the outcome the test names. It is
@@ -48,7 +47,7 @@ func TestHostedReportsAnUnreapedChildAsNotExited(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &waitPump{frames: make(chan Frame), code: tc.code, err: tc.err}
 			h := Host(p, HostedMeta{Ref: "r", Kind: KindClaude, Generation: 7})
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
 			defer cancel()
 			res, err := h.Stop(ctx)
 			if err != nil {

@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { usePreferencesStore } from '@/stores/preferences'
 import { fakeRouter } from '@/test/fake-router'
 import './i18n'
 
@@ -48,8 +49,8 @@ vi.mock('@/features/sessions/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   sessionsApi: api,
 }))
-vi.mock('@/features/agentops/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: agentOps,
 }))
 
@@ -64,9 +65,9 @@ function montar() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      {/* Sin props: el componente saca el workspace de useWorkspaceFilter (:115), no de fuera.
-          Mi primera version le pasaba workspaceId="ws-1" y el componente lo IGNORABA — un prop
-          inventado que el test daba por efectivo. */}
+      {/* No props: the component gets the workspace from useWorkspaceFilter (:115), not from outside.
+          My first version passed it workspaceId="ws-1" and the component IGNORED it — an invented
+          prop that the test took as effective. */}
       <SessionsWorkspaceView />
     </QueryClientProvider>,
   )
@@ -85,6 +86,10 @@ async function tablaConError() {
   })
   return screen.findByRole('button', { name: /retry/i })
 }
+
+// Finished sessions are hidden by default (V12, Show finished): these cases read rows of
+// every state, so they start with them shown.
+beforeEach(() => usePreferencesStore.setState({ finishedShown: true }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -127,8 +132,8 @@ describe('C-11 · la lectura manual respeta cada permiso de lectura', () => {
   })
 
   it('CONTROL: con las dos lecturas vuelve a pedir las dos', async () => {
-    // Calibra los dos de arriba: si el reintento no llamara a nadie, «no llama a la otra»
-    // pasaria por la razon equivocada.
+    // Calibrates the two above: if the retry called nobody, «it does not call the other one»
+    // would pass for the wrong reason.
     conPermisos('sessions:live:read', 'sessions:run:read')
     api.live.mockRejectedValue(new Error('boom'))
     agentOps.listRuns.mockRejectedValue(new Error('boom'))

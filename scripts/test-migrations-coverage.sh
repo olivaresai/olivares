@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -24,11 +24,11 @@
 # a fixture that is a plain directory would exercise a code path production never takes.
 set -uo pipefail
 
-# ⛔ AISLAMIENTO DE ENTORNO GIT. Git EXPORTA `GIT_DIR` a los hooks desde todo worktree ENLAZADO
-# —o sea, desde cualquier sesion en paralelo— y `GIT_DIR` MANDA SOBRE `-C`: sin sanear, los
-# repositorios desechables que construye este banco son el repositorio VIVO de quien lo invoque.
-# MEDIDO el 2026-08-30 contra un repositorio de destino desechable, con este mismo fichero y sin
-# esta linea: el destino recibio COMMITS. Falla cerrado: no poder aislar es «no he podido».
+# ⛔ GIT ENVIRONMENT ISOLATION. Git EXPORTS `GIT_DIR` to hooks from every LINKED worktree
+# (that is, from any parallel session) and `GIT_DIR` OVERRIDES `-C`: unsanitized, the
+# disposable repositories this bench builds are the LIVE repository of whoever invokes it.
+# MEASURED on 2026-08-30 against a disposable target repository, with this very file and without
+# this line: the target received COMMITS. It fails closed: not being able to isolate is «could not look».
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {

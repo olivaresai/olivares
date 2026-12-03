@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -254,7 +254,7 @@ func testUserAuthorityReadSnapshot(t *testing.T, s *sqlStore, cfg store.Config, 
 	// plan. That is fixture, not the snapshot race the 20 s budget is sampling: charged to
 	// the budget it leaves the writer handoff below with the remainder, and under -race on a
 	// contended runner the wait then reports `context deadline exceeded` (01f81b8e81 /
-	// 4859cc43f3 / 346bce0c8a). Fixture unbounded; budget at the behaviour.
+	// 4859cc43f3 / 346bce0c8a). Fixture unbounded; budget at the behavior.
 	setupCtx := context.Background()
 	var writer store.Store = s
 	if cfg.Engine == store.EngineSQLite {

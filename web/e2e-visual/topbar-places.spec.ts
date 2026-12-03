@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -98,21 +98,38 @@ async function expectBarClear(page: Page, where: string) {
   // The search: from 1100 px the Ledger puts its own query field in the bar (measured at
   // its left edge, not its ⌘K key, and only once the page has claimed the slot); the
   // shell's search button everywhere else.
+  // On a desktop the bar draws no search button of its own (the sidebar holds search, and
+  // ⌘K opens it); the Ledger's query field takes the search's place there.
   const ledgerField =
     new URL(page.url()).pathname === '/audit' &&
     (page.viewportSize()?.width ?? 0) >= 1100
-  const searchBox = ledgerField
-    ? bar.locator('[data-slot="topbar-search"] [role="search"]')
-    : bar.locator('button[aria-keyshortcuts]')
-  await searchBox.waitFor()
+  if (ledgerField)
+    await bar.locator('[data-slot="topbar-search"] [role="search"]').waitFor()
   await settled(page)
-  const search = await searchBox.boundingBox()
-  expect(search, where).not.toBeNull()
-  // No places in the bar: the left navigation is the only one.
-  expect(await bar.locator('nav').count(), where).toBe(0)
+  // No places in the bar: the left navigation is the only one. The bar may carry the open
+  // place's own sections (destination-sections), never the places themselves.
+  expect(
+    await bar.locator('nav:not([data-slot="destination-sections"])').count(),
+    where,
+  ).toBe(0)
   const title = await bar.locator('[data-slot="topbar-title"]').boundingBox()
   expect(title, where).not.toBeNull()
-  expect(title!.x + title!.width, where).toBeLessThanOrEqual(search!.x + 0.5)
+  // The title ends before the first thing the bar draws to its right: the search or the
+  // Ledger's field, the page's actions, the bell.
+  const right = await bar.evaluate((header) => {
+    const xs = [
+      ...header.querySelectorAll<HTMLElement>(
+        'button, input, a, [role="search"]',
+      ),
+    ]
+      .filter((el) => !el.closest('[data-slot="topbar-title"]'))
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => r.x)
+    return xs.length ? Math.min(...xs) : null
+  })
+  expect(right, where).not.toBeNull()
+  expect(title!.x + title!.width, where).toBeLessThanOrEqual(right! + 0.5)
   expect(await page.evaluate(overlapScan), where).toEqual([])
   // The same axe pass the a11y spec runs, but at every measured width: the issue's
   // gate is "axe 0", and target-size is what a squeezed bar breaks.

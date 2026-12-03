@@ -1,77 +1,164 @@
 <div align="center">
 
-<a href="https://olivares.ai"><img src=".github/assets/olivares-banner.png" alt="Olivares AI™ — Ground truth for enterprise AI" width="720"></a>
+<a href="https://olivares.ai"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/olivares-banner-dark.svg">
+  <img src=".github/assets/olivares-banner-light.svg" alt="Olivares AI: Every AI tool. One server. Any browser." width="720">
+</picture></a>
 
-<a href="https://olivares.ai/business"><img src=".github/assets/film-poster-business.webp" alt="Watch the Olivares AI Business film" width="720"></a>
+### Every AI tool. One server. Any browser.
+
+Run the official AI coding agents and local models on a Linux server you own, for one builder, an engineering team or every department, with nothing installed on anyone's desktop.
+
+<a href="https://olivares.ai/business"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-showcase-dark.webp">
+  <img src=".github/assets/hero-showcase-light.webp" alt="Olivares AI: every AI tool, one server, any browser. A Claude Code session in the Olivares AI console, with tabs for Antigravity, OpenCode, Kimi Code, Codex and Ollama, running on a server on your own network" width="840">
+</picture></a>
 
 **Languages:** **English** · [Español](./README.es.md) · [简体中文](./README.zh.md) · [Русский](./README.ru.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Українська](./README.uk.md) · [한국어](./README.ko.md) · [Português](./README.pt.md)
 
-**Run the AI your team already uses, with the same control you have over the rest of your infrastructure.**
-
-[What it does](#what-it-does) · [Install](#install) · [Editions](#editions-and-pricing) · [Documentation](#documentation) · [Community](#community) · [olivares.ai](https://olivares.ai)
+[Why Olivares AI](#why-olivares-ai) · [What you get](#what-olivares-ai-community-gives-you) · [Tools](#the-tools-olivares-ai-runs) · [Architecture](#architecture) · [Editions](#editions) · [Install](#install-on-linux) · [First hour](#the-first-hour) · [Docs](https://docs.olivares.ai)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSING.md)
 [![SDK & connectors: Apache-2.0](https://img.shields.io/badge/SDK%20%26%20connectors-Apache--2.0-blue)](LICENSING.md) <!-- release -->
-[![Next release: 0.9](https://img.shields.io/badge/release-0.9-28282B)](https://github.com/olivaresai/olivares/releases/tag/0.9)<!-- /release -->
-[![Status: beta](https://img.shields.io/badge/status-beta-F08000)](CHANGELOG.md)
+[![Latest release: 1.0.0](https://img.shields.io/badge/release-1.0.0-28282B)](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa)](CODE_OF_CONDUCT.md)
 
 </div>
 
-Your developers work with Claude Code and Codex. Agents call MCP servers, models and internal APIs, and scheduled jobs run on their own. Each piece keeps its own logs and its own permissions, so simple questions have no quick answer: which agent changed this file, who approved it, what did AI cost us this month?
+## Why Olivares AI
 
-Olivares AI answers them in one place. It connects to the agents and tools you already use, shows what each one does, applies your rules before an action runs, and keeps a signed record of everything. It is a single program that runs on your own servers, and the complete product is free and open source.
+Most teams adopt AI tools one laptop at a time: a different CLI on each machine, API keys copied into dotfiles, sessions that die when a lid closes, and no way for IT or the non-technical departments to join safely.
+
+Olivares AI is the AI server of an organization. IT installs it once on a machine in the network and manages it there. Everyone else opens `https://<host>:8443` from any browser, and nothing is installed on their desktops. It serves one person, a team of ten or a company of hundreds.
+
+It runs the official AI tools as their vendors ship them, Claude Code first, and does not re-implement them. Olivares AI starts each tool, connects it to people, folders, accounts and local models, holds the secrets it needs, confines it with the Linux kernel and records what ran in a signed ledger.
+
+| Principle | What it means in practice |
+|---|---|
+| **Official tools, unmodified** | Each vendor's own program, as shipped, beside the local model runtimes you run. |
+| **Sessions on the server** | Work runs where your repositories, GPUs, hosts and databases are. A session keeps running when a laptop closes and opens again from any browser. |
+| **Private by the kernel** | Each person's sessions, transcripts and accounts are their own, the administrator's included, and each session runs confined on Linux. |
+| **Keys agents use, nobody reads** | A stored provider key stays on the server: each session gets a token of its own, never the key. |
+| **Unlimited people in every edition** | Start free with Olivares AI Community (AGPL-3.0) for one person or a whole company. No edition counts seats. |
+
+This repository is **Olivares AI Community**: the open-source server, engine and embedded web console. Run the official AI tools on your own server and work with them from the browser: sessions, chat, your own providers, a terminal, files, changes and Git.
 
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-overview-dark.webp">
-  <img src=".github/assets/console-overview-light.webp" width="840" alt="The Overview screen of the Olivares AI console: an approval matched to a rule, and five agents at work with their cost and account">
+  <img src=".github/assets/console-overview-light.webp" width="840" alt="The Overview screen of the Olivares AI Community console for the Larkspur Freight organization: today's sessions and approvals, the requests that need you, and the sessions at work across the official AI tools">
 </picture>
-<br><sub><b>Overview</b>: what needs your approval, matched to your rules, and every agent at work with its cost.</sub>
+<br><sub><b>Overview</b>: what needs you, matched to your rules, and every session at work with its tool, model and cost.</sub>
 <br><br>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-changed-files-dark.webp">
-  <img src=".github/assets/console-changed-files-light.webp" width="840" alt="A session at work in the Olivares AI console, with its Changes pane open">
+  <img src=".github/assets/console-changed-files-light.webp" width="840" alt="A Claude Code session in the Olivares AI Community console: the conversation, the diff of the edit it made to the checkout component, and the Changes pane with the files it changed">
 </picture>
-<br><sub><b>Session</b>: the conversation beside the files it has changed.</sub>
+<br><sub><b>Session</b>: the conversation, the diff of each edit, and the files the session changed, ready for Git and a pull request.</sub>
 </div>
 
-[Supported tools](docs-site/src/content/docs/reference/supported-tools.md) (English): integration depth, racing several agents on one task, review and ship.
+## What Olivares AI Community gives you
 
-## What it does
+- **Sessions, chat and subagents.** Start, follow, steer, stop and resume sessions of the official tools from the browser, and follow every tool call and subagent as it runs. [The tools](#the-tools-olivares-ai-runs) lists the ones this build runs.
+- **Your own providers and local models.** A vendor sign-in, an API key, an endpoint or a local model (Ollama, vLLM, llama.cpp). A stored key stays on the server: the tool gets a token for its session, never the key.
+- **A real terminal** in each session, on the Linux host beside the agent, with several terminals, tabs and split view.
+- **Files, changes and Git.** Browse, upload and download files, read what the session changed as a diff, and take it through Git to the pull request.
+- **Local users, backup and update.** No limit on people. Every install backs itself up daily and tests a restore weekly.
+- **Sessions confined by the operating system.** On Linux each session runs confined, and each person's sessions, transcripts and accounts are their own, the administrator's included. Confinement depends on the tool and the connection: see [supported tools](https://docs.olivares.ai/reference/supported-tools/#confinement-depends-on-the-connection). The network is your organization's: its router, firewall, DNS and Linux, not Olivares AI, decide which addresses a session reaches ([network destinations per tool](https://docs.olivares.ai/reference/network-destinations/)).
+- **Your own approvals, the emergency stop and the signed record.** You answer the confirmations and questions your agent raises, one switch stops every session, and a hash-chained, Ed25519-signed record of what ran can be verified with `olivares audit verify`.
+- **Deny-closed checks.** Olivares AI has four deny-closed enforcement points that check an action before it runs. Olivares AI Community holds two: the Claude Code hook and the MCP tool-call gate. The model proxy is part of Olivares AI Engineer, and delegation between agents is part of Olivares AI Business.
 
-- **Know what is running.** Every agent, session, model, MCP server and tool in one inventory. The access map shows what each one reads and writes, and flags access that no rule allows.
-- **Stop an action before it does damage.** Olivares AI has **four deny-closed enforcement points** that check each action before it runs: inside Claude Code, in the model proxy, at every MCP tool call and between agents. A risky action waits for a second person, a forbidden one does not run, and one switch stops every agent at once. When a check cannot decide, the action does not run.
-- **Keep AI spending in check.** Community shows the cost of every session. Business FinOps budgets per team, agent or model warn, slow down or stop spending before the invoice arrives.
-- **Give agents your company's knowledge, safely.** Connect Google Drive, Notion, S3 and PostgreSQL; Business adds Confluence, Snowflake, Azure AI Search, SharePoint, SAP and Salesforce. Each agent sees only what the person behind it is allowed to see.
-- **Keep work going across sessions.** Tasks, owners and decisions stay when a session ends. Start, join and stop Claude Code, Codex and Grok sessions from the browser, without SSH.
-- **Show proof when someone asks.** Every decision goes into a signed, tamper-evident log. Business Compliance Packs map evidence to 26 framework catalogs and produce reports for your security team and auditors. Community retains stored evidence and its JSON/CSV exports.
+## The tools Olivares AI runs
 
-It works with the tools you already have: Claude Code, Codex, Grok, Cursor, gemini-cli, opencode, OpenHands and local models through Ollama. **33 modules** and **136 integrations**: [every module](docs-site/src/content/docs/reference/modules/overview.md) · [every connector](connectors/README.md).
+Olivares AI runs each tool unmodified, the vendor's own program, and the models you choose, under one workspace and one set of rules:
 
-Community keeps local observability, stored settings and backup export. SIEM/ITSM push, external telemetry delivery, posture export, active-passive HA leader routing and the edge collector are included in the Business base edition.
+| Kind | In this build | How it connects |
+|---|---|---|
+| **Official AI tools** | **Claude Code** first; **Codex**, **Antigravity** (Google's tool), **Grok Build**, **OpenCode** and **Cursor CLI** | The vendor's own sign-in, an API key, or a provider you add to Olivares AI. |
+| **From the ACP Registry** | **Muse Code**, **Qwen Code**, **Mistral Vibe**, **Kimi Code**, **GLM Agent** and **GitHub Copilot** | Qwen Code, Mistral Vibe, Kimi Code and GLM Agent also run on a provider you add to Olivares AI, and GitHub Copilot signs in through Olivares AI with a device code. Muse Code runs on the login its profile's home already holds: signing it in through Olivares AI is not in this build yet. |
+| **Providers and local models** | Anthropic, OpenAI, Google, xAI, DeepSeek, Mistral, Kimi and Z.ai keys; OpenAI-compatible endpoints; **Ollama**, **vLLM** and **llama.cpp** | Added once on the server, so cloud accounts and the models on your own GPUs sit side by side in one picker. |
 
-Session network isolation depends on the tool and connection. Provider-key sessions of Claude Code, Codex, OpenCode and Gemini CLI, plus supported OpenCode and Cursor account sessions, have a namespace/proxy boundary. Grok Build and other account sessions do not. See [supported tools and confinement limits](docs-site/src/content/docs/reference/supported-tools.md#confinement-depends-on-the-connection) for the exact scope and evidence limits.
+Every session runs confined by the operating system; how far the confinement reaches depends on the tool and on how it signs in or connects. What each tool can do in a session, and the confinement per sign-in kind: [supported tools](https://docs.olivares.ai/reference/supported-tools/).
 
-## Install
+## Architecture
 
-Pick one method and copy its block. At the end, `olivares quickstart` prints the console address and a one-time token to create the first administrator. Every release is signed, and each method verifies what it downloads before it installs it ([verify a download yourself](INSTALL.md#verifying-a-release)).
+Olivares AI is one self-hosted Go binary for Linux with the web console embedded: **33 modules** and **136 integrations** behind a REST API, a focused gRPC subset, a CLI and a Terraform provider. It stores its data in SQLite out of the box, or in PostgreSQL with forced row-level security.
 
-**Linux and macOS, one command.** Detects your system, verifies the release, installs only the binary and never uses `sudo`.
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/02-architecture-dark.svg">
+  <img src=".github/assets/02-architecture-light.svg" width="840" alt="Olivares AI architecture: official AI tools, local models, MCP servers, skills and memory, and 136 integrations connect to one self-hosted Linux server; inside it, one Go binary with an embedded web console, 33 confined modules, policy at four deny-closed enforcement points and a signed audit ledger over SQLite or PostgreSQL; it serves the web console, the REST and gRPC APIs, host terminals and Git, and the CLI">
+</picture>
+</div>
 
-```sh
-curl -fsSL https://olivares.ai/olivares/install.sh | sh
-olivares quickstart
-```
+How it fits together, its trust boundaries and its package map: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-**Docker.** Multi-arch. Container images are based on Debian 13 slim (with Node.js 24 for the agent tools) and run as a non-root user. It listens on every host interface; put `127.0.0.1:` before each `-p` to keep it local.
+## Editions
+
+There is no limit on the number of people in any edition. A license is active on one server at a time.
+
+| Edition | Price | What it is |
+|---|---|---|
+| **Olivares AI Community** | Free, AGPL-3.0 | Run the official AI tools on your own server and work with them from the browser: everything listed above. |
+| **Olivares AI Engineer** | US$19 a month or US$190 a year | Everything in Olivares AI Community, plus what an advanced person or a small team manages: the **cockpit** of many sessions, the **access map**, **rules**, **skills**, **knowledge**, agent **memory**, **MCP servers**, the model proxy enforcement point, usage and limits (your own, and for administrators each person's and the total), folders granted to people, shared providers and the secrets your agents use. |
+| **Olivares AI Business** | US$99 a month or US$990 a year | Everything in Olivares AI Engineer, plus what a company needs: each person signs in with the organization's identity (internal users, LDAP/AD, Keycloak or any SSO), **groups and departments**, folders, providers, connections and secrets granted to people, groups and departments, the **member portal** for people who never open a terminal, usage per department, cost per person and per department, oversight, export and retention of the record, and the fleet. Its Compliance Packs map evidence to **26 framework catalogs** and produce reports for your security team and auditors. |
+| **Olivares AI Enterprise** | By contract | Several organizations on one deployment and air-gapped sites. |
+| **Olivares AI Server** | Olivares AI Community; a license adds Olivares AI Engineer or Olivares AI Business | The installable system on AlmaLinux 10 with SELinux enforcing (an ISO, a qcow2 disk and an OVA) that boots into the editions above. |
+
+A license on the server turns on Olivares AI Engineer or Olivares AI Business in the licensed build ([install a license](https://docs.olivares.ai/how-to/install-a-license/)). [Compare editions and buy](https://olivares.ai/pricing) · [Olivares AI Business](https://olivares.ai/business) · [What is open and what is commercial](LICENSING.md)
+
+## Install on Linux
+
+Linux is the server platform: sessions need a Linux host, and everyone else connects from a browser on any system. Pick one method and copy its block. Every release is signed. The package blocks verify what they download before they install it, and the Docker image has its own verification step ([verify a download yourself](INSTALL.md#verifying-a-release)). The release install gate covers the `.rpm` package on AlmaLinux 10, the `.deb` package on Debian 12 and 13 and Ubuntu 24.04 and 26.04 LTS, and the container image: see [what is qualified](INSTALL.md#installation-qualification).
+
+**Before you copy a package block:** it checks the release signature with `cosign` (Sigstore), which a fresh AlmaLinux, Debian or Ubuntu machine does not have; install cosign first ([verifying a release](INSTALL.md#verifying-a-release)).
+
+<!-- install-blocks -->
+**AlmaLinux 10.** The package adds a no-login `olivares` user and a hardened service, brings `git`, and on a running systemd host it starts the service.
 
 <!-- release -->
 ```sh
-docker pull docker.io/olivaresai/olivares:0.9 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:0.9) &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares-selinux_1.0.0_linux_noarch.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep -E ' olivares(-selinux)?_1.0.0_linux_(amd64|noarch).rpm$' checksums.txt | sha256sum -c &&
+sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm && sudo systemctl enable --now olivares
+```
+<!-- /release -->
+
+**Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS.** The package adds a no-login `olivares` user and a hardened service, and on a running systemd host it starts it. The block runs `apt-get update` first: the package depends on `git`, which a fresh machine's package lists may not offer yet. On Ubuntu 24.04 and later the package also loads the AppArmor profile that lets sessions create their user namespaces; nothing else is needed.
+
+<!-- release -->
+```sh
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.deb" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep ' olivares_1.0.0_linux_amd64.deb$' checksums.txt | sha256sum -c &&
+sudo apt-get update && sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb && sudo systemctl enable --now olivares
+```
+<!-- /release -->
+
+On a host that runs firewalld, the default of an AlmaLinux Server install, other machines reach the console only after you open its ports: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. On Ubuntu with ufw: `sudo ufw allow 'Olivares AI'`. The package's install message prints the matching command.
+
+Every file of the release: the <!-- release -->[release page](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->.
+
+**Docker.** Multi-arch. The image is based on AlmaLinux 10, the system of Olivares AI Server (with Node.js 24 for the agent tools), and runs as a non-root user. On amd64 it needs a CPU with x86-64-v2, which every 64-bit Intel and AMD processor from about 2009 on has; older processors and the qemu64 and kvm64 CPU models of virtual machines are not supported, so give a virtual machine the host's CPU model or x86-64-v2. It listens on every host interface; put `127.0.0.1:` before each `-p` to keep it local. Pull the image:
+
+<!-- release -->
+```sh
+docker pull docker.io/olivaresai/olivares:1.0.0 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
@@ -81,140 +168,60 @@ if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mas
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
-docker run -d --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
+docker run -d --restart unless-stopped --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
+  --security-opt systempaths=unconfined \
   -v olivares-data:/var/lib/olivares \
+  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
   "$img" \
   serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
 ```
 <!-- /release -->
 
-Sessions need the profiles the verified image ships: the seccomp one always, and the AppArmor one, which the block loads with `sudo`, on hosts whose AppArmor controls user namespaces (Debian 13, Ubuntu 24.04 and later). See [Docker](INSTALL.md#docker).
+`OLIVARES_PUBLIC_URL` is the address people open from other machines. Inside the container the server sees only the container's own name and addresses, so its certificate, the address it prints and its passkeys follow this setting: `hostname -f` gives this host's full name, the one the packages print. If people reach the server by another name, put that name there, with the port the first `-p` publishes.
 
-**Docker Compose.** SQLite on one node, with optional Postgres and backups.
+Every image is signed keylessly with Sigstore. The block checks the signature of the digest you just pulled with cosign (which must be installed) and stops if the check fails. Before the container runs, it extracts the profiles from the image, because sessions need the seccomp profile the image ships, and, on hosts whose AppArmor restricts user namespaces (Debian 13, Ubuntu 24.04 and later), the AppArmor profile, which it loads with `sudo`. `--security-opt systempaths=unconfined` lets multi-user confined sessions mount their own `/proc`, while the session AppArmor profile blocks the host paths Docker stops masking. It runs the image by the digest it verified, not by the tag: see [Docker](INSTALL.md#docker) for Docker Compose (`deploy/compose/docker-compose.yml`), and [Windows](https://docs.olivares.ai/how-to/install-on-windows/) for `OlivaresAI-Setup-<version>-x64.exe` (verified via `checksums.txt` and `cosign`), `install.ps1` (WSL 2), Docker Desktop, and the Server ISO.
+<!-- /install-blocks -->
 
-```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  sudo install -m 0644 deploy/apparmor/olivares-sessions.conf /etc/apparmor.d/olivares-sessions &&
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
-  export OLIVARES_APPARMOR_PROFILE=olivares-sessions
-fi &&
-docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
-```
+## The first hour
 
-Sessions work on one host folder: set `OLIVARES_PROJECT_DIR` to its absolute path before `up`, and Compose mounts it at `/project`. On hosts whose AppArmor controls user namespaces (Debian 13, Ubuntu 24.04 and later), the block first loads the session AppArmor profile with `sudo`: see [Docker Compose](INSTALL.md#docker-compose).
+1. **Read the one-time setup token.** It is printed once and stored only as a hash. Use the line for your install method:
 
-**Debian and Ubuntu.** The package adds a no-login `olivares` user and a hardened service; you start it.
+   ```sh
+   sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+   docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+   ```
 
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.deb" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.deb$' checksums.txt | sha256sum -c &&
-sudo dpkg -i olivares_0.9_linux_amd64.deb && sudo systemctl enable --now olivares
-```
-<!-- /release -->
+   The first line is for a package: the journal, which other accounts than root can read, never shows the token, so this command mints one and prints it once on your terminal. The second line is for Docker.
+2. **Open the console from another machine:** `https://<name>:8443`, where `<name>` is the server's host name or address. A browser accepts the certificate only for a name it carries. If people will type another name, declare it with `OLIVARES_PUBLIC_URL` before the first start, or under **Settings**, **Server address** later: [install on your network](https://docs.olivares.ai/how-to/install-on-your-network/).
+3. **Trust the server's certificate authority.** The server made its own certificate authority and signed its certificate with it, so the browser warns. Download the authority from `https://<name>:8443/v1/server/ca.crt` or open `https://<name>:8443/trust`, compare its fingerprints with the setup panel's, and add it to the browser or system of each machine once. If your company already has a certificate authority, upload the company's certificate under **Settings**, **Certificate**, instead.
+4. **Create the first administrator** with the setup token, your email and a password.
+5. **Sign in a tool or add a model.** Open **AI tools**, install the tool you want and complete its own sign-in, or add an API key or a local model under **AI tools**.
+6. **Start a session.** Open **Sessions**, choose **New session**, a ready tool and a folder, and press **Start**.
+7. **Add the people who will use it.** Open **People**, invite each person and set an initial password. Each person chooses their own password at the first sign-in, and their sessions, accounts and vault stay theirs.
 
-**RHEL, Fedora and SUSE.**
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.rpm" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.rpm$' checksums.txt | sha256sum -c &&
-sudo rpm -i olivares_0.9_linux_amd64.rpm && sudo systemctl enable --now olivares
-```
-<!-- /release -->
-
-**Alpine.**
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.apk" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.apk$' checksums.txt | sha256sum -c &&
-sudo apk add --allow-untrusted olivares_0.9_linux_amd64.apk && sudo rc-service olivares start
-```
-<!-- /release -->
-
-On ARM servers, use `arm64` instead of `amd64`. Every file of the release: the <!-- release -->[release page](https://github.com/olivaresai/olivares/releases/tag/0.9)<!-- /release -->.
-
-**Homebrew.** macOS and Linux.
-
-```sh
-brew install olivaresai/tap/olivares && olivares quickstart
-```
-
-**From source.** Go 1.26+, [Task](https://taskfile.dev) and pnpm.
-
-```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares
-task build && ./bin/olivares quickstart
-```
-
-**Offline networks:** bundle the signed image, chart and verification material, then [install air-gapped](docs-site/src/content/docs/how-to/air-gap-install.md). **Windows** has no native build yet: use the Docker image or WSL2. Upgrades and rollback: [how-to](docs-site/src/content/docs/how-to/upgrade-and-rollback.md). Every option in detail: [`INSTALL.md`](INSTALL.md).
-
-**Try it first with demo data**, on your machine only (the demo password is public):
-
-```sh
-olivares serve --seed-demo --insecure --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 --data-dir "$(mktemp -d)"
-```
-
-Then open http://127.0.0.1:8901.
-
-Helm, the Kubernetes operator, Terraform, appliance and FIPS/STIG deployment artifacts are distributed with Business; air-gapped installation requires Enterprise; air-gap DDIL transfer of governance state is a Business capability. Deploying agents and MCP servers on company infrastructure (`olivares deploy`) is a Business capability. See [editions](docs/editions.md).
-
-## Editions and pricing
-
-Community is the complete product, free and open source. Business adds what a company needs to run it in production. Enterprise is for groups with larger or regulated estates.
-
-| | **Community** | **Business** | **Enterprise** |
-|---|---|---|---|
-| **Price** | Free, AGPL-3.0 | USD 99/month or USD 990/year | Annual contract |
-| **What you get** | The complete product: unlimited users and all four deny-closed enforcement points | Everything in Community, plus Regulated Operations, AI Runtime Security, Compliance Packs and Identity & Scale, the commercial licence, signed updates and email support | Everything in Business, plus more companies, deployments and identity providers, offline mirrors and support terms agreed with you |
-| **Scope** | One active identity provider | One company, one active instance at a time | Agreed in the contract |
-
-**Regulated Operations** adds legal holds, right to erasure with key shred, regulatory retention floors, legal-hold reconciliation on archives and WORM archives on Azure and GCS. **AI Runtime Security** adds deeper inspection of what agents send, receive and run. **Compliance Packs** provide framework assessments, regulatory views, OSCAL export and on-demand HTML/PDF reports, and draft the DORA register of information and the ISO/IEC 42001 pack for your auditor. **Identity & Scale** connects several identity providers at once and grows with larger deployments.
-
-[Compare editions and buy](https://olivares.ai/pricing) · [What each edition includes](docs/editions.md) · [What is open and what is commercial](LICENSING.md)
-
-## Architecture
-
-One Go binary with the console built in. It serves a REST API, a gRPC API, the `olivares` command line. The Terraform provider is distributed with Business. Edge collectors (Business) run inside your network, and data stays in SQLite or PostgreSQL on your servers. [How it fits together](ARCHITECTURE.md).
+The same steps with every screen: [Quickstart](https://docs.olivares.ai/start/quickstart/) · [Your first hour](https://docs.olivares.ai/how-to/first-hour/).
 
 ## Documentation
 
-[docs.olivares.ai](https://docs.olivares.ai) has install guides, a guide for every connector, recipes for common policies and the API reference. Start with [What is Olivares AI](docs-site/src/content/docs/start/what-is-olivares-ai.md). What runs today and what is still planned: [Honesty & limits](docs-site/src/content/docs/start/honesty-and-limits.md). Releases: [GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md).
+Everything is at [docs.olivares.ai](https://docs.olivares.ai):
 
-On the website: [product](https://olivares.ai/product) · [solutions](https://olivares.ai/solutions) · [how it works](https://olivares.ai/how-it-works) · [architecture](https://olivares.ai/architecture) · [security](https://olivares.ai/security) · [trust](https://olivares.ai/trust) · [compare](https://olivares.ai/compare) · [demo](https://olivares.ai/demo) · [changelog](https://olivares.ai/changelog) · [status](https://olivares.ai/status) · [roadmap](https://olivares.ai/roadmap) · [brand](https://olivares.ai/brand) · [press](https://olivares.ai/press).
+- **Start:** [What is Olivares AI](https://docs.olivares.ai/start/what-is-olivares-ai/) · [Quickstart](https://docs.olivares.ai/start/quickstart/) · [Your first hour](https://docs.olivares.ai/how-to/first-hour/)
+- **Run it:** [Install on your network](https://docs.olivares.ai/how-to/install-on-your-network/) · [Back up and restore](https://docs.olivares.ai/how-to/backup-and-restore/) · [Upgrade and roll back](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [Harden an install](https://docs.olivares.ai/how-to/security-hardening/)
+- **Reference:** [Supported tools](https://docs.olivares.ai/reference/supported-tools/) · [Network destinations](https://docs.olivares.ai/reference/network-destinations/) · Olivares AI has 33 modules and 136 integrations: [every module](https://docs.olivares.ai/reference/modules/overview/) · [every connector](connectors/README.md) · How it fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md)
+- **Releases:** [GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Security
 
-Found a vulnerability? Report it privately through [`SECURITY.md`](SECURITY.md). Olivares AI records which agent touched which resource, not the content, and opening that record is itself logged. Licences are checked offline; the open-source core never calls us.
+Found a vulnerability? Report it privately through [`SECURITY.md`](SECURITY.md). Olivares AI has no mandatory telemetry. Olivares AI Community never calls Olivares AI. A server activated with an Olivares AI Engineer or Olivares AI Business license renews its lease with the license service; a server licensed by file makes no call. When a check at one of the four deny-closed enforcement points cannot decide, the action does not run. [Security model](https://docs.olivares.ai/explanation/security/security-model/) · [Harden an install](https://docs.olivares.ai/how-to/security-hardening/).
 
-## Community
+## Contribute
 
-Contributions are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains the setup, the sign-off and how connectors fit in. [Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Governance](GOVERNANCE.md) · [Changelog](CHANGELOG.md).
+Contributions are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains the setup, the sign-off and how connectors fit in. [Code of conduct](CODE_OF_CONDUCT.md) · [Governance](GOVERNANCE.md).
 
-## Support the project
+## Support
 
-Olivares AI is built in the open. If it helps you, support its development on GitHub Sponsors or tip us on Ko-fi. Sponsors who want to be named appear in [`SUPPORTERS.md`](SUPPORTERS.md). Sponsorship is not a support contract ([`SUPPORT.md`](SUPPORT.md)).
+Bugs and questions go to GitHub issues and discussions: [`SUPPORT.md`](SUPPORT.md) says which. Olivares AI is built in the open. If it helps you, support its development on GitHub Sponsors or tip us on Ko-fi. Sponsors who want to be named appear in [`SUPPORTERS.md`](SUPPORTERS.md). Sponsorship is not a support contract.
 
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/olivaresai)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/Z1R625SAD2)
@@ -234,6 +241,6 @@ The engine, modules and console are **AGPL-3.0-only**; the SDK, connectors and c
   <img src=".github/assets/olivares-mark-light.svg" alt="Olivares AI" width="44">
 </picture>
 
-<sub><strong>Ground truth for enterprise AI.</strong> · <a href="https://olivares.ai">olivares.ai</a> · <a href="LICENSING.md">AGPL-3.0 + commercial</a></sub>
+<sub><strong>Every AI tool. One server. Any browser.</strong> · Ground truth for enterprise AI · <a href="https://olivares.ai">olivares.ai</a> · <a href="LICENSING.md">AGPL-3.0 + commercial</a></sub>
 
 </div>

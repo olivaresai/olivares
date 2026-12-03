@@ -1,9 +1,13 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Requires an actual PASS event for the concurrent session-resume reservation test against PostgreSQL.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 name: session-resume-postgres
 
 on:
+  # Run once by hand on main to know the state of the test (no input; this repository opts in with OLIVARES_DEV_DISPATCH).
+  workflow_dispatch:
   pull_request:
+    types: [labeled]
     branches: [main]
     paths:
       - '.github/workflows/session-resume-postgres.yml'
@@ -22,8 +26,8 @@ permissions:
 
 jobs:
   postgres-resume:
-    if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true' || (vars.OLIVARES_DEV_DISPATCH == 'true' && github.event_name == 'workflow_dispatch')) && (github.event_name != 'pull_request' || github.event.label.name == 'ci:ready')
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 20
     services:
       postgres:
@@ -31,9 +35,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -46,7 +50,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk

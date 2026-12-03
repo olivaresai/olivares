@@ -1,11 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package sessions
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -133,6 +137,17 @@ func TestUnderAllowedSubpath(t *testing.T) {
 	}
 }
 
+// mustHoldRoot holds dir as a resolution holds a folder's root, closed when the test ends.
+func mustHoldRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	return root
+}
+
 func mustEval(t *testing.T, p string) string {
 	t.Helper()
 	r, err := filepath.EvalSymlinks(p)
@@ -159,5 +174,70 @@ func TestTraversalSentinel(t *testing.T) {
 	_, err := resolveWithin(root, "../escape", true)
 	if !errors.Is(err, errTraversal) {
 		t.Fatalf("escape error = %v, want errTraversal", err)
+	}
+}
+
+// The jail/listing admitted the original folder. Swap it before either content
+// reader opens the file, deterministically exercising the check/open race.
+func TestWorkspaceReadRejectsSwappedParent(t *testing.T) {
+	if !fileScopeSupported {
+		t.Skip("descriptor path checks require Linux")
+	}
+	for _, reader := range []string{"raw", "archive", "changes"} {
+		for _, outside := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/outside=%t", reader, outside), func(t *testing.T) {
+				root := t.TempDir()
+				fixtureWrite(t, root, "allowed/slot/note.txt", "allowed content")
+				denied := filepath.Join(root, "denied")
+				if outside {
+					denied = t.TempDir()
+				}
+				fixtureWrite(t, denied, "note.txt", "denied content")
+				root = mustEval(t, root)
+				ws := &resolvedWorkspace{rootReal: root, root: mustHoldRoot(t, root), allowSubpaths: []string{"allowed"}, maxReadBytes: 1024}
+				abs, err := ws.jail("allowed/slot/note.txt", true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				slot := filepath.Dir(abs)
+				if err := os.Rename(slot, slot+"-saved"); err != nil {
+					t.Fatal(err)
+				}
+				target, err := filepath.Rel(filepath.Dir(slot), denied)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, slot); err != nil {
+					t.Fatal(err)
+				}
+				var data []byte
+				switch reader {
+				case "raw":
+					// The raw route uses this opener before reading any content.
+					var f *os.File
+					f, _, err = ws.openRegularForRead(abs)
+					if err == nil {
+						data, err = io.ReadAll(f)
+						_ = f.Close()
+					}
+				case "archive":
+					a := archive{m: New(), ctx: context.Background(), ws: ws}
+					data, err = a.read(abs, "allowed/slot/note.txt", 15)
+				case "changes":
+					fileRoot, openErr := os.OpenRoot(root)
+					if openErr != nil {
+						t.Fatal(openErr)
+					}
+					defer fileRoot.Close()
+					var out runChangedFileDTO
+					out, err = readChangedFile(fileRoot, ws, "allowed/slot/note.txt")
+					data = []byte(out.Text)
+				}
+				var refusal *runErr
+				if len(data) != 0 || !errors.As(err, &refusal) || refusal.status != http.StatusForbidden {
+					t.Fatalf("swapped parent read = %q, %v; want no bytes and 403", data, err)
+				}
+			})
+		}
 	}
 }

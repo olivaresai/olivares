@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,7 +41,7 @@ func TestConsoleDRUsesTheRecipeMarkerWithoutTheAccountSplitContract(t *testing.T
 	defer func() { readApplianceImage = original }()
 	asked := ""
 	readApplianceImage = func(path string) bool { asked = path; return true }
-	cfg := consoleDRConfig(bootConfig{DataDir: t.TempDir()}, store.EngineSQLite, nil, nil, nil)
+	cfg := consoleDRConfig(bootConfig{DataDir: t.TempDir()}, store.EngineSQLite, nil, nil, nil, nil)
 	if asked != "/etc/olivares-appliance/image" || !cfg.Appliance {
 		t.Fatalf("wrong image detection: path=%q appliance=%v", asked, cfg.Appliance)
 	}

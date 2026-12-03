@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 package api
@@ -12,6 +12,13 @@ import "github.com/olivaresai/olivares/core/api/oas"
 // module-relative pattern.
 type ModuleOperationDocumenter interface {
 	OperationDocumentation(method, pattern string) (ModuleOperationDocumentation, bool)
+}
+
+// ModuleWildcardDocumenter names the concrete operation templates served below
+// a registered wildcard. Suffixes are relative to the mount's fixed prefix.
+// The module's real router still owns matching, authorization and scope.
+type ModuleWildcardDocumenter interface {
+	OpenAPIWildcardSuffixes(method, pattern string) []string
 }
 
 type ModuleOperationBodyKind string
@@ -53,8 +60,24 @@ func GenericModuleResponses() map[string]any {
 		"401", oas.JSONResp("unauthenticated"),
 		"403", oas.JSONResp("forbidden"),
 		"404", oas.JSONResp("not found"),
+		"408", RequestAbandonedResponse(),
 		"409", oas.JSONResp("conflict / setup required"),
 		"429", oas.JSONResp("rate limited"),
 		"200", oas.JSONResp("OK"),
 	)
+}
+
+// requestAbandonedDescription is the one sentence both published documents give the
+// 408 response.
+const requestAbandonedDescription = "Request abandoned: the caller went away before the engine answered"
+
+// RequestAbandonedResponse is the 408 of the module documents: the shared response sets
+// (GenericModuleResponses, and moduleResponses for a module that declares only its success
+// responses) and every response set a module publishes wholly on its own. The core's own
+// sets carry the same sentence (errResponses and the core operations that build theirs).
+// 408 request_abandoned is the transport's answer and not a route's: the engine can answer
+// it on every route (abandoned.go sits in the global middleware chain, ahead of
+// authenticate), so every operation of both documents lists it.
+func RequestAbandonedResponse() map[string]any {
+	return oas.JSONResp(requestAbandonedDescription)
 }

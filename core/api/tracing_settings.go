@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,7 +45,7 @@ func (s *Server) handleTracingSettings(w http.ResponseWriter, r *http.Request, m
 			return
 		}
 		if err = in.Validate(); err != nil {
-			s.badRequest(w, r, err.Error())
+			s.badRequest(w, r, s.refusalText(r, err, "invalid tracing settings"))
 			return
 		}
 		dto, err = s.tracingSettings.SaveTracingSettings(r.Context(), actor, in)

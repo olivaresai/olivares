@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -34,7 +34,9 @@
 //   - an operation is published with no description, or with a description that is
 //     not the one the code and the catalog compose;
 //   - core/api/openapi_op_descriptions.gen.go is not what regenerating produces
-//     (someone edited it, or added a route and did not regenerate);
+//     (someone edited it, or added a route and did not regenerate), or, in the dev
+//     tree, core/api/openapi_op_descriptions_enterprise.gen.go is not: the licensed
+//     table, read from the files `-tags enterprise` selects (see composeLicensed);
 //   - a catalog row describes an operation that no longer exists, or an operation
 //     whose handler now documents itself (two sources for one description).
 //
@@ -68,20 +70,32 @@ const (
 )
 
 const (
-	stableSpecRel  = "web/openapi/openapi.json"
-	betaSpecRel    = "web/openapi/openapi.beta.json"
-	catalogRel     = "scripts/openapi-op-catalog.tsv"
-	generatedRel   = "core/api/openapi_op_descriptions.gen.go"
-	modulesDirRel  = "modules"
-	betaPathPrefix = "/v1/m/"
+	stableSpecRel = "web/openapi/openapi.json"
+	betaSpecRel   = "web/openapi/openapi.beta.json"
+	catalogRel    = "scripts/openapi-op-catalog.tsv"
+	// licensedCatalogRel describes what the licensed build serves from a licensed overlay. It is
+	// placed above Community (ci/edition-paths.tsv), so the Community export withholds it.
+	licensedCatalogRel = "scripts/openapi-op-catalog-licensed.tsv"
+	generatedRel       = "core/api/openapi_op_descriptions.gen.go"
+	licensedRel        = "core/api/openapi_op_descriptions_enterprise.gen.go"
+	editionPathsRel    = "ci/edition-paths.tsv"
+	modulesDirRel      = "modules"
+	betaPathPrefix     = "/v1/m/"
 )
 
 // maxNamed caps how many offenders are printed in one report. Every FAILURE prints
 // its count too, so a truncated list never reads as the whole list.
 const maxNamed = 40
 
-// buildTags is the tag set the walk selects files with, the way `go build -tags` does.
+// buildTags is the tag set the walk selects files with, the way `go build -tags` does. The
+// walk always adds licensedspec: the binary the whole documents are printed from (task
+// generate:openapi, -tags licensedspec) constructs the withheld modules the licensed clients
+// publish (modules/registry/licensedspec_*.go), so their operations keep the descriptions the
+// whole documents carry, and the Community documents leave them out by placement as before.
 var buildTags []string
+
+// licensedSpecTag is the tag the whole documents are printed with.
+const licensedSpecTag = "licensedspec"
 
 // splitTags reads a -tags value: names separated by commas or white space, as the go
 // command takes them.
@@ -98,10 +112,10 @@ func main() {
 		write = flag.Bool("write", false, "regenerate "+generatedRel)
 		list  = flag.Bool("list", false, "print the composed roster (key, source, description)")
 		miss  = flag.Bool("missing", false, "print every operation that still needs a catalog row, and why")
-		tags  = flag.String("tags", "", "build tags the walk selects files with, as `go build -tags` takes them (default: none, the Community binary)")
+		tags  = flag.String("tags", "", "build tags the walk selects files with, as `go build -tags` takes them (the walk always adds licensedspec; none more is the Community binary)")
 	)
 	flag.Parse()
-	buildTags = splitTags(*tags)
+	buildTags = append(splitTags(*tags), licensedSpecTag)
 	if *miss {
 		os.Exit(runMissing(*root, os.Stdout, os.Stderr))
 	}
@@ -162,30 +176,50 @@ func run(root string, write, list bool, out, errw io.Writer) int {
 			fmt.Fprintf(out, "%s\t%s\t%s\n", k, e.source, e.description)
 		}
 		if len(model.problems) > 0 {
-			reportProblems(errw, model)
+			reportProblems(errw, model, generatedRel)
 			return exitDrift
 		}
 		return exitClean
 	}
 
-	rendered := renderGenerated(model)
+	rendered := renderGenerated(model, communityFile)
+
+	// The licensed table, when this tree carries the withheld sources it is read from.
+	lic, err := licensedModel(root, model)
+	if err != nil {
+		fmt.Fprintf(errw, "openapi-op-descriptions: CANNOT LOOK — %v\n", err)
+		return exitCannotSee
+	}
 
 	if write {
+		refused := false
 		if len(model.problems) > 0 {
 			// -write must not paper over an unanswerable roster: writing a file that
 			// omits the operations it could not describe would make the NEXT run green
 			// with those operations still undescribed in the published document.
-			reportProblems(errw, model)
-			fmt.Fprintf(errw, "openapi-op-descriptions: refusing to write %s while %d operation(s) have no description.\n",
-				generatedRel, len(model.problems))
+			reportProblems(errw, model, generatedRel)
+			refused = true
+		}
+		if lic != nil && len(lic.problems) > 0 {
+			reportProblems(errw, lic, licensedRel)
+			refused = true
+		}
+		if refused {
+			fmt.Fprintf(errw, "openapi-op-descriptions: refusing to write while an operation has no description.\n")
 			return exitDrift
 		}
-		if err := os.WriteFile(filepath.Join(root, generatedRel), []byte(rendered), 0o644); err != nil {
-			fmt.Fprintf(errw, "openapi-op-descriptions: CANNOT LOOK — writing %s: %v\n", generatedRel, err)
-			return exitCannotSee
+		files := []generatedTable{{communityFile, model}}
+		if lic != nil {
+			files = append(files, generatedTable{licensedFile, lic})
 		}
-		fmt.Fprintf(out, "openapi-op-descriptions: wrote %s (%d operations: %d from a handler doc comment, %d from %s)\n",
-			generatedRel, len(model.keys), model.countBySource(sourceDoc), model.countBySource(sourceCatalog), catalogRel)
+		for _, w := range files {
+			if err := os.WriteFile(filepath.Join(root, w.f.rel), []byte(renderGenerated(w.m, w.f)), 0o644); err != nil {
+				fmt.Fprintf(errw, "openapi-op-descriptions: CANNOT LOOK — writing %s: %v\n", w.f.rel, err)
+				return exitCannotSee
+			}
+			fmt.Fprintf(out, "openapi-op-descriptions: wrote %s (%d operations: %d from a handler doc comment, %d from %s)\n",
+				w.f.rel, len(w.m.keys), w.m.countBySource(sourceDoc), w.m.countBySource(sourceCatalog), catalogRel)
+		}
 		fmt.Fprintf(out, "  Now refresh the published documents and the typed web client:\n")
 		fmt.Fprintf(out, "    task openapi:dump && pnpm --dir web run codegen\n")
 		return exitClean
@@ -194,31 +228,42 @@ func run(root string, write, list bool, out, errw io.Writer) int {
 	failed := false
 
 	if len(model.problems) > 0 {
-		reportProblems(errw, model)
+		reportProblems(errw, model, generatedRel)
 		failed = true
 	}
-	if len(model.orphans) > 0 {
-		fmt.Fprintf(errw, "openapi-op-descriptions: %d row(s) of %s describe an operation that is not published:\n",
-			len(model.orphans), catalogRel)
-		for i, o := range model.orphans {
+	if lic != nil && len(lic.problems) > 0 {
+		reportProblems(errw, lic, licensedRel)
+		failed = true
+	}
+	orphans, redundant := model.orphans, model.redundant
+	if lic != nil {
+		orphans = append(append([]rowRef{}, orphans...), lic.orphans...)
+		for _, r := range lic.redundant {
+			if r.file == licensedCatalogRel {
+				redundant = append(redundant, r)
+			}
+		}
+	}
+	if len(orphans) > 0 {
+		fmt.Fprintf(errw, "openapi-op-descriptions: %d catalog row(s) describe an operation that is not published:\n", len(orphans))
+		for i, o := range orphans {
 			if i == maxNamed {
-				fmt.Fprintf(errw, "  … and %d more\n", len(model.orphans)-maxNamed)
+				fmt.Fprintf(errw, "  … and %d more\n", len(orphans)-maxNamed)
 				break
 			}
-			fmt.Fprintf(errw, "  %s (%s:%d) — delete the row or restore the operation\n", o.key, catalogRel, o.line)
+			fmt.Fprintf(errw, "  %s (%s:%d) — delete the row or restore the operation\n", o.key, o.file, o.line)
 		}
 		failed = true
 	}
-	if len(model.redundant) > 0 {
-		fmt.Fprintf(errw, "openapi-op-descriptions: %d row(s) of %s describe an operation whose handler now documents itself:\n",
-			len(model.redundant), catalogRel)
-		for i, o := range model.redundant {
+	if len(redundant) > 0 {
+		fmt.Fprintf(errw, "openapi-op-descriptions: %d catalog row(s) describe an operation whose handler now documents itself:\n", len(redundant))
+		for i, o := range redundant {
 			if i == maxNamed {
-				fmt.Fprintf(errw, "  … and %d more\n", len(model.redundant)-maxNamed)
+				fmt.Fprintf(errw, "  … and %d more\n", len(redundant)-maxNamed)
 				break
 			}
 			fmt.Fprintf(errw, "  %s (%s:%d) — delete the row; the doc comment on %s is the single source\n",
-				o.key, catalogRel, o.line, o.handler)
+				o.key, o.file, o.line, o.handler)
 		}
 		failed = true
 	}
@@ -237,6 +282,25 @@ func run(root string, write, list bool, out, errw io.Writer) int {
 		failed = true
 	}
 
+	// The licensed table is checked the same way, except against nothing published:
+	// this tree commits only the Community documents.
+	if lic != nil {
+		want := renderGenerated(lic, licensedFile)
+		committed, err := os.ReadFile(filepath.Join(root, licensedRel))
+		switch {
+		case err != nil:
+			fmt.Fprintf(errw, "openapi-op-descriptions: %s is missing (%v): the licensed build would describe its\n", licensedRel, err)
+			fmt.Fprintf(errw, "  operations with no table at all.\n")
+			fmt.Fprintf(errw, "  Regenerate with: bash scripts/check-openapi-op-descriptions.sh --write\n")
+			failed = true
+		case string(committed) != want:
+			fmt.Fprintf(errw, "openapi-op-descriptions: %s is not what regenerating produces.\n", licensedRel)
+			reportGeneratedDiff(errw, string(committed), want)
+			fmt.Fprintf(errw, "  Regenerate with: bash scripts/check-openapi-op-descriptions.sh --write\n")
+			failed = true
+		}
+	}
+
 	// …and the PUBLISHED documents must carry those descriptions. This is the check
 	// that makes the artifact true rather than the table: a regenerated .gen.go that
 	// nobody dumped leaves 757 operations undescribed in the file integrators read.
@@ -251,6 +315,11 @@ func run(root string, write, list bool, out, errw io.Writer) int {
 		"(%d from a handler doc comment, %d from %s; %d stable + %d beta)\n",
 		len(model.keys), model.countBySource(sourceDoc), model.countBySource(sourceCatalog), catalogRel,
 		model.countByTier(tierStable), model.countByTier(tierBeta))
+	if lic != nil {
+		fmt.Fprintf(out, "  licensed build (-tags %s): %d operations, every one with a description, in %s "+
+			"(%d as Community describes them: their licensed handler is not in this tree)\n",
+			strings.Join(licensedTags, " "), len(lic.keys), licensedRel, len(lic.inherited))
+	}
 	if len(buildTags) > 0 {
 		// A misspelled tag selects the Community files without a word; say which set read.
 		fmt.Fprintf(out, "  read with build tags: %s\n", strings.Join(buildTags, " "))
@@ -258,8 +327,26 @@ func run(root string, write, list bool, out, errw io.Writer) int {
 	return exitClean
 }
 
-func reportProblems(errw io.Writer, m *model) {
-	fmt.Fprintf(errw, "openapi-op-descriptions: %d published operation(s) have no description:\n", len(m.problems))
+// licensedModel composes the licensed table when this tree carries the withheld sources it
+// is read from. The edition manifest marks such a tree: the Community export withholds the
+// manifest, the paid sources and the licensed table together, and there the licensed table
+// is neither written nor checked. Anywhere else a missing table is drift, not a skip.
+func licensedModel(root string, community *model) (*model, error) {
+	if _, err := os.Stat(filepath.Join(root, editionPathsRel)); err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading %s: %v", editionPathsRel, err)
+	}
+	m, err := composeLicensed(root, community)
+	if err != nil {
+		return nil, fmt.Errorf("licensed build (-tags %s): %v", strings.Join(licensedTags, " "), err)
+	}
+	return m, nil
+}
+
+func reportProblems(errw io.Writer, m *model, table string) {
+	fmt.Fprintf(errw, "openapi-op-descriptions: %d published operation(s) have no description in %s:\n", len(m.problems), table)
 	for i, p := range m.problems {
 		if i == maxNamed {
 			fmt.Fprintf(errw, "  … and %d more\n", len(m.problems)-maxNamed)
@@ -318,6 +405,9 @@ func reportPublishedDrift(errw io.Writer, m *model) int {
 	type miss struct{ key, why string }
 	var missing []miss
 	for _, k := range m.keys {
+		if m.withheld[k] {
+			continue // the Community documents leave it out; the binary's own documents carry it
+		}
 		want := m.entries[k].description
 		got := m.published[k]
 		switch {
@@ -349,6 +439,8 @@ type descSource string
 const (
 	sourceDoc     descSource = "handler-doc"
 	sourceCatalog descSource = "catalog"
+	// sourceLicensedCatalog is a row of licensedCatalogRel: the licensed table only.
+	sourceLicensedCatalog descSource = "licensed-catalog"
 )
 
 type tier string
@@ -364,19 +456,31 @@ type entry struct {
 	tier        tier
 }
 
-type problem struct{ key, why, fix string }
+type problem struct {
+	key, why, fix string
+	// unresolved: the licensed walk found the registration but not the handler it
+	// mounts, which this tree does not declare for the `enterprise` build.
+	unresolved bool
+	// route and tier are an unresolved problem's registration and tier (composeLicensed reads
+	// its stand-in).
+	route moduleRoute
+	tier  tier
+}
 
 type rowRef struct {
 	key     string
 	line    int
 	handler string
+	file    string // the catalog the row is in: catalogRel, or licensedCatalogRel
 }
 
 type model struct {
 	keys      []string // sorted; the published roster
 	entries   map[string]entry
 	published map[string]string // description as the committed documents carry it
+	withheld  map[string]bool   // in the roster, left out of the committed documents by placement
 	problems  []problem
+	inherited []string // licensed table only: keys described as Community describes them
 	orphans   []rowRef
 	redundant []rowRef
 }
@@ -401,9 +505,138 @@ func (m *model) countByTier(t tier) int {
 	return n
 }
 
-// compose is the whole question: which operations are published, what description does
-// each one get, and where does it come from.
-func compose(root string) (*model, error) {
+// compose is the whole question for the build the committed documents describe (the
+// Community binary, or the -tags set): which operations are published, what description
+// does each one get, and where does it come from.
+func compose(root string) (*model, error) { return composeEdition(root, false) }
+
+// licensedTags is the tag set of the licensed (Business/Engineer) binary. The licensed build
+// compiles it from this tree plus its overlays with `-tags enterprise`; the add-on tags select
+// overlay files, not files of this tree's modules.
+var licensedTags = []string{"enterprise"}
+
+// composeLicensed answers the same question for the licensed binary. That binary takes its
+// descriptions from licensedRel, not from generatedRel, so an operation the export withholds
+// is described by the handler the licensed build mounts (the `enterprise` twin) instead of
+// by the Community refusal, or by nothing when Community does not route it at all.
+//
+// The committed beta document is the Community dump, so it cannot be the roster here: the
+// roster is the routes the `enterprise` file set registers plus the stable operations. And
+// a withheld operation's prose must come from its handler's doc comment, which is withheld
+// with it: a catalog row would ship that paid text in the Community export.
+//
+// What this tree cannot see it leaves as Community describes it. An operation the
+// licensed build serves from a licensed overlay is either registered here only
+// by its Community stand-in (a `!enterprise` file), or registered by a shared file whose
+// `enterprise` handler the overlay declares. This tree holds no prose for either, so the
+// licensed table carries the Community description for it, as the single table did.
+func composeLicensed(root string, community *model) (*model, error) {
+	old := buildTags
+	buildTags = licensedTags
+	defer func() { buildTags = old }()
+	m, err := composeEdition(root, true)
+	if err != nil {
+		return nil, err
+	}
+	inherit := func(k string) bool {
+		e, ok := community.entries[k]
+		if ok {
+			m.entries[k] = e
+			m.inherited = append(m.inherited, k)
+		}
+		return ok
+	}
+	kept := m.problems[:0]
+	for _, p := range m.problems {
+		if p.unresolved && inherit(p.key) {
+			continue
+		}
+		if p.unresolved && fromWithheldStandIn(root, m, p) {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	m.problems = kept
+	seen := map[string]bool{}
+	for _, k := range m.keys {
+		seen[k] = true
+	}
+	for _, k := range community.keys {
+		if !seen[k] && inherit(k) {
+			m.keys = append(m.keys, k)
+		}
+	}
+	sort.Strings(m.keys)
+	sort.Strings(m.inherited)
+	return m, nil
+}
+
+// fromWithheldStandIn describes an unresolved licensed operation from the doc comment of its
+// Community stand-in, when the export withholds that stand-in. A module the Community build
+// withholds whole (modules/compliance, EDITIONS A6-A8) is not in the Community roster, so there is
+// no Community description to inherit, and the licensed handler lives in an overlay this tree does
+// not carry. Its `!enterprise` stand-in is the only prose here for the operation, and it never
+// ships: the export leaves out every file a paid row of ci/edition-paths.tsv matches. A stand-in in
+// a file the export carries is not read, so no shipped file lends prose to the licensed table, and
+// a catalog row (which would ship) is not needed.
+func fromWithheldStandIn(root string, m *model, p problem) bool {
+	r := p.route
+	if r.standIn == "" || r.file == "" {
+		return false
+	}
+	recv, name, ok := strings.Cut(r.standIn, ".")
+	if !ok {
+		return false
+	}
+	old := buildTags
+	buildTags = nil // the Community file set, where the stand-in is declared
+	defer func() { buildTags = old }()
+	cp, err := loadPackage(filepath.Join(root, filepath.Dir(r.file)), root)
+	if err != nil {
+		return false
+	}
+	fd, ok := cp.methods[recv+"."+name]
+	if !ok {
+		return false
+	}
+	file := cp.files[fd]
+	paid, err := withheldByPlacement(root, file)
+	if err != nil || !paid {
+		return false
+	}
+	desc, err := deriveFromDoc(name, docText(fd))
+	if err != nil {
+		return false
+	}
+	m.entries[p.key] = entry{description: desc, source: sourceDoc, tier: p.tier}
+	return true
+}
+
+// withheldByPlacement reports whether a paid row of ci/edition-paths.tsv (any edition but
+// community) matches the repo-relative file: its exact path, or a folder row (a trailing slash)
+// above it. Paid matches dominate Community folder entries, so one paid match withholds the file.
+func withheldByPlacement(root, file string) (bool, error) {
+	raw, err := os.ReadFile(filepath.Join(root, editionPathsRel))
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		cols := strings.Split(line, "\t")
+		if len(cols) < 2 || cols[1] == "community" {
+			continue
+		}
+		pat := cols[0]
+		if pat == file || (strings.HasSuffix(pat, "/") && strings.HasPrefix(file, pat)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func composeEdition(root string, licensed bool) (*model, error) {
 	stable, err := readPublishedOps(filepath.Join(root, stableSpecRel))
 	if err != nil {
 		return nil, err
@@ -422,6 +655,20 @@ func compose(root string) (*model, error) {
 		if _, dup := stable[k]; dup {
 			return nil, blind("%q is published by BOTH documents, so one key cannot name one description", k)
 		}
+	}
+	// The module operations the journeys use are STABLE: they are published in the stable
+	// document, not in the beta one (core/api/stable_module_operations.go). They are still module
+	// routes, registered by a module and described from its handler, so they join the module
+	// roster below; the stable document keeps its tier for them.
+	promoted := map[string]bool{}
+	for k := range stable {
+		if strings.HasPrefix(strings.SplitN(k, " ", 2)[1], betaPathPrefix) {
+			promoted[k] = true
+		}
+	}
+	for k := range promoted {
+		beta[k] = stable[k]
+		delete(stable, k)
 	}
 
 	routes, err := enumerateModuleRoutes(root)
@@ -465,17 +712,79 @@ func compose(root string) (*model, error) {
 		}
 		byKey[k] = one
 	}
-	if msg := setDifference(byKey, beta); msg != "" {
-		return nil, blind("the registered module routes and %s disagree about which operations exist:\n%s"+
-			"  Refresh the document with: task openapi:dump", betaSpecRel, msg)
+	// The committed documents are what the Community build prints: the operations placed
+	// above Community are left out on purpose (placement.go). They stay in the roster, so
+	// both tables keep describing them for the documents the binary builds whole.
+	place, err := readPlacement(root)
+	if err != nil {
+		return nil, err
+	}
+	withheld := map[string]bool{}
+	if licensed {
+		// The licensed binary's beta document is built from these routes the same way;
+		// the committed one is Community's, so the routes ARE the roster.
+		beta = map[string]publishedOp{}
+		for k := range byKey {
+			if _, dup := stable[k]; dup {
+				return nil, blind("%q is both a stable operation and a module route", k)
+			}
+			beta[k] = publishedOp{}
+		}
+	} else {
+		// A route the Community build describes must be in the document and the document
+		// may name only registered routes. A placed route the document still carries is the
+		// Community-content gates' finding, not this one's: the descriptions are the same
+		// either way, so writing them never depends on whether the documents were dumped first.
+		expected := map[string]moduleRoute{}
+		for k, r := range byKey {
+			if _, published := beta[k]; published || place.community(k) {
+				expected[k] = r
+			}
+		}
+		if msg := setDifference(expected, beta); msg != "" {
+			return nil, blind("the module routes the Community build describes and %s disagree about which operations exist:\n%s"+
+				"  Refresh the document with: task openapi:dump", betaSpecRel, msg)
+		}
+		for k := range byKey {
+			if _, published := beta[k]; !published {
+				beta[k] = publishedOp{}
+				withheld[k] = true
+			}
+		}
 	}
 
 	catalog, err := readCatalog(filepath.Join(root, catalogRel))
 	if err != nil {
 		return nil, err
 	}
+	// The licensed catalog describes an operation the licensed build serves from a licensed
+	// overlay: its handler is not in this tree, and a row of catalogRel would ship its text in
+	// the Community export. Only the licensed run reads it, where the tree carries it.
+	var licCatalog map[string]catalogRow
+	if licensed {
+		switch _, serr := os.Stat(filepath.Join(root, licensedCatalogRel)); {
+		case serr == nil:
+			if licCatalog, err = readCatalog(filepath.Join(root, licensedCatalogRel)); err != nil {
+				return nil, err
+			}
+		case !os.IsNotExist(serr):
+			return nil, blind("%v — the licensed description catalog could not be read", serr)
+		}
+	}
+	// A stable operation placed above Community is not in the committed stable document.
+	// Its row is the only trace this gate has of it (every stable operation is described by
+	// a row), so a row whose operation the placement leaves out keeps that operation in the
+	// roster instead of reading as an orphan.
+	for k := range catalog {
+		_, path, _ := strings.Cut(k, " ")
+		if _, published := stable[k]; published || strings.HasPrefix(path, betaPathPrefix) || place.community(k) {
+			continue
+		}
+		stable[k] = publishedOp{}
+		withheld[k] = true
+	}
 
-	m := &model{entries: map[string]entry{}, published: map[string]string{}}
+	m := &model{entries: map[string]entry{}, published: map[string]string{}, withheld: withheld}
 	for k, op := range stable {
 		m.keys = append(m.keys, k)
 		m.published[k] = op.description
@@ -486,10 +795,10 @@ func compose(root string) (*model, error) {
 	}
 	sort.Strings(m.keys)
 
-	used := map[string]bool{}
+	used, usedLic := map[string]bool{}, map[string]bool{}
 	for _, k := range m.keys {
 		t := tierStable
-		if strings.HasPrefix(strings.SplitN(k, " ", 2)[1], betaPathPrefix) {
+		if strings.HasPrefix(strings.SplitN(k, " ", 2)[1], betaPathPrefix) && !promoted[k] {
 			t = tierBeta
 		}
 		route, isModuleRoute := byKey[k]
@@ -499,10 +808,29 @@ func compose(root string) (*model, error) {
 			derived, derr = deriveFromDoc(route.handlerName, route.doc)
 		}
 
-		if row, ok := catalog[k]; ok {
+		if row, ok := licCatalog[k]; ok {
+			usedLic[k] = true
+			if derr == nil && isModuleRoute {
+				// The handler documents itself: its doc comment is the description, the row redundant.
+				m.redundant = append(m.redundant, rowRef{key: k, line: row.line, handler: route.where(), file: licensedCatalogRel})
+				m.entries[k] = entry{description: derived, source: sourceDoc, tier: t}
+				continue
+			}
+			if err := validateDescription(row.description); err != nil {
+				m.problems = append(m.problems, problem{
+					key: k,
+					why: fmt.Sprintf("its row in %s is not publishable: %v", licensedCatalogRel, err),
+					fix: fmt.Sprintf("rewrite %s:%d", licensedCatalogRel, row.line),
+				})
+				continue
+			}
+			m.entries[k] = entry{description: row.description, source: sourceLicensedCatalog, tier: t}
+			continue
+		}
+		if row, ok := catalog[k]; ok && !(licensed && isModuleRoute && derr == nil) {
 			used[k] = true
 			if derr == nil && isModuleRoute {
-				m.redundant = append(m.redundant, rowRef{key: k, line: row.line, handler: route.where()})
+				m.redundant = append(m.redundant, rowRef{key: k, line: row.line, handler: route.where(), file: catalogRel})
 				continue
 			}
 			if err := validateDescription(row.description); err != nil {
@@ -520,6 +848,15 @@ func compose(root string) (*model, error) {
 		switch {
 		case isModuleRoute && derr == nil:
 			m.entries[k] = entry{description: derived, source: sourceDoc, tier: t}
+		case isModuleRoute && licensed:
+			m.problems = append(m.problems, problem{
+				key:        k,
+				why:        fmt.Sprintf("in the licensed build, %s cannot be published as written: %v", route.where(), derr),
+				fix:        fmt.Sprintf("document the handler so it can be published, or, for a handler the licensed overlay holds, add a row to %s (a row in %s would ship its text in the Community export)", licensedCatalogRel, catalogRel),
+				unresolved: route.handler == "",
+				route:      route,
+				tier:       t,
+			})
 		case isModuleRoute:
 			m.problems = append(m.problems, problem{
 				key: k,
@@ -536,8 +873,16 @@ func compose(root string) (*model, error) {
 	}
 
 	for k, row := range catalog {
-		if !used[k] {
-			m.orphans = append(m.orphans, rowRef{key: k, line: row.line})
+		// Orphans are the Community run's finding: a row the licensed build does not
+		// use (a Community-only refusal, a row its handler twin overrides) is not one.
+		if !used[k] && !licensed {
+			m.orphans = append(m.orphans, rowRef{key: k, line: row.line, file: catalogRel})
+		}
+	}
+	// A licensed-catalog row the licensed build does not publish is the licensed run's orphan.
+	for k, row := range licCatalog {
+		if !usedLic[k] {
+			m.orphans = append(m.orphans, rowRef{key: k, line: row.line, file: licensedCatalogRel})
 		}
 	}
 	sort.Slice(m.orphans, func(i, j int) bool { return m.orphans[i].line < m.orphans[j].line })
@@ -686,14 +1031,42 @@ func readCatalog(path string) (map[string]catalogRow, error) {
 
 // --- the generated file -------------------------------------------------------
 
-const generatedHeader = `// SPDX-FileCopyrightText: 2026 Olivares.AI
+// generatedFile is one of the two tables: the file it is written to, the build constraint
+// that compiles it, and which binary it describes. Both declare the same variables, so
+// exactly one of them is in any build.
+type generatedFile struct {
+	rel        string
+	constraint string
+	describes  string
+}
+
+var (
+	communityFile = generatedFile{generatedRel, "!enterprise",
+		"the Community binary, which the committed documents are dumped from"}
+	licensedFile = generatedFile{licensedRel, "enterprise",
+		"the licensed (Business/Engineer) binary, which the licensed overlay builds from this tree\n// with -tags enterprise; " + editionPathsRel + " withholds this file from the Community export"}
+)
+
+// generatedTable is one file to write with the model it renders.
+type generatedTable struct {
+	f generatedFile
+	m *model
+}
+
+func generatedHeader(f generatedFile) string {
+	spdx := `// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.`
+	if f.constraint == "enterprise" {
+		spdx = "// SPDX-FileCopyrightText: 2026 Olivares AI\n// SPDX-License-Identifier: " + "LicenseRef-Olivares-Commercial"
+	}
+	return "//go:build " + f.constraint + "\n\n" + spdx + `
 
 // Code generated by scripts/openapi-op-descriptions. DO NOT EDIT.
 //
-// One description per operation published by the two OpenAPI documents, keyed by
-// "<METHOD> <spec path>". handlerDocOperationDescriptions separately records which
+// One description per operation published by the two OpenAPI documents of
+// ` + f.describes + `,
+// keyed by "<METHOD> <spec path>". handlerDocOperationDescriptions separately records which
 // descriptions were derived directly from the registered handler's doc comment; every
 // other description is a row of scripts/openapi-op-catalog.tsv. Regenerate with:
 //
@@ -707,10 +1080,11 @@ package api
 // published documents.
 var operationDescriptions = map[string]string{
 `
+}
 
-func renderGenerated(m *model) string {
+func renderGenerated(m *model, f generatedFile) string {
 	var b strings.Builder
-	b.WriteString(generatedHeader)
+	b.WriteString(generatedHeader(f))
 	for _, k := range m.keys {
 		e, ok := m.entries[k]
 		if !ok {

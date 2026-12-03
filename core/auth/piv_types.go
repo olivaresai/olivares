@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -66,9 +66,9 @@ type PIVStatus struct {
 	OCSP     string `json:"ocsp,omitempty"`
 	NotAfter string `json:"not_after,omitempty"`
 	// chainOK is verifier-internal: the chain verified against Roots.
-	chainOK bool
+	chainOK bool //nolint:unused // used by enterprise overlay core-overlay/auth/authentication_ceremony_enterprise_test.go
 	// chain is the verified chain (leaf first) for the OCSP issuer lookup.
-	chain []*x509.Certificate
+	chain []*x509.Certificate //nolint:unused // used by enterprise overlay core-overlay/auth/piv_enterprise.go
 }
 
 // String renders a compact operational summary (no key material).

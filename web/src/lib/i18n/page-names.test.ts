@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,7 +15,6 @@ const catalogs = import.meta.glob<Record<string, unknown>>(
 
 /** Names still paired, each awaiting its own one-noun name. */
 const PENDING = new Set([
-  'compliance:tabs.erasure',
   'finops:title',
   'observability:title',
   'platforms:tabs.surfaces',
@@ -52,7 +51,10 @@ describe('page names are one noun', () => {
 
   it('lists as pending only names that are still paired', () => {
     const names = new Map(pageNames())
-    const fixed = [...PENDING].filter((id) => !PAIR.test(names.get(id) ?? ''))
+    // A name of an edition folder is judged where the tree holds the folder.
+    const fixed = [...PENDING].filter(
+      (id) => names.has(id) && !PAIR.test(names.get(id) ?? ''),
+    )
     expect(fixed).toEqual([])
   })
 })

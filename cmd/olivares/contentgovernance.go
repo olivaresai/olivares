@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,30 +10,29 @@ import (
 
 	claudecompliance "github.com/olivaresai/olivares/connectors/claude-compliance"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/compliance"
+	complianceschema "github.com/olivaresai/olivares/modules/schema/compliance"
 )
 
 // contentGovernanceClassifier is the composition-root bridge between the
-// claude-compliance connector's minimal-data content enumeration (Apache) and
-// the compliance module's retention/hold framework (AGPL). It classifies
-// provider-side content REFERENCES by kind and governance metadata — never
-// bodies, PII, or secrets — so the retention module can apply policies and the
-// hold-gate can cover provider-side content in legal holds.
+// claude-compliance connector's minimal-data content enumeration (Apache) and the
+// stored legal holds (modules/schema/compliance, read in every edition). It
+// classifies provider-side content REFERENCES by kind and governance metadata —
+// never bodies, PII, or secrets — so the hold-gate can cover provider-side
+// content in legal holds.
 //
 // This is the ONLY place that speaks both the connector's types (ContentRef)
-// and the compliance module's types (HoldSubject) — neither side imports the
-// other. The connector provides the enumeration; the compliance module provides
-// the governance; this bridge connects them at the composition root.
+// and the hold vocabulary (HoldSubject) — neither side imports the other. The
+// connector provides the enumeration; the stored holds provide the governance;
+// this bridge connects them at the composition root.
 type contentGovernanceClassifier struct {
-	comp *compliance.Module
+	comp holdChecker
 	log  *slog.Logger
 }
 
 // classifyContentForHold checks whether a provider-side content reference
 // (chat/project) is covered by an active legal hold that should block its
-// erasure. It maps the content kind to a hold subject and queries the compliance
-// module's hold-gate — the same gate the RTBF workflow uses for engine-side
-// content.
+// erasure. It maps the content kind to a hold subject and queries the stored
+// holds — the same gate the RTBF workflow uses for engine-side content.
 //
 // This is consumed by the provider eraser adapter (erasurewiring.go) as a
 // pre-flight check: before routing a content reference through the connector's
@@ -46,7 +45,7 @@ func (c *contentGovernanceClassifier) classifyContentForHold(
 	if c == nil || c.comp == nil {
 		return false, nil
 	}
-	sub := compliance.HoldSubject{
+	sub := complianceschema.HoldSubject{
 		Kind: contentRefToSubjectKind(ref.Kind),
 		Ref:  ref.ID,
 	}
@@ -60,7 +59,7 @@ func (c *contentGovernanceClassifier) classifyContentForHold(
 }
 
 // contentRefToSubjectKind maps a connector content kind (chat/project) to the
-// compliance module's hold subject vocabulary. Unknown kinds map to the generic
+// hold subject vocabulary. Unknown kinds map to the generic
 // "document" kind (conservative: a subject hold on "document" covers the
 // reference rather than ignoring it).
 func contentRefToSubjectKind(kind string) string {

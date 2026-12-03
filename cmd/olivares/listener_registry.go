@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,20 @@ import (
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
 )
+
+// The voice call receiver's key and default address. Voice is Engineer's (EDITIONS.md
+// ): only the licensed build mounts the receiver (voicewebhook.go), and every build
+// lists its listener.
+const (
+	envVoiceCallConfig     = "OLIVARES_VOICE_CALL_CONFIG"
+	defaultVoiceCallListen = "127.0.0.1:8456"
+)
+
+// defaultInferenceProxyListen preserves the published endpoint for existing clients.
+// Co-enabled Codex hooks need a distinct explicit listen address. The inference proxy is
+// Engineer's (EDITIONS.md P10): only the licensed build mounts it (inferenceproxyserver.go),
+// and every build lists its listener.
+const defaultInferenceProxyListen = "127.0.0.1:8448"
 
 // serveListenerRegistry describes the engine's listeners in acquisition order.
 // Defaults reference the same constants as the builders and CLI flags. Optional

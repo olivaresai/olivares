@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -141,7 +141,7 @@ func testPasswordChangeRevalidation(t *testing.T, factory func(*testing.T) store
 			if err == nil {
 				t.Fatal("stale password/session proof changed the password")
 			}
-			if err := st.Store.AuthView(ctx, func(as store.AuthScope) error {
+			if err := st.AuthView(ctx, func(as store.AuthScope) error {
 				u, err := as.Users().Get(ctx, p.UserID)
 				if err != nil {
 					return err
@@ -300,13 +300,18 @@ func testPasswordChangePendingMFA(t *testing.T, factory func(*testing.T) store.S
 					t.Fatal(err)
 				}
 			} else {
-				enrol, err := a.BeginTOTPEnrolment(ctx, p, "Olivares AI")
+				enroll, err := a.BeginTOTPEnrolment(ctx, p, "Olivares AI")
 				if err != nil {
 					t.Fatal(err)
 				}
-				seed = enrol.Secret
+				seed = enroll.Secret
 				codes, err = a.FinishTOTPEnrolment(ctx, p, totpCodeFor(t, seed, clock.now))
 				if err != nil {
+					t.Fatal(err)
+				}
+				// The activation recorded its code on this session: the session's next
+				// request authenticates it afresh.
+				if p, err = a.Authenticate(ctx, current); err != nil {
 					t.Fatal(err)
 				}
 				clock.now = clock.now.Add(31 * time.Second)
@@ -316,11 +321,11 @@ func testPasswordChangePendingMFA(t *testing.T, factory func(*testing.T) store.S
 				t.Fatal("old password did not establish an MFA challenge")
 			}
 			if method == "forced-enrolment" {
-				enrol, err := a.BeginTOTPEnrolmentForLogin(ctx, pending.MFAToken, "Olivares AI")
+				enroll, err := a.BeginTOTPEnrolmentForLogin(ctx, pending.MFAToken, "Olivares AI")
 				if err != nil {
 					t.Fatal(err)
 				}
-				seed = enrol.Secret
+				seed = enroll.Secret
 			}
 			if err := a.ChangeOwnPassword(ctx, p, "current-secret", "replacement-secret", "peer", nil); err != nil {
 				t.Fatal(err)
@@ -348,15 +353,15 @@ func testPasswordChangePendingMFA(t *testing.T, factory func(*testing.T) store.S
 				t.Fatal("new password lost its factor requirement")
 			}
 			if method == "forced-enrolment" {
-				status, err := a.TOTPStatusOf(ctx, p.UserID)
-				if err != nil || status.Enrolled {
+				status, statusErr := a.TOTPStatusOf(ctx, p.UserID)
+				if statusErr != nil || status.Enrolled {
 					t.Fatal("refused old proof activated a factor")
 				}
-				enrol, err := a.BeginTOTPEnrolmentForLogin(ctx, fresh.MFAToken, "Olivares AI")
-				if err != nil {
-					t.Fatal(err)
+				enroll, beginErr := a.BeginTOTPEnrolmentForLogin(ctx, fresh.MFAToken, "Olivares AI")
+				if beginErr != nil {
+					t.Fatal(beginErr)
 				}
-				_, _, _, err = a.FinishTOTPEnrolmentForLogin(ctx, fresh.MFAToken, totpCodeFor(t, enrol.Secret, clock.now), "peer", nil)
+				_, _, _, err = a.FinishTOTPEnrolmentForLogin(ctx, fresh.MFAToken, totpCodeFor(t, enroll.Secret, clock.now), "peer", nil)
 			} else {
 				code := totpCodeFor(t, seed, clock.now)
 				if method == "recovery" {

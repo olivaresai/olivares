@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,7 +23,7 @@ func TestGeminiAccountHomeCanLaunch(t *testing.T) {
 			m, st := openProfileModule(t, be, nil)
 			tenant := ensureTenant(t, st, "gemini-home-"+be.name)
 			acctHomeRoot(t, m)
-			a := newAcctAPI(m, st, tenant)
+			a := newAcctAPI(m, st, tenant, "gemini-cli")
 			r := a.create("gemini-cli", "gemini-personal")
 			if r.code != http.StatusCreated {
 				t.Fatalf("create: %d %s", r.code, r.raw)
@@ -140,7 +140,7 @@ func TestGeminiAccountRefusesOccupiedConfigWithoutWriting(t *testing.T) {
 				}
 				return nil
 			}
-			a := newAcctAPI(m, st, tenant)
+			a := newAcctAPI(m, st, tenant, "gemini-cli")
 			body := map[string]any{"driver": "gemini-cli", "idempotency_key": "gemini-occupied"}
 			if r := a.call("POST", "/provider-accounts", body); r.code != 503 {
 				t.Fatalf("reservation = %d %s", r.code, r.raw)

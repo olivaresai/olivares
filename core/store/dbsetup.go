@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -117,7 +117,7 @@ type ConnAuthority struct {
 	//
 	// ⛔ IT IS AN ACL FACT AND NOT A CAPABILITY. A grant is not permission to
 	// write: a session under default_transaction_read_only, or any session on a
-	// hot standby, holds CREATE in the catalogue and still cannot execute one.
+	// hot standby, holds CREATE in the catalog and still cannot execute one.
 	// MEASURED on PostgreSQL 16.15 — `rls_safe=true schema_exists=true
 	// can_create_acl=true transaction_read_only=on` and then
 	// `ERROR: cannot execute CREATE TABLE in a read-only transaction`. Anything
@@ -163,7 +163,7 @@ type ConnAuthority struct {
 	// enforces at Open.
 	SystemIdentifier string
 	// SystemIdentifierErr is why SystemIdentifier is empty, when it is. The one
-	// realistic cause is a hardened catalogue: EXECUTE on pg_control_system() is
+	// realistic cause is a hardened catalog: EXECUTE on pg_control_system() is
 	// granted to PUBLIC by initdb — verified against PostgreSQL 16's own
 	// system_functions.sql, which revokes 56 functions from PUBLIC and this is not
 	// one of them — but an operator may revoke it. A caller must surface this as
@@ -268,6 +268,12 @@ type PgRole struct {
 	Password string
 }
 
+// DirectoryInventoryOwnerRole is the cluster role (NOLOGIN) that owns the isolated
+// directory inventory: the install (InstallDirectoryInventory) or the restore of the
+// inventory creates it when the server has none. Roles are cluster-wide, so it outlives
+// any one database.
+const DirectoryInventoryOwnerRole = "olivares_directory_inventory_owner"
+
 // PgProvisionSpec is the idempotent Postgres provisioning request for
 // `olivares db init`. It encodes the least-privilege role model the engine and
 // deploy/postgres/01-app-role.sql document: an application role that runs traffic
@@ -343,6 +349,10 @@ type PgProvisionResult struct {
 	AppDSNHint   string
 	OwnerDSNHint string
 	AdminDSNHint string
+	// RecordingPurge is what db init did about the recording purge role, in one line:
+	// "provisioned: …", or "not provisioned: <why>; … <the step that provisions it>". Empty
+	// on a dry run.
+	RecordingPurge string
 }
 
 // SafeIdentPattern is the regular expression a Postgres role or database name must

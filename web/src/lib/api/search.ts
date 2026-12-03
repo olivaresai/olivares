@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -30,14 +30,14 @@ export type ConsoleSearchResponse = z.infer<typeof searchResponseSchema>
 
 export const searchKeys = {
   /**
-   * ⛔ EL INQUILINO VA EN LA CLAVE, y falta aquí costaba datos del inquilino ANTERIOR.
-   * `/v1/search` lo resuelve por inquilino (`core/api/search.go` `handleSearch` ->
-   * `resolveTenant`), así que la respuesta es distinta en cada uno. Con `['console-search', q]`
-   * las dos compartían entrada: buscar «acme» en A, cambiar a B y repetir el término dentro de
-   * los 30 s de `staleTime` servía de caché los nombres de entidad de A bajo la cabecera de B,
-   * sin emitir una sola petición. Nadie limpia la caché al cambiar de inquilino — el único
-   * `queryClient.clear()` es el del logout (`lib/auth/context.tsx`) —, así que la clave es la
-   * ÚNICA segregación que hay. Medido y reproducido el 2026-08-23.
+   * ⛔ THE TENANT GOES IN THE KEY, and its absence here cost data from the PREVIOUS tenant.
+   * `/v1/search` resolves it per tenant (`core/api/search.go` `handleSearch` ->
+   * `resolveTenant`), so the response differs in each one. With `['console-search', q]`
+   * both shared one entry: searching «acme» in A, switching to B and repeating the term within
+   * the 30 s of `staleTime` served A's entity names from cache under B's header,
+   * without issuing a single request. Nobody clears the cache on a tenant change — the only
+   * `queryClient.clear()` is the logout one (`lib/auth/context.tsx`) —, so the key is the
+   * ONLY segregation there is. Measured and reproduced on 2026-08-23.
    */
   query: (tenant: string | null, q: string) =>
     ['console-search', tenant, q] as const,
@@ -54,7 +54,9 @@ export const SEARCH_KIND_SESSION = 'sessions.run'
 /** Maps a server result kind to the console route that lists that entity. */
 export const SEARCH_KIND_ROUTES: Record<string, string> = {
   workspace: '/workspace',
-  user: '/identity?tab=people',
+  user: '/identity',
+  // Groups are managed on Organization (Business); a build without it drops the hit.
+  group: '/organization',
   connector: '/console?tab=connectors',
   'governance.policy': '/permissions',
   'eventing.subscription': '/eventing',
@@ -79,6 +81,7 @@ export function searchHitRoute(hit: {
 export const SEARCH_KIND_FEATURE: Record<string, string> = {
   workspace: 'workspaceDashboard',
   user: 'identity',
+  group: 'organization',
   connector: 'console',
   'governance.policy': 'permissions',
   'eventing.subscription': 'eventing',

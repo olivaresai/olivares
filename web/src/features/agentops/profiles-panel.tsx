@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -59,8 +59,11 @@ import { useAuth } from '@/lib/auth/context'
 import { formatDateTime } from '@/lib/format'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { HIDDEN_ON_PHONE } from '@/lib/hooks/use-is-phone'
-import { agentOpsApi, agentOpsKeys, PROFILE_PAGE } from './api'
-import { AuthorityLostError, useAuthBoundary } from './auth-boundary'
+import { agentOpsApi, agentOpsKeys, PROFILE_PAGE } from '@/lib/api/sessions/api'
+import {
+  AuthorityLostError,
+  useAuthBoundary,
+} from '@/lib/api/sessions/auth-boundary'
 import { BindingsTable } from './bindings-table'
 import {
   LaunchReadinessPanel,
@@ -70,7 +73,7 @@ import {
   DEFAULT_READINESS_ISOLATION,
   DEFAULT_READINESS_TRANSPORT,
   type LaunchReadinessTransport,
-} from './launch-readiness'
+} from '@/lib/api/sessions/launch-readiness'
 import { ProfileCreateDialog } from './profile-create-dialog'
 import { ProfileWorkGrant } from './profile-work-grant'
 import { ProfileAuthentication } from './profile-authentication'
@@ -78,7 +81,7 @@ import {
   profileName,
   type PatchProfileRequest,
   type ProviderProfileDTO,
-} from './types'
+} from '@/lib/api/sessions/types'
 import { useFreshRead } from './use-fresh-read'
 import './i18n'
 import { PROVIDER_PROFILE_METADATA } from '@/features/extensions'
@@ -587,12 +590,19 @@ export function ProfileSheetBody({
     }
   }, [closedByRevocation, t])
 
-  const patch = usePrivilegedMutation<PatchProfileRequest, ProviderProfileDTO>({
-    mutationFn: (body) => {
+  const patch = usePrivilegedMutation<
+    { body: PatchProfileRequest; tenant: string | null },
+    ProviderProfileDTO
+  >({
+    stepUpAction: 'providers',
+    // The tenant travels in the variables, captured at the click (react-query
+    // gives a paused mutation the newest render's closure); the hook also
+    // refuses a resume across tenants.
+    mutationFn: ({ body, tenant }, authority) => {
       if (!canWrite || retired) {
         throw new AuthorityLostError()
       }
-      return agentOpsApi.patchProfile(ref, body)
+      return agentOpsApi.patchProfile(ref, body, { tenant, ...authority })
     },
     // An account IS a named profile: its list and detail read the same row.
     invalidateKeys: () => [
@@ -601,7 +611,7 @@ export function ProfileSheetBody({
       agentOpsKeys.accounts(activeTenant, boundary.epoch),
       agentOpsKeys.account(activeTenant, boundary.epoch, ref),
     ],
-    successMessage: (_data, vars) =>
+    successMessage: (_data, { body: vars }) =>
       vars.state === 'disabled'
         ? t('profiles.disable.success')
         : vars.state === 'active'
@@ -616,13 +626,17 @@ export function ProfileSheetBody({
     },
   })
 
-  const retire = usePrivilegedMutation<void, ProviderProfileDTO>({
-    mutationFn: () => {
+  const retire = usePrivilegedMutation<string | null, ProviderProfileDTO>({
+    stepUpAction: 'providers',
+    // The tenant travels in the variables, captured at the click (react-query
+    // gives a paused mutation the newest render's closure); the hook also
+    // refuses a resume across tenants.
+    mutationFn: (tenant, authority) => {
       // Judged at DISPATCH: a queued click or a stale closure gets the same answer.
       if (!canAdmin || retired) {
         throw new AuthorityLostError()
       }
-      return agentOpsApi.retireProfile(ref)
+      return agentOpsApi.retireProfile(ref, { tenant, ...authority })
     },
     invalidateKeys: () => [
       agentOpsKeys.profiles(activeTenant, boundary.epoch),
@@ -647,7 +661,7 @@ export function ProfileSheetBody({
       toast.warning(t('profiles.authority.lost'))
       return
     }
-    retire.mutate()
+    retire.mutate(activeTenant)
   }
 
   const onPatch = (body: PatchProfileRequest) => {
@@ -656,7 +670,7 @@ export function ProfileSheetBody({
       toast.warning(t('profiles.authority.lost'))
       return
     }
-    patch.mutate(body)
+    patch.mutate({ body, tenant: activeTenant })
   }
 
   return (
@@ -664,7 +678,7 @@ export function ProfileSheetBody({
       {!embedded && (
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
-            <Fingerprint className="size-4 text-accent-text" />
+            <Fingerprint className="size-4 text-text-2" />
             <ProviderAccent accent={profile.accent} />
             <span className="truncate">
               {profileName(profile) ?? profile.profile_ref}
@@ -842,31 +856,38 @@ export function ProfileSheetBody({
               {t('profiles.configuration.failed')}
             </p>
           )}
-          {reveal.current && reveal.state.status === 'ready' && (
-            <>
-              <KvList>
-                <KvRow
-                  label={t('profiles.configuration.configHome')}
-                  mono
-                  align="start"
-                >
-                  <PathText value={reveal.state.data.config_home} />
-                </KvRow>
-                <KvRow
-                  label={t('profiles.configuration.userHome')}
-                  mono
-                  align="start"
-                >
-                  <PathText value={reveal.state.data.user_home} />
-                </KvRow>
-              </KvList>
+          {reveal.current &&
+            reveal.state.status === 'ready' &&
+            (reveal.state.data.config_home === undefined ? (
+              // The engine shows the folders to the owner and superadmins only.
               <p className="text-caption text-muted-foreground">
-                {t('profiles.configuration.validatedOn', {
-                  env: reveal.state.data.environment_ref,
-                })}
+                {t('profiles.configuration.ownerOnly')}
               </p>
-            </>
-          )}
+            ) : (
+              <>
+                <KvList>
+                  <KvRow
+                    label={t('profiles.configuration.configHome')}
+                    mono
+                    align="start"
+                  >
+                    <PathText value={reveal.state.data.config_home} />
+                  </KvRow>
+                  <KvRow
+                    label={t('profiles.configuration.userHome')}
+                    mono
+                    align="start"
+                  >
+                    <PathText value={reveal.state.data.user_home ?? ''} />
+                  </KvRow>
+                </KvList>
+                <p className="text-caption text-muted-foreground">
+                  {t('profiles.configuration.validatedOn', {
+                    env: reveal.state.data.environment_ref,
+                  })}
+                </p>
+              </>
+            ))}
         </section>
       )}
 
@@ -950,6 +971,7 @@ function RenameDialog({
               variant="secondary"
               onClick={() => onOpenChange(false)}
               disabled={pending}
+              offlineOk
             >
               {t('browser.cancel')}
             </Button>

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -65,9 +65,35 @@ describe('the frame from a keyboard', () => {
     ) as HTMLElement
     expect(sidebar.nextElementSibling).toBe(sheet)
     expect(sheet.contains(sidebar)).toBe(false)
-    // The canvas does not float: no inset, no radius, no shadow.
-    expect(sheet.className).not.toMatch(/shadow|rounded|m-2/)
+    // One raised sheet on the darker frame: 8 px from the window, its edge an inset hairline
+    // inside the raised shadow, not a border; flat and edge to edge on a phone.
+    expect(sheet).toHaveClass(
+      'rounded-panel',
+      'my-2',
+      'mr-2',
+      'border-0',
+      'shadow-[var(--shadow-raised),inset_0_0_0_1px_var(--line)]',
+      'max-[760px]:shadow-none',
+    )
     // No phone bar: below 761 px the same navigation is a drawer.
     expect(document.querySelector('[data-slot="phone-bar"]')).toBeNull()
+  })
+})
+
+describe('the line at the top of the sheet', () => {
+  it('draws the notice above the top bar, inside the sheet', () => {
+    render(
+      <AppFrame
+        sidebar={<nav data-slot="sidebar" />}
+        topbar={<header data-slot="topbar" />}
+        notice={<p data-slot="notice-line">notice</p>}
+      >
+        <p>work</p>
+      </AppFrame>,
+    )
+    const sheet = document.querySelector('[data-slot="sheet"]') as HTMLElement
+    const first = sheet.firstElementChild as HTMLElement
+    expect(first.getAttribute('data-slot')).toBe('notice-line')
+    expect(first.nextElementSibling?.getAttribute('data-slot')).toBe('topbar')
   })
 })

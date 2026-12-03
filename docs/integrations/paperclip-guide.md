@@ -1,11 +1,11 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Govern Paperclip model calls with the Olivares AI inference proxy
 
 [Paperclip](https://github.com/paperclipai/paperclip) (MIT) runs teams of AI agents and starts the
 agent tools itself. You can put the model calls of its `claude_local` agents under Olivares AI
-governance without changing Paperclip: point each agent at the Olivares inference proxy instead of
+governance without changing Paperclip: point each agent at the Olivares AI inference proxy instead of
 the vendor API, with a credential from a proxy device grant. Every model call then passes the
 proxy's gates (model access, DLP, budget) and is recorded in the tamper-evident audit ledger.
 
@@ -73,7 +73,7 @@ module data and the audit ledger included. Paperclip puts it in the agent's envi
 agent process is not confined, so any Paperclip agent, including a prompt-injected one, can read
 that organization. Limit the reach in one of two ways:
 
-- In Enterprise, bind the token to a dedicated organization for Paperclip agents
+- In Olivares AI Enterprise, bind the token to a dedicated organization for Paperclip agents
   (`olivares tenants create --name paperclip`, then `tokens issue --tenant <id>`). Proxy calls
   then run in that organization, so add `--tenant <id>` to every command of steps 3, 4 and 6.
   Without it they write to and read your own organization, and Paperclip calls get neither the
@@ -93,7 +93,8 @@ olivares modules on inferenceproxy
 olivares modules ls
 ```
 
-The engine restarts once and logs `inference-proxy: inline /v1/messages PEP mounted`.
+The proxy answers at once, with no second restart. Until the module is on, it refuses every
+call with `503`.
 
 ## 2. Get a credential through a device grant
 
@@ -152,7 +153,7 @@ Create an enforcing budget on the proxy's gateway. Set `enabled` explicitly; a b
 without it does not enforce.
 
 ```sh
-# Budget authoring requires Business; stored caps remain enforced in Community.
+# Budget authoring requires Olivares AI Business; stored caps remain enforced in Community.
 olivares finops budgets create --data '{
   "name": "paperclip-proxy", "enabled": true,
   "dimension": "gateway", "key": "direct",

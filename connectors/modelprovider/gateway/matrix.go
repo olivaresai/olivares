@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gateway
@@ -9,7 +9,7 @@ package gateway
 func Matrix() []Cell {
 	return []Cell{
 		{DriverOpenAICompat, ProtocolOpenAICompat, TransportHTTP, StatusTested,
-			"POST /v1/chat/completions JSON. LiteLLM and Bifrost OpenAI-compatible destinations use this cell."},
+			"POST /v1/chat/completions JSON. LiteLLM, Bifrost, vLLM, llama.cpp and LM Studio OpenAI-compatible destinations use this cell."},
 		{DriverOpenAICompat, ProtocolOpenAICompat, TransportSSE, StatusTested,
 			"Same path with stream=true and stream_options.include_usage."},
 		{DriverOpenAICompat, ProtocolOpenAICompat, TransportWS, StatusDesignOnly,

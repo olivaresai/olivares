@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,10 +16,11 @@ import (
 	"testing"
 	"time"
 
+	oteltrace "go.opentelemetry.io/otel/trace"
+
 	"github.com/olivaresai/olivares/core/internal/store/canon"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 const retirementTestActor = "user:directory-retirement-test"
@@ -400,17 +401,6 @@ func TestRetirementTombstoneSeedsCommitSQLite(t *testing.T) {
 				t.Fatalf("committed %s seed audit rows = %d, want %d", name, got, wantAudit)
 			}
 		})
-	}
-}
-
-func retirementWantMissing[T any](
-	t *testing.T,
-	name string,
-	read func() (T, error),
-) {
-	t.Helper()
-	if _, err := read(); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("%s read error = %v, want ErrNotFound", name, err)
 	}
 }
 

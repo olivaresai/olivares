@@ -1,9 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claudeapi
 
 import (
+	"sync"
+
 	"github.com/olivaresai/olivares/connectors/internal/pricing"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 )
@@ -70,135 +72,142 @@ type family struct {
 // (0.1× base input). DEPRECATED Opus 4.0/4.1 keep their higher 15/75 tier and
 // RETIRED Haiku 3.5 keeps 0.80/4 — matched by their longer, version-specific prefixes
 // so the modern generic prefix resolves to the current price.
-var claudeFamilies = []family{
-	{
-		prefix: "claude-opus",
-		pricing: modelprovider.ModelPricing{
-			InputPerMTokUSD: 5, OutputPerMTokUSD: 25,
-			CacheWritePerMTokUSD: 6.25, CacheWrite1hPerMTokUSD: 10, CacheReadPerMTokUSD: 0.50,
-			Currency: "USD", AsOf: pricingAsOf, Source: modelprovider.PricingList,
+//
+// The table is built the first time a price is looked up, not at package init: the rows
+// that read the shared dataset would otherwise build it in every process of the engine
+// binary, the session helpers that never price anything among them (about 9 MB of heap).
+var claudeFamilies = sync.OnceValue(func() []family {
+	return []family{
+		{
+			prefix: "claude-opus",
+			pricing: modelprovider.ModelPricing{
+				InputPerMTokUSD: 5, OutputPerMTokUSD: 25,
+				CacheWritePerMTokUSD: 6.25, CacheWrite1hPerMTokUSD: 10, CacheReadPerMTokUSD: 0.50,
+				Currency: "USD", AsOf: pricingAsOf, Source: modelprovider.PricingList,
+			},
+			contextWindow: 200000, maxOutput: 32000,
 		},
-		contextWindow: 200000, maxOutput: 32000,
-	},
-	{
-		prefix:        "claude-sonnet",
-		pricing:       legacyFamilyPricing("claude-sonnet-4-20250514"),
-		contextWindow: 200000, maxOutput: 64000,
-	},
-	// Claude Sonnet 5. The pricing page states that the $2/$10 rate, once called
-	// introductory, is the standard price. Observed 2026-09-27 at
-	// platform.claude.com/docs/en/about-claude/pricing; priced by the shared
-	// embedded dataset, which carries the same tariff.
-	{
-		prefix:        "claude-sonnet-5",
-		pricing:       legacyFamilyPricing("claude-sonnet-5"),
-		contextWindow: 1000000, maxOutput: 128000,
-	},
-	// Claude Fable 5.1. Same base 10/50 as Fable 5, but cache hits are $0.25,
-	// not $1. The longer prefix wins over "claude-fable". Observed 2026-09-27;
-	// priced by the shared embedded dataset, which carries the same tariff.
-	{
-		prefix:        "claude-fable-5-1",
-		pricing:       legacyFamilyPricing("claude-fable-5-1"),
-		contextWindow: 1000000, maxOutput: 128000, datedSnapshotOnly: true,
-	},
-	// Claude Opus 5.5. $4/$20, not the generic Opus $5/$25. Cache hit is 5% of
-	// input ($0.20). Observed 2026-09-27 on the models overview and pricing page;
-	// priced by the shared embedded dataset, which carries the same tariff.
-	{
-		prefix:        "claude-opus-5-5",
-		pricing:       legacyFamilyPricing("claude-opus-5-5"),
-		contextWindow: 1000000, maxOutput: 128000, datedSnapshotOnly: true,
-	},
-	// Dated Haiku 4.5 API ID. The alias claude-haiku-4-5 stays on the claude-haiku
-	// row. Same published 1/5 rates, stamped by the shared embedded dataset.
-	{
-		prefix:        "claude-haiku-4-5-20251001",
-		pricing:       legacyFamilyPricing("claude-haiku-4-5-20251001"),
-		contextWindow: 200000, maxOutput: 64000, datedSnapshotOnly: true,
-	},
-	{
-		prefix: "claude-haiku",
-		pricing: modelprovider.ModelPricing{
-			InputPerMTokUSD: 1, OutputPerMTokUSD: 5,
-			CacheWritePerMTokUSD: 1.25, CacheWrite1hPerMTokUSD: 2, CacheReadPerMTokUSD: 0.10,
-			Currency: "USD", AsOf: pricingAsOf, Source: modelprovider.PricingList,
+		{
+			prefix:        "claude-sonnet",
+			pricing:       legacyFamilyPricing("claude-sonnet-4-20250514"),
+			contextWindow: 200000, maxOutput: 64000,
 		},
-		contextWindow: 200000, maxOutput: 64000,
-	},
-	// Fable 5 / Mythos 5 (launched + GA 2026-06-09): IDENTICAL pricing for both —
-	// $10/MTok in, $50/MTok out, $12.50 5m cache write, $20 1h cache write, $1 cache
-	// read; 1M context at standard pricing (no long-context premium); 128K max output.
-	// VERIFIED 2026-06-09 against the pricing page + the launch page. The Mythos
-	// prefix is the version-specific "claude-mythos-5": claude-mythos-preview is NOT
-	// priced (no published list price — it stays unmatched, never a guessed price).
-	{
-		prefix: "claude-fable",
-		pricing: modelprovider.ModelPricing{
-			InputPerMTokUSD: 10, OutputPerMTokUSD: 50,
-			CacheWritePerMTokUSD: 12.50, CacheWrite1hPerMTokUSD: 20, CacheReadPerMTokUSD: 1,
-			Currency: "USD", AsOf: pricingAsOf, Source: modelprovider.PricingList,
+		// Claude Sonnet 5. The pricing page states that the $2/$10 rate, once called
+		// introductory, is the standard price. Observed 2026-09-27 at
+		// platform.claude.com/docs/en/about-claude/pricing; priced by the shared
+		// embedded dataset, which carries the same tariff.
+		{
+			prefix:        "claude-sonnet-5",
+			pricing:       legacyFamilyPricing("claude-sonnet-5"),
+			contextWindow: 1000000, maxOutput: 128000,
 		},
-		contextWindow: 1000000, maxOutput: 128000,
-	},
-	{
-		// Priced only by the shared curated fallback: the dataset has no row for
-		// this limited-availability model (see connectors/internal/pricing).
-		prefix:        "claude-mythos-5",
-		pricing:       legacyFamilyPricing("claude-mythos-5"),
-		contextWindow: 1000000, maxOutput: 128000,
-	},
-	// Deprecated Opus 4.0 / 4.1 keep the higher tier (15/75). Longer prefixes than
-	// "claude-opus" so the current 4.5+ ids fall through to the 5/25 entry above.
-	{
-		prefix:        "claude-opus-4-0",
-		pricing:       legacyFamilyPricing("claude-opus-4-20250514"),
-		contextWindow: 200000, maxOutput: 32000,
-	},
-	{
-		prefix:        "claude-opus-4-1",
-		pricing:       legacyFamilyPricing("claude-opus-4-20250514"),
-		contextWindow: 200000, maxOutput: 32000,
-	},
-	// Legacy Claude 3 generation, named by tier (claude-3-5-haiku-…, claude-3-opus-…).
-	{
-		prefix:        "claude-3-opus",
-		pricing:       legacyFamilyPricing("claude-opus-4-20250514"),
-		contextWindow: 200000, maxOutput: 4096,
-	},
-	{
-		prefix:        "claude-3-5-sonnet",
-		pricing:       legacyFamilyPricing("claude-sonnet-4-20250514"),
-		contextWindow: 200000, maxOutput: 8192,
-	},
-	{
-		prefix:        "claude-3-5-haiku",
-		pricing:       legacyFamilyPricing("claude-haiku-3-5-20241022"),
-		contextWindow: 200000, maxOutput: 8192,
-	},
-}
+		// Claude Fable 5.1. Same base 10/50 as Fable 5, but cache hits are $0.25,
+		// not $1. The longer prefix wins over "claude-fable". Observed 2026-09-27;
+		// priced by the shared embedded dataset, which carries the same tariff.
+		{
+			prefix:        "claude-fable-5-1",
+			pricing:       legacyFamilyPricing("claude-fable-5-1"),
+			contextWindow: 1000000, maxOutput: 128000, datedSnapshotOnly: true,
+		},
+		// Claude Opus 5.5. $4/$20, not the generic Opus $5/$25. Cache hit is 5% of
+		// input ($0.20). Observed 2026-09-27 on the models overview and pricing page;
+		// priced by the shared embedded dataset, which carries the same tariff.
+		{
+			prefix:        "claude-opus-5-5",
+			pricing:       legacyFamilyPricing("claude-opus-5-5"),
+			contextWindow: 1000000, maxOutput: 128000, datedSnapshotOnly: true,
+		},
+		// Dated Haiku 4.5 API ID. The alias claude-haiku-4-5 stays on the claude-haiku
+		// row. Same published 1/5 rates, stamped by the shared embedded dataset.
+		{
+			prefix:        "claude-haiku-4-5-20251001",
+			pricing:       legacyFamilyPricing("claude-haiku-4-5-20251001"),
+			contextWindow: 200000, maxOutput: 64000, datedSnapshotOnly: true,
+		},
+		{
+			prefix: "claude-haiku",
+			pricing: modelprovider.ModelPricing{
+				InputPerMTokUSD: 1, OutputPerMTokUSD: 5,
+				CacheWritePerMTokUSD: 1.25, CacheWrite1hPerMTokUSD: 2, CacheReadPerMTokUSD: 0.10,
+				Currency: "USD", AsOf: pricingAsOf, Source: modelprovider.PricingList,
+			},
+			contextWindow: 200000, maxOutput: 64000,
+		},
+		// Fable 5 / Mythos 5 (launched + GA 2026-06-09): IDENTICAL pricing for both —
+		// $10/MTok in, $50/MTok out, $12.50 5m cache write, $20 1h cache write, $1 cache
+		// read; 1M context at standard pricing (no long-context premium); 128K max output.
+		// VERIFIED 2026-06-09 against the pricing page + the launch page. The Mythos
+		// prefix is the version-specific "claude-mythos-5": claude-mythos-preview is NOT
+		// priced (no published list price — it stays unmatched, never a guessed price).
+		{
+			prefix: "claude-fable",
+			pricing: modelprovider.ModelPricing{
+				InputPerMTokUSD: 10, OutputPerMTokUSD: 50,
+				CacheWritePerMTokUSD: 12.50, CacheWrite1hPerMTokUSD: 20, CacheReadPerMTokUSD: 1,
+				Currency: "USD", AsOf: pricingAsOf, Source: modelprovider.PricingList,
+			},
+			contextWindow: 1000000, maxOutput: 128000,
+		},
+		{
+			// Priced only by the shared curated fallback: the dataset has no row for
+			// this limited-availability model (see connectors/internal/pricing).
+			prefix:        "claude-mythos-5",
+			pricing:       legacyFamilyPricing("claude-mythos-5"),
+			contextWindow: 1000000, maxOutput: 128000,
+		},
+		// Deprecated Opus 4.0 / 4.1 keep the higher tier (15/75). Longer prefixes than
+		// "claude-opus" so the current 4.5+ ids fall through to the 5/25 entry above.
+		{
+			prefix:        "claude-opus-4-0",
+			pricing:       legacyFamilyPricing("claude-opus-4-20250514"),
+			contextWindow: 200000, maxOutput: 32000,
+		},
+		{
+			prefix:        "claude-opus-4-1",
+			pricing:       legacyFamilyPricing("claude-opus-4-20250514"),
+			contextWindow: 200000, maxOutput: 32000,
+		},
+		// Legacy Claude 3 generation, named by tier (claude-3-5-haiku-…, claude-3-opus-…).
+		{
+			prefix:        "claude-3-opus",
+			pricing:       legacyFamilyPricing("claude-opus-4-20250514"),
+			contextWindow: 200000, maxOutput: 4096,
+		},
+		{
+			prefix:        "claude-3-5-sonnet",
+			pricing:       legacyFamilyPricing("claude-sonnet-4-20250514"),
+			contextWindow: 200000, maxOutput: 8192,
+		},
+		{
+			prefix:        "claude-3-5-haiku",
+			pricing:       legacyFamilyPricing("claude-haiku-3-5-20241022"),
+			contextWindow: 200000, maxOutput: 8192,
+		},
+	}
+})
 
 // pricingFor returns the declared pricing and context/output limits for a model
 // id, matched by the longest family prefix. ok is false when no family matches
 // (the connector then leaves Model.Pricing nil rather than guess a price).
 func pricingFor(modelID string) (modelprovider.ModelPricing, int64, int64, bool) {
-	for _, f := range claudeFamilies {
+	families := claudeFamilies()
+	for _, f := range families {
 		if modelID == f.prefix {
 			return f.pricing, f.contextWindow, f.maxOutput, true
 		}
 	}
-	if f, ok, blocked := datedSnapshotFamily(claudeFamilies, modelID); blocked {
+	if f, ok, blocked := datedSnapshotFamily(families, modelID); blocked {
 		return modelprovider.ModelPricing{}, 0, 0, false
 	} else if ok {
 		return f.pricing, f.contextWindow, f.maxOutput, true
 	}
 	best := -1
-	for i, f := range claudeFamilies {
+	for i, f := range families {
 		if f.datedSnapshotOnly {
 			continue
 		}
 		if hasPrefix(modelID, f.prefix) {
-			if best < 0 || len(f.prefix) > len(claudeFamilies[best].prefix) {
+			if best < 0 || len(f.prefix) > len(families[best].prefix) {
 				best = i
 			}
 		}
@@ -206,7 +215,7 @@ func pricingFor(modelID string) (modelprovider.ModelPricing, int64, int64, bool)
 	if best < 0 {
 		return modelprovider.ModelPricing{}, 0, 0, false
 	}
-	f := claudeFamilies[best]
+	f := families[best]
 	// A dated API ID must keep its own historical tariff rather than inherit
 	// the price of a newer generation sharing the same generic prefix.
 	if p, ok := pricing.ClaudePricingFor(modelID); ok {

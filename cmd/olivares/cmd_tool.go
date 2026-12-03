@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -85,6 +85,18 @@ func signInToolWords() []string {
 	return words
 }
 
+// installToolWords are the words `tool update` takes, in the table's order: each tool
+// with an installer, by the word a person types for it.
+func installToolWords() []string {
+	var words []string
+	for _, f := range driverfacts.All() {
+		if f.Installer != "" {
+			words = append(words, f.NameStem())
+		}
+	}
+	return words
+}
+
 // toolSignsIn reports whether the engine can run this tool's own login.
 func toolSignsIn(driver string) bool {
 	facts, _ := driverfacts.Lookup(driver)
@@ -96,7 +108,7 @@ func newToolCmd() *cobra.Command {
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "tool",
 		Aliases:     []string{"tools"},
-		Short:       "Install and sign in the agent tools sessions run (Claude Code, Codex, Grok Build, OpenCode, Gemini CLI)",
+		Short:       "Install and sign in the agent tools sessions run (Claude Code, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI and others)",
 		Long: "Install an agent tool on the engine's host from its official signed release, sign it in\n" +
 			"with its own login (your Claude, ChatGPT or Google account), and see what is installed.",
 		Example: "  olivares tool install claude\n  olivares tool login claude\n  olivares tool ls",
@@ -120,9 +132,13 @@ type toolRow struct {
 	// Version is set only for a release Olivares installed.
 	Installed bool   `json:"installed"`
 	Version   string `json:"version,omitempty"`
-	SignedIn  *bool  `json:"signed_in,omitempty"`
-	Account   string `json:"account,omitempty"`
-	Reason    string `json:"reason,omitempty"`
+	// Compatibility and its sentence say whether this engine release supports Version
+	// (the inventory's own words); they inform only and never stop a session.
+	Compatibility     string `json:"compatibility,omitempty"`
+	CompatibilityNote string `json:"compatibility_note,omitempty"`
+	SignedIn          *bool  `json:"signed_in,omitempty"`
+	Account           string `json:"account,omitempty"`
+	Reason            string `json:"reason,omitempty"`
 	// probeFailed is set when the tool's own sign-in status could not be read; its
 	// installed and signed-in answers are then unknown, not no. Not in the JSON.
 	// unreadSignIn (cmd_ui_tools.go) infers a related case from SignedIn == nil
@@ -173,6 +189,7 @@ func newToolListCmd() *cobra.Command {
 			}
 			table := termrender.Table{Header: []string{"tool", "version", "status"}}
 			next := ""
+			var notes []string
 			for _, r := range rows {
 				status, role := "installed", termrender.RoleOK
 				version := r.Version
@@ -205,6 +222,9 @@ func newToolListCmd() *cobra.Command {
 						next += " --account " + r.AccountName
 					}
 				}
+				if r.CompatibilityNote != "" {
+					notes = append(notes, r.CompatibilityNote)
+				}
 				table.Rows = append(table.Rows, []string{label, version, status})
 				table.Marks = append(table.Marks, toolMark(r.Driver))
 				table.Roles = append(table.Roles, []termrender.Role{termrender.RoleNone, termrender.RoleNone, role})
@@ -222,6 +242,9 @@ func newToolListCmd() *cobra.Command {
 			return renderOut(cmd, func(w io.Writer) error {
 				rr := renderTo(w)
 				rr.Table(table)
+				for _, note := range notes {
+					rr.Line(note)
+				}
 				if refused != "" {
 					rr.Line(refused)
 				}
@@ -288,10 +311,12 @@ func (c *agentClientConfig) toolRows(ctx context.Context) ([]toolRow, error) {
 		} `json:"presence"`
 		Inventory struct {
 			Installed []struct {
-				Driver      string    `json:"driver"`
-				Version     string    `json:"version"`
-				State       string    `json:"state"`
-				InstalledAt time.Time `json:"installed_at"`
+				Driver            string    `json:"driver"`
+				Version           string    `json:"version"`
+				State             string    `json:"state"`
+				InstalledAt       time.Time `json:"installed_at"`
+				Compatibility     string    `json:"compatibility"`
+				CompatibilityNote string    `json:"compatibility_note"`
 			} `json:"installed"`
 		} `json:"inventory"`
 	}
@@ -313,6 +338,7 @@ func (c *agentClientConfig) toolRows(ctx context.Context) ([]toolRow, error) {
 		if it.InstalledAt.After(newest[it.Driver]) || rows[it.Driver].Version == "" {
 			newest[it.Driver] = it.InstalledAt
 			rows[it.Driver].Version = it.Version
+			rows[it.Driver].Compatibility, rows[it.Driver].CompatibilityNote = it.Compatibility, it.CompatibilityNote
 		}
 		rows[it.Driver].Installed = true
 	}
@@ -342,7 +368,11 @@ func (c *agentClientConfig) toolRows(ctx context.Context) ([]toolRow, error) {
 	for _, r := range rows {
 		out = append(out, *r)
 	}
-	order := map[string]int{"claude": 0, "codex": 1, "grok": 2, "opencode": 3, "gemini-cli": 4, "cursor": 5, "ollama": 6}
+	// The tool table's declaration order is the one order every list of tools uses.
+	order := map[string]int{}
+	for i, f := range driverfacts.All() {
+		order[f.Key] = i
+	}
 	sort.Slice(out, func(i, j int) bool {
 		oi, iok := order[out[i].Driver]
 		oj, jok := order[out[j].Driver]
@@ -598,13 +628,13 @@ const geminiAccountsNote = "Gemini CLI works with a paid Gemini API key or a Gem
 
 func newToolLoginCmd() *cobra.Command {
 	var cfg agentClientConfig
-	var accountName, method string
+	var accountName, method, gcpProject, gcpLocation string
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "login <" + strings.Join(signInToolWords(), "|") + ">",
 		Short:       "Sign an agent tool in with its own login (Claude, ChatGPT, xAI, Google or OpenCode account)",
 		Long: "login runs the tool's own sign-in on the engine's host and shows you its link. For\n" +
-			"Claude Code or Gemini CLI, open the link, sign in, and paste the code the page shows. For Codex,\n" +
+			"Claude Code, Antigravity or Gemini CLI, open the link, sign in, and paste the code the page shows. For Codex,\n" +
 			"Grok Build and OpenCode's ChatGPT method, open the link and enter the code shown here.\n" +
 			"For OpenCode's own providers, create an API key on the page shown and paste it: at a terminal\n" +
 			"it is not shown, and from a pipe it is read from standard input. The tool stores it; Olivares\n" +
@@ -674,10 +704,16 @@ func newToolLoginCmd() *cobra.Command {
 			} else if facts, _ := driverfacts.Lookup(driver); statusErr != nil && len(facts.LoginMethods) > 1 {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Could not read %s's login methods, so its default login runs. Choose another with --method.\n", toolName(driver))
 			}
+			if cmd.Flags().Changed("gcp-project") {
+				body["gcp_project"] = gcpProject
+			}
+			if cmd.Flags().Changed("gcp-location") {
+				body["gcp_location"] = gcpLocation
+			}
 			var s toolSignIn
 			err = cfg.startToolSignIn(ctx, body, &s)
 			if err != nil && ctx.Err() != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "\nCancelled. A sign-in the engine had started ends by itself within 15 minutes.\n")
+				fmt.Fprintf(cmd.ErrOrStderr(), "\nCanceled. A sign-in the engine had started ends by itself within 15 minutes.\n")
 				return exitcode.New(exitcode.Err, nil)
 			}
 			var refusal *apiRefusal
@@ -698,7 +734,7 @@ func newToolLoginCmd() *cobra.Command {
 					return // not interrupted: the error already says what happened
 				}
 				if canceled {
-					fmt.Fprintf(cmd.ErrOrStderr(), "\nCancelled the sign-in of %s.\n", toolName(driver))
+					fmt.Fprintf(cmd.ErrOrStderr(), "\nCanceled the sign-in of %s.\n", toolName(driver))
 				} else {
 					fmt.Fprintf(cmd.ErrOrStderr(), "\nCould not cancel the sign-in of %s on the engine; it ends by itself within 15 minutes.\n",
 						toolName(driver))
@@ -743,7 +779,11 @@ func newToolLoginCmd() *cobra.Command {
 					if s.Message != "" {
 						fmt.Fprintln(out, termSafe(s.Message))
 					}
-					fmt.Fprint(out, "Paste the code from the page: ")
+					if driver == "antigravity" {
+						fmt.Fprint(out, "Paste the redirect URL from your browser's address bar: ")
+					} else {
+						fmt.Fprint(out, "Paste the code from the page: ")
+					}
 					var line toolLoginLine
 					select {
 					case <-flowCtx.Done():
@@ -790,6 +830,8 @@ func newToolLoginCmd() *cobra.Command {
 	cfg.addFlags(cmd)
 	cmd.Flags().StringVar(&accountName, "account", "", "sign in an existing provider account (name or profile reference)")
 	cmd.Flags().StringVar(&method, "method", "", "the tool's official login method, when it offers several (the first one the engine lists otherwise)")
+	cmd.Flags().StringVar(&gcpProject, "gcp-project", "", "Google Cloud project ID (for Antigravity Gemini Enterprise or Vertex AI)")
+	cmd.Flags().StringVar(&gcpLocation, "gcp-location", "", "Google Cloud region such as us-central1 or global (for Antigravity Gemini Enterprise or Vertex AI)")
 	return cmd
 }
 

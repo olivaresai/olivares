@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,70 +11,70 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// TestLastActivityNeverGoesBackwards es el testigo OBLIGATORIO de la decisión 2 de K2.
+// TestLastActivityNeverGoesBackwards is the MANDATORY witness for K2 decision 2.
 //
-// El sello de un frame se toma AL RECIBIRLO (`runtime_bridge.go:33`), no al escribirlo. En cuanto
-// un efecto se DIFIERE —que es lo que hace la opción 4 durante la ventana de reserva— entre esos
-// dos instantes cabe otra escritura: la transición de reserva pone un sello más nuevo
-// (`runtime.go:719`, `:960`) y el volcado diferido lo pisaría con el viejo.
+// A frame's stamp is taken ON RECEIPT (`runtime_bridge.go:33`), not when it is written. As soon as
+// an effect is DEFERRED —which is what option 4 does during the reservation window— another write
+// fits between those two instants: the reservation transition sets a newer stamp
+// (`runtime.go:719`, `:960`) and the deferred flush would overwrite it with the old one.
 //
-// ⇒ `last_activity_at` RETROCEDE y la corrida parece OCIOSA antes de tiempo. Un barrido de
-// inactividad que lea esa fila puede matar una sesión que está viva.
+// ⇒ `last_activity_at` GOES BACKWARDS and the run looks IDLE too early. An inactivity sweep that
+// reads that row can kill a session that is alive.
 //
-// ⛔ ESTE DEFECTO LO ENCONTRÓ UN CONTRASTE SOBRE LA NOTA DE DISEÑO, ANTES DE QUE EXISTIERA EL
-// CÓDIGO — y por eso la decisión se tomó antes de escribirlo en vez de descubrirse después.
+// ⛔ THIS DEFECT WAS FOUND BY A CROSS-CHECK AGAINST THE DESIGN NOTE, BEFORE THE CODE EXISTED —
+// and that is why the decision was made before writing it instead of being discovered afterwards.
 func TestLastActivityNeverGoesBackwards(t *testing.T) {
 	t.Parallel()
 
-	nuevo := model.NewTimestamp(time.Date(2026, 8, 25, 12, 0, 30, 0, time.UTC)).String()
-	viejo := model.NewTimestamp(time.Date(2026, 8, 25, 12, 0, 10, 0, time.UTC)).String()
+	newer := model.NewTimestamp(time.Date(2026, 8, 25, 12, 0, 30, 0, time.UTC)).String()
+	older := model.NewTimestamp(time.Date(2026, 8, 25, 12, 0, 10, 0, time.UTC)).String()
 
 	for _, row := range []struct {
-		nombre           string
-		enLaFila         string
-		escribeElVolcado string
-		quiero           string
+		name        string
+		inRow       string
+		flushWrites string
+		want        string
 	}{
-		{"el volcado trae un sello VIEJO -> la fila conserva el nuevo",
-			nuevo, viejo, nuevo},
-		{"el volcado trae uno MAS NUEVO -> avanza, que es lo normal",
-			viejo, nuevo, nuevo},
-		{"iguales -> se queda igual",
-			nuevo, nuevo, nuevo},
-		{"la fila no tenía sello -> se acepta lo que escriba el volcado",
-			"", viejo, viejo},
+		{"the flush brings an OLD stamp -> the row keeps the newer one",
+			newer, older, newer},
+		{"the flush brings a NEWER one -> it advances, which is normal",
+			older, newer, newer},
+		{"equal -> stays the same",
+			newer, newer, newer},
+		{"the row had no stamp -> whatever the flush writes is accepted",
+			"", older, older},
 	} {
-		t.Run(row.nombre, func(t *testing.T) {
+		t.Run(row.name, func(t *testing.T) {
 			rec := model.Record{}
-			if row.enLaFila != "" {
-				rec[colLastActivityAt] = row.enLaFila
+			if row.inRow != "" {
+				rec[colLastActivityAt] = row.inRow
 			}
-			antes := rec.String(colLastActivityAt)
-			rec[colLastActivityAt] = row.escribeElVolcado // lo que hace fn(rec)
-			conservaElSelloMasNuevo(rec, antes)
-			if got := rec.String(colLastActivityAt); got != row.quiero {
-				t.Fatalf("last_activity_at = %q, quería %q.\n"+
-					"  Un sello que RETROCEDE hace que la corrida parezca ociosa antes de "+
-					"tiempo, y un barrido de inactividad puede matar una sesión viva.", got, row.quiero)
+			before := rec.String(colLastActivityAt)
+			rec[colLastActivityAt] = row.flushWrites // what fn(rec) does
+			conservaElSelloMasNuevo(rec, before)
+			if got := rec.String(colLastActivityAt); got != row.want {
+				t.Fatalf("last_activity_at = %q, want %q.\n"+
+					"  A stamp that GOES BACKWARDS makes the run look idle too early, "+
+					"and an inactivity sweep can kill a live session.", got, row.want)
 			}
 		})
 	}
 }
 
-// TestTheMonotonicStampDoesNotGuessWhenItCannotCompare — el control de la TERCERA respuesta.
+// TestTheMonotonicStampDoesNotGuessWhenItCannotCompare — the control for the THIRD answer.
 //
-// Si un sello no es legible, `max` no puede decidir. La respuesta correcta NO es inventarse un
-// orden: es dejar lo que escribió el llamante, que es el comportamiento anterior. Un `max` que
-// adivina entre dos sellos incomparables sería peor que no tenerlo.
+// If a stamp is unreadable, `max` cannot decide. The right answer is NOT to invent an order: it
+// is to leave what the caller wrote, which is the previous behavior. A `max` that guesses between
+// two incomparable stamps would be worse than not having one.
 func TestTheMonotonicStampDoesNotGuessWhenItCannotCompare(t *testing.T) {
 	t.Parallel()
-	rec := model.Record{colLastActivityAt: "esto-no-es-un-sello"}
-	antes := rec.String(colLastActivityAt)
-	nuevo := model.NewTimestamp(time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)).String()
-	rec[colLastActivityAt] = nuevo
-	conservaElSelloMasNuevo(rec, antes)
-	if got := rec.String(colLastActivityAt); got != nuevo {
-		t.Fatalf("con un sello ilegible devolvió %q: no se puede ordenar lo que no se puede "+
-			"leer, así que se deja lo que escribió el llamante en vez de inventar un orden", got)
+	rec := model.Record{colLastActivityAt: "this-is-not-a-stamp"}
+	before := rec.String(colLastActivityAt)
+	newer := model.NewTimestamp(time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)).String()
+	rec[colLastActivityAt] = newer
+	conservaElSelloMasNuevo(rec, before)
+	if got := rec.String(colLastActivityAt); got != newer {
+		t.Fatalf("with an unreadable stamp it returned %q: what cannot be read cannot be "+
+			"ordered, so what the caller wrote is left in place instead of inventing an order", got)
 	}
 }

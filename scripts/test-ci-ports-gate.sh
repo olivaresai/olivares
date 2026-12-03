@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Mutation matrix for the CI port policy gate
 # (cmd/olivares/tools/checkciports, invoked through scripts/check-ci-ports.sh).
 #
-# WHY THIS EXISTS. The gate protects one property: no workflow in this repository may map
+# WHY THIS EXISTS. The gate protects two properties: no workflow in this repository may map
 # a fixed HOST port — the shape that killed a job in "Initialize containers" with "Bind
 # for :::5432 failed: port is already allocated" the moment a second job ran on the same
-# runner host. The repository's own history (see scripts/test-cosign-pins-gate.sh) shows
+# runner host — and none may publish beyond loopback: a bare `5432` is every interface of
+# the self-hosted host. The repository's own history (see scripts/test-cosign-pins-gate.sh) shows
 # how YAML gates rot: a gate that has only ever been seen passing has never been seen
 # working. Every red row below is a form the policy must refuse; every green row is a
 # form it must not flag — including the Kubernetes `ports:` heredoc that a text scanner
@@ -24,7 +25,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GATE="$ROOT/scripts/check-ci-ports.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/olivares-ci-ports.XXXXXX")" || exit 1
-cleanup() { rm -rf "$WORK"; }
+cleanup() { rm -rf "$WORK"; rm -rf -- "${CASE_DIR:-}" "${_d:-}"; }
+CASE_DIR= _d=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT HUP INT TERM
 
 pass=0
@@ -69,6 +71,29 @@ run_gate() {
 	esac
 }
 
+# Readiness commands must name a user in that command, not a neighboring one.
+for command in 'pg_isready -d postgres' 'pg_isready -U' 'pg_isready -U -d postgres' 'pg_isready; echo -U postgres' 'pg_isready && pg_isready -U postgres'; do
+    begin
+    add .github/workflows/wf.yml <<YAML
+jobs:
+  j:
+    services:
+      pg:
+        options: --health-cmd "$command"
+YAML
+    run_gate red "pg_isready names no user" "$command"
+done
+for command in 'pg_isready -U postgres -d postgres' 'pg_isready -h 127.0.0.1 -U postgres'; do
+    begin
+    add .github/actions/pg/action.yml <<YAML
+runs:
+  using: composite
+  steps:
+    - run: $command
+YAML
+    run_gate green "0 port entries" "$command"
+done
+
 echo "ci-ports gate — mutation matrix"
 
 # --- RED: every fixed-host-port form must be refused ------------------------------------
@@ -84,7 +109,7 @@ jobs:
         ports:
           - 5432:5432
 YAML
-run_gate red "only a bare container port is allowed" "block host mapping 5432:5432 is refused"
+run_gate red "only a loopback ephemeral port" "block host mapping 5432:5432 is refused"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -97,7 +122,7 @@ jobs:
         ports:
           - "5432:5432"
 YAML
-run_gate red "only a bare container port is allowed" "quoted host mapping \"5432:5432\" is refused"
+run_gate red "only a loopback ephemeral port" "quoted host mapping \"5432:5432\" is refused"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -109,7 +134,7 @@ jobs:
         image: img
         ports: ["5432:5432"]
 YAML
-run_gate red "only a bare container port is allowed" "flow-sequence host mapping is refused"
+run_gate red "only a loopback ephemeral port" "flow-sequence host mapping is refused"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -122,7 +147,7 @@ jobs:
         ports:
           - 127.0.0.1:5432:5432
 YAML
-run_gate red "only a bare container port is allowed" "ip-qualified host mapping is refused"
+run_gate red "only a loopback ephemeral port" "ip-qualified host mapping is refused"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -135,7 +160,7 @@ jobs:
         ports:
           - 5432:5432/tcp
 YAML
-run_gate red "only a bare container port is allowed" "protocol-suffixed host mapping is refused"
+run_gate red "only a loopback ephemeral port" "protocol-suffixed host mapping is refused"
 
 # The bad entry arrives through an ALIAS anchored in an unvalidated spot (the service
 # env). A walker that skips aliases either misses it or trips on the AliasNode; both
@@ -153,7 +178,7 @@ jobs:
         ports:
           - *hostmap
 YAML
-run_gate red "only a bare container port is allowed" "host mapping smuggled through an alias is refused"
+run_gate red "only a loopback ephemeral port" "host mapping smuggled through an alias is refused"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -166,7 +191,7 @@ jobs:
         ports:
           - ${{ vars.PGPORT }}:5432
 YAML
-run_gate red "only a bare container port is allowed" "expression-built host mapping is refused"
+run_gate red "only a loopback ephemeral port" "expression-built host mapping is refused"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -178,7 +203,7 @@ jobs:
       ports:
         - 5432:5432
 YAML
-run_gate red "only a bare container port is allowed" "container.ports host mapping is refused"
+run_gate red "only a loopback ephemeral port" "container.ports host mapping is refused"
 
 # `- 5432: 5432` (with the space) is a genuine YAML MAPPING entry, not a scalar: an
 # unmodelled construct must be refused, never silently skipped.
@@ -212,7 +237,7 @@ jobs:
         ports:
           - 5432:5432
 YAML
-run_gate red "only a bare container port is allowed" "a second YAML document is inspected too"
+run_gate red "only a loopback ephemeral port" "a second YAML document is inspected too"
 
 # A merge key inside a walked mapping could carry a ports block the walker never visits.
 begin
@@ -248,7 +273,33 @@ jobs:
         ports:
           - 5432
 YAML
-run_gate green "1 port entries" "a bare container port passes"
+run_gate red "publishes on every interface" "a bare container port (every interface of the host) is refused"
+
+begin
+add .github/workflows/wf.yml <<'YAML'
+jobs:
+  j:
+    runs-on: x
+    services:
+      pg:
+        image: img
+        ports:
+          - 127.0.0.1::5432
+YAML
+run_gate green "1 port entries" "a loopback ephemeral port passes"
+
+begin
+add .github/workflows/wf.yml <<'YAML'
+jobs:
+  j:
+    runs-on: x
+    services:
+      pg:
+        image: img
+        ports:
+          - "[::1]::5432"
+YAML
+run_gate green "1 port entries" "an IPv6 loopback ephemeral port passes"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -261,7 +312,7 @@ jobs:
         ports:
           - "5432"
 YAML
-run_gate green "1 port entries" "a quoted bare container port passes"
+run_gate red "publishes on every interface" "a quoted bare container port is refused"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -272,9 +323,35 @@ jobs:
       pg:
         image: img
         ports:
-          - 5432/tcp
+          - 0.0.0.0::5432
 YAML
-run_gate green "1 port entries" "a protocol-suffixed bare port passes"
+run_gate red "only a loopback ephemeral port" "an all-interfaces ephemeral port is refused"
+
+begin
+add .github/workflows/wf.yml <<'YAML'
+jobs:
+  j:
+    runs-on: x
+    services:
+      pg:
+        image: img
+        ports:
+          - "[::]::5432"
+YAML
+run_gate red "only a loopback ephemeral port" "an IPv6 all-interfaces ephemeral port is refused"
+
+begin
+add .github/workflows/wf.yml <<'YAML'
+jobs:
+  j:
+    runs-on: x
+    services:
+      pg:
+        image: img
+        ports:
+          - 127.0.0.1::5432/tcp
+YAML
+run_gate green "1 port entries" "a protocol-suffixed loopback port passes"
 
 begin
 add .github/workflows/wf.yml <<'YAML'
@@ -287,7 +364,7 @@ jobs:
 YAML
 run_gate green "0 port entries" "a service without ports passes"
 
-# The pg-majors shape (an internal design note (not shipped) §2.7): flow style, bare.
+# The pg-majors shape (§2.7 of the PostgreSQL CI matrix specification): flow style, bare.
 begin
 add .github/workflows/wf.yml <<'YAML'
 jobs:
@@ -296,12 +373,12 @@ jobs:
     services:
       pg15:
         image: img
-        ports: [5432]
+        ports: [127.0.0.1::5432]
       pg16:
         image: img
-        ports: [5432]
+        ports: ["[::1]::5432"]
 YAML
-run_gate green "2 port entries" "flow-style bare ports pass (pg-majors shape)"
+run_gate green "2 port entries" "flow-style loopback ports pass (pg-majors shape)"
 
 # The false positive a key scanner is born with: Kubernetes `ports:` inside a run: |
 # heredoc (e2e-operator-kind.yml). A block scalar is a value, not a mapping.
@@ -325,19 +402,19 @@ YAML
 run_gate green "0 port entries" "k8s ports heredoc inside run is NOT flagged"
 
 echo
-# --- ⛔ LA TERCERA RESPUESTA, Y ESTA MATRIZ NO PODÍA VERLA. `run_gate` juzga «rojo» con
-# `rc -ne 0`, así que un 2 («no he podido mirar») y un 1 («está roto») le daban lo mismo — y por
-# ahí se coló que el envoltorio degradara el 2 a 1: `go run` NO propaga el código del programa
-# (medido aislado con un `os.Exit(2)`: imprime «exit status 2» y sale 1). La herramienta decía
-# la verdad y el envoltorio la degradaba a rojo, que es la distinción que este árbol lleva el
-# día entero defendiendo. Esta casilla exige el código EXACTO.
+# --- ⛔ THE THIRD ANSWER, AND THIS MATRIX COULD NOT SEE IT. `run_gate` judges «red» with
+# `rc -ne 0`, so a 2 («could not look») and a 1 («it is broken») gave it the same thing, and through
+# there it slipped in that the wrapper degraded the 2 to 1: `go run` does NOT propagate the program's code
+# (measured in isolation with an `os.Exit(2)`: it prints «exit status 2» and exits 1). The tool said
+# the truth and the wrapper degraded it to red, which is the distinction this tree has been defending
+# all day. This box demands the EXACT code.
 begin
 _out="$(CI_PORTS_ROOT="$CASE_DIR" bash "$GATE" 2>&1)"; _rc=$?
 [ "$_rc" -eq 2 ]
 check "an EMPTY subject returns 2 (could not check), not 1" "rc=$_rc" $?
 
-# ⛔ CONTROL NEGATIVO: sin él, la casilla de arriba se cumpliría haciendo que el gate devolviera
-#    2 SIEMPRE. Un fixture válido tiene que seguir dando 0 exacto.
+# ⛔ NEGATIVE CONTROL: without it, the box above would be satisfied by making the gate return
+#    2 ALWAYS. A valid fixture has to keep giving an exact 0.
 begin
 add .github/workflows/ok.yml <<'YAML'
 jobs:
@@ -347,20 +424,20 @@ jobs:
       pg:
         image: img
         ports:
-          - 5432
+          - 127.0.0.1::5432
 YAML
 _out="$(CI_PORTS_ROOT="$CASE_DIR" bash "$GATE" 2>&1)"; _rc=$?
 [ "$_rc" -eq 0 ]
 check "and a valid fixture still returns exactly 0" "rc=$_rc" $?
 
-# --- ⛔ LA GUARDA QUE NO SE ALCANZABA. Esta casilla es TRANSVERSAL a los tres envoltorios Go
-# porque comparten forma. `checkciports` ya sabía negarse bien —«no workflow files under … —
-# wrong CI_PORTS_ROOT? refusing to report a vacuous pass», rc 2— pero si el layout no está, el
-# `cd "$ROOT/cmd/olivares"` fallaba ANTES y `set -e` cortaba con el error crudo del shell
-# (`line 29: cd: …: No such file or directory`, rc 1). Un veredicto perfecto, inalcanzable por la
-# línea que tenía delante. Lo midió el carril de integración copiando el script a un árbol vacío — que es
-# la única forma de cegarlo, porque la raíz se resuelve desde `$0` y un `cd` del llamante no le
-# afecta.
+# --- ⛔ THE GUARD THAT COULD NOT BE REACHED. This box is ACROSS the three Go wrappers
+# because they share a shape. `checkciports` already knew how to refuse properly («no workflow files under … —
+# wrong CI_PORTS_ROOT? refusing to report a vacuous pass», rc 2) but if the layout is not there, the
+# `cd "$ROOT/cmd/olivares"` failed BEFORE and `set -e` cut with the shell's raw error
+# (`line 29: cd: …: No such file or directory`, rc 1). A perfect verdict, unreachable by the
+# line in front of it. The integration lane measured it by copying the script into an empty tree, which is
+# the only way to blind it, because the root is resolved from `$0` and a caller's `cd` does not
+# affect it.
 _repo="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 for _g in check-ci-ports check-cosign-pins check-cosign-wiring; do
 	_d="$(mktemp -d "$WORK/solo.XXXXXX")"; mkdir -p "$_d/scripts"
@@ -368,10 +445,11 @@ for _g in check-ci-ports check-cosign-pins check-cosign-wiring; do
 	( cd "$_d" && bash "scripts/$_g.sh" >/dev/null 2>&1 ); _rc=$?
 	[ "$_rc" -eq 2 ]
 	check "$_g without its layout returns 2, not the raw shell error" "rc=$_rc" $?
+	rm -rf -- "$_d"
 done
 
-# ⛔ CONTROL NEGATIVO de la casilla anterior: sin él se cumpliría haciendo que los envoltorios
-#    devolvieran 2 SIEMPRE. Sobre el repositorio real tienen que seguir dando 0.
+# ⛔ NEGATIVE CONTROL of the previous box: without it, it would be satisfied by making the wrappers
+#    return 2 ALWAYS. On the real repository they have to keep giving 0.
 for _g in check-ci-ports check-cosign-pins check-cosign-wiring; do
 	bash "$_repo/scripts/$_g.sh" >/dev/null 2>&1; _rc=$?
 	[ "$_rc" -eq 0 ]

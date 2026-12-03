@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useTranslation } from 'react-i18next'
+import { LIVE_RING } from '@/components/ui/status-chip'
 import { cn } from '@/lib/utils'
 import { runStateWord, type RunWordFacts } from './run-state-word'
-import type { RunEventDTO } from './types'
+import type { RunEventDTO } from '@/lib/api/sessions/types'
 import './i18n'
 
 /**
@@ -69,7 +70,15 @@ export function RunStateBadge({
         className,
       )}
     >
-      <span className={cn('size-1.5 rounded-full', style.dot)} aria-hidden />
+      <span
+        className={cn(
+          'size-1.5 rounded-full',
+          style.dot,
+          key === 'running' && LIVE_RING,
+        )}
+        data-ring={key === 'running' ? 'static' : undefined}
+        aria-hidden
+      />
       {t(`state.${key}`, { defaultValue: key })}
     </span>
   )

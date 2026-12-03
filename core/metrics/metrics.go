@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -48,7 +48,7 @@ const ContentType = "text/plain; version=0.0.4; charset=utf-8"
 // runtime stats. familyName is used to order families deterministically.
 type collector interface {
 	familyName() string
-	write(w *bufio.Writer)
+	write(w *expoWriter)
 }
 
 // Registry holds the engine's metric families and renders them on scrape. The zero
@@ -155,42 +155,42 @@ func (r *Registry) HistogramVec(name, help string, buckets []float64, labelNames
 // Prometheus text exposition format 0.0.4. It snapshots the family list under the
 // registry lock, then renders without holding it (each family takes its own lock),
 // so a scrape never blocks the hot path for longer than the snapshot.
-func (r *Registry) WritePrometheus(out io.Writer) {
+func (r *Registry) WritePrometheus(out io.Writer) error {
 	r.mu.Lock()
 	families := append([]collector(nil), r.order...)
 	r.mu.Unlock()
 	sort.Slice(families, func(i, j int) bool { return families[i].familyName() < families[j].familyName() })
 
-	w := bufio.NewWriter(out)
-	defer w.Flush()
+	w := newExpoWriter(out)
 	for _, f := range families {
 		f.write(w)
 	}
+	return w.flush()
 }
 
 func (r *Registry) writeBuildInfo(out io.Writer) {
-	w := bufw(out)
-	w.WriteString("# HELP olivares_build_info Engine build information (constant 1; the version rides as a label).\n")
-	w.WriteString("# TYPE olivares_build_info gauge\n")
-	w.WriteString("olivares_build_info{version=\"")
-	w.WriteString(escapeLabelValue(r.version))
-	w.WriteString("\"} 1\n")
-	w.Flush()
+	w := newExpoWriter(out)
+	w.put("# HELP olivares_build_info Engine build information (constant 1; the version rides as a label).\n")
+	w.put("# TYPE olivares_build_info gauge\n")
+	w.put("olivares_build_info{version=\"")
+	w.put(escapeLabelValue(r.version))
+	w.put("\"} 1\n")
+	_ = w.flush() // the error stays in w; WritePrometheus returns it
 }
 
 func (r *Registry) writeStartTime(out io.Writer) {
-	w := bufw(out)
-	w.WriteString("# HELP olivares_process_start_time_seconds Start time of the process since the Unix epoch, in seconds.\n")
-	w.WriteString("# TYPE olivares_process_start_time_seconds gauge\n")
-	w.WriteString("olivares_process_start_time_seconds ")
-	w.WriteString(formatFloat(float64(r.start.UnixNano()) / 1e9))
-	w.WriteByte('\n')
-	w.WriteString("# HELP olivares_uptime_seconds Seconds since the process started.\n")
-	w.WriteString("# TYPE olivares_uptime_seconds gauge\n")
-	w.WriteString("olivares_uptime_seconds ")
-	w.WriteString(formatFloat(time.Since(r.start).Seconds()))
-	w.WriteByte('\n')
-	w.Flush()
+	w := newExpoWriter(out)
+	w.put("# HELP olivares_process_start_time_seconds Start time of the process since the Unix epoch, in seconds.\n")
+	w.put("# TYPE olivares_process_start_time_seconds gauge\n")
+	w.put("olivares_process_start_time_seconds ")
+	w.put(formatFloat(float64(r.start.UnixNano()) / 1e9))
+	w.putByte('\n')
+	w.put("# HELP olivares_uptime_seconds Seconds since the process started.\n")
+	w.put("# TYPE olivares_uptime_seconds gauge\n")
+	w.put("olivares_uptime_seconds ")
+	w.put(formatFloat(time.Since(r.start).Seconds()))
+	w.putByte('\n')
+	_ = w.flush() // the error stays in w; WritePrometheus returns it
 }
 
 // --- base family -------------------------------------------------------------
@@ -214,17 +214,17 @@ type scalar struct {
 func key(values []string) string { return strings.Join(values, "\x00") }
 
 // writeHeader emits the # HELP and # TYPE lines for the family.
-func (b *base) writeHeader(w *bufio.Writer, typ string) {
-	w.WriteString("# HELP ")
-	w.WriteString(b.name)
-	w.WriteByte(' ')
-	w.WriteString(escapeHelp(b.help))
-	w.WriteByte('\n')
-	w.WriteString("# TYPE ")
-	w.WriteString(b.name)
-	w.WriteByte(' ')
-	w.WriteString(typ)
-	w.WriteByte('\n')
+func (b *base) writeHeader(w *expoWriter, typ string) {
+	w.put("# HELP ")
+	w.put(b.name)
+	w.putByte(' ')
+	w.put(escapeHelp(b.help))
+	w.putByte('\n')
+	w.put("# TYPE ")
+	w.put(b.name)
+	w.putByte(' ')
+	w.put(typ)
+	w.putByte('\n')
 }
 
 // labelString renders {name="value",...} for the family's fixed label names bound
@@ -295,7 +295,7 @@ func (c *Counter) Add(delta float64, labelValues ...string) {
 	s.v += delta
 }
 
-func (c *Counter) write(w *bufio.Writer) {
+func (c *Counter) write(w *expoWriter) {
 	c.mu.Lock()
 	rows := snapshotScalars(c.series)
 	c.mu.Unlock()
@@ -305,17 +305,17 @@ func (c *Counter) write(w *bufio.Writer) {
 		// labelless case so a scraper sees the series exists; labeled families with
 		// no series simply have no samples (Prometheus accepts a header-only family).
 		if len(c.labelNames) == 0 {
-			w.WriteString(c.name)
-			w.WriteString(" 0\n")
+			w.put(c.name)
+			w.put(" 0\n")
 		}
 		return
 	}
 	for _, s := range rows {
-		w.WriteString(c.name)
-		w.WriteString(c.labelString(s.labels))
-		w.WriteByte(' ')
-		w.WriteString(formatFloat(s.v))
-		w.WriteByte('\n')
+		w.put(c.name)
+		w.put(c.labelString(s.labels))
+		w.putByte(' ')
+		w.put(formatFloat(s.v))
+		w.putByte('\n')
 	}
 }
 
@@ -356,22 +356,22 @@ func (g *Gauge) at(labelValues []string) *scalar {
 	return s
 }
 
-func (g *Gauge) write(w *bufio.Writer) {
+func (g *Gauge) write(w *expoWriter) {
 	g.mu.Lock()
 	rows := snapshotScalars(g.series)
 	g.mu.Unlock()
 	g.writeHeader(w, "gauge")
 	if len(rows) == 0 && len(g.labelNames) == 0 {
-		w.WriteString(g.name)
-		w.WriteString(" 0\n")
+		w.put(g.name)
+		w.put(" 0\n")
 		return
 	}
 	for _, s := range rows {
-		w.WriteString(g.name)
-		w.WriteString(g.labelString(s.labels))
-		w.WriteByte(' ')
-		w.WriteString(formatFloat(s.v))
-		w.WriteByte('\n')
+		w.put(g.name)
+		w.put(g.labelString(s.labels))
+		w.putByte(' ')
+		w.put(formatFloat(s.v))
+		w.putByte('\n')
 	}
 }
 
@@ -417,7 +417,7 @@ func (h *Histogram) Observe(v float64, labelValues ...string) {
 	// v exceeds every finite bound: it lands only in +Inf (count already bumped).
 }
 
-func (h *Histogram) write(w *bufio.Writer) {
+func (h *Histogram) write(w *expoWriter) {
 	h.mu.Lock()
 	keys := make([]string, 0, len(h.series))
 	for k := range h.series {
@@ -435,34 +435,34 @@ func (h *Histogram) write(w *bufio.Writer) {
 		var cum uint64
 		for i, ub := range h.buckets {
 			cum += s.counts[i]
-			w.WriteString(h.name)
-			w.WriteString("_bucket")
-			w.WriteString(h.labelString(s.labels, [2]string{"le", formatFloat(ub)}))
-			w.WriteByte(' ')
-			w.WriteString(strconv.FormatUint(cum, 10))
-			w.WriteByte('\n')
+			w.put(h.name)
+			w.put("_bucket")
+			w.put(h.labelString(s.labels, [2]string{"le", formatFloat(ub)}))
+			w.putByte(' ')
+			w.put(strconv.FormatUint(cum, 10))
+			w.putByte('\n')
 		}
 		// +Inf bucket == total count (spec requirement).
-		w.WriteString(h.name)
-		w.WriteString("_bucket")
-		w.WriteString(h.labelString(s.labels, [2]string{"le", "+Inf"}))
-		w.WriteByte(' ')
-		w.WriteString(strconv.FormatUint(s.count, 10))
-		w.WriteByte('\n')
+		w.put(h.name)
+		w.put("_bucket")
+		w.put(h.labelString(s.labels, [2]string{"le", "+Inf"}))
+		w.putByte(' ')
+		w.put(strconv.FormatUint(s.count, 10))
+		w.putByte('\n')
 
-		w.WriteString(h.name)
-		w.WriteString("_sum")
-		w.WriteString(h.labelString(s.labels))
-		w.WriteByte(' ')
-		w.WriteString(formatFloat(s.sum))
-		w.WriteByte('\n')
+		w.put(h.name)
+		w.put("_sum")
+		w.put(h.labelString(s.labels))
+		w.putByte(' ')
+		w.put(formatFloat(s.sum))
+		w.putByte('\n')
 
-		w.WriteString(h.name)
-		w.WriteString("_count")
-		w.WriteString(h.labelString(s.labels))
-		w.WriteByte(' ')
-		w.WriteString(strconv.FormatUint(s.count, 10))
-		w.WriteByte('\n')
+		w.put(h.name)
+		w.put("_count")
+		w.put(h.labelString(s.labels))
+		w.putByte(' ')
+		w.put(strconv.FormatUint(s.count, 10))
+		w.putByte('\n')
 	}
 }
 
@@ -475,28 +475,28 @@ type funcCollector struct {
 	fn   func(io.Writer)
 }
 
-func (f *funcCollector) familyName() string    { return f.name }
-func (f *funcCollector) write(w *bufio.Writer) { f.fn(w) }
+func (f *funcCollector) familyName() string  { return f.name }
+func (f *funcCollector) write(w *expoWriter) { f.fn(w) }
 
 // writeRuntime emits the standard go_* runtime gauges read live at scrape time.
 func writeRuntime(out io.Writer) {
-	w := bufw(out)
+	w := newExpoWriter(out)
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 
 	gauge := func(name, help string, v float64) {
-		w.WriteString("# HELP ")
-		w.WriteString(name)
-		w.WriteByte(' ')
-		w.WriteString(help)
-		w.WriteByte('\n')
-		w.WriteString("# TYPE ")
-		w.WriteString(name)
-		w.WriteString(" gauge\n")
-		w.WriteString(name)
-		w.WriteByte(' ')
-		w.WriteString(formatFloat(v))
-		w.WriteByte('\n')
+		w.put("# HELP ")
+		w.put(name)
+		w.putByte(' ')
+		w.put(help)
+		w.putByte('\n')
+		w.put("# TYPE ")
+		w.put(name)
+		w.put(" gauge\n")
+		w.put(name)
+		w.putByte(' ')
+		w.put(formatFloat(v))
+		w.putByte('\n')
 	}
 	gauge("go_goroutines", "Number of goroutines that currently exist.", float64(runtime.NumGoroutine()))
 	gauge("go_threads", "Number of OS threads created.", float64(pthreads()))
@@ -504,12 +504,12 @@ func writeRuntime(out io.Writer) {
 	gauge("go_memstats_sys_bytes", "Number of bytes obtained from system.", float64(ms.Sys))
 	gauge("go_memstats_heap_inuse_bytes", "Number of heap bytes that are in use.", float64(ms.HeapInuse))
 	// num_gc is a monotonically increasing count, exposed as a counter.
-	w.WriteString("# HELP go_gc_cycles_total Number of completed GC cycles.\n")
-	w.WriteString("# TYPE go_gc_cycles_total counter\n")
-	w.WriteString("go_gc_cycles_total ")
-	w.WriteString(strconv.FormatUint(uint64(ms.NumGC), 10))
-	w.WriteByte('\n')
-	w.Flush()
+	w.put("# HELP go_gc_cycles_total Number of completed GC cycles.\n")
+	w.put("# TYPE go_gc_cycles_total counter\n")
+	w.put("go_gc_cycles_total ")
+	w.put(strconv.FormatUint(uint64(ms.NumGC), 10))
+	w.putByte('\n')
+	_ = w.flush() // the error stays in w; WritePrometheus returns it
 }
 
 // pthreads returns the number of OS threads (maxprocs is a reasonable, cgo-free
@@ -535,14 +535,53 @@ func snapshotScalars(m map[string]*scalar) []*scalar {
 	return out
 }
 
-// bufw returns a *bufio.Writer for an io.Writer, reusing it if it already is one
-// (so a func collector writing into the registry's shared buffer does not double-
-// buffer). A flush on the returned writer flushes only buffered bytes.
-func bufw(out io.Writer) *bufio.Writer {
-	if bw, ok := out.(*bufio.Writer); ok {
-		return bw
+// expoWriter renders the exposition through a bufio.Writer and keeps the first
+// write error: after a failed write every later one is skipped. The families write
+// with put and putByte and never check each write; the error is checked once, by
+// flush, where WritePrometheus ends the exposition and returns it. newExpoWriter
+// reuses the writer it is given when that is already the registry's (so a func
+// collector writing into the shared buffer does not double-buffer).
+type expoWriter struct {
+	b   *bufio.Writer
+	err error
+}
+
+func newExpoWriter(out io.Writer) *expoWriter {
+	if w, ok := out.(*expoWriter); ok {
+		return w
 	}
-	return bufio.NewWriter(out)
+	return &expoWriter{b: bufio.NewWriter(out)}
+}
+
+func (w *expoWriter) put(s string) {
+	if w.err == nil {
+		_, w.err = w.b.WriteString(s)
+	}
+}
+
+func (w *expoWriter) putByte(c byte) {
+	if w.err == nil {
+		w.err = w.b.WriteByte(c)
+	}
+}
+
+// Write lets a func collector, which is handed an io.Writer, write into the same
+// buffer under the same first-error rule.
+func (w *expoWriter) Write(p []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	n, err := w.b.Write(p)
+	w.err = err
+	return n, err
+}
+
+// flush writes the buffered bytes and reports the first error of the exposition.
+func (w *expoWriter) flush() error {
+	if w.err == nil {
+		w.err = w.b.Flush()
+	}
+	return w.err
 }
 
 // escapeLabelValue escapes a Prometheus label value: backslash, double-quote and

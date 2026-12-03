@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -223,5 +223,85 @@ func TestScratchRoleDSNKeepsASpaceInACertificatePath(t *testing.T) {
 	dsn := scratchRoleDSN(base, url.UserPassword("r", "p"), "d")
 	if !strings.Contains(dsn, "sslrootcert=%2Fetc%2Fmy%20certs%2Fca.pem") || strings.Contains(dsn, "+") {
 		t.Fatalf("a space must stay %%20 for libpq's decoder: %s", dsn)
+	}
+}
+
+// A dump of a split-role estate carries the recording release routine db init installed in
+// the source; the target db init prepared holds its own. The restore's list drops exactly
+// that routine's entries (the routine, its privileges, its comment), keeps every other
+// entry, a routine of another name and comment lines, and is not asked for when the dump
+// holds none of them.
+func TestTheRestoreLeavesTheRoutinesDBInitInstalledToTheTarget(t *testing.T) {
+	const routine = "olivares_release_recording_frames"
+	list := strings.Join([]string{
+		";",
+		"; Archive created at 2026-11-25 20:00:00 UTC",
+		";",
+		"215; 1259 16390 TABLE public recording_frames olivares_owner",
+		"301; 1255 16400 FUNCTION public " + routine + "(text, text, text, text, text) olivares_recording_purge",
+		"302; 0 0 ACL public FUNCTION " + routine + "(p_tenant text, p_session text, p_digest text, p_actor text, p_reason text) olivares_recording_purge",
+		"303; 0 0 COMMENT public FUNCTION " + routine + "(text, text, text, text, text) olivares_recording_purge",
+		"304; 1255 16401 FUNCTION public olivares_frame_guard() olivares_owner",
+		"305; 1255 16402 FUNCTION public " + routine + "_shadow(text) olivares_owner",
+		"4100; 0 16390 TABLE DATA public recording_frames olivares_owner",
+		"",
+	}, "\n")
+	kept, dropped := dropProvisionedRoutines(list, []string{routine})
+	if dropped != 3 {
+		t.Fatalf("dropped %d entries, want the routine, its ACL and its comment:\n%s", dropped, kept)
+	}
+	if strings.Contains(kept, " "+routine+"(") {
+		t.Errorf("the list still restores the routine db init installs:\n%s", kept)
+	}
+	for _, want := range []string{"; Archive created", "TABLE public recording_frames", "FUNCTION public olivares_frame_guard()", routine + "_shadow(text)", "TABLE DATA public recording_frames"} {
+		if !strings.Contains(kept, want) {
+			t.Errorf("the list lost %q:\n%s", want, kept)
+		}
+	}
+
+	// The list pg_restore is handed is the one without the routine; a dump without it is
+	// restored with no list at all.
+	for _, tc := range []struct {
+		name, listed string
+		useList      bool
+	}{
+		{"a dump that carries the routine", list, true},
+		{"a dump that does not", "215; 1259 16390 TABLE public recording_frames olivares_owner\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			listed, argvFile, usedList := filepath.Join(dir, "listed"), filepath.Join(dir, "argv"), filepath.Join(dir, "used-list")
+			if err := os.WriteFile(listed, []byte(tc.listed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(dir, "pg_restore")
+			body := "#!/bin/sh\nif [ \"$1\" = --list ]; then cat '" + listed + "'; exit 0; fi\n" +
+				"printf '%s\\n' \"$@\" > '" + argvFile + "'\n" +
+				"prev=; for a in \"$@\"; do [ \"$prev\" = --use-list ] && cp \"$a\" '" + usedList + "'; prev=$a; done\nexit 0\n"
+			if err := os.WriteFile(bin, []byte(body), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := runPgRestoreInto(context.Background(), bin, "postgres://u:p@127.0.0.1:1/db", "dump.pgcustom", false); err != nil {
+				t.Fatal(err)
+			}
+			argv := string(readFileOrFatal(t, argvFile))
+			if got := strings.Contains(argv, "--use-list\n"); got != tc.useList {
+				t.Fatalf("pg_restore given --use-list = %v, want %v:\n%s", got, tc.useList, argv)
+			}
+			if !tc.useList {
+				return
+			}
+			used := string(readFileOrFatal(t, usedList))
+			if strings.Contains(used, " "+routine+"(") || !strings.Contains(used, "TABLE DATA public recording_frames") {
+				t.Errorf("the list pg_restore restored from is not the dump's less the routine:\n%s", used)
+			}
+			if matches, _ := filepath.Glob(filepath.Join(os.TempDir(), "olivares-restore-list-*")); len(matches) > 0 {
+				for _, m := range matches {
+					if strings.Contains(string(readFileOrFatal(t, m)), "TABLE DATA public recording_frames") {
+						t.Errorf("the restore's list was left behind: %s", m)
+					}
+				}
+			}
+		})
 	}
 }

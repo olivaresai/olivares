@@ -1,16 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // #427: the session header shows this session's usage; its mode is a fact of the Context pane
 // (tokens and cost) beside the plan window of the tool login it spends.
+import { clientAtEdition, HOLDS_EDITION_FOLDERS } from '@/test/edition-tree'
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
 import { useTenantStore } from '@/stores/tenant'
 import { useModulesStore } from '@/stores/modules'
-import { COST_VIEW } from '@/features/registry'
-import type { RunDTO } from '@/features/agentops/types'
+import { COST_VIEW as INSTALLED_COST_VIEW } from '@/features/registry'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { mergeSessions } from './provenance'
 import type { LiveDTO } from './types'
 import { SessionNarrative } from './session-narrative'
@@ -18,8 +19,17 @@ import { SessionOverview } from './session-overview'
 import { sessionUsage } from './session-usage'
 import type { SessionResolution } from './use-session-resolution'
 import './i18n'
-import { en, es, zh, ja, de, ru, fr } from './i18n'
+import { en } from './i18n'
+import es from './i18n/es.json'
+import zh from './i18n/zh.json'
+import ja from './i18n/ja.json'
+import de from './i18n/de.json'
+import ru from './i18n/ru.json'
+import fr from './i18n/fr.json'
 import '@/features/agentops/i18n'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const auth = vi.hoisted(() => ({
   activeTenant: 'tnt-demo' as string | null,
@@ -49,12 +59,6 @@ vi.mock('@/features/agent-tools/api', async (importOriginal) => {
     ...real,
     agentToolsApi: { ...(real.agentToolsApi as object), ...tools },
   }
-})
-const templates = vi.hoisted(() => ({ get: vi.fn() }))
-vi.mock('@/features/workspace-templates/api', async (importOriginal) => {
-  const real =
-    await importOriginal<typeof import('@/features/workspace-templates/api')>()
-  return { ...real, templatesApi: { ...real.templatesApi, ...templates } }
 })
 vi.mock('@/features/agentops/attach', () => ({
   useRunAttach: () => ({
@@ -88,6 +92,10 @@ function live(over: Partial<LiveDTO> = {}): LiveDTO {
 
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: true,
+    reads_agent_transcripts: true,
     run_ref: 'run-1',
     name: 'planning',
     transport: 'stream-json',
@@ -138,6 +146,7 @@ function renderHeader(r: RunDTO | RunDTO[], l: LiveDTO = live()) {
         onExpandEvidence={() => {}}
       />
     </>,
+    { queryClient: clientAtEdition('engineer') },
   )
 }
 
@@ -148,11 +157,6 @@ beforeEach(() => {
   useModulesStore.getState().setOff([])
   // The providers read names the organization, whose own logins are the instances.
   useTenantStore.setState({ activeTenant: 'tnt-demo' })
-  templates.get.mockImplementation(async (id: string) => ({
-    id,
-    name: id === 'tpl-ec' ? 'Edits and commands' : 'Only the docs folder',
-    builtin: id === 'tpl-ec',
-  }))
 })
 
 describe('session header — the tool’s own mode', () => {
@@ -194,7 +198,7 @@ describe('session header — the tool’s own mode', () => {
         run({
           provider_driver: 'codex',
           permission_mode: mode,
-          template_id: mode === 'dontAsk' ? 'tpl-ec' : undefined,
+          template_id: mode === 'dontAsk' ? 'edits-and-commands' : undefined,
           tool_mode: 'on-request · workspaceWrite',
         }),
       )
@@ -203,25 +207,6 @@ describe('session header — the tool’s own mode', () => {
       )
     },
   )
-
-  it('does not call a custom template under dontAsk "Edit files and run commands"', async () => {
-    renderHeader(
-      run({
-        provider_driver: 'codex',
-        permission_mode: 'dontAsk',
-        template_id: 'tpl-docs',
-        tool_mode: 'on-request · workspaceWrite',
-      }),
-    )
-    await waitFor(() =>
-      expect(screen.getByTestId('narrative-mode')).toHaveTextContent(
-        'Mode: Asks when it needs to',
-      ),
-    )
-    expect(screen.getByTestId('narrative-mode')).not.toHaveTextContent(
-      'workspaceWrite',
-    )
-  })
 
   it('does not word dontAsk without a template to prove it', () => {
     renderHeader(
@@ -246,9 +231,13 @@ describe('session header — the tool’s own mode', () => {
     expect(mode.textContent).toBe(
       'Full: runs without asking, confined by Olivares policy',
     )
-    expect(
-      within(mode).getByRole('link', { name: 'Olivares policy' }),
-    ).toHaveAttribute('href', '/claude-policy')
+    // The policy is linked where its page opens (features/claude-policy, EDITIONS R7):
+    // a tree without that page names it in the same words, unlinked.
+    if (HOLDS_EDITION_FOLDERS)
+      expect(
+        within(mode).getByRole('link', { name: 'Olivares policy' }),
+      ).toHaveAttribute('href', '/claude-policy')
+    else expect(within(mode).queryByRole('link')).toBeNull()
     expect(mode).toHaveAttribute(
       'title',
       'Claude Code reports: bypassPermissions',
@@ -359,20 +348,33 @@ describe('session header — the tool’s own mode', () => {
   })
 })
 
+// A tree that holds features/finops (this development tree, the licensed build) has a
+// cost view; the Community export has none, and the meter keeps its figures unlinked.
+const COST_VIEW = INSTALLED_COST_VIEW
+
 describe('session header — this session’s usage', () => {
   it('links the meter to the installed cost view, without an unsupported session filter', () => {
     renderHeader(run({ input_tokens: 10, cost_micro_usd: 27430 }))
     const meter = screen.getByTestId('context-usage')
+    if (!HOLDS_EDITION_FOLDERS) {
+      expect(meter).toHaveTextContent('$0.027')
+      expect(within(meter).queryByRole('link')).toBeNull()
+      return
+    }
     const link = within(meter).getByRole('link', { name: /View costs/ })
-    expect(link).toHaveAttribute('href', COST_VIEW.path)
+    expect(link).toHaveAttribute('href', COST_VIEW!.path)
     expect(link).toHaveTextContent('$0.027')
     expect(
       within(screen.getByTestId('context-usage')).getByRole('link'),
-    ).toHaveAttribute('href', COST_VIEW.path)
+    ).toHaveAttribute('href', COST_VIEW!.path)
   })
 
   it('keeps the figures without a cost link when the view is denied', () => {
-    auth.can = (permission) => permission !== COST_VIEW.permission
+    // A tree without a cost view has none to deny.
+    if (HOLDS_EDITION_FOLDERS) {
+      const denied = COST_VIEW!.permission
+      auth.can = (permission) => permission !== denied
+    }
     renderHeader(run({ input_tokens: 10, cost_micro_usd: 27430 }))
     const meter = screen.getByTestId('context-usage')
     expect(meter).toHaveTextContent('$0.027')
@@ -418,9 +420,11 @@ describe('session header — this session’s usage', () => {
     expect(meter).toHaveTextContent('cost not reported')
     expect(meter).not.toHaveTextContent('$0')
     expect(meter).not.toHaveTextContent('partial')
-    expect(
-      within(meter).getByRole('link', { name: /View costs/ }),
-    ).toHaveAttribute('href', COST_VIEW.path)
+    if (HOLDS_EDITION_FOLDERS)
+      expect(
+        within(meter).getByRole('link', { name: /View costs/ }),
+      ).toHaveAttribute('href', COST_VIEW!.path)
+    else expect(within(meter).queryByRole('link')).toBeNull()
   })
 
   it('preserves an explicitly reported zero amount', () => {

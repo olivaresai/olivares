@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -58,7 +58,7 @@ func newGuardedScopeFixture(t *testing.T, reg *residency.Registry) *scopeFixture
 	t.Helper()
 	ctx := context.Background()
 	st := testStore(t)
-	var served store.Store = st
+	var served = st
 	if reg.Enforces() {
 		served = residency.Guard(served, reg, nil)
 	}
@@ -322,12 +322,9 @@ func TestCompleteSSOProvisionsIntoTheProvidersTenantOnly(t *testing.T) {
 // first sign-in through its provider goes on as it did before that check existed:
 // authentication passes through the service guards by design, so that such a tenant's
 // users can be told why they are refused elsewhere. A tenant that is not an organization
-// gets the answer every refusal gets, with its record, on a region-scoped instance too.
+// gets the answer every refusal gets, with its record. The region-scoped cases are the
+// licensed build's (federation_scope_residency_test.go).
 func TestCompleteSSORefusesOnlyATenantThatIsNotAnOrganization(t *testing.T) {
-	regional, err := residency.NewRegistry("eu", []string{"us"})
-	if err != nil {
-		t.Fatalf("residency registry: %v", err)
-	}
 	for _, tc := range []struct {
 		name   string
 		reg    *residency.Registry
@@ -336,7 +333,6 @@ func TestCompleteSSORefusesOnlyATenantThatIsNotAnOrganization(t *testing.T) {
 	}{
 		{"a suspended organization", nil, model.StatusSuspended, ""},
 		{"an organization not in service", nil, model.LifecycleStatus("error"), ""},
-		{"an organization pinned to another region", regional, model.StatusActive, "us"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGuardedScopeFixture(t, tc.reg)
@@ -358,8 +354,8 @@ func TestCompleteSSORefusesOnlyATenantThatIsNotAnOrganization(t *testing.T) {
 			}
 		})
 	}
-	t.Run("a tenant that is not an organization, on a region-scoped instance", func(t *testing.T) {
-		f := newGuardedScopeFixture(t, regional)
+	t.Run("a tenant that is not an organization", func(t *testing.T) {
+		f := newGuardedScopeFixture(t, nil)
 		unprovisioned := model.NewTenantID()
 		seedConfig(t, f.st, unprovisioned, "default", "https://idp.n.test", "n.test")
 
@@ -375,9 +371,9 @@ func TestSelectedProviderVouchesOnlyForItsOwnClaims(t *testing.T) {
 	ctx := context.Background()
 	svc, st := u8Svc(t)
 	tenant := model.NewTenantID()
-	mustPutIdP(t, svc, tenant, "legacy", oidcInput("idp-legacy", false))
+	mustPutIDP(t, svc, tenant, "legacy", oidcInput("idp-legacy", false))
 	activateAsStored(t, st, tenant, "legacy")
-	mustPutIdP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "acme.com"))
+	mustPutIDP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "acme.com"))
 
 	for _, tc := range []struct {
 		alias, email string

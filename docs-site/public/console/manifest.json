@@ -638,7 +638,7 @@
     {
       "id": "list-truncated",
       "theme": "dark",
-      "route": "/identity?tab=people",
+      "route": "/identity",
       "h1": "Identity & access",
       "vacios": 1,
       "filas": 9,
@@ -653,7 +653,7 @@
     {
       "id": "list-truncated",
       "theme": "light",
-      "route": "/identity?tab=people",
+      "route": "/identity",
       "h1": "Identity & access",
       "vacios": 1,
       "filas": 9,
@@ -1438,6 +1438,92 @@
       "claves_crudas_vistas": [],
       "recorte_declarado": null,
       "sha256": "efd02d757a27fa089a331d0653d6c00d431e374e113d3a6a83ec99ce50451b19"
+    }
+  ],
+  "additional_runs": [
+    {
+      "taken_at": "2026-11-18T09:21:12Z",
+      "commit": "799c677e3b6f7316fdf704c79862259f6331712c",
+      "release_image": null,
+      "binary_sha256": "0e970bad8c435c0c0d7002bb20470e5eb605abd50c4645149bfaeb1e74fb89ff",
+      "edition": "community",
+      "tree_dirty": false,
+      "take": [
+        {
+          "id": "gallery-05-connect-account",
+          "theme": "dark",
+          "route": "/agent-tools",
+          "h1": "Sign in to Claude Code",
+          "vacios": 0,
+          "filas": 0,
+          "tablas_vacias": 0,
+          "hay_main": true,
+          "texto_main": 992,
+          "claves_crudas": 0,
+          "claves_crudas_vistas": [],
+          "recorte_declarado": null,
+          "sha256": "25d782edde4ec963d30bb19141610dd0e5a53256b4ee10491ad0a06228f76a45"
+        },
+        {
+          "id": "gallery-05-connect-account",
+          "theme": "light",
+          "route": "/agent-tools",
+          "h1": "Sign in to Claude Code",
+          "vacios": 0,
+          "filas": 0,
+          "tablas_vacias": 0,
+          "hay_main": true,
+          "texto_main": 992,
+          "claves_crudas": 0,
+          "claves_crudas_vistas": [],
+          "recorte_declarado": null,
+          "sha256": "858fef8c7aadd92fbf33311dcc9b0e295416e37e5f9212643fafd5468e530b01"
+        },
+        {
+          "id": "killswitch",
+          "theme": "dark",
+          "route": "/killswitch",
+          "h1": "6 agent stops active",
+          "vacios": 0,
+          "filas": 6,
+          "tablas_vacias": 0,
+          "hay_main": true,
+          "texto_main": 2189,
+          "claves_crudas": 0,
+          "claves_crudas_vistas": [],
+          "recorte_declarado": null,
+          "sha256": "e2bfb99fcadc2f45686e93245f5503331320d545990f1cd86f7877cc04dcda0e"
+        },
+        {
+          "id": "killswitch",
+          "theme": "light",
+          "route": "/killswitch",
+          "h1": "6 agent stops active",
+          "vacios": 0,
+          "filas": 6,
+          "tablas_vacias": 0,
+          "hay_main": true,
+          "texto_main": 2189,
+          "claves_crudas": 0,
+          "claves_crudas_vistas": [],
+          "recorte_declarado": null,
+          "sha256": "a122dd03ff0c57c2782b81023916aed3d84dd902a80104c7f94bc07c86b195de"
+        }
+      ],
+      "publications": [
+        {
+          "id": "gallery-05-connect-account",
+          "theme": "dark",
+          "path": "docs-site/public/overview/05-connect-account-dark.webp",
+          "sha256": "87fd7615ad46dbda0487738ee3eec505fa2f264bc2688a67a930c838bdd6a25d"
+        },
+        {
+          "id": "gallery-05-connect-account",
+          "theme": "light",
+          "path": "docs-site/public/overview/05-connect-account-light.webp",
+          "sha256": "8f7a1d8a8eeb5975cedd0d49a17ba7ae864889a8f0fccb53160eb9dd4f921e3d"
+        }
+      ]
     }
   ]
 }

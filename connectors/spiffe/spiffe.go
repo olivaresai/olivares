@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package spiffe is the Olivares AI identity connector for SPIFFE/SPIRE workload
@@ -59,8 +59,10 @@ type Source struct {
 	entriesURL  string
 	trustDomain string // optional filter (trust-domain name, with or without scheme)
 
-	doer httpx.Doer       // optional injected transport (tests); nil => default
-	now  func() time.Time // injectable clock (tests); nil => time.Now
+	// optional injected transport (tests); nil => default
+	doer httpx.Doer //nolint:unused // used by enterprise overlay source-overlay/connectors/spiffe/spiffe_business.go
+	// injectable clock (tests); nil => time.Now
+	now func() time.Time //nolint:unused // used by enterprise overlay source-overlay/connectors/spiffe/spiffe_test.go
 }
 
 // Compile-time proof that Source satisfies both contracts.
@@ -213,7 +215,7 @@ func normalizeTrustDomain(v string) string {
 }
 
 // clock returns the connector's time source (injectable for tests).
-func (s *Source) clock() time.Time {
+func (s *Source) clock() time.Time { //nolint:unused // used by enterprise overlay source-overlay/connectors/spiffe/spiffe_business.go
 	if s.now != nil {
 		return s.now()
 	}

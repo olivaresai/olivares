@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,7 +37,9 @@ func TestModuleProfileEventingDefaultPreservesExplicitSelection(t *testing.T) {
 				if tc.explicit && !slices.Equal(recordedSelection(t, newProductSettings(eng.store, eng.dataDir)), tc.selected) {
 					t.Error("persisted explicit selection changed")
 				}
-				if readiness := mustCompositionReadiness(t, eng); readiness.Effective == tc.explicit {
+				// Fresh local SQLite custody activates the communication plane only where the
+				// build carries it (Engineer and above); below, it is never effective.
+				if readiness := mustCompositionReadiness(t, eng); readiness.Effective != (!tc.explicit && carriesWithheldModules()) {
 					t.Errorf("boot %d readiness=%+v", attempt, readiness)
 				}
 				_ = eng.Close()

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -269,9 +269,9 @@ func TestStreamableUnfollowedResponseKeepsItsHandling(t *testing.T) {
 // reason. It no longer quotes the configured URL (path, query, user name) or
 // what the cause says about hosts; errors.Is and errors.As still reach the cause.
 func TestStreamableRequestFailureTextIsFixed(t *testing.T) {
-	stopped := httptest.NewServer(http.NotFoundHandler())
-	stoppedURL := stopped.URL
-	stopped.Close()
+	// A port no listener holds, for the whole test: a closed server's port can be handed to
+	// another test's listener, which answers instead of refusing.
+	refused := refusingEndpoint(t)
 
 	untrusted := httptest.NewUnstartedServer(http.NotFoundHandler())
 	untrusted.Config.ErrorLog = log.New(io.Discard, "", 0) // the refused handshake is expected
@@ -308,16 +308,16 @@ func TestStreamableRequestFailureTextIsFixed(t *testing.T) {
 			"http://" + redirectCanary + strings.Repeat("x", 64) + ".example/mcp",
 			"host name resolution failed", isA(new(*net.DNSError))},
 		{"connection refused", t.Context(),
-			stoppedURL + "/mcp?token=" + redirectCanary,
+			refused + "/mcp?token=" + redirectCanary,
 			"connection refused", isA(new(*net.OpError))},
 		{"untrusted certificate", t.Context(),
 			untrusted.URL + "/mcp?token=" + redirectCanary,
 			"server certificate verification failed", isA(new(*tls.CertificateVerificationError))},
 		{"canceled", canceled,
-			stoppedURL + "/mcp?token=" + redirectCanary,
+			refused + "/mcp?token=" + redirectCanary,
 			"context canceled", isErr(context.Canceled)},
 		{"deadline", expired,
-			stoppedURL + "/mcp?token=" + redirectCanary,
+			refused + "/mcp?token=" + redirectCanary,
 			"deadline exceeded", isErr(context.DeadlineExceeded)},
 	}
 	for _, c := range cases {

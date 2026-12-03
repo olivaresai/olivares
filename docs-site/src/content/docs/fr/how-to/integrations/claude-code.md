@@ -1,14 +1,14 @@
 ---
 title: Intégrer Claude Code
 description: >-
-  Placez Claude Code sous le control plane de gouvernance : le connecteur, les
+  Placez Claude Code sous la gouvernance d'Olivares AI : le connecteur, les
   managed settings, le hook PEP gouverné et ce que la console affiche une fois en service.
 ---
 
-Cette intégration place Claude Code sous le control plane de gouvernance sans faire d'Olivares AI
+Cette intégration place Claude Code sous la gouvernance d'Olivares AI sans faire d'Olivares AI
 un proxy obligatoire. Le connecteur `claude` reçoit la télémétrie OTLP et les événements de hook,
 corrèle les sessions et enregistre les accès R/RW, les coûts et les constats. Lorsqu'un contrôle
-préventif est nécessaire, le hook administré `olivares claude-hook` interroge le PEP Olivares local
+préventif est nécessaire, le hook administré `olivares claude-hook` interroge le PEP Olivares AI local
 avant chaque utilisation d'outil. Ces deux plans sont indépendants : recevoir de la télémétrie ne
 signifie pas que la politique est appliquée.
 
@@ -20,18 +20,18 @@ signifie pas que la politique est appliquée.
 - L'UUID du tenant enterprise auquel les observations seront attribuées.
 - Claude Code installé sur les postes à gouverner. Le récepteur local ne nécessite pas de clé API
   Anthropic.
-- Une connectivité locale de Claude Code vers le récepteur Olivares. Les valeurs par défaut sont
+- Une connectivité locale de Claude Code vers le récepteur Olivares AI. Les valeurs par défaut sont
   `127.0.0.1:4317` pour OTLP/gRPC et `127.0.0.1:4318` pour OTLP/HTTP et les hooks coopératifs.
-- Un chemin temporaire exécutable pour le service Olivares. `claude` s'exécute comme plugin isolé ;
+- Un chemin temporaire exécutable pour le service Olivares AI. `claude` s'exécute comme plugin isolé ;
   sur les systèmes où `/tmp` est monté avec `noexec`, définissez `TMPDIR` dans l'unité du service
-  sur un répertoire dédié appartenant au compte de service Olivares.
+  sur un répertoire dédié appartenant au compte de service Olivares AI.
 
 N'exposez pas les récepteurs OTLP ni le point de terminaison coopératif au-delà du loopback. Ils
 n'authentifient pas l'émetteur : tout hôte capable de les atteindre pourrait fabriquer de la
 télémétrie. Le PEP gouverné est une surface distincte : il utilise son propre socket local,
 authentifie chaque requête et enregistre chaque décision.
 
-1. Ouvrez la **Control console** (`/console`) et sélectionnez l'onglet **Connectors**. Le roster des
+1. Ouvrez **Administration** (`/console`) et sélectionnez l'onglet **Connectors**. Le roster des
    connecteurs est global : un compte superadmin est requis. L'enregistrement, le test et le
    rechargement suivent la politique d’authentification renforcée administrative
    (`admin_step_up`, `none` par défaut).
@@ -71,7 +71,7 @@ et utilisez la même valeur dans la configuration de l'agent. Claude, Codex et G
 
 ### 2. Managed settings et PEP gouverné
 
-Générez le fichier système de Claude Code avec le binaire Olivares :
+Générez le fichier système de Claude Code avec le binaire Olivares AI :
 
 ```sh
 olivares agent managed-settings \
@@ -85,7 +85,7 @@ le protocole `grpc` ; le point de terminaison ci-dessus utilise donc le récepte
 le récepteur HTTP `4318`. Le fichier appartient à la couche système administrée, pas au `HOME`
 de la session.
 
-Le serveur PEP est activé lorsqu'Olivares démarre avec un fichier indiqué par
+Le serveur PEP est activé lorsqu'Olivares AI démarre avec un fichier indiqué par
 `OLIVARES_HOOK_PEP_CONFIG`. Voici un exemple de politique valide pour un tenant :
 
 ```json
@@ -112,7 +112,7 @@ Le serveur PEP est activé lorsqu'Olivares démarre avec un fichier indiqué par
 }
 ```
 
-Les sessions lancées par Olivares reçoivent des valeurs éphémères pour
+Les sessions lancées par Olivares AI reçoivent des valeurs éphémères pour
 `OLIVARES_HOOK_PEP_URL`, `OLIVARES_HOOK_PEP_TOKEN`, `OLIVARES_HOOK_PEP_TENANT` et l'attribution
 de l'agent. Pour une session lancée indépendamment, l'opérateur doit fournir ces valeurs par le
 canal des secrets ; ne les écrivez pas dans `managed-settings.json`. Si le point de terminaison
@@ -126,15 +126,15 @@ règles métier.
 
 Une session qui continue d'être refusée est confiée à une personne. Lorsqu'une même exécution
 atteint 3 refus d'affilée, ou 20 au total, par la politique, le pare-feu ou les règles de la
-plateforme, Olivares interrompt son tour si quelqu'un la suit et l'arrête si personne ne la
+plateforme, Olivares AI interrompt son tour si quelqu'un la suit et l'arrête si personne ne la
 suit. L'exécution affiche alors `needs_person` avec les derniers motifs, et une entrée
 `sessions.run.denial_budget` est écrite dans le ledger. Le refus d'une revue par une personne ne
 compte pas, et un appel d'outil autorisé redémarre le compte des refus d'affilée. Une saisie
 d'une personne ouvre un nouveau budget. Modifiez les limites par tenant avec
 `"denial_budget": {"consecutive": 3, "total": 20}` ; un champ omis conserve sa valeur par défaut.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Authentification renforcée requise — AAL3 (matériel, résistant à l’hameçonnage)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Authentification renforcée requise — AAL3 (matériel, résistant à l’hameçonnage)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
 
 ## Utilisation de la CLI
 
@@ -217,26 +217,26 @@ Cette sonde vérifie le client local, et non une décision de politique distante
 testez également une règle autorisée, une règle refusée et une requête `ask` avec une identité
 ferme avant d'élargir le déploiement.
 
-## Control console
+## Console
 
 L'ajout d'une source ne crée pas de données historiques. Après rechargement du roster et réception
 du premier événement, les opérateurs peuvent utiliser les vues suivantes :
 
 | Emplacement | Ce qui est affiché | Comment interpréter l'état |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Nom, type `claude`, mode, configuration non secrète, état du roster et actions d'enregistrement/rechargement. | « Enregistré » prouve la persistance. Il ne prouve pas qu'un événement est arrivé. |
+| **Administration > Connectors** (`/console`) | Nom, type `claude`, mode, configuration non secrète, état du roster et actions d'enregistrement/rechargement. | « Enregistré » prouve la persistance. Il ne prouve pas qu'un événement est arrivé. |
 | **Health > Connectors** (`/health`) | Santé du connecteur, message opérationnel, tendance et dernier poll ou dernière activité connus. | Un récepteur ouvert peut être sain alors que l'agent reste silencieux. |
 | **Observability > Ingestion** (`/observability`) | Enregistrements par source, types `edge`, `cost` et `finding`, signal et premier/dernier événement. | Ces compteurs couvrent tout le processus depuis le démarrage ; ils sont remis à zéro au redémarrage et ne sont pas propres au tenant. |
 | **Sessions** (`/sessions`) | Session, état, action, modèle, tokens, coût, dernière activité et posture `enforced` ou `observed`. | La posture résume les preuves d'événements ; elle n'est pas déduite de l'enregistrement du connecteur. |
 | **Access map** (`/access-map`) | Arêtes R/RW attribuées à partir des outils, de MCP et des ressources observés. | Une arête observée décrit une activité ; elle n'équivaut pas à une autorisation préalable. |
 | **Budgets** (`/stored-budgets`) | Consommation par rapport à chaque limite de budget enregistrée, calculée à partir d'échantillons de coûts et de tokens dérivés de la télémétrie reçue. | La couverture se limite à ce que la flotte exporte ; les appels qui n'ont jamais émis d'OTLP ne peuvent pas être reconstruits. |
 | **Security** (`/security`) | Lacunes de télémétrie, posture sandbox/MCP et autres constats émis. | L'absence de constat ne rend pas conforme une surface non observée. |
-| **Claude Policy** (`/claude-policy`) | Validation et aperçu des surfaces Claude Code administrées ; Business ajoute la publication, la distribution, les versions et l'état de check-in. | La distribution et la vérification de dérive sont des faits distincts affichés séparément. |
+| **Claude Policy** (`/claude-policy`) | Validation et aperçu des surfaces Claude Code administrées ; Olivares AI Business ajoute la publication, la distribution, les versions et l'état de check-in. | La distribution et la vérification de dérive sont des faits distincts affichés séparément. |
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Opération des agents en direct — ce que chaque session fait à l’instant même, ses tokens, son coût et sa cadence, mis à jour via un flux en direct.">
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Opération des agents en direct — ce que chaque session fait à l’instant même, ses tokens, son coût et sa cadence, mis à jour via un flux en direct.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut — il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut — il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Opération des agents en direct : ce que chaque session fait à l’instant même, ses tokens, son coût et sa cadence, mis à jour via un flux en direct.">
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Opération des agents en direct : ce que chaque session fait à l’instant même, ses tokens, son coût et sa cadence, mis à jour via un flux en direct.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
 
 ## Utilisation en production
 

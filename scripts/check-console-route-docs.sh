@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-console-route-docs.sh — a repository gate, console coverage: count public documentation mentions.
@@ -23,7 +23,7 @@ cd "$ROOT"
 
 CENSUS="web/src/features/route-census.json"
 DOCS="docs-site/src/content/docs"
-SUELO="${OLIVARES_ROUTE_DOC_FLOOR:-38}"
+FLOOR="${OLIVARES_ROUTE_DOC_FLOOR:-38}"
 
 [ -f "$CENSUS" ] || { echo "check-console-route-docs: COULD NOT CHECK: missing $CENSUS" >&2; exit 2; }
 [ -d "$DOCS" ]  || { echo "check-console-route-docs: COULD NOT CHECK: missing $DOCS" >&2; exit 2; }
@@ -32,46 +32,46 @@ OUTPUT="$(python3 - "$CENSUS" "$DOCS" <<'PY'
 import json, os, re, sys
 census, docs = sys.argv[1], sys.argv[2]
 d = json.load(open(census, encoding="utf-8"))
-rutas = [p if isinstance(p, str) else p.get("path", "") for p in d.get("paths", [])]
-rutas = [r for r in rutas if r]
-# Las traducciones NO cuentan: una ruta mencionada solo en la version japonesa no esta
-# mencionada en la fuente, y la paridad de idiomas ya tiene su propio gate.
-salta = re.compile(r'/(de|es|fr|ja|ru|zh[a-z-]*|2026-06)(/|$)')
-paginas = []
+routes = [p if isinstance(p, str) else p.get("path", "") for p in d.get("paths", [])]
+routes = [r for r in routes if r]
+# Translations do NOT count: a route mentioned only in the Japanese version is not
+# mentioned in the source, and language parity already has its own gate.
+skip = re.compile(r'/(de|es|fr|ja|ru|zh[a-z-]*|2026-06)(/|$)')
+pages = []
 for root, _, fs in os.walk(docs):
-    if salta.search(root):
+    if skip.search(root):
         continue
     for f in fs:
         if f.endswith((".md", ".mdx")):
-            paginas.append(os.path.join(root, f))
-texto = "\n".join(open(p, encoding="utf-8", errors="replace").read() for p in paginas)
-con = [r for r in rutas if r in texto]
-sin = [r for r in rutas if r not in texto]
-print(len(rutas)); print(len(paginas)); print(len(con))
-print("\n".join(sin))
+            pages.append(os.path.join(root, f))
+text = "\n".join(open(p, encoding="utf-8", errors="replace").read() for p in pages)
+covered = [r for r in routes if r in text]
+uncovered = [r for r in routes if r not in text]
+print(len(routes)); print(len(pages)); print(len(covered))
+print("\n".join(uncovered))
 PY
 )"
-N_RUTAS="$(printf '%s\n' "$OUTPUT" | sed -n 1p)"
-N_PAGS="$(printf '%s\n' "$OUTPUT" | sed -n 2p)"
-N_CON="$(printf '%s\n' "$OUTPUT" | sed -n 3p)"
-SIN="$(printf '%s\n' "$OUTPUT" | tail -n +4)"
+N_ROUTES="$(printf '%s\n' "$OUTPUT" | sed -n 1p)"
+N_PAGES="$(printf '%s\n' "$OUTPUT" | sed -n 2p)"
+N_COVERED="$(printf '%s\n' "$OUTPUT" | sed -n 3p)"
+UNCOVERED="$(printf '%s\n' "$OUTPUT" | tail -n +4)"
 
-# CONTROL POSITIVO: un censo vacío o unas páginas vacías no aprueban nada.
-if [ "${N_RUTAS:-0}" -lt 5 ] || [ "${N_PAGS:-0}" -lt 5 ]; then
-	echo "check-console-route-docs: COULD NOT CHECK: scan=${N_RUTAS:-0} routes, ${N_PAGS:-0} page(s)." >&2
+# POSITIVE CONTROL: an empty census or empty pages approve nothing.
+if [ "${N_ROUTES:-0}" -lt 5 ] || [ "${N_PAGES:-0}" -lt 5 ]; then
+	echo "check-console-route-docs: COULD NOT CHECK: scan=${N_ROUTES:-0} routes, ${N_PAGES:-0} page(s)." >&2
 	echo "                          An empty denominator would make any numerator look like full coverage." >&2
 	exit 2
 fi
 
-echo "check-console-route-docs: ${N_CON} of ${N_RUTAS} console route(s) appear in ${N_PAGS} English pages (minimum ${SUELO})"
-if [ "$N_CON" -lt "$SUELO" ]; then
-	echo "check-console-route-docs: ⛔ coverage decreased: ${N_CON} < ${SUELO}. Routes without a mention:" >&2
-	printf '%s\n' "$SIN" | sed 's/^/    /' >&2
+echo "check-console-route-docs: ${N_COVERED} of ${N_ROUTES} console route(s) appear in ${N_PAGES} English pages (minimum ${FLOOR})"
+if [ "$N_COVERED" -lt "$FLOOR" ]; then
+	echo "check-console-route-docs: ⛔ coverage decreased: ${N_COVERED} < ${FLOOR}. Routes without a mention:" >&2
+	printf '%s\n' "$UNCOVERED" | sed 's/^/    /' >&2
 	echo "                          Do not lower the minimum to accommodate a new undocumented route." >&2
 	exit 1
 fi
-if [ -n "$SIN" ]; then
-	echo "check-console-route-docs: still unmentioned ($((N_RUTAS - N_CON))), listed for visibility:"
-	printf '%s\n' "$SIN" | sed 's/^/    /'
+if [ -n "$UNCOVERED" ]; then
+	echo "check-console-route-docs: still unmentioned ($((N_ROUTES - N_COVERED))), listed for visibility:"
+	printf '%s\n' "$UNCOVERED" | sed 's/^/    /'
 fi
 echo "check-console-route-docs: OK"

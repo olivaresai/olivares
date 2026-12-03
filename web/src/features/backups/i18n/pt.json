@@ -5,6 +5,20 @@
     "backups": "Cópias de segurança",
     "schedule": "Agenda"
   },
+  "summary": {
+    "title": "Resumo das cópias",
+    "nextBackup": "Próxima cópia",
+    "latestSize": "Tamanho da última cópia",
+    "notReported": "Não comunicado",
+    "destination": "Destino",
+    "local": "Este servidor",
+    "when": "Quando",
+    "kept": "Mantidas",
+    "keptDays_one": "{{count}} dia",
+    "keptDays_many": "{{count}} dias",
+    "keptDays_other": "{{count}} dias",
+    "took": "Demorou {{duration}}"
+  },
   "actions": {
     "restore": "Restaurar",
     "createBackup": "Criar cópia de segurança",
@@ -13,26 +27,22 @@
     "upload": "Carregar",
     "delete": "Eliminar"
   },
-  "units": {
-    "bytes": "{{value}} B",
-    "kilobytes": "{{value}} KB",
-    "megabytes": "{{value}} MB",
-    "gigabytes": "{{value}} GB",
-    "terabytes": "{{value}} TB"
-  },
   "list": {
     "label": "Cópias de segurança",
     "searchPlaceholder": "Pesquisar cópias de segurança...",
     "deleted": "Cópia de segurança eliminada",
     "deleteTitle": "Eliminar cópia de segurança",
     "deleteDescription": "Eliminar «{{filename}}» de forma permanente? Esta ação não pode ser anulada.",
+    "deleteCompleteDescription": "{{actor}} pediu para eliminar «{{filename}}». Eliminar para concluir esse pedido? Esta ação não pode ser anulada.",
+    "deleteHeld": "Eliminação pedida: uma segunda conta de administrador também tem de eliminar esta cópia de segurança antes de ser removida.",
+    "deleteRequestedBy": "Eliminação pedida por {{actor}}",
     "columns": {
+      "verification": "Verificada",
       "date": "Data",
       "filename": "Nome do ficheiro",
       "size": "Tamanho",
       "duration": "Duração",
-      "engine": "Motor",
-      "tenants": "Tenants",
+      "tenants": "Organizações",
       "notes": "Notas"
     },
     "actions": {
@@ -42,11 +52,15 @@
       "inspectAria": "Inspecionar {{filename}}",
       "deleteAria": "Eliminar {{filename}}",
       "downloadFailed": "A transferência falhou: {{status}}"
-    }
+    },
+    "checked": "Verificada {{time}}",
+    "checkFailed": "A verificação falhou",
+    "checking": "Verificando…"
   },
   "schedule": {
     "updated": "Agenda de cópias de segurança atualizada",
     "loading": "A carregar a agenda...",
+    "loadFailed": "Falha ao carregar a agenda de cópias de segurança.",
     "title": "Agenda de cópias de segurança automáticas",
     "description": "Configure cópias de segurança recorrentes. O motor executa a agenda; a frase-passe é derivada do segredo da instância.",
     "enableAria": "Ativar cópias de segurança automáticas",
@@ -66,9 +80,12 @@
     },
     "retentionLabel": "Retenção (dias)",
     "retentionDescription": "As cópias de segurança mais antigas do que isto são eliminadas automaticamente.",
+    "localTarget": "Disco de cópias",
+    "localTargetPlaceholder": "/mnt/olivares-backups/<UUID do sistema de ficheiros>",
+    "localTargetDescription": "Prepare o disco na página Armazenamento do Cockpit e monte-o em /mnt/olivares-backups/<UUID do sistema de ficheiros>; depois introduza esse caminho. Deixe vazio para manter as cópias no diretório de cópias do próprio motor. Alterá-lo pede a verificação administrativa adicional e fica registado no registo do sistema.",
     "dualControlAria": "Exigir controlo duplo para restaurar",
     "dualControlLabel": "Exigir controlo duplo para restaurar",
-    "dualControlDescription": "Quando ativado, um restauro iniciado DESTA CONSOLA tem de ser aprovado por um segundo administrador, distinto, antes de ser executado. Desativá-lo fica registado e só produz efeito uma hora depois — a barreira não pode ser removida ao mesmo tempo que o restauro que protege; reativá-lo cancela uma remoção pendente. Não abrange `olivares dr restore` no anfitrião, que substitui um parque fora desta barreira e regista, em vez disso, um operador declarado (os parques Postgres só se restauram assim). Deixe desativado para um operador individual.",
+    "dualControlDescription": "Quando ativado, um restauro iniciado DESTA CONSOLA tem de ser aprovado por um segundo administrador, distinto, antes de ser executado. Desativá-lo fica registado e só produz efeito uma hora depois — a barreira não pode ser removida ao mesmo tempo que o restauro que protege; reativá-lo cancela uma remoção pendente. Não abrange `olivares dr restore` no anfitrião, que substitui um parque fora desta barreira e regista, em vez disso, um operador declarado (os parques Postgres só se restauram assim). Deixe desativado para um operador individual. Também retém a eliminação de uma cópia de segurança a partir desta consola até que um segundo administrador, distinto, elimine a mesma cópia.",
     "dualControlDisarmPending": "Remoção pedida — registada, e produz efeito {{when}}. Até lá, um restauro continua a precisar de um segundo administrador. Reative para cancelar.",
     "dualControlDisarmRequestedBy": "Pedido por {{who}}.",
     "save": "Guardar agenda",
@@ -79,6 +96,7 @@
     "region": "Região externa",
     "prefix": "Prefixo externo",
     "credential_ref": "Referência da credencial",
+    "offsiteDescription": "Registar um destino externo, alterar o seu endpoint, a sua região, o seu prefixo, o seu bucket ou a sua referência da credencial (incluindo uma rotação que mantém o bucket) ou removê-lo pede a verificação administrativa adicional, sejam quais forem os números de cópias, e fica registado no registo do sistema com o endpoint, a região, o prefixo e o bucket anteriores e novos. Da credencial só se regista que mudou. Sem endpoint, a região só aceita letras, dígitos e hífenes.",
     "daily": "Cópias diárias",
     "weekly": "Cópias semanais",
     "monthly": "Cópias mensais",
@@ -111,13 +129,32 @@
     "status": {
       "running": "Em curso",
       "completed": "Concluída",
-      "failed": "Falhou"
+      "failed": "Falhou",
+      "pending": "Pendente"
     },
     "progressAria": "{{phase}} {{progress}}%",
-    "complete": "{{progress}}% concluído"
+    "complete": "{{progress}}% concluído",
+    "phases": {
+      "preparing": "Preparando",
+      "snapshot": "Criando um instantâneo",
+      "scanning_keys": "Coletando chaves",
+      "files": "Copiando arquivos",
+      "manifest": "Gravando o manifesto",
+      "bundle": "Selando o backup",
+      "complete": "Concluído",
+      "extracting": "Extraindo o backup",
+      "decrypting_keys": "Descriptografando chaves",
+      "verifying_bundle": "Verificando o backup",
+      "draining_store": "Interrompendo gravações no banco de dados",
+      "restoring_store": "Restaurando o banco de dados",
+      "restoring_files": "Restaurando arquivos",
+      "promoted": "Restauração aplicada",
+      "restart_required": "Reinicie o servidor"
+    }
   },
   "pending": {
     "title": "Restauros a aguardar aprovação (controlo duplo)",
+    "loadFailed": "Falha ao carregar os restauros a aguardar aprovação.",
     "requestedByPrefix": "Pedido por",
     "approveRestore": "Aprovar e restaurar",
     "approved": "Restauro aprovado",
@@ -164,7 +201,7 @@
       "file": "Ficheiro",
       "engine": "Motor",
       "created": "Criado",
-      "tenants": "Tenants",
+      "tenants": "Organizações",
       "keys": "Chaves"
     }
   },
@@ -175,11 +212,12 @@
     "size": "Tamanho",
     "engine": "Motor",
     "createdAt": "Criado",
-    "tenants": "Tenants",
+    "tenants": "Organizações",
     "keys": "Chaves seladas",
     "empty": "Nenhuma",
     "notIncluded": "Não incluído nesta cópia de segurança",
-    "notIncludedHint": "Estes caminhos não são copiados. Faça a cópia de segurança destes por conta própria.",
+    "notIncludedHint": "Estes caminhos não estão nesta cópia de segurança. O motivo abaixo de cada um indica o que fazer, se for o caso.",
+    "notIncludedReason": "Motivo: {{reason}}",
     "loadFailed": "Falha ao carregar o detalhe da cópia de segurança."
   },
   "empty": {

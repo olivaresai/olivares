@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { clsx, type ClassValue } from 'clsx'
@@ -71,19 +71,39 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs))
 }
 
+/** Latin letters that no Unicode decomposition takes apart into a base letter and a mark. */
+const UNDECOMPOSED: Readonly<Record<string, string>> = {
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  ø: 'o',
+  ł: 'l',
+  đ: 'd',
+  ð: 'd',
+  ı: 'i',
+  þ: 'th',
+}
+
 /**
- * slugify derives the URL/DNS-safe slug a name suggests: lowercase, every run of
- * non-alphanumerics collapsed to a single hyphen, no leading/trailing hyphen, at
- * most 63 characters (a DNS label). It is a CONVENIENCE for forms that prefill a
- * slug from a name — the operator can always override it, and the ENGINE remains
- * the authority on what a slug may be (a rejected slug surfaces as its error, we
- * never pre-empt a rule the backend does not have).
+ * slugify derives the URL/DNS-safe slug a name suggests: lowercase, accents and other
+ * diacritics folded (compatibility decomposition, combining marks dropped: «Æblegård» →
+ * «aeblegard», «Außendienst» → «aussendienst», a full-width «ＩＴ» → «it»), every run
+ * of anything outside a-z and 0-9 collapsed to a single hyphen, no
+ * leading/trailing hyphen, at most 63 characters (a DNS label). A name with no Latin letter
+ * or digit («経理部», «Бухгалтерия») suggests nothing, and the person types the slug: no
+ * transliteration is invented. It is a CONVENIENCE for forms that prefill a slug from a
+ * name — the operator can always override it, and the ENGINE remains the authority on what
+ * a slug may be (a rejected slug surfaces as its error, we never pre-empt a rule the
+ * backend does not have). Every short name the console suggests comes from here.
  */
 export function slugify(name: string): string {
   return name
     .toLowerCase()
-    .trim()
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .replace(/[ßæœøłđðıþ]/g, (c) => UNDECOMPOSED[c] ?? c)
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+/, '')
     .slice(0, 63)
+    .replace(/-+$/, '')
 }

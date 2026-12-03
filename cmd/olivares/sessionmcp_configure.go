@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -177,7 +177,7 @@ func (h *sessionMCPHandler) callConfigTool(w http.ResponseWriter, r *http.Reques
 func (h *sessionMCPHandler) configRequest(outer *http.Request, p auth.Principal, tenant model.TenantID, tool sessionConfigTool, schema map[string]any, raw json.RawMessage) (*http.Request, error) {
 	args := map[string]json.RawMessage{}
 	if len(raw) > 0 && strictSessionJSON(bytes.NewReader(raw), &args) != nil {
-		return nil, errors.New("Invalid arguments; use the schema from tools/list")
+		return nil, errors.New("Invalid arguments; use the schema from tools/list") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	}
 	if args == nil { // "arguments": null
 		args = map[string]json.RawMessage{}
@@ -193,7 +193,7 @@ func (h *sessionMCPHandler) configRequest(outer *http.Request, p auth.Principal,
 		id, confined := p.ConfinedWorkspaceIn(tenant)
 		workspace, err := h.configurer.sessionWorkspace(outer.Context(), tenant, id)
 		if !confined || err != nil {
-			return nil, errors.New("This session's workspace cannot be read")
+			return nil, errors.New("This session's workspace cannot be read") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 		}
 		for field, value := range tool.pin {
 			if tool.read {

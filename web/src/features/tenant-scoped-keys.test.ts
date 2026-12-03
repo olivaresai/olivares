@@ -1,78 +1,83 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Una clave de caché que no nombra al inquilino atribuye el dato de uno a otro.
+// A cache key that does not name the tenant attributes one tenant's data to another.
 //
-// ⛔ EL CONTRATO ESTÁ ESCRITO, y era el código el que no lo cumplía. `lib/api/query.ts`, literal:
+// ⛔ THE CONTRACT IS WRITTEN, and it was the code that did not honor it. `lib/api/query.ts`, verbatim:
 // «Tenant-scoped data MUST include the active tenant id in its key (via `tenantScope`), so
 // switching tenant cache-isolates and refetches cleanly».
 //
-// ⛔ POR QUÉ IMPORTA, con las tres piezas medidas:
-//   1 · la petición autenticada va marcada — el cliente pone `X-Olivares-Tenant`
-//       (`lib/api/client.ts:213`) salvo en las anónimas, así que la MISMA ruta se evalúa bajo
-//       ámbitos distintos y PUEDE devolver contenido distinto (puede coincidir por casualidad;
-//       lo que no se puede es contar con ello);
-//   2 · la caché NO se vacía al cambiar de inquilino — `app/providers.tsx` sólo limpia el
-//       workspace, y `queryClient.clear()` vive en el `logout` (`lib/auth/context.tsx:217`);
-//   3 · sin el hueco del inquilino, cambiar de tenant NO cambia la clave, así que **mientras la
-//       entrada siga fresca react-query no dispara otra petición**: la pantalla sigue pintando lo
-//       del anterior con el nombre del nuevo arriba. Pasados los `staleTime: 30_000` la entrada
-//       queda obsoleta, pero react-query no agenda nada por su cuenta: hace falta un disparador
-//       —foco de ventana o remontaje— para corregirlo.
+// ⛔ WHY IT MATTERS, with the three pieces measured:
+//   1 · the authenticated request is marked — the client sets `X-Olivares-Tenant`
+//       (`lib/api/client.ts:213`) except on anonymous ones, so the SAME route is evaluated under
+//       different scopes and MAY return different content (it may coincide by chance;
+//       what cannot be done is to count on it);
+//   2 · the cache is NOT cleared when the tenant changes — `app/providers.tsx` only clears the
+//       workspace, and `queryClient.clear()` lives in `logout` (`lib/auth/context.tsx:217`);
+//   3 · without the tenant slot, switching tenant does NOT change the key, so **while the
+//       entry is still fresh react-query does not fire another request**: the screen keeps rendering what
+//       the previous one had, with the new tenant's name on top. Once the `staleTime: 30_000` has passed the entry
+//       becomes stale, but react-query schedules nothing on its own: a trigger is needed
+//       —window focus or a remount— to correct it.
 //
-// Salieron 18 claves así en seis features —reglas de acceso a modelos, centros de coste, extractos
-// de reparto, tarifas, asientos, escaneos de conocimiento, reglas DLP, ítems de calibración y
-// ejecuciones de informe—, y en las mismas seis la fábrica correcta YA EXISTÍA. El testigo de
-// conducta está en `models/access-view.test.tsx`; esta guarda cierra la CLASE.
+// 18 such keys came out in six features —model access rules, cost centers, allocation
+// statements, rates, seats, knowledge scans, DLP rules, calibration items and
+// report runs—, and in those same six the right factory ALREADY EXISTED. The behavior
+// witness is in `models/access-view.test.tsx`; this guard closes the CLASS.
 //
-// LA REGLA: un `queryKey` escrito como ARRAY LITERAL vale sólo si lleva un identificador de
-// inquilino, o si la ruta que lee es de despliegue y no de inquilino (lista explícita abajo).
-// Lo demás pasa por la fábrica de la feature, que ya reserva el hueco.
+// THE RULE: a `queryKey` written as an ARRAY LITERAL is valid only if it carries a tenant
+// identifier, or if the route it reads is a deployment one and not a tenant one (explicit list below).
+// Everything else goes through the feature's factory, which already reserves the slot.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { floorFor } from '@/test/edition-folders'
 
 const RAIZ = resolve(__dirname, '..')
 
 /**
- * Claves de DESPLIEGUE, no de inquilino. Cada una con la razón por la que su dato es el mismo
- * para todos los inquilinos — no «es que no la sé arreglar».
+ * DEPLOYMENT keys, not tenant keys. Each one with the reason why its data is the same
+ * for all tenants — not «I do not know how to fix it».
  */
 const GLOBALES: Record<string, string> = {
-  // El documento OpenAPI que sirve el motor: idéntico para todo inquilino.
+  // The OpenAPI document the engine serves: identical for every tenant.
   'openapi-spec': 'el contrato del motor no depende del inquilino',
   // `/v1/server-info` es NO autenticado (`lib/hooks/use-server-info.ts`).
   'server-info': 'ruta sin autenticar, previa a cualquier inquilino',
+  // `POST /v1/invites/preview` goes `anonymous: true`: the client strips the
+  // session and `X-Olivares-Tenant` (`lib/api/client.ts`, `opts.anonymous`), so
+  // only the invitation token, never in the key, decides the answer.
+  'invite-preview': 'anonymous route, read before sign-in, before any tenant',
   // `/v1/console/activation*` — «global, superadmin-gated» (`console/api.ts`).
   'console|activation-preview':
-    'la activación es del despliegue, no del inquilino',
-  // `/v1/m/agenttools/*` se registran con HandleSystem: las herramientas instaladas en el
-  // host, sus versiones, sus trabajos y el Ollama de este servidor son del despliegue, las
-  // lee un administrador del sistema y la ruta ignora la selección de inquilino.
+    'activation belongs to the deployment, not to the tenant',
+  // `/v1/m/agenttools/*` are registered with HandleSystem: the tools installed on the
+  // host, their versions, their jobs and this server's Ollama belong to the deployment, are
+  // read by a system administrator and the route ignores the tenant selection.
   'agent-tools':
     'herramientas del host: rutas de sistema que ignoran el inquilino (HandleSystem)',
 }
 
-/** Un identificador que nombra al inquilino dentro de la clave. */
+/** An identifier that names the tenant inside the key. */
 const LLEVA_INQUILINO = /\b(activeTenant|tenantId|tenant)\b/
 
-function ficheros(dir: string, out: string[] = []): string[] {
+function files(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     const p = join(dir, n)
-    if (statSync(p).isDirectory()) ficheros(p, out)
+    if (statSync(p).isDirectory()) files(p, out)
     else if (/\.tsx?$/.test(n) && !n.includes('.test.')) out.push(p)
   }
   return out
 }
 
-/** Los `queryKey:` escritos como array literal que no nombran al inquilino. */
+/** The `queryKey:`s written as a literal array that do not name the tenant. */
 export function clavesSinInquilino(
   src: string,
 ): { clave: string; motivo: string }[] {
   const fuera: { clave: string; motivo: string }[] = []
   for (const m of src.matchAll(/queryKey:\s*\[/g)) {
-    // Cierra el corchete contando anidamiento; una clave puede llevar objetos y arrays.
+    // Closes the bracket counting nesting; a key may carry objects and arrays.
     let prof = 0
     let j = m.index + m[0].length - 1
     for (; j < src.length; j++) {
@@ -83,9 +88,9 @@ export function clavesSinInquilino(
       }
     }
     const clave = src.slice(m.index + m[0].length - 1, j + 1)
-    // ⛔ EL SEÑUELO: `['knowledge', 'tenant', 'scans']` satisfacía la expresión sin segregar
-    // nada, porque la palabra estaba DENTRO de una cadena. Se vacían las cadenas antes de
-    // preguntar, así que sólo cuenta un identificador de verdad.
+    // ⛔ THE DECOY: `['knowledge', 'tenant', 'scans']` satisfied the expression without segregating
+    // anything, because the word was INSIDE a string. Strings are emptied before
+    // asking, so only a real identifier counts.
     const sinCadenas = clave.replace(/'[^']*'/g, "''").replace(/"[^"]*"/g, '""')
     if (LLEVA_INQUILINO.test(sinCadenas)) continue
     const segmentos = [...clave.matchAll(/'([^']*)'/g)].map((s) => s[1])
@@ -100,12 +105,12 @@ export function clavesSinInquilino(
   return fuera
 }
 
-describe('las claves de caché nombran al inquilino', () => {
-  it('ninguna pantalla escribe una clave literal sin el hueco del inquilino', () => {
+describe('cache keys name the tenant', () => {
+  it('no screen writes a literal key without the tenant slot', () => {
     const infractores: string[] = []
     let visitados = 0
     let clavesVistas = 0
-    for (const f of ficheros(RAIZ)) {
+    for (const f of files(RAIZ)) {
       visitados++
       const src = readFileSync(f, 'utf8')
       clavesVistas += [...src.matchAll(/queryKey:/g)].length
@@ -113,10 +118,10 @@ describe('las claves de caché nombran al inquilino', () => {
         infractores.push(`${f.slice(RAIZ.length + 1)}  ${c.clave}`)
       }
     }
-    // ⛔ ESTAS DOS COTAS VAN ANTES DEL VEREDICTO, y las puso un mutante: neutralizar el recorrido
-    // —una raíz mal resuelta, un filtro que excluye todo, un `slice` de más— dejaba la lista de
-    // infractores vacía y la casilla VERDE sobre un árbol lleno. Una guarda que no ha demostrado
-    // que MIRÓ no falla: certifica. Se comprueba que recorrió ficheros Y que vio claves en ellos.
+    // ⛔ THESE TWO BOUNDS GO BEFORE THE VERDICT, and a mutant put them there: neutralizing the walk
+    // —a badly resolved root, a filter that excludes everything, an extra `slice`— left the list of
+    // offenders empty and the cell GREEN over a full tree. A guard that has not proven
+    // that it LOOKED does not fail: it certifies. It is checked that it walked files AND that it saw keys in them.
     expect(visitados).toBeGreaterThan(300)
     expect(clavesVistas).toBeGreaterThan(30)
 
@@ -128,8 +133,8 @@ describe('las claves de caché nombran al inquilino', () => {
    * must be present, and the detector must accept it. An empty or misdirected sweep cannot
    * pass silently. If this read moves to a factory, update the anchor to another real read.
    */
-  it('el barrido alcanza el árbol de verdad', () => {
-    const fs = ficheros(RAIZ)
+  it('the sweep reaches the real tree', () => {
+    const fs = files(RAIZ)
     expect(fs.length).toBeGreaterThan(300)
 
     const ancla = fs.find((f) => f.endsWith('audit/audit-view.tsx'))
@@ -140,17 +145,17 @@ describe('las claves de caché nombran al inquilino', () => {
   })
 
   /**
-   * ⛔ EL AUTOTEST DE LA GUARDA. Un vigía que no se ha probado contra el caso MALO certifica en
-   * vez de vigilar: si el corchete se cerrara mal, o la expresión no casara, esta guarda saldría
-   * verde sobre un árbol lleno de infracciones y nadie lo notaría. Se prueba en las dos
-   * direcciones, con el caso bueno incluido.
+   * ⛔ THE GUARD'S SELF-TEST. A watchman that has not been tested against the BAD case certifies instead of
+   * watching: if the bracket closed wrongly, or the expression did not match, this guard would come out
+   * green over a tree full of violations and nobody would notice. It is tested in both
+   * directions, with the good case included.
    */
   it('la guarda caza el caso malo y deja pasar el bueno', () => {
     // MALO: literal sin inquilino.
     expect(
       clavesSinInquilino(`useQuery({ queryKey: ['finops', 'statements'] })`),
     ).toHaveLength(1)
-    // BUENO 1: el literal lleva el inquilino.
+    // GOOD 1: the literal carries the tenant.
     expect(
       clavesSinInquilino(
         `useQuery({ queryKey: ['finops', activeTenant, 'statements'] })`,
@@ -160,17 +165,17 @@ describe('las claves de caché nombran al inquilino', () => {
     expect(
       clavesSinInquilino(`useQuery({ queryKey: ['openapi-spec', 'beta'] })`),
     ).toEqual([])
-    // BUENO 3: la fábrica no es un literal y no se mira.
+    // GOOD 3: the factory is not a literal and is not looked at.
     expect(
       clavesSinInquilino(`useQuery({ queryKey: finopsKeys.statements(x) })`),
     ).toEqual([])
-    // MALO con anidamiento: el corchete se cierra bien y sigue cazándose.
+    // BAD with nesting: the bracket closes properly and it is still caught.
     expect(
       clavesSinInquilino(
         `useQuery({ queryKey: ['knowledge', 'scans', { limit: 25 }] })`,
       ),
     ).toHaveLength(1)
-    // MALO con SEÑUELO: la palabra dentro de una cadena no segrega nada y no vale como excusa.
+    // BAD with DECOY: the word inside a string segregates nothing and is no excuse.
     expect(
       clavesSinInquilino(
         `useQuery({ queryKey: ['knowledge', 'tenant', 'scans'] })`,
@@ -200,35 +205,35 @@ describe('las claves de caché nombran al inquilino', () => {
 })
 
 /**
- * ⛔ Y LA MITAD QUE FALTABA, que la señaló el contraste externo: la guarda de arriba mira los
- * arrays LITERALES, y hoy **474 de 523** registros de clave pasan por una FÁBRICA. Un mutante que
- * quitara el inquilino DENTRO de `knowledgeKeys.scans` no toca ningún llamante, no lo ve la guarda
- * textual, no lo ve el testigo de conducta de Models — y reintroduce la fuga entera.
+ * ⛔ AND THE HALF THAT WAS MISSING, which the external cross-check pointed out: the guard above looks at
+ * LITERAL arrays, and today **474 of 523** key registrations go through a FACTORY. A mutant that
+ * removed the tenant INSIDE `knowledgeKeys.scans` touches no caller, the textual guard does not see it,
+ * Models' behavior witness does not see it — and it reintroduces the whole leak.
  *
- * Se comprueba en dos mitades, porque ninguna sola basta:
+ * It is checked in two halves, because neither alone is enough:
  *
- *   1 · ESTÁTICA — qué entradas no DECLARAN el inquilino como primer parámetro. Cada una tiene
- *       que estar abajo con su razón MEDIDA, no supuesta.
- *   2 · EN EJECUCIÓN — para las que sí lo declaran, se las llama con un centinela y el centinela
- *       tiene que APARECER en la clave. Declararlo y tirarlo es el mutante que la mitad estática
- *       no ve.
+ *   1 · STATIC — which entries do not DECLARE the tenant as their first parameter. Each one has
+ *       to be below with its MEASURED reason, not an assumed one.
+ *   2 · AT RUNTIME — for the ones that do declare it, they are called with a sentinel and the sentinel
+ *       has to APPEAR in the key. Declaring it and discarding it is the mutant that the static half
+ *       does not see.
  *
- * La regla que decide, y se puede comprobar desde el cliente: una entrada cuya ruta es
- * `/v1/m/<ns>/…` es de inquilino; `/v1/console/…` y `/v1/system/…` son del despliegue.
+ * The rule that decides, and can be checked from the client: an entry whose route is
+ * `/v1/m/<ns>/…` is a tenant one; `/v1/console/…` and `/v1/system/…` belong to the deployment.
  */
 const FABRICAS = import.meta.glob('./*/api.ts', { eager: true }) as Record<
   string,
   Record<string, unknown>
 >
 
-/** Entradas sin inquilino, con la razón por la que su dato NO es de inquilino. */
+/** Entries without a tenant, with the reason why their data is NOT a tenant's. */
 const NO_SON_DE_INQUILINO: Record<string, string> = {
   'identity.authSessions':
     '`/v1/auth/sessions` uses humanSessionRoute; handleAuthSessions calls ListOwnSessions ' +
     "(core/auth/session_inventory.go), which filters by the calling person and the credential's " +
     'fixed SessionScope, not the active tenant selection',
-  // Las tres de `lib/api/query.ts` que de verdad son del DESPLIEGUE, ahora que el trinquete
-  // por fin mira ese directorio. Cada una con su razón, que es lo que la exención cuesta.
+  // The three in `lib/api/query.ts` that really belong to the DEPLOYMENT, now that the ratchet
+  // finally looks at that directory. Each one with its reason, which is what the exemption costs.
   'lib-api.serverInfo':
     '`/v1/server-info` es NO autenticado: se lee antes de que haya inquilino',
   'lib-api.whoami':
@@ -238,33 +243,39 @@ const NO_SON_DE_INQUILINO: Record<string, string> = {
   'agent-tools.*':
     '`/v1/m/agenttools/*` uses HandleSystem: host tools belong to the ' +
     'deployment and the route ignores tenant selection (the same reason as GLOBALES)',
-  'backups.*':
-    'BASE `/v1/console/dr` — la copia de seguridad es del despliegue',
-  'logs.*': 'BASE `/v1/console/logs` — el búfer de log es del proceso',
+  'backups.*': 'BASE `/v1/console/dr` — the backup belongs to the deployment',
+  'logs.*': 'BASE `/v1/console/logs` — the log buffer belongs to the process',
   'tenants.*':
-    '`/v1/system/orgs` — la lista de inquilinos no vive dentro de uno',
+    '`/v1/system/orgs` — the list of tenants does not live inside one',
   'residency.*':
-    '`/v1/system/residency` y `/v1/system/orgs` — registro de sistema',
+    '`/v1/system/residency` and `/v1/system/orgs` — system registry',
   'console.*':
-    '`/v1/console/…`, rotuladas «global, superadmin-gated» en el propio cliente. Las dos con ' +
-    '`scope` SÍ son de inquilino: `scope` es el id del inquilino, sólo que no se llama así.',
+    '`/v1/console/…`, labeled «global, superadmin-gated» in the client itself. The two with ' +
+    '`scope` ARE tenant ones: `scope` is the tenant id, it is just not called that.',
   'alerting.consoleDestinations':
     '`/v1/console/notify-destinations` uses `systemRoute("system:admin")` and its list ignores the ' +
     'module context (`handleListNotifyDestinations(w, r, _ ModuleContext)`, ' +
     'core/api/handlers_notify_destinations.go:21): deployment destinations, not tenant ones. ' +
     'The other `notifyKeys` entries DO carry `t`.',
-  'health.publicStatus': '`/status`, la página pública y sin autenticar',
+  'health.publicStatus': '`/status`, the public page, unauthenticated',
+  'operations.publicStatus':
+    '`/status`, the public status page read without sign-in: the same for every tenant',
   'reporting.reports':
-    '`handleListReports(w, _ *http.Request, _ api.ModuleContext)` — catálogo estático en código, ' +
-    'ignora petición y contexto (modules/reporting/api.go)',
+    '`handleListReports(w, _ *http.Request, _ api.ModuleContext)` — static catalog in code, ' +
+    'ignores request and context (modules/reporting/api.go)',
+  'providers.presets':
+    '`handleListProviderPresets(w, _ *http.Request, _ api.ModuleContext)` ignores request and ' +
+    'context and returns `modelprovider.Presets()`, a clone of the closed vendor table compiled ' +
+    'into the binary (modules/sessions/provider_record_api.go:126, ' +
+    'connectors/modelprovider/presets.go:88): the same rows for every tenant',
   'governance.emergingStandards':
-    '`handleEmergingStandards(w, _, _)` — mismo patrón, registro «design-toward» en código ' +
+    '`handleEmergingStandards(w, _, _)` — same pattern, «design-toward» registry in code ' +
     '(modules/governance/emerging.go)',
 }
 
 const CENTINELA = 'T-CENTINELA'
 
-/** Entradas de fábrica cuyo PRIMER parámetro no es el inquilino. */
+/** Factory entries whose FIRST parameter is not the tenant. */
 function entradasSinInquilinoDeclarado(src: string): string[] {
   const fuera: string[] = []
   for (const f of src.matchAll(/export const \w*Keys\s*=\s*\{/g)) {
@@ -290,36 +301,36 @@ function entradasSinInquilinoDeclarado(src: string): string[] {
   return fuera
 }
 
-// ⛔ EL FILTRO ERA POR NOMBRE, Y ESO DEJABA `lib/api/` FUERA POR CONSTRUCCIÓN.
+// ⛔ THE FILTER WAS BY NAME, AND THAT LEFT `lib/api/` OUT BY CONSTRUCTION.
 //
-// `ficheros(RAIZ)` YA recorre `web/src` entero — `RAIZ` es `src/`, no `src/features/` —, así que el
-// paseo SÍ llegaba a `lib/api/`. Lo que lo excluía era el `.endsWith('/api.ts')` de abajo: en ese
-// directorio NO HAY ningún fichero llamado `api.ts`. Las dos fábricas compartidas viven en
-// `lib/api/search.ts` (`searchKeys`) y `lib/api/query.ts` (`queryKeys`), y ninguna de las dos se
-// llamaba así, de modo que este trinquete nunca las miró.
+// The file walk below ALREADY covers all of `web/src` (its root is `src/`, not `src/features/`), so the
+// walk DID reach `lib/api/`. What excluded it was the `.endsWith('/api.ts')` below: in that
+// directory THERE IS NO file called `api.ts`. The two shared factories live in
+// `lib/api/search.ts` (`searchKeys`) and `lib/api/query.ts` (`queryKeys`), and neither was
+// called that, so this ratchet never looked at them.
 //
-// ⚠ Y por eso el arreglo NO era «añadir `lib/api/api.ts` al patrón»: ESE PATRÓN CASA CERO FICHEROS.
-// La batería seguiría verde y el hueco parecería cerrado — la clase «un gate ciego no falla:
-// CERTIFICA». Se filtra por lo que el fichero ES (exporta una fábrica `*Keys`), no por cómo se llama.
+// ⚠ And that is why the fix was NOT «add `lib/api/api.ts` to the pattern»: THAT PATTERN MATCHES ZERO FILES.
+// The battery would stay green and the gap would look closed — the class «a blind gate does not fail:
+// it CERTIFIES». It is filtered by what the file IS (it exports a `*Keys` factory), not by what it is called.
 function exportaFabricaDeClaves(p: string): boolean {
   if (!/\.ts$/.test(p)) return false
   return /export const \w*Keys\s*=\s*\{/.test(readFileSync(p, 'utf8'))
 }
 
-/** La etiqueta con la que se nombra una entrada: la feature, o el directorio compartido. */
+/** The label that names an entry: the feature, or the shared directory. */
 function etiquetaDe(p: string): string {
   const rel = p.slice(RAIZ.length + 1)
   const partes = rel.split('/')
   if (partes[0] === 'features') return partes[1]
-  // `lib/api/query.ts` -> `lib-api`: no es una feature y no debe fingir serlo.
+  // `lib/api/query.ts` -> `lib-api`: it is not a feature and must not pretend to be one.
   return partes.slice(0, -1).join('-')
 }
 
-describe('las fábricas de claves reservan el hueco del inquilino', () => {
-  it('toda entrada sin inquilino tiene una razón medida escrita', () => {
+describe('the key factories reserve the tenant slot', () => {
+  it('every entry without a tenant has a written, measured reason', () => {
     const sinRazon: string[] = []
     let vistas = 0
-    for (const f of ficheros(RAIZ).filter(exportaFabricaDeClaves)) {
+    for (const f of files(RAIZ).filter(exportaFabricaDeClaves)) {
       const feature = etiquetaDe(f)
       for (const entrada of entradasSinInquilinoDeclarado(
         readFileSync(f, 'utf8'),
@@ -331,13 +342,13 @@ describe('las fábricas de claves reservan el hueco del inquilino', () => {
         sinRazon.push(id)
       }
     }
-    // La cota, por lo mismo que arriba: una guarda que no demuestra que MIRÓ certifica.
+    // The bound, for the same reason as above: a guard that does not prove that it LOOKED certifies.
     expect(vistas).toBeGreaterThan(20)
     expect(sinRazon).toEqual([])
   })
 
-  it('la que declara el inquilino lo pone DE VERDAD en la clave', () => {
-    const tiran: string[] = []
+  it('the one that declares the tenant REALLY puts it in the key', () => {
+    const failing: string[] = []
     let comprobadas = 0
     for (const [ruta, mod] of Object.entries(FABRICAS)) {
       const feature = ruta.split('/')[1]
@@ -354,7 +365,7 @@ describe('las fábricas de claves reservan el hueco del inquilino', () => {
           )
             continue
           if (typeof f !== 'function') {
-            tiran.push(`${id}: no es función`)
+            failing.push(`${id}: is not a function`)
             continue
           }
           comprobadas++
@@ -362,14 +373,17 @@ describe('las fábricas de claves reservan el hueco del inquilino', () => {
           try {
             clave = (f as (...a: unknown[]) => unknown)(CENTINELA, 'a', 'b')
           } catch {
-            tiran.push(`${id}: lanzó`)
+            failing.push(`${id}: threw`)
             continue
           }
-          if (!JSON.stringify(clave)?.includes(CENTINELA)) tiran.push(id)
+          if (!JSON.stringify(clave)?.includes(CENTINELA)) failing.push(id)
         }
       }
     }
-    expect(comprobadas).toBeGreaterThan(300)
-    expect(tiran).toEqual([])
+    // The Community export withholds the edition folders and their key factories: it checked
+    // 119 on main 4b85d876 (2026-11-28), so its floor is below that. The floor guards against an
+    // empty sweep, not drift.
+    expect(comprobadas).toBeGreaterThan(floorFor(300, 90))
+    expect(failing).toEqual([])
   })
 })

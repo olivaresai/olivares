@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // The AT gate (`pnpm -C web at:gate` → e2e-visual/at-run.ts) scans AUTH_ROUTES ∪
 // PUBLIC_ROUTES. AUTH_ROUTES is derived from route-census.json; this file proves the
@@ -15,6 +16,7 @@ import {
   SESSION_VIEWER_ROUTE,
 } from '../../e2e-visual/routes'
 import { ANONYMOUS_VIEWS } from './anonymous-registry'
+import census from './route-census.json'
 
 const authRoutes = new Set<string>(AUTH_ROUTES)
 
@@ -38,10 +40,16 @@ function mountedAuthenticatedPaths(): string[] {
 describe('authenticated accessibility route coverage', () => {
   it('scans exactly the routes the authenticated shell mounts', () => {
     const mounted = mountedAuthenticatedPaths()
+    // An edition page this console does not hold (its folder withheld from the export) is
+    // still scanned at its address: the bookmark answers with the line that names its
+    // edition (app/pages/not-found.tsx, route-census.json edition_paths).
+    const answered = AUTH_ROUTES.filter(
+      (route) => mounted.includes(route) || !(route in census.edition_paths),
+    )
     const unscanned = mounted.filter((route) => !authRoutes.has(route))
-    const unmounted = AUTH_ROUTES.filter((route) => !mounted.includes(route))
+    const unmounted = answered.filter((route) => !mounted.includes(route))
     expect(
-      [...AUTH_ROUTES].sort(),
+      [...answered].sort(),
       'AUTH_ROUTES (the AT gate inventory) differs from the routes the authenticated shell mounts' +
         `\n  not scanned: ${unscanned.join(', ')}\n  not mounted: ${unmounted.join(', ')}`,
     ).toEqual(mounted)

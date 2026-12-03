@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -142,7 +142,7 @@ func TestTheCustodianReadmitsItsOwnOffboardedAccount(t *testing.T) {
 		user := e.onboard(e.tT, "custodied@consent.test", "viewer")
 		e.deprovision(e.tT, user)
 
-		again := map[string]any{"email": "custodied@consent.test", "role": "viewer", "mode": "password", "password": "another-pass-1"}
+		again := map[string]any{"email": "custodied@consent.test", "role": "viewer", "mode": "password", "password": consentReadmitPassword}
 		if r := e.do("POST", "/v1/onboard", e.admin, e.tT, again); r.code != http.StatusConflict || r.errorCode() != "retirement_pending" {
 			t.Errorf("re-admission before the retirement completed = %d %s, want 409 retirement_pending", r.code, r.raw)
 		}
@@ -164,7 +164,11 @@ func TestTheCustodianReadmitsItsOwnOffboardedAccount(t *testing.T) {
 		if rec, _ := e.record(user, e.tT); rec.RetirementState != model.RetirementLifted {
 			t.Errorf("the re-admitted account's record = %q, want lifted", rec.RetirementState)
 		}
-		sess := e.login("custodied@consent.test", consentMemberPassword)
+		if _, code := e.tryLogin("custodied@consent.test", consentMemberPassword); code != http.StatusUnauthorized {
+			t.Errorf("the password from before the removal signs in again: %d, want 401", code)
+		}
+		e.choseOwnPassword(user, "custodied@consent.test")
+		sess := e.login("custodied@consent.test", consentReadmitPassword)
 		if code := e.actsIn(sess, e.tT); code != http.StatusOK {
 			t.Errorf("the re-admitted account acting in its tenant = %d, want 200", code)
 		}

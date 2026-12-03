@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ReactNode } from 'react'
@@ -34,7 +34,7 @@ export function TableRegion({
     <div
       data-slot="table-region"
       className={cn(
-        'overflow-hidden rounded-lg border border-border',
+        'overflow-x-auto rounded-card bg-surface shadow-[var(--shadow-card)]',
         fill && 'flex min-h-[calc(100svh-8rem)] flex-col',
         className,
       )}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -36,6 +36,7 @@ import (
 	"unsafe"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 )
 
 const (
@@ -275,7 +276,7 @@ func runConnectDirSyncChild(t *testing.T, dir string, argv []string, extraEnv ..
 	out, code = buf.String(), cmd.ProcessState.ExitCode()
 	t.Logf("child -> %v\n%s", cmd.ProcessState, out)
 	if code == dirSyncChildUnsupported {
-		t.Skipf("the kernel refused a seccomp user-notification filter, so no directory fsync can be failed here: %s", out)
+		coreconfine.RequireConfined(t, fmt.Errorf("seccomp user-notification filter refused: %s", out))
 	}
 	m := injectedEIOLine.FindStringSubmatch(out)
 	if m == nil {

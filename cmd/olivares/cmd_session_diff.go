@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 // sessionBranchList is GET /runs/{ref}/diff: the paths a worktree session's branch
@@ -107,7 +107,7 @@ func (c *agentClientConfig) sessionDiff(cmd *cobra.Command, run map[string]any, 
 	for _, p := range only {
 		wanted[p] = true
 	}
-	budget := skills.MaxDiffTotalBytes
+	budget := skillset.MaxDiffTotalBytes
 	for _, f := range list.Files {
 		if len(only) > 0 && !wanted[f.Path] {
 			continue
@@ -123,7 +123,7 @@ func (c *agentClientConfig) sessionDiff(cmd *cobra.Command, run map[string]any, 
 		}
 		entry := sessionDiffEntry{Path: f.Path, Status: f.Status, Binary: file.Binary, Truncated: file.Truncated}
 		if !file.Binary {
-			entry.Diff, entry.DiffOmitted = skills.UnifiedTextDiff(f.Path, []byte(file.Original), []byte(file.Modified),
+			entry.Diff, entry.DiffOmitted = skillset.UnifiedTextDiff(f.Path, []byte(file.Original), []byte(file.Modified),
 				f.Status != "added", f.Status != "deleted", &budget)
 		}
 		out.Files = append(out.Files, entry)
@@ -169,4 +169,11 @@ func printSessionDiff(w io.Writer, d sessionDiffOutput) error {
 		r.Line(fmt.Sprintf("The branch changed more paths than the %d listed.", len(d.Files)))
 	}
 	return nil
+}
+
+func shortCommit(c string) string {
+	if len(c) > 12 {
+		return c[:12]
+	}
+	return c
 }

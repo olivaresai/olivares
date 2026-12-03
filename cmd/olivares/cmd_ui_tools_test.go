@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -614,7 +614,7 @@ func TestEndingASignInIsOneRequestEveryCallerWaitsFor(t *testing.T) {
 			go func() { results <- f.endOnEngine() }()
 			select {
 			case <-gate.arrived:
-			case <-time.After(5 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("the engine never saw the end of the sign-in")
 			}
 			go func() { results <- f.endOnEngine() }()
@@ -630,7 +630,7 @@ func TestEndingASignInIsOneRequestEveryCallerWaitsFor(t *testing.T) {
 					if ended == refuses {
 						t.Errorf("a caller was told ended=%v, the engine refusing is %v", ended, refuses)
 					}
-				case <-time.After(5 * time.Second):
+				case <-time.After(testHangBound):
 					t.Fatal("a caller never returned after the engine answered")
 				}
 			}
@@ -810,7 +810,7 @@ func TestSignInTextBesideTheLinkNamesNoOtherAddress(t *testing.T) {
 		"sentences end in a dot":   {toolSignIn{State: "needs_code", URL: uiClaudeLink, Message: "Not accepted. Paste it again. Try the newest one."}, false},
 		// A host name alone is a host: no path, port or query is needed to open it.
 		"host name alone":         {toolSignIn{State: "needs_code", URL: uiClaudeLink, Message: "Go to claude-login.example."}, true},
-		"host an invisible char":  {toolSignIn{State: "needs_code", URL: uiClaudeLink, Message: "Open claude-login​.example/x."}, true},
+		"host an invisible char":  {toolSignIn{State: "needs_code", URL: uiClaudeLink, Message: "Open claude-login\u200b.example/x."}, true},
 		"lookalike of the tool":   {toolSignIn{State: "needs_code", URL: uiClaudeLink, Message: "Open claude.com.evil.example/x now."}, true},
 		"the tool's own host":     {toolSignIn{State: "needs_code", URL: uiClaudeLink, Message: "Open https://claude.com/cai/oauth/authorize instead."}, false},
 		"another tool's host":     {toolSignIn{State: "needs_code", URL: uiClaudeLink, Message: "Open auth.openai.com/codex/device instead."}, true},

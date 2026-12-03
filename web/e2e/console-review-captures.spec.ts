@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,56 +12,43 @@
 //
 //   OLIVARES_BIN=<candidate> scripts/docs-captures.sh e2e/console-review-captures.spec.ts --grep @review
 //
-// Engines: the seeded Northwind estate (PLAYWRIGHT_BASE_URL, DEMO_TENANT); a fresh install with no AI
+// Engines: the seeded Larkspur estate (PLAYWRIGHT_BASE_URL, DEMO_TENANT); a fresh install with no AI
 // tool signed in (FRESH_BASE_URL); a fresh install whose demo tools are signed in and that has run
 // nothing (READY_BASE_URL); a fresh install whose only sessions ended their turn (IDLE_BASE_URL); an
 // engine still waiting for first-boot setup (SETUP_BASE_URL).
 // Output: web/playwright-report/review/<id>-<slug>[-<part>]-<width>-<theme>.png, and captures.txt
 // beside them: one line per picture with the sha256 of the executable the harness runs, which every
 // engine of the set runs.
+//
+// The 0.10 wave A screens (e2e/wave-a/, one file per issue, tag @wave-a-<issue>) run through the same
+// test, each at 1440x900 and 390x844, light and dark (sizes WXMN). Their command is written once, in
+// e2e/wave-a/index.ts. The screen types, the sizes and the helpers are in e2e/review-kit.ts.
 import { expect, test, type Page } from '@playwright/test'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { openWorkingFold } from './open-working-fold'
+import {
+  ENGINES,
+  REVIEW_CONTEXT,
+  SIZES,
+  heading,
+  openNavigation,
+  openPage,
+  openSession,
+  openStart,
+  type Engine,
+  type Screen,
+  type Size,
+} from './review-kit'
+import { WAVE_A } from './wave-a/index'
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
 const estateOrigin = process.env.PLAYWRIGHT_BASE_URL ?? ''
 const binarySha = process.env.DOCS_CAPTURE_BINARY_SHA256 ?? ''
-const ENGINES = {
-  estate: '',
-  fresh: process.env.FRESH_BASE_URL ?? '',
-  ready: process.env.READY_BASE_URL ?? '',
-  idle: process.env.IDLE_BASE_URL ?? '',
-  setup: process.env.SETUP_BASE_URL ?? '',
-}
-type Engine = keyof typeof ENGINES
 const EMAIL = 'demo@olivares.local'
 const PASSWORD = 'olivares-demo-estate'
 const OUT = resolve(
   process.env.REVIEW_CAPTURE_DIR ?? 'playwright-report/review',
 )
-
-const SIZES = {
-  L: { width: 1280, height: 800, theme: 'light' },
-  D: { width: 1280, height: 800, theme: 'dark' },
-  M: { width: 390, height: 844, theme: 'light' },
-} as const
-type Size = keyof typeof SIZES
-
-/** One review screen. `shot(part)` takes a picture; a screen with two states takes two parts. */
-type Ctx = {
-  page: Page
-  size: Size
-  go: (engine: Engine, path: string) => Promise<void>
-  shot: (part?: string) => Promise<void>
-}
-type Screen = {
-  id: string
-  sizes: string
-  slug: string
-  engines: Engine[]
-  run: (c: Ctx) => Promise<void>
-}
 
 /**
  * Language and theme before the first document of every origin. The estate's organization is pinned on
@@ -94,48 +81,6 @@ async function signIn(page: Page, base: string) {
   })
 }
 
-const heading = (page: Page, name: string | RegExp) =>
-  page.getByRole('heading', { name, level: 1 }).first()
-
-/** At 390 px the sidebar is a drawer behind "Open navigation". */
-async function openNavigation(c: Ctx) {
-  if (c.size === 'M') {
-    await c.page.getByRole('button', { name: 'Open navigation' }).click()
-    return c.page.locator('[data-slot="navigation-drawer"]')
-  }
-  return c.page.locator('[data-slot="sidebar"]')
-}
-
-/** The new-session start, with the estate's sessions listed beside it. */
-async function openStart(c: Ctx) {
-  await c.go('estate', '/sessions')
-  const start = c.page.getByTestId('work-start')
-  if (!(await start.isVisible())) {
-    await c.page
-      .locator('#work-pane-rail')
-      .getByRole('button', { name: 'New session' })
-      .click()
-  }
-  await start.waitFor({ timeout: 30_000 })
-  return start
-}
-
-async function openSession(c: Ctx, name: string) {
-  await c.go('estate', '/sessions')
-  await openWorkingFold(c.page)
-  const row = c.page.getByTestId('rail-row').filter({ hasText: name }).first()
-  const address = await row.getAttribute('data-address', { timeout: 30_000 })
-  expect(address, `the rail row of "${name}" carries its address`).toBeTruthy()
-  await c.go('estate', `/sessions?session=${address}`)
-  await c.page.getByTestId('session-narrative').waitFor({ timeout: 30_000 })
-  return address
-}
-
-async function openPage(c: Ctx, path: string, name: string | RegExp) {
-  await c.go('estate', path)
-  await heading(c.page, name).waitFor({ timeout: 30_000 })
-}
-
 const SCREENS: Screen[] = [
   {
     id: 'C01',
@@ -144,7 +89,10 @@ const SCREENS: Screen[] = [
     engines: ['fresh'],
     run: async (c) => {
       await c.go('fresh', '/')
-      await c.page.locator('#work-start-tools').waitFor({ timeout: 30_000 })
+      await c.page
+        .getByTestId('work-start')
+        .getByTestId('tool-claude')
+        .waitFor({ timeout: 30_000 })
       await c.shot()
     },
   },
@@ -234,15 +182,8 @@ const SCREENS: Screen[] = [
     run: async (c) => {
       await c.go('estate', '/sessions')
       const nav = await openNavigation(c)
-      const more = nav.getByRole('button', { name: 'More', exact: true })
-      // A click before the shell finishes drawing can be lost; click until the section is open.
-      await expect(async () => {
-        if ((await more.getAttribute('aria-expanded')) !== 'true')
-          await more.click()
-        await expect(more).toHaveAttribute('aria-expanded', 'true', {
-          timeout: 2_000,
-        })
-      }).toPass({ timeout: 30_000 })
+      // Every place is listed, the administrative ones too: there is no More to open.
+      await expect(nav.locator('a[data-place="operations"]')).toBeVisible()
       await c.shot()
     },
   },
@@ -382,7 +323,7 @@ const SCREENS: Screen[] = [
     slug: 'identity',
     engines: ['estate'],
     run: async (c) => {
-      await openPage(c, '/identity', 'Identity')
+      await openPage(c, '/identity', 'People')
       await c.shot()
     },
   },
@@ -497,16 +438,18 @@ test.describe('console review captures', () => {
   // Up to two engines, a sign-in each and two states per case on a loaded host.
   test.setTimeout(180_000)
 
-  for (const screen of SCREENS) {
+  for (const screen of [...SCREENS, ...WAVE_A]) {
     for (const size of screen.sizes.split('') as Size[]) {
       const f = SIZES[size]
       test.describe(() => {
         test.use({
           viewport: { width: f.width, height: f.height },
           deviceScaleFactor: 2,
+          // The host's zone and language are not the picture's: Settings writes the zone it reads.
+          ...REVIEW_CONTEXT,
         })
 
-        test(`@review ${screen.id} ${screen.slug} — ${f.width}-${f.theme}`, async ({
+        test(`${screen.tag ?? '@review'} ${screen.id} ${screen.slug} — ${f.width}-${f.theme}`, async ({
           page,
         }) => {
           test.skip(
@@ -544,7 +487,7 @@ test.describe('console review captures', () => {
                   /* a live stream keeps the network busy; the waits above decided the screen */
                 })
             },
-            shot: async (part) => {
+            shot: async (part, target) => {
               await page.mouse.move(0, 0)
               const name = [
                 screen.id,
@@ -555,7 +498,9 @@ test.describe('console review captures', () => {
                 .filter(Boolean)
                 .join('-')
               mkdirSync(OUT, { recursive: true })
-              await page.screenshot({ path: `${OUT}/${name}.png` })
+              const path = `${OUT}/${name}.png`
+              if (target) await target.screenshot({ path })
+              else await page.screenshot({ path })
               appendFileSync(
                 `${OUT}/captures.txt`,
                 `${name}.png ${binarySha}\n`,

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { act, renderHook, waitFor } from '@testing-library/react'
@@ -11,7 +11,7 @@ import {
   type AttachFrame,
   type AttachLag,
   type AttachNotice,
-} from './types'
+} from '@/lib/api/sessions/types'
 
 /** One-shot ReadableStream of UTF-8 bytes from string chunks. */
 function streamFrom(...chunks: string[]): ReadableStream<Uint8Array> {
@@ -376,6 +376,236 @@ describe('useRunAttach', () => {
     expect(urls[0]).toContain('from=0')
     expect(urls[1]).toContain('from=3')
     expect(seen).toEqual(['line-1', 'line-2'])
+  })
+
+  /** A stream that stays open: the test sends on it as the engine would. */
+  const openStreams = () => {
+    const bodies: ReadableStreamDefaultController<Uint8Array>[] = []
+    const aborted: boolean[] = []
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      const n = aborted.push(false) - 1
+      init?.signal?.addEventListener('abort', () => {
+        aborted[n] = true
+      })
+      return Promise.resolve({
+        ok: true,
+        body: new ReadableStream<Uint8Array>({
+          start: (controller) => void bodies.push(controller),
+        }),
+      } as Response)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const send = (...events: string[]) =>
+      act(async () =>
+        bodies.at(-1)!.enqueue(new TextEncoder().encode(events.join(''))),
+      )
+    return { fetchMock, aborted, send, close: () => bodies.at(-1)!.close() }
+  }
+  const out = (seq: number) =>
+    sse('output', { seq, stream: 'stdout', line: `line-${seq}` })
+
+  // Every turn aborted the stream and opened another: «Connecting…», and the frames in bursts.
+  it('keeps one stream open, and what it previews, while the run goes between its states', async () => {
+    const { fetchMock, aborted, send } = openStreams()
+    const seen: string[] = []
+    const deltas: (AttachFrame | null)[] = []
+    const statuses: string[] = []
+    const onFrame = (f: AttachFrame) => seen.push(f.line)
+    const onDelta = (f: AttachFrame | null) => deltas.push(f)
+    const { rerender } = renderHook(
+      ({ state }: { state: string }) => {
+        const result = useRunAttach({
+          runRef: 'run-x',
+          sessionKey: 'stream-json:t0',
+          state,
+          onFrame,
+          onDelta,
+        })
+        statuses.push(result.status)
+        return result
+      },
+      { initialProps: { state: 'pending' } },
+    )
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(statuses.at(-1)).toBe('open'))
+    await send(out(1), sse('delta', { stream: 'stdout', line: 'partial' }))
+    const opened = statuses.length
+    const previewed = deltas.length
+    for (const state of [
+      'running',
+      'waiting_approval',
+      'running',
+      'idle',
+      'running',
+    ])
+      rerender({ state })
+    await send(out(2))
+    expect(seen).toEqual(['line-1', 'line-2'])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(aborted).toEqual([false])
+    expect(new Set(statuses.slice(opened))).toEqual(new Set(['open']))
+    // The preview went only with the frame that ended it.
+    expect(deltas.slice(previewed)).toEqual([null])
+  })
+
+  it('coalesces rapid delta frames to one animation frame and keeps only the latest preview', async () => {
+    const rafQueue: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      rafQueue[id - 1] = () => {}
+    })
+    const { fetchMock, send } = openStreams()
+    const delivered: Array<string | null> = []
+    renderHook(() =>
+      useRunAttach({
+        runRef: 'run-x',
+        onFrame: () => {},
+        onDelta: (f) => delivered.push(f ? f.line : null),
+      }),
+    )
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    delivered.length = 0
+    // Send 10 deltas in a single frame: leading frame delivers immediately, remaining 9
+    // coalesce into one pending preview flushed on the next animation frame.
+    const burst = Array.from({ length: 10 }, (_, i) =>
+      sse('delta', { stream: 'stdout', line: `chunk-${i + 1}` }),
+    )
+    await send(...burst)
+    expect(delivered).toEqual(['chunk-1'])
+    act(() => {
+      rafQueue.shift()?.(16)
+    })
+    expect(delivered).toEqual(['chunk-1', 'chunk-10'])
+    // An output frame cancels any queued delta so no stale preview arrives after it.
+    await send(sse('delta', { stream: 'stdout', line: 'stale-preview' }))
+    await send(out(1))
+    act(() => {
+      while (rafQueue.length) rafQueue.shift()?.(32)
+    })
+    expect(delivered.at(-1)).toBeNull()
+    expect(delivered).not.toContain('stale-preview')
+  })
+
+  it('opens again when the process ended and another runs, once', async () => {
+    const { fetchMock, send, close } = openStreams()
+    const { result, rerender } = renderHook(
+      ({ state, started }: { state: string; started: string }) =>
+        useRunAttach({
+          runRef: 'run-x',
+          sessionKey: started,
+          state,
+          onFrame: () => {},
+        }),
+      { initialProps: { state: 'idle', started: 't0' } },
+    )
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await send(sse('end', { type: 'end' }))
+    close()
+    await waitFor(() => expect(result.current.ended).toBe(true))
+    rerender({ state: 'stopped', started: 't0' })
+    await act(async () => {})
+    // It ended: nothing more to read.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.ended).toBe(true)
+    rerender({ state: 'running', started: 't1' })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens again at a change of state when nothing was bridged here before', async () => {
+    const { fetchMock, send, close } = openStreams()
+    const { result, rerender } = renderHook(
+      ({ state }: { state: string }) =>
+        useRunAttach({
+          runRef: 'run-x',
+          sessionKey: 'k',
+          state,
+          onFrame: () => {},
+        }),
+      { initialProps: { state: 'pending' } },
+    )
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await send(
+      sse('notice', { type: 'notice', io_unavailable: 'not_live_on_node' }),
+    )
+    close()
+    await waitFor(() =>
+      expect(result.current.ioUnavailable).toBe('not_live_on_node'),
+    )
+    rerender({ state: 'running' })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.ioUnavailable).toBeNull())
+  })
+
+  it('gives the frames that arrive together in one call, in order, before any other event', async () => {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        body: streamFrom(
+          Array.from({ length: 500 }, (_, i) => out(i + 1)).join(''),
+          out(501) + out(502) + sse('page', { earlier: true }),
+          out(503) + sse('delta', { stream: 'stdout', line: 'p' }),
+          sse('end', { type: 'end' }),
+        ),
+      } as Response),
+    )
+    let given = 0
+    const { result } = renderHook(() =>
+      useRunAttach({
+        runRef: 'run-x',
+        onFrame: () => calls.push('single'),
+        onFrames: (frames) => {
+          given += frames.length
+          calls.push(`${frames[0]!.seq}-${frames.at(-1)!.seq}`)
+        },
+        onPage: () => calls.push('page'),
+        onDelta: (f) => void (f && calls.push('delta')),
+      }),
+    )
+    await waitFor(() => expect(result.current.ended).toBe(true))
+    expect(given).toBe(503)
+    expect(calls).not.toContain('single')
+    expect(calls[0]).toBe('1-500')
+    expect(calls.length).toBeLessThanOrEqual(6)
+    expect(calls.indexOf('page')).toBeGreaterThan(
+      calls.findIndex((c) => c.endsWith('-502')),
+    )
+    expect(calls.indexOf('delta')).toBeGreaterThan(
+      calls.findIndex((c) => c.endsWith('-503')),
+    )
+  })
+
+  it('reads again a burst that was never given when the attempt was replaced', async () => {
+    const { fetchMock, send } = openStreams()
+    const given: number[] = []
+    const { rerender } = renderHook(
+      ({ key }: { key: string }) =>
+        useRunAttach({
+          runRef: 'run-x',
+          sessionKey: key,
+          onFrame: () => {},
+          onFrames: (frames) => given.push(...frames.map((f) => f.seq)),
+        }),
+      { initialProps: { key: 'a' } },
+    )
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await send(out(1))
+    // Within a frame of the screen after a delivery, the next ones wait for one another.
+    await send(out(2))
+    rerender({ key: 'b' })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    const from = Number(
+      new URL(String(fetchMock.mock.calls[1]![0]), 'http://f').searchParams.get(
+        'from',
+      ),
+    )
+    expect(from).toBe(given.length + 1)
   })
 
   it('keeps the replay cursor across explicit retry after a typed notice', async () => {

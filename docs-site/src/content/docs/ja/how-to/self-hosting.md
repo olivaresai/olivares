@@ -3,23 +3,23 @@ title: Olivares AI をセルフホストする
 description: >-
   単一バイナリ、Docker Compose、または Kubernetes で Olivares AI を自分で運用する。
   デフォルト認証情報なし、ワンタイムのセットアップトークン、TLS をデフォルトで有効化、
-  必須のテレメトリなし、デフォルトではコントロールプレーンからのエグレスなし、という
+  必須のテレメトリなし、デフォルトでは Olivares AI への外向き通信なし、という
   セキュアな設定を備える。境界を越えるのは、設定したモデル API への呼び出しや、接続した
   SIEM／Webhook 出力など、あなたがそのように設定したものだけである。
 ---
 
-> デプロイ用パッケージは Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Enterprise が必要です。
+> デプロイ用パッケージは Olivares AI Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Olivares AI Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Olivares AI Enterprise が必要です。
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-次のリリースは <!-- release -->`0.9`<!-- /release --> で、GitHub ではまだ公開されていません。以下のコマンドは予定されている成果物を示します。公開まではソースからビルドし、公開後も使用前に各成果物を検証してください。観測した公開状況は <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release --> に記録されています。
+Olivares AI <!-- release -->`1.0.0`<!-- /release --> の公開成果物は cosign / Sigstore で署名されており、SBOM および SLSA 来歴証明が付属します。実行前に必ず各成果物を検証してください。
 
 Olivares AI は **セルフホスト・ファースト** です。製品全体が Web UI を埋め込んだ
 1 つの静的バイナリであるため、最も単純なデプロイは単一ファイルで済みます。マルチノードや
 本番向けには Compose や Kubernetes の経路も用意されています。どの経路も同じセキュアな
 デフォルト設定 — デフォルト認証情報なし、ワンタイムのセットアップトークン、TLS をデフォルトで
-有効化 — を共有します。必須のテレメトリはなく、デフォルトではコントロールプレーンからのエグレス
+有効化 — を共有します。必須のテレメトリはなく、デフォルトでは Olivares AI への外向き通信
 もありません。あなたの境界を越えるのは、**あなた**がそのように設定したものだけです。具体的には、
 あなたのモデル API への呼び出し、接続した SIEM／Webhook 出力、用意した場合の外部埋め込み
 プロバイダーです。
@@ -35,7 +35,7 @@ Olivares AI は **セルフホスト・ファースト** です。製品全体�
 ネットワーク非接続のサイトについては
 [エアギャップ環境でインストールする](/how-to/air-gap-install/) を参照してください。
 
-**NATS イベント配信:** Core NATS ブリッジと NATS JetStream には Business Identity & Scale が必要です。Community はプロセス内でイベントを配信します。
+**NATS イベント配信:** Core NATS ブリッジと NATS JetStream には Olivares AI Business Identity & Scale が必要です。Olivares AI Community はプロセス内でイベントを配信します。
 
 ## セキュアなデフォルト設定 (すべての経路)
 
@@ -44,7 +44,7 @@ Olivares AI は **セルフホスト・ファースト** です。製品全体�
 | **認証情報** | なし。初回起動時に **ワンタイムかつ単一利用のセットアップトークン** (`olst_…`) を表示する。これを使って最初の管理者を作成する。 |
 | **TLS** | デフォルトで有効。`--insecure` (平文) は localhost での開発専用。 |
 | **バインド** | デフォルトで**すべてのインターフェース**（`:8443`、`:8444`）。これはサーバーです。このホストだけに制限するには `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` を渡します。 |
-| **ライセンス** | オープン（AGPL）バイナリでは、ライセンスは **オフライン** で検証され（Ed25519）、証明（attestation）にのみ用いられる。オープン製品をゲートしたり劣化させたりすることは決してなく、この点は変わらない。Business は、Regulated Operations、AI Runtime Security、Compliance Packs、Identity & Scale を 1 つのサブスクリプションに含みます。お客様は各ファミリーを有効または無効にできます。Business と Enterprise はバイナリとして提供され、有料版のソースコードは非公開のままです。 |
+| **ライセンス** | オープン（AGPL）バイナリでは、ライセンスは **オフライン** で検証され（Ed25519）、証明（attestation）にのみ用いられる。オープン製品をゲートしたり劣化させたりすることは決してなく、この点は変わらない。Olivares AI Business は、Regulated Operations、AI Runtime Security、Compliance Packs、Identity & Scale を 1 つのサブスクリプションに含みます。お客様は各ファミリーを有効または無効にできます。Olivares AI Engineer と Olivares AI Business は同じライセンス付きバイナリを使用します。残りの商用コードは非公開です。 |
 | **テレメトリ送信** | オフ。エンジンは起動時に必須の外向き通信を一切行わない。 |
 
 ## 選択肢 1 — 単一バイナリ
@@ -70,8 +70,8 @@ makes that administrator its owner:
   Console:  https://127.0.0.1:8443
   Token:    olst_…
 
-The console serves HTTPS with a self-signed certificate on first boot — your
-browser will warn once; that is expected.
+The console serves HTTPS with this server's own certificate on first boot. Trust
+it once from /trust in your browser instead of clicking through the warning.
 
 Passkeys will not work at that address:
 a browser will not run a passkey ceremony at an IP address. Reach the
@@ -93,23 +93,36 @@ Organization"). The reply carries the new organization's tenant_id.
 ```bash
 curl --cacert /var/lib/olivares/tls.crt -fsS -X POST https://localhost:8443/v1/setup \
   -H 'Content-Type: application/json' \
-  -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+  -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 
 curl --cacert /var/lib/olivares/tls.crt -fsS -X POST https://localhost:8443/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"<strong-password>"}'
+  -d '{"email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 ```
 
 データディレクトリには SQLite データベース、監査署名鍵、TLS マテリアルが格納されます。
 バックアップを取り、保護してください。
+
+### 会社の証明書を使う
+
+ブラウザーがサーバーを信頼するのは、`https://<名前>:8443/trust` からサーバー独自の認証局をインストールした後か、サーバーが会社の証明書を提供しているときです。会社の証明書を提供するには:
+
+1. **設定 › サーバーのアドレス** でサーバーのアドレスを保存します。証明書にはそのアドレスが必要です。
+2. **証明書** で、証明書チェーン (まずサーバーの証明書、次に中間証明書、PEM) を貼り付けるかファイルを選択し、その秘密鍵 (PEM、パスフレーズなし) のファイルを選択します。このページは鍵を表示しません。ファイル名、サイズ、鍵のアルゴリズム (例:「RSA 鍵、2048 ビット」) だけを示します。チェーンと鍵を一緒に含むファイルはチェーンの欄に入れると、ページが鍵を取り出します。
+3. **アップロードして使用** を選択します。動作中のサーバーがすぐに証明書を提供します。再起動はしません。
+
+ターミナルでは `olivares certificate upload --cert chain.pem --key server-key.pem` で同じことができ、`olivares certificate show` で使用中の証明書を確認できます。
+
+変更には管理操作の追加確認 (totp またはパスキー) が必要で、監査台帳に記録されます。サーバーは、証明書と対応しない鍵、RSA 2048 や ECDSA P-256 より弱い鍵、期限切れの証明書やサーバーのアドレスを含まない証明書、認証局に届かないチェーンを拒否します。拒否されたアップロードは何も変更しません。`.pfx` または `.p12` ファイルは先に PEM に変換してください: `openssl pkcs12 -in company.pfx -nokeys -out chain.pem` と `openssl pkcs12 -in company.pfx -nocerts -nodes -out server-key.pem`。
+
+サーバーは鍵を自身の TLS 鍵と同じ場所、データディレクトリの `tls.key` に書き込みます。読み取れるのはサーバーのアカウントだけです。鍵を返すルートはありません。会社の証明書を使っている間、サーバーは自身のペアを `tls.crt.local` と `tls.key.local` として保持します。**サーバー独自の認証局を使用** (または `olivares certificate revert --yes`) でそのペアに戻せます。アップロードで置き換えた証明書や、元に戻すときに外した証明書は、`tls.crt.operator-<UTC>` と `tls.key.operator-<UTC>` として残ります。サーバーはそのうち新しい 3 組を残し、古いものを削除します。不要になったら手動で削除してください。
 
 ### カスタムデータディレクトリ (`layout: custom`)
 
 既定のネイティブレイアウトは `/var/lib/olivares` です。署名済みサービスアダプタ
 （`install.sh --data-dir`、`scripts/install-service.sh`）は **形状** により
 **カスタム** データディレクトリを認めます。許可リストではありません。所有
-マニフェストは `"layout": "custom"` を記録します（`CHANGELOG.md` `[26.9.0]`
-Added、`INSTALL.md`）。
+マニフェストは `"layout": "custom"` を記録します（`INSTALL.md`）。
 
 SDD 04 §6: 設定可能な各フィールドは owner、schema、accepted sources、validator を
 宣言します。ここでの専用ディレクトリの owner はアダプタ、親の owner はオペレータです。
@@ -149,6 +162,8 @@ SDD 04 §6: 設定可能な各フィールドは owner、schema、accepted sourc
 リポジトリには Compose スタックが同梱されています:
 
 ```bash
+grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+  printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
 docker compose -f deploy/compose/docker-compose.yml up -d
 
 # Read the one-time first-boot setup token from the logs:
@@ -156,6 +171,8 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
+
+`printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前で、パッケージが表示するものと同じです。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
 
 マルチテナントの Postgres バックエンドを使う場合は、パスワードを設定して Postgres
 オーバーライドを重ねます:
@@ -166,17 +183,18 @@ docker compose -f deploy/compose/docker-compose.yml \
                -f deploy/compose/docker-compose.postgres.yml up -d
 ```
 
-:::note[コンテナのデフォルトはコンテナ内でバインドする]
-コンテナのデフォルトコマンドは *コンテナ内で* `0.0.0.0` にバインドするため、自分の
-ingress を前面に立てることができます。Compose スタックはホストのポートを
-`127.0.0.1` にマッピングします。素の `docker run` レシピはありません — データ
-ボリューム、ポート、初回起動フローが正しく結線されるよう、Compose (または Helm
-チャート) を使ってください。
+:::note[ポートが待ち受けるホストのインターフェース]
+コンテナのデフォルトコマンドは *コンテナ内で* `0.0.0.0` にバインドします。誰が
+到達できるかはホスト側のポートマッピングで決まります。Compose スタックは既定で
+ポート 8443 と 8444 をホストのすべてのインターフェースに公開します。ホスト自身に
+限定するには `deploy/compose/.env` に `OLIVARES_BIND=127.0.0.1` を設定してください。
+Compose を使わずにコンテナを 1 つ動かす場合は、[Docker でデプロイする](/how-to/docker-deployment/)
+の堅牢化した `docker run` の手順に従ってください。
 :::
 
 ## 選択肢 3 — Kubernetes (Helm)
 
-デプロイ用パッケージは Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Enterprise が必要です。
+デプロイ用パッケージは Olivares AI Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Olivares AI Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Olivares AI Enterprise が必要です。
 
 ```bash
 # Set these inputs from the authenticated Business channel after verification.
@@ -193,7 +211,7 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 | **分散** | マルチホスト、スケール、マルチテナント | Postgres + RLS | インプロセス + **NATS ブリッジ** (`OLIVARES_BUS_CONFIG`。ノード間配信は正直なところ最大 1 回 (at-most-once)) |
 | **エアギャップ** | egress が許可されない | SQLite または Postgres | インプロセス (境界内であれば NATS ブリッジは任意) |
 
-**data-plane (コレクター) は常に自分のインフラ上で動作します** — control plane だけが
+**data-plane (コレクター) は常に自分のインフラ上で動作します** — サーバーだけが
 ホスト先を選べる対象です。トレードオフについては
 [アーキテクチャ概要](/explanation/architecture/overview/) が説明しています。
 

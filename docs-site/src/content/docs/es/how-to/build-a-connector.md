@@ -3,11 +3,11 @@ title: Construir y publicar un connector
 description: >-
   Genera el esqueleto, implementa, prueba, firma y distribuye un connector de
   terceros con el SDK de conectores público Apache-2.0 — y cabléalo en un
-  control plane con admisión firmada deny-closed.
+  servidor con admisión firmada deny-closed.
 ---
 
 Esta guía te lleva desde cero hasta un **connector de terceros firmado** que un
-operador puede cablear en el control plane. El SDK de conectores es Apache-2.0 y no
+operador puede cablear en el servidor. El SDK de conectores es Apache-2.0 y no
 importa nada del motor AGPL, así que tu connector es **tu** código bajo **tu**
 licencia, construido en **tu** repositorio.
 
@@ -34,9 +34,9 @@ Porcelain recomendado:
 
 ```sh
 # from the repository checkout root
-go run ./cmd/olivares connector init acme.widget-audit \
+go run ./cmd/olivares connector init larkspur.widget-audit \
   --dir ~/olivares-connector-widget \
-  --module github.com/acme/olivares-connector-widget \
+  --module github.com/larkspur/olivares-connector-widget \
   --template access-edge-source \
   --plugin \
   --sdk-path "$PWD/sdk"
@@ -64,8 +64,8 @@ apunta al `sdk/` de ese checkout):
 # from the repository checkout root
 go run ./sdk/scaffold/cmd/olivares-connector-new \
   -dir ~/olivares-connector-widget \
-  -name acme.widget-audit \
-  -module github.com/acme/olivares-connector-widget \
+  -name larkspur.widget-audit \
+  -module github.com/larkspur/olivares-connector-widget \
   -kind source -plugin \
   -sdk-path "$PWD/sdk"
 ```
@@ -106,12 +106,12 @@ go test ./...
 ## 3. Empaquetar y firmar
 
 Compila el binario del plugin, fija su digest y adjunta una atestación de cadena de
-suministro como un **Sigstore bundle**. El control plane verifica la procedencia SLSA
+suministro como un **Sigstore bundle**. El servidor verifica la procedencia SLSA
 o las atestaciones SBOM (predicados SPDX / CycloneDX) — firma con tu propia clave
 (mostrado aquí) o de forma keyless con tu identidad de CI:
 
 ```sh
-go build -trimpath -o widget-audit ./cmd/acme-widget-audit
+go build -trimpath -o widget-audit ./cmd/larkspur-widget-audit
 sha256sum widget-audit
 
 # keyed (the dev loop: trust your own public key)
@@ -139,7 +139,7 @@ confianza** en la configuración de fuentes (`OLIVARES_SOURCES_CONFIG`):
 ```json
 {
   "connector_trust": {
-    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…acme's cosign.pub…\n-----END PUBLIC KEY-----\n"],
+    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…larkspur's cosign.pub…\n-----END PUBLIC KEY-----\n"],
     "allowed_predicates": ["https://slsa.dev/provenance/v1"]
   },
   "sources": [
@@ -185,7 +185,7 @@ Dos registros complementarios:
   procedencia/SBOM verificado contra tu digest publicado
   (`POST /entries/{id}/admit`); con `require_signed` activado, la aprobación es
   deny-closed según ese veredicto. Consulta
-  [módulo XIV](/es/reference/modules/xiv-catalog/).
+  módulo XIV (Olivares AI Business).
 - **El índice de connectors verificados** — envía tu connector para su listado en
   [Connectors verificados](/es/reference/verified-connectors/): los mantenedores
   reverifican tu release (frontera, firma, procedencia, revisión de minimal-data) y la

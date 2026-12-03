@@ -17,7 +17,7 @@
   "openOwner": "打开{{resource}}",
   "sharedScope": "文件夹、连接器、MCP 服务器和策略属于组织资源；不推断工作区绑定。",
   "more": "正在显示 {{count}} 项。还有更多。",
-  "unavailable": "无法加载此类资源。请刷新重试。",
+  "unavailable": "无法加载此类资源。",
   "off": "此模块已关闭。",
   "startSession": "启动会话",
   "workflows": "打开自动化",
@@ -37,7 +37,7 @@
   "none": "没有可见的关系。",
   "peerRule": "同模板规则",
   "peerExplicit": "显式对等会话",
-  "peerHelp": "打开会话的对等控制以更改消息权限。此类更改不会发送消息。",
+  "peerHelp": "打开会话的对等方设置以更改消息传递。更改这些设置不会发送消息。",
   "folderRelation": "{{session}} 在 {{folder}} 中运行",
   "workspaceRelation": "{{resource}} 属于 {{workspace}}",
   "readAt": "读取时间 {{time}}",
@@ -54,5 +54,18 @@
   },
   "nextPage": "下一页",
   "firstPage": "第一页",
-  "noDependencies": "没有可见的依赖关系。"
+  "noDependencies": "没有可见的依赖关系。",
+  "groups": {
+    "workspace": "工作区",
+    "folder": "文件夹",
+    "session": "会话",
+    "work": "工作项",
+    "connector": "连接器",
+    "mcp": "MCP 服务器",
+    "policy": "策略"
+  },
+  "noResources": {
+    "title": "尚未配置资源",
+    "description": "配置完成后，工作区、文件夹、会话、连接器、MCP 服务器和策略会显示在这里。"
+  }
 }

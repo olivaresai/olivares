@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -48,11 +48,13 @@ const (
 // (five_hour, seven_day, seven_day:<model>) that an account's usage carries; this response
 // keeps its published shape, so it stays out of it.
 type ProviderLimit struct {
-	Window   string     `json:"-"`
-	Label    string     `json:"label"`
-	Percent  float64    `json:"percent"`
-	ResetsAt *time.Time `json:"resets_at,omitempty"`
-	Severity string     `json:"severity,omitempty"`
+	Window         string     `json:"-"`
+	Pace           string     `json:"pace,omitempty"`
+	ElapsedPercent float64    `json:"elapsed_percent,omitempty"`
+	Label          string     `json:"label"`
+	Percent        float64    `json:"percent"`
+	ResetsAt       *time.Time `json:"resets_at,omitempty"`
+	Severity       string     `json:"severity,omitempty"`
 }
 
 // ProviderModel is one model the tool offers this login.
@@ -84,6 +86,10 @@ type ProviderSnapshot struct {
 	Source      string                  `json:"source"`
 	Stale       bool                    `json:"stale,omitempty"`
 	Error       string                  `json:"error,omitempty"`
+
+	// checking: the tool's status command did not answer in time, so the sign-in state is
+	// unknown (a note says so); the next read probes again. Never sent to a client.
+	checking bool
 }
 
 // providerInstance says where and how one instance is probed. err is why its
@@ -101,6 +107,7 @@ type providerEntry struct {
 	done      chan struct{}
 	snap      ProviderSnapshot
 	have      bool
+	lastErr   error
 	attempted time.Time
 }
 
@@ -321,14 +328,22 @@ func (m *Module) refreshProvider(in providerInstance, e *providerEntry) {
 	snap, err := m.probeProvider(ctx, in)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	e.lastErr = err
 	switch {
+	case err == nil && snap.checking && e.have:
+		e.snap.Stale = true // the last answer stands until the tool answers again
 	case err == nil:
-		e.snap, e.have = snap, true
+		e.snap, e.have = snap, !snap.checking
 	case e.have:
 		e.snap.Stale, e.snap.Error = true, signInReason(err.Error(), "")
 	default:
 		snap.State, snap.Error = stateError, signInReason(err.Error(), "")
 		e.snap = snap
+	}
+	if snap.checking || isTransientProbeErr(err) {
+		// A probe that did not answer in time is unknown, never a failure kept for the
+		// refresh window: the next read probes again.
+		e.attempted = time.Time{}
 	}
 	close(e.done)
 	e.done = nil
@@ -365,16 +380,8 @@ func (m *Module) LimitResetsAt(ctx context.Context, tenant model.TenantID, insta
 // the next read. Only Claude Code and Codex report plan windows; any other tool, an
 // account not signed in, and an answer the tool did not give return nil: unknown.
 func (m *Module) AccountUsage(ctx context.Context, tenant model.TenantID, driver, accountRef string, wait bool) []sessions.AccountUsage {
-	if driver != "claude" && driver != "codex" {
-		return nil
-	}
-	env, configDir, err := m.toolEnv(ctx, tenant, driver, accountRef)
-	if err != nil {
-		return nil
-	}
-	snap, _ := m.providerSnapshotRead(ctx, providerInstance{id: accountRef, driver: driver, configDir: configDir, env: env}, !wait)
-	// A refresh that failed keeps the last answer with its error: that is no report, so unknown.
-	if snap.State != stateReady || snap.Error != "" {
+	snap, ok := m.accountSnapshot(ctx, tenant, driver, accountRef, wait)
+	if !ok {
 		return nil
 	}
 	out := make([]sessions.AccountUsage, 0, len(snap.Limits))
@@ -385,4 +392,34 @@ func (m *Module) AccountUsage(ctx context.Context, tenant model.TenantID, driver
 		out = append(out, sessions.AccountUsage{Window: "credits", Label: "Credits", Credit: snap.Credits, ObservedAt: snap.CheckedAt})
 	}
 	return out
+}
+
+// AccountPlan is the plan (the tool's raw value: max, promax) its tool last reported for one
+// provider account's own home, from the same probe and cache as AccountUsage. Empty is unknown.
+func (m *Module) AccountPlan(ctx context.Context, tenant model.TenantID, driver, accountRef string, wait bool) string {
+	snap, ok := m.accountSnapshot(ctx, tenant, driver, accountRef, wait)
+	if !ok {
+		return ""
+	}
+	return snap.Plan
+}
+
+// accountSnapshot is the last good snapshot of one account's home, for the tools that
+// report or cache plan window telemetry (Claude Code, Codex, Antigravity, Grok, and Cursor).
+// A refresh that failed keeps the last answer with its error: that is no report, so unknown.
+func (m *Module) accountSnapshot(ctx context.Context, tenant model.TenantID, driver, accountRef string, wait bool) (ProviderSnapshot, bool) {
+	switch driver {
+	case "claude", "codex", "antigravity", "grok", "cursor":
+	default:
+		return ProviderSnapshot{}, false
+	}
+	env, configDir, err := m.toolEnv(ctx, tenant, driver, accountRef)
+	if err != nil {
+		return ProviderSnapshot{}, false
+	}
+	if driver == "antigravity" || driver == "grok" {
+		return m.nonSpawningAccountQuotaSnapshot(driver, configDir, accountRef)
+	}
+	snap, _ := m.providerSnapshotRead(ctx, providerInstance{id: accountRef, driver: driver, configDir: configDir, env: env}, !wait)
+	return snap, snap.State == stateReady && snap.Error == ""
 }

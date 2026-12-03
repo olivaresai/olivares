@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -102,7 +102,7 @@ fi
 if [ -f "design/PRESENTATION-OVERHAUL-PLAN.md" ]; then
 	KMS_HUB_ONLY+=("design/PRESENTATION-OVERHAUL-PLAN.md")
 else
-	echo "check-kms-backends: design/PRESENTATION-OVERHAUL-PLAN.md is hub-only and absent here — not checked" >&2
+	echo "check-kms-backends: the presentation overhaul plan is hub-only and absent here — not checked" >&2
 fi
 
 export LC_ALL=C.UTF-8 2>/dev/null || export LC_ALL=C
@@ -169,7 +169,9 @@ WORDS = {
 NOUNWORD = r"(?:backends?|Backends?|后端|バックエンド|бэкенд\w*)"
 KMSNOUN = r"(?:KMS[- ]?" + NOUNWORD + r"|" + NOUNWORD + r"\s+KMS)"
 JOIN    = r"(?:[\s\-]|种|個|个|つの|項|件)*"
+# language-data-begin: localized hedge words this gate refuses in the localized documentation
 HEDGE   = r"(?:more than|at least|about|around|over|más de|al menos|plus de|mehr als|более|около|至少|以上|超过)"
+# language-data-end
 
 def numeral_alternatives(n):
     alts = [str(n)] + WORDS.get(n, [])

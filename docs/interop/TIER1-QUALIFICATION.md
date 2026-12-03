@@ -1,12 +1,12 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Tier-1 interop qualification
 
 **A connector count is not a compatibility claim.** The test corpus is large and the
 deterministic wire fixtures are valuable, but the measured *absence* of live qualification
-does not prove compatibility with a real implementation. This page — and its
-machine-readable source `connectors/interop/tier1-matrix.json` — declare the small,
+does not prove compatibility with a real implementation. This page, and its
+machine-readable source `connectors/interop/tier1-matrix.json`, declare the small,
 explicit subset of connectors we make a *supportable* compatibility statement about, and
 each one's **real** verification level. Everything not listed, or listed as `fixture-only`,
 ships fixture-tested only and must never carry an equivalent "verified" badge.
@@ -26,7 +26,7 @@ the matrix can never claim a job that does not exist.
 
 ## Running the qualification jobs
 
-Conformance jobs are **not** in the default gate — Actions is OFF in this repo, so they run
+Conformance jobs are **not** in the default gate. Actions is OFF in this repo, so they run
 per-release, locally:
 
 ```

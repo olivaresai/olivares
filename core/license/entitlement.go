@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package license
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 // ErrAddonRequiresLicense is the STABLE, wire-visible refusal of a commercial add-on
@@ -28,6 +29,123 @@ import (
 // code is not wiring a control.
 var ErrAddonRequiresLicense = errors.New("license: addon_requires_license")
 
+// ErrNotActivated is the refusal of a valid license that opens its edition only on the one
+// server it is activated on, on a server that holds no activation for it. It is told apart
+// from "not licensed" because the person already bought the edition: the next step is the
+// activation, not a purchase. Like ErrAddonRequiresLicense it is defined open and returned
+// by the closed build; the open build never constructs it.
+var ErrNotActivated = errors.New("license: valid, not activated on this server")
+
+// ActivationCommand is the one command that activates a license on the server it runs for.
+// The identifiers are the ones the customer portal shows for the purchase.
+const ActivationCommand = "olivares license connect start --data-dir <data directory> --business-id <id> --holder-id <id> --license-id <id>"
+
+// NotActivatedSentence is what a person reads wherever ErrNotActivated answers.
+const NotActivatedSentence = "The license installed on this server is valid but not activated on this server. " +
+	"Activate it with: " + ActivationCommand + " (the identifiers your customer portal shows), " +
+	"then run the same command again once the purchase owner approves."
+
+// ErrNotRenewed is the refusal of a valid license activated on this server whose instance lease
+// ended without a renewal: the server could not reach the license service. The next step is to
+// connect the server, not a purchase or an activation. Defined open, returned by the closed build.
+var ErrNotRenewed = errors.New("license: not renewed on this server")
+
+// NotRenewedSentence is what a person reads wherever ErrNotRenewed answers.
+const NotRenewedSentence = "license not renewed: connect this server to renew"
+
+// ErrRenewalRefused is the refusal of a valid license activated on this server whose lease the
+// license service answered and refused to renew (this server is no longer the one it is activated
+// on, another server holds the lease, the license no longer covers it). The server is connected, so
+// its next step is not to connect it: the reason is on the license card and in `license status`.
+// Defined open, returned by the closed build.
+var ErrRenewalRefused = errors.New("license: renewal refused by the license service")
+
+// RenewalRefusedSentence is what a person reads wherever ErrRenewalRefused answers.
+const RenewalRefusedSentence = "license renewal refused by the license service: run olivares license status for the reason"
+
+// Renewal states of an activated instance lease, as the license card and `license status` name them.
+const (
+	// RenewalFailing: a renewal failed and the lease is still running.
+	RenewalFailing = "failing"
+	// RenewalRefused: the license service answered and refused the renewal. The lease may still be
+	// running (its end is then given), or the service's refusal ended it (ErrRenewalRefused).
+	RenewalRefused = "refused"
+	// RenewalNotRenewed: the lease ended without a renewal and no service refused it; the edition
+	// is refused (ErrNotRenewed).
+	RenewalNotRenewed = "not_renewed"
+)
+
+// renewalRefusals is what a person reads for each refusal code the license service answers a lease
+// renewal with. The codes are the connect-v1 vocabulary (core/license/connectv1), which the engine
+// already restricts to its known codes; any other code gets no reason.
+var renewalRefusals = map[string]string{
+	"binding_denied":     "this server is no longer the one this license is activated on",
+	"authority_denied":   "the license no longer covers this server",
+	"operation_conflict": "another server holds the lease of this license",
+	"proof_invalid":      "the license service did not accept this server's proof of identity",
+	"proof_required":     "the license service did not accept this server's proof of identity",
+}
+
+// RenewalWarning is the sentence the license card and `license status` show for a renewal state,
+// with the hours left until the lease ends (rounded up) while it is still running (left > 0).
+// reason is the license service's refusal code, for RenewalRefused. "" for no state.
+func RenewalWarning(state string, left time.Duration, reason string) string {
+	hoursLeft := func() string {
+		hours := int((left + time.Hour - 1) / time.Hour)
+		unit := "hours"
+		if hours == 1 {
+			unit = "hour"
+		}
+		return fmt.Sprintf("%d %s left", hours, unit)
+	}
+	switch state {
+	case RenewalFailing:
+		return "license renewal failed: " + hoursLeft() + "; connect this server to renew"
+	case RenewalRefused:
+		sentence := "license renewal refused by the license service"
+		if why := renewalRefusals[reason]; why != "" {
+			sentence += ": " + why
+		}
+		if left > 0 {
+			sentence += "; " + hoursLeft()
+		}
+		return sentence
+	case RenewalNotRenewed:
+		return NotRenewedSentence
+	}
+	return ""
+}
+
+// InstanceLeasePolicy is the signed clock_policy of a credential that opens its edition only on
+// the server it is activated on, under an instance lease the license service renews (the
+// Worker's INSTANCE_LEASE_POLICY). Such a license is never renewed by installing a file: its next
+// step is an activation, or the renewal state of its lease.
+const InstanceLeasePolicy = "instance-lease-v1"
+
+// How the next paid term of a valid license reaches this server, as server-info, the license card
+// and `license status` name it (renewed_by).
+const (
+	// RenewedByService: this server renews the license itself with the license service. A renewed
+	// term arrives with no new file, no reinstall and no restart: there is nothing to do.
+	RenewedByService = "service"
+	// RenewedByFile: nothing on this server renews the license. The installed file ends at its own
+	// end; the next term is a new license file, installed before that date.
+	RenewedByFile = "file"
+)
+
+// RenewedByNote is the sentence `license status` prints for renewed_by, with end the instant the
+// installed license stops (its effective term); "" for any other value.
+func RenewedByNote(renewedBy string, end time.Time) string {
+	switch renewedBy {
+	case RenewedByService:
+		return "this server renews this license itself with the license service: nothing to do"
+	case RenewedByFile:
+		return "nothing on this server renews this license: install the license file for the next term before " +
+			end.UTC().Format(time.RFC3339) + " (olivares license install; no restart is needed)"
+	}
+	return ""
+}
+
 // AddonRequiredError is the refusal WITH its subject: which add-on, and which operation.
 // The contract is a stable error PER OPERATION — "denied" without naming what was denied
 // sends an operator to the wrong place — so the gate raises this and the mappers render it.
@@ -40,6 +158,18 @@ type AddonRequiredError struct {
 	Addon string
 	// Operation is the operation refused, e.g. "compliance.depth.export".
 	Operation string
+	// Edition is the edition that includes the add-on: EditionEngineer, EditionBusiness or
+	// EditionEnterprise. Empty is Business, the edition every add-on family is included in.
+	Edition string
+}
+
+// RequiredEdition is the edition that includes the refused add-on: Edition, or Business when
+// the gate named none.
+func (e *AddonRequiredError) RequiredEdition() string {
+	if e.Edition == "" {
+		return EditionBusiness
+	}
+	return e.Edition
 }
 
 func (e *AddonRequiredError) Error() string {
@@ -57,6 +187,10 @@ func (e *AddonRequiredError) Error() string {
 // was constructed, so a mapper never has to know which shape it received.
 func (e *AddonRequiredError) Unwrap() error { return ErrAddonRequiresLicense }
 
+// ClientMessage is Error: the add-on and the operation describe the caller's own request
+// (see the type), so the API answers the refusal with them.
+func (e *AddonRequiredError) ClientMessage() string { return e.Error() }
+
 // AddonRequired builds the refusal. Its production callers are in the closed
 // build, by design: enterprise/addongate's NotEntitled.Unwrap and the
 // cmd-overlay enable-module refusal, both in the Business overlay. A sweep of
@@ -64,6 +198,12 @@ func (e *AddonRequiredError) Unwrap() error { return ErrAddonRequiresLicense }
 // (core/api, the MCP gateway); it never raises one.
 func AddonRequired(addon, operation string) error {
 	return &AddonRequiredError{Addon: addon, Operation: operation}
+}
+
+// AddonRequiredIn is AddonRequired for a gate that knows the edition including the add-on
+// (EditionEngineer, EditionBusiness or EditionEnterprise): the refusal names it.
+func AddonRequiredIn(edition, addon, operation string) error {
+	return &AddonRequiredError{Addon: addon, Operation: operation, Edition: edition}
 }
 
 // AddonRefusal reports whether err is an add-on entitlement refusal and, if so, the add-on

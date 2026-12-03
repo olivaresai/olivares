@@ -1,13 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
+import "github.com/olivaresai/olivares/core/runtime"
+
 // C2 item 1 (ARCH, 2026-10-01): one job table owned per module, instead of
 // thirteen if-nil-register blocks inline in boot. The gate is structural —
-// boot schedules only the entries whose module this node's profile runs — and
-// the table is the one place that lists every periodic job the engine has.
+// a job runs only while its module runs on this node — and the table is the one
+// place that lists every periodic job the engine has.
 
 // moduleJob is one periodic job of a module: its profile gate (an empty module
 // always schedules) and the registration block that used to sit inline in boot.
@@ -23,20 +25,29 @@ type moduleJob struct {
 	schedule func()
 }
 
-// scheduleModuleJobs runs each job's registration once, in table order, for the
-// modules this node's profile runs. Today that is the same outcome the
-// constructors' nil checks already produced (a dormant module built a nil pump
-// and nothing registered); the table makes it structural and visible.
-func scheduleModuleJobs(profile moduleProfile, jobs []moduleJob) {
+// scheduleModuleJobs runs every job's registration once, in table order, whatever
+// the boot profile: the runtime only takes jobs before it starts, and a module can
+// be turned on later. The jobs an entry registers for a module then run only while
+// the live profile runs that module, so turning the module on starts them with no
+// restart and turning it off pauses them. It returns the module of each job it
+// registered for one.
+func scheduleModuleJobs(rt *runtime.Runtime, live *liveModuleProfile, jobs []moduleJob) map[string]string {
+	owner := map[string]string{}
 	for _, j := range jobs {
-		if j.module == "" || profile.Active(j.module) {
-			j.schedule()
+		seen := map[string]bool{}
+		for _, name := range rt.JobNames() {
+			seen[name] = true
+		}
+		j.schedule()
+		for _, name := range rt.JobNames() {
+			if !seen[name] && j.module != "" {
+				owner[name] = j.module
+			}
 		}
 	}
-}
-
-// deployDriftRegistrationEnabled is the item-2 predicate: the drift loop
-// registers only when the profile runs deploy on this node.
-func deployDriftRegistrationEnabled(profile moduleProfile, d *deployDriftLoop) bool {
-	return d != nil && profile.Active("deploy")
+	rt.SetJobGate(func(name string) bool {
+		module, owned := owner[name]
+		return !owned || live.Active(module)
+	})
+	return owner
 }

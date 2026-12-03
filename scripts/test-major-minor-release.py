@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the release grammar at its build, install, package and signing boundaries."""
@@ -16,8 +16,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-VALID = ('1.0', '1.1', '1.10', '1.299', '2.0', '26.13')
-INVALID = ('1.0.1', '26.10.2', 'v1.0', '1', '1.0-rc.1', '1.0+meta', '+1.0', '1.-1', '1.0\n2.0')
+VALID = ('1.0.0', '1.0.1', '1.1.0', '1.10.0', '1.299.0', '2.0.0', '24.13.0')
+INVALID = ('1.0', '26.10.2', 'v1.0.0', '1', '1.0.0-rc.1', '1.0.0+meta', '+1.0.0', '1.-1.0', '1.0.0\n2.0.0')
 
 
 def load_checker():
@@ -77,7 +77,7 @@ class MajorMinorRelease(unittest.TestCase):
                     self.assertEqual(result.returncode == 0, value in VALID, result.stderr)
 
     def test_release_tag_derivation_is_identity(self):
-        for name in ('check-aur-olivares-bin.sh', 'installer-matrix-ci.sh'):
+        for name in ('installer-matrix-ci.sh',):
             source = (ROOT / 'scripts' / name).read_text()
             helper = re.search(r'^release_tag\(\) \{.*?^}', source, re.M | re.S)[0]
             for value in VALID:
@@ -90,12 +90,12 @@ class MajorMinorRelease(unittest.TestCase):
         setup = recipe.split('curl ', 1)[0]
         dry_run = next(line for line in recipe.splitlines() if line.startswith('sh ') and '--dry-run' in line)
         with tempfile.TemporaryDirectory() as folder:
-            for value in ('1.0', '1.1', '1.10'):
+            for value in ('1.0.0', '1.1.0', '1.10.0'):
                 with self.subTest(version=value):
                     subprocess.run(['bash', str(ROOT / 'scripts/render-release-installer.sh'), value,
                                     folder + '/olivares-install-' + value + '.sh'],
                                    check=True, capture_output=True, text=True)
-                    command = setup.replace('ver=MAJOR.MINOR', 'ver=' + value)
+                    command = setup.replace('ver=MAJOR.MINOR.PATCH', 'ver=' + value)
                     command += 'printf "%s\\n" "$base"\n' + dry_run
                     result = subprocess.run(['sh', '-eu', '-c', command], cwd=folder,
                                             env=dict(os.environ, CI='true'), capture_output=True, text=True)
@@ -122,7 +122,7 @@ class MajorMinorRelease(unittest.TestCase):
             self.assertTrue(examples, name + ' has no release command examples')
             for value in examples:
                 with self.subTest(document=name, version=value):
-                    self.assertTrue(value == 'MAJOR.MINOR' or re.fullmatch(r'[0-9]+\.[0-9]+', value), value)
+                    self.assertTrue(value == 'MAJOR.MINOR.PATCH' or re.fullmatch(r'[0-9]+\.[0-9]+(?:\.[0-9]+)?', value), value)
 
     def test_release_index_schema_has_the_same_release_grammar(self):
         schema = json.loads((ROOT / 'docs/contracts/release-index.schema.json').read_text())
@@ -140,9 +140,10 @@ class MajorMinorRelease(unittest.TestCase):
     def test_first_stable_package_journey_does_not_fetch_a_retired_release(self):
         source = (ROOT / '.github/workflows/pr-ci.yml').read_text()
         metadata = re.search(r'          remove_package\(\) \{.*?^          }\n(.*?)^          for fmt in deb rpm; do', source, re.M | re.S)[1]
-        # A 0.1 rebuild has no lower release to upgrade from, published or not;
-        # 0.2 upgrades from the published 0.1. No case reads a retired 26.x release.
-        for version, published, expected in (('0.1', False, None), ('0.1', True, None), ('0.2', True, '0.1')):
+        # The first release (1.0, resolve_baseline.FIRST_RELEASE) has no lower release to upgrade
+        # from, published or not; 1.1 upgrades from the published 1.0. No case reads a retired
+        # release: the CalVer 26.x ones or the 0.x ones before the first release.
+        for version, published, expected in (('1.0.0', False, None), ('1.0.0', True, None), ('1.1.0', True, '1.0.0')):
             with self.subTest(version=version, published=published), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 (root / 'bin').mkdir()
@@ -159,14 +160,14 @@ def urlopen(request, timeout):
     def release(tag):
         return dict(tag_name=tag, published_at='date', draft=False, prerelease=False)
     published = os.environ['PUBLISHED'] == 'true'
-    if request.full_url.endswith('/releases/tags/0.1'):
+    if request.full_url.endswith('/releases/tags/1.0.0'):
         if not published:
             raise urllib.error.HTTPError(request.full_url, 404, 'not published', {}, None)
-        data = release('0.1')
+        data = release('1.0.0')
     elif request.full_url.endswith('/releases?per_page=100&page=1'):
-        data = [release(tag) for tag in ('v26.9.0', '26.10.0', '26.10.1')]
+        data = [release(tag) for tag in ('v26.9.0', '26.10.0', '26.10.1', '0.9', '0.10')]
         if published:
-            data.append(release('0.1'))
+            data.append(release('1.0.0'))
     else:
         raise AssertionError('unexpected release request: ' + request.full_url)
     return io.BytesIO(json.dumps(data).encode())
@@ -189,13 +190,13 @@ urllib.request.urlopen = urlopen
                     self.assertFalse(recorder.exists())
                     continue
                 self.assertEqual(baseline['tag_name'], expected)
-                base = 'https://github.com/olivaresai/olivares/releases/download/0.1'
-                expected = [f'-fSL --retry 2 --max-time 90 {base}/{asset} -o {root}/{asset}'
+                base = 'https://github.com/olivaresai/olivares/releases/download/1.0.0'
+                expected = [f'-fSL --retry 3 --max-time 90 {base}/{asset} -o {root}/{asset}'
                             for asset in ('checksums.txt', 'checksums.txt.sig', 'checksums.txt.pem')]
                 expected.append(f'verify-blob --certificate {root}/checksums.txt.pem '
                                 f'--signature {root}/checksums.txt.sig '
                                 '--certificate-identity https://github.com/olivaresai/olivares/'
-                                '.github/workflows/release.yml@refs/tags/0.1 '
+                                '.github/workflows/release.yml@refs/tags/1.0.0 '
                                 '--certificate-oidc-issuer https://token.actions.githubusercontent.com '
                                 f'{root}/checksums.txt')
                 self.assertEqual(recorder.read_text().splitlines(), expected)
@@ -210,8 +211,8 @@ urllib.request.urlopen = urlopen
         for value in VALID + INVALID:
             with self.subTest(snapshot_version=value):
                 self.assertEqual(builder.valid_version(value, True), value in VALID)
-        self.assertTrue(builder.valid_version('1.0-SNAPSHOT-abc123', True))
-        self.assertFalse(builder.valid_version('1.0.1-SNAPSHOT-abc123', True))
+        self.assertTrue(builder.valid_version('1.0.0-SNAPSHOT-abc1234', True))
+        self.assertFalse(builder.valid_version('1.0-SNAPSHOT-abc1234', True))
 
     def test_notes_refuse_patch_tags(self):
         notes = load('notes', 'scripts/render-release-notes.py')
@@ -225,15 +226,18 @@ urllib.request.urlopen = urlopen
         for name in ('release.yml', 'compose-ready.yml'):
             source = (ROOT / '.github/workflows' / name).read_text()
             patterns = json.loads(re.search(r'tags:\s*(\[[^\n]+\])', source)[1])
-            for tag in ('1.0', '1.10', '4.0', '12.299'):
-                self.assertTrue(any(fnmatch.fnmatchcase(tag, pattern) for pattern in patterns),
+            for tag in ('1.0.0', '1.0.1', '1.10.0', '4.0.0', '12.299.0'):
+                self.assertTrue(any(fnmatch.fnmatchcase(tag, pattern) for pattern in patterns) and
+                                not any(pattern.startswith('!') and fnmatch.fnmatchcase(tag, pattern[1:]) for pattern in patterns),
                                 name + ' does not trigger for ' + tag)
-            self.assertFalse(any(fnmatch.fnmatchcase('chart-v0.1.0', pattern) for pattern in patterns))
+            for excluded in ('chart-v0.1.0', '1.0', '1.0.0-rc.4'):
+                matched = any(fnmatch.fnmatchcase(excluded, p) for p in patterns if not p.startswith('!')) and not any(fnmatch.fnmatchcase(excluded, p[1:]) for p in patterns if p.startswith('!'))
+                self.assertFalse(matched, name + ' must not trigger for ' + excluded)
 
     def test_arch_matrix_release_inputs_reach_publisher(self):
         source = (ROOT / 'scripts/test-package-arch-matrix.sh').read_text()
         builds = re.findall(r'^build_set v[12] (\S+)$', source, re.MULTILINE)
-        self.assertEqual(builds, ['1.0', '2.0'])
+        self.assertEqual(builds, ['1.0.0', '2.0.0'])
         publisher_version = re.search(r'--pacman-packages "\$scratch/release-v2" --version (\S+)', source)[1]
         self.assertEqual(publisher_version, builds[1])
         self.assertIn('pkg=olivares_' + publisher_version + '_linux_amd64.pkg.tar.zst', source)
@@ -252,15 +256,7 @@ urllib.request.urlopen = urlopen
                                             env=env, capture_output=True, text=True)
                     self.assertEqual(result.returncode, 2)
                     self.assertIn('repo-add is not an absolute executable' if version in VALID
-                                  else '--version must be MAJOR.MINOR', result.stderr)
-
-    def test_arch_aur_download_uses_bare_tag(self):
-        source = (ROOT / 'scripts/test-package-arch-matrix.sh').read_text()
-        url = re.search(r'"(https://github.com/olivaresai/olivares/releases/download/[^"\n]+)"', source)[1]
-        for version in ('1.0', '1.10'):
-            self.assertEqual(url.replace('${aur_ver}', version).replace('$f', 'checksums.txt'),
-                             'https://github.com/olivaresai/olivares/releases/download/'
-                             + version + '/checksums.txt')
+                                  else '--version must be MAJOR.MINOR.PATCH', result.stderr)
 
     def test_arch_matrix_preserves_native_version_schema(self):
         source = (ROOT / 'scripts/test-package-arch-matrix.sh').read_text()
@@ -276,17 +272,22 @@ urllib.request.urlopen = urlopen
         retired = [tag for tag in (ROOT / 'scripts/lib/retired-release-tags.txt').read_text().splitlines()
                    if tag and not tag.startswith('#')]
         self.assertEqual(retired, ['v26.8.0', 'v26.9.0', '26.10.0', '26.10.1'])
-        cases = [('0.1', '0.2', '200', 0, 1), ('0.1', '1.0', '200', 0, 1), ('0.1', '0.0', '200', 0, 0),
+        cases = [('1.0.0', '1.0.1', '200', 0, 1), ('1.0.0', '1.1.0', '200', 0, 1), ('1.0.0', '2.0.0', '200', 0, 1),
+                 ('1.0.0', '1.0.0', '200', 0, 1), ('1.0.0', '1.0.0', '503', 1, 2),
+                 ('1.0.0', '0.0', '200', 0, 0), ('1.0.0', '0.2', '200', 0, 0), ('1.0.0', '0.9', '200', 0, 0),
+                 ('0.1', '0.2', '200', 0, 1), ('0.1', '1.0.0', '200', 0, 1), ('0.1', '0.0', '200', 0, 0),
                  ('0.1', '0.1', '200', 0, 1), ('0.1', '0.1', '503', 1, 2)]
-        cases += [('0.1', tag, '200', 0, 0) for tag in retired]
-        # 0.1 follows only an exact retired tag; every other origin is blind, never a fresh start.
-        cases += [('0.1', origin, '200', 0, 2) for origin in (
-            '26.10.2', '26.9.0', 'v26.10.1', 'unknown', '', '0.1-rc.1', '0.1+meta', '0.1.1', '0.1.1.2',
+        cases += [('1.0.0', tag, '200', 0, 0) for tag in retired]
+        # 1.0.0 follows only a published 0.x release or an exact retired tag; every other origin is blind.
+        cases += [('1.0.0', origin, '200', 0, 2) for origin in (
+            '26.10.2', '26.9.0', 'v26.10.1', 'unknown', '', '1.0.0-rc.1', '1.0.0+meta', '1.0', '1.0.0.0',
+            '0.9.1', '0.1-rc.1', '0.1+meta', '0.1.1', '0.1.1.2',
             'v2.0', '26.11.0', '99.1.0', ' 26.10.1', 'x\n26.10.1', '26.10.1\n', '26.10.1\r',
             '26.10.1-rc.1', '26.10.10', '26.10.1.1', 'V26.8.0', 'v26.8.0.0')]
-        # The fresh start is 0.1's alone: a later release (1.0 included) never follows a retired tag.
-        cases += [(later, tag, '200', 0, 2) for later in ('0.2', '1.0') for tag in retired]
-        cases += [('0.2', '0.1', '200', 0, 0), ('1.0', '0.2', '200', 0, 0)]
+        # The fresh start over a retired tag is 1.0.0's alone: neither earlier 0.x nor later SemVer releases may follow one.
+        cases += [(other, tag, '200', 0, 2) for other in ('0.1', '0.2', '1.0.1', '1.1.0', '2.0.0') for tag in retired]
+        cases += [('0.2', '0.1', '200', 0, 0), ('1.0.1', '1.0.0', '200', 0, 0), ('1.1.0', '1.0.0', '200', 0, 0),
+                  ('1.0.1', '1.1.0', '200', 0, 1), ('1.1.0', '1.1.0', '200', 0, 1)]
         for candidate, origin, status, returncode, expected in cases:
             with self.subTest(candidate=candidate, origin=origin, status=status), \
                     tempfile.TemporaryDirectory() as folder:
@@ -355,9 +356,9 @@ urllib.request.urlopen = urlopen
                     with self.subTest(document=name, pattern=pattern, version=value):
                         identity = 'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/' + value
                         self.assertEqual(bool(re.search(pattern, identity)), value in VALID)
-                for identity in ('https://github.com/other/olivares/.github/workflows/release.yml@refs/tags/1.0',
-                                 'prefixhttps://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0',
-                                 'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0/suffix'):
+                for identity in ('https://github.com/other/olivares/.github/workflows/release.yml@refs/tags/1.0.0',
+                                 'prefixhttps://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0',
+                                 'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0/suffix'):
                     with self.subTest(document=name, untrusted_identity=identity):
                         self.assertIsNone(re.search(pattern, identity))
         self.assertGreater(count, 0, 'documentation identity census is empty')
@@ -371,7 +372,7 @@ urllib.request.urlopen = urlopen
             'publish-native-release-packages.sh',
             'render-release-index.sh', 'render-release-installer.sh',
             'package-repository-client-ci.sh',
-            'dnf-repository-client.sh', 'check-aur-olivares-bin.sh')]
+            'dnf-repository-client.sh')]
         paths += [ROOT / '.github/workflows' / name for name in (
             'release.yml', 'publish-packages.yml', 'package-repositories.yml')]
         count = 0

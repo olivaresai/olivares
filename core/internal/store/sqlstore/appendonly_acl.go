@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -155,14 +155,20 @@ func reconcileAppendOnlyACL(ctx context.Context, ownerDB dialect.Execer, dia dia
 	if dia.Name() != store.EnginePostgres {
 		return nil
 	}
+	tx, err := ownerDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("sqlstore: append-only ACL reconcile: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
+
 	// The inventory has to EXIST before the scope is read, and this is the one call site
 	// that may create it: it holds the migration lock and runs on the owner pool. The
 	// verification later in boot deliberately cannot — a read-only check that provisions
 	// its own memory whenever it finds none would pass on a database that lost it.
-	if err := ensureAppendOnlyScopeTable(ctx, ownerDB, dia); err != nil {
+	if err := ensureAppendOnlyScopeTableTx(ctx, tx, dia); err != nil {
 		return err
 	}
-	live, guardedNow, err := appendOnlyACLScope(ctx, ownerDB, dia, registered)
+	live, guardedNow, err := appendOnlyACLScope(ctx, tx, dia, registered)
 	if err != nil {
 		return fmt.Errorf("sqlstore: append-only ACL reconcile: %w", err)
 	}
@@ -171,10 +177,10 @@ func reconcileAppendOnlyACL(ctx context.Context, ownerDB dialect.Execer, dia dia
 	// admits what this boot OBSERVED GUARDED, not the whole live scope: see appendOnlyACLScope
 	// for why recording a merely-registered relation would arm the divergence check against a
 	// table that never carried a guard.
-	if err := admitToAppendOnlyScope(ctx, ownerDB, dia, guardedNow); err != nil {
+	if err := admitToAppendOnlyScope(ctx, tx, dia, guardedNow); err != nil {
 		return err
 	}
-	if err := requireTableOwnership(ctx, ownerDB, live); err != nil {
+	if err := requireTableOwnership(ctx, tx, live); err != nil {
 		return err
 	}
 	stmts := dia.AppendOnlyACLStmts(live)
@@ -186,11 +192,11 @@ func reconcileAppendOnlyACL(ctx context.Context, ownerDB dialect.Execer, dia dia
 			len(stmts), len(live))
 	}
 	for i, stmt := range stmts {
-		if _, err := ownerDB.ExecContext(ctx, stmt); err != nil {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("sqlstore: append-only ACL reconcile on %q: %w", live[i], err)
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // requireTableOwnership refuses unless the connection can actually administer the

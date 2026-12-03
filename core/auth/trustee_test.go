@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -42,7 +42,7 @@ func TestTrusteeRightsAreTheEightNamedRights(t *testing.T) {
 			t.Fatalf("rights = %v, want %v", names, want)
 		}
 	}
-	// A misspelt name in the hand-written matrix would read as "not held" and pass.
+	// A misspelled name in the hand-written matrix would read as "not held" and pass.
 	real := map[string]bool{}
 	for _, n := range names {
 		real[n] = true

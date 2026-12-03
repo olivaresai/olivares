@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
-import { modelName } from './model-name'
+import { modelName, shortModelName } from './model-name'
 
 describe('modelName: one name for a model everywhere the console says it', () => {
   it('says the name the tool lists for the model first', () => {
@@ -58,5 +58,24 @@ describe('modelName: one name for a model everywhere the console says it', () =>
       'GLM 5.3',
     )
     expect(modelName('')).toBe('')
+  })
+})
+
+describe('shortModelName: the name beside the mark where room is short', () => {
+  it("says the tool's own short name first", () => {
+    expect(
+      shortModelName('opus', 'claude', [
+        { id: 'opus', display_name: 'Claude Opus 5.5', short_name: 'Opus 5.5' },
+      ]),
+    ).toBe('Opus 5.5')
+  })
+
+  it('leaves out the vendor word the mark draws, and only that', () => {
+    expect(shortModelName('claude-opus-5-5', 'claude')).toBe('Opus 5.5')
+    expect(shortModelName('claude-opus-5-5', 'opencode')).toBe(
+      'Claude Opus 5.5',
+    )
+    expect(shortModelName('gpt-5.5', 'codex')).toBe('GPT-5.5')
+    expect(shortModelName('grok-4', 'grok')).toBe('Grok 4')
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/engine/enginetest"
+	"github.com/olivaresai/olivares/core/license"
 )
 
 // The native OpenCode ChatGPT method skips terminal selections, prints a device
@@ -52,7 +53,11 @@ esac
 exit 2
 `
 
+// The second login signs in an account the operator named and nobody owns: a shared provider,
+// which Olivares AI Engineer holds (EDITIONS.md P5), so both tests run at Engineer.
 func TestOpenCodeDefaultLoginAndSessionShareNativeHome(t *testing.T) {
+	withoutEditionRouteGate(t)
+	withLiveEdition(t, license.EditionEngineer)
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) { testOpenCodeDefaultLogin(t, backend, false) })
 	}
@@ -62,6 +67,8 @@ func TestOpenCodeDefaultLoginAndSessionShareNativeHome(t *testing.T) {
 // its immutable HOME lives under profile-homes. Login and automatic resolution
 // must both use that identity, without moving its homes or copying credentials.
 func TestOpenCodeDefaultLoginReusesPreChangeProfile(t *testing.T) {
+	withoutEditionRouteGate(t)
+	withLiveEdition(t, license.EditionEngineer)
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) { testOpenCodeDefaultLogin(t, backend, true) })
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,7 +37,7 @@ func TestLaunchSpeedHTTPClaudeFastMode(t *testing.T) {
 			runner := launchSpeedRunner{fakeRunner: fr, catalog: &catalogToolPeer{t: t, signed: true,
 				claudeModels: []map[string]any{{"value": "default", "supportsFastMode": true}},
 			}}
-			m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred()))
+			m := New(WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t), WithRunner(runner), WithCredentialSource(staticCred()))
 			h := newHarness(t, m)
 			admin := h.adminLogin()
 			tenant := h.createOrg(admin, "speed")
@@ -88,7 +88,7 @@ func TestLaunchSpeedClaudeVendorEffortHasFinal400Contract(t *testing.T) {
 	runner := launchSpeedRunner{fakeRunner: fr, catalog: &catalogToolPeer{t: t, signed: true,
 		claudeModels: []map[string]any{{"value": "default", "supportedEffortLevels": []string{"vendor-max"}}},
 	}}
-	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred()))
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t), WithRunner(runner), WithCredentialSource(staticCred()))
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "effort-contract")
@@ -207,7 +207,7 @@ func TestLaunchSpeedClaudeBoundProviderRefusesBeforeDiscovery(t *testing.T) {
 	record := mustCreateRecord(t, m, tenant, anthropicInput("Bound speed provider"))
 	prof := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "claude", ConfigHome: t.TempDir(), UserHome: t.TempDir(), AuthSource: AuthSourceManagedInjection, ProviderRecordRef: record.Ref})
 	enabled := true
-	_, err := m.createRun(context.Background(), tenant, CreateRunParams{ProviderProfileRef: prof.Ref, FastMode: &enabled})
+	_, err := m.createRun(context.Background(), tenant, CreateRunParams{ProviderProfileRef: prof.Ref, FastMode: &enabled, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser})
 	var refusal *runErr
 	if !errors.As(err, &refusal) || refusal.status != http.StatusBadRequest || !strings.Contains(err.Error(), "Fast mode cannot be enabled") {
 		t.Fatalf("bound provider refusal = %v", err)
@@ -337,7 +337,7 @@ func TestLaunchSpeedCodexRuntimePersistsTierForResume(t *testing.T) {
 }
 
 func TestLaunchSpeedHTTPCodexTier(t *testing.T) {
-	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(NewProcRunner()),
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t), WithRunner(NewProcRunner()),
 		WithProviderDriver(NewCodexDriver()), WithDriverProgram(providerDriverCodex, os.Args[0]))
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	h := newHarness(t, m)

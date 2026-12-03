@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -189,15 +189,15 @@ d=$(mk builder_two_part "$WK"); mod "$d" a 1.26.5; mod "$d" b 1.26.5
 printf 'FROM golang:1.25-alpine AS build\n' > "$d/Dockerfile"
 run "$d" 1 "a TWO-part golang tag is a finding, not an invisible pin" "two-part tag, which floats"
 
-# Y la peor de todas, porque no se puede comparar con nada: una etiqueta sin versión. El
-# fallo anterior no era «la comparaba mal» — es que no la contaba, así que el recuento de
-# pines mentía por omisión.
+# And the worst of all, because it cannot be compared with anything: a tag with no version. The
+# earlier failure was not «it compared it wrongly» — it did not count it, so the pin
+# count lied by omission.
 d=$(mk builder_no_version "$WK"); mod "$d" a 1.26.5; mod "$d" b 1.26.5
 printf 'FROM golang:alpine AS build\n' > "$d/Dockerfile"
 run "$d" 1 "a golang tag with no version at all is a finding" "tag with no version at all"
 
-# NO DISPARO: la grafía de tres componentes correcta no puede caer en las reglas nuevas ni
-# contarse dos veces. Si contara doble, el recuento de pines dejaría de ser un recuento.
+# DOES NOT FIRE: the correct three-component spelling cannot fall into the new rules nor
+# be counted twice. If it counted twice, the pin count would stop being a count.
 d=$(mk builder_three_part_once "$WK"); mod "$d" a 1.26.5; mod "$d" b 1.26.5
 printf 'FROM golang:1.26.5-bookworm AS build\n' > "$d/Dockerfile"
 run "$d" 0 "a correct three-part tag matches ONE rule, not two" "1 builder pin(s)"

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,76 +7,43 @@ package main
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/model"
 )
 
+// Linked compositions may relocate exact citations to their current readers.
+// Values still have to resolve to a real file and line range; this is not a waiver.
+type censusCitationLocation struct {
+	file        string
+	first, last int
+}
+type censusCitationKey struct {
+	kind model.Kind
+	censusCitationLocation
+}
+
+var compositionCitationLocations = map[censusCitationKey]censusCitationLocation{}
+
 // A removed edition reader must not resolve against another module's basename.
 func localNoneCitationResolves(lineCounts map[string][]int, kind model.Kind, cited string, first, last int) bool {
-	// Immutable descriptors retain their historical citation literals. Validate
-	// moved readers at their current locations. Custom authorization authoring
-	// moved to Business; its stored values still have these shared readers.
-	type citation struct {
-		file        string
-		first, last int
+	if current, ok := compositionCitationLocations[censusCitationKey{kind, censusCitationLocation{cited, first, last}}]; ok {
+		if current.first < 1 || current.last < current.first {
+			return false
+		}
+		for _, n := range lineCounts[current.file] {
+			if n >= current.last {
+				return true
+			}
+		}
+		return false
 	}
-	relocated := map[citation]citation{
-		{"cmd/olivares/mcpgateway.go", 1301, 1301}: {"cmd/olivares/internal/mcpgateway/auditor.go", 36, 36},
-		{"cmd/olivares/mcpgateway.go", 1308, 1308}: {"cmd/olivares/internal/mcpgateway/auditor.go", 43, 43},
-		{"scopedadmin_handlers.go", 511, 514}:      {"modules/governance/scopedadmin.go", 282, 288},
-		{"scopedadmin_handlers.go", 985, 1003}:     {"modules/governance/scopedadmin.go", 348, 362},
-		{"scopedadmin_handlers.go", 1018, 1023}:    {"modules/governance/scopedadmin.go", 266, 298},
-		{"scopedadmin_handlers.go", 969, 969}:      {"modules/governance/scopedadmin_handlers.go", 117, 117},
-		{"costcenter.go", 84, 84}:                  {"modules/finops/costcenter.go", 90, 90},
-		{"helpers.go", 149, 152}:                   {"modules/sandbox/helpers.go", 126, 129},
-		{"costcenter.go", 495, 498}:                {"modules/finops/costcenter.go", 90, 93},
-		{"costcenter.go", 495, 495}:                {"modules/finops/costcenter.go", 90, 90},
-		{"costcenter.go", 475, 475}:                {"modules/finops/costcenter.go", 67, 70},
-		{"costcenter.go", 488, 488}:                {"modules/finops/costcenter.go", 83, 83},
-		{"costcenter.go", 116, 116}:                {"modules/finops/costcenter.go", 45, 45},
-		{"costcenter.go", 450, 450}:                {"modules/finops/costcenter.go", 45, 45},
-		{"cmd/olivares/sandboxrt.go", 75, 89}:      {"cmd/olivares/sandboxrt.go", 56, 69},
-		// Business: the red-team severity mapping and sandbox adapter sit where
-		// their readers are now (helpers.go resolves as helpers_enterprise.go).
-		{"helpers.go", 173, 183}:                {"modules/redteam/helpers.go", 151, 162},
-		{"cmd/olivares/sandboxrt.go", 118, 122}: {"cmd/olivares/redteamsandbox_enterprise.go", 85, 124},
-		{"cmd/olivares/sandboxrt.go", 115, 133}: {"cmd/olivares/redteamsandbox_enterprise.go", 35, 75},
-		// The step-kind refusal stands 398 lines earlier than the literal says.
-		{"workflow_graph.go", 878, 878}: {"modules/orchestration/workflow_graph.go", 480, 480},
-		// Orchestration's dto.go ends at line 273: the actor kind is read at 269
-		// and the decision ledger projection spans decisionDTO.
-		{"dto.go", 284, 284}: {"modules/orchestration/dto.go", 269, 269},
-		{"dto.go", 271, 288}: {"modules/orchestration/dto.go", 239, 273},
-		// The inventory readers of the directory mirror moved from roster.go to
-		// identity_inventory.go when the Business roster sync left Community.
-		{"roster.go", 512, 512}: {"modules/governance/identity_inventory.go", 87, 87},
-		{"roster.go", 522, 522}: {"modules/governance/identity_inventory.go", 97, 97},
-		{"roster.go", 590, 590}: {"modules/governance/identity_inventory.go", 165, 165},
-		{"roster.go", 623, 623}: {"modules/governance/identity_inventory.go", 198, 198},
-		// validSurface and surfaceOf stand where the fleet handlers left them.
-		{"claudepolicy.go", 246, 255}: {"modules/governance/claudepolicy.go", 201, 210},
-		// Deploy's spec readers keep their order in the private overlay but not their
-		// line numbers: the typed spec stayed public and the validators moved.
-		{"spec.go", 138, 138}:    {"modules/deploy/spec_enterprise.go", 86, 86},
-		{"spec.go", 161, 161}:    {"modules/deploy/spec_enterprise.go", 104, 104},
-		{"helpers.go", 284, 284}: {"modules/deploy/helpers_enterprise.go", 257, 257},
-		// The renderer of the SCIM enterprise attributes and the engine's directory write
-		// left with the inbound SCIM server (Business); what Community keeps is the
-		// stored field, declared at these lines.
-		{"core/api/scim/user.go", 192, 192}: {"core/model/auth.go", 56, 56},
-		{"core/api/scim/user.go", 195, 195}: {"core/model/auth.go", 58, 58},
-	}
+	cited, last = relocatedCitation(kind, cited, first, last)
 	namespace, _, _ := strings.Cut(string(kind), ".")
-	// Bare citations can relocate only within their owning module. Explicit
-	// paths name shared readers and retain their cross-module relocations.
-	if current, ok := relocated[citation{cited, first, last}]; ok &&
-		(strings.Contains(cited, "/") || strings.HasPrefix(current.file, "modules/"+namespace+"/")) {
-		cited, last = current.file, current.last
-	}
 	switch namespace {
-	case "finops", "redteam", "sandbox", "governance", "orchestration", "deploy":
+	case "finops", "redteam", "sandbox", "governance", "orchestration", "deploy", "skills", "eventing":
 		if !strings.Contains(cited, "/") {
 			cited = "modules/" + namespace + "/" + cited
 		}
@@ -108,10 +75,190 @@ func localNoneCitationResolves(lineCounts map[string][]int, kind model.Kind, cit
 	return false
 }
 
-// Historical custody is limited to Community and exact kind/reason/citation triples.
-// Shared citations in the same reason must still resolve in the current tree.
+// relocatedCitation is where a cited reader stands now. Immutable descriptors keep
+// their historical citation literals; the readers that moved are found here.
+func relocatedCitation(kind model.Kind, cited string, first, last int) (string, int) {
+	// Immutable descriptors retain their historical citation literals. Validate
+	// moved readers at their current locations. Custom authorization authoring
+	// moved to Business; its stored values still have these shared readers.
+	type citation struct {
+		file        string
+		first, last int
+	}
+	relocated := map[citation]citation{
+		{"cmd/olivares/mcpgateway.go", 1301, 1301}: {"cmd/olivares/internal/mcpgateway/auditor.go", 36, 36},
+		{"cmd/olivares/mcpgateway.go", 1308, 1308}: {"cmd/olivares/internal/mcpgateway/auditor.go", 43, 43},
+		{"scopedadmin_handlers.go", 511, 514}:      {"modules/governance/rbac_projection.go", 285, 285},
+		{"scopedadmin_handlers.go", 985, 1003}:     {"modules/governance/rbac_projection.go", 345, 359},
+		{"scopedadmin_handlers.go", 1018, 1023}:    {"modules/governance/rbac_projection.go", 266, 295},
+		{"scopedadmin_handlers.go", 969, 969}:      {"modules/governance/rbac_handlers.go", 111, 111},
+		// The Community readers of the scoped-grant engine, the RBAC projection and handlers,
+		// the agent lifecycle, the grant expiry and the tier floor left the files named after
+		// paid capabilities, unchanged. The custom role and permission group
+		// validators stayed in scopedadmin_handlers.go, which only the licensed build carries.
+		{"scopedadmin_handlers.go", 100, 100}: {"modules/governance/rbac_handlers.go", 94, 94},
+		{"scopedadmin_handlers.go", 108, 108}: {"modules/governance/rbac_handlers.go", 102, 102},
+		{"scopedadmin_handlers.go", 118, 118}: {"modules/governance/rbac_handlers.go", 112, 112},
+		{"scopedadmin_handlers.go", 253, 312}: {"modules/governance/rbac_handlers.go", 176, 235},
+		{"scopedadmin_handlers.go", 254, 289}: {"modules/governance/rbac_handlers.go", 177, 212},
+		{"scopedadmin_handlers.go", 259, 287}: {"modules/governance/rbac_handlers.go", 182, 210},
+		{"scopedadmin_handlers.go", 288, 289}: {"modules/governance/rbac_handlers.go", 211, 212},
+		{"scopedadmin_handlers.go", 291, 291}: {"modules/governance/rbac_handlers.go", 214, 214},
+		{"scopedadmin_handlers.go", 170, 183}: {"modules/governance/scopedadmin_handlers.go", 21, 34},
+		{"scopedadmin_handlers.go", 188, 196}: {"modules/governance/scopedadmin_handlers.go", 39, 47},
+		{"scopedadmin_handlers.go", 221, 221}: {"modules/governance/scopedadmin_handlers.go", 72, 72},
+		{"scopedadmin_handlers.go", 230, 235}: {"modules/governance/scopedadmin_handlers.go", 81, 86},
+		{"scopedadmin.go", 165, 165}:          {"modules/governance/rbac_projection.go", 165, 165},
+		{"nhilifecycle.go", 267, 267}:         {"modules/governance/agent_lifecycle.go", 267, 267},
+		{"nhilifecycle.go", 277, 277}:         {"modules/governance/agent_lifecycle.go", 277, 277},
+		{"nhilifecycle_sweep.go", 176, 176}:   {"modules/governance/agent_lifecycle_enforcement.go", 176, 176},
+		{"grant_expiry.go", 168, 168}:         {"modules/governance/rbac_grant_expiry.go", 168, 168},
+		{"grant_expiry.go", 168, 174}:         {"modules/governance/rbac_grant_expiry.go", 168, 174},
+		{"grant_expiry.go", 169, 169}:         {"modules/governance/rbac_grant_expiry.go", 169, 169},
+		{"tierfloor.go", 158, 158}:            {"modules/governance/risk_tier_floor.go", 158, 158},
+		{"tierfloor.go", 176, 176}:            {"modules/governance/risk_tier_floor.go", 176, 176},
+		{"tierfloor.go", 176, 181}:            {"modules/governance/risk_tier_floor.go", 176, 181},
+		{"costcenter.go", 84, 84}:             {"modules/finops/costcenter.go", 90, 90},
+		{"helpers.go", 149, 152}:              {"modules/sandbox/helpers.go", 126, 129},
+		{"costcenter.go", 495, 498}:           {"modules/finops/costcenter.go", 90, 93},
+		{"costcenter.go", 495, 495}:           {"modules/finops/costcenter.go", 90, 90},
+		{"costcenter.go", 475, 475}:           {"modules/finops/costcenter.go", 67, 70},
+		{"costcenter.go", 488, 488}:           {"modules/finops/costcenter.go", 83, 83},
+		{"costcenter.go", 116, 116}:           {"modules/finops/costcenter.go", 45, 45},
+		{"costcenter.go", 450, 450}:           {"modules/finops/costcenter.go", 45, 45},
+		{"cmd/olivares/sandboxrt.go", 75, 89}: {"cmd/olivares/sandboxrt.go", 56, 69},
+		// The replay step key left with the sandbox glue.
+		{"cmd/olivares/sessionadapters.go", 206, 211}: {"cmd/olivares/sandbox_enterprise.go", 149, 155},
+		// Business: the red-team severity mapping and sandbox adapter sit where
+		// their readers are now (helpers.go resolves as helpers_enterprise.go).
+		{"helpers.go", 173, 183}:                {"modules/redteam/helpers.go", 151, 162},
+		{"cmd/olivares/sandboxrt.go", 118, 122}: {"cmd/olivares/redteamsandbox_enterprise.go", 85, 124},
+		{"cmd/olivares/sandboxrt.go", 115, 133}: {"cmd/olivares/redteamsandbox_enterprise.go", 35, 75},
+		// The step-kind refusal stands 398 lines earlier than the literal says.
+		{"workflow_graph.go", 878, 878}: {"modules/orchestration/workflow_graph.go", 480, 480},
+		// Orchestration's dto.go ends at line 273: the actor kind is read at 269
+		// and the decision ledger projection spans decisionDTO.
+		{"dto.go", 284, 284}: {"modules/orchestration/dto.go", 269, 269},
+		{"dto.go", 271, 288}: {"modules/orchestration/dto.go", 239, 273},
+		// The inventory readers of the directory mirror moved from roster.go to
+		// identity_inventory.go when the Business roster sync left Community.
+		{"roster.go", 512, 512}: {"modules/governance/identity_inventory.go", 87, 87},
+		{"roster.go", 522, 522}: {"modules/governance/identity_inventory.go", 97, 97},
+		{"roster.go", 590, 590}: {"modules/governance/identity_inventory.go", 165, 165},
+		{"roster.go", 623, 623}: {"modules/governance/identity_inventory.go", 198, 198},
+		// validSurface stands in the managed policy files console's shell, which every build
+		// carries; surfaceOf, which calls it, left with the authoring handlers (claudepolicy.go,
+		// Engineer).
+		{"claudepolicy.go", 246, 255}: {"modules/governance/policy_console.go", 185, 190},
+		// The evals comparison descriptor moved to modules/schema/evals; its
+		// JSON projection, json.Marshal in persistComparison, now opens the file.
+		{"comparison_store.go", 78, 78}: {"modules/evals/comparison_store.go", 17, 17},
+		// The evals run DTO's result projection moved up when its interval helpers moved to
+		// core/trialstats: the detail hash and the label are projected at 682 and 683.
+		{"runs.go", 690, 690}: {"modules/evals/runs.go", 682, 682},
+		{"runs.go", 691, 691}: {"modules/evals/runs.go", 683, 683},
+		// Deploy's spec readers keep their order in the private overlay but not their
+		// line numbers: the typed spec stayed public and the validators moved.
+		{"spec.go", 138, 138}:    {"modules/deploy/spec_enterprise.go", 86, 86},
+		{"spec.go", 161, 161}:    {"modules/deploy/spec_enterprise.go", 104, 104},
+		{"helpers.go", 284, 284}: {"modules/deploy/helpers_enterprise.go", 257, 257},
+		// The renderer of the SCIM enterprise attributes and the engine's directory write
+		// left with the inbound SCIM server (Business); what Community keeps is the
+		// stored field, declared at these lines.
+		{"core/api/scim/user.go", 192, 192}: {"core/model/auth.go", 56, 56},
+		{"core/api/scim/user.go", 195, 195}: {"core/model/auth.go", 58, 58},
+		// The content sealer port moved, unchanged, from the channel model to the
+		// declarations every edition carries.
+		{"communication_model.go", 1082, 1087}: {"modules/sessions/channel_model.go", 585, 590},
+		// The context-policy query and answer left modules/knowledge/context.go for the
+		// Community stand-in modules/schema/knowledge; the readers after them
+		// moved up 15 lines, unchanged.
+		{"context.go", 309, 310}: {"modules/knowledge/context.go", 294, 295},
+		{"context.go", 376, 381}: {"modules/knowledge/context.go", 361, 366},
+		{"context.go", 444, 470}: {"modules/knowledge/context.go", 429, 455},
+		// The dependency check the work-item read projection uses moved, unchanged, from
+		// work_service.go to work_read.go, which every build carries, so the readers after it
+		// stand 28 lines earlier.
+		{"work_service.go", 1766, 1766}: {"modules/sessions/work_service.go", 1738, 1738},
+		{"work_service.go", 1860, 1860}: {"modules/sessions/work_service.go", 1832, 1832},
+		{"work_service.go", 1872, 1872}: {"modules/sessions/work_service.go", 1844, 1844},
+		{"work_service.go", 1874, 1885}: {"modules/sessions/work_service.go", 1846, 1857},
+		{"work_service.go", 1876, 1876}: {"modules/sessions/work_service.go", 1848, 1848},
+		{"work_service.go", 1877, 1877}: {"modules/sessions/work_service.go", 1849, 1849},
+		{"work_service.go", 1878, 1878}: {"modules/sessions/work_service.go", 1850, 1850},
+		{"work_service.go", 1880, 1880}: {"modules/sessions/work_service.go", 1852, 1852},
+		{"work_service.go", 1881, 1881}: {"modules/sessions/work_service.go", 1853, 1853},
+		{"work_service.go", 1895, 1895}: {"modules/sessions/work_service.go", 1867, 1867},
+		{"work_service.go", 1916, 1916}: {"modules/sessions/work_service.go", 1888, 1888},
+		{"work_service.go", 1937, 1937}: {"modules/sessions/work_service.go", 1909, 1909},
+		{"work_service.go", 1973, 1979}: {"modules/sessions/work_service.go", 1945, 1951},
+		{"work_service.go", 1981, 1981}: {"modules/sessions/work_service.go", 1953, 1953},
+		// work_read.go gained five imports when it became a file every build carries, so its
+		// readers stand five lines later, unchanged.
+		{"work_read.go", 152, 152}: {"modules/sessions/work_read.go", 157, 157},
+		{"work_read.go", 153, 153}: {"modules/sessions/work_read.go", 158, 158},
+		{"work_read.go", 154, 154}: {"modules/sessions/work_read.go", 159, 159},
+		{"work_read.go", 157, 157}: {"modules/sessions/work_read.go", 162, 162},
+		{"work_read.go", 158, 158}: {"modules/sessions/work_read.go", 163, 163},
+		{"work_read.go", 159, 159}: {"modules/sessions/work_read.go", 164, 164},
+		{"work_read.go", 160, 160}: {"modules/sessions/work_read.go", 165, 165},
+		{"work_read.go", 197, 221}: {"modules/sessions/work_read.go", 202, 226},
+		{"work_read.go", 202, 203}: {"modules/sessions/work_read.go", 207, 208},
+		// The admin replay result written to response_json: the WorkOutboxReplay fields this
+		// citation was written for (acf29d3cc7) now stand at work_model.go:51-70.
+		{"work_model.go", 89, 108}: {"modules/sessions/work_model.go", 51, 70},
+		// The reads of a stored work item's records moved unchanged from work_api.go and
+		// work_lease.go to work_read_stored.go, which every build carries, and work_api.go lost
+		// two imports, so the work actor readers cited in them stand earlier.
+		{"work_api.go", 580, 625}:     {"modules/sessions/work_api.go", 578, 623},
+		{"work_api.go", 586, 587}:     {"modules/sessions/work_api.go", 584, 585},
+		{"work_lease.go", 1045, 1045}: {"modules/sessions/work_lease.go", 955, 955},
+		// The retention policy's disposition switch left the data-class registry, which the
+		// Community stand-in modules/schema/compliance keeps, for validateRetentionPolicy in
+		// the compliance module.
+		{"dataclass.go", 168, 177}: {"modules/compliance/dataclass.go", 45, 55},
+		// The folder remote's authorization returns its check, three lines shorter, so the
+		// remote's readers after it stand three lines earlier.
+		{"workspace_remote.go", 311, 311}: {"modules/sessions/workspace_remote.go", 308, 308},
+		{"workspace_remote.go", 445, 445}: {"modules/sessions/workspace_remote.go", 442, 442},
+		{"workspace_remote.go", 446, 446}: {"modules/sessions/workspace_remote.go", 443, 443},
+		// The stored shape of a session template, the standing of a launch, a profile's session
+		// work grant and a run's work binding left the files of the paid capabilities that
+		// carried them (templates, departments, orchestration and work items) for files every
+		// build carries; the readers that stayed stand where those moves left them.
+		{"templates.go", 58, 58}:   {"modules/sessions/session_template_body.go", 60, 60},
+		{"templates.go", 85, 85}:   {"modules/sessions/session_template_body.go", 83, 83},
+		{"templates.go", 86, 86}:   {"modules/sessions/session_template_body.go", 84, 84},
+		{"templates.go", 203, 203}: {"modules/sessions/templates.go", 109, 109},
+		{"templates.go", 205, 205}: {"modules/sessions/templates.go", 111, 111},
+		// The built-in template list stays with the withheld authoring (templates.go); the name
+		// is shown, in every build, by the template's stored view (toTemplateDTO).
+		{"templates.go", 675, 675}:                           {"modules/sessions/session_template_body.go", 105, 105},
+		{"department_standards.go", 325, 325}:                {"modules/sessions/department_standards.go", 253, 253},
+		{"modules/sessions/orchestration_work.go", 87, 87}:   {"modules/sessions/orchestration_work.go", 57, 57},
+		{"modules/sessions/orchestration_work.go", 145, 145}: {"modules/sessions/orchestration_work.go", 115, 115},
+		{"runtime_work_launch.go", 158, 158}:                 {"modules/sessions/runtime_work_launch.go", 103, 103},
+		{"runtime_work_launch.go", 309, 309}:                 {"modules/sessions/runtime_work_launch.go", 254, 254},
+		{"runtime_work_lease.go", 315, 315}:                  {"modules/sessions/run_work_lease.go", 315, 315},
+		{"runtime_work_lease.go", 333, 333}:                  {"modules/sessions/run_work_lease.go", 333, 333},
+		{"modules/sessions/runtime_work_scope.go", 57, 57}:   {"modules/sessions/run_work_scope.go", 57, 57},
+	}
+	namespace, _, _ := strings.Cut(string(kind), ".")
+	// Bare citations can relocate only within their owning module. Explicit
+	// paths name shared readers and retain their cross-module relocations.
+	if current, ok := relocated[citation{cited, first, last}]; ok &&
+		(strings.Contains(cited, "/") || strings.HasPrefix(current.file, "modules/"+namespace+"/")) {
+		return current.file, current.last
+	}
+	return cited, last
+}
+
+// Historical custody is limited to exact kind/reason/citation triples, and to Community or,
+// in the licensed build, to the five citations the licensed overlay replaces
+// (overlayReplacedCitations). Shared citations in the same reason must still resolve in the
+// current tree.
 func historicalBusinessNoneCitation(community bool, kind model.Kind, reason, cited string) bool {
-	if !community {
+	if !community && !slices.Contains(overlayReplacedCitations, cited) {
 		return false
 	}
 	for _, historical := range historicalBusinessNoneCitations[historicalNoneDeclaration{kind, reason}] {
@@ -120,6 +267,71 @@ func historicalBusinessNoneCitation(community bool, kind model.Kind, reason, cit
 		}
 	}
 	return false
+}
+
+// overlayReplacedCitations are the historical citations that name a line of a file the
+// licensed overlay replaces with its own version: nhilifecycle_sweep.go, agentidentity.go,
+// roster.go and core/auth/caep_events.go. The line is the one this tree's history recorded,
+// and the replacement may end before it; this tree cannot read the replacement. The licensed
+// build skips exactly these when the recorded triple matches. Every other historical
+// citation has no custody there and must resolve, as every current one does.
+var overlayReplacedCitations = []string{
+	"nhilifecycle_sweep.go:492",
+	"nhilifecycle_sweep.go:494",
+	"agentidentity.go:269",
+	"modules/governance/roster.go:277",
+	"core/auth/caep_events.go:182",
+}
+
+// The licensed build skips a historical citation only for the five lines of the files its
+// overlay replaces, and only under the kind and reason already recorded. Community keeps its
+// custody of all of them.
+func TestHistoricalCitationCustodyInTheLicensedBuildIsLimitedToOverlayFiles(t *testing.T) {
+	type historicalCitation struct {
+		kind          model.Kind
+		reason, cited string
+	}
+	replaced := []historicalCitation{
+		{"governance.nhi_lifecycle", "monitor, alert or blocked, compared at nhilifecycle_sweep.go:492", "nhilifecycle_sweep.go:492"},
+		{"governance.nhi_lifecycle", "a lifecycle reason returned with a block and rendered: nhilifecycle_sweep.go:494, nhilifecycle.go:277", "nhilifecycle_sweep.go:494"},
+		{"governance.nhi_lifecycle", "empty or agent, compared at agentidentity.go:269", "agentidentity.go:269"},
+		{"core.identity", "closed governance keys and allow-listed, non-identifying directory attributes: modules/governance/roster.go:45, modules/governance/roster.go:277", "modules/governance/roster.go:277"},
+		{"core.set_seen_jti", "a SET publisher id, compared to refuse a replay and resolved to a publisher: core/auth/set_publisher.go:237, core/auth/caep_events.go:182", "core/auth/caep_events.go:182"},
+	}
+	if len(replaced) != len(overlayReplacedCitations) {
+		t.Fatalf("this test names %d overlay citations, the list holds %d", len(replaced), len(overlayReplacedCitations))
+	}
+	for _, c := range replaced {
+		if !slices.Contains(overlayReplacedCitations, c.cited) {
+			t.Errorf("%s is not in overlayReplacedCitations", c.cited)
+		}
+		if !historicalBusinessNoneCitation(true, c.kind, c.reason, c.cited) {
+			t.Errorf("Community lost its custody of %s of %s", c.cited, c.kind)
+		}
+		if !historicalBusinessNoneCitation(false, c.kind, c.reason, c.cited) {
+			t.Errorf("the licensed build must skip %s of %s: the overlay replaces its file", c.cited, c.kind)
+		}
+		if historicalBusinessNoneCitation(false, c.kind, c.reason+" changed", c.cited) {
+			t.Errorf("the licensed build skipped %s under a reason nobody recorded", c.cited)
+		}
+		if historicalBusinessNoneCitation(false, c.kind+"_new", c.reason, c.cited) {
+			t.Errorf("the licensed build skipped %s under a kind nobody recorded", c.cited)
+		}
+	}
+	// A recorded citation outside the five is Community's alone, even in a file the overlay
+	// replaces: roster.go:339 is a line of the same file as roster.go:277.
+	for _, c := range []historicalCitation{
+		{"finops.cost_center", "operator display text or tags of a cost center, rendered only: costcenter.go:42-56", "costcenter.go:42-56"},
+		{"governance.collection", "a directory source name, a lookup key and a rendered label: roster.go:339, roster.go:512", "roster.go:339"},
+		{"governance.nhi_lifecycle", "ok, stale or unknown, counted by status only: reportsource.go:65, nhilifecycle_sweep.go:431", "nhilifecycle_sweep.go:431"},
+	} {
+		if !historicalBusinessNoneCitation(true, c.kind, c.reason, c.cited) {
+			t.Fatalf("Community lost its custody of %s", c.cited)
+		}
+		if historicalBusinessNoneCitation(false, c.kind, c.reason, c.cited) {
+			t.Errorf("the licensed build skipped %s, which is not one of the overlay's five", c.cited)
+		}
+	}
 }
 
 type historicalNoneDeclaration struct {
@@ -197,6 +409,20 @@ var historicalBusinessNoneCitations = map[historicalNoneDeclaration][]string{
 	{"governance.nhi_lifecycle", "a lifecycle reason returned with a block and rendered: nhilifecycle_sweep.go:494, nhilifecycle.go:277"}:                                 {"nhilifecycle_sweep.go:494"},
 	{"governance.nhi_lifecycle", "empty or agent, compared at agentidentity.go:269"}:                                                                                      {"agentidentity.go:269"},
 	{"governance.nhi_lifecycle_event", "a lifecycle event name, rendered only: nhilifecycle_handlers.go:143"}:                                                             {"nhilifecycle_handlers.go:143"},
+	// Custom role and permission group validators, and routine policies, left Community.
+	// The licensed build keeps them at the same names (scopedadmin_handlers.go, routines.go,
+	// routinepolicy_resolve.go); each citation was checked in that change's parent.
+	{"governance.custom_role", "a <kind>:<verb> catalog permission, validated at scopedadmin_handlers.go:188-196"}:                                                       {"scopedadmin_handlers.go:188-196"},
+	{"governance.permission_group", "a <kind>:<verb> catalog permission, validated at scopedadmin_handlers.go:188-196"}:                                                  {"scopedadmin_handlers.go:188-196"},
+	{"governance.custom_role", "an identifier-class role or group name: scopedadmin_handlers.go:170-183"}:                                                                {"scopedadmin_handlers.go:170-183"},
+	{"governance.permission_group", "an identifier-class role or group name: scopedadmin_handlers.go:170-183"}:                                                           {"scopedadmin_handlers.go:170-183"},
+	{"governance.custom_role", "bounded operator prose (scopedadmin_handlers.go:230-235), rendered only: scopedadmin_handlers.go:100, scopedadmin_handlers.go:108"}:      {"scopedadmin_handlers.go:230-235"},
+	{"governance.permission_group", "bounded operator prose (scopedadmin_handlers.go:230-235), rendered only: scopedadmin_handlers.go:100, scopedadmin_handlers.go:108"}: {"scopedadmin_handlers.go:230-235"},
+	{"governance.custom_role", "a built-in role name or empty: scopedadmin_handlers.go:221"}:                                                                             {"scopedadmin_handlers.go:221"},
+	{"governance.routine_policy", "an operator policy label, rendered only: routines.go:86"}:                                                                             {"routines.go:86"},
+	{"governance.routine_policy", "tenant, workspace or user: routines.go:201-208, routinepolicy_resolve.go:338-357"}:                                                    {"routines.go:201-208", "routinepolicy_resolve.go:338-357"},
+	{"governance.routine_policy", "a cron pattern, canonicalized and compared as a schedule: routinepolicy_resolve.go:292-300"}:                                          {"routinepolicy_resolve.go:292-300"},
+	{"governance.routine_policy", "an environment id collected into the blocked set: routinepolicy_resolve.go:282-289"}:                                                  {"routinepolicy_resolve.go:282-289"},
 	// The directory roster sync stayed in Business (roster.go:339, :369, :399, :277 of 46cfbf0c's parent); the inventory
 	// readers the same declarations cite moved to identity_inventory.go and relocate above.
 	{"governance.collection", "directory group metadata whose email, UPN and credential keys are dropped before storage (roster.go:51, roster.go:399); no reader decodes it: roster.go:512"}: {"roster.go:399"},
@@ -217,7 +443,7 @@ var historicalBusinessNoneCitations = map[historicalNoneDeclaration][]string{
 	{"deploy.definition", "the linked core Deployment row id, read back only through the deployment repository: lifecycle.go:651, definitions.go:325"}: {"lifecycle.go:651", "definitions.go:325"},
 	{"deploy.definition", "the logical deployment name, rendered and used as the approval subject label: definitions.go:63, lifecycle.go:122"}:         {"definitions.go:63", "lifecycle.go:122"},
 	{"deploy.operation", "a bounded outcome summary, only rendered: lifecycle.go:676, operations.go:40"}:                                               {"lifecycle.go:676", "operations.go:40"},
-	{"deploy.operation", "a governance approval reference (approval id, no-gate or break-glass handle) resolved only as an approval: cmd/olivares/internal/approvalbridge/approvalbridge.go:509, cmd/olivares/internal/approvalbridge/approvalbridge.go:512, cmd/olivares/internal/approvalbridge/approvalbridge.go:518; the stored copy is only rendered: operations.go:39"}: {"operations.go:39"},
+	{"deploy.operation", "a governance approval reference (approval id, no-gate or break-glass handle) resolved only as an approval: cmd/olivares/internal/approvalcore/approvalcore.go:528, cmd/olivares/internal/approvalcore/approvalcore.go:531, cmd/olivares/internal/approvalcore/approvalcore.go:532; the stored copy is only rendered: operations.go:39"}: {"operations.go:39"},
 	{"deploy.operation", "a hex SHA-256 binding an approval to one transition, compared only as a hash: helpers.go:210, lifecycle.go:314"}:                                                                                                                                                                  {"helpers.go:210", "lifecycle.go:314"},
 	{"deploy.operation", "closed set of operation outcomes: lifecycle.go:29, lifecycle.go:36"}:                                                                                                                                                                                                              {"lifecycle.go:29", "lifecycle.go:36"},
 	{"deploy.operation", "closed set plan|apply|verify|retire: lifecycle.go:21, lifecycle.go:24"}:                                                                                                                                                                                                           {"lifecycle.go:21", "lifecycle.go:24"},
@@ -280,8 +506,10 @@ func TestHistoricalBusinessNoneCitationsAreExact(t *testing.T) {
 			if !historicalBusinessNoneCitation(true, tc.kind, tc.reason, tc.cited) {
 				t.Error("lost exact immutable historical citation")
 			}
-			if historicalBusinessNoneCitation(false, tc.kind, tc.reason, tc.cited) {
-				t.Error("Business must resolve its actual reader")
+			// The licensed build resolves its actual reader, except the five lines of files
+			// its overlay replaces (overlayReplacedCitations).
+			if replaced := slices.Contains(overlayReplacedCitations, tc.cited); historicalBusinessNoneCitation(false, tc.kind, tc.reason, tc.cited) != replaced {
+				t.Errorf("the licensed build skips %s = %v, want %v", tc.cited, !replaced, replaced)
 			}
 			for _, kind := range []model.Kind{"notify.route", tc.kind + "_new"} {
 				if historicalBusinessNoneCitation(true, kind, tc.reason, tc.cited) {
@@ -496,5 +724,29 @@ func TestOrchestrationDtoCitationsDoNotResolveAgainstOtherModules(t *testing.T) 
 				t.Error("admitted an orchestration reader short of its relocated lines")
 			}
 		})
+	}
+}
+
+func TestCompositionCitationLocationsRemainExact(t *testing.T) {
+	key := censusCitationKey{"fixture.row", censusCitationLocation{"old.go", 40, 42}}
+	compositionCitationLocations[key] = censusCitationLocation{"modules/fixture/current.go", 8, 12}
+	t.Cleanup(func() { delete(compositionCitationLocations, key) })
+	counts := map[string][]int{"modules/fixture/current.go": {12}}
+	if !localNoneCitationResolves(counts, key.kind, "old.go", 40, 42) {
+		t.Fatal("exact relocated reader did not resolve")
+	}
+	for _, tc := range []struct {
+		kind        model.Kind
+		first, last int
+	}{{"other.row", 40, 42}, {key.kind, 39, 42}, {key.kind, 40, 43}} {
+		if localNoneCitationResolves(counts, tc.kind, "old.go", tc.first, tc.last) {
+			t.Fatal("relocation admitted a different citation")
+		}
+	}
+	if localNoneCitationResolves(map[string][]int{"modules/fixture/current.go": {11}}, key.kind, "old.go", 40, 42) {
+		t.Fatal("short reader resolved")
+	}
+	if localNoneCitationResolves(map[string][]int{"modules/other/current.go": {999}}, key.kind, "old.go", 40, 42) {
+		t.Fatal("foreign reader resolved")
 	}
 }

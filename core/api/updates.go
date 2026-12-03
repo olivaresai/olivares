@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
 )
@@ -22,6 +24,9 @@ type UpdateService interface {
 	// cannot be reached is a CheckError in the reply, not a failure of the call: the
 	// page still names the installed version.
 	UpdateStatus(ctx context.Context) (UpdateStatusDTO, error)
+	// UpdateBaseline is what the engine knows WITHOUT asking the channel: its edition,
+	// version, running sessions and any licensed-edition step. It makes no network call.
+	UpdateBaseline(ctx context.Context) UpdateStatusDTO
 	// ApplyUpdate installs the newest release (verified and atomic, as `olivares
 	// upgrade --yes`) and restarts the engine on it. actor is the administrator who asked.
 	ApplyUpdate(ctx context.Context, actor auth.Principal) (UpdateStatusDTO, error)
@@ -38,8 +43,12 @@ type UpdateStatusDTO struct {
 	// Available is the newest release in the channel, when the check reached it.
 	Available       string `json:"available,omitempty"`
 	UpdateAvailable bool   `json:"update_available"`
-	ReleasedAt      string `json:"released_at,omitempty"`
-	Notes           string `json:"notes,omitempty"`
+	// ManifestVerified reports a successful signature check of the available release
+	// manifest, not an attestation of the installed binary or downloaded artifact.
+	// Omitted when the existing upgrade command did not report verification.
+	ManifestVerified bool   `json:"manifest_verified,omitempty"`
+	ReleasedAt       string `json:"released_at,omitempty"`
+	Notes            string `json:"notes,omitempty"`
 	// Security marks a release that fixes a published advisory.
 	Security   bool     `json:"security,omitempty"`
 	Advisories []string `json:"advisories,omitempty"`
@@ -59,12 +68,26 @@ type UpdateStatusDTO struct {
 	// EditionSwitch is present on a Community build that holds a live Business or Enterprise
 	// license: the move to the licensed build, which the plan above then describes.
 	EditionSwitch *EditionSwitchDTO `json:"edition_switch,omitempty"`
+	// CheckedAt is when the channel facts above were checked; absent when this engine
+	// has not checked since it started (a plain read asks the network nothing).
+	CheckedAt string `json:"checked_at,omitempty"`
+	// Warnings is what the pre-upgrade check of that check found, in `olivares upgrade`'s
+	// own words and order: a registered folder the update will refuse at every use, a
+	// license CRL it could not record. Empty after a check that found nothing; absent
+	// before any check.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// lastUpdateCheck keeps the Updates page's last channel check in this process.
+type lastUpdateCheck struct {
+	mu  sync.Mutex
+	dto *UpdateStatusDTO
 }
 
 // EditionSwitchDTO is the one next step from a Community build to the licensed build, for the
 // way this installation was installed.
 type EditionSwitchDTO struct {
-	// To is the edition the license entitles: business or enterprise (one licensed build).
+	// To is the edition the license entitles: engineer, business or enterprise (one licensed build).
 	To string `json:"to"`
 	// Install is how this engine was installed: binary, container, package or kubernetes.
 	Install string `json:"install"`
@@ -95,17 +118,41 @@ func (s *Server) updateSvc(w http.ResponseWriter, r *http.Request) (UpdateServic
 	return s.updates, true
 }
 
+// handleUpdateStatus answers the Updates page. A plain read asks the release channel
+// nothing: it answers what the engine knows and the last check this process made.
+// ?check=true checks the channel now, keeps the answer and returns it.
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	svc, ok := s.updateSvc(w, r)
 	if !ok {
 		return
 	}
-	dto, err := svc.UpdateStatus(r.Context())
-	if err != nil {
-		s.writeError(w, r, err)
+	if r.URL.Query().Get("check") == "true" {
+		dto, err := svc.UpdateStatus(r.Context())
+		if err != nil {
+			s.writeError(w, r, err)
+			return
+		}
+		dto.CheckedAt = time.Now().UTC().Format(time.RFC3339)
+		s.lastUpdateCheck.mu.Lock()
+		kept := dto
+		s.lastUpdateCheck.dto = &kept
+		s.lastUpdateCheck.mu.Unlock()
+		writeJSON(w, http.StatusOK, dto)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto)
+	out := svc.UpdateBaseline(r.Context())
+	s.lastUpdateCheck.mu.Lock()
+	last := s.lastUpdateCheck.dto
+	s.lastUpdateCheck.mu.Unlock()
+	if last != nil {
+		// The channel's facts come from the last check; what changes without the
+		// network (the running version, the sessions) is read now.
+		out.Channel, out.Available, out.UpdateAvailable = last.Channel, last.Available, last.UpdateAvailable
+		out.ManifestVerified, out.ReleasedAt, out.Notes = last.ManifestVerified, last.ReleasedAt, last.Notes
+		out.Security, out.Advisories, out.CheckError = last.Security, last.Advisories, last.CheckError
+		out.RestartRequired, out.CheckedAt, out.Warnings = last.RestartRequired, last.CheckedAt, last.Warnings
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // handleApplyUpdate replaces the engine binary, so it needs the administrative

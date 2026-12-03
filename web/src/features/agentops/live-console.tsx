@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useModelName } from './model-choices'
@@ -15,17 +15,19 @@ import {
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Notice } from '@/components/ui/notice'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toaster'
 import { LiveDot } from '@/features/shared'
 import { ApiError } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
 import { useSessionStore } from '@/stores/session'
+import { useAuth } from '@/lib/auth/context'
 import { useTenantStore } from '@/stores/tenant'
 import { useRunAttach } from './attach'
 import { sendBlockedReason, sendTurn } from './session-turn'
 import { useTurnInterrupt } from './turn-interrupt'
-import type { AttachFrame, RunDTO } from './types'
+import type { AttachFrame, RunDTO } from '@/lib/api/sessions/types'
 import {
   isQuiet,
   mapConversationFrames,
@@ -102,7 +104,8 @@ function LiveConsoleSession({ run }: { run: RunDTO }) {
   const { status, ended, ioUnavailable, retry } = useRunAttach({
     runRef: run.run_ref,
     enabled: !isRemote,
-    sessionKey: [run.state, run.transport, run.started_at].join(':'),
+    sessionKey: [run.transport, run.started_at].join(':'),
+    state: run.state,
     onFrame,
     onLag,
   })
@@ -125,14 +128,28 @@ function LiveConsoleSession({ run }: { run: RunDTO }) {
   const [wire, setWire] = useState('')
   const sendReasonId = useId()
   const wireReasonId = useId()
+  // A thought is the conversation's quiet row; this live tile shows what the tool
+  // did and said, as before thoughts were items.
   const items = mapConversationFrames(
     frames.map((f) => f.line),
     frames.map((f) => f.at),
-  ).filter((item) => !isQuiet(item))
+  ).filter((item) => !isQuiet(item) && item.kind !== 'thought')
   const turn = useTurnInterrupt(run)
+  const { activeTenant: tenant } = useAuth()
   const inputMutation = useMutation({
-    mutationFn: async (payload: { value: string; asWire: boolean }) => {
-      return sendTurn(run, payload.value, payload.asWire)
+    // The tenant travels with the send: a send paused offline and resumed after
+    // a tenant switch still goes to the tenant it was typed in.
+    mutationFn: async (payload: {
+      value: string
+      asWire: boolean
+      tenant: string | null
+    }) => {
+      return sendTurn(
+        run,
+        payload.value,
+        { tenant: payload.tenant },
+        payload.asWire,
+      )
     },
     // Cleared ONLY on an accepted response: a refused turn (400, 409, 503 UNKNOWN)
     // leaves the operator's text in the box, because losing it would make a retry a
@@ -167,17 +184,17 @@ function LiveConsoleSession({ run }: { run: RunDTO }) {
     e.preventDefault()
     const l = line.trim()
     if (!l || inputMutation.isPending) return
-    inputMutation.mutate({ value: l, asWire: false })
+    inputMutation.mutate({ value: l, asWire: false, tenant })
   }
   const onSubmitWire = (e: FormEvent) => {
     e.preventDefault()
     const l = wire.trim()
     if (!l || inputMutation.isPending) return
-    inputMutation.mutate({ value: l, asWire: true })
+    inputMutation.mutate({ value: l, asWire: true, tenant })
   }
 
   if (isRemote) {
-    return <Notice icon={Radio}>{t('live.remoteControl')}</Notice>
+    return <Notice icon={<Radio />}>{t('live.remoteControl')}</Notice>
   }
 
   return (
@@ -252,7 +269,7 @@ function LiveConsoleSession({ run }: { run: RunDTO }) {
         tabIndex={0}
         role="log"
         aria-label={t('detail.live')}
-        className="h-80 overflow-auto rounded-md border border-border bg-surface p-2 text-body leading-snug focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+        className="h-80 overflow-auto rounded-md border border-border bg-surface p-2 text-body leading-snug focus-ring"
       >
         {items.length === 0 ? (
           <p className="p-2 text-muted-foreground">
@@ -292,7 +309,7 @@ function LiveConsoleSession({ run }: { run: RunDTO }) {
           it, and the CLI and the API keep it. */}
       {import.meta.env.DEV && (
         <details className="text-caption text-muted-foreground">
-          <summary className="cursor-pointer outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <summary className="cursor-pointer outline-none hover:text-foreground focus-ring">
             {t('live.advanced')}
           </summary>
           <p className="mt-1">{t('live.advancedHint')}</p>
@@ -419,21 +436,6 @@ function LiveConversationLine({
       )}
     >
       {item.text || item.summary}
-    </div>
-  )
-}
-
-function Notice({
-  icon: Icon,
-  children,
-}: {
-  icon: typeof Radio
-  children: React.ReactNode
-}) {
-  return (
-    <div className="flex items-start gap-2 rounded-md border border-border bg-muted px-3 py-2.5 text-body text-muted-foreground">
-      <Icon className="mt-0.5 size-4 shrink-0" />
-      <span>{children}</span>
     </div>
   )
 }

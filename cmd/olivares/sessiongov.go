@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,19 +14,21 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalbridge"
-	"github.com/olivaresai/olivares/cmd/olivares/internal/inferencepep"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/pepkit"
+	coreadmission "github.com/olivaresai/olivares/core/admission"
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/finops"
 	"github.com/olivaresai/olivares/modules/governance"
-	"github.com/olivaresai/olivares/modules/knowledge"
+	ctxpolicy "github.com/olivaresai/olivares/modules/schema/knowledge"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -63,7 +65,7 @@ const (
 	// sessionLaunchAction is the governed action a privileged launch opens an approval
 	// for — pre-classified CRITICAL in governance/risktier.go so the two-person
 	// floor + AAL3 step-up apply. An approval is opened ONLY for a privileged launch.
-	sessionLaunchAction      = approvalbridge.SessionLaunchAction
+	sessionLaunchAction      = approvalcore.SessionLaunchAction
 	sessionLaunchSubjectKind = "sessions.run"
 
 	// The managed PEP-hook env the launched `claude` carries so its PreToolUse hook
@@ -214,15 +216,25 @@ type sessionStopGate struct {
 
 var _ sessions.StopGate = sessionStopGate{}
 
+// sessionStopSubject is a session's stop dimensions in the kill switch's terms.
+func sessionStopSubject(dims sessions.StopDims) governance.StopSubject {
+	return governance.StopSubject{AgentRef: dims.AgentRef, PersonRef: dims.OwnerRef, GroupRefs: dims.GroupRefs,
+		ProviderRefs: dims.ProviderRefs, NodeRef: dims.NodeRef}
+}
+
 func (g sessionStopGate) Check(ctx context.Context, tenant model.TenantID, dims sessions.StopDims) (sessions.StopDecision, error) {
-	st, err := g.guard.KillSwitchState(ctx, tenant)
+	// The kill switches are the organization's, read with the engine's authority as an
+	// admission reads: a launch of a person confined to a department carries a Scope that
+	// cannot see them, and refusing every such launch was the gate failing on its read, not
+	// a stop.
+	st, err := g.guard.KillSwitchState(api.DetachRequestContext(ctx), tenant)
 	if err != nil {
 		return sessions.StopDecision{}, err // module fails CLOSED on error
 	}
-	if id, stopped := st.Stopped(strings.TrimSpace(dims.AgentRef)); stopped {
-		subject := firstNonEmptyStr(strings.TrimSpace(dims.RunRef), strings.TrimSpace(dims.AgentRef))
+	if id, scope, stopped := st.StoppedSubject(sessionStopSubject(dims)); stopped {
+		subject := firstNonEmptyStr(strings.TrimSpace(dims.RunRef), firstNonEmptyStr(strings.TrimSpace(dims.AgentRef), strings.TrimSpace(dims.OwnerRef)))
 		g.rec.record(ctx, tenant, id, "sessions-launch", subject, strings.TrimSpace(dims.AgentRef))
-		return sessions.StopDecision{Stopped: true, StopRef: id.String(), Scope: stopScopeOf(st, id)}, nil
+		return sessions.StopDecision{Stopped: true, StopRef: id.String(), Scope: scope}, nil
 	}
 	return sessions.StopDecision{}, nil
 }
@@ -232,7 +244,7 @@ func (g sessionStopGate) Check(ctx context.Context, tenant model.TenantID, dims 
 // ---------------------------------------------------------------------------
 
 type sessionContextPolicyResolver interface {
-	inferencepep.ContextPolicyResolver
+	pepkit.ContextPolicyResolver
 	HasContextPolicies(context.Context, model.TenantID) (bool, error)
 }
 
@@ -253,9 +265,15 @@ type sessionLaunchGate struct {
 	stopDeny       *stopDenyRecorder            // shared stop-denial audit recorder
 	budgetPosture  availabilityPosture          // read-error posture for the budget control
 	contextPosture availabilityPosture          // read-error posture for the context-policy control
-	clock          func() time.Time
-	log            *slog.Logger
+	// active says whether the module behind a control runs now (nil ⇒ every module runs),
+	// so a module turned on or off after boot governs the next launch.
+	active func(module string) bool
+	clock  func() time.Time
+	log    *slog.Logger
 }
+
+// runs reports whether module runs on this node now.
+func (g *sessionLaunchGate) runs(module string) bool { return g.active == nil || g.active(module) }
 
 var _ sessions.LaunchGate = (*sessionLaunchGate)(nil)
 
@@ -288,11 +306,11 @@ func (g *sessionLaunchGate) recordBudgetFailure(outcome, reason string, cause er
 // admissionUnreachable reports whether admission's answer is the ledger being unreachable:
 // the deny-closed refusal it answers with, or an error that is a store fault. It is the
 // one outcome the availability posture decides.
-func admissionUnreachable(res finops.Reservation, err error) bool {
+func admissionUnreachable(res coreadmission.Reservation, err error) bool {
 	if err != nil {
 		return errors.Is(err, store.ErrStoreUnavailable)
 	}
-	return !res.Allowed && res.Reason == finops.ReasonStoreUnreachable
+	return !res.Allowed && res.Reason == coreadmission.ReasonStoreUnreachable
 }
 
 // budgetUnavailable answers a launch whose ledger admission could not reach, by the
@@ -323,14 +341,14 @@ func (g *sessionLaunchGate) budgetAdmissionEngaged(ctx context.Context, tenant m
 
 func (g *sessionLaunchGate) budgetUnavailable(cause error) (sessions.LaunchDecision, bool) {
 	if g.budgetPosture == availabilityFailClosed {
-		g.recordBudgetFailure("refused", finops.ReasonStoreUnreachable, cause)
+		g.recordBudgetFailure("refused", coreadmission.ReasonStoreUnreachable, cause)
 		return sessions.LaunchDecision{
 			Allowed:      false,
 			Reason:       "session budget control unavailable (deny-closed)",
 			DeniedStatus: http.StatusServiceUnavailable,
 		}, false
 	}
-	g.recordBudgetFailure("launched", finops.ReasonStoreUnreachable, cause)
+	g.recordBudgetFailure("launched", coreadmission.ReasonStoreUnreachable, cause)
 	return sessions.LaunchDecision{}, true
 }
 
@@ -344,9 +362,12 @@ const launchAdmissionDomain = "olivares.session.launch.admission.v1"
 // whose dimensions changed (another agent identity, another model) asks a new question
 // under a key of its own rather than conflicting with the launch. A launch without a run
 // reference gets a fresh key.
-func launchAdmission(intent sessions.LaunchIntent) finops.AdmissionRequest {
-	dims := finops.SpendDims{
+func launchAdmission(intent sessions.LaunchIntent) coreadmission.AdmissionRequest {
+	groups := append([]string(nil), intent.UserGroupRefs...)
+	sort.Strings(groups) // the admission payload and its key must not depend on the order
+	dims := coreadmission.SpendDims{
 		AgentRef: intent.AgentRef, SessionRef: intent.RunRef, ModelRef: intent.Model,
+		UserGroupRefs: groups,
 		// The session's workspace is its FinOps WorkspaceRef dimension, so a
 		// workspace-scoped enforcing budget also caps the launch. Admission resolves the
 		// firm identity itself from AgentRef when an identity budget exists.
@@ -354,11 +375,13 @@ func launchAdmission(intent sessions.LaunchIntent) finops.AdmissionRequest {
 	}
 	key := model.NewID().String()
 	if run := strings.TrimSpace(intent.RunRef); run != "" {
-		key = run + "/" + launchDimsDigest(dims)
+		key = run + "/" + launchDimsDigest(dims, intent.Actor)
 	}
-	return finops.AdmissionRequest{
-		Scope: finops.AdmissionScopeSessionLaunch,
-		Dims:  dims,
+	return coreadmission.AdmissionRequest{
+		Scope:    coreadmission.AdmissionScopeSessionLaunch,
+		Dims:     dims,
+		ActorRef: intent.Actor,
+		Groups:   groups,
 		// A launch never learns what the session goes on to spend: that arrives later, per
 		// request, on the bus. It has nothing to commit or release, so it holds nothing
 		// (engineGateNoEstimate, budgetgate.go).
@@ -371,12 +394,19 @@ func launchAdmission(intent sessions.LaunchIntent) finops.AdmissionRequest {
 }
 
 // launchDimsDigest is the hex SHA-256 of every dimension launchAdmission sets, each
-// length-prefixed so no two sets of dimensions share an encoding.
-func launchDimsDigest(dims finops.SpendDims) string {
+// length-prefixed so no two sets of dimensions share an encoding. The actor and the groups
+// join only when a launch carries them, so a launch without either keeps its key.
+func launchDimsDigest(dims coreadmission.SpendDims, actor string) string {
 	h := sha256.New()
 	writeLenPrefixed(h, []byte(launchAdmissionDomain))
 	for _, v := range []string{dims.AgentRef, dims.SessionRef, dims.ModelRef, dims.WorkspaceRef} {
 		writeLenPrefixed(h, []byte(v))
+	}
+	if actor != "" || len(dims.UserGroupRefs) > 0 {
+		writeLenPrefixed(h, []byte(actor))
+		for _, g := range dims.UserGroupRefs {
+			writeLenPrefixed(h, []byte(g))
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -402,8 +432,10 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	//    without it keeps today's behavior, and a probe ERROR falls through to
 	//    Reserve, which owns the unreachable postures. A budget created while a
 	//    session runs does not see that session's reservation; it sees its settled
-	//    spend, exactly as before.
-	if g.fin != nil && g.budgetAdmissionEngaged(ctx, tenant) {
+	//    spend, exactly as before. Admission is asked while FinOps runs (its pooled
+	//    budgets) and wherever the edition holds the limits per person, whether FinOps
+	//    runs or not (admissionInForce).
+	if g.fin != nil && admissionInForce(g.runs) && g.budgetAdmissionEngaged(ctx, tenant) {
 		chk, err := g.fin.Reserve(ctx, tenant, launchAdmission(intent))
 		switch {
 		case admissionUnreachable(chk, err):
@@ -422,19 +454,19 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 				Reason:       "session budget admission failed (deny-closed)",
 				DeniedStatus: http.StatusServiceUnavailable,
 			}, nil
-		case !chk.Allowed && chk.Reason == finops.ReasonAdmissionIntegrity:
+		case !chk.Allowed && chk.Reason == coreadmission.ReasonAdmissionIntegrity:
 			// Admission refuses a key whose row failed its integrity check in every
 			// posture: the ledger answered, so the posture has nothing to decide, and the
 			// refusal is not a budget cap.
 			return sessions.LaunchDecision{
 				Allowed:      false,
-				Reason:       finops.ReasonAdmissionIntegrity,
+				Reason:       coreadmission.ReasonAdmissionIntegrity,
 				DeniedStatus: http.StatusServiceUnavailable,
 			}, nil
 		case !chk.Allowed:
 			return sessions.LaunchDecision{
 				Allowed:      false,
-				Reason:       "session budget " + budgetActionLabel(chk.Action), // money-free (docs/SECURITY-HARDENING.md)
+				Reason:       launchBudgetRefusal(chk), // money-free (docs/SECURITY-HARDENING.md)
 				DeniedStatus: budgetStatus(chk.Action),
 			}, nil
 		}
@@ -472,11 +504,11 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	}
 
 	var ctxSummary string
-	if g.contextPolicy != nil {
+	if g.contextPolicy != nil && g.runs("knowledge") {
 		configured, cperr := g.contextPolicy.HasContextPolicies(ctx, tenant)
-		var ctxPol knowledge.EffectivePolicy
+		var ctxPol ctxpolicy.EffectivePolicy
 		if cperr == nil && configured {
-			ctxPol, cperr = g.contextPolicy.Apply(ctx, tenant, knowledge.ContextPolicyQuery{
+			ctxPol, cperr = g.contextPolicy.Apply(ctx, tenant, ctxpolicy.ContextPolicyQuery{
 				AgentRef:     intent.AgentRef,
 				WorkspaceRef: intent.WorkspaceRef,
 				Model:        intent.Model,
@@ -619,7 +651,7 @@ func denyUnavailable(reason string) sessions.LaunchDecision {
 func isCriticalLaunch(intent sessions.LaunchIntent) (bool, string) {
 	switch strings.TrimSpace(intent.PermissionMode) {
 	case "dontAsk":
-		if !(intent.TemplateBuiltin && len(intent.AllowedTools) > 0) {
+		if !intent.TemplateBuiltin || len(intent.AllowedTools) <= 0 {
 			return true, "that runs tools without asking"
 		}
 	}
@@ -649,7 +681,7 @@ func sessionLaunchPlanHash(intent sessions.LaunchIntent) string {
 	fields = append(fields, intent.AllowedTools...)
 	fields = append(fields, "profile-tools", strconv.FormatBool(intent.ToolSurfaceDeclared))
 	fields = append(fields, intent.ToolSurface...)
-	// Vault secrets given to the session (modules/sessions session_secret_env.go): an
+	// Vault secrets given to the session (modules/sessions session_secret_values.go): an
 	// approval opened for these NAMES cannot be spent on a launch given more. Appended
 	// only when present, so a launch without secrets keeps the hash it always had.
 	if len(intent.SecretEnv) > 0 {
@@ -743,6 +775,22 @@ func secretEnvNames(refs []sessions.SecretEnvRef) []string {
 		out = append(out, ref.Env+"<-"+ref.Secret)
 	}
 	return out
+}
+
+// launchBudgetRefusal is what the person launching reads when a budget stops them:
+// what stopped it and what to do next, without amounts. A throttle keeps its label.
+func launchBudgetRefusal(chk coreadmission.Reservation) string {
+	if chk.Action != "block" {
+		return "session budget " + budgetActionLabel(chk.Action)
+	}
+	if chk.SpendLimit {
+		return "your spend limit for this period is used up: ask an admin to raise it"
+	}
+	subject := "the budget"
+	if name := strings.TrimSpace(chk.BudgetName); name != "" {
+		subject += " " + strconv.Quote(name)
+	}
+	return subject + " for this period is used up: ask an admin to raise it or add an exception for you"
 }
 
 // budgetActionLabel maps a FinOps action to a money-free reason fragment.
@@ -1008,7 +1056,7 @@ func writeInt64(h hash.Hash, v int64) {
 // the default PEP provisioner is supplied by engine composition. stopDeny is the
 // shared throttled deny recorder (reused
 // from the engine so launch denials and hooks-PEP/MCP denials share one throttle).
-func wireSessionGovernance(set moduleSet, st store.Store, stopDeny *stopDenyRecorder, bus inferencepep.ObservationSink, getenv func(string) string, log *slog.Logger, defaultPEP ...*sessionPEPProvisioner) {
+func wireSessionGovernance(set moduleSet, st store.Store, stopDeny *stopDenyRecorder, bus pepkit.ObservationSink, getenv func(string) string, log *slog.Logger, defaultPEP ...*sessionPEPProvisioner) {
 	if set.sessions == nil {
 		return
 	}
@@ -1017,6 +1065,7 @@ func wireSessionGovernance(set moduleSet, st store.Store, stopDeny *stopDenyReco
 	}
 	if set.gov != nil {
 		set.sessionDependencies.CancelSessionApprovals = set.gov.CancelSessionApprovals
+		set.sessionDependencies.CutSessionApprovals = set.gov.CutSessionApprovals
 	}
 	// Kill-switch pre-flight (fail-closed) + the active-termination sweep.
 	set.sessionDependencies.StopGate = sessionStopGate{guard: set.gov, rec: stopDeny}
@@ -1057,15 +1106,17 @@ func wireSessionGovernance(set moduleSet, st store.Store, stopDeny *stopDenyReco
 		stopDeny:       stopDeny,
 		budgetPosture:  resolveAvailabilityPosture(getenv(envSessionBudgetAvailability), log),
 		contextPosture: resolveAvailabilityPosture(getenv(envSessionContextAvailability), log),
+		active:         set.active,
 		clock:          time.Now,
 		log:            log,
 	}
 	set.sessionDependencies.LaunchGate = buildSessionLaunchGate(set, gate)
+	budgetOn, contextOn := fin != nil && admissionInForce(gate.runs), contextPolicy != nil && gate.runs("knowledge")
 	if log != nil {
 		log.Info("session governance wired",
-			"stop_gate", true, "budget_gate", fin != nil,
-			"budget_posture", gatePosture(fin != nil, gate.budgetPosture), "context_posture", gatePosture(contextPolicy != nil, gate.contextPosture),
-			"hitl_bridge", bridge != nil, "context_policy", contextPolicy != nil, "io_recording", true,
+			"stop_gate", true, "budget_gate", budgetOn,
+			"budget_posture", gatePosture(budgetOn, gate.budgetPosture), "context_posture", gatePosture(contextOn, gate.contextPosture),
+			"hitl_bridge", bridge != nil, "context_policy", contextOn, "io_recording", true,
 			"inference_routed", routing == inferenceRouted, "claim_admission", true)
 		logInferenceRoutingPosture(log, routing)
 		// The gate IS composed, so the line above stays INFO. A fail-open posture, though,
@@ -1080,8 +1131,8 @@ func wireSessionGovernance(set moduleSet, st store.Store, stopDeny *stopDenyReco
 			env     string
 			effect  string
 		}{
-			{"budget", fin != nil, gate.budgetPosture, envSessionBudgetAvailability, "a session launches even when its spend cannot be read"},
-			{"context policy", contextPolicy != nil, gate.contextPosture, envSessionContextAvailability, "a session launches even when its context policy cannot be read"},
+			{"budget", budgetOn, gate.budgetPosture, envSessionBudgetAvailability, "a session launches even when its spend cannot be read"},
+			{"context policy", contextOn, gate.contextPosture, envSessionContextAvailability, "a session launches even when its context policy cannot be read"},
 		} {
 			// A control whose module does not run has nothing to read: it is off, not
 			// fail-open, and the line above says so.
@@ -1192,7 +1243,7 @@ func (g *sessionLaunchGate) scheduledLaunchApproved(ctx context.Context, tenant 
 	if err != nil && g.log != nil {
 		g.log.Warn("session launch-gate: scheduled launch approval unreadable", "approval", s.ApprovalRef, "err", err)
 	}
-	return err == nil && status == approvalbridge.Approved
+	return err == nil && status == approvalcore.Approved
 }
 
 func (g *sessionLaunchGate) ApprovalStatus(ctx context.Context, tenant model.TenantID, intent sessions.LaunchIntent, ref string) (string, error) {
@@ -1206,20 +1257,11 @@ func (g *sessionLaunchGate) ApprovalStatus(ctx context.Context, tenant model.Ten
 
 // budgetGateOf is the launch gate's budget check: the finops module when it runs on
 // this node, else an untyped nil (no budget gate). Never a typed nil.
-func budgetGateOf(fin *finops.Module) budgetChecker {
+func budgetGateOf(fin finopsModule) budgetChecker {
 	if fin == nil {
 		return nil
 	}
 	return fin
-}
-
-// contextPolicyOf is the launch gate's context policy: the knowledge module when
-// it runs on this node, else an untyped nil (no context policy). Never a typed nil.
-func contextPolicyOf(k *knowledge.Module) sessionContextPolicyResolver {
-	if k == nil {
-		return nil
-	}
-	return k
 }
 
 // gatePosture is how the boot line names a launch control: its read-error posture
@@ -1229,4 +1271,68 @@ func gatePosture(wired bool, p availabilityPosture) string {
 		return "off (module not enabled)"
 	}
 	return p.String()
+}
+
+// personLimitsEdition answers whether this build and license hold the limits the server sets
+// per person (EDITIONS U3, Olivares AI Engineer), with the route gate this build binds, asked
+// about their write PUT /v1/m/sessions/usage/limits: a Community build answers 403
+// edition_required naming Engineer, and the licensed build reads the live license at every
+// call. No gate (an engine that checks no edition) holds them.
+func personLimitsEdition() error {
+	if gate := thisEdition.routeGate; gate != nil {
+		return gate(http.MethodPut, "/v1/m/sessions/usage/limits")
+	}
+	return nil
+}
+
+// admissionInForce reports whether a launch or a proxied call asks FinOps admission: while
+// FinOps runs on this node (runs; nil means it runs), whose pooled budgets and group and
+// organization limits are Business's (EDITIONS U5), and wherever the edition holds the limits
+// per person (U3), which admission enforces whether FinOps runs or not. FinOps leaves what is
+// not in force as stored (finops.WithPooledBudgets).
+func admissionInForce(runs func(module string) bool) bool {
+	return runs == nil || runs("finops") || personLimitsEdition() == nil
+}
+
+// secretAttachEdition answers a launch or a resume that attaches secrets of the tenant's
+// store at launch (EDITIONS X4, Olivares AI Engineer; sessions Dependencies.SecretAttach)
+// with the route gate this build binds, asked about the capability's write PUT
+// /v1/m/governance/session-secrets: a Community build answers 403 edition_required naming
+// Engineer, and the licensed build reads the live license at every call. No gate (an engine
+// that checks no edition) attaches.
+func secretAttachEdition() error {
+	if gate := thisEdition.routeGate; gate != nil {
+		return gate(http.MethodPut, "/v1/m/governance/session-secrets")
+	}
+	return nil
+}
+
+// organizationKeysEdition answers whether this build and license hold organization keys, the
+// keys nobody owns that an administrator adds for the organization and shares with everyone on
+// the server (EDITIONS P5, Olivares AI Engineer; sessions Dependencies.OrganizationKeys), with
+// the route gate this build binds, asked about the shared-providers write POST
+// /v1/m/sessions/provider-accounts: a Community build answers 403 edition_required naming
+// Engineer, and the licensed build reads the live license at every call. No gate (an engine
+// that checks no edition) holds them.
+func organizationKeysEdition() error {
+	if gate := thisEdition.routeGate; gate != nil {
+		return gate(http.MethodPost, "/v1/m/sessions/provider-accounts")
+	}
+	return nil
+}
+
+// preparedAccountsEdition answers whether this build and license hold preparing a person's own
+// provider sign-in on their behalf (EDITIONS P11, Olivares AI Business; sessions
+// Dependencies.PreparedAccounts). Below Business it answers 403 edition_required naming Business.
+func preparedAccountsEdition() error {
+	if grant := thisEdition.grantEdition; grant != nil {
+		if !license.EditionCovers(grant(), license.EditionBusiness) {
+			return api.NewEditionRequired(license.EditionBusiness, "prepared-providers", "Preparing a provider account for another person is part of Olivares AI Business.")
+		}
+		return nil
+	}
+	if thisEdition.routeGate != nil {
+		return api.NewEditionRequired(license.EditionBusiness, "prepared-providers", "Preparing a provider account for another person is part of Olivares AI Business.")
+	}
+	return nil
 }

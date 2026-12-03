@@ -2,20 +2,20 @@
 title: "Recipe: deny-closed policies (Cedar / OPA)"
 description: >-
   Wire the restrict-only policy decision point: a Cedar forbid overlay or a
-  permit-by-default OPA policy, validated and dry-run before publishing —
+  permit-by-default OPA policy, validated and dry-run before publishing:
   policies that can only take access away, never widen it.
 sidebar:
   order: 1
 ---
 
-**Edition:** authoring custom Cedar policies, including permits and forbids, requires Business. Community retains enforcement of stored policies, custom roles and scoped grants; they remain readable and revocable. `DELETE /v1/m/governance/pdp/active?engine=cedar` disables only the authored Cedar surface and preserves revision history, managed grants and adopted policies. Fresh Community installations retain built-in roles, native deny-overlay rules and the kill switch. This recipe’s external restrict-only PDP is distinct from authored Cedar permits, which can grant access within their scope. Selecting that external engine (`OLIVARES_PDP_ENGINE`, a Cedar file or OPA) requires Business: Community refuses to start with an engine selected.
+**Edition:** authoring custom Cedar policies, including permits and forbids, requires Olivares AI Business. Olivares AI Community retains enforcement of stored policies, custom roles and scoped grants; they remain readable and revocable. `DELETE /v1/m/governance/pdp/active?engine=cedar` disables only the authored Cedar surface and preserves revision history, managed grants and adopted policies. Fresh Olivares AI Community installations retain built-in roles, native deny-overlay rules and the kill switch. This recipe’s external restrict-only PDP is distinct from authored Cedar permits, which can grant access within their scope. Selecting that external engine (`OLIVARES_PDP_ENGINE`, a Cedar file or OPA) requires Olivares AI Business: Olivares AI Community refuses to start with an engine selected.
 
-**Goal:** add attribute-based restrictions on top of deny-by-default RBAC —
+**Goal:** add attribute-based restrictions on top of deny-by-default RBAC,
 for example, "no one touches resources tagged `secret`, whatever their role
 says."
 
 The one invariant to keep in your head: the PDP **only restricts**. The
-decision composes as RBAC ∩ native ABAC ∩ external PDP — a policy can never
+decision composes as RBAC ∩ native ABAC ∩ external PDP: a policy can never
 grant what the role model denies
 ([the model](/how-to/govern-and-approve/#the-policy-seam-abacpdp-only-restricts)).
 
@@ -28,7 +28,7 @@ OLIVARES_PDP_ENGINE=cedar
 OLIVARES_PDP_CEDAR_FILE=/etc/olivares/policy.cedar
 ```
 
-A Cedar policy is a **forbid overlay** — the base permit stands in for "RBAC
+A Cedar policy is a **forbid overlay**: the base permit stands in for "RBAC
 already decided", and your `forbid` rules subtract:
 
 ```cedar
@@ -67,7 +67,7 @@ allow := false if {
 ```
 
 `true` = no restriction. `false`, a missing result, or **any transport or
-non-2xx error fails closed** — the request is denied, never silently
+non-2xx error fails closed**: the request is denied, never silently
 ungoverned.
 
 ## Validate, dry-run, publish
@@ -98,14 +98,14 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/publish" …
 ## Verify the safety properties
 
 - Restart with an **invalid** policy file: the engine disables only the
-  external PDP and logs it — RBAC and native ABAC keep governing; the
-  control plane does not go down.
-- Every restriction the PDP applies is **audited** — check the ledger after a
+  external PDP and logs it. RBAC and native ABAC keep governing; the
+  server does not go down.
+- Every restriction the PDP applies is **audited**: check the ledger after a
   denied request.
 
 ## Notes
 
-- Policies are versioned and published, not hot-edited files in production —
+- Policies are versioned and published, not hot-edited files in production:
   treat the publish as a reviewed change.
 - For approval-gated (rather than denied) actions, see
   [HITL approvals](/how-to/cookbook/hitl-approvals/).

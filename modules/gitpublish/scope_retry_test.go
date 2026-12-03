@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -56,7 +56,7 @@ func (g *scopePushGate) Push(_ context.Context, r gp.PushRequest) (gp.Result, er
 	if g.held[r.Commit] {
 		<-g.release
 	}
-	return g.fakeGit.apply(r), nil
+	return g.apply(r), nil
 }
 
 // dispatched lists the commits that reached the host, in arrival order.
@@ -219,7 +219,7 @@ func newScopeHarnessOn(t *testing.T, cfg store.Config, wrap ...func(store.Extens
 	h := &harness{t: t, host: newFakeHost(), authz: &fakeAuthority{deny: map[model.ID]error{}}}
 	h.git = &fakeGit{host: h.host, treeFor: map[string]string{shaCommit: shaTree, shaBase: shaTree, shaOther: shaTree}}
 	h.custody = &fakeCustody{host: h.host, cbVer: 1, rbVer: 1, owners: []string{"acme"}, approved: map[string]bool{"cb1": true, "rb1": true, "rb2": true}}
-	h.m = New(Options{ScanSecrets: cleanPublicationScan, Custody: h.custody, Git: h.git, Authority: h.authz, DispatchTimeout: 2 * time.Second})
+	h.m = New(Options{ScanSecrets: cleanPublicationScan, Custody: h.custody, Git: h.git, Authority: h.authz, Gate: &fakeGate{}, DispatchTimeout: 2 * time.Second})
 	st, err := engine.Open(ctx, cfg, func(reg store.ExtensionRegistry) error {
 		for _, w := range wrap {
 			reg = w(reg)

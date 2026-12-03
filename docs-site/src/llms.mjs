@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -29,7 +29,21 @@ export const TITLE = 'Olivares AI documentation'
  * when the table gains its row, never before: the other tools the docs name are observed through
  * connectors, which is a different capability.
  */
-export const SESSION_TOOLS = ['Claude Code', 'Codex', 'Grok Build', 'OpenCode', 'Gemini CLI', 'Cursor CLI']
+export const SESSION_TOOLS = [
+  'Claude Code',
+  'Codex',
+  'Grok Build',
+  'OpenCode',
+  'Gemini CLI',
+  'Cursor CLI',
+  'Antigravity',
+  'Muse Code',
+  'Qwen Code',
+  'Mistral Vibe',
+  'Kimi Code',
+  'GLM Agent',
+  'GitHub Copilot',
+]
 
 /** Top-level docs folders, in reading order, with the heading each gets in llms.txt. */
 const SECTIONS = [
@@ -71,7 +85,7 @@ const OPTIONAL = [
   [SITE_ORIGIN, 'Olivares AI', 'The product site: what Olivares AI is, editions, pricing and downloads.'],
   [`${SITE_ORIGIN}/llms.txt`, 'Olivares AI for assistants (llms.txt)', "The product site's summary for AI assistants."],
   [`${DOCS_ORIGIN}/llms-full.txt`, 'These docs as one file', 'The full text of every page listed above, as Markdown.'],
-  [`${DOCS_ORIGIN}/reference/api/`, 'REST API reference', 'Every route of the control plane API, generated from its OpenAPI document.'],
+  [`${DOCS_ORIGIN}/reference/api/`, 'REST API reference', 'Every route of the REST API, generated from its OpenAPI document.'],
   [`${DOCS_ORIGIN}/reference/api-beta/`, 'Module routes (beta)', 'The beta module routes, generated from their OpenAPI document.'],
   [`${DOCS_ORIGIN}/asyncapi/asyncapi.yaml`, 'Event bus (AsyncAPI)', 'The AsyncAPI document of the event bus.'],
   [`${DOCS_ORIGIN}/sitemap-index.xml`, 'Sitemap', 'The current pages of this site, in every language. Archived snapshots are not in it.'],
@@ -81,8 +95,8 @@ const OPTIONAL = [
 const toolList = `${SESSION_TOOLS.slice(0, -1).join(', ')} and ${SESSION_TOOLS.at(-1)}`
 
 const intro = [
-  `> Documentation for Olivares AI, a self-hosted control plane that runs and governs the AI tools a team already uses, on the team's own infrastructure. Tutorials, how-to guides, explanation and reference, organized by Diataxis. English is authoritative; the other languages are machine-translated and are not listed here.`,
-  `Olivares AI starts these tools as governed sessions today: ${toolList}. Other tools that the docs name are observed through connectors, which is a different capability. The Go binary includes the web console. Community is the complete product for one person or one team: the engine, modules and web console are AGPL-3.0-only, and the SDK and connectors are Apache-2.0. Business and Enterprise add what companies need, under a commercial license. Some capabilities are partial or planned; the page "Honesty & limits" says which.`,
+  `> Documentation for Olivares AI, a self-hosted server that runs and governs the AI tools a team already uses, on the team's own infrastructure. Tutorials, how-to guides, explanation and reference, organized by Diataxis. English is authoritative; the other languages are machine-translated and are not listed here.`,
+  `Olivares AI starts these tools as governed sessions today: ${toolList}. Other tools that the docs name are observed through connectors, which is a different capability. The Go binary includes the web console. Olivares AI Community is free: sessions and chat, your own providers, a terminal, files, changes and Git. Its engine, modules and web console are AGPL-3.0-only, and the SDK and connectors are Apache-2.0. Olivares AI Engineer and Olivares AI Business add what a team or a company manages, and Enterprise is a contract, under a commercial license. Some capabilities are partial or planned; the page "Limits" says which.`,
   `The product site is ${SITE_ORIGIN}, with its own summary for assistants at ${SITE_ORIGIN}/llms.txt. The full text of these docs is ${DOCS_ORIGIN}/llms-full.txt.`,
   `Last updated: ${UPDATED}`,
 ]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Exercise exact fixture exceptions with the real scanner in both scan modes.
 
@@ -28,6 +28,7 @@ EXPECTED = collections.Counter({
     ("cmd/olivares/internal/agenttoolsapi/signin_failure_test.go", "jwt"): 1,
     ("cmd/olivares/cmd_dr_sealer_test.go", "generic-api-key"): 4,
     (RELEASE_PROSE_PATH, "generic-api-key"): 1,
+    ("web/eslint-rules/hardcoded-text-allowed.json", "private-key"): 1,
 })
 # connectors/gitpublish/plaingit_test.go is not a source here: since fcbd2917 it builds its
 # fake SSH key header at run time, so the current file has no private-key capture. Its exact

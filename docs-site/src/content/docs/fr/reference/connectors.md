@@ -1,14 +1,14 @@
 ---
 title: Catalogue des connecteurs et niveaux de couverture
 description: >-
-  Les connecteurs first-party que le control plane peut câbler aujourd'hui,
+  Les connecteurs first-party que le serveur peut câbler aujourd'hui,
   regroupés par le niveau de couverture honnête que chacun prend en charge —
   clean, lossy, impossible-passively, cooperative et approximate-by-attribution —
   ainsi que les destinations de sortie.
 ---
 
-:::note[Business]
-L’export d’audit (`GET /v1/audit/export`, `olivares audit export`), la vérification du registre (`GET /v1/audit/verify`, `olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), les archives en répertoire et la vérification d’archives externes nécessitent Business. Community conserve le registre signé, sa lecture et `olivares dr backup` ; les routes et commandes de preuve renvoient HTTP 501 ou le code de sortie 9. Le transfert d’audit et les transferts DDIL contenant des segments d’audit nécessitent aussi Business.
+:::note[Olivares AI Business]
+L’export d’audit (`GET /v1/audit/export`, `olivares audit export`), les preuves d’arbre (`olivares audit tree verify`, `olivares audit tree prove`), les archives en répertoire et la vérification d’archives externes nécessitent Olivares AI Business. Toutes les éditions conservent le registre signé, sa lecture, `olivares dr backup` et la vérification de votre propre registre (`olivares audit verify`, `GET /v1/audit/verify`) ; dans les autres éditions, les routes et commandes Olivares AI Business renvoient HTTP 501 ou le code de sortie 9. Le transfert d’audit et les transferts DDIL contenant des segments d’audit nécessitent aussi Olivares AI Business.
 :::
 
 Cette page est le **catalogue** des connecteurs first-party et, pour chacun, le
@@ -43,7 +43,7 @@ niveaux, tels qu'employés dans toute la documentation :
 :::caution[Ce que reflète ce catalogue : les connecteurs câblés dans le build actuel]
 Cette liste recense les connecteurs **enregistrés dans le jeu de connecteurs du binaire
 par défaut** aujourd'hui — c'est-à-dire les kinds que vous pouvez nommer dans
-`OLIVARES_SOURCES_CONFIG` et faire câbler par le moteur. Le produit est en pré-1.0. Les
+`OLIVARES_SOURCES_CONFIG` et faire câbler par le moteur. Les
 connecteurs canoniques de l'access-map R/RW — **pgAudit**, **S3/CloudTrail**, le
 backstop **eBPF/Tetragon**, l'inventaire **runtime** et l'introspection **MCP** — ainsi
 que les **sources de documents de connaissance** sont désormais câblés et configurables
@@ -112,10 +112,10 @@ dev l'omet et le boot le signale honnêtement plutôt que d'avoir l'air sain).
 |---|---|---|
 | `claude` | Télémétrie d'outils OTLP de Claude Code + introspection MCP → arêtes / coût / findings | Plugin hors processus ; `attributed` quand une identité per-agent est présente, sinon `approximate` |
 | `claude-api` | Échantillons de coût de l'Admin API Claude + findings de posture de gouvernance | In-process ; no-op hors ligne (pas de clé admin) |
-| `claude-compliance` | Preuves du flux d'activité Compliance de Claude → findings | GET-only par construction ; no-op hors ligne (Business) |
+| `claude-compliance` | Preuves du flux d'activité Compliance de Claude → findings | GET-only par construction ; no-op hors ligne (Olivares AI Business) |
 | `claude-config` | Arbre de configuration Claude statique (subagents / Skills / plugins) → arêtes de **capacité déclarée** | Métadonnées uniquement — une surface de capacité, pas un accès observé |
-| `claude-console` | IAM de l'organisation Claude → findings de posture SSO/SCIM (roster d'identités + source) | Business: Identity & Scale;  |
-| `claude-wif` | Roster d'identités non-humaines / workload-identity Anthropic + arêtes de scope permis | Business: Identity & Scale; Modélise la fédération déclarée par l'opérateur ; signale les pièges des clés statiques |
+| `claude-console` | IAM de l'organisation Claude → findings de posture SSO/SCIM (roster d'identités + source) | Olivares AI Business: Identity & Scale;  |
+| `claude-wif` | Roster d'identités non-humaines / workload-identity Anthropic + arêtes de scope permis | Olivares AI Business: Identity & Scale; Modélise la fédération déclarée par l'opérateur ; signale les pièges des clés statiques |
 | `claude-managed-agents` | Inventaire des managed agents Claude + événements de threads (récepteur webhook + pollers GET) | Source en streaming (`poll_seconds: 0`) ; hors ligne, c'est un no-op |
 | `claude-projects` | Inventaire des Projects de Claude Organization (appartenance / clés API) + politique de projet déclarée par l'opérateur | Admin API en lecture seule ; no-op hors ligne |
 | `claude-apps-gateway` | Posture d'apps-gateway Claude, octrois de modèles déclarés et ingest d'événements d'audit → topologie + findings | Lit un `gateway.yaml` existant et un export d'audit JSONL facultatif |
@@ -266,8 +266,8 @@ l'ingest `gen_ai.*` ci-dessus.
 
 Ces connecteurs lisent la **propre** piste d'audit d'un store et reprennent la
 classification lecture/écriture telle quelle — jamais inférée du texte de la requête.
-`pgaudit` et `s3cloudtrail` sont les sources R/RW canoniques autour desquelles l'[access
-map](/fr/reference/modules/iii-access-map/) est construite (leurs alias avec tiret `pg-audit`
+`pgaudit` et `s3cloudtrail` sont les sources R/RW canoniques autour desquelles l'access
+map (Olivares AI Engineer) est construite (leurs alias avec tiret `pg-audit`
 / `s3-cloudtrail` résolvent aussi).
 
 | Kind | Observe |
@@ -279,9 +279,16 @@ map](/fr/reference/modules/iii-access-map/) est construite (leurs alias avec tir
 | `bigquery-audit` | Audit d'accès aux données BigQuery |
 | `redshift-audit` | Audit Amazon Redshift |
 | `mssql-audit` | Audit SQL Server |
-| `oracle-audit` | Audit unifié Oracle (Business) |
+| `oracle-audit` | Audit unifié Oracle (Olivares AI Business) |
 | `gcs-audit` | Audit d'accès aux données Google Cloud Storage |
 | `azure-blob-audit` | Audit Azure Blob Storage |
+
+## Sources facultatives de journaux et d'inventaire
+
+| Kind | Observe | Notes |
+|---|---|---|
+| `mysql-audit` | Lit le journal d'audit MariaDB ou le journal général MySQL. | Opt-in. Le texte des requêtes n'est pas conservé. Pas encore testé sur des déploiements MySQL courants. |
+| `servicenow-cmdb` | Lit les éléments de configuration d'une CMDB ServiceNow. | Opt-in. Pas encore testé face à une instance ServiceNow de production. (Olivares AI Business) |
 
 ## Management plane cloud — inventaire org/tenant + activité du control plane
 
@@ -307,7 +314,7 @@ L'opt-in **Data Access** de GCP et les trous **lecture-non-journalisée** d'Azur
 arêtes honnêtement **opaques** de ce plane : l'absence d'arête d'activité n'est pas une
 preuve d'absence d'accès là où ces logs sont désactivés. La table complète de niveaux par
 cloud se trouve dans le contrat livré du connecteur cloud-management
-(`docs/contracts/S165-connectors-cloud-management.md`).
+(`docs/contracts/connectors-cloud-management.md`).
 
 ## Fournisseurs de modèles hébergés — catalogue, posture et mesure
 
@@ -377,12 +384,14 @@ rôle / processus / credential partagée plutôt qu'à un agent résolu.
 | `iceberg-catalog` | Catalogue REST Iceberg → grants permis + identités de credentials délivrées | permitted |
 | `inference-gateway` | Routage K8s Gateway API Inference-Extension → routes d'inférence permises | permitted |
 | `aws-kms` / `gcp-kms` / `azure-key-vault` | Audit cloud KMS → arêtes d'accès aux clés (jamais le matériel de clé) | approximate |
-| `external-secrets` / `sops` / `kmip` | Manifests de gestion de secrets / locate KMIP → arêtes de provisioning/custody | approximate (existence, pas usage); `kmip`: Business |
+| `external-secrets` / `sops` / `kmip` | Manifests de gestion de secrets / locate KMIP → arêtes de provisioning/custody | approximate (existence, pas usage); `kmip`: Olivares AI Business |
 | `istio-telemetry` | CRDs Istio Telemetry → arêtes de mesh L7 | approximate (CRDs parsés, pas flux en direct) |
 | `egress-proxy` | Journal de verdicts du proxy d'egress → arêtes d'egress L7 | approximate |
 | `kong-audit` | Journaux d'audit Kong → findings de changement de configuration | approximate |
 | `ai-gateway` | Enregistrements d'usage Envoy AI Gateway → échantillons de **coût** (FinOps) | flux de coût |
 | `git` | Liaison de publication Git simple : ligne du roster autorisant un remote Git SSH ou HTTPS pour les push gitpublish | N’observe rien ; push uniquement (un remote simple n’a pas d’API pull request ou merge) |
+| `gitea` | Liaison de publication Gitea : ligne du roster autorisant un serveur Gitea, son propriétaire et les dépôts sur lesquels gitpublish pousse et ouvre des pull requests | N’observe rien ; push, pull request et merge via l’API du serveur |
+| `forgejo` | Liaison de publication Forgejo : ligne du roster autorisant un serveur Forgejo, son propriétaire et les dépôts sur lesquels gitpublish pousse et ouvre des pull requests | N’observe rien ; push, pull request et merge via l’API du serveur |
 | `github` | Dépôts GitHub comme sources de données d'agents → arêtes d'accès R/RW observées (webhook d'abord, réconciliation par polling API) + arêtes ACL permises | observé + permis ; streaming (`poll_seconds: 0`) |
 | `gitlab` | Dépôts GitLab → arêtes d'accès R/RW observées + arêtes ACL permises | observé + permis ; streaming (`poll_seconds: 0`) |
 
@@ -514,16 +523,16 @@ expurge le corps avant de persister).
 | Kind | Ingère |
 |---|---|
 | `gdrive` | Documents Google Drive (Docs/Sheets/Slides/fichiers) |
-| `confluence` | Espaces et pages Atlassian Confluence (Business) |
+| `confluence` | Espaces et pages Atlassian Confluence (Olivares AI Business) |
 | `notion` | Workspaces, bases de données et pages Notion |
-| `sharepoint` | Sites et documents Microsoft SharePoint / OneDrive (Business) |
+| `sharepoint` | Sites et documents Microsoft SharePoint / OneDrive (Olivares AI Business) |
 | `s3content` | Contenu d'object-storage (objets S3 / R2 / GCS) |
-| `sap_odata` | Entités de service SAP OData sous forme de documents gouvernés (Business) |
-| `salesforce` | Objets/enregistrements Salesforce sous forme de documents gouvernés (Business) |
-| `snowflake` | Tables/lignes Snowflake sous forme de documents gouvernés (distinct de l'observateur R/RW `snowflake-audit`) (Business) |
-| `azure_ai_search` | Documents d'index Azure AI Search (Business) |
-| `postgres` | Lignes PostgreSQL sous forme de documents gouvernés — lecture seule par construction, ACL déclarée par ligne, classification par colonne (distinct de l'observateur R/RW `pgaudit` ; pas de NL-to-SQL). Voir [Postgres comme source de contexte gouvernée](/fr/how-to/govern-postgres-content/). |
-| `filesystem` | Contenu de serveur de fichiers (local / NFS / SMB) — lecture confinée à la racine par construction, propriétaire/groupe/ACL POSIX transposés vers les ACL de documents, classification xattr (distinct du sink de logs `filelog`). Voir [Gouverner votre serveur de fichiers](/fr/how-to/govern-your-file-server/). |
+| `sap_odata` | Entités de service SAP OData sous forme de documents gouvernés (Olivares AI Business) |
+| `salesforce` | Objets/enregistrements Salesforce sous forme de documents gouvernés (Olivares AI Business) |
+| `snowflake` | Tables/lignes Snowflake sous forme de documents gouvernés (distinct de l'observateur R/RW `snowflake-audit`) (Olivares AI Business) |
+| `azure_ai_search` | Documents d'index Azure AI Search (Olivares AI Business) |
+| `postgres` | Lignes PostgreSQL sous forme de documents gouvernés — lecture seule par construction, ACL déclarée par ligne, classification par colonne (distinct de l'observateur R/RW `pgaudit` ; pas de NL-to-SQL). Voir Postgres comme source de contexte gouvernée (Olivares AI Engineer). |
+| `filesystem` | Contenu de serveur de fichiers (local / NFS / SMB) — lecture confinée à la racine par construction, propriétaire/groupe/ACL POSIX transposés vers les ACL de documents, classification xattr (distinct du sink de logs `filelog`). Voir Gouverner votre serveur de fichiers (Olivares AI Engineer). |
 
 ```jsonc
 // OLIVARES_SOURCES_CONFIG — document sources live under "documents", never "sources"
@@ -542,11 +551,11 @@ n'ont pas de niveau de couverture. Ils sont câblés séparément des sources.
 
 Kinds de destination in-process : `slack`, `teams`, `pagerduty`, `opsgenie`, `webhook`,
 `siem`, `splunkhec`, `syslog`, `servicenow`, `jira`, `email`, `twilio`, `chronicle`,
-`datadog`, `elastic`, `snmp`, `filelog`, `otlplog` (logs OTLP/HTTP), `s3archive` (Business: Regulated Operations)
+`datadog`, `elastic`, `snmp`, `filelog`, `otlplog` (logs OTLP/HTTP), `s3archive` (Olivares AI Business: Regulated Operations)
 (le sink WORM S3 Object Lock — un objet immuable dont le verrou est vérifié par
-notification) et `teamsbot` (Business: Regulated Operations, le connecteur Teams à bot
-enregistré de la boucle d'incident ; un binaire Community ignore une destination de ce
-type avec une ligne de journal qui nomme Business).
+notification) et `teamsbot` (Olivares AI Business: Regulated Operations, le connecteur Teams à bot
+enregistré de la boucle d'incident ; un binaire Olivares AI Community ignore une destination de ce
+type avec une ligne de journal qui nomme Olivares AI Business).
 
 Trois kinds d'egress vers des brokers s'exécutent **hors processus** sous forme de plugins
 embarqués (leurs arbres de dépendances de protocole wire ne se lient jamais au moteur,
@@ -557,9 +566,9 @@ de CloudEvent au broker/à la file configuré. Un simple build de développement
 au lieu de prétendre qu'elle existe.
 
 :::note[Le webhook sortant est une destination, pas un webhook d'API]
-`webhook` est un canal de sortie vers lequel le control plane pousse, pas un callback que
+`webhook` est un canal de sortie vers lequel le serveur pousse, pas un callback que
 vous enregistrez contre l'API REST du produit — le document OpenAPI ne définit aucun
-`webhooks`. Voir [Honnêteté & limites](/fr/start/honesty-and-limits/).
+`webhooks`. Voir [Limites](/fr/start/honesty-and-limits/).
 :::
 
 ## Exigences de déploiement et attribution honnête
@@ -619,5 +628,5 @@ niveau clean de bout en bout avant de câbler une source réelle.
 
 - [Connecter une source](/fr/how-to/connect-a-source/) — le modèle de connecteur et comment en câbler un.
 - [Connecter Claude Code](/fr/how-to/connect-claude-code/) — le chemin coopératif de bout en bout.
-- [Module III — l'access map](/fr/reference/modules/iii-access-map/) — ce que deviennent les arêtes.
-- [Honnêteté & limites](/fr/start/honesty-and-limits/) — le contrat d'honnêteté à l'échelle du produit.
+- Module III — l'access map (Olivares AI Engineer) — ce que deviennent les arêtes.
+- [Limites](/fr/start/honesty-and-limits/) — le contrat d'honnêteté à l'échelle du produit.

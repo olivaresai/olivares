@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -392,6 +392,21 @@ describe('RequestPanel destination and credential policy', () => {
     ).toEqual({})
   })
 
+  it('names every Headers input by what it holds, not by a placeholder (WCAG 4.1.2)', async () => {
+    renderRequestPanel(baseEndpoint)
+    await userEvent.click(screen.getByRole('tab', { name: 'Headers' }))
+    const name = screen.getByRole('textbox', { name: 'Header name' })
+    const value = screen.getByRole('textbox', { name: 'Header value' })
+    // Once a name is typed, the value input says whose value it is.
+    fireEvent.change(name, { target: { value: 'X-Trace' } })
+    expect(screen.getByRole('textbox', { name: 'Value of X-Trace' })).toBe(
+      value,
+    )
+    // Every input of the tab, the managed headers' read-only values included, has a name.
+    for (const input of screen.getAllByRole('textbox'))
+      expect(input).toHaveAccessibleName()
+  })
+
   it.each([
     [401, 'Unauthorized', 'unauthenticated'],
     [403, 'Forbidden', 'forbidden'],
@@ -525,5 +540,45 @@ describe('RequestPanel SSE responses', () => {
     expect(usePlayground.getState().history[0]?.status).toBe(200)
     const signal = fetchMock.mock.calls[0]?.[1]?.signal
     expect(signal?.aborted).toBe(true)
+  })
+})
+
+describe('RequestPanel header inputs', () => {
+  it('names every header input for a screen reader', async () => {
+    usePlayground.setState({ headers: { 'X-Trace': 'trace-1' } })
+    renderRequestPanel(baseEndpoint)
+    await userEvent.click(screen.getByRole('tab', { name: 'Headers' }))
+
+    expect(
+      screen.getByRole('textbox', { name: 'Value of X-Trace' }),
+    ).toHaveValue('trace-1')
+    expect(screen.getByRole('textbox', { name: 'Header name' })).toBeVisible()
+    expect(screen.getByRole('textbox', { name: 'Header value' })).toBeVisible()
+  })
+
+  it('names the new header value after the name typed beside it', async () => {
+    renderRequestPanel(baseEndpoint)
+    await userEvent.click(screen.getByRole('tab', { name: 'Headers' }))
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Header name' }),
+      ' X-Request-Id ',
+    )
+
+    expect(
+      screen.getByRole('textbox', { name: 'Value of X-Request-Id' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: 'Header value' })).toBeNull()
+  })
+
+  it('names a read-only managed header input too', async () => {
+    renderRequestPanel(baseEndpoint)
+    await userEvent.click(screen.getByRole('tab', { name: 'Headers' }))
+
+    const managed = screen
+      .getAllByRole('textbox')
+      .filter((el) => el.hasAttribute('disabled'))
+    expect(managed.length).toBeGreaterThan(0)
+    for (const input of managed)
+      expect(input).toHaveAccessibleName(/^Value of /)
   })
 })

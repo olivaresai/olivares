@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -489,8 +489,15 @@ func reconcileRolloutEvidenceGuards(ctx context.Context, mdb dialect.Execer, dia
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck // commit below owns success
+	// Version 2 adds the recording frame release relation (core v37), the core-owned
+	// audit record of a recording purge: append-only, and re-asserted on every boot like
+	// the two rollout logs. It is a control relation rather than a registry descriptor, so
+	// the guard editions of a core-only census do not change.
 	if err := migrate.ReconcileTx(ctx, tx, dia, "schema_migrations_rollout_guards", []migrate.Migration{{
 		Version: 1, Name: "rollout_evidence_guards", Stmts: stmts,
+	}, {
+		Version: 2, Name: "recording_frame_release_guard",
+		Stmts: dia.AppendOnlyGuardStmts(dialect.RecordingFrameReleaseTable),
 	}}); err != nil {
 		return err
 	}

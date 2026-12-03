@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -112,8 +112,10 @@ check "the preprod config's Worker entry exists" si "$d"
 
 echo "== wiring: the outputs reach the deploy and the live verification, after the guard"
 n() { grep -n -F -- "$1" "$WF" | head -1 | cut -d: -f1; }
-first_step="$(grep -n -E '^      - ' "$WF" | head -1 | cut -d: -f1)"
-check "the guard is the first step" "$((first_step + 1))" "$(n '        id: target')"
+# The first step of the deploy job (the authorize job before it holds the dispatch confirmation, the Business distribution).
+deploy_job="$(n '  deploy:')"
+first_step="$(awk -v from="$deploy_job" 'NR > from && /^      - / { print NR; exit }' "$WF")"
+check "the guard is the deploy job's first step" "$((first_step + 1))" "$(n '        id: target')"
 check "no secret is referenced before the guard's env ends" yes \
 	"$([ "$(n 'secrets.')" -gt "$(n 'REPOSITORY_ID: ${{ github.repository_id }}')" ] && echo yes || echo no)"
 check "the guard block interpolates no expression" 0 "$(grep -c -F '${{' "$G")"

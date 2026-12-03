@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 #
@@ -21,7 +21,7 @@
 set -uo pipefail
 
 REPO="${OLIVARES_PUBLIC_REPO:-olivaresai/olivares}"
-TOK="${OLIVARES_ORG_TOKEN_FILE:-/workspace/.secrets/olivaresai-org-token}"
+TOK="${OLIVARES_ORG_TOKEN_FILE:-${XDG_CONFIG_HOME:-${HOME:?HOME must be set}/.config}/olivares/github-token}"
 
 if [ ! -f "$TOK" ]; then
 	echo "race-full-evidence: COULD NOT LOOK — no org token at $TOK" >&2

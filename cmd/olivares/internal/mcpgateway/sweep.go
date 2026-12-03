@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,21 +31,25 @@ var _ KillSwitch = (*governance.Module)(nil)
 
 // StartTaskKillSwitchSweep cancels the active durable MCP tasks of a stopped estate
 // or agent on the gateway's own server lifetime. defaultInterval is the session
-// kill-switch sweep cadence the composition root owns.
-func StartTaskKillSwitchSweep(srv *http.Server, rs *mcpc.ResourceServer, guard KillSwitch, tenant model.TenantID, defaultInterval time.Duration, log *slog.Logger) {
+// kill-switch sweep cadence the composition root owns. The sweep ends when srv shuts down; the
+// returned channel closes when it has ended (nil when no sweep was started), so the caller can
+// wait for it before the store closes.
+func StartTaskKillSwitchSweep(srv *http.Server, rs *mcpc.ResourceServer, guard KillSwitch, tenant model.TenantID, defaultInterval time.Duration, log *slog.Logger) <-chan struct{} {
 	if srv == nil || rs == nil || guard == nil || tenant.IsZero() {
-		return
+		return nil
 	}
 	interval := loadMCPTaskKillSwitchSweepInterval(envconfig.Get, defaultInterval, log)
 	if interval == 0 {
 		if log != nil {
 			log.Info("mcp gateway: task kill-switch sweep disabled", "env", envMCPTaskKillSwitchSweep)
 		}
-		return
+		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	srv.RegisterOnShutdown(cancel)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -60,6 +64,7 @@ func StartTaskKillSwitchSweep(srv *http.Server, rs *mcpc.ResourceServer, guard K
 	if log != nil {
 		log.Info("mcp gateway: task kill-switch sweep wired", "tenant", tenant.String(), "interval", interval.String())
 	}
+	return done
 }
 
 func loadMCPTaskKillSwitchSweepInterval(getenv func(string) string, defaultStopSweepInterval time.Duration, log *slog.Logger) time.Duration {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -17,8 +17,8 @@
 //    `agent session input --text 'x' --work-lease-fence N` succeeded on that same run.
 //    One derivation, used by every control, is why that cannot come back a door at a
 //    time.
-import { agentOpsApi } from './api'
-import type { RunDTO } from './types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { RequestOptions } from '@/lib/api/client'
 
 /** The four K2 authority links. A legacy or non-work run omits all of them. */

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -1439,7 +1439,8 @@ func (p boundedPayload) render(start, end int) func(*boundedSQL) {
 func (p boundedPayload) groupUnits(start, end int) (uint64, bool) {
 	units := boundedRowUnits + boundedFixedUnits
 	for _, a := range p.row.admissions[start:end] {
-		charge, ok := a.charge, true
+		charge := a.charge
+		var ok bool
 		if a.nullable {
 			if charge, ok = addBounded(charge, boundedFixedUnits); !ok {
 				return 0, false

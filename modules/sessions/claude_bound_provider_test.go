@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,7 +50,9 @@ func TestClaudeKeyLaunchIsHeldToItsEndpointAndQuiet(t *testing.T) {
 }
 
 // A Claude Code session on the person's own sign-in keeps its own settings: no endpoint and
-// none of the host switches (Remote Control needs the feature flags they turn off).
+// no host pin. Held to its vendor's hosts (dev row 7.5b), its nonessential traffic is
+// switched off, which the proxy would only refuse; a Remote Control child, which keeps this
+// server's network and needs the feature flags the switch turns off, gets none of them.
 func TestClaudeOwnLoginLaunchKeepsItsOwnSettings(t *testing.T) {
 	runner := &fakeRunner{}
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(&countingCredentialSource{}))
@@ -63,11 +65,20 @@ func TestClaudeOwnLoginLaunchKeepsItsOwnSettings(t *testing.T) {
 		t.Fatalf("launch: %v", err)
 	}
 	spec := runner.lastSpec()
-	for _, name := range []string{"ANTHROPIC_BASE_URL", "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-		"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL"} {
+	for _, name := range []string{"ANTHROPIC_BASE_URL", "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL"} {
 		if got := envValues(spec.Env, name); len(got) != 0 {
 			t.Errorf("an own-login launch sets %s = %q", name, got)
 		}
+	}
+	if got := envValues(spec.Env, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"); len(got) != 1 || got[0] != "1" || spec.NetworkPolicy == nil {
+		t.Errorf("an own-login launch held to its vendor's hosts: quiet switch %q, policy %v", got, spec.NetworkPolicy != nil)
+	}
+	remote := m.childSpec(CreateRunParams{WorkspaceDir: t.TempDir(), Transport: TransportRemoteControl,
+		ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude, AuthSource: AuthSourceAccountHome}}, childDecision{})
+	// Remote Control is held to no host: it refuses none of the traffic the quiet
+	// switch stops, so it keeps it.
+	if got := envValues(remote.Env, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"); len(got) != 0 || remote.NetworkPolicy == nil || !remote.NetworkPolicy.Open {
+		t.Errorf("a Remote Control child: quiet switch %q, policy %+v, want no switch and a policy held to no host", got, remote.NetworkPolicy)
 	}
 }
 

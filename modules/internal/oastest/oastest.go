@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -34,14 +34,23 @@ func PathOp(t *testing.T, paths map[string]any, method, path string) map[string]
 	return op
 }
 
-// Strings returns the strings of a JSON array value, sorted.
+// Strings returns the strings of a JSON array value, sorted. The document is built in memory, so
+// a list is either []any (written with oas.Enum or by hand) or []string (a schema reflected from a
+// Go type, such as the run resource): both are the same JSON array, and both are read.
 func Strings(value any) []string {
-	values, _ := value.([]any)
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if item, ok := value.(string); ok {
-			out = append(out, item)
+	var out []string
+	switch values := value.(type) {
+	case []string:
+		out = append(make([]string, 0, len(values)), values...)
+	case []any:
+		out = make([]string, 0, len(values))
+		for _, value := range values {
+			if item, ok := value.(string); ok {
+				out = append(out, item)
+			}
 		}
+	default:
+		out = []string{}
 	}
 	sort.Strings(out)
 	return out

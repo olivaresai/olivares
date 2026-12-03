@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,7 +21,7 @@ func sessionsRunCheckpointsResponses(method, pattern string) (map[string]any, bo
 		resp["200"] = oas.JSONRespSchema("The session's turns, oldest first, each with the files it changed", sessionsRunCheckpointsSchema())
 	case http.MethodPost + " /runs/{ref}/checkpoints/{seq}/rewind":
 		resp["200"] = oas.JSONRespSchema("The files that were put back or removed", sessionsRunRewindSchema())
-		resp["409"] = oas.JSONResp("The session is working on a turn; interrupt it or wait for it to end")
+		resp["409"] = oas.JSONResp("The session is working on a turn (interrupt it or wait for it to end), a checkpoint of the session is still being taken (checkpoint_delayed), or the turn has no checkpoint (checkpoint_failed)")
 		resp["422"] = oas.JSONResp("Too many files differ to rewind here")
 	default:
 		return nil, false
@@ -33,6 +33,9 @@ func sessionsCheckpointFileSchema() map[string]any {
 	return sessionsClosureClosedObject(oas.Obj(
 		"path", oas.Obj("type", "string", "description", "The file's path, relative to the session's folder."),
 		"status", oas.Obj("type", "string", "enum", oas.Enum("added", "modified", "deleted"), "description", "What the turn did to the file."),
+		"added", oas.Obj("type", "integer", "minimum", 0, "description", "Lines added between the two trees; absent for a binary file."),
+		"removed", oas.Obj("type", "integer", "minimum", 0, "description", "Lines removed between the two trees; absent for a binary file."),
+		"blob", oas.Obj("type", "string", "description", "The file's git blob id in the later tree; absent for a deleted file."),
 	), "path", "status")
 }
 
@@ -40,17 +43,23 @@ func sessionsRunCheckpointsSchema() map[string]any {
 	turn := sessionsClosureClosedObject(oas.Obj(
 		"seq", oas.Obj("type", "integer", "minimum", 1, "description", "The turn's number in this session, from 1."),
 		"prompt", oas.Obj("type", "string", "description", "The message that started the turn."),
+		"input_id", oas.Obj("type", "string", "description", "The accepted input that started the turn; that message in the session's output carries the same input_id. Absent for a turn kept before inputs were named."),
 		"clipped", oas.Obj("type", "boolean", "description", "True when prompt is only the start of a longer message."),
 		"at", oas.Obj("type", "string", "format", "date-time", "description", "When the turn started."),
 		"open", oas.Obj("type", "boolean", "description", "True for the newest turn until the next one starts: its files are the folder's changes so far."),
 		"files", oas.Obj("type", "array", "items", sessionsCheckpointFileSchema(), "description", "The files the turn changed."),
 		"truncated", oas.Obj("type", "boolean", "description", "True when the turn changed more files than are listed."),
-	), "seq", "prompt", "clipped", "at", "open", "files", "truncated")
+		"files_unreadable", oas.Obj("type", "boolean", "description", "True when the files of this turn could not be read, or are not taken yet (a delayed or failed checkpoint, or the turn after it delayed): files is then empty, which does not mean the turn changed nothing. Absent otherwise."),
+		"checkpoint", oas.Obj("type", "string", "enum", oas.Enum("complete", "delayed", "failed"), "description", "complete: the folder as the message found it is kept. delayed: its snapshot goes on after the message, and a rewind to it is refused until it is complete. failed: none was kept (checkpoint_reason says why); its changes are counted in the turn before it."),
+		"checkpoint_reason", oas.Obj("type", "string", "description", "Why a failed turn has no checkpoint. Absent otherwise."),
+	), "seq", "prompt", "clipped", "at", "open", "files", "truncated", "checkpoint")
 	return sessionsClosureClosedObject(oas.Obj(
 		"available", oas.Obj("type", "boolean", "description", "False when this session's folder cannot be checkpointed; reason says why."),
 		"reason", oas.Obj("type", "string", "description", "Why the folder cannot be checkpointed. Absent when it can."),
 		"turns", oas.Obj("type", "array", "items", turn, "description", "The session's turns, oldest first."),
-	), "available", "turns")
+		"files", oas.Obj("type", "array", "items", sessionsCheckpointFileSchema(), "description", "What the session's folder differs by now from the start of the first turn: the whole session's changes. Empty when there are no turns or the folder cannot be checkpointed."),
+		"truncated", oas.Obj("type", "boolean", "description", "True when the session changed more files than are listed."),
+	), "available", "turns", "files", "truncated")
 }
 
 func sessionsRunRewindSchema() map[string]any {

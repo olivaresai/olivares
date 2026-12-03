@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,17 +62,17 @@ type sourceItemDTO struct {
 // what giving a session a repository credential asks: tenant administration.
 func (m *Module) handleSourceItem(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if !m.mayUseSecretEnv(r.Context(), mc) {
-		writeRunErr(w, forbiddenErr("reading an issue or pull request with a repository credential needs tenant administration"))
+		writeRunErr(w, r, forbiddenErr("reading an issue or pull request with a repository credential needs tenant administration"))
 		return
 	}
 	ref, err := parseSourceItemURL(r.URL.Query().Get("url"))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	src, ok := m.rt.GitRead.(SessionItemSource)
 	if !ok {
-		writeRunErr(w, &runErr{http.StatusServiceUnavailable,
+		writeRunErr(w, r, &runErr{http.StatusServiceUnavailable,
 			"no Git-host custody is wired on this node, so an issue or pull request cannot be read"})
 		return
 	}
@@ -82,7 +82,7 @@ func (m *Module) handleSourceItem(w http.ResponseWriter, r *http.Request, mc api
 		if errors.As(err, &re) && re.status == http.StatusNotFound {
 			err = badRequest("workspace_ref is not a registered workspace")
 		}
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), sourceItemHostTimeout)
@@ -90,17 +90,17 @@ func (m *Module) handleSourceItem(w http.ResponseWriter, r *http.Request, mc api
 	item, err := src.ReadSessionItem(ctx, mc.Tenant, model.ID(rec.String(model.ColID)), ref.Owner, ref.Repo, ref.Number)
 	switch {
 	case errors.Is(err, ErrGitReadNotApproved):
-		writeRunErr(w, &runErr{http.StatusUnprocessableEntity, fmt.Sprintf(
+		writeRunErr(w, r, &runErr{http.StatusUnprocessableEntity, fmt.Sprintf(
 			"no approved GitHub repository binding lists %s/%s for this workspace; an administrator adds it to the repository credential's repositories and workspaces",
 			ref.Owner, ref.Repo)})
 	case errors.Is(err, ErrGitReadUnsupported):
-		writeRunErr(w, &runErr{http.StatusUnprocessableEntity, "only GitHub repositories can be read for a session"})
+		writeRunErr(w, r, &runErr{http.StatusUnprocessableEntity, "only GitHub repositories can be read for a session"})
 	case errors.Is(err, ErrSourceItemNotFound):
-		writeRunErr(w, &runErr{http.StatusNotFound, fmt.Sprintf(
+		writeRunErr(w, r, &runErr{http.StatusNotFound, fmt.Sprintf(
 			"%s/%s has no issue or pull request #%d, or the registered credential cannot see it", ref.Owner, ref.Repo, ref.Number)})
 	case err != nil:
 		m.warnf("sessions: an issue or pull request could not be read", "repository", ref.Owner+"/"+ref.Repo, "err", redactErr(err))
-		writeRunErr(w, &runErr{http.StatusServiceUnavailable, "the issue or pull request could not be read; try again"})
+		writeRunErr(w, r, &runErr{http.StatusServiceUnavailable, "the issue or pull request could not be read; try again"})
 	default:
 		m.auditWorkspaceRead(r.Context(), mc.Tenant, wsMutationInput{
 			op: "source-item", workspaceID: model.ID(rec.String(model.ColID)),
@@ -171,7 +171,7 @@ func sourceItemName(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' && r != '.' {
 			return false
 		}
 	}

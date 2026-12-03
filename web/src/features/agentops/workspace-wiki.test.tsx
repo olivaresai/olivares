@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -34,8 +34,8 @@ const api = vi.hoisted(() => ({
   initWiki: vi.fn(),
   toolsReadiness: vi.fn(),
 }))
-vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 const launch = vi.hoisted(() => vi.fn())
@@ -44,7 +44,7 @@ vi.mock('./session-launch', async (orig) => ({
   launchSession: launch,
 }))
 
-import type { WorkspaceDTO } from './types'
+import type { WorkspaceDTO } from '@/lib/api/sessions/types'
 import { WorkspaceWiki } from './workspace-wiki'
 
 const workspace: WorkspaceDTO = {

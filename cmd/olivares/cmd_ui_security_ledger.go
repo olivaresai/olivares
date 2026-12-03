@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -147,21 +147,24 @@ func (s *securityScreens) verify() (report, status string, err error) {
 	cmd.SetArgs([]string{"verify"})
 	runErr := cmd.Execute()
 	// The report is what the command prints on stdout; a warning on stderr must
-	// not keep the status from being read.
+	// not keep the status from being read. A corrupt ledger makes the command
+	// exit 1 after it printed its report: that is a finished check with an answer,
+	// not a failed run, so the status is read whenever stdout holds one.
 	printed := strings.TrimSpace(out.String())
+	var parsed struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal([]byte(printed), &parsed) == nil && parsed.Status != "" {
+		status = oneRow(parsed.Status)
+		return verifyReport(status, printed), status, nil
+	}
 	if runErr != nil {
 		if said := strings.TrimSpace(printed + "\n" + errOut.String()); said != "" {
 			return "", "", fmt.Errorf("%w\n%s", runErr, said)
 		}
 		return "", "", runErr
 	}
-	var parsed struct {
-		Status string `json:"status"`
-	}
 	status = "not reported"
-	if json.Unmarshal([]byte(printed), &parsed) == nil && parsed.Status != "" {
-		status = oneRow(parsed.Status)
-	}
 	return verifyReport(status, printed), status, nil
 }
 
@@ -366,8 +369,11 @@ func (l *ledgerScreen) openVerify(h *tui.Host) string {
 				showResult(p, termrender.RoleFail, "Enter goes back.", errorLines(err)...)
 			default:
 				role := termrender.RoleWarn
-				if status == "ok" {
+				switch status {
+				case "ok":
 					role = termrender.RoleOK
+				case "corrupt":
+					role = termrender.RoleFail
 				}
 				var lines []string
 				for _, line := range strings.Split(report, "\n") {

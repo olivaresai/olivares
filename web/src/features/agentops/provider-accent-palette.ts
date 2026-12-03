@@ -1,7 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import type { ProviderAccentName } from './types'
+import type { ProviderAccentName } from '@/lib/api/sessions/types'
 /** The accents an account may carry: the server's closed list, in its order
  * (modules/sessions/provider_account.go; the first five are published). provider-accent
  * .test.tsx holds this list to the OpenAPI snapshot. */

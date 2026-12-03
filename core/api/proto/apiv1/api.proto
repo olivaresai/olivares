@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Olivares AI control-plane API, v1 (gRPC).
 //
 // This is a focused, frozen MIRROR of the REST surface — not full parity. New
 // endpoints land in REST first; this proto carries a representative tenant-scoped
-// slice (server info, agent CRUD, audit verification) that exercises the same
+// slice (server info, agent CRUD, audit verification, registered folders) that exercises the same
 // authenticate -> resolve-tenant -> authorize path as REST. buf guards it from
 // incompatible change; a breaking change requires olivares.api.v2.
 //
@@ -93,6 +93,58 @@ message VerifyAuditResponse {
   string checkpoint_status = 7;
 }
 
+// Folder is a folder registered on the server: the REST shape of
+// /v1/m/sessions/workspaces, reduced to what a person sees and an administrator
+// manages. The engine stores the folder's real path, never a link.
+message Folder {
+  string workspace_ref = 1;
+  string resource_id = 2;
+  string name = 3;
+  string root_path = 4;
+  string mount_mode = 5;
+  string state = 6;
+  string created_at = 7;
+  string updated_at = 8;
+}
+
+message ListFoldersRequest {
+  string tenant = 1;
+  int32 limit = 2;
+  string cursor = 3;
+}
+
+message ListFoldersResponse {
+  repeated Folder folders = 1;
+  string cursor = 2;
+  bool has_more = 3;
+}
+
+// RegisterFolderRequest registers root_path, an absolute path on the server, for
+// the people of the server. mount_mode is rw (the default), ro or write_no_delete.
+message RegisterFolderRequest {
+  string tenant = 1;
+  string root_path = 2;
+  string name = 3;
+  string mount_mode = 4;
+}
+
+message RenameFolderRequest {
+  string tenant = 1;
+  string workspace_ref = 2;
+  string name = 3;
+}
+
+message RemoveFolderRequest {
+  string tenant = 1;
+  string workspace_ref = 2;
+}
+
+// RemoveFolderResponse answers a removal of the registration; no file on the
+// server is touched.
+message RemoveFolderResponse {
+  bool removed = 1;
+}
+
 // ControlPlane is the engine's gRPC API surface. Every RPC except GetServerInfo
 // requires an authenticated, authorized principal.
 service ControlPlane {
@@ -101,4 +153,11 @@ service ControlPlane {
   rpc GetAgent(GetAgentRequest) returns (Agent);
   rpc CreateAgent(CreateAgentRequest) returns (Agent);
   rpc VerifyAudit(VerifyAuditRequest) returns (VerifyAuditResponse);
+  // The registered folders (Community, journey 4). Each is served by the same
+  // handler as its REST twin under /v1/m/sessions/workspaces, so the refusals,
+  // the authorization and the record are the same on both surfaces.
+  rpc ListFolders(ListFoldersRequest) returns (ListFoldersResponse);
+  rpc RegisterFolder(RegisterFolderRequest) returns (Folder);
+  rpc RenameFolder(RenameFolderRequest) returns (Folder);
+  rpc RemoveFolder(RemoveFolderRequest) returns (RemoveFolderResponse);
 }

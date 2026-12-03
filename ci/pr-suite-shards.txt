@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # The SHARD PARTITION of the pull-request functional suite (.github/workflows/pr-ci.yml).
@@ -54,6 +54,7 @@ shard store-a
 shard store-b
 shard store-rest
 shard sessions-a
+shard sessions-b
 shard sessions
 shard modules
 
@@ -92,10 +93,13 @@ pkg store-a github.com/olivaresai/olivares/clients/...
 pkg store-a github.com/olivaresai/olivares/sdk/...
 
 # modules/sessions stays alone: its test binary must not run beside the root package's.
-# Its root package has two generated test-name groups: in 0.8 the whole package passed the
-# 45m Go clock on the hosted runner twice (0.7 took 40.5 min), so one binary no longer fits.
+# Its root package has three generated test-name groups: in 0.8 the whole package passed the
+# 45m Go clock on the hosted runner twice (0.7 took 40.5 min), so one binary no longer fits; on
+# 2026-11-17 the sessions harness cure brought group a to 43 minutes of its 45 with two
+# groups, so a third group (shard sessions-b) splits the package three ways under the same clock.
 # The subpackages ride with the rest group. The other modules keep their own shard.
 group sessions-a github.com/olivaresai/olivares/modules/sessions a
+group sessions-b github.com/olivaresai/olivares/modules/sessions b
 group sessions   github.com/olivaresai/olivares/modules/sessions rest
 pkg sessions github.com/olivaresai/olivares/modules/sessions/accounthome/...
 pkg sessions github.com/olivaresai/olivares/modules/sessions/accountname/...
@@ -125,7 +129,7 @@ leg root-core test:commerce-core:norace
 # change here reaches that job without editing a list, and the gate still pins the other two.
 #
 # THE BATTERIES' CLOCKS (the regression, decided 2026-10-18). The numbers below are the BLOCKING
-# path's: pr-ci.yml, mainline-ci.yml and candidate-shards.yml, pinned to them by
+# path's: pr-ci.yml and mainline-ci.yml, pinned to them by
 # scripts/check-pr-suite-shards.sh. The scheduled batteries (merge-gate-check.yml) run the same
 # shards off the merge path, where a clock detects a hang and does not gate speed, so they run
 # under these clocks TIMES ONE FACTOR, OLIVARES_SHARD_CLOCK_FACTOR=2: 90 minutes of Go, 110 of

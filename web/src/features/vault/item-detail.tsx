@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { vaultApi } from './api'
 import { CLIPBOARD_CLEAR_MS, copySecret } from './clipboard'
@@ -31,15 +31,24 @@ const REVEAL_MS = 60_000
 
 export interface ItemDetailProps {
   row: VaultRow
+  /** The id the item is filed under: the person's own, or a shared vault's. */
   userId: string
   taken: ReadonlySet<string>
   onClose: () => void
+  /** The item can be read and not changed (a shared vault's viewer): no Edit. */
+  readOnly?: boolean
 }
 
-export function ItemDetail({ row, userId, taken, onClose }: ItemDetailProps) {
+export function ItemDetail({
+  row,
+  userId,
+  taken,
+  onClose,
+  readOnly = false,
+}: ItemDetailProps) {
   const { t } = useTranslation(['vault', 'common'])
   const boundary = useAuthBoundary()
-  const report = useFailedActionReporter('vault')
+  const report = useFailedActionReporter('secrets')
   const [item, setItem] = useState<VaultItem | null>(null)
   const [editing, setEditing] = useState(false)
   const [legacy, setLegacy] = useState(false)
@@ -47,7 +56,7 @@ export function ItemDetail({ row, userId, taken, onClose }: ItemDetailProps) {
   const reveal = useMutation({
     gcTime: 0, // the answer is the item: keep it only in this dialog
     mutationFn: async (): Promise<{ item: VaultItem; legacy: boolean }> => {
-      const { value } = await vaultApi.reveal(row.name, {
+      const { value = '' } = await vaultApi.reveal(row.name, {
         tenant: boundary.tenant ?? undefined,
       })
       const parsed = parseItem(value)
@@ -131,13 +140,13 @@ export function ItemDetail({ row, userId, taken, onClose }: ItemDetailProps) {
         </div>
       )}
       <DialogFooter>
-        {item && !legacy && (
+        {item && !legacy && !readOnly && (
           <Button variant="secondary" onClick={() => setEditing(true)}>
             <Pencil />
             {t('vault:detail.edit')}
           </Button>
         )}
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose} offlineOk>
           {t('common:actions.close')}
         </Button>
       </DialogFooter>
@@ -266,7 +275,7 @@ function Row({
 function CodeRow({ name }: { name: string }) {
   const { t } = useTranslation('vault')
   const boundary = useAuthBoundary()
-  const report = useFailedActionReporter('vault')
+  const report = useFailedActionReporter('secrets')
   const [current, setCurrent] = useState<{
     code: string
     expiresAt: number

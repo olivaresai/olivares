@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,8 @@ package main
 import (
 	"slices"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/license"
 )
 
 // A selection runs what it names, what those modules require, and the kernel.
@@ -18,7 +20,9 @@ func TestModuleProfileRunsTheSelectionItsRequirementsAndTheKernel(t *testing.T) 
 		{nil, []string{"governance", "sessions"}},
 		{[]string{"orchestration"}, []string{"finops", "governance", "notify", "orchestration", "sessions"}},
 		{[]string{"siemforward"}, []string{"eventing", "governance", "sessions", "siemforward"}},
-		{[]string{"inferenceproxy"}, []string{"accessmap", "compliance", "finops", "governance", "inferenceproxy", "knowledge", "models", "sessions", "sourcescope"}},
+		// Knowledge no longer brings Compliance and its access map (EDITIONS R11), nor the
+		// proxy and models FinOps (EDITIONS P7, P10).
+		{[]string{"inferenceproxy"}, []string{"governance", "inferenceproxy", "knowledge", "models", "sessions", "sourcescope"}},
 		{[]string{"sandbox", "sandbox"}, []string{"evals", "governance", "sandbox", "sessions"}},
 	} {
 		p, err := resolveModuleProfile(tc.selected)
@@ -56,12 +60,58 @@ func TestModuleProfileNamesWhatRequiresAModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.requiredBy("finops"); !slices.Equal(got, []string{"orchestration", "voice"}) {
+	if got := p.requiredBy("finops"); !slices.Equal(got, []string{"orchestration"}) {
 		t.Errorf("requiredBy(finops) = %v", got)
+	}
+	if got := p.requiredBy("governance"); !slices.Contains(got, "orchestration") || !slices.Contains(got, "voice") {
+		t.Errorf("requiredBy(governance) = %v", got)
 	}
 	if got := p.Selected(); !slices.Equal(got, []string{"orchestration", "voice"}) {
 		t.Errorf("Selected = %v", got)
 	}
+	// Knowledge is Olivares AI Engineer's (EDITIONS R11-R13): turning it on runs Source scope
+	// (Engineer) with it and no module of Olivares AI Business, so an Engineer server runs it
+	// from its first boot. The legal holds that veto a knowledge delete are read from the
+	// stored records in every edition (storedrecords.go), never from a running compliance module.
+	t.Run("knowledge runs no Business module", func(t *testing.T) {
+		p, err := resolveModuleProfile([]string{"knowledge"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"knowledge", "sourcescope"} {
+			if !p.Active(name) {
+				t.Errorf("%s is dormant with knowledge selected", name)
+			}
+		}
+		for name, spec := range moduleCatalog {
+			if spec.Edition == "business" && p.Active(name) {
+				t.Errorf("%s (Olivares AI Business) runs because knowledge is selected: required by %v", name, p.requiredBy(name))
+			}
+		}
+	})
+	// No module of Olivares AI Community or Engineer runs one of Olivares AI Business when it is
+	// turned on: models and the inference proxy route and proxy with no FinOps (EDITIONS P7,
+	// P10), each budget gate asking FinOps only where it runs (budgetgate.go,
+	// inferenceproxyserver.go). An Engineer server turns any of them on with no Business module.
+	t.Run("no Engineer module runs a Business module", func(t *testing.T) {
+		for name, spec := range moduleCatalog {
+			if spec.Edition == "business" {
+				continue
+			}
+			p, err := resolveModuleProfile([]string{name})
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if !p.Active(name) {
+				t.Errorf("%s is dormant with itself selected", name)
+			}
+			for other, otherSpec := range moduleCatalog {
+				if otherSpec.Edition == "business" && p.Active(other) {
+					t.Errorf("%s (Olivares AI Business) runs because %s (%s) is selected: required by %v", other, name, spec.Edition, p.requiredBy(other))
+				}
+			}
+		}
+	})
 }
 
 // Every requirement names a catalog module, and every catalog module resolves.
@@ -140,5 +190,74 @@ func TestModuleProfileLiveIngestDoesNotStartVoiceOrFinops(t *testing.T) {
 		if p.Active(name) {
 			t.Errorf("%s runs because liveingest is selected", name)
 		}
+	}
+}
+
+// Voice is Engineer's (EDITIONS.md) and FinOps Business's (U5): turning voice on runs
+// voice and governance, never FinOps, so an Engineer server runs voice from its first boot.
+func TestVoiceRunsWithoutFinops(t *testing.T) {
+	p, err := resolveModuleProfile([]string{"voice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Active("voice") || !p.Active("governance") {
+		t.Fatalf("voice selected: voice %t, governance %t; want both running", p.Active("voice"), p.Active("governance"))
+	}
+	if p.Active("finops") {
+		t.Fatal("selecting voice runs FinOps, a Business module")
+	}
+}
+
+// A gate built before the live profile asks every module running until boot binds it, and
+// then follows the profile.
+func TestModuleActivityFollowsTheBoundProfile(t *testing.T) {
+	var unbound *moduleActivity
+	if !unbound.runs("finops") || !(&moduleActivity{}).runs("finops") {
+		t.Fatal("an unbound activity says a module is off")
+	}
+	set := moduleSet{activity: &moduleActivity{}}
+	set.bindActivity(func(m string) bool { return m != "finops" })
+	if set.activity.runs("finops") || !set.activity.runs("voice") {
+		t.Fatal("the bound activity does not follow the profile")
+	}
+}
+
+// Enabling an optional Community module (such as ocr or claude-agents) before upgrading to
+// Engineer or Business must never block additive first-day commercial module auto-enablement,
+// while explicit edits to paid or standard modules are still respected.
+func TestModuleProfileLicensedModulesAddAfterCommunityExtrasLikeOCR(t *testing.T) {
+	previous := thisEdition
+	t.Cleanup(func() { thisEdition = previous })
+	thisEdition.freshInstallModules = func(licensed string) []string {
+		if license.EditionCovers(licensed, license.EditionEngineer) {
+			return []string{"inventory", "models", "security"}
+		}
+		return nil
+	}
+
+	standard := standardModuleSelection()
+	withOCR := append(slices.Clone(standard), "ocr")
+	for _, edition := range []string{license.EditionEngineer, license.EditionBusiness} {
+		got := licensedModulesToAdd(withOCR, edition)
+		if !slices.Equal(got, []string{"inventory", "models", "security"}) {
+			t.Fatalf("licensedModulesToAdd(standard+ocr, %s) = %v, want [inventory models security]", edition, got)
+		}
+	}
+	withBothCommunityExtras := append(slices.Clone(withOCR), "claude-agents")
+	if got := licensedModulesToAdd(withBothCommunityExtras, license.EditionEngineer); !slices.Equal(got, []string{"inventory", "models", "security"}) {
+		t.Fatalf("licensedModulesToAdd(standard+ocr+claude-agents, engineer) = %v, want [inventory models security]", got)
+	}
+	// Paid module customizations and trimmed standard modules are still respected.
+	withPaidCustom := append(slices.Clone(withOCR), "finops")
+	if got := licensedModulesToAdd(withPaidCustom, license.EditionEngineer); len(got) != 0 {
+		t.Fatalf("a paid customization was added to: %v", got)
+	}
+	trimmedStandard := slices.DeleteFunc(slices.Clone(withOCR), func(n string) bool { return n == "skills" })
+	if got := licensedModulesToAdd(trimmedStandard, license.EditionEngineer); len(got) != 0 {
+		t.Fatalf("a trimmed standard selection was added to: %v", got)
+	}
+	alreadyApplied := append(slices.Clone(withOCR), "inventory")
+	if got := licensedModulesToAdd(alreadyApplied, license.EditionEngineer); len(got) != 0 {
+		t.Fatalf("a selection with paid first-day modules already applied was added to: %v", got)
 	}
 }

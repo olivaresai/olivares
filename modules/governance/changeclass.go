@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,7 +62,7 @@ var defaultSensitivePaths = []string{
 }
 
 // docsPaths are the paths that are documentation and nothing else: prose by
-// extension, whatever the directory, and licence files. Each is matched against
+// extension, whatever the directory, and license files. Each is matched against
 // the whole path, so a directory named like a document makes nothing in it one.
 var docsPaths = []string{"**/*.md", "**/*.mdx", "**/*.rst", "**/*.adoc", "LICENSE*", "NOTICE*", "CHANGELOG*"}
 

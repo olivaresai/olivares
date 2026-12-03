@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // ownedSeatPolicy stands for an edition policy that publishes process-scoped state
@@ -42,6 +44,7 @@ func ownedSeatEdition(t *testing.T) (live, built *int, liveWhenOtherClosed *[]in
 	previous := thisEdition
 	t.Cleanup(func() { thisEdition = previous })
 	live, built, liveWhenOtherClosed = new(int), new(int), new([]int)
+	thisEdition.scopedSeatPolicy = nil
 	thisEdition.seatPolicy = func(*licenseHolder, crlViewFunc) auth.SeatPolicy {
 		if *live != 0 {
 			t.Errorf("boot %d built its seat policy while %d earlier engine(s) still owned process state", *built+1, *live)
@@ -115,5 +118,57 @@ func TestFailedBootClosesTheSeatPolicy(t *testing.T) {
 	}
 	if *live != 0 {
 		t.Fatalf("a failed boot left %d engine(s) owning process state", *live)
+	}
+}
+
+// TestTheLicenceIsPublishedBeforeTheModulesAreBound: an edition decides at bind time from the
+// license it boots with (the session cockpit's node listeners serve other machines under
+// Olivares AI Business, this server only under Olivares AI Engineer). The seat seam is where
+// the license is published to the edition, so it runs before the module binding: bound
+// earlier, every licensed server read no license and decided as Community.
+func TestTheLicenceIsPublishedBeforeTheModulesAreBound(t *testing.T) {
+	live, built, _ := ownedSeatEdition(t)
+	bound := 0
+	bind := thisEdition.bindModuleDependencies
+	thisEdition.bindModuleDependencies = func(ctx context.Context, cfg EditionConfig, modules []api.Module, deps EditionDependencies, log *slog.Logger) ([]io.Closer, error) {
+		bound++
+		if *built != 1 || *live != 1 {
+			t.Errorf("the modules were bound with %d seat policies built and %d live, want the engine's license published (1 and 1)", *built, *live)
+		}
+		return bind(ctx, cfg, modules, deps, log)
+	}
+	eng, err := boot(context.Background(), bootConfig{
+		DataDir: t.TempDir(), Engine: "sqlite", Version: "test", Logger: discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("boot: %v", err)
+	}
+	if err := eng.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if bound != 1 {
+		t.Fatalf("the modules were bound %d times, want 1", bound)
+	}
+}
+
+// TestABootThatFailsAfterThePublicationEndsIt: the license is published before the identity
+// and leadership phase, so a boot that fails there (an edition recovery that cannot be built)
+// has published it, and must end it, or the next boot in the process would be refused.
+func TestABootThatFailsAfterThePublicationEndsIt(t *testing.T) {
+	live, built, _ := ownedSeatEdition(t)
+	thisEdition.promotionRecovery = func(context.Context, EditionConfig, []api.Module, store.Store, *slog.Logger) (EditionPromotionRecovery, error) {
+		return nil, errors.New("recovery unavailable")
+	}
+	eng, err := boot(context.Background(), bootConfig{
+		DataDir: t.TempDir(), Engine: "sqlite", Version: "test", ServeMode: true, Logger: discardLogger(),
+	})
+	if eng != nil || err == nil {
+		t.Fatalf("boot with a failing edition recovery = engine:%v err:%v, want nil engine and the refusal", eng, err)
+	}
+	if *built != 1 {
+		t.Fatalf("the license was published %d times before the identity phase failed, want 1", *built)
+	}
+	if *live != 0 {
+		t.Fatalf("a boot that failed after the publication left %d engine(s) owning process state", *live)
 	}
 }

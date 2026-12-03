@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,7 +38,7 @@ var _ api.RouteActionAuthorizationPort = api.NewReadRowAuthorizationPort(nil, ni
 // ⛔ AND THE EXISTING OFFER LIST IS A CONTROL HERE, NOT A DEFECT TO CURE. Many-actions-over-one-
 // resource drops an action it cannot decide and continues, which is right for a LIST OF BUTTONS —
 // an absent button is the safe default and the caller can still attempt it — and wrong for a GATE,
-// where the absence is the whole answer. The last case below pins that behaviour so nobody
+// where the absence is the whole answer. The last case below pins that behavior so nobody
 // "fixes" it into an error on the strength of the four cases above it.
 func TestAuthorizeActionKeepsUndecidedApartFromDenied(t *testing.T) {
 	// The uninstalled port needs no fixture at all: a port whose authorizer was never wired must
@@ -616,7 +616,7 @@ func TestAuthorizeActionNamesEveryAnswerAConsumerCanReceive(t *testing.T) {
 //
 // ⛔ AND THAT IS WHY THE OBLIGATION IS THE CALLER'S AND CANNOT BE ANYTHING ELSE. The field a
 // consumer must read to answer 404 instead of 403 is the field it supplied, so the port already
-// returns everything needed to honour it; a second answer carrying that decision back would be the
+// returns everything needed to honor it; a second answer carrying that decision back would be the
 // leak rather than the cure.
 func TestAuthorizeActionAnswersTheSameWhetherOrNotTheRouteConceals(t *testing.T) {
 	// ⛔ BOTH DENIALS, BECAUSE THE ANSWER SET HAS TWO AND THE OBLIGATION COVERS BOTH. A consumer

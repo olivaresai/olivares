@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/knowledge"
+	ctxpolicy "github.com/olivaresai/olivares/modules/schema/knowledge"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -18,7 +18,7 @@ type launchContextPresence struct {
 	configured                bool
 	presenceErr               error
 	presenceCalls, applyCalls int
-	pol                       knowledge.EffectivePolicy
+	pol                       ctxpolicy.EffectivePolicy
 }
 
 func (p *launchContextPresence) HasContextPolicies(context.Context, model.TenantID) (bool, error) {
@@ -26,7 +26,7 @@ func (p *launchContextPresence) HasContextPolicies(context.Context, model.Tenant
 	return p.configured, p.presenceErr
 }
 
-func (p *launchContextPresence) Apply(context.Context, model.TenantID, knowledge.ContextPolicyQuery) (knowledge.EffectivePolicy, error) {
+func (p *launchContextPresence) Apply(context.Context, model.TenantID, ctxpolicy.ContextPolicyQuery) (ctxpolicy.EffectivePolicy, error) {
 	p.applyCalls++
 	return p.pol, nil
 }
@@ -38,7 +38,7 @@ func TestSessionLaunchGateAppliesContextOnlyWhenTenantHasPolicy(t *testing.T) {
 			name = "configured-policy"
 		}
 		t.Run(name, func(t *testing.T) {
-			p := &launchContextPresence{configured: configured, pol: knowledge.EffectivePolicy{MaxContextTokens: 2048, Strategy: "summarize", WinningScope: "tenant:t1"}}
+			p := &launchContextPresence{configured: configured, pol: ctxpolicy.EffectivePolicy{MaxContextTokens: 2048, Strategy: "summarize", WinningScope: "tenant:t1"}}
 			gate := sessionLaunchGate{contextPolicy: p}
 			dec, err := gate.Authorize(t.Context(), "t1", sessions.LaunchIntent{PermissionMode: "default"})
 			if err != nil || !dec.Allowed {
@@ -67,6 +67,23 @@ func TestSessionLaunchGateAppliesContextOnlyWhenTenantHasPolicy(t *testing.T) {
 				t.Fatalf("configured policy injection: %+v", dec.InjectEnv)
 			}
 		})
+	}
+}
+
+// A module's launch control follows the module's live state, not the state the engine
+// booted with: off, it governs no launch; turned on later, it governs the next one.
+func TestSessionLaunchGateFollowsTheLiveModuleState(t *testing.T) {
+	p := &launchContextPresence{configured: true, pol: ctxpolicy.EffectivePolicy{MaxContextTokens: 2048, Strategy: "summarize", WinningScope: "tenant:t1"}}
+	knowledgeOn := false
+	gate := sessionLaunchGate{contextPolicy: p, active: func(module string) bool { return module != "knowledge" || knowledgeOn }}
+	dec, err := gate.Authorize(t.Context(), "t1", sessions.LaunchIntent{PermissionMode: "default"})
+	if err != nil || !dec.Allowed || p.presenceCalls != 0 || len(dec.InjectEnv) != 0 {
+		t.Fatalf("knowledge off: %+v err=%v presence checks=%d, want an ungoverned launch", dec, err, p.presenceCalls)
+	}
+	knowledgeOn = true
+	dec, err = gate.Authorize(t.Context(), "t1", sessions.LaunchIntent{PermissionMode: "default"})
+	if err != nil || !dec.Allowed || p.applyCalls != 1 || len(dec.InjectEnv) != 2 {
+		t.Fatalf("knowledge turned on: %+v err=%v applies=%d, want the policy applied to the next launch", dec, err, p.applyCalls)
 	}
 }
 

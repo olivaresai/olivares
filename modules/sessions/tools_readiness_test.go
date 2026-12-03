@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,9 +7,14 @@ package sessions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"reflect"
 	"testing"
+	"time"
 
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -92,7 +97,7 @@ func TestToolsReadiness_OneAnswerPerToolState(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The driver table's order (GET /v1/m/sessions/tools, sessionToolOrder).
-			drivers := []string{"claude", "codex", "grok", "opencode", "gemini-cli", "cursor"}
+			drivers := driverfacts.SessionKeys()
 			if len(all) != len(drivers) {
 				t.Fatalf("answers = %d, want one per session tool (%v)", len(all), drivers)
 			}
@@ -182,6 +187,80 @@ func TestToolsReadiness_HTTPShape(t *testing.T) {
 	for _, path := range []string{"/readiness", "/resolve?driver=codex"} {
 		if r := h.do("GET", "/v1/m/sessions/provider-profiles"+path, outsider, tenantHdr(tenant)); r.code != http.StatusForbidden {
 			t.Fatalf("another organization's member: GET %s = %d %s, want 403", path, r.code, r.raw)
+		}
+	}
+}
+
+// The default sign-in's 5-hour and weekly windows (EDITIONS U7): a person who may start a
+// session on a tool's own login reads them in the readiness answer, which AI tools and the
+// session start both read, from the last answer the tool gave. The read never waits on the
+// tool, and a tool that runs on a key carries none.
+func TestToolsReadiness_CarriesTheDefaultSignInUsage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithProviderSecretVault(newFakeVault()), WithProviderDriver(NewCodexDriver()))
+	m.UseExecutionEnvironmentRef(testEnvRef)
+	m.UseProfileHomesRoot(t.TempDir())
+	m.UseToolLoginsRoot(t.TempDir())
+	stub := &loginStub{installed: map[string]bool{"claude": true, "codex": true}, signedIn: map[string]bool{"claude": true}}
+	m.ToolLogin = stub.status
+	h := newHarness(t, m)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "acme")
+	member := h.userToken(admin, tenant, "dev@acme.test", auth.RoleEditor)
+	// Both people may start a session on both tools: an organization's tool login and key are
+	// private to the people the tools are assigned to (provider_profile_access.go).
+	tools := toolForPeople(t, h, tenant, "claude", admin, member)
+	tools.drivers = append(tools.drivers, "codex")
+	m.rt.ProfileAccess = tools
+	WithProviderProbe(&fakeProbe{result: ProviderProbeResult{Models: []string{"gpt-5"}}})(m)
+	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{Kind: ProviderKindOpenAI, DisplayName: "OpenAI main", APIKey: testProviderKey})
+	if _, err := m.TestProviderRecord(t.Context(), tenant, rec.Ref); err != nil {
+		t.Fatal(err)
+	}
+	// An organization key is its administrators' until it is shared: shared, the member runs
+	// on it too.
+	shared := true
+	if _, err := m.PatchProviderRecord(t.Context(), tenant, rec.Ref, ProviderRecordPatch{Shared: &shared, Actor: testActor()}); err != nil {
+		t.Fatal(err)
+	}
+	observed := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	resets := observed.Add(2 * time.Hour)
+	var asked []string
+	m.rt.AccountUsage = func(_ context.Context, tn model.TenantID, driver, account string, wait bool) []AccountUsage {
+		asked = append(asked, fmt.Sprintf("%s %s %q wait=%v", tn, driver, account, wait))
+		if driver != "claude" || account != "" {
+			return nil
+		}
+		return []AccountUsage{
+			{Window: "five_hour", Label: "5-hour", Utilization: 8, ResetsAt: &resets, ObservedAt: observed},
+			{Window: "seven_day", Label: "Weekly", Utilization: 63, ObservedAt: observed},
+		}
+	}
+	want := []any{
+		map[string]any{"window": "five_hour", "label": "5-hour", "utilization": 8.0, "resets_at": "2026-11-21T11:00:00Z", "observed_at": "2026-11-21T09:00:00Z"},
+		map[string]any{"window": "seven_day", "label": "Weekly", "utilization": 63.0, "observed_at": "2026-11-21T09:00:00Z"},
+	}
+	for _, who := range []string{admin, member} {
+		asked = nil
+		r := h.do("GET", "/v1/m/sessions/provider-profiles/readiness", who, tenantHdr(tenant))
+		if r.code != http.StatusOK {
+			t.Fatalf("readiness = %d %s", r.code, r.raw)
+		}
+		byDriver := map[string]map[string]any{}
+		tools, _ := r.body["tools"].([]any)
+		for _, raw := range tools {
+			tool, _ := raw.(map[string]any)
+			driver, _ := tool["driver"].(string)
+			byDriver[driver] = tool
+		}
+		if c := byDriver["claude"]; c["reason"] != "own_login" || !reflect.DeepEqual(c["usage"], want) {
+			t.Errorf("claude, on its own login = %v; want its usage %v", c, want)
+		}
+		if c := byDriver["codex"]; c["reason"] != "api_key" || c["usage"] != nil {
+			t.Errorf("codex, on a key = %v; want no usage", c)
+		}
+		if !reflect.DeepEqual(asked, []string{fmt.Sprintf("%s claude \"\" wait=false", tenant)}) {
+			t.Errorf("usage asked %v; want the default login of claude once, without waiting", asked)
 		}
 	}
 }

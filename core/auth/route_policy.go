@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -70,7 +70,7 @@ type RouteAuthorizationWitness struct {
 	// ScopedEffect is the grant/forbid/abstain the scoped engine actually returned.
 	ScopedEffect Effect
 	// ResourceDigest binds the witness to the exact resource attributes evaluated, so a
-	// witness cannot be carried from one row to its neighbour.
+	// witness cannot be carried from one row to its neighbor.
 	ResourceDigest [32]byte
 	// EvidenceDigest binds it to the evidence itself, under the RouteEvidenceDigestFormat codec.
 	EvidenceDigest [32]byte
@@ -130,11 +130,10 @@ func (w RouteAuthorizationWitness) IsFresh(now time.Time) bool {
 	if w.Decision.FreshUntil.IsZero() || w.Decision.ObservedAt.IsZero() {
 		return false
 	}
-	// ⛔ LOS DOS EXTREMOS. Sin el inferior, la ventana dice "válida desde siempre", que no es una
-	// afirmación que ninguna evaluación pueda hacer: un testigo con ObservedAt en el futuro -
-	// reloj mal puesto, evidencia sellada por otro nodo, un valor construido - autorizaba HOY
-	// por una decisión que aún no se ha tomado. Un intervalo con un solo extremo no es un
-	// intervalo.
+	// ⛔ BOTH ENDS. Without the lower one, the window says "valid since forever", which is not a
+	// claim any evaluation can make: a witness with ObservedAt in the future - a misset clock,
+	// evidence sealed by another node, a constructed value - authorized TODAY on a decision not
+	// yet taken. An interval with only one end is not an interval.
 	return !now.Before(w.Decision.ObservedAt) && now.Before(w.Decision.FreshUntil)
 }
 
@@ -204,23 +203,24 @@ func (w RouteAuthorizationWitness) VerifyFor(now time.Time, req Request) bool {
 // PrincipalAuthorityAvailable reports whether this principal's authority can be reconstructed at
 // all inside this tenant. It is NOT the route decision and must never be used as one.
 //
-// ⛔ EXISTE PARA QUE EL TERCER ESTADO PUEDA SALIR ANTES DE LEER LA FILA. En una ruta gobernada de
-// entidad, el motor lee la fila para autorizar sobre sus atributos — ése es el diseño de
-// HandleEntity y no cambia—. Pero el 503 de «no pude decidir» se emitía DESPUÉS de esa lectura, así
-// que una petición que jamás podría decidirse provocaba igualmente una lectura no autorizada: coste,
-// latencia, bloqueos y trazas del resolvedor, que son un oráculo por otra vía aunque el cuerpo de la
-// respuesta sea idéntico. Y hacía falsa la promesa escrita de «CERO lecturas antes del tercer
-// estado».
+// ⛔ IT EXISTS SO THE THIRD STATE CAN BE RETURNED BEFORE THE ROW IS READ. On a governed entity
+// route, the engine reads the row to authorize on its attributes — that is the design of
+// HandleEntity and does not change. But the 503 "could not decide" used to be emitted AFTER that
+// read, so a request that could never be decided still caused an unauthorized read: cost,
+// latency, locks and resolver traces, which are an oracle by another route even if the response
+// body is identical. And it made the written promise of "ZERO reads before the third state"
+// false.
 //
-// ⛔ Y ES UNA PUERTA DE DISPONIBILIDAD, NO MEDIA DECISIÓN. Pregunta lo único que NO depende del
-// recurso: si la evidencia sellada del principal existe. Por eso puede correr antes del cargador
-// sin adelantar nada de la política, y por eso su respuesta es «no pude mirar» y nunca «no puedes».
+// ⛔ AND IT IS AN AVAILABILITY GATE, NOT HALF A DECISION. It asks the one thing that does NOT
+// depend on the resource: whether the principal's sealed evidence exists. That is why it can run
+// before the loader without anticipating anything of the policy, and why its answer is "could not
+// look" and never "you may not".
 //
-// ⚠ EL PRECIO, DICHO Y NO ESCONDIDO: un principal cuya autoridad no se puede reconstruir recibe 503
-// aunque la política, con la fila delante, hubiera dado una DENEGACIÓN. Se acepta a propósito —
-// averiguar cuál de las dos era exige justamente la lectura que esto evita, y 503 filtra
-// estrictamente menos que un 403 o un 404. Es «no pude mirar» dicho con honestidad, que es la
-// tercera respuesta de la regla 5 del canon.
+// ⚠ THE PRICE, STATED AND NOT HIDDEN: a principal whose authority cannot be reconstructed gets
+// 503 even if the policy, with the row in front of it, would have given a DENIAL. That is
+// accepted on purpose — finding out which of the two it was requires exactly the read this
+// avoids, and 503 leaks strictly less than a 403 or a 404. It is "could not look" said
+// honestly: the third possible answer.
 func (az *Authorizer) PrincipalAuthorityAvailable(p Principal, tenant model.TenantID) error {
 	if az == nil {
 		return ErrAuthorizerUnavailable
@@ -259,7 +259,7 @@ func (az *Authorizer) AuthorizeRoute(ctx context.Context, req Request) (RouteAut
 		// step up is not told, by timing or by error, whether they would have been
 		// allowed afterwards.
 		az.RecordStepUpRefusal(ctx, req)
-		return RouteAuthorizationWitness{}, staleOr(req.Principal, ErrStepUpRequired)
+		return RouteAuthorizationWitness{}, staleOr(req.Principal, req.Route.stepUpRefusal(ctx, req.Principal))
 	}
 
 	ev := az.AuthorizeEvidence(ctx, req)
@@ -345,10 +345,10 @@ func ResourceDigest(tenant model.TenantID, r ResourceAttrs) [32]byte {
 	write(r.Kind)
 	write(r.ID)
 	write(string(r.WorkspaceID))
-	// ⛔ Sensitivity ENTRA, y su ausencia era un agujero con la forma exacta del que este digest
-	// existe para cerrar: es un campo que DECIDE — el operador se lo asigna a la fila y la
-	// decisión cambia con él — y no estaba digerido, así que dos recursos que la política trata
-	// distinto producían el mismo digest. Lo que decide, se liga.
+	// ⛔ Sensitivity ENTERS, and its absence was a hole of exactly the shape this digest exists to
+	// close: it is a field that DECIDES — the operator assigns it to the row and the decision
+	// changes with it — and it was not digested, so two resources the policy treats differently
+	// produced the same digest. What decides is bound.
 	write(r.Sensitivity)
 	// Extra is map[string]string, so the keys are sorted and both halves are written
 	// with their length. Ranging a map without sorting would digest the same resource
@@ -432,8 +432,8 @@ func evidenceDigest(w RouteAuthorizationWitness) [32]byte {
 		text(c.Code)
 	}
 	h.Write(w.ResourceDigest[:])
-	// El digest de la PREGUNTA entra aqui: sin esto, un testigo copiado podria cambiarlo y seguir
-	// pareciendo intacto, que es justo lo que la recomputacion existe para impedir.
+	// The digest of the QUESTION enters here: without it, a copied witness could change it and
+	// still look intact, which is exactly what the recomputation exists to prevent.
 	h.Write(w.QuestionDigest[:])
 	// The freshness window: two evaluations of the same facts at different times are
 	// different evidence, and the witness is only valid inside its window. These are exactly
@@ -540,20 +540,20 @@ func questionDigest(req Request) [32]byte {
 		h.Write(n[:])
 		h.Write([]byte(s))
 	}
-	// ⛔ LA IDENTIDAD VA ANTES QUE LA CREDENCIAL, Y SU AUSENCIA ERA EL DEFECTO. Esto ataba solo
-	// la REFERENCIA DE CREDENCIAL (kind, id, version) y, cuando no habia ninguna establecida,
-	// escribia cadenas vacias en su lugar — asi que DOS PRINCIPALES DISTINTOS SIN CREDENCIAL
-	// RESUELTA producian el MISMO digest, y un testigo de uno verificaba para el otro. No hacia
-	// falta falsificar nada: bastaba con presentarlo donde no tocaba.
+	// ⛔ THE IDENTITY GOES BEFORE THE CREDENTIAL, AND ITS ABSENCE WAS THE DEFECT. This used to bind
+	// only the CREDENTIAL REFERENCE (kind, id, version) and, when none was established, wrote empty
+	// strings in its place, so TWO DIFFERENT PRINCIPALS WITH NO RESOLVED CREDENTIAL produced the
+	// SAME digest, and one's witness verified for the other. Nothing had to be forged: it was
+	// enough to present it where it did not belong.
 	//
-	// Y no era un caso de laboratorio: hoy NINGUN principal del camino HTTP tiene referencia
-	// establecida (nada instala la evidencia; ver principal_evidence.go), o sea que la rama que
-	// colisionaba era la unica que se recorreria en produccion.
+	// And it was no laboratory case: today NO principal on the HTTP path has an established
+	// reference (nothing installs the evidence; see principal_evidence.go), so the branch that
+	// collided was the only one that would run in production.
 	//
-	// Actor() es la identidad estable —"user:<id>" o "token:<id>"— y es la misma con la que el
-	// registro de acceso atribuye la peticion, asi que atarla aqui no inventa un concepto nuevo.
-	// La credencial SIGUE entrando: son dos preguntas distintas, QUIEN pregunta y COMO lo probo,
-	// y el testigo responde por las dos.
+	// Actor() is the stable identity ("user:<id>" or "token:<id>") and the same one the access
+	// log uses to attribute the request, so binding it here does not invent a new concept.
+	// The credential STILL enters: they are two different questions, WHO asks and HOW they proved
+	// it, and the witness answers for both.
 	write(req.Principal.Actor())
 	ref, ok := req.Principal.Ref()
 	if ok {
@@ -570,20 +570,21 @@ func questionDigest(req Request) [32]byte {
 	write(string(req.Permission))
 	write(string(resolveCedarAction(req)))
 
-	// ⛔ LA RUTA ENTERA, NO SOLO SU ACCION, Y ESA OMISION ERA EL AGUJERO. Esto ataba
-	// `resolveCedarAction(req)` y nada mas de `req.Route`, asi que DOS PREGUNTAS QUE SE DECIDEN
-	// DISTINTO daban el MISMO digest: mismo actor, mismo permiso, misma accion y misma fila, pero
-	// una ruta que exige grant scoped y otra que no; una con suelo de rol y otra sin el; una que
-	// hereda los grupos del agente y otra que no; una con suelo de AAL y otra sin.
+	// ⛔ THE WHOLE ROUTE, NOT JUST ITS ACTION, AND THAT OMISSION WAS THE HOLE. This used to bind
+	// `resolveCedarAction(req)` and nothing else of `req.Route`, so TWO QUESTIONS THAT ARE DECIDED
+	// DIFFERENTLY got the SAME digest: same actor, same permission, same action and same row, but
+	// one route requires a scoped grant and the other does not; one has a role floor and the other
+	// does not; one inherits the agent's groups and the other does not; one has an AAL floor and
+	// the other does not.
 	//
-	// ⇒ Un testigo AUTENTICO de la ruta DEBIL verificaba para la ruta ESTRICTA. No hacia falta
-	// falsificar nada: bastaba con acuñarlo donde se concede facil y presentarlo donde se concede
-	// dificil, que es la escalada exacta que esta funcion existe para cerrar y la cerraba solo
-	// para el eje del actor.
+	// ⇒ An AUTHENTIC witness for the WEAK route used to verify for the STRICT route. Nothing had
+	// to be forged: it was enough to mint it where it is granted easily and present it where it
+	// is granted with difficulty, which is exactly the escalation this function exists to close,
+	// and it closed it only for the actor axis.
 	//
-	// Se atan TODOS los campos que deciden, en orden fijo y con longitud delante. Un campo nuevo
-	// en RouteMetadata que decida algo entra aqui, y el test que cambia cada uno de uno en uno es
-	// lo que obliga a acordarse.
+	// ALL the fields that decide are bound, in a fixed order and with a length prefix. A new
+	// field in RouteMetadata that decides anything enters here, and the test that changes each
+	// one at a time is what forces that to be remembered.
 	num := func(v uint64) {
 		binary.BigEndian.PutUint64(n[:], v)
 		h.Write(n[:])
@@ -599,9 +600,9 @@ func questionDigest(req Request) [32]byte {
 	write(req.Route.RBACMinimumRole)
 	bit(req.Route.SessionInheritsAgentGroups)
 	num(uint64(req.Route.MinimumAAL))
-	// Y el nivel de garantia EFECTIVO del que pregunta: el suelo de la ruta dice cuanto hace
-	// falta, y este dice cuanto trae. Dos peticiones que difieren solo en eso no son la misma
-	// pregunta, aunque la ruta sea la misma.
+	// And the EFFECTIVE assurance level of the asker: the route's floor says how much is
+	// required, and this says how much the caller brings. Two requests that differ only in that
+	// are not the same question, even when the route is the same.
 	num(uint64(req.Principal.AAL))
 
 	d := ResourceDigest(req.Tenant, req.Resource)
@@ -613,21 +614,33 @@ func questionDigest(req Request) [32]byte {
 
 // RequiresStepUp reports whether this route's assurance floor is above what the caller has.
 //
-// ⛔ EXISTE PARA QUE LA REGLA SE ESCRIBA UNA VEZ MIENTRAS LA COMPROBACION SIGUE EN DOS SITIOS. El
-// suelo se aplica en dos puertas a proposito — la del middleware, ANTES de la decision, y la de
-// AuthorizeRoute, porque un step-up es precondicion de la autenticacion y no un termino del
-// algebra de autorizacion. Dos puertas es el diseño; dos copias del PREDICADO fue un accidente, y
-// el comentario que introdujo la segunda argumenta, tres parrafos mas arriba de si mismo, que dos
-// copias de un flujo de autorizacion DERIVAN y la que deriva es la que menos gente lee.
+// ⛔ EXISTS SO THE RULE IS WRITTEN ONCE WHILE THE CHECK STILL RUNS AT TWO GATES. The floor is
+// applied at two gates on purpose: the middleware's, BEFORE the decision, and AuthorizeRoute's,
+// because a step-up is a precondition of authentication and not a term of the authorization
+// algebra. Two gates is the design; two copies of the PREDICATE would be an accident, because two
+// copies of an authorization flow DRIFT and the one that drifts is the one fewest people read.
 //
-// Un suelo cero no exige nada, que es lo que declara toda ruta que no ha optado por entrar. Un
-// suelo AAL1 exige una sesion humana. Un suelo AAL3 es el step-up administrativo, y lo que pide lo
-// decide la politica admin_step_up del despliegue (StepUpSatisfied), igual que en cada otra puerta.
+// A zero floor demands nothing, which is what every route that has not opted in declares. An
+// AAL1 floor demands a human session. An AAL3 floor is the administrative step-up, and what it
+// asks for is decided by the deployment's admin_step_up policy (StepUpSatisfied), as at every
+// other gate.
+// stepUpRefusal is the error of a route RequiresStepUp refused p for: ErrStepUpRequired,
+// or ErrStepUpPolicyUnavailable when an AAL3 floor's policy could not be read.
+func (m RouteMetadata) stepUpRefusal(ctx context.Context, p Principal) error {
+	if m.MinimumAAL >= AAL3 {
+		return stepUpOrUnavailable(ctx, p, ErrStepUpRequired)
+	}
+	return ErrStepUpRequired
+}
+
 func (m RouteMetadata) RequiresStepUp(ctx context.Context, p Principal) bool {
 	switch {
 	case m.MinimumAAL <= 0:
 		return false
 	case m.MinimumAAL < AAL3:
+		// Answered from memory: a decision that was made, whatever an earlier decision
+		// of the request was left as (abandoned.go). StepUpSatisfied files its own.
+		decided(ctx)
 		return p.AAL < m.MinimumAAL
 	default:
 		return !StepUpSatisfied(ctx, p)

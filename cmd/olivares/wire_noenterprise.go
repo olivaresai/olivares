@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,6 +14,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/eventbus/natsbus"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/agentroles"
 	"github.com/olivaresai/olivares/modules/aiterms"
@@ -37,12 +38,33 @@ func editionPortsForBuild() editionPorts {
 		upstreamCredentialProvider: func(staticAuth string) UpstreamCredentialProvider {
 			return &staticCredentialProvider{authHeader: staticAuth}
 		},
+		// A capability placed above Community (modules.json, core/api placedRoutes)
+		// answers 403 edition_required. Its stored data stays in the store; this build
+		// does not carry the code that reads it (RefuseReadsBelow below).
+		routeGate: func(method, pattern string) error {
+			return api.EditionRouteRefusal(license.EditionCommunity, method, pattern)
+		},
+		// A share link is opened before any sign-in, so it meets its refusal in front of the
+		// router (share_links_noenterprise.go), not at the route gate.
+		httpRoutes:                 withShareLinkRefusal,
 		durableBus:                 communityDurableBus,
 		moduleRegistrars:           communityModuleRegistrars,
 		circuitBreakerDeclarations: communityCircuitBreakerDeclarations,
 		sessionDecoys:              communitySessionDecoys,
+		withoutSingleSignOn:        endSingleSignOnAtStart,
 	}
 }
+
+// Work items, channels, routine policies, custom policies, inheritance filters and session
+// templates have refusal handlers in Community. Their stored reads and removals belong to the
+// build carrying those capabilities (K2, K3, R6), and their data stays in the store for it.
+func init() {
+	api.RefuseReadsBelow("work-items", "channels", "routine-policies", "ent:custom-rbac", "scoped-grants", "session-templates")
+}
+
+// Nor does it carry single sign-on (EDITIONS I4, rule 5): every SSO route answers 403
+// edition_required naming Business, and what was stored stays in the store.
+func init() { api.RefuseSingleSignOn() }
 
 // communityDurableBus refuses a configured durable event bus. Running the
 // cluster non-durably while the operator believes enforcement events are durable
@@ -54,7 +76,7 @@ func communityDurableBus(getenv func(string) string, _ map[event.Type]natsbus.Pa
 		return nil, nil
 	}
 	return nil, fmt.Errorf("%s is set but this is the community edition: the HA durable event-bus "+
-		"(at-least-once + dedup over NATS JetStream) is a Business capability (Identity & Scale) — run the Business "+
+		"(at-least-once + dedup over NATS JetStream) is an Olivares AI Business capability (Identity & Scale) — run the Olivares AI Business "+
 		"edition, or remove %s from the environment and from the activation manifest to use the open in-proc / Core-NATS bridge backend",
 		envDurableBusConfig, envDurableBusConfig)
 }
@@ -66,7 +88,7 @@ const envDecoyCredentialsConfig = "OLIVARES_DECOY_CREDENTIALS_CONFIG"
 // otherwise unchanged.
 func communitySessionDecoys(getenv func(string) string, _ sessionDecoyDeps, log *slog.Logger) sessionDecoyEngine {
 	if strings.TrimSpace(getenv(envDecoyCredentialsConfig)) != "" {
-		log.Warn("decoy credentials are a Business capability, so the key is ignored in this edition", "key", envDecoyCredentialsConfig, "edition", "community")
+		log.Warn("decoy credentials are an Olivares AI Business capability, so the key is ignored in this edition", "key", envDecoyCredentialsConfig, "edition", "community")
 	}
 	return nil
 }
@@ -84,7 +106,7 @@ func communityModuleRegistrars(EditionConfig) []api.Module {
 // breaker state. The Business build declares these columns from its engine.
 func communityCircuitBreakerDeclarations() circuitBreakerRuleDecls {
 	return circuitBreakerRuleDecls{
-		Config: model.None("breaker configuration no reader in this edition reads; the gate reads only the breaker state: cmd/olivares/internal/inferencepep/circuitbreakergate.go:37, cmd/olivares/internal/inferencepep/circuitbreakergate.go:18"),
+		Config: model.None("breaker configuration no reader in this edition reads; the gate reads only the breaker state: cmd/olivares/internal/inferencepep/circuitbreakergate.go:34, cmd/olivares/internal/pepkit/ports.go:41"),
 		Tier:   model.None("an agent risk tier from the tier vocabulary: modules/governance/agentrisk.go:526"),
 		// No writer of this column is in this edition, so its spelling of the
 		// author is not fixed here: it is matched against every alias.

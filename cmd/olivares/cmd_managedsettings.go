@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,15 +6,31 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/connectors/managedsettings"
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/modules/sessions"
+)
+
+type managedSettingsPolicyOptions struct {
+	noHook       bool
+	otelEndpoint string
+	gatewayURL   string
+}
+
+// These two seams stay nil in the Community build, which keeps R7 policy flags hidden from
+// help and refuses them with exit code 9 naming Olivares AI Engineer.
+var (
+	enableManagedSettingsPolicyHelp func(*cobra.Command)
+	applyManagedSettingsPolicy      func(*cobra.Command, *managedsettings.Policy, managedSettingsPolicyOptions)
 )
 
 // cmd_managedsettings.go renders the Claude Code managed-settings.json that makes an
@@ -47,10 +63,8 @@ func newAgentManagedSettingsCmd() *cobra.Command {
 		matcher       string
 		timeoutSecs   int
 		redact        bool
-		noHook        bool
 		pinHookEvents bool
-		otelEndpoint  string
-		gatewayURL    string
+		policyOpts    managedSettingsPolicyOptions
 	)
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
@@ -63,14 +77,17 @@ func newAgentManagedSettingsCmd() *cobra.Command {
 			"managed-settings.json). The per-session PEP endpoint/bearer is injected as the\n" +
 			"OLIVARES_HOOK_PEP_* environment at launch (governed by Olivares), not written here.",
 		Example: `  # Write the managed policy to the Linux system path
-  sudo olivares agent managed-settings --out /etc/claude-code/managed-settings.json
-
-  # Preview a policy that also pins the governed inference gateway
-  olivares agent managed-settings --gateway-base-url https://olivares.internal/v1`,
+  sudo olivares agent managed-settings --out /etc/claude-code/managed-settings.json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			wantsPolicy := policyOpts.noHook || cmd.Flags().Changed("no-hook") ||
+				strings.TrimSpace(policyOpts.otelEndpoint) != "" || cmd.Flags().Changed("otel-endpoint") ||
+				strings.TrimSpace(policyOpts.gatewayURL) != "" || cmd.Flags().Changed("gateway-base-url")
+			if applyManagedSettingsPolicy == nil && wantsPolicy {
+				return sentence(exitcode.Edition, "%s", api.EditionRouteRefusal(license.EditionCommunity, http.MethodPost, "/v1/m/claude-policy").Error())
+			}
 			pol := managedsettings.Policy{AllowManagedHooksOnly: true}
-			if !noHook {
+			if !policyOpts.noHook {
 				defaultClient := !cmd.Flags().Changed("pep-command")
 				hookTimeout := timeoutSecs
 				if defaultClient && cmd.Flags().Changed("timeout") {
@@ -97,27 +114,8 @@ func newAgentManagedSettingsCmd() *cobra.Command {
 				}
 				pol.Hooks = hooks
 			}
-			if otelEndpoint != "" {
-				// The sanctioned OBSERVE path: turn Claude Code's OTEL export on toward the
-				// control-plane collector, content capture OFF (minimal-data default).
-				pol.Env = managedsettings.TelemetryEnv(managedsettings.TelemetryConfig{Endpoint: otelEndpoint})
-			}
-			gatewayURL = strings.TrimSpace(gatewayURL)
-			if gatewayURL != "" {
-				if pol.Env == nil {
-					pol.Env = make(map[string]string)
-				}
-				// The endpoint-managed env tier is non-overridable by a user/project
-				// setting. Pinning the governed gateway here closes the documented
-				// ANTHROPIC_BASE_URL route-around for deployments claiming proxy PEP.
-				pol.Env[managedsettings.EnvBaseURL] = gatewayURL
-			}
-			if bypassed, reason := managedsettings.ServerTierBypassed(os.LookupEnv); bypassed {
-				ambient := strings.TrimSpace(envconfig.Get(managedsettings.EnvBaseURL))
-				if gatewayURL == "" || ambient == "" || ambient != gatewayURL {
-					// Never print the URL: it may contain inline credentials.
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "WARNING: governed managed-settings detected an unmanaged inference route override: %s\n", reason)
-				}
+			if applyManagedSettingsPolicy != nil {
+				applyManagedSettingsPolicy(cmd, &pol, policyOpts)
 			}
 			b, err := managedsettings.Render(pol)
 			if err != nil {
@@ -138,8 +136,15 @@ func newAgentManagedSettingsCmd() *cobra.Command {
 	// long for a person as every driver does (sessions.ApprovalWait).
 	cmd.Flags().BoolVar(&pinHookEvents, "pin-hook-events", false, fmt.Sprintf("pin each hook's event; for longer approvals use --pep-command 'olivares claude-hook --timeout %s' --timeout %d", sessions.ClaudeHookPEPClientTimeout, int(sessions.ClaudeHookPEPCommandTimeout/time.Second)))
 	cmd.Flags().BoolVar(&redact, "redact", true, "also install the paired PostToolUse output-redaction hook")
-	cmd.Flags().BoolVar(&noHook, "no-hook", false, "render env/telemetry only, no PEP hook")
-	cmd.Flags().StringVar(&otelEndpoint, "otel-endpoint", "", "managed OTEL collector endpoint (enables the sanctioned telemetry env)")
-	cmd.Flags().StringVar(&gatewayURL, "gateway-base-url", "", "managed ANTHROPIC_BASE_URL pin for the governed Olivares inference gateway")
+	cmd.Flags().BoolVar(&policyOpts.noHook, "no-hook", false, "render env/telemetry only, no PEP hook")
+	cmd.Flags().StringVar(&policyOpts.otelEndpoint, "otel-endpoint", "", "managed OTEL collector endpoint (enables the sanctioned telemetry env)")
+	cmd.Flags().StringVar(&policyOpts.gatewayURL, "gateway-base-url", "", "managed ANTHROPIC_BASE_URL pin for the governed Olivares inference gateway")
+	if enableManagedSettingsPolicyHelp != nil {
+		enableManagedSettingsPolicyHelp(cmd)
+	} else {
+		for _, name := range []string{"no-hook", "otel-endpoint", "gateway-base-url"} {
+			_ = cmd.Flags().MarkHidden(name)
+		}
+	}
 	return cmd
 }

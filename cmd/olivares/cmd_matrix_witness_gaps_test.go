@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -63,9 +63,16 @@ func TestAgentSessionInputArgvSendsOnlyWithCredentials(t *testing.T) {
 }
 
 func TestHooksConformArgvReachesEditionBoundaryOnlyForValidArgs(t *testing.T) {
+	// A build without hook hardening (Community, or a licensed build that does not link the
+	// add-on) names the edition that has it; a build that links it, with no license installed,
+	// names the license it needs. The engine is what resolveHookHardening asks for.
+	want := "Hook hardening is part of Olivares AI Business: " + pricingURL
+	if thisEdition.hookHardening.get() != nil {
+		want = "Using Hook DLP firewall needs a valid Olivares license that covers it. Install one: olivares license install <file>"
+	}
 	_, _, err := execRoot(t, "hooks", "conform")
-	if err == nil || err.Error() != "Hook hardening is a Business feature: "+pricingURL {
-		t.Fatalf("hooks conform error = %v, want the honest edition boundary", err)
+	if err == nil || err.Error() != want {
+		t.Fatalf("hooks conform error = %v, want the honest edition boundary %q", err, want)
 	}
 
 	// No-fire: Cobra must reject an extra positional argument before resolving the

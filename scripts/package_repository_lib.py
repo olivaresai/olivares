@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Native package readers shared by the DIST-24-06 producer and verifier."""
@@ -31,10 +31,37 @@ class UnmeasurableError(Exception):
 
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 ASSET_NAME = re.compile(
-    r"^olivares_(?P<version>[0-9]+\.[0-9]+)_linux_"
+    r"^olivares_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_linux_"
     r"(?P<asset_arch>amd64|arm64)\.(?P<format>deb|rpm|apk)$"
 )
+CANDIDATE_ASSET_NAME = re.compile(
+    r"^olivares_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?)_linux_"
+    r"(?P<asset_arch>amd64|arm64)\.(?P<format>deb|rpm|apk)$"
+)
+# The product's SELinux policy package, which the rpm requires on a host with the targeted policy. It has no
+# architecture: each rpm-md tree serves it beside that architecture's olivares rpm. Its own version and release
+# (the policy's) are read from its header, not from the file name.
+POLICY_ASSET_NAME = re.compile(r"^olivares-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_linux_noarch\.rpm$")
+CANDIDATE_POLICY_ASSET_NAME = re.compile(r"^olivares-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?)_linux_noarch\.rpm$")
+POLICY_PACKAGE = "olivares-selinux"
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# The native assets a repository is rendered from, as (asset arch, format); ("noarch", "rpm") is the policy
+# package. "release" is every published release. "candidate" is a Community release candidate's amd64 deb and
+# rpm and the policy package, for a private staging repository signed with a test key; the renderer and the
+# verifier refuse it with any other key, and it is never published.
+INVENTORIES = {
+    "release": (
+        *((arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+        ("noarch", "rpm"),
+    ),
+    "candidate": (("amd64", "deb"), ("amd64", "rpm"), ("noarch", "rpm")),
+}
+
+
+def inventory_asset_name(version: str, asset_arch: str, fmt: str) -> str:
+    if asset_arch == "noarch":
+        return f"{POLICY_PACKAGE}_{version}_linux_noarch.{fmt}"
+    return f"olivares_{version}_linux_{asset_arch}.{fmt}"
 
 
 @dataclass(frozen=True)
@@ -385,23 +412,29 @@ def _base_version(package: Package) -> str:
     return value
 
 
-def load_release_packages(checksums: Path, artifact_dir: Path, version: str) -> list[Package]:
-    if not re.fullmatch(r"[0-9]+\.[0-9]+", version):
-        raise UnmeasurableError("version must be MAJOR.MINOR")
+def load_release_packages(
+    checksums: Path, artifact_dir: Path, version: str, inventory: str = "release"
+) -> list[Package]:
+    if inventory not in INVENTORIES:
+        raise UnmeasurableError(f"unknown package inventory: {inventory}")
+    version_re = r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?" if inventory == "candidate" else r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    if not re.fullmatch(version_re, version):
+        raise UnmeasurableError("version must be MAJOR.MINOR.PATCH")
     if not artifact_dir.is_dir():
         raise UnmeasurableError(f"artifact directory is missing: {artifact_dir}")
     rows = read_checksum_rows(checksums)
-    selected: list[tuple[str, re.Match[str]]] = []
+    selected: list[tuple[str, str, str]] = []
+    asset_re = CANDIDATE_ASSET_NAME if inventory == "candidate" else ASSET_NAME
+    policy_re = CANDIDATE_POLICY_ASSET_NAME if inventory == "candidate" else POLICY_ASSET_NAME
     for name in rows:
-        match = ASSET_NAME.fullmatch(name)
+        match = asset_re.fullmatch(name)
         if match and match.group("version") == version:
-            selected.append((name, match))
-    expected_names = {
-        f"olivares_{version}_linux_{arch}.{fmt}"
-        for arch in ("amd64", "arm64")
-        for fmt in ("deb", "rpm", "apk")
-    }
-    got_names = {name for name, _ in selected}
+            selected.append((name, match.group("asset_arch"), match.group("format")))
+        policy = policy_re.fullmatch(name)
+        if policy and policy.group("version") == version:
+            selected.append((name, "noarch", "rpm"))
+    expected_names = {inventory_asset_name(version, arch, fmt) for arch, fmt in INVENTORIES[inventory]}
+    got_names = {name for name, _, _ in selected}
     if got_names != expected_names:
         missing = sorted(expected_names - got_names)
         extra = sorted(got_names - expected_names)
@@ -414,7 +447,7 @@ def load_release_packages(checksums: Path, artifact_dir: Path, version: str) -> 
         "rpm": {"amd64": "x86_64", "arm64": "aarch64"},
         "apk": {"amd64": "x86_64", "arm64": "aarch64"},
     }
-    for name, match in sorted(selected):
+    for name, asset_arch, fmt in sorted(selected):
         path = artifact_dir / name
         regular_file(path, f"release asset {name}")
         digest = digest_file(path)
@@ -423,12 +456,19 @@ def load_release_packages(checksums: Path, artifact_dir: Path, version: str) -> 
         common: dict[str, object] = {
             "source_name": name,
             "source_path": path,
-            "format": match.group("format"),
-            "asset_arch": match.group("asset_arch"),
+            "format": fmt,
+            "asset_arch": asset_arch,
             "sha256": digest,
             "size": path.stat().st_size,
         }
-        package = parsers[match.group("format")](path, common)
+        package = parsers[fmt](path, common)
+        if asset_arch == "noarch":
+            if (package.name, package.arch) != (POLICY_PACKAGE, "noarch"):
+                raise ContractError(
+                    f"policy asset is {package.name} {package.arch}, not {POLICY_PACKAGE} noarch: {name}"
+                )
+            packages.append(package)
+            continue
         if package.name != "olivares":
             raise ContractError(f"native asset has unexpected internal package name: {name}")
         if _base_version(package) != version:
@@ -442,6 +482,19 @@ def load_release_packages(checksums: Path, artifact_dir: Path, version: str) -> 
             )
         packages.append(package)
     return packages
+
+
+def rpm_tree_arches(packages: list[Package]) -> list[str]:
+    """The rpm-md trees a repository serves: one per architecture of the olivares rpms."""
+    return sorted(package.arch for package in packages if package.format == "rpm" and package.arch != "noarch")
+
+
+def rpm_tree_packages(packages: list[Package], arch: str) -> list[Package]:
+    """What the rpm-md tree of ARCH serves: that architecture's olivares rpm and every noarch rpm, by name."""
+    return sorted(
+        (package for package in packages if package.format == "rpm" and package.arch in (arch, "noarch")),
+        key=lambda package: package.name,
+    )
 
 
 def write_canonical_json(path: Path, value: object) -> None:

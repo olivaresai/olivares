@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -90,6 +90,12 @@ func fenceSubjects(ctx context.Context, r StandingReader, tenant model.TenantID,
 		}
 		if err := s.Refusal(); err != nil && refuse {
 			return nil, err
+		}
+		// A completed removal refuses too: a grant stored for a retired account,
+		// whether the form named it or its removal finished before this retry,
+		// would apply again to the account re-admitted later.
+		if refuse && s.Retirement == model.RetirementRetired {
+			return nil, ErrSubjectRetired
 		}
 		if !s.Exists {
 			continue
@@ -227,6 +233,8 @@ func FenceRefusalCode(err error) (string, bool) {
 		return "subject_erasing", true
 	case errors.Is(err, ErrSubjectErased):
 		return "subject_erased", true
+	case errors.Is(err, ErrSubjectRetired):
+		return "subject_retired", true
 	case errors.Is(err, ErrTooManySubjects):
 		return "too_many_subjects", true
 	}

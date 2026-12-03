@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -11,12 +11,15 @@ import (
 	"strings"
 )
 
-// Publication row keys are shared by the three first-party target kinds.
+// Publication row keys are shared by the first-party target kinds.
 const (
 	PublicationCredentialKey   = "publish_credential"
 	PublicationRepositoriesKey = "publish_repositories"
 	PublicationWorkspacesKey   = "publish_workspaces"
 	PublicationRemoteKey       = "remote"
+	// TokenCredentialKey, "true", says the credential is an account's token rather
+	// than a GitHub App key: a registered folder's own remote.
+	TokenCredentialKey = "token_credential"
 )
 
 // ErrTargetRepository means the row does not approve the repository path.
@@ -38,7 +41,7 @@ func (c TargetCapabilities) Supports(effect Effect, method string) bool {
 }
 
 // TargetKind owns row interpretation, host construction and capability facts.
-// Lookup is closed to the three existing adapters; it never discovers a host.
+// Lookup is closed to the first-party adapters; it never discovers a host.
 type TargetKind struct {
 	name    string
 	adapter targetKindAdapter
@@ -60,6 +63,8 @@ func LookupTargetKind(name string) (TargetKind, bool) {
 		adapter = gitlabTargetKind{}
 	case "git":
 		adapter = plainTargetKind{}
+	case "gitea", "forgejo":
+		adapter = giteaTargetKind{}
 	default:
 		return TargetKind{}, false
 	}
@@ -98,6 +103,7 @@ type TargetRow struct {
 
 type targetBinding interface {
 	repository(string) (TargetRepository, error)
+	paths() []string
 	open(TargetRepository, Secret, HostDependencies) (Host, error)
 }
 
@@ -113,6 +119,11 @@ func (r TargetRow) AllowsWorkspace(workspace string) bool {
 func (r TargetRow) Repository(path string) (TargetRepository, error) {
 	return r.binding.repository(path)
 }
+
+// Paths lists the repository paths the row names, in its order: a plain
+// remote's one path, or an API row's publish_repositories. Each still passes
+// through Repository before it is used.
+func (r TargetRow) Paths() []string { return r.binding.paths() }
 
 // WebBase returns the approved external web origin for API-backed rows. It is
 // a method, rather than another TargetRepository field, so existing positional
@@ -163,6 +174,7 @@ func apiTarget(cfg map[string]string, defaultBase string) apiTargetBinding {
 }
 
 func (b apiTargetBinding) webBaseURL() string { return b.webBase }
+func (b apiTargetBinding) paths() []string    { return append([]string(nil), b.repositories...) }
 
 func (b apiTargetBinding) repository(path string) (TargetRepository, error) {
 	if !ValidRepoPath(path) || !slices.Contains(b.repositories, path) {

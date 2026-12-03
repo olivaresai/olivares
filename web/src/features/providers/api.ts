@@ -1,12 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { http } from '@/lib/api/client'
-import type { ListResponse } from '@/lib/api/types'
+import type { paths } from '@/lib/api/openapi.gen'
 import type {
   CreateProviderRequest,
   PatchProviderRequest,
-  ProviderPreset,
+  ProviderListParams,
+  ProviderPageDTO,
   ProviderRecordDTO,
 } from './types'
 
@@ -27,16 +28,13 @@ const ref = (r: string) => encodeURIComponent(r)
  * for "everything". */
 export const PROVIDER_PAGE = 100
 
-export interface ProviderListParams {
-  state?: string
-  kind?: string
-  limit?: number
-  cursor?: string
-}
+/** The engine's vendor presets (GET /v1/m/sessions/provider-presets). */
+type ProviderPresetsDTO =
+  paths['/v1/m/sessions/provider-presets']['get']['responses'][200]['content']['application/json']
 
 export const providersApi = {
   list: (params?: ProviderListParams, opts?: { signal?: AbortSignal }) =>
-    http.get<ListResponse<ProviderRecordDTO>>(PROVIDERS, {
+    http.get<ProviderPageDTO>(PROVIDERS, {
       query: { limit: PROVIDER_PAGE, ...params },
       signal: opts?.signal,
     }),
@@ -49,7 +47,7 @@ export const providersApi = {
     http.post<ProviderRecordDTO>(`${PROVIDERS}/${ref(r)}/test`),
   /** The engine's vendor presets: no secret and no tenant data. */
   presets: () =>
-    http.get<ListResponse<ProviderPreset>>('/v1/m/sessions/provider-presets'),
+    http.get<ProviderPresetsDTO>('/v1/m/sessions/provider-presets'),
   /** Irreversible for that reference. */
   revoke: (r: string) =>
     http.post<ProviderRecordDTO>(`${PROVIDERS}/${ref(r)}/revoke`),

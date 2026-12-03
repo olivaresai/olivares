@@ -1,11 +1,13 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Install a service definition around an already verified Olivares binary. This
 # script never invokes sudo and never starts a daemon unless --start was explicit.
 set -eu
+tmp= old_tmp=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${tmp:-}" "${old_tmp:-}"' EXIT   # every exit, success or not
 
 say() { printf '%s\n' "$*"; }
 # diag writes operator diagnostics to stderr. They accompany a failure, so they
@@ -405,6 +407,7 @@ render_content() {
     -e "s|@USER_LINE@|$user_line|g" \
     -e "s|@GROUP_LINE@|$group_line|g" \
     -e "s|@WANTED_BY@|$wanted_by|g" \
+    -e "s|@CAPABILITIES@|$capabilities|g" \
     -e "s|@USER_KEY@|$user_key|g" \
     -e "s|@BINARY@|$binary|g" \
     -e "s|@DATA_DIR@|$data_value|g" \
@@ -421,10 +424,13 @@ render() {
   user_line='# user service runs as the invoking account'
   group_line='# group is inherited from the invoking account'
   wanted_by=default.target
+  # A user service manager has no capability to give: only a system service binds a port below 1024.
+  capabilities=''
   user_key='<!-- user agent runs as the logged-in account -->'
   if [ "$mode" = system ]; then
     user_line="User=$account_name"; group_line="Group=$account_group"
     wanted_by=multi-user.target
+    capabilities=CAP_NET_BIND_SERVICE
     user_key="<key>UserName</key><string>$account_name</string>"
   fi
   program="$binary"
@@ -455,7 +461,7 @@ render() {
     legacy_match=""
     if [ "$init" = systemd ] && [ ! -L "$output" ]; then
       # Frozen copies of the units earlier releases rendered, newest first.
-      for legacy in 0.5 0.2 26.10; do
+      for legacy in 0.9 0.5 0.2 26.10; do
         [ -r "$templates/systemd-$legacy.service" ] || continue
         old_tmp="$(mktemp "${TMPDIR:-/tmp}/olivares-service-legacy.XXXXXX")"
         render_content "$templates/systemd-$legacy.service" "$old_tmp"
@@ -855,13 +861,16 @@ first_boot_clip() {
   fi
 }
 
-# first_boot_log_hint names the init-specific window that holds the one-time
-# setup token. It is printed after a successful install and again, on stderr,
-# when a first boot fails: one definition, so the two paths cannot drift.
+# first_boot_log_hint names where the one-time setup token is. It is printed
+# after a successful install and again, on stderr, when a first boot fails: one
+# definition, so the two paths cannot drift. Under systemd the engine's output is
+# the journal, which other accounts than root read, so the engine prints no token
+# there: the hint is the command that mints one on a terminal, which only root or
+# the engine's own account can run.
 first_boot_log_hint() {
   case "$init:$mode" in
-    systemd:system) say "first-boot setup: journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'" ;;
-    systemd:user) say "first-boot setup: journalctl --user -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'" ;;
+    systemd:system) say "first-boot setup: sudo '$binary' first-boot --new-token --data-dir '$data_dir'" ;;
+    systemd:user) say "first-boot setup: '$binary' first-boot --new-token --data-dir '$data_dir'" ;;
     openrc:*) say "first-boot setup: sed -n '/FIRST-BOOT SETUP/,/========================/p' '$data_dir/olivares.log'" ;;
     launchd:*) say "first-boot setup: sed -n '/FIRST-BOOT SETUP/,/========================/p' '$data_dir/olivares.log'" ;;
   esac
@@ -899,12 +908,31 @@ first_boot_diagnosis() {
   first_boot_log_hint >&2
 }
 
+# user_linger keeps the account's user manager from boot on, systemd's own way: a user service
+# runs only while its user manager runs, which is from the account's first sign-in to its last
+# sign-out unless the account lingers, and that manager is also what gives each session a systemd
+# scope of its own with its memory and task ceilings. logind decides who may ask for it (polkit):
+# an account that may not is given the one root command, and the engine says so again when it
+# starts and `olivares doctor` names the same step.
+user_linger() {
+  have loginctl || return 0
+  account="$(id -un)"
+  [ "$(loginctl show-user "$account" --property=Linger --value 2>/dev/null)" != yes ] || return 0
+  loginctl --no-ask-password enable-linger "$account" >/dev/null 2>&1 || true
+  if [ "$(loginctl show-user "$account" --property=Linger --value 2>/dev/null)" = yes ]; then
+    say "the user manager of $account now starts at boot and outlives a sign-out (loginctl enable-linger)"
+    return 0
+  fi
+  diag "warning: the server runs only while $account is signed in and does not start at boot;"
+  diag "  keep its user manager running with: sudo loginctl enable-linger $account"
+}
+
 if [ "$start" -eq 1 ]; then
   # This validation is deliberately adjacent to and before every init mutation.
   validate_config_names
   case "$init:$mode" in
     systemd:system) systemctl daemon-reload; systemctl enable --now olivares ;;
-    systemd:user) systemctl --user daemon-reload; systemctl --user enable --now olivares ;;
+    systemd:user) systemctl --user daemon-reload; systemctl --user enable --now olivares; user_linger ;;
     openrc:system) rc-update add olivares default; rc-service olivares start ;;
     launchd:system) launchctl bootstrap system "$unit" ;;
     launchd:user) launchctl bootstrap "gui/$(id -u)" "$unit" ;;

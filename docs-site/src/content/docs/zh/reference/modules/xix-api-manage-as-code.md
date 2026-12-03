@@ -1,17 +1,16 @@
 ---
 title: "模块 XIX — 自有 API 与 manage-as-code 面"
 description: >-
-  引擎的基础面：通过一套 REST/gRPC API 实现每一项控制平面（control plane）动作，外加一个
-  Terraform provider，使控制平面本身得以被声明并纳入版本控制。API 契约是什么、provider
+  引擎的基础面：通过一套 REST/gRPC API 实现每一项服务器动作，外加一个 Terraform provider（Olivares AI Business），使服务器本身得以被声明并纳入版本控制。API 契约是什么、provider
   管理什么，以及各自诚实的边界。
 ---
 
-> REST API 仍可在 Community 中使用。Terraform 提供程序属于 Business 部署组件，其源代码和发行包通过 Business 渠道提供。
+> REST API 仍可在 Olivares AI Community 中使用。Terraform 提供程序属于 Olivares AI Business 部署组件，其源代码和发行包通过 Olivares AI Business 渠道提供。
 
 
 模块 XIX 不是一个被栓接到引擎上的功能——它**就是**引擎的面。其他每个模块都通过同一套第一方 API 触及外部世界，
 而 Web UI 是覆盖在那个完全相同契约之上的一个表现层，而非一套平行的契约。本页是这个面当前所暴露内容的参考，
-以及如何将控制平面作为代码来管理，及其真实边界。
+以及如何将服务器作为代码来管理，及其真实边界。
 
 ## API 契约
 
@@ -50,12 +49,12 @@ token 是**可即时吊销的**，**不携带任何声明（claims）或机密**
 | data source | `olivares_access_edges` | R/RW 访问映射及其 permitted-vs-observed 漂移 |
 | data source | `olivares_deployment` / `olivares_server_info` | 一个部署定义；引擎元数据 |
 
-这些是该 provider 所提供的**唯一**资源与数据源。声明一个 `olivares_deployment` 会在控制平面中记录期望状态
-——它**不**触及基础设施；apply 路径属于 [模块 VII](/zh/reference/modules/vii-deploy/)，是一个 deny-closed 接缝。
+这些是该 provider 所提供的**唯一**资源与数据源。声明一个 `olivares_deployment` 会在服务器中记录期望状态
+——它**不**触及基础设施；apply 路径属于 模块 VII (Olivares AI Business)，是一个 deny-closed 接缝。
 
 :::caution[诚实的边界]
 - **`olivares_deployment` 进行声明；它不进行部署。** 该资源通过模块 VII 的路由写入一个部署*定义*。
-  针对真实基础设施的实时 `apply`/`retire` 是 Business 功能（Community 返回 `501`），也是一个**返回 `503` 的 deny-closed 接缝**，
+  针对真实基础设施的实时 `apply`/`retire` 是 Olivares AI Business 功能（Olivares AI Community 返回 `501`），也是一个**返回 `503` 的 deny-closed 接缝**，
   直到一位操作员供给一个执行器为止——在 HCL 中声明一个部署绝不会改变你的资产清单（estate）。
 - **稳定 OpenAPI 并非全部协议表面。** 稳定核心表面位于已发布契约
   （`/openapi.json`）中；模块路由（例如访问映射与漂移读取，以及 provider 所用的
@@ -66,8 +65,7 @@ token 是**可即时吊销的**，**不携带任何声明（claims）或机密**
   不要因为某个端点在 REST 上存在，就假定它在 gRPC 上也存在。
 - **provider 的面是刻意保持小的。** 四个资源和五个数据源——而非将整个 API 作为 IaC。
   这一集合之外的任何东西，今天都通过 REST/CLI 管理，而非在 HCL 中声明。
-- **许可证是证明，绝非功能门。** 该产品在其许可证下是完整的；离线许可证检查只记录持有者和状态，
-  从不禁用、降级或阻断任何 API 请求或启动。
+- **许可证会开启 Engineer 和 Business。** REST API 在每个版本中都开放。低于某项能力所需的版本时，其路由返回 `403`，错误码为 `edition_required` 并给出版本名称；人已存储的内容在模块页面说明的范围内仍可读取。
 :::
 
 ## 默认安全
@@ -82,10 +80,8 @@ token 是**可即时吊销的**，**不携带任何声明（claims）或机密**
 自事件平台（`modules/eventing`）发布以来，模块 XIX 的面也包含了**租户自助式事件订阅**：
 对总线事件目录（`edge.observed`、`cost.sampled`、`finding.reported`、`audit.recorded`、…）的类型化订阅，
 具有**持久的至少一次（at-least-once）投递**——带退避的重试、一个死信队列，以及从游标回放——
-投递到一个 HMAC 签名的 webhook 或一个 [SIEM sink](/zh/how-to/cookbook/push-to-siem/)。
-通知模块（[XV](/zh/reference/modules/xv-notify/)）仍是面向操作员供给目的地的告警*路由器*；
-事件平台则是面向集成者的平台。一个配套的只读**姿态导出（posture export）**（`modules/posture-export`）
-让一座控制塔得以轮询产品的 ground-truth 姿态——访问图、漂移、清单、发现——仅以 ref/哈希/关系的形式呈现，
+投递到一个 HMAC 签名的 webhook 或一个 SIEM sink (Olivares AI Business)。
+Webhook 订阅属于 Olivares AI Engineer。通知模块（XV，Olivares AI Engineer）仍是面向操作员供给目的地的告警*路由器*；事件平台则是面向集成者的平台。一个配套的只读**姿态导出（posture export）**（`modules/posture-export`，Olivares AI Business）让一款外部治理工具得以轮询产品的 ground-truth 姿态——访问图、漂移、清单、发现——仅以 ref/哈希/关系的形式呈现，
 导出本身也经审计。
 
 ## 相关
@@ -94,8 +90,8 @@ token 是**可即时吊销的**，**不携带任何声明（claims）或机密**
 - [API 稳定性策略](/zh/reference/api-stability/) — 本面的版本管理、弃用/日落（sunset）信号传达与支持窗口。
 - [使用客户端 SDK](/zh/how-to/use-the-client-sdks/) — 第一方 Go/Python/TypeScript 客户端。
 - [CLI 参考](/zh/reference/cli/) — 来自 `olivares` 二进制的相同功能。
-- [将控制平面作为代码管理](/zh/how-to/manage-as-code/) — Terraform provider 指南。
-- [模块 VII — 部署](/zh/reference/modules/vii-deploy/) — `olivares_deployment` 驱动之处（Business；那个 `503` 接缝）。
+- 将服务器作为代码管理 (Olivares AI Business) — Terraform provider 指南。
+- 模块 VII — 部署 (Olivares AI Business) — `olivares_deployment` 驱动之处（Olivares AI Business；那个 `503` 接缝）。
 - [模块目录](/zh/reference/modules/overview/) — Govern/Observe 与 Actuate 的划分。
-- [诚实与边界](/zh/start/honesty-and-limits/) — 今天驱动什么、不驱动什么。
+- [局限](/zh/start/honesty-and-limits/) — 今天驱动什么、不驱动什么。
 - [架构概览](/zh/explanation/architecture/overview/) — 这个面所处的引擎层。

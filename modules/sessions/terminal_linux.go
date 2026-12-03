@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -19,7 +20,7 @@ import (
 // pty and returns the master. The shell leads its own session with the pty as its
 // controlling terminal, and the session guard stands in front of it as it does for every
 // session: when the shell ends, or the engine dies, whatever the person left running in
-// the background ends with it. Cancelling cmd's context ends the whole tree.
+// the background ends with it. Canceling cmd's context ends the whole tree.
 func startTerminalShell(cmd *exec.Cmd) (master *os.File, err error) {
 	master, slave, err := openPTYPair()
 	if err != nil {
@@ -53,6 +54,19 @@ func startTerminalShell(cmd *exec.Cmd) (master *os.File, err error) {
 	cmd.Env = nil
 	_ = slave.Close()
 	return master, nil
+}
+
+// terminalEndSignal is the name of the signal that ended the shell (SIGSYS, SIGKILL), or ""
+// when it exited by itself. The session guard ends by the signal that ended its program
+// (runSessionGuard), so the engine reads the shell's own end here.
+func terminalEndSignal(state *os.ProcessState) string {
+	if ws, ok := state.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		if name := unix.SignalName(ws.Signal()); name != "" {
+			return name
+		}
+		return "signal " + strconv.Itoa(int(ws.Signal()))
+	}
+	return ""
 }
 
 // setTerminalSize tells the pty, and so the shell and what it runs, the window's size.

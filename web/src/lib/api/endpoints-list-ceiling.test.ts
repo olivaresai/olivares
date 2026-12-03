@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -32,7 +32,7 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
-/** Interviene `fetch` y devuelve el mock, para leer la peticion que el cliente construyo. */
+/** Intercepts `fetch` and returns the mock, to read the request the client built. */
 function stubFetch() {
   const mock = vi.fn(() =>
     Promise.resolve(jsonResponse({ items: [], has_more: false })),
@@ -41,12 +41,12 @@ function stubFetch() {
   return mock
 }
 
-/** La peticion que salio: RUTA y query.
+/** The request that went out: ROUTE and query.
  *
- *  ⛔ LA RUTA TAMBIEN, y faltaba. La primera version devolvia solo `searchParams`, asi que
- *     apuntar `listUsers` a una ruta equivocada con la misma query dejaba las celdas VERDES
- *     mientras sus nombres afirmaban `/v1/users`. Lo nombro el contraste `sol max` del
- *     2026-08-27 (hallazgo F): un test que afirma en su nombre lo que no mira en su cuerpo. */
+ *  ⛔ THE ROUTE TOO, and it was missing. The first version returned only `searchParams`, so
+ *     pointing `listUsers` at a wrong route with the same query left the cells GREEN
+ *     while their names claimed `/v1/users`. The adversarial cross-check `sol max` of
+ *     2026-08-27 named it (finding F): a test that claims in its name what it does not look at in its body. */
 function peticion(mock: ReturnType<typeof stubFetch>, call = 0) {
   const [url] = mock.mock.calls[call] as unknown as [string]
   const parsed = new URL(String(url), 'https://console.invalid')
@@ -59,83 +59,83 @@ beforeEach(() => {
   useTenantStore.setState({ activeTenant: 'acme' } as never)
 })
 
-describe('el techo de las listas del nucleo llega a la URL', () => {
-  it('GET /v1/users pide el techo explicito, y a ESA ruta', async () => {
+describe('the core list ceiling reaches the URL', () => {
+  it('GET /v1/users requests the explicit ceiling, and at THAT route', async () => {
     const mock = stubFetch()
     await iamApi.listUsers()
     const { ruta, query } = peticion(mock)
-    // El motor lo LEE: `parseListQuery` (core/api/handlers_core.go:782-793), consumido por
-    // `handleListUsers` (:233-254), que ademas publica el campo de recorte.
+    // The engine READS it: `parseListQuery` (core/api/handlers_core.go:782-793), consumed by
+    // `handleListUsers` (:233-254), which also publishes the truncation field.
     expect(ruta).toBe('/v1/users')
     expect(query.get('limit')).toBe(String(LIST_CEILING))
   })
 
-  it('GET /v1/agents pide el techo explicito, y a ESA ruta', async () => {
+  it('GET /v1/agents requests the explicit ceiling, and at THAT route', async () => {
     const mock = stubFetch()
     await agentsApi.list()
     const { ruta, query } = peticion(mock)
-    // `parseFilteredListQuery` (:797-830) extiende `parseListQuery`: mismo caso.
+    // `parseFilteredListQuery` (:797-830) extends `parseListQuery`: same case.
     expect(ruta).toBe('/v1/agents')
     expect(query.get('limit')).toBe(String(LIST_CEILING))
   })
 
-  it('EL LLAMANTE GANA · users', async () => {
+  it('THE CALLER WINS · users', async () => {
     const mock = stubFetch()
     await iamApi.listUsers({ limit: 25 })
     expect(peticion(mock).query.get('limit')).toBe('25')
   })
 
-  it('EL LLAMANTE GANA · agents', async () => {
-    // ⛔ CELDA SEPARADA A PROPOSITO. Con el orden probado SOLO en users, invertir unicamente
-    //    esta llamada dejaba la bateria entera verde, porque agents nunca se invocaba con un
-    //    limite propio. Lo midio el contraste `sol max` (hallazgo F) como mutante vivo.
+  it('THE CALLER WINS · agents', async () => {
+    // ⛔ SEPARATE CELL ON PURPOSE. With the order tested ONLY on users, inverting just
+    //    this call left the whole battery green, because agents was never invoked with its own
+    //    limit. The `sol max` cross-check measured it (finding F) as a live mutant.
     const mock = stubFetch()
     await agentsApi.list({ limit: 7 })
     expect(peticion(mock).query.get('limit')).toBe('7')
   })
 
-  it('UN `limit: undefined` EXPLICITO NO borra el techo · users', async () => {
-    // ⛔ EL ESCAPE QUE EL ORDEN NO CERRABA (hallazgo C del contraste). `ListParams.limit` es
-    //    opcional, asi que `{ limit: undefined }` es una llamada legal — y con
-    //    `{ limit: X, ...params }` el spread borraba el techo, el cliente omitia el `undefined`
-    //    y el motor volvia a su omision de CIEN. El techo desaparecia en la forma que mas se
-    //    parece a «no me importa el limite». Se resuelve con `??`, no con el orden.
+  it('AN EXPLICIT `limit: undefined` does NOT erase the ceiling · users', async () => {
+    // ⛔ THE ESCAPE THAT THE ORDER DID NOT CLOSE (cross-check finding C). `ListParams.limit` is
+    //    optional, so `{ limit: undefined }` is a legal call — and with
+    //    `{ limit: X, ...params }` the spread erased the ceiling, the client omitted the `undefined`
+    //    and the engine went back to its default of ONE HUNDRED. The ceiling vanished in the form that most
+    //    resembles «I don't care about the limit». It is resolved with `??`, not with the order.
     const mock = stubFetch()
     await iamApi.listUsers({ limit: undefined })
     expect(peticion(mock).query.get('limit')).toBe(String(LIST_CEILING))
   })
 
-  it('UN `limit: undefined` EXPLICITO NO borra el techo · agents', async () => {
+  it('AN EXPLICIT `limit: undefined` does NOT erase the ceiling · agents', async () => {
     const mock = stubFetch()
     await agentsApi.list({ limit: undefined })
     expect(peticion(mock).query.get('limit')).toBe(String(LIST_CEILING))
   })
 
-  it('y el cursor del llamante viaja con el techo puesto', async () => {
+  it('and the caller cursor travels with the ceiling set', async () => {
     const mock = stubFetch()
     await iamApi.listUsers({ cursor: 'c-42' })
     const { query } = peticion(mock)
     expect(query.get('cursor')).toBe('c-42')
-    // COTA: el techo sigue puesto cuando el llamante NO trae el suyo. Sin esta mitad, la celda
-    // pasaria igual con un objeto que se hubiera comido el literal.
+    // BOUND: the ceiling is still set when the caller does NOT bring its own. Without this half, the cell
+    // would pass just the same with an object that had eaten the literal.
     expect(query.get('limit')).toBe(String(LIST_CEILING))
   })
 
-  it('CONTRAFACTUAL · /v1/system/orgs NO pide techo, y es a proposito', async () => {
+  it('COUNTERFACTUAL · /v1/system/orgs does NOT request a ceiling, on purpose', async () => {
     const mock = stubFetch()
     await systemApi.listOrgs()
     const { ruta, query } = peticion(mock)
-    // `handleListOrgs` (core/api/handlers_core.go:739-761) no parsea la consulta: DRENA. Un
-    // `?limit` aqui seria decorativo. Esta celda es tambien el control negativo de las de
-    // arriba: si diera `1000` en las tres, no estaria discriminando nada.
+    // `handleListOrgs` (core/api/handlers_core.go:739-761) does not parse the query: it DRAINS. A
+    // `?limit` here would be decorative. This cell is also the negative control for those
+    // above: if it gave `1000` in all three, it would not be discriminating anything.
     expect(ruta).toBe('/v1/system/orgs')
     expect(query.get('limit')).toBeNull()
   })
 
-  it('EL LEDGER · GET /v1/audit pide SU techo, que no es el del nucleo', async () => {
-    // ⛔ ESTAS DOS ERAN INVISIBLES. Escriben el alias `AuditListResponse`, y la sonda de la capa
-    //    compartida casaba el envoltorio generico literal: el censo decia TRES listas y habia
-    //    CINCO. No estaban exentas — no se miraban. Se arreglo la sonda en el mismo lote.
+  it('THE LEDGER · GET /v1/audit requests ITS ceiling, which is not the core one', async () => {
+    // ⛔ THESE TWO WERE INVISIBLE. They write the alias `AuditListResponse`, and the shared
+    //    layer's probe matched the literal generic wrapper: the census said THREE lists and there were
+    //    FIVE. They were not exempt — they were not being looked at. The probe was fixed in the same batch.
     const mock = stubFetch()
     await auditApi.list()
     const { ruta, query } = peticion(mock)
@@ -143,7 +143,7 @@ describe('el techo de las listas del nucleo llega a la URL', () => {
     expect(query.get('limit')).toBe(String(AUDIT_PAGE_MAX))
   })
 
-  it('EL LEDGER · GET /v1/audit/system, lo mismo', async () => {
+  it('THE LEDGER · GET /v1/audit/system, the same', async () => {
     const mock = stubFetch()
     await auditApi.systemList()
     const { ruta, query } = peticion(mock)
@@ -151,10 +151,10 @@ describe('el techo de las listas del nucleo llega a la URL', () => {
     expect(query.get('limit')).toBe(String(AUDIT_PAGE_MAX))
   })
 
-  it('EL LEDGER · el llamante gana, que es lo que hace inerte al techo hoy', async () => {
-    // Los dos llamantes reales traen el suyo a proposito: `notification-bell` pide 10 (preview)
-    // y `audit-view` pagina de 100 con «cargar mas». Si el techo los pisara, la campana se
-    // traeria mil eventos y la vista perderia su paginacion.
+  it('THE LEDGER · the caller wins, which is what makes the ceiling inert today', async () => {
+    // The two real callers bring their own on purpose: `notification-bell` asks for 10 (preview)
+    // and `audit-view` pages by 100 with «load more». If the ceiling overrode them, the bell would
+    // fetch a thousand events and the view would lose its pagination.
     const mock = stubFetch()
     await auditApi.list({ from: 42, limit: 100 })
     const { query } = peticion(mock)
@@ -162,37 +162,37 @@ describe('el techo de las listas del nucleo llega a la URL', () => {
     expect(query.get('from')).toBe('42')
   })
 
-  it('EL LEDGER · y `limit: undefined` tampoco lo borra', async () => {
+  it('THE LEDGER · and `limit: undefined` does not erase it either', async () => {
     const mock = stubFetch()
     await auditApi.list({ limit: undefined })
     expect(peticion(mock).query.get('limit')).toBe(String(AUDIT_PAGE_MAX))
   })
 
-  it('EL LEDGER · su techo es SUYO: distinto contrato que el del nucleo', () => {
-    // ⛔ Coinciden en el numero y NO en la regla: el almacen generico ACOTA a su maximo, y el
-    //    ledger CAE DE VUELTA A 100 si le piden mas (`handlers_audit.go`, guarda
-    //    `limit <= 0 || limit > N`). Compartir constante haria que subir la del nucleo dejara a
-    //    esta pidiendo el minimo justo cuando cree pedir el maximo.
-    //    Quien ata cada numero a SU motor es un test Go que lee esta constante:
-    //    `core/api/audit_page_parity_test.go` y
-    //    `core/internal/store/sqlstore/core_list_page_parity_test.go`. Los dos con mutante probado.
+  it('THE LEDGER · its ceiling is ITS OWN: a different contract from the core one', () => {
+    // ⛔ They match in number and NOT in rule: the generic store CLAMPS to its maximum, and the
+    //    ledger FALLS BACK TO 100 if asked for more (`handlers_audit.go`, guard
+    //    `limit <= 0 || limit > N`). Sharing a constant would mean that raising the core's would leave
+    //    this one asking for the minimum just when it thinks it is asking for the maximum.
+    //    What ties each number to ITS engine is a Go test that reads this constant:
+    //    `core/api/audit_page_parity_test.go` and
+    //    `core/internal/store/sqlstore/core_list_page_parity_test.go`. Both with a proven mutant.
     expect(Number.isInteger(AUDIT_PAGE_MAX)).toBe(true)
     expect(AUDIT_PAGE_MAX).toBeGreaterThan(0)
   })
 
-  it('el techo NO se ata aqui al maximo del motor: eso vive del lado de Go', () => {
-    // ⛔ AQUI HABIA UN `expect(LIST_CEILING).toBe(1000)` que decia atar el numero al
-    //    maximo REAL del store... comparandolo con OTRO LITERAL DE TYPESCRIPT. No ataba nada:
-    //    mutar `maxLimit` de 1000 a 500 dejaba esta bateria entera en verde. Es el defecto que
-    //    `core/internal/store/sqlstore/evidence_page_parity_test.go` ya lleva escrito para
-    //    `EVIDENCE_PAGE`, repetido aqui con otro nombre y cazado por el contraste `sol max`.
+  it('the ceiling is NOT tied here to the engine maximum: that lives on the Go side', () => {
+    // ⛔ THERE USED TO BE AN `expect(LIST_CEILING).toBe(1000)` that claimed to tie the number to the
+    //    REAL maximum of the store... by comparing it with ANOTHER TYPESCRIPT LITERAL. It tied nothing:
+    //    mutating `maxLimit` from 1000 to 500 left this whole battery green. It is the defect that
+    //    `core/internal/store/sqlstore/evidence_page_parity_test.go` already documents for
+    //    `EVIDENCE_PAGE`, repeated here under another name and caught by the `sol max` cross-check.
     //
-    //    La paridad REAL vive donde nace el valor y se comprueba en la otra direccion:
-    //    `core/internal/store/sqlstore/core_list_page_parity_test.go` LEE esta constante desde
-    //    Go y falla si se separa de `generic.go:maxLimit` (mutante probado: 1000 -> 500 la mata).
+    //    The REAL parity lives where the value is born and is checked in the other direction:
+    //    `core/internal/store/sqlstore/core_list_page_parity_test.go` READS this constant from
+    //    Go and fails if it drifts from `generic.go:maxLimit` (proven mutant: 1000 -> 500 kills it).
     //
-    //    Lo que SI se puede afirmar desde aqui, y es lo unico: que la constante existe, es un
-    //    entero positivo y es la que viaja en la URL — eso lo fijan las celdas de arriba.
+    //    What CAN be asserted from here, and it is the only thing: that the constant exists, is a
+    //    positive integer and is the one that travels in the URL — the cells above pin that.
     expect(Number.isInteger(LIST_CEILING)).toBe(true)
     expect(LIST_CEILING).toBeGreaterThan(0)
   })

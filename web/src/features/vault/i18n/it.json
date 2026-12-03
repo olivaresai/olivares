@@ -1,6 +1,8 @@
 {
   "title": "Cassaforte",
+  "shared": "Vault condivisi",
   "subtitle": "Le tue password, note e codici di autenticazione. Sono sigillati su questo server e solo tu puoi aprirli.",
+  "peopleRead": "Lo leggono le persone: solo tu rileggi questi elementi e nessuna sessione li riceve.",
   "add": "Aggiungi elemento",
   "search": "Cerca un elemento",
   "noMatch": "Nessun elemento corrisponde a “{{query}}”",
@@ -36,7 +38,10 @@
     "menu": "Azioni per {{label}}",
     "copyPassword": "Copia la password di {{label}}",
     "copyNote": "Copia la nota di {{label}}",
-    "copyCode": "Copia il codice di {{label}}"
+    "copyCode": "Copia il codice di {{label}}",
+    "usedBy": "Usato da",
+    "lastUsed": "Ultimo uso",
+    "actions": "Azioni"
   },
   "delete": {
     "title": "Eliminare {{label}}?",
@@ -64,6 +69,7 @@
     "nameHint": "Lettere, cifre, punti, trattini e trattini bassi. Trovi l'elemento con questo nome, anche nella CLI.",
     "nameTaken": "Esiste già un elemento con questo nome",
     "nameInvalid": "Usa lettere, cifre, punti, trattini e trattini bassi",
+    "nameInvalidFix": "Per esempio: github-token.",
     "type": "Tipo",
     "username": "Nome utente",
     "password": "Password",
@@ -80,9 +86,16 @@
     "url": "Sito web",
     "totp": "Chiave di autenticazione",
     "totpHint": "Una chiave base32, o il link otpauth:// dietro il codice QR del servizio",
+    "shortField": "Meno di 8 caratteri: se uno strumento lo stampa, un backup non può mascherarlo.",
     "note": "Nota",
     "description": "Descrizione",
     "descriptionHint": "Mostrata nell'elenco. Non è segreta.",
     "save": "Salva"
+  },
+  "usedBy": {
+    "you": "Tu",
+    "person": "Un'altra persona",
+    "engine": "Una sessione",
+    "unknown": "Nessun uso registrato"
   }
 }

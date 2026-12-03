@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-rescue-backlog.sh — publishing a rescue does not integrate its pending work.
@@ -21,7 +21,7 @@
 #
 # Limit: any edit changes patch-id, including squash, review fixes, conflict
 # resolution or gofmt. The explicit general escape for nonidentical integration is
-# `rescue-integrated: <ref> <absorbing-sha> <date>` in an internal design note (not shipped)
+# `rescue-integrated: <ref> <absorbing-sha> <date>` in the rescue ledger.
 # Exit: 0 no pending work · 1 pending work with age · 2 could not check.
 set -uo pipefail
 LC_ALL=C
@@ -47,7 +47,7 @@ git rev-parse -q --verify "$BASE" >/dev/null 2>&1 || ciego "base $BASE does not 
 LEDGER="${OLIVARES_RESCUE_LEDGER:-design/RESCUE-LEDGER.md}"
 UMBRAL_DIAS="${OLIVARES_RESCUE_AGE_DAYS:-7}"
 
-# Los refs: del REMOTO si se puede, y si no de lo que haya local — pero se DICE cuál se usó.
+# The refs: from the REMOTE if possible, and if not from whatever is local, but it SAYS which one was used.
 REFS="$(git for-each-ref --format='%(refname:short)' 'refs/remotes/*/rescate/*' 2>/dev/null)"
 [ -n "$REFS" ] || REFS="$(git for-each-ref --format='%(refname:short)' 'refs/heads/rescate/*' 2>/dev/null)"
 if [ -z "$REFS" ]; then
@@ -62,11 +62,11 @@ output=""
 sin_medir=""
 while IFS= read -r ref; do
 	[ -n "$ref" ] || continue
-	# ⛔ CON TIEMPO LÍMITE POR REF, y no por gusto: `git cherry` cuesta entre 4 y 25 s por rama
-	#    (medido el 2026-09-02 sobre 14 refs: 137 s en total), y algunos rescates son historias
-	#    HUÉRFANAS de miles de ficheros. Un censo que se cuelga en el ref número 9 no da un veredicto
-	#    parcial: no da ninguno, y quien lo llame lo leerá como «no dijo nada». Un ref que no se puede
-	#    medir se NOMBRA como no medido, que es la tercera respuesta.
+	# ⛔ WITH A TIME LIMIT PER REF, and not for taste: `git cherry` costs between 4 and 25 s per branch
+	#    (measured on 2026-09-02 over 14 refs: 137 s in total), and some rescues are ORPHAN
+	#    histories of thousands of files. A census that hangs on ref number 9 does not give a partial verdict:
+	#    it gives none, and whoever calls it will read it as «it said nothing». A ref that cannot be
+	#    measured is NAMED as not measured, which is the third answer.
 	n="$(timeout "${OLIVARES_RESCUE_TIMEOUT:-60}" git cherry "$BASE" "$ref" 2>/dev/null | grep -c '^+')"
 	rc_cherry=$?
 	if [ "$rc_cherry" -eq 124 ]; then
@@ -76,7 +76,7 @@ while IFS= read -r ref; do
 	fi
 	: "${n:=0}"
 	[ "${n:-0}" -gt 0 ] || continue
-	# la salida explícita: una integración no idéntica se declara en el libro mayor
+	# the explicit exit: a non-identical integration is declared in the ledger
 	corto="${ref##*rescate/}"
 	if [ -r "$LEDGER" ] && grep -qE "^rescue-integrated:[[:space:]]+(refs/heads/)?rescate/${corto}[[:space:]]" "$LEDGER" 2>/dev/null; then
 		continue
@@ -106,10 +106,10 @@ fi
 
 printf 'check-rescue-backlog: %s recovery branch(es) with %s unintegrated patch(es):\n' "$ramas" "$pendientes" >&2
 printf '%s' "$output" >&2
-# ⛔ EL DELIMITADOR VA ENTRECOMILLADO. Sin comillas, el shell EXPANDE el cuerpo: los backticks de
-#    `check-unpublished-work.sh` y `--not --remotes` se EJECUTARON y dejaron la frase
-#    gramatical y sin el dato — «Un rescate publicado NO está integrado: usa , así que…».
-#    Un mensaje de ayuda con un agujero no parece roto: parece una frase mal escrita.
+# ⛔ THE DELIMITER IS QUOTED. Without quotes, the shell EXPANDS the body: the backticks of
+#    `check-unpublished-work.sh` and `--not --remotes` were EXECUTED and left the sentence
+#    grammatical and without the datum: «A published rescue is NOT integrated: use , so…».
+#    A help message with a hole does not look broken: it looks like a badly written sentence.
 cat >&2 <<'AVISO'
   Publishing a recovery branch does not integrate it: `check-unpublished-work.sh` uses `--not --remotes`,
   so publication removes it from that inventory without merging it into main. This inventory still sees it.

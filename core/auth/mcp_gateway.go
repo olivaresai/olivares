@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -94,10 +93,17 @@ type MCPGatewayServerInput struct {
 	CredentialRef string            `json:"credential_ref,omitempty"`
 	EgressCIDRs   []string          `json:"egress_cidrs"`
 	EgressHosts   []string          `json:"egress_hosts,omitempty"`
-	// Targets assigns the server to nodes of the skills assignment tree; a session
-	// sees it when one of them is a target of its run. Empty means every session
-	// of the tenant. A write that omits the field keeps the stored assignment.
+	// Targets names who the server reaches: nodes of the skills assignment tree (a
+	// session sees it when one of them is a target of its run), a person (the
+	// sessions that person started) or a group (the sessions its members started).
+	// A write that omits the field keeps the stored targets.
 	Targets []MCPGatewayTarget `json:"targets,omitempty"`
+	// Reach is said, never implied: its one value, "everyone", makes the server reach
+	// every session of the tenant. With neither a reach nor a target the server
+	// reaches no session, and a reach together with targets is refused. A write
+	// that omits the field keeps the stored reach, unless it names targets: that
+	// list, even empty, is then the whole reach.
+	Reach string `json:"reach,omitempty"`
 	// Pin runs a local server from one tool installed through a catalog
 	// declaration; the engine fills its command and executable digest from the
 	// verified install, and a launch whose executable differs refuses to start.
@@ -108,9 +114,21 @@ type MCPGatewayServerInput struct {
 	Enabled      bool                   `json:"enabled"`
 }
 
+// MCPReachEveryone is the one value of a server's reach: every session of the tenant.
+const MCPReachEveryone = "everyone"
+
+// MCPTargetUser and MCPTargetGroup are the target kinds that name people: an account,
+// and a group of accounts whose membership is asked each time a session lists or
+// calls. The other kinds name the run, not who started it.
+const (
+	MCPTargetUser  = "user"
+	MCPTargetGroup = "group"
+)
+
 // MCPGatewayTarget names a stored node of the skills assignment tree, in the
-// skills module's own shape: workspace, folder, template, agent_group, agent
-// or session, by its stored identifier.
+// skills module's own shape (workspace, folder, template, agent_group, agent
+// or session), or a person or a group of people (user, group), by its stored
+// identifier.
 type MCPGatewayTarget struct {
 	Kind string `json:"target_kind"`
 	ID   string `json:"target_id"`
@@ -127,18 +145,37 @@ type MCPGatewayPin struct {
 var mcpPinProgram = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 var mcpPinVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$`)
 
-var mcpTargetKinds = map[string]bool{"workspace": true, "folder": true, "template": true, "agent_group": true, "agent": true, "session": true}
+var mcpTargetKinds = map[string]bool{"workspace": true, "folder": true, "template": true, "agent_group": true, "agent": true, "session": true, MCPTargetUser: true, MCPTargetGroup: true}
 
 type MCPGatewayServer struct {
 	MCPGatewayServerInput
 	ID    string          `json:"id"`
 	Probe MCPGatewayProbe `json:"probe"`
-	// Response-only catalogue hints, never tool authority. A snapshot supplies a
+	// ReachFromUpgrade marks a server the upgrade to 1.0 found without a target: it
+	// keeps reaching every session, as it did, and nobody has chosen that yet. The
+	// first write that states a reach or names targets removes the mark.
+	ReachFromUpgrade bool `json:"reach_from_upgrade,omitempty"`
+	// Response-only catalog hints, never tool authority. A snapshot supplies a
 	// non-nil pointer even for an empty proposal; stored configuration omits it.
 	ProposedAllow *[]string `json:"proposed_allow,omitempty"`
 }
 
+// MCPGatewayTargetKind describes a new target choice, never stored configuration.
+type MCPGatewayTargetKind struct {
+	Kind    string `json:"kind"`
+	Offered bool   `json:"offered"`
+	Edition string `json:"edition,omitempty"`
+}
+
+// MCPGatewayTargetKinds returns, sorted, the kinds accepted by the write validator: every
+// kind a server's target may name, which the offboarding walk accounts for when a person
+// leaves (cmd/olivares offboarding_walk_test.go).
+func MCPGatewayTargetKinds() []string {
+	return slices.Sorted(maps.Keys(mcpTargetKinds))
+}
+
 type MCPGatewaySnapshot struct {
+	TargetKinds []MCPGatewayTargetKind `json:"target_kinds,omitempty"`
 	MCPGatewayConfig
 	Version         int64             `json:"version"`
 	Source          string            `json:"source"`
@@ -167,48 +204,54 @@ func (s *MCPGatewayStore) load(ctx context.Context, tenant model.TenantID) (mode
 	if err != nil {
 		return row, MCPGatewayConfig{}, err
 	}
-	cfg := MCPGatewayConfig{Servers: []MCPGatewayServer{}}
 	if !found {
-		cfg.SessionTools = true
-		return row, cfg, nil
+		return row, MCPGatewayConfig{Servers: []MCPGatewayServer{}, SessionTools: true}, nil
 	}
+	cfg, err := decodeMCPGatewayRoster(row, tenant)
+	return row, cfg, err
+}
+
+// decodeMCPGatewayRoster reads tenant's stored roster row, refusing any row this file did not
+// write (ErrMCPGatewayUnavailable): a roster that does not read reaches no session.
+func decodeMCPGatewayRoster(row model.SourceDef, tenant model.TenantID) (MCPGatewayConfig, error) {
+	cfg := MCPGatewayConfig{Servers: []MCPGatewayServer{}}
 	if row.Scope != tenant || row.Tenant != tenant.String() || row.Kind != mcpGatewayRosterKind || row.Enabled || row.Plugin != nil || len(row.Config) != 1 {
-		return row, cfg, ErrMCPGatewayUnavailable
+		return cfg, ErrMCPGatewayUnavailable
 	}
 	raw := row.Config[mcpGatewayRosterKey]
 	if len(raw) == 0 || len(raw) > 256<<10 {
-		return row, cfg, ErrMCPGatewayUnavailable
+		return cfg, ErrMCPGatewayUnavailable
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&cfg); err != nil {
-		return row, cfg, ErrMCPGatewayUnavailable
+		return cfg, ErrMCPGatewayUnavailable
 	}
 	if dec.Decode(new(any)) != io.EOF {
-		return row, cfg, ErrMCPGatewayUnavailable
+		return cfg, ErrMCPGatewayUnavailable
 	}
 	if len(cfg.Servers) > 32 {
-		return row, cfg, ErrMCPGatewayUnavailable
+		return cfg, ErrMCPGatewayUnavailable
 	}
 	ids := map[string]bool{}
 	for i, server := range cfg.Servers {
 		cfg.Servers[i].ProposedAllow = nil
 		id, err := model.ParseID(server.ID)
 		if err != nil || id.IsZero() || id.String() != server.ID || ids[server.ID] || validateMCPGatewayServer(server.MCPGatewayServerInput) != nil {
-			return row, cfg, ErrMCPGatewayUnavailable
+			return cfg, ErrMCPGatewayUnavailable
 		}
 		if server.Enabled && (server.Probe.State != "ok" || !mcpGatewayTrustComplete(server.Trust)) {
-			return row, cfg, ErrMCPGatewayUnavailable
+			return cfg, ErrMCPGatewayUnavailable
 		}
 		if !validMCPGatewayProbe(server.Probe, true) {
-			return row, cfg, ErrMCPGatewayUnavailable
+			return cfg, ErrMCPGatewayUnavailable
 		}
 		ids[server.ID] = true
 	}
 	if cfg.Servers == nil {
 		cfg.Servers = []MCPGatewayServer{}
 	}
-	return row, cfg, nil
+	return cfg, nil
 }
 
 func (s *MCPGatewayStore) Get(ctx context.Context, tenant model.TenantID) (MCPGatewaySnapshot, error) {
@@ -218,7 +261,7 @@ func (s *MCPGatewayStore) Get(ctx context.Context, tenant model.TenantID) (MCPGa
 
 func mcpGatewaySnapshot(cfg MCPGatewayConfig, version int64) MCPGatewaySnapshot {
 	// Keep the derived proposal out of the persisted roster. Only the current
-	// successful catalogue contributes names; its declarations prove no safety.
+	// successful catalog contributes names; its declarations prove no safety.
 	cfg.Servers = slices.Clone(cfg.Servers)
 	for i, server := range cfg.Servers {
 		proposal := []string{}
@@ -285,6 +328,9 @@ func (s *MCPGatewayStore) mutate(ctx context.Context, actor Principal, tenant mo
 
 func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant model.TenantID, version int64, id string, in MCPGatewayServerInput) (MCPGatewaySnapshot, error) {
 	in = in.WithDefaults()
+	if err := refuseNamedCredentials(in); err != nil {
+		return MCPGatewaySnapshot{}, err
+	}
 	if err := validateMCPGatewayServer(in); err != nil {
 		return MCPGatewaySnapshot{}, err
 	}
@@ -295,7 +341,7 @@ func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant
 	if create {
 		id = model.NewID().String()
 		if in.Enabled {
-			return MCPGatewaySnapshot{}, fmt.Errorf("%w: new servers must be disabled", ErrMCPGatewayInvalid)
+			return MCPGatewaySnapshot{}, ClientErrorf(ErrMCPGatewayInvalid, "new servers must be disabled")
 		}
 	}
 	action := "mcp_gateway.server.update"
@@ -303,8 +349,8 @@ func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant
 		action = "mcp_gateway.server.create"
 	}
 	// An assignment change is a change of who can use the server, a pin change
-	// of what code it runs: the ledger names the new targets (an empty list
-	// meaning every session of the tenant), the previous ones and the new pin.
+	// of what code it runs: the ledger names the new targets and reach, the
+	// previous ones and the new pin.
 	assignment := map[string]any{}
 	return s.mutate(ctx, actor, tenant, version, action, id, func(cfg *MCPGatewayConfig) error {
 		// Only a new or renamed server can take a held name: a roster that already
@@ -317,18 +363,24 @@ func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant
 		}
 		for _, held := range cfg.Servers {
 			if renamed && held.ID != id && strings.EqualFold(held.Name, in.Name) {
-				return fmt.Errorf("%w: %q is held by server %s", ErrMCPGatewayNameTaken, in.Name, held.ID)
+				return ClientErrorf(ErrMCPGatewayNameTaken, "%q is held by server %s", in.Name, held.ID)
 			}
 		}
 		if create && len(in.Targets) > 0 {
 			assignment["targets"] = in.Targets
 		}
+		if create && in.Reach != "" {
+			assignment["reach"], assignment["reach_before"] = in.Reach, ""
+		}
 		if create && in.Pin != nil {
 			assignment["pin"] = in.Pin
 		}
 		if create {
+			if err := keepRedacted(&in, MCPGatewayServerInput{}); err != nil {
+				return err
+			}
 			if len(cfg.Servers) >= 32 {
-				return fmt.Errorf("%w: at most 32 servers", ErrMCPGatewayInvalid)
+				return ClientErrorf(ErrMCPGatewayInvalid, "at most 32 servers")
 			}
 			if in.AllowedTools == nil {
 				in.AllowedTools = []MCPGatewayToolPolicy{}
@@ -340,6 +392,9 @@ func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant
 			old := cfg.Servers[i]
 			if old.ID != id {
 				continue
+			}
+			if err := keepRedacted(&in, old.MCPGatewayServerInput); err != nil {
+				return err
 			}
 			// Clients that do not know assignments (an older console form) keep
 			// them; only an explicit list, even empty, changes them.
@@ -354,6 +409,15 @@ func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant
 			if (old.Pin == nil) != (in.Pin == nil) || old.Pin != nil && *old.Pin != *in.Pin {
 				assignment["pin"] = in.Pin
 			}
+			// A reach is kept only by a write that says nothing about who the
+			// server reaches. A write that names targets states the whole reach,
+			// so a client that knows no reach still narrows a server that reached
+			// everyone; and the administrator's own statement, of a reach or of
+			// targets, ends the upgrade's mark.
+			said := in.Reach != "" || in.Targets != nil
+			if !said {
+				in.Reach = old.Reach
+			}
 			if in.Targets == nil {
 				in.Targets = old.Targets
 			} else if !slices.Equal(old.Targets, in.Targets) {
@@ -362,6 +426,13 @@ func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant
 			if len(in.Targets) == 0 {
 				in.Targets = nil
 			}
+			if err := validateMCPReach(in); err != nil {
+				return err
+			}
+			if in.Reach != old.Reach {
+				assignment["reach"], assignment["reach_before"] = in.Reach, old.Reach
+			}
+			old.ReachFromUpgrade = old.ReachFromUpgrade && !said
 			// Changing destination, credentials or address grants withdraws the
 			// connection observation. A new destination cannot inherit approval.
 			changed := old.Transport != in.Transport || old.URL != in.URL || old.Command != in.Command ||
@@ -373,7 +444,7 @@ func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant
 			}
 			if in.Enabled {
 				if old.Probe.State != "ok" || !mcpGatewayTrustComplete(in.Trust) {
-					return fmt.Errorf("%w: enable requires a current successful test and complete trust if supplied", ErrMCPGatewayInvalid)
+					return ClientErrorf(ErrMCPGatewayInvalid, "enable requires a current successful test and complete trust if supplied")
 				}
 				// Server hints never authorize effects. Omitted policies make every
 				// tested tool Ask; only an explicit administrator list may Allow.
@@ -389,7 +460,7 @@ func (s *MCPGatewayStore) PutServer(ctx context.Context, actor Principal, tenant
 				}
 				for _, tool := range in.AllowedTools {
 					if !observed[tool.Name] {
-						return fmt.Errorf("%w: allowed tool was not observed", ErrMCPGatewayInvalid)
+						return ClientErrorf(ErrMCPGatewayInvalid, "allowed tool was not observed")
 					}
 				}
 			}
@@ -474,7 +545,7 @@ func mcpGatewayTrustComplete(trust MCPGatewayTrust) bool {
 }
 
 func validateMCPGatewayServer(in MCPGatewayServerInput) error {
-	bad := func(message string) error { return fmt.Errorf("%w: %s", ErrMCPGatewayInvalid, message) }
+	bad := func(message string) error { return ClientErrorf(ErrMCPGatewayInvalid, "%s", message) }
 	if strings.TrimSpace(in.Name) != in.Name || len(in.Name) == 0 || len(in.Name) > 128 || strings.ContainsAny(in.Name, "\r\n\x00") {
 		return bad("provide a bounded server name")
 	}
@@ -545,9 +616,12 @@ func validateMCPGatewayServer(in MCPGatewayServerInput) error {
 	for _, target := range in.Targets {
 		id, err := model.ParseID(target.ID)
 		if !mcpTargetKinds[target.Kind] || err != nil || id.IsZero() || id.String() != target.ID || targets[target] {
-			return bad("targets must be unique workspace, folder, template, agent_group, agent or session identifiers")
+			return bad("targets must be unique workspace, folder, template, agent_group, agent, session, user or group identifiers")
 		}
 		targets[target] = true
+	}
+	if err := validateMCPReach(in); err != nil {
+		return err
 	}
 	if len(in.AllowedTools) > 128 {
 		return bad("at most 128 tool policies")
@@ -572,6 +646,19 @@ func validateMCPGatewayServer(in MCPGatewayServerInput) error {
 		if len(in.Trust.JWKS) > 32<<10 || json.Unmarshal(in.Trust.JWKS, &object) != nil || !mcpPublicJWKS(object) {
 			return bad("JWKS must contain only bounded public keys")
 		}
+	}
+	return nil
+}
+
+// validateMCPReach holds the two rules of a reach: its one value, and never beside
+// targets. PutServer asks it again once the stored targets are known, so a reach
+// cannot be laid over targets a write did not send.
+func validateMCPReach(in MCPGatewayServerInput) error {
+	if in.Reach != "" && in.Reach != MCPReachEveryone {
+		return ClientErrorf(ErrMCPGatewayInvalid, "reach is %q or omitted", MCPReachEveryone)
+	}
+	if in.Reach == MCPReachEveryone && len(in.Targets) > 0 {
+		return ClientErrorf(ErrMCPGatewayInvalid, "a server reaches every session or its targets, not both; send reach %q with an empty targets list, or the targets without a reach", MCPReachEveryone)
 	}
 	return nil
 }
@@ -627,7 +714,7 @@ func mcpPublicJWKS(object map[string]any) bool {
 }
 
 func validMCPGatewayProbe(probe MCPGatewayProbe, allowNever bool) bool {
-	if !mcpProbeStates[probe.State] && !(allowNever && probe.State == "never_tested") {
+	if !mcpProbeStates[probe.State] && (!allowNever || probe.State != "never_tested") {
 		return false
 	}
 	if len(probe.Tools) > 128 || (probe.State != "ok" && len(probe.Tools) != 0) {

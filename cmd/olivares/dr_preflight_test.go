@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -72,7 +72,7 @@ func TestDRTargetCoherenceComparesTheESTATENotTheDSN(t *testing.T) {
 		},
 		{
 			// THE CELL THE PREVIOUS VERSION GOT WRONG. A same-named database on an
-			// unrelated cluster used to pass through the branch labelled "replica",
+			// unrelated cluster used to pass through the branch labeled "replica",
 			// because that branch compared only the NAME. Cluster identity is what
 			// separates them.
 			name: "the ADMIN reader is on an unrelated cluster whose database has the same name",
@@ -172,7 +172,7 @@ func TestDRTargetCoherenceComparesTheESTATENotTheDSN(t *testing.T) {
 
 // TestDRUnreadableIdentityNeverGrantsAnything pins the half of the refusal that is
 // a policy and not a message: the tool tells an operator the minimum grant and
-// does not apply it. A pre-flight that gave itself catalogue privileges to finish
+// does not apply it. A pre-flight that gave itself catalog privileges to finish
 // a check would be a worse control than none.
 func TestDRUnreadableIdentityNeverGrantsAnything(t *testing.T) {
 	a := authority("olivares_owner", "olivares", "", "2026-09-07T00:36:24.109067Z")

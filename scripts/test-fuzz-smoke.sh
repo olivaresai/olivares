@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -50,7 +50,7 @@ EOF
 
 	(
 		unset GOMAXPROCS
-		cd "$fixture"
+		cd "$fixture" || exit
 		PATH="$fixture/bin:$PATH" \
 			FUZZ_CAPTURE="$capture" \
 			OLIVARES_FUZZTIME=1ms \
@@ -89,6 +89,34 @@ else
 	printf 'ok    mutant without -parallel=1 is rejected\n'
 	pass=$((pass + 1))
 fi
+
+# A target scan that fails (grep exits 2 on an unreadable directory) is "could not look", never a
+# shorter inventory: the gate exits 2 and fuzzes nothing.
+fixture="$TMPROOT/witness"
+mkdir -p "$fixture/cmd/locked"
+printf 'package locked\n' >"$fixture/cmd/locked/locked_fuzz_test.go"
+chmod 000 "$fixture/cmd/locked"
+if [ -r "$fixture/cmd/locked/locked_fuzz_test.go" ]; then
+	printf 'FAIL  could not make an unreadable directory here (running as root?): the scan failure row did not run\n'
+	fail=$((fail + 1))
+else
+	locked_rc=0
+	rm -f "$fixture/go.args"
+	(
+		cd "$fixture" || exit
+		PATH="$fixture/bin:$PATH" FUZZ_CAPTURE="$fixture/go.args" OLIVARES_FUZZTIME=1ms \
+			bash scripts/fuzz-smoke.sh >"$fixture/locked.log" 2>&1
+	) || locked_rc=$?
+	if [ "$locked_rc" -eq 2 ] && grep -q 'the target scan failed' "$fixture/locked.log" && [ ! -e "$fixture/go.args" ]; then
+		printf 'ok    a failing target scan stops the gate (exit 2) before any fuzzing\n'
+		pass=$((pass + 1))
+	else
+		printf 'FAIL  a failing target scan was passed over (exit %s)\n' "$locked_rc"
+		sed 's/^/        /' "$fixture/locked.log"
+		fail=$((fail + 1))
+	fi
+fi
+chmod 755 "$fixture/cmd/locked"
 
 printf 'fuzz-smoke bounds selftest: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

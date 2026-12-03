@@ -1,14 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
 
 import (
-	"github.com/olivaresai/olivares/connectors/internal/redact"
-	"github.com/olivaresai/olivares/sdk/model"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/redact"
+	"github.com/olivaresai/olivares/sdk/model"
 )
 
 // observe.go is the bridge from the ACTUATE side (a governed delegation) back to

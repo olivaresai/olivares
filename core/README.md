@@ -1,13 +1,13 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 # Core Engine
 
-The engine that powers Olivares AI: ingest pipeline, event bus, data model, module runtime, REST + gRPC API, authentication and authorization (WebAuthn/FIDO2, AAL step-up, Business PIV/CAC, Cedar policy engine), the hash-chained Ed25519-signed audit ledger, multi-tenancy (RLS on Postgres, triggers on SQLite), and the embedded web UI server.
+The engine that powers Olivares AI: ingest pipeline, event bus, data model, module runtime, REST + gRPC API, authentication and authorization (WebAuthn/FIDO2, AAL step-up, Olivares AI Business PIV/CAC, Cedar policy engine), the hash-chained Ed25519-signed audit ledger, multi-tenancy (RLS on Postgres, triggers on SQLite), and the embedded web UI server.
 
-PIV/CAC sign-in requires Business Identity & Scale. Community retains the PIV API contracts and
+PIV/CAC sign-in requires Olivares AI Business Identity & Scale. Olivares AI Community retains the PIV API contracts and
 returns `501 piv_not_configured`; passkeys and step-up authentication remain available.
 
 **License:** AGPL-3.0-only.
@@ -30,4 +30,4 @@ returns `501 piv_not_configured`; passkeys and step-up authentication remain ava
 
 ## Boundary rule
 
-`core/` must never import from `modules/` or `connectors/` — the layering is strictly inward. Modules may depend on the core; connectors depend only on the SDK and never import the core. This is enforced by [`scripts/check-boundary.sh`](../scripts/check-boundary.sh) in CI.
+`core/` must never import from `modules/` or `connectors/`: the layering is strictly inward. Modules may depend on the core; connectors depend only on the SDK and never import the core. This is enforced by [`scripts/check-boundary.sh`](../scripts/check-boundary.sh) in CI.

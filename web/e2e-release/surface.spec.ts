@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { readFileSync } from 'node:fs'
@@ -62,10 +62,17 @@ test('first-hour guard accepts a personal-folder switch but rejects a path text 
     <input id="personal" type="checkbox">`)
   await page.evaluate(watchSurface, surfaceOptions('0.1'))
   expect(findings).toEqual([])
+  // One watcher per window, as the journey installs it (addInitScript, once per
+  // document): setContent keeps the window, so a second watcher would report beside
+  // the first. The one watcher finds the field on its next tick, and only once.
   await page.setContent(
     `<label for="path">Folder</label><input id="path" type="text">`,
   )
-  await page.evaluate(watchSurface, surfaceOptions('0.1'))
+  await expect
+    .poll(() => findings)
+    .toEqual(['blank: filesystem path field: Folder'])
+  // A loaded runner: further 100 ms ticks pass before the assertion.
+  await page.waitForTimeout(250)
   expect(findings).toEqual(['blank: filesystem path field: Folder'])
 })
 
@@ -166,7 +173,7 @@ for (const [name, info, release] of [
   ['empty', {}, '0.1'],
   ['mismatched', { version: '0.2' }, '0.1'],
   ['longer', { version: '10.1' }, '0.1'],
-  ['three-part', { version: '1.0.1' }, '1.0'],
+  ['two-part', { version: '1.0' }, '1.0.0'],
 ] as const) {
   test(`the release version rejects a ${name} server-info version even when the page mentions the release`, async ({
     page,
@@ -731,15 +738,25 @@ test('the release version the shell admits is admitted by the browser gate', () 
     .filter((line) => line !== '' && !line.startsWith('#'))
     .join('')
   expect(stamped).toMatch(RELEASE_VERSION)
-  for (const version of ['0.1', '1.0', '1.10']) {
+  for (const version of ['1.0.0', '1.0.1', '1.10.0', '2.0.0']) {
     expect(version).toMatch(RELEASE_VERSION)
   }
-  for (const version of ['26.10.1', '1', '1.0.0', 'v1.0', '', '1.', '.1']) {
+  for (const version of [
+    '0.1',
+    '1.0',
+    '26.10.1',
+    '1',
+    '1.0.0.1',
+    'v1.0.0',
+    '',
+    '1.',
+    '.1',
+  ]) {
     expect(version).not.toMatch(RELEASE_VERSION)
   }
 })
 
-for (const release of ['0.1', '1.0', '1.10']) {
+for (const release of ['0.1', '1.0.0', '1.10.0']) {
   for (const [place, identity] of [
     ['shell', shell(release)],
     ['deployment line', deployment(release)],
@@ -760,14 +777,14 @@ for (const release of ['0.1', '1.0', '1.10']) {
 // pre-release and build metadata are still a different identity.
 for (const [release, other] of [
   ['0.1', '0.2'],
-  ['1.0', '0.9'],
+  ['1.0.0', '0.9'],
   ['1.10', '1.9'],
   ['1.10', '1.1'],
   ['1.1', '1.10'],
   ['0.1', '26.10.1'],
   ['0.1', 'v0.1'],
   ['0.1', '0.1-rc1'],
-  ['1.0', '1.0+abc'],
+  ['1.0.0', '1.0.0+abc'],
 ] as const) {
   for (const [place, identity] of [
     ['shell', shell(other)],

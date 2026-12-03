@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,6 +27,15 @@ func currentCoreDescriptors() []model.EntityDescriptor {
 		}
 		if d.Kind == apiTokenDescriptor.Kind {
 			ds[i] = apiTokenDescriptorV29
+		}
+		if d.Kind == userDescriptor.Kind {
+			ds[i] = userDescriptorV31
+		}
+		if d.Kind == webauthnCredentialDescriptor.Kind {
+			ds[i] = webauthnCredentialDescriptorV32
+		}
+		if d.Kind == secretEntryDescriptor.Kind {
+			ds[i] = secretEntryDescriptorV34
 		}
 	}
 	return ds
@@ -164,16 +173,16 @@ var agentDescriptor = model.EntityDescriptor{
 		pdecl(indexedField("kind", model.KindText, false),
 			model.None("an agent classification label: core/model/entities.go:42")),
 		pdecl(field("external_id", model.KindText, true),
-			model.None("the agent's id in its source system, matched only against agent origins: core/model/entities.go:44, modules/access-map/bridge.go:88")),
+			model.None("the agent's id in its source system, matched only against agent origins: core/model/entities.go:44")),
 		pdecl(field("status", model.KindText, false), pdeclNoneLifecycle),
 		// identity_id names the row of the identity roster the agent runs as, never
 		// an account row; it records the binding.
 		pdecl(field("identity_id", model.KindUUID, true),
 			model.Ref(model.EncodeIdentity, model.ClassEvidence)),
 		pdecl(field("labels", model.KindJSON, true),
-			model.None("free-form tags, rendered and projected as display fields, never resolved: core/api/dto.go:59, cmd/olivares/protocollocalresource.go:98")),
+			model.None("free-form tags, rendered and projected as display fields, never resolved: core/api/dto.go:59, cmd/olivares/channelports.go:188")),
 		pdecl(field("metadata", model.KindJSON, true),
-			model.None("free-form, non-sensitive context, rendered and projected as display fields, never resolved: core/api/dto.go:59, cmd/olivares/protocollocalresource.go:102")),
+			model.None("free-form, non-sensitive context, rendered and projected as display fields, never resolved: core/api/dto.go:59, cmd/olivares/channelports.go:192")),
 		// workspace_id is the FASE X scoping dimension. Nullable and
 		// appended last so it is added additively to an already-migrated agents
 		// table by reconcileColumns; NULL resolves to the tenant's default
@@ -241,7 +250,7 @@ var sessionDescriptor = model.EntityDescriptor{
 		pdecl(indexedField("agent_id", model.KindUUID, true),
 			model.None("the agent row that owns the session: core/model/entities.go:73")),
 		pdecl(field("external_id", model.KindText, true),
-			model.None("the session's id in its source system, matched only against session origins: core/model/entities.go:75, modules/access-map/bridge.go:103")),
+			model.None("the session's id in its source system, matched only against session origins: core/model/entities.go:75")),
 		pdecl(field("state", model.KindText, false),
 			model.None("a session state from the closed running/completed/failed vocabulary: core/model/enums.go:79")),
 		pdecl(field("goal", model.KindText, true),
@@ -912,9 +921,9 @@ var accessEdgeDescriptor = model.EntityDescriptor{
 	Table: "access_edges",
 	Fields: []model.FieldSpec{
 		pdecl(field("origin_kind", model.KindText, false),
-			model.None("the acting node kind, agent, identity or session: core/model/accessedge.go:21, modules/access-map/bridge.go:83")),
+			model.None("the acting node kind, agent, identity or session: core/model/accessedge.go:21")),
 		pdecl(field("origin_id", model.KindUUID, false),
-			model.None("the agent, session or credential-identity row the bridge resolved, never an account: modules/access-map/bridge.go:93, modules/access-map/bridge.go:119, modules/access-map/bridge.go:127")),
+			model.None("the acting agent, session or credential-identity row its origin kind names, never an account: core/model/accessedge.go:21-24")),
 		pdecl(field("resource_id", model.KindUUID, false),
 			model.None("the accessed resource row: core/model/accessedge.go:25")),
 		pdecl(field("mode", model.KindText, false),

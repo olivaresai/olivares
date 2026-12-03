@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -44,7 +44,7 @@ type managedStopFixture struct {
 	workspace model.ID
 	profile   ProviderProfile
 	clock     *testClock
-	boundSeq  int
+	boundSeq  int //nolint:unused // used by modules/sessions/managed_stop_work_test.go (//go:build enterprise && unix)
 }
 
 // newManagedStopFixture composes the module against cfg and wires the managed
@@ -73,7 +73,7 @@ func newManagedStopFixture(t *testing.T, cfg store.Config) *managedStopFixture {
 func newManagedStopFixtureWith(t *testing.T, cfg store.Config, opts ...Option) *managedStopFixture {
 	t.Helper()
 	clk := &testClock{now: time.Now().UTC()}
-	m := New(append([]Option{WithClock(clk), WithManagedStopAdmissionTimeout(30 * time.Second), WithSessionWorkspaceRoot(t.TempDir())}, opts...)...)
+	m := New(append([]Option{WithClock(clk), WithManagedStopAdmissionTimeout(30 * time.Second), WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t)}, opts...)...)
 	ctx := context.Background()
 	st, err := engine.Open(ctx, cfg, m.RegisterSchema)
 	if err != nil {
@@ -102,6 +102,8 @@ func newManagedStopFixtureWith(t *testing.T, cfg store.Config, opts ...Option) *
 		authz: auth.NewAuthorizer(nil),
 	}
 	m.ManagedStopAuthority = NewManagedStopAuthority(f.authr, f.authz, st.Leader())
+	// The engine's authorizer answers the session owner rule's oversight question, as boot.go wires it.
+	m.WorkAuthorizer = f.authz
 	if err := st.View(ctx, tenant, func(sc store.Scope) error {
 		def, derr := sc.DefaultWorkspace(ctx)
 		f.workspace = def.ID
@@ -225,6 +227,21 @@ func (f *managedStopFixture) request(p auth.Principal, dto runDTO, launch model.
 			Link:           ManagedStopLink{CoreSessionID: "core-1", SessionSID: "sid-1", LinkGeneration: 1},
 		},
 	}
+}
+
+// requestAsLauncher is request for the person who launched the run. The fixture's runs are
+// launched in process with no person (codexLaunch, plainRun), and a managed stop asks the
+// session owner rule of the person: a run that has no launcher records p as its
+// launcher first, so these tests keep measuring the stop machinery. A test of the owner rule
+// records its launcher itself and calls request.
+func (f *managedStopFixture) requestAsLauncher(p auth.Principal, dto runDTO, launch model.ID, opID string) managedStopCall {
+	f.t.Helper()
+	_ = mutateRunForWorkTest(f.m, f.tenant, dto.RunRef, func(r model.Record) {
+		if r.String(colRunLauncherUserID) == "" {
+			r[colRunLauncherUserID] = p.UserID.String()
+		}
+	})
+	return f.request(p, dto, launch, opID)
 }
 
 // cockpitQuestion is the W2 STAND-IN for question 1 (G6): sessions:live:read with
@@ -363,6 +380,34 @@ func TestManagedStopReadinessFollowsTheRunDescriptor(t *testing.T) {
 	}
 }
 
+// TestManagedStopRefusesAnotherPersonsOwnedLogin: a run on a person's own login is stopped
+// by that person only. A colleague does not reach the session at all (concealed, the owner
+// rule); an administrator who reaches it under Business oversight is refused by the login
+// rule. Neither writes a journal row; the owner stops it.
+func TestManagedStopRefusesAnotherPersonsOwnedLogin(t *testing.T) {
+	for _, be := range managedStopBackends(t) {
+		t.Run(be.name, func(t *testing.T) {
+			f := newManagedStopFixture(t, be.config(t))
+			owner := f.operator("owner@w2.test", auth.RoleEditor, true, 2*time.Minute)
+			admin := f.operator("admin@w2.test", auth.RoleAdmin, true, 2*time.Minute)
+			colleague := f.operator("colleague@w2.test", auth.RoleEditor, true, 2*time.Minute)
+			dto, lr := f.launch("thread-owned")
+			stampLauncher(t, f.m, f.tenant, dto.RunRef, owner.UserID)
+			setProfileOwner(t, f.m, f.tenant, f.profile.Ref, owner.UserID.String())
+			f.m.rt.SteerOthers = steerOthersLicensed
+
+			res, err := f.call(f.request(colleague, dto, lr.launchID, "owned-colleague"))
+			f.refuseWithNoJournalRow(res, err, "owned-colleague", ManagedStopConcealed)
+			res, err = f.call(f.request(admin, dto, lr.launchID, "owned-administrator"))
+			f.refuseWithNoJournalRow(res, err, "owned-administrator", ManagedStopForbidden)
+			res, err = f.call(f.request(owner, dto, lr.launchID, "owned-owner"))
+			if err != nil || res.Outcome != ManagedStopStopped {
+				t.Fatalf("owner: outcome = %q (%s), %v; want stopped", res.Outcome, res.Detail, err)
+			}
+		})
+	}
+}
+
 // TestManagedStopLawfulPositive is the whole path: three questions, one claim, a
 // real process ended, and a recorded settlement.
 func TestManagedStopLawfulPositive(t *testing.T) {
@@ -371,7 +416,7 @@ func TestManagedStopLawfulPositive(t *testing.T) {
 			f := newManagedStopFixture(t, be.config(t))
 			op := f.operator("positive@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			dto, lr := f.launch("thread-positive")
-			req := f.request(op, dto, lr.launchID, "positive-1")
+			req := f.requestAsLauncher(op, dto, lr.launchID, "positive-1")
 
 			res, err := f.call(req)
 			if err != nil {
@@ -428,7 +473,7 @@ func TestManagedStopReplayDoesNotRedispatch(t *testing.T) {
 			f := newManagedStopFixture(t, be.config(t))
 			op := f.operator("replay@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			dto, lr := f.launch("thread-replay")
-			req := f.request(op, dto, lr.launchID, "replay-1")
+			req := f.requestAsLauncher(op, dto, lr.launchID, "replay-1")
 			if res, err := f.call(req); err != nil || res.Outcome != ManagedStopStopped {
 				t.Fatalf("first stop = %+v, %v", res, err)
 			}
@@ -465,7 +510,7 @@ func TestManagedStopReconcileNeverAdopts(t *testing.T) {
 			f := newManagedStopFixture(t, be.config(t))
 			op := f.operator("reconcile@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			dto, lr := f.launch("thread-reconcile")
-			req := f.request(op, dto, lr.launchID, "reconcile-1")
+			req := f.requestAsLauncher(op, dto, lr.launchID, "reconcile-1")
 
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
@@ -500,7 +545,7 @@ func TestManagedStopRefusals(t *testing.T) {
 
 			t.Run("launch_superseded", func(t *testing.T) {
 				dto, _ := f.launch("thread-superseded")
-				req := f.request(editor, dto, model.NewID(), "refuse-superseded")
+				req := f.requestAsLauncher(editor, dto, model.NewID(), "refuse-superseded")
 				res, err := f.call(req)
 				f.refuseWithNoJournalRow(res, err, "refuse-superseded", ManagedStopLaunchSuperseded)
 				if state := f.runState(dto.RunRef); state != stateRunning {
@@ -510,21 +555,21 @@ func TestManagedStopRefusals(t *testing.T) {
 
 			t.Run("concealed_foreign_workspace", func(t *testing.T) {
 				dto, lr := f.launch("thread-foreign")
-				req := f.request(editor, dto, lr.launchID, "refuse-foreign")
+				req := f.requestAsLauncher(editor, dto, lr.launchID, "refuse-foreign")
 				req.Question.Resource.WorkspaceID = model.NewID()
 				res, err := f.call(req)
 				f.refuseWithNoJournalRow(res, err, "refuse-foreign", ManagedStopConcealed)
 			})
 
 			t.Run("concealed_absent_run", func(t *testing.T) {
-				req := f.request(editor, runDTO{RunRef: "no-such-run"}, model.NewID(), "refuse-absent")
+				req := f.requestAsLauncher(editor, runDTO{RunRef: "no-such-run"}, model.NewID(), "refuse-absent")
 				res, err := f.call(req)
 				f.refuseWithNoJournalRow(res, err, "refuse-absent", ManagedStopConcealed)
 			})
 
 			t.Run("work_lease_unexpected", func(t *testing.T) {
 				dto, lr := f.launch("thread-unbound")
-				req := f.request(editor, dto, lr.launchID, "refuse-unexpected")
+				req := f.requestAsLauncher(editor, dto, lr.launchID, "refuse-unexpected")
 				req.Work = &ManagedStopWork{
 					WorkItemID: model.NewID(), LeaseFence: 1, OwnerEpoch: 1,
 					LeaseExpiresAt: "2026-09-14T00:00:00Z",
@@ -540,7 +585,7 @@ func TestManagedStopRefusals(t *testing.T) {
 					t.Fatalf("an un-elevated session carries AAL %d", flat.AAL)
 				}
 				dto, lr := f.launch("thread-stepup")
-				req := f.request(flat, dto, lr.launchID, "refuse-stepup")
+				req := f.requestAsLauncher(flat, dto, lr.launchID, "refuse-stepup")
 				res, err := f.call(req)
 				f.refuseWithNoJournalRow(res, err, "refuse-stepup", ManagedStopStepUpRequired)
 			})
@@ -548,14 +593,14 @@ func TestManagedStopRefusals(t *testing.T) {
 			t.Run("forbidden_viewer", func(t *testing.T) {
 				viewer := f.operator("viewer@w2.test", auth.RoleViewer, true, 2*time.Minute)
 				dto, lr := f.launch("thread-viewer")
-				req := f.request(viewer, dto, lr.launchID, "refuse-viewer")
+				req := f.requestAsLauncher(viewer, dto, lr.launchID, "refuse-viewer")
 				res, err := f.call(req)
 				f.refuseWithNoJournalRow(res, err, "refuse-viewer", ManagedStopForbidden)
 			})
 
 			t.Run("canceled_caller", func(t *testing.T) {
 				dto, lr := f.launch("thread-canceled")
-				req := f.request(editor, dto, lr.launchID, "refuse-canceled")
+				req := f.requestAsLauncher(editor, dto, lr.launchID, "refuse-canceled")
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()
 				res, err := f.m.StopManagedRun(ctx, f.tenant, req.Question, req.ManagedStopRequest)
@@ -567,7 +612,7 @@ func TestManagedStopRefusals(t *testing.T) {
 
 			t.Run("malformed_request", func(t *testing.T) {
 				dto, lr := f.launch("thread-malformed")
-				req := f.request(editor, dto, lr.launchID, "")
+				req := f.requestAsLauncher(editor, dto, lr.launchID, "")
 				res, err := f.m.StopManagedRun(context.Background(), f.tenant, req.Question, req.ManagedStopRequest)
 				if err == nil {
 					t.Fatal("a request with no operation id was accepted")
@@ -588,7 +633,7 @@ func TestManagedStopUnwiredRefusesBeforeAnyRead(t *testing.T) {
 	dto, lr := f.launch("thread-unwired")
 	f.m.ManagedStopAuthority = nil
 
-	res, err := f.call(f.request(op, dto, lr.launchID, "unwired-1"))
+	res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "unwired-1"))
 	if !errors.Is(err, ErrManagedStopUnwired) {
 		t.Fatalf("err = %v, want ErrManagedStopUnwired", err)
 	}
@@ -612,14 +657,14 @@ func TestManagedStopOperationRebind(t *testing.T) {
 			f := newManagedStopFixture(t, be.config(t))
 			op := f.operator("rebind@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			first, lr1 := f.launch("thread-rebind-1")
-			if res, err := f.call(f.request(op, first, lr1.launchID, "rebind-1")); err != nil ||
+			if res, err := f.call(f.requestAsLauncher(op, first, lr1.launchID, "rebind-1")); err != nil ||
 				res.Outcome != ManagedStopStopped {
 				t.Fatalf("first stop = %+v, %v", res, err)
 			}
 			before, _ := f.journal("rebind-1")
 
 			second, lr2 := f.launch("thread-rebind-2")
-			res, err := f.call(f.request(op, second, lr2.launchID, "rebind-1"))
+			res, err := f.call(f.requestAsLauncher(op, second, lr2.launchID, "rebind-1"))
 			if err != nil {
 				t.Fatalf("rebind: %v", err)
 			}
@@ -668,7 +713,7 @@ func TestManagedStopClaimLapseRetiresAndCommitsNothingElse(t *testing.T) {
 				t.Fatalf("expire the claim: %v", err)
 			}
 
-			res, err := f.call(f.request(op, dto, lr.launchID, "lapse-1"))
+			res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "lapse-1"))
 			if err != nil {
 				t.Fatalf("StopManagedRun: %v", err)
 			}
@@ -719,7 +764,7 @@ func TestManagedStopNotLocallySupervised(t *testing.T) {
 			delete(f.m.rt.live, liveKey(f.tenant, dto.RunRef))
 			f.m.rt.mu.Unlock()
 
-			res, err := f.call(f.request(op, dto, launch, "remote-1"))
+			res, err := f.call(f.requestAsLauncher(op, dto, launch, "remote-1"))
 			f.refuseWithNoJournalRow(res, err, "remote-1", ManagedStopNotLocallySupervised)
 			if state := f.runState(dto.RunRef); state != stateRunning {
 				t.Fatalf("run state = %q", state)

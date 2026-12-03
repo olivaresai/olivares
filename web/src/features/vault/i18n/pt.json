@@ -1,6 +1,8 @@
 {
   "title": "Cofre",
+  "shared": "Cofres partilhados",
   "subtitle": "As suas palavras-passe, notas e códigos de autenticação. Estão seladas neste servidor e só o utilizador as pode abrir.",
+  "peopleRead": "As pessoas leem-no: só o utilizador volta a ler estes itens, e nenhuma sessão os recebe.",
   "add": "Adicionar item",
   "search": "Procurar um item",
   "noMatch": "Nenhum item corresponde a «{{query}}»",
@@ -36,7 +38,10 @@
     "menu": "Ações para {{label}}",
     "copyPassword": "Copiar a palavra-passe de {{label}}",
     "copyNote": "Copiar a nota de {{label}}",
-    "copyCode": "Copiar o código de {{label}}"
+    "copyCode": "Copiar o código de {{label}}",
+    "usedBy": "Usado por",
+    "lastUsed": "Último uso",
+    "actions": "Ações"
   },
   "delete": {
     "title": "Eliminar {{label}}?",
@@ -64,6 +69,7 @@
     "nameHint": "Letras, dígitos, pontos, hífenes e carateres de sublinhado. O item é encontrado por este nome, também na CLI.",
     "nameTaken": "Já existe um item com este nome",
     "nameInvalid": "Use letras, dígitos, pontos, hífenes e carateres de sublinhado",
+    "nameInvalidFix": "Por exemplo: github-token.",
     "type": "Tipo",
     "username": "Nome de utilizador",
     "password": "Palavra-passe",
@@ -80,9 +86,16 @@
     "url": "Site",
     "totp": "Chave de autenticação",
     "totpHint": "Uma chave base32 ou a ligação otpauth:// por trás do código QR do serviço",
+    "shortField": "Menos de 8 caracteres: se uma ferramenta o mostrar, uma cópia de segurança não o consegue ocultar.",
     "note": "Nota",
     "description": "Descrição",
     "descriptionHint": "Apresentada na lista. Não é secreta.",
     "save": "Guardar"
+  },
+  "usedBy": {
+    "you": "Você",
+    "person": "Outra pessoa",
+    "engine": "Uma sessão",
+    "unknown": "Nenhum uso registrado"
   }
 }

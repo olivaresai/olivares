@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -34,6 +34,33 @@ type fakeSessions struct {
 	err       error
 	asked     int
 	tenant    model.TenantID
+	launcher  model.ID // the run's launcher; zero for a run no person launched
+	oversees  bool     // the sessions module's Business oversight (Dependencies.SteerOthers)
+}
+
+// ReachesRun is the sessions module's owner rule, through the same confined lookup: the
+// launcher reaches the run; another person only when admitted for sessions:run:admin and the
+// run is no person's or Business oversight is on (sessions.Module.ReachesRun).
+func (s *fakeSessions) ReachesRun(ctx context.Context, tenant model.TenantID, workspace model.ID, run string, person model.ID, admitsRunAdmin func(context.Context) (bool, error)) (model.ID, error) {
+	s.asked++
+	s.tenant = tenant
+	if s.err != nil {
+		return "", s.err
+	}
+	if workspace != s.workspace || run != s.run || person.IsZero() {
+		return "", store.ErrNotFound
+	}
+	if s.launcher == person {
+		return s.launcher, nil
+	}
+	admin, err := admitsRunAdmin(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !admin || (!s.launcher.IsZero() && !s.oversees) {
+		return "", store.ErrNotFound
+	}
+	return s.launcher, nil
 }
 
 func (s *fakeSessions) ReadRunWorkspacePath(_ context.Context, tenant model.TenantID, workspace model.ID, run string) (string, error) {
@@ -180,8 +207,9 @@ func TestPushRouteAcceptsASessionRunAndNeverAPath(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"applied"`) {
 		t.Fatalf("push with a session run: %d %s", rec.Code, rec.Body.String())
 	}
-	if raw := rec.Body.String(); strings.Contains(raw, "/srv/work") || strings.Contains(raw, runOne) {
-		t.Fatalf("the receipt carries the session folder or run: %s", raw)
+	// The receipt names the session by the run the caller sent, never by its folder.
+	if raw := rec.Body.String(); strings.Contains(raw, "/srv/work") || !strings.Contains(raw, `"session_run":"`+runOne+`"`) {
+		t.Fatalf("the receipt carries the session folder, or does not name its run: %s", raw)
 	}
 	body["operation_id"], body["session_run"] = "op-path", "/srv/work/run-1"
 	if rec := call(push, h.user(), http.MethodPost, h.target.ID.String(), body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_request") {

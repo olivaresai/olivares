@@ -1,13 +1,37 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { History, RefreshCw, Shield, TriangleAlert, X } from 'lucide-react'
+import {
+  Check,
+  CircleAlert,
+  Copy,
+  History,
+  Inbox,
+  Lock,
+  RefreshCw,
+  X,
+} from 'lucide-react'
 import type { HTMLAttributes, ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { CodeLine } from './code-line'
 import { DisabledReason, type DisabledReasonProps } from './disabled-reason'
+import {
+  STATE_ACTIONS,
+  STATE_ICON,
+  STATE_PAGE,
+  STATE_PANEL,
+  STATE_SENTENCE,
+  STATE_TITLE,
+  StateTile,
+  type StateSize,
+} from './state-primitives'
+import type { EmptyStateProps } from './empty-state'
+import { CopyStatus } from './copy-button'
+import { copyText, useBriefFlag, useCopy } from './use-copy'
+import { Notice } from './notice'
 import { Skeleton } from './skeleton'
 import { RunningRing } from './status-glyph'
 
@@ -37,16 +61,15 @@ type Base = Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'children'>
 
 export type StateBlockProps = Base &
   (
-    | { state: 'loading'; label?: string; rows?: number }
     | {
-        state: 'empty'
-        title: ReactNode
-        description: NonNullable<ReactNode>
-        /** The one next action, usually the screen's primary button. */
-        action: ReactNode
-        /** The same action as a terminal command; absent only for a recorded parity gap. */
-        command?: string
+        state: 'loading'
+        label?: string
+        rows?: number
+        /** A route's chunk wait (ViewLoading): nothing is drawn or announced until the delay,
+         * then the rows at once, so a chunk that arrives sooner leaves no trace. */
+        defer?: boolean
       }
+    | ({ state: 'empty'; command?: string } & EmptyStateProps)
     | {
         state: 'filtered'
         title: ReactNode
@@ -55,20 +78,10 @@ export type StateBlockProps = Base &
         /** How many rows the filters hide. */
         hiddenCount: number
         onClear: () => void
+        /** `panel` inside a side panel, a sheet, a card or a table body. */
+        size?: StateSize
       }
-    | {
-        state: 'error'
-        title?: ReactNode
-        description?: ReactNode
-        /** The operation that failed: "GET /v1/sessions · timeout after 10 s". */
-        request?: string
-        /** The response's request id, the same one the engine logs. */
-        requestId?: string
-        /** When it failed, as the operator reads times. */
-        time?: string
-        onRetry: () => void
-        onOpenDiagnostics?: () => void
-      }
+    | ({ state: 'error' } & StateErrorProps)
     | {
         state: 'stale'
         lastGood: string
@@ -86,6 +99,8 @@ export type StateBlockProps = Base &
       }
     | {
         state: 'no-access'
+        size?: StateSize
+        icon?: ReactNode
         /** Names the kind of object at most ("You cannot open this workspace"), never the object. */
         title?: ReactNode
         description?: ReactNode
@@ -106,143 +121,108 @@ export type StateBlockProps = Base &
       }
   )
 
-type Tone = 'bad' | 'warn' | 'info'
+const STACKED = 'flex flex-col gap-2.5 p-4'
+const SKELETON_WIDTHS = ['w-55', 'w-45', 'w-65', 'w-35']
 
-const BANNER_TONE: Record<Tone, string> = {
-  bad: 'border-bad bg-bad-soft',
-  warn: 'border-warn bg-warn-soft',
-  info: 'border-info bg-info-soft',
+function Title({ size, children }: { size?: StateSize; children: ReactNode }) {
+  return (
+    <p className={cn(STATE_TITLE, size === 'panel' && STATE_PANEL.title)}>
+      {children}
+    </p>
+  )
 }
 
-const ICON_TONE: Record<Tone, string> = {
-  bad: 'text-bad',
-  warn: 'text-text',
-  info: 'text-info',
+function Sentence({ children }: { children: ReactNode }) {
+  return <p className={STATE_SENTENCE}>{children}</p>
 }
 
-/** The banner of the error, stale and outcome-not-known states (and of ErrorState). */
-export function StateBanner({
-  tone,
-  icon,
+/** A fast load never flashes a skeleton: its rows show after this long. */
+const SKELETON_DELAY_MS = 300
+
+/** Loading: the words for a screen reader at once, so a slow read is heard as one; the box at
+ * its final height from the start, its rows hidden until the delay, so nothing shifts when the
+ * rows or the data arrive. A deferred block (a route's code-split chunk, which replaces the
+ * whole view when it lands) holds even the words and the box until the delay: before it there
+ * is only an empty `aria-busy` element, the shell's own rule for its splash. */
+function LoadingBlock({
+  state,
+  label,
+  rows = 4,
+  defer = false,
   className,
-  children,
-  ...props
-}: HTMLAttributes<HTMLDivElement> & { tone: Tone; icon: ReactNode }) {
+  ...rest
+}: Extract<StateBlockProps, { state: 'loading' }>) {
+  const { t } = useTranslation('common')
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), SKELETON_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  if (defer && !shown) {
+    return (
+      <div
+        aria-busy="true"
+        data-slot="state-block-deferred"
+        data-state={state}
+        className={className}
+        {...rest}
+      />
+    )
+  }
+  const words = label ?? t('ui.state.loading')
   return (
     <div
-      data-slot="state-banner"
-      data-tone={tone}
-      className={cn(
-        'flex items-start gap-2.5 rounded-card border px-3 py-2.5 text-start text-caption text-text',
-        BANNER_TONE[tone],
-        className,
-      )}
-      {...props}
+      role="status"
+      // The status is named, as the spinner it replaces was: a region without a name is
+      // a bare «status» to a screen reader and to a query by role.
+      aria-label={words}
+      aria-busy="true"
+      data-slot="state-block"
+      data-state={state}
+      className={cn(STACKED, className)}
+      {...rest}
     >
-      <span
-        aria-hidden="true"
-        className={cn('mt-0.5 flex shrink-0 [&_svg]:size-3.5', ICON_TONE[tone])}
+      {/* The rows say it; the words are for a screen reader. */}
+      <p className="sr-only">{words}</p>
+      <div
+        data-slot="state-block-rows"
+        className={cn(
+          'overflow-hidden rounded-card bg-surface shadow-card',
+          !shown && 'invisible',
+        )}
       >
-        {icon}
-      </span>
-      <div className="min-w-0">{children}</div>
+        {Array.from({ length: rows }, (_, i) => (
+          <div
+            key={i}
+            data-slot="state-block-skeleton"
+            aria-hidden="true"
+            className="flex h-11 items-center gap-3.5 border-t border-line px-4 first:border-t-0"
+          >
+            <Skeleton className="size-6 shrink-0 rounded-[7px]" />
+            <Skeleton
+              className={cn(
+                'h-2.5 max-w-[60%] rounded-full',
+                SKELETON_WIDTHS[i % SKELETON_WIDTHS.length],
+              )}
+            />
+            <Skeleton className="ms-auto h-2.5 w-16 shrink-0 rounded-full" />
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
 
-const CENTERED =
-  'flex flex-col items-center justify-center gap-2.5 px-4 py-10 text-center'
-const STACKED = 'flex flex-col gap-2.5 p-4'
-const SKELETON_WIDTHS = ['w-full', 'w-4/5', 'w-[65%]', 'w-[72%]']
-
-/** The empty-list mark: four ledger lines, one of them orange. */
-function Ledger() {
-  return (
-    <span aria-hidden="true" className="mb-1 flex w-16 flex-col gap-[5px]">
-      <span className="h-1.5 rounded-[3px] bg-line-strong" />
-      <span className="h-1.5 w-4/5 rounded-[3px] bg-accent" />
-      <span className="h-1.5 w-[90%] rounded-[3px] bg-line-strong" />
-      <span className="h-1.5 w-3/5 rounded-[3px] bg-line-strong" />
-    </span>
-  )
-}
-
-function Title({ children }: { children: ReactNode }) {
-  return <p className="m-0 text-heading text-text">{children}</p>
-}
-
-function Sentence({ children }: { children: ReactNode }) {
-  return (
-    <p className="m-0 max-w-[18rem] text-caption text-text-2">{children}</p>
-  )
-}
-
 export function StateBlock(props: StateBlockProps) {
-  const { t } = useTranslation('common')
+  const { t } = useTranslation(['common', 'errors'])
   const slot = { 'data-slot': 'state-block', 'data-state': props.state }
 
   switch (props.state) {
-    case 'loading': {
-      const { state: _s, label, rows = 4, className, ...rest } = props
-      return (
-        <div
-          role="status"
-          aria-busy="true"
-          {...slot}
-          className={cn(STACKED, className)}
-          {...rest}
-        >
-          <p className="m-0 text-caption text-text-2">
-            {label ?? t('ui.state.loading')}
-          </p>
-          {Array.from({ length: rows }, (_, i) => (
-            <div
-              key={i}
-              data-slot="state-block-skeleton"
-              aria-hidden="true"
-              className="grid grid-cols-[14px_minmax(0,1fr)_50px] items-center gap-2.5"
-            >
-              <Skeleton className="size-3.5 rounded-full" />
-              <Skeleton
-                className={cn(
-                  'h-3',
-                  SKELETON_WIDTHS[i % SKELETON_WIDTHS.length],
-                )}
-              />
-              <Skeleton className="h-3" />
-            </div>
-          ))}
-        </div>
-      )
-    }
+    case 'loading':
+      return <LoadingBlock {...props} />
 
-    case 'empty': {
-      const {
-        state: _s,
-        title,
-        description,
-        action,
-        command,
-        className,
-        ...rest
-      } = props
-      return (
-        <div
-          role="status"
-          {...slot}
-          className={cn(CENTERED, className)}
-          {...rest}
-        >
-          <Ledger />
-          <Title>{title}</Title>
-          <Sentence>{description}</Sentence>
-          {command ? <CodeLine inline command={command} /> : null}
-          <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-            {action}
-          </div>
-        </div>
-      )
-    }
+    case 'empty':
+      return <EmptyBlock {...props} />
 
     case 'filtered': {
       const {
@@ -251,87 +231,39 @@ export function StateBlock(props: StateBlockProps) {
         filters,
         hiddenCount,
         onClear,
+        size,
         className,
         ...rest
       } = props
       return (
         <div
-          role="status"
           {...slot}
-          className={cn(CENTERED, className)}
+          className={cn(
+            STATE_PAGE,
+            size === 'panel' && STATE_PANEL.page,
+            className,
+          )}
           {...rest}
         >
-          <Title>{title}</Title>
+          <Title size={size}>{title}</Title>
           <Sentence>
             <span className="block">{filters}</span>
             <span className="block">
               {t('ui.state.filtered.hidden', { count: hiddenCount })}
             </span>
           </Sentence>
-          <Button size="sm" onClick={onClear} className="mt-1">
-            <X aria-hidden="true" />
-            {t('ui.state.filtered.clear')}
-          </Button>
-        </div>
-      )
-    }
-
-    case 'error': {
-      const {
-        state: _s,
-        title,
-        description,
-        request,
-        requestId,
-        time,
-        onRetry,
-        onOpenDiagnostics,
-        className,
-        ...rest
-      } = props
-      const idLine = requestId
-        ? time
-          ? t('ui.state.error.request', { id: requestId, time })
-          : t('ui.state.error.requestId', { id: requestId })
-        : null
-      return (
-        <div
-          role="alert"
-          {...slot}
-          className={cn(STACKED, className)}
-          {...rest}
-        >
-          <StateBanner tone="bad" icon={<TriangleAlert />}>
-            <strong className="font-semibold">
-              {title ?? t('ui.state.error.title')}
-            </strong>{' '}
-            {description ?? t('ui.state.error.description')}
-          </StateBanner>
-          {request || idLine ? (
-            <div
-              data-slot="state-block-request"
-              className="rounded-card border border-line bg-frame px-3.5 py-2.5 font-mono text-mono-s [overflow-wrap:anywhere] text-text"
-            >
-              {request ? <span className="block">{request}</span> : null}
-              {idLine ? (
-                <span className="block text-text-3 select-all">{idLine}</span>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={onRetry}>
-              <RefreshCw aria-hidden="true" />
-              {t('ui.state.error.retry')}
+          <div className={STATE_ACTIONS}>
+            <Button onClick={onClear} offlineOk>
+              <X aria-hidden="true" />
+              {t('ui.state.filtered.clear')}
             </Button>
-            {onOpenDiagnostics ? (
-              <Button size="sm" variant="ghost" onClick={onOpenDiagnostics}>
-                {t('ui.state.error.diagnostics')}
-              </Button>
-            ) : null}
           </div>
         </div>
       )
     }
+
+    case 'error':
+      return <ErrorBlock {...props} />
 
     case 'stale': {
       const {
@@ -345,7 +277,7 @@ export function StateBlock(props: StateBlockProps) {
       } = props
       return (
         <div {...slot} className={cn(STACKED, 'gap-3', className)} {...rest}>
-          <StateBanner tone="warn" icon={<History />} role="status">
+          <Notice tone="warn" icon={<History />} role="status">
             <Trans
               t={t}
               i18nKey="ui.state.stale.message"
@@ -356,10 +288,11 @@ export function StateBlock(props: StateBlockProps) {
               variant="link"
               onClick={onRetry}
               className="h-auto text-caption"
+              offlineOk
             >
               {t('ui.state.stale.retry')}
             </Button>
-          </StateBanner>
+          </Notice>
           <div
             data-slot="state-block-stale-rows"
             className="border-s-2 border-dashed border-warn ps-2.5"
@@ -392,6 +325,8 @@ export function StateBlock(props: StateBlockProps) {
     case 'no-access': {
       const {
         state: _s,
+        size,
+        icon,
         title,
         description,
         action,
@@ -402,19 +337,29 @@ export function StateBlock(props: StateBlockProps) {
         <div
           role="status"
           {...slot}
-          className={cn(CENTERED, className)}
+          className={cn(
+            STATE_PAGE,
+            size === 'panel' && STATE_PANEL.page,
+            className,
+          )}
           {...rest}
         >
-          <Shield
+          <span
             data-slot="state-icon"
             aria-hidden="true"
-            className="size-5 text-text-3"
-          />
-          <Title>{title ?? t('ui.state.noAccess.title')}</Title>
+            className={cn(
+              STATE_ICON,
+              'text-text-3',
+              size === 'panel' && STATE_PANEL.icon,
+            )}
+          >
+            {icon ?? <Lock />}
+          </span>
+          <Title size={size}>{title ?? t('errors:forbidden.title')}</Title>
           <Sentence>
-            {description ?? t('ui.state.noAccess.description')}
+            {description ?? t('errors:forbidden.description')}
           </Sentence>
-          {action ? <div className="mt-1">{action}</div> : null}
+          {action ? <div className={STATE_ACTIONS}>{action}</div> : null}
         </div>
       )
     }
@@ -434,12 +379,12 @@ export function StateBlock(props: StateBlockProps) {
       } = props
       return (
         <div {...slot} className={cn(STACKED, className)} {...rest}>
-          <StateBanner tone="info" icon={<RunningRing />} role="status">
+          <Notice icon={<RunningRing />} role="status">
             <strong className="font-semibold">
               {title ?? t('ui.state.unknown.title')}
             </strong>{' '}
             {description ?? t('ui.state.unknown.description')}
-          </StateBanner>
+          </Notice>
           <p className="m-0 font-mono text-mono-s text-text-3">
             {t('ui.state.unknown.checking', { id: requestId, elapsed })}
           </p>
@@ -455,4 +400,251 @@ export function StateBlock(props: StateBlockProps) {
       )
     }
   }
+}
+
+function EmptyBlock({
+  icon,
+  title,
+  description,
+  action,
+  secondaryAction,
+  quiet,
+  size,
+  heading,
+  className,
+  state: _state,
+  command,
+  ...props
+}: Extract<StateBlockProps, { state: 'empty' }>) {
+  // A state that names the region it fills is that region's heading; elsewhere a paragraph.
+  const EmptyTitle = heading ? (`h${heading}` as const) : 'p'
+  if (quiet) {
+    return (
+      <div
+        data-slot="state-block"
+        data-state="empty"
+        data-quiet="true"
+        className={cn(
+          // ONE LINE, left where the rows would have started, at the weight of a
+          // caption: the reader's eye passes over it instead of stopping at a panel.
+          'flex items-baseline gap-2 px-3 py-4 text-body',
+          className,
+        )}
+        {...props}
+      >
+        <span className="text-text">{title}</span>
+        <span className="min-w-0 text-caption text-text-2">{description}</span>
+      </div>
+    )
+  }
+  return (
+    <div
+      data-slot="state-block"
+      data-state="empty"
+      // Plain content, no live role: a region that is already filled when it mounts is not
+      // announced by many screen readers, and the spinner this replaces (StateBlock's loading)
+      // is the live region while the list loads (4.1.3). The genuine-error sibling ErrorState
+      // uses role="alert".
+      className={cn(
+        STATE_PAGE,
+        size === 'panel' && STATE_PANEL.page,
+        className,
+      )}
+      {...props}
+    >
+      <StateTile icon={icon ?? <Inbox />} size={size} />
+      <EmptyTitle
+        className={cn(STATE_TITLE, size === 'panel' && STATE_PANEL.title)}
+      >
+        {title}
+      </EmptyTitle>
+      <p className={STATE_SENTENCE}>{description}</p>
+      {command ? <CodeLine inline command={command} /> : null}
+      {action || secondaryAction ? (
+        // The state page's one action is a pill (the button has no pill size yet).
+        <div className={cn(STATE_ACTIONS, '*:rounded-full')}>
+          {action}
+          {secondaryAction}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export interface StateErrorProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'title'
+> {
+  /** Override the default lucide CircleAlert. Rendered in the failure color. */
+  request?: string
+  time?: string
+  onOpenDiagnostics?: () => void
+  icon?: ReactNode
+  title?: ReactNode
+  description?: ReactNode
+  /** Use a page-heading title for a full-view failure, not a panel error. */
+  heading?: boolean
+  /** `panel` inside a side panel, a sheet, a card or a table body. */
+  size?: StateSize
+  /** When provided, renders a "Retry" button wired to this callback. */
+  onRetry?: () => void
+  /** When provided, renders a "Go to Overview" button that calls this callback. */
+  goToNow?: () => void
+  /** A short correlation id the operator can copy for support. Never the raw error. */
+  errorId?: string
+  /** Correlates the failed read with the engine log. */
+  requestId?: string
+  /** The cause as text (`errorDetail`). Copied by «Copy detail», never printed unless the
+   * clipboard refuses it; no act without it. */
+  detail?: string
+}
+
+function ErrorBlock({
+  state: _state,
+  request,
+  time,
+  onOpenDiagnostics,
+  icon,
+  title,
+  description,
+  heading = false,
+  size,
+  onRetry: retry,
+  goToNow,
+  errorId,
+  requestId,
+  detail,
+  className,
+  ...props
+}: Extract<StateBlockProps, { state: 'error' }>) {
+  const { t } = useTranslation(['errors', 'common'])
+  const [copied, markCopied] = useBriefFlag(2_000)
+  const detailCopy = useCopy()
+
+  const copyErrorId = async () => {
+    // If the clipboard API is unavailable, the operator can still select the id.
+    if (!errorId || !(await copyText(errorId))) return
+    markCopied()
+  }
+
+  const Title = heading ? 'h1' : 'p'
+  const panel = size === 'panel'
+  // The cause, as one muted line: the status, the code and the engine's words. The request
+  // id the detail ends with has its own line.
+  const causeLine = detail?.split('\n')[0] ?? ''
+  return (
+    <div
+      role="alert"
+      data-slot="state-block"
+      data-state="error"
+      className={cn(STATE_PAGE, panel && STATE_PANEL.page, className)}
+      {...props}
+    >
+      <StateTile tone="bad" size={size} icon={icon ?? <CircleAlert />} />
+      <Title className={cn(STATE_TITLE, panel && STATE_PANEL.title)}>
+        {title ?? t('errors:serverError.title')}
+      </Title>
+      <p className={STATE_SENTENCE}>
+        {description ?? t('errors:serverError.description')}
+      </p>
+      {retry || goToNow || onOpenDiagnostics ? (
+        <div className={STATE_ACTIONS}>
+          {retry ? (
+            <Button variant="secondary" onClick={retry} offlineOk>
+              <RefreshCw aria-hidden="true" />
+              {t('common:actions.retry')}
+            </Button>
+          ) : null}
+          {onOpenDiagnostics ? (
+            <Button variant="ghost" onClick={onOpenDiagnostics} offlineOk>
+              {t('common:ui.state.error.diagnostics')}
+            </Button>
+          ) : null}
+          {goToNow ? (
+            <Button variant="ghost" onClick={goToNow} offlineOk>
+              {t('errors:boundary.goToNow')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {request || time ? (
+        <p
+          data-slot="state-block-request"
+          className="mt-2 max-w-[42ch] font-mono text-mono-s [overflow-wrap:anywhere] text-text-3"
+        >
+          {request}
+          {time ? <span className="block">{time}</span> : null}
+        </p>
+      ) : null}
+      {requestId || errorId || detail ? (
+        <div
+          data-slot="state-cause"
+          className="mt-2 flex flex-col items-center gap-1 text-caption text-text-3"
+        >
+          {detail ? (
+            <p
+              data-slot="state-cause-line"
+              className="m-0 max-w-[42ch] [overflow-wrap:anywhere] text-text-3"
+            >
+              {causeLine}
+            </p>
+          ) : null}
+          {detail ? (
+            <p className="m-0">
+              <Button
+                variant="link"
+                className="h-auto text-caption"
+                onClick={() => void detailCopy.copy(detail)}
+                offlineOk
+              >
+                {t('common:ui.copy.detail')}
+              </Button>{' '}
+              <CopyStatus
+                state={detailCopy.state}
+                copied={t('common:ui.copy.copied')}
+                failed={t('common:ui.copy.failed')}
+                showFailure
+              />
+            </p>
+          ) : null}
+          {detail && detailCopy.state === 'failed' && detail !== causeLine ? (
+            <p className="m-0 max-w-[42ch] font-mono text-mono-s [overflow-wrap:anywhere] whitespace-pre-line text-text-2 select-all">
+              {detail}
+            </p>
+          ) : null}
+          {requestId ? (
+            <p className="m-0">
+              {t('errors:requestId')}:{' '}
+              <span className="font-mono text-mono-s text-text-2 select-all">
+                {requestId}
+              </span>
+            </p>
+          ) : null}
+          {errorId ? (
+            <div className="flex items-center gap-2">
+              <span>
+                {t('errors:boundary.errorId')}:{' '}
+                <span className="font-mono text-mono-s text-text-2 select-all">
+                  {errorId}
+                </span>
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('errors:boundary.copyErrorId')}
+                onClick={() => void copyErrorId()}
+                offlineOk
+              >
+                {copied ? (
+                  <Check aria-hidden="true" />
+                ) : (
+                  <Copy aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
 }

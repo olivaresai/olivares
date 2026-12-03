@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -217,7 +217,7 @@ func TestAccessEvidencePostgresRollbackLeavesNothing(t *testing.T) {
 // The trigger and the ACL are different controls and neither substitutes for the
 // other: a BEFORE UPDATE OR DELETE row trigger cannot observe TRUNCATE, so for a
 // statement that empties an evidence relation in one shot the revoked privilege
-// is the only defence the schema has.
+// is the only defense the schema has.
 func TestAccessEvidencePostgresRefusesMutationAndTruncate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -442,7 +442,7 @@ func TestAccessEvidencePostgresConcurrentSameKeyIngest(t *testing.T) {
 // server publishes, so the test can wait for the fact itself.
 func waitForBlockedBackend(t *testing.T, ctx context.Context, observer *sql.DB, database string) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		var waiting int
 		if err := observer.QueryRowContext(ctx,
@@ -564,7 +564,7 @@ func isAccessEvidenceKind(kind model.Kind) bool {
 }
 
 // TestAccessEvidencePostgresGuardRefusesADroppedAndRecreatedRelation records a
-// MEASURED behaviour of the append-only guard control plane, and it is a control
+// MEASURED behavior of the append-only guard control plane, and it is a control
 // worth keeping rather than a limitation to work around.
 //
 // Once a database has carried the guard on an evidence relation, that fact is in

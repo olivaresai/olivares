@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel, screen, userEvent, within } from '@/test/intel'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useModulesStore } from '@/stores/modules'
 import { gitpublishApi } from './api'
@@ -471,5 +471,26 @@ describe('shipping a session', () => {
     expect(
       screen.queryByRole('link', { name: 'Pull request #9' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('drops only Publish where the Git panel pushes, and keeps the pull request links', async () => {
+    vi.spyOn(gitpublishApi, 'intents').mockResolvedValue({
+      items: [
+        applied({
+          id: 'in-2',
+          effect: 'pull_request',
+          requested: { head_ref: BRANCH, base: 'main', commit: SHA },
+          observed: { present: true, number: 7, merged: false, url: PR_URL },
+        }),
+      ],
+    })
+    renderIntel(<SessionPublish run={run} gitPanel />)
+    expect(
+      await screen.findByRole('button', { name: 'Ship' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull()
+    expect(
+      await screen.findByRole('link', { name: 'Pull request #7' }),
+    ).toHaveAttribute('href', PR_URL)
   })
 })

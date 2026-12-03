@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Hermetic DIST-24-12 battery: local HTTP/TLS fixtures plus a real source mutant, wiring mutants
@@ -94,7 +94,7 @@ view() (
 			if [[ "$skip" -eq 0 ]]; then ln -s "$entry" "$dest/$rel/$name"; fi
 		done
 	}
-	link_except . .github deploy
+	link_except . .github deploy Dockerfile.release
 	link_except .github workflows actions
 	link_except .github/workflows compose-ready.yml mainline-ci.yml
 	link_except .github/actions olivares-tool-cache
@@ -110,6 +110,7 @@ view() (
 	cp "$root/$postgres" "$dest/$postgres"
 	cp "$root/$standby" "$dest/$standby"
 	cp "$root/$compose_readme" "$dest/$compose_readme"
+	cp "$root/Dockerfile.release" "$dest/Dockerfile.release"
 	# The session profiles are copies too: a mutant must not write through a link.
 	cp -R "$root/deploy/seccomp" "$root/deploy/apparmor" "$dest/deploy/"
 )
@@ -251,6 +252,21 @@ wiring 17t sizing-rule-dropped-from-readme 1 'must keep its sizing rule' "$compo
 	sed -e 's/^## Size it for many sessions$/## Sizing/'
 wiring 17u sizing-override-dropped-from-readme 1 'must keep its sizing rule' "$compose_readme" \
 	sed -e 's/^          pids: /          # pids: /'
+# The installation's trust volume, beside the data volume: mounted where the engine reads it, and declared.
+anchor "$compose" 1 '^      - olivares-trust:/etc/olivares/trust$'
+anchor "$compose" 1 '^  olivares-trust:$'
+anchor "$compose" 1 '^      - olivares-data:/var/lib/olivares$'
+wiring 17v trust-mount-dropped 1 'must mount the declared olivares-trust volume at /etc/olivares/trust' "$compose" \
+	sed -e '/^      - olivares-trust:\/etc\/olivares\/trust$/d'
+wiring 17w trust-volume-undeclared 1 'must mount the declared olivares-trust volume at /etc/olivares/trust' "$compose" \
+	sed -e '/^  olivares-trust:$/d'
+wiring 17x trust-mount-elsewhere 1 'must mount the declared olivares-trust volume at /etc/olivares/trust' "$compose" \
+	sed -e 's#^      - olivares-trust:/etc/olivares/trust$#      - olivares-trust:/etc/olivares#'
+wiring 17y data-mount-dropped-for-trust 1 'must mount the declared olivares-trust volume at /etc/olivares/trust' "$compose" \
+	sed -e '/^      - olivares-data:\/var\/lib\/olivares$/d'
+anchor Dockerfile.release 1 '^COPY --chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /backups/$'
+wiring 17z trust-volume-seeded-for-the-service 1 "Dockerfile.release must not make the trust volume's target /etc/olivares/trust the service's" Dockerfile.release \
+	sed -e '/^COPY --chown=65532:65532 --chmod=0700 packaging\/container\/data-dir\/ \/backups\/$/a COPY --chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /etc/olivares/trust/'
 wiring 18 effective-config-not-before-up 1 \
 	"'name: reference SQLite Compose reaches healthy' does not refuse unsupported Compose or a published port before up" \
 	"$workflow" sed -e '/check-compose-ready\.sh effective-config "\$config" "\$READY_POSITIVE_PROJECT"/d'
@@ -277,13 +293,14 @@ wiring 27 cache-dynamic-version 1 'must be a literal semantic version' "$cache_a
 
 # Release qualification must follow the same bare MAJOR.MINOR tags as release.yml.
 anchor "$workflow" 1 '^    tags: '
-for trigger in '["2*", "3*"]' '["v[0-9]*.[0-9]*"]' '["[0-9]*.[0-9]*.[0-9]*"]' '[]'; do
-	wiring 28 "release-trigger-$trigger" 1 'must qualify bare MAJOR.MINOR release tags' "$workflow" \
+for trigger in '["2*", "3*"]' '["v[0-9]*.[0-9]*"]' '["[0-9]*.[0-9]*"]' '["[0-9]*.[0-9]*.[0-9]*"]' '[]'; do
+	wiring 28 "release-trigger-$trigger" 1 'must qualify bare MAJOR.MINOR.PATCH release tags' "$workflow" \
 		awk -v tags="$trigger" '/^    tags:/ { print "    tags: " tags; next } { print }'
 done
 
-# The session profiles allow exactly the mount namespace and the two mount flags the session helper
-# uses. Each mutant restores one way that allowance was too wide, too narrow or absent.
+# The session profiles allow exactly the mount namespace, the two mount flags the session helper
+# uses and a new filesystem mounted nosuid. Each mutant restores one way that allowance was too
+# wide, too narrow or absent.
 seccomp=deploy/seccomp/olivares-sessions.json
 apparmor=deploy/apparmor/olivares-sessions.conf
 seccomp_edit() {
@@ -294,25 +311,39 @@ rules = d["syscalls"]
 json.dump(d, sys.stdout, indent="\t")'
 }
 wiring 29a seccomp-clone-mask-reverted 1 'clone namespace masks' "$seccomp" \
-	sed -e 's/771751936/771883008/g'
+	sed -e 's/100663296/771751936/g'
 wiring 29b seccomp-clone-rule-dropped 1 'clone namespace masks' "$seccomp" \
 	seccomp_edit 'rules.remove(next(r for r in rules if r["names"] == ["clone"] and r.get("args")))'
 wiring 29c seccomp-mount-unconditional 1 'a mount rule must test only the mount flags' "$seccomp" \
 	seccomp_edit 'for r in rules:
     if r["names"] == ["mount"]:
         r.pop("args", None)'
-wiring 29d seccomp-mount-any-flags 1 'want exactly the MS_BIND and MS_PRIVATE rules' "$seccomp" \
+wiring 29d seccomp-mount-any-flags 1 "the profile refuses the session helper's mount" "$seccomp" \
 	seccomp_edit 'for r in rules:
     if r["names"] == ["mount"]:
         r["args"][0]["value"] = r["args"][0]["valueTwo"] = 0x1000 | 0x40000'
-wiring 29e seccomp-mount-magic-bit-allowed 1 'want exactly the MS_BIND and MS_PRIVATE rules' "$seccomp" \
+wiring 29e seccomp-mount-magic-bit-allowed 1 'which SECURITY.md says stays denied' "$seccomp" \
 	seccomp_edit 'for r in rules:
     if r["names"] == ["mount"]:
-        r["args"] = [a for a in r["args"] if a["value"] != 0x80000000]'
-wiring 29f seccomp-mount-remount-allowed 1 'want exactly the MS_BIND and MS_PRIVATE rules' "$seccomp" \
+        r["args"][0]["value"] &= ~0x80000000'
+wiring 29f seccomp-mount-remount-allowed 1 'which SECURITY.md says stays denied' "$seccomp" \
 	seccomp_edit 'for r in rules:
     if r["names"] == ["mount"]:
-        r["args"] = [a for a in r["args"] if a["value"] != 0x20]'
+        r["args"][0]["value"] &= ~0x20'
+# The shape measured: the flag and «bit 31 clear» as two conditions on the flags, which
+# runc ORs, so a tmpfs or devpts mount passed.
+wiring 29s seccomp-mount-conditions-split 1 'which SECURITY.md says stays denied' "$seccomp" \
+	seccomp_edit 'for r in rules:
+    if r["names"] == ["mount"]:
+        a = r["args"][0]
+        r["args"] = [{"index": 3, "value": a["valueTwo"], "valueTwo": a["valueTwo"], "op": a["op"]},
+                     {"index": 3, "value": 0x80000000, "valueTwo": 0, "op": a["op"]}]'
+# The new-filesystem rule: without it a session's own /proc, /dev/shm and /dev/pts are refused;
+# testing only nosuid, it lets a read-only mount, a remount or a move through.
+wiring 29t seccomp-mount-new-filesystem-dropped 1 "a mount of a session's own view of processes" "$seccomp" \
+	seccomp_edit 'rules.remove([r for r in rules if r["names"] == ["mount"]][-1])'
+wiring 29u seccomp-mount-new-filesystem-any-flags 1 'which SECURITY.md says stays denied' "$seccomp" \
+	seccomp_edit '[r for r in rules if r["names"] == ["mount"]][-1]["args"][0]["value"] = 0x2'
 wiring 29g seccomp-unshare-unmasked 1 'allows namespace creation without a mask or CAP_SYS_ADMIN' "$seccomp" \
 	seccomp_edit 'rules.append({"names": ["unshare"], "action": "SCMP_ACT_ALLOW"})'
 wiring 29h seccomp-mount-after-denied 1 'a later non-allow mount rule' "$seccomp" \
@@ -321,6 +352,14 @@ wiring 29i apparmor-deny-mount-restored 1 'must not deny mount, umount or remoun
 	sed -e 's/^  deny @{PROC}\/sysrq-trigger rwklx,$/  deny mount,\n&/'
 wiring 29j apparmor-mount-removed 1 "must allow the session helper's bind mounts" "$apparmor" \
 	sed -e '/^  mount,$/d'
+# A session's own /proc needs the container's /proc uncovered, and the profile then refuses
+# what Docker masked: each half is a mutant.
+anchor "$compose" 1 '^      - systempaths=unconfined$'
+anchor "$apparmor" 1 '^  deny @\{PROC\}/keys rwklx,$'
+wiring 29j2 compose-proc-covered-again 1 'must start the engine with security_opt systempaths=unconfined' "$compose" \
+	sed -e '/^      - systempaths=unconfined$/d'
+wiring 29j3 apparmor-masked-path-readable 1 'must refuse /proc/keys' "$apparmor" \
+	sed -e '/^  deny @{PROC}\/keys rwklx,$/d'
 
 # The standby is a second Postgres engine on the leader's database: without the leader's admin
 # pool it exits at boot and never answers /readyz (the cause of the red negative step on 0.1,

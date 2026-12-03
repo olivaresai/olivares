@@ -3,7 +3,7 @@
     "open": "Em direto",
     "connecting": "A ligar…",
     "error": "A voltar a ligar…",
-    "closed": "Offline"
+    "closed": "Sem ligação"
   },
   "sourceModes": {
     "export": "Exportação",
@@ -18,10 +18,6 @@
   "graph": {
     "empty": "Sem relações para mostrar",
     "emptyHint": "Ainda nada corresponde aos filtros atuais.",
-    "mobileTitle": "O grafo precisa de um ecrã mais largo",
-    "mobileHint": "Abra esta vista num ecrã maior para ver o mapa interativo.",
-    "fit": "Ajustar à vista",
-    "minimap": "Minimapa",
     "controls": {
       "zoomIn": "Ampliar",
       "zoomOut": "Reduzir",
@@ -45,8 +41,7 @@
   },
   "names": {
     "untitledSession": "Sessão sem título",
-    "unknownUser": "Utilizador desconhecido",
-    "unknownWorkspace": "Espaço de trabalho desconhecido"
+    "unknownUser": "Utilizador desconhecido"
   },
   "openInEditor": "Abrir em {{editor}}",
   "headDiff": {
@@ -57,5 +52,21 @@
     "same": "Sem diferenças em relação a HEAD.",
     "view": "Ver",
     "unavailable": "Não foi possível comparar com HEAD."
+  },
+  "diff": {
+    "layout": "Vista de diferenças",
+    "unified": "Unificada",
+    "split": "Dividida",
+    "wrap": "Quebrar linhas",
+    "whitespace": "Ignorar espaços",
+    "maximize": "Maximizar",
+    "restore": "Restaurar tamanho",
+    "reviewed": "Revisado",
+    "reviewedFull": "Há marcas de revisado demais para guardar. Remova uma antes de marcar outra.",
+    "working": "Árvore de trabalho",
+    "branch": "Ramo"
+  },
+  "folders": {
+    "distinct": "{{folder}} · {{detail}}"
   }
 }

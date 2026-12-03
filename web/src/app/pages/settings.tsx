@@ -1,11 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { Fragment, useEffect, type ReactNode } from 'react'
+import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Download } from 'lucide-react'
+import { BrandMark } from '@/components/layout/brand'
 import { SystemAdminOnly } from '@/components/layout/system-admin-only'
 import { AppLink } from '@/components/ui/app-link'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { CopyButton } from '@/components/ui/copy-button'
 import { Input } from '@/components/ui/input'
 import { Kbd } from '@/components/ui/kbd'
 import { PageHeader } from '@/components/ui/page-header'
@@ -20,6 +26,8 @@ import { Segmented } from '@/components/ui/segmented'
 import { EditionBadgeSetting } from '@/features/console/edition-badge-setting'
 import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/lib/auth/context'
+import { editionName } from '@/lib/edition'
+import { formatCalendarDate } from '@/lib/format'
 import { EDITOR_IDS, EDITORS, type EditorId } from '@/lib/editor-links'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
 import {
@@ -28,14 +36,28 @@ import {
   type LanguageCode,
   currentLanguage,
 } from '@/lib/i18n'
-import { isTypingTarget } from '@/lib/keybindings/model'
-import { KEYBINDINGS } from '@/lib/keybindings/table'
+import { useKeyName } from '@/lib/keybindings/key-names'
+import {
+  chordHint,
+  chordKeys,
+  isTypingTarget,
+  modKeyName,
+  parseChord,
+  ruleId,
+  type KeyEditRefusal,
+  type KeyEventLike,
+  type KeyRule,
+} from '@/lib/keybindings/model'
+import { COMMAND_GROUP, KEY_GROUPS } from '@/lib/keybindings/table'
+import { setKeyOverride, useKeybindings } from '@/lib/keybindings/effective'
 import { SignInSettings } from '@/features/settings/sign-in-settings'
 import { LimitResumePreference } from '@/features/sessions/limit-resume-preference'
 import { SessionNotificationSetting } from '@/features/settings/session-notification-setting'
 import { ModulesSettings } from '@/features/settings/modules-settings'
+import { ArchiveSettings } from '@/features/settings/archive-settings'
 import { useEditionSummary } from '@/features/settings/edition-summary'
-import { LicenseTab } from '@/features/console/license-tab'
+import { EditionFamilies } from '@/features/settings/edition-families'
+import { LicenseTab } from '@/features/console/license-page'
 // The license panel's strings: this page registers the namespace itself, the
 // way the console view does for its own tab.
 import '@/features/console/i18n'
@@ -43,13 +65,16 @@ import {
   SETTINGS_SECTIONS,
   settingsSections,
   type SettingsSection,
-  type SettingsSectionId,
 } from '@/features/settings/sections'
 import { useUrlState } from '@/lib/hooks/use-url-state'
-import { ReportSigningSettings } from '@/features/settings/report-signing-settings'
 import { PermissionModesSettings } from '@/features/settings/permission-modes-settings'
 import { SessionIdleSettings } from '@/features/settings/session-idle-settings'
+import { ServerAddressSettings } from '@/features/server-trust/server-address-settings'
+import { ServerAcmeSettings } from '@/features/server-trust/server-acme-settings'
+import { ServerPortSettings } from '@/features/server-trust/server-port-settings'
+import { ServerCertificateSettings } from '@/features/server-trust/server-certificate-settings'
 import { TracingSettings } from '@/features/settings/tracing-settings'
+import { updatesApi, updatesKey } from '@/features/settings/use-engine-update'
 import { useViewAccess } from '@/features/navigation/authorization'
 import { fold, viewById } from '@/features/navigation/model'
 import {
@@ -59,9 +84,15 @@ import {
   START_PAGE_IDS,
   useClientSettings,
   type ClockFormat,
+  type SendKey,
+  type SendWhileRunning,
   type StartPageId,
 } from '@/features/settings/preferences'
-import { usePreferencesStore, type Density } from '@/stores/preferences'
+import {
+  usePreferencesStore,
+  type Density,
+  type FontSize,
+} from '@/stores/preferences'
 import { DEFAULT_THEME, useThemeStore, type Theme } from '@/stores/theme'
 
 import {
@@ -70,21 +101,27 @@ import {
 } from '@/features/settings/settings-row'
 import { SessionDefaultsSettings } from '@/features/settings/session-defaults-settings'
 import { NotificationEventSettings } from '@/features/settings/notification-event-settings'
+import { YourAccounts } from '@/features/home/your-accounts'
+import { EDITION_SLOTS } from '@/features/edition-slots'
+import { QuietHoursSettings } from '@/features/settings/quiet-hours-settings'
 
 const THEMES = ['system', 'light', 'dark', 'black'] as const
 
-/** Samples of the three frames. A child cannot escape `.dark` variable inheritance. */
+/**
+ * Samples of the three frames. A child cannot escape `.dark` variable inheritance. A bar is
+ * line-strong over the frame in every theme.
+ */
 const PREVIEW = {
   light: {
-    frame: '#f2f2f1',
+    frame: '#ecebe9',
     canvas: '#fafaf9',
-    bar: '#d6d6d3',
+    bar: '#cdcccb',
     accent: '#f08000',
   },
   dark: {
     frame: '#1b1b1e',
     canvas: '#28282b',
-    bar: '#343434',
+    bar: '#39393b',
     accent: '#f08000',
   },
   black: {
@@ -152,25 +189,67 @@ function PreviewPane({ tone }: { tone: keyof typeof PREVIEW }) {
   )
 }
 
+/**
+ * General's titled groups, by the key of each row. A row no group names (a
+ * search result from another section) shows in an untitled list after them.
+ */
+const GENERAL_GROUPS: [string, string[]][] = [
+  ['appearance', ['theme', 'fontSize', 'contrast', 'density', 'motion']],
+  ['language', ['language', 'time']],
+  ['start', ['start']],
+  ['sessions', ['sendKey', 'sendWhileRunning', 'confirm', 'usage-reset']],
+  ['editor', ['editor', 'editorSsh']],
+]
+const GROUPED_KEYS = GENERAL_GROUPS.flatMap(([, keys]) => keys)
+
 function RestoreAll() {
   const { t } = useTranslation('settings')
+  const [asking, setAsking] = useState(false)
   const setTheme = useThemeStore((s) => s.setTheme)
   const setDensity = usePreferencesStore((s) => s.setDensity)
+  const setFontSize = usePreferencesStore((s) => s.setFontSize)
+  const setMoreContrast = usePreferencesStore((s) => s.setMoreContrast)
   const setReduceMotion = usePreferencesStore((s) => s.setReduceMotion)
   const restoreClient = useClientSettings((s) => s.restore)
-  const onClick = () => {
+  // The client settings' restore also resets the person's own keys: the
+  // confirmation says so.
+  const restore = () => {
     setTheme(DEFAULT_THEME)
     setDensity('comfortable')
+    setFontSize('default')
+    setMoreContrast(false)
     setReduceMotion(false)
     setLanguage('en')
     restoreClient()
+    setAsking(false)
   }
   return (
-    <Button type="button" variant="ghost" size="sm" onClick={onClick}>
-      {t('restoreAll')}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => setAsking(true)}
+      >
+        {t('restoreAll')}
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('restoreAllConfirm.title')}
+        description={t('restoreAllConfirm.description')}
+        confirmLabel={t('restoreAll')}
+        hideAuditNotice
+        onConfirm={restore}
+      />
+    </>
   )
 }
+
+/** Report signing is Reporting's (Business, A9): a console without that folder has no
+ * section for it (the section list asks the same slot). */
+const ReportSigning = EDITION_SLOTS.ReportSigning
+const DictationSettings = EDITION_SLOTS.dictation?.DictationSettings
 
 export function SettingsPage() {
   const { t } = useTranslation(['settings', 'common', 'auth', 'nav', 'console'])
@@ -181,6 +260,10 @@ export function SettingsPage() {
   const setTheme = useThemeStore((s) => s.setTheme)
   const density = usePreferencesStore((s) => s.density)
   const setDensity = usePreferencesStore((s) => s.setDensity)
+  const fontSize = usePreferencesStore((s) => s.fontSize)
+  const setFontSize = usePreferencesStore((s) => s.setFontSize)
+  const moreContrast = usePreferencesStore((s) => s.moreContrast)
+  const setMoreContrast = usePreferencesStore((s) => s.setMoreContrast)
   const reduceMotion = usePreferencesStore((s) => s.reduceMotion)
   const setReduceMotion = usePreferencesStore((s) => s.setReduceMotion)
   const clock = useClientSettings((s) => s.clock)
@@ -188,6 +271,11 @@ export function SettingsPage() {
   const startPage = useClientSettings((s) => s.startPage)
   const setStartPage = useClientSettings((s) => s.setStartPage)
   const confirmStop = useClientSettings((s) => s.confirmStop)
+  const sendKey = useClientSettings((s) => s.sendKey)
+  const setSendKey = useClientSettings((s) => s.setSendKey)
+  const keyName = useKeyName()
+  const sendWhileRunning = useClientSettings((s) => s.sendWhileRunning)
+  const setSendWhileRunning = useClientSettings((s) => s.setSendWhileRunning)
   const setConfirmStop = useClientSettings((s) => s.setConfirmStop)
   const editor = useClientSettings((s) => s.editor)
   const setEditor = useClientSettings((s) => s.setEditor)
@@ -195,7 +283,7 @@ export function SettingsPage() {
   const setEditorSsh = useClientSettings((s) => s.setEditorSsh)
   // `add` and `returnTo` belong to the AI tools room (the setup wizard's "Add an API key"):
   // owned here only so that leaving a section can clear them.
-  const [url, patchUrl] = useUrlState(['section', 'q', 'add', 'returnTo'])
+  const [url] = useUrlState(['section', 'q', 'add', 'returnTo'])
   // A page this installation does not run, or this principal may not open, is neither a
   // section nor offered as a start page: the same gate the sidebar uses.
   const { navigable, state } = useViewAccess()
@@ -217,25 +305,7 @@ export function SettingsPage() {
   const query = url.q ?? ''
   // The wizard's address stays behind when the hosted room goes away (another section, or a
   // search in its place), or the add-a-key form would reopen when the room mounts again.
-  const wizardAddress = { add: undefined, returnTo: undefined }
-  const setQuery = (q: string) => patchUrl({ q, ...wizardAddress })
   // A section is a place, not a filter: Back returns to the one before it, inside Settings.
-  const setSection = (section: SettingsSectionId) =>
-    patchUrl({ section, q: undefined, ...wizardAddress }, { history: 'push' })
-  const sectionButton = (id: SettingsSectionId) => {
-    const entry = offered.find((s) => s.id === id)
-    if (!entry) return null
-    const Icon = entry.icon
-    return (
-      <NavButton
-        current={section === id && !withheld && query.trim().length === 0}
-        onClick={() => setSection(id)}
-        icon={<Icon aria-hidden className="size-3.5" />}
-      >
-        {t(`nav.${id}`)}
-      </NavButton>
-    )
-  }
   const linked = (id: string) => {
     const view = viewById(id)
     return view && navigable(view) ? view : undefined
@@ -271,6 +341,10 @@ export function SettingsPage() {
 
   const themeName = t('general.theme')
   const themeHint = t('general.themeHint')
+  const fontSizeName = t('general.fontSize')
+  const fontSizeHint = t('general.fontSizeHint')
+  const contrastName = t('general.contrast')
+  const contrastHint = t('general.contrastHint')
   const densityName = t('general.density')
   const densityHint = t('general.densityHint')
   const languageName = t('general.language')
@@ -279,6 +353,10 @@ export function SettingsPage() {
   const timeHint = t('general.timeHint', { zone })
   const startName = t('general.startPage')
   const startHint = t('general.startPageHint')
+  const sendKeyName = t('general.sendKey')
+  const sendKeyHint = t('general.sendKeyHint')
+  const sendRunName = t('general.sendWhileRunning')
+  const sendRunHint = t('general.sendWhileRunningHint')
   const confirmName = t('general.confirmStop')
   const confirmHint = t('general.confirmStopHint')
   const editorName = t('general.editor')
@@ -311,7 +389,7 @@ export function SettingsPage() {
 
   const generalRows = [
     rowMatches(themeName, themeHint) ? (
-      <div key="theme" className="flex flex-col gap-2 py-1">
+      <div key="theme" className="flex flex-col gap-2 px-4 py-[9px]">
         <div className="flex flex-wrap items-center gap-2 text-body font-medium text-text">
           <span>{themeName}</span>
           <ChangedReset
@@ -323,7 +401,7 @@ export function SettingsPage() {
         <div
           role="radiogroup"
           aria-label={themeName}
-          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          className="grid grid-cols-2 gap-3 min-[1181px]:grid-cols-4"
         >
           {THEMES.map((value, index) => (
             <button
@@ -337,8 +415,8 @@ export function SettingsPage() {
               onKeyDown={(event) => onThemeKey(event, index)}
               className={
                 theme === value
-                  ? 'flex flex-col gap-2 rounded-card border border-accent-border p-2 text-start outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
-                  : 'flex flex-col gap-2 rounded-card border border-line-strong p-2 text-start outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+                  ? 'flex flex-col gap-2 rounded-card border border-text-2 p-2 text-start outline-none focus-ring'
+                  : 'flex flex-col gap-2 rounded-card border border-line-strong p-2 text-start outline-none focus-ring'
               }
             >
               <ThemePreview kind={value} />
@@ -349,6 +427,44 @@ export function SettingsPage() {
           ))}
         </div>
       </div>
+    ) : null,
+    rowMatches(fontSizeName, fontSizeHint) ? (
+      <Row
+        key="fontSize"
+        name={fontSizeName}
+        description={fontSizeHint}
+        changed={fontSize !== 'default'}
+        onReset={() => setFontSize('default')}
+        control={
+          <Segmented<FontSize>
+            aria-label={fontSizeName}
+            size="sm"
+            value={fontSize}
+            onValueChange={setFontSize}
+            options={[
+              { value: 'default', label: t('general.fontSizes.default') },
+              { value: 'large', label: t('general.fontSizes.large') },
+              { value: 'larger', label: t('general.fontSizes.larger') },
+            ]}
+          />
+        }
+      />
+    ) : null,
+    rowMatches(contrastName, contrastHint) ? (
+      <Row
+        key="contrast"
+        name={contrastName}
+        description={contrastHint}
+        changed={moreContrast}
+        onReset={() => setMoreContrast(false)}
+        control={
+          <Switch
+            checked={moreContrast}
+            onCheckedChange={setMoreContrast}
+            aria-label={contrastName}
+          />
+        }
+      />
     ) : null,
     rowMatches(densityName, densityHint) ? (
       <Row
@@ -447,6 +563,50 @@ export function SettingsPage() {
               ))}
             </SelectContent>
           </Select>
+        }
+      />
+    ) : null,
+    rowMatches(sendKeyName, sendKeyHint) ? (
+      <Row
+        key="sendKey"
+        name={sendKeyName}
+        description={sendKeyHint}
+        changed={sendKey !== CLIENT_SETTING_DEFAULTS.sendKey}
+        onReset={() => setSendKey(CLIENT_SETTING_DEFAULTS.sendKey)}
+        control={
+          <Segmented<SendKey>
+            aria-label={sendKeyName}
+            size="sm"
+            value={sendKey}
+            onValueChange={setSendKey}
+            options={[
+              { value: 'enter', label: keyName('Enter') },
+              { value: 'modEnter', label: chordHint('Mod+Enter', keyName) },
+            ]}
+          />
+        }
+      />
+    ) : null,
+    rowMatches(sendRunName, sendRunHint) ? (
+      <Row
+        key="sendWhileRunning"
+        name={sendRunName}
+        description={sendRunHint}
+        changed={sendWhileRunning !== CLIENT_SETTING_DEFAULTS.sendWhileRunning}
+        onReset={() =>
+          setSendWhileRunning(CLIENT_SETTING_DEFAULTS.sendWhileRunning)
+        }
+        control={
+          <Segmented<SendWhileRunning>
+            aria-label={sendRunName}
+            size="sm"
+            value={sendWhileRunning}
+            onValueChange={setSendWhileRunning}
+            options={[
+              { value: 'queue', label: t('general.sendQueue') },
+              { value: 'steer', label: t('general.sendSteer') },
+            ]}
+          />
         }
       />
     ) : null,
@@ -558,15 +718,30 @@ export function SettingsPage() {
     q.length > 0 &&
     rowMatches(
       t('nav.notifications'),
-      (['needsYou', 'finished', 'failed'] as const)
-        .map((event) => t(`notificationEvents.${event}`))
-        .join(' '),
+      [
+        ...(['needsYou', 'finished', 'failed'] as const).map((event) =>
+          t(`notificationEvents.${event}`),
+        ),
+        t('notificationEvents.email'),
+        t('quietHours.title'),
+      ].join(' '),
     ) ? (
       <section key="events">
         <h2 className="text-body-l font-semibold text-text">
           {t('nav.notifications')}
         </h2>
         <NotificationEventSettings />
+        <QuietHoursSettings />
+      </section>
+    ) : null,
+    DictationSettings &&
+    q.length > 0 &&
+    rowMatches(t('nav.dictation'), t('nav.dictation', { lng: 'en' })) ? (
+      <section key="dictation" className="flex flex-col gap-2">
+        <h2 className="text-body-l font-semibold text-text">
+          {t('nav.dictation')}
+        </h2>
+        <DictationSettings heading={false} />
       </section>
     ) : null,
     can('sessions:run:write') &&
@@ -575,11 +750,24 @@ export function SettingsPage() {
       t('sessions:limit.automatic'),
       t('sessions:limit.automatic', { lng: 'en' }),
     ) ? (
-      <div key="usage-reset" className="border-t border-line py-3.5">
-        <LimitResumePreference />
-      </div>
+      // A row of its boxed list: the list's own side padding, so the words line up with the
+      // rows above and the focus ring of its box has room inside the list's rounded clip.
+      <LimitResumePreference
+        key="usage-reset"
+        className="border-t border-line px-4 py-3.5"
+      />
     ) : null,
   ].filter(Boolean)
+  const groups = [
+    ...GENERAL_GROUPS.map(([group, keys]) => ({
+      group,
+      rows: generalRows.filter((row) => keys.includes(row?.key ?? '')),
+    })),
+    {
+      group: '',
+      rows: generalRows.filter((row) => !GROUPED_KEYS.includes(row?.key ?? '')),
+    },
+  ].filter(({ rows }) => rows.length > 0)
 
   const showGeneral = q.length > 0 || (section === 'general' && !withheld)
   const editionLabel = t('nav.edition')
@@ -592,43 +780,7 @@ export function SettingsPage() {
       ))
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
-        <nav
-          aria-label={t('nav.sections')}
-          className="flex flex-col gap-0.5 border-b border-line p-2.5 md:border-r md:border-b-0"
-        >
-          <label className="mb-2 flex h-8 items-center gap-2 rounded-ctl border border-ctl-border bg-canvas px-2 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
-            <span className="sr-only">{t('search')}</span>
-            <input
-              id="settings-search"
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('search')}
-              className="w-full bg-transparent text-caption text-text outline-none placeholder:text-text-3"
-            />
-            <Kbd>/</Kbd>
-          </label>
-          <NavGroup label={t('groups.you')}>
-            {sectionButton('general')}
-            {sectionButton('newSessions')}
-            {sectionButton('notifications')}
-            {sectionButton('keyboard')}
-          </NavGroup>
-          <NavGroup label={t('groups.work')}>
-            {sectionButton('permissions')}
-          </NavGroup>
-          <NavGroup label={t('groups.installation')}>
-            {sectionButton('signIn')}
-            {sectionButton('setup')}
-            {sectionButton('edition')}
-            {sectionButton('modules')}
-            {sectionButton('sessionIdle')}
-            {sectionButton('tracing')}
-            {sectionButton('signing')}
-            {sectionButton('about')}
-          </NavGroup>
-        </nav>
+      <div className="grid min-h-0 flex-1 grid-cols-1">
         <div className="min-w-0 overflow-auto">
           <div className="mx-auto flex w-full max-w-[880px] flex-col gap-2 px-7 py-6">
             {q.length === 0 && withheld ? (
@@ -645,14 +797,32 @@ export function SettingsPage() {
                   actions={<RestoreAll />}
                 />
                 {generalRows.length > 0 || showLicenseResult ? (
-                  <div className="flex flex-col">{generalRows}</div>
+                  groups.map(({ group, rows }) =>
+                    group ? (
+                      <section
+                        key={group}
+                        aria-labelledby={`general-${group}`}
+                        className="flex flex-col gap-2"
+                      >
+                        <h2
+                          id={`general-${group}`}
+                          className="text-body-l font-semibold text-text"
+                        >
+                          {t(`general.groups.${group}`)}
+                        </h2>
+                        <BoxedList>{rows}</BoxedList>
+                      </section>
+                    ) : (
+                      <BoxedList key="other">{rows}</BoxedList>
+                    ),
+                  )
                 ) : (
                   <p className="text-body text-text-2">{t('noMatches')}</p>
                 )}
                 {showLicenseResult ? (
                   <AppLink
                     href="/settings?section=edition"
-                    className="text-body font-medium text-accent-text hover:underline"
+                    className="text-body font-medium text-foreground underline underline-offset-2"
                   >
                     {editionLabel}
                   </AppLink>
@@ -665,7 +835,32 @@ export function SettingsPage() {
                 <SignInSettings key={principal?.user_id} />
               </>
             ) : null}
+            {q.length === 0 && section === 'serverAddress' ? (
+              <>
+                <PageHeader
+                  title={t('nav.serverAddress')}
+                  description={t('serverTrust:address.description')}
+                />
+                <ServerAddressSettings key={principal?.user_id} />
+                <div className="mt-8">
+                  <ServerPortSettings key={principal?.user_id} />
+                </div>
+                <div className="mt-8">
+                  <ServerCertificateSettings key={principal?.user_id} />
+                </div>
+                <div className="mt-8 max-w-xl">
+                  <ServerAcmeSettings key={principal?.user_id} />
+                </div>
+              </>
+            ) : null}
+            {q.length === 0 && section === 'accounts' ? <YourAccounts /> : null}
             {q.length === 0 && section === 'keyboard' ? <KeyboardList /> : null}
+            {q.length === 0 && section === 'dictation' && DictationSettings ? (
+              <>
+                <PageHeader title={t('nav.dictation')} />
+                <DictationSettings heading={false} />
+              </>
+            ) : null}
             {q.length === 0 && section === 'newSessions' ? (
               <>
                 <PageHeader
@@ -686,6 +881,7 @@ export function SettingsPage() {
                   owner={notificationOwner(principal?.user_id, activeTenant)}
                 />
                 <NotificationEventSettings />
+                <QuietHoursSettings />
               </>
             ) : null}
             {hostedRoom}
@@ -700,6 +896,7 @@ export function SettingsPage() {
                 <LicenseTab />
                 <Edition
                   edition={serverInfo.data?.edition}
+                  licensed={serverInfo.data?.licensed_edition}
                   superadmin={isSuperadmin}
                 />
               </>
@@ -722,6 +919,15 @@ export function SettingsPage() {
                 <PermissionModesSettings />
               </>
             ) : null}
+            {q.length === 0 && section === 'archive' ? (
+              <>
+                <PageHeader
+                  title={t('nav.archive')}
+                  description={t('archive.description')}
+                />
+                <ArchiveSettings key={activeTenant ?? 'archive'} />
+              </>
+            ) : null}
             {q.length === 0 && section === 'sessionIdle' ? (
               <>
                 <PageHeader
@@ -732,20 +938,32 @@ export function SettingsPage() {
               </>
             ) : null}
             {q.length === 0 && section === 'tracing' ? (
-              <TracingSettings key={principal?.user_id} />
+              <>
+                <PageHeader
+                  title={t('nav.tracing')}
+                  description={t('tracing.description')}
+                />
+                <TracingSettings key={principal?.user_id} />
+              </>
             ) : null}
-            {q.length === 0 && section === 'signing' ? (
+            {q.length === 0 && section === 'signing' && ReportSigning ? (
               <>
                 <PageHeader
                   title={t('nav.signing')}
                   description={t('signing.description')}
                 />
-                <ReportSigningSettings heading={false} />
+                <ReportSigning heading={false} />
               </>
             ) : null}
             {q.length === 0 && section === 'about' ? (
               <About
                 version={serverInfo.data?.version}
+                edition={serverInfo.data?.edition}
+                licensed={serverInfo.data?.licensed_edition}
+                build={serverInfo.data?.build}
+                systemAdmin={isSuperadmin}
+                updatesPath={linked('updates')?.path}
+                originPath={linked('attestation')?.path}
                 engine={serverInfo.data?.engine}
                 license={serverInfo.data?.license.status}
                 licensee={serverInfo.data?.license.licensee}
@@ -771,103 +989,303 @@ export function SettingsPage() {
   )
 }
 
-function NavGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col">
-      <p className="px-2.5 pt-3 pb-1 text-caption font-medium text-text-3">
-        {label}
-      </p>
-      {children}
-    </div>
-  )
+/** Chords the browser keeps (tabs, windows): a page never hears them. */
+const BROWSER_KEYS = [
+  'Mod+n',
+  'Mod+Shift+n',
+  'Mod+t',
+  'Mod+Shift+t',
+  'Mod+w',
+  'Mod+Shift+w',
+  'Mod+q',
+  'Mod+Tab',
+  'Mod+Shift+Tab',
+  'Mod+PageUp',
+  'Mod+PageDown',
+]
+/** Keys that are not a chord yet: a modifier alone, a dead key, an IME's own. */
+const WAIT_KEYS = new Set([
+  'Shift',
+  'Control',
+  'Meta',
+  'Alt',
+  'AltGraph',
+  'Dead',
+  'Process',
+  'Unidentified',
+])
+
+/** The chord a key press makes, as the table writes one (`Mod+Shift+p`). */
+function pressedChord(event: KeyEventLike): string {
+  // Option retypes a letter on macOS (π for P): only then does an Alt chord
+  // name the physical key, as `chordMatches` reads it. A layout that types a
+  // letter (z on QWERTZ's Y key) keeps that letter.
+  const letter = /^Key([A-Z])$/.exec(event.code ?? '')?.[1]?.toLowerCase()
+  const named = event.key === ' ' ? 'Space' : event.key
+  const typed = named.length === 1 ? named.toLowerCase() : named
+  const key =
+    event.altKey && letter && !/^[a-z]$/i.test(event.key) ? letter : typed
+  // A printed sign carries its Shift (`?`); a letter or a named key states it.
+  const shift = event.shiftKey && (key.length > 1 || /^[a-z]$/.test(key))
+  const mod = event.metaKey || event.ctrlKey
+  return [mod && 'Mod', shift && 'Shift', event.altKey && 'Alt', key]
+    .filter(Boolean)
+    .join('+')
 }
 
-function NavButton({
-  current,
-  onClick,
-  icon,
-  children,
-}: {
-  current: boolean
-  onClick: () => void
-  icon: ReactNode
-  children: ReactNode
-}) {
+function sameChord(a: string, b: string): boolean {
+  const x = parseChord(a)
+  const y = parseChord(b)
   return (
-    <button
-      type="button"
-      aria-current={current ? 'page' : undefined}
-      onClick={onClick}
-      className={
-        current
-          ? 'flex h-8 items-center gap-2.5 rounded-[7px] bg-active px-2.5 text-start text-caption font-medium text-text'
-          : 'flex h-8 items-center gap-2.5 rounded-[7px] px-2.5 text-start text-caption font-medium text-text-2 hover:bg-hover hover:text-text'
-      }
-    >
-      {icon}
-      {children}
-    </button>
+    !!x &&
+    !!y &&
+    x.key.toLowerCase() === y.key.toLowerCase() &&
+    x.mod === y.mod &&
+    x.shift === y.shift &&
+    x.alt === y.alt
   )
 }
 
 function KeyboardList() {
   const { t } = useTranslation(['settings', 'common'])
-  const commands = new Map<string, { command: string; keys: string[] }>()
-  for (const rule of KEYBINDINGS) {
-    const id = `${rule.command}:${rule.when ?? ''}`
-    const row = commands.get(id)
+  const rules = useKeybindings()
+  const overrides = useClientSettings((s) => s.keyOverrides)
+  const resetKeyOverrides = useClientSettings((s) => s.resetKeyOverrides)
+  const [recording, setRecording] = useState<string | null>(null)
+  const [refused, setRefused] = useState<{ id: string; words: string } | null>(
+    null,
+  )
+  const [said, setSaid] = useState('')
+  const changeButtons = useRef(new Map<string, HTMLButtonElement>())
+  const focusAfter = useRef<string | null>(null)
+  // A row that stops recording, or is reset, gives the focus to its Change.
+  useEffect(() => {
+    if (recording !== null || focusAfter.current === null) return
+    changeButtons.current.get(focusAfter.current)?.focus()
+    focusAfter.current = null
+  }, [recording, said])
+  const commands = new Map<string, { rule: KeyRule; keys: string[] }>()
+  for (const rule of rules) {
+    const row = commands.get(ruleId(rule))
     if (row) row.keys.push(rule.keys)
-    else commands.set(id, { command: rule.command, keys: [rule.keys] })
+    else commands.set(ruleId(rule), { rule, keys: [rule.keys] })
+  }
+  const name = (command: string) => t(`common:keys.command.${command}`)
+  const done = (id: string, words: string) => {
+    focusAfter.current = id
+    setRefused(null)
+    setSaid(words)
+    setRecording(null)
+  }
+  // The store's own sentence; a key another row answers names that row.
+  const refusal = (result: KeyEditRefusal, keys = '') => {
+    const by = result.reason === 'taken' ? result.by : null
+    return t(`common:keys.refused.${result.reason}`, {
+      mod: modKeyName(),
+      keys: chordHint(by?.keys ?? keys),
+      command: by ? name(by.command) : '',
+    })
+  }
+  const record = (id: string, event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (WAIT_KEYS.has(event.key) || event.nativeEvent.isComposing) return
+    // Tab leaves the field, as everywhere, and leaving cancels.
+    if (event.key === 'Tab' && !event.metaKey && !event.ctrlKey) return
+    event.preventDefault()
+    event.stopPropagation()
+    const { rule } = commands.get(id)!
+    const command = name(rule.command)
+    if (event.key === 'Escape') {
+      done(id, t('keyboard.cancelled', { command }))
+      return
+    }
+    // Backspace alone gives the row back the keys of the table.
+    if (
+      event.key === 'Backspace' &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      const result = setKeyOverride(id, null)
+      if (!result.ok) {
+        setRefused({ id, words: refusal(result) })
+        return
+      }
+      done(id, t('keyboard.resetDone', { command }))
+      return
+    }
+    const keys = pressedChord(event)
+    const hint = chordHint(keys)
+    if (BROWSER_KEYS.some((kept) => sameChord(kept, keys))) {
+      setRefused({ id, words: t('keyboard.browserKeeps', { keys: hint }) })
+      return
+    }
+    const result = setKeyOverride(id, keys)
+    if (!result.ok) {
+      setRefused({ id, words: refusal(result, keys) })
+      return
+    }
+    done(id, t('keyboard.recorded', { command, keys: hint }))
+  }
+  const reset = (id: string, command: string) => {
+    const result = setKeyOverride(id, null)
+    if (!result.ok) {
+      setRefused({ id, words: refusal(result) })
+      return
+    }
+    focusAfter.current = id
+    setRefused(null)
+    setSaid(t('keyboard.resetDone', { command }))
+  }
+  const resetAll = () => {
+    resetKeyOverrides()
+    setRefused(null)
+    setSaid(t('keyboard.allReset'))
   }
   return (
     <>
       <PageHeader
         title={t('keyboard.title')}
         description={t('keyboard.scope')}
+        actions={
+          Object.keys(overrides).length > 0 ? (
+            <Button type="button" variant="ghost" size="sm" onClick={resetAll}>
+              {t('keyboard.resetAll')}
+            </Button>
+          ) : undefined
+        }
       />
-      <ul className="flex flex-col divide-y divide-line">
-        {[...commands].map(([id, rule]) => (
-          <li
-            key={id}
-            className="flex items-center justify-between gap-3 py-2 text-body"
+      <p role="status" className="text-caption text-text-2">
+        {said}
+      </p>
+      {KEY_GROUPS.map((group) => {
+        // Grouped and printed as the shortcut help does: one cap per key.
+        const rows = [...commands].filter(
+          ([, row]) => COMMAND_GROUP[row.rule.command] === group,
+        )
+        if (rows.length === 0) return null
+        return (
+          <section
+            key={group}
+            aria-labelledby={`keys-${group}`}
+            className="flex flex-col gap-2"
           >
-            <span className="min-w-0 truncate">
-              {t(`common:keys.command.${rule.command}`)}
-            </span>
-            <span className="flex shrink-0 gap-2">
-              {rule.keys.map((keys, index) => (
-                <Fragment key={keys}>
-                  {index > 0 ? <span className="text-text-3">/</span> : null}
-                  <Kbd>{keys}</Kbd>
-                </Fragment>
-              ))}
-            </span>
-          </li>
-        ))}
-      </ul>
+            <h2
+              id={`keys-${group}`}
+              className="text-body-l font-semibold text-text"
+            >
+              {t(`common:keys.group.${group}`)}
+            </h2>
+            <BoxedList role="list">
+              {rows.map(([id, row]) => {
+                const command = name(row.rule.command)
+                return (
+                  <BoxedListRow
+                    key={id}
+                    role="listitem"
+                    className="justify-between"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 truncate text-body">
+                        {command}
+                      </span>
+                      <ChangedReset
+                        show={Object.hasOwn(overrides, id)}
+                        label={t('keyboard.resetLabel', { command })}
+                        onReset={() => reset(id, command)}
+                      />
+                    </span>
+                    <span className="flex flex-col items-end gap-1">
+                      {recording === id ? (
+                        <Input
+                          ref={(field) => field?.focus()}
+                          readOnly
+                          className="w-56"
+                          aria-label={t('keyboard.record', { command })}
+                          aria-describedby={
+                            refused?.id === id ? 'keys-refusal' : undefined
+                          }
+                          placeholder={t('keyboard.recordHint')}
+                          onKeyDown={(event) => record(id, event)}
+                          onBlur={() => {
+                            setRefused(null)
+                            setRecording((now) => (now === id ? null : now))
+                          }}
+                        />
+                      ) : (
+                        <span className="flex shrink-0 items-center gap-2">
+                          {row.keys.map((keys, index) => (
+                            <Fragment key={keys}>
+                              {index > 0 ? (
+                                <span className="text-text-3">/</span>
+                              ) : null}
+                              <span className="flex gap-1">
+                                {chordKeys(keys).map((token) => (
+                                  <Kbd key={token}>{token}</Kbd>
+                                ))}
+                              </span>
+                            </Fragment>
+                          ))}
+                          <Button
+                            ref={(button) => {
+                              if (button) changeButtons.current.set(id, button)
+                              else changeButtons.current.delete(id)
+                            }}
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t('keyboard.changeLabel', { command })}
+                            onClick={() => {
+                              setRefused(null)
+                              setSaid(t('keyboard.recording', { command }))
+                              setRecording(id)
+                            }}
+                          >
+                            {t('keyboard.change')}
+                          </Button>
+                        </span>
+                      )}
+                      {refused?.id === id ? (
+                        <p
+                          id="keys-refusal"
+                          role="alert"
+                          className="max-w-xs text-end text-caption text-bad"
+                        >
+                          {refused.words}
+                        </p>
+                      ) : null}
+                    </span>
+                  </BoxedListRow>
+                )
+              })}
+            </BoxedList>
+          </section>
+        )
+      })}
     </>
   )
 }
 
-/** EDITION: the one place that names the build's edition and, on a Community build, what
- * a Business build adds — stated once, with no prompt elsewhere. The edition is the
- * engine's own build fact from server-info, never the license. A superadmin already reads
- * it on the license panel above, so the row is only for everyone else. The engine's paid
- * build string is "enterprise"; the product names that build Business (Enterprise is a
- * negotiated scope, not a build). The module switches are the Modules section. */
+/** EDITION: the one place that names this installation's edition and, on a Community build,
+ * what Engineer and Business add — stated once, with no prompt elsewhere. Both facts come from
+ * server-info: the build edition, and the edition the live license entitles. The engine's
+ * licensed build string is "enterprise" for Engineer, Business and Enterprise alike, so on it
+ * the license names the edition, and with no live license it is named Business (editionName).
+ * A superadmin already reads it on the license panel above, so the row is only for everyone
+ * else. The module switches are the Modules section. */
 function Edition({
   edition,
+  licensed,
   superadmin,
 }: {
   edition?: string
+  licensed?: string
   superadmin: boolean
 }) {
   const { t } = useTranslation('settings')
   const summary = useEditionSummary()
   const name =
-    edition === 'community' || edition === 'enterprise'
-      ? t(`edition.editions.${edition}`)
-      : (edition ?? t('edition.unknown'))
+    editionName(edition, t, licensed) ?? edition ?? t('edition.unknown')
   return (
     <>
       {!superadmin ? (
@@ -880,34 +1298,139 @@ function Edition({
       ) : null}
       <EditionBadgeSetting />
       {edition === 'community' ? (
-        <section
-          aria-labelledby="edition-adds"
-          className="mt-4 flex flex-col gap-2"
-        >
-          <h2 id="edition-adds" className="text-body font-medium text-text">
-            {t('edition.businessAdds')}
-          </h2>
-          {/* The summary of docs/editions.md, as on the license panel. */}
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-text-2">
-            {summary.business.map(({ text, lang }) => (
-              <li key={text} lang={lang}>
+        <>
+          {/* What the license activates: the four Business families, shown only for Business/Enterprise licenses. */}
+          {superadmin &&
+          (licensed === 'business' || licensed === 'enterprise') ? (
+            <EditionFamilies />
+          ) : null}
+          {/* The summaries of docs/editions.md, Engineer first. */}
+          <section
+            aria-labelledby="edition-adds-engineer"
+            className="mt-4 flex flex-col gap-2"
+          >
+            <h2
+              id="edition-adds-engineer"
+              className="text-body font-medium text-text"
+            >
+              {t('edition.engineerAdds')}
+            </h2>
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-text-2">
+              {summary.engineer.map(({ text, lang }) => (
+                <li key={text} lang={lang}>
+                  {text}
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section
+            aria-labelledby="edition-adds"
+            className="mt-4 flex flex-col gap-2"
+          >
+            <h2 id="edition-adds" className="text-body font-medium text-text">
+              {t('edition.businessAdds')}
+            </h2>
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-text-2">
+              {summary.business.map(({ text, lang }) => (
+                <li key={text} lang={lang}>
+                  {text}
+                </li>
+              ))}
+            </ul>
+            {summary.enterprise.map(({ text, lang }) => (
+              <p key={text} lang={lang} className="text-body text-text-2">
                 {text}
-              </li>
+              </p>
             ))}
-          </ul>
-          {summary.enterprise.map(({ text, lang }) => (
-            <p key={text} lang={lang} className="text-body text-text-2">
-              {text}
-            </p>
-          ))}
-        </section>
+          </section>
+        </>
       ) : null}
     </>
   )
 }
 
+/** The notices of the third-party software the console ships, served beside it: the
+ * packages' notices are the build's own list (vite.config.ts `build.license`); the others
+ * are the files in web/public/licenses. */
+const THIRD_PARTY = [
+  { id: 'console', href: '/licenses/console.json' },
+  { id: 'fonts', href: '/licenses/fonts/AdwaitaFonts-OFL.txt' },
+  { id: 'acpRegistry', href: '/licenses/acp-registry/LICENSE.txt' },
+  { id: 'lobeIcons', href: '/licenses/lobe-icons/LICENSE.txt' },
+  { id: 'simpleIcons', href: '/licenses/simple-icons/LICENSE.txt' },
+  { id: 'whisper', href: '/licenses/whisper/Whisper-MIT.txt' },
+] as const
+
+/** A titled group of boxed rows on About. */
+function FactsGroup({
+  id,
+  title,
+  children,
+}: {
+  id: string
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-2">
+      <h2 id={id} className="text-body-l font-semibold text-text">
+        {title}
+      </h2>
+      <BoxedList>{children}</BoxedList>
+    </section>
+  )
+}
+
+/** One fact: its name, its value, and a copy where a person pastes it elsewhere. */
+function FactEntry({
+  name,
+  copy,
+  mono = false,
+  children,
+}: {
+  name: string
+  copy?: string
+  mono?: boolean
+  children: ReactNode
+}) {
+  const { t } = useTranslation('common')
+  return (
+    <Row
+      name={name}
+      description=""
+      control={
+        <span className="flex min-w-0 items-center gap-1 text-body text-text-2">
+          <span
+            className={
+              mono
+                ? 'font-mono [overflow-wrap:anywhere]'
+                : '[overflow-wrap:anywhere]'
+            }
+          >
+            {children}
+          </span>
+          {copy ? (
+            <CopyButton
+              text={() => copy}
+              label={t('ui.copy.value', { value: name })}
+              copiedLabel={t('ui.copy.copied')}
+              failedLabel={t('ui.copy.failed')}
+            />
+          ) : null}
+        </span>
+      }
+    />
+  )
+}
+
 function About({
   version,
+  edition,
+  licensed,
+  build,
+  systemAdmin,
+  updatesPath,
+  originPath,
   engine,
   license,
   licensee,
@@ -918,6 +1441,15 @@ function About({
   memberships,
 }: {
   version?: string
+  edition?: string
+  /** The edition the live license entitles (server-info `licensed_edition`). */
+  licensed?: string
+  build?: { commit: string; date: string; os: string; arch: string }
+  systemAdmin: boolean
+  /** Where a newer release is installed, when this person may open it. */
+  updatesPath?: string
+  /** Where the running binary's proof of origin is read, when this person may open it. */
+  originPath?: string
   engine?: string
   license?: string
   licensee?: string
@@ -927,52 +1459,132 @@ function About({
   role: string
   memberships: number
 }) {
-  const { t } = useTranslation('settings')
-  const facts = [
-    [t('about.version'), version ?? '—'],
-    [t('about.engine'), engine ?? '—'],
-    // Without a license this is Community: say so, instead of "License status none ·
-    // Licensed to None".
-    ...(!license || license === 'none'
-      ? [[t('about.edition'), t('about.community')]]
-      : [
-          [t('about.license'), license],
-          [t('about.licensee'), licensee || t('about.none')],
-        ]),
-    displayName ? [t('about.displayName'), displayName] : null,
-    email ? [t('about.email'), email] : null,
-    [t('about.role'), role],
-    [t('about.memberships'), String(memberships)],
-  ].filter((row): row is [string, string] => row !== null)
+  const { t } = useTranslation(['settings', 'common'])
+  // The engine answers its update facts to a system administrator only; About shows the
+  // channel and the step to the Updates page, which installs the release.
+  const update = useQuery({
+    queryKey: updatesKey,
+    queryFn: () => updatesApi.get(),
+    retry: false,
+    refetchOnWindowFocus: false,
+    enabled: systemAdmin,
+  })
+  const newest = update.data?.update_available ? update.data.available : null
+  // The product as the status bar signs it, with the version this engine runs.
+  const product = [
+    editionName(edition, t, licensed) ?? t('common:app.name'),
+    version,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const commit = build?.commit ? build.commit.slice(0, 7) : null
+  const built = build?.date
+    ? t('about.built', {
+        date: formatCalendarDate(build.date),
+        platform: `${build.os}/${build.arch}`,
+      })
+    : null
   return (
     <>
       <PageHeader title={t('about.title')} description={t('about.scope')} />
-      <dl className="divide-y divide-line">
-        {facts.map(([label, value]) => (
-          <div
-            key={label}
-            className="flex items-center justify-between gap-4 py-2"
-          >
-            <dt className="text-body text-text-2">{label}</dt>
-            <dd
-              className="min-w-0 truncate text-body text-text"
-              data-testid={
-                label === t('about.version') ? 'about-version' : undefined
-              }
-            >
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {actor ? (
-        <details className="mt-4 text-body text-text-2">
-          <summary className="cursor-pointer">{t('about.actor')}</summary>
-          <p className="mt-2 select-all break-all font-mono text-text">
+      <div className="flex flex-wrap items-center gap-4">
+        <BrandMark className="size-10 shrink-0 text-text" />
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-title text-text">{product}</p>
+          {built ? <p className="text-caption text-text-2">{built}</p> : null}
+        </div>
+        {newest && updatesPath ? (
+          <Button asChild variant="secondary" size="sm">
+            <AppLink href={updatesPath}>
+              <Download aria-hidden />
+              {t('updates.install', { version: newest })}
+            </AppLink>
+          </Button>
+        ) : null}
+      </div>
+      <FactsGroup id="about-installation" title={t('groups.installation')}>
+        <FactEntry
+          name={t('about.version')}
+          copy={[version, build?.commit].filter(Boolean).join(' ') || undefined}
+        >
+          {/* The release's About check reads the version by this id. */}
+          <span data-testid="about-version">{version ?? '—'}</span>
+          {commit ? (
+            <>
+              {' · '}
+              <span className="font-mono">{commit}</span>
+            </>
+          ) : null}
+        </FactEntry>
+        {/* Without a license this is Community: say so, instead of "License status
+            none · Licensed to None". */}
+        {!license || license === 'none' ? (
+          <FactEntry name={t('about.edition')}>
+            {t('about.community')}
+          </FactEntry>
+        ) : (
+          <>
+            <FactEntry name={t('about.license')}>{license}</FactEntry>
+            <FactEntry name={t('about.licensee')}>
+              {licensee || t('about.none')}
+            </FactEntry>
+          </>
+        )}
+        <FactEntry name={t('about.engine')}>{engine ?? '—'}</FactEntry>
+        {update.data?.channel ? (
+          <FactEntry name={t('about.channel')}>{update.data.channel}</FactEntry>
+        ) : null}
+        {originPath ? (
+          <Row
+            name={t('about.origin')}
+            description={t('about.originHint')}
+            control={
+              <Button asChild variant="secondary" size="sm">
+                <AppLink href={originPath}>{t('about.originOpen')}</AppLink>
+              </Button>
+            }
+          />
+        ) : null}
+      </FactsGroup>
+      <FactsGroup id="about-you" title={t('groups.you')}>
+        {displayName ? (
+          <FactEntry name={t('about.displayName')}>{displayName}</FactEntry>
+        ) : null}
+        {email ? <FactEntry name={t('about.email')}>{email}</FactEntry> : null}
+        <FactEntry name={t('about.role')}>{role}</FactEntry>
+        <FactEntry name={t('about.memberships')}>
+          {String(memberships)}
+        </FactEntry>
+        {actor ? (
+          <FactEntry name={t('about.actor')} mono copy={actor}>
             {actor}
-          </p>
-        </details>
-      ) : null}
+          </FactEntry>
+        ) : null}
+      </FactsGroup>
+      <FactsGroup id="about-third-party" title={t('about.thirdParty')}>
+        {THIRD_PARTY.map(({ id, href }) => (
+          <Row
+            key={id}
+            name={t(`about.notices.${id}.name`)}
+            description={t(`about.notices.${id}.what`)}
+            control={
+              <Button asChild variant="link" size="sm">
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={t('about.noticeLink', {
+                    license: t(`about.notices.${id}.license`),
+                    name: t(`about.notices.${id}.name`),
+                  })}
+                >
+                  {t(`about.notices.${id}.license`)}
+                </a>
+              </Button>
+            }
+          />
+        ))}
+      </FactsGroup>
     </>
   )
 }

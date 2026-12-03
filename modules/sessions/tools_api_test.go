@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/driverfacts"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 // The console names and offers tools from GET /v1/m/sessions/tools, and its tests read
@@ -65,6 +67,14 @@ func TestToolsReadIsTheDriverTable(t *testing.T) {
 		if row["key"] != f.Key || row["name"] != f.Name || row["name_stem"] != f.NameStem() || row["session"] != f.Session ||
 			row["vendor"] != f.Vendor || row["monogram"] != f.Monogram || row["color"] != f.Color {
 			t.Fatalf("row %d = %v, want %s %q stem %q session %v vendor %q mark %q %q", i, row, f.Key, f.Name, f.NameStem(), f.Session, f.Vendor, f.Monogram, f.Color)
+		}
+		// The console asks a tool's sign-in routes only when the engine runs its login.
+		if got, listed := row["sign_in"]; (f.SignIn == "" && listed) || (f.SignIn != "" && got != f.SignIn) {
+			t.Fatalf("%s: sign_in = %v, want %q (absent when empty)", f.Key, got, f.SignIn)
+		}
+		kinds, _ := row["assigned_skill_kinds"].([]any)
+		if want := skillset.DeliveredKinds(f.Key); len(kinds) != len(want) || fmt.Sprint(kinds) != fmt.Sprint(want) {
+			t.Fatalf("%s: assigned skill kinds %v, want what its launch receives %v", f.Key, row["assigned_skill_kinds"], want)
 		}
 		bindings, _ := row["bindings"].([]any)
 		if len(bindings) != len(f.Bindings) {

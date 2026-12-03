@@ -3,7 +3,7 @@ title: "Prometheus で監視する（SLO、メトリクス、アラート）"
 description: >-
   エンジンの /metrics をスクレイプし、公開されている SLO ターゲットを採用し、
   同梱のバーンレートアラートルールを読み込む。製品自身のランブックが鍵とする
-  ものと同じ SLI を、単一ライターの数値を正直に明示したうえで使用する。
+  ものと同じ SLI を、単一ライターの数値をありのままに示したうえで使用する。
 ---
 
 エンジンは HTTP リスナー上で 3 つの運用エンドポイントを公開しており、いずれも
@@ -11,8 +11,8 @@ description: >-
 
 | エンドポイント | 認証 | 目的 |
 |---|---|---|
-| `/livez` | なし | プロセスの生存確認 — **依存関係チェックなし**。そのためストア障害が再起動ループを引き起こすことはない |
-| `/readyz` | なし | レディネス — ストアへの ping（および HA リーダーシップ）：`200 {"status":"ok","store":"up","leader":true,…}`、`503 {"status":"unavailable","store":"down"}`、または HA スタンバイ時に `503 {"status":"standby",…,"leader":false}` |
+| `/livez` | なし | プロセスの生存確認：**依存関係チェックなし**。そのためストア障害が再起動ループを引き起こすことはない |
+| `/readyz` | なし | レディネス、ストアへの ping（および HA リーダーシップ）：`200 {"status":"ok","store":"up","leader":true,…}`、`503 {"status":"unavailable","store":"down"}`、または HA スタンバイ時に `503 {"status":"standby",…,"leader":false}` |
 | `/metrics` | なし | Prometheus エクスポジション。意図的に未認証：運用系列を運び、テナントデータは決して運ばない |
 
 `/readyz` への到達性が可用性 SLI **そのもの** です。
@@ -24,20 +24,20 @@ description: >-
 
 | 系列 | 何を示すか |
 |---|---|
-| `olivares_store_up` | ストアが ping に応答する — あらゆるランブックが最初に確認するもの |
+| `olivares_store_up` | ストアが ping に応答する：あらゆるランブックが最初に確認するもの |
 | `olivares_http_requests_total{code}` | リクエスト成功 SLI（`code!~"5.."`） |
 | `olivares_http_request_duration_seconds` | API レイテンシ（下記の p99 ターゲット） |
-| `olivares_ingest_duration_seconds` | **バックプレッシャー SLI** — サブスクライバーが飽和するとインジェスト p99 が上昇する |
+| `olivares_ingest_duration_seconds` | **バックプレッシャー SLI**：サブスクライバーが飽和するとインジェスト p99 が上昇する |
 | `olivares_ingest_observations_total` / `olivares_ingest_rejected_total` | インジェストのスループットと拒否 |
 | `olivares_eventbus_queue_depth` / `_queue_capacity`（サブスクライバーごと） | どのモジュールが遅いコンシューマーか |
 | `olivares_eventbus_publish_blocked_total` | バックプレッシャーイベント（バスはブロックする。ドロップはしない） |
-| `olivares_eventbus_bridge_*` | 分散バスが有効なときの NATS ブリッジの健全性 — `_connected`、`_pending_messages`、`_dropped_total`（ノード間配信は at-most-once。ドロップはカウントされ、決して黙殺されない） |
-| `olivares_audit_checkpoint_age_seconds` | 改ざん検知の鮮度 — チェックポイント間隔の 2 倍を超えたらアラート |
+| `olivares_eventbus_bridge_*` | 分散バスが有効なときの NATS ブリッジの健全性：`_connected`、`_pending_messages`、`_dropped_total`（ノード間配信は at-most-once。ドロップはカウントされ、決して黙殺されない） |
+| `olivares_audit_checkpoint_age_seconds` | 改ざん検知の鮮度：チェックポイント間隔の 2 倍を超えたらアラート |
 | `olivares_auth_login_attempts_total{outcome}` | ログインの成功 / 失敗 / ロックアウト / 中断 |
 | `olivares_http_ratelimit_decisions_total{decision}` | レートリミットの圧力 |
 | `olivares_grpc_requests_total` / `olivares_grpc_request_duration_seconds` | コレクター→コアのインジェストプレーン |
 
-## SLO ターゲット（公開済み、正直）
+## SLO ターゲット（公開済み）
 
 以下はシングルノードと HA デプロイメントの運用目標であり、トポロジーの実測結果や
 顧客への約束ではありません。達成を主張する前に、対象のデプロイメントとワークロードを
@@ -88,6 +88,6 @@ Kubernetes では、チャートの `ServiceMonitor` オプションが Promethe
 
 ## アラートが発火したら
 
-症状ごとの診断 — ストアダウン、インジェスト p99 高、バス飽和、チェックポイント陳腐化 — は
+症状ごとの診断（ストアダウン、インジェスト p99 高、バス飽和、チェックポイント陳腐化）は
 [トラブルシューティングページ](/ja/how-to/troubleshooting/) にあります。これはアラートのアノテーションが
 参照するのと同じランブックから抽出されています。

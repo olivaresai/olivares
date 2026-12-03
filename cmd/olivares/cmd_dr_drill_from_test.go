@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,7 +29,7 @@ import (
 // that ran it. A missed target still records the report and exits 7.
 func TestDRDrillFromRealBundle(t *testing.T) {
 	prevVersion := version
-	version = "1.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	src := t.TempDir()
 	seedDataDir(t, src)

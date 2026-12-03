@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -19,17 +19,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
 }))
-vi.mock('@/features/agentops/api', async (orig) => ({
-  ...(await orig<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: { activity: vi.fn(), activityAgent: vi.fn() },
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
-import type { RunActivityDTO, RunDTO } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { RunActivityDTO, RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import i18n from '@/lib/i18n'
 import { SessionActivity } from './session-activity'
-import { en, es, zh, ja, de, ru, fr } from './i18n'
+import { en } from './i18n'
+import es from './i18n/es.json'
+import zh from './i18n/zh.json'
+import ja from './i18n/ja.json'
+import de from './i18n/de.json'
+import ru from './i18n/ru.json'
+import fr from './i18n/fr.json'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const run = {
   run_ref: 'run_1',
@@ -357,7 +366,7 @@ describe('SessionActivity', () => {
     )
   })
 
-  it("opens a subagent's transcript, and only a subagent that has one", async () => {
+  it("opens a subagent's own view and goes back; one the tool has not named says so", async () => {
     const user = userEvent.setup()
     vi.mocked(agentOpsApi.activityAgent).mockResolvedValue({
       agent_id: 'a442c29bf1c636f28',
@@ -368,29 +377,83 @@ describe('SessionActivity', () => {
       ],
     })
     show()
-    const first = await screen.findByRole('button', {
-      name: /Write agent-a\.txt/,
-    })
-    expect(first).toHaveAttribute('aria-expanded', 'false')
-    // A running agent has no id yet, so there is no transcript to open.
+    await user.click(
+      await screen.findByRole('treeitem', { name: /Write agent-a\.txt/ }),
+    )
+    const view = await screen.findByTestId('agent-view')
     expect(
-      screen.getByRole('button', { name: /Write agent-b\.txt/ }),
-    ).toBeDisabled()
-    await user.click(first)
-    expect(first).toHaveAttribute('aria-expanded', 'true')
-    const transcript = await screen.findByTestId('activity-agent-transcript')
-    expect(
-      await within(transcript).findByText('Write agent-a.txt containing A'),
+      await within(view).findByText('Write agent-a.txt containing A'),
     ).toBeInTheDocument()
+    expect(within(view).getByText('1 tool call')).toBeInTheDocument()
     expect(
-      within(transcript).getByText(/1 tool call · 72,734 tokens/),
+      within(screen.getByTestId('agent-context')).getByText(
+        /Claude Haiku 5\.5 · 72,734 tokens/,
+      ),
     ).toBeInTheDocument()
     expect(agentOpsApi.activityAgent).toHaveBeenCalledWith(
       'run_1',
       'a442c29bf1c636f28',
       expect.anything(),
     )
+    await user.click(
+      within(view).getByRole('button', { name: 'Back to the session' }),
+    )
+    // A running agent the tool has not named yet opens too, and says why it has no
+    // conversation to show yet.
+    await user.click(
+      await screen.findByRole('treeitem', { name: /Write agent-b\.txt/ }),
+    )
+    expect(await screen.findByTestId('agent-not-named')).toBeInTheDocument()
+    expect(screen.queryByTestId('agent-conversation')).toBeNull()
   })
+
+  // Which session's subagents show a conversation is the engine's answer
+  // (reads_agent_transcripts), not a tool name: a driver the engine has learned to read shows
+  // it, one it does not read says so even when it is called claude, and an engine that does not
+  // say keeps Claude Code only.
+  it.each([
+    [
+      'a driver the engine says it reads',
+      { provider_driver: 'acme', reads_agent_transcripts: true },
+      true,
+    ],
+    [
+      'a driver the engine says it does not read',
+      { provider_driver: 'codex', reads_agent_transcripts: false },
+      false,
+    ],
+    [
+      'Claude Code that the engine says it does not read',
+      { provider_driver: 'claude', reads_agent_transcripts: false },
+      false,
+    ],
+    ['Claude Code on an older engine', { provider_driver: 'claude' }, true],
+    ['another tool on an older engine', { provider_driver: 'acme' }, false],
+  ] as const)(
+    '%s: its subagent shows a conversation: %s',
+    async (_what, over, reads) => {
+      const user = userEvent.setup()
+      vi.mocked(agentOpsApi.activityAgent).mockResolvedValue({
+        agent_id: 'a442c29bf1c636f28',
+        turns: [],
+      })
+      show(undefined, { ...run, ...over } as RunDTO)
+      await user.click(
+        await screen.findByRole('treeitem', { name: /Write agent-a\.txt/ }),
+      )
+      await screen.findByTestId('agent-view')
+      if (reads) {
+        expect(
+          await screen.findByTestId('agent-conversation'),
+        ).toBeInTheDocument()
+        expect(screen.queryByTestId('agent-no-transcript')).toBeNull()
+      } else {
+        expect(screen.getByTestId('agent-no-transcript')).toBeInTheDocument()
+        expect(screen.queryByTestId('agent-conversation')).toBeNull()
+        expect(agentOpsApi.activityAgent).not.toHaveBeenCalled()
+      }
+    },
+  )
 
   it('reads a new file as "new +N", a changed one as "+N −M", each by its name first', async () => {
     vi.mocked(agentOpsApi.activity).mockResolvedValue({
@@ -434,6 +497,31 @@ describe('SessionActivity', () => {
     expect(onOpenChanges).toHaveBeenCalledTimes(1)
   })
 
+  it("says the session's declared model where its transcript names none, as the header does", async () => {
+    vi.mocked(agentOpsApi.activity).mockResolvedValue({
+      ...ACTIVITY,
+      driver: 'codex',
+      model: undefined,
+      effort: undefined,
+      context_tokens: 0,
+      context_window: undefined,
+      agents: [],
+    } as unknown as RunActivityDTO)
+    show(undefined, {
+      ...run,
+      provider_driver: 'codex',
+      model_ref: 'gpt-5-codex',
+      effort: 'medium',
+    } as unknown as RunDTO)
+    const context = await screen.findByTestId('activity-context')
+    const model = within(context).getByText('GPT-5 Codex · Medium')
+    expect(model).toHaveAttribute('title', 'gpt-5-codex')
+    expect(within(context).queryByText('Not declared')).toBeNull()
+    // Nothing in context and no window yet: not reported, never «0 tokens · window unknown».
+    expect(within(context).getByText('Not reported yet')).toBeInTheDocument()
+    expect(within(context).queryByText(/0 tokens/)).toBeNull()
+  })
+
   it('says nothing has happened yet, and still shows the context', async () => {
     vi.mocked(agentOpsApi.activity).mockResolvedValue({
       ...ACTIVITY,
@@ -455,11 +543,13 @@ describe('SessionActivity', () => {
       new ApiError(
         409,
         'conflict',
-        'this session was given vault secrets, a repository credential or a managed credential',
+        'this session was given secrets that agents use, a repository credential or a managed credential',
       ),
     )
     show()
-    expect(await screen.findByRole('alert')).toHaveTextContent('vault secrets')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'secrets that agents use',
+    )
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByTestId('session-activity')).toBeInTheDocument()
     expect(agentOpsApi.activity).toHaveBeenCalledTimes(2)

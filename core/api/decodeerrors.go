@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -210,7 +210,7 @@ func jsonErrorPath(dec *json.Decoder, typ reflect.Type, path, name string, offse
 
 func jsonMemberPath(parent, name string) string {
 	for i, c := range name {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || i > 0 && c >= '0' && c <= '9') {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && c != '_' && (i <= 0 || c < '0' || c > '9') {
 			return parent + "[" + strconv.QuoteToASCII(name) + "]"
 		}
 	}
@@ -248,7 +248,7 @@ func jsonFieldType(typ reflect.Type, key string) reflect.Type {
 			for underlying.Kind() == reflect.Pointer {
 				underlying = underlying.Elem()
 			}
-			if f.PkgPath != "" && !(f.Anonymous && underlying.Kind() == reflect.Struct) {
+			if f.PkgPath != "" && (!f.Anonymous || underlying.Kind() != reflect.Struct) {
 				continue
 			}
 			tag := f.Tag.Get("json")

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,7 +64,16 @@ var ErrCoreSchemaVersionAhead = errors.New("sqlstore: the database records a cor
 // v28 adds nullable session last-used and client-kind metadata without backfill.
 // v29 adds issue-time API-token role provenance and a roster-based backfill for legacy rows.
 // v30 adds the nullable identity provider session a back-channel logout names.
-const coreSupportedMigrationVersion = coreAuthSessionIdPSessionVersion
+// v31 adds the nullable mark an administrator-typed password leaves on a user.
+// v32 adds the nullable relying-party id a passkey last completed a ceremony at.
+// v33 gives every stored MCP server without a target the reach "everyone" it had (mcpreachmigration.go).
+// v34 adds the nullable last recorded use of a secret.
+// v35 adds the per-consumer secret use tally with its tenant isolation guard.
+// v36 adds the (tenant_id, action, occurred_at, seq) index on audit_events.
+// v37 adds the append-only recording frame release relation and, on PostgreSQL, the
+// recording frame guard function (recordingframerelease.go).
+// v38 adds the per-point, per-day refusal tally with its tenant isolation guard.
+const coreSupportedMigrationVersion = coreRefusalTallyVersion
 
 // ErrCoreSchemaVersionUnrecognized is returned before any boot DDL when the database
 // records a version at or below the supported ceiling that this binary's compiled plan

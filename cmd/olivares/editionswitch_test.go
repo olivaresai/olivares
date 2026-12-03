@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,18 +29,28 @@ func TestInstallKindFollowsHowTheEngineWasInstalled(t *testing.T) {
 		name      string
 		container bool
 		k8s       string
+		appliance bool
+		wsl       bool
 		pkg       bool
 		want      string
 	}{
 		{name: "a tarball or a copied binary", want: installBinary},
 		{name: "a docker container", container: true, want: installContainer},
 		{name: "a kubernetes pod", k8s: "10.0.0.1", want: installKubernetes},
+		{name: "an Olivares AI Server appliance image", appliance: true, pkg: true, want: installAppliance},
+		{name: "a Windows WSL 2 Olivares distribution", wsl: true, pkg: true, want: installWSL},
 		{name: "the package-owned binary", pkg: true, want: installPackage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			previous, previousPkg := inContainer, installedPackageBinary
-			t.Cleanup(func() { inContainer, installedPackageBinary = previous, previousPkg })
+			previousAppliance, previousWSL := isApplianceInstall, isWSLInstall
+			t.Cleanup(func() {
+				inContainer, installedPackageBinary = previous, previousPkg
+				isApplianceInstall, isWSLInstall = previousAppliance, previousWSL
+			})
 			inContainer = func() bool { return tc.container }
+			isApplianceInstall = func() bool { return tc.appliance }
+			isWSLInstall = func() bool { return tc.wsl }
 			installedPackageBinary = "/nowhere/olivares"
 			if tc.pkg {
 				installedPackageBinary = exe
@@ -55,22 +65,109 @@ func TestInstallKindFollowsHowTheEngineWasInstalled(t *testing.T) {
 
 func TestEditionSwitchStepNamesTheCommandOfEachInstallation(t *testing.T) {
 	for _, tc := range []struct {
-		kind    string
-		command string
-		console bool
+		name       string
+		kind       string
+		pkgManager string
+		command    string
+		console    bool
 	}{
-		{installBinary, "olivares upgrade --edition business", true},
-		{installContainer, "docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes", true},
-		{installPackage, "sudo --preserve-env=OLIVARES_UPGRADE_TOKEN olivares upgrade --edition business --target /usr/bin/olivares --data-dir /var/lib/olivares", false},
-		{installKubernetes, "", false},
+		{name: "binary", kind: installBinary, command: "olivares upgrade --edition business", console: true},
+		{name: "container", kind: installContainer, command: "docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes", console: true},
+		{name: "appliance", kind: installAppliance, command: "sudo systemctl start olivares-edition.service", console: false},
+		{name: "wsl", kind: installWSL, command: `wsl.exe -d Olivares -u root -- sh -c "olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business"`, console: false},
+		{name: "package-apt", kind: installPackage, pkgManager: pkgManagerApt, command: "sudo olivares license connect apt-refresh --data-dir /var/lib/olivares && sudo apt-get update && sudo apt-get install -y olivares-business", console: false},
+		{name: "package-dnf", kind: installPackage, pkgManager: pkgManagerDnf, command: "sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares && sudo dnf swap -y olivares olivares-business", console: false},
+		{name: "package-other", kind: installPackage, pkgManager: "", command: "sudo --preserve-env=OLIVARES_UPGRADE_TOKEN olivares upgrade --edition business --target /usr/bin/olivares --data-dir /var/lib/olivares", console: false},
+		{name: "kubernetes", kind: installKubernetes, command: "", console: false},
 	} {
-		t.Run(tc.kind, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
+			prevPM := detectPackageManager
+			t.Cleanup(func() { detectPackageManager = prevPM })
+			detectPackageManager = func() string { return tc.pkgManager }
+
 			got := editionSwitchStep(tc.kind, false)
 			if got.Install != tc.kind || got.Command != tc.command || got.ConsoleAction != tc.console {
 				t.Fatalf("step = %+v, want command %q console=%v", got, tc.command, tc.console)
 			}
 			if got.Then == "" {
 				t.Fatal("the step does not say what follows the swap")
+			}
+		})
+	}
+}
+
+func TestEditionSwitchApplianceWSLAndPackageRequireConnectNotToken(t *testing.T) {
+	connected := connectedDir(t)
+	unconnected := t.TempDir()
+	t.Setenv("OLIVARES_UPGRADE_TOKEN", "tkn-should-not-replace-connect")
+
+	for _, tc := range []struct {
+		name           string
+		kind           string
+		pkgManager     string
+		wantInUnconn   []string
+		forbidInUnconn []string
+		wantInConn     []string
+	}{
+		{
+			name:           "appliance ED-swap preserves rollback",
+			kind:           installAppliance,
+			wantInUnconn:   []string{"olivares-edition.service", "rollback", "olivares license connect start", "olivares-business RPM"},
+			forbidInUnconn: []string{"--target /usr/bin/olivares", "OLIVARES_UPGRADE_TOKEN"},
+			wantInConn:     []string{"olivares-edition.service", "rollback"},
+		},
+		{
+			name:           "wsl Debian swap uses wsl.exe -d Olivares",
+			kind:           installWSL,
+			wantInUnconn:   []string{"wsl.exe -d Olivares", "olivares license connect start", "WSL 2"},
+			forbidInUnconn: []string{"OLIVARES_UPGRADE_TOKEN"},
+			wantInConn:     []string{"WSL 2"},
+		},
+		{
+			name:           "apt package swap",
+			kind:           installPackage,
+			pkgManager:     pkgManagerApt,
+			wantInUnconn:   []string{"olivares license connect start", "apt"},
+			forbidInUnconn: []string{"--target /usr/bin/olivares", "OLIVARES_UPGRADE_TOKEN"},
+			wantInConn:     []string{"apt"},
+		},
+		{
+			name:           "dnf package swap",
+			kind:           installPackage,
+			pkgManager:     pkgManagerDnf,
+			wantInUnconn:   []string{"olivares license connect start", "DNF"},
+			forbidInUnconn: []string{"--target /usr/bin/olivares", "OLIVARES_UPGRADE_TOKEN"},
+			wantInConn:     []string{"DNF"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prevPM := detectPackageManager
+			t.Cleanup(func() { detectPackageManager = prevPM })
+			detectPackageManager = func() string { return tc.pkgManager }
+
+			unconn := switchStepFor(tc.kind, unconnected)
+			if unconn.ConsoleAction {
+				t.Fatalf("console_action must be false for %s: %+v", tc.kind, unconn)
+			}
+			for _, want := range tc.wantInUnconn {
+				if !strings.Contains(unconn.Command+" "+unconn.Then, want) {
+					t.Errorf("unconnected %s step missing %q:\ncommand: %s\nthen: %s", tc.kind, want, unconn.Command, unconn.Then)
+				}
+			}
+			for _, forbid := range tc.forbidInUnconn {
+				if strings.Contains(unconn.Command+" "+unconn.Then, forbid) {
+					t.Errorf("unconnected %s step must not contain %q:\ncommand: %s\nthen: %s", tc.kind, forbid, unconn.Command, unconn.Then)
+				}
+			}
+
+			conn := switchStepFor(tc.kind, connected)
+			if strings.Contains(conn.Then, "olivares license connect start") {
+				t.Errorf("connected %s step should not ask to connect again: %s", tc.kind, conn.Then)
+			}
+			for _, want := range tc.wantInConn {
+				if !strings.Contains(conn.Command+" "+conn.Then, want) {
+					t.Errorf("connected %s step missing %q:\ncommand: %s\nthen: %s", tc.kind, want, conn.Command, conn.Then)
+				}
 			}
 		})
 	}
@@ -249,13 +346,11 @@ func TestCommercialEditionReadsTheLiveLicense(t *testing.T) {
 		d    api.LicenseDisplayInfo
 		want string
 	}{
-		{"none", api.LicenseDisplayInfo{Status: "none"}, ""},
-		{"expired", api.LicenseDisplayInfo{Status: "expired", SupportProfile: "business"}, ""},
-		{"invalid", api.LicenseDisplayInfo{Status: "invalid"}, ""},
-		{"valid business", api.LicenseDisplayInfo{Status: "valid", SupportProfile: "business"}, "business"},
-		{"valid enterprise by plan", api.LicenseDisplayInfo{Status: "valid", Plan: "Enterprise"}, "enterprise"},
-		{"valid, plan not named", api.LicenseDisplayInfo{Status: "valid", Plan: "pro"}, "business"},
-		{"perpetual", api.LicenseDisplayInfo{Status: "perpetual"}, "business"},
+		{"none or lapsed", api.LicenseDisplayInfo{Status: "expired", LicensedEdition: "community"}, ""},
+		{"unknown product", api.LicenseDisplayInfo{Status: "valid"}, ""},
+		{"engineer", api.LicenseDisplayInfo{Status: "valid", LicensedEdition: "engineer"}, "engineer"},
+		{"business", api.LicenseDisplayInfo{Status: "valid", LicensedEdition: "business"}, "business"},
+		{"enterprise", api.LicenseDisplayInfo{Status: "valid", LicensedEdition: "enterprise"}, "enterprise"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := commercialEdition(tc.d); got != tc.want {
@@ -365,6 +460,10 @@ func TestSwitchWithoutADownloadTokenOffersNoButton(t *testing.T) {
 // Every command the step prints is one `olivares upgrade` accepts: the words are written once, in
 // editionswitch.go, and a flag renamed there must break here and not in an owner's terminal.
 func TestEveryPrintedStepIsAnUpgradeTheFlagsAccept(t *testing.T) {
+	prevPM := detectPackageManager
+	t.Cleanup(func() { detectPackageManager = prevPM })
+	detectPackageManager = func() string { return "" }
+
 	for _, kind := range []string{installBinary, installContainer, installPackage} {
 		t.Run(kind, func(t *testing.T) {
 			fields := strings.Fields(editionSwitchStep(kind, false).Command)
@@ -385,12 +484,41 @@ func TestEveryPrintedStepIsAnUpgradeTheFlagsAccept(t *testing.T) {
 
 func TestEditionSwitchNoteNamesTheEditionAndOnlyAnExistingCommand(t *testing.T) {
 	ent := editionSwitchNote(withEdition(editionSwitchStep(installBinary, false), "enterprise"))
-	if !strings.Contains(ent, "Enterprise edition") || strings.Contains(ent, "Business edition") {
+	if !strings.Contains(ent, "Olivares AI Enterprise") || strings.Contains(ent, "Olivares AI Business") {
 		t.Errorf("an Enterprise license must be named Enterprise:\n%s", ent)
 	}
 	pod := editionSwitchNote(withEdition(editionSwitchStep(installKubernetes, false), "business"))
-	if strings.Contains(pod, "Next step") || !strings.Contains(pod, "roll the Business image") {
+	if strings.Contains(pod, "Next step") || !strings.Contains(pod, "roll the Olivares AI Business image") {
 		t.Errorf("a pod has no command to print:\n%s", pod)
+	}
+}
+
+// An Engineer or Enterprise owner reads the build the license names, never Business: the step
+// under the switch (console) and after `license install` is the same text. A Business license
+// still reads the Business build.
+func TestEditionSwitchThenNeverNamesBusinessForAnotherEdition(t *testing.T) {
+	prevPM := detectPackageManager
+	t.Cleanup(func() { detectPackageManager = prevPM })
+
+	for _, pm := range []string{"", pkgManagerApt, pkgManagerDnf} {
+		detectPackageManager = func() string { return pm }
+		for _, kind := range []string{installBinary, installContainer, installPackage, installAppliance, installWSL, installKubernetes} {
+			for _, token := range []bool{false, true} {
+				step := editionSwitchStep(kind, token)
+				for _, to := range []string{"engineer", "enterprise"} {
+					got := withEdition(step, to)
+					if strings.Contains(got.Then, "Business") || strings.Contains(editionSwitchNote(got), "Business") {
+						t.Errorf("%s (pm=%q token=%v), %s license: the step names Business:\n%s", kind, pm, token, to, editionSwitchNote(got))
+					}
+				}
+				if got := withEdition(step, "business"); got.Then != step.Then {
+					t.Errorf("%s (pm=%q token=%v): a Business license must keep the step as written: %q, want %q", kind, pm, token, got.Then, step.Then)
+				}
+			}
+		}
+	}
+	if got := withEdition(editionSwitchStep(installBinary, false), "engineer").Then; !strings.Contains(got, "run the licensed build") {
+		t.Errorf("an Engineer license on a binary install should read the licensed build: %q", got)
 	}
 }
 

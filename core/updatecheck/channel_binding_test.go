@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,11 +64,11 @@ func TestCheckRefusesAManifestSignedForAnotherChannel(t *testing.T) {
 	}
 	// The endpoint answers the SECURITY path with a genuine STABLE manifest — a stale
 	// mirror, a misrouted gate, or the wrong air-gap bundle all produce exactly this.
-	srv := serveManifestOnChannel(t, release.ChannelStable, release.ChannelSecurity, "26.900", priv)
+	srv := serveManifestOnChannel(t, release.ChannelStable, release.ChannelSecurity, "1.9.0", priv)
 
 	st := Check(context.Background(), Config{
 		Endpoint: srv.URL, Channel: release.ChannelSecurity, PubKey: pub,
-		CurrentVersion: "26.800", InstallID: "n1",
+		CurrentVersion: "1.8.0", InstallID: "n1",
 	})
 
 	if st.Error == "" {
@@ -96,11 +96,11 @@ func TestCheckAcceptsTheChannelItAskedFor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
-	srv := serveManifestOnChannel(t, release.ChannelSecurity, release.ChannelSecurity, "26.900", priv)
+	srv := serveManifestOnChannel(t, release.ChannelSecurity, release.ChannelSecurity, "1.9.0", priv)
 
 	st := Check(context.Background(), Config{
 		Endpoint: srv.URL, Channel: release.ChannelSecurity, PubKey: pub,
-		CurrentVersion: "26.800", InstallID: "n1",
+		CurrentVersion: "1.8.0", InstallID: "n1",
 	})
 
 	if st.Error != "" {
@@ -122,10 +122,10 @@ func TestCheckDefaultChannelIsStableAndStillAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
-	srv := serveManifestOnChannel(t, release.ChannelStable, release.ChannelStable, "26.900", priv)
+	srv := serveManifestOnChannel(t, release.ChannelStable, release.ChannelStable, "1.9.0", priv)
 
 	st := Check(context.Background(), Config{
-		Endpoint: srv.URL, PubKey: pub, CurrentVersion: "26.800", InstallID: "n1",
+		Endpoint: srv.URL, PubKey: pub, CurrentVersion: "1.8.0", InstallID: "n1",
 	})
 
 	if st.Error != "" {

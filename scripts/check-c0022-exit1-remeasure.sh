@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-c0022-exit1-remeasure.sh — 0022 Exit 1. No new SQL. Callers match 0016/0018.
@@ -26,7 +26,9 @@ ADJ="${OLIVARES_0022_ADJ:-design/ADJUDICACION-SLOTS-D1-LICENSE-WORKER-2026-08-17
 [ -f "$ADJ" ] || cannot "missing $ADJ"
 
 grep -q 'schema NOT TOUCHED' "$DOC" || fail "$DOC lost schema NOT TOUCHED"
+# language-data-begin: patterns over the Spanish wording of a design record
 if grep -qiE 'salida 2 wins|CREATE TABLE IF NOT EXISTS dodo_cohort_fragments in 0022|FIRMA A claimed' "$DOC"; then
+# language-data-end
 	fail "$DOC claims a close or schema this batch does not have"
 fi
 grep -q 'Salida 1' "$DOC" || fail "$DOC lost the required exit-code heading"
@@ -64,7 +66,7 @@ for k in ("u_f", "u_d"):
 # the mover of breaking a contract about COLUMNS - which is the class "a hardcoded expectation
 # certifies the drift it exists to catch". It fired for real on 2026-08-27 (split a
 # validator ~70 lines up; nothing about either INSERT changed). Two numbers are pinned instead,
-# and they are the ones the lote is actually about: HOW MANY COLUMNS each writer names.
+# and they are the ones the batch is actually about: HOW MANY COLUMNS each writer names.
 for k in ("line_grants_insert", "fragments_insert"):
     if data.get(k) != "derived":
         raise SystemExit(

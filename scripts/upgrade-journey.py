@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """upgrade-journey.py: an upgrade keeps the data, and the documented rollback works.
@@ -411,9 +411,21 @@ def bundle_args(backend):
     return ["--data-dir", backend.data_arg, "--engine", "sqlite", "--passphrase-file", f"{backend.bundle_arg}/pass"]
 
 
-def seed(backend, state):
+def installed_identity(backend, which, version=None, commit=None):
+    data = json.loads(cli_ok(backend, which, ["version", "--output", "json"], f"installed {which} engine identity"))
+    if not isinstance(data.get("version"), str) or not data["version"]:
+        raise Fail(f"the {which} engine returned no version")
+    if version is not None and data["version"] != version:
+        raise Fail(f"the {which} engine reports {data['version']!r}, expected {version!r}")
+    if commit is not None and data.get("commit") != commit:
+        raise Fail(f"the {which} engine reports commit {data.get('commit')!r}, expected {commit!r}")
+    return data
+
+
+def seed(backend, state, version=None, commit=None):
     """The OLD engine: 2 accounts, 1 provider key, 3 sessions that answered a turn; then a DR bundle."""
     api = backend.start("old")
+    state["old_version"] = installed_identity(backend, "old", version, commit)["version"]
     token = backend.setup_token()
     su = api.call("POST", "/v1/setup", {"token": token, "email": ADMIN, "password": PASSWORD})
     api.tenant = (su.get("organization") or {}).get("tenant_id", "")
@@ -449,7 +461,6 @@ def seed(backend, state):
     say(f"seeded on the old engine: 2 accounts, 1 provider key ({state['provider']['key_hint']!r}), {SESSIONS} sessions")
     backend.stop()
     # The pre-upgrade DR bundle (UPGRADE-AND-ROLLBACK.md section 3), taken with the OLD engine.
-    state["old_version"] = json.loads(cli_ok(backend, "old", ["version", "--output", "json"], "olivares version on the old engine"))["version"]
     prepare_bundle_dir(backend)
     cli_ok(backend, "old", ["dr", "backup", *bundle_args(backend), "--out", f"{backend.bundle_arg}/pre-upgrade.drbundle"],
            "dr backup with the old engine")
@@ -521,12 +532,10 @@ def check_audit_data(api, state, who):
 
 
 
-def upgrade(backend, state, expect_version):
+def upgrade(backend, state, expect_version, commit=None):
     """The NEW engine over the same data."""
     api = backend.start("new")
-    out = json.loads(cli_ok(backend, "new", ["version", "--output", "json"], "olivares version on the new engine"))
-    if out.get("version") != expect_version:
-        raise Fail(f"olivares version = {out.get('version')!r}, want {expect_version!r}")
+    out = installed_identity(backend, "new", expect_version, commit)
     if out["version"] == state["old_version"]:
         raise Fail(f"the new engine reports the old version {state['old_version']!r}: nothing was upgraded")
     api.tenant = state["tenant"]
@@ -555,7 +564,7 @@ def upgrade(backend, state, expect_version):
     backend.stop()
 
 
-def rollback(backend, state):
+def rollback(backend, state, commit=None):
     """The OLD engine again. A swap alone is only observed (an old engine may refuse an advanced
     store, section 5); the documented recovery is what must work: stop, restore the pre-upgrade
     bundle with the old engine, start it."""
@@ -576,6 +585,7 @@ def rollback(backend, state):
     api = backend.start("old")
     api.tenant = state["tenant"]
     api.sign_in(ADMIN)
+    installed_identity(backend, "old", state["old_version"], commit)
     check_data(api, state, "after the restore")
     emails = {u.get("email") for u in api.call("GET", "/v1/users").get("items", [])}
     if LATE in emails:
@@ -593,6 +603,9 @@ def main():
         s.add_argument("--old", required=True, help="old engine binary" if name == "process" else "old image (digest)")
         s.add_argument("--new", required=True, help="new engine binary" if name == "process" else "new image (digest)")
         s.add_argument("--new-version", required=True, help="what `olivares version` must report on the new engine")
+        s.add_argument("--old-version", help="authenticated origin version for a candidate journey")
+        s.add_argument("--old-commit", help="authenticated full origin commit")
+        s.add_argument("--new-commit", help="authenticated full target commit")
         s.add_argument("--skip-turns", action="store_true",
                        help="check the session rows but start no session: for a host that cannot confine sessions "
                             "(no Landlock), where the engine refuses to launch one; the turn is then reported NOT RUN")
@@ -601,6 +614,9 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # runs the finally blocks below
     if not args.new_version.strip():
         p.error("--new-version must not be empty")
+    if any(x is not None for x in (args.old_version, args.old_commit, args.new_commit)):
+        if not args.old_version or not all(re.fullmatch(r"[0-9a-f]{40}", x or "") for x in (args.old_commit, args.new_commit)):
+            p.error("a candidate journey requires its origin version and both full authenticated commits")
     work = tempfile.mkdtemp(prefix="upgrade-journey.")
     os.chmod(work, 0o700)
     repo = str(pathlib.Path(__file__).resolve().parent.parent)
@@ -622,9 +638,9 @@ def main():
             backend = ComposeBackend(work, args.old, args.new, repo, args.skip_turns)
         state = {}
         try:
-            seed(backend, state)
-            upgrade(backend, state, args.new_version)
-            rollback(backend, state)
+            seed(backend, state, args.old_version, args.old_commit)
+            upgrade(backend, state, args.new_version, args.new_commit)
+            rollback(backend, state, args.old_commit)
         finally:
             try:
                 backend.close()

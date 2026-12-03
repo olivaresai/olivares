@@ -1,31 +1,34 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useRouterState } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { STATE_SENTENCE, STATE_TITLE } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { Spinner } from '@/components/ui/spinner'
 import { useRouteAccess } from '@/features/navigation/authorization'
 import { viewLabel } from '@/features/navigation/model'
+import { useViewOpens } from '@/features/navigation/places'
 import { PermittedVisit } from '@/features/navigation/permitted-visit'
+import { PLACED_MODULES } from '@/features/module-spec.gen'
 import type { FeatureView } from '@/features/registry'
 import { useAuth } from '@/lib/auth/context'
+import { useServerInfo } from '@/lib/hooks/use-server-info'
 import { cn } from '@/lib/utils'
-import { useModuleEnabled } from '@/stores/modules'
+import { moduleOfView, useModuleEnabled } from '@/stores/modules'
 import { topBarLabel } from './document-title'
 import { ModuleOffPage } from './module-off-page'
+import { EDITION_SLOTS } from '@/features/edition-slots'
+import { EditionRefusalNote, QueryErrorState } from './query-error-state'
 import { frameFor } from './page-frames'
 import { SystemAdminOnly } from './system-admin-only'
-// ⛔ THE MODULE THAT TRANSLATES REGISTERS ITS NAMESPACE. This gate renders four
-//    `communications:capability.*` sentences and never loaded their bundle, so in a chunk
-//    that had not already pulled the feature in they resolved to raw dotted keys — the
-//    exact class `check-i18n-namespaces` exists to catch, and it was failing on this file
-//    before this change: "namespace communications is never registered in 60 chunk(s)".
-//    The four keys are the honest vocabulary of a capability answer and are not duplicated
-//    into `errors`; the namespace comes to the gate instead.
-import '@/features/communications/i18n'
+// ⛔ THE GATE'S SENTENCES ARE FOUNDATION WORDS (`errors:access.*`). Every route renders this
+//    gate, so what it imports is in the startup graph: it used to import the communications
+//    bundle for these eight sentences, 684 KB of JSON in eleven languages before the first
+//    paint. The foundation loads the active language only and is registered before
+//    any route renders, so the sentences can never resolve to raw keys.
 
 /**
  * RequirePermission gates a route's content on the authority the ENGINE established for
@@ -63,6 +66,37 @@ export function RequirePermission({
   const search = useRouterState({ select: (s) => s.location.searchStr })
   const access = useRouteAccess(view, search)
   const moduleOn = useModuleEnabled()(view.permission, view.id)
+  const serverInfo = useServerInfo()
+  // A view placed above the edition held here (registry `minEdition`, the module spec's for
+  // a built-in module) says the whole edition line in its place, to whoever may open it and
+  // reaches its address: always where nothing it stores reads below its edition; where it
+  // does, while its module is off, since turning that on opens no edition. The open read of
+  // every edition (`listedBelow`) never says it: turning its module on opens it. Navigation
+  // offers it only as a closed row (BusinessRows). The line names a placed module as the
+  // engine's refusal does.
+  const edition = useViewOpens()(view, moduleOn) ? undefined : view.minEdition
+  const module = moduleOfView(view.permission, view.id)
+  // A view placed by one route of its module names that route's capability, as the engine's
+  // refusal does; a view placed with its module names the module.
+  const capability =
+    module && Object.hasOwn(PLACED_MODULES, module)
+      ? module
+      : view.placedRoute?.capability
+  const editionNote =
+    view.minEdition && !serverInfo.isSuccess ? (
+      serverInfo.isError ? (
+        <QueryErrorState
+          error={serverInfo.error}
+          retry={() => void serverInfo.refetch()}
+        />
+      ) : (
+        <CheckingNotice />
+      )
+    ) : edition ? (
+      <EditionRefusalNote
+        refusal={{ edition, capability: capability ?? view.id, message: '' }}
+      />
+    ) : null
   // ⛔ ONE POSITION, ALWAYS THE SAME ONE, AND ALWAYS AROUND THE ANSWER THIS GATE ALREADY
   //    DECIDED. A view may declare a continuity boundary (registry `continuity`); it is
   //    mounted here, wrapping `body` below — the protected children when they are
@@ -80,10 +114,16 @@ export function RequirePermission({
   //    A view that declares nothing renders exactly what it rendered before.
   const Continuity = view.continuity
   const notice =
-    access.kind === 'permitted' ? null : access.kind === 'checking' ? (
+    access.kind === 'permitted' ? (
+      editionNote
+    ) : access.kind === 'checking' ? (
       <CheckingNotice />
     ) : access.kind === 'forbidden' ? (
-      <ForbiddenNotice systemOnly={view.permission === 'system:admin'} />
+      <ForbiddenNotice
+        systemOnly={view.permission === 'system:admin'}
+        page={viewLabel(t, view.id)}
+        feature={view.id}
+      />
     ) : access.globalAccount ? (
       <GlobalAccountNotice />
     ) : (
@@ -98,8 +138,9 @@ export function RequirePermission({
   // technology and is not painted twice.
   const label = viewLabel(t, view.id)
   const titleHidden = label === topBarLabel(t, view.path)
+  // A view the edition does not hold says so first: turning its module on cannot open it.
   const body =
-    !moduleOn && access.kind === 'permitted' ? (
+    !moduleOn && access.kind === 'permitted' && !editionNote ? (
       <ModuleOffPage view={view} titleHidden={titleHidden} />
     ) : notice ? (
       <>
@@ -114,7 +155,10 @@ export function RequirePermission({
       </>
     )
   return Continuity ? (
-    <Continuity admitted={access.kind === 'permitted'} access={access.observed}>
+    <Continuity
+      admitted={access.kind === 'permitted' && !editionNote}
+      access={access.observed}
+    >
       {body}
     </Continuity>
   ) : (
@@ -143,7 +187,7 @@ function ReadOnlyNotice({ view }: { view: FeatureView }) {
 
 /** No answer yet. It says so and keeps its place; it is never rendered as a refusal. */
 function CheckingNotice() {
-  const { t } = useTranslation('communications')
+  const { t } = useTranslation('errors')
   return (
     <div
       data-slot="capability-checking"
@@ -151,26 +195,59 @@ function CheckingNotice() {
       role="status"
       aria-live="polite"
     >
-      <Spinner />
+      {/* The notice is the one live region: the spinner's own status would say it twice. */}
+      <Spinner aria-hidden="true" />
       <span className="ml-3 text-body text-muted-foreground">
-        {t('capability.checking')}
+        {t('access.checking')}
       </span>
     </div>
   )
 }
 
-/** The one case that may be shown as a refusal: the engine decided and said so. */
-function ForbiddenNotice({ systemOnly }: { systemOnly: boolean }) {
-  const { t } = useTranslation('errors')
+/** Who grants access to a person refused here: whoever holds membership:write with a role
+ * that covers theirs (core/auth RoleCovers). An administrator cannot widen another
+ * administrator past their own role, and an owner is helped only by another owner. */
+function grantorKey(role: string): string {
+  if (role === 'owner') return 'forbidden.grantedByAnotherOwner'
+  if (role === 'admin') return 'forbidden.grantedByOwner'
+  return 'forbidden.grantedByOwnerOrAdmin'
+}
+
+/** The one case that may be shown as a refusal: the engine decided and said so. A deep link
+ * only (the navigation never shows this door): it names the page, the person's role and who
+ * grants access ( V3), and offers «Request access», which the engine records
+ * ( V5).*/
+export function ForbiddenNotice({
+  systemOnly,
+  page,
+  feature,
+}: {
+  systemOnly: boolean
+  page: string
+  feature: string
+}) {
+  const { t } = useTranslation(['errors', 'auth'])
+  const { activeRole } = useAuth()
+  const RequestAccess = EDITION_SLOTS.RequestAccess
   // The system-administrator notice is the same banner under the page heading everywhere;
   // only the generic refusal is a centered state of its own.
   if (systemOnly) return <SystemAdminOnly />
+  // A refusal does not establish its cause: confinement and scoped decisions also apply.
+  const role = activeRole
+    ? t(`auth:roles.${activeRole}`, { defaultValue: activeRole })
+    : null
   return (
     <div className="flex min-h-[60vh] items-center justify-center">
       <ForbiddenState
-        title={t('forbidden.title')}
-        description={t('forbidden.description')}
-      />
+        title={t('forbidden.notInRole', { page })}
+        description={
+          activeRole
+            ? `${t('forbidden.roleExcludes', { page, role })} ${t(grantorKey(activeRole))}`
+            : t('forbidden.noRole', { page })
+        }
+      >
+        {RequestAccess && <RequestAccess feature={feature} />}
+      </ForbiddenState>
     </div>
   )
 }
@@ -183,7 +260,7 @@ function ForbiddenNotice({ systemOnly }: { systemOnly: boolean }) {
  * member asks.
  */
 function GlobalAccountNotice() {
-  const { t } = useTranslation('communications')
+  const { t } = useTranslation('errors')
   return (
     <div
       data-slot="capability-global-account"
@@ -191,13 +268,9 @@ function GlobalAccountNotice() {
       role="status"
       aria-live="polite"
     >
-      <div className="max-w-md space-y-2 text-center">
-        <p className="text-body font-medium">
-          {t('capability.globalAccountTitle')}
-        </p>
-        <p className="text-body text-muted-foreground">
-          {t('capability.globalAccountBody')}
-        </p>
+      <div className="flex max-w-[480px] flex-col items-center gap-2 text-center">
+        <p className={STATE_TITLE}>{t('access.globalAccountTitle')}</p>
+        <p className={STATE_SENTENCE}>{t('access.globalAccountBody')}</p>
       </div>
     </div>
   )
@@ -209,7 +282,7 @@ function GlobalAccountNotice() {
  * console could not establish an answer. Neither names a cause.
  */
 function NeutralNotice({ undisclosed }: { undisclosed: boolean }) {
-  const { t } = useTranslation('communications')
+  const { t } = useTranslation('errors')
   return (
     <div
       data-slot={
@@ -219,26 +292,20 @@ function NeutralNotice({ undisclosed }: { undisclosed: boolean }) {
       role="status"
       aria-live="polite"
     >
-      <div className="max-w-md space-y-2 text-center">
-        <p className="text-body font-medium">
+      <div className="flex max-w-[480px] flex-col items-center gap-2 text-center">
+        <p className={STATE_TITLE}>
           {t(
-            undisclosed
-              ? 'capability.undisclosedTitle'
-              : 'capability.unavailableTitle',
+            undisclosed ? 'access.undisclosedTitle' : 'access.unavailableTitle',
           )}
         </p>
-        <p className="text-body text-muted-foreground">
-          {t(
-            undisclosed
-              ? 'capability.undisclosedBody'
-              : 'capability.unavailableBody',
-          )}
+        <p className={STATE_SENTENCE}>
+          {t(undisclosed ? 'access.undisclosedBody' : 'access.unavailableBody')}
         </p>
         <p
           data-slot="capability-retry"
           className="text-caption text-muted-foreground"
         >
-          {t('capability.retrying')}
+          {t('access.retrying')}
         </p>
       </div>
     </div>

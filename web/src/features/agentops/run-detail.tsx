@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -36,20 +36,20 @@ import { ApiError } from '@/lib/api/errors'
 import { governanceKeys } from '@/features/governance/api'
 import { useAuth } from '@/lib/auth/context'
 import { cn } from '@/lib/utils'
-import { agentOpsApi, agentOpsKeys } from './api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { DiscardWorktreeOption } from './discard-worktree-option'
 import { GovernancePanel } from './governance-panel'
 import { LiveConsole } from './live-console'
 import { RunStateBadge } from './run-state-badge'
 import { useRunLedger } from './run-state-word'
-import { useAuthBoundary } from './auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import {
   nameProfileRefs,
   namesProfiles,
   profileLabel,
   type RunDTO,
   type RunEventDTO,
-} from './types'
+} from '@/lib/api/sessions/types'
 import { useDiscardedQueueNotice } from './run-queue'
 import { currentControlFence } from './work-fence'
 import './i18n'
@@ -97,7 +97,7 @@ export function RunDetailSheet({
           <>
             <SheetHeader>
               <SheetTitle className="flex items-center gap-2">
-                <Terminal className="size-4 text-accent-text" />
+                <Terminal className="size-4 text-text-2" />
                 <NamedRef
                   className="min-w-0 text-heading"
                   name={runNaming.from === 'untitled' ? null : runNaming.text}
@@ -122,6 +122,17 @@ export function RunDetailSheet({
                 data-slot="mcp-governance-warning"
               >
                 {run.mcp_governance_warning}
+              </p>
+            ) : null}
+            {/* A secret granted to the person who started the run is not in
+                it yet. The engine's sentence, shown as-is. */}
+            {run.secret_grant_notice ? (
+              <p
+                role="note"
+                className="text-caption text-text-2"
+                data-slot="secret-grant-notice"
+              >
+                {run.secret_grant_notice}
               </p>
             ) : null}
             <Tabs value={tab} onValueChange={setTab}>
@@ -151,7 +162,7 @@ export function RunDetailSheet({
               </TabsContent>
             </Tabs>
 
-            <p className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-foreground">
+            <p className="flex items-start gap-1.5 text-metadata leading-snug text-muted-foreground">
               <ShieldCheck className="mt-0.5 size-3 shrink-0" />
               {t('detail.minimalData')}
             </p>
@@ -192,9 +203,15 @@ export function RunDetailSheet({
     const onErr = (err: unknown) =>
       toast.error(err instanceof ApiError ? err.message : t('title'))
 
+    // Each control's variable is the tenant it was pressed in: a control paused
+    // offline and resumed after a tenant switch still acts there.
     const stop = useMutation({
-      mutationFn: async () =>
-        agentOpsApi.stop(run.run_ref, await currentControlFence(run)),
+      mutationFn: async (tenant: string | null) =>
+        agentOpsApi.stop(
+          run.run_ref,
+          await currentControlFence(run, { tenant }),
+          { tenant },
+        ),
       onSuccess: () => {
         setConfirm(null)
         void qc.invalidateQueries({
@@ -205,13 +222,15 @@ export function RunDetailSheet({
       onError: onErr,
     })
     const resume = useMutation({
-      mutationFn: () => agentOpsApi.resume(run.run_ref),
+      mutationFn: (tenant: string | null) =>
+        agentOpsApi.resume(run.run_ref, undefined, { tenant }),
       onSuccess: () => invalidate(),
       onError: onErr,
     })
     const noticeDiscarded = useDiscardedQueueNotice()
     const cleanup = useMutation({
-      mutationFn: () => agentOpsApi.cleanup(run.run_ref, discardWorktree),
+      mutationFn: (tenant: string | null) =>
+        agentOpsApi.cleanup(run.run_ref, discardWorktree, { tenant }),
       onSuccess: (released) => {
         noticeDiscarded(released.discarded_queue)
         closeConfirm()
@@ -236,7 +255,9 @@ export function RunDetailSheet({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => (confirmStop ? setConfirm('stop') : stop.mutate())}
+            onClick={() =>
+              confirmStop ? setConfirm('stop') : stop.mutate(activeTenant)
+            }
             disabled={stop.isPending}
           >
             <Square className="size-3.5" />
@@ -247,7 +268,7 @@ export function RunDetailSheet({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => resume.mutate()}
+            onClick={() => resume.mutate(activeTenant)}
             disabled={resume.isPending}
           >
             <Play className="size-3.5" />
@@ -282,7 +303,7 @@ export function RunDetailSheet({
           description={tSettings('stopConfirm.description')}
           confirmLabel={tSettings('stopConfirm.confirm')}
           pending={stop.isPending}
-          onConfirm={() => stop.mutate()}
+          onConfirm={() => stop.mutate(activeTenant)}
         />
         <ConfirmDialog
           open={confirm === 'cleanup'}
@@ -291,7 +312,7 @@ export function RunDetailSheet({
           description={t('detail.minimalData')}
           confirmLabel={t('actions.cleanup')}
           pending={cleanup.isPending}
-          onConfirm={() => cleanup.mutate()}
+          onConfirm={() => cleanup.mutate(activeTenant)}
         >
           {run.worktree_branch && run.state !== 'cleaned' && (
             <DiscardWorktreeOption
@@ -363,7 +384,7 @@ function Chip({
     <span
       title={title}
       className={cn(
-        'inline-flex items-center rounded-sm border px-1.5 py-0.5 text-[11px] font-medium',
+        'inline-flex items-center rounded-sm border px-1.5 py-0.5 text-metadata font-medium',
         cls,
       )}
     >
@@ -453,7 +474,7 @@ function EventRow({
           </span>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-3 text-metadata text-muted-foreground">
         <span className="truncate font-mono" title={e.payload_hash}>
           {t('events.payloadHash')}: {e.payload_hash.slice(0, 16)}…
         </span>

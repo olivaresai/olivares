@@ -1,13 +1,13 @@
 ---
 title: "Módulo XIX — la API propia y la superficie manage-as-code"
 description: >-
-  La superficie fundacional del motor: cada acción del control plane sobre una única
-  API REST/gRPC, más un provider de Terraform para que el propio control plane se
+  La superficie fundacional del motor: cada acción del servidor sobre una única
+  API REST/gRPC, más un provider de Terraform (Olivares AI Business) para que el propio servidor se
   declare y se versione. Cuál es el contrato de la API, qué gestiona el provider, y
   los límites honestos de cada uno.
 ---
 
-> La API REST sigue disponible en Community. El proveedor Terraform es un artefacto de despliegue Business; su código fuente y paquetes se distribuyen por el canal Business.
+> La API REST sigue disponible en Olivares AI Community. El proveedor Terraform es un artefacto de despliegue Olivares AI Business; su código fuente y paquetes se distribuyen por el canal Olivares AI Business.
 
 
 El módulo XIX no es una funcionalidad atornillada al motor — **es** la superficie del motor.
@@ -65,14 +65,14 @@ deliberadamente pequeño y declarado:
 | data source | `olivares_deployment` / `olivares_server_info` | una definición de despliegue; metadatos del motor |
 
 Estos son los **únicos** recursos y data sources que sirve el provider. Declarar un
-`olivares_deployment` registra el estado deseado en el control plane — **no** toca la
-infraestructura; la ruta de apply pertenece al [módulo VII](/es/reference/modules/vii-deploy/)
+`olivares_deployment` registra el estado deseado en el servidor — **no** toca la
+infraestructura; la ruta de apply pertenece al módulo VII (Olivares AI Business)
 y es una costura deny-closed.
 
 :::caution[Límites honestos]
 - **`olivares_deployment` declara; no despliega.** El recurso escribe una *definición* de
   despliegue a través de las rutas del módulo VII. El `apply`/`retire` vivo contra
-  infraestructura real es una función Business (Community responde `501`) y una **costura deny-closed que devuelve `503`** hasta que un operador
+  infraestructura real es una función Olivares AI Business (Olivares AI Community responde `501`) y una **costura deny-closed que devuelve `503`** hasta que un operador
   aprovisiona un executor — declarar un despliegue en HCL nunca muta tu estate.
 - **El OpenAPI estable no es todo el cable.** La superficie estable del núcleo está en el
   contrato publicado (`/openapi.json`); las rutas de módulo (por ejemplo las lecturas del
@@ -86,9 +86,7 @@ y es una costura deny-closed.
 - **La superficie del provider es pequeña a propósito.** Cuatro recursos y cinco data sources —
   no toda la API como IaC. Cualquier cosa fuera de ese conjunto se gestiona por REST/CLI, no se
   declara en HCL hoy.
-- **La licencia es atestación, nunca una puerta de funcionalidad.** El producto es íntegro bajo
-  su licencia; la comprobación de licencia offline solo registra el titular y el estado y nunca
-  deshabilita, degrada ni bloquea ninguna petición de API ni el arranque.
+- **Una licencia activa Engineer y Business.** La API REST está abierta en todas las ediciones. Por debajo de la edición que necesita una capacidad, sus rutas responden `403` con el código `edition_required` y el nombre de la edición; lo que una persona guardó sigue siendo legible donde la página del módulo lo indica.
 :::
 
 ## Seguro por defecto
@@ -108,11 +106,7 @@ XIX también incluye **suscripciones a eventos self-service por tenant**: suscri
 sobre el catálogo de eventos del bus (`edge.observed`, `cost.sampled`, `finding.reported`,
 `audit.recorded`, …) con **entrega durable at-least-once** — reintentos con backoff, una cola
 dead-letter, y replay desde un cursor — a un webhook firmado con HMAC o a un
-[sink SIEM](/es/how-to/cookbook/push-to-siem/). El módulo notify
-([XV](/es/reference/modules/xv-notify/)) sigue siendo el *router* de alertas a destinos
-aprovisionados por el operador; eventing es la plataforma de cara al integrador. Un
-**export de postura** de solo lectura complementario (`modules/posture-export`) permite a una
-torre de control sondear la postura ground-truth del producto — grafo de acceso, drift,
+sink SIEM (Olivares AI Business). Las suscripciones a webhooks forman parte de Olivares AI Engineer. El módulo notify (XV, Olivares AI Engineer) sigue siendo el *router* de alertas a destinos aprovisionados por el operador; eventing es la plataforma de cara al integrador. Un **export de postura** de solo lectura complementario (`modules/posture-export`, Olivares AI Business) permite a una herramienta de gobernanza externa sondear la postura ground-truth del producto — grafo de acceso, drift,
 inventario, findings — solo como refs/hashes/relaciones, con el propio export auditado.
 
 ## Relacionado
@@ -121,8 +115,8 @@ inventario, findings — solo como refs/hashes/relaciones, con el propio export 
 - [Política de estabilidad de la API](/es/reference/api-stability/) — versionado, señalización de deprecación/sunset y ventanas de soporte para esta superficie.
 - [Usar los SDKs cliente](/es/how-to/use-the-client-sdks/) — los clientes de primera parte Go/Python/TypeScript.
 - [Referencia de la CLI](/es/reference/cli/) — la misma funcionalidad desde el binario `olivares`.
-- [Gestionar el control plane como código](/es/how-to/manage-as-code/) — la guía del provider de Terraform.
-- [Módulo VII — despliegue](/es/reference/modules/vii-deploy/) — dónde actúa `olivares_deployment` (Business; la costura `503`).
+- Gestionar el servidor como código (Olivares AI Business) — la guía del provider de Terraform.
+- Módulo VII — despliegue (Olivares AI Business) — dónde actúa `olivares_deployment` (Olivares AI Business; la costura `503`).
 - [Catálogo de módulos](/es/reference/modules/overview/) — la división Gobernar/Observar vs Actuar.
-- [Honestidad y límites](/es/start/honesty-and-limits/) — qué actúa hoy y qué no.
+- [Límites](/es/start/honesty-and-limits/) — qué actúa hoy y qué no.
 - [Visión general de la arquitectura](/es/explanation/architecture/overview/) — la capa del motor sobre la que se asienta esta superficie.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 )
 
@@ -38,7 +39,7 @@ func newSecretsCmd() *cobra.Command {
 			"secrets: store those with olivares mcp secret <name> --value-file <file>.",
 	}
 	addTextJSONFormatFlag(root)
-	root.AddCommand(secretsListCmd(), secretsPutCmd(), secretsRotateCmd(), secretsRemoveCmd())
+	root.AddCommand(secretsListCmd(), secretsPutCmd(), secretsRotateCmd(), secretsRemoveCmd(), newSecretsGrantsCmd())
 	return root
 }
 
@@ -47,10 +48,12 @@ func secretsListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "ls",
-		Short:       "List stored secrets (names and non-secret hints; never the value)",
-		Long:        "ls lists stored secret names, non-secret hints, descriptions and update times without revealing any secret value.",
-		Example:     "  olivares secrets ls --data-dir /var/lib/olivares",
-		Args:        cobra.NoArgs,
+		Short:       "List stored secrets (names, kinds and non-secret hints; never the value)",
+		Long: "ls lists stored secret names, kinds, non-secret hints, descriptions and update times without revealing any secret value.\n" +
+			"The kind is one of two: a secret that agents use, which nobody reads back, or one that people read, kept in a\n" +
+			"vault (olivares vault). Every deployment-wide secret is one that agents use; -o json names the kind agents_use.",
+		Example: "  olivares secrets ls --data-dir /var/lib/olivares",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			eng, err := authReadBoot(cmd, dataDir, engine, dsn)
 			if err != nil {
@@ -69,6 +72,7 @@ func secretsListCmd() *cobra.Command {
 				}
 				items = append(items, secretListItem{
 					Name: v.Name, Hint: v.Hint, Description: v.Description, UpdatedAt: updated,
+					Kind: api.SecretKind(auth.GlobalSecretScope, v.Name),
 				})
 			}
 			return renderOut(cmd, func(out io.Writer) error {
@@ -76,13 +80,14 @@ func secretsListCmd() *cobra.Command {
 					_, err := fmt.Fprintln(out, "no secrets stored")
 					return err
 				}
-				tbl := termrender.Table{Header: []string{"name", "hint", "description", "updated"}}
+				tbl := termrender.Table{Header: []string{"name", "hint", "description", "updated", "kind"}}
 				for _, item := range items {
 					tbl.Rows = append(tbl.Rows, []string{
 						item.Name,
 						item.Hint,
 						item.Description,
 						item.UpdatedAt,
+						secretKindWords(item.Kind), // last: the columns a script already reads keep their place
 					})
 				}
 				renderTo(out).Table(tbl)
@@ -99,11 +104,21 @@ type secretListItem struct {
 	Hint        string `json:"hint"`
 	Description string `json:"description"`
 	UpdatedAt   string `json:"updated_at"`
+	// Kind is api.SecretKind's answer; the text table says it in words (secretKindWords).
+	Kind string `json:"kind"`
+}
+
+// secretKindWords says a secret's kind as a person reads it.
+func secretKindWords(kind string) string {
+	if kind == api.SecretKindPeopleRead {
+		return "People read it"
+	}
+	return "Agents use it; nobody reads it"
 }
 
 // secretMutationResult is what `put` and `rotate` report: the two facts their text
 // has always printed, and no third one. The HINT is the store's own published
-// fingerprint (a truncated SHA-256 of the value, core/auth/secret_store.go:193) —
+// fingerprint (a server-keyed HMAC tag, core/auth/secret_store.go:193) —
 // already non-secret by product decision, already in `secrets ls`, and the only
 // thing here derived from the value at all. The VALUE never enters this struct:
 // both commands hold it as a live local variable when they build the report, which

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -395,7 +395,7 @@ func (m *Module) checkHandoffSource(ctx context.Context, tenant model.TenantID, 
 	if sid := rec.String(colClaudeSessionID); sid == "" || !claudeSessionIDPattern.MatchString(sid) {
 		return src, live, handoffReadErr(errNoClaudeSessionID)
 	}
-	if err := m.provenSourceHome(ctx, tenant, src); err != nil {
+	if err := m.provenSourceHome(ctx, tenant, rec, src); err != nil {
 		return src, live, err
 	}
 	// What the session printed may hold what its vault secrets, repository
@@ -567,6 +567,18 @@ func (m *Module) handoffRun(ctx context.Context, mc api.ModuleContext, runRef st
 	}
 	dst, _, err := m.resolveLaunchProfile(ctx, tenant, targetRef)
 	if err != nil {
+		return handoffResultDTO{}, err
+	}
+	// The new session is the caller's: on a shared target profile its home, where the
+	// attachment is written, is the caller's own for it, as its launch below resolves it
+	// (shared_profile_home.go).
+	target, err := m.GetProfile(ctx, tenant, targetRef)
+	if err != nil {
+		return handoffResultDTO{}, err
+	}
+	launcherCredential, _ := auth.QueuedCredentialFrom(mc.Principal)
+	owner := ownerOf(mc.Principal.Actor(), mc.Principal.ActorKind(), mc.Principal.AgentIdentity, launcherCredential)
+	if dst, err = m.sessionHomes(tenant, target, dst, owner); err != nil {
 		return handoffResultDTO{}, err
 	}
 	// The name is refused here too, before the source is stopped; createRun checks it again.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 set -euo pipefail
@@ -66,7 +66,8 @@ for edit in comment directive duplicate reordered leading-home leading-tmp trunc
     truncated) truncate -s -1 "$dropin" ;;
   esac
   cp "$dropin" "$scratch/custom"
-  /bin/sh "$helper" "$dropin" | grep -q 'kept existing drop-in.*overrides the base unit'
+  helper_out="$(/bin/sh "$helper" "$dropin")"
+  grep -q 'kept existing drop-in.*overrides the base unit' <<<"$helper_out"
   cmp "$dropin" "$scratch/custom"
   printf 'ok - hand edit preserved byte for byte: %s\n' "$edit"
 done
@@ -107,7 +108,7 @@ image02="$scratch/native-0.2"
 render_unit "$image02" 0.2
 grep -qx 'RestrictNamespaces=user net' "$image02/etc/systemd/system/olivares.service"
 /bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$image02" --binary /usr/local/bin/olivares
-grep -qx 'RestrictNamespaces=user net mnt' "$image02/etc/systemd/system/olivares.service"
+grep -qx 'RestrictNamespaces=user net mnt pid ipc' "$image02/etc/systemd/system/olivares.service"
 grep -qx 'SystemCallFilter=mount' "$image02/etc/systemd/system/olivares.service"
 printf 'ok - native 0.2 base unit upgraded\n'
 image02edit="$scratch/native-0.2-edited"
@@ -133,3 +134,14 @@ fi
 grep -qx 'KillMode=mixed' "$image05/etc/systemd/system/olivares.service"
 grep -qx 'StartLimitBurst=5' "$image05/etc/systemd/system/olivares.service"
 printf 'ok - native 0.5 base unit upgraded\n'
+
+# The unit 0.7 to 0.9 rendered ends the caller of a system call its filter refuses, so a
+# person's terminal closed at its start; unedited, it is replaced by one that answers EPERM.
+image09="$scratch/native-0.9"
+render_unit "$image09" 0.9
+if grep -q '^SystemCallErrorNumber=' "$image09/etc/systemd/system/olivares.service"; then
+  printf 'not ok - the frozen 0.9 unit already sets SystemCallErrorNumber\n' >&2; exit 1
+fi
+/bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$image09" --binary /usr/local/bin/olivares
+grep -qx 'SystemCallErrorNumber=EPERM' "$image09/etc/systemd/system/olivares.service"
+printf 'ok - native 0.9 base unit upgraded\n'

@@ -71,7 +71,7 @@
   //   próximo `wrangler deploy` de este Worker la re-afirme en vez de poder retirarla.
   //
   // ✅ Y HAY UNA OBSERVACIÓN QUE CONVIERTE ESTO DE RAZONAMIENTO EN MEDIDA. El 2026-08-27 a las
-  // 22:44Z se mergeó web#93, y en ese repo mergear DESPLIEGA (Workers Builds). Es decir: el Worker
+  // 22:44Z se mergeó un cambio del sitio web, y en ese repo mergear DESPLIEGA (Workers Builds). Es decir: el Worker
   // de marketing se desplegó con el `wrangler.jsonc` que sigue reclamando `docs.olivares.ai` como
   // custom domain. Comprobado DESPUÉS del despliegue: `docs.olivares.ai/reference/api-stability/`
   // sigue respondiendo **200** con el docs-site, y la route del panel sigue apuntando a

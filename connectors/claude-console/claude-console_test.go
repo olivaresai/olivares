@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claudeconsole
@@ -19,13 +19,13 @@ func fixedClock() time.Time { return time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC)
 
 // routeDoer answers requests from a handler keyed by path, recording every request
 // so a test can assert the connector is GET-only.
-type routeDoer struct {
+type routeDoer struct { //nolint:unused // used by enterprise overlay source-overlay/connectors/claude-console/claude-console_business_test.go
 	t       *testing.T
 	reqs    []*http.Request
 	handler func(*http.Request) (int, string)
 }
 
-func (d *routeDoer) Do(req *http.Request) (*http.Response, error) {
+func (d *routeDoer) Do(req *http.Request) (*http.Response, error) { //nolint:unused // used by enterprise overlay source-overlay/connectors/claude-console/claude-console_business_test.go
 	d.reqs = append(d.reqs, req)
 	st, body := d.handler(req)
 	return &http.Response{StatusCode: st, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil

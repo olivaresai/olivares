@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -65,7 +65,13 @@ func newFakeRuntime(t *testing.T, name string) fakeRuntime {
 	if err := os.WriteFile(path, []byte(fmt.Sprintf(fakeRuntimeScript, log)), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return fakeRuntime{rt: ContainerRuntime{Path: path, Image: "registry.example/olivares-session:test"}, log: log}
+	return fakeRuntime{rt: ContainerRuntime{Path: path, Image: "registry.example/olivares-session:test", foldersForTest: noContainerFolderCheck}, log: log}
+}
+
+// noContainerFolderCheck stands in for the folder check where the container CLI is the
+// stand-in above, which starts nothing: the launch is as it was, and nothing is waited for.
+func noContainerFolderCheck(context.Context, []heldMount, []string) ([]string, string, func() error, func(), error) {
+	return nil, "", func() error { return nil }, func() {}, nil
 }
 
 func (f fakeRuntime) read(t *testing.T, name string) string {
@@ -119,7 +125,7 @@ func launchContainer(t *testing.T, f fakeRuntime, spec LaunchSpec) Process {
 		t.Fatalf("Launch: %v", err)
 	}
 	t.Cleanup(func() {
-		stopCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		stopCtx, stop := context.WithTimeout(context.Background(), testHangBound)
 		defer stop()
 		_ = p.Stop(stopCtx)
 	})
@@ -134,8 +140,8 @@ func containerFrame(t *testing.T, p Process) string {
 			t.Fatal("the output closed before the expected frame")
 		}
 		return string(f.Data)
-	case <-time.After(10 * time.Second):
-		t.Fatal("no output frame within 10s")
+	case <-time.After(testHangBound):
+		t.Fatal("no output frame arrived")
 		return ""
 	}
 }
@@ -153,7 +159,7 @@ func TestContainerRunner_BridgesStdioAndRemovesTheContainer(t *testing.T) {
 	if got := containerFrame(t, p); got != "echo:hello" {
 		t.Fatalf("frame = %q, want the line echoed through the container's stdin and stdout", got)
 	}
-	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	stopCtx, cancel := context.WithTimeout(context.Background(), testHangBound)
 	defer cancel()
 	if err := p.Stop(stopCtx); err != nil {
 		t.Fatalf("Stop: %v", err)
@@ -358,12 +364,12 @@ func TestContainerRunner_UserMapping(t *testing.T) {
 		if !ok {
 			t.Fatalf("argv = %q, want a read-only /etc/passwd mount", f.argv(t))
 		}
-		stopCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		stopCtx, stop := context.WithTimeout(context.Background(), testHangBound)
 		defer stop()
 		if err := p.Stop(stopCtx); err != nil {
 			t.Fatalf("Stop: %v", err)
 		}
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(testHangBound)
 		for {
 			if _, err := os.Stat(host); os.IsNotExist(err) {
 				return
@@ -497,10 +503,12 @@ func TestContainerRunner_KeepsOlivaresLabelsOnTheHost(t *testing.T) {
 	}
 }
 
-// the regression, Root 2026-10-26: on the Olivares Server a session's container runs in the tool's own SELinux domain
-// (olivares_tool_t), which holds exactly a native session's rights; container_t is never given the accounts' files.
-// The engine sets the label from the program's own label, never from the request, and only where the Olivares policy
-// labels the program (olivares_tool_exec_t): another SELinux host keeps the runtime's default.
+// the regression, Root 2026-10-26: on the Olivares Server a session's container runs the tool in the tool's own SELinux
+// domain (olivares_tool_t), which holds exactly a native session's rights; container_t is never given the accounts' files.
+// Its first process is the engine's folder check, so the container starts in the relay domain, which enters
+// olivares_tool_t only by its exec of the tool. The engine sets the label from the program's own label, never from the
+// request, and only where the Olivares policy labels the program (olivares_tool_exec_t): another SELinux host keeps the
+// runtime's default.
 func TestContainerRunner_RunsTheSessionInTheToolsDomainOnTheServer(t *testing.T) {
 	for name, c := range map[string]struct {
 		selinux bool
@@ -530,9 +538,12 @@ func TestContainerRunner_RunsTheSessionInTheToolsDomainOnTheServer(t *testing.T)
 			p := launchContainer(t, f, spec)
 			_ = containerFrame(t, p)
 			argv := f.argv(t)
-			i, image := indexOf(argv, "label=type:olivares_tool_t"), indexOf(argv, f.rt.Image)
+			i, image := indexOf(argv, "label=type:olivares_container_relay_t"), indexOf(argv, f.rt.Image)
 			if got := i > 0 && argv[i-1] == "--security-opt" && i < image; got != c.want {
-				t.Fatalf("--security-opt label=type:olivares_tool_t before the image: %v, want %v (%q)", got, c.want, argv)
+				t.Fatalf("--security-opt label=type:olivares_container_relay_t before the image: %v, want %v (%q)", got, c.want, argv)
+			}
+			if indexOf(argv, "label=type:olivares_tool_t") >= 0 {
+				t.Errorf("the container starts in the tool's domain, which has no entry on the engine's folder check: %q", argv)
 			}
 		})
 	}
@@ -722,7 +733,9 @@ func TestContainerRunner_RefusesEgressForANonToolProgram(t *testing.T) {
 	}
 }
 
-func TestContainerRunner_NoPolicyNeverUsesTheRelayLabel(t *testing.T) {
+// Without a network policy the container's first process is still the engine's folder check: it starts in the
+// relay domain, as an egress container does, and never in the tool's domain, which has no entry on the engine's program.
+func TestContainerRunner_NoPolicyStartsTheFolderCheckInTheRelayDomain(t *testing.T) {
 	f := newFakeRuntime(t, "docker")
 	f.rt.SELinux = true
 	spec := containerSpec(t)
@@ -732,11 +745,11 @@ func TestContainerRunner_NoPolicyNeverUsesTheRelayLabel(t *testing.T) {
 	p := launchContainer(t, f, spec)
 	_ = containerFrame(t, p)
 	argv := f.argv(t)
-	if indexOf(argv, "label=type:olivares_container_relay_t") >= 0 {
-		t.Errorf("a launch without a network policy uses the relay label: %q", argv)
+	if indexOf(argv, "label=type:olivares_container_relay_t") < 0 {
+		t.Errorf("a launch without a network policy does not start in the relay domain: %q", argv)
 	}
-	if indexOf(argv, "label=type:olivares_tool_t") < 0 {
-		t.Errorf("the ordinary tool label is missing: %q", argv)
+	if indexOf(argv, "label=type:olivares_tool_t") >= 0 {
+		t.Errorf("a launch without a network policy starts in the tool's domain: %q", argv)
 	}
 }
 
@@ -791,7 +804,7 @@ func TestContainerRunner_ARemovalThatFailsIsReportedAndATidyOneIsNot(t *testing.
 			f.rt.Warn = func(msg string, kv ...any) { warned = append(warned, fmt.Sprint(append([]any{msg}, kv...)...)) }
 			p := launchContainer(t, f, containerSpec(t))
 			_ = containerFrame(t, p)
-			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			stopCtx, cancel := context.WithTimeout(context.Background(), testHangBound)
 			defer cancel()
 			if err := p.Stop(stopCtx); err != nil {
 				t.Fatalf("Stop: %v", err)
@@ -959,20 +972,28 @@ func passwdMount(argv []string) (string, bool) {
 	return "", false
 }
 
+// A bound container session has the runtime's own network, the organisation's network
+// routed as the runtime routes a container, and never the host's (--network=host); an offline one
+// (a stopped session's own Git) has none.
 func TestContainerRunner_BoundNetworkNeverSharesHost(t *testing.T) {
 	for _, runtime := range []string{"podman", "docker"} {
-		t.Run(runtime, func(t *testing.T) {
-			spec := containerSpec(t)
-			spec.NetworkPolicy = &egress.Policy{Providers: []string{"http://127.0.0.1:11434"}}
-			spec.Env = append(spec.Env, EnvVar{Name: "ANTHROPIC_BASE_URL", Value: "http://127.0.0.1:11434"})
-			args, err := newContainerRunner(ContainerRuntime{Path: runtime, Image: "test"}).runArgs(spec, "test", nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if indexOf(args, "--network=none") < 0 || indexOf(args, "--network=host") >= 0 {
-				t.Fatalf("bound container network is not isolated: %v", args)
-			}
-		})
+		for _, offline := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/offline=%v", runtime, offline), func(t *testing.T) {
+				spec := containerSpec(t)
+				spec.NetworkPolicy = &egress.Policy{Providers: []string{"http://127.0.0.1:11434"}, Offline: offline}
+				spec.Env = append(spec.Env, EnvVar{Name: "ANTHROPIC_BASE_URL", Value: "http://127.0.0.1:11434"})
+				args, err := newContainerRunner(ContainerRuntime{Path: runtime, Image: "test"}).runArgs(spec, "test", nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if indexOf(args, "--network=host") >= 0 {
+					t.Fatalf("bound container shares the host's network: %v", args)
+				}
+				if got := indexOf(args, "--network=none") >= 0; got != offline {
+					t.Fatalf("--network=none = %v, want %v (offline %v): %v", got, offline, offline, args)
+				}
+			})
+		}
 	}
 }
 
@@ -989,6 +1010,11 @@ func TestContainerBindsKeepsNoRelabelOnDuplicateProgram(t *testing.T) {
 }
 
 func TestContainerRunner_RefusesWhenRelayDoesNotBecomeReady(t *testing.T) {
+	refusesWhenRelayDoesNotBecomeReady(t)
+}
+
+func refusesWhenRelayDoesNotBecomeReady(t *testing.T) {
+	t.Helper()
 	f := newFakeRuntime(t, "docker")
 	spec := containerSpec(t)
 	spec.NetworkPolicy = &egress.Policy{Providers: []string{"http://127.0.0.1:11434"}}
@@ -1019,7 +1045,7 @@ func TestContainerRunner_RefusesWhenRelayDoesNotBecomeReady(t *testing.T) {
 	if strings.Contains(strings.Join(argv, " "), "pv.sock") {
 		t.Fatal("container exposes a writable preview socket")
 	}
-	if indexOf(argv, "--network=none") < 0 || indexOf(argv, "--network=host") >= 0 {
+	if indexOf(argv, "--network=host") >= 0 {
 		t.Fatalf("unconfined launch: %v", argv)
 	}
 }

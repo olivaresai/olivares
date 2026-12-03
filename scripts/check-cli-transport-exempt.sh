@@ -1,63 +1,63 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# check-cli-transport-exempt.sh — toda ruta de red de `cmd/olivares` pasa por `cliTransport`
-# o DECLARA POR ESCRITO por qué no.
+# check-cli-transport-exempt.sh — every network path of `cmd/olivares` goes through `cliTransport`
+# or DECLARES IN WRITING why it does not.
 #
-# ⛔ POR QUE EXISTE ESTE GUION SI YA HAY UN TEST QUE LO COMPRUEBA.
+# ⛔ WHY THIS SCRIPT EXISTS IF THERE IS ALREADY A TEST THAT CHECKS IT.
 #
-# `TestOnlyOneCLITransport` sigue existiendo y sigue siendo el testigo de integracion. Pero el
-# 2026-08-25 se midio donde vive: `test:functional` NO esta en el hook de pre-push —ni en los
-# rapidos ni en el pesado— y solo corre en `mainline-ci.yml:1109`, que dispara **por push a
-# `main`**. ⇒ el autor de una ruta de red **no tenia forma de ver su propio rojo hasta despues
-# de aterrizar**. El rojo de no fue descuido de nadie: fue geografia del control.
+# `TestOnlyOneCLITransport` still exists and is still the integration witness. But on
+# 2026-08-25 where it lives was measured: `test:functional` is NOT in the pre-push hook —neither in the
+# fast ones nor in the heavy one— and only runs in `mainline-ci.yml:1109`, which fires **on push to
+# `main`**. ⇒ the author of a network path **had no way to see their own red until after
+# landing**. The red of was nobody's carelessness: it was the geography of the control.
 #
-# Este escaneo es glob + comparacion de lineas: sin motor, sin BD, sin red. Nada justifica que
-# viva a una hora del autor.
+# This scan is glob + line comparison: no engine, no DB, no network. Nothing justifies it
+# living an hour away from the author.
 #
-# ⛔ LA ADYACENCIA ES PARTE DEL CONTRATO, y por eso se documenta aqui y se NOMBRA en el fallo.
+# ⛔ ADJACENCY IS PART OF THE CONTRACT, and that is why it is documented here and NAMED in the failure.
 #
-# El test original miraba una VENTANA FIJA de seis lineas por encima. Eso mordio en silencio:
-# `cmd_upgrade.go:644-649` estaba a distancia 5 —a UNA linea de romperse— con la exencion
-# CORRECTA puesta, y el mensaje decia que faltaba. Un limite no documentado muerde donde mas
-# duele: en una exencion bien escrita.
+# The original test looked at a FIXED WINDOW of six lines above. That bit silently:
+# `cmd_upgrade.go:644-649` was at distance 5 —ONE line from breaking— with the CORRECT
+# exemption in place, and the message said it was missing. An undocumented limit bites where it
+# hurts most: on a well-written exemption.
 #
-# La regla de aqui NO tiene numero: **el marcador va en el BLOQUE DE COMENTARIO CONTIGUO
-# inmediatamente encima del `http.Client{`**.
+# The rule here has NO number: **the marker goes in the CONTIGUOUS COMMENT BLOCK
+# immediately above the `http.Client{`**.
 #
-# ⛔ Y NO ES «equivalente» A SECAS, que es como lo escribi primero: es una MEJORA, no un
-# refactor. Medido sobre las tres exenciones que existen HOY da el mismo veredicto en las tres
-# —la distancia ES el tamano del bloque en cmd_upgrade (5), haleaderlabel (4) y mcpgateway (3)—
-# pero **divergen sobre casos que aun no estan escritos**. Decirlo importa: un «es equivalente»
-# se cita manana para NO re-medir cuando alguien escriba el primer caso divergente.
+# ⛔ And it is not plainly «equivalent», which is how I first wrote it: it is an IMPROVEMENT, not a
+# refactor. Measured over the three exemptions that exist TODAY it gives the same verdict on all three
+# —the distance IS the size of the block in cmd_upgrade (5), haleaderlabel (4) and mcpgateway (3)—
+# but they **diverge on cases that are not yet written**. Saying so matters: an «it is equivalent»
+# gets cited tomorrow to NOT re-measure when someone writes the first divergent case.
 #
-#   equivalente sobre el corpus medido (3/3) · ESTRICTAMENTE MAS EXIGENTE fuera de el ·
-#   y esa exigencia extra es la intencion, no un efecto colateral.
+#   equivalent over the measured corpus (3/3) · STRICTLY MORE DEMANDING outside it ·
+#   and that extra demand is the intention, not a side effect.
 #
-# Ademas:
-#   · no se agota: un comentario que crece no rompe su propia exencion;
-#   · es la regla que la gente ya cree que existe («el marcador va en el comentario de este
-#     cliente»), no una aproximacion con numero;
-#   · y es MAS estricta donde importa: un marcador separado por una linea de CODIGO ya no
-#     cuenta, aunque este a tres lineas.
+# Moreover:
+#   · it does not run out: a comment that grows does not break its own exemption;
+#   · it is the rule that people already believe exists («the marker goes in the comment of this
+#     client»), not an approximation with a number;
+#   · and it is STRICTER where it matters: a marker separated by a line of CODE no longer
+#     counts, even if it is three lines away.
 #
-# Tres respuestas, nunca dos:  0 limpio · 1 hallazgo · 2 no he podido mirar.
+# Three answers, never two:  0 clean · 1 finding · 2 could not look.
 set -u -o pipefail
 
-RAIZ="${1:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)}"
-PKG="$RAIZ/cmd/olivares"
-MARCA="cli-transport-exempt:"
-RAZON_MIN=10   # un marcador pelado no es una justificacion: «alguien tecleo la palabra magica»
+ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)}"
+PKG="$ROOT/cmd/olivares"
+MARKER="cli-transport-exempt:"
+REASON_MIN=10   # a bare marker is not a justification: «someone typed the magic word»
 
 if [ ! -d "$PKG" ]; then
 	printf 'check-cli-transport-exempt: ⛔ COULD NOT CHECK: missing %s\n' "$PKG" >&2
 	exit 2
 fi
 
-# ⛔ SUELO DE POBLACION. Sin el, un glob que no ve nada sale LIMPIO — el cero comodo. El test
-# original lleva el mismo suelo y por la misma razon.
+# ⛔ POPULATION FLOOR. Without it, a glob that sees nothing comes out CLEAN — the comfortable zero. The original
+# test carries the same floor and for the same reason.
 N=$(find "$PKG" -maxdepth 1 -name '*.go' ! -name '*_test.go' | wc -l)
 if [ "$N" -lt 50 ]; then
 	printf 'check-cli-transport-exempt: ⛔ COULD NOT CHECK: the glob sees %d .go files, but the\n' "$N" >&2
@@ -65,51 +65,51 @@ if [ "$N" -lt 50 ]; then
 	exit 2
 fi
 
-SALIDA=$(RAIZ="$PKG" MARCA="$MARCA" RAZON_MIN="$RAZON_MIN" python3 - <<'PY'
+OUTPUT=$(ROOT="$PKG" MARKER="$MARKER" REASON_MIN="$REASON_MIN" python3 - <<'PY'
 import glob, io, os, sys
-raiz = os.environ["RAIZ"]; marca = os.environ["MARCA"]; rmin = int(os.environ["RAZON_MIN"])
-malos = []
-for ruta in sorted(glob.glob(os.path.join(raiz, "*.go"))):
-    base = os.path.basename(ruta)
+root = os.environ["ROOT"]; marker = os.environ["MARKER"]; rmin = int(os.environ["REASON_MIN"])
+bad = []
+for path in sorted(glob.glob(os.path.join(root, "*.go"))):
+    base = os.path.basename(path)
     if base.endswith("_test.go") or base == "clitransport.go":
         continue
-    lineas = io.open(ruta, encoding="utf-8", errors="replace").read().split("\n")
-    for i, l in enumerate(lineas):
+    lines = io.open(path, encoding="utf-8", errors="replace").read().split("\n")
+    for i, l in enumerate(lines):
         if "http.Client{" not in l:
             continue
-        # el BLOQUE DE COMENTARIO CONTIGUO justo encima: se sube mientras la linea sea
-        # comentario o este en blanco; la primera linea de CODIGO cierra el bloque.
-        exento = False
-        # ⛔ ARRANCA EN LA PROPIA LINEA DEL CLIENTE, no encima. Un marcador al FINAL de esa
-        # linea esta pegado al enunciado tanto como el comentario de arriba, y el test
-        # declaredExempt (clitransport_single_test.go:71, `for i := idx`) ya lo eximia.
-        # Arrancar en i-1 hacia que los DOS gates discreparan sobre el MISMO fichero.
-        # Medido el 2026-08-25 sobre el arbol real, inyectando el marcador al final de la
-        # linea del cliente: su test rc=0 (lo exime) y este rc=1 (lo acusa) -- imprimiendo
-        # la razon en la misma linea de la que decia que no la tenia.
+        # the CONTIGUOUS COMMENT BLOCK right above: it climbs while the line is
+        # a comment or blank; the first line of CODE closes the block.
+        exempt = False
+        # ⛔ IT STARTS ON THE CLIENT'S OWN LINE, not above it. A marker at the END of that
+        # line is as attached to the statement as the comment above it, and the declaredExempt
+        # test (clitransport_single_test.go:71, `for i := idx`) already exempted it.
+        # Starting at i-1 made the TWO gates disagree about the SAME file.
+        # Measured on 2026-08-25 on the real tree, injecting the marker at the end of the
+        # client's line: its test rc=0 (exempts it) and this one rc=1 (accuses it) -- printing
+        # the reason on the same line of which it said it did not have it.
         j = i
         while j >= 0:
-            s = lineas[j].strip()
+            s = lines[j].strip()
             if j != i and not (s.startswith("//") or s == ""):
                 break
-            pos = lineas[j].find(marca)
+            pos = lines[j].find(marker)
             if pos >= 0:
-                razon = lineas[j][pos + len(marca):].strip()
-                exento = len(razon) >= rmin
+                reason = lines[j][pos + len(marker):].strip()
+                exempt = len(reason) >= rmin
                 break
             j -= 1
-        if not exento:
-            malos.append("%s:%d: %s" % (base, i + 1, l.strip()))
-print("\n".join(malos))
+        if not exempt:
+            bad.append("%s:%d: %s" % (base, i + 1, l.strip()))
+print("\n".join(bad))
 PY
 ) || { printf 'check-cli-transport-exempt: ⛔ COULD NOT CHECK: scan failed\n' >&2; exit 2; }
 
-if [ -n "$SALIDA" ]; then
+if [ -n "$OUTPUT" ]; then
 	printf 'check-cli-transport-exempt: ⛔ %d network path(s) create their own http.Client without\n' \
-		"$(printf '%s\n' "$SALIDA" | grep -c .)" >&2
+		"$(printf '%s\n' "$OUTPUT" | grep -c .)" >&2
 	printf '  using cliTransport or declaring a reason:\n' >&2
-	printf '%s\n' "$SALIDA" | sed 's/^/    /' >&2
-	printf '\n  To declare it: put `// %s <reason of at least %d characters>` in the contiguous\n' "$MARCA" "$RAZON_MIN" >&2
+	printf '%s\n' "$OUTPUT" | sed 's/^/    /' >&2
+	printf '\n  To declare it: put `// %s <reason of at least %d characters>` in the contiguous\n' "$MARKER" "$REASON_MIN" >&2
 	printf '  comment block immediately above `http.Client{`. Adjacency is part of the\n' >&2
 	printf '  contract: a code line between the marker and the client breaks the block, so\n' >&2
 	printf '  the exemption does not apply. There is no line limit; the entire block counts.\n' >&2

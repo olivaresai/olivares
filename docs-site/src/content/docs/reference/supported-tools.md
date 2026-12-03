@@ -1,22 +1,22 @@
 ---
 title: Supported tools and integration depth
-description: What each tool can do in Olivares, its limits, and recipes for parallel work and review before shipping.
+description: What each tool can do in Olivares AI, its limits, and recipes for parallel work and review before shipping.
 ---
 
 Choose a tool by the integration you need. Being visible in inventory does not
-mean a tool has a managed conversation. These tables describe the Community
+mean a tool has a managed conversation. These tables describe the Olivares AI Community
 implementation; an installed release may predate a listed adapter.
 Start with [Your first hour](/how-to/first-hour/), then
 [operate a provider session](/how-to/operate-provider-sessions/).
 
 ## Managed conversations
 
-**Yes** means an Olivares adapter exists; the tool must still be installed,
+**Yes** means an Olivares AI adapter exists; the tool must still be installed,
 signed in or bound to a provider, and ready on the engine host.
-**Hooks** means Olivares tool-call policy hooks inside the tool.
+**Hooks** means Olivares AI tool-call policy hooks inside the tool.
 **Approvals** means the managed driver can pause a tool call for a decision;
 it does not mean every action under every permission preset asks permission.
-**MCP** means delivery of the governed Olivares session MCP server, subject to
+**MCP** means delivery of the governed Olivares AI session MCP server, subject to
 its grants and, for ACP tools, advertised HTTP MCP support.
 **Skills** means delivery of pinned catalog skills into the tool's discovery
 folder for a new conversation. Delivery requires native filesystem confinement;
@@ -29,8 +29,16 @@ of a skill.
 | Codex (`codex`) | Native app-server | Yes | No | Yes | Yes | Yes | Yes | Yes | Yes, when reported |
 | Grok Build (`grok`) | ACP | Yes | No | Yes | Yes | Yes | Negotiated | No | No |
 | OpenCode (`opencode`) | ACP | Yes | No | Yes | Yes | Yes | Negotiated | Yes | No |
-| Gemini CLI (`gemini-cli`) | ACP | Yes | No | Yes | Yes | Yes | Negotiated | Yes | No |
 | Cursor CLI (`cursor`) | ACP | Yes | No | Yes | No | No | Negotiated | No | No |
+| Antigravity (`antigravity`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | Yes | Negotiated | No | No |
+| Mistral Vibe (`mistral-vibe`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | No | No | Negotiated | No | No |
+| Muse Code (`muse-code`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
+| Qwen Code (`qwen-code`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
+| Kimi Code (`kimi-code`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
+| GLM Agent (`glm-agent`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
+| GitHub Copilot (`github-copilot`) | ACP (ACP Registry, generic driver) | Yes | No | Yes | Yes | No | Negotiated | No | No |
+
+Qwen Code, Kimi Code, GLM Agent and GitHub Copilot are npm packages in the ACP Registry: they run on the host's Node.js, in the range each package declares in its package.json (`engines`); a Node.js outside it is refused with that range. Muse Code, Antigravity and Mistral Vibe are programs of their own. Qwen Code, Mistral Vibe, Kimi Code and GLM Agent can run on a provider bound in Olivares AI (**Tools → API keys**): Qwen Code on an OpenAI key, an OpenAI-compatible endpoint or a local model (Ollama); Mistral Vibe on a Mistral or OpenAI-compatible key; Kimi Code on a Kimi Code, Anthropic or OpenAI-compatible key; GLM Agent on a Z.ai, OpenAI-compatible or Anthropic-compatible key. GitHub Copilot signs in through Olivares AI with a device code from github.com. Muse Code runs only on the login its profile's home already holds: signing it in through Olivares AI is not in this build yet. Without a bound provider, a sign-in through Olivares AI or a login in the home, Muse Code, Qwen Code, Mistral Vibe, Kimi Code and GitHub Copilot refuse to open a session and ask for a sign-in. GLM Agent opens a session without one: its key is then the one `glm-acp-agent --setup` stores in that home.
 
 ACP is the Agent Client Protocol. Resume uses the tool's advertised resume/load
 capability; a tool without the required capability refuses instead of silently
@@ -46,31 +54,44 @@ combined by the current adapter. Cursor also has no governed session MCP deliver
 
 ## Confinement depends on the connection
 
-The following is **provider network confinement**, not a claim of complete file
-system isolation. The engine must support the namespace/proxy boundary or a
-launch requiring it is refused. Container isolation is a separate option and
-cannot be combined with these network-isolated launches.
+Every session runs in a network namespace of its own behind the session proxy, with a socket
+filter, and so does a terminal opened in a folder. It reaches your organization's network and the
+internet as this server would, over any protocol, and never this server's own loopback, its own
+addresses or the cloud metadata service (169.254.169.254), except the endpoints its launch declares
+(this server's inference gateway, a provider record or a registry on this server); it opens no Unix
+socket. A server that cannot give a session this boundary does not start it. The table says which
+provider or vendor hosts the session proxy declares for a session: there it checks the credential
+and writes a key the server holds in place of the session's token. It is not a claim of complete
+file system isolation. Container isolation is a separate option, with the container runtime's own
+network.
 
 | Tool | Provider-key session | Tool-account session |
 | --- | --- | --- |
-| Claude Code | Yes, bound endpoint | No |
-| Codex | Yes, bound endpoint | No |
-| Grok Build | No | No |
+| Claude Code | Yes, bound endpoint | Yes, the vendor's documented hosts; a Remote Control session, and one whose inference goes through this server's gateway, declare no vendor host |
+| Codex | Yes, bound endpoint | Yes, the vendor's documented hosts |
+| Grok Build | No provider-key binding | No declared hosts; its hosts are not measured |
 | OpenCode | Yes, bound endpoint; inventory evidence only | Yes, recognized model provider's sign-in hosts |
-| Gemini CLI | Yes, Google's endpoint; key header is not pinned | No |
 | Cursor CLI | No provider-key binding | Yes, vendor-declared hosts; no signed-in turn measured behind the proxy yet |
+| Antigravity | Yes, Google's endpoint with server-held key | No declared hosts; its hosts are not measured |
+| Mistral Vibe | Yes, bound endpoint | No declared hosts; its hosts are not measured |
+| Muse Code | No provider-key binding | No declared hosts; its hosts are not measured |
+| Qwen Code | Yes, bound endpoint | No declared hosts; its hosts are not measured |
+| Kimi Code | Yes, bound endpoint | No declared hosts; its hosts are not measured |
+| GLM Agent | Yes, bound endpoint | No declared hosts; its hosts are not measured |
+| GitHub Copilot | No provider-key binding | No declared hosts; its hosts are not measured |
 
 Claude Code and Codex provider-key requests also pin the credential header to
 the record's key. Restricting a host alone does not pin a credential. OpenCode
 refuses an account launch whose model does not identify supported provider hosts.
-A network-isolated agent cannot freely fetch dependencies or contact git remotes;
-use approved setup and the server-side publication path. A git worktree separates
-changes but shares repository metadata; it is not a security sandbox.
+A session fetches dependencies and reaches git remotes on your organization's
+network; publishing to the organization's forge with its credential goes through
+the server-side publication path. A git worktree separates changes but shares
+repository metadata; it is not a security sandbox.
 
 ## Model services and lighter integrations
 
 The remaining tools named in the README do not all supply a managed agent.
-In this table, **No** applies to Olivares-managed features, not to features a
+In this table, **No** applies to features that Olivares AI manages, not to features a
 standalone tool may provide itself.
 
 | Tool | Depth | Managed session | Hooks / approvals | Session MCP | Skills | Resume | Handoff | Usage windows | Session confinement |
@@ -140,7 +161,7 @@ For example, if `race-codex` wins:
    then repeat the affected checks.
 3. Configure a publication target for the session's workspace, with a repository
    credential authorized to push and open a PR. The server needs `git`; your
-   Olivares user profile needs a name and email for the commit. The tool's model
+   Olivares AI user profile needs a name and email for the commit. The tool's model
    subscription is not a repository credential. Select
    the target with `--target <target-id>` when several exist.
 4. Stop the winning session with `olivares session stop race-codex` so no turn

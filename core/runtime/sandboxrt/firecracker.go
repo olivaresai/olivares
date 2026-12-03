@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -76,6 +76,8 @@ func newFirecrackerBackendWith(cfg FirecrackerConfig, runner cmdRunner) *firecra
 		cfg.MemSizeMib = 256
 	}
 	if cfg.ChrootBase == "" {
+		// A library default. The engine passes a root under its data directory: the spec files
+		// carry the job's key, and a person may register the temporary directory as a folder.
 		cfg.ChrootBase = filepath.Join(os.TempDir(), "olivares-sandboxrt", "firecracker")
 	}
 	return &firecrackerBackend{cfg: cfg, runner: runner}

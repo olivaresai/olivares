@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-disk-headroom.sh — refuse to start a gate that the disk cannot finish.
 #
 # CENSUS-SUBJECT: external
-#   Su sujeto es el DISCO, no el repositorio: pasar sobre un árbol vacío es CORRECTO, no un verde a
-#   ciegas. Lo declara aquí y no en una lista del censo, porque una lista que enumera miembros a
-#   mano caduca en silencio — el censo la lee de cada gate y por tanto no puede quedarse vieja.
+# Its subject is the DISK, not the repository: passing over an empty tree is CORRECT.
+# The declaration lives here rather than in a manually maintained census list, which
+# could silently become stale. The census reads each gate's own declaration.
 #
 # WHY THIS EXISTS, measured 2026-08-10. The eleven-module build died with
 #
@@ -81,10 +81,10 @@ if [ "${1:-}" = "--selftest" ]; then
 	else
 		echo "  FAIL  a floor of zero did not stay green (rc=$rc)"; fail=1
 	fi
-	# Las tres de arriba pasan un objetivo EXPLICITO, asi que apagan la pata del tmpfs. Estas
-	# tres la ejercitan, y la primera comprueba ademas que el rojo NOMBRA el sistema de
-	# ficheros correcto: un BROKEN que senale a /workspace cuando el que se ha llenado es
-	# /tmp manda a arreglar la maquina equivocada.
+	# The three cases above pass an EXPLICIT target, disabling the tmpfs check. These
+	# three exercise it. The first also checks that a failure NAMES the correct filesystem:
+	# BROKEN pointing at /workspace when /tmp is full sends the operator to repair the
+	# wrong part of the machine.
 	out="$(OLIVARES_TMP_FLOOR_MB=99999999 OLIVARES_DISK_FLOOR_GB=0 OLIVARES_DISK_WARN_GB=0 bash "$0" 2>&1)" && rc=0 || rc=$?
 	if [ "$rc" = "1" ] && grep -q 'BROKEN' <<<"$out" && grep -q "${TMPDIR:-/tmp}" <<<"$out"; then
 		echo "  ok    an impossible tmpfs minimum is BROKEN and names that mount point"
@@ -103,25 +103,27 @@ if [ "${1:-}" = "--selftest" ]; then
 	else
 		echo "  FAIL  a zero tmpfs minimum did not pass (rc=$rc)"; fail=1
 	fi
-	# Las dos del censo acotado. La PRIMERA prueba que el corte se anuncia; la SEGUNDA, que
-	# el corte no toca el veredicto — que es lo unico que hace aceptable acotar un diagnostico.
-	# ⛔ EL FIXTURE LO CONSTRUYE EL TEST, no la caja. Antes este caso exigia la cadena `censo
-	# CORTADO`, que solo aparece si existen directorios `gocache-*`: sin ellos el glob no casa, `du`
-	# sale rc=1 y NUNCA llega a 124. Pasaba aqui porque esta caja tiene residuo y FALLABA en la del
-	# integrador, que hoy dejo de tenerlo. Un test que depende de la suciedad del entorno no prueba
-	# el codigo: prueba la caja.
-	# ⛔ LA RAIZ DEL FIXTURE SE PRUEBA, NO SE SUPONE. Aqui decia «el shim va bajo $TMPDIR
-	# (=/workspace/...), no bajo /tmp, que esta montado NOEXEC» — y eso es una SUPOSICION sobre una
-	# variable que este guion no fija y que `.githooks/pre-push` tampoco: el hook solo la CONSUME,
-	# siempre como `${TMPDIR:-/tmp}` (:141, :200, :220, :462). Medido el 2026-08-23 sobre esta misma
-	# rama: `TMPDIR=/workspace/... --selftest` da 13/13 y `env -u TMPDIR --selftest` da FAILED,
-	# porque el shim aterriza en /tmp NOEXEC, no se ejecuta, `du` no se hace lento y el censo no se
-	# corta. Es el MISMO defecto que este commit vino a arreglar —un caso que depende del entorno—
-	# con otra variable: antes exigia una caja sucia, ahora exigia un TMPDIR concreto.
+	# Two cases for the bounded census. The FIRST verifies that truncation is reported;
+	# the SECOND verifies that it cannot affect the verdict, which makes bounded diagnostics acceptable.
+	# THE TEST BUILDS ITS FIXTURE. Previously this case required the truncation message, which only
+	# appears when `gocache-*` directories exist. Without them the glob has no match, `du`
+	# returns rc=1, and NEVER reaches 124. It passed on this machine because residue existed
+	# and failed on a clean machine. A test that depends on environmental
+	# residue measures the machine, not the code.
+	# TEST THE FIXTURE ROOT. The old comment assumed the shim lived under $TMPDIR
+	# (=/workspace/...), rather than /tmp mounted NOEXEC. Neither this script nor
+	# `.githooks/pre-push` sets that variable: the hook only consumes it as `${TMPDIR:-/tmp}`
+	# (:141, :200, :220, :462). Measured on 2026-08-23 on this branch:
+	# `TMPDIR=/workspace/... --selftest` returns 13/13, but `env -u TMPDIR --selftest` FAILED.
+	# The shim landed in NOEXEC /tmp and never ran, so `du` was not slowed and the census
+	# was not truncated. The same environment-dependent defect had moved: instead of
+	# requiring a dirty machine, the test now required a specific TMPDIR.
 	#
-	# Se prueba EJECUTANDO: se crea un guion de un byte y se corre. Un `-x` no vale, porque NOEXEC
-	# es del montaje y `chmod` miente sobre el.
+	# Test by EXECUTING: create and run a one-byte script. `-x` is insufficient because
+	# NOEXEC belongs to the mount, which `chmod` cannot override.
 	FIXROOT=""
+	_probe=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+	trap 'rm -rf -- "${_probe:-}"' EXIT   # every exit; the fixture trap below keeps removing it
 	for _cand in "${TMPDIR:-}" /workspace/.olivares-tmptest/tmp /workspace/.olivares-tmptest .; do
 		[ -n "$_cand" ] && [ -d "$_cand" ] || continue
 		_probe="$(mktemp -d "$_cand/hogsprobe.XXXXXX" 2>/dev/null)" || continue
@@ -131,29 +133,29 @@ if [ "${1:-}" = "--selftest" ]; then
 		rm -rf "$_probe"
 	done
 	if [ -z "$FIXROOT" ]; then
-		# NO se cuenta como aprobado ni como fallo: se dice. Un caso que no puede montarse y se
-		# escribe igual que un `ok` es un pase silencioso, y este guion ya pago ese precio una vez.
+		# Count this as neither pass nor failure: report it. An unavailable case printed like
+		# an `ok` is a silent pass, a defect this script has already encountered.
 		echo "  skip  scan timeout: UNMEASURABLE, no directory can execute the shim"
 		skipped=$((skipped + 1))
 		FIX=""
 	else
 	FIX="$(mktemp -d "$FIXROOT/hogsfix.XXXXXX")" || { echo "  FAIL  could not create the fixture"; fail=1; }
-	trap 'rm -rf "${FIX:-}"' EXIT
+	trap 'rm -rf -- "${_probe:-}"; rm -rf "${FIX:-}"' EXIT
 	mkdir -p "$FIX/gocache-selftest" "$FIX/otro" "$FIX/bin"
-	# ⛔ NO SE FUERZA EL CORTE CON TAMANO: eso es una CARRERA. Mi primera version llenaba el
-	# fixture con 8 directorios de 4 KiB y `du` terminaba en 68 KiB antes de que la cota de 1 ms
-	# mordiera — el caso pasaba o fallaba segun la maquina, que es la clase de test que aprueba
-	# por suerte. Se fuerza con un `du` LENTO en el PATH: el corte deja de depender del reloj.
+	# DO NOT FORCE TRUNCATION WITH SIZE: that is a RACE. The first version populated
+	# 8 directories of 4 KiB, and `du` finished at 68 KiB before the 1 ms limit fired.
+	# The case passed or failed depending on the machine. Force truncation with a SLOW
+	# `du` on PATH so the cutoff no longer depends on timing luck.
 	#
-	# El shim va bajo $FIXROOT, que es una raiz PROBADA ejecutable arriba — no bajo una supuesta.
+	# The shim lives under $FIXROOT, a root PROVEN executable above.
 	printf '#!/usr/bin/env bash\nsleep 5\n' > "$FIX/bin/du"
 	chmod +x "$FIX/bin/du"
 	out="$(PATH="$FIX/bin:$PATH" OLIVARES_HOGS_ROOT="$FIX" OLIVARES_HOGS_TIMEOUT_S=0.001 OLIVARES_DISK_FLOOR_GB=999999 bash "$0" /workspace 2>&1)" && rc=0 || rc=$?
-	# Se exigen LOS DOS censos por su nombre, y no es celo: con `grep 'censo CORTADO'` a
-	# secas, quitarle el timeout al censo CARO —el de 11.353 entradas, el unico que costaba
-	# seis minutos— dejaba la prueba en VERDE, porque el barato seguia cortandose y la
-	# satisfacia el solo. Un mutante lo enseño. Con dos guardas capaces de disparar la misma
-	# asercion, mides la que salta primero y no la que te importa.
+	# Require BOTH censuses by name. With only a grep for the truncation message, removing the timeout
+	# from the EXPENSIVE census — 11.353 entries, the only one taking six minutes — left
+	# the test passing because the cheap census still timed out and satisfied it alone.
+	# A mutant exposed this: when two guards can satisfy the same assertion, the test
+	# measures whichever fires first, not necessarily the one that matters.
 	if grep -q 'gocache: scan stopped after' <<<"$out" && grep -q 'tmp entries: scan stopped after' <<<"$out"; then
 		echo "  ok    both scans report their timeout, each by name"
 	else
@@ -165,10 +167,10 @@ if [ "${1:-}" = "--selftest" ]; then
 		echo "  FAIL  stopping the scan changed the verdict (rc=$rc)"; fail=1
 	fi
 	fi
-	# LA COTA NO SE PUEDE DESACTIVAR CON UN VALOR HOSTIL. `timeout 0` en GNU coreutils significa
-	# SIN LIMITE, `--version` sale 0 imprimiendo su version —que se ordenaba y se imprimia como si
-	# fueran datos del censo— y `abc`/`-1` salen 125 y saltaban el censo en silencio. Se prueban
-	# los tres porque fallan de TRES maneras distintas: sin cota, con datos falsos, y sin censo.
+	# A HOSTILE VALUE MUST NOT DISABLE THE LIMIT. GNU coreutils interprets `timeout 0` as
+	# UNLIMITED, `--version` exits 0 printing a version that was sorted and printed as
+	# census data, and `abc`/`-1` exit 125, silently skipping the census. Test all three
+	# failure modes: no bound, fabricated data, and no census.
 	for hostil in 0 --version abc; do
 		out="$(OLIVARES_HOGS_TIMEOUT_S="$hostil" OLIVARES_DISK_FLOOR_GB=999999 bash "$0" /workspace 2>&1)" && rc=0 || rc=$?
 		if grep -q 'must be a number of seconds' <<<"$out" &&
@@ -179,9 +181,9 @@ if [ "${1:-}" = "--selftest" ]; then
 		fi
 	done
 
-	# EL CONTROL INERTE, que es el que da valor a los tres de arriba: un valor VALIDO no debe
-	# disparar el aviso. Sin este caso, un validador que rechazara SIEMPRE los pasaria todos y
-	# dejaria la cota fija en 5s ignorando lo que pida quien la configura.
+	# NON-FIRING CONTROL: a VALID value must not trigger the warning. Without this case,
+	# a validator that ALWAYS rejected would pass all three above and fix the limit
+	# at 5s, ignoring the caller's configuration.
 	out="$(OLIVARES_HOGS_TIMEOUT_S=0.001 OLIVARES_DISK_FLOOR_GB=999999 bash "$0" /workspace 2>&1)" && rc=0 || rc=$?
 	if grep -q 'must be a number of seconds' <<<"$out"; then
 		echo "  FAIL  a valid value (0.001) triggered the warning: validation is too strict"; fail=1
@@ -189,16 +191,16 @@ if [ "${1:-}" = "--selftest" ]; then
 		echo "  ok    a valid value does not trigger the warning (negative control)"
 	fi
 
-	# LA RUTA DE PRODUCCION NO SE REDIRIGE EN SILENCIO. La raiz es configurable para que el caso
-	# del corte pueda construir su entrada; el precio es que alguien podria cambiar el DEFECTO y
-	# dejar el censo mirando otro sitio sin que nada chille. Se fija aqui, por forma.
+	# DO NOT SILENTLY REDIRECT THE PRODUCTION PATH. The root is configurable so the
+	# truncation case can build its input, but changing the DEFAULT could make the census
+	# silently inspect another location. Pin its shape here.
 	if grep -q 'HOGS_ROOT="${OLIVARES_HOGS_ROOT:-/workspace/.olivares-tmptest}"' "$0"; then
 		echo "  ok    the default root remains the production root"
 	else
 		echo "  FAIL  the default scan no longer targets /workspace/.olivares-tmptest" >&2; fail=1
 	fi
-	# El recuento nombra los saltados. Un caso que no pudo montarse y desaparece del total se lee
-	# como uno que paso, y esa es la forma mas barata de una bateria que miente hacia arriba.
+	# The count includes skipped cases. An unavailable case that disappears from the total
+	# looks like a pass, overstating the suite's coverage.
 	[ "$fail" = "0" ] && { echo "check-disk-headroom selftest: $((13 - skipped)) passed, 0 failed, $skipped unmeasurable on this host"; exit 0; }
 	echo "check-disk-headroom selftest: FAILED"; exit 1
 fi
@@ -207,14 +209,14 @@ TARGET="${1:-${OLIVARES_DISK_TARGET:-/workspace}}"
 FLOOR_GB="${OLIVARES_DISK_FLOOR_GB:-15}"
 WARN_GB="${OLIVARES_DISK_WARN_GB:-30}"
 
-# El sistema de ficheros temporal, en MEGAS: es otro dispositivo, suele ser tmpfs (RAM) y es
-# dos ordenes de magnitud mas pequeno, asi que un suelo en gigas no se le puede aplicar.
+# The temporary filesystem, in MEGABYTES: it is a separate device, often tmpfs (RAM), and
+# two orders of magnitude smaller. A floor in gigabytes cannot apply to it.
 TMP_TARGET="${OLIVARES_TMP_TARGET:-${TMPDIR:-/tmp}}"
 TMP_FLOOR_MB="${OLIVARES_TMP_FLOOR_MB:-512}"
 TMP_WARN_MB="${OLIVARES_TMP_WARN_MB:-1024}"
 
-# Se salta SOLO cuando quien llama pide un objetivo concreto (el autotest y las llamadas con
-# argumento), porque entonces la pregunta es sobre ESE punto de montaje y nada mas.
+# Skip ONLY when the caller requests a specific target (the self-test and calls with
+# an argument), because the question then concerns only THAT mount point.
 CHECK_TMP=1
 [ -n "${1:-}" ] && CHECK_TMP=0
 [ -n "${OLIVARES_DISK_TARGET:-}" ] && CHECK_TMP=0
@@ -226,38 +228,38 @@ if [ -z "${avail_gb:-}" ]; then
 fi
 pct="$(df --output=pcent "$TARGET" 2>/dev/null | tail -1 | tr -dc '0-9')"
 
-# hogs_presupuesto — el segundero de la cota, VALIDADO antes de dárselo a `timeout`.
+# hogs_presupuesto — the time limit in seconds, VALIDATED before passing it to `timeout`.
 #
-# ⛔ MEDIDO por el contraste the model del 2026-08-22 sobre esta misma rama: el valor se pasaba
-# tal cual, y eso abria tres agujeros distintos, los tres SILENCIOSOS:
+# Measured on 2026-08-22 on this branch: the value was passed through unchanged,
+# opening three distinct SILENT failures:
 #
-#   OLIVARES_HOGS_TIMEOUT_S=0     -> en GNU coreutils CERO significa SIN LIMITE, asi que
-#                                    desactivaba exactamente la cota que esta rama añade.
-#   =-1  o  =abc                  -> `timeout` sale 125 y el censo se saltaba sin decir nada.
-#   =--version                    -> `timeout` sale 0 imprimiendo su VERSION, y ese texto se
-#                                    ordenaba y se imprimia COMO SI FUERAN DATOS DEL CENSO.
+#   OLIVARES_HOGS_TIMEOUT_S=0      -> GNU coreutils interprets ZERO as UNLIMITED,
+#                                    disabling exactly the bound this branch adds.
+#   =-1 or =abc                   -> `timeout` exits 125, silently skipping the census.
+#   =--version                    -> `timeout` exits 0 and prints its VERSION, which was
+#                                    sorted and printed AS THOUGH IT WERE CENSUS DATA.
 #
-# El tercero es el peor: no es un hueco, es salida FABRICADA. Por eso se valida la FORMA —un numero
-# de segundos positivo y acotado— en vez de filtrar valores conocidos: una lista negra deja fuera el
-# siguiente que a nadie se le ocurrio.
+# The third is worst: it FABRICATES output. Validate the SHAPE — a positive, bounded
+# number of seconds — instead of rejecting a list of known values, which would miss
+# the next unexpected value.
 #
-# Aviso y valor por defecto, NO rechazo: el censo es diagnostico y corre DESPUES de que el veredicto
-# este tomado, asi que tumbar un push por una variable mal escrita costaria mas de lo que protege.
-# Lo que no se tolera es el silencio.
-# ⛔ LA RAIZ DEL CENSO ES CONFIGURABLE, y no es una comodidad: sin esto el selftest NO PUEDE
-# construir su entrada. Lo midio el integrador el 2026-08-22 sobre una caja LIMPIA — la suya, que
-# hoy dejo de tener residuo: mi caso del corte exigia la cadena `censo CORTADO`, que solo aparece si
-# hay directorios `gocache-*`; sin ellos el glob no casa, `du` sale rc=1 y **nunca llega a 124**.
-# O sea: **un test que solo pasaba en una caja SUCIA**, y aqui pasaba porque esta caja tiene dos.
+# Warn and use the default instead of refusing: the census is diagnostic and runs
+# AFTER the verdict, so rejecting a push for a mistyped variable would cost more than
+# it protects. Silence is unacceptable.
+# THE CENSUS ROOT IS CONFIGURABLE so the self-test can construct its input. Measured
+# on 2026-08-22 on a CLEAN machine: the truncation case required the truncation message,
+# which appears only when `gocache-*` directories exist. Without them the glob does not
+# match, `du` returns rc=1, and **never reaches 124**. The test passed only on a DIRTY
+# machine; this machine happened to have two such directories.
 #
-# El valor por defecto es EXACTAMENTE la ruta de produccion, y hay un caso que lo fija: redirigir el
-# censo de produccion en silencio seria peor que el defecto que esto arregla.
+# The default is EXACTLY the production path, pinned by a test. Silently redirecting
+# the production census would be worse than the defect this fixes.
 HOGS_ROOT="${OLIVARES_HOGS_ROOT:-/workspace/.olivares-tmptest}"
 
 hogs_presupuesto() {
 	local crudo="${OLIVARES_HOGS_TIMEOUT_S:-5}"
-	# Entero o decimal, sin signo ni sufijo de unidad, y con tope: `1e100` e `inf` los acepta
-	# `timeout` y dejan la cota inservible.
+	# Integer or decimal, without a sign or unit suffix, and bounded: `timeout` accepts
+	# `1e100` and `inf`, which make the limit ineffective.
 	if [[ "$crudo" =~ ^([0-9]+|[0-9]*\.[0-9]+)$ ]] &&
 		[[ ! "$crudo" =~ ^0*\.?0*$ ]] &&
 		[ "${crudo%%.*}" -le 600 ] 2>/dev/null; then
@@ -272,43 +274,42 @@ hogs_presupuesto() {
 hogs() {
 	# Named, not guessed: the two shapes that actually filled it.
 	#
-	# ⛔ AQUI DECIA «Bounded depth so this stays instant — a gate pre-check must never itself
-	# be the slow thing». Las dos mitades eran falsas, y la segunda describia exactamente el
-	# defecto que este codigo tenia: **`du -sh X/` NO acota la profundidad.** `-s` es un
-	# RESUMEN, o sea recursion completa de cada entrada; no hay `--max-depth` en ninguna parte.
+	# This used to claim «Bounded depth so this stays instant — a gate pre-check must never itself
+	# be the slow thing». Both halves were false, and the second described the actual defect:
+	# **`du -sh X/` does NOT bound depth.** `-s` is a SUMMARY, recursively scanning each entry;
+	# there is no `--max-depth`.
 	#
-	# MEDIDO el 2026-08-21 en esta caja: el glob `/workspace/.olivares-tmptest/*/` casa
-	# **11.353 directorios** y el censo tardo **~6 min** dentro del carril rapido de un push.
+	# Measured on 2026-08-21 on this machine: `/workspace/.olivares-tmptest/*/` matches
+	# **11.353 directories**, and the census took **~6 min** inside a push's fast checks.
 	#
-	# Y el filo que lo convierte en impuesto de todos: **no lo paga quien tiene el disco
-	# lleno.** `--selftest` fuerza a proposito la rama BROKEN para comprobar que se pone roja,
-	# asi que el censo corre **en cada push**, con 115G libres y sin que nadie lo haya pedido.
-	# Un pre-check de seis minutos es justo lo que su propio comentario prohibia.
+	# Every push pays that cost, even when the disk is not full: `--selftest` deliberately
+	# forces BROKEN to verify that the gate can fail, so the census runs on EVERY PUSH,
+	# with 115G free and without being requested. A six-minute pre-check is exactly what
+	# its own comment prohibited.
 	#
-	# ⇒ El censo se ACOTA en tiempo y, cuando se corta, SE DICE. Y se dice con el numero de
-	# entradas, que es la cifra que de verdad diagnostica «esto se ha llenado de directorios»
-	# y cuesta un `ls`. Callarse el corte seria peor que no censar: una lista corta se lee
-	# como «no hay mas consumidores».
+	# BOUND the census in time and REPORT truncation, including the entry count: that
+	# count diagnoses directory accumulation and costs one `ls`. Silent truncation would
+	# be worse than no census, because a short list looks like a complete inventory.
 	#
-	# EL VEREDICTO NO DEPENDE DE ESTO. hogs() es diagnostico: corre DESPUES de que la decision
-	# este tomada e impresa, y un censo cortado no puede convertir un BROKEN en CLEAN.
+	# THE VERDICT DOES NOT DEPEND ON THIS. hogs() is diagnostic: it runs AFTER the verdict
+	# has been decided and printed. A truncated census cannot turn BROKEN into CLEAN.
 	local t crudo rc n
 	t="$(hogs_presupuesto)"
-	# `crudo="$(...)"; rc=$?` NO vale con `set -e`: el fallo de la sustitucion aborta la
-	# funcion antes de llegar al `if`. La forma de abajo es la que ya usa el --selftest.
+	# `crudo="$(...)"; rc=$?` fails under `set -e`: a substitution failure aborts the
+	# function before its `if`. The form below is already used by --selftest.
 	crudo="$(timeout "$t" du -shx "$HOGS_ROOT"/gocache-* 2>/dev/null)" && rc=0 || rc=$?
 	if [ "$rc" -eq 124 ]; then
 		echo "gocache: scan stopped after ${t}s — not measured"
 	elif [ "$rc" -ne 0 ]; then
-		# NI limpio NI cortado: NO PUDE MIRAR. Antes caia en el `elif [ -n "$crudo" ]` de abajo
-		# y, con la salida vacia, no se imprimia NADA — indistinguible de «no hay consumidores».
-		# `timeout` sale 125 si su primer argumento no le vale, 126/127 si no puede ejecutar `du`,
-		# y 128+N si murio por señal.
+		# Neither complete nor truncated: COULD NOT CHECK. Previously this reached
+		# `elif [ -n "$crudo" ]` below and printed NOTHING for empty output, indistinguishable
+		# from no consumers. `timeout` exits 125 for an invalid first argument, 126/127 when
+		# it cannot execute `du`, and 128+N when killed by a signal.
 		echo "gocache: scan did not run (rc=${rc}) — not measured; this does not mean there are no entries"
 	elif [ -n "$crudo" ]; then
-		# awk como consumidor final, no `head`: cerrar la tuberia pronto manda SIGPIPE a
-		# `sort` y bajo `pipefail` la funcion saldria 141 habiendo funcionado. Es la misma
-		# razon que tmp_hogs() ya documenta mas abajo.
+		# Use awk as the final consumer, not `head`: closing the pipe early sends SIGPIPE to
+		# `sort`, and under `pipefail` the function would exit 141 despite succeeding. This
+		# is the same reason documented in tmp_hogs() below.
 		sort -rh <<<"$crudo" | awk 'NR <= 5'
 	fi
 	crudo="$(timeout "$t" du -shx "$HOGS_ROOT"/*/ 2>/dev/null)" && rc=0 || rc=$?
@@ -354,25 +355,25 @@ if [ "$CHECK_TMP" = "1" ]; then
 	tmp_fs="$(df --output=source "$TMP_TARGET" 2>/dev/null | tail -1 | tr -d ' ')"
 
 	tmp_hogs() {
-		# NO borra nada: en esta caja conviven varias sesiones y el arbol de trabajo de otro
-		# carril no se tira por higiene propia.
+		# Delete nothing: multiple sessions share this machine, and cleaning up one stream
+		# must not discard another stream's working tree.
 		#
-		# Tres trampas, las tres pisadas al escribir esto, las tres del mismo genero — un
-		# numero o una lista que salen con aplomo y son falsos:
+		# Three traps encountered while writing this, each producing a confident but false
+		# number or list:
 		#
-		# 1. `du -sm "$DIR"/*` murio con «Argument list too long» (52.608 entradas) y el
-		#    2>/dev/null convirtio el error en lista VACIA: el gate anunciaba «Consumidores:»
-		#    y no enseñaba ninguno. De ahi find -print0 | xargs -0.
-		# 2. Sumar `du -sh` da basura: awk lee "512K" como 512 y "1.2M" como 1.2, asi que
-		#    0,7G de restos se imprimieron como 0.1G.
-		# 3. Y sumar `du -sm` TAMPOCO vale aqui: redondea CADA entrada a 1M como minimo, y
-		#    con 49.933 ficheros sueltos invento 52,3G «en uso» dentro de un tmpfs de 2G.
-		#    Por eso se mide en KILOS y el total ocupado se toma de df, que es la fuente.
+		# 1. `du -sm "$DIR"/*` died with «Argument list too long» (52.608 entries), and
+		#    2>/dev/null turned the error into an EMPTY list: the gate printed a consumers
+		#    heading without any entries. Hence find -print0 | xargs -0.
+		# 2. Summing `du -sh` is invalid: awk reads "512K" as 512 and "1.2M" as 1.2, so
+		#    0,7G of residue was printed as 0.1G.
+		# 3. Summing `du -sm` also fails here: it rounds EACH entry up to at least 1M.
+		#    With 49.933 loose files it invented 52,3G «in use» inside a 2G tmpfs.
+		#    Measure in KILOBYTES and take total usage from df, the authoritative source.
 		local listado usado_mb
 		usado_mb=$(( tmp_size_mb - tmp_avail_mb ))
-		# El `|| true` no es descuido: xargs sale 123 en cuanto UNA entrada es de otro uid y
-		# du no puede leerla, y bajo `set -e` eso abortaria la funcion dejando, otra vez, la
-		# lista vacia. Enumerar de menos es aceptable en un diagnostico; callarse entero, no.
+		# `|| true` is deliberate: xargs exits 123 when ONE entry belongs to another uid
+		# and du cannot read it. Under `set -e` that would abort the function, again leaving
+		# an empty list. An undercount is acceptable in a diagnostic; complete silence is not.
 		listado="$(find "$TMP_TARGET" -maxdepth 1 -mindepth 1 -print0 2>/dev/null |
 			xargs -0 -r du -sk 2>/dev/null | sort -rn -k1,1 || true)"
 		if [ -z "$listado" ]; then
@@ -380,8 +381,8 @@ if [ "$CHECK_TMP" = "1" ]; then
 			echo "valid; the per-consumer breakdown is not. This does not mean there are no consumers."
 			return 0
 		fi
-		# Todo en UN awk: ni `head` ni `sed` detras, porque cerrar la tuberia manda SIGPIPE al
-		# printf y bajo `pipefail` la funcion sale 141 habiendo funcionado.
+		# Keep everything in ONE awk, without `head` or `sed` after it: closing the pipe sends
+		# SIGPIPE to printf, and under `pipefail` the function exits 141 despite succeeding.
 		printf '%s\n' "$listado" | awk -v usado="$usado_mb" '
 			{ if ($2 ~ /\/tmp\.[^\/]*$/) { resto += $1; n++ }
 			  if (NR <= 5) { top[NR] = $0 } ; ultima = NR }

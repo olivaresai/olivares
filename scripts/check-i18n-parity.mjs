@@ -1,10 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // check-i18n-parity.mjs — fail if any console UI language drifts from English.
 //
-// The console ships nine languages (en/es/zh/ja/de/ru/fr/it/ko). Every
+// The console ships 11 languages (en/es/zh/ja/de/ru/fr/it/ko/uk/pt). Every
 // language MUST carry the same key set as English, or i18next falls back to
 // English *silently* — an untranslated string ships looking translated. This
 // check makes that drift a hard error in the push gate + mainline-ci.
@@ -23,6 +23,8 @@
 //      in that group (e.g. a count where English says "once"), but a category
 //      that selects integers other than 1 (ru "one" covers 21) keeps English's
 //      other-form variables, so the count cannot be dropped.
+//   4. No duplicate keys — a key written twice in one object of a file, which
+//      JSON.parse resolves silently to the later value (i18n-duplicate-keys.mjs).
 //
 // Usage:
 //   node scripts/check-i18n-parity.mjs            # full scan, exits 1 on drift
@@ -31,6 +33,8 @@
 //
 // Pure Node (no deps); run from the repo root.
 
+import { checkEnglishCopies } from './i18n-english-copies.mjs'
+import { duplicateKeys } from './i18n-duplicate-keys.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -90,10 +94,10 @@ function selectsMoreThanOne(lang, cat) {
 }
 
 function readJSON(p) {
-  // ⛔ Un fichero de locale ausente o ilegible es un DEFECTO del árbol (rc 1), no un punto ciego:
-  //    si falta la referencia inglesa no hay nada contra lo que comparar, y eso es algo que
-  //    arreglar. Lo que no vale es salir con una traza de Node, que se lee como «el gate se ha
-  //    roto» en vez de como un veredicto sobre el árbol.
+  // ⛔ A missing or unreadable locale file is a DEFECT of the tree (rc 1), not a blind spot:
+  //    if the English reference is missing there is nothing to compare against, and that is something to
+  //    fix. What is not acceptable is exiting with a Node trace, which reads as «the gate has
+  //    broken» instead of as a verdict on the tree.
   try {
     return JSON.parse(fs.readFileSync(p, 'utf8'))
   } catch (e) {
@@ -103,6 +107,15 @@ function readJSON(p) {
     )
     process.exit(1)
   }
+}
+
+// A key written twice in one object: JSON.parse keeps the later value and drops the earlier
+// one without a word, so the parsed comparisons below cannot see it (i18n-duplicate-keys.mjs).
+function duplicatesIn(p) {
+  return duplicateKeys(fs.readFileSync(p, 'utf8')).map(
+    (d) =>
+      `${rel(p)}:${d.line}: duplicate key ${d.path}: a later value silently replaces the earlier one`,
+  )
 }
 
 /**
@@ -242,7 +255,7 @@ const NO_I18N_ALLOWLIST = new Map([
   // every string it paints is a key of the foundation `nav` namespace
   // (web/src/lib/i18n/locales/*/nav.json: nav.areas, nav.directory, nav.items,
   // nav.descriptions, nav.aliases), which this scan already compares across the
-  // nine languages. A second bundle would split the sidebar's vocabulary in two
+  // 11 languages. A second bundle would split the sidebar's vocabulary in two
   // files; the foundation catalog is where the shell's words live.
   [
     'navigation',
@@ -251,10 +264,25 @@ const NO_I18N_ALLOWLIST = new Map([
   // settings/ (ARCH C1 and the S seam, 2026-10-02) renders the Modules and
   // Report signing panels of the Settings page. Both call useTranslation('settings'),
   // the foundation namespace (web/src/lib/i18n/locales/*/settings.json) that the Settings
-  // page already uses and this scan already compares across the nine languages.
+  // page already uses and this scan already compares across the 11 languages.
   [
     'settings',
     'settings panels: every string is a key of the foundation settings namespace (locales/*/settings.json), already under parity',
+  ],
+  // tab-access-requests/ draws one button and two messages, all keys of the foundation
+  // `errors` namespace (forbidden.requestAccess, .requestSent, .requestFailed in
+  // locales/*/errors.json), which this scan already compares across the 11 languages. A
+  // bundle of three keys would split the forbidden-page vocabulary in two files.
+  [
+    'tab-access-requests',
+    'access request button: every string is a key of the foundation errors namespace (locales/*/errors.json), already under parity',
+  ],
+  // organization-reach/ (Business, M6) draws no string of its own: its one component hands
+  // the shared reach answer (features/reach/subject-reach.tsx) the organization's reader, and
+  // every word on that panel is the reach feature's, which this scan already compares.
+  [
+    'organization-reach',
+    'organization reach slot: it renders the shared reach answer panel (features/reach), whose strings are already under parity',
   ],
 ])
 
@@ -264,6 +292,11 @@ const NO_I18N_ALLOWLIST = new Map([
 const FEATURE_I18N_DIRECTORIES = new Map([
   // Authorization forms reuse console's role strings; common is a foundation namespace.
   ['authorization', 'console'],
+  // Source bindings, model access and agent-group forms paint console strings only
+  // (useTranslation('console'), with common for the shared words).
+  ['agent-groups', 'console'],
+  ['model-access', 'console'],
+  ['sourcescope', 'console'],
   ['compliance-packs', 'compliance'],
   ['on-demand-reports', 'reporting'],
 ])
@@ -362,7 +395,11 @@ if (SINGLE) {
     theLang = path.basename(dir)
     enPath = path.join(LOCALES, CANON, `${id}.json`)
   }
-  const problems = compareNs(id, theLang, readJSON(enPath), readJSON(abs))
+  const problems = [
+    ...duplicatesIn(enPath),
+    ...duplicatesIn(abs),
+    ...compareNs(id, theLang, readJSON(enPath), readJSON(abs)),
+  ]
   if (problems.length) {
     console.error(`✗ i18n parity: ${problems.length} problem(s) in ${rel(abs)}`)
     for (const p of problems) console.error('  ' + p)
@@ -375,12 +412,18 @@ if (SINGLE) {
 // ── Full scan ─────────────────────────────────────────────────────────────────
 const langs = discoverLangs().filter((l) => l !== CANON)
 const namespaces = discoverNamespaces()
-const allProblems = checkFeaturesWithoutI18n()
-const perLang = Object.fromEntries(langs.map((l) => [l, 0]))
+const allProblems = [...checkFeaturesWithoutI18n(), ...checkEnglishCopies(ROOT)]
+const perLang = Object.fromEntries(
+  langs.map((l) => [
+    l,
+    allProblems.filter((p) => p.startsWith(`[${l}/`) || p.startsWith(`[${l}]`)).length,
+  ]),
+)
 let checked = 0
 
 for (const ns of namespaces) {
   const enObj = readJSON(ns.enPath)
+  allProblems.push(...duplicatesIn(ns.enPath))
   for (const lang of langs) {
     const p = ns.pathFor(lang)
     if (!fs.existsSync(p)) {
@@ -389,7 +432,7 @@ for (const ns of namespaces) {
       perLang[lang]++
       continue
     }
-    const problems = compareNs(ns.id, lang, enObj, readJSON(p))
+    const problems = [...duplicatesIn(p), ...compareNs(ns.id, lang, enObj, readJSON(p))]
     allProblems.push(...problems)
     perLang[lang] += problems.length
     checked++
@@ -403,11 +446,11 @@ if (SUMMARY || allProblems.length) {
   for (const l of langs) console.log(`  ${l}: ${perLang[l] ? `${perLang[l]} problem(s)` : 'OK'}`)
 }
 
-// ⛔ NO HABER MIRADO NO ES PARIDAD. Sin esta guarda, un escaneo que deja de reconocer la
-//    disposición del árbol —un directorio renombrado, un glob cambiado— encuentra CERO namespaces,
-//    por tanto cero problemas, e imprime «✓ i18n parity OK — 0 namespaces» saliendo 0. El gate se
-//    pone verde habiendo comparado NADA, que es la peor de las tres respuestas porque se lee como
-//    la mejor. Es la misma guarda que `check-client-callers.mjs` lleva por la misma razón.
+// ⛔ NOT HAVING LOOKED IS NOT PARITY. Without this guard, a scan that stops recognizing the tree's
+//    layout (a renamed directory, a changed glob) finds ZERO namespaces,
+//    therefore zero problems, and prints «✓ i18n parity OK — 0 namespaces» exiting 0. The gate
+//    turns green having compared NOTHING, which is the worst of the three answers because it reads as
+//    the best. It is the same guard that `check-client-callers.mjs` carries for the same reason.
 if (namespaces.length === 0 || langs.length === 0) {
   console.error(
     `⛔ i18n parity: COULD NOT LOOK — the scan found ${namespaces.length} namespace(s) and ` +

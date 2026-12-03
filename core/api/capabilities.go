@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -81,10 +81,6 @@ const (
 	// capabilityCodeStepUpRequired: assurance is insufficient. Decided BEFORE any
 	// lookup, and it promises nothing about what the policy would say afterwards.
 	capabilityCodeStepUpRequired = "step_up_required"
-	// capabilityCodeStale is the CLIENT's own verdict when its budget ran out or its
-	// context changed. The server never emits it; it is published so the contract names
-	// one vocabulary rather than two.
-	capabilityCodeStale = "stale"
 	// capabilityCodeNotPermitted is an established denial on a route that does not
 	// conceal existence.
 	capabilityCodeNotPermitted = "not_permitted"
@@ -303,7 +299,8 @@ func (s *Server) projectOuterDecision(
 			return positiveFromWindow(witness.Decision.ObservedAt, witness.Decision.FreshUntil)
 		case errors.Is(err, auth.ErrStepUpRequired):
 			return unknownProjection(capabilityCodeStepUpRequired)
-		case errors.Is(err, auth.ErrRouteUndecided), errors.Is(err, auth.ErrAuthorizerUnavailable):
+		case errors.Is(err, auth.ErrRouteUndecided), errors.Is(err, auth.ErrAuthorizerUnavailable),
+			errors.Is(err, auth.ErrStepUpPolicyUnavailable):
 			return unknownProjection(capabilityCodeEvidenceUnavailable)
 		default:
 			return capabilityProjection{state: CapabilityDenied, code: capabilityCodeNotPermitted}

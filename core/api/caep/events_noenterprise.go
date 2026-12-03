@@ -1,6 +1,6 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,7 +20,7 @@ import (
 	"errors"
 )
 
-var ErrRequiresBusiness = errors.New("CAEP receiver requires Business")
+var ErrRequiresBusiness = errors.New("CAEP receiver requires Olivares AI Business")
 
 func ActionForCAEPEvent(string) CAEPEventAction { return ActionIgnore }
 func DecodeDeviceCompliance(json.RawMessage) (DeviceCompliancePayload, error) {

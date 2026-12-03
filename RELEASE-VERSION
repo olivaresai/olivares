@@ -1,4 +1,6 @@
-# The next Community and Enterprise release. Run task release:stamp after changing it.
-# Releases use bare MAJOR.MINOR only: 1.0, 1.1, 1.10. A breaking release increments MAJOR.
-# Published tags and dated changelog entries remain unchanged.
-0.9
+# Olivares AI release version — single source of truth.
+# Releases use bare MAJOR.MINOR.PATCH: 1.0.0, 1.0.1, 1.1.0, 2.0.0.
+# Compatible fixes increment PATCH; features increment MINOR; breaking changes increment MAJOR.
+# After editing, run:  task release:stamp
+
+1.0.0

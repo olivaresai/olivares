@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -30,41 +31,82 @@ import (
 // namespace in which it may mount. It runs the helper: a host that allows the
 // clone can still deny the mount (an AppArmor or seccomp policy on user
 // namespaces), and only the mount itself shows it. Only a success is kept, so
-// a probe that failed under load is tried again by the next launch.
+// a probe that failed is tried again by the next launch; the launches that waited
+// for a probe of the same kind take its answer instead of each running their own in
+// turn. It tries the cover of a user manager's directory only where this host has
+// one: a run covers nothing else, and a container (no user manager) runs under a
+// seccomp profile that refuses the cover's mount (a new filesystem mounted read-only).
 var probeMounts = func() error {
+	hide := len(UserBusDirs()) > 0
+	seen := probeRuns.Load()
 	probeMu.Lock()
 	defer probeMu.Unlock()
-	if probeOK {
+	if probeOK[hide] {
 		return nil
 	}
-	if err := runMountsProbe(); err != nil {
-		return err
+	if probeRuns.Load() != seen && probeHide == hide {
+		return probeErr
 	}
-	probeOK = true
-	return nil
+	probeErr = runMountsProbe(hide)
+	probeHide = hide
+	probeOK[hide] = probeErr == nil
+	probeRuns.Add(1)
+	return probeErr
 }
 
 var (
-	probeMu sync.Mutex
-	probeOK bool
+	probeMu   sync.Mutex
+	probeOK   = map[bool]bool{}
+	probeErr  error
+	probeHide bool
+	probeRuns atomic.Int64
 )
 
-func runMountsProbe() error {
+// probeBound is how long the probe may take. A loaded host starts the helper slowly
+// (more than ten seconds on a CI runner at load 30,); slow is not a refusal, so
+// the bound only keeps a launch from waiting forever on a helper that never ends.
+const probeBound = time.Minute
+
+// probeHelper is the probe's command on dir: the engine itself, in its own user and
+// mount namespace; hide adds the cover.
+var probeHelper = func(ctx context.Context, dir string, hide bool) (*exec.Cmd, error) {
+	return probeCommand(ctx, probeArgs(dir, hide))
+}
+
+// probeCommand is the engine itself running the helper with args, in its own user and mount
+// namespace.
+func probeCommand(ctx context.Context, args []string) (*exec.Cmd, error) {
 	self, err := os.Executable()
 	if err != nil {
-		return err
+		return nil, err
 	}
+	cmd := exec.CommandContext(ctx, self, append([]string{HelperArg}, args...)...) // #nosec G204 -- the engine re-executes itself with a fixed helper argument
+	enterMountNamespace(cmd)
+	return cmd, nil
+}
+
+func runMountsProbe(hide bool) error {
+	return runProbe(func(ctx context.Context, dir string) (*exec.Cmd, error) { return probeHelper(ctx, dir, hide) })
+}
+
+// runProbe runs the probe command makes on a directory of its own.
+func runProbe(command func(context.Context, string) (*exec.Cmd, error)) error {
 	// The helper mounts this directory, so only this process can remove it.
 	dir, err := os.MkdirTemp("", "olivares-mounts-probe-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(dir)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), probeBound)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, self, HelperArg, mountsProbeArg, dir) // #nosec G204 -- the engine re-executes itself with a fixed helper argument
-	enterMountNamespace(cmd)
+	cmd, err := command(ctx, dir)
+	if err != nil {
+		return err
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("the namespace probe did not end within %s: %w", probeBound, err)
+		}
 		if reason := strings.TrimSpace(string(out)); reason != "" {
 			return fmt.Errorf("%w: %s", err, reason)
 		}
@@ -92,6 +134,124 @@ func enterMountNamespace(cmd *exec.Cmd) {
 	}
 }
 
+// MountsUnavailable says why this host cannot give a child a user and mount namespace of its own
+// for the mounts (WrapMounts), wrapping ErrMountsUnavailable, or nil when it can.
+func MountsUnavailable() error {
+	if err := probeMounts(); err != nil {
+		return fmt.Errorf("%w: %v", ErrMountsUnavailable, err)
+	}
+	return nil
+}
+
+// ReadOnlyMounted reports whether path is on a read-only mount, where nothing can write or truncate
+// the files beneath it (EROFS), whatever the Landlock ABI.
+func ReadOnlyMounted(path string) bool {
+	if !readOnlyMount(path) {
+		return false
+	}
+	nested, err := mountsUnder(path)
+	if err != nil {
+		return false
+	}
+	for _, mount := range nested {
+		if !readOnlyMount(mount) {
+			return false
+		}
+	}
+	return true
+}
+
+// readOnlyMount reports whether the mount path reaches is read-only.
+func readOnlyMount(path string) bool {
+	var fs unix.Statfs_t
+	return unix.Statfs(path, &fs) == nil && fs.Flags&unix.ST_RDONLY != 0
+}
+
+// mountsUnder are the mount points strictly inside path in this process's mount namespace
+// (/proc/self/mountinfo), each once.
+func mountsUnder(path string) ([]string, error) {
+	raw, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return nil, err
+	}
+	clean := filepath.Clean(path)
+	prefix := clean + "/"
+	if clean == "/" {
+		prefix = "/"
+	}
+	var out []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		// "id parent major:minor root mount-point options ...": octal escapes in the path
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			continue
+		}
+		mount := unescapeMountPath(fields[4])
+		if mount != clean && strings.HasPrefix(mount, prefix) && !slices.Contains(out, mount) {
+			out = append(out, mount)
+		}
+	}
+	return out, nil
+}
+
+// unescapeMountPath undoes the kernel's octal escapes in a mountinfo path (\040 for a space).
+func unescapeMountPath(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// ReadOnlyBindUnavailable says why a child on this host cannot have path bound read-only with
+// everything mounted inside it, or nil when it can (given a mount namespace, MountsUnavailable).
+// A path with no mount inside it needs nothing more. One with a mount inside it needs
+// mount_setattr (Linux 5.12) in the child's namespace to make that mount read-only too: without
+// it the mount would stay writable, or, bound alone, its content would be hidden.
+func ReadOnlyBindUnavailable(path string) error {
+	nested, err := mountsUnder(path)
+	if err != nil {
+		return fmt.Errorf("read the mounts inside %s: %w", path, err)
+	}
+	if len(nested) == 0 {
+		return nil
+	}
+	if err := probeRecursive(); err != nil {
+		return fmt.Errorf("%s has a mount inside it (%s), which this host cannot make read-only for a child without mount_setattr (Linux 5.12): %v", path, nested[0], err)
+	}
+	return nil
+}
+
+// probeRecursive says whether a child can make a recursive bind read-only with mount_setattr;
+// the answer is kept once it is yes. A test replaces it.
+var probeRecursive = func() error {
+	recursiveMu.Lock()
+	defer recursiveMu.Unlock()
+	if recursiveOK {
+		return nil
+	}
+	err := runProbe(func(ctx context.Context, dir string) (*exec.Cmd, error) {
+		return probeCommand(ctx, []string{mountsRecursiveProbeArg, dir})
+	})
+	recursiveOK = err == nil
+	return err
+}
+
+var (
+	recursiveMu sync.Mutex
+	recursiveOK bool
+)
+
 // WrapMounts makes cmd, a session helper command (modules/sessions/confine),
 // apply m before its Landlock stage. cmd.Args must be the helper's:
 // [path, HelperArg, ...]. The first stage that still holds the capability calls
@@ -100,13 +260,13 @@ func enterMountNamespace(cmd *exec.Cmd) {
 // leaves cmd unchanged and returns an error wrapping ErrMountsUnavailable; any other
 // error is the caller's fault.
 func WrapMounts(cmd *exec.Cmd, m Mounts) error {
-	if len(m.ReadOnly)+len(m.Pin)+len(m.Hide) == 0 {
+	if len(m.ReadOnly)+len(m.ReadOnlyFiles)+len(m.Pin)+len(m.Hide) == 0 {
 		return nil
 	}
 	if len(cmd.Args) < 3 || cmd.Args[1] != HelperArg {
 		return errors.New("confine: mounts apply to the confinement helper command")
 	}
-	paths := append(append(append([]string{}, m.ReadOnly...), m.Pin...), m.Hide...)
+	paths := append(append(append(append([]string{}, m.ReadOnly...), m.ReadOnlyFiles...), m.Pin...), m.Hide...)
 	for _, n := range m.Create {
 		paths = append(paths, n.Path)
 	}
@@ -122,7 +282,9 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 	// (a read-only repository) is one the child could not make either; the
 	// mounts are then not applied at all, and the caller says so.
 	for _, n := range m.Create {
-		if err := create(n); err != nil {
+		if err := create(n); errors.Is(err, ErrNodeDirectoryChanged) {
+			return err
+		} else if err != nil {
 			return fmt.Errorf("%w: cannot create %s: %v", ErrMountsUnavailable, n.Path, err)
 		}
 	}
@@ -131,11 +293,16 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 		// A layer an earlier call put in front (the user bus, hidden by every confined
 		// command) is joined, not wrapped again: the helper consumes one.
 		m = Mounts{
-			ReadOnly: append(slices.Clone(earlier.ReadOnly), m.ReadOnly...),
-			Pin:      append(slices.Clone(earlier.Pin), m.Pin...),
-			Hide:     append(slices.Clone(earlier.Hide), m.Hide...),
+			ReadOnly:      append(slices.Clone(earlier.ReadOnly), m.ReadOnly...),
+			ReadOnlyFiles: append(slices.Clone(earlier.ReadOnlyFiles), m.ReadOnlyFiles...),
+			Pin:           append(slices.Clone(earlier.Pin), m.Pin...),
+			Hide:          append(slices.Clone(earlier.Hide), m.Hide...),
 		}
 		rest = cmd.Args[4:]
+	}
+	rest, err := recordGuard(rest, m.ReadOnly, m.Pin)
+	if err != nil {
+		return err
 	}
 	payload, err := json.Marshal(m)
 	if err != nil {
@@ -144,6 +311,45 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 	cmd.Args = append([]string{cmd.Args[0], HelperArg, mountsArg, string(payload)}, rest...)
 	enterMountNamespace(cmd)
 	return nil
+}
+
+// recordGuard records, in the explicit policy that follows the mount layer (rest), the
+// read-only mounts and the pins that lie inside the policy's held working folder or inside
+// one of its judged directories (Policy.Guarded, Policy.Pinned): the helper checks each from
+// the directory it holds, once it holds it. Arguments that carry no explicit policy, or a
+// policy with neither, come back as they were.
+func recordGuard(rest, readOnly, pin []string) ([]string, error) {
+	if len(rest) < 2 || !IsExplicitPolicy(rest) {
+		return rest, nil
+	}
+	var req request
+	if err := json.Unmarshal([]byte(rest[1]), &req); err != nil {
+		return nil, fmt.Errorf("confine: read the policy the mounts guard: %w", err)
+	}
+	if req.Folder == nil && len(req.Policy.JudgedDirs) == 0 {
+		return rest, nil
+	}
+	held := func(path string) bool {
+		if req.Folder != nil && path != req.Folder.Path && contains(req.Folder.Path, path) {
+			return true
+		}
+		return slices.ContainsFunc(req.Policy.JudgedDirs, func(dir ReadFile) bool { return contains(dir.Path, path) })
+	}
+	for _, path := range readOnly {
+		if held(path) && !slices.Contains(req.Policy.Guarded, path) {
+			req.Policy.Guarded = append(req.Policy.Guarded, path)
+		}
+	}
+	for _, path := range pin {
+		if held(path) && !slices.Contains(req.Policy.Pinned, path) {
+			req.Policy.Pinned = append(req.Policy.Pinned, path)
+		}
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{rest[0], string(payload)}, rest[2:]...), nil
 }
 
 // mountsLayer is the mount layer WrapMounts put in front of cmd's helper arguments.
@@ -222,6 +428,9 @@ func UserBusUnhideable() error {
 // empty commondir stops it. The file is written beside its name and linked in,
 // which never replaces what is there.
 func create(n Node) error {
+	if n.In.Path != "" {
+		return createIn(n)
+	}
 	if n.Dir {
 		err := os.Mkdir(n.Path, 0o755)
 		if errors.Is(err, fs.ErrExist) {
@@ -251,17 +460,94 @@ func create(n Node) error {
 	return nil
 }
 
+// createIn is create in the directory n.In names, reached with no link in any of its names
+// and only when it is the directory the caller judged: every name is made through that
+// descriptor, so a directory swapped in after the check gets nothing.
+func createIn(n Node) error {
+	if filepath.Dir(n.Path) != n.In.Path {
+		return fmt.Errorf("%w: %s is not an entry of %s", ErrNodeDirectoryChanged, n.Path, n.In.Path)
+	}
+	dir, err := openNoSymlinks(n.In.Path, unix.O_DIRECTORY)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrNodeDirectoryChanged, n.In.Path, err)
+	}
+	defer unix.Close(dir)
+	var st unix.Stat_t
+	if err := unix.Fstat(dir, &st); err != nil || uint64(st.Dev) != n.In.Dev || uint64(st.Ino) != n.In.Ino {
+		return fmt.Errorf("%w: %s", ErrNodeDirectoryChanged, n.In.Path)
+	}
+	name := filepath.Base(n.Path)
+	if n.Dir {
+		if err := unix.Mkdirat(dir, name, 0o755); err != nil && !errors.Is(err, unix.EEXIST) {
+			return err
+		}
+		return nil
+	}
+	tmp := ".olivares-node-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	fd, err := unix.Openat(dir, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Unlinkat(dir, tmp, 0) }()
+	f := os.NewFile(uintptr(fd), tmp)
+	if _, err := f.WriteString(n.Content); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Chmod(0o644); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := unix.Linkat(dir, tmp, dir, name, 0); err != nil && !errors.Is(err, unix.EEXIST) {
+		return err
+	}
+	return nil
+}
+
 // IsMountsProbe reports whether args are the helper's namespace probe: the flag
 // and the empty directory the probe may mount.
-func IsMountsProbe(args []string) bool { return len(args) == 2 && args[0] == mountsProbeArg }
+func IsMountsProbe(args []string) bool {
+	return len(args) == 2 && (args[0] == mountsProbeArg || args[0] == mountsHideProbeArg || args[0] == mountsRecursiveProbeArg)
+}
+
+// probeArgs are the probe's helper arguments for dir; hide adds the cover.
+func probeArgs(dir string, hide bool) []string {
+	if hide {
+		return []string{mountsHideProbeArg, dir}
+	}
+	return []string{mountsProbeArg, dir}
+}
+
+// probeLayer is what the probe named by args mounts on its directory.
+func probeLayer(args []string) Mounts {
+	m := Mounts{ReadOnly: []string{args[1]}}
+	if args[0] == mountsHideProbeArg {
+		m.Hide = []string{args[1]}
+	}
+	return m
+}
 
 // RunMountsProbe does what a real run does, on the directory the probe names:
-// make the mount namespace private, bind the directory, remount it read-only and
-// cover it with an empty filesystem. A host that refuses any step (a seccomp
-// profile that allows only bind mounts) refuses the probe, so a run that passes it
-// can mount.
+// make the mount namespace private, bind the directory, remount it read-only and,
+// where the host has a user manager to cover, cover it with an empty filesystem. A
+// host that refuses any step refuses the probe, so a run that passes it can mount.
 func RunMountsProbe(args []string) int {
-	if err := applyMounts(Mounts{ReadOnly: []string{args[1]}, Hide: []string{args[1]}}); err != nil {
+	if args[0] == mountsRecursiveProbeArg {
+		// A read-only path with a mount inside it: the whole tree, by mount_setattr alone.
+		err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, "")
+		if err == nil {
+			err = bindReadOnly(args[1], true)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 126
+		}
+		return 0
+	}
+	if err := applyMounts(probeLayer(args)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 126
 	}
@@ -307,6 +593,11 @@ func applyMounts(m Mounts) error {
 			return err
 		}
 	}
+	for _, root := range m.ReadOnlyFiles {
+		if err := bindTreeFiles(root); err != nil {
+			return err
+		}
+	}
 	for _, path := range m.Hide {
 		if err := hide(path); err != nil {
 			return err
@@ -333,6 +624,9 @@ func hide(path string) error {
 // It holds the node by descriptor (never a symlink) and mounts through
 // /proc/self/fd, so a path swapped after the check is not the one mounted.
 func bindOnto(path string, readOnly bool) error {
+	if readOnly {
+		return bindReadOnly(path, false)
+	}
 	node, err := openNode(path)
 	if err != nil {
 		return err
@@ -342,12 +636,63 @@ func bindOnto(path string, readOnly bool) error {
 	if err := unix.Mount(held, held, "", unix.MS_BIND, ""); err != nil {
 		return fmt.Errorf("bind %s: %w", path, err)
 	}
-	if !readOnly {
+	return nil
+}
+
+// treeFiles lists the regular files beneath root (root itself when it is one), links not
+// followed and mounts inside it crossed, and says whether there are more than limit.
+func treeFiles(root string, limit int) (files []string, over bool, err error) {
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() {
+			if len(files) == limit {
+				over = true
+				return filepath.SkipAll
+			}
+			files = append(files, path)
+		}
 		return nil
+	})
+	return files, over, err
+}
+
+// bindTreeFiles binds every regular file beneath root read-only onto itself (Mounts.ReadOnlyFiles),
+// or root whole when it holds more than ReadOnlyFilesLimit of them.
+func bindTreeFiles(root string) error {
+	files, over, err := treeFiles(root, ReadOnlyFilesLimit)
+	if err != nil {
+		return fmt.Errorf("list the files of %s: %w", root, err)
 	}
-	// The descriptor still names the mount below. Reopen the path to reach the
-	// new one, and refuse to remount anything that is not a mount of its own:
-	// that would make the whole filesystem read-only.
+	if over {
+		return bindReadOnly(root, false)
+	}
+	for _, file := range files {
+		if err := bindFileReadOnly(file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// bindFileReadOnly binds the regular file at path read-only onto itself. A file has nothing
+// mounted inside it, so a remount of its own bind suffices on every kernel; the result is
+// checked from the path.
+func bindFileReadOnly(path string) error {
+	node, err := openNode(path)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(node)
+	var st unix.Stat_t
+	if err := unix.Fstat(node, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return fmt.Errorf("bind %s read-only: it is no longer a regular file", path)
+	}
+	held := fmt.Sprintf("/proc/self/fd/%d", node)
+	if err := unix.Mount(held, held, "", unix.MS_BIND, ""); err != nil {
+		return fmt.Errorf("bind %s: %w", path, err)
+	}
 	top, err := openNode(path)
 	if err != nil {
 		return err
@@ -368,10 +713,97 @@ func bindOnto(path string, readOnly bool) error {
 	if err := unix.Fstatfs(top, &fs); err != nil {
 		return fmt.Errorf("read the mount flags of %s: %w", path, err)
 	}
-	flags := lockedFlags(uint64(fs.Flags))
 	target := fmt.Sprintf("/proc/self/fd/%d", top)
-	if err := unix.Mount("", target, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|flags, ""); err != nil {
+	if err := unix.Mount("", target, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|lockedFlags(uint64(fs.Flags)), ""); err != nil {
 		return fmt.Errorf("make %s read-only: %w", path, err)
+	}
+	if !readOnlyMount(path) {
+		return fmt.Errorf("%s is still writable after its read-only bind", path)
+	}
+	return nil
+}
+
+// SealedKept reports whether nothing can write or truncate the files beneath path: path is on a
+// read-only mount with everything mounted inside it (ReadOnlyMounted), or every regular file
+// beneath it is (Mounts.ReadOnlyFiles).
+func SealedKept(path string) bool {
+	if ReadOnlyMounted(path) {
+		return true
+	}
+	files, over, err := treeFiles(path, ReadOnlyFilesLimit)
+	if err != nil || over {
+		return false
+	}
+	for _, file := range files {
+		if !readOnlyMount(file) {
+			return false
+		}
+	}
+	return true
+}
+
+// mountSetattr is mount_setattr(2) (Linux 5.12); a test replaces it to stand for a host without it.
+var mountSetattr = unix.MountSetattr
+
+// bindReadOnly binds path onto itself with everything mounted inside it, so nothing in it is
+// hidden, and makes every one of those mounts read-only. mount_setattr does that for the whole
+// tree at once. Without it (an older kernel, or a sandbox that refuses it), a tree with no mount
+// inside it is made read-only by a remount of its own, and one with a mount inside it is refused:
+// that mount would stay writable. strict refuses without mount_setattr in any case (the probe).
+// The result is checked: every mount of the tree must read as read-only.
+func bindReadOnly(path string, strict bool) error {
+	node, err := openNode(path)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(node)
+	held := fmt.Sprintf("/proc/self/fd/%d", node)
+	if err := unix.Mount(held, held, "", unix.MS_BIND|unix.MS_REC, ""); err != nil {
+		return fmt.Errorf("bind %s: %w", path, err)
+	}
+	// The descriptor still names the mount below. Reopen the path to reach the
+	// new one, and refuse to change anything that is not a mount of its own:
+	// that would make the whole filesystem read-only.
+	top, err := openNode(path)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(top)
+	below, err := nodeID(node)
+	if err != nil {
+		return fmt.Errorf("identify %s: %w", path, err)
+	}
+	above, err := nodeID(top)
+	if err != nil {
+		return fmt.Errorf("identify %s: %w", path, err)
+	}
+	if below.ino != above.ino || below.mount == above.mount {
+		return fmt.Errorf("bind %s: the new mount is not the one the path reaches", path)
+	}
+	attr := unix.MountAttr{Attr_set: unix.MOUNT_ATTR_RDONLY}
+	if serr := mountSetattr(top, "", unix.AT_EMPTY_PATH|unix.AT_RECURSIVE, &attr); serr != nil {
+		if strict {
+			return fmt.Errorf("make %s read-only with mount_setattr (Linux 5.12): %w", path, serr)
+		}
+		nested, err := mountsUnder(path)
+		if err != nil {
+			return fmt.Errorf("read the mounts inside %s: %w", path, err)
+		}
+		if len(nested) != 0 {
+			return fmt.Errorf("%s has a mount inside it (%s), which cannot be made read-only without mount_setattr (Linux 5.12): %w", path, nested[0], serr)
+		}
+		var fs unix.Statfs_t
+		if err := unix.Fstatfs(top, &fs); err != nil {
+			return fmt.Errorf("read the mount flags of %s: %w", path, err)
+		}
+		flags := lockedFlags(uint64(fs.Flags))
+		target := fmt.Sprintf("/proc/self/fd/%d", top)
+		if err := unix.Mount("", target, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|flags, ""); err != nil {
+			return fmt.Errorf("make %s read-only: %w", path, err)
+		}
+	}
+	if !ReadOnlyMounted(path) {
+		return fmt.Errorf("%s, or a mount inside it, is still writable after its read-only bind", path)
 	}
 	return nil
 }

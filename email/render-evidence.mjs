@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,7 @@
 // evidence rather than a verdict.
 //
 // IT IS COMMITTED BECAUSE THE EVIDENCE CLAIMED IT. The first version of
-// an internal design note (not shipped)*.txt recorded network counts, screenshot hashes and
+// the email brand evidence record recorded network counts, screenshot hashes and
 // overflow measurements produced by a script that lived only in a scratch
 // directory, so a reviewer running the two commands the file named got none of
 // them and correctly marked the whole section UNVERIFIED. A measurement nobody
@@ -104,10 +104,9 @@ const VALUES = {
   EXPIRY_STATUS: 'This licence is valid until 2027-08-06.',
   DOWNLOAD_URL: 'https://licenses.example.invalid/download?token=EXAMPLE-TOKEN-VALUE',
   PORTAL_URL: 'https://licenses.example.invalid/portal/',
-  LICENSE_KEY:
-    'olv1.eyJob2xkZXIiOiJjb250b3NvIiwidGllciI6ImVudGVycHJpc2UiLCJleHAiOjE4' +
-    'OTM0NTYwMDB9.MEUCIQDexampleSignatureBytesThatWrapAcrossSeveralLinesInAn' +
-    'EmailBodyAndMustNotForceHorizontalScrollingOnAPhone',
+  // The licence email names its key by serial and fingerprint and never prints it.
+  LICENSE_SERIAL: '3f2a9c4e-7b1d-4e8a-9c2f-5d6e7f8a9b0c',
+  KEY_FINGERPRINT: 'eyJz\u2026 \u00b7 SHA-256 4be3c1d07a92',
 }
 const esc = (s) =>
   s

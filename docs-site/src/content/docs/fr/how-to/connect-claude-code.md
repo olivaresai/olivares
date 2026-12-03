@@ -16,14 +16,14 @@ arêtes d'accès. Pour le mécanisme général de câblage de source et la place
 voir [Connecter une source](/fr/how-to/connect-a-source/) et l'
 [aperçu de l'architecture](/fr/explanation/architecture/overview/). Pour la forme
 des événements normalisés que cela produit, voir la
-[référence des événements](/fr/reference/events/).
+référence des événements (Olivares AI Engineer).
 
 :::note[Coopératif, pas faisant autorité]
 Le chemin coopératif est **de haute fidélité mais à niveaux de confiance**. La
 télémétrie d'outil OTLP est attribuée à une session d'agent concrète ; les
 annotations MCP sont un *signal* R/RW utile mais sont **non fiables selon la spec
 MCP** et sont corroborées, jamais crues seules (voir
-[Honnêteté et limites](/fr/start/honesty-and-limits/)). Pour l'activité hors de la
+[Limites](/fr/start/honesty-and-limits/)). Pour l'activité hors de la
 coopération de l'agent — ou pour attraper un agent qui cesse d'émettre — associez
 ceci à un filet de sécurité non coopératif (noyau/eBPF) et à l'audit natif du store
 (pgAudit, CloudTrail). Cette page ne couvre que la source coopérative.
@@ -168,8 +168,9 @@ jamais le viewer le plus bas), donc utilisez un jeton avec le bon rôle :
 
 Ces routes de module sont joignables mais sont délibérément **absentes** du document
 OpenAPI servi ; leurs contrats vivent dans les interfaces Go/TS typées du produit.
-Pour la procédure de bout en bout d'un moteur neuf à un graphe peuplé, suivez le
-[tutoriel Zero to graph](/fr/tutorials/zero-to-graph/).
+Pour une première session sur un serveur neuf, suivez le
+[Démarrage rapide](/fr/start/quickstart/). Les routes de la carte des accès
+ci-dessus nécessitent Olivares AI Engineer ; le Démarrage rapide se termine par une section à ce sujet.
 
 Vous devriez voir des arêtes dont la source de signal est `otel`, attribuées à la
 session Claude Code. Si l'introspection MCP a contribué un indice R/RW, celui-ci
@@ -192,8 +193,8 @@ arrive comme un signal `mcp_annotation` distinct qui corrobore — mais n'établ
   cette source par construction — ce qui est exactement la raison pour laquelle le
   filet de sécurité noyau non coopératif et l'audit natif du store existent à ses
   côtés.
-- **Profondeur en phase de conception.** Une grande partie de la plateforme est
-  pré-1.0. Traitez les capacités ici comme le chemin d'ingest coopératif vérifié ;
+- **Profondeur en phase de conception.** Des parties de la plateforme sont
+  au stade de conception. Traitez les capacités ici comme le chemin d'ingest coopératif vérifié ;
   là où un module ou un champ en aval n'est pas encore construit, le produit le dit
   plutôt que de sous-entendre une couverture.
 
@@ -203,7 +204,7 @@ arrive comme un signal `mcp_annotation` distinct qui corrobore — mais n'établ
   câblage de source (coopératif et non coopératif).
 - [Gouverner et approuver](/fr/how-to/govern-and-approve/) — transformez le drift
   observé en décision de least-privilege.
-- [Référence des événements](/fr/reference/events/) — les observations normalisées
+- Référence des événements (Olivares AI Engineer) — les observations normalisées
   que cette source émet.
 - [Aperçu de l'architecture](/fr/explanation/architecture/overview/) — où se situe
   le chemin coopératif dans la plateforme.

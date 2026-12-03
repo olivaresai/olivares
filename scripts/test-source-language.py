@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Test the source-language check through its command-line interface."""
 
@@ -441,6 +441,64 @@ class SourceLanguageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("scripts/example.sh:1", result.stdout)
 
+    # the Community source row 2: the full-file count of every tracked source file is recorded and may only fall.
+    def ratchet_tree(self, findings, record):
+        self.git("init", "-q")
+        for n in range(findings):
+            # The rejected word is built at run time: the export scrubs comments, a marker among them, and its
+            # tooling-language check would read a literal one here as this file's own Spanish.
+            self.write(f"core/spanish{n}.go", "// " + "Inform" + "es for the quarter.\n")
+        self.write("core/english.go", "// The informer informs; the information is informal.\n")
+        self.write("ci/source-language-count.txt", f"# the full-file count\n{record}\n")
+        self.git("add", "-A")
+        return self.check("--ratchet", "ci/source-language-count.txt")
+
+    def test_the_ratchet_holds_at_the_recorded_count(self):
+        result = self.ratchet_tree(1, 1)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 finding(s) at the ceiling 1", result.stdout)
+
+    def test_the_ratchet_refuses_a_count_above_the_record(self):
+        result = self.ratchet_tree(2, 1)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("above the ceiling 1", result.stdout)
+
+    # The record is a ceiling (owner of the release, 2026-11-17 18:1xZ): two translations from one base must both pass and
+    # must not both edit the record, so a count below it passes and the record is lowered by a separate change.
+    def test_a_count_below_the_ceiling_passes_and_leaves_the_record_alone(self):
+        result = self.ratchet_tree(1, 2)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 finding(s), 1 below the ceiling 2", result.stdout)
+        self.assertIn("\n2\n", (self.root / "ci/source-language-count.txt").read_text())
+
+    def test_the_ratchet_at_zero_passes_with_no_finding(self):
+        result = self.ratchet_tree(0, 0)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_ratchet_needs_a_count(self):
+        self.git("init", "-q")
+        self.write("core/english.go", "// English.\n")
+        self.write("ci/source-language-count.txt", "many\n")
+        self.git("add", "-A")
+        self.assertEqual(self.check("--ratchet", "ci/source-language-count.txt").returncode, 2)
+        self.assertEqual(self.check("--ratchet", "ci/absent.txt").returncode, 2)
+        self.assertNotEqual(self.check("--ratchet", "ci/source-language-count.txt", "--base", "HEAD").returncode, 0)
+
+    def test_an_unaccented_spanish_plural_is_rejected_as_a_whole_word(self):
+        # A pull request added the word next to an accented letter, and only the letter was
+        # flagged: the word alone, with no accent, passed.
+        comment = "// Informes for the quarter.\n"  # language-data: rejection fixture
+        code = "const INFORMES = []\n"  # language-data: rejection fixture
+        self.write("core/comment.go", comment)
+        self.write("web/src/code.ts", code)
+        self.write("core/english.go", "// The informer informs; the information is informal.\n")
+        result = self.check("core/comment.go", "web/src/code.ts")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("core/comment.go:1", result.stdout)
+        self.assertIn("web/src/code.ts:1", result.stdout)
+        result = self.check("core/english.go")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_locale_and_unicode_data_are_retained(self):
         locale = '{"title": "Configuración"}\n'  # language-data: locale fixture
         source = 'const input = "mañana"; // language-data: Unicode fixture\n'  # language-data: fixture
@@ -519,6 +577,33 @@ class SourceLanguageTests(unittest.TestCase):
         self.assertIn("core/example_test.go:1", result.stdout)
         self.assertIn("web/src/example.ts:1", result.stdout)
 
+    # Product data in another language is declared with a reason, as a block.
+    def test_a_declared_data_block_hides_only_the_lines_inside_it(self):
+        begin = "# language-data-begin: per-locale vocabulary the gate matches\n"
+        end = "# language-data-end\n"
+        pattern = 'PATTERN = r"m\\u00f3dulos|archivo"\n'  # language-data: rejection fixture
+        other = 'OTHER = r"archivo"\n'  # language-data: rejection fixture
+        self.write("scripts/example.py", begin + pattern + end + other)
+        result = self.check("scripts/example.py")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("scripts/example.py:2", result.stdout)
+        self.assertIn("scripts/example.py:4", result.stdout)
+        fixture = "### Veredicto del archivo\n"  # language-data: rejection fixture
+        self.write("scripts/fixture.sh", "cat <<'EOF'\n" + fixture + "EOF\n")
+        self.assertEqual(self.check("scripts/fixture.sh").returncode, 1)
+        self.write("scripts/declared.sh", begin + "cat <<'EOF'\n" + fixture + "EOF\n" + end)
+        result = self.check("scripts/declared.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_declared_data_block_needs_a_reason_and_an_end(self):
+        for name, text in (("noreason.py", "# language-data-begin:\nx = 1\n# language-data-end\n"),
+                           ("noend.py", "# language-data-begin: vocabulary\nx = 1\n"),
+                           ("noopen.py", "x = 1\n# language-data-end\n"),
+                           ("nested.py", "# language-data-begin: a\n# language-data-begin: b\n# language-data-end\n")):
+            self.write(f"scripts/{name}", text)
+            result = self.check(f"scripts/{name}")
+            self.assertEqual(result.returncode, 2, (name, result.stdout, result.stderr))
+
     def test_english_locale_is_checked(self):
         locale = '{"title": "Configuración"}\n'  # language-data: rejection fixture
         self.write("web/src/features/example/i18n/en.json", locale)
@@ -570,6 +655,31 @@ class SourceLanguageTests(unittest.TestCase):
         source = '// El archivo no existe.\n'  # language-data: rejection fixture
         for sibling, text in (("core/internal/webui/dist-other/example.ts", source),
                               ("web/dist/assets/auth-B_HmHY_p.json", asset)):
+            with self.subTest(sibling=sibling):
+                self.write(sibling, text)
+                result = self.check(sibling)
+                self.assertEqual(result.returncode, 1, result.stderr)
+
+    def test_generated_mail_template_bundle_is_exempt_in_both_modes(self):
+        # node email/build.mjs renders email/templates.mjs with email/locales/*.json into one
+        # committed bundle; its translated values are data, like the locale files they come
+        # from. Only that generated file is exempt: the authored code beside it is checked.
+        bundle = '{\n  "templates": {\n    "es": {\n      "subject": "El archivo no existe"\n    }\n  }\n}\n'  # language-data: generated mail bundle fixture
+        self.write("README.md", "Language check fixture.\n")
+        self.git("init", "-q", "-b", "main")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        name = "core/emailtemplate/templates.generated.json"
+        self.write(name, bundle)
+        result = self.check(name)
+        self.assertEqual(result.returncode, 0, result.stdout.splitlines()[-1:] + [result.stderr])
+        self.git("add", ".")
+        result = self.check("--base", "HEAD")
+        self.assertEqual(result.returncode, 0, result.stdout.splitlines()[-1:] + [result.stderr])
+        source = '// El archivo no existe.\n'  # language-data: rejection fixture
+        for sibling, text in (("core/emailtemplate/emailtemplate.go", source),
+                              ("core/emailtemplate/other.generated.json", bundle),
+                              ("email/templates.generated.json", bundle)):
             with self.subTest(sibling=sibling):
                 self.write(sibling, text)
                 result = self.check(sibling)

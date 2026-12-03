@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,8 +10,9 @@ import (
 	"strings"
 )
 
-// Release versions are bare MAJOR.MINOR. Numeric comparison keeps 1.10 newer
-// than 1.9; patch numbers, prefixes and suffixes are not release identities.
+// Release versions from 1.0.0 onward are bare MAJOR.MINOR.PATCH (MAJOR 1..24, no
+// leading zeroes); historical 0.x releases remain valid as bare 0.MINOR (0.1..0.10).
+// Retired 26+ CalVer tags, prefixes and suffixes are not release identities.
 // Unstamped builds remain unknown on the upgrade path: callers must establish
 // IsUnstamped before ordering or evaluating a minimum version.
 
@@ -44,13 +45,14 @@ func ParseVersion(s string) (Version, error) {
 		return Version{Raw: s}, nil
 	}
 	parts := strings.Split(s, ".")
-	if len(parts) != 2 {
-		return Version{}, fmt.Errorf("release: version %q must be MAJOR.MINOR", s)
+	if len(parts) != 2 && len(parts) != 3 {
+		return Version{}, fmt.Errorf("release: version %q must be MAJOR.MINOR.PATCH", s)
 	}
-	nums := [2]int{}
+	nums := [3]int{}
 	for i, part := range parts {
-		if part == "" || strings.IndexFunc(part, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-			return Version{}, fmt.Errorf("release: version %q has a non-numeric component %q", s, part)
+		if part == "" || (len(part) > 1 && part[0] == '0') ||
+			strings.IndexFunc(part, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+			return Version{}, fmt.Errorf("release: version %q has an invalid numeric component %q", s, part)
 		}
 		n, err := strconv.Atoi(part)
 		if err != nil {
@@ -58,7 +60,60 @@ func ParseVersion(s string) (Version, error) {
 		}
 		nums[i] = n
 	}
-	return Version{Major: nums[0], Minor: nums[1], Raw: s}, nil
+	if len(parts) == 2 {
+		if nums[0] != 0 {
+			return Version{}, fmt.Errorf("release: version %q must be MAJOR.MINOR.PATCH", s)
+		}
+		return Version{Major: 0, Minor: nums[1], Raw: s}, nil
+	}
+	if nums[0] < 1 || nums[0] > 24 {
+		return Version{}, fmt.Errorf("release: version %q must be MAJOR.MINOR.PATCH", s)
+	}
+	return Version{Major: nums[0], Minor: nums[1], Patch: nums[2], Raw: s}, nil
+}
+
+// ParseBuildVersion parses the version an engine build is stamped with: a release
+// (ParseVersion) or a release candidate of one, MAJOR.MINOR.PATCH-rc.N with N from 1 and no
+// leading zero, the form scripts/build-ldflags.sh stamps. A candidate orders below its
+// release and above every release before it (Compare: Pre is ["rc", N]). It orders builds
+// against each other, such as a disaster-recovery bundle's producer against the engine
+// that restores it; what is published (manifests, channel URLs) stays ParseVersion's bare
+// MAJOR.MINOR.PATCH.
+func ParseBuildVersion(s string) (Version, error) {
+	core, rc, candidate := strings.Cut(s, "-rc.")
+	if !candidate {
+		return ParseVersion(s)
+	}
+	var v Version
+	if core == "1.0" {
+		// Pre-SemVer 1.0-rc.N lab/rehearsal candidates order as 1.0.0-rc.N (< 1.0.0-rc.4 < 1.0.0).
+		v = Version{Major: 1, Minor: 0, Patch: 0}
+	} else {
+		var err error
+		v, err = ParseVersion(core)
+		if err != nil || IsUnstamped(core) || v.Major < 1 {
+			return Version{}, fmt.Errorf("release: build version %q is not a release candidate of a MAJOR.MINOR.PATCH release", s)
+		}
+	}
+	if rc == "" || len(rc) > 9 || rc[0] == '0' || strings.IndexFunc(rc, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+		return Version{}, fmt.Errorf("release: build version %q: the candidate number must be 1 or more, without a leading zero", s)
+	}
+	v.Pre, v.Raw = []string{"rc", rc}, s
+	return v, nil
+}
+
+// IsSnapshot reports whether s is the stamp of a snapshot build, MAJOR.MINOR.PATCH-SNAPSHOT-<commit>
+// (the snapshot version template of .goreleaser.yaml and the snapshot packagers), with <commit>
+// a commit id of 7 to 40 lowercase hexadecimal digits. A snapshot names one build, not a place in
+// the release order: ParseBuildVersion refuses it, and the only build it equals is itself.
+func IsSnapshot(s string) bool {
+	core, commit, ok := strings.Cut(s, "-SNAPSHOT-")
+	if !ok || IsUnstamped(core) || len(commit) < 7 || len(commit) > 40 ||
+		strings.IndexFunc(commit, func(r rune) bool { return (r < '0' || r > '9') && (r < 'a' || r > 'f') }) >= 0 {
+		return false
+	}
+	v, err := ParseVersion(core)
+	return err == nil && v.Major >= 1
 }
 
 // Compare returns -1 if a<b, 0 if equal (in precedence), +1 if a>b. It follows

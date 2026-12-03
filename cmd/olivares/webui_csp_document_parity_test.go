@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -44,7 +44,7 @@ func TestCSPCoversEveryFetchTheShippedDocumentLinks(t *testing.T) {
 		if os.Getenv("OLIVARES_REQUIRE_WEB_BUNDLE") == "1" {
 			t.Fatalf("required console bundle is missing; build or download it before running the CSP check: %v", err)
 		}
-		t.Skipf("NO HE PODIDO MIRAR: the embedded bundle has no index.html (%v); "+
+		t.Skipf("COULD NOT CHECK: the embedded bundle has no index.html (%v); "+
 			"this test has no subject in a build without the console", err)
 	}
 	html := string(raw)
@@ -71,7 +71,7 @@ func TestCSPCoversEveryFetchTheShippedDocumentLinks(t *testing.T) {
 	relAttr := regexp.MustCompile(`\brel="([^"]+)"`)
 	asAttr := regexp.MustCompile(`\bas="([^"]+)"`)
 	if len(links) == 0 {
-		t.Fatalf("NO HE PODIDO MIRAR: no <link rel=...> in the shipped index.html; " +
+		t.Fatalf("COULD NOT CHECK: no <link rel=...> in the shipped index.html; " +
 			"either the document changed shape or this regexp stopped matching it")
 	}
 	seen := map[string]bool{}
@@ -112,10 +112,10 @@ func TestCSPCoversEveryFetchTheShippedDocumentLinks(t *testing.T) {
 					`default-src 'none' and the browser refuses it.`+"\n  policy: %s", rel, directive, csp)
 				continue
 			}
-			// ⛔ NOMBRAR LA DIRECTIVA NO ES PERMITIR EL FETCH, y comprobar solo el nombre
-			// dejaba pasar `manifest-src 'none'` — que es EXACTAMENTE la negativa silenciosa
-			// que este test existe para cazar, con la directiva presente. Lo senalo una
-			// revision sobre mi propio diff. Ahora se exige que su valor permita ALGO.
+			// ⛔ NAMING THE DIRECTIVE IS NOT ALLOWING THE FETCH, and checking only the name
+			// let `manifest-src 'none'` through — which is EXACTLY the silent refusal
+			// this test exists to catch, with the directive present. It was pointed out by a
+			// review of my own diff. Now its value is required to allow SOMETHING.
 			if !permitsSomething(value) {
 				t.Errorf(`the document links rel=%q and the CSP has %s %q, which permits nothing: `+
 					`the browser refuses the fetch just as it would with no directive at all`,
@@ -134,7 +134,7 @@ func TestCSPCoversEveryFetchTheShippedDocumentLinks(t *testing.T) {
 	}
 }
 
-// directiveValue returns a directive's source list from a serialised CSP.
+// directiveValue returns a directive's source list from a serialized CSP.
 func directiveValue(csp, directive string) (string, bool) {
 	for _, part := range strings.Split(csp, ";") {
 		part = strings.TrimSpace(part)

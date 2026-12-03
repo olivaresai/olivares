@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mqtt
@@ -243,7 +243,7 @@ func TestTemperatureMCPReadsOnlyTheConfiguredSensor(t *testing.T) {
 	}
 	if json.Unmarshal([]byte(lines[1]), &listing) != nil || len(listing.Result.Tools) != 1 ||
 		listing.Result.Tools[0].Name != "read_temperature" || !listing.Result.Tools[0].Annotations["readOnlyHint"] {
-		t.Fatal("MCP catalogue did not declare the read-only sensor tool")
+		t.Fatal("MCP catalog did not declare the read-only sensor tool")
 	}
 	var denial struct {
 		Error struct{ Code int } `json:"error"`

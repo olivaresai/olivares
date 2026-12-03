@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -44,7 +44,7 @@ func TestOllamaContainerInspectIgnoresWhatTheRuntimeSaysOnStderr(t *testing.T) {
 
 // The container publishes the loopback endpoint on the daemon's host. A daemon the
 // environment points elsewhere would publish it on another machine while a local
-// process could answer on this one, so the container flavour refuses it, and says
+// process could answer on this one, so the container flavor refuses it, and says
 // which setting to unset.
 func TestOllamaContainerStartRefusesADaemonThatIsNotThisNodes(t *testing.T) {
 	for _, tc := range []struct {
@@ -164,7 +164,7 @@ func TestOllamaContainerFailedStartOverAnUnreadableRecordKeepsARecord(t *testing
 	}
 	raw, err := os.ReadFile(f.cfg.StateFile)
 	if err != nil || !strings.Contains(string(raw), `"container":true`) {
-		t.Fatalf("the failed start left record %q (%v), want one that names the container flavour", raw, err)
+		t.Fatalf("the failed start left record %q (%v), want one that names the container flavor", raw, err)
 	}
 }
 
@@ -189,7 +189,7 @@ func TestOllamaStopKeepsAnUnreadableRecordAndWarnsEveryTime(t *testing.T) {
 	}
 }
 
-// The process flavour shares the start record: a start that cannot be remembered is
+// The process flavor shares the start record: a start that cannot be remembered is
 // refused before anything runs, and a start over an unreadable earlier record says so.
 func TestOllamaProcessStartHonoursTheStartRecord(t *testing.T) {
 	t.Run("refused when the record cannot be kept", func(t *testing.T) {

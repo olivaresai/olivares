@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -47,7 +47,8 @@ func (s *Server) ServeSession(w http.ResponseWriter, r *http.Request, p auth.Pri
 }
 
 // ModuleRequestSchema returns the JSON request-body schema that the module route
-// method path publishes in the beta document (GET /openapi.beta.json).
+// method path publishes, in the stable document (GET /openapi.json) when it is promoted and in the
+// beta document (GET /openapi.beta.json) otherwise.
 func (s *Server) ModuleRequestSchema(method, path string) (json.RawMessage, bool) {
 	op, _ := s.moduleOperation(method, path)
 	raw, err := json.Marshal(op["requestBody"])
@@ -63,22 +64,28 @@ func (s *Server) ModuleRequestSchema(method, path string) (json.RawMessage, bool
 	return schema, len(schema) > 0
 }
 
-// ModuleRoutePublished reports whether the beta document publishes the module
-// route method path, for a route such as a read that takes no request body.
+// ModuleRoutePublished reports whether a published document (the stable one for the module
+// promoted operations, the beta one for the rest) holds the module route method path, for a route such as a read that takes no request body.
 func (s *Server) ModuleRoutePublished(method, path string) bool {
 	_, ok := s.moduleOperation(method, path)
 	return ok
 }
 
-// moduleOperation is the beta document's operation for method path. A module this
+// moduleOperation is the published operation for method path, from the stable or the beta document. A module this
 // node does not run publishes none: its routes answer module_not_enabled.
 func (s *Server) moduleOperation(method, path string) (map[string]any, bool) {
 	ns, _, _ := strings.Cut(strings.TrimPrefix(path, "/v1/m/"), "/")
 	if !s.moduleEnabled(ns) {
 		return nil, false
 	}
-	paths, _ := s.betaDocument()["paths"].(map[string]any)
-	item, _ := paths[path].(map[string]any)
-	op, ok := item[strings.ToLower(method)].(map[string]any)
-	return op, ok
+	// A module operation is published in the stable document when it is promoted and in the beta
+	// one otherwise (stable_module_operations.go); the caller asks for either.
+	for _, doc := range []map[string]any{s.stableDocument(), s.betaDocument()} {
+		paths, _ := doc["paths"].(map[string]any)
+		item, _ := paths[path].(map[string]any)
+		if op, ok := item[strings.ToLower(method)].(map[string]any); ok {
+			return op, true
+		}
+	}
+	return nil, false
 }

@@ -10,7 +10,8 @@
     "entryCount": "{{value}} Einträge"
   },
   "filters": {
-    "levelAria": "{{level}}-Logs filtern",
+    "level": "Stufe",
+    "levelAll": "Alle",
     "modulePlaceholder": "Modul...",
     "moduleAria": "Nach Modul filtern",
     "searchPlaceholder": "Suchen...",
@@ -24,7 +25,13 @@
     "empty": "Keine Log-Einträge anzuzeigen.",
     "emptyHint": "Log-Zeilen der Engine erscheinen hier, sobald sie geschrieben werden. Erweitern Sie den Filter oder senken Sie die Stufe, um mehr zu sehen.",
     "ariaLabel": "Log-Stream",
-    "attrsAriaLabel": "Strukturierte Log-Attribute"
+    "attrsAriaLabel": "Strukturierte Log-Attribute",
+    "columns": {
+      "time": "Zeit",
+      "level": "Stufe",
+      "component": "Komponente",
+      "message": "Meldung"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "Debug",
+    "INFO": "Info",
+    "WARN": "Warnung",
+    "ERROR": "Fehler"
   },
   "subtitle": "Live-Verfolgung des Protokollstroms der Engine, zusammengeführt mit dem gehaltenen Puffer."
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,6 +30,10 @@ const (
 
 // enabledTestProvider builds a recording Provider backed by in-memory test
 // exporters (no collector), so spans/metrics can be asserted directly.
+const traceNonASCIIKey = "déployment"     // language-data: non-ASCII baggage key fixture
+const traceNonASCIIVal = "cánary"         // language-data: non-ASCII baggage value fixture
+const traceNonASCIIOrigin = "éxample.com" // language-data: non-ASCII origin fixture
+
 func enabledTestProvider() (*Provider, *tracetest.SpanRecorder, *sdkmetric.ManualReader) {
 	sr := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
@@ -348,9 +352,9 @@ func TestProviderBaggagePolicyConfiguration(t *testing.T) {
 		{name: "value count bound", input: encode([]ProviderBaggageRule{{Origin: rule.Origin, Key: rule.Key, Values: make([]string, 9)}}), reason: "over_limit"},
 		{name: "empty value", input: strings.Replace(valid, "canary", "", 1), reason: "invalid_rule"},
 		{name: "empty key", input: strings.Replace(valid, rule.Key, "", 1), reason: "invalid_rule"},
-		{name: "non ASCII key", input: strings.Replace(valid, rule.Key, "déployment", 1), reason: "invalid_rule"},
-		{name: "non ASCII value", input: strings.Replace(valid, "canary", "cánary", 1), reason: "invalid_rule"},
-		{name: "non ASCII origin", input: strings.Replace(valid, "api.anthropic.com", "éxample.com", 1), reason: "invalid_rule"},
+		{name: "non ASCII key", input: strings.Replace(valid, rule.Key, traceNonASCIIKey, 1), reason: "invalid_rule"},
+		{name: "non ASCII value", input: strings.Replace(valid, "canary", traceNonASCIIVal, 1), reason: "invalid_rule"},
+		{name: "non ASCII origin", input: strings.Replace(valid, "api.anthropic.com", traceNonASCIIOrigin, 1), reason: "invalid_rule"},
 		{name: "origin path", input: strings.Replace(valid, "api.anthropic.com", "api.anthropic.com/messages", 1), reason: "invalid_rule"},
 		{name: "origin userinfo", input: strings.Replace(valid, "api.anthropic.com", marker+"@api.anthropic.com", 1), reason: "invalid_rule"},
 		{name: "origin query", input: strings.Replace(valid, "api.anthropic.com", "api.anthropic.com?"+marker, 1), reason: "invalid_rule"},

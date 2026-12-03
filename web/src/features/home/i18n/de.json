@@ -1,14 +1,67 @@
 {
   "recent": {
     "title": "Letzte Arbeit",
-    "description": "Die fünf jüngsten Sitzungen, die diese Bereitstellung beobachtet hat.",
     "openAll": "Alle Sitzungen",
     "emptyTitle": "Noch keine Sitzungen",
     "emptyDescription": "Jede Sitzung, die Sie starten, erscheint hier.",
     "emptyAction": "Sitzung starten",
     "unavailableTitle": "Letzte Arbeit konnte nicht geladen werden",
     "unavailableDescription": "Der Sitzungs-Lesevorgang hat nicht geantwortet. Die Kennzahlen oben sind davon nicht betroffen.",
-    "untitled": "Unbenannte Sitzung"
+    "untitled": "Unbenannte Sitzung",
+    "pull": "PR #{{number}}",
+    "pullBare": "Pull Request",
+    "pullOpen": "Pull Request öffnen"
+  },
+  "accounts": {
+    "title": "Ihre Konten",
+    "loading": "Ihre Konten werden gelesen…",
+    "none": "Sie haben noch kein eigenes Konto für {{tool}}. Sitzungen, die Sie starten, arbeiten mit Ihrem eigenen Konto, und niemand sonst kann es nutzen.",
+    "confined": "Ihre Mitgliedschaft ist auf {{department}} beschränkt; ein Administrator stellt Ihr Anbieterkonto bereit.",
+    "yourDepartment": "Ihre Abteilung",
+    "create": "Mein Konto erstellen",
+    "createFailed": "Ihr Konto konnte nicht erstellt werden.",
+    "createExists": "Sie haben bereits ein eigenes Konto für {{tool}}, daher kann kein weiteres erstellt werden. Wenden Sie sich an einen Administrator, wenn Sie es nicht nutzen können.",
+    "createForbidden": "Ihre Rolle erlaubt Ihnen nicht, ein eigenes Konto zu erstellen. Wenden Sie sich an einen Administrator.",
+    "createNotAssigned": "{{tool}} ist Ihnen nicht zugewiesen, daher kann dafür kein eigenes Konto erstellt werden. Wenden Sie sich an einen Abteilungsadministrator.",
+    "createUnavailable": "Eigene Konten sind auf diesem Server nicht verfügbar.",
+    "signInWaits": "Nicht angemeldet. Die Anmeldung beim eigenen Konto ist auf diesem Server noch nicht verfügbar.",
+    "signInNotAssigned": "{{tool}} ist Ihnen nicht zugewiesen, daher können Sie sich nicht bei Ihrem Konto dafür anmelden. Wenden Sie sich an einen Abteilungsadministrator.",
+    "signedIn": "Angemeldet als {{identity}}",
+    "signOut": "Abmelden",
+    "signingOut": "Wird abgemeldet…",
+    "settings": "Einstellungen",
+    "settingsFor": "Einstellungen für {{tool}}",
+    "signOutBusy": "Auf diesem Konto läuft noch eine Sitzung. Sie wurde zum Beenden aufgefordert: Melden Sie sich erneut ab, sobald sie beendet ist.",
+    "signOutFailed": "Die Abmeldung von diesem Konto ist fehlgeschlagen. Versuchen Sie es erneut.",
+    "cannotIsolate": "Dieser Server kann Ihre Anmeldung nicht von denen anderer Personen trennen, daher wird die Anmeldung abgelehnt. Eine Administratorin oder ein Administrator führt olivares doctor aus (die Prüfung der Sitzungsisolation), um das zu beheben.",
+    "disabled": "Von einem Administrator deaktiviert.",
+    "retired": "Stillgelegt. Mit „Mein Konto erstellen“ entsteht ein neues eigenes Konto.",
+    "limit": "{{label}}: {{percent}} % genutzt",
+    "unavailableTitle": "Ihre Konten konnten nicht gelesen werden",
+    "unavailableDescription": "Ob Sie ein eigenes Konto haben, ist erst bekannt, wenn sie gelesen sind.",
+    "expired": "Ihre Anmeldung ist beendet oder abgelaufen. Melden Sie sich erneut an.",
+    "notSignedIn": "Nicht angemeldet.",
+    "otherTools": "Ihre weiteren Werkzeuge",
+    "signInTool": "Bei {{tool}} anmelden",
+    "signInFirst": "Melden Sie sich zuerst bei Ihrem eigenen Konto an: Die Sitzungen, die Sie starten, laufen darauf.",
+    "signInFirstGo": "Zu Ihren Konten",
+    "theirAccounts": "Ihre Konten",
+    "theirSignOutFailed": "Dieses Konto konnte nicht abgemeldet werden. Versuchen Sie es erneut.",
+    "connectAnother": "Weiteres Werkzeug verbinden",
+    "signInShort": "Anmelden"
+  },
+  "folders": {
+    "title": "Ihre Ordner",
+    "start": "Starten",
+    "startIn": "In {{folder}} starten",
+    "canWork": "Sie können arbeiten",
+    "readOnly": "Nur lesen",
+    "showAll": "Alle Ordner anzeigen ({{total}})",
+    "loading": "Ihre Ordner werden geladen",
+    "emptyTitle": "Sie haben noch keine Ordner",
+    "emptyDescription": "Sobald Ihr Administrator Ihnen Zugriff auf einen Ordner gibt, erscheint er hier.",
+    "unavailableTitle": "Ihre Ordner konnten nicht geladen werden",
+    "unavailableDescription": "Ihre Sitzungen weiter unten sind davon nicht betroffen."
   },
   "empty": {
     "title": "Noch nichts anzuzeigen",
@@ -68,8 +121,63 @@
   },
   "overview": {
     "running": "Läuft",
+    "greetingMorning": "Guten Morgen, {{name}}",
+    "greetingAfternoon": "Guten Tag, {{name}}",
+    "greetingEvening": "Guten Abend, {{name}}",
+    "greetingMorningAlone": "Guten Morgen",
+    "greetingAfternoonAlone": "Guten Tag",
+    "greetingEveningAlone": "Guten Abend",
+    "sentence": "Was Sie braucht und was von selbst vorankommt.",
     "recent": "Zuletzt",
     "wantsToRun": "{{session}} möchte ausführen:",
-    "approvals": "Genehmigungen: {{approved}} von {{required}}"
+    "approvals": "Genehmigungen: {{approved}} von {{required}}",
+    "finishedToday": "Heute beendet",
+    "today": "Heute"
+  },
+  "today": {
+    "sessions": "Sitzungen",
+    "cost": "Kosten",
+    "approvals": "Ausstehende Genehmigungen",
+    "blocks": "Blockierte Aufrufe",
+    "failed": "Fehlgeschlagen"
+  },
+  "limits": {
+    "title": "Limits Ihrer Konten"
+  },
+  "needs": {
+    "reply": "Antworten",
+    "replyTo": "Antworten an {{title}}",
+    "send": "Senden"
+  },
+  "admin": {
+    "title": "Ihre Organisation",
+    "license": {
+      "label": "Lizenz",
+      "noLicense": "Keine Lizenz",
+      "none": "Business-Seiten öffnen sich, sobald unter Einstellungen › Edition eine Lizenz hinzugefügt ist.",
+      "valid": "Gültig",
+      "validUntil": "Gültig bis {{date}}",
+      "expiring": "Läuft am {{date}} ab",
+      "grace": "Kulanzzeit bis {{date}}",
+      "expired": "Am {{date}} abgelaufen",
+      "invalid": "Ungültig: Einstellungen › Edition nennt den Grund."
+    },
+    "people": {
+      "label": "Personen",
+      "caption": "Mitglieder dieser Organisation",
+      "none": "Noch niemand: Laden Sie Personen unter Personen ein.",
+      "error": "Die Mitgliederliste konnte nicht gelesen werden."
+    },
+    "sessions": {
+      "label": "Sitzungen",
+      "caption": "Arbeiten gerade",
+      "error": "Die Sitzungen konnten nicht gelesen werden."
+    },
+    "spend": {
+      "label": "Ausgaben",
+      "caption": "Heute durch Sitzungen ausgegeben",
+      "unknown": "Die Kosten von heute sind noch nicht bekannt.",
+      "error": "Die Ausgaben konnten nicht gelesen werden."
+    }
   }
 }

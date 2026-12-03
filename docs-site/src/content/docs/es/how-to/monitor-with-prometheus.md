@@ -2,9 +2,9 @@
 title: "Monitorizar con Prometheus (SLO, métricas, alertas)"
 description: >-
   Recolecta el /metrics del motor, adopta los objetivos de SLO publicados y carga
-  las reglas de alerta por burn-rate que vienen incluidas —los mismos SLI en los
+  las reglas de alerta por burn-rate que vienen incluidas: los mismos SLI en los
   que se apoyan los propios runbooks del producto, con las cifras de escritor único
-  expuestas con honestidad.
+  expuestas tal como son.
 ---
 
 El motor expone tres endpoints operativos en el listener HTTP, todos
@@ -12,8 +12,8 @@ aptos para sondas:
 
 | Endpoint | Auth | Propósito |
 |---|---|---|
-| `/livez` | ninguna | liveness del proceso — **sin comprobaciones de dependencias**, de modo que una caída del store nunca provoca un bucle de reinicios |
-| `/readyz` | ninguna | readiness — ping al store (y liderazgo HA): `200 {"status":"ok","store":"up","leader":true,…}`, `503 {"status":"unavailable","store":"down"}`, o `503 {"status":"standby",…,"leader":false}` en un standby de HA |
+| `/livez` | ninguna | liveness del proceso: **sin comprobaciones de dependencias**, de modo que una caída del store nunca provoca un bucle de reinicios |
+| `/readyz` | ninguna | readiness, ping al store (y liderazgo HA): `200 {"status":"ok","store":"up","leader":true,…}`, `503 {"status":"unavailable","store":"down"}`, o `503 {"status":"standby",…,"leader":false}` en un standby de HA |
 | `/metrics` | ninguna | exposición Prometheus. Deliberadamente sin autenticar: transporta series operativas, nunca datos de tenant |
 
 La accesibilidad de `/readyz` **es** el SLI de disponibilidad.
@@ -25,20 +25,20 @@ las que soportan el peso:
 
 | Serie | Qué te dice |
 |---|---|
-| `olivares_store_up` | el store responde a un ping — lo primero que comprueba cada runbook |
+| `olivares_store_up` | el store responde a un ping: lo primero que comprueba cada runbook |
 | `olivares_http_requests_total{code}` | SLI de éxito de peticiones (`code!~"5.."`) |
 | `olivares_http_request_duration_seconds` | latencia de la API (objetivo p99 más abajo) |
-| `olivares_ingest_duration_seconds` | **el SLI de backpressure** — el p99 de ingesta sube cuando un suscriptor se satura |
+| `olivares_ingest_duration_seconds` | **el SLI de backpressure**: el p99 de ingesta sube cuando un suscriptor se satura |
 | `olivares_ingest_observations_total` / `olivares_ingest_rejected_total` | throughput de ingesta y rechazos |
 | `olivares_eventbus_queue_depth` / `_queue_capacity` (por suscriptor) | qué módulo es el consumidor lento |
 | `olivares_eventbus_publish_blocked_total` | eventos de backpressure (el bus bloquea; no descarta) |
-| `olivares_eventbus_bridge_*` | salud del puente NATS cuando el bus distribuido está activo — `_connected`, `_pending_messages`, `_dropped_total` (la entrega entre nodos es at-most-once; los descartes se cuentan, nunca son silenciosos) |
-| `olivares_audit_checkpoint_age_seconds` | frescura de la evidencia de manipulación — alerta cuando supera 2× el intervalo de checkpoint |
+| `olivares_eventbus_bridge_*` | salud del puente NATS cuando el bus distribuido está activo: `_connected`, `_pending_messages`, `_dropped_total` (la entrega entre nodos es at-most-once; los descartes se cuentan, nunca son silenciosos) |
+| `olivares_audit_checkpoint_age_seconds` | frescura de la evidencia de manipulación: alerta cuando supera 2× el intervalo de checkpoint |
 | `olivares_auth_login_attempts_total{outcome}` | login con éxito / fallo / bloqueo / abandono |
 | `olivares_http_ratelimit_decisions_total{decision}` | presión de rate-limit |
 | `olivares_grpc_requests_total` / `olivares_grpc_request_duration_seconds` | el plano de ingesta colector→core |
 
-## Objetivos de SLO (publicados, honestos)
+## Objetivos de SLO (publicados)
 
 Objetivos operativos para despliegues de nodo único y HA, no resultados medidos
 de una topología ni compromisos con el cliente. Cualifica el despliegue y la carga
@@ -93,6 +93,6 @@ para la sonda externa de `/readyz` (`deploy/monitoring/status-page.gatus.yaml`).
 
 ## Cuando salta una alerta
 
-El diagnóstico síntoma a síntoma —store caído, p99 de ingesta alto, bus saturado,
-checkpoint obsoleto— está en la [página de resolución de problemas](/es/how-to/troubleshooting/),
+El diagnóstico síntoma a síntoma (store caído, p99 de ingesta alto, bus saturado,
+checkpoint obsoleto) está en la [página de resolución de problemas](/es/how-to/troubleshooting/),
 destilada de los mismos runbooks que referencian las anotaciones de las alertas.

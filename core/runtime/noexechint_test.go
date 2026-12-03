@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package runtime
@@ -12,11 +12,11 @@ import (
 	"testing"
 )
 
-// ⛔ LA PISTA ES UNA AFIRMACION, NO UN ADORNO: dice «el bit esta puesto, sospecha del montaje».
-// Si se emitiera cuando el bit NO esta, mandaria a mirar el sistema de ficheros a alguien cuyo
-// problema es un chmod — y en un CI eso son horas. Las dos direcciones se miden aqui.
+// ⛔ THE HINT IS A CLAIM, NOT AN ORNAMENT: it says «the bit is set, suspect the mount».
+// If it were emitted when the bit is NOT set, it would send someone whose
+// problem is a chmod to look at the filesystem — and in a CI that is hours. Both directions are measured here.
 //
-// LA MUTACION: quitar la condicion del modo, o la del tipo de error. Ambas se destapan.
+// THE MUTATION: remove the mode condition, or the error-type one. Both come to light.
 func TestLaPistaDeNoexecSoloSeEmiteConElBitPuestoYUnEACCES(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -30,37 +30,37 @@ func TestLaPistaDeNoexecSoloSeEmiteConElBitPuestoYUnEACCES(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ⛔ EUID EXPLICITO, NO EL DEL AMBIENTE. Estas aserciones describen el caso SIN privilegios
-	// —el binario tiene su bit, sus directorios son atravesables por su dueno, luego lo que queda
-	// es el montaje—, y con `noexecHint` leyendo os.Geteuid() dejaban de describirlo en cuanto la
-	// suite corria como root. Paso el 2026-08-19 en build-host, cuyo servicio corre con
-	// HOME=/root: `t.TempDir()` es 0700, y para root el bit que manda es el de OTROS, asi que la
-	// pista nombraba —correctamente— el directorio en vez del montaje, y este test lo llamo fallo.
+	// ⛔ EXPLICIT EUID, NOT THE AMBIENT ONE. These assertions describe the UNPRIVILEGED case
+	// —the binary has its bit, its directories are traversable by their owner, so what is left
+	// is the mount—, and with `noexecHint` reading os.Geteuid() they stopped describing it as soon as the
+	// suite ran as root. It happened on 2026-08-19 on build-host, whose service runs with
+	// HOME=/root: `t.TempDir()` is 0700, and for root the bit that rules is OTHERS', so the
+	// hint named —correctly— the directory instead of the mount, and this test called that a failure.
 	//
-	// El defecto no estaba en la pista: estaba en un test que afirmaba sobre una maquina concreta.
+	// The defect was not in the hint: it was in a test that asserted about a specific machine.
 	const sinPrivilegios = 1000
 
 	got := noexecHintFor(conBit, syscall.EACCES, sinPrivilegios)
 	if !strings.Contains(got, "noexec") || !strings.Contains(got, dir) {
-		t.Fatalf("con el bit puesto y EACCES la pista debe nombrar noexec y el directorio; salio %q", got)
+		t.Fatalf("with the bit set and EACCES the hint must name noexec and the directory; got %q", got)
 	}
 
 	if got := noexecHintFor(sinBit, syscall.EACCES, sinPrivilegios); got != "" {
-		t.Fatalf("sin el bit de ejecucion el mensaje de siempre ya apunta bien; la pista sobra: %q", got)
+		t.Fatalf("without the exec bit the usual message already points the right way; the hint is superfluous: %q", got)
 	}
 
 	if got := noexecHintFor(conBit, errors.New("connection refused"), sinPrivilegios); got != "" {
-		t.Fatalf("un error que no es de permisos no autoriza a hablar del montaje: %q", got)
+		t.Fatalf("an error that is not a permissions one does not license talking about the mount: %q", got)
 	}
 
-	// Y un fichero que no existe: no se inventa nada.
+	// And a file that does not exist: nothing is invented.
 	if got := noexecHintFor(filepath.Join(dir, "no-existe"), syscall.EACCES, sinPrivilegios); got != "" {
-		t.Fatalf("sin poder mirar el modo no se emite pista: %q", got)
+		t.Fatalf("without being able to look at the mode no hint is emitted: %q", got)
 	}
 
-	// os.ErrPermission envuelto tambien cuenta: es el mismo hecho por otro camino.
+	// A wrapped os.ErrPermission also counts: it is the same fact by another route.
 	if got := noexecHintFor(conBit, os.ErrPermission, sinPrivilegios); !strings.Contains(got, "noexec") {
-		t.Fatalf("os.ErrPermission es la misma causa y debe dar la misma pista; salio %q", got)
+		t.Fatalf("os.ErrPermission is the same cause and must give the same hint; got %q", got)
 	}
 }
 
@@ -102,13 +102,13 @@ func TestENOEXECNamesMountAndOperatorCures(t *testing.T) {
 	}
 }
 
-// ⛔ Y DISTINGUE LA SEGUNDA CAUSA, que es la que se puede arreglar. Un directorio ancestro sin bit
-// de BUSQUEDA da el mismo EACCES que un montaje noexec — reproducido el 2026-08-19: con un
-// intermedio en `drw-------`, execve responde «permission denied» y rc=126, identico. Si la pista
-// nombrara solo el montaje, mandaria a mirar `findmnt` cuando el arreglo esta en el `os.MkdirAll`
-// que creo ese directorio.
+// ⛔ AND IT DISTINGUISHES THE SECOND CAUSE, the one that can be fixed. An ancestor directory without the
+// SEARCH bit gives the same EACCES as a noexec mount — reproduced on 2026-08-19: with an
+// intermediate at `drw-------`, execve answers «permission denied» and rc=126, identical. If the hint
+// named only the mount, it would send people to look at `findmnt` when the fix is in the `os.MkdirAll`
+// that created that directory.
 //
-// LA MUTACION: quitar el recorrido de ancestros. Entonces este caso dice «noexec» y falla.
+// THE MUTATION: remove the ancestor walk. Then this case says «noexec» and fails.
 func TestLaPistaSeparaElDirectorioSinBusquedaDelMontajeNoexec(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -122,16 +122,16 @@ func TestLaPistaSeparaElDirectorioSinBusquedaDelMontajeNoexec(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Con todo atravesable, la sospecha honesta es el montaje. euid explicito por lo mismo que en
-	// el test de arriba: como root el bit que decide es el de OTROS y un 0700 propio deja de ser
-	// «todo atravesable», asi que estas dos aserciones describirian otra maquina.
+	// With everything traversable, the honest suspicion is the mount. Explicit euid for the same reason as in
+	// the test above: as root the deciding bit is OTHERS' and an owner-only 0700 stops being
+	// «all traversable», so these two assertions would describe another machine.
 	const sinPrivilegios = 1000
 	got := noexecHintFor(bin, syscall.EACCES, sinPrivilegios)
 	if !strings.Contains(got, "noexec") {
-		t.Fatalf("con los directorios atravesables la sospecha es el montaje; salio %q", got)
+		t.Fatalf("with traversable directories the suspicion is the mount; got %q", got)
 	}
 
-	// Quitando el bit de busqueda al intermedio, la causa es OTRA y comprobable.
+	// Removing the search bit from the intermediate, the cause is ANOTHER one and verifiable.
 	if err := os.Chmod(medio, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -139,50 +139,50 @@ func TestLaPistaSeparaElDirectorioSinBusquedaDelMontajeNoexec(t *testing.T) {
 
 	got = noexecHintFor(bin, syscall.EACCES, sinPrivilegios)
 	if !strings.Contains(got, "grants no search bit") || !strings.Contains(got, medio) || !strings.Contains(got, "its owner") {
-		t.Fatalf("un ancestro sin bit de busqueda debe NOMBRARSE, no atribuirse al montaje; salio %q", got)
+		t.Fatalf("an ancestor without a search bit must be NAMED, not attributed to the mount; got %q", got)
 	}
-	// ⛔ MENCIONAR el montaje no es ATRIBUIRSELO. El mensaje dice «just like a noexec mount»
-	// como comparacion, y eso ayuda; lo que no puede hacer es SOSPECHAR del montaje cuando ya tiene
-	// una causa comprobada. Se comprueba la frase de sospecha, no la palabra.
+	// ⛔ MENTIONING the mount is not ATTRIBUTING it to it. The message says «just like a noexec mount»
+	// as a comparison, and that helps; what it cannot do is SUSPECT the mount when it already has
+	// a verified cause. The suspicion phrase is checked, not the word.
 	if strings.Contains(got, "probably noexec") {
-		t.Fatalf("con una causa comprobada no se sospecha del montaje: %q", got)
+		t.Fatalf("with a verified cause the mount is not suspected: %q", got)
 	}
 }
 
-// EL BIT QUE SE MIRA DEPENDE DE QUIEN VA A ATRAVESAR, y sin la costura del euid este caso era
-// incomprobable: la bateria no corre como root, asi que la rama que importa nunca se ejercitaba.
-// Lo encontro otro carril contrastando el instrumento, no una corrida.
+// THE BIT THAT IS CHECKED DEPENDS ON WHO IS GOING TO TRAVERSE, and without the euid seam this
+// case could not be tested: the suite does not run as root, so the branch that matters was never
+// exercised. It was found by contrasting the instrument, not by a run.
 func TestElRecorridoDeAncestrosPreguntaPorElUidQueVaAEjecutar(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "extraidos")
-	if err := os.MkdirAll(dir, 0o700); err != nil { // lo que deja os.MkdirTemp
+	if err := os.MkdirAll(dir, 0o700); err != nil { // what os.MkdirTemp leaves
 		t.Fatalf("mkdir: %v", err)
 	}
 	bin := filepath.Join(dir, "conector")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o711); err != nil { // binario ya arreglado
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o711); err != nil { // binary already fixed
 		t.Fatalf("write: %v", err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	// Como ROOT: el hijo sera OTRO uid, y para el un 0700 no es atravesable.
+	// As ROOT: the child will be ANOTHER uid, and for it a 0700 is not traversable.
 	got := noexecHintFor(bin, syscall.EACCES, 0)
 	if !strings.Contains(got, dir) {
-		t.Fatalf("como root, la pista no nombra el directorio 0700 que bloquea al uid enjaulado.\n"+
-			"pista: %q", got)
+		t.Fatalf("as root, the hint does not name the 0700 directory that blocks the jailed uid.\n"+
+			"hint: %q", got)
 	}
 	if !strings.Contains(got, "grants no search bit") || !strings.Contains(got, "the dedicated non-root uid") {
 		t.Fatalf("as root, the hint does not name the missing search bit.\n"+
 			"hint: %q", got)
 	}
 	if strings.Contains(got, "its directory chain is traversable") {
-		t.Fatalf("como root, la pista AFIRMA que los directorios son atravesables y son 0700: %q", got)
+		t.Fatalf("as root, the hint CLAIMS that the directories are traversable and they are 0700: %q", got)
 	}
 
-	// Sin privilegios: el hijo hereda el uid del motor, el 0700 SI es atravesable y esta rama
-	// no debe disparar — la direccion que no dispara, que es la mitad que se olvida.
+	// Without privileges: the child inherits the engine's uid, the 0700 IS traversable and this branch
+	// must not fire — the direction that does not fire, which is the half that gets forgotten.
 	got = noexecHintFor(bin, syscall.EACCES, 1000)
 	if strings.Contains(got, "grants no search bit") {
-		t.Fatalf("sin privilegios, un 0700 propio NO bloquea y la pista no debe acusarlo: %q", got)
+		t.Fatalf("without privileges, an owner-only 0700 does NOT block and the hint must not accuse it: %q", got)
 	}
 }
 

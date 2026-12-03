@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useMemo } from 'react'
@@ -23,13 +23,23 @@ export interface SentTurn {
   shown?: number
   /** Why the engine did not take it; absent when it did. */
   refused?: string
-  /** Held until its launch is approved or its worktree setup ends, and the session runs; absent once sent. */
-  waiting?: boolean
 }
 
 /** A note as kept: the turn and the sign-in and organization it belongs to. */
 interface OwnedTurn extends SentTurn {
   partition: string
+  /** Optional client id for an optimistic turn so a failed send rolls back its own row. */
+  id?: string
+  /** Epoch ms when the composer noted this turn optimistically. */
+  sentAt?: number
+}
+
+/** Epoch ms when each returned SentTurn view was noted optimistically, kept off its enumerable shape. */
+const turnSentAtMap = new WeakMap<SentTurn, number>()
+
+/** When an optimistic turn was noted by the composer, or undefined if not optimistic. */
+export function sentTurnAt(turn: SentTurn): number | undefined {
+  return turnSentAtMap.get(turn)
 }
 
 function partitionOf(sessionId: string | null, tenant: string | null): string {
@@ -60,29 +70,28 @@ export const useSentTurns = create<{
   seen: Record<string, number>
   /** How many operator rows of each words each run's conversation showed, as of `seen`. */
   said: Record<string, Readonly<Record<string, number>>>
-  /** A held first message a session change dropped: the new session says so once, with no
-   * words of it. Set by that change, cleared by dismissDiscarded when the conversation
-   * shows it. */
-  discarded: boolean
-  dismissDiscarded: () => void
   see: (
     runRef: string,
     seq: number,
     said: Readonly<Record<string, number>>,
   ) => void
   /** Forgets the notes the tool has shown: its own rows tell them from now on. A note of
-   * the same words still waiting needs a row after that one. */
+   * the same words still to be shown needs a row after that one. */
   drop: (runRef: string, echoed: readonly Echo[]) => void
+  /** Removes one optimistic note by id when its send fails before reaching the session. */
+  remove: (runRef: string, id: string) => void
   /** `partition` is sentTurnsPartition() taken when the start BEGAN: a start that
-   * completes after a sign-out or an organization change notes nothing. A note settles
-   * the run's held turn with the same words. */
-  note: (partition: string, runRef: string, turn: SentTurn) => void
+   * completes after a sign-out or an organization change notes nothing. */
+  note: (
+    partition: string,
+    runRef: string,
+    turn: SentTurn,
+    meta?: { id?: string; sentAt?: number },
+  ) => void
 }>((set) => ({
   byRun: {},
   seen: {},
   said: {},
-  discarded: false,
-  dismissDiscarded: () => set({ discarded: false }),
   see: (runRef, seq, said) =>
     set((s) =>
       s.seen[runRef] === seq && s.said[runRef] === said
@@ -98,10 +107,7 @@ export const useSentTurns = create<{
       let left = [...(s.byRun[runRef] ?? [])]
       for (const { turn, seq } of echoed) {
         const same = (t: OwnedTurn) =>
-          t.partition === partition &&
-          t.text === turn.text &&
-          !t.refused &&
-          !t.waiting
+          t.partition === partition && t.text === turn.text && !t.refused
         const at = left.findIndex(same)
         if (at < 0) continue
         left.splice(at, 1)
@@ -120,40 +126,31 @@ export const useSentTurns = create<{
       if (left.length === (s.byRun[runRef] ?? []).length) return s
       return { byRun: { ...s.byRun, [runRef]: left } }
     }),
-  note: (partition, runRef, turn) => {
+  remove: (runRef, id) =>
+    set((s) => {
+      const current = s.byRun[runRef]
+      if (!current?.length) return s
+      const left = current.filter((t) => t.id !== id)
+      if (left.length === current.length) return s
+      return { byRun: { ...s.byRun, [runRef]: left } }
+    }),
+  note: (partition, runRef, turn, meta) => {
     if (partition !== sentTurnsPartition()) return
     set((s) => ({
       byRun: {
         ...s.byRun,
-        [runRef]: [
-          ...(s.byRun[runRef] ?? []).filter(
-            (t) => !(t.waiting && t.text === turn.text),
-          ),
-          {
-            ...turn,
-            partition,
-          },
-        ],
+        [runRef]: [...(s.byRun[runRef] ?? []), { ...turn, ...meta, partition }],
       },
     }))
   },
 }))
 
 // Every note is forgotten when the session or the organization changes: a sign-out leaves
-// no person's words behind in this tab. A session change that drops a held first message
-// leaves a word-free notice instead. A renewal of the same session keeps its notes.
+// no person's words behind in this tab. A renewal of the same session keeps its notes. A
+// first message a launch waited with is in the session's queue on the server, not here.
 useSessionStore.subscribe((s, prev) => {
   if (s.sessionId === prev.sessionId) return
-  const { byRun, discarded } = useSentTurns.getState()
-  const held = Object.values(byRun).some((turns) =>
-    turns.some((t) => t.waiting),
-  )
-  useSentTurns.setState({
-    byRun: {},
-    seen: {},
-    said: {},
-    discarded: discarded || held,
-  })
+  useSentTurns.setState({ byRun: {}, seen: {}, said: {} })
 })
 useTenantStore.subscribe((s, prev) => {
   if (s.activeTenant !== prev.activeTenant)
@@ -166,13 +163,16 @@ function owned(
 ): readonly SentTurn[] | undefined {
   const own = turns
     ?.filter((t) => t.partition === partition)
-    .map(({ text, after, shown, refused, waiting }) => ({
-      text,
-      ...(after === undefined ? {} : { after }),
-      ...(shown === undefined ? {} : { shown }),
-      ...(refused === undefined ? {} : { refused }),
-      ...(waiting ? { waiting } : {}),
-    }))
+    .map(({ text, after, shown, refused, sentAt }) => {
+      const view: SentTurn = {
+        text,
+        ...(after === undefined ? {} : { after }),
+        ...(shown === undefined ? {} : { shown }),
+        ...(refused === undefined ? {} : { refused }),
+      }
+      if (sentAt !== undefined) turnSentAtMap.set(view, sentAt)
+      return view
+    })
   return own?.length ? own : undefined
 }
 
@@ -231,8 +231,8 @@ export interface Echo {
 /** The sent messages the tool has not shown yet, and the ones it has: one the tool
  * echoed is shown by that row instead, each row counted once. Its echo is a row of the
  * same words started by a frame after the newest one shown when it was sent, or, where
- * that frame is gone, one more row of its words than were shown then. A refused or held
- * message never reached the tool, so it stays. */
+ * that frame is gone, one more row of its words than were shown then. A refused message
+ * never reached the tool, so it stays. */
 export function settleTurns(
   items: readonly ConversationItem[],
   sent: readonly SentTurn[],
@@ -243,7 +243,7 @@ export function settleTurns(
   const pending: SentTurn[] = []
   const echoed: Echo[] = []
   for (const turn of sent) {
-    if (turn.refused || turn.waiting) {
+    if (turn.refused) {
       pending.push(turn)
       continue
     }

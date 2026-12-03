@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,13 +18,14 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 // DetectSkills reads only native skill metadata, never credentials or tool processes.
-func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext) ([]skills.DetectedSkill, error) {
-	out := []skills.DetectedSkill{}
-	remaining := skills.MaxFiles
+// parse reads each SKILL.md found; the skills catalog passes its own (UseDetection).
+func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext, parse skillset.DetectedSkillParser) ([]skillset.DetectedSkill, error) {
+	out := []skillset.DetectedSkill{}
+	remaining := skillset.MaxFiles
 	seen := map[string]bool{}
 	log := m.log
 	if log == nil {
@@ -52,16 +53,16 @@ func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext) ([]skil
 			warn(path, err)
 			return
 		}
-		if !info.Mode().IsRegular() || !singleLink(info) || info.Size() > skills.MaxSkillBytes {
+		if !info.Mode().IsRegular() || !singleLink(info) || info.Size() > skillset.MaxSkillBytes {
 			warn(path, errClaudeStateSpecial)
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(f, skills.MaxSkillBytes+1))
+		body, err := io.ReadAll(io.LimitReader(f, skillset.MaxSkillBytes+1))
 		if err != nil {
 			warn(path, err)
 			return
 		}
-		skill, err := skills.ParseDetectedSkill(filepath.Base(filepath.Dir(path)), body)
+		skill, err := parse(filepath.Base(filepath.Dir(path)), body)
 		if err != nil {
 			warn(path, err)
 			return
@@ -141,7 +142,7 @@ func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext) ([]skil
 				add(child, filepath.Join(childPath, "SKILL.md"), source, driver, profile)
 			}
 			if recursive && !linked {
-				if depth < skills.MaxDepth {
+				if depth < skillset.MaxDepth {
 					visit(child, childPath, home, source, driver, profile, depth+1, true)
 				} else {
 					warn(childPath, errActivityTooLarge)
@@ -200,7 +201,17 @@ func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext) ([]skil
 				}
 				return nil, err
 			}
-			scanHomes(home, "", facts.Key, "")
+			// A session on this login runs the tool with its own configuration home,
+			// HOME/<ConfigDir>, named by the tool's own variable (the AI tools module's
+			// serverLoginDir): the skills that home keeps are this login's too. A tool
+			// with no such home here has nothing to list there, and says nothing.
+			config := ""
+			if facts.ConfigDir != "" {
+				if resolved, err := canonicalHome("config_home", filepath.Join(home, filepath.FromSlash(facts.ConfigDir))); err == nil {
+					config = resolved
+				}
+			}
+			scanHomes(home, config, facts.Key, "")
 		}
 	}
 	if m.WorkAuthorizer != nil && !m.WorkAuthorizer.Authorize(ctx, auth.Request{
@@ -210,14 +221,14 @@ func (m *Module) DetectSkills(ctx context.Context, mc api.ModuleContext) ([]skil
 	}
 	q := model.Query{Limit: 200}
 	profilesRead := 0
-	for remaining > 0 && profilesRead < skills.MaxFiles && ctx.Err() == nil {
-		q.Limit = min(200, skills.MaxFiles-profilesRead)
+	for remaining > 0 && profilesRead < skillset.MaxFiles && ctx.Err() == nil {
+		q.Limit = min(200, skillset.MaxFiles-profilesRead)
 		profiles, page, err := m.ListProfiles(ctx, mc.Tenant, ProfileActive, q)
 		if err != nil {
 			return nil, err
 		}
 		profilesRead += len(profiles)
-		profiles, err = visibleTo(ctx, m, mc, profiles, func(p ProviderProfile) (string, string) { return p.Ref, p.Driver })
+		profiles, err = visibleBy(profiles, m.mayListProfile(ctx, mc))
 		if err != nil {
 			return nil, err
 		}

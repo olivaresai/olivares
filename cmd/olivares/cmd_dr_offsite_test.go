@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -237,12 +237,12 @@ func offsiteKeys(m *mockOffsite) []string {
 // it replaces a LIVE data dir, verifies continuity, and leaves the previous state as
 // *.pre-restore-<ts>.
 func TestDRRestoreInPlace(t *testing.T) {
-	// Sella la version del binario: el manifiesto de DR la toma de `version`, que en un binario
-	// de test vale "dev", y `dr.CheckImportCompatibility` rechaza una version productora no
-	// ordenable. Se sella el senuelo, no se ablanda la guarda. Explicacion completa en
+	// Stamps the binary version: the DR manifest takes it from `version`, which in a test binary
+	// is "dev", and `dr.CheckImportCompatibility` rejects a producing version that is not
+	// orderable. The decoy is stamped; the guard is not softened. Full explanation in
 	// cmd_dr_test.go, TestDRBackupVerifyRestoreCLI.
 	prevVersion := version
-	version = "26.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	dir := t.TempDir()
 	seedDataDir(t, dir)

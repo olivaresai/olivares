@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
@@ -18,14 +18,12 @@ const ALLOWED: Record<string, string> = {
     'cookie sign-in recovery runs before the client has a session',
   'lib/i18n/index.ts': 'static translation files, not the API',
   'features/shared/sse.ts': 'an event stream read incrementally, not a body',
-  'features/agentops/launch-agent-api.ts':
-    'sends an exchanged agent token the client refuses to override',
   'features/api-playground/request-panel.tsx':
     'the playground sends the operator request verbatim',
   'features/api-playground/api-playground-view.tsx':
     'loads the OpenAPI document the playground shows',
-  'features/dictation/whisper.worker.ts':
-    'loads the speech runtime WebAssembly, a static asset of this origin, in a worker with no session',
+  'features/dictation/voice-asset.ts':
+    'dictation reads its own static files of this origin under /assets/voice/ (the speech runtime its worker caches, the optional model check), not the API',
 }
 
 const FETCH_CALL = /(^|[^\w.$])fetch\(/

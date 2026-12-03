@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -410,7 +410,7 @@ func TestCoordinationLockLogRedactsAndNormalisesUntrustedMetadata(t *testing.T) 
 	// gets here, and it lands in an operator's terminal, so the guarantee has to hold
 	// on this side too.
 	t.Run("hostile session metadata is normalised and bounded", func(t *testing.T) {
-		hostile := "app\tname\nline‮reversed" + strings.Repeat("x", 200)
+		hostile := "app\tname\nline\u202ereversed" + strings.Repeat("x", 200)
 		h := lockHolder{
 			PID:             sql.NullInt64{Int64: 4242, Valid: true},
 			ApplicationName: sql.NullString{String: hostile, Valid: true},
@@ -420,7 +420,7 @@ func TestCoordinationLockLogRedactsAndNormalisesUntrustedMetadata(t *testing.T) 
 		got := captureLog(t, func() {
 			logLockAttempt(context.Background(), lockAttempt{N: 1, WaiterPID: 99, Holders: []lockHolder{h}, Remaining: time.Minute})
 		})
-		if strings.ContainsAny(got, "\t\r") || strings.Contains(got, "‮") {
+		if strings.ContainsAny(got, "\t\r") || strings.Contains(got, "\u202e") {
 			t.Errorf("the log line carries raw control characters from attacker-chosen metadata; a bidirectional override renders as nothing while reversing the text after it, so a line can be made to read as something it does not say: %q", got)
 		}
 		if !strings.Contains(got, "truncated") {

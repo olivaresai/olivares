@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -76,6 +76,14 @@ func (d *Decider) withHookProof(next http.Handler) http.Handler {
 			var err error
 			if credentials, ok := d.Authr.(SessionCredentials); ok && strings.HasPrefix(bearer, SessionTokenPrefix) {
 				p, scope, err = credentials.Resolve(r.Context(), bearer)
+				// A session's bearer is used by its own session only: from another session, a
+				// terminal or any other caller the decision is not even asked.
+				if err == nil && d.BearerFrom != nil {
+					if refused := d.BearerFrom(r, scope.TenantID, scope.RunRef); refused != nil {
+						http.Error(w, "this session credential is accepted only from its own session", http.StatusForbidden)
+						return
+					}
+				}
 			} else {
 				p, err = d.Authr.Authenticate(r.Context(), bearer)
 			}

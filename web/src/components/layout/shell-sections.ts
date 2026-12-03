@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { GatedSection } from '@/features/navigation/model'
@@ -15,11 +15,14 @@ export interface ShellSection extends GatedSection {
   /** The registry view that holds the section. */
   view: string
   search: Readonly<Record<string, string>>
+  /** The search that opens the view's other sections: the view's own page in the row. */
+  others: Readonly<Record<string, string>>
 }
 
 export const APPROVALS_SECTION: ShellSection = {
-  key: 'rules',
+  key: 'approvals',
   view: 'permissions',
   search: { tab: 'approvals' },
+  others: { tab: 'policies' },
   requires: 'governance:approval:read',
 }

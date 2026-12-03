@@ -5,7 +5,63 @@
   "forbidden": "Viewing the attestation contract requires the compliance:read permission.",
   "disclaimer": {
     "body": "This build is not a published release.",
-    "declaredRef": "Declared reference — AsOf {{date}}. Sourced verbatim from docs/RELEASE-VERIFICATION.md, SECURITY.md, .goreleaser.yaml and the release / scorecard / patch-velocity workflows. The engine cannot observe repository or CI state, so this half is not served live."
+    "declaredRef": "Published with each release, as of {{date}}. The server cannot see the repository or the release pipeline, so this part is not read live."
+  },
+  "supply": {
+    "notRead": "Not read",
+    "figures": {
+      "components": "Components",
+      "componentsCaption": "The engine, its connectors, the session tools and this organization's MCP servers",
+      "signature": "Signature verified",
+      "sbom": "With an SBOM",
+      "vulnerabilities": "Vulnerabilities",
+      "of": "{{n}} of {{total}}",
+      "scanned": "{{n}} of {{total}} scanned; the rest not read"
+    },
+    "table": {
+      "label": "Components of this installation",
+      "component": "Component",
+      "version": "Version",
+      "origin": "Origin",
+      "signature": "Signature",
+      "provenance": "Provenance",
+      "sbom": "SBOM",
+      "vulnerabilities": "Vulnerabilities",
+      "provenanceAttested": "Attested",
+      "sbomPackages": "{{format}}, {{count}} packages"
+    },
+    "channel": {
+      "rehearsal": "Verified with the rehearsal key",
+      "production": "Verified with the release key"
+    },
+    "trustMissing": "Nothing verified: {{reason}}",
+    "severity": "Critical {{critical}} · High {{high}} · Medium {{medium}} · Low {{low}} · Unclassified {{unknown}}",
+    "scannedAt": "{{scanner}}, {{at}}",
+    "kind": {
+      "engine": "Engine",
+      "connector": "Connector",
+      "tool": "Session tool",
+      "mcp_server": "MCP server"
+    },
+    "status": {
+      "verified_rehearsal": "Verified (rehearsal)",
+      "verified_production": "Verified",
+      "not_read": "Not read",
+      "not_verifiable": "Not verifiable",
+      "mismatch": "Does not match"
+    },
+    "reason": {
+      "ok": "Verified",
+      "unreadable": "No evidence installed, or it cannot be read",
+      "trust_unavailable": "This installation has no provisioned release identity",
+      "invalid_record": "The record is malformed",
+      "incomplete_evidence": "The evidence is incomplete",
+      "unsupported": "The record's format is not supported",
+      "signature_mismatch": "The signature or key does not match",
+      "identity_mismatch": "The record is for another release or component",
+      "subject_mismatch": "The executable is not the one the record signs",
+      "document_mismatch": "A document does not match its record"
+    }
   },
   "live": {
     "title": "Running binary (measured)",
@@ -35,14 +91,23 @@
     "sumsAbsent": "no dependency sums recorded",
     "vcsAvailable": "VCS settings stamped by the Go toolchain",
     "vcsUnavailable": "No VCS stamp",
-    "selfHashHint": "The self-SHA256 is a stream hash of the running executable, computed once at first read. Compare it OFFLINE against a future signed checksums.txt — the browser never verifies signatures, and a hash alone proves identity, not provenance.",
+    "selfHashHint": "The self-SHA256 is a hash of the running executable, computed once at first read: it names these exact bytes and does not prove where they came from. To check a release, use Check it yourself below; if you installed from the archive it checks, sha256sum of the olivares file inside that archive gives this same value.",
     "published": "Published",
     "notPublished": "Not published",
-    "verifierAvailable": "Native verifier compiled in (core/secure/modelsign)",
+    "verifierAvailable": "Signature verifier built in",
     "verifierUnavailable": "No verifier available",
     "pipelineStatus": {
       "declared": "Declared."
     }
+  },
+  "check": {
+    "title": "Check it yourself",
+    "description": "The same check from a terminal, without the console.",
+    "download": "From the <release>{{version}} release page</release>, download checksums.txt, checksums.txt.sig, checksums.txt.pem and the archive or package you installed. Then run this in their folder:",
+    "provenance": "With the archive, download multiple.intoto.jsonl from the <release>{{version}} release page</release>, then run this in their folder:",
+    "passes": "If it prints “Verified OK” and then OK beside each file, the files you downloaded are the ones the Olivares AI release workflow signed for {{version}}.",
+    "notRelease": "This build is not a signed release, so there is no release signature to check it against.",
+    "business": "Olivares AI Business is checked with the instructions of the Business channel."
   },
   "status": {
     "declared": "Declared",
@@ -66,7 +131,7 @@
   "artifacts": {
     "title": "Release artifacts",
     "description": "What ships with a release and how each artifact's trust is established. Keyless (Fulcio/Rekor) and key-based (air-gap) signing are both first-class — neither is canonical.",
-    "identityNote": "Keyless signing identity (declared): OIDC issuer {{issuer}} · cosign certificate identity {{regexp}}",
+    "identityNote": "Keyless signing identity (declared): OIDC issuer {{issuer}} · cosign certificate identity <identity />",
     "columns": {
       "artifact": "Artifact",
       "producedBy": "Produced by",
@@ -128,7 +193,7 @@
   },
   "scorecard": {
     "title": "OpenSSF Scorecard",
-    "description": "The four supply-chain checks that matter most for a self-hosted security product.",
+    "description": "The four supply-chain checks that matter most for a self-hosted server.",
     "checksTitle": "Tracked checks",
     "schedule": "Schedule",
     "gauge": {

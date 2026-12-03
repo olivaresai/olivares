@@ -3,10 +3,10 @@ title: エアギャップ環境へのインストール
 description: >-
   署名済みのリリースバンドルをギャップ越しに運び、すべてのイメージと Helm チャートを
   完全にオフラインで検証し、ダイジェストでプライベートレジストリにミラーリングして
-  インストールする —— 切断された側からのアウトバウンド呼び出しは一切なし。
+  インストールする。切断された側からのアウトバウンド呼び出しは一切なし。
 ---
 
-This deployment capability is distributed with Enterprise. See [editions](https://olivares.ai/pricing).
+隔離環境へのインストールは Olivares AI Enterprise の契約で利用できます。 [ライセンスの範囲](/ja/explanation/open-core-and-licensing/).
 
 ## 1. バンドルをビルドする（オンライン、一度だけ）
 
@@ -27,6 +27,9 @@ This deployment capability is distributed with Enterprise. See [editions](https:
 ### タグではなく、必ずダイジェストでインストールする
 
 ## ギャップの内側からは何も外に出ない
+
+`OLIVARES_TOOL_RELEASE_CHECK` は未設定のままにしてください（既定ではオフです）。オンにすると、稼働中のエンジンは
+インストール済みの各 AI ツールのベンダーのリリースチャネルに、6 時間ごとに最新バージョンを問い合わせます。
 
 ## FIPS / STIG バリアント
 

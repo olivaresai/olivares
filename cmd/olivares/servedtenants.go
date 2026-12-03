@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -88,21 +88,32 @@ func servedBusinessTenants(ctx context.Context, st store.Store) ([]model.TenantI
 // ListOrgs keeps its guard: a ceremony that certifies coverage calls it and
 // fails closed.
 func servedWorkTenants(ctx context.Context, st store.Store) ([]model.TenantID, error) {
-	seen := map[model.TenantID]bool{}
-	authoritative := false
+	var orgs []model.Org
+	var authoritative bool
 	err := st.System(ctx, func(sys store.SystemScope) error {
-		orgs, complete, err := sys.ListOrgsVisible(ctx)
-		if err != nil {
-			return err
-		}
-		authoritative = complete
-		for _, o := range orgs {
-			seen[o.TenantID] = true
-		}
-		return nil
+		var err error
+		orgs, authoritative, err = sys.ListOrgsVisible(ctx)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read the visible orgs: %w", err)
+	}
+	return servedTenantsFromInventory(ctx, st, orgs, authoritative)
+}
+
+type tenantView interface {
+	View(context.Context, model.TenantID, func(store.Scope) error) error
+}
+
+type tenantInventoryReader interface {
+	tenantView
+	AuthView(context.Context, func(store.AuthScope) error) error
+}
+
+func servedTenantsFromInventory(ctx context.Context, st tenantInventoryReader, orgs []model.Org, authoritative bool) ([]model.TenantID, error) {
+	seen := map[model.TenantID]bool{}
+	for _, o := range orgs {
+		seen[o.TenantID] = true
 	}
 	if !authoritative {
 		if err := st.AuthView(ctx, func(as store.AuthScope) error {
@@ -145,7 +156,7 @@ func servedWorkTenants(ctx context.Context, st store.Store) ([]model.TenantID, e
 // default PostgreSQL install, where ListOrgs refuses. The zero and system tenants,
 // a tenant of another region, a withdrawn or absent one are not served; any other
 // read error is returned.
-func servesTenant(ctx context.Context, st store.Store, tenant model.TenantID) (bool, error) {
+func servesTenant(ctx context.Context, st tenantView, tenant model.TenantID) (bool, error) {
 	if tenant.IsZero() || tenant.IsSystem() {
 		return false, nil
 	}

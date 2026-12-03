@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -36,8 +36,6 @@ func TestGovernanceClosureRequirednessMatchesDecoders(t *testing.T) {
 		{method: http.MethodPost, pattern: "/killswitch"},
 		{method: http.MethodPost, pattern: "/killswitch/{id}/reenable"},
 		{method: http.MethodPost, pattern: "/killswitch/{id}/review"},
-		{method: http.MethodPost, pattern: "/guardian/rules"},
-		{method: http.MethodPut, pattern: "/guardian/rules/{id}"},
 		{method: http.MethodPost, pattern: "/rbac/roles"},
 		{method: http.MethodPut, pattern: "/rbac/roles/{name}"},
 		{method: http.MethodPost, pattern: "/rbac/permission-groups"},
@@ -89,7 +87,6 @@ func TestGovernanceClosureSchemaLandmarks(t *testing.T) {
 		{governancePDPRollbackSchema(), []string{"engine", "revision"}},
 		{governanceBreakGlassActivateSchema(), []string{"reason"}},
 		{governanceKillSwitchEngageSchema(), []string{"reason", "scope_kind"}},
-		{governanceGuardianCreateSchema(), []string{"action", "mode", "name"}},
 		{governanceScopedGrantSchema(), []string{"role", "scope_tree", "subject_kind", "subject_ref"}},
 		{governanceInheritanceFilterSchema(), []string{"scope_class", "scope_ref", "scope_tree"}},
 		{governanceAgentRiskClassifySchema(), []string{"agent_id"}},

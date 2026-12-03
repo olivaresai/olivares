@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,7 +27,7 @@ type filterItem struct {
 	CreatedBy  string `json:"created_by"`
 }
 
-func (h *harness) listFilters(token string, tenant model.TenantID) []filterItem {
+func (h *harness) listFilters(token string, tenant model.TenantID) []filterItem { //nolint:unused // used by enterprise overlay modules-overlay/governance/inheritance_filter_cockpit_enterprise_test.go
 	h.t.Helper()
 	r := h.rbac("GET", "inheritance-filters", token, tenant, nil)
 	if r.code != http.StatusOK {

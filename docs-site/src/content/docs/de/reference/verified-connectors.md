@@ -69,7 +69,7 @@ an den Digest gebunden ist). Veraltete oder zurückgezogene Releases werden entf
 ## Verwandt
 
 - [Einen Connector bauen und ausliefern](/de/how-to/build-a-connector/) — der komplette Lebenszyklus
-- [Modul XIV — interner Katalog & Marketplace](/de/reference/modules/xiv-catalog/) —
+- Modul XIV — interner Katalog & Marketplace (Olivares AI Business) —
   Zertifizierung im Produkt (Connector-Einträge + signierte Zulassung)
 - [API-Stabilität](/de/reference/api-stability/) — der SDK-Stabilitätsvertrag
 - [Ein Release verifizieren](/de/how-to/verify-a-release/) — dieselbe

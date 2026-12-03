@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Re-derives the misspell census across every module of go.work.
 #
-# Con `--formas` imprime TODAS las formas como `original → correccion` con su recuento, sin
-# truncar. Existe porque el resumen corta a 15 de ~120 y NO decia la correccion, y la correccion
-# es la mitad que distingue una errata de un cambio de significado: `cancelled`→`canceled` es
-# britanico contra el locale US, pero `comando`→`commando` convierte una palabra española en un
-# SOLDADO. Sin el par, las dos clases son indistinguibles y un barrido mecanico sobre el total
-# editaria prosa española a ingles roto. La salida se adjudica a mano UNA vez; la lista de
-# ignorados de misspell se alimenta DESDE ahi, no de un vocabulario que alguien se invente.
+# With `--formas` it prints ALL the forms as `original → correction` with their count, without
+# truncating. It exists because the summary cuts at 15 of ~120 and did NOT say the correction, and the correction
+# is the half that tells a typo from a change of meaning: `cancelled`→`canceled` is
+# British against the US locale, but `comando`→`commando` turns a Spanish word into a
+# SOLDIER. Without the pair, the two classes are indistinguishable and a mechanical sweep over the total
+# would edit Spanish prose into broken English. The output is adjudicated by hand ONCE; misspell's
+# ignore list is fed FROM there, not from a vocabulary that somebody makes up.
 #
-# Con `--clase <nombre>` imprime ADEMAS fichero:linea:columna de esa clase. Sin eso, el censo
-# decia cuantos y no cuales, asi que la campana no era ejecutable: «95 identificadores» no dice
-# sobre que fichero abrir el editor, y la clasificacion ya estaba calculada — solo se tiraba la
-# clave al contarla. Clases: comentario · cadena de test · cadena de produccion · identificador. It replaces a table that
+# With `--clase <name>` it ALSO prints file:line:column of that class. Without that, the census
+# said how many and not which ones, so the campaign was not executable: «95 identifiers» does not say
+# which file to open the editor on, and the classification was already computed — only the
+# key was thrown away when counting it. Classes: comment · test string · production string · identifier (the legacy Spanish names are also accepted). It replaces a table that
 # was typed by hand and claimed to partition 817 occurrences while its rows summed to 1022.
 # Numbers in prose age in silence; this one is re-derivable in one command, and the Go half
 # EXITS NON-ZERO if the rows ever stop summing to the input.
@@ -23,7 +23,7 @@
 #   bash scripts/misspell-census.sh
 set -uo pipefail
 cd "$(dirname "$0")/.."
-raiz=$(pwd)
+root_dir=$(pwd)
 
 # -- THE CENSUS MUST NEVER ANSWER ZERO BECAUSE IT COULD NOT LOOK ----------------------------
 # Measured 2026-08-20: this script printed `TOTAL 0` for all twelve modules and exited 0 on a
@@ -49,14 +49,14 @@ if [ -z "$GCL" ]; then
 		GCL="$(go env GOPATH)/bin/golangci-lint"
 	fi
 fi
-# ⛔ «--version SALE 0» NO ES «es golangci-lint». Lo midio el contraste Codex `sol max` del
-# 2026-08-20 (VERIFICADO) contra la version anterior de esta misma guarda, que es la que yo
-# escribi para cerrar el TOTAL 0: con `GOLANGCI_LINT=/bin/true` y con `GOLANGCI_LINT=/usr/bin/git`
-# el censo recorria los doce modulos, imprimia `TOTAL 0` y salia 0. `git --version` sale 0; el
-# `git run ...` de despues sale 1, que aqui es el caso ESPERADO, asi que se aceptaba.
+# ⛔ «--version EXITS 0» IS NOT «it is golangci-lint». The Codex `sol max` contrast of
+# 2026-08-20 measured it (VERIFIED) against the previous version of this same guard, which is the one I
+# wrote to close the TOTAL 0: with `GOLANGCI_LINT=/bin/true` and with `GOLANGCI_LINT=/usr/bin/git`
+# the census walked the twelve modules, printed `TOTAL 0` and exited 0. `git --version` exits 0; the
+# `git run ...` afterwards exits 1, which here is the EXPECTED case, so it was accepted.
 #
-# Es la clase «un proxy siempre cierto no es una sonda»: comprobe que la herramienta ARRANCA y
-# lo lei como que es la herramienta. Ahora se exige que se IDENTIFIQUE.
+# It is the class «an always-true proxy is not a probe»: I checked that the tool STARTS and
+# read it as being the tool. Now it is required to IDENTIFY itself.
 if [ -z "$GCL" ]; then
 	echo "misspell-census: COULD NOT LOOK - golangci-lint is not executable." >&2
 	echo "                  searched PATH and \$(go env GOPATH)/bin; set GOLANGCI_LINT=<path>." >&2
@@ -75,18 +75,18 @@ case "$version" in
 	;;
 esac
 
-# La cache compartida devuelve rutas de OTRO arbol, y la spec lo declaraba invalido... en prosa.
-# Una precondicion que solo vive en la documentacion no es una precondicion: el script la impone.
+# The shared cache returns paths from ANOTHER tree, and the spec declared that invalid... in prose.
+# A precondition that only lives in the documentation is not a precondition: the script enforces it.
 if [ -z "${GOLANGCI_LINT_CACHE:-}" ]; then
 	GOLANGCI_LINT_CACHE=$(mktemp -d "${TMPDIR:-/tmp}/misspell-census-cache.XXXXXX") || exit 2
 	export GOLANGCI_LINT_CACHE
 	trap 'rm -rf -- "$GOLANGCI_LINT_CACHE"' EXIT
 fi
 
-crudo=$(mktemp "${TMPDIR:-/tmp}/misspell-census.XXXXXX") || exit 2
-# El rc de esta sustitucion no se miraba: con `go work edit -json` fallando salia un traceback de
-# Python, luego `TOTAL 0` y rc 0 (medido). Y una lista VACIA recorria cero modulos y sumaba cero,
-# que es la misma respuesta que un arbol limpio.
+raw_out=$(mktemp "${TMPDIR:-/tmp}/misspell-census.XXXXXX") || exit 2
+# The rc of this substitution was not looked at: with `go work edit -json` failing a Python traceback came out,
+# then `TOTAL 0` and rc 0 (measured). And an EMPTY list walked zero modules and summed zero,
+# which is the same answer as a clean tree.
 mods=$(go work edit -json 2>/dev/null | python3 -c 'import json,sys; print("\n".join(u["DiskPath"] for u in json.load(sys.stdin)["Use"]))' 2>/dev/null) || {
 	echo "misspell-census: COULD NOT LOOK - could not read the modules from go.work." >&2
 	exit 2
@@ -98,10 +98,10 @@ if [ "$n_mods" -eq 0 ]; then
 fi
 while IFS= read -r m; do
 	[ -n "$m" ] || continue
-	# `cd` a un modulo inexistente devolvia 1 — que aqui es el caso ESPERADO del linter — asi
-	# que el modulo contaba 0 y la corrida seguia. Medido: `cd: ./NO_SUCH_MODULE: No such file
-	# or directory` y la corrida termino en 0. Se separa con un rc que no puede confundirse.
-	salida=$( cd "$m" 2>/dev/null || exit 126
+	# `cd` into a nonexistent module returned 1 — which here is the linter's EXPECTED case — so
+	# the module counted 0 and the run went on. Measured: `cd: ./NO_SUCH_MODULE: No such file
+	# or directory` and the run ended with 0. It is separated with an rc that cannot be confused.
+	output=$( cd "$m" 2>/dev/null || exit 126
 		timeout 900 "$GCL" run --default=none -E misspell \
 		--max-issues-per-linter=0 --max-same-issues=0 ./... 2>&1 )
 	rc=$?
@@ -111,39 +111,39 @@ while IFS= read -r m; do
 	fi
 	if [ "$rc" -gt 1 ]; then
 		echo "misspell-census: COULD NOT LOOK ${m}: golangci-lint exited ${rc}." >&2
-		printf '%s\n' "$salida" | tail -3 | sed 's/^/                  /' >&2
+		printf '%s\n' "$output" | tail -3 | sed 's/^/                  /' >&2
 		exit 2
 	fi
-	n=$( printf '%s\n' "$salida" | grep -aE '\(misspell\)$' | tee -a "$crudo" | wc -l )
-	# rc 1 es «encontro hallazgos», asi que rc 1 con CERO filas parseables es una contradiccion:
-	# o el linter fallo de una forma que no sube el rc, o su salida dejo de tener la forma que
-	# este script lee. Las dos son «no he podido mirar», y sin esta invariante las dos contaban 0.
+	n=$( printf '%s\n' "$output" | grep -aE '\(misspell\)$' | tee -a "$raw_out" | wc -l )
+	# rc 1 is «found findings», so rc 1 with ZERO parseable rows is a contradiction:
+	# either the linter failed in a way that does not raise the rc, or its output stopped having the form that
+	# this script reads. Both are «could not look», and without this invariant both counted 0.
 	if [ "$rc" -eq 1 ] && [ "$n" -eq 0 ]; then
 		echo "misspell-census: COULD NOT LOOK ${m}: rc 1 without any misspell finding." >&2
-		printf '%s\n' "$salida" | tail -3 | sed 's/^/                  /' >&2
+		printf '%s\n' "$output" | tail -3 | sed 's/^/                  /' >&2
 		exit 2
 	fi
 	printf 'module  %-40s %s\n' "$m" "$n"
-done <<CENSO_MODULOS
+done <<CENSUS_MODULES
 $mods
-CENSO_MODULOS
+CENSUS_MODULES
 printf '\n'
-# ⛔ AQUI HABIA UN `go run`, Y APLASTA EL CODIGO DE SALIDA. Medido en esta caja con un programa
-# de una linea: `os.Exit(7)` bajo `go run` devuelve **1**. La mitad Go usa 1 para «las filas no
-# suman» y 2 para «no he podido mirar», y `go run` las hacia indistinguibles: todas las negativas
-# de la mitad Go llegaban aqui como 1, es decir, como un hallazgo en vez de como una ceguera.
+# ⛔ HERE THERE WAS A `go run`, AND IT CRUSHES THE EXIT CODE. Measured on this box with a one-line
+# program: `os.Exit(7)` under `go run` returns **1**. The Go half uses 1 for «the rows do not
+# add up» and 2 for «could not look», and `go run` made them indistinguishable: all the negatives
+# of the Go half arrived here as 1, that is, as a finding instead of as blindness.
 #
-# El contraste de hoy dio por bueno que el rc se propagaba («devolvio 42»); lo comprobe con un
-# control directo y no se sostiene en este contenedor. Se compila y se ejecuta el binario, que es
-# la unica forma de que el codigo llegue entero.
+# Today's contrast accepted that the rc was propagated («returned 42»); I checked it with a direct
+# control and it does not hold in this container. The binary is compiled and run, which is
+# the only way for the code to arrive whole.
 bin=$(mktemp -d "${TMPDIR:-/tmp}/misspell-census-bin.XXXXXX") || exit 2
-trap 'rm -f -- "$crudo"; rm -rf -- "$bin"' EXIT
-if ! go build -o "$bin/censo" "$raiz/scripts/misspell-census.go" 2>"$bin/err"; then
+trap 'rm -f -- "$raw_out"; rm -rf -- "$bin"' EXIT
+if ! go build -o "$bin/census" "$root_dir/scripts/misspell-census.go" 2>"$bin/err"; then
 	echo "misspell-census: COULD NOT LOOK - could not compile the Go component." >&2
 	sed 's/^/                  /' "$bin/err" >&2
 	exit 2
 fi
-sort -u "$crudo" | "$bin/censo" "$@"
+sort -u "$raw_out" | "$bin/census" "$@"
 rc_go=$?
 if [ "$rc_go" -eq 126 ] || [ "$rc_go" -eq 127 ]; then
 	echo "misspell-census: COULD NOT LOOK - could not run the Go component (rc ${rc_go});" >&2

@@ -59,11 +59,10 @@ Le package complet destiné aux acheteurs réside dans le dépôt sous
 - **Dossier de sûreté des agents** — un modèle d'argumentation structurée de
   type CAE, prospectif, avec des colonnes honnêtes de risque résiduel.
 - **Risque mono-fournisseur** — l'objection de viabilité traitée
-  structurellement : le cœur AGPL est la plateforme de gouvernance complète, sans
-  aucune fonctionnalité bridée en interne pour pousser à la vente (une petite
-  gamme commerciale additive est construite séparément et distribuée en privé,
-  absente du binaire ouvert — elle ajoute des capacités par-dessus, sans jamais
-  en retirer au cœur ouvert) ; dans ce binaire ouvert, la clé de licence sert
+  structurellement : Olivares AI Community, le build AGPL, est l'édition de base et
+  fonctionne seule. Olivares AI Engineer et Olivares AI Business sont construits
+  séparément et distribués en privé, absents du binaire ouvert, qui répond à ce
+  qu'ils contiennent par une ligne nommant l'édition. Dans ce binaire ouvert, la clé de licence sert
   uniquement à l'attestation et fonctionne hors ligne — elle n'active rien —, et
   les builds sont reproductibles et assortis d'une attestation de provenance, de
   sorte que la continuité ne dépend pas de l'existence du fournisseur.
@@ -101,8 +100,8 @@ dans votre propre déploiement.
 
 ## Support et accessibilité
 
-- Business inclut une assistance par e-mail pendant les heures ouvrées, au mieux
-  des moyens disponibles et sans objectif de réponse. Enterprise ajoute des objectifs
+- Olivares AI Business inclut une assistance par e-mail pendant les heures ouvrées, au mieux
+  des moyens disponibles et sans objectif de réponse. Olivares AI Enterprise ajoute des objectifs
   non contraignants de première réponse convenus dans le contrat. Le modèle de
   support et la procédure d'escalade sont publiés dans `SUPPORT.md` et dans
   l'[offre actuelle](https://olivares.ai/pricing) ; la chaîne d'escalade ne compte
@@ -125,6 +124,6 @@ Le [Centre de confiance](https://olivares.ai/trust) sur le site web du produit p
   plateforme se défend.
 - [Modèle de menaces](/fr/explanation/security/threat-model/) — adversaires et
   frontières de confiance.
-- [Honnêteté et limites](/fr/start/honesty-and-limits/) — ce qui fonctionne
+- [Limites](/fr/start/honesty-and-limits/) — ce qui fonctionne
   aujourd'hui par rapport à ce qui est prévu, à l'échelle du produit.
 - [Centre de confiance](https://olivares.ai/trust) — vérification publique de la chaîne d'approvisionnement et statut de conformité.

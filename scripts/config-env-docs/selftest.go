@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -175,7 +175,7 @@ func family(getenv func(string) string, provider string) string {
 			name: "name-only-in-the-appliance-recipe", want: exitClean,
 			wantNames: []string{"OK config-env-docs", "OLIVARES_ONLY_IN_THE_APPLIANCE", "never to this tree"},
 			mutate: func(t *tree) {
-				t.appendGo("appliance/layer/portal/serve.go", `package portal
+				t.appendGo("appliance/layer/base/serve.go", `package base
 
 func dir(getenv func(string) string) string { return getenv("OLIVARES_ONLY_IN_THE_APPLIANCE") }
 `)

@@ -1,21 +1,23 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
-// Package sessioncockpit is the PUBLIC, AGPL half of the session cockpit: an honest
-// availability descriptor and nothing else.
+// Package sessioncockpit holds the namespace of the Business build's cockpit module in a build
+// without it: a descriptor, a declared read permission and nothing else.
 //
-// ⛔ THE COMMERCIAL ENGINE IS NOT HERE AND MUST NEVER BE. Inventory, the mTLS agent
-// listener, the input sessions, the recorder and the CA live in the overlay under
-// enterprise/sessioncockpit*, link only under `enterprise && addon_ids`, and are the
-// bytes a customer who did not buy Identity & Scale must not receive
-// (docs/contracts/COCKPIT-07-edition-cut.md; canon "the frontier lives in the BYTES").
-// Adding a route here that DOES something is not a shortcut — it moves a paid
-// capability into the open artifact.
+// The cockpit of a person's own sessions is Olivares AI Engineer (EDITIONS.md K1) and is
+// public: GET /v1/m/sessions/cockpit in modules/sessions, placed at Engineer by
+// core/api placedRoutes, and the console's Sessions > Cockpit. What the Business build adds
+// under /v1/m/session-cockpit (the inventory of other machines, the mTLS agent listener, the
+// input sessions, the recorder and the CA) lives in the overlay under
+// enterprise/sessioncockpit*, links only under `enterprise && addon_ids`, and does not belong
+// in this artifact (docs/contracts/COCKPIT-07-edition-cut.md). Adding a route here that DOES
+// something moves that code into the open artifact.
 //
-// This package preserves the edition descriptor and its declared read permission.
-// It mounts no HTTP handler: the router answers 404 by absence, including for the
-// retired /availability path. It provides no interactive console or CLI operation.
+// It mounts no HTTP handler. The namespace is placed at Engineer (core/modulespec), so below
+// Engineer the edition gate refuses a signed-in caller with 403 edition_required naming
+// Engineer (core/api editionNamespace); at Engineer and above the router answers 404, since
+// this build has no handler there. It provides no interactive console or CLI operation.
 //
 // Contract: docs/contracts/COCKPIT-06-api-cli.md §3.
 package sessioncockpit
@@ -67,7 +69,7 @@ func (p *Placeholder) Descriptor() sdk.Descriptor {
 	return sdk.Descriptor{
 		Name: "olivares.session-cockpit", Version: "0.1.0", APIVersion: sdk.APIVersion,
 		Type: sdk.TypeModule, Title: "Session cockpit (availability)",
-		Description: "Availability descriptor for the session cockpit. This artifact does not include the cockpit itself, and serves no route for it: a build without the add-on has no handler, so the router answers 404 by absence.",
+		Description: "Placeholder of the session cockpit's namespace in a build without the cockpit's Olivares AI Business module: it serves no route. Below Olivares AI Engineer the edition gate refuses a signed-in caller with 403 edition_required; at Olivares AI Engineer and above the namespace answers 404 here. A person's own cockpit is GET /v1/m/sessions/cockpit.",
 	}
 }
 
@@ -80,22 +82,22 @@ func (p *Placeholder) APINamespace() string { return Namespace }
 
 // Permissions declares the availability read, and it is NOT a routed permission.
 //
-// ⛔ SE RETIRO EL 2026-09-04 Y SE RESTAURA EN EL MISMO TURNO, con la medida que faltaba.
-// El razonamiento de la retirada era correcto en su forma —permsdump dice que una permission
-// sin ruta que la exija es «una declaracion que nada aplica», y el comentario de
-// nonRoutePermissions manda quitarla EN LA DECLARACION, no bendecirla en la excepcion— pero
-// su premisa era FALSA: yo medi que este literal solo existia en este fichero, buscando en
-// .go/.ts/.json y web/. Hay SIETE consumidores, y uno es un GATE:
+// ⛔ IT WAS RETIRED ON 2026-09-04 AND RESTORED IN THE SAME SITTING, with the measurement that was
+// missing. The reasoning of the retirement was correct in form (permsdump says a permission with
+// no route that requires it is "a declaration nothing enforces", and the comment on
+// nonRoutePermissions says to remove it IN THE DECLARATION, not to bless it in the exception) but
+// its premise was FALSE: it measured that this literal existed only in this file, searching
+// .go/.ts/.json and web/. There are SEVEN consumers, and one of them is a GATE:
 //
-//	scripts/check-community-cockpit-strings.sh   ← lo usa como CONTROL POSITIVO
+//	scripts/check-community-cockpit-strings.sh   ← uses it as a POSITIVE CONTROL
 //	scripts/community-session-cockpit-strings.allow
-//	docs/contracts/COCKPIT-07-edition-cut.md     ← el contrato de la edicion
-//	an internal design note (not shipped)
-//	Taskfile.yml · placeholder_test.go · este fichero
+//	docs/contracts/COCKPIT-07-edition-cut.md     ← the edition contract
+//	the session cockpit architecture note
+//	Taskfile.yml · placeholder_test.go · this file
 //
-// Sin este literal en el binario de community, ese gate no puede distinguir «no hay traza
-// inesperada» de «este binario nunca llevo el placeholder»: su verde seria cierto POR VACIO.
-// Quitarlo no cerro un agujero — cego un control.
+// Without this literal in the Community binary, that gate cannot tell "no unexpected trace" from
+// "this binary never carried the placeholder": its green would be true only because nothing
+// was there. Removing it did not close a hole — it blinded a control.
 func (p *Placeholder) Permissions() []auth.Permission {
 	return []auth.Permission{PermAvailabilityRead}
 }
@@ -110,10 +112,10 @@ func (p *Placeholder) Permissions() []auth.Permission {
 //     of operations in `web/openapi/openapi.beta.json`. It has no waiver — by design:
 //     `scripts/openapi-op-descriptions/routes.go` says the mismatch is reported "instead
 //     of skipped", so a route here means an edit to `web/`.
-//  2. This lane may not touch `web/` (GOAL §5), and the v4 architecture retires this stub
-//     outright: the edition cut closes by ABSENCE — a build without `addon_ids` has no
-//     handler and the router answers 404 — not by a 501 from an AGPL placeholder
-//     (v4 §13.3 and §7.4).
+//  2. The change that retired the route could not touch `web/`, and the planned architecture
+//     retires this stub outright: the edition cut closes by ABSENCE — a build without
+//     `addon_ids` has no handler and the router answers 404 — not by a 501 from an AGPL
+//     placeholder.
 //
 // So publishing the operation would have meant editing `web/` twice for an operation
 // with a two-commit life: once to add it, once when the v4 deletes it. The honest move is

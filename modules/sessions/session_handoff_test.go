@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -323,10 +323,13 @@ func TestHandoff_ARunningSessionIsNotStoppedByARefusal(t *testing.T) {
 	}
 	still("an unknown target")
 	setRunSecretEnv(t, f, `[{"env":"DEPLOY_KEY","secret":"env/deploy"}]`)
-	if r := f.post(t, "handoff", map[string]any{"provider_profile_ref": f.b}); r.code != http.StatusConflict || !strings.Contains(r.raw, "vault secrets") {
-		t.Fatalf("session with vault secrets = %d %s", r.code, r.raw)
+	// The refusal names the kind the session was given in the person's words: secrets that
+	// agents use, never a vault's (a vault item reaches no session).
+	if r := f.post(t, "handoff", map[string]any{"provider_profile_ref": f.b}); r.code != http.StatusConflict ||
+		!strings.Contains(r.raw, "given secrets that agents use") || strings.Contains(r.raw, "vault") {
+		t.Fatalf("session with secrets that agents use = %d %s", r.code, r.raw)
 	}
-	still("a session with vault secrets")
+	still("a session with secrets that agents use")
 	setRunSecretEnv(t, f, "")
 
 	// A session whose tool has not started has no conversation yet.
@@ -338,7 +341,7 @@ func TestHandoff_ARunningSessionIsNotStoppedByARefusal(t *testing.T) {
 	still("a session that has not started")
 
 	// A handoff name the rename refuses is refused before the source is stopped.
-	if r := f.post(t, "handoff", map[string]any{"provider_profile_ref": f.b, "name": "zero​width"}); r.code != http.StatusBadRequest || !strings.Contains(r.raw, "invisible") {
+	if r := f.post(t, "handoff", map[string]any{"provider_profile_ref": f.b, "name": "zero\u200bwidth"}); r.code != http.StatusBadRequest || !strings.Contains(r.raw, "invisible") {
 		t.Fatalf("handoff name with an invisible character = %d %s", r.code, r.raw)
 	}
 	still("a handoff name the rename refuses")

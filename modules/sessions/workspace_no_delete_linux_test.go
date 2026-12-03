@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,9 +39,7 @@ func sessionFolderDir(t *testing.T) string {
 // removal, rename and move, while the same shell in a read-write workspace is not.
 // Neither mode may write beside the folder, on the folder's own filesystem.
 func TestWriteNoDeleteSessionChangesFilesAndCannotRemoveOrMoveThem(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + state.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	const script = `
 r=report.txt
 step() { n=$1; shift; if "$@" 2>/dev/null; then echo "$n=ok" >> $r; else echo "$n=denied" >> $r; fi; }
@@ -76,7 +74,7 @@ step outside sh -c 'printf out > ../outside.txt'
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(resolved.closeReadOnlyHandles)
+			t.Cleanup(resolved.close)
 			spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 			spec.Program, spec.Args = "/bin/sh", []string{"-c", script}
 			proc, err := NewProcRunner().Launch(t.Context(), spec)
@@ -177,7 +175,7 @@ step remove rm README
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(resolved.closeReadOnlyHandles)
+			t.Cleanup(resolved.close)
 			spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 			spec.Program, spec.Args = "/bin/sh", []string{"-c", "PATH=" + filepath.Dir(git) + ":$PATH\n" + script}
 			proc, err := NewProcRunner().Launch(t.Context(), spec)
@@ -238,7 +236,7 @@ step remove rm README
 // not run unconfined, when the node has no confinement policy.
 func TestWriteNoDeleteSessionDoesNotStartWithoutConfinement(t *testing.T) {
 	folder := t.TempDir()
-	m, _, tenant, _ := newRuntimeHarness(t)
+	m, _, tenant, _ := newRuntimeHarness(t, WithConfinement(nil, false)) // a node with no confinement wired
 	ws, err := m.createWorkspace(t.Context(), tenant, CreateWorkspaceParams{RootPath: folder, MountMode: mountNoDelete})
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +245,7 @@ func TestWriteNoDeleteSessionDoesNotStartWithoutConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(resolved.closeReadOnlyHandles)
+	t.Cleanup(resolved.close)
 	spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 	spec.Program, spec.Args = "/bin/sh", []string{"-c", "echo escaped > escape.txt"}
 	proc, err := NewProcRunner().Launch(t.Context(), spec)
@@ -265,9 +263,7 @@ func TestWriteNoDeleteSessionDoesNotStartWithoutConfinement(t *testing.T) {
 // A read-only folder under a write-without-delete workspace would be changed through
 // the workspace's own rights; the launch is refused, as under a read-write workspace.
 func TestWriteNoDeleteWorkspaceRefusesAReadOnlyFolderInsideIt(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock || state.ABI < 3 {
-		t.Skip("host cannot enforce read-only folders: " + state.String())
-	}
+	confine.RequireLandlock(t, 3)
 	folder, data := t.TempDir(), t.TempDir()
 	vendor := filepath.Join(folder, "vendor")
 	if err := os.Mkdir(vendor, 0o700); err != nil {
@@ -282,7 +278,7 @@ func TestWriteNoDeleteWorkspaceRefusesAReadOnlyFolderInsideIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(resolved.closeReadOnlyHandles)
+	t.Cleanup(resolved.close)
 	spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 	spec.Program, spec.Args = "/bin/sh", []string{"-c", "echo escaped > vendor/escape"}
 	proc, err := NewProcRunner().Launch(t.Context(), spec)

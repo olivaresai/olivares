@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -46,7 +46,7 @@ func TestReconcileStatusAcceptsAConformingOpenResultExtension(t *testing.T) {
 	up := &taskUpstream{}
 	up.fn = func(req UpstreamRequest) (json.RawMessage, error) {
 		if req.Method == methodTasksGet {
-			return json.RawMessage(`{"resultType":"complete","taskId":"task-open-ext","status":"cancelled",` +
+			return json.RawMessage(`{"resultType":"complete","taskId":"task-open-ext","status":"cancelled",` + //nolint:misspell // external protocol value
 				`"createdAt":"2026-06-08T12:00:00Z","lastUpdatedAt":"2026-06-08T12:00:01Z","ttlMs":null,` +
 				`"com.example/resultExtension":{"version":1}}`), nil
 		}
@@ -92,7 +92,7 @@ func TestTaskValidationAuditPersistsAClassNotUpstreamText(t *testing.T) {
 		if req.Method == methodTasksGet {
 			// A DUPLICATE key whose name is the secret: the strict decoder's error text
 			// quotes it verbatim.
-			return json.RawMessage(`{"resultType":"complete","taskId":"task-audit-leak","status":"cancelled",` +
+			return json.RawMessage(`{"resultType":"complete","taskId":"task-audit-leak","status":"cancelled",` + //nolint:misspell // external protocol value
 				`"createdAt":"2026-06-08T12:00:00Z","lastUpdatedAt":"2026-06-08T12:00:01Z","ttlMs":null,` +
 				`"` + secretKey + `":1,"` + secretKey + `":2}`), nil
 		}

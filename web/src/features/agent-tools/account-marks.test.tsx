@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -18,8 +18,8 @@ const { auth } = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
 
-import { agentOpsApi } from '@/features/agentops/api'
-import type { ProviderAccountDTO } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { AccountBadge, AccountMarksProvider } from './account-marks'
 
 const account = (

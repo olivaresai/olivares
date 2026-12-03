@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,7 +27,7 @@ import (
 )
 
 // The official OpenCode ACP driver (CLI v1.18.30), over ACP on the owned child's
-// stdio. Construction: an internal design note (not shipped)
+// stdio.
 //
 // WIRE. NDJSON over stdio, JSON-RPC 2.0 WITH the `"jsonrpc":"2.0"` member. The
 // existing owned rpcConn is the transport; this file does not introduce a second
@@ -222,7 +222,7 @@ var (
 // loopback.
 //
 // Two more requests went to other hosts, each closed by OpenCode's own switch:
-//   - OPENCODE_DISABLE_MODELS_FETCH: the model catalogue from models.opencode.ai at start;
+//   - OPENCODE_DISABLE_MODELS_FETCH: the model catalog from models.opencode.ai at start;
 //   - OPENCODE_DISABLE_LSP_DOWNLOAD: language servers downloaded when a file is edited.
 //
 // A third, the background install of @opencode-ai/plugin from registry.npmjs.org into
@@ -230,9 +230,9 @@ var (
 // OPENCODE_PURE nor OPENCODE_DISABLE_DEFAULT_PLUGINS stops it; only npm_config_offline
 // did). That variable also reaches the agent's own npm commands, because OpenCode's
 // shell runs them with the same environment, and no registry a profile declares would
-// then be contacted. So npm stays online and the install is refused where every other
-// host is: the session's egress policy (sessionNetworkPolicy) names the bound provider
-// and the profile's declared registries alone. OpenCode logs the failed install and goes on.
+// then be contacted. So npm stays online, and the install goes where every other unlisted
+// host goes: the session proxy passes it through, and the organization's own network
+// decides whether registry.npmjs.org answers. OpenCode logs a failed install and goes on.
 //
 // And two held against what a profile or a project may already hold:
 //   - the bound provider's address is pinned in the same configuration, so a baseURL saved
@@ -252,18 +252,6 @@ const (
 // finds gets external_directory: allow. OpenCode's own .opencode folders are
 // still scanned.
 const envOpenCodeDisableExternalSkills = "OPENCODE_DISABLE_EXTERNAL_SKILLS"
-
-// openCodeOwnLoginHosts are the hosts a session on the tool's own login needs, by
-// the provider its model names; the first is the provider, the rest the hosts it
-// also calls. Measured on 1.19.4 behind a refusing proxy with the own-login
-// switches: Zen and Go reach opencode.ai; the ChatGPT login reaches chatgpt.com and
-// refreshes an expired token at auth.openai.com; each reads OpenCode's model catalog
-// at models.opencode.ai, which the own login keeps (LaunchEnv).
-var openCodeOwnLoginHosts = map[string][]string{
-	openCodeHostedProviderID: {"https://opencode.ai", "https://models.opencode.ai"},
-	"opencode-go":            {"https://opencode.ai", "https://models.opencode.ai"},
-	"openai":                 {"https://chatgpt.com", "https://auth.openai.com", "https://models.opencode.ai"},
-}
 
 // openCodeConfiguredModel is the model the account's OpenCode configuration sets in
 // OPENCODE_CONFIG_DIR, which OpenCode uses when a launch names none: opencode.jsonc
@@ -528,6 +516,10 @@ type openCodeSession struct {
 	// failedCalls counts the failed model calls OpenCode logged: only the latest one's
 	// wait may stop its turn, so a retry that fails again is waited for afresh.
 	failedCalls uint64
+	dbUsagePrev modelUsage
+	dbLastTotal modelUsage
+	dbLastStamp openCodeDBStamp
+	hasDBStamp  bool
 }
 
 // takeStderr takes OpenCode's own "stream error" log lines (--print-logs): a failed
@@ -581,7 +573,7 @@ func (s *openCodeSession) observeFailedCall(reason string) {
 		defer cancel()
 		err := s.interruptTurn(ctx, turn)
 		if err != nil {
-			s.warn("sessions: a turn whose model call failed could not be cancelled", "run_ref", s.cfg.RunRef, "err", err)
+			s.warn("sessions: a turn whose model call failed could not be canceled", "run_ref", s.cfg.RunRef, "err", err)
 		}
 		if s.cfg.OnTurnFailed != nil {
 			s.cfg.OnTurnFailed(reason, err == nil)
@@ -740,6 +732,7 @@ func (s *openCodeSession) resumeConversation(ctx context.Context, resume string)
 	s.mu.Lock()
 	s.sessionID = resume
 	s.mu.Unlock()
+	s.seedDBUsageBaseline(resume)
 	if err := s.honorSettings(ctx, resp.ConfigOptions); err != nil {
 		return DriverHandshake{}, err
 	}
@@ -780,7 +773,7 @@ func (s *openCodeSession) setConfigOption(ctx context.Context, configID, value s
 		// HU-R34: the refusal names what OpenCode does offer, so the next try can use it.
 		return nil, &requestNotOffered{&runErr{
 			http.StatusUnprocessableEntity,
-			"OpenCode does not offer the " + configID + " " + strconv.Quote(clipCause(value)) + "; it offers: " +
+			"OpenCode does not offer the " + configID + " " + strconv.Quote(clipName(value)) + "; it offers: " +
 				acpOfferedList(offered) + " (the session did not start rather than use a default)",
 		}}
 	}

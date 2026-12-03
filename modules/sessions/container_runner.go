@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,9 +41,10 @@ import (
 // own path (version selection and signature checks stay where they are); everything
 // else the child sees is what the module decided in LaunchSpec.Workspace and
 // LaunchSpec.Binds. The root filesystem is read-only, no capability is kept and no
-// privilege can be gained. A bound session has no external network: an engine-side
-// proxy and an in-container loopback relay enforce the same provider and credential
-// policy as the native runner. Unbound sessions use the runtime's default network; the
+// privilege can be gained. A bound session has the runtime's own network, which reaches
+// the organisation's network and never the host's loopback; an engine-side proxy and an
+// in-container loopback relay enforce the same provider and credential policy as the
+// native runner. Unbound sessions use the runtime's default network; the
 // engine's loopback endpoints (tool-call hook, MCP server, inference gateway) reach them
 // through the same Unix-socket relay, never the host's network. An SELinux host still
 // shares the host network for those endpoints.
@@ -95,12 +97,16 @@ type ContainerRuntime struct {
 	// Image is where a session runs. It must hold what the tool shells out to (git,
 	// a shell) and be compatible with the host's program, which is mounted into it.
 	Image string
-	// SELinux is true when the host enforces SELinux: mounts are then labelled (z) so
+	// SELinux is true when the host enforces SELinux: mounts are then labeled (z) so
 	// the container may read them.
 	SELinux bool
 	// Warn reports what the runner cannot return to a caller: a container it could not
 	// remove after its session ended. Nil says nothing.
 	Warn func(msg string, kv ...any)
+	// foldersForTest replaces the folder check for a test whose container CLI is a stand-in
+	// that starts nothing. Nothing outside this package's tests can set it, and
+	// TestOnlyTestsReplaceTheContainerFolderCheck holds that no product file does.
+	foldersForTest func(ctx context.Context, mounts []heldMount, argv []string) (args []string, dir string, wait func() error, release func(), err error)
 }
 
 func (rt ContainerRuntime) isPodman() bool {
@@ -153,7 +159,7 @@ func cachedImageAnswer(key string) (RunnerImageState, bool, error) {
 // CheckImage asks the runtime itself whether the session image is on this host. It starts
 // no container and pulls nothing. Missing is the runtime's own "absent" for an image no
 // registry could provide. Anything else is Unknown, never Missing: an image the runtime
-// would pull, a runtime that cannot be asked, a request that was cancelled. The error is
+// would pull, a runtime that cannot be asked, a request that was canceled. The error is
 // set only when the runtime was asked and gave no usable answer, and says why in one line,
 // so a broken runtime is not mistaken for a ready one.
 func (rt ContainerRuntime) CheckImage(ctx context.Context) (RunnerImageState, error) {
@@ -175,7 +181,7 @@ func (rt ContainerRuntime) CheckImage(ctx context.Context) (RunnerImageState, er
 		return state, err
 	}
 	state, err := rt.queryImage(ctx)
-	if ctx.Err() == nil { // a cancelled request says nothing about the host: keep no answer
+	if ctx.Err() == nil { // a canceled request says nothing about the host: keep no answer
 		lastImageAnswer.Lock()
 		lastImageAnswer.key, lastImageAnswer.at, lastImageAnswer.state, lastImageAnswer.err = key, time.Now(), state, err
 		lastImageAnswer.Unlock()
@@ -219,6 +225,9 @@ func (rt ContainerRuntime) queryImage(ctx context.Context) (RunnerImageState, er
 		return RunnerImageMissing, nil
 	}
 	line, _, _ := strings.Cut(said, "\n")
+	if _, msg, ok := podmanLogRecord(line); ok && rt.isPodman() {
+		line = msg // the record's message, not its clock: two reads of one host say the same
+	}
 	if len(line) > 200 {
 		line = line[:200]
 	}
@@ -233,16 +242,34 @@ func imageAbsentMessage(said string) bool {
 }
 
 // podmanSaidAbsent reports whether podman's output is only its own environment warnings.
-// It prints WARN[0000] lines while still answering "absent" in the exit code; those lines
-// are not a verdict, while an Error line is one.
+// It prints them while still answering "absent" in the exit code: as WARN[0000] lines on a
+// terminal, and as warning records (podmanLogRecord) when its stderr is not one, which is
+// how the engine asks. Neither is a verdict, while an Error line or record is one.
 func podmanSaidAbsent(said string) bool {
 	for _, line := range strings.Split(said, "\n") {
 		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "WARN[") {
+		if level, _, ok := podmanLogRecord(line); line != "" && !strings.HasPrefix(line, "WARN[") && (!ok || level != "warning") {
 			return false
 		}
 	}
 	return true
+}
+
+// podmanRecord is a log record as podman writes it when its stderr is not a terminal:
+// time="2026-11-27T11:08:52Z" level=warning msg="…".
+var podmanRecord = regexp.MustCompile(`^time="[^"]*" level=([a-z]+) msg=("(?:[^"\\]|\\.)*")`)
+
+// podmanLogRecord reads one such record: its level and its message, unquoted.
+func podmanLogRecord(line string) (level, msg string, ok bool) {
+	m := podmanRecord.FindStringSubmatch(line)
+	if m == nil {
+		return "", "", false
+	}
+	msg, err := strconv.Unquote(m[2])
+	if err != nil {
+		return "", "", false
+	}
+	return m[1], msg, true
 }
 
 type containerRunner struct {
@@ -277,20 +304,28 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 	releaseNetwork := func() {}
 	originalProgram := spec.Program
 	var waitReady func() error
+	engine, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	engine, err = filepath.EvalSymlinks(engine)
+	if err != nil {
+		return nil, err
+	}
 	if spec.NetworkPolicy != nil {
 		originalBinds, err := containerBinds(spec)
 		if err != nil {
 			return nil, err
 		}
-		engine, err := os.Executable()
+		// The relay's key in the run's own directory, mounted read-only (run_origin.go): a copy,
+		// so the launch's policy, which a companion shares, is unchanged.
+		policy := *spec.NetworkPolicy
+		keyFile, err := keyDirFile(spec.KeyDir, "relay", ".key")
 		if err != nil {
 			return nil, err
 		}
-		engine, err = filepath.EvalSymlinks(engine)
-		if err != nil {
-			return nil, err
-		}
-		args, dir, ready, release, err := prepareContainer(ctx, *spec.NetworkPolicy, append([]string{spec.Program}, spec.Args...))
+		policy.KeyFile = keyFile
+		args, dir, ready, release, err := prepareContainer(ctx, policy, append([]string{spec.Program}, spec.Args...))
 		if err != nil {
 			return nil, networkBoundaryErr(err)
 		}
@@ -299,11 +334,27 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 		spec.Binds = append(originalBinds,
 			ContainerBind{HostPath: engine, Target: engine, ReadOnly: true, NoRelabel: true},
 			ContainerBind{HostPath: dir, Target: dir, ReadOnly: true})
+		if keyFile != "" {
+			spec.Binds = append(spec.Binds, ContainerBind{HostPath: keyFile, Target: keyFile, ReadOnly: true})
+		}
 	}
 	launched := false
 	defer func() {
 		if !launched {
 			releaseNetwork()
+		}
+	}()
+	// Every container starts through the engine's own program, which checks that each
+	// folder mounted is the one the engine holds before it executes the tool or the relay
+	// (container_folders_linux.go). There is no launch without it: a container that does
+	// not report the check is stopped, and the session does not start.
+	waitFolders, releaseFolders, err := cr.folderCheck(ctx, engine, &spec)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if !launched {
+			releaseFolders()
 		}
 	}()
 	envArgs, cliEnv, err := containerEnv(spec)
@@ -334,9 +385,13 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 	}
 	p, err := cr.native.launchPipes(cmd, spec.WaitDelay, spec.StripImageData, withGoBuildCacheBound(func() {
 		cr.remove(name)
+		if spec.ContainerIDFile != "" {
+			_ = os.Remove(spec.ContainerIDFile)
+		}
 		forgetPasswd()
 		releaseNetwork()
-	}, spec.Env), false)
+		releaseFolders()
+	}, spec.Env), false, nil)
 	if err != nil {
 		forgetPasswd()
 		return nil, err
@@ -344,6 +399,15 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 	launched = true
 	if spec.OnStart != nil {
 		spec.OnStart(p.PID())
+	}
+	if spec.OnContainer != nil {
+		cli, container := cr.rt.Path, name
+		spec.OnContainer(func() (string, error) { return containerGroupOf(cli, container) })
+	}
+	if err := waitFolders(); err != nil {
+		stopCtx, cancel := context.WithTimeout(context.Background(), containerRemoveTimeout)
+		defer cancel()
+		return p, errors.Join(err, p.Stop(stopCtx))
 	}
 	if waitReady != nil {
 		if err := waitReady(); err != nil {
@@ -353,6 +417,52 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 		}
 	}
 	return p, nil
+}
+
+// folderCheck makes the engine's folder check the first process of the container spec
+// describes: it puts the check in front of the program (the tool, or the network relay
+// Launch already put there), mounts the engine's program and the check's socket, and
+// returns the wait for the container's report and the release of the socket.
+func (cr *containerRunner) folderCheck(ctx context.Context, engine string, spec *LaunchSpec) (wait func() error, release func(), err error) {
+	mounts, err := heldMountsOf(*spec)
+	if err != nil && cr.rt.foldersForTest == nil {
+		return nil, nil, err
+	}
+	// The mounts as they stand, the program's among them, before the program becomes the engine's.
+	binds, err := containerBinds(*spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The check's key in the run's own directory, mounted read-only (run_origin.go).
+	keyFile, err := keyDirFile(spec.KeyDir, "check", ".key")
+	if err != nil {
+		return nil, nil, err
+	}
+	prepare := func(ctx context.Context, mounts []heldMount, argv []string) ([]string, string, func() error, func(), error) {
+		return prepareContainerFoldersIn(ctx, keyFile, mounts, argv)
+	}
+	if cr.rt.foldersForTest != nil {
+		prepare = cr.rt.foldersForTest
+	}
+	runtime := filepath.Base(cr.rt.Path)
+	args, dir, wait, release, err := prepare(ctx, mounts, append([]string{spec.Program}, spec.Args...))
+	if err != nil {
+		return nil, nil, containerFolderAnswer(err, runtime)
+	}
+	if dir == "" {
+		// A test's stand-in: the launch as it was.
+		return wait, release, nil
+	}
+	checked := wait
+	wait = func() error { return containerFolderAnswer(checked(), runtime) }
+	spec.Program, spec.Args = engine, args
+	spec.Binds = append(binds,
+		ContainerBind{HostPath: engine, Target: engine, ReadOnly: true, NoRelabel: true},
+		ContainerBind{HostPath: dir, Target: dir, ReadOnly: true})
+	if keyFile != "" {
+		spec.Binds = append(spec.Binds, ContainerBind{HostPath: keyFile, Target: keyFile, ReadOnly: true})
+	}
+	return wait, release, nil
 }
 
 // engineUserBinds gives a Docker session an /etc/passwd entry for the engine's id. Docker
@@ -402,6 +512,11 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 		// The program is what runs, not whatever the image's entrypoint wraps it in.
 		"--entrypoint", "",
 	}
+	if spec.ContainerIDFile != "" {
+		// The runtime writes the container's id there: the run's origin tells the container's
+		// processes by it (run_origin.go).
+		args = append(args, "--cidfile", spec.ContainerIDFile)
+	}
 	useInit := !cr.rt.isPodman()
 	if cr.rt.Image == "" || strings.HasPrefix(cr.rt.Image, "-") || strings.ContainsAny(cr.rt.Image, " \t\r\n\x00") {
 		return nil, fmt.Errorf("sessions: %q is not a container image name", cr.rt.Image)
@@ -418,9 +533,13 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 	}
 	args = append(args, envArgs...)
 	switch {
-	case spec.NetworkPolicy != nil && spec.NetworkPolicy.OwnNetwork:
-		// The runtime's own network; the engine's loopback endpoints arrive through the relay.
+	case spec.NetworkPolicy != nil && (spec.NetworkPolicy.OwnNetwork || !spec.NetworkPolicy.Offline):
+		// The runtime's own network: the organisation's network, routed as the runtime routes a
+		// container (rootless pasta or slirp4netns, a bridge), never to the host's loopback. The
+		// bound provider and the engine's loopback endpoints arrive through the relay, and the
+		// provider key stays in the engine's proxy.
 	case spec.NetworkPolicy != nil:
+		// An offline session (a stopped session's own Git) has no network.
 		args = append(args, "--network=none")
 	case reachesEngineLoopback(spec):
 		// An SELinux host (Launch): the tool-call hooks, the session's MCP server and the
@@ -463,24 +582,22 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 		}
 		args = append(args, "--tmpfs", fmt.Sprintf("%s:rw,nosuid,nodev,mode=0700,uid=%d,gid=%d", home, uid, gid))
 	}
-	// On the Olivares Server an ordinary session's container runs in the tool's own SELinux domain, which holds exactly a
-	// native session's rights; a network-policy container starts in the dedicated relay domain. Ordinary labels follow the
-	// program's own label, set by the policy, never the request. A probe error refuses either launch.
+	// On the Olivares Server a session's container starts in the dedicated relay domain: its first process is the engine's
+	// folder check (and, under a network policy, the relay), which enters the tool's own SELinux domain, holding exactly a
+	// native session's rights, only by its exec of the tool. The label follows the program's own label, set by the policy,
+	// never the request; another SELinux host keeps the runtime's default. A probe error refuses the launch.
 	if cr.rt.SELinux {
 		label, err := hostSELinuxType(program)
 		if err != nil {
 			return nil, fmt.Errorf("sessions: cannot read the SELinux label of %s: %w", spec.Program, err)
 		}
 		toolExecutable := label == "olivares_tool_exec_t" || label == "olivares_tool_claude_exec_t"
-		if spec.NetworkPolicy != nil {
-			if !toolExecutable {
-				return nil, fmt.Errorf("sessions: a network policy requires an Olivares tool executable, not %s", label)
-			}
-			useInit = false // runc starts the network relay directly in its dedicated domain.
+		if spec.NetworkPolicy != nil && !toolExecutable {
+			return nil, fmt.Errorf("sessions: a network policy requires an Olivares tool executable, not %s", label)
+		}
+		if toolExecutable {
+			useInit = false // runc, not docker-init, starts the check in the relay domain.
 			args = append(args, "--security-opt", "label=type:olivares_container_relay_t")
-		} else if toolExecutable {
-			useInit = false // runc, not docker-init, performs this domain transition.
-			args = append(args, "--security-opt", "label=type:olivares_tool_t")
 		}
 	}
 	if useInit {
@@ -536,7 +653,9 @@ func engineLoopbackPolicy(spec LaunchSpec) *egress.Policy {
 	if len(endpoints) == 0 {
 		return nil
 	}
-	p := &egress.Policy{OwnNetwork: true}
+	// Its proxy runs in the engine and carries the session's calls to these endpoints: it stamps
+	// them with the run's origin, as the proxy of a policy the launch built does.
+	p := &egress.Policy{OwnNetwork: true, Origin: spec.Origin}
 	for _, e := range endpoints {
 		if e.control {
 			p.Controls = append(p.Controls, e.url)
@@ -556,14 +675,14 @@ func containerBinds(spec LaunchSpec) ([]ContainerBind, error) {
 		// The host's own program, read-only, at the path the launch already names. A
 		// program the host does not have is a configuration fact, not something to
 		// leave for the image to fail on.
-		real, err := filepath.EvalSymlinks(spec.Program)
+		resolved, err := filepath.EvalSymlinks(spec.Program)
 		if err != nil {
 			return nil, fmt.Errorf("sessions: the tool's program cannot be mounted in the container: %w", err)
 		}
-		if info, err := os.Stat(real); err != nil || !info.Mode().IsRegular() {
+		if info, err := os.Stat(resolved); err != nil || !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("sessions: the tool's program %q is not a file", spec.Program)
 		}
-		all = append(all, ContainerBind{HostPath: real, Target: spec.Program, ReadOnly: true})
+		all = append(all, ContainerBind{HostPath: resolved, Target: spec.Program, ReadOnly: true})
 	}
 	if ws := spec.Workspace; ws != nil {
 		all = append(all, ContainerBind{HostPath: ws.HostPath, Target: ws.ContainerTarget, ReadOnly: ws.ReadOnly})

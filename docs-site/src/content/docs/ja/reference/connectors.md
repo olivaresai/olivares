@@ -1,13 +1,13 @@
 ---
 title: コネクタカタログとカバレッジ階層
 description: >-
-  control plane が現在配線できるファーストパーティコネクタを、それぞれがサポートする正直な
+  サーバーが現在配線できるファーストパーティコネクタを、それぞれがサポートする正直な
   カバレッジ階層（clean、lossy、impossible-passively、cooperative、approximate-by-attribution）
   ごとに分類したもの。出力先も含む。
 ---
 
-:::note[Business]
-監査エクスポート（`GET /v1/audit/export`、`olivares audit export`）、台帳の検証（`GET /v1/audit/verify`、`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`）、ディレクトリアーカイブ、外部アーカイブの検証には Business が必要です。Community では署名付き台帳、その読み取り、`olivares dr backup` を引き続き利用できます。証拠の操作は HTTP 501 または終了コード 9 を返します。監査転送および監査セグメントを含む DDIL 転送にも Business が必要です。
+:::note[Olivares AI Business]
+監査エクスポート（`GET /v1/audit/export`、`olivares audit export`）、ツリー証明（`olivares audit tree verify`、`olivares audit tree prove`）、ディレクトリアーカイブ、外部アーカイブの検証には Olivares AI Business が必要です。署名付き台帳、その読み取り、`olivares dr backup`、自分の台帳の確認（`olivares audit verify`、`GET /v1/audit/verify`）は、どのエディションでも利用できます。他のエディションでは、Olivares AI Business のルートとコマンドは HTTP 501 または終了コード 9 を返します。監査転送および監査セグメントを含む DDIL 転送にも Olivares AI Business が必要です。
 :::
 
 このページはファーストパーティコネクタの**カタログ**であり、それぞれについて、サポート可能な
@@ -38,7 +38,7 @@ description: >-
 :::caution[このカタログが反映するもの: 現在のビルドに配線されたコネクタ]
 これは現在**デフォルトバイナリのコネクタセットに登録された**コネクタ、つまり
 `OLIVARES_SOURCES_CONFIG` で名前を指定してエンジンに配線させられる種別を列挙したものである。
-本製品は 1.0 以前である。正準の R/RW access map コネクタ —— **pgAudit**、
+正準の R/RW access map コネクタ —— **pgAudit**、
 **S3/CloudTrail**、**eBPF/Tetragon** のバックストップ、**runtime** インベントリ、**MCP**
 イントロスペクション —— と**ナレッジドキュメントソース**は、いずれも標準の `serve` で配線済みかつ
 設定可能になった。一部は下記の [デプロイ要件](#デプロイ要件と正直な帰属)
@@ -74,10 +74,10 @@ description: >-
 |---|---|---|
 | `claude` | Claude Code OTLP ツールテレメトリ + MCP イントロスペクション → エッジ / コスト / findings | プロセス外プラグイン。エージェント単位のアイデンティティが存在すれば `attributed`、なければ `approximate` |
 | `claude-api` | Claude Admin-API のコストサンプル + ガバナンス姿勢の findings | プロセス内。オフライン時（admin key なし）は no-op |
-| `claude-compliance` | Claude Compliance アクティビティフィードの証跡 → findings | 構造上 GET のみ。オフライン時は no-op (Business) |
+| `claude-compliance` | Claude Compliance アクティビティフィードの証跡 → findings | 構造上 GET のみ。オフライン時は no-op (Olivares AI Business) |
 | `claude-config` | 静的な Claude 設定ツリー（subagents / Skills / plugins）→ **宣言された能力**のエッジ | メタデータのみ —— 能力面であって、観測されたアクセスではない |
-| `claude-console` | Claude org IAM → SSO/SCIM 姿勢の findings（アイデンティティ名簿 + ソース） | Business: Identity & Scale;  |
-| `claude-wif` | Anthropic の非人間アイデンティティ／ワークロードアイデンティティ名簿 + 許可スコープのエッジ | Business: Identity & Scale; オペレーターが宣言したフェデレーションをモデル化し、静的キーの落とし穴を警告する |
+| `claude-console` | Claude org IAM → SSO/SCIM 姿勢の findings（アイデンティティ名簿 + ソース） | Olivares AI Business: Identity & Scale;  |
+| `claude-wif` | Anthropic の非人間アイデンティティ／ワークロードアイデンティティ名簿 + 許可スコープのエッジ | Olivares AI Business: Identity & Scale; オペレーターが宣言したフェデレーションをモデル化し、静的キーの落とし穴を警告する |
 | `claude-managed-agents` | Claude managed agents のインベントリ + thread events（webhook receiver + GET pollers） | ストリーミングソース（`poll_seconds: 0`）。オフラインでは no-op |
 | `claude-projects` | Claude Organization Projects のインベントリ（メンバーシップ / API キー）+ オペレーター宣言のプロジェクトポリシー | 読み取り専用 Admin API。オフラインでは no-op |
 | `claude-apps-gateway` | Claude apps gateway の姿勢、宣言された model grants、audit event ingest → トポロジ + findings | 既存の `gateway.yaml` と任意の JSONL audit export を読む |
@@ -216,7 +216,7 @@ posture findings を出力する。実行のライブトレースではない。
 ## Clean — ネイティブストア監査（逐語的な読み取り/書き込み）
 
 これらはストア**自身**の監査証跡を読み、読み取り/書き込みの分類を逐語的に取得する —— クエリテキストから
-推論することは決してない。`pgaudit` と `s3cloudtrail` は [access map](/ja/reference/modules/iii-access-map/)
+推論することは決してない。`pgaudit` と `s3cloudtrail` は access map (Olivares AI Engineer)
 が構築される中心となる正準の R/RW ソースである（ハイフン付きの `pg-audit` / `s3-cloudtrail` エイリアスも
 解決される）。
 
@@ -229,9 +229,16 @@ posture findings を出力する。実行のライブトレースではない。
 | `bigquery-audit` | BigQuery データアクセス監査 |
 | `redshift-audit` | Amazon Redshift 監査 |
 | `mssql-audit` | SQL Server 監査 |
-| `oracle-audit` | Oracle 統合監査 (Business) |
+| `oracle-audit` | Oracle 統合監査 (Olivares AI Business) |
 | `gcs-audit` | Google Cloud Storage データアクセス監査 |
 | `azure-blob-audit` | Azure Blob Storage 監査 |
+
+## オプトインのログ・インベントリソース
+
+| Kind | 観測対象 | 注記 |
+|---|---|---|
+| `mysql-audit` | MariaDB の監査ログまたは MySQL の一般ログを読み取ります。 | オプトイン。クエリ本文は保存されません。通常の MySQL デプロイメントではまだテストされていません。 |
+| `servicenow-cmdb` | ServiceNow CMDB から構成アイテムを読み取ります。 | オプトイン。本番の ServiceNow インスタンスに対してはまだテストされていません。(Olivares AI Business) |
 
 ## Cloud management plane — org/tenant インベントリ + control-plane アクティビティ
 
@@ -254,7 +261,7 @@ posture findings を出力する。実行のライブトレースではない。
 GCP の **Data Access** オプトインと Azure の **read-not-logged** ギャップは、このプレーンの正直な
 **opaque** なエッジである。これらのログが無効な箇所では、アクティビティエッジの不在はアクセスが
 なかった証明にはならない。クラウドごとの完全な階層テーブルは、同梱の
-cloud-management コネクタ契約 `docs/contracts/S165-connectors-cloud-management.md` にある。
+cloud-management コネクタ契約 `docs/contracts/connectors-cloud-management.md` にある。
 
 ## Hosted model providers —— カタログ、姿勢、メータリング
 
@@ -320,12 +327,14 @@ moat の**非協調的**な半分。協調パスがエージェントが*報告�
 | `iceberg-catalog` | Iceberg REST カタログ → 許可された grant + vend されたクレデンシャルのアイデンティティ | permitted |
 | `inference-gateway` | K8s Gateway API Inference-Extension のルーティング → 許可された推論ルート | permitted |
 | `aws-kms` / `gcp-kms` / `azure-key-vault` | クラウド KMS 監査 → キーアクセスエッジ（キー材料は決して含まない） | approximate |
-| `external-secrets` / `sops` / `kmip` | シークレット管理マニフェスト / KMIP locate → プロビジョニング/カストディエッジ | approximate（存在であって、使用ではない）; `kmip`: Business |
+| `external-secrets` / `sops` / `kmip` | シークレット管理マニフェスト / KMIP locate → プロビジョニング/カストディエッジ | approximate（存在であって、使用ではない）; `kmip`: Olivares AI Business |
 | `istio-telemetry` | Istio Telemetry CRD → L7 メッシュエッジ | approximate（パースされた CRD であって、ライブフローではない） |
 | `egress-proxy` | Egress プロキシの判定ログ → L7 egress エッジ | approximate |
 | `kong-audit` | Kong 監査ログ → 設定変更の findings | approximate |
 | `ai-gateway` | Envoy AI Gateway の使用記録 → **コスト**サンプル（FinOps） | コストストリーム |
 | `git` | プレーン git の公開バインディング：gitpublish の push 用に 1 つの SSH または HTTPS git リモートを承認する名簿行 | 観測なし、push のみ（プレーンリモートに pull request や merge の API はない） |
+| `gitea` | Gitea の公開バインディング：gitpublish が push および pull request の作成を行う 1 つの Gitea サーバー、そのオーナー、対象リポジトリを承認する名簿行 | 観測なし。サーバーの API 経由で push、pull request、merge を行う |
+| `forgejo` | Forgejo の公開バインディング：gitpublish が push および pull request の作成を行う 1 つの Forgejo サーバー、そのオーナー、対象リポジトリを承認する名簿行 | 観測なし。サーバーの API 経由で push、pull request、merge を行う |
 | `github` | エージェントのデータソースとしての GitHub repositories → observed R/RW access edges（webhook-first、API-poll reconciliation）+ permitted ACL edges | observed + permitted。ストリーミング（`poll_seconds: 0`） |
 | `gitlab` | GitLab repositories → observed R/RW access edges + permitted ACL edges | observed + permitted。ストリーミング（`poll_seconds: 0`） |
 
@@ -448,16 +457,16 @@ grant の OBSERVED 対応物を出力する。
 | Kind | 取り込み対象 |
 |---|---|
 | `gdrive` | Google Drive ドキュメント（Docs/Sheets/Slides/ファイル） |
-| `confluence` | Atlassian Confluence のスペース & ページ (Business) |
+| `confluence` | Atlassian Confluence のスペース & ページ (Olivares AI Business) |
 | `notion` | Notion ワークスペース、データベース & ページ |
-| `sharepoint` | Microsoft SharePoint / OneDrive のサイト & ドキュメント (Business) |
+| `sharepoint` | Microsoft SharePoint / OneDrive のサイト & ドキュメント (Olivares AI Business) |
 | `s3content` | オブジェクトストレージの内容（S3 / R2 / GCS オブジェクト） |
-| `sap_odata` | SAP OData service entities を governed documents として (Business) |
-| `salesforce` | Salesforce objects/records を governed documents として (Business) |
-| `snowflake` | Snowflake tables/rows を governed documents として（`snowflake-audit` R/RW observer とは別） (Business) |
-| `azure_ai_search` | Azure AI Search index documents (Business) |
-| `postgres` | PostgreSQL rows を governed documents として —— 構造上 read-only、行ごとの宣言 ACL、列ごとの classification（`pgaudit` R/RW observer とは別。NL-to-SQL ではない）。[Postgres を governed context source とする](/ja/how-to/govern-postgres-content/) を参照。 |
-| `filesystem` | file-server content（local / NFS / SMB）—— 構造上 root 内に読み取りを制限、POSIX owner/group/ACL を Document ACL にマップ、xattr classification（`filelog` log sink とは別）。[ファイルサーバーをガバナンスする](/ja/how-to/govern-your-file-server/) を参照。 |
+| `sap_odata` | SAP OData service entities を governed documents として (Olivares AI Business) |
+| `salesforce` | Salesforce objects/records を governed documents として (Olivares AI Business) |
+| `snowflake` | Snowflake tables/rows を governed documents として（`snowflake-audit` R/RW observer とは別） (Olivares AI Business) |
+| `azure_ai_search` | Azure AI Search index documents (Olivares AI Business) |
+| `postgres` | PostgreSQL rows を governed documents として —— 構造上 read-only、行ごとの宣言 ACL、列ごとの classification（`pgaudit` R/RW observer とは別。NL-to-SQL ではない）。Postgres を governed context source とする (Olivares AI Engineer) を参照。 |
+| `filesystem` | file-server content（local / NFS / SMB）—— 構造上 root 内に読み取りを制限、POSIX owner/group/ACL を Document ACL にマップ、xattr classification（`filelog` log sink とは別）。ファイルサーバーをガバナンスする (Olivares AI Engineer) を参照。 |
 
 ```jsonc
 // OLIVARES_SOURCES_CONFIG — document sources live under "documents", never "sources"
@@ -476,9 +485,9 @@ grant の OBSERVED 対応物を出力する。
 
 プロセス内の出力先 kind: `slack`、`teams`、`pagerduty`、`opsgenie`、`webhook`、`siem`、
 `splunkhec`、`syslog`、`servicenow`、`jira`、`email`、`twilio`、`chronicle`、`datadog`、
-`elastic`、`snmp`、`filelog`、`otlplog`（OTLP/HTTP logs）、`s3archive` (Business: Regulated Operations)（S3 Object Lock WORM sink ——
-通知ごとに不変の lock-verified object を 1 つ）、`teamsbot` (Business: Regulated Operations)（インシデント
-ループの登録済みボット型 Teams connector。Community バイナリはこの種類の宛先を、Business と記した
+`elastic`、`snmp`、`filelog`、`otlplog`（OTLP/HTTP logs）、`s3archive` (Olivares AI Business: Regulated Operations)（S3 Object Lock WORM sink ——
+通知ごとに不変の lock-verified object を 1 つ）、`teamsbot` (Olivares AI Business: Regulated Operations)（インシデント
+ループの登録済みボット型 Teams connector。Olivares AI Community バイナリはこの種類の宛先を、Olivares AI Business と記した
 ログ行を出してスキップする）。
 
 3 つの broker egress kind は組み込みプラグインとして**プロセス外**で実行する（プラグインソースと
@@ -488,9 +497,9 @@ grant の OBSERVED 対応物を出力する。
 出してそのような出力先をスキップする。
 
 :::note[外向き webhook は出力先であって、API webhook ではない]
-`webhook` は control plane がプッシュする出力チャネルであって、本製品の REST API に対して登録する
+`webhook` はサーバーがプッシュする出力チャネルであって、本製品の REST API に対して登録する
 コールバックではない —— OpenAPI ドキュメントは `webhooks` を定義していない。
-[正直さと限界](/ja/start/honesty-and-limits/) を参照。
+[限界](/ja/start/honesty-and-limits/) を参照。
 :::
 
 ## デプロイ要件と正直な帰属
@@ -542,5 +551,5 @@ R/RW 差分コネクタはデフォルトバイナリに配線されているが
 
 - [ソースを接続する](/ja/how-to/connect-a-source/) —— コネクタモデルと配線方法。
 - [Claude Code を接続する](/ja/how-to/connect-claude-code/) —— 協調パスのエンドツーエンド。
-- [モジュール III —— access map](/ja/reference/modules/iii-access-map/) —— エッジが何になるか。
-- [正直さと限界](/ja/start/honesty-and-limits/) —— 製品全体の正直な契約。
+- モジュール III —— access map (Olivares AI Engineer) —— エッジが何になるか。
+- [限界](/ja/start/honesty-and-limits/) —— 製品全体の正直な契約。

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,6 +32,11 @@ func governancePDPEngineSourceSchema(publish bool) map[string]any {
 	if publish {
 		properties["source"] = governanceNonBlankString("Must compile for the selected engine and is capped at 262144 bytes.")
 		required = append(required, "source")
+		properties["tests"] = oas.Obj("type", "array", "maxItems", 200, "items", governanceClosedObject(oas.Obj(
+			"name", governanceNonBlankString("Unique name a refusal quotes."),
+			"request", governancePDPExampleSchema(),
+			"expect", oas.Obj("type", "string", "enum", []string{"allow", "deny"}),
+		), "name", "request", "expect"), "description", "Cedar only. Replaces the stored tests; omit it to keep them. A publish that breaks a test is refused with its name.")
 	}
 	return governanceClosedObject(properties, required...)
 }
@@ -43,10 +48,11 @@ func governancePDPStringMapSchema() map[string]any {
 	))
 }
 
-func governancePDPCandidateSchema() map[string]any {
+func governancePDPExampleSchema() map[string]any {
 	principal := governanceClosedObject(oas.Obj(
 		"kind", governanceOptionalString("After trimming, user remains user; every other value is evaluated as token."),
 		"id", governanceOptionalString("Optional credential identifier for the example principal."),
+		"person", governanceOptionalString("A person's user id or email: evaluates as that person with their stored role and groups in this tenant. Requires policy administration."),
 	))
 	resource := governanceClosedObject(oas.Obj(
 		"kind", governanceOptionalString("Example resource kind."),
@@ -54,16 +60,19 @@ func governancePDPCandidateSchema() map[string]any {
 		"sensitivity", governanceOptionalString("Example sensitivity attribute."),
 		"extra", governancePDPStringMapSchema(),
 	))
-	example := governanceClosedObject(oas.Obj(
+	return governanceClosedObject(oas.Obj(
 		"principal", governanceNullable(principal),
 		"permission", governanceOptionalString("Whitespace is trimmed before evaluation."),
 		"tenant", governanceOptionalString("A valid non-zero tenant overrides the authenticated tenant; invalid input falls back to it."),
 		"resource", governanceNullable(resource),
 	))
+}
+
+func governancePDPCandidateSchema() map[string]any {
 	return governanceClosedObject(oas.Obj(
 		"engine", governancePDPEngineSchema(),
 		"source", governanceOptionalString("Cedar must compile; OPA candidates are not evaluated in-process."),
-		"request", governanceNullable(example),
+		"request", governanceNullable(governancePDPExampleSchema()),
 	), "engine")
 }
 
@@ -144,31 +153,6 @@ func governanceKillSwitchReenableSchema() map[string]any {
 	)))
 }
 
-func governanceGuardianCreateSchema() map[string]any {
-	return governanceClosedObject(oas.Obj(
-		"name", governanceNonBlankString("Trimmed rule name capped at 128 bytes."),
-		"enabled", governanceNullable(oas.Obj("type", "boolean", "description", "Defaults to true when absent or null.")),
-		"match_kinds", governanceOptionalString("Comma-separated finding kinds, capped at 4096 bytes; guardian self-finding prefixes are forbidden."),
-		"min_severity", governanceOptionalString("Case-insensitive after trimming: info, low, medium, high, or critical; empty defaults to high."),
-		"action", oas.Obj("type", "string", "description", "Case-insensitive after trimming: stop_agent, quarantine_nhi, or stop_estate."),
-		"mode", oas.Obj("type", "string", "description", "Case-insensitive after trimming: auto or approval."),
-		"agent_tier", governanceOptionalString("Case-insensitive after trimming: low, medium, high, critical, or empty for any."),
-		"note", governanceOptionalString("Capped at 4096 bytes."),
-	), "name", "action", "mode")
-}
-
-func governanceGuardianUpdateSchema() map[string]any {
-	return governanceNullable(governanceClosedObject(oas.Obj(
-		"enabled", governanceNullable(oas.Obj("type", "boolean")),
-		"match_kinds", governanceOptionalString("Comma-separated finding kinds, capped at 4096 bytes; guardian self-finding prefixes are forbidden."),
-		"min_severity", governanceOptionalString("Case-insensitive after trimming: info, low, medium, high, or critical."),
-		"action", governanceOptionalString("Case-insensitive after trimming: stop_agent, quarantine_nhi, or stop_estate."),
-		"mode", governanceOptionalString("Case-insensitive after trimming: auto or approval."),
-		"agent_tier", governanceOptionalString("Case-insensitive after trimming: low, medium, high, critical, or empty to clear."),
-		"note", governanceOptionalString("Capped at 4096 bytes."),
-	)))
-}
-
 func governanceStringArraySchema(nullableItems bool, description string) map[string]any {
 	item := oas.Obj("type", "string")
 	if nullableItems {
@@ -186,10 +170,11 @@ func governanceCustomRoleSchema(create bool) map[string]any {
 		"name", governanceOptionalString("On update this DTO field is accepted but ignored; the path names the role."),
 		"display_name", governanceOptionalString("Capped at 4096 bytes."),
 		"description", governanceOptionalString("Capped at 4096 bytes."),
-		"base_role", governanceNullable(oas.Obj("type", "string", "enum", oas.Enum("", "viewer", "editor", "admin", "owner"))),
+		"base_role", governanceNullable(oas.Obj("type", "string", "enum", oas.Enum("", "viewer", "member", "editor", "admin", "owner"))),
 		"permissions", governanceStringArraySchema(true, "Catalog permissions are trimmed, empty entries skipped, deduplicated, and sorted."),
 		"groups", governanceStringArraySchema(false, "Every name must identify an existing permission-group."),
 		"excludes", governanceStringArraySchema(true, "Catalog permissions subtracted after base, direct permissions, and groups."),
+		"denies", governanceStringArraySchema(true, "Catalog reads the role takes away from whoever holds it, at the grant's scope, whatever else that person holds."),
 		"created_by", governanceOptionalString("Output field accepted by the DTO but ignored on input."),
 	)
 	if create {
@@ -217,8 +202,8 @@ func governancePermissionGroupSchema(create bool) map[string]any {
 func governanceScopedGrantSchema() map[string]any {
 	return governanceClosedObject(oas.Obj(
 		"id", governanceOptionalString("Output field accepted by the DTO but ignored on create."),
-		"subject_kind", oas.Obj("type", "string", "enum", oas.Enum("user", "role", "group")),
-		"subject_ref", governanceNonBlankString("User/group identifier, or a built-in role name when subject_kind is role."),
+		"subject_kind", oas.Obj("type", "string", "enum", oas.Enum("user", "role", "group", "department")),
+		"subject_ref", governanceNonBlankString("User, group or department identifier, or a built-in role name when subject_kind is role."),
 		"role", governanceNonBlankString("Must resolve to a built-in role unless role_custom is true, then to a custom role."),
 		"role_custom", governanceNullable(oas.Obj("type", "boolean")),
 		"scope_tree", oas.Obj("type", "string", "enum", oas.Enum("tenant", "workspace", "agent_group", "folder")),

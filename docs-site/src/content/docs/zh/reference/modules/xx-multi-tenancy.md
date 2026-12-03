@@ -8,7 +8,7 @@ description: >-
 模块 XX 并不是一个挂接在引擎之外的服务——它是**引擎本身的一项属性**。
 没有一个独立的租户模块可供附加；相反，核心数据模型在每个实体上携带租户边界，
 存储层在每次查询之下强制执行它。本页是该边界今天所保证内容的参考，
-也涵盖组织管理中仍处于设计阶段的部分。
+也涵盖组织管理中仍处于设计阶段的部分。单个部署内的租户隔离属于所有版本；在一个部署中承载多个组织属于 Olivares AI Enterprise（合同）。
 
 ## 它是什么
 
@@ -55,9 +55,9 @@ description: >-
 它是其他模块**借以**写入的基底。它唯一可观测的效果是结构性的：
 任何模块持久化的每个实体都已经是租户作用域内的，
 且对一个被审计实体的每次变更都会在同一事务内追加到该租户的
-[哈希链式审计账本（hash-chained audit ledger）](/zh/reference/events/)。
+哈希链式审计账本（hash-chained audit ledger） (Olivares AI Engineer)。
 
-:::caution[诚实的边界]
+:::caution[局限]
 - **数据模型实际建模的是 `Org` 即租户 + 隔离边界**——并非完整的组织层级。
   **团队、项目、委派式管理、按层级的角色，以及按组织的用量/计费均处于设计阶段**，
   并非已交付的实体。请将本产品今天的租户保证理解为：
@@ -76,8 +76,8 @@ description: >-
 
 ## 相关
 
-- [模块目录](/zh/reference/modules/overview/) — 模块 XX 所处的位置及其诚实的执行（actuate）状态。
+- [模块目录](/zh/reference/modules/overview/) — 模块 XX 所处的位置及其执行（actuate）状态。
 - [身份、权限与治理](/zh/reference/modules/vi-governance/) — 一个租户内部的角色与委派授权。
 - [架构概览](/zh/explanation/architecture/overview/) — 引擎层与总体数据模型。
-- [事件总线参考](/zh/reference/events/) — 每次变更都会追加到的按租户审计账本。
-- [诚实与边界](/zh/start/honesty-and-limits/) — 今天已构建的内容与处于设计阶段的内容。
+- 事件总线参考 (Olivares AI Engineer) — 每次变更都会追加到的按租户审计账本。
+- [局限](/zh/start/honesty-and-limits/) — 今天已构建的内容与处于设计阶段的内容。

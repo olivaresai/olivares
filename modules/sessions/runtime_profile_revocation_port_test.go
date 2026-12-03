@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -191,11 +191,12 @@ func TestAuthorityKeepsAnUnreadableProfileUnavailableInsteadOfCached(t *testing.
 
 	fx := newRetiredProfileFixture(t)
 	boom := errors.New("test: the profile table cannot be read")
+	awaitRunFollowUps(fx.m) // the launch's queue send reads the store
 	fx.m.UseData(&profileReadFailureData{inner: fx.m.Data, err: boom})
 
 	err := fx.m.sendInput(context.Background(), fx.tenant, fx.runRef, []byte(`{"type":"user"}`))
 	if err == nil {
-		t.Fatal("an unreadable profile must not authorise an effect")
+		t.Fatal("an unreadable profile must not authorize an effect")
 	}
 	if !errors.Is(err, boom) {
 		// It may be wrapped or classified, but the cause has to survive: an outage

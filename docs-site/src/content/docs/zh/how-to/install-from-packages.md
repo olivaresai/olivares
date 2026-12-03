@@ -2,31 +2,25 @@
 title: 从软件包安装
 description: >-
   在加固的 Linux 主机上从 .deb、.rpm 或 .apk 安装 Olivares AI：先验证发行版再信任它，在随包
-  systemd 单元下运行，或在默认 Alpine 上以前台方式运行，接入第一个源，并在线、固定版本或完全
+  systemd 单元下运行，或在 Alpine 上以 OpenRC 运行，接入第一个源，并在线、固定版本或完全
   隔离升级。
 draft: false
 ---
 
-下一个版本是 <!-- release -->`0.9`<!-- /release -->，其 GitHub 发行尚未发布。以下命令描述计划中的产物。发布前请从源码构建，发布后也应在使用前验证每个产物。观测到的发布状态记录在 <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release -->。
+Olivares AI <!-- release -->`1.0.0`<!-- /release --> 提供面向 `linux/amd64` 和 `linux/arm64` 的 `.deb`、`.rpm` 与 `.apk` 软件包。安装前请使用已签名的 `checksums.txt` 校验每个软件包。
 
 :::note[已发布的软件包名称]
-GitHub 的 Olivares <!-- release -->0.9<!-- /release --> 发行发布 `amd64` 与 `arm64` 的 `.deb`、`.rpm` 和 `.apk`，并附带
+GitHub 的 Olivares AI <!-- release -->1.0.0<!-- /release --> 发行发布 `amd64` 与 `arm64` 的 `.deb`、`.rpm` 和 `.apk`，并附带
 `checksums.txt`、`checksums.txt.sig` 和 `checksums.txt.pem`。下面的命令使用该发行的字面
-`amd64` 名称；在 64 位 ARM 主机上将 `amd64` 换成 `arm64`。请从这些已验证的发行产物安装。
-源码树中的仓库元数据生成器不是本指南的安装说明。
+`amd64` 名称；在 64 位 ARM 主机上将 `amd64` 换成 `arm64`。
 
-**安装器资格认定。** CI 认定的是经验证的 **shell 安装器** 及其服务/doctor 契约，而不是
-`dpkg`、`rpm` 或 `apk`：一个 dispatch/pull request 矩阵在 Debian stable、Ubuntu 24.04 LTS、
-Fedora、openSUSE Leap 和 Alpine 的容器 userland 以及托管的 macOS 14 runner 上，针对已发布的
-发行运行它；当公开发行不可达时，它以「不可测量」失败，而不是把 dry-run 算作覆盖。
-该矩阵不认证原生包管理器安装。本源码树构建的软件包的原生生命周期 — 安装、启动、重启、升级
-正在运行的 OpenRC 服务以及移除 — 已在一次性的 Alpine 客户机中本地演练；这是对本源码树的证据，
-不是已签名、已托管或 preproduction 的资格认定，那些仍待完成。
+**安装程序认证。** 每个发行发布时，CI 使用经验证的 shell 安装程序（`install.sh`）安装它，并在
+Debian stable、Ubuntu 24.04 LTS、Fedora、openSUSE Leap 和 Alpine 的容器用户空间以及 macOS 14 上运行其服务与 doctor 检查。
+该认证不保证通过原生软件包管理器安装：像本指南这样用 `apt`、`dnf`、`zypper`、`pacman` 或 `apk` 安装软件包文件，不在其范围内。
 
-**拟议软件包仓库（不是可用的安装面）。** 源码树包含确定性的 apt、rpm-md 和 APK 仓库
-生成器、签名索引校验器、干净客户端资格认定，以及一个分阶段发布工作流，其 dispatch 在审阅者
-批准之前保持不激活。**没有任何软件包仓库 URL 处于可用状态**，没有委派的 DNS 名称，也没有配置
-生产环境的仓库签名密钥。此提案中没有任何东西是包管理器源；请继续使用下面经验证的发行产物。
+**软件包仓库。** `packages.olivares.ai` 是 Olivares AI 发行的 apt 和 dnf 仓库，第 6 节说明如何将其添加到主机。
+如果该仓库尚未向你的主机提供 <!-- release -->`1.0.0`<!-- /release -->，
+请从下面经验证的发行产物安装。
 :::
 
 这是普通 Linux 主机上把引擎作为服务（而不是容器）运行的路径。Debian/Ubuntu 与
@@ -36,7 +30,7 @@ RHEL/Fedora/SUSE 默认使用 **systemd**。Alpine 的默认 init 是 **OpenRC**
 
 ## 1. 信任之前先验证发行
 
-对安全产品而言，构建流水线是信任模型的一部分，因此这里不会要求你凭空相信下载。把软件包、
+Olivares AI 运行在你自己的主机上，构建流水线是信任模型的一部分，因此这里不会要求你凭空相信下载。把软件包、
 `checksums.txt` 和签名放在同一目录，并 **从该目录** 运行验证器：
 
 ```bash
@@ -65,21 +59,28 @@ Sigstore 信任根材料，尚未缓存时由 cosign 获取。`--offline` 只去
 <!-- release -->
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i olivares_0.9_linux_amd64.deb
+sudo apt-get update
+sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
 
-# RHEL / Fedora / SUSE
-sudo rpm -Uvh olivares_0.9_linux_amd64.rpm
+# RHEL / AlmaLinux / Fedora (SUSE: sudo zypper install ./olivares_1.0.0_linux_amd64.rpm)
+# 连同在使用 SELinux targeted 策略的主机上 rpm 所需的 SELinux 策略软件包
+sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+
+# Arch Linux（仅 amd64；按下文所示启动服务）
+sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst
 
 # Alpine
-sudo apk add --allow-untrusted olivares_0.9_linux_amd64.apk
+sudo apk add --allow-untrusted olivares_1.0.0_linux_amd64.apk
 ```
 <!-- /release -->
 
+Arch Linux 软件包仅为 `amd64` 发布，不在 Arch 软件仓库中，也不在 AUR 上。它携带同样的二进制文件和位于
+`/usr/lib/systemd/system/olivares.service` 的 systemd 单元，在不存在 `/etc/olivares/olivares.env` 时根据随包的
+示例创建它，依赖 `git` 和 `passt`，且从不启动服务。
+
 安装会 **创建系统用户和组 `olivares`**（shell 为 `/usr/sbin/nologin`，家目录为
 `/var/lib/olivares`），创建属主为该用户、模式为 `0750` 的 `/var/lib/olivares`，并创建
-`/etc/olivares`。systemd 软件包在存在 `systemctl` 时重载 systemd；OpenRC 软件包不会启用或
-启动服务。它 **不会启动任何东西** — 见
-[软件包不会做的事](#8-软件包不会做的事)。
+`/etc/olivares`。systemd 软件包在存在 `systemctl` 时重载 systemd；在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，还会启用并启动服务，因此它立即可以应答，并打印从另一台机器打开的地址、服务器证书颁发机构的 SHA-256，以及生成一次性设置令牌的命令。在 chroot、容器构建或安装程序中、单元被屏蔽时，以及 OpenRC 的 `.apk`（它从不启用或启动服务），都不会启动任何东西。升级会在迁移前快照之后重启原本在运行的服务，原本停止的服务保持停止。另见 [软件包不会做的事](#8-软件包不会做的事).
 
 ### 启动引擎
 
@@ -97,29 +98,43 @@ sudo rc-service olivares start
 sudo rc-update add olivares default
 ```
 
-首次启动令牌在 `/var/log/olivares.log` 中（若 syslogd 在运行，也在 `logread` 中）。
-`OLIVARES_EXTRA_ARGS` 中的额外参数在禁用 globbing 的情况下按空格拆分后追加；不解释嵌套引号，
+在 systemd 软件包上，一次性设置令牌不在任何日志中，也不在 journal 中：请在你的终端以 root 身份用 `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` 生成。在尚无管理员时，同一条命令会生成新的令牌。在 OpenRC 上，首次启动会把令牌写入 `/var/log/olivares.log`（只有 root 和 `olivares` 账户可读，权限 0640）：`sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`。`OLIVARES_EXTRA_ARGS` 中的额外参数在禁用 globbing 的情况下按空格拆分后追加；不解释嵌套引号，
 env 文件也不会作为 shell 执行。
 
-在 **此前发布的 Alpine** 上没有 `systemctl`，该 `.apk` 也没有 OpenRC 单元。
-以服务用户启动引擎；首次启动令牌打印到 stdout：
+### 在主机防火墙中开放端口
+
+服务监听所有网络接口：端口 8443 用于控制台和 API，端口 8444 用于采集器使用的 gRPC 监听器。软件包不会在主机防火墙中开放任何端口。在运行 firewalld 的主机上（AlmaLinux、RHEL 和 Fedora Server 安装的默认配置），在你开放端口之前，其他机器无法访问控制台。`.deb` 和 `.rpm` 提供了名为 `olivares` 的 firewalld 服务（`/usr/lib/firewalld/services/olivares.xml`，8443/tcp 和 8444/tcp）：
 
 ```bash
-sudo -u olivares olivares serve --data-dir=/var/lib/olivares \
-  --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h
+sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
 ```
+
+在运行 ufw 的主机上，`.deb` 提供了名为「Olivares AI」的应用配置文件（`/etc/ufw/applications.d/olivares`，8443,8444/tcp）：
+
+```bash
+sudo ufw allow 'Olivares AI'
+```
+
+全新安装的安装消息会在 firewalld 或 ufw 正在运行且两个端口都不放行时，打印相应的命令。`olivares doctor` 有一项名为 `host-firewall` 的检查（非必需）：主机防火墙让端口保持关闭时发出警告并给出命令；没有 root 无法读取防火墙时报告 `unknown`（运行 `sudo olivares doctor`）；监听器只在回环地址上时报告 `not_applicable`。浏览器只需要 8443。
 
 ## 3. 加固的 systemd 单元
 
-随包 systemd 单元以非特权用户 `olivares` 运行引擎，capability bounding 集为空 — 既没有
-ambient 也没有 bounding capability — 并设置 `NoNewPrivileges=true`，因此它启动的任何进程都
-无法获得权限。此外还带有 `ProtectSystem=full`（`/usr`、`/boot`、`/efi` 和 `/etc` 只读）、
-`PrivateDevices=true`、`ProtectClock=true`、`ProtectKernelTunables=true`、
-`ProtectKernelModules=true`、`ProtectKernelLogs=true`、`ProtectControlGroups=true`、
-`RestrictNamespaces=user net mnt`（会话获得自己的用户和网络命名空间；将文件夹的 Git 钩子和配置保持只读的辅助进程获得自己的挂载命名空间，系统调用过滤器在其中允许 `mount`；其他命名空间类型一律拒绝）、
+随包 systemd 单元以非特权用户 `olivares` 运行引擎，只保留一项 capability，即允许控制台监听 443
+等 1024 以下端口所需的权限（`olivares port set 443`）：
+`CapabilityBoundingSet=CAP_NET_BIND_SERVICE` 与 `AmbientCapabilities=CAP_NET_BIND_SERVICE`。
+引擎仅将其留给自身监听器，并在启动子进程前从传递集合中移除，因此用户 shell、智能体工具或 `git`
+均不持有任何 capability，且 `NoNewPrivileges=true` 保证其启动的任何进程都无法再获得新权限。此外还带有 `ProtectSystem=full`（`/usr`、`/boot`、`/efi` 和 `/etc` 只读）、
+`PrivateDevices=true`、`ProtectClock=true`、`ProtectKernelModules=true`、`ProtectControlGroups=true`、
+`ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`、`RestrictNamespaces=user net mnt pid ipc`（会话获得自己的用户和网络命名空间；将文件夹的 Git 钩子和配置保持只读的辅助进程获得自己的挂载命名空间，系统调用过滤器在其中允许 `mount`；在有两人或更多人的服务器上，每个会话还获得自己的 PID 和 IPC 命名空间，在其中只能看到自己的进程；其他命名空间类型一律拒绝）、
 `RestrictSUIDSGID=true`、`RestrictRealtime=true`、`LockPersonality=true`、
-`SystemCallArchitectures=native`、额外去掉 `@privileged` 和 `@resources` 的
-`@system-service` 系统调用过滤器，以及 `UMask=0027`。
+`SystemCallArchitectures=native`、先去掉 `@privileged` 和 `@resources`、再按名称放行会话辅助进程和个人工具所需调用的
+`@system-service` 系统调用过滤器（`capset`、`mount`、`setpriority`、`chown` 和 `setuid` 系列、`setgroups`、`setrlimit`、`sched_setaffinity`、`ioprio_set`；凡需要 capability 的用法内核仍然拒绝，该单元从不授予 capability），以及 `UMask=0027`。
+
+该单元既不设置 `ProtectKernelTunables=`，也不设置 `ProtectKernelLogs=`。两者都会覆盖 `/proc`
+中的条目，此时内核拒绝为会话挂载它自己的 `/proc`，因此在有两人或更多人的服务器上没有会话
+能够启动。这两行在 `/proc` 之外提供的保护仍然保留：`/sys/fs/bpf`、`/sys/kernel/debug` 和 `/sys/kernel/tracing` 保持只读，单元中没有 `/dev/kmsg`，其
+系统调用过滤器不包含 `syslog`。测量结果见
+[SECURITY.md](https://github.com/olivaresai/olivares/blob/main/SECURITY.md)。
 
 该单元**不**隐藏主目录和临时目录，并允许可执行内存：它设置 `ProtectHome=false`、
 `PrivateTmp=false` 和 `MemoryDenyWriteExecute=false`。引擎能访问普通文件权限允许
@@ -130,14 +145,22 @@ Landlock 策略，允许它写入自己的会话文件夹、工具主目录和�
 JIT 内存，因此 `MemoryDenyWriteExecute=false`。在没有 Landlock 的内核上，引擎拒绝启动会话；
 `olivares doctor` 会给出原因。
 
-26.10.0<!-- release-fixed --> 发布的单元更严格：除数据目录外整个文件系统只读、主目录被隐藏、使用私有 `/tmp`，
-并且不允许可写的可执行内存。26.10.1<!-- release-fixed --> 把它放宽为上面的值。你可以在 drop-in
-（`systemctl edit olivares`）中把其中任何一项加回去。之后位于主目录或 `/tmp` 下的会话文件夹
+可以用 drop-in（`systemctl edit olivares`）让单元更严格：
+
+```ini
+[Service]
+# ProtectSystem=strict：除数据目录外整个文件系统只读
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryDenyWriteExecute=true
+```
+
+之后位于主目录或 `/tmp` 下的会话文件夹
 以及依赖 JIT 的工具将无法工作；文件系统只读时，数据目录之外的每个会话文件夹都需要自己的
 `ReadWritePaths=` 行。
 
-在默认 Alpine 上，这些 systemd 指令不适用于 **此前发布的** `.apk`，因为该载荷的 systemd
-单元并未运行。本源码树构建的 `.apk` 软件包改为在 OpenRC 下运行：使用 `olivares` 账户，把首次
+在 Alpine 上，这些 systemd 指令不适用：`.apk` 在 OpenRC 下运行，使用 `olivares` 账户，把首次
 启动令牌写入 `/var/log/olivares.log`，并且不实现 systemd 沙箱指令。
 
 **监听器默认接受来自网络的连接** — HTTP（REST 加上嵌入式控制台）为 `--listen=:8443`，gRPC 为
@@ -203,10 +226,10 @@ ReadWritePaths=/run/olivares-exec-tmp
 用 **一次性令牌** 创建第一位管理员。
 
 若已在随包 systemd 单元下提供服务，就不要运行 `quickstart` —
-**首次启动设置令牌会打印到日志**：
+**日志从不显示设置令牌**（root 以外的账户也能读取日志）；以 root 身份在终端中生成，它只打印一次：
 
 ```bash
-journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
 若你在前台启动了 `serve`（默认 Alpine），同一横幅会出现在 stdout。
@@ -216,6 +239,21 @@ journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
 
 在工作站上若想不安装服务就先看看，`olivares quickstart` 在前台做同样的事；若需离开默认值，
 使用 `--listen`/`--grpc-listen`/`--data-dir`。
+
+### 服务器上的 CLI
+
+服务自己的账户拥有 `/var/lib/olivares`，无需登录：它的命令以本地操作员身份到达引擎，用
+`--server` 指定服务器自己的地址时也是如此。root 和其他管理员登录一次即可；不带参数的
+`olivares login` 会找到软件包的引擎。服务器有了名称及其证书（来自服务器自己的证书颁发机构
+或公司，在“设置 › 服务器地址”中设置）之后，CLI 仍连接本机上的引擎，并按该名称检查证书。
+有第二因素的账户会被要求输入其身份验证器应用的代码；脚本可通过 `--totp-code-file`（`-`
+读取标准输入）传入该代码，或传入账户的某个恢复码。
+
+```bash
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo olivares login
+olivares login --email it@example.com --password-file ./pw --totp-code-file -
+```
 
 ## 5. 第一个源：pgAudit
 
@@ -263,8 +301,53 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 
 ## 6. 升级
 
+### 从软件包仓库升级（apt 和 dnf）
+
+添加了仓库的主机会随操作系统自身的更新接收每个 Olivares AI 版本。`apt` 会校验包含每个软件包哈希的
+已签名仓库元数据；`dnf` 会校验该元数据以及每个软件包的签名。仓库为 apt 提供 `amd64` 和 `arm64`，
+为 dnf 提供 `x86_64` 和 `aarch64`。在 apt 上，下载的源文件同时指明仓库并内含签名密钥；在 dnf 上，
+先保存签名密钥，再下载引用该密钥的仓库文件。
+
+```bash
+# Debian / Ubuntu（apt 2.4 或以上）
+sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources
+sudo apt-get update && sudo apt-get install olivares
+
+# AlmaLinux / RHEL / Fedora
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+```
+
+**信任根。** 密钥与仓库文件来自同一地址，因此主机在首次使用时信任 `packages.olivares.ai`。下面的
+指纹是唯一不依赖该地址的核验手段；请在安装前比对（`gpg` 按四位一组输出）。
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
+# fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+```
+
+在 dnf 上，第二条命令会打印已保存密钥的指纹，而 `dnf` 在首次安装导入该密钥时也会再次显示指纹：
+请将两者与上方指纹比对，且首次安装不要加 `-y`。dnf 会将导入的密钥保存在 rpm 数据库（对主机上所有
+开启签名检查的仓库生效）和 `/var/cache/dnf` 下，`dnf clean all` 不会删除它们。已安装的仓库文件只
+引用本地密钥文件而不写网络地址，因此后续 `dnf upgrade`（无论是否带 `-y`）和 `dnf-automatic` 都不会向
+仓库请求密钥：由其他密钥签名的元数据会被拒绝。更换新密钥时，请先核对指纹再手动替换该密钥文件。此后，
+`sudo apt-get update && sudo apt-get install --only-upgrade olivares` 和 `sudo dnf upgrade` 可将
+主机更新到最新版本，`dnf-automatic` 可按计划自动执行。请使用上述 apt 命令而不要用 `apt-get upgrade`：
+当新版本新增依赖（如 1.0 起的 git）时，`apt-get upgrade` 会保留旧包不升级。`unattended-upgrades`
+只处理显式允许的来源；可通过 drop-in 添加绑定到该地址的 Olivares AI 规则：
+
+```text
+// /etc/apt/apt.conf.d/52olivares
+Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=packages.olivares.ai"; };
+```
+
 每台主机只用一个更新器。从软件包或仓库安装的主机用其包管理器（`apt`、`dnf`、`apk` 或更新的
-软件包）更新；`olivares upgrade` 拒绝替换由软件包拥有的二进制。
+软件包）更新；如下一节所述，`olivares upgrade` 拒绝替换由软件包拥有的二进制。
+
+### 软件包安装上的 `olivares upgrade`
 
 在任何软件包安装中，`/usr/bin/olivares` 都归包管理器所有（deb、rpm、apk、AUR）。就地替换该文件
 会使软件包数据库描述一个已不再如此的文件，因此 `olivares upgrade` 会拒绝：它在下载任何内容之前
@@ -283,11 +366,11 @@ sudo olivares upgrade --check    # what would change, without changing anything
 对 `--check` 和带 `--target` 的运行特别重要的三个标志：
 
 - **`--endpoint`** — 从你控制的 GitHub 仓库而不是默认位置获取更新。这是镜像或分叉的出路。
-- **`--bundle`** — 离线安装需要 Enterprise。Community 使用 `--bundle --check` 验证包，不读取许可证，也不进行安装。
+- **`--bundle`** — 离线安装需要 Olivares AI Enterprise。Olivares AI Community 使用 `--bundle --check` 验证包，不读取许可证，也不进行安装。
 - **`--install-timer`** — 发出按计划检查更新的 **可选 systemd** 定时器与服务。没有任何东西
   替你安装它；见 [软件包不会做的事](#8-软件包不会做的事)。它是 systemd 生成器。
   在软件包安装上它会拒绝：`/usr/bin/olivares` 归软件包管理器所有，因此 `--install-timer`
-  以退出码 2 结束且不写入任何 unit。请用软件包管理器升级（在 Olivares 设备上：`systemctl start olivares-appliance-update.service`）。
+  以退出码 2 结束且不写入任何 unit。请用软件包管理器升级（在 Olivares AI 设备上：`systemctl start olivares-appliance-update.service`）。
 
 注意：暂存与 exec 探测发生在 **安装目录中、目标旁边 — 而不是 `/tmp`**，因此
 [上文](#可执行的临时目录挂载) 讨论的 `noexec` 挂载不会破坏升级。**安装** 目录上的 `noexec`
@@ -308,30 +391,26 @@ sudo olivares uninstall --purge --data-dir /var/lib/olivares --yes
 Preserve 是软件包移除策略：它保留配置、数据、日志、密钥及其服务身份。在 systemd 主机上，软件包
 钩子运行 `--preserve`。在本源码树构建的 OpenRC `.apk` 软件包上，钩子会在服务活动时停止它，
 移除默认 runlevel 条目（若从未启用也不会失败），用 `--plan` 验证完整清单，并让 apk 删除软件包
-所有的文件。此前发布的 Alpine 软件包只用 `--plan` 验证，因为该载荷没有可停止的 OpenRC
-单元。仅在意图是擦除时，才在移除软件包之前运行 `--purge`。
+所有的文件。仅在意图是擦除时，才在移除软件包之前运行 `--purge`。
 它需要确认，并且只删除已编入索引的路径。
 
 若要迁移整套资产，先创建 `olivares dr backup`，安装目标后再在那里运行
 `olivares dr restore`。当前捆绑使用 `hmac-sha256-kek-v1` 在你的 KEK 下认证清单和每份载荷。
-较新引擎的导出会在写入前被拒绝；单独认证的 pre-v26.9 捆绑需要显式
+较新引擎的导出会在写入前被拒绝；单独认证、但没有密钥清单签名的捆绑需要显式
 `--allow-legacy-unsigned`。[备份与恢复指南](/zh/how-to/backup-and-restore/) 涵盖 KEK 保管与
 导入后的连续性证明。
 
 ## 8. 软件包不会做的事
 
-说清楚，因为安全产品在这里含糊其辞就不配安装：
+说清楚，因为软件在这里含糊其辞就不配安装：
 
 - **它不添加仓库。** 不会写入 `/etc/apt/sources.list.d`、`/etc/yum.repos.d` 或
   `/etc/apk/repositories`。你安装的是一个文件；只有该文件被安装。升级由你触发 — 用新软件包；
   `olivares upgrade` 拒绝替换由软件包拥有的二进制。
-- **它不启动或启用服务。** systemd 软件包在存在 `systemctl` 时重载 systemd，并打印
-  `systemctl enable --now`。OpenRC 软件包打印 `rc-service olivares start`，且不执行
-  `rc-update add`。是否启动仍由你决定。升级一个正在运行的 OpenRC 服务会停止它、替换文件并再次
-  启动；未运行的服务保持未运行。
+- **只有在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，它才会启动服务。** 此时它会启用并启动服务。在 systemd 未运行的地方（chroot、容器构建、安装程序）、单元被屏蔽时，以及其他所有软件包上，它不会启动任何东西，并打印 `systemctl enable --now olivares`（OpenRC 上打印 `rc-service olivares start`，且不执行 `rc-update add`；Arch Linux 软件包从不启用或启动服务）。升级会重启原本在运行的服务；未运行的服务保持未运行。
 - **验证许可证从不打电话。下载你付过款的内容会。** 开放构建中的许可证验证是离线 Ed25519，没有
-  远程终止开关，也没有许可证密钥限制或降级该构建 — AGPL 构建就是整个平台。
-  **默认没有强制遥测，也没有控制平面出站：越过边界的是你配置为越过的内容** — 对你的模型 API
+  远程终止开关，也没有许可证密钥限制或降级该构建。AGPL 构建就是 Olivares AI Community。
+  **默认没有强制遥测，也没有向 Olivares AI 的出站调用：越过边界的是你配置为越过的内容** — 对你的模型 API
   的调用、你接线的 SIEM/webhook 输出、若你配置了外部嵌入提供商，以及连接器轮询的任何源
   （其 `addr`、`base_url` 或 `endpoint`），按你设置的间隔。
 - **但 `olivares upgrade` 在你运行它时会故意发起网络调用** — 这正是更新检查的意义，`--check`

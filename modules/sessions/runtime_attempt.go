@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -29,21 +30,44 @@ type RuntimeOutputEvent struct {
 	NextSeq int64  `json:"next_seq,omitempty"`
 }
 
-// InterruptRuntimeAttempt cancels a turn on the named current attempt. The owner
-// must authorize the human caller and the target before entering this port; an
-// actor string and a launch identity are not authorization. The run lock covers
-// both the identity check and native interruption, including its fenced audit.
+// InterruptRuntimeAttemptFor cancels a turn on the named current attempt for the
+// person principal. The owner must authorize the caller and the target before
+// entering this port; a launch identity is not authorization. The session's owner rule
+// is asked of the person, as on the run routes (refuseUnreachedRunFor): the launcher, or
+// an administrator under Business oversight; anyone else is refused as for a run the
+// port cannot read. A run on another person's own login is refused
+// (refuseAnotherPersonsRun), an administrator too. The run lock covers the identity check
+// and native interruption, including its fenced audit.
+func (m *Module) InterruptRuntimeAttemptFor(ctx context.Context, target RuntimeInputTarget,
+	principal auth.Principal, reason string,
+) (RuntimeInputResult, error) {
+	if principal.UserID.IsZero() {
+		return RuntimeInputResult{Outcome: RuntimeInputRefused}, ErrRuntimeInputAuthority
+	}
+	return m.interruptRuntimeAttempt(ctx, target, principal, principal.Actor(), principal.ActorKind(), reason)
+}
+
+// InterruptRuntimeAttempt is InterruptRuntimeAttemptFor for a caller that names
+// only an actor string, which is not a person. A session is interrupted by a person
+// (the owner rule), so it is refused, deny closed: a caller passes the person to
+// InterruptRuntimeAttemptFor.
 func (m *Module) InterruptRuntimeAttempt(ctx context.Context, target RuntimeInputTarget,
 	actor, actorKind, reason string,
 ) (RuntimeInputResult, error) {
+	return m.interruptRuntimeAttempt(ctx, target, auth.Principal{}, actor, actorKind, reason)
+}
+
+func (m *Module) interruptRuntimeAttempt(ctx context.Context, target RuntimeInputTarget,
+	principal auth.Principal, actor, actorKind, reason string,
+) (RuntimeInputResult, error) {
 	result := RuntimeInputResult{Outcome: RuntimeInputRefused}
-	if ctx == nil || !validAttemptReason(reason) || actor == "" || actorKind != model.ActorUser {
+	if ctx == nil || !validAttemptReason(reason) || actor == "" || actorKind != model.ActorUser || principal.UserID.IsZero() {
 		return result, ErrRuntimeInputAuthority
 	}
 	if err := validateRuntimeInputTarget(target); err != nil {
 		return result, err
 	}
-	release, err := m.rt.lockRunContext(ctx, liveKey(target.Tenant, target.RunRef))
+	release, err := m.lockRunControl(ctx, target.Tenant, target.RunRef)
 	if err != nil {
 		return result, err
 	}
@@ -56,6 +80,12 @@ func (m *Module) InterruptRuntimeAttempt(ctx context.Context, target RuntimeInpu
 	}
 	rec, err := m.loadRun(ctx, target.Tenant, target.RunRef)
 	if err != nil {
+		return result, err
+	}
+	if err = m.refuseUnreachedRunFor(ctx, target.Tenant, rec, principal); err != nil {
+		return result, errors.Join(ErrRuntimeInputTarget, err)
+	}
+	if err = m.refuseAnotherPersonsRun(ctx, target.Tenant, rec, principal); err != nil {
 		return result, err
 	}
 	if _, err = m.currentOutputAttempt(ctx, RuntimeLaunchIdentity{Tenant: target.Tenant, WorkspaceID: target.WorkspaceID, RunRef: target.RunRef, RuntimeLaunchID: target.ExpectedLaunch, SessionSID: target.ExpectedSID}); err != nil {
@@ -103,11 +133,30 @@ func (m *Module) currentOutputAttempt(ctx context.Context, target RuntimeLaunchI
 	return live, nil
 }
 
-// AttachRuntimeOutput follows one exact attempt. Callers authorize the read and
-// retain their own cancellation/revocation guard. Replacement attempts are never
-// followed. The callback receives value copies and may stop the stream with an error.
+// AttachRuntimeOutputFor follows one exact attempt for principal, the person the caller
+// authorized the read for. It asks the session's owner rule of that person, as the run
+// routes' reads do (refuseUnreachedRunFor): the launcher, or an administrator under
+// Business oversight, follows it; another person's session is ErrRuntimeInputTarget, and a
+// principal with no account is refused. Callers authorize the read and retain their own
+// cancellation/revocation guard. Replacement attempts are never followed. The callback
+// receives value copies and may stop the stream with an error.
+func (m *Module) AttachRuntimeOutputFor(ctx context.Context, target RuntimeLaunchIdentity, principal auth.Principal, reason string, from int64, emit func(RuntimeOutputEvent) error) error {
+	if principal.UserID.IsZero() {
+		return ErrRuntimeInputAuthority
+	}
+	return m.attachRuntimeOutput(ctx, target, principal, principal.Actor(), principal.ActorKind(), reason, from, emit)
+}
+
+// AttachRuntimeOutput is AttachRuntimeOutputFor for a caller that names only an actor
+// string, which is not a person. A session's output is followed by its launcher or an
+// overseeing administrator (the owner rule), so it is refused, deny closed: a caller passes
+// the person to AttachRuntimeOutputFor.
 func (m *Module) AttachRuntimeOutput(ctx context.Context, target RuntimeLaunchIdentity, actor, actorKind, reason string, from int64, emit func(RuntimeOutputEvent) error) error {
-	if ctx == nil || emit == nil || from < 0 || actor == "" || actorKind != model.ActorUser || !validAttemptReason(reason) {
+	return m.attachRuntimeOutput(ctx, target, auth.Principal{}, actor, actorKind, reason, from, emit)
+}
+
+func (m *Module) attachRuntimeOutput(ctx context.Context, target RuntimeLaunchIdentity, principal auth.Principal, actor, actorKind, reason string, from int64, emit func(RuntimeOutputEvent) error) error {
+	if ctx == nil || emit == nil || from < 0 || actor == "" || actorKind != model.ActorUser || !validAttemptReason(reason) || principal.UserID.IsZero() {
 		return ErrRuntimeInputAuthority
 	}
 	release, err := m.rt.lockRunContext(ctx, liveKey(target.Tenant, target.RunRef))
@@ -117,6 +166,15 @@ func (m *Module) AttachRuntimeOutput(ctx context.Context, target RuntimeLaunchId
 	live, err := m.currentOutputAttempt(ctx, target)
 	if err == nil && live.transport == TransportRemoteControl {
 		err = ErrRuntimeOutputUnavailable
+	}
+	if err == nil {
+		// The session's owner rule, asked of the person under the run lock.
+		var rec model.Record
+		if rec, err = m.loadRun(ctx, target.Tenant, target.RunRef); err == nil {
+			if err = m.refuseUnreachedRunFor(ctx, target.Tenant, rec, principal); err != nil {
+				err = errors.Join(ErrRuntimeInputTarget, err)
+			}
+		}
 	}
 	if err == nil {
 		// A person follows this run until the stream ends. The pin is taken while

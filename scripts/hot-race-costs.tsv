@@ -1,5 +1,5 @@
 # hot-race-costs.tsv — DECLARED SCHEDULING INPUTS for the partition in scripts/race-hot-tests.sh.
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Format: <entry point><TAB><milliseconds>. Comments start with '#'. Blank lines ignored.

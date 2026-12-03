@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 set -euo pipefail
 
-# Aislamiento de git: este guion empareja `mktemp -d` con `git`, y sin sanear el
-# entorno un GIT_DIR envenenado lo apunta al repo real. Fallar cerrado: no poder
-# sanear es «no he podido aislar», nunca «no hacia falta aislar».
+# Git isolation: this script pairs `mktemp -d` with `git`, and without sanitizing the
+# environment a poisoned GIT_DIR points it at the real repo. Fail closed: not being able to
+# sanitize is «could not isolate», never «isolation was not needed».
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -35,7 +35,9 @@ stage() {
            "$TMP/tree/scripts"
   cp "$CHECK" "$TMP/tree/scripts/check-0022-published-schema.sh"
   chmod +x "$TMP/tree/scripts/check-0022-published-schema.sh"
+  # language-data-begin: name of a private design record, which is kept in Spanish
   cp "$ROOT/design/ADJUDICACION-0022-SALIDA-1-2026-08-18.md" "$TMP/tree/design/"
+  # language-data-end
   cp "$ROOT/commercial/license-worker/src/store/db.ts" "$TMP/tree/commercial/license-worker/src/store/"
   cp -a "$ROOT/commercial/license-worker/migrations/." "$TMP/tree/commercial/license-worker/migrations/"
 }
@@ -52,7 +54,9 @@ else
 fi
 
 stage
+# language-data-begin: name of a private design record, which is kept in Spanish
 rm -f "$TMP/tree/design/ADJUDICACION-0022-SALIDA-1-2026-08-18.md"
+# language-data-end
 if run; then
   bad "missing verdict stayed CLEAN"
 else
@@ -60,12 +64,14 @@ else
 fi
 
 stage
+# language-data-begin: name of a private design record, which is kept in Spanish
 python3 - "$TMP/tree/design/ADJUDICACION-0022-SALIDA-1-2026-08-18.md" <<'PY'
 import sys
 p=sys.argv[1]
 t=open(p,encoding="utf-8").read().replace("0022-exit: 1", "0022-exit: 2")
 open(p,"w",encoding="utf-8").write(t)
 PY
+# language-data-end
 if run; then
   bad "Exit 2 marker stayed CLEAN"
 else

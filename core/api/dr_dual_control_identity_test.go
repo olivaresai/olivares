@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -119,15 +119,28 @@ func TestDRRestoreDualControlIsPerAccountNotPerCredential(t *testing.T) {
 		t.Fatalf("no request_id: %s", r.raw)
 	}
 
-	// Step 2 — the SAME account APPROVES with its own token. A gate that separates
-	// accounts must refuse this; a gate that compares credential strings waves it
-	// through.
+	// Step 2 — the SAME account APPROVES with its own token. Approving starts the
+	// restore, so it asks for the administrative step-up, which a token never meets
+	//.
 	r = h.do("POST", "/v1/console/dr/restore/upload-1/approve", selfToken,
 		map[string]any{"request_id": requestID, "passphrase": "correct horse battery staple"}, nil)
+	if r.code != http.StatusForbidden || !strings.Contains(r.raw, "step_up_required") {
+		t.Fatalf("approve with own token = %d %s, want 403 step_up_required", r.code, r.raw)
+	}
+	// Step 3 — the SAME account APPROVES as a person, from a second signed-in
+	// session: another credential, which meets the step-up. A gate that separates
+	// accounts must refuse this; a gate that compares credentials waves it through.
+	again := h.login("root@x.io", "supersecret1")
+	pAgain, err := h.authr.Authenticate(ctx, again)
+	if err != nil || pAgain.UserID != pSess.UserID || pAgain.CredID == pSess.CredID {
+		t.Fatalf("premise broken: the second session is not another credential of the same account: %v", err)
+	}
+	r = h.do("POST", "/v1/console/dr/restore/upload-1/approve", again,
+		map[string]any{"request_id": requestID, "passphrase": "correct horse battery staple"}, nil)
 	if r.code != http.StatusForbidden {
-		t.Fatalf("BYPASS: one account satisfied the two-party restore gate — approve with own token = %d %s, want 403.\n"+
-			"initiator actor %q and approver actor %q are the SAME account (user %s)",
-			r.code, r.raw, pSess.Actor(), pTok.Actor(), pSess.UserID)
+		t.Fatalf("BYPASS: one account satisfied the two-party restore gate — approve from its own second session = %d %s, want 403.\n"+
+			"initiator credential %s and approver credential %s are the SAME account (user %s)",
+			r.code, r.raw, pSess.CredID, pAgain.CredID, pSess.UserID)
 	}
 	if !strings.Contains(r.raw, "different") && !strings.Contains(r.raw, "DIFFERENT") {
 		t.Fatalf("refusal should name the separation rule, got %s", r.raw)

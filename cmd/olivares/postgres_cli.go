@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,10 +8,42 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
+
+// startPgClient starts a program so that its exec enters a named SELinux domain under the Olivares Server policy, and
+// plainly anywhere else: from an operator's shell, on a host without SELinux, under another policy
+// (coreconfine.StartInDomain). A variable so a test sees the domain each PostgreSQL client program is started in.
+var startPgClient = coreconfine.StartInDomain
+
+// runPgClient runs cmd, a PostgreSQL client program the engine starts (pg_dump, pg_restore), to its end in the domain
+// of those programs (coreconfine.PgBackupDomain). That domain alone of the engine's programs reaches the engine's
+// database and the dump in backups/: the engine's command domain, where its MCP stdio servers run, reaches neither.
+func runPgClient(cmd *exec.Cmd) error {
+	if err := startPgClient(cmd, coreconfine.PgBackupDomain); err != nil {
+		return err
+	}
+	return cmd.Wait()
+}
+
+// postgresClientEnv is the environment of a PostgreSQL client program the engine runs (pg_dump, pg_restore): its
+// own, the service file that carries the DSN, and GSSAPI encryption not asked for, as the engine's own connection
+// does not ask for it. libpq's default asks for it whenever it can, which reads the Kerberos configuration and the
+// credential cache (the KCM socket of SSSD) on every connection; under SELinux the domain those programs run in
+// (runPgClient) reaches neither. An operator who sets PGGSSENCMODE, or a DSN that names gssencmode, still decides.
+func postgresClientEnv(serviceFile string) []string {
+	env := append(os.Environ(), "PGSERVICEFILE="+serviceFile)
+	if _, set := os.LookupEnv("PGGSSENCMODE"); !set {
+		env = append(env, "PGGSSENCMODE=disable")
+	}
+	return env
+}
 
 // PostgreSQL service files use literal values, not conninfo quoting or URIs.
 // The temporary directory and file keep credentials private until the child exits.
@@ -20,7 +52,9 @@ func postgresServiceFile(dsn string) (string, func(), error) {
 	if err != nil {
 		return "", nil, err
 	}
-	dir, err := os.MkdirTemp("", "olivares-pg-service-")
+	// A confined child's temporary directory (0700): under SELinux the PostgreSQL client programs run in a domain of
+	// their own (runPgClient), which reads there and not in the engine's own scratch.
+	dir, err := confine.ChildTempDir()
 	if err != nil {
 		return "", nil, err
 	}

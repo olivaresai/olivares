@@ -10,7 +10,6 @@ web/src/features/evals/evals-view.tsx	6
 web/src/features/health/dependency-map.tsx	1
 web/src/features/health/reliability-timeline.tsx	1
 web/src/features/inference-proxy/inference-proxy-view.tsx	1
-web/src/features/killswitch/guardian.tsx	2
 web/src/features/killswitch/killswitch-view.tsx	1
 web/src/features/knowledge/data-product-detail.tsx	2
 web/src/features/knowledge/data-product-list.tsx	1
@@ -28,4 +27,4 @@ web/src/features/models/models-view.tsx	5
 web/src/features/sandbox/sandbox-view.tsx	3
 web/src/features/security/security-view.tsx	2
 web/src/features/work/work-view.tsx	1
-web/src/features/workspace-dashboard/workspace-dashboard-view.tsx	2
+web/src/features/workspace-dashboard/workspace-dashboard-view.tsx	1

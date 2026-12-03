@@ -1,6 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { http } from '@/lib/api'
+import { withTestLicense } from '@/test/intel'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   cleanup,
@@ -13,25 +15,12 @@ import userEvent from '@testing-library/user-event'
 import type { ReactElement, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import './i18n'
-import { ApiError } from '@/lib/api/errors'
-import { useStepUpStore } from '@/stores/step-up'
 
-const { api, templates, authState, toastError } = vi.hoisted(() => ({
-  toastError: vi.fn(),
-  templates: { list: vi.fn() },
+const { api, authState } = vi.hoisted(() => ({
   api: {
     listWorkspaces: vi.fn(),
     createWorkspace: vi.fn(),
-    createBinding: vi.fn(),
     updateWorkspace: vi.fn(),
-    listAgentGroups: vi.fn(),
-    createAgentGroup: vi.fn(),
-    updateAgentGroup: vi.fn(),
-    deleteAgentGroup: vi.fn(),
-    listAgentGroupMembers: vi.fn(),
-    addAgentGroupMember: vi.fn(),
-    removeAgentGroupMember: vi.fn(),
-    listAgents: vi.fn(),
   },
   authState: {
     activeTenant: 't1' as string | null,
@@ -55,14 +44,6 @@ vi.mock('@/features/extensions', async (importOriginal) => {
     },
   }
 })
-vi.mock('@/components/ui/toaster', () => ({
-  toast: {
-    success: vi.fn(),
-    error: toastError,
-    warning: vi.fn(),
-    info: vi.fn(),
-  },
-}))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 vi.mock('@/lib/hooks/use-workspace-filter', () => ({
   useWorkspaceFilter: () => ({ workspaceId: undefined, queryKey: '__all__' }),
@@ -70,21 +51,20 @@ vi.mock('@/lib/hooks/use-workspace-filter', () => ({
 vi.mock('@/features/identity/assurance', () => ({
   AAL: { PASSWORD: 1, MFA: 2, HARDWARE: 3 },
   RequireAssurance: ({ children }: { children: ReactNode }) => <>{children}</>,
+  RequireAssuranceDialog: ({ children }: { children: ReactNode }) => (
+    <>{children}</>
+  ),
 }))
-vi.mock('@/features/workspace-templates/api', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@/features/workspace-templates/api')>()
-  return { ...actual, templatesApi: templates }
-})
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
   return { ...actual, consoleApi: api }
 })
+// The console the Community export builds: no folder fills the edition seam.
+vi.mock('@/features/edition-slots', () => ({ EDITION_SLOTS: {} }))
 
 import type { PanelExtension } from '@/features/panels'
 import { ScopesTab } from './scopes-tab'
 
-const emptyList = { items: [], has_more: false }
 const workspace = {
   id: 'ws1',
   tenant_id: 't1',
@@ -96,97 +76,45 @@ const workspace = {
   updated_at: '',
   version: 1,
 }
-const group = {
-  id: 'g1',
-  tenant_id: 't1',
-  workspace_id: 'ws1',
-  name: 'Build agents',
-  slug: 'build-agents',
-  description: 'old description',
-  status: 'active',
-  created_at: '',
-  updated_at: '',
-  version: 1,
-}
-const agent = {
-  id: 'a1',
-  tenant_id: 't1',
-  workspace_id: 'ws1',
-  name: 'Build bot',
-  kind: 'claude-code',
-  status: 'active',
-  created_at: '',
-  updated_at: '',
-  version: 1,
-}
-
 function wrap(ui: ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
+  return render(
+    <QueryClientProvider client={withTestLicense(qc, 'business')}>
+      {ui}
+    </QueryClientProvider>,
+  )
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // An edition note is told once per person, then only tagged: each case starts unseen.
+  window.localStorage.clear()
   authState.activeRole = 'owner'
   authState.isSuperadmin = true
   authState.can = (_p: string) => true
   api.listWorkspaces.mockResolvedValue({ items: [workspace], has_more: false })
-  api.listAgentGroups.mockResolvedValue(emptyList)
-  api.listAgentGroupMembers.mockResolvedValue(emptyList)
-  api.listAgents.mockResolvedValue(emptyList)
-  templates.list.mockResolvedValue({
-    items: [{ id: 'tpl-1', name: 'Read only', archived_at: null }],
-    has_more: false,
-  })
 })
 
-describe('ScopesTab agent-groups', () => {
-  it('shows a forbidden state and does not read groups without agent read access', async () => {
-    authState.can = (permission: string) => permission !== 'agent:read'
-    wrap(<ScopesTab />)
-
-    expect(
-      await screen.findByText(/need agent read access/i),
-    ).toBeInTheDocument()
-    expect(api.listAgentGroups).not.toHaveBeenCalled()
-  })
-
-  it('renders a group load error with retry', async () => {
-    api.listAgentGroups.mockRejectedValue(new Error('boom'))
-    wrap(<ScopesTab />)
-
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
-  })
-
-  it('creates a workspace-scoped agent group', async () => {
-    api.createAgentGroup.mockResolvedValue(group)
-    const user = userEvent.setup()
-    wrap(<ScopesTab />)
-
-    await user.click(
-      await screen.findByRole('button', { name: /new agent-group/i }),
-    )
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/^name/i), 'Build agents')
-    await user.type(within(dialog).getByLabelText(/^slug/i), 'build-agents')
-    await user.click(
-      within(dialog).getByRole('combobox', { name: /workspace/i }),
-    )
-    await user.click(screen.getByRole('option', { name: /engineering/i }))
-    await user.click(
-      within(dialog).getByRole('button', { name: /new agent-group/i }),
-    )
-
-    await waitFor(() =>
-      expect(api.createAgentGroup).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: 'Build agents',
-          slug: 'build-agents',
-          workspace_id: 'ws1',
-          status: 'active',
-        }),
-      ),
-    )
+describe('Community Scopes', () => {
+  it('shows workspaces without offering or reading stored groups', async () => {
+    const get = vi.spyOn(http, 'get')
+    try {
+      wrap(<ScopesTab />)
+      await screen.findByRole('cell', { name: /Engineering/ })
+      expect(
+        screen.queryByRole('heading', { name: /agent.groups/i }),
+      ).toBeNull()
+      expect(
+        screen.queryByRole('button', { name: /new agent.group/i }),
+      ).toBeNull()
+      expect(
+        get.mock.calls
+          .map(([path]) => path)
+          .filter((path) => path.includes('/agent-groups')),
+      ).toEqual([])
+    } finally {
+      get.mockRestore()
+    }
   })
 
   it('creates a workspace with the slug derived from its name', async () => {
@@ -207,19 +135,16 @@ describe('ScopesTab agent-groups', () => {
     expect(submit).toBeEnabled()
     await user.click(submit)
     await waitFor(() =>
-      expect(api.createWorkspace).toHaveBeenCalledWith({
-        name: 'Platform Team',
-        slug: 'platform-team',
-      }),
+      expect(api.createWorkspace).toHaveBeenCalledWith(
+        { name: 'Platform Team', slug: 'platform-team' },
+        { tenant: 't1' },
+      ),
     )
   })
 
-  it('starts a workspace from a template and can make it mandatory', async () => {
-    api.createWorkspace.mockResolvedValue({
-      ...workspace,
-      slug: 'platform-team',
-    })
-    api.createBinding.mockResolvedValue({ kind: 'binding', status: 201 })
+  it('suggests a folded slug for a name with accents', async () => {
+    const accented = 'Ingeniería' // language-data: a department name with an accent
+    api.createWorkspace.mockResolvedValue(workspace)
     const user = userEvent.setup()
     wrap(<ScopesTab />)
 
@@ -227,142 +152,17 @@ describe('ScopesTab agent-groups', () => {
       await screen.findByRole('button', { name: /new workspace/i }),
     )
     const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/^name/i), 'Platform Team')
-    await user.click(
-      within(dialog).getByRole('combobox', { name: /start from a template/i }),
-    )
-    await user.click(await screen.findByRole('option', { name: 'Read only' }))
-    await user.click(within(dialog).getByRole('switch', { name: /mandatory/i }))
-    await user.click(
-      within(dialog).getByRole('button', { name: /new workspace/i }),
-    )
+    await user.type(within(dialog).getByLabelText(/^name/i), accented)
 
-    // The department exists first, then the template is assigned to it as its mandatory one.
-    await waitFor(() =>
-      expect(api.createBinding).toHaveBeenCalledWith({
-        source_type: 'template',
-        source_ref: 'tpl-1',
-        scope_tree: 'workspace',
-        scope_ref: 'platform-team',
-        effect: 'require',
-        enabled: true,
-      }),
-    )
-    expect(api.createWorkspace).toHaveBeenCalledWith({
-      name: 'Platform Team',
-      slug: 'platform-team',
-    })
-  })
-
-  it('asks for a step-up when assigning the template needs one and keeps the workspace it made', async () => {
-    api.createWorkspace.mockResolvedValue({
-      ...workspace,
-      slug: 'platform-team',
-    })
-    api.createBinding
-      .mockRejectedValueOnce(
-        new ApiError(403, 'step_up_required', 'assurance level too low'),
-      )
-      .mockResolvedValue({ kind: 'binding', status: 201 })
-    const user = userEvent.setup()
-    wrap(<ScopesTab />)
-
-    await user.click(
-      await screen.findByRole('button', { name: /new workspace/i }),
-    )
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/^name/i), 'Platform Team')
-    await user.click(
-      within(dialog).getByRole('combobox', { name: /start from a template/i }),
-    )
-    await user.click(await screen.findByRole('option', { name: 'Read only' }))
-    await user.click(
-      within(dialog).getByRole('button', { name: /new workspace/i }),
-    )
-
-    await waitFor(() =>
-      expect(useStepUpStore.getState().request).not.toBeNull(),
-    )
-    useStepUpStore.getState().request?.retry?.()
-
-    await waitFor(() => expect(api.createBinding).toHaveBeenCalledTimes(2))
-    expect(api.createWorkspace).toHaveBeenCalledTimes(1)
-  })
-
-  it('does not make a second workspace when the slug is edited after a step-up', async () => {
-    api.createWorkspace.mockResolvedValue({
-      ...workspace,
-      slug: 'platform-team',
-    })
-    api.createBinding
-      .mockRejectedValueOnce(
-        new ApiError(403, 'step_up_required', 'assurance level too low'),
-      )
-      .mockResolvedValue({ kind: 'binding', status: 201 })
-    const user = userEvent.setup()
-    wrap(<ScopesTab />)
-
-    await user.click(
-      await screen.findByRole('button', { name: /new workspace/i }),
-    )
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/^name/i), 'Platform Team')
-    await user.click(
-      within(dialog).getByRole('combobox', { name: /start from a template/i }),
-    )
-    await user.click(await screen.findByRole('option', { name: 'Read only' }))
+    expect(within(dialog).getByLabelText(/^slug/i)).toHaveValue('ingenieria')
     await user.click(
       within(dialog).getByRole('button', { name: /new workspace/i }),
     )
     await waitFor(() =>
-      expect(useStepUpStore.getState().request).not.toBeNull(),
-    )
-
-    // The department exists; a new slug typed now must not make another one.
-    await user.clear(within(dialog).getByLabelText(/^slug/i))
-    await user.type(within(dialog).getByLabelText(/^slug/i), 'platform-eu')
-    await user.click(
-      within(dialog).getByRole('button', { name: /new workspace/i }),
-    )
-
-    await waitFor(() => expect(api.createBinding).toHaveBeenCalledTimes(2))
-    expect(api.createWorkspace).toHaveBeenCalledTimes(1)
-    expect(api.createBinding).toHaveBeenLastCalledWith(
-      expect.objectContaining({ scope_ref: 'platform-team' }),
-    )
-  })
-
-  it('says the department has no template when the dialog is cancelled after a refused step-up', async () => {
-    api.createWorkspace.mockResolvedValue({
-      ...workspace,
-      slug: 'platform-team',
-    })
-    api.createBinding.mockRejectedValue(
-      new ApiError(403, 'step_up_required', 'assurance level too low'),
-    )
-    const user = userEvent.setup()
-    wrap(<ScopesTab />)
-
-    await user.click(
-      await screen.findByRole('button', { name: /new workspace/i }),
-    )
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/^name/i), 'Platform Team')
-    await user.click(
-      within(dialog).getByRole('combobox', { name: /start from a template/i }),
-    )
-    await user.click(await screen.findByRole('option', { name: 'Read only' }))
-    await user.click(
-      within(dialog).getByRole('button', { name: /new workspace/i }),
-    )
-    await waitFor(() =>
-      expect(useStepUpStore.getState().request).not.toBeNull(),
-    )
-
-    await user.click(within(dialog).getByRole('button', { name: /cancel/i }))
-
-    expect(toastError).toHaveBeenCalledWith(
-      expect.stringContaining('its template was not assigned'),
+      expect(api.createWorkspace).toHaveBeenCalledWith(
+        { name: accented, slug: 'ingenieria' },
+        { tenant: 't1' },
+      ),
     )
   })
 
@@ -388,10 +188,10 @@ describe('ScopesTab agent-groups', () => {
 
     await user.click(submit)
     await waitFor(() =>
-      expect(api.createWorkspace).toHaveBeenCalledWith({
-        name: 'Platform Team EU',
-        slug: 'platform',
-      }),
+      expect(api.createWorkspace).toHaveBeenCalledWith(
+        { name: 'Platform Team EU', slug: 'platform' },
+        { tenant: 't1' },
+      ),
     )
   })
 
@@ -412,79 +212,11 @@ describe('ScopesTab agent-groups', () => {
     await user.click(within(dialog).getByRole('button', { name: /save name/i }))
 
     await waitFor(() =>
-      expect(api.updateWorkspace).toHaveBeenCalledWith('ws1', {
-        name: 'Platform',
-      }),
-    )
-  })
-
-  it('edits an agent group with PATCH', async () => {
-    api.listAgentGroups.mockResolvedValue({ items: [group], has_more: false })
-    api.updateAgentGroup.mockResolvedValue({ ...group, name: 'Deploy agents' })
-    const user = userEvent.setup()
-    wrap(<ScopesTab />)
-
-    const row = (
-      await screen.findByRole('cell', { name: 'Build agents' })
-    ).closest('tr')!
-    await user.click(within(row).getByRole('button', { name: /^edit$/i }))
-    const dialog = await screen.findByRole('dialog')
-    await user.clear(within(dialog).getByLabelText(/^name/i))
-    await user.type(within(dialog).getByLabelText(/^name/i), 'Deploy agents')
-    await user.click(
-      within(dialog).getByRole('button', { name: /save agent-group/i }),
-    )
-
-    // The edit carries the group's workspace scope (now editable, not immutable):
-    // unchanged here, it sends the current 'ws1' so the backend keeps the scope.
-    await waitFor(() =>
-      expect(api.updateAgentGroup).toHaveBeenCalledWith('g1', {
-        name: 'Deploy agents',
-        description: 'old description',
-        status: 'active',
-        workspace_id: 'ws1',
-      }),
-    )
-  })
-
-  it('adds and removes group members by agent id', async () => {
-    api.listAgentGroups.mockResolvedValue({ items: [group], has_more: false })
-    api.listAgentGroupMembers.mockResolvedValue({
-      items: [{ id: 'm1', group_id: 'g1', agent_id: 'a1' }],
-      has_more: false,
-    })
-    api.listAgents.mockResolvedValue({ items: [agent], has_more: false })
-    api.addAgentGroupMember.mockResolvedValue({
-      id: 'm2',
-      group_id: 'g1',
-      agent_id: 'a2',
-    })
-    api.removeAgentGroupMember.mockResolvedValue(undefined)
-    const user = userEvent.setup()
-    wrap(<ScopesTab />)
-
-    const row = (
-      await screen.findByRole('cell', { name: 'Build agents' })
-    ).closest('tr')!
-    await user.click(within(row).getByRole('button', { name: /members/i }))
-    const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByText('Build bot')).toBeInTheDocument()
-
-    await user.type(within(dialog).getByLabelText(/agent id/i), 'a2')
-    await user.click(
-      within(dialog).getByRole('button', { name: /add member/i }),
-    )
-    await waitFor(() =>
-      expect(api.addAgentGroupMember).toHaveBeenCalledWith('g1', 'a2'),
-    )
-
-    await user.click(within(dialog).getByRole('button', { name: /^remove$/i }))
-    const confirm = await screen.findByRole('dialog', {
-      name: /remove group member/i,
-    })
-    await user.click(within(confirm).getByRole('button', { name: /^remove$/i }))
-    await waitFor(() =>
-      expect(api.removeAgentGroupMember).toHaveBeenCalledWith('g1', 'a1'),
+      expect(api.updateWorkspace).toHaveBeenCalledWith(
+        'ws1',
+        { name: 'Platform' },
+        { tenant: 't1' },
+      ),
     )
   })
 })
@@ -540,12 +272,12 @@ describe('ScopesTab organization tree', () => {
 })
 
 /**
- * ⛔ EL SEXTO AVISO, con su testigo. El contraste (F-02) midio que el trinquete acepta un
- *    aviso cualquiera POR FEATURE, asi que ninguno de los seis estaba realmente cubierto: quitar
- *    uno no ponia nada rojo. Reproducido y ahora cerrado lista por lista.
+ * ⛔ THE SIXTH NOTICE, with its witness. The cross-check (F-02) measured that the ratchet accepts a
+ *    notice, any one, PER FEATURE, so none of the six was really covered: removing
+ *    one turned nothing red. Reproduced and now closed list by list.
  */
 describe('ScopesTab — la lista de workspaces declara su recorte', () => {
-  it('con has_more sale UN aviso, y sin el ninguno', async () => {
+  it('with has_more ONE notice shows, and without it none', async () => {
     api.listWorkspaces.mockResolvedValue({ items: [workspace], has_more: true })
     wrap(<ScopesTab />)
     await screen.findByRole('cell', { name: /^Engineering/ })

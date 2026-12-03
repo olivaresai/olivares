@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -212,9 +212,124 @@ func TestModuleSelectionRestartsOnlyWhenTheRunningModulesChange(t *testing.T) {
 	}
 }
 
-// The restart that applies a selection stops every running session, so the
-// selection says how many run now, before Apply and in the reply.
-func TestModuleSelectionSaysHowManySessionsTheRestartStops(t *testing.T) {
+// Enabling a module applies live: the engine is not restarted, so no running
+// session stops. When the engine cannot follow live and sessions run, nothing
+// restarts either: the selection stays saved and the reply says it did not apply.
+func TestModuleSelectionAppliesLiveAndNeverStopsRunningSessions(t *testing.T) {
+	_, p := bootForSettings(t)
+	ctx := context.Background()
+	restarts, applied := 0, 0
+	live := newLiveModuleProfile(mustProfile(t, standardModuleSelection()))
+	svc := moduleSelectionService{settings: p, running: live.Load(), live: live, log: slog.Default(),
+		restart:  func(string) error { restarts++; return nil },
+		sessions: func() int { return 2 },
+		apply: func(context.Context) error {
+			applied++
+			want, _ := resolveModuleProfile([]string{"eventing", "finops"})
+			live.p.Store(&want)
+			return nil
+		}}
+	dto, err := svc.SelectModules(ctx, operator(t), []string{"eventing", "finops"})
+	if err != nil || dto.Restarting || restarts != 0 || applied != 1 {
+		t.Fatalf("live apply: restarting=%v restarts=%d applied=%d err=%v, want no restart and one live apply", dto.Restarting, restarts, applied, err)
+	}
+	for _, m := range dto.Modules {
+		if m.Name == "finops" && !m.Running {
+			t.Fatalf("finops = %+v, want running after the live apply", m)
+		}
+	}
+
+	// The engine cannot follow live and sessions run: the selection is kept, nothing restarts.
+	live = newLiveModuleProfile(mustProfile(t, standardModuleSelection()))
+	svc.live, svc.running = live, live.Load()
+	svc.apply = func(context.Context) error { return errors.New("module refused to start") }
+	if _, err := svc.SelectModules(ctx, operator(t), []string{"eventing", "orchestration"}); !errors.Is(err, api.ErrModulesRestartUnavailable) || restarts != 0 {
+		t.Fatalf("live apply failed with sessions running: err=%v restarts=%d, want ErrModulesRestartUnavailable and no restart", err, restarts)
+	}
+	if got := recordedSelection(t, p); !slices.Contains(got, "orchestration") {
+		t.Fatalf("the selection was not kept: %v", got)
+	}
+	// No session runs, but the failure is not a boot-bound change: a restart would
+	// stop whatever the refusing module kept running (a live voice call), so the
+	// change is saved for the next start and nothing restarts.
+	svc.sessions = func() int { return 0 }
+	if _, err := svc.SelectModules(ctx, operator(t), []string{"eventing", "orchestration"}); !errors.Is(err, api.ErrModulesRestartUnavailable) || restarts != 0 {
+		t.Fatalf("live apply failed, no session: err=%v restarts=%d, want ErrModulesRestartUnavailable and no restart", err, restarts)
+	}
+	// Only a boot-bound change, which the running engine cannot follow at all,
+	// restarts it, and only when no session runs.
+	svc.apply = func(context.Context) error { return fmt.Errorf("%w: eventing", errBootBound) }
+	if dto, err := svc.SelectModules(ctx, operator(t), []string{"orchestration"}); err != nil || !dto.Restarting || restarts != 1 {
+		t.Fatalf("boot-bound change, no session: restarting=%v restarts=%d err=%v, want one restart", dto.Restarting, restarts, err)
+	}
+}
+
+// A session that starts while Apply runs is never stopped by the restart fallback:
+// the count is read again just before the restart.
+func TestModuleSelectionRestartRereadsTheRunningSessions(t *testing.T) {
+	_, p := bootForSettings(t)
+	running, restarts := 0, 0
+	live := newLiveModuleProfile(mustProfile(t, standardModuleSelection()))
+	svc := moduleSelectionService{settings: p, running: live.Load(), live: live, log: slog.Default(),
+		restart:  func(string) error { restarts++; return nil },
+		sessions: func() int { return running },
+		apply: func(context.Context) error {
+			running = 1 // a session starts during Apply
+			return fmt.Errorf("%w: eventing", errBootBound)
+		}}
+	if _, err := svc.SelectModules(context.Background(), operator(t), []string{"eventing", "orchestration"}); !errors.Is(err, api.ErrModulesRestartUnavailable) || restarts != 0 {
+		t.Fatalf("a session started during Apply: err=%v restarts=%d, want ErrModulesRestartUnavailable and no restart", err, restarts)
+	}
+}
+
+// A module whose wiring the engine builds once, at start, is never reported as
+// applied live; every other module, recording included, follows live.
+func TestBootBoundModulesAreNotAppliedLive(t *testing.T) {
+	have := mustProfile(t, standardModuleSelection())
+	with := func(extra ...string) moduleProfile {
+		return mustProfile(t, append(standardModuleSelection(), extra...))
+	}
+	if got := bootBoundChange(have, with("recording", "inferenceproxy", "finops", "notify", "knowledge")); len(got) != 0 {
+		t.Fatalf("modules that follow live = %v, want none", got)
+	}
+	if got := bootBoundChange(mustProfile(t, nil), have); !slices.Contains(got, "eventing") {
+		t.Fatalf("turning eventing on = %v, want eventing", got)
+	}
+}
+
+// The API's route recorder asks the live profile on every call: recording turned
+// on in a running engine gates and records the next privileged call, and turned
+// off it lets calls through unrecorded, as an engine started without it does.
+func TestRouteRecorderFollowsTheLiveProfile(t *testing.T) {
+	live := newLiveModuleProfile(mustProfile(t, standardModuleSelection()))
+	inner := &countingRecorder{}
+	rec := liveSessionRecorder{rec: inner, on: live.Active}
+	call := api.RecordedCall{Namespace: "governance", Method: "POST", Pattern: "/breakglass"}
+
+	if dec, err := rec.Gate(context.Background(), call); err != nil || dec.Record || inner.gates != 0 {
+		t.Fatalf("recording off: decision=%+v err=%v gates=%d, want an unrecorded call and no gate", dec, err, inner.gates)
+	}
+	on := mustProfile(t, append(standardModuleSelection(), "recording"))
+	live.p.Store(&on)
+	if dec, err := rec.Gate(context.Background(), call); err != nil || !dec.Record || inner.gates != 1 {
+		t.Fatalf("recording turned on live: decision=%+v err=%v gates=%d, want the recorder to gate the call", dec, err, inner.gates)
+	}
+}
+
+type countingRecorder struct{ gates int }
+
+func (c *countingRecorder) Gate(context.Context, api.RecordedCall) (api.RecordingDecision, error) {
+	c.gates++
+	return api.RecordingDecision{Record: true, Session: "rs-1"}, nil
+}
+
+func (*countingRecorder) Record(context.Context, api.RecordedCall, api.RecordingDecision, api.RecordedResult) error {
+	return nil
+}
+
+// The selection says how many sessions run now, before Apply and in the reply
+// ; a change that would need a restart is not applied while any run.
+func TestModuleSelectionSaysHowManySessionsRun(t *testing.T) {
 	_, p := bootForSettings(t)
 	ctx := context.Background()
 	svc := moduleSelectionService{settings: p, running: mustProfile(t, standardModuleSelection()), log: slog.Default(),
@@ -223,9 +338,8 @@ func TestModuleSelectionSaysHowManySessionsTheRestartStops(t *testing.T) {
 	if err != nil || dto.RunningSessions != 2 {
 		t.Fatalf("before Apply: running_sessions = %d (%v), want 2", dto.RunningSessions, err)
 	}
-	dto, err = svc.SelectModules(ctx, operator(t), []string{"eventing"})
-	if err != nil || !dto.Restarting || dto.RunningSessions != 2 {
-		t.Fatalf("the restarting reply: restarting=%v running_sessions=%d (%v), want true 2", dto.Restarting, dto.RunningSessions, err)
+	if _, err = svc.SelectModules(ctx, operator(t), []string{"eventing"}); !errors.Is(err, api.ErrModulesRestartUnavailable) {
+		t.Fatalf("a change that needs a restart while 2 sessions run = %v, want ErrModulesRestartUnavailable", err)
 	}
 	// A change that keeps what runs restarts nothing, and its reply still counts them.
 	dto, err = svc.SelectModules(ctx, operator(t), standardModuleSelection())
@@ -270,5 +384,114 @@ func TestModuleSelectionMarksModulesThatHoldData(t *testing.T) {
 	svc.used = func(context.Context) ([]string, error) { return nil, errors.New("tenant directory unavailable") }
 	if _, err := svc.ModuleSelection(context.Background()); err == nil {
 		t.Fatal("an unreadable usage was reported as no data")
+	}
+}
+
+// The read side says which module changes apply live: every module does except a
+// boot-bound one, whose wiring the engine builds once at start.
+func TestModuleSelectionDTOSaysWhichChangesApplyLive(t *testing.T) {
+	dto := moduleSelectionDTO(standardModuleSelection(), mustProfile(t, standardModuleSelection()), nil)
+	if len(dto.Modules) == 0 {
+		t.Fatal("no modules in the selection")
+	}
+	for _, m := range dto.Modules {
+		want := !slices.Contains(bootBoundModules, m.Name)
+		if m.AppliesLive != want {
+			t.Errorf("%s: applies_live = %v, want %v", m.Name, m.AppliesLive, want)
+		}
+	}
+}
+
+// After a change the engine could not undo (undo_failed), the engine differs from
+// its record. Saving the same selection again runs Apply, which reads what the
+// engine runs and converges, instead of answering that nothing changed.
+func TestSavingTheSameSelectionAgainRepairsTheEngine(t *testing.T) {
+	_, p := bootForSettings(t)
+	applied := 0
+	live := newLiveModuleProfile(mustProfile(t, standardModuleSelection()))
+	svc := moduleSelectionService{settings: p, running: live.Load(), live: live, log: slog.Default(),
+		restart: func(string) error { t.Fatal("an unchanged selection restarted the engine"); return nil },
+		apply:   func(context.Context) error { applied++; return nil }}
+	dto, err := svc.SelectModules(context.Background(), operator(t), standardModuleSelection())
+	if err != nil || dto.Restarting || applied != 1 {
+		t.Fatalf("the same selection saved again: restarting=%v applied=%d err=%v, want one live apply", dto.Restarting, applied, err)
+	}
+	// An Apply that fails on an unchanged selection is not "Applied": the engine
+	// still differs from its record, so the answer is the same 503 as a changed
+	// selection's, and nothing restarts.
+	svc.apply = func(context.Context) error { applied++; return errors.New("module refused to start") }
+	if _, err := svc.SelectModules(context.Background(), operator(t), standardModuleSelection()); !errors.Is(err, api.ErrModulesRestartUnavailable) || applied != 2 {
+		t.Fatalf("a failed repair: applied=%d err=%v, want the apply tried and ErrModulesRestartUnavailable", applied, err)
+	}
+}
+
+// What a module "runs" is what the engine runs, not the profile it last applied:
+// after a failed undo the two differ, and the read says so.
+func TestModuleSelectionReadsRunningFromTheEngine(t *testing.T) {
+	_, p := bootForSettings(t)
+	live := newLiveModuleProfile(mustProfile(t, standardModuleSelection()))
+	svc := moduleSelectionService{settings: p, running: live.Load(), live: live, log: slog.Default(),
+		engineRuns: func(name string) bool { return name != "documents" && live.Active(name) }}
+	dto, err := svc.ModuleSelection(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range dto.Modules {
+		if m.Name == "documents" && (m.Running || !m.Selected) {
+			t.Fatalf("documents = %+v, want selected and not running: the engine does not run it", m)
+		}
+		if m.Name == "identity" && !m.Running {
+			t.Fatalf("identity = %+v, want running", m)
+		}
+	}
+}
+
+// A module that applies live alone may not when its change turns a boot-bound
+// module on or off with it: siemforward requires eventing, so on an engine that
+// does not run eventing, turning siemforward on waits for the next start.
+func TestAppliesLiveCountsTheModulesAChangeBringsWithIt(t *testing.T) {
+	without := slices.DeleteFunc(standardModuleSelection(), func(n string) bool { return n == "eventing" })
+	states := func(selected []string) map[string]bool {
+		out := map[string]bool{}
+		for _, m := range moduleSelectionDTO(selected, mustProfile(t, selected), nil).Modules {
+			out[m.Name] = m.AppliesLive
+		}
+		return out
+	}
+	off := states(without)
+	if off["siemforward"] || off["eventing"] || !off["finops"] {
+		t.Fatalf("eventing off: applies_live siemforward=%v eventing=%v finops=%v, want false, false, true", off["siemforward"], off["eventing"], off["finops"])
+	}
+	if on := states(standardModuleSelection()); !on["siemforward"] || on["eventing"] {
+		t.Fatalf("eventing on: applies_live siemforward=%v eventing=%v, want true, false", on["siemforward"], on["eventing"])
+	}
+}
+
+// When sessions route their inference through the proxy, turning the proxy off
+// in the running engine would fail a session's next model call mid-turn. That
+// change waits for the next start like a boot-bound one, and the read says so;
+// turning the proxy on, or off when nothing routes through it, applies live.
+func TestTurningTheProxyOffWaitsWhileSessionsRouteThroughIt(t *testing.T) {
+	routed := true
+	was := routedInference
+	routedInference = func() bool { return routed }
+	t.Cleanup(func() { routedInference = was })
+	with := append(standardModuleSelection(), "inferenceproxy")
+	on, off := mustProfile(t, with), mustProfile(t, standardModuleSelection())
+	if got := bootBoundChange(on, off); !slices.Contains(got, "inferenceproxy") {
+		t.Fatalf("routed, proxy going off: boot-bound change = %v, want inferenceproxy", got)
+	}
+	if got := bootBoundChange(off, on); len(got) != 0 {
+		t.Fatalf("routed, proxy going on: boot-bound change = %v, want none", got)
+	}
+	if appliesLive(with, on, "inferenceproxy") {
+		t.Fatal("routed: turning the running proxy off reads applies_live true")
+	}
+	routed = false
+	if got := bootBoundChange(on, off); len(got) != 0 {
+		t.Fatalf("not routed, proxy going off: boot-bound change = %v, want none", got)
+	}
+	if !appliesLive(with, on, "inferenceproxy") {
+		t.Fatal("not routed: turning the proxy off reads applies_live false")
 	}
 }

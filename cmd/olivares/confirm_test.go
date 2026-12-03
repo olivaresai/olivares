@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,7 +23,8 @@ import (
 //
 // The arguments are deliberately complete enough to reach the confirmation and
 // no further: the point is that the prompt happens BEFORE anything is contacted
-// or opened, so a refusal cannot have already done half the work.
+// or opened, so a refusal cannot have already done half the work. A test file the Community
+// export withholds with its command adds that command's row in its init.
 var destructiveVerbs = []struct {
 	name string
 	argv []string
@@ -34,9 +35,6 @@ var destructiveVerbs = []struct {
 		"--tenant", "00000000-0000-0000-0000-000000000000"}},
 	{"secrets rm", []string{"secrets", "rm", "--name", "vault/token"}},
 	{"sources rm", []string{"sources", "rm", "--name", "vault-prod"}},
-	{"eventing subscriptions rm", []string{
-		"eventing", "subscriptions", "rm",
-		"--tenant", "00000000-0000-0000-0000-000000000000", "--id", "sub-123"}},
 }
 
 // isolateFromDefaultInstallation makes every default data directory an empty

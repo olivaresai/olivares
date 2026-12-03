@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,9 +6,12 @@ package sessions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -51,10 +54,23 @@ func (m *Module) UseAccountsRoot(root string) {
 // created on this node).
 func (m *Module) AccountsRoot() string { return m.accountsRoot }
 
+// accountCodeWriterConfined is the stable code of a create refused because the caller
+// is confined to one workspace: an account belongs to the tenant, not to a workspace.
+const accountCodeWriterConfined = "workspace_confined_account_writer"
+
 // CreateProviderAccountInput names an intention. A retry key is not authority.
 // Empty keeps the legacy one-request behavior; retrying clients must retain a key.
+// Owner, when set, makes the account that person's own login (CreateOwnProviderAccount).
 type CreateProviderAccountInput struct {
+	// SharedProvider marks a shared key/route/local-model account (EDITIONS P5); never set on AuthSourceAccountHome.
+	SharedProvider bool
+	// AnotherOwn is server authority from the own-account route's new_profile: the owner may
+	// already have an account of this tool, and this one is another (EDITIONS P2).
+	AnotherOwn                                   bool
 	Driver, Name, EnvironmentRef, IdempotencyKey string
+	Owner                                        model.ID
+	ProviderRecordRef                            string
+	ownAccountInternal                           bool
 }
 
 // CreateProviderAccount commits a reservation BEFORE touching the filesystem.
@@ -63,7 +79,7 @@ type CreateProviderAccountInput struct {
 // of rollback: neither this path nor a later retry deletes any home.
 func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal, tenant model.TenantID, in CreateProviderAccountInput) (ProviderAccount, error) {
 	if _, confined := actor.ConfinedWorkspaceIn(tenant); confined {
-		return ProviderAccount{}, forbiddenErr("workspace confined account writer")
+		return ProviderAccount{}, &codedRunErr{forbiddenErr("workspace confined account writer"), accountCodeWriterConfined}
 	}
 	if m.Data == nil {
 		return ProviderAccount{}, errNoData
@@ -92,12 +108,34 @@ func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal
 	if !validAccountRetryKey(key) {
 		return ProviderAccount{}, &runErr{http.StatusUnprocessableEntity, "idempotency_key must be 1 to 128 ASCII letters, digits, hyphens or underscores"}
 	}
+	if strings.HasPrefix(key, ownAccountKeyPrefix) != in.ownAccountInternal {
+		// The own-account keys are the server's: no other create replays or reserves one.
+		return ProviderAccount{}, &runErr{http.StatusUnprocessableEntity, "idempotency_key must not start with " + ownAccountKeyPrefix}
+	}
+	recordRef := strings.TrimSpace(in.ProviderRecordRef)
+	if recordRef != "" && !in.Owner.IsZero() {
+		return ProviderAccount{}, badRequest("a person's own sign-in account cannot bind a shared provider record")
+	}
 	if m.accountsRoot == "" {
 		return ProviderAccount{}, ErrAccountsRootUnavailable
 	}
+	// Preparing an account for another person requires that person to be an active member
+	// of this organization; non-members answer 404 before reserving an operation or home,
+	// while retired/erased/retiring accounts are refused 409 by the directory fence below.
+	if !in.Owner.IsZero() && !in.ownAccountInternal {
+		if sr := m.standingFor(ctx); sr != nil {
+			standing, err := sr.Standing(ctx, tenant, []model.ID{in.Owner})
+			if err != nil {
+				return ProviderAccount{}, errAccountHomeRetry
+			}
+			if s := standing[in.Owner]; !s.Member && s.Refusal() == nil && s.Retirement != model.RetirementRetired {
+				return ProviderAccount{}, &runErr{http.StatusNotFound, "owner not found in this organization"}
+			}
+		}
+	}
 	// This transaction's scope refuses confined callers before root resolution,
 	// directory creation, mode changes, staging, or any other filesystem effect.
-	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+	reserve := func(sc store.Scope) error {
 		profiles, ops, err := accountHomeAdmission(ctx, sc, tenant)
 		if err != nil {
 			return err
@@ -108,6 +146,24 @@ func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal
 		}
 		if found {
 			return accountOperationIntent(previous, driver, name)
+		}
+		if recordRef != "" {
+			keyOwner, err := validateRecordBinding(ctx, sc, driver, recordRef)
+			if err != nil {
+				return err
+			}
+			if keyOwner != "" {
+				return errOwnedRecordBinding
+			}
+		}
+		if !in.Owner.IsZero() && !in.AnotherOwn {
+			exists, _, err := ownAccountsWithin(ctx, profiles, env, driver, in.Owner.String())
+			if err != nil {
+				return err
+			}
+			if exists {
+				return conflictErr("you already have an account of this tool; retry the own-account request")
+			}
 		}
 		root, err := plannedAccountRoot(m.accountsRoot)
 		if err != nil {
@@ -132,7 +188,17 @@ func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal
 		}
 		_, err = ops.Create(ctx, model.Record{colHOKey: key, colHOEnv: env, colHODriver: driver, colHORequested: name, colHOName: allocated, colHORef: ref, colHORoot: root, colHOToken: string(model.NewID()), colHOState: "reserved"})
 		return err
-	})
+	}
+	mutate := func(fn func(store.Scope) error) error { return m.Data.Mutate(ctx, tenant, fn) }
+	if in.Owner.IsZero() {
+		err = mutate(reserve)
+	} else {
+		err = auth.FencedWrite(ctx, m.standingFor(ctx), tenant, []model.ID{in.Owner}, auth.FenceDirectory, mutate,
+			func(sc store.Scope, _ bool) error { return reserve(sc) })
+		if _, refused := auth.FenceRefusalCode(err); refused {
+			return ProviderAccount{}, &runErr{http.StatusConflict, err.Error()}
+		}
+	}
 	if err != nil {
 		var refusal *runErr
 		if errors.As(err, &refusal) || errors.Is(err, store.ErrWorkspaceConfinement) {
@@ -144,7 +210,7 @@ func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal
 		return ProviderAccount{}, errAccountHomeRetry
 	}
 	var out ProviderAccount
-	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+	register := func(sc store.Scope) error {
 		profiles, ops, err := accountHomeAdmission(ctx, sc, tenant)
 		if err != nil {
 			return err
@@ -164,21 +230,50 @@ func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal
 			if err != nil {
 				return err
 			}
+			if rec.String(colPPOwnerRef) != in.Owner.String() && !(in.Owner.IsZero() && rec.String(colPPOwnerRef) == "") { //nolint:staticcheck // QF1001: the positive pair names the one match without an owner, none asked and none stored
+				return errAccountIntentChanged
+			}
+			if rec.String(colPPProviderRecordRef) != recordRef {
+				return errAccountIntentChanged
+			}
 			out = accountFromRecord(rec)
 			return nil
 		}
 		if op.String(colHOState) != "reserved" {
 			return errAccountHomeRetry
 		}
+		if recordRef != "" {
+			keyOwner, err := validateRecordBinding(ctx, sc, driver, recordRef)
+			if err != nil {
+				return err
+			}
+			if keyOwner != "" {
+				return errOwnedRecordBinding
+			}
+		}
 		homes, err := m.materializeAccountHome(tenant, op)
 		if err != nil {
 			return err
 		}
-		rec := model.Record{colPPRef: op.String(colHORef), colPPDriver: driver, colPPEnvRef: env, colPPConfigHome: homes[0], colPPUserHome: homes[1], colPPDisplayName: "", colPPState: ProfileActive, colPPHomeSlot: activeHomeSlot(env, driver, homes[0]), colPPAccountName: op.String(colHOName), colPPHomeMode: AccountHomeManaged, colPPHomeGeneration: int64(0), colPPIsolationLevel: AccountIsolationShared,
-			// The account's homes are where the tool's own login lives, so the account's
-			// profile signs in with it, as a New session profile does. Without an auth
-			// source the launch was refused (ARCH smoke, acceptance): one way to a ready profile.
-			colPPAuthSource: AuthSourceAccountHome}
+		authSource := AuthSourceAccountHome
+		sharedProvider := false
+		if recordRef != "" {
+			authSource = AuthSourceManagedInjection
+			sharedProvider = in.SharedProvider && in.Owner.IsZero()
+		}
+		rec := model.Record{
+			colPPRef: op.String(colHORef), colPPDriver: driver, colPPEnvRef: env,
+			colPPConfigHome: homes[0], colPPUserHome: homes[1], colPPDisplayName: "",
+			colPPState: ProfileActive, colPPHomeSlot: activeHomeSlot(env, driver, homes[0]),
+			colPPAccountName: op.String(colHOName), colPPHomeMode: AccountHomeManaged,
+			colPPHomeGeneration: int64(0), colPPIsolationLevel: AccountIsolationShared,
+			colPPAuthSource: authSource, colPPSharedProvider: sharedProvider,
+		}
+		setIf(rec, colPPProviderRecordRef, recordRef)
+		if !in.Owner.IsZero() {
+			// A person's own login is theirs alone: its home is used by no other session.
+			rec[colPPOwnerRef], rec[colPPIsolationLevel] = in.Owner.String(), AccountIsolationDedicated
+		}
 		created, err := profiles.Create(ctx, rec)
 		if err != nil {
 			return err
@@ -189,7 +284,17 @@ func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal
 			return err
 		}
 		return appendAccountAudit(ctx, sc, actor, "create", out)
-	})
+	}
+	if in.Owner.IsZero() {
+		err = mutate(register)
+	} else {
+		// owner_ref lets the person act: the write pins their standing, as every fenced writer does.
+		err = auth.FencedWrite(ctx, m.standingFor(ctx), tenant, []model.ID{in.Owner}, auth.FenceDirectory, mutate,
+			func(sc store.Scope, _ bool) error { return register(sc) })
+		if _, refused := auth.FenceRefusalCode(err); refused {
+			return ProviderAccount{}, &runErr{http.StatusConflict, err.Error()}
+		}
+	}
 	if err != nil {
 		// Do not translate an arbitrary conflict into "name taken" and never roll
 		// back the filesystem. The operation reservation remains the recovery owner.
@@ -205,12 +310,92 @@ func (m *Module) CreateProviderAccount(ctx context.Context, actor auth.Principal
 	return out, nil
 }
 
+// CreateOwnProviderAccount makes actor's own account of a tool on this node, or returns the
+// live one actor already has (created is false). The retry key is derived from the tenant,
+// environment, tool and person, so two asks at once converge on one reservation and one
+// account; it is a digest, so the journal stores no person's id.
+func (m *Module) CreateOwnProviderAccount(ctx context.Context, actor auth.Principal, tenant model.TenantID, driverIn string) (ProviderAccount, bool, error) {
+	owner := actor.UserID
+	if owner.IsZero() {
+		return ProviderAccount{}, false, forbiddenErr("only a person signed in with their own account has an own provider account")
+	}
+	driver, err := normalizeDriverKey(driverIn)
+	if err != nil {
+		return ProviderAccount{}, false, err
+	}
+	env, err := m.localEnvironment()
+	if err != nil {
+		return ProviderAccount{}, false, err
+	}
+	accounts, _, err := m.ListProviderAccounts(ctx, tenant, ProviderAccountFilter{EnvironmentRef: env, Driver: driver},
+		model.Query{Filters: []model.Filter{eq(colPPOwnerRef, owner.String())}, Limit: accountNamePageSize})
+	if err != nil {
+		return ProviderAccount{}, false, err
+	}
+	for _, a := range accounts {
+		if a.State != ProfileRetired {
+			return a, false, nil
+		}
+	}
+	// Every own account of this tool is retired: the next one is a new account, with a new
+	// reference and home. Its retry key counts the retired ones, so a replay of the first
+	// creation never answers a retired account, and two asks at once still meet on one key.
+	account, err := m.CreateProviderAccount(ctx, actor, tenant, CreateProviderAccountInput{
+		Driver: driver, EnvironmentRef: env, IdempotencyKey: ownAccountKey(tenant, env, driver, owner, len(accounts)), Owner: owner, ownAccountInternal: true,
+	})
+	if err != nil {
+		return ProviderAccount{}, false, err
+	}
+	if account.State == ProfileRetired {
+		// The account this key made was retired since this ask listed them: ask again.
+		return ProviderAccount{}, false, &runErr{http.StatusConflict, "your own account of this tool was retired while it was being made; try again"}
+	}
+	return account, true, nil
+}
+
+// CreateAnotherOwnProviderAccount adds another profile of driver owned by the caller, with a
+// home of its own, under name or the next free one (EDITIONS P2: a person keeps several
+// profiles of one tool, in every edition). key is the caller's retry key: the same key
+// answers the same profile, and it is the caller's alone, since the stored key is derived
+// from it and the owner.
+func (m *Module) CreateAnotherOwnProviderAccount(ctx context.Context, actor auth.Principal, tenant model.TenantID, driverIn, name, key string) (ProviderAccount, error) {
+	owner := actor.UserID
+	if owner.IsZero() {
+		return ProviderAccount{}, forbiddenErr("only a person signed in with their own account has an own provider account")
+	}
+	if !validAccountRetryKey(key) {
+		return ProviderAccount{}, &runErr{http.StatusUnprocessableEntity, "idempotency_key must be 1 to 128 ASCII letters, digits, hyphens or underscores"}
+	}
+	driver, err := normalizeDriverKey(driverIn)
+	if err != nil {
+		return ProviderAccount{}, err
+	}
+	env, err := m.localEnvironment()
+	if err != nil {
+		return ProviderAccount{}, err
+	}
+	return m.CreateProviderAccount(ctx, actor, tenant, CreateProviderAccountInput{
+		Driver: driver, Name: name, EnvironmentRef: env, Owner: owner, AnotherOwn: true, ownAccountInternal: true,
+		IdempotencyKey: anotherOwnAccountKey(tenant, env, driver, owner, key),
+	})
+}
+
+// anotherOwnAccountKey is the stored retry key of a person's further profile: the own-account
+// prefix, so no other create replays or reserves it, over the caller's key and owner.
+func anotherOwnAccountKey(tenant model.TenantID, env, driver string, owner model.ID, key string) string {
+	sum := sha256.Sum256([]byte(tenant.String() + "\x00" + env + "\x00" + driver + "\x00" + owner.String() + "\x00profile\x00" + key))
+	return ownAccountKeyPrefix + hex.EncodeToString(sum[:20])
+}
+
+// ownAccountKeyPrefix starts the retry key of a person's own account and no other.
+const ownAccountKeyPrefix = "own-"
+
 func validAccountRetryKey(key string) bool {
 	if len(key) == 0 || len(key) > 128 {
 		return false
 	}
 	for _, c := range key {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
 			return false
 		}
 	}
@@ -247,4 +432,15 @@ func accountHomeRelative(a ProviderAccount) string {
 		return ""
 	}
 	return rel
+}
+
+// ownAccountKey is the retry key of a person's own account of a tool after retired earlier
+// ones were retired; the first account's key (retired 0) is the one it always was.
+func ownAccountKey(tenant model.TenantID, env, driver string, owner model.ID, retired int) string {
+	seed := tenant.String() + "\x00" + env + "\x00" + driver + "\x00" + owner.String()
+	if retired > 0 {
+		seed += "\x00" + strconv.Itoa(retired)
+	}
+	sum := sha256.Sum256([]byte(seed))
+	return ownAccountKeyPrefix + hex.EncodeToString(sum[:20])
 }

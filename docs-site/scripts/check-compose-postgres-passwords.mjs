@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,7 +12,7 @@ const required = [...new Set([...override.replace(/^\s*#.*$/gm, '')
   .matchAll(/\$\{([A-Z_]+):\?/g)].map((match) => match[1]))]
 assert.ok(required.length > 0, 'Postgres override must declare required variables')
 
-// Current guides only: the 2026-06 snapshot documents its historical deployment.
+// Current guides only.
 const locales = ['', ...PUBLISHED_LOCALES.map((locale) => `${locale}/`)]
 const pages = ['how-to/docker-deployment.md', 'tutorials/getting-started/docker-compose.mdx']
 const failures = []

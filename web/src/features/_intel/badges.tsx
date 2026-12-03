@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -278,19 +278,19 @@ export function ControlStatusBadge({
 }
 
 /**
- * ⛔ EL VEREDICTO DE UNA PUERTA DE APROBACIÓN, COMPARTIDO, y vive aquí porque lo pintan TRES
- *    superficies con el mismo campo `gate_status` y sólo una lo hacía bien.
+ * ⛔ THE VERDICT OF AN APPROVAL GATE, SHARED, and it lives here because THREE surfaces
+ *    render it with the same `gate_status` field and only one did it right.
  *
- *    `modules/deploy/ports.go` y `modules/orchestration/ports.go` declaran el MISMO vocabulario:
- *    `approved · pending · rejected · expired · no_gate · not_required`. Deploy ya lo pintaba con
- *    variantes; la línea de decisiones de orquestación lo escribía como **texto gris crudo** —
- *    `rejected` y `approved` con el mismo peso y el mismo color, al lado de un badge de operación
- *    que SÍ va coloreado, de modo que **una puerta rechazada era lo más silencioso de la fila**—;
- *    y el panel de ejecución de workflows lo forzaba a `warning` SIEMPRE, así que una puerta
- *    aprobada se leía como una advertencia.
+ *    `modules/deploy/ports.go` and `modules/orchestration/ports.go` declare the SAME vocabulary:
+ *    `approved · pending · rejected · expired · no_gate · not_required`. Deploy already rendered it with
+ *    variants; the orchestration decisions line wrote it as **raw gray text** —
+ *    `rejected` and `approved` with the same weight and the same color, next to an operation badge
+ *    that IS colored, so that **a rejected gate was the quietest thing in the row**—;
+ *    and the workflow run panel forced it to `warning` ALWAYS, so an approved
+ *    gate read as a warning.
  *
- * ⚠ Y SIGUE SIENDO SÓLO VISUAL: la autorización la impone el servidor, deny-by-default (un 403).
- *    La consola no infiere permiso de este campo — el `title` lo dice.
+ * ⚠ And it is STILL ONLY VISUAL: authorization is enforced by the server, deny-by-default (a 403).
+ *    The console infers no permission from this field — the `title` says so.
  */
 const GATE_VARIANT: Record<string, BadgeVariant> = {
   approved: 'success',

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # grpc-ref-catalog.tsv — the ONLY hand-written part of the gRPC reference.
@@ -20,6 +20,10 @@
 /olivares.api.v1.ControlPlane/GetAgent	Returns one agent by identifier, with the same fields the REST inventory endpoint serves.
 /olivares.api.v1.ControlPlane/GetServerInfo	Reports version, edition and readiness. It is the only method on this service that does not require an authenticated principal.
 /olivares.api.v1.ControlPlane/ListAgents	Lists the agents visible to the calling principal, page by page.
+/olivares.api.v1.ControlPlane/ListFolders	Lists the folders registered on the server that the calling principal may see, page by page, as New session offers them.
+/olivares.api.v1.ControlPlane/RegisterFolder	Registers a folder of the server for its people and returns it; a path that holds the server's own data, another person's folder, or a link leading there is refused as on REST.
+/olivares.api.v1.ControlPlane/RemoveFolder	Removes a folder's registration; no file on the server is touched.
+/olivares.api.v1.ControlPlane/RenameFolder	Gives a registered folder the name people see; its path and files stay as they are, and a person's own folder keeps its name.
 /olivares.api.v1.ControlPlane/VerifyAudit	Re-verifies the audit chain over a range and reports whether the hashes still link, including the checkpoint status.
 /olivares.sdk.v1.ContentSourceService/Close	Ends the session opened by Open and releases whatever the connector held for it.
 /olivares.sdk.v1.ContentSourceService/DeltaList	Streams the changes since a cursor. Called only when the connector advertises the content.delta capability.

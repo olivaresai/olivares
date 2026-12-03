@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -173,18 +173,18 @@ func (f *totpFixture) enrolFactor(token string) []string {
 	if err != nil {
 		f.t.Fatalf("authenticate: %v", err)
 	}
-	enrol, err := f.a.BeginTOTPEnrolment(f.ctx, principal, "Olivares AI")
+	enroll, err := f.a.BeginTOTPEnrolment(f.ctx, principal, "Olivares AI")
 	if err != nil {
 		f.t.Fatalf("begin enrolment: %v", err)
 	}
-	codes, err := f.a.FinishTOTPEnrolment(f.ctx, principal, totpCodeFor(f.t, enrol.Secret, time.Now()))
+	codes, err := f.a.FinishTOTPEnrolment(f.ctx, principal, totpCodeFor(f.t, enroll.Secret, time.Now()))
 	if err != nil {
 		f.t.Fatalf("finish enrolment: %v", err)
 	}
 	return codes
 }
 
-// The core journey: enrol from a session, then every password login is gated
+// The core journey: enroll from a session, then every password login is gated
 // by a code challenge; the code completes the login with both methods in AMR;
 // the same code never verifies twice; a recovery code completes the login once.
 func TestTOTPLoginJourney(t *testing.T) {
@@ -323,7 +323,7 @@ func TestTOTPSeedSealedAtRest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
-	enrol, err := func() (*auth.TOTPEnrolment, error) {
+	enroll, err := func() (*auth.TOTPEnrolment, error) {
 		principal, err := f.a.Authenticate(f.ctx, res.Token)
 		if err != nil {
 			return nil, err
@@ -334,14 +334,14 @@ func TestTOTPSeedSealedAtRest(t *testing.T) {
 		t.Fatalf("begin: %v", err)
 	}
 	principal, _ := f.a.Authenticate(f.ctx, res.Token)
-	if _, err := f.a.FinishTOTPEnrolment(f.ctx, principal, totpCodeFor(t, enrol.Secret, time.Now())); err != nil {
+	if _, err := f.a.FinishTOTPEnrolment(f.ctx, principal, totpCodeFor(t, enroll.Secret, time.Now())); err != nil {
 		t.Fatalf("finish: %v", err)
 	}
 	raw, err := readFileAll(f.dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytesContains(raw, []byte(enrol.Secret)) {
+	if bytesContains(raw, []byte(enroll.Secret)) {
 		t.Fatal("the base32 seed is stored in the clear in the database")
 	}
 	var sealed string
@@ -363,7 +363,7 @@ func TestTOTPSeedSealedAtRest(t *testing.T) {
 }
 
 // The require-for-administrators policy: an administrator without a factor
-// must enrol before the login completes; a plain user is untouched; the
+// must enroll before the login completes; a plain user is untouched; the
 // enrolment completion mints the session directly.
 func TestTOTPPolicyRequiresAdministrators(t *testing.T) {
 	f := newTOTPFixture(t)
@@ -397,14 +397,14 @@ func TestTOTPPolicyRequiresAdministrators(t *testing.T) {
 		t.Fatalf("challenge before enrolment err = %v", err)
 	}
 
-	// Enrol with the pending token; the activation completes the login.
+	// Enroll with the pending token; the activation completes the login.
 	adminRes, _ := f.loginAs(f.admin.Email)
-	enrol, err := f.a.BeginTOTPEnrolmentForLogin(f.ctx, adminRes.MFAToken, "Olivares AI")
+	enroll, err := f.a.BeginTOTPEnrolmentForLogin(f.ctx, adminRes.MFAToken, "Olivares AI")
 	if err != nil {
 		t.Fatalf("begin enrolment for login: %v", err)
 	}
 	token, sess, codes, err := f.a.FinishTOTPEnrolmentForLogin(f.ctx, adminRes.MFAToken,
-		totpCodeFor(t, enrol.Secret, time.Now()), "127.0.0.1", nil)
+		totpCodeFor(t, enroll.Secret, time.Now()), "127.0.0.1", nil)
 	if err != nil {
 		t.Fatalf("finish enrolment for login: %v", err)
 	}

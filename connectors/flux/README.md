@@ -1,6 +1,6 @@
-# Flux GitOps posture — the `flux` source connector
+# Flux GitOps posture: the `flux` source connector
 
-`connectors/flux` makes the Olivares AI control plane a first-class observer of a
+`connectors/flux` makes the Olivares AI server a first-class observer of a
 **Flux** GitOps estate. It is **read-first / declarative**: it parses *exported* Flux
 CRD manifests and reports the reconciliation posture as findings; it never calls the
 Flux controllers, never triggers a `flux reconcile`, and reads no payloads (acting on
@@ -26,25 +26,25 @@ three kinds rather than hardcoding one group/version:
 
 It reads `metadata.{name,namespace,generation}` and **only** the `status` fields above.
 It never reads `spec` (a `HelmRelease` `spec.values` can embed secrets; a
-`GitRepository` `spec.url`/`secretRef` name an endpoint and a secret — payload-adjacent),
+`GitRepository` `spec.url`/`secretRef` name an endpoint and a secret; they are payload-adjacent),
 and it never reads a condition `message` (which can carry a registry URL, a chart path,
 or a YAML build error). Revision strings are compared **in memory** to decide drift and
-then discarded — no commit SHA, chart version, or artifact URL is ever placed into a
+then discarded. No commit SHA, chart version, or artifact URL is ever placed into a
 finding.
 
 ## Classification
 
 Taken **verbatim** from the object's own
-`status.conditions[?(@.type=="Ready")].status` — never guessed:
+`status.conditions[?(@.type=="Ready")].status`, never guessed:
 
 | Ready.status | Severity | Meaning |
 | --- | --- | --- |
 | `"True"` | **Info** | reconciled |
-| `"False"` | **High** | reconciliation failing — the condition **reason** token (e.g. `ArtifactFailed`) is put in the Title, never the message |
-| absent / empty | **Medium (Unknown)** | no reconciliation status reported yet — classified honestly as Unknown, never silently Healthy |
+| `"False"` | **High** | reconciliation failing; the condition **reason** token (e.g. `ArtifactFailed`) is put in the Title, never the message |
+| absent / empty | **Medium (Unknown)** | no reconciliation status reported yet; classified as Unknown, never silently Healthy |
 
 A reconciled (`Ready==True`) object that is **drifted** also gets a **Medium** drift
-finding — applied != attempted revision, or `observedGeneration` lags
+finding: applied != attempted revision, or `observedGeneration` lags
 `metadata.generation`.
 
 ## Wiring
@@ -83,13 +83,13 @@ can show their estate conforms:
 
 | OpenGitOps 1.0 principle (verbatim) | Flux evidence this connector observes |
 | --- | --- |
-| **1. Declarative** — "A system managed by GitOps must have its desired state expressed declaratively." | The presence of `GitRepository` / `Kustomization` / `HelmRelease` declarative objects (the kinds this connector parses). |
-| **2. Versioned and Immutable** — "Desired state is stored in a way that enforces immutability, versioning and retains a complete version history." | `GitRepository` `status.artifact.revision` (the commit SHA the source controller pinned). Read to decide drift; never emitted. |
-| **3. Pulled Automatically** — "Software agents automatically pull the desired state declarations from the source." | Controller-populated `status` on the declarative Flux objects; this connector does not infer an external push. |
-| **4. Continuously Reconciled** — "Software agents continuously observe actual system state and attempt to apply the desired state." | `status.conditions[Ready]` + `status.observedGeneration` vs `metadata.generation` + applied-vs-attempted revision drift. |
+| **1. Declarative**: "A system managed by GitOps must have its desired state expressed declaratively." | The presence of `GitRepository` / `Kustomization` / `HelmRelease` declarative objects (the kinds this connector parses). |
+| **2. Versioned and Immutable**: "Desired state is stored in a way that enforces immutability, versioning and retains a complete version history." | `GitRepository` `status.artifact.revision` (the commit SHA the source controller pinned). Read to decide drift; never emitted. |
+| **3. Pulled Automatically**: "Software agents automatically pull the desired state declarations from the source." | Controller-populated `status` on the declarative Flux objects; this connector does not infer an external push. |
+| **4. Continuously Reconciled**: "Software agents continuously observe actual system state and attempt to apply the desired state." | `status.conditions[Ready]` + `status.observedGeneration` vs `metadata.generation` + applied-vs-attempted revision drift. |
 
 ## License boundary
 
 Apache-2.0. The connector imports only the SDK (`sdk`, `sdk/model`) and
-connector-internal helpers (`connectors/internal/redact`) plus `gopkg.in/yaml.v3` — it
+connector-internal helpers (`connectors/internal/redact`) plus `gopkg.in/yaml.v3`. It
 never imports the AGPL engine (`/core`), enforced by `scripts/check-boundary.sh`.

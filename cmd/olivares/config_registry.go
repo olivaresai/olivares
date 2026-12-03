@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -80,6 +80,7 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_CATALOG_SIGNING_KEY_FILE",
 	"OLIVARES_CATALOG_SIGNING_KEY_WRAPPED_FILE",
 	"OLIVARES_CIRCUIT_BREAKER_CONFIG", // private operator input, see OLIVARES_AUDIT_LEGALHOLD_RECONCILE
+	"OLIVARES_CI_TRUST_CONFIG",        // private operator input: JSON file of CI trust rules for POST /v1/auth/ci/token
 	"OLIVARES_CLAUDE_ADMIN_ACTUATOR_CONFIG",
 	"OLIVARES_CLAUDE_ADMIN_KEY",
 	"OLIVARES_CLAUDE_ERASER_CONFIG",
@@ -106,6 +107,14 @@ var exactConfigEnvKeys = []string{
 	// constructors, and these verbs display the path without opening it.
 	"OLIVARES_COMPUTER_USE_CONFIG",
 	"OLIVARES_CONFIG_STRICT",
+	// The Server image's console-port handoff (listenport.go planConsolePort): the root console-port step
+	// writes these four into the product's environment for each start, and the product unit's drop-in sets
+	// OLIVARES_IMAGE_PORT_HANDOFF. Not operator settings; registered so a strict check of the image's own
+	// environment does not refuse them.
+	"OLIVARES_CONSOLE_APPROVED_PORT",
+	"OLIVARES_CONSOLE_IN_FORCE",
+	"OLIVARES_CONSOLE_PORT_OPERATION",
+	"OLIVARES_CONSOLE_PORT_REFUSAL",
 	"OLIVARES_CONTENT_FIREWALL_CONFIG", // T9 addon_airs input, see OLIVARES_COMPUTER_USE_CONFIG
 	"OLIVARES_CONTEXT_MAX_TOKENS",
 	"OLIVARES_CONTEXT_STRATEGY",
@@ -189,6 +198,7 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_HOOK_PEP_TENANT",
 	"OLIVARES_HOOK_PEP_TOKEN",
 	"OLIVARES_HOOK_PEP_URL",
+	"OLIVARES_IMAGE_PORT_HANDOFF",
 	"OLIVARES_INCIDENTLOOP_CONFIG",
 	"OLIVARES_INFERENCE_PROXY_CONFIG",
 	"OLIVARES_INGEST_TOKEN",
@@ -282,6 +292,8 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_REPORTING_CONFIG",
 	"OLIVARES_REPORTING_SCHEDULE_INTERVAL",
 	"OLIVARES_REPORT_CACHE_DIR",
+	// The email destination scheduled reports are mailed through (reportmail.go:24).
+	"OLIVARES_REPORT_MAIL_DESTINATION",
 	"OLIVARES_RETENTION_GOVERNOR_CONFIG", // private operator input, see OLIVARES_AUDIT_LEGALHOLD_RECONCILE
 	"OLIVARES_RETENTION_SWEEP_INTERVAL",
 	"OLIVARES_RTBF_DEPTH_CONFIG", // private operator input, see OLIVARES_AUDIT_LEGALHOLD_RECONCILE
@@ -304,6 +316,7 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_SESSIONS_MANAGED_STOP_ADMISSION_TIMEOUT",
 	"OLIVARES_SESSIONS_SFTP_LISTEN",
 	"OLIVARES_SESSION_BUDGET_AVAILABILITY",
+	"OLIVARES_SESSION_CONFINEMENT",
 	"OLIVARES_SESSION_CONTAINER_IMAGE",
 	"OLIVARES_SESSION_CONTAINER_RUNTIME",
 	"OLIVARES_SESSION_CONTEXT_AVAILABILITY",
@@ -332,6 +345,8 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_THREATINTEL_SIGNING_KEY",
 	"OLIVARES_TOKEN",
 	"OLIVARES_TOOL_PIN_CONFIG", // private operator input, see OLIVARES_AUDIT_LEGALHOLD_RECONCILE
+	// Opt-in outbound check of each installed AI tool's newest release (toolreleasecheck.go).
+	"OLIVARES_TOOL_RELEASE_CHECK",
 	"OLIVARES_TOTP_SEED_KEY",
 	"OLIVARES_UPDATE_CHANNEL",
 	"OLIVARES_UPDATE_ENDPOINT",
@@ -369,11 +384,11 @@ var prefixConfigEnvKeys = []string{
 	"OLIVARES_CODEX_HOOK_",
 	"OLIVARES_DR_OFFSITE_",
 	"OLIVARES_EMBEDDINGS_",
-	// Y el mismo caso otra vez, ahora con Grok (PR, 2026-08-19): siete claves leidas
-	// —seis en cmd_grokhook.go y OLIVARES_GROK_HOOK_PEP_CONFIG en grokhookpepserver.go— y
-	// ninguna registrada, de modo que `config validate --strict` habria RECHAZADO un despliegue
-	// que las pusiera. Tercera vez que la familia de un hook llega sin su prefijo. Va AQUI y no
-	// junto a su gemelo de Codex porque la lista esta ORDENADA y hay un test que lo comprueba.
+	// And the same case once more, now with Grok (2026-08-19): seven keys read
+	// —six in cmd_grokhook.go and OLIVARES_GROK_HOOK_PEP_CONFIG in grokhookpepserver.go— and
+	// none registered, so `config validate --strict` would have REJECTED a deployment
+	// that set them. Third time that a hook family arrives without its prefix. It goes HERE and not
+	// next to its Codex twin because the list is SORTED and a test checks that.
 	"OLIVARES_GROK_HOOK_",
 	"OLIVARES_HOOK_PEP_",
 	"OLIVARES_KEY_WRAP_",

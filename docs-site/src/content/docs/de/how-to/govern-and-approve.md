@@ -3,8 +3,8 @@ title: "Governance und Freigabe (Human-in-the-Loop)"
 description: "Wie ein Operator das Estate steuert: Identität und Berechtigungen, das Deny-by-Default-RBAC-Modell, die Restrict-only-Policy-Naht und die Human-in-the-Loop-Posture, bei der Entscheidungen im Audit-Ledger festgehalten werden."
 ---
 
-:::note[Business]
-Audit-Export (`GET /v1/audit/export`, `olivares audit export`), Ledger-Prüfung (`GET /v1/audit/verify`, `olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), Verzeichnisarchive und die Prüfung externer Archive erfordern Business. Community behält das signierte Ledger, dessen Lesezugriff und `olivares dr backup`; die entsprechenden Routen und Befehle liefern HTTP 501 oder Exit-Code 9. Audit-Weiterleitung und DDIL-Transfers mit Audit-Segmenten erfordern ebenfalls Business.
+:::note[Olivares AI Business]
+Audit-Export (`GET /v1/audit/export`, `olivares audit export`), Baumnachweise (`olivares audit tree verify`, `olivares audit tree prove`), Verzeichnisarchive und die Prüfung externer Archive erfordern Olivares AI Business. Jede Edition behält das signierte Ledger, dessen Lesezugriff, `olivares dr backup` und die Prüfung des eigenen Ledgers (`olivares audit verify`, `GET /v1/audit/verify`); in den anderen Editionen liefern die Olivares AI Business-Routen und -Befehle HTTP 501 oder Exit-Code 9. Audit-Weiterleitung und DDIL-Transfers mit Audit-Segmenten erfordern ebenfalls Olivares AI Business.
 :::
 
 Diese Seite ist für den Operator, der mindestens eine Quelle verbunden hat und nun das
@@ -28,7 +28,7 @@ Recorded-Decisions-Garantie; wo die Operator-UI noch im Design-Stadium ist, sagt
 ## Das Autorisierungsmodell, innerhalb dessen Sie steuern
 
 Jede Governance-Entscheidung wird von demselben Autorisierungskern getroffen, der den
-Rest der Control Plane schützt. Verstehen Sie seine drei Eigenschaften, bevor Sie etwas ändern.
+Rest der Engine schützt. Verstehen Sie seine drei Eigenschaften, bevor Sie etwas ändern.
 
 ### RBAC ist deny-by-default
 
@@ -41,9 +41,9 @@ Die eingebauten Rollen bilden eine Leiter zunehmender Fähigkeit:
 
 | Rolle | Was sie kann |
 |---|---|
-| `viewer` | operative Daten und den Audit-Trail lesen |
+| `viewer` | operative Daten lesen |
 | `editor` | das Obige, plus operative Daten schreiben |
-| `admin` | das Obige, plus Tenant-IAM — Benutzer, Mitgliedschaften, Tokens, Einstellungen |
+| `admin` | das Obige, plus Tenant-IAM — Benutzer, Mitgliedschaften, Tokens, Einstellungen — sowie Audit-Trail, Regeln, Sicherheitsbefunde und Ausgaben |
 | `owner` | alle Berechtigungen innerhalb des Tenants |
 
 Ein Modul deklariert seine eigenen namespaced Berechtigungen (`<namespace>:<resource>:<verb>`),
@@ -71,7 +71,7 @@ attributbasierte Regeln verdrahten. Sie wählen die Engine mit einer einzigen Um
 OLIVARES_PDP_ENGINE=cedar   # or: opa | none
 ```
 
-Die externe Engine ist eine Business-Funktion. Ein Community-Build verweigert den Start, wenn `cedar`, `opa` oder ein anderer Engine-Wert ausgewählt ist; nicht gesetzt, leer oder `none` führt nur die native Engine aus.
+Die externe Engine ist eine Olivares AI Business-Funktion. Ein Olivares AI Community-Build verweigert den Start, wenn `cedar`, `opa` oder ein anderer Engine-Wert ausgewählt ist; nicht gesetzt, leer oder `none` führt nur die native Engine aus.
 
 Beide Engines sitzen hinter einer Naht, und die Naht hat eine Invariante, die bestimmt, wie Sie
 über sie nachdenken müssen:
@@ -96,7 +96,7 @@ entsprechend:
 
 Eine **ungültige PDP-Konfiguration deaktiviert nur den externen PDP** und loggt die Tatsache —
 native ABAC und RBAC steuern weiter. Eine fehlkonfigurierte Policy-Engine lässt niemals
-Anfragen ungesteuert und legt die Control Plane niemals lahm. **Jede Einschränkung, die der
+Anfragen ungesteuert und legt die Engine niemals lahm. **Jede Einschränkung, die der
 PDP anwendet, wird auditiert.**
 
 ## Was die Oberflächen Ihnen zum Handeln nennen
@@ -178,7 +178,7 @@ Telemetrie nicht bereitstellt — wird das Ledger als **authentifizierter Pull-E
 
 ```bash
 # Pull the signed, hash-chained ledger for offline re-verification.
-# Requires a token whose role can read the audit trail (viewer and up).
+# Requires a token whose role can read the audit trail (admin and up).
 curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
@@ -191,12 +191,13 @@ trägt die Felder zur Ketten-Integrität, sodass Ihr SIEM oder WORM-Store die Ke
 neu verifizieren** kann. Die abgetrennte Signatur verteidigt gegen eine reine DB-Kompromittierung (Injection, ein
 gestohlenes Backup oder Replica, eine RLS-umgehende Rolle) und gegen Checkpoint-Löschung; eine
 **Off-Box-Kopie** ist die Kontrolle gegen einen vollständig kompromittierten Host. Siehe
-[Audit an Splunk weiterleiten](/de/how-to/forward-audit-to-splunk/) für eine vollständige
+Audit an Splunk weiterleiten (Olivares AI Business) für eine vollständige
 File-Tail-Pipeline.
 
 Der Least-Privilege-Drift, auf den diese Entscheidungen reagieren, ist das Permitted-vs-Observed-
-Ergebnis der Access Map. Das [Zero-to-Graph-Tutorial](/de/tutorials/zero-to-graph/)
-führt konkret durch das Erreichen davon auf dem Demo-Estate; die Access-Map-Modul-Oberfläche
+Ergebnis der Access Map, die zu Olivares AI Engineer gehört. Der letzte Abschnitt des
+[Tutorials für die erste Stunde](/de/tutorials/zero-to-graph/) zeigt, wie Sie es auf einem Server mit
+Engineer-Lizenz lesen; die Access-Map-Modul-Oberfläche
 unterliegt demselben Deny-by-Default-RBAC, Tenant-Scoping und Per-Read-Auditing wie
 alles andere, weshalb das Lesen davon eine Editor-und-aufwärts-Aktion ist.
 
@@ -214,4 +215,4 @@ alles andere, weshalb das Lesen davon eine Editor-und-aufwärts-Aktion ist.
 
 ## Editionen und Genehmigungen (0.1)
 
-Community behält die Genehmigungsengine, mindestens zwei verschiedene Personen für CRITICAL-Aktionen, die doppelte Kontrolle des Kill-Switch und Richtlinien, die für eine Aktion eine Prüfung verlangen. Genehmigungsrichtlinien, die die Risikostufe oder die Zahl der erforderlichen Genehmigungen ändern, und der Notfallzugriff per Break-glass gehören zur Business-Basis. Gespeicherte Richtlinien, die die Risikostufe oder die Zahl der Genehmigungen erhöhen, gelten weiter; gespeicherte Richtlinien zur Senkung und Notfallzugriffe bleiben lesbar und exportierbar, dürfen aber weder Community-Standardwerte senken noch Notfallzugriffe erlauben.
+Olivares AI Community behält die Genehmigungsengine, mindestens zwei verschiedene Personen für CRITICAL-Aktionen, die doppelte Kontrolle des Kill-Switch und Richtlinien, die für eine Aktion eine Prüfung verlangen. Genehmigungsrichtlinien, die die Risikostufe oder die Zahl der erforderlichen Genehmigungen ändern, und der Notfallzugriff per Break-glass gehören zur Olivares AI Business-Basis. Gespeicherte Richtlinien, die die Risikostufe oder die Zahl der Genehmigungen erhöhen, gelten weiter; gespeicherte Richtlinien zur Senkung und Notfallzugriffe bleiben lesbar und exportierbar, dürfen aber weder Olivares AI Community-Standardwerte senken noch Notfallzugriffe erlauben.

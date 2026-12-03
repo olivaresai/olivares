@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,6 +15,7 @@ import { join, relative, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { type FeatureView } from '@/features/registry'
 import { moduleOfView } from '@/stores/modules'
+import { floorFor, HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
@@ -54,8 +55,13 @@ const DORMANT = new Set(
   Object.keys(settings.modules.names).filter((m) => !KERNEL.has(m)),
 )
 
-/** Not call sites: generated route types, and ARCH's K3 readiness probe. */
-const NOT_CALLS = new Set(['lib/api/openapi.gen.ts', 'stores/modules.ts'])
+/** Not call sites: generated route types (the Community documents' and the whole
+ * documents' the licensed console types its calls with), and ARCH's K3 readiness probe. */
+const NOT_CALLS = new Set([
+  'lib/api/openapi.gen.ts',
+  'lib/api/openapi.whole.gen.ts',
+  'stores/modules.ts',
+])
 
 const ROUTE = /\/v1\/m\/([a-z0-9-]+)/g
 
@@ -93,7 +99,12 @@ function apiMethods(): Map<string, Set<string>> {
 /** Each view entry's directory (features/<dir>/views.tsx or business-views.tsx) and the module its page gate
  * checks (stores/modules.ts moduleOfView). */
 const VIEW_FILES = import.meta.glob<readonly FeatureView[]>(
-  ['./*/views.tsx', './*/business-views.tsx', './*/view-entries.tsx'],
+  [
+    './*/views.tsx',
+    './*/edition-views.tsx',
+    './*/business-views.tsx',
+    './*/view-entries.tsx',
+  ],
   {
     eager: true,
     import: 'VIEWS',
@@ -113,6 +124,14 @@ function pageModules(): Map<string, Set<string>> {
   return byDir
 }
 
+/** Whether this tree holds the edition folders' views (features/<dir>/edition-views.tsx).
+ * The Community console, built from the export, holds none: an edition folder whose
+ * other files the export still carries (edition-export-debt.txt) has no page there. */
+const HOLDS_EDITION_VIEWS = Object.keys(VIEW_FILES).some((file) =>
+  file.endsWith('/edition-views.tsx'),
+)
+const VIEW_DIRS = new Set(Object.keys(VIEW_FILES).map((f) => f.split('/')[1]!))
+
 /** Each file that calls a route of a module that can be off, and that module. */
 export function ungatedModuleReads(): string[] {
   const methods = apiMethods()
@@ -120,6 +139,10 @@ export function ungatedModuleReads(): string[] {
   const out: string[] = []
   for (const [file, src] of SOURCES) {
     if (NOT_CALLS.has(file)) continue
+    // Without the edition views, a folder with no page of its own is not measured here:
+    // the tree that holds the views (development, licensed) measures it.
+    const folder = /^features\/([^/]+)\//.exec(file)?.[1]
+    if (!HOLDS_EDITION_VIEWS && folder && !VIEW_DIRS.has(folder)) continue
     const isApiFile = /export const \w+(?:Api|API)\s*(?::[^=]+)?=\s*\{/.test(
       src,
     )
@@ -146,8 +169,12 @@ export function ungatedModuleReads(): string[] {
   return out.sort()
 }
 
-/** The bare ErrorState, outside the mapping itself, with the reason each may stay. */
+/** The bare error state (a `<StateBlock` tag with `state="error"` among its
+ * props in any order), outside the mapping itself, with the reason each may stay. */
+const BARE = /<StateBlock\b(?:=>|[^>])*?\bstate="error"/
 const BARE_ERROR_STATE: Record<string, string> = {
+  'dev/components-page/components-page.tsx':
+    'the design page shows the error state itself',
   'components/layout/query-error-state.tsx':
     'the one mapping renders it for a failure',
   'app/pages/route-error.tsx':
@@ -169,23 +196,32 @@ describe('module gate and error mapping census (EU18, EU20)', () => {
 
   it('finds the API calls it guards (the census reads real routes)', () => {
     const methods = apiMethods()
-    expect(methods.get('consoleApi.listModelGroups')).toEqual(
-      new Set(['models']),
-    )
-    expect(methods.size).toBeGreaterThan(300)
-    expect(pageModules().get('finops')).toEqual(new Set(['finops']))
+    expect(methods.get('consoleApi.listRoles')).toEqual(new Set(['governance']))
+    // Model governance is Engineer's (features/model-access, withheld from the Community
+    // export): where the console holds it, the census reads its module.
+    if (HOLDS_EDITION_FOLDERS)
+      expect(methods.get('modelAccessApi.listModelGroups')).toEqual(
+        new Set(['models']),
+      )
+    // The tree that holds the edition folders (FinOps' among them) is held to the full
+    // floor; a folder lost there lowers nothing.
+    expect(methods.size).toBeGreaterThan(floorFor(300, 150))
+    // FinOps' page is Business's (features/finops/edition-views.tsx): where the console
+    // holds it, the census reads its gate.
+    if (HOLDS_EDITION_FOLDERS)
+      expect(pageModules().get('finops')).toEqual(new Set(['finops']))
   })
 
-  it('no panel renders a failed read with the bare ErrorState', () => {
+  it('no panel renders a failed read with the bare error state', () => {
     const bare = [...SOURCES]
-      .filter(([, src]) => src.includes('<ErrorState'))
+      .filter(([, src]) => BARE.test(src))
       .map(([file]) => file)
       .filter((file) => !(file in BARE_ERROR_STATE))
     expect(bare).toEqual([])
   })
 
-  it('every listed exception still renders the bare ErrorState', () => {
+  it('every listed exception still renders the bare error state', () => {
     for (const file of Object.keys(BARE_ERROR_STATE))
-      expect(SOURCES.get(file), file).toContain('<ErrorState')
+      expect(BARE.test(SOURCES.get(file) ?? ''), file).toBe(true)
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -93,9 +93,19 @@ func (g *ownerCadenceStopGate) Check(context.Context, model.TenantID, sessions.S
 	return sessions.StopDecision{}, nil
 }
 
+// enableOversightForTest lets this test's administrator read sessions other people
+// launched, as Business oversight does (: in Community another person's run is
+// absent to an administrator). These tests watch an offboarded person's runs stop, which
+// only an overseer can read once its owner has lost access. The harness mirrors boot
+// without bindSessionGovernance, so the port is set on its own session dependencies.
+func enableOversightForTest(h *harness) {
+	h.set.sessions.SteerOthers = func() error { return nil }
+}
+
 func runSessionOwnerOffboard(t *testing.T, cause string, interval, wait time.Duration) {
 	logs := &loopLog{}
 	h := newHarnessWithRecorder(t, nil, slog.New(logs))
+	enableOversightForTest(h)
 	ownerToken := h.newUser("offboard-owner@e2e.test", "offboard-owner-password", h.tenantA, auth.RoleAdmin)
 	owner, err := h.authr.Authenticate(t.Context(), ownerToken)
 	if err != nil {
@@ -157,6 +167,7 @@ func runSessionOwnerOffboard(t *testing.T, cause string, interval, wait time.Dur
 	if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": t.TempDir(), "user_home": t.TempDir()}, &profile); code != http.StatusCreated {
 		t.Fatalf("profile=%d", code)
 	}
+	shareProfile(t, h.st, model.TenantID(h.tenantA), profile.Ref)
 	launch := func(token string) string {
 		t.Helper()
 		var run struct {
@@ -387,21 +398,17 @@ func runSessionOwnerOffboard(t *testing.T, cause string, interval, wait time.Dur
 			t.Fatalf("unclean offboard stop: reason=%v pid=%v", view["reason"], view["pid"])
 		}
 
-		var events struct {
-			Items []struct {
-				Event  string `json:"event"`
-				Detail string `json:"detail"`
-			} `json:"items"`
-		}
-		if code := h.reqInto(http.MethodGet, "/v1/m/sessions/runs/"+ref+"/events", h.adminToken, h.tenantA, nil, &events); code != http.StatusOK {
-			t.Fatalf("events=%d", code)
+		// The run's ledger is its content, the owner's: the administrator who oversees the run
+		// reaches what it is, never its events, so the terminal event is read from the store.
+		if code, _ := h.req(http.MethodGet, "/v1/m/sessions/runs/"+ref+"/events", h.adminToken, h.tenantA, nil); code != http.StatusNotFound {
+			t.Fatalf("administrator read another person's run events: %d, want 404", code)
 		}
 		terminal := 0
-		for _, event := range events.Items {
-			if event.Event == "stopped" {
+		for _, event := range storedRunEvents(t, h.st, model.TenantID(h.tenantA), ref) {
+			if event.String("event") == "stopped" {
 				terminal++
-				if event.Detail != want {
-					t.Fatalf("terminal detail=%q", event.Detail)
+				if detail := event.String("detail"); detail != want {
+					t.Fatalf("terminal detail=%q", detail)
 				}
 			}
 		}
@@ -484,6 +491,30 @@ func assertAccessEndedScopeAndSuccessor(t *testing.T, h *harness, credentials *s
 	for _, ref := range []string{ref, otherOwned, otherOwner} {
 		assertRunning(ref)
 	}
+}
+
+// storedRunEvents reads a run's lifecycle ledger from the store, where no reach rule applies.
+func storedRunEvents(t *testing.T, st store.Store, tenant model.TenantID, ref string) []model.Record {
+	t.Helper()
+	var rows []model.Record
+	if err := st.View(t.Context(), tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext("sessions.run_event")
+		if err != nil {
+			return err
+		}
+		var page model.Page
+		rows, page, err = repo.List(t.Context(), model.Query{
+			Filters: []model.Filter{{Column: "run_ref", Op: model.OpEq, Value: ref}},
+			Limit:   1000,
+		})
+		if err == nil && page.HasMore {
+			err = errors.New("run ledger exceeded 1000 events")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return rows
 }
 
 func assertOwnerEndedAudit(t *testing.T, st store.Store, tenant model.TenantID, ref string, owner auth.Principal) {

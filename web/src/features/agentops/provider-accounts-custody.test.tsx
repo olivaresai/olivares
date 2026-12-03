@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -31,14 +31,13 @@ const api = vi.hoisted(() => ({
   listAccounts: vi.fn(),
   getAccount: vi.fn(),
   adoptAccount: vi.fn(),
-  createAccount: vi.fn(),
 }))
 vi.mock('@/lib/api/endpoints', async (original) => ({
   ...(await original<typeof import('@/lib/api/endpoints')>()),
   authApi: { whoami: api.whoami },
 }))
-vi.mock('./api', async (original) => {
-  const real = await original<typeof import('./api')>()
+vi.mock('@/lib/api/sessions/api', async (original) => {
+  const real = await original<typeof import('@/lib/api/sessions/api')>()
   return {
     ...real,
     agentOpsApi: {
@@ -46,7 +45,6 @@ vi.mock('./api', async (original) => {
       listAccounts: api.listAccounts,
       getAccount: api.getAccount,
       adoptAccount: api.adoptAccount,
-      createAccount: api.createAccount,
     },
   }
 })
@@ -58,7 +56,7 @@ import type { Whoami } from '@/lib/api/types'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
 import { ProviderAccountsPanel } from './provider-accounts-panel'
-import type { ProviderAccountDTO } from './types'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 
 const PARKED = 'ppf_parked_custody'
 const DRAFT_NAME = 'parked-draft-name'
@@ -313,45 +311,3 @@ describe('the same boundary keeps what it may still need', () => {
     expect(api.adoptAccount).toHaveBeenCalledOnce()
   })
 })
-
-for (const movement of ['tenant', 'credential'] as const) {
-  it(`removes an unresolved creation after a ${movement} change while the room is absent`, async () => {
-    api.createAccount.mockReturnValue(new Promise(() => {}))
-    const ui = render(<Shell room />)
-    const user = userEvent.setup()
-    await settleWhoami('u-a')
-    await user.click(
-      await screen.findByRole('button', { name: 'Create account' }),
-    )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Create provider account',
-    })
-    await user.type(
-      within(dialog).getByRole('textbox', { name: 'Account name (optional)' }),
-      'parked-new-account',
-    )
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-    await waitFor(() => expect(api.createAccount).toHaveBeenCalledOnce())
-    expect(cacheHolds('parked-new-account')).toBe(true)
-    expect(mutationCacheHolds('parked-new-account')).toBe(true)
-    ui.rerender(<Shell room={false} />)
-    act(() => {
-      if (movement === 'tenant') useTenantStore.getState().setActiveTenant(T2)
-      else
-        useSessionStore.getState().setSession({
-          csrfToken: 'olvs_creation_rotated',
-          sessionId: SID,
-          expiresAt: EXP,
-        })
-    })
-    await waitFor(() => expect(cacheHolds('parked-new-account')).toBe(false))
-    expect(mutationCacheHolds('parked-new-account')).toBe(false)
-    ui.rerender(<Shell room />)
-    expect(
-      await screen.findByRole('button', { name: 'Create account' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Retry creation' }),
-    ).not.toBeInTheDocument()
-  })
-}

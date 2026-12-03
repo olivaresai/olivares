@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -56,7 +56,7 @@ vi.mock('@/features/agentops/session-launch', async (orig) => ({
   launchSession: launch,
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { readinessOf } from '@/features/first-hour/readiness.fixture'
 import { useTenantStore } from '@/stores/tenant'
 import { StartSessionForm } from '@/features/first-hour/first-hour'
@@ -108,7 +108,7 @@ it('relays the native Google sign-in URL and pasted code from the Gemini row', a
   ).toBeInTheDocument()
   await user.click(within(box).getByRole('button', { name: /^Sign in/ }))
   const dialog = await screen.findByRole('dialog', {
-    name: /Sign in Gemini CLI/,
+    name: /Sign in to Gemini CLI/,
   })
   // The key is offered first: the Google sign-in starts when it is chosen.
   await user.click(
@@ -155,11 +155,11 @@ it('names the accounts that work and offers the API key before the Google sign-i
     await within(box).findByRole('button', { name: /^Sign in/ }),
   )
   const dialog = await screen.findByRole('dialog', {
-    name: /Sign in Gemini CLI/,
+    name: /Sign in to Gemini CLI/,
   })
   expect(
     within(dialog).getByText(
-      'Gemini CLI works with a paid Gemini API key or a Gemini Code Assist Standard or Enterprise account. Free personal Google accounts, Google AI Pro and Google AI Ultra stopped working on 18 June 2026.',
+      'This tool works with a paid Gemini API key or a Gemini Code Assist Standard or Enterprise account. Free personal Google accounts, Google AI Pro and Google AI Ultra stopped working on June 18, 2026.',
     ),
   ).toBeInTheDocument()
   const key = within(dialog).getByRole('button', {
@@ -175,17 +175,18 @@ it('names the accounts that work and offers the API key before the Google sign-i
   expect(signIn.start).not.toHaveBeenCalled()
 })
 
-it('starts the first Gemini session through its existing driver', async () => {
+// Gemini CLI is retired from New session (1.0): Google's agent starts through Antigravity.
+it('starts the first Gemini session through Antigravity, the driver that replaced Gemini CLI', async () => {
   auth.can.mockReturnValue(true)
   signIn.status.mockImplementation(async (driver: string) => ({
     driver,
-    installed: driver === 'gemini-cli',
-    signed_in: driver === 'gemini-cli',
+    installed: driver === 'antigravity',
+    signed_in: driver === 'antigravity',
   }))
   vi.mocked(agentOpsApi.toolsReadiness).mockResolvedValue(
-    readinessOf({ 'gemini-cli': 'own_login' }),
+    readinessOf({ antigravity: 'own_login' }),
   )
-  launch.mockResolvedValue({ run_ref: 'gemini-run' })
+  launch.mockResolvedValue({ run_ref: 'antigravity-run' })
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
@@ -204,7 +205,7 @@ it('starts the first Gemini session through its existing driver', async () => {
   await userEvent.click(start)
   expect(launch).toHaveBeenCalledWith(
     expect.objectContaining({
-      quick: expect.objectContaining({ driver: 'gemini-cli' }),
+      quick: expect.objectContaining({ driver: 'antigravity' }),
     }),
     expect.objectContaining({
       signal: expect.any(AbortSignal),
@@ -214,7 +215,7 @@ it('starts the first Gemini session through its existing driver', async () => {
   await waitFor(() =>
     expect(navigate).toHaveBeenCalledWith({
       to: '/sessions',
-      search: { session: 'run:gemini-run', pane: 'narrative' },
+      search: { session: 'run:antigravity-run', pane: 'narrative' },
     }),
   )
 })

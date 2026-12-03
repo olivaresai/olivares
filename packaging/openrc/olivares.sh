@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # shellcheck disable=SC2034 # openrc-run consumes name/command/command_args/command_user.
@@ -9,7 +9,7 @@
 # globbing disabled and split on IFS; this is not a general quoting parser.
 
 name="Olivares AI"
-description="Self-hosted AI governance control plane"
+description="Olivares AI server"
 
 if [ -r /usr/lib/olivares/openrc-load-env.sh ]; then
 	# shellcheck disable=SC1091

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -304,6 +303,9 @@ func (m *Module) DeliverRuntimeInput(ctx context.Context, request RuntimeInputRe
 	if err := validateRuntimeInputTarget(request.Target); err != nil {
 		return refused, err
 	}
+	if err := m.refuseAnotherPersonsInput(ctx, request); err != nil {
+		return refused, err
+	}
 	request.Raw = bytes.Clone(request.Raw)
 	if request.Target.Work != nil {
 		work := *request.Target.Work
@@ -428,9 +430,9 @@ type RuntimeInputChecks interface {
 
 const maxCheckedRuntimeInputLease = 250 * time.Millisecond
 
-// testCheckedRuntimeInputCeilings is empty (the 250ms contract) except in a
-// `go test` binary that called SetTestCheckedRuntimeInputCeiling; the newest
-// override still held wins.
+// testCheckedRuntimeInputCeilings is empty (the 250ms contract): only
+// SetTestCheckedRuntimeInputCeiling, declared in a _test.go file, pushes onto it,
+// so no production build can widen the ceiling. The newest override still held wins.
 var testCheckedRuntimeInputCeilings struct {
 	sync.Mutex
 	stack []*time.Duration
@@ -446,32 +448,6 @@ func CheckedRuntimeInputCeiling() time.Duration {
 		return *testCheckedRuntimeInputCeilings.stack[n-1]
 	}
 	return maxCheckedRuntimeInputLease
-}
-
-// SetTestCheckedRuntimeInputCeiling widens the ceiling so a test on a loaded
-// runner can tolerate a stall inside the checked-delivery section, and returns
-// an idempotent restore that removes only this override. Restores may run in
-// any order. It panics unless the running program is a `go test` binary
-// (testing.Testing()) and never accepts less than 250ms; it is not reachable
-// from production config or an environment variable. It does not extend the
-// authority proofs or the work lease: the deadline must still fit every one of
-// them. A test that widens this process-wide ceiling must not call t.Parallel.
-func SetTestCheckedRuntimeInputCeiling(d time.Duration) (restore func()) {
-	if !testing.Testing() {
-		panic("sessions.SetTestCheckedRuntimeInputCeiling is test-only")
-	}
-	if d < maxCheckedRuntimeInputLease {
-		panic("sessions.SetTestCheckedRuntimeInputCeiling: the ceiling can only be widened")
-	}
-	override := &d
-	testCheckedRuntimeInputCeilings.Lock()
-	testCheckedRuntimeInputCeilings.stack = append(testCheckedRuntimeInputCeilings.stack, override)
-	testCheckedRuntimeInputCeilings.Unlock()
-	return func() {
-		testCheckedRuntimeInputCeilings.Lock()
-		defer testCheckedRuntimeInputCeilings.Unlock()
-		testCheckedRuntimeInputCeilings.stack = slices.DeleteFunc(testCheckedRuntimeInputCeilings.stack, func(p *time.Duration) bool { return p == override })
-	}
 }
 
 // DeliverRuntimeInputChecked composes restrictive checks with the last authority
@@ -513,6 +489,9 @@ func (m *Module) DeliverRuntimeInputChecked(ctx context.Context, request Runtime
 	request.Authority.Entry.Principal.AMR = slices.Clone(request.Authority.Entry.Principal.AMR)
 	request.Authority.Entry.Resource.Extra = maps.Clone(request.Authority.Entry.Resource.Extra)
 	if err := validateRuntimeInputTarget(request.Target); err != nil {
+		return refused, err
+	}
+	if err := m.refuseAnotherPersonsInput(ctx, request); err != nil {
 		return refused, err
 	}
 	switch request.Mode {
@@ -614,8 +593,23 @@ func (m *Module) DeliverRuntimeInputChecked(ctx context.Context, request Runtime
 		if err := assertFence(claimFenceState(claim), fenceToken{Holder: admitted.claim.Holder, Fence: admitted.claim.Fence}, deadline); err != nil {
 			return err
 		}
-		return m.runtimeInputLiveCurrent(ctx, admitted, request.Target.ExpectedLaunch, request.Target.ExpectedSID)
+		if err := m.runtimeInputLiveCurrent(ctx, admitted, request.Target.ExpectedLaunch, request.Target.ExpectedSID); err != nil {
+			return err
+		}
+		// The turn this input starts commits with its admission: one transaction, and
+		// nothing written between it and the send.
+		return m.admitRunTurn(ctx, sc, admitted, request.Mode, request.Raw)
 	})
+	if admitted != nil {
+		// A rolled-back admission wrote no row. A row that may have committed and that
+		// no send took up is settled, never left open.
+		if err != nil && !errors.Is(err, store.ErrCommitOutcomeUnknown) {
+			admitted.mu.Lock()
+			admitted.admittedTurn = ""
+			admitted.mu.Unlock()
+		}
+		defer m.releaseAdmittedTurn(admitted)
+	}
 	if err != nil {
 		if errors.Is(err, store.ErrCommitOutcomeUnknown) {
 			return RuntimeInputResult{Outcome: RuntimeInputUnknown}, errors.Join(ErrRuntimeInputUnknown, store.ErrCommitOutcomeUnknown)
@@ -647,7 +641,7 @@ func (m *Module) DeliverRuntimeInputChecked(ctx context.Context, request Runtime
 	if request.Mode == RuntimeInputText {
 		attempted, err = m.driverInputAdmitted(ctx, live, request.Text, request.Target.ExpectedLaunch, request.Target.ExpectedSID)
 	} else {
-		attempted, err = m.sendInputAdmitted(ctx, live, request.Raw, request.Target.ExpectedLaunch, request.Target.ExpectedSID)
+		attempted, err = m.sendInputAdmitted(ctx, live, request.Raw, request.Target.ExpectedLaunch, request.Target.ExpectedSID, rec)
 	}
 	if attempted && err == nil {
 		err = runtimeInputDeadline(ctx, deadline)

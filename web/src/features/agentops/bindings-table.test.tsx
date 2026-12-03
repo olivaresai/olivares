@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,13 +12,18 @@
 // success offers rows only while it is current. Reopening reads again. A change of
 // permission, tenant, principal or credential ends the cycle and the selection with
 // it, and a revoke confirmation left open does not outlive the tier it needed.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
+import { useTenantStore } from '@/stores/tenant'
 
 const auth = vi.hoisted(() => ({
   perms: new Set<string>(),
@@ -45,7 +50,7 @@ const api = vi.hoisted(() => ({
   createBinding: vi.fn(),
   revokeBinding: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })
@@ -56,7 +61,10 @@ vi.mock('@/features/console/api', () => ({
 }))
 
 import { BindingsTable } from './bindings-table'
-import type { ProviderBindingDTO, ProviderProfileDTO } from './types'
+import type {
+  ProviderBindingDTO,
+  ProviderProfileDTO,
+} from '@/lib/api/sessions/types'
 
 const homeA: ProviderProfileDTO = {
   profile_ref: 'ppf_a',
@@ -222,7 +230,54 @@ describe('BindingsTable — listing and revoking', () => {
     expect(api.revokeBinding).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Revoke' }))
-    await waitFor(() => expect(api.revokeBinding).toHaveBeenCalledWith('psb_1'))
+    await waitFor(() =>
+      expect(api.revokeBinding).toHaveBeenCalledWith(
+        'psb_1',
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
+  })
+
+  // A REVOKE PAUSED OFFLINE NEVER LANDS IN THE TENANT SWITCHED TO: the privileged
+  // hook's attempt is bound to the tenant of the click and refuses to resume after a
+  // switch, and the request names the tenant of the click.
+  it('sends no paused revoke into the tenant switched to', async () => {
+    useTenantStore.setState({ activeTenant: 't1' })
+    const user = userEvent.setup()
+    const { rerender, qc } = wrap()
+    await user.click(await screen.findByRole('button', { name: 'Revoke' }))
+    const dialog = await screen.findByRole('dialog')
+    onlineManager.setOnline(false)
+    try {
+      await user.click(within(dialog).getByRole('button', { name: 'Revoke' }))
+      expect(api.revokeBinding).not.toHaveBeenCalled()
+      // The click left the write paused, waiting for the network.
+      expect(qc.getMutationCache().findAll({ status: 'pending' })).not.toEqual(
+        [],
+      )
+
+      auth.tenant = 't2'
+      act(() => useTenantStore.setState({ activeTenant: 't2' }))
+      rerender()
+      act(() => onlineManager.setOnline(true))
+      // The paused write has settled (refused at dispatch) or was dropped
+      // with its boundary: a signal to wait on. A fixed sleep can end before
+      // a loaded runner resumes the write, and then proves nothing.
+      await waitFor(() =>
+        expect(qc.getMutationCache().findAll({ status: 'pending' })).toEqual(
+          [],
+        ),
+      )
+
+      expect(api.revokeBinding).not.toHaveBeenCalledWith(
+        'psb_1',
+        expect.objectContaining({ tenant: 't2' }),
+      )
+      expect(api.revokeBinding).not.toHaveBeenCalled()
+    } finally {
+      onlineManager.setOnline(true)
+      useTenantStore.setState({ activeTenant: null })
+    }
   })
 
   it('a reader sees no bind and no revoke; without read it sees a notice and asks nothing', async () => {
@@ -313,7 +368,12 @@ describe('BindingsTable — a revoke confirmation does not outlive its tier', ()
     const dialog = await screen.findByRole('dialog')
     rerender()
     await user.click(within(dialog).getByRole('button', { name: 'Revoke' }))
-    await waitFor(() => expect(api.revokeBinding).toHaveBeenCalledWith('psb_1'))
+    await waitFor(() =>
+      expect(api.revokeBinding).toHaveBeenCalledWith(
+        'psb_1',
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
     expect(toast.warning).not.toHaveBeenCalled()
   })
 })
@@ -567,11 +627,14 @@ describe('BindingsTable — binding a source under the engine’s current author
     )
     await user.click(within(dialog).getByRole('button', { name: 'Bind' }))
     await waitFor(() => expect(api.createBinding).toHaveBeenCalledOnce())
-    expect(api.createBinding).toHaveBeenCalledWith({
-      source_id: '0192f2c0-aaaa-7000-8000-000000000001',
-      source_revision: 3,
-      profile_ref: 'ppf_a',
-    })
+    expect(api.createBinding).toHaveBeenCalledWith(
+      {
+        source_id: '0192f2c0-aaaa-7000-8000-000000000001',
+        source_revision: 3,
+        profile_ref: 'ppf_a',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    )
     const body = api.createBinding.mock.calls[0][0] as Record<string, unknown>
     expect(Object.keys(body).sort()).toEqual([
       'profile_ref',
@@ -773,11 +836,14 @@ describe('BindingsTable — binding a source under the engine’s current author
     )
     await user.click(within(dialog).getByRole('button', { name: 'Bind' }))
     await waitFor(() =>
-      expect(api.createBinding).toHaveBeenCalledWith({
-        source_id: '0192f2c0-aaaa-7000-8000-000000000001',
-        source_revision: 3,
-        profile_ref: 'ppf_a',
-      }),
+      expect(api.createBinding).toHaveBeenCalledWith(
+        {
+          source_id: '0192f2c0-aaaa-7000-8000-000000000001',
+          source_revision: 3,
+          profile_ref: 'ppf_a',
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
   })
 
@@ -830,11 +896,14 @@ describe('BindingsTable — binding a source under the engine’s current author
     )
     await user.click(within(dialog).getByRole('button', { name: 'Bind' }))
     await waitFor(() =>
-      expect(api.createBinding).toHaveBeenCalledWith({
-        source_id: '0192f2c0-aaaa-7000-8000-000000000001',
-        source_revision: 3,
-        profile_ref: 'ppf_page_two',
-      }),
+      expect(api.createBinding).toHaveBeenCalledWith(
+        {
+          source_id: '0192f2c0-aaaa-7000-8000-000000000001',
+          source_revision: 3,
+          profile_ref: 'ppf_page_two',
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
   })
 

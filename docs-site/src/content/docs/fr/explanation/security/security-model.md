@@ -3,13 +3,11 @@ title: "Le modèle de sécurité"
 description: "La posture sécurisée par conception derrière Olivares AI — pourquoi la lecture d'abord, les données minimales, le refus par défaut et un audit à altération détectable sont les décisions de sécurité porteuses, et non l'énumération des menaces."
 ---
 
-:::note[Business]
-L’export d’audit (`GET /v1/audit/export`, `olivares audit export`), la vérification du registre (`GET /v1/audit/verify`, `olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), les archives en répertoire et la vérification d’archives externes nécessitent Business. Community conserve le registre signé, sa lecture et `olivares dr backup` ; les routes et commandes de preuve renvoient HTTP 501 ou le code de sortie 9. Le transfert d’audit et les transferts DDIL contenant des segments d’audit nécessitent aussi Business.
+:::note[Olivares AI Business]
+L’export d’audit (`GET /v1/audit/export`, `olivares audit export`), les preuves d’arbre (`olivares audit tree verify`, `olivares audit tree prove`), les archives en répertoire et la vérification d’archives externes nécessitent Olivares AI Business. Toutes les éditions conservent le registre signé, sa lecture, `olivares dr backup` et la vérification de votre propre registre (`olivares audit verify`, `GET /v1/audit/verify`) ; dans les autres éditions, les routes et commandes Olivares AI Business renvoient HTTP 501 ou le code de sortie 9. Le transfert d’audit et les transferts DDIL contenant des segments d’audit nécessitent aussi Olivares AI Business.
 :::
 
-Olivares AI est un produit de sécurité qui s'exécute **au sein de la propre
-infrastructure du client** et construit une carte de ce que chaque agent IA peut
-atteindre. Cela le rend à la fois hautement sensible et hautement précieux pour un
+Olivares AI s'exécute **au sein de la propre infrastructure du client** et gère les outils d'IA que ses équipes utilisent, avec la carte d'accès de ce que chaque agent IA peut atteindre. Cela le rend à la fois hautement sensible et hautement précieux pour un
 attaquant : un défaut dans ce produit est une compromission du parc du client. La barre
 est donc la plus élevée, et la posture est conçue pour **passer un pentest et un audit
 d'entreprise dès le départ** plutôt que d'être durcie ultérieurement.
@@ -81,7 +79,7 @@ passivement** sur d'autres. Là où lecture versus écriture ne peut être déte
 l'arête est marquée `unknown`, et l'attribution se réduit à `approximate` lorsqu'un
 compte de service partagé masque l'identité par agent. Le produit montre cela
 honnêtement plutôt que de fabriquer une certitude — voir
-[honnêteté & limites](/fr/start/honesty-and-limits/).
+[Limites](/fr/start/honesty-and-limits/).
 :::
 
 ## Tokens opaques et révocables plutôt que JWT
@@ -161,20 +159,20 @@ un système **WORM/SIEM** que le client contrôle, dans des formats standards (`
 portant le numéro de séquence, le hachage précédent,
 le hachage et la signature, et **jamais de données personnelles**. Une fois qu'une copie
 vit dans un stockage immuable hors du produit, un attaquant qui compromet l'hôte
-Olivares ne peut pas revenir en arrière et réécrire ce que le SIEM détient déjà. Cette
+Olivares AI ne peut pas revenir en arrière et réécrire ce que le SIEM détient déjà. Cette
 copie externe immuable — non la chaîne embarquée seule — est ce qu'un auditeur
 d'entreprise demande, et c'est ce que la télémétrie native ne donne pas.
 
 :::note[Deux chemins hors machine : le pull et un push réel]
 Le journal vérifiable atteint un SIEM par deux voies. L'export **pull**
-(`GET /v1/audit/export`) nécessite Business et constitue l'artefact qu'un
-exploitant archive. Un **push** nécessite aussi Business et est réel dès qu'il est configuré : un abonnement
+(`GET /v1/audit/export`) nécessite Olivares AI Business et constitue l'artefact qu'un
+exploitant archive. Un **push** nécessite aussi Olivares AI Business et est réel dès qu'il est configuré : un abonnement
 d'eventing `audit.recorded` démarre une pompe de journal par locataire qui livre chaque
 enregistrement scellé **au moins une fois** via le transport durable, protégé contre le
 SSRF, avec reprise et file de rebut (`modules/siemforward/forwarder.go`, câblé dans
 `cmd/olivares/boot.go`). `NopForwarder` s'applique lorsqu'aucun forwarding n'est
 configuré — ce n'est pas la seule implémentation existante. Le
-[guide Splunk](/fr/how-to/forward-audit-to-splunk/) documente les deux chemins ; la
+guide Splunk (Olivares AI Business) documente les deux chemins ; la
 vérification de signature se fait hors machine, contre la clé publique.
 :::
 
@@ -217,7 +215,7 @@ l'abonnement, non en paralysant le moteur en cours d'exécution.
 ## Auto-hébergé : le client décide de ce qui franchit son périmètre
 
 La propriété structurelle la plus forte de la conception est qu'il n'y a **pas de
-télémétrie obligatoire et, par défaut, aucune sortie du plan de contrôle**. Ne franchit
+télémétrie obligatoire et, par défaut, aucun appel sortant vers l'éditeur**. Ne franchit
 le périmètre du client que ce que celui-ci configure à cette fin : les appels à ses API
 de modèles, les sorties SIEM/webhook qu'il raccorde et, s'il en provisionne un, un
 fournisseur externe d'embeddings. Olivares AI s'exécute sur les propres
@@ -242,7 +240,7 @@ ISO 27001 et l'EU AI Act — journalisation d'audit, contrôle d'accès, intégr
 chiffrement, gestion des changements — afin qu'elle passe la revue le moment venu. La
 certification formelle est une étape ultérieure et distincte ; la conception la rend
 possible, elle ne la revendique pas. La page
-[honnêteté & limites](/fr/start/honesty-and-limits/) est le contrat liant sur ce qui est
+[Limites](/fr/start/honesty-and-limits/) est le contrat liant sur ce qui est
 construit aujourd'hui versus conçu.
 :::
 

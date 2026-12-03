@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,8 +6,8 @@
 //
 // The console used to model a session TWICE: an observed session under Visibility
 // (`/sessions`, sessions:live:read) and an operated run under Management
-// (`/agentops`, sessions:run:read), in different nav sections, with a detail card on
-// only one of the two. That asked the operator to know, before looking, whether the
+// (`/agentops`, sessions:run:read, now a retired door that lands on `/sessions`), in
+// different nav sections, with a detail card on only one of the two. That asked the operator to know, before looking, whether the
 // session had been discovered or launched — which is the very thing they came to the
 // screen to find out.
 //
@@ -19,14 +19,14 @@
 // recording credential through that same identity, and runtime_bridge.go:80 captures
 // it off the stream-json init frame).
 
-import { toolName } from '@/features/agentops/engine-tools'
-import type { RunDTO, RunState, Transport } from '@/features/agentops/types'
+import { toolName } from '@/lib/api/sessions/engine-tools'
+import type { RunDTO, RunState, Transport } from '@/lib/api/sessions/types'
 import {
   sessionNameLadder,
   type SessionNameSource,
 } from '@/features/home/work-line'
 import { refTail } from '@/features/shared/entity-names'
-import { runFolder } from './folder'
+import { namedRunFolder, runFolder, type FolderNames } from './folder'
 import type { Attribution, LiveDTO } from './types'
 import type { SessionTarget } from './session-target'
 
@@ -145,7 +145,21 @@ export function runWantsAPerson(run: RunDTO): boolean {
  * the engine names `pending_approval_ref` only while the run is running. */
 export function runAwaitedApproval(run: RunDTO): string | undefined {
   if (run.state === 'waiting_approval') return run.approval_ref || undefined
+  if (run.state === 'stopped') return run.resume_approval_ref || undefined
   return isLiveRun(run) ? run.pending_approval_ref || undefined : undefined
+}
+
+const ENGINE_STOPPED_REASON =
+  'the engine stopped; resume the session to continue'
+const ENGINE_DIED_REASON = 'the engine died; resume the session to continue'
+
+/** True while a stopped run carries the engine's own restart-resume marker. */
+export function isEngineStoppedRun(run: RunDTO): boolean {
+  if (run.state !== 'stopped') return false
+  const reason = run.reason ?? ''
+  return (
+    reason === ENGINE_STOPPED_REASON || reason.startsWith(ENGINE_DIED_REASON)
+  )
 }
 
 /**
@@ -270,6 +284,9 @@ export interface Grants {
   runRead: boolean
   runWrite: boolean
   runAdmin: boolean
+  /** sessions:stop:write, the stop route's own permission: a person who stops sessions
+   * without driving them (the helpdesk) is offered Stop. Left out, Stop follows runWrite. */
+  stop?: boolean
 }
 
 /**
@@ -330,7 +347,11 @@ export function capabilities(
     running && bridged && grants.runWrite,
     !running ? 'state' : !bridged ? 'transport' : 'permission',
   )
-  cap('stop', live && grants.runWrite, !live ? 'state' : 'permission')
+  cap(
+    'stop',
+    live && (grants.stop ?? grants.runWrite),
+    !live ? 'state' : 'permission',
+  )
   cap(
     'resume',
     isResumableRun(run) && grants.runWrite,
@@ -698,21 +719,63 @@ export function runTitle(s: UnifiedSession): string | null {
  * the project the observed session's own hooks reported. A session whose hooks said
  * nothing is named by its tool alone.
  */
-export function sessionPlace(s: UnifiedSession): string | null {
-  const tool = sessionTool(s)
-  const folder = sessionFolder(s)
-  if (!tool) return folder
-  return folder ? `${tool} \u00b7 ${folder}` : tool
+export function sessionPlace(
+  s: UnifiedSession,
+  names?: FolderNames,
+): string | null {
+  return placeOf(sessionTool(s), sessionFolder(s, names))
 }
 
-/** The folder a session works in, by its name, or null when nothing named one. A launched
- * run's own folder is named by its id and means nothing to a person (`runFolder` refuses
- * it), and its hooks report that same folder as the project. */
-export function sessionFolder(s: UnifiedSession): string | null {
+/** "tool · folder", either part alone, or null when neither is known. */
+function placeOf(tool: string | null, folder: string | null): string | null {
+  return [tool, folder].filter(Boolean).join(' \u00b7 ') || null
+}
+
+/**
+ * WHAT A PERSON READS FOR ONE RUN, where a screen holds a run and not a session: the name
+ * its operator typed, else the phrase the engine cut from its first message, else its tool
+ * and folder, else the distinguishing tail of its reference. Never the raw reference, never
+ * empty: a console launch with no typed name has no `name`, and every reader that fell
+ * back to `run_ref` painted an identifier where a name had been.
+ *
+ * A session's heading does not call this: its rungs read every run of the session, the
+ * observed row's tool and project, and the tail of the provider's session id, which one
+ * run does not carry.
+ */
+export function runLabel(run: RunDTO): string {
+  return runName(run) ?? refTail(run.run_ref)
+}
+
+/** `runLabel` without its last rung: the typed name, else the title, else its tool and
+ * folder, else `null`, for a reader that paints its own word and reference beside it. */
+export function runName(run: RunDTO): string | null {
+  return (
+    run.name?.trim() ||
+    run.title?.trim() ||
+    placeOf(
+      run.provider_driver ? toolName(run.provider_driver) : null,
+      runFolder(run),
+    )
+  )
+}
+
+export type { FolderNames } from './folder'
+
+/** The folder a session works in, by its name, or null when nothing named one. A folder
+ * registered on the server is called by the name it was registered under when the caller
+ * holds the names: a person's own folder lives in a directory named by their account's id
+ * («My files» is its name), and that id tells a person nothing. Otherwise the directory's
+ * last name; a launched run's own folder is named by its id and means nothing to a person
+ * (`runFolder` refuses it), and its hooks report that same folder as the project. */
+export function sessionFolder(
+  s: UnifiedSession,
+  names?: FolderNames,
+): string | null {
   const run = primaryRun(s.runs)
   const reported = s.live?.project
   return (
-    runFolder(run) ?? (reported && reported !== run?.run_ref ? reported : null)
+    namedRunFolder(run, names) ??
+    (reported && reported !== run?.run_ref ? reported : null)
   )
 }
 
@@ -759,6 +822,7 @@ export function sessionDriver(s: UnifiedSession): string | null {
 export function sessionListName(
   s: UnifiedSession,
   untitled: string,
+  names?: FolderNames,
 ): { text: string; from: SessionNameSource | 'place' } {
   const named = sessionNameLadder(
     operatorName(s),
@@ -767,7 +831,7 @@ export function sessionListName(
     runTitle(s),
   )
   if (named.from !== 'action' && named.from !== 'untitled') return named
-  const place = sessionPlace(s)
+  const place = sessionPlace(s, names)
   return place
     ? { text: place, from: 'place' }
     : { text: untitled, from: 'untitled' }
@@ -784,8 +848,9 @@ export function sessionNaming(
   s: UnifiedSession,
   untitled: string,
   shared?: ReadonlySet<string>,
+  names?: FolderNames,
 ): { name: string; shortId: string | null; reference: string } {
-  const { text, from } = sessionListName(s, untitled)
+  const { text, from } = sessionListName(s, untitled, names)
   return {
     name: text,
     // The tail tells apart an untitled row, and any row whose name another row of the
@@ -801,11 +866,12 @@ export function sessionNaming(
 export function sharedNames(
   sessions: readonly UnifiedSession[],
   untitled: string,
+  names?: FolderNames,
 ): ReadonlySet<string> {
   const seen = new Set<string>()
   const shared = new Set<string>()
   for (const s of sessions) {
-    const { text } = sessionListName(s, untitled)
+    const { text } = sessionListName(s, untitled, names)
     if (seen.has(text)) shared.add(text)
     seen.add(text)
   }

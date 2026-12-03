@@ -3,21 +3,21 @@ title: Trust & procurement
 description: >-
   What a buyer's security team can verify today: certification readiness (not
   claims), the pen-test program, support response-target model, accessibility conformance,
-  and machine-readable compliance evidence — and what is honestly not there yet.
+  and machine-readable compliance evidence, and what is not there yet.
 ---
 
 This page is the entry point for security, compliance and procurement teams
 evaluating Olivares AI. The product's compliance posture follows one rule,
 enforced in code as much as in prose: **state what is built and verifiable; never
 claim an attestation that does not exist.** The compliance module reports a
-control backed only by design evidence as `by_design` — never `satisfied` — and
+control backed only by design evidence as `by_design`, never `satisfied`, and
 every framework entry in the catalog carries its own "not a certification"
 disclaimer.
 
 :::note[Current status, no surprises]
 Olivares AI holds **no SOC 2 report, no ISO/IEC 27001 or 42001 certificate**, has
 **not yet undergone a third-party penetration test**, and is **not** listed in the
-CSA STAR Registry. What exists instead — and is arguably more useful pre-contract —
+CSA STAR Registry. What exists instead, and is arguably more useful pre-contract,
 is a verifiable readiness package: control-by-control mappings to evidence you can
 pull from a running deployment yourself, plus the explicit list of decisions
 (certification engagements, pen-test contracting)
@@ -29,32 +29,32 @@ product.
 
 The full buyer-facing package lives in the repository under `docs/trust/`:
 
-- **Certification readiness** — SOC 2 Type II, ISO/IEC 27001:2022 and ISO/IEC
+- **Certification readiness**: SOC 2 Type II, ISO/IEC 27001:2022 and ISO/IEC
   42001:2023 mappings from each control to the product capability and the live
   evidence endpoint that backs it, including the AI-specific evidence a 2026
   auditor asks about (prompt/interaction logging, model versioning, lineage,
   LLM sub-processor inventory).
-- **Questionnaire answer bank** — pre-verified vendor answers aligned to the
+- **Questionnaire answer bank**: pre-verified vendor answers aligned to the
   Shared Assessments SIG 2026 domains and ready to transcribe into a CSA AI-CAIQ
   for STAR for AI Level 1.
-- **Penetration-testing program** — committed cadence (scoped third-party test at
+- **Penetration-testing program**: committed cadence (scoped third-party test at
   first commercial GA, annual thereafter, event-driven re-tests), scope, and a
   remediation workflow wired to the published CVE remediation targets in `SECURITY.md`.
-- **Reference architecture** — deployment topologies (single-node, HA
+- **Reference architecture**: deployment topologies (single-node, HA
   active-passive, multi-region, air-gapped), trust zones, dated sizing measurements
   with workload limits, planning estimates, RPO/RTO targets, and the
   IdP/SIEM/ITSM/KMS integration surface.
-- **EU procurement artifacts** — an EU AI Act Annex IV technical-documentation
+- **EU procurement artifacts**: an EU AI Act Annex IV technical-documentation
   template populated from live evidence, and a clause-by-clause crosswalk to the
   Commission's MCC-AI model contractual clauses (High-Risk and Light variants).
-- **Agent safety case** — a forward-looking, CAE-style structured argument
-  template with honest residual-risk columns.
-- **Single-vendor risk** — the viability objection answered structurally: the
-  AGPL core is the complete governance platform with nothing internally
-  feature-capped to upsell (a small additive commercial line is built separately
-  and distributed privately, absent from the open binary — it adds capability on
-  top, never subtracting from the open core); in that open binary the
-  license key is attestation-only and offline — it enables nothing — and builds
+- **Agent safety case**: a forward-looking, CAE-style structured argument
+  template with residual-risk columns.
+- **Single-vendor risk** (the viability objection answered structurally):
+  Olivares AI Community, the AGPL build, is the basic edition and runs on its own.
+  Olivares AI Engineer and Olivares AI Business are built separately and
+  distributed privately, absent from the open binary, which answers what they
+  hold with one line naming the edition. In that open binary the
+  license key is attestation-only and offline (it enables nothing), and builds
   are reproducible and provenance-attested, so continuity does not depend on the
   vendor's existence.
 
@@ -63,18 +63,18 @@ The full buyer-facing package lives in the repository under `docs/trust/`:
 Self-hosting inverts the usual attestation relationship: most controls a SOC 2
 report would attest, you can verify directly in your own deployment.
 
-- **Releases:** cosign signatures, SBOM, SLSA Build L3 (SLSA v1.2) provenance, OpenVEX — see
+- **Releases:** cosign signatures, SBOM, SLSA Build L3 (SLSA v1.2) provenance, OpenVEX, see
   [Verify a release](/how-to/verify-a-release/).
 - **Security contact & disclosure:** the reporting channel, the coordinated-disclosure
   timeline and the CVE remediation targets are published in `SECURITY.md` and advertised
   machine-readably at [`/.well-known/security.txt`](https://olivares.ai/.well-known/security.txt)
   (RFC 9116), so a scanner or researcher discovers the channel without asking.
 - **Tamper-evidence:** the append-only, hash-chained, per-event-signed audit
-  ledger verifies offline — see the [security model](/explanation/security/security-model/).
+  ledger verifies offline: see the [security model](/explanation/security/security-model/).
 - **Live compliance evidence:** framework status, gap analysis, sealed evidence
   packages (JSON/CSV/OSCAL), model AIBOMs (CycloneDX 1.6 / SPDX 3.0.1 AI
   profile), model cards, and the regulatory calendar are all API responses, not
-  PDFs — the product treats compliance dates and mappings as version-pinned data.
+  PDFs: the product treats compliance dates and mappings as version-pinned data.
 - **Operational claims:** distinguish operating targets, scoped historical
   measurements and customer commitments. SLO and RPO/RTO targets are not measured
   baselines; sizing observations apply only to their recorded workload and platform.
@@ -85,8 +85,8 @@ report would attest, you can verify directly in your own deployment.
 
 ## Support and accessibility
 
-- Business includes business-hours email support, best effort with no response
-  target. Enterprise adds non-binding first-response targets agreed in the contract.
+- Olivares AI Business includes business-hours email support, best effort with no response
+  target. Olivares AI Enterprise adds non-binding first-response targets agreed in the contract.
   The support model and escalation path are published in `SUPPORT.md` and the
   [current offer](https://olivares.ai/pricing); the escalation chain is one person
   deep today.
@@ -108,11 +108,11 @@ per-version compliance artifacts through the
 
 ## Where to go next
 
-- [Security model](/explanation/security/security-model/) — how the platform
+- [Security model](/explanation/security/security-model/): how the platform
   defends itself.
-- [Threat model](/explanation/security/threat-model/) — adversaries and trust
+- [Threat model](/explanation/security/threat-model/): adversaries and trust
   boundaries.
-- [Honesty and limits](/start/honesty-and-limits/) — what runs today versus what
+- [Limits](/start/honesty-and-limits/): what runs today versus what
   is planned, product-wide.
-- [Trust Center](https://olivares.ai/trust) — public supply-chain verification
+- [Trust Center](https://olivares.ai/trust): public supply-chain verification
   and compliance status.

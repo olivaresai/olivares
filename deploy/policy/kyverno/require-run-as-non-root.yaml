@@ -7,7 +7,7 @@
 # pattern below requires one of those two shapes; anything else (absent, or an
 # explicit false) is rejected — never assumed safe. This is the same control the
 # upstream Pod Security "restricted" profile applies, bound client-side to the
-# Olivares deny-by-default posture (it is not the control-plane PDP).
+# Olivares deny-by-default posture (it is not the server PDP).
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:

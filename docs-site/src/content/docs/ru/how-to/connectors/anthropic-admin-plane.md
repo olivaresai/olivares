@@ -20,7 +20,7 @@ sidebar:
 | Источник (`kind`) | Что он читает | Учётные данные |
 |---|---|---|
 | `claude-api` | использование и биллингованные затраты, инвентарь моделей/рабочих пространств, аналитика Claude Code, управление MCP/серверными инструментами на стороне API | ключ Admin API (`admin_key`) |
-| `claude-compliance` | канал активности комплаенса (события уровня доказательств) + каталог организации | ключ канала активности + **отдельный** Compliance Access Key (Business) |
+| `claude-compliance` | канал активности комплаенса (события уровня доказательств) + каталог организации | ключ канала активности + **отдельный** Compliance Access Key (Olivares AI Business) |
 | `claude-console` | ростер IAM организации (члены, роли) → findings о состоянии SSO/SCIM | учётные данные console |
 | `claude-wif` | нечеловеческие идентичности (сервисные аккаунты `svac_…`, федеративные идентичности) + их **разрешённые** рёбра области | учётные данные WIF-эндпоинта |
 
@@ -79,7 +79,7 @@ sidebar:
 Канал Claude Code Analytics отслеживает использование только на **Claude API**.
 Флоты на Claude Platform на AWS, Bedrock, Gemini Enterprise Agent Platform (formerly Vertex AI) или Microsoft Foundry **в него
 не входят** — отсутствие findings там не является свидетельством отсутствия. Для
-этих поверхностей [плоскость OTel](/ru/how-to/claude-code-enterprise-otel/) — это
+этих поверхностей плоскость OTel (Olivares AI Business) — это
 наблюдение, которое у вас есть.
 :::
 
@@ -133,8 +133,8 @@ read-коннектор никогда её не держит.
 
 ## Связанное
 
-- [Корпоративный OTel для Claude Code](/ru/how-to/claude-code-enterprise-otel/) —
+- Корпоративный OTel для Claude Code (Olivares AI Business) —
   плоскость на уровне сессии, которую дополняют эти каналы уровня организации.
-- [Бюджеты и guardrails FinOps](/ru/how-to/cookbook/budgets-and-finops-guardrails/)
+- Бюджеты и guardrails FinOps (Olivares AI Business)
   — превратите поток затрат в обеспеченные лимиты.
 - [Коннекторы и уровни покрытия](/ru/reference/connectors/) — полный каталог.

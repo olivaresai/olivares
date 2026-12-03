@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,10 +8,10 @@ package main
 
 // ⚠ PROTOCOL-UNIT PROOF. connectStub below is an owned, in-process HTTP fixture that follows the
 // connect-v1 request/response shapes this client implements (license_connect_wire.go, provisional
-// per an internal design note (not shipped)). It is NOT the
+// until the license service's accepted delivery). It is NOT the
 // license Worker and NOT D1: its proofs, idempotent replay and fault injection model the protocol
 // contract so the CLIENT's persistence, verification and preservation rules can be driven through
-// the real command tree. The joint Worker/D1 client proof follows B's accepted delivery.
+// the real command tree. The joint Worker/D1 client proof follows that accepted delivery.
 
 import (
 	"bytes"
@@ -131,7 +131,12 @@ func (s *connectStub) write(w http.ResponseWriter, status int, obj any) []byte {
 
 func (s *connectStub) refuseWith(w http.ResponseWriter, status int, code string) {
 	w.Header().Set(connectv1.HeaderError, code)
-	s.write(w, status, map[string]any{"error": code, "action": "server text the client must not echo"})
+	body := map[string]any{"error": code, "action": "server text the client must not echo"}
+	if code == string(connectv1.ErrLicenseActiveElsewhere) {
+		// The service names the server where the license is active, and since when.
+		body["active_server"], body["active_since"] = "build-01", "2026-11-02T08:30:00Z"
+	}
+	s.write(w, status, body)
 }
 
 // dropAfterCommit closes the connection without an answer: the effect is committed and the
@@ -235,7 +240,7 @@ func (s *connectStub) credentialAnswer(d *stubDep) map[string]any {
 	return map[string]any{"deployment_id": d.id, "slot": 1, "purpose": "production", "parent": nil, "pop_kid": d.kid,
 		"binding_epoch": d.epoch, "credential": blob, "credential_serial": fmt.Sprintf("conn_production_%s_%d", d.id, d.seq),
 		"credential_issue_seq": d.seq, "phase": "term", "credential_effective_until": effective,
-		"ota": ota, "exp": time.Now().Add(24 * time.Hour).Unix(), "version": "26.900"}
+		"ota": ota, "exp": time.Now().Add(24 * time.Hour).Unix(), "version": "1.9.0"}
 }
 
 // replay answers a repeated operation from its stored result; ok is false when there is none.
@@ -1235,12 +1240,12 @@ func TestUpgradeConnectRefreshesThenDownloadsWithTheFreshBearer(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1 := buildStub(t, "26.700")
-	v2 := buildStub(t, "26.800")
+	v1 := buildStub(t, "1.7.0")
+	v2 := buildStub(t, "1.8.0")
 	stub := newConnectStub(t)
 	c := newConnectCLI(t, stub)
 	dep := c.bind()
-	f := newV1Fixture(t, "26.800", "biz", v2)
+	f := newV1Fixture(t, "1.8.0", "biz", v2)
 	gateway, err := url.Parse(f.server.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -1269,7 +1274,7 @@ func TestUpgradeConnectRefreshesThenDownloadsWithTheFreshBearer(t *testing.T) {
 		if code := upgrade(target); code != exitcode.Auth {
 			t.Fatalf("exit %d, want Auth", code)
 		}
-		if got := runsVersion(t, target); !strings.Contains(got, "26.700") {
+		if got := runsVersion(t, target); !strings.Contains(got, "1.7.0") {
 			t.Fatalf("the binary changed: %q", got)
 		}
 		if !bytes.Equal(c.license(), lic) {
@@ -1288,7 +1293,7 @@ func TestUpgradeConnectRefreshesThenDownloadsWithTheFreshBearer(t *testing.T) {
 		if code := upgrade(target); code != exitcode.OK {
 			t.Fatalf("connected upgrade exit %d", code)
 		}
-		if got := runsVersion(t, target); !strings.Contains(got, "26.800") {
+		if got := runsVersion(t, target); !strings.Contains(got, "1.8.0") {
 			t.Fatalf("target not upgraded: %q", got)
 		}
 		kr, _ := licenseKeyringForDataDir(c.dir)
@@ -1318,6 +1323,9 @@ func TestUpgradeConnectFlagCombinationsAndTimer(t *testing.T) {
 		"with a bundle":      {"--enterprise", "--connect", "--bundle", "x.tar.gz"},
 		"with a token":       {"--enterprise", "--connect", "--token", "pasted-bearer"},
 	} {
+		if name == "without enterprise" && thisEdition.name == "enterprise" {
+			continue // the Business build upgrades only from the licensed channel: --enterprise is implied there
+		}
 		code, _, _, err := runCLIExit(t, append([]string{"upgrade", "--data-dir", dir}, args...)...)
 		if code != exitcode.Usage {
 			t.Errorf("%s: exit %d (%v), want Usage", name, code, err)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -82,7 +82,9 @@ vi.mock('@/features/console/use-edition-badge', () => ({
 it('shows the commercial badge in the search header outside the result list', async () => {
   useCommandStore.getState().setOpen(true)
   renderIntel(<CommandMenu />)
-  const badge = await screen.findByLabelText('Enterprise edition')
+  const badge = await screen.findByLabelText(
+    'Olivares AI Business (Olivares AI Enterprise contract)',
+  )
   expect(badge.closest('[cmdk-input-wrapper]')).not.toBeNull()
   expect(badge.closest('[role="listbox"]')).toBeNull()
 })

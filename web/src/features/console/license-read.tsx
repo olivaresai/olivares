@@ -1,21 +1,23 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The license read as the License tab states it: a failed refresh is not the last success,
 // and no prior success is not "no license". A paid build's license cards compose these
 // facts with their own reads (PANEL_EXTENSIONS.licenseCards).
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import type { LicenseStatusDTO } from './api'
 import { Button } from '@/components/ui/button'
 import { CaveatNotice } from '@/features/_intel'
 import { ApiError } from '@/lib/api/errors'
+import { editionKey } from '@/lib/edition'
 import { cn } from '@/lib/utils'
 
 export const DISCLOSURE_SUMMARY_CLASS = cn(
   'cursor-pointer rounded-sm text-body text-foreground',
-  'outline-none focus-visible:ring-2 focus-visible:ring-ring',
-  'focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+  'outline-none focus-ring',
+  'focus-ring',
 )
 
 /** The license GET used to compose entitlement — never a write. */
@@ -40,6 +42,19 @@ export function catalogueErrorDetail(error: unknown): CatalogueErrorDetail {
     }
   }
   return {}
+}
+
+/**
+ * The edition a license read names: the one its live license entitles on the licensed build
+ * (Engineer, Business or Enterprise), else the build (lib/edition.ts editionKey); an unknown
+ * build string is shown as the engine wrote it.
+ */
+export function licenseEditionName(
+  license: Pick<LicenseStatusDTO, 'edition' | 'licensed_edition'>,
+  t: TFunction,
+): string {
+  const key = editionKey(license.edition, license.licensed_edition)
+  return key ? t(`console:license.editions.${key}`) : license.edition
 }
 
 /** Slice of a license query. Stale `data` after an error is last success, not current. */
@@ -109,9 +124,7 @@ export function LicenseReadStatus({
   }
   if (read.kind === 'failed') {
     const edition = read.lastSuccess?.edition
-      ? t(`license.editions.${read.lastSuccess.edition}`, {
-          defaultValue: read.lastSuccess.edition,
-        })
+      ? licenseEditionName(read.lastSuccess, t)
       : t('entitlement.unknown')
     const status = read.lastSuccess?.status
       ? t(`license.statuses.${read.lastSuccess.status}`, {
@@ -162,9 +175,7 @@ export function LicenseReadStatus({
     )
   }
   const edition = license.edition
-    ? t(`license.editions.${license.edition}`, {
-        defaultValue: license.edition,
-      })
+    ? licenseEditionName(license, t)
     : t('entitlement.unknown')
   const status = license.status
     ? t(`license.statuses.${license.status}`, {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -138,6 +138,55 @@ func TestClaudeUsageLimitResultIsAFactOnTheRun(t *testing.T) {
 	}
 }
 
+// A turn the tool ended on an error other than a limit is a fact on the run, because the
+// process lives on and the run state cannot say it. The next good turn clears it.
+func TestClaudeFailedTurnIsAFactOnTheRun(t *testing.T) {
+	refused := []byte(`{"type":"result","subtype":"success","is_error":true,"api_error_status":403,"result":"API Error: 403"}`)
+	for _, tc := range []struct {
+		name string
+		turn []byte
+		want bool
+	}{
+		{"the provider refused it", refused, true},
+		{"a server error", []byte(`{"type":"result","subtype":"success","is_error":true,"api_error_status":500,"result":"API Error: 500"}`), true},
+		{"an interrupted turn names no provider error", []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom"}`), false},
+		{"a limit is its own fact", []byte(`{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"slow down"}`), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fr := &fakeRunner{initSID: "sess-turn"}
+			m, _, tenant, _ := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
+			ctx := context.Background()
+			dto, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
+				Transport: TransportStreamJSON, Isolation: IsolationNative,
+				Actor: "user:u1", ActorKind: "user",
+			})
+			if err != nil {
+				t.Fatalf("createRun: %v", err)
+			}
+			waitFor(t, "session id capture", func() bool {
+				d, _ := m.getRun(ctx, tenant, dto.RunRef)
+				return d.ClaudeSessionID == "sess-turn"
+			})
+			read := func(want string, frame []byte) runDTO {
+				fr.lastProc().out <- OutputFrame{Stream: streamStdout, Data: frame}
+				fr.lastProc().out <- OutputFrame{Stream: streamStdout, Data: []byte(`{"type":"system","subtype":"status","permissionMode":"` + want + `"}`)}
+				var d runDTO
+				waitFor(t, "the frames were read", func() bool {
+					d, _ = m.getRun(ctx, tenant, dto.RunRef)
+					return d.ToolMode == want
+				})
+				return d
+			}
+			if d := read("plan", tc.turn); d.TurnFailed != tc.want {
+				t.Fatalf("after the turn: TurnFailed = %v, want %v", d.TurnFailed, tc.want)
+			}
+			if d := read("default", []byte(resultFrame)); d.TurnFailed {
+				t.Fatal("a successful turn did not clear TurnFailed")
+			}
+		})
+	}
+}
+
 // A 429 the tool does not type as a usage limit is a rate limit: the kind says so
 // and no reset time is invented for it. A result that failed for another reason
 // carries no limit at all.
@@ -207,11 +256,17 @@ func TestClaudeOnlyALimitSetsTheLimit(t *testing.T) {
 // failed turn. The run carries the usage limit with the exhausted window's reset
 // time, and the next completed turn clears it.
 func TestCodexUsageLimitIsAFactOnTheRun(t *testing.T) {
-	abs, err := filepath.Abs(codexUsageLimitFrames)
+	frames, err := os.ReadFile(codexUsageLimitFrames)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m, st, tenant, prof := codexHarness(t, AuthSourceAccountHome)
+	// The replay is copied into the account home: the confined child reads there, not the
+	// test data of the repository.
+	abs := filepath.Join(prof.ConfigHome, "frames.jsonl")
+	if err := os.WriteFile(abs, frames, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	setCodexFixture(t, prof, codexFixture{
 		ThreadID: "thread-limit", Account: "apikey", CompleteTurn: true, FirstTurnReplay: abs,
 	})
@@ -262,11 +317,12 @@ func TestCodexOnlyALimitErrorSetsTheLimit(t *testing.T) {
 		{"an interrupted turn", turn("interrupted", `"usageLimitExceeded"`), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "frames.jsonl")
+			m, _, tenant, prof := codexHarness(t, AuthSourceAccountHome)
+			// In the account home, which the confined child may read (a test temp dir is outside its view).
+			path := filepath.Join(prof.ConfigHome, "frames.jsonl")
 			if err := os.WriteFile(path, []byte(tc.line+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			m, _, tenant, prof := codexHarness(t, AuthSourceAccountHome)
 			setCodexFixture(t, prof, codexFixture{ThreadID: "thread-limit", Account: "apikey", CompleteTurn: true, FirstTurnReplay: path})
 			ctx := context.Background()
 			dto, err := codexLaunch(t, m, tenant, prof)
@@ -343,11 +399,12 @@ func TestCodexLimitTakesTheLatestUsedUpWindow(t *testing.T) {
 			`{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1791992788}}}}`, failed}, rfc(1791999999)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "frames.jsonl")
+			m, _, tenant, prof := codexHarness(t, AuthSourceAccountHome)
+			// In the account home, which the confined child may read (a test temp dir is outside its view).
+			path := filepath.Join(prof.ConfigHome, "frames.jsonl")
 			if err := os.WriteFile(path, []byte(strings.Join(tc.lines, "\n")+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			m, _, tenant, prof := codexHarness(t, AuthSourceAccountHome)
 			setCodexFixture(t, prof, codexFixture{ThreadID: "thread-limit", Account: "apikey", FirstTurnReplay: path})
 			ctx := context.Background()
 			dto, err := codexLaunch(t, m, tenant, prof)
@@ -485,7 +542,7 @@ func TestClaudeWindowEventFieldsAreReadOnTheirOwn(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, ok := parseLimitFrame([]byte(tc.line))
-			if !ok || f.Rejected != tc.rejected || f.ResetsAt.Unix() != tc.resetsAt && !(tc.resetsAt == 0 && f.ResetsAt.IsZero()) {
+			if !ok || f.Rejected != tc.rejected || f.ResetsAt.Unix() != tc.resetsAt && (tc.resetsAt != 0 || !f.ResetsAt.IsZero()) {
 				t.Fatalf("parse = %+v ok=%v, want rejected=%v resetsAt=%d", f, ok, tc.rejected, tc.resetsAt)
 			}
 		})

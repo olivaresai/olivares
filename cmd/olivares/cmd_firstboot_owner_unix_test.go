@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -131,7 +131,7 @@ func TestFirstBootNewTokenAsRootWritesTheEngineAccount(t *testing.T) {
 		if strings.Contains(out.String(), "olst_") {
 			t.Errorf("a token the engine could not read was printed:\n%s", out.String())
 		}
-		if !strings.Contains(err.Error(), "restart the engine") {
+		if !strings.Contains(err.Error(), "run this command again, as root or as the engine's own account") {
 			t.Errorf("the error does not say how to get a fresh token: %v", err)
 		}
 		if _, statErr := os.Lstat(tokenPath); !os.IsNotExist(statErr) {

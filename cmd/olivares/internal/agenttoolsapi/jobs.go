@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,7 +41,7 @@ func (m *Module) save(j *savedJob) error {
 	if err != nil {
 		return err
 	}
-	defer m.files.Remove(tmp)
+	defer func() { _ = m.files.Remove(tmp) }() // after the rename there is no temporary left to remove
 	if _, err = f.Write(b); err == nil {
 		err = f.Sync()
 	}
@@ -108,7 +108,7 @@ func (m *Module) recover() error {
 		}
 		if j.State == "running" {
 			j.State = "interrupted"
-			j.Error = "The control plane stopped before recording the outcome. Check inventory before retrying."
+			j.Error = "The server stopped before recording the outcome. Check inventory before retrying."
 			j.UpdatedAt = time.Now().UTC()
 			if !m.readOnly {
 				if err = m.save(&j); err != nil {

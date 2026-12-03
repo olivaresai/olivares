@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,12 +10,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 func activationWith(entries ...ActivationEntry) *ActivationManifest {
@@ -57,6 +59,43 @@ func operator(t *testing.T) auth.Principal {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// The invitations policy is stored under its own key of the deployment settings record, written by the
+// authenticator. Every product-settings writer rewrites the whole record through productSettingsDoc, so a
+// key that struct does not declare is lost at the next save: the saved window would go back to seven days.
+func TestProductSettingsSavesKeepTheInvitationsPolicy(t *testing.T) {
+	settings := settingsOnBareStore(t)
+	ctx := t.Context()
+	authr := auth.NewAuthenticator(settings.st, nil)
+	admin := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID(), Superadmin: true}
+	if _, err := authr.SetInvitationPolicy(ctx, admin, auth.InvitationPolicy{TTLDays: 14}); err != nil {
+		t.Fatal(err)
+	}
+	// Each of these rewrites the whole document through the typed struct.
+	if err := settings.writeModules(ctx, operator(t), "test.modules", []string{"eventing"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.SaveSessionIdleSettings(ctx, operator(t), api.SessionIdleSettings{IdleStopMinutes: 6}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.SaveEditionSetting(ctx, operator(t), editionTestKey, editionTestValue, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.SaveActivation(ctx, operator(t), activationWith(reportingActive), nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := authr.InvitationPolicy(ctx)
+	if err != nil || got.TTLDays != 14 {
+		t.Fatalf("invitations policy after four other saves = %+v, %v; want 14 days", got, err)
+	}
+	// And the other direction: saving the policy keeps what the other writers stored.
+	if _, err := authr.SetInvitationPolicy(ctx, admin, auth.InvitationPolicy{TTLDays: 21}); err != nil {
+		t.Fatal(err)
+	}
+	if idle, err := settings.SessionIdleSettings(ctx); err != nil || idle.IdleStopMinutes != 6 {
+		t.Fatalf("session idle after the policy save = %+v, %v; want 6 minutes", idle, err)
+	}
 }
 
 // An install from before the record exists keeps its activation: the node's
@@ -307,5 +346,44 @@ func TestActivationOverlayMatchesOnlyWhatTheEngineWasGiven(t *testing.T) {
 	publishActivationOverlay(&ActivationManifest{})
 	if !activationOverlayMatches(&ActivationManifest{}) {
 		t.Fatal("an empty overlay did not match an empty manifest")
+	}
+}
+
+func TestActivationDefaultsRespectLaterModuleChoices(t *testing.T) {
+	_, p := bootForSettings(t)
+	before := thisEdition.activationDefaults
+	thisEdition.activationDefaults = func(old, next *ActivationManifest) []string {
+		if (old == nil || len(old.Modules) == 0) && len(next.Modules) > 0 {
+			return []string{"redteam", "deploy"}
+		}
+		return nil
+	}
+	t.Cleanup(func() { thisEdition.activationDefaults = before })
+	ctx := context.Background()
+	active := &ActivationManifest{Modules: []string{"example"}}
+	if err := p.write(ctx, operator(t), "test.activate", active); err != nil {
+		t.Fatal(err)
+	}
+	doc, _, err := p.load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Modules == nil || !slices.Contains(doc.Modules.Selected, "redteam") || !slices.Contains(doc.Modules.Selected, "deploy") {
+		t.Fatalf("activation did not select defaults: %+v", doc.Modules)
+	}
+	service := moduleSelectionService{settings: p, running: moduleProfile{active: map[string]bool{}}, restart: func(string) error { return nil }, log: slog.Default()}
+	if _, err := service.SelectModules(ctx, operator(t), []string{"deploy"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.write(ctx, operator(t), "test.reapply", active); err != nil {
+		t.Fatal(err)
+	}
+	node, found, err := loadNodeModuleSelection(p.dataDir)
+	if err != nil || !found || slices.Contains(node, "redteam") {
+		t.Fatalf("explicit off lost from node profile: %v %v %v", node, found, err)
+	}
+	doc, _, err = p.load(ctx)
+	if err != nil || slices.Contains(doc.Modules.Selected, "redteam") {
+		t.Fatalf("explicit off lost from deployment: %+v %v", doc.Modules, err)
 	}
 }

@@ -1,5 +1,5 @@
 ---
-title: gRPC-Referenz — Services, Methoden und Nachrichtentypen
+title: "gRPC-Referenz: Services, Methoden und Nachrichtentypen"
 description: >-
   Jeder von Olivares-AI-Engine und Plugin-Host registrierte rpc, mit Streaming-Form,
   Request- und Response-Nachrichten sowie dem vollständigen Methodenstring.
@@ -8,10 +8,10 @@ description: >-
 
 Olivares AI spricht an zwei Stellen gRPC; sie zeigen in entgegengesetzte Richtungen:
 
-- **Die Control-Plane-API der Engine** (`olivares.api.v1.ControlPlane`) — eine kleine
+- **Die eigene API der Engine** (`olivares.api.v1.ControlPlane`): eine kleine
   Spiegelung der REST-Oberfläche für Aufrufer, die einen typisierten Stub bevorzugen.
   Der REST-Contract in der [API-Referenz](/reference/api/) bleibt der umfassendere.
-- **Der Wire-Contract für Plugins** (`olivares.sdk.v1.*`) — der versionierte Contract,
+- **Der Wire-Contract für Plugins** (`olivares.sdk.v1.*`): der versionierte Contract,
   den jeder Out-of-Process-Connector spricht. Diesen
   implementieren Sie, wenn Sie in einer anderen Sprache als Go
   [einen Connector bauen](/de/how-to/build-a-connector/).
@@ -41,22 +41,22 @@ Standard-Service `grpc.health.v1.Health` (`Check`, `List`, `Watch`) wird auf
 demselben Listener ohne Principal bereitgestellt. Ein Probe oder Service Mesh muss ihn
 auf jedem Pod erreichen können, so wie ein kubelet `/livez` erreicht. Ohne
 Bearer-Token bleibt ein Request anonym, statt abgelehnt zu werden; ein vorhandenes,
-aber ungültiges Token wird abgelehnt. Der Control-Plane-Service ist über den
+aber ungültiges Token wird abgelehnt. Der Dienst `olivares.api.v1.ControlPlane` ist über den
 gRPC-Listener der Engine erreichbar. Plugin-Services werden über den go-plugin-Broker
 (Connectors auf demselben Host) oder per gRPC mit Mutual TLS (Remote Collector)
 angerufen. Konfigurieren Sie den Listener mit den `OLIVARES_*`-Variablen aus der
 [Konfigurationsreferenz](/de/reference/configuration/).
 
-<!-- BEGIN GENERATED olivares-grpc-reference — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-grpc-reference: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-Engine und Plugin-Host registrieren **29 rpc** über **7 Services**. Die folgenden
+Engine und Plugin-Host registrieren **33 rpc** über **7 Services**. Die folgenden
 Tabellen werden aus den generierten Registrierungstabellen gelesen, die die Server an
 gRPC übergeben. Eine hier aufgeführte Methode kann daher von einem Client aufgerufen
 werden.
 
 ### `olivares.api.v1.ControlPlane`
 
-Definiert in `apiv1/api.proto`; 5 rpc.
+Definiert in `apiv1/api.proto`; 9 rpc.
 
 | Methode | Vollständige Methode | Art | Request | Response | Funktion |
 |---|---|---|---|---|---|
@@ -64,6 +64,10 @@ Definiert in `apiv1/api.proto`; 5 rpc.
 | `GetAgent` | `/olivares.api.v1.ControlPlane/GetAgent` | unary | `GetAgentRequest` | `Agent` | Gibt einen Agenten anhand seiner Kennung mit denselben Feldern wie der REST-Inventar-Endpunkt zurück. |
 | `GetServerInfo` | `/olivares.api.v1.ControlPlane/GetServerInfo` | unary | `Empty` | `ServerInfo` | Meldet Version, Edition und Readiness. Dies ist die einzige Methode dieses Service, die keinen authentifizierten Principal erfordert. |
 | `ListAgents` | `/olivares.api.v1.ControlPlane/ListAgents` | unary | `ListAgentsRequest` | `ListAgentsResponse` | Listet seitenweise die für den aufrufenden Principal sichtbaren Agenten auf. |
+| `ListFolders` | `/olivares.api.v1.ControlPlane/ListFolders` | unary | `ListFoldersRequest` | `ListFoldersResponse` | Listet seitenweise die auf dem Server registrierten Ordner auf, die der aufrufende Principal sehen darf, so wie Neue Sitzung sie anbietet. |
+| `RegisterFolder` | `/olivares.api.v1.ControlPlane/RegisterFolder` | unary | `RegisterFolderRequest` | `Folder` | Registriert einen Ordner des Servers für dessen Personen und gibt ihn zurück; ein Pfad mit den eigenen Daten des Servers, der Ordner einer anderen Person oder ein Link dorthin wird wie über REST abgelehnt. |
+| `RemoveFolder` | `/olivares.api.v1.ControlPlane/RemoveFolder` | unary | `RemoveFolderRequest` | `RemoveFolderResponse` | Entfernt die Registrierung eines Ordners; keine Datei auf dem Server wird berührt. |
+| `RenameFolder` | `/olivares.api.v1.ControlPlane/RenameFolder` | unary | `RenameFolderRequest` | `Folder` | Gibt einem registrierten Ordner den Namen, den die Personen sehen; Pfad und Dateien bleiben, und der eigene Ordner einer Person behält seinen Namen. |
 | `VerifyAudit` | `/olivares.api.v1.ControlPlane/VerifyAudit` | unary | `VerifyAuditRequest` | `VerifyAuditResponse` | Verifiziert die Audit-Kette über einen Bereich erneut und meldet einschließlich Checkpoint-Status, ob die Hashes weiterhin verknüpft sind. |
 
 ### `olivares.sdk.v1.ContentSourceService`
@@ -141,7 +145,7 @@ jeweiligen Service genannten `.proto`-Dateien deklariert, die im Repository
 ausgeliefert werden und die Quelle für die generierten Stubs bilden. Zuvor sollten Sie
 zwei Konventionen kennen:
 
-- **Vokabularfelder sind Strings, keine geschlossenen Enums** — Access Mode,
+- **Vokabularfelder sind Strings, keine geschlossenen Enums**: Access Mode,
   Signalquelle, Confidence, Severity und Event-Typ. Ein Drittanbieter-Connector kann
   seine eigene Signalquelle einführen, ohne auf ein SDK-Release zu warten.
 - **Payload-Formen sind geschlossen.** Ein `Observation`- oder `Event`-Payload ist
@@ -153,6 +157,6 @@ zwei Konventionen kennen:
 
 Die `.proto`-Dateien sind der Contract. Richten Sie die Protobuf-Toolchain Ihrer
 Sprache für den Plugin-Contract auf `sdk/plugin/proto/olivaresv1/v1.proto` oder für
-die Control-Plane-Spiegelung auf `core/api/proto/apiv1/api.proto`. Fertige Clients
+die Spiegelung der Engine-API auf `core/api/proto/apiv1/api.proto`. Fertige Clients
 für Go und TypeScript beschreibt
 [Client-SDKs verwenden](/de/how-to/use-the-client-sdks/).

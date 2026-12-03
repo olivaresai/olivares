@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/api"
 )
 
@@ -28,11 +29,11 @@ func (m *Module) handleRunWorktreeMerge(w http.ResponseWriter, r *http.Request, 
 	}
 	g, rec, release, err := m.openRunGit(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 	if err != nil {
-		writeRuntimeControlErr(w, err)
+		writeRuntimeControlErr(w, r, err)
 		return
 	}
 	defer release()
-	fail := func(err error) { writeSessionGitErr(w, err) }
+	fail := func(err error) { writeSessionGitErr(w, r, err) }
 	if rec.String(colState) != stateStopped {
 		fail(conflictErr("stop this session before keeping its branch"))
 		return
@@ -103,7 +104,7 @@ func (m *Module) handleRunWorktreeMerge(w http.ResponseWriter, r *http.Request, 
 	}
 	intent := map[string]string{"branch": branch, "commit": head, "target": target.Branch}
 	if err := m.beginRunGitWrite(r.Context(), mc.Tenant, rec, g, mc.Principal, "merge", intent, nil); err != nil {
-		writeRuntimeControlErr(w, err)
+		writeRuntimeControlErr(w, r, err)
 		return
 	}
 	// A full immutable object id is the only variable merge argument. The runner
@@ -117,7 +118,7 @@ func (m *Module) handleRunWorktreeMerge(w http.ResponseWriter, r *http.Request, 
 	// Git must confirm the selected commit is now included, including an
 	// already-merged result whose destination has advanced since the race.
 	if _, err = g.exec(r.Context(), []string{"merge-base", "--is-ancestor", head, "HEAD"}, "", nil); err != nil {
-		fail(fmt.Errorf("Git did not confirm that the workspace includes the selected result: %w", err))
+		fail(fmt.Errorf("Git did not confirm that the workspace includes the selected result: %w", err)) //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Git
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

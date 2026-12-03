@@ -1,0 +1,15 @@
+{
+  "choosePassword": {
+    "title": "Choose your own password",
+    "body": "Your administrator set a password for you. Choose one only you know to continue.",
+    "submit": "Save and continue"
+  },
+  "passkey": {
+    "title": "Add a passkey",
+    "body": "Next time, sign in with your fingerprint, face or security key.",
+    "add": "Add a passkey",
+    "adding": "Waiting for your device…",
+    "skip": "Not now",
+    "failed": "The passkey was not added. You can add one later from your profile."
+  }
+}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,7 +11,7 @@
 //
 // Run: E2E_SPECS=e2e/session-open-in-editor.spec.ts scripts/e2e-session-conversation.sh
 import { execFileSync } from 'node:child_process'
-import { realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { signInFixture } from './fixture-sign-in'
@@ -113,4 +113,71 @@ test('a changed file opens in the editor chosen in Settings, at the changed line
   await page.screenshot({
     path: testInfo.outputPath('files-open-in-editor-1280-light.png'),
   })
+})
+
+// V3 and S3, in a real browser over the same folder: «View diff» under the Changes list
+// opens the diff on the scope's first file, Escape closes it and gives focus back to View
+// diff at desktop and phone widths.
+test('View diff opens the first changed file, and Escape gives focus back to it', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000)
+  test.skip(
+    !demoTenant || !fixtureOn || !folder || !runRef,
+    'run through scripts/e2e-session-conversation.sh',
+  )
+  await page.context().addInitScript(() => {
+    window.localStorage.setItem('olivares.theme', 'light')
+    window.localStorage.setItem('olivares.lang', 'en')
+  })
+  // The same folder as above, made here too when this case runs alone.
+  if (!existsSync(join(folder, '.git'))) {
+    git('init', '-q', '-b', 'main')
+    writeFileSync(join(folder, 'README.md'), '# Title\n')
+    git('add', 'README.md')
+    git('commit', '-q', '-m', 'first')
+  }
+  writeFileSync(join(folder, 'README.md'), '# Title\nchanged by the agent\n')
+  await signInFixture(
+    page,
+    { email: 'demo@olivares.local', password: 'olivares-demo-estate' },
+    20_000,
+  )
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    // Below the three-pane width one pane is in front: the context pane, on Changes.
+    const pane = 'context'
+    await page.goto(
+      `/sessions?session=run:${runRef}&pane=${pane}&panel=changes`,
+    )
+    await expect(
+      page.getByRole('list', { name: /^Changed files, \d+$/ }),
+    ).toBeVisible()
+    const view = page.getByRole('button', { name: 'View diff' })
+    await view.click()
+    const dialog = page.getByRole('dialog', { name: 'README.md' })
+    await expect(dialog).toBeVisible()
+    if (width === 390) {
+      const target = await dialog
+        .getByRole('button', { name: 'Close', exact: true })
+        .evaluate((button) => {
+          const bounds = button.getBoundingClientRect()
+          const hit = getComputedStyle(button, '::after')
+          return {
+            width: bounds.width - parseFloat(hit.left) - parseFloat(hit.right),
+            height:
+              bounds.height - parseFloat(hit.top) - parseFloat(hit.bottom),
+          }
+        })
+      expect(target.width).toBeGreaterThanOrEqual(44)
+      expect(target.height).toBeGreaterThanOrEqual(44)
+    }
+    await page.screenshot({
+      path: testInfo.outputPath(`changes-view-diff-${width}-light.png`),
+    })
+    await page.keyboard.press('Escape')
+    await expect(dialog).not.toBeVisible()
+    await expect(view).toBeFocused()
+  }
 })

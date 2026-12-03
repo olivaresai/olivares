@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -1245,11 +1245,7 @@ func convergeGuardEditionPredecessorForV9(
 			return fmt.Errorf("%w: core v9 predecessor barrier: edition %d rollout is %s/%s; only the clean pending gate its own transition wrote may be continued",
 				ErrGuardManifestNoEdge, plan.PredecessorEpoch, gate.Phase, gate.Condition)
 		}
-		tables := make([]string, 0, len(node.Manifest.Specs))
-		for _, spec := range node.Manifest.Specs {
-			tables = append(tables, spec.Key.Relation)
-		}
-		if _, rerr := runAppendOnlyGuardUnits(ctx, mdb, dia, tables, observerDSN, hardened, session); rerr != nil {
+		if _, rerr := runAppendOnlyGuardUnitsAt(ctx, mdb, dia, node.Manifest, observerDSN, hardened, session); rerr != nil {
 			return fmt.Errorf("sqlstore: core v9 predecessor barrier: converge the edition-%d rollout: %w",
 				plan.PredecessorEpoch, rerr)
 		}
@@ -1273,7 +1269,7 @@ func convergeGuardEditionPredecessorForV9(
 	if !ok {
 		return fmt.Errorf("sqlstore: core v9 predecessor barrier: the migration executor is %T, which cannot read the guard ledger", mdb)
 	}
-	if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, node.Manifest, rollout, gate); err != nil {
+	if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, node.Manifest, rollout, gate, nil); err != nil {
 		return fmt.Errorf("sqlstore: core v9 predecessor barrier: %w", err)
 	}
 	return nil

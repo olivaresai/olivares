@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -283,7 +283,7 @@ func TestConfinedGenericUpdateRequiresStoredAndProposedLineage(t *testing.T) {
 		}
 	})
 
-	t.Run("cancelled context does not run the writer", func(t *testing.T) {
+	t.Run("canceled context does not run the writer", func(t *testing.T) {
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		spy := &workspaceUpdateSpyRepo{getErr: canceled.Err(), stored: model.Record{
@@ -294,10 +294,10 @@ func TestConfinedGenericUpdateRequiresStoredAndProposedLineage(t *testing.T) {
 			model.ColID: rowID.String(), "workspace_id": home.String(),
 		})
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("cancelled update = %v, want context.Canceled", err)
+			t.Fatalf("canceled update = %v, want context.Canceled", err)
 		}
 		if spy.updates != 0 {
-			t.Fatalf("raw Update ran on a cancelled context")
+			t.Fatalf("raw Update ran on a canceled context")
 		}
 	})
 }

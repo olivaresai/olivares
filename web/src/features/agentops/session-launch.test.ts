@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ops = vi.hoisted(() => ({
   resolveProfile: vi.fn(),
+  previewProfile: vi.fn(),
   listProfiles: vi.fn(),
   createProfile: vi.fn(),
   listWorkspaces: vi.fn(),
@@ -13,19 +14,19 @@ const ops = vi.hoisted(() => ({
   getRun: vi.fn(),
   input: vi.fn(),
   inputText: vi.fn(),
+  queueAdd: vi.fn(),
 }))
 const http = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   delete: vi.fn(),
 }))
-vi.mock('./api', () => ({ agentOpsApi: ops }))
+vi.mock('@/lib/api/sessions/api', () => ({ agentOpsApi: ops }))
 vi.mock('@/lib/api', () => ({ http }))
 
 import { ApiError } from '@/lib/api/errors'
 import { sentTurnsOf, useSentTurns } from '@/features/sessions/sent-turns'
 import { useSessionStore } from '@/stores/session'
-import { useTenantStore } from '@/stores/tenant'
 import {
   DEFAULT_PERMISSION,
   launchSession,
@@ -62,12 +63,6 @@ beforeEach(() => {
   ops.createRun.mockResolvedValue({ run_ref: 'run_1', provider_driver: '' })
   ops.input.mockResolvedValue({ accepted: true })
   ops.inputText.mockResolvedValue({ accepted: true })
-  http.get.mockResolvedValue({
-    items: [
-      { id: 'tpl-ec', name: 'Edits and commands', builtin: true },
-      { id: 'tpl-ro', name: 'Read only', builtin: true },
-    ],
-  })
 })
 
 describe('the first-hour launch', () => {
@@ -107,6 +102,30 @@ describe('the first-hour launch', () => {
       expect.objectContaining({ run_on: 'node-remote' }),
       launchAuthority,
     )
+  })
+
+  it('asks the engine for a new folder of its own when the person chose one', async () => {
+    await startSession({
+      driver: 'claude',
+      folder: '',
+      newFolder: true,
+      permission: 'ask',
+      prompt: '',
+    })
+    expect(ops.createRun).toHaveBeenCalledWith(
+      expect.objectContaining({ new_folder: true, workspace_ref: '' }),
+      launchAuthority,
+    )
+  })
+
+  it('leaves a launch that names no folder to the engine, which starts it in «My files»', async () => {
+    await startSession({
+      driver: 'claude',
+      folder: '',
+      permission: 'ask',
+      prompt: '',
+    })
+    expect(ops.createRun.mock.calls[0][0]).not.toHaveProperty('new_folder')
   })
 
   it('uses the supplied registration even when another folder has the same path', async () => {
@@ -215,6 +234,96 @@ describe('the first-hour launch', () => {
     expect(ops.createProfile).not.toHaveBeenCalled()
   })
 
+  // A person who may not set an account up (a member, anyone placed in a department) cannot
+  // ask the engine to set one up: the session runs on the profile its rule already has for
+  // them, the one an administrator prepared and assigned, and nothing is made.
+  it('starts a person who may not set an account up on the profile the engine already has for them', async () => {
+    ops.previewProfile.mockResolvedValue({
+      reason: 'api_key',
+      profile: { profile_ref: 'ppf_department', driver: 'claude' },
+    })
+    await startSession({
+      driver: 'claude',
+      folder: '',
+      prompt: '',
+      permission: 'ask',
+      reusesProfile: true,
+    })
+    expect(ops.previewProfile).toHaveBeenCalledWith('claude', {
+      tenant: launchAuthority.tenant,
+      signal: launchAuthority.signal,
+    })
+    expect(ops.resolveProfile).not.toHaveBeenCalled()
+    expect(ops.createRun.mock.calls[0][0].provider_profile_ref).toBe(
+      'ppf_department',
+    )
+  })
+
+  it("says the engine's own answer when there is nothing such a person could reuse, and starts nothing", async () => {
+    const sentence =
+      'This needs the "sessions:profile:write" permission in this organization (built-in roles: editor and above).'
+    ops.previewProfile.mockResolvedValue({ reason: 'own_login' })
+    ops.resolveProfile.mockRejectedValue(
+      new ApiError(403, 'forbidden', sentence),
+    )
+    await expect(
+      startSession({
+        driver: 'claude',
+        folder: '',
+        prompt: '',
+        permission: 'ask',
+        reusesProfile: true,
+      }),
+    ).rejects.toThrow(sentence)
+    expect(ops.createRun).not.toHaveBeenCalled()
+  })
+
+  // A person whose role holds the set-up, refused it by a rule of the organization (their place
+  // in a department): the session runs on the profile the engine's rule already has for them.
+  it('starts a person the engine refuses the set-up on the profile its rule already has for them', async () => {
+    ops.resolveProfile.mockRejectedValue(
+      new ApiError(
+        403,
+        'forbidden',
+        'This needs the "sessions:profile:write" permission in this organization.',
+      ),
+    )
+    ops.previewProfile.mockResolvedValue({
+      reason: 'api_key',
+      profile: { profile_ref: 'ppf_department', driver: 'claude' },
+    })
+    await startSession({
+      driver: 'claude',
+      folder: '',
+      prompt: '',
+      permission: 'ask',
+    })
+    expect(ops.resolveProfile).toHaveBeenCalledWith('claude', launchAuthority)
+    expect(ops.createRun.mock.calls[0][0].provider_profile_ref).toBe(
+      'ppf_department',
+    )
+  })
+
+  it("keeps the engine's refusal of the set-up when there is nothing to reuse, and starts nothing", async () => {
+    const sentence =
+      'This needs the "sessions:profile:write" permission in this organization.'
+    ops.resolveProfile.mockRejectedValue(
+      new ApiError(403, 'forbidden', sentence),
+    )
+    ops.previewProfile.mockRejectedValue(
+      new ApiError(403, 'module_error', 'not assigned to you'),
+    )
+    await expect(
+      startSession({
+        driver: 'claude',
+        folder: '',
+        prompt: '',
+        permission: 'ask',
+      }),
+    ).rejects.toThrow(sentence)
+    expect(ops.createRun).not.toHaveBeenCalled()
+  })
+
   // A tool with several profiles: the person chose one, and that one is the session's.
   it('starts on the profile the person chose, and does not ask the engine to resolve', async () => {
     await startSession({
@@ -267,7 +376,7 @@ describe('the first-hour launch', () => {
       expect.objectContaining({
         provider_profile_ref: 'ppf_new',
         workspace_ref: 'ws_1',
-        template_id: 'tpl-ec',
+        template_id: 'edits-and-commands',
       }),
       launchAuthority,
     )
@@ -277,57 +386,6 @@ describe('the first-hour launch', () => {
       type: 'user',
       message: { role: 'user', content: 'Run the tests' },
     })
-  })
-
-  it.each([
-    ['missing', []],
-    ['renamed', [{ id: 'tpl-ec', name: 'Renamed preset', builtin: true }]],
-    [
-      'not built in',
-      [{ id: 'tpl-ec', name: 'Edits and commands', builtin: false }],
-    ],
-    ['empty id', [{ id: '', name: 'Edits and commands', builtin: true }]],
-    [
-      'outside the page',
-      Array.from({ length: 100 }, (_, n) => ({
-        id: `tpl-${n}`,
-        name: `Other preset ${n}`,
-        builtin: true,
-      })),
-    ],
-  ])('refuses edits and commands when its template is %s', async (_, items) => {
-    http.get.mockResolvedValue({ items })
-    await expect(
-      startSession({
-        driver: 'claude',
-        folder: '',
-        prompt: 'Run the tests',
-        permission: 'editsAndCommands',
-      }),
-    ).rejects.toThrow(/Edits and commands.*session was not started/)
-    expect(ops.createRun).not.toHaveBeenCalled()
-    expect(ops.input).not.toHaveBeenCalled()
-    expect(ops.inputText).not.toHaveBeenCalled()
-  })
-
-  it('keeps a template lookup error and does not start the session', async () => {
-    const error = new ApiError(
-      503,
-      'unavailable',
-      'Template lookup unavailable',
-    )
-    http.get.mockRejectedValue(error)
-    await expect(
-      startSession({
-        driver: 'codex',
-        folder: '',
-        prompt: 'Run the tests',
-        permission: 'editsAndCommands',
-      }),
-    ).rejects.toBe(error)
-    expect(ops.createRun).not.toHaveBeenCalled()
-    expect(ops.input).not.toHaveBeenCalled()
-    expect(ops.inputText).not.toHaveBeenCalled()
   })
 
   // Changed with N1 (Root 2026-10-02, acceptance): every preset applies to every tool, so
@@ -343,7 +401,9 @@ describe('the first-hour launch', () => {
       prompt: 'hello',
       permission: 'editsAndCommands',
     })
-    expect(ops.createRun.mock.calls[0][0].template_id).toBe('tpl-ec')
+    expect(ops.createRun.mock.calls[0][0].template_id).toBe(
+      'edits-and-commands',
+    )
     expect(ops.createRun.mock.calls[0][0].workspace_ref).toBe('')
     expect(ops.inputText).toHaveBeenCalledWith(
       'run_2',
@@ -428,7 +488,7 @@ describe('the first-hour launch', () => {
     expect(PERMISSION_CHOICES).toContain('full')
     expect(PERMISSION_CHOICES).toContain(DEFAULT_PERMISSION)
     // And on the wire: the usual default is dontAsk under the engine's built-in
-    // allowlist (an empty mode with its template), never bypassPermissions.
+    // allowlist (an empty mode with its reference), never bypassPermissions.
     await startSession({
       driver: 'claude',
       folder: '',
@@ -437,7 +497,7 @@ describe('the first-hour launch', () => {
     })
     const run = ops.createRun.mock.calls[0][0]
     expect(run.permission_mode).toBe('')
-    expect(run.template_id).toBe('tpl-ec')
+    expect(run.template_id).toBe('edits-and-commands')
   })
   // managed credentials travel by NAME; the broker's helper carries the use.
   it('names the chosen managed credentials on the launch, and only their names', async () => {
@@ -463,12 +523,9 @@ describe('the first-hour launch', () => {
     })
     expect(ops.createRun.mock.calls[0][0].credentials).toBeUndefined()
   })
-  it.each([
-    ['grok', 'Grok Build'],
-    ['opencode', 'OpenCode'],
-  ] as const)(
+  it.each(['grok', 'opencode'] as const)(
     'starts %s on its resolved profile with the chosen preset',
-    async (driver, name) => {
+    async (driver) => {
       ops.createRun.mockResolvedValue({
         run_ref: 'run_3',
         provider_driver: driver,
@@ -483,7 +540,7 @@ describe('the first-hour launch', () => {
       expect(ops.createRun.mock.calls[0][0]).toEqual(
         expect.objectContaining({
           permission_mode: 'plan',
-          name: `${name} in app`,
+          name: '',
         }),
       )
       expect(ops.createRun.mock.calls[0][0].template_id).toBeUndefined()
@@ -645,17 +702,15 @@ describe('the same choices from either New session form', () => {
     })
     const [quick, advanced] = ops.createRun.mock.calls.map((c) => c[0])
     expect(advanced).toEqual(quick)
-    expect(quick).toMatchObject({ name: 'Run the tests' })
+    expect(quick).toMatchObject({ name: '' })
     expect(ops.input).toHaveBeenCalledTimes(2)
     expect(ops.input.mock.calls[1][1]).toBe(ops.input.mock.calls[0][1])
   })
 })
 
-// The engine refuses a session name with a control, invisible or blank character, and a
-// name taken from the first message or the folder is one the person never typed: a
-// pasted prompt with a zero-width space must not make the launch a 400.
-describe('the name a launch derives', () => {
-  it('leaves out the characters the engine refuses in a name', async () => {
+// First messages and folder paths never become unique names, even with invisible characters.
+describe('an unnamed launch', () => {
+  it('keeps the name empty for any first message or folder', async () => {
     await startSession({
       driver: 'claude',
       folder: '/home/fran/app',
@@ -664,7 +719,7 @@ describe('the name a launch derives', () => {
         'Fix the\u200b bug \u2800in\u0007 the\u202e app\ufe0f \u200b to run',
     })
     expect(ops.createRun.mock.calls[0][0]).toMatchObject({
-      name: 'Fix the bug in the app to run',
+      name: '',
     })
     await startSession({
       driver: 'claude',
@@ -673,24 +728,78 @@ describe('the name a launch derives', () => {
       prompt: '',
     })
     expect(ops.createRun.mock.calls[1][0]).toMatchObject({
-      name: expect.stringMatching(/ in app$/),
+      name: '',
     })
-    // A long folder name keeps the whole name within the engine's 200 characters.
+    // A long folder path does not become a session name either.
     await startSession({
       driver: 'claude',
       folder: `/home/fran/${'n'.repeat(250)}`,
       permission: 'ask',
       prompt: '',
     })
-    expect(
-      Array.from(ops.createRun.mock.calls[2][0].name as string).length,
-    ).toBeLessThanOrEqual(200)
+    expect(ops.createRun.mock.calls[2][0].name).toBe('')
   })
 })
 
-// #500: a launch that waits for an approval answers 202 waiting_approval. The console
-// posted the first message 20 times into the waiting run, gave up after 15 s and kept it
-// only as a "Not sent" note; after the approval the session ran with no turn.
+//: the engine refuses a name another session holds (409), the rule for a name a
+// person chose. A launch the person did not name sends none: the engine titles the
+// session from its first message, so the same first words, or the same tool and folder
+// with no message, start a second session instead of a 409.
+describe('a launch the person did not name', () => {
+  beforeEach(() => {
+    const held = new Set<string>()
+    ops.createRun.mockImplementation(async (body: { name: string }) => {
+      if (body.name && held.has(body.name))
+        throw new ApiError(
+          409,
+          'conflict',
+          `Another session is already named "${body.name}".`,
+        )
+      held.add(body.name)
+      return { run_ref: `run_${held.size}`, provider_driver: 'claude' }
+    })
+  })
+
+  it.each(['Fix the failing test in billing', ''])(
+    'starts twice with the same first message %j',
+    async (prompt) => {
+      const quick = {
+        driver: 'claude',
+        folder: '/home/fran/app',
+        permission: 'ask',
+        prompt,
+      } as const
+      await startSession(quick)
+      await expect(startSession(quick)).resolves.toMatchObject({
+        run_ref: expect.any(String),
+      })
+      expect(ops.createRun.mock.calls.map((c) => c[0].name)).toEqual(['', ''])
+    },
+  )
+
+  it('still sends the name a person typed', async () => {
+    await launch({
+      run: {
+        name: '  deploy-api ',
+        transport: 'stream-json',
+        permission_mode: 'default',
+        effort: '',
+        model: '',
+        workspace_ref: '',
+        isolation: 'native',
+        env_allow: [],
+        provider_profile_ref: 'ppf_new',
+      },
+      message: 'Run the tests',
+    })
+    expect(ops.createRun.mock.calls[0][0].name).toBe('deploy-api')
+  })
+})
+
+// #500: a launch that waits for an approval answers 202 waiting_approval; one whose
+// worktree is still being set up answers pending. No child takes input yet. The first
+// message goes to the session's queue on the server, which sends it once the session
+// runs and shows it meanwhile, whatever happens to this page (a reload, another device).
 describe.each(['waiting_approval', 'pending'])(
   'a first message whose launch is %s',
   (initialState) => {
@@ -699,25 +808,10 @@ describe.each(['waiting_approval', 'pending'])(
       provider_driver: 'codex',
       state: initialState,
     }
-    let state: string
-    let reason: string | undefined
     beforeEach(() => {
-      vi.useFakeTimers()
-      state = initialState
-      reason = undefined
       ops.createRun.mockResolvedValue(waiting)
-      ops.getRun.mockImplementation(async () => ({ ...waiting, state, reason }))
-      ops.inputText.mockImplementation(async () => {
-        if (state !== 'running')
-          throw new ApiError(
-            409,
-            'module_error',
-            `session is not running (state=${state})`,
-          )
-        return { accepted: true }
-      })
+      ops.queueAdd.mockResolvedValue({ id: 'q1', text: 'say hello' })
     })
-    afterEach(() => vi.useRealTimers())
 
     const start = () =>
       startSession({
@@ -727,172 +821,31 @@ describe.each(['waiting_approval', 'pending'])(
         permission: 'editsAndCommands',
       })
 
-    it('is sent once after the approval, when the session runs', async () => {
-      let opened = false
-      const started = start().then((run) => {
-        opened = true
-        return run
+    it('goes to the session queue on the server, under the launch authority, and the session opens at once', async () => {
+      expect((await start()).run_ref).toBe('run_5')
+      expect(ops.queueAdd).toHaveBeenCalledTimes(1)
+      const [ref, text, request] = ops.queueAdd.mock.calls[0]
+      expect([ref, text]).toEqual(['run_5', 'say hello'])
+      expect(request).toMatchObject({
+        tenant: 'tenant-a',
+        signal: launchAuthority.signal,
+        dispatchGuard: launchAuthority.dispatchGuard,
       })
-      // The dialog opens the session at once: it does not wait for the approval.
-      await vi.advanceTimersByTimeAsync(0)
-      expect(opened).toBe(true)
-      await vi.advanceTimersByTimeAsync(30_000)
+      // Nothing is held in this tab and nothing polls: the queue is the engine's.
       expect(ops.inputText).not.toHaveBeenCalled()
-      expect(sentTurnsOf('run_5')).toEqual([
-        { text: 'say hello', waiting: true },
-      ])
-      state = 'pending'
-      await vi.advanceTimersByTimeAsync(5_000)
-      expect(ops.inputText).not.toHaveBeenCalled()
-      state = 'running'
-      await vi.advanceTimersByTimeAsync(30_000)
-      expect(ops.inputText).toHaveBeenCalledTimes(1)
-      expect(ops.inputText.mock.calls[0].slice(0, 2)).toEqual([
-        'run_5',
-        'say hello',
-      ])
-      expect(sentTurnsOf('run_5')).toEqual([{ text: 'say hello' }])
-      expect((await started).run_ref).toBe('run_5')
+      expect(ops.getRun).not.toHaveBeenCalled()
+      expect(sentTurnsOf('run_5')).toBeUndefined()
     })
 
-    it.each([
-      ['declined', 'human review rejected'],
-      ['expired', 'approval expired'],
-    ])(
-      'stays as not sent, with the reason, when the launch is %s',
-      async (ended, why) => {
-        const started = start()
-        state = ended
-        reason = why
-        await vi.advanceTimersByTimeAsync(30_000)
-        expect(ops.inputText).not.toHaveBeenCalled()
-        expect(sentTurnsOf('run_5')).toEqual([
-          { text: 'say hello', refused: why },
-        ])
-        await started
-      },
-    )
-
-    it('reads again through a passing error or state, and sends once', async () => {
-      await start()
-      ops.getRun.mockRejectedValueOnce(new ApiError(503, 'unavailable', 'busy'))
-      state = 'starting'
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(sentTurnsOf('run_5')).toEqual([
-        { text: 'say hello', waiting: true },
-      ])
-      state = 'running'
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(ops.inputText).toHaveBeenCalledTimes(1)
-      expect(sentTurnsOf('run_5')).toEqual([{ text: 'say hello' }])
-    })
-
-    it.each([403, 404])(
-      'stays as not sent when the run answers %i',
-      async (status) => {
-        await start()
-        ops.getRun.mockRejectedValue(
-          new ApiError(status, 'denied', 'run not found'),
-        )
-        await vi.advanceTimersByTimeAsync(10_000)
-        expect(ops.getRun).toHaveBeenCalledTimes(1)
-        expect(sentTurnsOf('run_5')).toEqual([
-          { text: 'say hello', refused: 'run not found' },
-        ])
-      },
-    )
-
-    it('stays as not sent when the run cannot be read for a minute', async () => {
-      await start()
-      ops.getRun.mockRejectedValue(new ApiError(503, 'unavailable', 'busy'))
-      await vi.advanceTimersByTimeAsync(58_000)
-      expect(sentTurnsOf('run_5')).toEqual([
-        { text: 'say hello', waiting: true },
-      ])
-      await vi.advanceTimersByTimeAsync(2_000)
-      expect(ops.getRun).toHaveBeenCalledTimes(30)
-      expect(sentTurnsOf('run_5')).toEqual([
-        { text: 'say hello', refused: 'busy' },
-      ])
-      await vi.advanceTimersByTimeAsync(60_000)
-      expect(ops.getRun).toHaveBeenCalledTimes(30)
-    })
-
-    it('stays as not sent, with the reason, when the running session refuses it', async () => {
-      await start()
-      state = 'running'
-      ops.inputText.mockRejectedValue(
-        new ApiError(409, 'conflict', 'auth_required'),
+    it('is said as not sent, with the reason, when the queue refuses it', async () => {
+      ops.queueAdd.mockRejectedValue(
+        new ApiError(503, 'unavailable', 'The server could not save it.'),
       )
-      await vi.advanceTimersByTimeAsync(30_000)
-      expect(ops.inputText).toHaveBeenCalledTimes(20)
+      await start()
       expect(sentTurnsOf('run_5')).toEqual([
-        { text: 'say hello', refused: 'auth_required' },
+        { text: 'say hello', refused: 'The server could not save it.' },
       ])
-    })
-
-    it('is never sent after switching organization and back', async () => {
-      await start()
-      const tenant = useTenantStore.getState().activeTenant
-      useTenantStore.setState({ activeTenant: 'tenant-b' })
-      useTenantStore.setState({ activeTenant: tenant })
-      state = 'running'
-      await vi.advanceTimersByTimeAsync(30_000)
-      expect(ops.getRun).not.toHaveBeenCalled()
       expect(ops.inputText).not.toHaveBeenCalled()
-      expect(useSentTurns.getState().byRun).toEqual({})
-    })
-
-    it('is sent once when the session is refreshed while it waits', async () => {
-      useSessionStore.getState().setSession({
-        csrfToken: 'csrf-1',
-        sessionId: 'sess-1',
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      })
-      await start()
-      // The session refresh moves the token and keeps the session: the same person waits.
-      useSessionStore.getState().setSession({
-        csrfToken: 'csrf-2',
-        sessionId: 'sess-1',
-        expiresAt: new Date(Date.now() + 7_200_000).toISOString(),
-      })
-      state = 'running'
-      await vi.advanceTimersByTimeAsync(30_000)
-      expect(ops.inputText).toHaveBeenCalledTimes(1)
-      expect(ops.inputText.mock.calls[0].slice(0, 2)).toEqual([
-        'run_5',
-        'say hello',
-      ])
-    })
-
-    it('is never sent once the session changes', async () => {
-      useSessionStore.getState().setSession({
-        csrfToken: 'csrf-1',
-        sessionId: 'sess-1',
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      })
-      await start()
-      useSessionStore.getState().setSession({
-        csrfToken: 'csrf-2',
-        sessionId: 'sess-2',
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      })
-      state = 'running'
-      await vi.advanceTimersByTimeAsync(30_000)
-      expect(ops.inputText).not.toHaveBeenCalled()
-      expect(useSentTurns.getState().byRun).toEqual({})
-    })
-
-    it('is never sent after a sign-out', async () => {
-      const started = start()
-      await vi.advanceTimersByTimeAsync(0)
-      useSessionStore.getState().clear()
-      state = 'running'
-      await vi.advanceTimersByTimeAsync(30_000)
-      expect(ops.getRun).not.toHaveBeenCalled()
-      expect(ops.inputText).not.toHaveBeenCalled()
-      expect(useSentTurns.getState().byRun).toEqual({})
-      await started
     })
   },
 )
@@ -915,5 +868,65 @@ describe('a launch the gate holds for an approval', () => {
       ),
     ).toBe(false)
     expect(needsApproval(new Error('needs human approval'))).toBe(false)
+  })
+})
+
+it('starts two sessions with the same first words without reserving a name', async () => {
+  const names = new Set<string>()
+  ops.createRun.mockImplementation(async (body) => {
+    if (body.name && names.has(body.name)) {
+      throw new ApiError(
+        409,
+        'module_error',
+        'Another session is already named this',
+      )
+    }
+    names.add(body.name)
+    return {
+      run_ref: `run_${ops.createRun.mock.calls.length}`,
+      provider_driver: '',
+    }
+  })
+  const input: QuickLaunch & { prompt: string } = {
+    driver: 'claude',
+    folder: '/srv/contabilidad',
+    permission: 'ask',
+    prompt: 'Hello, can you help with today’s invoice?',
+  }
+  const first = await startSession(input)
+  const second = await startSession(input)
+  expect(second.run_ref).not.toBe(first.run_ref)
+  expect(ops.createRun.mock.calls.map(([body]) => body.name)).toEqual(['', ''])
+  expect(ops.input).toHaveBeenCalledTimes(2)
+})
+
+// The Community floor (owner decision 2026-11-16 08:15Z, item 3): Edit files and run
+// commands is New session's default, and its rules are the engine's own
+// (modules/sessions/permission_edits_and_commands.go), not a session template. A server
+// that serves no session templates still starts it.
+describe('Edit files and run commands, the New session default', () => {
+  it('starts with its built-in rules and never reads the session templates', async () => {
+    http.get.mockRejectedValue(
+      new ApiError(404, 'not_found', 'session templates are not served here'),
+    )
+    expect(DEFAULT_PERMISSION).toBe('editsAndCommands')
+    await startSession({
+      driver: 'claude',
+      folder: '',
+      prompt: '',
+      permission: DEFAULT_PERMISSION,
+    })
+    expect(
+      http.get.mock.calls.filter(([path]) =>
+        String(path).includes('/sessions/templates'),
+      ),
+    ).toEqual([])
+    expect(ops.createRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        permission_mode: '',
+        template_id: 'edits-and-commands',
+      }),
+      launchAuthority,
+    )
   })
 })

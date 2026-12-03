@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -91,6 +91,9 @@ func (m *Module) resumeEngineStoppedRuns(tenants []model.TenantID) {
 }
 
 func (m *Module) resumeTenantEngineStoppedRuns(ctx context.Context, tenant model.TenantID) {
+	// A run a person stopped is never resumed, but a process a crashed engine left behind
+	// for it, not yet confirmed ended, is ended at every start (endUnconfirmedStops).
+	m.endUnconfirmedStops(ctx, tenant)
 	// What was read is resumed even when a listing failed: the others are tried again at the next start.
 	rows, err := m.engineStoppedRuns(ctx, tenant)
 	if err != nil && ctx.Err() == nil {
@@ -133,10 +136,23 @@ func (m *Module) resumeTenantEngineStoppedRuns(ctx context.Context, tenant model
 			}
 			continue
 		}
+		// No successor starts while the process the stopped engine left behind may still
+		// run: it is ended first, or the run stays stopped and says why.
+		if gone, err := m.lostProcessGone(ctx, tenant, runRef, principal.Actor(), principal.ActorKind()); err != nil || !gone {
+			if err != nil && ctx.Err() == nil {
+				m.warnf("sessions: a run the engine stopped could not have its stopped engine's process read; it is tried again at the next start",
+					"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+			}
+			continue
+		}
 		// The launcher's account is fenced as a queued launch's is: an offboard that commits
 		// between the revalidation above and the resume's writes refuses them.
-		resumeCtx := withQueuedLaunchUser(withEngineResume(ctx, principal), principal.UserID)
+		// A cut turn whose tool call waited on a person's approval is continued saying so.
+		resumeCtx := withApprovalCut(withQueuedLaunchUser(withEngineResume(ctx, principal), principal.UserID), row.String(colReason))
 		_, err = m.resumeRun(resumeCtx, tenant, runRef, principal.Actor(), principal.ActorKind(), "")
+		if waiting, intent, ok := waitingApprovalFrom(err); ok && waiting.ref != "" {
+			m.watchResumeApproval(tenant, runRef, waiting.ref, intent, credential, row.String(model.ColID), model.ID(row.String(colRunAuthzWorkspaceID)))
+		}
 		// A 409 is also what a launch gate's approval and an account fence answer. It means a
 		// person got there first only when the run no longer awaits the engine's resume.
 		if err != nil && ctx.Err() == nil && (!isRunConflict(err) || m.stillAwaitsEngineResume(ctx, tenant, runRef)) {

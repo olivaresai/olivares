@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,11 +6,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -46,19 +48,26 @@ type licenseService struct {
 	// reconcile. The holder has its own lock for the in-memory swap; this guards the
 	// on-disk file so two concurrent writers cannot interleave.
 	reconcileMu sync.Mutex
+
+	// afterApply, when set, is told the edition the live license entitles after every swap
+	// (install, removal, reload). It gates nothing; boot sets it so the module selection can
+	// follow a license applied to an installation still on its default selection.
+	afterApply func(ctx context.Context, licensed string)
+	// lastLicensed is the edition the license entitled at the last swap; afterApply is told
+	// only when it changes, so an administrator's later choice is not undone by a renewal.
+	lastLicensed string
 }
 
-// seatDisplayBound bounds the active-user scan behind the console's usage display
-// (the status read is superadmin-only and infrequent). A larger estate renders "N+".
-// It is a QUERY bound, never an entitlement: running more accounts than this is
-// perfectly licensed, the panel just stops counting exactly.
-const seatDisplayBound = 10000
-
 func newLicenseService(holder *licenseHolder, authr *auth.Authenticator, dataDir, explicitPath string, getenv func(string) string, edition string, log *slog.Logger) *licenseService {
-	return &licenseService{
+	s := &licenseService{
 		holder: holder, authr: authr, dataDir: dataDir, explicitPath: explicitPath,
 		getenv: getenv, edition: edition, log: log,
+		lastLicensed: license.EditionCommunity,
 	}
+	if holder != nil {
+		s.lastLicensed = licensedEditionOf(holder.display())
+	}
+	return s
 }
 
 var _ api.LicenseService = (*licenseService)(nil)
@@ -70,86 +79,177 @@ var _ api.LicenseService = (*licenseService)(nil)
 // gates nothing.
 func (s *licenseService) LicenseDisplay() api.LicenseDisplayInfo {
 	d := s.holder.display()
-	info := api.LicenseDisplayInfo{Status: d.status, Licensee: d.licensee}
+	info := api.LicenseDisplayInfo{Status: d.status, Licensee: d.licensee, LicensedEdition: d.edition()}
 	if d.verified {
-		info.Plan = d.lic.Plan()
-		info.SupportTier = d.lic.SupportTier()
-		info.SupportProfile = d.lic.SupportProfile()
+		info = api.VerifiedLicenseDisplay(d.lic, d.status)
+		info.RenewedBy = licenseRenewedBy(d.lic, d.status, d.source, s.dataDir)
 	}
 	return info
 }
 
-// LicenseStatus renders the full live edition/license view, including live seat usage.
+// edition is the edition the live license entitles, read at the status the holder reported:
+// Community when no license verified.
+func (d licenseDisplay) edition() string {
+	if !d.verified {
+		return license.EditionCommunity
+	}
+	return d.lic.Edition(license.Status(d.status))
+}
+
+// licenseActivation is "not_activated" when the valid license lic opens its edition only on a
+// server it is activated on and dataDir holds no activation for it, else "".
+func licenseActivation(lic license.Verified, status, dataDir string) string {
+	if status != string(license.StatusValid) || thisEdition.licenseNotActivated == nil || !thisEdition.licenseNotActivated(lic, dataDir) {
+		return ""
+	}
+	return "not_activated"
+}
+
+// licenseRenewal is the renewal state of the instance lease of the valid license lic on the
+// server whose data directory is dataDir, its warning sentence and when the lease ends (nil when
+// no lease runs and none ended): all empty when there is no state to report.
+func licenseRenewal(lic license.Verified, status, dataDir string) (state, warning string, until *time.Time) {
+	if status != string(license.StatusValid) || thisEdition.licenseRenewal == nil {
+		return "", "", nil
+	}
+	state, end, reason := thisEdition.licenseRenewal(lic, dataDir)
+	if state == "" {
+		return "", "", nil
+	}
+	if !end.IsZero() {
+		until = &end
+	}
+	return state, license.RenewalWarning(state, time.Until(end), reason), until
+}
+
+// licenseAddonFamilies are the business capability families the verified license holds as add-on
+// grants (product self_hosted.business.addons.<family>) that still run at now, in the canon's
+// order: a grant counts only while its EffectiveBoundary is after now, so a line that ended is not
+// listed. nil for a base line alone and for a flat license, whose feature tags are not grants. An
+// id outside the four families is never listed (C03-03: do not invent a fifth).
+func licenseAddonFamilies(lic license.Verified, now time.Time) []string {
+	held := map[string]bool{}
+	for _, g := range lic.Grants() {
+		if g.Kind != license.GrantKindAddon || !now.Before(g.EffectiveBoundary()) {
+			continue
+		}
+		if family, ok := strings.CutPrefix(g.ProductID, addonProductPrefix); ok && isFusedCanonAddonID(family) {
+			held[family] = true
+		}
+	}
+	var out []string
+	for _, family := range fusedCanonAddonIDs {
+		if held[family] {
+			out = append(out, family)
+		}
+	}
+	return out
+}
+
+// addonProductPrefix is the product id every business add-on grant starts with
+// (PRICING-CANON.md, commercial/pack-composition.json).
+const addonProductPrefix = "self_hosted.business.addons."
+
+// licenseRenewedBy is how the next paid term of the license lic, at lifecycle status status and
+// read from src, reaches the server whose data directory is dataDir:
+//
+//   - license.RenewedByService when this server renews it itself. Only the commercial build
+//     renews, and exactly what its credential renewal worker renews: a v3 credential installed
+//     at <dataDir>/license.key whose deployment the directory's connect binding holds active
+//     (cmd-overlay/olivares/credential_renewal_enterprise.go, renewCredential and
+//     renewsDeployment). An activated instance-lease license is one of them.
+//   - license.RenewedByFile when nothing on this server renews it: the installed file ends at its
+//     own end and the next term is a new license file, installed before then.
+//   - "" when there is nothing true to say: no valid or grace term with an end, an instance-lease
+//     license not renewed here (its activation or its lease's renewal state is the next step,
+//     never a file), or a connect record this server cannot read.
+//
+// It reads the connect record only for a license the commercial build could renew. It decides
+// nothing: it is display, like the dates beside it.
+func licenseRenewedBy(lic license.Verified, status string, src licenseSource, dataDir string) string {
+	if status != string(license.StatusValid) && status != string(license.StatusGrace) {
+		return ""
+	}
+	if lic.Term().IsZero() {
+		return ""
+	}
+	if thisEdition.name != "community" && lic.IsCredentialV3() && dataDir != "" &&
+		src.Kind == licenseSourceDataDir && src.Path == licenseDataDirPath(dataDir) {
+		st, err := readConnectState(connectDir(dataDir))
+		if err != nil {
+			return ""
+		}
+		if st != nil && st.Binding != nil && st.Binding.Status == "active" && st.Binding.DeploymentID == lic.Credential.Deployment {
+			return license.RenewedByService
+		}
+	}
+	if lic.IsCredentialV3() && lic.Credential.ClockPolicy == license.InstanceLeasePolicy {
+		return ""
+	}
+	return license.RenewedByFile
+}
+
+// licenseActiveHere reports whether an instance lease of the valid license lic runs on the server
+// whose data directory is dataDir: false when the edition has no lease holder, none runs, or the
+// lease ended unrenewed (renewal being license.RenewalNotRenewed). A license is active on one
+// server at a time, and nothing here counts servers (EDITIONS.md rule 6, F8).
+func licenseActiveHere(lic license.Verified, status, renewal, dataDir string) bool {
+	if status != string(license.StatusValid) || renewal == license.RenewalNotRenewed || thisEdition.licenseActiveHere == nil {
+		return false
+	}
+	return thisEdition.licenseActiveHere(lic, dataDir)
+}
+
+// LicenseStatus renders the live edition/license view. It counts no people (EDITIONS.md rule 6).
 func (s *licenseService) LicenseStatus(ctx context.Context) (api.LicenseStatus, error) {
 	return s.statusFor(ctx, s.holder.display())
 }
 
-// statusFor builds the API DTO from a holder display plus the live active-user usage
-// and boot-override detection. The usage figure is read fresh each call. SeatLimit/
-// SeatLimited come from the (display-only) wired policy and, since B10, report
-// UNLIMITED in this build — they are kept on the wire for compatibility, not as a
-// quota the console should render.
+// statusFor builds the API DTO from a holder display and boot-override detection. It reads
+// no account: the answer carries no count of people, so no seat limit and no active users.
 func (s *licenseService) statusFor(ctx context.Context, d licenseDisplay) (api.LicenseStatus, error) {
 	out := api.LicenseStatus{
-		Edition:    s.edition,
-		HotApply:   true,
-		Status:     d.status,
-		Source:     d.source.Kind,
-		SourcePath: d.source.Path,
+		Edition:           s.edition,
+		LicensedEdition:   d.edition(),
+		HotApply:          true,
+		Status:            d.status,
+		RenewalDiagnostic: licenseRenewalDiagnostic(s.holder),
+		Source:            d.source.Kind,
+		SourcePath:        d.source.Path,
 	}
 	if _, _, present := licenseOverridePresent(s.explicitPath, s.getenv); present {
 		out.ManagedExternally = true
 	}
 	if d.verified {
-		// MaxUsers et al. are populated ONLY when the signature verified — an
+		out.LicenseFingerprint = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(d.source.Blob))))
+		// The attested fields are populated ONLY when the signature verified — an
 		// unverifiable (invalid) blob has UNKNOWN entitlements, never a concrete 0 the
 		// UI would render as "unlimited" (docs/SECURITY-HARDENING.md: unknown is never reported as off).
-		out.MaxUsers = d.lic.MaxUsers()
 		out.Licensee = d.lic.Licensee()
 		out.Plan = d.lic.Plan()
 		out.SupportTier = d.lic.SupportTier()
 		out.SupportProfile = d.lic.SupportProfile()
 		out.Features = d.lic.Features()
+		// An activation is a line that runs: only a valid license lists families, and only its
+		// running add-on lines (a lapsed license, or a line that ended, activates nothing).
+		if d.status == string(license.StatusValid) {
+			out.Addons = licenseAddonFamilies(d.lic, s.holder.clock())
+		}
 		if t := d.lic.IssuedAt(); !t.IsZero() {
 			out.IssuedAt = &t
 		}
-		// ExpiresAt is when the right ends. For a v3 credential that is the BASE line's EFFECTIVE
-		// boundary — its lease while provisional, its paid_through once promoted — and NOT a
-		// summary of the purchase: the add-on lines have their own terms and their own phases,
-		// and `olivares license status` prints every one of them. This DTO carries no per-line
-		// field; the base line's two dates a buyer is told about are named below.
-		if t := d.lic.Term(); !t.IsZero() {
-			out.ExpiresAt = &t
+		facts := api.VerifiedLicenseDisplay(d.lic, d.status)
+		out.ExpiresAt, out.PaidThrough = facts.ExpiresAt, facts.PaidThrough
+		out.LeaseUntil, out.GraceUntil = facts.LeaseUntil, facts.GraceUntil
+		if out.Activation = licenseActivation(d.lic, d.status, s.dataDir); out.Activation != "" {
+			out.ActivationCommand = license.ActivationCommand
 		}
-		// ExpiresAt stays what it always was (a published field). While the base line is still on
-		// its 72 h lease it is the lease, not the term the buyer paid for, and the licence email
-		// states the term. So the DTO also names the paid term and the lease under their own keys,
-		// and a console says "paid through" for one and "lease until" for the other.
-		// Both come from the signed base grant, never inferred.
-		if d.lic.IsCredentialV3() {
-			if base, ok := d.lic.Credential.BaseGrant(); ok {
-				if t := base.PaidThrough; !t.IsZero() {
-					out.PaidThrough = &t
-				}
-				if base.Phase == license.PhaseRefundWindow || base.Phase == license.PhasePromotionHold {
-					if t := base.LeaseUntil; !t.IsZero() {
-						out.LeaseUntil = &t
-					}
-				}
-			}
+		out.Renewal, out.RenewalWarning, out.InstanceLeaseUntil = licenseRenewal(d.lic, d.status, s.dataDir)
+		if out.RenewedBy = licenseRenewedBy(d.lic, d.status, d.source, s.dataDir); out.RenewedBy != "" {
+			out.RenewalNote = license.RenewedByNote(out.RenewedBy, d.lic.Term())
 		}
+		out.ActiveOnThisServer = licenseActiveHere(d.lic, d.status, out.Renewal, s.dataDir)
 	}
-	limit, limited := s.authr.SeatLimit()
-	// The deprecation is deliberate and the field's own note says so: SeatLimit/SeatLimited stay
-	// on the wire for clients that still read them, and this build reports unlimited. Not
-	// writing them would make an old client read "limited with a limit of zero", i.e. no account
-	// may exist — the exact failure core/auth/seatcap.go normalizes against.
-	out.SeatLimit, out.SeatLimited = limit, limited //nolint:staticcheck // deprecated ON PURPOSE, see above
-	active, capped, err := s.authr.ActiveUserCount(ctx, seatDisplayBound)
-	if err != nil {
-		return api.LicenseStatus{}, err
-	}
-	out.ActiveUsers, out.ActiveUsersCapped = active, capped
 	return out, nil
 }
 
@@ -163,7 +263,7 @@ func (s *licenseService) InstallLicense(ctx context.Context, blob string, acknow
 
 	blob = strings.TrimSpace(blob)
 	if kind, detail, present := licenseOverridePresent(s.explicitPath, s.getenv); present {
-		return api.LicenseStatus{}, fmt.Errorf("%w: a %s license override (%s) is active; edit that source instead of installing to the data dir", api.ErrLicenseManagedExternally, kind, detail)
+		return api.LicenseStatus{}, auth.ClientErrorf(api.ErrLicenseManagedExternally, "a %s license override (%s) is active; edit that source instead of installing to the data dir", kind, detail)
 	}
 	// Verify against the data directory's license trust keyring BEFORE persisting — refuse a
 	// malformed, untrusted or fenced blob so we never store garbage. This is NOT a gate: a
@@ -172,7 +272,7 @@ func (s *licenseService) InstallLicense(ctx context.Context, blob string, acknow
 	// deployment's trust refuses, leaving the installed license untouched.
 	kr, terr := licenseKeyringForDataDir(s.dataDir)
 	if terr != nil {
-		return api.LicenseStatus{}, fmt.Errorf("%w: %w", api.ErrLicenseInvalid, withLicenseTrustAction(terr))
+		return api.LicenseStatus{}, licenseInvalid(terr)
 	}
 	if kr.Len() == 0 {
 		return api.LicenseStatus{}, fmt.Errorf("%w (this build embeds no verification key and the data directory configures none: %s)", api.ErrLicenseInvalid, license.KeyOrigin())
@@ -181,7 +281,7 @@ func (s *licenseService) InstallLicense(ctx context.Context, blob string, acknow
 	if err != nil {
 		// Both chains stay routable: api.ErrLicenseInvalid for the HTTP mapping, the keyring
 		// refusal for a caller that has to say which trust rule refused.
-		return api.LicenseStatus{}, fmt.Errorf("%w: %w", api.ErrLicenseInvalid, withLicenseTrustAction(err))
+		return api.LicenseStatus{}, licenseInvalid(err)
 	}
 	newOK := v.Status(s.holder.clock()) != license.StatusExpired
 	// checkDowngrade takes the flat claim set and is INERT in every build since B10 (no license
@@ -196,6 +296,27 @@ func (s *licenseService) InstallLicense(ctx context.Context, blob string, acknow
 	return s.reconcileLocked(ctx)
 }
 
+// licenseInvalid is api.ErrLicenseInvalid over err, the keyring's refusal with its remedy.
+// The chain and the text keep err, for a caller that says which trust rule refused; the API
+// answers the sentinel and the remedy only, because err can name a file of the
+// data directory.
+func licenseInvalid(err error) error {
+	public := api.ErrLicenseInvalid.Error()
+	if action := licenseTrustAction(err); action != "" {
+		public += " — " + action
+	}
+	return &licenseRefusal{err: fmt.Errorf("%w: %w", api.ErrLicenseInvalid, withLicenseTrustAction(err)), public: public}
+}
+
+type licenseRefusal struct {
+	err    error
+	public string
+}
+
+func (e *licenseRefusal) Error() string         { return e.err.Error() }
+func (e *licenseRefusal) Unwrap() error         { return e.err }
+func (e *licenseRefusal) ClientMessage() string { return e.public }
+
 // UninstallLicense removes the persisted license and hot-reverts to the community
 // edition, and refuses under a boot override. Removal costs the deployment NO user
 // accounts (B10 removed the drop to the community cap), so the acknowledge flag is
@@ -205,7 +326,7 @@ func (s *licenseService) UninstallLicense(ctx context.Context, acknowledge bool)
 	defer s.reconcileMu.Unlock()
 
 	if kind, detail, present := licenseOverridePresent(s.explicitPath, s.getenv); present {
-		return api.LicenseStatus{}, fmt.Errorf("%w: a %s license override (%s) is active; edit that source instead", api.ErrLicenseManagedExternally, kind, detail)
+		return api.LicenseStatus{}, auth.ClientErrorf(api.ErrLicenseManagedExternally, "a %s license override (%s) is active; edit that source instead", kind, detail)
 	}
 	// The retained (inert) downgrade seam — removal never costs a seat since B10.
 	if err := s.checkDowngrade(ctx, license.Claims{}, false, acknowledge); err != nil {
@@ -227,8 +348,8 @@ func (s *licenseService) UninstallLicense(ctx context.Context, acknowledge bool)
 // It used to compare the entitlement a change left in force against the LIVE active
 // estate and refuse (api.ErrLicenseDowngrade) unless acknowledge was set — where the
 // entitlement of an expired/absent license was auth.CommunitySeatLimit, i.e. the
-// downgrade-to-3 that B10 removes (an internal design note (not shipped) §B10:
-// "retirar el downgrade a 3"). Self-hosted accounts are unlimited in every tier and
+// downgrade-to-3 that the commercial decision removed ("retire the downgrade to 3").
+// Self-hosted accounts are unlimited in every tier and
 // under every commercial state, so installing, replacing, letting lapse or REMOVING a
 // license can no longer reduce the number of accounts a deployment may run. There is
 // therefore nothing to warn about and nothing to acknowledge: the guard would have to
@@ -279,6 +400,12 @@ func (s *licenseService) reconcileLocked(ctx context.Context) (api.LicenseStatus
 		src, _, _ = s.holder.snapshot()
 	}
 	d := s.holder.apply(src, kr, terr)
+	if now := licensedEditionOf(d); s.afterApply != nil && now != s.lastLicensed {
+		s.lastLicensed = now
+		s.afterApply(ctx, now)
+	} else {
+		s.lastLicensed = now
+	}
 	return s.statusFor(ctx, d)
 }
 

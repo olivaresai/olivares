@@ -1,13 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// ⛔ EL TECHO SE MIDE EN LA URL, NO EN LA LLAMADA AL CLIENTE. Los tests de vista mockean
-// `consoleApi`, así que comprueban lo que la pantalla PIDE al cliente y no lo que el cliente MANDA.
-// Aquí eso importa el doble: el cuerpo de `listTokens` descartaba todo salvo `include_revoked`, de
-// modo que añadir `limit?` al TIPO habría dejado el techo en la firma sin llegar nunca al servidor
-// — y ningún testigo de vista lo habría notado. Lo cazó un mutante que quitaba el reenvío del
-// `limit` y ESCAPABA del arnés de vistas.
+// ⛔ THE CEILING IS MEASURED IN THE URL, NOT IN THE CALL TO THE CLIENT. The view tests mock
+// `consoleApi`, so they check what the screen ASKS of the client and not what the client SENDS.
+// Here that matters twice over: `listTokens`' body discarded everything except `include_revoked`, so
+// adding `limit?` to the TYPE would have left the ceiling in the signature never reaching the server
+// — and no view witness would have noticed. A mutant that removed the forwarding of
+// `limit` caught it and ESCAPED the view harness.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { consoleApi } from './api'
 import { useSessionStore } from '@/stores/session'
@@ -27,7 +27,7 @@ beforeEach(() => {
 })
 
 describe('consoleApi.listTokens — lo que sale por el cable', () => {
-  it('el limit viaja en la URL', async () => {
+  it('the limit travels in the URL', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(jsonResponse({ items: [], has_more: false }))
@@ -38,7 +38,7 @@ describe('consoleApi.listTokens — lo que sale por el cable', () => {
     const [url] = fetchMock.mock.calls[0]
     const query = new URL(url as string, 'https://x').searchParams
     expect(query.get('limit')).toBe('1000')
-    // Y sin pedir revocados, ese parámetro NO se manda: un filtro vacío no se inventa.
+    // And without asking for revoked, that parameter is NOT sent: an empty filter is not invented.
     expect(query.has('include_revoked')).toBe(false)
   })
 
@@ -58,19 +58,19 @@ describe('consoleApi.listTokens — lo que sale por el cable', () => {
 })
 
 /**
- * ⛔ UN `limit: undefined` NO PUEDE BORRAR EL TECHO. Lo midio el contraste (F-03): en nueve
- *    rutas el orden era `{ limit: EVIDENCE_PAGE, ...params }`, y como ocho firmas admiten
- *    `limit?: number`, pasar `undefined` PISABA el 1000 y el cliente omitia el parametro despues
- *    — la peticion salia SIN techo. Un valor explicito del llamante debe ganar; la AUSENCIA de
- *    valor, no. Se prueba por el cable, que es donde se ve la diferencia.
+ * ⛔ A `limit: undefined` CANNOT ERASE THE CEILING. Cross-check (F-03) measured it: in nine
+ *    routes the order was `{ limit: EVIDENCE_PAGE, ...params }`, and since eight signatures admit
+ *    `limit?: number`, passing `undefined` OVERWROTE the 1000 and the client omitted the parameter afterwards
+ *    — the request went out WITHOUT a ceiling. An explicit caller value must win; the ABSENCE of
+ *    a value must not. It is tested over the wire, which is where the difference shows.
  */
 /**
- * ⛔ Y EL SUJETO ES `listWorkspaces`, NO `listTokens`. Lo descubri al mutar: `listTokens` ya era
- *    inmune —usa `...(params?.limit ? { limit: params.limit } : {})`, un spread CONDICIONAL que
- *    no pisa con `undefined`—, asi que un testigo suyo pasa sin tocar el defecto y yo lo habria
- *    dado por cubierto. Prueba correcta, conclusion falsa. Las nueve rutas reconstruidas son las
- *    que hacian `{ limit: EVIDENCE_PAGE, ...params }` con spread INCONDICIONAL, y
- *    `listWorkspaces` es la que el propio contraste sondeo (obtuvo `limit=null`).
+ * ⛔ AND THE SUBJECT IS `listWorkspaces`, NOT `listTokens`. I discovered it by mutating: `listTokens` was already
+ *    immune —it uses `...(params?.limit ? { limit: params.limit } : {})`, a CONDITIONAL spread that
+ *    does not overwrite with `undefined`—, so a witness of its own passes without touching the defect and I would have
+ *    taken it as covered. Right test, false conclusion. The nine rebuilt routes are
+ *    the ones that did `{ limit: EVIDENCE_PAGE, ...params }` with an UNCONDITIONAL spread, and
+ *    `listWorkspaces` is the one the cross-check itself probed (it got `limit=null`).
  */
 describe('consoleApi.listWorkspaces — el techo sobrevive a un limit ausente', () => {
   it('limit: undefined NO borra el techo — viaja 1000', async () => {
@@ -100,7 +100,7 @@ describe('consoleApi.listWorkspaces — el techo sobrevive a un limit ausente', 
   })
 })
 
-/** El de `listTokens` se queda: documenta que su spread condicional ya era correcto. */
+/** The `listTokens` one stays: it documents that its conditional spread was already correct. */
 describe('consoleApi.listTokens — el techo sobrevive a un limit ausente', () => {
   it('limit: undefined NO borra el techo — viaja 1000', async () => {
     const fetchMock = vi

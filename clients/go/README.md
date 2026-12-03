@@ -1,6 +1,6 @@
 # olivares (Go client)
 
-First-party Go client for the Olivares AI control plane REST API (`/v1`).
+First-party Go client for the Olivares AI server REST API (`/v1`).
 Standard library only. Apache-2.0.
 
 ```go

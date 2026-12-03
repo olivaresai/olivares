@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the check through its CLI and complete fixture snapshots."""
@@ -32,12 +32,12 @@ def snapshot():
 
 
 class UserspaceCheck(unittest.TestCase):
-    def compare(self, old, new, expected):
+    def compare(self, old, new, expected, *args):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, value in [('old', old), ('new', new)]:
                 (root/name).write_text(json.dumps(value))
-            result = subprocess.run([sys.executable, str(CHECK), str(root/'old'), str(root/'new')],
+            result = subprocess.run([sys.executable, str(CHECK), str(root/'old'), str(root/'new'), *args],
                                     text=True, capture_output=True, timeout=5)
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result
@@ -173,6 +173,122 @@ class UserspaceCheck(unittest.TestCase):
         new = copy.deepcopy(old)
         new['openapi']['paths']['/v1/items'] = {}
         self.compare(old, new, 1)
+
+    def test_edition_withheld_operation_is_an_edition_removal_only(self):
+        # The Community build withholds the access map's package.
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory)
+            (tree/'core/modulespec').mkdir(parents=True)
+            (tree/'modules/registry').mkdir(parents=True)
+            (tree/'core/modulespec/modules.json').write_text(json.dumps([
+                {'namespace': 'accessmap', 'edition': 'engineer', 'title': 'The access map'},
+                {'namespace': 'models', 'edition': 'engineer', 'title': 'Models'},
+                {'namespace': 'plain', 'edition': 'community'}]))
+            table = tree/'modules/registry/constructors.gen.go'
+            table.write_text('package registry\n\nvar withheldNamespaces = []string{"accessmap", "plain"}\n')
+            old = snapshot()
+            for ns in ('accessmap', 'models', 'plain'):
+                old['openapi_beta']['paths']['/v1/m/' + ns + '/graph'] = copy.deepcopy(old['openapi']['paths']['/v1/items'])
+            old['cli']['commands'].append({'path': 'olivares items get', 'runnable': True})
+            old['cli']['commands'].append({'path': 'olivares accessmap graph', 'runnable': True})
+            new = copy.deepcopy(old)
+            del new['openapi_beta']['paths']['/v1/m/accessmap/graph']
+            new['cli']['commands'].pop()
+            result = self.compare(old, new, 0, '--source-root', str(tree))
+            self.assertEqual(json.loads(result.stdout)['edition_removals'],
+                             ['olivares accessmap graph: command removed',
+                              'openapi_beta: POST /v1/m/accessmap/graph: operation removed'])
+            # A planted removal outside a withheld namespace stays red beside them.
+            for planted in ('operation', 'command'):
+                outside = copy.deepcopy(new)
+                if planted == 'operation':
+                    outside['openapi']['paths']['/v1/items'] = {}
+                else:
+                    outside['cli']['commands'] = [c for c in outside['cli']['commands']
+                                                  if c['path'] != 'olivares items get']
+                result = self.compare(old, outside, 1, '--source-root', str(tree))
+                self.assertNotIn('accessmap', json.dumps(json.loads(result.stdout)['findings']))
+            # An operation of a Community namespace, or anything else of a withheld
+            # operation's contract: still a finding.
+            changed = copy.deepcopy(new)
+            del changed['openapi_beta']['paths']['/v1/m/plain/graph']
+            self.compare(old, changed, 1, '--source-root', str(tree))
+            # An operation of a module placed above Community leaves the Community documents
+            # whether or not the Community table still links the module.
+            changed = copy.deepcopy(new)
+            del changed['openapi_beta']['paths']['/v1/m/models/graph']
+            result = self.compare(old, changed, 0, '--source-root', str(tree))
+            self.assertIn('openapi_beta: POST /v1/m/models/graph: operation removed',
+                          json.loads(result.stdout)['edition_removals'])
+            # A CLI verb still needs both: placed and withheld.
+            changed = copy.deepcopy(old)
+            changed['cli']['commands'] = [c for c in changed['cli']['commands'] if c['path'] != 'olivares items get']
+            self.compare(old, changed, 1, '--source-root', str(tree))
+            kept = copy.deepcopy(old)
+            del kept['openapi_beta']['paths']['/v1/m/accessmap/graph']['post']['parameters'][0]
+            self.compare(old, kept, 1, '--source-root', str(tree))
+            table.write_text('package registry\n')
+            self.compare(old, new, 2, '--source-root', str(tree))
+
+    def test_a_promoted_operation_is_not_a_removal(self):
+        # A release moves module operations from the beta document to the stable one. They are still
+        # served, under a stronger promise, so the move is not a removal; what the move changes
+        # about them still is.
+        old = snapshot()
+        old['openapi_beta']['paths']['/v1/m/sessions/runs'] = copy.deepcopy(old['openapi']['paths']['/v1/items'])
+        new = copy.deepcopy(old)
+        new['openapi']['paths']['/v1/m/sessions/runs'] = new['openapi_beta']['paths'].pop('/v1/m/sessions/runs')
+        self.compare(old, new, 0)
+        broken = copy.deepcopy(new)
+        del broken['openapi']['paths']['/v1/m/sessions/runs']['post']['parameters'][0]
+        result = self.compare(old, broken, 1)
+        self.assertEqual(json.loads(result.stdout)['findings'],
+                         ["openapi_beta: POST /v1/m/sessions/runs: parameter removed ('query', 'limit')"])
+        gone = copy.deepcopy(new)
+        del gone['openapi']['paths']['/v1/m/sessions/runs']
+        result = self.compare(old, gone, 1)
+        self.assertEqual(json.loads(result.stdout)['findings'],
+                         ['openapi_beta: POST /v1/m/sessions/runs: operation removed'])
+        # A beta read that vanished is still a removal, even if another operation moved.
+        # The inbox write is placed above Community. Only the read belongs in findings.
+        inbox = '/v1/m/sessions/inbox'
+        runs = '/v1/m/sessions/runs'
+        operation = old['openapi']['paths']['/v1/items']['post']
+        old['openapi_beta']['paths'][runs]['get'] = copy.deepcopy(operation)
+        old['openapi_beta']['paths'][inbox] = {'post': copy.deepcopy(operation)}
+        result = json.loads(self.compare(old, new, 1).stdout)
+        self.assertEqual(result['findings'], [f'openapi_beta: GET {runs}: operation removed'])
+        self.assertEqual(result['edition_removals'], [f'openapi_beta: POST {inbox}: operation removed'])
+
+    def test_placed_route_removal_follows_the_route_gate(self):
+        # core/api/edition_routes.go places verbs of a route; the Community documents leave
+        # exactly those out, and openRoutes stay in.
+        routes = ('var placedRoutes = []struct {\n\tprefix, methods, edition, capability, title string\n}{\n'
+                  '\t{"/v1/items", "POST", license.EditionBusiness, "items", "Item management"},\n}\n\n'
+                  'var sharedProviderCreate = struct {\n\tmethod, pattern, edition, capability, title string\n}'
+                  '{http.MethodPost, "/v1/accounts", license.EditionEngineer, "shared", "Shared"}\n\n'
+                  'var openRoutes = []struct{ prefix, methods string }{\n\t{"/v1/m/paid/open", "POST"},\n'
+                  '\t{"/v1/m/paid/stub", "POST"},\n}\n\n'
+                  'var communityUndescribed = []struct{ prefix, methods string }{\n\t{"/v1/m/paid/stub", "POST"},\n}\n')
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory)
+            (tree/'core/modulespec').mkdir(parents=True)
+            (tree/'core/api').mkdir(parents=True)
+            (tree/'core/modulespec/modules.json').write_text(json.dumps([{'namespace': 'paid', 'edition': 'business'}]))
+            (tree/'core/api/edition_routes.go').write_text(routes)
+            old = snapshot()
+            for path in ('/v1/accounts', '/v1/m/paid/open', '/v1/m/paid/stub'):
+                old['openapi']['paths'][path] = copy.deepcopy(old['openapi']['paths']['/v1/items'])
+            # communityUndescribed: open in the gate, served in Community only by its 501 stub.
+            for path, rc in (('/v1/items', 0), ('/v1/accounts', 0), ('/v1/m/paid/open', 1), ('/v1/m/paid/stub', 0)):
+                with self.subTest(path=path):
+                    new = copy.deepcopy(old)
+                    del new['openapi']['paths'][path]['post']
+                    self.compare(old, new, rc, '--source-root', str(tree))
+            (tree/'core/api/edition_routes.go').write_text(routes.replace('var openRoutes', 'var renamed'))
+            new = copy.deepcopy(old)
+            del new['openapi']['paths']['/v1/items']['post']
+            self.compare(old, new, 2, '--source-root', str(tree))
 
     def test_removed_response_field(self):
         old = snapshot()
@@ -432,6 +548,69 @@ class UserspaceCheck(unittest.TestCase):
                 self.compare(old, new, 2)
         new['classifications'] = [row, row]
         self.compare(old, new, 2)
+
+
+class OpenapiOnly(unittest.TestCase):
+    """--openapi-only compares the two documents only, with the same findings and classifications."""
+
+    def compare(self, old, new, expected):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, value in [('old', old), ('new', new)]:
+                (root/name).write_text(json.dumps(value))
+            result = subprocess.run([sys.executable, str(CHECK), '--openapi-only', str(root/'old'), str(root/'new')],
+                                    text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result
+
+    def documents(self):
+        full = snapshot()
+        return {'schema': 'olivares.userspace.openapi/1', 'openapi': full['openapi'],
+                'openapi_beta': full['openapi_beta']}
+
+    def test_unchanged(self):
+        old = self.documents()
+        self.compare(old, copy.deepcopy(old), 0)
+
+    def test_a_removed_response_field_is_refused_and_a_classified_one_passes(self):
+        old = self.documents()
+        new = copy.deepcopy(old)
+        schema = new['openapi']['paths']['/v1/items']['post']['responses']['200']['content']['application/json']['schema']
+        del schema['properties']['id']
+        result = json.loads(self.compare(old, new, 1).stdout)
+        self.assertEqual(result['findings'], ['openapi: POST /v1/items response 200.id: field removed'])
+        path = ['openapi', 'paths', '/v1/items', 'post', 'responses', '200']
+        row = {'finding': 'openapi: POST /v1/items response 200.id: field removed', 'path': path,
+               'published': copy.deepcopy(old['openapi']['paths']['/v1/items']['post']['responses']['200']),
+               'candidate': copy.deepcopy(new['openapi']['paths']['/v1/items']['post']['responses']['200']),
+               'reason': 'The field was never read.', 'evidence': 'No caller reads it.'}
+        new['classifications'] = [row]
+        result = json.loads(self.compare(old, new, 0).stdout)
+        self.assertEqual((result['findings'], result['classified']), ([], [row]))
+        # The pinned values are exact: a candidate that differs from them is refused again.
+        new['openapi']['paths']['/v1/items']['post']['responses']['200']['description'] = 'changed'
+        self.compare(old, new, 1)
+
+    def test_only_the_documents_are_compared(self):
+        old = self.documents()
+        new = copy.deepcopy(old)
+        # Nothing but the two documents is read, so a CLI or migration difference cannot appear here.
+        old['cli'] = {'commands': []}
+        self.compare(old, new, 0)
+
+    def test_an_unreadable_snapshot_is_unavailable(self):
+        old = self.documents()
+        for change in ('schema', 'paths', 'beta'):
+            with self.subTest(change=change):
+                new = copy.deepcopy(old)
+                if change == 'schema':
+                    new['schema'] = 'olivares.userspace/1'
+                elif change == 'paths':
+                    new['openapi']['paths'] = {}
+                else:
+                    del new['openapi_beta']
+                self.compare(old, new, 2)
+        self.compare(old, {'schema': 'olivares.userspace.openapi/1'}, 2)
 
 
 if __name__ == '__main__':

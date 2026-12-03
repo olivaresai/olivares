@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -79,22 +79,24 @@ func TestSessionRuntimeCompositionRegistersDriversIndependently(t *testing.T) {
 	env := func(values map[string]string) func(string) string {
 		return func(k string) string { return values[k] }
 	}
+	allDrivers := []string{"antigravity", "codex", "cursor", "gemini-cli", "github-copilot", "glm-agent", "grok", "kimi-code", "mistral-vibe", "muse-code", "opencode", "qwen-code"}
 	cases := []struct {
 		name string
 		vars map[string]string
 		want []string
 	}{
-		{"nothing pinned", nil, []string{"codex", "cursor", "gemini-cli", "grok", "opencode"}},
-		{"codex only", map[string]string{envSessionCodexBin: "/opt/codex"}, []string{"codex", "cursor", "gemini-cli", "grok", "opencode"}},
-		{"grok only", map[string]string{envSessionGrokBin: "/opt/grok"}, []string{"codex", "cursor", "gemini-cli", "grok", "opencode"}},
-		{"opencode only", map[string]string{envSessionOpenCodeBin: "/opt/opencode"}, []string{"codex", "cursor", "gemini-cli", "grok", "opencode"}},
-		{"gemini only", map[string]string{envSessionGeminiBin: "/opt/gemini"}, []string{"codex", "cursor", "gemini-cli", "grok", "opencode"}},
-		{"cursor only", map[string]string{envSessionCursorBin: "/opt/agent"}, []string{"codex", "cursor", "gemini-cli", "grok", "opencode"}},
-		{"both", map[string]string{envSessionCodexBin: "/opt/codex", envSessionGrokBin: "/opt/grok"}, []string{"codex", "cursor", "gemini-cli", "grok", "opencode"}},
-		{"all five", map[string]string{
+		{"nothing pinned", nil, allDrivers},
+		{"codex only", map[string]string{envSessionCodexBin: "/opt/codex"}, allDrivers},
+		{"grok only", map[string]string{envSessionGrokBin: "/opt/grok"}, allDrivers},
+		{"opencode only", map[string]string{envSessionOpenCodeBin: "/opt/opencode"}, allDrivers},
+		{"gemini only", map[string]string{envSessionGeminiBin: "/opt/gemini"}, allDrivers},
+		{"cursor only", map[string]string{envSessionCursorBin: "/opt/agent"}, allDrivers},
+		{"antigravity only", map[string]string{envSessionAntigravityBin: "/opt/agy_acp_server.par"}, allDrivers},
+		{"both", map[string]string{envSessionCodexBin: "/opt/codex", envSessionGrokBin: "/opt/grok"}, allDrivers},
+		{"all six", map[string]string{
 			envSessionCodexBin: "/opt/codex", envSessionGrokBin: "/opt/grok", envSessionOpenCodeBin: "/opt/opencode",
-			envSessionGeminiBin: "/opt/gemini", envSessionCursorBin: "/opt/agent",
-		}, []string{"codex", "cursor", "gemini-cli", "grok", "opencode"}},
+			envSessionGeminiBin: "/opt/gemini", envSessionCursorBin: "/opt/agent", envSessionAntigravityBin: "/opt/agy_acp_server.par",
+		}, allDrivers},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

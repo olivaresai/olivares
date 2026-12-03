@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,7 +31,7 @@ import (
 // authenticated provider account: a home can change login without the plane
 // knowing, and one account can be used from several homes. The plane therefore
 // never reads, compares or shows credential material to guess an account
-// (an internal design note (not shipped) §1–§2).
+// (the provider session identity contract).
 //
 // What is immutable after creation is exactly what makes the profile an identity:
 // driver, environment_ref, config_home and user_home. A visible name may change
@@ -41,8 +42,8 @@ import (
 
 // Registered kind and physical table.
 const (
-	providerProfileKind  model.Kind = "sessions.provider_profile"
-	providerProfileTable            = "sessions_provider_profile"
+	providerProfileKind  = model.Kind("sessions.provider_profile")
+	providerProfileTable = "sessions_provider_profile"
 )
 
 // sessions.provider_profile columns.
@@ -58,6 +59,10 @@ const (
 	colPPState        = "state"
 	colPPHomeSlot     = "home_slot"
 	colPPRetiredAt    = "retired_at"
+	// colPPSignedInAt is when the tool last confirmed the sign-in of this named account
+	// through the product (RecordAccountSignIn). NULL reads as "not signed in through the
+	// product": an account signed in elsewhere has no time, never a guessed one.
+	colPPSignedInAt = "signed_in_at"
 	// colPPAuthSource is the EXPLICITLY AUTHORIZED authentication source of this
 	// profile: `provider_account_home` or `managed_injection`. It is an
 	// authorization, not identity — it can be changed by an operator with profile
@@ -67,10 +72,45 @@ const (
 	colPPAuthSource = "auth_source"
 	// colPPProviderRecordRef names the PROVIDER RECORD this profile's managed
 	// launches resolve their credential from (v26.10). Empty keeps the historical
-	// behaviour exactly: the host-wide credential source decides. It is an
+	// behavior exactly: the host-wide credential source decides. It is an
 	// authorization like auth_source — mutable, absent from the home slot, and not
 	// applied to a live child, which keeps the record its own launch resolved.
 	colPPProviderRecordRef = "provider_record_ref"
+	// colPPAutoCompactWindow is the token count a Claude Code session compacts at
+	// (its CLAUDE_CODE_AUTO_COMPACT_WINDOW). NULL means the tool's own default. It is a
+	// launch term re-read on every launch, like the session policy, and is not part of
+	// the home snapshot or its digest.
+	colPPAutoCompactWindow = "auto_compact_window"
+	// colPPBinaryPath is the executable a superadmin chose for this profile's launches,
+	// one the engine detected for its tool (provider_profile_launch_terms.go). NULL runs
+	// the node's own resolution. Re-checked and version-probed on every launch.
+	colPPBinaryPath = "binary_path"
+	// colPPSeatNeededPeople and colPPSeatNeededOthers keep, for an administrator, who a
+	// subscription seat was assigned to before the upgrade kept it to one person
+	// (retireSharedSeats): the people (account ids) and the other subjects (a group, a
+	// department, a role), each a JSON list, NULL for none.
+	colPPSeatNeededPeople = "seat_needed_people"
+	colPPSeatNeededOthers = "seat_needed_others"
+	// colPPLaunchArgs is the JSON list of extra launch arguments, each on the engine's
+	// allow-list for the tool (provider_profile_launch_terms.go). NULL declares none.
+	colPPLaunchArgs = "launch_args"
+	// colPPLaunchEnv is the JSON object of extra environment variables, each on the
+	// engine's allow-list for the tool (provider_profile_launch_env.go). NULL declares none.
+	colPPLaunchEnv = "launch_env"
+	// colPPIdleCompactMinutes is how long a Claude Code session may stay without input or
+	// output before its next turn is preceded by /compact. NULL declares none. Re-read on
+	// every launch and resume, like the window above.
+	colPPIdleCompactMinutes = "idle_compact_minutes"
+)
+
+// maxIdleCompactMinutes bounds the idle window: one day.
+const maxIdleCompactMinutes = 1440
+
+// The range Claude Code accepts for its auto-compact window, in tokens
+// (code.claude.com/docs/en/env-vars, CLAUDE_CODE_AUTO_COMPACT_WINDOW).
+const (
+	minAutoCompactWindow = 100_000
+	maxAutoCompactWindow = 1_000_000
 )
 
 // Profile lifecycle states.
@@ -136,6 +176,11 @@ var (
 
 // ProviderProfile is the module's own view of one profile row.
 type ProviderProfile struct {
+	// SharedProvider marks deliberate Engineer sharing; NULL/false rows remain legacy.
+	SharedProvider bool
+	// SeatNeededBy are who a subscription seat was assigned to before the upgrade kept it to
+	// one person (retireSharedSeats): each needs a seat of their own.
+	SeatNeededBy   []SeatSubject
 	MaxDataClass   string
 	ID             model.ID
 	Tenant         model.TenantID
@@ -150,7 +195,11 @@ type ProviderProfile struct {
 	// profile nobody has named. It is display and lookup only: no launch path
 	// reads it and it never enters ProviderHomeSnapshot.
 	AccountName string
-	State       string
+	// HomeMode is the account's home custody (AccountHomeManaged or
+	// AccountHomeAdopted), "" for a profile nobody has named; it never enters
+	// ProviderHomeSnapshot.
+	HomeMode string
+	State    string
 	// AuthSource is the authorized authentication source ("" = none authorized).
 	AuthSource string
 	// ProviderRecordRef names the provider record this profile's managed launches
@@ -172,6 +221,24 @@ type ProviderProfile struct {
 	// SessionEgressHosts are the hosts an administrator declared a confined
 	// session may reach beside its bound provider; nil declares none.
 	SessionEgressHosts []string
+	// AutoCompactWindow is the declared Claude Code auto-compact window in tokens;
+	// 0 declares none and the tool compacts at its own default.
+	AutoCompactWindow int
+	// BinaryPath is the executable a superadmin chose from the engine's detection
+	// ("" = the node's own resolution); LaunchArgs are the allowed extra arguments.
+	BinaryPath string
+	LaunchArgs []string
+	// LaunchEnv are the allowed extra environment variables of each launch.
+	LaunchEnv map[string]string
+	// IdleCompactMinutes is the declared idle window in minutes; 0 declares none.
+	IdleCompactMinutes int
+	// DefaultModel and DefaultEffort are the model and effort a new session of the profile
+	// starts on when its launch names none (provider_profile_defaults.go); "" declares none.
+	DefaultModel  string
+	DefaultEffort string
+	// OwnerRef is the account id of the person whose own login this profile is; empty for a
+	// login nobody owns. Only that person starts or steers a session on it (ownerRefuses).
+	OwnerRef string
 	// packagesUnreadable: a stored declaration could not be read; a launch
 	// under this profile is refused (errUnreadablePackages).
 	packagesUnreadable bool
@@ -179,6 +246,9 @@ type ProviderProfile struct {
 	CreatedAt          string
 	UpdatedAt          string
 	RetiredAt          string
+	// SignedInAt is when the tool last confirmed this account's sign-in through the
+	// product; empty when it never did.
+	SignedInAt string
 }
 
 // ProviderHomeSnapshot is the non-secret launch snapshot resolved server-side from a
@@ -262,8 +332,10 @@ func (m *Module) registerProviderProfileSchema(reg store.ExtensionRegistry) erro
 		return err
 	}
 	if err := reg.Register(model.EntityDescriptor{
-		Kind:  providerProfileKind,
-		Table: providerProfileTable,
+		Kind: providerProfileKind, Table: providerProfileTable,
+		// A claim can make an existing run's login personal. A writer that
+		// used this row to authorize the run can pin its version until commit.
+		AuthorizationFact: true, AuthorizationLockOrder: 50,
 		Fields: []model.FieldSpec{
 			{Name: colPPRef, Kind: model.KindText, Principal: pdeclNoneProfileRef},
 			{Name: colPPDriver, Kind: model.KindText, Principal: pdeclNoneDriverKey},
@@ -272,16 +344,19 @@ func (m *Module) registerProviderProfileSchema(reg store.ExtensionRegistry) erro
 			{Name: colPPUserHome, Kind: model.KindText, Principal: pdeclNoneHomePath},
 			{Name: colPPMaxDataClass, Kind: model.KindText, Nullable: true, Principal: model.None("operator-selected provider classification metadata, a closed enum: data_class.go:9-16")},
 			{Name: colPPDisplayName, Kind: model.KindText, Principal: model.None("an operator-chosen profile name, bounded and shown only: provider_profile.go:367, provider_profile.go:438")},
-			{Name: colPPAccent, Kind: model.KindText, Nullable: true, Principal: model.None("a closed display-only color enum, projected without identity or launch authority: provider_profile.go:455, provider_account_api.go:127, provider_profile_api.go:207")},
+			{Name: colPPAccent, Kind: model.KindText, Nullable: true, Principal: model.None("a closed display-only color enum, projected without identity or launch authority: provider_profile.go:455, provider_account_own_api.go:128, provider_profile_api.go:207")},
 			{Name: colPPState, Kind: model.KindText, Indexed: true, Principal: model.None("a profile lifecycle state, a closed set: provider_profile.go:72-78, provider_profile.go:719")},
 			{Name: colPPHomeSlot, Kind: model.KindText, Principal: model.None("the uniqueness key of an active home built from environment, driver and config home, or a retired marker: provider_profile.go:381-385")},
 			{Name: colPPRetiredAt, Kind: model.KindTimestamp, Nullable: true},
+			// Nullable: an existing profile gains the column on the next boot and reads as
+			// never signed in through the product.
+			{Name: colPPSignedInAt, Kind: model.KindTimestamp, Nullable: true},
 			// Nullable: an existing profile gains the column on the next boot and reads
 			// as "no authorized source", which is the deny-closed value.
 			{Name: colPPAuthSource, Kind: model.KindText, Nullable: true, Principal: pdeclNoneAuthSource},
 			// Nullable for the same reason and with the same reading: an existing
 			// profile gains the column and reads as "no provider record named", which
-			// is exactly today's behaviour (the host environment decides). It is NOT
+			// is exactly today's behavior (the host environment decides). It is NOT
 			// part of the home slot: binding a record is an authorization, not an
 			// identity, so it does not create another profile id.
 			{Name: colPPProviderRecordRef, Kind: model.KindText, Nullable: true, Principal: pdeclNoneProviderRecordRef},
@@ -294,17 +369,36 @@ func (m *Module) registerProviderProfileSchema(reg store.ExtensionRegistry) erro
 			{Name: colPPSessionPrograms, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSessionPrograms},
 			{Name: colPPSessionRegistries, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSessionRegistries},
 			{Name: colPPSessionEgressHosts, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSessionEgressHosts},
+			// NULL reads as "none declared", so a profile that predates the column keeps the
+			// tool's own default.
+			{Name: colPPAutoCompactWindow, Kind: model.KindInt, Nullable: true},
 			{Name: colPPSessionWorkGrant, Kind: model.KindText, Nullable: true, Principal: model.None("operator-delegated non-human session capability and workspace; re-read for mint and renewal: modules/sessions/orchestration_work.go:87, modules/sessions/orchestration_work.go:145")},
 			// Account metadata does not enter ProviderHomeSnapshot. A NULL name keeps
 			// every existing row an unnamed profile; account identity reuses its ref.
-			{Name: colPPAccountName, Kind: model.KindText, Nullable: true, Principal: model.None("a provider account label, read for display and name allocation without human identity resolution: provider_account.go:166, provider_account.go:472, provider_account_api.go:127")},
-			{Name: colPPHomeMode, Kind: model.KindText, Nullable: true, Principal: model.None("managed or adopted home custody, read for the account DTO: provider_account.go:167, provider_account_api.go:128")},
+			{Name: colPPAccountName, Kind: model.KindText, Nullable: true, Principal: model.None("a provider account label, read for display and name allocation without human identity resolution: provider_account.go:166, provider_account.go:472, provider_account_own_api.go:128")},
+			{Name: colPPHomeMode, Kind: model.KindText, Nullable: true, Principal: model.None("managed or adopted home custody, read for the account DTO: provider_account.go:167, provider_account_own_api.go:129")},
 			{Name: colPPHomeGeneration, Kind: model.KindInt, Nullable: true},
-			{Name: colPPOwnerRef, Kind: model.KindText, Nullable: true, Principal: model.None("reserved absence; every nonempty value invalidates the retirement pass rather than implying an owner: provider_account_retirement.go:34-41")},
-			{Name: colPPReleaseRef, Kind: model.KindText, Nullable: true, Principal: model.None("an optional provider binary release reference, shown only: provider_account.go:170, provider_account_api.go:131")},
-			{Name: colPPPendingRelease, Kind: model.KindText, Nullable: true, Principal: model.None("an optional pending provider binary release reference, shown only: provider_account.go:171, provider_account_api.go:131")},
-			{Name: colPPIsolationLevel, Kind: model.KindText, Nullable: true, Principal: model.None("shared or dedicated process isolation label, not human authority: provider_account.go:172, provider_account_api.go:130")},
-			{Name: colPPOSUser, Kind: model.KindText, Nullable: true, Principal: model.None("an optional operating-system service user label, never resolved to an Olivares principal: provider_account.go:173, provider_account_api.go:130")},
+			// The person whose own login this is (a bare account id), written only by the
+			// person's own create (CreateOwnProviderAccount) under the account fence.
+			{Name: colPPSharedProvider, Kind: model.KindBool, Nullable: true},
+			{Name: colPPOwnerRef, Kind: model.KindText, Nullable: true, Principal: model.Ref(model.EncodeUserID, model.ClassAuthority)},
+			{Name: colPPReleaseRef, Kind: model.KindText, Nullable: true, Principal: model.None("an optional provider binary release reference, shown only: provider_account.go:170, provider_account_api.go:18")},
+			{Name: colPPPendingRelease, Kind: model.KindText, Nullable: true, Principal: model.None("an optional pending provider binary release reference, shown only: provider_account.go:171, provider_account_api.go:18")},
+			{Name: colPPIsolationLevel, Kind: model.KindText, Nullable: true, Principal: model.None("shared or dedicated process isolation label, not human authority: provider_account.go:172, provider_account_api.go:17")},
+			{Name: colPPOSUser, Kind: model.KindText, Nullable: true, Principal: model.None("an optional operating-system service user label, never resolved to an Olivares principal: provider_account.go:173, provider_account_api.go:17")},
+			// Appended last and nullable: the additive reconcile adds both to an existing
+			// table, and NULL reads as "none chosen", today's behavior.
+			{Name: colPPBinaryPath, Kind: model.KindText, Nullable: true, Principal: model.None("an absolute path of a tool executable the engine detected, chosen by a superadmin, never resolved to a principal: provider_profile.go:808, provider_profile_launch_terms.go:194")},
+			{Name: colPPLaunchArgs, Kind: model.KindText, Nullable: true, Principal: model.None("tool launch flags on the engine's allow-list, never a credential or principal: provider_profile.go:809, provider_profile_launch_terms.go:152")},
+			{Name: colPPLaunchEnv, Kind: model.KindText, Nullable: true, Principal: profileLaunchEnvContent},
+			// Appended last and nullable: the additive reconcile adds it, and NULL is none.
+			{Name: colPPIdleCompactMinutes, Kind: model.KindInt, Nullable: true},
+			// Appended last and nullable: the additive reconcile adds both, and NULL is none.
+			{Name: colPPSeatNeededPeople, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSeatNeededPeople},
+			{Name: colPPSeatNeededOthers, Kind: model.KindText, Nullable: true, Principal: pdeclProfileSeatNeededOthers},
+			// Appended last and nullable: the additive reconcile adds both, and NULL is none.
+			{Name: colPPDefaultModel, Kind: model.KindText, Nullable: true, Principal: model.None("a model id a new session of the profile starts on, never resolved to a principal: provider_profile_defaults.go:51, provider_profile_defaults.go:91")},
+			{Name: colPPDefaultEffort, Kind: model.KindText, Nullable: true, Principal: model.None("an effort level a new session of the profile runs at, never resolved to a principal: provider_profile_defaults.go:60, provider_profile_defaults.go:94")},
 		},
 		Indexes: []model.IndexSpec{
 			{Name: "sessions_provider_profile_ref_uniq", Columns: []string{model.ColTenantID, colPPRef}, Unique: true},
@@ -313,6 +407,12 @@ func (m *Module) registerProviderProfileSchema(reg store.ExtensionRegistry) erro
 			// the losing insert fails here, not because two writers agreed.
 			{Name: "sessions_provider_profile_home_uniq", Columns: []string{model.ColTenantID, colPPHomeSlot}, Unique: true},
 		},
+		// A profile belongs to its tenant and environment, never to a workspace, so it
+		// declares no workspace lineage. A person's own account (owner_ref, a bare
+		// account id) is theirs wherever they are placed: a person in a department reads
+		// their own accounts and no other profile. A shared profile, whose
+		// owner_ref is unset, stays out of a confined read.
+		OwnerLineage: model.OwnerLineageSpec{Column: colPPOwnerRef, Encoding: model.OwnerLineageUserID},
 	}); err != nil {
 		return err
 	}
@@ -390,21 +490,21 @@ func canonicalHome(field, p string) (string, error) {
 	if !filepath.IsAbs(p) {
 		return "", badRequest(field + " must be an absolute path")
 	}
-	real, err := filepath.EvalSymlinks(filepath.Clean(p))
+	resolved, err := filepath.EvalSymlinks(filepath.Clean(p))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", &runErr{http.StatusUnprocessableEntity, field + " does not exist on this execution environment (a missing home is never created as a fallback)"}
 		}
 		return "", &runErr{http.StatusUnprocessableEntity, field + " is not accessible on this execution environment"}
 	}
-	st, err := os.Stat(real)
+	st, err := os.Stat(resolved)
 	if err != nil {
 		return "", &runErr{http.StatusUnprocessableEntity, field + " is not accessible on this execution environment"}
 	}
 	if !st.IsDir() {
 		return "", &runErr{http.StatusUnprocessableEntity, field + " is not a directory"}
 	}
-	return real, nil
+	return resolved, nil
 }
 
 // UseProfileHomesRoot late-binds the directory this node creates the HOME of a
@@ -457,8 +557,8 @@ func (m *Module) refuseForeignToolLogin(tenant model.TenantID, driver string, ho
 		return nil
 	}
 	roots := []string{filepath.Clean(root)}
-	if real, err := filepath.EvalSymlinks(root); err == nil && real != roots[0] {
-		roots = append(roots, real)
+	if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != roots[0] {
+		roots = append(roots, resolved)
 	}
 	within := func(dir, path string) bool {
 		rel, err := filepath.Rel(dir, path)
@@ -509,8 +609,8 @@ func (m *Module) usesOwnToolLogin(tenant model.TenantID, driver, authSource, con
 		!strings.HasSuffix(have, string(filepath.Separator)+rel) {
 		return false
 	}
-	real, err := filepath.EvalSymlinks(want)
-	return err == nil && have == real
+	resolved, err := filepath.EvalSymlinks(want)
+	return err == nil && have == resolved
 }
 
 // serverLoginUsable reports a profile that may run on the login the tool already has for
@@ -553,15 +653,15 @@ func usesServerUserLogin(driver, authSource, configHome, userHome string) bool {
 		return false
 	}
 	engineHome := filepath.Clean(home)
-	if real, err := filepath.EvalSymlinks(engineHome); err == nil {
-		engineHome = real
+	if resolved, err := filepath.EvalSymlinks(engineHome); err == nil {
+		engineHome = resolved
 	}
 	if driver == providerDriverCursor && filepath.Clean(userHome) == engineHome {
 		return true
 	}
 	want := filepath.Join(filepath.Clean(home), rel)
-	if real, err := filepath.EvalSymlinks(want); err == nil {
-		want = real
+	if resolved, err := filepath.EvalSymlinks(want); err == nil {
+		want = resolved
 	}
 	return filepath.Clean(configHome) == filepath.Clean(want) || filepath.Clean(configHome) == filepath.Join(filepath.Clean(home), rel)
 }
@@ -656,11 +756,11 @@ func (m *Module) managedProfileHomes(driver, ref string) (configHome, userHome s
 // A home that moved (an alias now pointing elsewhere) is a different location,
 // and a launch into it would be a launch into an identity nobody registered.
 func revalidateHome(field, stored string) error {
-	real, err := canonicalHome(field, stored)
+	resolved, err := canonicalHome(field, stored)
 	if err != nil {
 		return err
 	}
-	if real != stored {
+	if resolved != stored {
 		return &runErr{http.StatusConflict, field + " no longer resolves to the registered location"}
 	}
 	return nil
@@ -685,6 +785,15 @@ func activeHomeSlot(envRef, driver, configHome string) string {
 }
 
 func retiredHomeSlot(ref string) string { return retiredSlotPrefix + ref }
+
+// retireProfileRecord is the one write that retires a profile: its state, its home slot
+// freed for a new profile, and when. The retire route (PatchProfile) and the removal of
+// a person's own accounts (retireOwnAccountsOf) both make it.
+func retireProfileRecord(rec model.Record, ref string, at time.Time) {
+	rec[colPPState] = ProfileRetired
+	rec[colPPHomeSlot] = retiredHomeSlot(ref)
+	rec[colPPRetiredAt] = model.NewTimestamp(at).String()
+}
 
 func newProfileRef() string { return profileRefPrefix + string(model.NewID()) }
 
@@ -743,6 +852,7 @@ func profileFromRecord(rec model.Record) ProviderProfile {
 		DisplayName:           rec.String(colPPDisplayName),
 		Accent:                rec.String(colPPAccent),
 		AccountName:           rec.String(colPPAccountName),
+		HomeMode:              rec.String(colPPHomeMode),
 		State:                 rec.String(colPPState),
 		AuthSource:            rec.String(colPPAuthSource),
 		ProviderRecordRef:     rec.String(colPPProviderRecordRef),
@@ -753,11 +863,22 @@ func profileFromRecord(rec model.Record) ProviderProfile {
 		SessionPrograms:       programs,
 		SessionRegistries:     registries,
 		SessionEgressHosts:    egressHosts,
+		AutoCompactWindow:     int(rec.Int(colPPAutoCompactWindow)),
+		BinaryPath:            rec.String(colPPBinaryPath),
+		LaunchArgs:            decodeLaunchArgs(rec.String(colPPLaunchArgs)),
+		LaunchEnv:             decodeLaunchEnv(rec.String(colPPLaunchEnv)),
+		IdleCompactMinutes:    int(rec.Int(colPPIdleCompactMinutes)),
+		DefaultModel:          rec.String(colPPDefaultModel),
+		DefaultEffort:         rec.String(colPPDefaultEffort),
+		OwnerRef:              rec.String(colPPOwnerRef),
+		SharedProvider:        rec.Bool(colPPSharedProvider),
+		SeatNeededBy:          seatNeededBy(rec),
 		packagesUnreadable:    !packagesOK,
 		Version:               rec.Int(model.ColVersion),
 		CreatedAt:             rec.String(model.ColCreatedAt),
 		UpdatedAt:             rec.String(model.ColUpdatedAt),
 		RetiredAt:             rec.String(colPPRetiredAt),
+		SignedInAt:            rec.String(colPPSignedInAt),
 	}
 }
 
@@ -777,6 +898,21 @@ func findProfileRec(ctx context.Context, sc store.Scope, ref string) (model.Reco
 	return recs[0], nil
 }
 
+// profileRecByID reads one profile row by its row id within a scope: the one read of a
+// profile a confined Scope answers, when the request's admission named that row
+// (api.WithAdmittedRow).
+func profileRecByID(ctx context.Context, sc store.Scope, id model.ID) (model.Record, error) {
+	repo, err := sc.Ext(providerProfileKind)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := repo.Get(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrProfileNotFound
+	}
+	return rec, err
+}
+
 // validateRecordBinding resolves the PROVIDER RECORD a profile wants to bind and
 // refuses, deny-closed, an unknown ref, a revoked record and a credential this
 // driver's CLI cannot read.
@@ -789,27 +925,35 @@ func findProfileRec(ctx context.Context, sc store.Scope, ref string) (model.Reco
 // The same check runs AGAIN at launch (mintLaunchAuthority). A check that only runs
 // at write time is a check that expires: a record can be revoked, and a driver's
 // operability can change, between binding a profile and launching it.
-func validateRecordBinding(ctx context.Context, sc store.Scope, driver, ref string) error {
+// validateRecordBinding checks that a profile of driver may run on the record ref and
+// returns the person the record belongs to ("" for one nobody owns): a profile on a key a
+// person added is that person's own (provider_record_owner.go).
+func validateRecordBinding(ctx context.Context, sc store.Scope, driver, ref string) (string, error) {
 	if ref == "" {
-		return nil
+		return "", nil
 	}
 	if !validProviderRecordRef(ref) {
-		return ErrProviderRecordNotFound
+		return "", ErrProviderRecordNotFound
 	}
 	rec, err := findProviderRecordRec(ctx, sc, ref)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if rec.String(colPRState) != ProviderRecordActive {
-		return ErrProviderRecordRevoked
+		return "", providerRecordUnusable(rec.String(colPRState))
+	}
+	// A person's own record runs their own account only, which the adoption binds in the
+	// record's own transaction: no profile is put on it afterwards (provider_record_owner.go).
+	if rec.String(colPROwnerAccount) != "" {
+		return "", errOwnedRecordBinding
 	}
 	if !modelprovider.NativeService(rec.String("service")) {
-		return errServiceProviderNative
+		return "", errServiceProviderNative
 	}
 	if !recordServesDriver(rec.String(colPRKind), rec.String(colPRBaseURL), rec.String("service"), driver) {
-		return &runErr{http.StatusUnprocessableEntity, recordDriverRefusal(driver, rec.String(colPRDisplayName), rec.String(colPRKind), rec.String("service"))}
+		return "", &runErr{http.StatusUnprocessableEntity, recordDriverRefusal(driver, rec.String(colPRDisplayName), rec.String(colPRKind), rec.String(colPRBaseURL), rec.String("service"))}
 	}
-	return nil
+	return rec.String(colPROwnerPerson), nil
 }
 
 // refuseKeyUnderOwnLogin is the coherence rule for a profile's credential: a key
@@ -896,8 +1040,13 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 	if err != nil {
 		return ProviderProfile{}, err
 	}
+	// A profile on a key a person added is that person's own: the write names them.
+	keyOwnerBefore, err := m.recordPerson(ctx, tenant, recordRef)
+	if err != nil {
+		return ProviderProfile{}, err
+	}
 	var out ProviderProfile
-	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+	err = m.mutateNamingOwner(ctx, tenant, keyOwnerBefore, func(sc store.Scope) error {
 		repo, _, err := accountHomeAdmission(ctx, sc, tenant)
 		if err != nil {
 			return err
@@ -908,8 +1057,12 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 		if err := m.refuseForeignToolLogin(tenant, driver, configHome, userHome); err != nil {
 			return err
 		}
-		if err := validateRecordBinding(ctx, sc, driver, recordRef); err != nil {
+		keyOwner, err := validateRecordBinding(ctx, sc, driver, recordRef)
+		if err != nil {
 			return err
+		}
+		if keyOwner != keyOwnerBefore {
+			return errKeyOwnerMoved
 		}
 		if grant != nil {
 			if workspace, err := sc.Workspaces().Get(ctx, grant.WorkspaceID); err != nil || workspace.Status != model.StatusActive {
@@ -930,6 +1083,8 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 
 			colPPProviderRecordRef: recordRef,
 		}
+		// A profile on a key a person added is that person's own, as the key is.
+		setIf(rec, colPPOwnerRef, keyOwner)
 		// Store only declared values. An absent tool declaration uses the tool's
 		// default surface; the JSON array [] explicitly disables built-in tools.
 		setIf(rec, colPPSessionWorkGrant, encodeProfileWorkGrant(grant))
@@ -969,22 +1124,27 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 
 // GetProfile reads one profile by ref.
 func (m *Module) GetProfile(ctx context.Context, tenant model.TenantID, ref string) (ProviderProfile, error) {
+	rec, err := m.profileRecord(ctx, tenant, ref)
+	if err != nil {
+		return ProviderProfile{}, err
+	}
+	return profileFromRecord(rec), nil
+}
+
+func (m *Module) profileRecord(ctx context.Context, tenant model.TenantID, ref string) (model.Record, error) {
 	if m.Data == nil {
-		return ProviderProfile{}, errNoData
+		return nil, errNoData
 	}
 	if !validProfileRef(ref) {
-		return ProviderProfile{}, ErrProfileNotFound
+		return nil, ErrProfileNotFound
 	}
-	var out ProviderProfile
+	var rec model.Record
 	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
-		rec, err := findProfileRec(ctx, sc, ref)
-		if err != nil {
-			return err
-		}
-		out = profileFromRecord(rec)
-		return nil
+		var err error
+		rec, err = findProfileRec(ctx, sc, ref)
+		return err
 	})
-	return out, err
+	return rec, err
 }
 
 // ListProfiles returns the tenant's profiles, newest first, optionally narrowed
@@ -1049,8 +1209,29 @@ type ProfilePatch struct {
 	SessionPrograms    *[]string
 	SessionRegistries  *[]SessionRegistry
 	SessionEgressHosts *[]string
+	// AutoCompactWindow declares the Claude Code auto-compact window in tokens
+	// (100000 to 1000000); 0 withdraws it. Like the policy above it does not reach a
+	// live child.
+	AutoCompactWindow *int
+	// BinaryPath chooses the executable the profile's launches run: "" withdraws the
+	// choice. Only a superadmin (WorkGrantActor) may change it, and only to an
+	// executable the engine detected for the profile's tool.
+	BinaryPath *string
+	// LaunchArgs re-declares the extra launch arguments; an empty list withdraws them.
+	LaunchArgs *[]string
+	// LaunchEnv re-declares the extra environment variables; an empty object withdraws them.
+	LaunchEnv *map[string]string
+	// IdleCompactMinutes declares the idle window in minutes (1 to 1440); 0 withdraws it.
+	IdleCompactMinutes *int
+	// DefaultModel and DefaultEffort declare the defaults of the profile's new sessions;
+	// "" withdraws one. Like the policy above they do not reach a live child.
+	DefaultModel  *string
+	DefaultEffort *string
 	// MayUseSecretEnv: as CreateProfileInput's.
 	MayUseSecretEnv bool
+	// AdmittedOwner, when set, is the owner the route authorized the caller on. The write
+	// refuses a profile whose owner has changed since, as a profile the caller cannot reach.
+	AdmittedOwner *string
 }
 
 // PatchProfile renames and/or transitions a profile in ONE validated transaction.
@@ -1063,6 +1244,11 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 	}
 	if !validProfileRef(ref) {
 		return ProviderProfile{}, ErrProfileNotFound
+	}
+	if p.State != nil && *p.State != ProfileActive {
+		// Before the write as well as after it: a login that started earlier is not left to
+		// take a code between the commit and the stop below.
+		m.stopAccountSignIns(tenant, ref)
 	}
 	if p.MaxDataClass != nil {
 		if err := validateDataClass(*p.MaxDataClass); err != nil {
@@ -1101,6 +1287,18 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 			return ProviderProfile{}, badRequest("invalid permission_mode in the profile's session policy")
 		}
 	}
+	if p.AutoCompactWindow != nil {
+		if w := *p.AutoCompactWindow; w != 0 && (w < minAutoCompactWindow || w > maxAutoCompactWindow) {
+			return ProviderProfile{}, badRequest(fmt.Sprintf(
+				"auto_compact_window must be between %d and %d tokens, or 0 for the tool's default", minAutoCompactWindow, maxAutoCompactWindow))
+		}
+	}
+	if p.IdleCompactMinutes != nil {
+		if n := *p.IdleCompactMinutes; n < 0 || n > maxIdleCompactMinutes {
+			return ProviderProfile{}, badRequest(fmt.Sprintf(
+				"idle_compact_minutes must be between 1 and %d minutes, or 0 to withdraw it", maxIdleCompactMinutes))
+		}
+	}
 	if err := m.authorizeProfileWorkGrant(ctx, p.WorkGrantActor, tenant, p.SessionWorkGrant); err != nil {
 		return ProviderProfile{}, err
 	}
@@ -1124,6 +1322,17 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 	if err != nil {
 		return ProviderProfile{}, err
 	}
+	if p.BinaryPath != nil {
+		// The driver is immutable, so reading it before the write is reading the authority;
+		// the detection runs outside the transaction.
+		current, err := m.GetProfile(ctx, tenant, ref)
+		if err != nil {
+			return ProviderProfile{}, err
+		}
+		if err := m.validateBinaryPath(ctx, p.WorkGrantActor, current.Driver, *p.BinaryPath); err != nil {
+			return ProviderProfile{}, err
+		}
+	}
 	var out ProviderProfile
 	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
 		repo, _, err := accountHomeAdmission(ctx, sc, tenant)
@@ -1136,6 +1345,10 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 		rec, err := findProfileRec(ctx, sc, ref)
 		if err != nil {
 			return err
+		}
+		if p.AdmittedOwner != nil && rec.String(colPPOwnerRef) != *p.AdmittedOwner {
+			// A claim committed after the route's decision made it someone's own login.
+			return ErrProfileNotFound
 		}
 		if rec.String(colPPState) == ProfileRetired {
 			// A retired id accepts nothing, not even a rename: the history it
@@ -1164,8 +1377,13 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 			// Validated against the profile's OWN driver, read from the row rather than
 			// from the request: the driver is immutable, so the row is the authority,
 			// and a caller cannot widen the compatibility check by naming another one.
-			if err := validateRecordBinding(ctx, sc, rec.String(colPPDriver), recordRef); err != nil {
+			keyOwner, err := validateRecordBinding(ctx, sc, rec.String(colPPDriver), recordRef)
+			if err != nil {
 				return err
+			}
+			// A key a person added takes only that person's own profiles.
+			if keyOwner != "" && rec.String(colPPOwnerRef) != keyOwner {
+				return errOwnedRecordBinding
 			}
 			rec[colPPProviderRecordRef] = recordRef
 		}
@@ -1174,6 +1392,18 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 		// would leave a key nothing reads.
 		if err := refuseKeyUnderOwnLogin(rec.String(colPPAuthSource), rec.String(colPPProviderRecordRef)); err != nil {
 			return err
+		}
+		if rec.String(colPPAuthSource) == AuthSourceAccountHome {
+			if m.rt.SeatAssignments != nil {
+				retired, serr := m.rt.SeatAssignments(ctx, sc, ref, rec.String(colPPOwnerRef), false)
+				if serr != nil {
+					return serr
+				}
+				if len(retired) > 0 {
+					return conflictErr("this provider profile is assigned to multiple people or a group; remove shared assignments before switching to a vendor sign-in")
+				}
+			}
+			rec[colPPSharedProvider] = false
 		}
 		if p.SessionTools != nil {
 			// The DRIVER is read from the row, never from the request: it is immutable,
@@ -1189,6 +1419,61 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 		if p.SessionPermissionMode != nil {
 			setOrNull(rec, colPPSessionPermissionMode, strings.TrimSpace(*p.SessionPermissionMode))
 		}
+		if p.AutoCompactWindow != nil {
+			// Only Claude Code has the variable; the driver is read from the row, as for the
+			// tool policy. A value stored for another tool would be shown and never applied.
+			if *p.AutoCompactWindow != 0 && rec.String(colPPDriver) != providerDriverClaude {
+				return &runErr{http.StatusUnprocessableEntity,
+					"auto_compact_window is Claude Code's setting; driver " + rec.String(colPPDriver) + " has no such variable, so it would never be applied"}
+			}
+			if *p.AutoCompactWindow == 0 {
+				rec[colPPAutoCompactWindow] = nil
+			} else {
+				rec[colPPAutoCompactWindow] = int64(*p.AutoCompactWindow)
+			}
+		}
+		if p.BinaryPath != nil {
+			setOrNull(rec, colPPBinaryPath, *p.BinaryPath)
+		}
+		if p.LaunchArgs != nil {
+			// Checked against the row's own driver, as the tool policy is.
+			if err := validateLaunchArgs(rec.String(colPPDriver), *p.LaunchArgs); err != nil {
+				return err
+			}
+			setOrNull(rec, colPPLaunchArgs, encodeLaunchArgs(*p.LaunchArgs))
+		}
+		if p.LaunchEnv != nil {
+			if err := validateLaunchEnv(rec.String(colPPDriver), *p.LaunchEnv); err != nil {
+				return err
+			}
+			setOrNull(rec, colPPLaunchEnv, encodeLaunchEnv(*p.LaunchEnv))
+		}
+		if p.IdleCompactMinutes != nil {
+			// Only Claude Code takes /compact as a turn; the driver is read from the row.
+			if *p.IdleCompactMinutes != 0 && rec.String(colPPDriver) != providerDriverClaude {
+				return &runErr{http.StatusUnprocessableEntity,
+					"idle_compact_minutes is Claude Code's setting; driver " + rec.String(colPPDriver) + " takes no /compact turn, so it would never be applied"}
+			}
+			if *p.IdleCompactMinutes == 0 {
+				rec[colPPIdleCompactMinutes] = nil
+			} else {
+				rec[colPPIdleCompactMinutes] = int64(*p.IdleCompactMinutes)
+			}
+		}
+		if p.DefaultModel != nil || p.DefaultEffort != nil {
+			// Checked against the row's own driver: a default its launch does not carry is
+			// refused rather than stored and never applied.
+			defaultModel, defaultEffort := trimmedDefault(p.DefaultModel), trimmedDefault(p.DefaultEffort)
+			if err := m.validateProfileDefaults(rec.String(colPPDriver), defaultModel, defaultEffort); err != nil {
+				return err
+			}
+			if defaultModel != nil {
+				setOrNull(rec, colPPDefaultModel, *defaultModel)
+			}
+			if defaultEffort != nil {
+				setOrNull(rec, colPPDefaultEffort, *defaultEffort)
+			}
+		}
 		if p.SessionPrograms != nil {
 			setOrNull(rec, colPPSessionPrograms, programs)
 		}
@@ -1201,9 +1486,7 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 		if p.State != nil {
 			switch *p.State {
 			case ProfileRetired:
-				rec[colPPState] = ProfileRetired
-				rec[colPPHomeSlot] = retiredHomeSlot(ref)
-				rec[colPPRetiredAt] = model.NewTimestamp(m.now()).String()
+				retireProfileRecord(rec, ref, m.now())
 			default:
 				rec[colPPState] = *p.State
 			}
@@ -1223,6 +1506,11 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 				return err
 			}
 		}
+		if p.BinaryPath != nil || p.LaunchArgs != nil || p.LaunchEnv != nil {
+			if err := appendProfileLaunchTermsAudit(ctx, sc, p.WorkGrantActor, out); err != nil {
+				return err
+			}
+		}
 		if len(p.SessionWorkGrant) != 0 {
 			return appendProfileWorkGrantAudit(ctx, sc, p.WorkGrantActor, out.ID, grant)
 		}
@@ -1230,6 +1518,10 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 	})
 	if err != nil {
 		return ProviderProfile{}, err
+	}
+	if out.State != ProfileActive {
+		// A retired or disabled account takes no new login: one in progress ends now.
+		m.stopAccountSignIns(tenant, out.Ref)
 	}
 	return out, nil
 }
@@ -1256,6 +1548,16 @@ func (m *Module) resolveLaunchProfile(ctx context.Context, tenant model.TenantID
 // ProviderLoginHome resolves an existing account/profile through the same home
 // and lifecycle guards a session launch uses. Sign-in never accepts a path or
 // changes a profile's authorized authentication source.
+// ProfilePersonOwned reports whether ref is a person's own login (owner_ref set); an
+// unknown reference is none.
+func (m *Module) ProfilePersonOwned(ctx context.Context, tenant model.TenantID, ref string) (bool, error) {
+	prof, err := m.GetProfile(ctx, tenant, ref)
+	if errors.Is(err, ErrProfileNotFound) {
+		return false, nil
+	}
+	return err == nil && prof.OwnerRef != "", err
+}
+
 func (m *Module) ProviderLoginHome(ctx context.Context, tenant model.TenantID, driver, ref string) (home, configDir string, err error) {
 	snap, _, err := m.resolveLaunchProfile(ctx, tenant, ref)
 	if err != nil {
@@ -1284,6 +1586,13 @@ func profileSessionPolicy(prof ProviderProfile) sessionPolicy {
 		programs:       prof.SessionPrograms,
 		registries:     prof.SessionRegistries,
 		egressHosts:    prof.SessionEgressHosts,
+		autoCompact:    prof.AutoCompactWindow,
+		binaryPath:     prof.BinaryPath,
+		launchArgs:     prof.LaunchArgs,
+		launchEnv:      prof.LaunchEnv,
+		idleCompact:    prof.IdleCompactMinutes,
+		defaultModel:   prof.DefaultModel,
+		defaultEffort:  prof.DefaultEffort,
 		unreadable:     prof.packagesUnreadable,
 	}
 }
@@ -1366,17 +1675,40 @@ const providerDriverClaude = "claude"
 // comparison is over the immutable identity and the current state — a rename in
 // between is fine; a moved home, a retire or a foreign environment is not.
 func (m *Module) revalidateStoredProfile(ctx context.Context, tenant model.TenantID, rec model.Record) (ProviderHomeSnapshot, sessionPolicy, error) {
+	snap, policy, _, err := m.revalidateResumeProfile(ctx, tenant, rec, nil)
+	return snap, policy, err
+}
+
+// revalidateResumeProfile is revalidateStoredProfile for a resume that asks the caller's
+// assignment (admit, askProfileAccess). As a launch does (resolveLaunchProfileInto), it then
+// reads the profile with the engine's authority (launchConfig), as a person confined to a
+// department holds no profile in their own Scope, and asks the assignment before anything
+// else is told about the profile. It returns the admitted row's id, which the resume's
+// later transactions re-read by id (api.WithAdmittedRow). With no assignment to ask, the
+// read stays the caller's own and nothing is admitted.
+func (m *Module) revalidateResumeProfile(ctx context.Context, tenant model.TenantID, rec model.Record, admit func(ProviderProfile) error) (ProviderHomeSnapshot, sessionPolicy, model.ID, error) {
 	stored := storedProfileSnapshot(rec)
 	if stored.ProfileID == "" {
-		return ProviderHomeSnapshot{}, sessionPolicy{}, conflictErr("legacy session has no proven provider home and cannot be continued")
+		return ProviderHomeSnapshot{}, sessionPolicy{}, "", conflictErr("legacy session has no proven provider home and cannot be continued")
 	}
 	env, err := m.localEnvironment()
 	if err != nil {
-		return ProviderHomeSnapshot{}, sessionPolicy{}, err
+		return ProviderHomeSnapshot{}, sessionPolicy{}, "", err
 	}
-	prof, err := m.GetProfile(ctx, tenant, stored.ProfileID)
+	read := ctx
+	if admit != nil {
+		read = launchConfig(ctx)
+	}
+	prof, err := m.GetProfile(read, tenant, stored.ProfileID)
 	if err != nil {
-		return ProviderHomeSnapshot{}, sessionPolicy{}, err
+		return ProviderHomeSnapshot{}, sessionPolicy{}, "", err
+	}
+	var admitted model.ID
+	if admit != nil {
+		if err := admit(prof); err != nil {
+			return ProviderHomeSnapshot{}, sessionPolicy{}, "", err
+		}
+		admitted = prof.ID
 	}
 	if stored.AuthSource != "" && prof.AuthSource != stored.AuthSource {
 		// The authentication source this run was launched under is an AUTHORIZATION,
@@ -1388,7 +1720,7 @@ func (m *Module) revalidateStoredProfile(ctx context.Context, tenant model.Tenan
 		// A run whose stored source is EMPTY predates the authorization entirely, so
 		// there is nothing to retain; it adopts the profile's current decision, the
 		// same way the resume already re-resolves the template and re-runs the gates.
-		return ProviderHomeSnapshot{}, sessionPolicy{}, &runErr{
+		return ProviderHomeSnapshot{}, sessionPolicy{}, "", &runErr{
 			http.StatusConflict,
 			"the profile's authorized authentication source changed since this session was launched; launch a new session under the current authorization",
 		}
@@ -1403,23 +1735,25 @@ func (m *Module) revalidateStoredProfile(ctx context.Context, tenant model.Tenan
 		// A run whose stored record is EMPTY predates the binding entirely, so there is
 		// nothing to retain and it adopts the profile's current decision — the same
 		// reading the empty auth source gets.
-		return ProviderHomeSnapshot{}, sessionPolicy{}, &runErr{
+		return ProviderHomeSnapshot{}, sessionPolicy{}, "", &runErr{
 			http.StatusConflict,
 			"the provider bound to this profile changed since this session was launched; launch a new session under the current binding",
 		}
 	}
-	if prof.EnvironmentRef != stored.EnvironmentRef || prof.ConfigHome != stored.ConfigHome ||
-		prof.UserHome != stored.UserHome || prof.Driver != stored.Driver {
-		// The row says the profile is not what this run was launched under. A
-		// profile row cannot change these, so this is corruption or a foreign
-		// write; either way it is not proof of the previous home.
-		return ProviderHomeSnapshot{}, sessionPolicy{}, &runErr{http.StatusConflict, "the run's persisted home does not match its profile; refusing to continue on an unproven home"}
+	// The row must say the profile is what this run was launched under, with the homes it
+	// gives this run's launcher: the profile's own, or on a shared profile the launcher's own
+	// for it (shared_profile_home.go). A profile row cannot change these, so anything else
+	// is corruption or a foreign write, and not proof of the previous home; a run stored on a
+	// shared profile's one home is refused and never given it again.
+	if err := m.provenRunHomes(tenant, prof, stored, runHomeOwner(rec)); err != nil {
+		return ProviderHomeSnapshot{}, sessionPolicy{}, "", err
 	}
 	snap, err := m.snapshotForLaunch(tenant, prof, env)
+	snap.ConfigHome, snap.UserHome = stored.ConfigHome, stored.UserHome
 	// The policy is RE-RESOLVED from the CURRENT profile, exactly as the template's
 	// terms are on resume: the posture a session continues under is today's, not the
 	// one it was born with.
-	return snap, profileSessionPolicy(prof), err
+	return snap, profileSessionPolicy(prof), admitted, err
 }
 
 // Principal declarations of the provider-profile descriptor. A profile is
@@ -1435,6 +1769,16 @@ var (
 	// (provider_profile_packages.go:230).
 	pdeclProfileSessionPrograms = model.Nested([]string{}, model.ClassEvidence,
 		model.Leaf("[]", model.None("an installed program name resolved to a session's PATH: provider_profile_packages.go:279")),
+	)
+	// pdeclProfileSeatNeededPeople names the people a subscription seat was assigned to before
+	// the upgrade kept it to one person; an administrator reads them on the profile.
+	pdeclProfileSeatNeededPeople = model.Nested([]string{}, model.ClassEvidence,
+		model.Leaf("[]", model.Ref(model.EncodeUserID, model.ClassEvidence)),
+	)
+	// pdeclProfileSeatNeededOthers are the other subjects it was assigned to: no account.
+	pdeclProfileSeatNeededOthers = model.Nested([]SeatSubject{}, model.ClassEvidence,
+		model.Leaf("[].scope_tree", model.None("a closed scope tree of a retired seat assignment, shown to an administrator: provider_profile_seat.go:243")),
+		model.Leaf("[].scope_ref", model.None("a group id, a department slug or a role name, never a person, shown to an administrator: provider_profile_seat.go:243")),
 	)
 	pdeclProfileSessionEgressHosts = model.Nested([]string{}, model.ClassEvidence,
 		model.Leaf("[]", model.None("a DNS host name an administrator declared, granted to a confined session's network: provider_profile_packages.go:369")),

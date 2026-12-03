@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -144,7 +144,7 @@ func TestEndToEndInProc(t *testing.T) {
 			if e.ID == "" {
 				t.Error("runtime should stamp an event ID")
 			}
-		case <-time.After(2 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("module did not receive event %d", i)
 		}
 		select {
@@ -152,7 +152,7 @@ func TestEndToEndInProc(t *testing.T) {
 			if n.Type != string(event.TypeEdgeObserved) || n.Fields["resource"] != "public.t" {
 				t.Errorf("unexpected notification: %+v", n)
 			}
-		case <-time.After(2 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("output did not receive notification %d", i)
 		}
 	}
@@ -233,7 +233,7 @@ func TestFailureIsolationModuleInitPanic(t *testing.T) {
 	// The healthy module still receives the event.
 	select {
 	case <-good.got:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("healthy module starved by a panicking sibling")
 	}
 

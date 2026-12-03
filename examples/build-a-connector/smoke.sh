@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -44,8 +44,8 @@ trap 'rm -rf "$WORK"' EXIT
 note "scaffold a source connector with olivares-connector-new"
 go run "$ROOT/sdk/scaffold/cmd/olivares-connector-new" \
   -dir "$GEN" \
-  -name acme.widget-audit \
-  -module example.com/acme/widget-audit \
+  -name larkspur.widget-audit \
+  -module example.com/larkspur/widget-audit \
   -kind source \
   -sdk-path "$ROOT/sdk" >"$WORK/gen.log" 2>&1 || { cat "$WORK/gen.log" >&2; fail "scaffold generation failed"; }
 

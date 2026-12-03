@@ -1,13 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package auth
 
-import (
-	"sync"
-	"testing"
-)
+import "sync"
 
 // Production argon2id parameters. m is the memory cost in KiB (64 MiB, well over
 // the OWASP 19 MiB floor); t the time cost; p the parallelism. They are stored in
@@ -16,7 +13,7 @@ import (
 //
 // These constants are the production defaults. HashPassword reads the live copies
 // (which start equal to these). Tests may lower the live copies via
-// SetTestHashParams; they cannot change these constants, and nothing in
+// SetTestHashParams; a release build (-tags release) cannot, and nothing in
 // production config or the environment can reach the live copies.
 const (
 	DefaultArgonMemKiB  uint32 = 64 * 1024
@@ -45,24 +42,4 @@ func currentArgonParams() (mem uint32, time uint32, threads uint8) {
 	argonMu.Lock()
 	defer argonMu.Unlock()
 	return argonMemKiB, argonTime, argonThreads
-}
-
-// SetTestHashParams replaces the process-wide argon2id parameters used by
-// HashPassword. It panics unless the running program is a `go test` binary
-// (testing.Testing()); it is not reachable from production config or from an
-// environment variable. VerifyPassword keeps using the parameters stored in
-// each encoded hash, so production hashes still verify at production cost.
-func SetTestHashParams(memKiB, timeCost uint32, threads uint8) {
-	if !testing.Testing() {
-		panic("auth.SetTestHashParams is test-only")
-	}
-	if memKiB == 0 || timeCost == 0 || threads == 0 {
-		panic("auth.SetTestHashParams: argon2id parameters must be non-zero")
-	}
-	argonMu.Lock()
-	argonMemKiB = memKiB
-	argonTime = timeCost
-	argonThreads = threads
-	argonMu.Unlock()
-	resetDummyHash()
 }

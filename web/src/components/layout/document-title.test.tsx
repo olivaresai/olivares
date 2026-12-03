@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -20,12 +20,13 @@ import { routeTree } from '@/app/routes'
 import { BUSINESS_BUILD } from '@/features/business-build'
 import type { ViewGate } from '@/features/navigation/model'
 import { settingsPlace, sidebarPlaces } from '@/features/navigation/places'
-import { ROUTE_ALIASES } from '@/features/registry'
+import { FEATURE_VIEWS, ROUTE_ALIASES } from '@/features/registry'
 import census from '@/features/route-census.json'
+import { EDITION_NAMES, type PaidEdition } from '@/components/ui/edition-note'
 // The title's root-closure import registers this dictionary too; the census reads it loaded.
-import '@/features/health/i18n'
-import healthEn from '@/features/health/i18n/en.json'
-import { LANGUAGE_CODES, registerTranslations } from '@/lib/i18n'
+import '@/features/operations/i18n'
+import { LANGUAGE_CODES } from '@/lib/i18n'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 import {
   pageLabel,
   setAttentionCount,
@@ -33,6 +34,9 @@ import {
   setPageTitle,
   useDocumentTitle,
 } from './document-title'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 function DocumentTitle() {
   useDocumentTitle()
@@ -46,12 +50,17 @@ const title = (path: string) => `${pageLabel(t, path, {})} · Olivares AI`
 
 describe('the document title of every census route', () => {
   // A Community build does not mount the Business paths: each answers one "Part of
-  // Business" notice, so its title is that notice's, shared on purpose.
+  // Business" notice, so its title is that notice's, shared on purpose. Nor does a console
+  // mount the page of an edition folder it does not hold (route-census.json edition_paths):
+  // its bookmark answers that edition's line, titled as the line is (below).
   // The root only selects a start page; it has no page title of its own.
+  const editionPaths = Object.keys(census.edition_paths)
   const mounted = census.paths
     .filter(
       (p) =>
-        p !== '/' && (BUSINESS_BUILD || !census.business_paths.includes(p)),
+        p !== '/' &&
+        (BUSINESS_BUILD || !census.business_paths.includes(p)) &&
+        (!editionPaths.includes(p) || FEATURE_VIEWS.some((v) => v.path === p)),
     )
     .map((p) => p.replace(/\$\w+/g, 'sample'))
 
@@ -71,11 +80,17 @@ describe('the document title of every census route', () => {
       (a) => a.from,
     ),
   )
+  // A door reads as the room it opens (/provider-profiles as /agent-tools):
+  // the same page, not a second one to tell apart.
+  const doors = new Set(
+    FEATURE_VIEWS.filter((v) => v.doorTo).map((v) => v.path),
+  )
   const titled = mounted.filter(
     (p) =>
       !(BUSINESS_BUILD && p === '/deploy') &&
       !redirectsOnly.has(p) &&
-      !namedLikeLanding.has(p),
+      !namedLikeLanding.has(p) &&
+      !doors.has(p),
   )
 
   it('is unique per mounted route', () => {
@@ -105,6 +120,20 @@ describe('the document title of every census route', () => {
     expect(mounted.filter((p) => pageLabel(t, p, {}) === notFound)).toEqual([])
   })
 
+  // An edition page is its own page where this console mounts it, and its edition's line
+  // where it does not, even under the address of a page it mounts (/sessions/cockpit).
+  it('titles each edition page by its page where it is mounted, else by its edition', () => {
+    const editions = census.edition_paths as Record<string, PaidEdition>
+    for (const [path, edition] of Object.entries(editions)) {
+      const line = t('common:edition.note.tag', {
+        edition: EDITION_NAMES[edition],
+      })
+      expect(pageLabel(t, path, {}) === line, path).toBe(
+        !FEATURE_VIEWS.some((v) => v.path === path),
+      )
+    }
+  })
+
   it('reads the place label the top bar shows', () => {
     expect(title('/sessions')).toBe('Sessions · Olivares AI')
     expect(title('/killswitch')).toBe('Kill switch · Olivares AI')
@@ -118,6 +147,8 @@ describe('the document title of every census route', () => {
   // The place you click is the place you land on. Every sidebar link opens a page whose top
   // bar and tab title read the sidebar's own word, for whoever opens it: a fresh install has
   // no Security or Health module, so its Security and Operations links open other pages.
+  // Usage holds pages of higher editions only: a console without the edition folders has
+  // nine places.
   const gates: [string, ViewGate][] = [
     ['may open everything', () => true],
     ['is on a fresh install', (v) => !['security', 'health'].includes(v.id)],
@@ -126,7 +157,7 @@ describe('the document title of every census route', () => {
     'names the page each sidebar place opens by the place for a person who %s',
     (_who, gate) => {
       const places = sidebarPlaces(gate)
-      expect(places).toHaveLength(10)
+      expect(places).toHaveLength(HOLDS_EDITION_FOLDERS ? 10 : 9)
       const wrong = [...places, settingsPlace()]
         .map((p) => ({
           place: p.id,
@@ -142,8 +173,13 @@ describe('the document title of every census route', () => {
   // heading too), so "AI tools" is never under a top bar reading "AI tools".
   it('names in the top bar the place of every page, and the page in the tab', () => {
     const bar = (path: string) => topBarLabel(t, path)
+    // A page of Tools that does not lead it: Models, or Providers where the tree withholds
+    // the models folder.
+    const [page, name] = FEATURE_VIEWS.some((v) => v.id === 'models')
+      ? ['/models', 'Models']
+      : ['/providers', 'Providers']
     expect(bar('/agent-tools')).toBe('Tools')
-    expect(bar('/models')).toBe('Tools')
+    expect(bar(page)).toBe('Tools')
     // A work page (Sessions) names itself in its list's heading: the top bar says nothing.
     expect(bar('/agentops')).toBe('')
     expect(bar('/backups')).toBe('Operations')
@@ -152,12 +188,31 @@ describe('the document title of every census route', () => {
     expect(bar('/settings')).toBe('Settings')
     // An address in no place is named by its heading alone (a 404, a Business notice).
     expect(bar('/no-such-page')).toBe('')
-    expect(title('/models')).toBe('Models · Olivares AI')
+    expect(title(page)).toBe(`${name} · Olivares AI`)
   })
 
-  it('names a door by its own entrance, not the room it opens', () => {
-    expect(title('/agentops')).toBe('Operate sessions · Olivares AI')
-    expect(title('/provider-profiles')).toBe('Provider profiles · Olivares AI')
+  // A door mounts its room's screen under its own permission: one page, one
+  // name, as its row and its heading say.
+  it('names a door by the room it opens', () => {
+    expect(title('/agentops')).toBe('Sessions · Olivares AI')
+    expect(title('/agentops')).toBe(title('/sessions'))
+    for (const door of [
+      '/provider-profiles',
+      '/provider-bindings',
+      '/provider-accounts',
+    ])
+      expect(title(door)).toBe(title('/agent-tools'))
+    for (const door of [
+      '/communications/inbox',
+      '/communications/new',
+      '/communications/handoffs',
+      '/communications/administration',
+    ])
+      expect(title(door)).toBe(title('/communications'))
+    // Where the room is closed to the person, the door is the page Tools opens.
+    const roomClosed: ViewGate = (v) =>
+      !['agent-tools', 'providers'].includes(v.id)
+    expect(pageLabel(t, '/provider-profiles', {}, roomClosed)).toBe('Tools')
   })
 
   // The approval queue is the Rules place of the Estate top bar (APPROVALS_SECTION).
@@ -190,6 +245,17 @@ describe('useDocumentTitle', () => {
     return router
   }
 
+  // A bookmark of an edition page this console does not mount: its heading names the
+  // edition that holds the page (app/pages/not-found.tsx), and so does its title, never
+  // "Page not found".
+  it('names an edition page it does not mount by the edition that holds it', async () => {
+    mount('/access-map')
+    await waitFor(() =>
+      expect(document.title).toBe('Part of Olivares AI Engineer · Olivares AI'),
+    )
+    expect(census.edition_paths).toHaveProperty('/access-map', 'engineer')
+  })
+
   it('follows navigation and names a 404 as not found', async () => {
     setPageTitle('Before · Olivares AI')
     const router = mount('/login')
@@ -200,15 +266,13 @@ describe('useDocumentTitle', () => {
     )
   })
 
-  // A dictionary missing at render time (its registration never ran) must not put a raw
-  // key in the title: the public status page measured "statusPage.title · Olivares AI" on
-  // the real binary before its namespace was registered in the root closure.
-  it('names a page whose dictionary loads after the root rendered', async () => {
-    for (const code of LANGUAGE_CODES) i18n.removeResourceBundle(code, 'health')
+  // A public page's title is a foundation word (auth:publicPages), so it never waits for the
+  // page's chunk nor shows a raw key meanwhile: the public status page measured
+  // "statusPage.title · Olivares AI" on the real binary while its title read `health:`.
+  it('names a public page before its chunk has registered any words', async () => {
+    for (const code of LANGUAGE_CODES)
+      i18n.removeResourceBundle(code, 'operations')
     mount('/status-page')
-    // Until then the bare brand, never the raw key in a tab or a history entry.
-    await waitFor(() => expect(document.title).toBe('Olivares AI'))
-    act(() => registerTranslations('health', { en: healthEn }))
     await waitFor(() =>
       expect(document.title).toBe('Public status page · Olivares AI'),
     )

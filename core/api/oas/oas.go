@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,4 +40,16 @@ func JSONResp(description string) map[string]any {
 func JSONRespSchema(description string, schema map[string]any) map[string]any {
 	return Obj("description", description, "content",
 		Obj("application/json", Obj("schema", schema)))
+}
+
+// StillPublished is the answer of a success status an earlier document published and the
+// handler never sends: a client generated from that document keeps the answer it was built
+// with, and the status the handler does send (sent) is published beside it. content is the
+// body the earlier document gave that status, kept as it was published; nil gives none.
+func StillPublished(sent string, content map[string]any) map[string]any {
+	answer := Obj("description", "Not sent: the engine answers "+sent+". An earlier document published this status, and it stays for the clients generated from it.")
+	if content != nil {
+		answer["content"] = content
+	}
+	return answer
 }

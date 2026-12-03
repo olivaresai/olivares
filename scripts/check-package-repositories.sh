@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -83,7 +83,11 @@ for token in (
 assert "exit 2" in keygen and "TEST ONLY" in keygen
 for token in (
     "externally trusted OpenPGP public key", "externally trusted APK public key",
-    "byte-identical", "manifest identity/version/channel differs", "six native package records",
+    "byte-identical", "manifest identity/version/channel differs",
+    # One record per served file, counted from the inventory: each rpm-md tree also serves the
+    # noarch policy rpm, so a fixed count would accept a tree that drops or repeats one.
+    "len(trees) if package.format == \"rpm\" and package.arch == \"noarch\" else 1 for package in packages",
+    'f"repository manifest must contain exactly {wanted_records} {args.inventory} package records"',
 ):
     assert token in verifier, token
 
@@ -109,7 +113,7 @@ for label in (
 ):
     assert label in battery, label
 # The unattended-upgrades pattern in the install guide matches these Release fields.
-for token in ('"Origin: Olivares.AI"', 'f"Suite: {channel}"'):
+for token in ('"Origin: Olivares AI"', 'f"Suite: {channel}"'):
     assert token in renderer, token
 for token in (
     'apt-get -y install "olivares=$version"', "repo_gpgcheck=1", "dnf -y install",
@@ -131,14 +135,25 @@ for target in ("lint:package-repos", "lint:package-repos:selftest"):
     assert f"  {target}:" in taskfile
     assert f"run: task {target}" in mainline
 
+# INSTALL.md shows only the install methods the release install gate qualifies (`supported-systems.py table
+# --check` refuses the repositories' marker anywhere on it); every other method is kept word for word in the
+# install record (docs/install-record), which the Community export withholds, so its entry is read where the
+# tree carries it.
+# export-closure: absent-by-design docs/install-record/install/033-package-repositories.md — read only where docs/install-record is present; the export withholds the record
 docs = [
-    (root / "INSTALL.md").read_text(encoding="utf-8"),
     (root / "docs/RELEASE-INSTALLER.md").read_text(encoding="utf-8"),
     (root / "docs-site/src/content/docs/how-to/install-from-packages.md").read_text(encoding="utf-8"),
 ]
-for document in docs:
+page = docs[1]
+if (root / "docs/install-record").is_dir():
+    docs.append((root / "docs/install-record/install/033-package-repositories.md").read_text(encoding="utf-8"))
+# The release-engineering record says the repositories are proposed and no URL is live; the public
+# page names the repository and sends a host it does not serve yet to the verified release assets.
+for document in docs[:1] + docs[2:]:
     assert "Proposed package repositories" in document
     assert "No package-repository URL is live" in document
+assert "`packages.olivares.ai` is the apt and dnf repository" in page
+assert "install from the verified release assets below." in page
 
 # The commands the docs give a host name the files the publish tree carries and the key
 # the tracked descriptor pins.
@@ -150,7 +165,6 @@ spec = importlib.util.spec_from_file_location("assembler", root / "scripts/assem
 assembler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(assembler)
 fingerprint = json.loads((root / "packaging/repositories/production-key-descriptor.json").read_text(encoding="utf-8"))["openpgp_fingerprint"]
-page = docs[2]
 for token in (
     fingerprint,
     "https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources",
@@ -158,7 +172,7 @@ for token in (
     "https://packages.olivares.ai/olivares-packages.asc",
     f"https://packages.olivares.ai/olivares-packages.asc -o {assembler.RPM_KEY_PATH}",
     f"gpg --show-keys --fingerprint {assembler.RPM_KEY_PATH}",
-    '"origin=Olivares.AI,suite=stable,site=packages.olivares.ai"',
+    '"origin=Olivares AI,suite=stable,site=packages.olivares.ai"',
 ):
     assert token in page, token
 # The dnf key is stored and fingerprinted before the repo file that names it exists, and the repo
@@ -172,7 +186,9 @@ PY
 
 shellcheck_bin="$(bash "$root/scripts/ensure-shellcheck.sh")" || blind 'cannot provision the pinned shellcheck'
 [[ "$shellcheck_bin" == /* && -x "$shellcheck_bin" ]] || blind 'pinned shellcheck path is not executable'
-"$shellcheck_bin" \
+# -x with the scripts' own directory as the source path: the client sources lib/private-origin.sh (its
+# `shellcheck source=` directive names it), and the library is checked as part of the script that runs it.
+"$shellcheck_bin" -x -P SCRIPTDIR \
 	"$root/scripts/generate-package-repository-test-key.sh" \
 	"$root/scripts/package-repository-client-ci.sh" \
 	"$root/scripts/check-package-repositories.sh" \

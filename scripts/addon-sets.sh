@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Derive the four self-hosted business ADD-ON SETS, and the modules each one ships, from
-# an internal design note (not shipped) — which the canon itself declares the single source of truth for plans.
+# the commercial canon — which the canon itself declares the single source of truth for plans.
 #
 # WHY THIS EXISTS. The commercial binary is about to be cut by build tag
 # (`enterprise && addon_{reg,airs,cp,ids}`) so a buyer never receives the bytes of an add-on they
 # did not pay for. That cut needs ONE machine-checked answer to "which modules belong to which
-# add-on", and an internal design note (not shipped) 2.1 is explicit that the answer comes from
+# add-on", and the per-module entitlement design is explicit that the answer comes from
 # the CANON and NOT from enterprise/activation/catalog.go, which is cumulative by tier and does not
 # even contain the compliance-packs modules. Two conventions for one fact is how the sets drift.
 #

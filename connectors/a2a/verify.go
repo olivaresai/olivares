@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -144,7 +144,7 @@ func reconstructJWS(sig AgentCardSignature, payload []byte) (*jose.JSONWebSignat
 	}
 	flat := fmt.Sprintf(`{"protected":%q,"payload":%q,"signature":%q}`,
 		sig.Protected, base64.RawURLEncoding.EncodeToString(payload), sig.Signature)
-	return jose.ParseSigned(flat, a2aAllowedAlgs)
+	return jose.ParseSignedJSON(flat, a2aAllowedAlgs)
 }
 
 // verifyAgainstSet reports whether jws verifies against any key in set. It tries

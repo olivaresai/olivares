@@ -1,11 +1,11 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 # Olivares AI Console (Web UI)
 
-The embedded control console — a React 19 + Vite 8 + Tailwind 4 single-page
+The embedded console is a React 19 + Vite 8 + Tailwind 4 single-page
 application that ships inside the Go binary via `go:embed`. It is the operator's
 primary surface for inventory, the access map, sessions, policies, FinOps,
 compliance, connectors, roles and delegation.
@@ -22,7 +22,7 @@ writing a screen:
   prove that a permission name is reachable in production. An undeclared permission
   evaluates false for every role, hiding the action without producing an explanatory
   `403` response.
-- **`task lint:nul`** rejects NUL bytes in source files. TypeScript and unit tests can
+- **`bash scripts/check-nul-in-sources.sh`** rejects NUL bytes in source files. TypeScript and unit tests can
   accept them while line-oriented tooling treats the file as binary and stops
   reporting matches, which can blind later validation gates.
 
@@ -38,6 +38,11 @@ pnpm lint         # ESLint
 pnpm typecheck    # TypeScript strict check
 ```
 
+The build also writes `dist/console-modules.json`: every source module under `web/src` that its
+chunks contain (`scripts/console-modules.ts`; its test runs with `node --test
+scripts/console-modules.test.ts`, no install). The binary embeds it with the rest of the console,
+so a check of the built binary can read which source modules its console holds.
+
 ## Structure
 
 | Directory            | Purpose                                                                     |
@@ -51,4 +56,4 @@ pnpm typecheck    # TypeScript strict check
 
 ## Internationalization
 
-The console ships with 7 locales (en, es, de, fr, ja, ru, zh). Translation files live under each feature's `i18n/` directory. Machine-translated with an honest banner; native review is a post-launch pass.
+The console ships with 7 locales (en, es, de, fr, ja, ru, zh). Translation files live under each feature's `i18n/` directory. Machine-translated, with a banner that says so; native review is a post-launch pass.

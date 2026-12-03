@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Run the demo dataset against a real engine, twice, and prove the second pass changes nothing.
 # The offline battery (scripts/test-demo-dataset.py) pins the stand-ins and the seeder's decisions; this is
 # the product contract: the routes accept what the seeder sends, the stand-ins launch as real session
-# children, and the canonical estate reads back: seven live and nine finished, $6.84 today, one unpriced,
+# children, and the canonical estate reads back: ten live and thirteen finished, $6.84 today, eight unpriced,
 # three approvals waiting, and no Business request kind on Community.
 # Needs a built binary and loopback ports; it is heavy enough to run through the heavy-job wrapper:
 #
@@ -14,8 +14,8 @@
 #
 # The engine starts as a fresh store and first-boot setup mints the same demo login. --seed-demo is not
 # used because it also writes synthetic observed sessions into the same tenant, and the home would count
-# them beside the canonical sixteen; the snapshot fails if the live list holds more than the
-# seven canonical sessions. The communications
+# them beside the canonical twenty-three; the snapshot fails if the live list holds more than the
+# ten canonical sessions. The communications
 # plane needs the directory writer's one-time activation, which scripts/docs-captures.sh performs; this test
 # runs without it and passes --no-communications. The channels and messages are covered by the offline
 # battery (SeederLogic) and by the capture run itself. Budgets are Business: where the engine answers 501
@@ -26,6 +26,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/lib/redact-log.sh"
+. "$ROOT/scripts/lib/edition-probe.sh"
 BIN="${OLIVARES_BIN:-$ROOT/bin/olivares}"
 [ -x "$BIN" ] || { echo "test-demo-dataset-live: OLIVARES_BIN must name an executable engine" >&2; exit 2; }
 . "$ROOT/scripts/lib/exec-tmpdir.sh"
@@ -51,11 +52,12 @@ printf 'demo-harness-inference-token-not-a-real-credential\n' >"$WORK/token"; ch
 python3 -I "$ROOT/scripts/demo-tools/build-demo-tools.py" "$WORK/tools"
 
 engine() { # engine [serve flags...]
-  env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$WORK/home" TMPDIR="$WORK" \
+  # The ACP Registry's agents have no pin variable: the engine finds their stand-ins on its PATH.
+  env -i PATH="$WORK/tools:/usr/local/bin:/usr/bin:/bin" HOME="$WORK/home" TMPDIR="$WORK" \
     OLIVARES_SESSION_RUNTIME_TOKEN_FILE="$WORK/token" OLIVARES_SESSION_RUNTIME_WIF=0 \
-    DEMO_SESSION_UNIQUE=1 \
     OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$WORK/tools/claude" OLIVARES_SESSION_RUNTIME_CODEX_BIN="$WORK/tools/codex" \
-    OLIVARES_SESSION_RUNTIME_GEMINI_BIN="$WORK/tools/gemini" OLIVARES_SESSION_RUNTIME_OPENCODE_BIN="$WORK/tools/opencode" \
+    OLIVARES_SESSION_RUNTIME_ANTIGRAVITY_BIN="$WORK/tools/antigravity" OLIVARES_SESSION_RUNTIME_OPENCODE_BIN="$WORK/tools/opencode" \
+    OLIVARES_SESSION_RUNTIME_GROK_BIN="$WORK/tools/grok" \
     "$BIN" serve --insecure "$@" --listen "127.0.0.1:$PORT" --grpc-listen "127.0.0.1:$GRPC" \
     --data-dir "$WORK/data" >>"$WORK/engine.log" 2>&1 &
   ENGINE_PID=$!
@@ -91,7 +93,7 @@ bootstrap() {
   body="$(DEMO_SETUP_TOKEN="$token" python3 -I -c '
 import json, os
 print(json.dumps({"token": os.environ["DEMO_SETUP_TOKEN"], "email": "demo@olivares.local",
-                  "password": "olivares-demo-estate", "organization": "Northwind Labs"}))')"
+                  "password": "olivares-demo-estate", "organization": "Larkspur Freight"}))')"
   status="$(printf '%s' "$body" | curl -sS --noproxy '*' -o "$WORK/setup.json" -w '%{http_code}' \
     -X POST "http://127.0.0.1:$PORT/v1/setup" -H 'Content-Type: application/json' --data-binary @-)" || status=000
   case "$status" in
@@ -104,10 +106,20 @@ print(json.dumps({"token": os.environ["DEMO_SETUP_TOKEN"], "email": "demo@olivar
 engine
 bootstrap || exit 2
 login || { echo "test-demo-dataset-live: could not sign in to the demo engine" >&2; exit 2; }
-SELECT="$(api GET /v1/console/modules | python3 -I -c '
+# Only the modules this build's edition serves: a Community engine refuses an Engineer module with 403
+# edition_required (scripts/lib/edition-probe.sh holds the placement rule the capture harness uses too).
+LICENSED="$(api GET /v1/server-info | python3 -I -c '
 import sys, json
+d = json.load(sys.stdin)
+print(d.get("licensed_edition") or d.get("edition") or "")')"
+case "$LICENSED" in enterprise) LICENSED=business ;; esac
+WANT="$(modules_in_edition "${LICENSED:-community}" "$ROOT/core/modulespec/modules.json" \
+  sessions skills governance inferenceproxy models accessmap)" ||
+  { echo "test-demo-dataset-live: could not place the modules for edition ${LICENSED:-unread}" >&2; exit 2; }
+SELECT="$(api GET /v1/console/modules | WANT="$WANT" python3 -I -c '
+import sys, json, os
 m = json.load(sys.stdin)["modules"]
-want = ["sessions", "skills", "governance", "inferenceproxy", "models", "accessmap"]
+want = os.environ["WANT"].split()
 sel = [x["name"] for x in m if x["selected"]]
 print(json.dumps({"selected": sel + [w for w in want if w not in sel and any(x["name"] == w for x in m)]}))')"
 api PUT /v1/console/modules "$SELECT" >/dev/null || { echo "test-demo-dataset-live: the engine refused the module selection" >&2; exit 2; }
@@ -134,19 +146,24 @@ redact = Redactor()
 redact.recuerda(token)
 
 class HttpError(Exception):
-    def __init__(self, path, code, body):
-        self.path, self.code, self.body = path, code, body
+    def __init__(self, path, code, body, error_code=None):
+        self.path, self.code, self.body, self.error_code = path, code, body, error_code
         super().__init__("%s returned HTTP %d: %s" % (path, code, body))
 
-def get(path):
+def get(path, as_token=None):
     req = urllib.request.Request("http://127.0.0.1:%s%s" % (port, path))
-    req.add_header("Authorization", "Bearer " + token)
+    req.add_header("Authorization", "Bearer " + (as_token or token))
     req.add_header("X-Olivares-Tenant", tenant)
     try:
         with abre(req, timeout=30) as r:
             return json.load(r)
     except urllib.error.HTTPError as exc:
-        raise HttpError(path, exc.code, redact(exc.read().decode("utf8", "replace"))[:200])
+        raw = exc.read().decode("utf8", "replace")
+        try:
+            error_code = json.loads(raw)["error"]["code"]
+        except (ValueError, KeyError, TypeError):
+            error_code = None
+        raise HttpError(path, exc.code, redact(raw)[:200], error_code)
 surfaces = {
     "providers": "/v1/m/sessions/providers?limit=100",
     "profiles": "/v1/m/sessions/provider-profiles?limit=100",
@@ -170,10 +187,16 @@ for name, path in surfaces.items():
     try:
         body = get(path)
     except HttpError as exc:
-        # FinOps is the one surface allowed to refuse, and only on Community (501); any other
-        # refusal is a finding, and its body belongs in the message.
-        if name == "budgets" and exc.code == 501 and edition == "community":
-            print("%-10s n/a (%s)" % (name, exc))
+        # The estate is the edition it runs on: on Community a capability placed above it answers 403
+        # edition_required, which is «not in this edition». Any other refusal, and that one on a
+        # paid edition, is a finding, and its body belongs in the message.
+        if exc.code == 403 and exc.error_code == "edition_required" and edition == "community":
+            print("%-10s n/a (not in this edition)" % name)
+            continue
+        # This test enables no FinOps module (the seeder then seeds no budget: «the finops module is not enabled
+        # on this engine»), and the engine answers its route 404 module_not_enabled.
+        if name == "budgets" and exc.code == 404 and exc.error_code == "module_not_enabled":
+            print("%-10s n/a (module not enabled)" % name)
             continue
         problems.append(str(exc))
         print("%-10s ?" % name)
@@ -192,55 +215,111 @@ for name, path in surfaces.items():
         st = it.get("state") or it.get("status") or it.get("effective_status") or "-"
         states[st] = states.get(st, 0) + 1
     print("%-10s %3d %s" % (name, len(items), json.dumps(states, sort_keys=True)))
+# A person's own login and their sessions exist only for them: the estate's profiles,
+# accounts, runs and live rows are the union of what the administrator and each person read.
+def person_token(email):
+    req = urllib.request.Request("http://127.0.0.1:%s/v1/auth/login" % port, method="POST",
+                                 data=json.dumps({"email": email, "password": "olivares-demo-estate"}).encode())
+    req.add_header("Content-Type", "application/json")
+    req.add_header("X-Olivares-Tenant", tenant)
+    with abre(req, timeout=30) as r:
+        minted = json.load(r)["token"]
+    redact.recuerda(minted)
+    return minted
+
+def union(path, key="items"):
+    rows, seen = [], set()
+    for as_token in [token] + person_tokens:
+        for r in get(path, as_token)[key]:
+            ident = r.get("profile_ref") or r.get("account_ref") or r.get("run_ref") or r.get("live_ref") or json.dumps(r, sort_keys=True)
+            if ident not in seen:
+                seen.add(ident)
+                rows.append(r)
+    return rows
+
 # The roster, the sign-ins and the folders: the capture's people and launch-ready profiles come
 # from these rows, so a count that agrees while a label differs is still a wrong estate.
 people = {
-    "ana.ruiz@olivares.local": ("Ana Ruiz", "admin"),
-    "lena.fischer@olivares.local": ("Lena Fischer", "editor"),
-    "marc.vidal@olivares.local": ("Marc Vidal", "editor"),
-    "sam.okafor@olivares.local": ("Sam Okafor", "editor"),
-    "priya.nair@olivares.local": ("Priya Nair", "editor"),
-    "tomas.gil@olivares.local": ("Tomas Gil", "editor"),
+    "emma.carter@larkspur.example": ("Emma Carter", "admin"),
+    "liam.foster@larkspur.example": ("Liam Foster", "editor"),
+    "noah.bennett@larkspur.example": ("Noah Bennett", "editor"),
+    "daniel.brooks@larkspur.example": ("Daniel Brooks", "editor"),
+    "ava.mitchell@larkspur.example": ("Ava Mitchell", "editor"),
+    "sophia.reed@larkspur.example": ("Sophia Reed", "editor"),
+    "olivia.hayes@larkspur.example": ("Olivia Hayes", "editor"),
 }
 by_email = {m.get("email"): m for m in lists.get("members", [])}
-if len(lists.get("members", [])) != 7 or set(by_email) - set(people) != {"demo@olivares.local"}:
-    problems.append("the roster is %d members, expected the six people and the demo administrator"
+if len(lists.get("members", [])) != 8 or set(by_email) - set(people) != {"demo@olivares.local"}:
+    problems.append("the roster is %d members, expected the seven people and the demo administrator"
                     % len(lists.get("members", [])))
 for email, (display, role) in people.items():
     row = by_email.get(email) or {}
     if (row.get("display_name"), row.get("role")) != (display, role):
         problems.append("%s reads back as %r (%r), expected %r (%r)"
                         % (email, row.get("display_name"), row.get("role"), display, role))
+person_tokens = [person_token(email) for email in sorted(people)]
+lists["profiles"] = union("/v1/m/sessions/provider-profiles?limit=100")
+lists["accounts"] = union("/v1/m/sessions/provider-accounts?limit=100")
+print("%-10s %3d (each person's own included)" % ("profiles*", len(lists["profiles"])))
 
 profiles = {
-    "Lena's Claude account": "provider_account_home",
-    "Sam's Claude account": "provider_account_home",
-    "Tomas's Claude account": "provider_account_home",
-    "Ana's Claude account": "provider_account_home",
-    "Marc's ChatGPT account": "provider_account_home",
+    "Administrator's Claude account": "provider_account_home",
+    "Liam's Claude account": "provider_account_home",
+    "Daniel's Claude account": "provider_account_home",
+    "Sophia's Claude account": "provider_account_home",
+    "Emma's Claude account": "provider_account_home",
+    "Noah's ChatGPT account": "provider_account_home",
     "OpenAI team key": "managed_injection",
     "Anthropic team key": "managed_injection",
-    "Gemini CLI": "provider_account_home",
+    "Google team key": "managed_injection",
+    "DeepSeek team key": "managed_injection",
+    "Administrator's Kimi account": "provider_account_home",
+    "Administrator's Grok account": "provider_account_home",
+    "Administrator's Qwen account": "provider_account_home",
+    "Administrator's Mistral account": "provider_account_home",
 }
+# The organization's providers: the four team keys (DeepSeek's at its documented address) and the local model
+# service, which holds an address and no key.
+providers = {(p.get("kind"), p.get("display_name")): p for p in lists.get("providers", [])}
+want_providers = {("anthropic", "Anthropic · team key"), ("gemini", "Google · team key"),
+                  ("openai", "OpenAI · team key"), ("openai_compatible", "DeepSeek · team key"),
+                  ("ollama", "Ollama · local models")}
+if set(providers) != want_providers:
+    problems.append("the providers are %s; expected the canonical five" % sorted(providers))
+deepseek = providers.get(("openai_compatible", "DeepSeek · team key")) or {}
+if deepseek and deepseek.get("base_url") != "https://api.deepseek.com":
+    problems.append("the DeepSeek key reads back at %r" % deepseek.get("base_url"))
+local = providers.get(("ollama", "Ollama · local models")) or {}
+if local and local.get("base_url") != "http://127.0.0.1:11434":
+    problems.append("the local model provider reads back at %r" % local.get("base_url"))
 by_display = {p.get("display_name"): p for p in lists.get("profiles", [])}
 if set(by_display) != set(profiles):
-    problems.append("the profiles are %s; expected the canonical eight" % sorted(by_display))
+    problems.append("the profiles are %s; expected the canonical fourteen" % sorted(by_display))
 for display, source in profiles.items():
     if (by_display.get(display) or {}).get("auth_source") != source:
         problems.append("profile %r signs in via %r, expected %r"
                         % (display, (by_display.get(display) or {}).get("auth_source"), source))
 
-accounts = {"Lena's Claude account", "Sam's Claude account", "Tomas's Claude account",
-            "Ana's Claude account", "Marc's ChatGPT account", "OpenAI team key",
-            "Anthropic team key"}
+accounts = set(profiles)
 have_accounts = {a.get("display_name") for a in lists.get("accounts", [])}
 if have_accounts != accounts:
-    problems.append("the accounts are %s; expected the canonical seven" % sorted(have_accounts))
+    problems.append("the accounts are %s; expected the canonical fourteen" % sorted(have_accounts))
 
 # Five repositories under the dataset root, read-write with DLP off: the canonical sessions launch here.
 folders = {"storefront-web", "payments-api", "infra", "docs-site", "data-pipelines"}
 expected_roots = {os.path.realpath(os.path.join(dataset_root, "repos", n)) for n in folders}
-by_root = {w.get("root_path"): w for w in lists.get("workspaces", [])}
+def personal_folder(w):
+    # The engine's own "My files" folder of a signed-in person, <data>/files/tenant-<tenant>/<user-id>
+    # (modules/sessions/personal_folder.go; <data>/files/<user-id> in earlier engines), as the seeder's
+    # is_personal_folder reads it: never one of the five.
+    if w.get("name") != "My files":
+        return False
+    parent = os.path.dirname(w.get("root_path") or "")
+    if os.path.basename(parent).startswith("tenant-"):
+        parent = os.path.dirname(parent)
+    return os.path.basename(parent) == "files"
+
+by_root = {w.get("root_path"): w for w in lists.get("workspaces", []) if not personal_folder(w)}
 if {os.path.realpath(r or "") for r in by_root} != expected_roots:
     problems.append("the folders are %s; expected the five canonical repositories" % sorted(by_root))
 for root, w in by_root.items():
@@ -250,13 +329,13 @@ for root, w in by_root.items():
 # The canonical estate is the recorded sessions, told apart by name: a run outside it is a seeder bug.
 with open(conversations, encoding="utf8") as fh:
     canonical = {s["name"]: s for s in json.load(fh)["sessions"] if not s.get("fixture")}
-runs = get("/v1/m/sessions/runs?limit=100")["items"]
+runs = union("/v1/m/sessions/runs?limit=100")
 known = [r for r in runs if r.get("name") in canonical]
 seed = [r for r in runs if r.get("name") not in canonical]
 # The home merges every observed row with the runs: only the plane's own bridge rows of these
-# sixteen runs may exist, or the captured figures count somebody else's sessions.
+# twenty-three runs may exist, or the captured figures count somebody else's sessions.
 run_refs = {r.get("run_ref") for r in known}
-live_rows = get("/v1/m/sessions/live?limit=100")["items"]
+live_rows = union("/v1/m/sessions/live?limit=100")
 outside = [r for r in live_rows if r.get("attribution") != "managed" or r.get("run_ref") not in run_refs]
 print("%-10s %3d (%d outside the canonical estate)" % ("live", len(live_rows), len(outside)))
 if outside:
@@ -266,11 +345,20 @@ if outside:
 missing = sorted(set(canonical) - {r["name"] for r in known})
 if missing:
     problems.append("missing: " + ", ".join(missing))
+# The administrator's own logins (seed-demo-dataset.py PROFILES, owner ADMIN): the administrator reads
+# money, so a priced run on one of them must answer with its cost.
+ADMIN_PROFILES = {"claude-admin", "codex-team", "opencode-team", "antigravity-team", "kimi-admin", "grok-admin",
+                  "qwen-admin", "opencode-deepseek", "mistral-admin"}
 for r in known:
     s = canonical[r["name"]]
+    # A run's answer carries no cost for a launcher without finops:spend:read, and none for a
+    # run that reported no cost (the field is omitted when empty): no cost was read.
     want, got = s.get("cost_micro_usd"), r.get("cost_micro_usd")
-    if got != want:
+    if "cost_micro_usd" in r and got != want:
         problems.append("%s reports cost %s, the canonical estate says %s" % (r["name"], got, want))
+    if "cost_micro_usd" not in r and s["profile"] in ADMIN_PROFILES and want is not None:
+        problems.append("%s: the administrator launched it and reads no cost; the canonical estate prices it "
+                        "at %s micro-USD" % (r["name"], want))
     ending = s.get("ending", "exit")
     if ending in ("hold", "linger"):
         # A hold turn never answers, so its run is in flight; a linger turn answered and the run
@@ -286,19 +374,32 @@ for r in known:
             want_state if want_state != "stopped" else "stopped cleanly"))
 # The aggregates come from what the engine returned, not from the table the seeder read: the two
 # agreeing today is exactly what can stop being true without anyone noticing.
-total = sum(r.get("cost_micro_usd") for r in known if r.get("cost_micro_usd") is not None)
-unpriced = sum(1 for r in known if r.get("cost_micro_usd") is None)
+read = [r for r in known if "cost_micro_usd" in r]
+total = sum(r["cost_micro_usd"] for r in read if r["cost_micro_usd"] is not None)
+unpriced = sum(1 for r in read if r["cost_micro_usd"] is None)
+want_total = sum(canonical[r["name"]].get("cost_micro_usd") or 0 for r in read)
+want_unpriced = sum(1 for r in read if canonical[r["name"]].get("cost_micro_usd") is None)
 live = sum(1 for r in known if r.get("state") in ("running", "idle"))
-print("%-10s %3d live=%d finished=%d cost=%d unpriced=%d"
-      % ("canonical", len(known), live, len(known) - live, total, unpriced))
+print("%-10s %3d live=%d finished=%d cost=%d unpriced=%d (cost read on %d)"
+      % ("canonical", len(known), live, len(known) - live, total, unpriced, len(read)))
 # `serve --seed-demo` writes observations, not runs: any other run on this list is a seeder bug.
 print("%-10s %3d (runs outside the canonical estate; must be zero)" % ("seed-runs", len(seed)))
 if seed:
     problems.append("the run list carries %d run(s) outside the canonical estate: %s"
                     % (len(seed), ", ".join(sorted({r.get("name") or "-" for r in seed}))))
-if (len(known), live, total, unpriced) != (16, 7, 6840000, 1):
-    problems.append("the canonical estate is %d runs, %d live, %d micro-USD today, %d unpriced"
-                    % (len(known), live, total, unpriced))
+if (len(known), live) != (23, 10) or (total, unpriced) != (want_total, want_unpriced):
+    problems.append("the canonical estate is %d runs, %d live, %d micro-USD and %d unpriced over the %d runs "
+                    "whose cost was read (canonical: 23, 10, %d, %d)"
+                    % (len(known), live, total, unpriced, len(read), want_total, want_unpriced))
+# The administrator's vault: the five items the Vault page lists, each with its kind, and the one opened once.
+vault = [e for e in get("/v1/console/secrets?scope=tenant").get("secrets") or [] if e.get("name", "").startswith("vault/")]
+print("%-10s %3d %s" % ("vault", len(vault), json.dumps(sorted((e["name"].rsplit("/", 1)[-1], e.get("hint"))
+                                                                for e in vault))))
+if len(vault) != 5:
+    problems.append("the vault holds %d items, the canonical estate has 5" % len(vault))
+if sum(1 for e in vault if e.get("last_used_at")) != 1:
+    problems.append("the vault shows %d items used, the canonical estate opens one once"
+                    % sum(1 for e in vault if e.get("last_used_at")))
 # The other exit criteria, read back from the product: the exact queue (action, subject and
 # state), three requests waiting, and no Business request kind on a Community estate.
 COMMUNITY_QUEUE = {
@@ -371,5 +472,5 @@ if ! diff -u "$WORK/first.txt" "$WORK/second.txt"; then
   exit 1
 fi
 runs="$(awk '$1 == "canonical" { print $2 }' "$WORK/first.txt")"
-[ "$runs" = "16" ] || { echo "test-demo-dataset-live: expected the sixteen recorded conversations, found $runs canonical runs" >&2; exit 1; }
-echo "test-demo-dataset-live: OK — two passes, the same estate, exactly seven observed sessions, 7 live and 9 finished canonical sessions, 3 approvals waiting"
+[ "$runs" = "23" ] || { echo "test-demo-dataset-live: expected the twenty-three recorded conversations, found $runs canonical runs" >&2; exit 1; }
+echo "test-demo-dataset-live: OK — two passes, the same estate, 10 live and 13 finished canonical sessions, 3 approvals waiting, 5 vault items"

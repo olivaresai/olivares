@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,9 +17,20 @@ func TestScopeableKinds(t *testing.T) {
 	}
 	// IAM / system / unknown kinds are NOT scopeable (their resources are not in the
 	// Tree — see the contract's honest limits).
-	for _, k := range []string{"user", "membership", "token", "tenant", "system", "nope"} {
+	for _, k := range []string{"membership", "token", "tenant", "system", "nope"} {
 		if auth.IsScopeableKind(k) {
 			t.Errorf("%q must not be scopeable", k)
+		}
+	}
+	// The member directory is the one IAM read a custom role may grant (the helpdesk finds
+	// whom it supports): the user kind carries that read and nothing else, and is still no
+	// scope-tree node.
+	if !auth.IsScopeableKind("user") || auth.IsTreeScopeableKind("user") {
+		t.Error(`"user" must carry its tenant-wide read and stay outside the scope tree`)
+	}
+	for _, p := range []auth.Permission{"user:write", "user:admin"} {
+		if auth.IsGrantablePermission(p) {
+			t.Errorf("%q must not be grantable", p)
 		}
 	}
 	// The returned slice is a copy — mutating it must not corrupt the catalog.
@@ -43,9 +54,12 @@ func TestRoleResourcePerms(t *testing.T) {
 	if !has(viewer, "agent:read") || has(viewer, "agent:write") {
 		t.Errorf("viewer resource perms wrong: %v", viewer)
 	}
-	// The ledger read is tenant-grantable; tenant settings remain outside the catalog.
-	if !has(viewer, "audit:read") || has(viewer, "tenant:read") {
-		t.Errorf("viewer must expose audit, but not tenant settings in RoleResourcePerms: %v", viewer)
+	// The ledger read is tenant-grantable from admin up; tenant settings remain outside the catalog.
+	if has(viewer, "audit:read") || has(viewer, "tenant:read") {
+		t.Errorf("viewer must expose neither audit nor tenant settings in RoleResourcePerms: %v", viewer)
+	}
+	if !has(auth.RoleResourcePerms(auth.RoleAdmin), "audit:read") {
+		t.Error("admin must keep audit:read in RoleResourcePerms (it delegates it)")
 	}
 
 	admin := auth.RoleResourcePerms(auth.RoleAdmin)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -31,6 +31,7 @@ done
 
 python3 - "$root" <<'PY' || fail "installer matrix workflow/task/document contract is broken"
 import pathlib
+import re
 import sys
 
 root = pathlib.Path(sys.argv[1])
@@ -41,20 +42,37 @@ lib = (root / "scripts/installer-matrix-lib.sh").read_text(encoding="utf-8")
 test = (root / "scripts/test-installer-matrix.sh").read_text(encoding="utf-8")
 taskfile = (root / "Taskfile.yml").read_text(encoding="utf-8")
 mainline = (root / ".github/workflows/mainline-ci.yml").read_text(encoding="utf-8")
-docs = "\n".join((root / p).read_text(encoding="utf-8") for p in (
-    "INSTALL.md", "docs/RELEASE-INSTALLER.md",
-    "docs-site/src/content/docs/how-to/install-from-packages.md",
-))
+# INSTALL.md shows only the install methods the release install gate qualifies (the installer is not
+# yet one of them); every method is kept word for word in the install record (docs/install-record),
+# which the Community export withholds, so the installer's entry is read where the tree carries it.
+# export-closure: absent-by-design docs/install-record/install/005-installer.md — read only where docs/install-record is present; the export withholds the record
+pages = ["docs/RELEASE-INSTALLER.md", "docs-site/src/content/docs/how-to/install-from-packages.md"]
+if (root / "docs/install-record").is_dir():
+    pages.append("docs/install-record/install/005-installer.md")
+docs = "\n".join((root / p).read_text(encoding="utf-8") for p in pages)
 
 for token in ("workflow_dispatch:", "pull_request:", "permissions:\n  contents: read"):
     assert token in workflow
 assert "release:\n    types: [published]" in workflow
+# The family container is the host of a confined session: without the session profile Docker's default seccomp
+# refuses its namespaces, and every family's session journey answered 502 (the main battery, 2026-11-20).
+family_end = ci.index('"$image" /bin/sh -eu -c "$bootstrap"')
+family_run = ci[ci.rindex("docker run --rm", 0, family_end):family_end]
+assert '--security-opt seccomp="$root/deploy/seccomp/olivares-sessions.json"' in family_run
+assert "--security-opt systempaths=unconfined" in family_run
+# systempaths=unconfined lifts Docker's read-only /proc/sys: the container always runs under the session AppArmor
+# profile, which refuses those writes, and its first step proves a write to core_pattern is refused.
+assert 'apparmor=(--security-opt apparmor=olivares-sessions)' in ci
+assert "if (printf '%s\\n' \"$core_pattern\" >/proc/sys/kernel/core_pattern) 2>/dev/null; then" in ci
+assert ci.index("/proc/sys/kernel/core_pattern") > ci.index('if [[ "$inside" -eq 1 ]]; then')
 assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.ref }}") == 2
-assert workflow.count("if: github.event_name == 'pull_request'") == 2
+assert workflow.count("- name: package this PR head's installer archive") == 2
 assert workflow.count('tar -czf "$RUNNER_TEMP/installer-candidate.tar.gz"') == 2
 assert workflow.count('--candidate-archive "$MATRIX_CANDIDATE_ARCHIVE"') == 2
+# The Linux leg also takes the archive on a private dispatch with candidate: true (evaluated below); macOS never does.
 archive_selection = "MATRIX_CANDIDATE_ARCHIVE: ${{ github.event_name == 'pull_request' && format('{0}/installer-candidate.tar.gz', runner.temp) || '' }}"
-assert workflow.count(archive_selection) == 2
+assert workflow.count(archive_selection) == 1
+assert workflow.count("MATRIX_CANDIDATE_ARCHIVE: ${{") == 2
 assert workflow.count("github.event.release.tag_name || inputs.release_version") == 2
 assert 'if [[ -n "$candidate_archive" ]]; then' in ci
 assert 'bash "$lib" payload "$candidate" "$candidate_archive"' in ci
@@ -64,8 +82,107 @@ publication_job = release.split('  qualify-published-installer:\n', 1)[1]
 assert '      actions: write' in publication_job
 assert 'gh workflow run installer-matrix.yml --repo "$GITHUB_REPOSITORY"' in publication_job
 assert '--ref "refs/tags/$MATRIX_RELEASE_TAG" -f "release_version=$MATRIX_RELEASE_TAG"' in publication_job
-guard = "if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod'"
+# The Linux leg: the repository guard, on a pull request only the ci:ready label,
+# never a pull request in the private repository, and a dispatch there without the preprod variable.
+guard = ("if: (!github.event.repository.private || github.event_name != 'pull_request')"
+         " && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod'"
+         " || (github.event.repository.private && github.event_name == 'workflow_dispatch'))"
+         " && (github.event_name != 'pull_request' || github.event.label.name == 'ci:ready')")
 assert workflow.count(guard) == 1
+assert workflow.split("linux-installer:")[1].split("runs-on:")[0].count(guard) == 1
+# THE GUARDS ARE EVALUATED, NOT ONLY PINNED: the job conditions are read from the workflow and
+# run over every event the workflow starts on, so a rewrite that reads the same cannot behave
+# differently. In the private repository a pull request never runs a job (the five-userland matrix
+# takes 75 minutes a leg and a ci:ready batch would start it), a dispatch runs the Linux legs
+# without the preprod variable, and `release: published` keeps needing it; the public repository
+# and a public fork behave as they did, and the macOS leg is never private.
+def guard_of(job, next_key):
+    body = workflow.split(job + ":\n", 1)[1].split(next_key, 1)[0]
+    found = re.findall(r"^    if: (.*)$", body, re.M)
+    assert len(found) == 1, job
+    return found[0]
+
+def runs(expression, repo, private, profile, event, label=""):
+    py = expression
+    for name, value in (("github.event.repository.private", "PRIVATE"), ("github.repository", "REPO"),
+                        ("vars.OLIVARES_RELEASE_PROFILE", "PROFILE"), ("github.event.label.name", "LABEL"),
+                        ("github.event_name", "EVENT")):
+        py = py.replace(name, value)
+    py = re.sub(r"!(?!=)", " not ", py.replace("&&", " and ").replace("||", " or "))
+    return bool(eval(py, {"__builtins__": {}}, {"REPO": repo, "PRIVATE": private, "PROFILE": profile, "EVENT": event, "LABEL": label}))
+
+linux_if = guard_of("linux-installer", "runs-on:")
+macos_if = guard_of("macos-installer", "runs-on:")
+PUB, DEV, FORK = "olivaresai/olivares", "example/private-repository", "someone/olivares-fork"
+for repo, private, profile, event, label, want in (
+    (PUB, False, "", "pull_request", "ci:ready", True),
+    (PUB, False, "", "pull_request", "bug", False),
+    (PUB, False, "", "workflow_dispatch", "", True),
+    (PUB, False, "", "release", "", True),
+    (FORK, False, "", "workflow_dispatch", "", False),
+    (FORK, False, "", "pull_request", "ci:ready", False),
+    (FORK, False, "preprod", "pull_request", "ci:ready", True),
+    (FORK, False, "preprod", "workflow_dispatch", "", True),
+    (DEV, True, "", "pull_request", "ci:ready", False),
+    (DEV, True, "preprod", "pull_request", "ci:ready", False),
+    (DEV, True, "", "workflow_dispatch", "", True),
+    (DEV, True, "preprod", "workflow_dispatch", "", True),
+    (DEV, True, "", "release", "", False),
+    (DEV, True, "preprod", "release", "", True),
+):
+    got = runs(linux_if, repo, private, profile, event, label)
+    assert got == want, f"linux-installer on {event} {label!r} in {repo} (private={private}, profile={profile!r}): runs={got}, want {want}"
+for repo, private, profile, event, want in (
+    (PUB, False, "", "workflow_dispatch", True), (PUB, False, "", "release", False),
+    (PUB, False, "", "pull_request", False), (DEV, True, "preprod", "workflow_dispatch", False),
+    (DEV, True, "", "workflow_dispatch", False),
+):
+    got = runs(macos_if, repo, private, profile, event)
+    assert got == want, f"macos-installer on {event} in {repo} (private={private}): runs={got}, want {want}"
+# THE CANDIDATE ARCHIVE IS EVALUATED TOO. A pull request packages this head's own installer archive and
+# installs from it. A dispatch in the PRIVATE repository does the same when its `candidate` input is true, so
+# a release candidate that is not published yet can qualify its own installers (a dispatch without it downloads
+# the published release named by release_version, which an unpublished commit does not have). The public
+# repository's dispatch, `release: published` and the macOS leg do not change: no archive.
+def expression_value(expression, event, private, candidate):
+    py = expression.strip()
+    py = re.sub(r"^\$\{\{\s*|\s*\}\}$", "", py)
+    py = py.replace("format('{0}/installer-candidate.tar.gz', runner.temp)", "'ARCHIVE'")
+    for name, value in (("github.event.repository.private", "PRIVATE"), ("inputs.candidate", "CANDIDATE"),
+                        ("github.event_name", "EVENT")):
+        py = py.replace(name, value)
+    py = re.sub(r"!(?!=)", " not ", py.replace("&&", " and ").replace("||", " or "))
+    return eval(py, {"__builtins__": {}}, {"EVENT": event, "PRIVATE": private, "CANDIDATE": candidate})
+
+linux_body = workflow.split("linux-installer:\n", 1)[1].split("macos-installer:\n", 1)[0]
+macos_body = workflow.split("macos-installer:\n", 1)[1]
+package_if = r"- name: package this PR head's installer archive\n\s+if: (.*)\n"
+archive_env = r"MATRIX_CANDIDATE_ARCHIVE: (\$\{\{.*\}\})\n"
+linux_package_if = re.findall(package_if, linux_body)
+linux_archive = re.findall(archive_env, linux_body)
+assert len(linux_package_if) == 1 and len(linux_archive) == 1
+for event, private, candidate, want in (
+    ("pull_request", True, None, True), ("pull_request", False, None, True),
+    ("workflow_dispatch", True, True, True),
+    ("workflow_dispatch", True, False, False), ("workflow_dispatch", True, None, False),
+    ("workflow_dispatch", False, True, False), ("workflow_dispatch", False, None, False),
+    ("release", True, None, False), ("release", False, None, False),
+):
+    packaged = bool(expression_value(linux_package_if[0], event, private, candidate))
+    selected = bool(expression_value(linux_archive[0], event, private, candidate))
+    assert packaged == want and selected == want, (
+        f"linux-installer on {event} (private={private}, candidate={candidate}): packages the archive={packaged}, "
+        f"hands it to the leg={selected}, want {want}")
+# macOS never runs in the private repository and keeps the pull-request-only archive.
+macos_package_if = re.findall(package_if, macos_body)
+macos_archive = re.findall(archive_env, macos_body)
+assert len(macos_package_if) == 1 and len(macos_archive) == 1
+for event, want in (("pull_request", True), ("workflow_dispatch", False), ("release", False)):
+    assert bool(expression_value(macos_package_if[0], event, False, True)) == want, f"macos package on {event}"
+    assert bool(expression_value(macos_archive[0], event, False, True)) == want, f"macos archive on {event}"
+# The input exists, is a boolean and defaults to the published-release path.
+dispatch_inputs = workflow.split("workflow_dispatch:", 1)[1].split("\n  release:", 1)[0]
+assert re.search(r"candidate:\n(?:        .*\n)*?        type: boolean\n        default: false", dispatch_inputs), "candidate input"
 # The macOS leg is billed at the macOS rate: same repository guard, maintainer dispatch only, never private.
 macos_guard = ("if: github.event_name == 'workflow_dispatch' && !github.event.repository.private"
                " && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')")
@@ -75,7 +192,9 @@ for family, image in (
     ("fedora", "fedora:latest"), ("opensuse-leap", "opensuse/leap:latest"),
     ("alpine", "alpine:latest"),
 ):
-    assert f"family: {family}" in workflow and f"image: {image}" in workflow
+    # The tag stays beside its digest, and every image is pinned by the multi-arch index digest.
+    assert f"family: {family}" in workflow
+    assert re.search(rf"image: {re.escape(image)}@sha256:[0-9a-f]{{64}}\n", workflow), f"{image} is not pinned by digest"
 # RUNNER PLACEMENT, pinned by exact source (R112). A private repository runs the Linux leg on
 # our runners (no hosted minutes). In the public repository it honors a configured
 # pool only on the maintainer dispatch: the `pull_request` trigger can carry fork code,
@@ -84,7 +203,7 @@ for family, image in (
 # expression is what makes those properties testable from source without a
 # dispatch; a looser substring would pass on a selector that dropped the event scope.
 linux_runner = ("runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner')"
-                " || (github.event_name == 'workflow_dispatch' && vars.CI_RUNNER || 'ubuntu-latest') }}")
+                " || (github.repository != 'olivaresai/olivares' && github.event_name == 'workflow_dispatch' && vars.CI_RUNNER || 'ubuntu-latest') }}")
 assert linux_runner in workflow
 # macOS stays NATIVE: a Linux runner cannot qualify a macOS installer, so the public repository
 # keeps the hosted label and a private repository skips the job (its `if`, asserted above) and
@@ -122,7 +241,7 @@ assert "CI-ONLY:" in test
 for target in ("lint:installer-matrix", "lint:installer-matrix:selftest"):
     assert f"  {target}:" in taskfile
     assert f"run: task {target}" in mainline
-assert docs.count("Installer qualification") == 3
+assert docs.count("Installer qualification") == len(pages)
 assert "does not certify native package-manager installation" in docs
 PY
 

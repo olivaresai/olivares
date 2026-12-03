@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,9 +27,9 @@ const systemAuthorityRole = "engine-system"
 
 // systemAuthoritySealDomain replaces the ordinary seal domain for the engine
 // system shape, the only sealed shape that carries local attribution. Every
-// human and token preimage stays byte-for-byte unchanged. v2 follows the
-// principal seal's v5 field order.
-const systemAuthoritySealDomain = "olivares.auth.engine-system-seal.v2\x00"
+// human and token preimage uses its own domain. v3 follows the
+// principal seal's v6 field order.
+const systemAuthoritySealDomain = "olivares.auth.engine-system-seal.v3\x00"
 
 // ResolveSystemScope seals an engine system operator for exactly one business
 // tenant and exactly the permissions it names, so a path no human triggered can
@@ -184,7 +184,7 @@ func validSealedSystemPrincipal(p Principal) bool {
 		len(p.grants) == 1 && admitted && role == systemAuthorityRole && p.sessionScope == e.tenant &&
 		validSystemPermissions(permissions) && exactRestrictedPermissionSet(p.restricted, e.tenant, permissions...) &&
 		len(p.groups) == 0 && len(p.audiences) == 0 && p.actAs.IsZero() &&
-		len(p.confined) == 0 && len(p.excluded) == 0 && len(p.floors) == 0 &&
+		len(p.confined) == 0 && len(p.excluded) == 0 && len(p.suspended) == 0 && len(p.floors) == 0 &&
 		p.sessionOrigin == nil && p.credentialRef == (PrincipalRef{}) && e.ref == (PrincipalRef{}) &&
 		validPrincipalEvidenceTenant(e.tenant) && validPrincipalDirectoryEpochFact(e.tenant, e.directoryEpoch) &&
 		e.directoryEpoch == plainEpoch && e.userAuthority == (store.UserAuthorityFactRef{}) &&

@@ -77,92 +77,26 @@
       "reason": "PostgreSQL rejects this storage class at INSERT; the legal malformed rows remain in scope."
     },
     {
-      "test": "TestUserAuthorityMaintenanceCASAndAcknowledgement",
-      "majors": [
-        15,
-        16,
-        17,
-        18
-      ],
-      "reason": "Separate historical v9 upgrade qualification requires the archived source-native producer (testdata/F2A-V9-FIXTURE.md). This matrix does not claim that upgrade coverage."
-    },
-    {
-      "test": "TestUserAuthorityAlreadyOpenV9WriterFenced",
-      "majors": [
-        15,
-        16,
-        17,
-        18
-      ],
-      "reason": "Separate historical v9 upgrade qualification requires the archived source-native producer (testdata/F2A-V9-FIXTURE.md). This matrix does not claim that upgrade coverage."
-    },
-    {
-      "test": "TestUserAuthorityAcknowledgementRequiresFullFreshWitness",
-      "majors": [
-        15,
-        16,
-        17,
-        18
-      ],
-      "reason": "Separate historical v9 upgrade qualification requires the archived source-native producer (testdata/F2A-V9-FIXTURE.md). This matrix does not claim that upgrade coverage."
-    },
-    {
-      "test": "TestUserAuthorityMaintenanceEpochOverflowRollsBackH",
-      "majors": [
-        15,
-        16,
-        17,
-        18
-      ],
-      "reason": "Separate historical v9 upgrade qualification requires the archived source-native producer (testdata/F2A-V9-FIXTURE.md). This matrix does not claim that upgrade coverage."
-    },
-    {
-      "test": "TestUserAuthorityV9MaintenancePredecessors",
-      "majors": [
-        15,
-        16,
-        17,
-        18
-      ],
-      "reason": "Separate historical v9 upgrade qualification requires the archived source-native producer (testdata/F2A-V9-FIXTURE.md). This matrix does not claim that upgrade coverage."
-    },
-    {
-      "test": "TestPostgresRestoreUserAuthorityLegacyPredecessor",
-      "majors": [
-        15,
-        16,
-        17,
-        18
-      ],
-      "reason": "Separate historical v9 upgrade qualification requires the archived source-native producer (testdata/F2A-V9-FIXTURE.md). This matrix does not claim that upgrade coverage."
-    },
-    {
-      "test": "TestUserAuthorityLegacyLateAbsencePoisonsTransaction",
-      "majors": [
-        15,
-        16,
-        17,
-        18
-      ],
-      "reason": "Separate historical v9 upgrade qualification requires the archived source-native producer (testdata/F2A-V9-FIXTURE.md). This matrix does not claim that upgrade coverage."
-    },
-    {
-      "test": "TestUserAuthoritySCIMCompound",
-      "majors": [
-        15,
-        16,
-        17,
-        18
-      ],
-      "reason": "Separate historical v9 upgrade qualification requires the archived source-native producer (testdata/F2A-V9-FIXTURE.md). This matrix does not claim that upgrade coverage."
-    },
-    {
       "test": "TestPGLoginCapabilityRefusesEffectiveMaintain",
       "majors": [
         15,
         16
       ],
       "reason": "pg_maintain and MAINTAIN were introduced in PostgreSQL 17; native privileges are covered by the other login/DR controls."
+    },
+    {
+      "test": "TestPostgresDBInitProvisionsThePurgeRoleAsCreateRole",
+      "majors": [
+        15
+      ],
+      "reason": "The ADMIN-only membership (GRANT ... WITH INHERIT FALSE, SET FALSE) a CREATEROLE creator holds was introduced in PostgreSQL 16; PostgreSQL 15 has no such membership to provision with; the purge role's provisioning and the release run on every major in the other recording-release tests."
+    },
+    {
+      "test": "TestPostgresThePurgeRoleRefusesAnAdminMembershipTheApplicationReaches",
+      "majors": [
+        15
+      ],
+      "reason": "ADMIN-only memberships (GRANT ... WITH INHERIT FALSE, SET FALSE) were introduced in PostgreSQL 16; PostgreSQL 15 has no such membership to refuse; the purge role's provisioning and the release run on every major in the other recording-release tests."
     },
     {
       "test": "TestBoundedProjectionPostgres",

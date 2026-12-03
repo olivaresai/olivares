@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -46,7 +46,7 @@
 # Exit codes, and the distinction is the whole point:
 #   0  the anchors in effect ARE the reviewed anchors.
 #   1  MISMATCH — a specific anchor differs. Named, with both fingerprints.
-#   2  NO HE PODIDO MIRAR — missing tool, missing file, missing credential, empty value.
+#   2  COULD NOT CHECK — missing tool, missing file, missing credential, empty value.
 #      "I could not look" is never reported as "it is fine".
 set -u
 
@@ -54,23 +54,22 @@ REPO="${OLIVARES_RELEASE_REPO:-olivaresai/olivares}"
 ROOT="${OLIVARES_ANCHOR_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}"
 DIR="${OLIVARES_ANCHOR_DIR:-$ROOT/design/claves-o03}"
 
-# ⛔ CONCIENCIA DE PERFIL (2026-08-30, medido). Hasta hoy este control comparaba SIEMPRE
-# contra `prod-*.pub` y contra la única fila de la tabla, que lleva las anclas de PROD. Un release
-# con perfil `preprod` embarca por diseño las de SANDBOX —su control hermano lo dice en su verde:
-# «both are the sandbox keys»—, así que bajo `preprod` este gate daba MISMATCH SIEMPRE. Medido en
-# el paso 10 del release del espejo: in effect 0e73e1a0/ae8ae956 (sandbox) contra reviewed
-# 5144ae08/1eee9d76 (prod), rc=1. Y el daño no es el rojo: es un rojo de seguridad FALSO en el
-# único gate cuya virtud entera es que nadie lo ignore.
-# ⛔ DENY-CLOSED, y la forma importa. `${VAR-default}` y NO `${VAR:-default}`: la forma con dos
-# puntos sustituye tambien con valor VACIO, asi que una expresion de CI que resuelva a "" —una
-# variable de repositorio sin definir, un typo en `vars.`— comprobaria en silencio las anclas de
-# PROD para una build que pidio otra cosa. Sin definir = production, porque todos los llamadores
-# existentes corren sin la variable; definida-pero-vacia es una mala configuracion y se rehusa.
-# Un perfil desconocido tampoco cae a un lado por defecto: las anclas deciden que licencia acepta
-# un binario y de quien se fia para recibir codigo nuevo, y adivinar cual comprobar no es un
-# defecto seguro. (La forma la fija `ent:scripts/check-release-anchor-domains.sh`, que resolvio
-# esto antes y mejor; aqui se copia su contrato a proposito para que los dos controles hermanos
-# no discrepen sobre que perfiles existen.)
+# PROFILE AWARENESS (measured 2026-08-30). Previously this check ALWAYS compared
+# against `prod-*.pub` and the table's only row, which carries the PROD anchors. A release
+# with the `preprod` profile deliberately ships SANDBOX anchors — its sibling check reports
+# «both are the sandbox keys» — so under `preprod` this gate ALWAYS reported MISMATCH. Measured
+# in step 10 of the mirror release: in effect 0e73e1a0/ae8ae956 (sandbox) against reviewed
+# 5144ae08/1eee9d76 (prod), rc=1. This is a FALSE security failure in the
+# one gate whose value depends on nobody ignoring it.
+# DENY-CLOSED: `${VAR-default}`, NOT `${VAR:-default}`. The colon form
+# also substitutes for an EMPTY value, so a CI expression that resolves to "" — an
+# undefined repository variable or a typo in `vars.` — would silently check PROD anchors
+# for a build that requested something else. Undefined = production, because existing
+# callers run without the variable; defined but empty is a configuration error and is refused.
+# An unknown profile also has no fallback: anchors determine which licenses a binary accepts
+# and whom it trusts to supply new code. Guessing which anchors to check is not a safe
+# default. This follows the contract of `ent:scripts/check-release-anchor-domains.sh`
+# so the two sibling checks agree on which profiles exist.
 PROFILE="${OLIVARES_RELEASE_PROFILE-production}"
 case "$PROFILE" in
 production) ANCHOR_PREFIX=prod ;;
@@ -167,10 +166,10 @@ for name in LICENSE OTA; do
 		[ -n "$want" ] || fail2 "$file is empty — an empty reviewed anchor would make every value 'match'."
 		src="$file"
 	fi
-	# La tabla publicada NO tiene columna de perfil: sus filas son las de PROD (`| v26.8.0 | license |
-	# …`). Consultarla bajo otro perfil compara sandbox contra prod, que es el falso rojo de arriba.
-	# Bajo un perfil no-prod el ancla revisada sale SÓLO del registro de ceremonia, y si no está,
-	# se rehúsa con 2 — que es lo honesto: «no he podido mirar» nunca se reporta como «está bien».
+	# The published table has NO profile column: its rows are PROD (`| v26.8.0 | license |
+	# …`). Reading it under another profile compares sandbox with prod, causing the false failure above.
+	# Under a non-prod profile, the reviewed anchor comes ONLY from the ceremony record. If absent,
+	# refuse with 2: «could not check» is never reported as «everything is fine».
 	tbl=""
 	if [ "$ANCHOR_PREFIX" = prod ]; then
 		tbl="$(from_table "$TABLE" "$dom" | trim)"

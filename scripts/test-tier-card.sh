@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,26 +8,27 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK="$ROOT/scripts/check-tier-card.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/tier-card.XXXXXX")"
 
-# ⛔ ${TMPDIR:-/tmp} PUEDE ESTAR MONTADO noexec —el /tmp de este contenedor lo está— y el sujeto de
-# esta batería comprueba `[ -x scripts/addon-sets.sh ]`. En un montaje noexec ese test consulta
-# access(X_OK), que devuelve EACCES AUNQUE EL BIT ESTÉ PUESTO: el `chmod +x` de más abajo funciona,
-# `ls -l` enseña `-rwxr-xr-x`, y `[ -x ]` sale FALSO igual.
+# ⛔ ${TMPDIR:-/tmp} MAY BE MOUNTED noexec —this container's /tmp is— and the subject of
+# this battery checks `[ -x scripts/addon-sets.sh ]`. On a noexec mount that test consults
+# access(X_OK), which returns EACCES EVEN IF THE BIT IS SET: the `chmod +x` below works,
+# `ls -l` shows `-rwxr-xr-x`, and `[ -x ]` still comes out FALSE.
 #
-# El síntoma engaña más que el de sus hermanas: no falla al EJECUTAR, falla al PREGUNTAR, así que el
-# gate informa «addon-sets.sh missing» sobre un fichero que existe, es ejecutable y da CLEAN si lo
-# corres a mano. Medido el 2026-08-19: `lint:addon-sets-gate` ROJO en `origin/main` limpio, y por
-# vivir en el carril rápido bloqueaba el push de toda máquina con /tmp noexec.
+# The symptom is more misleading than its siblings': it does not fail on EXECUTING, it fails on ASKING, so the
+# gate reports «addon-sets.sh missing» about a file that exists, is executable and gives CLEAN if you
+# run it by hand. Measured on 2026-08-19: `lint:addon-sets-gate` RED on a clean `origin/main`, and because it
+# lives in the fast lane it blocked the push of every machine with a noexec /tmp.
 #
-# Es la misma clase que ya documentaron test-alias-image-digest.sh (2026-08-01) y
-# test-publish-enterprise-artifacts.sh. El nombre del respaldo usa el prefijo que
-# `.gitignore` ya cubre (`/.tmpexec.*`), para que un residuo nunca salga untracked.
+# It is the same class already documented by test-alias-image-digest.sh (2026-08-01) and
+# test-publish-enterprise-artifacts.sh. The fallback name uses the prefix that
+# `.gitignore` already covers (`/.tmpexec.*`), so a leftover never shows up untracked.
 printf '#!/bin/sh\nexit 0\n' >"$TMP/.execprobe" && chmod +x "$TMP/.execprobe"
 if ! [ -x "$TMP/.execprobe" ]; then
 	rm -rf "$TMP"
 	TMP="$(mktemp -d "$ROOT/.tmpexec.tier-card.XXXXXX")" || exit 2
 fi
 rm -f "$TMP/.execprobe"
-trap 'rm -rf "$TMP"' EXIT
+MCBIN=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf "$TMP"; rm -rf -- "${MCBIN:-}"' EXIT
 pass=0; fail=0
 ok() { printf 'ok   %s\n' "$1"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$1" >&2; fail=$((fail+1)); }
@@ -39,9 +40,9 @@ stage() {
   cp "$ROOT/design/HOLD-AIRS-AR-CRITERIOS-2026-08-18.md" "$TMP/tree/design/"
   cp "$ROOT/commercial/module-slug-package.json" "$TMP/tree/commercial/"
   cp "$ROOT/scripts/addon-sets.sh" "$CHECK" "$TMP/tree/scripts/"
-  # ⛔ Y EL DERIVADOR, porque este gate ya le pregunta. Sin él el árbol de prueba devolvía 127 y el
-  # gate —correctamente— lo llamaba «no pude mirar»: los casos medían la ausencia del envoltorio, no
-  # la guarda. Se construye UNA vez, fuera del bucle de montaje.
+  # ⛔ AND THE DERIVER, because this gate now asks it. Without it the test tree returned 127 and the
+  # gate —correctly— called it «could not look»: the cases measured the absence of the wrapper, not
+  # the guard. It is built ONCE, outside the staging loop.
   cp "$ROOT/scripts/module-catalog-go.sh" "$TMP/tree/scripts/"
   mkdir -p "$TMP/tree/commercial/license-worker/src/catalog" "$TMP/tree/commercial/license-worker/contracts"
   cp "$ROOT/design/c13-02-package-view.json" "$TMP/tree/design/"
@@ -71,16 +72,16 @@ json.dump(d, open(p,"w"))
 PY
 if run; then bad "dropping a shipping slug stayed CLEAN"; else ok "sold map missing a shipping slug is a finding"; fi
 
-# ⛔ EL CASO QUE HABÍA AQUÍ VACIABA LA LISTA DE HOLD Y ESPERABA ROJO, Y ESO DEJÓ DE SER UN DEFECTO
-# EL 2026-09-03. El gate ya no fija los dos nombres: DERIVA el conjunto esperado como «slugs que el
-# canon asigna y el mapa vendido no lleva». Con el mapa derivado del canon ese conjunto está vacío,
-# así que una lista de HOLD vacía es la respuesta CORRECTA y exigir rojo sobre ella era pedir que un
-# HOLD curado siguiera escrito. Los dos casos que lo sustituyen prueban las DOS direcciones de la
-# derivación, que es lo que el pin no podía probar.
+# ⛔ THE CASE THAT USED TO BE HERE EMPTIED THE HOLD LIST AND EXPECTED RED, AND THAT STOPPED BEING A DEFECT
+# ON 2026-09-03. The gate no longer pins the two names: it DERIVES the expected set as «slugs that the
+# canon assigns and the sold map does not carry». With the map derived from the canon that set is empty,
+# so an empty HOLD list is the CORRECT answer and demanding red on it was asking for a
+# curated HOLD to stay written. The two cases that replace it test BOTH directions of the
+# derivation, which is what the pin could not test.
 
 stage
-# Mutante A: un slug que el canon asigna desaparece del mapa vendido y NADIE lo declara como HOLD.
-# Es el agujero sin explicar, y el gate tiene que nombrarlo.
+# Mutant A: a slug that the canon assigns disappears from the sold map and NOBODY declares it as a HOLD.
+# It is the unexplained hole, and the gate has to name it.
 python3 - "$TMP/tree/commercial/module-slug-package.json" <<'PY'
 import json,sys
 p=sys.argv[1]
@@ -90,12 +91,12 @@ d["entries"]=[e for e in d["entries"] if e["slug"]!="caeptransmit"]
 assert len(d["entries"])==before-1, "mutation control: caeptransmit was absent from the map"
 json.dump(d, open(p,"w"))
 PY
-# ⛔ Y AHORA LO MATA LA DERIVACIÓN, NO LA LÓGICA DEL HOLD — y ése es el orden correcto, no una
-# pérdida. Desde que este gate pregunta primero al derivador, CUALQUIER mapa que no sea la
-# derivación del canon muere ahí: la integridad del mapa es del derivador, y la honestidad del
-# documento de HOLD es de este gate. Exigir aquí el testigo `caeptransmit` sería pedirle a la capa
-# de arriba que repita el trabajo de la de abajo, y de paso ocultaría que el mapa está mal por una
-# razón más grave que un HOLD sin declarar.
+# ⛔ AND NOW THE DERIVATION KILLS IT, NOT THE HOLD LOGIC — and that is the correct order, not a
+# loss. Since this gate asks the deriver first, ANY map that is not the canon
+# derivation dies there: the integrity of the map belongs to the deriver, and the honesty of the
+# HOLD document belongs to this gate. Demanding the `caeptransmit` witness here would be asking the layer
+# above to repeat the work of the one below, and incidentally it would hide that the map is wrong for a
+# more serious reason than an undeclared HOLD.
 if run; then bad "an undeclared hole stayed CLEAN"; else
   grep -qE 'canon derivation|derivación del canon' "$TMP/err" \
     && ok "mutant (map that is no longer the canon derivation) is killed BY THE DERIVATION, before the HOLD logic" \
@@ -103,8 +104,8 @@ if run; then bad "an undeclared hole stayed CLEAN"; else
 fi
 
 stage
-# Mutante B: el documento declara como HOLD de empaquetado un slug que el mapa SÍ lleva. Un HOLD
-# cuya condición está curada es teatro, y el gate tiene que decirlo.
+# Mutant B: the document declares as a packaging HOLD a slug that the map DOES carry. A HOLD
+# whose condition is cured is theatre, and the gate has to say so.
 python3 - "$TMP/tree/design/HOLD-AIRS-AR-CRITERIOS-2026-08-18.md" <<'PY'
 import sys
 p=sys.argv[1]

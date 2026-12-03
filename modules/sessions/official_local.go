@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -93,7 +93,7 @@ func (d *officialLocal) Resume(ctx context.Context, req cliruntime.ResumeRequest
 	if req.ConversationID == "" {
 		return nil, cliruntime.ErrResumeRequired
 	}
-	req.LaunchRequest.ResumeID = req.ConversationID
+	req.ResumeID = req.ConversationID
 	return d.Launch(ctx, req.LaunchRequest)
 }
 

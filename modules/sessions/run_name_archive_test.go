@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -52,12 +52,14 @@ func runAuditEvents(t *testing.T, st store.Store, tenant model.TenantID, action 
 // run was renamed without repeating the name.
 func TestRunRenameSetsAndClearsTheName(t *testing.T) {
 	m := New()
+	m.rt.SteerOthers = steerOthersLicensed // an administrator reads the viewer's runs: Business oversight
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "run-rename")
 	viewer := h.viewerToken(admin, tenant, "v@rename.io")
 	seedRunRows(t, h.st, tenant, stateRunning, "run-1")
 	seedRunRows(t, h.st, tenant, stateCleaned, "run-released")
+	launchedBy(t, h, tenant, viewer, "run-1", "run-released")
 	path := "/v1/m/sessions/runs/run-1/name"
 
 	r := h.doJSON("PUT", path, admin, map[string]any{"name": "  Release notes draft  "}, tenantHdr(tenant))
@@ -146,11 +148,13 @@ func TestRunRenameSetsAndClearsTheName(t *testing.T) {
 // it (clients filter) and each change is in the ledger once.
 func TestRunArchiveIsIdempotentAndAudited(t *testing.T) {
 	m := New()
+	m.rt.SteerOthers = steerOthersLicensed // an administrator reads the viewer's runs: Business oversight
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "run-archive")
 	viewer := h.viewerToken(admin, tenant, "v@archive.io")
 	seedRunRows(t, h.st, tenant, stateStopped, "run-1", "run-2")
+	launchedBy(t, h, tenant, viewer, "run-1", "run-2")
 	path := "/v1/m/sessions/runs/run-1/archive"
 
 	r := h.do("POST", path, admin, tenantHdr(tenant))
@@ -200,7 +204,7 @@ func TestRunArchiveIsIdempotentAndAudited(t *testing.T) {
 	}
 }
 
-// Deleting a session's record is an administrator's act and is in the ledger, in
+// Deleting a session's record is authorized and recorded in the ledger, in
 // the transaction of the delete. A session that is still running is refused.
 func TestRunDeleteIsAuditedAndRefusesARunningSession(t *testing.T) {
 	m := New()
@@ -211,7 +215,7 @@ func TestRunDeleteIsAuditedAndRefusesARunningSession(t *testing.T) {
 	seedRunRows(t, h.st, tenant, stateCleaned, "run-released")
 
 	r := h.do("DELETE", "/v1/m/sessions/runs/run-live", admin, tenantHdr(tenant))
-	if r.code != http.StatusConflict || !strings.Contains(r.raw, "session must be cleaned before delete (state=running)") {
+	if r.code != http.StatusConflict || !strings.Contains(r.raw, "session must be stopped/failed to clean up (state=running)") {
 		t.Fatalf("delete of a running session = %d %s, want 409 naming its state", r.code, r.raw)
 	}
 	if n := len(runAuditEvents(t, h.st, tenant, "sessions.run.deleted")); n != 0 {
@@ -235,7 +239,10 @@ func TestRunRenameAndArchiveNeedWriteAndDeleteNeedsAdmin(t *testing.T) {
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "run-perm-split")
 	editor := h.userToken(admin, tenant, "e@perm.io", auth.RoleEditor)
+	colleague := h.userToken(admin, tenant, "c@perm.io", auth.RoleEditor)
 	seedRunRows(t, h.st, tenant, stateCleaned, "run-1")
+	// The editor's own session: write permission renames and archives it.
+	launchedBy(t, h, tenant, editor, "run-1")
 
 	if r := h.doJSON("PUT", "/v1/m/sessions/runs/run-1/name", editor, map[string]any{"name": "mine"}, tenantHdr(tenant)); r.code != http.StatusOK {
 		t.Fatalf("editor rename = %d %s, want 200", r.code, r.raw)
@@ -245,8 +252,10 @@ func TestRunRenameAndArchiveNeedWriteAndDeleteNeedsAdmin(t *testing.T) {
 			t.Fatalf("editor %s archive = %d %s, want 200", method, r.code, r.raw)
 		}
 	}
-	if r := h.do("DELETE", "/v1/m/sessions/runs/run-1", editor, tenantHdr(tenant)); r.code != http.StatusForbidden {
-		t.Fatalf("editor delete = %d %s, want 403", r.code, r.raw)
+	// Another editor holds the same write permission and reaches nothing of it: another
+	// person's session answers as absent.
+	if r := h.do("DELETE", "/v1/m/sessions/runs/run-1", colleague, tenantHdr(tenant)); r.code != http.StatusNotFound {
+		t.Fatalf("colleague delete = %d %s, want 404", r.code, r.raw)
 	}
 	if n := len(runAuditEvents(t, h.st, tenant, "sessions.run.deleted")); n != 0 {
 		t.Fatalf("a refused delete wrote %d audit rows", n)

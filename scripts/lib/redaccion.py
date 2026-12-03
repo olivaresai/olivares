@@ -1,52 +1,52 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-"""Redaccion en la FRONTERA DE SALIDA, compartida por los guiones de sembrado.
+"""Redaction at the OUTPUT BOUNDARY, shared by the seeding scripts.
 
-⛔ POR QUE ESTO ES UNA LIBRERIA Y NO UNA COPIA MAS. Esta funcion ha nacido dos veces en esta casa,
-   y las dos veces se le escapo algo distinto:
+⛔ WHY THIS IS A LIBRARY AND NOT ONE MORE COPY. This function has been born twice in this house,
+   and both times something different slipped through:
 
-     · en `seed-adoption-otlp.py`, por conocer FORMAS y no ESTRUCTURA: una credencial que no casaba
-       ningun regex salia entera por dos rutas (the reviewer, A-01). Se curo reconociendo el userinfo por
-       POSICION —lo que va entre `//` y el primer `@`— y aplicandolo al TEXTO QUE SALE, no solo a
-       las URLs que el guion recordaba: el cuerpo de un 400 lo escribe el SERVIDOR y puede traer una
-       credencial que nunca paso por el guion.
-     · en `seed-estate-volume.py`, por no existir: `_pide` devolvia el cuerpo HTTP crudo y `salir` lo
-       imprimia, asi que un receptor que reflejara la cabecera `Authorization` filtraba el token
+     · in `seed-adoption-otlp.py`, by knowing SHAPES and not STRUCTURE: a credential that no regex
+       matched came out whole by two routes (the reviewer, A-01). It was cured by recognizing the userinfo by
+       POSITION —what sits between `//` and the first `@`— and applying it to the TEXT THAT GOES OUT, not only to
+       the URLs the script remembered: the body of a 400 is written by the SERVER and may carry a
+       credential that never passed through the script.
+     · in `seed-estate-volume.py`, by not existing: `_pide` returned the raw HTTP body and `salir` printed
+       it, so a receiver that reflected the `Authorization` header leaked the token
        (the reviewer, A-05).
 
-   Dos guiones, el mismo fallo, dos curas separadas es como se pierde la segunda. Aqui hay UNA.
+   Two scripts, the same failure, two separate cures is how the second one gets lost. Here there is ONE.
 
-⛔ Y LA REGLA QUE LA HACE UTIL: se aplica en la SALIDA, no en cada punto de llamada. Enunciar bien
-   el principio y aplicarlo en dos sitios es exactamente como se fugo la primera vez.
+⛔ AND THE RULE THAT MAKES IT USEFUL: it is applied at the OUTPUT, not at each call point. Stating
+   the principle well and applying it in two places is exactly how it leaked the first time.
 """
 from __future__ import annotations
 
 import re
 
-# Un userinfo es una POSICION en la cadena. Reconocerlo asi es lo unico que cubre credenciales que
-# nadie ha visto todavia — un regex de formas solo tapa las que ya conocemos.
+# A userinfo is a POSITION in the string. Recognizing it that way is the only thing that covers credentials that
+# nobody has seen yet — a regex of shapes only covers the ones we already know.
 _RX_USERINFO = re.compile(r"//([^/\s@]{1,512})@")
-# Respaldo por forma, para credenciales sueltas que no vienen dentro de una URL.
+# Fallback by shape, for loose credentials that do not come inside a URL.
 _FORMAS = (
     r"\bsk-[A-Za-z0-9_-]{16,}", r"\bsk_[A-Za-z0-9_]{16,}", r"\bAKIA[0-9A-Z]{16}\b",
     r"\bwhsec_[A-Za-z0-9+/=_-]{12,}", r"\bgh[pousr]_[A-Za-z0-9]{16,}",
     r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",
 )
-# ⛔ CREDENCIALES EN CABECERA, POR ESTRUCTURA Y CON CUALQUIER VALOR (the reviewer, A-01 sobre
-#    `817bc4a4d`). Un receptor que conteste 400 reflejando `Authorization: Bearer <lo-que-sea>`
-#    devuelve el secreto, y ni los valores recordados ni el userinfo posicional ni los regex de
-#    formas conocidas lo tapan: es una TERCERA frontera, la de una cabecera estructurada. Se
-#    reconoce por el NOMBRE de la cabecera —que si es un conjunto cerrado y conocido— y se tapa el
-#    valor entero, sin mirar a que se parece.
+# ⛔ CREDENTIALS IN A HEADER, BY STRUCTURE AND WITH ANY VALUE (the reviewer, A-01 on
+#    `817bc4a4d`). A receiver that answers 400 reflecting `Authorization: Bearer <whatever>`
+#    returns the secret, and neither the remembered values nor the positional userinfo nor the regexes of
+#    known shapes cover it: it is a THIRD boundary, that of a structured header. It is
+#    recognized by the header's NAME —which is a closed, known set— and the whole
+#    value is covered, without looking at what it resembles.
 #
-# ⛔ TRES ENTRADAS, NO CINCO, Y LO DECIDIO UNA MEDIDA. Estaban las cinco —`authorization`,
-#    `proxy-authorization`, `x-api-key`, `x-auth-token`, `api-key`— y al exigir un mutante POR
-#    ENTRADA (the reviewer, A-03) dos resultaron REDUNDANTES: con `\b`, `authorization` ya casa dentro
-#    de `proxy-authorization` —la frontera cae entre el guion y la `a`— y `api-key` casa dentro de
-#    `x-api-key`. Sus mutantes no podian fugar porque no habia nada que quitar. Medido contra las
-#    CINCO formas: las tres que quedan las tapan todas. Una entrada que ningun mutante puede matar
-#    es una entrada que no hace falta.
+# ⛔ THREE ENTRIES, NOT FIVE, AND A MEASUREMENT DECIDED IT. There were five —`authorization`,
+#    `proxy-authorization`, `x-api-key`, `x-auth-token`, `api-key`— and when demanding a mutant PER
+#    ENTRY (the reviewer, A-03) two turned out REDUNDANT: with `\b`, `authorization` already matches inside
+#    `proxy-authorization` —the boundary falls between the hyphen and the `a`— and `api-key` matches inside
+#    `x-api-key`. Their mutants could not leak because there was nothing to remove. Measured against the
+#    FIVE shapes: the three that remain cover them all. An entry that no mutant can kill
+#    is an entry that is not needed.
 _RX_CABECERA = re.compile(
     r"(?i)\b(authorization|api-key|auth-token)"
     r"(\s*[:=]\s*)(?:(bearer|basic|token)\s+)?(\S+)")
@@ -54,38 +54,38 @@ _RX_BEARER = re.compile(r"(?i)\b(bearer)\s+(\S+)")
 
 
 class Redactor:
-    """Recuerda lo sensible que se le declare y lo tapa en cualquier texto que salga."""
+    """Remembers whatever sensitive things it is told about and covers them in any text that goes out."""
 
     def __init__(self):
         self._vistos: set[str] = set()
 
     def recuerda(self, *piezas: str) -> None:
-        """Declara secretos CONOCIDOS —un token, una contrasena— para taparlos aunque el texto que
-        los repita venga de fuera. Es lo que cierra el caso del cuerpo que refleja `Authorization`:
-        el guion SI sabe su token, asi que no necesita reconocerlo por su forma."""
+        """Declares KNOWN secrets —a token, a password— so as to cover them even if the text that
+        repeats them comes from outside. It is what closes the case of the body that reflects `Authorization`:
+        the script DOES know its token, so it does not need to recognize it by its shape."""
         for p in piezas:
             if p and len(str(p)) >= 8:
                 self._vistos.add(str(p))
 
     def recuerda_url(self, url: str, con_ruta: bool = False) -> None:
-        """Guarda lo sensible de una URL: userinfo y query, y si no es una URL, la cadena.
+        """Keeps the sensitive parts of a URL: userinfo and query, and if it is not a URL, the string.
 
-        ⛔ LIMITE DECLARADO, porque estaba sin declarar y eso es lo que lo hacia peligroso: **un
-           secreto SIN FORMA reconocible dentro de un SEGMENTO DE RUTA no queda cubierto**. Medido:
-           con `https://host/v1/agents/Xk9Qm2Lp7Rt4Vb1Nz6Yw/run`, el userinfo y la query salen
-           tapados y **la ruta sale entera**. Quien lea «guarda lo sensible de una URL» supondria lo
-           contrario, y una frontera que se lee mas ancha de lo que es engaña mas que una estrecha.
+        ⛔ DECLARED LIMIT, because it was undeclared and that is what made it dangerous: **a
+           secret with NO RECOGNIZABLE SHAPE inside a PATH SEGMENT is not covered**. Measured:
+           with `https://host/v1/agents/Xk9Qm2Lp7Rt4Vb1Nz6Yw/run`, the userinfo and the query come out
+           covered and **the path comes out whole**. Whoever reads «keeps the sensitive parts of a URL» would assume the
+           opposite, and a boundary that reads wider than it is misleads more than a narrow one.
 
-        ⛔ Y NO SE TAPA LA RUTA POR HEURISTICA, que es lo que probe primero. Un filtro razonable
-           —16+ caracteres con letras y digitos— respeta TODAS las rutas reales de estos guiones
-           (`v1`, `adoption`, `guardian`, `rules`…: cero falsos positivos) pero tambien tapa
-           `agent-claude-invoice-11`, que es el MARCADOR con el que los mensajes reconocen una fila
-           sembrada. Taparlo no protege nada y deja los diagnosticos sin el dato que los hace utiles.
-           Un secreto en la ruta es indistinguible de un id de recurso sin saber la API.
+        ⛔ AND THE PATH IS NOT COVERED BY HEURISTIC, which is what I tried first. A reasonable filter
+           —16+ characters with letters and digits— respects ALL the real paths of these scripts
+           (`v1`, `adoption`, `guardian`, `rules`…: zero false positives) but also covers
+           `agent-claude-invoice-11`, which is the MARKER by which messages recognize a seeded
+           row. Covering it protects nothing and leaves the diagnostics without the datum that makes them useful.
+           A secret in the path is indistinguishable from a resource id without knowing the API.
 
-           Por eso la cobertura es EXPLICITA: `con_ruta=True` la pide quien SABE que su ruta lleva
-           un secreto. Elegir por el llamante seria adivinar; que lo diga el que sabe, no cuesta
-           nada y no degrada el resto.
+           That is why coverage is EXPLICIT: `con_ruta=True` is requested by whoever KNOWS that their path carries
+           a secret. Choosing for the caller would be guessing; letting the one who knows say so costs
+           nothing and does not degrade the rest.
         """
         if not url:
             return
@@ -106,13 +106,13 @@ class Redactor:
             for pieza in (u.username, u.password, u.query):
                 if not pieza or len(pieza) < 4:
                     continue
-                # ⛔ SE GUARDAN LAS DOS FORMAS, LA CODIFICADA Y LA DECODIFICADA. `urlsplit` devuelve
-                #    lo que hay EN la URL —percent-encoded—, y una excepcion lo suele traer ya
-                #    DECODIFICADO: la comparacion literal no casa y la credencial sale entera.
-                #    MEDIDO con `sk-con/barra+y=signos`, que en la URL viaja como
-                #    `sk-con%2Fbarra%2By%3Dsignos`: el texto con la forma codificada salia tapado y
-                #    el de la forma decodificada FUGABA. Recordar una sola de las dos es recordar la
-                #    que casualmente no aparece.
+                # ⛔ BOTH FORMS ARE KEPT, THE ENCODED ONE AND THE DECODED ONE. `urlsplit` returns
+                #    what is IN the URL —percent-encoded—, and an exception usually carries it already
+                #    DECODED: the literal comparison does not match and the credential comes out whole.
+                #    MEASURED with `sk-con/barra+y=signos`, which travels in the URL as
+                #    `sk-con%2Fbarra%2By%3Dsignos`: the text with the encoded form came out covered and
+                #    the one with the decoded form LEAKED. Remembering only one of the two is remembering the
+                #    one that happens not to appear.
                 self._vistos.add(pieza)
                 try:
                     plano = unquote(pieza)
@@ -130,8 +130,8 @@ class Redactor:
         for pieza in sorted(self._vistos, key=len, reverse=True):
             fuera = fuera.replace(pieza, "<oculto>")
         fuera = _RX_USERINFO.sub("//<oculto>@", fuera)
-        # El orden importa: primero la cabecera entera (que puede llevar `Bearer`), luego el
-        # `Bearer` suelto que aparezca sin cabecera delante.
+        # Order matters: first the whole header (which may carry `Bearer`), then the
+        # loose `Bearer` that appears without a header in front.
         fuera = _RX_CABECERA.sub(
             lambda m: m.group(1) + m.group(2) + ((m.group(3) + " ") if m.group(3) else "") + "<oculto>",
             fuera)
@@ -141,7 +141,7 @@ class Redactor:
         return fuera
 
 
-# ── La frontera tambien es de TRANSPORTE, no solo de texto ────────────────────────────────────
+# ── The boundary is also one of TRANSPORT, not just of text ───────────────────────────────────
 _ABRIDOR = None
 _ABRIDOR_CON_PROXY = None
 
@@ -160,25 +160,25 @@ def _es_loopback(url):
 
 
 def abre(pet, timeout=30):
-    """Como `urllib.request.urlopen`, pero SIN SEGUIR REDIRECCIONES.
+    """Like `urllib.request.urlopen`, but WITHOUT FOLLOWING REDIRECTS.
 
-    ⛔ POR QUE, Y ESTA MEDIDO EN ESTA CASA, no deducido. `urlopen` con el abridor por defecto sigue
-       los 30x y **copia TODAS las cabeceras al nuevo destino**, incluido `Authorization`. Montado
-       un servidor que contesta 302 hacia otro puerto, el segundo origen recibio literalmente
-       `Bearer <el token>`. Es decir: si la consola contesta una redireccion —por una mala
-       configuracion, un proxy delante, o un `Location` que alguien controle— el token de operador
-       sale del edificio sin que ningun guion haya hecho nada mal.
+    ⛔ WHY, AND IT IS MEASURED IN THIS HOUSE, not deduced. `urlopen` with the default opener follows
+       the 30x and **copies ALL the headers to the new destination**, `Authorization` included. With
+       a server set up to answer 302 toward another port, the second origin literally received
+       `Bearer <the token>`. That is: if the console answers a redirect —through a bad
+       configuration, a proxy in front, or a `Location` that somebody controls— the operator token
+       leaves the building without any script having done anything wrong.
 
-       ⛔ SE REHUSA EL CAMBIO DE ORIGEN, NO LA REDIRECCION. Mi primera version rechazaba TODOS los
-       30x y eso era una regresion: un `Location: /final` del MISMO origen —que la consola puede
-       emitir por una ruta canonica o una barra final— daba 200 antes y pasaba a fallar. Lo que
-       pone la credencial fuera del edificio es el CAMBIO de esquema/host/puerto, no el salto en si.
-       Asi que se compara el origen EFECTIVO y se delega en el manejador estandar cuando coincide;
-       si cambia, se rehusa y se dice adonde queria mandarnos — con el `Location` pasado por el
-       redactor, porque tampoco ese destino tiene por que ser publicable.
+       ⛔ THE CHANGE OF ORIGIN IS REFUSED, NOT THE REDIRECT. My first version rejected ALL the
+       30x and that was a regression: a `Location: /final` of the SAME origin —which the console can
+       emit through a canonical path or a trailing slash— gave 200 before and started to fail. What
+       puts the credential outside the building is the CHANGE of scheme/host/port, not the jump itself.
+       So the EFFECTIVE origin is compared and the standard handler is delegated to when it matches;
+       if it changes, it is refused and it says where it wanted to send us — with the `Location` passed through the
+       redactor, because that destination does not have to be publishable either.
 
-       Es la misma familia que el resto de este fichero: una credencial que cruza a un origen que no
-       es el suyo es una fuga por la FRONTERA, aunque no se imprima nunca.
+       It is the same family as the rest of this file: a credential that crosses to an origin that is not
+       its own is a leak through the BOUNDARY, even if it is never printed.
     """
     import urllib.error
     import urllib.request
@@ -188,17 +188,17 @@ def abre(pet, timeout=30):
     global _ABRIDOR, _ABRIDOR_CON_PROXY
     if _ABRIDOR is None:
         def _origen(u):
-            """(esquema, host, puerto EFECTIVO). El puerto por defecto se resuelve a proposito:
-            `http://h/x` y `http://h:80/x` son el MISMO origen y compararlos como texto diria que
-            no."""
+            """(scheme, host, EFFECTIVE port). The default port is resolved on purpose:
+            `http://h/x` and `http://h:80/x` are the SAME origin and comparing them as text would say
+            they are not."""
             t = urllib.parse.urlsplit(u)
             return (t.scheme.lower(), (t.hostname or "").lower(),
                     t.port or {"https": 443, "http": 80}.get(t.scheme.lower(), 0))
 
         class _SoloMismoOrigen(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, req, fp, code, msg, headers, newurl):
-                # `urljoin` porque un `Location` puede ser RELATIVO (`/final`), y compararlo
-                # crudo contra la URL absoluta diria «otro origen» siempre.
+                # `urljoin` because a `Location` can be RELATIVE (`/final`), and comparing it
+                # raw against the absolute URL would always say «another origin».
                 destino = urllib.parse.urljoin(req.full_url, str(newurl))
                 if _origen(destino) == _origen(req.full_url):
                     return super().redirect_request(req, fp, code, msg, headers, destino)
@@ -224,28 +224,28 @@ def abre(pet, timeout=30):
 
 
 def instala_excepthook(redactor, etiqueta="olivares"):
-    """Hace que TAMBIEN una excepcion no capturada cruce la frontera.
+    """Makes an uncaught exception ALSO cross the boundary.
 
-    ⛔ POR QUE HACE FALTA, y es un agujero que se me escapo dos veces en dos guiones distintos
-       (the reviewer: adopcion v6 y sembrador v2). `di()` y `salir()` redactan lo que pasa por ellas, y
-       una excepcion que nadie captura **no pasa por ninguna**: sale por el traceback que imprime
-       el interprete, con la URL entera y su credencial dentro. La redaccion mas cuidada del mundo
-       no tapa lo que sale por un camino que no la cruza.
+    ⛔ WHY IT IS NEEDED, and it is a hole that slipped past me twice in two different scripts
+       (the reviewer: adoption v6 and seeder v2). `di()` and `salir()` redact what passes through them, and
+       an exception that nobody catches **does not pass through either**: it goes out through the traceback that
+       the interpreter prints, with the whole URL and its credential inside. The most careful redaction in the world
+       does not cover what goes out through a path that does not cross it.
 
-       Se instala en `main`, no en el import: un guion que se importe como modulo —los bancos lo
-       hacen— no debe secuestrar el `excepthook` del proceso que lo importa.
+       It is installed in `main`, not at import: a script that is imported as a module —the batteries do
+       it— must not hijack the `excepthook` of the process that imports it.
     """
     import sys
     import traceback as _tb
 
-    anterior = sys.excepthook
+    previous_hook = sys.excepthook
 
-    def _hook(tipo, valor, tb):
-        if issubclass(tipo, (KeyboardInterrupt, SystemExit)):
-            anterior(tipo, valor, tb)
+    def _hook(exc_type, exc_value, tb):
+        if issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
+            previous_hook(exc_type, exc_value, tb)
             return
-        texto = "".join(_tb.format_exception(tipo, valor, tb))
-        print(redactor(f"{etiqueta}: ⛔ COULD NOT CHECK: uncaught exception\n{texto}"),
+        trace_text = "".join(_tb.format_exception(exc_type, exc_value, tb))
+        print(redactor(f"{etiqueta}: ⛔ COULD NOT CHECK: uncaught exception\n{trace_text}"),
               file=sys.stderr, end="")
 
     sys.excepthook = _hook

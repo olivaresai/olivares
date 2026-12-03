@@ -1,7 +1,7 @@
 ---
 title: "Docker Compose で始める"
 description: >-
-  同梱の Compose スタックで control plane を動かす：デフォルトで堅牢化された
+  同梱の Compose スタックで Olivares AI を動かす：デフォルトで堅牢化された
   シングルノード SQLite、Postgres マルチテナントのオーバーライド、そして暗号化された
   ディザスタリカバリ バックアッププロファイル — 初回起動のセットアップトークン込み。
 sidebar:
@@ -14,7 +14,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 シングルノードデプロイ（組み込み SQLite、外部依存ゼロ）に加え、2つのオーバーレイ —
 **Postgres マルチテナント**のオーバーライドと、**ディザスタリカバリ バックアップ**の
 プロファイルです。このチュートリアルは、`up -d` からバックアップを備えた設定済みの
-control plane までを案内します。
+サーバーまでを案内します。
 
 コンテナは、他のすべてのインストールと**同じ単一バイナリ**をラップします。異なるのは
 パッケージングだけです。以下のコマンドはスタック自身のドキュメント化されたエントリ
@@ -23,8 +23,8 @@ control plane までを案内します。
 対してエンドツーエンドで検証されたものと同じです。
 
 {/* release */}
-<Aside type="caution" title="Olivares 0.9">
-次のリリースは `0.9` で、GitHub ではまだ公開されていません。以下のコマンドは予定されている成果物を示します。公開まではソースからビルドし、公開後も使用前に各成果物を検証してください。観測した公開状況は `docs/releases/0.9-install-surfaces.json` に記録されています。
+<Aside type="note" title="Olivares AI 1.0.0">
+本番環境にデプロイする前に、公開済みの Olivares AI `1.0.0` コンテナーイメージとダイジェストを検証してください。
 </Aside>
 {/* /release */}
 
@@ -34,11 +34,15 @@ control plane までを案内します。
 
 1. 起動します：
 
-   AppArmor がユーザー名前空間の作成を制御するホストでは、スタックを起動する前に Docker デーモンのホストで `deploy/compose/README.md` の「Session confinement on AppArmor hosts」の手順を実行してください。
+   AppArmor がユーザー名前空間の作成を制限するホストでは、スタックを起動する前に Docker デーモンのホストで `deploy/compose/README.md` の「Session confinement on AppArmor hosts」の手順を実行してください。
 
    ```bash
+   grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+     printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
+
+   `printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前で、パッケージが表示するものと同じです。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
 
    設計上、得られるもの：
 
@@ -69,7 +73,7 @@ control plane までを案内します。
    ```bash
    curl -ksf -X POST https://localhost:8443/v1/setup \
      -H 'Content-Type: application/json' \
-     -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+     -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
    ```
 
 </Steps>

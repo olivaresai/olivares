@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# subst-once.py — sustitución ANCLADA para baterías de mutación, y la mitad que importa
-# es que FALLA cuando el ancla no está.
+# subst-once.py — ANCHORED substitution for mutation batteries, and the half that matters
+# is that it FAILS when the anchor is not there.
 #
-# ⛔ POR QUÉ EXISTE. Un mutante que no se aplica no es un caso débil: es un caso que
-# APRUEBA el gate sin haberlo probado, y desde fuera se lee igual que un mutante que el
-# gate cazó. En este repositorio ya costó dar por «verificado» un control ciego
-# (`a-mutant-that-does-not-apply-reports-the-gate-as-blind`). `sed` no puede distinguir
-# «sustituí» de «no encontré nada»: su rc es 0 en los dos casos.
+# ⛔ WHY IT EXISTS. A mutant that does not apply is not a weak case: it is a case that
+# PASSES the gate without having tested it, and from the outside it reads the same as a mutant that the
+# gate caught. In this repository it has already cost taking a blind control as «verified»
+# (`a-mutant-that-does-not-apply-reports-the-gate-as-blind`). `sed` cannot tell
+# «I substituted» from «I found nothing»: its rc is 0 in both cases.
 #
-# Y no usa PyYAML aunque su sujeto habitual sea YAML: PyYAML no está en ningún contenedor
-# de este proyecto y no hay `pip` ni `ensurepip` (medido el 2026-08-19,
-# `scripts/check-ci-env-reach.sh:17-23`). Aquí sólo hace sustitución de texto anclada; el
-# que parsea YAML de verdad es el guard en Go que la batería ejercita.
+# And it does not use PyYAML although its usual subject is YAML: PyYAML is not in any container
+# of this project and there is no `pip` or `ensurepip` (measured on 2026-08-19,
+# `scripts/check-ci-env-reach.sh:17-23`). Here it only does anchored text substitution; the one
+# that really parses YAML is the Go guard that the battery exercises.
 #
-# USO
-#   subst-once.py <fichero> <ancla> <reemplazo>
-#   subst-once.py --move-step <fichero-workflow> <trozo-del-nombre-del-paso>
+# USAGE
+#   subst-once.py <file> <anchor> <replacement>
+#   subst-once.py --move-step <workflow-file> <step-name-fragment>
 #
-# El segundo modo mueve un paso de GitHub Actions al FINAL de su lista de pasos, sin
-# tocar nada más. Existe para probar invariantes de ORDEN, que son las que una
-# comprobación de presencia no ve.
+# The second mode moves a GitHub Actions step to the END of its list of steps, without
+# touching anything else. It exists to test ORDER invariants, which are the ones that a
+# presence check does not see.
 #
-# Salida: 0 sustituido · 1 el ancla no estaba (o el paso no se pudo aislar).
+# Exit: 0 substituted · 1 the anchor was not there (or the step could not be isolated).
 import re
 import sys
 
@@ -37,8 +37,8 @@ def die(msg: str) -> None:
 
 def move_step(path: str, needle: str) -> None:
     text = open(path, encoding="utf-8").read()
-    # Un paso empieza en `      - name: …` y termina donde empieza el siguiente `      - `
-    # de la misma indentación, o al final del fichero.
+    # A step starts at `      - name: …` and ends where the next `      - ` of
+    # the same indentation starts, or at the end of the file.
     pattern = re.compile(
         r"^      - name: [^\n]*" + re.escape(needle) + r"[^\n]*\n(?:(?!^      - ).*\n)*",
         re.M,
@@ -50,12 +50,12 @@ def move_step(path: str, needle: str) -> None:
     rest = text[: m.start()] + text[m.end():]
     if not rest.endswith("\n"):
         rest += "\n"
-    # ⛔ AL FINAL DE SU PROPIO JOB, NO AL FINAL DEL FICHERO. Hasta el 2026-09-02 esto
-    # concatenaba al final del texto, y era CORRECTO POR ACCIDENTE: el job que se mutaba
-    # era el último del fichero. Al añadir un segundo job de apply (`apply-production`), el
-    # paso movido aterrizaba DENTRO del job siguiente — así que el mutante ya no probaba el
-    # orden: probaba la ausencia, y dos casos de la batería empezaron a nombrar otra guarda.
-    # Un mutante que se aplica en el sitio equivocado no falla ruidosamente: cambia de tema.
+    # ⛔ AT THE END OF ITS OWN JOB, NOT AT THE END OF THE FILE. Until 2026-09-02 this
+    # appended at the end of the text, and it was CORRECT BY ACCIDENT: the job being mutated
+    # was the last one in the file. When a second apply job (`apply-production`) was added, the
+    # moved step landed INSIDE the next job — so the mutant no longer tested
+    # the order: it tested the absence, and two cases of the battery started naming another guard.
+    # A mutant that is applied in the wrong place does not fail noisily: it changes the subject.
     boundary = re.compile(r"^  [A-Za-z0-9_-]+:", re.M).search(rest, m.start())
     cut = boundary.start() if boundary else len(rest)
     open(path, "w", encoding="utf-8").write(rest[:cut] + step + rest[cut:])

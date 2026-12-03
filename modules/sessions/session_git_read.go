@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // A SESSION'S GITHUB READ CREDENTIAL.
@@ -34,15 +36,17 @@ import (
 //
 // The App key (the publication credential) never leaves the engine. A kind
 // without a narrow read capability (GitLab or plain git) is refused. A launch
-// whose network is confined to its provider (a record-bound tool measured behind
-// the egress proxy) is refused too: the proxy denies the Git host. Who may: the
-// tenant administration secret_env needs, asked again on resume. A tool home whose
-// own git configuration stores credentials (credential.helper=store) keeps a copy
-// of the token after a clone; the revocation at stop makes it inert.
+// whose network is confined reaches the repository's host and port beside its
+// provider, as an approved remote does. Who may: the
+// tenant administration secret_env needs, asked again on resume. For that
+// repository the session's helper is git's only one, so a tool home whose own git
+// configuration stores credentials (credential.helper=store) keeps no copy of the
+// token after a clone.
 //
 // ponytail: the revocation runs when the launch's context ends; an engine killed
-// or exiting first leaves the token (and its 0600 file under the engine's data
-// directory) valid until GitHub expires it, within the hour. An unconfined child
+// or exiting first leaves the token valid until GitHub expires it, within the
+// hour. Its 0600 file under the engine's data directory goes at the engine's next
+// start, before any session is restored (run_files_sweep.go). An unconfined child
 // can read every file the engine user can, other runs' tokens included, as it can
 // their secret_env values. Upgrade trigger: sessions that outlive a token or a
 // deployment that runs sessions unconfined.
@@ -109,11 +113,15 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 	if err := m.refuseGitReadFor(*p); err != nil {
 		return err
 	}
-	// A confined launch reaches only its provider and the engine's relays: git
-	// could not use the token, so none is minted.
-	if spec.NetworkPolicy != nil {
+	// A confined launch reaches the repository's host as it reaches an approved
+	// remote (session_approved_remote.go): beside its provider, with room kept for the
+	// relays. One that has no room, or no provider to stand beside, could not use the
+	// token, so none is minted. A launch held to no host (egress.Policy.Open) reaches it on
+	// the organization's network as it is.
+	if pol := spec.NetworkPolicy; pol != nil && !pol.Open && (len(pol.Providers) == 0 ||
+		len(pol.Providers)+len(pol.PublicProviders)+max(len(pol.Controls), sessionRelayEndpoints) >= egress.MaxEndpoints) {
 		return &runErr{http.StatusUnprocessableEntity,
-			"git_read: this session's network reaches only its provider, and git_read needs its Git host; no credential was minted"}
+			"git_read: this session's network cannot reach its Git host; no credential was minted"}
 	}
 	// A failure of this node or the host is logged with its cause and answered
 	// 503: the caller can do nothing about it but retry or tell the operator.
@@ -158,6 +166,14 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 		release()
 		return unavailable("could not be prepared", errors.New("the custody returned a malformed credential"))
 	}
+	if spec.NetworkPolicy != nil && !spec.NetworkPolicy.Open {
+		// A session held to no host reaches the repository on the organization's network.
+		port := u.Port()
+		if port == "" {
+			port = "443"
+		}
+		widenNetwork(spec.NetworkPolicy, "https://"+net.JoinHostPort(strings.ToLower(u.Hostname()), port)+"/")
+	}
 	path, err := writeGitReadFile(filepath.Join(m.rt.GitReadDataDir, "run", runRef), cred.Token)
 	if err != nil {
 		release()
@@ -170,14 +186,22 @@ func (m *Module) configureGitRead(ctx, runCtx context.Context, tenant model.Tena
 	// git runs a "!" helper through the shell with the action as its argument; this
 	// one answers only "get" (store and erase have nothing to change). Two URL keys:
 	// git matches the path exactly up to ".git", and both clone forms are common.
+	// Each key is first set empty, which empties the list of helpers git collected
+	// for that repository: after a clone git hands the token to every helper in the
+	// list, and a tool home's credential.helper=store would write it to
+	// ~/.git-credentials. The session's helper is then the repository's only one.
 	helper := "!f() { test \"$1\" = get && cat '" + path + "'; }; f"
 	repo := strings.TrimSuffix(strings.TrimRight(cred.RepoURL, "/"), ".git")
 	spec.Env = append(spec.Env,
-		EnvVar{Name: "GIT_CONFIG_COUNT", Value: "2"},
+		EnvVar{Name: "GIT_CONFIG_COUNT", Value: "4"},
 		EnvVar{Name: "GIT_CONFIG_KEY_0", Value: "credential." + repo + ".helper"},
-		EnvVar{Name: "GIT_CONFIG_VALUE_0", Value: helper},
-		EnvVar{Name: "GIT_CONFIG_KEY_1", Value: "credential." + repo + ".git.helper"},
+		EnvVar{Name: "GIT_CONFIG_VALUE_0", Value: ""},
+		EnvVar{Name: "GIT_CONFIG_KEY_1", Value: "credential." + repo + ".helper"},
 		EnvVar{Name: "GIT_CONFIG_VALUE_1", Value: helper},
+		EnvVar{Name: "GIT_CONFIG_KEY_2", Value: "credential." + repo + ".git.helper"},
+		EnvVar{Name: "GIT_CONFIG_VALUE_2", Value: ""},
+		EnvVar{Name: "GIT_CONFIG_KEY_3", Value: "credential." + repo + ".git.helper"},
+		EnvVar{Name: "GIT_CONFIG_VALUE_3", Value: helper},
 	)
 	spec.AllowRead(path)
 	p.gitReadToken = cred.Token
@@ -191,9 +215,10 @@ func writeGitReadFile(dir, token string) (string, error) {
 }
 
 // outputRedactor withholds the run's vault secret values, its repository read
-// token and its package registry tokens from the output the plane stores and
-// streams: the read token, and the Basic authorization git sends with it
-// (visible in git's curl traces).
+// token, its package registry tokens, the stand-in and the value of each granted secret
+// the server adds, and the session token of a provider key the
+// server holds (with that key) from the output the plane stores and streams: the read
+// token, and the Basic authorization git sends with it (visible in git's curl traces).
 func (p CreateRunParams) outputRedactor() *secretRedactor {
 	refs, values := slices.Clone(p.SecretEnv), slices.Clone(p.secretEnvValues)
 	if p.gitReadToken != "" {
@@ -209,6 +234,15 @@ func (p CreateRunParams) outputRedactor() *secretRedactor {
 	for _, value := range p.credentialWithhold {
 		refs = append(refs, SecretEnvRef{Env: credentialRedactName, Secret: credentialMark})
 		values = append(values, EnvVar{Name: credentialRedactName, Value: value})
+	}
+	// The stand-in of each granted secret the server adds, and its value in case the
+	// service's answer repeats it (session_secret_door.go).
+	doorRefs, doorValues := p.secretDoors.withheld()
+	refs, values = append(refs, doorRefs...), append(values, doorValues...)
+	// The session's token in place of a provider key, and the key, in case an answer echoes it.
+	for _, value := range p.providerWithhold {
+		refs = append(refs, SecretEnvRef{Env: providerKeyRedactName, Secret: providerKeyMark})
+		values = append(values, EnvVar{Name: providerKeyRedactName, Value: value})
 	}
 	return newSecretRedactor(refs, values)
 }

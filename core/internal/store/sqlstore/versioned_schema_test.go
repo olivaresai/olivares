@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -34,8 +34,8 @@ func TestSchemaReconciliationIsVersioned(t *testing.T) {
 			if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations_core WHERE version > 20").Scan(&n); err != nil {
 				t.Fatal(err)
 			}
-			if n != 10 { // v21..v26, v27 user-group placement, v28 auth session inventory, v29 token-role provenance, v30 IdP session
-				t.Fatalf("boot reconciliations recorded = %d, want 10", n)
+			if n != 18 { // v21..v26, v27 user-group placement, v28 auth session inventory, v29 token-role provenance, v30 IdP session, v31 password change mark, v32 passkey relying party, v33 MCP server reach, v34 secret last use, v35 secret use tally, v36 audit action occurred index, v37 recording frame release, v38 refusal tally
+				t.Fatalf("boot reconciliations recorded = %d, want 18", n)
 			}
 			if err := st.Close(); err != nil {
 				t.Fatal(err)

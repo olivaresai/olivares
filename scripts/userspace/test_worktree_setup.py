@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Replay the published-source worktree lifecycle on a persistent Git checkout: compat.sh adds
@@ -100,10 +100,6 @@ class PublishedWorktree(unittest.TestCase):
         result = self.cleanup_source()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('locked', result.stderr)
-
-
-class IntegrationCheckWorktree(PublishedWorktree):
-    JOB = job('integration-check.yml', 'integration-check')
 
 
 if __name__ == '__main__':

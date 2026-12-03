@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -44,6 +45,10 @@ type cliContext struct {
 	Tenant    string   `yaml:"tenant,omitempty"`
 	CACert    string   `yaml:"ca-cert,omitempty"`
 	PinSHA256 []string `yaml:"pin-sha256,omitempty"`
+	// TLSServerName is the name the server's certificate is checked against when it
+	// is not Server's host: a sign-in on the engine's own host dials the listener the
+	// engine recorded, and its certificate names the server's declared address.
+	TLSServerName string `yaml:"tls-server-name,omitempty"`
 }
 
 // cliResolutionOptions retains whether a value came from an explicit flag. An
@@ -79,6 +84,9 @@ type cliResolvedConfig struct {
 	Tenant      string
 	CACert      string
 	PinSHA256   []string
+	// ServerName is the name the certificate is checked against instead of Server's
+	// host (cliContext.TLSServerName, localEngineAt); empty checks Server's host.
+	ServerName string
 }
 
 // cliConfigPath resolves the client config independently from the engine
@@ -310,23 +318,32 @@ func resolveCLIConfig(opts cliResolutionOptions) (cliResolvedConfig, error) {
 	} else {
 		resolved.PinSHA256 = append([]string(nil), active.PinSHA256...)
 	}
-	// Nothing names an engine or a sign-in: the account that owns this host's data
-	// directory is the local operator and reaches the engine that directory recorded,
-	// trusted through its own certificate and signed in with the credential the
-	// engine left there. The credential is the install's superadmin, for the commands
-	// that change things as much as for the reads: that is the intended model of the
-	// account that holds the store and the keys. Anything the caller configured outranks
-	// this, except a tenant alone: --tenant reaches another organization as the local
-	// operator.
-	if resolved.Server == "" && resolved.Token == "" && !opts.SkipCredentials && !opts.SkipLocalOperator && !opts.ServerExplicit &&
+	// A saved sign-in on the engine's own host checks the certificate as the server's
+	// declared name; only the server that context names is checked so.
+	if active.TLSServerName != "" && resolved.Server != "" && sameServer(resolved.Server, active.Server) {
+		resolved.ServerName = active.TLSServerName
+	}
+	// Nothing names a sign-in, and either nothing names an engine or what does is the
+	// engine on this host: the account that owns this host's data directory is the local
+	// operator and reaches the engine that directory recorded, trusted through its own
+	// certificate and signed in with the credential the engine left there. The
+	// credential is the install's superadmin, for the commands that change things as
+	// much as for the reads: that is the intended model of the account that holds the
+	// store and the keys. --server naming this engine (its listener or the address it
+	// declared) keeps that (it used to send no credential). A name the served certificate
+	// merely lists is not this engine: a certificate for several hosts lists the others too,
+	// and the command meant for one of them must not run here with this engine's credential. Anything else the caller configured outranks this, except a
+	// tenant alone: --tenant reaches another organization as the local operator.
+	if resolved.Token == "" && !opts.SkipCredentials && !opts.SkipLocalOperator &&
 		!opts.TokenExplicit && len(resolved.PinSHA256) == 0 {
-		if origin, caCert, token, tenant := localOperatorEngine(); token != "" {
-			resolved.Server, resolved.Token = origin, token
+		if engine, token, tenant := localOperatorEngine(); token != "" &&
+			(resolved.Server == "" || namesLocalEngine(resolved.Server, engine)) {
+			resolved.Server, resolved.Token, resolved.ServerName = engine.origin, token, engine.serverName
 			if resolved.Tenant == "" {
 				resolved.Tenant = tenant
 			}
-			if resolved.CACert == "" {
-				resolved.CACert = caCert
+			if !opts.CACertExplicit {
+				resolved.CACert = engine.caCert
 			}
 		}
 	}
@@ -349,6 +366,37 @@ func resolveCLIConfig(opts cliResolutionOptions) (cliResolvedConfig, error) {
 	// that compares exactly. Trimming HERE means the same string reaches all four.
 	resolved.Tenant = strings.TrimSpace(resolved.Tenant)
 	return resolved, nil
+}
+
+// sameServer compares two server URLs as origins: scheme, host and port.
+func sameServer(a, b string) bool {
+	ua, errA := url.Parse(strings.TrimRight(strings.TrimSpace(a), "/"))
+	ub, errB := url.Parse(strings.TrimRight(strings.TrimSpace(b), "/"))
+	return errA == nil && errB == nil && ua.Host != "" && sameCLIOrigin(ua, ub)
+}
+
+// namesLocalEngine reports whether server names engine: its listener itself (localhost
+// and 127.0.0.1 alike), or, on the listener's scheme and port, the address the engine
+// declared. Nothing else is this engine, not even a name the certificate it serves lists:
+// a certificate for several hosts (HA, a shared company certificate) lists other servers,
+// and a command meant for one of them must not reach this listener with its credential.
+func namesLocalEngine(server string, engine servedEngine) bool {
+	if sameLocalOrigin(server, engine.origin) {
+		return true
+	}
+	if engine.declared == "" {
+		return false
+	}
+	u, errU := url.Parse(strings.TrimRight(strings.TrimSpace(server), "/"))
+	o, errO := url.Parse(engine.origin)
+	if errU != nil || errO != nil || !strings.EqualFold(u.Scheme, o.Scheme) || cliURLPort(u) != cliURLPort(o) {
+		return false
+	}
+	host := strings.TrimSuffix(u.Hostname(), ".")
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.Equal(net.ParseIP(engine.declared))
+	}
+	return strings.EqualFold(host, strings.TrimSuffix(engine.declared, "."))
 }
 
 func resolveCLIValue(flagValue string, explicit bool, envValue, contextValue string) string {

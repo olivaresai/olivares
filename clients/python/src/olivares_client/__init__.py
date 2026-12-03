@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: Apache-2.0
-"""First-party Python client for the Olivares AI control plane REST API (/v1).
+"""First-party Python client for the Olivares AI REST API (/v1).
 
 Two layers:
 
@@ -31,125 +31,20 @@ Example::
 
 from ._core import VERSION as __version__
 from ._core import APIError, ClientCore, DeprecationNotice
-from ._operations import (
-    API_VERSION,
-    SPEC_HASH,
-    STABILITY_POLICY,
-    AuthCapabilityQuestion,
-    AuthCapabilityQuestions,
-    AuthCapabilityResult,
-    AuthCapabilityResults,
-    AuthCapabilitySelectors,
-    OperationsMixin,
-    SessionsCommunicationAckResult,
-    SessionsCommunicationChannel,
-    SessionsCommunicationChannelAccess,
-    SessionsCommunicationChannelAdministrationItem,
-    SessionsCommunicationChannelAdministrationPage,
-    SessionsCommunicationChannelCatalogItem,
-    SessionsCommunicationChannelCatalogPage,
-    SessionsCommunicationChannelCreateBody,
-    SessionsCommunicationChannelGrant,
-    SessionsCommunicationChannelGrantAdministrationItem,
-    SessionsCommunicationChannelGrantAdministrationPage,
-    SessionsCommunicationChannelGrantInput,
-    SessionsCommunicationChannelMutationResult,
-    SessionsCommunicationChannelUpdateBody,
-    SessionsCommunicationContentBlock,
-    SessionsCommunicationContentReference,
-    SessionsCommunicationCursorAdvanceBody,
-    SessionsCommunicationCursorAdvanceResult,
-    SessionsCommunicationCursorProjection,
-    SessionsCommunicationCursorTokenResult,
-    SessionsCommunicationDecisionRequestResponseBody,
-    SessionsCommunicationDecisionRequestResponseBodyResponse,
-    SessionsCommunicationDecisionRequestResponseResult,
-    SessionsCommunicationDeliveryView,
-    SessionsCommunicationFulfillment,
-    SessionsCommunicationHandoffContent,
-    SessionsCommunicationHandoffOfferBody,
-    SessionsCommunicationHandoffOfferResult,
-    SessionsCommunicationHandoffResponseBody,
-    SessionsCommunicationHandoffResponseResult,
-    SessionsCommunicationInboxPage,
-    SessionsCommunicationIncomingHandoffCarrier,
-    SessionsCommunicationIncomingHandoffOffer,
-    SessionsCommunicationIncomingHandoffPage,
-    SessionsCommunicationIncomingHandoffReadResult,
-    SessionsCommunicationIncomingHandoffSummary,
-    SessionsCommunicationIncomingHandoffWorkItem,
-    SessionsCommunicationMessageContent,
-    SessionsCommunicationMessageSendBody,
-    SessionsCommunicationMessageView,
-    SessionsCommunicationPublishResult,
-    SessionsCommunicationReadResult,
-    SessionsCommunicationReason,
-    SessionsCommunicationRef,
-)
+from ._operations import *  # noqa: F403 — the generator declares the public names
+from ._operations import OperationsMixin, __all__ as _operation_exports
 
 
 class Client(OperationsMixin, ClientCore):
-    """Control-plane API client: the generated operation methods on top of the
+    """Olivares AI API client: the generated operation methods on top of the
     transport core. See the package docstring for the layering."""
 
 
 __all__ = [
+    *_operation_exports,
     "APIError",
-    "API_VERSION",
-    "AuthCapabilityQuestion",
-    "AuthCapabilityQuestions",
-    "AuthCapabilityResult",
-    "AuthCapabilityResults",
-    "AuthCapabilitySelectors",
     "Client",
     "ClientCore",
     "DeprecationNotice",
-    "OperationsMixin",
-    "SPEC_HASH",
-    "SessionsCommunicationAckResult",
-    "SessionsCommunicationChannel",
-    "SessionsCommunicationChannelAccess",
-    "SessionsCommunicationChannelAdministrationItem",
-    "SessionsCommunicationChannelAdministrationPage",
-    "SessionsCommunicationChannelCatalogItem",
-    "SessionsCommunicationChannelCatalogPage",
-    "SessionsCommunicationChannelCreateBody",
-    "SessionsCommunicationChannelGrant",
-    "SessionsCommunicationChannelGrantAdministrationItem",
-    "SessionsCommunicationChannelGrantAdministrationPage",
-    "SessionsCommunicationChannelGrantInput",
-    "SessionsCommunicationChannelMutationResult",
-    "SessionsCommunicationChannelUpdateBody",
-    "SessionsCommunicationContentBlock",
-    "SessionsCommunicationContentReference",
-    "SessionsCommunicationCursorAdvanceBody",
-    "SessionsCommunicationCursorAdvanceResult",
-    "SessionsCommunicationCursorProjection",
-    "SessionsCommunicationCursorTokenResult",
-    "SessionsCommunicationDecisionRequestResponseBody",
-    "SessionsCommunicationDecisionRequestResponseBodyResponse",
-    "SessionsCommunicationDecisionRequestResponseResult",
-    "SessionsCommunicationDeliveryView",
-    "SessionsCommunicationFulfillment",
-    "SessionsCommunicationHandoffContent",
-    "SessionsCommunicationHandoffOfferBody",
-    "SessionsCommunicationHandoffOfferResult",
-    "SessionsCommunicationHandoffResponseBody",
-    "SessionsCommunicationHandoffResponseResult",
-    "SessionsCommunicationInboxPage",
-    "SessionsCommunicationIncomingHandoffCarrier",
-    "SessionsCommunicationIncomingHandoffOffer",
-    "SessionsCommunicationIncomingHandoffPage",
-    "SessionsCommunicationIncomingHandoffReadResult",
-    "SessionsCommunicationIncomingHandoffSummary",
-    "SessionsCommunicationIncomingHandoffWorkItem",
-    "SessionsCommunicationMessageContent",
-    "SessionsCommunicationMessageSendBody",
-    "SessionsCommunicationMessageView",
-    "SessionsCommunicationPublishResult",
-    "SessionsCommunicationReadResult",
-    "SessionsCommunicationReason",
-    "SessionsCommunicationRef",
-    "STABILITY_POLICY",
     "__version__",
 ]

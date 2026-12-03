@@ -22,14 +22,15 @@ description: >-
 
 ## どのアップグレード経路を使うか
 
-バイナリを新しくする方法は 4 つあり、いずれも同じ結果に到達します。
+バイナリを新しくする方法は 5 つあり、いずれも同じ結果に到達します。
 
 | インストール形態 | 経路 |
 |---|---|
 | deb・rpm・apk・AUR パッケージ | パッケージマネージャ。[パッケージからインストール](/ja/how-to/install-from-packages/) |
 | ホスト上のバイナリ、systemd（パッケージ由来ではない） | `olivares upgrade` — このページ |
+| Olivares AI Engineer または Olivares AI Business のビルド | `olivares upgrade --edition engineer` または `--edition business`。有効なライセンスと、パッケージインストールではサーバーと購入の紐付け（権限付きパッケージチャネル）が必要です。Engineer と Business は 1 つのライセンス付きビルドです。ライセンス付きビルドは、単なる `olivares upgrade` も同じように解釈します。Community だけを配信する公開チャネルからは決してインストールしません。入れ替えるとエディションが失われるためです。[ライセンスのインストール](/ja/how-to/install-a-license/) |
 | Docker または Podman コンテナ | `docker compose exec olivares olivares upgrade` を実行してから、コンテナを再作成します。イメージは変更できないため、リリースはデータボリューム（データディレクトリ配下の `ota/`）に保存され、イメージのバイナリは起動のたびに、そのリリースがイメージより新しい間、または同じバージョンを別にビルドしたものである間はそれを起動します。`ota/` を削除すると、コンテナはイメージのバイナリに戻ります。コマンドは [Docker と Compose](/ja/how-to/install-a-license/#docker-と-compose) にあります。 |
-| Kubernetes / Helm | イメージを設定し、operator にロールアウトさせます。Pod 内で `olivares upgrade` を実行しないでください。デプロイメントは宣言的であり、次の reconcile が変更を取り消します。 |
+| Kubernetes / Helm (Olivares AI Business) | イメージを設定し、operator にロールアウトさせます。Pod 内で `olivares upgrade` を実行しないでください。デプロイメントは宣言的であり、次の reconcile が変更を取り消します。 |
 
 ## 何より先に計画を確認する
 
@@ -55,13 +56,13 @@ olivares upgrade --check
 
 <!-- release -->
 ```sh
-olivares upgrade --check --current-version 0.9
+olivares upgrade --check --current-version 1.0.0
 ```
 <!-- /release -->
 
 ## リリースチャネル
 
-<!-- BEGIN GENERATED olivares-upgrade-channels — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
 `olivares upgrade` はリリース**チャネル**に従います。チャネルは **3** つであり、
 `core/release/manifest.go` に安定性が高くなる順で宣言されています。
@@ -146,7 +147,7 @@ Go バイナリをインプレースでパッチすることはありません�
 バンドルを持ち込み、ローカルファイルからインストールします。信頼していたのは元から
 ネットワークではないため、検証は同じです。
 
-オフラインのインストールには Enterprise が必要です。Community は `--bundle --check` でバンドルを検証し、ライセンスの読み取りやインストールは行いません。
+オフラインのインストールには Olivares AI Enterprise が必要です。Olivares AI Community は `--bundle --check` でバンドルを検証し、ライセンスの読み取りやインストールは行いません。
 
 ```sh
 olivares upgrade --bundle ./olivares-release.tar.gz --check
@@ -175,7 +176,7 @@ olivares upgrade --install-timer --timer-schedule 'Sun *-*-* 03:00:00'
 
 パッケージインストールでは、このコマンドは拒否されます。`/usr/bin/olivares` はパッケージ
 マネージャーの管理下にあるため、終了コード 2 で終わり、unit を書き込まず、更新の経路を示します。
-それはホストのパッケージマネージャーで、Olivares アプライアンスでは `systemctl start olivares-appliance-update.service` です。
+それはホストのパッケージマネージャーで、Olivares AI アプライアンスでは `systemctl start olivares-appliance-update.service` です。
 `--enterprise --connect` のときは `olivares license connect refresh` も示します。判定はパスで行うため、
 `install.sh --bindir /usr/bin` がそこに置いたバイナリも拒否されます。
 
@@ -226,18 +227,31 @@ core スキーマ検査や最低バージョンゲートを回避せず、デー
 
 ### 本番アップグレード前に復旧経路をテストする
 
-検証済みの以前のリリースを一時的な SQLite データディレクトリで起動し、セットアップと
-サインインを完了して停止します。その `dr backup` と `dr verify` でバンドルを作成・検証します。
-同じストアで候補を起動し、サインインして停止します。スキーマが以前の版の上限を超えた場合、
-以前の版は `core schema version newer than this binary supports` で失敗する必要があります。
-以前の `dr restore` で新しいディレクトリに復元します。終了コード 0 と台帳検証成功を確認し、
-そこで以前の版を起動して、サインイン、元の監査公開鍵、保存データを確認します。
-復元やサインインが失敗した場合、復旧テストは失敗です。
+使い捨ての SQLite データディレクトリと、検証済みの以前のリリースおよび候補のバイナリを
+使います。以前のリリースを起動し、セットアップとサインインを完了してから停止します。
+`PREVIOUS` と `CANDIDATE` にそれぞれの実行ファイルのパスを設定し、`DATA`、`RESTORED`、
+`BUNDLE`、`PASSPHRASE` に作業用パスを設定します。このとき `RESTORED` は未作成のままに
+し、秘密パスフレーズのファイルは両方のデータディレクトリの外に置きます。**以前のリリースで**
+バックアップを取得し、検証します。
 
-SQLite 復旧の測定結果（2026-10-08）：公式 26.10.1<!-- release-fixed --> は core スキーマ 18 を作成し、
-新しい候補が 27 に進めました。古い版は終了コード 1（`database=27 binary=18`）で拒否しました。
-その版の `dr backup`、`dr verify`、`dr restore` は終了コード 0 でした。アップグレード前の
-バンドルを新しいディレクトリに復元すると、元のアカウントでサインインでき、元の監査公開鍵を確認できました。
+```sh
+"$PREVIOUS" dr backup --engine sqlite --data-dir "$DATA" --out "$BUNDLE" --passphrase-file "$PASSPHRASE"
+"$PREVIOUS" dr verify --in "$BUNDLE" --passphrase-file "$PASSPHRASE"
+```
+
+`DATA` に対して候補を起動し、サインインしてから停止します。同じディレクトリに対して以前の
+リリースを起動します。core スキーマがその上限を超えて進んでいれば、非ゼロの終了コードと
+`core schema version newer than this binary supports: database=… binary=…` で終了する
+必要があります。続いて、以前のリリースで保存済みのバンドルを復元します。
+
+```sh
+"$PREVIOUS" dr restore --engine sqlite --data-dir "$RESTORED" --in "$BUNDLE" --passphrase-file "$PASSPHRASE"
+```
+
+終了コード 0 と台帳検証の成功を確認し、`RESTORED` に対して以前のリリースを起動して元の
+アカウントでサインインし、元の監査公開鍵と保存データを確認します。復元またはサインインの
+失敗は復旧テストの失敗です。これはバイナリが `version` を実行できることだけを確かめるので
+はなく、アップグレード前のバンドルからの復旧を検証します。
 
 ## 問題が発生した場合
 

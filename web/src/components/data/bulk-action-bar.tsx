@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { LucideIcon } from 'lucide-react'
@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
 import { ApiError } from '@/lib/api/errors'
+import { reportEditionRefusal } from '@/lib/hooks/use-privileged-mutation'
 
 export interface BulkAction {
   id: string
@@ -71,11 +72,21 @@ export function BulkActionBar({
     if (failures.length === 0) {
       toast.success(summary)
     } else if (
-      failures.every((error) => error instanceof ApiError && error.isForbidden)
+      failures.every(
+        (error) => error instanceof ApiError && error.isForbiddenOrEdition,
+      )
     ) {
-      toast.warning(t('common:privileged.notAuthorizedToast'), {
-        description: summary,
-      })
+      // Refused, every one: the edition line once for an edition refusal; a role refusal
+      // among them keeps the role's words, with the summary.
+      failures.some(reportEditionRefusal)
+      if (
+        !failures.every(
+          (error) => error instanceof ApiError && error.isEditionRefusal,
+        )
+      )
+        toast.warning(t('common:privileged.notAuthorizedToast'), {
+          description: summary,
+        })
     } else {
       toast.error(t('errors:generic'), { description: summary })
     }
@@ -86,7 +97,7 @@ export function BulkActionBar({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-accent-text/40 bg-accent-soft px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-active px-3 py-2">
         <span
           role="status"
           aria-live="polite"

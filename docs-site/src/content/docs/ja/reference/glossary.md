@@ -38,7 +38,6 @@ AI システム（コーディングエージェント、サービスエージ�
 AI エージェント、コパイロット、MCP サーバーが、誰もインベントリを維持できないほど速く組織全体に
 増殖することを指すアナリスト用語 —— アクセスが不明な未知のエージェント。これは
 [access map](#access-maprrw-map) とディスカバリが可視化するために存在する問題である。
-[アナリストの語彙](/ja/explanation/positioning/analyst-vocabulary/) を参照。
 
 ### AI TRiSM
 
@@ -46,7 +45,6 @@ AI エージェント、コパイロット、MCP サーバーが、誰もイン�
 **Gartner が造語・所有する**フレームワーク。私たちは自らの能力をその**テーマ**（ガバナンス、ランタイム
 検査、ランタイム強制、情報ガバナンス）にマップする。Gartner の正確なモデルを再現することも、適合を
 主張することも、推奨を示唆することも**しない** —— その分類体系は Gartner 独自の研究である。
-[アナリストの語彙](/ja/explanation/positioning/analyst-vocabulary/) を参照。
 
 ### Approval（HITL）
 
@@ -61,7 +59,7 @@ AI エージェント、コパイロット、MCP サーバーが、誰もイン�
 —— 共有サービスアカウント、lossy なストア、まだエージェントにバインドされていないカーネルプロセス）。
 マップは確実性を捏造する代わりにそのレベルを示す。コンソールは attributed なエッジを*firm*として
 レンダリングもする。attribution の引き上げはアイデンティティの問題である:
-[SSO/SCIM & アイデンティティソース](/ja/how-to/connectors/sso-scim-identity/)。
+SSO/SCIM & アイデンティティソース (Olivares AI Business)。
 
 ### Audit ledger（監査台帳）
 
@@ -85,7 +83,7 @@ tenant の台帳チェーンにわたる署名付きアンカー。一定間隔�
 
 観測されたシステムの近くで [source](#sourceソース) を実行し、観測を gRPC（オプションで mTLS）でコアへ
 プッシュする、プッシュのみのエッジプロセス（`olivares collector`）。コレクターは**インバウンド
-リスナーを持たない**。コレクターは Business の機能。
+リスナーを持たない**。コレクターは Olivares AI Business の機能。
 
 ### Cooperative path（協調パス）
 
@@ -122,7 +120,7 @@ attribution と直交する、*リソース*のシグナルの忠実度:
 [Permitted と Observed](#permitted-vs-observed) の差分: 付与されたアクセスと行使されたアクセスの
 ギャップ。3 つのクラス —— **unexpected access**（観測されたが、決して付与されていない）、
 **unused grant**（付与されたが、決して観測されていない）、**reconciliation pending**（観測されたが、
-アイデンティティリンクが未解決）。[トリアージレシピ](/ja/how-to/cookbook/drift-triage/)。
+アイデンティティリンクが未解決）。トリアージレシピ (Olivares AI Engineer)。
 
 ### Edge / cost / finding
 
@@ -137,11 +135,11 @@ attribution と直交する、*リソース*のシグナルの忠実度:
 ### Finding
 
 guardrail / posture / red-team / forensic な観測。機密な詳細そのものではなく、そのハッシュを運ぶ。
-通知レールと [SIEM sink](/ja/how-to/cookbook/push-to-siem/) にルーティングされる。
+通知レールと SIEM sink (Olivares AI Business) にルーティングされる。
 
 ### Guardian agent
 
-**Gartner** の用語で、*他の* AI エージェントを監視または介入する AI を指す。Olivares AI は、このカテゴリの**ガバナンスの成果**——観測、Permitted-vs-Observed の差分、deny-closed のゲート、不変の記録——を、**帯域外の観測と deny-closed のインライン制御**として提供し、LLM を見張り役には使わない。管理された Claude Code のフックはエンジンの PEP に依存し、PEP に到達できなければ統制対象のツール呼び出しを拒否する。[アナリストの語彙](/ja/explanation/positioning/analyst-vocabulary/)を参照。製品内の [guardian loop](#guardian-loop) と対比。
+**Gartner** の用語で、*他の* AI エージェントを監視または介入する AI を指す。Olivares AI は、このカテゴリの**ガバナンスの成果**——観測、Permitted-vs-Observed の差分、deny-closed のゲート、不変の記録——を、**帯域外の観測と deny-closed のインライン制御**として提供し、LLM を見張り役には使わない。管理された Claude Code のフックはエンジンの PEP に依存し、PEP に到達できなければ統制対象のツール呼び出しを拒否する。製品内の [guardian loop](#guardian-loop) と対比。
 
 ### Guardian loop
 
@@ -152,7 +150,7 @@ findings を監視し、コンテインメントを自動的に作動させる �
 
 クレデンシャルを持つプリンシパル: 人間、または**非人間アイデンティティ**（サービスアカウント、
 ワークロードアイデンティティ、API キー、エージェントアイデンティティ）。名簿は
-[アイデンティティソース](/ja/how-to/connectors/sso-scim-identity/) から到着する。それらをエージェントに
+アイデンティティソース (Olivares AI Business) から到着する。それらをエージェントに
 バインドすることが、観測からガバナンスへの架け橋である。
 
 ### Kernel backstop（カーネルバックストップ）
@@ -164,12 +162,11 @@ findings を監視し、コンテインメントを自動的に作動させる �
 
 ### live_ref
 
-サーバーが割り当てる **1** 件のライブセッション行の識別です。Olivares <!-- release -->0.9<!-- /release --> は観測を
+サーバーが割り当てる **1** 件のライブセッション行の識別です。Olivares AI <!-- release -->1.0.0<!-- /release --> は観測を
 `(観測スコープ, 外部 id)` でキー付けし、同じセッション id を告げる 2 つの
 プロバイダーホームが 2 行のままになるようにします。「この行」を意味する
 コンソールと API の読み取りは `live_ref` を使い、素のプロバイダー id は使いません。
-素の外部 id ルートはレガシーであり、レガシー行にだけ答えます
-（`CHANGELOG.md` `[26.9.0]` B2）。
+素の外部 id ルートはレガシーであり、レガシー行にだけ答えます。
 [ライブ運用とセッション](/reference/modules/ii-sessions/) を参照。
 
 ### Kill switch
@@ -245,7 +242,7 @@ attestation を、オペレーターがピン留めした trust anchor に対し
 
 イベントを SIEM へその方言（Splunk HEC、Sentinel DCR、Datadog、New Relic、または汎用の HMAC 署名付き
 webhook）で、OCSF/CEF/LEEF/syslog/OTLP/JSON で配信するイベンティングサブスクリプション。
-[SIEM へプッシュ](/ja/how-to/cookbook/push-to-siem/) を参照。
+SIEM へプッシュ (Olivares AI Business) を参照。
 
 ### SLI / SLO
 

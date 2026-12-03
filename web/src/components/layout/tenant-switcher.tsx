@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Building2, Check, ChevronsUpDown } from 'lucide-react'
@@ -111,9 +111,7 @@ export function TenantMenuItems({
               </span>
             )}
           </span>
-          {o.tenant === activeTenant && (
-            <Check className="ml-auto text-accent-text" />
-          )}
+          {o.tenant === activeTenant && <Check className="ml-auto text-text" />}
         </DropdownMenuItem>
       ))}
       {listUnavailable ? (
@@ -219,7 +217,6 @@ export function TenantSwitcher({ className }: { className?: string } = {}) {
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
-          className="min-w-56"
           onCloseAutoFocus={(event) => {
             if (showRecovery) event.preventDefault()
           }}

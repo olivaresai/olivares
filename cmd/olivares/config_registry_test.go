@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,6 +73,9 @@ func TestConfigRegistryCoversEngineCatalogKeys(t *testing.T) {
 		"OLIVARES_CREDENTIAL_":          "session child-process output family: where the credential broker's helpers are",
 		"OLIVARES_WORK_":                "session child-process output family",
 		"OLIVARES_WORK_RUN_REF":         "session child-process output",
+		"OLIVARES_PRIVATE_TEMP_V1":      "set by the engine on a confined session's child, read by its process init",
+		"OLIVARES_ACME_DNS01_FILES":     "set by the engine on its isolated --acme-dns01-helper-v1 subprocess",
+		"OLIVARES_ACME_DNS01_PROVIDER":  "set by the engine on its isolated --acme-dns01-helper-v1 subprocess",
 	}
 	body, err := os.ReadFile("../../scripts/config-env-catalog.tsv")
 	if err != nil {
@@ -722,8 +725,13 @@ const agentLinkListenKey = "OLIVARES_SESSIONS_AGENT_LINK_LISTEN"
 // enrolls with a one-use token before it has a certificate. Same three places, same rule.
 const agentBootstrapListenKey = "OLIVARES_SESSIONS_AGENT_BOOTSTRAP_LISTEN"
 
+// ciTrustConfigKey is the JSON file of CI trust rules for POST /v1/auth/ci/token, read at
+// startup in builds that link Identity & Scale. Unregistered, `config validate --strict` and
+// `config effective --strict` refuse a deployment that sets it. Same three places, same rule.
+const ciTrustConfigKey = "OLIVARES_CI_TRUST_CONFIG"
+
 func TestConfigContractCarriesAgentLinkListenKey(t *testing.T) {
-	for _, key := range []string{agentLinkListenKey, agentBootstrapListenKey} {
+	for _, key := range []string{agentLinkListenKey, agentBootstrapListenKey, ciTrustConfigKey} {
 		if mode := configEnvKeyMode(key); mode != configKeyExact {
 			t.Errorf("%s mode = %v, want exact — boot would log it as ignored and `config validate` would reject it",
 				key, mode)
@@ -741,4 +749,8 @@ func TestConfigContractCarriesAgentLinkListenKey(t *testing.T) {
 			}
 		}
 	}
+	clearOlivaresEnv(t)
+	absent := filepath.Join(t.TempDir(), "absent", "ci-trust.json")
+	t.Setenv(ciTrustConfigKey, absent)
+	assertPrivateOperatorVerbsAccept(t, map[string]string{ciTrustConfigKey: absent})
 }

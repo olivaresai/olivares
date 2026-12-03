@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -189,9 +189,9 @@ func Write(
 	}
 
 	gz := gzip.NewWriter(tmp)
-	gz.Header.ModTime = time.Time{}
-	gz.Header.Name = ""
-	gz.Header.Comment = ""
+	gz.ModTime = time.Time{}
+	gz.Name = ""
+	gz.Comment = ""
 	tw := tar.NewWriter(gz)
 	for _, name := range archivePaths {
 		if _, err := safeJoin(dir, name); err != nil {

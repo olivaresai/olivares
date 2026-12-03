@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,20 +7,33 @@
 import { FEATURE_EXTENSIONS } from '@/features/extensions'
 import { preferenceStorage } from '@/lib/preference-storage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const editionCards = vi.hoisted(() => ({
+  panels: [] as {
+    id: string
+    permission: string
+    Component: () => ReactNode
+  }[],
+}))
+vi.mock('@/features/extensions', async (original) => {
+  const real = await original<typeof import('@/features/extensions')>()
+  return {
+    ...real,
+    PANEL_EXTENSIONS: {
+      ...real.PANEL_EXTENSIONS,
+      get onboardingCards() {
+        return editionCards.panels
+      },
+    },
+  }
+})
+
 const business = FEATURE_EXTENSIONS.some((view) => view.id === 'finops')
 const auth = vi.hoisted(() => ({ admin: true }))
-import { fakeRouter } from '@/test/fake-router'
 
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ can: () => auth.admin, isSuperadmin: auth.admin }),
@@ -32,23 +45,11 @@ vi.mock('@tanstack/react-router', async () => ({
   // The policy page's Tabs strip consults useRouter; there is no RouterProvider here.
   useRouter: () => undefined,
 }))
-// The policy page's panels are stubbed: what is under test is which tab the wizard's link
-// opens and whether that tab is gated, not what an authoring panel renders.
-vi.mock('@/features/claude-policy/policy-authoring-panel', () => ({
-  PolicyAuthoringPanel: ({ surface }: { surface: string }) => (
-    <div>PolicyAuthoringPanel {surface} mounted</div>
-  ),
-}))
-vi.mock('@/features/claude-policy/cedar-opa-view', () => ({
-  CedarOpaView: () => <div>CedarOpaView mounted</div>,
-}))
-vi.mock('@/features/claude-policy/managed-agents-hitl', () => ({
-  ManagedAgentsHitl: () => <div>ManagedAgentsHitl mounted</div>,
-}))
 // One sign-in status per session tool the engine drives, so none answers undefined.
 const status = vi.hoisted(() => ({
   claude: { driver: 'claude', installed: false, signed_in: false },
   codex: { driver: 'codex', installed: false, signed_in: false },
+  antigravity: { driver: 'antigravity', installed: false, signed_in: false },
   grok: { driver: 'grok', installed: false, signed_in: false },
   opencode: { driver: 'opencode', installed: false, signed_in: false },
   'gemini-cli': { driver: 'gemini-cli', installed: false, signed_in: false },
@@ -78,16 +79,20 @@ vi.mock('@/features/first-hour/api', async (orig) => {
   }
 })
 
-import { agentOpsApi } from '@/features/agentops/api'
-import type { ResolveProviderSource } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import { setEngineTools } from '@/lib/api/sessions/engine-tools'
+import engineTools from '@/features/agentops/engine-tools.fixture.json'
+import type { ResolveProviderSource } from '@/lib/api/sessions/types'
 import { signInApi, type SessionTool } from '@/features/first-hour/api'
 import {
   readinessOf,
   chooseTool,
 } from '@/features/first-hour/readiness.fixture'
 import { NewSessionDialog } from '@/features/first-hour/first-hour'
-import ClaudePolicyView from '@/features/claude-policy/claude-policy-view'
 import { useModulesStore } from '@/stores/modules'
+import { COST_VIEW } from '@/features/registry'
+import { isRegistered } from '@/test/edition-tree'
+import { viewById } from '@/features/navigation/model'
 import { OnboardingView } from './onboarding-view'
 
 const DISMISS_KEY = 'olivares.onboarding.dismissed'
@@ -109,6 +114,7 @@ function wrap(ui: ReactNode) {
 }
 
 beforeEach(() => {
+  editionCards.panels = []
   preferenceStorage.clear()
   useModulesStore.getState().setOff([])
   auth.admin = true
@@ -149,7 +155,7 @@ describe('the setup wizard', () => {
     // Both cards, however their two status answers are batched into renders.
     await waitFor(() =>
       expect(screen.getAllByRole('button', { name: 'Install' })).toHaveLength(
-        2,
+        3,
       ),
     )
     expect(screen.queryByText(/step-up|AAL3|passkey/i)).not.toBeInTheDocument()
@@ -157,8 +163,8 @@ describe('the setup wizard', () => {
 
   /**
    * ONE ORANGE PER FIRST SCREEN (the regression's console rule 2026-10-17): the
-   * tool rows install in the secondary style, and the wizard's one next step —
-   * Start — is the control that keeps the orange.
+   * tool rows install in the secondary style. The setup guide is a settings page, and
+   * settings carry no orange: its Start is secondary too.
    */
   it('installs every offered tool in the secondary style', async () => {
     wrap(<OnboardingView />)
@@ -169,16 +175,39 @@ describe('the setup wizard', () => {
     }
   })
 
-  it('keeps the orange on the one next step, Start, once a tool is signed in', async () => {
+  it('has one secondary action on the current step, and closes the done ones', async () => {
     status.claude = { driver: 'claude', installed: true, signed_in: true }
     wrap(<OnboardingView />)
+    const start = await screen.findByRole('button', { name: 'Start' })
+    expect(start.className).not.toContain('bg-accent')
     expect(
-      (await screen.findByRole('button', { name: 'Start' })).className,
-    ).toContain('bg-accent')
-    // The tool still to install offers its Install in the secondary style.
+      screen.getByRole('region', { name: 'Start a session' }),
+    ).toHaveAttribute('aria-current', 'step')
+    // The done steps say what they did, with no action left in them.
+    const install = screen.getByRole('region', {
+      name: 'Install an agent tool',
+    })
+    expect(install).not.toHaveAttribute('aria-current')
+    expect(within(install).getByText('Claude Code')).toBeVisible()
+    expect(within(install).getByRole('img', { name: 'Done' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Sign in/ })).toBeNull()
+  })
+
+  it('shows the progress as a meter, the current step open and the later ones closed', async () => {
+    wrap(<OnboardingView />)
     expect(
-      (await screen.findByRole('button', { name: 'Install' })).className,
-    ).not.toContain('bg-accent')
+      await screen.findByRole('meter', { name: '0 of 3 done' }),
+    ).toHaveAttribute('aria-valuenow', '0')
+    expect(
+      screen.getByRole('region', { name: 'Install an agent tool' }),
+    ).toHaveAttribute('aria-current', 'step')
+    for (const name of ['Sign it in', 'Start a session']) {
+      const later = screen.getByRole('region', { name })
+      expect(later).not.toHaveAttribute('aria-current')
+      expect(within(later).queryByRole('button')).toBeNull()
+      expect(within(later).queryByRole('textbox')).toBeNull()
+    }
   })
 
   // The 26.10.0 wizard showed seven steps, three of them behind a passkey, for a
@@ -198,15 +227,28 @@ describe('the setup wizard', () => {
     expect(container.textContent).not.toMatch(
       /first workspace|invite an administrator|first source|policy enforcement|managed-settings|provider profile|privileged read|audit ledger|step-up|\bAAL\d|passkey|security key|\bpending\b|of \d+ verified/i,
     )
+    // The console links only to pages it carries: the Community console registers neither
+    // the policy page nor Capabilities nor a cost view (edition folders), the full map does.
     for (const [name, href] of [
-      ['Invite people', '/identity?tab=people'],
-      ['Connect an identity provider', '/identity?tab=sso'],
-      ['Set policies', '/claude-policy?tab=managed-settings'],
-      ['Add MCP servers', '/capabilities?tab=servers'],
+      ['Invite people', '/identity'],
       [
-        business ? 'Set budgets' : 'Budgets',
-        business ? '/finops' : '/stored-budgets',
+        'Connect an identity provider',
+        '/settings?section=signIn#single-sign-on',
       ],
+      ...(isRegistered('claudePolicy')
+        ? [['Set policies', '/claude-policy?tab=managed-settings']]
+        : []),
+      ...(isRegistered('capabilities')
+        ? [['Add MCP servers', '/capabilities?tab=servers']]
+        : []),
+      ...(COST_VIEW
+        ? [
+            [
+              business ? 'Set budgets' : 'Budgets',
+              business ? '/finops' : '/stored-budgets',
+            ],
+          ]
+        : []),
     ])
       expect(screen.getByRole('link', { name })).toHaveAttribute('href', href)
   })
@@ -226,31 +268,8 @@ describe('the setup wizard', () => {
     ).toEqual([
       'Invite people',
       'Connect an identity provider',
-      'Add MCP servers',
+      ...(isRegistered('capabilities') ? ['Add MCP servers'] : []),
     ])
-  })
-
-  // A fresh install runs without Security, and the policy page's default tab (Drift &
-  // posture) reads Security's findings, so a bare /claude-policy showed only "Security is
-  // not enabled on this installation" and a button that restarts the engine.
-  it('opens Set policies on a tab that works while Security is off', () => {
-    useModulesStore.getState().setOff(['security'])
-    wrap(<OnboardingView />)
-    const href = screen
-      .getByRole('link', { name: 'Set policies' })
-      .getAttribute('href')
-    cleanup()
-
-    fakeRouter.reset(href ?? '/')
-    try {
-      const { container } = wrap(<ClaudePolicyView />)
-      expect(
-        container.querySelector('[data-slot="module-not-enabled"]'),
-      ).toBeNull()
-      expect(screen.getByText(/PolicyAuthoringPanel .* mounted/)).toBeVisible()
-    } finally {
-      fakeRouter.reset()
-    }
   })
 
   // A key or a local model needs no Claude Code or Codex install first. Each link opens
@@ -381,6 +400,39 @@ describe('the setup wizard', () => {
     expect(screen.queryByRole('link', { name: 'Add a local model' })).toBeNull()
   })
 
+  // A session tool the engine lists beyond the ones whose sign-in the guide
+  // relays makes the install step done with no tool to name: the step says its
+  // own sentence then, never an empty line.
+  it('says its own sentence when the tool that can start has no card here', async () => {
+    setEngineTools([
+      ...engineTools.tools,
+      {
+        key: 'later-tool',
+        name: 'Later Tool',
+        name_stem: 'later',
+        vendor: 'later',
+        monogram: 'LT',
+        color: '#5B6B7B',
+        session: true,
+        bindings: [],
+        assigned_skill_kinds: [],
+      },
+    ])
+    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
+      readinessOf({ 'later-tool': 'own_login' }),
+    )
+    wrap(<OnboardingView />)
+    expect(await screen.findByText('2 of 3 done')).toBeInTheDocument()
+    const install = screen.getByRole('region', {
+      name: 'Install an agent tool',
+    })
+    expect(
+      within(install).getByText(
+        'Olivares runs the official Claude Code or Codex on this server. One is enough.',
+      ),
+    ).toBeVisible()
+  })
+
   it.each([
     ['opencode', 'ok'],
     ['grok', 'ok'],
@@ -417,8 +469,12 @@ describe('the setup wizard', () => {
       const install = screen.getByRole('region', {
         name: 'Install an agent tool',
       })
-      const card = await within(install).findByTestId(`tool-${driver}`)
-      expect(await within(card).findByText('Installed')).toBeInTheDocument()
+      // The install step is done: it names the tool it found.
+      expect(
+        await within(install).findByText(
+          driver === 'grok' ? 'Grok Build' : 'OpenCode',
+        ),
+      ).toBeInTheDocument()
       expect(screen.queryByText('Install a tool first.')).toBeNull()
       expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
       finishCheck()
@@ -427,7 +483,6 @@ describe('the setup wizard', () => {
         await screen.findByText(`${ready ? 2 : 1} of 3 done`),
       ).toBeInTheDocument()
       const signIn = screen.getByRole('region', { name: 'Sign it in' })
-      expect(within(signIn).getByTestId(`tool-${driver}`)).toBeInTheDocument()
       if (ready) {
         expect(
           within(signIn).getByText('Uses the local model server: Local model'),
@@ -436,6 +491,8 @@ describe('the setup wizard', () => {
           screen.getByRole('button', { name: 'Start' }),
         ).toBeInTheDocument()
       } else {
+        // The sign-in step is still the current one: its card says why.
+        expect(within(signIn).getByTestId(`tool-${driver}`)).toBeInTheDocument()
         expect(
           within(signIn).getByText(/Local model was refused/),
         ).toBeInTheDocument()
@@ -456,16 +513,24 @@ describe('the setup wizard', () => {
   })
 
   it('starts a session once a tool is signed in', async () => {
+    const user = userEvent.setup()
     status.codex = { driver: 'codex', installed: true, signed_in: true }
     wrap(<OnboardingView />)
     expect(
       await screen.findByRole('button', { name: 'Start' }),
     ).toBeInTheDocument()
-    // The folder is filled in, not typed (a fresh install: a new folder of its own).
-    expect(
-      await screen.findByRole('combobox', { name: 'Folder' }),
-    ).toHaveTextContent('A new folder for this session')
+    // The folder is chosen, not typed or defaulted: Start waits for the choice.
+    const folder = await screen.findByRole('combobox', { name: 'Folder' })
+    expect(folder).toHaveTextContent('Choose a folder')
     expect(screen.queryByRole('textbox', { name: 'Folder' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+    await user.click(folder)
+    await user.click(
+      await screen.findByRole('option', {
+        name: 'A new folder for this session',
+      }),
+    )
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
     expect(
       screen.getByLabelText('First message (optional)'),
     ).toBeInTheDocument()
@@ -476,7 +541,7 @@ describe('the setup wizard', () => {
     wrap(<OnboardingView />)
     expect(screen.getByRole('link', { name: 'Invite people' })).toHaveAttribute(
       'href',
-      '/identity?tab=people',
+      '/identity',
     )
     expect(screen.queryByText(/pending/i)).not.toBeInTheDocument()
   })
@@ -512,7 +577,7 @@ describe('the New session dialog', () => {
     const before = preview.mock.calls.length
     wrap(<NewSessionDialog open onOpenChange={() => {}} />)
     expect(
-      await screen.findByRole('button', { name: 'Start' }),
+      await screen.findByRole('button', { name: 'Start session' }),
     ).toBeInTheDocument()
     await new Promise((r) => setTimeout(r, 300))
     const asked = preview.mock.calls.length - before
@@ -520,7 +585,9 @@ describe('the New session dialog', () => {
     expect(preview.mock.calls.length - before).toBe(asked)
     // One read answers every tool the engine drives: at most the first and one refetch.
     expect(asked).toBeLessThanOrEqual(2)
-    expect(screen.getByRole('button', { name: 'Start' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Start session' }),
+    ).toBeInTheDocument()
   })
 })
 
@@ -534,20 +601,27 @@ describe('the New session dialog: tool and preset', () => {
     const user = userEvent.setup()
     status.claude = { driver: 'claude', installed: true, signed_in: true }
     wrap(<NewSessionDialog open onOpenChange={() => {}} />)
-    const tool = await screen.findByRole('combobox', { name: 'Tool' })
-    expect(tool).toHaveTextContent('Claude Code')
-    await user.click(tool)
-    const options = await screen.findAllByRole('option')
-    expect(options).toHaveLength(6)
+    const tool = await screen.findByRole('radiogroup', { name: 'Tool' })
+    expect(
+      within(tool).getByRole('radio', { name: 'Claude Code' }),
+    ).toBeChecked()
+    const options = within(tool).getAllByRole('radio')
+    // The 1.0 launch order; Gemini CLI is retired from New session (Antigravity replaced it).
+    expect(options).toHaveLength(12)
     ;[
       'Claude Code',
+      'Antigravity',
+      'OpenCode',
+      'Kimi Code',
       'Codex',
       'Grok Build',
-      'OpenCode',
-      'Gemini CLI',
+      'Qwen Code',
+      'Mistral Vibe',
       'Cursor CLI',
+      'Muse Code',
+      'GLM Agent',
+      'GitHub Copilot',
     ].forEach((name, i) => expect(options[i]).toHaveAccessibleName(name))
-    await user.keyboard('{Escape}')
     expect(screen.queryByText(/nothing to run on yet/)).toBeNull()
     await chooseTool(user, 'Grok Build')
     expect(screen.getAllByText(/nothing to run on yet/)).toHaveLength(1)
@@ -557,7 +631,7 @@ describe('the New session dialog: tool and preset', () => {
     expect(
       screen.getByRole('button', { name: 'Open AI tools' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled()
   })
 
   it('has one expander: Advanced launch options is inside More options', async () => {
@@ -567,7 +641,7 @@ describe('the New session dialog: tool and preset', () => {
     wrap(
       <NewSessionDialog open onOpenChange={() => {}} onAdvanced={onAdvanced} />,
     )
-    await screen.findByRole('button', { name: 'Start' })
+    await screen.findByRole('button', { name: 'Start session' })
     expect(
       screen.queryByRole('button', { name: 'Advanced launch options' }),
     ).toBeNull()
@@ -590,7 +664,13 @@ describe('the New session dialog: tool and preset', () => {
       screen.getByRole('combobox', { name: 'What the agent may do' }),
     )
     await user.click(await screen.findByRole('option', { name: 'Read only' }))
-    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('combobox', { name: 'Folder' }))
+    await user.click(
+      await screen.findByRole('option', {
+        name: 'A new folder for this session',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Start session' }))
     expect(launch.launchSession).toHaveBeenCalledWith(
       expect.objectContaining({
         quick: expect.objectContaining({
@@ -633,13 +713,69 @@ describe('a tool with nothing to run on yet', () => {
     const before = readiness.mock.calls.length
     const first = mount()
     expect(
-      await screen.findByRole('button', { name: 'Start' }),
+      await screen.findByRole('button', { name: 'Start session' }),
     ).toBeInTheDocument()
     first.unmount()
     mount()
     expect(
-      await screen.findByRole('button', { name: 'Start' }),
+      await screen.findByRole('button', { name: 'Start session' }),
     ).toBeInTheDocument()
     expect(readiness.mock.calls.length - before).toBeLessThanOrEqual(2)
+  })
+})
+
+it('offers the edition setup checklist beside the shared first hour', async () => {
+  editionCards.panels = [
+    {
+      id: 'setup-fixture',
+      permission: 'system:admin',
+      Component: () => <p>Edition setup fixture</p>,
+    },
+  ]
+  wrap(<OnboardingView />)
+  expect(await screen.findByText('Edition setup fixture')).toBeInTheDocument()
+})
+
+// V15 (dev): Settings › Setup is a progress meter over a boxed checklist, and it is the
+// page of the console's own setup address, mounted in Settings, never a second copy.
+describe('Settings › Setup: a progress meter and a boxed checklist', () => {
+  const STEPS = ['Install an agent tool', 'Sign it in', 'Start a session']
+
+  it('holds the three steps as the rows of one boxed list, under the meter', async () => {
+    wrap(<OnboardingView />)
+    const meter = await screen.findByRole('meter', { name: '0 of 3 done' })
+    const lists = STEPS.map((name) =>
+      screen.getByRole('region', { name }).closest('[data-slot="boxed-list"]'),
+    )
+    expect(lists[0]).not.toBeNull()
+    expect(new Set(lists).size).toBe(1)
+    expect(
+      lists[0]!.querySelectorAll('[data-slot="boxed-list-row"]'),
+    ).toHaveLength(STEPS.length)
+    // The meter comes before the list it counts.
+    expect(
+      meter.compareDocumentPosition(lists[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('moves the meter with the steps done', async () => {
+    status.claude.installed = true
+    status.claude.signed_in = true
+    wrap(<OnboardingView />)
+    expect(
+      await screen.findByRole('meter', { name: '2 of 3 done' }),
+    ).toHaveAttribute('aria-valuenow', '67')
+  })
+
+  // Settings mounts `viewById('onboarding').element()` for its Setup section
+  // (app/pages/settings.tsx): that element is this page.
+  it('is the page Settings mounts for its Setup section', async () => {
+    wrap(<>{viewById('onboarding')!.element()}</>)
+    expect(
+      await screen.findByRole('meter', { name: '0 of 3 done' }),
+    ).toBeInTheDocument()
+    for (const name of STEPS)
+      expect(screen.getByRole('region', { name })).toBeInTheDocument()
   })
 })

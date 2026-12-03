@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -366,29 +366,60 @@ func TestBindingRevisionLifecycle(t *testing.T) {
 	}
 	check("after revocation", b3, s3, pinned3, false)
 
-	p4, _, _ := f.session(f.userA, func(row *model.AuthSession) {
-		row.ExpiresAt = model.NewTimestamp(time.Now().Add(1500 * time.Millisecond))
-	})
-	s4 := f.subject(model.NewID(), f.userA.ID)
-	b4 := f.mustBind(p4, s4)
-	pinned4, _ := p4.Ref()
-	check("before expiry", b4, s4, pinned4, true)
+	// Expiry is judged at database time, so the test cannot inject a clock: it gives the
+	// session and the elevated window one expiry and checks both BEFORE it, then AFTER it.
+	// Only the before side depends on speed. A run whose before-checks ended after the
+	// expiry proved nothing (a loaded host once took longer than the 1.5 s window:),
+	// so it is repeated with a wider window. A refusal observed while the window was still
+	// open is a real failure. The after side waits until the expiry has passed.
+	// Database time may differ from the application clock by its storage precision, so
+	// the test keeps this margin on both sides of the expiry: a refusal counts as a real
+	// failure only while the window is open by more than the margin, and the after side
+	// waits the margin past the expiry.
+	const dbClockMargin = 500 * time.Millisecond
+	var (
+		b4, b5   CredentialBinding
+		s4, s5   CredentialBindingSubject
+		pinned4  PrincipalRef
+		expiries time.Time
+	)
+	for window := 1500 * time.Millisecond; ; window *= 4 {
+		expiries = time.Now().Add(window)
+		p4, _, _ := f.session(f.userA, func(row *model.AuthSession) {
+			row.ExpiresAt = model.NewTimestamp(expiries)
+		})
+		s4 = f.subject(model.NewID(), f.userA.ID)
+		b4 = f.mustBind(p4, s4)
+		pinned4, _ = p4.Ref()
+		// An elevated window closing needs no row update: the pinned revision stays
+		// current and its assurance falls to AAL1 at database time.
+		p5, _, _ := f.session(f.userA, func(row *model.AuthSession) {
+			until := model.NewTimestamp(expiries)
+			row.AAL, row.AMR, row.AALExpiresAt = AAL3, []string{"pwd", "webauthn"}, &until
+			stamp := model.NewTimestamp(time.Now())
+			row.AALAuthenticatedAt = &stamp
+		})
+		s5 = f.subject(model.NewID(), f.userA.ID)
+		b5 = f.mustBind(p5, s5)
 
-	// An elevated window closing needs no row update: the pinned revision stays
-	// current and its assurance falls to AAL1 at database time.
-	p5, _, _ := f.session(f.userA, func(row *model.AuthSession) {
-		until := model.NewTimestamp(time.Now().Add(1500 * time.Millisecond))
-		row.AAL, row.AMR, row.AALExpiresAt = AAL3, []string{"pwd", "webauthn"}, &until
-		stamp := model.NewTimestamp(time.Now())
-		row.AALAuthenticatedAt = &stamp
-	})
-	s5 := f.subject(model.NewID(), f.userA.ID)
-	b5 := f.mustBind(p5, s5)
-	elevated, err := f.a.ResolvePrincipalScope(f.deadline(), f.mustResolve(b5, s5), f.tenant)
-	if err != nil || elevated.AAL != AAL3 {
-		t.Fatalf("elevated resolution = AAL %d, %v; want AAL3", elevated.AAL, err)
+		ref4 := f.mustResolve(b4, s4)
+		if pinnedRevision(ref4) != pinned4 {
+			t.Fatalf("before expiry: binding resolved %+v, want the pinned revision %+v", ref4, pinned4)
+		}
+		_, beforeErr := f.a.ResolvePrincipalScope(f.deadline(), ref4, f.tenant)
+		elevated, elevatedErr := f.a.ResolvePrincipalScope(f.deadline(), f.mustResolve(b5, s5), f.tenant)
+		if beforeErr == nil && elevatedErr == nil && elevated.AAL == AAL3 {
+			break
+		}
+		if time.Now().Before(expiries.Add(-dbClockMargin)) {
+			t.Fatalf("before expiry: pinned revision = %v; elevated resolution = AAL %d, %v; want current and AAL3", beforeErr, elevated.AAL, elevatedErr)
+		}
+		if window >= time.Minute {
+			t.Fatalf("before expiry: the host never finished the checks inside a %s window (last: %v; AAL %d, %v)", window, beforeErr, elevated.AAL, elevatedErr)
+		}
+		t.Logf("before expiry: the checks ended after the %s window closed; repeating with a wider one", window)
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(time.Until(expiries.Add(dbClockMargin)))
 	check("after expiry", b4, s4, pinned4, false)
 	degraded, err := f.a.ResolvePrincipalScope(f.deadline(), f.mustResolve(b5, s5), f.tenant)
 	if err != nil || degraded.AAL != AAL1 {

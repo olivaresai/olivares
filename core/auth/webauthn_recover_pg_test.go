@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 // waiter in this database. If the waiting party (done) finishes first, it did not wait.
 func waitAdvisoryWaiter(t *testing.T, observer *sql.DB, key string, done <-chan error, what string) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		select {
 		case err := <-done:

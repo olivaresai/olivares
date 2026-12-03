@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,12 +15,8 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/deploy"
 	"github.com/olivaresai/olivares/modules/governance"
-	"github.com/olivaresai/olivares/modules/orchestration"
-	"github.com/olivaresai/olivares/modules/security"
 	"github.com/olivaresai/olivares/modules/sessions"
-	"github.com/olivaresai/olivares/modules/voice"
 )
 
 // approvalbridge_test.go is the proof for the OUTBOUND ApprovalGate bridge as this
@@ -40,28 +36,17 @@ func TestApprovalBridgeUnconfiguredTenantDeniesClosed(t *testing.T) {
 		t.Fatal("bridge with one valid tenant should build")
 	}
 	ctx := context.Background()
-	// An UNCONFIGURED tenant denies exactly like the module's own denyGate — without
+	// An UNCONFIGURED tenant denies exactly like a module's own denyGate — without
 	// ever touching the engine (no handler is even bound here).
-	dec, err := b.DeployGate().Request(ctx, deploy.ApprovalRequest{
-		Tenant: other, Action: "deploy.apply", SubjectKind: "deployment", SubjectRef: "svc/x", PlanHash: "p",
-	})
+	ref, status, _, err := b.Request(ctx, other, "deploy.apply", "deployment", "svc/x", "p", "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if dec.Allowed() || dec.Status != deploy.StatusNoGate {
-		t.Fatalf("unconfigured deploy = %q, want no_gate deny", dec.Status)
+	if bridgeAllows(status) || status != nbNoGate {
+		t.Fatalf("unconfigured deploy = %q, want no_gate deny", status)
 	}
-	if !strings.HasPrefix(dec.ApprovalRef, noGateRefPrefix) {
-		t.Fatalf("ref = %q, want a no-gate reference", dec.ApprovalRef)
-	}
-	sdec, err := b.SecurityGate().Authorize(ctx, other, security.ApprovalRequest{
-		Action: "security.enforcement.enable", SubjectKind: "guardrail_class", SubjectRef: "pii",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if sdec.Approved || sdec.Governed {
-		t.Fatalf("unconfigured security = %+v, want ungoverned deny", sdec)
+	if !strings.HasPrefix(ref, noGateRefPrefix) {
+		t.Fatalf("ref = %q, want a no-gate reference", ref)
 	}
 }
 
@@ -75,9 +60,7 @@ func TestApprovalBridgeHandlerNotBoundFailsClosed(t *testing.T) {
 	}
 	// A CONFIGURED tenant but the engine handler is not yet bound (a boot race): opening
 	// an approval must FAIL (deny via error), never silently succeed.
-	if _, err := b.DeployGate().Request(context.Background(), deploy.ApprovalRequest{
-		Tenant: tenant, Action: "deploy.apply", SubjectKind: "deployment", SubjectRef: "svc/x", PlanHash: "p",
-	}); err == nil {
+	if _, _, _, err := b.Request(context.Background(), tenant, "deploy.apply", "deployment", "svc/x", "p", "", ""); err == nil {
 		t.Fatal("request with no bound handler must error (fail-closed)")
 	}
 }
@@ -108,6 +91,10 @@ func (h *harness) decide(t *testing.T, token, approvalID, decision string) (int,
 
 // buildBridge wires the bridge to the running engine, proposing as the editor service
 // token for tenant A.
+// bridgeAllows reports whether a neutral status lets an actuation proceed, as every
+// two-phase gate maps it: an approval or an active break-glass grant, nothing else.
+func bridgeAllows(status string) bool { return status == nbApproved || status == nbBreakGlass }
+
 func buildBridge(t *testing.T, h *harness, serviceToken string) *approvalBridge {
 	t.Helper()
 	b := newApprovalBridge(approvalBridgeConfig{
@@ -129,36 +116,32 @@ func TestApprovalBridgeDeployTwoPhaseGovernsAndBindsPlan(t *testing.T) {
 	_, bToken := h.createApprover(t, "approver-deploy@bridge.test")
 	_, cToken := h.createApprover(t, "approver-deploy2@bridge.test")
 	svc := h.mintBoundToken(t, auth.RoleEditor)
-	gate := buildBridge(t, h, svc).DeployGate()
+	bridge := buildBridge(t, h, svc)
 	ctx := context.Background()
 	tenant := model.TenantID(h.tenantA)
 	planHash := "p1a1b2c3d4e5f6a7b8c9d0"
 
 	// PHASE 1 — request opens a pending approval; it does NOT authorize.
-	dec, err := gate.Request(ctx, deploy.ApprovalRequest{
-		Tenant: tenant, Action: "deploy.apply", SubjectKind: "deployment",
-		SubjectRef: "svc/api", PlanHash: planHash, RequestedBy: "user:svc",
-	})
+	ref, status, _, err := bridge.Request(ctx, tenant, "deploy.apply", "deployment", "svc/api", planHash, "", "user:svc")
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	if dec.Status != deploy.StatusPending || dec.Allowed() || dec.ApprovalRef == "" {
-		t.Fatalf("phase 1 = %+v, want a pending, non-allowed, referenced decision", dec)
+	if status != nbPending || bridgeAllows(status) || ref == "" {
+		t.Fatalf("phase 1 = %q %q, want a pending, non-allowed, referenced decision", status, ref)
 	}
-	ref := dec.ApprovalRef
+	check := func(plan string) (string, string, error) {
+		return bridge.StatusScoped(ctx, tenant, ref, plan, "deploy.apply", "deployment", "svc/api")
+	}
 
 	// Status before a decision: still pending (deny).
-	if s0, err := gate.Status(ctx, tenant, ref, planHash); err != nil || s0.Allowed() {
-		t.Fatalf("status before approve = %+v err=%v, want a deny", s0, err)
+	if s0, _, err := check(planHash); err != nil || bridgeAllows(s0) {
+		t.Fatalf("status before approve = %q err=%v, want a deny", s0, err)
 	}
 
 	// IDEMPOTENCY — a repeated request for the same plan reuses the SAME approval.
-	dec2, err := gate.Request(ctx, deploy.ApprovalRequest{
-		Tenant: tenant, Action: "deploy.apply", SubjectKind: "deployment",
-		SubjectRef: "svc/api", PlanHash: planHash, RequestedBy: "user:svc",
-	})
-	if err != nil || dec2.ApprovalRef != ref {
-		t.Fatalf("idempotency: ref=%q err=%v, want reuse of %q", dec2.ApprovalRef, err, ref)
+	ref2, _, _, err := bridge.Request(ctx, tenant, "deploy.apply", "deployment", "svc/api", planHash, "", "user:svc")
+	if err != nil || ref2 != ref {
+		t.Fatalf("idempotency: ref=%q err=%v, want reuse of %q", ref2, err, ref)
 	}
 
 	// A human (B, not the proposer) approves through the REAL governed decision API.
@@ -166,8 +149,8 @@ func TestApprovalBridgeDeployTwoPhaseGovernsAndBindsPlan(t *testing.T) {
 		t.Fatalf("approve = %d: %s", code, body)
 	}
 	// One approval does NOT release a CRITICAL action (the dual floor)...
-	if s, err := gate.Status(ctx, tenant, ref, planHash); err != nil || s.Allowed() {
-		t.Fatalf("status after ONE approval = %+v err=%v, want still-deny (dual control)", s, err)
+	if s, _, err := check(planHash); err != nil || bridgeAllows(s) {
+		t.Fatalf("status after ONE approval = %q err=%v, want still-deny (dual control)", s, err)
 	}
 	// ...the second distinct human does.
 	if code, body := h.decide(t, cToken, ref, "approve"); code != http.StatusOK {
@@ -175,22 +158,23 @@ func TestApprovalBridgeDeployTwoPhaseGovernsAndBindsPlan(t *testing.T) {
 	}
 
 	// PHASE 2 — approved AND bound to the exact plan a human saw.
-	s1, err := gate.Status(ctx, tenant, ref, planHash)
+	s1, bound1, err := check(planHash)
 	if err != nil {
 		t.Fatalf("status after approve: %v", err)
 	}
-	if !s1.Allowed() || s1.PlanHash != planHash {
-		t.Fatalf("phase 2 = %+v, want approved bound to %q", s1, planHash)
+	if !bridgeAllows(s1) || bound1 != planHash {
+		t.Fatalf("phase 2 = %q bound to %q, want approved bound to %q", s1, bound1, planHash)
 	}
 
-	// ANTI-TOCTOU — querying with a DIFFERENT plan hash still returns the STORED bound
-	// hash, so the module's PlanHash-match denies a re-planned, un-approved change.
-	s2, err := gate.Status(ctx, tenant, ref, "a-different-plan")
+	// ANTI-TOCTOU — a DIFFERENT plan hash is not the subject the approval authorized, so
+	// the scope check denies a re-planned, un-approved change itself,
+	// before the module's own PlanHash-match.
+	s2, bound2, err := check("a-different-plan")
 	if err != nil {
 		t.Fatalf("status with mismatched plan: %v", err)
 	}
-	if s2.PlanHash != planHash {
-		t.Fatalf("anti-toctou: bound plan = %q, want the stored %q (never the queried one)", s2.PlanHash, planHash)
+	if bridgeAllows(s2) || bound2 == "a-different-plan" {
+		t.Fatalf("anti-toctou: a re-planned query = %q bound to %q, want a deny that never echoes the queried plan", s2, bound2)
 	}
 }
 
@@ -198,30 +182,26 @@ func TestApprovalBridgeRejectionDeniesActuation(t *testing.T) {
 	h := newHarness(t)
 	_, bToken := h.createApprover(t, "approver-rej@bridge.test")
 	svc := h.mintBoundToken(t, auth.RoleEditor)
-	gate := buildBridge(t, h, svc).OrchestrationGate()
+	bridge := buildBridge(t, h, svc)
 	ctx := context.Background()
 	tenant := model.TenantID(h.tenantA)
 	planHash := "sched-plan-xyz-987"
 
-	dec, err := gate.Request(ctx, orchestration.ApprovalRequest{
-		Tenant: tenant, Action: "orchestration.schedule.fire", SubjectKind: "schedule",
-		SubjectRef: "sch-1", PlanHash: planHash, RequestedBy: "user:svc",
-	})
-	if err != nil || dec.ApprovalRef == "" {
-		t.Fatalf("request: %+v err=%v", dec, err)
+	// The bridge's scoped request and status, which every two-phase gate wraps (the
+	// orchestration gate's own mapping is held in the licensed build).
+	ref, _, _, err := bridge.Request(ctx, tenant, "orchestration.schedule.fire", "schedule", "sch-1", planHash, "", "user:svc")
+	if err != nil || ref == "" {
+		t.Fatalf("request: %q err=%v", ref, err)
 	}
-	if code, body := h.decide(t, bToken, dec.ApprovalRef, "reject"); code != http.StatusOK {
+	if code, body := h.decide(t, bToken, ref, "reject"); code != http.StatusOK {
 		t.Fatalf("reject = %d: %s", code, body)
 	}
-	s, err := gate.Status(ctx, orchestration.ApprovalCheck{
-		Tenant: tenant, ApprovalRef: dec.ApprovalRef, PlanHash: planHash,
-		Action: "orchestration.schedule.fire", SubjectKind: "schedule", SubjectRef: "sch-1",
-	})
+	status, _, err := bridge.StatusScoped(ctx, tenant, ref, planHash, "orchestration.schedule.fire", "schedule", "sch-1")
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if s.Allowed() || s.Status != orchestration.StatusRejected {
-		t.Fatalf("rejected fire = %+v, want a rejected deny", s)
+	if status != nbRejected && status != nbCanceled {
+		t.Fatalf("rejected fire = %q, want a rejected deny", status)
 	}
 }
 
@@ -231,164 +211,25 @@ func TestApprovalBridgeRejectionDeniesActuation(t *testing.T) {
 func TestApprovalBridgeRejectsActionSubstitution(t *testing.T) {
 	h := newHarness(t)
 	svc := h.mintBoundToken(t, auth.RoleEditor)
-	gate := buildBridge(t, h, svc).OrchestrationGate()
+	bridge := buildBridge(t, h, svc)
 	ctx := context.Background()
 	tenant := model.TenantID(h.tenantA)
 	planHash := "sched-plan-substitution-1"
 
 	// A governance writer mints an approval for a LOW-RISK action, with the
 	// schedule subject bound to the TARGET fire's plan hash.
-	dec, err := gate.Request(ctx, orchestration.ApprovalRequest{
-		Tenant: tenant, Action: "orchestration.schedule.view", SubjectKind: "schedule",
-		SubjectRef: "sch-1", PlanHash: planHash, RequestedBy: "user:attacker",
-	})
-	if err != nil || dec.ApprovalRef == "" {
-		t.Fatalf("request: %+v err=%v", dec, err)
+	ref, _, _, err := bridge.Request(ctx, tenant, "orchestration.schedule.view", "schedule", "sch-1", planHash, "", "user:attacker")
+	if err != nil || ref == "" {
+		t.Fatalf("request: %q err=%v", ref, err)
 	}
 	// Submitting THAT approval to a schedule FIRE must be refused: the stored
 	// action (schedule.view) does not authorize schedule.fire.
-	s, err := gate.Status(ctx, orchestration.ApprovalCheck{
-		Tenant: tenant, ApprovalRef: dec.ApprovalRef, PlanHash: planHash,
-		Action: "orchestration.schedule.fire", SubjectKind: "schedule", SubjectRef: "sch-1",
-	})
+	status, _, err := bridge.StatusScoped(ctx, tenant, ref, planHash, "orchestration.schedule.fire", "schedule", "sch-1")
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if s.Allowed() || s.Status != orchestration.StatusExpired {
-		t.Fatalf("action-substituted approval = %+v, want a scope-mismatch deny (expired)", s)
-	}
-}
-
-func TestApprovalBridgeVoiceGateProceedsOnlyWhenApproved(t *testing.T) {
-	h := newHarness(t)
-	_, bToken := h.createApprover(t, "approver-voice@bridge.test")
-	svc := h.mintBoundToken(t, auth.RoleEditor)
-	gate := buildBridge(t, h, svc).VoiceGate()
-	ctx := context.Background()
-	tenant := model.TenantID(h.tenantA)
-	planHash := "voice-plan-abc-123"
-
-	dec, err := gate.Request(ctx, voice.ApprovalRequest{
-		Tenant: tenant, Action: "voice.session.open", SubjectKind: "agent",
-		SubjectRef: "agent-9", PlanHash: planHash, RequestedBy: "user:svc",
-	})
-	if err != nil || dec.Status != voice.StatusPending {
-		t.Fatalf("request: %+v err=%v", dec, err)
-	}
-	if code, body := h.decide(t, bToken, dec.ApprovalRef, "approve"); code != http.StatusOK {
-		t.Fatalf("approve = %d: %s", code, body)
-	}
-	s, err := gate.Status(ctx, tenant, dec.ApprovalRef, planHash)
-	if err != nil || !s.Allowed() || s.PlanHash != planHash {
-		t.Fatalf("approved open = %+v err=%v, want approved bound to %q", s, err, planHash)
-	}
-}
-
-// --- E2E: the security posture gate (one-shot Authorize) --------------------------
-
-func TestApprovalBridgeSecurityPostureGoverned(t *testing.T) {
-	h := newHarness(t)
-	// security.enforcement.enable is in the default CRITICAL set: two
-	// distinct approvers are floored by the engine.
-	_, bToken := h.createApprover(t, "approver-sec@bridge.test")
-	_, cToken := h.createApprover(t, "approver-sec2@bridge.test")
-	svc := h.mintBoundToken(t, auth.RoleEditor)
-	gate := buildBridge(t, h, svc).SecurityGate()
-	ctx := context.Background()
-	tenant := model.TenantID(h.tenantA)
-	req := security.ApprovalRequest{
-		Action: "security.enforcement.enable", SubjectKind: "guardrail_class",
-		SubjectRef: "pii", Reason: "block PII egress", Actor: "user:svc",
-	}
-
-	// First Authorize opens a pending approval → governed, but NOT yet approved.
-	d0, err := gate.Authorize(ctx, tenant, req)
-	if err != nil {
-		t.Fatalf("authorize (open): %v", err)
-	}
-	if d0.Approved || !d0.Governed {
-		t.Fatalf("first authorize = %+v, want governed-but-not-approved", d0)
-	}
-
-	// Locate the opened approval and approve it as a human (B).
-	list := h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals?action=security.enforcement.enable")
-	its := items(list)
-	if len(its) != 1 {
-		t.Fatalf("opened %d approvals, want exactly 1 (idempotent)", len(its))
-	}
-	id, _ := its[0]["id"].(string)
-	if code, body := h.decide(t, bToken, id, "approve"); code != http.StatusOK {
-		t.Fatalf("approve = %d: %s", code, body)
-	}
-	// One approval does not release a CRITICAL posture change (dual floor).
-	if d, err := gate.Authorize(ctx, tenant, req); err != nil || d.Approved {
-		t.Fatalf("after ONE approval = %+v err=%v, want still-not-approved (dual control)", d, err)
-	}
-	if code, body := h.decide(t, cToken, id, "approve"); code != http.StatusOK {
-		t.Fatalf("second approve = %d: %s", code, body)
-	}
-
-	// Re-Authorize: now approved + governed (the posture change may proceed).
-	d1, err := gate.Authorize(ctx, tenant, req)
-	if err != nil {
-		t.Fatalf("authorize (recheck): %v", err)
-	}
-	if !d1.Approved || !d1.Governed {
-		t.Fatalf("recheck authorize = %+v, want approved+governed", d1)
-	}
-}
-
-// TestApprovalBridgeSecurityGrantIsTimeBoxed proves a human-approved enforcement grant
-// is NOT permanent: it is reusable within the time-box of its decision, but a re-enable
-// after the window opens a FRESH request and needs fresh approval — so a stale approval
-// can never re-authorize a production-affecting posture change (the time-box doctrine).
-func TestApprovalBridgeSecurityGrantIsTimeBoxed(t *testing.T) {
-	h := newHarness(t)
-	// Two approvers: the action is CRITICAL under the default set.
-	_, bToken := h.createApprover(t, "approver-tbox@bridge.test")
-	_, cToken := h.createApprover(t, "approver-tbox2@bridge.test")
-	svc := h.mintBoundToken(t, auth.RoleEditor)
-	bridge := buildBridge(t, h, svc)
-	now := time.Now()
-	bridge.Clock = func() time.Time { return now } // controllable; grant window = 24h default
-	gate := bridge.SecurityGate()
-	ctx := context.Background()
-	tenant := model.TenantID(h.tenantA)
-	req := security.ApprovalRequest{
-		Action: "security.enforcement.enable", SubjectKind: "guardrail_class",
-		SubjectRef: "secrets", Reason: "block secrets", Actor: "user:svc",
-	}
-
-	// Open + approve the first grant.
-	if d, err := gate.Authorize(ctx, tenant, req); err != nil || d.Approved {
-		t.Fatalf("first authorize = %+v err=%v, want pending", d, err)
-	}
-	list := items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals?action=security.enforcement.enable"))
-	if len(list) != 1 {
-		t.Fatalf("opened %d approvals, want 1", len(list))
-	}
-	id1, _ := list[0]["id"].(string)
-	if code, body := h.decide(t, bToken, id1, "approve"); code != http.StatusOK {
-		t.Fatalf("approve = %d: %s", code, body)
-	}
-	if code, body := h.decide(t, cToken, id1, "approve"); code != http.StatusOK {
-		t.Fatalf("second approve = %d: %s", code, body)
-	}
-
-	// Within the grant window: reused → approved (no new approval).
-	if d, err := gate.Authorize(ctx, tenant, req); err != nil || !d.Approved {
-		t.Fatalf("in-window authorize = %+v err=%v, want approved", d, err)
-	}
-
-	// Advance the clock PAST the grant window: the stale grant is NOT reused — a fresh
-	// request is opened and the gate denies (pending) until a human approves anew.
-	now = now.Add(25 * time.Hour)
-	if d, err := gate.Authorize(ctx, tenant, req); err != nil || d.Approved {
-		t.Fatalf("post-window authorize = %+v err=%v, want a fresh deny (pending)", d, err)
-	}
-	list2 := items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals?action=security.enforcement.enable"))
-	if len(list2) != 2 {
-		t.Fatalf("after the grant window a 2nd (fresh) approval must be opened; got %d", len(list2))
+	if status != nbExpired {
+		t.Fatalf("action-substituted approval = %q, want a scope-mismatch deny (expired)", status)
 	}
 }
 
@@ -398,15 +239,11 @@ func TestApprovalBridgeSecurityGrantIsTimeBoxed(t *testing.T) {
 func TestApprovalBridgeProposerCannotDecide(t *testing.T) {
 	h := newHarness(t)
 	svc := h.mintBoundToken(t, auth.RoleEditor)
-	gate := buildBridge(t, h, svc).DeployGate()
-	dec, err := gate.Request(context.Background(), deploy.ApprovalRequest{
-		Tenant: model.TenantID(h.tenantA), Action: "deploy.apply", SubjectKind: "deployment",
-		SubjectRef: "svc/x", PlanHash: "h1", RequestedBy: "user:svc",
-	})
-	if err != nil || dec.ApprovalRef == "" {
-		t.Fatalf("request: %+v err=%v", dec, err)
+	ref, _, _, err := buildBridge(t, h, svc).Request(context.Background(), model.TenantID(h.tenantA), "deploy.apply", "deployment", "svc/x", "h1", "", "user:svc")
+	if err != nil || ref == "" {
+		t.Fatalf("request: %q err=%v", ref, err)
 	}
-	if code, _ := h.req("POST", "/v1/m/governance/approvals/"+dec.ApprovalRef+"/decisions", svc, h.tenantA,
+	if code, _ := h.req("POST", "/v1/m/governance/approvals/"+ref+"/decisions", svc, h.tenantA,
 		map[string]any{"decision": "approve"}); code != http.StatusForbidden {
 		t.Fatalf("editor service token decide = %d, want 403 (cannot decide)", code)
 	}
@@ -422,7 +259,8 @@ func TestApprovalBridgeLoopbackInsideChiRequestContext(t *testing.T) {
 	h := newHarness(t)
 	_, _ = h.createApprover(t, "approver-loopback@bridge.test")
 	svc := h.mintBoundToken(t, auth.RoleEditor)
-	gate := buildBridge(t, h, svc).OrchestrationGate()
+	bridge := buildBridge(t, h, svc)
+	tenant := model.TenantID(h.tenantA)
 
 	// The context an in-flight chi handler passes down: a RouteContext whose
 	// RoutePath was already consumed by the outer route match.
@@ -430,21 +268,17 @@ func TestApprovalBridgeLoopbackInsideChiRequestContext(t *testing.T) {
 	rctx.RoutePath = ""
 	ctx := context.WithValue(context.Background(), chi.RouteCtxKey, rctx)
 
-	dec, err := gate.Request(ctx, orchestration.ApprovalRequest{
-		Tenant: model.TenantID(h.tenantA), Action: "orchestration.workflow.run", SubjectKind: "workflow",
-		SubjectRef: "wf-loopback", PlanHash: "plan-loopback", RequestedBy: "user:svc",
-	})
+	// The bridge's scoped request and status, which every two-phase gate wraps (the
+	// orchestration gate's own mapping is held in the licensed build).
+	ref, status, _, err := bridge.Request(ctx, tenant, "orchestration.workflow.run", "workflow", "wf-loopback", "plan-loopback", "", "user:svc")
 	if err != nil {
 		t.Fatalf("in-request loopback Request failed: %v", err)
 	}
-	if dec.ApprovalRef == "" || dec.Status != orchestration.StatusPending {
-		t.Fatalf("in-request loopback = %+v, want a pending referenced approval", dec)
+	if ref == "" || status != nbPending {
+		t.Fatalf("in-request loopback = %q %q, want a pending referenced approval", status, ref)
 	}
-	if s, err := gate.Status(ctx, orchestration.ApprovalCheck{
-		Tenant: model.TenantID(h.tenantA), ApprovalRef: dec.ApprovalRef, PlanHash: "plan-loopback",
-		Action: "orchestration.workflow.run", SubjectKind: "workflow", SubjectRef: "wf-loopback",
-	}); err != nil || s.Status != orchestration.StatusPending {
-		t.Fatalf("in-request loopback Status = %+v err=%v, want pending", s, err)
+	if s, _, err := bridge.StatusScoped(ctx, tenant, ref, "plan-loopback", "orchestration.workflow.run", "workflow", "wf-loopback"); err != nil || s != nbPending {
+		t.Fatalf("in-request loopback Status = %q err=%v, want pending", s, err)
 	}
 }
 

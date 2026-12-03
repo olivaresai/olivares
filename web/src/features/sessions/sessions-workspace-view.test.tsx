@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { clientAtEdition, HOLDS_EDITION_FOLDERS } from '@/test/edition-tree'
 import type { ComponentProps } from 'react'
 import { http } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -13,20 +14,37 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import { fakeRouter } from '@/test/fake-router'
 import { openWorkingFold } from '@/test/open-working-fold'
+import { usePreferencesStore } from '@/stores/preferences'
 import { stubViewportWidth } from '@/test/viewport'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { LiveDTO } from './types'
 
 const perms = new Set<string>()
+const signIn = vi.hoisted(() => ({
+  methods: [] as string[],
+  stepUp: undefined as 'none' | 'totp' | 'passkey' | undefined,
+}))
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
     activeTenant: 't1',
     can: (p: string) => perms.has(p),
     // The signed-in person launched `launchedRun`: the default only opens their own.
-    principal: { user_id: 'u-me' },
+    principal: {
+      user_id: 'u-me',
+      amr: signIn.methods,
+      admin_step_up: signIn.stepUp,
+    },
   }),
 }))
 
@@ -128,8 +146,8 @@ vi.mock('./api', async (importOriginal) => ({
   sessionsApi: { live: vi.fn(), liveOne: vi.fn(), timeline: vi.fn() },
 }))
 
-vi.mock('@/features/agentops/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
     listRuns: vi.fn(),
     getRun: vi.fn(),
@@ -139,13 +157,18 @@ vi.mock('@/features/agentops/api', async (importOriginal) => ({
   },
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { sessionsApi } from './api'
 import { NewSessionHost } from '@/features/first-hour/new-session-host'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
 import { SessionsWorkspaceView } from './sessions-workspace-view'
 
-vi.mock('@/lib/notify', () => ({ notify: vi.fn(), resolveNotice: vi.fn() }))
+vi.mock('@/lib/notify', () => ({
+  notify: vi.fn(),
+  resolveNotice: vi.fn(),
+  noticeSeen: () => false,
+  rememberNotice: vi.fn(),
+}))
 import { notify, resolveNotice } from '@/lib/notify'
 
 // What the page has told: its notices are toasts now, not strips above the work.
@@ -185,6 +208,10 @@ const launchedLive: LiveDTO = {
 }
 
 const launchedRun: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run-1',
   name: 'nightly-indexer',
   transport: 'stream-json',
@@ -234,15 +261,14 @@ function openTable() {
 }
 
 function renderView(
-  entrance: 'observe' | 'operate' = 'observe',
   { table = true }: { table?: boolean } = {},
-) {
-  const qc = new QueryClient({
+  qc = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  })
+  }),
+) {
   const result = render(
     <QueryClientProvider client={qc}>
-      <SessionsWorkspaceView entrance={entrance} />
+      <SessionsWorkspaceView />
     </QueryClientProvider>,
   )
   if (
@@ -258,8 +284,23 @@ const rowFor = async (label: string) => {
   return cell.closest('tr') as HTMLElement
 }
 
+// Warm the lazy chunks once before the first case so Vitest's cold transform does not
+// consume a 1 s findByText timeout on a loaded CI runner.
+beforeAll(async () => {
+  await Promise.all([
+    import('./work-surface'),
+    import('@/components/data/data-table'),
+  ])
+})
+
+// Finished sessions are hidden by default (V12, Show finished): these cases read rows of
+// every state, so they start with them shown.
+beforeEach(() => usePreferencesStore.setState({ finishedShown: true }))
+
 beforeEach(() => {
   vi.clearAllMocks()
+  signIn.methods = []
+  signIn.stepUp = undefined
   streamStatus.value = 'open'
   fakeRouter.reset('/sessions')
   perms.clear()
@@ -280,6 +321,52 @@ beforeEach(() => {
 })
 
 describe('SessionsWorkspaceView — one destination, both origins', () => {
+  it('offers a passkey after password sign-in only when step-up policy is enabled, and suppresses it under StepUpNone', async () => {
+    signIn.methods = ['pwd']
+    perms.add('sessions:run:write')
+    useNewSessionDialog.setState({ composing: false })
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {})
+    const credentials = Object.getOwnPropertyDescriptor(
+      navigator,
+      'credentials',
+    )
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { get: vi.fn(), create: vi.fn() },
+    })
+    const originalGet = http.get.bind(http)
+    const get = vi.spyOn(http, 'get').mockImplementation((path, ...args) => {
+      if (path === '/v1/server-info')
+        return Promise.resolve({ setup_required: false, passkey_sign_in: true })
+      if (path === '/v1/auth/webauthn/credentials')
+        return Promise.resolve({ items: [] })
+      return originalGet(path, ...args)
+    })
+    try {
+      // Under StepUpNone (or default absent policy), the Day-1 passkey banner stays hidden.
+      signIn.stepUp = 'none'
+      const first = renderView({ table: false })
+      expect(await screen.findByText('nightly-indexer')).toBeVisible()
+      expect(useNewSessionDialog.getState().composing).toBe(false)
+      expect(screen.queryByRole('button', { name: 'Add a passkey' })).toBeNull()
+      first.unmount()
+
+      // When step-up policy is enabled, the passkey offer is displayed.
+      signIn.stepUp = 'passkey'
+      renderView({ table: false })
+      expect(await screen.findByText('nightly-indexer')).toBeVisible()
+      expect(
+        await screen.findByRole('button', { name: 'Add a passkey' }),
+      ).toBeVisible()
+    } finally {
+      get.mockRestore()
+      vi.unstubAllGlobals()
+      if (credentials)
+        Object.defineProperty(navigator, 'credentials', credentials)
+      else Reflect.deleteProperty(navigator, 'credentials')
+    }
+  })
+
   it('lists discovered and launched sessions in ONE table, each labelled', async () => {
     renderView()
     const found = await rowFor('Untitled session')
@@ -333,6 +420,7 @@ describe('SessionsWorkspaceView — one destination, both origins', () => {
   //    jsdom lays nothing out: this holds the declaration at both widths and no more.
   it('the three columns declare their own width from the desktop breakpoint up', async () => {
     stubViewportWidth(1440)
+    perms.add('sessions:account:read')
     renderView()
     await rowFor('nightly-indexer')
     const head = (name: RegExp) =>
@@ -359,6 +447,7 @@ describe('SessionsWorkspaceView — one destination, both origins', () => {
 
   it('at phone width no column claims a width, so the ten share the region', async () => {
     stubViewportWidth(390)
+    perms.add('sessions:account:read')
     renderView()
     await rowFor('nightly-indexer')
     for (const name of [/^session$/i, /^state$/i, /^last seen$/i, /^cost$/i]) {
@@ -371,12 +460,21 @@ describe('SessionsWorkspaceView — one destination, both origins', () => {
   it('shows the control level per row, from the plane and not from the caller', async () => {
     renderView()
     const ours = await rowFor('nightly-indexer')
-    expect(within(ours).getByText('Full control')).toBeInTheDocument()
+    expect(within(ours).getByText('All actions')).toBeInTheDocument()
     const found = await rowFor('Untitled session')
     expect(within(found).getByText('Observe only')).toBeInTheDocument()
   })
 
   it('carries the launched session its observed telemetry (the halves are joined)', async () => {
+    perms.add('sessions:account:read')
+    renderView()
+    const ours = await rowFor('nightly-indexer')
+    expect(within(ours).getByText(/1,200/)).toBeInTheDocument()
+    expect(within(ours).getByText('$0.042')).toBeInTheDocument()
+  })
+
+  it('shows a member each session its own tokens and cost on its row', async () => {
+    // Usage does not open for a member; the session reported $0.042 and it is theirs (U1).
     renderView()
     const ours = await rowFor('nightly-indexer')
     expect(within(ours).getByText(/1,200/)).toBeInTheDocument()
@@ -536,9 +634,11 @@ describe('SessionsWorkspaceView — the third answer', () => {
       has_more: true,
     })
     const user = userEvent.setup()
-    renderView('observe', { table: false })
+    renderView({ table: false })
     const footer = await screen.findByTestId('rail-footer')
-    expect(footer).toHaveTextContent(/^\d+ most recent/)
+    expect(within(footer).getByTestId('rail-footer-line')).toHaveTextContent(
+      /^\d+ most recent/,
+    )
     expect(
       screen.queryByText(/Only the most recent sessions are loaded/i),
     ).not.toBeInTheDocument()
@@ -573,7 +673,7 @@ describe('SessionsWorkspaceView — the third answer', () => {
       items: [launchedRun],
       has_more: true,
     })
-    renderView('observe', { table: false })
+    renderView({ table: false })
     const footer = await screen.findByTestId('rail-footer')
     const line = within(footer).getByTestId('rail-footer-line')
     const classes = (el: Element) => el.className.split(/\s+/)
@@ -592,7 +692,7 @@ describe('SessionsWorkspaceView — the third answer', () => {
       has_more: true,
     })
     const user = userEvent.setup()
-    renderView('observe', { table: false })
+    renderView({ table: false })
     const footer = await screen.findByTestId('rail-footer')
     openWorkingFold()
     const before = screen.getAllByRole('option').length
@@ -611,7 +711,7 @@ describe('SessionsWorkspaceView — the third answer', () => {
 
   it('says in the list foot, not over the page, what the role cannot see', async () => {
     perms.delete('sessions:live:read')
-    renderView('observe', { table: false })
+    renderView({ table: false })
     const footer = await screen.findByTestId('rail-footer')
     expect(footer).toHaveTextContent(
       /started outside Olivares are not shown: your role cannot see them/,
@@ -641,30 +741,19 @@ describe('SessionsWorkspaceView — the model column', () => {
   })
 })
 
-describe('SessionsWorkspaceView — two doors, one room', () => {
-  it('reads Sessions on the /agentops door too, and opens its table on launched sessions', async () => {
-    renderView('operate')
-    expect(
-      await screen.findByRole('heading', { name: 'Table' }),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Claude Code' })).toBeNull()
-    // The door is only the filter the table opens on: what Olivares launched, while
-    // the source filter keeps every other session one choice away.
-    expect(
-      await screen.findByRole('combobox', { name: 'All sources' }),
-    ).toHaveTextContent('Launched')
-    expect(await screen.findByText('nightly-indexer')).toBeInTheDocument()
-    expect(screen.queryByText('Untitled session')).toBeNull()
-  })
-
+describe('SessionsWorkspaceView — the one destination', () => {
   it('says the filters hide the sessions, never "no sessions yet", and offers the way back', async () => {
-    // Nothing launched: the operate door opens on a filter that matches nothing.
+    // Nothing launched: the Launched source filter, chosen on the table, matches nothing.
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
       items: [],
       has_more: false,
     } as never)
     const user = userEvent.setup()
-    renderView('operate')
+    renderView()
+    await user.click(
+      await screen.findByRole('combobox', { name: 'All sources' }),
+    )
+    await user.click(await screen.findByRole('option', { name: 'Launched' }))
     expect(
       await screen.findByText('No sessions match these filters'),
     ).toBeInTheDocument()
@@ -674,8 +763,8 @@ describe('SessionsWorkspaceView — two doors, one room', () => {
     expect(await screen.findAllByText('Untitled session')).toHaveLength(2)
   })
 
-  it('keeps the observe framing on the /sessions door', async () => {
-    renderView('observe', { table: false })
+  it('titles the page Sessions and still lists what Olivares launched', async () => {
+    renderView({ table: false })
     expect(
       await screen.findByRole('heading', { name: 'Sessions' }),
     ).toBeInTheDocument()
@@ -683,17 +772,20 @@ describe('SessionsWorkspaceView — two doors, one room', () => {
     expect(await screen.findByText('nightly-indexer')).toBeInTheDocument()
   })
 
-  it('offers the provider-profile view only to a principal who can read profiles', async () => {
+  it('offers the provider-profile view only to a principal who can manage profiles, never to read-only members', async () => {
     perms.add('sessions:profile:read')
-    const first = renderView('observe', { table: false })
+    perms.add('sessions:profile:write')
+    const first = renderView({ table: false })
     await screen.findByTestId('sessions-list-menu')
     openListMenu()
     expect(
       await screen.findByRole('menuitem', { name: 'Provider profiles' }),
     ).toBeInTheDocument()
     first.unmount()
-    perms.delete('sessions:profile:read')
-    renderView('observe', { table: false })
+    // A Business member holds sessions:profile:read (to launch with assigned profiles)
+    // but not sessions:profile:write: Provider profiles chrome must stay hidden.
+    perms.delete('sessions:profile:write')
+    renderView({ table: false })
     await screen.findByTestId('sessions-list-menu')
     openListMenu()
     await screen.findByRole('menuitem', { name: 'Show as table' })
@@ -703,7 +795,7 @@ describe('SessionsWorkspaceView — two doors, one room', () => {
   })
 
   it('offers the workspace view only to a principal who can read runs', async () => {
-    const first = renderView('observe', { table: false })
+    const first = renderView({ table: false })
     await screen.findByTestId('sessions-list-menu')
     openListMenu()
     expect(
@@ -711,7 +803,7 @@ describe('SessionsWorkspaceView — two doors, one room', () => {
     ).toBeInTheDocument()
     first.unmount()
     perms.delete('sessions:run:read')
-    renderView('observe', { table: false })
+    renderView({ table: false })
     await screen.findByTestId('sessions-list-menu')
     openListMenu()
     await screen.findByRole('menuitem', { name: 'Show as table' })
@@ -773,6 +865,7 @@ describe('SessionsWorkspaceView — two homes, one provider session id', () => {
   }
 
   it('keeps two rows sharing a provider session id, each joined to ITS run', async () => {
+    perms.add('sessions:account:read')
     vi.mocked(sessionsApi.live).mockResolvedValue({
       items: [managedA, managedB],
       has_more: false,
@@ -892,7 +985,7 @@ describe('SessionsWorkspaceView — chrome above the work', () => {
     })
     render(
       <QueryClientProvider client={qc}>
-        <SessionsWorkspaceView entrance="observe" />
+        <SessionsWorkspaceView />
       </QueryClientProvider>,
     )
     const heading = await screen.findByRole('heading', { name: 'Sessions' })
@@ -947,7 +1040,7 @@ describe('SessionsWorkspaceView — the surface opens on work, not on nothing', 
       has_more: false,
     })
     fakeRouter.reset('/sessions')
-    renderView('observe', { table: false })
+    renderView({ table: false })
     expect(await screen.findByTestId('card')).toHaveTextContent('sess-next')
   })
 
@@ -955,7 +1048,7 @@ describe('SessionsWorkspaceView — the surface opens on work, not on nothing', 
     // A default is not a selection. A surface that rewrote the address under its reader
     // would hand a recipient a different link than its author copied.
     fakeRouter.reset('/sessions')
-    renderView('observe', { table: false })
+    renderView({ table: false })
     await screen.findByTestId('card')
     expect(fakeRouter.url()).toBe('/sessions')
   })
@@ -1033,7 +1126,12 @@ describe('SessionsWorkspaceView — the address bar holds the session', () => {
     fakeRouter.reset('/sessions?session=nonsense&pane=diff')
     renderView()
     await waitFor(() => expect(toldLinkIssues().join('\n')).toMatch(/session/))
-    expect(screen.queryByTestId('card')).not.toBeInTheDocument()
+    // What it shows is no session the link named: an address that names none opens on the
+    // top row of the rail's own order, as the work-first surface does (shownTarget).
+    expect(await screen.findByTestId('card')).toHaveTextContent(
+      'card:sess-ours|',
+    )
+    expect(screen.getByTestId('card')).not.toHaveTextContent('nonsense')
     await waitFor(() => expect(fakeRouter.url()).toBe('/sessions?tab=table'))
   })
 
@@ -1057,7 +1155,7 @@ describe('SessionsWorkspaceView — the address bar holds the session', () => {
           })
         }
       >
-        <SessionsWorkspaceView entrance="observe" />
+        <SessionsWorkspaceView />
       </QueryClientProvider>,
     )
     // The RETIRED session is not what is open — the surface falls back to the top row
@@ -1088,10 +1186,31 @@ describe('SessionsWorkspaceView — one chrome row above the work', () => {
     })
     return render(
       <QueryClientProvider client={qc}>
-        <SessionsWorkspaceView entrance="observe" />
+        <SessionsWorkspaceView />
       </QueryClientProvider>,
     )
   }
+
+  it('opens a row from the explicit list pane at desktop width', async () => {
+    stubViewportWidth(1440)
+    // This path still uses a rem breakpoint; the shared viewport stub accepts px.
+    const matchMedia = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      matchMedia(query.replace('80rem', '1280px')),
+    )
+    expect(window.matchMedia('(min-width: 80rem)').matches).toBe(true)
+    fakeRouter.reset('/sessions?pane=rail')
+    renderSurface()
+    await openWorkingFold()
+    const rows = await screen.findAllByTestId('rail-row')
+    fireEvent.click(rows[0])
+    await waitFor(() =>
+      expect(new URLSearchParams(fakeRouter.searchStr()).get('pane')).toBe(
+        'narrative',
+      ),
+    )
+    expect(screen.queryByTestId('work-rail')).toBeNull()
+  })
 
   // The list header is ONE 48 px row: the name, the count, `+` and `⋯`. The first row of
   // the list starts under it, and nothing else spends a line above the work.
@@ -1151,7 +1270,7 @@ describe('SessionsWorkspaceView — one chrome row above the work', () => {
     expect(naked.map((el) => (el.textContent ?? '').slice(0, 40))).toEqual([])
   })
 
-  it('New session puts the start composer in front of the listed sessions until one is opened', async () => {
+  it('New session puts the start composer in the work region until a session is opened', async () => {
     stubViewportWidth(390)
     perms.add('sessions:run:write')
     useNewSessionDialog.setState({ composing: false })
@@ -1165,13 +1284,9 @@ describe('SessionsWorkspaceView — one chrome row above the work', () => {
     expect(
       await screen.findByRole('textbox', { name: 'First message (optional)' }),
     ).toBeVisible()
-    // On a phone the list stays under the composer: nothing hides a row below 761 px.
-    const rows = await screen.findAllByTestId('rail-row')
-    expect(rows[0].closest('.hidden')).toBeNull()
-    // Opening a row ends the start.
-    await user.click(rows[0])
-    await waitFor(() => expect(start()).toBeNull())
-    // Any session address ends it too (a Table row, a link), so Back shows the list.
+    // The start is the work screen: the list's rows are not drawn beside it.
+    expect(screen.queryAllByTestId('rail-row')).toHaveLength(0)
+    // Any session address ends it (a row, a Table row, a link), so Back shows the list.
     await user.click(screen.getByTestId('sessions-new'))
     await screen.findByRole('textbox', { name: 'First message (optional)' })
     act(() => fakeRouter.go('/sessions?session=sess%3Asess-found'))
@@ -1238,7 +1353,7 @@ describe('SessionsWorkspaceView — one chrome row above the work', () => {
 describe('SessionsWorkspaceView — an empty estate', () => {
   afterEach(() => stubViewportWidth(1440))
 
-  function renderEmpty(entrance: 'observe' | 'operate' = 'observe') {
+  function renderEmpty() {
     vi.mocked(sessionsApi.live).mockResolvedValue({
       items: [],
       has_more: false,
@@ -1260,7 +1375,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     })
     return render(
       <QueryClientProvider client={qc}>
-        <SessionsWorkspaceView entrance={entrance} />
+        <SessionsWorkspaceView />
         <NewSessionHost />
       </QueryClientProvider>,
     )
@@ -1269,14 +1384,61 @@ describe('SessionsWorkspaceView — an empty estate', () => {
   const composer = () =>
     screen.findByRole('textbox', { name: 'First message (optional)' })
 
-  it('an empty list is the work screen: the composer in the work region, New session in the list header', async () => {
+  // V14: an empty list is a state, as the concept draws it: a heading, one sentence
+  // and one New session pill. The composer comes when the person asks for it.
+  const emptyState = async () => {
+    const title = await screen.findByText('No sessions yet')
+    return title.closest('[data-slot="empty-state"]') as HTMLElement
+  }
+
+  it('an empty list is a state: its heading, one sentence and one New session pill', async () => {
     renderEmpty()
-    await composer()
-    expect(screen.getAllByText('No sessions yet')).toHaveLength(1)
+    const state = await emptyState()
+    // Its name is the heading of the region it fills, one level under the page's
+    // "Sessions", as the start composer that takes its place names itself: the first-use
+    // journey finds it by that role.
+    expect(
+      within(state).getByRole('heading', {
+        level: 2,
+        name: 'No sessions yet',
+      }),
+    ).toBeInTheDocument()
+    // As the capture X-state-empty-sessions draws it: the Olivares AI mark above the
+    // heading, never a generic glyph, and the capture's own sentence.
+    // The tile's mark is the first drawing of the state; the pill's plus comes after it.
+    expect(state.querySelector('svg')).toHaveAttribute(
+      'data-slot',
+      'brand-mark',
+    )
+    expect(state.querySelector('svg.lucide-activity')).toBeNull()
+    expect(
+      within(state).getByText(
+        'A session runs Claude Code, Codex or another tool in one of your folders. Start with a message.',
+      ),
+    ).toBeInTheDocument()
+    const pill = within(state).getByRole('button', { name: 'New session' })
+    expect(pill.className).toMatch(/rounded-full/)
+    // The one New session of the screen: the header does not repeat it.
+    expect(
+      screen.getAllByRole('button', { name: /New session/i }),
+    ).toHaveLength(1)
+    expect(screen.queryByTestId('sessions-new')).toBeNull()
     expect(screen.queryByText('Select a session')).toBeNull()
     expect(screen.queryByText('No session selected')).toBeNull()
-    // The list header stays as it is with sessions listed, and carries the one New session.
+    // The composer is not in front until it is asked for.
+    expect(
+      screen.queryByRole('textbox', { name: 'First message (optional)' }),
+    ).toBeNull()
     expect(screen.getByTestId('sessions-list-menu')).toBeInTheDocument()
+  })
+
+  it('the pill brings the start composer forward, and the list header carries New session then', async () => {
+    const user = userEvent.setup()
+    renderEmpty()
+    const state = await emptyState()
+    await user.click(within(state).getByRole('button', { name: 'New session' }))
+    expect(await composer()).toBeVisible()
+    expect(screen.queryByText('No sessions yet')).toBeNull()
     expect(screen.getByTestId('sessions-new')).toBeInTheDocument()
     expect(
       screen.getAllByRole('button', { name: /New session/i }),
@@ -1285,7 +1447,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
 
   it('keeps exactly one New session on the Table tab', async () => {
     renderEmpty()
-    await composer()
+    await emptyState()
     openTable()
     const title = await screen.findByText('No sessions yet')
     const empty = title.closest('[data-slot="empty-state"]') as HTMLElement
@@ -1297,15 +1459,16 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     ).toBeInTheDocument()
   })
 
-  it.each(['Sessions', 'Table', 'Provider profiles'])(
+  it.each(['Table', 'Provider profiles'])(
     'New session on %s brings the start composer forward and asks for its focus',
     async (tab) => {
       const user = userEvent.setup()
       perms.add('sessions:profile:read')
+      perms.add('sessions:profile:write')
       renderEmpty()
-      await composer()
+      await emptyState()
       if (tab === 'Table') openTable()
-      if (tab === 'Provider profiles') openView('Provider profiles')
+      else openView('Provider profiles')
       const asked = useNewSessionDialog.getState().composeRequest
       await user.click(screen.getByRole('button', { name: 'New session' }))
       expect(useNewSessionDialog.getState()).toMatchObject({
@@ -1314,51 +1477,68 @@ describe('SessionsWorkspaceView — an empty estate', () => {
         composeRequest: asked + 1,
       })
       expect(await composer()).toBeVisible()
+      // V14: once the composer is in front, the list header carries the one
+      // New session (the empty state's pill is gone with the state).
       expect(
         screen.getAllByRole('button', { name: 'New session' }),
       ).toHaveLength(1)
     },
   )
 
+  const coldSelection = (width: number, pane: string) => {
+    stubViewportWidth(width)
+    fakeRouter.reset(`/sessions?session=sess%3Asess-found&pane=${pane}`)
+    vi.mocked(sessionsApi.liveOne).mockResolvedValue(observed)
+    vi.mocked(sessionsApi.timeline).mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+    renderEmpty()
+  }
+
+  it('keeps one header New session for a cold selection with empty lists on the list', async () => {
+    coldSelection(1024, 'rail')
+    await screen.findByText('No sessions yet')
+    await waitFor(() =>
+      expect(sessionsApi.liveOne).toHaveBeenCalledWith('sess-found'),
+    )
+    const action = screen.getByRole('button', { name: 'New session' })
+    expect(action).toBeEnabled()
+    expect(action.closest('[data-slot="list-header"]')).not.toBeNull()
+    // One, and in the list header: the rail's own empty state carries none.
+    expect(screen.getAllByRole('button', { name: 'New session' })).toHaveLength(
+      1,
+    )
+    expect(
+      within(screen.getByTestId('work-surface')).getAllByRole('button', {
+        name: 'New session',
+      }),
+    ).toHaveLength(1)
+    expect(
+      within(
+        document.querySelector('[data-slot="empty-state"]') as HTMLElement,
+      ).queryByRole('button', { name: 'New session' }),
+    ).not.toBeInTheDocument()
+  })
+
   it.each([
     [1024, 'narrative'],
-    [1024, 'rail'],
     [1600, 'narrative'],
     // Below 1120 px Details is a modal sheet over the page; from 1120 px it sits beside.
     [1600, 'context'],
   ] as const)(
-    'keeps one header New session for a cold selection with empty lists at %s px, pane %s',
+    'keeps the header New session with the thread in front at %s px, pane %s',
     async (width, pane) => {
-      stubViewportWidth(width)
-      fakeRouter.reset(`/sessions?session=sess%3Asess-found&pane=${pane}`)
-      vi.mocked(sessionsApi.liveOne).mockResolvedValue(observed)
-      vi.mocked(sessionsApi.timeline).mockResolvedValue({
-        items: [],
-        has_more: false,
-      })
-      renderEmpty()
-
-      await screen.findByText('No sessions yet')
+      coldSelection(width, pane)
       await waitFor(() =>
         expect(sessionsApi.liveOne).toHaveBeenCalledWith('sess-found'),
       )
-      const action = screen.getByRole('button', { name: 'New session' })
+      const action = await screen.findByRole('button', { name: 'New session' })
       expect(action).toBeEnabled()
       expect(action.closest('[data-slot="list-header"]')).not.toBeNull()
-      // One, and in the list header: the rail's own empty state carries none.
       expect(
         screen.getAllByRole('button', { name: 'New session' }),
       ).toHaveLength(1)
-      expect(
-        within(
-          document.getElementById('work-pane-rail') as HTMLElement,
-        ).getAllByRole('button', { name: 'New session' }),
-      ).toHaveLength(1)
-      expect(
-        within(
-          document.querySelector('[data-slot="empty-state"]') as HTMLElement,
-        ).queryByRole('button', { name: 'New session' }),
-      ).not.toBeInTheDocument()
     },
   )
 
@@ -1387,7 +1567,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     vi.mocked(agentOpsApi.listRuns).mockRejectedValue(
       new Error('runs unavailable'),
     )
-    renderView('observe', { table: false })
+    renderView({ table: false })
 
     // The toast is gone (never shown here: notify is a spy), so the list is all there is:
     // it must not read "No sessions yet" over an engine that failed to answer.
@@ -1409,7 +1589,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
       perms.add('sessions:run:write')
       vi.mocked(sessionsApi.live).mockReturnValue(new Promise(() => {}))
       vi.mocked(agentOpsApi.listRuns).mockReturnValue(new Promise(() => {}))
-      renderView('observe', { table: tab === 'Table' })
+      renderView({ table: tab === 'Table' })
 
       expect(screen.queryByText('No sessions yet')).not.toBeInTheDocument()
       expect(
@@ -1419,9 +1599,9 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     },
   )
 
-  it('titles the page Sessions, as navigation names it, whichever door opened it', async () => {
-    renderEmpty('operate')
-    await composer()
+  it('titles the page Sessions, as navigation names it', async () => {
+    renderEmpty()
+    await emptyState()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       /^Sessions$/,
     )
@@ -1435,7 +1615,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
     })
     render(
       <QueryClientProvider client={qc}>
-        <SessionsWorkspaceView entrance="observe" />
+        <SessionsWorkspaceView />
       </QueryClientProvider>,
     )
     await screen.findByTestId('work-rail')
@@ -1451,7 +1631,7 @@ describe('SessionsWorkspaceView — an empty estate', () => {
 describe('SessionsWorkspaceView — a half that failed can be asked again', () => {
   it('offers Retry on the live notice and asks the live half again, not the runs', async () => {
     vi.mocked(sessionsApi.live).mockRejectedValue(new Error('live unavailable'))
-    renderView('observe', { table: false })
+    renderView({ table: false })
     const notice = await waitFor(() => {
       const told = toldNotice('sessions.live-lookup-failed')
       expect(told).toBeDefined()
@@ -1487,7 +1667,7 @@ describe('SessionsWorkspaceView — a half that failed can be asked again', () =
     // A read that never answered goes back to pending for the length of a refetch: that is
     // not the condition ending, and must not take the notice (or its dismissal) with it.
     vi.mocked(agentOpsApi.listRuns).mockRejectedValue(new Error('runs down'))
-    renderView('observe', { table: false })
+    renderView({ table: false })
     const notice = await waitFor(() => {
       const told = toldNotice('sessions.run-lookup-failed')
       expect(told).toBeDefined()
@@ -1508,7 +1688,7 @@ describe('SessionsWorkspaceView — a half that failed can be asked again', () =
 
   it('offers Retry on the runs notice', async () => {
     vi.mocked(agentOpsApi.listRuns).mockRejectedValue(new Error('runs down'))
-    renderView('observe', { table: false })
+    renderView({ table: false })
     const notice = await waitFor(() => {
       const told = toldNotice('sessions.run-lookup-failed')
       expect(told).toBeDefined()
@@ -1527,7 +1707,7 @@ describe('SessionsWorkspaceView — a half that failed can be asked again', () =
 describe('SessionsWorkspaceView — where the keyboard goes between views', () => {
   it('enters another view on its back button and returns to the menu button', async () => {
     const user = userEvent.setup()
-    renderView('observe', { table: false })
+    renderView({ table: false })
     await screen.findByTestId('sessions-list-menu')
     openTable()
     const back = await screen.findByTestId('sessions-view-back')
@@ -1543,15 +1723,16 @@ describe('URL views are authoritative', () => {
     async (tab) => {
       perms.add('sessions:workspace:read')
       perms.add('sessions:profile:read')
+      perms.add('sessions:profile:write')
       fakeRouter.reset(`/sessions?tab=${tab}`)
-      const view = renderView('observe', { table: false })
+      const view = renderView({ table: false })
       const assertView = async () => {
         if (tab === 'table') await screen.findByRole('grid')
         else await screen.findByText(`${tab}-panel`)
       }
       await assertView()
       view.unmount()
-      renderView('observe', { table: false })
+      renderView({ table: false })
       await assertView()
       act(() => fakeRouter.go('/sessions'))
       await screen.findByTestId('sessions-list-menu')
@@ -1568,7 +1749,7 @@ describe('SessionsWorkspaceView — the work column never scrolls', () => {
     // 0.6: a row's absolutely placed "Show in inspector" overflowed the column, which was
     // overflow-hidden and so still scrollable; a send scrolled it and the composer rose.
     fakeRouter.reset('/sessions?session=sess%3Asess-found')
-    renderView('observe', { table: false })
+    renderView({ table: false })
     await screen.findByTestId('card')
     const section = document.getElementById('work-pane-narrative')
     expect(section?.className).toMatch(/\boverflow-clip\b/)
@@ -1580,6 +1761,8 @@ describe('SessionsWorkspaceView — the strip says what today cost', () => {
   it('sums the costs reported today and leaves out a session that has reported none', async () => {
     // The estate of a working day: one session reported $1.61, another is still working
     // and has reported no cost yet. The strip used to drop the cost whole for that one.
+    // The person may open Usage, where money is told.
+    perms.add('sessions:account:read')
     const now = new Date().toISOString()
     vi.mocked(sessionsApi.live).mockResolvedValue({
       items: [
@@ -1598,11 +1781,49 @@ describe('SessionsWorkspaceView — the strip says what today cost', () => {
       items: [],
       has_more: false,
     })
-    renderView('observe', { table: false })
+    renderView({ table: false }, clientAtEdition('engineer'))
     const [strip] = await screen.findAllByRole('navigation', {
       name: 'Sessions at a glance',
     })
-    expect(strip).toHaveTextContent('2 working · $1.61 today')
+    // Money is told where the Usage page opens (features/usage, EDITIONS U2): a tree
+    // without that page tells this person who works and no cost, as it tells a member.
+    if (HOLDS_EDITION_FOLDERS) {
+      expect(strip).toHaveTextContent('2 working · $1.61 today')
+    } else {
+      expect(strip).toHaveTextContent('2 working')
+      expect(strip).not.toHaveTextContent('$')
+    }
+  })
+
+  it('shows a member no money: who works, and no cost', async () => {
+    // A member sees no money, only the limits of their own accounts: this person cannot
+    // open Usage, and a session reported $1.61 today.
+    const now = new Date().toISOString()
+    vi.mocked(sessionsApi.live).mockResolvedValue({
+      items: [
+        { ...observed, cost_micro_usd: 1_610_000, last_event_at: now },
+        {
+          ...observed,
+          session_ref: 'sess-quiet',
+          live_ref: 'lr-quiet',
+          cost_micro_usd: 0,
+          last_event_at: now,
+        },
+      ],
+      has_more: false,
+    })
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+    renderView({ table: false }, clientAtEdition('engineer'))
+    const strips = await screen.findAllByRole('navigation', {
+      name: 'Sessions at a glance',
+    })
+    for (const strip of strips) {
+      expect(strip).toHaveTextContent('2 working')
+      expect(strip).not.toHaveTextContent('$')
+    }
   })
 })
 
@@ -1673,4 +1894,143 @@ it('imports a managed account conversation into its folder', async () => {
     folders.mockRestore()
     create.mockRestore()
   }
+})
+
+// V12: the list's foot says how many sessions there are and how many finished, and
+// Show finished takes the finished ones out of the list and brings them back.
+describe('SessionsWorkspaceView — the foot counts, and Show finished', () => {
+  const stopped: RunDTO = {
+    ...launchedRun,
+    run_ref: 'run-old',
+    name: 'old-report',
+    state: 'stopped',
+    claude_session_id: undefined,
+    // Another day: finished before today, so it is in Earlier.
+    created_at: '2026-08-09T10:01:00Z',
+    last_activity_at: '2026-08-09T10:06:00Z',
+  }
+  // The preference at its shipped value: V12's «Show finished» is a way to bring them back.
+  const asShipped = () =>
+    usePreferencesStore.setState({
+      finishedShown: usePreferencesStore.getInitialState().finishedShown,
+    })
+  beforeEach(() => {
+    asShipped()
+    vi.mocked(sessionsApi.live).mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [launchedRun, stopped],
+      has_more: false,
+    })
+  })
+  afterEach(asShipped)
+
+  it('says its counts at the foot even when nothing is cut off', async () => {
+    renderView({ table: false })
+    const footer = await screen.findByTestId('rail-footer')
+    expect(within(footer).getByTestId('rail-footer-counts')).toHaveTextContent(
+      '2 sessions · 1 finished',
+    )
+  })
+
+  it('hides the finished rows until Show finished is chosen, and hides them again', async () => {
+    const user = userEvent.setup()
+    renderView({ table: false })
+    const footer = await screen.findByTestId('rail-footer')
+    expect(await screen.findByText('nightly-indexer')).toBeInTheDocument()
+    // Finished is hidden as shipped: the foot's link is how they come back.
+    expect(screen.queryByText('old-report')).toBeNull()
+    const box = within(footer).getByRole('checkbox', { name: 'Show finished' })
+    expect(box).not.toBeChecked()
+    // What is hidden is still counted.
+    expect(within(footer).getByTestId('rail-footer-counts')).toHaveTextContent(
+      '2 sessions · 1 finished',
+    )
+    await user.click(box)
+    openWorkingFold()
+    expect(await screen.findByText('old-report')).toBeInTheDocument()
+    expect(usePreferencesStore.getState().finishedShown).toBe(true)
+    await user.click(box)
+    expect(screen.queryByText('old-report')).toBeNull()
+    expect(usePreferencesStore.getState().finishedShown).toBe(false)
+  })
+
+  it('says why the list shows nothing when every session has finished', async () => {
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [stopped],
+      has_more: false,
+    })
+    renderView({ table: false })
+    const footer = await screen.findByTestId('rail-footer')
+    expect(screen.queryByText('old-report')).toBeNull()
+    expect(within(footer).getByTestId('rail-footer-note')).toHaveTextContent(
+      'Every session has finished.',
+    )
+    await userEvent.click(
+      within(footer).getByRole('checkbox', { name: 'Show finished' }),
+    )
+    expect(await screen.findByText('old-report')).toBeInTheDocument()
+    expect(within(footer).queryByTestId('rail-footer-note')).toBeNull()
+  })
+
+  it('does not call an idle observed session finished: it stays listed, uncounted, and the foot does not say every session finished', async () => {
+    vi.mocked(sessionsApi.live).mockResolvedValue({
+      items: [{ ...observed, cc_state: 'idle' }],
+      has_more: false,
+    })
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+    renderView({ table: false })
+    const footer = await screen.findByTestId('rail-footer')
+    expect(await screen.findAllByTestId('rail-row')).toHaveLength(1)
+    expect(within(footer).getByTestId('rail-footer-counts')).toHaveTextContent(
+      '1 session · 0 finished',
+    )
+    expect(within(footer).queryByTestId('rail-footer-note')).toBeNull()
+  })
+})
+
+describe('SessionsWorkspaceView — the table is grouped', () => {
+  const run = (over: Partial<RunDTO>): RunDTO => ({
+    ...launchedRun,
+    claude_session_id: undefined,
+    ...over,
+  })
+  it('puts a header before each group of sessions, in the order a person reads them', async () => {
+    vi.mocked(sessionsApi.live).mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [
+        // The list reads newest first; the groups, not the time, decide the order.
+        run({ run_ref: 'r-done', name: 'done-run', state: 'stopped' }),
+        run({ run_ref: 'r-work', name: 'work-run', state: 'running' }),
+        run({
+          run_ref: 'r-wait',
+          name: 'wait-run',
+          state: 'waiting_approval',
+          approval_ref: 'ap-1',
+        }),
+      ],
+      has_more: false,
+    })
+    renderView()
+    await screen.findByText('work-run')
+    const heads = [...document.querySelectorAll('[data-slot="group-row"]')].map(
+      (h) => h.textContent,
+    )
+    expect(heads).toEqual(['Needs you', 'Working', 'Earlier'])
+    const body = document.querySelector('tbody')!
+    const order = [...body.querySelectorAll('tr')]
+      .filter((tr) => tr.getAttribute('aria-rowindex'))
+      .map((tr) => tr.textContent)
+    expect(order[0]).toContain('wait-run')
+    expect(order[1]).toContain('work-run')
+    expect(order[2]).toContain('done-run')
+  })
 })

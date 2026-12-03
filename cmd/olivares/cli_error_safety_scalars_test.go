@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -77,6 +77,7 @@ func TestSRCLIActualProviderAddCannotPrintNumericRequestKey(t *testing.T) {
 // The formatter joins individually harmless fields into a reversible credential.
 // Scanning only the serialized response cannot see this final diagnostic.
 func TestCLIErrorSafetyFinalFormatterCannotAssembleAnEscapedCredential(t *testing.T) {
+	skipWithheldCommand(t, "compliance")
 	const bearer = "fixture-hold  matter fixture-matter  scope fixture-scope"
 	const reflected = `\u0066ixture-hold  matter fixture-matter  scope fixture-scope`
 	t.Setenv("OLIVARES_TOKEN", bearer)
@@ -103,27 +104,33 @@ func TestCLIErrorSafetyFinalFormatterCannotAssembleAnEscapedCredential(t *testin
 	}
 }
 
+// refusalFormatterCase is one refusal formatter: the status it is handed and the exit code
+// it must keep.
+type refusalFormatterCase struct {
+	name   string
+	status int
+	code   int
+	format func(int, []byte) error
+}
+
+// refusalFormatterCases are the formatters TestCLIErrorSafetyFinalWriteRunsAfterEveryRefusalFormatter
+// checks. A test file the Community export withholds with its command adds that command's
+// formatter in its init (cmd_mcp_rewrap_test.go).
+var refusalFormatterCases = []refusalFormatterCase{
+	{"http", 403, exitcode.Auth, httpErr},
+	{"bootstrap", 403, exitcode.Auth, bootstrapHTTPError},
+	{"datalane", 403, exitcode.Auth, func(status int, body []byte) error { return datalaneHTTPError("knowledge", status, body) }},
+	{"observe", 501, exitcode.Err, observeHTTPError},
+	{"modelstack", 402, exitcode.Conflict, func(status int, body []byte) error {
+		return modelstackHTTPError(modelstackResult{Status: status, Raw: body})
+	}},
+	{"agentexec", 422, exitcode.Usage, agentExecHTTPError},
+	{"mirror", 403, exitcode.Err, func(status int, body []byte) error { return fmt.Errorf("gate returned %d: %s", status, body) }},
+	{"ha", 403, exitcode.Err, func(status int, body []byte) error { return fmt.Errorf("patch pod label: %d: %s", status, body) }},
+}
+
 func TestCLIErrorSafetyFinalWriteRunsAfterEveryRefusalFormatter(t *testing.T) {
-	formatters := []struct {
-		name   string
-		status int
-		code   int
-		format func(int, []byte) error
-	}{
-		{"http", 403, exitcode.Auth, httpErr},
-		{"bootstrap", 403, exitcode.Auth, bootstrapHTTPError},
-		{"datalane", 403, exitcode.Auth, func(status int, body []byte) error { return datalaneHTTPError("knowledge", status, body) }},
-		{"observe", 501, exitcode.Err, observeHTTPError},
-		{"work", 422, exitcode.Conflict, workHTTPError},
-		{"modelstack", 402, exitcode.Conflict, func(status int, body []byte) error {
-			return modelstackHTTPError(modelstackResult{Status: status, Raw: body})
-		}},
-		{"agentexec", 422, exitcode.Usage, agentExecHTTPError},
-		{"compliance", 423, exitcode.Conflict, complianceHTTPError},
-		{"mcp", 501, exitcode.Edition, mcpPinsHTTPError}, // RU-02: a Business feature answers exit 9
-		{"mirror", 403, exitcode.Err, func(status int, body []byte) error { return fmt.Errorf("gate returned %d: %s", status, body) }},
-		{"ha", 403, exitcode.Err, func(status int, body []byte) error { return fmt.Errorf("patch pod label: %d: %s", status, body) }},
-	}
+	formatters := refusalFormatterCases
 	forms := []struct{ name, secret, output string }{
 		{"literal-number", "3141592653589793", "3141592653589793"},
 		{"json-string", `fixture-"quoted"-key`, `fixture-\"quoted\"-key`},
@@ -150,7 +157,7 @@ func TestCLIErrorSafetyFinalWriteRunsAfterEveryRefusalFormatter(t *testing.T) {
 					// The credential is introduced AFTER the request-aware refusal
 					// formatter. Only checking the final write can stop this witness.
 					outer := fmt.Errorf("outer formatter: %s: %w", form.output, refusal)
-					var printable error = outer
+					var printable = outer
 					if mode == "json" {
 						encoded, _ := json.Marshal(map[string]string{"error": outer.Error()})
 						printable = &cliSafeError{message: string(encoded), cause: outer}
@@ -209,6 +216,7 @@ func TestCLIErrorSafetyFinalScanPreservesUnrelatedIntegersAndAcceptedBytes(t *te
 }
 
 func TestCLIErrorSafetyMessageRefusalKeepsItsGenericExitClassification(t *testing.T) {
+	skipWithheldCommand(t, "message")
 	t.Setenv("OLIVARES_COMMUNICATION_TOKEN", "fixture-communication-bearer")
 	var contacted atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

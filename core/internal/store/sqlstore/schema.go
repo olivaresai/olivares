@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -65,6 +65,10 @@ func buildCoreMigrations(
 		// The deployment settings singleton has no version of its own; the
 		// reconcile creates it on every database.
 		if deploymentSettingsRelation(d.Kind) {
+			continue
+		}
+		// v35 owns the secret use tally, and v38 the refusal tally.
+		if secretUseTallyRelation(d.Kind) || refusalTallyRelation(d.Kind) {
 			continue
 		}
 		d = beforeUserGroupWorkspace(beforeWorkspaceTree(beforeExternalProvider(beforeGroupOrigin(beforeConsentCustody(beforeAuthenticationFreshness(d))))))
@@ -163,7 +167,15 @@ func buildCoreMigrationPlan(
 		coreUserGroupWorkspaceMigration(dia),
 		coreAuthSessionInventoryMigration(dia),
 		coreGroupDerivedTokenRoleMigration(dia),
-		coreAuthSessionIdPSessionMigration(dia),
+		coreAuthSessionIDPSessionMigration(dia),
+		coreUserPasswordChangeMigration(dia),
+		coreWebAuthnRPIDMigration(dia),
+		coreMCPReachMigration(dia),
+		coreSecretLastUseMigration(dia),
+		coreSecretUseTallyMigration(dia),
+		coreAuditActionTimeIndexMigration(dia),
+		coreRecordingFrameReleaseMigration(dia, userAuthorityRoles...),
+		coreRefusalTallyMigration(dia),
 	)
 }
 
@@ -215,6 +227,22 @@ func reconcileCoreData(ctx context.Context, db dialect.Execer, dia dialect.Diale
 	return tx.Commit()
 }
 
+func federationAliasDataStmts() []string {
+	return []string{
+		`UPDATE federation_configs SET alias = 'default'
+		   WHERE (alias IS NULL OR alias = '')
+		     AND id = (SELECT MIN(f2.id) FROM federation_configs f2
+		                WHERE f2.tenant_id = federation_configs.tenant_id
+		                  AND f2.target_tenant_id = federation_configs.target_tenant_id
+		                  AND (f2.alias IS NULL OR f2.alias = ''))
+		     AND NOT EXISTS (SELECT 1 FROM federation_configs f3
+		                WHERE f3.tenant_id = federation_configs.tenant_id
+		                  AND f3.target_tenant_id = federation_configs.target_tenant_id
+		                  AND f3.alias = 'default')`,
+		`UPDATE federation_configs SET alias = 'dup-' || id WHERE alias IS NULL OR alias = ''`,
+	}
+}
+
 func reconcileCoreDataTx(ctx context.Context, tx *sql.Tx, dia dialect.Dialect) error {
 	// U4: the federation_configs.alias column is added nullable by reconcile, so every
 	// pre-U4 row carries alias NULL. Converge them to the reserved "default" so the
@@ -243,19 +271,7 @@ func reconcileCoreDataTx(ctx context.Context, tx *sql.Tx, dia dialect.Dialect) e
 	//       the exact failure this two-step shape exists to avoid. Tracked as a residual.
 	// The common single-row-per-scope upgrade runs (1) once and (2) as a no-op; a second boot
 	// updates zero rows. Portable across SQLite and Postgres (correlated subquery + ||).
-	stmts := []string{
-		`UPDATE federation_configs SET alias = 'default'
-		   WHERE (alias IS NULL OR alias = '')
-		     AND id = (SELECT MIN(f2.id) FROM federation_configs f2
-		                WHERE f2.tenant_id = federation_configs.tenant_id
-		                  AND f2.target_tenant_id = federation_configs.target_tenant_id
-		                  AND (f2.alias IS NULL OR f2.alias = ''))
-		     AND NOT EXISTS (SELECT 1 FROM federation_configs f3
-		                WHERE f3.tenant_id = federation_configs.tenant_id
-		                  AND f3.target_tenant_id = federation_configs.target_tenant_id
-		                  AND f3.alias = 'default')`,
-		`UPDATE federation_configs SET alias = 'dup-' || id WHERE alias IS NULL OR alias = ''`,
-	}
+	stmts := federationAliasDataStmts()
 	if err := dia.BindTenant(ctx, tx, model.SystemTenantID); err != nil {
 		return fmt.Errorf("bind auth partition: %w", err)
 	}
@@ -396,12 +412,22 @@ func reconcileAuditBlindingState(ctx context.Context, db dialect.Querier, dia di
 // supported and privilege-conscious posture; failing its boot over a
 // defense-in-depth constraint would punish the more careful operator. Skipping is
 // announced rather than silent, so the operator can add it themselves.
+const auditBlindLenConstraint = "audit_events_meta_blind_len"
+
+func auditBlindGuardStmts() (string, string) {
+	add := fmt.Sprintf(
+		"ALTER TABLE %s ADD CONSTRAINT %s CHECK (meta_blind IS NULL OR octet_length(meta_blind) = 32) NOT VALID",
+		dialect.AuditEventsTable, auditBlindLenConstraint)
+	val := fmt.Sprintf("ALTER TABLE %s VALIDATE CONSTRAINT %s", dialect.AuditEventsTable, auditBlindLenConstraint)
+	return add, val
+}
+
 func reconcileAuditBlindGuards(ctx context.Context, db *sql.Tx, dia dialect.Dialect) error {
 	if dia.Name() != store.EnginePostgres {
 		return nil
 	}
 	// Idempotent by catalog probe: ADD CONSTRAINT has no IF NOT EXISTS.
-	const constraint = "audit_events_meta_blind_len"
+	const constraint = auditBlindLenConstraint
 	var exists bool
 	if err := db.QueryRowContext(ctx,
 		"SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = $1)", constraint).Scan(&exists); err != nil {
@@ -424,9 +450,7 @@ func reconcileAuditBlindGuards(ctx context.Context, db *sql.Tx, dia dialect.Dial
 			"table", dialect.AuditEventsTable, "constraint", constraint)
 		return nil
 	}
-	add := fmt.Sprintf(
-		"ALTER TABLE %s ADD CONSTRAINT %s CHECK (meta_blind IS NULL OR octet_length(meta_blind) = 32) NOT VALID",
-		dialect.AuditEventsTable, constraint)
+	add, val := auditBlindGuardStmts()
 	if _, err := db.ExecContext(ctx, add); err != nil {
 		return fmt.Errorf("reconcile %q add %s: %w", dialect.AuditEventsTable, constraint, err)
 	}
@@ -434,7 +458,6 @@ func reconcileAuditBlindGuards(ctx context.Context, db *sql.Tx, dia dialect.Dial
 	// scan that cannot fail; running it here means the constraint is not left in
 	// the weaker NOT VALID state, where it would guard new writes but leave the
 	// table unable to state the invariant about itself.
-	val := fmt.Sprintf("ALTER TABLE %s VALIDATE CONSTRAINT %s", dialect.AuditEventsTable, constraint)
 	if _, err := db.ExecContext(ctx, val); err != nil {
 		return fmt.Errorf("reconcile %q validate %s: %w", dialect.AuditEventsTable, constraint, err)
 	}
@@ -655,7 +678,6 @@ func reconcileEvidenceOpStateCheck(ctx context.Context, db dialect.Execer, dia d
 			return fmt.Errorf("reconcile %q: the settlement-vocabulary CHECK %s is NOT VALID and re-validation failed (repair the out-of-vocabulary rows; the boot will keep refusing): %w",
 				table, currentName, err)
 		}
-		currentValidated = true
 	}
 	if currentName != "" && len(stale) == 0 {
 		return nil // the one vocabulary CHECK is current and validated
@@ -783,21 +805,31 @@ func reconcileIndexStmts(d model.EntityDescriptor) []string {
 // schema evolution belongs in numbered module SQL migrations, so changing the
 // enabled module set never renumbers or drops another module's schema.
 func applyModuleTables(ctx context.Context, db dialect.Execer, dia dialect.Dialect, mods []model.EntityDescriptor) error {
-	for _, d := range mods {
-		migrations := []migrate.Migration{{
-			Version: 1, Name: "descriptor_schema",
-			Stmts: []string{"CREATE TABLE IF NOT EXISTS " + moduleTablesTracking + " (table_name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"},
-			Exec: func(ctx context.Context, tx *sql.Tx) error {
-				if err := reconcileColumnsTx(ctx, tx, dia, []model.EntityDescriptor{d}); err != nil {
-					return err
-				}
-				_, err := tx.ExecContext(ctx, dia.Rebind("INSERT INTO "+moduleTablesTracking+"(table_name, applied_at) VALUES(?, ?) ON CONFLICT(table_name) DO NOTHING"), d.Table, time.Now().UTC().Format(time.RFC3339Nano))
-				return err
-			},
-		}}
-		if err := migrate.Apply(ctx, db, dia, "schema_migrations_tbl_"+d.Table, migrations); err != nil {
-			return fmt.Errorf("module table %q: %w", d.Table, err)
-		}
+	if len(mods) == 0 {
+		return nil
 	}
-	return nil
+	trackingDDL := "CREATE TABLE IF NOT EXISTS " + moduleTablesTracking + " (table_name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
+	plans := make([]migrate.BatchPlan, 0, len(mods))
+	for _, d := range mods {
+		desc := d
+		plans = append(plans, migrate.BatchPlan{
+			TrackingTable: "schema_migrations_tbl_" + desc.Table,
+			Migrations: []migrate.Migration{{
+				Version: 1,
+				Name:    "descriptor_schema",
+				Stmts:   []string{trackingDDL},
+				Exec: func(ctx context.Context, tx *sql.Tx) error {
+					if err := reconcileColumnsTx(ctx, tx, dia, []model.EntityDescriptor{desc}); err != nil {
+						return err
+					}
+					_, err := tx.ExecContext(ctx, dia.Rebind("INSERT INTO "+moduleTablesTracking+"(table_name, applied_at) VALUES(?, ?) ON CONFLICT(table_name) DO NOTHING"), desc.Table, time.Now().UTC().Format(time.RFC3339Nano))
+					return err
+				},
+			}},
+			WrapErr: func(err error) error {
+				return fmt.Errorf("module table %q: %w", desc.Table, err)
+			},
+		})
+	}
+	return migrate.ApplyPlansBatch(ctx, db, dia, plans, trackingDDL)
 }

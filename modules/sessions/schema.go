@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -177,6 +177,19 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			{Name: colLiveBindingRef, Kind: model.KindText, Nullable: true, Principal: pdeclNoneBindingRef},
 			{Name: colLiveRunRef, Kind: model.KindText, Nullable: true, Principal: pdeclNoneRunRef},
 			{Name: colProject, Kind: model.KindText, Nullable: true, Principal: model.None("the folder name an observed session's hook cwd named, shown only: live.go:397, dto.go:109")},
+			// The run's own authorization lineage, copied onto a MANAGED row from the run
+			// it names (stampLiveLineage), as the pin, mark, turn and queue rows copy it.
+			// Without it a person placed in a department is refused the whole live plane.
+			// Appended last and nullable, so the additive reconcile adds it to an
+			// existing table; migration 0028/0100 backfills it from the run.
+			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the managed row's run authorization lineage, never an account: runtime_schema.go:363, runtime_schema.go:403-401")},
+		},
+		// An observed row belongs to no run and proves no workspace: hidden from every
+		// confined reader, as an unset run lineage is.
+		WorkspaceLineage: model.WorkspaceLineageSpec{
+			Column:   colRunAuthzWorkspaceID,
+			Encoding: model.WorkspaceLineageID,
+			Unset:    model.WorkspaceUnsetHidden,
 		},
 		// B1: the historical UNIQUE (tenant_id, session_ref) index is deliberately
 		// NOT declared any more. Its successor is UNIQUE (tenant_id,
@@ -252,6 +265,13 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 	if err := m.registerRunQueueSchema(reg); err != nil {
 		return err
 	}
+	if err := m.registerRunTurnSchema(reg); err != nil {
+		return err
+	}
+	// Which session started which (session_delegation.go).
+	if err := m.registerRunDelegationSchema(reg); err != nil {
+		return err
+	}
 	// SG-00: the canonical session identity and its provider aliases.
 	if err := m.registerIdentitySchema(reg); err != nil {
 		return err
@@ -290,7 +310,7 @@ var (
 	// templates.go:203). It records who acted and is kept as evidence.
 	pdeclActorRef = model.Ref(model.EncodeUserRef, model.ClassEvidence)
 
-	pdeclNoneSID               = model.None("a canonical session id, the osn_ prefix and a UUID minted by the identity plane, parsed as a session and never as an account: identity.go:187, work_lease.go:1029-1038")
+	pdeclNoneSID               = model.None("a canonical session id, the osn_ prefix and a UUID minted by the identity plane, parsed as a session and never as an account: identity.go:187, workitem_lease.go:185-194")
 	pdeclNoneRunRef            = model.None("the opaque run reference (a UUID) this module mints for an operated run, never an account: runtime.go:892, runtime_dto.go:118")
 	pdeclNoneProfileRef        = model.None("a provider profile id, the ppf_ prefix and a UUID minted by this module, read back only to find that profile: provider_profile.go:387, provider_profile.go:453")
 	pdeclNoneDriverKey         = model.None("a provider driver key of lowercase letters, digits and - _ . only, never an account: provider_profile.go:280-297")
@@ -321,8 +341,11 @@ var (
 		model.Leaf("policies.dlp_mode", model.None("a DLP posture label: templateapply.go:158")),
 		model.Leaf("policies.allowed_tools[]", model.None("a tool name: templateapply.go:151")),
 		model.Leaf("peers_rule", model.None("a peer selection rule, checked as same-template or omission: templates.go:58, templateapply.go:284-286")),
-		model.Leaf("settings.secret_env[].env", model.None("an environment variable NAME a launch sets on the child, checked against reserved and malformed names, never a value: templateapply.go:150, templateapply.go:391-407, session_secret_env.go:72")),
-		model.Leaf("settings.secret_env[].secret", model.None("a vault secret NAME under env/, opened only at launch and never stored or returned as a value: templateapply.go:150, session_secret_env.go:72, session_secret_env.go:113")),
+		model.Leaf("settings.secret_env[].env", model.None("an environment variable NAME a launch sets on the child, checked against reserved and malformed names, never a value: templateapply.go:150, templateapply.go:391-407, session_secret_values.go:72")),
+		model.Leaf("settings.secret_env[].secret", model.None("a vault secret NAME under env/, opened only at launch and never stored or returned as a value: templateapply.go:150, session_secret_values.go:72, session_secret_values.go:113")),
+		model.Leaf("settings.secret_env[].grant", model.None("the id of a granted secret, which only the server sets on a run's binding; a template or a launch that carries it is refused: session_secret_values.go:73, session_secret_grants.go:128")),
+		model.Leaf("settings.secret_env[].host", model.None("the HTTPS address a granted secret declares, which only the server sets on a run's binding; a template or a launch that carries it is refused: session_secret_values.go:73, session_secret_grants.go:128")),
+		model.Leaf("settings.secret_env[].withheld", model.None("a fixed reason code for a grant's binding a launch does not deliver, which only the server sets; a template or a launch that carries it is refused: session_secret_values.go:73, session_secret_grants.go:128")),
 	)
 	pdeclNoneTemplateHook = model.None("a hook command a launch never runs: templateapply.go:163-175")
 )

@@ -36,6 +36,9 @@
     "enterPathParam": "{{name}} を入力",
     "headerNamePlaceholder": "ヘッダー名",
     "headerValuePlaceholder": "値",
+    "headerNameAria": "ヘッダー名",
+    "headerValueAria": "ヘッダーの値",
+    "headerValueOfAria": "{{name}} の値",
     "curlCommand": "curl",
     "removeHeaderAria": "{{header}} ヘッダーを削除",
     "addHeaderAria": "カスタムヘッダーを追加",
@@ -45,11 +48,6 @@
     "empty": "エンドポイントを選択してリクエストを送信してください",
     "statusError": "ERR",
     "duration": "{{duration}} ms",
-    "size": {
-      "bytes": "{{value}} B",
-      "kilobytes": "{{value}} KB",
-      "megabytes": "{{value}} MB"
-    },
     "headersCount": "ヘッダー ({{count}})",
     "bodyAria": "レスポンスボディ"
   },
@@ -57,12 +55,6 @@
     "recentCount": "最近 ({{count}})",
     "clearAria": "リクエスト履歴をクリア",
     "statusError": "ERR",
-    "duration": "{{duration}}ms",
-    "relative": {
-      "justNow": "たった今",
-      "minutes": "{{count}}分前",
-      "hours": "{{count}}時間前",
-      "days": "{{count}}日前"
-    }
+    "duration": "{{duration}}ms"
   }
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -147,7 +147,7 @@ type generateRunTitleRequest struct {
 // records that a title was made, with the run's reference and not the title.
 func (m *Module) handleGenerateRunTitle(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if !mc.Admits(r.Context(), permRunOutput, mc.Resource) {
-		writeRunErr(w, forbiddenErr("reading the session's output is required to title it from its first message"))
+		writeRunErr(w, r, forbiddenErr("reading the session's output is required to title it from its first message"))
 		return
 	}
 	if m.refuseForeignSteering(w, r, mc) {
@@ -161,7 +161,7 @@ func (m *Module) handleGenerateRunTitle(w http.ResponseWriter, r *http.Request, 
 		body.Style = titleStyleSentence
 	}
 	if _, ok := titleLimits[body.Style]; !ok {
-		writeRunErr(w, badRequest("style must be short, sentence or long"))
+		writeRunErr(w, r, badRequest("style must be short, sentence or long"))
 		return
 	}
 	ref := chi.URLParam(r, "ref")
@@ -171,19 +171,19 @@ func (m *Module) handleGenerateRunTitle(w http.ResponseWriter, r *http.Request, 
 		// the run's lock.
 		rec, err := m.loadRun(r.Context(), mc.Tenant, ref)
 		if err != nil {
-			writeRunErr(w, err)
+			writeRunErr(w, r, err)
 			return
 		}
 		if rec.String(colRunName) != "" || rec.String(colRunTitle) != "" {
 			dto := m.toRunDTO(rec)
-			m.showTitle(r.Context(), mc, rec, &dto)
+			m.showContent(r.Context(), mc, rec, &dto)
 			writeJSON(w, http.StatusOK, dto)
 			return
 		}
 	}
 	first, err := m.runMessages(r.Context(), mc.Tenant, ref, messageQuery{limit: 1, text: true})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	title := ""
@@ -191,11 +191,11 @@ func (m *Module) handleGenerateRunTitle(w http.ResponseWriter, r *http.Request, 
 		title = titleFromMessage(first.Items[0].Text, body.Style)
 	}
 	if title == "" {
-		writeRunErr(w, conflictErr("this session has no message with words to title it from yet"))
+		writeRunErr(w, r, conflictErr("this session has no message with words to title it from yet"))
 		return
 	}
 	if err := checkRunName(title); err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	m.changeRun(w, r, mc, "sessions.run.title_generated", func(_ context.Context, _ store.Scope, rec model.Record) (bool, error) {
@@ -245,22 +245,44 @@ func inputLineText(line []byte) string {
 	return ""
 }
 
-// showTitle puts the run's title on dto when the caller may read the conversation it was
-// cut from (sessions:output:read on that run, in its own workspace), the permission
-// GET /runs/{ref}/messages asks. run:read alone, which a viewer holds, is not enough: the
-// title is up to 100 characters of what the person typed. A caller refused sees the row
-// as it was before titles, and the console falls back to the name ladder. The run row
-// has no title until one is made, so the common read asks nothing.
-func (m *Module) showTitle(ctx context.Context, mc api.ModuleContext, rec model.Record, dto *runDTO) {
+// showContent puts on dto what the caller reads of the run's conversation, by the rule
+// GET /runs/{ref}/messages and /activity answer with (titleReadable): sessions:output:read
+// on that run, in its own workspace, and a run that is not another person's. Its title is
+// shown only then: run:read alone, which a viewer holds, is not enough, as the title is up
+// to 100 characters of what the person typed; a caller refused sees the row as it was
+// before titles, and the console falls back to the name ladder. reads_conversation and
+// reads_agent_transcripts say true only then too, so a console asks for none of the
+// conversation surfaces the engine would answer 404 (an administrator's list of other
+// people's sessions under oversight). A run whose tool is not read asks nothing.
+func (m *Module) showContent(ctx context.Context, mc api.ModuleContext, rec model.Record, dto *runDTO) {
+	m.showLineage(ctx, mc, rec, dto)
 	title := rec.String(colRunTitle)
-	if title != "" && titleReadable(ctx, mc, rec) {
+	if title == "" && !dto.ReadsConversation && !dto.ReadsAgentTranscripts {
+		return
+	}
+	if !titleReadable(ctx, mc, rec) {
+		dto.ReadsConversation, dto.ReadsAgentTranscripts = false, false
+		return
+	}
+	if title != "" {
 		dto.Title = title
 	}
 }
 
 // titleReadable is the rule a run's title is shown and searched by: the caller may read
-// the conversation it was cut from, on that run in its own workspace.
+// the conversation it was cut from, on that run in its own workspace, and the session is not
+// another person's reached under oversight (readsContent): the title is what they typed.
 func titleReadable(ctx context.Context, mc api.ModuleContext, rec model.Record) bool {
-	res := auth.ResourceAttrs{Kind: permRunRead.Resource(), ID: rec.String(model.ColID), WorkspaceID: model.ID(rec.String(colRunAuthzWorkspaceID))}
-	return mc.Admits(ctx, permRunOutput, res)
+	return readsContent(rec, mc.Principal) && mc.Admits(ctx, permRunOutput, runResource(rec))
+}
+
+// runReadable is the question GET /runs/{ref} asks of its caller: sessions:run:read on
+// the run in its own workspace.
+func runReadable(ctx context.Context, mc api.ModuleContext, rec model.Record) bool {
+	return mc.Admits(ctx, permRunRead, runResource(rec))
+}
+
+// runResource is the stored run as the run routes authorize it: its row id and workspace.
+func runResource(rec model.Record) auth.ResourceAttrs {
+	return auth.ResourceAttrs{Kind: permRunRead.Resource(), ID: rec.String(model.ColID), WorkspaceID: model.ID(rec.String(colRunAuthzWorkspaceID))}
 }

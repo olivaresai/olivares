@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,7 +73,7 @@ const (
 // The two `RequestPermissionOutcome` arms.
 const (
 	acpOutcomeSelected  = "selected"
-	acpOutcomeCancelled = "cancelled"
+	acpOutcomeCancelled = "cancelled" //nolint:misspell // external protocol value
 )
 
 // The agent→client requests with an answer here: the permission request, and the
@@ -81,13 +81,17 @@ const (
 const (
 	acpReqRequestPermission = "session/request_permission"
 	acpReqWriteTextFile     = "fs/write_text_file"
+	acpReqReadTextFile      = "fs/read_text_file"
 )
 
 // acpKindToolCallPermission is the codec family carried to the governed
 // authority. ACP has ONE permission surface, so there is one kind — inventing a
 // finer taxonomy from the tool call's own text would be a driver deciding what
 // another product's tools mean.
-const acpKindToolCallPermission = "tool_call_permission"
+const (
+	acpKindToolCallPermission = "tool_call_permission"
+	acpKindQuestion           = "question"
+)
 
 // acpSession is one owned ACP conversation over one owned agent child: the state
 // every ACP driver keeps, embedded by openCodeSession and grokSession.
@@ -138,8 +142,9 @@ type acpSession struct {
 	// out of the stream until the answer is read or the child is gone (replaying).
 	replayHeld bool
 
-	commands acpCommandCatalog
-	updates  acpUpdateCounts
+	commands      acpCommandCatalog
+	updates       acpUpdateCounts
+	configOptions []acpConfigOption
 	// toolFacts are the native facts of this conversation's live tool calls, by
 	// toolCallId (observeToolCall), for a permission request that names none.
 	toolFacts map[string]acpToolCall
@@ -346,7 +351,7 @@ func (s *acpSession) replaying() bool {
 //
 // ⛔ IT DOES NOT END THE TURN. `session/cancel` is a NOTIFICATION: it has no id,
 // no answer, and no acknowledgement. What ends the turn is the original prompt's
-// own correlated response coming back with stopReason `cancelled` — the same
+// own correlated response coming back with the cancellation stopReason — the same
 // response that would have ended it normally. Clearing the turn here would let
 // the next input open a second concurrent turn while the agent is still winding
 // the first one down, which is precisely the state this seam refuses.
@@ -365,7 +370,7 @@ func (s *acpSession) Interrupt(ctx context.Context) (bool, error) {
 }
 
 // interruptTurn cancels the turn with this id only. The check and the mark share
-// the lock that ends turns, so a successor started meanwhile is never cancelled for
+// the lock that ends turns, so a successor started meanwhile is never canceled for
 // its predecessor. A turn that already ended is left alone.
 func (s *acpSession) interruptTurn(ctx context.Context, turn string) error {
 	s.mu.Lock()
@@ -460,11 +465,11 @@ func (s *acpSession) clearTurn(id string) {
 }
 
 // markTurnCancelled records that this conversation's ACTIVE turn is being
-// cancelled, and returns the conversation and that turn.
+// canceled, and returns the conversation and that turn.
 //
-// Reading the turn and naming it cancelled in ONE critical section is what keeps
+// Reading the turn and naming it canceled in ONE critical section is what keeps
 // the mark on the turn it was taken for. A conversation with nothing in flight is
-// not marked at all, and a turn opened after the correlated result of a cancelled
+// not marked at all, and a turn opened after the correlated result of a canceled
 // one carries nothing from it.
 func (s *acpSession) markTurnCancelled() (string, string) {
 	s.mu.Lock()
@@ -508,7 +513,7 @@ func (s *acpSession) completeTurn(id string, result json.RawMessage, err error) 
 		return
 	}
 	// The stop reason is the provider's, and it is not reinterpreted here: end_turn,
-	// max_tokens, max_turn_requests, refusal and cancelled all END THE TURN and none
+	// max_tokens, max_turn_requests, refusal and canceled all END THE TURN and none
 	// of them ends the run, the conversation or the process.
 	s.warnStopReason(resp.StopReason)
 	s.creditTurn(resp.Usage)
@@ -667,6 +672,7 @@ func (s *acpSession) classifyUpdate(n acpSessionNotification) (resultUsage, bool
 	default:
 		s.updates.live++
 		s.observeToolCall(n.Update)
+		s.observeConfigOptions(n.Update)
 		return s.observeUsage(n.Update)
 	}
 	return resultUsage{}, false

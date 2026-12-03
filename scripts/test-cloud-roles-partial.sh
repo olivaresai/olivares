@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # T3-A / pg-roles-cloud — witness of the honest degradation (NOT APPLICABLE) of the module guard.
 #
-# QUE MIDE, y por que existe. La mainline VIAJA en el export del espejo preprod, y alli el paso
-# «provision cloud control-plane roles» moria con `psql: error: cloud/control-plane/deploy/
-# cloud-control-roles.sql: No such file or directory`. La curacion del export retira el MODULO
-# entero, y no puede no hacerlo: el fichero lleva cabecera `LicenseRef-Olivares-Commercial` y la
-# frontera de licencia es regla dura. Un arbol publico sin roles de control-plane no es un fallo.
+# WHAT IT MEASURES, and why it exists. The mainline TRAVELS in the staging copy's export, and there the step
+# «provision cloud control-plane roles» died with `psql: error: cloud/control-plane/deploy/
+# cloud-control-roles.sql: No such file or directory`. The export curation removes the WHOLE
+# MODULE, and cannot not do so: the file carries the `LicenseRef-Olivares-Commercial` header and the
+# license boundary is a hard rule. A public tree without control-plane roles is not a failure.
 #
-# LA DISTINCION QUE ESTA BATERIA PROTEGE, y es la razon de que existan tres casos y no dos: una
-# guarda `[ ! -f el.sql ]` daria PARTIAL tambien cuando el modulo SI esta y alguien borro o
-# renombro el guion — taparia un defecto real con la excusa del export. Por eso la guarda mira el
-# DIRECTORIO, y por eso el caso C exige que con el modulo presente y el fichero ausente el paso
-# SIGA MURIENDO. Un mutante que cambia la guarda a `-f` pasa los casos A y B y muere en el C: ese
-# mutante es el punto entero del fichero.
+# THE DISTINCTION THIS BATTERY PROTECTS, and it is the reason there are three cases and not two: a
+# guard `[ ! -f the.sql ]` would give PARTIAL also when the module IS there and someone deleted or
+# renamed the script, covering a real defect with the excuse of the export. That is why the guard looks at the
+# DIRECTORY, and why case C demands that with the module present and the file absent the step
+# KEEP DYING. A mutant that changes the guard to `-f` passes cases A and B and dies in C: that
+# mutant is the whole point of the file.
 #
-# El bloque `run:` no se transcribe: se EXTRAE del workflow y se ejecuta. Una copia a mano mide la
-# copia.
+# The `run:` block is not transcribed: it is EXTRACTED from the workflow and run. A hand-made copy measures the
+# copy.
 #
 # CCI1 (2026-09-10) EXTENDS THIS BENCH TO THE DATABASE BOUNDARY, and the reason is that the
 # previous stub made that extension impossible to test. It answered "1" to every `-tAc` and 0 to
@@ -41,21 +42,21 @@
 # created and no privilege is revoked here. It proves caller wiring, ordering and failure
 # routing. Real catalogs belong to a separate runtime qualification.
 #
-# Contrato de salida: 0 limpio · 1 hallazgo · 2 NO HE PODIDO MIRAR.
+# Exit contract: 0 clean · 1 finding · 2 COULD NOT LOOK.
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
-# export-closure: hub-only cloud/control-plane/deploy/cloud-control-roles.sql — el modulo cloud/ no viaja al export
-# Sin el modulo no hay sujeto que comprobar. La respuesta correcta es la TERCERA del
-# canon —«no he podido mirar»—, no un verde y no el error crudo con el que muere hoy.
-# ⛔ Y ANTES DEL «no he podido mirar», LA TERCERA RESPUESTA QUE FALTABA: en el arbol
-# PUBLICADO ese fichero no esta AUSENTE POR ERROR — esta CURADO FUERA, a proposito. Un rc=2
-# alli es correcto como «no he mirado» y es ruido como veredicto: la pata no tiene sujeto y
-# nunca lo tendra. Se distingue con el clasificador de hub-leg.sh —firma del generador MAS
-# ausencia de todo camino hub-only—, no con un fichero-marcador suelto, porque un marcador a
-# pelo es una contraseña que cualquier copia teclea. Misma plantilla que
-# check-int-12-no-land.sh:37 y check-gate-parity.sh:346.
+# export-closure: hub-only cloud/control-plane/deploy/cloud-control-roles.sql — the cloud/ module does not travel to the export
+# Without the module there is no subject to check. The right answer is the THIRD one of the
+# canon («could not look»), not a green and not the raw error it dies with today.
+# ⛔ AND BEFORE THE «could not look», THE THIRD ANSWER THAT WAS MISSING: in the PUBLISHED tree
+# that file is not ABSENT BY ERROR: it is CURATED OUT, on purpose. An rc=2
+# there is correct as «I did not look» and is noise as a verdict: the leg has no subject and
+# never will. It is told apart with hub-leg.sh's classifier (the generator's signature PLUS
+# the absence of any hub-only path), not with a loose marker file, because a bare marker
+# is a password that any copy types. Same template as
+# check-overlay-pin-no-regress.sh:37 and check-gate-parity.sh:346.
 if [ ! -f "$ROOT"/cloud/control-plane/deploy/cloud-control-roles.sql ] \
    && [ "$(bash "$ROOT/scripts/hub-leg.sh" --classify --root "$ROOT" 2>/dev/null)" = "public" ]; then
 	printf '%s\n' "test-cloud-roles-partial: SCOPED — public export; cloud/control-plane is curated out."
@@ -68,7 +69,8 @@ if [ ! -f "$ROOT"/cloud/control-plane/deploy/cloud-control-roles.sql ]; then
 fi
 WF="$ROOT/.github/workflows/mainline-ci.yml"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/cloud-roles.XXXXXX") || { echo "could not create the workspace"; exit 2; }
-trap 'rm -rf "$WORK"' EXIT
+d=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf "$WORK"; rm -rf -- "${d:-}"' EXIT
 
 pass=0; fail=0
 ok(){ printf 'ok    %s\n' "$1"; pass=$((pass+1)); }
@@ -81,7 +83,7 @@ PEEK="$ROOT/scripts/lib/ci-yaml-peek.py"
 # Sin PyYAML a proposito: ver la cabecera de ci-yaml-peek.py — el runner de este job es
 # autoalojado y nada en el arbol demuestra que la biblioteca se alcance alli.
 
-step_field() { # <fichero> <id> <campo>  ; rc 3 = el paso no esta
+step_field() { # <file> <id> <field>  ; rc 3 = the step is not there
   if [ "$2" = pg-roles-cloud ]; then
     python3 "$PEEK" step-field-for-consumer "$1" "$2" test-cloud-norace "$3"
   else
@@ -375,7 +377,7 @@ oplog_failed() { awk '$4 != "rc=0" { bad = 1 } END { exit bad ? 0 : 1 }' "$1"; }
 # The eleven names, each exactly once, each with /cloudcp as the URI PATH. The path is
 # parsed, never grepped: the login is `cloud_cp_*` and the host carries a port, so a
 # substring test could not tell the database from the rest of the URI.
-exports_ok() { # <fichero GITHUB_ENV>
+exports_ok() { # <GITHUB_ENV file>
   local f="$1" n
   for n in $CP_DSNS; do
     [ "$(command grep -c "^${n}=" "$f")" = "1" ] || return 1
@@ -428,7 +430,7 @@ else no "A: wrote capability DSNs without creating any role"; fi
 if [ ! -s "$CASE_DIR/oplog" ]; then ok "A: and it runs no database operation whatsoever"
 else no "A: it reached the database without a module: $(oplog_pairs "$CASE_DIR/oplog" | tr '\n' ';')"; fi
 
-# --- caso B: modulo y fichero presentes -> camino normal
+# --- case B: module and file present -> normal path
 run_case B 1 1 "$B" || cannot "could not set up case B"
 if [ "$CASE_RC" = 0 ]; then ok "B: with the module present follows the normal path (rc 0)"
 else no "B: the normal path failed (rc $CASE_RC): $(tail -2 "$CASE_DIR/stdout")"; fi
@@ -482,7 +484,7 @@ else no "B: the private observation directory survived the step"; fi
 if [ -f "$CASE_DIR/rt/cloud_cp_owner.txt" ]; then ok "B: and cleanup does not reach the rest of RUNNER_TEMP"
 else no "B: cleanup removed a RUNNER_TEMP file this step does not own"; fi
 
-# --- caso C: modulo presente y fichero AUSENTE -> el defecto real se sigue viendo
+# --- case C: module present and file ABSENT -> the real defect is still seen
 run_case C 1 0 "$B" || cannot "could not set up case C"
 if [ "$CASE_RC" != 0 ]; then ok "C: with the module present and script missing the step STILL fails"
 else no "C: a missing script was incorrectly treated as a curated-out module (rc 0)"; fi

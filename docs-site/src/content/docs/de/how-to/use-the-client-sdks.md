@@ -1,12 +1,12 @@
 ---
 title: "Die Client-SDKs verwenden (Go, Java, Python, TypeScript)"
 description: >-
-  Rufen Sie die REST-API der control plane mit den hauseigenen Go-, Java-, Python- und
+  Rufen Sie die REST-API des Servers mit den hauseigenen Go-, Java-, Python- und
   TypeScript-Clients auf — Authentifizierung mit opaken Tokens, Mandantenfähigkeit,
   Pagination, Retry-Verhalten und Deprecation-Signalisierung werden für Sie übernommen.
 ---
 
-Die control plane liefert vier **hauseigene Client-SDKs** für ihren veröffentlichten
+Der Server liefert vier **hauseigene Client-SDKs** für ihren veröffentlichten
 REST-Vertrag (`/v1`), generiert aus demselben OpenAPI-Dokument, das die Engine ausliefert
 und das die [API-Referenz](/reference/api/) rendert:
 
@@ -19,7 +19,7 @@ und das die [API-Referenz](/reference/api/) rendert:
 
 :::note[Distributionsstatus]
 Die SDKs liegen im Produkt-Repository unter `clients/` und werden mit ihm versioniert.
-Diese Seite behauptet nicht, dass die Clients von Olivares <!-- release -->0.9<!-- /release --> auf pkg.go.dev, Maven Central,
+Diese Seite behauptet nicht, dass die Clients von Olivares AI <!-- release -->1.0.0<!-- /release --> auf pkg.go.dev, Maven Central,
 PyPI oder npm liegen. Beziehen Sie sie aus dem Repo
 (Go-Modulpfad oben, `mvn -f clients/java install`, `pip install ./clients/python`,
 `npm install ./clients/typescript`), sofern Sie ein Registry-Paket für diese
@@ -133,5 +133,5 @@ abweichen. Die Kompatibilitätszusage für alles, was die SDKs berühren, ist di
 
 - [API-Stabilität, Versionierung, Deprecation & Sunset](/de/reference/api-stability/)
 - [REST-API-Referenz](/reference/api/)
-- [Die control plane als Code verwalten](/de/how-to/manage-as-code/) — der
+- Den Server als Code verwalten (Olivares AI Business) — der
   Terraform-Provider, für deklarative Verwaltung statt programmatischer Aufrufe.

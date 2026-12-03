@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -92,7 +92,7 @@ skip=0
 # So the directory is DETECTED: each candidate is created, given a real script, and the
 # script is EXECUTED. Only a location that actually runs it is used.
 pick_exec_dir() {
-	local base d
+	local base d   # mktemp-keep: d handed out by $(pick_exec_dir) as STUBS, which the EXIT trap removes
 	for base in "${RUNNER_TEMP:-}" "${TMPDIR:-}" /workspace/.olivares-tmptest /tmp; do
 		[ -n "$base" ] || continue
 		mkdir -p "$base" 2>/dev/null || continue
@@ -343,20 +343,20 @@ if want fast; then
 		fail=$((fail + 1))
 		;;
 	esac
-	# ⛔ ESTA CASILLA SE APOYA EN QUE `chmod 000` HAGA ILEGIBLE EL FICHERO, y eso es FALSO para
-	# root: el kernel le salta la comprobacion de permisos. Medido el 2026-08-19 en el job
-	# `control-plane`, cuyo servicio de runner corre con HOME=/root — el mismo log lo dice. Ahi el
-	# linter LEE el fichero, encuentra la sentencia destructiva que la casilla de control acaba de
-	# plantar, y sale 1 con un hallazgo legitimo. La casilla lo leia como
+	# ⛔ THIS CELL RELIES ON `chmod 000` MAKING THE FILE UNREADABLE, and that is FALSE for
+	# root: the kernel skips the permission check for it. Measured on 2026-08-19 in the
+	# `control-plane` job, whose runner service runs with HOME=/root — the same log says so. There the
+	# linter READS the file, finds the destructive statement the control cell has just
+	# planted, and exits 1 with a legitimate finding. The cell read that as
 	#
-	#   «exit 1 pero nunca dijo UNVERIFIED — refused for an unnamed reason»
+	#   «exit 1 but never said UNVERIFIED — refused for an unnamed reason»
 	#
-	# es decir, acusaba al gate de refusar mal cuando el gate hizo exactamente lo correcto: la
-	# premisa del TEST era la que no se cumplia.
+	# that is, it accused the gate of refusing wrongly when the gate did exactly the right thing: the
+	# TEST's premise was the one that did not hold.
 	#
-	# No se veia antes porque este guion moria unas lineas mas arriba con «HOME: unbound
-	# variable»; al arreglar aquello, esto quedo al descubierto. Subir un limite o quitar un
-	# aborto no oculta el siguiente problema: lo ENSEÑA.
+	# It was not seen before because this script died a few lines above with «HOME: unbound
+	# variable»; fixing that exposed this. Raising a limit or removing an
+	# abort does not hide the next problem: it SHOWS it.
 	if [ "$(id -u)" = "0" ]; then
 		printf 'skip  %s: running as root, which ignores chmod 000 —\n' \
 			"migration linter refuses when a migration cannot be read"

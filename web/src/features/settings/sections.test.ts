@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { createRouter } from '@tanstack/react-router'
 import i18n from 'i18next'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -13,13 +14,34 @@ import {
   settingsSearchEntries,
   settingsSections,
 } from './sections'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 // The sections that host another page of the console, and the page each hosts.
 const HOSTED = [['setup', 'onboarding']] as const
 
+const SECTION_NAMES = import.meta.glob<{ nav: Record<string, string> }>(
+  '@/lib/i18n/locales/*/settings.json',
+  { eager: true, import: 'default' },
+)
+const PAGE_NAMES = import.meta.glob<{ items: Record<string, string> }>(
+  '@/lib/i18n/locales/*/nav.json',
+  { eager: true, import: 'default' },
+)
+
 describe('settings sections that host a page', () => {
   beforeAll(async () => {
     await i18n.changeLanguage('en')
+  })
+
+  // One page, one name: the Settings list, the palette and the page agree.
+  it.each(HOSTED)('names %s as the page %s, in every language', (id, view) => {
+    expect(Object.keys(SECTION_NAMES).length).toBeGreaterThanOrEqual(11)
+    for (const [file, bundle] of Object.entries(SECTION_NAMES)) {
+      const page = PAGE_NAMES[file.replace(/settings\.json$/, 'nav.json')]
+      expect(bundle.nav[id], file).toBe(page?.items[view])
+    }
   })
 
   it.each(HOSTED)(
@@ -72,9 +94,10 @@ describe('settings sections that host a page', () => {
       'newSessions',
       'notifications',
       'keyboard',
+      'dictation',
       'permissions',
-      'signIn',
       'edition',
+      'signIn',
       'about',
     ])
   })
@@ -142,5 +165,104 @@ describe('sections another place holds', () => {
     for (const { id } of SETTINGS_SECTIONS)
       expect(() => beforeLoad({ search: { section: id } })).not.toThrow()
     expect(() => beforeLoad({ search: {} })).not.toThrow()
+  })
+})
+
+describe('the Archive section', () => {
+  // The archive is the Sessions page's own sessions: offered where that page opens.
+  it('is offered only where the Sessions page opens', () => {
+    const only = (id: string) => (view: { id: string }) => view.id === id
+    expect(
+      settingsSections(false, only('sessions')).map((s) => s.id),
+    ).toContain('archive')
+    expect(
+      settingsSections(false, only('onboarding')).map((s) => s.id),
+    ).not.toContain('archive')
+  })
+
+  it('is found by the palette under its name', () => {
+    expect(
+      settingsSearchEntries(i18n.t, false, () => true).find(
+        (entry) => entry.id === 'archive',
+      )?.path,
+    ).toBe('/settings?section=archive')
+  })
+})
+
+describe('the palette after setup', () => {
+  // Setup leaves the Settings list once it is done (settings-section-navigation.tsx), but
+  // stays a section: the palette and its address still open it.
+  it('still finds Setup, where its page opens', () => {
+    expect(
+      settingsSearchEntries(i18n.t, true, () => true).map((e) => e.sectionId),
+    ).toContain('setup')
+  })
+})
+
+describe('the palette finds Appearance', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  // Font size and contrast are rows of General › Appearance: the palette's entry for
+  // General answers to their names, as the page's own search does.
+  it.each(['appearance', 'font size', 'contrast'])(
+    'opens General for «%s»',
+    (word) => {
+      const general = settingsSearchEntries(i18n.t, true, () => true).find(
+        (entry) => entry.id === 'general',
+      )
+      expect(general?.haystack.aliases.some((a) => a.includes(word))).toBe(true)
+    },
+  )
+})
+
+// My accounts, a person's own provider accounts, is a
+// section for whoever may make an account of their own (sessions:own-account:write), a member
+// included, and for nobody else. The gate is the production one, asked with that permission.
+describe('My accounts', () => {
+  const gateOf =
+    (held: string[]) => (_view: unknown, section?: { requires: string }) =>
+      !section || held.includes(section.requires)
+
+  it('is offered to a person who may make their own account, in the list and the palette', () => {
+    const gate = gateOf(['sessions:own-account:write'])
+    expect(settingsSections(false, gate).map((s) => s.id)).toContain('accounts')
+    expect(
+      settingsSearchEntries(i18n.t, false, gate).find(
+        (e) => e.sectionId === 'accounts',
+      )?.path,
+    ).toBe('/settings?section=accounts')
+  })
+
+  it('is offered to nobody who may not', () => {
+    const gate = gateOf([])
+    expect(settingsSections(true, gate).map((s) => s.id)).not.toContain(
+      'accounts',
+    )
+  })
+
+  it('is named in every language', () => {
+    for (const [file, bundle] of Object.entries(SECTION_NAMES))
+      expect(bundle.nav.accounts, file).toBeTruthy()
+  })
+})
+
+describe('Dictation', () => {
+  it('is offered in Settings and the palette from Community upward', () => {
+    const none = () => false
+    expect(settingsSections(false, none).map((s) => s.id)).toContain(
+      'dictation',
+    )
+    expect(
+      settingsSearchEntries(i18n.t, false, none).find(
+        (e) => e.sectionId === 'dictation',
+      )?.path,
+    ).toBe('/settings?section=dictation')
+  })
+
+  it('is named in every language', () => {
+    for (const [file, bundle] of Object.entries(SECTION_NAMES))
+      expect(bundle.nav.dictation, file).toBeTruthy()
   })
 })

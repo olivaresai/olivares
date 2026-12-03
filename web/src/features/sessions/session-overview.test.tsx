@@ -1,14 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE FACTS THE THREAD'S HEADER NO LONGER SAYS: the working folder in plain words, who
 // manages the session, its mode and what it did. A session with no conversation of its own
 // paints this block as the thread's body.
-import { act, screen } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
-import type { RunDTO } from '@/features/agentops/types'
+import { COST_VIEW } from '@/features/registry'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { mergeSessions } from './provenance'
 import { SessionOverview } from './session-overview'
 import type { LiveDTO } from './types'
@@ -52,6 +53,10 @@ const live: LiveDTO = {
 
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: false,
+    reads_agent_transcripts: false,
     run_ref: 'run-1',
     transport: 'stream-json',
     permission_mode: 'default',
@@ -220,5 +225,39 @@ describe('SessionOverview — what the session has spent', () => {
   it('paints no usage line when the tool reported nothing', () => {
     renderOverview(run())
     expect(screen.queryByTestId('context-usage')).toBeNull()
+  })
+
+  it('says what the session cost to a person who can open Usage', () => {
+    renderOverview(
+      run({ input_tokens: 12, output_tokens: 18, cost_micro_usd: 42000 }),
+    )
+    expect(screen.getByTestId('context-usage')).toHaveTextContent('$0.042')
+    cleanup()
+    // No meter: the facts line says it.
+    renderOverview(run(), undefined, { cost_micro_usd: 42000 })
+    expect(screen.getByTestId('narrative-facts')).toHaveTextContent('$0.042')
+  })
+
+  it('keeps the session cost where Usage does not open (U1)', () => {
+    // The Usage page and the cost view are Engineer; what this session cost is said in it
+    // in every edition, with no link to a page this person cannot open (in an edition
+    // without the cost view there is no link either).
+    auth.can = (permission) =>
+      permission !== 'sessions:account:read' &&
+      permission !== COST_VIEW?.permission
+    renderOverview(
+      run({ input_tokens: 12, output_tokens: 18, cost_micro_usd: 42000 }),
+    )
+    const meter = screen.getByTestId('context-usage')
+    expect(meter).toHaveTextContent('12 in / 18 out tokens · $0.042')
+    expect(meter.querySelector('a')).toBeNull()
+    cleanup()
+    renderOverview(run({ input_tokens: 12, output_tokens: 18 }))
+    expect(screen.getByTestId('context-usage')).toHaveTextContent(
+      'cost not reported',
+    )
+    cleanup()
+    renderOverview(run(), undefined, { cost_micro_usd: 42000 })
+    expect(screen.getByTestId('narrative-facts')).toHaveTextContent('$0.042')
   })
 })

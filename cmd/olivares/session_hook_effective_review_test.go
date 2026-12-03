@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,13 +40,14 @@ func TestSessionClaudeReviewDescribesEffectiveRewrite(t *testing.T) {
 			intent.AllowedTools = []string{"Bash(printf *)", "Bash(echo *)", "Write(./src/**)", "WebFetch"}
 			tool, field, original, effective := "Bash", "command", "printf original-command", "echo reviewed-command"
 			denyReason := ""
-			if scenario == "write path without contents" {
+			switch scenario {
+			case "write path without contents":
 				tool, field = "Write", "file_path"
 				original, effective = filepath.Join(intent.FolderPath, "src", "original"), filepath.Join(intent.FolderPath, "src", "effective")
-			} else if scenario == "oversized effective command" {
+			case "oversized effective command":
 				effective = "echo " + strings.Repeat("x", 16384)
 				denyReason = "command too long to review (16389 bytes)"
-			} else if scenario == "unreviewable tool rewrite" {
+			case "unreviewable tool rewrite":
 				tool, field = "WebFetch", "url"
 				original, effective = "https://example.invalid/original", "https://example.invalid/effective"
 				denyReason = "rewritten tool input is unavailable for human review"

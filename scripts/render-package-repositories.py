@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Render deterministic, signed apt/rpm-md/apk repositories from release packages."""
@@ -25,12 +25,15 @@ from html import escape
 from pathlib import Path
 
 from package_repository_lib import (
+    INVENTORIES,
     ContractError,
     Package,
     SHA256,
     UnmeasurableError,
     digest_file,
     load_release_packages,
+    rpm_tree_arches,
+    rpm_tree_packages,
     write_canonical_json,
 )
 
@@ -352,14 +355,14 @@ def render_apt(root: Path, channel: str, packages: list[Package], signer: Signer
     date = dt.datetime.fromtimestamp(epoch, tz=dt.timezone.utc)
     valid_until = dt.datetime.fromtimestamp(valid, tz=dt.timezone.utc)
     release = [
-        "Origin: Olivares.AI",
+        "Origin: Olivares AI",
         "Label: Olivares AI",
         f"Suite: {channel}",
         f"Codename: {channel}",
         f"Version: {packages[0].source_name.split('_')[1]}",
         f"Date: {format_datetime(date, usegmt=True)}",
         f"Valid-Until: {format_datetime(valid_until, usegmt=True)}",
-        "Architectures: amd64 arm64",
+        "Architectures: " + " ".join(sorted(item.arch for item in packages if item.format == "deb")),
         "Components: main",
         f"Description: Olivares AI {channel} repository",
         "SHA256:",
@@ -376,16 +379,14 @@ def render_apt(root: Path, channel: str, packages: list[Package], signer: Signer
     return records
 
 
-def rpm_primary(package: Package, location: str, epoch: int) -> bytes:
+def rpm_primary_entry(package: Package, location: str, epoch: int) -> str:
     summary = " ".join(package.description.splitlines()).strip()
     evr = f'{package.version}-{package.release}'
     provides = package.provides or (package.name,)
     entries = "".join(
         f'<rpm:entry name="{escape(name)}"/>' for name in sorted(set(provides))
     )
-    value = f'''<?xml version="1.0" encoding="UTF-8"?>
-<metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm" packages="1">
-  <package type="rpm">
+    return f'''  <package type="rpm">
     <name>{escape(package.name)}</name>
     <arch>{escape(package.arch)}</arch>
     <version epoch="{package.epoch}" ver="{escape(package.version)}" rel="{escape(package.release)}"/>
@@ -407,18 +408,34 @@ def rpm_primary(package: Package, location: str, epoch: int) -> bytes:
       <rpm:provides>{entries}</rpm:provides>
     </format>
   </package>
-</metadata>
 '''
+
+
+def rpm_primary(served: list[tuple[Package, str]], epoch: int) -> bytes:
+    """primary.xml for one rpm-md tree: one package element per (package, location), in that order."""
+    body = "".join(rpm_primary_entry(package, location, epoch) for package, location in served)
+    value = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm" '
+        f'packages="{len(served)}">\n{body}</metadata>\n'
+    )
     return value.encode("utf-8")
 
 
 def render_rpm(root: Path, channel: str, packages: list[Package], signer: Signer, epoch: int) -> list[dict[str, object]]:
+    """One rpm-md tree per architecture, serving that architecture's rpm and the noarch policy rpm.
+
+    The manifest holds one record per served file, so a noarch rpm has one record in each tree.
+    """
     records: list[dict[str, object]] = []
-    for package in sorted((item for item in packages if item.format == "rpm"), key=lambda item: item.arch):
-        arch_root = root / channel / "rpm" / package.arch
-        package_rel = Path("Packages") / package.source_name
-        copy_package(package, arch_root / package_rel, epoch)
-        primary = rpm_primary(package, package_rel.as_posix(), epoch)
+    for arch in rpm_tree_arches(packages):
+        arch_root = root / channel / "rpm" / arch
+        served: list[tuple[Package, str]] = []
+        for package in rpm_tree_packages(packages, arch):
+            package_rel = Path("Packages") / package.source_name
+            copy_package(package, arch_root / package_rel, epoch)
+            served.append((package, package_rel.as_posix()))
+        primary = rpm_primary(served, epoch)
         primary_gz = gzip_bytes(primary)
         primary_digest = hashlib.sha256(primary_gz).hexdigest()
         primary_name = f"{primary_digest}-primary.xml.gz"
@@ -444,18 +461,19 @@ def render_rpm(root: Path, channel: str, packages: list[Package], signer: Signer
         signer.detach(repomd_path, signature)
         signature.chmod(0o644)
         os.utime(signature, (epoch, epoch), follow_symlinks=False)
-        records.append(
-            {
-                "format": "rpm",
-                "asset": package.source_name,
-                "asset_arch": package.asset_arch,
-                "internal_arch": package.arch,
-                "repo_path": (Path(channel) / "rpm" / package.arch / package_rel).as_posix(),
-                "sha256": package.sha256,
-                "size": package.size,
-                "version": f"{package.version}-{package.release}",
-            }
-        )
+        for package, location in served:
+            records.append(
+                {
+                    "format": "rpm",
+                    "asset": package.source_name,
+                    "asset_arch": package.asset_arch,
+                    "internal_arch": package.arch,
+                    "repo_path": f"{channel}/rpm/{arch}/{location}",
+                    "sha256": package.sha256,
+                    "size": package.size,
+                    "version": f"{package.version}-{package.release}",
+                }
+            )
     return records
 
 
@@ -470,38 +488,40 @@ def adopt_s3_rpm(
     """Take this channel's rpm-md trees from S3's signed path instead of render_rpm.
 
     S3 (test-rpm-repository.sh --publish-rpm) re-signs each release rpm header
-    and writes rpm-md, repomd.xml.asc and delivery.json per arch. The record
-    carries the served rpm's digest and size; verify-package-repositories.py
-    --rpm-s3 checks the tree with S3's verifier and binds each rpm to the
-    payload of its authenticated release asset.
+    and writes rpm-md, repomd.xml.asc and delivery.json per arch, each tree
+    serving that arch's rpm and the noarch policy rpm. Each record carries the
+    served rpm's digest and size; verify-package-repositories.py --rpm-s3
+    checks the tree with S3's verifier and binds each rpm to the payload of
+    its authenticated release asset.
     """
     records: list[dict[str, object]] = []
     source_root = rpm_tree / channel / "rpm"
     if not source_root.is_dir() or source_root.is_symlink():
         blind(f"S3 rpm tree for {channel} is missing: {source_root}")
-    rpms = sorted((item for item in packages if item.format == "rpm"), key=lambda item: item.arch)
-    if sorted(entry.name for entry in source_root.iterdir()) != sorted(package.arch for package in rpms):
+    arches = rpm_tree_arches(packages)
+    if sorted(entry.name for entry in source_root.iterdir()) != arches:
         fail(f"S3 rpm tree for {channel} does not hold exactly the release rpm arches")
-    for package in rpms:
-        source = source_root / package.arch
+    for arch in arches:
+        source = source_root / arch
         try:
             delivery = json.loads((source / "delivery.json").read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError):
-            fail(f"S3 delivery.json for {channel}/{package.arch} is not readable JSON")
+            fail(f"S3 delivery.json for {channel}/{arch} is not readable JSON")
+        served = rpm_tree_packages(packages, arch)
         entries = delivery.get("packages") if isinstance(delivery, dict) else None
         if (
             not isinstance(delivery, dict)
             or delivery.get("schema") != RPM_DELIVERY_SCHEMA
             or delivery.get("key_fingerprint") != fingerprint
             or not isinstance(entries, list)
-            or len(entries) != 1
-            or not isinstance(entries[0], dict)
+            or len(entries) != len(served)
+            or not all(isinstance(entry, dict) for entry in entries)
         ):
-            fail(f"S3 delivery.json for {channel}/{package.arch} is not one package signed by the descriptor key")
-        entry = entries[0]
-        if (entry.get("name"), entry.get("arch"), entry.get("nevra")) != (package.name, package.arch, rpm_nevra(package)):
-            fail(f"S3 delivery.json for {channel}/{package.arch} does not name {rpm_nevra(package)}")
-        target = root / channel / "rpm" / package.arch
+            fail(
+                f"S3 delivery.json for {channel}/{arch} is not {len(served)} packages signed by the descriptor key"
+            )
+        by_name = {entry.get("name"): entry for entry in entries}
+        target = root / channel / "rpm" / arch
         for directory, dirnames, filenames in os.walk(source):
             for name in sorted((*dirnames, *filenames)):
                 entry_path = Path(directory) / name
@@ -510,21 +530,25 @@ def adopt_s3_rpm(
             for name in sorted(filenames):
                 source_file = Path(directory) / name
                 write_bytes(target / source_file.relative_to(source), source_file.read_bytes(), epoch)
-        served = target / str(entry.get("file", ""))
-        if not served.is_file() or digest_file(served) != entry.get("sha256"):
-            fail(f"S3 rpm for {channel}/{package.arch} does not match its delivery.json digest")
-        records.append(
-            {
-                "format": "rpm",
-                "asset": package.source_name,
-                "asset_arch": package.asset_arch,
-                "internal_arch": package.arch,
-                "repo_path": (Path(channel) / "rpm" / package.arch / str(entry["file"])).as_posix(),
-                "sha256": str(entry["sha256"]),
-                "size": served.stat().st_size,
-                "version": f"{package.version}-{package.release}",
-            }
-        )
+        for package in served:
+            entry = by_name.get(package.name)
+            if entry is None or (entry.get("arch"), entry.get("nevra")) != (package.arch, rpm_nevra(package)):
+                fail(f"S3 delivery.json for {channel}/{arch} does not name {rpm_nevra(package)}")
+            served_file = target / str(entry.get("file", ""))
+            if not served_file.is_file() or digest_file(served_file) != entry.get("sha256"):
+                fail(f"S3 rpm {package.name} for {channel}/{arch} does not match its delivery.json digest")
+            records.append(
+                {
+                    "format": "rpm",
+                    "asset": package.source_name,
+                    "asset_arch": package.asset_arch,
+                    "internal_arch": package.arch,
+                    "repo_path": (Path(channel) / "rpm" / arch / str(entry["file"])).as_posix(),
+                    "sha256": str(entry["sha256"]),
+                    "size": served_file.stat().st_size,
+                    "version": f"{package.version}-{package.release}",
+                }
+            )
     return records
 
 
@@ -593,6 +617,12 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help="S3 output of test-rpm-repository.sh --publish-rpm; replaces the unsigned rpm render",
     )
+    parser.add_argument(
+        "--inventory",
+        choices=sorted(INVENTORIES),
+        default="release",
+        help="candidate: a release candidate's amd64 deb and rpm, signed only with a test key",
+    )
     return parser.parse_args()
 
 
@@ -610,7 +640,9 @@ def main() -> int:
         if not args.out.parent.is_dir():
             blind(f"output parent is missing: {args.out.parent}")
         descriptor, openpgp_secret, apk_secret, openpgp_passphrase, apk_passphrase = read_descriptor()
-        packages = load_release_packages(args.checksums, args.artifact_dir, args.version)
+        if args.inventory != "release" and descriptor["environment"] != "test":
+            fail("the candidate inventory is signed only with a test key")
+        packages = load_release_packages(args.checksums, args.artifact_dir, args.version, args.inventory)
         scratch_parent = Path(os.environ.get("TMPDIR", "/tmp"))
         if not scratch_parent.is_dir():
             blind(f"TMPDIR is missing: {scratch_parent}")
@@ -664,7 +696,9 @@ def main() -> int:
                     "apk_public_key_name": descriptor["apk_public_key_name"],
                     "apk_public_key_sha256": descriptor["apk_public_key_sha256"],
                 },
-                "packages": sorted(records, key=lambda item: (str(item["format"]), str(item["asset_arch"]))),
+                "packages": sorted(
+                    records, key=lambda item: (str(item["format"]), str(item["asset_arch"]), str(item["repo_path"]))
+                ),
             }
             manifest_path = staging / args.channel / "repository-manifest.json"
             manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -685,7 +719,7 @@ def main() -> int:
                     (Path(directory) / name).chmod(0o755)
             os.replace(staging, args.out)
         print(
-            f"render-package-repositories: OK — {args.channel}, 6 release assets, "
+            f"render-package-repositories: OK — {args.channel}, {len(packages)} release assets, "
             f"apt/rpm/apk metadata signed -> {args.out}"
         )
         return 0

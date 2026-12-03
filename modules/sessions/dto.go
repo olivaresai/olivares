@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,6 +38,19 @@ type liveDTO struct {
 	DurationSeconds int64  `json:"duration_seconds"`
 	Goal            string `json:"goal,omitempty"`
 	Summary         string `json:"summary,omitempty"`
+	// LastMessage is the session's last assistant message, trimmed to what two lines of a
+	// tile show (live_last_message.go). It is read from the session's transcript when the
+	// list or the read by live_ref is answered, never stored, and only for a caller who may
+	// read that conversation (sessions:output:read over the run): the live read alone is not
+	// that permission. Omitted when the session has no run, no answer yet, or the caller
+	// may not read it (then LastMessageWithheld says so).
+	LastMessage string `json:"last_message,omitempty"`
+	// LastMessageWithheld is true when the row has a run and the caller may not read its
+	// conversation (the conversation door refused), so a tile shows no words rather than
+	// taking the row for a session that has not answered yet. The transcript is not read for
+	// such a caller, so it says nothing of the conversation, not even whether there is one.
+	// Omitted otherwise.
+	LastMessageWithheld bool `json:"last_message_withheld,omitempty"`
 	// Unclaimed reports activity seen from a session holding no live claim
 	// (SG-02). It is sticky and it is NOT folded into cc_state: silent_evasion
 	// means the connector caught a discrepancy, and an unclaimed session is a
@@ -115,15 +128,19 @@ func (m *Module) toLiveDTO(rec model.Record) liveDTO {
 }
 
 // liveSnapshot is a live DTO tagged with its tenant, so the broker delivers it
-// only to subscribers authorized for that tenant.
+// only to subscribers authorized for that tenant, and with its row's run lineage,
+// so a reader placed in a department hears only its department's runs.
 type liveSnapshot struct {
 	tenant model.TenantID
-	dto    liveDTO
+	// workspace is the row's run lineage (authz_workspace_id); zero for a row that
+	// names no run or whose run has none.
+	workspace model.ID
+	dto       liveDTO
 }
 
 // snapshot builds a tenant-tagged snapshot for the stream broker.
 func (m *Module) snapshot(rec model.Record, tenant model.TenantID) liveSnapshot {
-	return liveSnapshot{tenant: tenant, dto: m.toLiveDTO(rec)}
+	return liveSnapshot{tenant: tenant, workspace: model.ID(rec.String(colRunAuthzWorkspaceID)), dto: m.toLiveDTO(rec)}
 }
 
 // timelineDTO is one replayable event in a session's history.
@@ -166,7 +183,11 @@ func durationSeconds(first, last string) int64 {
 	return d
 }
 
-var writeJSON = api.WriteJSON
-
 // errorBody is the small error envelope module endpoints return.
 var errorBody = api.ModuleErrorBody
+
+// deletedDTO is the answer of a removal that reports it: the session, the folder or the
+// file is gone.
+type deletedDTO struct {
+	Deleted bool `json:"deleted"`
+}

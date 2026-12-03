@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,7 @@
 // confirmation to discard a worktree is the only thing that adds a body.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 
 interface Sent {
   method: string
@@ -44,8 +44,8 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('agentOpsApi.cleanup', () => {
   it('posts no body unless the discard is confirmed', async () => {
-    await agentOpsApi.cleanup('run_1')
-    await agentOpsApi.cleanup('run_1', false)
+    await agentOpsApi.cleanup('run_1', false, { tenant: 't1' })
+    await agentOpsApi.cleanup('run_1', false, { tenant: 't1' })
     expect(sent).toEqual([
       { method: 'POST', path: '/v1/m/sessions/runs/run_1/cleanup', body: null },
       { method: 'POST', path: '/v1/m/sessions/runs/run_1/cleanup', body: null },
@@ -53,7 +53,7 @@ describe('agentOpsApi.cleanup', () => {
   })
 
   it('posts the confirmation when the person gave it', async () => {
-    await agentOpsApi.cleanup('run_1', true)
+    await agentOpsApi.cleanup('run_1', true, { tenant: 't1' })
     expect(sent).toHaveLength(1)
     expect(sent[0].method).toBe('POST')
     expect(sent[0].path).toBe('/v1/m/sessions/runs/run_1/cleanup')

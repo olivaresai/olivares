@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,7 +32,7 @@ func openWorkspace(t *testing.T, m *Module, tenant model.TenantID, params Create
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(resolved.closeReadOnlyHandles)
+	t.Cleanup(resolved.close)
 	return resolved
 }
 
@@ -74,9 +74,21 @@ func TestChildSpecGivesAContainerItsMountsAndNoLandlockPolicy(t *testing.T) {
 		{HostPath: hooks, Target: "/workspace/.git/hooks", ReadOnly: true},
 		{HostPath: gitConfig, Target: "/workspace/.git/config", ReadOnly: true},
 	} {
-		if !slices.Contains(spec.Binds, want) {
+		i := slices.IndexFunc(spec.Binds, func(b ContainerBind) bool {
+			return b.HostPath == want.HostPath && b.Target == want.Target && b.ReadOnly == want.ReadOnly && b.NoRelabel == want.NoRelabel
+		})
+		if i < 0 {
 			t.Errorf("binds lack %+v:\n%+v", want, spec.Binds)
+			continue
 		}
+		// What lies in the folder is mounted with what the engine holds there, for the
+		// container's folder check; the account homes are the engine's own and carry none.
+		if inFolder := strings.HasPrefix(want.Target, "/workspace/"); inFolder != (spec.Binds[i].Held != nil && spec.Binds[i].Held.Ino != 0) {
+			t.Errorf("bind %+v: held = %+v, want it held exactly when it lies in the folder", want, spec.Binds[i].Held)
+		}
+	}
+	if spec.Workspace == nil || spec.Workspace.Held == nil || spec.Workspace.Held.Ino == 0 {
+		t.Errorf("the folder's mount does not carry the directory the engine holds: %+v", spec.Workspace)
 	}
 	if !slices.Contains(spec.Binds, ContainerBind{HostPath: managed, Target: "/etc/claude-code", ReadOnly: true, NoRelabel: true}) {
 		t.Errorf("the host's Claude Code managed settings are not what the container reads:\n%+v", spec.Binds)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-overlay-candidate-facts.sh — the overlay facts of ONE EXACT CANDIDATE, read from
@@ -31,7 +31,7 @@
 # pair included, because qualifying a pair belongs to the authenticated producer, not to this.
 #
 # Output: one JSON document (schema overlay-candidate-facts/v1) on stdout; diagnostics on stderr.
-# ⛔ `go run` COLAPSA EL CODIGO DE SALIDA, as in the live reader: the AST reader is built, then run.
+# ⛔ `go run` COLLAPSES THE EXIT CODE, as in the live reader: the AST reader is built, then run.
 
 set -euo pipefail
 NAME=check-overlay-candidate-facts

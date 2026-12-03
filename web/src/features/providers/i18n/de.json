@@ -2,17 +2,13 @@
   "deepSummary": "{{model}}: Werkzeuge {{tools}} · Streaming {{streaming}} · Nutzung {{usage}} · Kontext {{context}} (Server)",
   "title": "Anbieter",
   "subtitle": "Ein Cloud-Zugangsschlüssel oder ein lokaler Modell-Endpunkt, mit dem Ihre Agentenwerkzeuge arbeiten.",
+  "assignOff": "Ein Anbieter hier erreicht nur seine Administratoren, bis er zugewiesen ist. Um ihn zuzuweisen, schalten Sie «Source binding» unter Einstellungen › Module ein.",
   "nav": "Anbieter",
   "rowMenu": "Zeilenaktionen für {{name}}",
   "empty": {
     "title": "Noch kein Anbieter registriert",
     "description": "Verbinden Sie Anthropic, OpenAI oder xAI mit einem API-Schlüssel oder fügen Sie Ollama lokal ohne Schlüssel hinzu, und testen Sie dann die Verbindung.",
     "action": "Ersten Anbieter hinzufügen"
-  },
-  "emptyFiltered": {
-    "title": "Kein Anbieter passt zu diesem Filter",
-    "description": "Entfernen Sie den Filter, um alle registrierten Anbieter zu sehen.",
-    "action": "Alle anzeigen"
   },
   "forbidden": {
     "title": "Sie dürfen die Anbieter dieses Mandanten nicht lesen",
@@ -22,9 +18,16 @@
     "name": "Name",
     "kind": "Art",
     "key": "Schlüssel",
+    "lastRotated": "Zuletzt rotiert",
+    "usedBy": "Verwendet von",
+    "usedByUnread": "Welche Profile welchen Schlüssel verwenden, konnte nicht gelesen werden.",
+    "usedByPartial": "Einige Profile wurden nicht gelesen: Ein Schlüssel kann mehr Profile haben als angezeigt.",
     "state": "Zustand",
     "connection": "Verbindung",
-    "actions": "Aktionen"
+    "actions": "Aktionen",
+    "spend": "Ausgaben, 30 Tage",
+    "spendUnread": "Was jeder Schlüssel ausgegeben hat, konnte nicht gelesen werden.",
+    "spendOwn": "Ihre Ausgaben, 30 Tage"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -37,14 +40,15 @@
   "kindHints": {
     "anthropic": "Claude Code. Setzt ANTHROPIC_API_KEY.",
     "openai": "Codex. Setzt OPENAI_API_KEY.",
-    "xai": "Grok. Setzt XAI_API_KEY.",
-    "gemini": "Gemini CLI über die offizielle Google-API. Verwendet einen Gemini-API-Schlüssel.",
+    "xai": "OpenCode. Grok Build läuft nur mit seiner eigenen Anmeldung, nicht mit einem Schlüssel aus Anbieter.",
+    "gemini": "Antigravity über die offizielle Google-API. Verwendet einen Gemini-API-Schlüssel.",
     "openai_compatible": "Jeder Endpunkt in OpenAI-Form. Setzt OPENAI_API_KEY und OPENAI_BASE_URL; der Endpunkt ist erforderlich.",
     "ollama": "Lokale Modelle für OpenCode. Kein API-Schlüssel. Verwenden Sie den nativen Ollama-Endpunkt; der Test liest Modellmetadaten."
   },
   "states": {
     "active": "Aktiv",
-    "revoked": "Widerrufen"
+    "revoked": "Widerrufen",
+    "disabled": "Deaktiviert"
   },
   "probe": {
     "never": "Nicht getestet",
@@ -58,6 +62,7 @@
     "models": "{{n}} Modelle",
     "latency": "{{ms}} ms",
     "at": "Getestet {{when}}",
+    "cause": "Grund: {{detail}}",
     "local": {
       "neverHint": "Dieser Endpunkt wurde noch nicht getestet. Die Registrierung belegt nicht seine Funktion.",
       "okHint": "Der lokale Endpunkt hat geantwortet und seine Modelle aufgelistet.",
@@ -70,7 +75,11 @@
     "testing": "Wird getestet…",
     "rotate": "Schlüssel wechseln",
     "revoke": "Widerrufen",
-    "details": "Details"
+    "details": "Details",
+    "disable": "Deaktivieren",
+    "enable": "Aktivieren",
+    "assignProvider": "Wer diesen Anbieter nutzen darf",
+    "assign": "{{tool}} zuweisen"
   },
   "create": {
     "title": "Anbieter hinzufügen",
@@ -91,10 +100,9 @@
     "submitting": "Wird versiegelt…",
     "cancel": "Abbrechen",
     "success": "Anbieter hinzugefügt.",
-    "testNext": "Verbindung jetzt testen",
     "registering": "Wird registriert…",
     "localNameHint": "Ihre Bezeichnung für diesen Endpunkt. Sie erscheint in der Auswahl.",
-    "advanced": "Advanced: custom endpoint",
+    "advanced": "Erweitert: eigener Endpunkt",
     "missingFields": "Füllen Sie die fehlenden Felder aus: {{fields}}.",
     "requiredEndpointHint": "Geben Sie den Endpunkt des Dienstes ein: https oder unverschlüsseltes http an einer Loopback- oder privaten Netzwerkadresse.",
     "worksWith": "Funktioniert mit {{tools}}",
@@ -121,33 +129,27 @@
   },
   "detail": {
     "title": "Anbieter",
-    "reference": "Referenz",
     "endpoint": "Endpunkt",
     "officialEndpoint": "Der offizielle Endpunkt des Anbieters",
-    "created": "Registriert",
-    "revoked": "Widerrufen",
-    "models": "Modelle, die der letzte Test aufgelistet hat",
-    "noModels": "Noch keine Modellliste. Testen Sie die Verbindung.",
     "close": "Schließen"
   },
-  "vaultUnavailable": {
-    "title": "Diese Installation kann keine Anbieter-Zugangsdaten speichern",
-    "description": "Es ist kein versiegelter Tresor eingerichtet, daher verweigert die Engine das Speichern eines Schlüssels, statt einen zu speichern, den sie nicht schützen kann. Eine Administratorin muss den Secret-Sealer konfigurieren."
-  },
   "truncation": {
-    "label": "{{n}} Anbieter angezeigt; es gibt mehr",
+    "label_one": "{{count}} Anbieter angezeigt; es gibt mehr",
+    "label_other": "{{count}} Anbieter angezeigt; es gibt mehr",
     "hint": "Diese Liste ist eine Seite. Grenzen Sie sie ein, oder nutzen Sie `olivares provider ls` für den vollständigen Satz."
   },
   "bind": {
-    "title": "Profil binden",
-    "description": "Neue Starts des gewählten Profils verwenden {{name}}. Laufende Sitzungen behalten ihren Anbieter.",
-    "profile": "Profil",
-    "choose": "Kompatibles Profil wählen",
-    "empty": "Kein kompatibles aktives Profil. Erstellen Sie eines unter Anbieterprofile.",
-    "more": "Weitere Profile laden",
-    "unavailable": "Profilrechte oder ein kompatibles aktives Profil fehlen.",
-    "loadError": "Profile konnten nicht geladen werden.",
-    "success": "Anbieter an das Profil gebunden."
+    "title": "Mit einem Konto verwenden",
+    "description": "Neue Sitzungen des gewählten Kontos verwenden {{name}}. Laufende Sitzungen behalten ihren Anbieter.",
+    "profile": "Konto",
+    "choose": "Konto auswählen",
+    "empty": "Noch kein Konto eines Werkzeugs, das {{name}} verwendet. Starten Sie eine Sitzung mit diesem Schlüssel: Das Konto des Werkzeugs wird beim Start der Sitzung eingerichtet.",
+    "startSession": "Sitzung starten",
+    "openTools": "KI-Werkzeuge öffnen",
+    "more": "Weitere Konten laden",
+    "unavailable": "Ihre Rolle kann hier keine Konten ändern, oder das Konto verwendet diesen Schlüssel nicht mehr.",
+    "loadError": "Die Konten konnten nicht gelesen werden.",
+    "success": "Das Konto verwendet jetzt diesen Schlüssel."
   },
   "defaultModel": {
     "title": "Standardmodell",
@@ -171,5 +173,77 @@
   "section": {
     "title": "API-Schlüssel",
     "add": "API-Schlüssel hinzufügen"
+  },
+  "stateChange": {
+    "disabled": "Anbieter deaktiviert. Gebundene Profile verweigern neue Starts, bis er wieder aktiviert ist.",
+    "active": "Anbieter aktiviert."
+  },
+  "keyReferences": {
+    "title": "Anbieter-Schlüsselreferenzen",
+    "description": "Gesteuerte Referenzen auf Anbieter-API-Schlüssel und Arbeitsbereiche. Es wird nur ein maskierter Hinweis gespeichert — niemals der Geheimniswert.",
+    "new": "Referenz hinzufügen",
+    "empty": "Keine Schlüsselreferenzen",
+    "emptyHint": "Eine Schlüsselreferenz verweist auf eine von der Engine gehaltene Zugangsinformation, nie auf das Geheimnis selbst. Zum Aufrufen eines Modells ist sie nicht nötig: Fügen Sie den Schlüssel selbst als API-Schlüssel hinzu.",
+    "maskedOnly": "Nur Referenz — der Geheimniswert wird niemals gespeichert oder angezeigt.",
+    "columns": {
+      "name": "Name",
+      "provider": "Anbieter",
+      "kind": "Art",
+      "extId": "Externe ID",
+      "hint": "Maskierter Hinweis",
+      "owner": "Eigentümer",
+      "status": "Status",
+      "created": "Erstellt"
+    },
+    "kind": {
+      "api_key": "API-Schlüssel",
+      "workspace": "Arbeitsbereich"
+    },
+    "dialog": {
+      "title": "Referenz hinzufügen",
+      "name": "Name",
+      "provider": "Anbieter",
+      "kind": "Referenzart",
+      "extId": "Externe ID",
+      "extIdHint": "Die Schlüssel-/Arbeitsbereichs-ID beim Anbieter (z. B. apikey_01). Nicht das Geheimnis.",
+      "owner": "Eigentümer",
+      "noSecretNote": "Dieses Formular akzeptiert niemals ein Geheimnis. Olivares speichert nur eine Referenz und einen maskierten Hinweis.",
+      "create": "Referenz hinzufügen",
+      "created": "Schlüsselreferenz hinzugefügt"
+    },
+    "truncated": "{{n}} Schlüssel geladen; es gibt mehr",
+    "truncatedHint": "Es gibt mehr Provider-Schlüsselreferenzen als angezeigt; diese Seite nimmt Zeilen nach ID. Ein hier fehlender Schlüssel belegt nicht, dass es für diesen Provider keine Zugangsdaten gibt. Die Tabellensortierung wirkt nur auf das Geladene.",
+    "tableEmpty": {
+      "title": "Noch keine Anbieterschlüsselreferenzen",
+      "description": "Fügen Sie mit der Anbieterkennung eine API-Schlüssel- oder Arbeitsbereichsreferenz hinzu; die Konsole nimmt den Zugangsdatenwert niemals an und speichert ihn nicht."
+    }
+  },
+  "spend": {
+    "notReported": "Nicht gemeldet",
+    "none": "Keine Sitzungen",
+    "ownNone": "Keine von Ihnen"
+  },
+  "organization": {
+    "choice": "Organisationsschlüssel",
+    "choiceHint": "Gehört niemandem: Nur Administratoren nutzen ihn, bis Sie ihn mit allen teilen oder zuweisen. Ohne Häkchen gehört der Schlüssel nur Ihnen.",
+    "share": "Mit allen teilen",
+    "unshare": "Nicht mehr teilen",
+    "sharedDone": "Mit allen auf dem Server geteilt",
+    "unsharedDone": "Nicht mehr geteilt",
+    "badge": "Der Organisation",
+    "departmentBadge": "Der Abteilung",
+    "sharedBadge": "Geteilt",
+    "departmentChoice": "Anbieter der Abteilung",
+    "departmentChoiceHint": "Gehört keiner einzelnen Person: Nur Administratoren und Helpdesk verwalten ihn, bis Sie ihn teilen oder einer Abteilung zuweisen."
+  },
+  "ownerless": {
+    "note": "In Olivares AI Community nutzen nur Administratoren einen Anbieterschlüssel ohne Eigentümer; jede Person fügt hier ihren eigenen Anbieter hinzu, und Olivares AI Engineer teilt einen Schlüssel mit allen.",
+    "lapsed": "Die Lizenz dieses Servers ist abgelaufen: Nur Administratoren nutzen einen Anbieterschlüssel ohne Eigentümer; jede Person fügt hier ihren eigenen Anbieter hinzu, und Olivares AI Engineer teilt wieder einen Schlüssel mit allen, sobald die Lizenz erneuert ist.",
+    "unlicensed": "Auf diesem Server ist keine Lizenz installiert: Nur Administratoren nutzen einen Anbieterschlüssel ohne Eigentümer; jede Person fügt hier ihren eigenen Anbieter hinzu. Mit einer Lizenz für Olivares AI Engineer wird ein Schlüssel mit allen geteilt.",
+    "invalid": "Die Lizenz dieses Servers ist nicht gültig: Nur Administratoren nutzen einen Anbieterschlüssel ohne Eigentümer; jede Person fügt hier ihren eigenen Anbieter hinzu. Mit einer gültigen Lizenz für Olivares AI Engineer wird ein Schlüssel mit allen geteilt."
+  },
+  "signInElsewhere": {
+    "text": "Möchten Sie sich stattdessen mit Ihrem Claude-, Antigravity-, ChatGPT- oder Grok-Abonnement anmelden?",
+    "link": "Unter KI-Werkzeuge anmelden"
   }
 }

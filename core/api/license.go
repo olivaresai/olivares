@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/olivaresai/olivares/core/license"
 )
 
 // LicenseService is the LIVE edition/license surface: install, observe and
@@ -64,6 +66,39 @@ type LicenseDisplayInfo struct {
 	SupportTier string
 	// SupportProfile is the signed v3 product tier, distinct from support relationship.
 	SupportProfile string
+	// LicensedEdition is the edition the live license entitles (license.Verified.Edition):
+	// community without one, "" for a product this build does not know.
+	LicensedEdition                                string
+	ExpiresAt, PaidThrough, LeaseUntil, GraceUntil *time.Time
+	// RenewedBy is LicenseStatus.RenewedBy, for the banner every administrator reads: how the next
+	// term reaches this server. Display only; empty says nothing.
+	RenewedBy string
+}
+
+// VerifiedLicenseDisplay projects only signed display facts. The caller supplies the
+// lifecycle status because revocation can override the verified document's own status.
+func VerifiedLicenseDisplay(v license.Verified, status string) LicenseDisplayInfo {
+	out := LicenseDisplayInfo{Status: status, Licensee: v.Licensee(), Plan: v.Plan(), SupportTier: v.SupportTier(), SupportProfile: v.SupportProfile(), LicensedEdition: v.Edition(license.Status(status))}
+	term := v.Term()
+	if !term.IsZero() {
+		out.ExpiresAt = &term
+		if end := v.RightEnds(); end.After(term) {
+			out.GraceUntil = &end
+		}
+	}
+	if v.IsCredentialV3() {
+		if base, ok := v.Credential.BaseGrant(); ok {
+			if t := base.PaidThrough; !t.IsZero() {
+				out.PaidThrough = &t
+			}
+			if base.Phase == license.PhaseRefundWindow || base.Phase == license.PhasePromotionHold {
+				if t := base.LeaseUntil; !t.IsZero() {
+					out.LeaseUntil = &t
+				}
+			}
+		}
+	}
+	return out
 }
 
 // LicenseStatus is the rendered edition/license view returned to the console/CLI.
@@ -73,11 +108,18 @@ type LicenseStatus struct {
 	// superset). It is precisely what a restart-free hot-apply CANNOT change; only a
 	// binary swap does (the one reboot in the Grafana in-place model).
 	Edition string `json:"edition"`
+	// LicensedEdition is the edition the live license entitles: community | engineer | business |
+	// enterprise; absent for a product this build does not know. A Community build stays Community
+	// whatever it says.
+	LicensedEdition string `json:"licensed_edition,omitempty"`
 	// HotApply is true when this engine applies a license change without a restart
 	// (always true here — the holder is live). Display honesty for the upgrade UX.
 	HotApply bool `json:"hot_apply"`
 	// Status is the license lifecycle: none | invalid | valid | expired | perpetual.
 	Status string `json:"status"`
+	// RenewalDiagnostic explains a credential renewal failure and its next step.
+	// It contains no credential or transport details and grants no rights.
+	RenewalDiagnostic string `json:"renewal_diagnostic,omitempty"`
 	// Source is the provenance: none | flag | env-path | env-inline | data-dir.
 	Source string `json:"source"`
 	// SourcePath is the file path when the source is a file (flag/env-path/data-dir).
@@ -88,40 +130,75 @@ type LicenseStatus struct {
 	ManagedExternally bool `json:"managed_externally"`
 
 	// The attested, DISPLAY-ONLY claims (present when verified — valid/expired/perpetual).
-	Licensee    string `json:"licensee,omitempty"`
-	Plan        string `json:"plan,omitempty"`
-	SupportTier string `json:"support_tier,omitempty"` // attested support relationship (display-only; never gates — SUPPORT.md)
+	// LicenseFingerprint is lowercase SHA256 of the signed source after strings.TrimSpace
+	// removes leading/trailing whitespace. Interior bytes are unchanged: no payload
+	// decoding or reserialization. Omitted for absent/unverified material; not an issuer key.
+	LicenseFingerprint string `json:"license_fingerprint,omitempty"`
+	Licensee           string `json:"licensee,omitempty"`
+	Plan               string `json:"plan,omitempty"`
+	SupportTier        string `json:"support_tier,omitempty"` // attested support relationship (display-only; never gates — SUPPORT.md)
 	// SupportProfile is the signed v3 product profile, not the legacy support relationship.
-	SupportProfile string     `json:"support_profile,omitempty"`
-	Features       []string   `json:"features,omitempty"`
-	MaxUsers       int        `json:"max_users"` // Deprecated: attested seat figure (0 = unlimited); IGNORED by every build since B10
-	IssuedAt       *time.Time `json:"issued_at,omitempty"`
+	SupportProfile string   `json:"support_profile,omitempty"`
+	Features       []string `json:"features,omitempty"`
+	// Addons are the ids of the business capability families (regulated, ai-runtime-security,
+	// compliance-packs, identity-scale) the license holds as add-on grants that still run, in the
+	// canon's order. Present only while the license status is valid, and a grant counts only until
+	// its own end: absent for an expired license, for a family whose line ended, for a base line
+	// alone and for a flat license (its feature tags are informational, never a grant). A Community
+	// build stays Community whatever it says: the families run in the Business build. Display only.
+	Addons   []string   `json:"addons,omitempty"`
+	IssuedAt *time.Time `json:"issued_at,omitempty"`
 	// ExpiresAt is the end of the base line's term before any grace: its effective boundary while
 	// provisional, its paid_through otherwise. While the base line is provisional that is the
-	// short lease, not the paid term, so a console must not present it as the licence expiry.
-	// A signed renewal grace end is not carried on this DTO.
+	// short lease, not the paid term, so a console must not present it as the license expiry.
+	// Any signed renewal grace is named separately by GraceUntil.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
-	// PaidThrough is the end of the term the buyer paid for (the date the licence email states).
+	// PaidThrough is the end of the term the buyer paid for (the date the license email states).
 	// Present for a v3 credential only; a flat license's ExpiresAt already is its term.
 	PaidThrough *time.Time `json:"paid_through,omitempty"`
+	// GraceUntil is the issuer-attested post-term boundary; absent means no additional grace.
+	GraceUntil *time.Time `json:"grace_until,omitempty"`
 	// LeaseUntil is the end of the provisional lease of the base line, present only while the base
 	// line is provisional (refund window or promotion hold). Absent once the term starts.
 	LeaseUntil *time.Time `json:"lease_until,omitempty"`
+	// Activation is "not_activated" when the license is valid but opens its edition only on the
+	// server it is activated on, and this server holds no activation for it; ActivationCommand is
+	// then the one command that activates it. Both are absent otherwise.
+	Activation        string `json:"activation,omitempty"`
+	ActivationCommand string `json:"activation_command,omitempty"`
+	// Renewal is "failing" from the first failed renewal of the instance lease of a license
+	// activated on this server while the lease still runs, "refused" when the license service
+	// answered and refused the renewal (the edition is then refused with license_renewal_refused
+	// once the lease is gone), and "not_renewed" once the lease ended unrenewed (the edition is
+	// then refused with license_not_renewed). RenewalWarning is the sentence to show, with the
+	// hours left while a lease runs; InstanceLeaseUntil is when the lease ends (or ended), absent
+	// when none runs. All three are absent when renewals succeed.
+	Renewal            string     `json:"renewal,omitempty"`
+	RenewalWarning     string     `json:"renewal_warning,omitempty"`
+	InstanceLeaseUntil *time.Time `json:"instance_lease_until,omitempty"`
+	// RenewedBy is how the next paid term of a valid license reaches this server
+	// (license.RenewedByService: this server renews it itself, nothing to do;
+	// license.RenewedByFile: nothing here renews it, so the next term is a new license file to
+	// install before expires_at). RenewalNote is the sentence `license status` prints for it.
+	// Both are absent when there is nothing true to say. Display only; they gate nothing.
+	RenewedBy   string `json:"renewed_by,omitempty"`
+	RenewalNote string `json:"renewal_note,omitempty"`
+	// ActiveOnThisServer is true while an instance lease of the valid license runs on this server;
+	// the license card then says «Active on this server». Absent offline, with no lease holder in
+	// the build, and once the lease ended. A license is active on one server at a time, and no field
+	// counts servers or instances (EDITIONS.md rule 6, F8). Display only; it grants nothing.
+	ActiveOnThisServer bool `json:"active_on_this_server,omitempty"`
 
-	// Live ACTIVE-USER usage. ActiveUsers is a usage figure, never a quota
-	// numerator: self-hosted accounts are unlimited in every tier (B10), which is
-	// why the console renders usage and no quota bar.
+	// SeatLimit, SeatLimited, ActiveUsers and ActiveUsersCapped counted people. EDITIONS.md rule 6
+	// («No count») forbids that in every edition, so no build fills them and they are omitted from
+	// the answer. The fields stay so a Go caller that names them still compiles.
 	//
-	// Deprecated: SeatLimit/SeatLimited are retained on the wire for compatibility with
-	// clients that still read them; this build reports unlimited (0/false) because
-	// nothing enforces a seat limit any more. Authenticator.SeatLimit normalizes any
-	// non-positive figure to (0,false), so "limited with a limit of zero" — which a
-	// client would read as "no account may exist" — can never reach the wire
-	// (core/auth/seatcap.go).
-	SeatLimit         int  `json:"seat_limit"` // with SeatLimited=false means unlimited
-	SeatLimited       bool `json:"seat_limited"`
-	ActiveUsers       int  `json:"active_users"`
-	ActiveUsersCapped bool `json:"active_users_capped,omitempty"` // count hit the display bound (render "N+")
+	// Deprecated: always zero, never sent. A client that read seat_limited as «limited» or
+	// seat_limit as a quota now finds neither, which means unlimited.
+	SeatLimit         int  `json:"seat_limit,omitempty"`
+	SeatLimited       bool `json:"seat_limited,omitempty"`
+	ActiveUsers       int  `json:"active_users,omitempty"`
+	ActiveUsersCapped bool `json:"active_users_capped,omitempty"`
 }
 
 // License service errors. NONE is an authorization control — they are edition/UX

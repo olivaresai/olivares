@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -35,13 +35,13 @@ set -u -o pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}" || { echo "check-migration-contiguity: COULD NOT CHECK: cannot enter ${ROOT}" >&2; exit 2; }
 
-# GitHub Actions pide un veredicto sobre el SHA que disparó el job, no sobre el HEAD mutable del
-# checkout reutilizado. `HEAD` sigue siendo el sujeto local cuando no hay GITHUB_SHA; en ese modo
-# se conserva `git ls-files` más abajo para que una migración recién indexada cuente.
+# GitHub Actions asks for a verdict on the SHA that triggered the job, not on the mutable HEAD of the
+# reused checkout. `HEAD` remains the local subject when there is no GITHUB_SHA; in that mode
+# `git ls-files` further below is kept so that a freshly indexed migration counts.
 #
-# ⛔ NO SE RESUELVE EL REF FUERA DE UN REPOSITORIO. Este gate viaja también en el export público,
-# donde no hay `.git` y la versión de KERNEL se repliega a disco de forma declarada. Un runner puede
-# conservar GITHUB_SHA en ese contexto: convertir su ausencia de repo en rc=2 rompería el export.
+# ⛔ THE REF IS NOT RESOLVED OUTSIDE A REPOSITORY. This gate also travels in the public export,
+# where there is no `.git` and the KERNEL version falls back to disk in a declared way. A runner may
+# keep GITHUB_SHA in that context: turning its repo absence into rc=2 would break the export.
 TREE_REF="${GITHUB_SHA:-HEAD}"
 REPO_AVAILABLE=0
 TREE_SHA=""
@@ -63,30 +63,30 @@ fi
 # repository runs zsh interactively, zsh does NOT word-split an unquoted
 # variable, and the loop would run ONCE over the whole string while looking
 # exactly like it iterated.
-DIRS_POR_DEFECTO="cloud/control-plane/migrations"
-MIGRATION_DIRS="${OLIVARES_MIGRATION_DIRS:-$DIRS_POR_DEFECTO}"
+DEFAULT_DIRS="cloud/control-plane/migrations"
+MIGRATION_DIRS="${OLIVARES_MIGRATION_DIRS:-$DEFAULT_DIRS}"
 
-# ⛔ LA TERCERA RESPUESTA, Y VA ANTES DEL BUCLE A PROPOSITO. El repliegue por directorio
-# ausente sale con exit 2 DENTRO del bucle (tres sitios, :93/:101/:109), asi que una guarda
-# puesta en el `looked -eq 0` de mas abajo seria inalcanzable — lo medi antes de escribir
-# esto. En el arbol PUBLICADO `cloud/control-plane` se cura fuera entero: la pata no tiene
-# sujeto y nunca lo tendra, asi que ese 2 es correcto como «no he mirado» y es RUIDO como
-# veredicto, y en el CI publico tumba el job por una ausencia deliberada. Quien distingue es
-# el clasificador de hub-leg.sh —firma del generador MAS ausencia de todo camino hub-only—,
-# nunca un fichero-marcador suelto, que es una contraseña que cualquier copia teclea.
+# ⛔ THE THIRD ANSWER, AND IT GOES BEFORE THE LOOP ON PURPOSE. The fallback for a missing
+# directory exits with exit 2 INSIDE the loop (three places, :93/:101/:109), so a guard
+# placed at the `looked -eq 0` further below would be unreachable — I measured it before writing
+# this. In the PUBLISHED tree `cloud/control-plane` is curated out entirely: the leg has no
+# subject and never will, so that 2 is correct as «I did not look» and is NOISE as a
+# verdict, and in the public CI it takes the job down over a deliberate absence. What tells them apart is
+# the classifier of hub-leg.sh —generator signature PLUS absence of every hub-only path—,
+# never a loose marker file, which is a password that any copy types.
 #
-# Y SOLO CON LA LISTA POR DEFECTO, Y SOLO SI NO ESTA NINGUNO: si alguien apunto la pata a
-# otros directorios, o si alguno de los suyos SI esta, eso se mide. Sin las dos condiciones
-# la excepcion seria un comodin en vez de una respuesta acotada.
-if [ "${MIGRATION_DIRS}" = "${DIRS_POR_DEFECTO}" ]; then
-	_alguno=0
+# AND ONLY WITH THE DEFAULT LIST, AND ONLY IF NONE IS PRESENT: if someone pointed the leg at
+# other directories, or if any of its own IS present, that gets measured. Without both conditions
+# the exception would be a wildcard instead of a bounded answer.
+if [ "${MIGRATION_DIRS}" = "${DEFAULT_DIRS}" ]; then
+	_any_present=0
 	while IFS= read -r _d; do
 		[ -n "${_d}" ] || continue
-		[ -d "${_d}" ] && _alguno=1
+		[ -d "${_d}" ] && _any_present=1
 	done <<EOF
-${DIRS_POR_DEFECTO}
+${DEFAULT_DIRS}
 EOF
-	if [ "${_alguno}" -eq 0 ] \
+	if [ "${_any_present}" -eq 0 ] \
 	   && [ "$(bash "${ROOT}/scripts/hub-leg.sh" --classify --root "${ROOT}" 2>/dev/null)" = "public" ]; then
 		echo "check-migration-contiguity: SCOPED — public export; cloud/control-plane is excluded"
 		echo "  from the published tree, so ${MIGRATION_DIRS} has no files to check here."
@@ -102,22 +102,22 @@ while IFS= read -r dir; do
 	[ -n "${dir}" ] || continue
 	# `.up.sql` only: a down migration carries the same version, and counting both
 	# would report every version twice.
-	# ⛔ SE LEE EL ÁRBOL VERSIONADO, NO EL DIRECTORIO EN DISCO, y esto es un rojo medido de
-	# `mainline-ci`, no una precaución. Los runners auto-alojados reutilizan el mismo
-	# directorio de checkout entre corridas: `git checkout <sha>` deja bien los ficheros
-	# RASTREADOS, pero los NO rastreados de la corrida anterior siguen ahí. Con `ls` esta
-	# pata contaba migraciones que no estaban en el SHA bajo prueba y acusaba huecos
-	# inexistentes — o, peor en la otra dirección, rellenaba un hueco real con un fichero
-	# ajeno y decía CLEAN.
+	# ⛔ THE VERSIONED TREE IS READ, NOT THE DIRECTORY ON DISK, and this is a red measured on
+	# `mainline-ci`, not a precaution. Self-hosted runners reuse the same
+	# checkout directory between runs: `git checkout <sha>` leaves the TRACKED files right,
+	# but the UNTRACKED ones from the previous run are still there. With `ls` this
+	# leg counted migrations that were not in the SHA under test and accused nonexistent
+	# gaps — or, worse in the other direction, filled a real gap with a foreign
+	# file and said CLEAN.
 	#
-	# `git ls-files` es la primitiva correcta, y no `git ls-tree HEAD`: ls-files ve lo
-	# rastreado Y lo indexado, así que una migración recién añadida con `git add` —el caso
-	# normal de quien la está escribiendo— sigue contando, mientras que la basura sin
-	# rastrear deja de contar. `ls-tree HEAD` habría arreglado el runner rompiendo el uso local.
+	# `git ls-files` is the right primitive, and not `git ls-tree HEAD`: ls-files sees what is
+	# tracked AND what is indexed, so a migration just added with `git add` —the normal case
+	# of whoever is writing it— still counts, while untracked garbage
+	# stops counting. `ls-tree HEAD` would have fixed the runner by breaking local use.
 	#
-	# El repliegue a disco existe porque este guion VIAJA al árbol exportado, donde puede no
-	# haber repositorio. No es silencioso: la pata dice en qué modo miró, porque un portón que
-	# cambia de fuente sin decirlo hace que su verde signifique dos cosas distintas.
+	# The fallback to disk exists because this script TRAVELS to the exported tree, where there may be no
+	# repository. It is not silent: the leg says in which mode it looked, because a gate that
+	# changes source without saying so makes its green mean two different things.
 	if [ "${REPO_AVAILABLE}" -eq 1 ] && [ -n "${GITHUB_SHA:-}" ]; then
 		git cat-file -e "${TREE_SHA}:${dir}" 2>/dev/null || {
 			echo "check-migration-contiguity: COULD NOT CHECK: ${dir} is missing in ${TREE_SHA}" >&2

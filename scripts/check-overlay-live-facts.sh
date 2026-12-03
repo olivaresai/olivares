@@ -1,52 +1,52 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-overlay-live-facts.sh — THE single live contract for the three overlay facts the
 # 2026-08-20 actas froze as absences. 0 CLEAN · 1 finding · 2 COULD NOT LOOK.
 #
-# ⛔ POR QUE EXISTE, y no es una cuarta comprobacion mas: TRES gates rojos afirmaban una
-# CARENCIA que el codigo integrado ya no tiene. `daa083e56f331af6158475fc304fee633acbfc2b`
-# (2026-09-02, «feat(activation): enable packs and modules, refuse unpurchased») anadio la
-# composicion de compra a `durableLicensed` y la fila `iso42001` al catalogo. Las tres actas
-# del 20/08 eran CIERTAS sobre su pin `bada7f7` y dejaron de describir el main de hoy.
+# ⛔ WHY IT EXISTS, and it is not one more fourth check: THREE red gates asserted a
+# LACK that the integrated code no longer has. `daa083e56f331af6158475fc304fee633acbfc2b`
+# (2026-09-02, «feat(activation): enable packs and modules, refuse unpurchased») added the
+# purchase composition to `durableLicensed` and the `iso42001` row to the catalog. The three records
+# of 08-20 were TRUE about their pin `bada7f7` and stopped describing today's main.
 #
-# La adjudicacion (an internal design note (not shipped)) separa las dos cosas
-# que estaban fundidas en un solo guion:
+# The overlay-fact adjudication of 2026-09-05 separates the two things
+# that were fused in a single script:
 #
-#   · el REGISTRO HISTORICO — lo conservan `check-c03-06-needs-decision.sh` y las dos
-#     `check-c13-01-iso42001-*.sh`, que desde hoy comprueban la integridad de SU acta y NO
-#     comparan esa ausencia con ningun fichero vivo. Sus mensajes lo dicen.
-#   · el HECHO PRESENTE — este guion, y solo este. Un contrato vivo, no tres.
+#   · the HISTORICAL RECORD: kept by `check-c03-06-needs-decision.sh` and the two
+#     `check-c13-01-iso42001-*.sh`, which from today check the integrity of THEIR record and do NOT
+#     compare that absence against any live file. Their messages say so.
+#   · the PRESENT FACT: this script, and only this one. One live contract, not three.
 #
-# ⛔ TRES REGLAS QUE ESTE LECTOR NO PUEDE ROMPER, cada una por un defecto medido:
+# ⛔ THREE RULES THAT THIS READER CANNOT BREAK, each for a measured defect:
 #
-#   1. LEE BLOBS SELLADOS, NO EL ARBOL. Los tres guiones viejos leian ficheros del working
-#      tree bajo `OLIVARES_ENT_DIR`: un fichero local modificado cambiaba su veredicto sin
-#      mover `main`, asi que no podian acreditar que nada «aterrizo en main». Aqui se exige
-#      el sello de frescura (a repository gate), se fija ESE `origin/main` y se leen sus objetos con
-#      `git --no-replace-objects`. El indice, el arbol y un HEAD de otra rama no participan.
-#   2. NO ES UN CENSO DE TOKENS. Un comentario que nombre `addonGate` no puede poner en rojo
-#      la evaluacion del legal-hold, y conservar `fromGrants(` / `StatusExpired` / la llamada
-#      AIMS no puede hacer pasar un cuerpo que ya no decide lo que el contrato afirma.
-#      `scripts/overlay-ast` parsea los blobs con go/parser+go/ast, juzga predicados sobre
-#      el arbol y compara el digest de la forma cerrada revisada. Una forma nueva legible
-#      que el contrato no sabe verificar es 1, «estructura no verificada». La fila del
-#      catalogo se lee como DATO del literal `[]AddonSpec`. Esa comparacion vive en
-#      `scripts/lib/overlay-facts.py`, el evaluador que este lector COMPARTE con
-#      `check-overlay-candidate-facts.sh`; el lector del candidato no reimplementa ningun predicado.
-#   3. UN AVANCE DE SHA SOLO SE ACEPTA SI LAS PROPIEDADES SIGUEN SIENDO CIERTAS. El acta
-#      pina `overlay_main_sha`, que `remeasure-overlay-actas.sh` ya sabe re-medir; si una
-#      capacidad DESAPARECE, el candidato re-medido sigue rojo y la herramienta lo declara
-#      «CHANGED FACT … needs a decision» en vez de curarlo. No se amplia su allowlist.
+#   1. IT READS SEALED BLOBS, NOT THE TREE. The three old scripts read files of the working
+#      tree under `OLIVARES_ENT_DIR`: a modified local file changed their verdict without
+#      moving `main`, so they could not prove that anything «landed on main». Here the
+#      freshness seal is demanded (a repository gate), THAT `origin/main` is pinned and its objects are read with
+#      `git --no-replace-objects`. The index, the tree and a HEAD of another branch do not take part.
+#   2. IT IS NOT A CENSUS OF TOKENS. A comment that names `addonGate` cannot turn the
+#      legal-hold evaluation red, and keeping `fromGrants(` / `StatusExpired` / the AIMS call
+#      cannot make a body pass that no longer decides what the contract asserts.
+#      `scripts/overlay-ast` parses the blobs with go/parser+go/ast, judges predicates over
+#      the tree and compares the digest of the reviewed closed form. A new readable form
+#      that the contract does not know how to verify is 1, «structure not verified». The catalog
+#      row is read as DATA of the `[]AddonSpec` literal. That comparison lives in
+#      `scripts/lib/overlay-facts.py`, the evaluator that this reader SHARES with
+#      `check-overlay-candidate-facts.sh`; the candidate reader does not reimplement any predicate.
+#   3. A SHA ADVANCE IS ONLY ACCEPTED IF THE PROPERTIES REMAIN TRUE. The record
+#      pins `overlay_main_sha`, which `remeasure-overlay-actas.sh` already knows how to re-measure; if a
+#      capability DISAPPEARS, the re-measured candidate stays red and the tool declares it
+#      «CHANGED FACT … needs a decision» instead of curing it. Its allowlist is not widened.
 #
-# ⚠ LO QUE ESTE GATE NO ACREDITA, dicho aqui para que no se cite de mas: no acredita panel
-# comercial, firma de release, presencia de bytes en un artefacto publicado, certificacion
-# ISO ni preparacion para produccion. `panel_executed` sigue false y `u_f`/`u_d` UNKNOWN, y
-# este guion EXIGE que sigan asi: un contrato de hechos no puede cerrar una decision.
+# ⚠ WHAT THIS GATE DOES NOT ACCREDIT, said here so that it is not cited too much: it does not accredit a commercial
+# panel, release signature, presence of bytes in a published artifact, ISO
+# certification or production readiness. `panel_executed` is still false and `u_f`/`u_d` UNKNOWN, and
+# this script DEMANDS that they stay so: a contract of facts cannot close a decision.
 #
-# ⛔ `go run` COLAPSA EL CODIGO DE SALIDA (un Exit(2) del lector se vuelve 1). Se construye
-# el binario con GOWORK=off y se ejecuta; 126/127 (noexec) es «no he podido mirar».
+# ⛔ `go run` COLLAPSES THE EXIT CODE (a reader's Exit(2) becomes 1). The binary is built
+# with GOWORK=off and run; 126/127 (noexec) is «could not look».
 
 set -euo pipefail
 NAME=check-overlay-live-facts
@@ -54,10 +54,10 @@ say() { printf '%s\n' "$*"; }
 fail() { say "$NAME: FAIL — $*" >&2; exit 1; }
 cannot() { say "$NAME: COULD NOT LOOK — $*" >&2; exit 2; }
 
-# ⛔ AISLAMIENTO DE SELECTORES GIT HEREDADOS, antes del primer git. Este lector invoca git
-# contra DOS repositorios (overlay y Community) y reserva scratch; `GIT_DIR` manda sobre
-# `-C`, asi que un selector heredado leeria OTRO object store. Fail-closed: no poder
-# cargar el saneador es «no he podido mirar», nunca CLEAN. OLIVARES_ROOT no se toca.
+# ⛔ ISOLATION OF INHERITED GIT SELECTORS, before the first git. This reader invokes git
+# against TWO repositories (overlay and Community) and reserves scratch; `GIT_DIR` rules over
+# `-C`, so an inherited selector would read ANOTHER object store. Fail-closed: not being able to
+# load the sanitizer is «could not look», never CLEAN. OLIVARES_ROOT is not touched.
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -95,20 +95,21 @@ ENT="${OLIVARES_ENT_DIR:-}"
 [ -d "$ENT" ] || cannot "OLIVARES_ENT_DIR is not a directory: $ENT"
 git -C "$ENT" rev-parse --git-dir >/dev/null 2>&1 || cannot "OLIVARES_ENT_DIR is not a git repo: $ENT"
 
-# ⛔ LA FRESCURA SE EXIGE, NO SE SUPONE (a repository gate), y desde LT1 la exige el Modulo, que es
-# quien captura: un `origin/main` congelado no es un veredicto — el 2026-08-29 la caja entera
-# comparo contra un ref con un merge de retraso y todos los gates dijeron CLEAN.
+# ⛔ FRESHNESS IS DEMANDED, NOT ASSUMED (a repository gate), and since LT1 the Module demands it, which is
+# the one that captures: a frozen `origin/main` is not a verdict. On 2026-08-29 the whole box
+# compared against a ref one merge behind and all the gates said CLEAN.
 #
-# ⛔ LT1 · ESTE LECTOR YA ERA EL UNICO DE LOS SIETE QUE LEIA TODO A UN 40-HEX CAPTURADO, y lo
-# capturaba del ACTA (`pin = acta["overlay_main_sha"]`) tras exigir que coincidiera con el ref
-# vivo. Esa exigencia es justo el acoplamiento que LT1 retira: ahora el SHA lo captura el
-# Modulo del clon SELLADO, y el `overlay_main_sha` del acta pasa a ser la LINEA BASE que el
-# Modulo valida contra sus propios objetos (existe, sus distancias son ciertas de el, y es
-# ANCESTRO del main capturado). El acta no se reescribe para que este gate pase.
+# ⛔ LT1 · THIS READER WAS ALREADY THE ONLY ONE OF THE SEVEN THAT READ EVERYTHING AT A CAPTURED 40-HEX, and it
+# captured it from the RECORD (`pin = acta["overlay_main_sha"]`) after demanding that it match the live
+# ref. That demand is exactly the coupling that LT1 removes: now the SHA is captured by the
+# Module from the SEALED clone, and the record's `overlay_main_sha` becomes the BASELINE that the
+# Module validates against its own objects (it exists, its distances are true of it, and it is an
+# ANCESTOR of the captured main). The record is not rewritten so that this gate passes.
 #
-# ⚠ Y su fallo con clon ausente NO se relaja: este lector exige el clon y sale 2 sin el. La
-# ruta `static-only` que los otros seis conservan NO existe aqui, a proposito.
+# ⚠ And its failure with an absent clone is NOT relaxed: this reader demands the clone and exits 2 without it. The
+# `static-only` path that the other six keep does NOT exist here, on purpose.
 . "$ROOT/scripts/lib/overlay-measurement.sh" || cannot "cannot load scripts/lib/overlay-measurement.sh"
+trap _olivares_overlay_cleanup EXIT   # the measurement state, on every exit (the library leaves it to its caller)
 _mrc=0
 olivares_overlay_measure_open overlay-live-facts "$JSON" current "$ENT" || _mrc=$?
 if [ "$_mrc" = 2 ]; then
@@ -122,7 +123,7 @@ _bin_dir="$(mktemp -d "${TMPDIR:-/tmp}/overlayfacts-bin.XXXXXX")" \
 	|| cannot "cannot create a scratch dir (TMPDIR=${TMPDIR:-unset})"
 _err="$(mktemp "${TMPDIR:-/tmp}/overlayfacts.XXXXXX")" \
 	|| cannot "cannot create a scratch file (TMPDIR=${TMPDIR:-unset})"
-cleanup() { rm -rf "$_bin_dir" "$_err"; }
+cleanup() { rm -rf "$_bin_dir" "$_err"; _olivares_overlay_cleanup; }
 trap cleanup EXIT
 
 AST_BIN="$_bin_dir/overlay-ast"

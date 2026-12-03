@@ -1,0 +1,9 @@
+[
+  "features/api-playground/api-playground-view.tsx#fetch",
+  "features/api-playground/request-panel.tsx#fetch",
+  "features/dictation/voice-asset.ts#fetch",
+  "features/shared/sse.ts#fetch",
+  "lib/auth/browser-session.ts#fetch",
+  "lib/auth/context.tsx#crossTenant",
+  "lib/i18n/index.ts#fetch"
+]

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -59,14 +59,14 @@ func TestOnlyOneCLITransport(t *testing.T) {
 		}
 	}
 	if len(offenders) > 0 {
-		// La regla va en el MENSAJE y no solo en el docstring de `declaredExempt`: quien
-		// tropieza lee el fallo, no el ayudante. Antes decia «SIX lines above», que era la
-		// ventana vieja; hoy no hay ventana, asi que un comentario largo ya no rompe su
-		// propia exencion.
+		// The rule goes in the MESSAGE and not only in the docstring of `declaredExempt`: whoever
+		// trips over it reads the failure, not the helper. It used to say «SIX lines above», which was the
+		// old window; today there is no window, so a long comment no longer breaks its
+		// own exemption.
 		//
-		// ⛔ Y la cita de este comentario era «(:68-69)» — un NUMERO DE LINEA contra un
-		// fichero que crece. Un merge movio el docstring a otra linea y la cita quedo
-		// apuntando a codigo ajeno, sin que nada enrojeciera. Se cita por NOMBRE.
+		// ⛔ And this comment's citation used to be «(:68-69)» — a LINE NUMBER against a
+		// file that keeps growing. A merge moved the docstring to another line and the citation ended up
+		// pointing at someone else's code, with nothing turning red. Cite by NAME.
 		t.Fatalf("%d network path(s) build their own http.Client without going through "+
 			"cliTransport and without a `// %s <reason>` marker: the marker may sit on the "+
 			"client's own line or anywhere in the comment block directly above it, and a "+
@@ -79,28 +79,28 @@ func TestOnlyOneCLITransport(t *testing.T) {
 // client's own line or anywhere in the comment block directly above it. A line of code
 // ends the block.
 //
-// ⛔ LA REGLA YA NO TIENE NUMERO, Y ESO SALE DE UNA MEDIDA. Antes eran «las seis lineas
-// de encima» (`i > idx-7`, o sea idx..idx-6). En las tres exenciones que existian, la
-// distancia al cliente ERA el tamano del bloque:
+// ⛔ THE RULE NO LONGER HAS A NUMBER, AND THAT COMES FROM A MEASUREMENT. It used to be «the six lines
+// above» (`i > idx-7`, that is idx..idx-6). In the three exemptions that existed, the
+// distance to the client WAS the size of the block:
 //
-//	cmd_upgrade.go:649    distancia=5  bloque=5
-//	haleaderlabel.go:198  distancia=4  bloque=4
-//	mcpgateway.go:429     distancia=3  bloque=3
+//	cmd_upgrade.go:649    distance=5  block=5
+//	haleaderlabel.go:198  distance=4  block=4
+//	mcpgateway.go:429     distance=3  block=3
 //
-// ⇒ mismo veredicto sobre el corpus medido (3/3) y ESTRICTAMENTE MAS EXIGENTE fuera de el:
-// un marcador separado por una linea de CODIGO ya no cuenta, a ninguna distancia. Es una
-// mejora, no un refactor — decirlo asi importa, porque un «es equivalente» a secas se
-// citaria manana para no re-medir el primer caso divergente.
+// ⇒ same verdict on the measured corpus (3/3) and STRICTLY STRICTER outside it:
+// a marker separated by a line of CODE no longer counts, at any distance. It is an
+// improvement, not a refactor — saying so matters, because a bare «it is equivalent» would be
+// cited tomorrow to avoid re-measuring the first divergent case.
 //
-// Y disuelve el problema que la ventana creaba: `cmd_upgrade.go` estaba a UNA linea de
-// romperse por alargar su propio comentario. Ya no hay ventana que agotar.
+// It also dissolves the problem the window created: `cmd_upgrade.go` was ONE line away from
+// breaking by lengthening its own comment. There is no window left to exhaust.
 //
-// El gate rapido `lint:cli-transport-exempt` aplica esta MISMA regla; si divergen, es un
-// hecho en dos sitios y uno de los dos miente.
+// The quick gate `lint:cli-transport-exempt` applies this SAME rule; if they diverge, that is
+// a fact in two places and one of the two lies.
 func declaredExempt(lines []string, idx int) bool {
 	for i := idx; i >= 0; i-- {
-		// La propia linea del cliente cuenta (un marcador al final esta pegado al
-		// enunciado); de ahi hacia arriba, solo mientras siga siendo bloque de comentario.
+		// The client's own line counts (a marker at the end is stuck to the
+		// statement); from there upward, only while it is still a comment block.
 		if i != idx {
 			trimmed := strings.TrimSpace(lines[i])
 			if !strings.HasPrefix(trimmed, "//") && trimmed != "" {

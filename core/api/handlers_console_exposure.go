@@ -1,12 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
-	"github.com/olivaresai/olivares/core/webaddr"
 	"net/http"
+
+	"github.com/olivaresai/olivares/core/webaddr"
 )
 
 // ConsoleExposure reports local node facts. Addresses are interface observations,
@@ -68,7 +69,7 @@ func (s *Server) handleConsoleExposurePut(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	if err := s.authr.SetConsolePublicURL(r.Context(), mc.Principal, *in.PublicURL); err != nil {
+	if err := s.authr.SetConsolePublicURL(r.Context(), mc.Principal, *in.PublicURL, s.relyingPartyChange(r, *in.PublicURL)); err != nil {
 		s.writeError(w, r, err)
 		return
 	}

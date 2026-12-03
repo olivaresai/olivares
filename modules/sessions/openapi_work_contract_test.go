@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 
@@ -157,7 +158,7 @@ func TestSessionsRuntimeWorkControlOpenAPI(t *testing.T) {
 		t.Errorf("run interrupt fence = %#v", interruptFence)
 	}
 	// And it carries NOTHING else: a reason belongs to a terminal stop, and a text
-	// or line would make the turn-cancelling control a second input door.
+	// or line would make the turn-canceling control a second input door.
 	if len(interruptFields) != 1 {
 		t.Errorf("run interrupt body fields = %#v, want only work_lease_fence", interruptFields)
 	}
@@ -188,7 +189,7 @@ func TestSessionsRuntimeWorkControlOpenAPI(t *testing.T) {
 	// drift-clean the whole time, because the generator and the snapshot agreed on
 	// the same wrong answer.
 	if got := responseStatuses(t, input); !reflect.DeepEqual(got,
-		[]string{"202", "400", "401", "403", "404", "409", "413", "429", "503"}) {
+		[]string{"202", "400", "401", "403", "404", "408", "409", "413", "429", "503"}) {
 		t.Errorf("run input statuses = %v", got)
 	}
 	accepted := responseSchema(t, input, "202")
@@ -205,14 +206,18 @@ func TestSessionsRuntimeWorkControlOpenAPI(t *testing.T) {
 		doc  map[string]any
 	}{{"interrupt", interrupt}, {"stop", stop}} {
 		if got := responseStatuses(t, op.doc); !reflect.DeepEqual(got,
-			[]string{"200", "400", "401", "403", "404", "409", "429", "503"}) {
+			[]string{"200", "400", "401", "403", "404", "408", "409", "429", "503"}) {
 			t.Errorf("run %s statuses = %v", op.name, got)
 		}
 		resource := responseSchema(t, op.doc, "200")
-		// OPEN on purpose: the run resource grows, and a frozen field list here
-		// would be a published contract that is wrong the next time it does.
-		if resource["additionalProperties"] != true ||
-			!reflect.DeepEqual(sortedSchemaStrings(resource["required"]), []string{"run_ref", "state"}) {
+		// The run the control answers with is the run every run route publishes
+		// (TestEveryAnswerWithARunPublishesTheSameRun), OPEN on purpose: the run
+		// resource grows, and a closed field list would be wrong the next time it does.
+		required := oastest.Strings(resource["required"])
+		if names, ok := resource["required"].([]string); ok {
+			required = names
+		}
+		if resource["additionalProperties"] != true || !slices.Contains(required, "run_ref") || !slices.Contains(required, "state") {
 			t.Errorf("run %s 200 schema = %#v", op.name, resource)
 		}
 	}

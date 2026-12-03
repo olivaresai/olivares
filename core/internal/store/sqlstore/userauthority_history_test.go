@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,9 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"testing"
+
 	"github.com/olivaresai/olivares/core/internal/store/dialect"
 	"github.com/olivaresai/olivares/core/store"
-	"testing"
 )
 
 func f2aHistoricalRender(t *testing.T, engine store.Engine) string {
@@ -43,7 +44,8 @@ func f2aHistoricalRender(t *testing.T, engine store.Engine) string {
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 
-// Values measured from unmodified ae19349 v9 source with the committed test adapter.
+// Values measured from unmodified ae19349 v9 source. That commit is in no repository, so its fixture can never be
+// built again and its adapter is gone; these values stay as they were recorded.
 func TestUserAuthorityPreservesHistoricalRender(t *testing.T) {
 	want := map[store.Engine]string{
 		store.EngineSQLite:   "13add410f6e4483b465d4d9437d1743cb1b52bd2719786a404509e9fce6af171",

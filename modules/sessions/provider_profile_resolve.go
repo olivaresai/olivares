@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -111,6 +112,23 @@ type codedRunErr struct {
 
 func (e *codedRunErr) Unwrap() error { return e.runErr }
 
+// addonRunErr is the add-on refusal as a run error: the coded 403 addon_requires_license,
+// and the body core/api answers it with, which names the edition that includes the add-on
+// (error.edition) and the add-on (error.capability).
+type addonRunErr struct {
+	*codedRunErr
+	body map[string]any
+}
+
+func (e *addonRunErr) Unwrap() error { return e.codedRunErr }
+
+// addonRefusalRunErr is the run error for refusal, a license's add-on refusal.
+func addonRefusalRunErr(refusal error) *addonRunErr {
+	body := api.AddonRefusalBody(refusal)
+	msg := body["error"].(map[string]string)["message"]
+	return &addonRunErr{&codedRunErr{&runErr{http.StatusForbidden, msg}, "addon_requires_license"}, body}
+}
+
 func (tool resolveTool) nothingToRunOn() error {
 	if !tool.bindable {
 		if tool.signsIn {
@@ -138,8 +156,15 @@ func resolveSkips(driver, kind string) bool {
 	return driver == providerDriverCodex && kind == ProviderKindOllama
 }
 
-// pickRecord applies the fixed order to the active records, oldest first.
+// pickRecord applies the fixed order to the active records nobody owns, oldest first: the
+// tenant's rule never chooses a person's own key.
 func pickRecord(driver string, tool resolveTool, records []ProviderRecord) *ProviderRecord {
+	return pickRecordOf(driver, tool, records, "")
+}
+
+// pickRecordOf applies the fixed order to the active records owned by owner ("" for the
+// records nobody owns), oldest first.
+func pickRecordOf(driver string, tool resolveTool, records []ProviderRecord, owner string) *ProviderRecord {
 	rank := func(kind string) int {
 		switch {
 		case tool.ownKind != "" && kind == tool.ownKind:
@@ -157,7 +182,9 @@ func pickRecord(driver string, tool resolveTool, records []ProviderRecord) *Prov
 	}
 	var usable []ProviderRecord
 	for _, rec := range records {
-		if rec.State == ProviderRecordActive && recordServesDriver(rec.Kind, rec.BaseURL, rec.Service, driver) && !resolveSkips(driver, rec.Kind) {
+		// A person's own record (the engine's key one person adopted) is nobody else's to
+		// run on: the tenant's rule never chooses it (provider_record_owner.go).
+		if rec.State == ProviderRecordActive && rec.OwnerAccountRef == "" && rec.OwnerRef == owner && recordServesDriver(rec.Kind, rec.BaseURL, rec.Service, driver) && !resolveSkips(driver, rec.Kind) {
 			usable = append(usable, rec)
 		}
 	}
@@ -499,7 +526,13 @@ func (m *Module) ResolveProfile(ctx context.Context, tenant model.TenantID, driv
 		out.Profile = profileFromRecord(found)
 		return out, nil
 	}
-	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+	// The tenant's rule never picks a person's own key (pickRecord), so this write names
+	// nobody; a profile on one would name its owner, and pins them (mutateNamingOwner).
+	keyOwnerBefore, err := m.recordPerson(ctx, tenant, recordRef)
+	if err != nil {
+		return ResolvedProfile{}, err
+	}
+	err = m.mutateNamingOwner(ctx, tenant, keyOwnerBefore, func(sc store.Scope) error {
 		repo, _, err := accountHomeAdmission(ctx, sc, tenant) // the per-tenant lock
 		if err != nil {
 			return err
@@ -528,9 +561,16 @@ func (m *Module) ResolveProfile(ctx context.Context, tenant model.TenantID, driv
 		if err != nil {
 			return err
 		}
-		if err := validateRecordBinding(ctx, sc, driver, recordRef); err != nil {
+		keyOwner, err := validateRecordBinding(ctx, sc, driver, recordRef)
+		if err != nil {
 			return err
 		}
+		if keyOwner != keyOwnerBefore {
+			return errKeyOwnerMoved
+		}
+		// The tenant's rule never chooses a person's own key (pickRecord); a profile made on
+		// one is that person's own all the same.
+		setIf(row, colPPOwnerRef, keyOwner)
 		created, err := repo.Create(ctx, row)
 		if err != nil {
 			return err
@@ -560,6 +600,14 @@ func (m *Module) findChosenProfile(ctx context.Context, tenant model.TenantID, c
 		found, err = findResolvedProfile(ctx, repo, c, env, loginHome)
 		return err
 	})
+	if err == nil && found != nil {
+		// Refuse before polling usage or considering failover in a stored login's home.
+		if principal, ok := api.RequestPrincipal(ctx); ok {
+			if denied := m.seatAccess(ctx, api.ModuleContext{Tenant: tenant, Principal: principal})(profileFromRecord(found)); denied != nil {
+				return nil, ErrProfileNotFound
+			}
+		}
+	}
 	if err != nil || found == nil || c.source != AuthSourceAccountHome || m.rt.AccountUsage == nil {
 		return found, err
 	}
@@ -607,8 +655,12 @@ func (m *Module) accountWithRoom(ctx context.Context, tenant model.TenantID, dri
 			return err
 		}
 		rows, _, err = repo.List(ctx, model.Query{
+			// A person's own login is never the failover of another session, so the read
+			// itself leaves it out: two hundred of them ahead of a shared account with room
+			// would hide that account behind the limit (dev row 5).
 			Filters: []model.Filter{eq(colPPDriver, driver), eq(colPPState, ProfileActive), eq(colPPEnvRef, env),
-				eq(colPPAuthSource, AuthSourceAccountHome), {Column: colPPAccountName, Op: model.OpNotNull}},
+				eq(colPPAuthSource, AuthSourceAccountHome), {Column: colPPAccountName, Op: model.OpNotNull},
+				{Column: colPPOwnerRef, Op: model.OpIsNull}},
 			Sort:  []model.Sort{{Column: model.ColCreatedAt}},
 			Limit: 200,
 		})
@@ -620,7 +672,8 @@ func (m *Module) accountWithRoom(ctx context.Context, tenant model.TenantID, dri
 	first, firstName := until, found.String(colPPAccountName)
 	unjudged := false
 	for _, row := range rows {
-		if row.String(colPPRef) == foundRef {
+		// The read left out every row with an owner; the row found is not its own failover.
+		if row.String(colPPRef) == foundRef || row.String(colPPOwnerRef) != "" {
 			continue
 		}
 		at, known, used := m.usedUpUntil(ctx, tenant, driver, row.String(colPPRef), now)

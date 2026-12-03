@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -36,7 +36,7 @@ func (b *heldGit) Push(_ context.Context, r gp.PushRequest) (gp.Result, error) {
 	b.mu.Unlock()
 	b.started <- struct{}{}
 	<-b.release
-	res := b.fakeGit.apply(r)
+	res := b.apply(r)
 	if b.result != nil {
 		return *b.result, nil
 	}
@@ -95,7 +95,7 @@ func (c *reboundCustody) OpenHost(ctx context.Context, tn model.TenantID, cb Cre
 	if rb.RepoID == "R_OTHER" {
 		return c.other, nil
 	}
-	return c.fakeCustody.host, nil
+	return c.host, nil
 }
 
 // Root §4 pins the repository identity on the intent. An observation of a

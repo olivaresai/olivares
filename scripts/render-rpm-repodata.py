@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Build a signed rpm-md repository with createrepo_c.
@@ -24,8 +24,9 @@ After the signature, ``delivery.json`` is written beside ``repodata/``
 sha256 of ``repomd.xml`` and ``repomd.xml.asc``, and one entry per package in
 the signed primary metadata with its name, NEVRA, arch, file and sha256. The
 NEVRA omits a zero epoch. ``--expect-package`` names the exact package set a
-consumer requires; the appliance lane passes ``olivares`` and
-``olivares-appliance-base``. The renderer verifies the manifest against the
+consumer requires; the release publisher passes ``olivares`` and
+``olivares-selinux`` for each architecture's tree, and the appliance builder
+its own repository's packages. The renderer verifies the manifest against the
 tree before it writes ``checksums.txt``; ``verify-delivery`` repeats that check.
 """
 

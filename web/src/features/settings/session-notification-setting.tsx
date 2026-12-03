@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useEffect, useId, useRef, useState } from 'react'
@@ -104,7 +104,7 @@ export function SessionNotificationSetting({
             ? t('sessionNotifications.pushUnavailable')
             : ''
   return (
-    <div className="grid grid-cols-1 items-center gap-3 border-t border-line py-3.5 sm:grid-cols-[minmax(0,1fr)_auto]">
+    <div className="grid grid-cols-1 items-center gap-3 border-t border-line px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0">
         <p className="text-body font-medium text-text">
           {t('sessionNotifications.title')}
@@ -128,7 +128,7 @@ export function SessionNotificationSetting({
             (permission === 'denied' || permission === 'unsupported'))
         }
         onClick={() => void toggle()}
-        className="justify-self-start aria-pressed:bg-accent-soft aria-pressed:text-accent-text sm:justify-self-end"
+        className="justify-self-start aria-pressed:bg-active aria-pressed:text-text sm:justify-self-end"
       >
         {t('sessionNotifications.notifyMe')}
       </Button>

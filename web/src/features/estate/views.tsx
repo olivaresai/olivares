@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { lazy } from 'react'
@@ -20,7 +20,9 @@ export const VIEWS = [
     },
     helpHref: '/reference/modules/ii-sessions',
     icon: Shapes,
-    permission: 'sessions:run:read',
+    // The organization's hosts and how they depend on each other: the administrator's page.
+    // An editor keeps tenant:read for its own pages (a session's context, skills, work items).
+    permission: 'tenant:admin',
     changes: [
       { permission: 'sessions:run:write' },
       { permission: 'sessions:work:write' },

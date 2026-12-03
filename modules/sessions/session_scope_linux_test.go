@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,16 +7,62 @@
 package sessions
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
+
+const ceilingMemoryHogArg = "fixture-ceiling-memory-hog"
+
+var ceilingMemoryHogSink [][]byte
+
+func init() {
+	if len(os.Args) > 1 && os.Args[1] == ceilingMemoryHogArg {
+		os.Exit(runCeilingMemoryHog())
+	}
+}
+
+// runCeilingMemoryHog prints its cgroup and commits anonymous memory in 1 MiB
+// increments up to targetMiB so the kernel's cgroup memory ceiling kills it.
+func runCeilingMemoryHog() int {
+	targetMiB := 896
+	if len(os.Args) > 2 {
+		if n, err := strconv.Atoi(os.Args[2]); err == nil && n > 0 {
+			targetMiB = n
+		}
+	}
+	debug.SetGCPercent(-1)
+	fmt.Printf("ready cgroup=%s\n", readProcCgroup())
+	const chunkBytes = 1 << 20
+	for i := 0; i < targetMiB; i++ {
+		buf := make([]byte, chunkBytes)
+		for p := 0; p < len(buf); p += 4096 {
+			buf[p] = byte(i ^ (p >> 12))
+		}
+		ceilingMemoryHogSink = append(ceilingMemoryHogSink, buf)
+	}
+	fmt.Printf("survived_mib=%d\n", len(ceilingMemoryHogSink))
+	return 0
+}
+
+func readProcCgroup() string {
+	raw, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return "unknown"
+	}
+	return strings.ReplaceAll(strings.TrimSpace(string(raw)), "\n", "|")
+}
 
 // The scope runs the program unchanged: its environment gains and loses nothing,
 // and the ceilings reach systemd-run in its own grammar. A host that cannot make
@@ -77,17 +123,103 @@ func TestSessionScopeKeepsTheProgramsEnvironment(t *testing.T) {
 	}
 }
 
+// The chain that asks the user manager for a scope starts in the engine's own SELinux domain, the probe and the launch
+// alike: under the Olivares policy a plain exec of systemd-run enters the engine's command domain, where its MCP stdio
+// servers run and which may not reach the manager, and a domain change on the way to the guard would have the kernel
+// check every descriptor the engine hands the session again (D3 of the 1.0.0-rc.6 real use: every session ran without
+// its ceilings on SELinux hosts). systemd-run runs the scope's environment stage, the engine's own program, which runs
+// the program with its environment and descriptors. A command without a scope starts plainly.
+func TestSessionScopeChainKeepsTheEnginesDomainAndDescriptors(t *testing.T) {
+	dir := t.TempDir()
+	stub := "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done; shift\nINVOCATION_ID=scope exec \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "systemd-run"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDirWithBus(t))
+	var named []string
+	was := startInDomain
+	startInDomain = func(cmd *exec.Cmd, domain string) error {
+		named = append(named, domain)
+		return was(cmd, domain)
+	}
+	t.Cleanup(func() { startInDomain = was })
+
+	// The program reads a descriptor the engine handed it (fd 3) and prints its environment's scope markers.
+	held, err := os.CreateTemp(t.TempDir(), "held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := held.WriteString("held-descriptor"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := held.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", "-c", `printf '%s|%s|' "${INVOCATION_ID-unset}" "${XDG_RUNTIME_DIR-unset}"; cat <&3`)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	cmd.ExtraFiles = []*os.File{held}
+	reason, scoped := applySessionScopeState(cmd, "1G", "512", true)
+	if reason != "" || !scoped {
+		t.Fatalf("the scope did not apply: reason %q, scoped %v", reason, scoped)
+	}
+	if !reflect.DeepEqual(named, []string{confine.EngineDomain}) {
+		t.Fatalf("the probe named %q, want only %q", named, confine.EngineDomain)
+	}
+	if !strings.HasSuffix(cmd.Path, "/systemd-run") || !slices.Contains(cmd.Args, scopeEnvArg) || slices.Contains(cmd.Args, "env") {
+		t.Fatalf("the chain is not systemd-run then the environment stage: path %q, argv %q", cmd.Path, cmd.Args)
+	}
+	var out strings.Builder
+	cmd.Stdout = &out
+	if err := startSession(cmd, scoped); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("the scoped program: %v (argv %q)", err, cmd.Args)
+	}
+	if got := out.String(); got != "unset|unset|held-descriptor" {
+		t.Fatalf("the program saw %q, want unset|unset|held-descriptor", got)
+	}
+	if !reflect.DeepEqual(named, []string{confine.EngineDomain, confine.EngineDomain}) {
+		t.Fatalf("the launch named %q, want %q twice", named, confine.EngineDomain)
+	}
+
+	plain := exec.Command("/bin/true")
+	if reason, scoped := applySessionScopeState(plain, "", "", true); reason != "" || scoped {
+		t.Fatalf("a launch without ceilings: reason %q, scoped %v", reason, scoped)
+	}
+	if err := startSession(plain, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := plain.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if len(named) != 2 {
+		t.Fatalf("a command without a scope named a domain: %q", named)
+	}
+}
+
+// The environment stage refuses what it cannot read, and runs nothing then.
+func TestScopeEnvStageRefusesAMalformedChain(t *testing.T) {
+	for _, args := range [][]string{
+		{scopeEnvArg, "not-an-assignment", "--", "/bin/true"},
+		{scopeEnvArg, "-u", "X"},
+		{scopeEnvArg, "--", "relative/program"},
+		{scopeEnvArg, "=value", "--", "/bin/true"},
+	} {
+		if code := runScopeEnv(args); code != 126 {
+			t.Errorf("runScopeEnv(%q) = %d, want 126", args, code)
+		}
+	}
+}
+
 // A confined session must not reach the user manager that makes its scope: the
 // manager's bus socket sits in the engine user's runtime directory, Landlock does
 // not govern connect() to a pathname socket, and a unit started through it would
 // run outside the session's confinement. The session sees an empty directory there.
 func TestConfinedSessionInAScopeCannotSeeTheRuntimeDirectory(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + state.Reason)
-	}
-	if hostLacksMounts(t) {
-		t.Skip("this host gives a session no user and mount namespace")
-	}
+	confine.RequireLandlock(t, 0)
+	requireSessionMounts(t)
 	bin := t.TempDir()
 	stub := "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done; shift\nexec \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte(stub), 0o755); err != nil {
@@ -136,19 +268,15 @@ func runtimeDirWithBus(t *testing.T) string {
 // runs are built the same way) must not reach it either. Withholding the scope does not
 // take the bus away.
 func TestConfinedTerminalCannotSeeTheUserBus(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + state.Reason)
-	}
-	if hostLacksMounts(t) {
-		t.Skip("this host gives a child no user and mount namespace")
-	}
+	confine.RequireLandlock(t, 0)
+	requireSessionMounts(t)
 	runtimeDir := runtimeDirWithBus(t)
 	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	folder, data := t.TempDir(), t.TempDir()
 	m := New(WithConfinement([]string{data}, true))
-	spec := m.terminalSpec(&resolvedWorkspace{rootReal: folder})
+	spec := m.terminalSpec(&resolvedWorkspace{rootReal: folder}, t.TempDir())
 	spec.Program, spec.Args = "/bin/sh", []string{"-c", `if [ -e "$1/bus" ]; then echo bus=visible; else echo bus=hidden; fi`, "sh", runtimeDir}
-	cmd, env, _, release, err := (&procRunner{}).command(t.Context(), spec)
+	cmd, env, _, release, err := (&procRunner{}).command(t.Context(), &spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,12 +296,8 @@ func TestConfinedTerminalCannotSeeTheUserBus(t *testing.T) {
 // without the D-Bus user session (a minimal Debian image) has a user manager, after
 // `loginctl enable-linger`, and no bus socket. The child must not see that socket either.
 func TestConfinedTerminalCannotSeeTheUserManagersPrivateSocket(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + state.Reason)
-	}
-	if hostLacksMounts(t) {
-		t.Skip("this host gives a child no user and mount namespace")
-	}
+	confine.RequireLandlock(t, 0)
+	requireSessionMounts(t)
 	runtimeDir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(runtimeDir, "systemd"), 0o755); err != nil {
 		t.Fatal(err)
@@ -184,9 +308,9 @@ func TestConfinedTerminalCannotSeeTheUserManagersPrivateSocket(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	folder, data := t.TempDir(), t.TempDir()
 	m := New(WithConfinement([]string{data}, true))
-	spec := m.terminalSpec(&resolvedWorkspace{rootReal: folder})
+	spec := m.terminalSpec(&resolvedWorkspace{rootReal: folder}, t.TempDir())
 	spec.Program, spec.Args = "/bin/sh", []string{"-c", `if [ -e "$1/systemd/private" ]; then echo private=visible; else echo private=hidden; fi`, "sh", runtimeDir}
-	cmd, env, _, release, err := (&procRunner{}).command(t.Context(), spec)
+	cmd, env, _, release, err := (&procRunner{}).command(t.Context(), &spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,5 +343,212 @@ func TestSessionScopeIsRefusedWhenTheRuntimeDirectoryIsNotHidden(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "calls")); err == nil {
 		t.Fatal("systemd-run was called for a session that reaches the user manager")
+	}
+}
+
+// When one confined session exceeds its memory ceiling, the kernel stops that
+// session's scope alone while the engine and every other active session stay
+// alive and unaffected. On main before this fix, systemd-run was invoked inside
+// the session's private PID namespace and refused the scope, leaving sessions
+// uncapped inside the engine's own cgroup where an OOM kill stopped the engine.
+func TestSessionHittingMemoryCeilingStopsAloneWhileEngineAndSiblingSessionsStayAlive(t *testing.T) {
+	confine.RequireLandlock(t, 0)
+	requireSessionMounts(t)
+	systemdRun, err := exec.LookPath("systemd-run")
+	if err != nil {
+		t.Skip("this host has no systemd-run")
+	}
+	runtimeDir := sessionRuntimeDir()
+	if runtimeDir == "" {
+		t.Skip("this host has no systemd user manager for the current user")
+	}
+	probeArgs := []string{}
+	if os.Geteuid() != 0 {
+		probeArgs = append(probeArgs, "--user")
+	}
+	probeArgs = append(probeArgs, "--scope", "--quiet", "-p", "MemoryMax=512M", "-p", "MemorySwapMax=0", "--", "/bin/true")
+	probe := exec.CommandContext(t.Context(), systemdRun, probeArgs...)
+	probe.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+runtimeDir)
+	if out, err := probe.CombinedOutput(); err != nil {
+		t.Skipf("this host's systemd user manager cannot enforce a MemoryMax scope: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	engineCgroup := readProcCgroup()
+	folder, data := t.TempDir(), t.TempDir()
+	m := New(WithConfinement([]string{data}, true))
+	runner := NewProcRunner()
+
+	// Start a healthy sibling session first and confirm it runs in its own
+	// scoped cgroup with ceilings applied. 512M leaves headroom for the test
+	// binary's guard and init reexec stages under -race while remaining far
+	// below the runaway session's 896 MiB allocation.
+	siblingCtx, siblingCancel := context.WithCancel(context.Background())
+	defer siblingCancel()
+	sibling, err := runner.Launch(siblingCtx, LaunchSpec{
+		Program:             "/bin/sh",
+		Args:                []string{"-c", `printf 'ready cgroup=%s\n' "$(tr '\n' '|' </proc/self/cgroup)"; IFS= read -r line; printf 'pong=%s\n' "$line"`},
+		Dir:                 folder,
+		Confinement:         m.sessionConfinement(folder, nil, PresetAsk),
+		ConfinementRequired: true,
+		WaitDelay:           2 * time.Second,
+		MemoryMax:           "512M",
+		TasksMax:            "128",
+	})
+	if err != nil {
+		t.Fatalf("launch healthy sibling session: %v", err)
+	}
+	t.Cleanup(func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stopCancel()
+		_ = sibling.Stop(stopCtx)
+		siblingCancel()
+		_, _ = sibling.Wait()
+	})
+	if state, ok := confinementOf(sibling); !ok || state.Mode != confine.ModeLandlock || strings.Contains(state.Reason, "without its memory and task ceilings") {
+		t.Fatalf("healthy sibling session confinement = %+v (ok=%v): ceilings were not applied", state, ok)
+	}
+
+	siblingLines := make(chan string, 64)
+	go func() {
+		defer close(siblingLines)
+		for frame := range sibling.Output() {
+			if line := strings.TrimSpace(string(frame.Data)); line != "" {
+				siblingLines <- line
+			}
+		}
+	}()
+
+	var siblingCgroup string
+	var siblingOut []string
+	waitSiblingReady := time.NewTimer(30 * time.Second)
+	defer waitSiblingReady.Stop()
+	for siblingCgroup == "" {
+		select {
+		case line, ok := <-siblingLines:
+			if !ok {
+				code, werr := sibling.Wait()
+				t.Fatalf("healthy sibling exited before ready (code=%d err=%v, output=%q)", code, werr, siblingOut)
+			}
+			siblingOut = append(siblingOut, line)
+			if cg, found := strings.CutPrefix(line, "ready cgroup="); found {
+				siblingCgroup = strings.TrimRight(cg, "|")
+			}
+		case <-waitSiblingReady.C:
+			t.Fatalf("timed out waiting for healthy sibling session to become ready (output=%q)", siblingOut)
+		}
+	}
+	if siblingCgroup == "" || siblingCgroup == engineCgroup {
+		t.Fatalf("healthy sibling cgroup = %q, engine cgroup = %q: sibling is not isolated in its own scope", siblingCgroup, engineCgroup)
+	}
+
+	// Launch a runaway session with the same 512 MiB ceiling that attempts to
+	// commit 896 MiB of physical RAM. It must be stopped alone by its scope.
+	runawayCtx, runawayCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer runawayCancel()
+	runaway, err := runner.Launch(runawayCtx, LaunchSpec{
+		Program:             self,
+		Args:                []string{ceilingMemoryHogArg, "896"},
+		Dir:                 folder,
+		Confinement:         m.sessionConfinement(folder, nil, PresetAsk),
+		ConfinementRequired: true,
+		WaitDelay:           2 * time.Second,
+		MemoryMax:           "512M",
+		TasksMax:            "128",
+	})
+	if err != nil {
+		t.Fatalf("launch runaway session: %v", err)
+	}
+	if state, ok := confinementOf(runaway); !ok || state.Mode != confine.ModeLandlock || strings.Contains(state.Reason, "without its memory and task ceilings") {
+		t.Fatalf("runaway session confinement = %+v (ok=%v): ceilings were not applied", state, ok)
+	}
+
+	var runawayOut []string
+	var runawayCgroup string
+	var runawaySurvived bool
+	drainDone := make(chan struct{})
+	go func() {
+		defer close(drainDone)
+		for frame := range runaway.Output() {
+			line := strings.TrimSpace(string(frame.Data))
+			if line == "" {
+				continue
+			}
+			runawayOut = append(runawayOut, line)
+			if cg, found := strings.CutPrefix(line, "ready cgroup="); found {
+				runawayCgroup = strings.TrimRight(cg, "|")
+			}
+			if strings.HasPrefix(line, "survived_mib=") {
+				runawaySurvived = true
+			}
+		}
+	}()
+
+	runawayCode, runawayErr := runaway.Wait()
+	<-drainDone
+	if runawaySurvived {
+		t.Fatalf("runaway session allocated past its 512M ceiling without being stopped (exit=%d err=%v, output=%q)", runawayCode, runawayErr, runawayOut)
+	}
+	if runawayCode == 0 && runawayErr == nil {
+		t.Fatalf("runaway session exited 0 instead of being stopped by its memory ceiling (output=%q)", runawayOut)
+	}
+	if runawayCgroup == "" || runawayCgroup == engineCgroup || runawayCgroup == siblingCgroup {
+		t.Fatalf("runaway cgroup = %q (engine=%q, sibling=%q, output=%q): runaway session did not run in its own isolated scope", runawayCgroup, engineCgroup, siblingCgroup, runawayOut)
+	}
+
+	// Prove the sibling session stayed alive across the runaway session's OOM.
+	sendCtx, sendCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer sendCancel()
+	if err := sibling.Send(sendCtx, []byte("still-alive")); err != nil {
+		t.Fatalf("healthy sibling session could not receive input after runaway OOM: %v", err)
+	}
+	gotPong := false
+	waitPong := time.NewTimer(15 * time.Second)
+	defer waitPong.Stop()
+waitLoop:
+	for !gotPong {
+		select {
+		case line, ok := <-siblingLines:
+			if !ok {
+				break waitLoop
+			}
+			siblingOut = append(siblingOut, line)
+			if line == "pong=still-alive" {
+				gotPong = true
+			}
+		case <-waitPong.C:
+			t.Fatalf("timed out waiting for healthy sibling session reply after runaway OOM (output=%q)", siblingOut)
+		}
+	}
+	if !gotPong {
+		t.Fatalf("healthy sibling session did not reply pong=still-alive after runaway OOM (output=%q)", siblingOut)
+	}
+	if code, err := sibling.Wait(); code != 0 || err != nil {
+		t.Fatalf("healthy sibling session failed after runaway OOM: exit=%d err=%v (output=%q)", code, err, siblingOut)
+	}
+
+	// Prove the engine can still start and complete another confined session.
+	aftermath, err := runner.Launch(t.Context(), LaunchSpec{
+		Program:             "/bin/sh",
+		Args:                []string{"-c", "echo engine-ok"},
+		Dir:                 folder,
+		Confinement:         m.sessionConfinement(folder, nil, PresetAsk),
+		ConfinementRequired: true,
+		WaitDelay:           2 * time.Second,
+		MemoryMax:           "512M",
+		TasksMax:            "128",
+	})
+	if err != nil {
+		t.Fatalf("launch follow-up session after runaway OOM: %v", err)
+	}
+	var aftermathOut strings.Builder
+	for frame := range aftermath.Output() {
+		aftermathOut.Write(frame.Data)
+	}
+	if code, err := aftermath.Wait(); code != 0 || err != nil || strings.TrimSpace(aftermathOut.String()) != "engine-ok" {
+		t.Fatalf("follow-up session after runaway OOM: exit=%d err=%v out=%q", code, err, aftermathOut.String())
 	}
 }

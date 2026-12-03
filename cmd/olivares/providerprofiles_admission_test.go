@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,9 @@ package main
 
 import (
 	"context"
+	"testing"
+	"time"
+
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/eventbus"
 	"github.com/olivaresai/olivares/core/model"
@@ -13,8 +16,6 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/event"
-	"testing"
-	"time"
 )
 
 func TestSourceBindingAdmissionBeforeQueueAndReplay(t *testing.T) {
@@ -67,7 +68,7 @@ func TestSourceBindingAdmissionBeforeQueueAndReplay(t *testing.T) {
 		select {
 		case e := <-capture.got:
 			return e
-		case <-time.After(5 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatal("no source event")
 		}
 		return event.Event{}
@@ -93,7 +94,7 @@ func TestSourceBindingAdmissionBeforeQueueAndReplay(t *testing.T) {
 	if fresh.SourceRegistration == nil || fresh.SourceRegistration.BindingRef != "" || fresh.ID == admitted.ID {
 		t.Fatal("new post-revoke observation reused the old decision")
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		samples, err := ss.SampleLive(ctx, tenant, sessions.LiveSampleQuery{Limit: 10})
 		if err != nil {

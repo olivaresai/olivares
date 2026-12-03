@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,7 +21,7 @@ import (
 //
 // CONTRACT, widened on 2026-08-23 when this gate was rebuilt: the marker covers
 // BOTH directions — a table built over a writer the command chose itself, and a
-// JSON document hand-marshalled inside the text branch. It used to be documented
+// JSON document hand-marshaled inside the text branch. It used to be documented
 // as "formats output WITHOUT renderOut", which described only the first.
 const renderExemptMarker = "render-exempt:"
 
@@ -58,7 +58,7 @@ const renderExemptMarker = "render-exempt:"
 //
 //   - And the same window hid a REAL defect of the opposite polarity, because the
 //     offending MarshalIndent sat ONE line below its renderOut and was therefore
-//     absolved: cmd_protocol_binding.go marshalled JSON inside its own text branch,
+//     absolved: cmd_protocol_binding.go marshaled JSON inside its own text branch,
 //     so `-o text` printed JSON. Exactly the defect, three years of precedent,
 //     and the gate written to catch it could not see it.
 //
@@ -147,7 +147,7 @@ func TestCommandFilesRenderThroughRenderOut(t *testing.T) {
 					jsonInText++
 					if !renderExempt(lines, line) {
 						offenders = append(offenders, fmt.Sprintf(
-							"%s:%d: JSON marshalled inside the TEXT branch renderOut invoked, "+
+							"%s:%d: JSON marshaled inside the TEXT branch renderOut invoked, "+
 								"so -o text prints JSON", name, line))
 					}
 				}
@@ -162,7 +162,9 @@ func TestCommandFilesRenderThroughRenderOut(t *testing.T) {
 	if tables == 0 {
 		t.Fatalf("scanned %d files and found NO table construction; the detector is not resolving", len(sources))
 	}
-	if jsonInText == 0 {
+	// The Community export withholds the command files whose text closures hold JSON (every one
+	// of them is placed above Community), so only a tree that carries them can ask this half.
+	if jsonInText == 0 && !exportedTree() {
 		t.Fatalf("scanned %d files and found NO JSON inside a render text closure, not even an "+
 			"exempt one; the -o text direction of this gate is not resolving", len(sources))
 	}

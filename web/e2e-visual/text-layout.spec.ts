@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -8,6 +8,29 @@ import {
   fixtureFor,
   sessionsLive,
 } from './fixtures'
+
+const routinePosture = {
+  total_policies: 0,
+  enabled_policies: 0,
+  policies: [],
+  effective: {
+    scope_workspace_ref: '',
+    scope_user_ref: '',
+    scope_user_known: true,
+    default_workspace_ref: 'default',
+    in_force: false,
+    indeterminate: false,
+    indeterminate_axis: '',
+    min_interval_seconds: 0,
+    require_approval: false,
+    cron_allowlist_in_force: false,
+    cron_allowed: [],
+    blocked_environments: [],
+    active_caps: [],
+    policy_refs: [],
+    digest: '0000000000000000000000000000000000000000000000000000000000000000',
+  },
+}
 
 async function mockApi(page: Page, theme: string, longLabels = false) {
   await page.route('**/v1/**', async (route) => {
@@ -21,7 +44,11 @@ async function mockApi(page: Page, theme: string, longLabels = false) {
         body: ': connected\n\n',
       })
     }
-    let payload = fixtureFor(p) ?? { items: [], has_more: false }
+    let payload =
+      fixtureFor(p) ??
+      (p === '/v1/m/governance/routine-policies/posture'
+        ? routinePosture
+        : { items: [], has_more: false })
     if (longLabels && p.endsWith('/accessmap/graph')) {
       const label = (id: unknown) =>
         `${id}:production.customer.billing.reconciliation.archive.2026-09-30.region-europe-west.primary.replica.long-reference`
@@ -139,27 +166,31 @@ for (const theme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: 1080 })
       await mockApi(page, theme)
       await page.goto('/provider-profiles')
+      // The page's title is the top bar's one bold line (page-header.tsx hands it to the bar);
+      // the page header keeps the description under it.
       const header = page.locator('[data-slot="page-header"]')
-      const title = header.locator('h1')
+      const title = page.locator('[data-slot="topbar-title"] h1')
       await expect(title).toHaveText('AI tools')
       await expect(
-        page.getByRole('heading', { name: 'Accounts and API keys' }),
+        page.getByRole('heading', { name: 'Accounts', exact: true }),
       ).toBeVisible()
       await page.evaluate(() => document.fonts.ready)
 
       const checkHeader = async () => {
         // Visibility alone misses a title that paints one letter per line, or
         // a paragraph clipped by the page's scroll container.
+        // The bar's title is one line: it holds every letter of its name on it.
         const dimensions = await title.evaluate((el) => ({
-          width: el.getBoundingClientRect().width,
           height: el.getBoundingClientRect().height,
           lineHeight: parseFloat(getComputedStyle(el).lineHeight),
         }))
-        expect(dimensions.width).toBeGreaterThanOrEqual(160)
-        expect(dimensions.height).toBeLessThanOrEqual(2 * dimensions.lineHeight)
+        expect(dimensions.height).toBeLessThanOrEqual(
+          1.5 * dimensions.lineHeight,
+        )
         await expect(title).toBeInViewport({ ratio: 1 })
         await expect(header.locator('p')).toBeInViewport({ ratio: 1 })
-        await expectFullText(header.locator('h1, p'))
+        await expectFullText(title)
+        await expectFullText(header.locator('p'))
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width)
@@ -170,19 +201,16 @@ for (const theme of ['light', 'dark']) {
         await page.screenshot({
           path: testInfo.outputPath('provider-profiles.png'),
         })
-        if (width < 640) await page.getByTestId('page-actions-toggle').click()
-        await page
-          .getByRole('button', { name: 'Register profile', exact: true })
-          .click()
-        const dialog = page.getByRole('dialog', {
-          name: 'Register a provider profile',
-        })
+        // A modal dialog over the page: the command palette (the old door's Register profile
+        // is no longer offered to an operator who reads accounts).
+        await page.keyboard.press('ControlOrMeta+K')
+        const dialog = page.getByRole('dialog')
         await expect(dialog).toBeVisible()
         // The reported collapse remained visible behind this dialog. Measure
         // the background DOM even though Radix hides it from the accessibility tree.
         await checkHeader()
         await page.screenshot({
-          path: testInfo.outputPath('register-profile.png'),
+          path: testInfo.outputPath('palette-over-header.png'),
         })
         await page.keyboard.press('Escape')
         await expect(dialog).not.toBeVisible()
@@ -212,20 +240,25 @@ for (const theme of ['light', 'dark']) {
         exact: true,
       })
       await expect(consoleTitle).toBeVisible()
+      // The top bar's title: one line, every letter of it shown.
       const titleBox = await consoleTitle.boundingBox()
       expect(titleBox).not.toBeNull()
-      expect(titleBox!.width).toBeGreaterThan(180)
       expect(titleBox!.height).toBeLessThan(70)
-      const usersHeading = page.getByRole('heading', {
-        name: 'Users',
+      await expectFullText(consoleTitle)
+      // Administration opens on Access (people are a page of their own, /identity): its first
+      // section is in view under the title.
+      const firstSection = page.getByRole('heading', {
+        name: 'Console access',
         exact: true,
       })
-      await expect(usersHeading).toBeInViewport()
-      await page.goto('/agentcore-export')
-      await expect(page.locator('main h1')).toBeVisible()
+      await expect(firstSection).toBeInViewport()
+      await page.goto('/routine-policies')
+      await expect(page.locator('[data-slot="topbar-title"] h1')).toHaveText(
+        'Routine policies',
+      )
       await expectFullText(
         page.locator(
-          '[data-slot="page-header"] h1, [data-slot="page-header"] p',
+          '[data-slot="topbar-title"] h1, [data-slot="page-header"] p',
         ),
       )
       expect(

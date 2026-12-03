@@ -1,273 +1,226 @@
 ---
 title: Quickstart
 description: >-
-  From zero to a populated read/write access graph with a real
-  Permitted-vs-Observed drift result in about five minutes — first on the bundled
-  demo estate, then on a real pgAudit connector to prove it is not a demo.
+  Install Olivares AI Community, open the console from another machine, create
+  the first administrator, add a provider, work in a folder, and check the
+  signed record.
 ---
 
-> Business deployment packages are supplied through the Business channel; their publication is unverified here. Verify the chart package and its publisher using the channel instructions before using the local chart below. The flat manifest example uses a Business-supplied file named `business-install.yaml`. Air-gapped installation requires Enterprise.
+This page takes you through the first hour on Olivares AI Community. Every step
+uses only what the free edition includes. Steps that need Olivares AI Engineer are in
+[their own section](#olivares-ai-engineer-the-access-map) at the end.
+<!-- olv-edition: accessmap=engineer -->
 
+The page is a learning path on one server. For the full install choices, see
+[self-hosting](/how-to/self-hosting/). For the Docker Compose path in detail, see
+[your first hour](/how-to/first-hour/).
 
-This is the fast path to seeing what Olivares AI is *for*: a **read/write access
-map** of your estate and the **Permitted-vs-Observed drift** on top of it — the gap
-between the access an agent is *granted* and the access it is *observed* using.
+## 1. Install
 
-You will reach that result twice, in about five minutes total:
+On a Linux or macOS machine of your network, download the installer, read it,
+then run it:
 
-1. **In one minute, on the bundled demo estate** — the instant "what does it even
-   look like" on-ramp (synthetic observations, flowing through the real engine).
-2. **Then on a real connector** — the same graph and drift, this time parsed verbatim
-   from a PostgreSQL **pgAudit** log, to prove the hero runs on genuine data, not a demo.
-
-Every command below is run, exactly as written, by `scripts/quickstart-smoke.sh`
-([reproducibility](#5-reproduce-this-yourself)) — so this page cannot quietly drift
-from the binary.
-
-It is a learning path, not a production deployment. For the real install (no default
-credentials, a one-time setup token, TLS), go to [self-hosting](/how-to/self-hosting/).
-For a guided UI walkthrough, see the [zero-to-graph tutorial](/tutorials/zero-to-graph/).
-
-:::caution[Demo mode is for learning only]
-`--seed-demo` provisions a demo administrator with a **public, source-tree password**
-and synthetic data, and it **refuses to start on a non-loopback address**. Never use
-it for a real install — the genuine first-run path is step 3 below and in
-[self-hosting](/how-to/self-hosting/).
-:::
-
-## 1. Build the single binary
-
-From a checkout of the repository (needs Go 1.26+, [Task](https://taskfile.dev) and
-pnpm — `task build` bundles the web UI before compiling; the store is pure-Go SQLite,
-so no C toolchain):
-
+<!-- olv-check: skip: installs the latest published release, not the build of this tree; the check runs the binary built from this tree as `olivares` -->
 ```bash
-task build                      # compiles ./bin/olivares with the web UI embedded
-./bin/olivares version
+curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
+less install.sh
+sh install.sh
 ```
 
-`task build` produces one self-contained artifact at `./bin/olivares` — the
-engine, the embedded web UI and the first-party connector plugins. The **container and
-Kubernetes installs wrap this same binary**: a published image plus a Compose file
-([self-hosting](/how-to/self-hosting/)), or a flat manifest you `kubectl apply -f
-./business-install.yaml` (no Helm required). The hero you see below is identical
-on all three — only the demo seed differs (loopback-only, never in a real install).
+Start the server and leave it running. Run the commands of the next steps in a second
+terminal:
 
-## 2. Boot the demo estate (loopback only)
-
+<!-- olv-check: background -->
 ```bash
-DATA="$(mktemp -d)"
-./bin/olivares serve --insecure --seed-demo \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-  --data-dir "$DATA"
+olivares quickstart
 ```
 
-`--insecure` serves plaintext HTTP on loopback (fine for a local demo; **TLS is on by
-default** otherwise). You will see honest `WARN` lines for the seams that are
-deny-closed out of the box (no judge, no embedder, no approval gate, no real sources),
-then a **DEMO MODE** banner with the credentials:
+`olivares quickstart` starts the server with the secure defaults: TLS with a
+certificate the server makes for itself, no default credentials, and a SQLite
+store. It listens on every interface, on port 8443 for the console and port 8444
+for gRPC. It prints the console address and a one-time setup token.
 
-```text
-demo@olivares.local / olivares-demo-estate
+To keep the console on this machine only, add the loopback addresses:
+
+<!-- olv-check: skip: the loopback form of the block above, which the check already runs on the default ports -->
+```bash
+olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
 ```
 
-The synthetic estate flows through the **real** event bus exactly as a live pgAudit or
-OpenTelemetry collector would — only the observations are seeded.
+Sessions (steps 5 and 6) need a Linux host. A native macOS server refuses to start
+a session: it answers HTTP 502 with `this server cannot confine sessions`. On a Mac,
+run the server in Docker Desktop. See
+[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop).
 
-## 3. Reach the access graph and its drift (the hero)
+Other install methods are in [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md).
+The first-hour check of a release runs on the Docker Compose path.
 
-Leave the server running; in a second terminal, log in, resolve the demo tenant, and
-fetch the graph and its drift:
+## 2. Open the console from another machine
+
+On a second machine of the same network, open `https://<host>:8443` in a
+browser. `<host>` is the name or address that `olivares quickstart` printed as
+`Console (LAN)`.
+
+The browser warns about the certificate, because the server made it for itself.
+To trust it once, download the server's own certificate authority and add it to
+your browser or system:
 
 ```bash
-BASE=http://127.0.0.1:8901
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+The download needs no sign-in. It crosses a channel you do not trust yet, so
+make sure you are opening your own server before you add it.
+
+Everyone who uses the console trusts the server once on their own computer, with
+no command line: the page `https://<host>:8443/trust` offers the same file and the
+steps for Windows, macOS, Linux, Firefox, Android and iPhone. If your company has a
+certificate of its own, IT uploads it in **Settings**, **Server address**,
+**Certificate**, and nobody installs anything. See
+[install on your network](/how-to/install-on-your-network/).
+
+## 3. Create the first administrator
+
+In the console, enter the one-time token from step 1, your email, and a
+password. The console signs you in and opens **Sessions**. Keep the token and
+the password private.
+<!-- olv-act: first-admin -->
+
+Local users are free and have no limit. Invite more people from the console
+when you are ready.
+
+## 4. Add a provider
+
+Open **AI tools** (`/agent-tools`). Each official tool shows whether it is
+installed and signed in. Install the tool you want and complete its own sign-in.
+
+To use an API key or a local model instead, open **Tools**, choose **Providers** and
+press **Add an API key**. See [add a provider](/how-to/add-a-provider/).
+
+## 5. Start a session on a folder
+
+1. Open **Sessions** and choose **New session**.
+2. Choose a ready tool and a folder on the server.
+3. Press **Start** and send your first message in the conversation.
+
+On Linux, the session runs inside the confinement of the operating system. Each
+person's sessions and accounts are their own, the administrator's included.
+
+## 6. Use the terminal, the diff and Git
+
+Each session has a real terminal in its folder. Choose **Open terminal** in the
+session. **New terminal** opens another.
+
+The **Changes** tab shows what the session changed in the folder, as a diff. The
+**Files** tab browses, views, uploads and downloads the files of the session. The
+**Git** section stages, commits and switches branches. A push or a pull request
+asks for one approval of the whole publication.
+
+## 7. Check the signed record
+
+Olivares AI writes a signed record of what ran. Open **Audit ledger** in the
+console to read it. To check that the record is intact, verify it from the command
+line.
+
+The command line needs `curl`, `python3` and the `olivares-ca.crt` file you saved in
+step 2. First read your tenant id from the server. Type your own email, then the
+password at the prompt. The commands work in bash and in zsh:
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-
-# The read/write access map — module III:
-curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-
-# The Permitted-vs-Observed drift:
-curl -sf "$BASE/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
 ```
 
-The demo estate returns exactly **20 nodes and 13 edges**, and the drift surfaces
-**8 unexpected accesses** and **2 unused grants**. Every edge carries the product's
-honesty axes, so you can read each finding without guessing:
-
-- **`mode`** — `read` / `write` / `readwrite` / `unknown`: the R/W classification, taken
-  verbatim from the signal, never inferred.
-- **`attribution_tier`** — `firm` / `approximate` / `unknown`: how firmly the access is
-  tied to a *specific* agent or workload identity. In the demo, **6 edges are firm and
-  7 approximate** — e.g. an agent reading a resource it was never granted
-  (`appdb.public.secrets`, *firm*) versus a shared-pool identity writing logs
-  (`appdb.public.logs`, honestly *approximate*).
-- **`coverage_tier`** — `clean` / `lossy` / `opaque` / `mixed`: the fidelity of the
-  *resource's* signal, orthogonal to attribution.
-
-:::tip[A key differentiated capability]
-The **diff between Permitted and Observed** is *least-privilege drift* — the thing you
-want to find before an auditor or an attacker does. The seed proves it is real, not
-"everything is drift": the 3 granted **and** observed edges reconcile and drop out of
-the drift result; only genuine gaps remain (8 unexpected accesses + 2 grants that are
-declared but never exercised). And the product never fabricates a label it cannot
-prove — attribution that is merely `approximate` says so, instead of inventing a `firm`
-agent.
-:::
-
-The same graph renders in the embedded web UI at `http://127.0.0.1:8901` (log in with
-the demo credentials and switch to the **Demo Estate** organization).
-
-Stop the demo server (`Ctrl-C`) before the next step.
-
-## 4. Prove it on a real connector (not a demo)
-
-The hero is not seeded magic: it runs on whatever your sources observe. Here you wire
-the **real pgAudit connector** — the same code path a production install uses — against
-a PostgreSQL audit log, with **no demo seed**.
-
-First, a small `pgAudit` csvlog (three real audit lines: two reads and a write by one
-application). In production pgAudit writes these to the Postgres log; here a file stands
-in for that tail:
+Then, on the server, as the user that runs it:
 
 ```bash
-WORK="$(mktemp -d)"
-python3 - "$WORK/postgresql.csv" <<'PY'
-import csv, sys
-def row(ts, user, db, msg, app):
-    r = [''] * 26
-    r[0], r[1], r[2] = ts, user, db
-    r[11] = 'LOG'; r[13] = msg; r[22] = app; r[23] = 'client backend'
-    return r
-rows = [
-    row("2026-06-09 09:00:01.001 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,1,1,READ,SELECT,TABLE,public.customers", "billing-agent"),
-    row("2026-06-09 09:00:02.002 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,2,1,WRITE,INSERT,TABLE,public.orders", "billing-agent"),
-    row("2026-06-09 09:00:03.003 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,3,1,READ,SELECT,TABLE,public.secrets", "billing-agent"),
-]
-with open(sys.argv[1], 'w', newline='') as f:
-    csv.writer(f).writerows(rows)
-PY
+olivares audit verify --tenant "$TENANT"
 ```
 
-Now do a **real first-run**: boot once with no default credentials, claim the one-time
-setup token, and use the organization setup creates for your connector.
+Both audit commands read the data directory that `olivares quickstart` uses. A
+server started from the packaged systemd unit keeps its data in `/var/lib/olivares`,
+which only the `olivares` user can read: run them as that user and add
+`--data-dir /var/lib/olivares`, for example
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
+
+The report is JSON. `chain` and `event_sigs` cover every event. `status` is `ok`
+when a signed checkpoint covers the chain. A new server has no checkpoint yet and
+says `unattested`. That is not tampering. The server writes checkpoints on a
+schedule. Write one now and verify again. With `--strict` the command exits with
+status 0 only when the status is `ok`:
 
 ```bash
-BASE=http://127.0.0.1:8901
-./bin/olivares serve --insecure \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-  --data-dir "$WORK/data" > "$WORK/server.log" 2>&1 &
-SERVER=$!
-sleep 2
-
-# The one-time setup token is printed to stdout on first boot (look for `olst_…` on the
-# server's console, or read it from the redirected log):
-SETUP="$(grep -oE 'olst_[A-Z0-9]+' "$WORK/server.log" | head -1)"
-
-curl -sf -X POST "$BASE/v1/setup" -H 'Content-Type: application/json' \
-  -d "{\"token\":\"$SETUP\",\"email\":\"admin@local\",\"password\":\"correct-horse-battery-staple\"}"
-
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@local","password":"correct-horse-battery-staple"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-# Setup already created the single organization; read its tenant ID.
-TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-echo "tenant: $TENANT"
+olivares audit checkpoint --tenant "$TENANT"
+olivares audit verify --tenant "$TENANT" --strict
 ```
 
-Turn on Access Map in the console (keep the other modules on) and wait for the engine to restart.
+## Olivares AI Engineer: the access map
 
+The access map needs Olivares AI Engineer. Nothing in the steps above uses it.
+<!-- olv-edition: accessmap=engineer -->
+
+An Olivares AI Community server refuses every access map request, reads included. It answers
+`403` with the code `edition_required` and names Olivares AI Engineer.
+<!-- olv-edition: accessmap=engineer -->
+
+On a server with an Olivares AI Engineer license ([install a license](/how-to/install-a-license/)),
+the access map is off on a fresh server. An administrator turns on **Access map**
+in **Settings > Modules** and chooses **Apply**. The change applies at once and no
+running session stops. Then two requests read the graph and its Permitted-vs-Observed
+drift:
+
+<!-- olv-edition: accessmap=engineer -->
+<!-- olv-check: expect: edition_required -->
 ```bash
-kill "$SERVER"                  # stop the first-run server; we restart it with pgAudit wired
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
 ```
 
-Connectors are wired from one operator config file, by value, never persisted by the
-engine. Point pgAudit at the log for your tenant and **restart** with the config:
+On an Olivares AI Community server, as in this check, the two requests print the `403`.
 
+`$BASE`, `$TOKEN` and `$TENANT` are the ones from step 7. The graph is only as complete as the sources
+you connect: see [connect a source](/how-to/connect-a-source/) and the
+access map reference (Olivares AI Engineer). The Quickstart check
+proves the refusal on Olivares AI Community. It does not measure the answers of an Olivares AI Engineer
+server.
+
+The `/v1/m/accessmap/*` routes are not in the {{core-paths}}-path stable core contract.
+They are published as a separate beta document, the
+[module-route reference](/reference/api-beta/).
+
+## Check this page yourself
+
+The commands of this page are the test. From a checkout of the repository,
+`scripts/check-docs-commands.py` reads every `bash` block of this page and of the two
+tutorials, and runs exactly those characters, in order, on a fresh install of a
+binary built from the tree. A block that must not run is marked in the page's source
+with its reason. The check does the browser step of creating the first administrator
+with the setup request, and it starts no session, so steps 4 to 6 are not part of it.
+A second test, `TestFirstHourPagesMatchThePlacement`, checks these pages' edition
+markers and API command blocks against the server's placement, and checks named
+paid editions against their paragraph's markers.
+
+<!-- olv-check: skip: runs this check -->
 ```bash
-cat > "$WORK/sources.json" <<JSON
-{"sources":[{"name":"salesdb-pgaudit","kind":"pgaudit","tenant":"$TENANT",
-  "config":{"log_path":"$WORK/postgresql.csv","format":"csvlog"}}]}
-JSON
-
-OLIVARES_SOURCES_CONFIG="$WORK/sources.json" ./bin/olivares serve --insecure \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 --data-dir "$WORK/data"
+task smoke:quickstart
 ```
-
-The boot log prints `ingest: wired source … kind=pgaudit`. In a second terminal, log in
-again and read the graph — this time the edges are **genuinely parsed**, not seeded:
-
-```bash
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@local","password":"correct-horse-battery-staple"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-curl -sf "$BASE/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-```
-
-You get **3 edges** — `salesdb.public.customers` (read), `…orders` (write),
-`…secrets` (read) — each with `signal_source: pg_audit` and `coverage_tier: clean`
-(pgAudit reports R/W verbatim), and the drift flags all **3 as unexpected accesses**
-(no grant is wired yet, so every observed access is drift).
-
-:::note[Honest by default: approximate until you wire identity]
-These real edges land as `attribution_tier: approximate`, not `firm` — the pgAudit
-signal names a database role/application, not a *governed agent*. That is the honest
-default: the product will not claim it firmly attributed an access to an agent it
-cannot prove. You earn `firm` by wiring an identity source (LDAP/IdP/SPIFFE) that binds
-the credential to an agent or workload identity — see
-[connect a source](/how-to/connect-a-source/). The demo estate shows `firm` edges
-precisely because it pre-binds its agents.
-:::
-
-:::note[The endpoint shape]
-The Permitted-vs-Observed result is served at `/v1/m/accessmap/drift` (there is no
-`/diff`). The `/v1/m/accessmap/*` routes are not in the {{core-paths}}-path stable core contract;
-they are published as a separate **beta** document — the
-[module-route reference](/reference/api-beta/). The [API reference](/reference/api/)
-documents the stable core surface.
-:::
-
-## 5. Reproduce this yourself
-
-Everything above is asserted, end to end, against the real binary:
-
-```bash
-task smoke:quickstart          # or: scripts/quickstart-smoke.sh
-```
-
-It boots the demo estate **and** the real pgAudit path, runs the exact commands on this
-page, and checks the numbers (20 nodes / 13 edges, 8 unexpected + 2 unused, 3 real
-pgAudit edges). If the install→value path or the drift result ever stops being true,
-the smoke fails — that is the contract that keeps this page honest. It completes in a
-few seconds of wall clock; the human-walked path above is the documented **five
-minutes**.
 
 ## Next steps
 
-- **Run it for real:** the getting-started tutorials walk every install
-  scenario end to end —
-  [single node (systemd)](/tutorials/getting-started/single-node/),
-  [Docker Compose](/tutorials/getting-started/docker-compose/),
-  [Kubernetes/Helm](/tutorials/getting-started/kubernetes/) and
-  [air-gapped](/tutorials/getting-started/air-gapped/);
-  [self-hosting](/how-to/self-hosting/) is the decision page across them.
-- **Feed it real signals:** [connect a source](/how-to/connect-a-source/) and the
-  [connectors catalog](/reference/connectors/) — what each source observes, its honest
-  coverage tier, and how to wire identity so attribution becomes `firm`.
-- **Harden it:** [security hardening](/how-to/security-hardening/) — secure defaults,
-  human-in-the-loop approvals, and verifying a release before you run it.
-- **Know the limits:** [Honesty & limits](/start/honesty-and-limits/) — what runs
-  today, what is design-stage, and what the product deliberately does not do.
+- [Your first hour](/how-to/first-hour/): the Docker Compose install, step by step.
+- [Single node (systemd)](/tutorials/getting-started/single-node/): a service on one Linux machine.
+- [Back up and restore](/how-to/backup-and-restore/): back the server up and restore it on a second machine.
+- [Security hardening](/how-to/security-hardening/): secure defaults and verifying a release.
+- [Limits](/start/honesty-and-limits/): what runs today and what does not.

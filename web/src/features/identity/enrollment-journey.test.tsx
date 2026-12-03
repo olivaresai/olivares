@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -53,7 +53,9 @@ const principal = (aal = 1): Whoami => ({
   superadmin: true,
   grants: [],
   aal,
-  amr: ['pwd'],
+  // An elevated session has used its passkey; a first passkey is registered from a
+  // session that has not, with the password proven.
+  amr: aal >= 3 ? ['pwd', 'webauthn'] : ['pwd'],
 })
 const bytes = new Uint8Array([1, 2, 3]).buffer
 const credential = {
@@ -166,6 +168,7 @@ beforeEach(() => {
       const override = overrides.get(call)
       if (override) return override(init)
       if (url === '/v1/auth/whoami') return whoamiResult()
+      if (url === '/v1/auth/confirm-password') return json({ ok: true })
       if (url.endsWith('/authenticate/options'))
         return enrolled ? json(options) : error(400, 'no_webauthn_credential')
       if (url.endsWith('/register/options')) return json(options)
@@ -224,6 +227,7 @@ describe('Add Connector enrollment through the real gate, auth reader and transp
       await screen.findByRole('textbox', { name: /passkey name/i }),
       'Laptop',
     )
+    await user.type(screen.getByLabelText('Your password'), 'pw')
     await user.click(
       screen.getByRole('button', { name: /^register passkey$/i }),
     )
@@ -237,6 +241,7 @@ describe('Add Connector enrollment through the real gate, auth reader and transp
     expect(name).toHaveFocus()
     expect(calls.filter((c) => c.startsWith('PUT'))).toHaveLength(0)
     await user.type(name, 'fixture-one')
+    await user.clear(screen.getByRole('textbox', { name: /^tenant/i }))
     await user.type(screen.getByRole('textbox', { name: /^tenant/i }), 't1')
     await user.click(screen.getByRole('button', { name: /^save/i }))
     await waitFor(() =>
@@ -341,6 +346,7 @@ async function reach(phase: Phase) {
       await screen.findByRole('textbox', { name: /passkey name/i }),
       'Laptop',
     )
+    await user.type(screen.getByLabelText('Your password'), 'pw')
     await user.click(
       screen.getByRole('button', { name: /^register passkey$/i }),
     )
@@ -538,6 +544,7 @@ async function rejectedSave() {
     await screen.findByRole('textbox', { name: /^name/i }),
     'current-name',
   )
+  await user.clear(screen.getByRole('textbox', { name: /^tenant/i }))
   await user.type(screen.getByRole('textbox', { name: /^tenant/i }), 't1')
   await user.click(screen.getByRole('button', { name: /^save/i }))
   await screen.findByText(/step-up authentication required/i)
@@ -627,7 +634,7 @@ describe('owned Save demands and captured host callbacks', () => {
         .require({ action: 'identity', owner: createStepUpOwner(qc), retry })
     })
     const replacement = useStepUpStore.getState().request!
-    await screen.findByRole('dialog', { name: /needs an elevated session/i })
+    await screen.findByRole('dialog', { name: /asks for its extra check/i })
     await act(async () => {
       request.retry?.()
       callback()
@@ -707,6 +714,7 @@ describe('registration outcomes and independent factors', () => {
         await screen.findByRole('textbox', { name: /passkey name/i }),
         'Laptop',
       )
+      await user.type(screen.getByLabelText('Your password'), 'pw')
       await user.click(
         screen.getByRole('button', { name: /^register passkey$/i }),
       )
@@ -760,6 +768,7 @@ describe('registration outcomes and independent factors', () => {
         await screen.findByRole('textbox', { name: /passkey name/i }),
         'Laptop',
       )
+      await user.type(screen.getByLabelText('Your password'), 'pw')
       await user.click(
         screen.getByRole('button', { name: /^register passkey$/i }),
       )
@@ -825,6 +834,7 @@ describe('registration outcomes and independent factors', () => {
       await screen.findByRole('textbox', { name: /passkey name/i }),
       'Laptop',
     )
+    await user.type(screen.getByLabelText('Your password'), 'pw')
     await user.click(
       screen.getByRole('button', { name: /^register passkey$/i }),
     )
@@ -933,6 +943,9 @@ describe('registration outcomes and independent factors', () => {
     )
     const dialog = screen.getByRole('dialog')
     await user.type(within(dialog).getByRole('textbox'), 'Additional key')
+    // This session has used no factor: the console sends the password with the
+    // registration, and the engine still asks the step-up for an additional key.
+    await user.type(within(dialog).getByLabelText('Your password'), 'pw')
     await user.click(
       within(dialog).getByRole('button', { name: /^register passkey$/i }),
     )
@@ -940,7 +953,7 @@ describe('registration outcomes and independent factors', () => {
       expect(useStepUpStore.getState().request).not.toBeNull(),
     )
     const host = await screen.findByRole('dialog', {
-      name: /needs an elevated session/i,
+      name: /asks for its extra check/i,
     })
     await user.click(
       within(host).getByRole('button', { name: /authenticate with passkey/i }),

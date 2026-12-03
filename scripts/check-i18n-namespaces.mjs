@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -280,10 +280,10 @@ if (problems.length) {
   process.exit(1)
 }
 
-// ⛔ NO HABER MIRADO NO ES ESTAR LIMPIO. Sin esta guarda, un escaneo que deja de reconocer
-//    la disposición del árbol examina CERO chunks, no encuentra ningún problema, y sale 0 con un
-//    «✓ … OK — 0». El verde se lee como la mejor de las tres respuestas cuando es la peor: no se
-//    miró. Medido el 2026-08-17 sobre un árbol vacío, este guion salía 0.
+// ⛔ NOT HAVING LOOKED IS NOT BEING CLEAN. Without this guard, a scan that no longer recognizes
+//    the tree layout examines ZERO chunks, finds no problem, and exits 0 with an
+//    «✓ … OK — 0». Green reads as the best of the three answers when it is the worst: nothing was
+//    looked at. Measured on 2026-08-17 over an empty tree, this script exited 0.
 if (!(chunksChecked > 0)) {
   console.error(
     `⛔ COULD NOT LOOK: the scan examined 0 chunks. A tree with nothing to examine is NOT a

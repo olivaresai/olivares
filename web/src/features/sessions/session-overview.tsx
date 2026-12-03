@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -28,7 +28,7 @@ import { ForbiddenState } from '@/components/ui/error-state'
 import { AccountBadge } from '@/features/agent-tools/account-marks'
 import { workLine } from '@/features/home/work-line'
 import { LiveDot } from '@/features/shared'
-import { tickLive, useSecondClock } from '@/features/shared/use-second-clock'
+import { tickLive, useClock } from '@/features/shared/clock'
 import { formatDuration, formatMicroUsd } from '@/lib/format'
 import { AttributionChip } from './attribution-chip'
 import { CanMessage } from './can-message'
@@ -39,7 +39,7 @@ import { SessionMeter, SessionMode } from './session-meter'
 import { sessionModelRef, sessionUsage } from './session-usage'
 import type { SessionResolution } from './use-session-resolution'
 import { WorkClause } from './work-clause'
-import { useModelName } from '@/features/agentops/model-choices'
+import { useRunModelName } from '@/features/agentops/model-choices'
 import { workFacts } from './work-facts'
 import './i18n'
 
@@ -65,14 +65,12 @@ export function SessionOverview({
   const lang = i18n.language
   const { session, live, observeUnknown, observeError, grants } = resolution
   const run = primaryRun(session.runs)
-  const modelName = useModelName(
-    run?.provider_profile_ref ?? session.profileRef,
-  )
+  const modelName = useRunModelName(run, session.profileRef)
   const line = live ? workLine(live) : null
   const usage = sessionUsage(session.runs, live)
   // C2-DESIGN §3: an active session's elapsed figure ticks each second, extrapolated
   // from its last engine event; every other session keeps the engine's figure.
-  const nowMs = useSecondClock(live?.cc_state === 'active')
+  const nowMs = useClock(live?.cc_state === 'active', { motion: true })
   const tickedLive = live && tickLive(live, nowMs)
   // With the meter shown, the cost is its to say (or to say it is unknown): the facts
   // line does not repeat it, nor print a second figure beside "cost not reported".
@@ -111,7 +109,7 @@ export function SessionOverview({
 
       {/* WHAT IT HAS SPENT: its tokens and cost, said here and not in the header. */}
       {usage ? (
-        <p className="text-caption text-muted-foreground">
+        <p className="text-caption text-muted-foreground empty:hidden">
           <SessionMeter usage={usage} />
         </p>
       ) : null}
@@ -124,7 +122,9 @@ export function SessionOverview({
           className="text-caption text-muted-foreground [overflow-wrap:anywhere]"
         >
           {!run?.workspace_ref && run?.workspace_path ? (
-            t('conversation.temporaryFolder')
+            <>
+              {t('conversation.temporaryFolder')} <PathText value={cwd} />
+            </>
           ) : (
             <Trans
               i18nKey="conversation.workingFolder"

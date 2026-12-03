@@ -1,5 +1,5 @@
 {
-  "$comment": "SPDX-FileCopyrightText: 2026 Olivares.AI; SPDX-License-Identifier: AGPL-3.0-only",
+  "$comment": "SPDX-FileCopyrightText: 2026 Olivares AI; SPDX-License-Identifier: AGPL-3.0-only",
   "schema": "olivares.ai/install-surfaces/v1",
   "version": "v26.8.0",
   "measured_at": "2026-09-02T01:20:00Z",

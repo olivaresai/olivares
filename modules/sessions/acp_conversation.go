@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -65,14 +65,23 @@ type acpPromptParams struct {
 	Prompt    []acpContentBlock `json:"prompt"`
 }
 
-// initialize sends the one initialize this client speaks. It advertises no file
-// system and no terminal (see acpFSCapabilities for the write the client serves anyway).
+func (s *acpSession) advertisesReadTextFile() bool {
+	return s.cfg.reads != nil && s.driver == providerDriverAntigravity
+}
+
+// initialize sends the one initialize this client speaks. It advertises no
+// terminal, and advertises readTextFile only for Antigravity when a workspace
+// read scope is configured (see acpFSCapabilities for the write served anyway).
 func (s *acpSession) initialize(ctx context.Context) (acpInitializeResponse, error) {
 	raw, err := s.conn.call(ctx, acpMethodInitialize, acpInitializeParams{
 		ProtocolVersion: acpProtocolVersion,
 		ClientInfo:      acpClientInfo{Name: s.cfg.ClientName, Version: s.cfg.ClientVersion},
 		ClientCapabilities: acpClientCapabilities{
-			FS: acpFSCapabilities{ReadTextFile: false, WriteTextFile: false}, Terminal: false,
+			FS: acpFSCapabilities{
+				ReadTextFile:  s.advertisesReadTextFile(),
+				WriteTextFile: false,
+			},
+			Terminal: false,
 		},
 	}, s.cfg.CallTimeout)
 	if err != nil {
@@ -164,7 +173,7 @@ func (s *acpSession) shutdown(ctx context.Context, canClose bool) {
 	s.cancelPendingApprovals(ctx)
 	if prompt != "" {
 		if err := s.conn.notify(ctx, acpMethodSessionCancel, acpSessionParams{SessionID: session}); err != nil {
-			s.warn("sessions: the provider turn could not be cancelled at shutdown",
+			s.warn("sessions: the provider turn could not be canceled at shutdown",
 				"run_ref", s.cfg.RunRef, "cause", errorCause(err, "unavailable"))
 		}
 	}
@@ -213,11 +222,12 @@ func (s *acpSession) recognizeAuthRequired(err error) error {
 	return nil
 }
 
-// acpClipList joins values the provider chose, each bounded, for an error sentence.
+// acpClipList joins values the provider offered, each named and bounded, for an error
+// sentence (clipName).
 func acpClipList(values []string) string {
 	clipped := make([]string, len(values))
 	for i, v := range values {
-		clipped[i] = clipCause(v)
+		clipped[i] = clipName(v)
 	}
 	return strings.Join(clipped, ", ")
 }

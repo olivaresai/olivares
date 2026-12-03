@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -67,6 +67,51 @@ INCLUDE="$(IFS=,; echo "${BLOCK_RULES[*]}")"
 mapfile -t MODULES < <(go work edit -json | sed -n 's/.*"DiskPath": "\(.*\)".*/\1/p')
 [ "${#MODULES[@]}" -gt 0 ] || { echo "sast: no modules in go.work" >&2; exit 1; }
 
+# BOUNDED (a train's battery, 2026-11-24: one whole-module `gosec ./...` grew to 857 tasks and 22.8 GiB of resident memory and
+# held a CI host's runner slice for 75 minutes). gosec loads every package it is given, with its syntax and types, at
+# once, and `go list -export` under it compiles with as many workers as GOMAXPROCS. So every run gets a bounded
+# GOMAXPROCS and a soft heap limit (GOMEMLIMIT, which gosec and the go command both honour), and a module is scanned in
+# groups of SAST_GROUP packages, one group after the other. gosec's rules judge one package at a time, so the findings
+# are the module's; the measure printed at the end (files, lines) is the sum over the groups, and a group that does
+# not compile, reads no file or gives no readable output still refuses the whole gate.
+# A GOMAXPROCS the caller already set lower (a build host's share) is kept.
+sast_procs="${SAST_GOMAXPROCS:-4}"
+case "${GOMAXPROCS:-}" in '' | *[!0-9]* | 0) ;; *) [ "${GOMAXPROCS}" -ge "${sast_procs}" ] || sast_procs="${GOMAXPROCS}" ;; esac
+export GOMAXPROCS="${sast_procs}"
+export GOMEMLIMIT="${SAST_GOMEMLIMIT:-3GiB}"
+SAST_GROUP="${SAST_GROUP:-40}"
+case "${SAST_GROUP}" in '' | *[!0-9]* | 0) echo "sast: SAST_GROUP must be a positive number of packages" >&2; exit 2 ;; esac
+
+# warm_module DIR: compile the module's packages and their dependencies into the build cache first (`go list -export
+# -deps`, bounded by the same GOMAXPROCS), so gosec reads its dependencies' types from export data instead of type
+# checking them from source in its own heap. Measured on cmd/olivares (one build host, two threads): gosec on a cold
+# cache peaked at 9.0 GiB with the 3GiB soft limit, the warming at 1.7 GiB, gosec after it at 2.4 GiB. A package that
+# does not compile fails here and is left to gosec, whose package-level error refuses the gate as before.
+warm_module() {
+	local dir="$1" goenv=""
+	case "${dir}" in
+	cloud/control-plane) goenv="GOWORK=off" ;;
+	esac
+	( cd "${dir}" && env ${goenv} go list -e -export -deps -f '{{.ImportPath}}' ./... >/dev/null 2>&1 ) || true
+}
+
+# module_groups DIR: the module's packages as ./relative paths, SAST_GROUP to a line; nothing when it has none.
+# `go list -e` names a package that does not compile too, so gosec still meets it and the gate still refuses it.
+module_groups() {
+	local dir="$1" goenv=""
+	case "${dir}" in
+	cloud/control-plane) goenv="GOWORK=off" ;;
+	esac
+	( cd "${dir}" && env ${goenv} go list -e -f '{{.Dir}}' ./... ) | python3 -c '
+import os, sys
+root, size = os.path.realpath(sys.argv[1]), int(sys.argv[2])
+rels = ["./" + os.path.relpath(os.path.realpath(d), root) for d in sys.stdin.read().split()]
+rels = [r[:-2] if r.endswith("/.") else r for r in rels]
+for i in range(0, len(rels), size):
+    print(" ".join(rels[i:i + size]))
+' "${dir}" "${SAST_GROUP}"
+}
+
 REPORT=""
 PKGS=()
 case "${1:-}" in
@@ -119,17 +164,28 @@ if [ -n "${REPORT}" ]; then
 	# status cannot separate them either (always 0 under -no-fail). The per-module
 	# verdict therefore comes from the JSON body, keyed on package-level Golang errors.
 	tmp="$(mktemp -d)"
-	trap 'rm -rf "${tmp}"' EXIT
+	outfile= errfile=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+	trap 'rm -rf -- "${outfile:-}" "${errfile:-}"; rm -rf "${tmp}"' EXIT
 	i=0
-	for m in "${MODULES[@]}"; do
-		i=$((i + 1))
-		( cd "${m}" && "${GOSEC}" -no-fail -exclude-generated -fmt=json ./... ) \
-			>"${tmp}/${i}.json" 2>"${tmp}/${i}.err" || true
-		printf '%s\n' "${m}" >"${tmp}/${i}.name"
+	for m in "${MODULES[@]}" cloud/control-plane; do
+		goenv=""
+		[ "${m}" != cloud/control-plane ] || goenv="GOWORK=off"
+		g=0
+		warm_module "${m}"
+		while read -r -a group; do
+			[ "${#group[@]}" -gt 0 ] || continue
+			i=$((i + 1)) g=$((g + 1))
+			( cd "${m}" && env ${goenv} "${GOSEC}" -no-fail -exclude-generated -fmt=json "${group[@]}" ) \
+				>"${tmp}/${i}.json" 2>"${tmp}/${i}.err" || true
+			printf '%s (group %d)\n' "${m}" "${g}" >"${tmp}/${i}.name"
+		done < <(module_groups "${m}" || echo)
+		if [ "${g}" -eq 0 ]; then
+			# No package listed: an empty scan, named below as unreadable, never a silent zero.
+			i=$((i + 1))
+			printf '%s\n' "${m}" >"${tmp}/${i}.name"
+			: >"${tmp}/${i}.json"
+		fi
 	done
-	( cd cloud/control-plane && GOWORK=off "${GOSEC}" -no-fail -exclude-generated -fmt=json ./... ) \
-		>"${tmp}/cloud.json" 2>"${tmp}/cloud.err" || true
-	printf '%s\n' "cloud/control-plane" >"${tmp}/cloud.name"
 	python3 - "${tmp}" "${REPORT}" <<'PY'
 import sys, json, glob, os
 from collections import Counter
@@ -300,11 +356,24 @@ if [ "${#PKGS[@]}" -gt 0 ]; then
 	echo "sast: clean — 0 blocking findings in ${#PKGS[@]} package(s), ${total_files} files, ${total_lines} lines."
 	exit 0
 fi
+# scan_module DIR: its packages group by group (module_groups); a module that lists no package refuses, as a
+# whole-module scan that read zero files did.
+scan_module() {
+	local m="$1" g=0 groups
+	warm_module "${m}"
+	groups="$(module_groups "${m}")" || { echo "sast: ${m}: go list could not enumerate its packages; refusing." >&2; exit 2; }
+	while read -r -a group; do
+		[ "${#group[@]}" -gt 0 ] || continue
+		g=$((g + 1))
+		scan_dir "${m} (group ${g})" "${m}" "${group[@]}"
+	done <<<"${groups}"
+	[ "${g}" -gt 0 ] || { echo "sast: ${m} lists no package; refusing to call it clean." >&2; exit 2; }
+}
 for m in "${MODULES[@]}"; do
-	scan_dir "${m}" "${m}"
+	scan_module "${m}"
 done
 if [ -d cloud/control-plane ]; then
-	scan_dir "cloud/control-plane" "cloud/control-plane"
+	scan_module "cloud/control-plane"
 	scanned_cloud=1
 elif [ -f .olivares-public-export ]; then
 	echo "sast: no cloud/control-plane (curated public export) — skipped."

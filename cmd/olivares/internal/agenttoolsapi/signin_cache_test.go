@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -124,8 +124,8 @@ func TestOpenCodeStatusBoundsInheritedOutputPipes(t *testing.T) {
 	t.Cleanup(func() { toolCommand = previous })
 	start := time.Now()
 	code, st := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
-	if code != 503 || !strings.Contains(st["error"].(map[string]any)["message"].(string), "timed out") || time.Since(start) > time.Second {
-		t.Fatalf("inherited pipe = %d %v elapsed:%v, want bounded failure", code, st, time.Since(start))
+	if code != 200 || st["checking"] != true || st["signed_in"] != false || time.Since(start) > time.Second {
+		t.Fatalf("inherited pipe = %d %v elapsed:%v, want a bounded read that is still checking", code, st, time.Since(start))
 	}
 }
 

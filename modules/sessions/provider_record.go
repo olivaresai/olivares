@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -52,8 +52,8 @@ import (
 
 // Registered kind and physical table.
 const (
-	providerRecordKind  model.Kind = "sessions.provider_record"
-	providerRecordTable            = "sessions_provider_record"
+	providerRecordKind  = model.Kind("sessions.provider_record")
+	providerRecordTable = "sessions_provider_record"
 )
 
 // sessions.provider_record columns.
@@ -84,11 +84,26 @@ const (
 	// colPRCredentialVersion is the record version at which the current key and
 	// endpoint were set. Other writes bump the version and leave it alone.
 	colPRCredentialVersion = "credential_version"
+	// colPRRotatedAt is when the current secret was stored: on create and on each
+	// rotation. Writes that keep the key (rename, endpoint, test, state) leave it.
+	colPRRotatedAt = "rotated_at"
+	// colPROwnerAccount names the one provider account that runs on the record when the
+	// record is a person's own (the engine's key adopted into their own account,
+	// engine_key_offer.go); empty for every record an operator registers.
+	colPROwnerAccount = "owner_account_ref"
+	// colPROwnerPerson names the person a record belongs to: a key a person adds on a server
+	// that does not share providers (EDITIONS P1, S6) is theirs alone. Empty for a record
+	// nobody owns, which is its administrators' (requireRecordAccess).
+	colPROwnerPerson = "owner_ref"
+	// colPRShared marks an organization key (one nobody owns) that an administrator shared
+	// with everyone on the server (EDITIONS P5, Olivares AI Engineer). A person's own key is
+	// never shared.
+	colPRShared = "shared"
 )
 
-// Record lifecycle states. There are two, and revoke is final for that id: a
-// credential that was withdrawn must keep reading as withdrawn in the history that
-// explains a launch it once authorized.
+// Record lifecycle states. Revoke is final for that id: a credential that was withdrawn
+// must keep reading as withdrawn in the history that explains a launch it once authorized.
+// Disabled is the reversible pause of an account an administrator means to keep.
 const (
 	// ProviderRecordActive may be bound and may authorize a launch.
 	ProviderRecordActive = "active"
@@ -96,6 +111,8 @@ const (
 	// rewritten: a profile that names a revoked record is refused BY NAME at launch,
 	// which is an answer an operator can act on, unlike a binding that vanished.
 	ProviderRecordRevoked = "revoked"
+	// ProviderRecordDisabled refuses every use, like revoked, until it is enabled again.
+	ProviderRecordDisabled = "disabled"
 )
 
 // The provider kinds. The set is CLOSED, unlike the driver key set, and the
@@ -154,7 +171,8 @@ var (
 	// ErrProviderNameTaken refuses a second active record with one name per kind.
 	ErrProviderNameTaken = &runErr{http.StatusConflict, "another active provider of this kind already uses this name"}
 	// ErrProviderRecordRevoked refuses any use of a revoked record.
-	ErrProviderRecordRevoked = &runErr{http.StatusConflict, "this provider is revoked; register another one and bind it"}
+	ErrProviderRecordRevoked  = &runErr{http.StatusConflict, "this provider is revoked; register another one and bind it"}
+	ErrProviderRecordDisabled = &runErr{http.StatusConflict, "this provider is disabled; an administrator can enable it again"}
 	// ErrProviderRecordChanged rejects publication after another record write.
 	ErrProviderRecordChanged = &runErr{http.StatusConflict, "the provider changed during this operation; read it again before retrying"}
 	// ErrNoProviderVault is the deny-closed answer when no sealing port is wired:
@@ -201,6 +219,20 @@ type ProviderRecord struct {
 	// CredentialVersion is the record version at which the current key and endpoint
 	// were set; zero on a row written before it was recorded.
 	CredentialVersion int64
+
+	// RotatedAt is when the current key was stored (created or rotated); empty for a
+	// record without a key, or a row written before it was recorded whose key may
+	// have been replaced since (providerRecordFromRecord).
+	RotatedAt string
+	// OwnerAccountRef is the one provider account that runs on a person's own record;
+	// empty for a record an operator registers.
+	OwnerAccountRef string
+	// OwnerRef is the person (a user id) a record belongs to: only they list, read, test,
+	// bind, resolve and launch on it, an administrator included. Empty for a record nobody
+	// owns.
+	OwnerRef string
+	// Shared is an organization key shared with everyone on the server (EDITIONS P5).
+	Shared bool
 }
 
 // CreateProviderRecordInput is the validated create request. APIKey is the ONLY
@@ -216,6 +248,15 @@ type CreateProviderRecordInput struct {
 	// Actor is the authenticated caller. It reaches the vault so the sealed write
 	// is attributable; the engine's secret store refuses an unattributable one.
 	Actor auth.Principal
+	// ownerAccount makes the record a person's own: only that provider account runs on
+	// it (ownedRecordRefuses). Set by the engine key adoption only, never from a request.
+	ownerAccount string
+	// ownerPerson makes the record its adder's own (a user id): set by the create route on
+	// a server that does not share providers, never from a request body.
+	ownerPerson string
+	// within runs in the record's own transaction, after its row and its audit: an
+	// error rolls all of it back, and the sealed value is withdrawn.
+	within func(sc store.Scope, rec ProviderRecord) error
 }
 
 // ProviderRecordPatch is what a record accepts after creation. Kind is absent on
@@ -229,6 +270,11 @@ type ProviderRecordPatch struct {
 	// every binding keeps working and the next launch uses the new value.
 	APIKey       *string
 	DefaultModel *string
+	// State moves a record between active and disabled. A revoked record stays revoked.
+	State *string
+	// Shared shares an organization key with everyone on the server, or stops sharing it
+	// (EDITIONS P5). A person's own key is never shared.
+	Shared *bool
 	// Actor is the authenticated caller, for the same reason it is on the create
 	// input: a rotation is a sealed write and a sealed write is attributed.
 	Actor auth.Principal
@@ -260,6 +306,13 @@ func (m *Module) registerProviderRecordSchema(reg store.ExtensionRegistry) error
 			{Name: colPRProbedAt, Kind: model.KindTimestamp, Nullable: true},
 			{Name: colPRRevokedAt, Kind: model.KindTimestamp, Nullable: true},
 			{Name: colPRCredentialVersion, Kind: model.KindInt, Nullable: true},
+			// Appended last and nullable: the additive reconcile adds it to an existing
+			// table on SQLite and PostgreSQL alike (sqlstore reconcileColumnsTx).
+			{Name: colPRRotatedAt, Kind: model.KindTimestamp, Nullable: true},
+			{Name: colPROwnerAccount, Kind: model.KindText, Nullable: true, Principal: model.None("the reference of the one provider account (a profile ref, never an account id) that runs on a person's own record: provider_record.go:697, provider_record_owner.go:41")},
+			// Appended last and nullable, as the owner account before it.
+			{Name: colPROwnerPerson, Kind: model.KindText, Nullable: true, Principal: model.Ref(model.EncodeUserID, model.ClassAuthority)},
+			{Name: colPRShared, Kind: model.KindBool, Nullable: true},
 		},
 		Indexes: []model.IndexSpec{
 			{Name: "sessions_provider_record_ref_uniq", Columns: []string{model.ColTenantID, colPRRef}, Unique: true},
@@ -442,6 +495,15 @@ func activeProviderNameSlot(kind, name string) string {
 	return providerNameSlotVersion + homeSlotSep + kind + homeSlotSep + strings.ToLower(name)
 }
 
+// ownedProviderNameSlot is the uniqueness key of a live record of owner: a person's names are
+// theirs, so two people may each name a key alike, and neither learns of the other's.
+func ownedProviderNameSlot(kind, name, owner string) string {
+	if owner == "" {
+		return activeProviderNameSlot(kind, name)
+	}
+	return activeProviderNameSlot(kind, name) + homeSlotSep + "owner:" + owner
+}
+
 func revokedProviderNameSlot(ref string) string { return "revoked:" + ref }
 
 func newProviderRecordRef() string { return providerRecordRefPrefix + string(model.NewID()) }
@@ -504,7 +566,7 @@ func refusedServices(facts driverfacts.Facts) []string {
 	}
 	var refs []string
 	for _, row := range modelprovider.Presets() {
-		if !row.Responses && facts.CanBind(row.Kind, row.BaseURL) {
+		if !row.Local && !row.Responses && facts.CanBind(row.Kind, row.BaseURL) {
 			refs = append(refs, row.Ref)
 		}
 	}
@@ -512,7 +574,7 @@ func refusedServices(facts driverfacts.Facts) []string {
 }
 
 // recordDriverRefusal is the one sentence for a record a driver cannot be held to.
-func recordDriverRefusal(driver, recordName, kind, service string) string {
+func recordDriverRefusal(driver, recordName, kind, baseURL, service string) string {
 	facts, ok := driverfacts.Lookup(driver)
 	if !ok || facts.BindingDescription == "" {
 		return "driver " + driver + " cannot be held to a provider from Providers; use its own sign-in"
@@ -521,7 +583,38 @@ func recordDriverRefusal(driver, recordName, kind, service string) string {
 		row, _ := modelprovider.LookupPreset(service)
 		return facts.Name + " needs the Responses API; " + row.Title + " offers Chat Completions. Use OpenCode or Claude Code."
 	}
+	if len(facts.Bindings) == 0 {
+		// A tool that runs on no provider from Providers: its description is the cause, and
+		// the next step names only the tools that run on this record.
+		return facts.BindingDescription + ". " + keyNextStep(facts, kind, baseURL, service)
+	}
 	return facts.BindingDescription + "; " + strconv.Quote(recordName) + " (kind " + kind + ") is not one of these, so the session does not start"
+}
+
+// keyNextStep is the next step for a tool that runs on no key from Providers, on this
+// record: the tools whose sessions run on its kind, base_url and service (the same rule
+// as binding, recordServesDriver), or, when none does, that none does. Its own sign-in
+// is the other way either way.
+func keyNextStep(facts driverfacts.Facts, kind, baseURL, service string) string {
+	var tools []string
+	for _, f := range driverfacts.All() {
+		if f.Session && f.Key != facts.Key && recordServesDriver(kind, baseURL, service, f.Key) {
+			tools = append(tools, f.Name)
+		}
+	}
+	// A local model has no key: it is the provider that the tools run on.
+	noun := "key"
+	if kind == ProviderKindOllama {
+		noun = "provider"
+	}
+	if len(tools) == 0 {
+		return "No tool runs on this " + noun + " in this release. Sign " + facts.Name + " in under AI tools."
+	}
+	names := tools[len(tools)-1]
+	if len(tools) > 1 {
+		names = strings.Join(tools[:len(tools)-1], ", ") + " or " + names
+	}
+	return "Use " + names + " with this " + noun + ", or sign " + facts.Name + " in under AI tools."
 }
 
 // providerVendorEndpoints is each vendor kind's own API: the endpoint a key record with
@@ -553,6 +646,10 @@ func recordEndpoint(rec ProviderRecord) (string, bool) {
 // It is the ONLY place that maps keys and endpoints to variables. The mapping is the one
 // the tree already uses in connectors/openclaw/config.go:1018-1038 — cited so the
 // two cannot drift apart without somebody noticing.
+//
+// key is the value the tool reads where its key goes. For a child it is never the
+// organization's key: mintFromProviderRecord passes the session's token, and the session
+// proxy holds the key (provider_key_held.go).
 func providerRecordEnv(kind, baseURL, key string, auth ...modelprovider.AuthScheme) []EnvVar {
 	switch kind {
 	case ProviderKindGemini:
@@ -628,6 +725,16 @@ func providerRecordFromRecord(rec model.Record) ProviderRecord {
 		RevokedAt:   rec.String(colPRRevokedAt),
 
 		CredentialVersion: rec.Int(colPRCredentialVersion),
+		RotatedAt:         rec.String(colPRRotatedAt),
+		OwnerAccountRef:   rec.String(colPROwnerAccount),
+		OwnerRef:          rec.String(colPROwnerPerson),
+		Shared:            rec.Bool(colPRShared),
+	}
+	// A row stored before the rotation time was recorded: a key never replaced since
+	// its create (credential version 1) is the one it was created with. Any other
+	// row's time is not known and is not invented.
+	if out.RotatedAt == "" && out.KeyHint != "" && out.CredentialVersion == 1 {
+		out.RotatedAt = out.CreatedAt
 	}
 	if !rec.IsNull(colPRDefaultModel) {
 		value := rec.String(colPRDefaultModel)
@@ -702,11 +809,14 @@ func (m *Module) CreateProviderRecord(ctx context.Context, tenant model.TenantID
 	}
 	var key, secretRef string
 	ref := newProviderRecordRef()
+	// Local OpenAI-compatible model servers (vLLM, llama.cpp, LM Studio) run with an
+	// optional API key: when omitted on a loopback/LAN HTTP address, no secret is stored.
+	keylessLocal := kind == ProviderKindOpenAICompatible && driverfacts.LocalHTTPEndpoint(baseURL) && strings.TrimSpace(in.APIKey) == ""
 	if kind == ProviderKindOllama {
 		if in.APIKey != "" {
 			return ProviderRecord{}, badRequest("Ollama endpoints do not accept a stored API key")
 		}
-	} else {
+	} else if !keylessLocal {
 		if m.rt.ProviderVault == nil {
 			return ProviderRecord{}, ErrNoProviderVault
 		}
@@ -719,8 +829,21 @@ func (m *Module) CreateProviderRecord(ctx context.Context, tenant model.TenantID
 			return ProviderRecord{}, sealFailure(err)
 		}
 	}
+	// A record nobody owns stores NULL.
+	var owner, ownerPerson any
+	if in.ownerAccount != "" {
+		owner = in.ownerAccount
+	}
+	if in.ownerPerson != "" {
+		ownerPerson = in.ownerPerson
+	}
+	// A stored key's rotation time is when it was stored; a record without one has none.
+	var rotatedAt any
+	if secretRef != "" {
+		rotatedAt = model.NewTimestamp(m.now()).String()
+	}
 	var out ProviderRecord
-	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+	err = m.mutateNamingOwner(ctx, tenant, in.ownerPerson, func(sc store.Scope) error {
 		repo, rerr := sc.Ext(providerRecordKind)
 		if rerr != nil {
 			return rerr
@@ -734,18 +857,26 @@ func (m *Module) CreateProviderRecord(ctx context.Context, tenant model.TenantID
 			colPRSecretRef:    secretRef,
 			colPRKeyHint:      providerKeyHint(key),
 			colPRState:        ProviderRecordActive,
-			colPRNameSlot:     activeProviderNameSlot(kind, name),
+			colPRNameSlot:     ownedProviderNameSlot(kind, name, in.ownerPerson),
 			colPRProbeState:   ProbeNever,
 			colPRDefaultModel: initialDefault,
 			// A new row is version 1.
 			colPRCredentialVersion: int64(1),
+			colPRRotatedAt:         rotatedAt,
+			colPROwnerAccount:      owner,
+			colPROwnerPerson:       ownerPerson,
 		})
 		if rerr != nil {
 			return rerr
 		}
 		out = providerRecordFromRecord(created)
 		if secretRef != "" {
-			return appendProviderRecordAudit(ctx, sc, in.Actor, "create", out)
+			if rerr := appendProviderRecordAudit(ctx, sc, in.Actor, "create", out); rerr != nil {
+				return rerr
+			}
+		}
+		if in.within != nil {
+			return in.within(sc, out)
 		}
 		return nil
 	})
@@ -754,7 +885,9 @@ func (m *Module) CreateProviderRecord(ctx context.Context, tenant model.TenantID
 		// compensation, not cleanup: a sealed blob nobody can reach is exactly the
 		// kind of residue a rotation policy later cannot see.
 		if secretRef != "" {
-			if rerr := m.rt.ProviderVault.Revoke(ctx, in.Actor, tenant, secretRef); rerr != nil && m.log != nil {
+			// Not with the request's context: a caller that went away is the likeliest
+			// reason the row did not land, and the withdrawal must still run.
+			if rerr := m.rt.ProviderVault.Revoke(context.WithoutCancel(ctx), in.Actor, tenant, secretRef); rerr != nil && m.log != nil {
 				m.log.Warn("sessions: could not withdraw the sealed provider credential of a record that failed to persist",
 					"provider_ref", ref)
 			}
@@ -836,6 +969,9 @@ func (m *Module) PatchProviderRecord(ctx context.Context, tenant model.TenantID,
 	if err != nil {
 		return ProviderRecord{}, err
 	}
+	if p.State != nil && *p.State != ProviderRecordActive && *p.State != ProviderRecordDisabled {
+		return ProviderRecord{}, badRequest("state must be active or disabled")
+	}
 	if p.APIKey != nil {
 		rec, err := m.GetProviderRecord(ctx, tenant, ref)
 		if err != nil {
@@ -875,7 +1011,7 @@ func (m *Module) PatchProviderRecord(ctx context.Context, tenant model.TenantID,
 		if err != nil {
 			return ProviderRecord{}, err
 		}
-		if current.State != ProviderRecordActive {
+		if current.State == ProviderRecordRevoked {
 			return ProviderRecord{}, ErrProviderRecordRevoked
 		}
 		if p.BaseURL != nil {
@@ -911,7 +1047,15 @@ func (m *Module) PatchProviderRecord(ctx context.Context, tenant model.TenantID,
 		if p.APIKey != nil && rec.Int(model.ColVersion) != rotation.Version {
 			return ErrProviderRecordChanged
 		}
+		stateChanged := p.State != nil && *p.State != rec.String(colPRState)
+		if stateChanged {
+			rec[colPRState] = *p.State
+		}
 		resetProbe := p.APIKey != nil
+		// moved is a new address: from this write on, the key and the work of every session
+		// on the record go there, so the record says who moved it.
+		var moved bool
+		var movedFrom, movedTo string
 		if p.DefaultModel != nil {
 			rec[colPRCapabilities] = ""
 		}
@@ -924,12 +1068,23 @@ func (m *Module) PatchProviderRecord(ctx context.Context, tenant model.TenantID,
 			if verr != nil {
 				return verr
 			}
-			resetProbe = resetProbe || b != rec.String(colPRBaseURL)
+			if rec.String(colPRKind) == ProviderKindOpenAICompatible && rec.String(colPRSecretRef) == "" && p.APIKey == nil && !driverfacts.LocalHTTPEndpoint(b) {
+				return badRequest("non-local openai_compatible endpoints require an API key")
+			}
+			moved = b != rec.String(colPRBaseURL)
+			movedFrom, movedTo = rec.String(colPRBaseURL), b
+			resetProbe = resetProbe || moved
 			rec[colPRBaseURL] = b
 		}
 		if p.DisplayName != nil {
 			rec[colPRDisplayName] = name
-			rec[colPRNameSlot] = activeProviderNameSlot(rec.String(colPRKind), name)
+			rec[colPRNameSlot] = ownedProviderNameSlot(rec.String(colPRKind), name, rec.String(colPROwnerPerson))
+		}
+		if p.Shared != nil {
+			if rec.String(colPROwnerPerson) != "" || rec.String(colPROwnerAccount) != "" {
+				return errOwnKeyNotShared
+			}
+			rec[colPRShared] = *p.Shared
 		}
 		if p.DefaultModel != nil {
 			rec[colPRDefaultModel] = nil
@@ -940,6 +1095,7 @@ func (m *Module) PatchProviderRecord(ctx context.Context, tenant model.TenantID,
 		if p.APIKey != nil {
 			rec[colPRSecretRef] = nextLocator
 			rec[colPRKeyHint] = providerKeyHint(key)
+			rec[colPRRotatedAt] = model.NewTimestamp(m.now()).String()
 		}
 		keepCredentialVersion(rec, resetProbe)
 		if resetProbe {
@@ -957,7 +1113,21 @@ func (m *Module) PatchProviderRecord(ctx context.Context, tenant model.TenantID,
 		}
 		out = providerRecordFromRecord(updated)
 		if p.APIKey != nil {
-			return appendProviderRecordAudit(ctx, sc, p.Actor, "rotate", out)
+			if rerr := appendProviderRecordAudit(ctx, sc, p.Actor, "rotate", out); rerr != nil {
+				return rerr
+			}
+		}
+		if moved {
+			if rerr := appendProviderRepointAudit(ctx, sc, p.Actor, out, movedFrom, movedTo); rerr != nil {
+				return rerr
+			}
+		}
+		if stateChanged {
+			verb := "enable"
+			if *p.State == ProviderRecordDisabled {
+				verb = "disable"
+			}
+			return appendProviderRecordAudit(ctx, sc, p.Actor, verb, out)
 		}
 		return nil
 	})
@@ -994,49 +1164,67 @@ func (m *Module) RevokeProviderRecord(ctx context.Context, actor auth.Principal,
 	var secretRef string
 	var out ProviderRecord
 	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-		repo, rerr := sc.Ext(providerRecordKind)
-		if rerr != nil {
-			return rerr
-		}
-		rec, rerr := findProviderRecordRec(ctx, sc, ref)
-		if rerr != nil {
-			return rerr
-		}
-		if rec.String(colPRState) == ProviderRecordRevoked {
-			return ErrProviderRecordRevoked
-		}
-		secretRef = rec.String(colPRSecretRef)
-		rec[colPRState] = ProviderRecordRevoked
-		rec[colPRNameSlot] = revokedProviderNameSlot(ref)
-		rec[colPRRevokedAt] = model.NewTimestamp(m.now()).String()
-		rec[colPRProbeState] = ProbeNever
-		rec[colPRProbeDetail] = ""
-		rec[colPRModels] = ""
-		rec[colPRCapabilities] = ""
-		updated, rerr := repo.Update(ctx, rec)
-		if rerr != nil {
-			return rerr
-		}
-		out = providerRecordFromRecord(updated)
-		if secretRef != "" {
-			return appendProviderRecordAudit(ctx, sc, actor, "revoke", out)
-		}
-		return nil
+		var rerr error
+		out, secretRef, rerr = m.revokeProviderRecordWithin(ctx, sc, actor, ref)
+		return rerr
 	})
 	if err != nil {
 		return ProviderRecord{}, err
 	}
-	// The state change is what refuses the launch; destroying the value is what makes
-	// the refusal true even for a reader that goes around the state. It runs AFTER the
-	// row is committed so a failed transaction never destroys a live credential.
-	if m.rt.ProviderVault != nil && secretRef != "" {
-		if verr := m.rt.ProviderVault.Revoke(ctx, actor, tenant, secretRef); verr != nil && m.log != nil {
-			m.log.Warn("sessions: the provider record is revoked but its sealed value could not be destroyed",
-				"provider_ref", ref,
-				"effect", "launches are already refused by the record state; the sealed blob remains until the vault is repaired")
+	m.destroyProviderSecret(ctx, actor, tenant, ref, secretRef)
+	return out, nil
+}
+
+// revokeProviderRecordWithin is the revoke's write inside a caller's transaction: the row
+// revoked and its audit. It answers the sealed value's locator, which the caller destroys
+// once the transaction commits (destroyProviderSecret), never before.
+func (m *Module) revokeProviderRecordWithin(ctx context.Context, sc store.Scope, actor auth.Principal, ref string) (ProviderRecord, string, error) {
+	repo, err := sc.Ext(providerRecordKind)
+	if err != nil {
+		return ProviderRecord{}, "", err
+	}
+	rec, err := findProviderRecordRec(ctx, sc, ref)
+	if err != nil {
+		return ProviderRecord{}, "", err
+	}
+	if rec.String(colPRState) == ProviderRecordRevoked {
+		return ProviderRecord{}, "", ErrProviderRecordRevoked
+	}
+	secretRef := rec.String(colPRSecretRef)
+	rec[colPRState] = ProviderRecordRevoked
+	rec[colPRNameSlot] = revokedProviderNameSlot(ref)
+	rec[colPRRevokedAt] = model.NewTimestamp(m.now()).String()
+	rec[colPRProbeState] = ProbeNever
+	rec[colPRProbeDetail] = ""
+	rec[colPRModels] = ""
+	rec[colPRCapabilities] = ""
+	updated, err := repo.Update(ctx, rec)
+	if err != nil {
+		return ProviderRecord{}, "", err
+	}
+	out := providerRecordFromRecord(updated)
+	if secretRef != "" {
+		if err := appendProviderRecordAudit(ctx, sc, actor, "revoke", out); err != nil {
+			return ProviderRecord{}, "", err
 		}
 	}
-	return out, nil
+	return out, secretRef, nil
+}
+
+// destroyProviderSecret destroys a revoked record's sealed value. The state change is
+// what refuses the launch; destroying the value is what makes the refusal true even for
+// a reader that goes around the state. It runs AFTER the row is committed so a failed
+// transaction never destroys a live credential, and with a context that outlives the
+// request.
+func (m *Module) destroyProviderSecret(ctx context.Context, actor auth.Principal, tenant model.TenantID, ref, secretRef string) {
+	if m.rt.ProviderVault == nil || secretRef == "" {
+		return
+	}
+	if verr := m.rt.ProviderVault.Revoke(context.WithoutCancel(ctx), actor, tenant, secretRef); verr != nil && m.log != nil {
+		m.log.Warn("sessions: the provider record is revoked but its sealed value could not be destroyed",
+			"provider_ref", ref,
+			"effect", "launches are already refused by the record state; the sealed blob remains until the vault is repaired")
+	}
 }
 
 // TestProviderRecord asks the provider which models it serves, with the registered
@@ -1055,7 +1243,7 @@ func (m *Module) TestProviderRecord(ctx context.Context, tenant model.TenantID, 
 		return ProviderRecord{}, err
 	}
 	if rec.State != ProviderRecordActive {
-		return ProviderRecord{}, ErrProviderRecordRevoked
+		return ProviderRecord{}, providerRecordUnusable(rec.State)
 	}
 	started := m.now()
 	res, probeErr := m.probeProviderRecord(ctx, tenant, rec, deep...)
@@ -1074,7 +1262,7 @@ func (m *Module) TestProviderRecord(ctx context.Context, tenant model.TenantID, 
 func (m *Module) probeProviderRecord(ctx context.Context, tenant model.TenantID, rec ProviderRecord, deep ...bool) (ProviderProbeResult, error) {
 	var key []byte
 	var err error
-	if rec.Kind != ProviderKindOllama {
+	if rec.Kind != ProviderKindOllama && rec.SecretRef != "" {
 		if m.rt.ProviderVault == nil {
 			return ProviderProbeResult{}, ErrNoProviderVault
 		}
@@ -1209,6 +1397,49 @@ var (
 	)
 )
 
+// appendProviderRepointAudit records a new address of a key: who moved it, and the host of the
+// address it left and of the one it now goes to, so its owner and an auditor read where the
+// key and the work of every session on it are sent. Never the key, its hint, its locator or
+// the rest of the address.
+func appendProviderRepointAudit(ctx context.Context, sc store.Scope, actor auth.Principal, record ProviderRecord, from, to string) error {
+	event, err := sc.Audit().Append(ctx, model.AuditDraft{
+		Actor: orSystem(actor.Actor()), ActorKind: orSystemKind(actor.ActorKind()),
+		Action: "sessions.provider_record.repoint", TargetKind: providerRecordKind, TargetID: record.ID,
+		Meta: map[string]any{"provider_ref": record.Ref, "kind": record.Kind, "from_host": endpointHost(from), "to_host": endpointHost(to)},
+	})
+	if err == nil && event.Seq == 0 {
+		return errors.New("provider key re-point audit was not persisted")
+	}
+	return err
+}
+
+// endpointHost is the host (and port, when it names one) of a stored endpoint; "official" for
+// none, the kind's own vendor endpoint.
+func endpointHost(base string) string {
+	if strings.TrimSpace(base) == "" {
+		return "official"
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return "unreadable"
+	}
+	return u.Host
+}
+
+// appendProviderChangeRefused records a refused change of a key in the tenant's record: who
+// asked, the key, and the names of the fields asked to change, never a value.
+func appendProviderChangeRefused(ctx context.Context, sc store.Scope, actor auth.Principal, record ProviderRecord, fields []string) error {
+	event, err := sc.Audit().Append(ctx, model.AuditDraft{
+		Actor: orSystem(actor.Actor()), ActorKind: orSystemKind(actor.ActorKind()),
+		Action: "sessions.provider_record.change_refused", TargetKind: providerRecordKind, TargetID: record.ID,
+		Meta: map[string]any{"provider_ref": record.Ref, "kind": record.Kind, "fields": fields},
+	})
+	if err == nil && event.Seq == 0 {
+		return errors.New("provider key refusal audit was not persisted")
+	}
+	return err
+}
+
 // Commit the key change and its evidence together. Only the public reference and
 // provider kind reach this event: never the key, hint, locator or endpoint.
 func appendProviderRecordAudit(ctx context.Context, sc store.Scope, actor auth.Principal, verb string, record ProviderRecord) error {
@@ -1221,6 +1452,15 @@ func appendProviderRecordAudit(ctx context.Context, sc store.Scope, actor auth.P
 		return errors.New("provider key change audit was not persisted")
 	}
 	return err
+}
+
+// providerRecordUnusable is the refusal of a record that is not active, naming which of the
+// two it is: only one of them can be undone.
+func providerRecordUnusable(state string) error {
+	if state == ProviderRecordDisabled {
+		return ErrProviderRecordDisabled
+	}
+	return ErrProviderRecordRevoked
 }
 
 func sameProviderDefaultModel(rec model.Record, expected *string) bool {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -760,9 +760,9 @@ func extractMRTRInputRequests(result json.RawMessage, authority mrtrAuthority) (
 //
 // It exists because the guard it feeds is a MUST NOT, and a MUST NOT enforced by
 // a copy per route is enforced by whichever copy the traffic happens to reach.
-// Codex's 2026-07-29 adjudication (§7) states the rule this closes: "El guard
-// debe vivir en el clasificador común previo a cualquier `writeResult`, no sólo
-// en el generic, para que ninguna ruta especializada lo salte." Both routes that
+// The guard
+// must live in the common classifier ahead of any `writeResult`, not only
+// in the generic one, so that no specialized route skips it. Both routes that
 // relay a resources/read — the generic dispatch and the ui:// render gate — now
 // call THIS, as does the tools/call release planner.
 type mrtrClassification struct {

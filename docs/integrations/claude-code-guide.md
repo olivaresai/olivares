@@ -1,4 +1,4 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Integrate Claude Code with Olivares AI
@@ -6,10 +6,10 @@
 > Editorial draft for the public documentation. Pending screenshots are explicitly marked so
 > the publishing team can produce them from the demonstration estate.
 
-This integration brings Claude Code under the governance control plane without making Olivares AI
+This integration brings Claude Code under Olivares AI governance without making Olivares AI
 a mandatory proxy. The `claude` connector receives OTLP telemetry and hook events, correlates
 sessions, and records R/RW access, costs, and findings. When preventive control is required, the
-managed `olivares claude-hook` hook queries the local Olivares PEP before each tool use. These two
+managed `olivares claude-hook` hook queries the local Olivares AI PEP before each tool use. These two
 planes are independent: receiving telemetry does not mean that policy is being enforced.
 
 ## Add Claude Code
@@ -20,18 +20,18 @@ planes are independent: receiving telemetry does not mean that policy is being e
 - The UUID of the enterprise tenant to which observations will be attributed.
 - Claude Code installed on the endpoints to be governed. The local receiver does not require an
   Anthropic API key.
-- Local connectivity from Claude Code to the Olivares receiver. The defaults are
+- Local connectivity from Claude Code to the Olivares AI receiver. The defaults are
   `127.0.0.1:4317` for OTLP/gRPC and `127.0.0.1:4318` for OTLP/HTTP and cooperative hooks.
-- An executable temporary path for the Olivares service. `claude` runs as an isolated plugin; on
+- An executable temporary path for the Olivares AI service. `claude` runs as an isolated plugin; on
   systems where `/tmp` is mounted with `noexec`, set `TMPDIR` in the service unit to a dedicated
-  directory owned by the Olivares service account.
+  directory owned by the Olivares AI service account.
 
 Do not expose the OTLP receivers or cooperative endpoint beyond loopback. They do not authenticate
 the sender, so any host that can reach them could fabricate telemetry. The governed PEP is a
 separate surface: it uses its own local socket, authenticates every request, and records each
 decision.
 
-1. Open **Control console** (`/console`) and select the **Connectors** tab. The connector roster is
+1. Open **Administration** (`/console`) and select the **Connectors** tab. The connector roster is
    global: a superadmin account is required, and saving, testing, and reloading require AAL3
    elevation.
 2. Add a source with type `claude`, a stable operational name such as `claude-code-prod`, the
@@ -42,7 +42,7 @@ decision.
    validation occurs on save, and the full open test uses `olivares sources test`, which launches
    the plugin.
 
-[CAPTURA: creation of `claude-code-prod` in Control console > Connectors, with type `claude`, mode `live`, interval 0, and enabled status; light and dark variants of the seeded estate.]
+[CAPTURA: creation of `claude-code-prod` in Administration > Connectors, with type `claude`, mode `live`, interval 0, and enabled status; light and dark variants of the seeded estate.]
 
 ## Configure Claude Code
 
@@ -67,7 +67,7 @@ modes and cannot bind the same socket at the same time.
 
 ### 2. Managed settings and the governed PEP
 
-Generate the system-level Claude Code file with the Olivares binary:
+Generate the system-level Claude Code file with the Olivares AI binary:
 
 ```sh
 olivares agent managed-settings \
@@ -80,7 +80,7 @@ The generator installs `allowManagedHooksOnly: true`, a `PreToolUse` hook that r
 protocol, so the endpoint above uses receiver `4317`, not HTTP receiver `4318`. The file belongs
 in the managed system layer, not in the session `HOME`.
 
-The PEP server is enabled when Olivares starts with a file specified by
+The PEP server is enabled when Olivares AI starts with a file specified by
 `OLIVARES_HOOK_PEP_CONFIG`. The following is a valid example policy for one tenant:
 
 ```json
@@ -107,7 +107,7 @@ The PEP server is enabled when Olivares starts with a file specified by
 }
 ```
 
-Sessions launched by Olivares receive ephemeral values for `OLIVARES_HOOK_PEP_URL`,
+Sessions launched by Olivares AI receive ephemeral values for `OLIVARES_HOOK_PEP_URL`,
 `OLIVARES_HOOK_PEP_TOKEN`, `OLIVARES_HOOK_PEP_TENANT`, and the agent attribution. For an
 independently launched session, the operator must supply those values through the secrets channel;
 do not write them to `managed-settings.json`. If the endpoint is missing or unavailable,
@@ -115,7 +115,7 @@ do not write them to `managed-settings.json`. If the endpoint is missing or unav
 
 For an initial non-blocking rollout, use `observe` mode with a future RFC3339 `observe_until`.
 This allowance is temporary: a missing, invalid, or expired timestamp resolves to `enforce`.
-Platform invariants—including identity, tenant, kill switch, firewall, and fail-closed errors—remain
+Platform invariants (including identity, tenant, kill switch, firewall, and fail-closed errors) remain
 enforced while business rules are being observed.
 
 [CAPTURA: Claude Code configuration showing the loopback OTLP receiver, structural content capture, and managed settings with the managed hook; light and dark variants, with no secrets visible.]
@@ -200,14 +200,14 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{
 This probe checks the local client, not a remote policy decision. In production, also test an
 allowed rule, a denied rule, and an `ask` request with firm identity before expanding the rollout.
 
-## Control console
+## Console
 
 Adding a source does not create historical data. After reloading the roster and receiving the
 first event, operators can use the following views:
 
 | Location | What it shows | How to interpret the state |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Name, `claude` type, mode, non-secret configuration, roster status, and save/reload actions. | “Saved” proves persistence. It does not prove that an event has arrived. |
+| **Administration > Connectors** (`/console`) | Name, `claude` type, mode, non-secret configuration, roster status, and save/reload actions. | “Saved” proves persistence. It does not prove that an event has arrived. |
 | **Health > Connectors** (`/health`) | Connector health, operational message, trend, and latest known poll or activity. | An open receiver can be healthy while the agent remains silent. |
 | **Observability > Ingestion** (`/observability`) | Records by source, `edge`, `cost`, and `finding` types, signal, and first/last event. | These are process-wide counters since startup; they reset on restart and are not tenant-specific. |
 | **Sessions** (`/sessions`) | Session, state, action, model, tokens, cost, latest activity, and `enforced` or `observed` posture. | The posture summarizes event evidence; it is not inferred from registering the connector. |

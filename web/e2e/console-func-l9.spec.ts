@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -502,7 +502,7 @@ test('knowledge governs KB, prompt, memory, context, DLP and data-product lifecy
   expect(contextUpdated.max_tokens).toBe(2048)
   expect(contextUpdated.strategy).toBe('truncate')
 
-  await page.getByRole('tab', { name: 'DLP' }).click()
+  await page.getByRole('tab', { name: 'Data leak protection DLP' }).click()
   await page.getByRole('button', { name: 'New DLP rule' }).click()
   const dlpDialog = page.getByRole('dialog', { name: 'New DLP rule' })
   await dlpDialog.getByRole('textbox', { name: 'Class' }).fill(dlpClass)
@@ -532,7 +532,11 @@ test('knowledge governs KB, prompt, memory, context, DLP and data-product lifecy
   await dlpDelete
   await expect(page.getByText(dlpClass, { exact: true })).toHaveCount(0)
 
-  await page.getByRole('tab', { name: 'Ledger anchors' }).click()
+  // Knowledge shows seven tabs: Ledger anchors and Data products are behind More.
+  await page.locator('[data-slot="tabs-more"]').click()
+  await page
+    .getByRole('menuitem', { name: 'Ledger anchors', exact: true })
+    .click()
   const integrityWrite = observe(
     page,
     'POST',
@@ -546,7 +550,10 @@ test('knowledge governs KB, prompt, memory, context, DLP and data-product lifecy
   }
   expect(integrity.checked).toBeGreaterThanOrEqual(integrity.verified)
 
-  await page.getByRole('tab', { name: 'Data products' }).click()
+  await page.locator('[data-slot="tabs-more"]').click()
+  await page
+    .getByRole('menuitem', { name: 'Data products', exact: true })
+    .click()
   await page.getByRole('button', { name: 'New data product' }).click()
   const productEditor = page.getByRole('dialog', { name: 'New data product' })
   await productEditor.locator('#dp-name').fill(productName)

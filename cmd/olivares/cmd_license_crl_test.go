@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,12 +28,12 @@ func writeCRLManifest(t *testing.T, dir string, rs *release.RevokedSet, otaPriv 
 	m := release.Manifest{
 		SchemaVersion: release.ManifestSchemaVersion,
 		Channel:       release.ChannelStable,
-		Version:       "26.800",
+		Version:       "1.8.0",
 		ReleasedAt:    time.Now().UTC().Add(-time.Hour),
 		Rollout:       release.Rollout{},
 		Artifacts: []release.Artifact{{
 			OS: "linux", Arch: "amd64",
-			Filename: "olivares_26.800_linux_amd64.tar.gz",
+			Filename: "olivares_1.8.0_linux_amd64.tar.gz",
 			SHA256:   strings.Repeat("a", 64),
 		}},
 		Revoked: rs,

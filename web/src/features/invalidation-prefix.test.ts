@@ -1,68 +1,68 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Un constructor de clave con `params?` tiene que devolver un PREFIJO cuando no se le pasan.
+// A key builder with `params?` has to return a PREFIX when none are passed.
 //
-// ⛔ EL DEFECTO, VERIFICADO DE PUNTA A PUNTA. `invalidateQueries({ queryKey })` casa por PREFIJO.
-// Un constructor que resuelve el argumento ausente a `null` produce una clave CONCRETA —
-// `[…,'workspaces', null]`— que **no** es prefijo de la que usa la lista, `[…,'workspaces',{limit}]`.
-// La invalidación no casa con nada.
+// ⛔ THE DEFECT, VERIFIED END TO END. `invalidateQueries({ queryKey })` matches by PREFIX.
+// A builder that resolves the absent argument to `null` produces a CONCRETE key —
+// `[…,'workspaces', null]`— that is **not** a prefix of the one the list uses, `[…,'workspaces',{limit}]`.
+// The invalidation matches nothing.
 //
-// Medido en `agentops`: registrar un workspace devolvía **201** contra el motor, el diálogo se
-// cerraba sin error —sólo se cierra en `onDone`, o sea con éxito— y la pantalla seguía diciendo
-// «No workspaces registered». Ni toast, ni error de consola. Salió al intentar CAPTURAR el
-// navegador de ficheros para la copy de lanzamiento: el arnés no llegaba, y no era culpa del arnés.
+// Measured in `agentops`: registering a workspace returned **201** from the engine, the dialog
+// closed without error —it only closes in `onDone`, that is, on success— and the screen kept saying
+// «No workspaces registered». No toast, no console error. It came out while trying to CAPTURE the
+// file browser for the launch copy: the harness did not arrive, and it was not the harness's fault.
 //
-// ⛔⛔ Y LA REGLA DE LA PRIMERA VERSIÓN DE ESTA GUARDA ERA FALSA. Marcaba cualquier constructor con
-// `params?` usado con un solo argumento, y eso acusaba a `console` —cuyos constructores **ya**
-// devolvían el prefijo con `params === undefined`— de un defecto que no tenía. Clasificaba por la
-// FIRMA en vez de por lo que el constructor DEVUELVE, que es lo único que decide si react-query
-// casa. Cuatro entradas de la deuda declarada eran falsas.
+// ⛔⛔ AND THE RULE OF THIS GUARD'S FIRST VERSION WAS FALSE. It flagged any builder with
+// `params?` used with a single argument, and that accused `console` —whose builders **already**
+// returned the prefix with `params === undefined`— of a defect it did not have. It classified by the
+// SIGNATURE instead of by what the builder RETURNS, which is the only thing that decides whether react-query
+// matches. Four entries of the declared debt were false.
 //
-// ⇒ Ahora la comprobación es sobre el CUERPO: `params === undefined ? prefijo : concreta`. Con esa
-// regla salieron 73 constructores inseguros en 25 features y 31 invalidaciones rotas, y se
-// convirtieron todos al idioma que `console/api.ts` ya usaba — un cambio por constructor deja
-// correcta toda llamada presente y futura, en vez de parchear 31 llamantes.
+// ⇒ Now the check is on the BODY: `params === undefined ? prefix : concrete`. With that
+// rule, 73 unsafe builders came out in 25 features and 31 broken invalidations, and they were all
+// converted to the idiom that `console/api.ts` already used — one change per builder leaves
+// every present and future call correct, instead of patching 31 callers.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const RAIZ = resolve(__dirname)
 
-/** Constructores que todavía resuelven `params` ausente a `null`. SÓLO PUEDE ENCOGER. */
-const DEUDA = new Set<string>([])
+/** Builders that still resolve an absent `params` to `null`. IT CAN ONLY SHRINK. */
+const DEBT = new Set<string>([])
 
-function ficheros(dir: string, out: string[] = []): string[] {
+function files(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     const p = join(dir, n)
-    if (statSync(p).isDirectory()) ficheros(p, out)
+    if (statSync(p).isDirectory()) files(p, out)
     else if (/\.tsx?$/.test(n) && !n.includes('.test.')) out.push(p)
   }
   return out
 }
 
-// `\Z` no es un ancla en JavaScript: sin el flag `u` casa la LETRA `Z`, y con `u` no compila. Con
-// `(?=^ {2}\w+:|\Z)` la alternativa «fin de fichero» no se cumplía nunca, así que el ÚLTIMO
-// constructor de un `api.ts` era invisible y cualquier línea del cuerpo que empezase por `Z`
-// truncaba el cuerpo antes del `params ?? null`.
+// `\Z` is not an anchor in JavaScript: without the `u` flag it matches the LETTER `Z`, and with `u` it does not compile. With
+// `(?=^ {2}\w+:|\Z)` the «end of file» alternative was never satisfied, so the LAST
+// builder of an `api.ts` was invisible and any body line that began with `Z`
+// truncated the body before the `params ?? null`.
 //
-// Fin de entrada es `(?![\s\S])`. `$` NO sirve: con el flag `m` casa también antes de cada `\n`.
+// End of input is `(?![\s\S])`. `$` does NOT work: with the `m` flag it also matches before each `\n`.
 const CONSTRUCTOR =
   /^ {2}(\w+): \([^)]*params\?[^)]*\) =>\n((?:.*\n){0,5}?)(?=^ {2}\w+:|(?![\s\S]))/gm
 
 /**
- * Constructores con `params?` de UN fuente que NO devuelven un prefijo. Es la MISMA función que
- * consume el barrido del árbol; los casos del segundo `describe` la ejercitan con snippets.
+ * Builders with `params?` from ONE source that do NOT return a prefix. It is the SAME function that
+ * the tree sweep consumes; the cases of the second `describe` exercise it with snippets.
  *
- * No examina, y por tanto no cubre: firmas que no caben en una línea `  nombre: (…params?…) =>`,
- * indentaciones distintas de dos espacios, un `)` dentro de la lista de parámetros, cuerpos de más
- * de cinco líneas (límite probado abajo) y otras formas inseguras (`params || null`,
- * `params ?? undefined`, `params ? x : null`). El censo medido está en el informe de la sesión.
+ * It does not examine, and therefore does not cover: signatures that do not fit on a line `  name: (…params?…) =>`,
+ * indentations other than two spaces, a `)` inside the parameter list, bodies of more
+ * than five lines (limit tested below) and other unsafe forms (`params || null`,
+ * `params ?? undefined`, `params ? x : null`). The measured census is in the session report.
  */
 function constructoresInseguros(fuente: string): string[] {
-  // El ancla sola no basta: el cuerpo se consume con `(?:.*\n){0,5}?` y una última línea sin `\n`
-  // no la consume nadie, así que el terminal se escaparía. Normalizado, se ve igual con y sin él.
+  // The anchor alone is not enough: the body is consumed with `(?:.*\n){0,5}?` and a last line with no `\n`
+  // is consumed by nobody, so the terminal would escape. Normalized, it looks the same with and without it.
   const src = fuente.endsWith('\n') ? fuente : `${fuente}\n`
   const nombres: string[] = []
   for (const b of src.matchAll(CONSTRUCTOR)) {
@@ -73,10 +73,10 @@ function constructoresInseguros(fuente: string): string[] {
   return nombres
 }
 
-/** Constructores con `params?` que NO devuelven un prefijo, por feature. */
+/** Builders with `params?` that do NOT return a prefix, by feature. */
 function inseguros(): Map<string, Set<string>> {
   const m = new Map<string, Set<string>>()
-  for (const f of ficheros(RAIZ).filter((p) => p.endsWith('/api.ts'))) {
+  for (const f of files(RAIZ).filter((p) => p.endsWith('/api.ts'))) {
     const feature = f.slice(RAIZ.length + 1).split('/')[0]
     for (const n of constructoresInseguros(readFileSync(f, 'utf8'))) {
       const set = m.get(feature) ?? new Set<string>()
@@ -87,25 +87,25 @@ function inseguros(): Map<string, Set<string>> {
   return m
 }
 
-describe('claves de invalidación', () => {
-  it('ningún constructor con `params?` resuelve el ausente a null', () => {
+describe('invalidation keys', () => {
+  it('no builder with `params?` resolves the absent argument to null', () => {
     const malos: string[] = []
     for (const [feature, nombres] of inseguros())
       for (const n of nombres) malos.push(`${feature} → ${n}`)
-    const nuevos = malos.filter((x) => !DEUDA.has(x)).sort()
+    const nuevos = malos.filter((x) => !DEBT.has(x)).sort()
     expect(
       nuevos,
-      'Estos constructores producen una clave CONCRETA cuando se les omiten los params, así que no ' +
-        'sirven para invalidar: la mutación tiene éxito y la pantalla no se entera.\n  ' +
+      'These builders produce a CONCRETE key when their params are omitted, so they cannot ' +
+        'be used to invalidate: the mutation succeeds and the screen never finds out.\n  ' +
         nuevos.join('\n  ') +
         '\nUsa el idioma de console/api.ts: `params === undefined ? prefijo : concreta`.',
     ).toEqual([])
   })
 
-  it('ninguna invalidación usa un constructor inseguro', () => {
+  it('no invalidation uses an unsafe builder', () => {
     const mapa = inseguros()
     const hallados: string[] = []
-    for (const f of ficheros(RAIZ)) {
+    for (const f of files(RAIZ)) {
       const rel = f.slice(RAIZ.length + 1)
       const nombres = mapa.get(rel.split('/')[0])
       if (!nombres?.size) continue
@@ -124,20 +124,20 @@ describe('claves de invalidación', () => {
     expect([...new Set(hallados)].sort()).toEqual([])
   })
 
-  // CONTROL QUE NO DEBE DISPARAR: la comprobación mira el CUERPO del constructor, así que el idioma
-  // correcto tiene que pasar. Si esta celda se pusiera roja, la regla habría vuelto a juzgar por la
-  // firma — que es exactamente el error que la primera versión cometió con `console`.
-  it('el idioma correcto de console NO se marca', () => {
+  // CONTROL THAT MUST NOT FIRE: the check looks at the builder's BODY, so the correct idiom
+  // has to pass. If this cell went red, the rule would have gone back to judging by the
+  // signature — which is exactly the error the first version made with `console`.
+  it('the correct idiom of console is NOT flagged', () => {
     const m = inseguros()
     expect(m.get('console') ?? new Set()).toEqual(new Set())
   })
 })
 
-// El barrido de arriba mide el ÁRBOL —«hoy no hay ninguno»— y con `\Z` también salía verde. Estos
-// casos ejercitan `constructoresInseguros`, la misma función, sobre fuentes controlados: es lo que
-// separa «no hay» de «no miro».
+// The sweep above measures the TREE —«today there are none»— and with `\Z` it also came out green. These
+// cases exercise `constructoresInseguros`, the same function, over controlled sources: it is what
+// separates «there are none» from «I am not looking».
 
-/** Un constructor con la firma que la guarda reconoce y el cuerpo que se le pase, con `\n` final. */
+/** A builder with the signature the guard recognizes and whatever body is passed, with a trailing `\n`. */
 const bloque = (nombre: string, ...cuerpo: string[]) =>
   [`  ${nombre}: (params?: P) =>`, ...cuerpo, ''].join('\n')
 
@@ -148,27 +148,27 @@ const CUERPO_SEGURO = [
   "      : ([BASE, 'x', params] as const),",
 ]
 
-describe('el escáner de constructores', () => {
-  it('ve un constructor inseguro TERMINAL con salto de línea final', () => {
+describe('the builder scanner', () => {
+  it('sees a TERMINAL unsafe builder with a trailing newline', () => {
     expect(
       constructoresInseguros(bloque('listar', ...CUERPO_INSEGURO)),
     ).toEqual(['listar'])
   })
 
-  it('ve un constructor inseguro TERMINAL sin salto de línea final', () => {
+  it('sees a TERMINAL unsafe builder without a trailing newline', () => {
     const sinSalto = bloque('listar', ...CUERPO_INSEGURO).replace(/\n$/, '')
     expect(sinSalto.endsWith('\n')).toBe(false)
     expect(constructoresInseguros(sinSalto)).toEqual(['listar'])
   })
 
-  it('no marca el constructor seguro, esté o no al final del fuente', () => {
+  it('does not flag the safe builder, whether or not it is at the end of the source', () => {
     const seguro = bloque('listar', ...CUERPO_SEGURO)
     expect(constructoresInseguros(seguro)).toEqual([])
     expect(constructoresInseguros(seguro.replace(/\n$/, ''))).toEqual([])
   })
 
-  // El cuerpo de cada vecino se corta en la firma del siguiente: ninguno hereda el idioma del otro.
-  // El segundo orden cubre además el caso terminal.
+  // Each neighbor's body is cut at the next one's signature: none inherits the other's idiom.
+  // The second order also covers the terminal case.
   it('juzga a dos vecinos por SU cuerpo, en cualquier orden', () => {
     const inseguroPrimero =
       bloque('listar', ...CUERPO_INSEGURO) + bloque('detalle', ...CUERPO_SEGURO)
@@ -176,17 +176,17 @@ describe('el escáner de constructores', () => {
       bloque('detalle', ...CUERPO_SEGURO) + bloque('listar', ...CUERPO_INSEGURO)
     expect(
       constructoresInseguros(inseguroPrimero),
-      'inseguro primero, seguro detrás',
+      'unsafe first, safe behind',
     ).toEqual(['listar'])
     expect(
       constructoresInseguros(seguroPrimero),
-      'seguro primero, inseguro TERMINAL detrás',
+      'safe first, TERMINAL unsafe behind',
     ).toEqual(['listar'])
   })
 
-  // Control causal del defecto: una línea que empieza por `Z` —aquí la continuación de un template
-  // literal— satisfacía el viejo `\Z` y cortaba el cuerpo. Con `\Z` este caso devuelve `[]`.
-  it('no toma una letra Z del cuerpo por un fin de fichero', () => {
+  // Causal control of the defect: a line that begins with `Z` —here the continuation of a template
+  // literal— satisfied the old `\Z` and cut the body. With `\Z` this case returns `[]`.
+  it('does not take a letter Z of the body for an end of file', () => {
     const conZ = [
       '  auditar: (params?: P) =>',
       '    [BASE, `Z',
@@ -196,25 +196,25 @@ describe('el escáner de constructores', () => {
     expect(constructoresInseguros(conZ)).toEqual(['auditar'])
   })
 
-  it('ve el cuerpo dentro del soporte real: de una a cinco líneas', () => {
+  it('sees the body within the real support: from one to five lines', () => {
     for (let n = 1; n <= 5; n++) {
       const relleno = Array.from(
         { length: n - 1 },
-        (_, i) => `    // línea ${i + 1}`,
+        (_, i) => `    // line ${i + 1}`,
       )
       expect(
         constructoresInseguros(
           bloque('listar', ...relleno, ...CUERPO_INSEGURO),
         ),
-        `cuerpo de ${n} línea(s)`,
+        `body of ${n} line(s)`,
       ).toEqual(['listar'])
     }
   })
 
-  // Límite medido, no aceptado: la ventana del cuerpo es `{0,5}`, así que a la sexta línea el
-  // constructor no se mira. Se prueba para dejar escrito el punto ciego y detectar si cambia.
-  it('LÍMITE: un cuerpo de seis líneas queda fuera de la ventana del escáner', () => {
-    const relleno = Array.from({ length: 5 }, (_, i) => `    // línea ${i + 1}`)
+  // Measured limit, not accepted: the body window is `{0,5}`, so at the sixth line the
+  // builder is not looked at. It is tested to leave the blind spot written down and detect whether it changes.
+  it('LIMIT: a body of six lines falls outside the window of the scanner', () => {
+    const relleno = Array.from({ length: 5 }, (_, i) => `    // line ${i + 1}`)
     expect(
       constructoresInseguros(bloque('listar', ...relleno, ...CUERPO_INSEGURO)),
     ).toEqual([])

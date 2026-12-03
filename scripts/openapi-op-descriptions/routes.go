@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,6 +62,11 @@ type moduleRoute struct {
 	handlerName string // "handleSpend" — the name a Go doc comment must open with
 	handlerPos  string // "modules/finops/api.go:117"
 	doc         string // the handler's Go doc comment, "" when it has none
+	refuses     bool   // the handler is a Community edition twin that only refuses (refusals.go)
+	// standIn names the receiver method a selector handler mounts when this file set does not
+	// declare it ("Module.handleCalendar"): in the licensed walk, a method only a `!enterprise`
+	// stand-in of this package declares (composeLicensed reads that stand-in's doc comment).
+	standIn string
 }
 
 // key is the operation key of this route: the same "<METHOD> <spec path>" the
@@ -141,11 +146,17 @@ func enumerateModuleRoutes(root string) ([]moduleRoute, error) {
 		peers[filepath.ToSlash(p.rel(d))] = p
 		loaded = append(loaded, p)
 	}
-	var out []moduleRoute
 	for _, p := range loaded {
 		p.peers = peers
+	}
+	linked := linkedFrom(root, peers, "cmd/olivares")
+	var out []moduleRoute
+	for _, p := range loaded {
 		if len(p.apiRoutes) == 0 {
 			continue // not a module package
+		}
+		if linked != nil && !linked[p] {
+			continue // a module package this build does not link mounts nothing
 		}
 		rs, err := p.routes()
 		if err != nil {
@@ -155,6 +166,39 @@ func enumerateModuleRoutes(root string) ([]moduleRoute, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].key() < out[j].key() })
 	return out, nil
+}
+
+// linkedFrom returns the walked packages the build links from the composition root at
+// repo-relative directory main, or nil when the tree has none (the self-test's trees).
+// The Community build answers a module whose package the export withholds with a
+// placeholder and does not import it: its source is still
+// in the tree, so only the import graph of the selected files tells it apart.
+func linkedFrom(root string, peers map[string]*pkg, main string) map[*pkg]bool {
+	start := peers[main]
+	if start == nil {
+		return nil
+	}
+	byPath := map[string]*pkg{}
+	for rel, q := range peers {
+		if path, ok := importPathOf(root, rel); ok {
+			byPath[path] = q
+		}
+	}
+	linked := map[*pkg]bool{}
+	var visit func(*pkg)
+	visit = func(q *pkg) {
+		if linked[q] {
+			return
+		}
+		linked[q] = true
+		for path := range q.imports {
+			if next := byPath[path]; next != nil {
+				visit(next)
+			}
+		}
+	}
+	visit(start)
+	return linked
 }
 
 func packageDirs(root string) ([]string, error) {
@@ -202,8 +246,10 @@ type pkg struct {
 	embeds    map[string][]embedded      // struct type name → its anonymous fields
 	topConsts map[*ast.ValueSpec]bool    // package-level const specs
 	peers     map[string]*pkg            // every walked package by repo-relative directory
+	twins     map[string]bool            // repo-relative file → a Community edition twin (refusals.go)
 	files     map[*ast.FuncDecl]string   // decl → repo-relative file
 	registrar map[*ast.FuncDecl][]string // decl → the RouteRegistrar parameter names
+	imports   map[string]bool            // import paths of the selected files
 }
 
 // embedded is one anonymous field of a struct: the type its method set is promoted from.
@@ -231,6 +277,7 @@ func loadPackage(dir, root string) (*pkg, error) {
 		embeds:    map[string][]embedded{},
 		topConsts: map[*ast.ValueSpec]bool{},
 		files:     map[*ast.FuncDecl]string{}, registrar: map[*ast.FuncDecl][]string{},
+		imports: map[string]bool{}, twins: map[string]bool{},
 	}
 	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
@@ -253,6 +300,9 @@ func loadPackage(dir, root string) (*pkg, error) {
 			return nil, blind("%s does not parse: %v", name, err)
 		}
 		p.collect(f, p.rel(name))
+		if communityOnly(f) {
+			p.twins[p.rel(name)] = true
+		}
 	}
 	// Namespaces are resolved only after EVERY file of the package is parsed: the
 	// constant an APINamespace returns is routinely declared in another file of the
@@ -277,6 +327,11 @@ func (p *pkg) rel(name string) string {
 }
 
 func (p *pkg) collect(f *ast.File, file string) {
+	for _, spec := range f.Imports {
+		if path, err := strconv.Unquote(spec.Path.Value); err == nil {
+			p.imports[path] = true
+		}
+	}
 	for _, d := range f.Decls {
 		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.TYPE {
 			for _, spec := range gd.Specs {
@@ -500,17 +555,18 @@ func (p *pkg) routes() ([]moduleRoute, error) {
 	reached := map[*ast.FuncDecl]bool{}
 	read := map[*ast.CallExpr]bool{}
 	for _, fd := range p.apiRoutes {
+		names := registrarParams(fd.Type)
+		if len(names) == 0 {
+			// `func (m *Module) APIRoutes(api.RouteRegistrar) {}` — the parameter is
+			// unnamed, so the module mounts nothing and its namespace does not matter.
+			// Two modules and the Community placeholder of a withheld module do this.
+			continue
+		}
 		recv := recvType(fd)
 		ns, ok := p.namespace(recv)
 		if !ok {
 			return nil, blind("%s:%d: %s.APIRoutes registers routes but this gate could not read %s.APINamespace()",
 				p.files[fd], p.fset.Position(fd.Pos()).Line, recv, recv)
-		}
-		names := registrarParams(fd.Type)
-		if len(names) == 0 {
-			// `func (m *Module) APIRoutes(api.RouteRegistrar) {}` — the parameter is
-			// unnamed, so the module mounts nothing. Two modules do this on purpose.
-			continue
 		}
 		calls, err := p.gather(fd, names, recv, reached)
 		if err != nil {
@@ -741,6 +797,9 @@ func (p *pkg) route(ns, recvName, recvType string, call *ast.CallExpr) (moduleRo
 				r.handlerName = h.Sel.Name
 				r.handlerPos = p.files[fd] + ":" + strconv.Itoa(p.fset.Position(fd.Pos()).Line)
 				r.doc = docText(fd)
+				r.refuses = p.refuses(fd, map[*ast.FuncDecl]bool{})
+			} else {
+				r.standIn = recvType + "." + h.Sel.Name
 			}
 		}
 	case *ast.Ident:
@@ -749,9 +808,48 @@ func (p *pkg) route(ns, recvName, recvType string, call *ast.CallExpr) (moduleRo
 			r.handlerName = h.Name
 			r.handlerPos = p.files[fd] + ":" + strconv.Itoa(p.fset.Position(fd.Pos()).Line)
 			r.doc = docText(fd)
+			r.refuses = p.refuses(fd, map[*ast.FuncDecl]bool{})
+		}
+	case *ast.CallExpr:
+		// A handler a method of the receiver hands back: `m.route("handleGraph")`, whose
+		// body in this file set is `return unavailable` (modules/orchestration community.go,
+		// the build without the orchestration add-on). The route mounts that package-level
+		// function, so its doc comment is the operation's. A method that computes or wraps
+		// its handler (the add-on's route) stays unresolved, as before.
+		if fd, ok := p.returnedFunc(h, recvName, recvType); ok {
+			r.handler = fd.Name.Name
+			r.handlerName = fd.Name.Name
+			r.handlerPos = p.files[fd] + ":" + strconv.Itoa(p.fset.Position(fd.Pos()).Line)
+			r.doc = docText(fd)
 		}
 	}
 	return r, nil
+}
+
+// returnedFunc is the package-level function a call to a method of the receiver returns
+// when that method's whole body is `return <function>`, or false.
+func (p *pkg) returnedFunc(call *ast.CallExpr, recvName, recvType string) (*ast.FuncDecl, bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil, false
+	}
+	if id, ok := sel.X.(*ast.Ident); !ok || id.Name != recvName {
+		return nil, false
+	}
+	md, ok := p.methods[recvType+"."+sel.Sel.Name]
+	if !ok || md.Body == nil || len(md.Body.List) != 1 {
+		return nil, false
+	}
+	ret, ok := md.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return nil, false
+	}
+	fn, ok := ret.Results[0].(*ast.Ident)
+	if !ok {
+		return nil, false
+	}
+	fd, ok := p.funcs[fn.Name]
+	return fd, ok
 }
 
 func docText(fd *ast.FuncDecl) string {

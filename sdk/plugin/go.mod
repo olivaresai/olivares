@@ -5,12 +5,12 @@
 // only if they build a plugin. Like ./sdk it imports only ./sdk, never ./core.
 module github.com/olivaresai/olivares/sdk/plugin
 
-go 1.26.5
+go 1.26.6
 
 require (
 	github.com/hashicorp/go-plugin v1.8.0
 	github.com/olivaresai/olivares/sdk v0.0.0-00010101000000-000000000000
-	google.golang.org/grpc v1.84.0
+	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -23,9 +23,9 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/oklog/run v1.1.0 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
-	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
 )
 

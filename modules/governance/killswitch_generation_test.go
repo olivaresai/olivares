@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,10 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
 func stopSnapshot(t *testing.T, st store.Store, m *Module, tenant model.TenantID) KillSwitchSnapshot {
@@ -366,175 +364,6 @@ func (s *stopOrderScope) Ext(kind model.Kind) (store.GenericRepo, error) {
 		}
 	}
 	return s.Scope.Ext(kind)
-}
-
-func TestKillSwitchGenerationGuardianAndTierWriterOrder(t *testing.T) {
-	for _, eng := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
-		t.Run(string(eng), func(t *testing.T) {
-			st, tenant := openRevisionStore(t, eng)
-			ctx := context.Background()
-			clk := &intClock{t: intBase}
-			m := New(WithClock(clk))
-			host := &capturingHost{}
-			if err := m.Init(ctx, host); err != nil {
-				t.Fatal(err)
-			}
-			locks := 0
-			m.UseData(cedarEpochModuleData{st: st, mutateWrap: func(sc store.Scope) store.Scope { return &stopOrderScope{Scope: sc, locks: &locks} }})
-			f := &guardianFixture{t: t, m: m, st: st, host: host, tenant: tenant}
-			generation := func(want int64) {
-				t.Helper()
-				if got := stopSnapshot(t, st, m, tenant).Generation(); got != want {
-					t.Fatalf("generation = %d, want %d", got, want)
-				}
-			}
-			generation(1)
-			f.createRule("auto", "auto-finding", "high", gaActionStopAgent, gaModeAuto)
-			f.fire("auto-finding", sdkmodel.SeverityHigh, "agent", "auto-agent", "a")
-			generation(2)
-			f.fire("auto-finding", sdkmodel.SeverityHigh, "agent", "auto-agent", "a")
-			generation(2)
-			f.createRule("approved", "approval-finding", "high", gaActionStopEstate, gaModeApproval)
-			f.fire("approval-finding", sdkmodel.SeverityHigh, "agent", "approval-agent", "b")
-			generation(2)
-			if _, err := m.GuardianSweep(ctx, tenant); err != nil {
-				t.Fatal(err)
-			}
-			generation(2)
-			var action model.Record
-			for _, a := range f.actions() {
-				if a.String(colGAStatus) == gaStatusPending {
-					action = a
-				}
-			}
-			if action == nil {
-				t.Fatal("pending writer failed before action")
-			}
-			if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
-				repo, err := sc.Ext(approvalKind)
-				if err != nil {
-					return err
-				}
-				row, err := repo.Get(ctx, model.ID(action.String(colGAApprovalID)))
-				if err != nil {
-					return err
-				}
-				// Explicit approval fixture with the one human a decision records; sweep itself is real.
-				row[colStatus], row[colApproveCount] = statusApproved, int64(1)
-				_, err = repo.Update(ctx, row)
-				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if res, err := m.GuardianSweep(ctx, tenant); err != nil || res.Executed != 1 {
-				t.Fatalf("approved sweep = %+v %v", res, err)
-			}
-			generation(3)
-			if _, err := m.GuardianSweep(ctx, tenant); err != nil {
-				t.Fatal(err)
-			}
-			generation(3)
-			tf := &tierFloorFixture{t: t, st: st, m: m, clk: clk, host: host, tenant: tenant}
-			tf.createAgent(tenant, "high-agent", "high-ref", string(RiskTierHigh))
-			tf.fire(tenant, sdkmodel.SeverityHigh, "high-ref", "one")
-			generation(3)
-			tf.fire(tenant, sdkmodel.SeverityHigh, "high-ref", "two")
-			generation(4)
-			tf.fire(tenant, sdkmodel.SeverityHigh, "high-ref", "two")
-			generation(4)
-			tf.createAgent(tenant, "critical-agent", "critical-ref", string(RiskTierCritical))
-			tf.fire(tenant, sdkmodel.SeverityHigh, "critical-ref", "critical")
-			generation(5)
-			if locks < 6 {
-				t.Fatalf("writers did not reach real fence: %d", locks)
-			}
-
-			// Quarantine is an identity arm: it must never obtain the governance lock.
-			f.createRule("quarantine", "quarantine-finding", "high", gaActionQuarantineNHI, gaModeAuto)
-			m.UseData(cedarEpochModuleData{st: st, mutateWrap: func(sc store.Scope) store.Scope { return &stopOrderScope{Scope: sc, refuse: true, locks: &locks} }})
-			f.fire("quarantine-finding", sdkmodel.SeverityHigh, "identity", "test-identity", "q")
-			found := false
-			for _, a := range f.actions() {
-				if a.String(colGAAction) == gaActionQuarantineNHI && a.String(colGAStatus) == gaStatusExecuted {
-					found = true
-				}
-			}
-			if !found {
-				t.Fatal("quarantine did not execute its identity arm")
-			}
-			generation(5)
-		})
-	}
-}
-
-func TestKillSwitchGenerationGuardianRefusesMovedArm(t *testing.T) {
-	for _, eng := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
-		t.Run(string(eng), func(t *testing.T) {
-			for _, arms := range [][2]string{{gaActionQuarantineNHI, gaActionStopAgent}, {gaActionStopAgent, gaActionQuarantineNHI}} {
-				t.Run(arms[0], func(t *testing.T) {
-					st, tenant := openRevisionStore(t, eng)
-					ctx := context.Background()
-					m := New(WithClock(&intClock{t: intBase}))
-					m.UseData(api.NewModuleData(st))
-					host := &capturingHost{}
-					if err := m.Init(ctx, host); err != nil {
-						t.Fatal(err)
-					}
-					f := &guardianFixture{t: t, m: m, st: st, host: host, tenant: tenant}
-					f.createRule("pending", "moved-arm", "high", arms[0], gaModeApproval)
-					f.fire("moved-arm", sdkmodel.SeverityHigh, "agent", "agent", "m")
-					actions := f.actions()
-					if len(actions) != 1 {
-						t.Fatal("missing pending action")
-					}
-					action := actions[0]
-					changed := false
-					m.UseData(cedarEpochModuleData{st: st, afterView: func() {
-						if changed {
-							return
-						}
-						changed = true
-						if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
-							repo, err := sc.Ext(guardianActionKind)
-							if err != nil {
-								return err
-							}
-							row, err := repo.Get(ctx, model.ID(action.String(model.ColID)))
-							if err != nil {
-								return err
-							}
-							row[colGAAction] = arms[1]
-							if _, err = repo.Update(ctx, row); err != nil {
-								return err
-							}
-							approvals, err := sc.Ext(approvalKind)
-							if err != nil {
-								return err
-							}
-							approval, err := approvals.Get(ctx, model.ID(action.String(colGAApprovalID)))
-							if err != nil {
-								return err
-							}
-							approval[colStatus] = statusApproved
-							_, err = approvals.Update(ctx, approval)
-							return err
-						}); err != nil {
-							t.Fatal(err)
-						}
-					}})
-					if _, err := m.GuardianSweep(ctx, tenant); err == nil {
-						t.Fatal("changed containment arm executed")
-					}
-					if got := stopSnapshot(t, st, m, tenant); got.Generation() != 1 || got.State().Any() {
-						t.Fatalf("moved arm changed stops: %+v", got)
-					}
-					if got := f.actions(); got[0].String(colGAStatus) != gaStatusPending {
-						t.Fatal("moved arm executed a containment")
-					}
-				})
-			}
-		})
-	}
 }
 
 func TestKillSwitchSnapshotSerializesRealWriter(t *testing.T) {

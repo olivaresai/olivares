@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package cohere is the Olivares AI connector for the Cohere platform — an enterprise AI
@@ -33,7 +33,6 @@ package cohere
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -140,10 +139,7 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	if s.credential == "" || s.client == nil {
 		return nil // offline mode: nothing to pull
 	}
-	if err := sink.Emit(ctx, s.coverageCaveat()); err != nil {
-		return err
-	}
-	return nil
+	return sink.Emit(ctx, s.coverageCaveat())
 }
 
 // Close releases resources; this connector holds none.
@@ -168,7 +164,7 @@ func (s *Source) coverageCaveat() model.FindingReport {
 		Severity:    model.SeverityInfo,
 		SubjectKind: subjectCoverage,
 		SubjectRef:  "cohere",
-		Title:       fmt.Sprintf("Cohere usage/billing is dashboard-only; no public API — Model Vault sovereign deployment available (catalog is live, cost is metered around inference)"),
+		Title:       "Cohere usage/billing is dashboard-only; no public API — Model Vault sovereign deployment available (catalog is live, cost is metered around inference)",
 		DetailHash: redact.Hash("cohere: GET /v1/models is the only verified programmatic surface; " +
 			"usage, billing, org/team management, API key inventory, and audit logs are all " +
 			"dashboard-only (dashboard.cohere.com) with no REST endpoint; cost is metered via Meter " +

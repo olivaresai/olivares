@@ -3,13 +3,13 @@ title: "eBPF / Tetragon (el backstop del kernel)"
 description: >-
   Cablea la mitad no cooperativa del access map: Tetragon captura eventos de
   fichero y red del kernel fuera del control del agente, y el conector convierte
-  su exportación JSON en aristas de acceso honestamente aproximadas — más un
+  su exportación JSON en aristas de acceso aproximadas — más un
   detector anti-evasión opcional.
 sidebar:
   order: 3
 ---
 
-La fuente `ebpf` es la **mitad anti-evasión** del mapa R/RW. Donde el camino
+La fuente `ebpf` es la **mitad anti-evasión** del mapa R/RW (Olivares AI Engineer). Donde el camino
 cooperativo ve lo que un agente *reporta*, esta ve lo que el kernel *hizo* —
 lecturas/escrituras de fichero y conexiones salientes — incluso cuando un agente
 desactiva su propia telemetría, porque se ejecuta **fuera del control del
@@ -41,7 +41,7 @@ red) y una variante de Compose para hosts individuales.
 
 El `approximate` es preciso, no modesto: el *acceso* es ground truth del kernel
 (la syscall ocurrió); lo que el kernel no puede dar es el *agente* — conoce el
-proceso y el cgroup, no qué agente gobernado era. El módulo de access map mejora
+proceso y el cgroup, no qué agente gobernado era. El módulo de access map (Olivares AI Engineer) mejora
 la atribución cuando una fuente de identidad vincula la identidad de runtime a
 un agente.
 
@@ -92,7 +92,7 @@ como contexto de atribución y nunca se emite como arista.
 
 ## 3. Qué verás en la consola
 
-Las aristas del kernel se incorporan al access map atribuidas a identidades de
+Las aristas del kernel se incorporan al access map (Olivares AI Engineer) atribuidas a identidades de
 runtime, siempre marcadas como `approximate`. La salida del detector aterriza en
 **Security** como findings — una sesión que deja de emitir mientras el kernel
 sigue viendo actividad es exactamente el caso para el que existe esta fuente:
@@ -100,13 +100,13 @@ sigue viendo actividad es exactamente el caso para el que existe esta fuente:
 <img class="light:sl-hidden" src="/console/security-dark.png" alt="La vista de Security listando findings de las fuentes detectivescas del estate." />
 <img class="dark:sl-hidden" src="/console/security-light.png" alt="La vista de Security listando findings de las fuentes detectivescas del estate." />
 
-## Límites honestos
+## Límites
 
 - **Su profundidad de atribución de extremo a extremo todavía se está
   probando.** El camino cooperativo y la auditoría nativa del store son las
   señales verificadas y de alta fidelidad; trata el backstop del kernel como un
   elevador del suelo, no como una fuente primaria terminada
-  ([Honestidad y límites](/es/start/honesty-and-limits/)).
+  ([Límites](/es/start/honesty-and-limits/)).
 - **El alcance de Tetragon son sus TracingPolicies.** Las políticas incluidas
   cubren el acceso a ficheros y las conexiones de red; lo que no rastrean no
   existe en la exportación.
@@ -117,7 +117,7 @@ sigue viendo actividad es exactamente el caso para el que existe esta fuente:
 
 - [Conectar Claude Code](/es/how-to/connect-claude-code/) — la mitad cooperativa
   que esto respalda.
-- [SSO/SCIM y fuentes de identidad](/es/how-to/connectors/sso-scim-identity/) —
+- SSO/SCIM y fuentes de identidad (Olivares AI Business) —
   cómo se mejora la atribución.
 - [Endurecimiento de seguridad](/es/how-to/security-hardening/) — dónde encaja el
   backstop en la postura defensiva.

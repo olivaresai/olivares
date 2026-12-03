@@ -1,9 +1,22 @@
 {
-  "title": "Backups",
+  "title": "Sicherungen",
   "description": "Disaster-Recovery-Snapshots von Olivares AI verwalten.",
   "tabs": {
-    "backups": "Backups",
+    "backups": "Sicherungen",
     "schedule": "Zeitplan"
+  },
+  "summary": {
+    "title": "Backup-Übersicht",
+    "nextBackup": "Nächstes Backup",
+    "latestSize": "Größe der letzten Kopie",
+    "notReported": "Nicht gemeldet",
+    "destination": "Ziel",
+    "local": "Dieser Server",
+    "when": "Wann",
+    "kept": "Aufbewahrt",
+    "keptDays_one": "{{count}} Tag",
+    "keptDays_other": "{{count}} Tage",
+    "took": "Dauerte {{duration}}"
   },
   "actions": {
     "restore": "Wiederherstellen",
@@ -13,26 +26,22 @@
     "upload": "Hochladen",
     "delete": "Löschen"
   },
-  "units": {
-    "bytes": "{{value}} B",
-    "kilobytes": "{{value}} KB",
-    "megabytes": "{{value}} MB",
-    "gigabytes": "{{value}} GB",
-    "terabytes": "{{value}} TB"
-  },
   "list": {
-    "label": "Backups",
+    "label": "Sicherungen",
     "searchPlaceholder": "Backups suchen...",
     "deleted": "Backup gelöscht",
     "deleteTitle": "Backup löschen",
     "deleteDescription": "\"{{filename}}\" dauerhaft löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+    "deleteCompleteDescription": "{{actor}} hat das Löschen von \"{{filename}}\" angefordert. Jetzt löschen, um diese Anforderung abzuschließen? Diese Aktion kann nicht rückgängig gemacht werden.",
+    "deleteHeld": "Löschen angefordert: Ein zweites Administratorkonto muss dieses Backup ebenfalls löschen, bevor es entfernt wird.",
+    "deleteRequestedBy": "Löschen angefordert von {{actor}}",
     "columns": {
+      "verification": "Geprüft",
       "date": "Datum",
       "filename": "Dateiname",
       "size": "Größe",
       "duration": "Dauer",
-      "engine": "Engine",
-      "tenants": "Tenants",
+      "tenants": "Mandanten",
       "notes": "Notizen"
     },
     "actions": {
@@ -42,11 +51,15 @@
       "inspectAria": "{{filename}} prüfen",
       "deleteAria": "{{filename}} löschen",
       "downloadFailed": "Download fehlgeschlagen: {{status}}"
-    }
+    },
+    "checked": "Geprüft {{time}}",
+    "checkFailed": "Prüfung fehlgeschlagen",
+    "checking": "Wird geprüft…"
   },
   "schedule": {
     "updated": "Backup-Zeitplan aktualisiert",
     "loading": "Zeitplan wird geladen...",
+    "loadFailed": "Der Backup-Zeitplan konnte nicht geladen werden.",
     "title": "Automatischer Backup-Zeitplan",
     "description": "Konfigurieren Sie wiederkehrende Backups. Die Engine führt den Zeitplan aus; die Passphrase wird aus dem Instanz-Secret abgeleitet.",
     "enableAria": "Automatische Backups aktivieren",
@@ -66,9 +79,12 @@
     },
     "retentionLabel": "Aufbewahrung (Tage)",
     "retentionDescription": "Ältere Backups werden automatisch bereinigt.",
+    "localTarget": "Sicherungsdatenträger",
+    "localTargetPlaceholder": "/mnt/olivares-backups/<Dateisystem-UUID>",
+    "localTargetDescription": "Bereiten Sie den Datenträger auf der Seite „Speicher“ in Cockpit vor und hängen Sie ihn unter /mnt/olivares-backups/<Dateisystem-UUID> ein; geben Sie dann diesen Pfad ein. Leer lassen, um die Sicherungen im eigenen Sicherungsverzeichnis der Engine zu behalten. Eine Änderung verlangt die zusätzliche administrative Bestätigung und wird im Systemprotokoll festgehalten.",
     "dualControlAria": "Vier-Augen-Prinzip für Wiederherstellung verlangen",
     "dualControlLabel": "Vier-Augen-Prinzip für Wiederherstellung verlangen",
-    "dualControlDescription": "Wenn aktiviert, muss eine über DIESE KONSOLE gestartete Wiederherstellung vor der Ausführung von einem zweiten, anderen Administrator genehmigt werden. Das Deaktivieren wird protokolliert und wird erst eine Stunde später wirksam — die Sperre lässt sich nicht in derselben Sitzung entfernen wie die Wiederherstellung, die sie schützt; erneutes Aktivieren bricht eine ausstehende Entfernung ab. Sie erfasst NICHT `olivares dr restore` auf dem Host, das ein Estate außerhalb dieser Sperre ersetzt und stattdessen einen deklarierten Operator protokolliert (Postgres-Estates werden nur so wiederhergestellt). Für Einzelbetrieb deaktiviert lassen.",
+    "dualControlDescription": "Wenn aktiviert, muss eine über DIESE KONSOLE gestartete Wiederherstellung vor der Ausführung von einem zweiten, anderen Administrator genehmigt werden. Das Deaktivieren wird protokolliert und wird erst eine Stunde später wirksam — die Sperre lässt sich nicht in derselben Sitzung entfernen wie die Wiederherstellung, die sie schützt; erneutes Aktivieren bricht eine ausstehende Entfernung ab. Sie erfasst NICHT `olivares dr restore` auf dem Host, das ein Estate außerhalb dieser Sperre ersetzt und stattdessen einen deklarierten Operator protokolliert (Postgres-Estates werden nur so wiederhergestellt). Für Einzelbetrieb deaktiviert lassen. Es hält auch das Löschen eines Backups aus dieser Konsole zurück, bis ein zweiter, anderer Administrator dasselbe Backup löscht.",
     "dualControlDisarmPending": "Entfernung angefordert — protokolliert, wirksam am {{when}}. Bis dahin benötigt eine Wiederherstellung weiterhin einen zweiten Administrator. Zum Abbrechen erneut aktivieren.",
     "dualControlDisarmRequestedBy": "Angefordert von {{who}}.",
     "save": "Zeitplan speichern",
@@ -79,6 +95,7 @@
     "region": "Externe Region",
     "prefix": "Externes Präfix",
     "credential_ref": "Zugangsdatenreferenz",
+    "offsiteDescription": "Einen externen Speicherort zu registrieren, seinen Endpunkt, seine Region, sein Präfix, seinen Bucket oder seine Zugangsdatenreferenz zu ändern (auch eine Rotation, die den Bucket beibehält) oder ihn zu entfernen, verlangt die zusätzliche administrative Bestätigung, unabhängig von der Anzahl der Kopien, und wird im Systemprotokoll mit den alten und neuen Werten für Endpunkt, Region, Präfix und Bucket festgehalten. Von den Zugangsdaten wird nur festgehalten, dass sie sich geändert haben. Ohne Endpunkt sind in der Region nur Buchstaben, Ziffern und Bindestriche erlaubt.",
     "daily": "Tägliche Kopien",
     "weekly": "Wöchentliche Kopien",
     "monthly": "Monatliche Kopien",
@@ -111,13 +128,32 @@
     "status": {
       "running": "Läuft",
       "completed": "Abgeschlossen",
-      "failed": "Fehlgeschlagen"
+      "failed": "Fehlgeschlagen",
+      "pending": "Ausstehend"
     },
     "progressAria": "{{phase}} {{progress}} %",
-    "complete": "{{progress}} % abgeschlossen"
+    "complete": "{{progress}} % abgeschlossen",
+    "phases": {
+      "preparing": "Vorbereitung läuft",
+      "snapshot": "Schnappschuss wird erstellt",
+      "scanning_keys": "Schlüssel werden gesammelt",
+      "files": "Dateien werden gesichert",
+      "manifest": "Manifest wird geschrieben",
+      "bundle": "Sicherung wird versiegelt",
+      "complete": "Abgeschlossen",
+      "extracting": "Sicherung wird entpackt",
+      "decrypting_keys": "Schlüssel werden entschlüsselt",
+      "verifying_bundle": "Sicherung wird überprüft",
+      "draining_store": "Datenbankschreibvorgänge werden angehalten",
+      "restoring_store": "Datenbank wird wiederhergestellt",
+      "restoring_files": "Dateien werden wiederhergestellt",
+      "promoted": "Wiederherstellung angewendet",
+      "restart_required": "Server neu starten"
+    }
   },
   "pending": {
     "title": "Wiederherstellungen warten auf Genehmigung (Vier-Augen-Prinzip)",
+    "loadFailed": "Die Wiederherstellungen, die auf Genehmigung warten, konnten nicht geladen werden.",
     "requestedByPrefix": "Angefordert von",
     "approveRestore": "Genehmigen und wiederherstellen",
     "approved": "Wiederherstellung genehmigt",
@@ -163,7 +199,7 @@
       "file": "Datei",
       "engine": "Engine",
       "created": "Erstellt",
-      "tenants": "Tenants",
+      "tenants": "Mandanten",
       "keys": "Schlüssel"
     }
   },
@@ -178,7 +214,8 @@
     "keys": "Versiegelte Schlüssel",
     "empty": "Keine",
     "notIncluded": "Nicht in dieser Sicherung",
-    "notIncludedHint": "Diese Pfade werden nicht kopiert. Sichern Sie sie selbst.",
+    "notIncludedHint": "Diese Pfade sind nicht in dieser Sicherung. Der Grund unter jedem Pfad nennt, was gegebenenfalls zu tun ist.",
+    "notIncludedReason": "Grund: {{reason}}",
     "loadFailed": "Das Backup-Detail konnte nicht geladen werden."
   },
   "empty": {

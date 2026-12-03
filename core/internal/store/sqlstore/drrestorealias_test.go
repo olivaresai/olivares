@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -454,7 +454,7 @@ func uriEscapeForTest(name string) string {
 // This case exists because the first version of the round trip above assumed it
 // could, and was wrong. In the plain grammar the pinned driver cuts the name at the
 // first '?' and treats the remainder as a query, so `/dir/who?knows.db` opens
-// `/dir/who`. That is a trap for an operator, but it is the DRIVER's behaviour — and
+// `/dir/who`. That is a trap for an operator, but it is the DRIVER's behavior — and
 // what this control pins is that the fence resolves to the same file the driver
 // opens, measured against the driver rather than against a reading of its source.
 // A "fix" here that resolved the whole string would fence a file nobody opens, which

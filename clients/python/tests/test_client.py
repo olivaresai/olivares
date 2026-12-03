@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: Apache-2.0
 """Smoke tests for the Python client against a local fake control plane.
 
@@ -29,18 +29,14 @@ from olivares_client import (  # noqa: E402
     AuthCapabilitySelectors,
     Client,
     DeprecationNotice,
-    SessionsCommunicationChannelCreateBody,
-    SessionsCommunicationHandoffOfferBody,
-    SessionsCommunicationMessageSendBody,
-    SessionsCommunicationPublishResult,
 )
 
 
-# STATEMENT_EXPORT_CSV is a faithful answer from
-# GET /v1/m/finops/statements/{id}/export: the handler's nine columns and one line.
+# OUTPUT_FILE_CSV is a CSV file a run wrote, as GET /v1/m/sessions/runs/{ref}/outputs/file
+# serves it: the file's bytes, never a JSON object.
 # 9007199254740993 is 2**53+1 — the oracle, not filler. A consumer that routed this
 # value through a JSON number and an IEEE double would return 9007199254740992.
-STATEMENT_EXPORT_CSV = (
+OUTPUT_FILE_CSV = (
     "cost_center_code,cost_center_name,model,provider,agent,"
     "input_tokens,output_tokens,cost_micro_usd,sample_count\n"
     "ENG-01,Engineering,claude-opus-5,anthropic,,100,50,9007199254740993,1\n"
@@ -153,19 +149,19 @@ class FakeControlPlane(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif url.path.startswith("/v1/m/finops/statements/") and url.path.endswith("/export"):
-            # The chargeback statement export: always CSV on 200, never negotiated.
-            body = STATEMENT_EXPORT_CSV.encode("utf-8")
+        elif url.path.startswith("/v1/m/sessions/runs/") and url.path.endswith("/outputs/file"):
+            # A run's output file: its own bytes on 200, never negotiated.
+            body = OUTPUT_FILE_CSV.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/csv; charset=utf-8")
             self.send_header("Content-Disposition",
-                             'attachment; filename="chargeback_ENG-01_2026-06-01.csv"')
+                             'attachment; filename="usage.csv"')
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif url.path in ("/raw-request", "/v1/m/knowledge/memory/import"):
+        elif url.path in ("/raw-request", "/v1/console/dr/restore/upload"):
             self._json(200, {})
-        elif url.path.startswith("/v1/m/skills/"):
+        elif url.path.startswith(("/v1/m/governance/policies", "/v1/m/governance/approvals/")):
             required_header = (
                 "Idempotency-Key" if self.command == "POST"
                 else "If-Match" if self.command in ("PUT", "DELETE") else None
@@ -174,7 +170,10 @@ class FakeControlPlane(BaseHTTPRequestHandler):
                 self._json(400, {"error": {"code": "invalid_request", "message": "missing header"}})
             else:
                 self._json(201 if self.command == "POST" else 200, {"ok": True})
-        elif url.path.startswith("/v1/console/sso/tenants/"):
+        elif (self.command, "/".join(url.path.split("/")[:4])) in {
+            ("DELETE", "/v1/system/orgs"),
+            ("PUT", "/v1/system/orgs"),
+        }:
             self._json(200, {"ok": True})
         elif url.path == "/v1/auth/capabilities" and self.command == "POST":
             # Schema 2 (docs/contracts/CAPABILITY-PROJECTION.md): one positive with its
@@ -196,42 +195,8 @@ class FakeControlPlane(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _handle
 
 
-class ClientSmokeTest(unittest.TestCase):
-    def test_typed_communication_required_keys_match_published_contract(self):
-        self.assertEqual(
-            SessionsCommunicationChannelCreateBody.__required_keys__,
-            frozenset({"workspace_id", "slug", "name", "initial_grants"}),
-        )
-        self.assertEqual(
-            SessionsCommunicationMessageSendBody.__required_keys__,
-            frozenset({"channel_id", "recipient", "content"}),
-        )
-        self.assertEqual(
-            SessionsCommunicationHandoffOfferBody.__required_keys__,
-            frozenset({
-                "channel_id", "work_item_id", "recipient", "handoff",
-                "ack_deadline",
-            }),
-        )
-        self.assertTrue({
-            "delivery_count", "required_count", "ack_quorum",
-            "audience_hash", "payload_digest",
-        }.issubset(SessionsCommunicationPublishResult.__required_keys__))
-
-    def test_typed_communication_request_is_public(self):
-        body: SessionsCommunicationMessageSendBody = {
-            "channel_id": "00000000-0000-4000-8000-000000000001",
-            "recipient": {
-                "kind": "user",
-                "ref": "00000000-0000-4000-8000-000000000002",
-            },
-            "content": {
-                "subject": "scheduled",
-                "blocks": [{"type": "text", "text": "hello"}],
-            },
-            "available_at": "2026-09-06T03:00:00Z",
-        }
-        self.assertEqual(body["available_at"], "2026-09-06T03:00:00Z")
+class ControlPlaneCase(unittest.TestCase):
+    client_class = Client
 
     @classmethod
     def setUpClass(cls):
@@ -249,10 +214,34 @@ class ClientSmokeTest(unittest.TestCase):
         FakeControlPlane.request_bodies.clear()
         FakeControlPlane.rate_calls = 0
         self.slept = []
-        self.client = Client(
+        self.client = self.client_class(
             self.endpoint, "olvk_test_secret", tenant="t-default",
             _sleep=self.slept.append,
         )
+
+
+class ClientSmokeTest(ControlPlaneCase):
+    def test_the_community_client_carries_no_engineer_communication_write(self):
+        # The communication writes are Olivares AI Engineer's (EDITIONS K3). This client is generated from the Community
+        # documents, which leave them out, so the package names none of their bodies or results: a name it imported
+        # without its module holding it made the whole package fail to import (2026-11-19).
+        for name in ("SessionsCommunicationChannelCreateBody", "SessionsCommunicationChannelUpdateBody",
+                     "SessionsCommunicationChannelGrantInput", "SessionsCommunicationChannelMutationResult",
+                     "SessionsCommunicationMessageSendBody", "SessionsCommunicationPublishResult",
+                     "SessionsCommunicationCursorAdvanceBody", "SessionsCommunicationCursorAdvanceResult",
+                     "SessionsCommunicationAckResult", "SessionsCommunicationHandoffOfferBody",
+                     "SessionsCommunicationHandoffOfferResult", "SessionsCommunicationHandoffResponseBody",
+                     "SessionsCommunicationHandoffResponseResult",
+                     "SessionsCommunicationDecisionRequestResponseBody",
+                     "SessionsCommunicationDecisionRequestResponseResult"):
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(olivares_client, name))
+                self.assertFalse(hasattr(_operations, name))
+                self.assertNotIn(name, olivares_client.__all__)
+        # Every name the package publishes is one it holds.
+        for name in olivares_client.__all__:
+            with self.subTest(published=name):
+                self.assertTrue(hasattr(olivares_client, name))
 
     def test_request_shape(self):
         out = self.client.get_v1_agents(limit="5", tenant="t-override")
@@ -264,18 +253,16 @@ class ClientSmokeTest(unittest.TestCase):
         self.assertIn("olivares-client-python/", headers["User-Agent"])
         self.assertIn(f"api {API_VERSION}", headers["User-Agent"])
 
-    def test_skills_mutation_headers_reach_wire(self):
+    def test_mutation_headers_reach_wire(self):
         cases = (
-            ("post_v1_m_skills_packs_by_id_update", ["pack/a", {"apply": True, "expected_digest": "a" * 64}],
-             "POST", "/v1/m/skills/packs/pack%2Fa/update", "Idempotency-Key", "reviewed-update"),
-            ("post_v1_m_skills_packs", [{"name": "pack", "source": {"kind": "builtin", "ref": "ecc"}}],
-             "POST", "/v1/m/skills/packs", "Idempotency-Key", "install-pack"),
-            ("post_v1_m_skills_packs_by_id_revisions", ["pack/a", {"source": {"kind": "builtin", "ref": "ecc"}}],
-             "POST", "/v1/m/skills/packs/pack%2Fa/revisions", "Idempotency-Key", "import-revision"),
-            ("put_v1_m_skills_assignments_by_id", ["assignment/a", {"target_kind": "folder", "target_id": "folder", "pack_revision_id": "revision"}],
-             "PUT", "/v1/m/skills/assignments/assignment%2Fa", "If-Match", '"3"'),
-            ("delete_v1_m_skills_assignments_by_id", ["assignment/a"],
-             "DELETE", "/v1/m/skills/assignments/assignment%2Fa", "If-Match", '"3"'),
+            ("post_v1_m_governance_approvals_by_id_decisions", ["approval/a", {"decision": "approve"}],
+             "POST", "/v1/m/governance/approvals/approval%2Fa/decisions", "Idempotency-Key", "reviewed-decision"),
+            ("post_v1_m_governance_policies", [{"name": "policy", "rules": []}],
+             "POST", "/v1/m/governance/policies", "Idempotency-Key", "author-policy"),
+            ("put_v1_m_governance_policies_by_id", ["policy/a", {"name": "policy", "rules": []}],
+             "PUT", "/v1/m/governance/policies/policy%2Fa", "If-Match", '"3"'),
+            ("delete_v1_m_governance_policies_by_id", ["policy/a"],
+             "DELETE", "/v1/m/governance/policies/policy%2Fa", "If-Match", '"3"'),
         )
         for name, args, verb, route, header, value in cases:
             with self.subTest(operation=name):
@@ -301,52 +288,36 @@ class ClientSmokeTest(unittest.TestCase):
 
     def test_raw_request_headers_reach_wire(self):
         body = b'{"fact":"wire"}\n'
-        self.client.post_v1_m_knowledge_memory_import(
+        self.client.post_v1_console_dr_restore_upload(
             body, headers={"X-Request-ID": "raw-request"}, trace="raw",
         )
         method, path, headers = FakeControlPlane.requests[-1]
-        self.assertEqual((method, path), ("POST", "/v1/m/knowledge/memory/import?trace=raw"))
+        self.assertEqual((method, path), ("POST", "/v1/console/dr/restore/upload?trace=raw"))
         self.assertEqual({k.lower(): v for k, v in headers.items()}["x-request-id"], "raw-request")
-        self.assertEqual(headers["Content-Type"], "application/x-ndjson")
+        self.assertEqual(headers["Content-Type"], "application/octet-stream")
         self.assertEqual(FakeControlPlane.request_bodies[-1], body)
 
-    def test_sso_tenant_paths_are_independent_of_transport_tenant(self):
+    def test_org_tenant_paths_are_independent_of_transport_tenant(self):
+        # Each operation with the exact path it must put on the wire: the tenant
+        # identifier escaped as one segment while transport tenant= stays distinct.
         routes = (
-            ("get", "", False),
-            ("put", "", True),
-            ("delete", "", False),
-            ("get", "_idps", False),
-            ("get", "_idps_by_alias", False),
-            ("put", "_idps_by_alias", True),
-            ("delete", "_idps_by_alias", False),
-            ("post", "_idps_by_alias_test", True),
-            ("post", "_test", True),
+            ("DELETE", "/v1/system/orgs/route%2Fa%20b", "", False),
+            ("PUT", "/v1/system/orgs/route%2Fa%20b/status", "_status", True),
         )
-        for method, suffix, has_body in routes:
+        for verb, path, suffix, has_body in routes:
+            method = verb.lower()
             operation = getattr(
-                self.client, f"{method}_v1_console_sso_tenants_by_tenant{suffix}"
+                self.client, f"{method}_v1_system_orgs_by_tenant_id{suffix}"
             )
-            path = "/v1/console/sso/tenants/route%2Fa%20b"
             args = ["route/a b"]
-            if "idps" in suffix:
-                path += "/idps"
-            if "alias" in suffix:
-                path += "/idp%2Fx%20y"
-                args.append("idp/x y")
-            if suffix.endswith("test"):
-                path += "/test"
-            body = {"enabled": True}
+            body = {"status": "active"}
             if has_body:
                 args.append(body)
             for override in (None, "t-override"):
                 with self.subTest(method=method, suffix=suffix, tenant=override):
                     options = {"limit": "5"}
                     if override is not None:
-                        # The alias is also usable by keyword without consuming
-                        # the published tenant= transport option.
-                        options.update(tenant_path=args[0], tenant=override)
-                        if "alias" in suffix:
-                            options["alias"] = args[1]
+                        options.update(tenant_id=args[0], tenant=override)
                         if has_body:
                             options["body"] = body
                         out = operation(**options)
@@ -356,7 +327,7 @@ class ClientSmokeTest(unittest.TestCase):
                     actual_method, actual_path, headers = FakeControlPlane.requests[-1]
                     self.assertEqual(
                         (actual_method, actual_path),
-                        (method.upper(), path + "?limit=5"),
+                        (verb, path + "?limit=5"),
                     )
                     self.assertEqual(
                         headers["X-Olivares-Tenant"], override or "t-default"
@@ -401,46 +372,6 @@ class ClientSmokeTest(unittest.TestCase):
             self.client.post_v1_memberships(body={})
         self.assertEqual(len(FakeControlPlane.requests), 1)
 
-    # --- C32: the commit-outcome retry veto ---------------------------------
-
-    def test_commit_outcome_unknown_is_never_retried(self):
-        """An automatic retry of an undetermined commit is not a harmless second
-        attempt. Even on a GET it re-runs a governed read that commits its own audit
-        act, so the client would turn one uncertain write into a second one and the
-        operator would see two acts for one intention. The veto covers every method.
-        """
-        with self.assertRaises(APIError) as cm:
-            self.client.get_v1_m_sessions_channels_by_id_grants(
-                "01a084d5-988c-7e46-b396-5cff04bf2793",
-                workspace_id="01a084d5-988c-7e46-b396-5cff04bf2794",
-            )
-        e = cm.exception
-        self.assertEqual((e.status, e.code), (503, "commit_outcome_unknown"))
-        self.assertEqual(
-            len(FakeControlPlane.requests), 1,
-            "retrying an undetermined commit can produce a second durable effect for one intention",
-        )
-        self.assertEqual(
-            self.slept, [], "there is no interval on which this is safe to repeat"
-        )
-
-    def test_other_503_get_still_retried(self):
-        """The preservation positive, and it is NEW for this client (N2): the
-        503-GET retry that exists for the HA handoff is untouched for every other
-        code. C32 adds one named exception, not a retry-policy change.
-        """
-        with self.assertRaises(APIError) as cm:
-            self.client.get_v1_m_sessions_channels_by_id_grants(
-                "01a084d5-988c-7e46-b396-5cff04bf2793",
-                workspace_id="01a084d5-988c-7e46-b396-5cff04bf2794",
-                state="evidence_unavailable",
-            )
-        self.assertEqual(cm.exception.code, "evidence_unavailable")
-        self.assertEqual(
-            len(FakeControlPlane.requests), 3,
-            "initial plus two retries: the HA handoff retry is not C32's to remove",
-        )
-
     def test_pagination(self):
         ids = [i["id"] for i in self.client.paginate("/v1/agents")]
         self.assertEqual(ids, ["a", "b", "c"])
@@ -481,25 +412,25 @@ class ClientSmokeTest(unittest.TestCase):
         _, _, headers = FakeControlPlane.requests[0]
         self.assertNotEqual(headers.get("Accept"), "application/json")
 
-    def test_statement_export_operation_consumes_csv(self):
+    def test_raw_operation_consumes_csv(self):
         """The GENERATED operation reads a CSV 200 as bytes.
 
-        While the document declared this 200 an application/json object, the emitted
+        While a document declared a CSV 200 an application/json object, the emitted
         method called ``self._do`` and ``_core`` demanded a JSON object, so this exact
         response raised APIError(bad_response) — a valid 200 no generated Python client
         could read. The assertion is on the operation, not on ``_do_raw``: the transport
         seam was always right and would have stayed green through the whole defect.
         """
-        out = self.client.get_v1_m_finops_statements_by_id_export(
+        out = self.client.get_v1_m_sessions_runs_by_ref_outputs_file(
             "01a084d5-988c-7e46-b396-5cff04bf2793")
         self.assertIsInstance(out, bytes)
-        self.assertEqual(out, STATEMENT_EXPORT_CSV.encode("utf-8"))
+        self.assertEqual(out, OUTPUT_FILE_CSV.encode("utf-8"))
         self.assertIn(b"9007199254740993", out)
         method, path, headers = FakeControlPlane.requests[-1]
         self.assertEqual(method, "GET")
         self.assertEqual(
-            path, "/v1/m/finops/statements/01a084d5-988c-7e46-b396-5cff04bf2793/export")
-        # A CSV-only route must not demand JSON: the server does not negotiate.
+            path, "/v1/m/sessions/runs/01a084d5-988c-7e46-b396-5cff04bf2793/outputs/file")
+        # A raw route must not demand JSON: the server does not negotiate.
         self.assertNotEqual(headers.get("Accept"), "application/json")
 
     def test_raw_request_preserves_declared_content_type(self):
@@ -573,17 +504,17 @@ class ClientSmokeTest(unittest.TestCase):
             "questions": [
                 AuthCapabilityQuestion(
                     id="sheet", kind="operation",
-                    operation="GET /v1/m/sessions/channels/{id}/grants",
+                    operation="GET /v1/workspaces/{id}",
                     workspace_id=workspace,
                     selectors=AuthCapabilitySelectors(
                         path={"id": "00000000-0000-4000-8000-000000000001"}),
                 ),
                 {"id": "held", "kind": "operation",
-                 "operation": "PATCH /v1/m/sessions/channels",
+                 "operation": "POST /v1/m/sessions/runs",
                  "workspace_id": workspace,
                  "selectors": {"body": {"channel_id": "00000000-0000-4000-8000-000000000002"}}},
                 {"id": "list", "kind": "surface",
-                 "operation": "GET /v1/m/sessions/channels", "workspace_id": workspace},
+                 "operation": "GET /v1/workspaces", "workspace_id": workspace},
             ],
         }
         out: AuthCapabilityResults = self.client.post_v1_auth_capabilities(questions)
@@ -656,7 +587,7 @@ class PublicTypedSurface(unittest.TestCase):
 
     def test_every_generated_dto_is_publicly_importable(self):
         generated = self._generated_dtos()
-        self.assertGreater(len(generated), 25, "the generated DTO census looks empty")
+        self.assertIn("AuthCapabilityQuestions", generated)
         unexported = sorted(n for n in generated if not hasattr(olivares_client, n))
         self.assertEqual(
             [], unexported, f"generated but not exported from olivares_client: {unexported}"
@@ -680,16 +611,13 @@ class PublicTypedSurface(unittest.TestCase):
             with self.subTest(dto=name):
                 self.assertIs(namespace[name], value)
 
-    def test_both_typed_families_are_represented(self):
-        # Keeps the census from passing vacuously: if a family stopped being generated,
-        # "every generated DTO is exported" would be trivially true.
+    def test_public_schema_exports_its_capability_types(self):
         generated = self._generated_dtos()
-        for prefix in ("SessionsCommunication", "AuthCapability"):
-            with self.subTest(family=prefix):
-                self.assertTrue(
-                    any(name.startswith(prefix) for name in generated),
-                    f"no generated DTO of the {prefix} family",
-                )
+        self.assertTrue({
+            "AuthCapabilityQuestion", "AuthCapabilityQuestions", "AuthCapabilityResult",
+            "AuthCapabilityResults", "AuthCapabilitySelectors",
+        }.issubset(generated))
+        self.assertFalse(any(name.startswith("SessionsCommunication") for name in generated))
 
     def test_capability_dtos_carry_their_published_fields(self):
         # An export that lost its shape would still satisfy the census above, so the

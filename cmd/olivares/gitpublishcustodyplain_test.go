@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7 are disclaimers of warranty: see DISCLAIMER.md at the repository root.
 
@@ -105,6 +105,23 @@ func TestGitpublishCustodySelectsHTTPSPlainGitBindings(t *testing.T) {
 	}
 }
 
+// A LAN forge's HTTPS remote on its own port (Forgejo listens on 3000) is an
+// approved binding: the row is the administrator's approval of that origin.
+func TestGitpublishCustodySelectsAnHTTPSRemoteOnItsOwnPort(t *testing.T) {
+	ctx := context.Background()
+	c, _, _ := newPlainCustody(t, map[string]string{
+		gp.PublicationRemoteKey:     "https://forge.lan.example:3000/larkspur/finance-reports.git",
+		gp.PublicationCredentialKey: "store:git-host/forge",
+	})
+	if _, err := c.CredentialBinding(ctx, gitpublishTestTenant, gitpublishTestWorkspace, "gt"); err != nil {
+		t.Fatalf("credential binding: %v", err)
+	}
+	rb, err := c.RepositoryBinding(ctx, gitpublishTestTenant, gitpublishTestWorkspace, "gt:larkspur/finance-reports.git")
+	if err != nil || rb.RepoID != "forge.lan.example/larkspur/finance-reports.git" || rb.Owner != "larkspur" || rb.Name != "finance-reports.git" {
+		t.Fatalf("repository binding = %+v %v", rb, err)
+	}
+}
+
 func TestGitpublishCustodyRefusesAMovedPlainGitPin(t *testing.T) {
 	ctx := context.Background()
 	c, _, _ := newPlainCustody(t, plainGitRow())
@@ -138,7 +155,7 @@ func TestGitpublishCustodyRefusesBadPlainGitRemotes(t *testing.T) {
 		{"ssh with password", "ssh://git:pw@lan.example/srv/git/tools.git"},
 		{"query", "ssh://git@lan.example/srv/git/tools.git?x=1"},
 		{"https ip literal", "https://10.0.0.7/acme/tools.git"},
-		{"https other port", "https://git.example.com:8443/acme/tools.git"},
+		{"https port out of range", "https://git.example.com:70000/acme/tools.git"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			config := plainGitRow()

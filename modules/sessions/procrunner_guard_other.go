@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,6 +37,22 @@ func (*engineWatch) close() {}
 
 func (*engineWatch) with(release func()) func() { return release }
 
+// SessionGuard is Linux's too: a program its caller starts itself is the process started.
+type SessionGuard struct{}
+
+// GuardSession leaves cmd as it is and returns no guard.
+func GuardSession(*exec.Cmd) (*SessionGuard, error) { return nil, nil }
+
+// Started does nothing without a guard.
+func (*SessionGuard) Started() {}
+
+// End does nothing without a guard.
+func (*SessionGuard) End() {}
+
 func handlesSessionGuard([]string) bool { return false }
+
+func handlesProcessInit([]string) bool { return false }
+
+func runProcessInit([]string) int { return 126 }
 
 func runSessionGuard([]string) int { return 126 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,6 +61,9 @@ func newMembersCmd() *cobra.Command {
 	flags.addPersistent(root)
 	client := bootstrapClient{flags: flags, surface: "members"}
 	root.AddCommand(membersListCmd(client), membersGrantCmd(client), membersInvitesCmd(client))
+	if thisEdition.memberCommands != nil {
+		root.AddCommand(thisEdition.memberCommands(client)...)
+	}
 	return root
 }
 
@@ -171,7 +174,7 @@ func membersGrantCmd(client bootstrapClient) *cobra.Command {
 			role = strings.TrimSpace(role)
 			if !isKnownTokenRole(role) {
 				return exitcode.New(exitcode.Usage, fmt.Errorf(
-					"--role must be one of viewer, editor, admin, owner (got %q)", role))
+					"--role must be one of viewer, member, editor, admin, owner (got %q)", role))
 			}
 			// The engine reads the target tenant from the BODY here, so the resolved
 			// tenant has to travel in it as well as in the header. Resolution is the
@@ -222,7 +225,7 @@ func membersGrantCmd(client bootstrapClient) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&userID, "user", "", "id of the account to grant (required)")
-	cmd.Flags().StringVar(&role, "role", "viewer", "role to grant: viewer, editor, admin or owner")
+	cmd.Flags().StringVar(&role, "role", "viewer", "role to grant: viewer, member, editor, admin or owner")
 	cmd.Flags().StringVar(&workspaceID, "workspace", "", "confine the membership to one workspace of the tenant (default: tenant-wide)")
 	_ = cmd.RegisterFlagCompletionFunc("role", completeTokenRole)
 	return cmd

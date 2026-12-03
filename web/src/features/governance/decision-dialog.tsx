@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Field } from '@/components/ui/field'
@@ -123,8 +123,17 @@ export function useDecision(
   const { t } = useTranslation('governance')
   const { activeTenant } = useAuth()
   const queryClient = useQueryClient()
-  return usePrivilegedMutation<DecisionInput, ApprovalDTO>({
-    mutationFn: (input) => governanceApi.decide(approvalId, input),
+  // The tenant travels in the mutation's variables, captured when `mutate` is called (the
+  // click), so a decision paused offline and resumed after a tenant switch is recorded in
+  // the tenant it was made in. Never read inside `mutationFn`: on a re-render TanStack Query
+  // hands a paused mutation the newest options, and with them the newest tenant.
+  const mutation = usePrivilegedMutation<
+    { input: DecisionInput; tenant: string | null },
+    ApprovalDTO
+  >({
+    stepUpAction: 'approvals',
+    mutationFn: ({ input, tenant }) =>
+      governanceApi.decide(approvalId, input, { tenant }),
     // A request that expired or was decided meanwhile answers 409. There is nothing left
     // to decide: it says so and the queue is read again (SC 59 item 1: the dialog stayed
     // open with its Approve button after the refusal).
@@ -152,14 +161,32 @@ export function useDecision(
       verb === 'approve' ? t('decide.approved') : t('decide.rejected'),
     onDone: () => onEnd?.(),
   })
+  const { mutate: dispatch } = mutation
+  const mutate = useCallback(
+    (
+      input: DecisionInput,
+      options?: { onSuccess?: (data: ApprovalDTO) => void },
+    ) =>
+      dispatch(
+        { input, tenant: activeTenant },
+        options?.onSuccess
+          ? { onSuccess: (data) => options.onSuccess?.(data) }
+          : undefined,
+      ),
+    [dispatch, activeTenant],
+  )
+  return { ...mutation, mutate, variables: mutation.variables?.input }
 }
 
 /**
- * Whether this person may decide this request now, as the engine would answer: it is
- * pending, they hold the approver's permission, they did not ask for it (separation of
- * duties; a token has no stable user id) and they have not decided it already (a request
+ * Whether this person may decide this request now. The engine answers it in `may_decide`
+ * on the list and on the request, and that answer is followed: besides the approver's
+ * permission and separation of duties, it admits a person's own decision on an action
+ * Ask Olivares proposed for them that no approval policy matches. Only a read without
+ * that field falls back to the role rule: pending, the approver's permission, not their
+ * own request (a token has no stable user id). Either way they decide once: a request
  * that needs more than one approver stays pending after theirs, and a second decision
- * from them is refused with 409). Offering what the engine refuses would be a dead end.
+ * from them is refused with 409. Offering what the engine refuses would be a dead end.
  */
 export function useMayDecide(approval: ApprovalDTO | undefined): {
   mayDecide: boolean
@@ -176,10 +203,18 @@ export function useMayDecide(approval: ApprovalDTO | undefined): {
   const decidedByMe =
     !!principal?.actor &&
     !!decisions.data?.items.some((d) => d.decider === principal.actor)
+  // The engine's own answer when the request carries it (`may_decide`): it also admits the
+  // person who launched the session that asks, who holds no approver's permission. The role
+  // check only for an engine that does not send it.
   const mayDecide =
     approval?.status === 'pending' &&
     !decidedByMe &&
-    can('governance:approval:admin') &&
-    canDecideOnRequest(approval.requested_by, principal?.actor, principal?.kind)
+    (approval.may_decide ??
+      (can('governance:approval:admin') &&
+        canDecideOnRequest(
+          approval.requested_by,
+          principal?.actor,
+          principal?.kind,
+        )))
   return { mayDecide, decidedByMe }
 }

@@ -2,14 +2,14 @@
   "title": "Verwaltung",
   "subtitle": "Die Agenten, Arbeitsbereiche, Quellenbindungen, Secrets und Connectors dieser Organisation. Personen, Anmeldung und Rollen finden Sie unter Personen & Gruppen.",
   "tabs": {
+    "access": "Zugang",
     "people": "Personen",
     "agents": "Agenten",
-    "sso": "Identitätsanbieter",
     "scopes": "Arbeitsbereiche",
     "roles": "Rollen",
-    "secrets": "Secrets",
-    "connectors": "Connectors",
-    "apiKeys": "API-Schlüssel",
+    "secrets": "Geheimnisse",
+    "connections": "Verbindungen",
+    "connectors": "Anbindungen",
     "license": "Edition",
     "bindings": "Quellenbindungen",
     "wsConnectors": "Arbeitsbereich-Connectors"
@@ -29,7 +29,7 @@
     "colCreated": "Erstellt",
     "colExpires": "Ablauf",
     "noExpiry": "Nie",
-    "superadmin": "Superadmin",
+    "superadmin": "Superadministrator",
     "revoke": "Widerrufen",
     "revokeTitle": "API-Schlüssel widerrufen",
     "revokeBody": "API-Schlüssel „{{name}}“ widerrufen? Diese Aktion ist dauerhaft und macht alle Anfragen mit diesem Schlüssel sofort ungültig.",
@@ -48,7 +48,7 @@
     "fieldRole": "Rolle",
     "roles": {
       "viewer": "Betrachter (nur Lesen)",
-      "editor": "Bearbeiter (Lesen/Schreiben)",
+      "editor": "Entwickler (Lesen/Schreiben)",
       "admin": "Administrator (Vollzugriff)",
       "owner": "Eigentümer"
     },
@@ -56,6 +56,18 @@
     "truncatedHint": "Es gibt mehr API-Tokens als angezeigt; diese Seite nimmt Zeilen nach ID — bei der Erstellung vergeben —, spätere fehlen. Das sind LEBENDE Zugangsdaten: ein hier nicht sichtbares Token authentifiziert weiterhin und lässt sich von diesem Bildschirm aus nicht widerrufen. Ein fehlender Schlüssel belegt nicht, dass es ihn nicht gibt."
   },
   "license": {
+    "summary": {
+      "title": "Über dieser Edition in Betrieb",
+      "body": "Diese laufen auf diesem Server und brauchen mehr als {{edition}}. Nichts wird gelöscht: Was sie speichern, bleibt lesbar und exportierbar; nur Neues kommt nicht mehr hinzu.",
+      "needs": "Braucht {{edition}}"
+    },
+    "change": "Lizenz ändern",
+    "installation": "Diese Installation",
+    "build": "Erstellung",
+    "fingerprint": "Lizenzfingerabdruck",
+    "support": "Unterstützung",
+    "refusal": "Die Lizenz konnte nicht installiert werden; prüfen Sie die Lizenzdatei und versuchen Sie es erneut.",
+    "installGuide": "Installationsanleitung",
     "title": "Lizenz",
     "caption": "Aktuelle Edition, Lizenzstatus und Aktionen dieser Installation.",
     "helpSummary": "Lizenzanwendung gegenüber diesem Build",
@@ -64,8 +76,10 @@
     "remove": "Lizenz entfernen",
     "edition": "Edition",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Vertrag für Olivares AI Enterprise)"
     },
     "status": "Lizenzstatus",
     "statuses": {
@@ -73,16 +87,15 @@
       "valid": "Gültig",
       "expired": "Abgelaufen",
       "perpetual": "Kein Ablaufdatum hinterlegt",
-      "invalid": "Ungültig"
+      "invalid": "Ungültig",
+      "grace": "Verlängerungsfrist"
     },
     "licensee": "Lizenziert für",
     "plan": "Tarif",
     "supportTier": "Support-Stufe",
-    "activeUsers": "Aktive Benutzerkonten",
-    "noUserLimit": "self-hosted: kein Limit",
     "expires": "Läuft ab",
     "leaseUntil": "Vorläufige Laufzeit bis",
-    "leaseNote": "Vorläufige Laufzeit (Widerrufsfrist). Vor diesem Datum erneuern, damit die Lizenz bis zum bezahlten Datum gültig bleibt.",
+    "leaseNote": "Vorläufige Laufzeit (Widerrufsfrist). Ein mit dem Lizenzdienst verbundener Server verlängert sie selbst bis zum bezahlten Datum.",
     "issued": "Ausgestellt",
     "sourceLabel": "Quelle",
     "sources": {
@@ -93,6 +106,7 @@
       "data-dir": "Datenverzeichnis"
     },
     "communityNote": "Community-Edition: das Anwenden einer verifizierten Lizenz zeigt deren Angaben hier; es ändert diesen Build nicht.",
+    "licensedBuild": "den lizenzierten Build",
     "buildMismatch": "Ihre Lizenz gilt für {{edition}}; diese Installation verwendet den Community-Build.",
     "switchDocs": "So funktioniert der Wechsel",
     "editionAdds": "{{edition}} ergänzt (laut Editionsdokumentation):",
@@ -105,22 +119,53 @@
     "uploadFile": "Eine Lizenzdatei hochladen",
     "installed": "Lizenz installiert ({{status}}).",
     "installFailed": "Die Lizenz konnte nicht installiert werden.",
+    "installFailedFix": "Versuchen Sie es erneut. `olivares license status` zeigt, was diese Installation enthält.",
     "downgradeWarn": "Die Engine hat vor dem Anwenden dieser Änderung eine ausdrückliche Bestätigung angefordert. Bestehende Konten werden niemals gelöscht und Benutzerkonten werden niemals begrenzt. Bestätigen Sie, um fortzufahren.",
     "confirmDowngrade": "Downgrade bestätigen",
     "removeTitle": "Lizenz entfernen?",
     "removeBody": "Dadurch wird die Lizenz für {{licensee}} entfernt und zur Community-Edition zurückgekehrt. Ihre Daten sind unversehrt; bestehende Konten werden niemals gelöscht.",
     "removeBodyGeneric": "Dadurch wird die installierte Lizenz entfernt und zur Community-Edition zurückgekehrt. Ihre Daten sind unversehrt; bestehende Konten werden niemals gelöscht.",
     "removed": "Lizenz entfernt; zur Community-Edition zurückgekehrt.",
-    "removeFailed": "Die Lizenz konnte nicht entfernt werden."
+    "removeFailed": "Die Lizenz konnte nicht entfernt werden.",
+    "notice": {
+      "expiring": "Die Lizenz endet am {{date}}. Dieser Server verlängert sie nicht selbst: Installieren Sie vorher die Lizenzdatei für die nächste Laufzeit.",
+      "grace": "Die signierte Verlängerungsfrist endet am {{date}}.",
+      "expired": "Lizenz abgelaufen. Nach einer signierten Nachfrist werden neue kommerzielle Vorgänge abgelehnt. Daten, Lesezugriff, Export und Sicherheitsfunktionen bleiben verfügbar.",
+      "noGrace": "Diese Lizenz gewährt keine zusätzliche Nachfrist.",
+      "review": "Lizenz prüfen"
+    },
+    "renewal": {
+      "states": {
+        "failing": "Verlängerung schlägt fehl",
+        "refused": "Verlängerung abgelehnt",
+        "not_renewed": "Nicht verlängert"
+      },
+      "leaseEnds": "Die Gültigkeit auf diesem Server endet am {{date}}.",
+      "leaseEnded": "Die Gültigkeit auf diesem Server endete am {{date}}.",
+      "renewedThrough": "Verlängert: bezahlt bis {{date}}.",
+      "label": "Verlängerung",
+      "byService": "Automatisch über den Lizenzdienst. Nichts zu tun.",
+      "byFile": "Installieren Sie die Lizenzdatei für die nächste Laufzeit vor dem {{date}}."
+    },
+    "planIncludes": "Was der Plan enthält",
+    "validLabel": "Lizenz gültig",
+    "signedRelease": "Releases sind signiert.",
+    "verifyRelease": "So prüfen Sie ein Release",
+    "refusalCommand": "Um die Ursache zu finden, führen Sie `olivares license verify --file ./customer.license` auf dem Server aus.",
+    "activation": {
+      "notActivated": "Diese Lizenz ist gültig, aber auf diesem Server nicht aktiviert. Aktivieren Sie sie hier mit:",
+      "then": "Verwenden Sie die Kennungen aus Ihrem Kundenportal und führen Sie denselben Befehl erneut aus, sobald der Eigentümer des Kaufs zugestimmt hat.",
+      "label": "Aktivierung",
+      "activeHere": "Auf diesem Server aktiv"
+    },
+    "modulesOff_one": "Ihr Plan umfasst {{names}}, auf diesem Server ausgeschaltet.",
+    "modulesOff_other": "Ihr Plan umfasst {{names}}, auf diesem Server ausgeschaltet.",
+    "modulesOffLink": "In Einstellungen › Module einschalten"
   },
   "people": {
-    "title": "Benutzer",
-    "caption": "Fügen Sie dieser Organisation eine Person hinzu, mit einem von Ihnen gesetzten Passwort oder einer E-Mail-Einladung.",
-    "onboard": "Benutzer aufnehmen",
+    "onboard": "Einladen",
     "pendingTitle": "Ausstehende Einladungen",
     "pendingCaption": "Einladungen, die auf Annahme warten. Der einmalig nutzbare Link legt das Passwort fest und aktiviert das Konto.",
-    "noInvites": "Keine ausstehenden Einladungen.",
-    "noInvitesHint": "Von Ihnen gesendete Einladungen erscheinen hier, bis sie angenommen werden oder ablaufen. Laden Sie jemanden ein, um die erste hinzuzufügen.",
     "email": "E-Mail",
     "role": "Rolle",
     "expires": "Läuft ab",
@@ -131,11 +176,13 @@
     "resend": "Erneut senden",
     "resent": "Einladung erneut gesendet.",
     "resendFailed": "Die Einladung konnte nicht zugestellt werden.",
-    "inviteFirst": "Ersten Benutzer einladen"
+    "newLink": "Neuer Link",
+    "newLinkTitle": "Neuer Einladungslink",
+    "newLinkNote": "Der zuvor erstellte Link funktioniert nicht mehr."
   },
   "members": {
     "title": "Aktive Mitglieder",
-    "caption": "Alle Personen dieser Organisation, mit Rolle, Gruppen und Status.",
+    "caption": "Alle Personen dieser Organisation, mit Rolle und Status.",
     "readOnlyNotice": "Sie benötigen Leserechte für Benutzer, um aktive Mitglieder anzuzeigen.",
     "none": "Keine aktiven Mitglieder.",
     "noneHint": "Personen erscheinen hier, wenn Sie sie hinzufügen, oder nach ihrer ersten Anmeldung über Ihren Identitätsanbieter.",
@@ -143,10 +190,51 @@
     "groups": "Gruppen",
     "status": "Status",
     "action": "Aktion",
-    "ssoOnly": "Nur SSO",
+    "ssoOnly": "Single Sign-On",
+    "ssoAccountPassword": "Diese Person meldet sich über das Single Sign-On der Organisation an, daher kann kein Passwort für sie festgelegt werden.",
+    "ownCredentialsPassword": "Diese Person hat bereits eine eigene Anmeldung, daher kann kein Passwort für sie festgelegt werden. Laden Sie sie stattdessen ein.",
+    "alreadyMemberPassword": "Diese Person ist bereits Mitglied, daher kann hier kein Passwort für sie festgelegt werden. Für ein neues Passwort setzen Sie es in ihrer Zeile unter Personen zurück.",
+    "signIn": "Anmeldung",
+    "sessions": "Sitzungen",
+    "lastActive": "Zuletzt aktiv",
+    "neverActive": "Nie angemeldet",
+    "password": "Passwort",
     "externalManagedNotice": "Vom IdP bereitgestellte Konten können nach einer lokalen Aktivierung oder Deaktivierung vom Identitätsanbieter wieder abgeglichen werden.",
     "idpManagedConfirm": "Dieses Konto wird von einem IdP bereitgestellt. Der IdP kann den aktiven Status bei der nächsten Synchronisierung wieder abgleichen.",
     "noGroups": "Keine Gruppen",
+    "rolesSummary": {
+      "title": "Rollen",
+      "caption": "Was jede Rolle darf.",
+      "role": "Rolle",
+      "can": "Was sie darf",
+      "sentences": {
+        "owner": "Alles, was eine Administratorin oder ein Administrator darf, und andere Eigentümer ändern oder entfernen.",
+        "admin": "Fügt Personen hinzu und entfernt sie, ändert ihre Rollen und die Einstellungen dieser Organisation.",
+        "editor": "Startet Sitzungen und arbeitet mit Werkzeugen und Ordnern.",
+        "member": "Arbeitet in den Ordnern, die ihr zugewiesen sind, über Sitzungen und den Dateibrowser. Kein Terminal, kein Git, keine organisationsweiten Lesezugriffe.",
+        "viewer": "Liest nur. Ändert nichts."
+      }
+    },
+    "roleOf": "Rolle von {{email}}",
+    "roleChanged": "Rolle von {{email}} geändert.",
+    "ownRoleReason": "Das ist Ihre eigene Rolle. Ein anderer Administrator oder ein Eigentümer kann sie ändern.",
+    "ownRoleReasonOwner": "Das ist Ihre eigene Rolle. Ein anderer Eigentümer kann sie ändern.",
+    "lastOwnerReason": "Der einzige Eigentümer der gesamten Organisation behält diese Rolle. Machen Sie zuerst eine andere Person zum Eigentümer.",
+    "confinedRoleReason": "Diese Person arbeitet innerhalb eines Arbeitsbereichs, daher kann ihre Rolle hier noch nicht geändert werden.",
+    "roleChangeTitle": "Rolle von {{name}} von {{from}} zu {{to}} ändern?",
+    "roleChangeConfirm": "Rolle ändern",
+    "roleGains": {
+      "owner": "Ein Eigentümer kann alles, was ein Administrator kann, und andere Eigentümer ändern oder entfernen.",
+      "admin": "Ein Administrator kann Personen hinzufügen und entfernen, ihre Rollen ändern und die Einstellungen dieser Organisation ändern.",
+      "editor": "Ein Entwickler kann Sitzungen starten und in seinen Ordnern mit Werkzeugen, dem Terminal und Git arbeiten.",
+      "member": "Ein Mitglied kann Sitzungen starten und mit den Dateien der ihm gegebenen Ordner arbeiten."
+    },
+    "roleLoses": {
+      "admin": "Die Person kann keine Eigentümer mehr ändern oder entfernen.",
+      "editor": "Die Person kann Personen und die Einstellungen dieser Organisation nicht mehr verwalten.",
+      "member": "Die Person kann keine Werkzeuge, kein Terminal und kein Git mehr verwenden.",
+      "viewer": "Die Person kann keine Sitzungen mehr starten und nichts mehr ändern."
+    },
     "disable": "Entfernen",
     "disableTitle": "Aus der Organisation entfernen",
     "disableBody": "{{email}} wird aus dieser Organisation entfernt: Mitgliedschaft, Gruppenzeilen, Tokens und Sitzungen hier. Das Konto selbst und seine anderen Organisationen bleiben unverändert.",
@@ -156,11 +244,13 @@
     "statuses": {
       "active": "Aktiv",
       "inactive": "Inaktiv",
-      "error": "Fehler"
+      "error": "Fehler",
+      "suspended": "Gesperrt"
     },
     "roles": {
       "viewer": "Betrachter",
-      "editor": "Bearbeiter",
+      "member": "Mitglied",
+      "editor": "Entwickler",
       "admin": "Administrator",
       "owner": "Eigentümer"
     },
@@ -172,7 +262,43 @@
     "endSessionsFor": "Anmeldungen für {{email}} beenden?",
     "endSessionsBody": "Alle aktiven Anmeldungen für {{email}} funktionieren in dieser Organisation nicht mehr. Anmeldungen bei anderen Organisationen, API-Tokens und Konto bleiben unverändert.",
     "sessionsEnded": "Der Zugriff auf diese Organisation wurde beendet",
-    "totpResetDone": "TOTP-Faktor zurückgesetzt."
+    "totpResetDone": "TOTP-Faktor zurückgesetzt.",
+    "passwordReset": "Passwort zurücksetzen",
+    "passwordResetLabel": "Passwort von {{email}} zurücksetzen",
+    "passwordResetTitle": "Passwort dieses Mitglieds zurücksetzen?",
+    "passwordResetBody": "{{email}} meldet sich mit dem vorläufigen Passwort an, das Sie weitergeben, und wählt sofort ein eigenes. Alle Sitzungen dieser Person enden jetzt.",
+    "passwordResetField": "Vorläufiges Passwort",
+    "passwordResetHint": "Mindestens {{n}} Zeichen. Geben Sie es der Person selbst.",
+    "passwordResetShownOnce": "Nur jetzt sichtbar: Kopieren Sie es und geben Sie es der Person.",
+    "passwordResetGenerate": "Erzeugen",
+    "passwordResetCopy": "Kopieren",
+    "passwordResetDone": "Passwort zurückgesetzt. {{email}} wählt bei der nächsten Anmeldung ein eigenes.",
+    "passwordResetSso": "Diese Person meldet sich über das Single Sign-on der Organisation an; ihr Passwort wird dort zurückgesetzt, nicht hier.",
+    "passwordResetOwnCredentials": "Die Anmeldung dieser Person gehört ihr selbst, nicht dieser Organisation; ihr Passwort kann hier nicht zurückgesetzt werden.",
+    "passwordResetOwn": "Ihr eigenes Passwort ändern Sie im Menü Konto mit „Passwort ändern“.",
+    "passwordResetCeiling": "Die Rolle dieses Mitglieds steht über Ihrer; Sie können sein Passwort nicht zurücksetzen.",
+    "passwordResetWeak": "Das vorläufige Passwort ist zu kurz.",
+    "search": "Personen suchen",
+    "filterLabel": "Nach Status filtern",
+    "filterAll": "Alle Status",
+    "noMatch": "Keine Treffer",
+    "noMatchHint": "Ändern Sie die Suche oder den Statusfilter.",
+    "bulkLabel": "Aktionen für die ausgewählten Personen",
+    "selected": "Ausgewählt: {{n}}",
+    "selectAll": "Alle angezeigten Personen auswählen",
+    "selectRow": "{{email}} auswählen",
+    "suspend": "Sperren",
+    "reactivate": "Entsperren",
+    "suspendTitle": "Zugriff sperren",
+    "suspendBody": "{{email}} kann sich in dieser Organisation ab sofort nicht mehr anmelden und keine API-Token mehr verwenden. Rolle und Gruppen bleiben erhalten, und Sie können den Zugriff jederzeit wieder freigeben.",
+    "suspendBodyMany": "{{n}} Personen können sich in dieser Organisation ab sofort nicht mehr anmelden und keine API-Token mehr verwenden. Rollen und Gruppen bleiben erhalten, und Sie können den Zugriff jederzeit wieder freigeben.",
+    "suspendFor": "{{email}} sperren",
+    "reactivateFor": "{{email}} entsperren",
+    "suspendedToast": "Gesperrt: {{n}}",
+    "reactivatedToast": "Entsperrt: {{n}}",
+    "footTotal": "Mitglieder: {{n}}",
+    "footState": "{{state}}: {{n}}",
+    "footShown": "Angezeigt: {{n}}"
   },
   "superadmins": {
     "title": "Administratoren der Installation",
@@ -190,7 +316,7 @@
     "disableBody": "{{email}} wird abgemeldet und seine Sitzungen und API-Token werden widerrufen. Das Konto wird nicht gelöscht und kann wieder aktiviert werden. Ein weiterer aktiver Superadministrator muss verbleiben."
   },
   "onboard": {
-    "title": "Benutzer aufnehmen",
+    "title": "Person einladen",
     "body": "Erstellen Sie ein Konto in dieser Organisation. Die vergebene Rolle kann nie höher sein als Ihre eigene.",
     "displayName": "Anzeigename",
     "displayNameHint": "Eine menschenlesbare Bezeichnung, die in der Konsole angezeigt wird.",
@@ -199,14 +325,20 @@
     "mode": "Wie sie sich anmelden",
     "modePassword": "Ein anfängliches Passwort festlegen",
     "modeInvite": "Eine E-Mail-Einladung senden",
-    "inviteUnavailable": "Dieser Server kann keine Einladungen per E-Mail senden. Legen Sie daher ein Anfangspasswort fest.",
+    "modeLink": "Einladungslink erstellen",
+    "inviteUnavailable": "Dieser Server kann keine E-Mails senden. Sie senden den Link daher selbst.",
     "password": "Anfängliches Passwort",
     "passwordHint": "Mindestens 8 Zeichen. Der Benutzer kann es später ändern.",
-    "submit": "Aufnehmen",
+    "submit": "Person hinzufügen",
+    "submitInvite": "Einladung erstellen",
     "created": "Benutzer aufgenommen.",
     "inviteCreatedTitle": "Einladung erstellt",
     "inviteSentBody": "Eine Einladung wurde an {{email}} gesendet. Der Link geht nur an diese Adresse; kommt sie nicht an, senden Sie sie über die Einladungsliste erneut.",
     "inviteFailedBody": "Die Einladung an {{email}} wurde erstellt, aber die E-Mail konnte nicht zugestellt werden. Senden Sie sie über die Einladungsliste erneut.",
+    "inviteLinkFor": "Die Einladung für {{email}}.",
+    "inviteLinkLabel": "Einladungslink",
+    "inviteLinkBody": "Senden Sie diesen Link. Er läuft am {{date}} ab und funktioniert nur einmal. Damit wählt die Person ihr eigenes Passwort.",
+    "copyLink": "Link kopieren",
     "consentRequiredTitle": "Zustimmung erforderlich",
     "consentRequiredBody": "{{email}} hat bereits ein Konto. Es wurde nichts geändert: Das Konto tritt dieser Organisation nur bei, wenn die Person, der es gehört, zustimmt.",
     "consentRequiredToast": "Zustimmung erforderlich: Es wurde nichts geändert.",
@@ -221,7 +353,7 @@
     "statusEnabled": "Aktiviert",
     "statusDisabled": "Deaktiviert",
     "protocol": "Protokoll",
-    "redirectUri": "Redirect URI / ACS",
+    "redirectUri": "Weiterleitungs-URI / ACS",
     "redirectUriHint": "Registrieren Sie genau diese URL bei Ihrem IdP.",
     "secretSet": "Ein Geheimnis ist gespeichert (Fingerabdruck {{hint}}). Lassen Sie das Feld leer, um es beizubehalten.",
     "configure": "SSO konfigurieren",
@@ -244,6 +376,16 @@
     "keySet": "Ein Schlüssel ist gespeichert (Fingerabdruck {{hint}}). Lassen Sie das Feld leer, um ihn beizubehalten.",
     "save": "Konfiguration speichern",
     "saved": "SSO-Konfiguration gespeichert.",
+    "savedNotUsable": "Gespeichert, aber mit diesem Anbieter kann sich noch niemand anmelden",
+    "domainClaimed": {
+      "title": "Diese E-Mail-Domain hat bereits eine Anmeldeinstanz",
+      "directoryNamed": "Über {{domain}} melden sich Personen bereits mit dem Verzeichnis „{{name}}“ dieser Organisation an. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Lassen Sie entweder diesen Identitätsanbieter das Verzeichnis lesen (wie die Benutzerföderation von Keycloak) und machen Sie ihn zur einzigen Anmeldung der Organisation für die Domain, oder behalten Sie das Verzeichnis und konfigurieren Sie diesen Identitätsanbieter daneben im Geltungsbereich Global.",
+      "directory": "Über {{domain}} melden sich Personen bereits mit dem Verzeichnis dieser Organisation an. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Lassen Sie entweder diesen Identitätsanbieter das Verzeichnis lesen (wie die Benutzerföderation von Keycloak) und machen Sie ihn zur einzigen Anmeldung der Organisation für die Domain, oder behalten Sie das Verzeichnis und konfigurieren Sie diesen Identitätsanbieter daneben im Geltungsbereich Global.",
+      "providerNamed": "{{domain}} wird bereits vom Identitätsanbieter „{{name}}“ dieser Organisation beansprucht. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Entfernen Sie die Domain zuerst dort oder verwenden Sie eine andere Domain.",
+      "provider": "{{domain}} wird bereits von einem anderen Identitätsanbieter dieser Organisation beansprucht. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Entfernen Sie die Domain zuerst dort oder verwenden Sie eine andere Domain.",
+      "otherScope": "{{domain}} wird bereits von einem Identitätsanbieter eines anderen Geltungsbereichs beansprucht. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Entfernen Sie die Domain zuerst dort oder verwenden Sie eine andere Domain.",
+      "unknown": "{{domain}} wird bereits von einem anderen Identitätsanbieter beansprucht. Eine E-Mail-Domain hat genau eine Anmeldeinstanz: Entfernen Sie die Domain zuerst dort oder verwenden Sie eine andere Domain."
+    },
     "test": "Verbindung testen",
     "tested": "Verbindung in Ordnung.",
     "delete": "SSO entfernen",
@@ -280,9 +422,20 @@
       }
     }
   },
+  "agentSecrets": {
+    "title": "Secrets, die Agenten verwenden",
+    "caption": "Einmal verschlüsselt gespeichert. Ein gewährtes Geheimnis wird nur an seiner Zieladresse eingefügt, und niemand liest einen Wert zurück, auch Administratoren nicht.",
+    "flow": {
+      "label": "Wie ein Geheimnis einen Agenten erreicht",
+      "store": "Verschlüsselt speichern",
+      "grant": "Zugriff gewähren",
+      "inject": "Am Ziel eingefügt"
+    }
+  },
   "secrets": {
     "title": "Secret-Speicher",
     "caption": "Benannte Secrets im versiegelten, deploymentweiten Speicher. Referenzieren Sie eines in einer Connector-Konfiguration als store:<name>; der Wert wird zur Verbindungszeit aufgelöst, sodass Sie ohne Neustart neu konfigurieren. Der Wert wird nie angezeigt — nur ein kurzer Fingerabdruck bestätigt, dass ein Secret gesetzt oder geändert wurde.",
+    "kind": "Agenten verwenden es; niemand liest es: Die Engine öffnet diese Geheimnisse, um sie zu verwenden, und niemand liest sie wieder, auch Administratoren nicht.",
     "sealerUnavailable": "Dieser Build kann Secrets auflisten, hat aber keinen Sealer angebunden, daher können keine Werte gespeichert werden. Konfigurieren Sie ein Sealer-Backend, um den Speicher zu aktivieren.",
     "create": "Neues Secret",
     "colName": "Name",
@@ -313,7 +466,7 @@
       "sessions": "Das Secret wird aus dem Speicher entfernt. Eine Sitzung, die es erhält, läuft weiter, kann aber nicht fortgesetzt werden, und eine Vorlage, die es nennt, kann nicht starten, bis Sie es neu anlegen."
     },
     "sessionCaption": "Geheimnisse, die eine Sitzung als Umgebungsvariablen erhalten kann. Namen beginnen mit env/. Ein Wert wird nie wieder angezeigt.",
-    "credentialCaption": "Verwaltete Zugangsdaten, die eine Sitzung über die Helfer der Engine nutzen kann (Business). Namen beginnen mit credential/. Ein Wert wird nie wieder angezeigt.",
+    "credentialCaption": "Verwaltete Zugangsdaten, die eine Sitzung über die Helfer der Engine nutzen kann (Olivares AI Business). Namen beginnen mit credential/. Ein Wert wird nie wieder angezeigt.",
     "colValue": "Wert",
     "colChanged": "Zuletzt geändert",
     "colReference": "Referenz",
@@ -337,10 +490,16 @@
     "readOnly": "Schreibgeschützt",
     "usedByNoneRecent": "Keine Sitzung unter den {{limit}} neuesten",
     "usedByUnwired": "In diesem Build nicht verfügbar",
-    "usedByMore": "und {{more}} weitere"
+    "usedByMore": "und {{more}} weitere",
+    "colLastUsed": "Letzte Nutzung",
+    "lastUsePerson": "Person: {{person}}",
+    "lastUseSession": "Sitzung: {{session}}",
+    "lastUseEngine": "Engine",
+    "lastUsePersonUnknown": "Person nicht gemeldet",
+    "noUseReported": "Keine Nutzung gemeldet"
   },
   "connectors": {
-    "title": "Connectors",
+    "title": "Anbindungen",
     "caption": "Fügen Sie die Connectors hinzu und konfigurieren Sie sie, aus denen die Engine ihre Daten bezieht, wobei ihre Anmeldedaten im Ruhezustand versiegelt werden. Eine Änderung wird ohne Neustart auf die laufende Engine angewendet. Deploymentweit und ausschließlich Superadministratoren vorbehalten.",
     "unavailable": "Dieser Build hat das Connector-Onboarding nicht angebunden; Connectors werden stattdessen über die Boot-Datei konfiguriert.",
     "sourcesUnavailable": "Dieser Build liefert keine Quellenliste; die laufenden Connectors können hier nicht aufgelistet werden.",
@@ -367,7 +526,7 @@
     "noneHint": "Fügen Sie einen Connector hinzu, um mit dem Datenbezug aus einem System zu beginnen.",
     "createTitle": "Connector hinzufügen",
     "editTitle": "Connector bearbeiten",
-    "kind": "Connector",
+    "kind": "Anbindung",
     "kindHint": "Das System, aus dem dieser Connector liest.",
     "name": "Name",
     "tenant": "Mandant",
@@ -379,7 +538,7 @@
     "pluginNote": "Dieser Connector läuft außerhalb des Prozesses; seine Felder sind der Konsole nicht bekannt. Konfigurieren Sie ihn mit den nachstehenden Einstellungen. Er wird beim Speichern validiert.",
     "customKey": "Einstellung",
     "customValue": "Wert",
-    "customSecret": "Secret",
+    "customSecret": "Geheimnis",
     "customRemove": "Einstellung entfernen",
     "addField": "Einstellung hinzufügen",
     "test": "Verbindung testen",
@@ -405,7 +564,7 @@
     "assignmentAdd": "Zuweisung hinzufügen",
     "noAssignments": "Noch keine Zuweisungen",
     "noAssignmentsDesc": "Globale Connectors ohne Zuweisungen sind in jedem Arbeitsbereich sichtbar.",
-    "connectorName": "Connector",
+    "connectorName": "Anbindung",
     "workspace": "Arbeitsbereich",
     "statusLabel": "Status",
     "note": "Notiz",
@@ -493,6 +652,81 @@
     "maxDelete": "Löschschutz (%)",
     "maxDeleteHint": "Würde eine Synchronisierung einen größeren Anteil der Dokumente der Quelle löschen, löscht sie keines und nennt den Grund. 0 schaltet ihn ab."
   },
+  "connections": {
+    "title": "Verbindungen",
+    "caption": "Datenbanken, Maschinen über SSH, HTTP-Dienste und Ports, die die Agenten der Personen, Gruppen oder Abteilungen, die sie innehaben, über ihren Namen erreichen. Die Anmeldeinformation einer Verbindung geht einmal in den Secret-Speicher und wird nie wieder angezeigt.",
+    "new": "Neue Verbindung",
+    "newTitle": "Neue Verbindung",
+    "editTitle": "{{name}} bearbeiten",
+    "formHint": "Agenten erreichen sie über ihren Namen. Ihre Anmeldeinformation wird im Secret-Speicher als eigener Eintrag dieser Organisation abgelegt und nie wieder angezeigt.",
+    "name": "Name",
+    "nameHint": "Kleinbuchstaben, Ziffern und Bindestriche, bis zu 63 Zeichen. Er lässt sich später nicht ändern.",
+    "kind": "Art",
+    "kinds": {
+      "database": "Datenbank",
+      "ssh": "Maschine (SSH)",
+      "http": "HTTP-Dienst",
+      "tcp": "Port (TCP)"
+    },
+    "address": "Adresse",
+    "addressHint": "host:port, ohne Benutzernamen.",
+    "addressHintHttp": "Die http- oder https-URL des Dienstes, ohne Benutzernamen, Abfrage oder Fragment.",
+    "database": "Datenbank",
+    "sslmode": "TLS-Modus",
+    "user": "Benutzer",
+    "hostKey": "Fingerabdruck des Host-Schlüssels",
+    "hostKeyHint": "Der SHA256-Fingerabdruck, den ssh-keygen -lf für den Host-Schlüssel der Maschine ausgibt.",
+    "header": "HTTP-Header",
+    "credential": {
+      "database": "Passwort",
+      "ssh": "Privater Schlüssel",
+      "http": "Header-Wert"
+    },
+    "credentialHint": "Sie geht in den Secret-Speicher und wird nie wieder angezeigt.",
+    "credentialKept": "Eine Anmeldeinformation ist gespeichert. Lassen Sie das Feld leer, um sie zu behalten.",
+    "description": "Beschreibung",
+    "save": "Speichern",
+    "created": "Verbindung registriert.",
+    "saved": "Verbindung gespeichert.",
+    "secretDescription": "Anmeldeinformation der Verbindung {{name}}",
+    "holders": "Inhaber",
+    "actions": "Aktionen",
+    "noHolders": "Noch niemand",
+    "holdersFor": "Wer {{name}} innehat",
+    "replaceFor": "Anmeldeinformation von {{name}} ersetzen",
+    "editFor": "{{name}} bearbeiten",
+    "removeFor": "{{name}} entfernen",
+    "removeTitle": "{{name}} entfernen?",
+    "removeBody": "Die Abteilungen, Personen und Gruppen, die sie innehaben, verlieren sie.",
+    "remove": "Entfernen",
+    "removed": "Verbindung entfernt.",
+    "removeCredential": "Auch die gespeicherte Anmeldeinformation löschen",
+    "removeCredentialHint": "Sie wird nur gelöscht, wenn keine andere Verbindung, in dieser oder einer anderen Organisation, sie verwendet. Ohne Häkchen bleibt sie im Secret-Speicher.",
+    "credentialDeleted": "Die Verbindung wurde entfernt und ihre Anmeldeinformation gelöscht.",
+    "credentialKeptNamed": "Die Verbindung wurde entfernt. Ihre Anmeldeinformation wurde behalten: {{connection}} in {{organization}} verwendet sie noch.",
+    "credentialKeptUnchecked": "Die Verbindung wurde entfernt. Ihre Anmeldeinformation {{entry}} wurde behalten: Nicht jede Organisation konnte auf eine andere Verbindung geprüft werden, die sie verwendet.",
+    "emptyTitle": "Noch keine Verbindungen",
+    "emptyHint": "Registrieren Sie eine Datenbank, eine Maschine, einen Dienst oder einen Port und gewähren Sie ihn dann einer Abteilung, einer Person oder einer Gruppe.",
+    "replaceTitle": "Anmeldeinformation von {{name}} ersetzen",
+    "replaceHint": "Die neue Anmeldeinformation tritt für alle, die die Verbindung innehaben, an die Stelle der alten.",
+    "replace": "Ersetzen",
+    "replaced": "Anmeldeinformation ersetzt.",
+    "holdersTitle": "Wer {{name}} innehat",
+    "holdersHint": "Die Personen einer Abteilung, eine Person oder die Mitglieder einer Gruppe erreichen sie aus ihren Sitzungen.",
+    "holderKind": "Inhaber",
+    "holderKinds": {
+      "department": "Abteilung",
+      "user": "Person",
+      "group": "Gruppe"
+    },
+    "choose": "Auswählen…",
+    "grant": "Gewähren",
+    "granted": "Gewährt.",
+    "revoked": "Inhaber entfernt.",
+    "removeHolder": "{{name}} entfernen",
+    "removeHolderTitle": "{{holder}} aus {{name}} entfernen?",
+    "removeHolderBody": "Die Verbindung ist für sie nicht mehr erreichbar."
+  },
   "workspaces": {
     "title": "Arbeitsbereiche",
     "caption": "Container mit weicher Isolation innerhalb dieser Organisation. Beschränken Sie Administratoren, Agenten und Ressourcen auf einen Arbeitsbereich. Das Erstellen ist ausschließlich dem Eigentümer vorbehalten; archivierte Arbeitsbereiche behalten ihren Verlauf.",
@@ -541,8 +775,9 @@
     "externalId": "Externe ID",
     "identityId": "Identitäts-ID",
     "workspace": "Arbeitsbereich",
+    "workspaceAdministrator": "Ein Administrator ordnet einen Agenten einer Abteilung zu.",
     "workspaceNone": "Mandantenweit",
-    "labels": "Labels",
+    "labels": "Bezeichnungen",
     "metadata": "Metadaten",
     "jsonHint": "Optionales JSON-Objekt.",
     "jsonObjectError": "Labels und Metadaten müssen gültige JSON-Objekte sein.",
@@ -645,7 +880,11 @@
       "revokeTitle": "Gewährung widerrufen",
       "revokeBody": "Das Subjekt verliert diese geltungsbereichsbezogene Rolle sofort. Der Widerruf selbst wird gegen die Delegationsobergrenze geprüft.",
       "revoked": "Gewährung widerrufen.",
-      "created": "Gewährung erstellt."
+      "created": "Gewährung erstellt.",
+      "namesTooLong": "Diese Organisation hat mehr Personen oder Ordner, als die Konsole auf einmal liest ({{pages}} Seiten je Liste), daher kann eine Gewährung mit ihren IDs aufgeführt sein.",
+      "namesOfPeople": "die Namen der Personen",
+      "namesOfGroups": "die Namen der Gruppen",
+      "theFolders": "die Ordner"
     },
     "grantForm": {
       "title": "Neue geltungsbereichsbezogene Gewährung",
@@ -767,7 +1006,7 @@
   },
   "granular": {
     "groupSubjects": {
-      "managedBy": "Verwaltet von {{provisioner}} · schreibgeschützt",
+      "managedBy": "Verwaltet von {{provisioner}}",
       "title": "Gruppensubjekte & Hierarchie",
       "caption": "Weisen Sie bereitgestellten Benutzergruppen Rollen zu. Mitglieder einer Kindgruppe erben die Gewährungen des Elternteils.",
       "noGroups": "Noch keine Gruppen. Gruppen kommen von Ihrem Identitätsanbieter.",
@@ -907,6 +1146,7 @@
       "exportPopulation": "Population",
       "exportEntries": "Zugriffseinträge",
       "exportIntegrity": "Integrität",
+      "exportAuditSeq": "Audit-Sequenz: {{seq}}",
       "why": {
         "tab": "Warum",
         "hint": "Welche der acht Trustee-Rechte ein Subjekt an einem Agenten, einer Sitzung oder einer Ressource hält, und der Pfad der Container, in dem der Knoten liegt. Jedes Recht ist die Antwort der Autorisierungs-Engine selbst; dieses Panel zeigt sie nur an.",
@@ -936,12 +1176,12 @@
   },
   "activation": {
     "title": "Business-Aktivierung",
-    "caption": "Aktivieren Sie die in Ihrer Edition enthaltenen Module. Kontrollen mit sicherer Voreinstellung werden aktiviert; Kontrollen, die ein Geheimnis oder eine Richtlinienprüfung benötigen, werden zum Ausfüllen und Freigeben vorbereitet.",
-    "unavailable": "Die Aktivierung ist in der Business-Edition verfügbar.",
+    "caption": "Aktivieren Sie die Funktionen Ihres Tarifs und öffnen Sie eine Familie, um ihre Einstellungen zu prüfen.",
+    "unavailable": "Die Aktivierung ist in der Olivares AI Business-Edition verfügbar.",
     "enablePreset": "Preset aktivieren",
     "addon": "Modul",
     "state": "Status",
-    "tier": "Preset",
+    "tier": "Voreinstellung",
     "restartNote": "Diese Änderung wird nach dem Neustart der Engine wirksam.",
     "promote": "Aktivieren",
     "promoted": "{{addon}} aktiviert.",
@@ -968,7 +1208,14 @@
     "familyChangeFailed": "{{family}} konnte nicht geändert werden.",
     "familyNotCovered": "Diese Lizenz umfasst {{family}} nicht.",
     "familyWaiting_one": "{{count}} braucht Ihre Eingabe",
-    "familyWaiting_other": "{{count}} brauchen Ihre Eingabe"
+    "familyWaiting_other": "{{count}} brauchen Ihre Eingabe",
+    "activateIncluded": "Enthaltene Funktionen aktivieren",
+    "includedActivated": "Enthaltene Funktionen aktiviert",
+    "configure": "Konfigurieren",
+    "configureHint": "Füllen Sie die Felder aus, testen Sie die Konfiguration und speichern Sie zum Aktivieren.",
+    "advanced": "Erweiterte Aktivierung",
+    "familyReview": "Einstellungen und enthaltene Funktionen prüfen",
+    "includesTitle": "In Ihrer Lizenz enthalten"
   },
   "bindings": {
     "readOnlyNotice": "Zum Anzeigen von Bindungen benötigen Sie Zugriff auf Quellen-Scope-Bindungen.",
@@ -998,7 +1245,6 @@
     "scope": "Geltungsbereich",
     "effect": "Wirkung",
     "enabled": "Aktiviert",
-    "credential": "Scoped-Anmeldedaten",
     "note": "Notiz",
     "scopeTrees": {
       "workspace": "Arbeitsbereich",
@@ -1014,7 +1260,6 @@
     "enabledYes": "Aktiviert",
     "expiresAt": "Läuft ab (optional)",
     "enabledNo": "Deaktiviert",
-    "noCredential": "Keine",
     "edit": "Bearbeiten",
     "delete": "Löschen",
     "createTitle": "Neue Quellenbindung",
@@ -1042,23 +1287,6 @@
       "require": "Verlangen",
       "decline": "Ausnehmen"
     },
-    "credName": "Name der Anmeldedaten",
-    "credentialHint": "Optional. Wenn ein Anmeldedaten-Feld gesetzt ist, sind Name, Art und Locator erforderlich.",
-    "credRefKind": "Referenzart",
-    "credNone": "Keine Scoped-Anmeldedaten",
-    "credKinds": {
-      "env": "Umgebungsvariable",
-      "vault": "Vault",
-      "secret_manager": "Secret-Manager",
-      "file": "Datei",
-      "other": "Andere"
-    },
-    "credRef": "Referenz-Locator",
-    "inlineCredentialError": "Verwenden Sie nur einen Locator. Fügen Sie keine URLs mit Anmeldedaten oder Token-/Passwort-Query-Parametern ein.",
-    "credentialIncomplete": "Scoped-Anmeldedaten benötigen einen Namen, eine Referenzart und einen Locator.",
-    "credHint": "Maskierter Hinweis",
-    "credHintHelp": "Nur ein kurzer maskierter Teil, niemals eine vollständige Anmeldeinformation.",
-    "credHintTooLong": "Der Hinweis darf höchstens 64 Zeichen umfassen.",
     "noteTooLong": "Die Notiz darf höchstens 512 Zeichen umfassen.",
     "save": "Bindung speichern",
     "queued": "Lockerung in der Warteschlange — wartet auf einen zweiten Genehmiger.",
@@ -1089,10 +1317,9 @@
       "confined": "{{source}} ist eingeschränkt, weil mindestens eine aktivierte Allow-Bindung vorhanden ist.",
       "globalWithForbids": "{{source}} ist global, mit Ausnahme der unten aufgeführten aktivierten Verbot-Bindungen.",
       "global": "{{source}} ist global, weil es keine aktivierten Allow-Bindungen und keine aktivierten Verbote hat.",
-      "algebra": "Verbot ist absolut. Wenn mindestens eine Allow-Bindung aktiviert ist, erreichen nur passende Subjekte die Quelle. Die Priorität der Scoped-Anmeldedaten ist Sitzung > Agent > Benutzer > Benutzergruppe > Rolle > Agentengruppe > Ordner > Arbeitsbereich.",
+      "algebra": "Verbot ist absolut. Wenn mindestens eine Allow-Bindung aktiviert ist, erreichen nur passende Subjekte die Quelle.",
       "noEnabled": "Keine aktivierten Bindungen nehmen an der Auflösung teil.",
       "openAccessMap": "In Access Map öffnen",
-      "credential": "Anmeldedaten {{name}} {{hint}}",
       "actor": {
         "title": "Urteil pro Akteur",
         "hint": "Fragen Sie die Engine, was sie für einen Akteur gegen diese Quelle entscheiden würde.",
@@ -1104,8 +1331,11 @@
         "bound": "Gebunden",
         "unbound": "Nicht gebunden",
         "baseline": "NUR BASISLINIE — die Engine führt den echten Resolver mit einem Null-Principal aus, dies ist also die deny-closed-Untergrenze. Was die eigenen Grants oder das RBAC dieses Akteurs hinzufügen würden, wird NICHT simuliert.",
-        "cred": "Anmeldeinformation",
-        "empty": "Geben Sie eine Akteursreferenz ein, um die Engine zu fragen."
+        "empty": "Geben Sie eine Akteursreferenz ein, um die Engine zu fragen.",
+        "kinds": {
+          "agent": "Agent",
+          "session": "Sitzung"
+        }
       }
     },
     "posture": {
@@ -1131,6 +1361,7 @@
         "notFound": "keine passende Zuweisung",
         "notApplicable": "kein Zuweisungsziel — dieser Auflöser gilt hier nicht"
       },
+      "targetColumn": "Ziel",
       "reason": "Grund",
       "proposer": "Antragsteller",
       "approve": "Genehmigen",
@@ -1145,7 +1376,10 @@
         "publicOnly": "Nur öffentlich"
       },
       "truncated": "{{n}} Anträge geladen; es gibt mehr",
-      "truncatedHint": "Es gibt mehr Posture-Anträge als angezeigt; diese Seite nimmt Zeilen nach ID, und den Statusfilter wendet die ENGINE an — der Schnitt betrifft die bereits gefilterte Warteschlange, in der es mehr Anträge gibt als diese."
+      "truncatedHint": "Es gibt mehr Posture-Anträge als angezeigt; diese Seite nimmt Zeilen nach ID, und den Statusfilter wendet die ENGINE an — der Schnitt betrifft die bereits gefilterte Warteschlange, in der es mehr Anträge gibt als diese.",
+      "waitingFor": "Es fehlen noch {{missing}} von {{required}} Genehmigungen.",
+      "waitingForBy": "Es fehlen noch {{missing}} von {{required}} Genehmigungen (genehmigt von {{names}}).",
+      "unreachable": "Die Organisation hat nicht mehr genug Administratoren, um sie zu genehmigen: Lehnen Sie sie ab, um sie zurückzuziehen."
     },
     "truncated": "{{n}} Bindungen geladen; es gibt mehr",
     "truncatedHint": "Es gibt mehr Bindungen für diese Quelle als angezeigt; diese Seite nimmt Zeilen nach ID — bei der Erstellung vergeben —, spätere fehlen. Eine hier nicht gelistete Bindung belegt nicht, dass die Quelle diese Bindung nicht hat.",
@@ -1182,7 +1416,7 @@
   "mcpGateway": {
     "title": "MCP-Gateway",
     "caption": "Verwalten Sie MCP-Server und Sitzungstools dieser Organisation. Tests entdecken Werkzeuge; ihre Ausführung benötigt eine explizite Richtlinie.",
-    "add": "Server hinzufügen",
+    "add": "MCP-Server hinzufügen",
     "configure": "Konfigurieren",
     "test": "Verbindung testen",
     "enable": "Aktivieren",
@@ -1219,6 +1453,7 @@
     "jwks": "Öffentliche Schlüssel des Ausstellers (JWKS)",
     "jwksHint": "Geben Sie eine JWKS-URL oder öffentliche asymmetrische Schlüssel an. Private Schlüssel und beliebige Zugangsdatenfelder werden verweigert.",
     "invalidJWKS": "Geben Sie nur öffentliche asymmetrische Schlüssel an.",
+    "invalidJWKSFix": "Entfernen Sie private Felder wie d, p und q aus jedem Schlüssel.",
     "resourceHint": "Die Tokens der Aufrufer müssen für genau diese Adresse ausgestellt sein. Standard ist die Adresse dieser Konsole; ändern Sie sie, wenn Aufrufer Olivares über eine andere öffentliche Adresse erreichen.",
     "resourceAfterCreate": "Wird nach dem Speichern angezeigt: Die Tokens der Aufrufer müssen für die Adresse dieses Servers in Olivares ausgestellt sein.",
     "policy": "Werkzeug-Berechtigungen",
@@ -1305,16 +1540,18 @@
     "command": "Befehl",
     "commandHint": "Das Programm, das den Server auf diesem Rechner startet, zum Beispiel npx. Es läuft mit jeder Sitzung, im Ordner der Sitzung.",
     "args": "Argumente",
-    "argsHint": "Eins pro Zeile, zum Beispiel -y und @modelcontextprotocol/server-everything.",
+    "argsHint": "Eins pro Zeile, zum Beispiel -y und @modelcontextprotocol/server-everything. Nicht für Geheimnisse.",
     "env": "Umgebung",
     "envHint": "Eine pro Zeile: NAME=Wert. Nicht für Geheimnisse.",
     "envSecrets": "Geheime Umgebung",
     "envSecretsHint": "Eine pro Zeile: NAME=mcp/geheimnis-name, ein unter Zugangsdaten verwalten gespeichertes Geheimnis.",
     "pairsInvalid": "Jede Zeile braucht NAME=Wert.",
+    "pairsInvalidFix": "Schreiben Sie ein Paar NAME=Wert pro Zeile, zum Beispiel REGION=eu.",
     "policiesNotKept": "Nicht gespeichert: Die Engine hat die Berechtigung für {{tools}} nicht übernommen. Erneut versuchen; bleibt es so, olivares mcp ls ausführen.",
     "scopeMissing": "Jedes erlaubte Werkzeug braucht einen Scope (Sitzungen nutzen tools:call).",
     "toolCallable": "Läuft ohne Genehmigung",
     "toolAsks": "Fragt vorher nach Genehmigung",
+    "askWho": "Gefragt wird die Person, die die Sitzung gestartet hat. Soll jemand anderes entscheiden, legen Sie unter Richtlinien eine Genehmigungsrichtlinie an.",
     "toolNotCallable": "Nicht erlaubt",
     "callableOff": "Aus: Sitzungen können seine Werkzeuge nicht aufrufen.",
     "trustPartial": "Wer es aufrufen darf, braucht Ressource, Aussteller und Schlüssel – oder nichts davon.",
@@ -1344,6 +1581,9 @@
     "egressHosts": "Erlaubte Hosts",
     "egressHostsHint": "Der Befehl erreicht nur diese HTTPS-Hosts, einer pro Zeile: host oder host:port. Leer lassen, um das Netzwerk der Sitzung beizubehalten.",
     "egressHostsInvalid": "Schreiben Sie jeden Host als host oder host:port, kleingeschrieben und ohne https://, höchstens 16.",
+    "egressHostsInvalidFix": "Zum Beispiel: api.example.com:443.",
+    "inSessionFolder": "Im Ordner der Sitzung",
+    "reachesOnly": "Erreicht nur {{hosts}}",
     "starters": {
       "filesystem": {
         "summary": "Liest und schreibt Dateien im Ordner der Sitzung.",
@@ -1370,6 +1610,93 @@
         "profile": "Läuft auf diesem Server mit npx, in einem frischen Browserprofil. Schreibt nur im Ordner der Sitzung und erreicht nur registry.npmjs.org.",
         "setup": "Benötigt Node.js und Google Chrome auf diesem Server. Surfen hinter diesem Netzwerkprofil ist noch nicht geprüft: Der Browser vertraut dem HTTPS-Proxy des Profils womöglich nicht."
       }
+    },
+    "reach": {
+      "none": "Erreicht keine Sitzung, bis Sie auswählen, wer ihn verwendet",
+      "everyoneLine": "Erreicht jede Sitzung.",
+      "namedLine": "Erreicht: {{names}}",
+      "upgrade": "Er erreichte vor dem Upgrade jede Sitzung. Wählen Sie aus, wer ihn verwenden soll.",
+      "choose": "Auswählen, wer ihn verwendet",
+      "title": "Wer verwendet {{name}}",
+      "hint": "Wählen Sie jede Sitzung oder bestimmte Ziele.",
+      "everyone": "Jede Sitzung",
+      "named": "Bestimmte Ziele",
+      "confirm": "Dieser Server wird jeder Sitzung jeder Person angeboten.",
+      "edition": "{{kind}} sind Teil von {{edition}}.",
+      "unknown": "Zielname nicht verfügbar",
+      "unavailable": "Die Namen konnten nicht geladen werden. Versuchen Sie es erneut.",
+      "more": "Nur ein Teil der Liste wird angezeigt.",
+      "kinds": {
+        "user": "Personen",
+        "group": "Gruppen",
+        "workspace": "Arbeitsbereiche",
+        "folder": "Ordner",
+        "template": "Vorlagen",
+        "session": "Sitzungen",
+        "agent": "Agenten",
+        "agent_group": "Agentengruppen"
+      }
     }
+  },
+  "reach": {
+    "title": "Was {{name}} erreicht",
+    "dialogTitle": "Was erreicht wird",
+    "openFor": "Was {{name}} erreicht",
+    "lists": {
+      "departments": "Abteilungen",
+      "folders": "Ordner",
+      "providers": "Anbieter",
+      "connections": "Verbindungen",
+      "secrets": "Secrets",
+      "mcp_servers": "MCP-Server",
+      "vaults": "Tresore, die gelesen werden können"
+    },
+    "none": "Keine",
+    "nothingYet": "{{name}} erreicht noch nichts.",
+    "removed": "{{name}} wurde entfernt. Die Sitzungen wurden beendet, und nichts ist mehr erreichbar.",
+    "suspended": "{{name}} ist gesperrt und erreicht nichts.",
+    "noPeople": "In {{name}} ist noch niemand.",
+    "notInEffect": "Gespeichert; in dieser Edition nicht wirksam.",
+    "agentsUse": "Agenten verwenden es; niemand liest es",
+    "access": {
+      "read": "Lesen",
+      "work": "Arbeiten",
+      "edit": "Bearbeiten"
+    },
+    "kinds": {
+      "database": "Datenbank",
+      "ssh": "Rechner (SSH)",
+      "http": "Dienst (HTTP)",
+      "tcp": "Port (TCP)"
+    },
+    "through": {
+      "group": "Über {{name}}",
+      "departmentSessions": "Sitzungen, die in {{name}} gestartet wurden",
+      "role": "Über die Rolle {{name}}",
+      "everyone": "Alle",
+      "everySession": "Jede Sitzung",
+      "direct": {
+        "departments": "Arbeitet darin",
+        "folders": "Erteilt an {{name}}",
+        "providers": "Zugewiesen an {{name}}",
+        "connections": "Erteilt an {{name}}",
+        "secrets": "Erteilt an {{name}}",
+        "mcp_servers": "Gerichtet an {{name}}",
+        "vaults": "Geteilt mit {{name}}"
+      }
+    },
+    "otherOrganization": "Dies wurde in einer anderen Organisation geöffnet. Öffnen Sie es in dieser erneut."
+  },
+  "toReplace": {
+    "title": "Was zu ersetzen ist, nachdem {{who}} gegangen ist",
+    "body": "Der Zugriff ist beendet, aber wer ein Passwort gelesen hat, kennt es noch. Ersetzen Sie jetzt jeden dieser Einträge.",
+    "vaultItems": "Tresoreinträge, die die Person lesen konnte",
+    "sessionSecrets": "Secrets, die ihre Sitzungen erhalten haben",
+    "none": "Keine",
+    "unread": "Was diese Person lesen konnte, wurde vor ihrem Weggang nicht gelesen: Prüfen Sie die geteilten Tresore von Hand.",
+    "nothingKept": "Für diese Person wurde nichts festgehalten: In dieser Organisation ist keine Entfernung oder Sperrung von ihr verzeichnet.",
+    "keptAt": "Festgehalten",
+    "open": "Was zu ersetzen ist",
+    "openFor": "Was für {{email}} zu ersetzen ist"
   }
 }

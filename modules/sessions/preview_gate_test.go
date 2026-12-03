@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,6 +73,10 @@ func newPreviewFixture(t *testing.T, cfg store.Config) *previewFixture {
 		t.Fatal(err)
 	}
 	editor := f.member(t, admin, tenant, "preview-gate-editor@test.io", ws)
+	launcher, err := f.authr.Authenticate(context.Background(), editor)
+	if err != nil {
+		t.Fatal(err)
+	}
 	runRef := model.NewID().String()
 	if err := f.st.Mutate(context.Background(), tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(runKind)
@@ -83,6 +87,9 @@ func newPreviewFixture(t *testing.T, cfg store.Config) *previewFixture {
 			colRunRef: runRef, colRunName: "preview", colTransport: string(TransportStreamJSON),
 			colPermissionMode: "default", colIsolation: string(IsolationNative),
 			colState: stateRunning, colLastEventSeq: int64(0), colRunAuthzWorkspaceID: ws.String(),
+			// The workspace editor launched it: a session no person launched is an
+			// administrator's only.
+			colRunLauncherUserID: launcher.UserID.String(),
 		})
 		return err
 	}); err != nil {

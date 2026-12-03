@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -55,13 +55,14 @@ func newProviderAccountCmd() *cobra.Command {
 
 func newProviderAccountAddCmd() *cobra.Command {
 	var (
-		cfg                    agentClientConfig
-		driver, name, retryKey string
+		cfg                                     agentClientConfig
+		driver, name, retryKey, owner, provider string
+		shared, mine                            bool
 	)
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "add",
-		Short: "Create a provider account and the home it launches under — exit 5 when the name is taken, " +
+		Short: "Create a provider account and the home it launches under: exit 5 when the name is taken, " +
 			"6 when this node builds no homes",
 		Long: "add is the one command that makes a provider home. The engine creates it on the node\n" +
 			"that serves this execution environment, under a directory it owns, and registers the\n" +
@@ -73,13 +74,16 @@ func newProviderAccountAddCmd() *cobra.Command {
 			"first (claude), then claude-b, claude-c and so on. A name is lowercase ASCII, starts\n" +
 			"with a letter, uses letters, digits and '-', and is at most 32 characters; the server\n" +
 			"refuses any other shape (exit 1).\n\n" +
-			"The home is the engine's own, so the account is recorded as shared isolation: the\n" +
-			"child runs as the engine's service user and the home is private by file mode. The\n" +
-			"path is never printed in full — the account shows it relative to the accounts root,\n" +
-			"and the audit ledger is the one reader given the absolute path.",
+			"With --mine the account is another profile of your own of that tool, with a home of\n" +
+			"its own, which only you use and read (every edition). With --provider, the account\n" +
+			"runs on an organization key, cloud route or local model from Providers\n" +
+			"(Olivares AI Engineer). With --owner, an administrator or helpdesk prepares a person's\n" +
+			"own account in their private home for its owner to confirm once (Olivares AI Business).\n" +
+			"A vendor's own sign-in is never shared.",
 		Example: "  olivares provider account add --driver claude\n" +
-			"  olivares provider account add --driver claude --name work\n" +
-			"  olivares provider account add --driver codex -o json",
+			"  olivares provider account add --driver claude --name work --provider prv_01J8... --shared\n" +
+			"  olivares provider account add --driver codex --owner usr_01J8... -o json\n" +
+			"  olivares provider account add --mine --driver claude --name claude-work",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := cfg.resolve(); err != nil {
@@ -95,13 +99,35 @@ func newProviderAccountAddCmd() *cobra.Command {
 			if name != "" {
 				body["name"] = name
 			}
-			return providerAccountCreateCall(cmd, &cfg, body)
+			if strings.TrimSpace(owner) != "" {
+				body["owner_id"] = strings.TrimSpace(owner)
+			}
+			if strings.TrimSpace(provider) != "" {
+				body["provider_record_ref"] = strings.TrimSpace(provider)
+			}
+			if cmd.Flags().Changed("shared") {
+				body["shared"] = shared
+			}
+			path := providerAccountsPath
+			if mine {
+				body["new_profile"] = true
+				path += "/mine"
+			}
+			return providerAccountCreateCall(cmd, &cfg, path, body)
 		},
 	}
 	cfg.addFlags(cmd)
 	cmd.Flags().StringVar(&driver, "driver", "", "the provider driver this account's sessions launch")
 	cmd.Flags().StringVar(&name, "name", "", "the account's name; omit it and the server generates one")
+	cmd.Flags().StringVar(&owner, "owner", "", "prepare a person's own account for this user id (Olivares AI Business)")
+	cmd.Flags().StringVar(&provider, "provider", "", "bind an organization key, cloud route or local model (prv_...)")
+	cmd.Flags().BoolVar(&shared, "shared", false, "share a provider-backed account with everyone on the server")
 	cmd.Flags().StringVar(&retryKey, "idempotency-key", "", "stable create intention; reuse this key after an uncertain result")
+	cmd.Flags().BoolVar(&mine, "mine", false, "add another profile of your own of this tool, instead of a shared provider")
+	// Another profile of one's own is the caller's alone: it names no owner, key or sharing.
+	cmd.MarkFlagsMutuallyExclusive("mine", "owner")
+	cmd.MarkFlagsMutuallyExclusive("mine", "provider")
+	cmd.MarkFlagsMutuallyExclusive("mine", "shared")
 	_ = cmd.MarkFlagRequired("driver")
 	addDeprecatedJSONFlag(cmd)
 	return cmd
@@ -118,7 +144,7 @@ func newProviderAccountListCmd() *cobra.Command {
 		Aliases:     []string{"list"},
 		// The exit contract is in the summary because the published reference renders
 		// a command's summary and never its long help.
-		Short: "List the named provider accounts — exit 3 when the caller may not read them",
+		Short: "List the named provider accounts: exit 3 when the caller may not read them",
 		Long: "ls shows each account's name, driver, environment, isolation level and state. Only\n" +
 			"named rows are accounts, so a provider profile nobody has adopted is not listed here;\n" +
 			"`olivares agent profile ls` lists every profile.",
@@ -164,7 +190,7 @@ func newProviderAccountGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "get <account-ref>",
-		Short:       "Show one provider account — exit 4 when no account has that reference",
+		Short:       "Show one provider account: exit 4 when no account has that reference",
 		Long: "get prints one account's name, driver, environment, home mode and isolation level.\n" +
 			"It never prints a home path. A provider profile nobody has named answers as not\n" +
 			"found, exactly like an unknown reference.",
@@ -243,7 +269,7 @@ func newProviderAccountAdoptCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "adopt <profile-ref>",
-		Short: "Make an existing provider profile a named account — exit 4 for an unknown profile, " +
+		Short: "Make an existing provider profile a named account: exit 4 for an unknown profile, " +
 			"5 when it is already an account or the name is taken",
 		Long: "adopt names an existing provider profile, which is the only way a profile becomes an\n" +
 			"account. With --name the account gets exactly that name or the command fails: a name\n" +
@@ -277,8 +303,8 @@ func newProviderAccountAdoptCmd() *cobra.Command {
 // providerAccountCreateCall creates an account and renders the one the server
 // built. It accepts 201 and nothing else: this verb makes a directory and a row,
 // and a plain 200 would mean the engine did something other than create.
-func providerAccountCreateCall(cmd *cobra.Command, cfg *agentClientConfig, body any) error {
-	status, b, err := cfg.do(cmd.Context(), "POST", providerAccountsPath, body, 201)
+func providerAccountCreateCall(cmd *cobra.Command, cfg *agentClientConfig, path string, body any) error {
+	status, b, err := cfg.do(cmd.Context(), "POST", path, body, 201)
 	if err != nil {
 		return err
 	}

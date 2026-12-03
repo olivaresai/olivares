@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -126,9 +126,10 @@ func TestName_ShapeIsValidatedForOperatorGivenNames(t *testing.T) {
 		}
 	}
 
+	// "claud\u00e9" is a deliberate non-ASCII sample (written as an escape).
 	invalid := []string{
 		"", "Claude", "1claude", "-claude", "claude_b", "claude.b", "claude b",
-		" claude", "claude ", "clau\tde", "claudé", strings.Repeat("a", MaxLen+1),
+		" claude", "claude ", "clau\tde", "claud\u00e9", strings.Repeat("a", MaxLen+1),
 	}
 	for _, name := range invalid {
 		err := Validate(name)

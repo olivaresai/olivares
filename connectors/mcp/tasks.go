@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -34,7 +34,7 @@ const (
 	taskStatusInputRequired = "input_required"
 	taskStatusCompleted     = "completed"
 	taskStatusFailed        = "failed"
-	taskStatusCanceled      = "cancelled"
+	taskStatusCanceled      = "cancelled" //nolint:misspell // external protocol value
 )
 
 const (
@@ -533,8 +533,8 @@ func jsonNumberNonNegativeInteger(lexeme string) (digits string, shift int, ok b
 		// of the integer 1) was read as `1e-1073741824` and refused as non-integral,
 		// inside the one body the deletion rule calls proof. `1e0` and `1e+0` took the
 		// same path with the harmless positive saturation.
-		switch trimmed := strings.TrimLeft(expPart, "0"); {
-		case trimmed == "":
+		switch trimmed := strings.TrimLeft(expPart, "0"); trimmed {
+		case "":
 			exp = 0
 		default:
 			if n, perr := strconv.Atoi(trimmed); perr != nil || n > expSaturation {

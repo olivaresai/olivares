@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,8 +15,8 @@ import {
   type RefObject,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import type { RunMessageDTO } from '@/features/agentops/types'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunMessageDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatInt } from '@/lib/format'
@@ -33,9 +33,9 @@ const FLASH_MS = 1600
 const FLASH_CLASSES = ['ring-2', 'ring-focus', 'rounded-ctl']
 
 /** Why the navigator has nothing to offer when it should: said, not hidden. A tool the
- * engine reads no transcript of, and a transcript the tool has not written yet, are
- * ordinary and say nothing. */
-export type MessageProblem = 'missing' | 'refused' | 'error'
+ * engine reads no transcript of, a transcript the tool has not written yet and one that is
+ * not in its account home are ordinary and say nothing. */
+export type MessageProblem = 'refused' | 'error'
 
 export interface MessageNavigator {
   runRef: string
@@ -136,10 +136,11 @@ export function useMessageNavigator({
 
   const status = index.error instanceof ApiError ? index.error.status : 0
   let problem: MessageProblem | null = null
-  // A missing transcript matters only under messages the conversation shows: a session
-  // stopped before its first turn has none yet, and its empty state says so.
-  if (index.data?.transcript === 'missing')
-    problem = items.length > 0 ? 'missing' : null
+  // A missing transcript is no problem to tell: the conversation shows what the session's
+  // stream holds, so a line saying its messages «cannot be shown» over them contradicted the
+  // screen, and a session stopped before its first turn has none yet, which its empty state
+  // says. Without a transcript the navigator is simply not offered (`available`).
+  if (index.data?.transcript === 'missing') problem = null
   else if (index.isError && status === 409) problem = 'refused'
   // 422: the engine does not read this transcript (too large to read, or a tool the
   // caller's `enabled` did not know). Nothing to say.

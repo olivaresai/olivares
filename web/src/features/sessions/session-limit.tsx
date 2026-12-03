@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,22 +6,27 @@
 // the Move to action where the person can use it. The fact is the run's `limit`, taken from
 // the tool's own result by the engine; this only says it.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useHeldEdition } from '@/features/console/commercial-edition'
 import { isWorkBound } from '@/features/agentops/work-fence'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
 import { toast } from '@/components/ui/toaster'
 import { sessionsKeys } from './api'
-import { LimitResumePreference } from './limit-resume-preference'
+import {
+  LimitResumePreference,
+  useResumeAtResetHeld,
+} from './limit-resume-preference'
 import { ArrowRightLeft } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { Capability } from './provenance'
 import { canMoveSession } from './provenance'
 import { limitLifted, limitSentence } from './session-limit-text'
 import { MoveSessionDialog } from './session-move'
+import { formatDateTime } from '@/lib/format'
 import './i18n'
 
 export function LimitNotice({
@@ -35,7 +40,11 @@ export function LimitNotice({
   const [moveOpen, setMoveOpen] = useState(false)
   const { activeTenant, can } = useAuth()
   const qc = useQueryClient()
+  // Below Engineer a resume is not scheduled for the reset; one stored stays cancellable.
+  const resetHeld = useResumeAtResetHeld()
+  const { answered } = useHeldEdition()
   const eligible =
+    answered &&
     run.limit?.kind === 'usage' &&
     !!run.limit.resets_at &&
     can('sessions:run:write') &&
@@ -50,14 +59,22 @@ export function LimitNotice({
     !run.archived_at &&
     run.state !== 'cleaned'
   const action = useMutation({
-    mutationFn: async (choice: 'schedule' | 'cancel' | 'snooze') => {
+    // `tenant` is the one the choice was made in, carried with it.
+    mutationFn: async ({
+      choice,
+      tenant,
+    }: {
+      choice: 'schedule' | 'cancel' | 'snooze'
+      tenant: string | null
+    }) => {
+      const request = { tenant }
       if (choice === 'snooze')
-        return agentOpsApi.snooze(run.run_ref, run.limit!.resets_at!)
+        return agentOpsApi.snooze(run.run_ref, run.limit!.resets_at!, request)
       return choice === 'cancel'
-        ? agentOpsApi.cancelResumeAtReset(run.run_ref)
-        : agentOpsApi.resumeAtReset(run.run_ref)
+        ? agentOpsApi.cancelResumeAtReset(run.run_ref, request)
+        : agentOpsApi.resumeAtReset(run.run_ref, request)
     },
-    onSuccess: (_result, choice) => {
+    onSuccess: (_result, { choice }) => {
       void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
       void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
       if (choice === 'cancel') toast.success(t('limit.cancelled'))
@@ -92,28 +109,32 @@ export function LimitNotice({
             <>
               <span role="status">
                 {t('limit.resumes', {
-                  time: new Date(run.resume_at).toLocaleString(),
+                  time: formatDateTime(run.resume_at),
                 })}
               </span>
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={action.isPending}
-                onClick={() => action.mutate('cancel')}
+                onClick={() =>
+                  action.mutate({ choice: 'cancel', tenant: activeTenant })
+                }
               >
                 {t('limit.cancel')}
               </Button>
             </>
-          ) : (
+          ) : resetHeld ? (
             <Button
               variant="ghost"
               size="sm"
               disabled={action.isPending || limitLifted(run.limit)}
-              onClick={() => action.mutate('schedule')}
+              onClick={() =>
+                action.mutate({ choice: 'schedule', tenant: activeTenant })
+              }
             >
               {t('limit.resumeAtReset')}
             </Button>
-          )}
+          ) : null}
           <LimitResumePreference compact />
         </>
       )}
@@ -122,7 +143,9 @@ export function LimitNotice({
           variant="ghost"
           size="sm"
           disabled={action.isPending || limitLifted(run.limit)}
-          onClick={() => action.mutate('snooze')}
+          onClick={() =>
+            action.mutate({ choice: 'snooze', tenant: activeTenant })
+          }
         >
           {t('limit.snoozeUntilReset')}
         </Button>

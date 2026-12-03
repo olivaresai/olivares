@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# Restore an Olivares control-plane DR bundle into a Postgres target and PROVE
+# Restore an Olivares AI server DR bundle into a Postgres target and PROVE
 # ledger continuity (docs/DR-RUNBOOK.md). `olivares dr restore`:
 #   1. decrypts the signing keys from the bundle into the data dir (under your KEK),
 #   2. runs pg_restore of the bundled dump into the target database,

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -240,6 +241,12 @@ func (x *Executor) exec(ctx context.Context, dir, repo string, header, key Secre
 // discarded: a pipe would make Wait outlast a killed git while a hook it started still
 // holds stderr, and a dispatch must end at its deadline.
 func (x *Executor) execTail(ctx context.Context, cause bool, dir, repo string, header, key Secret, scheme string, args ...string) (string, int, string, error) {
+	return x.execWith(ctx, cause, nil, dir, repo, header, key, scheme, args...)
+}
+
+// execWith is execTail for a git that inherits files: each is the descriptor 3, 4, ... of
+// git and of the commands git starts.
+func (x *Executor) execWith(ctx context.Context, cause bool, files []*os.File, dir, repo string, header, key Secret, scheme string, args ...string) (string, int, string, error) {
 	// Private callers supply literal verbs/flags and validated operands: absolute
 	// paths, SHA-prefixed revisions, branch refs and SSH/HTTPS/file URLs. guard keeps
 	// all other transports disabled; in particular, ext cannot run commands.
@@ -247,6 +254,7 @@ func (x *Executor) execTail(ctx context.Context, cause bool, dir, repo string, h
 	cmd := exec.CommandContext(ctx, x.git, append(guard(scheme), args...)...)
 	cmd.Dir = dir
 	cmd.Env = x.closedEnv(header, repo)
+	cmd.ExtraFiles = files
 	if !key.IsZero() {
 		if scheme != "ssh" {
 			return "", 0, "", ErrDestination
@@ -388,33 +396,102 @@ func (x *Executor) LsRemote(ctx context.Context, r RemoteRef, symref bool, patte
 // "does not appear to be a git repository"); the lines after it are git's boilerplate.
 type stderrHead struct{ b []byte }
 
+// stderrHeadMax is how much of git's stderr the head keeps.
+const stderrHeadMax = 4096
+
 func (t *stderrHead) Write(p []byte) (int, error) {
-	if room := 4096 - len(t.b); room > 0 {
+	if room := stderrHeadMax - len(t.b); room > 0 {
 		t.b = append(t.b, p[:min(room, len(p))]...)
 	}
 	return len(p), nil
 }
 
+// causeMax bounds a cause; a longer one keeps its first causeFront bytes and its end.
+const causeMax, causeFront = 200, 64
+
+// gitMessageMax is the longest line git prints for one message (vreportf's buffer less
+// its NUL). A line that long may be cut by git, or by the 4 KiB head, mid-word.
+const gitMessageMax = 4095
+
 // line is the first non-empty line, printable ASCII only, at most 200 bytes, never a dump.
+// A remote can echo a credential, so its fields are redacted first, before anything
+// shortens the line: in the printable text, so a byte the filter drops cannot join a
+// credential back together, and at the end of a line cut mid-word, where a credential
+// may stand half written. Every field's occurrences and, at a cut end, the longest field
+// prefix that ends it (over all fields) are found on the same text and redacted together,
+// so a field inside another cannot break the other's match, whole or cut. Git puts the path before the reason ("fatal: '<path>' does
+// not appear to be a git repository"), so a longer line keeps its start and its end and
+// elides the middle: the path is shortened, never the reason.
 func (t *stderrHead) line(secrets ...Secret) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(string(t.b)), "\n")
-	// A remote can echo a credential. Remove its fields before filtering or
-	// truncating, including the token in an Authorization header and key lines.
+	// The line is cut when git cut it, or when it runs to the end of a full head.
+	first, _, ended := strings.Cut(strings.TrimLeft(string(t.b), " \t\r\n"), "\n")
+	cut := len(first) >= gitMessageMax || (!ended && len(t.b) >= stderrHeadMax)
+	first = printable(first)
+	var fields []string
 	for _, secret := range secrets {
 		for _, field := range strings.Fields(secret.Reveal()) {
-			first = strings.ReplaceAll(first, field, redacted)
+			if field = printable(field); field != "" {
+				fields = append(fields, field)
+			}
 		}
 	}
-	first = strings.Map(func(r rune) rune {
+	// Every range is found on the line as git wrote it, then the ranges are redacted
+	// together: replacing one field first could rewrite a piece of another (Bearer
+	// inside a cut token) so that it no longer matches.
+	mask := make([]bool, len(first))
+	for _, field := range fields {
+		for at := 0; at <= len(first)-len(field); {
+			i := strings.Index(first[at:], field)
+			if i < 0 {
+				break
+			}
+			for k := at + i; k < at+i+len(field); k++ {
+				mask[k] = true
+			}
+			at += i + 1
+		}
+	}
+	if cut {
+		longest := 0
+		for _, field := range fields {
+			for k := len(field) - 1; k > longest; k-- {
+				if strings.HasSuffix(first, field[:k]) {
+					longest = k
+					break
+				}
+			}
+		}
+		for k := len(first) - longest; k < len(first); k++ {
+			mask[k] = true
+		}
+	}
+	var out strings.Builder
+	for i := 0; i < len(first); i++ {
+		if !mask[i] {
+			out.WriteByte(first[i])
+			continue
+		}
+		out.WriteString(redacted)
+		for i+1 < len(first) && mask[i+1] {
+			i++
+		}
+	}
+	first = out.String()
+	first = strings.TrimSpace(first)
+	if len(first) > causeMax {
+		first = first[:causeFront] + "..." + first[len(first)-(causeMax-causeFront-3):]
+	}
+	return first
+}
+
+// printable keeps the printable ASCII of s.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
 		if r < 0x20 || r > 0x7e {
 			return -1
 		}
 		return r
-	}, strings.TrimSpace(first))
-	if len(first) > 200 {
-		first = first[:200]
-	}
-	return first
+	}, s)
 }
 
 // InitManaged creates a bare server repository with only the managed config.
@@ -643,12 +720,12 @@ func (x *Executor) object(ctx context.Context, repo, commit, path string) (strin
 // No git reads the session's config to serve the fetch: the session writes
 // that config, and on a git that serves a repository's own settings (lazy
 // fetch from a promisor remote, for one) it would run commands as the engine.
-// Instead an engine-made bare repository with the managed config borrows the
-// session's object directory as its only alternate, and the server repository
-// fetches from it over the file protocol, writing objects and no ref or
-// FETCH_HEAD. What the fetch takes from the session is objects, and object
+// Instead an engine-made bare repository with the managed config has the
+// session's object directory, held open, as its own object directory, and the
+// server repository fetches from it over the file protocol, writing objects
+// and no ref or FETCH_HEAD. What the fetch takes from the session is objects, and object
 // ids are content hashes: a session that redirects its object directory after
-// the checks (see sessionObjects) reaches only objects whose ids it knows.
+// the checks (see heldObjects) reaches only objects whose ids it knows.
 func (x *Executor) Fetch(ctx context.Context, repo, source, commit string) error {
 	if !shaRe.MatchString(commit) {
 		return ErrContent
@@ -662,10 +739,62 @@ func (x *Executor) Fetch(ctx context.Context, repo, source, commit string) error
 	if _, err := x.CommitTree(ctx, repo, commit); err == nil {
 		return nil
 	}
-	objects, err := sessionObjects(ctx, source)
+	// The layout is git's own (gitlayout.Read: the repository itself, or a linked worktree
+	// whose entry sits in its common directory's worktrees/ and links back), so neither a
+	// rewritten .git file nor an entry forged inside the session folder can point the engine
+	// at another repository it can read. The common directory is held from here: what is
+	// checked below is what the fetch reads.
+	layout, ok := gitlayout.Read(source)
+	if !ok || strings.ContainsAny(layout.CommonDir, "\r\n") {
+		return ErrSource
+	}
+	common, err := os.OpenRoot(layout.CommonDir)
+	if err != nil {
+		return ErrSource
+	}
+	defer common.Close()
+	return x.fetchHeld(ctx, repo, common, commit)
+}
+
+// FetchHeld is Fetch for a session repository the caller holds: common is the repository's
+// Git directory (its common directory), held since the session's folder was judged. No
+// name of the session's folder is resolved: the object store is checked and read through
+// that handle, so a folder whose name leads to another repository by now feeds nothing of
+// that repository.
+func (x *Executor) FetchHeld(ctx context.Context, repo string, common *os.Root, commit string) error {
+	if !shaRe.MatchString(commit) {
+		return ErrContent
+	}
+	if common == nil {
+		return ErrSource
+	}
+	if err := x.CheckManagedConfig(ctx, repo); err != nil {
+		return err
+	}
+	if _, err := x.CommitTree(ctx, repo, commit); err == nil {
+		return nil
+	}
+	return x.fetchHeld(ctx, repo, common, commit)
+}
+
+// heldObjectsName is how git names a directory it inherited as descriptor 3.
+func heldObjectsName() string {
+	if runtime.GOOS == "linux" {
+		return "/proc/self/fd/3"
+	}
+	return "/dev/fd/3"
+}
+
+// fetchHeld feeds commit from the held session repository into repo. The engine-made
+// repository the server repository fetches from has, as its object directory, the held
+// object directory itself: a descriptor git and the commands it starts inherit, named
+// through their own descriptor table, never a path of the session's.
+func (x *Executor) fetchHeld(ctx context.Context, repo string, common *os.Root, commit string) error {
+	objects, err := heldObjects(ctx, common)
 	if err != nil {
 		return err
 	}
+	defer objects.Close()
 	stage, err := os.MkdirTemp(filepath.Dir(repo), ".fetch-")
 	if err != nil {
 		return fmt.Errorf("gitpublish: stage the session objects: %w", err)
@@ -674,14 +803,14 @@ func (x *Executor) Fetch(ctx context.Context, repo, source, commit string) error
 	if err := x.InitManaged(ctx, stage); err != nil {
 		return err
 	}
-	info := filepath.Join(stage, "objects", "info")
-	if err := os.MkdirAll(info, 0o700); err != nil {
+	staged := filepath.Join(stage, "objects")
+	if err := os.RemoveAll(staged); err != nil {
 		return fmt.Errorf("gitpublish: stage the session objects: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(info, "alternates"), []byte(objects+"\n"), 0o600); err != nil {
+	if err := os.Symlink(heldObjectsName(), staged); err != nil {
 		return fmt.Errorf("gitpublish: stage the session objects: %w", err)
 	}
-	_, code, err := x.run(ctx, repo, Secret{}, "file",
+	_, code, _, err := x.execWith(ctx, false, []*os.File{objects}, repo, repo, Secret{}, Secret{}, "file",
 		"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-gc",
 		stage, commit)
 	if err != nil {
@@ -693,23 +822,24 @@ func (x *Executor) Fetch(ctx context.Context, repo, source, commit string) error
 	return x.CheckManagedConfig(ctx, repo)
 }
 
-// sessionObjects returns the object directory of the session repository at
-// source. The layout is git's own (gitlayout.Read: the repository itself, or a
-// linked worktree whose entry sits in its common directory's worktrees/ and
-// links back), so neither a rewritten .git file nor an entry forged inside the
-// session folder can point the engine at another repository it can read. The
-// object store must not redirect reads (checkObjectState) and holds no link at
-// any depth.
-func sessionObjects(ctx context.Context, source string) (string, error) {
-	layout, ok := gitlayout.Read(source)
-	if !ok || strings.ContainsAny(layout.CommonDir, "\r\n") || checkObjectState(layout.CommonDir) != nil {
-		return "", ErrSource
+// heldObjects returns the object directory of the held session repository common, open.
+// The object store must not redirect reads (the checks of checkObjectState, made through
+// the handle) and holds no link at any depth.
+func heldObjects(ctx context.Context, common *os.Root) (*os.File, error) {
+	for _, p := range []string{".", "config", "objects", "refs", "HEAD"} {
+		if st, err := common.Lstat(p); err != nil || st.Mode()&os.ModeSymlink != 0 {
+			return nil, ErrSource
+		}
 	}
-	objects := filepath.Join(layout.CommonDir, "objects")
+	for _, r := range redirections {
+		if _, err := common.Lstat(filepath.FromSlash(r)); err == nil {
+			return nil, ErrSource
+		}
+	}
 	// git follows links below objects/ with the engine's rights, and a
 	// confined session can link to files it cannot read itself: only plain
 	// directories and regular files are admitted.
-	err := filepath.WalkDir(objects, func(_ string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(common.FS(), "objects", func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -722,10 +852,14 @@ func sessionObjects(ctx context.Context, source string) (string, error) {
 		return nil
 	})
 	if errors.Is(err, ErrSource) {
-		return "", ErrSource
+		return nil, ErrSource
 	}
 	if err != nil {
-		return "", fmt.Errorf("gitpublish: read the session objects: %w", err)
+		return nil, fmt.Errorf("gitpublish: read the session objects: %w", err)
+	}
+	objects, err := common.Open("objects")
+	if err != nil {
+		return nil, fmt.Errorf("gitpublish: read the session objects: %w", err)
 	}
 	return objects, nil
 }

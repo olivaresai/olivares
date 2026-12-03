@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,8 +7,7 @@
 // clientWidth / getBoundingClientRect on the elements and dispatching the events a
 // browser would; what is asserted is the component's REACTION — the affordance it
 // shows, the scrollLeft it writes, the focus/selection every tab receives. The pixel
-// truth of the same strip is measured in the browser evidence
-// (an internal design note (not shipped)).
+// truth of the same strip is measured in the browser evidence.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, type Mock } from 'vitest'
@@ -628,5 +627,23 @@ describe('Tabs — the current tab is revealed again after geometry changes', ()
     list.scrollLeft = 0
     fireResize()
     expect(list.scrollLeft).toBe(0)
+  })
+})
+
+// V17 (CONCEPT §3.2): a tab is a tonal pill 30 px high.
+describe('Tabs — the pill is 30 px', () => {
+  it('draws each horizontal tab 30 px high', () => {
+    render(
+      <Tabs defaultValue="a">
+        <TabsList>
+          <TabsTrigger value="a">A</TabsTrigger>
+          <TabsTrigger value="b">B</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    )
+    for (const tab of screen.getAllByRole('tab')) {
+      expect(tab.className.split(/\s+/)).toContain('h-[30px]')
+      expect(tab.className.split(/\s+/)).not.toContain('h-7')
+    }
   })
 })

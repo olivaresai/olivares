@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,20 +11,23 @@
 // Details.
 import { useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
-import { CircleCheck, Waypoints } from 'lucide-react'
+import { CircleAlert, CircleCheck, Waypoints } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { KvList, KvRow } from '@/components/ui/kv'
+import { Notice } from '@/components/ui/notice'
 import { PathText } from '@/components/ui/path-text'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import type { RunDTO } from '@/features/agentops/types'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { sessionNameLadder } from '@/features/home/work-line'
 import { sessionsApi, sessionsKeys } from '@/features/sessions/api'
-import { runAwaitedApproval } from '@/features/sessions/provenance'
+import { runAwaitedApproval, runName } from '@/features/sessions/provenance'
 import { useMemberNames } from '@/features/shared'
 import { readableAction } from '@/components/layout/bell-events'
 import { useAuth } from '@/lib/auth/context'
 import { cn } from '@/lib/utils'
+import { RelTime } from '@/features/shared/rel-time'
+import { useClock } from '@/features/shared/clock'
 import './i18n'
 import { governanceApi, governanceKeys } from './api'
 import type { ApprovalDTO } from './types'
@@ -85,14 +88,10 @@ export function useApprovalSession(approval: ApprovalDTO) {
   })
   return {
     name:
-      owner || row
-        ? sessionNameLadder(
-            owner?.name,
-            row,
-            t('preview.untitled'),
-            owner?.title,
-          ).text
-        : undefined,
+      (owner && runName(owner)) ||
+      (owner || row
+        ? sessionNameLadder(null, row, t('preview.untitled')).text
+        : undefined),
     folder: workspace.data?.root_path,
     /** What the session reaches, as the run read reports it. */
     reaches: owner?.reaches,
@@ -191,6 +190,10 @@ export function approvalReaches(
       access: folder.access,
     })),
     ...reaches.hosts.map((text) => ({ text })),
+    // A session nothing holds to a list of hosts reaches what this server reaches.
+    ...(reaches.network === 'server'
+      ? [{ text: t('preview.reachServerNetwork') }]
+      : []),
   ]
   // A part the engine could not read is said, never left out as if the list were whole.
   return reaches.reason
@@ -292,19 +295,21 @@ const PROVIDER_APPROVAL = 'sessions.provider.approval'
  * run=… turn=… permissions=<JSON scope>". The fields before the scope are identifiers,
  * so the scope is what follows the first "permissions=". */
 const PROVIDER_REASON =
-  /^Provider permission: driver=\S+\s+method=\S+\s+kind=\S+\s+run=\S*\s+turn=\S*\s+permissions=/
+  /^Provider permission: driver=\S+\s+method=\S+\s+kind=(\S+)\s+run=\S*\s+turn=\S*\s+permissions=/
 
 /** The permission scope of a provider permission request, read from its structured reason;
  * null for any other request, or when the scope does not parse (a masked reason). */
 function providerScope(
   approval: ApprovalDTO,
-): { CommandLine?: unknown; FilePaths?: unknown } | null {
+): { kind: string; CommandLine?: unknown; FilePaths?: unknown } | null {
   if (approval.action !== PROVIDER_APPROVAL) return null
   const head = PROVIDER_REASON.exec(approval.reason ?? '')
   if (!head) return null
   try {
     const scope: unknown = JSON.parse(approval.reason!.slice(head[0].length))
-    return scope && typeof scope === 'object' ? scope : null
+    return scope && typeof scope === 'object'
+      ? { ...(scope as Record<string, unknown>), kind: head[1]! }
+      : null
   } catch {
     return null
   }
@@ -313,8 +318,8 @@ function providerScope(
 /** A provider permission request that names no command and no path (HU-R32: OpenCode
  * sends "CommandLine":"","FilePaths":null today, and its review lists the permission
  * options, not an operation). It cannot show what will run, and must not look as if it
- * did. Only the structured scope decides: a reviewed command is always shown as it is,
- * whatever it prints (review on 912c4d15). */
+ * did. Only the structured scope decides (suppressing only for an engine-classified
+ * question with no command or path, never because options or a warning are present). */
 export function approvalCommandUnknown(approval: ApprovalDTO): boolean {
   const scope = providerScope(approval)
   if (!scope) return false
@@ -325,7 +330,8 @@ export function approvalCommandUnknown(approval: ApprovalDTO): boolean {
   const noPaths =
     scope.FilePaths == null ||
     (Array.isArray(scope.FilePaths) && scope.FilePaths.length === 0)
-  return noCommand && noPaths
+  if (!noCommand || !noPaths) return false
+  return scope.kind !== 'question'
 }
 
 const PUBLISH_SUBJECT = 'gitpublish.target'
@@ -429,7 +435,7 @@ export function ReviewText({
       {long ? (
         <button
           type="button"
-          className="text-caption text-accent-text underline underline-offset-2"
+          className="text-caption text-foreground underline underline-offset-2"
           aria-expanded={all}
           onClick={() => setAll((v) => !v)}
         >
@@ -446,8 +452,31 @@ export function ApprovalWhatRuns({ approval }: { approval: ApprovalDTO }) {
   const { t } = useTranslation('governance')
   const review = approval.review
   const toolCall = approval.subject_kind?.endsWith('.tool')
+  const warningBanner = review?.security_warning ? (
+    <Notice
+      tone="bad"
+      icon={<CircleAlert />}
+      data-testid="approval-security-warning"
+    >
+      <span className="font-semibold">
+        {t('preview.securityWarning')}
+        {': '}
+      </span>
+      <span className="break-words">{review.security_warning}</span>
+    </Notice>
+  ) : null
   if (approvalCommandUnknown(approval))
-    return (
+    return warningBanner ? (
+      <div className="flex min-w-0 flex-col gap-2">
+        {warningBanner}
+        <p
+          className="text-body text-warning"
+          data-slot="approval-command-unknown"
+        >
+          {t('preview.commandUnknown')}
+        </p>
+      </div>
+    ) : (
       <p
         className="text-body text-warning"
         data-slot="approval-command-unknown"
@@ -457,13 +486,17 @@ export function ApprovalWhatRuns({ approval }: { approval: ApprovalDTO }) {
     )
   if (review?.text)
     return (
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-overline text-text-3">
-          {t('preview.willRun')}
-        </span>
-        <ReviewText text={review.text} />
+      <div className="flex min-w-0 flex-col gap-2">
+        {warningBanner}
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-overline text-text-3">
+            {t('preview.willRun')}
+          </span>
+          <ReviewText text={review.text} />
+        </div>
       </div>
     )
+  if (warningBanner) return warningBanner
   return (
     <div className="flex flex-col gap-1 text-body">
       {!toolCall && approval.reason ? (
@@ -480,9 +513,14 @@ export function ApprovalWhatRuns({ approval }: { approval: ApprovalDTO }) {
   )
 }
 
-/** One request, as a person reviews it: session, folder, who asks, tool, then what runs. */
+/** The classes of change the engine records for a publication, each with its words. */
+const CHANGE_CLASSES = new Set(['docs_only', 'code', 'sensitive'])
+
+/** One request, as a person reviews it: session, folder, who asks, tool, what the change
+ * touches and when an open request lapses, then what runs. */
 export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
   const { t } = useTranslation('governance')
+  const now = useClock(true, { everyMs: 60_000 })
   const session = useApprovalSession(approval)
   const members = useMemberNames()
   const { principal, can } = useAuth()
@@ -517,6 +555,34 @@ export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
         </KvRow>
         {review?.tool ? (
           <KvRow label={t('preview.tool')}>{review.tool}</KvRow>
+        ) : null}
+        {approval.change_class ? (
+          <KvRow label={t('preview.touches')} align="start">
+            <span className="flex min-w-0 flex-col gap-1">
+              {CHANGE_CLASSES.has(approval.change_class) ? (
+                <span>{t(`preview.changeClass.${approval.change_class}`)}</span>
+              ) : null}
+              {approval.change_paths?.map((path) => (
+                <PathText key={path} value={path} />
+              ))}
+            </span>
+          </KvRow>
+        ) : null}
+        {approval.status === 'pending' && approval.expires_at ? (
+          // What happens at the end, as the engine does it: an open request past its
+          // time is expired, nobody can decide it, and what it asked for never runs.
+          // The clock decides which is true now, not the last poll.
+          <KvRow label={t('detail.expiresAt')} align="start">
+            <Trans
+              i18nKey={
+                Date.parse(approval.expires_at) > now
+                  ? 'preview.lapses'
+                  : 'preview.lapsed'
+              }
+              ns="governance"
+              components={{ when: <RelTime ts={approval.expires_at} /> }}
+            />
+          </KvRow>
         ) : null}
       </KvList>
       <ApprovalWhatRuns approval={approval} />
@@ -645,7 +711,7 @@ export function ApprovalRequestCell({
       {/* On a phone only this column is in view: say that the row opens the decision. */}
       {approval.status === 'pending' ? (
         <span
-          className="text-caption text-accent-text md:hidden"
+          className="text-caption text-text-2 md:hidden"
           data-slot="approval-open-hint"
         >
           {t('preview.openToDecide')}

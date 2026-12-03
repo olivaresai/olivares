@@ -1,0 +1,106 @@
+{
+  "$description": "Console MORE CONTRAST set, dark: built on top of theme.dark.tokens.json (tokens/build.mjs loads the two, this file second) and emitted to the `.dark[data-contrast='more']` block of src/styles/tokens.css. The surfaces step down and the inks lighten, so every text ink is at least 7:1 (WCAG AAA) on every surface, under the hover and selection fills and on every soft fill; control boundaries, the focus ring and the orange edge are at least 4.5:1; hairlines at least 3:1. The black theme with more contrast loads this file, then theme.black.tokens.json, then theme.contrast.black.tokens.json. Pinned by src/styles/contrast-set.test.ts.",
+  "palette": {
+    "$type": "color",
+    "frame": {
+      "$value": "#111113",
+      "$description": "Window frame: darker than the dark theme, so every ink gains contrast."
+    },
+    "canvas": {
+      "$value": "#18181a",
+      "$description": "The sheet."
+    },
+    "surface": {
+      "$value": "#1f1f22",
+      "$description": "Cards, the composer and list groups."
+    },
+    "raised": {
+      "$value": "#242427",
+      "$description": "Menus, popovers and dialogs."
+    },
+    "well": {
+      "$value": "#141416",
+      "$description": "Recessed surface."
+    },
+    "pane": {
+      "$value": "#161618",
+      "$description": "A secondary pane beside the page."
+    },
+    "line": {
+      "$value": "rgba(255, 255, 255, 0.22)",
+      "$description": "Hairline separator, drawn to be seen."
+    },
+    "line-strong": {
+      "$value": "rgba(255, 255, 255, 0.45)",
+      "$description": "Stronger hairline: at least 3:1 on canvas, surface and raised."
+    },
+    "ctl-border": {
+      "$value": "#908d89",
+      "$description": "Boundary of inputs, selects and switches: at least 4.5:1 on every surface, and the light switch knob 3:1 on it."
+    },
+    "text": {
+      "$value": "#ffffff",
+      "$description": "Primary text."
+    },
+    "text-2": {
+      "$value": "#ebe7e3",
+      "$description": "Muted text: at least 7:1 on every surface and fill."
+    },
+    "text-3": {
+      "$value": "#e0dcd7",
+      "$description": "Tertiary text: at least 7:1 on every surface and fill."
+    },
+    "on-accent": {
+      "$value": "#000000",
+      "$description": "Ink on the brand orange: 7.8:1."
+    },
+    "accent-text": {
+      "$value": "#ffd2ad",
+      "$description": "The orange as text: at least 7:1."
+    },
+    "accent-soft": {
+      "$value": "#3a2a1a",
+      "$description": "The orange soft fill, darkened with the surfaces."
+    },
+    "accent-border": {
+      "$value": "#ffa257",
+      "$description": "The orange as an edge: at least 4.5:1."
+    },
+    "focus": {
+      "$value": "#ffa257",
+      "$description": "Focus ring: at least 4.5:1 on every surface."
+    },
+    "ok": {
+      "$value": "#b4f0c4",
+      "$description": "Success ink: at least 7:1."
+    },
+    "ok-soft": {
+      "$value": "#1d2c22",
+      "$description": "The success soft fill."
+    },
+    "warn": {
+      "$value": "#fbe38e",
+      "$description": "Warning ink: at least 7:1."
+    },
+    "warn-soft": {
+      "$value": "#2e2a1a",
+      "$description": "The warning soft fill."
+    },
+    "bad": {
+      "$value": "#ffcfce",
+      "$description": "Danger ink: at least 7:1."
+    },
+    "bad-soft": {
+      "$value": "#331e20",
+      "$description": "The danger soft fill."
+    },
+    "info": {
+      "$value": "#cfe3fb",
+      "$description": "Information ink: at least 7:1."
+    },
+    "info-soft": {
+      "$value": "#1c2633",
+      "$description": "The information soft fill."
+    }
+  }
+}

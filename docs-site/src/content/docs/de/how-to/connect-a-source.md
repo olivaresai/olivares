@@ -1,10 +1,10 @@
 ---
 title: "Eine Quelle verbinden"
-description: "Eine echte Beobachtungsquelle ins Control Plane verkabeln, das Connector-Modell verstehen und das richtige Signal pro System wählen."
+description: "Eine echte Beobachtungsquelle in den Server verkabeln, das Connector-Modell verstehen und das richtige Signal pro System wählen."
 ---
 
 :::note[Edition]
-Verzeichnisquellen (LDAP, Okta/Entra und Agent-/Workload-IdPs), der Lebenszyklus verwalteter Identitäten sowie der eingehende SCIM-Server benötigen Business/Enterprise-Erweiterungen. Community behält allgemeinen Source-Ingest, Ressourcenkatalog, Sicherheitsbefunde, Access Map, Identitätsinventar, Single-IdP-SSO, lokale Rollen und Bindungen, Policies und Freigaben. Kostenpflichtige Konsolenbereiche und CLI-Befehle sind ausgeblendet; ihre veröffentlichten API-Routen liefern HTTP `501`. Das Aktivieren eines Moduls fügt seine Business-Implementierung nicht hinzu.
+SSO über einen OIDC- oder SAML-Provider, SCIM, Verzeichnisquellen (LDAP, Okta/Entra und Agent-/Workload-IdPs) und der Lebenszyklus verwalteter Identitäten, die das Identitätsinventar füllen, erfordern Olivares AI Business. Das Lesen des Identitätsinventars bleibt in jeder Edition. Access Map und Sicherheitsbefunde gehören zu Olivares AI Engineer und Olivares AI Business. Olivares AI Community behält allgemeinen Source-Ingest, Ressourcenkatalog, lokale Konten, Rollen und Bindungen, Policies und Freigaben. Kostenpflichtige Konsolenbereiche und CLI-Befehle sind ausgeblendet; ihre veröffentlichten API-Routen liefern HTTP `501`. Das Aktivieren eines Moduls fügt seine Olivares AI Business-Implementierung nicht hinzu.
 :::
 
 Diese Seite erklärt das allgemeine Connector-Modell und wie man eine echte Quelle in die Engine verkabelt. Wenn du nur einen Coding-Agenten verbinden willst, beginne mit [Claude Code verbinden](/de/how-to/connect-claude-code/) — das ist eine spezifische Quelle auf dem kooperativen Pfad, und diese Seite ist das Modell darunter.
@@ -34,17 +34,14 @@ Eine Edge-Beobachtung trägt nur Identifier und eine Read/Write-Klassifikation �
 
 Ein Connector importiert das Connector-SDK und sonst nichts aus dem Produkt. Er importiert niemals `/core` (die AGPL-Engine). Diese Grenze wird in CI durchgesetzt, und sie ist es, die Connectoren erlaubt, unter Apache-2.0 auszuliefern, und Dritten erlaubt, ihre eigenen ohne Copyleft-Reibung zu bauen. Dasselbe Connector-Binary läuft in-process oder out-of-process über gRPC identisch. Siehe [Open Core und Lizenzierung](/de/explanation/open-core-and-licensing/) für die vollständige Grenze.
 
-Mehrere Quellen derselben Connector-Art können jetzt gleichzeitig registriert
-und betrieben werden (`CHANGELOG.md` `[26.9.0]` Fixed). Die Runtime indizierte
-jede Quelle nach dem Descriptor-Namen des Connectors, sodass eine zweite
-Roster-Zeile einer Art persistiert und gelistet wurde — und die Engine sie
-ablehnte. Quellen werden jetzt unter dem Namen des Operators (das `name` der
-Roster-Zeile) registriert, mit dem Connector-Descriptor daneben. `grok-home-a`
+Mehrere Quellen derselben Connector-Art können gleichzeitig registriert
+und betrieben werden. Jede Quelle wird unter dem Namen des Operators (das `name`
+der Roster-Zeile) registriert, mit dem Connector-Descriptor daneben. `grok-home-a`
 und `grok-home-b` öffnen mit eigener Konfiguration und
 Credential-Referenzen, betreiben eigene Connector-Instanz und Prozess und
-rotieren, fallen und stoppen unabhängig. `sources plan` / `validate`
-verkünden die Ein-Instanz-pro-Connector-Beschränkung nicht mehr, die die
-Engine nicht mehr anwendet. Zwei Identitätseinträge, die ein Connector
+rotieren, fallen und stoppen unabhängig. Es gilt keine
+Ein-Instanz-pro-Connector-Beschränkung, und `sources plan` / `validate`
+kündigen keine an. Zwei Identitätseinträge, die ein Connector
 bedient (`okta` und `entra` teilen `idp`) mit `as_source: true`, verdrahten
 jetzt beide. Das trennt für sich genommen nicht zwei Anbieter-Sessions oder
 Konfigurations-Homes Ende zu Ende — das ist
@@ -89,7 +86,7 @@ Zwei ehrliche Einschränkungen definieren sie:
 Ihre Edges sind immer `approximate`, aus einem spezifischen Grund: Der Kernel schreibt einen Zugriff einem Prozess oder Container zu — einer Runtime-Identität — nicht einem aufgelösten Agenten. Der Zugriff selbst ist Ground Truth (der Syscall ist passiert); die Konfidenz qualifiziert die *Attribution*, die das Access-Map-Modul aufwertet, sobald es die Identität an einen Agenten bindet.
 
 :::caution[Das Kernel-Backstop ist in seiner nicht-kooperativen Tiefe im Designstadium]
-Der kooperative Pfad (Store-natives Audit, OTEL) ist der verifizierte Fall mit hoher Fidelity. Das Kernel-Backstop ist im Design solide, aber seine durchgängige Attribution ist der Teil, der noch nachgewiesen wird. Behandle es als ein Backstop, das den Boden anhebt, nicht als eine fertige Primärquelle. Siehe [Ehrlichkeit und Grenzen](/de/start/honesty-and-limits/).
+Der kooperative Pfad (Store-natives Audit, OTEL) ist der verifizierte Fall mit hoher Fidelity. Das Kernel-Backstop ist im Design solide, aber seine durchgängige Attribution ist der Teil, der noch nachgewiesen wird. Behandle es als ein Backstop, das den Boden anhebt, nicht als eine fertige Primärquelle. Siehe [Grenzen](/de/start/honesty-and-limits/).
 :::
 
 ### `mcp_annotation` — nicht vertrauenswürdig
@@ -128,7 +125,7 @@ Das Dokument deklariert eine Liste von Quellen. Jeder Quelleneintrag wählt eine
     {
       "name": "prod-postgres",
       "kind": "pgaudit",
-      "tenant": "acme",
+      "tenant": "larkspur",
       "config": {
         "...": "connector-specific settings"
       }
@@ -140,7 +137,7 @@ Das Dokument deklariert eine Liste von Quellen. Jeder Quelleneintrag wählt eine
 Die Felder oberhalb des Per-Connector-`config`-Blocks — ein Quellenname, der Connector-`kind`, der besitzende `tenant` und ein optionales Poll-Intervall für Batch-Quellen — sind der stabile Verkabelungsvertrag.
 
 :::caution[Per-Connector-Config-Schlüssel werden hier absichtlich generisch beschrieben]
-Die genauen Schlüssel innerhalb des `config`-Blocks jedes Connectors (Log-Pfade, Endpoints, Credential-Referenzen) gehören jedem Connector und werden hier nicht reproduziert, weil das Veröffentlichen eines unverifizierten Schlüssels schlimmer wäre als das Weglassen. Lies die eigene Dokumentation des Connectors für seine Einstellungen, oder beschreibe es generisch, bis du die Schlüssel gegen den Connector verifiziert hast, den du deployst. Kopiere kein Schema, das du nicht verifiziert hast. Siehe [Ehrlichkeit und Grenzen](/de/start/honesty-and-limits/).
+Die genauen Schlüssel innerhalb des `config`-Blocks jedes Connectors (Log-Pfade, Endpoints, Credential-Referenzen) gehören jedem Connector und werden hier nicht reproduziert, weil das Veröffentlichen eines unverifizierten Schlüssels schlimmer wäre als das Weglassen. Lies die eigene Dokumentation des Connectors für seine Einstellungen, oder beschreibe es generisch, bis du die Schlüssel gegen den Connector verifiziert hast, den du deployst. Kopiere kein Schema, das du nicht verifiziert hast. Siehe [Grenzen](/de/start/honesty-and-limits/).
 :::
 
 ### Eine unkonfigurierte Quelle warnt ehrlich
@@ -155,7 +152,7 @@ Korrigieren Sie bei einer konfigurierten Datei den Pfad, die Leserechte oder das
 
 ## Wo das läuft
 
-Das Data Plane — die Collectoren, die diese Quellen ausführen — **läuft immer auf Kundeninfrastruktur**, ob das Control Plane ein einzelnes self-hosted Binary, ein verteiltes Deployment oder air-gapped ist. Die Quelle beobachtet lokal und die Engine ingestiert. Es gibt keine verpflichtende Telemetrie und standardmäßig keinen Egress der Control Plane. Deinen Perimeter überschreitet nur, was **du** dafür konfigurierst: Aufrufe an deine Modell-APIs, die von dir eingerichteten SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls du einen bereitstellst. Siehe [Self-Hosting](/de/how-to/self-hosting/) und [Air-Gap-Installation](/de/how-to/air-gap-install/) für die Deployment-Topologien.
+Das Data Plane — die Collectoren, die diese Quellen ausführen — **läuft immer auf Kundeninfrastruktur**, ob der Server ein einzelnes self-hosted Binary, ein verteiltes Deployment oder air-gapped ist. Die Quelle beobachtet lokal und die Engine ingestiert. Es gibt keine verpflichtende Telemetrie und standardmäßig keine ausgehenden Aufrufe an den Anbieter. Deinen Perimeter überschreitet nur, was **du** dafür konfigurierst: Aufrufe an deine Modell-APIs, die von dir eingerichteten SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls du einen bereitstellst. Siehe [Self-Hosting](/de/how-to/self-hosting/) und [Air-Gap-Installation](/de/how-to/air-gap-install/) für die Deployment-Topologien.
 
 ## Verwandt
 

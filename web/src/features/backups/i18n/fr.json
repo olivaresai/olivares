@@ -5,6 +5,20 @@
     "backups": "Sauvegardes",
     "schedule": "Planification"
   },
+  "summary": {
+    "title": "Résumé des sauvegardes",
+    "nextBackup": "Prochaine sauvegarde",
+    "latestSize": "Taille de la dernière copie",
+    "notReported": "Non communiqué",
+    "destination": "Destination",
+    "local": "Ce serveur",
+    "when": "Quand",
+    "kept": "Conservées",
+    "keptDays_one": "{{count}} jour",
+    "keptDays_many": "{{count}} jours",
+    "keptDays_other": "{{count}} jours",
+    "took": "A pris {{duration}}"
+  },
   "actions": {
     "restore": "Restaurer",
     "createBackup": "Créer une sauvegarde",
@@ -13,26 +27,22 @@
     "upload": "Téléverser",
     "delete": "Supprimer"
   },
-  "units": {
-    "bytes": "{{value}} B",
-    "kilobytes": "{{value}} KB",
-    "megabytes": "{{value}} MB",
-    "gigabytes": "{{value}} GB",
-    "terabytes": "{{value}} TB"
-  },
   "list": {
     "label": "Sauvegardes",
     "searchPlaceholder": "Rechercher des sauvegardes...",
     "deleted": "Sauvegarde supprimée",
     "deleteTitle": "Supprimer la sauvegarde",
     "deleteDescription": "Supprimer définitivement \"{{filename}}\" ? Cette action est irréversible.",
+    "deleteCompleteDescription": "{{actor}} a demandé la suppression de \"{{filename}}\". La supprimer pour terminer cette demande ? Cette action est irréversible.",
+    "deleteHeld": "Suppression demandée : un second compte administrateur doit aussi supprimer cette sauvegarde avant qu'elle ne soit retirée.",
+    "deleteRequestedBy": "Suppression demandée par {{actor}}",
     "columns": {
+      "verification": "Vérifiée",
       "date": "Date",
       "filename": "Nom du fichier",
       "size": "Taille",
       "duration": "Durée",
-      "engine": "Moteur",
-      "tenants": "Tenants",
+      "tenants": "Organisations",
       "notes": "Notes"
     },
     "actions": {
@@ -42,11 +52,15 @@
       "inspectAria": "Inspecter {{filename}}",
       "deleteAria": "Supprimer {{filename}}",
       "downloadFailed": "Échec du téléchargement : {{status}}"
-    }
+    },
+    "checked": "Vérifiée {{time}}",
+    "checkFailed": "La vérification a échoué",
+    "checking": "Vérification…"
   },
   "schedule": {
     "updated": "Planification des sauvegardes mise à jour",
     "loading": "Chargement de la planification...",
+    "loadFailed": "Impossible de charger la planification des sauvegardes.",
     "title": "Planification automatique des sauvegardes",
     "description": "Configurez des sauvegardes récurrentes. Le moteur exécute la planification ; la phrase secrète est dérivée du secret de l'instance.",
     "enableAria": "Activer les sauvegardes automatiques",
@@ -66,9 +80,12 @@
     },
     "retentionLabel": "Rétention (jours)",
     "retentionDescription": "Les sauvegardes plus anciennes sont purgées automatiquement.",
+    "localTarget": "Disque de sauvegarde",
+    "localTargetPlaceholder": "/mnt/olivares-backups/<UUID du système de fichiers>",
+    "localTargetDescription": "Préparez le disque dans la page Stockage de Cockpit et montez-le sur /mnt/olivares-backups/<UUID du système de fichiers>, puis saisissez ce chemin. Laissez vide pour garder les sauvegardes dans le répertoire de sauvegarde du moteur. Le modifier demande la vérification administrative renforcée et est consigné dans le journal système.",
     "dualControlAria": "Exiger le double contrôle pour la restauration",
     "dualControlLabel": "Exiger le double contrôle pour la restauration",
-    "dualControlDescription": "Quand l'option est activée, une restauration lancée DEPUIS CETTE CONSOLE doit être approuvée par un second administrateur distinct avant de s'exécuter. La désactiver est enregistré et ne prend effet qu'une heure plus tard — le verrou ne peut pas être retiré dans la même session que la restauration qu'il protège ; le réactiver annule un retrait en attente. Cela ne couvre PAS `olivares dr restore` sur l'hôte, qui remplace un estate hors de ce verrou et enregistre à la place un opérateur déclaré (les estates Postgres ne se restaurent que par cette voie). Laissez-la désactivée pour un opérateur seul.",
+    "dualControlDescription": "Quand l'option est activée, une restauration lancée DEPUIS CETTE CONSOLE doit être approuvée par un second administrateur distinct avant de s'exécuter. La désactiver est enregistré et ne prend effet qu'une heure plus tard — le verrou ne peut pas être retiré dans la même session que la restauration qu'il protège ; le réactiver annule un retrait en attente. Cela ne couvre PAS `olivares dr restore` sur l'hôte, qui remplace un estate hors de ce verrou et enregistre à la place un opérateur déclaré (les estates Postgres ne se restaurent que par cette voie). Laissez-la désactivée pour un opérateur seul. Il retient aussi la suppression d'une sauvegarde depuis cette console jusqu'à ce qu'un second administrateur, distinct, supprime la même sauvegarde.",
     "dualControlDisarmPending": "Retrait demandé — enregistré, il prend effet le {{when}}. D'ici là, une restauration exige toujours un second administrateur. Réactivez pour l'annuler.",
     "dualControlDisarmRequestedBy": "Demandé par {{who}}.",
     "save": "Enregistrer la planification",
@@ -79,6 +96,7 @@
     "region": "Région distante",
     "prefix": "Préfixe distant",
     "credential_ref": "Référence des identifiants",
+    "offsiteDescription": "Enregistrer une cible distante, modifier son point de terminaison, sa région, son préfixe, son compartiment ou sa référence d’identifiants (y compris une rotation qui garde le compartiment) ou la retirer demande la vérification administrative renforcée, quel que soit le nombre de copies, et est consigné dans le journal système avec les anciens et nouveaux point de terminaison, région, préfixe et compartiment. Pour les identifiants, seul le fait qu’ils ont changé est consigné. Sans point de terminaison, la région n’accepte que des lettres, des chiffres et des tirets.",
     "daily": "Copies quotidiennes",
     "weekly": "Copies hebdomadaires",
     "monthly": "Copies mensuelles",
@@ -111,13 +129,32 @@
     "status": {
       "running": "En cours",
       "completed": "Terminée",
-      "failed": "Échouée"
+      "failed": "Échouée",
+      "pending": "En attente"
     },
     "progressAria": "{{phase}} {{progress}} %",
-    "complete": "{{progress}} % terminé"
+    "complete": "{{progress}} % terminé",
+    "phases": {
+      "preparing": "Préparation",
+      "snapshot": "Création d’un instantané",
+      "scanning_keys": "Collecte des clés",
+      "files": "Sauvegarde des fichiers",
+      "manifest": "Écriture du manifeste",
+      "bundle": "Scellement de la sauvegarde",
+      "complete": "Terminé",
+      "extracting": "Extraction de la sauvegarde",
+      "decrypting_keys": "Déchiffrement des clés",
+      "verifying_bundle": "Vérification de la sauvegarde",
+      "draining_store": "Arrêt des écritures dans la base de données",
+      "restoring_store": "Restauration de la base de données",
+      "restoring_files": "Restauration des fichiers",
+      "promoted": "Restauration appliquée",
+      "restart_required": "Redémarrez le serveur"
+    }
   },
   "pending": {
     "title": "Restaurations en attente d'approbation (double contrôle)",
+    "loadFailed": "Impossible de charger les restaurations en attente d'approbation.",
     "requestedByPrefix": "Demandée par",
     "approveRestore": "Approuver et restaurer",
     "approved": "Restauration approuvée",
@@ -164,7 +201,7 @@
       "file": "Fichier",
       "engine": "Moteur",
       "created": "Créée",
-      "tenants": "Tenants",
+      "tenants": "Organisations",
       "keys": "Clés"
     }
   },
@@ -175,11 +212,12 @@
     "size": "Taille",
     "engine": "Moteur",
     "createdAt": "Créée",
-    "tenants": "Tenants",
+    "tenants": "Organisations",
     "keys": "Clés scellées",
     "empty": "Aucune",
     "notIncluded": "Absent de cette sauvegarde",
-    "notIncludedHint": "Ces chemins ne sont pas copiés. Sauvegardez-les vous-même.",
+    "notIncludedHint": "Ces chemins ne sont pas dans cette sauvegarde. Le motif sous chacun indique quoi faire, le cas échéant.",
+    "notIncludedReason": "Motif : {{reason}}",
     "loadFailed": "Impossible de charger le détail de la sauvegarde."
   },
   "empty": {

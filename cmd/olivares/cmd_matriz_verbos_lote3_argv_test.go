@@ -1,12 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -30,23 +28,23 @@ var lote3VerbArgv = []struct {
 	name string
 	argv []string
 }{
-	// ⛔ LOS TRES DE `audit` NO LLEVAN `--server`, y descubrirlo es la mitad del valor de este
-	// fichero: mi primera versión les pasó el argv de red y los tres salieron «unknown flag:
-	// --server». No son verbos de red — operan sobre el ALMACÉN local (`addStoreFlags`:
-	// --engine/--data-dir/--dsn). El testigo falló RUIDOSAMENTE y dijo exactamente eso, que es
-	// para lo que existe la aserción de «usage error».
+	// ⛔ THE THREE `audit` VERBS DO NOT TAKE `--server`, and discovering that is half the value of this
+	// file: my first version gave them the network argv and all three came out «unknown flag:
+	// --server». They are not network verbs — they operate on the local STORE (`addStoreFlags`:
+	// --engine/--data-dir/--dsn). The witness failed LOUDLY and said exactly that, which is
+	// what the «usage error» assertion exists for.
 	//
-	// Y por eso van con `--data-dir` en t.TempDir(): `audit recover` SELLA una cola de auditoría
-	// corrupta y `checkpoint` FIRMA una. Contra un almacén de usar y tirar no pueden alcanzar
-	// ningún estado que importe; contra el almacén real habrían sido una prueba destructiva.
+	// And that is why they go with `--data-dir` in t.TempDir(): `audit recover` SEALS a corrupt
+	// audit queue and `checkpoint` SIGNS one. Against a throwaway store they cannot reach
+	// any state that matters; against the real store they would have been a destructive test.
 	{"audit checkpoint", []string{"audit", "checkpoint", "--engine", "sqlite",
 		"--data-dir", "@TMP@", "--tenant", "00000000-0000-0000-0000-000000000000"}},
 	{"audit observe-report", []string{"audit", "observe-report", "--engine", "sqlite",
 		"--data-dir", "@TMP@", "--tenant", "00000000-0000-0000-0000-000000000000"}},
-	// `recover` exige ademas --pubkey: la clave de checkpoint fijada FUERA de la caja. Sin ella
-	// se niega, y esa negativa es correcta — sellar una cola corrupta sin una raiz de confianza
-	// externa seria exactamente el fallo que el verbo existe para evitar. Se le da una Ed25519
-	// valida POR FORMA (32 bytes en base64); no tiene que verificar nada contra un almacen vacio.
+	// `recover` also requires --pubkey: the checkpoint key pinned OUTSIDE the box. Without it
+	// it refuses, and that refusal is correct — sealing a corrupt queue without an external
+	// root of trust would be exactly the failure the verb exists to prevent. It is given an Ed25519
+	// that is valid BY FORM (32 bytes in base64); it does not have to verify anything against an empty store.
 	{"audit recover", []string{"audit", "recover", "--engine", "sqlite",
 		"--data-dir", "@TMP@", "--tenant", "00000000-0000-0000-0000-000000000000",
 		"--pubkey", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}},
@@ -74,7 +72,13 @@ var lote3VerbArgv = []struct {
 
 func TestLote3GovernedVerbsParseTheirOwnShape(t *testing.T) {
 	for _, c := range lote3VerbArgv {
+		if governanceGuardianCmd == nil && len(c.argv) >= 2 && c.argv[0] == "governance" && c.argv[1] == "guardian" {
+			continue
+		}
 		t.Run(c.name, func(t *testing.T) {
+			if withheldInThisBuild(c.argv) {
+				t.Skip("this build withholds the verb; TestEveryWithheldCommandRefusesNamingItsEdition holds its refusal")
+			}
 			argv := make([]string, len(c.argv))
 			copy(argv, c.argv)
 			for i := range argv {
@@ -92,44 +96,5 @@ func TestLote3GovernedVerbsParseTheirOwnShape(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestCodexManagedConfigRendersFromAPolicy is a REAL exercise, not a shape check: `codex
-// managed-config` is offline by construction — it reads a governance Policy JSON and renders the
-// two Codex artifacts — so there is no excuse for testing it against an unreachable port.
-//
-// It also pins the deny-closed half. The command's own help says an invalid policy FAILS the
-// render, and `DisallowUnknownFields` is what enforces it; a witness that only proved the happy
-// path would pass just as well if that were removed.
-func TestCodexManagedConfigRendersFromAPolicy(t *testing.T) {
-	tmp := t.TempDir()
-	good := filepath.Join(tmp, "policy.json")
-	if err := os.WriteFile(good, []byte(`{"requirements":{"allowed_approval_policies":["untrusted"]},"managed_config":{}}`), 0o600); err != nil {
-		t.Fatalf("fixture: %v", err)
-	}
-	if _, err := runCLI(t, "codex", "managed-config", "--policy", good, "--validate"); err != nil {
-		t.Fatalf("a well-formed policy must validate offline: %v", err)
-	}
-
-	bad := filepath.Join(tmp, "bad.json")
-	if err := os.WriteFile(bad, []byte(`{"requirements":{"allowed_approval_policies":["untrusted"]},"managed_config":{},"teleport":true}`), 0o600); err != nil {
-		t.Fatalf("fixture: %v", err)
-	}
-	if _, err := runCLI(t, "codex", "managed-config", "--policy", bad, "--validate"); err == nil {
-		t.Fatal("an unknown field must fail the render — the command documents itself as deny-closed")
-	}
-}
-
-// TestDDILKeygenIsOfflineAndReal — the ddil area needed one argv literal and keygen is the subverb
-// that needs nothing but entropy, so it gets exercised for real rather than parked against port 9.
-func TestDDILKeygenIsOfflineAndReal(t *testing.T) {
-	asEdition(t, "enterprise")
-	out, err := runCLI(t, "ddil", "keygen")
-	if err != nil {
-		t.Fatalf("ddil keygen must work offline: %v\n%s", err, out)
-	}
-	if strings.TrimSpace(out) == "" {
-		t.Fatal("ddil keygen produced no key material at all")
 	}
 }

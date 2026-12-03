@@ -7,7 +7,7 @@ description: >-
 
 import { Aside } from '@astrojs/starlight/components'
 
-Olivares AI 是一款运行在你自有主机上的安全产品，它构建一张图，刻画每个智能体能够触及的范围。这使得一个厂商缺陷
+Olivares AI 运行在你自有主机上，它构建一张图，刻画每个智能体能够触及的范围。这使得一个厂商缺陷
 等同于一次客户破防——因此产品被设计为从第一天起就能通过企业级渗透测试，而威胁模型是公开的，而非隐藏的。
 
 <Aside type="caution" title="这是一份防御性文档">
@@ -28,7 +28,7 @@ Information disclosure 信息泄露、Denial of service 拒绝服务、Elevation
 - **deny-closed 的内联控制。** 受管 Claude Code 工具调用 hook 调用引擎默认挂载的 PEP。引擎停机或重启导致它无法访问时，每个受治理工具调用都会被拒绝。内联推理代理、MCP tools/call 门控和 A2A 委派门控作用于经由它们路由的流量；会话模型调用默认不使用推理代理。
 - **Minimal data。** 该图存储的是 **关系**——发起方 → 资源、读/写、信号源、置信度、时间戳——**绝不** 存储负载、SQL 主体、
   密钥或 PII。*未存储者不可泄露。*
-- **自托管 = 数据路径中没有供应商。** 产品没有强制遥测，控制平面默认不产生出站流量，供应商位于观测与控制路径之外。
+- **自托管 = 数据路径中没有供应商。** 产品没有强制遥测，默认不向 Olivares AI 发起出站调用，Olivares AI 位于观测与控制路径之外。
   只有在你主动向我们索取时才会联系我们——`olivares upgrade`，或按订阅
   下载商业模块及其更新——而绝不会作为运行的副作用发生。 而且 `olivares upgrade --endpoint` 可以把这唯一的外呼也指向你自己的镜像。只有客户明确配置为跨越边界的内容才会跨越其边界——对客户模型 API 的调用、客户接入的
   SIEM/webhook 输出，以及客户配置时使用的外部嵌入提供商。这些是客户选择的第三方；上述供应商范围仅指
@@ -57,7 +57,7 @@ Information disclosure 信息泄露、Denial of service 拒绝服务、Elevation
 4. `core → store`
 
 ```text
-  CUSTOMER INFRASTRUCTURE                         CONTROL PLANE (self-hosted or managed)
+  CUSTOMER INFRASTRUCTURE                         SERVER (self-hosted or managed)
   ┌─ Collectors (edge) ───────────────┐           ┌─ Engine (Go) ───────────────────────────┐
   │ • OTLP receiver (agents)          │           │ Ingest + event bus                       │
   │ • MCP / skills introspection      │ ──mTLS──▶  │ Connector SDK · Module runtime           │
@@ -89,15 +89,15 @@ Information disclosure 信息泄露、Denial of service 拒绝服务、Elevation
 
 ## 本模型 *不* 防护什么
 
-对模型的边界保持诚实，本身就是模型的一部分：
+说明模型的边界，本身就是模型的一部分：
 
 - **一个主机 root / 数据库超级用户** 可以更改磁盘上的本地账本。hash-chain 使检查点之前的重写在密码学上 *可被检测*，
   但真正的反篡改控制是 **将账本导出到一份本地运维方无法触及的外部 WORM/SIEM** 副本。请启用它。
 - **存储的静态加密是运维方的责任**——产品对敏感值进行脱敏/哈希，但磁盘/FS/TDE 加密由部署提供。
 - **访问图的覆盖是分级的**（在受审计的存储上干净，在某些存储上有损耗，在另一些上无法被动重建）。一条缺失的边
-  并不能证明某次访问没有发生——请阅读 [诚实与边界](/zh/start/honesty-and-limits/)。
+  并不能证明某次访问没有发生——请阅读 [局限](/zh/start/honesty-and-limits/)。
 - **一台被攻陷的采集器主机** 是一个严重事件；采集器以只读、最小权限且无入站监听器的方式运行，以收缩那个爆炸半径，
-  但主机沦陷超出了单凭 control plane 所能阻止的范围。
+  但主机沦陷超出了单凭 Olivares AI 所能阻止的范围。
 
 ## 相关
 

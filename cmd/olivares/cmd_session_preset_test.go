@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,7 +24,7 @@ import (
 func TestSessionStartSendsThePresetForEveryTool(t *testing.T) {
 	for _, tool := range []string{"claude", "codex", "grok", "opencode", "gemini-cli", "cursor"} {
 		for _, tc := range []struct{ permission, mode, template string }{
-			{"edits-and-commands", "", "tpl-edit-run"}, {"edits-only", "acceptEdits", ""},
+			{"edits-and-commands", "", "edits-and-commands"}, {"edits-only", "acceptEdits", ""},
 			{"read-only", "plan", ""}, {"ask", "default", ""},
 			// the regression: the named modes are a view over the same values.
 			{"supervised", "default", ""}, {"auto-accept-edits", "acceptEdits", ""},
@@ -49,7 +49,7 @@ func TestSessionStartSendsThePresetForEveryTool(t *testing.T) {
 	}
 }
 
-// TestSessionStartPrintsTheEnginesPresetRefusal: a preset the tool cannot honour is the
+// TestSessionStartPrintsTheEnginesPresetRefusal: a preset the tool cannot honor is the
 // engine's to refuse, in one sentence; the CLI prints it as it is.
 func TestSessionStartPrintsTheEnginesPresetRefusal(t *testing.T) {
 	f := newFakeSessionEngine(t)

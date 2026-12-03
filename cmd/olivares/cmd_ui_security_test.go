@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -42,20 +42,31 @@ func TestSecurityMenuOffersApprovalsTheKillSwitchAndTheLedger(t *testing.T) {
 
 // The Security row opens its screens only for an engine that is reachable and a
 // person signed in to it, as the tools rows do; with either missing it keeps
-// naming its command. Whatever the wiring, no other row gains an opener and the
-// row's command does not change.
+// naming its command. Whatever the wiring, no other row gains an opener, a row the
+// edition adds keeps its own, and the row's command does not change.
 func TestWireSecurityScreensNeedsAnEngineAndASignIn(t *testing.T) {
 	cmd := &cobra.Command{Use: "ui"}
+	// The rows the edition adds (none in Community) may open their own screens.
+	editionRows := map[string]bool{}
+	for _, item := range thisEdition.uiScreens.get() {
+		editionRows[item.Label] = true
+	}
 	for name, tools := range map[string]*uiTools{"no screens wired": nil, "screens wired": {}} {
 		frame := mainMenuFrame(rootStatusReport{})
+		opened := map[string]bool{}
+		for _, item := range frame.Items {
+			opened[item.Label] = item.Open != nil
+		}
 		wireSecurityScreens(&frame, cmd, tools)
 		for _, item := range frame.Items {
 			opens := item.Open != nil
 			switch {
 			case item.Label == "Security" && opens != (tools != nil):
 				t.Errorf("%s: the Security row opens %v", name, opens)
-			case item.Label != "Security" && opens:
+			case item.Label != "Security" && !editionRows[item.Label] && opens:
 				t.Errorf("%s: %q gained an opener", name, item.Label)
+			case editionRows[item.Label] && opens != opened[item.Label]:
+				t.Errorf("%s: wiring the security screens changed whether %q opens (%v, was %v)", name, item.Label, opens, opened[item.Label])
 			case item.Label == "Security" && item.Command != "olivares governance approvals ls":
 				t.Errorf("%s: the Security row's command is %q", name, item.Command)
 			}
@@ -277,7 +288,7 @@ func TestApproveAndRejectSendWhatTheCommandsSend(t *testing.T) {
 			if refusal != "" {
 				t.Fatal(refusal)
 			}
-			_, after, err := governanceApprovalDecide(s.cmd, s.flags, a.ID, decision, note)
+			_, after, err := governanceApprovalDecide(s.cmd, s.flags, a.ID, decision, note, 0)
 			if err != nil {
 				t.Fatalf("screen: %v", err)
 			}
@@ -312,7 +323,7 @@ func TestApproveSaysWhatTheEngineAnswersWhenSomeoneDecidedFirst(t *testing.T) {
 	e.set(func() { e.approvals = []map[string]any{secApproval("apr-1", "pending", "Launch claude")} })
 	s := newTestScreens(t)
 	e.set(func() { e.approvals[0]["status"] = "approved" }) // another person voted while the review was open
-	_, _, err := governanceApprovalDecide(s.cmd, s.flags, "apr-1", "approve", "")
+	_, _, err := governanceApprovalDecide(s.cmd, s.flags, "apr-1", "approve", "", 0)
 	if err == nil || !strings.Contains(err.Error(), "no decision can be recorded") {
 		t.Fatalf("err = %v, want the engine's words", err)
 	}
@@ -627,6 +638,25 @@ func TestVerifyNowShowsTheFailureOfTheCommand(t *testing.T) {
 	_, _, want := execRoot(t, "audit", "verify")
 	if want == nil || !strings.Contains(err.Error(), want.Error()) {
 		t.Fatalf("screen error %q does not carry the command's %v", err, want)
+	}
+}
+
+// A corrupt ledger makes the command exit 1 after it printed its report. Verify now
+// is a finished check with an answer then: the screen shows the report and the
+// status, not «Verify did not finish».
+func TestVerifyNowReadsTheStatusOfACorruptLedger(t *testing.T) {
+	f := newRecoveryCLIFixture(t, false, true)
+	t.Setenv("OLIVARES_DATA_DIR", f.dataDir)
+	t.Setenv("OLIVARES_TENANT", f.tenant.String())
+	report, status, err := newTestScreens(t).verify()
+	if err != nil {
+		t.Fatalf("Verify now on a tampered ledger = %v, want the report and its status", err)
+	}
+	if status != "corrupt" {
+		t.Fatalf("status = %q, want corrupt", status)
+	}
+	if !strings.Contains(report, "Ledger status: corrupt") || !strings.Contains(report, "failed a check") {
+		t.Fatalf("report does not say the ledger is corrupt:\n%s", report)
 	}
 }
 

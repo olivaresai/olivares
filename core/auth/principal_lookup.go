@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -86,22 +86,29 @@ func principalForUserInScope(ctx context.Context, as store.AuthScope, ref string
 	if u.Status != model.StatusActive {
 		return Principal{}, false, nil // inactive ⇒ not found: it authorizes nothing
 	}
-	grants, groups, confined, err := loadGrants(ctx, as, u.ID, u.IsSuperadmin)
+	p, err := standingPrincipal(ctx, as, u, u.IsSuperadmin, assurance)
+	return p, err == nil, err
+}
+
+// standingPrincipal builds an active account's standing principal. superadmin says
+// whether its account-wide role is part of what is evaluated.
+func standingPrincipal(ctx context.Context, as store.AuthScope, u model.User, superadmin bool, assurance int) (Principal, error) {
+	grants, groups, confined, err := loadGrants(ctx, as, u.ID, superadmin)
 	if err != nil {
-		return Principal{}, false, err
+		return Principal{}, err
 	}
 	standing, err := loadStanding(ctx, as, u.ID, "")
 	if err != nil {
-		return Principal{}, false, err
+		return Principal{}, err
 	}
 	// CredID is the user id (not a live session id): a simulated principal stands
 	// for the user's STANDING entitlement, not one credential. No authored grant
 	// keys on a specific credential id (targets Role/User/Group), so this is
 	// decision-irrelevant; it gives the Cedar principal a stable, meaningful UID.
-	p := newPrincipal(KindUser, u.ID, u.ID, u.IsSuperadmin, u.DisplayName, grants, groups).
+	p := newPrincipal(KindUser, u.ID, u.ID, superadmin, u.DisplayName, grants, groups).
 		withConfinements(confined).withStanding(standing)
 	p.AAL = clampUserAAL(assurance)
-	return p, true, nil
+	return p, nil
 }
 
 // PrincipalForToken builds the authorization principal for the stored API token with
@@ -302,6 +309,9 @@ func (a *Authenticator) principalFromToken(ctx context.Context, as store.AuthSco
 		grants[t.BoundTenantID] = role
 	}
 	p, err := withTokenStanding(ctx, as, newPrincipal(KindToken, t.UserID, t.ID, t.IsSuperadmin, t.Name, grants, nil), t)
+	if errors.Is(err, ErrUnauthenticated) {
+		return Principal{}, false, nil // suspended where it is bound: it authenticates to nothing
+	}
 	if err != nil {
 		return Principal{}, false, err
 	}
@@ -353,4 +363,148 @@ func clampUserAAL(assurance int) int {
 		return AAL3
 	}
 	return assurance
+}
+
+// TenantEvaluationPrincipal builds a standing principal only after establishing
+// membership or token binding in the same auth view. No foreign subject enters
+// the grant, group or credential reconstruction path.
+func (a *Authenticator) TenantEvaluationPrincipal(ctx context.Context, tenant model.TenantID, caller Principal, kind PrincipalKind, ref string, external bool, assurance int) (out Principal, found bool, err error) {
+	if tenant.IsZero() || tenant.IsSystem() {
+		return Principal{}, false, nil
+	}
+	err = a.st.AuthView(ctx, func(as store.AuthScope) error {
+		if kind == KindToken {
+			id, e := model.ParseID(ref)
+			if e != nil || id.IsZero() {
+				return nil
+			}
+			self := caller.Kind == KindToken && caller.Superadmin && caller.CredID == id && caller.SessionScope().IsZero()
+			if !self {
+				scoped, ok := as.(interface {
+					EvaluationTokenID(context.Context, model.TenantID, model.ID) (bool, error)
+				})
+				if !ok {
+					return store.ErrDirectoryUnavailable
+				}
+				visible, err := scoped.EvaluationTokenID(ctx, tenant, id)
+				if err != nil || !visible {
+					return err
+				}
+			}
+			token, e := as.Tokens().Get(ctx, id)
+			if errors.Is(e, store.ErrNotFound) {
+				return nil
+			}
+			if e != nil {
+				return e
+			}
+			out, found, e = a.principalFromToken(ctx, as, token)
+			return e
+		}
+		if kind != KindUser {
+			return nil
+		}
+		lookup, ok := as.(interface {
+			EvaluationUserID(context.Context, model.TenantID, model.ID, string, string) (model.ID, bool, error)
+		})
+		if !ok {
+			return store.ErrDirectoryUnavailable
+		}
+		var self model.ID
+		if caller.Kind == KindUser && caller.Superadmin && caller.SessionScope().IsZero() && !caller.ExcludedFrom(tenant) {
+			self = caller.UserID
+		}
+		var id model.ID
+		var matched bool
+		var e error
+		if external {
+			id, matched, e = lookup.EvaluationUserID(ctx, tenant, self, "external_id", ref)
+			if e != nil {
+				return e
+			}
+		}
+		if !matched {
+			column, value := "email", normalizeEmail(ref)
+			if parsed, e := model.ParseID(ref); e == nil && !parsed.IsZero() {
+				column, value = "id", parsed.String()
+			}
+			id, matched, e = lookup.EvaluationUserID(ctx, tenant, self, column, value)
+			if e != nil || !matched {
+				return e
+			}
+		}
+		out, found, e = principalForUserInScope(ctx, as, id.String(), assurance)
+		return e
+	})
+	if err != nil || !found || out.ExcludedFrom(tenant) {
+		return Principal{}, false, err
+	}
+	return out, true, nil
+}
+
+// EffectiveRightsPrincipal builds the standing principal of a subject an administrator
+// of tenant may inspect. The ID is matched inside the population that administrator can
+// see before anything about the subject is read, so a subject outside it and an absent
+// one take the same lookup and the same answer. A tenant administrator sees the
+// tenant's members and its bound tokens. An unconfined deployment administrator also
+// sees the account-wide administrators and their unbound tokens. For a tenant
+// administrator, a member is evaluated for what its membership here gives, without an
+// account-wide role; the deployment administrator sees every right a member account-wide
+// administrator holds. A user is evaluated at AAL3, its maximum standing entitlement.
+func (a *Authenticator) EffectiveRightsPrincipal(ctx context.Context, tenant model.TenantID, caller Principal, kind PrincipalKind, id model.ID) (out Principal, found bool, err error) {
+	if tenant.IsZero() || tenant.IsSystem() || id.IsZero() || (kind != KindUser && kind != KindToken) {
+		return Principal{}, false, nil
+	}
+	deployment := caller.Superadmin && caller.SessionScope().IsZero() && !caller.ExcludedFrom(tenant)
+	err = a.st.AuthView(ctx, func(as store.AuthScope) error {
+		scoped, ok := as.(interface {
+			EffectiveRightsUserID(context.Context, model.TenantID, model.ID, bool) (bool, error)
+			EffectiveRightsTokenID(context.Context, model.TenantID, model.ID, bool) (bool, error)
+		})
+		if !ok {
+			return store.ErrDirectoryUnavailable
+		}
+		if kind == KindToken {
+			visible, e := scoped.EffectiveRightsTokenID(ctx, tenant, id, deployment)
+			if e != nil || !visible {
+				return e
+			}
+			token, e := as.Tokens().Get(ctx, id)
+			if errors.Is(e, store.ErrNotFound) {
+				return nil
+			}
+			if e != nil {
+				return e
+			}
+			out, found, e = a.principalFromToken(ctx, as, token)
+			return e
+		}
+		visible, e := scoped.EffectiveRightsUserID(ctx, tenant, id, deployment)
+		if e != nil || !visible {
+			return e
+		}
+		u, e := as.Users().Get(ctx, id)
+		if errors.Is(e, store.ErrNotFound) {
+			return nil
+		}
+		if e != nil || u.Status != model.StatusActive {
+			return e
+		}
+		out, e = standingPrincipal(ctx, as, u, u.IsSuperadmin, AAL3)
+		// A tenant administrator sees a member account-wide administrator for what the
+		// membership gives here; the deployment administrator, from whom nothing is hidden,
+		// sees every right held, as for one without a membership.
+		if e == nil && out.Superadmin && out.IsMember(tenant) && !deployment {
+			out, e = standingPrincipal(ctx, as, u, false, AAL3)
+		}
+		found = e == nil
+		return e
+	})
+	if err != nil || !found || out.ExcludedFrom(tenant) {
+		return Principal{}, false, err
+	}
+	if (out.Superadmin && !deployment) || (!out.Superadmin && !out.IsMember(tenant)) {
+		return Principal{}, false, nil
+	}
+	return out, true, nil
 }

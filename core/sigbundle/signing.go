@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -53,6 +53,13 @@ const (
 	TagMemoryPortability = "olivares.memory-portability.v1\n"
 	// TagReporting is the neutral domain for signed report documents.
 	TagReporting = "olivares.reporting.v1\n"
+	// TagInstalledEvidence is the signed manifest of one installed component's evidence
+	// (scripts/release/installed-evidence/CONTRACT.md): it binds the executable's digest to
+	// the release and to its provenance, SBOM and scan documents.
+	TagInstalledEvidence = "olivares.installed-evidence.v1\n"
+	// TagInstalledRelease is the installation's signed release receipt, which provisioning
+	// writes under /etc/olivares/trust beside its independently selected pin.
+	TagInstalledRelease = "olivares.installed-release.v1\n"
 )
 
 // Tags is the registry of every domain tag in use. The uniqueness/no-prefix test in
@@ -64,6 +71,8 @@ var Tags = []string{
 	TagSecurityAdvisories,
 	TagMemoryPortability,
 	TagReporting,
+	TagInstalledEvidence,
+	TagInstalledRelease,
 }
 
 // Signing/verification errors. These are integrity signals surfaced to the operator,

@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
@@ -14,11 +14,11 @@ The 30 product modules that compose the Olivares AI governance platform. Each mo
 | Module | Purpose |
 |---|---|
 | `access-map` | Read/write access map with Permitted-vs-Observed drift detection |
-| `capabilities` | Capability overlay — governance metadata over declared capabilities |
+| `capabilities` | Capability overlay: governance metadata over declared capabilities |
 | `catalog` | Agent/model/provider discovery and reference catalog |
 | `claudeadoption` | Claude Code adoption dashboard and usage analytics |
 | `compliance` | 26 framework catalogs (EU AI Act, NIST AI RMF, ISO 42001, SOC 2, …) + evidence |
-| `consoleviews` | Saved console views — named, shareable view-state snapshots (server-side, audited) |
+| `consoleviews` | Saved console views: named, shareable view-state snapshots (server-side, audited) |
 | `deploy` | Deployment lifecycle, canary, rollback |
 | `evals` | Calibrated LLM-judge evaluations with a blocking CI gate |
 | `eventing` | Durable event bus (at-least-once delivery, DLQ, replay) |

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -9,7 +9,7 @@ import (
 	"net/http"
 )
 
-type stubDoer struct {
+type stubDoer struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
 	cardBytes  []byte
 	cardStatus int
 	rpcBytes   []byte
@@ -22,7 +22,7 @@ type stubDoer struct {
 	getCount  int
 }
 
-func (s *stubDoer) Do(req *http.Request) (*http.Response, error) {
+func (s *stubDoer) Do(req *http.Request) (*http.Response, error) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	switch req.Method {
 	case http.MethodGet:
 		s.getCount++
@@ -40,13 +40,13 @@ func (s *stubDoer) Do(req *http.Request) (*http.Response, error) {
 	}
 }
 
-func orDefault(v, d int) int {
+func orDefault(v, d int) int { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	if v == 0 {
 		return d
 	}
 	return v
 }
-func mkResp(status int, body []byte) *http.Response {
+func mkResp(status int, body []byte) *http.Response { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	return &http.Response{
 		StatusCode: status,
 		Body:       io.NopCloser(bytes.NewReader(body)),

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test } from './fixtures/ollama'
@@ -89,6 +89,26 @@ test('palette opens known sessions, installed tools and settings at both widths'
   ).toBeVisible({ timeout: 60_000 })
   const sessionURL = new URL(page.url())
   expect(sessionURL.searchParams.get('session')).toBeTruthy()
+  // F1: on a session, the palette opens on that session's own verbs, under its
+  // title and before every other group, and Enter on the first one acts on it.
+  await page.keyboard.press('Control+k')
+  const onSession = page.getByRole('dialog')
+  const verbs = onSession.getByRole('group', { name: /^For / })
+  await expect(verbs).toBeVisible()
+  await expect(onSession.getByRole('option').first()).toHaveText('Rename…')
+  await page.screenshot({ path: 'playwright-report/palette-on-session.png' })
+  await page.keyboard.press('Enter')
+  const rename = page.getByRole('dialog', { name: 'Rename session' })
+  await expect(rename.getByRole('textbox', { name: 'Name' })).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('Board summary 4945')
+  await page.keyboard.press('Enter')
+  await expect(rename).not.toBeVisible()
+  await expect(
+    page
+      .getByRole('heading', { name: 'Board summary 4945', exact: true })
+      .first(),
+  ).toBeVisible()
   await openWorkingFold(page)
   const railTitle = page.getByTestId('rail-row-name').first()
   await expect(railTitle).toBeAttached()
@@ -116,17 +136,17 @@ test('palette opens known sessions, installed tools and settings at both widths'
   await expect(page.getByTestId('tool-codex')).toBeVisible({ timeout: 120_000 })
 
   for (const theme of ['light', 'dark']) {
-    await page.keyboard.press('Control+k')
-    await page.getByRole('dialog').getByRole('combobox').fill('Theme')
-    await page
-      .getByRole('dialog')
-      .getByRole('option', {
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.type(`>${theme}`)
+    await expect(
+      page.getByRole('dialog').getByRole('option', {
         name: theme === 'light' ? 'Light' : 'Dark',
         exact: true,
-      })
-      .click()
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 900 })
+      }),
+    ).toBeVisible()
+    await page.keyboard.press('Enter')
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
       for (const object of ['session', 'tool', 'setting'] as const) {
         await page.goto('/sessions')
         await openWorkingFold(page)
@@ -137,7 +157,7 @@ test('palette opens known sessions, installed tools and settings at both widths'
             .getByRole('option')
             .first(),
         ).toBeAttached()
-        await page.keyboard.press('Control+k')
+        await page.keyboard.press('ControlOrMeta+k')
         const palette = page.getByRole('dialog')
         const query =
           object === 'session'
@@ -145,7 +165,8 @@ test('palette opens known sessions, installed tools and settings at both widths'
             : object === 'tool'
               ? 'Codex'
               : 'Sign-in'
-        await palette.getByRole('combobox').fill(query)
+        await expect(palette.getByRole('combobox')).toBeFocused()
+        await page.keyboard.type(query)
         const result = palette.getByRole('option', {
           name:
             object === 'session'
@@ -158,7 +179,7 @@ test('palette opens known sessions, installed tools and settings at both widths'
         await page.screenshot({
           path: `playwright-report/palette-${theme}-${width}-${object}.png`,
         })
-        await result.click()
+        await page.keyboard.press('Enter')
         await expect(palette).not.toBeVisible()
         if (object === 'session') {
           await expect

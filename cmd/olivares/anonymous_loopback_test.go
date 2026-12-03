@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,17 +26,21 @@ import (
 // API descriptions, discovery metadata and the unauthenticated metrics scrape.
 var publicReads = map[string]bool{
 	"GET /healthz": true, "GET /livez": true, "GET /readyz": true, "GET /pod-readyz": true,
-	"GET /status": true, "GET /metrics": true, "GET /v1/server-info": true,
+	"GET /status": true, "GET /metrics": true, "GET /v1/server-info": true, "GET /v1/server/ca.crt": true,
 	"GET /openapi.json": true, "GET /openapi.beta.json": true,
 	"GET /.well-known/authzen-configuration": true, "GET /.well-known/oauth-authorization-server": true,
+	// The passkey sign-in's options: a single-use challenge for whoever asks, kept
+	// in a bounded store and naming no account; nothing is written.
+	"POST /v1/auth/webauthn/sign-in/options": true,
 }
 
 // proofRoutes take no credential because the request itself carries the proof
-// (setup token, password, IdP or jwt-bearer assertion, pending login credential,
-// single-use invite token). Without that proof they answer a proofRefusal.
+// (setup token, password, passkey assertion, IdP or jwt-bearer assertion, pending login credential,
+// single-use invite token, read by accept and by preview). Without that proof they answer a proofRefusal.
 var proofRoutes = map[string]bool{
 	"POST /v1/setup":                        true,
 	"POST /v1/auth/login":                   true,
+	"POST /v1/auth/webauthn/sign-in":        true, // the passkey's signed assertion
 	"POST /v1/auth/token":                   true,
 	"GET /v1/auth/federation/start":         true,
 	"GET /v1/auth/federation/saml/metadata": true,
@@ -46,6 +50,7 @@ var proofRoutes = map[string]bool{
 	"POST /v1/auth/totp/activate":           true,
 	"POST /v1/auth/totp/challenge":          true,
 	"POST /v1/invites/accept":               true,
+	"POST /v1/invites/preview":              true, // A person not yet signed in previews an invitation; the token in the body is the gate and is not spent.
 
 	// The IdP supplies a signed logout_token, not a session credential.
 	"POST /v1/auth/federation/oidc/backchannel-logout": true,
@@ -166,8 +171,12 @@ func TestNoAnonymousWriteOrAdminFromLoopback(t *testing.T) {
 			}
 		}
 	}
-	// The product router serves over a thousand routes; a walk below that is no longer it.
-	if checked < 1000 {
+	// A floor, not an exact count: a walk far below the router is no longer it. The paid
+	// modules are wired in the licensed build only, so the router of this build serves fewer
+	// routes than it did (723 in the development tree and 713 in its Community export, measured
+	// on 2026-12-02 once the paid modules left the Community export); the licensed build serves
+	// more.
+	if checked < 600 {
 		t.Fatalf("the walk checked only %d routes; this test would pass vacuously", checked)
 	}
 	t.Logf("checked %d routes from IPv4 and IPv6 loopback, over plain HTTP and TLS", checked)

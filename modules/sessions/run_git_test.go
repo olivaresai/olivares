@@ -1,6 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+//go:build linux
 
 package sessions
 
@@ -14,7 +16,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -24,12 +28,79 @@ import (
 
 func gitPanelFixture(t *testing.T) sessionGit {
 	t.Helper()
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("Landlock unavailable")
-	}
+	confine.RequireLandlock(t, 0)
 	repo := gitRepoFixture(t)
 	m := New(WithConfinement([]string{t.TempDir()}, true))
 	return sessionGit{module: m, dir: repo, preset: PresetEditsAndCommands}
+}
+
+// A paused rebase continues as the person, and one whose remaining steps run commands
+// is refused: the engine does not run a command the session's tool wrote.
+// Continuing this rebase runs session Git under Linux Landlock.
+func TestSessionGitContinuesARebaseAndRefusesItsCommands(t *testing.T) {
+	g := gitPanelFixture(t)
+	repo := conflictFixture(t)
+	g.dir = repo
+	ctx := t.Context()
+	p := auth.Principal{Kind: auth.KindUser, DisplayName: "Session Person", Email: "person@example.invalid"}
+	worktreeGitOut(t, repo, "switch", "-q", "other")
+	gitStopsOnConflict(t, repo, "rebase", "main")
+	if kind := g.operation(); kind != "rebase" {
+		t.Fatalf("operation = %q, want rebase", kind)
+	}
+	if err := g.resolve(ctx, "README", "theirs", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.continueOperation(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if got := worktreeGitOut(t, repo, "log", "-1", "--format=%cn|%s"); got != "Session Person|theirs" || g.operation() != "" {
+		t.Fatalf("rebased = %q, operation %q", got, g.operation())
+	}
+
+	marker := filepath.Join(t.TempDir(), "ran")
+	worktreeGitOut(t, repo, "reset", "-q", "--hard", "other@{1}")
+	gitStopsOnConflict(t, repo, "rebase", "--exec", "touch "+marker, "main")
+	if err := g.resolve(ctx, "README", "theirs", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.continueOperation(ctx, p); statusOf(err) != http.StatusConflict {
+		t.Fatalf("continue with exec steps = %v, want 409", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("the rebase's command ran")
+	}
+	if err := g.continueOperation(ctx, auth.Principal{}); err == nil {
+		t.Fatal("continue without a person accepted")
+	}
+	g.preset = PresetReadOnly
+	if err := g.abortOperation(ctx); statusOf(err) != http.StatusForbidden {
+		t.Fatalf("read-only abort = %v, want 403", err)
+	}
+	if g.operation() != "rebase" {
+		t.Fatal("a refused abort ended the rebase")
+	}
+}
+
+// Reading real Git hunks uses Linux Landlock even in a read-only session.
+func TestSessionGitReadOnlySessionCannotStageAHunk(t *testing.T) {
+	g := gitPanelFixture(t)
+	fixtureWrite(t, g.dir, "README", "changed\n")
+	ctx := t.Context()
+	hunks, err := g.hunks(ctx, "README")
+	if err != nil || len(hunks.Unstaged) != 1 {
+		t.Fatalf("hunks = %+v %v", hunks, err)
+	}
+	g.preset = PresetReadOnly
+	if hunks, err := g.hunks(ctx, "README"); err != nil || len(hunks.Unstaged) != 1 {
+		t.Fatalf("read-only hunks = %+v %v", hunks, err)
+	}
+	if err := g.stageHunk(ctx, "README", hunks.Unstaged[0].ID, false); statusOf(err) != http.StatusForbidden {
+		t.Fatalf("read-only stage hunk = %v, want 403", err)
+	}
+	if staged := worktreeGitOut(t, g.dir, "diff", "--cached"); staged != "" {
+		t.Fatalf("a read-only session staged %q", staged)
+	}
 }
 
 func TestSessionGitActions(t *testing.T) {
@@ -101,9 +172,7 @@ func TestSessionGitActions(t *testing.T) {
 // same confinement as every session Git command: status says it is none (404), init makes
 // it one on branch main, a second init is refused, and a read-only session cannot init.
 func TestSessionGitInitializesAFolder(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("Landlock unavailable")
-	}
+	confine.RequireLandlock(t, 0)
 	ctx := context.Background()
 	m := New(WithConfinement([]string{t.TempDir()}, true))
 	g := sessionGit{module: m, dir: t.TempDir(), preset: PresetEditsAndCommands}
@@ -222,10 +291,39 @@ func TestSessionGitPolicyAndHostileConfiguration(t *testing.T) {
 	}
 }
 
-func TestSessionGitHTTP(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("Landlock unavailable")
+func TestSessionGitPlainFolderHTTP(t *testing.T) {
+	m := New(WithConfinement([]string{t.TempDir()}, true))
+	h := newHarness(t, m)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "plain-folder")
+	workspace, _ := launchTargetWorkspaces(t, m, tenant)
+	folder := t.TempDir()
+	ws := registerTestWorkspace(t, m, tenant, folder)
+	seedLaunchTargetRun(t, m, tenant, workspace, "plain-run", nil, func(rec model.Record) {
+		rec[colRunWorkspacePath] = folder
+		rec[colWorkspaceRef] = ws
+		rec[colState] = stateStopped
+		rec[colPermissionMode] = "dontAsk"
+	})
+	got := h.do("GET", "/v1/m/sessions/runs/plain-run/git", admin, tenantHdr(tenant))
+	if got.code != http.StatusOK || got.body["repository"] != false {
+		t.Fatalf("plain folder status = %d %s; want 200, repository false", got.code, got.raw)
 	}
+	// A viewer does not reach a session it did not start: its Git read is the 404 of the run.
+	reader := h.viewerToken(admin, tenant, "plain-reader@example.invalid")
+	if denied := h.do("GET", "/v1/m/sessions/runs/plain-run/git", reader, tenantHdr(tenant)); denied.code != http.StatusNotFound {
+		t.Fatalf("plain folder permission = %d, want 404", denied.code)
+	}
+	if missing := h.do("GET", "/v1/m/sessions/runs/missing-run/git", admin, tenantHdr(tenant)); missing.code != http.StatusNotFound {
+		t.Fatalf("missing session = %d, want 404", missing.code)
+	}
+	if _, err := os.Stat(filepath.Join(folder, ".git")); !os.IsNotExist(err) {
+		t.Fatalf("status changed the folder: %v", err)
+	}
+}
+
+func TestSessionGitHTTP(t *testing.T) {
+	confine.RequireLandlock(t, 0)
 	repo := gitRepoFixture(t)
 	m := New(WithConfinement([]string{t.TempDir()}, true))
 	h := newHarness(t, m)
@@ -243,17 +341,25 @@ func TestSessionGitHTTP(t *testing.T) {
 	base := "/v1/m/sessions/runs/git-run/git"
 	doc := api.ModuleOpenAPIDocument([]api.Module{m})
 	statusOp := doc["paths"].(map[string]any)["/v1/m/sessions/runs/{ref}/git"].(map[string]any)["get"].(map[string]any)
-	if got := h.do("GET", base, admin, tenantHdr(tenant)); got.code != http.StatusOK || got.body["branch"] != "main" {
+	if got := h.do("GET", base, admin, tenantHdr(tenant)); got.code != http.StatusOK || got.body["branch"] != "main" || got.body["repository"] != true {
 		t.Fatalf("status: %d %s", got.code, got.raw)
 	} else {
 		assertPublished(t, "Git status", statusOp, got)
+		// The commit and tree a publication of this folder names (gitpublish pushes).
+		head, _ := got.body["head"].(map[string]any)
+		commit, _ := head["commit"].(string)
+		tree, _ := head["tree"].(string)
+		if !validGitObjectID(commit) || !validGitObjectID(tree) || commit != strings.TrimSpace(worktreeGitOut(t, repo, "rev-parse", "HEAD")) {
+			t.Fatalf("status head = %v, want the folder's HEAD commit and tree", got.body["head"])
+		}
 	}
+	// A viewer does not reach a session it did not start: its read and every act answer 404.
 	reader := h.viewerToken(admin, tenant, "git-reader@example.invalid")
-	if got := h.do("GET", base, reader, tenantHdr(tenant)); got.code != http.StatusForbidden {
+	if got := h.do("GET", base, reader, tenantHdr(tenant)); got.code != http.StatusNotFound {
 		t.Fatalf("reader status: %d %s", got.code, got.raw)
 	}
 	for _, action := range []string{"stage", "unstage", "commit", "branch"} {
-		if got := h.doJSON("POST", base+"/"+action, reader, map[string]any{}, tenantHdr(tenant)); got.code != http.StatusForbidden {
+		if got := h.doJSON("POST", base+"/"+action, reader, map[string]any{}, tenantHdr(tenant)); got.code != http.StatusNotFound {
 			t.Fatalf("reader %s: %d %s", action, got.code, got.raw)
 		}
 	}
@@ -364,9 +470,7 @@ func TestSessionGitHooksAndPinnedRoot(t *testing.T) {
 }
 
 func TestSessionGitHTTPLinkedWorkspaceAndAudit(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("Landlock unavailable")
-	}
+	confine.RequireLandlock(t, 0)
 	repo := gitRepoFixture(t)
 	linked := filepath.Join(t.TempDir(), "linked")
 	worktreeGitOut(t, repo, "worktree", "add", "-b", "owned-session", "--", linked, "main")
@@ -480,4 +584,84 @@ func TestSessionGitStatusChildCannotWrite(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(g.dir, "status-child-wrote")); !os.IsNotExist(err) {
 		t.Fatal("status child wrote inside the session folder")
 	}
+}
+
+// The work-tree read says, per changed file, the lines it gained and lost against HEAD and
+// when it was last written, with its size, so the console can show +N −M and tell a file
+// that changed again from one that did not. A file with no committed side (untracked, or
+// any file before the first commit) gained all its lines and lost none; a binary file has
+// no line counts, as git's own numstat gives none; a deleted file has no size or time.
+func TestSessionGitStatusCountsAndMarksEachFile(t *testing.T) {
+	g := gitPanelFixture(t)
+	written := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	write := func(dir, name, body string) {
+		t.Helper()
+		fixtureWrite(t, dir, name, body)
+		if err := os.Chtimes(filepath.Join(dir, name), written, written); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(g.dir, "README", "changed\nmore\n")
+	write(g.dir, "new.txt", "one\ntwo\nthree\n")
+	write(g.dir, "blob.bin", "a\x00b")
+	if err := os.Remove(filepath.Join(g.dir, "sub", "inner.txt")); err != nil {
+		t.Fatal(err)
+	}
+	type want struct {
+		added, removed int // -1: no counts
+		size           int64
+		gone           bool
+	}
+	check := func(name string, files []gitpublish.LocalFile, wants map[string]want) {
+		t.Helper()
+		if len(files) != len(wants) {
+			t.Fatalf("%s: files = %+v, want %d", name, files, len(wants))
+		}
+		for _, f := range files {
+			w, ok := wants[f.Path]
+			if !ok {
+				t.Fatalf("%s: unexpected %+v", name, f)
+			}
+			if w.added < 0 {
+				if f.Added != nil || f.Removed != nil {
+					t.Fatalf("%s: %s counts = %v %v, want none", name, f.Path, f.Added, f.Removed)
+				}
+			} else if f.Added == nil || f.Removed == nil || *f.Added != w.added || *f.Removed != w.removed {
+				t.Fatalf("%s: %s counts = %v %v, want +%d -%d", name, f.Path, f.Added, f.Removed, w.added, w.removed)
+			}
+			if w.gone {
+				if f.Size != nil || f.ModifiedAt != "" {
+					t.Fatalf("%s: deleted %s has size %v and time %q", name, f.Path, f.Size, f.ModifiedAt)
+				}
+				continue
+			}
+			if f.Size == nil || *f.Size != w.size || f.ModifiedAt != written.Format(time.RFC3339) {
+				t.Fatalf("%s: %s size %v time %q, want %d %s", name, f.Path, f.Size, f.ModifiedAt, w.size, written.Format(time.RFC3339))
+			}
+		}
+	}
+	status, err := g.status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("committed", status.Files, map[string]want{
+		"README":        {added: 2, removed: 1, size: 13},
+		"new.txt":       {added: 3, removed: 0, size: 14},
+		"blob.bin":      {added: -1, size: 3},
+		"sub/inner.txt": {added: 0, removed: 1, gone: true},
+	})
+
+	g.dir = t.TempDir()
+	worktreeGitOut(t, g.dir, "init", "-q", "-b", "main")
+	write(g.dir, "staged.txt", "a\nb\n")
+	worktreeGitOut(t, g.dir, "add", "staged.txt")
+	write(g.dir, "loose.txt", "c\n")
+	status, err = g.status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("before the first commit", status.Files, map[string]want{
+		"staged.txt": {added: 2, removed: 0, size: 4},
+		"loose.txt":  {added: 1, removed: 0, size: 2},
+	})
 }

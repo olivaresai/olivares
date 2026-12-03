@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -63,8 +63,9 @@ func TestCommunityGovernanceBreakGlassReferenceDescriptions(t *testing.T) {
 				if strings.TrimSpace(cmd.Short) == "" {
 					t.Error("preserved Community command has no reference summary")
 				}
-				if !strings.Contains(cmd.Short, "Business edition") {
-					t.Errorf("summary %q must state Business edition availability", cmd.Short)
+				// The help names the edition in full (edition_breakglass_cmd_noenterprise.go).
+				if !strings.Contains(cmd.Short, "Olivares AI Business") {
+					t.Errorf("summary %q must name Olivares AI Business, the edition that has it", cmd.Short)
 				}
 				if cmd.Hidden != (path == "olivares governance breakglass") {
 					t.Errorf("hidden state changed: %v", cmd.Hidden)

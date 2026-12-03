@@ -1,6 +1,6 @@
 # Optional idle session stops
 
-Session auto-stop is an instance setting in Community, off by default. A system
+Session auto-stop is an instance setting in Olivares AI Community, off by default. A system
 administrator can change it in **Settings → Session memory** or with:
 
 ```sh

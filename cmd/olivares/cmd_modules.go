@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,9 +9,10 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/spf13/cobra"
+
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/spf13/cobra"
 )
 
 const modulesSelectionPath = "/v1/console/modules"
@@ -62,9 +63,13 @@ func newModulesCmd() *cobra.Command {
 		root.AddCommand(&cobra.Command{
 			Annotations: map[string]string{"changes_data": "write"},
 			Use:         verb + " <name>", Short: "Turn " + verb + " a module in the saved selection",
-			Long: "Keep the other selected modules and turn " + verb + " the named module. The engine restarts\n" +
-				"once if its running modules change, and the restart stops the running sessions (each\n" +
-				"can be resumed). Kernel modules and required dependencies stay on.\n" +
+			Long: "Keep the other selected modules and turn " + verb + " the named module. The running engine\n" +
+				"applies the change at once and no running session stops. Kernel modules and required\n" +
+				"dependencies stay on.\n" +
+				"A change to eventing (or to a module that turns it on or off), or turning the inference\n" +
+				"proxy off while sessions route their model calls through it, applies at the next start:\n" +
+				"with no session running the engine restarts once to apply it; otherwise it is saved,\n" +
+				"the command exits with an error that says so, and no session stops.\n" +
 				"Data is kept when a module is off. Check the result with olivares modules ls.",
 			Example: "  olivares modules " + verb + " adoption", Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -92,13 +97,9 @@ func newModulesCmd() *cobra.Command {
 				}
 				return renderOut(cmd, func(out io.Writer) error {
 					message := "Module selection saved."
+					// The engine restarts to apply a change only when no session runs.
 					if state.Restarting {
 						message += " The engine is restarting once to apply it; then run olivares modules ls."
-						if n := state.RunningSessions; n == 1 {
-							message += " 1 running session stops; resume it to continue."
-						} else if n > 1 {
-							message += fmt.Sprintf(" %d running sessions stop; resume each one to continue.", n)
-						}
 					}
 					_, err := fmt.Fprintln(out, message)
 					return err

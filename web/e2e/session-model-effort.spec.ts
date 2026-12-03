@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,7 +11,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openAdvancedSession } from './session-launch-form'
+import { openAdvancedSession, openStartComposer } from './session-launch-form'
 import { sessionToken } from './live-session'
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
@@ -160,16 +160,14 @@ test.describe('cached sign-in eligibility in the launch forms', () => {
       await expect(form).toBeVisible()
       // Store an explicit tool choice; the first-ready fallback would move to Codex
       // when Claude becomes unavailable and would not exercise Claude's cached data.
-      const tool = form.getByRole('combobox', { name: 'Tool', exact: true })
-      await tool.click()
-      await page.getByRole('option', { name: 'Codex', exact: true }).click()
-      await tool.click()
-      await page
-        .getByRole('option', { name: 'Claude Code', exact: true })
+      const tool = form.getByRole('radiogroup', { name: 'Tool', exact: true })
+      await tool.getByRole('radio', { name: 'Codex', exact: true }).click()
+      await tool
+        .getByRole('radio', { name: 'Claude Code', exact: true })
         .click()
       await expect.poll(() => catalogReads).toBeGreaterThan(0)
       await expect(
-        form.getByRole('button', { name: 'Start', exact: true }),
+        form.getByRole('button', { name: 'Start session', exact: true }),
       ).toBeEnabled()
       const initialCatalogReads = catalogReads
       // The first form really fetched and cached the reuse sign-in under this authority.
@@ -193,7 +191,7 @@ test.describe('cached sign-in eligibility in the launch forms', () => {
         ).toContainText('fixture-model')
       else
         await expect(
-          form.getByRole('button', { name: 'Start', exact: true }),
+          form.getByRole('button', { name: 'Start session', exact: true }),
         ).toBeDisabled()
       await form
         .getByRole('button', { name: 'More options', exact: true })
@@ -205,7 +203,7 @@ test.describe('cached sign-in eligibility in the launch forms', () => {
         form.getByRole('combobox', { name: 'Account', exact: true }),
       ).toContainText('Select an account')
       await expect(
-        form.getByRole('button', { name: 'Start', exact: true }),
+        form.getByRole('button', { name: 'Start session', exact: true }),
       ).toBeDisabled()
       expect(catalogReads).toBe(initialCatalogReads)
     })
@@ -320,11 +318,14 @@ test.describe('model and effort are chosen where a session is started', () => {
       timeout: 30_000,
     })
     await expect(page.getByTestId('thread-tool')).toHaveText('Claude Code')
-    // Model and effort are two pickers.
+    // Model and effort are one picker, named for both.
     await expect(composer.getByTestId('composer-tool-model')).toHaveText(
-      'Claude Sonnet 5.5',
+      'Claude Sonnet 5.5 · High',
     )
-    await expect(composer.getByTestId('composer-effort')).toHaveText('High')
+    await expect(composer.getByTestId('composer-tool-model')).toHaveAttribute(
+      'aria-label',
+      'Model: Claude Sonnet 5.5, effort High',
+    )
     await expect(composer.getByTestId('composer-tool-model')).toHaveAttribute(
       'title',
       /claude-sonnet-5-5/,
@@ -398,10 +399,7 @@ test.describe('folder-first launch', () => {
       },
     )
     await page.goto('/sessions')
-    await page
-      .locator('#work-pane-rail')
-      .getByRole('button', { name: 'New session', exact: true })
-      .click()
+    await openStartComposer(page)
     const folder = page.getByRole('button', {
       name: 'Folder: Choose a folder',
       exact: true,
@@ -413,12 +411,14 @@ test.describe('folder-first launch', () => {
     await message.fill('Inspect this folder')
     await message.press('Enter')
     await expect(
-      page.getByRole('button', { name: 'Start', exact: true }),
+      page.getByRole('button', { name: 'Start session', exact: true }),
     ).toBeDisabled()
     await page.getByRole('button', { name: /^Model: / }).click()
     await page.getByRole('option', { name: /Sonnet/i }).click()
-    await page.getByRole('button', { name: /^Effort: / }).click()
-    await page.getByRole('menuitemradio', { name: 'High', exact: true }).click()
+    // The effort is chosen in the model's own pill, under its list.
+    await page.getByRole('combobox', { name: 'Effort', exact: true }).click()
+    await page.getByRole('option', { name: 'High', exact: true }).click()
+    await page.keyboard.press('Escape')
     await folder.click()
     await page.getByRole('menuitemradio', { name: 'Another folder…' }).click()
     await page
@@ -452,14 +452,15 @@ test.describe('folder-first launch', () => {
     await expect(
       page.getByText('folder-first.txt', { exact: true }).first(),
     ).toBeVisible()
-    await page.getByRole('radio', { name: 'Terminal', exact: true }).click()
     const terminalOpened = page.waitForResponse(
       (r) =>
         /\/terminals$/.test(new URL(r.url()).pathname) &&
         r.request().method() === 'POST',
     )
+    // Opening the drawer starts a shell.
     await page
-      .getByRole('button', { name: 'Open terminal', exact: true })
+      .getByTestId('terminal-drawer')
+      .getByRole('button', { name: 'Terminal', exact: true })
       .click()
     expect((await terminalOpened).status()).toBe(201)
     await expect(page.getByTestId('terminal-screen')).toBeVisible()
@@ -470,12 +471,13 @@ test.describe('folder-first launch', () => {
       process.env.E2E_SESSION_FOLDER!,
     )
     await page
-      .getByRole('button', { name: 'Close terminal', exact: true })
+      .getByRole('button', { name: 'Close Terminal 1', exact: true })
       .click()
     await page
-      .locator('#work-pane-rail')
-      .getByRole('button', { name: 'New session', exact: true })
+      .getByRole('dialog', { name: 'Close Terminal 1?', exact: true })
+      .getByRole('button', { name: 'Close terminal', exact: true })
       .click()
+    await openStartComposer(page)
     await page.getByRole('button', { name: /^Folder: / }).click()
     await page
       .getByRole('menuitemradio', {
@@ -491,7 +493,9 @@ test.describe('folder-first launch', () => {
     await page
       .getByRole('textbox', { name: 'First message (optional)' })
       .fill('Work without a registered folder')
-    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await page
+      .getByRole('button', { name: 'Start session', exact: true })
+      .click()
     const privateResponse = await privateLaunch
     expect(privateResponse.status()).toBe(201)
     const privateRun = await privateResponse.json()
@@ -499,7 +503,8 @@ test.describe('folder-first launch', () => {
     await page.goto(
       `/sessions?session=run:${privateRun.run_ref}&pane=context&panel=files`,
     )
-    for (const name of ['Changes', 'Files', 'Terminal'])
+    // Changes may carry a file count, so it is matched with one.
+    for (const name of [/^Changes( \d+\+?)?$/, 'Files', 'Terminal'])
       await expect(page.getByRole('radio', { name, exact: true })).toHaveCount(
         0,
       )

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -8,11 +8,13 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
-	jose "github.com/go-jose/go-jose/v4"
-	"github.com/olivaresai/olivares/sdk/model"
 	"strings"
 	"sync"
 	"testing"
+
+	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/olivaresai/olivares/sdk/model"
 )
 
 // --- fakeSink ----------------------------------------------------------------

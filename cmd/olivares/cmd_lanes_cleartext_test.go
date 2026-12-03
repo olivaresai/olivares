@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -13,18 +13,23 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
+// cleartextLane is one request of a CLI lane: the route it reaches and the argv that sends it.
+type cleartextLane struct {
+	name, method, path string
+	args               []string
+}
+
+// cleartextLanes are the requests TestCLILanesCleartextOptIn asks, one per CLI transport. A test file the Community
+// export withholds with its command adds that command's requests in its init
+// (cmd_voice_agentexec_test.go, cmd_knowledge_datalane_test.go).
+var cleartextLanes = []cleartextLane{
+	// A Community verb of the observe lane, so the opt-in is held in every build.
+	{"observe", http.MethodGet, "/v1/m/governance/killswitch", []string{"governance", "killswitch", "ls"}},
+}
+
 func TestCLILanesCleartextOptIn(t *testing.T) {
 	prepareDatalaneCLITest(t)
-	for _, lane := range []struct {
-		name, method, path string
-		args               []string
-	}{
-		{"observe", http.MethodGet, "/v1/m/health/status", []string{"health", "status"}},
-		{"agent-exec", http.MethodGet, "/v1/m/voice/sessions", []string{"voice", "sessions", "ls"}},
-		{"agent-exec-stream", http.MethodGet, "/v1/m/voice/sessions/session-1/stream", []string{"voice", "sessions", "stream", "session-1"}},
-		{"datalane", http.MethodGet, "/v1/m/knowledge/kbs", []string{"knowledge", "kbs", "ls"}},
-		{"datalane-raw", http.MethodPost, "/v1/m/knowledge/memory/import", []string{"knowledge", "memory", "import", "--bundle-file", "-"}},
-	} {
+	for _, lane := range cleartextLanes {
 		t.Run(lane.name, func(t *testing.T) {
 			for _, opt := range []struct {
 				name, env string

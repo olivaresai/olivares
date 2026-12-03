@@ -1,10 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { renderIntel, screen, waitFor } from '@/test/intel'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import type { LiveDTO } from './types'
 import { mergeSessions } from './provenance'
@@ -16,8 +16,8 @@ const auth = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
 const setPeers = vi.hoisted(() => vi.fn())
-vi.mock('@/features/agentops/api', async (original) => {
-  const real = await original<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (original) => {
+  const real = await original<typeof import('@/lib/api/sessions/api')>()
   return { ...real, agentOpsApi: { ...real.agentOpsApi, setPeers } }
 })
 
@@ -139,7 +139,11 @@ describe('Can message (COMMS-PATH #5)', () => {
     await user.click(screen.getByRole('checkbox', { name: 'B' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
-      expect(setPeers).toHaveBeenCalledWith('A', { peers: ['osn_b'] }),
+      expect(setPeers).toHaveBeenCalledWith(
+        'A',
+        { peers: ['osn_b'] },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
   })
 
@@ -154,9 +158,13 @@ describe('Can message (COMMS-PATH #5)', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
-      expect(setPeers).toHaveBeenCalledWith('A', {
-        peers_rule: 'same-template',
-      }),
+      expect(setPeers).toHaveBeenCalledWith(
+        'A',
+        {
+          peers_rule: 'same-template',
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
   })
 
@@ -202,7 +210,8 @@ describe('Can message (COMMS-PATH #5)', () => {
   it('is not offered on an engine whose runs carry no peers field', () => {
     const old = mergeSessions(
       [a.live],
-      [{ ...a.run, peers: undefined } as RunDTO],
+      // An older engine sends no peers field, which the generated type requires.
+      [{ ...a.run, peers: undefined } as unknown as RunDTO],
     )[0]!
     renderIntel(<CanMessage session={old} sessions={[old]} />)
     expect(screen.queryByTestId('can-message')).toBeNull()

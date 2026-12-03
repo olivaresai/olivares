@@ -1,7 +1,7 @@
 ---
 title: "用 Docker Compose 上手"
 description: >-
-  用随附的 Compose 栈运行 control plane：默认加固的单节点 SQLite、一个 Postgres 多租户 override，
+  用随附的 Compose 栈运行 Olivares AI：默认加固的单节点 SQLite、一个 Postgres 多租户 override，
   以及一个加密的灾难恢复备份 profile——含首次启动安装 token。
 sidebar:
   order: 2
@@ -11,15 +11,15 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 仓库在 `deploy/compose/` 下随附一个 Compose 栈：一个加固的单节点部署（嵌入式 SQLite、零外部依赖），
 外加两个 overlay——一个 **Postgres 多租户** override 和一个**灾难恢复备份** profile。本教程带你从
-`up -d` 到一个已配置且带备份的 control plane。
+`up -d` 到一个已配置且带备份的服务器。
 
 容器包装的是与其他每种安装**相同的单一二进制文件**；仅打包方式不同。下面的命令是该栈自己有文档记录的入口点
 （`deploy/compose/*.yml`），它们驱动的首次运行流程，与[单节点教程](/tutorials/getting-started/single-node/)中
 针对二进制端到端验证过的流程相同。
 
 {/* release */}
-<Aside type="caution" title="Olivares 0.9">
-下一个版本是 `0.9`，其 GitHub 发行尚未发布。以下命令描述计划中的产物。发布前请从源码构建，发布后也应在使用前验证每个产物。观测到的发布状态记录在 `docs/releases/0.9-install-surfaces.json`。
+<Aside type="note" title="Olivares AI 1.0.0">
+在生产环境部署前，请先校验已发布的 Olivares AI `1.0.0` 容器镜像与摘要。
 </Aside>
 {/* /release */}
 
@@ -29,11 +29,15 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 1. 启动它：
 
-   如果 AppArmor 管控用户命名空间的创建，请先在 Docker 守护进程所在主机上按 `deploy/compose/README.md` 中的“Session confinement on AppArmor hosts”完成配置，再启动服务。
+   如果 AppArmor 限制用户命名空间的创建，请先在 Docker 守护进程所在主机上按 `deploy/compose/README.md` 中的“Session confinement on AppArmor hosts”完成配置，再启动服务。
 
    ```bash
+   grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+     printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
+
+   `printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称，与软件包显示的名称相同。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
 
    你按设计会得到：
 
@@ -63,7 +67,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
    ```bash
    curl -ksf -X POST https://localhost:8443/v1/setup \
      -H 'Content-Type: application/json' \
-     -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+     -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
    ```
 
 </Steps>

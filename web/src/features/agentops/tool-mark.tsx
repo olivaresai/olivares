@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,7 +8,7 @@
 // letters and color, so a tool reads the same everywhere.
 import { MonoMark } from '@/components/ui/mono-mark'
 import { cn } from '@/lib/utils'
-import { engineTool, toolName } from './engine-tools'
+import { engineTool, toolName } from '@/lib/api/sessions/engine-tools'
 
 export function ToolMark({
   driver,

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -148,7 +148,7 @@ func EncodeTrustDocument(doc TrustDocument) ([]byte, error) {
 
 // Apply merges the document over base and returns the resulting keyring. A document entry with
 // the KID of a base key replaces that key's state, epoch and window; other entries are added.
-// Entries taken from the document are labelled with source "data-dir".
+// Entries taken from the document are labeled with source "data-dir".
 func (d TrustDocument) Apply(base []TrustedKey) (Keyring, error) {
 	byKID := make(map[string]TrustDocumentKey, len(d.Keys))
 	for i, k := range d.Keys {

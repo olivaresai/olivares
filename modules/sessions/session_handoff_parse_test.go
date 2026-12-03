@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,7 @@ import (
 // A log with a failed turn, an updated message and a tool call that gained its result
 // reads as the conversation the tool itself holds.
 func TestReadGeminiConversation_FollowsTheLog(t *testing.T) {
+	//nolint:misspell // the Gemini CLI's own transcript text, kept verbatim
 	const log = `{"sessionId":"s","kind":"main"}
 {"id":"ctx","type":"user","content":[{"text":"<session_context>\nThis is the Gemini CLI.\n</session_context>"}]}
 {"$set":{"lastUpdated":"t"}}

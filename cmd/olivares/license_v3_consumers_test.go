@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 )
 
@@ -425,12 +426,12 @@ func TestTheCLIReportShowsEveryPurchasedLine(t *testing.T) {
 	doc := string(raw)
 	for _, want := range []string{
 		"pdt_0NkL6fPms1DwlDsUUcawf", // the base product
-		// `adn_` is the Dodo add-on product-id PREFIX, not a misspelling of "and": the id
+		// The add-on id below starts with the Dodo add-on product-id PREFIX, not a misspelling of "and": the id
 		// is four times over in the SIGNED cross-language vector this test verifies
 		// (core/license/testdata/credential_v3_ts_vector.json), whose bytes cannot be
 		// edited to match without invalidating the signature. The misspell pass of
 		// 9e077afb5 rewrote it here and left this test red.
-		"adn_0NkL6ebYpt2k6K5c973u8", // the add-on, which a flat report would have dropped
+		"adn_0NkL6ebYpt2k6K5c973u8", //nolint:misspell // external product id, not a word; the add-on, which a flat report would have dropped
 		`"issuance_phase":"term"`,
 		`"issuance_phase":"refund_window"`, // the two lines are in DIFFERENT phases
 		"cred_01JZQAP6C8M4R2T7V9W1X3Y5ZA",
@@ -674,12 +675,34 @@ func TestTheHolderExposesTheSignedGrantList(t *testing.T) {
 	}
 }
 
+// TestBootWiresTheGrantListSeam: boot hands the edition's seat policy the engine's live
+// license holder, the one the license service reconciles, and a CRL view. It records what
+// a real boot passes through the port instead of reading boot.go's text, so it follows the
+// wiring however the call is written.
 func TestBootWiresTheGrantListSeam(t *testing.T) {
-	src, err := os.ReadFile("boot.go")
-	if err != nil {
-		t.Fatal(err)
+	previous := thisEdition
+	t.Cleanup(func() { thisEdition = previous })
+	var holders []*licenseHolder
+	var crls []crlViewFunc
+	thisEdition.scopedSeatPolicy = nil
+	thisEdition.seatPolicy = func(h *licenseHolder, crl crlViewFunc) auth.SeatPolicy {
+		holders, crls = append(holders, h), append(crls, crl)
+		return previous.seatPolicy(h, crl)
 	}
-	if !strings.Contains(string(src), "thisEdition.seatPolicy(licHolder, crlViewFromDataDir(b.cfg.DataDir))") {
-		t.Fatal("boot.go must pass the live holder and its CRL through the license port")
+	eng, err := boot(context.Background(), bootConfig{
+		DataDir: t.TempDir(), Engine: "sqlite", Version: "test", Logger: discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("boot: %v", err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+	if len(holders) != 1 {
+		t.Fatalf("the seat policy was built %d times in one boot, want 1", len(holders))
+	}
+	if eng.licenseService == nil || holders[0] == nil || holders[0] != eng.licenseService.holder {
+		t.Fatal("boot must pass the engine's live license holder (the license service's) through the license port")
+	}
+	if crls[0] == nil {
+		t.Fatal("boot must pass the data directory's CRL view through the license port")
 	}
 }

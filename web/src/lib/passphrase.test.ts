@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
@@ -25,7 +25,9 @@ describe('passphrase floor (mirrors core/api/dr_handler.go)', () => {
   })
 
   it('counts runes, not UTF-16 units (like Go utf8.RuneCountInString)', () => {
+    // language-data-begin: a non-ASCII passphrase sample
     const twelveEnye = 'ñ'.repeat(12)
+    // language-data-end
     expect(passphraseLength(twelveEnye)).toBe(12)
     expect(passphraseBelowFloor(twelveEnye)).toBe(false)
     // 6 astral-plane chars = 12 UTF-16 units but only 6 runes → below floor.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // workspace_fs.go is the SECURITY CORE of the governed file API: the jail that
@@ -46,6 +47,13 @@ func resolveWithin(root, rel string, mustExist bool) (string, error) {
 		// The registered root is gone/unreadable — fail closed (never fall back to rel).
 		return "", err
 	}
+	return resolveBeneath(rootReal, rel, mustExist)
+}
+
+// resolveBeneath is resolveWithin for rootReal, a root already canonical and held by the
+// caller: the root's name is never resolved again, so a root swapped for a link since it was
+// judged resolves outside it and is refused.
+func resolveBeneath(rootReal, rel string, mustExist bool) (string, error) {
 	rel = strings.TrimSpace(rel)
 	if strings.IndexByte(rel, 0) >= 0 {
 		return "", errTraversal // NUL byte: reject outright
@@ -68,7 +76,7 @@ func resolveWithin(root, rel string, mustExist bool) (string, error) {
 		return "", errTraversal // lexical escape (defense in depth)
 	}
 
-	real, err := filepath.EvalSymlinks(abs)
+	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return "", errTraversal // unexpected lstat error → deny (never assume safe)
@@ -87,10 +95,10 @@ func resolveWithin(root, rel string, mustExist bool) (string, error) {
 		}
 		return abs, nil
 	}
-	if !within(rootReal, real) {
+	if !within(rootReal, resolved) {
 		return "", errTraversal // symlink (any component) escaped the root
 	}
-	return real, nil
+	return resolved, nil
 }
 
 // within reports whether p is the root itself or a descendant of it, comparing
@@ -106,6 +114,45 @@ func within(root, p string) bool {
 	return rel != ".." &&
 		!strings.HasPrefix(rel, ".."+string(filepath.Separator)) &&
 		!filepath.IsAbs(rel)
+}
+
+// openRegularForRead opens abs for a governed read. The open never blocks: a FIFO at the
+// name would otherwise wait for a writer forever and hold the request. The descriptor,
+// not the name, must be a regular file at the canonical path admitted by ws.jail.
+func (ws *resolvedWorkspace) openRegularForRead(abs string) (*os.File, fs.FileInfo, error) {
+	if !fileScopeSupported && len(ws.allowSubpaths) > 0 {
+		return nil, nil, forbiddenErr("restricted file reads are not supported on this platform")
+	}
+	rel, err := ws.name(abs)
+	if err != nil {
+		return nil, nil, mapFSErr(err)
+	}
+	f, err := ws.root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, mapFSErr(err)
+	}
+	info, err := f.Stat()
+	switch {
+	case err != nil:
+		err = mapFSErr(err)
+	case info.IsDir():
+		err = badRequest("path is a directory (use list)")
+	case !info.Mode().IsRegular():
+		err = badRequest("path is not a regular file (a pipe, device or socket) and cannot be read")
+	}
+	if err == nil && fileScopeSupported {
+		// os.Root bounds the whole folder. The kernel path also catches a parent
+		// swapped for a link to a denied subpath inside it, as ACP writes do.
+		resolved, pathErr := openedPath(f)
+		if pathErr != nil || resolved != abs {
+			err = mapFSErr(errTraversal)
+		}
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
 }
 
 // deepestExistingAncestor walks up from abs's parent until an existing directory is
@@ -126,16 +173,42 @@ func deepestExistingAncestor(abs string) (string, error) {
 	}
 }
 
+// openWhereNamed opens rel below the workspace folder through root and keeps the
+// descriptor only when the kernel places it at rel itself. os.Root keeps an open inside
+// the folder but follows a link that stays inside it, at any name of the path, so a
+// folder the folder's writer swaps for a link to a subpath the workspace does not allow
+// would be opened. The check is on the descriptor the caller then reads, as an ACP write
+// does with openedPath. Off Linux the engine cannot ask, so a folder that allows only
+// some subpaths is not opened there, as an ACP file request is refused.
+func openWhereNamed(ws *resolvedWorkspace, root *os.Root, rel string, flag int) (*os.File, error) {
+	if !fileScopeSupported && len(ws.allowSubpaths) > 0 {
+		return nil, errors.ErrUnsupported
+	}
+	f, err := root.OpenFile(rel, flag, 0)
+	if err != nil || !fileScopeSupported {
+		return f, err
+	}
+	resolved, err := openedPath(f)
+	if err == nil && resolved != filepath.Join(ws.rootReal, filepath.FromSlash(rel)) {
+		err = fs.ErrInvalid
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 // underAllowedSubpath reports whether the resolved real path lies within at least one
 // of the workspace's allowlisted subpaths. An empty allowlist means the whole root is
 // exposed.
-func underAllowedSubpath(rootReal string, allow []string, real string) bool {
+func underAllowedSubpath(rootReal string, allow []string, resolved string) bool {
 	if len(allow) == 0 {
 		return true
 	}
 	for _, sub := range allow {
 		base := filepath.Join(rootReal, filepath.FromSlash(filepath.Clean("/"+sub)))
-		if within(base, real) {
+		if within(base, resolved) {
 			return true
 		}
 	}
@@ -161,23 +234,22 @@ const (
 	ftOther   = "other"
 )
 
-// listDir reads one directory level (NOT recursive) under the resolved absolute dir,
+// listDir reads one directory level (NOT recursive) of dir, a name below the held root,
 // returning entries sorted by name. Symlinks are reported as symlinks WITHOUT being
-// followed (a listing never leaks a link target's content). rootReal+relDir build the
-// workspace-relative path of each entry.
-func listDir(absDir, rootReal string) ([]fileEntry, error) {
-	des, err := os.ReadDir(absDir)
+// followed (a listing never leaks a link target's content). Each entry is read through
+// the root, never by its path, so the listing is of the directory that was judged.
+func listDir(root *os.Root, dir string) ([]fileEntry, error) {
+	des, err := fs.ReadDir(root.FS(), filepath.ToSlash(dir))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]fileEntry, 0, len(des))
 	for _, de := range des {
-		info, ierr := de.Info()
+		rel := filepath.Join(dir, de.Name())
+		info, ierr := root.Lstat(rel)
 		if ierr != nil {
-			continue // entry vanished between ReadDir and Info; skip rather than fail the page
+			continue // entry vanished between ReadDir and Lstat; skip rather than fail the page
 		}
-		abs := filepath.Join(absDir, de.Name())
-		rel, _ := filepath.Rel(rootReal, abs)
 		out = append(out, entryFromInfo(de.Name(), filepath.ToSlash(rel), info))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

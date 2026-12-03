@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,27 +8,19 @@
 // Every one of them asks the deployment's step-up; none is cached.
 import { consoleApi } from '@/features/console/api'
 import { http, type RequestOptions } from '@/lib/api/client'
+import type { components, paths } from '@/lib/api/openapi.gen'
 import { serializeItem, type VaultItem } from './model'
 
 const BASE = '/v1/console/secrets'
 const TENANT_SCOPE = { scope: 'tenant' } as const
 
-type Opts = Omit<RequestOptions, 'method' | 'body' | 'query'>
+export type VaultCode = components['schemas']['VaultCode']
+export type PasswordOptions = components['schemas']['PasswordOptions']
 
-export interface VaultCode {
-  code: string
-  seconds_left: number
-  period: number
-  digits: number
-}
-
-export interface PasswordOptions {
-  length: number
-  lower: boolean
-  upper: boolean
-  digits: boolean
-  symbols: boolean
-}
+type RevealedSecret =
+  paths['/v1/console/secrets/reveal']['post']['responses'][200]['content']['application/json']
+type GeneratedPassword =
+  paths['/v1/console/secrets/generate']['post']['responses'][200]['content']['application/json']
 
 export const DEFAULT_PASSWORD_OPTIONS: PasswordOptions = {
   length: 20,
@@ -39,29 +31,45 @@ export const DEFAULT_PASSWORD_OPTIONS: PasswordOptions = {
 }
 
 export const vaultApi = {
-  list: (opts?: Opts) => consoleApi.listSecrets('tenant', opts),
-  put: (name: string, item: VaultItem, description: string, opts?: Opts) =>
+  list: (opts?: Omit<RequestOptions, 'method' | 'body' | 'query'>) =>
+    consoleApi.listSecrets('tenant', opts),
+  // A write carries the tenant its caller captured: consoleApi requires it.
+  put: (
+    name: string,
+    item: VaultItem,
+    description: string,
+    opts: Parameters<typeof consoleApi.putSecret>[2],
+  ) =>
     consoleApi.putSecret(
       { name, value: serializeItem(item), description },
       'tenant',
       opts,
     ),
-  remove: (name: string, opts?: Opts) =>
+  remove: (name: string, opts: Parameters<typeof consoleApi.deleteSecret>[2]) =>
     consoleApi.deleteSecret(name, 'tenant', opts),
-  reveal: (name: string, opts?: Opts) =>
-    http.post<{ name: string; value: string }>(
+  reveal: (
+    name: string,
+    opts?: Omit<RequestOptions, 'method' | 'body' | 'query'>,
+  ) =>
+    http.post<RevealedSecret>(
       `${BASE}/reveal`,
       { name },
       { ...opts, query: TENANT_SCOPE },
     ),
-  code: (name: string, opts?: Opts) =>
+  code: (
+    name: string,
+    opts?: Omit<RequestOptions, 'method' | 'body' | 'query'>,
+  ) =>
     http.post<VaultCode>(
       `${BASE}/totp`,
       { name },
       { ...opts, query: TENANT_SCOPE },
     ),
-  generate: (options: PasswordOptions, opts?: Opts) =>
-    http.post<{ password: string }>(`${BASE}/generate`, options, {
+  generate: (
+    options: PasswordOptions,
+    opts?: Omit<RequestOptions, 'method' | 'body' | 'query'>,
+  ) =>
+    http.post<GeneratedPassword>(`${BASE}/generate`, options, {
       ...opts,
       query: TENANT_SCOPE,
     }),

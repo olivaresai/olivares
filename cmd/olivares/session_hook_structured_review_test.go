@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -155,13 +156,13 @@ func TestSessionClaudeStructuredReviewMatchesEffectiveCommandAndPaths(t *testing
 				}
 			}
 			want := governance.ApprovalReview{Tool: tool, Text: effective}
-			if pending.Review == nil || *pending.Review != want {
+			if pending.Review == nil || !reflect.DeepEqual(*pending.Review, want) {
 				t.Fatal("structured review differs from effective action")
 			}
 			var detail struct {
 				Review *governance.ApprovalReview `json:"review"`
 			}
-			if code := h.reqInto(http.MethodGet, "/v1/m/governance/approvals/"+pending.ID, h.adminToken, h.tenantA, nil, &detail); code != http.StatusOK || detail.Review == nil || *detail.Review != want {
+			if code := h.reqInto(http.MethodGet, "/v1/m/governance/approvals/"+pending.ID, h.adminToken, h.tenantA, nil, &detail); code != http.StatusOK || detail.Review == nil || !reflect.DeepEqual(*detail.Review, want) {
 				t.Fatal("persisted review differs from effective action")
 			}
 			if strings.Contains(pending.Review.Text, privateContent) || strings.Contains(pending.Reason, privateContent) {

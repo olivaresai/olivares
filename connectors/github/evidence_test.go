@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package github
@@ -108,7 +108,7 @@ func TestGitHostEvidenceCheckSuite(t *testing.T) {
 }
 
 func TestGitHostEvidenceWorkflowRun(t *testing.T) {
-	payload := []byte(`{"action":"completed","workflow_run":{"name":"CI","status":"completed","conclusion":"cancelled","head_sha":"fff789"},"repository":{"full_name":"acme-corp/web-app"}}`)
+	payload := []byte(`{"action":"completed","workflow_run":{"name":"CI","status":"completed","conclusion":"cancelled","head_sha":"fff789"},"repository":{"full_name":"acme-corp/web-app"}}`) //nolint:misspell // external protocol value
 	sink, code := postGitHubEvent(t, "workflow_run", payload, signPayload(payload, "test-secret"))
 	if code != http.StatusOK {
 		t.Fatalf("status = %d", code)
@@ -117,7 +117,7 @@ func TestGitHostEvidenceWorkflowRun(t *testing.T) {
 	if len(samples) != 1 {
 		t.Fatalf("samples = %d", len(samples))
 	}
-	assertEvidence(t, samples[0], "acme-corp/web-app", "fff789", "CI", "completed", "cancelled", "workflow_run")
+	assertEvidence(t, samples[0], "acme-corp/web-app", "fff789", "CI", "completed", "cancelled", "workflow_run") //nolint:misspell // external protocol value
 }
 
 func TestGitHostEvidenceBadSignature(t *testing.T) {

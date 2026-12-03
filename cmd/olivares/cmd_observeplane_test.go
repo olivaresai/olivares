@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -24,7 +24,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
-// Tests for the observe-and-report command group (C09 lot 4): reporting, notify, health,
+// Tests for the observe-and-report command group: reporting, notify, health,
 // accessmap, observability, consoleviews, adoption, identity, inventory, posture.
 //
 // EVERY DENY CASE CARRIES A REQUEST COUNTER AND A PAIRED POSITIVE CONTROL.
@@ -105,11 +105,52 @@ func observeArgs(server string, args ...string) []string {
 	return append(args, "--server", server, "--token", "test-token", "--tenant", "tenant-a")
 }
 
+// observeRowWithheld answers a table row of a command this build withholds
+// (edition_withheld_cmds.go): the build holds no node for it, so its use is refused with the
+// edition exit code, nothing on stdout and no request. It reports whether the row was one;
+// the caller then asserts nothing else of it.
+func observeRowWithheld(t *testing.T, spy *observeSpy, args ...string) bool {
+	t.Helper()
+	if !withheldInThisBuild(args) {
+		return false
+	}
+	out, _, err := execRoot(t, observeArgs(spy.srv.URL, args...)...)
+	if got := exitcode.From(err); got != exitcode.Edition || out != "" || spy.count() != 0 {
+		t.Fatalf("olivares %s: exit %d, stdout %q, %d request(s); want the edition refusal, nothing on stdout and no request",
+			strings.Join(args, " "), got, out, spy.count())
+	}
+	return true
+}
+
+// skipWithheldCommand skips a test of one command's own behavior where this build withholds
+// the command: it holds no node there, and TestEveryWithheldCommandRefusesNamingItsEdition
+// holds its refusal.
+func skipWithheldCommand(t *testing.T, path ...string) {
+	t.Helper()
+	if withheldInThisBuild(path) {
+		t.Skipf("olivares %s is withheld from this build (edition_withheld_cmds.go)", strings.Join(path, " "))
+	}
+}
+
+// withheldLaneReadVerbs and withheldPositionalIDCases are the rows of commands the Community
+// export withholds: a test file withheld with its command adds them in its init.
+var (
+	withheldLaneReadVerbs     []laneReadVerb
+	withheldPositionalIDCases []func(evil string) PositionalIDsCannotRetargetTheRequestCase
+)
+
 // laneReadVerbs is one representative READ per family, with the route it must
 // reach. It is the table behind the credential, refusal and routing tests, so
 // every family is covered by each of them rather than one family standing in for
 // the other nine.
 func laneReadVerbs() []laneReadVerb {
+	// A family this build withholds has no node to read through.
+	return slices.DeleteFunc(allLaneReadVerbs(), func(v laneReadVerb) bool { return withheldInThisBuild(v.args) })
+}
+
+// allLaneReadVerbs is laneReadVerbs with the families this build withholds still in it: the
+// table as every development and licensed tree carries it.
+func allLaneReadVerbs() []laneReadVerb {
 	verbs := append([]laneReadVerb{
 		{"reporting", []string{"reporting", "reports", "ls"}, "/v1/m/reporting/reports"},
 		{"notify", []string{"notify", "routes", "ls"}, "/v1/m/notify/routes"},
@@ -121,8 +162,8 @@ func laneReadVerbs() []laneReadVerb {
 		{"inventory", []string{"inventory", "summary"}, "/v1/m/inventory/summary"},
 		{"posture", []string{"posture", "export"}, "/v1/m/posture/export"},
 		{"governance", []string{"governance", "killswitch", "ls"}, "/v1/m/governance/killswitch"},
-		{"capabilities", []string{"capabilities", "servers", "ls"}, "/v1/m/capabilities/servers"},
 	}, editionLaneReadVerbs()...)
+	verbs = append(verbs, withheldLaneReadVerbs...)
 	if thisEdition.name != "enterprise" {
 		return slices.DeleteFunc(verbs, func(v laneReadVerb) bool { return operationsExportCLIArgs(v.args) })
 	}
@@ -178,9 +219,10 @@ func TestMissingClientValuesNameWhereTheyAreConfigured(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"server", []string{"health", "status", "--server", "", "--token", "tok", "--tenant", "t"},
+		// A Community verb (the kill switches), so the messages are held in every build.
+		{"server", []string{"governance", "killswitch", "ls", "--server", "", "--token", "tok", "--tenant", "t"},
 			[]string{"Not signed in.", "olivares login", "--server", "OLIVARES_SERVER_URL"}},
-		{"tenant", []string{"health", "status", "--server", "http://127.0.0.1:1", "--token", "tok", "--tenant", ""},
+		{"tenant", []string{"governance", "killswitch", "ls", "--server", "http://127.0.0.1:1", "--token", "tok", "--tenant", ""},
 			[]string{"no tenant:", "--tenant", "OLIVARES_TENANT", "context", "config:"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -270,6 +312,7 @@ func TestLaneMapsServerRefusalsToTheExitContract(t *testing.T) {
 // group classifies beyond httpErr. 501 from an unwired enterprise seam must not
 // read as "request failed", and it must carry the engine's own reason.
 func TestNotWiredIsReportedAsAProductBoundaryNotAFailure(t *testing.T) {
+	skipWithheldCommand(t, "reporting", "schedules")
 	for _, edition := range []string{"an enterprise", "a Business"} {
 		t.Run(edition, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusNotImplemented,
@@ -282,7 +325,7 @@ func TestNotWiredIsReportedAsAProductBoundaryNotAFailure(t *testing.T) {
 				t.Errorf("exit = %d, want %d: a Business feature the engine does not have", got, exitcode.Edition)
 			}
 			msg := err.Error()
-			if msg != "Report scheduling is a Business feature: "+pricingURL {
+			if msg != "Report scheduling is part of Olivares AI Business: "+pricingURL {
 				t.Errorf("the answer must name the feature and where it is described, got: %s", msg)
 			}
 			if strings.Contains(msg, "request failed") {
@@ -312,6 +355,9 @@ func TestObserveLaneDestructiveVerbsRefuseUnattendedConsent(t *testing.T) {
 	for _, v := range laneDestructiveVerbs {
 		t.Run(v.name, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusOK, `{"deleted":true}`)
+			if observeRowWithheld(t, spy, v.args...) {
+				return
+			}
 
 			// DENY. The test process's stdin is not a terminal, so this is the
 			// unattended case the confirmation exists for.
@@ -356,6 +402,9 @@ func TestRoutesWithARequiredParameterRefuseBeforeTheRequest(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusOK, `{"has_data":true,"paths":[],"nodes":[],"edges":[]}`)
+			if observeRowWithheld(t, spy, tc.missing...) {
+				return
+			}
 
 			_, _, err := execRoot(t, observeArgs(spy.srv.URL, tc.missing...)...)
 			if err == nil {
@@ -390,6 +439,15 @@ func TestRoutesWithARequiredParameterRefuseBeforeTheRequest(t *testing.T) {
 // there — measuring it reports a working guard as broken (and, in the other
 // direction, would pass a broken one). r.RequestURI is what actually crossed the
 // socket.
+// withheldPositionalIDs are the cases withheldPositionalIDCases builds for evil.
+func withheldPositionalIDs(evil string) []PositionalIDsCannotRetargetTheRequestCase {
+	var out []PositionalIDsCannotRetargetTheRequestCase
+	for _, build := range withheldPositionalIDCases {
+		out = append(out, build(evil))
+	}
+	return out
+}
+
 func TestPositionalIDsCannotRetargetTheRequest(t *testing.T) {
 	evil := "../../../v1/system/orgs/t_victim"
 	for _, tc := range append([]PositionalIDsCannotRetargetTheRequestCase{
@@ -402,7 +460,6 @@ func TestPositionalIDsCannotRetargetTheRequest(t *testing.T) {
 		{"notify-routes-get", []string{"notify", "routes", "get", evil}, "/v1/m/notify/routes/"},
 		{"notify-routes-rm", []string{"notify", "routes", "rm", evil, "--yes"}, "/v1/m/notify/routes/"},
 		{"notify-outbox-redeliver", []string{"notify", "outbox", "redeliver", evil}, "/v1/m/notify/outbox/"},
-		{"capabilities-servers-get", []string{"capabilities", "servers", "get", evil}, "/v1/m/capabilities/servers/"},
 		{"governance-approvals-get", []string{"governance", "approvals", "get", evil}, "/v1/m/governance/approvals/"},
 		{"governance-approvals-decisions", []string{"governance", "approvals", "decisions", evil}, "/v1/m/governance/approvals/"},
 		{"governance-pdp-get-version", []string{"governance", "pdp", "get-version", evil, "--engine", "cedar"}, "/v1/m/governance/pdp/versions/"},
@@ -416,12 +473,15 @@ func TestPositionalIDsCannotRetargetTheRequest(t *testing.T) {
 		{"inventory-entities-get", []string{"inventory", "entities", "get", "agent", evil}, "/v1/m/inventory/entities/agent/"},
 		{"reporting-schedules-rm", []string{"reporting", "schedules", "rm", evil, "--yes"}, "/v1/m/reporting/schedules/"},
 		{"reporting-schedule-runs", []string{"reporting", "schedules", "runs", evil}, "/v1/m/reporting/schedules/"},
-	}, editionPositionalIDsCannotRetargetTheRequestCases(evil)...) {
+	}, append(editionPositionalIDsCannotRetargetTheRequestCases(evil), withheldPositionalIDs(evil)...)...) {
 		if thisEdition.name != "enterprise" && operationsExportCLIArgs(tc.args) {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusOK, "{}")
+			if observeRowWithheld(t, spy, tc.args...) {
+				return
+			}
 			// Whether the verb succeeds is beside the point; where the bytes
 			// LANDED is the whole assertion.
 			_, _, _ = execRoot(t, observeArgs(spy.srv.URL, tc.args...)...)
@@ -519,6 +579,9 @@ func TestLocalAllowListsRefuseWithoutSpendingARequest(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusOK, "{}")
+			if observeRowWithheld(t, spy, tc.args...) {
+				return
+			}
 			_, _, err := execRoot(t, observeArgs(spy.srv.URL, tc.args...)...)
 			if err == nil {
 				t.Fatalf("must refuse %s", tc.why)
@@ -553,6 +616,9 @@ func TestTheAllowListsAcceptWhatTheEngineAccepts(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusOK, `{"id":"x","items":[],"has_data":true}`)
+			if observeRowWithheld(t, spy, tc.args...) {
+				return
+			}
 			if _, _, err := execRoot(t, observeArgs(spy.srv.URL, tc.args...)...); err != nil {
 				t.Fatalf("a valid invocation must succeed, got %v (exit %d)", err, exitcode.From(err))
 			}
@@ -569,6 +635,7 @@ func TestTheAllowListsAcceptWhatTheEngineAccepts(t *testing.T) {
 // A struct re-marshal would drop every unmodelled field, and a consumer would
 // silently stop seeing data the engine still sends.
 func TestJSONOutputPreservesFieldsTheCLIDoesNotModel(t *testing.T) {
+	skipWithheldCommand(t, "accessmap")
 	// attribution_reason, signal_sources and a field from a hypothetical newer
 	// engine are all absent from accessMapEdge.
 	body := `{"nodes":[],"edges":[{"id":"e1","origin_id":"ag-7","resource_id":"r1","mode":"rw",
@@ -614,6 +681,7 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 		{"olivares reporting enterprise bundle", false, false},
 		{"olivares reporting enterprise posture", false, false},
 		{"olivares reporting enterprise risk", false, false},
+		{"olivares reporting overview", false, false},
 		{"olivares reporting reports get", false, false},
 		{"olivares reporting reports ls", false, false},
 		{"olivares reporting schedules create", false, false},
@@ -625,6 +693,7 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 		{"olivares reporting signing enable", false, false},
 		{"olivares reporting signing status", false, false},
 		{"olivares reporting templates get", false, false},
+		{"olivares reporting templates ls", false, false},
 		{"olivares reporting templates rm", false, false},
 		{"olivares reporting templates set", false, false},
 		{"olivares notify deliveries", true, true},
@@ -729,6 +798,11 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 			return operationsExportCLIArgs(strings.Fields(c.path)[1:])
 		})
 	}
+	if governanceGuardianCmd == nil {
+		cases = slices.DeleteFunc(cases, func(c PagingFlagsExistOnlyWhereTheEngineReadsThemCase) bool {
+			return strings.HasPrefix(c.path, "olivares governance guardian ")
+		})
+	}
 	if len(cases) != editionPagingCounts().rows {
 		t.Fatalf("the table has %d rows, not the %d verbs this edition exposes", len(cases), editionPagingCounts().rows)
 	}
@@ -752,6 +826,14 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 				t.Fatalf("%s appears twice: a duplicated row hides a missing one", tc.path)
 			}
 			seen[tc.path] = true
+			args := strings.Fields(tc.path)[1:]
+			if withheldInThisBuild(args) {
+				code, _, stdout := runOutcome(t, args...)
+				if code != exitcode.Edition || stdout != "" {
+					t.Fatalf("%s: exit %d stdout %q, want edition refusal", tc.path, code, stdout)
+				}
+				return
+			}
 			cmd := resolveCommandPath(t, root, tc.path)
 			if cmd == nil {
 				t.Fatalf("%s does not resolve — this row can prove nothing", tc.path)
@@ -773,20 +855,26 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 	// And the table must cover the tree, not merely agree with itself: every leaf
 	// of the ten families has a row. Without this, deleting a row would "fix" a
 	// failure by making the verb unmeasured.
-	// ⛔ ESTA LISTA ESTABA ESCRITA A MANO, y eso reabria por otra puerta el agujero que el
-	// parrafo de arriba cierra: una familia NUEVA no aparece en ella, asi que ninguna de sus
-	// hojas se mide y el test sigue verde. Medido al anadir `governance`: sus cinco hojas
-	// habrian quedado sin fila y sin queja.
+	// ⛔ THIS LIST WAS WRITTEN BY HAND, and that reopened through another door the hole that the
+	// paragraph above closes: a NEW family does not appear in it, so none of its
+	// leaves is measured and the test stays green. Measured when adding `governance`: its five leaves
+	// would have been left without a row and without a complaint.
 	//
-	// Se deriva de `laneReadVerbs`, que ya es la tabla de familias del lote y que hay que tocar
-	// igualmente para dar de alta una: una sola lista que mantener en vez de dos que se
-	// desincronizan en silencio.
+	// It is derived from `laneReadVerbs`, which is already the batch's family table and which has to be touched
+	// anyway to register one: a single list to maintain instead of two that drift out of
+	// sync silently.
 	familias := map[string]bool{}
 	for _, v := range laneReadVerbs() {
 		familias[v.family] = true
 	}
-	if len(familias) < 10 {
-		t.Fatalf("only %d families derived from laneReadVerbs; the coverage walk would check almost nothing", len(familias))
+	// The floor reads the whole table: a build that withholds families walks the ones it
+	// carries, and the withheld ones answer the edition refusal (the rows above).
+	tabled := map[string]bool{}
+	for _, v := range allLaneReadVerbs() {
+		tabled[v.family] = true
+	}
+	if len(tabled) < 10 {
+		t.Fatalf("only %d families derived from laneReadVerbs; the coverage walk would check almost nothing", len(tabled))
 	}
 	for fam := range familias {
 		f, remaining, err := root.Find([]string{fam})
@@ -833,6 +921,7 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 // it lands on the one view in the namespace that is identity-exposing and
 // separately permissioned, where under-reporting reads as good news.
 func TestAdoptionDevelopersCanAskForItsTopN(t *testing.T) {
+	skipWithheldCommand(t, "adoption")
 	// PERMIT: the value reaches the engine as ?limit.
 	t.Run("reaches the wire", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK, `{"developers":[],"boundary":{}}`)
@@ -892,10 +981,11 @@ func TestAdoptionDevelopersCanAskForItsTopN(t *testing.T) {
 // and that the truncation note names the cursor to continue from — "truncated"
 // without the token tells an operator they have a problem and not how to finish.
 func TestPagingFlagsReachTheWire(t *testing.T) {
+	// A Community verb (the kill switches), so the plumbing is held in every build.
 	spy := newObserveSpy(t, http.StatusOK,
-		`{"items":[{"id":"e-1","kind":"agent","entity_id":"ag-7","name":"a","status":"active"}],"cursor":"NEXT-PAGE","has_more":true}`)
+		`{"items":[{"id":"ks-1","scope_kind":"tenant","status":"active","source":"operator"}],"cursor":"NEXT-PAGE","has_more":true}`)
 	out, _, err := execRoot(t, observeArgs(spy.srv.URL,
-		"inventory", "entities", "ls", "--limit", "25", "--cursor", "PAGE-2", "--kind", "agent")...)
+		"governance", "killswitch", "ls", "--limit", "25", "--cursor", "PAGE-2", "--status", "active")...)
 	if err != nil {
 		t.Fatalf("verb failed: %v", err)
 	}
@@ -906,8 +996,8 @@ func TestPagingFlagsReachTheWire(t *testing.T) {
 	if got.query.Get("cursor") != "PAGE-2" {
 		t.Errorf("cursor = %q, want PAGE-2", got.query.Get("cursor"))
 	}
-	if got.query.Get("kind") != "agent" {
-		t.Errorf("kind = %q, want agent", got.query.Get("kind"))
+	if got.query.Get("status") != "active" {
+		t.Errorf("status = %q, want active", got.query.Get("status"))
 	}
 	if !strings.Contains(out, "NEXT-PAGE") {
 		t.Errorf("a truncated page must NAME the cursor to continue from, got:\n%s", out)
@@ -921,6 +1011,7 @@ func TestPagingFlagsReachTheWire(t *testing.T) {
 // stored SLA target on every partial update — the exact bug health's own comment
 // records having fixed.
 func TestCheckUpdateOmitsTheSLATargetUnlessItWasPassed(t *testing.T) {
+	skipWithheldCommand(t, "health")
 	t.Run("omitted when not passed", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK, `{"id":"chk-1"}`)
 		if _, _, err := execRoot(t, observeArgs(spy.srv.URL,
@@ -955,6 +1046,7 @@ func TestCheckUpdateOmitsTheSLATargetUnlessItWasPassed(t *testing.T) {
 // a nil `enabled` means "keep what is stored", so always sending the flag's
 // default would re-enable every route updated for an unrelated reason.
 func TestRouteUpdateOmitsEnabledUnlessItWasPassed(t *testing.T) {
+	skipWithheldCommand(t, "notify")
 	t.Run("omitted when not passed", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK, `{"id":"rt-1"}`)
 		if _, _, err := execRoot(t, observeArgs(spy.srv.URL,
@@ -1033,6 +1125,7 @@ func TestStrictFalseTurnsOffTheIndeterminateExit(t *testing.T) {
 // TestSLAWithNoObservationIsIndeterminateNotPerfect: an empty window has no
 // uptime. Reporting 0% or 100% would both be artifacts.
 func TestSLAWithNoObservationIsIndeterminateNotPerfect(t *testing.T) {
+	skipWithheldCommand(t, "health")
 	t.Run("no data", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK, `{"has_data":false,"uptime_percent":0,"subject_kind":"agent","subject_ref":"ag-7"}`)
 		out, _, err := execRoot(t, observeArgs(spy.srv.URL,
@@ -1077,6 +1170,9 @@ func TestArtifactVerbsRequireAnExplicitDestination(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusOK, "<html></html>")
+			if observeRowWithheld(t, spy, tc.args...) {
+				return
+			}
 			_, _, err := execRoot(t, observeArgs(spy.srv.URL, tc.args...)...)
 			if err == nil {
 				t.Fatal("an artifact verb must refuse without --out")
@@ -1150,6 +1246,7 @@ func TestTheArtifactBackstopRefusesAnEmptyDestination(t *testing.T) {
 // control plane produced, byte for byte. An evidence bundle the CLI reformatted
 // is not evidence of anything.
 func TestArtifactWritesTheEnginesBytesVerbatim(t *testing.T) {
+	skipWithheldCommand(t, "reporting")
 	doc := "<html><body>Compliance Evidence &amp; \u00e9\u00e9\u00e9</body></html>"
 	spy := newObserveSpy(t, http.StatusOK, doc)
 	spy.ctype = "text/html; charset=utf-8"
@@ -1180,6 +1277,7 @@ func TestArtifactWritesTheEnginesBytesVerbatim(t *testing.T) {
 // `... --out - > report.html` produce a clean document: the receipt goes to
 // STDERR when the artifact owns stdout.
 func TestArtifactToStdoutKeepsTheReceiptOffStdout(t *testing.T) {
+	skipWithheldCommand(t, "reporting")
 	doc := "<html>report</html>"
 	spy := newObserveSpy(t, http.StatusOK, doc)
 	spy.ctype = "text/html"
@@ -1200,6 +1298,7 @@ func TestArtifactToStdoutKeepsTheReceiptOffStdout(t *testing.T) {
 // when the run produced one and JSON metadata when it did not. Writing the JSON
 // into report.pdf without a word would look like a corrupt report.
 func TestScheduleRunNamesWhichOfTheTwoAnswersItGot(t *testing.T) {
+	skipWithheldCommand(t, "reporting")
 	t.Run("artifact", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK, "<html>ran</html>")
 		spy.ctype = "text/html"
@@ -1229,6 +1328,7 @@ func TestScheduleRunNamesWhichOfTheTwoAnswersItGot(t *testing.T) {
 // the template in a JSON string would store escaped text where the renderer
 // expects markup — a report that renders as source code.
 func TestTemplateSetSendsRawHTMLNotAJSONString(t *testing.T) {
+	skipWithheldCommand(t, "reporting")
 	tmpl := "<html><body>{{ .Title }}</body></html>"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tmpl.html")
@@ -1259,6 +1359,7 @@ func TestTemplateSetSendsRawHTMLNotAJSONString(t *testing.T) {
 // TestTemplateSetRefusesAnEmptyDocument: "store nothing" has no reading other
 // than `templates rm`, and the engine refuses it too.
 func TestTemplateSetRefusesAnEmptyDocument(t *testing.T) {
+	skipWithheldCommand(t, "reporting")
 	path := filepath.Join(t.TempDir(), "empty.html")
 	if err := os.WriteFile(path, []byte("   \n"), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
@@ -1280,6 +1381,7 @@ func TestTemplateSetRefusesAnEmptyDocument(t *testing.T) {
 // TestTemplateSetDoesNotClaimAStoreTheEngineDidNotConfirm: the engine answers
 // {"stored":true}. Anything else must not be reported as a success.
 func TestTemplateSetDoesNotClaimAStoreTheEngineDidNotConfirm(t *testing.T) {
+	skipWithheldCommand(t, "reporting")
 	path := filepath.Join(t.TempDir(), "tmpl.html")
 	if err := os.WriteFile(path, []byte("<html></html>"), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
@@ -1312,6 +1414,9 @@ func TestCreatesRefuseToConfirmWithoutAnID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// 200 with no id: the shape a dual-control or queued write produces.
 			spy := newObserveSpy(t, http.StatusOK, `{"status":"pending"}`)
+			if observeRowWithheld(t, spy, tc.args...) {
+				return
+			}
 			out, _, err := execRoot(t, observeArgs(spy.srv.URL, tc.args...)...)
 			if err == nil {
 				t.Fatal("a create that returns no id must not report success")
@@ -1332,6 +1437,7 @@ func TestCreatesRefuseToConfirmWithoutAnID(t *testing.T) {
 // pipes into jq. Emitting the SSE framing, or the keepalive comments, would make
 // every consumer parse it out.
 func TestHealthWatchEmitsNDJSONAndDropsKeepalives(t *testing.T) {
+	skipWithheldCommand(t, "health")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/m/health/stream" {
 			t.Errorf("path = %s, want /v1/m/health/stream", r.URL.Path)
@@ -1388,6 +1494,7 @@ func TestHealthWatchEmitsNDJSONAndDropsKeepalives(t *testing.T) {
 // defaultCLIRequestTimeout is a var precisely so this can be proven in
 // milliseconds instead of ten seconds of wall clock.
 func TestHealthWatchOutlivesTheOrdinaryRequestDeadline(t *testing.T) {
+	skipWithheldCommand(t, "health")
 	restore := defaultCLIRequestTimeout
 	t.Cleanup(func() { defaultCLIRequestTimeout = restore })
 	defaultCLIRequestTimeout = 80 * time.Millisecond
@@ -1418,6 +1525,7 @@ func TestHealthWatchOutlivesTheOrdinaryRequestDeadline(t *testing.T) {
 // TestHealthWatchClassifiesARefusal: a refusal on the stream must be classified
 // like every other verb rather than read as an empty stream.
 func TestHealthWatchClassifiesARefusal(t *testing.T) {
+	skipWithheldCommand(t, "health")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"error":{"message":"no"}}`)
@@ -1438,6 +1546,7 @@ func TestHealthWatchClassifiesARefusal(t *testing.T) {
 // TestHealthWatchRefusesWithoutACredential: the stream does not go through
 // observeCall, so its precondition checks are its own and need their own witness.
 func TestHealthWatchRefusesWithoutACredential(t *testing.T) {
+	skipWithheldCommand(t, "health")
 	var reached int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reached++
@@ -1462,6 +1571,7 @@ func TestHealthWatchRefusesWithoutACredential(t *testing.T) {
 // it cannot observe, deliberately. Rendering nil as "no" converts "I cannot see"
 // into "it is off".
 func TestUnknownableGateStateRendersAsUnknownNotOff(t *testing.T) {
+	skipWithheldCommand(t, "observability", "ingestion-health")
 	spy := newObserveSpy(t, http.StatusOK, `{"since":"2026-08-01T00:00:00Z","engine_scope":true,"sources":[],
 		"standards":[
 			{"id":"a","label":"unknowable","status":"available"},
@@ -1503,6 +1613,9 @@ func TestEmptyListsSayWhichEmptinessTheyMean(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusOK, `{"items":[],"nodes":[],"edges":[],"teams":[],"destinations":[]}`)
+			if observeRowWithheld(t, spy, tc.args...) {
+				return
+			}
 			out, _, err := execRoot(t, observeArgs(spy.srv.URL, tc.args...)...)
 			if err != nil {
 				t.Fatalf("an empty list must exit 0, got %v", err)
@@ -1520,6 +1633,7 @@ func TestEmptyListsSayWhichEmptinessTheyMean(t *testing.T) {
 // TestAdoptionRefusesToTotalTheTwoLenses: the two lenses are two views of the
 // same activity. A total would double-count it, and the command must say so.
 func TestAdoptionRefusesToTotalTheTwoLenses(t *testing.T) {
+	skipWithheldCommand(t, "adoption")
 	spy := newObserveSpy(t, http.StatusOK,
 		`{"developers":3,"teams":2,"analytics":{"totals":{"sessions":10}},"telemetry":{"totals":{"sessions":7}},
 		  "boundary":{"claude_api_only":true,"excludes":["bedrock"]}}`)
@@ -1541,6 +1655,7 @@ func TestAdoptionRefusesToTotalTheTwoLenses(t *testing.T) {
 // TestAcceptanceRateWithNoDecisionsIsNotZeroPercent: the engine sends null when
 // no tool decision was made. 0% would report perfect rejection.
 func TestAcceptanceRateWithNoDecisionsIsNotZeroPercent(t *testing.T) {
+	skipWithheldCommand(t, "adoption")
 	spy := newObserveSpy(t, http.StatusOK,
 		`{"analytics":{"totals":{"sessions":1,"acceptance_rate":null}},"telemetry":{"totals":{}},"boundary":{}}`)
 	out, _, err := execRoot(t, observeArgs(spy.srv.URL, "adoption", "summary")...)
@@ -1558,6 +1673,7 @@ func TestAcceptanceRateWithNoDecisionsIsNotZeroPercent(t *testing.T) {
 // TestResolveIncidentDoesNotClaimAnActThatDidNotHappen: the engine returns the
 // row either way and only transitions one that was open.
 func TestResolveIncidentDoesNotClaimAnActThatDidNotHappen(t *testing.T) {
+	skipWithheldCommand(t, "health")
 	t.Run("actually resolved", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK, `{"id":"inc-1","state":"resolved","resolved_at":"2026-08-16T10:00:00Z"}`)
 		out, _, err := execRoot(t, observeArgs(spy.srv.URL, "health", "incidents", "resolve", "inc-1")...)
@@ -1584,6 +1700,7 @@ func TestResolveIncidentDoesNotClaimAnActThatDidNotHappen(t *testing.T) {
 // different, and the gap between them is the usual explanation for a rule that
 // looks right and delivers nothing.
 func TestEvaluateNamesADisabledRouteAsUnableToFire(t *testing.T) {
+	skipWithheldCommand(t, "notify")
 	spy := newObserveSpy(t, http.StatusOK,
 		`{"matched_count":1,"items":[{"id":"rt-1","name":"criticals","enabled":false,"matched":true,"mismatches":[]}]}`)
 	out, _, err := execRoot(t, observeArgs(spy.srv.URL,
@@ -1606,6 +1723,7 @@ func TestEvaluateNamesADisabledRouteAsUnableToFire(t *testing.T) {
 // TestAttackPathHopsCountEdgesNotNodes: a two-node path is ONE hop. Counting
 // nodes inflates every adjacent thing into a two-hop chain.
 func TestAttackPathHopsCountEdgesNotNodes(t *testing.T) {
+	skipWithheldCommand(t, "accessmap")
 	spy := newObserveSpy(t, http.StatusOK,
 		`{"paths":[{"kind":"reachability","min_confidence":"firm","attribution":"firm","steps":[
 			{"node_kind":"agent","node_id":"ag-7","node_name":"builder"},
@@ -1646,7 +1764,8 @@ func TestAnOverLargeResponseIsDetectedNotTruncated(t *testing.T) {
 	// reading the body, and a slow runner can take longer than that to stream 33 MiB
 	// through httptest: the test then failed on the deadline instead of the bound.
 	// It measures the size bound, not the runner's throughput.
-	_, _, err := execRoot(t, observeArgs(srv.URL, "inventory", "entities", "ls", "--timeout", "2m")...)
+	// A Community verb (the kill switches), so the bound is held in every build.
+	_, _, err := execRoot(t, observeArgs(srv.URL, "governance", "killswitch", "ls", "--timeout", "2m")...)
 	if err == nil {
 		t.Fatal("an over-cap body must be reported, not silently truncated")
 	}
@@ -1731,13 +1850,14 @@ func TestEveryFamilyInTheLotIsRegistered(t *testing.T) {
 // TestLaneVerbCountMatchesTheRouteCensus pins the surface at the 79 routes the
 // census counts, so a verb silently lost in a merge is a failing test rather
 // than a quietly smaller CLI. Reporting is 18 since `reporting signing status`,
-// `enable` and `disable` (1df5479c): the census of 73 had 15. Notify is 17 since
+// `enable` and `disable` (1df5479c): the census of 73 had 15. It is 19 since
+// `reporting templates ls`, and 20 since `reporting overview`. Notify is 17 since
 // `notify destinations ls`, `add`, `test` and `rm` made `destinations` a group
 // of four leaves: the census of 76 had 14.
 func TestLaneVerbCountMatchesTheRouteCensus(t *testing.T) {
 	root := newRootCmd()
 	want := map[string]int{
-		"reporting": 18, "notify": 17, "health": 14,
+		"reporting": 20, "notify": 17, "health": 14,
 		"observability": 5, "consoleviews": 5, "adoption": 5,
 		"identity": editionIdentityVerbCount(), "inventory": 3, "posture": 1,
 	}
@@ -1750,9 +1870,23 @@ func TestLaneVerbCountMatchesTheRouteCensus(t *testing.T) {
 	}
 	total := 0
 	for family, n := range want {
+		if withheldInThisBuild([]string{family}) {
+			// This build holds no node for it; the census row still counts.
+			total += n
+			continue
+		}
 		cmd := resolveCommandPath(t, root, "olivares "+family)
 		if cmd == nil {
 			t.Errorf("%s is not registered", family)
+			continue
+		}
+		if family == "observability" && withheldInThisBuild([]string{"observability", "traces"}) {
+			// This build withholds the Engineer verbs (ingestion-health, traces ls, traces get):
+			// the group holds the attestation alone (EDITIONS V9). The census row still counts.
+			if got := countLeafVerbs(cmd); got != 1 {
+				t.Errorf("observability exposes %d verb(s) in this build, want 1 (the attestation)", got)
+			}
+			total += n
 			continue
 		}
 		got := countLeafVerbs(cmd)

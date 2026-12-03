@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -138,7 +138,7 @@ function identifier(page: Page, label: string, value: string) {
 
 async function runIsVisible(page: Page, runRef: string, name: string) {
   const run = identifier(page, 'Run reference', runRef)
-  const profile = identifier(page, 'Provider profile', PROFILE_REF)
+  const profile = identifier(page, 'Account', PROFILE_REF)
   const heading = page
     .getByTestId('session-narrative')
     .getByRole('heading', { level: 2, name, exact: true })
@@ -754,7 +754,7 @@ test.describe('the golden path, in the console', () => {
     await expect(page.getByTestId('work-surface')).toBeVisible({
       timeout: 30_000,
     })
-    // On a phone the list opens a thread; the thread's Back arrow returns to the list.
+    // On a phone the list opens a thread; the thread's Back link returns to the list.
     await expect(page.locator('#work-pane-rail')).toBeVisible()
     await expect(page.getByTestId('pane-button-rail')).toBeHidden()
     const railBox = await page.locator('#work-pane-rail').boundingBox()

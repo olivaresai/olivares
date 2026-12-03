@@ -1,6 +1,10 @@
 {
   "title": "Permessi",
   "subtitle": "Richieste in attesa della decisione di una persona, regole che consentono o negano azioni e chi può agire.",
+  "pages": {
+    "identities": "Le identità, i gruppi e i collegamenti degli agenti dietro ogni azione, tenuti a mano o riempiti da una directory.",
+    "agentRisk": "Quanto può fare ogni agente, il rischio che comporta e cosa è stato deciso su di lui."
+  },
   "tabs": {
     "approvals": "Approvazioni",
     "policies": "Policy",
@@ -118,10 +122,7 @@
     "title": "Coda di approvazione",
     "caption": "Richieste in attesa di una decisione. Ogni approvazione, rifiuto e annullamento viene registrato.",
     "search": "Cerca richieste…",
-    "age": "Età",
     "expires": "Scade",
-    "escalates": "Escalation",
-    "reason": "Motivo",
     "progressOf": "{{approved}} su {{required}}",
     "rejectedCount": "{{count}} rifiuto",
     "rejectedCount_one": "{{count}} rifiuto",
@@ -129,7 +130,6 @@
     "rejectedCount_other": "{{count}} rifiuti",
     "escalatedBadge": "Escalata",
     "escalatedHint": "Questa richiesta ha superato la finestra di escalation ed è stata escalata.",
-    "noSubject": "Nessun soggetto",
     "filterStatus": "Stato",
     "statusAll": "Tutti gli stati",
     "runSweep": "Gestisci le richieste scadute",
@@ -140,11 +140,15 @@
     "emptyPendingHint": "La coda è vuota — nessuna decisione in attesa.",
     "approve": "Approva",
     "cancel": "Annulla",
-    "viewDetail": "Vedi dettaglio",
     "actorHint": "Handle dell'attore di audit — mai un indirizzo email. L'identità viene risolta dalla directory e qui non è mostrata.",
     "expiredAt": "Scaduta {{time}}",
     "approveOnce": "Approva una volta",
     "approveForSession": "Approva per questa sessione",
+    "lastsFor": "L'approvazione dura",
+    "allowances": "Autorizzazioni della sessione",
+    "revokeAllowance": "Revoca",
+    "sessionPolicy": "La policy richiede la revisione di ogni richiesta.",
+    "allowancesError": "Impossibile leggere o aggiornare le autorizzazioni della sessione.",
     "approving": "Approvazione…",
     "deny": "Rifiuta",
     "noMatch": "Nessuna richiesta corrisponde alla ricerca",
@@ -155,7 +159,9 @@
     "approved": "Approvata",
     "rejected": "Rifiutata",
     "canceled": "Annullata",
-    "expired": "Scaduta"
+    "expired": "Scaduta",
+    "approvedNotUsed": "Approvata, non usata",
+    "approvedUsed": "Approvata, usata"
   },
   "decide": {
     "rejectTitle": "Rifiutare questa richiesta?",
@@ -166,7 +172,6 @@
     "notePlaceholder": "Perché approvi o rifiuti (facoltativo)…",
     "approved": "Decisione registrata — approvata",
     "rejected": "Decisione registrata — rifiutata",
-    "sodHint": "Non puoi decidere su una richiesta che hai aperto tu, e un token senza un utente stabile non può decidere.",
     "notPending": "Questa richiesta non è più in attesa di una decisione."
   },
   "cancel": {
@@ -196,10 +201,11 @@
     "reasonHint": "Contesto per i revisori (facoltativo).",
     "requiredApprovals": "Approvazioni richieste",
     "requiredApprovalsHint": "Ignorato se si applica una policy di approvazione corrispondente — la policy ha la precedenza.",
-    "expiresInSeconds": "Scade tra (secondi)",
-    "escalateInSeconds": "Escalation tra (secondi)",
     "submit": "Invia richiesta",
-    "created": "Richiesta di approvazione aperta"
+    "created": "Richiesta di approvazione aperta",
+    "expiresIn": "Scade tra",
+    "escalateIn": "Escalation tra",
+    "subjectFold": "A cosa si applica (facoltativo)"
   },
   "detail": {
     "title": "Richiesta di approvazione",
@@ -216,6 +222,7 @@
     "expiresAt": "Scade",
     "escalateAt": "Escalation",
     "decidedAt": "Decisa",
+    "grantExpiresAt": "Approvata fino al",
     "reason": "Motivo",
     "trail": "Traccia delle decisioni",
     "trailCaption": "Il registro immutabile, di sola aggiunta, di chi ha deciso cosa e quando. Sola lettura — non può mai essere modificato né rimosso.",
@@ -225,21 +232,41 @@
     "decisionApproveForSession": "Approvata per questa sessione",
     "decisionReject": "Rifiutata",
     "reenableNeedsAdmins": "Due altri account amministratore devono approvare questa richiesta. Creali in Identità e accesso, oppure con `olivares users create`.",
-    "openIdentity": "Apri Identità",
+    "openPeople": "Apri Persone",
     "cannotDecideOwn": "Non puoi approvare una tua richiesta. Deve decidere un altro amministratore.",
-    "requesterCannotApprove": "Chi ha fatto la richiesta non può approvarla.",
+    "ownRequest": "Non puoi approvare una tua richiesta.",
     "launchedBy": "Avviata da",
-    "decidedByYou": "Hai approvato questa richiesta. Aspetta un'altra approvazione."
+    "decidedByYou": "Hai approvato questa richiesta. Aspetta un'altra approvazione.",
+    "whoDecides": "Chi può decidere: {{names}}.",
+    "nobodyDecides": "Nessun altro può decidere su questa richiesta.",
+    "someoneWithRights": "qualcuno con diritti di approvazione"
   },
   "policies": {
     "title": "Policy",
     "caption": "Una policy abilitata si applica non appena viene salvata. Le regole di rifiuto tolgono soltanto accesso; le soglie di approvazione si applicano alle nuove richieste corrispondenti.",
     "search": "Cerca policy…",
-    "name": "Policy",
+    "name": "Regola",
     "kind": "Tipo",
     "enabled": "Abilitata",
     "rules": "Regole",
-    "newPolicy": "Nuova policy",
+    "newRule": "Nuova regola",
+    "roles": {
+      "title": "Ruoli",
+      "role": "Ruolo",
+      "can": "Cosa può fare",
+      "people": "Persone",
+      "kind": "Tipo",
+      "builtIn": "Predefinito",
+      "custom": "Personalizzato",
+      "from": "Basato su {{role}}",
+      "empty": "Qui compaiono i ruoli predefiniti, ognuno con ciò che può fare.",
+      "does": {
+        "owner": "Tutti i permessi all’interno del tenant",
+        "admin": "Quanto sopra, più l’IAM del tenant — utenti, appartenenze, token, impostazioni",
+        "editor": "Quanto sopra, più scrivere i dati operativi",
+        "viewer": "Leggere i dati operativi e la traccia di audit"
+      }
+    },
     "empty": "Nessuna policy",
     "emptyHint": "Scrivi una regola di rifiuto ABAC o una soglia di approvazione per governare le azioni corrispondenti.",
     "kindAbac": "ABAC",
@@ -249,7 +276,10 @@
     "ruleCount_many": "{{count}} regole",
     "ruleCount_other": "{{count}} regole",
     "enabledYes": "Abilitata",
-    "enabledNo": "Disabilitata"
+    "enabledNo": "Disabilitata",
+    "customPolicies": "Policy personalizzate",
+    "newApproval": "Nuova soglia di approvazione",
+    "foldNote": "Le regole di rifiuto si scrivono qui sotto, come policy personalizzate. Le regole già salvate qui continuano ad applicarsi e restano modificabili qui."
   },
   "policyEditor": {
     "createTitle": "Nuova policy",
@@ -271,30 +301,27 @@
     "ruleAny": "Qualsiasi",
     "ruleMinAal": "Accesso minimo",
     "ruleMinAalNone": "Nessuno",
-    "aal1": "AAL1 (password)",
+    "aal1": "AAL1 (parola d'accesso)",
     "aal2": "AAL2 (autenticazione a più fattori)",
     "aal3": "AAL3 (resistente al phishing)",
     "noRules": "Nessuna regola di rifiuto",
     "denyImplicit": "Rifiuto (implicito)",
     "requiredApprovals": "Approvazioni richieste",
     "requiredApprovalsHint": "Da 0 a 64. Se vuoto o 0 si usa il valore predefinito dell'engine, che può essere più alto per le azioni critiche.",
-    "expiresInSeconds": "Scade tra (secondi)",
-    "expiresInSecondsHint": "0–31536000 (0 = mai).",
-    "escalateInSeconds": "Escalation tra (secondi)",
-    "escalateInSecondsHint": "0–31536000 (0 = mai).",
     "countError": "Inserisci un numero intero da 0 a {{max}}.",
     "matchAction": "Azione corrispondente",
     "matchActionHint": "Vuoto = corrisponde a qualsiasi azione.",
     "matchSubjectKind": "Tipo di soggetto corrispondente",
     "matchSubjectKindHint": "Vuoto = corrisponde a qualsiasi tipo di soggetto.",
-    "needsBusiness": "Un livello di rischio o un numero di approvazioni diverso dal predefinito dell'azione richiede Business. Disattiva questa policy per tenerla salvata.",
     "create": "Crea policy",
     "save": "Salva modifiche",
     "confirmCreateBody": "Una policy ABAC abilitata limita subito ulteriormente l'accesso; una policy di approvazione abilitata inizia a richiedere approvazioni umane per le azioni corrispondenti. Ha effetto immediato.",
     "confirmUpdateBody": "Se è abilitata, la modifica ha effetto immediato sul percorso di autorizzazione / sul flusso di approvazione. Il tipo di policy non si può cambiare.",
     "created": "Policy creata",
     "updated": "Policy aggiornata",
-    "credentialWarning": "Sembra un valore di credenziale. Le regole delle policy contengono solo riferimenti e selettori — mai un segreto."
+    "credentialWarning": "Sembra un valore di credenziale. Le regole delle policy contengono solo riferimenti e selettori — mai un segreto.",
+    "expiresIn": "Scade tra",
+    "escalateIn": "Escalation tra"
   },
   "policyRemove": {
     "title": "Eliminare questa policy?",
@@ -305,19 +332,8 @@
   "identities": {
     "title": "Identità",
     "caption": "L'elenco riconciliato delle identità — chi e cosa esiste nel parco. I metadati sono filtrati dal backend con una allowlist; sopravvivono solo i campi sicuri.",
-    "search": "Cerca identità…",
-    "name": "Nome",
-    "ref": "Riferimento",
-    "kind": "Tipo",
-    "source": "Origine",
-    "principalType": "Tipo",
-    "state": "Stato",
-    "enabled": "Abilitata",
-    "disabled": "Disabilitata",
     "resync": "Risincronizza l'elenco",
     "empty": "Nessuna identità",
-    "emptyHint": "Le identità compaiono qui dopo che un'origine directory è stata riconciliata per questo tenant.",
-    "principalTypeHuman": "Umano",
     "principalTypeNhi": "Non umano",
     "principalTypeUnknown": "Sconosciuto"
   },
@@ -337,11 +353,8 @@
     "notFound": "Questo gruppo non esiste.",
     "title": "Membri del gruppo",
     "subtitle": "Membri di “{{group}}”.",
-    "direct": "Diretti",
     "transitive": "Transitivi",
     "transitiveHint": "La vista transitiva percorre le raccolte annidate fino alle identità foglia e mostra il percorso di annidamento.",
-    "memberRef": "Membro",
-    "memberKind": "Tipo",
     "via": "tramite",
     "kindIdentity": "Identità",
     "kindCollection": "Raccolta",
@@ -361,7 +374,6 @@
     "sharedHint": "Questa identità è associata a più di un agente — l'attribuzione per singolo agente è collassata.",
     "unbind": "Dissocia",
     "empty": "Nessuna associazione di agenti",
-    "emptyHint": "Associa un agente a un'identità per attribuire le sue azioni nella mappa degli accessi.",
     "agentCount": "{{count}} agente",
     "agentCount_one": "{{count}} agente",
     "agentCount_many": "{{count}} agenti",
@@ -378,33 +390,6 @@
     "body": "La mappa degli accessi smetterà di attribuire l’attività dell’agente alla sua identità. L'operazione è idempotente.",
     "confirm": "Dissocia",
     "done": "Agente dissociato"
-  },
-  "caveat": {
-    "deny": "Una regola di rifiuto può solo togliere accesso. Non dà mai a nessuno più di quanto consenta il suo ruolo.",
-    "enforcement": "Una regola abilitata viene verificata; una regola disabilitata viene conservata ma non verificata."
-  },
-  "computerUse": {
-    "title": "Governance di computer use",
-    "description": "Governance delle chiamate dello strumento computer use di Claude. Il PEP registra in audit ogni azione proposta (clic, digitazione, screenshot, scorrimento) e applica una policy fail-closed.",
-    "actionAudit": "Azione computer use proposta: {{action}}",
-    "denied": "Computer use negato dalla policy",
-    "sensitiveInput": "Il testo digitato in computer use contiene contenuto sensibile (classi DLP rilevate)",
-    "responseBlocked": "Risposta trattenuta: il testo digitato in computer use contiene contenuto sensibile",
-    "honesty": "L'enforcement è verificato come distribuito solo sul proxy. Un ANTHROPIC_BASE_URL personalizzato lo aggira. Gli strumenti computer use girano lato client: il modello propone, il client esegue."
-  },
-  "projects": {
-    "title": "Governance dei Claude Projects",
-    "description": "Inventario dei Project dell'organizzazione Anthropic, dei membri e delle chiavi API con ambito di progetto tramite l'Admin API.",
-    "inventoried": "Progetto inventariato: {{name}}",
-    "archived": "Il progetto è archiviato: {{name}}",
-    "forbiddenName": "Il nome del progetto corrisponde a un pattern vietato: {{name}}",
-    "staleProject": "Il progetto supera il limite di giorni prima dell'archiviazione ({{days}} giorni): {{name}}",
-    "missingOrgId": "Il connettore Projects ha una chiave API ma nessun organization_id configurato — l'inventario dei progetti è disabilitato",
-    "coverageGaps": "File di conoscenza, istruzioni personalizzate e artifact non sono disponibili tramite l'Admin API.",
-    "artifactCreated": "Evento del ciclo di vita dell'artifact: creato",
-    "artifactShared": "Evento del ciclo di vita dell'artifact: condiviso",
-    "artifactArchived": "Evento del ciclo di vita dell'artifact: archiviato",
-    "retentionViolation": "Artifact condiviso senza archiviazione preventiva (policy: require_archive_on_share)"
   },
   "agentRisk": {
     "caption": "Rischio e livello di autonomia di ogni agente in base ai segnali osservati. Il livello effettivo è quello che l'enforcement legge — l'override dell'operatore se impostato, altrimenti il suggerimento euristico.",
@@ -428,7 +413,7 @@
       "none": "Non classificato"
     },
     "effectiveNone": "Non classificato",
-    "overrideBadge": "Override",
+    "overrideBadge": "Eccezione",
     "effectiveFromSuggested": "Suggerimento euristico",
     "stateValue": {
       "unclassified": "Non classificato",
@@ -479,7 +464,7 @@
     "subtitle": "Soglie minime di cadenza, limiti di concorrenza, requisiti di approvazione, allowlist cron e ambienti bloccati per le Routines di Claude Code. Le policy sovrapposte si compongono con la più restrittiva che prevale.",
     "search": "Cerca policy delle Routines…",
     "newPolicy": "Nuova policy",
-    "enforcementCaption": "Questi controlli sono applicati quando una routine viene dichiarata e di nuovo a ogni avvio. Una policy disabilitata è conservata ma non si applica a nulla.",
+    "enforcementCaption": "Queste regole sono applicate quando una routine viene dichiarata e di nuovo a ogni avvio. Una policy disabilitata è conservata ma non si applica a nulla.",
     "enabledYes": "Abilitata",
     "enabledNo": "Disabilitata",
     "approvalYes": "Richiesta",
@@ -488,18 +473,18 @@
     "noCap": "Nessun limite",
     "secondsValue": "{{seconds}} s",
     "cols": {
-      "name": "Policy",
-      "scope": "Ambito",
+      "name": "Regola",
+      "scope": "Si applica a",
       "enabled": "Stato",
-      "floor": "Soglia di cadenza",
-      "cap": "Limite attive",
+      "floor": "Intervallo minimo",
+      "cap": "Concorrenza",
       "approval": "Approvazione",
       "cron": "Allowlist cron",
-      "envs": "Ambienti bloccati"
+      "envs": "Ambienti"
     },
     "scope": {
       "tenant": "Organizzazione",
-      "workspace": "Workspace",
+      "workspace": "Spazio di lavoro",
       "user": "Utente"
     },
     "list": {
@@ -509,26 +494,26 @@
       },
       "envs": {
         "unset": "Nessuna blocklist definita",
-        "empty": "Blocklist vuota (non blocca nulla)"
+        "empty": "Blocklist vuota (non blocca nulla)",
+        "listed": "Bloccati: {{list}}"
       },
-      "emptyCaveat": "Una lista vuota è anche il modo in cui viene mostrato un valore salvato che non è stato possibile leggere, quindi potrebbe essere una colonna illeggibile e non una definita dall'operatore.",
       "unreadable": "Illeggibile — il valore salvato non si è potuto analizzare",
       "unreadableCaveat": "L'engine non ha potuto analizzare questa colonna salvata. L'enforcement rifiuta del tutto una policy simile, quindi nega in modalità fail-closed invece di consentire qualsiasi cosa."
     },
     "posture": {
       "title": "Regole in vigore",
       "counts": "{{enabled}} abilitate su {{total}} policy",
-      "workspaceRef": "Workspace",
+      "workspaceRef": "Spazio di lavoro",
       "userRef": "Utente",
       "defaultWorkspace": "Predefinito dell'organizzazione",
       "noUser": "Nessun proprietario",
       "resolve": "Risolvi",
-      "indeterminate": "Questa risoluzione è indeterminata sull'asse {{axis}}. L'enforcement qui nega in modalità fail-closed — è un rifiuto, non un'assenza di controlli.",
+      "indeterminate": "Questa risoluzione è indeterminata sull'asse {{axis}}. L'enforcement qui nega in modalità fail-closed — è un rifiuto, non un'assenza di regole.",
       "floor": "Soglia di cadenza",
       "approval": "Approvazione",
       "cron": "Allowlist cron",
       "envs": "Ambienti bloccati",
-      "cap": "{{scope}} · max {{max}}",
+      "cap": "{{scope}} · massimo {{max}}",
       "origin": "Composta da:",
       "none": "Nessuna policy abilitata governa questo ambito.",
       "failed": "Impossibile leggere le regole in vigore",
@@ -537,13 +522,19 @@
       "unknownUser": "proprietario sconosciuto",
       "unknownUserAxis": "Proprietario sconosciuto",
       "supersededByIndeterminate": "I valori qui sotto sono ciò che si è composto finora. NON sono l'esito: una risoluzione indeterminata viene rifiutata del tutto, qualunque cosa dicano.",
-      "noneIndeterminate": "Olivares non ha potuto stabilire quali policy si applicano a questo ambito, quindi la ricerca è stata RIFIUTATA — non equivale a dire che qui non si applicano controlli."
+      "noneIndeterminate": "Olivares non ha potuto stabilire quali policy si applicano a questo ambito, quindi la ricerca è stata RIFIUTATA — non equivale a dire che qui non si applicano regole."
     },
     "remove": {
       "title": "Elimina policy delle Routines",
       "body": "“{{name}}” smetterà di applicarsi. Le routine che limitava saranno soggette solo alle policy rimanenti.",
       "confirm": "Elimina policy",
       "done": "Policy delle Routines eliminata"
+    },
+    "blocked": {
+      "title": "Esecuzioni bloccate di recente",
+      "none": "Nessuna esecuzione è stata bloccata.",
+      "noAccess": "Le esecuzioni bloccate sono nel registro di audit, che il tuo ruolo non può leggere.",
+      "failed": "Non è stato possibile leggere le esecuzioni bloccate."
     },
     "editor": {
       "newTitle": "Nuova policy delle Routines",
@@ -552,11 +543,13 @@
       "editDescription": "Nome e ambito sono immutabili — sono l'identità di questa policy per l’operatore.",
       "name": "Nome",
       "nameRequired": "Il nome della policy è obbligatorio.",
+      "nameRequiredFix": "Dai alla policy un nome breve, così che si possa trovare.",
       "nameImmutable": "Immutabile dopo la creazione.",
       "scopeKind": "Ambito",
       "scopeImmutable": "Immutabile dopo la creazione.",
       "scopeRef": "Riferimento dell'ambito",
       "scopeRefRequired": "Una policy con ambito workspace o utente richiede il suo riferimento.",
+      "scopeRefRequiredFix": "Scrivi l’ID del workspace o dell’utente a cui si applica.",
       "tenantScopeRef": "Una policy con ambito organizzazione non deve avere un riferimento.",
       "enabled": "Policy abilitata",
       "floorToggle": "Applica una soglia di cadenza",
@@ -567,6 +560,7 @@
       "maxActive": "Limite di routine attive",
       "maxActiveHint": "0 significa nessun limite. I limiti di ambiti diversi vincolano popolazioni diverse e non vengono uniti.",
       "capRange": "Il limite deve essere 0 o un numero intero positivo.",
+      "capRangeFix": "Scrivi 0 per nessun tetto, oppure un numero intero maggiore di 0.",
       "requireApproval": "Richiedi approvazione per attivare",
       "cronLabel": "Allowlist cron",
       "cronListed": "Solo questi pattern cron",
@@ -581,7 +575,9 @@
       "keepUnreadable": "Lascia intatto il valore illeggibile",
       "unreadableWarning": "Il valore salvato non si è potuto analizzare, quindi questa policy ora nega in modalità fail-closed. Scrivere qui una lista qualsiasi RIPARA la colonna e toglie quel rifiuto — scegli un'altra opzione solo se è ciò che intendi.",
       "cronEntriesRequired": "Elenca almeno un pattern cron, oppure scegli l'opzione allowlist vuota per negare ogni cron di proposito.",
-      "envsEntriesRequired": "Elenca almeno un ambiente, oppure scegli l'opzione blocklist vuota — che non blocca nulla."
+      "cronEntriesRequiredFix": "Aggiungi un pattern per riga, come 0 * * * *.",
+      "envsEntriesRequired": "Elenca almeno un ambiente, oppure scegli l'opzione blocklist vuota — che non blocca nulla.",
+      "envsEntriesRequiredFix": "Aggiungi un nome di ambiente per riga."
     }
   },
   "empty": {
@@ -597,10 +593,6 @@
       "title": "Ancora nessun gruppo",
       "description": "I gruppi compaiono qui quando un'origine directory li segnala."
     },
-    "identity": {
-      "title": "Ancora nessuna identità",
-      "description": "Le identità compaiono qui quando gli agenti raggiungono risorse, oppure quando associ un agente a un'identità."
-    },
     "policies": {
       "title": "Ancora nessuna regola",
       "description": "Aggiungi una regola di rifiuto o una soglia di approvazione. Ogni policy si applica non appena viene salvata."
@@ -609,61 +601,6 @@
       "title": "Ancora nessuna policy delle Routines definita",
       "description": "Crea una policy delle Routines per impostare soglie di cadenza, limiti di concorrenza, requisiti di approvazione, allowlist cron o ambienti bloccati."
     }
-  },
-  "agentcoreExport": {
-    "caption": "Proietta le regole di governance di questo tenant su un policy engine AWS AgentCore come policy Cedar. La pianificazione è una prova a vuoto che non scrive nulla; l'applicazione scrive il piano che hai esaminato ed è soggetta ad approvazione di governance.",
-    "planTitle": "Pianifica l'esportazione",
-    "modeLabel": "Modalità di enforcement",
-    "modeDefault": "Predefinita del tenant (come configurata sull'host)",
-    "modeActive": "ACTIVE — le policy esportate vengono imposte",
-    "modeLogOnly": "LOG_ONLY — le decisioni vengono registrate nei log, non imposte",
-    "modeTenantConfigured": "la modalità configurata per questo tenant",
-    "modeHint": "La modalità fa parte di ciò che l'applicazione scrive, quindi un piano è valido solo per la modalità con cui è stato calcolato. Cambiarla qui scarta il piano a schermo.",
-    "computePlan": "Calcola il piano",
-    "replan": "Ricalcola il piano",
-    "planFailed": "Non è stato possibile calcolare il piano.",
-    "planChangedTitle": "Il piano è cambiato: non è stato applicato nulla.",
-    "planChangedBody": "Prima di scrivere, il motore ha pianificato di nuovo e ha ottenuto un risultato diverso, quindi il piano che hai esaminato non descrive più ciò che accadrebbe. Calcola di nuovo il piano ed esaminalo prima di applicarlo.",
-    "emptyTitle": "Ancora nessun piano calcolato",
-    "emptyBody": "Calcola un piano per vedere esattamente quali policy AgentCore verrebbero create, aggiornate o eliminate. Non viene scritto nulla finché non applichi un piano che hai esaminato.",
-    "diffTitle": "Piano esaminato",
-    "applyAction": "Applica questo piano",
-    "creates": "Da creare: {{n}}",
-    "updates": "Da aggiornare: {{n}}",
-    "deletes": "Da eliminare: {{n}}",
-    "unchanged": "Invariate: {{n}}",
-    "unmanaged": "Non gestite qui: {{n}}",
-    "planHash": "Hash del piano: {{hash}}",
-    "noChanges": "Questo piano non apporta modifiche al policy engine remoto.",
-    "op": {
-      "create": "Crea",
-      "update": "Aggiorna",
-      "delete": "Elimina"
-    },
-    "modeChange": "Enforcement: {{from}} → {{to}}",
-    "unsupportedTitle": "Regole non esportabili: {{n}}",
-    "unsupportedBody": "Queste regole NON fanno parte di questa esportazione e non arriveranno ad AgentCore. Applicare il piano non le porta con sé.",
-    "confirmTitle": "Applicare questa esportazione ad AgentCore?",
-    "confirmMode": "L'applicazione avverrà in modalità di enforcement {{mode}}.",
-    "confirmCounts": "Da creare: {{creates}}. Da aggiornare: {{updates}}. Da eliminare: {{deletes}}.",
-    "confirmEngine": "Policy engine: {{engine}}",
-    "confirmHash": "Hash del piano: {{hash}}",
-    "confirmApply": "Applica l'esportazione",
-    "pendingTitle": "In attesa di approvazione: non è stato scritto nulla",
-    "pendingBody": "La governance non ha approvato questa esportazione, quindi nessuna policy è stata scritta su AgentCore. Non è né un successo né un errore.",
-    "approvalRef": "Riferimento dell'approvazione: {{ref}}",
-    "pendingRetry": "Il piano esaminato non è cambiato e resta a schermo: applicalo di nuovo quando l'approvazione sarà concessa.",
-    "appliedTitle": "Esportazione applicata",
-    "appliedCount": "Scritture di policy: {{n}}",
-    "partialTitle": "Alcune scritture di policy non sono riuscite",
-    "partialCount": "Non riuscite: {{failed}} su {{total}}",
-    "partialBody": "L'esportazione è stata approvata ed eseguita, ma alcune scritture non sono andate a buon fine. Il motore remoto è cambiato, quindi calcola di nuovo il piano per vedere cosa resta.",
-    "applyFailed": "Non è stato possibile applicare l'esportazione.",
-    "notWiredTitle": "L'esportazione AgentCore non è configurata in questo deployment",
-    "notWiredBody": "Un amministratore la attiva nella configurazione del server.",
-    "deniedTitle": "Il motore ha rifiutato questa esportazione",
-    "pageTitle": "Esportazione AgentCore",
-    "emptyAction": "Calcola il primo piano"
   },
   "preview": {
     "title": "Cosa verrà eseguito",
@@ -674,6 +611,14 @@
     "askedByForSession": "{{name}} per una nuova sessione",
     "askedByThroughSession": "{{name}} dalla propria sessione",
     "tool": "Strumento",
+    "touches": "Riguarda",
+    "changeClass": {
+      "docs_only": "Solo documentazione",
+      "code": "Codice",
+      "sensitive": "File sensibili"
+    },
+    "lapses": "<when />; poi nessuno può approvarla e non viene eseguita.",
+    "lapsed": "Scaduta <when />: nessuno può approvarla e non viene eseguita.",
     "willRun": "Cosa verrà eseguito",
     "noReview": "Questa richiesta non include cosa verrà eseguito.",
     "commandUnknown": "Comando non ancora mostrato per questo strumento",
@@ -698,11 +643,13 @@
     },
     "matchedUnknown": "Regola applicata: una regola che non è stato possibile leggere",
     "reachIncomplete": "altro che non è stato possibile leggere",
+    "reachServerNetwork": "Rete: la rete di questo server",
     "rule": {
       "default": "Nessuna regola, quindi vale quella predefinita",
       "unreadable": "Una regola che non può leggere",
       "unknown": "Una regola che non è stato possibile leggere"
-    }
+    },
+    "securityWarning": "Avviso di sicurezza dello strumento"
   },
   "list": {
     "loadedOnly": "La ricerca copre solo le righe caricate finora; carica altre righe per leggere oltre."
@@ -710,30 +657,20 @@
   "queue": {
     "needsYou": "Aspetta te"
   },
-  "vaults": {
-    "heading": "Vault condivisi",
-    "name": "Nome del vault",
-    "create": "Crea vault",
-    "created": "Vault creato",
-    "empty": "Nessun vault condiviso.",
-    "shares": "Condivisioni",
-    "sharesFor": "Condivisioni di {{name}}",
-    "noShares": "Non ancora condiviso con nessuno.",
-    "sharedWith": "Condiviso con",
-    "subjectKind": "Tipo",
-    "role": "Ruolo",
-    "share": "Condividi",
-    "shared": "Vault condiviso",
-    "revoke": "Revoca",
-    "revoked": "Condivisione revocata",
-    "kind": {
-      "user": "Utente",
-      "group": "Gruppo"
-    },
-    "roles": {
-      "viewer": "Lettore",
-      "editor": "Editor",
-      "owner": "Proprietario"
-    }
+  "durations": {
+    "none": "Nessun limite",
+    "h1": "1 ora",
+    "h4": "4 ore",
+    "h8": "8 ore",
+    "h24": "24 ore",
+    "d7": "7 giorni",
+    "d30": "30 giorni",
+    "seconds": "{{value}} secondi"
+  },
+  "decidedToday": {
+    "title": "Decise oggi",
+    "empty": "Oggi non è stato deciso nulla.",
+    "by": "da {{names}}",
+    "more": "Sono mostrate le {{shown}} più recenti. Oggi ne sono state decise altre."
   }
 }

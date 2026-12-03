@@ -1,0 +1,101 @@
+{
+  "title": "Posture",
+  "loading": "Reading the posture…",
+  "confinement": {
+    "name": "Confinement",
+    "unknown": "This node has not said what it can confine a session in.",
+    "folder": "Sessions are confined to their own folder (Landlock), and the engine's own files are out of their reach.",
+    "unconfined": "Sessions are not confined to their folder on this host: they can read what the engine user can.",
+    "refused": "Sessions cannot start here: {{reason}}. Enable Landlock, then run olivares doctor.",
+    "native": "Sessions run as processes of this host. No container runtime was found, so a session cannot be put in a container here.",
+    "container": "Sessions run as processes of this host by default, and in a container of their own when a session asks for one."
+  },
+  "ceilings": {
+    "name": "Session ceilings",
+    "applied": "Each session runs in a systemd scope of its own, under its memory and task ceilings: one session cannot take all the memory or fork without bound.",
+    "missing": "Sessions run without their memory and task ceilings on this host: {{reason}}. One session can take all the memory or fork without bound.",
+    "shared": "The engine runs in a container: sessions have no ceilings of their own and share the container's limits.",
+    "off": "No memory or task ceiling is set for sessions.",
+    "unknown": "The engine checks this when it starts; it has not checked yet."
+  },
+  "signIn": {
+    "name": "Sign-in",
+    "unknown": "This node has not said how people sign in.",
+    "passwordOnly": "People sign in with a password.",
+    "ssoOptional": "People can sign in through your identity provider, or with a password.",
+    "ssoRequired": "People your identity provider serves must sign in through it.",
+    "ssoRequiredUnenforced": "Requiring your identity provider is saved, but this build does not enforce it: people can still sign in with a password.",
+    "noStepUp": "Administrative changes ask for nothing more.",
+    "stepUp": "Administrative changes ask for {{method}} again.",
+    "method": {
+      "totp": "an authenticator code",
+      "passkey": "a passkey"
+    }
+  },
+  "audit": {
+    "name": "Audit ledger",
+    "unknown": "This node has not said whether its audit ledger holds.",
+    "pending_one": "The chain holds over its {{count}} event; no signed checkpoint yet, which comes with time.",
+    "pending_other": "The chain holds over its {{count}} events; no signed checkpoint yet, which comes with time.",
+    "attested_one": "The chain holds over its {{count}} event, signed up to event {{seq}}.",
+    "attested_other": "The chain holds over its {{count}} events, signed up to event {{seq}}.",
+    "broken": "The chain or a signed checkpoint does not verify. Open the audit page to see where."
+  },
+  "state": {
+    "unknown": "Not known",
+    "refused": "Sessions blocked",
+    "folder": "Folder",
+    "contained": "Containers",
+    "hostOnly": "Host only",
+    "basic": "Password",
+    "stepUp": "Step-up",
+    "intact": "Intact",
+    "broken": "Broken",
+    "on": "On",
+    "off": "Off",
+    "ceilings": {
+      "applied": "Applied",
+      "missing": "Missing",
+      "shared": "Shared",
+      "off": "Off",
+      "unknown": "Not known"
+    }
+  },
+  "pageDescription": "How this installation confines sessions, signs people in and keeps its evidence.",
+  "figures": {
+    "label": "Posture figures",
+    "blocksToday": "Blocks today",
+    "sinceMidnight": "Since midnight UTC",
+    "pointsOn": "Enforcement points on",
+    "ofTotal": "{{on}} of {{total}}",
+    "pointsCaption": "Claude Code, Codex and Grok Build hooks, inference proxy, MCP gate, A2A gate",
+    "guardrailsOn": "Guardrails on",
+    "partOf": "Part of Olivares AI {{edition}}",
+    "blocksFrom": "From {{points}}, since midnight UTC",
+    "blocksPartial": "Partial: no count from {{points}}."
+  },
+  "edition": {
+    "engineer": "Engineer",
+    "business": "Business"
+  },
+  "points": {
+    "title": "Enforcement points",
+    "unknown": "This node has not said which enforcement points it runs.",
+    "claude_code_hook": "Claude Code hook",
+    "codex_hook": "Codex hook",
+    "grok_hook": "Grok Build hook",
+    "inference_proxy": "Inference proxy",
+    "mcp_gate": "MCP gate",
+    "a2a_gate": "A2A gate",
+    "blocks_one": "{{count}} block today",
+    "blocks_other": "{{count}} blocks today",
+    "noCount": "It writes no refusal to the ledger, so its blocks are not counted here."
+  },
+  "recent": {
+    "title": "Recent blocks",
+    "empty": "No blocks recorded.",
+    "unknown": "The blocks cannot be listed from this view of the ledger.",
+    "by": "{{point}} · {{actor}}",
+    "unnamed": "A tool call the record does not name"
+  }
+}

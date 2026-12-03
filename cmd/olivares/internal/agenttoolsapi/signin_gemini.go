@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -173,4 +173,4 @@ func geminiSavedAuthType(path string) (string, error) {
 	return method, nil
 }
 
-var errGeminiSavedGoogleLogin = errors.New("Gemini CLI already selects Google sign-in in this home; use its existing login, or create a new Google profile to sign in again")
+var errGeminiSavedGoogleLogin = errors.New("Gemini CLI already selects Google sign-in in this home; use its existing login, or create a new Google profile to sign in again") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Gemini CLI

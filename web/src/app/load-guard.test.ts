@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // Root, 2026-10-02 (first-hour check:37Z, WEB, EU walk2 11:02Z on 09b): over the engine's self-signed
 // TLS, Chromium failed module chunks with ERR_CERT_VERIFIER_CHANGED on first load and the
@@ -23,6 +24,9 @@ import {
   sessionDraftKey,
   writeSessionDraft,
 } from '@/lib/session-drafts'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const html = readFileSync(join(__dirname, '../../index.html'), 'utf8')
 const guard =

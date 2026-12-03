@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,6 +45,7 @@ func TestSessionClaudeApprovalWithoutPolicyExpiryHasBoundedLiveWait(t *testing.T
 			if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": t.TempDir(), "user_home": t.TempDir()}, &profile); code != http.StatusCreated {
 				t.Fatalf("profile=%d", code)
 			}
+			shareProfile(t, h.st, model.TenantID(h.tenantA), profile.Ref)
 			var run struct {
 				Ref string `json:"run_ref"`
 			}
@@ -112,7 +113,7 @@ func TestSessionClaudeApprovalWithoutPolicyExpiryHasBoundedLiveWait(t *testing.T
 			}
 			select {
 			case <-done:
-			case <-time.After(4 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("hook did not finish its bounded wait")
 			}
 			var reply struct {

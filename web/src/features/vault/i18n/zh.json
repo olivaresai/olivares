@@ -1,6 +1,8 @@
 {
   "title": "保险库",
+  "shared": "共享保险库",
   "subtitle": "您的密码、笔记和验证码。它们在此服务器上加密封存，只有您能打开。",
+  "peopleRead": "供人读取：只有您能读回这些条目，任何会话都不会获得它们。",
   "add": "添加条目",
   "search": "查找条目",
   "noMatch": "没有与“{{query}}”匹配的条目",
@@ -36,7 +38,10 @@
     "menu": "{{label}} 的操作",
     "copyPassword": "复制 {{label}} 的密码",
     "copyNote": "复制 {{label}} 的笔记",
-    "copyCode": "复制 {{label}} 的验证码"
+    "copyCode": "复制 {{label}} 的验证码",
+    "usedBy": "使用者",
+    "lastUsed": "上次使用",
+    "actions": "操作"
   },
   "delete": {
     "title": "删除 {{label}}？",
@@ -64,6 +69,7 @@
     "nameHint": "字母、数字、点、连字符和下划线。可通过此名称找到条目，命令行中也一样。",
     "nameTaken": "已存在同名条目",
     "nameInvalid": "请使用字母、数字、点、连字符和下划线",
+    "nameInvalidFix": "例如：github-token。",
     "type": "类型",
     "username": "用户名",
     "password": "密码",
@@ -80,9 +86,16 @@
     "url": "网站",
     "totp": "验证器密钥",
     "totpHint": "base32 密钥，或服务二维码背后的 otpauth:// 链接",
+    "shortField": "少于 8 个字符：如果工具输出了它，备份无法将其遮蔽。",
     "note": "笔记",
     "description": "说明",
     "descriptionHint": "显示在列表中，不属于机密。",
     "save": "保存"
+  },
+  "usedBy": {
+    "you": "你",
+    "person": "其他人",
+    "engine": "会话",
+    "unknown": "无使用记录"
   }
 }

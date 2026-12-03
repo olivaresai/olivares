@@ -1,0 +1,15 @@
+{
+  "choosePassword": {
+    "title": "Escolha a sua própria palavra-passe",
+    "body": "O seu administrador definiu uma palavra-passe para si. Escolha uma que só você conheça para continuar.",
+    "submit": "Guardar e continuar"
+  },
+  "passkey": {
+    "title": "Adicionar uma chave de acesso",
+    "body": "Da próxima vez, inicie sessão com a impressão digital, o rosto ou uma chave de segurança.",
+    "add": "Adicionar uma chave de acesso",
+    "adding": "À espera do seu dispositivo…",
+    "skip": "Agora não",
+    "failed": "A chave de acesso não foi adicionada. Pode adicioná-la mais tarde no seu perfil."
+  }
+}

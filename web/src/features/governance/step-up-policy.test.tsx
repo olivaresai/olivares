@@ -1,42 +1,43 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
-// ⛔ QUÉ ES ESTO EXACTAMENTE, CORREGIDO TRAS EL CONTRASTE: **defensa en profundidad sobre
-// LECTURAS, no el arreglo de un camino vivo.** Escribí lo contrario y era falso, así que lo
-// primero es deshacer mi propia afirmación.
+// ⛔ WHAT THIS IS EXACTLY, CORRECTED AFTER THE CROSS-CHECK: **defense in depth over
+// READS, not the fix of a live path.** I wrote the opposite and it was false, so the
+// first thing is to undo my own claim.
 //
-// `governance` es el único módulo que emite `step_up_required`, cierto — pero lo emite en dos
-// **ESCRITURAS**: `POST /breakglass` (`modules/governance/breakglass.go:181-189`) y
-// `POST /approvals/{id}/decisions` (`approvals.go:572-580`). Y esas dos ya estaban bien
-// resueltas antes de tocar nada, porque sus diálogos van por `usePrivilegedMutation`
-// (`activate-dialog.tsx:91-99`, `decision-dialog.tsx:72-85`), que identifica el código antes de
-// cualquier 403 y conserva las variables para reintentar.
+// `governance` is the only module that emits `step_up_required`, true — but it emits it on two
+// **WRITES**: `POST /breakglass` (`modules/governance/breakglass.go:181-189`) and
+// `POST /approvals/{id}/decisions` (`approvals.go:572-580`). And those two were already well
+// resolved before touching anything, because their dialogs go through `usePrivilegedMutation`
+// (`activate-dialog.tsx:91-99`, `decision-dialog.tsx:72-85`), which identifies the code before
+// any 403 and keeps the variables to retry.
 //
-// Las ocho ramas que añade esta sesión cuelgan de **GETs** —listas, detalle, rastro— que HOY no
-// emiten ese código. Dicho sin adornos: **no había una misclasificación viva en estos ocho
-// caminos**, y presentar el cambio como si la hubiera —«la pantalla de acceso de emergencia
-// acusaba al operador»— era una afirmación que el motor no respalda.
+// The eight branches this session adds hang from **GETs** —lists, detail, trail— that TODAY do not
+// emit that code. Put plainly: **there was no live misclassification on these eight
+// paths**, and presenting the change as if there were —«the emergency access screen
+// accused the operator»— was a claim the engine does not support.
 //
-// Entonces, ¿por qué se queda? Porque el defecto es de FORMA y sobrevive al día que alguien
-// ponga el gate en una de esas lecturas: `isForbidden` es SÓLO el status (errors.ts:59-61) y la
-// ceremonia se reconoce por el CÓDIGO (:77-79), así que el brazo de rol se lo tragaría entero.
-// Es una guarda contra una regresión futura, y así se llama aquí. Lo que SÍ era un defecto real
-// e independiente del gate está más abajo: el predicado `status === 403` de rutinas.
+// So why does it stay? Because the defect is one of SHAPE and survives the day someone
+// puts the gate on one of those reads: `isForbidden` is ONLY the status (errors.ts:59-61) and the
+// ceremony is recognized by the CODE (:77-79), so the role arm would swallow it whole.
+// It is a guard against a future regression, and that is what it is called here. What WAS a real
+// defect, independent of the gate, is further down: the `status === 403` predicate of routines.
 //
-// Y una de las ocho no se podía encontrar buscando `isForbidden`:
-// `routine-policies-view.tsx` tenía su PROPIO predicado `status === 403`, que colapsa las dos
-// respuestas por construcción. Lo cacé porque el NOMBRE del helper coincidía, no el criterio —
-// es el techo nº4 que declaré en la clase `knowledge`, aquí demostrado con un caso real.
+// And one of the eight could not be found by searching for `isForbidden`:
+// `routine-policies-view.tsx` had its OWN `status === 403` predicate, which collapses the two
+// responses by construction. I caught it because the helper's NAME matched, not the criterion —
+// it is ceiling no. 4 that I declared in the `knowledge` class, demonstrated here with a real case.
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { floorFor } from '@/test/edition-folders'
 const AQUI = dirname(fileURLToPath(import.meta.url))
 const ROL = 'isForbidden'
 const CEREMONIA = 'isStepUpRequired'
 
-// --- la guarda de CLASE ------------------------------------------------------
+// --- the CLASS guard ------------------------------------------------------
 
 const fuentes = () =>
   readdirSync(AQUI)
@@ -80,29 +81,29 @@ const apariciones = (src: string, aguja: string) =>
   sinComentarios(src).filter((l) => l.includes(aguja)).length
 
 /**
- * ⛔ TECHOS DE ESTA GUARDA, DECLARADOS — los mismos cinco de la clase `knowledge`, y aquí uno
- * de ellos dejó de ser teórico:
+ * ⛔ CEILINGS OF THIS GUARD, DECLARED — the same five as the `knowledge` class, and here one
+ * of them stopped being theoretical:
  *
- *  1. No ve una SEGUNDA decisión del mismo fichero (compara el primer par). `break-glass.tsx`
- *     tiene CUATRO; por eso hay celdas de comportamiento además de esta guarda.
- *  2. Una condición en UNA SOLA LÍNEA pasa en los dos sentidos: `primerUso` guarda el número de
- *     línea y la guarda sólo culpa cuando ceremonia `>` rol.
- *  3. No despoja literales de cadena.
- *  4. **Sólo conoce estos dos nombres — y en esta clase eso escondió un caso real.**
- *     `routine-policies-view.tsx` tenía `function isForbidden(e) { return e.status === 403 }`:
- *     el criterio no lo habría visto nunca; lo vi porque el NOMBRE coincidía por casualidad.
- *     La celda de abajo cierra esa variante concreta para todo el directorio.
- *  5. `readdirSync(AQUI)` no baja a subdirectorios.
+ *  1. It does not see a SECOND decision in the same file (it compares the first pair). `break-glass.tsx`
+ *     has FOUR; that is why there are behavior cells in addition to this guard.
+ *  2. A condition on a SINGLE LINE passes in both directions: `primerUso` keeps the line number and the
+ *     guard only blames when ceremony `>` role.
+ *  3. It does not strip string literals.
+ *  4. **It only knows these two names — and in this class that hid a real case.**
+ *     `routine-policies-view.tsx` had `function isForbidden(e) { return e.status === 403 }`:
+ *     the criterion would never have seen it; I saw it because the NAME matched by chance.
+ *     The cell below closes that specific variant for the whole directory.
+ *  5. `readdirSync(AQUI)` does not descend into subdirectories.
  */
 describe('governance — la negativa de ROL nunca se decide antes que la de ASEGURAMIENTO', () => {
-  // ⛔ VACÍA A PROPÓSITO, y la celda de abajo es la que lo obligó. `group-members.tsx` estuvo exento
-  //    mientras `#753` no aterrizaba; al componer la cola, `#753` entró, el fichero dejó de ser
-  //    culpable y el control positivo se puso rojo — `expected 96 to be greater than 103` — exigiendo
-  //    borrar la exención en vez de dejarla sobrevivir a su motivo. Es la SEGUNDA vez que esta celda
-  //    cobra su promesa en la misma jornada: la hermana de `knowledge` caducó unas horas antes.
+  // ⛔ EMPTY ON PURPOSE, and the cell below is what forced it. `group-members.tsx` was exempt
+  //    while `#753` had not landed; on composing the queue, `#753` came in, the file stopped being
+  //    guilty and the positive control went red — `expected 96 to be greater than 103` — demanding
+  //    that the exemption be deleted instead of letting it outlive its reason. It is the SECOND time that this cell
+  //    collects on its promise on the same day: the `knowledge` sibling expired a few hours earlier.
   //
-  //    Se deja la constante, no la lista: quien vuelva a necesitar una exención escribe aquí el
-  //    fichero Y su celda de caducidad. Una exención sin celda no entra.
+  //    The constant is kept, not the list: whoever needs an exemption again writes here
+  //    the file AND its expiry cell. An exemption without a cell does not get in.
   const CUBIERTO_POR_OTRO_PR: string[] = []
 
   it('el criterio distingue los casos, y no lo satisface un comentario', () => {
@@ -116,7 +117,7 @@ describe('governance — la negativa de ROL nunca se decide antes que la de ASEG
     expect(primerUso(bueno, CEREMONIA)).toBeLessThan(primerUso(bueno, ROL))
   })
 
-  it('y ninguna fuente de governance decide el rol sin mencionar antes el aseguramiento', () => {
+  it('and no governance source decides the role without mentioning assurance first', () => {
     const culpables = fuentes()
       .filter((f) => !CUBIERTO_POR_OTRO_PR.includes(f))
       .map((f) => [f, readFileSync(join(AQUI, f), 'utf8')] as const)
@@ -127,21 +128,21 @@ describe('governance — la negativa de ROL nunca se decide antes que la de ASEG
     expect(culpables).toEqual([])
   })
 
-  it('no hay ninguna exención viva, y si alguien añade una tendrá que darle caducidad', () => {
-    // La celda anterior EXPIRÓ y cumplió su función. Lo que queda es la propiedad, no el caso:
-    // mientras la lista esté vacía, no hay nada que pueda sobrevivir a su motivo.
+  it('there is no live exemption, and if someone adds one they will have to give it an expiry', () => {
+    // The previous cell EXPIRED and fulfilled its function. What remains is the property, not the case:
+    // while the list is empty, there is nothing that can outlive its reason.
     expect(CUBIERTO_POR_OTRO_PR).toEqual([])
   })
 
   it('⛔ y nadie vuelve a decidir el rol leyendo `status === 403` a pelo', () => {
-    // LA VARIANTE QUE LA GUARDA DE TEXTO NO VE POR NOMBRE, cerrada por su propia forma.
-    // `routine-policies-view.tsx` la tenía: un predicado local `error.status === 403` que
-    // satisface un `step_up_required` sin nombrarlo jamás. Un barrido que busque `isForbidden`
-    // puede recorrer el directorio entero y no encontrarla.
+    // THE VARIANT THAT THE TEXT GUARD DOES NOT SEE BY NAME, closed by its own shape.
+    // `routine-policies-view.tsx` had it: a local predicate `error.status === 403` that
+    // a `step_up_required` satisfies without ever naming it. A sweep that looks for `isForbidden`
+    // can walk the whole directory and not find it.
     //
-    // `ApiError.isForbidden` (errors.ts:59-61) ES esa comparación, así que escribirla a mano no
-    // aporta nada y sí reabre el defecto. La única lectura legítima de `.status` aquí sería
-    // para OTRO status, no para 403.
+    // `ApiError.isForbidden` (errors.ts:59-61) IS that comparison, so writing it by hand
+    // adds nothing and does reopen the defect. The only legitimate reading of `.status` here would be
+    // for ANOTHER status, not for 403.
     const culpables = fuentes()
       .map((f) => [f, readFileSync(join(AQUI, f), 'utf8')] as const)
       .filter(([, src]) =>
@@ -152,13 +153,15 @@ describe('governance — la negativa de ROL nunca se decide antes que la de ASEG
     expect(culpables).toEqual([])
   })
 
-  it('y el barrido MIRÓ las DECISIONES, no sólo los ficheros', () => {
-    // Contar ficheros deja pasar la pérdida de una de las cuatro decisiones de `break-glass`.
-    // El denominador excluye lo que expresamente no cubro: apoyarse en ello no controla nada.
+  it('and the sweep LOOKED at the DECISIONS, not only the files', () => {
+    // Counting files lets the loss of one of `break-glass`'s four decisions pass.
+    // The denominator excludes what I expressly do not cover: leaning on it controls nothing.
+    // The Community export withholds the routine policies (Engineer) and the AgentCore export
+    // (Business) of this folder, and one decision each with them: it holds three.
     const decisiones = fuentes()
       .filter((f) => !CUBIERTO_POR_OTRO_PR.includes(f))
       .map((f) => readFileSync(join(AQUI, f), 'utf8'))
       .reduce((n, src) => n + apariciones(src, ROL), 0)
-    expect(decisiones).toBeGreaterThanOrEqual(4)
+    expect(decisiones).toBeGreaterThanOrEqual(floorFor(4, 3))
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,10 +9,10 @@
 // things stand, under the work and the panel alike, and the only row allowed there.
 //
 // ⛔ THIS FILE EXISTS BECAUSE ITS ABSENCE WAS MEASURED. An independent review of this
-//    lane ran the obvious mutation — a fixed 90 px bar reinstated after `</main>` in
+//    work ran the obvious mutation — a fixed 90 px bar reinstated after `</main>` in
 //    app-layout.tsx — and the whole `layout/` suite plus the home suite stayed green:
 //    13 files, 128 tests, none of which could see a second region appear under the work.
-//    The lane's own design claimed an oracle for it. The claim was the defect: the
+//    The original design claimed an oracle for it. The claim was the defect: the
 //    shell's most expensive decision — that the viewport IS the work — was resting on
 //    nobody re-adding ninety pixels.
 //
@@ -34,6 +34,8 @@ const auth = vi.hoisted(() => ({
   status: 'authenticated',
   activeTenant: null as string | null,
   grants: [] as { tenant: string }[],
+  // The licence notice in the shell asks whether the person is an administrator.
+  can: ((_permission: string) => false) as (permission: string) => boolean,
 }))
 // The router's LIVE location and its last COMMITTED one. A pending redirect moves
 // the first; the second decides where sign-in returns to, and the first only before the
@@ -114,15 +116,16 @@ vi.mock('./sidebar', () => ({
   NavigationDrawer: ({ open }: { open: boolean }) => (
     <div data-testid="drawer" data-open={String(open)} />
   ),
+  PhoneNavigation: ({ onMore }: { onMore: () => void }) => (
+    <nav data-slot="phone-navigation">
+      <button type="button" onClick={onMore}>
+        More
+      </button>
+    </nav>
+  ),
 }))
 vi.mock('./topbar', () => ({
-  Topbar: ({ onMenu }: { onMenu: () => void }) => (
-    <header data-slot="topbar">
-      <button type="button" onClick={onMenu}>
-        Open navigation
-      </button>
-    </header>
-  ),
+  Topbar: () => <header data-slot="topbar" />,
 }))
 vi.mock('./status-bar', () => ({
   StatusBar: () => <footer data-slot="status-bar" />,
@@ -161,7 +164,7 @@ vi.mock('@/features/navigation/personal-navigation', () => ({
 }))
 
 import engineTools from '@/features/agentops/engine-tools.fixture.json'
-import { toolName } from '@/features/agentops/engine-tools'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
@@ -356,7 +359,7 @@ describe('one left navigation', () => {
     }
   })
 
-  it("opens the drawer from the top bar's menu button", () => {
+  it("opens the drawer from the phone bar's More: the top bar has no menu button", () => {
     // Below 761 px: the column is hidden and the drawer is the navigation.
     vi.stubGlobal(
       'matchMedia',
@@ -371,7 +374,7 @@ describe('one left navigation', () => {
     try {
       renderLayout()
       expect(screen.getByTestId('drawer')).toHaveAttribute('data-open', 'false')
-      fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }))
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
       expect(screen.getByTestId('drawer')).toHaveAttribute('data-open', 'true')
     } finally {
       vi.unstubAllGlobals()
@@ -445,5 +448,45 @@ describe("the shell waits for the engine's tool table", () => {
     expect(work()).not.toBeNull()
     expect(asksForTools(get)).toBe(false)
     get.mockRestore()
+  })
+
+  it('prefetches /sessions live and runs in parallel with the tool table when permitted', () => {
+    router.live = router.committed = '/sessions'
+    auth.activeTenant = 'tnt-a'
+    auth.grants = [{ tenant: 'tnt-a' }]
+    const prevCan = auth.can
+    auth.can = (permission: string) =>
+      permission === 'sessions:live:read' || permission === 'sessions:run:read'
+    const get = vi
+      .spyOn(http, 'get')
+      .mockImplementation(() => new Promise(() => {}) as never)
+    try {
+      renderLayout()
+      const paths = get.mock.calls.map((call) => String(call[0]))
+      expect(paths).toContain('/v1/m/sessions/tools')
+      expect(paths.some((p) => p.startsWith('/v1/m/sessions/live'))).toBe(true)
+      expect(paths.some((p) => p.startsWith('/v1/m/sessions/runs'))).toBe(true)
+    } finally {
+      auth.can = prevCan
+      get.mockRestore()
+    }
+  })
+
+  it('does not prefetch /sessions live or runs without read permissions', () => {
+    router.live = router.committed = '/sessions'
+    auth.activeTenant = 'tnt-a'
+    auth.grants = [{ tenant: 'tnt-a' }]
+    const get = vi
+      .spyOn(http, 'get')
+      .mockImplementation(() => new Promise(() => {}) as never)
+    try {
+      renderLayout()
+      const paths = get.mock.calls.map((call) => String(call[0]))
+      expect(paths).toContain('/v1/m/sessions/tools')
+      expect(paths.some((p) => p.startsWith('/v1/m/sessions/live'))).toBe(false)
+      expect(paths.some((p) => p.startsWith('/v1/m/sessions/runs'))).toBe(false)
+    } finally {
+      get.mockRestore()
+    }
   })
 })

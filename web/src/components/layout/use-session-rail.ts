@@ -1,26 +1,26 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Each rail source follows its own journey's read authority.
+import { InvariantError } from '@/lib/api/invariant-error'
 import type { ListResponse } from '@/lib/api/types'
 import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useAuth } from '@/lib/auth/context'
 import { isGlobalAccount } from '@/lib/auth/rbac'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useClock } from '@/features/shared/clock'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { APPROVAL_READ } from '@/features/governance/use-pending-approvals'
-import {
-  communicationsKeys,
-  listHandoffInbox,
-} from '@/features/communications/api'
+import { offeredHandoffsReader } from './offered-handoffs'
 import { useViewAccess } from '@/features/navigation/authorization'
 import { viewById } from '@/features/navigation/model'
 import { sessionsApi, sessionsKeys } from '@/features/sessions/api'
 import { SESSION_PARAM } from '@/features/sessions/session-address'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { useFolderNames } from '@/features/sessions/folder-names'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import type { RailStatus } from './session-rail'
 import { attentionSnapshots, type AttentionSnapshot } from './session-attention'
 import {
@@ -28,6 +28,7 @@ import {
   activeSessions,
   aliveSessions,
   openSessions,
+  railFolderRefs,
   railGroups,
   type RailGroup,
 } from './session-rail-model'
@@ -48,7 +49,7 @@ async function allSessionPages<T>(
     items.push(...page.items)
     if (!page.has_more) return { items, has_more: false }
     if (!page.cursor || seen.has(page.cursor))
-      throw new Error('Session page cursor did not advance')
+      throw new InvariantError('session_page_stalled')
     cursor = page.cursor
     seen.add(cursor)
   }
@@ -63,16 +64,6 @@ const ACTIVE_RUN_STATES = new Set([
   'idle',
   'waiting_approval',
 ])
-
-/** A clock that ticks once a minute, so elapsed times move without a refetch. */
-export function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 60_000)
-    return () => window.clearInterval(id)
-  }, [])
-  return now
-}
 
 export interface SessionRailData {
   /** False when this principal may read no source: no rail is drawn. */
@@ -92,7 +83,7 @@ export interface SessionRailData {
     open: number
   }
   status: RailStatus
-  allTo: '/sessions' | '/agentops' | '/communications/handoffs'
+  allTo: '/sessions' | '/communications/handoffs'
 }
 
 /** Whether a waiting session's row may link to its approval: the view opens and the
@@ -108,7 +99,7 @@ export function useCanOpenApprovals(): boolean {
 export function useSessionRail(background = false): SessionRailData {
   const { navigable } = useViewAccess()
   const boundary = useAuthBoundary()
-  const now = useMinuteClock()
+  const now = useClock(true, { everyMs: 60_000 })
   const canOpenApprovals = useCanOpenApprovals()
 
   const sessionsView = viewById('sessions')
@@ -199,15 +190,17 @@ export function useSessionRail(background = false): SessionRailData {
       readHandoffs && !handoffs.isError ? (handoffs.data?.items ?? []) : [],
     runs: readRuns && !runs.isError ? (runs.data?.items ?? []) : [],
   }
-  const groups = railGroups(sources, now, {
-    sessionTo: readSessions ? '/sessions' : '/agentops',
-    canOpenApprovals,
-  })
-  const allTo = readSessions
-    ? '/sessions'
-    : readRuns
-      ? '/agentops'
-      : '/communications/handoffs'
+  const destinations = { sessionTo: '/sessions' as const, canOpenApprovals }
+  // The rail is on every page: it reads the names of the folders its drawn rows work in,
+  // and no other (a name changes a row's words, never its group or its place).
+  const unnamed = railGroups(sources, now, destinations)
+  const folderNames = useFolderNames(railFolderRefs(unnamed))
+  const groups =
+    folderNames.size > 0
+      ? railGroups({ ...sources, folderNames }, now, destinations)
+      : unnamed
+  const allTo =
+    readSessions || readRuns ? '/sessions' : '/communications/handoffs'
   return {
     visible: readSessions || readRuns || readHandoffs,
     groups,
@@ -246,7 +239,10 @@ export function useOfferedHandoffs() {
   // A global administrator is never the recipient of a personal handoff, so the inbox
   // is not asked for that account (the handoffs page says the same). A superadmin with
   // a grant in this tenant is a member and is asked.
+  // Handoffs are Olivares AI Engineer (EDITIONS K3): a build without the feature has no reader.
+  const reader = offeredHandoffsReader
   const readHandoffs =
+    !!reader &&
     !!boundary.tenant &&
     !!handoffsView &&
     navigable(handoffsView) &&
@@ -254,22 +250,19 @@ export function useOfferedHandoffs() {
     !isGlobalAccount(principal, boundary.tenant)
   const handoffs = useQuery({
     queryKey: [
-      ...communicationsKeys.workspaceScope(
-        boundary.tenant,
-        boundary.epoch,
-        workspace ?? '',
-      ),
+      ...(reader?.key(boundary.tenant, boundary.epoch, workspace ?? '') ?? [
+        'offered-handoffs',
+      ]),
       'shell-rail',
       'handoffs-offered',
     ],
     queryFn: ({ signal }) =>
-      listHandoffInbox(
+      reader!.list(
         {
-          workspace_id: workspace ?? '',
-          state: 'offered',
+          workspace: workspace ?? '',
           limit: RAIL_ROWS_PER_GROUP,
+          tenant: boundary.tenant,
         },
-        { tenant: boundary.tenant },
         signal,
       ),
     enabled: readHandoffs,

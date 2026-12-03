@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 )
 
 // The CLI and booted engine use real HTTP, SQLite and git. Only the provider
-// process is the existing labelled protocol fixture. An approved setup does run,
+// process is the existing labeled protocol fixture. An approved setup does run,
 // confined to the session worktree: the marker sits outside it, so the write is refused.
 func TestWorkspaceSetupCLIJourneyUsesEngineApprovalAndStartGuard(t *testing.T) {
 	if s := confine.Probe(); s.Mode != confine.ModeLandlock {

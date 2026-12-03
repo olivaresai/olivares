@@ -12,7 +12,7 @@ moteur lui-même**. Il n'existe pas de module de tenancy distinct à attacher ; 
 contraire, le modèle de données du cœur porte une frontière de tenant sur chaque
 entité et le store l'applique sous chaque requête. Cette page est la référence de ce
 que cette frontière garantit aujourd'hui, et des parties de la gestion des
-organisations qui en sont encore au stade de la conception.
+organisations qui en sont encore au stade de la conception. L'isolation des tenants au sein d'un déploiement fait partie de toutes les éditions ; plusieurs organisations dans un même déploiement font partie d'Olivares AI Enterprise, un contrat.
 
 ## Ce que c'est
 
@@ -68,10 +68,10 @@ Le module XX n'a aucune surface de bus d'événements ni aucune actuation. Il ne
 pas `edge.observed`, n'émet pas de findings et n'appelle aucun fournisseur — c'est le
 substrat *à travers* lequel les autres modules écrivent. Son seul effet observable est
 structurel : chaque entité qu'un module persiste est déjà scopée par tenant, et chaque
-mutation sur une entité auditée s'ajoute à l'[audit ledger chaîné par hash](/fr/reference/events/)
+mutation sur une entité auditée s'ajoute à l'audit ledger chaîné par hash (Olivares AI Engineer)
 de ce tenant au sein de la même transaction.
 
-:::caution[Limites honnêtes]
+:::caution[Limites]
 - **Ce que le modèle de données modélise réellement, c'est `Org`-en-tant-que-tenant + la
   frontière d'isolation** — pas la hiérarchie complète d'organisations. **Les équipes,
   projets, administration déléguée, rôles par niveau et l'usage/facturation par
@@ -95,8 +95,8 @@ de ce tenant au sein de la même transaction.
 
 ## Liens connexes
 
-- [Catalogue des modules](/fr/reference/modules/overview/) — où se situe le module XX et son statut d'actuation honnête.
+- [Catalogue des modules](/fr/reference/modules/overview/) — où se situe le module XX et son statut d'actuation.
 - [Identité, permissions et gouvernance](/fr/reference/modules/vi-governance/) — rôles et autorité déléguée au sein d'un tenant.
 - [Vue d'ensemble de l'architecture](/fr/explanation/architecture/overview/) — la couche moteur et le modèle de données général.
-- [Référence du bus d'événements](/fr/reference/events/) — l'audit ledger par tenant auquel s'ajoute chaque mutation.
-- [Honnêteté et limites](/fr/start/honesty-and-limits/) — ce qui est construit aujourd'hui face à ce qui est au stade de la conception.
+- Référence du bus d'événements (Olivares AI Engineer) — l'audit ledger par tenant auquel s'ajoute chaque mutation.
+- [Limites](/fr/start/honesty-and-limits/) — ce qui est construit aujourd'hui face à ce qui est au stade de la conception.

@@ -1,37 +1,39 @@
 ---
-title: De zéro à un graphe d'accès en lecture/écriture
+title: De zéro à votre première session
 description: >-
-  Compilez le binaire unique, démarrez-le avec l'estate de démonstration intégré, et atteignez un
-  graphe d'accès Permitted-vs-Observed peuplé — l'idée centrale du produit, de bout en
-  bout, en quelques minutes.
+  Compiler le binaire unique, le démarrer, ouvrir la console depuis une autre
+  machine, créer le premier administrateur, exécuter une session sur un dossier
+  et vérifier l’enregistrement signé. La carte d’accès, qui demande
+  Olivares AI Engineer, a sa propre section.
 ---
 
-import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components'
+import { Steps, Aside } from '@astrojs/starlight/components'
 
-À la fin de ce tutoriel, vous aurez Olivares AI fonctionnant
-localement et aurez atteint son artefact central : un **graphe d'accès en lecture/écriture**
-avec un vrai résultat de dérive **Permitted-vs-Observed**. Vous allez *apprendre le produit en
-le voyant fonctionner* — c'est un parcours d'apprentissage, pas une installation de production (pour cela, voir
-[self-hosting](/fr/how-to/self-hosting/)).
+À la fin de ce tutoriel, Olivares AI Community fonctionne, le premier administrateur est
+créé, une session travaille sur un dossier et l’enregistrement signé est vérifié. Vous
+apprenez le produit en l’utilisant. C’est un parcours d’apprentissage sur une seule
+machine, pas une installation de production. Pour cela, voir
+[auto-hébergement](/fr/how-to/self-hosting/).
 
-Nous utilisons l'**estate de démonstration** intégré (`--seed-demo`) : un petit ensemble synthétique d'agents,
-d'identités et de ressources qui circule à travers le **vrai** bus d'événements exactement comme un
-collecteur pgAudit ou OpenTelemetry en direct le ferait. Tout s'exécute sur `localhost`.
+La carte d’accès demande Olivares AI Engineer. Elle est dans
+[sa propre section](#olivares-ai-engineer--la-carte-daccès), à la fin. Rien de ce qui
+précède ne l’utilise.
 
-<Aside type="caution" title="Le mode démonstration est uniquement pour l'apprentissage">
-`--seed-demo` provisionne un administrateur de démonstration avec un **mot de passe public, présent
-dans l'arbre source** et des données synthétiques, et il **refuse de démarrer sur une adresse
-non-loopback**. Ne l'utilisez jamais pour une vraie installation. Le véritable chemin de premier lancement (un jeton de
-configuration à usage unique, aucun identifiant par défaut, des sources réelles) est couvert dans
-[self-hosting](/fr/how-to/self-hosting/).
-</Aside>
+Ce tutoriel prolonge le [démarrage rapide](/fr/start/quickstart/) : dans le même shell,
+exécutez d’abord le téléchargement de son étape 2 et les commandes de son étape 7. Elles
+enregistrent `olivares-ca.crt` et définissent `BASE`, `TOKEN` et `TENANT`, que les
+commandes ci-dessous utilisent.
 
 ## Prérequis
 
 - **Go 1.26+** (pour compiler le binaire), ou Docker (voir le
-  [how-to self-hosting](/fr/how-to/self-hosting/) pour le chemin du conteneur).
-- `curl` et `python3` pour parler à l'API depuis le shell.
-- Un checkout du dépôt Olivares AI.
+  [guide d’auto-hébergement](/fr/how-to/self-hosting/) pour le chemin par conteneur).
+- Un hôte Linux. Un serveur macOS natif refuse de démarrer une session (HTTP 502,
+  `this server cannot confine sessions`) ; sur un Mac, exécutez le serveur dans Docker
+  Desktop.
+- Une seconde machine du même réseau avec un navigateur.
+- `curl` et `python3` pour interroger l’API depuis le shell.
+- Une copie du dépôt d’Olivares AI.
 
 ## Compiler et démarrer
 
@@ -42,126 +44,136 @@ configuration à usage unique, aucun identifiant par défaut, des sources réell
    ```bash
    task setup    # install git hooks, commit tooling and web deps
    task build    # compile the static binary with the web embedded (go:embed)
+   ```
+
+   ```bash
    ./bin/olivares version
    ```
 
-   `task build` compile le bundle web, les plugins de connecteurs first-party et le
-   binaire, produisant un artefact autonome unique à `./bin/olivares`.
+   `task build` compile le bundle web, les plugins de connecteurs propres au produit et le
+   binaire, et produit un seul artefact autonome dans `./bin/olivares`.
 
    <Aside type="note">
    Si vous voulez seulement le binaire et que le bundle web est déjà compilé, la
-   compilation brute est `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares`
-   — le store est du SQLite pur-Go (modernc), donc aucune chaîne d'outils C n'est requise.
+   compilation brute est `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares`.
+   Le stockage est du SQLite en Go pur : aucune chaîne d’outils C n’est nécessaire.
    </Aside>
 
-2. **Démarrez-le avec l'estate de démonstration** sur loopback. Choisissez un répertoire de données neuf afin de
-   partir propre :
+2. **Démarrez le serveur.** Il écoute sur toutes les interfaces, donc vous pouvez
+   l’ouvrir depuis une autre machine :
 
    ```bash
-   DATA="$(mktemp -d)"
-   ./bin/olivares serve --insecure --seed-demo \
-     --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-     --data-dir "$DATA"
+   ./bin/olivares quickstart
    ```
 
-   Le drapeau `--insecure` sert du HTTP en clair sur loopback (acceptable pour un tutoriel
-   local ; TLS est activé par défaut sinon). Au démarrage, vous verrez une bannière **DEMO MODE**
-   avec les identifiants de démonstration :
-
-   ```
-   demo@olivares.local / olivares-demo-estate
-   ```
+   La commande démarre le moteur avec TLS activé, sans identifiant par défaut et avec un
+   jeton de configuration à usage unique. Elle affiche l’adresse de la console sous la
+   forme `Console (LAN)` et le jeton. Pour garder plutôt la console sur cette machine,
+   ajoutez `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444`.
 
 </Steps>
 
-## Atteindre le graphe d'accès
-
-Laissez le serveur tourner et ouvrez un second terminal.
+## Ouvrir la console et créer l’administrateur
 
 <Steps>
 
-1. **Connectez-vous** avec les identifiants de démonstration pour obtenir un jeton bearer :
+1. **Ouvrez la console depuis une autre machine.** Allez à `https://<host>:8443` avec
+   l’adresse de `Console (LAN)`. Le navigateur signale le certificat, parce que le
+   serveur l’a généré lui-même. Le serveur propose sa propre autorité de certification à
+   `https://<host>:8443/v1/server/ca.crt` : téléchargez-la et ajoutez-la au navigateur
+   pour faire confiance au serveur. La page `https://<host>:8443/trust` donne les
+   étapes pour chaque système, afin que chaque personne qui utilise la console puisse le
+   faire une fois sur son propre ordinateur.
 
-   ```bash
-   BASE=http://127.0.0.1:8901
-   TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-     -H 'Content-Type: application/json' \
-     -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-   ```
-
-2. **Résolvez le tenant de démonstration** (les endpoints de l'access-map sont à portée tenant) :
-
-   ```bash
-   TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-   ```
-
-3. **Récupérez le graphe en lecture/écriture.** C'est le module III — l'access map :
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   L'estate de démonstration retourne environ **20 nœuds et 13 arêtes** — agents, identités,
-   serveurs MCP, modèles, fournisseurs et ressources, chaque arête classée en lecture ou
-   lecture-écriture.
-
-4. **Récupérez la dérive Permitted-vs-Observed :**
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/drift" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   Cela fait remonter les **accès inattendus** semés, par exemple :
-
-   - un agent lisant `appdb.public.secrets` qui ne lui a **jamais été accordé** (attribué) ; et
-   - une identité de pool partagé écrivant `appdb.public.logs` (attribution approximative).
-
-   <Aside type="tip" title="C'est /drift, pas /diff">
-   Le résultat Permitted-vs-Observed est servi à `/v1/m/accessmap/drift`. Il n'y a pas
-   d'endpoint `/v1/m/accessmap/diff`.
-   </Aside>
-
-5. **(Optionnel) Voyez tout l'inventaire semé :**
-
-   ```bash
-   curl -sf "$BASE/v1/m/inventory/summary" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
+2. **Créez le premier administrateur.** Saisissez le jeton à usage unique, votre adresse
+   e-mail et un mot de passe. La console vous connecte et ouvre **Sessions**.
 
 </Steps>
 
-## Le voir dans l'UI web
+## Exécuter votre première session
 
-L'UI web est **embarquée dans le même binaire** et servie depuis la même origine. Avec
-le serveur de démonstration encore en cours d'exécution, ouvrez :
+<Steps>
 
+1. **Ajoutez un fournisseur.** Ouvrez **Outils d’IA** et connectez un outil officiel, ou
+   ouvrez **Outils**, choisissez **Fournisseurs** et appuyez sur
+   **Ajouter une clé d’API**.
+
+2. **Démarrez une session sur un dossier.** Dans **Sessions**, choisissez
+   **Nouvelle session**, choisissez un outil prêt et un dossier, puis appuyez sur
+   **Démarrer**. Envoyez un message et lisez la réponse.
+
+3. **Utilisez le terminal.** Choisissez **Ouvrir un terminal** dans la session. Chaque
+   session a un vrai terminal dans son dossier, et **Nouveau terminal** en ouvre un
+   autre.
+
+4. **Lisez le diff et utilisez Git.** Ouvrez l’onglet **Modifications** pour voir ce que
+   la session a changé. Dans la section **Git**, indexez les changements, écrivez un
+   message de commit et validez.
+
+</Steps>
+
+## Vérifier l’enregistrement signé
+
+Ouvrez **Registre d’audit** dans la console pour lire l’enregistrement signé. Pour
+vérifier qu’il est intact, vérifiez-le depuis la ligne de commande. Sur un nouveau
+serveur, le rapport peut indiquer qu’aucun point de contrôle signé n’existe encore. Ce
+n’est pas une altération : le serveur écrit des points de contrôle selon un calendrier.
+
+Sur le serveur :
+
+```bash
+./bin/olivares audit verify --tenant "$TENANT"
 ```
-http://127.0.0.1:8901
-```
 
-Connectez-vous avec les identifiants de démonstration et ouvrez la vue access-map : le graphe rend les
-mêmes nœuds et arêtes, avec la superposition de dérive mettant en évidence les accès inattendus et
-les tableaux de bord résumant l'estate.
+Le [démarrage rapide](/fr/start/quickstart/#7-vérifier-lenregistrement-signé) montre
+comment lire `$TENANT` et le rapport. La commande lit le répertoire de données qu’utilise
+`./bin/olivares quickstart`. Pour un serveur démarré depuis l’unité systemd fournie par
+les paquets, exécutez-la en tant qu’utilisateur `olivares` et ajoutez
+`--data-dir /var/lib/olivares`.
 
-<Aside type="note" title="Ce que vous venez de voir est la colonne vertébrale">
-*découvrir → graphe R/RW → diff Permitted-vs-Observed → inventaire/tableaux de bord* est le
-flux central du produit. La démonstration a alimenté des observations synthétiques à travers le vrai bus ; une
-vraie installation l'alimente à travers des connecteurs à la place — voir
-[connecter une source](/fr/how-to/connect-a-source/).
+## Olivares AI Engineer : la carte d’accès
+
+La carte d’accès est le graphe en lecture/écriture de ce que vos agents atteignent, avec
+la dérive Permitted-vs-Observed par-dessus. Elle demande Olivares AI Engineer.
+
+Un serveur avec Olivares AI Community refuse toute requête à la carte d’accès, lectures
+comprises. Il répond `403` avec le code `edition_required` et nomme Olivares AI Engineer.
+
+<Aside type="note" title="Ce que ce tutoriel ne montre pas">
+La vérification de cette page, `scripts/check-docs-commands.py`, s’exécute sur un serveur
+avec Olivares AI Community. Elle prouve le refus et ne mesure rien sur un serveur avec
+Olivares AI Engineer : cette page n’affiche donc aucun chiffre pour le graphe ni pour la
+dérive.
 </Aside>
 
-## Ce qui ne se passe *pas* ici (et que faire ensuite)
+Sur un serveur avec une licence Olivares AI Engineer
+([installer une licence](/fr/how-to/install-a-license/)), la carte d’accès est désactivée
+sur un serveur neuf. En tant qu’administrateur, activez **Carte des accès** dans
+**Paramètres > Modules** et choisissez **Appliquer**. Le changement s’applique
+immédiatement et aucune session en cours ne s’arrête. Lisez ensuite les deux routes avec
+les variables de shell du démarrage rapide :
 
-- Les données de démonstration sont synthétiques et le mot de passe de démonstration est public — ce n'est **pas** un
-  déploiement sécurisé. Pour un vrai, suivez [self-hosting](/fr/how-to/self-hosting/) :
-  il n'a aucun identifiant par défaut et utilise un jeton de configuration à usage unique.
-- Les endpoints de module utilisés ci-dessus (`/v1/m/accessmap/*`, `/v1/m/inventory/*`) sont
-  joignables mais ne font **pas** partie du document OpenAPI servi, par conception ; la
-  [référence de l'API](/reference/api/) documente la surface REST core.
-- Pour comprendre *pourquoi* le graphe est construit de cette manière (télémétrie coopérative croisée
-  avec l'audit du store natif, eBPF comme filet de sécurité, annotations MCP traitées comme
-  non fiables), lisez l'[aperçu de l'architecture](/fr/explanation/architecture/overview/).
+```bash
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+```
+
+<Aside type="tip" title="C’est /drift, pas /diff">
+Le résultat Permitted-vs-Observed est servi à `/v1/m/accessmap/drift`. Il n’existe pas de
+point de terminaison `/v1/m/accessmap/diff`.
+</Aside>
+
+Le graphe n’est complet que dans la mesure des sources que vous connectez. Voir
+[connecter une source](/fr/how-to/connect-a-source/) et la
+référence de la carte d’accès (Olivares AI Engineer).
+
+## Que faire ensuite
+
+- L’installer comme service : [nœud unique (systemd)](/fr/tutorials/getting-started/single-node/).
+- L’exécuter pour une équipe : [auto-hébergement](/fr/how-to/self-hosting/).
+- Comprendre comment le graphe est construit (Olivares AI Engineer) : la
+  [vue d’ensemble de l’architecture](/fr/explanation/architecture/overview/).

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -60,10 +60,11 @@ func TestProviderApprovalPublishesStructuredReview(t *testing.T) {
 					req.Kind, req.Method, req.CommandLine = "tool_call_permission", "session/request_permission", ""
 					req.Requested = []string{"allow-once", "deny-once"}
 					wantTool, wantText = "Provider permission", "allow-once\ndeny-once"
-					if surface == "masked-options" {
+					switch surface {
+					case "masked-options":
 						req.Requested[0] = "allow-" + value
 						wantText = "allow-[secret env/review]\ndeny-once"
-					} else if surface == "no-facts" {
+					case "no-facts":
 						req.Requested = nil
 						wantTool, wantText = "", ""
 					}

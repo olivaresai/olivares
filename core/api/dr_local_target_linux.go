@@ -1,6 +1,6 @@
 //go:build linux
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,8 +20,8 @@ func pinDRBackupDirectory(path string, mounted bool) (drPinnedDirectory, error) 
 		if !validDRLocalTarget(path) || path == "" {
 			return drPinnedDirectory{}, refuse
 		}
-		real, err := filepath.EvalSymlinks(path)
-		if err != nil || real != path {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil || resolved != path {
 			return drPinnedDirectory{}, refuse
 		}
 	}

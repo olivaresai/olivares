@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -176,9 +176,18 @@ func TestCommandsJSONSurface(t *testing.T) {
 		if c.ChangesData != "read" && c.ChangesData != "write" && c.ChangesData != "delete" {
 			t.Errorf("data effect missing: %s", c.Path)
 		}
-		for _, hidden := range []string{"olivares hooks", "olivares threatintel", "olivares governance breakglass", "olivares finops", "olivares redteam", "olivares reporting schedules", "olivares reporting enterprise", "olivares reporting branding", "olivares reporting templates", "olivares reporting signing"} {
-			if c.Path == hidden || strings.HasPrefix(c.Path, hidden+" ") {
-				t.Errorf("unavailable command offered: %s", c.Path)
+		if commandUnavailableInJSON(c.Path, editionPortsForBuild().name != "community") {
+			t.Errorf("unavailable command offered: %s", c.Path)
+		}
+	}
+	if editionPortsForBuild().name != "community" {
+		for _, path := range []string{"olivares governance breakglass", "olivares governance breakglass get", "olivares governance breakglass ls", "olivares governance breakglass uses"} {
+			found := false
+			for _, c := range dump.Commands {
+				found = found || c.Path == path
+			}
+			if !found {
+				t.Errorf("Business command missing: %s", path)
 			}
 		}
 	}
@@ -290,6 +299,9 @@ func TestCLIChangesDataEffects(t *testing.T) {
 		"agent session cleanup": "delete", "agent session stop": "write", "agent session resume": "write",
 		"agent workspace project-config": "read", "agent workspace approve-project-config": "write",
 	} {
+		if withheldInThisBuild(strings.Fields(path)) {
+			continue // the Community export does not carry it: it only refuses (edition_withheld_cmds.go)
+		}
 		t.Run(path, func(t *testing.T) {
 			cmd, remaining, err := root.Find(strings.Fields(path))
 			if err != nil || len(remaining) != 0 {
@@ -342,8 +354,9 @@ func TestCommandsJSONBusinessVisibility(t *testing.T) {
 		paths[c.Path] = true
 	}
 	for _, path := range []string{"olivares finops", "olivares redteam", "olivares reporting schedules", "olivares reporting enterprise", "olivares reporting branding", "olivares reporting templates", "olivares reporting signing"} {
-		if !paths[path] {
-			t.Errorf("Business surface omits %s", path)
+		want := !withheldInThisBuild(strings.Fields(path)[1:])
+		if paths[path] != want {
+			t.Errorf("Business surface lists %s = %v, want %v", path, paths[path], want)
 		}
 	}
 	for _, path := range []string{"olivares hooks", "olivares threatintel"} {
@@ -351,4 +364,36 @@ func TestCommandsJSONBusinessVisibility(t *testing.T) {
 			t.Errorf("unlinked add-on offered: %s", path)
 		}
 	}
+}
+
+func TestCommandsJSONUnavailableFamiliesFollowTheBuild(t *testing.T) {
+	for _, business := range []bool{false, true} {
+		for _, path := range []string{"olivares governance breakglass", "olivares governance breakglass get", "olivares governance breakglass ls", "olivares governance breakglass uses"} {
+			if got := commandUnavailableInJSON(path, business); got != !business {
+				t.Errorf("%s: unavailable=%v, business=%v", path, got, business)
+			}
+		}
+		for _, path := range []string{"olivares hooks", "olivares hooks ls", "olivares finops", "olivares redteam"} {
+			if !commandUnavailableInJSON(path, business) {
+				t.Errorf("unrelated unavailable family admitted: %s", path)
+			}
+		}
+		if commandUnavailableInJSON("olivares governance breakglass-other", business) {
+			t.Error("family matched without a path boundary")
+		}
+	}
+}
+
+// The compiled composition supplies Business break-glass even when a test selects
+// Community runtime settings. All other unavailable families keep their census.
+func commandUnavailableInJSON(path string, business bool) bool {
+	for _, hidden := range []string{"olivares hooks", "olivares threatintel", "olivares governance breakglass", "olivares finops", "olivares redteam", "olivares reporting schedules", "olivares reporting enterprise", "olivares reporting branding", "olivares reporting templates", "olivares reporting signing"} {
+		if hidden == "olivares governance breakglass" && business {
+			continue
+		}
+		if path == hidden || strings.HasPrefix(path, hidden+" ") {
+			return true
+		}
+	}
+	return false
 }

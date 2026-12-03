@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,11 +8,12 @@
 // A handoff offered to the operator waits for an answer, so it is in "Needs you", above
 // the sessions that ask. The inbox is served without content, so a handoff row names its
 // work item and its sender, and its link opens the handoff where Accept and Reject are.
-import type { HandoffInboxItem } from '@/features/communications/types'
+import type { RailHandoff } from './offered-handoffs'
 import {
   mergeSessions,
   primaryRun,
   runAwaitedApproval,
+  sessionFolder,
   sessionListName,
   sessionReference,
   sessionShortId,
@@ -21,8 +22,10 @@ import {
 } from '@/features/sessions/provenance'
 import { addressOf, SESSION_PARAM } from '@/features/sessions/session-address'
 import type { LiveDTO } from '@/features/sessions/types'
-import type { RunDTO } from '@/features/agentops/types'
-import { runFolder } from '@/features/sessions/folder'
+import { identityOf } from '@/features/sessions/session-identity'
+import { toolName } from '@/lib/api/sessions/engine-tools'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import type { FolderNames } from '@/features/sessions/folder'
 import { sessionDisplayState } from '@/features/sessions/session-display-state'
 import {
   isArchived,
@@ -59,17 +62,28 @@ export interface RailRow {
   title: string | null
   /** A reference the row can always be named by: the session or work item id. */
   reference: string
-  /** Engine and agent of a session; null when the engine sent neither. */
+  /** Engine and agent of a session; null when the engine sent neither. A launched session
+   * says its tool by the tool's own name ("Claude Code", never the driver key "claude"). */
   meta: string | null
+  /** The session's tool (its driver key, "claude", "codex"), for its mark; null when the
+   * engine sent none (a handoff). */
+  driver?: string | null
+  /** The model the session ran on or asked for, as the engine sent it; null when none. */
+  model?: string | null
+  /** The folder the session works in, by its name; null when it names none. */
+  folder?: string | null
   /** The provider profile (an account) the session runs under, when it has one. */
   profileRef?: string
+  /** The registered folder the session works in, when a run names one: the folders whose
+   * names a caller reads are the ones its rows show. */
+  workspaceRef?: string
   /** The sender of a handoff. */
   from?: string
   /** Whole minutes since the row last changed (a running session: since it started). */
   minutes: number
   /** Where the row opens: a registry path and the search it carries. A session waiting
    * on an approval opens the request itself. */
-  to: '/sessions' | '/agentops' | '/communications/handoffs' | '/permissions'
+  to: '/sessions' | '/communications/handoffs' | '/permissions'
   search: Record<string, string>
   /** The same address as one string, for a reader and a test. */
   href: string
@@ -87,13 +101,16 @@ export interface RailGroup {
 
 export interface RailSources {
   live: readonly LiveDTO[]
-  handoffs: readonly HandoffInboxItem[]
+  handoffs: readonly RailHandoff[]
   /** The sessions this console's engine operates (launched runs). */
   runs?: readonly RunDTO[]
+  /** The registered folders' names (`useFolderNames`): a row calls its folder by the name it
+   * was registered under, never by the directory its owner's id names. */
+  folderNames?: FolderNames
 }
 
 interface RailDestinations {
-  sessionTo?: '/sessions' | '/agentops'
+  sessionTo?: '/sessions'
   canOpenApprovals?: boolean
   /** Which sessions a caller lists in Needs you (handoffs are always listed). It decides
    * from the merged session, not the row's key, and runs before the display cap. */
@@ -131,6 +148,7 @@ function sessionRow(
   now: number,
   shared: ReadonlySet<string> = new Set(),
   destinations: RailDestinations = {},
+  names?: FolderNames,
 ): RailRow {
   const run = primaryRun(s.runs)
   const live = s.live
@@ -146,10 +164,12 @@ function sessionRow(
         search: { [SESSION_PARAM]: addressOf(s) },
       }
   // Tool and folder (Warp concept) for a launched session; engine and agent otherwise.
-  const named = sessionListName(s, '')
+  const named = sessionListName(s, '', names)
+  const identity = identityOf(s, run)
+  const folder = run ? sessionFolder(s, names) : null
   const meta = (
     run
-      ? [run.provider_driver || 'claude', runFolder(run)]
+      ? [toolName(run.provider_driver || 'claude'), folder]
       : [live?.engine, live?.agent_ref ?? live?.model_ref]
   )
     .filter((part): part is string => !!part)
@@ -165,7 +185,11 @@ function sessionRow(
     reference: sessionReference(s),
     // A title that IS the tool and folder already says what the caption would.
     meta: named.from === 'place' ? null : meta || null,
+    driver: run ? run.provider_driver || 'claude' : identity.driver,
+    model: identity.model,
+    folder: folder || null,
     ...(s.profileRef ? { profileRef: s.profileRef } : {}),
+    ...(run?.workspace_ref ? { workspaceRef: run.workspace_ref } : {}),
     minutes: minutesSince(state === 'live' ? started : last, now),
     to,
     search,
@@ -173,7 +197,7 @@ function sessionRow(
   }
 }
 
-function handoffRow(item: HandoffInboxItem, now: number): RailRow {
+function handoffRow(item: RailHandoff, now: number): RailRow {
   const search = { handoff: item.carrier.delivery_id }
   return {
     key: `handoff:${item.carrier.delivery_id}`,
@@ -183,6 +207,8 @@ function handoffRow(item: HandoffInboxItem, now: number): RailRow {
     title: null,
     reference: item.work_item.id,
     meta: null,
+    driver: null,
+    model: null,
     from: item.handoff.from.ref,
     minutes: minutesSince(item.handoff.created_at, now),
     to: '/communications/handoffs',
@@ -223,6 +249,25 @@ export function openSessions(sources: RailSources): number {
   return aliveSessions(sources, (s) => !isArchived(s) && !isSnoozed(s))
 }
 
+/** The groups the rail draws (snoozed and archived rows are listed nowhere). */
+const DRAWN_GROUPS: readonly RailGroupId[] = ['needsYou', 'working', 'earlier']
+
+/** The registered folders the drawn rows of `groups` work in, each once: the only folders
+ * whose names a rail reads. A folder's name changes a row's words, never its group or its
+ * place under the cap, so the rows are known before the names are. */
+export function railFolderRefs(
+  groups: readonly RailGroup[],
+  drawn: readonly RailGroupId[] = DRAWN_GROUPS,
+): string[] {
+  return [
+    ...new Set(
+      groups
+        .filter((g) => drawn.includes(g.id))
+        .flatMap((g) => g.rows.flatMap((r) => r.workspaceRef ?? [])),
+    ),
+  ]
+}
+
 export function railGroups(
   sources: RailSources,
   now: number,
@@ -241,9 +286,10 @@ export function railGroups(
   // (`groupSessions`): a snoozed session is out of the list until its moment, and one
   // marked done is filed under Earlier whatever it is doing.
   const sessions = mergeSessions([...sources.live], [...(sources.runs ?? [])])
-  const shared = sharedNames(sessions, '')
+  const names = sources.folderNames
+  const shared = sharedNames(sessions, '', names)
   for (const s of sessions) {
-    const row = sessionRow(s, now, shared, destinations)
+    const row = sessionRow(s, now, shared, destinations, names)
     if (isArchived(s)) archived.push(row)
     else if (isSnoozed(s)) snoozed.push(row)
     else if (isMarkedDone(s)) earlier.push(row)

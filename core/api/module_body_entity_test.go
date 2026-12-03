@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -610,7 +610,8 @@ func TestConcealedEntityRoutePreservesAuthenticationAndUnknown(t *testing.T) {
 
 func TestBodyEntityRouteRestoresExactBody(t *testing.T) {
 	f := newBodyEntityFixture(t)
-	raw := "{\n  \"payload\": {\"text\":\"á\\nβ\"},\n  \"thing_id\" : \"" +
+	payloadText := "á\\nβ" // language-data: multibyte JSON text fixture
+	raw := "{\n  \"payload\": {\"text\":\"" + payloadText + "\"},\n  \"thing_id\" : \"" +
 		f.idA.String() + "\",\n  \"array\": [1, 2, 3]\n}\n"
 	got := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/body", f.viewer, raw)
 	if got.code != http.StatusOK {

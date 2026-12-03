@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -217,13 +217,14 @@ export function SigmaGraph({
   }
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the focusable graph wrapper owns the graph's arrow keys; it is a named group when it has a label
     <div
       role={ariaLabel ? 'group' : undefined}
       aria-label={ariaLabel}
       tabIndex={0}
       onKeyDown={onKeyDown}
       className={cn(
-        'relative h-full w-full overflow-hidden rounded-lg border border-border bg-surface outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'relative h-full w-full overflow-hidden rounded-lg border border-border bg-surface outline-none focus-ring',
         className,
       )}
     >
@@ -264,7 +265,7 @@ function ControlButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex size-7 items-center justify-center rounded-md border border-border bg-surface text-muted-foreground shadow-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4"
+      className="flex size-7 items-center justify-center rounded-md border border-border bg-surface text-muted-foreground shadow-sm transition-colors hover:bg-muted [&_svg]:size-4 focus-ring"
     >
       {children}
     </button>

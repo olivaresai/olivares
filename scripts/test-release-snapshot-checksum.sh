@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -33,7 +33,7 @@
 #
 # usage: test-release-snapshot-checksum.sh [CASES]   CASES is any of the letters SRMC (default: all four), so each named
 #        control can be run, and can fail, on its own.
-# Exit: 0 every case holds · 1 a case failed · 2 NO HE PODIDO MIRAR (a tool is missing or a glob is not evaluable).
+# Exit: 0 every case holds · 1 a case failed · 2 COULD NOT CHECK (a tool is missing or a glob is not evaluable).
 set -uo pipefail
 export LC_ALL=C
 
@@ -170,10 +170,10 @@ bash "$ROOT/scripts/render-release-installer.sh" 0.0.0-SNAPSHOT-0123456789 \
 	cannot_look "render-release-installer.sh did not render the snapshot installer: $(head -c 300 "$WORK/render-snapshot.out")"
 (cd "$REL" && env -i PATH="/usr/bin:/bin" HOME="$WORK" GITHUB_SHA="$OID" \
 	GITHUB_REPOSITORY_ID=123456789 GITHUB_REPOSITORY=olivaresai/olivares GITHUB_EVENT_NAME=push \
-	GITHUB_REF=refs/tags/1.0 GITHUB_RUN_ID=36357280245 GITHUB_RUN_ATTEMPT=1 \
+	GITHUB_REF=refs/tags/1.0.0 GITHUB_RUN_ID=36357280245 GITHUB_RUN_ATTEMPT=1 \
 	bash "$ROOT/scripts/release-commit-evidence.sh" false) >"$WORK/hook-release.out" 2>&1 ||
 	cannot_look "the evidence hook did not write a real release's evidence: $(head -c 300 "$WORK/hook-release.out")"
-bash "$ROOT/scripts/render-release-installer.sh" 1.0 "$REL/dist/olivares-install-1.0.sh" false \
+bash "$ROOT/scripts/render-release-installer.sh" 1.0.0 "$REL/dist/olivares-install-1.0.sh" false \
 	>"$WORK/render-release.out" 2>&1 || cannot_look "render-release-installer.sh did not render the release installer"
 
 if want_case S; then

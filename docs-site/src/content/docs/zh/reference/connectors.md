@@ -1,13 +1,13 @@
 ---
 title: 连接器目录与覆盖层级
 description: >-
-  control plane 当前可接入的第一方连接器，按照每个连接器所能诚实支持的覆盖层级分组
+  服务器当前可接入的第一方连接器，按照每个连接器所能诚实支持的覆盖层级分组
   —— clean、lossy、impossible-passively、cooperative 以及 approximate-by-attribution
   —— 外加输出目的地。
 ---
 
-:::note[Business]
-审计导出（`GET /v1/audit/export`、`olivares audit export`）、账本验证（`GET /v1/audit/verify`、`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`）、目录归档和外部归档验证需要 Business。Community 保留签名账本、账本读取和 `olivares dr backup`；证据操作返回 HTTP 501 或退出码 9。审计转发和携带审计段的 DDIL 传输也需要 Business。
+:::note[Olivares AI Business]
+审计导出（`GET /v1/audit/export`、`olivares audit export`）、树证明（`olivares audit tree verify`、`olivares audit tree prove`）、目录归档和外部归档验证需要 Olivares AI Business。所有版本都保留签名账本、账本读取、`olivares dr backup` 以及对自身账本的检查（`olivares audit verify`、`GET /v1/audit/verify`）；在其他版本中，Olivares AI Business 的路由和命令返回 HTTP 501 或退出码 9。审计转发和携带审计段的 DDIL 传输也需要 Olivares AI Business。
 :::
 
 本页是第一方连接器的**目录**，并为每个连接器列出它所能诚实支持的**覆盖层级**。它是
@@ -32,7 +32,7 @@ description: >-
 
 :::caution[本目录反映的内容：接入当前构建的连接器]
 本表列出**当前已注册到默认二进制连接器集合**中的连接器——即你可以在 `OLIVARES_SOURCES_CONFIG`
-中命名、并让引擎接入的 kind。本产品处于 1.0 之前阶段。规范的 R/RW access map 连接器
+中命名、并让引擎接入的 kind。规范的 R/RW access map 连接器
 ——**pgAudit**、**S3/CloudTrail**、**eBPF/Tetragon** 后备、**runtime** 清点与 **MCP**
 自省——以及**知识文档 source**，现已接入且可在标准 `serve` 中配置；其中部分带有
 **部署要求**（一个 Tetragon 传感器、host 访问），见下文
@@ -66,10 +66,10 @@ description: >-
 |---|---|---|
 | `claude` | Claude Code OTLP 工具遥测 + MCP 自省 → edges / cost / findings | 进程外插件；存在每个 agent 身份时为 `attributed`，否则为 `approximate` |
 | `claude-api` | Claude Admin-API 成本采样 + 治理态势 findings | 进程内；离线（无 admin key）时为空操作 |
-| `claude-compliance` | Claude Compliance 活动流证据 → findings | 构造上仅 GET；离线时为空操作 (Business) |
+| `claude-compliance` | Claude Compliance 活动流证据 → findings | 构造上仅 GET；离线时为空操作 (Olivares AI Business) |
 | `claude-config` | 静态 Claude config 树（subagents / Skills / plugins）→ **声明能力** edges | 仅元数据——一个能力面，而非已观测的访问 |
-| `claude-console` | Claude 组织 IAM → SSO/SCIM 态势 findings（身份名册 + source） | Business: Identity & Scale;  |
-| `claude-wif` | Anthropic 非人类身份 / 工作负载身份名册 + 允许范围 edges | Business: Identity & Scale; 建模运营方声明的 federation；标记静态 key 隐患 |
+| `claude-console` | Claude 组织 IAM → SSO/SCIM 态势 findings（身份名册 + source） | Olivares AI Business: Identity & Scale;  |
+| `claude-wif` | Anthropic 非人类身份 / 工作负载身份名册 + 允许范围 edges | Olivares AI Business: Identity & Scale; 建模运营方声明的 federation；标记静态 key 隐患 |
 | `claude-managed-agents` | Claude managed-agents 清单 + thread event（webhook receiver + GET poller） | 流式 source（`poll_seconds: 0`）；离线时为空操作 |
 | `claude-projects` | Claude Organization Projects 清单（membership / API key）+ 运维方声明的 project policy | Admin API 只读；离线时为空操作 |
 | `claude-apps-gateway` | Claude apps-gateway 态势、声明的 model grant 与审计事件 ingest → topology + finding | 读取既有 `gateway.yaml` 与可选 JSONL 审计导出 |
@@ -196,7 +196,7 @@ edge。Agent span 在上游仍为 **Development**（实验性）——不声称�
 ## Clean —— 原生存储审计（逐字读/写）
 
 这些 source 读取存储的**自有**审计轨迹，并逐字采用其读/写分类——绝不从查询文本推断。`pgaudit`
-与 `s3cloudtrail` 是 [access map](/zh/reference/modules/iii-access-map/) 所围绕构建的规范 R/RW
+与 `s3cloudtrail` 是 access map (Olivares AI Engineer) 所围绕构建的规范 R/RW
 source（它们带连字符的 `pg-audit` / `s3-cloudtrail` 别名也可解析）。
 
 | Kind | 观测内容 |
@@ -208,9 +208,16 @@ source（它们带连字符的 `pg-audit` / `s3-cloudtrail` 别名也可解析�
 | `bigquery-audit` | BigQuery 数据访问审计 |
 | `redshift-audit` | Amazon Redshift 审计 |
 | `mssql-audit` | SQL Server 审计 |
-| `oracle-audit` | Oracle 统一审计 (Business) |
+| `oracle-audit` | Oracle 统一审计 (Olivares AI Business) |
 | `gcs-audit` | Google Cloud Storage 数据访问审计 |
 | `azure-blob-audit` | Azure Blob Storage 审计 |
+
+## 选择性启用的日志与资产清点源
+
+| Kind | 观测内容 | 说明 |
+|---|---|---|
+| `mysql-audit` | 读取 MariaDB 审计日志或 MySQL 通用查询日志。 | 选择性启用（opt-in）。不存储查询文本。尚未在常规 MySQL 部署上测试。 |
+| `servicenow-cmdb` | 从 ServiceNow CMDB 读取配置项。 | 选择性启用（opt-in）。尚未针对生产环境 ServiceNow 实例进行测试。(Olivares AI Business) |
 
 ## 云管理平面 —— org/tenant 清点 + 控制平面活动
 
@@ -230,7 +237,7 @@ source（它们带连字符的 `pg-audit` / `s3-cloudtrail` 别名也可解析�
 
 GCP **Data Access** 的选择性启用与 Azure **读不入日志**的缺口是本平面诚实的**不透明** edge：
 在那些日志关闭处，缺少一条活动 edge 并不能证明没有访问。完整的每云层级表见随附源码树中的
-`docs/contracts/S165-connectors-cloud-management.md`。
+`docs/contracts/connectors-cloud-management.md`。
 
 ## 托管模型提供商——目录、态势与计量
 
@@ -294,12 +301,14 @@ usage API 时，费用由 connector 在 inference path 周围的 Meter 估算，
 | `iceberg-catalog` | Iceberg REST catalog → permitted grant + 下发凭据身份 | permitted |
 | `inference-gateway` | K8s Gateway API Inference-Extension 路由 → permitted 推理路由 | permitted |
 | `aws-kms` / `gcp-kms` / `azure-key-vault` | 云 KMS 审计 → key 访问 edge（绝不含 key 材料） | approximate |
-| `external-secrets` / `sops` / `kmip` | 密钥管理清单 / KMIP locate → 预配/托管 edge | approximate（存在性，非使用）; `kmip`: Business |
+| `external-secrets` / `sops` / `kmip` | 密钥管理清单 / KMIP locate → 预配/托管 edge | approximate（存在性，非使用）; `kmip`: Olivares AI Business |
 | `istio-telemetry` | Istio Telemetry CRD → L7 mesh edge | approximate（解析的 CRD，非实时流） |
 | `egress-proxy` | Egress-proxy 裁决日志 → L7 出站 edge | approximate |
 | `kong-audit` | Kong 审计日志 → 配置变更 finding | approximate |
 | `ai-gateway` | Envoy AI Gateway 用量记录 → **成本**采样（FinOps） | 成本流 |
 | `git` | 普通 git 发布绑定：为 gitpublish 推送批准一个 SSH 或 HTTPS git 远程的名册行 | 不观测任何内容；仅推送（普通远程没有拉取请求或合并 API） |
+| `gitea` | Gitea 发布绑定：批准一个 Gitea 服务器、其所有者以及 gitpublish 推送并创建拉取请求的仓库的名册行 | 不观测任何内容；通过服务器 API 执行推送、拉取请求与合并 |
+| `forgejo` | Forgejo 发布绑定：批准一个 Forgejo 服务器、其所有者以及 gitpublish 推送并创建拉取请求的仓库的名册行 | 不观测任何内容；通过服务器 API 执行推送、拉取请求与合并 |
 | `github` | 将 GitHub repository 作为 agent data source → observed R/RW access edge（webhook-first、API poll reconciliation）+ permitted ACL edge | observed + permitted；流式（`poll_seconds: 0`） |
 | `gitlab` | GitLab repository → observed R/RW access edge + permitted ACL edge | observed + permitted；流式（`poll_seconds: 0`） |
 
@@ -415,16 +424,16 @@ minimal-data：它携带 source 的 ACL 与来源（绝不含个人邮箱；模�
 | Kind | 摄取内容 |
 |---|---|
 | `gdrive` | Google Drive 文档（Docs/Sheets/Slides/文件） |
-| `confluence` | Atlassian Confluence 空间与页面 (Business) |
+| `confluence` | Atlassian Confluence 空间与页面 (Olivares AI Business) |
 | `notion` | Notion 工作区、数据库与页面 |
-| `sharepoint` | Microsoft SharePoint / OneDrive 站点与文档 (Business) |
+| `sharepoint` | Microsoft SharePoint / OneDrive 站点与文档 (Olivares AI Business) |
 | `s3content` | 对象存储内容（S3 / R2 / GCS 对象） |
-| `sap_odata` | SAP OData service entity，作为 governed document (Business) |
-| `salesforce` | Salesforce object/record，作为 governed document (Business) |
-| `snowflake` | Snowflake table/row，作为 governed document（不同于 `snowflake-audit` R/RW observer） (Business) |
-| `azure_ai_search` | Azure AI Search index document (Business) |
-| `postgres` | PostgreSQL row，作为 governed document——构造上只读、声明 per-row ACL、per-column classification（不同于 `pgaudit` R/RW observer；不是 NL-to-SQL）。见[将 Postgres 用作受治理上下文源](/zh/how-to/govern-postgres-content/)。 |
-| `filesystem` | 文件服务器内容（local / NFS / SMB）——构造上将读取限制在 root，POSIX owner/group/ACL 映射为 Document ACL，使用 xattr classification（不同于 `filelog` log sink）。见[治理文件服务器](/zh/how-to/govern-your-file-server/)。 |
+| `sap_odata` | SAP OData service entity，作为 governed document (Olivares AI Business) |
+| `salesforce` | Salesforce object/record，作为 governed document (Olivares AI Business) |
+| `snowflake` | Snowflake table/row，作为 governed document（不同于 `snowflake-audit` R/RW observer） (Olivares AI Business) |
+| `azure_ai_search` | Azure AI Search index document (Olivares AI Business) |
+| `postgres` | PostgreSQL row，作为 governed document——构造上只读、声明 per-row ACL、per-column classification（不同于 `pgaudit` R/RW observer；不是 NL-to-SQL）。见将 Postgres 用作受治理上下文源 (Olivares AI Engineer)。 |
+| `filesystem` | 文件服务器内容（local / NFS / SMB）——构造上将读取限制在 root，POSIX owner/group/ACL 映射为 Document ACL，使用 xattr classification（不同于 `filelog` log sink）。见治理文件服务器 (Olivares AI Engineer)。 |
 
 ```jsonc
 // OLIVARES_SOURCES_CONFIG —— 文档 source 位于 "documents" 之下，绝不在 "sources"
@@ -443,9 +452,9 @@ minimal-data：它携带 source 的 ACL 与来源（绝不含个人邮箱；模�
 进程内 destination kind：`slack`、`teams`、`pagerduty`、`opsgenie`、`webhook`、
 `siem`、`splunkhec`、`syslog`、`servicenow`、`jira`、`email`、`twilio`、
 `chronicle`、`datadog`、`elastic`、`snmp`、`filelog`、`otlplog`（OTLP/HTTP log）、
-`s3archive` (Business: Regulated Operations)（S3 Object Lock WORM sink——每条通知生成一个 immutable、lock-verified object）
-与 `teamsbot` (Business: Regulated Operations)（事件闭环中以注册机器人接入的 Teams connector；Community 二进制会跳过
-此类目标，并记录一行注明 Business 的日志）。
+`s3archive` (Olivares AI Business: Regulated Operations)（S3 Object Lock WORM sink——每条通知生成一个 immutable、lock-verified object）
+与 `teamsbot` (Olivares AI Business: Regulated Operations)（事件闭环中以注册机器人接入的 Teams connector；Olivares AI Community 二进制会跳过
+此类目标，并记录一行注明 Olivares AI Business 的日志）。
 
 三种 broker egress kind 作为内嵌插件**在进程外**运行（其网络协议 dependency tree
 绝不链接进 engine，与 plugin source 完全相同）：`kafka`、`amqp` 和 `cloudqueue`——
@@ -454,8 +463,8 @@ broker/queue。未执行 `task build:connectors` 的普通 dev build 会在启�
 destination，而不会假装它存在。
 
 :::note[出站 webhook 是目的地，而非 API webhook]
-`webhook` 是 control plane 推送目标的输出通道，而不是你针对本产品 REST API 注册的回调
-——OpenAPI 文档未定义任何 `webhooks`。见 [Honesty & limits](/zh/start/honesty-and-limits/)。
+`webhook` 是服务器推送目标的输出通道，而不是你针对本产品 REST API 注册的回调
+——OpenAPI 文档未定义任何 `webhooks`。见 [局限](/zh/start/honesty-and-limits/)。
 :::
 
 ## 部署要求与诚实归因
@@ -501,5 +510,5 @@ host 无关，它所消费的*数据*则不然：
 
 - [Connect a source](/zh/how-to/connect-a-source/) —— 连接器模型及如何接入一个。
 - [Connect Claude Code](/zh/how-to/connect-claude-code/) —— 端到端的协作路径。
-- [Module III — the access map](/zh/reference/modules/iii-access-map/) —— edge 最终变成什么。
-- [Honesty & limits](/zh/start/honesty-and-limits/) —— 贯穿全产品的诚实契约。
+- Module III — the access map (Olivares AI Engineer) —— edge 最终变成什么。
+- [局限](/zh/start/honesty-and-limits/) —— 贯穿全产品的诚实契约。

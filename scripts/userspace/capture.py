@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Capture existing generators and literal commands in a fresh account home."""
@@ -14,20 +14,25 @@ import tempfile
 import urllib.parse
 
 
+# The generated operation layers and their decoders: (operations file, route pattern, decoder file, markers).
+# openapi_light.py fetches exactly these files of the published release.
+JSON_OPERATION_LAYOUTS = (
+    ('clients/go/operations.gen.go', r'func \(c \*Client\)[^\n]+\(map\[string\]any, error\) \{\n\s*return c\.do\w*\(ctx, "([A-Z]+)", "([^\"]+)"',
+     'clients/go/client.go', 'var out map[string]any', 'json.Unmarshal(raw, &out)', 'return out, nil'),
+    ('clients/python/src/olivares_client/_operations.py', r'return self\._do\w*\("([A-Z]+)", "([^\"]+)"',
+     'clients/python/src/olivares_client/_core.py', 'out = json.loads(raw)', 'if not isinstance(out, dict):', 'return out'),
+    ('clients/typescript/src/operations.gen.ts', r'\): Promise<Json> \{\n\s*return this\.do\w*\("([A-Z]+)", "([^\"]+)"',
+     'clients/typescript/src/core.ts', 'parsed = JSON.parse(raw)', 'typeof parsed !== "object"', 'return parsed as Json;'),
+    ('clients/java/src/main/java/ai/olivares/client/Client.java', r'public Map<String, Object>[^\n]+\{\n\s*return doJson\w*\("([A-Z]+)", "([^\"]+)"',
+     'clients/java/src/main/java/ai/olivares/client/ClientCore.java', 'parsed = Json.parse(raw)', 'if (!(parsed instanceof Map))', 'return out;'),
+)
+JSON_OPERATION_FILES = tuple(name for layout in JSON_OPERATION_LAYOUTS for name in (layout[0], layout[2]))
+
+
 def generic_json_operations(root):
     # Read the native generated operations, never a separately maintained route list.
-    layouts = (
-        ('clients/go/operations.gen.go', r'func \(c \*Client\)[^\n]+\(map\[string\]any, error\) \{\n\s*return c\.do\w*\(ctx, "([A-Z]+)", "([^\"]+)"',
-         'clients/go/client.go', 'var out map[string]any', 'json.Unmarshal(raw, &out)', 'return out, nil'),
-        ('clients/python/src/olivares_client/_operations.py', r'return self\._do\w*\("([A-Z]+)", "([^\"]+)"',
-         'clients/python/src/olivares_client/_core.py', 'out = json.loads(raw)', 'if not isinstance(out, dict):', 'return out'),
-        ('clients/typescript/src/operations.gen.ts', r'\): Promise<Json> \{\n\s*return this\.do\w*\("([A-Z]+)", "([^\"]+)"',
-         'clients/typescript/src/core.ts', 'parsed = JSON.parse(raw)', 'typeof parsed !== "object"', 'return parsed as Json;'),
-        ('clients/java/src/main/java/ai/olivares/client/Client.java', r'public Map<String, Object>[^\n]+\{\n\s*return doJson\w*\("([A-Z]+)", "([^\"]+)"',
-         'clients/java/src/main/java/ai/olivares/client/ClientCore.java', 'parsed = Json.parse(raw)', 'if (!(parsed instanceof Map))', 'return out;'),
-    )
     common = None
-    for operations, pattern, decoder, *markers in layouts:
+    for operations, pattern, decoder, *markers in JSON_OPERATION_LAYOUTS:
         try:
             source, core = (root / operations).read_text(), (root / decoder).read_text()
         except OSError:

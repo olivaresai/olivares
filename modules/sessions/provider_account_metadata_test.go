@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -154,6 +154,7 @@ func TestProviderAccount_MetadataRequiresUnconfinedAccountWrite(t *testing.T) {
 				}
 				confined := f.member(t, admin, tenant, "confined@metadata.test", workspace)
 				viewer := f.viewerToken(admin, tenant, "viewer@metadata.test")
+				f.m.rt.ProfileAccess = toolForPeople(t, f.harness, tenant, "claude", admin, confined, viewer)
 				ref := acctProfiles(t, f.m, tenant, "claude", 1)[0].Ref
 				base := "/v1/m/sessions/provider-accounts/"
 				if r := f.doJSON(http.MethodPost, base+ref+"/adopt", admin, map[string]any{"name": "claude-b"}, tenantHdr(tenant)); r.code != http.StatusOK {
@@ -217,7 +218,7 @@ func TestProviderAccount_MetadataRefusesInvalidOrUnownedRows(t *testing.T) {
 			if _, err := m.PatchProfile(context.Background(), tenant, ref, ProfilePatch{State: &state}); err != nil {
 				t.Fatal(err)
 			}
-			if r := a.call(http.MethodPatch, path, map[string]any{"display_name": strings.Repeat("é", 100)}); r.code != http.StatusOK {
+			if r := a.call(http.MethodPatch, path, map[string]any{"display_name": strings.Repeat(nonASCIILetter, 100)}); r.code != http.StatusOK {
 				t.Fatalf("disabled and 200-byte label = %d %s", r.code, r.raw)
 			}
 			state = ProfileRetired
@@ -332,8 +333,9 @@ func TestProviderAccount_MetadataAccentAdditiveUpgrade(t *testing.T) {
 				return New().RegisterSchema(metadataBeforeAccentRegistry{reg})
 			})
 			tenant := ensureTenant(t, st, "accent-upgrade-"+be.name)
+			operator := newAcctAPI(old, st, tenant)
 			ref := acctProfiles(t, old, tenant, "claude", 1)[0].Ref
-			if reply := newAcctAPI(old, st, tenant).adopt(ref, "claude-b"); reply.code != http.StatusOK {
+			if reply := operator.adopt(ref, "claude-b"); reply.code != http.StatusOK {
 				t.Fatal(reply.raw)
 			}
 			before, digest := acctRow(t, old, tenant, ref), acctDigest(t, old, tenant, ref)
@@ -363,8 +365,10 @@ func TestProviderAccount_MetadataAccentAdditiveUpgrade(t *testing.T) {
 				if dto := m.toProfileDTO(profileFromRecord(row)); dto.Accent != "" {
 					t.Fatal("profile DTO invented accent")
 				}
-				if reply := newAcctAPI(m, upgraded, tenant).call(http.MethodGet, "/provider-accounts/"+ref, nil); reply.body["accent"] != nil {
-					t.Fatal("legacy account invented accent")
+				operator := newAcctAPI(m, upgraded, tenant)
+				m.rt.ProfileAccess = m.rt.ProfileAccess.(fixtureToolAssignment).withProfiles(ref)
+				if reply := operator.call(http.MethodGet, "/provider-accounts/"+ref, nil); reply.code != http.StatusOK || reply.body["accent"] != nil {
+					t.Fatalf("legacy account read = %d %s, want 200 without an accent", reply.code, reply.raw)
 				}
 				if err := upgraded.Close(); err != nil {
 					t.Fatal(err)

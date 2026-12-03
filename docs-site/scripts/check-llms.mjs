@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -52,7 +52,7 @@ const FACTS = here('../../core/driverfacts/facts.go')
 const DOCS = here('../src/content/docs')
 const OTHER_TREES = new Set([...PUBLISHED_LOCALES, ...ARCHIVED_SLUGS])
 // Tools that are not shipped as sessions: planned ones, and ones only observed through connectors.
-const NOT_SHIPPED = /\b(Antigravity|OpenHands|goose|Cline|Windsurf)\b/g
+const NOT_SHIPPED = /\b(OpenHands|goose|Cline|Windsurf)\b/g
 const FENCE = /^[\s>]*(`{3,}|~{3,})/
 // What must not survive in the prose of llms-full.txt.
 const LEAKS = [
@@ -286,12 +286,11 @@ if (process.argv.includes('--self-test')) {
   const kept = pagesBySection([
     { id: 'index', data: { title: 'home' } },
     { id: 'es/start/quickstart', data: { title: 'es' } },
-    { id: '2026-06/start/quickstart', data: { title: 'archived' } },
     { id: 'start/draft', data: { title: 'draft', draft: true } },
     { id: 'start/kept', data: { title: 'kept' } },
   ]).flatMap((section) => section.pages.map((page) => page.id))
   if (kept.join() !== 'start/kept') { console.error(`✗ self-test: pagesBySection kept [${kept}], expected only start/kept`); process.exit(1) }
-  console.log('  ok  pagesBySection drops the home page, locales, snapshots and drafts')
+  console.log('  ok  pagesBySection drops the home page, locales and drafts')
 
   // 2. The check, on mutants of the real output. A check that always returned [] would pass, and a
   // gate that cannot fail is not a gate.
@@ -311,11 +310,10 @@ if (process.argv.includes('--self-test')) {
     ['with a docs URL that is not built', { llms: real.llms.replace('## Optional\n', `## Optional\n\n- [Gone](${DOCS_ORIGIN}/no/such/page/): a page that was never built.`) }],
     ['with a page missing from the list', { llms: real.llms.replace(pageLines[0] + '\n', '') }],
     ['with a locale page listed', { llms: real.llms.replace('## Optional\n', `## Optional\n\n- [Quickstart](${DOCS_ORIGIN}/es/start/quickstart/): the Spanish copy.`) }],
-    ['with an archived page listed', { llms: real.llms.replace('## Optional\n', `## Optional\n\n- [Quickstart](${DOCS_ORIGIN}/2026-06/start/quickstart/): the snapshot.`) }],
     ['with a page on the wrong host', { llms: real.llms.replace(firstPage, firstPage.replace('docs.olivares.ai', 'docs.olivares.com')) }],
     ['with two sections swapped', { llms: real.llms.replace('## Tutorials', '## @@').replace('## How-to guides', '## Tutorials').replace('## @@', '## How-to guides') }],
     ['with two pages out of order', { llms: real.llms.replace(`${pageLines[0]}\n${pageLines[1]}`, `${pageLines[1]}\n${pageLines[0]}`) }],
-    ['with an unshipped tool in the summary', { llms: real.llms.replace('Claude Code,', 'Antigravity, Claude Code,') }],
+    ['with an unshipped tool in the summary', { llms: real.llms.replace('Claude Code,', 'OpenHands, Claude Code,') }],
     ['with a list line that has no description', { llms: real.llms.replace(pageLines[0], pageLines[0].replace(/\):.*$/, ')')) }],
     ['with an invalid date', { llms: real.llms.replace(/^Last updated: .*$/m, 'Last updated: 18/10/2026') }],
     ['with a tool list that differs from facts.go', { factsTools: real.factsTools.slice(1) }],

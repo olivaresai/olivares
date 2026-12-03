@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -240,7 +240,7 @@ func (c credentialCeiling) within(recorded credentialCeiling) bool {
 		return false
 	case recorded.kind != KindUser && recorded.kind != KindToken:
 		return false
-	case RoleRank(c.role) > RoleRank(recorded.role):
+	case !RoleCovers(recorded.role, c.role):
 		return false
 	case !recorded.workspace.IsZero() && c.workspace != recorded.workspace:
 		return false

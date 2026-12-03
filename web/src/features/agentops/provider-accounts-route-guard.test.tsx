@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -38,7 +38,7 @@ import type { Whoami } from '@/lib/api/types'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
 import type { QueryClient } from '@tanstack/react-query'
-import type { ProviderAccountDTO } from './types'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 
 const api = vi.hoisted(() => ({
   whoami: vi.fn(),
@@ -56,8 +56,8 @@ vi.mock('@/lib/api/endpoints', async (original) => ({
   ...(await original<typeof import('@/lib/api/endpoints')>()),
   authApi: { whoami: api.whoami },
 }))
-vi.mock('./api', async (original) => {
-  const real = await original<typeof import('./api')>()
+vi.mock('@/lib/api/sessions/api', async (original) => {
+  const real = await original<typeof import('@/lib/api/sessions/api')>()
   return {
     ...real,
     agentOpsApi: {
@@ -70,7 +70,9 @@ vi.mock('./api', async (original) => {
 })
 
 const TENANT = 't-accounts'
-const view = FEATURE_VIEWS.find((v) => v.id === 'providerAccounts')!
+// The /provider-accounts address is a retired door (area A2, row 2.2); the room it lands on
+// is AI tools, under the same account read tier this guard case drives.
+const view = FEATURE_VIEWS.find((v) => v.id === 'agent-tools')!
 
 const principal = (permissions: string[]): Whoami => ({
   kind: 'user',
@@ -188,7 +190,8 @@ it('the route guard unmounts the page on read withdrawal: a pending read is abor
   expect(accountBytes(qc)).not.toEqual([])
 
   await setWhoami(qc, [])
-  expect(await screen.findByText('Not authorized')).toBeInTheDocument()
+  // V5: the refusal names the page and the role.
+  expect(await screen.findByText(/ is not in your role$/)).toBeInTheDocument()
   expect(pointRead?.aborted).toBe(true)
   await waitFor(() => expect(accountBytes(qc)).toEqual([]))
   expect(screen.queryByText('work-claude')).toBeNull()
@@ -238,7 +241,8 @@ it('read is withdrawn while an adopt POST is parked: the committed late answer p
 
   // Write stays; read leaves. The guard refuses the whole page.
   await setWhoami(qc, [WRITE])
-  expect(await screen.findByText('Not authorized')).toBeInTheDocument()
+  // V5: the refusal names the page and the role.
+  expect(await screen.findByText(/ is not in your role$/)).toBeInTheDocument()
   await act(async () => {
     answer.resolve(adopted)
   })

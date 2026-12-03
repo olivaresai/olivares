@@ -1,19 +1,30 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-"""Create published data, upgrade it, read it through API/CLI, and test rollback."""
+"""Create published data, upgrade it, read it through API/CLI, open its stored secrets, test rollback, and restore
+its backup on a clean second server."""
 import argparse
+import base64
+import gzip
+from functools import wraps
 import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import socket
 import sqlite3
 import subprocess
+import tarfile
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -23,11 +34,24 @@ import uuid
 spec = importlib.util.spec_from_file_location('userspace_check', Path(__file__).with_name('check-userspace.py'))
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
+# The agent CLI double of the documented upgrade check (a `claude` that speaks stream-json and answers each turn).
+spec = importlib.util.spec_from_file_location('upgrade_journey', Path(__file__).resolve().parent.parent / 'upgrade-journey.py')
+journey = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(journey)
 
 # Approved edition move; all stored rows remain covered by row_diff.
 REDTEAM_EDITION_ROUTES = frozenset(('/v1/m/redteam/targets', '/v1/m/redteam/runs', '/v1/m/redteam/catalog'))
-# Privileged-session recording is a Business capability: a Community candidate answers 501 business_required.
+# Privileged-session recording is a Business capability: a Community candidate answers 403 edition_required (0.9 answered 501 business_required).
 RECORDING_EDITION_ROUTES = frozenset(('/v1/m/recording/sessions',))
+# Work items are an Engineer capability: a Community build refuses writes and reads with 403 edition_required.
+WORK_ITEMS_EDITION_ROUTES = frozenset(('/v1/m/sessions/work-items',))
+# Session templates are an Engineer capability: a Community build refuses writes and reads with 403 edition_required.
+SESSION_TEMPLATES_EDITION_ROUTES = frozenset(('/v1/m/sessions/templates',))
+
+
+def is_edition_required(status: int, data: object) -> bool:
+    error = data.get('error') if isinstance(data, dict) else None
+    return status == 403 and isinstance(error, dict) and error.get('code') == 'edition_required'
 # The boot naming of provider profiles that predate account names (AdoptUnnamedProfiles):
 # it fills these three empty columns of an unnamed profile and never rewrites a set one.
 PROFILE_NAMING = ('account_name', 'home_mode', 'isolation_level')
@@ -37,6 +61,102 @@ PROFILE_NAMING = ('account_name', 'home_mode', 'isolation_level')
 READY_SECONDS = 300
 # How long the browser ceremony against the published binary may take (15-18 s when it passes on a healthy runner).
 PASSKEY_SECONDS = 90
+# How long one backup or restore command may take: a bound on a wedged command, not a measured duration (each is
+# measured and written in result.json's dr section).
+DR_SECONDS = 600
+# The file a registered folder holds; the backup carries it and the restored server serves it.
+FOLDER_TEXT = 'Upgrade folder: keep this file.\n'
+# The seeded demo administrator whose password proves first-passkey registration.
+DEMO_EMAIL = 'demo@olivares.local'
+DEMO_PASSWORD = 'olivares-demo-estate'
+# The audit verify statuses of an intact chain: "unattested" is a chain no signed checkpoint covers yet
+# (the fixture runs with --checkpoint-interval 0); "corrupt" or a missing report is a failure.
+INTACT_LEDGER = ('ok', 'unattested', 'epoch_ok')
+
+
+class KeyEcho:
+    """A loopback provider endpoint: it answers a model list and keeps one fact, how many requests carried the key.
+
+    The fixture opens the sealed provider key this way without ever reading it back: the engine unseals the key only to
+    send it to its provider (POST /v1/m/sessions/providers/{ref}/test)."""
+
+    def __init__(self, key: str):
+        self.key = key.encode()
+        self.carried = 0
+        echo = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                presented = self.headers.get('x-api-key') or self.headers.get('Authorization', '').removeprefix('Bearer ')
+                if hmac.compare_digest(presented.encode(), echo.key):
+                    echo.carried += 1
+                body = json.dumps({'data': [{'type': 'model', 'id': 'claude-upgrade-fixture',
+                                             'display_name': 'Upgrade fixture', 'created_at': '2026-01-01T00:00:00Z'}],
+                                   'has_more': False, 'first_id': 'claude-upgrade-fixture',
+                                   'last_id': 'claude-upgrade-fixture'}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        self.server = HTTPServer(('127.0.0.1', 0), Handler)
+        self.url = 'http://127.0.0.1:' + str(self.server.server_port)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+
+
+def spellings(value: str) -> dict:
+    """The forms of a value the search looks for: as it is,
+    URL-encoded, JSON-escaped, and standard and URL-safe base64 at each of the three alignments it can have inside a
+    longer base64 text (the characters that also depend on the neighbouring bytes are left out)."""
+    raw = value.encode()
+    forms = {'plain': raw, 'url-encoded': urllib.parse.quote(value, safe='').encode(),
+             'json-escaped': json.dumps(value)[1:-1].encode()}
+    for shift, skip in ((0, 0), (1, 2), (2, 3)):
+        end = (shift + len(raw)) * 8 // 6
+        forms['base64+' + str(shift)] = base64.b64encode(b'\0' * shift + raw)[skip:end]
+        forms['base64url+' + str(shift)] = base64.urlsafe_b64encode(b'\0' * shift + raw)[skip:end]
+    return forms
+
+
+def planted_in(path: Path, planted: dict) -> list:
+    """The names (never the values) of the planted values a file holds in any spelling, read through gzip and tar as
+    a backup bundle is written (core/dr/bundle.go)."""
+    data = path.read_bytes()
+    texts = [data]
+    if data[:2] == b'\x1f\x8b':
+        texts.append(gzip.decompress(data))
+    for text in list(texts):
+        try:
+            with tarfile.open(fileobj=io.BytesIO(text)) as archive:
+                texts += [archive.extractfile(member).read() for member in archive.getmembers() if member.isfile()]
+        except tarfile.TarError:
+            pass
+    return sorted({name for name, value in planted.items()
+                   for form in spellings(value).values() if any(form in text for text in texts)})
+
+
+def refusal(body) -> str:
+    """The sentence an error answer carries, bounded (the scrubbed failure names why, not only the status)."""
+    error = body.get('error') if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        error = error.get('message') or error.get('code')
+    return str(error or '')[:300]
+
+
+def last_line(text: str) -> str:
+    """The last non-empty line of a command's output: the sentence a refusal ends with."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1][:300] if lines else ''
 
 
 def passkey_stage(path):
@@ -143,6 +263,34 @@ def row_diff(before, after):
     return failures
 
 
+def without_source(method):
+    """Run a restore while the original machine's tree cannot supply files."""
+    @wraps(method)
+    def restored(self, *args, **kwargs):
+        source = self.out / 'fixture'
+        offline = self.out / 'fixture-offline'
+        source_folders = self.out / (self.home.name + '-folders')
+        source.rename(offline)
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            try:
+                self.stop()
+            finally:
+                try:
+                    if source_folders.exists():
+                        if self.folders.exists():
+                            shutil.rmtree(self.folders)
+                        source_folders.rename(self.folders)
+                finally:
+                    # Restoring registered folders can recreate this path. Those
+                    # new target files are disposable; the original is offline.
+                    if source.exists():
+                        shutil.rmtree(source)
+                    offline.rename(source)
+    return restored
+
+
 class Upgrade:
     def __init__(self, args):
         self.args = args
@@ -160,10 +308,44 @@ class Upgrade:
         self.token = self.tenant = ''
         self.password = os.urandom(24).hex()
         self.provider_key = os.urandom(32).hex()
-        self.secrets = [self.password, self.provider_key]
+        # The stored secrets of a server: a vault item a person reads, a secret handed to sessions and a provider
+        # key the engine holds. Each opens after the upgrade and after the restore.
+        self.vault_password = os.urandom(24).hex()
+        self.session_secret = os.urandom(24).hex()
+        self.opened_key = 'sk-ant-' + os.urandom(24).hex()
+        self.dr_passphrase = os.urandom(24).hex()
+        self.secrets = [self.password, self.provider_key, self.vault_password, self.session_secret,
+                        self.opened_key, self.dr_passphrase]
+        # Private to the fixture and removed at the end: the passkey, the backup and its passphrase.
+        self.keys = self.out / 'keys'
+        self.keys.mkdir(mode=0o700)
+        self.echo = self.bundle = self.vault_name = self.opened_ref = self.folder_ref = None
+        self.profile_ref = self.run_ref = self.published_bundle = None
+        self.profile_homes = None
+        self.paths, self.backup_reads = [], None
+        self.folders = self.out / 'folders'
+        # The engine finds the `claude` double first on its PATH, as the documented check runs it.
+        stub = self.out / 'agent-cli'
+        stub.mkdir(mode=0o700)
+        account_guard = ('[ -r "$CLAUDE_CONFIG_DIR/upgrade-account" ] && '
+                         '[ "$(cat "$CLAUDE_CONFIG_DIR/upgrade-account")" = upgrade-account-ready ] || exit 1\n')
+        # Only a digest is embedded in the double; the value must arrive from the
+        # restored store through the session's secret_env binding.
+        digest = hashlib.sha256(self.session_secret.encode()).hexdigest()
+        secret_guard = ('case "$line" in *verify-stored-session-secret*) '
+                        "actual=$(printf '%s' \"$UPGRADE_SESSION_SECRET\" | sha256sum); "
+                        '[ "${actual%% *}" = ' + digest + ' ] || exit 1;; esac\n')
+        auth = 'if [ \"$1\" = auth ] && [ \"$2\" = status ]; then\n'
+        agent = journey.CLAUDE_STUB.replace(auth, auth + account_guard)
+        turn = 'while IFS= read -r line; do\n'
+        agent = agent.replace(turn, turn + account_guard + secret_guard)
+        (stub / 'claude').write_text(agent)
+        (stub / 'claude').chmod(0o755)
+        self.env['PATH'] = str(stub) + os.pathsep + self.env.get('PATH', '')
         self.process = None
+        self.first_release = bool(getattr(args, 'first_release', False))
         self.result = {'database': args.database, 'steps': [], 'complete': False, 'failures': [],
-                       'published_sha256': hashlib.sha256(args.published.read_bytes()).hexdigest(),
+                       'published_sha256': None if args.published is None else hashlib.sha256(args.published.read_bytes()).hexdigest(),
                        'candidate_sha256': hashlib.sha256(args.candidate.read_bytes()).hexdigest()}
 
     def scrub(self, text):
@@ -172,7 +354,7 @@ class Upgrade:
                 text = text.replace(secret, '<redacted>')
         return re.sub(r'olst_[A-Za-z0-9]+', '<redacted>', text)
 
-    def call(self, method, path, body=None, expected=None, credential=True):
+    def call(self, method, path, body=None, expected=None, credential=True, decode=True):
         headers = {'Content-Type': 'application/json'}
         if self.token and credential:
             headers['Authorization'] = 'Bearer ' + self.token
@@ -190,14 +372,20 @@ class Upgrade:
         self.result['steps'].append({'method': method, 'path': path, 'status': status})
         if expected is not None and status != expected:
             raise RuntimeError(method + ' ' + path + ': HTTP ' + str(status))
+        if not decode:
+            return status, data
         return status, json.loads(data) if data else None
 
     def read(self, path: str) -> tuple[int, object]:
         status, data = self.call('GET', path)
         error = data.get('error') if isinstance(data, dict) else None
-        edition_refusal = status == 501 and (
-            (path in REDTEAM_EDITION_ROUTES and isinstance(error, str) and 'Business' in error) or
-            (path in RECORDING_EDITION_ROUTES and isinstance(error, dict) and error.get('code') == 'business_required'))
+        edition_refusal = (
+            (status == 501 and (
+                (path in REDTEAM_EDITION_ROUTES and isinstance(error, str) and 'Business' in error) or
+                (path in RECORDING_EDITION_ROUTES and isinstance(error, dict) and error.get('code') == 'business_required'))) or
+            (path in RECORDING_EDITION_ROUTES and is_edition_required(status, data)) or
+            (self.first_release and path in WORK_ITEMS_EDITION_ROUTES | SESSION_TEMPLATES_EDITION_ROUTES
+             and is_edition_required(status, data)))
         if status != 200 and not edition_refusal and not (
                 status == 404 and path.startswith('/v1/m/') and
                 isinstance(error, dict) and error.get('code') == 'module_not_enabled'):
@@ -219,23 +407,34 @@ class Upgrade:
         with raw.open('wb') as log:
             self.process = subprocess.Popen(argv, env=self.env, stdout=log, stderr=log, start_new_session=True)
         (self.out / 'process.json').write_text(json.dumps({'pid': self.process.pid, 'pgid': self.process.pid}))
-        deadline = time.monotonic() + READY_SECONDS
+        started = time.monotonic()
+        deadline = started + READY_SECONDS
+        probe = 'no probe ran'
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise RuntimeError(label + ': engine exited ' + str(self.process.returncode))
             try:
                 # Readiness uses no session: a bearer authenticates on every route and records its
-                # use, which would change the previous stage's stored last_used_at.
-                if self.call('GET', '/v1/server-info', credential=False)[0] == 200:
+                # use, which would change the previous stage's stored last_used_at. Only the status
+                # counts, so an error page that is not JSON is reported, not raised.
+                status = self.call('GET', '/v1/server-info', credential=False, decode=False)[0]
+                probe = 'HTTP ' + str(status)
+                if status == 200:
                     actual = hashlib.sha256(Path('/proc/' + str(self.process.pid) + '/exe').read_bytes()).hexdigest()
                     if actual != hashlib.sha256(binary.read_bytes()).hexdigest():
                         raise RuntimeError('running executable digest differs')
                     self.result.setdefault('running_sha256', {})[label] = actual
+                    # The candidate's first start on the published data is the upgrade: its migrations run here.
+                    self.result.setdefault('ready_seconds', {})[label] = round(time.monotonic() - started, 1)
                     return
-            except (OSError, urllib.error.URLError):
-                pass
+            except (OSError, urllib.error.URLError) as failure:
+                probe = str(getattr(failure, 'reason', failure))
             time.sleep(.2)
-        raise RuntimeError(label + ': startup timeout')
+        # Not started is not broken compatibility: say what the start waited on and where it stopped.
+        log = last_line(self.scrub(raw.read_text(errors='replace'))) if raw.exists() else ''
+        raise RuntimeError(label + ': startup timeout: GET /v1/server-info did not answer 200 within '
+                           + str(READY_SECONDS) + ' s (last probe: ' + probe + '; engine log ends: '
+                           + (log or 'nothing') + ')')
 
     def stop(self):
         if self.process is not None:
@@ -255,7 +454,7 @@ class Upgrade:
     def login(self):
         self.token = ''
         self.token = self.call('POST', '/v1/auth/login',
-                              {'email': 'demo@olivares.local', 'password': 'olivares-demo-estate'}, 200)[1]['token']
+                              {'email': DEMO_EMAIL, 'password': DEMO_PASSWORD}, 200)[1]['token']
         self.secrets.append(self.token)
         who = self.call('GET', '/v1/auth/whoami', expected=200)[1]
         self.tenant = who['grants'][0]['tenant']
@@ -279,7 +478,7 @@ class Upgrade:
             raise RuntimeError('fixture PostgreSQL snapshot failed')
         return run.stdout.splitlines()
 
-    def provision(self):
+    def provision(self, binary=None):
         url = urllib.parse.urlsplit(os.environ['USERSPACE_POSTGRES_DSN'])
         if url.hostname not in ('localhost', '127.0.0.1', '::1'):
             raise ValueError('upgrade fixture requires a disposable loopback PostgreSQL service')
@@ -287,24 +486,24 @@ class Upgrade:
         suffix = uuid.uuid4().hex[:12]
         self.database = 'userspace_' + suffix
         roles = [self.database + '_' + role for role in ('app', 'owner', 'admin')]
-        password = self.home / 'db-password'
-        password.write_text(self.password)
-        password.chmod(0o600)
         self.env['USERSPACE_MAINTENANCE_DSN'] = os.environ['USERSPACE_POSTGRES_DSN']
         for role, key in zip(roles, ('APP', 'OWNER', 'ADMIN')):
             host = '[' + url.hostname + ']' if ':' in url.hostname else url.hostname
             self.env['USERSPACE_' + key + '_DSN'] = urllib.parse.urlunsplit(
                 (url.scheme, role + ':' + self.password + '@' + host + ':' + str(url.port or 5432),
                  '/' + self.database, url.query, ''))
-        self.command(self.args.published, ['db', 'init', '--superuser-dsn', 'env:USERSPACE_MAINTENANCE_DSN',
-                     '--database', self.database, '--app-role', roles[0], '--app-password-file', str(password),
-                     '--owner-role', roles[1], '--owner-password-file', str(password),
-                     '--admin-role', roles[2], '--admin-password-file', str(password), '-o', 'json'])
+        with tempfile.NamedTemporaryFile(mode='w', dir=self.keys, prefix='db-password-') as credential:
+            credential.write(self.password)
+            credential.flush()
+            self.command(binary or self.args.published or self.args.candidate, ['db', 'init', '--superuser-dsn', 'env:USERSPACE_MAINTENANCE_DSN',
+                         '--database', self.database, '--app-role', roles[0], '--app-password-file', credential.name,
+                         '--owner-role', roles[1], '--owner-password-file', credential.name,
+                         '--admin-role', roles[2], '--admin-password-file', credential.name, '-o', 'json'])
 
-    def install_inventory(self):
+    def install_inventory(self, binary=None):
         # Without --admin-dsn the engine reads the tenant inventory only through the closed
         # routine a DBA installs once the tables exist (docs/DIRECTORY-USER-AUTHORITY.md).
-        self.command(self.args.published, ['db', 'init', '--install-directory-inventory',
+        self.command(binary or self.args.published or self.args.candidate, ['db', 'init', '--install-directory-inventory',
                      '--superuser-dsn', 'env:USERSPACE_MAINTENANCE_DSN', '--database', self.database,
                      '--app-role', self.database + '_app', '--owner-role', self.database + '_owner', '-o', 'json'])
 
@@ -329,111 +528,579 @@ class Upgrade:
                 tables.append((name, keys, rows))
         return snapshot_rows(tables)
 
+    def step_up(self, label):
+        """The passkey ceremony in a headless browser. The first run registers the person's passkey and keeps it;
+        a later run (the upgraded engine, the restored one) only steps up with that same passkey."""
+        # Never retain browser stderr, even after token scrubbing: the stage file names where it stopped.
+        stage_file = self.home / 'passkey.stage'
+        ceremony = subprocess.Popen(['node', str(Path(__file__).with_name('passkey.cjs'))],
+                                    env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        try:
+            try:
+                output, _ = ceremony.communicate(json.dumps({'origin': self.origin, 'token': self.token,
+                                                             'tenant': self.tenant, 'password': DEMO_PASSWORD,
+                                                             'stageFile': str(stage_file),
+                                                             'credentialFile': str(self.keys / 'passkey.json')}),
+                                                 timeout=PASSKEY_SECONDS)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(label + ' passkey ceremony timed out' + passkey_stage(stage_file)) from None
+            if ceremony.returncode or json.loads(output)['aal'] != 3:
+                raise RuntimeError(label + ' passkey ceremony failed' + passkey_stage(stage_file))
+        finally:
+            try:
+                os.killpg(ceremony.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                ceremony.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(ceremony.pid, signal.SIGKILL)
+                ceremony.wait(timeout=10)
+
+    def probe(self, name, check, *args):
+        """Run one named check of the stored secrets or the restore; a failure is recorded under its name and the
+        run goes on, so one measurement does not hide the others."""
+        try:
+            check(*args)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
+            self.result['failures'].append(name + ': ' + self.scrub(str(error)))
+
+    def open_upgraded(self):
+        """The upgraded server in use, once its stored rows were compared: the second person signs in, the first steps
+        up with the passkey made on 0.9, and every stored secret opens."""
+        self.start(self.args.candidate, 'candidate-open')
+        self.login()
+        self.probe('the viewer signs in after the upgrade', self.sign_in, 'candidate')
+        self.probe('the session after the upgrade', self.session, 'candidate')
+        self.step_up('candidate')
+        self.open_secrets('candidate')
+        # What the backup is taken of: the restored server must read the same.
+        self.backup_reads = {path: self.read(path) for path in self.paths}
+
+    def cli(self, binary, argv):
+        """One CLI command whatever its exit status: the status and its scrubbed output."""
+        run = subprocess.run([str(binary), *argv], env=self.env, cwd=self.home, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=DR_SECONDS)
+        return run.returncode, self.scrub(run.stdout + run.stderr)
+
+    def store_args(self, admin=False):
+        if self.args.database == 'sqlite':
+            return ['--data-dir', str(self.home / 'data'), '--engine', 'sqlite']
+        argv = ['--data-dir', str(self.home / 'data'), '--engine', 'postgres',
+                '--dsn', 'env:USERSPACE_APP_DSN', '--owner-dsn', 'env:USERSPACE_OWNER_DSN']
+        return argv + (['--admin-dsn', 'env:USERSPACE_ADMIN_DSN'] if admin else [])
+
+    def pg_tool(self, flag, name):
+        """--pg-dump/--pg-restore from USERSPACE_PG_BINDIR (a client at least as new as the server), else PATH's."""
+        bindir = os.environ.get('USERSPACE_PG_BINDIR')
+        return [flag, str(Path(bindir) / name)] if bindir and self.args.database == 'postgres' else []
+
+    def audit_verify(self, binary, label):
+        """The signed record verifies. 0.9 Community answers audit verify with the edition refusal: recorded only."""
+        rc, out = self.cli(binary, ['audit', 'verify', *self.store_args(), '--tenant', self.tenant])
+        start = out.find('{')
+        try:
+            status = json.loads(out[start:out.rfind('}') + 1]).get('status') if start >= 0 else None
+        except json.JSONDecodeError:
+            status = None
+        self.result.setdefault('audit_verify', {})[label] = {'exit': rc, 'status': status}
+        if label != 'published' and (rc or status not in INTACT_LEDGER):
+            raise RuntimeError('exit ' + str(rc) + ', status ' + str(status) + ': ' + last_line(out))
+
+    def sign_in(self, label):
+        """The second person, whose password an administrator typed on 0.9, still signs in."""
+        status, body = self.call('POST', '/v1/auth/login', {'email': 'upgrade-viewer@example.invalid',
+                                 'password': self.password}, credential=False)
+        token = body.get('token') if status == 200 and isinstance(body, dict) else None
+        if token:
+            self.secrets.append(token)
+        self.result.setdefault('signed_in', {})[label] = status
+        if not token:
+            raise RuntimeError('the viewer\'s sign-in answered HTTP ' + str(status))
+
+    def frames(self, ref, seconds=3):
+        """The session's output lines from its live attach stream, read until the stream's timeout."""
+        request = urllib.request.Request(self.origin + '/v1/m/sessions/runs/' + ref + '/attach?from=0',
+                                         headers={'Authorization': 'Bearer ' + self.token, 'X-Olivares-Tenant': self.tenant})
+        lines = []
+        try:
+            with urllib.request.urlopen(request, timeout=seconds) as stream:
+                for raw in stream:
+                    line = raw.decode(errors='replace').strip()
+                    if line.startswith('data:'):
+                        try:
+                            lines.append(json.loads(line[5:]).get('line', ''))
+                        except (ValueError, AttributeError):
+                            pass
+        except urllib.error.HTTPError as error:
+            raise RuntimeError('attach: HTTP ' + str(error.code)) from None
+        except (TimeoutError, urllib.error.URLError, OSError):
+            pass  # the stream is read until its timeout; what arrived is what counts
+        return lines
+
+    def turn(self, ref, text):
+        """One prompt; the answer is the double's reply in the session's output."""
+        before = sum(journey.REPLY in line for line in self.frames(ref))
+        status, body = self.call('POST', '/v1/m/sessions/runs/' + ref + '/input',
+                                 {'line': json.dumps({'type': 'user', 'message': {'role': 'user', 'content': text}})})
+        if status not in (200, 202, 204):
+            raise RuntimeError('input: HTTP ' + str(status) + ': ' + refusal(body))
+        for _ in range(20):
+            if sum(journey.REPLY in line for line in self.frames(ref)) > before:
+                return
+            time.sleep(.5)
+        raise RuntimeError('no answer to a turn')
+
+    def own_seat(self, ref, who):
+        """The tool's own login is a subscription seat: on a server of more than one person it runs only for the
+        person who owns it, so the administrator who adds it names it as an account and claims it as their own."""
+        self.call('POST', '/v1/m/sessions/provider-accounts/' + str(ref) + '/adopt', {}, 200)
+        status, account = self.call('POST', '/v1/m/sessions/provider-accounts/' + str(ref) + '/claim', {})
+        if status != 200 or not isinstance(account, dict) or account.get('owner_id') != who['user_id']:
+            raise RuntimeError('the administrator could not claim the subscription seat: HTTP ' + str(status) + ': ' +
+                               refusal(account))
+
+    def session(self, label):
+        """A session in the registered folder answers a turn; afterwards it is still listed by its name, the
+        stored events of that turn are still there, and it resumes and answers again."""
+        seed_label = 'candidate' if self.first_release else 'published'
+        if label == seed_label:
+            if self.profile_ref is None or self.folder_ref is None:
+                raise RuntimeError('no Claude Code account or folder to run a session in')
+            status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
+                                    'workspace_ref': self.folder_ref, 'transport': 'stream-json',
+                                    'permission_mode': 'default', 'name': 'upgrade-session'})
+            if status not in (200, 201) or not isinstance(run, dict):
+                raise RuntimeError('POST /v1/m/sessions/runs: HTTP ' + str(status) + ': ' + refusal(run))
+            self.run_ref = run['run_ref']
+        elif self.run_ref is None:
+            raise RuntimeError('no session was started on the initial server')
+        else:
+            status, listed = self.call('GET', '/v1/m/sessions/runs')
+            names = {item.get('run_ref'): item.get('name') for item in (listed or {}).get('items', [])}
+            if names.get(self.run_ref) != 'upgrade-session':
+                raise RuntimeError('the session is not listed by its name')
+            if len(self.run_events()) < self.result['session_events'][seed_label]:
+                raise RuntimeError('the session\'s record of its earlier turn is gone')
+            status, body = self.call('POST', '/v1/m/sessions/runs/' + self.run_ref + '/resume', {})
+            if status not in (200, 201, 202):
+                raise RuntimeError('resume: HTTP ' + str(status) + ': ' + refusal(body))
+        self.turn(self.run_ref, 'answer on the ' + label + ' server')
+        self.call('POST', '/v1/m/sessions/runs/' + self.run_ref + '/stop', {})
+        self.result.setdefault('session', {})[label] = 'answered a turn'
+        self.result.setdefault('session_events', {})[label] = len(self.run_events())
+
+    def run_events(self):
+        """The run's stored events (its durable record, kept after it stopped), in sequence order."""
+        status, events = self.call('GET', '/v1/m/sessions/runs/' + self.run_ref + '/events')
+        if status != 200 or not isinstance(events, dict):
+            raise RuntimeError('GET the session\'s events: HTTP ' + str(status))
+        return events.get('items') or []
+
+    def store_secrets(self, who, workspace, label='published'):
+        """Plant one of each stored secret, a folder with a file, then open each on the initial server: the check proves
+        itself."""
+        self.vault_name = 'vault/' + who['user_id'] + '/upgrade-login'
+        item = json.dumps({'type': 'login', 'username': 'upgrade', 'password': self.vault_password})
+        for name, value in ((self.vault_name, item), ('env/UPGRADE_SESSION_SECRET', self.session_secret)):
+            status, _ = self.call('PUT', '/v1/console/secrets?scope=tenant', {'name': name, 'value': value,
+                                  'description': 'Kept across the upgrade'})
+            if status not in (200, 201):
+                raise RuntimeError('PUT ' + name.split('/')[0] + '/ secret: HTTP ' + str(status))
+        self.opened_ref = self.call('POST', '/v1/m/sessions/providers', {'kind': 'anthropic',
+                                    'display_name': 'Upgrade opened key', 'base_url': self.echo.url,
+                                    'api_key': self.opened_key}, 201)[1]['provider_ref']
+        root = self.folders / 'upgrade'
+        root.mkdir(parents=True, exist_ok=True)
+        (root / 'keep.md').write_text(FOLDER_TEXT)
+        status, folder = self.call('POST', '/v1/m/sessions/workspaces', {'name': 'Upgrade folder',
+                                   'root_path': str(root), 'workspace_id': workspace['id']})
+        if status not in (200, 201):
+            raise RuntimeError('POST /v1/m/sessions/workspaces: HTTP ' + str(status))
+        self.folder_ref = folder['workspace_ref']
+        self.open_secrets(label)
+
+    def open_secrets(self, label):
+        """Each stored secret opens: the person reads their vault item back, the engine sends the sealed provider key
+        to its provider, a session reads its secret, and the registered folder serves its file."""
+        if self.vault_name is None or self.opened_ref is None or self.folder_ref is None:
+            raise RuntimeError('nothing was planted on the published server')
+        opened = {}
+        status, body = self.call('POST', '/v1/console/secrets/reveal?scope=tenant', {'name': self.vault_name})
+        value = json.loads(body.get('value', '{}')) if status == 200 and isinstance(body, dict) else {}
+        opened['vault item reveals its value'] = hmac.compare_digest(str(value.get('password', '')),
+                                                                     self.vault_password)
+        carried = self.echo.carried
+        status, _ = self.call('POST', '/v1/m/sessions/providers/' + self.opened_ref + '/test')
+        opened['provider key reaches its provider'] = status == 200 and self.echo.carried > carried
+        status, listed = self.call('GET', '/v1/console/secrets?scope=tenant')
+        names = {entry.get('name') for entry in (listed or {}).get('secrets', [])} if status == 200 else set()
+        opened['session secret is stored'] = 'env/UPGRADE_SESSION_SECRET' in names
+        try:
+            session_secret = self.session_secret_opens()
+        except (RuntimeError, OSError):
+            session_secret = False
+        if session_secret is None:
+            opened['session secret attach refused by edition'] = True
+        else:
+            opened['session secret opens in a session'] = session_secret
+        opened['vault item is listed'] = self.vault_name in names
+        status, read = self.call('GET', '/v1/m/sessions/workspaces/' + self.folder_ref + '/files/raw?path=keep.md')
+        content = read.get('content', '') if status == 200 and isinstance(read, dict) else ''
+        if isinstance(read, dict) and read.get('encoding') == 'base64':
+            content = base64.b64decode(content).decode(errors='replace')
+        opened['folder serves its file'] = content == FOLDER_TEXT
+        self.result.setdefault('opened', {})[label] = opened
+        lost = [name for name, ok in opened.items() if not ok]
+        if lost:
+            raise RuntimeError(', '.join(lost) + ': no')
+
+    def session_secret_opens(self):
+        status, run = self.call('POST', '/v1/m/sessions/runs', {
+            'provider_profile_ref': self.profile_ref, 'workspace_ref': self.folder_ref,
+            'transport': 'stream-json', 'permission_mode': 'default',
+            'secret_env': [{'env': 'UPGRADE_SESSION_SECRET', 'secret': 'env/UPGRADE_SESSION_SECRET'}]})
+        if self.first_release and is_edition_required(status, run):
+            return None
+        if status not in (200, 201) or not isinstance(run, dict) or not run.get('run_ref'):
+            return False
+        ref = run['run_ref']
+        try:
+            self.turn(ref, 'verify-stored-session-secret')
+            return True
+        finally:
+            self.call('POST', '/v1/m/sessions/runs/' + ref + '/stop', {})
+
+    def core_version(self):
+        """The newest core migration the store records (schema_migrations_core): what a forward-version check reads."""
+        if self.args.database == 'sqlite':
+            with sqlite3.connect('file:' + str(self.home / 'data/olivares.db') + '?mode=ro', uri=True) as db:
+                versions = [row[0] for row in db.execute('SELECT version FROM schema_migrations_core')]
+        else:
+            versions = self.pg_query('SELECT version FROM public.schema_migrations_core')
+        return max(int(version) for version in versions)
+
+    def backup(self, binary):
+        """The documented backup (olivares dr backup): by the published release before the upgrade, and by the
+        candidate of the upgraded server, which is also searched for planted values."""
+        passphrase = self.keys / 'dr-passphrase'
+        passphrase.write_text(self.dr_passphrase)
+        passphrase.chmod(0o600)
+        published = self.args.published is not None and binary == self.args.published
+        bundle = self.keys / ('published.drbundle' if published else 'estate.drbundle')
+        started = time.monotonic()
+        rc, out = self.cli(binary, ['dr', 'backup', *self.store_args(admin=True), '--out', str(bundle),
+                           '--passphrase-file', str(passphrase), *self.pg_tool('--pg-dump', 'pg_dump')])
+        record = self.result.setdefault('older_bundle' if published else 'dr', {})
+        record.update(backup_exit=rc, backup_seconds=round(time.monotonic() - started, 1),
+                      backup_says=[line[:300] for line in out.splitlines() if line.strip()][-12:])
+        if rc:
+            raise RuntimeError('dr backup exit ' + str(rc) + ': ' + last_line(out))
+        if published:
+            self.published_bundle = bundle
+            if 'copy the registered folders separately' in out:
+                # Capture the supplemental backup now, while the source is available.
+                # The later restore must not read the original machine's folders.
+                shutil.copytree(self.folders, self.keys / 'published-folders')
+            return
+        self.bundle = bundle
+        self.search_backup(bundle)
+
+    def search_backup(self, bundle):
+        """No stored secret is in the backup file in plain text: the search first finds a value planted on purpose,
+        so that finding none in the bundle means none."""
+        planted = {'person-password': self.password, 'vault-password': self.vault_password,
+                   'session-secret': self.session_secret, 'provider-key': self.provider_key,
+                   'opened-provider-key': self.opened_key, 'backup-passphrase': self.dr_passphrase}
+        control = self.keys / 'control'
+        control.write_bytes(gzip.compress(b'planted on purpose: ' + base64.b64encode(b'x' + self.vault_password.encode())))
+        found = {'control': planted_in(control, planted), 'bundle': planted_in(bundle, planted)}
+        control.unlink()
+        self.result['dr']['planted_values_found'] = found
+        if found['control'] != ['vault-password']:
+            raise RuntimeError('the search did not find the value planted on purpose: zero would prove nothing')
+        if found['bundle']:
+            raise RuntimeError('the backup file holds planted values: ' + ', '.join(sorted(set(found['bundle']))))
+
+    def target_state(self):
+        """What the second server holds: its tables, or the files of its data directory and of its folders. A
+        refused restore must leave it as it was."""
+        if self.args.database == 'postgres':
+            return self.pg_query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
+        return sorted(str(path) for root in (self.home / 'data', self.folders) if root.exists()
+                      for path in root.rglob('*'))
+
+    def clean_server(self, name, bundle):
+        """Move to a clean server: the previous one is gone, and its folder with it (the restore must bring the file
+        back), a new home and data directory, a new PostgreSQL database. Returns the restore's command line."""
+        if self.folders.exists():
+            self.folders.rename(self.out / (self.home.name + '-folders'))
+        self.home = self.out / (name + '-server')
+        self.home.mkdir(mode=0o700)
+        self.env = dict(self.env, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / '.config'))
+        argv = ['dr', 'restore', '--in', str(bundle), *self.store_args(admin=True),
+                *self.pg_tool('--pg-restore', 'pg_restore')]
+        if self.args.database == 'postgres':
+            self.provision(self.args.candidate)
+            # The DBA connection a restore of the directory inventory needs addresses the target database itself.
+            url = urllib.parse.urlsplit(os.environ['USERSPACE_POSTGRES_DSN'])
+            self.env['USERSPACE_TARGET_SUPERUSER_DSN'] = urllib.parse.urlunsplit(
+                (url.scheme, url.netloc, '/' + self.database, url.query, ''))
+            argv += ['--superuser-dsn', 'env:USERSPACE_TARGET_SUPERUSER_DSN']
+        return argv
+
+    @without_source
+    def restore_published(self):
+        """A backup the published release took before the upgrade, restored by the candidate on a third clean server.
+        Such a bundle carries no execution-environment identity: the restore must say what that means for the provider
+        accounts it brings back, and what it says is measured here (the session's resume, the account added again)."""
+        if self.published_bundle is None:
+            raise RuntimeError('the published release took no backup')
+        argv = self.clean_server('third', self.published_bundle)
+        older = self.result['older_bundle']
+        # 0.9's PostgreSQL backup does not read the folder registry and says so («copy the registered folders
+        # separately»): restore the supplemental copy taken with that backup, and record the manual step.
+        if any('copy the registered folders separately' in line for line in older.get('backup_says', [])):
+            shutil.copytree(self.keys / 'published-folders', self.folders)
+            older['folders_copied_by_hand'] = True
+        rc, out = self.cli(self.args.candidate, argv + ['--passphrase-file', str(self.keys / 'dr-passphrase')])
+        older.update(restore_exit=rc, restore_says=[line[:300] for line in out.splitlines() if line.strip()][-12:],
+                     says_what_happens='carries no execution-environment identity' in out)
+        if rc:
+            raise RuntimeError('dr restore exit ' + str(rc) + ': ' + last_line(out))
+        if not older['says_what_happens']:
+            self.result['failures'].append('the restore of a 0.9 backup does not say what happens to its accounts')
+        self.start(self.args.candidate, 'older-restored')
+        who = self.login()
+        self.probe('the viewer signs in on the server restored from 0.9', self.sign_in, 'older-restored')
+        self.step_up('older-restored')
+        status, body = self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/resume', {})
+        older['resume'] = {'status': status, 'refusal': refusal(body)}
+        status, body = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
+                                 'workspace_ref': self.folder_ref, 'transport': 'stream-json',
+                                 'permission_mode': 'default', 'name': 'with-the-restored-account'})
+        older['start_with_restored_account'] = {'status': status, 'refusal': refusal(body)}
+        status, profile = self.call('POST', '/v1/m/sessions/provider-profiles', {'driver': 'claude', **self.profile_homes,
+                                    'display_name': 'Upgrade profile, added again', 'auth_source': 'provider_account_home'})
+        older['added_again'] = {'status': status, 'refusal': refusal(profile)}
+        ref = (profile.get('ref') or profile.get('profile_ref')) if isinstance(profile, dict) else None
+        if status != 201 or not ref:
+            raise RuntimeError('the account could not be added again: HTTP ' + str(status) + ': ' + refusal(profile))
+        self.own_seat(ref, who)
+        status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': ref, 'workspace_ref': self.folder_ref,
+                                'transport': 'stream-json', 'permission_mode': 'default', 'name': 'after-older-restore'})
+        if status not in (200, 201) or not isinstance(run, dict):
+            raise RuntimeError('a session with the account added again: HTTP ' + str(status) + ': ' + refusal(run))
+        self.turn(run['run_ref'], 'answer with the account added again')
+        self.call('POST', '/v1/m/sessions/runs/' + run['run_ref'] + '/stop', {})
+        older['new_session'] = 'answered a turn'
+        self.profile_ref = ref
+        self.probe('the stored secrets on the server restored from 0.9', self.open_secrets, 'older-restored')
+        self.stop()
+
+    @without_source
+    def restore(self, opened, reads):
+        """The backup restored on a second, clean server. Without the server's key (the backup
+        passphrase) it cannot be read and nothing is written; with it, every row, person, secret, folder and the
+        signed record are there."""
+        if self.bundle is None:
+            raise RuntimeError('there is no backup to restore')
+        argv = self.clean_server('second', self.bundle)
+        wrong = self.keys / 'wrong-passphrase'
+        wrong.write_text(os.urandom(24).hex())
+        wrong.chmod(0o600)
+        refusals = {}
+        clean = self.target_state()
+        for name, extra in (('no passphrase', []), ('a wrong passphrase', ['--passphrase-file', str(wrong)])):
+            rc, out = self.cli(self.args.candidate, argv + extra)
+            refusals[name] = {'exit': rc, 'sentence': last_line(out), 'wrote': self.target_state() != clean}
+            if rc == 0 or refusals[name]['wrote'] or not re.search(r'passphrase|key|kek', out, re.I):
+                self.result['failures'].append('restore with ' + name + ' must refuse, name the key and write '
+                                               'nothing: ' + json.dumps(refusals[name]))
+        self.result['dr']['refusals'] = refusals
+        started = time.monotonic()
+        rc, out = self.cli(self.args.candidate, argv + ['--passphrase-file', str(self.keys / 'dr-passphrase')])
+        self.result['dr'].update(restore_exit=rc, restore_seconds=round(time.monotonic() - started, 1),
+                                 restore_says=[line[:300] for line in out.splitlines() if line.strip()][-12:])
+        if rc:
+            raise RuntimeError('dr restore exit ' + str(rc) + ': ' + last_line(out))
+        self.result['failures'] += ['restored ' + failure for failure in row_diff(opened, self.rows())]
+        self.start(self.args.candidate, 'restored')
+        self.login()
+        for path, (old_status, old) in reads.items():
+            status, new = self.read(path)
+            if status != old_status:
+                self.result['failures'].append(f'restored {path}: HTTP status changed from {old_status} to {status}')
+            self.result['failures'] += check.json_diff(old, new, 'restored ' + path)
+        self.probe('the viewer signs in on the restored server', self.sign_in, 'restored')
+        self.probe('the session on the restored server', self.session, 'restored')
+        self.step_up('restored')
+        self.open_secrets('restored')
+        self.stop()
+        self.audit_verify(self.args.candidate, 'restored')
+
+    def seed_estate(self, binary, label):
+        """Seed one complete estate on binary (users, workspace, account home, profile the administrator owns,
+        template, policy, provider key, work item, stored secrets and a session that answered a turn)."""
+        self.start(binary, label, seed=True)
+        who = self.login()
+        self.step_up(label)
+        self.call('POST', '/v1/users', {'email': 'upgrade-viewer@example.invalid', 'password': self.password,
+                  'display_name': 'Upgrade viewer', 'tenant': self.tenant, 'role': 'viewer'}, 201)
+        self.probe('the viewer signs in on the ' + label + ' server', self.sign_in, label)
+        workspace = self.call('POST', '/v1/workspaces', {'name': 'Upgrade workspace', 'slug': 'upgrade',
+                              'settings': {'custom_value': 'keep-this-setting', 'credential_ref': 'store:upgrade-test'}}, 201)[1]
+        # An adopted account home outside the data directory travels in a registered
+        # backup folder, at the same absolute path on the replacement machine.
+        account = self.folders / 'upgrade/account'
+        for path in ('config', 'user'):
+            (account / path).mkdir(parents=True)
+        state = account / 'config/upgrade-account'
+        state.write_text('upgrade-account-ready')
+        state.chmod(0o600)
+        self.profile_homes = {'config_home': str(account / 'config'), 'user_home': str(account / 'user')}
+        profile = self.call('POST', '/v1/m/sessions/provider-profiles', {'driver': 'claude', **self.profile_homes,
+                            'display_name': 'Upgrade profile', 'auth_source': 'provider_account_home'}, 201)[1]
+        self.profile_ref = (profile or {}).get('ref') or (profile or {}).get('profile_ref') or (profile or {}).get('id')
+        self.own_seat(self.profile_ref, who)
+        status, body = self.call('POST', '/v1/m/sessions/templates', {'name': 'Upgrade template', 'description': 'Keep this template',
+                  'body': {'settings': {'effort': 'high', 'custom_instructions': 'Keep this value'},
+                           'policies': {'allowed_tools': [], 'record_io': False}}})
+        if status != 201 and not (self.first_release and is_edition_required(status, body)):
+            raise RuntimeError('POST /v1/m/sessions/templates: HTTP ' + str(status))
+        self.call('POST', '/v1/m/governance/policies', {'name': 'Upgrade policy', 'kind': 'abac',
+                  'enabled': False, 'spec': {'rules': [{'deny': True, 'permission': 'sessions:run:write'}]}}, 201)
+        self.call('POST', '/v1/m/sessions/providers', {'kind': 'anthropic', 'display_name': 'Upgrade fixture key',
+                  'base_url': 'https://127.0.0.1:1', 'api_key': self.provider_key}, 201)
+        status, body = self.call('POST', '/v1/m/sessions/work-items?mode=apply', {'command': 'item.create',
+                  'workspace_id': workspace['id'], 'work_kind': 'task', 'title': 'Keep this work',
+                  'brief_md': 'Upgrade data', 'priority': 'p1', 'owner_kind': 'user', 'owner_ref': who['user_id'],
+                  'provenance_kind': 'human', 'provenance_ref': 'fixture:upgrade', 'context_refs': [],
+                  'acceptance': [{'criterion_key': 'retain', 'ordinal': 0, 'statement': 'Retain data', 'required': True}]})
+        if status != 200 and not (self.first_release and is_edition_required(status, body)):
+            raise RuntimeError('POST /v1/m/sessions/work-items?mode=apply: HTTP ' + str(status))
+        self.probe('stored secrets on the ' + label + ' server', self.store_secrets, who, workspace, label)
+        self.probe('a session that answered a turn on the ' + label + ' server', self.session, label)
+        if self.args.database == 'sqlite':
+            # The binary writes at boot too (unnamed provider profiles); boot it again, as the
+            # PostgreSQL app-owner restart does, so the snapshot is its settled state.
+            self.stop()
+            self.start(binary, label + '-restart')
+        if self.args.database == 'postgres':
+            self.stop()
+            self.install_inventory(binary)
+            self.start(binary, label + '-app-owner')
+        self.paths = ['/v1/users', '/v1/workspaces', '/v1/m/governance/rbac/permission-groups',
+                 '/v1/m/sessions/provider-profiles', '/v1/m/sessions/templates', '/v1/m/governance/policies',
+                 '/v1/m/sessions/work-items', '/v1/m/sessions/providers', '/v1/console/secrets',
+                 '/v1/m/recording/sessions', '/v1/m/redteam/targets', '/v1/m/redteam/runs', '/v1/m/redteam/catalog',
+                 '/v1/members', '/v1/agent-groups', '/v1/m/sessions/workspaces']
+
+    def run_first_release(self):
+        """First stable release (no predecessor): seed the candidate, take its backup, verify wrong/missing
+        passphrase refusal, and restore onto a clean second server."""
+        if self.args.database == 'postgres':
+            self.provision(self.args.candidate)
+        self.echo = KeyEcho(self.opened_key)
+        self.seed_estate(self.args.candidate, 'candidate')
+        self.backup_reads = {path: self.read(path) for path in self.paths}
+        self.stop()
+        self.probe('audit verify on the candidate', self.audit_verify, self.args.candidate, 'candidate')
+        opened = self.rows()
+        self.result['core_schema'] = {'candidate': self.core_version()}
+        self.probe('backup of the candidate server', self.backup, self.args.candidate)
+        self.probe('restore on a clean second server', self.restore, opened, self.backup_reads)
+        self.stop()
+        self.result['preserved_rows'] = sum(entry['count'] for rows in opened.values() for entry in rows.values())
+        self.result['complete'] = True
+
     def run(self):
         try:
-            if self.args.database == 'postgres':
-                self.provision()
-            self.start(self.args.published, 'published', seed=True)
-            who = self.login()
-            # Never retain browser stderr, even after token scrubbing: the stage file names where it stopped.
-            stage_file = self.home / 'passkey.stage'
-            ceremony = subprocess.Popen(['node', str(Path(__file__).with_name('passkey.cjs'))],
-                                        env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.DEVNULL, text=True, start_new_session=True)
-            try:
-                try:
-                    output, _ = ceremony.communicate(json.dumps({'origin': self.origin, 'token': self.token,
-                                                                 'tenant': self.tenant, 'stageFile': str(stage_file)}),
-                                                     timeout=PASSKEY_SECONDS)
-                except subprocess.TimeoutExpired:
-                    raise RuntimeError('published passkey ceremony timed out' + passkey_stage(stage_file)) from None
-                if ceremony.returncode or json.loads(output)['aal'] != 3:
-                    raise RuntimeError('published passkey ceremony failed' + passkey_stage(stage_file))
-            finally:
-                try:
-                    os.killpg(ceremony.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    ceremony.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    os.killpg(ceremony.pid, signal.SIGKILL)
-                    ceremony.wait(timeout=10)
-            self.call('POST', '/v1/users', {'email': 'upgrade-viewer@example.invalid', 'password': self.password,
-                      'display_name': 'Upgrade viewer', 'tenant': self.tenant, 'role': 'viewer'}, 201)
-            workspace = self.call('POST', '/v1/workspaces', {'name': 'Upgrade workspace', 'slug': 'upgrade',
-                                  'settings': {'custom_value': 'keep-this-setting', 'credential_ref': 'store:upgrade-test'}}, 201)[1]
-            for path in ('account/config', 'account/user'):
-                (self.home / path).mkdir(parents=True)
-            self.call('POST', '/v1/m/sessions/provider-profiles', {'driver': 'claude',
-                      'config_home': str(self.home / 'account/config'), 'user_home': str(self.home / 'account/user'),
-                      'display_name': 'Upgrade profile', 'auth_source': 'provider_account_home'}, 201)
-            self.call('POST', '/v1/m/sessions/templates', {'name': 'Upgrade template', 'description': 'Keep this template',
-                      'body': {'settings': {'effort': 'high', 'custom_instructions': 'Keep this value'},
-                               'policies': {'allowed_tools': [], 'record_io': False}}}, 201)
-            self.call('POST', '/v1/m/governance/policies', {'name': 'Upgrade policy', 'kind': 'abac',
-                      'enabled': False, 'spec': {'rules': [{'deny': True, 'permission': 'sessions:run:write'}]}}, 201)
-            self.call('POST', '/v1/m/sessions/providers', {'kind': 'anthropic', 'display_name': 'Upgrade fixture key',
-                      'base_url': 'https://127.0.0.1:1', 'api_key': self.provider_key}, 201)
-            self.call('POST', '/v1/m/sessions/work-items?mode=apply', {'command': 'item.create',
-                      'workspace_id': workspace['id'], 'work_kind': 'task', 'title': 'Keep this work',
-                      'brief_md': 'Upgrade data', 'priority': 'p1', 'owner_kind': 'user', 'owner_ref': who['user_id'],
-                      'provenance_kind': 'human', 'provenance_ref': 'fixture:upgrade', 'context_refs': [],
-                      'acceptance': [{'criterion_key': 'retain', 'ordinal': 0, 'statement': 'Retain data', 'required': True}]}, 200)
-            if self.args.database == 'sqlite':
-                # The published binary writes at boot too (0.1 names unnamed provider profiles:
-                # boot_legacy_profiles.go). Boot it again, as the PostgreSQL app-owner restart
-                # does, so the snapshot is its settled state and not the candidate's first boot.
+            if self.first_release:
+                self.run_first_release()
+            else:
+                if self.args.database == 'postgres':
+                    self.provision()
+                self.echo = KeyEcho(self.opened_key)
+                self.seed_estate(self.args.published, 'published')
+                before_reads = {path: self.read(path) for path in self.paths}
+                argv = ['users', 'ls', '--server', self.origin, '--tenant', self.tenant, '--limit', '0', '-o', 'json']
+                old_cli = self.command(self.args.published, argv)
                 self.stop()
-                self.start(self.args.published, 'published-restart')
-            if self.args.database == 'postgres':
-                self.stop()
-                self.install_inventory()
-                self.start(self.args.published, 'published-app-owner')
-            paths = ['/v1/users', '/v1/workspaces', '/v1/m/governance/rbac/permission-groups',
-                     '/v1/m/sessions/provider-profiles', '/v1/m/sessions/templates', '/v1/m/governance/policies',
-                     '/v1/m/sessions/work-items', '/v1/m/sessions/providers', '/v1/console/secrets',
-                     '/v1/m/recording/sessions', '/v1/m/redteam/targets', '/v1/m/redteam/runs', '/v1/m/redteam/catalog']
-            before_reads = {path: self.read(path) for path in paths}
-            argv = ['users', 'ls', '--server', self.origin, '--tenant', self.tenant, '--limit', '0', '-o', 'json']
-            old_cli = self.command(self.args.published, argv)
-            self.stop()
-            before = self.rows()
-            self.start(self.args.candidate, 'candidate')
-            self.login()
-            for path, (old_status, old) in before_reads.items():
-                status, new = self.read(path)
-                if path in REDTEAM_EDITION_ROUTES | RECORDING_EDITION_ROUTES and old_status in (200, 501) and status == 501:
-                    continue
-                if status != old_status:
-                    self.result['failures'].append(f'{path}: HTTP status changed from {old_status} to {status}')
-                self.result['failures'] += check.json_diff(old, new, path)
-            self.result['failures'] += check.json_diff(old_cli, self.command(self.args.candidate, argv), 'users ls')
-            self.stop()
-            after = self.rows()
-            self.result['failures'] += row_diff(before, after)
-            # An older binary may start successfully or refuse ahead-of-version state cleanly.
-            try:
-                self.start(self.args.published, 'rollback')
+                self.probe('audit verify on published', self.audit_verify, self.args.published, 'published')
+                self.probe('a backup taken by published', self.backup, self.args.published)
+                before = self.rows()
+                published_version = self.core_version()
+                self.start(self.args.candidate, 'candidate')
                 self.login()
-                self.command(self.args.published, argv)
-                self.result['rollback'] = 'published binary starts and reads'
-            except RuntimeError:
+                candidate_reads = {}
+                for path, (old_status, old) in before_reads.items():
+                    status, new = self.read(path)
+                    candidate_reads[path] = (status, new)
+                    if (
+                        (path in REDTEAM_EDITION_ROUTES | RECORDING_EDITION_ROUTES and old_status in (200, 501) and status == 501)
+                        or (path in RECORDING_EDITION_ROUTES and old_status in (200, 403, 501) and is_edition_required(status, new))
+                    ):
+                        continue
+                    if status != old_status:
+                        self.result['failures'].append(f'{path}: HTTP status changed from {old_status} to {status}')
+                    self.result['failures'] += check.json_diff(old, new, path)
+                self.result['failures'] += check.json_diff(old_cli, self.command(self.args.candidate, argv), 'users ls')
                 self.stop()
-                log = (self.out / 'rollback.log').read_text()
-                if not re.search(r'(schema version.*(newer|ahead)|newer.*schema|migration.*(ahead|newer))', log, re.I):
-                    raise RuntimeError('published rollback failed without a measured schema-ahead refusal')
-                self.result['rollback'] = 'clean schema-ahead refusal'
-            finally:
+                after = self.rows()
+                self.result['failures'] += row_diff(before, after)
+                candidate_version = self.core_version()
+                self.result['core_schema'] = {'published': published_version, 'candidate': candidate_version}
+                self.probe('stored secrets after the upgrade', self.open_upgraded)
                 self.stop()
-            self.result['failures'] += row_diff(after, self.rows())
-            self.result['preserved_rows'] = sum(entry['count'] for rows in before.values() for entry in rows.values())
-            self.result['complete'] = True
+                self.probe('audit verify after the upgrade', self.audit_verify, self.args.candidate, 'candidate')
+                opened = self.rows()
+                self.probe('backup of the upgraded server', self.backup, self.args.candidate)
+                # An older binary may start on state its own schema describes, or refuse ahead-of-version state cleanly;
+                # a store the candidate moved to a newer core schema must be refused (the forward-version marker).
+                try:
+                    self.start(self.args.published, 'rollback')
+                    self.login()
+                    self.command(self.args.published, argv)
+                    self.result['rollback'] = 'published binary starts and reads'
+                    if candidate_version > published_version:
+                        self.result['failures'].append(
+                            f'rollback: the published binary served a store at core schema v{candidate_version}, newer '
+                            f'than its own v{published_version}, instead of refusing it')
+                except RuntimeError:
+                    self.stop()
+                    log = (self.out / 'rollback.log').read_text()
+                    if re.search(r'(schema version.*(newer|ahead)|newer.*schema|migration.*(ahead|newer))', log, re.I):
+                        self.result['rollback'] = 'clean schema-ahead refusal'
+                    else:
+                        # Recorded, and the restore below still runs: one red must not hide the next measurement.
+                        self.result['failures'].append('published rollback failed without a measured schema-ahead refusal')
+                finally:
+                    self.stop()
+                self.result['failures'] += row_diff(opened, self.rows())
+                self.probe('restore on a clean second server', self.restore, opened, self.backup_reads or candidate_reads)
+                self.stop()
+                self.probe('a published backup restored on this release', self.restore_published)
+                self.stop()
+                self.result['preserved_rows'] = sum(entry['count'] for rows in before.values() for entry in rows.values())
+                self.result['complete'] = True
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             self.result['failures'].append(self.scrub(str(error)))
         finally:
-            self.stop()
-            (self.out / 'result.json').write_text(self.scrub(json.dumps(self.result, indent=2)) + '\n')
+            try:
+                self.stop()
+                if self.echo is not None:
+                    self.echo.close()
+            finally:
+                # Retain only diagnostics, never the temporary servers' credentials,
+                # their custody keys, or the backup's passphrase and key material.
+                for name in ('keys', 'fixture', 'fixture-offline', 'second-server', 'third-server',
+                             'folders', 'fixture-folders', 'second-server-folders', 'third-server-folders', 'agent-cli'):
+                    path = self.out / name
+                    if path.exists():
+                        shutil.rmtree(path)
+                (self.out / 'result.json').write_text(self.scrub(json.dumps(self.result, indent=2)) + '\n')
         print(json.dumps({'database': self.args.database, 'complete': self.result['complete'],
                           'failures': self.result['failures'], 'preserved_rows': self.result.get('preserved_rows')}))
         return 0 if self.result['complete'] and not self.result['failures'] else 1
@@ -446,10 +1113,17 @@ def interrupted(signum, frame):
 if __name__ == '__main__':
     signal.signal(signal.SIGTERM, interrupted)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--published', type=Path, required=True)
+    parser.add_argument('--published', type=Path)
     parser.add_argument('--candidate', type=Path, required=True)
+    parser.add_argument('--first-release', action='store_true',
+                        help='seed, back up and restore the candidate alone (for the first stable release)')
     parser.add_argument('--database', choices=('sqlite', 'postgres'), required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    args.published, args.candidate = args.published.resolve(), args.candidate.resolve()
+    if not args.first_release and args.published is None:
+        parser.error('--published is required unless --first-release is set')
+    args.candidate = args.candidate.resolve()
+    if args.published is not None:
+        args.published = args.published.resolve()
+
     raise SystemExit(Upgrade(args).run())

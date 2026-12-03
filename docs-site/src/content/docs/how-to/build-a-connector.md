@@ -2,12 +2,12 @@
 title: Build and ship a connector
 description: >-
   Scaffold, implement, test, sign and distribute a third-party connector with
-  the public Apache-2.0 connector SDK — and wire it into a control plane with
+  the public Apache-2.0 connector SDK, and wire it into a server with
   deny-closed signed admission.
 ---
 
 This guide takes you from nothing to a **signed, third-party connector** an
-operator can wire into the control plane. The connector SDK is Apache-2.0 and
+operator can wire into the server. The connector SDK is Apache-2.0 and
 imports nothing from the AGPL engine, so your connector is **your** code under
 **your** license, built in **your** repository.
 
@@ -18,11 +18,11 @@ What you build is a normal Go program: a type implementing
 [go-plugin](https://github.com/hashicorp/go-plugin) binary the engine launches
 out-of-process and talks to over gRPC (mutually-authenticated loopback,
 AutoMTLS). Read [connect a source](/how-to/connect-a-source/) first for the
-connector *model* — observe-only, minimal-data, the three observation kinds.
+connector *model*: observe-only, minimal-data, the three observation kinds.
 
 :::note[Stability]
 The SDK contract (`Descriptor/Open/Gather/Close`, the wire, the plugin
-handshake) is **stable v1** — see
+handshake) is **stable v1**: see
 [API stability](/reference/api-stability/) and `sdk/VERSIONING.md` in the
 repository. Until the first public semver tags are published, build against a
 checkout of the repository (`-sdk-path` below).
@@ -34,9 +34,9 @@ Preferred porcelain:
 
 ```sh
 # from the repository checkout root
-go run ./cmd/olivares connector init acme.widget-audit \
+go run ./cmd/olivares connector init larkspur.widget-audit \
   --dir ~/olivares-connector-widget \
-  --module github.com/acme/olivares-connector-widget \
+  --module github.com/larkspur/olivares-connector-widget \
   --template access-edge-source \
   --plugin \
   --sdk-path "$PWD/sdk"
@@ -64,15 +64,15 @@ points at that checkout's `sdk/`):
 # from the repository checkout root
 go run ./sdk/scaffold/cmd/olivares-connector-new \
   -dir ~/olivares-connector-widget \
-  -name acme.widget-audit \
-  -module github.com/acme/olivares-connector-widget \
+  -name larkspur.widget-audit \
+  -module github.com/larkspur/olivares-connector-widget \
   -kind source -plugin \
   -sdk-path "$PWD/sdk"
 ```
 
 You get a complete repository: the connector skeleton, a lifecycle test, the
 plugin `main`, a README with this whole lifecycle, and
-`scripts/check-boundary.sh` — the **same license-boundary check our CI runs**,
+`scripts/check-boundary.sh`: the **same license-boundary check our CI runs**,
 for yours. `-name` is your `Descriptor.Name`: globally unique, dotted,
 `<vendor>.<connector>`.
 
@@ -106,12 +106,12 @@ go test ./...
 ## 3. Package and sign
 
 Build the plugin binary, pin its digest, and attach a supply-chain
-attestation as a **Sigstore bundle**. The control plane verifies SLSA
-provenance or SBOM attestations (SPDX / CycloneDX predicates) — sign with
+attestation as a **Sigstore bundle**. The server verifies SLSA
+provenance or SBOM attestations (SPDX / CycloneDX predicates): sign with
 your own key (shown here) or keylessly with your CI identity:
 
 ```sh
-go build -trimpath -o widget-audit ./cmd/acme-widget-audit
+go build -trimpath -o widget-audit ./cmd/larkspur-widget-audit
 sha256sum widget-audit
 
 # keyed (the dev loop: trust your own public key)
@@ -127,7 +127,7 @@ cosign attest-blob --key cosign.key \
 ## 4. Distribute
 
 Publish a **GitHub release** with the binary, its `sha256` and the
-`.sigstore.json` bundle — or push the same artifacts to an OCI registry with
+`.sigstore.json` bundle, or push the same artifacts to an OCI registry with
 `oras push` (attestation as a referrer). Version with semver; declare the
 `ProtocolVersion` you were built against (v1 today) in your README.
 
@@ -139,7 +139,7 @@ digest and the trust** in the sources config (`OLIVARES_SOURCES_CONFIG`):
 ```json
 {
   "connector_trust": {
-    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…acme's cosign.pub…\n-----END PUBLIC KEY-----\n"],
+    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…larkspur's cosign.pub…\n-----END PUBLIC KEY-----\n"],
     "allowed_predicates": ["https://slsa.dev/provenance/v1"]
   },
   "sources": [
@@ -168,11 +168,11 @@ per-source `plugin { path, sha256, bundle }` shape under the `documents`
 configuration block. They are first-class out-of-process content sources for
 knowledge ingestion.
 
-A trust anchor is **mandatory** — `connector_trust` with neither
+A trust anchor is **mandatory**: `connector_trust` with neither
 `trusted_roots` nor `trusted_keys` is refused outright. For **keyless**
 signing the anchor is the Fulcio (or private-CA) root, so the operator sets
 `trusted_roots` (the root PEM, e.g. from `cosign initialize`) **plus**
-`allowed_identities` and `allowed_issuers` (both, together — the SAN identity
+`allowed_identities` and `allowed_issuers` (both, together: the SAN identity
 and the OIDC issuer the signature must carry); only `trusted_keys` is
 replaced. The bare-key example above is the simplest anchor.
 
@@ -180,17 +180,17 @@ replaced. The bare-key example above is the simplest anchor.
 
 Two complementary records:
 
-- **In-product certification** — your users curate your connector as a
+- **In-product certification**: your users curate your connector as a
   catalog entry (kind `connector`, module XIV) and record a verified
   provenance/SBOM admission verdict against your released digest
   (`POST /entries/{id}/admit`); with `require_signed` on, approval is
   deny-closed on that verdict. See
-  [module XIV](/reference/modules/xiv-catalog/).
-- **The verified connectors index** — submit your connector for listing on
+  module XIV (Olivares AI Business).
+- **The verified connectors index**: submit your connector for listing on
   [Verified connectors](/reference/verified-connectors/): the maintainers
   re-verify your release (boundary, signature, provenance, minimal-data
   review) and list it. The index documents verification; it is **not** a
-  trust root — operators still pin *your* identity/key themselves.
+  trust root: operators still pin *your* identity/key themselves.
 
 ## Governed by construction
 
@@ -198,7 +198,7 @@ Enforcement is engine-side by construction: connectors do not link governance
 code and cannot opt out. The engine keys controls on the configured source
 identity (`source_type`, `source_ref`), applies source scoping, ACL
 intersection, DLP/retrieval scanning, admission and audit, and treats
-`Descriptor.Surfaces` as advisory metadata only — never as an enforcement
+`Descriptor.Surfaces` as advisory metadata only, never as an enforcement
 input.
 
 Private connectors are first-class. You can keep a connector inside your
@@ -206,7 +206,7 @@ enterprise, never publish it and never list it publicly; it is still governed
 when the operator pins the binary digest and trust root. The verified
 connectors index documents certification; it is not a trust root.
 
-## Honest limits (v1)
+## Limits (v1)
 
 - External wiring covers **observation sources** and **content sources**; an
   output connector builds and ships identically but the notify composition does
@@ -214,5 +214,5 @@ connectors index documents certification; it is not a trust root.
 - Out-of-process **modules** are not available and the transport is deprecated
   (the wire stays frozen; the host glue was never wired).
 - The observation sum type is **sealed**: you emit edges, cost samples and
-  findings — with open string vocabularies — but cannot define new
+  findings, with open string vocabularies, but cannot define new
   observation kinds.

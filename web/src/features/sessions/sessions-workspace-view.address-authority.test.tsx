@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // The address contract under AUTHORITY: guarding the address→Selection adjustment on the
 // ADDRESS alone must leave the one-way retirement intact — under A → B → A, and under a
@@ -16,6 +16,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { usePreferencesStore } from '@/stores/preferences'
 import { fakeRouter } from '@/test/fake-router'
 import { openWorkingFold } from '@/test/open-working-fold'
 import {
@@ -113,8 +114,8 @@ vi.mock('./api', async (importOriginal) => ({
 // `sessions:profile:read`: the view added that read in `8e8aafd19f`, and a seam left
 // undefined turns "the query stayed disabled" and "the query ran and exploded" into the
 // same green. The profile half of the screen is the partial-read file's subject.
-vi.mock('@/features/agentops/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
     listRuns: harness.listRuns,
     getRun: harness.getRun,
@@ -124,7 +125,12 @@ vi.mock('@/features/agentops/api', async (importOriginal) => ({
 
 import { SessionsWorkspaceView } from './sessions-workspace-view'
 
-vi.mock('@/lib/notify', () => ({ notify: vi.fn(), resolveNotice: vi.fn() }))
+vi.mock('@/lib/notify', () => ({
+  notify: vi.fn(),
+  resolveNotice: vi.fn(),
+  noticeSeen: () => false,
+  rememberNotice: vi.fn(),
+}))
 import { notify } from '@/lib/notify'
 
 // What the page has told: its notices are toasts now, not strips above the work.
@@ -195,7 +201,7 @@ function openTable() {
 }
 
 function renderView(qc = makeClient(), table = true) {
-  const view = () => <SessionsWorkspaceView entrance="observe" />
+  const view = () => <SessionsWorkspaceView />
   const result = render(
     <QueryClientProvider client={qc}>{view()}</QueryClientProvider>,
   )
@@ -225,6 +231,10 @@ async function rowFor(address: string, setupName: string) {
 }
 
 const card = () => screen.queryByTestId('rev-card')
+
+// Finished sessions are hidden by default (V12, Show finished): these cases read rows of
+// every state, so they start with them shown.
+beforeEach(() => usePreferencesStore.setState({ finishedShown: true }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -436,7 +446,8 @@ describe('a RETIRED address that comes back through Back', () => {
         'rev/narrative/control-the-admitted-half-is-painted',
       ).toHaveTextContent('rev-a-resolved'),
     )
-    await user.click(await railRow('sess:rev-b'))
+    // The list is its own screen, so the second session arrives by its address.
+    act(() => fakeRouter.go('/sessions?session=sess%3Arev-b&pane=narrative'))
     await waitFor(() => expect(fakeRouter.url()).toContain('sess%3Arev-b'))
 
     grant('sessions:run:read')
@@ -447,7 +458,7 @@ describe('a RETIRED address that comes back through Back', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30))
     })
-    const narrative = screen.getByTestId('session-narrative')
+    const narrative = await screen.findByTestId('session-narrative')
     expect(narrative).not.toHaveTextContent('rev-a-resolved')
   })
 })
@@ -475,9 +486,9 @@ describe('opening the session that is beside', () => {
         }) as MediaQueryList,
     )
     onTestFinished(() => wide.mockRestore())
-    fakeRouter.reset(BESIDE_URL)
+    // The list is its own screen: it opens with the beside slot still in the address.
+    fakeRouter.reset(BESIDE_URL.replace('pane=beside', 'pane=rail'))
     renderView(undefined, false)
-    await screen.findByRole('region', { name: 'Session beside' })
     let option: HTMLElement | null = null
     await waitFor(() => {
       openWorkingFold()
@@ -512,14 +523,16 @@ describe('opening the session that is beside', () => {
   it('closes the detail sheet of the beside session when that session goes', async () => {
     fakeRouter.reset('/sessions?session=sess%3Arev-a&beside=sess%3Arev-b')
     renderView(undefined, false)
+    // The pane's region mounts at once with its loading state; the menu comes only
+    // once the session read resolves, so wait for it rather than for the region.
     const beside = await screen.findByRole('region', { name: 'Session beside' })
+    const menu = await within(beside).findByTestId('narrative-menu')
     act(() => {
-      fireEvent.keyDown(within(beside).getByTestId('narrative-menu'), {
-        key: 'Enter',
-      })
+      fireEvent.keyDown(menu, { key: 'Enter' })
     })
+    const openDetail = await screen.findByTestId('narrative-open-detail')
     act(() => {
-      fireEvent.click(screen.getByTestId('narrative-open-detail'))
+      fireEvent.click(openDetail)
     })
     await waitFor(() =>
       expect(screen.getByTestId('rev-card-open')).toHaveAttribute(
@@ -527,15 +540,18 @@ describe('opening the session that is beside', () => {
         'true',
       ),
     )
+    const close = await within(
+      screen.getByRole('region', { name: 'Session beside' }),
+    ).findByRole('button', { name: 'Close session beside' })
     act(() => {
-      fireEvent.click(
-        within(beside).getByRole('button', { name: 'Close session beside' }),
-      )
+      fireEvent.click(close)
     })
     await waitFor(() => expect(fakeRouter.url()).not.toContain('beside='))
-    expect(screen.getByTestId('rev-card-open')).toHaveAttribute(
-      'data-open',
-      'false',
+    await waitFor(() =>
+      expect(screen.getByTestId('rev-card-open')).toHaveAttribute(
+        'data-open',
+        'false',
+      ),
     )
   })
 })

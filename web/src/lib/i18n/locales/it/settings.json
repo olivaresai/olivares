@@ -11,50 +11,70 @@
     "policy": "Autenticazione amministrativa rafforzata",
     "unverified": "La raggiungibilità esterna non è stata verificata.",
     "hint": "Questi sono dati locali; un URL pubblico o un indirizzo locale non dimostra che un telefono esterno a questa rete possa raggiungere la console.",
-    "guard": "Abilita un codice di autenticazione o una passkey in Autenticazione amministrativa rafforzata prima di abilitare l’accesso pubblico.",
-    "saved": "Accesso alla console aggiornato.",
     "managed": "L’accesso pubblico gestito è registrato.",
     "unmanaged": "Nessun accesso pubblico gestito è registrato.",
-    "urlHint": "Usa l’indirizzo del tuo tailnet o tunnel con nome; lascia vuoto per rimuovere l’URL pubblico gestito.",
-    "unchanged": "Modifica l’URL pubblico per salvarlo.",
     "tunnelHint": "Usa un client tailnet per l’accesso privato o un Cloudflare Tunnel con nome per l’accesso pubblico. Un tunnel non richiede porte WAN in ingresso.",
     "notSet": "Non impostato"
   },
   "title": "Impostazioni",
   "restoreAll": "Ripristina tutti i predefiniti",
+  "restoreAllConfirm": {
+    "title": "Ripristinare tutti i predefiniti?",
+    "description": "Tema, dimensione del testo, contrasto, densità, movimento, lingua, ora, pagina iniziale e le tue scelte di sessione, di notifiche e di editor tornano ai valori predefiniti, come i tasti che hai cambiato in Tastiera."
+  },
   "search": "Cerca nelle impostazioni",
   "changedReset": "Modificato · ripristina",
   "noMatches": "Nessuna impostazione corrisponde.",
   "groups": {
     "you": "Tu",
-    "work": "Lavoro",
-    "installation": "Questa installazione"
+    "installation": "Questa installazione",
+    "admin": "Amministrazione di sistema"
   },
   "nav": {
     "general": "Generali",
+    "accounts": "I miei account",
     "keyboard": "Tastiera",
     "aiTools": "Strumenti AI",
     "workspaces": "Workspace",
     "deploy": "Deploy e aggiornamenti",
     "signIn": "Accesso",
-    "setup": "Setup",
+    "serverAddress": "Indirizzo del server",
+    "setup": "Configurazione",
     "edition": "Edizione",
     "modules": "Moduli",
     "about": "Informazioni",
     "sections": "Sezioni delle impostazioni",
     "signing": "Firma dei report",
-    "tracing": "Tracing",
+    "tracing": "Tracciamento",
     "sessionIdle": "Memoria delle sessioni",
     "updates": "Aggiornamenti",
     "permissions": "Permessi",
+    "archive": "Archivio",
     "newSessions": "Nuove sessioni",
-    "notifications": "Notifiche"
+    "notifications": "Notifiche",
+    "dictation": "Dettatura"
   },
   "general": {
     "title": "Generali",
     "scope": "Le tue preferenze personali. Ti seguono in ogni workspace di questa installazione.",
+    "groups": {
+      "appearance": "Aspetto",
+      "language": "Lingua e area geografica",
+      "start": "All’apertura della console",
+      "sessions": "Sessioni",
+      "editor": "Editor di codice"
+    },
     "theme": "Tema",
     "themeHint": "Segue il sistema, a meno che tu non scelga chiaro, scuro o nero.",
+    "fontSize": "Dimensione del testo",
+    "fontSizeHint": "Ingrandisce testo ed elementi dell'interfaccia in tutta la console.",
+    "fontSizes": {
+      "default": "Predefinita",
+      "large": "Grande",
+      "larger": "Più grande"
+    },
+    "contrast": "Più contrasto",
+    "contrastHint": "Testo più marcato, bordi più netti e linee visibili, in ogni tema.",
     "density": "Densità",
     "densityHint": "Compatta mostra più righe; comoda è più facile da leggere.",
     "language": "Lingua",
@@ -65,14 +85,20 @@
     "clock12": "12 ore",
     "startPage": "Pagina iniziale",
     "startPageHint": "Quello che si apre quando accedi. Predefinita: Sessioni.",
-    "confirmStop": "Chiedi conferma prima di fermare una sessione",
-    "confirmStopHint": "Chiede una volta prima che Ferma interrompa una sessione ancora in corso.",
+    "confirmStop": "Chiedi conferma prima di terminare una sessione",
+    "confirmStopHint": "Chiede una volta prima che «Termina la sessione» chiuda una sessione.",
     "editor": "Editor per i link ai file",
     "editorHint": "Quale editor avviano i link «Apri in» su questo computer. Predefinito: VS Code.",
     "editorSsh": "Host SSH dell’editor",
     "editorSshHint": "Come l’editor raggiunge le cartelle di sessione su un’altra macchina, come utente@host o utente@host:porta. Vuoto: l’indirizzo da cui è servita questa console; senza SSH se è questo computer.",
     "reduceMotion": "Riduci il movimento",
-    "reduceMotionHint": "Sostituisce il movimento con dissolvenze. Attivo quando lo chiede il tuo sistema."
+    "reduceMotionHint": "Sostituisce il movimento con dissolvenze. Attivo quando lo chiede il tuo sistema.",
+    "sendKey": "Tasto di invio",
+    "sendKeyHint": "Il tasto che invia il messaggio in una sessione. Con la seconda scelta, Invio va a capo.",
+    "sendWhileRunning": "Mentre lo strumento lavora",
+    "sendWhileRunningHint": "Cosa fa il tasto di invio durante un turno. Se Invio invia, Ctrl+Invio fa l'altra cosa.",
+    "sendQueue": "Metti in coda",
+    "sendSteer": "Reindirizza il turno"
   },
   "sessionNotifications": {
     "title": "Notifiche delle sessioni",
@@ -84,38 +110,78 @@
     "finished": "Il turno è terminato.",
     "ended": "La sessione è terminata.",
     "failed": "La sessione si è interrotta con un errore.",
+    "inApp": {
+      "needsYou": "{{name}} ti aspetta",
+      "finished": "{{name}} ha terminato il turno",
+      "failed": "{{name}} si è interrotta con un errore"
+    },
+    "open": "Apri",
     "pushOn": "Raggiunge anche questo dispositivo con la scheda chiusa.",
     "pushUnavailable": "Solo finché una scheda è aperta: questo dispositivo non è stato registrato per il push.",
     "installHint": "Le notifiche richiedono l’app nella schermata Home: tocca Condividi, poi «Aggiungi alla schermata Home»."
   },
   "keyboard": {
     "title": "Tastiera",
-    "scope": "I tasti a cui risponde questa installazione. Sono gli stessi per tutti."
+    "scope": "I tasti a cui risponde la console. Cambia una riga premendo i suoi nuovi tasti; i tuoi tasti ti seguono in ogni browser.",
+    "change": "Cambia",
+    "changeLabel": "Cambia i tasti di {{command}}",
+    "record": "Premi i nuovi tasti per {{command}}",
+    "recordHint": "Premi i tasti. Esc annulla; Backspace ripristina quelli predefiniti.",
+    "recording": "{{command}}: premi i nuovi tasti.",
+    "recorded": "{{command}}: {{keys}}.",
+    "cancelled": "{{command}}: tasti non modificati.",
+    "browserKeeps": "Il browser si riserva {{keys}}: la console non lo riceve mai. Premi altri tasti.",
+    "resetLabel": "Ripristina i tasti di {{command}}",
+    "resetAll": "Ripristina tutti i tasti",
+    "resetDone": "{{command}}: di nuovo i tasti predefiniti.",
+    "allReset": "Ogni riga ha di nuovo i suoi tasti predefiniti."
   },
   "edition": {
-    "scope": "L'edizione di questa build, la sua licenza e cosa aggiunge Business.",
+    "scope": "L'edizione di questa build, la sua licenza e cosa aggiungono Olivares AI Engineer e Olivares AI Business.",
     "label": "Edizione",
     "unknown": "Non indicato da questo motore",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (contratto Olivares AI Enterprise)"
     },
-    "businessAdds": "Cosa aggiunge Business",
+    "engineerAdds": "Cosa aggiunge Olivares AI Engineer",
+    "businessAdds": "Cosa aggiunge Olivares AI Business",
+    "familiesTitle": "Cosa attiva la tua licenza",
+    "familiesNote": "Questa build è Community e lo resta, qualunque cosa dica la licenza; queste famiglie vengono eseguite in Olivares AI Business.",
+    "familyNotIn": "Non nella tua licenza",
+    "familyIn": "Nella tua licenza; viene eseguita in Olivares AI Business",
+    "families": {
+      "regulated": "Regulated Operations",
+      "ai-runtime-security": "AI Runtime Security",
+      "compliance-packs": "Compliance Packs",
+      "identity-scale": "Identity & Scale"
+    },
     "summary": {
-      "Session cockpit and fleet deployment.": "Cockpit delle sessioni e distribuzione sulla flotta.",
+      "The cockpit, with many sessions side by side, work items and channels.": "Il cockpit: molte sessioni affiancate, con elementi di lavoro e canali.",
+      "The access map and the inventory of agents, models, MCP servers and tools.": "La mappa degli accessi e l'inventario di agenti, modelli, server MCP e strumenti.",
+      "Guardrails, data-loss prevention, security findings and managed policy files.": "Protezioni, prevenzione della perdita di dati, rilevamenti di sicurezza e file di policy gestiti.",
+      "Skills, knowledge, agent memory and MCP servers managed for sessions.": "Skill, conoscenza, memoria degli agenti e server MCP gestiti per le sessioni.",
+      "Usage and limits, shared providers, folders granted to people and secrets that agents use.": "Utilizzo e limiti, provider condivisi, cartelle concesse a persone e segreti usati dagli agenti.",
+      "Evals, sandbox, webhooks and alerting.": "Valutazioni, sandbox, webhook e avvisi.",
+      "Commercial license and signed release channel.": "Licenza commerciale e canale di rilascio firmato.",
+      "Fleet deployment.": "Distribuzione sulla flotta.",
       "Live session sharing with named, expiring guest access and owner-approved message proposals.": "Condivisione delle sessioni in tempo reale con accesso ospite nominativo e a scadenza, e proposte di messaggi approvate dal proprietario.",
       "Directories and several identity providers, departments and delegated administration.": "Directory e più provider di identità, dipartimenti e amministrazione delegata.",
       "Compliance and reporting, regulated records.": "Conformità e reportistica, registri regolamentati.",
       "Deeper runtime inspection and key management.": "Ispezione più approfondita del runtime e gestione delle chiavi.",
-      "Integrations with enterprise systems, commercial license and support.": "Integrazioni con i sistemi aziendali, licenza commerciale e supporto.",
-      "Enterprise includes everything in Business, plus terms agreed in a contract and the capabilities that depend on them.": "Enterprise include tutto ciò che offre Business, più i termini concordati in un contratto e le funzionalità che ne dipendono."
+      "Integrations with enterprise systems and business-hours email support.": "Integrazioni con i sistemi aziendali e supporto via e-mail in orario d'ufficio.",
+      "With Olivares AI Enterprise, a company agrees by contract on the capabilities and service it needs on top of Olivares AI Business.": "Con Olivares AI Enterprise, l’azienda concorda per contratto le funzionalità e i servizi che si aggiungono a Olivares AI Business."
     },
     "badge": {
-      "business": "Business",
-      "enterprise": "Enterprise",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (contratto Olivares AI Enterprise)",
+      "engineerShort": "Eng",
       "businessShort": "Biz",
-      "enterpriseShort": "Ent",
-      "accessibleName": "Edizione {{edition}}",
+      "enterpriseShort": "Biz",
+      "accessibleName": "{{edition}}",
       "show": "Mostra il badge dell'edizione",
       "loadError": "Impossibile caricare la preferenza del badge.",
       "saveError": "Impossibile salvare la preferenza del badge. Riprova."
@@ -123,7 +189,7 @@
   },
   "about": {
     "title": "Informazioni",
-    "scope": "Questa installazione e la persona che ha effettuato l'accesso.",
+    "scope": "Questa installazione, la persona che ha effettuato l’accesso e il software che include.",
     "version": "Versione",
     "engine": "Motore di archiviazione",
     "edition": "Edizione",
@@ -135,29 +201,67 @@
     "actor": "ID principal",
     "role": "Ruolo in questa organizzazione",
     "memberships": "Organizzazioni",
-    "email": "Email"
+    "email": "Email",
+    "built": "Compilata il {{date}} · {{platform}}",
+    "channel": "Canale degli aggiornamenti",
+    "origin": "Prova di origine",
+    "originHint": "Ciò che questo binario in esecuzione dichiara di sé e come verificare la release da cui proviene.",
+    "originOpen": "Controlla la prova di origine",
+    "thirdParty": "Software di terze parti",
+    "noticeLink": "{{license}}, per {{name}}",
+    "notices": {
+      "console": {
+        "name": "Pacchetti della console",
+        "what": "I pacchetti open source inclusi in questa console, ciascuno con la sua licenza.",
+        "license": "Note dei pacchetti"
+      },
+      "fonts": {
+        "name": "Adwaita Sans e Adwaita Mono",
+        "what": "I caratteri della console.",
+        "license": "SIL OFL 1.1"
+      },
+      "lobeIcons": {
+        "name": "Lobe Icons",
+        "what": "I marchi di strumenti e fornitori di IA.",
+        "license": "MIT"
+      },
+      "acpRegistry": {
+        "name": "ACP Registry",
+        "what": "Il marchio di Kimi Code.",
+        "license": "Apache 2.0"
+      },
+      "simpleIcons": {
+        "name": "Simple Icons",
+        "what": "I marchi di GitHub e GitLab.",
+        "license": "CC0 1.0"
+      },
+      "whisper": {
+        "name": "Whisper",
+        "what": "Il modello vocale della dettatura.",
+        "license": "MIT"
+      }
+    }
   },
   "stopConfirm": {
-    "title": "Fermare questa sessione?",
-    "description": "Ferma interrompe una sessione ancora in corso.",
-    "confirm": "Ferma la sessione"
+    "title": "Terminare questa sessione?",
+    "description": "La sessione si chiude, anche se sta ancora lavorando.",
+    "confirm": "Termina la sessione"
   },
   "modules": {
+    "dataRetained": "Disattivare un modulo ne conserva i dati.",
+    "editionNote": "Un modulo con il tag di un’edizione fa parte di quell’edizione, quindi questo server non può attivarlo. Uno già attivo può comunque essere disattivato.",
     "title": "Moduli",
-    "description": "Attiva o disattiva le parti di Olivares che questa installazione esegue. Applica riavvia il motore una volta per recepire la modifica e il riavvio ferma le sessioni in corso.",
+    "description": "Attiva o disattiva le parti di Olivares che questa installazione esegue. Nessuna sessione in corso si ferma; ogni modifica indica se si applica subito o al prossimo avvio.",
     "apply_one": "Applica 1 modifica",
     "apply_many": "Applica {{count}} modifiche",
     "apply_other": "Applica {{count}} modifiche",
     "applied": "Selezione dei moduli salvata.",
+    "appliedNow": "Applicato. Nessuna sessione è stata interrotta.",
+    "appliesNow": "Si applica subito",
+    "appliesAtNextStart": "Si applica al prossimo avvio",
+    "savedForNextStart": "Salvato. Si applica al prossimo avvio del motore; nessuna sessione in corso è stata interrotta.",
+    "notSaved": "Non è stato possibile salvare la selezione dei moduli. Non è cambiato nulla.",
     "restarting": "Riavvio del motore…",
-    "restartWarning": {
-      "title": "Riavviare il motore?",
-      "stop_one": "{{count}} sessione in corso si ferma. Potrai riprenderla dopo il riavvio.",
-      "stop_many": "{{count}} sessioni in corso si fermano. Potrai riprendere ognuna dopo il riavvio.",
-      "stop_other": "{{count}} sessioni in corso si fermano. Potrai riprendere ognuna dopo il riavvio.",
-      "unknown": "Ogni sessione in corso si ferma. Potrai riprendere ognuna dopo il riavvio.",
-      "confirm": "Riavvia e applica"
-    },
     "pending_one": "1 modifica attende Applica.",
     "pending_many": "{{count}} modifiche attendono Applica.",
     "pending_other": "{{count}} modifiche attendono Applica.",
@@ -166,13 +270,13 @@
     "keptOnBy": "Mantenuto attivo: serve a {{names}}.",
     "state": {
       "alwaysOn": "Sempre attivo",
-      "addOn": "Add-on",
+      "addOn": "Componente aggiuntivo",
       "keptOn": "Mantenuto attivo",
       "on": "Attivo",
-      "off": "Disattivo",
+      "off": "Disattivato",
       "needsRestart": "Richiede riavvio",
       "willTurnOn": "Attivo dopo Applica",
-      "willTurnOff": "Disattivo dopo Applica"
+      "willTurnOff": "Disattivato dopo Applica"
     },
     "names": {
       "accessmap": "Mappa degli accessi",
@@ -181,11 +285,11 @@
       "catalog": "Catalogo",
       "claude-agents": "Agenti Claude",
       "claude-policy": "Policy di Claude",
-      "compliance": "Compliance",
+      "compliance": "Conformità",
       "consoleviews": "Viste salvate",
-      "deploy": "Deploy",
+      "deploy": "Distribuzione",
       "evals": "Valutazioni",
-      "eventing": "Eventing",
+      "eventing": "Gestione degli eventi",
       "finops": "Costi",
       "gitpublish": "Pubblicazione Git",
       "governance": "Governance",
@@ -203,7 +307,7 @@
       "recording": "Registrazione",
       "redteam": "Red team",
       "reporting": "Report",
-      "sandbox": "Sandbox",
+      "sandbox": "Ambiente isolato",
       "security": "Sicurezza",
       "sessions": "Sessioni",
       "siemforward": "Inoltro al SIEM",
@@ -269,7 +373,7 @@
     "turnOn": "Attiva {{name}}",
     "activatedBy": "Abilitato da {{addons}}. Resta attivo finché quell'add-on è attivo.",
     "turnOnPlain": "Attiva",
-    "alsoTurnsOn": "Attivandolo si attiva anche {{names}} e si riavvia il motore.",
+    "alsoTurnsOn": "Attivandolo si attiva anche {{names}}.",
     "openModules": "Apri Moduli",
     "askAdmin": "Chiedi a un amministratore di attivarlo.",
     "notSetUp": "Non è ancora configurato su questa installazione.",
@@ -305,6 +409,8 @@
   },
   "tracing": {
     "description": "Esporta trace e metriche verso il tuo collector. Le modifiche si applicano senza riavviare il motore.",
+    "export": "Esportazione",
+    "advanced": "Avanzate",
     "enabled": "Abilita il tracing",
     "endpoint": "Endpoint del collector",
     "protocol": "Protocollo",
@@ -317,32 +423,82 @@
     "inactive": "Il tracing è disattivo.",
     "apply": "Applica",
     "saved": "Impostazioni del tracing salvate.",
-    "businessRequired": "L'invio al SIEM e l'esportazione della telemetria esterna richiedono Business. Le impostazioni salvate vengono conservate; Community non le invia."
+    "businessRequired": "L'invio al SIEM e l'esportazione della telemetria esterna richiedono Olivares AI Business. Le impostazioni salvate vengono conservate; Olivares AI Community non le invia."
   },
   "signIn": {
     "methods": "Metodi di accesso",
+    "ssoName": "Accesso unico",
+    "available": "Disponibile",
+    "required": "Obbligatorio",
+    "blocked": "Bloccata",
+    "notSetUp": "Non configurato",
+    "sessionGroup": "Sessione",
     "password": "Password",
-    "sso": "Single sign-on: {{providers}}",
+    "sso": "Accesso unico: {{providers}}",
     "noSso": "Nessun provider di single sign-on è disponibile nella pagina di accesso.",
     "manageSso": "Gestisci i provider di identità",
     "session": "Durata della sessione",
     "hours_one": "{{count}} ora",
     "hours_many": "{{count}} ore",
     "hours_other": "{{count}} ore",
+    "passkeys": "Passkey",
+    "passkeysHint": "Le tue passkey: il modo più sicuro per accedere e per confermare un’azione di amministrazione.",
+    "passkeysNone": "Nessuna",
+    "managePasskeys": "Gestisci le passkey",
+    "oneTimeCodes": "Codici monouso",
+    "oneTimeCodesHint": "I codici della tua app di autenticazione, un secondo fattore dopo la password.",
+    "manageOneTimeCodes": "Gestisci i codici monouso",
+    "on": "Attivo",
+    "off": "Disattivo",
+    "requireSso": "Richiedi il single sign-on",
+    "notInForce": "Non in vigore",
+    "allowList": "Elenco di indirizzi consentiti",
+    "allowListHint": "Gli accessi sono accettati solo da questi intervalli di indirizzi, anche quelli degli amministratori.",
+    "noRestriction": "Nessuna restrizione",
+    "passkeysCount_one": "{{count}} registrata",
+    "passkeysCount_many": "{{count}} registrate",
+    "passkeysCount_other": "{{count}} registrate",
+    "allowListCount_one": "{{count}} intervallo",
+    "allowListCount_many": "{{count}} intervalli",
+    "allowListCount_other": "{{count}} intervalli",
     "sessionHint": "Il motore imposta questa durata all'accesso e la rinnova quando la sessione viene aggiornata. Non è configurabile.",
+    "passwordChanged": "Modificata {{age}}",
+    "passwordAgeUnknown": "Data di modifica della password non disponibile",
+    "changePassword": "Modifica",
     "passwordAvailable": "L'accesso con password locale è disponibile.",
     "passwordBlocked": "Il single sign-on è obbligatorio. L'accesso con password locale è bloccato.",
     "ssoNotEnforced": "Il single sign-on è richiesto, ma questa build non applica quella policy. Controlla le impostazioni del provider di identità prima di uscire.",
+    "ssoUntested": "Il single sign-on è obbligatorio, ma nessuno ha ancora effettuato l’accesso tramite il provider di identità con le impostazioni attuali, quindi l’accesso con password resta aperto. Accedi una volta tramite il provider con un account dell’organizzazione per attivare il requisito.",
     "passwordManaged": "L'accesso con password è gestito dall'amministratore della tua organizzazione.",
     "ssoInactive": "Il single sign-on è richiesto, ma il suo provider di identità è inattivo. Questo requisito non blocca l'accesso con password."
+  },
+  "invitations": {
+    "group": "Inviti",
+    "days": "Giorni di validità di un invito",
+    "hint": "Da 1 a 30 giorni. Sette finché non lo cambi. Vale per gli inviti inviati o reinviati dopo il salvataggio; uno già inviato mantiene la sua data.",
+    "saved": "Impostazione degli inviti salvata."
   },
   "sessionIdle": {
     "minutes": "Ferma dopo minuti di inattività",
     "description": "Disattivo per impostazione predefinita. Libera memoria fermando le sessioni terminate che non sono più aperte. Riprendi mantiene la cartella e la conversazione.",
     "hint": "Usa 0 per disattivare, oppure da 6 a 10080 minuti. La finestra di inattività inizia dopo cinque minuti senza output. Le sessioni con approvazioni, figlie o peer in esecuzione, o con un messaggio più recente restano in corso.",
-    "saved": "Impostazione della memoria delle sessioni salvata."
+    "saved": "Impostazione della memoria delle sessioni salvata.",
+    "group": "Arresto per inattività",
+    "stop": "Ferma le sessioni inattive"
   },
   "updates": {
+    "releaseVersion": "{{version}} è disponibile",
+    "runningVersion": "Versione {{version}}",
+    "published": "Pubblicata",
+    "notReported": "Non comunicato",
+    "signature": "Firma della versione",
+    "signatureVerified": "Firmata",
+    "how": {
+      "title": "Come funziona l’aggiornamento",
+      "backup": "Crea e verifica un backup con la versione in esecuzione.",
+      "install": "Approva l’aggiornamento. Il motore verifica la versione firmata, la installa e si riavvia; le sessioni in corso si fermano.",
+      "verify": "Accedi di nuovo, controlla la versione in esecuzione e riprendi le sessioni."
+    },
     "title": "Aggiornamenti",
     "description": "La versione eseguita da questo motore, la release firmata più recente del suo canale e un'azione per installarla. Il motore verifica la release, sostituisce il proprio binario e si riavvia una volta; il riavvio ferma le sessioni in corso.",
     "check": "Controlla di nuovo",
@@ -356,15 +512,16 @@
     "status": {
       "available": "Aggiornamento disponibile",
       "current": "Aggiornato",
-      "unchecked": "Impossibile cercare aggiornamenti"
+      "unchecked": "Impossibile cercare aggiornamenti",
+      "notChecked": "Non ancora controllato"
     },
     "security": "Release di sicurezza",
-    "release": "Release",
+    "release": "Rilascio",
     "running": "In esecuzione",
     "channel": "Canale",
     "newest": "Release più recente",
     "advisories": "Correzioni",
-    "notes": "Note di rilascio",
+    "notes": "Novità",
     "confirm": {
       "title": "Aggiornare a {{version}}?",
       "stop_one": "{{count}} sessione in corso si ferma. Potrai riprenderla dopo il riavvio.",
@@ -382,16 +539,42 @@
     "switchTitle": "Passa a {{edition}}",
     "switched": "Passaggio installato.",
     "terminal": "La stessa cosa in un terminale sul server",
-    "orTerminal": "Oppure in un terminale sul server"
+    "orTerminal": "Oppure in un terminale sul server",
+    "backup": {
+      "prompt": "Prima di aggiornare, crea e verifica un backup con questa versione. Il ripristino usa quel backup sulla versione precedente; le scritture successive vengono perse.",
+      "create": "Crea un backup",
+      "rollback": "Istruzioni di ripristino"
+    },
+    "rollback": "Per tornare indietro, ripristina sulla versione precedente il backup fatto prima. Sull'appliance Olivares AI lo fa questo comando, che riporta dati e pacchetti a prima dell'ultimo aggiornamento:",
+    "checkedAt": "Controllato {{time}}",
+    "precheck": {
+      "title": "Prima di questo aggiornamento",
+      "clear": "Il controllo non ha trovato nulla da correggere prima dell’installazione."
+    },
+    "connect": {
+      "title": "Token di download o connessione del server",
+      "tokenLabel": "Token di download",
+      "tokenHelp": "Incolla il token di download da licenses.olivares.ai per generare un comando pronto da eseguire. Il token resta in questa scheda e non viene mai salvato.",
+      "tokenPlaceholder": "Incolla il token di download",
+      "tokenCommand": "Esegui con il token di download",
+      "connectSummary": "Oppure collega questo server una volta (olivares license connect)",
+      "businessId": "ID azienda",
+      "holderId": "ID titolare",
+      "licenseId": "ID licenza",
+      "connectCommand": "Collega questo server",
+      "recheck": "Verifica lo stato della connessione"
+    }
   },
   "permissions": {
-    "description": "Cosa può fare un agente in una sessione e cosa riceve ogni strumento per questo. Gli stessi nomi valgono nel modulo di nuova sessione e in olivares session start --permission.",
+    "description": "Cosa può fare un agente in una sessione e cosa riceve ogni strumento per questo.",
+    "cli": "Gli stessi nomi valgono nel modulo di nuova sessione e in olivares session start --permission.",
     "caption": "Cosa consegna ogni permesso a ogni strumento",
     "permission": "Permesso",
-    "what": "Cosa fa",
     "default": "Predefinito",
     "asksInstead": "Nessuna modalità automatica: chiede, come in {{name}}",
-    "note": "Per gli strumenti diversi da Claude Code, Olivares risponde a ogni approvazione richiesta dallo strumento in base al permesso. Un «ask» dello strumento in una cella non significa che venga chiesto a te."
+    "note": "Per gli strumenti diversi da Claude Code, Olivares risponde a ogni approvazione richiesta dallo strumento in base al permesso. Un «ask» dello strumento in una cella non significa che venga chiesto a te.",
+    "chooseLabel": "Permesso predefinito",
+    "chooseHint": "Scegli cosa può fare un agente quando avvii una sessione. Il modulo di nuova sessione parte da qui; puoi ancora cambiarlo lì, e il permesso proprio di una cartella ha la precedenza."
   },
   "newSessions": {
     "tool": "Strumento predefinito",
@@ -399,6 +582,9 @@
     "model": "Modello predefinito",
     "effort": "Sforzo predefinito",
     "folder": "Cartella predefinita",
+    "permission": "Permesso predefinito",
+    "worktree": "Lavora su un nuovo branch",
+    "worktreeHint": "Ogni sessione ha un proprio worktree in una cartella registrata, così due sessioni non modificano gli stessi file.",
     "automatic": "Automatico",
     "unavailable": "Non più disponibile",
     "reset": "Ripristina {{name}}",
@@ -409,10 +595,46 @@
   "notificationEvents": {
     "needsYou": "Richiede attenzione",
     "finished": "Completata",
-    "failed": "Non riuscita"
+    "failed": "Non riuscita",
+    "console": "Console",
+    "browser": "Browser",
+    "choice": "{{event}} — {{channel}}",
+    "table": "Notifiche per evento e canale",
+    "event": "Evento",
+    "email": "Email",
+    "emailTo": "Le email vanno a {{address}}.",
+    "emailUnavailable": "L'email richiede le impostazioni di posta di questo server. Le imposta un amministratore.",
+    "emailNoAddress": "Il tuo account non ha un indirizzo email a cui inviare.",
+    "emailFailed": "Impossibile verificare se questo server invia email."
+  },
+  "quietHours": {
+    "title": "Ore di silenzio",
+    "description": "Durante le ore di silenzio le notifiche del browser e le email non vengono inviate. La console continua a mostrare ogni avviso, contrassegnato. Le ore di silenzio valgono solo in questa organizzazione.",
+    "from": "Dalle",
+    "to": "Alle",
+    "days": "Giorni",
+    "timeZone": "Fuso orario",
+    "held": "Ore di silenzio: non inviato al browser né via email.",
+    "saveFailed": "Le ore di silenzio non sono state salvate. Riprova.",
+    "unavailable": "Le ore di silenzio richiedono le impostazioni dell'interfaccia salvate, disattivate su questo server."
   },
   "aliases": {
+    "general": "Aspetto, dimensione del testo, contrasto",
     "edition": "Licenza",
-    "signIn": "Accesso e sicurezza"
+    "signIn": "Accesso e sicurezza",
+    "serverAddress": "URL pubblico",
+    "archive": "Sessioni archiviate"
+  },
+  "archive": {
+    "description": "Le sessioni che hai archiviato. Ripristinane una per riportarla nell’elenco delle sessioni, o eliminala per sempre.",
+    "empty": "Non c’è nulla in archivio. Archivia una sessione dal suo menu nell’elenco delle sessioni.",
+    "loading": "Caricamento dell’archivio…",
+    "noRead": "Ti serve il permesso di leggere le sessioni per vedere l’archivio.",
+    "archivedAt": "Archiviata {{when}}",
+    "restore": "Ripristina",
+    "restoreNamed": "Ripristina {{name}}",
+    "delete": "Elimina…",
+    "deleteNamed": "Elimina {{name}}",
+    "more": "Mostra altre"
   }
 }

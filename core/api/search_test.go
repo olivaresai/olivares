@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,6 +15,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/auth/authtest"
 	"github.com/olivaresai/olivares/core/internal/store/sqlstore"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
@@ -219,6 +220,55 @@ func TestSearchUsersWorkspaceConfinement(t *testing.T) {
 	// NO REGRESSION: an unconfined tenant-wide admin still finds the WS-B user.
 	if n := userHits(tenantWide, "bravo-uniq-bbb"); n == 0 {
 		t.Fatalf("tenant-wide admin cannot find the WS-B user (regression): want >=1")
+	}
+}
+
+// TestSearchGroups: ⌘K finds a group by name for whoever may list groups (GET /v1/groups,
+// membership:read), in the organization searched only, and never for a role without it.
+func TestSearchGroups(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "acme")
+	other := h.createOrg(admin, "other")
+	ours := authtest.Group(t, h.st, tenant, "Contabilidad", "/contabilidad")
+	authtest.Group(t, h.st, other, "Contabilidad Beta", "/contabilidad-beta")
+
+	mkUser := func(email, pass, role string) string {
+		r := h.do("POST", "/v1/users", admin, map[string]any{"email": email, "password": pass, "tenant": tenant.String(), "role": role}, nil)
+		if r.code != http.StatusCreated {
+			t.Fatalf("create user %s = %d %s", email, r.code, r.raw)
+		}
+		lr := h.do("POST", "/v1/auth/login", "", map[string]any{"email": email, "password": pass}, nil)
+		if lr.code != http.StatusOK {
+			t.Fatalf("login %s = %d %s", email, lr.code, lr.raw)
+		}
+		return lr.body["token"].(string)
+	}
+	boss := mkUser("boss@acme.com", "bosspass1234", auth.RoleAdmin)
+	editor := mkUser("editor@acme.com", "editorpass1234", auth.RoleEditor)
+
+	groupHits := func(token string) []map[string]any {
+		r := h.do("GET", "/v1/search?q=contab", token, nil, tenantHdr(tenant))
+		if r.code != http.StatusOK {
+			t.Fatalf("search = %d %s", r.code, r.raw)
+		}
+		var out []map[string]any
+		for _, it := range r.body["results"].([]any) {
+			if hit := it.(map[string]any); hit["kind"] == "group" {
+				out = append(out, hit)
+			}
+		}
+		return out
+	}
+
+	// The tenant admin finds its organization's group, by name and id, and not the other's.
+	hits := groupHits(boss)
+	if len(hits) != 1 || hits[0]["id"] != ours.Group.ID.String() || hits[0]["name"] != "Contabilidad" {
+		t.Fatalf("admin group hits = %v, want only %s Contabilidad", hits, ours.Group.ID)
+	}
+	// An editor may not list groups, so search does not name them either.
+	if hits := groupHits(editor); len(hits) != 0 {
+		t.Fatalf("editor without membership:read found groups: %v", hits)
 	}
 }
 

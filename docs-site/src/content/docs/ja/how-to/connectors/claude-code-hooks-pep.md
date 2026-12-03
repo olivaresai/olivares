@@ -114,11 +114,11 @@ allowlist の評価順序をモデル化し、name のみの allow エントリ�
   `deny` がロックである。
 - **サブプロセスはここでは対象外である**（フックは Claude Code 自身のツール呼び出しに対して
   発火する）。テレメトリ env が何に到達し何に到達しないかは
-  [エンタープライズ OTel ページ](/ja/how-to/claude-code-enterprise-otel/)を参照。
+  エンタープライズ OTel ページ (Olivares AI Business)を参照。
 
 ## 関連
 
 - [Claude Code を接続する](/ja/how-to/connect-claude-code/) — 観測側。
-- [Claude Code のエンタープライズ OTel](/ja/how-to/claude-code-enterprise-otel/) —
+- Claude Code のエンタープライズ OTel (Olivares AI Business) —
   フリートのテレメトリ、ラベル、トレーシング。
 - [ガバナンスと承認](/ja/how-to/govern-and-approve/) — PEP が接続する認可モデル。

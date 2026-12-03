@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -188,7 +188,7 @@ func drDrillCmd() *cobra.Command {
 	}
 	cmd.Flags().IntVar(&events, "events", 500, "ledger events to seed in the ephemeral estate")
 	cmd.Flags().BoolVar(&keepArtifacts, "keep-artifacts", false, "keep the scratch dir instead of removing it (debugging)")
-	cmd.Flags().StringVar(&scratchDSN, "scratch-dsn", "", "also run the drill on PostgreSQL: maintenance DSN of a server where throwaway databases and roles may be created and dropped; accepts a file:/env: reference only")
+	cmd.Flags().StringVar(&scratchDSN, "scratch-dsn", "", "also run the drill on PostgreSQL: a superuser maintenance DSN of the server (the role olivares setup uses), where throwaway databases and roles are created and dropped and the tenant inventory is restored; accepts a file:/env: reference only")
 	cmd.Flags().StringVar(&pgDumpPath, "pg-dump", "pg_dump", "pg_dump executable (with --scratch-dsn only)")
 	cmd.Flags().StringVar(&pgRestorePath, "pg-restore", "pg_restore", "pg_restore executable (with --scratch-dsn only)")
 	cmd.Flags().StringVar(&from, "from", "", "drill this real SQLite DR bundle in a throwaway directory instead of a synthetic ledger, and seal the report in the audit ledger")

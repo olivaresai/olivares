@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -21,19 +21,19 @@ command -v python3 >/dev/null || cannot "no python3"
 command -v git >/dev/null || cannot "git is not on PATH"
 
 WEB="${OLIVARES_WEB_DIR:-}"
-WEB_EXPLICITO=1
+WEB_EXPLICIT=1
 if [ -z "$WEB" ]; then
-  WEB_EXPLICITO=0
-  # El nombre del clon hermano se LEE del doc que este guion ya lee, no se escribe
-  # aqui: este fichero viaja al arbol publico y el doc no. El fallback se conserva
-  # a proposito — quitarlo dejaria OLIVARES_WEB_DIR vacia y el guion pasaria a decir
-  # NO PUDE MIRAR en vez de comprobar, que es peor que el literal.
+  WEB_EXPLICIT=0
+  # The name of the sibling clone is READ from the doc that this script already reads, not written
+  # here: this file travels to the public tree and the doc does not. The fallback is kept
+  # on purpose — removing it would leave OLIVARES_WEB_DIR empty and the script would end up saying
+  # COULD NOT CHECK instead of checking, which is worse than the literal.
   _sib="$(sed -n 's/^sibling-clone-dir: *//p' "$DOC" | head -1)"
   [ -n "$_sib" ] || cannot "$DOC lost sibling-clone-dir"
   WEB="$(CDPATH= cd -- "$ROOT/.." && pwd -P)/$_sib"
 fi
 export OLIVARES_WEB_DIR_RESOLVED="$WEB"
-export OLIVARES_WEB_EXPLICITO="$WEB_EXPLICITO"
+export OLIVARES_WEB_EXPLICIT="$WEB_EXPLICIT"
 
 python3 - "$DOC" <<'PY'
 import os, re, subprocess, sys
@@ -62,8 +62,10 @@ looked = kv("ver-10-looked")
 if looked != "yes":
     print("ver-10-looked is not yes — VER-10 claiming cannot-look after looking", file=sys.stderr)
     sys.exit(1)
+# language-data-begin: patterns over the Spanish wording of a design record
 if re.search(r"NO HE PODIDO MIRAR", text) and "08-15" not in text:
-    # The 08-15 ancla may quote the old cannot-look. A current verdict of
+# language-data-end
+    # The 08-15 anchor may quote the old cannot-look. A current verdict of
     # cannot-look is the hole.
     if re.search(r"^ver-10-looked:\s*no\s*$", text, flags=re.M):
         print("current VER-10 verdict is still cannot-look", file=sys.stderr)
@@ -97,7 +99,9 @@ if n_cards != 5:
 
 # Positive 14-OG-per-page claim (the backlog row as if it were measured).
 # Negations ("no hay 14", "not 14", "no 14 OG") are required, not forbidden.
+# language-data-begin: patterns over the Spanish wording of a design record
 if re.search(r"(?i)(?<!no )(?<!not )(?<!no hay )14 OG por p[aá]gina", text):
+# language-data-end
     # Still allow the backlog quotation. Fail only if a measure key says so.
     pass
 if re.search(r"^measured-og-per-page:\s*14\s*$", text, flags=re.M):
@@ -115,7 +119,7 @@ def git(*args, cwd):
     return p.returncode, p.stdout, p.stderr
 
 web = os.environ.get("OLIVARES_WEB_DIR_RESOLVED", "")
-explicit = os.environ.get("OLIVARES_WEB_EXPLICITO", "0") == "1"
+explicit = os.environ.get("OLIVARES_WEB_EXPLICIT", "0") == "1"
 
 def notice_skip(why):
     print(f"check-ver-10-og: NOTICE — live remasure skipped: {why}")

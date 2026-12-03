@@ -3,10 +3,10 @@ title: コネクターをビルドして配布する
 description: >-
   公開された Apache-2.0 のコネクター SDK で、サードパーティコネクターをスキャフォールド、
   実装、テスト、署名、配布する —— そして、デニークローズドな署名済みアドミッションで
-  コントロールプレーンに組み込む。
+  サーバーに組み込む。
 ---
 
-本ガイドは、オペレーターがコントロールプレーンに組み込める**署名済みのサードパーティ
+本ガイドは、オペレーターがサーバーに組み込める**署名済みのサードパーティ
 コネクター**を、ゼロから作り上げるところまで案内します。コネクター SDK は Apache-2.0 であり、
 AGPL のエンジンからは何もインポートしません。したがって、あなたのコネクターは**あなたの**
 リポジトリでビルドされた、**あなたの**ライセンス下の**あなたの**コードです。
@@ -32,9 +32,9 @@ SDK の契約（`Descriptor/Open/Gather/Close`、ワイヤー、プラグイン�
 
 ```sh
 # from the repository checkout root
-go run ./cmd/olivares connector init acme.widget-audit \
+go run ./cmd/olivares connector init larkspur.widget-audit \
   --dir ~/olivares-connector-widget \
-  --module github.com/acme/olivares-connector-widget \
+  --module github.com/larkspur/olivares-connector-widget \
   --template access-edge-source \
   --plugin \
   --sdk-path "$PWD/sdk"
@@ -61,8 +61,8 @@ go run ./cmd/olivares connector init acme.widget-audit \
 # from the repository checkout root
 go run ./sdk/scaffold/cmd/olivares-connector-new \
   -dir ~/olivares-connector-widget \
-  -name acme.widget-audit \
-  -module github.com/acme/olivares-connector-widget \
+  -name larkspur.widget-audit \
+  -module github.com/larkspur/olivares-connector-widget \
   -kind source -plugin \
   -sdk-path "$PWD/sdk"
 ```
@@ -103,12 +103,12 @@ go test ./...
 ## 3. パッケージ化と署名
 
 プラグインバイナリをビルドし、そのダイジェストを固定し、サプライチェーンの
-アテステーションを **Sigstore バンドル**として添付します。コントロールプレーンは SLSA
+アテステーションを **Sigstore バンドル**として添付します。サーバーは SLSA
 プロベナンスまたは SBOM アテステーション（SPDX / CycloneDX のプレディケート）を検証します
 —— 自前の鍵（ここで示すもの）で署名するか、CI アイデンティティでキーレスに署名します。
 
 ```sh
-go build -trimpath -o widget-audit ./cmd/acme-widget-audit
+go build -trimpath -o widget-audit ./cmd/larkspur-widget-audit
 sha256sum widget-audit
 
 # keyed (the dev loop: trust your own public key)
@@ -136,7 +136,7 @@ cosign attest-blob --key cosign.key \
 ```json
 {
   "connector_trust": {
-    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…acme's cosign.pub…\n-----END PUBLIC KEY-----\n"],
+    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…larkspur's cosign.pub…\n-----END PUBLIC KEY-----\n"],
     "allowed_predicates": ["https://slsa.dev/provenance/v1"]
   },
   "sources": [
@@ -179,7 +179,7 @@ exec 時にバイナリを再ハッシュし（go-plugin の `SecureConfig`）�
   （種別 `connector`、モジュール XIV）としてキュレートし、あなたのリリース済みダイジェストに
   対して、検証済みのプロベナンス/SBOM アドミッション判定を記録します
   （`POST /entries/{id}/admit`）。`require_signed` が有効な場合、承認はその判定に基づいて
-  デニークローズドになります。[モジュール XIV](/ja/reference/modules/xiv-catalog/) を参照してください。
+  デニークローズドになります。モジュール XIV (Olivares AI Business) を参照してください。
 - **検証済みコネクターインデックス** —— あなたのコネクターを
   [検証済みコネクター](/ja/reference/verified-connectors/) への掲載のために提出します。
   メンテナーがあなたのリリースを再検証し（境界、署名、プロベナンス、最小データのレビュー）、

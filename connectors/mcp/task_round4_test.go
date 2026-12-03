@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -270,7 +270,7 @@ func TestTaskUpdateAckIsTheNormativeSEP2663Success(t *testing.T) {
 		"normative ack":            {normativeCompleteResult, http.StatusOK},
 		"normative ack with _meta": {`{"resultType":"complete","_meta":{"x":1}}`, http.StatusOK},
 		"round-3 bare object":      {`{}`, http.StatusBadGateway},
-		"state-reporting body":     {`{"resultType":"complete","status":"cancelled"}`, http.StatusBadGateway},
+		"state-reporting body":     {`{"resultType":"complete","status":"cancelled"}`, http.StatusBadGateway}, //nolint:misspell // external protocol value
 		"aliased discriminator":    {`{"ResultType":"complete"}`, http.StatusBadGateway},
 	} {
 		t.Run(name, func(t *testing.T) {

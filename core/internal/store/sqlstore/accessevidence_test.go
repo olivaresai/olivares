@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,7 +27,7 @@ import (
 
 // accessevidence_test.go — the engine-independent half of the access-evidence
 // acceptance. Every case here runs on SQLite; accessevidence_pg_test.go runs the
-// same behaviours against a real PostgreSQL with a separate owner role, because
+// same behaviors against a real PostgreSQL with a separate owner role, because
 // several of them (the immutability guard's ACL leg, the append-only revoke, two
 // genuinely concurrent same-key ingests) can only be MEASURED there.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -66,10 +66,12 @@ for t in "${FUZZ_TREES[@]}"; do
 done
 
 grep_rc=0
-mapfile -t FUZZFILES < <(
+# The scan's own status: mapfile's would be 0 whatever grep answered.
+fuzz_list=$(
 	grep -rElZ '^func Fuzz[A-Za-z0-9_]+\(' --include='*_test.go' "${FUZZ_TREES[@]}" 2>/dev/null |
 		tr '\0' '\n' | sort -u
 ) || grep_rc=$?
+mapfile -t FUZZFILES < <(printf '%s' "$fuzz_list")
 if [ "${grep_rc}" -ge 2 ]; then
 	echo "fuzz:smoke: the target scan failed (exit ${grep_rc}); the inventory is incomplete." >&2
 	exit 2
@@ -93,12 +95,12 @@ for f in "${FUZZFILES[@]}"; do
 		[ -z "${fn}" ] && continue
 		count=$((count + 1))
 		echo "==> fuzz ${fn}  (${dir}, ${FUZZTIME})"
-		# Se IMPRIME la orden, no solo el objetivo. Un log que trae duraciones y no dice con que
-		# orden se produjeron no se puede diagnosticar despues: el 2026-08-19
-		# check-test-timeout-headroom.sh no pudo dictaminar sobre 6 paquetes de este job por eso
-		# exactamente — habia `ok <pkg> <segundos>` y ninguna invocacion visible de la que deducir
-		# el tope. Y el tope aqui NO es ninguno: al no pasar -timeout rige el defecto de Go, 10m,
-		# que con FUZZTIME largo es alcanzable. Imprimirlo cuesta una linea.
+		# The command is PRINTED, not just the target. A log that carries durations and does not say with which
+		# command they were produced cannot be diagnosed afterwards: on 2026-08-19
+		# check-test-timeout-headroom.sh could not rule on 6 packages of this job for exactly that
+		# reason — there was `ok <pkg> <seconds>` and no visible invocation from which to deduce
+		# the cap. And the cap here is NONE: since -timeout is not passed, Go's default of 10m applies,
+		# which is reachable with a long FUZZTIME. Printing it costs one line.
 		echo "    GOMAXPROCS=${FUZZ_GOMAXPROCS} go test -run='^\$' -fuzz='^${fn}\$' -fuzztime=${FUZZTIME} -parallel=${FUZZ_PARALLEL} .   (without -timeout: Go default applies, 10m)"
 		if ! ( cd "${dir}" && env ${goenv} GOMAXPROCS="${FUZZ_GOMAXPROCS}" go test -run='^$' -fuzz="^${fn}$" -fuzztime="${FUZZTIME}" -parallel="${FUZZ_PARALLEL}" . ); then
 			echo "!! fuzz FAILED: ${fn} (${dir})" >&2

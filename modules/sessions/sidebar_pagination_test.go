@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 package sessions
@@ -20,7 +20,7 @@ func TestSidebarCursorPagination(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "sidebar-pages")
-	viewer := h.viewerToken(admin, tenant, "sidebar@x.io")
+	_ = h.viewerToken(admin, tenant, "sidebar@x.io") // a viewer reads only their own runs; the administrator reads the unlaunched rows seeded here
 	ctx := context.Background()
 	for i := 0; i < 35; i++ {
 		if err := m.onEdge(ctx, tenant.String(), sessEdge(fmt.Sprintf("sess-%d", i), "file", "/a", sdkmodel.ModeRead, "Read", baseTime)); err != nil {
@@ -48,7 +48,7 @@ func TestSidebarCursorPagination(t *testing.T) {
 			seen := map[string]bool{}
 			cursor := ""
 			for page := 0; page < 3; page++ {
-				r := h.do("GET", "/v1/m/sessions/"+source+"?pagination=cursor&limit=30&cursor="+url.QueryEscape(cursor), viewer, tenantHdr(tenant))
+				r := h.do("GET", "/v1/m/sessions/"+source+"?pagination=cursor&limit=30&cursor="+url.QueryEscape(cursor), admin, tenantHdr(tenant))
 				if r.code != http.StatusOK {
 					t.Fatalf("page = %d %s", r.code, r.raw)
 				}

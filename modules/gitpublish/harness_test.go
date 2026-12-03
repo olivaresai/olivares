@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,6 +64,21 @@ type fakeHost struct {
 	branchErr      error
 	reviewRule     gp.ReviewRule
 	reviewErr      error
+	pulls          []gp.PullRequest
+	pullsMore      bool
+	pullsErr       error
+	pullsListed    int
+}
+
+// ListOpenPullRequests lists the repository's open pull requests, as the host shows them.
+func (h *fakeHost) ListOpenPullRequests(context.Context, gp.Token) ([]gp.PullRequest, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pullsListed++
+	if h.pullsErr != nil {
+		return nil, false, h.pullsErr
+	}
+	return append([]gp.PullRequest(nil), h.pulls...), h.pullsMore, nil
 }
 
 func (h *fakeHost) ReviewRule(context.Context, gp.Token, string) (gp.ReviewRule, error) {
@@ -368,6 +383,7 @@ func (g *fakeGit) count() int {
 type fakeCustody struct {
 	mu         sync.Mutex
 	host       *fakeHost
+	opened     []auth.SecretUse // the use each OpenHost was told, for the record
 	cbVer      int64
 	rbVer      int64
 	owners     []string
@@ -375,6 +391,8 @@ type fakeCustody struct {
 	repoID     string
 	webBase    string
 	webBaseErr error
+	repoName   string
+	rbCalls    int
 	tenant     model.TenantID
 	workspace  model.ID
 	approved   map[string]bool
@@ -402,6 +420,7 @@ func (c *fakeCustody) CredentialBinding(_ context.Context, tn model.TenantID, ws
 func (c *fakeCustody) RepositoryBinding(_ context.Context, tn model.TenantID, ws model.ID, id string) (RepositoryBinding, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.rbCalls++
 	if !c.approved[id] || !c.inScope(tn, ws) {
 		return RepositoryBinding{}, ErrBindingNotApproved
 	}
@@ -410,6 +429,37 @@ func (c *fakeCustody) RepositoryBinding(_ context.Context, tn model.TenantID, ws
 		repoID = "R_1"
 	}
 	return RepositoryBinding{ID: id, Version: c.rbVer, RepoID: repoID, Owner: "acme", Name: "widgets", LocalPath: "/srv/olivares/gitpublish/r1.git"}, nil
+}
+
+// ReadRepositoryBinding resolves the approved repository without creating the
+// server repository; it does not count as a resolution of one.
+func (c *fakeCustody) ReadRepositoryBinding(_ context.Context, tn model.TenantID, ws model.ID, id string) (RepositoryBinding, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.approved[id] || !c.inScope(tn, ws) {
+		return RepositoryBinding{}, ErrBindingNotApproved
+	}
+	repoID := c.repoID
+	if repoID == "" {
+		repoID = "R_1"
+	}
+	return RepositoryBinding{ID: id, Version: c.rbVer, RepoID: repoID, Owner: "acme", Name: "widgets", LocalPath: "/srv/olivares/gitpublish/r1.git"}, nil
+}
+
+// repositoryBindings counts the resolutions of a server repository.
+func (c *fakeCustody) repositoryBindings() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rbCalls
+}
+
+func (c *fakeCustody) RepositoryName(_ context.Context, tn model.TenantID, ws model.ID, id string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.approved[id] || !c.inScope(tn, ws) {
+		return "", ErrBindingNotApproved
+	}
+	return c.repoName, nil
 }
 
 func (c *fakeCustody) RepositoryWebBase(_ context.Context, tn model.TenantID, ws model.ID, id string) (string, error) {
@@ -427,7 +477,10 @@ func (c *fakeCustody) RepositoryWebBase(_ context.Context, tn model.TenantID, ws
 	return "https://github.com", nil
 }
 
-func (c *fakeCustody) OpenHost(context.Context, model.TenantID, CredentialBinding, RepositoryBinding) (gp.Host, error) {
+func (c *fakeCustody) OpenHost(ctx context.Context, _ model.TenantID, _ CredentialBinding, _ RepositoryBinding) (gp.Host, error) {
+	c.mu.Lock()
+	c.opened = append(c.opened, auth.SecretUseFrom(ctx, ""))
+	c.mu.Unlock()
 	return c.host, nil
 }
 
@@ -440,7 +493,6 @@ type fakeAuthority struct {
 	// denyPermission refuses a question for one permission.
 	denyPermission map[auth.Permission]error
 	recheck        func() error
-	stepUpAt       int
 }
 
 type fakeAdmission struct {
@@ -498,7 +550,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, host: newFakeHost(), authz: &fakeAuthority{deny: map[model.ID]error{}}}
 	h.git = &fakeGit{host: h.host, treeFor: map[string]string{shaCommit: shaTree, shaBase: shaTree, shaOther: shaTree}}
 	h.custody = &fakeCustody{host: h.host, cbVer: 1, rbVer: 1, owners: []string{"acme"}, approved: map[string]bool{"cb1": true, "rb1": true, "rb2": true}}
-	h.m = New(Options{ScanSecrets: cleanPublicationScan, Custody: h.custody, Git: h.git, Authority: h.authz, DispatchTimeout: 2 * time.Second})
+	h.m = New(Options{ScanSecrets: cleanPublicationScan, Custody: h.custody, Git: h.git, Authority: h.authz, Gate: &fakeGate{}, DispatchTimeout: 2 * time.Second})
 	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, h.m.RegisterSchema)
 	if err != nil {
 		t.Fatal(err)

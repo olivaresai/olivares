@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,6 +41,8 @@ func consoleViewsRequestBodyDeclarationFor(method, pattern string) (consoleViews
 	switch method + " " + pattern {
 	case http.MethodPost + " /views", http.MethodPut + " /views/{id}":
 		return consoleViewsRequestBodyDeclaration{kind: consoleViewsBodyful, schema: consoleViewsInputSchema()}, true
+	case http.MethodPost + " /access-requests":
+		return consoleViewsRequestBodyDeclaration{kind: consoleViewsBodyful, schema: consoleViewsAccessRequestSchema()}, true
 	case http.MethodPut + " /favorites":
 		return consoleViewsRequestBodyDeclaration{kind: consoleViewsBodyful, schema: consoleViewsFavoritesSchema()}, true
 	case http.MethodPut + " /ui-state":
@@ -78,6 +80,44 @@ func consoleViewsInputSchema() map[string]any {
 			"shared", oas.Obj("anyOf", []any{oas.Obj("type", "boolean"), oas.Obj("type", "null")}),
 		),
 		"required", oas.Enum("feature_id", "name", "params"),
+	)
+}
+
+// consoleViewsAccessRequestSchema mirrors accessRequestInput in modules/consoleviews/access_request.go.
+func consoleViewsAccessRequestSchema() map[string]any {
+	return oas.Obj(
+		"type", "object",
+		"additionalProperties", false,
+		"properties", oas.Obj(
+			"feature_id", oas.Obj(
+				"type", "string",
+				"pattern", "^[a-z0-9][a-z0-9-]{0,63}$",
+				"description", "The console tab the person asks to open. Trimmed before validation; must be a lowercase tab slug.",
+			),
+			"note", oas.Obj(
+				"anyOf", []any{oas.Obj("type", "string"), oas.Obj("type", "null")},
+				"description", "Optional; why the person needs it. JSON null decodes as empty. A string is trimmed and limited to 500 UTF-8 bytes.",
+			),
+		),
+		"required", oas.Enum("feature_id"),
+	)
+}
+
+// consoleViewsAccessRequestRecordSchema mirrors accessRequestDTO in modules/consoleviews/access_request.go,
+// which ships with Olivares AI Business; access_request_openapi_test.go holds the two equal there.
+func consoleViewsAccessRequestRecordSchema() map[string]any {
+	text := func(description string) map[string]any { return oas.Obj("type", "string", "description", description) }
+	return oas.Obj(
+		"type", "object",
+		"properties", oas.Obj(
+			"id", text("The request."),
+			"feature_id", text("The console tab asked for."),
+			"requester", text("The person who asked."),
+			"note", text("Why the person needs it; absent when they wrote nothing."),
+			"mine", oas.Obj("type", "boolean", "description", "The caller made this request."),
+			"created_at", text("When the request was recorded."),
+		),
+		"required", oas.Enum("created_at", "feature_id", "id", "mine", "requester"),
 	)
 }
 
@@ -131,12 +171,30 @@ func consoleViewsUIStateSchema() map[string]any {
 				"maxProperties", 16,
 				"additionalProperties", oas.Obj("type", "integer", "minimum", 0, "maximum", 4000),
 			),
+			"quiet_hours", oas.Obj(
+				"type", "object",
+				"additionalProperties", false,
+				"description", "The caller's quiet hours: a weekly window, in their own time zone, when the engine sends them no browser or email notification of their sessions; the console still shows each notice, marked. Replaced whole when named. The window belongs to the day it starts on, ends before its end minute, and is the whole day when start equals end. Off keeps the hours.",
+				"properties", oas.Obj(
+					"enabled", oas.Obj("type", "boolean"),
+					"start", oas.Obj("type", "string", "pattern", "^([01][0-9]|2[0-3]):[0-5][0-9]$", "description", "24-hour start, HH:MM."),
+					"end", oas.Obj("type", "string", "pattern", "^([01][0-9]|2[0-3]):[0-5][0-9]$", "description", "24-hour end, HH:MM."),
+					"time_zone", oas.Obj("type", "string", "minLength", 1, "description", "An IANA time zone, such as Europe/Madrid or UTC."),
+					"days", oas.Obj(
+						"type", "array", "minItems", 1, "maxItems", 7, "uniqueItems", true,
+						"description", "The weekdays a window starts on, 0 for Sunday to 6 for Saturday.",
+						"items", oas.Obj("type", "integer", "minimum", 0, "maximum", 6),
+					),
+				),
+				"required", oas.Enum("enabled", "start", "end", "time_zone", "days"),
+			),
 		),
 		"anyOf", []any{
 			oas.Obj("required", oas.Enum("sidebar")),
 			oas.Obj("required", oas.Enum("show_edition_badge")),
 			oas.Obj("required", oas.Enum("pane_widths")),
 			oas.Obj("required", oas.Enum("preferences")),
+			oas.Obj("required", oas.Enum("quiet_hours")),
 		},
 	)
 }
@@ -157,6 +215,13 @@ func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperati
 		doc.BodyKind = api.ModuleOperationBodyless
 	case consoleViewsBodyNoDerivable, consoleViewsBodyPending:
 		// Undecided: published unclassified until the handler is read.
+	}
+	if method == http.MethodPost && pattern == "/access-requests" {
+		request := consoleViewsAccessRequestRecordSchema()
+		doc.SuccessResponses = map[string]any{
+			"201": oas.JSONRespSchema("The request, recorded", request),
+			"200": oas.JSONRespSchema("The request already recorded for the same tab", request),
+		}
 	}
 	return doc, true
 }

@@ -1,0 +1,4 @@
+# The full-file count of scripts/check-source-language.py over every tracked source file.
+# It is a ceiling: `python3 scripts/check-source-language.py --ratchet ci/source-language-count.txt` refuses a count
+# above it. Measured 2026-11-26 on main (271d85a05f2) with this change: 0 findings in tracked source files.
+0

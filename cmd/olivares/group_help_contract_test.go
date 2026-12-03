@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -96,8 +96,17 @@ func TestGroupHelpDoesNotRescueAnUnknownSubcommand(t *testing.T) {
 			}
 		}
 	}
-	if covered < 100 {
-		t.Fatalf("only %d group stubs covered; the contract must reach the whole tree", covered)
+	// A floor, not an exact count: without it an empty or partial walk satisfies every
+	// assertion above. The Community export holds no node for a command placed above
+	// Community (edition_withheld_cmds.go), and the groups beneath those commands go with
+	// them, so it carries fewer groups (71 group stubs measured on 2026-11-28, with 42
+	// withheld commands absent, against 208 in the development tree).
+	floor := 100
+	if withholdsCommands() {
+		floor = 60
+	}
+	if covered < floor {
+		t.Fatalf("only %d group stubs covered (floor %d); the contract must reach the whole tree", covered, floor)
 	}
 	t.Logf("%d group stubs x %d forms = %d rows; %d runnable parent(s) outside this increment: %s",
 		covered, len(forms), covered*len(forms), len(skipped), strings.Join(skipped, ", "))
@@ -220,8 +229,12 @@ func TestHelpFormsThatMustNotChange(t *testing.T) {
 		{[]string{"connector", "init", "--help"}, "a leaf whose Args is ExactArgs(1), asked with NO operand"},
 		{[]string{"connector", "init", "example", "--help"}, "the same leaf with its operand supplied"},
 		{[]string{"completion", "bash", "--help"}, "DisableFlagParsing: cobra never sets the help flag"},
+		{[]string{"__cpu-floor", "--help"}, "DisableFlagParsing hidden helper still answers leading --help"},
+		{[]string{"__cpu-floor", "-h"}, "DisableFlagParsing hidden helper still answers leading -h"},
 		{[]string{"agent"}, "a bare group still discovers itself"},
-		{[]string{"access-map", "--help"}, "an alias resolved by findNext"},
+		// `views` is consoleviews' alias, carried in every edition (the access map's
+		// `access-map` is Engineer: a build without its file holds no node to alias).
+		{[]string{"views", "--help"}, "an alias resolved by findNext"},
 		{[]string{"agent", "session", "list", "--help"}, "an alias on a leaf"},
 		{[]string{"help"}, "the adopted help command"},
 		{[]string{"help", "agent"}, "a valid help topic"},
@@ -253,6 +266,8 @@ func TestRejectedInvocationsThatAlreadyFailedStillFail(t *testing.T) {
 		{[]string{"audit", "--", unknownToken}, "unknown command"},
 		{[]string{"serve", "--not-a-flag-zzqq"}, "unknown flag"},
 		{[]string{"completion", "bash", unknownToken, "--help"}, "this command takes none"},
+		{[]string{"__cpu-floor"}, "requires at least 2 arg(s)"},
+		{[]string{"__cpu-floor", "x86-64-v2"}, "requires at least 2 arg(s)"},
 		{[]string{"help", unknownToken}, "unknown help topic"},
 		{[]string{"audit", unknownToken, "--version"}, "unknown flag"},
 	} {

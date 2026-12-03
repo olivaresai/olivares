@@ -1,12 +1,12 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# IPv6 parity — audited declaration (dual-stack and IPv6-only)
+# IPv6 parity: audited declaration (dual-stack and IPv6-only)
 
-> **Status: engineering parity statement, backed by a file-level audit and tests — NOT a USGv6
-> Test Program conformance declaration.** Olivares has not been tested by an accredited USGv6
+> **Status: engineering parity statement, backed by a file-level audit and tests, NOT a USGv6
+> Test Program conformance declaration.** Olivares AI has not been tested by an accredited USGv6
 > laboratory (that program targets network IT products in federal acquisitions; see the FAR note
 > below). What this page claims is narrower and verifiable: the product **listens, connects,
 > parses, stores and displays IPv6 addresses with functional parity to IPv4**, audited
@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 ## Why this page exists (the federal driver, re-verified at the primary source)
 
 OMB Memorandum **M-21-07**, *Completing the Transition to Internet Protocol Version 6 (IPv6)*,
-November 19, 2020 — re-read in full from the primary PDF at
+November 19, 2020: re-read in full from the primary PDF at
 `whitehouse.gov/wp-content/uploads/2020/11/M-21-07.pdf` on 2026-07-09:
 
 - Agencies' implementation plans must reach **≥20% of IP-enabled assets operating in IPv6-only
@@ -26,8 +26,8 @@ November 19, 2020 — re-read in full from the primary PDF at
   services (e.g., identity and access management systems, firewalls and intrusion detection /
   protection systems, end-point security systems, security incident and event management systems,
   **access control and policy enforcement systems**, threat intelligence and reputation systems)
-  are **IPv6-capable and can operate in IPv6-only environments**"*. Olivares is an access-control
-  and policy-enforcement system for AI estates — this clause is why parity is a purchase
+  are **IPv6-capable and can operate in IPv6-only environments**"*. Olivares AI is an access-control
+  and policy-enforcement system for AI estates: this clause is why parity is a purchase
   requirement, not marketing.
 - The parity bar itself (p. 3, footnote 9): shared services must provide *"full IPv6 support
   (including the ability to function in IPv6-only mode) with **feature and performance parity**
@@ -35,8 +35,8 @@ November 19, 2020 — re-read in full from the primary PDF at
 - Acquisition (p. 4): the FAR requires requirements documents to reference the **USGv6 Profile
   (NIST SP 500-267)** and USGv6 Test Program declarations, and *"specifying the requirement for
   hardware and software to be capable of operating in an IPv6-only environment"*. We state plainly:
-  Olivares has **no USGv6 test declaration**; buyers who need one should say so early
-  (see "Honest limits" below).
+  Olivares AI has **no USGv6 test declaration**; buyers who need one should say so early
+  (see "Limits" below).
 
 ## What "parity" concretely means here, with the audit evidence
 
@@ -49,12 +49,12 @@ not omissions.
 | Category | Verdict (2026-07-09) | Evidence |
 |---|---|---|
 | Listeners | All `net.Listen`/`ListenPacket` use dual-stack-capable `"tcp"`/`"udp"`; **zero** `"tcp4"`/`"udp4"` anywhere | `cmd/olivares/cmd_serve.go` (serveHTTP/serveGRPC), `core/serverhandover/handover.go:34` (SO_REUSEPORT, family-agnostic), listener connectors (claude, envoy, ssf, cowork, aaa) |
-| Container/K8s binds | Fixed by this audit: defaults are `:8443`/`:8444` (Go dual-stack) — `0.0.0.0:P` binds **IPv4 only** in Go and made v6-only pods unreachable | Business chart values, `./business-install.yaml`, `deploy/compose/*.yml`, Business operator controller (the reconciler), `cmd/olivares/cmd_setup.go`, `INSTALL.md` |
+| Container/K8s binds | Fixed by this audit: defaults are `:8443`/`:8444` (Go dual-stack), `0.0.0.0:P` binds **IPv4 only** in Go and made v6-only pods unreachable | Olivares AI Business chart values, `./business-install.yaml`, `deploy/compose/*.yml`, Olivares AI Business operator controller (the reconciler), `cmd/olivares/cmd_setup.go`, `INSTALL.md` |
 | host:port parsing | `net.SplitHostPort`/`JoinHostPort` everywhere; the four manual-split asymmetries found were fixed in the same pass | fixed: `modules/security/anomaly.go` (bare-v6 egress misclassification), `connectors/a2a/pushrecv.go` (`[::1]` dev exemption), `connectors/mqtt/config.go` + `connectors/kmip/kmip.go` (default-port heuristics); house pattern: `connectors/syslog/syslog.go` |
 | URL building | `net.JoinHostPort` (brackets v6); the one string-concat found was fixed | fixed: `connectors/secretref/k8s.go` (IPv6 `KUBERNETES_SERVICE_HOST`); already correct: `connectors/runtime/k8s.go`, `connectors/email`, `connectors/internal/wsclient` |
 | Egress gate (isolated runs) | v6-clean: bracket-aware authority parsing, semantic (not textual) IP-rule matching incl. v4-mapped, pinned dial via `JoinHostPort`; CIDR rules accept v6 prefixes | `core/runtime/sandboxrt/proxy.go` (splitHostPort, ipAllowed, pinned dial) |
 | IP parsing/validation | `net.ParseIP`/`net/netip`/`net.ParseCIDR` only; **no IPv4-only regexes found** (Go or web console) | e.g. `core/api/authzen_config.go`, `core/api/metrics_config.go`, `core/auth/federation_config.go`, `modules/eventing/dispatch.go` |
-| Peer identity / throttling | Client IP always via `SplitHostPort(RemoteAddr)`; API rate-limit keys on principal/tenant, not IP; `X-Forwarded-For` deliberately not trusted. Open residual: the login throttle keys on the WHOLE address, with no /64 aggregation, so a client holding a routed IPv6 prefix presents a fresh key per address — the account key is what bounds it meanwhile | `core/api/handlers_auth.go`, `core/auth/throttle.go`, `core/api/middleware_ratelimit.go` |
+| Peer identity / throttling | Client IP always via `SplitHostPort(RemoteAddr)`; API rate-limit keys on principal/tenant, not IP; `X-Forwarded-For` deliberately not trusted. Open residual: the login throttle keys on the WHOLE address, with no /64 aggregation, so a client holding a routed IPv6 prefix presents a fresh key per address, the account key is what bounds it meanwhile | `core/api/handlers_auth.go`, `core/auth/throttle.go`, `core/api/middleware_ratelimit.go` |
 | Address rendering/logging | Endpoint refs always `JoinHostPort` (v6 renders bracketed, `tcp://[fd00::1]:443`) | `connectors/ebpf/network.go`, `connectors/internal/meshobs/meshobs.go`, `connectors/envoy/als.go` |
 | Storage | **No raw IP columns exist** in the schema (audited); egress log stores host and port as separate fields | `modules/voice/schema.go` (redacted SIP only), `core/runtime/sandboxrt` EgressEvent |
 | TLS | Dev/self-signed certs carry both `127.0.0.1` and `::1` SANs; hostname verification works for v6 literals | `core/secure/tls.go:142` |
@@ -64,7 +64,7 @@ not omissions.
 
 - Per-fix regression tests with compressed, bracketed, zoned (`fe80::1%eth0`) and v4-mapped
   (`::ffff:192.0.2.1`) forms in `modules/security`, `connectors/{a2a,mqtt,kmip,secretref}`,
-  plus Business operator source default-bind assertions.
+  plus Olivares AI Business operator source default-bind assertions.
 - A real-socket E2E suite (`cmd/olivares/e2e_ipv6_test.go`): the nuclear install flow
   (setup → login → org → authenticated read) served over **`https://[::1]`** with certificate
   verification on (no InsecureSkipVerify), a gRPC call over `[::1]`, and a dual-stack `:0` bind
@@ -80,12 +80,12 @@ not omissions.
 - **Egress allowlists are family-explicit by design.** The isolated-run egress gate resolves a
   destination once and requires **every** resolved IP to be allowlisted (anti-rebind,
   fail-closed). A dual-stack destination therefore needs BOTH its IPv4 and IPv6 ranges (or an
-  exact host rule) in the allowlist — a v6 AAAA record appearing on a previously v4-only host is
+  exact host rule) in the allowlist: a v6 AAAA record appearing on a previously v4-only host is
   a *denial*, not a silent widening. This is deliberate; plan allowlists per family.
 - **DNS.** Resolution uses the platform resolver (Go net); AAAA-only names work wherever the
   host's resolver returns them.
 
-## Honest limits (declared, not hidden)
+## Limits (declared, not hidden)
 
 - **No USGv6 Test Program declaration** (NIST SP 500-267 conformance is lab-tested, not
   self-asserted). If your acquisition requires it, that is a real gap today.

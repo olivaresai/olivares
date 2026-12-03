@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,9 +14,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
-	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/driverfacts"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 func newSessionRaceCmd() *cobra.Command {
@@ -38,7 +40,7 @@ func newSessionRaceCmd() *cobra.Command {
 			for i, tool := range names {
 				tool = strings.ToLower(strings.TrimSpace(tool))
 				if tool == "" || driverConfigHome(tool, "/") == "" || seen[tool] {
-					return sentence(exitcode.Usage, "Name each supported tool once in --tools: claude,codex,grok,opencode,gemini-cli,cursor.")
+					return sentence(exitcode.Usage, "Name each supported tool once in --tools: %s.", strings.Join(driverfacts.SessionKeys(), ","))
 				}
 				names[i], seen[tool] = tool, true
 			}
@@ -48,7 +50,7 @@ func newSessionRaceCmd() *cobra.Command {
 			if promptFile == "" {
 				return sentence(exitcode.Usage, "Choose the prompt file with --prompt, or --prompt - for standard input.")
 			}
-			var reader io.Reader = cmd.InOrStdin()
+			var reader = cmd.InOrStdin()
 			if promptFile != "-" {
 				f, err := os.Open(promptFile)
 				if err != nil {

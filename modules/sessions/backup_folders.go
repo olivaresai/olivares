@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,6 +20,32 @@ type BackupFolder struct {
 	// Backup is false for a folder registered with backup: false (a scratch folder);
 	// a row that never set it is backed up.
 	Backup bool
+}
+
+// The folder registry as a reader of a PostgreSQL dump finds it: the table, and the
+// columns BackupFolderFrom takes. The dump holds the registry as this table's rows,
+// so that reader does not run the query below.
+const (
+	BackupFolderTable        = workspaceTable
+	BackupFolderRefColumn    = colWsRef
+	BackupFolderRootColumn   = colWsRootPath
+	BackupFolderBackupColumn = colWsBackup
+)
+
+// The provider accounts as a restore reads them from the store it is about to replace:
+// the table, the column naming the execution environment an account is bound to, and the
+// state of an account that no longer counts (dr restore, dr_environment.go).
+const (
+	ProviderAccountTable             = providerProfileTable
+	ProviderAccountEnvironmentColumn = colPPEnvRef
+	ProviderAccountStateColumn       = colPPState
+	ProviderAccountRetiredState      = ProfileRetired
+)
+
+// BackupFolderFrom is the folder of one registry row. A row that never set backup
+// (NULL, or a store without the column) is backed up, as the API documents.
+func BackupFolderFrom(ref, rootPath string, backup sql.NullBool) BackupFolder {
+	return BackupFolder{Ref: ref, RootPath: rootPath, Backup: !backup.Valid || backup.Bool}
 }
 
 // ListBackupFolders reads every registered folder, whatever its tenant or state, from
@@ -47,13 +73,12 @@ func ListBackupFolders(ctx context.Context, snapshot *sql.DB) ([]BackupFolder, e
 	defer func() { _ = rows.Close() }()
 	var out []BackupFolder
 	for rows.Next() {
-		var f BackupFolder
+		var ref, root string
 		var backup sql.NullBool
-		if err := rows.Scan(&f.Ref, &f.RootPath, &backup); err != nil {
+		if err := rows.Scan(&ref, &root, &backup); err != nil {
 			return nil, fmt.Errorf("read registered folders: %w", err)
 		}
-		f.Backup = !backup.Valid || backup.Bool
-		out = append(out, f)
+		out = append(out, BackupFolderFrom(ref, root, backup))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read registered folders: %w", err)

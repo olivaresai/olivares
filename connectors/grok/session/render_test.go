@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -8,160 +8,160 @@ import (
 	"testing"
 )
 
-// ⛔ LA CELDA MÁS IMPORTANTE DEL PAQUETE, y es un barrido y no un caso.
+// ⛔ THE MOST IMPORTANT CELL OF THE PACKAGE, and it is a sweep and not a case.
 //
-// La documentación de Grok dice que **cualquier código que no sea 0 ni 2 es FAIL-OPEN**: la
-// llamada procede. Así que un `return 1` en cualquier rama de `Render` —incluido un «error
-// interno»— es un PERMISO concedido por accidente, y no se vería en ninguna prueba que sólo
-// mire el camino feliz.
+// Grok's documentation says that **any code other than 0 or 2 is FAIL-OPEN**: the
+// call proceeds. So a `return 1` in any branch of `Render` —including an «internal
+// error»— is a PERMIT granted by accident, and it would not show up in any test that only
+// looks at the happy path.
 //
-// Se barre el producto CARTESIANO de todos los eventos conocidos (más los desconocidos) por
-// todos los veredictos, y se exige que el código esté en {0,2}. Un caso suelto no puede
-// prometer eso; este barrido sí.
-func TestNingunaCombinacionEmiteUnCodigoQueAbraLaPuerta(t *testing.T) {
+// The CARTESIAN product of all known events (plus unknown ones) by
+// all verdicts is swept, and the code is required to be in {0,2}. A single case cannot
+// promise that; this sweep can.
+func TestNoCombinationEmitsACodeThatOpensTheDoor(t *testing.T) {
 	t.Parallel()
 
-	eventos := append(KnownEvents(), "", "EventoQueNoExiste", "pretooluse", "PreToolUse ")
-	razones := []string{"", "porque sí", string(make([]byte, 1024))}
-	for _, e := range eventos {
+	events := append(KnownEvents(), "", "NonexistentEvent", "pretooluse", "PreToolUse ")
+	reasons := []string{"", "because", string(make([]byte, 1024))}
+	for _, e := range events {
 		for _, v := range []Verdict{VerdictAllow, VerdictDeny} {
-			for _, r := range razones {
+			for _, r := range reasons {
 				_, code, _ := Render(e, v, r)
-				// ⛔ LITERALES 0 Y 2, NO `ExitAllow`/`ExitDeny`, y esto lo escribió una mutación
-				//    que SOBREVIVIÓ. La primera versión comparaba contra las constantes: cambiar
-				//    `ExitDeny = 2` por `= 1` —que convierte TODOS los denies en fail-open— dejaba
-				//    las ocho celdas en verde, porque el oráculo se movía con el sujeto.
+				// ⛔ LITERALS 0 AND 2, NOT `ExitAllow`/`ExitDeny`, and this was written by a mutation
+				//    that SURVIVED. The first version compared against the constants: changing
+				//    `ExitDeny = 2` to `= 1` —which turns ALL denies into fail-open— left
+				//    the eight cells green, because the oracle moved with the subject.
 				//
-				//    Un oráculo sacado de la misma fuente que el actual no puede fallar por lo que
-				//    dice vigilar. Los códigos son del PROVEEDOR, están citados en render.go, y por
-				//    eso van aquí como números y no como símbolos de este paquete.
+				//    An oracle drawn from the same source as the subject cannot fail over what it
+				//    claims to watch. The codes belong to the PROVIDER, are cited in render.go, and
+				//    that is why they go here as numbers and not as symbols of this package.
 				if code != 0 && code != 2 {
-					t.Fatalf("evento %q veredicto %v: código %d — cualquier cosa que no sea 0 o 2 es fail-open", e, v, code)
+					t.Fatalf("event %q verdict %v: code %d — anything other than 0 or 2 is fail-open", e, v, code)
 				}
 			}
 		}
 	}
 }
 
-// El deny que SÍ se puede expresar: PreToolUse, con la forma citada y el código 2.
-func TestDenyEnPreToolUseSaleConLaFormaDocumentada(t *testing.T) {
+// The deny that CAN be expressed: PreToolUse, with the quoted form and code 2.
+func TestDenyOnPreToolUseComesOutInTheDocumentedForm(t *testing.T) {
 	t.Parallel()
 
 	out, code, expressed := Render(EventPreToolUse, VerdictDeny, "Unsafe command detected")
 	if !expressed {
-		t.Fatal("PreToolUse es el único evento con veto documentado y salió como inexpresable")
+		t.Fatal("PreToolUse is the only event with a documented veto and it came out as inexpressible")
 	}
 	if code != 2 {
-		t.Fatalf("un deny en PreToolUse tiene que salir 2 (el código que Grok documenta como deny), salió %d", code)
+		t.Fatalf("a deny on PreToolUse has to exit 2 (the code Grok documents as deny), exited %d", code)
 	}
 	var got map[string]any
 	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("el cuerpo del deny no es JSON: %v (%q)", err, out)
+		t.Fatalf("the deny body is not JSON: %v (%q)", err, out)
 	}
 	if got["decision"] != "deny" {
-		t.Fatalf("la documentación cita decision:\"deny\" y salió %v", got["decision"])
+		t.Fatalf("the documentation quotes decision:\"deny\" and %v came out", got["decision"])
 	}
 	if got["reason"] != "Unsafe command detected" {
-		t.Fatalf("la razón no viajó: %v", got["reason"])
+		t.Fatalf("the reason did not travel: %v", got["reason"])
 	}
 }
 
-// ⛔ LA OTRA DIRECCIÓN, y sin ella la de arriba la satisface un Render que emita 2 SIEMPRE.
+// ⛔ THE OTHER DIRECTION, and without it the one above is satisfied by a Render that always emits 2.
 //
-// Un deny sobre un evento sin veto documentado NO se emite como si lo tuviera: sale
-// `expressed=false` y código 0. Emitir un 2 que el agente ignora no impide nada y además deja
-// en el registro la ilusión de que sí — que es peor que no haberlo intentado.
-func TestDenyInexpresableSeDeclaraEnVezDeFingirse(t *testing.T) {
+// A deny on an event without a documented veto is NOT emitted as if it had one: it comes out
+// `expressed=false` and code 0. Emitting a 2 that the agent ignores prevents nothing and also leaves
+// in the record the illusion that it did — which is worse than not having tried.
+func TestInexpressibleDenyIsDeclaredInsteadOfFaked(t *testing.T) {
 	t.Parallel()
 
 	for _, e := range KnownEvents() {
 		if e == EventPreToolUse {
 			continue
 		}
-		out, code, expressed := Render(e, VerdictDeny, "no importa")
+		out, code, expressed := Render(e, VerdictDeny, "does not matter")
 		if expressed {
-			t.Fatalf("%s: no tiene veto documentado y se declaró expresable", e)
+			t.Fatalf("%s: it has no documented veto and was declared expressible", e)
 		}
 		if code != 0 {
-			t.Fatalf("%s: un deny inexpresable no puede salir con %d — sería enforcement fingido", e, code)
+			t.Fatalf("%s: an inexpressible deny cannot exit with %d — it would be fake enforcement", e, code)
 		}
 		if len(out) != 0 {
-			t.Fatalf("%s: un deny inexpresable no puede escribir cuerpo: %q", e, out)
+			t.Fatalf("%s: an inexpressible deny cannot write a body: %q", e, out)
 		}
 	}
-	if CanVeto("EventoQueNoExiste") {
-		t.Fatal("un evento desconocido no puede declararse con veto")
+	if CanVeto("NonexistentEvent") {
+		t.Fatal("an unknown event cannot be declared with a veto")
 	}
 	if !CanVeto(EventPreToolUse) {
-		t.Fatal("PreToolUse sí tiene veto documentado")
+		t.Fatal("PreToolUse does have a documented veto")
 	}
 }
 
-// Un allow es NO INTERFERENCIA: cuerpo vacío y 0. No se afirma un permiso que la
-// documentación no declara.
-func TestAllowNoAfirmaUnPermisoQueNoSeConcede(t *testing.T) {
+// An allow is NON-INTERFERENCE: empty body and 0. A permit that the
+// documentation does not declare is not asserted.
+func TestAllowDoesNotAssertAPermissionThatIsNotGranted(t *testing.T) {
 	t.Parallel()
 
-	for _, e := range append(KnownEvents(), "EventoQueNoExiste") {
-		out, code, expressed := Render(e, VerdictAllow, "irrelevante")
+	for _, e := range append(KnownEvents(), "NonexistentEvent") {
+		out, code, expressed := Render(e, VerdictAllow, "irrelevant")
 		if !expressed {
-			t.Fatalf("%s: un allow siempre se puede expresar (es no interferir)", e)
+			t.Fatalf("%s: an allow can always be expressed (it is not interfering)", e)
 		}
 		if code != 0 {
-			t.Fatalf("%s: allow salió con %d", e, code)
+			t.Fatalf("%s: allow exited with %d", e, code)
 		}
 		if len(out) != 0 {
-			t.Fatalf("%s: un allow no debe escribir nada, escribió %q", e, out)
+			t.Fatalf("%s: an allow must not write anything, it wrote %q", e, out)
 		}
 	}
 }
 
-// ⛔ Y LAS CONSTANTES SE FIJAN CONTRA EL LITERAL CITADO, que es la otra mitad del arreglo de
+// ⛔ AND THE CONSTANTS ARE PINNED AGAINST THE QUOTED LITERAL, which is the other half of the fix of
 //
-//	arriba. Con los literales metidos en las aserciones, mutar `ExitDeny` deja de romperlas —
-//	pero seguiría rompiendo el PRODUCTO, porque `Render` sí devuelve la constante. Esta celda
-//	es la que ata el símbolo a lo que la documentación de x.ai dice, con una línea que nombra
-//	qué se rompió si se pone roja.
-func TestLasConstantesSonLosCodigosQueGrokDocumenta(t *testing.T) {
+//	above. With the literals put in the assertions, mutating `ExitDeny` stops breaking them —
+//	but it would still break the PRODUCT, because `Render` does return the constant. This cell
+//	is the one that ties the symbol to what x.ai's documentation says, with a line that names
+//	what broke if it goes red.
+func TestConstantsAreTheCodesGrokDocuments(t *testing.T) {
 	t.Parallel()
 
 	if ExitAllow != 0 {
-		t.Fatalf("ExitAllow vale %d; x.ai documenta «Exit code 0: allows the tool call»", ExitAllow)
+		t.Fatalf("ExitAllow is %d; x.ai documents «Exit code 0: allows the tool call»", ExitAllow)
 	}
 	if ExitDeny != 2 {
-		t.Fatalf("ExitDeny vale %d; x.ai documenta «Exit code 2: denies/blocks the tool call», y cualquier otro código es FAIL-OPEN", ExitDeny)
+		t.Fatalf("ExitDeny is %d; x.ai documents «Exit code 2: denies/blocks the tool call», and any other code is FAIL-OPEN", ExitDeny)
 	}
 }
 
-// ⛔ LA POSTURA ES UNA AFIRMACIÓN, NO UNA ETIQUETA, y esta celda existe porque el valor por
-// defecto cómodo (`enforced`) sería una mentira en trece de los catorce eventos.
+// ⛔ POSTURE IS A CLAIM, NOT A LABEL, and this cell exists because the comfortable default
+// value (`enforced`) would be a lie in thirteen of the fourteen events.
 //
-// `PostureEnforced` dice que el PEP estuvo en posición de rechazar y su decisión fue vinculante.
-// En Grok eso sólo lo es de `PreToolUse`. Un mapa que devolviera `enforced` de más pintaría en la
-// consola sesiones gobernadas que no lo están — y el operador no tendría forma de distinguirlas.
+// `PostureEnforced` says the PEP was in a position to reject and its decision was binding.
+// In Grok that is only so for `PreToolUse`. A map that returned `enforced` too often would paint in the
+// console sessions as governed that are not — and the operator would have no way to tell them apart.
 //
-// LA MUTACIÓN: devolver `enforced` siempre, o invertir la condición. Las dos direcciones se miden.
-func TestLaPosturaSoloEsEnforcedDondeHayVetoDocumentado(t *testing.T) {
+// THE MUTATION: return `enforced` always, or invert the condition. Both directions are measured.
+func TestPostureIsEnforcedOnlyWhereTheVetoIsDocumented(t *testing.T) {
 	t.Parallel()
 
 	if got := Posture(EventPreToolUse); got != "enforced" {
-		t.Fatalf("PreToolUse tiene veto documentado: posture = %q, quiere \"enforced\"", got)
+		t.Fatalf("PreToolUse has a documented veto: posture = %q, want \"enforced\"", got)
 	}
 	for _, e := range KnownEvents() {
 		if e == EventPreToolUse {
 			continue
 		}
 		if got := Posture(e); got != "observed" {
-			t.Fatalf("%s no tiene veto documentado y su posture salió %q — la consola lo pintaría como gobernado", e, got)
+			t.Fatalf("%s has no documented veto and its posture came out %q — the console would paint it as governed", e, got)
 		}
 	}
-	// Un evento desconocido tampoco puede reclamar enforcement.
-	if got := Posture("EventoQueNoExiste"); got != "observed" {
-		t.Fatalf("un evento desconocido salió %q", got)
+	// An unknown event also cannot claim enforcement.
+	if got := Posture("NonexistentEvent"); got != "observed" {
+		t.Fatalf("an unknown event came out %q", got)
 	}
-	// Y los literales son los del plano de sesión, no cadenas propias: si `sdk/model` los
-	// renombra, esto se pone rojo en vez de emitir un vocabulario paralelo en silencio.
+	// And the literals are the session plane's, not own strings: if `sdk/model` renames them,
+	// this goes red instead of silently emitting a parallel vocabulary.
 	if Posture(EventPreToolUse) == Posture(EventStop) {
-		t.Fatal("las dos posturas colapsaron al mismo valor — el mapa no distingue nada")
+		t.Fatal("the two postures collapsed to the same value — the map tells nothing apart")
 	}
 }

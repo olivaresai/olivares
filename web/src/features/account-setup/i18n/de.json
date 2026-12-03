@@ -1,0 +1,15 @@
+{
+  "choosePassword": {
+    "title": "Eigenes Passwort wählen",
+    "body": "Ihr Administrator hat ein Passwort für Sie festgelegt. Wählen Sie eines, das nur Sie kennen, um fortzufahren.",
+    "submit": "Speichern und fortfahren"
+  },
+  "passkey": {
+    "title": "Passkey hinzufügen",
+    "body": "Melden Sie sich beim nächsten Mal mit Fingerabdruck, Gesicht oder Sicherheitsschlüssel an.",
+    "add": "Passkey hinzufügen",
+    "adding": "Warten auf Ihr Gerät…",
+    "skip": "Nicht jetzt",
+    "failed": "Der Passkey wurde nicht hinzugefügt. Sie können ihn später in Ihrem Profil hinzufügen."
+  }
+}

@@ -1,7 +1,7 @@
 {
   "severity": {
     "label": "Schweregrad",
-    "info": "Info",
+    "info": "Information",
     "low": "Niedrig",
     "medium": "Mittel",
     "high": "Hoch",
@@ -61,10 +61,8 @@
     "architectural": "Architektonisch"
   },
   "hash": {
-    "fingerprint": "Fingerabdruck",
     "hint": "Ein Einweg-Fingerabdruck — niemals eine Nutzlast (Datenminimierung).",
-    "copy": "Vollständigen Wert kopieren",
-    "copied": "Kopiert"
+    "copy": "Vollständigen Wert kopieren"
   },
   "notices": {
     "truncated": "Teildaten",
@@ -72,33 +70,22 @@
     "truncatedBrief": "Scan-Obergrenze erreicht",
     "seam": "Noch nicht verbunden",
     "seamBody": "Deklarierter Vertrag — {{what}} ist noch nicht mit dem Backend verbunden, daher wird hier die deklarierte Form gezeigt, keine Live-Daten.",
-    "minimalData": "Nur Aggregate und Metadaten — keine Prompts, Ausgaben oder Geheimnisse.",
-    "declared": "Deklarierte Referenz",
-    "noConnector": "Kein Konnektor — abwesend, nicht null.",
     "listTruncated": "{{n}} Zeilen geladen; es gibt mehr",
     "listTruncatedHint": "Die Engine hat nur eine Seite zurückgegeben, nicht den gesamten Datensatz. Die Gesamtzahl kann NICHT aus den geladenen Zeilen abgeleitet werden, und möglicherweise existieren nicht angezeigte Zeilen.",
     "listTruncatedBrief": "eine Seite geladen; es gibt mehr"
   },
   "badges": {
     "signed": "Signiert",
-    "linked": "Lückenlose Beweiskette",
-    "governed": "Reguliert",
-    "ungoverned": "Unreguliert",
-    "approximate": "Annähernd",
-    "attributed": "Zugeordnet",
-    "isolated": "Isoliert",
-    "destroyed": "Vernichtet"
+    "linked": "Lückenlose Beweiskette"
   },
   "timeline": {
     "title": "Rekonstruierter Zeitverlauf",
     "empty": "Keine Ereignisse im Zeitraum.",
     "emptyHint": "Nachweis-Ereignisse erscheinen hier, sobald die Engine sie aufzeichnet. Erweitern Sie den Zeitraum, um ältere Ereignisse zu erreichen.",
-    "seq": "seq"
+    "seq": "Folge"
   },
   "consumption": {
-    "projected": "prognostiziert {{pct}}",
-    "label": "Budgetverbrauch",
-    "valueText": "{{consumed}} verbraucht, {{projected}} prognostiziert"
+    "projected": "prognostiziert {{pct}}"
   },
   "disclaimers": {
     "aimsPack": "Entwurf eines Pakets zur Vorbereitung auf die Zertifizierung nach ISO/IEC 42001:2023, basierend auf der aktuellen Bewertung von Olivares AI und dem vom Betreiber bereitgestellten Kontext. Alle Unterlagen sind Entwürfe; eine fachkundige Person muss sie vor der Vorlage bei einer Zertifizierungsstelle, einem Auditor oder einem Käufer prüfen. Dieses Paket bietet weder eine Zertifizierung noch eine Konformitätszusicherung noch Rechtsberatung. Die Zertifizierung erfordert eine akkreditierte Stelle (ISO/IEC 42006:2025). Der Kontrollstatus spiegelt die aktuellen Nachweise des Mandanten wider; Lücken bleiben unerfüllt.",

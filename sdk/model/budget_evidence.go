@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package model
@@ -65,9 +65,9 @@ func (f FindingReport) BudgetEvidenceValidity() string {
 		if b.AlertID != "" || b.AmountClass != "unknown" || b.Crossing != "unproven" || len(b.Causes) == 0 {
 			return "invalid"
 		}
-		// The existing catalogue diagnostic has no single budget. No other
+		// The existing catalog diagnostic has no single budget. No other
 		// diagnostic may silently omit the subject it claims to describe.
-		if !budgetEvidenceID(f.SubjectRef) && !(f.SubjectRef == "" && len(b.Causes) == 1 && b.Causes[0] == "budget_census_truncated") {
+		if !budgetEvidenceID(f.SubjectRef) && (f.SubjectRef != "" || len(b.Causes) != 1 || b.Causes[0] != "budget_census_truncated") {
 			return "invalid"
 		}
 	default:
@@ -127,7 +127,7 @@ func budgetHex(s string, size int) bool {
 		return false
 	}
 	for i := range s {
-		if !(s[i] >= '0' && s[i] <= '9') && !(s[i] >= 'a' && s[i] <= 'f') {
+		if (s[i] < '0' || s[i] > '9') && (s[i] < 'a' || s[i] > 'f') {
 			return false
 		}
 	}

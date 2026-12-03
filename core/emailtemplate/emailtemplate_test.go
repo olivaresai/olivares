@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -295,6 +295,102 @@ func TestBodyCarriesNoIdentifierBeyondTheLink(t *testing.T) {
 	} {
 		if m := addressRE.FindString(body.s); m != "" {
 			t.Errorf("%s carries what looks like an email address: %q", body.what, m)
+		}
+	}
+}
+
+// sessionURL carries a literal ampersand, so the HTML half must show it escaped once.
+const sessionURL = "https://console.example.invalid/sessions?session=run%3Ar1&pane=narrative"
+
+var sessionKinds = []string{"approval", "finished", "failed"}
+
+// Session mail is the person's own language: each event kind in each shipped locale, with a
+// subject of its own, the session's name and the link to it in both bodies.
+func TestRenderSessionInEveryLocaleAndKind(t *testing.T) {
+	locales, err := Locales()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "Fix <the> build & ship"
+	for _, l := range locales {
+		subjects := map[string]string{}
+		for _, kind := range sessionKinds {
+			msg, err := RenderSession(l, kind, Session{Name: name, URL: sessionURL})
+			if err != nil {
+				t.Fatalf("%s/%s: %v", l, kind, err)
+			}
+			if msg.Subject == "" || subjects[msg.Subject] != "" {
+				t.Errorf("%s/%s: subject %q is empty or the same as %s's", l, kind, msg.Subject, subjects[msg.Subject])
+			}
+			subjects[msg.Subject] = kind
+			if !strings.Contains(msg.Text, name) || !strings.Contains(msg.Text, sessionURL) {
+				t.Errorf("%s/%s: the text body lacks the session's name or link:\n%s", l, kind, msg.Text)
+			}
+			if !strings.Contains(msg.HTML, "Fix &lt;the&gt; build &amp; ship") ||
+				!strings.Contains(msg.HTML, strings.ReplaceAll(sessionURL, "&", "&amp;")) {
+				t.Errorf("%s/%s: the HTML body lacks the escaped name or link", l, kind)
+			}
+			if !strings.Contains(msg.HTML, `lang="`+string(l)+`"`) {
+				t.Errorf("%s/%s: the HTML body does not declare its language", l, kind)
+			}
+		}
+	}
+	en, _ := RenderSession("en", "approval", Session{Name: name, URL: sessionURL})
+	es, _ := RenderSession("es", "approval", Session{Name: name, URL: sessionURL})
+	if en.Subject == es.Subject || en.Text == es.Text {
+		t.Errorf("the Spanish mail is the English one: %q", es.Subject)
+	}
+}
+
+// Every session template declares exactly the two markers it carries, in both bodies.
+func TestSessionTemplatesDeclareTheirMarkers(t *testing.T) {
+	b, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"sessionApproval", "sessionFinished", "sessionFailed"} {
+		if got := strings.Join(b.Placeholders[id], ","); got != "SESSION_NAME,SESSION_URL" {
+			t.Errorf("%s declares %q", id, got)
+		}
+		for _, l := range b.Locales {
+			tpl, ok := b.Templates[l][id]
+			if !ok {
+				t.Errorf("%s: no %s template", l, id)
+				continue
+			}
+			for _, body := range []string{tpl.Text, tpl.HTML} {
+				if !strings.Contains(body, "{{SESSION_NAME}}") || !strings.Contains(body, "{{SESSION_URL}}") {
+					t.Errorf("%s/%s: a body lacks a marker", l, id)
+				}
+			}
+		}
+	}
+}
+
+// What cannot be mailed is refused, and a language the product does not ship is English.
+func TestRenderSessionRefusesWhatItCannotMail(t *testing.T) {
+	ok := Session{Name: "Review", URL: sessionURL}
+	for what, tc := range map[string]struct {
+		kind string
+		in   Session
+	}{
+		"an unknown kind":   {"started", ok},
+		"a script link":     {"approval", Session{Name: "Review", URL: "javascript:alert(1)"}},
+		"a link to nowhere": {"approval", Session{Name: "Review", URL: "/sessions"}},
+		"no name":           {"approval", Session{Name: " ", URL: sessionURL}},
+	} {
+		if _, err := RenderSession("en", tc.kind, tc.in); err == nil {
+			t.Errorf("%s was rendered", what)
+		}
+	}
+	en, err := RenderSession(DefaultLocale, "failed", ok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{"ko", "pt-BR", "uk", "it", ""} {
+		got, err := RenderSession(PickLocale(tag), "failed", ok)
+		if err != nil || got.Subject != en.Subject {
+			t.Errorf("%q: subject %q %v, want the English %q", tag, got.Subject, err, en.Subject)
 		}
 	}
 }

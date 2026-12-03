@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,7 +40,7 @@ func newCommandsCmd() *cobra.Command {
 			"binary (including hidden ones), sorted and one per line. The release smoke diffs this\n" +
 			"output between the packaged artifact and a source build to detect a stale binary.\n" +
 			"With -o json, print summaries, flags and declared data effects for visible commands\n" +
-			"in this binary. Hidden subtrees, including unavailable Business commands, are omitted.",
+			"in this binary. Hidden subtrees, including unavailable Olivares AI Business commands, are omitted.",
 		Example: "  olivares commands\n  olivares commands -o json",
 		Hidden:  true,
 		Args:    cobra.NoArgs,

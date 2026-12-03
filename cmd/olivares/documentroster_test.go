@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,10 +13,28 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/knowledge"
 	"github.com/olivaresai/olivares/sdk"
 )
+
+type stubKnowledgeSourceRegistry map[string]contentsource.Source
+
+func (s stubKnowledgeSourceRegistry) AddSource(name string, src contentsource.Source) contentsource.Source {
+	old := s[name]
+	s[name] = src
+	return old
+}
+
+func (s stubKnowledgeSourceRegistry) RemoveSource(name string) contentsource.Source {
+	old := s[name]
+	delete(s, name)
+	return old
+}
+
+func (s stubKnowledgeSourceRegistry) SyncSource(context.Context, model.TenantID, auth.Principal, model.ID, string) (knowledgeSourceSyncResult, error) {
+	return knowledgeSourceSyncResult{}, nil
+}
 
 // closeCounter is an opened document source that counts its Close.
 type closeCounter struct {
@@ -32,7 +50,7 @@ func (c closeCounter) Close(context.Context) error { *c.closed++; return nil }
 func TestDocumentSourcesAreLiveRosterRows(t *testing.T) {
 	ctx := context.Background()
 	sr, _, _ := newOnboardHarness(t)
-	sr.useKnowledge(knowledge.New(), nil)
+	sr.useKnowledge(stubKnowledgeSourceRegistry{}, nil)
 	status := func(name string) string {
 		rows, err := sr.ListSources(ctx)
 		if err != nil {

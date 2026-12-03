@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -11,54 +11,54 @@ import (
 // hook.go is the INBOUND half of the Grok Build hook wire: the event names and the payload
 // Grok hands a hook command on stdin.
 //
-// ⛔ PROCEDENCIA, Y SUS DOS MITADES SON DISTINTAS — no las mezcles al leer esto.
+// ⛔ PROVENANCE, AND ITS TWO HALVES ARE DIFFERENT — do not mix them up when reading this.
 //
-// Los nombres, los campos y los códigos de salida están tomados LITERALMENTE de
-// `docs.x.ai/build/features/hooks`, leído el 2026-08-18. El repositorio oficial se ancla en
+// The names, fields and exit codes are taken LITERALLY from
+// `docs.x.ai/build/features/hooks`, read on 2026-08-18. The official repository is pinned at
 // `xai-org/grok-build @ d71f6e0c1f5acc5469e503e192fe14824e6f8c90` (2026-08-17T18:48:25Z),
-// que es el ÚNICO ancla inmutable disponible: el feed de releases está VACÍO y el
-// `Cargo.toml` raíz es un manifiesto de workspace sin versión propia.
+// which is the ONLY immutable anchor available: the release feed is EMPTY and the
+// root `Cargo.toml` is a workspace manifest with no version of its own.
 //
-// ⛔⛔ CORREGIDO EL 2026-08-19 CONTRA EL FUENTE, Y LA DOCUMENTACIÓN ESTABA MAL. Lo de arriba
-// se escribió leyendo `docs.x.ai/build/features/hooks`, que muestra los eventos en PascalCase
-// (`SessionStart`, `PreToolUse`). **El cable no lleva eso.** El repositorio es público y en el
-// commit ya anclado dice, en `crates/codegen/xai-grok-hooks/src/event.rs`:
+// ⛔⛔ CORRECTED ON 2026-08-19 AGAINST THE SOURCE, AND THE DOCUMENTATION WAS WRONG. The above
+// was written by reading `docs.x.ai/build/features/hooks`, which shows the events in PascalCase
+// (`SessionStart`, `PreToolUse`). **The wire does not carry that.** The repository is public and in the
+// commit already pinned it says, in `crates/codegen/xai-grok-hooks/src/event.rs`:
 //
-//	#[serde(rename_all = "camelCase")]        // ← las CLAVES del sobre
+//	#[serde(rename_all = "camelCase")]        // ← the envelope's KEYS
 //	pub struct HookEventEnvelope {
-//	    pub hook_event_name: HookEventName,   // ← cuyo VALOR es otra cosa
+//	    pub hook_event_name: HookEventName,   // ← whose VALUE is something else
 //
-// y `HookEventName` deriva `Serialize` con `#[serde(rename_all = "snake_case")]`, con el
-// comentario del propio autor al lado: *«`Serialize` stays derived snake_case (wire
-// unchanged)»*. ⇒ **Claves camelCase, valor del evento snake_case.** `session_start`, no
+// and `HookEventName` derives `Serialize` with `#[serde(rename_all = "snake_case")]`, with the
+// author's own comment beside it: *«`Serialize` stays derived snake_case (wire
+// unchanged)»*. ⇒ **camelCase keys, snake_case event value.** `session_start`, not
 // `SessionStart`.
 //
-// El coste de haberlo dejado como estaba no era un rename: las catorce constantes PascalCase
-// no casaban NINGÚN evento real, y `IsKnownEvent` es la puerta del deny-closed. Todo evento
-// entrante habría caído en «desconocido». Eso no abre un agujero —deny-closed deniega— pero
-// convierte al conector en un negador universal: gobierna a base de romperlo todo, que es la
-// otra forma de no gobernar nada.
+// The cost of leaving it as it was was not a rename: the fourteen PascalCase constants
+// matched NO real event, and `IsKnownEvent` is the deny-closed door. Every incoming event
+// would have fallen into «unknown». That does not open a hole —deny-closed denies— but
+// it turns the connector into a universal denier: it governs by breaking everything, which is the
+// other way of governing nothing.
 //
-// Y la tabla trae dos cosas más que la página no dice: son **DIECISÉIS** variantes, no catorce
-// —faltaban `StopCancelled` y `SubagentEnd`—, y **`SubagentStop` y `SubagentEnd` comparten el
-// mismo valor de cable** (`subagent_stop`), así que son 15 valores distintos y no 16.
+// And the table brings two more things the page does not say: there are **SIXTEEN** variants, not fourteen
+// —`StopCancelled` and `SubagentEnd` were missing—, and **`SubagentStop` and `SubagentEnd` share the
+// same wire value** (`subagent_stop`), so there are 15 distinct values and not 16.
 //
-// ⚠ Lo que SIGUE sin medir, y no lo tapa este arreglo: no hemos visto un payload REAL de un
-// binario de Grok Build en ejecución. El fuente es fuente primaria y es mucho mejor que la
-// página, pero instalar el binario de un tercero no es una acción que esta sesión deba tomar
-// sola. Queda como la última milla, y ahora es la única que falta.
+// ⚠ What is STILL not measured, and this fix does not hide it: we have not seen a REAL payload from a
+// running Grok Build binary. The source is primary source and is much better than the
+// page, but installing a third party's binary is not an action this session should take
+// on its own. It remains as the last mile, and now it is the only one missing.
 //
-// ⛔⛔ Y LA DIFERENCIA CON CODEX QUE MÁS CARO SALDRÍA SUPONER: **Grok usa camelCase**
-// (`hookEventName`, `sessionId`, `workspaceRoot`) donde Codex usa snake_case
-// (`hook_event_name`, `session_id`). Un struct copiado del hermano parsea a CERO campos y no
-// falla: `encoding/json` deja los campos vacíos y sigue. El resultado sería un PEP que recibe
-// todos los eventos y no reconoce ninguno.
+// ⛔⛔ AND THE DIFFERENCE WITH CODEX THAT WOULD COST THE MOST TO ASSUME: **Grok uses camelCase**
+// (`hookEventName`, `sessionId`, `workspaceRoot`) where Codex uses snake_case
+// (`hook_event_name`, `session_id`). A struct copied from the sibling parses to ZERO fields and does not
+// fail: `encoding/json` leaves the fields empty and goes on. The result would be a PEP that receives
+// every event and recognizes none.
 
-// Los catorce eventos que declara la documentación de Grok Build. Grok trae CUATRO que Codex
-// no tiene —`PostToolUseFailure`, `PermissionDenied`, `StopFailure`, `Notification`— y le
-// falta el `PermissionRequest` de Codex. No son listas equivalentes.
-// Los QUINCE valores de cable, tomados de la tabla `hook_events!` del fuente. El nombre Go
-// conserva la variante de Rust; el valor es lo que viaja.
+// The fourteen events that Grok Build's documentation declares. Grok has FOUR that Codex
+// does not —`PostToolUseFailure`, `PermissionDenied`, `StopFailure`, `Notification`— and it
+// lacks Codex's `PermissionRequest`. They are not equivalent lists.
+// The FIFTEEN wire values, taken from the source's `hook_events!` table. The Go name
+// keeps the Rust variant; the value is what travels.
 const (
 	EventSessionStart       = "session_start"
 	EventSessionEnd         = "session_end"
@@ -69,20 +69,20 @@ const (
 	EventPermissionDenied   = "permission_denied"
 	EventStop               = "stop"
 	EventStopFailure        = "stop_failure"
-	EventStopCanceled       = "stop_cancelled"
+	EventStopCanceled       = "stop_cancelled" //nolint:misspell // wire value, kept for compatibility
 	EventNotification       = "notification"
 	EventSubagentStart      = "subagent_start"
-	// EventSubagentStop cubre DOS variantes de Rust: `SubagentStop` y `SubagentEnd` declaran el
-	// mismo `display`, así que en el cable son indistinguibles. Modelarlas por separado aquí
-	// inventaría una distinción que el protocolo no transporta.
+	// EventSubagentStop covers TWO Rust variants: `SubagentStop` and `SubagentEnd` declare the
+	// same `display`, so on the wire they are indistinguishable. Modeling them separately here
+	// would invent a distinction that the protocol does not carry.
 	EventSubagentStop = "subagent_stop"
 	EventPreCompact   = "pre_compact"
 	EventPostCompact  = "post_compact"
 )
 
-// knownEvents es el conjunto CERRADO. Un evento fuera de él es deny-closed (ver render.go).
-// Es un mapa y no una cadena de comparaciones a propósito: una cadena de `||` se ensancha por
-// descuido con un `||` de más, y un mapa no.
+// knownEvents is the CLOSED set. An event outside it is deny-closed (see render.go).
+// It is a map and not a chain of comparisons on purpose: a `||` chain widens by
+// oversight with one `||` too many, and a map does not.
 var knownEvents = map[string]struct{}{
 	EventSessionStart:       {},
 	EventSessionEnd:         {},
@@ -101,15 +101,15 @@ var knownEvents = map[string]struct{}{
 	EventPostCompact:        {},
 }
 
-// eventAliases mapea las grafías que el PROPIO Grok acepta al leer (su `from_key_str`, misma
-// tabla) sobre el valor de cable. No ensancha el conjunto conocido: mapea sinónimos de miembros
-// que ya están dentro, y lo que no reconoce sigue siendo desconocido.
+// eventAliases maps the spellings that Grok ITSELF accepts when reading (its `from_key_str`, same
+// table) onto the wire value. It does not widen the known set: it maps synonyms of members
+// already inside it, and whatever it does not recognize remains unknown.
 //
-// ⛔ Por qué existe y no es adorno: el cable sólo lleva snake_case, pero `GROK_HOOK_EVENT` —la
-// segunda vía, la que salva un stdin truncado— la pone el agente y no hemos medido su grafía; y
-// la página pública de Grok enseña PascalCase, así que un hook escrito siguiéndola manda eso.
-// Normalizar es lo que hace el upstream; negar por la grafía sería negar por un detalle que
-// ellos mismos consideran equivalente.
+// ⛔ Why it exists and it is not decoration: the wire only carries snake_case, but `GROK_HOOK_EVENT` —the
+// second route, the one that saves a truncated stdin— is set by the agent and we have not measured its spelling; and
+// Grok's public page teaches PascalCase, so a hook written following it sends that.
+// Normalizing is what upstream does; denying over the spelling would be denying over a detail that
+// they themselves consider equivalent.
 var eventAliases = map[string]string{
 	"SessionStart": EventSessionStart, "sessionStart": EventSessionStart,
 	"SessionEnd": EventSessionEnd, "sessionEnd": EventSessionEnd,
@@ -126,20 +126,20 @@ var eventAliases = map[string]string{
 	"Notification":  EventNotification,
 	"SubagentStart": EventSubagentStart, "subagentStart": EventSubagentStart,
 	"SubagentStop": EventSubagentStop, "subagentStop": EventSubagentStop,
-	// Las tres grafías de `SubagentEnd` colapsan al MISMO valor, igual que arriba.
+	// The three spellings of `SubagentEnd` collapse to the SAME value, as above.
 	"SubagentEnd": EventSubagentStop, "subagent_end": EventSubagentStop,
 	"subagentEnd": EventSubagentStop,
 	"PreCompact":  EventPreCompact, "preCompact": EventPreCompact,
 	"PostCompact": EventPostCompact, "postCompact": EventPostCompact,
 }
 
-// CanonicalEvent devuelve el valor de cable de una grafía conocida, o la entrada tal cual si no
-// la reconoce — dejar pasar el original es lo correcto: quien decide es `IsKnownEvent`, y un
-// desconocido tiene que seguir siendo desconocido.
-// ⛔ NO recorta espacios a propósito: un espacio de más NO es una grafía alternativa, es un
-// cuerpo malformado, y `IsKnownEvent("pre_tool_use ")` tiene que seguir siendo falso. El
-// recorte lo hace quien parsea, antes de llamar aquí — mezclarlos ensancharía el conjunto
-// cerrado por un camino que nadie revisó.
+// CanonicalEvent returns the wire value of a known spelling, or the input as is if it does not
+// recognize it — letting the original through is right: the one who decides is `IsKnownEvent`, and an
+// unknown has to remain unknown.
+// ⛔ It does NOT trim whitespace on purpose: an extra space is NOT an alternative spelling, it is a
+// malformed body, and `IsKnownEvent("pre_tool_use ")` has to remain false. The
+// trimming is done by whoever parses, before calling here — mixing them would widen the
+// closed set through a path nobody reviewed.
 func CanonicalEvent(event string) string {
 	if _, ok := knownEvents[event]; ok {
 		return event
@@ -150,16 +150,16 @@ func CanonicalEvent(event string) string {
 	return event
 }
 
-// IsKnownEvent indica si el evento tiene contrato en este conector. Un evento desconocido no
-// es un error: es un DENY, porque una versión de Grok que añada un evento no debe adquirir en
-// silencio un camino no gobernado.
+// IsKnownEvent says whether the event has a contract in this connector. An unknown event is not
+// an error: it is a DENY, because a Grok version that adds an event must not silently
+// acquire an ungoverned path.
 func IsKnownEvent(event string) bool {
 	_, ok := knownEvents[CanonicalEvent(event)]
 	return ok
 }
 
-// KnownEvents devuelve el conjunto cerrado, para que la raíz de composición pueda comprobar
-// cobertura sin importar el mapa.
+// KnownEvents returns the closed set, so that the composition root can check
+// coverage without importing the map.
 func KnownEvents() []string {
 	out := make([]string, 0, len(knownEvents))
 	for e := range knownEvents {
@@ -168,34 +168,34 @@ func KnownEvents() []string {
 	return out
 }
 
-// HookPayload es la unión de los campos documentados. Grok envía un objeto por evento con sólo
-// los campos de ese evento; modelar la unión mantiene el despacho del PEP en un sitio, y cada
-// consumidor comprueba lo que necesita en vez de suponer presencia.
+// HookPayload is the union of the documented fields. Grok sends one object per event with only
+// the fields of that event; modeling the union keeps the PEP's dispatch in one place, and each
+// consumer checks what it needs instead of assuming presence.
 type HookPayload struct {
 	HookEventName string `json:"hookEventName"`
 	SessionID     string `json:"sessionId"`
 	Cwd           string `json:"cwd,omitempty"`
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
-	// Timestamp, TranscriptPath, ClientIdentifier y PromptID los declara el sobre del fuente
-	// (`HookEventEnvelope`) y faltaban aquí. Los tres últimos son `Option`, así que van
-	// `omitempty`; `timestamp` NO lo es y llega siempre.
+	// Timestamp, TranscriptPath, ClientIdentifier and PromptID are declared by the source's envelope
+	// (`HookEventEnvelope`) and were missing here. The last three are `Option`, so they go
+	// `omitempty`; `timestamp` is NOT and always arrives.
 	Timestamp        string `json:"timestamp,omitempty"`
 	TranscriptPath   string `json:"transcriptPath,omitempty"`
 	ClientIdentifier string `json:"clientIdentifier,omitempty"`
 	PromptID         string `json:"promptId,omitempty"`
-	// ⭐ PermissionMode es el campo de GOBIERNO del sobre, y es el que más caro salía omitir:
-	// el fuente documenta sus cuatro valores literalmente —`default`, `auto`, `plan`,
-	// `bypassPermissions`— así que el propio agente nos dice cuándo está corriendo SIN pedir
-	// permisos. Una observación de sesión que no lo lleva no puede distinguir una sesión
-	// gobernada de una que se saltó la puerta.
+	// ⭐ PermissionMode is the envelope's GOVERNANCE field, and the one that cost the most to omit:
+	// the source documents its four values literally —`default`, `auto`, `plan`,
+	// `bypassPermissions`— so the agent itself tells us when it is running WITHOUT asking
+	// permissions. A session observation that does not carry it cannot tell a governed
+	// session from one that skipped the gate.
 	PermissionMode string          `json:"permissionMode,omitempty"`
 	ToolName       string          `json:"toolName,omitempty"`
 	ToolInput      json.RawMessage `json:"toolInput,omitempty"`
 }
 
-// Las variables de entorno que Grok pone además del stdin. Se declaran porque son la ÚNICA vía
-// cuando el cuerpo no parsea: un deny hay que emitirlo igual, y para eso hace falta al menos
-// saber qué evento era.
+// The environment variables that Grok sets in addition to stdin. They are declared because they are the ONLY route
+// when the body does not parse: a deny has to be emitted all the same, and for that at least
+// the event has to be known.
 const (
 	EnvHookEvent     = "GROK_HOOK_EVENT"
 	EnvHookName      = "GROK_HOOK_NAME"
@@ -203,27 +203,27 @@ const (
 	EnvWorkspaceRoot = "GROK_WORKSPACE_ROOT"
 )
 
-// maxHookBody acota un payload entrante. Sólo `toolInput` es ilimitado en principio.
+// maxHookBody bounds an incoming payload. Only `toolInput` is unbounded in principle.
 const maxHookBody = 1 << 20 // 1 MiB
 
-// ParseHookPayload decodifica un payload. Uno que no parsea sigue devolviendo el nombre del
-// evento cuando puede recuperarse, porque la respuesta deny-closed hay que emitirla de todos
-// modos y el evento decide cómo.
+// ParseHookPayload decodes a payload. One that does not parse still returns the event
+// name when it can be recovered, because the deny-closed response has to be emitted anyway
+// and the event decides how.
 //
-// ⛔ `env` NO ES UN PARÁMETRO DE COMODIDAD PARA LOS TESTS, y lo escribo porque la primera
+// ⛔ `env` IS NOT A CONVENIENCE PARAMETER FOR TESTS, and I write this because the first
 //
-//	versión no lo tenía y sus dos celdas de recuperación salieron ROJAS: recuperar el evento
-//	leyendo el JSON **sólo funciona si el JSON está bien**, y un cuerpo truncado —la
-//	malformación más probable de todas, y la que un stdin cortado produce— no parsea, así que
-//	devolvía "" y el deny se habría emitido en la forma más estricta por no saber el evento.
+//	version did not have it and its two recovery cells came out RED: recovering the event
+//	by reading the JSON **only works if the JSON is well-formed**, and a truncated body —the
+//	most likely malformation of all, and the one a cut-off stdin produces— does not parse, so it
+//	returned "" and the deny would have been emitted in the strictest form for not knowing the event.
 //
-//	Una recuperación que exige que el cuerpo esté sano no es una recuperación. La segunda vía
-//	la da el propio agente y está documentada: Grok pone `GROK_HOOK_EVENT` en el entorno
-//	ADEMÁS de mandar el cuerpo por stdin. Un canal no se corrompe con el otro.
+//	A recovery that requires the body to be healthy is not a recovery. The second route
+//	is given by the agent itself and is documented: Grok sets `GROK_HOOK_EVENT` in the environment
+//	IN ADDITION to sending the body on stdin. One channel is not corrupted by the other.
 //
-//	Se pasa explícito en vez de llamar a `os.Getenv` dentro: un paquete que lee el entorno por
-//	su cuenta no se puede probar sin ensuciar el proceso, y aquí el entorno es una ENTRADA del
-//	contrato, no ambiente. `nil` es válido y significa «no hay segunda vía».
+//	It is passed explicitly instead of calling `os.Getenv` inside: a package that reads the environment on
+//	its own cannot be tested without polluting the process, and here the environment is an INPUT of the
+//	contract, not ambient. `nil` is valid and means «there is no second route».
 func ParseHookPayload(body []byte, env func(string) string) (HookPayload, bool) {
 	if len(body) > maxHookBody {
 		return HookPayload{HookEventName: RecoverEvent(body[:maxHookBody], env)}, false
@@ -236,9 +236,9 @@ func ParseHookPayload(body []byte, env func(string) string) (HookPayload, bool) 
 	p.SessionID = strings.TrimSpace(p.SessionID)
 	p.ToolName = strings.TrimSpace(p.ToolName)
 	if p.HookEventName == "" || p.SessionID == "" {
-		// Parseó, pero le falta lo obligatorio. El entorno puede completar el evento; NO el
-		// sessionId, porque un identificador inventado ataría observaciones a una sesión que no
-		// es. Falta de identidad es falta de identidad.
+		// It parsed, but what is mandatory is missing. The environment can complete the event; NOT the
+		// sessionId, because an invented identifier would tie observations to the wrong
+		// session. Lack of identity is lack of identity.
 		if p.HookEventName == "" {
 			p.HookEventName = RecoverEvent(body, env)
 		}
@@ -247,9 +247,9 @@ func ParseHookPayload(body []byte, env func(string) string) (HookPayload, bool) 
 	return p, true
 }
 
-// RecoverEvent recupera el nombre del evento por las dos vías que Grok ofrece, en orden: el
-// cuerpo, y si no, el entorno. Devuelve "" cuando ninguna contesta, y "" encamina al
-// deny-closed más estricto — nunca a un evento por defecto cómodo.
+// RecoverEvent recovers the event name through the two routes Grok offers, in order: the
+// body, and failing that, the environment. It returns "" when neither answers, and "" routes to the strictest
+// deny-closed — never to a convenient default event.
 func RecoverEvent(body []byte, env func(string) string) string {
 	if e := EventNameOf(body); e != "" {
 		return e
@@ -257,17 +257,17 @@ func RecoverEvent(body []byte, env func(string) string) string {
 	if env == nil {
 		return ""
 	}
-	// Se valida contra el conjunto cerrado: el entorno lo puede fijar cualquiera que lance el
-	// proceso, así que un valor arbitrario aquí no puede convertirse en un evento reconocido.
+	// It is validated against the closed set: the environment can be set by anyone who launches the
+	// process, so an arbitrary value here cannot become a recognized event.
 	if e := CanonicalEvent(strings.TrimSpace(env(EnvHookEvent))); IsKnownEvent(e) {
 		return e
 	}
 	return ""
 }
 
-// EventNameOf recupera `hookEventName` de un cuerpo que puede no parsear entero. Devuelve ""
-// cuando no puede, y "" encamina al deny-closed más estricto — NUNCA a un evento por defecto
-// cómodo. Adivinar aquí `PreToolUse` emitiría un veredicto que un `Stop` no honra.
+// EventNameOf recovers `hookEventName` from a body that may not parse in full. It returns ""
+// when it cannot, and "" routes to the strictest deny-closed — NEVER to a convenient default
+// event. Guessing `PreToolUse` here would emit a verdict that a `Stop` does not honor.
 func EventNameOf(body []byte) string {
 	var probe struct {
 		HookEventName string `json:"hookEventName"`

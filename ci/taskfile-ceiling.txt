@@ -1,0 +1,31 @@
+# The most tasks Taskfile.yml may have (scripts/check-taskfile-count.py, run by lint:taskfile-shape). It only falls; a
+# raise names each task above the old ceiling with the commit that added it, and the approval.
+# 427 -> 432, owner approval 2026-11-25T04:5xZ:
+#   lint:mktemp-cleanup and lint:mktemp-cleanup:dynamic (736bc506)
+#   lint:no-enterprise-imports (020fc65c)
+#   lint:engine-ready (d390a97c)
+#   ci:run-skipped-steps:selftest (the change that gave it back its own task, for the kept list;
+#     owner ruling 2026-11-25T00:0xZ)
+# 434 -> 427 (2026-11-26): removed 3 zero-caller wrapper tasks (lint:public-hub-gates:selftest,
+#   lint:cli-session-claims-selftest, lint:overlay-live-facts:selftest) and folded 4 internal-only
+#   lint:export selftests directly into lint:export.
+# 427 -> 425 (2026-11-27): folded lint:public-claims:selftest into lint:public-claims (updating
+#   docs/claims/README.md) and lint:export-license:selftest into lint:export-license / lint:export.
+# 425 -> 374 (2026-11-28): 51 checks whose only runner is ci/kept-checks.txt keep their command on their line of that
+#   list (name, a tab, the command; scripts/kept-checks.sh runs it) and no longer have a Taskfile entry.
+# 374 -> 356 (2026-11-29): deleted 18 tasks no workflow, hook or kept line ran (closed lots' checks, one-session reports,
+#   developer-box helpers), with the scripts and tests only they named.
+# 356 -> 340 (2026-11-29): dropped 16 wrappers whose scripts CI already runs; a workflow step or a document that named the
+#   task runs or names the script's command.
+# 340 -> 267 (2026-11-29): 73 more checks whose only runner is ci/kept-checks.txt keep their command on their line, as
+#   the 51 of 2026-11-28 did; the three mainline-ci steps that called one by name run its command.
+# 267 -> 259 (2026-11-29): folded 8 X:selftest tasks into X (each caller ran both or only the parent's own path); the
+#   mainline-ci battery steps go, their minutes added to the parent's step.
+# 259 -> 247 (2026-11-29): the checks no automatic run reached are wired: a line of ci/kept-checks.txt (pr-check's
+#   kept-checks job, which check needs) or a step of pr-check's static job; the eleven whose only runner is now that
+#   line, or that a static step replaces, have no Taskfile entry, and lint:cli-session-claims is deleted.
+# 247 -> 250, owner approval 2026-11-30 (given as 374 -> 377 on main before the cuts above landed):
+#   openapi:dump:licensed and openapi:check:licensed (1b7f55d3, merged by c0f0ac2a)
+#   sdk:test:packages (8ead4369, merged by 8a8b8384)
+#   lint:edition-names, added meanwhile, keeps its command on its line of ci/kept-checks.txt instead.
+250

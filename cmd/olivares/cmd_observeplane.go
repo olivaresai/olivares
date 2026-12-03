@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -402,6 +402,18 @@ func observeCell(v string) string {
 		return "-"
 	}
 	return v
+}
+
+// observeJoinList renders a string slice for a table cell without Go's bracket syntax.
+func observeJoinList(v []string) string {
+	out := ""
+	for i, s := range v {
+		if i > 0 {
+			out += ","
+		}
+		out += s
+	}
+	return out
 }
 
 // observeBool renders a boolean as a word rather than Go's true/false, which

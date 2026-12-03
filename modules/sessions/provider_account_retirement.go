@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,8 +14,9 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/accountname"
 )
 
-// Provider custody is tenant-wide configuration, not authority of the retiring
-// human. These reads preserve homes and reservations. Unknown stored metadata
+// Provider custody is tenant-wide configuration, except a person's own account,
+// whose owner_ref the retirement step reads as that person's (retirementBlockers).
+// These reads preserve homes and reservations. Any other unknown stored metadata
 // invalidates the pass; it is never interpreted as ownership or as absence.
 func providerAccountRetirementUnknowns(ctx context.Context, sc store.Scope) ([]string, error) {
 	var unknown []string
@@ -33,11 +34,11 @@ func providerAccountRetirementUnknowns(ctx context.Context, sc store.Scope) ([]s
 			invalid := false
 			for _, rec := range rows {
 				if kind == providerProfileKind {
-					// No supported writer assigns owner_ref. Even another real
-					// person's id is unknown, not an unrelated owner to ignore.
+					// owner_ref is a person's account id (CreateOwnProviderAccount),
+					// which the retirement step's scan reads; anything else is unknown.
 					if !rec.IsNull(colPPOwnerRef) {
 						owner, ok := rec[colPPOwnerRef].(string)
-						invalid = !ok || owner != ""
+						invalid = !ok || owner != "" && !validOwnerRef(owner)
 					}
 				} else {
 					invalid = !knownAccountHomeOperation(rec)
@@ -60,6 +61,12 @@ func providerAccountRetirementUnknowns(ctx context.Context, sc store.Scope) ([]s
 		}
 	}
 	return unknown, nil
+}
+
+// validOwnerRef reports whether owner is an account id spelled as the engine allocates it.
+func validOwnerRef(owner string) bool {
+	id, err := model.ParseID(owner)
+	return err == nil && !id.IsZero() && id.String() == owner
 }
 
 // The journal's nine strings are consumed only as operation identity, home

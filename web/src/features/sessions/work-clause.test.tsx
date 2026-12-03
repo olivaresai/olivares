@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,7 +12,8 @@
 import { readFileSync } from 'node:fs'
 import type { ReactNode } from 'react'
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { usePreferencesStore } from '@/stores/preferences'
 import { renderIntel } from '@/test/intel'
 import { RecentWork } from '@/features/home/recent-work'
 import { mergeSessions } from './provenance'
@@ -86,6 +87,10 @@ function live(over: Partial<LiveDTO> = {}): LiveDTO {
     ...over,
   }
 }
+
+// Finished sessions are hidden by default (V12, Show finished): these cases read rows of
+// every state, so they start with them shown.
+beforeEach(() => usePreferencesStore.setState({ finishedShown: true }))
 
 describe('the action a session reports renders as an identifier', () => {
   it('the action and the resource are code; the separator is plain', () => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -24,9 +24,10 @@
 // ⛔ AND AN ABSENT REFERENCE IS NOT AN EMPTY ONE. With nothing to copy this renders the
 //    caller's own sentence for absence, never a button that copies "".
 import { Check, Copy } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { refTail } from '@/features/shared/entity-names'
+import { copyText, useBriefFlag } from '@/components/ui/use-copy'
 import { cn } from '@/lib/utils'
 import './i18n'
 
@@ -41,20 +42,16 @@ export function RefChip({
   className?: string
 }) {
   const { t } = useTranslation('sessions')
-  const [copied, setCopied] = useState(false)
+  const [copied, markCopied] = useBriefFlag(1200)
 
   if (!value)
     return <span className="text-caption text-muted-foreground">{absent}</span>
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1200)
-    } catch {
-      // Insecure context or a denied permission: the value is still on screen and
-      // selectable. An operator does not need a toast about a clipboard.
-    }
+    // Insecure context or a denied permission: the value is still on screen and
+    // selectable. An operator does not need a toast about a clipboard.
+    if (!(await copyText(value))) return
+    markCopied()
   }
 
   return (
@@ -69,7 +66,7 @@ export function RefChip({
       className={cn(
         'group inline-flex max-w-full items-center gap-1.5 rounded-sm border border-border bg-muted px-1.5 py-0.5',
         'font-mono text-caption text-muted-foreground',
-        'outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+        'outline-none hover:text-foreground focus-ring',
         className,
       )}
     >

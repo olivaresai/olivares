@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -65,6 +65,7 @@ top="$(git rev-parse --show-toplevel 2>/dev/null)" || top=""
 # NUL-separated end to end, and a census entry that cannot be stat'd is now REPORTED rather than
 # skipped, because "I could not look at this one" is the third answer and it was being spent as
 # a silent pass.
+CANDS=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 CENSUS="$(mktemp)"; trap 'rm -f "$CENSUS" "$CANDS"' EXIT
 git ls-files -z --cached --others --exclude-standard > "$CENSUS" \
 	|| blind "git ls-files failed; the file set is UNKNOWN, not empty"
@@ -82,15 +83,15 @@ count="$(tr -cd '\0' < "$CENSUS" | wc -c)"
 # reaches the ordered check. -l stops at the first hit per file; the ORDER is still decided by
 # awk below, on the few survivors.
 CANDS="$(mktemp)"
-# ⛔ EL `--` NO ES ADORNO: sin él, `xargs` añade los operandos DETRÁS del patrón y `grep` se come
-# un fichero llamado `--help` COMO OPCIÓN — imprime su ayuda, sale 0, y este script descarta el
-# diagnóstico (`2>/dev/null || true`) y sigue. Medido contra un señuelo de dos ficheros, `ok.md`
-# y `--help` con el triple dentro: **CLEAN, rc=0**.
+# ⛔ THE `--` IS NOT DECORATION: without it, `xargs` appends the operands AFTER the pattern and `grep` swallows
+# a file called `--help` AS AN OPTION — it prints its help, exits 0, and this script discards the
+# diagnostic (`2>/dev/null || true`) and carries on. Measured against a decoy of two files, `ok.md`
+# and `--help` with the triple inside: **CLEAN, rc=0**.
 #
-# Sólo el nombre de la RAÍZ viaja desnudo: `sub/--help` lleva prefijo y `grep` ni lo mira como
-# opción, así que el agujero es estrecho — y por eso el fixture de la casilla tiene UN solo
-# culpable, en la raíz. Con un segundo fichero cualquiera el caso da DIRTY por otra razón y la
-# casilla pasaría sin ejercitar nada (me pasó al medirlo la primera vez).
+# Only the name at the ROOT travels bare: `sub/--help` has a prefix and `grep` does not even see it as an
+# option, so the hole is narrow — and that is why the fixture of the case has ONE single
+# culprit, at the root. With any second file the case gives DIRTY for another reason and the
+# case would pass without exercising anything (it happened to me when I first measured it).
 xargs -0 -r grep -lZIE '^<<<<<<< ' -- < "$CENSUS" > "$CANDS" 2>/dev/null || true
 
 # The census entries the scan could not even stat. A path with a newline used to land here and

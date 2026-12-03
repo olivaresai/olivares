@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,6 +14,7 @@ import type {
   ReactElement,
   ReactNode,
 } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Area,
@@ -45,7 +46,7 @@ type TooltipContent = ComponentProps<typeof Tooltip>['content']
 type Formatter = (value: number) => string
 const identity: Formatter = (v) => String(v)
 
-const AXIS_FONT = 11
+const AXIS_FONT = 12
 
 /** A series in a multi-line / multi-area trend chart. */
 export interface SeriesSpec {
@@ -56,6 +57,38 @@ export interface SeriesSpec {
 }
 
 // --- frame -------------------------------------------------------------------
+
+/**
+ * NO TAB STOP INSIDE A CHART BUT ITS SURFACE. recharts draws its z-index layers (areas,
+ * lines, axes, the cursor, the active dot) as bare <g> elements and renders into them
+ * through React portals. React listens for every event, focus included, on a portal's
+ * container, and Chromium makes an SVG element with focus listeners focusable: each layer
+ * was a Tab stop with no box, four or five for each trend (nine on Operations at 390 px,
+ * measured by the every-route walk), and one inside a decorative sparkline's aria-hidden wrapper.
+ * A layer holds nothing to operate (the chart's surface is its keyboard stop), so every
+ * layer the frame holds leaves the Tab order, also the ones recharts adds later.
+ */
+const CHART_LAYER = 'g[class^="recharts-zIndex-layer_"]'
+
+function untabLayers(root: ParentNode) {
+  for (const layer of root.querySelectorAll(CHART_LAYER))
+    if (layer.getAttribute('tabindex') !== '-1')
+      layer.setAttribute('tabindex', '-1')
+}
+
+/** The ref of a chart's wrapper: its layers stay out of the Tab order. */
+function useLayersOutOfTabOrder() {
+  const [node, setNode] = useState<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    if (!node) return
+    untabLayers(node)
+    // Only nodes added or removed: setting the attribute is no mutation this watches.
+    const observer = new MutationObserver(() => untabLayers(node))
+    observer.observe(node, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [node])
+  return setNode
+}
 
 /** Wraps a Recharts element in a responsive box with a calm empty state. A chart
  *  with no data must NOT render an axis cross with nothing on it — that reads as a
@@ -74,6 +107,7 @@ function ChartFrame({
   className?: string
 }) {
   const { t } = useTranslation('common')
+  const layers = useLayersOutOfTabOrder()
   if (empty) {
     return (
       <div
@@ -90,7 +124,7 @@ function ChartFrame({
     )
   }
   return (
-    <div style={{ width: '100%', height }} className={className}>
+    <div ref={layers} style={{ width: '100%', height }} className={className}>
       <ResponsiveContainer width="100%" height="100%">
         {children}
       </ResponsiveContainer>
@@ -143,7 +177,7 @@ function makeTooltip(
               <span className="flex items-center gap-1.5 text-muted-foreground">
                 <span
                   aria-hidden
-                  className="size-2 rounded-[2px]"
+                  className="size-2 rounded-full"
                   style={{ backgroundColor: entry.color ?? theme.mutedText }}
                 />
                 {entry.name}
@@ -240,7 +274,7 @@ export function TrendChart({
           tick={{ fill: theme.mutedText, fontSize: AXIS_FONT }}
           tickFormatter={xTickFormatter}
           tickLine={false}
-          axisLine={{ stroke: theme.grid }}
+          axisLine={{ stroke: theme.border }}
           minTickGap={24}
         />
         <YAxis
@@ -459,7 +493,7 @@ export function CategoryBarChart({
                 tick={{ fill: theme.mutedText, fontSize: AXIS_FONT }}
                 tickFormatter={categoryFormatter}
                 tickLine={false}
-                axisLine={{ stroke: theme.grid }}
+                axisLine={{ stroke: theme.border }}
                 minTickGap={8}
               />
               <YAxis
@@ -492,7 +526,7 @@ export function CategoryBarChart({
                 fill={
                   colorByCategory
                     ? theme.series[i % theme.series.length]
-                    : (color ?? theme.accent)
+                    : (color ?? theme.lead)
                 }
               />
             ))}
@@ -598,7 +632,7 @@ export function ChartLegend({
           <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
             <span
               aria-hidden
-              className="size-2 shrink-0 rounded-[2px]"
+              className="size-2 shrink-0 rounded-full"
               style={{ backgroundColor: it.color }}
             />
             <span className="truncate">{it.label}</span>
@@ -629,12 +663,14 @@ export function Sparkline({
   className?: string
 }) {
   const theme = useChartTheme()
-  const stroke = color ?? theme.accent
+  const layers = useLayersOutOfTabOrder()
+  const stroke = color ?? theme.lead
   if (data.length === 0) return <div style={{ height }} className={className} />
   return (
     // Decorative micro-trend: it is always paired with a textual delta beside it, so
     // it is hidden from AT rather than adding a nameless graphic to the tree.
     <div
+      ref={layers}
       aria-hidden="true"
       style={{ width: '100%', height }}
       className={className}
@@ -690,7 +726,7 @@ export function RadialGauge({
   /** Accessible name for the gauge. Pass the metric (e.g. "Robustness") — the
    * label/caption painted inside the arc are NOT exposed in a role=img name.*/
   ariaLabel?: string
-  tone?: 'accent' | 'success' | 'warning' | 'danger'
+  tone?: 'neutral' | 'success' | 'warning' | 'danger'
   className?: string
 }) {
   const theme = useChartTheme()
@@ -718,8 +754,8 @@ export function RadialGauge({
         ? theme.warning
         : tone === 'danger'
           ? theme.danger
-          : tone === 'accent'
-            ? theme.accent
+          : tone === 'neutral'
+            ? theme.lead
             : clamped >= 80
               ? theme.success
               : clamped >= 50
@@ -835,7 +871,7 @@ export function StatusBar({
             ))}
       </div>
       {showLegend ? (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+        <ul className="flex flex-wrap gap-x-4.5 gap-y-1">
           {segments.map((s) => (
             <li
               key={s.key}
@@ -843,7 +879,7 @@ export function StatusBar({
             >
               <span
                 aria-hidden
-                className="size-2 rounded-[2px]"
+                className="size-2 rounded-full"
                 style={{ backgroundColor: s.color }}
               />
               <span>{s.label}</span>

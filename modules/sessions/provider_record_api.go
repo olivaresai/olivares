@@ -1,12 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package sessions
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -15,6 +17,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // The provider-record administration surface, under /v1/m/sessions/providers.
@@ -48,7 +51,9 @@ func (m *Module) providerRecordRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/providers/{ref}", permProviderRead, m.handleGetProviderRecord)
 	reg.Handle("PATCH", "/providers/{ref}", permProviderWrite, m.handlePatchProviderRecord)
 	reg.Handle("POST", "/providers/{ref}/test", permProviderWrite, m.handleTestProviderRecord)
-	reg.Handle("POST", "/providers/{ref}/revoke", permProviderAdmin, m.handleRevokeProviderRecord)
+	// A person revokes the key they added as their own (provider_record_owner.go); any other
+	// key's revoke needs sessions:provider:admin, which the handler asks.
+	reg.Handle("POST", "/providers/{ref}/revoke", permProviderWrite, m.handleRevokeProviderRecord)
 }
 
 // providerRecordDTO is the ONLY shape a reader ever sees.
@@ -84,6 +89,16 @@ type providerRecordDTO struct {
 	CreatedAt      string `json:"created_at,omitempty"`
 	UpdatedAt      string `json:"updated_at,omitempty"`
 	RevokedAt      string `json:"revoked_at,omitempty"`
+	// RotatedAt is when the current key was stored: on create or by a rotation.
+	// Absent for a record without a key, or when the engine does not know it.
+	RotatedAt string `json:"rotated_at,omitempty"`
+	// Own is true for a key the caller added as their own: nobody else lists, reads or uses
+	// it, an administrator included, and its owner disables, enables and revokes it.
+	Own bool `json:"own,omitempty"`
+	// Shared is true for an organization key an administrator shared with everyone on the
+	// server (Olivares AI Engineer). An organization key that is not shared is the
+	// administrators' and its assignees'.
+	Shared bool `json:"shared,omitempty"`
 }
 
 // createProviderRecordRequest registers one provider. APIKey is the only field that
@@ -95,6 +110,10 @@ type createProviderRecordRequest struct {
 	Service      string  `json:"service,omitempty"`
 	APIKey       string  `json:"api_key"`
 	DefaultModel *string `json:"default_model"`
+	// Organization adds a key nobody owns, for the organization, instead of the caller's own
+	// (Olivares AI Engineer; sessions:provider:admin). Absent or false, the key is the
+	// caller's own.
+	Organization bool `json:"organization,omitempty"`
 }
 
 // patchProviderRecordRequest renames, re-endpoints and/or rotates. Kind is absent
@@ -105,6 +124,26 @@ type patchProviderRecordRequest struct {
 	BaseURL      *string `json:"base_url"`
 	APIKey       *string `json:"api_key"`
 	DefaultModel *string `json:"default_model"`
+	// State is "active" or "disabled"; a revoked provider stays revoked.
+	State *string `json:"state"`
+	// Shared shares an organization key with everyone on the server, or stops sharing it
+	// (Olivares AI Engineer; sessions:provider:admin). A person's own key is never shared.
+	Shared *bool `json:"shared"`
+}
+
+// fields names what the request asks to change, for the record of a refusal: names, never values.
+func (b patchProviderRecordRequest) fields() []string {
+	var out []string
+	for name, set := range map[string]bool{
+		"display_name": b.DisplayName != nil, "base_url": b.BaseURL != nil, "api_key": b.APIKey != nil,
+		"default_model": b.DefaultModel != nil, "state": b.State != nil, "shared": b.Shared != nil,
+	} {
+		if set {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func toProviderRecordDTO(r ProviderRecord) providerRecordDTO {
@@ -119,6 +158,10 @@ func toProviderRecordDTO(r ProviderRecord) providerRecordDTO {
 		DefaultModel: r.DefaultModel, Capabilities: r.Capabilities,
 		ProbeState: r.ProbeState, ProbeDetail: r.ProbeDetail, ProbeLatencyMS: r.ProbeMillis,
 		ProbedAt: r.ProbedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, RevokedAt: r.RevokedAt,
+		RotatedAt: r.RotatedAt,
+		// Only its owner is ever shown a person's own key (ownedRecordRefuses).
+		Own:    r.OwnerRef != "",
+		Shared: r.Shared,
 	}
 }
 
@@ -136,7 +179,7 @@ func (m *Module) handleListProviderRecords(w http.ResponseWriter, r *http.Reques
 		return m.ListProviderRecords(r.Context(), mc.Tenant, state, kind, q)
 	}, func(rec ProviderRecord) error { return m.requireRecordAccess(r.Context(), mc, rec.Ref) })
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	out := listResponse[providerRecordDTO]{Items: make([]providerRecordDTO, 0, len(records))}
@@ -150,20 +193,26 @@ func (m *Module) handleListProviderRecords(w http.ResponseWriter, r *http.Reques
 // handleCreateProviderRecord registers one provider credential; the engine seals the value and returns only a four-character hint.
 func (m *Module) handleCreateProviderRecord(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if err := providerStepUp(r, mc.Principal); err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	var body createProviderRecordRequest
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
+	owner, err := m.keyOwnerFor(r.Context(), mc, body.Organization)
+	if err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
 	rec, err := m.CreateProviderRecord(r.Context(), mc.Tenant, CreateProviderRecordInput{
 		Kind: body.Kind, Service: body.Service, DisplayName: body.DisplayName, BaseURL: body.BaseURL, APIKey: body.APIKey,
 		DefaultModel: body.DefaultModel,
 		Actor:        mc.Principal,
+		ownerPerson:  owner,
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, toProviderRecordDTO(rec))
@@ -173,50 +222,120 @@ func (m *Module) handleCreateProviderRecord(w http.ResponseWriter, r *http.Reque
 func (m *Module) handleGetProviderRecord(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	ref, err := m.addressedRecord(r.Context(), mc, chi.URLParam(r, "ref"))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	rec, err := m.GetProviderRecord(r.Context(), mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toProviderRecordDTO(rec))
 }
 
 // handlePatchProviderRecord renames a provider, changes its endpoint and/or rotates its credential in place.
+//
+// Using a key is not changing it: a person's own key is changed by that person alone (anyone
+// else is answered as for a key that does not exist), and a key nobody owns by its
+// administrators (sessions:provider:admin), never by who may only use it. Every refused change
+// of a key that exists is in the tenant's record.
 func (m *Module) handlePatchProviderRecord(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var body patchProviderRecordRequest
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	if body.DisplayName == nil && body.BaseURL == nil && body.APIKey == nil && body.DefaultModel == nil {
-		writeJSON(w, http.StatusBadRequest, errorBody("nothing to change: provide display_name, base_url, api_key and/or default_model"))
+	if body.DisplayName == nil && body.BaseURL == nil && body.APIKey == nil && body.DefaultModel == nil && body.State == nil && body.Shared == nil {
+		writeJSON(w, http.StatusBadRequest, errorBody("nothing to change: provide display_name, base_url, api_key, default_model, state and/or shared"))
+		return
+	}
+	asked := chi.URLParam(r, "ref")
+	refuse := func(err error) {
+		m.recordChangeRefused(r.Context(), mc, asked, body.fields())
+		writeRunErr(w, r, err)
+	}
+	if body.Shared != nil {
+		// Sharing an organization key is the edition's and the administrators' (EDITIONS P5).
+		if err := m.mayHoldOrganizationKeys(r.Context(), mc); err != nil {
+			refuse(err)
+			return
+		}
+	}
+	// A person's own key is disabled or enabled by that person (EDITIONS P1); a key nobody owns
+	// by its administrators (sessions:provider:admin).
+	if body.State != nil && !m.mayAdministerRecord(r.Context(), mc, asked) {
+		// Disabling stops every bound session as revoking does, so it needs the same right.
+		m.recordChangeRefused(r.Context(), mc, asked, body.fields())
+		writeJSON(w, http.StatusForbidden, errorBody("disabling or enabling a provider needs "+string(permProviderAdmin)))
 		return
 	}
 	if body.BaseURL != nil || body.APIKey != nil {
 		// Replacing the key or the address changes what every bound session sends, so it
 		// asks for the same step-up as adding the provider; a rename does not (Root 01:0xZ).
 		if err := providerStepUp(r, mc.Principal); err != nil {
-			writeRunErr(w, err)
+			writeRunErr(w, r, err)
 			return
 		}
 	}
-	ref, err := m.addressedRecord(r.Context(), mc, chi.URLParam(r, "ref"))
+	ref, err := m.addressedRecord(r.Context(), mc, asked)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
+		return
+	}
+	if ref != strings.TrimSpace(asked) {
+		// Another person's own key, or one the caller may not use: answered below exactly as a
+		// key that does not exist, and recorded when it does.
+		m.recordChangeRefused(r.Context(), mc, asked, body.fields())
+	} else if err := m.mayChangeRecord(r.Context(), mc, ref); err != nil {
+		refuse(err)
 		return
 	}
 	rec, err := m.PatchProviderRecord(r.Context(), mc.Tenant, ref, ProviderRecordPatch{
 		DisplayName: body.DisplayName, BaseURL: body.BaseURL, APIKey: body.APIKey,
-		DefaultModel: body.DefaultModel,
-		Actor:        mc.Principal,
+		DefaultModel: body.DefaultModel, State: body.State, Shared: body.Shared,
+		Actor: mc.Principal,
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toProviderRecordDTO(rec))
+}
+
+// errChangeNeedsKeyAdmin refuses a change of a key nobody owns to who may only use it.
+var errChangeNeedsKeyAdmin = forbiddenErr("changing a key you do not own needs " + string(permProviderAdmin) + ": using a key does not let you change it")
+
+// mayChangeRecord is the owner rule of a write on a record the caller may address: its owner
+// (addressedRecord let only them through) changes a person's own key; a key nobody owns is
+// changed by its administrators alone.
+func (m *Module) mayChangeRecord(ctx context.Context, mc api.ModuleContext, ref string) error {
+	account, person, err := m.recordOwners(ctx, mc.Tenant, ref)
+	if err != nil {
+		return err
+	}
+	if account != "" || person != "" || m.mayAdministerProviders(ctx, mc) {
+		return nil
+	}
+	return errChangeNeedsKeyAdmin
+}
+
+// recordChangeRefused writes a refused change of the record ref to the tenant's record. A
+// reference no record has is not recorded; a record that cannot be written is logged, and the
+// refusal stands either way.
+func (m *Module) recordChangeRefused(ctx context.Context, mc api.ModuleContext, ref string, fields []string) {
+	ref = strings.TrimSpace(ref)
+	if m.Data == nil || !validProviderRecordRef(ref) {
+		return
+	}
+	rec, err := m.GetProviderRecord(ctx, mc.Tenant, ref)
+	if err != nil {
+		return
+	}
+	err = m.Data.Mutate(context.WithoutCancel(ctx), mc.Tenant, func(sc store.Scope) error {
+		return appendProviderChangeRefused(ctx, sc, mc.Principal, rec, fields)
+	})
+	if err != nil && m.log != nil {
+		m.log.Error("sessions: a refused change of a provider key could not be recorded", "provider_ref", rec.Ref, "error", err)
+	}
 }
 
 // handleTestProviderRecord lists models; deep=true also qualifies the selected model.
@@ -229,12 +348,12 @@ func (m *Module) handleTestProviderRecord(w http.ResponseWriter, r *http.Request
 
 	ref, err := m.addressedRecord(r.Context(), mc, chi.URLParam(r, "ref"))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	rec, err := m.TestProviderRecord(r.Context(), mc.Tenant, ref, deep == "true")
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	// A probe that REACHED the provider and was refused is a successful test with a
@@ -246,14 +365,19 @@ func (m *Module) handleTestProviderRecord(w http.ResponseWriter, r *http.Request
 
 // handleRevokeProviderRecord withdraws a provider credential for good; the record keeps its id so the sessions it authorized still read truthfully.
 func (m *Module) handleRevokeProviderRecord(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	ref, err := m.addressedRecord(r.Context(), mc, chi.URLParam(r, "ref"))
+	ref, err := m.addressedRecordForRevoke(r.Context(), mc, chi.URLParam(r, "ref"))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
+		return
+	}
+	if !m.mayAdministerRecord(r.Context(), mc, ref) {
+		m.recordChangeRefused(r.Context(), mc, ref, []string{"revoke"})
+		writeJSON(w, http.StatusForbidden, errorBody("revoking a provider needs "+string(permProviderAdmin)))
 		return
 	}
 	rec, err := m.RevokeProviderRecord(r.Context(), mc.Principal, mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toProviderRecordDTO(rec))
@@ -272,6 +396,9 @@ func providerStepUp(r *http.Request, p auth.Principal) error {
 	refusal := auth.StepUpRefusal(r.Context(), p)
 	if errors.Is(refusal, auth.ErrRightsDataStale) {
 		return &codedRunErr{&runErr{http.StatusForbidden, refusal.Error()}, "rights_data_stale"}
+	}
+	if errors.Is(refusal, auth.ErrStepUpPolicyUnavailable) {
+		return &codedRunErr{&runErr{http.StatusServiceUnavailable, auth.StepUpPolicyUnavailableSentence}, "policy_unavailable"}
 	}
 	return &codedRunErr{&runErr{http.StatusForbidden, refusal.Error()}, "step_up_required"}
 }

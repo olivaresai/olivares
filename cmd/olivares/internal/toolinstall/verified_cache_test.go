@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type countedVerifier struct {
@@ -29,9 +30,11 @@ func TestConcurrentInventoryReadsVerifyAReleaseOnce(t *testing.T) {
 	f := newFixture(t)
 	f.engine.verified = NewVerifiedCache()
 	f.publish(fxVersion)
-	if _, _, err := f.install(fxVersion); err != nil {
+	rec, _, err := f.install(fxVersion)
+	if err != nil {
 		t.Fatal(err)
 	}
+	settle(t, rec.Destination.ReleaseDir)
 	v := &countedVerifier{SignatureVerifier: f.verifier}
 	f.claude.verifier = v
 	start := make(chan struct{})
@@ -113,6 +116,20 @@ func hashesDuring(t *testing.T, f func()) int64 {
 	return fileHashes.Load() - before
 }
 
+// settle waits until a read may keep the release in releaseDir (KeepableAfter): every
+// entry last changed more than racyMargin ago. A test that counts a kept release (a
+// read that hashes nothing) waits for it first. Only the ctime decides, and a ctime
+// cannot be set back, so this waits instead of backdating; the wait is under racyMargin
+// on a filesystem with sub-second timestamps.
+func settle(t *testing.T, releaseDir string) {
+	t.Helper()
+	at, ok := KeepableAfter(releaseDir)
+	if !ok {
+		t.Fatalf("the release in %s has no identity to wait on", releaseDir)
+	}
+	time.Sleep(time.Until(at) + time.Millisecond)
+}
+
 // cachedArchiveInstall installs the Codex release-archive fixture (the archive path
 // OpenCode and Ollama share) with a cache-backed engine.
 func cachedArchiveInstall(t *testing.T) (*Engine, RequestV2, *PlanV2, string) {
@@ -146,7 +163,8 @@ func archiveState(t *testing.T, e *Engine, root string) Installed {
 }
 
 func TestVerifiedReleaseIsNotRehashedWhileUnchanged(t *testing.T) {
-	engine, req, _, _ := cachedArchiveInstall(t)
+	engine, req, plan, _ := cachedArchiveInstall(t)
+	settle(t, plan.Selection.Destination.ReleaseDir)
 	if n := hashesDuring(t, func() {
 		if in := archiveState(t, engine, req.DestRoot); in.State != StateInstalled {
 			t.Fatalf("first read: %+v", in)
@@ -189,18 +207,38 @@ func TestVerifiedReleaseIsCheckedAgainWhenAnyPartChanges(t *testing.T) {
 			}
 			rewrite(t, exe, b)
 		}},
-		{"a rewritten receipt", func(t *testing.T, _, receipt string) {
+		// The receipt's digest is in the key, so a receipt with other bytes is checked
+		// again even where its timestamps would not show the write. A rewrite with the
+		// same bytes changes nothing a check reads. Here: the same JSON with one newline
+		// turned into a space, same size, mtime put back.
+		{"a rewritten receipt (other bytes, same size and mtime)", func(t *testing.T, _, receipt string) {
+			fi, err := os.Stat(receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
 			b, err := os.ReadFile(receipt)
 			if err != nil {
 				t.Fatal(err)
 			}
+			i := bytes.LastIndexByte(b, '\n')
+			if i < 0 {
+				t.Fatalf("receipt has no newline to rewrite: %q", b)
+			}
+			b[i] = ' '
 			rewrite(t, receipt, b)
+			if err := os.Chtimes(receipt, fi.ModTime(), fi.ModTime()); err != nil {
+				t.Fatal(err)
+			}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			engine, req, _, exe := cachedArchiveInstall(t)
+			engine, req, plan, exe := cachedArchiveInstall(t)
 			receipt := filepath.Join(filepath.Dir(filepath.Dir(exe)), ReceiptFile)
+			settle(t, plan.Selection.Destination.ReleaseDir)
 			archiveState(t, engine, req.DestRoot) // verified and kept
+			if n := hashesDuring(t, func() { archiveState(t, engine, req.DestRoot) }); n != 0 {
+				t.Fatalf("the release was not kept before the change: %d files hashed", n)
+			}
 			tc.change(t, exe, receipt)
 			if n := hashesDuring(t, func() {
 				if in := archiveState(t, engine, req.DestRoot); in.State != StateInstalled {
@@ -213,12 +251,78 @@ func TestVerifiedReleaseIsCheckedAgainWhenAnyPartChanges(t *testing.T) {
 	}
 }
 
+// freshWindow is how soon after its last write a release is read below. A cache that
+// tells a later write from no write must not keep a release that young: the coarse clock
+// that stamps files advances once per tick, 10 ms at HZ=100, and a later write within
+// that tick carries the same timestamps. Half of racyMargin leaves room for that tick.
+const freshWindow = racyMargin / 2
+
+// File timestamps advance with the kernel's coarse clock: a same-size write of other
+// bytes that lands in the tick of the change before it leaves device, inode, size, mtime
+// and ctime as they were, and a read cannot tell it from no write at all. So a release
+// changed that recently must not be kept: its next read checks it in full again. Neither
+// tick can be forced from user space, so this asserts that rule (two reads of a release
+// written moments ago both check it), then that a same-size write with the modification
+// time put back, which leaves only the bytes and the ctime changed, is refused.
+func TestAReleaseChangedWithinATimestampTickIsNotKept(t *testing.T) {
+	engine, req, _, exe := cachedArchiveInstall(t)
+	original, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 1; ; attempt++ {
+		start := time.Now()
+		rewrite(t, exe, original) // a write: the ctime is now, nothing else changes
+		var hashed [2]int64
+		for i := range hashed {
+			hashed[i] = hashesDuring(t, func() {
+				if in := archiveState(t, engine, req.DestRoot); in.State != StateInstalled {
+					t.Fatalf("read %d of a rewritten release: %+v", i+1, in)
+				}
+			})
+		}
+		elapsed := time.Since(start)
+		if hashed[0] == 0 {
+			t.Fatal("the first read after a write did not check the release")
+		}
+		if hashed[1] != 0 {
+			break
+		}
+		// A runner slower than freshWindow may have let the release age between the reads.
+		if elapsed < freshWindow {
+			t.Fatalf("a release written %v before its first read was kept: the second read hashed nothing", elapsed)
+		}
+		if attempt == 5 {
+			t.Fatalf("five attempts took %v or more; this runner cannot read a release within %v of a write", freshWindow, freshWindow)
+		}
+	}
+	tampered := bytes.Clone(original)
+	tampered[len(tampered)-2] ^= 1
+	rewrite(t, exe, tampered)
+	if err := os.Chtimes(exe, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if n := hashesDuring(t, func() {
+		if in := archiveState(t, engine, req.DestRoot); in.State != StateDamaged {
+			t.Fatalf("a same-size write with the modification time put back: %+v", in)
+		}
+	}); n == 0 {
+		t.Fatal("a same-size write with the modification time put back was not checked again")
+	}
+}
+
 // A tampered executable is refused, and the refusal is never kept: every read
 // checks it again and refuses again.
 func TestATamperedReleaseIsRefusedAtEveryRead(t *testing.T) {
-	engine, req, _, exe := cachedArchiveInstall(t)
+	engine, req, plan, exe := cachedArchiveInstall(t)
+	settle(t, plan.Selection.Destination.ReleaseDir)
 	archiveState(t, engine, req.DestRoot)
 	rewrite(t, exe, []byte("#!/bin/sh\necho tampered\n"))
+	settle(t, plan.Selection.Destination.ReleaseDir) // old enough to keep, were it kept
 	for i := 0; i < 2; i++ {
 		if n := hashesDuring(t, func() {
 			if in := archiveState(t, engine, req.DestRoot); in.State != StateDamaged {
@@ -234,6 +338,7 @@ func TestATamperedReleaseIsRefusedAtEveryRead(t *testing.T) {
 // without the cache checks every read, as before.
 func TestForgetInstallAndNoCacheCheckInFull(t *testing.T) {
 	engine, req, plan, _ := cachedArchiveInstall(t)
+	settle(t, plan.Selection.Destination.ReleaseDir)
 	archiveState(t, engine, req.DestRoot)
 	engine.ForgetVerified(DriverCodex)
 	if n := hashesDuring(t, func() { archiveState(t, engine, req.DestRoot) }); n == 0 {
@@ -242,6 +347,7 @@ func TestForgetInstallAndNoCacheCheckInFull(t *testing.T) {
 	if _, _, err := engine.InstallV2(context.Background(), req, plan, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	settle(t, plan.Selection.Destination.ReleaseDir)
 	if n := hashesDuring(t, func() { archiveState(t, engine, req.DestRoot) }); n == 0 {
 		t.Fatal("the read after an install was not a full check")
 	}
@@ -263,6 +369,7 @@ func TestVerifiedClaudeReleaseRechecksItsManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	settle(t, rec.Destination.ReleaseDir)
 	claudeState := func() Installed {
 		t.Helper()
 		inv, err := f.engine.List(context.Background(), f.root)
@@ -315,9 +422,11 @@ func TestVerifiedEntryHoldsOnlyForItsVerifierPosture(t *testing.T) {
 	f := newFixture(t)
 	f.engine.verified = NewVerifiedCache()
 	f.publish(fxVersion)
-	if _, _, err := f.install(fxVersion); err != nil {
+	rec, _, err := f.install(fxVersion)
+	if err != nil {
 		t.Fatal(err)
 	}
+	settle(t, rec.Destination.ReleaseDir)
 	if in := claudeState(t, f.engine, f.root); in.State != StateInstalled {
 		t.Fatalf("verifying engine: %+v", in)
 	}
@@ -354,6 +463,7 @@ func TestAnUnverifiedReleaseIsReadOnceWhileItsExecutableIsUnchanged(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	settle(t, rec.Destination.ReleaseDir)
 	unavailable := NewClaudeWithTrust(ClaudeOptions{Verifier: UnavailableVerifier{}}, f.key.Public, f.key.Fingerprint)
 	observer := NewEngine(NewCatalog(unavailable), EngineOptions{Verified: f.engine.verified})
 	if n := hashesDuring(t, func() {
@@ -433,6 +543,10 @@ func TestAReleaseReadThroughADirectoryLinkIsNeverKept(t *testing.T) {
 	if err := os.Symlink(target, bin); err != nil {
 		t.Fatal(err)
 	}
+	// The link and the release directory changed just now; once that is older than the
+	// margin, only the link keeps the release from being kept. settle cannot wait on a
+	// release that has no identity, so this waits the margin itself.
+	time.Sleep(racyMargin + time.Millisecond)
 	for i := 0; i < 2; i++ {
 		if n := hashesDuring(t, func() {
 			if in := claudeState(t, f.engine, f.root); in.State != StateInstalled {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,8 +26,8 @@ func TestCommunityRejectsChangeClassPolicies(t *testing.T) {
 		"bound to a record":     {"required_approvals": 1, "match": map[string]any{"action": "gitpublish.push"}, "change_record": map[string]any{"system": "servicenow", "key": "CHG0030001"}},
 	} {
 		r := h.do("POST", govPath+"/policies", admin, map[string]any{"name": "p", "kind": "approval", "enabled": true, "spec": spec}, tenantHdr(tenant))
-		if r.code != http.StatusNotImplemented {
-			t.Errorf("%s = %d %s, want 501", name, r.code, r.raw)
+		if r.code != http.StatusForbidden {
+			t.Errorf("%s = %d %s, want 403", name, r.code, r.raw)
 		}
 	}
 	// A plain review of the action stays available.
@@ -70,7 +70,7 @@ func TestCommunityRejectsUpdatingAPolicyIntoAChangeClassPolicy(t *testing.T) {
 	id, _ := created.body["id"].(string)
 	updated := h.do("PUT", govPath+"/policies/"+id, admin, map[string]any{"name": "q", "kind": "approval", "enabled": true,
 		"spec": map[string]any{"required_approvals": 2, "match": map[string]any{"action": "gitpublish.push", "change_class": "sensitive"}}}, tenantHdr(tenant))
-	if updated.code != http.StatusNotImplemented {
-		t.Fatalf("update into a class policy = %d %s, want 501", updated.code, updated.raw)
+	if updated.code != http.StatusForbidden {
+		t.Fatalf("update into a class policy = %d %s, want 403", updated.code, updated.raw)
 	}
 }

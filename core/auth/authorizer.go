@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,7 +26,22 @@ type Decision struct {
 	// fail-closed). The zero value is ClassInvariant, so any deny that omits it is
 	// non-shadowable by design (constrained-observe shadows ONLY ClassPolicy).
 	Class DecisionClass
+	// undecided marks a deny that is the closed answer to an evaluation that failed, not
+	// a decision an engine reached. Authorize's callers read Allow as before; the history
+	// of denials asks CallerLeft about it (abandoned.go).
+	undecided bool
 }
+
+// Undecided reports whether d is the closed answer to an evaluation that failed rather
+// than a decision an engine reached. A caller that must not read such a deny as "not held"
+// (a one-time adoption of what people reach, governance access_adoption.go) asks it.
+func (d Decision) Undecided() bool { return d.undecided }
+
+// ReasonRBACNotPermitted is the Reason of a deny whose only cause is that the principal's
+// roles and grants do not include the permission: no forbid, filter, ceiling or invariant
+// refused it. The approval asks' member door (core/api/member_routes.go) admits exactly this
+// deny as a member and closes on any other.
+const ReasonRBACNotPermitted = "rbac: not permitted"
 
 // DecisionClass is the provenance of an authorization DENY, consumed by the
 // constrained-observe mode to decide what a hook-PEP may shadow (allow-but-record).
@@ -191,6 +206,14 @@ type ScopedDecision struct {
 	// implicit grant, the way RouteMetadata.RequireScopedGrant removes the RBAC term. Like
 	// that flag it only REMOVES a path to allow; a forbid is never narrowed by it.
 	InheritanceFiltered bool
+	// OutsideConfinement says this forbid is the principal's workspace confinement and
+	// nothing else: the target lies in a workspace other than the one its membership is
+	// confined to, and no authored rule was evaluated for it. The Authorizer applies it
+	// like any forbid. A caller that asks about the workspace an assignment was written for
+	// (the source-scoping resolver) reads it as «that assignment does not reach this
+	// principal», never as a forbid of what the assignment names. A fail-closed forbid
+	// never carries it.
+	OutsideConfinement bool
 }
 
 // ScopedAuthorizer is the positive-grant seam: a hierarchy-aware engine
@@ -312,7 +335,7 @@ func (az *Authorizer) authorizeWithExplanation(ctx context.Context, req Request,
 			sd, err = az.scopedSafe(ctx, req)
 		}
 		if err != nil {
-			return Decision{Allow: false, Reason: "scoped: evaluation error"} // fail closed
+			return Decision{Allow: false, Reason: "scoped: evaluation error", undecided: true} // fail closed
 		}
 		switch sd.Effect {
 		case EffectForbid:
@@ -355,7 +378,7 @@ func (az *Authorizer) authorizeWithExplanation(ctx context.Context, req Request,
 			}
 			return Decision{Allow: false, Reason: "rbac: not permitted (inheritance filter: no right at or below the filtered node)"}
 		}
-		return Decision{Allow: false, Reason: "rbac: not permitted"}
+		return Decision{Allow: false, Reason: ReasonRBACNotPermitted}
 	}
 	if az.eval == nil {
 		if explanation != nil {
@@ -366,7 +389,7 @@ func (az *Authorizer) authorizeWithExplanation(ctx context.Context, req Request,
 	dec, err := az.evalSafe(ctx, req)
 	if err != nil {
 		// Fail closed: a policy that cannot be evaluated denies.
-		return Decision{Allow: false, Reason: "policy: evaluation error"}
+		return Decision{Allow: false, Reason: "policy: evaluation error", undecided: true}
 	}
 	if !dec.Allow {
 		// E1b: propagate the deny-overlay's provenance. dec.Class is ClassPolicy
@@ -413,7 +436,7 @@ func (az *Authorizer) authorizeDisclosure(ctx context.Context, req Request) Deci
 		return decision
 	}
 	if err != nil {
-		return Decision{Allow: false, Reason: "policy: evaluation error"}
+		return Decision{Allow: false, Reason: "policy: evaluation error", undecided: true}
 	}
 	if !policy.Allow {
 		return Decision{Allow: false, Reason: "policy: " + policy.Reason, Class: policy.Class}
@@ -469,6 +492,37 @@ func (az *Authorizer) rbacAllows(req Request) bool {
 	return RoleGrants(role, req.Permission)
 }
 
+// OverlayRefusal asks only the deny overlay (ABAC, OPA, an external PDP) about req and
+// reports its refusal, if any; it grants nothing. Authorize stops at a role miss before
+// the overlay runs, so the approval asks' member door (core/api/member_routes.go), which
+// admits a role miss as a member, asks the overlay here so an overlay rule on that one
+// permission still closes the door. A faulty overlay refuses (fail closed). Only a refusal
+// is retained in the authorization history, with the overlay inputs that refused.
+func (az *Authorizer) OverlayRefusal(ctx context.Context, req Request) (Decision, bool) {
+	if az.eval == nil {
+		return Decision{}, false
+	}
+	ctx, capture := beginAuthorizationCapture(ctx, req)
+	at := az.clock()
+	dec, err := az.evalSafe(ctx, req)
+	if err != nil && CallerLeft(ctx) {
+		// Still closed, and not a refusal to retain: the caller went away during it.
+		DecisionNotMade(ctx)
+		return Decision{Allow: false, Reason: "policy: evaluation error", undecided: true}, true
+	}
+	decided(ctx)
+	switch {
+	case err != nil:
+		dec = Decision{Allow: false, Reason: "policy: evaluation error"}
+	case !dec.Allow:
+		dec = Decision{Allow: false, Reason: "policy: " + dec.Reason, Class: dec.Class}
+	default:
+		return Decision{}, false
+	}
+	finishAuthorizationCapture(ctx, req, capture, at, EvidenceDeny)
+	return dec, true
+}
+
 // evalSafe runs the ABAC evaluator, converting a panic into an error so a faulty
 // policy denies rather than crashing the request.
 func (az *Authorizer) evalSafe(ctx context.Context, req Request) (dec Decision, err error) {
@@ -501,4 +555,35 @@ func (az *Authorizer) scopedSafe(ctx context.Context, req Request) (sd ScopedDec
 		}
 	}()
 	return az.scoped.Scoped(ctx, req)
+}
+
+// PolicyRefusal asks both parts of the composed authorizer for restrictions without
+// repeating role/scoped admission or accepting a positive grant. It is for facts known
+// only after an action was admitted, such as a prepared session's final network policy.
+// OverlayRefusal retains its existing overlay-only contract for other callers.
+func (az *Authorizer) PolicyRefusal(ctx context.Context, req Request) (Decision, bool) {
+	if az.scoped != nil {
+		scoped := *az
+		scoped.eval = scopedPolicyOverlay{az}
+		if decision, refused := scoped.OverlayRefusal(ctx, req); refused {
+			return decision, true
+		}
+	}
+	return az.OverlayRefusal(ctx, req)
+}
+
+// Governance's authored scoped engine exposes its existing deny-only Evaluate view,
+// which handles conditional forbids without requiring a second resource admission.
+// Other scoped engines retain forbid/error semantics; their grants never authorize here.
+type scopedPolicyOverlay struct{ authorizer *Authorizer }
+
+func (p scopedPolicyOverlay) Evaluate(ctx context.Context, req Request) (Decision, error) {
+	if evaluator, ok := p.authorizer.scoped.(PolicyEvaluator); ok {
+		return evaluator.Evaluate(ctx, req)
+	}
+	decision, err := p.authorizer.scopedSafe(ctx, req)
+	if err != nil {
+		return Decision{}, err
+	}
+	return Decision{Allow: decision.Effect != EffectForbid, Reason: decision.Reason, Class: decision.Class}, nil
 }

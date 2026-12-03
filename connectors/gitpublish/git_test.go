@@ -1,11 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -370,16 +372,36 @@ func TestPushKilledByDeadlineIsTransport(t *testing.T) {
 
 // A failed ls-remote says why (git's exit code and the first line it printed),
 // still as ErrHostUnavailable, so the refusal the caller answers stays the same.
+//
+// Git puts the remote's path before its reason, so the path is shortened, never the
+// reason. The path is built long inside the test, so the result does not depend on the
+// length of the runner's TMPDIR.
 func TestLsRemoteFailureNamesItsCause(t *testing.T) {
 	f := newGitFixture(t)
-	missing := filepath.Join(t.TempDir(), "missing.git")
-	_, err := f.x.LsRemote(context.Background(), RemoteRef{URL: "file://" + missing, Scheme: "file"}, true, "HEAD")
-	if !errors.Is(err, ErrHostUnavailable) {
-		t.Fatalf("err = %v, want ErrHostUnavailable", err)
+	for name, missing := range map[string]string{
+		"a short path": filepath.Join(t.TempDir(), "missing.git"),
+		"a long path":  longRemotePath(t, "missing.git"),
+	} {
+		_, err := f.x.LsRemote(context.Background(), RemoteRef{URL: "file://" + missing, Scheme: "file"}, true, "HEAD")
+		if !errors.Is(err, ErrHostUnavailable) {
+			t.Fatalf("%s: err = %v, want ErrHostUnavailable", name, err)
+		}
+		if msg := err.Error(); !strings.Contains(msg, "exit 128") || !strings.Contains(msg, "does not appear to be a git repository") {
+			t.Fatalf("%s: err = %q: it must name git's exit code and its reason", name, msg)
+		}
 	}
-	if msg := err.Error(); !strings.Contains(msg, "exit 128") || !strings.Contains(msg, "does not appear to be a git repository") {
-		t.Fatalf("err = %q: it must name git's exit code and its first line", msg)
+}
+
+// longRemotePath is a missing repository under a path several times longer than the
+// cause's 200 bytes: three folders of 204 bytes under the test's own temporary folder,
+// each under the 255-byte limit of a file name.
+func longRemotePath(t *testing.T, name string) string {
+	t.Helper()
+	parts := []string{t.TempDir()}
+	for i := 0; i < 3; i++ {
+		parts = append(parts, strings.Repeat("long-remote-path-", 12))
 	}
+	return filepath.Join(append(parts, name)...)
 }
 
 func TestLsRemoteFailureDoesNotLogTheCredential(t *testing.T) {
@@ -387,7 +409,7 @@ func TestLsRemoteFailureDoesNotLogTheCredential(t *testing.T) {
 	const credential = "fixture-lookup-credential"
 	// Git includes the remote's path in this real failure. A remote may echo a
 	// credential in its diagnostics; the operator's cause must redact it.
-	missing := filepath.Join(t.TempDir(), credential+".git")
+	missing := longRemotePath(t, credential+".git")
 	_, err := f.x.LsRemote(context.Background(), RemoteRef{
 		URL: "file://" + missing, Scheme: "file",
 		Header: NewSecret("Authorization: Bearer " + credential),
@@ -398,8 +420,44 @@ func TestLsRemoteFailureDoesNotLogTheCredential(t *testing.T) {
 	if strings.Contains(err.Error(), credential) {
 		t.Fatal("lookup failure exposed the credential")
 	}
-	if !strings.Contains(err.Error(), "git exit 128") || !strings.Contains(err.Error(), redacted) {
+	if !strings.Contains(err.Error(), "git exit 128") || !strings.Contains(err.Error(), redacted) ||
+		!strings.Contains(err.Error(), "does not appear to be a git repository") {
 		t.Fatalf("lookup failure lost its diagnostic: %v", err)
+	}
+}
+
+// The cause is redacted before anything shortens it, so no cut, ours or git's, leaves a
+// piece of the credential: not the 200-byte cap, wherever it falls, not git's own cut of
+// its message at 4095 bytes, and not the removal of a byte that is not printable.
+func TestStderrCauseRedactsBeforeItShortens(t *testing.T) {
+	const credential = "fixture-lookup-credential"
+	const reason = "' does not appear to be a git repository\n"
+	secret := NewSecret("Authorization: Bearer " + credential)
+	for name, c := range map[string]struct {
+		stderr     string
+		keepReason bool
+	}{
+		"across the front of the cut": {"fatal: '" + strings.Repeat("p", 50) + credential + strings.Repeat("q", 600) + reason, true},
+		"across the back of the cut":  {"fatal: '" + strings.Repeat("q", 600) + credential + strings.Repeat("p", 80) + reason, true},
+		"split by a control byte":     {"fatal: 'fixture-lookup\x01-credential.git" + reason, true},
+		"cut by git at 4095 bytes":    {"fatal: '" + strings.Repeat("q", 4095-8-10) + credential[:10] + "\n", false},
+	} {
+		var h stderrHead
+		if _, err := h.Write([]byte(c.stderr + "fatal: Could not read from remote repository.\n")); err != nil {
+			t.Fatal(err)
+		}
+		got := h.line(secret)
+		for i := 0; i+6 <= len(credential); i++ {
+			if strings.Contains(got, credential[i:i+6]) {
+				t.Errorf("%s: the cause %q holds %q, a piece of the credential", name, got, credential[i:i+6])
+			}
+		}
+		if len(got) > 200 {
+			t.Errorf("%s: the cause is %d bytes, want at most 200", name, len(got))
+		}
+		if c.keepReason && !strings.HasSuffix(got, "does not appear to be a git repository") {
+			t.Errorf("%s: the cause %q lost git's reason", name, got)
+		}
 	}
 }
 
@@ -430,5 +488,106 @@ func TestSSHCommandBoundsAStalledRemote(t *testing.T) {
 		if !strings.Contains(line, option) {
 			t.Errorf("GIT_SSH_COMMAND lacks %s: %s", option, line)
 		}
+	}
+}
+
+// credentialPiece is the first 6-byte piece of credential that cause holds, or "".
+func credentialPiece(cause, credential string) string {
+	for i := 0; i+6 <= len(credential); i++ {
+		if strings.Contains(cause, credential[i:i+6]) {
+			return credential[i : i+6]
+		}
+	}
+	return ""
+}
+
+// cutByGit is the cause of a line git cut at its 4095 bytes, as a remote that echoes
+// the Authorization header leaves it, cut after the first cut bytes of the credential.
+func cutByGit(header, credential string, cut int) string {
+	line := "fatal: remote error: "
+	line += strings.Repeat("q", gitMessageMax-len(line)-len(header)-cut) + header + credential[:cut]
+	var h stderrHead
+	_, _ = h.Write([]byte(line + "\nfatal: Could not read from remote repository.\n"))
+	return h.line(NewSecret(header + credential))
+}
+
+// Every git remote authenticates with "Authorization: Basic <base64>". When git cuts a
+// line that echoes it, the half credential may end in a byte that starts an earlier
+// field: the A of Authorization:, the B of Basic or Bearer. The longest match over all
+// fields is the one redacted, so no 6-byte piece of the credential survives, wherever
+// git cuts and whatever the credential.
+func TestStderrCauseRedactsTheLongestCutCredential(t *testing.T) {
+	// Encoded here, as git encodes it: the source holds no literal of a credential's shape.
+	credential := base64.StdEncoding.EncodeToString([]byte("x-access-token:ghp_iK2ZWeqhFWCEPxAbcd@ZC@1c"))
+	for _, c := range []struct{ header, end string }{
+		{"Authorization: Basic ", "B"}, {"Authorization: Basic ", "A"},
+		{"Authorization: Basic ", "Ba"}, {"Authorization: Bearer ", "B"},
+	} {
+		at := strings.Index(credential[6:], c.end)
+		if at < 0 {
+			t.Fatalf("the credential has no %q past its first 6 bytes", c.end)
+		}
+		cut := 6 + at + len(c.end)
+		if got := cutByGit(c.header, credential, cut); credentialPiece(got, credential) != "" {
+			t.Errorf("%scut after %q: the cause %q holds %q", c.header, credential[:cut], got, credentialPiece(got, credential))
+		}
+	}
+	r := rand.New(rand.NewSource(6402))
+	for n := 0; n < 200; n++ {
+		raw := make([]byte, 30)
+		_, _ = r.Read(raw)
+		token := base64.StdEncoding.EncodeToString(append([]byte("x-access-token:ghp_"), raw...))
+		for cut := 1; cut < len(token); cut++ {
+			if got := cutByGit("Authorization: Basic ", token, cut); credentialPiece(got, token) != "" {
+				t.Fatalf("token %d cut after %d bytes: the cause %q holds %q", n, cut, got, credentialPiece(got, token))
+			}
+		}
+	}
+}
+
+// A field inside a longer one (Bearer inside the token) must not break the longer
+// field's match: the longest fields are replaced first.
+func TestStderrCauseRedactsAFieldInsideAnother(t *testing.T) {
+	const credential = "tokenBearerTail-0987654321"
+	var h stderrHead
+	_, _ = h.Write([]byte("fatal: remote error: Authorization: Bearer " + credential + "\n"))
+	if got := h.line(NewSecret("Authorization: Bearer " + credential)); credentialPiece(got, credential) != "" {
+		t.Fatalf("the cause %q holds %q", got, credentialPiece(got, credential))
+	}
+}
+
+// A field inside another, at a cut: git cut the line inside the credential, after a
+// piece that holds a shorter field (Bearer). Redacting the whole fields first would turn
+// the cut piece into "fixture[redacted]Ta", which no field prefix ends any more, and
+// "fixture" would stay. Every range is found on the line as git wrote it, then redacted.
+func TestStderrCauseRedactsAFieldInsideAnotherAtACut(t *testing.T) {
+	// Built at run time, so no line of the source pairs a credential's name with its text.
+	const echoed = "fixtureBearerTa"
+	whole := echoed + "il-0987654321"
+	line := "fatal: " + strings.Repeat("q", gitMessageMax-len("fatal: ")-len(echoed)) + echoed
+	if len(line) != gitMessageMax {
+		t.Fatalf("the line is %d bytes, want %d", len(line), gitMessageMax)
+	}
+	var h stderrHead
+	_, _ = h.Write([]byte(line + "\nfatal: Could not read from remote repository.\n"))
+	got := h.line(NewSecret("Authorization: Bearer " + whole))
+	if p := credentialPiece(got, whole); p != "" || strings.Contains(got, "fixture") {
+		t.Fatalf("the cause %q holds a piece of the credential (%q)", got, p)
+	}
+	if !strings.HasSuffix(got, redacted) {
+		t.Fatalf("the cause %q does not end in %q", got, redacted)
+	}
+}
+
+// The 4 KiB head also cuts a line, and stderr that starts with blank lines leaves that
+// line under git's 4095 bytes: it still counts as cut when the head is full and no
+// newline ends it, so a half credential at its end is redacted.
+func TestStderrCauseFindsTheHeadsCutAfterBlankLines(t *testing.T) {
+	const credential = "fixture-lookup-credential"
+	line := "fatal: '" + strings.Repeat("q", 4096-2-8-12) + credential + "' does not appear to be a git repository\n"
+	var h stderrHead
+	_, _ = h.Write([]byte("\n\n" + line))
+	if got := h.line(NewSecret("Authorization: Bearer " + credential)); credentialPiece(got, credential) != "" {
+		t.Fatalf("the cause %q holds %q", got, credentialPiece(got, credential))
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import AxeBuilder from '@axe-core/playwright'
@@ -38,6 +38,8 @@ for (const theme of ['light', 'dark']) {
               setup_required: false,
               license: { status, licensee: 'Fixture', support_profile: tier },
             }
+          if (url.pathname.endsWith('/console/edition/summary'))
+            body = { edition, needs: [] }
           if (url.pathname.endsWith('/ui-state')) {
             if (route.request().method() === 'PUT') {
               const update = route.request().postDataJSON()
@@ -72,12 +74,20 @@ for (const theme of ['light', 'dark']) {
         const toggle = page.getByRole('switch', { name: 'Show edition badge' })
         await expect(toggle).toBeEnabled()
         await expect(
-          page.getByRole('img', { name: 'Enterprise edition' }).first(),
+          page
+            .getByRole('img', {
+              name: 'Olivares AI Business (Olivares AI Enterprise contract)',
+            })
+            .first(),
         ).toBeVisible()
-        const badges = page.getByRole('img', { name: 'Enterprise edition' })
+        const badges = page.getByRole('img', {
+          name: 'Olivares AI Business (Olivares AI Enterprise contract)',
+        })
         for (const badge of await badges.all()) {
           const result = await new AxeBuilder({ page })
-            .include(`[aria-label="Enterprise edition"]`)
+            .include(
+              `[aria-label="Olivares AI Business (Olivares AI Enterprise contract)"]`,
+            )
             .withRules(['color-contrast'])
             .analyze()
           expect(result.violations).toEqual([])
@@ -87,7 +97,9 @@ for (const theme of ['light', 'dark']) {
         await page.keyboard.press('Control+k')
         const palette = page.getByRole('dialog')
         await expect(
-          palette.getByRole('img', { name: 'Enterprise edition' }),
+          palette.getByRole('img', {
+            name: 'Olivares AI Business (Olivares AI Enterprise contract)',
+          }),
         ).toBeVisible()
         await page.keyboard.press('Escape')
         await toggle.focus()
@@ -111,11 +123,15 @@ for (const theme of ['light', 'dark']) {
         tier = 'business'
         await page.reload()
         await expect(
-          page.getByRole('img', { name: 'Business edition' }).first(),
+          page
+            .getByRole('img', { name: 'Olivares AI Business', exact: true })
+            .first(),
         ).toBeVisible()
         edition = 'community'
         await page.reload()
-        await expect(page.getByRole('img', { name: /edition$/ })).toHaveCount(0)
+        await expect(
+          page.getByRole('img', { name: /^Olivares AI / }),
+        ).toHaveCount(0)
       })
     })
   }

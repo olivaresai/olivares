@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useId, useState, type FormEvent } from 'react'
@@ -17,13 +17,20 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { AuthorityLostError, useAuthBoundary } from './auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { sessionTools, toolName } from '@/lib/api/sessions/engine-tools'
+import {
+  AuthorityLostError,
+  useAuthBoundary,
+} from '@/lib/api/sessions/auth-boundary'
 import {
   ProfileAuthenticationFields,
   useProfileProviders,
 } from './profile-authentication'
-import type { CreateProfileRequest, ProviderProfileDTO } from './types'
+import type {
+  CreateProfileRequest,
+  ProviderProfileDTO,
+} from '@/lib/api/sessions/types'
 import './i18n'
 
 /**
@@ -32,17 +39,8 @@ import './i18n'
  * name. The server's `operable` is the legacy enablement flag, reported after
  * registration; launch requirements are a later point read.
  */
-// The drivers this engine launches, by the tool's own name. Claude Code is the default.
-const DRIVERS: [string, string][] = [
-  ['claude', 'Claude Code'],
-  ['codex', 'Codex'],
-  ['grok', 'Grok'],
-  ['opencode', 'OpenCode'],
-  ['gemini-cli', 'Gemini CLI'],
-  ['cursor', 'Cursor CLI'],
-]
 const selectClass =
-  'h-9 w-full min-w-0 rounded-md border border-ctl-border bg-background px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'h-9 w-full min-w-0 rounded-md border border-ctl-border bg-background px-3 text-body focus-ring'
 // The tool's own login, kept in its own folders, unless the operator picks otherwise.
 const DEFAULT_AUTHENTICATION = { source: 'provider_account_home', provider: '' }
 
@@ -105,8 +103,12 @@ function ProfileCreateForm({
     setAuthentication(DEFAULT_AUTHENTICATION)
   }
 
-  const create = usePrivilegedMutation<void, ProviderProfileDTO>({
-    mutationFn: () => {
+  const create = usePrivilegedMutation<string | null, ProviderProfileDTO>({
+    stepUpAction: 'providers',
+    // The tenant travels in the variables, captured at the click (react-query
+    // gives a paused mutation the newest render's closure); the hook also
+    // refuses a resume across tenants.
+    mutationFn: (tenant, authority) => {
       if (!can('sessions:profile:write') || !bindingReady)
         throw new AuthorityLostError()
       const name = displayName.trim()
@@ -122,7 +124,7 @@ function ProfileCreateForm({
           ? { provider_record_ref: authentication.provider }
           : {}),
       }
-      return agentOpsApi.createProfile(body)
+      return agentOpsApi.createProfile(body, { tenant, ...authority })
     },
     invalidateKeys: () => [agentOpsKeys.profiles(activeTenant, boundary.epoch)],
     successMessage: t('profiles.create.success'),
@@ -154,7 +156,7 @@ function ProfileCreateForm({
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (ready && !create.isPending) create.mutate()
+    if (ready && !create.isPending) create.mutate(activeTenant)
   }
 
   return (
@@ -180,9 +182,10 @@ function ProfileCreateForm({
                 setAuthentication((value) => ({ ...value, provider: '' }))
               }}
             >
-              {DRIVERS.map(([key, label]) => (
+              {/* The drivers this engine launches, by the tool's own name, from its own table. */}
+              {sessionTools().map((key) => (
                 <option key={key} value={key}>
-                  {label}
+                  {toolName(key)}
                 </option>
               ))}
             </select>
@@ -247,6 +250,7 @@ function ProfileCreateForm({
               variant="secondary"
               onClick={() => onOpenChange(false)}
               disabled={create.isPending}
+              offlineOk
             >
               {t('browser.cancel')}
             </Button>

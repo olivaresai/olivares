@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -20,6 +20,7 @@ const mockNavigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => '',
   useNavigate: () => mockNavigate,
+  useRouter: () => undefined,
   Navigate: ({ to }: { to: string }) => <div data-testid="navigate">{to}</div>,
   Link: ({ to, children }: { to: string; children: ReactNode }) => (
     <a href={to}>{children}</a>
@@ -35,17 +36,32 @@ vi.mock('@/lib/auth/context', () => ({
 }))
 
 const mockSetup = vi.fn()
+// The host administrator step: unavailable unless a test opens it.
+const mockHostAdminState = vi.fn()
+const mockCreateHostAdmin = vi.fn()
 // What the engine's server info says; a completed setup flips it.
-const engine = { setupRequired: true, backupKeyRequired: false }
+const engine = {
+  setupRequired: true,
+  backupKeyRequired: false,
+  caFingerprint: '',
+  passkeyOrigin: '',
+  stepUpPolicy: undefined as string | undefined,
+}
 vi.mock('@/lib/api/endpoints', () => ({
   authApi: {
     setup: (...args: unknown[]) => mockSetup(...args),
+    hostAdminState: (...args: unknown[]) => mockHostAdminState(...args),
+    createHostAdmin: (...args: unknown[]) => mockCreateHostAdmin(...args),
     serverInfo: () =>
       Promise.resolve({
         version: 'test',
         engine: 'test',
         setup_required: engine.setupRequired,
         backup_key_required: engine.backupKeyRequired,
+        ca_fingerprint_sha256: engine.caFingerprint || undefined,
+        ca_fingerprint_sha1: engine.caFingerprint ? 'CC:DD' : undefined,
+        passkey_origin: engine.passkeyOrigin || undefined,
+        ...(engine.stepUpPolicy ? { step_up_policy: engine.stepUpPolicy } : {}),
         backup_key_path: engine.backupKeyRequired
           ? '/var/lib/olivares/dr-recovery.key'
           : undefined,
@@ -58,6 +74,9 @@ import { SetupPage } from './setup'
 import { ApiError } from '@/lib/api/errors'
 import { LANGUAGE_CODES } from '@/lib/i18n'
 import { useTenantStore } from '@/stores/tenant'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const authLocales = import.meta.glob('@/lib/i18n/locales/*/auth.json', {
   eager: true,
@@ -83,7 +102,11 @@ beforeEach(async () => {
   vi.clearAllMocks()
   engine.setupRequired = true
   engine.backupKeyRequired = false
+  engine.caFingerprint = ''
+  engine.passkeyOrigin = ''
+  engine.stepUpPolicy = undefined
   mockLogin.mockRejectedValue(new Error('sign-in refused'))
+  mockHostAdminState.mockResolvedValue({ state: 'unavailable' })
   localStorage.clear()
   useTenantStore.setState({ activeTenant: null })
 })
@@ -131,6 +154,34 @@ describe('SetupPage', () => {
       }),
     )
   })
+  // The first administrator gives their name, as every person added later does,
+  // so people read «Emma Carter invited you», never «Administrator».
+  it('asks the first administrator their name and sends it with setup', async () => {
+    const user = userEvent.setup()
+    render(<SetupPage />, { wrapper: Wrapper })
+    await user.type(await screen.findByLabelText(/setup token/i), 'olv_tok')
+    const name = screen.getByLabelText('Your name')
+    expect(name).toHaveAccessibleDescription(
+      'People see it where you invite them or act. Left empty, you appear as «Administrator».',
+    )
+    await user.type(name, '  Emma Carter ')
+    await user.type(
+      screen.getByLabelText(/administrator email/i),
+      'emma.carter@larkspur.example',
+    )
+    await user.type(screen.getByLabelText(/password/i), 'correct-horse-battery')
+    await user.click(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+    await waitFor(() =>
+      expect(mockSetup).toHaveBeenCalledWith(
+        expect.objectContaining({
+          display_name: 'Emma Carter',
+          email: 'emma.carter@larkspur.example',
+        }),
+      ),
+    )
+  })
   it('selects the organization setup returned, so the console lands usable', async () => {
     const user = userEvent.setup()
     mockSetup.mockResolvedValue({
@@ -173,6 +224,118 @@ describe('SetupPage', () => {
   })
 
   it('signs the new administrator in with what they typed and opens the setup wizard', async () => {
+    engine.caFingerprint = 'AA:BB' // the server's own authority serves this page
+    const user = userEvent.setup()
+    mockSetup.mockResolvedValue({
+      id: 'u-1',
+      email: 'admin@example.com',
+      status: 'active',
+      is_superadmin: true,
+      created_at: '2026-08-05T10:00:00Z',
+    })
+    mockLogin.mockResolvedValue({
+      token: 'session',
+      session_id: 's',
+      expires_at: '',
+    })
+
+    render(<SetupPage />, { wrapper: Wrapper })
+    await user.type(await screen.findByLabelText(/setup token/i), 'olv_tok')
+    await user.type(
+      screen.getByLabelText(/administrator email/i),
+      'admin@example.com',
+    )
+    await user.type(screen.getByLabelText(/password/i), 'correct-horse-battery')
+    await user.click(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+
+    // The address step comes first; Continue hands over to adding the first person.
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+    expect(
+      await screen.findByRole('link', { name: /add a person/i }),
+    ).toHaveAttribute('href', '/identity')
+    // A person who uses the server alone is not stopped here: one link into the product.
+    expect(
+      screen.getByRole('link', { name: "Skip — I'll add people later" }),
+    ).toHaveAttribute('href', '/sessions')
+    expect(mockLogin).toHaveBeenCalledWith({
+      email: 'admin@example.com',
+      password: 'correct-horse-battery',
+    })
+    expect(mockNavigate).not.toHaveBeenCalledWith({
+      to: '/login',
+      search: { returnTo: '/sessions' },
+    })
+  })
+
+  // On a seedless appliance image the new product administrator makes their
+  // host account next, for Cockpit and SSH, with the token they already typed.
+  it('makes the host account for Cockpit and SSH right after the first administrator', async () => {
+    const user = userEvent.setup()
+    mockSetup.mockResolvedValue({
+      id: 'u-1',
+      email: 'admin@example.com',
+      status: 'active',
+      is_superadmin: true,
+      created_at: '2026-08-05T10:00:00Z',
+    })
+    mockLogin.mockResolvedValue({
+      token: 'session',
+      session_id: 's',
+      expires_at: '',
+    })
+    mockHostAdminState.mockResolvedValue({ state: 'open' })
+    mockCreateHostAdmin.mockResolvedValue({ account: 'ana' })
+
+    render(<SetupPage />, { wrapper: Wrapper })
+    await user.type(await screen.findByLabelText(/setup token/i), 'olv_tok')
+    await user.type(
+      screen.getByLabelText(/administrator email/i),
+      'admin@example.com',
+    )
+    await user.type(screen.getByLabelText(/password/i), 'correct-horse-battery')
+    await user.click(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: /host account/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/cockpit at https:\/\/.*:9090.*ssh/i),
+    ).toBeInTheDocument()
+    // The token is the one typed above: the step does not ask for it again.
+    expect(screen.queryByLabelText(/setup token/i)).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText(/account name/i), 'ana')
+    await user.type(screen.getByLabelText(/^password$/i), 'short')
+    await user.type(screen.getByLabelText(/repeat the password/i), 'short')
+    await user.click(
+      screen.getByRole('button', { name: /make the host account/i }),
+    )
+    expect(mockCreateHostAdmin).not.toHaveBeenCalled()
+
+    const hostPassword = 'host-pass-' + 'x'.repeat(8)
+    await user.clear(screen.getByLabelText(/^password$/i))
+    await user.type(screen.getByLabelText(/^password$/i), hostPassword)
+    await user.clear(screen.getByLabelText(/repeat the password/i))
+    await user.type(screen.getByLabelText(/repeat the password/i), hostPassword)
+    await user.click(
+      screen.getByRole('button', { name: /make the host account/i }),
+    )
+    await waitFor(() =>
+      expect(mockCreateHostAdmin).toHaveBeenCalledWith({
+        token: 'olv_tok',
+        account: 'ana',
+        password: hostPassword,
+      }),
+    )
+  })
+
+  // journey 1: the first administrator is created in the browser and lands in the
+  // product. The browser is on the server's own machine (jsdom is on localhost) and no
+  // local authority serves the page, so the address step has nothing to offer it.
+  it('lands the new administrator in the product when the address step has nothing to offer', async () => {
     const user = userEvent.setup()
     mockSetup.mockResolvedValue({
       id: 'u-1',
@@ -201,10 +364,7 @@ describe('SetupPage', () => {
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith({ to: '/sessions' }),
     )
-    expect(mockLogin).toHaveBeenCalledWith({
-      email: 'admin@example.com',
-      password: 'correct-horse-battery',
-    })
+    expect(screen.queryByRole('button', { name: /continue/i })).toBeNull()
     expect(mockNavigate).not.toHaveBeenCalledWith({
       to: '/login',
       search: { returnTo: '/sessions' },
@@ -214,6 +374,7 @@ describe('SetupPage', () => {
   // /onboarding loads lazily, so this page is still mounted when its refreshed server
   // info says setup is done; the submitter's own navigation decides, not the door.
   it('keeps the new administrator on the way to the setup wizard while it loads', async () => {
+    engine.caFingerprint = 'AA:BB' // the server's own authority serves this page
     const user = userEvent.setup()
     mockSetup.mockImplementation(() => {
       engine.setupRequired = false
@@ -242,9 +403,11 @@ describe('SetupPage', () => {
       screen.getByRole('button', { name: /create administrator/i }),
     )
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({ to: '/sessions' }),
-    )
+    // The address step comes first; Continue hands over to adding the first person.
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+    expect(
+      await screen.findByRole('link', { name: /add a person/i }),
+    ).toHaveAttribute('href', '/identity')
     // Let the server-info refresh that follows the navigation settle.
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.queryByTestId('navigate')).toBeNull()
@@ -254,6 +417,87 @@ describe('SetupPage', () => {
     })
   })
 
+  it('fills the token from the startup panel link and removes it from the address', async () => {
+    window.history.replaceState(null, '', '/setup#token=olst_FROMTHELINK')
+    render(<SetupPage />, { wrapper: Wrapper })
+    expect(await screen.findByLabelText(/setup token/i)).toHaveValue(
+      'olst_FROMTHELINK',
+    )
+    expect(window.location.hash).toBe('')
+    expect(window.location.pathname).toBe('/setup')
+  })
+
+  it('downloads the certificate from the address step and offers no company-certificate link', async () => {
+    engine.caFingerprint = 'AA:BB'
+    const user = userEvent.setup()
+    mockSetup.mockResolvedValue({
+      id: 'u-1',
+      email: 'a@example.com',
+      status: 'active',
+      is_superadmin: true,
+      created_at: '2026-08-05T10:00:00Z',
+    })
+    mockLogin.mockResolvedValue({ token: 's', session_id: 's', expires_at: '' })
+    render(<SetupPage />, { wrapper: Wrapper })
+    await user.type(await screen.findByLabelText(/setup token/i), 'olv_tok')
+    await user.type(
+      screen.getByLabelText(/administrator email/i),
+      'a@example.com',
+    )
+    await user.type(screen.getByLabelText(/password/i), 'correct-horse-battery')
+    await user.click(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+    const download = await screen.findByRole('link', {
+      name: /download the certificate/i,
+    })
+    expect(download).toHaveAttribute('href', '/v1/server/ca.crt')
+    expect(download).toHaveAttribute('download')
+    // The fingerprint and the sentence that says what to compare it with sit beside the download.
+    expect(screen.getByText('SHA-256 AA:BB')).toBeInTheDocument()
+    expect(screen.getByText('SHA-1 CC:DD')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /compare these fingerprints with the ones your it team/i,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/company's certificate/i)).toBeNull()
+  })
+
+  it('asks for the 8 characters its help text promises', async () => {
+    const user = userEvent.setup()
+    render(<SetupPage />, { wrapper: Wrapper })
+    await user.type(await screen.findByLabelText(/setup token/i), 'olv_tok')
+    await user.type(
+      screen.getByLabelText(/administrator email/i),
+      'a@example.com',
+    )
+    await user.type(screen.getByLabelText(/password/i), 'short')
+    await user.click(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+    // The field's error sits in a span inside its alert (the shared Field primitive).
+    const said = await screen.findByText(/use at least 8 characters/i)
+    expect(said.closest('[role="alert"]')).not.toBeNull()
+    expect(mockSetup).not.toHaveBeenCalled()
+  })
+
+  it('keeps the error of the token field in its description', async () => {
+    const user = userEvent.setup()
+    render(<SetupPage />, { wrapper: Wrapper })
+    const token = await screen.findByLabelText(/setup token/i)
+    await user.clear(token)
+    await user.click(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+    await waitFor(() =>
+      expect(token.getAttribute('aria-describedby')).toMatch(/error/),
+    )
+    expect(token.getAttribute('aria-describedby')).toContain(
+      'setup-token-where',
+    )
+  })
+
   it('sends a visitor who arrives after setup to the sign-in page', async () => {
     engine.setupRequired = false
     render(<SetupPage />, { wrapper: Wrapper })
@@ -261,6 +505,7 @@ describe('SetupPage', () => {
   })
 
   it('opens the setup wizard when the session travels in the browser cookie', async () => {
+    engine.caFingerprint = 'AA:BB' // the server's own authority serves this page
     const user = userEvent.setup()
     mockSetup.mockResolvedValue({
       id: 'u-1',
@@ -286,9 +531,11 @@ describe('SetupPage', () => {
       screen.getByRole('button', { name: /create administrator/i }),
     )
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({ to: '/sessions' }),
-    )
+    // The address step comes first; Continue hands over to adding the first person.
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+    expect(
+      await screen.findByRole('link', { name: /add a person/i }),
+    ).toHaveAttribute('href', '/identity')
     expect(mockNavigate).not.toHaveBeenCalledWith({
       to: '/login',
       search: { returnTo: '/sessions' },
@@ -423,11 +670,21 @@ describe('SetupPage', () => {
     // The commands read as commands, not as text between backticks.
     expect(hint).not.toContain('`')
     const codes = [...document.getElementById(hintId)!.querySelectorAll('code')]
+    // One exact command per install, as the README and the install guides give it: a
+    // package mints the token as root (the journal never shows it), Alpine's OpenRC writes it
+    // to the server's log, a container prints it in its first start's log, and the Server
+    // leaves it root-only on the machine.
     expect(codes.map((c) => c.textContent)).toEqual([
-      'docker logs',
-      'journalctl -u olivares',
-      'olivares first-boot --new-token',
+      'sudo olivares first-boot --data-dir=/var/lib/olivares --new-token',
+      "sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log",
+      "docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'",
+      'docker exec olivares olivares first-boot --new-token',
+      'sudo cat /var/lib/olivares-appliance/setup-token',
     ])
+    expect(hint).not.toMatch(/journalctl/)
+    expect(hint).toMatch(/journal never shows the token/i)
+    expect(hint).toMatch(/Olivares AI Server/)
+    expect(screen.queryByText(/printed when it first started/i)).toBeNull()
     expect(screen.queryByText(/not written to the log/i)).toBeNull()
     expect(screen.queryByText(/terminal where Olivares started/i)).toBeNull()
   })
@@ -448,13 +705,27 @@ describe('SetupPage', () => {
     )
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toMatch(
-      /run olivares first-boot --new-token where/,
-    )
+    expect(alert.textContent).toMatch(/mint a replacement on the server/)
     expect(alert.textContent).not.toContain('`')
-    expect(alert.querySelector('code')!.textContent).toBe(
-      'olivares first-boot --new-token',
-    )
+    expect(
+      [...alert.querySelectorAll('code')].map((c) => c.textContent),
+    ).toEqual([
+      'sudo olivares first-boot --data-dir=/var/lib/olivares --new-token',
+      'docker exec olivares olivares first-boot --new-token',
+    ])
+    // V11: the refusal is the token field's own error: the sentence, the command that
+    // fixes it, and the technical details folded under it (closed, outside the alert).
+    const field = alert.closest('[data-slot="field"]') as HTMLElement
+    expect(field).toContainElement(screen.getByLabelText(/setup token/i))
+    expect(alert.querySelector('[data-slot="field-fix"] code')).not.toBeNull()
+    const fold = field.querySelector(
+      'details[data-slot="field-details"]',
+    ) as HTMLElement
+    expect(fold).not.toHaveAttribute('open')
+    expect(fold).toHaveTextContent('POST /v1/setup · 403 · forbidden')
+    expect(alert.contains(fold)).toBe(false)
+    // One alert on the page: the refusal is not said a second time at the form's foot.
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
   // Only the engine's plain `forbidden` is the token refusal (core/api/handlers_auth.go
@@ -483,20 +754,23 @@ describe('SetupPage', () => {
     )
   })
 
-  // Commands are not translated, so every locale must name the same three routes.
-  it('names the same token routes in every locale', () => {
+  // The command is not translated, so every locale must name it.
+  it('names the replacement token command in every locale', () => {
     expect(Object.keys(authLocales).sort()).toEqual(
       LANGUAGE_CODES.map((l) => `/src/lib/i18n/locales/${l}/auth.json`).sort(),
     )
     for (const [file, { setup }] of Object.entries(authLocales)) {
-      for (const cmd of [
-        '`docker logs`',
-        '`journalctl -u olivares`',
-        '`olivares first-boot --new-token`',
+      for (const command of [
+        '`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`',
+        '`docker exec olivares olivares first-boot --new-token`',
       ])
-        expect(setup.tokenHint, `${file} setup.tokenHint`).toContain(cmd)
-      expect(setup.invalidToken, `${file} setup.invalidToken`).toContain(
-        '`olivares first-boot --new-token`',
+        expect(
+          setup.invalidTokenFix,
+          `${file} setup.invalidTokenFix`,
+        ).toContain(command)
+      // The sentence is the error; the command belongs to the fix under it.
+      expect(setup.invalidToken, `${file} setup.invalidToken`).not.toContain(
+        '`',
       )
     }
   })
@@ -628,5 +902,82 @@ describe('SetupPage', () => {
         expect(sent.organization).not.toBe('Default Organization')
       },
     )
+  })
+})
+
+// /setup is one centred 400 px card, like every public page
+// (login, invitation, pairing): the shell's one sheet, on every step of the way.
+describe('one centred card', () => {
+  function expectOneSheet() {
+    const sheets = document.querySelectorAll('[data-slot="auth-sheet"]')
+    expect(sheets).toHaveLength(1)
+    expect(document.querySelectorAll('[data-slot="card"]')).toHaveLength(0)
+    expect(sheets[0]).toContainElement(
+      screen.getByRole('heading', { level: 1 }),
+    )
+  }
+
+  it('holds the account form, token and backup key confirmation included', async () => {
+    engine.backupKeyRequired = true
+    render(<SetupPage />, { wrapper: Wrapper })
+    await screen.findByLabelText(/setup token/i)
+    expectOneSheet()
+    const sheet = document.querySelector('[data-slot="auth-sheet"]')!
+    expect(sheet).toContainElement(screen.getByLabelText(/setup token/i))
+    expect(sheet).toContainElement(screen.getByRole('checkbox'))
+    expect(sheet).toContainElement(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+  })
+
+  it('holds the address step and the person step', async () => {
+    engine.caFingerprint = 'AA:BB'
+    const user = userEvent.setup()
+    mockSetup.mockResolvedValue({
+      id: 'u-1',
+      email: 'admin@example.com',
+      status: 'active',
+      is_superadmin: true,
+      created_at: '2026-08-05T10:00:00Z',
+    })
+    mockLogin.mockResolvedValue({ token: 's', session_id: 's', expires_at: '' })
+    render(<SetupPage />, { wrapper: Wrapper })
+    await user.type(await screen.findByLabelText(/setup token/i), 'olv_tok')
+    await user.type(
+      screen.getByLabelText(/administrator email/i),
+      'admin@example.com',
+    )
+    await user.type(screen.getByLabelText(/password/i), 'correct-horse-battery')
+    await user.click(
+      screen.getByRole('button', { name: /create administrator/i }),
+    )
+    await screen.findByRole('link', { name: /download the certificate/i })
+    expectOneSheet()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await screen.findByRole('link', { name: /add a person/i })
+    expectOneSheet()
+  })
+
+  it('suppresses PasskeyAddressNotice on Day-1 setup when step-up policy is none, and shows it when enabled', async () => {
+    engine.passkeyOrigin = 'https://olivares.local:8443'
+    engine.stepUpPolicy = 'none'
+    const first = render(<SetupPage />, { wrapper: Wrapper })
+    await screen.findByLabelText(/setup token/i)
+    expect(screen.queryByTestId('passkey-address-notice')).toBeNull()
+    first.unmount()
+
+    // Absent policy (fresh Day-1 boot) also suppresses the notice.
+    engine.stepUpPolicy = undefined
+    const second = render(<SetupPage />, { wrapper: Wrapper })
+    await screen.findByLabelText(/setup token/i)
+    expect(screen.queryByTestId('passkey-address-notice')).toBeNull()
+    second.unmount()
+
+    // When step-up policy is enabled, the notice renders for another origin.
+    engine.stepUpPolicy = 'passkey'
+    render(<SetupPage />, { wrapper: Wrapper })
+    expect(
+      await screen.findByTestId('passkey-address-notice'),
+    ).toBeInTheDocument()
   })
 })

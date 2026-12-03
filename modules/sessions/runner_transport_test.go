@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -55,7 +55,7 @@ func TestEngineArgvLaunchesOnTheTransportTheFactorySelects(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the production factory refuses the declared kind: %v", err)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
 			defer cancel()
 			proc, err := runner.Launch(ctx, LaunchSpec{
 				Program:   peer,
@@ -68,7 +68,7 @@ func TestEngineArgvLaunchesOnTheTransportTheFactorySelects(t *testing.T) {
 				t.Fatalf("launch: %v", err)
 			}
 			defer func() { _ = proc.Stop(context.Background()) }()
-			deadline := time.After(6 * time.Second)
+			deadline := time.After(testHangBound)
 			for {
 				select {
 				case f, open := <-proc.Output():
@@ -84,7 +84,7 @@ func TestEngineArgvLaunchesOnTheTransportTheFactorySelects(t *testing.T) {
 						if err := proc.Send(ctx, []byte(`{"type":"user"}`)); err != nil {
 							t.Fatalf("%s send: %v", kind, err)
 						}
-						if !waitProcFrame(t, proc, 4*time.Second, func(f OutputFrame) bool {
+						if !waitProcFrame(t, proc, testHangBound, func(f OutputFrame) bool {
 							return strings.Contains(string(f.Data), `"echo":true`)
 						}) {
 							t.Fatalf("%s: the child took an input and never answered", kind)
@@ -92,7 +92,7 @@ func TestEngineArgvLaunchesOnTheTransportTheFactorySelects(t *testing.T) {
 						return
 					}
 				case <-deadline:
-					t.Fatalf("%s: no protocol frame in 6s", kind)
+					t.Fatalf("%s: no protocol frame arrived", kind)
 				}
 			}
 		})

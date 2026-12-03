@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,19 +8,18 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
 func cmdTestSDKDir(t *testing.T) string {
 	t.Helper()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed; cannot locate sdk checkout")
+	// From the package directory go test runs in, as a prebuilt test binary does too: the path
+	// the binary was compiled at need not exist where it runs.
+	sdk, err := filepath.Abs(filepath.Join("..", "..", "sdk"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	root := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
-	sdk := filepath.Join(root, "sdk")
 	if _, err := os.Stat(filepath.Join(sdk, "go.mod")); err != nil {
 		t.Fatalf("derived sdk dir %q has no go.mod: %v", sdk, err)
 	}

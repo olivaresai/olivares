@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -15,6 +15,8 @@
 #
 # Each case builds a throwaway git repo, because the subject resolves its root through git.
 set -uo pipefail
+d=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${d:-}"' EXIT   # every exit, success or not
 
 # The ambient git env wins over cd: every case runs `git init` inside a mktemp dir, and under a
 # pre-push hook -- which is where this battery's gate runs it -- an inherited GIT_DIR would point

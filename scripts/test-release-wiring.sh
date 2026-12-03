@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -26,7 +26,6 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WFDIR="${OLIVARES_WIRING_WORKFLOWS:-$ROOT/.github/workflows}"
 R="$WFDIR/release.yml"
-RR="$WFDIR/release-rehearsal.yml"
 
 pass=0
 fail=0
@@ -53,13 +52,6 @@ echo "release authorization wiring — §C.4 as structure, not narrative"
 
 [ -f "$R" ]
 check "the production release workflow exists" "release.yml" $?
-
-# The rehearsal workflow is INTERNAL infrastructure and is excluded from the public
-# export (scripts/export-public.sh GITHUB_BLOCK): in the exported tree its checks skip
-# with the note below. In the dev tree the file exists and its checks always run —
-# removing it there would surface here as the skip note appearing where it never does.
-HAVE_RR=0
-[ -f "$RR" ] && HAVE_RR=1
 
 # --- release.yml: the preflight is a separate READ-ONLY job ----------------------------
 pf="$(job preflight "$R")"
@@ -100,7 +92,7 @@ for j in mirror-dockerhub mirror-preprod; do
 	job "$j" "$R" | grep -F "publish_dockerhub" | grep -F "&& !failure() && !cancelled() && needs.goreleaser.result == 'success' && needs.promote-latest.result == 'success'" >/dev/null
 	check "release.yml job '$j' runs after promote-latest even when provenance was skipped" "skipped need" $?
 done
-for f in "$R" "$RR"; do
+for f in "$R"; do
 	[ -f "$f" ] || continue
 	job preflight "$f" | grep -F -B1 -A2 'name: SLSA provenance is not started' | grep -F 'if: github.event.repository.private' >/dev/null
 	check "${f##*/} preflight tells a private run why SLSA did not start" "job summary" $?
@@ -113,6 +105,15 @@ check "PUBLISH_OTA_STABLE governs the phase-1 stable draft upload" "load-bearing
 # check is file-scoped on the marker string.
 grep 'AUTHORIZATION CONTRACT OF THIS DISPATCH' "$R" >/dev/null
 check "the OTA dispatch declares its separate authorization contract" "written, not implied" $?
+
+# A successful copy must also authenticate the destination digest with this release's identity.
+mirror="$(job mirror-dockerhub "$R")"
+printf '%s' "$mirror" | grep -F 'bash scripts/cosign-verified.sh verify "${DST}@sha256:${dst_manifest}"' >/dev/null
+check "Docker Hub destination digest is cosign verified" "signature readback" $?
+printf '%s' "$mirror" | grep -F -- '--certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_VERSION}"' >/dev/null
+check "Docker Hub verification pins this release workflow and tag" "exact identity" $?
+printf '%s' "$mirror" | grep -F -- '--certificate-oidc-issuer https://token.actions.githubusercontent.com' >/dev/null
+check "Docker Hub verification pins the GitHub OIDC issuer" "issuer" $?
 
 # --- release.yml: the phase-2 dispatch is a PUBLICATION ceremony (QA07) ----------------
 # The wording is load-bearing rather than cosmetic: the `ota-release-ceremony` environment's
@@ -232,25 +233,41 @@ check "latest* aliases go through the digest-asserting alias script" "P1-01" $?
 ! job promote-latest "$R" | grep 'imagetools create' >/dev/null
 check "no bare imagetools create remains in promote-latest" "no unasserted alias" $?
 
-# --- release-rehearsal.yml: red guard + serialization (internal tree only) -------------
-if [ "$HAVE_RR" -eq 1 ]; then
-	rpf="$(job preflight "$RR")"
-	[ -n "$rpf" ] && ! printf '%s' "$rpf" | grep '^    if:' >/dev/null
-	check "rehearsal preflight carries NO job if: (wrong repo fails RED)" "P2-02" $?
-	grep -q 'group: release-rehearsal-' "$RR" && grep -q 'cancel-in-progress: false' "$RR"
-	check "rehearsal runs serialize per ref and never cancel a publisher" "P3-02" $?
-	# The hard-guard literal must LIVE in this internal file (the public preflight is
-	# deny-closed and embeds none). This battery ships publicly, so it must not embed
-	# the internal name either: it EXTRACTS the injected expectation and the build
-	# job's execution-time pin from the workflow and requires them non-empty, equal,
-	# and never a production surface.
-	exp="$(grep -o 'OLIVARES_REHEARSAL_EXPECTED_REPO: [^ ]*' "$RR" | head -1 | cut -d' ' -f2)"
-	pin="$(job goreleaser-rehearsal "$RR" | grep -o '"\${RELEASE_GITHUB_REPO}" = "[^"]*"' | head -1 | sed 's/.*= "//; s/"$//')"
-	[ -n "$exp" ] && [ -n "$pin" ] && [ "$exp" = "$pin" ] &&
-		case "$exp" in *olivaresai* | *docker.io*) false ;; *) true ;; esac
-	check "the rehearsal identity is pinned literal in the internal workflow" "hard guard home" $?
+
+# --- release-candidate.yml: the candidate is verified WITHOUT provenance, on purpose -------
+# A candidate is test-signed and carries no SLSA provenance (no *.intoto.jsonl, no slsa-verifier
+# in the job). verify-release.sh fails closed on a provenance it did not verify unless
+# --no-provenance is given, so the candidate step must say so explicitly, both where it runs
+# the script and in the command it prints for the person downloading the candidate.
+# The export withholds the release-candidate workflow (it attaches a build to a draft of the private
+# development repository), so the published tree has no candidate step to hold to the flag.
+RC_WF="$WFDIR/release-candidate.yml"
+if [ -f "$RC_WF" ]; then
+	_rc_run="$(grep -c '^          bash "$GITHUB_WORKSPACE/scripts/verify-release.sh" --key cosign-test.pub --no-provenance$' "$RC_WF")"
+	_rc_any="$(grep -c 'verify-release.sh" --key' "$RC_WF")"
+	[ "$_rc_run" -eq 1 ] && [ "$_rc_any" -eq 1 ]
+	check "the candidate step runs verify-release.sh with --no-provenance" "no provenance on a candidate" $?
+	_rc_doc="$(grep -c '^          bash verify-release.sh --key cosign-test.pub --no-provenance$' "$RC_WF")"
+	_rc_doc_any="$(grep -c '^          bash verify-release.sh ' "$RC_WF")"
+	[ "$_rc_doc" -eq 1 ] && [ "$_rc_doc_any" -eq 1 ]
+	check "and the command it prints for the candidate says so too" "the note matches the run" $?
+elif [ "$(bash "$ROOT/scripts/hub-leg.sh" --classify --root "$ROOT" 2>/dev/null || true)" = public ]; then
+	check "SCOPED: the published tree has no release-candidate workflow" "nothing to compare" 0
 else
-	echo "  note  release-rehearsal.yml not present — internal-only file (public export); its checks skip"
+	check "the candidate step runs verify-release.sh with --no-provenance" "the workflow is missing and this tree is not the public export" 1
+fi
+# The lab runbook verifies the same candidate draft by hand: the same flag, or it exits 1. The export
+# withholds the runbook with scripts/release, so the published tree has no runbook to hold to the run.
+# export-closure: hub-only scripts/release/README.md — the lab runbook exists only in the development tree; read only inside the presence test below
+if [ -f "$ROOT/scripts/release/README.md" ]; then
+	_rb_any="$(grep -c 'verify-release.sh" --key cosign-test.pub' "$ROOT/scripts/release/README.md")"
+	_rb_flag="$(grep -c 'verify-release.sh" --key cosign-test.pub --offline --no-provenance ' "$ROOT/scripts/release/README.md")"
+	[ "$_rb_any" -ge 1 ] && [ "$_rb_flag" -eq "$_rb_any" ]
+	check "the RC runbook verifies the candidate with --no-provenance" "the runbook matches the run" $?
+elif [ "$(bash "$ROOT/scripts/hub-leg.sh" --classify --root "$ROOT" 2>/dev/null || true)" = public ]; then
+	check "SCOPED: the published tree has no RC runbook to hold to the run" "nothing to compare" 0
+else
+	check "the RC runbook verifies the candidate with --no-provenance" "the runbook is missing and this tree is not the public export" 1
 fi
 
 echo ""

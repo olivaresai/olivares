@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -182,7 +182,14 @@ function Row({
 
 // --- 2. SLSA provenance ------------------------------------------------------
 
-export function SlsaPanel({ slsa }: { slsa: SlsaProvenance }) {
+export function SlsaPanel({
+  slsa,
+  verify,
+}: {
+  slsa: SlsaProvenance
+  /** The check of the installed release, or why there is none. */
+  verify?: React.ReactNode
+}) {
   const { t } = useTranslation('attestation')
   return (
     <div className="flex flex-col gap-3">
@@ -210,9 +217,7 @@ export function SlsaPanel({ slsa }: { slsa: SlsaProvenance }) {
             })}
           </Badge>
         </Row>
-        <Row label={t('slsa.verifyCommand')} mono>
-          {slsa.verify_command}
-        </Row>
+        {verify ? <Row label={t('slsa.verifyCommand')}>{verify}</Row> : null}
       </dl>
       <CaveatNotice tone="info">{t('slsa.honesty')}</CaveatNotice>
     </div>
@@ -470,7 +475,7 @@ export function ScorecardPanel({
           <div className="flex items-center justify-center p-2">
             <RadialGauge
               value={pct}
-              tone="accent"
+              tone="neutral"
               label={`${declared}/${total}`}
               caption={t('scorecard.gauge.caption')}
               size={140}
@@ -630,16 +635,16 @@ export function AirgapPanel({
             {airgap.mirror_command}
           </Row>
         </dl>
-        {/* El texto lo trae el dato declarado, no este componente. Acotado el 2026-08-18: la
-            versión anterior hacía una promesa ABSOLUTA que contradice una decisión firmada — el
-            contacto con el fabricante está aprobado y `olivares upgrade` sí nos alcanza. Lo que
-            dice ahora es lo cierto: no hay llamadas obligatorias AL ARRANQUE, y el camino de
-            verificación por clave no usa Rekor ni Fulcio.
+        {/* The text comes from the declared data, not from this component. Bounded on 2026-08-18: the
+            previous version made an ABSOLUTE promise that contradicts a signed decision — contact
+            with the vendor is approved and `olivares upgrade` does reach us. What it
+            says now is the true thing: there are no mandatory calls AT STARTUP, and the
+            key-based verification path uses neither Rekor nor Fulcio.
 
-            ⚠ Y esta nota NO repite la frase retirada, a propósito: `lint:phone-home-claims`
-            busca el literal y no distingue una CITA de una afirmación, así que explicar el
-            arreglo con sus palabras volvía a contar el fichero como infractor. Lo comprobé
-            porque me pasó al escribir este mismo comentario. */}
+            ⚠ And this note does NOT repeat the retired sentence, on purpose: `lint:phone-home-claims`
+            looks for the literal and does not tell a QUOTATION from a claim, so explaining the
+            fix in its own words counted the file as an offender again. I checked it
+            because it happened to me while writing this very comment. */}
         <CaveatNotice tone="info">{airgap.no_phone_home}</CaveatNotice>
       </div>
 

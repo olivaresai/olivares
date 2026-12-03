@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -29,11 +29,13 @@ import { JobProgress } from './job-progress'
 export interface BackupTriggerDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 export function BackupTriggerDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: BackupTriggerDialogProps) {
   const { t } = useTranslation('backups')
   const [notes, setNotes] = useState('')
@@ -41,6 +43,7 @@ export function BackupTriggerDialog({
   const [jobId, setJobId] = useState<string | null>(null)
 
   const trigger = usePrivilegedMutation({
+    stepUpAction: 'backups',
     mutationFn: () =>
       drApi.createBackup({
         notes: notes.trim(),
@@ -61,7 +64,7 @@ export function BackupTriggerDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{t('trigger.title')}</DialogTitle>
           <DialogDescription>{t('trigger.description')}</DialogDescription>
@@ -105,6 +108,7 @@ export function BackupTriggerDialog({
             variant="secondary"
             onClick={close}
             disabled={trigger.isPending}
+            offlineOk
           >
             {jobId ? t('actions.close') : t('actions.cancel')}
           </Button>

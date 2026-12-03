@@ -1,13 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -57,8 +59,20 @@ import (
 // family answers for; when it is false the status and message are the 500
 // "internal error" fallback, so a caller that ignores ok stays correct and one
 // that reads it can keep its own default arm.
+//
+// It holds no request, so nothing it answers is abandoned: a cancellation is answered
+// as what else it is. A mapper that answers a request asks StoreErrorStatusForRequest.
 func StoreErrorStatus(err error) (status int, message string, ok bool) {
-	status, _, message, ok = storeErrorAnswer(err)
+	return StoreErrorStatusForRequest(context.Background(), err)
+}
+
+// StoreErrorStatusForRequest is StoreErrorStatus for the mapper that answers a request:
+// ctx is the context the request was served under (r.Context()). The one answer that
+// needs it is 408 request_abandoned, given only when the request's own caller left
+// (auth.CanceledByCaller, through statusForRequest), never for a cancellation under a
+// caller who is still there.
+func StoreErrorStatusForRequest(ctx context.Context, err error) (status int, message string, ok bool) {
+	status, _, message, ok = storeErrorAnswer(ctx, err)
 	return status, message, ok
 }
 
@@ -69,12 +83,27 @@ func StoreErrorStatus(err error) (status int, message string, ok bool) {
 // reading the sentence. The fallback is 500 with the code "internal", as on
 // core/api. ok is StoreErrorStatus's.
 func StoreErrorBody(err error) (status int, body map[string]any, ok bool) {
-	status, code, message, ok := storeErrorAnswer(err)
+	return StoreErrorBodyForRequest(context.Background(), err)
+}
+
+// StoreErrorBodyForRequest is StoreErrorBody for the mapper that answers a request, as
+// StoreErrorStatusForRequest is StoreErrorStatus's.
+func StoreErrorBodyForRequest(ctx context.Context, err error) (status int, body map[string]any, ok bool) {
+	status, code, message, ok := storeErrorAnswer(ctx, err)
+	switch code {
+	case "edition_required":
+		return status, EditionRefusalBody(editionRefusal(err)), ok
+	case "license_not_activated", "license_not_renewed", "license_renewal_refused":
+		return status, licenseStateRefusalBody(code, message, err), ok
+	case "addon_requires_license":
+		return status, addonRefusalBody(err, message), ok
+	}
 	return status, ErrorBody(code, message), ok
 }
 
-// storeErrorAnswer is the one decision behind StoreErrorStatus and StoreErrorBody.
-func storeErrorAnswer(err error) (status int, code, message string, ok bool) {
+// storeErrorAnswer is the one decision behind StoreErrorStatus and StoreErrorBody. ctx is
+// the request's (context.Background() where there is none).
+func storeErrorAnswer(ctx context.Context, err error) (status int, code, message string, ok bool) {
 	if err == nil {
 		// A nil error is not this function's business — every mapper in the family
 		// answers it 200 with an empty body in its own first arm, which is a writing
@@ -102,10 +131,30 @@ func storeErrorAnswer(err error) (status int, code, message string, ok bool) {
 		// producers apart — not to the session that centralized the mapping.
 		return http.StatusBadRequest, "bad_request", "invalid query", true
 	}
-	if addon, operation, isRefusal := license.AddonRefusal(err); isRefusal {
-		return http.StatusForbidden, "addon_requires_license", AddonRefusalMessage(addon, operation), true
+	if errors.Is(err, license.ErrNotActivated) {
+		return http.StatusForbidden, "license_not_activated", license.NotActivatedSentence, true
 	}
-	status, code = statusFor(err)
+	if errors.Is(err, license.ErrNotRenewed) {
+		return http.StatusForbidden, "license_not_renewed", license.NotRenewedSentence, true
+	}
+	if errors.Is(err, license.ErrRenewalRefused) {
+		return http.StatusForbidden, "license_renewal_refused", license.RenewalRefusedSentence, true
+	}
+	if refusal := editionRefusal(err); refusal != nil {
+		return http.StatusForbidden, "edition_required", refusal.Error(), true
+	}
+	if edition, addon, operation, isRefusal := addonRefusal(err); isRefusal {
+		return http.StatusForbidden, "addon_requires_license", AddonRefusalMessageIn(edition, addon, operation), true
+	}
+	if errors.Is(err, store.ErrCommitOutcomeUnknown) {
+		// Ahead of the request's question, and the order is the decision: statusForRequest
+		// answers a caller who left before its commit arm, but a commit whose outcome was
+		// never learned stays the work seam's to word even when its caller also hung up,
+		// because the write may be durable. It keeps the shared 500, as the missing
+		// commit_outcome_unknown entry below says (TestWorkStoreErrorCommitOutcomePreserved).
+		return http.StatusInternalServerError, "internal", "internal error", false
+	}
+	status, code = statusForRequest(ctx, err)
 	msg, known := moduleErrorMessage[code]
 	if !known {
 		// Deliberately closed: a code with no sentence here is one the module family
@@ -147,6 +196,7 @@ var moduleErrorMessage = map[string]string{
 	"conflict":                 "conflict",
 	"workspace_confined":       "workspace confined",
 	"residency_violation":      "residency violation",
+	"legal_hold":               "disposition refused",
 	"tenant_suspended":         "tenant suspended",
 	"tenant_not_in_service":    "tenant not in service",
 	"not_leader":               "not leader",
@@ -155,6 +205,16 @@ var moduleErrorMessage = map[string]string{
 	// audit_spool_full above: the module envelope keeps the short wording the
 	// family has always used for store sentinels, never the wrapper's.
 	"store_unavailable": "store backend unavailable",
+	// The request's own caller hung up before the route answered: statusForRequest's
+	// 408, not a server fault, and reached only through the ForRequest forms. Without
+	// this entry the family turned it into its 500 fallback, so every console page that
+	// was left while a module read was open logged status=500 for it (: attach,
+	// queue, runs, profiles and the rest, first-hour proof run 43322668428).
+	"request_abandoned": "request abandoned",
+	// A module path that gives the member role (an event subscription's role, a custom
+	// role's base, a scoped grant) refuses it with auth.MemberRoleGiven, as core/api's own
+	// paths do: the same 501 role_unavailable and sentence, not the family's 500 fallback.
+	"role_unavailable": honestSeamMessage["role_unavailable"],
 	// There is deliberately NO "commit_outcome_unknown" entry, and this is a
 	// pinned contract, not an omission. The work plane words an undetermined
 	// commit itself (modules/sessions classifyWorkStoreError + writeWorkError,
@@ -168,11 +228,12 @@ var moduleErrorMessage = map[string]string{
 }
 
 // AddonRefusalMessage is the client-facing sentence for an add-on entitlement
-// refusal. It moved here from modules/compliance/helpers.go so all thirty-six
-// mappers say the same thing: compliance was the ONLY one of them that answered
-// this refusal at all, and the other thirty-five sent it to their default arm and
-// answered 500 "internal error" — telling an operator their server is broken when
-// in fact their license lapsed.
+// refusal whose edition its caller does not know: Business, the edition every add-on
+// family is included in (AddonRefusalMessageIn names another). It moved here from
+// modules/compliance/helpers.go so all thirty-six mappers say the same thing:
+// compliance was the ONLY one of them that answered this refusal at all, and the
+// other thirty-five sent it to their default arm and answered 500 "internal error"
+// — telling an operator their server is broken when in fact their license lapsed.
 //
 // The reassurance is not decoration. The refusal gates a commercial ADD-ON
 // operation, never a read of your own data, and an operator who reads "forbidden"
@@ -187,13 +248,90 @@ var moduleErrorMessage = map[string]string{
 // unreachable — the wire meaning of a refusal does not depend on which build is
 // currently able to produce it.
 func AddonRefusalMessage(addon, operation string) string {
-	const unaffected = "; reading, verifying and exporting your data are unaffected"
+	return AddonRefusalMessageIn(license.EditionBusiness, addon, operation)
+}
+
+// AddonRefusalMessageIn is AddonRefusalMessage naming edition, the edition that includes
+// the add-on, in full: «compliance.depth.export (the compliance-packs add-on) is part of
+// Olivares AI Business. Reading, verifying and exporting your data are unaffected.» An
+// edition that is not one of the three is Business.
+func AddonRefusalMessageIn(edition, addon, operation string) string {
+	const unaffected = " Reading, verifying and exporting your data are unaffected."
+	in := " is part of Olivares AI " + editionNames[addonEdition(edition)] + "."
 	switch {
 	case addon != "" && operation != "":
-		return "the \"" + addon + "\" add-on is required for " + operation + unaffected
+		return operation + " (the " + addon + " add-on)" + in + unaffected
 	case addon != "":
-		return "the \"" + addon + "\" add-on is required for this operation" + unaffected
+		return "The " + addon + " add-on" + in + unaffected
+	case operation != "":
+		return operation + in + unaffected
 	default:
-		return "a commercial add-on is required for this operation" + unaffected
+		return "This operation" + in + unaffected
 	}
+}
+
+// addonEdition is edition when it names one of the editions an add-on is included in, and
+// otherwise errorEdition's for the code: Business.
+func addonEdition(edition string) string {
+	if editionNames[edition] == "" {
+		return errorEdition["addon_requires_license"]
+	}
+	return edition
+}
+
+// addonRefusal is the add-on refusal in err, if err is one: the edition that includes the
+// add-on (Business when the refusal names none), the add-on and the operation, either of
+// which may be empty.
+func addonRefusal(err error) (edition, addon, operation string, ok bool) {
+	addon, operation, ok = license.AddonRefusal(err)
+	if !ok {
+		return "", "", "", false
+	}
+	var refusal *license.AddonRequiredError
+	if errors.As(err, &refusal) {
+		edition = refusal.RequiredEdition()
+	}
+	return addonEdition(edition), addon, operation, true
+}
+
+// AddonRefusalBody is the answer to an add-on refusal, for a module that writes the code
+// itself: the envelope of addon_requires_license with the sentence naming the edition, the
+// edition that includes the add-on in error.edition and the add-on in error.capability
+// (omitted when the refusal names none), as writeError and StoreErrorBody answer it.
+func AddonRefusalBody(err error) map[string]any {
+	edition, addon, operation, _ := addonRefusal(err)
+	return addonRefusalBody(err, AddonRefusalMessageIn(edition, addon, operation))
+}
+
+// addonRefusalBody is AddonRefusalBody with message, the sentence the caller chose.
+func addonRefusalBody(err error, message string) map[string]any {
+	body := ErrorBody("addon_requires_license", message)
+	if edition, addon, _, ok := addonRefusal(err); ok {
+		e := body["error"].(map[string]string)
+		e["edition"] = edition
+		if addon != "" {
+			e["capability"] = addon
+		}
+	}
+	return body
+}
+
+// WriteDispositionRefusal uses the same permission and tenant as the
+// authority's read route, even when the attempted mutation was system-wide.
+func (mc ModuleContext) WriteDispositionRefusal(ctx context.Context, w http.ResponseWriter, err error) bool {
+	held, ok := store.HeldDisposition(err)
+	if !ok {
+		return false
+	}
+	detail := map[string]any{"code": "legal_hold", "message": "disposition refused"}
+	perm := auth.Permission(held.ReadPermission)
+	if mc.Admission != nil && perm != "" && mc.Admission(ctx, auth.Request{
+		Principal: mc.Principal, Tenant: held.Tenant, Permission: perm, Resource: auth.ResourceFor(perm),
+	}) {
+		if _, confined := mc.Principal.ConfinedWorkspaceIn(held.Tenant); !confined {
+			detail["holds"] = []map[string]any{{"id": held.HoldID}}
+		}
+	}
+	writeJSON(w, http.StatusLocked, map[string]any{"error": detail})
+	return true
 }

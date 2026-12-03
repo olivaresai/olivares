@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -98,11 +98,26 @@ type runReachFolderDTO struct {
 
 // What the session reaches: its folders, and the hosts it may connect to besides the
 // engine itself (the bound provider's endpoint, then the profile's declared hosts).
+// Granted are the host:port destinations a person approved for this run after its
+// proxy refused them; they apply from the run's next launch. Network says which
+// network its tool's launch has: "server" (this server's network: no boundary holds
+// it) or "limited" (a network namespace of its own behind the session proxy: the
+// provider's key stays in the server, the host's own loopback is out of reach, and the
+// organization's network is reached as the organization's router, firewall and DNS
+// decide); absent when the profile, its record or the node it runs on leaves it
+// unknown here.
 type runReachesDTO struct {
 	Folders []runReachFolderDTO `json:"folders"`
 	Hosts   []string            `json:"hosts"`
+	Granted []string            `json:"granted,omitempty"`
+	Network string              `json:"network,omitempty"`
 	Reason  string              `json:"reason,omitempty"`
 }
+
+const (
+	runNetworkServer  = "server"
+	runNetworkLimited = "limited"
+)
 
 // What the session has cost so far, priced from the tokens its tool reported. MicroUSD
 // is null, with a Reason, when the tool reported nothing to price.
@@ -206,6 +221,8 @@ func (c *runFactsCache) tail(tenant model.TenantID) *ledgerTail {
 // factLookups is what the page's runs point to, read once for the whole page, with the
 // error of each read so a fact says why when its part could not be read.
 type factLookups struct {
+	// gateway: the gateway this engine routes Claude Code's inference through, "" for none.
+	gateway       string
 	profiles      map[string]ProviderProfile
 	profilesErr   error
 	records       map[string]ProviderRecord
@@ -236,7 +253,7 @@ func (m *Module) attachRunFacts(ctx context.Context, sc store.Scope, tenant mode
 	if len(items) == 0 {
 		return
 	}
-	var look factLookups
+	look := factLookups{gateway: m.rt.baseURL}
 	look.profiles, look.profilesErr = m.factProfiles(ctx, sc, recs)
 	look.records, look.recordsErr = m.factProviderRecords(ctx, sc, look.profiles)
 	look.workspaces, look.workspacesErr = m.factWorkspaces(ctx, sc, recs)
@@ -324,7 +341,7 @@ func factRunsAs(driver string, rec model.Record, look factLookups) *runRunsAsDTO
 }
 
 func factReaches(rec model.Record, look factLookups) *runReachesDTO {
-	out := &runReachesDTO{Folders: []runReachFolderDTO{}, Hosts: []string{}}
+	out := &runReachesDTO{Folders: []runReachFolderDTO{}, Hosts: []string{}, Granted: egressGranted(rec)}
 	var why []string
 	wsRef := rec.String(colWorkspaceRef)
 	ws, registered := look.workspaces[wsRef]
@@ -357,12 +374,18 @@ func factReaches(rec model.Record, look factLookups) *runReachesDTO {
 		}
 	}
 	profile, noProfile := look.profile(rec)
+	if noProfile == "" && profile.ProviderRecordRef == "" && rec.String(colRunOn) == "" {
+		out.Network = factNetwork(rec, look.gateway, profile.Driver, BoundProvider{})
+	}
 	if noProfile != "" {
 		why = append(why, noProfile)
 	} else if ref := profile.ProviderRecordRef; ref != "" {
 		record, ok := look.records[ref]
 		switch {
 		case ok:
+			if rec.String(colRunOn) == "" {
+				out.Network = factNetwork(rec, look.gateway, profile.Driver, BoundProvider{Kind: record.Kind})
+			}
 			if endpoint, ok := recordEndpoint(record); ok {
 				if u, err := url.Parse(endpoint); err == nil && u.Host != "" {
 					out.Hosts = append(out.Hosts, u.Host)
@@ -381,6 +404,22 @@ func factReaches(rec model.Record, look factLookups) *runReachesDTO {
 	}
 	out.Reason = strings.Join(why, "; ")
 	return out
+}
+
+// factNetwork is the network the run's launch has on this server, decided as the
+// launch decides it (childNetworkPolicy). Every native launch has a boundary of its own
+// (a policy held to no host among them); a launch that would be held to no hosts it can
+// name is refused (openCodeUnknownHosts), so a run that launched was held. A container
+// launch held to no host keeps its runtime's own network, which the container runner
+// decides (on an SELinux host, this server's), and is said to be this server's, as before.
+// The stored model can be empty where the launch used the account's configured one
+// (launchNetworkModel).
+func factNetwork(rec model.Record, gateway string, driver string, bound BoundProvider) string {
+	p := CreateRunParams{Transport: Transport(rec.String(colTransport)), Isolation: Isolation(rec.String(colIsolation))}
+	if childNetworkPolicy(p, gateway, driver, bound, rec.String(colRunModelRef), nil, nil) == nil {
+		return runNetworkServer
+	}
+	return runNetworkLimited
 }
 
 // factCost reads the cost the run already carries (priced at list price when the tool

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,9 +16,12 @@ var (
 	// ErrSelfRemoval means an administrator asked to remove its own membership. The API
 	// maps it to 409: it is a request the caller can still make about someone else.
 	ErrSelfRemoval = errors.New("auth: a member cannot remove itself from the organization")
-	// ErrLastOwner means the removal would leave the tenant without an active owner. The
-	// API maps it to 409: make another member an owner first.
+	// ErrLastOwner means the removal or role change would leave the tenant without an
+	// active owner. The API maps it to 409: make another member an owner first.
 	ErrLastOwner = errors.New("auth: the organization's last active owner cannot be removed")
+	// ErrSelfRoleChange means a person asked to change their own role in an organization.
+	// The API maps it to 409: another administrator changes it.
+	ErrSelfRoleChange = errors.New("auth: a member cannot change its own role")
 )
 
 // RemoveMember takes a member out of tenant: the scoped offboard of its membership,
@@ -55,6 +58,8 @@ func (a *Authenticator) RemoveMember(ctx context.Context, actor Principal, tenan
 	if _, err := a.SCIMGetMember(ctx, tenant, id); err != nil {
 		return err
 	}
+	// What the person could read is asked while they still are a member (to_replace.go).
+	toReplace := a.toReplaceBefore(ctx, tenant, id)
 	var left bool
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		left = false
@@ -77,7 +82,7 @@ func (a *Authenticator) RemoveMember(ctx context.Context, actor Principal, tenan
 		return nil
 	})
 	if err == nil && left {
-		a.recordLeaver(ctx, actor, tenant, id, memberRemoveCause)
+		a.recordLeaverWith(ctx, actor, tenant, id, memberRemoveCause, toReplace)
 	}
 	return err
 }
@@ -115,6 +120,12 @@ func checkMemberRemovable(ctx context.Context, as store.AuthScope, actor Princip
 	if role != RoleOwner {
 		return nil
 	}
+	return keepsAnActiveOwner(ctx, as, tenant, id)
+}
+
+// keepsAnActiveOwner answers ErrLastOwner unless tenant has an active, tenant-wide,
+// unsuspended owner other than id: the one a removal or demotion of id leaves behind.
+func keepsAnActiveOwner(ctx context.Context, as store.AuthScope, tenant model.TenantID, id model.ID) error {
 	owners, err := drainList(ctx, as.Memberships().List, model.Query{Filters: []model.Filter{
 		{Column: "target_tenant_id", Op: model.OpEq, Value: tenant.String()},
 		{Column: "role", Op: model.OpEq, Value: RoleOwner},
@@ -133,9 +144,46 @@ func checkMemberRemovable(ctx context.Context, as store.AuthScope, actor Princip
 		if err != nil {
 			return err
 		}
-		if other.Status == model.StatusActive {
+		if other.Status != model.StatusActive {
+			continue
+		}
+		if suspended, err := suspensionInForce(ctx, as, m.UserID, tenant); err != nil {
+			return err
+		} else if !suspended {
 			return nil
 		}
 	}
 	return ErrLastOwner
+}
+
+// suspensionInForce reports whether tenant has suspended the account: a suspended
+// owner cannot run the organization, so it never counts as the active owner a
+// removal must leave behind.
+func suspensionInForce(ctx context.Context, as store.AuthScope, user model.ID, tenant model.TenantID) (bool, error) {
+	rows, err := drainList(ctx, as.TenantExclusions().List, byEq("user_id", user.String(), 0))
+	if err != nil {
+		return false, err
+	}
+	for _, x := range rows {
+		if x.Kind == model.ExclusionSuspend && x.TargetTenantID == tenant {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// liftSuspension deletes the suspension exclusions of user in tenant, if any.
+func liftSuspension(ctx context.Context, as store.AuthScope, user model.ID, tenant model.TenantID) error {
+	rows, err := drainList(ctx, as.TenantExclusions().List, byEq("user_id", user.String(), 0))
+	if err != nil {
+		return err
+	}
+	for _, x := range rows {
+		if x.Kind == model.ExclusionSuspend && x.TargetTenantID == tenant {
+			if err := as.TenantExclusions().Delete(ctx, x.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // External test package on purpose: it imports the module the way a consumer does, so
@@ -19,6 +19,11 @@ import (
 )
 
 func TestCapabilityProjectionSchema2RoundTrip(t *testing.T) {
+	checkCapabilityProjectionRoundTrip(t, "GET /v1/agents/{id}", "GET /v1/agents", "agent_id")
+}
+
+func checkCapabilityProjectionRoundTrip(t *testing.T, detail, list, bodySelector string) {
+	t.Helper()
 	const response = `{"schema_version":2,"results":[` +
 		`{"id":"sheet","kind":"operation","state":"allowed","code":"authorized",` +
 		`"observed_at":"2026-09-07T10:00:00.250Z","refresh_after_ms":30000},` +
@@ -55,13 +60,13 @@ func TestCapabilityProjectionSchema2RoundTrip(t *testing.T) {
 	questions := olivares.AuthCapabilityQuestions{
 		SchemaVersion: 2,
 		Questions: []olivares.AuthCapabilityQuestion{
-			{ID: "sheet", Kind: "operation", Operation: "GET /v1/m/sessions/channels/{id}/grants",
+			{ID: "sheet", Kind: "operation", Operation: detail,
 				WorkspaceID: &workspace,
 				Selectors:   &olivares.AuthCapabilitySelectors{Path: map[string]string{"id": "00000000-0000-4000-8000-000000000001"}}},
-			{ID: "held", Kind: "operation", Operation: "PATCH /v1/m/sessions/channels",
+			{ID: "held", Kind: "operation", Operation: "POST /v1/m/sessions/runs",
 				WorkspaceID: &workspace,
-				Selectors:   &olivares.AuthCapabilitySelectors{Body: map[string]string{"channel_id": "00000000-0000-4000-8000-000000000002"}}},
-			{ID: "list", Kind: "surface", Operation: "GET /v1/m/sessions/channels", WorkspaceID: &workspace},
+				Selectors:   &olivares.AuthCapabilitySelectors{Body: map[string]string{bodySelector: "00000000-0000-4000-8000-000000000002"}}},
+			{ID: "list", Kind: "surface", Operation: list, WorkspaceID: &workspace},
 		},
 	}
 	out, err := c.PostV1AuthCapabilities(context.Background(), olivares.PostV1AuthCapabilitiesInput{Body: questions})
@@ -91,6 +96,9 @@ func TestCapabilityProjectionSchema2RoundTrip(t *testing.T) {
 		t.Errorf("an unset selector map must be absent, got %v", first["selectors"])
 	}
 	third, _ := sent[2].(map[string]any)
+	if first["operation"] != detail || third["operation"] != list {
+		t.Errorf("capability round trip changed the operations: %v, %v", first["operation"], third["operation"])
+	}
 	if _, present := third["selectors"]; present {
 		t.Errorf("a surface question without selectors must omit them, got %v", third)
 	}

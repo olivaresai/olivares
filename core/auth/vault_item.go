@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package auth
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,7 +19,6 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/store"
 )
 
 // A personal vault item is the JSON document a person's vault/<user-id>/<label> entry
@@ -57,7 +57,7 @@ var (
 )
 
 func vaultErr(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrVaultItem, fmt.Sprintf(format, args...))
+	return ClientErrorf(ErrVaultItem, "%s", fmt.Sprintf(format, args...))
 }
 
 // VaultItem is the document sealed in a personal vault entry. A login holds a
@@ -279,7 +279,7 @@ func totpCodeAt(algorithm string, seed []byte, digits, period int, at time.Time)
 func (s *SecretStore) PutVault(ctx context.Context, actor Principal, scope model.TenantID, name string, item VaultItem, description string) (SecretView, error) {
 	name = strings.TrimSpace(name)
 	if scope == GlobalSecretScope || !strings.HasPrefix(name, PersonalVaultPrefix) {
-		return SecretView{}, fmt.Errorf("%w: a vault item lives under %s<user-id>/ in an organization's secrets", ErrBadSecretName, PersonalVaultPrefix)
+		return SecretView{}, ClientErrorf(ErrBadSecretName, "a vault item lives under %s<user-id>/ in an organization's secrets", PersonalVaultPrefix)
 	}
 	if err := item.Validate(); err != nil {
 		return SecretView{}, err
@@ -369,9 +369,7 @@ func (s *SecretStore) VaultTOTP(ctx context.Context, actor Principal, scope mode
 	if err != nil {
 		return VaultCode{}, err
 	}
-	if err := s.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		return auditAct(ctx, as, actor, "secret.totp", secretEntryKind, row.ID)
-	}); err != nil {
+	if err := s.recordOpening(ctx, row, actor, "secret.totp", SecretUseReveal); err != nil {
 		return VaultCode{}, err
 	}
 	return code, nil
@@ -411,7 +409,7 @@ func DefaultPasswordOptions() PasswordOptions {
 // chosen class. Every draw is uniform (crypto/rand through big.Int, no modulo bias).
 func GeneratePassword(o PasswordOptions) (string, error) {
 	if o.Length < MinPasswordLength || o.Length > MaxPasswordLength {
-		return "", fmt.Errorf("%w: the length must be %d to %d", ErrPasswordOptions, MinPasswordLength, MaxPasswordLength)
+		return "", ClientErrorf(ErrPasswordOptions, "the length must be %d to %d", MinPasswordLength, MaxPasswordLength)
 	}
 	var classes []string
 	for _, c := range []struct {
@@ -423,7 +421,7 @@ func GeneratePassword(o PasswordOptions) (string, error) {
 		}
 	}
 	if len(classes) == 0 {
-		return "", fmt.Errorf("%w: choose at least one kind of character", ErrPasswordOptions)
+		return "", ClientErrorf(ErrPasswordOptions, "choose at least one kind of character")
 	}
 	all := strings.Join(classes, "")
 	out := make([]byte, o.Length)
@@ -454,4 +452,63 @@ func randBelow(n int) (int, error) {
 		return 0, fmt.Errorf("auth: read password entropy: %w", err)
 	}
 	return int(v.Int64()), nil
+}
+
+// vaultItemSecrets are the secret fields of the vault item stored as doc, each as a person may
+// paste it alone: the password, the user name, the note and each of its lines of 8 characters
+// or more, the authenticator secret as it was stored and its seed in base32 (in capitals and
+// lowercase, whole and grouped by fours), and the user name and password a website link
+// carries (an item stored before links were refused them). A bare website is not a secret. A
+// document that does not parse gives none.
+func vaultItemSecrets(doc string) []string {
+	it, err := ParseVaultItem(doc)
+	if err != nil {
+		var raw VaultItem
+		if json.Unmarshal([]byte(doc), &raw) != nil {
+			return nil
+		}
+		it = raw // an item stored before a rule it does not meet is still masked
+	}
+	var out []string
+	for _, f := range []string{it.Password, it.Username, it.Note, it.TOTP} {
+		if f != "" {
+			out = append(out, f)
+		}
+	}
+	for _, line := range strings.Split(it.Note, "\n") {
+		if line = strings.TrimSpace(line); len(line) >= 8 && line != it.Note {
+			out = append(out, line)
+		}
+	}
+	if it.TOTP != "" {
+		if p, err := parseTOTPSecret(it.TOTP); err == nil && len(p.seed) > 0 {
+			seed := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(p.seed)
+			clear(p.seed)
+			var groups []string
+			for i := 0; i < len(seed); i += 4 {
+				groups = append(groups, seed[i:min(i+4, len(seed))])
+			}
+			grouped := strings.Join(groups, " ")
+			out = append(out, seed, strings.ToLower(seed), grouped, strings.ToLower(grouped))
+		}
+	}
+	if i := strings.Index(it.URL, "://"); i >= 0 {
+		rest := it.URL[i+3:]
+		if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+			rest = rest[:end]
+		}
+		if at := strings.LastIndex(rest, "@"); at > 0 {
+			out = append(out, rest[:at]) // the user information as the link writes it
+		}
+	}
+	if u, err := url.Parse(strings.TrimSpace(it.URL)); err == nil && u.User != nil {
+		out = append(out, u.User.String())
+		if pw, ok := u.User.Password(); ok && pw != "" {
+			out = append(out, pw)
+		}
+		if name := u.User.Username(); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }

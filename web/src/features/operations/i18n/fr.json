@@ -7,10 +7,22 @@
     "7d": "7 jours",
     "30d": "30 jours"
   },
+  "adminOnly": "Les administrateurs du serveur voient son hôte, ses disques et ses sauvegardes. Demandez à l'un d'eux si vous en avez besoin.",
+  "status": {
+    "heading": "Composants",
+    "healthy": "Tout fonctionne.",
+    "healthyConfigured": "Tout ce qui est configuré fonctionne. Non configuré : {{list}}.",
+    "attention": "À vérifier : {{list}}."
+  },
   "host": {
     "heading": "Hôte",
     "keeps24": "L'hôte garde 24 heures d'historique : ses graphiques montrent donc les dernières 24 heures.",
     "unavailable": "Les métriques de l'hôte ne sont pas disponibles sur cet hôte. Seul Linux les fournit.",
+    "verdict": {
+      "fine": "L'hôte a assez de disque et de mémoire.",
+      "disk": "Le disque qui contient vos données est plein à {{pct}}.",
+      "memory": "La mémoire est utilisée à {{pct}}."
+    },
     "noHistory": "L'hôte n'a pas encore enregistré d'échantillon.",
     "noFilesystems": "Aucun système de fichiers n'a indiqué sa taille.",
     "noFolders": "Aucun dossier de session.",
@@ -84,5 +96,62 @@
   },
   "usage": {
     "heading": "Utilisation"
+  },
+  "statusPage": {
+    "title": "Olivares AI — Statut",
+    "subtitle": "Statut opérationnel actuel de tous les composants.",
+    "unavailable": "Les informations de statut sont actuellement indisponibles.",
+    "lastUpdated": "Dernière mise à jour : {{time}}",
+    "overall": {
+      "operational": "Tous les systèmes opérationnels",
+      "not_configured": "Opérationnel — capacités optionnelles non configurées",
+      "degraded": "Panne partielle du système",
+      "outage": "Panne majeure du système"
+    },
+    "component": {
+      "api": "API",
+      "knowledge": "Recherche de connaissances",
+      "store": "Base de données",
+      "connectors": "Connecteurs",
+      "ingest": "Ingestion de données",
+      "audit_spool": "Spool d'audit"
+    },
+    "status": {
+      "operational": "Opérationnel",
+      "not_configured": "Non configuré",
+      "degraded": "Dégradé",
+      "outage": "Panne"
+    },
+    "refresh": "Actualiser"
+  },
+  "figures": {
+    "live": "Sessions en direct",
+    "liveCaption": "En cours ou en attente de vous",
+    "load": "Charge · 1 min",
+    "loadCaption": "5 min {{five}} · 15 min {{fifteen}}",
+    "memory": "Mémoire utilisée",
+    "of": "sur {{total}}",
+    "disk": "Disque libre",
+    "diskCaption": "sur {{total}} dans {{mount}}",
+    "backup": "Dernière sauvegarde",
+    "noBackup": "Aucune pour l'instant",
+    "noBackupCaption": "Aucune sauvegarde n'a encore été faite sur ce serveur",
+    "backupOld": "Plus ancienne que votre objectif de sauvegarde",
+    "update": "Mise à jour",
+    "updateAvailable": "{{version}} disponible",
+    "updateSecurity": "Corrige un avis de sécurité",
+    "upToDate": "À jour",
+    "updateChecked": "Vérifié {{time}}",
+    "availability": "Disponibilité",
+    "windowHours": "Dernières {{count}} h",
+    "windowMinutes": "Dernières {{count}} min",
+    "requestsPerMinute": "Requêtes par minute",
+    "requestsCaption": "5 dernières minutes",
+    "jobQueue": "File d'attente",
+    "jobQueueCaption": "Événements en attente de traitement"
+  },
+  "chartEmpty": {
+    "title": "Rien à afficher pour l'instant",
+    "description": "Ce graphique se remplit dès que le serveur a une valeur à y montrer."
   }
 }

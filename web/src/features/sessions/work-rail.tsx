@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -44,6 +44,7 @@ import {
 } from 'lucide-react'
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -51,6 +52,9 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Tag } from '@/components/ui/tag'
+import { useMinWidth } from '@/lib/hooks/use-min-width'
+import { StateBlock } from '@/components/ui/state-block'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { runFolder } from './folder'
 import { AccountBadge } from '@/features/agent-tools/account-marks'
@@ -58,6 +62,8 @@ import { workLine } from '@/features/home/work-line'
 import { humanDurationSeconds } from '@/features/shared'
 import { resolveBinding } from '@/lib/keybindings/model'
 import { KEYBINDINGS } from '@/lib/keybindings/table'
+import { formatMicroUsd } from '@/lib/format'
+import { useClock } from '@/features/shared/clock'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -69,24 +75,24 @@ import { usePreferencesStore, type Density } from '@/stores/preferences'
 import { IconTip } from './icon-tip'
 import { undoLatest } from './list-undo'
 import {
+  ActivityWhen,
   StateWord,
   useForgetTurnsOnLeave,
   useSeenTurns,
 } from './session-state-word'
-import { ToolMark } from '@/features/agentops/tool-mark'
 import {
   primaryRun,
   sessionFolder,
   sessionNaming,
   sessionPlace,
-  sessionDriver,
-  sessionTool,
   sessionWorkspace,
   sessionWorktree,
   sharedNames,
   type UnifiedSession,
 } from './provenance'
+import { sessionUsage } from './session-usage'
 import { addressOf } from './session-address'
+import { SessionIdentity } from './session-identity'
 import { isPinnable } from './session-pins'
 import {
   groupSessions,
@@ -94,6 +100,7 @@ import {
   railOrder,
   WORK_GROUPS,
   type WorkGroup,
+  withoutFinished,
 } from './session-groups'
 
 export interface WorkRailProps {
@@ -115,7 +122,33 @@ export interface WorkRailProps {
   error?: unknown
   onRetry?: () => void
   loading?: boolean
+  /** Two-line rows, or the Sessions table with its column header. Left out, the list is a
+   * table from TABLE_MIN_WIDTH up and rows below it. */
+  layout?: 'rows' | 'table'
 }
+
+/**
+ * THE SESSIONS PAGE IS ONE TABLE ON A WIDE SCREEN (the console concept, 4.1): Session (the
+ * title and one line of what the session is doing now), Tool, Folder, State, Duration, Cost
+ * and Activity. Every column but the first has a fixed width, so a row nested under its
+ * workspace or worktree keeps its cells under their headers; the first column takes the
+ * rest. Below this width (a laptop with the sidebar open, a tablet, a phone) the six fixed
+ * columns would leave the title too little room, and the list keeps its two-line rows.
+ */
+const TABLE_MIN_WIDTH = 1280
+const TABLE_GRID =
+  'grid grid-cols-[minmax(0,1fr)_13rem_8rem_7.5rem_4.5rem_4.5rem_5rem] items-center gap-x-3'
+const TABLE_COLUMNS = [
+  'session',
+  'tool',
+  'folder',
+  'state',
+  'duration',
+  'cost',
+  'activity',
+] as const
+/** The cells holding a figure are read against their right edge, as numbers are. */
+const FIGURE = 'text-right tabular-nums'
 
 /**
  * THE LIST'S LEAST ROW HEIGHT: the `h-*` token of `DENSITY_ROW` for the operator's density
@@ -134,10 +167,11 @@ function sharedByAll(values: readonly (string | null)[]): boolean {
 }
 
 /**
- * A ROW: what the session is called first, on up to two lines; under it, small,
- * the folder and at the right what it is doing in a word with its time. The tool's mark
- * and the folder are left out when every row of the list shares them. The full path and
- * what it is doing now are on the row's hover and in the thread it opens.
+ * A ROW: what the session is called first, on up to two lines, beside the session's identity
+ * (the provider's mark, the model and the effort) on every row; under it, small, the folder
+ * and at the right what it is doing in a word with its time. The folder is left out when
+ * every row of the list shares it. The full path and what it is doing now are on the row's
+ * hover and in the thread it opens.
  */
 function RailRow({
   session,
@@ -153,9 +187,10 @@ function RailRow({
   onMenuOpenChange,
   onMenuClosed,
   onFocused,
-  showTool,
   showFolder,
   showBranch,
+  table,
+  workspaceNames,
 }: {
   session: UnifiedSession
   selected: boolean
@@ -174,11 +209,15 @@ function RailRow({
   onMenuClosed: () => void
   /** The row took DOM focus, by a click or by the keyboard. */
   onFocused: () => void
-  /** Draw the tool's mark and the folder: false when every row of the list shares it. */
-  showTool: boolean
+  /** Draw the folder: false when every row of the list shares it. */
   showFolder: boolean
   /** Name the worktree's branch on the row: false under the worktree's own heading. */
   showBranch: boolean
+  /** Draw the row as a line of the Sessions table. */
+  table: boolean
+  /** The registered folders' names by workspace ref: a folder is called by its name, never
+   * by the directory its owner's id names. */
+  workspaceNames?: ReadonlyMap<string, string>
 }) {
   const { t } = useTranslation('sessions')
   const density = usePreferencesStore((s) => s.density)
@@ -190,12 +229,17 @@ function RailRow({
   // is a real state, and saying so beats printing its reference twice.
   const line = session.live ? workLine(session.live).text : null
   const seconds = session.live?.duration_seconds ?? 0
+  // What the session cost, as the engine reported it: nothing when it reported none, and
+  // never a printed $0. A subtotal of runs that did not all report one is said to be partial,
+  // as the session's own meter says it.
+  const usage = sessionUsage(session.runs, session.live)
+  const cost = usage?.costMicroUsd
   // ⛔ THE ROW IS CALLED WHAT IT IS DOING, AND IT USED TO BE CALLED BY ITS REFERENCE.
   //    `sessionLabel`'s second rung is `s.sessionRef`, so a rail of six discovered
   //    sessions read `sess-coder-7a3f`, `sess-batch-1` … — six machine ids where the
   //    operator has to choose one. `sessionNaming` is the front door's ladder; when it
   //    has no sentence the row says so, and the distinguishing tail stays in its description.
-  const naming = sessionNaming(session, t('untitled'), shared)
+  const naming = sessionNaming(session, t('untitled'), shared, workspaceNames)
   const branch = showBranch ? sessionWorktree(session) : null
   // Name, tail and WHOLE reference on one hover, the way the front door's rows do it:
   // a truncated name stays readable and the identifier stays reachable from the row
@@ -208,8 +252,8 @@ function RailRow({
   // full path, the elapsed time and the observed clause — the facts the row used to spend
   // a second line on, which was blank for every observed session. `undefined` and not an
   // empty string when there is none: a tooltip that says nothing is worse than no tooltip.
-  const place = sessionPlace(session)
-  const folder = sessionFolder(session)
+  const place = sessionPlace(session, workspaceNames)
+  const folder = sessionFolder(session, workspaceNames)
   const rowTitle =
     [
       place && place !== naming.name ? place : null,
@@ -230,8 +274,93 @@ function RailRow({
   // the buttons.
   const fade = (onOpenBeside || menu) && 'min-[761px]:group-hover/row:opacity-0'
 
+  // The title, with its pin, unread mark and worktree branch: the same in both layouts.
+  const nameEl = (
+    <span
+      data-testid="rail-row-name"
+      title={nameTitle}
+      className={cn(
+        'line-clamp-2 min-w-0 flex-1 text-body [overflow-wrap:anywhere] text-text',
+        unread ? 'font-semibold' : 'font-medium',
+      )}
+    >
+      {pinned ? (
+        <>
+          {/* An `aria-label` on a bare <svg> is not reliably announced: the icon is
+          hidden and the WORD joins the row's accessible name, which for a
+          `role="option"` is composed from its contents. A pin is a state the
+          operator put the row in, so it is painted in the muted register: the
+          accent is not a second meaning in a 360 px list. */}
+          <Pin
+            className="mr-1 inline size-3 align-[-1px] text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span className="sr-only">{t('rail.pinnedMark')}</span>{' '}
+        </>
+      ) : null}
+      {unread ? (
+        <>
+          {/* The word joins the row's accessible name, as the pin's does; the dot is
+          the sighted person's mark. */}
+          <span
+            aria-hidden="true"
+            className="mr-1.5 inline-block size-1.5 rounded-full bg-text align-[1px]"
+          />
+          <span className="sr-only">{t('rail.unreadMark')}</span>{' '}
+        </>
+      ) : null}
+      <span>{naming.name}</span>
+      {branch ? (
+        <span className="font-normal text-caption text-text-3">
+          {' '}
+          <GitBranch
+            className="inline size-3 align-[-1px]"
+            aria-hidden="true"
+          />{' '}
+          <PathText value={branch} size="small" tone="muted" copy={false} />
+        </span>
+      ) : null}
+    </span>
+  )
+  // What the session is doing now, for the table's second line: the observed clause when
+  // the title is not already it, else the action the tool is on.
+  const nowLine = (() => {
+    const action = session.live?.current_action?.trim()
+    const resource = session.live?.current_resource?.trim()
+    const acting = action
+      ? resource
+        ? `${action} · ${resource}`
+        : action
+      : null
+    return line && line !== naming.name ? line : acting
+  })()
+  // How long the session ran: what the engine observed, else its run's own times. A run still
+  // going is measured against a clock that ticks every 30 s, read by a hook, never in render.
+  const nowMs = useClock(table && !!run?.started_at && !run.stopped_at, {
+    everyMs: 30_000,
+  })
+  const ranSeconds =
+    seconds > 0
+      ? seconds
+      : run?.started_at
+        ? Math.max(
+            0,
+            ((run.stopped_at ? Date.parse(run.stopped_at) : nowMs) -
+              Date.parse(run.started_at)) /
+              1000,
+          )
+        : 0
+  const costText = cost
+    ? usage?.costPartial
+      ? t('meter.costPartial', {
+          cost: formatMicroUsd(cost, { compact: true }),
+        })
+      : formatMicroUsd(cost, { compact: true })
+    : null
+
   return (
     <div className="group/row relative">
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the rail's wrapper handles the arrow keys and Enter for every option */}
       <div
         ref={(el) => registerRef(address, el)}
         role="option"
@@ -259,10 +388,11 @@ function RailRow({
          brand; "this is open" is a tonal fill, and the state is a word. */
         title={rowTitle}
         className={cn(
-          'group relative flex cursor-pointer items-center gap-2.5 px-3 py-1.5 outline-none transition-colors',
+          'group relative cursor-pointer px-3 py-1.5 outline-none transition-colors',
+          table ? TABLE_GRID : 'flex items-center gap-2.5',
           ROW_HEIGHT[density],
           selected ? 'bg-active' : 'hover:bg-hover',
-          'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset',
+          'focus-ring',
           // The pointer's Open beside button takes the time's place on hover (below), so the
           // name keeps the room: reserving 48 px for it on every row left a title 103 px.
           // With a coarse pointer from the shell breakpoint up (a tablet has no hover to
@@ -274,85 +404,119 @@ function RailRow({
             : (onOpenBeside || menu) && 'min-[761px]:pointer-coarse:pr-12',
         )}
       >
-        {showTool ? (
-          <ToolMark driver={sessionDriver(session)} labelled />
-        ) : null}
-        <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-          <span
-            data-testid="rail-row-name"
-            title={nameTitle}
-            className={cn(
-              'line-clamp-2 min-w-0 text-body [overflow-wrap:anywhere] text-text',
-              unread ? 'font-semibold' : 'font-medium',
-            )}
-          >
-            {pinned ? (
-              <>
-                {/* An `aria-label` on a bare <svg> is not reliably announced: the icon is
-                  hidden and the WORD joins the row's accessible name, which for a
-                  `role="option"` is composed from its contents. A pin is a state the
-                  operator put the row in, so it is painted in the muted register: the
-                  accent is not a second meaning in a 360 px list. */}
-                <Pin
-                  className="mr-1 inline size-3 align-[-1px] text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <span className="sr-only">{t('rail.pinnedMark')}</span>{' '}
-              </>
-            ) : null}
-            {unread ? (
-              <>
-                {/* The word joins the row's accessible name, as the pin's does; the dot is
-                  the sighted person's mark. */}
+        {table ? (
+          <>
+            <span className="flex min-w-0 flex-col justify-center gap-0.5">
+              <span className="flex min-w-0">{nameEl}</span>
+              {nowLine ? (
                 <span
-                  aria-hidden="true"
-                  className="mr-1.5 inline-block size-1.5 rounded-full bg-text align-[1px]"
-                />
-                <span className="sr-only">{t('rail.unreadMark')}</span>{' '}
-              </>
-            ) : null}
-            <span>{naming.name}</span>
-            {branch ? (
-              <span className="font-normal text-caption text-text-3">
-                {' '}
-                <GitBranch
-                  className="inline size-3 align-[-1px]"
-                  aria-hidden="true"
-                />{' '}
-                <PathText
-                  value={branch}
-                  size="small"
-                  tone="muted"
-                  copy={false}
-                />
-              </span>
-            ) : null}
-          </span>
-          {/* Under the name, small: the folder, and the state and its time at the right.
+                  data-testid="rail-row-now"
+                  className="truncate text-caption text-text-3"
+                >
+                  {nowLine}
+                </span>
+              ) : null}
+            </span>
+            <span
+              data-testid="rail-cell-tool"
+              className="flex min-w-0 flex-col items-start gap-0.5"
+            >
+              <SessionIdentity
+                session={session}
+                run={run}
+                form="cell"
+                className="max-w-full"
+                account={
+                  <AccountBadge
+                    profileRef={session.profileRef}
+                    className="min-w-0 shrink"
+                  />
+                }
+              />
+            </span>
+            <span data-testid="rail-cell-folder" className="flex min-w-0">
+              {folder ? (
+                <Tag className="min-w-0">
+                  <span className="truncate">{folder}</span>
+                </Tag>
+              ) : null}
+            </span>
+            <span
+              data-testid="rail-cell-state"
+              className="flex min-w-0 items-center"
+            >
+              <StateWord session={session} wordOnly />
+            </span>
+            <span
+              data-testid="rail-cell-duration"
+              className={cn(FIGURE, 'text-overline text-text-2')}
+            >
+              {ranSeconds > 0 ? humanDurationSeconds(ranSeconds) : null}
+            </span>
+            <span
+              data-testid="rail-cell-cost"
+              className={cn(FIGURE, 'text-overline text-text-2')}
+            >
+              {costText}
+            </span>
+            <span
+              data-testid="rail-cell-activity"
+              className={cn(FIGURE, 'text-overline text-text-3', fade)}
+            >
+              <ActivityWhen session={session} />
+            </span>
+          </>
+        ) : (
+          <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+            {/* The name, then the session's identity as a chip on every row (session-identity.tsx):
+            the provider's mark, the model and the effort, the tool said to a reader. The
+            chip gives up room before the name does, and its whole text is on its hover. */}
+            <span className="flex min-w-0 items-start gap-2">
+              {nameEl}
+              <SessionIdentity
+                session={session}
+                run={run}
+                form="chip"
+                className="max-w-[45%] shrink"
+              />
+            </span>
+            {/* Under the name, small: the folder, and the state and its time at the right.
             The folder and the account give up room together, by their length, and the
             folder keeps six characters; the state word never gives up any. A folder left to
             shrink alone was cut to one letter ("d.", "i...") beside a whole account. */}
-          <span className="flex min-w-0 items-center justify-end gap-2">
-            {showFolder ? (
-              <span
-                data-testid="rail-row-place"
-                className="min-w-[6ch] flex-auto truncate text-overline font-normal text-text-3"
-              >
-                {folder}
+            <span className="flex min-w-0 items-center justify-end gap-2">
+              {showFolder ? (
+                <span
+                  data-testid="rail-row-place"
+                  className="min-w-[6ch] flex-auto truncate text-overline font-normal text-text-3"
+                >
+                  {folder}
+                </span>
+              ) : null}
+              {cost ? (
+                <span
+                  data-testid="rail-row-cost"
+                  className={cn(
+                    'shrink-0 text-overline font-normal tabular-nums text-text-3',
+                    fade,
+                  )}
+                >
+                  {costText}
+                </span>
+              ) : null}
+              <AccountBadge
+                profileRef={session.profileRef}
+                className={cn('max-w-24', fade)}
+              />
+              <span className={cn('flex shrink-0 items-center gap-1.5', fade)}>
+                <StateWord session={session} />
               </span>
-            ) : null}
-            <AccountBadge
-              profileRef={session.profileRef}
-              className={cn('max-w-24', fade)}
-            />
-            <span className={cn('flex shrink-0 items-center gap-1.5', fade)}>
-              <StateWord session={session} />
             </span>
           </span>
-        </span>
+        )}
       </div>
       {onOpenBeside ? (
-        <IconTip label={t('surface.openBeside')}>
+        <IconTip label={t('surface.openBeside')} command="surface.openBeside">
           <Button
             variant="ghost"
             size="icon"
@@ -379,7 +543,10 @@ function RailRow({
       ) : null}
       {menu ? (
         <DropdownMenu open={menuOpen} onOpenChange={onMenuOpenChange}>
-          <IconTip label={t('rail.rowMenu', { name: naming.name })}>
+          <IconTip
+            label={t('rail.rowMenu', { name: naming.name })}
+            command="rail.menu"
+          >
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
@@ -429,8 +596,11 @@ export function WorkRail({
   loading,
   onOpenBeside,
   rowMenu,
+  layout,
 }: WorkRailProps) {
   const { t } = useTranslation('sessions')
+  const wide = useMinWidth(TABLE_MIN_WIDTH)
+  const table = (layout ?? (wide ? 'table' : 'rows')) === 'table'
   useForgetTurnsOnLeave()
   useSeenTurns(sessions)
   const groups = groupSessions(sessions, pinned)
@@ -451,10 +621,24 @@ export function WorkRail({
   // pointer. A fold is the person's choice and the console remembers it.
   const showWorking = !usePreferencesStore((s) => s.workingFolded)
   const setWorkingFolded = usePreferencesStore((s) => s.setWorkingFolded)
-  const order = railOrder(groups, showSnoozed, showArchived, showWorking)
-  const shared = sharedNames(sessions, t('untitled'))
-  const showTool = !sharedByAll(sessions.map(sessionTool))
-  const showFolder = !sharedByAll(sessions.map(sessionFolder))
+  // SHOW FINISHED is the foot's choice, kept as a preference: the finished sections are
+  // neither drawn nor walked while it is off.
+  const showFinished = usePreferencesStore((s) => s.finishedShown)
+  // The session the person has open keeps its row when it finishes, finished hidden or not:
+  // without it the thread has no highlighted row and the arrow keys have no start.
+  const isOpen = (s: UnifiedSession) => !!selected && addressOf(s) === selected
+  const order = railOrder(
+    groups,
+    showSnoozed,
+    showArchived,
+    showWorking,
+    showFinished,
+    isOpen,
+  )
+  const shared = sharedNames(sessions, t('untitled'), workspaceNames)
+  const showFolder = !sharedByAll(
+    sessions.map((s) => sessionFolder(s, workspaceNames)),
+  )
   const rowRefs = useRef(new Map<string, HTMLDivElement>())
 
   // WHICH ROW THE KEYBOARD IS ON. It is NOT the selection: moving focus down a rail of
@@ -483,6 +667,14 @@ export function WorkRail({
     setFocusedAddress(address)
     rowRefs.current.get(address)?.focus()
   }, [])
+
+  // THE FOCUS FOLLOWS A SESSION OPENED FROM OUTSIDE THE ROWS (the next or previous
+  // session key) while it is in the list, so the next key acts on the open row.
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (selected && listRef.current?.contains(document.activeElement))
+      rowRefs.current.get(selected)?.focus()
+  }, [selected])
 
   /**
    * EVERY KEY HERE COMES FROM THE DECLARED TABLE, not from this switch. The table is
@@ -549,6 +741,7 @@ export function WorkRail({
     if (error) return <QueryErrorState error={error} retry={onRetry} />
     return (
       <EmptyState
+        size="panel"
         icon={<SquareTerminal />}
         title={t('empty.title')}
         description={t('empty.description')}
@@ -557,7 +750,8 @@ export function WorkRail({
   }
 
   // The sections drawn: a folded one only while it is open (Working has its own control).
-  const visible = groups.filter(
+  const shown = showFinished ? groups : withoutFinished(groups, isOpen)
+  const visible = shown.filter(
     (group) =>
       group.sessions.length > 0 &&
       (group.id !== 'snoozed' || showSnoozed) &&
@@ -577,7 +771,9 @@ export function WorkRail({
   const workspaceName = (run: readonly UnifiedSession[], ref: string) =>
     workspaceNames?.get(ref) ??
     run
-      .map((s) => (sessionWorktree(s) ? null : sessionFolder(s)))
+      .map((s) =>
+        sessionWorktree(s) ? null : sessionFolder(s, workspaceNames),
+      )
       .find(Boolean) ??
     t('list.unnamedFolder')
   const nested = (key: string, name: string, children: ReactNode) => (
@@ -635,9 +831,10 @@ export function WorkRail({
         // THE KEYBOARD'S ROW IS THE ONE THAT HAS FOCUS, however it got there:
         // a click on a row moves it too, so `p` and Shift+F10 act on that row.
         onFocused={() => setFocusedAddress(addressOf(s))}
-        showTool={showTool}
         showFolder={showFolder}
         showBranch={showBranch}
+        table={table}
+        workspaceNames={workspaceNames}
       />
     ))
   const sections = (list: WorkGroup[]) =>
@@ -677,12 +874,44 @@ export function WorkRail({
         is kept and each listbox owns options only. One wrapper owns the keys, so the
         arrow keys walk across all of them. With every session folded there is no option
         to own, and no listbox is drawn. */}
+      {/* The first read: what loads, and rows where the sessions will be. */}
+      {loading && sessions.length === 0 ? <StateBlock state="loading" /> : null}
       {loading || visible.length > 0 ? (
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- one wrapper owns the arrow keys for every option; it is not itself a control
         <div
+          ref={listRef}
           data-testid="work-rail"
           onKeyDown={onKeyDown}
           className="flex flex-col"
         >
+          {/* The column header is drawn for the eye: each cell already says what it is
+            (a state word, a time, a price), and a listbox has no column headers to own. */}
+          {table ? (
+            <div
+              data-testid="rail-table-header"
+              aria-hidden="true"
+              className={cn(
+                TABLE_GRID,
+                'border-b border-line px-3 pt-2 pb-1.5 text-overline font-medium text-text-3',
+              )}
+            >
+              {TABLE_COLUMNS.map((column) => (
+                <span
+                  key={column}
+                  data-testid="rail-column"
+                  className={cn(
+                    'truncate',
+                    (column === 'duration' ||
+                      column === 'cost' ||
+                      column === 'activity') &&
+                      'text-right',
+                  )}
+                >
+                  {t(`list.table.${column}`)}
+                </span>
+              ))}
+            </div>
+          ) : null}
           {above.length > 0 ? (
             <div
               role="listbox"
@@ -699,7 +928,7 @@ export function WorkRail({
                 id="rail-group-active"
                 aria-expanded={showWorking}
                 onClick={() => setWorkingFolded(showWorking)}
-                className="sticky top-0 z-10 flex w-full items-center gap-1 bg-canvas px-3 pt-4 pb-1 text-left text-overline font-medium text-text-3 outline-none hover:text-text-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+                className="sticky top-0 z-10 flex w-full items-center gap-1 bg-canvas px-3 pt-4 pb-1 text-left text-overline font-medium text-text-3 outline-none hover:text-text-2 focus-ring"
               >
                 <ChevronDown
                   aria-hidden="true"
@@ -772,7 +1001,7 @@ function FoldToggle({
       type="button"
       aria-expanded={shown}
       onClick={onToggle}
-      className="flex items-center gap-1 px-3 pt-4 pb-2 text-left text-overline font-medium text-text-3 outline-none hover:text-text-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+      className="flex items-center gap-1 px-3 pt-4 pb-2 text-left text-overline font-medium text-text-3 outline-none hover:text-text-2 focus-ring"
     >
       <ChevronDown
         aria-hidden="true"

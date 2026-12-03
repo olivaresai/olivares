@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """A zero-network Claude stand-in that speaks stream-json.
@@ -33,6 +33,7 @@ import os
 import sys
 import threading
 import time
+import uuid
 
 SIGNED_IN = os.path.exists(os.path.join(os.path.dirname(os.path.realpath(__file__)), '.fixture-signed-in'))
 
@@ -43,7 +44,22 @@ if sys.argv[1:3] == ['auth', 'status']:
     print(json.dumps({'loggedIn': SIGNED_IN, 'authMethod': 'claude.ai' if SIGNED_IN else 'none'}))
     sys.exit(0)
 
-SID = f"sess-conversation-fixture-{os.getpid()}"
+
+def _session_id() -> str:
+    """Like Claude Code: a resumed session keeps its id, a new one gets an id of its own.
+
+    The process id is no id here: a confined session runs in a private view of processes,
+    where every driver can have the same pid, and the engine then (rightly) refuses to link a
+    second session to an id that already names the first one: the launch never gets its live
+    row.
+    """
+    args = sys.argv[1:]
+    if '--resume' in args and args.index('--resume') + 1 < len(args):
+        return args[args.index('--resume') + 1]
+    return f"sess-conversation-fixture-{uuid.uuid4()}"
+
+
+SID = _session_id()
 CWD = os.getcwd()
 
 
@@ -155,6 +171,23 @@ while True:
                     },
                 }
             )
+        continue
+    # A refused provider turn for the session-list journey. The engine persists the
+    # failed process; no browser response is intercepted to invent its state.
+    if LAUNCH_MODEL == "fixture-auth-refused":
+        emit({"type": "result", "subtype": "error_during_execution", "is_error": True,
+              "errors": ["Authentication failed: invalid API key"], "session_id": SID})
+        print("Authentication failed: invalid API key", file=sys.stderr, flush=True)
+        sys.exit(1)
+    # Result journey (member-works.spec.ts): the turn writes informe.xlsx in the folder, the
+    # file the session's Results lists; its bytes are the marker file's, so the spec compares
+    # what it downloads with what it put there.
+    results_marker = os.path.join(CWD, ".fixture-results")
+    if os.path.exists(results_marker):
+        with open(results_marker, "rb") as source, open(os.path.join(CWD, "informe.xlsx"), "wb") as out:
+            out.write(source.read())
+        emit({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "informe.xlsx is ready."}]}})
+        emit({"type": "result", "subtype": "success", "is_error": False, "result": "Ready for next turn", "session_id": SID})
         continue
     # Card journey: the reply below is built from the bytes received on stdin.
     if os.path.exists(os.path.join(CWD, ".fixture-cards")):

@@ -1,11 +1,11 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# Olivares policy gate — reusable CI artifacts
+# Olivares AI policy gate: reusable CI artifacts
 
-Two ready-to-consume CI artifacts let a **customer** run the Olivares
+Two ready-to-consume CI artifacts let a **customer** run the Olivares AI
 [policy pack](../policy/) (OPA/Conftest + Kyverno) against their own manifests
 in their own pipeline, **before** they merge or apply. The GitHub action also
 adds a best-effort Terraform `fmt`/`validate` leg for IaC:
@@ -20,15 +20,15 @@ violation**, failing the job. The GitHub action uses
 [`run-gate.sh`](../../.github/actions/olivares-policy-gate/scripts/run-gate.sh);
 the GitLab component inlines the equivalent policy sequence but does not run the
 Terraform leg. This is the
-*client-side* gate — distinct from the release pipeline
-(`.github/workflows/release.yml`), which signs and publishes Olivares' own
+*client-side* gate. It is distinct from the release pipeline
+(`.github/workflows/release.yml`), which signs and publishes Olivares AI's own
 artifacts.
 
 CLI versions are **pinned via inputs** (never `latest`), so a run is reproducible
 and a tool bump is an explicit, reviewable change. Confirm the current stable
 release of [conftest](https://github.com/open-policy-agent/conftest/releases) and
 the [Kyverno CLI](https://github.com/kyverno/kyverno/releases) and set the inputs
-accordingly — the defaults baked into the artifacts are a known-good pin at
+accordingly. The defaults baked into the artifacts are a known-good pin at
 authoring time, not a guarantee of "latest".
 
 ## What the gate runs
@@ -36,10 +36,10 @@ authoring time, not a guarantee of "latest".
 Against the `target` you point it at, using the policy pack at `policy_dir`
 (default `deploy/policy`):
 
-1. `conftest test "$TARGET" -p "$POLICY_DIR/conftest/policy"` — OPA/Rego rules.
+1. `conftest test "$TARGET" -p "$POLICY_DIR/conftest/policy"`: OPA/Rego rules.
    With `fail_on_warn: true`, `--fail-on-warn` is added so warn-level rules also
    fail the gate.
-2. `kyverno apply "$POLICY_DIR/kyverno" --resource "$TARGET"` — Kyverno policies;
+2. `kyverno apply "$POLICY_DIR/kyverno" --resource "$TARGET"`: Kyverno policies;
    an `Enforce` violation makes the CLI exit non-zero.
 3. *(GitHub action only, best-effort)* when the target tree contains `*.tf` **and**
    a `terraform` binary is on `PATH`: `terraform fmt -check` + `terraform validate`.
@@ -69,12 +69,12 @@ jobs:
           fail_on_warn: "true"
 ```
 
-> If you vendor the action into your own repo instead of referencing the Olivares
+> If you vendor the action into your own repo instead of referencing the Olivares AI
 > repo, the `uses:` becomes a local path, e.g.
 > `uses: ./.github/actions/olivares-policy-gate`. Either way the policy pack
 > (`policy_dir`) and the scan `target` must be present in the checked-out tree.
 
-The action exposes one output, `result` (`pass`), reached only on success — a
+The action exposes one output, `result` (`pass`), reached only on success. A
 violation exits the job non-zero before any downstream step runs.
 
 ## GitLab CI/CD
@@ -96,7 +96,7 @@ include:
 
 `<version>` is a released ref of the component project (a semver git tag, a
 branch, or a commit SHA). For Catalog distribution the component project needs a
-**semver tag** and a job using the `release:` keyword in its own pipeline — that
+**semver tag** and a job using the `release:` keyword in its own pipeline. That
 publishing pipeline is the project's concern, not this template.
 
 The component adds a single job, `olivares-policy-gate`, in the `test` stage by
@@ -108,5 +108,5 @@ default (override with the `stage` input). It installs the pinned CLIs into the
 Both artifacts are gates, not reports: **a policy violation is a non-zero exit**
 that fails the CI job. Wire the gate as a *required* check so a violating change
 cannot merge. The terraform leg is the only advisory part, and only when
-terraform is absent — a terraform that **is** present treats unformatted/invalid
+terraform is absent. A terraform that **is** present treats unformatted/invalid
 config as a hard failure like the rest.

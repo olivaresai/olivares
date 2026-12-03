@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/residency"
 )
 
 type legacyAdopterProbe struct {
@@ -32,44 +31,6 @@ func (p *legacyAdopterProbe) AdoptUnnamedProfiles(_ context.Context, tenant mode
 func legacyNamingTestLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func alwaysLeader() bool { return true }
-
-// Naming the legacy profiles covers every tenant this region serves, skips the
-// system tenant and foreign regions, and goes on after a tenant it could not
-// finish: a profile that stays unnamed is a profile, and the next promotion
-// tries again.
-func TestLegacyProfileNamingCoversLocalTenantsAndGoesOnAfterAFailure(t *testing.T) {
-	local, broken, foreign := model.TenantID(model.NewID()), model.TenantID(model.NewID()), model.TenantID(model.NewID())
-	reg, err := residency.NewRegistry("us-east", []string{"eu-west"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	probe := &legacyAdopterProbe{errFor: map[model.TenantID]error{broken: errors.New("one profile refused")}}
-	<-startLegacyProfileAdoption(
-		context.Background(),
-		func(context.Context) ([]model.Org, error) {
-			return []model.Org{
-				recoveryOrg(model.ID(model.SystemTenantID), "", model.StatusActive),
-				recoveryOrg(model.ID(broken), "us-east", model.StatusActive),
-				recoveryOrg(model.ID(local), "us-east", model.StatusActive),
-				recoveryOrg(model.ID(foreign), "eu-west", model.StatusActive),
-			}, nil
-		},
-		reg, probe, alwaysLeader, legacyNamingTestLog(),
-	)
-	if !slices.Equal(probe.calls, []model.TenantID{broken, local}) {
-		t.Fatalf("tenants named = %v, want the two local ones, the broken one not stopping the next", probe.calls)
-	}
-
-	probe.calls = nil
-	<-startLegacyProfileAdoption(
-		context.Background(),
-		func(context.Context) ([]model.Org, error) { return nil, errors.New("inventory unavailable") },
-		nil, probe, alwaysLeader, legacyNamingTestLog(),
-	)
-	if len(probe.calls) != 0 {
-		t.Fatalf("an unreadable tenant inventory still named profiles: %v", probe.calls)
-	}
-}
 
 // blockingAdopter holds the naming until released, so a test can tell whether the
 // caller waited for it.
@@ -119,7 +80,7 @@ func TestPromotionDoesNotWaitForLegacyProfileNaming(t *testing.T) {
 	leader.Store(true)
 	select {
 	case <-adopter.started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the naming never started once the node was the writer")
 	}
 	stop() // the engine closes while the naming is stuck
@@ -146,5 +107,29 @@ func TestLegacyProfileNamingGivesUpWhenNeverTheWriter(t *testing.T) {
 	}
 	if len(probe.calls) != 0 {
 		t.Fatalf("a node that is not the writer named %v", probe.calls)
+	}
+}
+
+// In one region (no residency registry, the Community build's only mode) naming the
+// legacy profiles covers every tenant but the system one, and goes on after a tenant
+// it could not finish. The region-scoped case is the licensed build's
+// (boot_legacy_profiles_residency_test.go).
+func TestLegacyProfileNamingCoversEveryTenantInOneRegion(t *testing.T) {
+	local, broken, pinned := model.TenantID(model.NewID()), model.TenantID(model.NewID()), model.TenantID(model.NewID())
+	probe := &legacyAdopterProbe{errFor: map[model.TenantID]error{broken: errors.New("one profile refused")}}
+	<-startLegacyProfileAdoption(
+		context.Background(),
+		func(context.Context) ([]model.Org, error) {
+			return []model.Org{
+				recoveryOrg(model.ID(model.SystemTenantID), "", model.StatusActive),
+				recoveryOrg(model.ID(broken), "", model.StatusActive),
+				recoveryOrg(model.ID(local), "", model.StatusActive),
+				recoveryOrg(model.ID(pinned), "eu-west", model.StatusActive),
+			}, nil
+		},
+		nil, probe, alwaysLeader, legacyNamingTestLog(),
+	)
+	if !slices.Equal(probe.calls, []model.TenantID{broken, local, pinned}) {
+		t.Fatalf("tenants named = %v, want every tenant but the system one, the broken one not stopping the next", probe.calls)
 	}
 }

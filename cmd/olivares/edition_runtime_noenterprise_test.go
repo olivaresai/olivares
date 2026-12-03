@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,11 +18,16 @@ import (
 
 // Community is the zero value of editionPorts plus its real behaviors. A port filled
 // here is a behavior Community has, or one that announces an absent Business capability
-// (sessionDecoys names a set key at boot); a behavior dropped here would leave a caller
-// with a nil it never handled.
+// (sessionDecoys names a set key at boot; routeGate answers 403 edition_required for a
+// capability placed above Community; withoutSingleSignOn ends at start the sessions single
+// sign-on minted and names the accounts that sign in only through an identity provider;
+// httpRoutes, withShareLinkRefusal, answers a share link with 403 edition_required naming
+// Olivares AI Business, since sharing a folder by link is not in this build);
+// a behavior dropped here would leave a caller with a nil it never handled.
 func TestCommunityEditionIsTheZeroValuePlusItsBehaviors(t *testing.T) {
 	want := []string{"name", "seatPolicy", "upstreamCredentialProvider", "durableBus",
-		"moduleRegistrars", "circuitBreakerDeclarations", "sessionDecoys"}
+		"moduleRegistrars", "circuitBreakerDeclarations", "sessionDecoys", "routeGate",
+		"withoutSingleSignOn", "httpRoutes"}
 	ports := reflect.ValueOf(editionPortsForBuild())
 	var filled []string
 	for i := range ports.NumField() {
@@ -57,5 +62,11 @@ func TestCommunityEditionIsTheZeroValuePlusItsBehaviors(t *testing.T) {
 	provider, ok := thisEdition.upstreamCredentialProvider("Bearer static").(*staticCredentialProvider)
 	if !ok || provider.authHeader != "Bearer static" {
 		t.Fatalf("Community upstream credential provider %#v, want the static header", provider)
+	}
+	if reflect.ValueOf(thisEdition.withoutSingleSignOn).Pointer() != reflect.ValueOf(endSingleSignOnAtStart).Pointer() {
+		t.Fatal("Community does not end single sign-on at start")
+	}
+	if reflect.ValueOf(thisEdition.httpRoutes).Pointer() != reflect.ValueOf(withShareLinkRefusal).Pointer() {
+		t.Fatal("Community does not refuse share links")
 	}
 }

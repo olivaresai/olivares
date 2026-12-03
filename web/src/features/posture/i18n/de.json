@@ -1,0 +1,101 @@
+{
+  "title": "Sicherheitslage",
+  "loading": "Sicherheitslage wird gelesen…",
+  "confinement": {
+    "name": "Abschottung",
+    "unknown": "Dieser Knoten hat nicht mitgeteilt, worin er eine Sitzung abschotten kann.",
+    "folder": "Sitzungen sind auf ihren eigenen Ordner beschränkt (Landlock), und die Dateien der Engine sind für sie unerreichbar.",
+    "unconfined": "Sitzungen sind auf diesem Host nicht auf ihren Ordner beschränkt: Sie können lesen, was der Engine-Benutzer lesen kann.",
+    "refused": "Hier können keine Sitzungen starten: {{reason}}. Aktivieren Sie Landlock und führen Sie olivares doctor aus.",
+    "native": "Sitzungen laufen als Prozesse dieses Hosts. Keine Container-Laufzeit gefunden, daher kann eine Sitzung hier nicht in einen Container.",
+    "container": "Sitzungen laufen standardmäßig als Prozesse dieses Hosts und in einem eigenen Container, wenn eine Sitzung danach fragt."
+  },
+  "ceilings": {
+    "name": "Sitzungsgrenzen",
+    "applied": "Jede Sitzung läuft in einem eigenen systemd-Scope mit ihren Speicher- und Aufgabengrenzen: Eine Sitzung kann nicht den ganzen Speicher belegen oder unbegrenzt Prozesse starten.",
+    "missing": "Sitzungen laufen auf diesem Host ohne ihre Speicher- und Aufgabengrenzen: {{reason}}. Eine Sitzung kann den ganzen Speicher belegen oder unbegrenzt Prozesse starten.",
+    "shared": "Die Engine läuft in einem Container: Sitzungen haben keine eigenen Grenzen und teilen sich die Grenzen des Containers.",
+    "off": "Für Sitzungen ist keine Speicher- oder Aufgabengrenze gesetzt.",
+    "unknown": "Die Engine prüft das beim Start; sie hat es noch nicht geprüft."
+  },
+  "signIn": {
+    "name": "Anmeldung",
+    "unknown": "Dieser Knoten hat nicht mitgeteilt, wie sich Personen anmelden.",
+    "passwordOnly": "Personen melden sich mit Passwort an.",
+    "ssoOptional": "Personen können sich über Ihren Identitätsanbieter oder mit Passwort anmelden.",
+    "ssoRequired": "Wer von Ihrem Identitätsanbieter verwaltet wird, muss sich über ihn anmelden.",
+    "ssoRequiredUnenforced": "Die Pflicht zum Identitätsanbieter ist gespeichert, aber dieser Build setzt sie nicht durch: Eine Anmeldung mit Passwort bleibt möglich.",
+    "noStepUp": "Administrative Änderungen verlangen nichts weiter.",
+    "stepUp": "Administrative Änderungen verlangen erneut {{method}}.",
+    "method": {
+      "totp": "einen Authenticator-Code",
+      "passkey": "einen Passkey"
+    }
+  },
+  "audit": {
+    "name": "Audit-Protokoll",
+    "unknown": "Dieser Knoten hat nicht mitgeteilt, ob sein Audit-Protokoll intakt ist.",
+    "pending_one": "Die Kette hält über ihr {{count}} Ereignis; noch kein signierter Prüfpunkt, der kommt mit der Zeit.",
+    "pending_other": "Die Kette hält über ihre {{count}} Ereignisse; noch kein signierter Prüfpunkt, der kommt mit der Zeit.",
+    "attested_one": "Die Kette hält über ihr {{count}} Ereignis, signiert bis Ereignis {{seq}}.",
+    "attested_other": "Die Kette hält über ihre {{count}} Ereignisse, signiert bis Ereignis {{seq}}.",
+    "broken": "Die Kette oder ein signierter Prüfpunkt lässt sich nicht verifizieren. Öffnen Sie die Audit-Seite, um die Stelle zu sehen."
+  },
+  "state": {
+    "unknown": "Unbekannt",
+    "refused": "Sitzungen blockiert",
+    "folder": "Ordner",
+    "contained": "Container",
+    "hostOnly": "Nur Host",
+    "basic": "Passwort",
+    "stepUp": "Zusätzliche Prüfung",
+    "intact": "Intakt",
+    "broken": "Defekt",
+    "on": "Aktiv",
+    "off": "Aus",
+    "ceilings": {
+      "applied": "Aktiv",
+      "missing": "Fehlen",
+      "shared": "Geteilt",
+      "off": "Aus",
+      "unknown": "Unbekannt"
+    }
+  },
+  "pageDescription": "Wie diese Installation Sitzungen abschottet, Personen anmeldet und ihre Nachweise aufbewahrt.",
+  "figures": {
+    "label": "Kennzahlen der Sicherheitslage",
+    "blocksToday": "Blockierungen heute",
+    "sinceMidnight": "Seit Mitternacht UTC",
+    "pointsOn": "Aktive Durchsetzungspunkte",
+    "ofTotal": "{{on}} von {{total}}",
+    "pointsCaption": "Hooks von Claude Code, Codex und Grok Build, Inferenz-Proxy, MCP-Gateway, A2A-Gateway",
+    "guardrailsOn": "Aktive Guardrails",
+    "partOf": "Teil von Olivares AI {{edition}}",
+    "blocksFrom": "Von {{points}}, seit Mitternacht UTC",
+    "blocksPartial": "Unvollständig: keine Zählung von {{points}}."
+  },
+  "edition": {
+    "engineer": "Engineer",
+    "business": "Business"
+  },
+  "points": {
+    "title": "Durchsetzungspunkte",
+    "unknown": "Dieser Knoten hat nicht gemeldet, welche Durchsetzungspunkte er betreibt.",
+    "claude_code_hook": "Claude-Code-Hook",
+    "codex_hook": "Codex-Hook",
+    "grok_hook": "Grok-Build-Hook",
+    "inference_proxy": "Inferenz-Proxy",
+    "mcp_gate": "MCP-Gate",
+    "a2a_gate": "A2A-Gate",
+    "blocks_one": "{{count}} Blockierung heute",
+    "blocks_other": "{{count}} Blockierungen heute",
+    "noCount": "Er schreibt keine Ablehnung in das Ledger, daher werden seine Blockierungen hier nicht gezählt."
+  },
+  "recent": {
+    "title": "Letzte Blockierungen",
+    "empty": "Keine Blockierungen erfasst.",
+    "unknown": "Die Blockierungen lassen sich in dieser Ansicht des Ledgers nicht auflisten.",
+    "by": "{{point}} · {{actor}}",
+    "unnamed": "Ein Werkzeugaufruf, den der Eintrag nicht nennt"
+  }
+}

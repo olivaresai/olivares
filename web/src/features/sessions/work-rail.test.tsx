@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,7 +14,7 @@ import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountMarksContext } from '@/features/agent-tools/account-marks'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import engineTools from '@/features/agentops/engine-tools.fixture.json'
 import { ToolBox } from '@/features/agent-tools/tool-box'
@@ -77,6 +77,10 @@ function launchedRow(ref: string): UnifiedSession {
     [],
     [
       {
+        process_state: 'running',
+        peers: [],
+        reads_conversation: false,
+        reads_agent_transcripts: false,
         run_ref: ref,
         transport: 'stream-json',
         permission_mode: 'default',
@@ -129,6 +133,10 @@ async function tabIntoRows(user: ReturnType<typeof userEvent.setup>) {
   if (document.activeElement?.id === 'rail-group-active') await user.tab()
 }
 
+// Finished sessions are hidden by default (V12, Show finished): these cases read rows of
+// every state, so they start with them shown.
+beforeEach(() => usePreferencesStore.setState({ finishedShown: true }))
+
 describe('WorkRail — which account a row runs under', () => {
   const research = row({
     session_ref: 'sess-r',
@@ -176,6 +184,10 @@ describe('WorkRail — what a row says', () => {
       [],
       [
         {
+          process_state: 'running',
+          peers: [],
+          reads_conversation: false,
+          reads_agent_transcripts: false,
           run_ref: 'run-long',
           name,
           transport: 'stream-json',
@@ -231,6 +243,10 @@ describe('WorkRail — what a row says', () => {
       [],
       [
         {
+          process_state: 'running',
+          peers: [],
+          reads_conversation: true,
+          reads_agent_transcripts: true,
           run_ref: 'run-f',
           name: 'fix-tests',
           transport: 'stream-json',
@@ -263,6 +279,10 @@ describe('WorkRail — what a row says', () => {
       [],
       [
         {
+          process_state: 'running',
+          peers: [],
+          reads_conversation: true,
+          reads_agent_transcripts: true,
           run_ref: 'run-g',
           transport: 'stream-json',
           permission_mode: 'default',
@@ -343,6 +363,10 @@ describe('WorkRail — what a row says', () => {
       [],
       [
         {
+          process_state: 'running',
+          peers: [],
+          reads_conversation: false,
+          reads_agent_transcripts: false,
           ...base,
           run_ref: 'run-c',
           name: 'fix',
@@ -354,6 +378,10 @@ describe('WorkRail — what a row says', () => {
       [],
       [
         {
+          process_state: 'running',
+          peers: [],
+          reads_conversation: false,
+          reads_agent_transcripts: false,
           ...base,
           run_ref: 'run-m',
           name: 'fix',
@@ -428,6 +456,10 @@ describe('WorkRail — what a row says', () => {
       [],
       [
         {
+          process_state: 'running',
+          peers: [],
+          reads_conversation: false,
+          reads_agent_transcripts: false,
           run_ref: 'run-9',
           name: 'nightly',
           transport: 'stream-json',
@@ -528,6 +560,10 @@ describe('WorkRail — what a row says', () => {
       workspace: string,
       branch?: string,
     ): RunDTO => ({
+      process_state: 'running',
+      peers: [],
+      reads_conversation: true,
+      reads_agent_transcripts: true,
       run_ref: ref,
       name,
       workspace_ref: workspace,
@@ -807,6 +843,17 @@ describe('WorkRail — nothing at all', () => {
     expect(screen.queryByText('No sessions yet')).toBeNull()
   })
 
+  it('says it is loading, with rows where the sessions will be, until the first read answers', () => {
+    const { unmount } = renderRail({ sessions: [], loading: true })
+    expect(screen.getByRole('status', { busy: true })).toHaveTextContent(
+      'Loading…',
+    )
+    unmount()
+
+    renderRail({ sessions: [working], loading: false })
+    expect(screen.queryByRole('status', { busy: true })).toBeNull()
+  })
+
   // A listbox owns options. While the first read is in flight it has none yet, and a
   // listbox with no option and no busy state is a broken ARIA tree (WCAG 1.3.1;
   // axe `aria-required-children`, critical). Busy is the true state of that moment.
@@ -948,6 +995,10 @@ describe('WorkRail — a row says its state in words, its place and its tool', (
       [],
       [
         {
+          process_state: 'running',
+          peers: [],
+          reads_conversation: true,
+          reads_agent_transcripts: true,
           run_ref: 'run-x',
           name: 'Fix the checkout totals',
           transport: 'stream-json',
@@ -977,22 +1028,53 @@ describe('WorkRail — a row says its state in words, its place and its tool', (
     )
   const state = () => screen.getByTestId('rail-row-state')
 
-  it('says Working with how long it has worked, the folder above the name and the tool as its mark', () => {
+  it('says Working cleanly without a bogus session-age clock, with the folder above the name and the tool as its mark', () => {
     rail(launched({ started_at: new Date(Date.now() - 12_000).toISOString() }))
     const rowEl = screen.getByTestId('rail-row')
-    expect(state()).toHaveTextContent(/^Working 1[2-4]s$/)
+    expect(state()).toHaveTextContent(/^Working$/)
     expect(within(rowEl).getByTestId('rail-row-place')).toHaveTextContent(
       'payments-api',
     )
-    // Claude Code wears Claude's own mark, not its letters.
+    // Claude Code wears Claude's own mark, not its letters, and is named to a reader.
     expect(within(rowEl).getByTestId('tool-mark')).toHaveAttribute(
       'data-vendor',
       'claude',
     )
-    expect(within(rowEl).getByTestId('tool-mark')).toHaveAccessibleName(
-      'Claude Code',
-    )
+    expect(rowEl).toHaveAccessibleName(/Claude Code/)
     expect(rowEl.querySelector('svg.lucide-square-terminal')).toBeNull()
+  })
+
+  it('carries the session’s identity on every row, one tool or several: the mark, the model and the effort', () => {
+    const one = launched({
+      run_ref: 'run-a',
+      model_ref: 'claude-opus-5-5',
+      effort: 'high',
+    })
+    const two = launched({
+      run_ref: 'run-b',
+      name: 'Reconcile October',
+      model_ref: 'claude-sonnet-5-5',
+    })
+    render(
+      <WorkRail
+        sessions={[one, two]}
+        selected={null}
+        onOpen={vi.fn()}
+        pinned={new Set()}
+        onTogglePin={vi.fn()}
+      />,
+    )
+    const chips = screen.getAllByTestId('session-identity-chip')
+    expect(chips).toHaveLength(2)
+    expect(chips.map((c) => c.textContent)).toEqual([
+      'Claude Code, Claude Opus 5.5 · High',
+      // No effort was chosen at launch: the engine has none to report, and none is guessed.
+      'Claude Code, Claude Sonnet 5.5',
+    ])
+    // The chip is text of the option, so the row's name holds the identity.
+    expect(screen.getAllByRole('option')[0]).toHaveAccessibleName(
+      /Claude Opus 5\.5 · High/,
+    )
   })
 
   it.each([
@@ -1028,19 +1110,21 @@ describe('WorkRail — a row says its state in words, its place and its tool', (
     expect(state()).toHaveTextContent(/^Pending$/)
   })
 
-  // ONE STATUS SET: a finished session says Done whatever ended it, every working
-  // row has a clock, and each status has its colour on its mark and its word.
-  it('says one word per status, a clock on every working row and a colour per status', () => {
+  // ONE STATUS SET: a finished session says Done whatever ended it, an already-working
+  // session never displays its multi-hour session age as a turn clock, and each status
+  // has its colour on its mark and its word.
+  it('says one word per status, omits bogus multi-hour session age on working rows, and colours each status', () => {
     const up3h = rail(
       launched({
         run_ref: 'run-3h',
         started_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
       }),
     )
-    // A turn the page did not see start is timed from the session's start.
-    expect(state()).toHaveTextContent(/^Working 3h/)
+    // A turn the page did not see start says Working cleanly instead of session age.
+    expect(state()).toHaveTextContent(/^Working$/)
     const mark = () => state().querySelector('[data-status]')!
-    expect(mark()).toHaveClass('bg-info')
+    expect(mark()).toHaveClass('bg-ok')
+    expect(mark()).toHaveAttribute('data-ring', 'static')
     up3h.unmount()
     for (const [over, word, colour] of [
       [{ state: 'stopped' as const, reason: 'exit 0' }, 'Done', 'text-success'],
@@ -1081,11 +1165,11 @@ describe('WorkRail — a row says its state in words, its place and its tool', (
     fireEvent.click(screen.getByRole('button', { name: /^Working\s*1$/ }))
     await waitFor(() => expect(state()).toHaveTextContent(/^Working [0-9]s$/))
     // The person leaves the list; back later, the session may be in another turn: the
-    // list never times it from the turn it saw before.
+    // list never times it from the old turn or from session creation time.
     view.unmount()
     render(<WorkRail sessions={[at('running')]} {...props} />)
     await new Promise((r) => setTimeout(r, 20))
-    expect(state()).toHaveTextContent(/^Working 3h/)
+    expect(state()).toHaveTextContent(/^Working$/)
   })
 
   it('gives a working row its clock and every other row its age', () => {
@@ -1100,6 +1184,7 @@ describe('WorkRail — a row says its state in words, its place and its tool', (
     // The mark is the engine's (GET /v1/m/sessions/tools), never a console guess:
     // Codex was C on AI tools and CO here.
     const codex = engineTools.tools.find((tool) => tool.key === 'codex')!
+    expect(codex.vendor).toBe('openai')
     rail(launched({ provider_driver: 'codex' }))
     const listed = screen.getByTestId('tool-mark')
     render(
@@ -1111,8 +1196,8 @@ describe('WorkRail — a row says its state in words, its place and its tool', (
       'tool-mark',
     )
     for (const mark of [listed, boxed]) {
-      expect(mark).toHaveTextContent(new RegExp(`^${codex.monogram}$`))
-      expect(mark).toHaveStyle({ backgroundColor: codex.color })
+      expect(mark).toHaveAttribute('data-vendor', codex.vendor)
+      expect(mark).not.toHaveTextContent(codex.monogram)
     }
   })
 
@@ -1231,5 +1316,123 @@ describe('WorkRail — the Working fold', () => {
     unmount()
     renderShut({ sessions: [working] })
     expect(await violations()).toEqual([])
+  })
+})
+
+// V11: what a session cost is on its row, from the figures the engine sent.
+describe('WorkRail — what a row cost', () => {
+  const costOf = (name: string) =>
+    within(
+      rows().find((r) => r.textContent?.includes(name)) as HTMLElement,
+    ).queryByTestId('rail-row-cost')
+
+  it('says what an observed session cost, and nothing when it reported none', () => {
+    const paid = row({
+      session_ref: 'sess-p',
+      live_ref: 'lr-p',
+      cc_state: 'active',
+      summary: 'Paid work',
+      cost_micro_usd: 420_000,
+    })
+    const unpriced = row({
+      session_ref: 'sess-f',
+      live_ref: 'lr-f',
+      cc_state: 'active',
+      summary: 'Unpriced work',
+    })
+    renderRail({ sessions: [paid, unpriced] })
+    expect(costOf('Paid work')).toHaveTextContent('$0.42')
+    expect(costOf('Unpriced work')).toBeNull()
+  })
+
+  it('says what a launched session cost, from its runs', () => {
+    const launched = mergeSessions(
+      [],
+      [
+        {
+          process_state: 'running',
+          peers: [],
+          reads_conversation: false,
+          reads_agent_transcripts: false,
+          run_ref: 'run-cost',
+          name: 'Launched work',
+          transport: 'stream-json',
+          permission_mode: 'default',
+          isolation: 'native',
+          state: 'running',
+          last_event_seq: 0,
+          pep_provisioned: true,
+          record_io: false,
+          critical: false,
+          cost_micro_usd: 1_500_000,
+          last_activity_at: '2026-09-18T09:01:00Z',
+        },
+      ],
+    )
+    renderRail({ sessions: launched })
+    expect(costOf('Launched work')).toHaveTextContent('$1.50')
+  })
+
+  it('says a subtotal is partial when a run of the session reported no cost', () => {
+    const run = (ref: string, cost?: number) => ({
+      run_ref: ref,
+      name: 'Half priced work',
+      claude_session_id: 'sid-half',
+      transport: 'stream-json',
+      permission_mode: 'default',
+      isolation: 'native',
+      state: 'running',
+      last_event_seq: 0,
+      pep_provisioned: true,
+      record_io: false,
+      critical: false,
+      cost_micro_usd: cost,
+      last_activity_at: '2026-09-18T09:01:00Z',
+    })
+    const half = mergeSessions([], [
+      run('run-a', 1_500_000),
+      run('run-b'),
+    ] as never)
+    expect(half).toHaveLength(1)
+    renderRail({ sessions: half })
+    // A subtotal is never printed as the session's whole cost.
+    expect(costOf('Half priced work')).toHaveTextContent('$1.50 (partial)')
+  })
+})
+
+// SHOW FINISHED hides the sessions that finished, and only those ( V12).
+describe('the rail with finished sessions hidden', () => {
+  const idle = row({
+    session_ref: 'sess-i',
+    live_ref: 'lr-i',
+    cc_state: 'idle',
+  })
+  const other = row({
+    session_ref: 'sess-d',
+    live_ref: 'lr-d',
+    cc_state: 'ended',
+  })
+  const addresses = () => rows().map((r) => r.getAttribute('data-address'))
+  beforeEach(() => usePreferencesStore.setState({ finishedShown: false }))
+
+  it('leaves out a finished session and keeps an idle observed one', () => {
+    renderRail({ sessions: [working, idle, done] })
+    expect(addresses()).toContain(addressOf(idle))
+    expect(addresses()).not.toContain(addressOf(done))
+  })
+
+  it('keeps the open session\u2019s row when it finishes, so the thread has a row and the keys a start', () => {
+    renderRail({ sessions: [working, done], selected: addressOf(done) })
+    expect(addresses()).toContain(addressOf(done))
+    const open = rows().find(
+      (r) => r.getAttribute('data-address') === addressOf(done),
+    )
+    expect(open).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('still leaves out the other finished sessions beside the open one', () => {
+    renderRail({ sessions: [working, done, other], selected: addressOf(done) })
+    expect(addresses()).toContain(addressOf(done))
+    expect(addresses()).not.toContain(addressOf(other))
   })
 })

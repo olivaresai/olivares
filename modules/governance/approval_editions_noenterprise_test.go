@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,13 +28,13 @@ func TestCommunityRejectsTierLoweringPolicy(t *testing.T) {
 			"name": "lower-" + tc.action + "-" + tc.tier, "kind": "approval", "enabled": true,
 			"spec": map[string]any{"risk_tier": tc.tier, "match": map[string]any{"action": tc.action}},
 		}, tenantHdr(tenant))
-		if r.code != http.StatusNotImplemented {
-			t.Errorf("lowering policy for %q to %s = %d %s, want 501", tc.action, tc.tier, r.code, r.raw)
+		if r.code != http.StatusForbidden {
+			t.Errorf("lowering policy for %q to %s = %d %s, want 403", tc.action, tc.tier, r.code, r.raw)
 		}
 	}
 }
 
-// The Business licence gate changes nothing in Community: a policy on the Community line is
+// The Business license gate changes nothing in Community: a policy on the Community line is
 // authored without asking it, and one beyond the line is still the 501 Business refusal.
 func TestCommunityApprovalPoliciesIgnoreTheBusinessLicenceGate(t *testing.T) {
 	asked := 0
@@ -50,11 +50,11 @@ func TestCommunityApprovalPoliciesIgnoreTheBusinessLicenceGate(t *testing.T) {
 	if r := policy("review", map[string]any{"match": map[string]any{"action": "deploy.apply"}}); r.code != http.StatusCreated {
 		t.Fatalf("a Community-line policy = %d %s, want 201", r.code, r.raw)
 	}
-	if r := policy("lower", map[string]any{"risk_tier": "high", "match": map[string]any{"action": "deploy.apply"}}); r.code != http.StatusNotImplemented {
-		t.Fatalf("a tier-lowering policy = %d %s, want 501", r.code, r.raw)
+	if r := policy("lower", map[string]any{"risk_tier": "high", "match": map[string]any{"action": "deploy.apply"}}); r.code != http.StatusForbidden {
+		t.Fatalf("a tier-lowering policy = %d %s, want 403", r.code, r.raw)
 	}
 	if asked != 0 {
-		t.Fatalf("Community asked the Business licence gate %d times", asked)
+		t.Fatalf("Community asked the Business license gate %d times", asked)
 	}
 }
 
@@ -174,8 +174,10 @@ func TestCommunityStoredApprovedLoweringPolicyCannotBeSpent(t *testing.T) {
 	if vote := h.decide(first, tenant, freshID, "approve"); vote.code != http.StatusOK || vote.body["status"] != "pending" {
 		t.Fatalf("first human on fresh request = %d %s, want pending", vote.code, vote.raw)
 	}
-	if vote := h.decide(first, tenant, freshID, "approve"); vote.code != http.StatusConflict {
-		t.Fatalf("duplicate human on fresh request = %d %s, want 409", vote.code, vote.raw)
+	// The same person's same decision sent again answers as it did and is not a second
+	// person: the request stays pending.
+	if vote := h.decide(first, tenant, freshID, "approve"); vote.code != http.StatusOK || vote.body["status"] != "pending" {
+		t.Fatalf("duplicate human on fresh request = %d %s, want 200 still pending", vote.code, vote.raw)
 	}
 	if vote := h.decide(second, tenant, freshID, "approve"); vote.code != http.StatusOK || vote.body["status"] != "approved" {
 		t.Fatalf("second distinct human = %d %s, want approved", vote.code, vote.raw)
@@ -216,8 +218,9 @@ func TestCommunityStoredLoweringKillSwitchKeepsTwoPeople(t *testing.T) {
 	if r := reenable(h, admin, tenant, id); r.code != http.StatusAccepted {
 		t.Fatalf("one-person reenable = %d %s", r.code, r.raw)
 	}
-	if r := decide(h, first, tenant, ref, "approve"); r.code != http.StatusConflict {
-		t.Fatalf("duplicate person = %d %s", r.code, r.raw)
+	// The same person's same decision sent again answers as it did and does not count twice.
+	if r := decide(h, first, tenant, ref, "approve"); r.code != http.StatusOK || r.body["status"] != "pending" {
+		t.Fatalf("duplicate person = %d %s, want 200 still pending", r.code, r.raw)
 	}
 	if r := decide(h, second, tenant, ref, "approve"); r.code != http.StatusOK {
 		t.Fatalf("second decision = %d %s", r.code, r.raw)
@@ -240,8 +243,8 @@ func TestCommunityBreakGlassRoutesUnavailable(t *testing.T) {
 		{"POST", "/breakglass/legacy/revoke", map[string]any{}}, {"POST", "/breakglass/legacy/review", map[string]any{"note": "reviewed incident"}},
 	} {
 		r := h.do(route.method, govPath+route.path, admin, route.body, tenantHdr(tenant))
-		if r.code != http.StatusNotImplemented {
-			t.Errorf("%s %s = %d %s, want 501", route.method, route.path, r.code, r.raw)
+		if r.code != http.StatusForbidden {
+			t.Errorf("%s %s = %d %s, want 403", route.method, route.path, r.code, r.raw)
 		}
 	}
 }
@@ -335,8 +338,8 @@ func TestCommunityRejectsTierLoweringPolicyUpdate(t *testing.T) {
 		"name": "review", "kind": "approval", "enabled": true,
 		"spec": map[string]any{"risk_tier": "high", "match": map[string]any{"action": "deploy.apply"}},
 	}, tenantHdr(tenant))
-	if r.code != http.StatusNotImplemented {
-		t.Fatalf("lowering update = %d %s, want 501", r.code, r.raw)
+	if r.code != http.StatusForbidden {
+		t.Fatalf("lowering update = %d %s, want 403", r.code, r.raw)
 	}
 	read := h.do("GET", govPath+"/policies/"+id, admin, nil, tenantHdr(tenant))
 	if read.code != http.StatusOK || read.body["spec"].(map[string]any)["risk_tier"] == "high" {
@@ -427,8 +430,8 @@ func TestCommunityRejectsTierAndQuorumRaisingPolicies(t *testing.T) {
 	} {
 		for _, call := range []struct{ method, path string }{{"POST", govPath + "/policies"}, {"PUT", govPath + "/policies/" + review}} {
 			r := h.do(call.method, call.path, admin, map[string]any{"name": "raise", "kind": "approval", "enabled": true, "spec": spec}, tenantHdr(tenant))
-			if e, _ := r.body["error"].(map[string]any); r.code != http.StatusNotImplemented || e["code"] != "business_required" {
-				t.Errorf("%s %s = %d %s, want 501 business_required", call.method, name, r.code, r.raw)
+			if e, _ := r.body["error"].(map[string]any); r.code != http.StatusForbidden || e["code"] != "edition_required" {
+				t.Errorf("%s %s = %d %s, want 403 edition_required", call.method, name, r.code, r.raw)
 			}
 		}
 	}
@@ -460,21 +463,29 @@ func TestCommunityDisablesStoredRaisingPolicy(t *testing.T) {
 	}
 }
 
-// A raising policy can be stored switched off, but switching it on is the act
-// the edition check guards: the update is refused and the policy stays off.
+// Creating a disabled advanced draft and reactivating a retained draft both require
+// Business. Removing the effect of an already-stored policy remains available.
 func TestCommunityRefusesSwitchingOnARaisingPolicy(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "acme")
 	spec := map[string]any{"risk_tier": "critical", "required_approvals": 3, "match": map[string]any{"action": "claude.tool.use"}}
 	off := h.do("POST", govPath+"/policies", admin, map[string]any{"name": "raise, off", "kind": "approval", "enabled": false, "spec": spec}, tenantHdr(tenant))
-	if off.code != http.StatusCreated {
-		t.Fatalf("store switched off = %d %s, want 201", off.code, off.raw)
+	if e, _ := off.body["error"].(map[string]any); off.code != http.StatusForbidden || e["code"] != "edition_required" {
+		t.Fatalf("store disabled draft = %d %s, want 403 edition_required", off.code, off.raw)
 	}
-	id, _ := off.body["id"].(string)
+	list := h.do("GET", govPath+"/policies?kind=approval", admin, nil, tenantHdr(tenant))
+	if items, ok := list.body["items"].([]any); list.code != http.StatusOK || !ok || len(items) != 0 {
+		t.Fatalf("refused draft was stored: %d %s", list.code, list.raw)
+	}
+	id := h.createApprovalPolicy(admin, tenant, "raise, off", spec)
+	disabled := h.do("PUT", govPath+"/policies/"+id, admin, map[string]any{"name": "raise, off", "kind": "approval", "enabled": false, "spec": spec}, tenantHdr(tenant))
+	if disabled.code != http.StatusOK || disabled.body["enabled"] != false {
+		t.Fatalf("disable retained policy = %d %s, want disabled", disabled.code, disabled.raw)
+	}
 	on := h.do("PUT", govPath+"/policies/"+id, admin, map[string]any{"name": "raise, off", "kind": "approval", "enabled": true, "spec": spec}, tenantHdr(tenant))
-	if e, _ := on.body["error"].(map[string]any); on.code != http.StatusNotImplemented || e["code"] != "business_required" {
-		t.Fatalf("switch on = %d %s, want 501 business_required", on.code, on.raw)
+	if e, _ := on.body["error"].(map[string]any); on.code != http.StatusForbidden || e["code"] != "edition_required" {
+		t.Fatalf("switch on = %d %s, want 403 edition_required", on.code, on.raw)
 	}
 	read := h.do("GET", govPath+"/policies/"+id, admin, nil, tenantHdr(tenant))
 	if read.code != http.StatusOK || read.body["enabled"] != false {

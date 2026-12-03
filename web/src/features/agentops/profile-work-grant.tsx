@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useId, useRef, useState } from 'react'
@@ -12,13 +12,16 @@ import { KvList, KvRow } from '@/components/ui/kv'
 import { toast } from '@/components/ui/toaster'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { AuthorityLostError, useAuthBoundary } from './auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import {
+  AuthorityLostError,
+  useAuthBoundary,
+} from '@/lib/api/sessions/auth-boundary'
 import type {
   ProviderProfileDTO,
   SessionWorkCapability,
   SessionWorkGrantRequest,
-} from './types'
+} from '@/lib/api/sessions/types'
 
 const ACTIONS: SessionWorkCapability[] = [
   'work.read',
@@ -69,25 +72,31 @@ export function ProfileWorkGrant({
     }
   }
   const mutation = usePrivilegedMutation<
-    SessionWorkGrantRequest | null,
+    { value: SessionWorkGrantRequest | null; tenant: string | null },
     ProviderProfileDTO
   >({
+    stepUpAction: 'providers',
     mutationKey: agentOpsKeys.profile(
       activeTenant,
       boundary.epoch,
       profile.profile_ref,
     ),
-    mutationFn: (value) => {
+    // The tenant travels in the variables, captured at the click (react-query
+    // gives a paused mutation the newest render's closure); the hook also
+    // refuses a resume across tenants.
+    mutationFn: ({ value, tenant }, authority) => {
       if (!allowed) throw new AuthorityLostError()
-      return agentOpsApi.patchProfile(profile.profile_ref, {
-        session_work_grant: value,
-      })
+      return agentOpsApi.patchProfile(
+        profile.profile_ref,
+        { session_work_grant: value },
+        { tenant, ...authority },
+      )
     },
     invalidateKeys: [
       agentOpsKeys.profiles(activeTenant, boundary.epoch),
       agentOpsKeys.profile(activeTenant, boundary.epoch, profile.profile_ref),
     ],
-    successMessage: (_data, value) =>
+    successMessage: (_data, { value }) =>
       t(value ? 'profiles.workGrant.saved' : 'profiles.workGrant.revoked'),
     onDone: () => setMode(null),
     onError: (error) => {
@@ -155,7 +164,7 @@ export function ProfileWorkGrant({
           initial={grant}
           pending={mutation.isPending}
           onClose={() => setMode(null)}
-          onSave={(value) => mutation.mutate(value)}
+          onSave={(value) => mutation.mutate({ value, tenant: activeTenant })}
           onCloseAutoFocus={returnFocus}
         />
       )}
@@ -168,7 +177,7 @@ export function ProfileWorkGrant({
         description={t('profiles.workGrant.replaceHint')}
         confirmLabel={t('profiles.workGrant.revokeConfirm')}
         pending={mutation.isPending}
-        onConfirm={() => mutation.mutate(null)}
+        onConfirm={() => mutation.mutate({ value: null, tenant: activeTenant })}
         onCloseAutoFocus={returnFocus}
       />
     </section>
@@ -224,6 +233,7 @@ function GrantEditor({
               ? t('profiles.workGrant.invalidWorkspace')
               : undefined
           }
+          fix={t('common:fix.reference')}
         >
           <Input
             value={workspace}

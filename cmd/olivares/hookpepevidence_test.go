@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -12,158 +12,158 @@ import (
 	"github.com/olivaresai/olivares/sdk"
 )
 
-// ⛔⛔ ESTAS CELDAS NACEN DE UNA MEDIDA, NO DE UNA SOSPECHA.
+// ⛔⛔ THESE CELLS COME FROM A MEASUREMENT, NOT A SUSPICION.
 //
-// Al extraer este núcleo de `codexhookpep.go` corrí su batería —22 casos, todos verdes antes y
-// después— y luego comprobé si ESA batería vigilaba de verdad lo extraído. **Tres de cuatro
-// mutaciones sobrevivieron**: confundir `CallID` con `Discriminator`, quitarle el prefijo de
-// longitud al hash y dejar que un veredicto vacío no cayera a deny. Sólo se cazó la cuarta
-// (quitar el ROL de la clave de operación).
+// When extracting this core from `codexhookpep.go` I ran its battery —22 cases, all green before and
+// after— and then checked whether THAT battery really guarded what was extracted. **Three of four
+// mutations survived**: confusing `CallID` with `Discriminator`, dropping the length prefix
+// from the hash and letting an empty verdict not fall to deny. Only the fourth was caught
+// (removing the ROLE from the operation key).
 //
-// Un verde de 22 casos que no cubre tres de las cuatro propiedades que acabas de mover es
-// exactamente una sonda que contesta lo mismo para cualquier entrada. Estas celdas cierran el
-// hueco, y ahora protegen a los DOS motores en vez de a ninguno.
+// A green run of 22 cases that does not cover three of the four properties you just moved is
+// exactly a probe that answers the same for any input. These cells close the
+// gap, and now protect BOTH engines instead of neither.
 
-var perfilDePrueba = hookGovernanceProfile{
-	Provider:        "prueba",
-	Surface:         "prueba-pep",
-	Capability:      "prueba.tool.use",
-	ActionRoot:      "prueba.hook",
-	OperationDomain: "olivares.prueba.operation.v1",
-	EffectDomain:    "olivares.prueba.effect.v1",
-	DecisionDomain:  "olivares.prueba.decision.v1",
+var testProfile = hookGovernanceProfile{
+	Provider:        "test",
+	Surface:         "test-pep",
+	Capability:      "test.tool.use",
+	ActionRoot:      "test.hook",
+	OperationDomain: "olivares.test.operation.v1",
+	EffectDomain:    "olivares.test.effect.v1",
+	DecisionDomain:  "olivares.test.decision.v1",
 }
 
-// El prefijo de longitud es lo que impide que ("ab","c") y ("a","bc") den el mismo digest. Sin
-// él, dos hechos DISTINTOS colapsan en una clave y el registro pierde uno sin decirlo.
-func TestEngineHashNoColisionaAlMoverUnLimite(t *testing.T) {
+// The length prefix is what keeps ("ab","c") and ("a","bc") from giving the same digest. Without
+// it, two DIFFERENT facts collapse into one key and the record loses one without saying so.
+func TestEngineHashDoesNotCollideWhenMovingABoundary(t *testing.T) {
 	t.Parallel()
 
 	if engineHash("ab", "c") == engineHash("a", "bc") {
-		t.Fatal("dos entradas distintas dan el mismo hash: falta el prefijo de longitud")
+		t.Fatal("two different inputs give the same hash: the length prefix is missing")
 	}
-	if engineHash("ab", "c") != engineHash("ab", "c") {
-		t.Fatal("el hash no es estable")
+	if first, second := engineHash("ab", "c"), engineHash("ab", "c"); first != second {
+		t.Fatal("the hash is not stable")
 	}
-	// Y una cadena vacía no es la ausencia del campo.
+	// And an empty string is not the absence of the field.
 	if engineHash("") == engineHash() {
-		t.Fatal("un campo vacío no puede valer lo mismo que un campo que no está")
+		t.Fatal("an empty field cannot be worth the same as a field that is not there")
 	}
 }
 
-// ⛔ `CallID` y `Discriminator` NO son el mismo valor, y ésta es la celda que lo fija.
+// ⛔ `CallID` and `Discriminator` are NOT the same value, and this is the cell that pins it.
 //
-// El discriminador lleva el fallback al digest del payload y va SÓLO en la clave de operación; el
-// id de llamada va crudo y SÓLO en el hash de petición. Confundirlos cambia los digests de todos
-// los eventos de ciclo de vida —los que no traen id de llamada— sin dejar de ser hashes válidos,
-// que es la clase de cambio que ninguna prueba de forma detecta y que rompe hacia atrás la
-// detección de rebind.
-func TestElIdDeLlamadaYElDiscriminadorNoSeConfunden(t *testing.T) {
+// The discriminator carries the fallback to the payload digest and goes ONLY in the operation key; the
+// call id goes raw and ONLY in the request hash. Confusing them changes the digests of all
+// lifecycle events —the ones that carry no call id— while still being valid hashes,
+// which is the class of change that no shape test detects and that breaks backward
+// rebind detection.
+func TestCallIDAndDiscriminatorAreNotConfused(t *testing.T) {
 	t.Parallel()
 
 	tenant := model.TenantID("t-1")
 	actor := actorRef{name: "a", kind: "system"}
 
-	// Un evento de ciclo de vida: sin id de llamada, el discriminador cae al digest del payload.
-	ciclo := engineFact{
+	// A lifecycle event: with no call id, the discriminator falls back to the payload digest.
+	lifecycle := engineFact{
 		Event: "session_start", ExternalSessionID: "s-1",
-		Discriminator: "digest-del-payload", CallID: "",
-		PayloadDigest: "digest-del-payload", Verdict: "allow",
+		Discriminator: "payload-digest", CallID: "",
+		PayloadDigest: "payload-digest", Verdict: "allow",
 	}
-	// El MISMO hecho si alguien confundiera los dos campos.
-	confundido := ciclo
-	confundido.CallID = ciclo.Discriminator
+	// The SAME fact if someone confused the two fields.
+	confused := lifecycle
+	confused.CallID = lifecycle.Discriminator
 
-	a := engineEvidenceBinding(perfilDePrueba, tenant, ciclo, actor, "decision")
-	b := engineEvidenceBinding(perfilDePrueba, tenant, confundido, actor, "decision")
+	a := engineEvidenceBinding(testProfile, tenant, lifecycle, actor, "decision")
+	b := engineEvidenceBinding(testProfile, tenant, confused, actor, "decision")
 
 	if a.OperationID != b.OperationID {
-		t.Fatal("el id de llamada NO puede entrar en la clave de operación")
+		t.Fatal("the call id must NOT enter the operation key")
 	}
 	if a.EffectDigest == b.EffectDigest {
-		t.Fatal("el id de llamada SÍ describe la petición: confundirlo con el discriminador " +
-			"deja el digest igual y el cambio pasa desapercibido")
+		t.Fatal("the call id DOES describe the request: confusing it with the discriminator " +
+			"leaves the digest equal and the change goes unnoticed")
 	}
 }
 
-// El ROL dice lo que una entrada ES —la decisión, o su compensación— y tiene que separar las
-// claves. Si no, la compensación colisiona con la decisión que compensa.
-func TestElRolSeparaLaDecisionDeSuCompensacion(t *testing.T) {
+// The ROLE says what an entry IS —the decision, or its compensation— and has to keep the
+// keys apart. Otherwise the compensation collides with the decision it compensates.
+func TestRoleSeparatesDecisionFromCompensation(t *testing.T) {
 	t.Parallel()
 
 	f := engineFact{Event: "pre_tool_use", ExternalSessionID: "s-1", Discriminator: "d", Verdict: "deny"}
-	dec := engineEvidenceBinding(perfilDePrueba, model.TenantID("t-1"), f, actorRef{}, "decision")
-	comp := engineEvidenceBinding(perfilDePrueba, model.TenantID("t-1"), f, actorRef{}, "compensating-downgrade")
+	dec := engineEvidenceBinding(testProfile, model.TenantID("t-1"), f, actorRef{}, "decision")
+	comp := engineEvidenceBinding(testProfile, model.TenantID("t-1"), f, actorRef{}, "compensating-downgrade")
 	if dec.OperationID == comp.OperationID {
-		t.Fatal("la compensación colisiona con la decisión que compensa")
+		t.Fatal("the compensation collides with the decision it compensates")
 	}
 }
 
-// Dos motores no pueden escribir la misma acción ni la misma clave: si lo hicieran, sus
-// decisiones serían indistinguibles en el registro.
-func TestDosMotoresNoColisionanEntreSi(t *testing.T) {
+// Two engines cannot write the same action or the same key: if they did, their
+// decisions would be indistinguishable in the record.
+func TestTwoEnginesDoNotCollide(t *testing.T) {
 	t.Parallel()
 
-	f := engineFact{Event: "pre_tool_use", ExternalSessionID: "mismo-id", Discriminator: "d", Verdict: "deny"}
+	f := engineFact{Event: "pre_tool_use", ExternalSessionID: "same-id", Discriminator: "d", Verdict: "deny"}
 
-	// ⛔ SÓLO CAMBIA EL PROVEEDOR, y ése es el punto. La primera versión de esta celda variaba
-	//    el proveedor Y el dominio de hash a la vez, así que la aserción se cumplía por el
-	//    dominio y el proveedor no era portante: quitarlo del alias sobrevivía a la prueba. Es
-	//    la trampa del OR cuyas dos ramas una fixture satisface siempre por la misma.
-	soloProveedor := perfilDePrueba
-	soloProveedor.Provider = "otro"
-	a := engineEvidenceBinding(perfilDePrueba, model.TenantID("t-1"), f, actorRef{}, "decision")
-	b := engineEvidenceBinding(soloProveedor, model.TenantID("t-1"), f, actorRef{}, "decision")
+	// ⛔ ONLY THE PROVIDER CHANGES, and that is the point. The first version of this cell varied
+	//    the provider AND the hash domain at once, so the assertion held because of the
+	//    domain and the provider was not load-bearing: removing it from the alias survived the test. It is
+	//    the OR trap whose two branches a fixture always satisfies through the same one.
+	providerOnly := testProfile
+	providerOnly.Provider = "other"
+	a := engineEvidenceBinding(testProfile, model.TenantID("t-1"), f, actorRef{}, "decision")
+	b := engineEvidenceBinding(providerOnly, model.TenantID("t-1"), f, actorRef{}, "decision")
 	if a.OperationID == b.OperationID {
-		t.Fatal("el MISMO id externo bajo dos proveedores dio la misma operación: el alias no " +
-			"lleva el motor, y una reentrega de un motor colisionaría con la del otro")
+		t.Fatal("the SAME external id under two providers gave the same operation: the alias does not " +
+			"carry the engine, and a redelivery from one engine would collide with the other's")
 	}
 
-	// Y la segunda defensa, medida por separado: el dominio de hash también separa.
-	soloDominio := perfilDePrueba
-	soloDominio.OperationDomain = "olivares.otro.operation.v1"
-	c := engineEvidenceBinding(soloDominio, model.TenantID("t-1"), f, actorRef{}, "decision")
+	// And the second defense, measured separately: the hash domain also separates.
+	domainOnly := testProfile
+	domainOnly.OperationDomain = "olivares.other.operation.v1"
+	c := engineEvidenceBinding(domainOnly, model.TenantID("t-1"), f, actorRef{}, "decision")
 	if a.OperationID == c.OperationID {
-		t.Fatal("el dominio de hash no separa: la segunda defensa no existe")
+		t.Fatal("the hash domain does not separate: the second defense does not exist")
 	}
 
-	// Y la acción del registro, que es lo que un auditor lee.
-	soloRaiz := perfilDePrueba
-	soloRaiz.ActionRoot = "otro.hook"
-	if engineLedgerAction(perfilDePrueba, "deny", "deny") == engineLedgerAction(soloRaiz, "deny", "deny") {
-		t.Fatal("dos motores escriben la misma acción en el registro")
-	}
-}
-
-// ⛔ Un veredicto VACÍO se registra como DENY. No saber lo que se decidió no puede escribirse
-// como un permiso: sería la única forma de que un fallo de lectura acabe pareciendo una
-// autorización.
-func TestUnVeredictoVacioSeRegistraComoDeny(t *testing.T) {
-	t.Parallel()
-
-	if got := engineLedgerAction(perfilDePrueba, "", "deny"); got != "prueba.hook.deny" {
-		t.Fatalf("un veredicto vacío tiene que registrarse como deny, salió %q", got)
-	}
-	// Control positivo: un veredicto presente NO se sustituye.
-	if got := engineLedgerAction(perfilDePrueba, "allow", "deny"); got != "prueba.hook.allow" {
-		t.Fatalf("un veredicto presente manda, salió %q", got)
+	// And the record's action, which is what an auditor reads.
+	rootOnly := testProfile
+	rootOnly.ActionRoot = "other.hook"
+	if engineLedgerAction(testProfile, "deny", "deny") == engineLedgerAction(rootOnly, "deny", "deny") {
+		t.Fatal("two engines write the same action in the record")
 	}
 }
 
-// Un error del almacén que no reconocemos NO es «sin fallo»: se clasifica como fallo de
-// escritura, para que el recibo rechace en vez de suponer que el registro está bien.
-func TestUnErrorDesconocidoDelAlmacenNoEsAusenciaDeFallo(t *testing.T) {
+// ⛔ An EMPTY verdict is recorded as DENY. Not knowing what was decided cannot be written
+// as a permit: it would be the only way for a read failure to end up looking like an
+// authorization.
+func TestEmptyVerdictIsRecordedAsDeny(t *testing.T) {
 	t.Parallel()
 
-	casos := map[error]sdk.EvidenceFault{
-		nil:                                   sdk.EvidenceFaultNone,
-		store.ErrAuditSpoolFull:               sdk.EvidenceFaultSpoolFull,
-		store.ErrNotLeader:                    sdk.EvidenceFaultLedgerUnavailable,
-		errors.New("algo que nadie ha visto"): sdk.EvidenceFaultWriteError,
+	if got := engineLedgerAction(testProfile, "", "deny"); got != "test.hook.deny" {
+		t.Fatalf("an empty verdict has to be recorded as deny, got %q", got)
 	}
-	for err, quiere := range casos {
-		if got := engineClassifyStoreFault(err); got != quiere {
-			t.Fatalf("%v → %q, quiere %q", err, got, quiere)
+	// Positive control: a present verdict is NOT replaced.
+	if got := engineLedgerAction(testProfile, "allow", "deny"); got != "test.hook.allow" {
+		t.Fatalf("a present verdict wins, got %q", got)
+	}
+}
+
+// A store error we do not recognize is NOT «no fault»: it is classified as a
+// write fault, so that the receipt rejects instead of assuming the record is fine.
+func TestUnknownStoreErrorIsNotAbsenceOfFault(t *testing.T) {
+	t.Parallel()
+
+	cases := map[error]sdk.EvidenceFault{
+		nil:                                     sdk.EvidenceFaultNone,
+		store.ErrAuditSpoolFull:                 sdk.EvidenceFaultSpoolFull,
+		store.ErrNotLeader:                      sdk.EvidenceFaultLedgerUnavailable,
+		errors.New("something nobody has seen"): sdk.EvidenceFaultWriteError,
+	}
+	for err, want := range cases {
+		if got := engineClassifyStoreFault(err); got != want {
+			t.Fatalf("%v → %q, want %q", err, got, want)
 		}
 	}
 }

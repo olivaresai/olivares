@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/sdk/gitlayout"
 )
 
@@ -155,7 +156,7 @@ func gitMessage(texts ...string) string {
 
 // gitRun runs the git CLI in dir with the hardening above and returns stdout, the
 // exit code and stderr. A non-zero exit is an answer, not an error; err is for git
-// not running, being stopped (a timeout, a cancelled request, a signal) or not
+// not running, being stopped (a timeout, a canceled request, a signal) or not
 // finishing, none of which is an answer to the question asked.
 func gitRun(ctx context.Context, dir string, args ...string) (stdout string, code int, stderr string, err error) {
 	return gitRunWithHome(ctx, dir, "", args...)
@@ -165,27 +166,75 @@ func gitRun(ctx context.Context, dir string, args ...string) (stdout string, cod
 // supplies its freshly created directory as HOME so libcurl cannot fall back to
 // the engine user's .netrc. Existing local-only callers retain their environment.
 func gitRunWithHome(ctx context.Context, dir, home string, args ...string) (stdout string, code int, stderr string, err error) {
-	git, err := exec.LookPath("git")
-	if err != nil {
-		return "", -1, "", &runErr{http.StatusServiceUnavailable,
-			"git is not available on this node, so a session cannot get a worktree"}
-	}
+	return gitRunCapped(ctx, dir, home, worktreeGitOutputLimit, args...)
+}
+
+// gitRunCapped is the same run for a caller that needs more of stdout than the usual
+// limit. The cut is silent, so such a caller compares the length it got with its limit.
+func gitRunCapped(ctx context.Context, dir, home string, stdoutLimit int, args ...string) (stdout string, code int, stderr string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, worktreeGitTimeout)
 	defer cancel()
+	cmd, err := gitCommand(ctx, dir, home, args...)
+	if err != nil {
+		return "", -1, "", err
+	}
+	out, errb := &cappedBuffer{limit: stdoutLimit}, &cappedBuffer{limit: worktreeGitOutputLimit}
+	cmd.Stdout, cmd.Stderr = out, errb
+	waitErr := startGit(ctx, cmd)
+	if waitErr == nil {
+		waitErr = cmd.Wait()
+	}
+	var exit *exec.ExitError
+	switch {
+	case waitErr == nil:
+		return out.buf.String(), 0, errb.buf.String(), nil
+	case errors.As(waitErr, &exit) && exit.ExitCode() == 126 && strings.Contains(errb.buf.String(), "the working folder moved since it was checked"):
+		// The helper's refusal of a held folder whose name no longer leads to it (folderGit)
+		// is the refusal every route gives a changed root.
+		return "", -1, errb.buf.String(), folderRootChanged
+	case errors.As(waitErr, &exit) && exit.ExitCode() >= 0:
+		return out.buf.String(), exit.ExitCode(), errb.buf.String(), nil
+	default:
+		// Killed by the timeout or a signal (exit code -1), or a helper held the pipes
+		// past WaitDelay: git did not answer.
+		return "", -1, errb.buf.String(), fmt.Errorf("git was stopped: %w", waitErr)
+	}
+}
+
+// gitCommand is the engine's git in dir with the hardening above, not started yet: for
+// gitRunCapped, and for a caller that hands git its input, or reads its answer, through a
+// pipe. ctx bounds it.
+func gitCommand(ctx context.Context, dir, home string, args ...string) (*exec.Cmd, error) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return nil, &runErr{http.StatusServiceUnavailable,
+			"git is not available on this node, so a session cannot get a worktree"}
+	}
 	// No transport: a repository the child configured as a partial clone would make git
 	// fetch a missing object through a remote of the child's choosing, and run the
 	// ssh command it named, as the engine. The engine's git reads local objects only.
-	// #nosec G204 -- git is the exec.LookPath("git") result and runs without a shell. Every
+	// git is the exec.LookPath("git") result and runs without a shell. Every
 	// caller in this package names the git subcommand itself; the variable parts are ref,
 	// object-id, branch and path values. Refs are prefixed with refs/heads/ or follow
 	// --end-of-options, object ids are validated, paths are absolute, and a branch name is
 	// the operator-set prefix plus a run-ref suffix, never agent or remote input. The leading
 	// -c settings turn off hooks, fsmonitor and transports; configured filters are refused
 	// beforehand by gitConfigCommand (see the file header).
-	cmd := exec.CommandContext(ctx, git, append([]string{
+	args = append([]string{
 		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
-	}, args...)...)
-	cmd.Dir = dir
+	}, args...)
+	var cmd *exec.Cmd
+	if held, ok := heldGitFor(ctx, dir); ok {
+		// The repository of a registered folder: git runs in the directory that was judged
+		// and is held, in its domain, never in what the folder's path leads to now.
+		if cmd, err = held.start(ctx, git, args); err != nil {
+			return nil, err
+		}
+	} else {
+		// #nosec G204 -- Fixed git subcommands and validated refs/paths, without a shell; hooks, fsmonitor and transports are disabled above.
+		cmd = exec.CommandContext(ctx, git, args...)
+		cmd.Dir = dir
+	}
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"), "LANG=C", "LC_ALL=C",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
@@ -195,20 +244,25 @@ func gitRunWithHome(ctx context.Context, dir, home string, args ...string) (stdo
 		cmd.Env = append(cmd.Env, "HOME="+home, "XDG_CONFIG_HOME="+home)
 	}
 	cmd.WaitDelay = worktreeGitWaitDelay
-	out, errb := &cappedBuffer{limit: worktreeGitOutputLimit}, &cappedBuffer{limit: worktreeGitOutputLimit}
-	cmd.Stdout, cmd.Stderr = out, errb
-	waitErr := cmd.Run()
-	var exit *exec.ExitError
-	switch {
-	case waitErr == nil:
-		return out.buf.String(), 0, errb.buf.String(), nil
-	case errors.As(waitErr, &exit) && exit.ExitCode() >= 0:
-		return out.buf.String(), exit.ExitCode(), errb.buf.String(), nil
-	default:
-		// Killed by the timeout or a signal (exit code -1), or a helper held the pipes
-		// past WaitDelay: git did not answer.
-		return "", -1, errb.buf.String(), fmt.Errorf("git was stopped: %w", waitErr)
+	return cmd, nil
+}
+
+// gitDomainKey marks a context whose git runs in a SELinux domain of its own (withGitDomain).
+type gitDomainKey struct{}
+
+// withGitDomain makes every git started under ctx enter domain on the Olivares Server (startGit): a session's
+// checkpoint git runs in confine.CheckpointGitDomain, never in the engine's command domain.
+func withGitDomain(ctx context.Context, domain string) context.Context {
+	return context.WithValue(ctx, gitDomainKey{}, domain)
+}
+
+// startGit starts the engine's git, in the domain ctx names for it (withGitDomain), else as cmd.Start. A variable only
+// so a test can see each git start and its domain.
+var startGit = func(ctx context.Context, cmd *exec.Cmd) error {
+	if domain, _ := ctx.Value(gitDomainKey{}).(string); domain != "" {
+		return confine.StartInDomain(cmd, domain)
 	}
+	return cmd.Start()
 }
 
 // gitOK is gitRun for a call that must succeed; git's own words are the error.
@@ -238,11 +292,13 @@ func gitRefExists(ctx context.Context, dir, ref string) (bool, error) {
 	return false, errors.New(gitMessage(stderr))
 }
 
-// gitConfigCommand names the first setting of the repository's configuration, with
-// the files it includes, that makes git run a command on a checkout or a comparison
-// ("" when none does). Git's own regexp lookup is the question; nothing is parsed.
+// gitConfigCommand names the first setting of the repository's configuration that makes
+// git run a command on a checkout or a comparison, or that includes another file ("" when
+// none does). An include is named, not followed: the file it names can be anywhere, which
+// the engine's git is not granted, and whatever it holds the answer is the same refusal.
+// Git's own regexp lookup is the question; nothing is parsed.
 func gitConfigCommand(ctx context.Context, repo string) (string, error) {
-	out, code, stderr, err := gitRun(ctx, repo, "config", "--includes", "--name-only", "--get-regexp",
+	out, code, stderr, err := gitRun(ctx, repo, "config", "--no-includes", "--name-only", "--get-regexp",
 		`^(filter\..*\.(clean|smudge|process)|include\.|includeif\.)`)
 	switch {
 	case err != nil:
@@ -253,6 +309,19 @@ func gitConfigCommand(ctx context.Context, repo string) (string, error) {
 		return "", nil
 	}
 	return "", errors.New(gitMessage(stderr))
+}
+
+// pathInsideRepository is where dir lies inside a repository whose top folder is above it,
+// "" when none is. It only words a refusal: nothing is read, and no git runs there.
+func pathInsideRepository(dir string) string {
+	for top := filepath.Dir(dir); top != filepath.Dir(top); top = filepath.Dir(top) {
+		if _, err := os.Lstat(filepath.Join(top, ".git")); err == nil {
+			if inside, err := filepath.Rel(top, dir); err == nil {
+				return inside
+			}
+		}
+	}
+	return ""
 }
 
 func worktreeRefusal(format string, args ...any) error {
@@ -345,10 +414,30 @@ func (m *Module) prepareRunWorktree(ctx context.Context, runRef string, ws *reso
 	if problem := worktreeWorkspaceProblem(ws, isolation); problem != "" {
 		return "", "", worktreeRefusal("%s", problem)
 	}
+	// Every git below runs in the repository of the folder that was judged (ws holds it).
+	git, err := ws.heldGit(true, root)
+	if err != nil {
+		return "", "", err
+	}
+	ctx = git.in(ctx)
+	if key, err := heldConfigInclude(ws); err != nil {
+		return "", "", worktreeRefusal("the engine cannot read the workspace repository's configuration: %v", err)
+	} else if key != "" {
+		return "", "", worktreeRefusal("the workspace repository's git configuration names a command (%s) that the engine will not run for a session's worktree; remove it, or work in the folder itself", key)
+	}
 	out, err := gitOK(ctx, ws.rootReal, "rev-parse", "--is-inside-work-tree", "--show-prefix")
 	if err != nil && strings.Contains(err.Error(), "not a git repository") {
+		if _, statErr := ws.root.Lstat(".git"); statErr == nil {
+			// The held folder has a repository, and git did not find one where it looked.
+			return "", "", worktreeRefusal("git cannot use the workspace folder for a new worktree: %v", err)
+		}
+		// Git is granted the folder and nothing above it, so it no longer finds a
+		// repository the folder lies inside: the engine looks for one, to say so.
+		if inside := pathInsideRepository(ws.rootReal); inside != "" {
+			return "", "", worktreeRefusal("a new worktree needs the workspace to be the repository's top folder, not %s inside it", inside)
+		}
 		// git's own refusal, in one sentence with the way out (both clients print it as is).
-		return "", "", worktreeRefusal("A worktree needs a git repository, and %s is not one: run git init there, or start without a worktree.", ws.rootReal)
+		return "", "", &codedRunErr{&runErr{http.StatusUnprocessableEntity, fmt.Sprintf("A worktree needs a git repository, and %s is not one: run git init there, or start without a worktree.", ws.rootReal)}, "not_a_git_repository"}
 	}
 	if err != nil {
 		return "", "", worktreeRefusal("git cannot use the workspace folder for a new worktree: %v", err)
@@ -396,7 +485,7 @@ func (m *Module) prepareRunWorktree(ctx context.Context, runRef string, ws *reso
 		return "", "", worktreeRefusal("git could not make the worktree for branch %s: %v", branch, err)
 	}
 	if err := os.Chmod(dir, sessionWorkspaceDirMode); err != nil {
-		m.discardRunWorktree(ctx, ws.rootReal, dir, branch)
+		m.discardRunWorktree(ctx, ws, dir, branch)
 		return "", "", &runErr{http.StatusServiceUnavailable, "the session's worktree could not be made private on this node"}
 	}
 	return dir, branch, nil
@@ -404,9 +493,16 @@ func (m *Module) prepareRunWorktree(ctx context.Context, runRef string, ws *reso
 
 // discardRunWorktree removes a worktree and branch this launch made and nothing ever
 // used. It is for a launch that was refused after prepareRunWorktree, so the
-// worktree is fresh and a forced removal loses nothing.
-func (m *Module) discardRunWorktree(ctx context.Context, repo, dir, branch string) {
-	ctx = context.WithoutCancel(ctx)
+// worktree is fresh and a forced removal loses nothing. Git runs in the repository of the
+// held folder ws; a folder that is no longer held loses nothing, and the log says so.
+func (m *Module) discardRunWorktree(ctx context.Context, ws *resolvedWorkspace, dir, branch string) {
+	git, err := ws.heldGit(true, filepath.Dir(dir))
+	if err != nil {
+		m.warnf("sessions: a refused launch's worktree could not be removed",
+			"dir", dir, "branch", branch, "err", redactErr(err))
+		return
+	}
+	ctx, repo := git.in(context.WithoutCancel(ctx)), ws.rootReal
 	if _, err := gitOK(ctx, repo, "worktree", "remove", "--force", dir); err != nil {
 		m.warnf("sessions: a refused launch's worktree could not be removed",
 			"dir", dir, "branch", branch, "err", redactErr(err))
@@ -440,7 +536,7 @@ func (m *Module) isRunWorktree(ctx context.Context, repo, dir string) error {
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(repo, common)
 	}
-	if real, err := filepath.EvalSymlinks(common); err != nil || real != layout.CommonDir {
+	if resolved, err := filepath.EvalSymlinks(common); err != nil || resolved != layout.CommonDir {
 		return errors.New("it belongs to another repository")
 	}
 	return nil
@@ -475,6 +571,12 @@ func (m *Module) ensureRunWorktree(ctx context.Context, rec model.Record, runRef
 	if problem := worktreeWorkspaceProblem(ws, Isolation(rec.String(colIsolation))); problem != "" {
 		return "", conflictErr("this session cannot continue in its worktree any more: " + problem)
 	}
+	// Every git on the repository below runs in the folder that was judged (ws holds it).
+	git, err := ws.heldGit(true, root)
+	if err != nil {
+		return "", err
+	}
+	ctx = git.in(ctx)
 	dir, err := joinRunDir(root, runRef)
 	if err != nil {
 		return "", err
@@ -574,8 +676,14 @@ func (m *Module) releaseRunWorktree(ctx context.Context, tenant model.TenantID, 
 	if err != nil || ws == nil {
 		return unreachable("its workspace is not available")
 	}
-	defer ws.closeReadOnlyHandles()
+	defer ws.close()
 	repo := ws.rootReal
+	// Every git on the repository below runs in the folder that was judged (ws holds it).
+	git, err := ws.heldGit(true, root)
+	if err != nil {
+		return unreachable(err.Error())
+	}
+	ctx = git.in(ctx)
 
 	_, statErr := os.Lstat(dir)
 	present := statErr == nil

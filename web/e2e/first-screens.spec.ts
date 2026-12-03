@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,7 +22,7 @@
 //     the census reads source, this reads pixels' DOM;
 //   · that nine languages render, because a missing key falls back to the raw key
 //     and the only place that is visible is a running console.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
 import { rawKeyProbe } from './raw-i18n'
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
@@ -154,11 +154,15 @@ test.describe('the first screens', () => {
       await prefer(page, theme, 'en')
       await signIn(page)
       await page.goto('/now')
-      await page.waitForLoadState('networkidle').catch(() => {})
+      await page
+        .waitForLoadState('networkidle', { timeout: 5_000 })
+        .catch(() => {})
 
       // at:gate holds every route to exactly one h1; the statement blocks on the
-      // signed-out screens are text and section headings, never a second page title.
-      await expect(page.locator('#main-content h1')).toHaveCount(1)
+      // signed-out screens are text and section headings, never a second page title. Since
+      // the A2 shell the page's h1 is the top bar's title (page-actions.tsx), not in main.
+      await expect(page.locator('h1')).toHaveCount(1)
+      await expect(page.locator('[data-slot="topbar-title"] h1')).toHaveCount(1)
 
       // What needs the person comes first; the composer on Sessions starts a session, so
       // Overview has no New session of its own.
@@ -203,20 +207,37 @@ test.describe('the first screens', () => {
       await p.locator('button[type=submit]').click()
       await p.waitForURL((u) => !u.pathname.startsWith('/login'))
       await p.goto('/now')
-      await p.waitForLoadState('networkidle').catch(() => {})
+      await p
+        .waitForLoadState('networkidle', { timeout: 5_000 })
+        .catch(() => {})
       await p.getByTestId('now-needs').waitFor()
-      const counts = await p.evaluate(() => {
-        const root = document.getElementById('main-content')!
-        return {
-          h1: root.querySelectorAll('h1').length,
-          h2: root.querySelectorAll('h2').length,
-          links: root.querySelectorAll('a[href]').length,
-          buttons: root.querySelectorAll('button').length,
-          status: root.querySelectorAll('[role="status"]').length,
-        }
-      })
+      const read = () =>
+        p.evaluate(() => {
+          const root = document.getElementById('main-content')!
+          return JSON.stringify({
+            h1: root.querySelectorAll('h1').length,
+            h2: root.querySelectorAll('h2').length,
+            links: root.querySelectorAll('a[href]').length,
+            buttons: root.querySelectorAll('button').length,
+            status: root.querySelectorAll('[role="status"]').length,
+          })
+        })
+      // The page is counted once it is drawn whole: two reads a second apart agree. On a
+      // loaded host a section still on its way was counted in one theme and not the other.
+      let counts = ''
+      await expect
+        .poll(
+          async () => {
+            const next = await read()
+            const settled = next === counts
+            counts = next
+            return settled
+          },
+          { intervals: [1_000], timeout: 20_000 },
+        )
+        .toBe(true)
       await ctx.close()
-      return counts
+      return JSON.parse(counts) as Record<string, number>
     }
     expect(await shape('dark')).toEqual(await shape('light'))
   })
@@ -245,7 +266,9 @@ test.describe('the first screens', () => {
     const bare: string[] = []
     for (const route of ROUTES) {
       await page.goto(route)
-      await page.waitForLoadState('networkidle').catch(() => {})
+      await page
+        .waitForLoadState('networkidle', { timeout: 5_000 })
+        .catch(() => {})
       const found = await page.evaluate(() => {
         const out: { title: string; hasDescription: boolean }[] = []
         for (const el of document.querySelectorAll(
@@ -286,7 +309,9 @@ test.describe('the first screens', () => {
 
       await signIn(page)
       await page.goto('/')
-      await page.waitForLoadState('networkidle').catch(() => {})
+      await page
+        .waitForLoadState('networkidle', { timeout: 5_000 })
+        .catch(() => {})
       if (probe?.sessions) {
         // After auth the shell must be in the language too: a raw-key probe passes on the
         // English fallback, so name the left navigation's places the catalogs supply.

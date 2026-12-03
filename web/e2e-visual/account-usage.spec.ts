@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 // The usage of each provider account where the console names the account: its share of the
@@ -217,11 +217,11 @@ test('the AI tools page shows each account its use, and unknown as unknown', asy
 test('the New session picker shows the use and marks an account at its limit before Start', async ({
   page,
 }) => {
+  // New session is its key (`n`, outside a field) at every width: the rail that held a
+  // button for it is gone, and the phone bar's ＋ does the same.
   await page.goto('/sessions')
-  await page
-    .locator('#work-pane-rail')
-    .getByRole('button', { name: 'New session', exact: true })
-    .click()
+  await expect(page.locator('header[data-slot="topbar"]')).toBeVisible()
+  await page.keyboard.press('n')
   await page.getByRole('button', { name: /^Tool and account: / }).click()
   await expect(page.getByRole('menuitemradio', { name: /work/ })).toContainText(
     '17% of the week · 41% of 5 hours',
@@ -246,10 +246,11 @@ test('the New session picker shows the use and marks an account at its limit bef
 test("session Details says its bound account's share in the same words", async ({
   page,
 }) => {
-  await page.goto('/sessions?session=run%3Arun_usage')
-  // Details is closed by default; its facts fold the account's usage.
-  await page.getByRole('button', { name: 'Session details' }).click()
-  await page.getByRole('radio', { name: 'Details' }).click()
+  // Details is a panel of the session's side pane, which a narrow pane folds under «More
+  // panels»: the address opens it; its facts fold the account's usage.
+  await page.goto(
+    '/sessions?session=run%3Arun_usage&panel=context&pane=context',
+  )
   await page.getByTestId('session-facts-more').locator('summary').click()
   await expect(page.getByTestId('session-account-usage')).toHaveText(
     'Account usage17% of the week · 41% of 5 hours',
@@ -298,24 +299,25 @@ for (const [width, theme] of [
       (theme) => localStorage.setItem('olivares.theme', theme),
       theme,
     )
+    // New session is its key (`n`, outside a field) at every width: the rail that held a
+    // button for it is gone, and the phone bar's ＋ does the same.
     await page.goto('/sessions')
-    await page
-      .locator('#work-pane-rail')
-      .getByRole('button', { name: 'New session', exact: true })
-      .click()
+    await expect(page.locator('header[data-slot="topbar"]')).toBeVisible()
+    await page.keyboard.press('n')
     await page.getByRole('button', { name: /^Tool and account: / }).click()
     const row = page.getByRole('menuitemradio', { name: /work/ })
     await expect(row).toContainText('17% of the week · 41% of 5 hours')
     expect(await row.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(
       true,
     )
-    const box = await page.getByRole('listbox').boundingBox()
+    // The tool and account picker is a menu of radio items (the 1280 px test scans it so).
+    const box = await page.getByRole('menu').boundingBox()
     expect(box!.x).toBeGreaterThanOrEqual(0)
     expect(box!.x + box!.width).toBeLessThanOrEqual(width)
     if (shots)
       await page.screenshot({ path: `${shots}/picker-${width}-${theme}.png` })
     const report = await new AxeBuilder({ page })
-      .include('[data-slot="select-content"]')
+      .include('[role="menu"]')
       .disableRules(['color-contrast'])
       .analyze()
     expect(report.violations).toEqual([])

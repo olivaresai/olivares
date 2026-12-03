@@ -3,42 +3,31 @@ title: Installer depuis un paquet
 description: >-
   Installez Olivares AI depuis le .deb, .rpm ou .apk sur un hôte Linux durci :
   vérifiez la release avant de lui faire confiance, exécutez-la sous l'unité
-  systemd empaquetée ou, sur Alpine par défaut, au premier plan, branchez votre
+  systemd empaquetée ou, sur Alpine, sous OpenRC, branchez votre
   première source et mettez à jour — en ligne, avec version épinglée, ou
   totalement hors réseau.
 draft: false
 ---
 
-La prochaine version est <!-- release -->`0.9`<!-- /release --> ; sa release GitHub n’est pas encore publiée. Les commandes ci-dessous décrivent les artefacts prévus. Compilez depuis les sources jusqu’à la publication, puis vérifiez chaque artefact avant utilisation. L’état observé figure dans <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release -->.
+Olivares AI <!-- release -->`1.0.0`<!-- /release --> publie les paquets `.deb`, `.rpm` et `.apk` pour `linux/amd64` et `linux/arm64`. Vérifiez chaque paquet avec le manifeste signé `checksums.txt` avant installation.
 
 :::note[Noms de paquets publiés]
-La release GitHub d’Olivares <!-- release -->0.9<!-- /release --> publie des artefacts `.deb`, `.rpm` et `.apk` pour `amd64`
+La release GitHub d’Olivares AI <!-- release -->1.0.0<!-- /release --> publie des artefacts `.deb`, `.rpm` et `.apk` pour `amd64`
 et `arm64`, avec `checksums.txt`, `checksums.txt.sig` et `checksums.txt.pem`. Les
 commandes ci-dessous utilisent les noms littéraux `amd64` de cette release ;
-remplacez `amd64` par `arm64` sur un hôte ARM 64 bits. Installez depuis ces artefacts
-de release vérifiés. Les producteurs de métadonnées de dépôt dans un arbre source ne
-sont pas des instructions d'installation pour ce guide.
+remplacez `amd64` par `arm64` sur un hôte ARM 64 bits.
 
-**Qualification de l’installateur.** Ce que la CI qualifie est l'**installateur shell** vérifié
-et son contrat service/doctor, pas `dpkg`, `rpm` ni `apk` : une matrice dispatch/pull
-request l'exécute contre la release publiée dans des userlands de conteneur
-Debian stable, Ubuntu 24.04 LTS, Fedora, openSUSE Leap et Alpine et sur un runner hébergé
-macOS 14, et elle échoue comme non mesurable quand la release publique est injoignable,
-au lieu de compter un dry-run comme couverture. Cette matrice ne certifie pas
-l'installation native par gestionnaire de paquets. Le cycle de vie natif des paquets
-construits depuis cet arbre source — installation, démarrage, redémarrage, mise à niveau
-d'un service OpenRC en cours et retrait — a été exercé localement dans un invité Alpine
-jetable ; c'est une preuve pour cet arbre, pas une qualification signée, hébergée ni de
-préproduction, qui reste en attente.
+**Qualification de l’installateur.** Quand une release est publiée, la CI l’installe avec
+l’installateur shell vérifié (`install.sh`) et exécute ses vérifications de service et de doctor
+dans des espaces utilisateur de conteneur Debian stable, Ubuntu 24.04 LTS, Fedora, openSUSE Leap
+et Alpine, ainsi que sur macOS 14. Cette qualification ne certifie pas l’installation par le
+gestionnaire de paquets natif : installer un fichier de paquet avec `apt`, `dnf`, `zypper`, `pacman` ou
+`apk`, comme le fait ce guide, n’en fait pas partie.
 
-**Dépôts de paquets proposés (pas une surface d'installation active).** L'arbre source
-contient des producteurs déterministes de dépôts apt, rpm-md et APK, un vérificateur
-d'index signés, une qualification de client propre et un flux de publication par étapes
-dont le dispatch reste inerte tant qu'un relecteur ne l'approuve pas. **Aucune URL de
-dépôt de paquets n'est active**, aucun nom DNS n'est délégué et aucune clé de signature
-de dépôt de production n'est provisionnée. Rien dans cette proposition n'est une source
-pour le gestionnaire de paquets ; continuez d'utiliser les artefacts de release vérifiés
-ci-dessous.
+**Le dépôt de paquets.** `packages.olivares.ai` est le dépôt apt et dnf des releases
+d’Olivares AI ; la section 6 montre comment l’ajouter à un hôte.
+Si le dépôt ne propose pas encore <!-- release -->`1.0.0`<!-- /release --> à votre hôte,
+installez depuis les artefacts de release vérifiés ci-dessous.
 :::
 
 C'est la voie pour un hôte Linux normal où vous voulez le moteur en service, pas dans
@@ -51,7 +40,7 @@ cette page renvoie à l'étape de mise à jour.
 
 ## 1. Vérifiez la release avant de lui faire confiance
 
-Pour un produit de sécurité, la chaîne de construction fait partie du modèle de
+Comme Olivares AI s'exécute sur vos hôtes, la chaîne de construction fait partie du modèle de
 confiance, donc rien ici ne vous demande de prendre le téléchargement pour argent
 comptant. Placez le paquet, `checksums.txt` et la signature dans un même répertoire
 et exécutez le vérificateur **depuis ce répertoire** :
@@ -89,22 +78,31 @@ Linux portent les mêmes adaptateurs de service : `scripts/install-service.sh` e
 <!-- release -->
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i olivares_0.9_linux_amd64.deb
+sudo apt-get update
+sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
 
-# RHEL / Fedora / SUSE
-sudo rpm -Uvh olivares_0.9_linux_amd64.rpm
+# RHEL / AlmaLinux / Fedora (SUSE: sudo zypper install ./olivares_1.0.0_linux_amd64.rpm)
+# Avec le paquet de politique SELinux que le rpm exige sur un hôte avec la politique targeted de SELinux
+sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+
+# Arch Linux (amd64 uniquement ; démarrez le service comme indiqué ci-dessous)
+sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst
 
 # Alpine
-sudo apk add --allow-untrusted olivares_0.9_linux_amd64.apk
+sudo apk add --allow-untrusted olivares_1.0.0_linux_amd64.apk
 ```
 <!-- /release -->
+
+Le paquet Arch Linux est publié pour `amd64` uniquement et ne figure ni dans les dépôts Arch ni sur l'AUR.
+Il porte le même binaire et l'unité systemd `/usr/lib/systemd/system/olivares.service`, crée
+`/etc/olivares/olivares.env` à partir de l'exemple qu'il fournit lorsqu'il n'existe pas, dépend de `git` et
+de `passt`, et ne démarre jamais le service.
 
 L'installation **crée l'utilisateur et le groupe système `olivares`** (avec
 `/usr/sbin/nologin` comme shell et `/var/lib/olivares` comme répertoire personnel),
 crée `/var/lib/olivares` en mode `0750` appartenant à cet utilisateur, et crée
 `/etc/olivares`. Les paquets systemd rechargent systemd quand `systemctl` est présent ;
-les paquets OpenRC n'activent ni ne démarrent le service. Il ne démarre **rien** —
-voir [ce que le paquet ne fait pas](#8-ce-que-le-paquet-ne-fait-pas).
+une nouvelle installation `.deb` ou `.rpm` sur un hôte systemd en marche active et démarre en outre le service, qui répond donc aussitôt, et affiche l'adresse à ouvrir depuis une autre machine, le SHA-256 de l'autorité de certification du serveur et la commande qui crée le jeton d'installation à usage unique. Rien n'est démarré dans un chroot, une construction de conteneur ou un installateur, quand l'unité est masquée, ni avec un `.apk` OpenRC, qui n'active ni ne démarre jamais le service. Une mise à niveau redémarre un service qui tournait, après un instantané préalable à la migration, et laisse arrêté un service arrêté. Voir aussi [ce que le paquet ne fait pas](#8-ce-que-le-paquet-ne-fait-pas).
 
 ### Démarrer le moteur
 
@@ -122,35 +120,51 @@ sudo rc-service olivares start
 sudo rc-update add olivares default
 ```
 
-Le jeton de premier démarrage est dans `/var/log/olivares.log` (et dans `logread` si
-syslogd tourne). Les drapeaux supplémentaires de `OLIVARES_EXTRA_ARGS` sont ajoutés avec
+Sur un paquet systemd, le jeton d'installation à usage unique n'est dans aucun journal ni dans le journal systemd : créez-le sur votre terminal, en root, avec `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`. La même commande en crée un nouveau tant qu'aucun administrateur n'existe. Sous OpenRC, le premier démarrage écrit le jeton dans `/var/log/olivares.log`, que seuls root et le compte `olivares` lisent (0640) : `sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`. Les drapeaux supplémentaires de `OLIVARES_EXTRA_ARGS` sont ajoutés avec
 le globbing désactivé et découpés sur les espaces ; les guillemets imbriqués ne sont pas
 interprétés, et le fichier d'environnement n'est pas évalué comme du shell.
 
-Sur l'**Alpine publié précédemment**, `systemctl` est absent et ce `.apk` n'a pas d'unité
-OpenRC. Démarrez le moteur sous l'utilisateur de service ; le jeton de premier
-démarrage s'imprime sur stdout :
+### Ouvrir les ports dans un pare-feu de l’hôte
+
+Le service écoute sur toutes les interfaces : le port 8443 pour la console et l’API, et le port 8444 pour l’écouteur gRPC que les collecteurs utilisent. Le paquet n’ouvre rien dans un pare-feu de l’hôte. Sur un hôte qui exécute firewalld, le réglage par défaut d’une installation Server d’AlmaLinux, de RHEL et de Fedora, la console reste inaccessible depuis une autre machine tant que vous n’ouvrez pas les ports. Les paquets `.deb` et `.rpm` fournissent un service firewalld nommé `olivares` (`/usr/lib/firewalld/services/olivares.xml`, 8443/tcp et 8444/tcp) :
 
 ```bash
-sudo -u olivares olivares serve --data-dir=/var/lib/olivares \
-  --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h
+sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
 ```
+
+Sur un hôte qui exécute ufw, le `.deb` fournit un profil d’application nommé « Olivares AI » (`/etc/ufw/applications.d/olivares`, 8443,8444/tcp) :
+
+```bash
+sudo ufw allow 'Olivares AI'
+```
+
+Le message d’installation d’une nouvelle installation affiche la commande correspondante quand firewalld ou ufw tourne et n’admet aucun des deux ports. `olivares doctor` a un contrôle nommé `host-firewall` (non obligatoire) : il avertit quand le pare-feu de l’hôte garde les ports fermés et donne la commande, renvoie `unknown` quand il ne peut pas lire le pare-feu sans root (lancez `sudo olivares doctor`) et `not_applicable` quand les écouteurs sont sur la boucle locale seulement. Les navigateurs n’ont besoin que du 8443.
 
 ## 3. L'unité systemd durcie
 
 L'unité systemd empaquetée exécute le moteur sous l'utilisateur non privilégié
-`olivares` avec un ensemble de capacités vide — elle n'en détient aucune, ni
-ambiante ni de bornage — et `NoNewPrivileges=true`, de sorte que rien de ce qu'elle
-lance ne peut en gagner. Par-dessus, elle porte `ProtectSystem=full` (`/usr`, `/boot`,
+`olivares` avec une seule capacité, celle qui permet à la console d'écouter sur un port
+inférieur à 1024 comme 443 (`olivares port set 443`) :
+`CapabilityBoundingSet=CAP_NET_BIND_SERVICE` et
+`AmbientCapabilities=CAP_NET_BIND_SERVICE`. Le moteur la conserve pour ses propres écouteurs et
+la retire de ce qu'il transmet au démarrage, de sorte que le shell d'une personne, un outil
+d'agent ou `git` ne détiennent aucune capacité, et `NoNewPrivileges=true` empêche tout ce qu'il
+lance d'en acquérir. Par-dessus, elle porte `ProtectSystem=full` (`/usr`, `/boot`,
 `/efi` et `/etc` sont en lecture seule), `PrivateDevices=true`, `ProtectClock=true`,
-`ProtectKernelTunables=true`, `ProtectKernelModules=true`, `ProtectKernelLogs=true`,
-`ProtectControlGroups=true`, `RestrictNamespaces=user net mnt` (une session reçoit ses propres
+`ProtectKernelModules=true`, `ProtectControlGroups=true`, `ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`, `RestrictNamespaces=user net mnt pid ipc` (une session reçoit ses propres
 espaces de noms utilisateur et réseau, et l'assistant qui garde en lecture seule les hooks
 et la configuration Git d'un dossier reçoit son propre espace de noms de montage, où le
-filtre d'appels système autorise `mount` ; tout autre type est refusé), `RestrictSUIDSGID=true`,
+filtre d'appels système autorise `mount` ; sur un serveur de deux personnes ou plus, chaque session reçoit aussi ses propres espaces de noms PID et IPC, où elle ne voit que ses propres processus ; tout autre type est refusé), `RestrictSUIDSGID=true`,
 `RestrictRealtime=true`, `LockPersonality=true`, `SystemCallArchitectures=native`, un
-filtre d'appels système `@system-service` qui retire en plus `@privileged` et
-`@resources`, et `UMask=0027`.
+filtre d'appels système `@system-service` qui retire `@privileged` et
+`@resources`, puis admet par leur nom ce dont l'assistant de session et les outils d'une personne ont besoin (`capset`, `mount`, `setpriority`, les familles `chown` et `setuid`, `setgroups`, `setrlimit`, `sched_setaffinity` et `ioprio_set` ; le noyau refuse toujours tout usage qui exige une capacité, que l'unité n'accorde jamais), et `UMask=0027`.
+
+L'unité ne définit ni `ProtectKernelTunables=` ni `ProtectKernelLogs=`. Chacune couvre des entrées
+de `/proc`, et le noyau refuse alors à une session un `/proc` qui lui soit propre : aucune session
+ne démarrerait sur un serveur de deux personnes ou plus. Ce que ces deux lignes apportaient hors de
+`/proc` reste : `/sys/fs/bpf`, `/sys/kernel/debug` et `/sys/kernel/tracing` restent en lecture seule, l'unité n'a
+pas de `/dev/kmsg` et son filtre d'appels système ne contient pas `syslog`. La mesure est dans
+[SECURITY.md](https://github.com/olivaresai/olivares/blob/main/SECURITY.md).
 
 L'unité ne masque **pas** les répertoires personnels ni temporaires, et elle autorise la
 mémoire exécutable : elle fixe `ProtectHome=false`, `PrivateTmp=false` et
@@ -165,20 +179,25 @@ du compte du moteur. Les runtimes d'agents et MCP Node/V8 ont besoin de mémoire
 exécutable, d'où `MemoryDenyWriteExecute=false`. Sur un noyau sans Landlock, le moteur
 refuse de démarrer des sessions ; `olivares doctor` en indique la cause.
 
-26.10.0<!-- release-fixed --> livrait une unité plus stricte : tout le système de fichiers en lecture seule sauf
-le répertoire de données, les répertoires personnels masqués, un `/tmp` privé et aucune
-mémoire à la fois inscriptible et exécutable. 26.10.1<!-- release-fixed --> l'a assouplie aux valeurs ci-dessus.
-Vous pouvez rajouter chacun de ces réglages dans un drop-in (`systemctl edit olivares`).
+Un drop-in (`systemctl edit olivares`) peut durcir l'unité :
+
+```ini
+[Service]
+# ProtectSystem=strict : tout le système de fichiers en lecture seule sauf le répertoire de données
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryDenyWriteExecute=true
+```
+
 Les dossiers de session sous les répertoires personnels ou `/tmp` et les outils basés sur
 le JIT cessent alors de fonctionner, et avec un système de fichiers en lecture seule chaque
 dossier de session hors du répertoire de données a besoin de sa propre ligne
 `ReadWritePaths=`.
 
-Sur Alpine par défaut ces directives systemd ne s'appliquent pas à un `.apk` **publié
-précédemment**, parce que l'unité systemd de cette charge n'est pas en cours d'exécution. Les
-paquets `.apk` construits depuis cet arbre source tournent sous OpenRC à la place : ils
-utilisent le compte `olivares`, écrivent le jeton de premier démarrage dans
-`/var/log/olivares.log` et n'implémentent pas les directives de bac à sable de systemd.
+Sur Alpine ces directives systemd ne s'appliquent pas : le `.apk` tourne sous OpenRC. Il
+utilise le compte `olivares`, écrit le jeton de premier démarrage dans
+`/var/log/olivares.log` et n'implémente pas les directives de bac à sable de systemd.
 
 **Les écouteurs acceptent les connexions du réseau par défaut** — `--listen=:8443`
 pour HTTP (REST plus la console embarquée) et `--grpc-listen=:8444` pour gRPC, le joker
@@ -253,10 +272,10 @@ console embarquée pour créer le premier administrateur avec un **jeton à usag
 unique**.
 
 Si vous servez déjà sous l'unité systemd empaquetée, n'exécutez pas `quickstart` —
-**le jeton de configuration de premier démarrage s'imprime dans le journal** :
+**le journal ne montre jamais le jeton de configuration** (d'autres comptes que root peuvent le lire) ; créez-le en root dans votre terminal, il s'affiche une fois :
 
 ```bash
-journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
 Si vous avez démarré `serve` au premier plan (Alpine par défaut), la même bannière est
@@ -270,6 +289,24 @@ Sur un poste de travail, pour regarder sans installer de service,
 `olivares quickstart` fait la même chose au premier plan avec
 `--listen`/`--grpc-listen`/`--data-dir` si vous devez le déplacer des valeurs par
 défaut.
+
+### La CLI sur le serveur
+
+Le compte propre du service possède `/var/lib/olivares` et n'a pas besoin de se connecter :
+ses commandes atteignent le moteur en tant qu'opérateur local, y compris avec `--server`
+nommant l'adresse du serveur lui-même. Root et les autres administrateurs se connectent une
+fois ; `olivares login` sans option trouve le moteur du paquet. Une fois que le serveur a un
+nom et un certificat pour ce nom (de l'autorité propre du serveur ou de l'entreprise, dans
+Paramètres › Adresse du serveur), la CLI se connecte toujours au moteur sur cette machine et
+vérifie le certificat sous ce nom. Un compte avec un second facteur se voit demander le code
+de son application d'authentification ; un script le transmet, ou l'un des codes de
+récupération du compte, avec `--totp-code-file` (`-` lit l'entrée standard).
+
+```bash
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo olivares login
+olivares login --email it@example.com --password-file ./pw --totp-code-file -
+```
 
 ## 5. Votre première source : pgAudit
 
@@ -329,9 +366,65 @@ fait pour vous.
 
 ## 6. Mise à jour
 
+### Depuis le dépôt de paquets (apt et dnf)
+
+Un hôte qui ajoute le dépôt reçoit chaque version d'Olivares AI avec les mises à jour propres du
+système d'exploitation. `apt` vérifie les métadonnées signées du dépôt, qui portent le hachage
+de chaque paquet ; `dnf` vérifie ces métadonnées ainsi que la signature de chaque paquet. Le
+dépôt propose `amd64` et `arm64` pour apt et `x86_64` et `aarch64` pour dnf. Pour apt, le
+fichier téléchargé nomme le dépôt et contient la clé de signature. Pour dnf, vous enregistrez
+d'abord la clé, puis téléchargez le fichier qui la référence.
+
+```bash
+# Debian / Ubuntu (apt 2.4 ou ultérieur)
+sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources
+sudo apt-get update && sudo apt-get install olivares
+
+# AlmaLinux / RHEL / Fedora
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+```
+
+**Ce à quoi vous faites confiance.** La clé provient de la même adresse que le fichier : l'hôte
+fait donc confiance à `packages.olivares.ai` lors du premier usage. L'empreinte ci-dessous est
+la seule vérification qui ne dépend pas de cette adresse. Comparez-la avant d'installer ; `gpg`
+l'affiche par groupes de quatre caractères.
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
+# fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+```
+
+Sous dnf, la deuxième commande affiche l'empreinte de la clé enregistrée, et `dnf` l'affiche de
+nouveau lorsqu'il importe cette clé à la première installation : comparez les deux à celle
+ci-dessus et n'ajoutez pas `-y` lors de cette première installation. dnf conserve les clés
+importées dans la base rpm — où une clé vaut pour tous les dépôts de l'hôte qui vérifient les
+signatures — ainsi que sous `/var/cache/dnf` ; `dnf clean all` ne les supprime pas. Le fichier
+de dépôt installé désigne le fichier de clé enregistré et aucune adresse : un `dnf upgrade`
+ultérieur (avec ou sans `-y`) et `dnf-automatic` ne demandent donc jamais de clé au dépôt, et
+les métadonnées signées par une autre clé sont refusées. Pour passer à une nouvelle clé,
+comparez son empreinte et remplacez vous-même ce fichier. Ensuite,
+`sudo apt-get update && sudo apt-get install --only-upgrade olivares` et `sudo dnf upgrade`
+font passer l'hôte à la dernière version, et `dnf-automatic` le fait de façon planifiée.
+Utilisez cette commande apt plutôt que `apt-get upgrade` : lorsqu'une version ajoute une
+dépendance (git, depuis la 1.0), `apt-get upgrade` retient le paquet et l'hôte reste sur
+l'ancienne version. `unattended-upgrades` ne prend en charge que les origines autorisées ;
+ajoutez Olivares AI, lié à son adresse, via un drop-in :
+
+```text
+// /etc/apt/apt.conf.d/52olivares
+Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=packages.olivares.ai"; };
+```
+
 Utilisez un seul outil de mise à jour par hôte. Un hôte installé depuis un paquet ou depuis le
 dépôt se met à jour avec son gestionnaire de paquets (`apt`, `dnf`, `apk` ou un paquet plus
-récent) ; `olivares upgrade` refuse de remplacer le binaire que possède le paquet.
+récent) ; `olivares upgrade` refuse de remplacer le binaire que possède le paquet, comme
+l'indique la section suivante.
+
+### `olivares upgrade` sur une installation par paquet
 
 Le gestionnaire de paquets possède `/usr/bin/olivares` sur toute installation par paquet (deb,
 rpm, apk, AUR). Remplacer ce fichier sur place laisserait la base de données des paquets décrire
@@ -357,14 +450,14 @@ Trois drapeaux importent pour `--check` et pour une exécution avec `--target` :
 - **`--endpoint`** — prendre les mises à jour d'un dépôt GitHub que vous contrôlez
   plutôt que celui par défaut. C'est la voie de sortie pour un miroir ou une
   bifurcation.
-- **`--bundle`** — L’installation hors ligne nécessite Enterprise. Community vérifie un bundle avec `--bundle --check`, sans lire de licence ni l’installer.
+- **`--bundle`** — L’installation hors ligne nécessite Olivares AI Enterprise. Olivares AI Community vérifie un bundle avec `--bundle --check`, sans lire de licence ni l’installer.
 - **`--install-timer`** — émettre un minuteur et un service **systemd optionnels**
   qui vérifient les mises à jour selon un calendrier. Rien ne l'installe pour vous ;
   voir [ce que le paquet ne fait pas](#8-ce-que-le-paquet-ne-fait-pas). C'est un
   générateur systemd.
   Sur une installation par paquet, elle refuse : `/usr/bin/olivares` appartient au gestionnaire
   de paquets, donc `--install-timer` se termine avec 2 et n'écrit aucune unité. Mettez à jour avec
-  le gestionnaire de paquets (sur l'appliance Olivares : `systemctl start olivares-appliance-update.service`).
+  le gestionnaire de paquets (sur l'appliance Olivares AI : `systemctl start olivares-appliance-update.service`).
 
 Notez que la mise en scène et le sondage exec se font **dans le répertoire
 d'installation, à côté de la cible — pas dans `/tmp`**, donc le montage `noexec`
@@ -392,9 +485,7 @@ données, les journaux, les clés et leur identité de service. Sur les paquets 
 crochet de retrait exécute `--preserve`. Sur les paquets `.apk` OpenRC construits depuis
 cet arbre source, le crochet arrête le service s'il est actif, retire l'entrée du
 runlevel par défaut sans échouer s'il n'a jamais été activé, valide le manifeste complet
-avec `--plan` et laisse apk retirer les fichiers appartenant au paquet. Les paquets
-Alpine publiés précédemment validaient seulement avec `--plan`, parce que cette charge
-n'avait pas d'unité OpenRC à arrêter. Exécutez `--purge` avant de retirer le paquet
+avec `--plan` et laisse apk retirer les fichiers appartenant au paquet. Exécutez `--purge` avant de retirer le paquet
 seulement lorsque l'effacement est l'intention. Il exige une confirmation et
 supprime uniquement les chemins indexés.
 
@@ -402,14 +493,14 @@ Pour un déménagement de patrimoine, créez d'abord un `olivares dr backup`, in
 la destination et exécutez-y `olivares dr restore`. Les bundles actuels utilisent
 `hmac-sha256-kek-v1` pour authentifier le manifeste et chaque charge utile sous
 votre KEK. Une exportation d'un moteur plus récent est refusée avant les écritures ;
-un bundle pré-v26.9 authentifié séparément exige `--allow-legacy-unsigned`
+un bundle authentifié séparément, sans la signature de manifeste à clé, exige `--allow-legacy-unsigned`
 explicitement. Le
 [guide de sauvegarde et restauration](/fr/how-to/backup-and-restore/) couvre la
 garde du KEK et la preuve de continuité après import.
 
 ## 8. Ce que le paquet ne fait pas
 
-Dit clairement, parce qu'un produit de sécurité vague ici ne mérite pas
+Dit clairement, parce qu'un logiciel vague ici ne mérite pas
 l'installation :
 
 - **Il n'ajoute pas de dépôt.** Rien n'est écrit dans `/etc/apt/sources.list.d`,
@@ -417,16 +508,12 @@ l'installation :
   seul ce fichier a été installé. Les mises à jour sont à vous de déclencher — par
   un nouveau paquet ; `olivares upgrade` refuse de remplacer un binaire que possède le
   paquet.
-- **Il ne démarre ni n'active le service.** Les paquets systemd rechargent systemd
-  lorsque `systemctl` est présent et impriment `systemctl enable --now`. Les paquets
-  OpenRC impriment `rc-service olivares start` et n'exécutent pas `rc-update add`.
-  Démarrer reste votre décision. Une mise à niveau d'un service OpenRC déjà en cours
-  l'arrête, remplace les fichiers et le redémarre ; un service inactif reste inactif.
+- **Il ne démarre le service que lors d'une nouvelle installation `.deb` ou `.rpm` sur un hôte systemd en marche.** Là, il active et démarre le service. Là où systemd ne tourne pas (chroot, construction de conteneur, installateur), quand l'unité est masquée et avec tout autre paquet, il ne démarre rien et imprime `systemctl enable --now olivares` (`rc-service olivares start` sous OpenRC, sans `rc-update add` ; le paquet Arch Linux n'active ni ne démarre jamais le service). Une mise à niveau redémarre un service qui tournait ; un service inactif reste inactif.
 - **Vérifier une licence n'appelle jamais personne. Télécharger ce que vous avez
   payé, si.** La validation de licence dans la compilation ouverte est Ed25519 hors
   ligne, il n'y a pas d'interrupteur distant, et aucune clé de licence ne bride ni
-  ne dégrade cette compilation — la compilation AGPL est toute la plateforme.
-  Il n'y a **pas de télémétrie obligatoire ni d'égresse du plan de contrôle par
+  ne dégrade cette compilation. La compilation AGPL est Olivares AI Community.
+  Il n'y a **pas de télémétrie obligatoire ni d'appel sortant vers Olivares AI par
   défaut : ce qui traverse votre périmètre est ce que vous configurez pour le
   traverser** — appels à vos API de modèles, les sorties SIEM/webhook que vous
   câblez, un fournisseur d'embeddings externe si vous en provisionnez un, et toute

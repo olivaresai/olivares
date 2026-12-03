@@ -1,12 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE START COMPOSER'S PILLS: tool and account, model, effort, folder. Each is a native button
-// that opens its list (Enter or Space as any button); the values and what a change does belong
-// to the start form (first-hour.tsx StartSessionChoices).
+// THE START COMPOSER'S PILLS: tool and account, model and effort, folder, working copy, access.
+// Each is a native button that opens its list (Enter or Space as any button), drawn as the
+// thread composer's pickers are; the values and what a change does belong to the start form
+// (first-hour.tsx StartSessionChoices).
 import { ChevronDown } from 'lucide-react'
-import { useState, type ComponentProps } from 'react'
+import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   DropdownMenu,
@@ -28,15 +29,26 @@ import {
   AtLimit,
   sharesOf,
 } from '@/features/agentops/account-usage'
+import { PICKER } from '@/components/layout/work-composer-controls'
 import {
   useModelTriggerText,
   type ModelChoices,
 } from '@/features/agentops/model-choices'
-import { ModelList } from '@/features/agentops/model-effort-picker'
+import {
+  EffortSelect,
+  ModelList,
+} from '@/features/agentops/model-effort-picker'
+import type { PermissionChoice } from '@/features/agentops/session-launch'
 import { ProviderAccent } from '@/features/agentops/provider-accent'
 import { ToolMark } from '@/features/agentops/tool-mark'
+import { Segmented } from '@/components/ui/segmented'
 import { cn } from '@/lib/utils'
-import { sessionTools, toolName, type SessionTool } from './api'
+import {
+  ACP_REGISTRY_SESSION_TOOLS,
+  orderedSessionTools,
+  toolName,
+  type SessionTool,
+} from './api'
 import type { SessionProfiles } from './session-profiles'
 
 /** The list values of "the key's or the tool's default", the default login, "a new folder
@@ -48,11 +60,14 @@ export const FOLDER_NEW = ' new-folder'
 export const FOLDER_TYPED = ' typed-folder'
 const DEFAULT_EFFORT = ' default-effort'
 
-/** One line of the composer's height; 44 px under a finger. */
-const PILL =
-  'inline-flex h-7 min-w-0 max-w-56 shrink items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-2.5 text-caption text-text-2 outline-none hover:bg-hover hover:text-text focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-50 pointer-coarse:h-11'
+/** The thread composer's picker (a flat combo: hover and pressed layers, the focus ring),
+ * 44 px under a finger, quiet while it cannot be used. */
+const PILL = cn(
+  PICKER,
+  'max-w-56 data-[state=open]:bg-active disabled:pointer-events-none disabled:opacity-50 pointer-coarse:min-h-11',
+)
 
-function Pill({
+export function Pill({
   label,
   children,
   className,
@@ -69,6 +84,47 @@ function Pill({
       {children}
       <ChevronDown aria-hidden className="size-3 shrink-0" />
     </button>
+  )
+}
+
+/** THE TOOL AS ITS MARKS, in the New session form: one radio per session tool in one row,
+ * each drawn with the tool's own mark. Only marks take room: the chosen tool says its name
+ * beside its mark (not on a phone), every other tool's name is for a screen reader and the
+ * hover title. The group never wraps; with more tools than the row holds it scrolls on its
+ * own axis (Segmented), never the page. */
+export function ToolSegmented({
+  tool,
+  onTool,
+  labelledBy,
+}: {
+  tool: SessionTool
+  onTool: (tool: SessionTool) => void
+  labelledBy?: string
+}) {
+  const options = orderedSessionTools().map((d) => ({
+    value: d,
+    icon: (
+      <span title={toolName(d)} className="inline-flex">
+        <ToolMark driver={d} />
+      </span>
+    ),
+    label: (
+      <span
+        data-tool-name
+        className={d === tool ? 'max-sm:sr-only' : 'sr-only'}
+      >
+        {toolName(d)}
+      </span>
+    ),
+  }))
+  return (
+    <Segmented
+      options={options}
+      value={tool}
+      onValueChange={onTool}
+      aria-labelledby={labelledBy}
+      size="sm"
+    />
   )
 }
 
@@ -115,16 +171,34 @@ export function ToolPill({
         <DropdownMenuRadioGroup
           value={tool}
           onValueChange={(v) => {
-            const next = sessionTools().find((d) => d === v)
+            const next = orderedSessionTools().find((d) => d === v)
             if (next) onTool(next)
           }}
         >
-          {sessionTools().map((d) => (
-            <DropdownMenuRadioItem key={d} value={d}>
-              <ToolMark driver={d} />
-              {toolName(d)}
-            </DropdownMenuRadioItem>
-          ))}
+          {orderedSessionTools()
+            .filter((d) => !ACP_REGISTRY_SESSION_TOOLS.has(d))
+            .map((d) => (
+              <DropdownMenuRadioItem key={d} value={d}>
+                <ToolMark driver={d} />
+                {toolName(d)}
+              </DropdownMenuRadioItem>
+            ))}
+          {orderedSessionTools().some((d) =>
+            ACP_REGISTRY_SESSION_TOOLS.has(d),
+          ) ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>{t('start.acpRegistry')}</DropdownMenuLabel>
+              {orderedSessionTools()
+                .filter((d) => ACP_REGISTRY_SESSION_TOOLS.has(d))
+                .map((d) => (
+                  <DropdownMenuRadioItem key={d} value={d}>
+                    <ToolMark driver={d} />
+                    {toolName(d)}
+                  </DropdownMenuRadioItem>
+                ))}
+            </>
+          ) : null}
         </DropdownMenuRadioGroup>
         {profiles && profiles.choices.length > 1 ? (
           <>
@@ -165,9 +239,9 @@ export function ToolPill({
   )
 }
 
-/** The model: the tool's live list, or for a tool on a key the models its last connection
- * test passed (`tested`), with the key's saved default (`keyDefault`). */
-export function ModelPill({
+/** The model and its effort as ONE pill, as the thread composer has them: «Opus 5.5 · High»,
+ * the tool's default said as such. Its list is the model's, then the effort's. */
+export function ModelEffortPill({
   tool,
   choices,
   model,
@@ -175,6 +249,11 @@ export function ModelPill({
   tested,
   keyDefault = '',
   noDefault = false,
+  efforts,
+  effort,
+  defaultEffort,
+  profileDefault = false,
+  onEffort,
 }: {
   tool: SessionTool
   choices: ModelChoices
@@ -183,23 +262,55 @@ export function ModelPill({
   tested?: string[]
   keyDefault?: string
   noDefault?: boolean
+  efforts: string[] | null
+  effort: string
+  defaultEffort?: string
+  /** True when defaultEffort is the profile's default, not the model's own. */
+  profileDefault?: boolean
+  onEffort: (effort: string) => void
 }) {
   const { t } = useTranslation('firstHour')
-  const [open, setOpen] = useState(false)
+  const { t: agentops } = useTranslation('agentops')
   const listed = useModelTriggerText(tool, choices, model)
-  if (tested) {
-    const keyText = keyDefault
-      ? t('start.providerDefault', { model: keyDefault })
-      : t('start.nativeDefault', { tool: toolName(tool) })
-    const value = model || (noDefault ? t('start.model') : keyText)
+  const name = (e: string) => agentops(`effort.${e}`, { defaultValue: e })
+  const keyText = keyDefault
+    ? t('start.providerDefault', { model: keyDefault })
+    : t('start.nativeDefault', { tool: toolName(tool) })
+  const modelText = tested
+    ? model || (noDefault ? t('start.model') : keyText)
+    : listed
+  // The effort said is the one chosen, else the one the model starts on when the tool says.
+  const effortText = effort
+    ? name(effort)
+    : defaultEffort
+      ? name(defaultEffort)
+      : ''
+  const label = effortText
+    ? t('composer.modelEffortPill', { model: modelText, effort: effortText })
+    : t('composer.modelPill', { value: modelText })
+  const modelDefault = defaultEffort
+    ? agentops(
+        profileDefault
+          ? 'picker.effortProfileDefault'
+          : 'picker.effortDefaultNamed',
+        { effort: name(defaultEffort) },
+      )
+    : agentops('create.effortDefault')
+  const face = (
+    <span className="truncate">
+      {effortText ? `${modelText} · ${effortText}` : modelText}
+    </span>
+  )
+  if (tested)
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Pill
-            label={t('composer.modelPill', { value })}
+            label={label}
+            className="max-w-72"
             disabled={tested.length === 0 && noDefault}
           >
-            <span className="truncate">{value}</span>
+            {face}
           </Pill>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
@@ -218,15 +329,32 @@ export function ModelPill({
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{agentops('create.effort')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={effort || DEFAULT_EFFORT}
+            onValueChange={(v) => onEffort(v === DEFAULT_EFFORT ? '' : v)}
+          >
+            <DropdownMenuRadioItem
+              value={DEFAULT_EFFORT}
+              disabled={efforts === null}
+            >
+              {modelDefault}
+            </DropdownMenuRadioItem>
+            {(efforts ?? []).map((e) => (
+              <DropdownMenuRadioItem key={e} value={e}>
+                {name(e)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     )
-  }
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover>
       <PopoverTrigger asChild>
-        <Pill label={t('composer.modelPill', { value: listed })}>
-          <span className="truncate">{listed}</span>
+        <Pill label={label} className="max-w-72">
+          {face}
         </Pill>
       </PopoverTrigger>
       <PopoverContent
@@ -237,59 +365,77 @@ export function ModelPill({
           driver={tool}
           choices={choices}
           value={model}
-          onPick={(next) => {
-            onModel(next)
-            setOpen(false)
-          }}
+          onPick={onModel}
         />
+        <div className="flex flex-col gap-2 border-t border-border p-3">
+          <label className="flex flex-col gap-1 text-caption text-text-2">
+            {agentops('create.effort')}
+            <EffortSelect
+              label={agentops('create.effort')}
+              efforts={efforts}
+              value={effort}
+              onChange={onEffort}
+              defaultEffort={defaultEffort}
+              profileDefault={profileDefault}
+            />
+          </label>
+          {efforts === null ? (
+            <p className="text-caption text-text-2">
+              {agentops('picker.effortNeedsModel')}
+            </p>
+          ) : null}
+        </div>
       </PopoverContent>
     </Popover>
   )
 }
 
-/** The effort levels of the model the session starts on; none while no model is known. */
-export function EffortPill({
-  efforts,
+/** What the agent may do, the New session form's presets: the current one on the pill,
+ * the ones this person may choose in its menu, and one the rules refuse greyed with why. */
+export function AccessPill({
   value,
-  defaultEffort,
+  choices,
+  allows,
+  reason,
   onChange,
+  describedBy,
 }: {
-  efforts: string[] | null
-  value: string
-  defaultEffort?: string
-  onChange: (effort: string) => void
+  value: PermissionChoice
+  choices: readonly PermissionChoice[]
+  allows: (choice: PermissionChoice) => boolean
+  reason?: string
+  onChange: (choice: PermissionChoice) => void
+  /** The id of the sentence that says what this choice lets the session do. */
+  describedBy?: string
 }) {
   const { t } = useTranslation('firstHour')
-  const { t: agentops } = useTranslation('agentops')
-  const name = (e: string) => agentops(`effort.${e}`, { defaultValue: e })
-  const modelDefault = defaultEffort
-    ? agentops('picker.effortDefaultNamed', { effort: name(defaultEffort) })
-    : agentops('create.effortDefault')
-  const shown = value ? name(value) : modelDefault
+  const shown = t(`permission.${value}`)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Pill
-          label={t('composer.effortPill', { value: shown })}
-          disabled={efforts === null}
-          title={
-            efforts === null ? agentops('picker.effortNeedsModel') : undefined
-          }
+          label={t('composer.accessPill', { value: shown })}
+          aria-describedby={describedBy}
         >
           <span className="truncate">{shown}</span>
         </Pill>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuRadioGroup
-          value={value || DEFAULT_EFFORT}
-          onValueChange={(v) => onChange(v === DEFAULT_EFFORT ? '' : v)}
+          value={value}
+          onValueChange={(v) => {
+            const next = choices.find((c) => c === v)
+            if (next) onChange(next)
+          }}
         >
-          <DropdownMenuRadioItem value={DEFAULT_EFFORT}>
-            {modelDefault}
-          </DropdownMenuRadioItem>
-          {(efforts ?? []).map((e) => (
-            <DropdownMenuRadioItem key={e} value={e}>
-              {name(e)}
+          {choices.map((c) => (
+            <DropdownMenuRadioItem
+              key={c}
+              value={c}
+              disabled={!allows(c)}
+              title={allows(c) ? undefined : reason}
+            >
+              {t(`permission.${c}`)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -307,24 +453,22 @@ export function FolderPill({
   onPick,
   onMore,
   onCloseAutoFocus,
-  autoFocus,
+  moreHeld,
 }: {
-  autoFocus?: boolean
   label: string
   value: string
   folders: { value: string; label: string }[]
   onPick: (value: string) => void
   onMore?: () => void
   onCloseAutoFocus: (event: Event) => void
+  /** Why More options cannot open now: what it cannot take, and how to keep it. */
+  moreHeld?: string
 }) {
   const { t } = useTranslation('firstHour')
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Pill
-          autoFocus={autoFocus}
-          label={t('composer.folderPill', { value: label })}
-        >
+        <Pill label={t('composer.folderPill', { value: label })}>
           <span className="truncate">{label}</span>
         </Pill>
       </DropdownMenuTrigger>
@@ -353,8 +497,19 @@ export function FolderPill({
         {onMore ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onMore}>
-              {t('composer.moreOptions')}
+            <DropdownMenuItem
+              // Held, it stays reachable by arrow key and says why inside itself.
+              onSelect={moreHeld ? (event) => event.preventDefault() : onMore}
+              aria-disabled={moreHeld ? true : undefined}
+            >
+              {moreHeld ? (
+                <span className="flex max-w-64 flex-col">
+                  {t('composer.moreOptions')}
+                  <span className="text-caption text-text-2">{moreHeld}</span>
+                </span>
+              ) : (
+                t('composer.moreOptions')
+              )}
             </DropdownMenuItem>
           </>
         ) : null}

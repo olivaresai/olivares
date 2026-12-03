@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// guardAdmissionBusinessGraph is the epoch-28 Business census: the Community census plus
+// guardAdmissionBusinessGraph is the epoch-52 Business census: the Community census plus
 // the three Business relations, so the post-module graph also holds every compiled
 // Community ancestor as a negative node.
 func guardAdmissionBusinessGraph(t *testing.T) (guardManifest, guardEditionGraph) {
@@ -35,8 +35,8 @@ func guardAdmissionBusinessGraph(t *testing.T) (guardManifest, guardEditionGraph
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, business := graph.nodes[-manifest.CodeEpoch]; !business || manifest.CodeEpoch != 28 {
-		t.Fatalf("census is not a Business epoch-28 graph: epoch %d, community ancestors %t", manifest.CodeEpoch, business)
+	if _, business := graph.nodes[-manifest.CodeEpoch]; !business || manifest.CodeEpoch != 52 {
+		t.Fatalf("census is not a Business epoch-52 graph: epoch %d, community ancestors %t", manifest.CodeEpoch, business)
 	}
 	return manifest, graph
 }
@@ -96,13 +96,13 @@ func guardAdmissionCurrentFixture(t *testing.T, manifest guardManifest, graph gu
 	var selected *guardBootstrapReceiptVariant
 	for i := range variants {
 		v := &variants[i]
-		if v.Path == "28" && v.State == guardEditionReceiptsCurrentV9Completed &&
+		if v.Path == "52" && v.State == guardEditionReceiptsCurrentV9Completed &&
 			(selected == nil || len(v.Receipts) < len(selected.Receipts)) {
 			selected = v
 		}
 	}
 	if selected == nil {
-		t.Fatal("missing current epoch-28 fixture")
+		t.Fatal("missing current epoch-52 fixture")
 	}
 	return *selected
 }
@@ -182,14 +182,14 @@ func TestGuardAdmissionHistoryAvoidsRepeatedAncestorWork(t *testing.T) {
 	manifest, graph := guardAdmissionBusinessGraph(t)
 	fixture := guardAdmissionCurrentFixture(t, manifest, graph)
 	db, dia := guardEmptyEditionSQLiteDB(t)
-	seedGuardEditionVariant(t, db, dia, manifest, "28", fixture.Receipts)
+	seedGuardEditionVariant(t, db, dia, manifest, "52", fixture.Receipts)
 	ctx := context.Background()
 	want, err := guardAdmissionVerifyHistory(ctx, db, dia, manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want.Kind != guardEditionHistoryCurrentV9Completed || want.Path != "28" {
-		t.Fatalf("admission history = %q path %q, want the current completed v9 history at 28", want.Kind, want.Path)
+	if want.Kind != guardEditionHistoryCurrentV9Completed || want.Path != "52" {
+		t.Fatalf("admission history = %q path %q, want the current completed v9 history at 52", want.Kind, want.Path)
 	}
 	fresh := testing.AllocsPerRun(1, func() {
 		if _, err := guardAdmissionFreshVariants(graph, graph.Current); err != nil {
@@ -231,7 +231,7 @@ func TestGuardAdmissionRefusalNamesEveryFreshVariant(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, dia := guardEmptyEditionSQLiteDB(t)
-			seedGuardEditionVariant(t, db, dia, manifest, "28", tc.receipts)
+			seedGuardEditionVariant(t, db, dia, manifest, "52", tc.receipts)
 			ctx := context.Background()
 			actual, err := readGuardBootstrapReceiptHistory(ctx, db, dia)
 			if err != nil {

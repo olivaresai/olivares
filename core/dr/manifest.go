@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -92,6 +92,9 @@ func buildManifest(ctx context.Context, enumerate func() ([]model.TenantID, erro
 		Keys:       opts.Keys,
 		TipMatch:   opts.TipMatch,
 		Notes:      notes,
+	}
+	if err := m.recordAuditSigner(eventPub); err != nil {
+		return nil, err
 	}
 	for _, t := range tenants {
 		tip, err := tenantTip(ctx, view, t, eventPub, cpVerifier)
@@ -207,6 +210,8 @@ func tenantTip(ctx context.Context, view auditViewFunc, t model.TenantID, eventP
 		cpAccepted := cpVerifier == nil || cpVerifier.Empty() || cp.Status() != audit.CheckpointStatusFailed
 		tip.VerifiedAtBackup = chain.OK && events.OK && cpAccepted
 		tip.VerifyReason = firstVerifyReason(chain, events, cp, cpVerifier)
+		tip.EventSigsVerified = events.Signed
+		tip.FirstBadEventSeq = events.FirstBadSeq
 		return nil
 	})
 	if err != nil {
@@ -227,4 +232,30 @@ func firstVerifyReason(chain store.VerifyReport, events audit.EventSigReport, cp
 		return "checkpoints:" + cp.Reason
 	}
 	return ""
+}
+
+// recordAuditSigner makes the manifest name the key that signs the events, eventPub.
+// A carried audit key must be that key: a data directory keeps the key its first boot
+// minted after the operator's key took over, and a bundle that names a key
+// the ledger was not signed with restores under no key at all. When the bundle carries
+// none, the signer is recorded as the operator's (OperatorKeys).
+func (m *Manifest) recordAuditSigner(eventPub ed25519.PublicKey) error {
+	if len(eventPub) != ed25519.PublicKeySize {
+		return nil
+	}
+	signer := PubFingerprint(eventPub)
+	carried := false
+	for _, k := range m.Keys {
+		if k.Role != RoleAudit {
+			continue
+		}
+		if !keyMatches(k.PubSHA256, signer) {
+			return fmt.Errorf("dr: the bundle would carry %s (sha256 %s) as the audit key, but the ledger is signed with the key in effect (sha256 %s): back up with the configuration the server signs with", k.Name, k.PubSHA256, signer)
+		}
+		carried = true
+	}
+	if !carried {
+		m.OperatorKeys = append(m.OperatorKeys, KeyRef{Name: LedgerKeyFile, Role: RoleAudit, PubSHA256: signer})
+	}
+	return nil
 }

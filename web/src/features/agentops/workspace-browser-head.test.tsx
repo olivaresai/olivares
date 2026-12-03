@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -17,8 +17,8 @@ vi.mock('@tanstack/react-router', async () =>
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
 }))
-vi.mock('@/features/agentops/api', async (orig) => ({
-  ...(await orig<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: { listFiles: vi.fn(), readFile: vi.fn(), writeFile: vi.fn() },
 }))
 vi.mock('@/components/ui/code-editor', () => ({
@@ -42,8 +42,8 @@ vi.mock('@/components/ui/code-diff', () => ({
 }))
 
 import { ApiError } from '@/lib/api/errors'
-import { agentOpsApi } from './api'
-import type { FileReadResponse, WorkspaceDTO } from './types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { FileReadResponse, WorkspaceDTO } from '@/lib/api/sessions/types'
 import { WorkspaceBrowser } from './workspace-browser'
 
 const workspace: WorkspaceDTO = {

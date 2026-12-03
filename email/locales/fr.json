@@ -25,13 +25,14 @@
     "noDownloadPortalNote": "Votre licence est jointe et active : rien n'est en attente la concernant. Le lien de téléchargement commercial ne figure pas dans ce message ; les téléchargements passent par votre portail client.",
     "heading": "Votre licence commerciale",
     "greeting": "Bonjour {{LICENSEE}},",
-    "intro": "Votre clé de licence signée est jointe sous le nom olivares-license.key et reproduite ci-dessous.",
+    "intro": "Votre clé de licence signée est jointe sous le nom olivares-license.key. Elle n'est pas reproduite dans ce message : une clé de licence est un identifiant d'accès, et quiconque la lit peut l'installer.",
     "installHeading": "Installez-la",
     "installNote": "Aucun redémarrage du moteur en cours d'exécution n'est nécessaire.",
     "installStdinNote": "Pour coller la clé plutôt que d'utiliser le fichier joint, exécutez la commande ci-dessous et appuyez sur Ctrl-D lorsque vous avez terminé.",
     "verifyNote": "Après l'installation, vérifiez la licence avec la commande ci-dessous.",
+    "serialUnknown": "non indiqué dans cette clé",
     "statusPerpetual": "Cette licence est perpétuelle.",
-    "statusUntil": "Cette licence est valable jusqu'au {{DATE}}.",
+    "statusUntil": "Cette licence est valable jusqu'au {{DATE}}. Chaque nouvelle période a son propre fichier de licence, que nous envoyons par e-mail au renouvellement. Sur un serveur qui ne renouvelle pas sa licence auprès de licenses.olivares.ai, installez ce fichier avant cette date, sinon ses fonctions commerciales s'arrêtent à cette date. Aucun redémarrage n'est nécessaire.",
     "downloadHeading": "Téléchargez le binaire commercial",
     "downloadNote": "Ce lien de téléchargement est associé à votre achat.",
     "downloadCta": "Télécharger le binaire",
@@ -39,7 +40,33 @@
     "portalNote": "Connectez-vous à tout moment avec cette adresse e-mail : nous envoyons un lien à usage unique, il n'y a donc aucun mot de passe à retenir. Vos licences, vos téléchargements et les informations de votre compte s'y trouvent.",
     "portalCta": "Ouvrir le portail",
     "keyHeading": "Votre clé de licence",
-    "attestation": "Cette licence fondée uniquement sur l'attestation consigne votre exception commerciale et vous donne droit aux fonctionnalités commerciales. Elle ne limite jamais le nombre d'utilisateurs (les comptes utilisateurs auto-hébergés sont illimités dans toutes les éditions), et sa vérification ne nous contacte jamais : elle se valide entièrement hors ligne, sans interrupteur d'arrêt à distance. Télécharger ce que vous avez payé, en revanche, nous contacte : cet abonnement est le justificatif d'accès aux fonctionnalités commerciales, à leurs mises à jour et à leurs correctifs. Il n'y a aucune télémétrie obligatoire ni aucun egress vers le plan de contrôle par défaut."
+    "keySerial": "Numéro de série : {{LICENSE_SERIAL}}",
+    "keyFingerprint": "Empreinte : {{KEY_FINGERPRINT}}",
+    "keyFingerprintNote": "L'empreinte se compose des quatre premiers caractères de la clé et des douze premiers chiffres hexadécimaux de son SHA-256 ; sha256sum olivares-license.key affiche les mêmes chiffres. Ni le numéro de série ni l'empreinte ne permettent d'installer la licence.",
+    "keyPortalNote": "Pour copier la clé ou télécharger à nouveau son fichier, connectez-vous à votre portail client et ouvrez Licences : la même empreinte y figure, et Copy et Download license file fournissent la clé sans l'afficher.",
+    "keyFileNote": "Conservez le fichier joint : c'est votre clé de licence, et quiconque le possède peut l'installer.",
+    "attestation": "Cette licence fondée uniquement sur l'attestation consigne votre exception commerciale et vous donne droit aux fonctionnalités commerciales. Elle ne limite jamais le nombre d'utilisateurs (les comptes utilisateurs auto-hébergés sont illimités dans toutes les éditions), et sa vérification ne nous contacte jamais : elle se valide entièrement hors ligne, sans interrupteur d'arrêt à distance. Télécharger ce que vous avez payé, en revanche, nous contacte : cet abonnement est le justificatif d'accès aux fonctionnalités commerciales, à leurs mises à jour et à leurs correctifs. Il n'y a aucune télémétrie obligatoire ni aucun appel sortant vers Olivares AI par défaut.",
+    "preheaderActivate": "Votre clé de licence signée est prête : installez-la, activez votre serveur et gardez-le activé.",
+    "noDownloadActivateNote": "Votre clé de licence est jointe. Ses capacités commerciales s'ouvrent une fois que vous l'activez sur votre serveur, comme indiqué ci-dessous. Le lien de téléchargement commercial ne figure pas dans ce message.",
+    "noDownloadActivatePortalNote": "Votre clé de licence est jointe. Ses capacités commerciales s'ouvrent une fois que vous l'activez sur votre serveur, comme indiqué ci-dessous. Le lien de téléchargement commercial ne figure pas dans ce message ; les téléchargements passent par votre portail client.",
+    "statusPaidThrough": "Votre abonnement est payé jusqu'au {{DATE}}. Ses capacités commerciales s'ouvrent sur le serveur que vous activez ci-dessous et restent ouvertes tant que ce serveur garde son activation.",
+    "activateHeading": "Installez-la, activez votre serveur, gardez-le activé",
+    "stepInstall": "1. Installez la clé dans le répertoire de données du moteur en cours.",
+    "stepActivate": "2. Activez le serveur. Les capacités commerciales ne s'ouvrent que sur un serveur activé pour cet achat, un serveur à la fois. La commande affiche l'empreinte d'une clé et demande au titulaire de l'achat de l'approuver : connectez-vous à votre portail client, ouvrez Licences, vérifiez cette empreinte sous Pending deployment approvals et approuvez-la, puis relancez la même commande. Les trois identifiants qu'elle contient sont ceux de cet achat, et la page Téléchargements de votre portail affiche les mêmes commandes.",
+    "stepKeep": "3. Le serveur en marche renouvelle lui-même son activation auprès de licenses.olivares.ai tant qu’il peut joindre ce service. Pendant les 17 premiers jours, chaque activation dure au plus 72 heures, dans la limite de la période payée. Ensuite, un renouvellement peut couvrir la période payée restante. Pour renouveler tout de suite à la main, exécutez la troisième commande. Si le renouvellement échoue et que le bail expire, les fonctions payantes s’arrêtent ; vos données restent sur votre serveur.",
+    "kindBinary": "Un binaire que vous avez installé vous-même (exécutez-le avec l'utilisateur propriétaire du répertoire de données ; remplacez /var/lib/olivares si le vôtre est ailleurs) :",
+    "kindPackage": "Un paquet deb, rpm ou apk (son service s'exécute avec l'utilisateur olivares ; si le paquet est encore la version Community, basculez-le d'abord depuis la page Téléchargements de votre portail) :",
+    "kindContainer": "Docker Compose:",
+    "keepTimerNote": "Appliquez la clé après chaque installation et après avoir terminé connect start. Binaire : kill -HUP PID (ID du processus du moteur). Paquet systemd : sudo systemctl kill --signal=HUP olivares. Paquet OpenRC : sudo rc-service olivares restart. Docker Compose : docker compose kill -s HUP olivares. Autre possibilité : POST /v1/console/runtime/reload authentifié ou la console. Utilisez toujours le même répertoire de données.",
+    "attestationActivate": "Cette licence enregistre votre exception commerciale. Elle ne limite jamais le nombre d'utilisateurs (les comptes utilisateur auto-hébergés sont illimités dans toutes les éditions), et la vérifier ne nous contacte jamais. Ses capacités commerciales fonctionnent sur un seul serveur activé à la fois, qui renouvelle son activation auprès de licenses.olivares.ai comme décrit ci-dessus ; télécharger ce que vous avez payé nous contacte aussi. Il n'y a aucune télémétrie obligatoire."
+  },
+  "licenseRenewed": {
+    "subject": "Votre abonnement Olivares AI a été renouvelé",
+    "preheader": "Payé jusqu'à la prochaine période. Vous n'avez rien à faire.",
+    "heading": "Votre abonnement a été renouvelé",
+    "paidThrough": "Votre abonnement est désormais payé jusqu'au {{PAID_THROUGH}}.",
+    "nothingToDo": "Vous n'avez rien à faire. La licence installée sur votre serveur reste valide : aucun nouveau fichier de clé, aucune réinstallation et aucune nouvelle activation.",
+    "howItUpdates": "Votre serveur activé prend en compte de lui-même la nouvelle date de fin de période payée la prochaine fois qu'il renouvelle son activation auprès de licenses.olivares.ai."
   },
   "invite": {
     "subject": "Configurez votre compte Olivares AI",
@@ -62,5 +89,27 @@
     "howYouSignIn": "La connexion se fait par un lien à usage unique envoyé à cette adresse, et l'invitation doit être acceptée depuis l'adresse à laquelle elle a été envoyée.",
     "ignore": "Si vous n'attendiez pas ce message, n'utilisez pas le lien et adressez-vous à la personne qui vous a invité. L'ignorer ne laisse aucune trace et n'accorde rien à personne.",
     "textIntro": "{{INVITER}} vous a invité à rejoindre {{ORG_NAME}} dans le portail client Olivares AI en tant que {{ROLE}}. Utilisez ce lien :"
+  },
+  "session": {
+    "approval": {
+      "subject": "Olivares AI : une session a besoin de vous",
+      "preheader": "Une session de votre console Olivares AI vous attend.",
+      "heading": "Une session a besoin de vous",
+      "line": "La session « {{SESSION_NAME}} » vous attend dans la console."
+    },
+    "finished": {
+      "subject": "Olivares AI : une session a terminé son tour",
+      "preheader": "Une session de votre console Olivares AI a terminé son tour.",
+      "heading": "Une session a terminé son tour",
+      "line": "La session « {{SESSION_NAME}} » a terminé son tour."
+    },
+    "failed": {
+      "subject": "Olivares AI : une session a échoué",
+      "preheader": "Une session de votre console Olivares AI a échoué.",
+      "heading": "Une session a échoué",
+      "line": "La session « {{SESSION_NAME}} » a échoué."
+    },
+    "cta": "Ouvrir la session",
+    "why": "Vous recevez cet e-mail parce que vous l'avez activé dans Paramètres › Notifications de votre console Olivares AI. La colonne E-mail et les heures calmes de cette page déterminent ce qui est envoyé."
   }
 }

@@ -89,8 +89,8 @@
   "Forward to Splunk": {
     "es": "Reenviar a Splunk"
   },
-  "From zero to a read/write access graph": {
-    "es": "De cero a un grafo de acceso de lectura/escritura"
+  "From zero to your first session": {
+    "es": "De cero a tu primera sesión"
   },
   "Getting started by scenario": {
     "es": "Primeros pasos por escenario"
@@ -122,8 +122,8 @@
   "Health, SLA & uptime": {
     "es": "Estado, SLA y disponibilidad"
   },
-  "Honesty & limits": {
-    "es": "Honestidad y límites"
+  "Limits": {
+    "es": "Límites"
   },
   "How this documentation is organized": {
     "es": "Cómo está organizada esta documentación"
@@ -185,8 +185,8 @@
   "Observability": {
     "es": "Observabilidad"
   },
-  "Olivares AI control plane API": {
-    "es": "API del plano de control de Olivares AI"
+  "Olivares AI REST API": {
+    "es": "API REST de Olivares AI"
   },
   "Open core & licensing": {
     "es": "Núcleo abierto y licencias"
@@ -203,8 +203,8 @@
   "Overview": {
     "es": "Visión general"
   },
-  "Overview — the 36 selectable modules": {
-    "es": "Visión general — los 36 módulos seleccionables"
+  "Overview — the 37 selectable modules": {
+    "es": "Visión general — los 37 módulos seleccionables"
   },
   "Skills catalog & assignments": {
     "es": "Catálogo y asignaciones de skills"
@@ -214,9 +214,6 @@
   },
   "Paths by role": {
     "es": "Itinerarios por rol"
-  },
-  "Positioning & fit": {
-    "es": "Posicionamiento y encaje"
   },
   "Posture export to control towers": {
     "es": "Exportación de postura a torres de control"
@@ -266,8 +263,8 @@
   "Security, guardrails & audit": {
     "es": "Seguridad, salvaguardas y auditoría"
   },
-  "Self-host the control plane": {
-    "es": "Autoalojar el plano de control"
+  "Self-host Olivares AI": {
+    "es": "Autoaloja Olivares AI"
   },
   "Source & credential scoping": {
     "es": "Acotación de fuentes y credenciales"
@@ -304,5 +301,14 @@
   },
   "Your first hour (local, team, hybrid)": {
     "es": "Tu primera hora (local, equipo, híbrido)"
+  },
+  "Install Olivares AI on your network": {
+    "es": "Instalar Olivares AI en tu red"
+  },
+  "Change the port and the certificate": {
+    "es": "Cambiar el puerto y el certificado"
+  },
+  "The server, for the sysadmin": {
+    "es": "El servidor, para el administrador de sistemas"
   }
 }

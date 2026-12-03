@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,8 +19,8 @@ import (
 	gp "github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/sensitivity"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/security"
 )
 
 func TestPushAppliedRecordsRequestedObservedAcknowledged(t *testing.T) {
@@ -72,7 +72,7 @@ func TestHeldWriteThenGetAbsentThenRetryNeverDispatchesTwice(t *testing.T) {
 		t.Fatalf("new operation id in the same scope = %v, want unresolved_intent", err)
 	}
 	close(h.git.hold) // the original write completes late
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for h.host.ref("olivares/held") != shaCommit && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -607,8 +607,8 @@ func TestPublicationSecretRequiresRecordedApproval(t *testing.T) {
 	f.m.UseSecretScanner(func(ctx context.Context, repo, commit string) ([]string, error) {
 		var paths []string
 		err := x.AddedLines(ctx, repo, commit, func(path, text string) {
-			for _, hit := range security.ClassifySensitivity(text) {
-				if hit.Class == security.SensSecretCredential {
+			for _, hit := range sensitivity.Classify(text) {
+				if hit.Class == sensitivity.SecretCredential {
 					paths = append(paths, path)
 					break
 				}

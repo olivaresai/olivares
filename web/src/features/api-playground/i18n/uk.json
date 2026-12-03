@@ -36,6 +36,9 @@
     "enterPathParam": "Введіть {{name}}",
     "headerNamePlaceholder": "Назва заголовка",
     "headerValuePlaceholder": "Значення",
+    "headerNameAria": "Назва заголовка",
+    "headerValueAria": "Значення заголовка",
+    "headerValueOfAria": "Значення {{name}}",
     "curlCommand": "curl",
     "removeHeaderAria": "Вилучити заголовок {{header}}",
     "addHeaderAria": "Додати власний заголовок",
@@ -45,11 +48,6 @@
     "empty": "Виберіть кінцеву точку й надішліть запит",
     "statusError": "ПОМ",
     "duration": "{{duration}} мс",
-    "size": {
-      "bytes": "{{value}} Б",
-      "kilobytes": "{{value}} КБ",
-      "megabytes": "{{value}} МБ"
-    },
     "headersCount": "Заголовки ({{count}})",
     "bodyAria": "Тіло відповіді"
   },
@@ -57,12 +55,6 @@
     "recentCount": "Нещодавні ({{count}})",
     "clearAria": "Очистити історію запитів",
     "statusError": "ПОМ",
-    "duration": "{{duration}} мс",
-    "relative": {
-      "justNow": "щойно",
-      "minutes": "{{count}} хв тому",
-      "hours": "{{count}} год тому",
-      "days": "{{count}} дн тому"
-    }
+    "duration": "{{duration}} мс"
   }
 }

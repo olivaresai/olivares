@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,6 +35,7 @@ const (
 // appends the tenant predicate on every read, update and delete. There is no
 // code path through it that omits the tenant scope.
 type genericRepo struct {
+	scope           *tenantScope
 	tx              *sql.Tx
 	tenant          model.TenantID
 	dia             dialect.Dialect
@@ -75,7 +76,7 @@ func (r *genericRepo) Descriptor() model.EntityDescriptor { return r.desc }
 
 // Create stamps the base fields from the pinned tenant and inserts the row,
 // allocating a fresh id.
-func (r *genericRepo) Create(ctx context.Context, in model.Record) (model.Record, error) {
+func (r *genericRepo) Create(ctx context.Context, in model.Record) (model.Record, error) { //nolint:staticcheck // ST1016: migration code: the migration-immutability gate hashes its AST
 	return r.insertWithIDAt(ctx, in, model.NewID(), r.clock.Now())
 }
 
@@ -142,6 +143,17 @@ func (r *genericRepo) insertWithIDAt(
 	}
 	if err := r.noteWrite(id); err != nil {
 		return nil, err
+	}
+	if r.desc.Preservation == model.PreservationAuthority {
+		if r.scope == nil {
+			return nil, store.ErrInvalidDescriptor
+		}
+		if err := r.scope.lockDisposition(ctx); err != nil {
+			return nil, err
+		}
+		if _, err := r.scope.Org(ctx); err != nil {
+			return nil, err
+		}
 	}
 	out := make(model.Record, len(in)+6)
 	for _, f := range r.desc.Fields {
@@ -538,6 +550,10 @@ func (r *genericRepo) updateAt(
 	if err := r.noteWrite(id); err != nil {
 		return nil, err
 	}
+	if err := r.checkDisposition(ctx, id, in); err != nil {
+		r.noteDispositionFailure(err)
+		return nil, err
+	}
 	if err := r.checkChangedUserReferences(ctx, id, in); err != nil {
 		return nil, err
 	}
@@ -584,6 +600,10 @@ func (r *genericRepo) Delete(ctx context.Context, id model.ID) error {
 		return store.ErrAppendOnly
 	}
 	if err := r.noteWrite(id); err != nil {
+		return err
+	}
+	if err := r.CheckDelete(ctx, id); err != nil {
+		r.noteDispositionFailure(err)
 		return err
 	}
 	var q string
@@ -936,5 +956,98 @@ func viewBeginErr(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return err
 	}
-	return wrapBeginErr(err)
+	return wrapBeginErr(wrapSQLiteBusyErr(err))
+}
+
+// isSQLiteBusyErr reports that SQLite refused a statement because another
+// connection holds the database: SQLITE_BUSY (5) after busy_timeout ran out, or
+// SQLITE_LOCKED (6). Either way the store could not answer, which says nothing
+// about the data. The driver's error carries the result code (modernc's
+// *sqlite.Error); the extended codes keep the primary one in the low byte. The
+// text is the fallback for a chain that was flattened to a string on the way up.
+//
+// It is separate from isBackendUnavailable on purpose, for the reason
+// isPoolResetErr gives: that function is fingerprinted by the migration gate.
+func isSQLiteBusyErr(err error) bool {
+	var coded interface{ Code() int }
+	if errors.As(err, &coded) {
+		if c := coded.Code() & 0xff; c == 5 || c == 6 {
+			return true
+		}
+	}
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "sqlite_busy") || strings.Contains(msg, "database is locked")
+}
+
+// wrapSQLiteBusyErr marks a busy-database error as store.ErrStoreUnavailable,
+// keeping the original chain matchable (multi-%w, as wrapUnavailableErr does).
+// It is applied where a READ view starts or runs, where a busy writer only means
+// "try again" and nothing was decided or written. Every other error passes
+// through untouched, and an already-wrapped error is not double-wrapped.
+func wrapSQLiteBusyErr(err error) error {
+	if err == nil || errors.Is(err, store.ErrStoreUnavailable) || !isSQLiteBusyErr(err) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", store.ErrStoreUnavailable, err)
+}
+
+func (r *genericRepo) CheckDelete(ctx context.Context, id model.ID) error {
+	if r.readOnly {
+		return store.ErrReadOnly
+	}
+	if r.desc.AppendOnly {
+		return store.ErrAppendOnly
+	}
+	return r.checkDisposition(ctx, id, nil)
+}
+
+func (r *genericRepo) checkDisposition(ctx context.Context, id model.ID, next model.Record) error {
+	if r.scope == nil {
+		return store.ErrUnknownEntity
+	}
+	d, registered := r.scope.s.reg.lookup(r.desc.Kind)
+	if !registered || d.Table != r.desc.Table {
+		return store.ErrUnknownEntity
+	}
+	switch d.Preservation {
+	case model.PreservationOrdinary:
+		return nil
+	case model.PreservationMaterial, model.PreservationAuthority:
+	default:
+		return store.ErrInvalidDescriptor
+	}
+	if err := r.scope.lockDisposition(ctx); err != nil {
+		return err
+	}
+	old, err := r.get(ctx, id, true)
+	if err != nil {
+		return err
+	}
+	if next != nil && d.Preservation == model.PreservationMaterial && d.PreservesMaterialOnUpdate != nil && d.PreservesMaterialOnUpdate(old, next) {
+		return nil
+	}
+	policy := r.scope.s.reg.disposition
+	if policy == nil {
+		return fmt.Errorf("%w: missing disposition authority", store.ErrInvalidDescriptor)
+	}
+	return policy.CheckDisposition(ctx, r.scope, d.Kind, old, next)
+}
+
+func (r *genericRepo) noteDispositionFailure(err error) {
+	if r.scope != nil && r.scope.dispositionFault == nil {
+		r.scope.dispositionFault = err
+	}
+}
+
+func (r *genericRepo) CheckReplacement(ctx context.Context, next model.Record) error {
+	if r.readOnly {
+		return store.ErrReadOnly
+	}
+	if r.desc.AppendOnly {
+		return store.ErrAppendOnly
+	}
+	return r.checkDisposition(ctx, model.ID(next.String(model.ColID)), next)
 }

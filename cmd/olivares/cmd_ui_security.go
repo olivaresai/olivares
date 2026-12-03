@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -276,7 +276,7 @@ func (s *securityScreens) offerVote(h *tui.Host, p *tui.Panel, a cliApproval, re
 		p.SetFields(nil)
 		p.Busy, p.Footer, p.FooterRole = true, "Sending your decision…", termrender.RoleNone
 		go func() {
-			res, after, err := governanceApprovalDecide(s.cmd, s.flags, a.ID, decision, note)
+			res, after, err := governanceApprovalDecide(s.cmd, s.flags, a.ID, decision, note, 0)
 			h.Post(func() {
 				answered()
 				switch {

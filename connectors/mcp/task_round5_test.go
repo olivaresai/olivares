@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -115,16 +115,16 @@ func TestGetTaskResultProofIsCompleteOrRefused(t *testing.T) {
 		want string
 	}{
 		"open Result extension member": {
-			`{"resultType":"complete",` + getTaskResultStem + `,"status":"cancelled",` +
+			`{"resultType":"complete",` + getTaskResultStem + `,"status":"cancelled",` + //nolint:misspell // external protocol value
 				`"com.example/resultExtension":{"version":1}}`, taskStatusCanceled},
 		"several extension members": {
 			`{"resultType":"complete",` + getTaskResultStem + `,"status":"working",` +
 				`"io.example/trace":"abc","io.example/attempts":3}`, taskStatusWorking},
 		"_meta object": {
-			`{"resultType":"complete",` + getTaskResultStem + `,"status":"cancelled",` +
+			`{"resultType":"complete",` + getTaskResultStem + `,"status":"cancelled",` + //nolint:misspell // external protocol value
 				`"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"srv"}}}`, taskStatusCanceled},
 		"canceled carrying a result": {
-			`{"resultType":"complete",` + getTaskResultStem + `,"status":"cancelled","result":{}}`, taskStatusCanceled},
+			`{"resultType":"complete",` + getTaskResultStem + `,"status":"cancelled","result":{}}`, taskStatusCanceled}, //nolint:misspell // external protocol value
 		"completed carrying an error": {
 			`{"resultType":"complete",` + getTaskResultStem + `,"status":"completed","result":{},` +
 				`"error":{"code":-1,"message":"x"}}`, taskStatusCompleted},
@@ -138,7 +138,7 @@ func TestGetTaskResultProofIsCompleteOrRefused(t *testing.T) {
 				`"lastUpdatedAt":"2026-06-08T12:00:01Z","ttlMs":9223372036854775807,"status":"working"}`, taskStatusWorking},
 		"basic-format ISO 8601 timestamps": {
 			`{"resultType":"complete","taskId":"task-proof","createdAt":"20260608T120000Z",` +
-				`"lastUpdatedAt":"2026-06-08T12:00:01+0200","ttlMs":null,"status":"cancelled"}`, taskStatusCanceled},
+				`"lastUpdatedAt":"2026-06-08T12:00:01+0200","ttlMs":null,"status":"cancelled"}`, taskStatusCanceled}, //nolint:misspell // external protocol value
 	} {
 		rep, err := strictGetTaskResult(id, json.RawMessage(tc.body))
 		if err != nil || rep.Status != tc.want {
@@ -178,7 +178,7 @@ func TestGetTaskResultProofIsCompleteOrRefused(t *testing.T) {
 			`,"pollIntervalMs":-1,"status":"working"}`,
 		// R6-01: `Result._meta` is a ResultMetaObject; round-5 permitted the member and
 		// then never checked its type.
-		"_meta is not an object":      `{"resultType":"complete",` + getTaskResultStem + `,"status":"cancelled","_meta":"nope"}`,
+		"_meta is not an object":      `{"resultType":"complete",` + getTaskResultStem + `,"status":"cancelled","_meta":"nope"}`, //nolint:misspell // external protocol value
 		"completed without result":    `{"resultType":"complete",` + getTaskResultStem + `,"status":"completed"}`,
 		"completed result not object": `{"resultType":"complete",` + getTaskResultStem + `,"status":"completed","result":"done"}`,
 		"failed without error":        `{"resultType":"complete",` + getTaskResultStem + `,"status":"failed"}`,
@@ -189,7 +189,7 @@ func TestGetTaskResultProofIsCompleteOrRefused(t *testing.T) {
 		// The open namespace admits NEW names, never a second spelling of a name this
 		// gateway resolves by exact case.
 		"case-variant alias": `{"resultType":"complete",` + getTaskResultStem +
-			`,"Status":"cancelled","status":"working"}`,
+			`,"Status":"cancelled","status":"working"}`, //nolint:misspell // external protocol value
 		"duplicate status": `{"resultType":"complete",` + getTaskResultStem +
 			`,"status":"working","status":"completed","result":{}}`,
 		"absent body":   ``,

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 )
 
@@ -38,12 +39,16 @@ type ActivationService interface {
 // "regulated" is that family together with the business one.
 const ActivationFamilyPrefix = "family:"
 
-// ActivationApplyRequest is an enable/disable/promote instruction.
+// ActivationApplyRequest changes activation or tests an add-on configuration.
 type ActivationApplyRequest struct {
-	Action string // enable | disable | promote
+	Action string // enable | disable | promote | configure
 	Preset string // for enable / disable: a preset name, or ActivationFamilyPrefix + a family key
-	Addon  string // for promote
+	Addon  string // for promote / configure
 	Actor  string // resolved from the authenticated principal by the handler
+	// Configuration is an opaque edition document, never included in status or audit metadata.
+	Configuration   json.RawMessage `json:"configuration,omitempty"`
+	ValidateOnly    bool            `json:"validate_only,omitempty"`
+	ExpectedVersion string          `json:"expected_version,omitempty"`
 }
 
 // ActivationStatusDTO is the rendered activation view for the console.
@@ -74,10 +79,16 @@ type ActivationAddonDTO struct {
 	Reason      string `json:"reason,omitempty"`
 	NeedsSecret bool   `json:"needs_secret,omitempty"`
 	// InBuild and LicenseCovered are independent facts from the edition's
-	// catalog and verified licence. Nil means the fact is not known; false is
+	// catalog and verified license. Nil means the fact is not known; false is
 	// an observed absence. Neither field asserts operational readiness.
 	InBuild        *bool `json:"in_build,omitempty"`
 	LicenseCovered *bool `json:"license_covered,omitempty"`
+	// ConfigurationTemplate contains safe catalog defaults, never installed values.
+	ConfigurationTemplate json.RawMessage `json:"configuration_template,omitempty"`
+	ConfigurationURL      string          `json:"configuration_url,omitempty"`
+	ConfigurationVersion  string          `json:"configuration_version,omitempty"`
+	// Modules serve this add-on's capabilities; this is not exclusive licensing.
+	Modules []string `json:"modules,omitempty"`
 }
 
 // ActivationFamilyDTO is one family: its key, its English title, the keys of the
@@ -88,6 +99,8 @@ type ActivationFamilyDTO struct {
 	Title  string   `json:"title"`
 	Addons []string `json:"addons"`
 	Active []string `json:"active"`
+	// Modules is a stable union of the family's capability associations, not exclusive licensing.
+	Modules []string `json:"modules,omitempty"`
 }
 
 // ActivationPresetDTO lists a preset's add-on keys for the "enable" chooser.

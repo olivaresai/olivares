@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// editionConfigEnvironmentHelp documents the environment keys a build registers beyond
+// this tree's (exactConfigEnvKeys), in the form of the generated reference
+// (configEnvironmentHelp), which it follows in `config --help`. Community registers none.
+var editionConfigEnvironmentHelp string
+
 // `olivares config generate` is the non-interactive, scriptable twin of
 // `olivares setup`: it builds the SAME validated installPlan from flags and writes
 // the structured env file (or a k8s args/env snippet). It is the expert/CI path —
@@ -30,7 +35,7 @@ func newConfigCmd() *cobra.Command {
 			"olivares.env (or a Kubernetes snippet) from flags, check that the OLIVARES_*\n" +
 			"keys already in the environment are ones the engine accepts, and print what\n" +
 			"the engine would actually read, with every secret redacted.\n\n" +
-			"Use `olivares setup` instead when a guided, interactive run is wanted.\n\n" + configEnvironmentHelp,
+			"Use `olivares setup` instead when a guided, interactive run is wanted.\n\n" + configEnvironmentHelp + editionConfigEnvironmentHelp,
 		Example: "  olivares config generate --profile eval\n" +
 			"  olivares config validate\n" +
 			"  olivares config effective",
@@ -234,14 +239,14 @@ func configGenerateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tlsCert, "tls-cert", "", "TLS certificate PEM path (with --tls-key)")
 	cmd.Flags().StringVar(&tlsKey, "tls-key", "", "TLS private key PEM path (with --tls-cert)")
 	cmd.Flags().StringVar(&grpcClientCA, "grpc-client-ca", "", "PEM bundle of CAs for collector mTLS")
-	cmd.Flags().StringVar(&auditSigningKeyFile, "audit-signing-key-file", "", "operator-provisioned Ed25519 audit signing key file (required external BYOK custody for postgres-prod)")
+	cmd.Flags().StringVar(&auditSigningKeyFile, "audit-signing-key-file", "", "operator-provisioned Ed25519 audit signing key file, a PKCS#8 PEM (openssl genpkey -algorithm ed25519) or the base64 of the 64-byte key (required external BYOK custody for postgres-prod)")
 	cmd.Flags().StringVar(&license, "license", "", "path to a commercial license file")
 	cmd.Flags().StringVar(&region, "region", "", "data-residency home region of this instance (e.g. eu)")
 	cmd.Flags().StringSliceVar(&knownRegions, "known-regions", nil, "deployment-wide region codes (comma-separated; home region added implicitly)")
 	cmd.Flags().BoolVar(&insecure, "insecure", false, "serve plaintext (loopback dev only)")
 	cmd.Flags().BoolVar(&allowPrivilegedDB, "allow-privileged-db-role", false, "permit a superuser/BYPASSRLS Postgres role (DANGEROUS; disables the RLS backstop)")
 	cmd.Flags().StringVar(&checkpointInterval, "checkpoint-interval", "", "audit checkpoint cadence override (e.g. 30m; default 1h)")
-	cmd.Flags().IntVar(&maxConns, "max-conns", 0, "OLIVARES_DB_MAX_CONNS — Postgres app-pool cap per node (0 = engine default)")
+	cmd.Flags().IntVar(&maxConns, "max-conns", 0, "OLIVARES_DB_MAX_CONNS: Postgres app-pool cap per node (0 = engine default)")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite --out if it already exists")
 	return cmd
 }

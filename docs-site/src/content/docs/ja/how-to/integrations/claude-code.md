@@ -1,14 +1,14 @@
 ---
 title: Claude Code を統合する
 description: >-
-  Claude Code をガバナンス control plane の管理下に置きます。コネクター、managed settings、
+  Claude Code を Olivares AI のガバナンス下に置きます。コネクター、managed settings、
   ガバナンス対象の PEP hook、稼働後にコンソールで確認できる内容を説明します。
 ---
 
-この統合は、Olivares AI を必須の proxy にすることなく、Claude Code をガバナンス control
-plane の管理下に置きます。`claude` コネクターは OTLP テレメトリと hook イベントを受信し、
+この統合は、Olivares AI を必須の proxy にすることなく、Claude Code を Olivares AI の
+ガバナンス下に置きます。`claude` コネクターは OTLP テレメトリと hook イベントを受信し、
 session を関連付け、R/RW アクセス、コスト、検出事項を記録します。予防的な制御が必要な場合、
-管理対象の `olivares claude-hook` hook が、各ツール使用前にローカルの Olivares PEP を照会します。
+管理対象の `olivares claude-hook` hook が、各ツール使用前にローカルの Olivares AI PEP を照会します。
 この 2 つの plane は独立しています。テレメトリを受信していることは、policy が強制されている
 ことを意味しません。
 
@@ -20,17 +20,17 @@ session を関連付け、R/RW アクセス、コスト、検出事項を記録�
 - 観測結果の帰属先となる enterprise tenant の UUID。
 - ガバナンス対象の endpoint に Claude Code がインストールされていること。ローカル receiver
   に Anthropic API key は不要です。
-- Claude Code から Olivares receiver へのローカル接続。既定値は、OTLP/gRPC が
+- Claude Code から Olivares AI receiver へのローカル接続。既定値は、OTLP/gRPC が
   `127.0.0.1:4317`、OTLP/HTTP と協調 hook が `127.0.0.1:4318` です。
-- Olivares service 用の実行可能な一時パス。`claude` は分離された plugin として動作します。
-  `/tmp` が `noexec` でマウントされているシステムでは、service unit の `TMPDIR` を Olivares
+- Olivares AI service 用の実行可能な一時パス。`claude` は分離された plugin として動作します。
+  `/tmp` が `noexec` でマウントされているシステムでは、service unit の `TMPDIR` を Olivares AI
   service account が所有する専用ディレクトリに設定してください。
 
 OTLP receiver または協調 endpoint を loopback の外部に公開しないでください。送信元を認証しない
 ため、到達できるホストはテレメトリを偽造できます。ガバナンス対象の PEP は別の surface です。
 独自のローカル socket を使用し、すべてのリクエストを認証して各決定を記録します。
 
-1. **Control console**（`/console`）を開き、**Connectors** タブを選択します。コネクターの
+1. **Administration**（`/console`）を開き、**Connectors** タブを選択します。コネクターの
    roster はグローバルです。superadmin account が必要です。保存、テスト、再読み込みは管理操作の
    追加認証ポリシー（`admin_step_up`、デフォルトは `none`）に従います。
 2. 種別 `claude`、`claude-code-prod` のような安定した運用名、該当する tenant、`live` mode、
@@ -67,7 +67,7 @@ agent 設定にも同じ値を使用してください。Claude、Codex、Grok �
 
 ### 2. Managed settings とガバナンス対象の PEP
 
-Olivares バイナリで Claude Code のシステムレベルファイルを生成します。
+Olivares AI バイナリで Claude Code のシステムレベルファイルを生成します。
 
 ```sh
 olivares agent managed-settings \
@@ -80,7 +80,7 @@ hook、`PostToolUse` redact hook をインストールします。また `grpc` 
 上記 endpoint は HTTP receiver `4318` ではなく receiver `4317` を使用します。このファイルは
 session の `HOME` ではなく、管理対象のシステム層に配置します。
 
-Olivares の起動時に `OLIVARES_HOOK_PEP_CONFIG` でファイルを指定すると PEP server が有効になります。
+Olivares AI の起動時に `OLIVARES_HOOK_PEP_CONFIG` でファイルを指定すると PEP server が有効になります。
 次は 1 つの tenant に対する有効な policy の例です。
 
 ```json
@@ -107,7 +107,7 @@ Olivares の起動時に `OLIVARES_HOOK_PEP_CONFIG` でファイルを指定す�
 }
 ```
 
-Olivares が起動した session には、`OLIVARES_HOOK_PEP_URL`、`OLIVARES_HOOK_PEP_TOKEN`、
+Olivares AI が起動した session には、`OLIVARES_HOOK_PEP_URL`、`OLIVARES_HOOK_PEP_TOKEN`、
 `OLIVARES_HOOK_PEP_TENANT`、agent attribution の一時的な値が渡されます。独立して起動した
 session では、operator が secrets channel を介してこれらの値を渡す必要があります。
 `managed-settings.json` に書き込まないでください。endpoint が未設定または利用不能な場合、
@@ -119,15 +119,15 @@ mode を使用します。この許可は一時的です。timestamp がない�
 invariant は、business rule の観測中も引き続き強制されます。
 
 拒否され続けるセッションは、人に引き渡されます。1 回の実行が policy、firewall、または platform の rule
-による拒否に、連続で 3 回、または合計で 20 回達すると、Olivares は、誰かが見ていればそのターンを中断し、
+による拒否に、連続で 3 回、または合計で 20 回達すると、Olivares AI は、誰かが見ていればそのターンを中断し、
 誰も見ていなければ停止します。その実行は `needs_person` と直近の理由を表示し、
 `sessions.run.denial_budget` エントリが 1 件 ledger に書き込まれます。人がレビューを辞退した場合は
 数えません。許可されたツール呼び出しがあると、連続した拒否の数は 0 に戻ります。人からの入力は
 新しい budget を開始します。上限はテナントごとに `"denial_budget": {"consecutive": 3,
 "total": 20}` で変更できます。省略したフィールドは既定値のままです。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="ステップアップ認証が必要です — AAL3（ハードウェア、フィッシング耐性）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="ステップアップ認証が必要です — AAL3（ハードウェア、フィッシング耐性）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
 
 ## CLI の使用方法
 
@@ -207,24 +207,24 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{
 この probe はローカル client を確認するもので、remote policy decision を確認するものではありません。
 本番では rollout を拡大する前に、許可 rule、拒否 rule、firm identity を伴う `ask` request もテストします。
 
-## Control console
+## Console
 
 source を追加しても過去のデータは作成されません。roster を再読み込みして最初の event を受信した後、
 operator は以下の view を使用できます。
 
 | 場所 | 表示内容 | 状態の解釈 |
 |---|---|---|
-| **Control console > Connectors**（`/console`） | 名前、`claude` 種別、mode、secret ではない設定、roster 状態、保存・再読み込み action。 | 「保存済み」は永続化を証明します。event の到着は証明しません。 |
+| **Administration > Connectors**（`/console`） | 名前、`claude` 種別、mode、secret ではない設定、roster 状態、保存・再読み込み action。 | 「保存済み」は永続化を証明します。event の到着は証明しません。 |
 | **Health > Connectors**（`/health`） | コネクターの health、運用メッセージ、傾向、最新の既知の poll または activity。 | 開いている receiver が正常でも agent は無通信の場合があります。 |
 | **Observability > Ingestion**（`/observability`） | source 別 record、`edge`、`cost`、`finding` 種別、signal、最初と最後の event。 | 起動後の process 全体の counter です。再起動でリセットされ、tenant 固有ではありません。 |
 | **Sessions**（`/sessions`） | session、状態、action、model、token、cost、最新 activity、`enforced` または `observed` posture。 | posture は event evidence を要約します。コネクター登録から推測されるものではありません。 |
 | **Access map**（`/access-map`） | 観測された tool、MCP、resource から帰属した R/RW edge。 | 観測 edge は activity を表し、事前 authorization と同義ではありません。 |
 | **Budgets**（`/stored-budgets`） | 保存済みの各予算上限に対する消費量。受信テレメトリから導出した cost と token sample から算出。 | coverage は fleet が export した範囲に限られます。OTLP を出さなかった call は再構成できません。 |
 | **Security**（`/security`） | テレメトリ gap、sandbox/MCP posture、その他の出力済み finding。 | finding がないことは、未観測の surface が compliant であることを意味しません。 |
-| **Claude Policy**（`/claude-policy`） | 管理対象 Claude Code surface の検証とプレビュー。Business では公開、配布、version、check-in 状態が加わります。 | 配布と drift verification は別の事実であり、別々に表示されます。 |
+| **Claude Policy**（`/claude-policy`） | 管理対象 Claude Code surface の検証とプレビュー。Olivares AI Business では公開、配布、version、check-in 状態が加わります。 | 配布と drift verification は別の事実であり、別々に表示されます。 |
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="エージェントのライブ運用 — 各セッションが今まさに何を実行しているか、そのトークン、コスト、ケイデンスをライブストリームで随時更新します。">
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="エージェントのライブ運用 — 各セッションが今まさに何を実行しているか、そのトークン、コスト、ケイデンスをライブストリームで随時更新します。">
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="エージェントのライブ運用：各セッションが今まさに何を実行しているか、そのトークン、コスト、ケイデンスをライブストリームで随時更新します。">
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="エージェントのライブ運用：各セッションが今まさに何を実行しているか、そのトークン、コスト、ケイデンスをライブストリームで随時更新します。">
 <img class="light:sl-hidden" src="/console/security-dark.png" alt="ガードレールの検出結果、エンフォースメント態勢、異常キュー、改ざん検知可能なインシデントフォレンジック。このプレーンはデフォルトで検出型です。記録は行いますが、エンフォースメントが有効化されガバナンス下にない限り、それ自体がブロックすることはありません。">
 <img class="dark:sl-hidden" src="/console/security-light.png" alt="ガードレールの検出結果、エンフォースメント態勢、異常キュー、改ざん検知可能なインシデントフォレンジック。このプレーンはデフォルトで検出型です。記録は行いますが、エンフォースメントが有効化されガバナンス下にない限り、それ自体がブロックすることはありません。">
 

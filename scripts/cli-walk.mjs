@@ -1,54 +1,54 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// cli-walk.mjs — recorre TODOS los mandatos del binario y reporta lo que un operador se
-// encontraría. El hermano de `console-walk.mjs`, para la otra mitad del producto.
+// cli-walk.mjs — walks ALL the commands of the binary and reports what an operator would
+// find. The sibling of `console-walk.mjs`, for the other half of the product.
 //
-// ⛔ POR QUÉ EXISTE. `console:walk` abre un navegador contra un motor vivo y por eso ve lo que
-//    ningún test unitario ve: un cliente tipado llamando a un endpoint que el motor NUNCA
-//    REGISTRA — la consola pregunta, el motor responde 404, y todos los tests siguen verdes
-//    porque el mock contestó. **Para el CLI no existía nada equivalente**: medido el 2026-08-19,
-//    185 mandatos en tres niveles y ninguna herramienta los recorría contra un motor.
+// ⛔ WHY IT EXISTS. `console:walk` opens a browser against a live engine and therefore sees what
+//    no unit test sees: a typed client calling an endpoint that the engine NEVER
+//    REGISTERS — the console asks, the engine answers 404, and all the tests stay green
+//    because the mock answered. **For the CLI nothing equivalent existed**: measured on 2026-08-19,
+//    185 commands on three levels and no tool walked them against an engine.
 //
-// ⛔⛔ Y LA LECCIÓN QUE ESTE GUION LLEVA DENTRO ES UN ERROR MÍO, del mismo día. La primera pasada
-//     a mano corrió los mandatos de sólo lectura contra el motor y dio «0 hallazgos en 33». Falso:
-//     **25 de los 33 salieron con usage error por falta de argumentos y NUNCA TOCARON EL MOTOR**.
-//     Reportar eso como cobertura es exactamente el test vacuo que este repositorio lleva el día
-//     cazando. Por eso aquí **el ALCANCE es parte del veredicto**: se dice cuántos mandatos
-//     llegaron de verdad al motor, y un recorrido que no alcanza a ninguno **no es limpio, es
-//     ciego** (rc=2).
+// ⛔⛔ AND THE LESSON THIS SCRIPT CARRIES INSIDE IS A MISTAKE OF MINE, from the same day. The first pass
+//     by hand ran the read-only commands against the engine and gave «0 findings in 33». False:
+//     **25 of the 33 exited with a usage error for lack of arguments and NEVER TOUCHED THE ENGINE**.
+//     Reporting that as coverage is exactly the vacuous test that this repository has spent the day
+//     hunting. That is why here **the SCOPE is part of the verdict**: it says how many commands
+//     really reached the engine, and a walk that reaches none **is not clean, it is
+//     blind** (rc=2).
 //
-// ⛔ Y LA SEGUNDA LECCIÓN, del mismo día y peor: crucé los literales `/v1/…` del CLI contra el
-//    `/openapi.json` del motor y saqué «21 rutas no registradas». Se lo pregunté al motor y
-//    cuatro de las que miré respondían **401** — registradas y guardadas. El núcleo publica 53
-//    rutas estables y **cero de módulo**; las 522 de módulo viven en `/openapi.beta.json`, que el
-//    motor TAMBIÉN sirve. ⇒ **La verdad la tiene el motor, no un documento.** Este guion clasifica
-//    por el CÓDIGO QUE DEVUELVE la ruta: 404 es un hallazgo, 401/403 es una puerta funcionando.
+// ⛔ AND THE SECOND LESSON, from the same day and worse: I crossed the CLI's `/v1/…` literals against the
+//    engine's `/openapi.json` and came up with «21 unregistered routes». I asked the engine and
+//    four of the ones I looked at answered **401** — registered and guarded. The core publishes 53
+//    stable routes and **zero module ones**; the 522 module routes live in `/openapi.beta.json`, which the
+//    engine ALSO serves. ⇒ **The truth is held by the engine, not by a document.** This script classifies
+//    by the CODE the route RETURNS: 404 is a finding, 401/403 is a door working.
 //
-// TRES RESPUESTAS: 0 limpio · 1 hallazgos · 2 no he podido mirar.
+// THREE ANSWERS: 0 clean · 1 findings · 2 could not look.
 //
-// USO
-//   OLIVARES_CLI_BIN=/ruta/al/olivares [OLIVARES_CLI_BASE=https://127.0.0.1:8443] \
+// USAGE
+//   OLIVARES_CLI_BIN=/path/to/olivares [OLIVARES_CLI_BASE=https://127.0.0.1:8443] \
 //   [OLIVARES_CLI_PIN=<pin_sha256>] node scripts/cli-walk.mjs
 //
-//   Sin OLIVARES_CLI_BASE recorre sólo el contrato local (ayuda + códigos de salida) y lo DICE.
+//   Without OLIVARES_CLI_BASE it only walks the local contract (help + exit codes) and SAYS so.
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
 const BIN = process.env.OLIVARES_CLI_BIN || ''
 const BASE = process.env.OLIVARES_CLI_BASE || ''
 const PIN = process.env.OLIVARES_CLI_PIN || ''
-const PROFUNDIDAD = Number(process.env.OLIVARES_CLI_DEPTH || '3')
+const DEPTH = Number(process.env.OLIVARES_CLI_DEPTH || '3')
 
-function morir(msg) {
+function die(msg) {
   console.error(`cli-walk: COULD NOT LOOK — ${msg}`)
   process.exit(2)
 }
-if (!BIN) morir('missing OLIVARES_CLI_BIN. Without a binary, there is nothing to exercise; this cannot pass.')
-if (!existsSync(BIN)) morir(`OLIVARES_CLI_BIN=${BIN} does not exist.`)
+if (!BIN) die('missing OLIVARES_CLI_BIN. Without a binary, there is nothing to exercise; this cannot pass.')
+if (!existsSync(BIN)) die(`OLIVARES_CLI_BIN=${BIN} does not exist.`)
 
-function correr(args, timeout = 90_000) {
+function run(args, timeout = 90_000) {
   try {
     const out = execFileSync(BIN, args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] })
     return { rc: 0, out, err: '' }
@@ -58,112 +58,112 @@ function correr(args, timeout = 90_000) {
   }
 }
 
-// ── descubrimiento: del propio binario, NUNCA de una lista escrita a mano ────────────────────
-// Una lista a mano envejece el día que alguien añade un mandato, y el recorrido sigue verde sin
-// haberlo visto. Es el mismo motivo por el que console-walk deriva sus rutas de la navegación.
-// Guarda la ayuda de cada mandato: se pide UNA vez y se usa para descubrir hijos, para comprobar
-// el contrato y para saber si el mandato habla por RED. Pedirla tres veces sería tres veces el
-// coste y, peor, tres oportunidades de que las tres pasadas no coincidan.
-const ayudaDe = new Map()
-function ayuda(ruta) {
-  const k = ruta.join(' ')
-  if (!ayudaDe.has(k)) ayudaDe.set(k, correr([...ruta, '--help'], 60_000))
-  return ayudaDe.get(k)
+// ── discovery: from the binary itself, NEVER from a hand-written list ───────────────────────
+// A hand-written list ages the day someone adds a command, and the walk stays green without
+// having seen it. It is the same reason console-walk derives its routes from the navigation.
+// Keeps each command's help: it is requested ONCE and used to discover children, to check
+// the contract and to know whether the command talks over the NETWORK. Requesting it three times would be three times the
+// cost and, worse, three chances for the three passes not to agree.
+const helpOf = new Map()
+function helpFor(path) {
+  const k = path.join(' ')
+  if (!helpOf.has(k)) helpOf.set(k, run([...path, '--help'], 60_000))
+  return helpOf.get(k)
 }
 
-function hijos(ruta) {
-  const { rc, out } = ayuda(ruta)
+function children(path) {
+  const { rc, out } = helpFor(path)
   if (rc !== 0) return []
   const cmds = []
-  let dentro = false
-  for (const linea of out.split('\n')) {
-    if (/^[A-Z][^\n]*:\s*$/.test(linea) && !/^(Usage|Flags|Global Flags|Examples)/.test(linea)) { dentro = true; continue }
-    if (/^(Flags|Global Flags|Usage|Examples|Additional help)/.test(linea)) { dentro = false; continue }
-    if (!dentro) continue
-    const m = /^ {2}([a-z][a-z0-9-]*) {2,}/.exec(linea)
+  let inside = false
+  for (const line of out.split('\n')) {
+    if (/^[A-Z][^\n]*:\s*$/.test(line) && !/^(Usage|Flags|Global Flags|Examples)/.test(line)) { inside = true; continue }
+    if (/^(Flags|Global Flags|Usage|Examples|Additional help)/.test(line)) { inside = false; continue }
+    if (!inside) continue
+    const m = /^ {2}([a-z][a-z0-9-]*) {2,}/.exec(line)
     if (m && m[1] !== 'help' && m[1] !== 'completion') cmds.push(m[1])
   }
   return [...new Set(cmds)].sort()
 }
 
-const mandatos = []
-const pila = [[]]
-while (pila.length) {
-  const r = pila.pop()
-  for (const c of hijos(r)) {
+const commands = []
+const stack = [[]]
+while (stack.length) {
+  const r = stack.pop()
+  for (const c of children(r)) {
     const n = [...r, c]
-    mandatos.push(n)
-    if (n.length < PROFUNDIDAD) pila.push(n)
+    commands.push(n)
+    if (n.length < DEPTH) stack.push(n)
   }
 }
-if (mandatos.length === 0) morir('no commands discovered. An empty walkthrough does not demonstrate a clean result.')
-console.log(`cli-walk: ${mandatos.length} command(s) discovered from the binary itself (depth ${PROFUNDIDAD}).`)
+if (commands.length === 0) die('no commands discovered. An empty walkthrough does not demonstrate a clean result.')
+console.log(`cli-walk: ${commands.length} command(s) discovered from the binary itself (depth ${DEPTH}).`)
 
-// ── 1. el contrato que el binario PUBLICA en su propia ayuda ─────────────────────────────────
-// «2 usage error (unknown flag or bad arguments)» — es un contrato escrito, así que se comprueba.
-const hallazgos = []
-let ayudaOK = 0
+// ── 1. the contract that the binary PUBLISHES in its own help ─────────────────────────────────
+// «2 usage error (unknown flag or bad arguments)» — it is a written contract, so it is checked.
+const findings = []
+let helpOK = 0
 let usageOK = 0
-for (const r of mandatos) {
-  const h = ayuda(r)
+for (const r of commands) {
+  const h = helpFor(r)
   if (h.rc !== 0 || !h.out.includes('Usage:')) {
-    hallazgos.push({ tipo: 'help', cmd: r.join(' '), detalle: `--help rc=${h.rc}${h.out.includes('Usage:') ? '' : ', missing Usage: line'}` })
-  } else ayudaOK++
-  const f = correr([...r, '--esta-bandera-no-existe-jamas'], 60_000)
+    findings.push({ kind: 'help', cmd: r.join(' '), detail: `--help rc=${h.rc}${h.out.includes('Usage:') ? '' : ', missing Usage: line'}` })
+  } else helpOK++
+  const f = run([...r, '--esta-bandera-no-existe-jamas'], 60_000)
   if (f.rc !== 2) {
-    hallazgos.push({ tipo: 'usage', cmd: r.join(' '), detalle: `unknown flag returned ${f.rc}; the binary promises 2` })
+    findings.push({ kind: 'usage', cmd: r.join(' '), detail: `unknown flag returned ${f.rc}; the binary promises 2` })
   } else usageOK++
 }
-console.log(`cli-walk: local contract — help ${ayudaOK}/${mandatos.length}, unknown flag ⇒ 2 ${usageOK}/${mandatos.length}.`)
+console.log(`cli-walk: local contract — help ${helpOK}/${commands.length}, unknown flag ⇒ 2 ${usageOK}/${commands.length}.`)
 
-// ── 2. contra un motor vivo: 404 es hallazgo, 401/403 es una puerta funcionando ───────────────
-let alcanzados = 0
-let noAlcanzados = 0
+// ── 2. against a live engine: 404 is a finding, 401/403 is a door working ─────────────────────
+let reached = 0
+let notReached = 0
 if (!BASE) {
   console.log('cli-walk: NO OLIVARES_CLI_BASE — no commands were exercised against an engine. The local')
   console.log('          contract does NOT cover the CLI calling a route the engine does not register, which is')
   console.log('          what this tool exists to detect.')
 } else {
-  // ⛔ NO TODO MANDATO HABLA POR RED, y suponerlo fue un error medido el 2026-08-19: la primera
-  //    versión pasaba `--server` a todos los de lectura, y `audit ls`, `connector ls`, `keys ls` y
-  //    `migrate status` respondían «unknown flag: --server» — son mandatos LOCALES, sobre el
-  //    directorio de datos o la base, no sobre el plano de control. El recorrido los contaba como
-  //    «les faltan argumentos», que es una causa INVENTADA: el argumento sobraba, no faltaba.
-  //    ⇒ Se pregunta a la ayuda de cada mandato si declara `--server`. Quien no lo declara no es
-  //      candidato a hablar con el motor y NO se cuenta ni como alcanzado ni como fallo.
-  const LECTURA = new Set(['ls', 'list', 'get', 'status', 'show', 'inspect', 'check', 'versions', 'stat'])
-  const deRed = (r) => /^\s+--server\s/m.test(ayuda(r).out)
-  const lectura = mandatos.filter((r) => LECTURA.has(r[r.length - 1]))
-  const locales = lectura.filter((r) => !deRed(r))
-  const candidatos = lectura.filter(deRed)
-  for (const r of candidatos) {
+  // ⛔ NOT EVERY COMMAND TALKS OVER THE NETWORK, and assuming so was a mistake measured on 2026-08-19: the first
+  //    version passed `--server` to all the read ones, and `audit ls`, `connector ls`, `keys ls` and
+  //    `migrate status` answered «unknown flag: --server» — they are LOCAL commands, over the
+  //    data directory or the database, not over the control plane. The walk counted them as
+  //    «missing arguments», which is an INVENTED cause: the argument was extra, not missing.
+  //    ⇒ Each command's help is asked whether it declares `--server`. Whoever does not declare it is not
+  //      a candidate to talk to the engine and is NOT counted either as reached or as a failure.
+  const READ_VERBS = new Set(['ls', 'list', 'get', 'status', 'show', 'inspect', 'check', 'versions', 'stat'])
+  const isNetwork = (r) => /^\s+--server\s/m.test(helpFor(r).out)
+  const reads = commands.filter((r) => READ_VERBS.has(r[r.length - 1]))
+  const locals = reads.filter((r) => !isNetwork(r))
+  const candidates = reads.filter(isNetwork)
+  for (const r of candidates) {
     const args = [...r, '--server', BASE]
     if (PIN) args.push('--pin-sha256', PIN)
-    const p = correr(args, 90_000)
-    const texto = `${p.out}\n${p.err}`
-    // 2 = usage con las banderas de red puestas: le faltan OTROS argumentos, así que no llegó.
-    if (p.rc === 2) { noAlcanzados++; continue }
-    alcanzados++
-    if (/\b(404|501)\b/.test(texto) || /not found|no such route|unknown endpoint/i.test(texto)) {
-      hallazgos.push({ tipo: 'route', cmd: r.join(' '), detalle: texto.trim().replace(/\s+/g, ' ').slice(0, 200) })
+    const p = run(args, 90_000)
+    const text = `${p.out}\n${p.err}`
+    // 2 = usage with the network flags set: OTHER arguments are missing, so it did not reach.
+    if (p.rc === 2) { notReached++; continue }
+    reached++
+    if (/\b(404|501)\b/.test(text) || /not found|no such route|unknown endpoint/i.test(text)) {
+      findings.push({ kind: 'route', cmd: r.join(' '), detail: text.trim().replace(/\s+/g, ' ').slice(0, 200) })
     }
   }
-  console.log(`cli-walk: against the engine — ${alcanzados} of ${candidatos.length} NETWORK command(s) reached it;`)
-  console.log(`          ${noAlcanzados} stopped with usage errors for arguments this walkthrough cannot`)
+  console.log(`cli-walk: against the engine — ${reached} of ${candidates.length} NETWORK command(s) reached it;`)
+  console.log(`          ${notReached} stopped with usage errors for arguments this walkthrough cannot`)
   console.log(`          supply (these do NOT count as coverage).`)
-  console.log(`cli-walk: ${locales.length} read command(s) are LOCAL (no --server flag): outside the`)
+  console.log(`cli-walk: ${locals.length} read command(s) are LOCAL (no --server flag): outside the`)
   console.log(`          live-engine scope, and count as neither passes nor failures.`)
-  if (alcanzados === 0) {
+  if (reached === 0) {
     console.error('cli-walk: COULD NOT LOOK — an engine is configured, but NO command reached it.')
     console.error('          A walkthrough that never reaches its subject is unverified.')
     process.exit(2)
   }
 }
 
-if (hallazgos.length > 0) {
-  console.error(`cli-walk: ⛔ ${hallazgos.length} finding(s):`)
-  for (const h of hallazgos) console.error(`    [${h.tipo}] ${h.cmd} — ${h.detalle}`)
+if (findings.length > 0) {
+  console.error(`cli-walk: ⛔ ${findings.length} finding(s):`)
+  for (const h of findings) console.error(`    [${h.kind}] ${h.cmd} — ${h.detail}`)
   process.exit(1)
 }
-console.log(`cli-walk: CLEAN — ${mandatos.length} command(s), ${alcanzados} against the engine${BASE ? '' : ' (0: no engine)'}.`)
+console.log(`cli-walk: CLEAN — ${commands.length} command(s), ${reached} against the engine${BASE ? '' : ' (0: no engine)'}.`)
 process.exit(0)

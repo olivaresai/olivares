@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -132,6 +132,7 @@ func TestUpgradeDisplayEndpointIsSchemeAndHostOnly(t *testing.T) {
 }
 
 func TestUpgradeNonSuccessNamesTheConditionOnly(t *testing.T) {
+	publicChannelOnly(t)
 	var sawBasic atomic.Bool
 	var sawPath atomic.Value
 	hostile := diagHostileBody()
@@ -177,7 +178,7 @@ func TestUpgradeNonSuccessNamesTheConditionOnly(t *testing.T) {
 	t.Run("command stdout and stderr", func(t *testing.T) {
 		stdout, stderr, err := runUpgradeSeparated(t,
 			"--endpoint", endpoint, "--pubkey", dummyPubkey(t),
-			"--check", "--current-version", "26.700",
+			"--check", "--current-version", "1.7.0",
 			"--os", "linux", "--arch", "amd64")
 		if err == nil {
 			t.Fatalf("upgrade --check against a 404 must fail")
@@ -202,6 +203,7 @@ func TestUpgradeNonSuccessNamesTheConditionOnly(t *testing.T) {
 }
 
 func TestUpgradePublic200KeepsAuthAndRedactsSource(t *testing.T) {
+	publicChannelOnly(t)
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -209,10 +211,10 @@ func TestUpgradePublic200KeepsAuthAndRedactsSource(t *testing.T) {
 	m := release.Manifest{
 		SchemaVersion: release.ManifestSchemaVersion,
 		Channel:       release.ChannelStable,
-		Version:       "26.800",
+		Version:       "1.8.0",
 		ReleasedAt:    time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC),
 		Artifacts: []release.Artifact{{
-			OS: "linux", Arch: "amd64", Filename: "olivares_26.800_linux_amd64.tar.gz",
+			OS: "linux", Arch: "amd64", Filename: "olivares_1.8.0_linux_amd64.tar.gz",
 			SHA256: strings.Repeat("ab", 32), Size: 16,
 		}},
 	}
@@ -241,7 +243,7 @@ func TestUpgradePublic200KeepsAuthAndRedactsSource(t *testing.T) {
 	endpoint := withUserinfo(srv.URL, diagUser, diagPassword)
 	stdout, stderr, runErr := runUpgradeSeparated(t,
 		"--endpoint", endpoint, "--pubkey", base64.StdEncoding.EncodeToString(pub),
-		"--check", "--current-version", "26.700",
+		"--check", "--current-version", "1.7.0",
 		"--os", "linux", "--arch", "amd64")
 	if runErr != nil {
 		t.Fatalf("positive 200 --check failed: %v\nstdout=%s\nstderr=%s", runErr, stdout, stderr)
@@ -255,6 +257,46 @@ func TestUpgradePublic200KeepsAuthAndRedactsSource(t *testing.T) {
 	assertNoLeak(t, stdout, stderr)
 	if exitcode.From(runErr) != exitcode.OK && runErr != nil {
 		t.Fatalf("unexpected classification %d", exitcode.From(runErr))
+	}
+}
+
+// A release candidate's upgrade check orders it against the channel: 1.8.0-rc.1 below the
+// published 1.8.0 (measured on a private Server image, where the candidate's own version
+// was called unparseable and the check refused).
+func TestUpgradeCheckOrdersAReleaseCandidate(t *testing.T) {
+	publicChannelOnly(t)
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := release.Manifest{
+		SchemaVersion: release.ManifestSchemaVersion,
+		Channel:       release.ChannelStable,
+		Version:       "1.8.0",
+		ReleasedAt:    time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC),
+		Artifacts: []release.Artifact{{
+			OS: "linux", Arch: "amd64", Filename: "olivares_1.8.0_linux_amd64.tar.gz",
+			SHA256: strings.Repeat("ab", 32), Size: 16,
+		}},
+	}
+	mb, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := base64.StdEncoding.EncodeToString(release.SignManifest(mb, priv))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/stable/manifest.json", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(mb) })
+	mux.HandleFunc("/stable/manifest.json.sig", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(sig)) })
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	stdout, stderr, runErr := runUpgradeSeparated(t,
+		"--endpoint", srv.URL, "--pubkey", base64.StdEncoding.EncodeToString(pub),
+		"--check", "--current-version", "1.8.0-rc.1", "--os", "linux", "--arch", "amd64")
+	if runErr != nil {
+		t.Fatalf("upgrade --check from a release candidate failed: %v\nstdout=%s\nstderr=%s", runErr, stdout, stderr)
+	}
+	if strings.Contains(stdout, "UNKNOWN") || !strings.Contains(stdout, "1.8.0-rc.1") {
+		t.Fatalf("the candidate's version was not ordered against the channel:\n%s", stdout)
 	}
 }
 
@@ -418,6 +460,7 @@ func TestUpgradeOwnedRedirectRefusalRemainsUseful(t *testing.T) {
 }
 
 func TestUpgradeCommunitySourceQueryRefusalIsDisplaySafe(t *testing.T) {
+	publicChannelOnly(t)
 	raw := "https://" + diagUser + ":" + diagPassword + "@example.test/olivares?token=" + diagDecoy + "#" + diagDecoy
 	if !strings.Contains(raw, diagPassword) || !strings.Contains(raw, "token=") {
 		t.Fatal("fixture premise: the endpoint must carry userinfo and a query")
@@ -466,7 +509,7 @@ func TestUpgradeCommunitySourceQueryRefusalIsDisplaySafe(t *testing.T) {
 	t.Run("command", func(t *testing.T) {
 		stdout, stderr, err := runUpgradeSeparated(t,
 			"--endpoint", raw, "--pubkey", dummyPubkey(t),
-			"--check", "--current-version", "26.700",
+			"--check", "--current-version", "1.7.0",
 			"--os", "linux", "--arch", "amd64")
 		if err == nil {
 			t.Fatal("upgrade --check with a query endpoint succeeded")
@@ -620,7 +663,7 @@ func TestUpgradeGatedCommandStdoutStderr(t *testing.T) {
 		"--enterprise", "--download-protocol", "legacy",
 		"--token", "tkn", "--endpoint", endpoint,
 		"--pubkey", dummyPubkey(t), "--data-dir", dataDir,
-		"--check", "--current-version", "26.700",
+		"--check", "--current-version", "1.7.0",
 		"--os", "linux", "--arch", "amd64")
 	if err == nil {
 		t.Fatal("gated 404 --check succeeded")
@@ -680,19 +723,20 @@ func TestUpgradeReleaseTagDisplayIsBounded(t *testing.T) {
 		t.Fatalf("json source field leaked the raw tag: %s", payload)
 	}
 
-	okSrc, err := buildCommunitySource("https://github.com/owner/repo/releases/tag/26.800", release.ChannelStable, &http.Client{})
+	okSrc, err := buildCommunitySource("https://github.com/owner/repo/releases/tag/1.8.0", release.ChannelStable, &http.Client{})
 	if err != nil {
 		t.Fatalf("legitimate tag refused: %v", err)
 	}
-	if got := okSrc.describe(); !strings.Contains(got, "release 26.800") {
+	if got := okSrc.describe(); !strings.Contains(got, "release 1.8.0") {
 		t.Fatalf("legitimate tag missing from describe(): %q", got)
 	}
-	if displayReleaseTag("26.800") != "26.800" {
-		t.Fatalf("displayReleaseTag changed a safe tag: %q", displayReleaseTag("26.800"))
+	if displayReleaseTag("1.8.0") != "1.8.0" {
+		t.Fatalf("displayReleaseTag changed a safe tag: %q", displayReleaseTag("1.8.0"))
 	}
 }
 
 func TestUpgradeCLISourceLineSanitizesTag(t *testing.T) {
+	publicChannelOnly(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
@@ -702,7 +746,7 @@ func TestUpgradeCLISourceLineSanitizesTag(t *testing.T) {
 
 	stdout, stderr, err := runUpgradeSeparated(t,
 		"--endpoint", endpoint, "--pubkey", dummyPubkey(t),
-		"--check", "--current-version", "26.700",
+		"--check", "--current-version", "1.7.0",
 		"--os", "linux", "--arch", "amd64")
 	if err == nil {
 		t.Fatal("404 upgrade --check succeeded")
@@ -718,7 +762,7 @@ func TestUpgradeCLISourceLineSanitizesTag(t *testing.T) {
 
 	stdout, stderr, err = runUpgradeSeparated(t,
 		"--endpoint", endpoint, "--channel", "security", "--pubkey", dummyPubkey(t),
-		"--check", "--current-version", "26.700",
+		"--check", "--current-version", "1.7.0",
 		"--os", "linux", "--arch", "amd64")
 	if err == nil {
 		t.Fatal("security 404 succeeded")
@@ -737,7 +781,7 @@ func TestUpgradeReleaseV1RemoteHeadersAreNotEchoed(t *testing.T) {
 		set:             "ent",
 		manifestSHA256:  strings.Repeat("a", 64),
 		signatureSHA256: strings.Repeat("b", 64),
-		version:         "26.800",
+		version:         "1.8.0",
 	}
 	valid := func() http.Header {
 		h := make(http.Header)
@@ -760,9 +804,9 @@ func TestUpgradeReleaseV1RemoteHeadersAreNotEchoed(t *testing.T) {
 		}{
 			{
 				name:   "whitespace version",
-				mutate: func(h http.Header) { h[hdrReleaseVersion] = []string{" 26.800"} },
+				mutate: func(h http.Header) { h[hdrReleaseVersion] = []string{" 1.8.0"} },
 				want:   "whitespace",
-				forbid: []string{" 26.800", "26.800"},
+				forbid: []string{" 1.8.0", "1.8.0"},
 			},
 			{
 				name:   "unparseable version",
@@ -806,13 +850,13 @@ func TestUpgradeReleaseV1RemoteHeadersAreNotEchoed(t *testing.T) {
 
 	t.Run("corroborateV1Headers names the condition only", func(t *testing.T) {
 		other := valid()
-		other.Set(hdrReleaseVersion, "26.900")
+		other.Set(hdrReleaseVersion, "1.9.0")
 		err := corroborateV1Headers(other, tuple, "signature")
 		if err == nil || !strings.Contains(err.Error(), "names another tuple") {
 			t.Fatalf("want a corroboration refusal, got %v", err)
 		}
 		msg := err.Error()
-		for _, leak := range []string{"26.900", "26.800", tuple.set, tuple.manifestSHA256, tuple.signatureSHA256} {
+		for _, leak := range []string{"1.9.0", "1.8.0", tuple.set, tuple.manifestSHA256, tuple.signatureSHA256} {
 			if strings.Contains(msg, leak) {
 				t.Fatalf("corroboration echoed tuple value %q: %q", leak, msg)
 			}
@@ -889,6 +933,7 @@ func TestUpgradeReleaseV1RemoteHeadersAreNotEchoed(t *testing.T) {
 }
 
 func TestUpgradeNonHTTPSEndpointIsOwnedRefusal(t *testing.T) {
+	publicChannelOnly(t)
 	for _, ep := range []string{
 		"ftp://updates.example.test/olivares",
 		"htp://updates.example.test/olivares",
@@ -933,7 +978,7 @@ func TestUpgradeNonHTTPSEndpointIsOwnedRefusal(t *testing.T) {
 	} {
 		stdout, stderr, err := runUpgradeSeparated(t,
 			"--endpoint", ep, "--pubkey", dummyPubkey(t),
-			"--check", "--current-version", "26.700",
+			"--check", "--current-version", "1.7.0",
 			"--os", "linux", "--arch", "amd64")
 		if err == nil {
 			t.Fatalf("CLI accepted %s", ep)
@@ -978,18 +1023,19 @@ func TestUpgradeGatedMalformedEndpointPreservesCause(t *testing.T) {
 
 // The JSON result must use the same bounded source description as text output.
 func TestUpgradeJSONSourceFieldRedactsCredentialsAndBoundsTag(t *testing.T) {
+	publicChannelOnly(t)
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tag := "26.800-" + strings.Repeat("J", 120)
+	tag := "1.8.0-" + strings.Repeat("J", 120)
 	m := release.Manifest{
 		SchemaVersion: release.ManifestSchemaVersion,
 		Channel:       release.ChannelStable,
-		Version:       "26.800",
+		Version:       "1.8.0",
 		ReleasedAt:    time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC),
 		Artifacts: []release.Artifact{{OS: "linux", Arch: "amd64",
-			Filename: "olivares_26.800_linux_amd64.tar.gz", SHA256: strings.Repeat("ab", 32), Size: 16}},
+			Filename: "olivares_1.8.0_linux_amd64.tar.gz", SHA256: strings.Repeat("ab", 32), Size: 16}},
 	}
 	manifest, err := json.Marshal(m)
 	if err != nil {
@@ -1023,7 +1069,7 @@ func TestUpgradeJSONSourceFieldRedactsCredentialsAndBoundsTag(t *testing.T) {
 	cmd.SetArgs([]string{"upgrade", "--output", "json",
 		"--target", filepath.Join(t.TempDir(), "not-installed"),
 		"--endpoint", endpoint, "--pubkey", base64.StdEncoding.EncodeToString(pub),
-		"--check", "--current-version", "26.700", "--os", "linux", "--arch", "amd64"})
+		"--check", "--current-version", "1.7.0", "--os", "linux", "--arch", "amd64"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("signed channel check failed: %v", err)
 	}

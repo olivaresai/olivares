@@ -42,7 +42,7 @@ launch.
 | **Auto-accept edits**<br>`auto-accept-edits` | Reads and edits files without asking. Everything else asks. | `--permission-mode acceptEdits` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Edit files and run commands** (default)<br>`edits-and-commands` | Reads, edits files and runs commands without asking. Other tools are refused. | `--permission-mode dontAsk`, `--allowedTools Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,Read,TodoWrite,Write` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Auto**<br>`auto` | The tool's own reviewed automatic mode decides. A tool without one asks, as in Supervised. Needs run administration. | `--permission-mode auto` | No automatic mode: asks as in Supervised (`sandbox workspace-write`, `approval untrusted`) | No automatic mode: asks as in Supervised (`permission ask`) | No automatic mode: asks as in Supervised (`sandbox workspace`, `mode default`) | No automatic mode: asks as in Supervised (`mode default`) |
-| **Full**<br>`full` | Nothing asks. Olivares still confines the session and records every action. Needs run administration. | `--permission-mode bypassPermissions` | `sandbox danger-full-access`, `approval untrusted` | `permission ask` | `mode default` | `mode default` |
+| **Full**<br>`full` | Nothing asks. Olivares AI still confines the session and records every action. Needs run administration. | `--permission-mode bypassPermissions` | `sandbox danger-full-access`, `approval untrusted` | `permission ask` | `mode default` | `mode default` |
 <!-- permission-table:end -->
 
 ## Reading the table
@@ -54,15 +54,16 @@ launch.
   table says so in its cell. Auto starts like every permission but Full, with no
   approval of its own: the tool's review, your live policy, the kill switch and
   the audit ledger apply to what it does.
-- **Full** removes every prompt. Olivares still confines the session, applies
+- **Full** removes every prompt. Olivares AI still confines the session, applies
   your policy and records every action. The tools that have a sandbox of their
-  own run without it under Full, because Olivares confines them from outside.
-- **Tools other than Claude Code** take their approvals from Olivares. When one
-  of them asks to do something, Olivares answers by the permission: a refusal
-  under Read only, a question to a person where the permission says to ask, and
-  otherwise the decision of your live policy. So a native `ask` in a cell, as for
-  Auto-accept edits or Full on Codex, does not mean you are asked: Olivares
+  own run without it under Full, because Olivares AI confines them from outside.
+- **Tools other than Claude Code** take their approvals from Olivares AI. When one
+  of them asks to do something, Olivares AI answers by the permission: a refusal
+  under Read only, and under Edit files and run commands for anything that is
+  not a read, a file edit or a command; a question to a person where the
+  permission says to ask; and otherwise the decision of your live policy. So a native `ask` in a cell, as for
+  Auto-accept edits or Full on Codex, does not mean you are asked: Olivares AI
   answers it.
 - **Codex's sandbox** is the one the table shows on a host where Codex can run
-  it. On a host where it cannot, Olivares confines the session itself and
+  it. On a host where it cannot, Olivares AI confines the session itself and
   starts Codex without its own sandbox; the table does not show that.

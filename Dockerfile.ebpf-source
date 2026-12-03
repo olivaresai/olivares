@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: Apache-2.0
 #
 # The eBPF/Tetragon backstop connector (connectors/ebpf/cmd/ebpf-source).
@@ -14,7 +14,7 @@
 
 # A toolchain bump moves this tag and its digest together; with both present,
 # docker pulls the digest.
-FROM golang:1.26.10-bookworm@sha256:632dff7351799a5a9954a48dc06670ade72ee44e8c351cdc0e5a57af2fea21af AS build
+FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly
 # The full source comes in BEFORE `go mod download`. The go command reads go.work
@@ -33,7 +33,7 @@ FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c
 LABEL org.opencontainers.image.title="olivares-ebpf-source" \
       org.opencontainers.image.description="Olivares AI eBPF/Tetragon backstop connector (zero kernel capabilities)" \
       org.opencontainers.image.licenses="Apache-2.0" \
-      org.opencontainers.image.vendor="Olivares.AI"
+      org.opencontainers.image.vendor="Olivares AI"
 COPY --from=build /out/ebpf-source /usr/local/bin/ebpf-source
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/ebpf-source"]

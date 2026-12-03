@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,10 +31,6 @@ import (
 type unitPhase string
 
 const (
-	// phaseCoordination is the cluster-wide advisory lock that serializes
-	// migrating nodes. It never blocks: acquisition polls with pg_try_advisory_lock
-	// so the connection stays free to attribute the holder between attempts.
-	phaseCoordination unitPhase = "coordination"
 	// phaseAcquire takes every lock the unit will need, in a declared total order,
 	// each statement clamped to the remaining budget.
 	phaseAcquire unitPhase = "acquire"
@@ -341,7 +337,7 @@ var lockModeFromCatalog = map[string]lockMode{
 	"AccessExclusiveLock":      lockModeAccessExclusive,
 }
 
-func (m lockMode) String() string {
+func (m lockMode) String() string { //nolint:staticcheck // ST1016: migration code: the migration-immutability gate hashes its AST
 	if s, ok := lockModeSQL[m]; ok {
 		return s
 	}
@@ -399,7 +395,7 @@ func set(ms ...lockMode) map[lockMode]bool {
 // That is the only relation that means what the plan needs — "nothing was blocked
 // that the declaration did not already say would be blocked" — and unlike the ordinal
 // comparison it correctly refuses the incomparable pairs.
-func (declared lockMode) covers(held lockMode) bool {
+func (declared lockMode) covers(held lockMode) bool { //nolint:revive // receiver-naming: migration code: the migration-immutability gate hashes its AST
 	if !declared.valid() || !held.valid() {
 		return false
 	}
@@ -765,8 +761,8 @@ func cancelTolerance(armed time.Duration) time.Duration {
 	// the 2ms floor accepted a cancellation one millisecond in — two thirds early —
 	// as "it ran its whole timeout". The tolerance may never be a large fraction of
 	// the thing it is tolerating, so it is capped at a quarter.
-	if max := armed / 4; t > max {
-		t = max
+	if limit := armed / 4; t > limit {
+		t = limit
 	}
 	// AND AN ABSOLUTE CEILING, because a proportion of a long timeout is still a long
 	// time. At armed=60s a quarter is fifteen seconds, so an external cancellation
@@ -1233,13 +1229,13 @@ func (b *lockBudget) unitWorkContext(parent context.Context) (context.Context, c
 // attempt counts from 1 and the first backoff is `base`, not `base*2`. The earlier
 // form doubled once even on the first attempt, which quietly made the configured
 // base the second step of the schedule rather than the first.
-func (b *lockBudget) backoffDelay(attempt int, base, max time.Duration) time.Duration {
+func (b *lockBudget) backoffDelay(attempt int, base, limit time.Duration) time.Duration {
 	d := base
-	for i := 1; i < attempt && d < max; i++ {
+	for i := 1; i < attempt && d < limit; i++ {
 		d *= 2
 	}
-	if d > max {
-		d = max
+	if d > limit {
+		d = limit
 	}
 	if j := time.Duration(b.jitter() * float64(d)); j > backoffFloor {
 		d = j
@@ -1257,8 +1253,8 @@ func (b *lockBudget) backoffDelay(attempt int, base, max time.Duration) time.Dur
 // true means "a wait happened", not "there is budget left": the wait can consume
 // exactly the remainder, and an attempt issued on the strength of that return would
 // be an attempt made after the deadline.
-func (b *lockBudget) backoff(ctx context.Context, attempt int, base, max time.Duration) (bool, error) {
-	d, ok := b.clampPositive(b.backoffDelay(attempt, base, max))
+func (b *lockBudget) backoff(ctx context.Context, attempt int, base, limit time.Duration) (bool, error) {
+	d, ok := b.clampPositive(b.backoffDelay(attempt, base, limit))
 	if !ok {
 		return false, nil
 	}

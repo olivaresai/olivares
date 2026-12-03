@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Assemble separately verified stable/security renders into one public tree."""
@@ -11,12 +11,17 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 
 RPM_DELIVERY_SCHEMA = "olivares.ai/rpm-delivery/v1"
 RPM_ARCHES = ["aarch64", "x86_64"]
 CANONICAL_ORIGIN = "https://packages.olivares.ai"
+# A release candidate's tree (package_repository_lib.INVENTORIES["candidate"]): its one rpm arch,
+# a test-key render only, and user files that name a private staging origin, never the canonical one.
+CANDIDATE_RPM_ARCHES = ["x86_64"]
+PRIVATE_ORIGIN_RULE = Path(__file__).resolve().parent / "lib/private-origin.sh"
 # Where a dnf host keeps the repository key (the install guide stores it there before the repo file
 # exists). The repo file names this file, never an address the repository answers, so a swapped tree
 # cannot hand a trusting host another key. It is the path the appliance image pins the same key at.
@@ -50,23 +55,23 @@ def repo_file(origin: str, template: str) -> str:
     return text
 
 
-def user_files(tree: Path) -> dict[str, str]:
-    """The two files for the canonical origin, from the key this tree publishes."""
+def user_files(tree: Path, origin: str = CANONICAL_ORIGIN) -> dict[str, str]:
+    """The two files for ORIGIN (the canonical origin unless a candidate's), from the key this tree publishes."""
     key_asc = (tree / "olivares-packages.asc").read_text(encoding="utf-8")
     return {
-        "olivares.sources": sources_file(CANONICAL_ORIGIN, key_asc),
-        "olivares.repo": repo_file(CANONICAL_ORIGIN, REPO_TEMPLATE.read_text(encoding="utf-8")),
+        "olivares.sources": sources_file(origin, key_asc),
+        "olivares.repo": repo_file(origin, REPO_TEMPLATE.read_text(encoding="utf-8")),
     }
 
 
-def write_user_files(tree: Path) -> None:
-    for name, text in user_files(tree).items():
+def write_user_files(tree: Path, origin: str = CANONICAL_ORIGIN) -> None:
+    for name, text in user_files(tree, origin).items():
         with (tree / name).open("x", encoding="utf-8") as writer:
             writer.write(text)
         (tree / name).chmod(0o644)
 
 
-def check_user_files(tree: Path) -> None:
+def check_user_files(tree: Path, origin: str = CANONICAL_ORIGIN) -> None:
     """The tree's two user files are byte for byte what write_user_files writes, and the key
     they carry is the key the repository metadata is signed with."""
     for name in ("olivares-packages.asc", "keys/olivares-package-repository.asc", "olivares.sources", "olivares.repo"):
@@ -75,9 +80,9 @@ def check_user_files(tree: Path) -> None:
             raise ContractError(f"publish tree lacks a regular file: {name}")
     if (tree / "olivares-packages.asc").read_bytes() != (tree / "keys/olivares-package-repository.asc").read_bytes():
         raise ContractError("olivares-packages.asc is not the key of keys/olivares-package-repository.asc")
-    for name, expected in user_files(tree).items():
+    for name, expected in user_files(tree, origin).items():
         if (tree / name).read_text(encoding="utf-8") != expected:
-            raise ContractError(f"{name} is not what the assembler writes for {CANONICAL_ORIGIN}")
+            raise ContractError(f"{name} is not what the assembler writes for {origin}")
 
 
 def regular(path: Path, label: str) -> None:
@@ -140,7 +145,15 @@ def copy_directory(source: Path, target: Path) -> None:
             copy_regular(Path(directory) / name, destination / name)
 
 
-def require_s3_rpm(rendered: Path, channel: str, fingerprint: str) -> None:
+def require_private_origin(origin: str) -> None:
+    """ORIGIN passes the one private-origin rule the clients use (scripts/lib/private-origin.sh)."""
+    result = subprocess.run(["bash", str(PRIVATE_ORIGIN_RULE), origin], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if result.returncode != 0:
+        raise ContractError(f"--origin is not a private staging origin: {origin!r}")
+
+
+def require_s3_rpm(rendered: Path, channel: str, fingerprint: str, expected_arches: list[str]) -> None:
     """The published rpm trees are S3's: repomd.xml.asc and delivery.json per arch.
 
     The unsigned render_rpm layout (Packages/, no delivery.json) is refused, so
@@ -148,8 +161,8 @@ def require_s3_rpm(rendered: Path, channel: str, fingerprint: str) -> None:
     """
     rpm_root = rendered / channel / "rpm"
     arches = sorted(path.name for path in rpm_root.iterdir()) if rpm_root.is_dir() else []
-    if arches != RPM_ARCHES:
-        raise ContractError(f"{channel} rpm trees are not exactly {', '.join(RPM_ARCHES)}")
+    if arches != expected_arches:
+        raise ContractError(f"{channel} rpm trees are not exactly {', '.join(expected_arches)}")
     for arch in arches:
         tree = rpm_root / arch
         if (tree / "Packages").exists():
@@ -174,6 +187,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--out", type=Path)
     # The publisher checks an assembled tree before it reads or writes R2; the fixtures of its
     # tests write the two user files into a hand-made tree.
+    parser.add_argument("--inventory", choices=("release", "candidate"), default="release")
+    parser.add_argument("--origin", help="candidate only: the private staging origin its user files name")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--check-user-files", type=Path, metavar="TREE")
     modes.add_argument("--write-user-files", type=Path, metavar="TREE")
@@ -212,9 +227,21 @@ def main() -> int:
         if (args.stable / "security").exists() or (args.security / "stable").exists():
             raise ContractError("a rendered tree contains the other channel")
 
+        origin = CANONICAL_ORIGIN
+        rpm_arches, minimum_files = RPM_ARCHES, 40
+        if args.inventory == "candidate":
+            if dict(stable_manifest.get("keys", {})).get("environment") != "test":
+                raise ContractError("a candidate tree is assembled only from a test-key render")
+            if not args.origin:
+                raise ContractError("a candidate tree needs --origin, the private staging origin")
+            require_private_origin(args.origin)
+            origin = args.origin
+            rpm_arches, minimum_files = CANDIDATE_RPM_ARCHES, 20
+        elif args.origin:
+            raise ContractError("--origin is only for a candidate tree; a release tree names the canonical origin")
         fingerprint = str(dict(stable_manifest.get("keys", {})).get("openpgp_fingerprint", ""))
-        require_s3_rpm(args.stable, "stable", fingerprint)
-        require_s3_rpm(args.security, "security", fingerprint)
+        require_s3_rpm(args.stable, "stable", fingerprint, rpm_arches)
+        require_s3_rpm(args.security, "security", fingerprint, rpm_arches)
         apk_name = str(dict(stable_manifest.get("keys", {})).get("apk_public_key_name", ""))
         if not apk_name.endswith(".rsa.pub") or "/" in apk_name or "\\" in apk_name:
             raise ContractError("repository manifest carries an unsafe APK key name")
@@ -233,10 +260,10 @@ def main() -> int:
         copy_regular(args.key_dir / "olivares-packages.gpg", args.out / "olivares-packages.gpg")
         copy_regular(args.key_dir / "olivares-packages.asc", args.out / "olivares-packages.asc")
         copy_regular(args.key_dir / apk_name, args.out / apk_name)
-        write_user_files(args.out)
-        check_user_files(args.out)
+        write_user_files(args.out, origin)
+        check_user_files(args.out, origin)
         count = sum(1 for path in args.out.rglob("*") if path.is_file())
-        if count < 40:
+        if count < minimum_files:
             raise ContractError(f"assembled tree has only {count} files")
         print(
             f"assemble-package-repository-publish-tree: OK — version {stable_manifest['version']}, "

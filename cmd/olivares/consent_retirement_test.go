@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,7 +28,7 @@ import (
 
 // grantUser creates a tenant-scope user-subject grant of role for user in tenant
 // and returns its id.
-func (e *consentEstate) grantUser(tenant model.TenantID, user model.ID, role string) string {
+func (e *consentEstate) grantUser(tenant model.TenantID, user model.ID, role string) string { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/consent_retirement_authorization_enterprise_test.go
 	e.t.Helper()
 	r := e.do("POST", "/v1/m/governance/rbac/grants", e.admin, tenant, map[string]any{
 		"subject_kind": "user", "subject_ref": user.String(), "role": role, "scope_tree": "tenant",
@@ -41,7 +41,7 @@ func (e *consentEstate) grantUser(tenant model.TenantID, user model.ID, role str
 }
 
 // grantCount counts the user-subject grants that name user in tenant.
-func (e *consentEstate) grantCount(tenant model.TenantID, user model.ID) int {
+func (e *consentEstate) grantCount(tenant model.TenantID, user model.ID) int { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/consent_retirement_authorization_enterprise_test.go
 	e.t.Helper()
 	r := e.do("GET", "/v1/m/governance/rbac/grants", e.admin, tenant, nil)
 	if r.code != http.StatusOK {
@@ -50,12 +50,23 @@ func (e *consentEstate) grantCount(tenant model.TenantID, user model.ID) int {
 	return strings.Count(r.raw, `"`+user.String()+`"`)
 }
 
-// readmit onboards the address into tenant again at role.
+// consentReadmitPassword is the initial password a re-admission gives: the
+// password the account had before is replaced.
+const consentReadmitPassword = "readmission-pass-1"
+
+// readmit onboards the address into tenant again at role, with an initial
+// password the person, once re-admitted, makes her own.
 func (e *consentEstate) readmit(tenant model.TenantID, email, role string) consentResp {
 	e.t.Helper()
-	return e.do("POST", "/v1/onboard", e.admin, tenant, map[string]any{
-		"email": email, "role": role, "mode": "password", "password": "readmission-pass-1",
+	r := e.do("POST", "/v1/onboard", e.admin, tenant, map[string]any{
+		"email": email, "role": role, "mode": "password", "password": consentReadmitPassword,
 	})
+	if r.code == http.StatusCreated {
+		u, _ := r.body["user"].(map[string]any)
+		id, _ := u["id"].(string)
+		e.choseOwnPassword(model.ID(id), email)
+	}
+	return r
 }
 
 // tryLogin signs in and returns the token, or "" with the status on refusal.
@@ -114,7 +125,7 @@ func TestRetirementSurvivesRestartAndRetries(t *testing.T) {
 
 // rowsMentioning counts the rows of kind in tenant whose column contains needle.
 // A core policy is matched on its whole spec.
-func (e *consentEstate) rowsMentioning(tenant model.TenantID, kind model.Kind, column, needle string) int {
+func (e *consentEstate) rowsMentioning(tenant model.TenantID, kind model.Kind, column, needle string) int { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/consent_retirement_authorization_enterprise_test.go
 	e.t.Helper()
 	ctx := context.Background()
 	n := 0
@@ -178,7 +189,7 @@ func (e *consentEstate) rowsMentioning(tenant model.TenantID, kind model.Kind, c
 // releases it: the writer is refused, and no row of its table names the account.
 // A writer that checks its recipient's membership again first may be refused by
 // that check; every other one answers the standing's refusal.
-func parkEachWriter(t *testing.T, e *consentEstate, writers []fenceWriter) {
+func parkEachWriter(t *testing.T, e *consentEstate, writers []fenceWriter) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/consent_retirement_authorization_enterprise_test.go
 	t.Helper()
 	for i, w := range writers {
 		t.Run(w.name+" parked between its standing read and its barrier", func(t *testing.T) {
@@ -209,7 +220,7 @@ func parkEachWriter(t *testing.T, e *consentEstate, writers []fenceWriter) {
 			case <-parked:
 			case r := <-result:
 				t.Fatalf("the writer never read the account's standing: %d %s", r.code, r.raw)
-			case <-time.After(10 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("the writer never read the account's standing")
 			}
 			e.deprovision(e.tT, s.id)
@@ -232,7 +243,7 @@ func parkEachWriter(t *testing.T, e *consentEstate, writers []fenceWriter) {
 
 // rowsNamingSubject counts the rows of w's table in T whose reference column
 // holds one of the account's names.
-func (e *consentEstate) rowsNamingSubject(w fenceWriter, s fenceSubject) int {
+func (e *consentEstate) rowsNamingSubject(w fenceWriter, s fenceSubject) int { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/consent_retirement_authorization_enterprise_test.go
 	e.t.Helper()
 	n := 0
 	for _, alias := range s.aliases() {
@@ -353,13 +364,20 @@ func TestTheRetirementPumpRunsOnlyWhileActiveAndWakesOnAnOffboard(t *testing.T) 
 		user := e.onboard(e.tT, "leader@consent.test", "viewer")
 		p := e.pump()
 		var active atomic.Bool
+		ctx, cancel := context.WithCancel(context.Background())
 		asked := make(chan bool, 16)
+		observed := make(chan struct{})
 		gate := func() bool {
 			a := active.Load()
-			asked <- a
+			select {
+			case asked <- a:
+			case <-observed:
+				// The three observed turns are complete. Let the pump keep running.
+			case <-ctx.Done():
+				return false
+			}
 			return a
 		}
-		ctx, cancel := context.WithCancel(context.Background())
 		stopped := make(chan struct{})
 		go func() {
 			defer close(stopped)
@@ -376,7 +394,7 @@ func TestTheRetirementPumpRunsOnlyWhileActiveAndWakesOnAnOffboard(t *testing.T) 
 				if got != want {
 					t.Fatalf("the pump's turn asked as active=%t, want %t", got, want)
 				}
-			case <-time.After(10 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("the pump's loop took no turn")
 			}
 		}
@@ -389,6 +407,13 @@ func TestTheRetirementPumpRunsOnlyWhileActiveAndWakesOnAnOffboard(t *testing.T) 
 		active.Store(true)
 		p.wake()
 		turn(true)
+		close(observed)
+		if e.eng.census == nil {
+			t.Fatal("the active pump has no retirement census")
+		}
+		if readiness := e.eng.census.CompositionReadiness(); !readiness.Ready() {
+			t.Fatalf("the active pump cannot complete retirement: %s", readiness.Cause())
+		}
 		eventually(t, "the active pump's pass", func() bool {
 			rec, _ := e.record(user, e.tT)
 			return rec.RetirementState == model.RetirementRetired

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package olivares
@@ -21,12 +21,10 @@ import (
 	"time"
 )
 
-// Version is the SDK's own semantic version. Pre-1.0 while the product is
-// pre-1.0 (the policy's support windows bind from GA); from GA on, the MAJOR
-// tracks the API contract major (APIVersion, version.gen.go).
-const Version = "0.1.0"
+// Version is the SDK version. Its major follows the API contract major (APIVersion).
+const Version = "1.0.0"
 
-// Client is a control-plane API client. Build it with New; the generated
+// Client is an Olivares AI API client. Build it with New; the generated
 // operation layer (operations.gen.go) adds one method per published operation.
 type Client struct {
 	baseURL    string // normalised: no trailing slash
@@ -153,6 +151,7 @@ func Query(key, value string) RequestOption {
 	}
 }
 
+//nolint:unused // called by generated licensed operations in operations_licensed.gen.go (//go:build enterprise)
 func requestQuery(key, value string) RequestOption {
 	return func(o *requestOptions) {
 		if o.query == nil {
@@ -170,6 +169,10 @@ func requestHeader(key, value string) RequestOption {
 		o.header.Set(key, value)
 	}
 }
+
+// Header sets one request header, such as the If-Match or If-None-Match a
+// conditional workspace file write or move sends.
+func Header(key, value string) RequestOption { return requestHeader(key, value) }
 
 // Tenant overrides the client's default tenant for one call.
 func Tenant(tenant string) RequestOption {

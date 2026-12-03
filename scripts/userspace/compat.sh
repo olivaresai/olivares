@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # compat.sh CANDIDATE — the candidate olivares binary built from this tree keeps the published
@@ -7,7 +7,8 @@
 # cut excludes its own version. Selects the baseline from RELEASE-VERSION and the checkout's
 # release tag, authenticates its signed checksums with the isolated cosign
 # (scripts/assert-cosign-binary.sh --isolate), captures both binaries' native contracts and
-# compares them, then upgrades SQLite and PostgreSQL from the published binary to the candidate.
+# compares them, then upgrades SQLite and PostgreSQL from the published binary to the candidate, opens what it
+# stored, and restores each upgraded estate's backup on a clean second server (upgrade.py).
 # Needs Go, Node with web/node_modules on NODE_PATH, the browser on PLAYWRIGHT_BROWSERS_PATH,
 # USERSPACE_POSTGRES_DSN, and USERSPACE_OUT, an absolute directory: it writes baseline.json,
 # published.json, candidate.json, findings.json and the sqlite/ and postgres/ results there and
@@ -30,31 +31,61 @@ tags_on_head="$(git tag --points-at HEAD --list "$version")"
 if [[ -n "$tags_on_head" || "${GITHUB_REF:-}" == "refs/tags/$version" ]]; then
 	baseline_args+=(--release-cut)
 fi
+ensure_pg_client() {
+	# The PostgreSQL leg backs the estate up and restores it on a clean database: pg_dump and pg_restore must be
+	# at least as new as the server (16). The runner's own when they are, else the pinned PGDG client.
+	local pg_major pg_lines
+	pg_major="$(pg_dump --version 2>/dev/null | sed -n 's/^pg_dump (PostgreSQL) \([0-9]*\).*/\1/p')"
+	if [[ ! "$pg_major" =~ ^[0-9]+$ ]] || ((pg_major < 16)); then
+		pg_lines="$(bash scripts/ensure-pitr-pg-binaries.sh --dest "$USERSPACE_OUT/pg-client")"
+		USERSPACE_PG_BINDIR="$(sed -n 's/^OLIVARES_TEST_PITR_BINDIRS=.*16=\([^,]*\).*/\1/p' <<<"$pg_lines")"
+		[[ -x "$USERSPACE_PG_BINDIR/pg_dump" ]] || { echo "compat.sh: no PostgreSQL 16 client for the restore leg" >&2; exit 1; }
+		export USERSPACE_PG_BINDIR
+		LD_LIBRARY_PATH="$(sed -n 's/^LD_LIBRARY_PATH=//p' <<<"$pg_lines")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+		export LD_LIBRARY_PATH
+	fi
+}
+
 python3 scripts/userspace/resolve_baseline.py "${baseline_args[@]}" > "$USERSPACE_OUT/baseline.json"
 if jq -e 'type == "null"' "$USERSPACE_OUT/baseline.json" >/dev/null; then
-	# Establish the initial native contracts: 0.1 at its cut has no earlier release,
-	# and before its publication development has none to protect. Later releases keep the
-	# existing two-store checks.
+	# Capture the first release directly from the candidate, then exercise clean-server backup and restore on both engines.
 	(
 		export GOMAXPROCS=4 GOFLAGS=-p=2
 		python3 -m unittest discover -s scripts/userspace -p 'test_*.py' -v
 		go vet scripts/userspace/source.go
-		bash scripts/check-migrations.sh
+		bash scripts/check-migrations.sh --first-install
 		python3 scripts/userspace/capture.py --root "$PWD" --binary "$candidate" \
 			--output "$USERSPACE_OUT/candidate.json"
 	)
 	printf '{"baseline":null,"selection":"first stable release","findings":[]}\n' >"$USERSPACE_OUT/findings.json"
-	echo 'Initial stable contracts captured; predecessor comparison and data upgrade do not apply.'
-	exit 0
+	echo 'Initial stable contracts captured; running first-release backup and restore on SQLite and PostgreSQL.'
+	ensure_pg_client
+	rc=0
+	for engine in sqlite postgres; do
+		python3 scripts/userspace/upgrade.py --first-release --database "$engine" \
+			--candidate "$candidate" \
+			--output "$USERSPACE_OUT/$engine" || rc=1
+	done
+	exit "$rc"
 fi
 tag="$(jq -r .tag_name "$USERSPACE_OUT/baseline.json")"
 echo "Release version: $version; published baseline: $tag"
 assets="$USERSPACE_OUT/published-assets"
 mkdir -m 700 "$assets"
 archive="olivares_${tag}_linux_amd64.tar.gz"
+fetch() { curl --fail --silent --show-error --location --retry 3 --max-time 90 "$@"; }
 for name in "$archive" checksums.txt checksums.txt.sig checksums.txt.pem release-commit.txt; do
-	curl --fail --location --retry 2 --max-time 90 \
-		"https://github.com/olivaresai/olivares/releases/download/$tag/$name" -o "$assets/$name"
+	url="https://github.com/olivaresai/olivares/releases/download/$tag/$name"
+	if ! fetch "$url" -o "$assets/$name"; then
+		# github.com's release-download front answered 504 for hours on 2026-11-08 and 2026-11-09 while the
+		# release API served the same asset. Only the source changes: the signature and digest checks below
+		# still decide what is trusted.
+		api="https://api.github.com/repos/olivaresai/olivares/releases/tags/$tag"
+		echo "compat.sh: $url failed; fetching the same asset through $api" >&2
+		asset="$(fetch "$api" | jq -er --arg name "$name" '.assets[] | select(.name == $name) | .url')" &&
+			fetch -H 'Accept: application/octet-stream' "$asset" -o "$assets/$name" ||
+			{ echo "compat.sh: $name of $tag is available neither from $url nor from the release API" >&2; exit 1; }
+	fi
 done
 bash scripts/cosign-verified.sh verify-blob \
 	--certificate "$assets/checksums.txt.pem" --signature "$assets/checksums.txt.sig" \
@@ -92,6 +123,8 @@ PY
 	python3 scripts/userspace/capture.py --root "$PWD" \
 		--binary "$candidate" --output "$USERSPACE_OUT/candidate.json"
 )
+
+ensure_pg_client
 
 rc=0
 python3 scripts/userspace/check-userspace.py "$USERSPACE_OUT/published.json" "$USERSPACE_OUT/candidate.json" \

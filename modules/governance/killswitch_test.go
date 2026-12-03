@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -630,18 +630,18 @@ func TestKillSwitchFindingTitlesCarrySubjectAndReason(t *testing.T) {
 		t.Fatalf("engaged findings = %d, want 3: %v", len(titles), titles)
 	}
 
-	// LO QUE DE VERDAD SE AFIRMA: las tres son distintas entre sí. Un título constante suspende
-	// aquí aunque contenga las palabras correctas.
+	// WHAT IS REALLY ASSERTED: the three are distinct from each other. A constant title fails
+	// here even if it contains the right words.
 	seen := map[string]bool{}
 	for _, ti := range titles {
 		if seen[ti] {
-			t.Fatalf("dos paradas distintas produjeron el MISMO título — es el defecto que esto cierra:\n  %s", ti)
+			t.Fatalf("two distinct stops produced the SAME title — this is the defect this closes:\n  %s", ti)
 		}
 		seen[ti] = true
 	}
 
-	// Y cada una nombra a SU sujeto: sin esto, tres títulos distintos por accidente (un id, un
-	// reloj) pasarían igual.
+	// And each one names ITS subject: without this, three titles that differ by accident (an id, a
+	// clock) would pass anyway.
 	for _, want := range []string{"billing-bot", "deploy-bot", "the whole estate"} {
 		found := false
 		for _, ti := range titles {
@@ -651,10 +651,10 @@ func TestKillSwitchFindingTitlesCarrySubjectAndReason(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Fatalf("ningún título nombra %q; títulos: %v", want, titles)
+			t.Fatalf("no title names %q; titles: %v", want, titles)
 		}
 	}
-	// Y la razón viaja: es la mitad que responde «por qué» sin abrir la fila.
+	// And the reason travels: it is the half that answers "why" without opening the row.
 	for _, want := range []string{"leaked key in prompt", "runaway spend", "SOC bridge 4411"} {
 		found := false
 		for _, ti := range titles {
@@ -664,22 +664,23 @@ func TestKillSwitchFindingTitlesCarrySubjectAndReason(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Fatalf("ningún título lleva la razón %q; títulos: %v", want, titles)
+			t.Fatalf("no title carries the reason %q; titles: %v", want, titles)
 		}
 	}
 }
 
-// TestKillSwitchFindingTitleFoldsAHostileReason fija las DOS acotaciones del título, que no son
-// cosméticas: la razón es texto libre acotado sólo por `maxNoteLen`.
+// TestKillSwitchFindingTitleFoldsAHostileReason pins the TWO bounds on the title, which are not
+// cosmetic: the reason is free text bounded only by `maxNoteLen`.
 //
-// Un salto de línea parte la fila que el título existe para informar, y un párrafo largo la
-// desborda. El recorte va por RUNAS: cortar por bytes publicaría UTF-8 inválido dentro del finding.
+// A line break splits the row the title exists to inform, and a long paragraph overflows it. The
+// trim goes by RUNES: cutting by bytes would publish invalid UTF-8 inside the finding.
 func TestKillSwitchFindingTitleFoldsAHostileReason(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "acme")
 
-	reason := "línea uno\nlínea dos\tcon tabulador " + strings.Repeat("ñ", 200)
+	const multibyteRune = "ñ" // language-data: two-byte rune; the rune-wise trim must not split it
+	reason := "line one\nline two\twith a tab " + strings.Repeat(multibyteRune, 200)
 	if r := engage(h, admin, tenant, "agent", "verbose-bot", reason); r.code != http.StatusCreated {
 		t.Fatalf("engage = %d %s", r.code, r.raw)
 	}
@@ -690,18 +691,18 @@ func TestKillSwitchFindingTitleFoldsAHostileReason(t *testing.T) {
 		}
 	}
 	if title == "" {
-		t.Fatal("sin finding de parada")
+		t.Fatal("no stop finding")
 	}
 	if strings.ContainsAny(title, "\n\t") {
-		t.Fatalf("el título conserva un salto o tabulador y rompe la fila:\n%q", title)
+		t.Fatalf("the title keeps a line break or tab and breaks the row:\n%q", title)
 	}
 	if !utf8.ValidString(title) {
-		t.Fatalf("el título no es UTF-8 válido: el recorte cortó a mitad de una runa:\n%q", title)
+		t.Fatalf("the title is not valid UTF-8: the trim cut in the middle of a rune:\n%q", title)
 	}
 	if n := utf8.RuneCountInString(title); n > 300 {
-		t.Fatalf("el título mide %d runas: desborda la fila", n)
+		t.Fatalf("the title is %d runes long: it overflows the row", n)
 	}
 	if !strings.Contains(title, "verbose-bot") {
-		t.Fatalf("el recorte se llevó el sujeto: %q", title)
+		t.Fatalf("the trim removed the subject: %q", title)
 	}
 }

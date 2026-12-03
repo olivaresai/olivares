@@ -1,7 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
+import { businessPlacement, expectBusinessAnswer } from './served-edition'
 import {
   browserSessionHeaders,
   journeyShellLink,
@@ -34,6 +35,8 @@ interface LiveAccessEdge {
   signal_source?: string
   signal_sources?: string
   tool_ref?: string
+  /** The account that started a session edge's session, when the reader may know it. */
+  person_id?: string
 }
 
 interface LiveAccessGraph {
@@ -81,8 +84,31 @@ async function loginDemo(page: Page): Promise<BrowserSession> {
   return body
 }
 
+// The map reads people → sessions → resources: a session edge that names who started the
+// session (`person_id`) puts that person in a first column with one edge to the session
+// (web/src/features/access-map/people-column.ts). Those are drawn from the same live DTO.
+function personIDs(edges: LiveAccessEdge[]): string[] {
+  return [
+    ...new Set(
+      edges.flatMap((edge) =>
+        edge.person_id ? [`person:${edge.person_id}`] : [],
+      ),
+    ),
+  ]
+}
+
+function personEdgeIDs(edges: LiveAccessEdge[]): string[] {
+  return [
+    ...new Set(
+      edges.flatMap((edge) =>
+        edge.person_id ? [`person:${edge.person_id}>${edge.origin_id}`] : [],
+      ),
+    ),
+  ]
+}
+
 function nodeIDs(edges: LiveAccessEdge[]): string[] {
-  const ids = new Set<string>()
+  const ids = new Set<string>(personIDs(edges))
   for (const edge of edges) {
     ids.add(edge.origin_id)
     ids.add(edge.resource_id)
@@ -104,7 +130,7 @@ async function expectFlowMatches(
           .sort(),
       ),
     )
-    .toEqual(edges.map((edge) => edge.id).sort())
+    .toEqual([...edges.map((edge) => edge.id), ...personEdgeIDs(edges)].sort())
   await expect
     .poll(async () =>
       page.locator('.react-flow__node').evaluateAll((elements) =>
@@ -115,6 +141,31 @@ async function expectFlowMatches(
       ),
     )
     .toEqual(nodeIDs(edges))
+}
+
+/**
+ * The access map is Engineer's (EDITIONS M1). A build that does not serve it (a Community build
+ * without an Engineer license) refuses it with 403 edition_required, which «every capability
+ * answers as its edition places it» asserts on that build; the graph's own cases then have
+ * nothing to draw there, and say so.
+ */
+async function requireAccessMap(
+  page: Page,
+  session: BrowserSession,
+): Promise<void> {
+  const graph = await page.request.get('/v1/m/accessmap/graph?limit=1', {
+    headers: authHeaders(session),
+  })
+  if (graph.status() === 403) {
+    expect(
+      ((await graph.json()) as { error?: { code?: string } }).error?.code,
+    ).toBe('edition_required')
+    test.skip(
+      true,
+      'the access map is Olivares AI Engineer’s (EDITIONS M1): this build refuses it, as the edition-placement case asserts',
+    )
+  }
+  expect(graph.status(), await graph.text()).toBe(200)
 }
 
 async function waitForDemoAccessEstate(
@@ -206,6 +257,7 @@ test.describe('embedded web over real seeded data', () => {
     page,
   }) => {
     const session = await loginDemo(page)
+    await requireAccessMap(page, session)
     await waitForDemoAccessEstate(page, session)
 
     // The product's visual differentiator, rendering REAL seeded edges.
@@ -369,6 +421,7 @@ test.describe('embedded web over real seeded data', () => {
     page,
   }) => {
     const session = await loginDemo(page)
+    await requireAccessMap(page, session)
     await waitForDemoAccessEstate(page, session)
 
     const openPoolFinding = async (): Promise<LiveAccessEdge> => {
@@ -495,7 +548,8 @@ test.describe('embedded web over real seeded data', () => {
       .getByRole('dialog')
       .getByRole('button', { name: 'Open identities' })
       .click()
-    await page.waitForURL('**/identity?tab=inventory')
+    // The identity inventory is Security › Identities' roster.
+    await page.waitForURL('**/identities')
     const identitiesResponse = await identitiesRead
     expect(identitiesResponse.status()).toBe(200)
     const identities = (await identitiesResponse.json()) as {
@@ -503,7 +557,7 @@ test.describe('embedded web over real seeded data', () => {
     }
     expect(identities.items.some((item) => item.ref === 'svc_pool')).toBe(true)
     await expect(
-      page.getByRole('tab', { name: 'Identity inventory' }),
+      page.getByRole('tab', { name: 'Identities', exact: true }).first(),
     ).toHaveAttribute('aria-selected', 'true')
     await expect(
       page.getByRole('grid', { name: 'Non-human and human identities' }),
@@ -528,19 +582,44 @@ test.describe('embedded web over real seeded data', () => {
     } finally {
       await anonymous.dispose()
     }
-    // Recording is a Business feature, so a Community write reaches the module's 501
-    // business_required refusal; without the CSRF token the engine stops it first (403).
-    const policy = {
-      namespaces: [],
-      consent: 'notice',
-      idle_seconds: 1800,
-      retention_days: 180,
-    }
+    // Recording is a Business feature: with the CSRF token a write reaches the module, which
+    // refuses it with 501 business_required on a Community build and, on a Business build,
+    // stores it (the policy the engine already holds, written back unchanged, so the shared
+    // estate keeps its recording policy). Without the token the engine stops it first (403).
+    const placement = await businessPlacement(page.request, headers)
+    const current = await page.request.get('/v1/m/recording/config', {
+      headers,
+    })
+    await expectBusinessAnswer(current, placement)
+    const policy =
+      placement === 'licensed'
+        ? await (async () => {
+            const held = (await current.json()) as {
+              namespaces: string[]
+              consent: string
+              idle_seconds: number
+              retention_days: number
+              ai_summaries?: boolean
+            }
+            return {
+              namespaces: held.namespaces,
+              consent: held.consent,
+              idle_seconds: held.idle_seconds,
+              retention_days: held.retention_days,
+              ai_summaries: held.ai_summaries ?? false,
+            }
+          })()
+        : {
+            namespaces: [],
+            consent: 'notice',
+            idle_seconds: 1800,
+            retention_days: 180,
+          }
     const accepted = await page.request.put('/v1/m/recording/config', {
       headers,
       data: policy,
     })
-    expect(accepted.status()).toBe(501)
+    await expectBusinessAnswer(accepted, placement)
     const withoutCSRF = { ...headers }
     delete withoutCSRF['X-CSRF-Token']
     const refused = await page.request.put('/v1/m/recording/config', {
@@ -550,35 +629,55 @@ test.describe('embedded web over real seeded data', () => {
     expect(refused.status()).toBe(403)
   })
 
-  test('shared data and the Community access graph are served together', async ({
+  test('every capability answers as its edition places it', async ({
     page,
   }) => {
     const session = await loginDemo(page)
     const headers = authHeaders(session)
     const info = await page.request.get('/v1/server-info', { headers })
     expect(info.status()).toBe(200)
-    const { edition } = (await info.json()) as { edition: string }
+    const { edition, licensed_edition: licensed } = (await info.json()) as {
+      edition: string
+      licensed_edition?: string
+    }
     expect(['community', 'enterprise', 'business']).toContain(edition)
-    const graph = await page.request.get('/v1/m/accessmap/graph', { headers })
+    // The access map (M1) and the inventory of discovered resources are Engineer's: a
+    // commercial build, or a Community build holding an Engineer license or above, serves
+    // them; a Community build without one refuses them naming Olivares AI Engineer.
+    const served =
+      edition !== 'community' ||
+      ['engineer', 'business', 'enterprise'].includes(licensed ?? '')
+    const answer = async <T>(path: string): Promise<T | undefined> => {
+      const response = await page.request.get(path, { headers })
+      if (served) {
+        expect(response.status(), `${path}: ${await response.text()}`).toBe(200)
+        return (await response.json()) as T
+      }
+      expect(response.status(), path).toBe(403)
+      const { error } = (await response.json()) as {
+        error?: { code?: string; edition?: string }
+      }
+      expect(error?.code, path).toBe('edition_required')
+      expect(error?.edition, path).toBe('engineer')
+      return undefined
+    }
+    await answer('/v1/m/accessmap/graph')
+    await answer('/v1/m/accessmap/drift')
+    await answer('/v1/m/inventory/entities?limit=200')
+    // The identity inventory is read in every edition (M4).
     const identities = await page.request.get('/v1/m/governance/identities', {
       headers,
     })
-    expect(
-      [200, 501],
-      'graph capability must reject unexpected statuses',
-    ).toContain(graph.status())
-    expect([200, 501], 'identity inventory is probed independently').toContain(
-      identities.status(),
-    )
+    expect(identities.status()).toBe(200)
+    // People's old inventory link lands on the Identities page, which holds the roster.
+    await page.goto('/identity?tab=inventory')
+    await expect(page).toHaveURL(/\/identities$/)
+    await expect(
+      page.getByRole('grid', { name: 'Non-human and human identities' }),
+    ).toBeVisible()
     if (edition === 'community') {
-      // The access map and the identity inventory are Community; the Business identity
-      // panels are not offered next to them.
-      expect(graph.status()).toBe(200)
-      expect(identities.status()).toBe(200)
-      await page.goto('/identity?tab=inventory')
-      await expect(
-        page.getByRole('tab', { name: 'Identity inventory', exact: true }),
-      ).toHaveAttribute('aria-selected', 'true')
+      // People is one page: a Community build draws no tab strip on it.
+      await page.goto('/identity')
       for (const name of [
         'NHI lifecycle',
         'WIF graph',
@@ -588,46 +687,69 @@ test.describe('embedded web over real seeded data', () => {
           0,
         )
       }
+      // The old link lands on the Identities page, which opens on its own first tab.
       await page.goto('/permissions?tab=identities')
-      // The page's Identities tab comes first; the panel it opens has its own.
+      await expect(page).toHaveURL(/\/identities$/)
       await expect(
         page.getByRole('tab', { name: 'Identities', exact: true }).first(),
       ).toHaveAttribute('aria-selected', 'true')
     }
-    if (graph.status() === 501) {
-      const drift = await page.request.get('/v1/m/accessmap/drift', { headers })
-      expect(drift.status()).toBe(501)
+    if (!served) {
+      // The console says where the map is, and draws nothing of it.
       await page.goto('/access-map')
-      await expect(page.locator('[data-slot="not-in-edition"]')).toBeVisible()
+      await expect(
+        page
+          .locator('#main-content')
+          .getByText(/part of Olivares AI Engineer/i)
+          .first(),
+      ).toBeVisible()
       await expect(page.locator('.react-flow__node')).toHaveCount(0)
     }
-    const catalog = await page.request.get(
-      '/v1/m/inventory/entities?limit=200',
-      { headers },
+    // Security findings (R5) and the ingestion health of observability (V12) are Engineer's
+    // as well: served with the map, refused with it.
+    const findings = await answer<{ items?: unknown }>(
+      '/v1/m/security/findings',
     )
-    expect(catalog.status()).toBe(200)
-    expect(Array.isArray((await catalog.json()).items)).toBe(true)
-    const findings = await page.request.get('/v1/m/security/findings', {
-      headers,
-    })
-    expect(findings.status()).toBe(200)
-    expect(Array.isArray((await findings.json()).items)).toBe(true)
-    const ingestion = await page.request.get(
+    const ingestion = await answer<{ engine_scope?: boolean }>(
       '/v1/m/observability/ingestion-health',
-      { headers },
     )
-    expect(ingestion.status()).toBe(200)
-    expect((await ingestion.json()).engine_scope).toBe(true)
+    if (served) {
+      expect(Array.isArray(findings?.items)).toBe(true)
+      expect(ingestion?.engine_scope).toBe(true)
+    }
     await page.goto('/inventory')
-    await expect(
-      page.getByRole('heading', { name: 'Discovered resources', exact: true }),
-    ).toBeVisible()
+    if (served)
+      await expect(
+        page.getByRole('heading', {
+          name: 'Discovered resources',
+          exact: true,
+        }),
+      ).toBeVisible()
+    else
+      await expect(
+        page
+          .locator('#main-content')
+          .getByText(/part of Olivares AI Engineer/i)
+          .first(),
+      ).toBeVisible()
   })
 
   test('executive dashboard mounts its risk and reliability sections', async ({
     page,
   }) => {
-    await loginDemo(page)
+    const session = await loginDemo(page)
+    const info = await page.request.get('/v1/server-info', {
+      headers: authHeaders(session),
+    })
+    const { edition, licensed_edition: licensed } = (await info.json()) as {
+      edition: string
+      licensed_edition?: string
+    }
+    // Both sections read Engineer's modules (security findings, health): a Community build
+    // without that license names the edition in their place instead of drawing them.
+    const engineer =
+      edition !== 'community' ||
+      ['engineer', 'business', 'enterprise'].includes(licensed ?? '')
 
     await page.goto('/dashboards')
     // This check covers the route and section mount; KPI semantics live elsewhere. The
@@ -635,7 +757,15 @@ test.describe('embedded web over real seeded data', () => {
     // compliance panel a Community engine does not have), so they are not asserted here.
     // Read inside the page content: the sidebar has entries named like sections too.
     const content = page.locator('#main-content')
-    for (const title of ['Risk posture', 'Reliability']) {
+    if (!engineer) {
+      // «Security is part of Olivares AI Engineer.», «Health is part of …»: one line each.
+      await expect(
+        content.getByText(/is part of Olivares AI Engineer\./),
+      ).toHaveCount(2, { timeout: 15_000 })
+      for (const title of ['Risk posture', 'Reliability'])
+        await expect(content.getByText(title, { exact: true })).toHaveCount(0)
+    }
+    for (const title of engineer ? ['Risk posture', 'Reliability'] : []) {
       await expect(
         content.getByText(title, { exact: true }).first(),
         `the ${title} section must mount`,
@@ -648,6 +778,7 @@ test.describe('embedded web over real seeded data', () => {
     page,
   }) => {
     const session = await loginDemo(page)
+    await requireAccessMap(page, session)
     await waitForDemoAccessEstate(page, session)
 
     const graphRead = page.waitForResponse((response) => {
@@ -686,7 +817,7 @@ test.describe('embedded web over real seeded data', () => {
     page.on('request', countExfil)
     await sensitiveResource.click()
     await expect(
-      page.getByRole('button', { name: /analyse attack paths/i }),
+      page.getByRole('button', { name: /analyze attack paths/i }),
     ).toBeVisible()
     await page.waitForTimeout(500)
     expect(
@@ -700,7 +831,7 @@ test.describe('embedded web over real seeded data', () => {
         url.pathname === '/v1/m/accessmap/attack-paths/exfil'
       )
     })
-    await page.getByRole('button', { name: /analyse attack paths/i }).click()
+    await page.getByRole('button', { name: /analyze attack paths/i }).click()
     const response = await exfilResponse
     const requestUrl = new URL(response.url())
 

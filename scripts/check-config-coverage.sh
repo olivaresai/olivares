@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -16,22 +16,22 @@
 set -uo pipefail
 LC_ALL=C; export LC_ALL
 
-RAIZ="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
-cd "$RAIZ" 2>/dev/null || { echo "check-config-coverage: ⛔ COULD NOT CHECK: missing $RAIZ" >&2; exit 2; }
+ROOT="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
+cd "$ROOT" 2>/dev/null || { echo "check-config-coverage: ⛔ COULD NOT CHECK: missing $ROOT" >&2; exit 2; }
 
-UMBRAL="${OLIVARES_CONFIG_DOC_FLOOR:-0}"
+FLOOR="${OLIVARES_CONFIG_DOC_FLOOR:-0}"
 REF="docs-site/src/content/docs"
 [ -d "$REF" ] || { echo "check-config-coverage: ⛔ COULD NOT CHECK: missing $REF" >&2; exit 2; }
 
-# ── Denominador: variables que el código LEE de verdad ───────────────────────────────
-# Se buscan en las llamadas de lectura de entorno, no en prosa: un token dentro de un comentario o
-# de una expresión regular no es una variable de configuración, y contarlo infla el denominador.
-LEIDAS="$(git grep -hoE '(os\.Getenv|os\.LookupEnv|Getenv)\([[:space:]]*"OLIVARES_[A-Z0-9_]+"' \
+# ── Denominator: variables that the code REALLY READS ────────────────────────────────
+# They are searched for in environment-read calls, not in prose: a token inside a comment or
+# a regular expression is not a configuration variable, and counting it inflates the denominator.
+READ_VARS="$(git grep -hoE '(os\.Getenv|os\.LookupEnv|Getenv)\([[:space:]]*"OLIVARES_[A-Z0-9_]+"' \
             -- '*.go' 2>/dev/null | grep -oE 'OLIVARES_[A-Z0-9_]+' | sort -u)"
-N="$(printf '%s\n' "$LEIDAS" | grep -c . || true)"
+N="$(printf '%s\n' "$READ_VARS" | grep -c . || true)"
 
-# CONTROL POSITIVO: sin denominador no se aprueba nada. Un cero aquí haría que «0 de 0 documentadas»
-# pareciera cobertura perfecta, que es exactamente el falso verde que este gate existe para impedir.
+# POSITIVE CONTROL: without a denominator nothing is approved. A zero here would make «0 of 0 documented»
+# look like perfect coverage, which is exactly the false green this gate exists to prevent.
 if [ "${N:-0}" -lt 10 ]; then
     echo "check-config-coverage: ⛔ COULD NOT CHECK: only ${N:-0} variable(s) read by the code." >&2
     echo "                       An empty denominator would make any numerator look like full coverage." >&2
@@ -43,16 +43,16 @@ while IFS= read -r v; do
     [ -z "$v" ] && continue
     if grep -rqF "$v" "$REF" 2>/dev/null; then DOC=$((DOC+1)); else MISSING_INPUTS=$((MISSING_INPUTS+1)); fi
 done <<EOF
-$LEIDAS
+$READ_VARS
 EOF
 
 PCT=$(( DOC * 100 / N ))
 echo "check-config-coverage: $DOC of $N variable(s) read by the code are documented ($PCT %)"
 echo "check-config-coverage: undocumented: $MISSING_INPUTS"
 
-if [ "$DOC" -lt "$UMBRAL" ]; then
-    echo "check-config-coverage: ⛔ coverage decreased: $DOC < minimum $UMBRAL" >&2
+if [ "$DOC" -lt "$FLOOR" ]; then
+    echo "check-config-coverage: ⛔ coverage decreased: $DOC < minimum $FLOOR" >&2
     exit 1
 fi
-echo "check-config-coverage: OK (minimum $UMBRAL; raise OLIVARES_CONFIG_DOC_FLOOR as more variables are documented)"
+echo "check-config-coverage: OK (minimum $FLOOR; raise OLIVARES_CONFIG_DOC_FLOOR as more variables are documented)"
 exit 0

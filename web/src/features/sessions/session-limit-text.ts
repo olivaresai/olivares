@@ -1,10 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // What the session header says about a limit (session-limit.tsx).
+import { formatDateTime } from '@/lib/format'
 import type { TFunction } from 'i18next'
-import type { RunLimit } from '@/features/agentops/types'
+import type { RunLimit } from '@/lib/api/sessions/types'
+import './i18n'
 
 /** "Out of quota until 15:45", with the day when the reset is not today. */
 export function limitSentence(
@@ -16,7 +18,8 @@ export function limitSentence(
   const at = limit.resets_at ? new Date(limit.resets_at) : null
   if (!at || Number.isNaN(at.getTime())) return t('sessions:limit.usage')
   const sameDay = at.toDateString() === now.toDateString()
-  const time = at.toLocaleString(
+  const time = formatDateTime(
+    at.toISOString(),
     undefined,
     sameDay
       ? { hour: '2-digit', minute: '2-digit' }

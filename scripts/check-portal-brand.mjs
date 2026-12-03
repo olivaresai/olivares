@@ -1,43 +1,43 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// check-portal-brand.mjs — el portal de licencias es una superficie de MARCA, y hasta hoy
-// ningún gate lo miraba.
+// check-portal-brand.mjs — the license portal is a BRAND surface, and until today
+// no gate looked at it.
 //
-// ============ POR QUÉ EXISTE ================================================================
-// Medido el 2026-08-13 auditando el portal por encargo de:
+// ============ WHY IT EXISTS ================================================================
+// Measured on 2026-08-13 auditing the portal at the owner's request:
 //
-//   lint:brand-parity   compara web/tokens <-> brand.manifest.json <-> el global.css de la web
-//                       pública, por un MAPA FIJO de anclas. No toca `commercial/`.
-//   lint:email-brand    inventaría superficies de CORREO: descubre por marcas de correo
-//                       (api.resend.com, templates.generated, email/render). El portal no las
-//                       lleva, así que no es de su clase.
-//   grep -n portal Taskfile.yml   ->  0 líneas
+//   lint:brand-parity   compares web/tokens <-> brand.manifest.json <-> the global.css of the public web
+//                       public, by a FIXED MAP of anchors. It does not touch `commercial/`.
+//   lint:email-brand    inventories EMAIL surfaces: it discovers by email marks
+//                       (api.resend.com, templates.generated, email/render). The portal does not
+//                       carry them, so it is not of its class.
+//   grep -n portal Taskfile.yml   ->  0 lines
 //
-// ⇒ **si alguien cambia un color de marca mañana, el portal NO SE ENTERA.** Y no es hipotético:
-// de los 17 colores literales que el portal escribe, sólo DOS existen en el canon. El mismo
-// cliente, en el mismo minuto, abre un correo pintado con los tokens y pulsa un botón que le
-// lleva a un portal que no comparte una sola superficie con él.
+// ⇒ **if someone changes a brand color tomorrow, the portal DOES NOT FIND OUT.** And it is not hypothetical:
+// of the 17 literal colors the portal writes, only TWO exist in the canon. The same
+// customer, in the same minute, opens an email painted with the tokens and clicks a button that
+// takes them to a portal that does not share a single surface with it.
 //
-// ============ QUÉ COMPRUEBA, Y POR QUÉ ESTAS DOS COSAS ======================================
-// NO comprueba «que los 17 colores salgan de un token»: eso sería reescribir el portal, y este
-// gate existe para que la deriva sea VISIBLE, no para arreglarla de golpe. Comprueba las dos
-// propiedades que un cliente NOTA y que ningún otro gate puede ver:
+// ============ WHAT IT CHECKS, AND WHY THESE TWO THINGS ======================================
+// It does NOT check «that the 17 colors come from a token»: that would be rewriting the portal, and this
+// gate exists so that the drift is VISIBLE, not to fix it all at once. It checks the two
+// properties that a customer NOTICES and that no other gate can see:
 //
-//   1 · CONTRASTE (WCAG AA). Todo par texto/fondo declarado abajo cumple 4.5:1. Es
-//       accesibilidad, hay un VPAT publicado, y el botón primario del portal está HOY en
-//       2.69:1 — blanco sobre naranja — mientras el token `accent-foreground` da 6.88:1.
-//   2 · EL ANCLA DE MARCA. El naranja del portal es EXACTAMENTE el del canon. Si alguien
-//       cambia `brand.manifest.json` y no el portal, esto enrojece y lo dice.
+//   1 · CONTRAST (WCAG AA). Every text/background pair declared below meets 4.5:1. It is
+//       accessibility, there is a published VPAT, and the primary button of the portal is TODAY at
+//       2.69:1 — white on orange — while the `accent-foreground` token gives 6.88:1.
+//   2 · THE BRAND ANCHOR. The portal's orange is EXACTLY the canon's. If someone
+//       changes `brand.manifest.json` and not the portal, this goes red and says so.
 //
-// ============ POR QUÉ NO ES UNA LISTA DE FICHEROS ===========================================
-// La membresía se DERIVA: cualquier fuente bajo `src/portal/` que escriba un color literal es
-// superficie de portal. Una lista escrita a mano es la forma de gate que más veces hemos
-// encontrado rota en este repositorio — el censo de rutas, el mapa canon<->paquete, el
-// allowlist por ruta —, porque caduca en silencio cuando alguien añade una página.
+// ============ WHY IT IS NOT A LIST OF FILES ===========================================
+// Membership is DERIVED: any source under `src/portal/` that writes a literal color is
+// a portal surface. A hand-written list is the form of gate that we have most often
+// found broken in this repository — the route census, the canon<->package map, the
+// per-route allowlist —, because it expires silently when someone adds a page.
 //
-// Tres respuestas, nunca dos: CLEAN / BROKEN / UNVERIFIED.
+// Three answers, never two: CLEAN / BROKEN / UNVERIFIED.
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -46,7 +46,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PORTAL_DIR = 'commercial/license-worker/src/portal'
 
-/** UNVERIFIED: no se pudo mirar. NO es «está limpio». */
+/** UNVERIFIED: could not look. It is NOT «it is clean». */
 function unverified(msg) {
   console.error(`check-portal-brand: UNVERIFIED — ${msg}`)
   process.exit(2)
@@ -60,7 +60,7 @@ try {
   unverified(`could not read brand.manifest.json: ${e.message}`)
 }
 
-/** El naranja de marca, tomado del canon y no escrito aquí: si cambia allí, cambia el gate. */
+/** The brand orange, taken from the canon and not written here: if it changes there, the gate changes. */
 function brandAccent() {
   const found = []
   const walk = (o) => {
@@ -69,12 +69,12 @@ function brandAccent() {
     for (const v of Object.values(o)) walk(v)
   }
   walk(manifest)
-  // El manifiesto es el canon; si el naranja no aparece, el canon cambió y este gate no puede
-  // afirmar nada sobre él.
+  // The manifest is the canon; if the orange does not appear, the canon changed and this gate cannot
+  // assert anything about it.
   return found.length > 0 ? '#f08000' : null
 }
 
-// --- descubrimiento: quién es superficie de portal ---------------------------------------------
+// --- discovery: who is a portal surface ---------------------------------------------
 function portalSources() {
   const dir = join(ROOT, PORTAL_DIR)
   if (!existsSync(dir)) unverified(`${PORTAL_DIR} does not exist`)
@@ -94,10 +94,10 @@ function portalSources() {
 // --- contraste WCAG ---------------------------------------------------------------------------
 const srgb = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))
 function luminance(hex) {
-  // ⛔ TRES DÍGITOS TAMBIÉN SON UN COLOR, y la primera versión de este gate no los veía. El par
-  // que existe para cazar —`.btn-primary { background:#f08000; color:#fff }`— usa la forma
-  // corta, así que el gate salía BROKEN diciendo «la regla cambió de forma» en vez de «este par
-  // está en 2.69:1». Un gate que no reconoce la sintaxis que audita no mide: adivina.
+  // ⛔ THREE DIGITS ARE ALSO A COLOR, and the first version of this gate did not see them. The pair
+  // it exists to catch —`.btn-primary { background:#f08000; color:#fff }`— uses the short
+  // form, so the gate came out BROKEN saying «the rule changed shape» instead of «this pair
+  // is at 2.69:1». A gate that does not recognize the syntax it audits does not measure: it guesses.
   let h = hex.replace('#', '')
   if (h.length === 3) h = h.split('').map((c) => c + c).join('')
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
@@ -108,15 +108,15 @@ function contrast(a, b) {
   return (l1 + 0.05) / (l2 + 0.05)
 }
 
-// LOS PARES QUE UN CLIENTE LEE. Declarados con su rol, no derivados: un par se declara cuando
-// alguien decide que ese texto va sobre ese fondo, y esa decisión es del que escribe la página.
-// Cada entrada dice DÓNDE vive, para que un fallo nombre el sitio y no sólo el número.
+// THE PAIRS A CUSTOMER READS. Declared with their role, not derived: a pair is declared when
+// someone decides that this text goes on that background, and that decision belongs to whoever writes the page.
+// Each entry says WHERE it lives, so that a failure names the place and not only the number.
 const PAIRS = [
   { id: 'btn-primary', sel: /\.btn-primary\s*\{[^}]*\}/, where: 'layout.ts .btn-primary' },
   { id: 'skip-link', sel: /\.skip-link\s*\{[^}]*\}/, where: 'layout.ts .skip-link' },
 ]
 
-/** Extrae `color:` y `background:` de un bloque CSS embebido en el TS. */
+/** Extracts `color:` and `background:` from a CSS block embedded in the TS. */
 function pairFromRule(src, re) {
   const m = src.match(re)
   if (!m) return null
@@ -132,7 +132,7 @@ if (sources.length === 0) unverified('discovery found NO portal source files')
 
 const allSrc = sources.map((s) => readFileSync(s.abs, 'utf8')).join('\n')
 
-// 1 · contraste de los pares declarados
+// 1 · contrast of the declared pairs
 for (const p of PAIRS) {
   const found = pairFromRule(allSrc, p.sel)
   if (!found) {
@@ -148,15 +148,15 @@ for (const p of PAIRS) {
   }
 }
 
-// 2 · el ancla de marca, ATADA AL RELLENO QUE LA USA — no a «existe en algún sitio»
+// 2 · the brand anchor, TIED TO THE FILL THAT USES IT — not to «it exists somewhere»
 //
-// ⛔ LA PRIMERA VERSIÓN DE ESTE BRAZO ERA VACUA Y LO CAZÓ LA MUTACIÓN. Preguntaba si el naranja
-// del canon aparecía en el CONJUNTO de las nueve fuentes, y `handler.ts` también lo contiene, así
-// que cambiar los diez usos del layout a otro naranja dejaba el gate en CLEAN. Un predicado sobre
-// «el conjunto» no puede ver la deriva de un miembro: mide presencia, no uso.
+// ⛔ THE FIRST VERSION OF THIS ARM WAS VACUOUS AND MUTATION CAUGHT IT. It asked whether the canon's
+// orange appeared in the SET of the nine sources, and `handler.ts` also contains it, so
+// changing the ten uses in the layout to another orange left the gate at CLEAN. A predicate over
+// «the set» cannot see the drift of a member: it measures presence, not use.
 //
-// Ahora se ata a los rellenos que el brazo 1 ya extrae — los que un cliente PULSA. Si alguien
-// cambia el naranja del botón, esto lo dice; si cambia el canon y no el portal, también.
+// Now it is tied to the fills that arm 1 already extracts — the ones a customer CLICKS. If someone
+// changes the button's orange, this says so; if the canon changes and not the portal, it does too.
 const accent = brandAccent()
 if (!accent) {
   unverified('the brand orange is absent from brand.manifest.json: the canonical reference changed')

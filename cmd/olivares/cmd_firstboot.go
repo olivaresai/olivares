@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -15,7 +16,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	coreengine "github.com/olivaresai/olivares/core/engine"
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // THE COMMAND THAT ANSWERS "WHAT NOW?" WITHOUT A SHELL.
@@ -39,7 +43,7 @@ import (
 // while setup is still pending — offers `--new-token`, which MINTS A FRESH ONE.
 // That is the banner's own documented remedy ("delete setup.token and start again:
 // a fresh token is minted on the next boot"), minus the restart: SetupToken.Verify
-// reads the file on every call, so a running engine honours a token reissued by a
+// reads the file on every call, so a running engine honors a token reissued by a
 // second process at once.
 //
 // WHY --new-token GRANTS NOTHING. It requires write access to the data directory.
@@ -147,10 +151,9 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 			"no engine has recorded a console address in %s. Either no engine has started with this data directory, or it is not the directory the engine uses: start it (`olivares serve --data-dir %s`), or pass the right --data-dir",
 			dataDir, dataDir))
 	}
-	// Only a missing setup.token means setup is complete. A token this process cannot
-	// even stat (the package data directory is 0750 olivares, and a normal user cannot
-	// search it) is a state it does not know, and it says so before it prints, or
-	// changes, anything.
+	// A token this process cannot even stat (the package data directory is 0750
+	// olivares, and a normal user cannot search it) is a state it does not know, and it
+	// says so before it prints, or changes, anything.
 	tok := secure.NewSetupToken(filepath.Join(dataDir, "setup.token"))
 	pending, tokenErr := tok.Check()
 	if tokenErr != nil {
@@ -161,6 +164,19 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 		return exitcode.New(exitcode.Indeterminate, fmt.Errorf(
 			"cannot tell whether setup is pending: %w. Run it as root or as the account that owns the data directory, for example:\n\n  %s",
 			tokenErr, again))
+	}
+	// Setup's state is the store's accounts, the truth the engine's POST /v1/setup reads:
+	// an account exists, setup is complete, whatever token file is on disk (a restore onto
+	// a machine whose own engine minted one leaves it there). Only a directory with no
+	// store at all, where no account can exist, is decided by the token alone.
+	hasAccount, haveStore, accountErr := storeHoldsAccount(context.Background(), dataDir)
+	if accountErr != nil {
+		return exitcode.New(exitcode.Indeterminate, fmt.Errorf(
+			"cannot tell whether setup is pending: the store's accounts could not be read: %w. Run it as root or as the account that owns the data directory, for example:\n\n  sudo olivares first-boot --data-dir %s",
+			accountErr, shellQuote(dataDir)))
+	}
+	if haveStore {
+		pending = !hasAccount
 	}
 	// An unreadable record is reported and the rest of the report still runs: the
 	// setup state below comes from a different file and is the half that matters
@@ -179,6 +195,7 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 			state.BootedAt.Format(time.RFC3339))
 		writeConsoleAddresses(out, state)
 	}
+	writeLocalCA(out, dataDir, firstBootConsoleOrPlaceholder(state, stateErr))
 	fmt.Fprintln(out)
 
 	if !pending {
@@ -186,6 +203,12 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 			"been consumed. Open the console at the address above and sign in. If nobody\n"+
 			"knows the credentials, recover through `olivares superadmin --help` rather than\n"+
 			"by deleting anything in the data directory.\n")
+		if tok.Exists() {
+			// A token left by another start of this machine (a restore onto it, for one):
+			// the engine refuses it, because an account exists, and it can be deleted.
+			fmt.Fprintf(out, "A setup token is still on disk (%s). It opens nothing, because an\n"+
+				"administrator exists; delete it.\n", filepath.Join(dataDir, "setup.token"))
+		}
 		if newToken {
 			// Refusing is the whole guarantee. The token gates the creation of the
 			// FIRST administrator; minting one after that would be a way to make a
@@ -229,18 +252,19 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 		return err
 	}
 
-	// The reissue itself. Consume-then-Ensure, in that order, so the window in
+	// The reissue itself. Retire-then-Ensure, in that order, so the window in
 	// which two tokens are valid does not exist: the old hash is gone before the
-	// new one is written.
-	if err := tok.Consume(); err != nil {
+	// new one is written. Retire, not Consume: setup is still pending, so nothing
+	// may say it completed.
+	if err := tok.Retire(); err != nil {
 		return fmt.Errorf("could not retire the previous setup token: %w", err)
 	}
 	plaintext, created, err := tok.EnsureAs(uid, gid)
 	if err != nil {
-		return fmt.Errorf("could not mint a replacement setup token; the previous one has been retired, so restart the engine to mint a fresh one: %w", err)
+		return fmt.Errorf("could not mint a replacement setup token; the previous one has been retired, so run this command again, as root or as the engine's own account, to mint a fresh one: %w", err)
 	}
 	if !created || plaintext == "" {
-		return fmt.Errorf("a replacement setup token was not minted; the previous one has been retired, so restart the engine to mint a fresh one")
+		return fmt.Errorf("a replacement setup token was not minted; the previous one has been retired, so run this command again, as root or as the engine's own account, to mint a fresh one")
 	}
 	fmt.Fprintf(out, "\nA replacement one-time token has been minted. The previous one no longer\n"+
 		"works. This is shown ONCE and is single-use:\n\n         %s\n\n"+
@@ -319,6 +343,23 @@ func writeConsoleAddresses(out io.Writer, state consoleState) {
 	}
 }
 
+// writeLocalCA prints the fingerprints of the server's own certificate authority, the ones
+// the startup panel, the /trust page and the downloaded file show, so IT compares the
+// authority it installs on a second machine with this panel. Nothing when the server
+// serves a certificate its own authority did not sign (the company's own).
+func writeLocalCA(out io.Writer, dataDir, console string) {
+	caPEM, fingerprint, ok := secure.LocalCAOfFile(filepath.Join(dataDir, "tls.crt"))
+	if !ok {
+		return
+	}
+	fmt.Fprintf(out, "Trust:          %s/trust\n"+
+		"SHA-256:        %s\n"+
+		"SHA-1:          %s\n"+
+		"                (the server's own certificate authority: the file a second machine\n"+
+		"                downloads from /trust must show the same)\n",
+		strings.TrimRight(console, "/"), fingerprint, secure.SHA1Fingerprint(caPEM))
+}
+
 // firstBootConsoleOrPlaceholder is the address to put in the printed command.
 //
 // When the console record could not be read, the report says so above and this
@@ -330,4 +371,31 @@ func firstBootConsoleOrPlaceholder(state consoleState, stateErr error) string {
 		return state.Browse
 	}
 	return "<console-url>"
+}
+
+// storeHoldsAccount reports whether the store dataDir holds has any account: setup's one
+// truth, the one the engine's POST /v1/setup reads (any account means setup is complete).
+// It opens the store read-only (no migration, no leadership) and changes nothing. found
+// is false when the directory holds no store at all.
+func storeHoldsAccount(ctx context.Context, dataDir string) (exists, found bool, err error) {
+	c := &cobra.Command{}
+	c.SetContext(ctx)
+	cfg, _, err := offlineStoreConfig(c, dataDir, string(store.EngineSQLite), "", "")
+	if err != nil {
+		if exitcode.From(err) == exitcode.NotFound {
+			return false, false, nil
+		}
+		return false, false, err
+	}
+	reader, err := coreengine.OpenAuthReader(ctx, cfg)
+	if err != nil {
+		return false, true, err
+	}
+	defer func() { _ = reader.Close() }()
+	err = reader.AuthView(ctx, func(as store.AuthScope) error {
+		users, _, err := as.Users().List(ctx, model.Query{Limit: 1})
+		exists = len(users) > 0
+		return err
+	})
+	return exists, true, err
 }

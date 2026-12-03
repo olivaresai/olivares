@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,17 +22,11 @@ const FEATURES = path.join(SRC, 'features')
 const PLURAL_SUFFIXES = ['zero', 'one', 'two', 'few', 'many', 'other']
 
 // Ratchet baseline: pinned occurrences that are NOT raw-key bugs, so
-// the gate fails on any NEW unresolved literal while tolerating these. The
-// missing common:errors.generic key and the common:close→actions.close mis-key
-// that the guard first surfaced were FIXED at introduction, so only the
-// natural-language default key below remains — it renders its own English text
-// as the fallback, not a raw dotted key.
-const BASELINE_UNRESOLVED = new Map([
-  [
-    'web/src/features/finops/chargeback-components.tsx\0No cost centers configured',
-    1,
-  ],
-])
+// the gate fails on any NEW unresolved literal while tolerating these. Keys are
+// `<repo-relative file>\0<literal>` and the file must exist: a row for a file that is gone
+// pins nothing, so it is refused below. There are none today: the one row the guard started
+// with (a cost-centers default in a finops file) went with the file.
+const BASELINE_UNRESOLVED = new Map([])
 
 function walk(dir, accept, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -104,6 +98,16 @@ function loadResources() {
         '',
         resources.get(namespace),
       ),
+    )
+  }
+  // A console folder placed above Community keeps its navigation labels with its
+  // source (features/<dir>/i18n/en/nav.json); web/src/lib/i18n merges them into `nav`.
+  for (const dir of fs.readdirSync(FEATURES).sort()) {
+    const file = path.join(FEATURES, dir, 'i18n', 'en', 'nav.json')
+    if (!fs.existsSync(file)) continue
+    resources.set(
+      'nav',
+      keyPaths(JSON.parse(fs.readFileSync(file, 'utf8')), '', resources.get('nav')),
     )
   }
   return resources
@@ -240,15 +244,36 @@ function translatorBinding(tokens, hookIndex) {
   return null
 }
 
-function translationDeclarations(tokens) {
+// A component that several features mount may take its namespace from its caller
+// (`useTranslation(surface.ns)`): no literal names it. The file then declares, in a comment, every namespace its
+// callers pass (`i18n-usage namespaces: catalog model-ops`), and each key must resolve in one of them or in a literal
+// fallback namespace of the same call, as a file's several literal namespaces are read (a component may render a key
+// for one caller only, behind that caller's own flag). A non-literal namespace with no declaration is a problem of
+// its own, never `common` by default.
+const DECLARED_NAMESPACES = /i18n-usage namespaces:((?:[ \t]+[a-z][a-z0-9-]*)+)/
+
+function translationDeclarations(tokens, source = '') {
   const byScope = new Map()
   const fileNamespaces = []
+  const declared = source.match(DECLARED_NAMESPACES)?.[1].trim().split(/[ \t]+/) ?? null
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i].value !== 'useTranslation' || tokens[i + 1]?.value !== '(')
       continue
     if (translatorBinding(tokens, i) !== 't') continue
     let cursor = i + 2
-    if (tokens[cursor]?.value === '[') cursor++
+    const array = tokens[cursor]?.value === '['
+    if (array) cursor++
+    if (tokens[cursor] && tokens[cursor].type !== 'string' && ![')', ']'].includes(tokens[cursor].value)) {
+      // The first namespace is not a literal: the declared ones, each of them, plus the call's literal fallbacks.
+      const fallbacks = []
+      for (let j = cursor + 1; array && j < tokens.length && tokens[j].value !== ']'; j++)
+        if (tokens[j].type === 'string') fallbacks.push(tokens[j].value)
+      const declaration = { index: i, dynamic: { declared, fallbacks, line: tokens[i].line } }
+      const list = byScope.get(tokens[i].scope) ?? []
+      list.push(declaration)
+      byScope.set(tokens[i].scope, list)
+      continue
+    }
     const namespace =
       tokens[cursor]?.type === 'string' ? tokens[cursor].value : 'common'
     const declaration = { index: i, namespace }
@@ -266,7 +291,7 @@ function nearestNamespaces(token, index, scopes, declarations) {
     const nearest = (declarations.byScope.get(scope) ?? [])
       .filter((item) => item.index < index)
       .at(-1)
-    if (nearest) return [nearest.namespace]
+    if (nearest) return nearest.dynamic ? nearest.dynamic : [nearest.namespace]
     scope = scopes[scope].parent
   }
   return declarations.fileNamespaces.length
@@ -276,7 +301,7 @@ function nearestNamespaces(token, index, scopes, declarations) {
 
 function literalTranslationCalls(source) {
   const { scopes, tokens } = scopedTokens(source)
-  const declarations = translationDeclarations(tokens)
+  const declarations = translationDeclarations(tokens, source)
   const calls = []
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
@@ -300,12 +325,20 @@ function literalTranslationCalls(source) {
         namespaces: [literal.slice(0, colon)],
       })
     } else {
-      calls.push({
-        key: literal,
-        line: token.line,
-        literal,
-        namespaces: nearestNamespaces(token, i, scopes, declarations),
-      })
+      const nearest = nearestNamespaces(token, i, scopes, declarations)
+      if (Array.isArray(nearest)) {
+        calls.push({ key: literal, line: token.line, literal, namespaces: nearest })
+      } else {
+        // A caller's namespace: a declared one must hold the key, or a literal fallback of the call.
+        calls.push({
+          key: literal,
+          line: token.line,
+          literal,
+          namespaces: nearest.declared ?? ['(undeclared: add «i18n-usage namespaces: …» to the file)'],
+          undeclared: nearest.declared === null,
+          fallbacks: nearest.fallbacks,
+        })
+      }
     }
   }
   return calls
@@ -320,16 +353,24 @@ function resolves(resources, namespace, key) {
 
 const resources = loadResources()
 const problems = []
+const staleBaseline = [...BASELINE_UNRESOLVED.keys()]
+  .map((key) => key.split('\0')[0])
+  .filter((file) => !fs.existsSync(path.join(ROOT, file)))
+if (staleBaseline.length) {
+  for (const file of staleBaseline)
+    console.error(`✗ BASELINE_UNRESOLVED names a file that does not exist: ${file}`)
+  process.exit(1)
+}
 const baselineSeen = new Map()
 let checked = 0
 
 for (const file of walk(SRC, (p) => /\.tsx?$/.test(p))) {
   for (const call of literalTranslationCalls(fs.readFileSync(file, 'utf8'))) {
     checked++
+    const inFallback = (call.fallbacks ?? []).some((namespace) => resolves(resources, namespace, call.key))
     if (
-      call.namespaces.some((namespace) =>
-        resolves(resources, namespace, call.key),
-      )
+      !call.undeclared &&
+      (inFallback || call.namespaces.some((namespace) => resolves(resources, namespace, call.key)))
     )
       continue
     const relativeFile = path.relative(ROOT, file)
@@ -361,10 +402,10 @@ const baselineCount = [...baselineSeen.values()].reduce(
   (sum, count) => sum + count,
   0,
 )
-// ⛔ NO HABER MIRADO NO ES ESTAR LIMPIO. Sin esta guarda, un escaneo que deja de reconocer
-//    la disposición del árbol examina CERO llamadas literales a t(), no encuentra ningún problema, y sale 0 con un
-//    «✓ … OK — 0». El verde se lee como la mejor de las tres respuestas cuando es la peor: no se
-//    miró. Medido el 2026-08-17 sobre un árbol vacío, este guion salía 0.
+// ⛔ NOT HAVING LOOKED IS NOT BEING CLEAN. Without this guard, a scan that stops recognizing
+//    the layout of the tree examines ZERO literal calls to t(), finds no problem, and exits 0 with a
+//    «✓ … OK — 0». The green reads as the best of the three answers when it is the worst: nothing was
+//    looked at. Measured on 2026-08-17 over an empty tree, this script exited 0.
 if (!(checked > 0)) {
   console.error(
     `⛔ COULD NOT LOOK: the scan examined 0 literal t() calls. A tree with nothing to examine is NOT a

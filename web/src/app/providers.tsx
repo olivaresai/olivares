@@ -1,11 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClientProvider } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from 'react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/toaster'
-import { StepUpHost } from '@/components/layout/step-up-host'
+import { TenantMovedNotice } from '@/components/layout/tenant-moved-notice'
 import { apiFetch, configureApiClient } from '@/lib/api/client'
 import { createQueryClient } from '@/lib/api/query'
 import { isolateCacheOnTenantChange } from '@/lib/api/tenant-cache-isolation'
@@ -15,12 +23,33 @@ import {
 } from '@/lib/auth/browser-session'
 import { serverInfoQuery } from '@/lib/hooks/use-server-info'
 import { AuthProvider } from '@/lib/auth/context'
-import { AuthBoundaryCustody } from '@/features/agentops/auth-boundary'
+import {
+  principalSettling,
+  syncPrincipalAcrossTabs,
+} from '@/lib/auth/principal-sync'
+import { AuthBoundaryCustody } from '@/lib/api/sessions/auth-boundary'
 import { useSyncModulesNotEnabled } from '@/stores/modules'
 import { useSessionStore } from '@/stores/session'
+import { useStepUpStore } from '@/stores/step-up'
 import { useTenantStore } from '@/stores/tenant'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { ReloadNotice } from './reload-notice'
+
+const StepUpHost = lazy(() =>
+  import('@/components/layout/step-up-host').then((m) => ({
+    default: m.StepUpHost,
+  })),
+)
+
+function LazyStepUpHost() {
+  const request = useStepUpStore((s) => s.request)
+  if (!request || request.enrollment === 'connector-add') return null
+  return (
+    <Suspense fallback={null}>
+      <StepUpHost />
+    </Suspense>
+  )
+}
 
 // Wire the thin HTTP client to the stores ONCE at module load (outside React) so its
 // getters always read the latest token/tenant, and an authenticated 401 clears the
@@ -44,6 +73,10 @@ configureApiClient({
   //    recursion. A non-200 (an API-token principal gets 400, a dead session 401) resolves
   //    false and the old clear-and-redirect happens exactly as before.
   getExpiresAt: () => useSessionStore.getState().expiresAt,
+  // An answer read for one principal is never handed to code running for the next.
+  getPrincipalEpoch: () => useSessionStore.getState().principalEpoch,
+  // A tab that asks the engine whose session the cookie holds paints no answer meanwhile.
+  getPrincipalSettling: principalSettling,
   refreshSession: async () => {
     try {
       const s = await apiFetch<{
@@ -81,6 +114,15 @@ function ModulesSync() {
   return null
 }
 
+/** Everything the routes render belongs to one principal. When the principal changes ('s
+ * `principalEpoch`), the routed tree is mounted again, so no component keeps in its own state
+ * what it read for the previous person, and a view that stays on screen repaints from an empty
+ * cache instead of holding its last rows. A renewal does not move the epoch. */
+function PrincipalScope({ children }: { children: ReactNode }) {
+  const epoch = useSessionStore((s) => s.principalEpoch)
+  return <Fragment key={epoch}>{children}</Fragment>
+}
+
 /** App-wide providers: server-state (TanStack Query), identity (AuthProvider),
  * tooltips, the toast surface and the step-up ceremony host. i18n is initialized
  * as a side-effect import in main.tsx before this renders.
@@ -91,11 +133,14 @@ function ModulesSync() {
  * page load, not only those made while a provider screen is open. */
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => createQueryClient())
-  // ⛔ LA CLAVE SE CALCULA AL PINTAR Y LA CABECERA SE LEE AL ENVIAR. Entre esos dos instantes cabe
-  //    un cambio de inquilino, y la respuesta del nuevo se guardaria bajo la clave del viejo —
-  //    donde se enseñaria al volver, sin repedirla, porque `staleTime` son 30 s. La suscripcion de
-  //    arriba no puede hacerlo: vive fuera de React y no alcanza a este cliente.
+  // ⛔ THE KEY IS COMPUTED AT RENDER TIME AND THE HEADER IS READ AT SEND TIME. A tenant change can fit
+  //    between those two instants, and the new tenant's response would be stored under the old one's key —
+  //    where it would be shown on return, without re-requesting it, because `staleTime` is 30 s. The
+  //    subscription above cannot prevent it: it lives outside React and does not reach this client.
   useEffect(() => isolateCacheOnTenantChange(queryClient), [queryClient])
+  // A sign-out or another person's sign-in in another tab ends this tab's principal too.
+  // A layout effect: listening before page-load recovery sends anything.
+  useLayoutEffect(syncPrincipalAcrossTabs, [])
   useEffect(() => {
     // The same server-info read the shell makes (one request): a clean install with no
     // administrator has no session to restore, so the restore is not sent (first-hour check).
@@ -115,9 +160,10 @@ export function Providers({ children }: { children: ReactNode }) {
       <AuthProvider>
         <AuthBoundaryCustody />
         <TooltipProvider delayDuration={300}>
-          {children}
+          <PrincipalScope>{children}</PrincipalScope>
           <Toaster />
-          <StepUpHost />
+          <LazyStepUpHost />
+          <TenantMovedNotice />
           <ReloadNotice />
         </TooltipProvider>
       </AuthProvider>

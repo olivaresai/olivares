@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -260,12 +260,15 @@ func TestCommercialGuardUpgradePublishedAndFullCensus(t *testing.T) {
 	for _, full := range []bool{false, true} {
 		t.Run(map[bool]string{false: "published", true: "all modules"}[full], func(t *testing.T) {
 			tables := append(append([]string(nil), published.ProductCensus...), guardAccessEvidenceTables[:]...)
-			path, state := guardEditionPath("4>7"), guardEditionReceiptsSealed
+			// The source is the store a build before the recording frame guard wrote: the
+			// published upgrade at 4>7, and a full census at 28. This build's census of the
+			// same relations is 31 or 52, so the upgrade crosses the DR reshape as well.
+			path, state, epoch := guardEditionPath("4>7"), guardEditionReceiptsSealed, int64(7)
 			if full {
 				tables = append(tables, "evals_comparison", "gitpublish_observation", "skills_revision")
-				path, state = "28", guardEditionReceiptsCurrentV9Completed
+				path, state, epoch = "28", guardEditionReceiptsCurrentV9Completed, 28
 			}
-			source, err := buildGuardManifest(tables)
+			source, err := buildGuardManifestAtEpoch(tables, epoch)
 			if err != nil {
 				t.Fatal(err)
 			}

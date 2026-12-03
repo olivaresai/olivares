@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -173,6 +173,15 @@ func isGroupStub(cmd *cobra.Command) bool {
 // so the refusal is the identical sentence — suggestion block included — that
 // the form without `--help` produces.
 func unknownSubcommandAfterHelp(cmd *cobra.Command) error {
+	// A nil command (no command ran) cannot be re-asked about its flags.
+	if cmd == nil {
+		return nil
+	}
+	if !cmd.DisableFlagParsing && askedForHelpOrVersion(cmd) {
+		if path := withheldUse(cmd, cmd.Flags().Args()); path != "" {
+			return withheldCommandRefusal(path)
+		}
+	}
 	// DisableFlagParsing means cobra never parsed, so Flags().Args() is empty
 	// while the real arguments are the ones it substitutes at :963-966. No
 	// group sets it today; the guard says which list this predicate may read,
@@ -255,6 +264,15 @@ func adoptHelpCommand(cmd *cobra.Command) {
 			if target != nil {
 				at = target
 			}
+			var positional []string
+			for _, a := range rest {
+				if !strings.HasPrefix(a, "-") {
+					positional = append(positional, a)
+				}
+			}
+			if path := withheldUse(at, positional); path != "" {
+				return withheldCommandRefusal(path)
+			}
 			return exitcode.New(exitcode.Usage, fmt.Errorf(
 				"unknown help topic %q for %q%s",
 				strings.Join(args, " "), at.CommandPath(),
@@ -272,6 +290,10 @@ func adoptHelpCommand(cmd *cobra.Command) {
 func rejectUnknownSubcommand(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
+	}
+	// A command this build withholds has no node: its use is answered here with its refusal.
+	if path := withheldUse(cmd, args); path != "" {
+		return withheldCommandRefusal(path)
 	}
 	return fmt.Errorf("unknown command %q for %q%s",
 		args[0], cmd.CommandPath(), suggestionBlock(cmd, args))

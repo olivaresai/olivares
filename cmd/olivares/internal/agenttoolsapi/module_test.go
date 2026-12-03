@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,13 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/go-chi/chi/v5"
-	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall/toolinstalltest"
-	coreaudit "github.com/olivaresai/olivares/core/audit"
-	"github.com/olivaresai/olivares/core/engine"
-	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/secure"
-	"github.com/olivaresai/olivares/core/store"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,7 +19,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall/toolinstalltest"
+	coreaudit "github.com/olivaresai/olivares/core/audit"
+	"github.com/olivaresai/olivares/core/engine"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secure"
+	"github.com/olivaresai/olivares/core/store"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/api"
@@ -35,7 +36,6 @@ import (
 
 type route struct {
 	method, pattern string
-	meta            api.RouteMetadata
 	handler         api.ModuleHandler
 }
 type registrar struct{ routes []route }
@@ -332,19 +332,15 @@ func TestAPIAuthenticationPlanInstallAuditAndReplay(t *testing.T) {
 	if installed.Code != 202 {
 		t.Fatalf("install %d %s", installed.Code, installed.Body.String())
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	// The install job ends when the module's job goroutine does; go test's own
+	// timeout bounds the wait, not a wall-clock budget a loaded runner can pass.
+	m.wg.Wait()
 	var result Job
-	for time.Now().Before(deadline) {
-		w := call("GET", "/v1/m/agenttools/jobs/"+id.String(), token, nil, tenant)
-		if w.Code != 200 {
-			t.Fatalf("job %d %s", w.Code, w.Body.String())
-		}
-		json.Unmarshal(w.Body.Bytes(), &result)
-		if result.State != "running" {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	finished := call("GET", "/v1/m/agenttools/jobs/"+id.String(), token, nil, tenant)
+	if finished.Code != 200 {
+		t.Fatalf("job %d %s", finished.Code, finished.Body.String())
 	}
+	json.Unmarshal(finished.Body.Bytes(), &result)
 	if result.State != "succeeded" || result.Receipt == nil || result.Progress == "" || result.AuditError != "" {
 		t.Fatalf("result %+v", result)
 	}

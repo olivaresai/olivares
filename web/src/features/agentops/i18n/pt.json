@@ -51,6 +51,7 @@
     "done": "Concluída",
     "ended": "Terminada",
     "failed": "Falhada",
+    "paused": "Em pausa",
     "cleaned": "Limpa"
   },
   "transport": {
@@ -62,7 +63,7 @@
   "isolation": {
     "native": "Nativo",
     "container": "Contentor",
-    "sandbox": "Sandbox"
+    "sandbox": "Ambiente isolado"
   },
   "permissionMode": {
     "default": "default",
@@ -78,6 +79,14 @@
     "high": "Alto",
     "xhigh": "Muito alto",
     "max": "Máximo"
+  },
+  "providerName": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "xai": "xAI",
+    "gemini": "Google",
+    "ollama": "Ollama",
+    "cursor": "Cursor"
   },
   "summary": {
     "total": "Total",
@@ -147,6 +156,7 @@
     "workspaceNone": "Predefinida (Os meus ficheiros)",
     "worktree": "Trabalhar num novo worktree do Git",
     "worktreeHint": "Inicia um novo ramo num worktree próprio, para que as sessões sobre um repositório não partilhem ficheiros. A pasta tem de ser a pasta de topo do repositório.",
+    "editsUnavailable": "«Editar ficheiros e executar comandos» precisa do modelo integrado «Edits and commands», que não pode ver aqui, por isso este início pergunta antes de cada ação.",
     "worktreeFrom": "Começa em",
     "sourceUrl": "Issue ou pull request do GitHub",
     "sourceUrlHint": "Inicia num worktree, num ramo com o seu nome, e envia o título e o corpo como primeira mensagem. Requer uma credencial de repositório registada para esta pasta.",
@@ -171,7 +181,10 @@
     "profile": "Conta",
     "profileNone": "Selecione uma conta",
     "profileNotOperable": "não ativado neste ambiente",
-    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME e GROK_HOME pertencem ao perfil: um arranque que reencaminhe qualquer um deles é recusado aqui. Os outros nomes continuam sujeitos à validação do próprio servidor.",
+    "toolOnKey": "{{key}} · {{tool}}",
+    "toolOwnLogin": "Início de sessão predefinido · {{tool}}",
+    "firstStartHint": "A conta é configurada quando a sessão começa.",
+    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME e GROK_HOME pertencem à conta: um arranque que reencaminhe qualquer um deles é recusado aqui. Os outros nomes continuam sujeitos à validação do próprio servidor.",
     "identity": {
       "title": "Identidade de arranque",
       "humanHint": "A sessão é executada com o seu próprio acesso.",
@@ -179,17 +192,17 @@
       "required": "Um perfil de orquestração requer uma identidade de agente autenticada de forma independente."
     },
     "blocked": {
-      "profilesForbidden": "A sua função não pode ler perfis de fornecedor, por isso nenhuma sessão pode iniciar aqui.",
-      "profilesFailed": "Não foi possível ler os perfis de fornecedor.",
-      "profilesLoading": "A ler perfis de fornecedor…",
-      "noProfile": "Ainda não há perfil de fornecedor. Adicione primeiro um fornecedor.",
+      "profilesForbidden": "A sua função não pode ler contas, por isso nenhuma sessão pode iniciar aqui.",
+      "profilesFailed": "Não foi possível ler as contas.",
+      "profilesLoading": "A ler contas…",
+      "noProfile": "Ainda não há conta. Adicione primeiro um fornecedor.",
       "openProviders": "Abrir Fornecedores",
-      "chooseProfile": "Escolha um perfil de fornecedor.",
+      "chooseProfile": "Escolha uma conta.",
       "worktreeFolder": "Escolha uma pasta de repositório para o worktree.",
       "chooseAgent": "Escolha o agente admitido com o qual esta sessão é executada, ou execute-a em seu nome.",
-      "envConflict": "Reencaminhar env do anfitrião indica uma variável que pertence ao perfil: remova-a em Opções avançadas.",
+      "envConflict": "Reencaminhar env do anfitrião indica uma variável que pertence à conta: remova-a em Opções avançadas.",
       "templateRefused": "O modelo pede termos que este arranque não consegue impor: escolha outro em Opções avançadas.",
-      "readinessFailed": "Não foi possível ler os requisitos do perfil."
+      "readinessFailed": "Não foi possível ler os requisitos da conta."
     }
   },
   "picker": {
@@ -211,6 +224,7 @@
     "defaultUnnamed": "Predefinição de {{tool}}",
     "toolDefault": "Predefinição (recomendada)",
     "effortDefaultNamed": "Predefinição do modelo ({{effort}})",
+    "effortProfileDefault": "Predefinição do perfil ({{effort}})",
     "effortNeedsModel": "Escolha primeiro um modelo: um esforço é um nível de um modelo."
   },
   "detail": {
@@ -243,8 +257,8 @@
     "lastActivity": "Última atividade",
     "stopped": "Parada",
     "none": "Nenhum",
-    "providerProfile": "Perfil de fornecedor",
-    "providerDriver": "Driver",
+    "providerProfile": "Conta",
+    "providerDriver": "Controlador",
     "providerEnvironment": "Servidor",
     "liveRef": "Linha em direto"
   },
@@ -305,7 +319,7 @@
     "hitl": "Aprovação humana",
     "hitlNone": "Não necessária (arranque sem privilégios)",
     "hitlApproved": "Aprovada",
-    "hitlBreakGlass": "Break-glass",
+    "hitlBreakGlass": "Acesso de emergência",
     "hitlPending": "Aprovação pendente",
     "hitlDenied": "Não aprovada",
     "recording": "Gravação",
@@ -433,6 +447,7 @@
     "newFile": "Novo ficheiro",
     "refresh": "Atualizar",
     "download": "Transferir",
+    "lineCount": "Linhas: {{n}}",
     "source": "Origem",
     "rendered": "Renderizado",
     "htmlPreview": "Pré-visualização HTML: {{name}}",
@@ -444,10 +459,25 @@
     "moreActions": "Mais ações",
     "delete": "Eliminar",
     "loadMore": "Carregar mais",
+    "symlink": "Ligação",
+    "gitCode": {
+      "conflict": "Em conflito",
+      "untracked": "Não monitorizado",
+      "modified": "Modificado",
+      "added": "Adicionado",
+      "deleted": "Eliminado",
+      "typeChanged": "Tipo alterado",
+      "copied": "Copiado",
+      "staged": "{{change}} (preparado)",
+      "notStaged": "{{change}} (não preparado)",
+      "split": "{{staged}} (preparado); {{notStaged}} (não preparado)"
+    },
     "empty": "Esta pasta está vazia.",
     "readOnlyWorkspace": "Este espaço de trabalho é só de leitura — as edições estão desativadas.",
     "binary": "Ficheiro binário — pré-visualização não apresentada. Transfira para inspecionar.",
-    "truncated": "Leitura truncada no limite de tamanho — transfira para obter o ficheiro completo.",
+    "pdfPreview": "Pré-visualização PDF: {{name}}",
+    "pdfFallback": "Se o PDF não aparecer acima, transfira o ficheiro para o ler.",
+    "truncated": "Só foi lida uma parte deste ficheiro: excede o limite de leitura desta pasta, {{limit}}, pelo que não pode ser transferido nem editado aqui.",
     "sensitivity": "DLP",
     "sensitivityNone": "Nenhum conteúdo sensível detetado",
     "pickFile": "Selecione um ficheiro para ver ou editar.",
@@ -464,11 +494,21 @@
     "deleteRecursive": "Eliminar a pasta e todo o seu conteúdo (recursivo)",
     "created": "Criado",
     "saved": "Guardado",
+    "stale": "Este ficheiro mudou no servidor desde que o abriu. O seu texto continua aqui: copie-o ou volte a carregar a versão do servidor.",
+    "staleReopen": "Este ficheiro não pode ser guardado até ser aberto de novo. O seu texto continua aqui: copie-o ou volte a carregar a versão do servidor.",
+    "staleGone": "Este ficheiro já não está no servidor. O seu texto continua aqui: copie-o.",
+    "reopenToSave": "Este ficheiro não pode ser guardado até ser aberto de novo.",
+    "staleCopy": "Copiar o meu texto",
+    "staleReload": "Voltar a carregar a versão do servidor",
+    "staleReloadTitle": "Voltar a carregar a versão do servidor?",
+    "staleReloadBody": "A sua edição é descartada e o ficheiro aparece como está agora no servidor.",
+    "staleDiscard": "Descartar a minha edição",
     "moved": "Movido",
     "deletedFile": "Eliminado",
     "sizeLabel": "Tamanho",
     "modifiedLabel": "Modificado",
     "create": "Criar",
+    "exists": "<name /> já existe nesta pasta.",
     "upload": "Carregar",
     "uploadLimit": "Até {{size}} por ficheiro",
     "uploadReadOnly": "Esta pasta é só de leitura, por isso não é possível adicionar ficheiros.",
@@ -481,7 +521,19 @@
     "downloadFolder": "Transferir pasta",
     "downloadFailed": "A transferência falhou",
     "labeled": "Etiquetas DLP: {{classes}}",
-    "select": "Selecionar {{name}}"
+    "select": "Selecionar {{name}}",
+    "contentRestricted": "Pode ver os ficheiros desta pasta, mas não abri-los.",
+    "breadcrumbsAria": "Caminho do arquivo",
+    "copyPath": "Copiar caminho",
+    "pathCopied": "Caminho copiado",
+    "toggleWrap": "Alternar quebra de linha",
+    "toggleDiff": "Alternar visualização de alterações",
+    "chooseEditor": "Abrir em outro editor",
+    "commentOnLine": "Comentar nesta linha",
+    "lineCommentLabel": "Comentário para a sessão ativa",
+    "lineCommentPlaceholder": "Adicione uma nota sobre estas linhas para o agente…",
+    "addToComposer": "Adicionar ao campo de mensagem",
+    "lineCommentAdded": "{{location}} adicionado ao campo de mensagem."
   },
   "empty": {
     "title": "Nenhuma sessão do Claude Code",
@@ -500,7 +552,7 @@
     "allStates": "Todos os estados",
     "cols": {
       "name": "Perfil",
-      "driver": "Driver",
+      "driver": "Controlador",
       "environment": "Servidor",
       "state": "Estado",
       "launch": "Ativado aqui",
@@ -551,7 +603,7 @@
     "create": {
       "title": "Registar um perfil de fornecedor",
       "description": "Adiciona uma instalação de ferramenta que já existe neste servidor. O servidor verifica se cada pasta existe aqui; nada é criado, instalado nem tem sessão iniciada, e nenhuma credencial é enviada.",
-      "driver": "Driver",
+      "driver": "Controlador",
       "configHome": "Pasta de definições",
       "configHomePlaceholder": "/home/agent/.claude-work",
       "configHomeHint": "Caminho absoluto da diretoria de configuração do fornecedor (no Claude Code, o seu CLAUDE_CONFIG_DIR). Validado neste nó; uma diretoria em falta é recusada, nunca criada.",
@@ -594,7 +646,7 @@
     },
     "details": {
       "ref": "Referência",
-      "driver": "Driver",
+      "driver": "Controlador",
       "environment": "Servidor",
       "state": "Estado",
       "launch": "Ativado aqui",
@@ -611,7 +663,8 @@
       "userHome": "Pasta pessoal do utilizador",
       "validatedOn": "Pastas conforme verificadas e guardadas pelo servidor {{env}}.",
       "loading": "A ler a configuração…",
-      "failed": "Não foi possível ler a configuração."
+      "failed": "Não foi possível ler a configuração.",
+      "ownerOnly": "Só o proprietário do perfil e os superadministradores veem as suas pastas."
     },
     "bindings": {
       "title": "Associações de origens",
@@ -675,7 +728,7 @@
         "sourceId": "ID da origem",
         "revision": "Revisão aplicada",
         "profile": "Perfil",
-        "driver": "Driver",
+        "driver": "Controlador",
         "environment": "Servidor",
         "selector": "Seletor",
         "state": "Estado",
@@ -755,7 +808,7 @@
     "adopt": "Nomear um perfil como conta",
     "cols": {
       "name": "Conta",
-      "driver": "Driver",
+      "driver": "Controlador",
       "environment": "Servidor",
       "state": "Estado",
       "isolation": "Isolamento",
@@ -786,7 +839,7 @@
     "details": {
       "name": "Nome",
       "ref": "Referência",
-      "driver": "Driver",
+      "driver": "Controlador",
       "environment": "Servidor",
       "state": "Estado",
       "home": "Pasta pessoal",
@@ -856,7 +909,9 @@
       "retry": "Tentar criar novamente",
       "uncertain": "O pedido pode ter sido concluído. Tente novamente para recuperar o resultado ou verifique a lista de contas antes de iniciar outro pedido.",
       "dismiss": "Dispensar pedido",
-      "success": "Conta {{name}} criada. Inicie sessão em separado antes de iniciar."
+      "success": "Conta {{name}} criada. Inicie sessão em separado antes de iniciar.",
+      "owner": "Preparar para pessoa (opcional)",
+      "ownerHint": "ID do utilizador no Business: prepara o login pessoal dessa pessoa na pasta privada dela para confirmação única."
     },
     "metadata": {
       "edit": "Editar etiqueta e cor",
@@ -880,25 +935,36 @@
         "slate": "Cinza-ardósia",
         "unknown": "Cor guardada desconhecida"
       }
+    },
+    "seat": {
+      "badge": "Precisa de lugares",
+      "title": "Lugar de uma pessoa",
+      "body": "Uma assinatura é o lugar de uma pessoa: os fornecedores proíbem partilhá-la. Antes da atualização, esta também estava atribuída às pessoas e aos grupos abaixo, e isso foi retirado. Prepare um lugar para cada um.",
+      "user": "Pessoa {{ref}}",
+      "user_group": "Grupo {{ref}}",
+      "workspace": "Departamento {{ref}}",
+      "role": "Função {{ref}}",
+      "other": "{{tree}} {{ref}}",
+      "server": "Servidor {{ref}}"
     }
   },
   "readiness": {
     "title": "Requisitos locais de arranque",
-    "loading": "A verificar os requisitos locais do perfil selecionado…",
+    "loading": "A verificar os requisitos locais da conta selecionada…",
     "unavailable": "Não foi possível ler os requisitos. Isto não é uma decisão de arranque.",
-    "forbidden": "A sua função não pode ler os requisitos deste perfil.",
-    "notFound": "Este perfil não está disponível no tenant atual. Os resultados anteriores foram descartados.",
+    "forbidden": "A sua função não pode ler os requisitos desta conta.",
+    "notFound": "Esta conta não está disponível no tenant atual. Os resultados anteriores foram descartados.",
     "unauthenticated": "A sessão já não está autenticada. Os resultados anteriores foram descartados.",
-    "conflict": "O perfil mudou durante a inspeção. A observação foi descartada.",
+    "conflict": "A conta mudou durante a inspeção. A observação foi descartada.",
     "reread": "Ler requisitos novamente",
     "rereading": "A ler…",
     "request": "Pedir arranque",
     "requesting": "A pedir…",
     "requestHintReady": "Pedir um arranque continua a executar todas as verificações de autorização, emissão e processo. Isto não prova que o fornecedor tem sessão iniciada.",
     "requestHintUnknown": "A inspeção está incompleta. Ainda pode pedir um arranque; o servidor volta a validar tudo. Isto não é um veredito de «pronto».",
-    "requestBlocked": "Este perfil não pode iniciar uma sessão aqui. Os seus requisitos em Opções avançadas explicam porquê.",
+    "requestBlocked": "Esta conta não pode iniciar uma sessão aqui. Os seus requisitos em Opções avançadas explicam porquê.",
     "noWrite": "A sua função não pode iniciar sessões.",
-    "waitingPreview": "A ler o modelo antes de verificar o perfil…",
+    "waitingPreview": "A ler o modelo antes de verificar a conta…",
     "providerAuth": "O início de sessão do fornecedor não é observado aqui. Uma pasta pessoal ou um binário válido não é uma conta autenticada.",
     "launchAuth": "Se a sua função pode iniciar esta sessão é verificado quando submeter.",
     "remoteControl": "Apenas ciclo de vida — a E/S da conversa fica com o fornecedor; não existe consola de turnos intermediada.",
@@ -926,9 +992,9 @@
       "not_applicable": "não se aplica"
     },
     "check": {
-      "profile": "Perfil",
+      "profile": "Conta",
       "local_environment": "Este nó",
-      "driver": "Driver",
+      "driver": "Controlador",
       "runner": "Executor",
       "program": "Programa",
       "homes": "Pastas pessoais",
@@ -937,12 +1003,12 @@
       "runtime_credentials": "Credenciais de runtime"
     },
     "code": {
-      "profile_active": "O perfil está ativo.",
-      "profile_disabled": "O perfil está desativado. Ativá-lo requer uma função que possa alterar perfis; um perfil retirado não pode ser reativado.",
-      "profile_retired": "O perfil está retirado e não pode ser usado num novo arranque.",
-      "environment_local": "Este perfil pertence a este nó.",
-      "other_environment": "Este perfil pertence a outro servidor. Escolha um perfil neste servidor ou use o servidor que o gere. As sessões nunca são iniciadas automaticamente noutro servidor.",
-      "environment_unavailable": "O servidor que gere este perfil não está disponível aqui.",
+      "profile_active": "A conta está ativa.",
+      "profile_disabled": "A conta está desativada. Ativá-la requer uma função que possa alterar contas; uma conta retirada não pode ser reativada.",
+      "profile_retired": "A conta está retirada e não pode ser usada num novo arranque.",
+      "environment_local": "Esta conta pertence a este nó.",
+      "other_environment": "Esta conta pertence a outro servidor. Escolha uma conta neste servidor ou use o servidor que a gere. As sessões nunca são iniciadas automaticamente noutro servidor.",
+      "environment_unavailable": "O servidor que gere esta conta não está disponível aqui.",
       "driver_operable": "Um caminho de driver está registado neste runtime.",
       "driver_not_registered": "Este driver não está registado neste runtime. Para o Codex defina OLIVARES_SESSION_RUNTIME_CODEX_BIN; para o Grok defina OLIVARES_SESSION_RUNTIME_GROK_BIN.",
       "transport_unsupported": "Este transporte não faz parte do contrato do driver selecionado.",
@@ -955,35 +1021,36 @@
       "program_missing": "O programa resolvido não está presente. Configure a CLI oficial através do procedimento existente; para o Claude, isso pode indicar OLIVARES_SESSION_RUNTIME_CLAUDE_BIN. Nada é instalado a partir desta leitura.",
       "program_not_executable": "O programa resolvido não é executável para esta identidade.",
       "homes_resolved": "As pastas pessoais registadas resolvem-se como diretorias.",
-      "home_unavailable": "Uma pasta pessoal registada não está disponível. Reveja a configuração do perfil se tiver permissão de administrador. Os caminhos não são mostrados a um leitor comum.",
+      "home_unavailable": "Uma pasta pessoal registada não está disponível. Reveja a configuração da conta se tiver permissão de administrador. Os caminhos não são mostrados a um leitor comum.",
       "home_changed": "Uma pasta pessoal registada já não é a diretoria que foi guardada.",
-      "auth_source_account_home": "A origem autorizada é a pasta pessoal da conta do próprio perfil.",
+      "auth_source_account_home": "A origem autorizada é a pasta pessoal da própria conta.",
       "auth_source_managed_injection": "A origem autorizada é a injeção gerida para este driver.",
       "auth_source_legacy_claude": "A origem autorizada é o caminho de credencial histórico do Claude.",
-      "auth_source_required": "Este driver precisa de uma origem de autenticação explícita: pasta pessoal da conta ou injeção gerida. Essa escolha é feita no perfil, não a partir desta inspeção.",
+      "auth_source_required": "Este driver precisa de uma origem de autenticação explícita: pasta pessoal da conta ou injeção gerida. Essa escolha é feita na conta, não a partir desta inspeção.",
       "managed_injection_not_applied_for_transport": "A injeção gerida está selecionada, mas este transporte não a aplica.",
       "claude_credential_source_configured": "A origem da credencial de inferência do Claude está configurada.",
       "claude_credential_source_not_configured": "Nenhuma credencial para o Claude Code aqui: inicie sessão com o seu próprio início de sessão em Ferramentas de IA ou use uma chave de API guardada em Fornecedores. Uma implementação com o seu próprio gateway de inferência define OLIVARES_SESSION_RUNTIME_WIF ou OLIVARES_SESSION_RUNTIME_TOKEN_FILE.",
       "provider_credential_adapter_configured": "O adaptador de credenciais deste driver está configurado.",
       "provider_credential_adapter_not_configured": "O adaptador de credenciais governado deste driver não está configurado. Não reutilize o bearer de outro fornecedor nem recorra à pasta pessoal da conta.",
       "credential_source_not_injected": "Esta combinação não injeta uma credencial de inferência.",
-      "provider_record_bound": "Este perfil é executado com uma chave de API guardada em Fornecedores; essa chave é a sua credencial.",
+      "provider_record_bound": "Esta conta é executada com uma chave de API guardada em Fornecedores; essa chave é a sua credencial.",
+      "provider_key_tool_unsupported": "Esta ferramenta não pode ser executada com uma chave de Fornecedores: a chave fica no servidor e os pedidos da ferramenta não passam por ele. Use o início de sessão próprio da ferramenta, ou associe esta chave a outra ferramenta que funcione com ela.",
       "runtime_credentials_wired": "As credenciais de runtime de Work e K3 estão configuradas.",
       "runtime_credentials_not_requested": "Esta composição não pede credenciais de runtime de work/K3.",
       "runtime_credential_wiring_incomplete": "A configuração das credenciais de runtime de work/K3 está incompleta. Um operador revê essa composição; esta leitura não pede credenciais comerciais.",
       "runtime_readiness_unavailable": "Não foi possível observar a prontidão do runtime de work/K3.",
       "inspection_unavailable": "Não foi possível inspecionar este requisito. Repita a leitura ou peça uma revisão do ambiente. Incerteza não é «não instalado».",
-      "not_checked_in_this_environment": "Este requisito não foi verificado neste nó porque o perfil pertence a outro local. Isso não é «pastas pessoais em falta»."
+      "not_checked_in_this_environment": "Este requisito não foi verificado neste nó porque a conta pertence a outro local. Isso não é «pastas pessoais em falta»."
     },
     "remediation": {
-      "review_profile": "Reveja o perfil ou registe outro.",
-      "select_local_profile": "Selecione um perfil local a este nó.",
-      "configure_execution_environment": "Use o ambiente que administra este perfil.",
+      "review_profile": "Reveja a conta ou registe outra.",
+      "select_local_profile": "Selecione uma conta local a este nó.",
+      "configure_execution_environment": "Use o ambiente que administra esta conta.",
       "configure_provider_driver": "Configure o driver do fornecedor neste runtime.",
       "configure_session_runner": "Configure o executor de sessões.",
       "configure_provider_program": "Configure a CLI oficial do fornecedor neste runtime.",
       "review_profile_homes": "Reveja as pastas pessoais guardadas através da leitura de configuração de administrador.",
-      "authorize_auth_source": "Autorize a pasta pessoal da conta ou a injeção gerida no perfil.",
+      "authorize_auth_source": "Autorize a pasta pessoal da conta ou a injeção gerida na conta.",
       "configure_claude_credential_source": "Inicie sessão no Claude Code em Ferramentas de IA ou use uma chave de API de Fornecedores.",
       "configure_provider_credential_adapter": "Configure o adaptador de credenciais desta ferramenta.",
       "review_runtime_credential_composition": "Reveja a composição das credenciais de runtime de work/K3.",
@@ -1005,8 +1072,9 @@
       "codex_app_server": "Codex app-server",
       "grok_acp": "Grok ACP",
       "opencode_acp": "OpenCode ACP",
-      "gemini_acp": "Gemini CLI ACP",
+      "gemini_acp": "Antigravity ACP",
       "cursor_acp": "Cursor CLI ACP",
+      "acp": "ACP (agente do registo ACP)",
       "unknown": "Protocolo desconhecido"
     }
   },
@@ -1085,6 +1153,7 @@
     "shareOfWeek": "{{percent}}% da semana",
     "shareOfFiveHours": "{{percent}}% de 5 horas",
     "resets": "Repõe {{when}}",
+    "windowResets": "{{window}}: reinicia {{when}}",
     "unknown": "Utilização desconhecida",
     "limit": {
       "fiveHour": "Limite de 5 horas atingido",
@@ -1093,6 +1162,31 @@
       "weekResets": "Limite semanal atingido, repõe {{time}}",
       "other": "Limite atingido",
       "otherResets": "Limite atingido, repõe {{time}}"
+    },
+    "pace": {
+      "underPace": "Abaixo do ritmo",
+      "onTrack": "No ritmo",
+      "aheadOfPace": "Acima do ritmo",
+      "atLimit": "No limite"
     }
+  },
+  "fileSearch": {
+    "goToTitle": "Ir para o ficheiro",
+    "searchTitle": "Pesquisar nos ficheiros",
+    "description": "Encontre um ficheiro numa pasta e abra-o.",
+    "namePlaceholder": "Escreva parte do nome de um ficheiro",
+    "contentPlaceholder": "Pesquise no conteúdo desta pasta",
+    "folder": "Pasta",
+    "results": "Resultados",
+    "nameHint": "Escreva parte de um nome para encontrar um ficheiro.",
+    "contentHint": "Escreva uma palavra ou frase para pesquisar nos ficheiros.",
+    "searching": "A pesquisar…",
+    "empty": "Nada corresponde a «{{query}}».",
+    "truncated": "A mostrar os primeiros resultados",
+    "failed": "A pesquisa não pôde ser concluída.",
+    "foldersFailed": "Não foi possível carregar as pastas.",
+    "noFolder": "Ainda não há pastas para pesquisar.",
+    "addFolder": "Adicionar uma pasta",
+    "close": "fechar"
   }
 }

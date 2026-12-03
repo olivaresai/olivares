@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -148,6 +150,28 @@ func TestGRPCRESTAuthorizationParity(t *testing.T) {
 			t.Fatalf("duplicate parity row: %s", row.rpc)
 		}
 		covered[row.rpc] = row.rpc
+	}
+	// The registered folders are the sessions module's routes, which this harness does not
+	// mount. Each folder RPC is served as its REST twin through the same HTTP handler
+	// (grpcREST), and the named test of the sessions module holds each one to the answers
+	// REST gives: Unauthenticated signed out (401), PermissionDenied for a member (403),
+	// served for an administrator, InvalidArgument for a blank name (400). It must stay
+	// declared there.
+	const foldersParity = "TestTheServerFoldersOnGRPC"
+	src, err := os.ReadFile(filepath.Join("..", "sessions", "workspace_server_folders_test.go"))
+	if err != nil || !strings.Contains(string(src), "func "+foldersParity+"(") {
+		t.Fatalf("the folder RPCs' parity test %s is not declared in modules/sessions: %v", foldersParity, err)
+	}
+	for _, rpc := range []string{
+		apiv1.ControlPlane_ListFolders_FullMethodName,
+		apiv1.ControlPlane_RegisterFolder_FullMethodName,
+		apiv1.ControlPlane_RenameFolder_FullMethodName,
+		apiv1.ControlPlane_RemoveFolder_FullMethodName,
+	} {
+		if covered[rpc] != "" {
+			t.Fatalf("duplicate parity row: %s", rpc)
+		}
+		covered[rpc] = foldersParity
 	}
 	for name, info := range gs.GetServiceInfo() {
 		for _, method := range info.Methods {
@@ -365,10 +389,13 @@ func TestGRPCRESTAuthorizationParity(t *testing.T) {
 	}
 	bound := "Bearer " + r.body["token"].(string)
 	boundID := r.body["id"].(string)
-	allow := [resultCount]int{200, 200, 200, 201, 200, 403}
+	// The audit record is an administrator's read (ruling 33): a viewer, an editor and an
+	// editor's token are refused it by both transports before Community's 501 answers.
+	allow := [resultCount]int{200, 200, 200, 201, 403, 403}
 	adminAllow := allow
+	adminAllow[auditResult] = 200
 	adminAllow[ingestResult] = 200
-	read := [resultCount]int{200, 200, 200, 403, 200, 403}
+	read := [resultCount]int{200, 200, 200, 403, 403, 403}
 	unauth := [resultCount]int{200, 401, 401, 401, 401, 401}
 	denied := [resultCount]int{200, 403, 403, 403, 403, 403}
 	badTenant := [resultCount]int{200, 400, 400, 400, 400, 400}
@@ -399,8 +426,8 @@ func TestGRPCRESTAuthorizationParity(t *testing.T) {
 		{"padded-other-tenant", bound, "  " + other.String() + "  ", agents["alpha"], denied, nil, false},
 		{"other-workspace", tokens["confined"], tenant.String(), agents["beta"], [resultCount]int{200, 200, 403, 403, 200, 403}, []string{agents["alpha"]}, false},
 		{"unassigned-agent", tokens["confined"], tenant.String(), agents["unassigned"], [resultCount]int{200, 200, 403, 403, 200, 403}, []string{agents["alpha"]}, false},
-		{"empty-workspace", tokens["empty"], tenant.String(), agents["alpha"], [resultCount]int{200, 200, 403, 403, 200, 403}, []string{}, false},
-		{"missing-agent", tokens["viewer"], tenant.String(), model.NewID().String(), [resultCount]int{200, 200, 404, 403, 200, 403}, nil, false},
+		{"empty-workspace", tokens["empty"], tenant.String(), agents["alpha"], [resultCount]int{200, 200, 403, 403, 403, 403}, []string{}, false},
+		{"missing-agent", tokens["viewer"], tenant.String(), model.NewID().String(), [resultCount]int{200, 200, 404, 403, 403, 403}, nil, false},
 	} {
 		check(tc)
 	}

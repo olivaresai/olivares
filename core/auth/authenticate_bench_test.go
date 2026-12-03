@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,7 +62,12 @@ func benchAuthenticate(tb *testing.T, st store.Store, grants int) (p50, p99 time
 		tb.Fatalf("login: %v", err)
 	}
 
-	const reps = 2000
+	// Under -race the detector, not the code, sets the latency, and 2000 calls of the 1000-grant leg on SQLite
+	// took 472 s of a race shard's 70 minutes (race-full 44858860972, core-hot#b): a few calls keep the path raced.
+	reps := 2000
+	if auth.RaceDetectorEnabled {
+		reps = 20
+	}
 	lats := make([]time.Duration, 0, reps)
 	// One warm call outside the timing: the first connect/plan is not the property.
 	if _, err := a.Authenticate(ctx, token); err != nil {

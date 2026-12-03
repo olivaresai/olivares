@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { act } from 'react'
@@ -28,7 +28,8 @@ vi.mock('@/features/console/engine-restart', () => ({
     }),
 }))
 
-import { EditionSwitch } from './edition-switch'
+import { EditionSwitch, offeredSwitch } from './edition-switch'
+import type { EditionSwitchStep } from './use-engine-update'
 import {
   UpdatesSettings,
   updatesApi,
@@ -71,7 +72,9 @@ describe('Switch to the licensed edition', () => {
     renderIntel(<EditionSwitch />)
 
     await user.click(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     )
     const dialog = await screen.findByRole('dialog')
     expect(
@@ -99,6 +102,37 @@ describe('Switch to the licensed edition', () => {
     )
   })
 
+  it('names an Engineer license Engineer: the button, the section and the confirmation', async () => {
+    // The engine's answer for a Community build holding an Engineer license
+    // (cmd/olivares/editionswitch.go withEdition): to "engineer", the same licensed build.
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...switching,
+      edition_switch: {
+        ...switching.edition_switch!,
+        to: 'engineer',
+        command: 'olivares upgrade --edition engineer',
+        then: 'Then restart the service to run the licensed build. Your data stays where it is.',
+      },
+    })
+    const user = userEvent.setup()
+    renderIntel(<EditionSwitch />)
+    const button = await screen.findByRole('button', {
+      name: 'Switch to Olivares AI Engineer',
+    })
+    expect(
+      screen.getByRole('region', { name: 'Switch to Olivares AI Engineer' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Business/)).toBeNull()
+    await user.click(button)
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      within(dialog).getByRole('heading', {
+        name: 'Switch to Olivares AI Engineer?',
+      }),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Business/)).toBeNull()
+  })
+
   it('says the restart is onto the licensed edition, not onto a new version', async () => {
     vi.spyOn(updatesApi, 'get').mockResolvedValue({
       ...switching,
@@ -107,7 +141,9 @@ describe('Switch to the licensed edition', () => {
     const user = userEvent.setup()
     renderIntel(<EditionSwitch />)
     await user.click(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     )
     const dialog = await screen.findByRole('dialog')
     expect(
@@ -127,7 +163,9 @@ describe('Switch to the licensed edition', () => {
     const user = userEvent.setup()
     renderIntel(<EditionSwitch />)
     await user.click(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     )
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', {
@@ -152,7 +190,9 @@ describe('Switch to the licensed edition', () => {
     const user = userEvent.setup()
     renderIntel(<EditionSwitch />)
     await user.click(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     )
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', {
@@ -177,7 +217,9 @@ describe('Switch to the licensed edition', () => {
     const user = userEvent.setup()
     renderIntel(<EditionSwitch />)
     await user.click(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     )
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', {
@@ -197,8 +239,71 @@ describe('Switch to the licensed edition', () => {
     })
     renderIntel(<EditionSwitch />)
     expect(
-      await screen.findByRole('button', { name: 'Switch to Enterprise' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business (Olivares AI Enterprise contract)',
+      }),
     ).toBeEnabled()
+  })
+
+  // On a Community build, an Engineer license moves to the same licensed build, and
+  // the button said «Switch to Olivares AI Business». It names the edition the engine says it moves to.
+  it.each([
+    ['engineer', 'Olivares AI Engineer'],
+    ['business', 'Olivares AI Business'],
+    ['enterprise', 'Olivares AI Business (Olivares AI Enterprise contract)'],
+  ] as const)('names the edition the step moves to: %s', async (to, name) => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...switching,
+      edition_switch: { ...switching.edition_switch!, to },
+    })
+    renderIntel(<EditionSwitch />)
+    expect(
+      await screen.findByRole('button', { name: `Switch to ${name}` }),
+    ).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: /^Switch to / })).toHaveLength(
+      1,
+    )
+  })
+
+  // The rule itself, read without a render: a render that shows nothing proves little.
+  it('offers the step only from a Community build, to an edition it can name', () => {
+    expect(offeredSwitch(switching)).toBe(switching.edition_switch)
+    expect(
+      offeredSwitch({ ...switching, edition: 'enterprise' }),
+    ).toBeUndefined()
+    const platinum = {
+      ...switching.edition_switch!,
+      to: 'platinum' as EditionSwitchStep['to'],
+    }
+    expect(
+      offeredSwitch({ ...switching, edition_switch: platinum }),
+    ).toBeUndefined()
+    expect(offeredSwitch(undefined)).toBeUndefined()
+  })
+
+  it('offers no switch on a licensed build, nor to an edition it cannot name', async () => {
+    const get = vi.spyOn(updatesApi, 'get')
+    // The licensed build (the engine's "enterprise" build string) already runs what the
+    // license entitles: whatever the status says, there is no switch to Business on it.
+    get.mockResolvedValue({ ...switching, edition: 'enterprise' })
+    const { container, unmount } = renderIntel(<EditionSwitch />)
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    await act(async () => {})
+    expect(container).toBeEmptyDOMElement()
+    unmount()
+
+    // An edition this console does not know is never shown as another one.
+    get.mockResolvedValue({
+      ...switching,
+      edition_switch: {
+        ...switching.edition_switch!,
+        to: 'platinum' as EditionSwitchStep['to'],
+      },
+    })
+    const second = renderIntel(<EditionSwitch />)
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(second.container).toBeEmptyDOMElement()
   })
 
   it('shows the exact command and no button where the engine cannot take the step', async () => {
@@ -252,7 +357,7 @@ describe('Switch to the licensed edition', () => {
       await screen.findByText(/the licensed download needs a token/),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Switch to Business' }),
+      screen.getByRole('button', { name: 'Switch to Olivares AI Business' }),
     ).toBeEnabled()
   })
 
@@ -278,7 +383,9 @@ describe('Switch to the licensed edition', () => {
     const user = userEvent.setup()
     renderIntel(<EditionSwitch />)
     await user.click(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     )
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', {
@@ -297,7 +404,9 @@ describe('Settings > Updates on a Community build with a Business license', () =
     vi.spyOn(updatesApi, 'get').mockResolvedValue(switching)
     renderIntel(<UpdatesSettings />)
     expect(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     ).toBeEnabled()
     expect(screen.queryByRole('button', { name: /^Update to/ })).toBeNull()
   })
@@ -368,7 +477,9 @@ describe('Settings > Updates on a Community build with a Business license', () =
     const user = userEvent.setup()
     renderIntel(<UpdatesSettings />)
     await user.click(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     )
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', {
@@ -393,7 +504,9 @@ describe('Settings > Updates on a Community build with a Business license', () =
     const user = userEvent.setup()
     renderIntel(<UpdatesSettings />)
     await user.click(
-      await screen.findByRole('button', { name: 'Switch to Business' }),
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Business',
+      }),
     )
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', {
@@ -417,5 +530,92 @@ describe('Settings > Updates on a Community build with a Business license', () =
     expect(
       await screen.findAllByText(/the licensed download needs a token/),
     ).toHaveLength(1)
+  })
+})
+
+describe('Download token and license connect helper when console_action is false', () => {
+  it('lets a tarball or Docker admin paste a download token, build license connect, and re-check to unlock the button', async () => {
+    const get = vi.spyOn(updatesApi, 'get')
+    get.mockResolvedValueOnce({
+      ...switching,
+      edition_switch: {
+        to: 'engineer',
+        install: 'container',
+        command:
+          'docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition engineer --yes',
+        then: 'Then restart the container. It needs a download token.',
+        console_action: false,
+      },
+    })
+    const user = userEvent.setup()
+    renderIntel(<EditionSwitch />)
+
+    const tokenInput = await screen.findByLabelText('Download token')
+    await user.type(tokenInput, "tok_'secret")
+    expect(
+      screen.getByText(
+        "export OLIVARES_UPGRADE_TOKEN='tok_'\\''secret' && docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition engineer --yes",
+      ),
+    ).toBeInTheDocument()
+
+    await user.click(
+      screen.getByText(
+        /Or connect this server once \(olivares license connect\)/,
+      ),
+    )
+    await user.type(screen.getByLabelText('Business ID'), 'bus_1')
+    await user.type(screen.getByLabelText('Holder ID'), 'sub_2')
+    await user.type(screen.getByLabelText('License ID'), 'lic_3')
+    expect(
+      screen.getByText(
+        "docker compose exec olivares olivares license connect start --data-dir /var/lib/olivares --business-id 'bus_1' --holder-id 'sub_2' --license-id 'lic_3'",
+      ),
+    ).toBeInTheDocument()
+
+    get.mockResolvedValueOnce({
+      ...switching,
+      edition_switch: {
+        to: 'engineer',
+        install: 'container',
+        command:
+          'docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition engineer --yes',
+        then: 'Then restart the container.',
+        console_action: true,
+      },
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'Check connection status' }),
+    )
+    expect(
+      await screen.findByRole('button', {
+        name: 'Switch to Olivares AI Engineer',
+      }),
+    ).toBeEnabled()
+  })
+
+  it('shows license connect without a download token box on Olivares AI Server appliance installs', async () => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...switching,
+      edition_switch: {
+        to: 'business',
+        install: 'appliance' as EditionSwitchStep['install'],
+        command: 'sudo systemctl start olivares-edition.service',
+        then: 'Starts olivares-edition.service to swap the package.',
+        console_action: false,
+      },
+    })
+    const user = userEvent.setup()
+    renderIntel(<EditionSwitch />)
+
+    expect(
+      await screen.findByText('sudo systemctl start olivares-edition.service'),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Download token')).toBeNull()
+    await user.type(screen.getByLabelText('Business ID'), 'bus_9')
+    expect(
+      screen.getByText(
+        "sudo olivares license connect start --data-dir /var/lib/olivares --business-id 'bus_9' --holder-id <id> --license-id <id>",
+      ),
+    ).toBeInTheDocument()
   })
 })

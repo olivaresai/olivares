@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -88,7 +89,8 @@ func openCodeKeyLaunch(t *testing.T, in CreateProviderRecordInput) (map[string]s
 	if err != nil {
 		return nil, err // a record OpenCode cannot be held to is refused when it is bound
 	}
-	p := CreateRunParams{ProviderProfileRef: profile.Ref}
+	// A person launches it: a key-backed profile runs in its launcher's own home.
+	p := CreateRunParams{ProviderProfileRef: profile.Ref, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser}
 	if err := m.resolveLaunchProfileInto(context.Background(), tenant, &p); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +209,7 @@ func TestOpenCodeSavedEndpointModelDoesNotShadowAnExplicitNativeChoice(t *testin
 		ConfigHome: t.TempDir(), UserHome: t.TempDir(), AuthSource: AuthSourceManagedInjection, ProviderRecordRef: rec.Ref})
 	for _, tc := range []struct{ name, explicit, want string }{{"saved endpoint ID", "", native}, {"explicit native choice", raw, raw}} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := CreateRunParams{ProviderProfileRef: profile.Ref, Model: tc.explicit}
+			p := CreateRunParams{ProviderProfileRef: profile.Ref, Model: tc.explicit, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser}
 			if err := m.resolveLaunchProfileInto(t.Context(), tenant, &p); err != nil {
 				t.Fatal(err)
 			}
@@ -292,7 +294,9 @@ func TestOpenCodeRuntimeKeyRecordConfinesTheChildOnLaunchAndResume(t *testing.T)
 		t.Fatal("a bound provider must not require a separate own-login credential")
 		return false, false, nil
 	}
-	first := setOpenCodeFixture(t, prof, openCodeFixture{SessionID: "ses-key"})
+	// The fixture is read from where the child runs: openCodeLaunch's launcher's own home.
+	own := launcherHomes(t, m, tenant, prof, "user:u1")
+	first := setOpenCodeFixture(t, own, openCodeFixture{SessionID: "ses-key"})
 	run, err := openCodeLaunch(t, m, tenant, prof)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -305,7 +309,7 @@ func TestOpenCodeRuntimeKeyRecordConfinesTheChildOnLaunchAndResume(t *testing.T)
 	if _, err := m.stopRun(context.Background(), tenant, run.RunRef, "user:u1", model.ActorUser); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
-	resumeRecord := setOpenCodeFixture(t, prof, openCodeFixture{RecordPath: filepath.Join(prof.ConfigHome, "resume.json"), ResumeEmptyObject: true})
+	resumeRecord := setOpenCodeFixture(t, own, openCodeFixture{RecordPath: filepath.Join(own.ConfigHome, "resume.json"), ResumeEmptyObject: true})
 	resumed, err := m.resumeRun(context.Background(), tenant, run.RunRef, "user:u1", model.ActorUser, "")
 	if err != nil {
 		t.Fatalf("resume: %v", err)
@@ -392,6 +396,7 @@ func TestOpenCodeRefusesAnyHostManagedConfig(t *testing.T) {
 // that any other openai_compatible address still gets.
 func TestOpenCodeOnAPresetKeyEnablesOpenCodesNativeProviderAtItsCatalogURL(t *testing.T) {
 	for _, tc := range []struct{ ref, provider string }{
+		{"deepseek", "deepseek"},
 		{"openrouter", "openrouter"},
 		{"mistral", "mistral"},
 		{"moonshot", "moonshotai"}, // OpenCode's own id differs from the catalog ref
@@ -427,15 +432,73 @@ func TestOpenCodeOnAPresetKeyEnablesOpenCodesNativeProviderAtItsCatalogURL(t *te
 	}
 }
 
-// DeepSeek's openai_compatible preset is the governed service row (service=deepseek):
-// native sessions on it are refused regardless of driver (errServiceProviderNative), so
-// it never reaches OpenCode's confinement; the catalog still names its OpenCode id for
-// the day that service is opened to native sessions (openCodeNativeProviderID).
-func TestOpenCodeRefusesTheGovernedDeepSeekPreset(t *testing.T) {
-	_, err := openCodeKeyLaunch(t, CreateProviderRecordInput{
-		Kind: ProviderKindOpenAICompatible, DisplayName: "DeepSeek", APIKey: testProviderKey, Service: modelprovider.ServiceDeepSeek,
-	})
-	if err == nil || !strings.Contains(err.Error(), "native sessions cannot use it yet") {
-		t.Fatalf("launch on the governed deepseek preset = %v, want the native-session refusal", err)
+// Local runtimes (Ollama, vLLM, llama.cpp, LM Studio) discover models without a vault key
+// and bind cleanly into OpenCode, Codex, and Qwen Code managed sessions.
+func TestLocalRuntimesBindManagedSessions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"Qwen/Qwen2.5-Coder-32B-Instruct"}]}`))
+	}))
+	defer srv.Close()
+	probe := &fakeProbe{result: ProviderProbeResult{Models: []string{"Qwen/Qwen2.5-Coder-32B-Instruct"}}}
+	for _, ref := range []string{"vllm", "llamacpp", "lmstudio"} {
+		t.Run(ref, func(t *testing.T) {
+			row, ok := modelprovider.LookupPreset(ref)
+			if !ok {
+				t.Fatalf("no catalog preset %q", ref)
+			}
+			m, _, tenant, _ := newRuntimeHarness(t, WithProviderProbe(probe))
+			customURL := srv.URL + "/v1"
+			rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
+				Kind: ProviderKindOpenAICompatible, DisplayName: row.Title, Service: ref, BaseURL: customURL,
+			})
+			probed, err := m.TestProviderRecord(context.Background(), tenant, rec.Ref)
+			if err != nil || probed.ProbeState != ProbeOK || len(probed.Models) != 1 {
+				t.Fatalf("probe local preset %s: state=%q models=%v err=%v", ref, probed.ProbeState, probed.Models, err)
+			}
+			for _, driver := range []string{providerDriverOpenCode, providerDriverCodex, "qwen-code"} {
+				cred, credEnv, err := m.mintFromProviderRecord(context.Background(), tenant, driver, rec.Ref)
+				if err != nil {
+					t.Fatalf("mint %s on local preset %s = %v", driver, ref, err)
+				}
+				merged := envMap(credEnv)
+				if merged["OPENAI_API_KEY"] != "local" || merged["OPENAI_BASE_URL"] != customURL {
+					t.Fatalf("%s on %s: env=%v", driver, ref, merged)
+				}
+				if driver == providerDriverOpenCode {
+					drvEnv := (openCodeDriver{}).LaunchEnv(DriverLaunch{
+						BoundProvider: cred.bound,
+						LocalModels:   cred.localModels,
+						Model:         "Qwen/Qwen2.5-Coder-32B-Instruct",
+					})
+					assertOpenCodeConfined(t, envMap(append(credEnv, drvEnv...)), "olivares_local")
+				}
+			}
+		})
 	}
+	t.Run("ollama", func(t *testing.T) {
+		m, _, tenant, _ := newRuntimeHarness(t, WithProviderProbe(probe))
+		rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
+			Kind: ProviderKindOllama, DisplayName: "Local Ollama", BaseURL: srv.URL,
+		})
+		probed, err := m.TestProviderRecord(context.Background(), tenant, rec.Ref)
+		if err != nil || probed.ProbeState != ProbeOK {
+			t.Fatalf("probe ollama: state=%q err=%v", probed.ProbeState, err)
+		}
+		for _, driver := range []string{providerDriverOpenCode, providerDriverCodex, "qwen-code"} {
+			cred, credEnv, err := m.mintFromProviderRecord(context.Background(), tenant, driver, rec.Ref)
+			if err != nil {
+				t.Fatalf("mint %s on ollama = %v", driver, err)
+			}
+			if cred.localModelEndpoint != srv.URL+"/v1" {
+				t.Fatalf("%s on ollama: localModelEndpoint=%q", driver, cred.localModelEndpoint)
+			}
+			if driver == "qwen-code" {
+				merged := envMap(credEnv)
+				if merged["OPENAI_API_KEY"] != "ollama" || merged["OPENAI_BASE_URL"] != srv.URL+"/v1" {
+					t.Fatalf("qwen-code on ollama: env=%v", merged)
+				}
+			}
+		}
+	})
 }

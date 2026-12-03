@@ -1,7 +1,12 @@
 [
   {
     "finding": "postgres: published migration removed or rewritten: eventing/postgres/0001_event_id_unique.sql",
-    "path": ["migrations", "postgres", "files", "eventing/postgres/0001_event_id_unique.sql"],
+    "path": [
+      "migrations",
+      "postgres",
+      "files",
+      "eventing/postgres/0001_event_id_unique.sql"
+    ],
     "published": "3ef609d4579422544045c78a88adf24ee2ac9804d4546b367d89efe70ef8e4eb",
     "candidate": "50cf4c2e3b22182775f326c8c4864947a98b5546be189a7b270779e57bedfb4b",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -9,7 +14,12 @@
   },
   {
     "finding": "postgres: published migration removed or rewritten: eventing/postgres/0002_subscription_auth_retry.sql",
-    "path": ["migrations", "postgres", "files", "eventing/postgres/0002_subscription_auth_retry.sql"],
+    "path": [
+      "migrations",
+      "postgres",
+      "files",
+      "eventing/postgres/0002_subscription_auth_retry.sql"
+    ],
     "published": "4c7d5465b89888fe32cc9faf5fb7858eb6de20c458295da39da6eec20df24df7",
     "candidate": "7631cbeec1eacbc26fd08737b1843e19232eeaadc17a53d22d03753d6e1f883c",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -17,7 +27,12 @@
   },
   {
     "finding": "postgres: published migration removed or rewritten: eventing/postgres/0003_writer_fence_fn.sql",
-    "path": ["migrations", "postgres", "files", "eventing/postgres/0003_writer_fence_fn.sql"],
+    "path": [
+      "migrations",
+      "postgres",
+      "files",
+      "eventing/postgres/0003_writer_fence_fn.sql"
+    ],
     "published": "6adc2d2e488d356b3358dae6a02629d55b855bba2dfa21445425a19aed7ee623",
     "candidate": "edcedfe7d8b9ddd8d3b7541ee7c462f3cc1a726c7e978ea8f2fa34576a4e1fc4",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -25,7 +40,12 @@
   },
   {
     "finding": "postgres: published migration removed or rewritten: eventing/postgres/0004_writer_fence_delete_fn.sql",
-    "path": ["migrations", "postgres", "files", "eventing/postgres/0004_writer_fence_delete_fn.sql"],
+    "path": [
+      "migrations",
+      "postgres",
+      "files",
+      "eventing/postgres/0004_writer_fence_delete_fn.sql"
+    ],
     "published": "8cb997ba41b7e91906b934a08b78f8a34320e2752e38eb5842969b2603dd5f9c",
     "candidate": "3b21e554913c49fe83214d7a5a0cc1315bad39d871c5cd224e2442308b1b997f",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -33,7 +53,12 @@
   },
   {
     "finding": "postgres: published migration removed or rewritten: eventing/postgres/0005_writer_fence_triggers.sql",
-    "path": ["migrations", "postgres", "files", "eventing/postgres/0005_writer_fence_triggers.sql"],
+    "path": [
+      "migrations",
+      "postgres",
+      "files",
+      "eventing/postgres/0005_writer_fence_triggers.sql"
+    ],
     "published": "61eb8a535282d45419ca25620fbf3529ea54cec99e827ab2f9404e24496a565a",
     "candidate": "6e94849fea09426e72ef76df7731b2aad760cc57d0e904c0ba0199bf57beeff8",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -41,7 +66,12 @@
   },
   {
     "finding": "postgres: published migration removed or rewritten: sessions/postgres/0024_work_handoff_vacant_transfer.sql",
-    "path": ["migrations", "postgres", "files", "sessions/postgres/0024_work_handoff_vacant_transfer.sql"],
+    "path": [
+      "migrations",
+      "postgres",
+      "files",
+      "sessions/postgres/0024_work_handoff_vacant_transfer.sql"
+    ],
     "published": "0e5abb7142700d1e54951e82feb6d15ff957edfcb0e97892154ecf627588a479",
     "candidate": "db54e0ba0957e0022997a18981afeff9984802d704eb5029e6d2b24046531e4d",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -49,7 +79,12 @@
   },
   {
     "finding": "sqlite: published migration removed or rewritten: eventing/sqlite/0001_event_id_unique.sql",
-    "path": ["migrations", "sqlite", "files", "eventing/sqlite/0001_event_id_unique.sql"],
+    "path": [
+      "migrations",
+      "sqlite",
+      "files",
+      "eventing/sqlite/0001_event_id_unique.sql"
+    ],
     "published": "3ef609d4579422544045c78a88adf24ee2ac9804d4546b367d89efe70ef8e4eb",
     "candidate": "50cf4c2e3b22182775f326c8c4864947a98b5546be189a7b270779e57bedfb4b",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -57,7 +92,12 @@
   },
   {
     "finding": "sqlite: published migration removed or rewritten: eventing/sqlite/0002_subscription_auth_retry.sql",
-    "path": ["migrations", "sqlite", "files", "eventing/sqlite/0002_subscription_auth_retry.sql"],
+    "path": [
+      "migrations",
+      "sqlite",
+      "files",
+      "eventing/sqlite/0002_subscription_auth_retry.sql"
+    ],
     "published": "87193e7556f1cd973d2bb52f51fdfde51f0c5db4760591410d545d800130e7de",
     "candidate": "fbc3256f89b8ac890e34a845c9e8180b2f3a6f916065e27f20ea2e88a534a928",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -65,7 +105,12 @@
   },
   {
     "finding": "sqlite: published migration removed or rewritten: eventing/sqlite/0003_writer_fence_subscription_ins.sql",
-    "path": ["migrations", "sqlite", "files", "eventing/sqlite/0003_writer_fence_subscription_ins.sql"],
+    "path": [
+      "migrations",
+      "sqlite",
+      "files",
+      "eventing/sqlite/0003_writer_fence_subscription_ins.sql"
+    ],
     "published": "edd0190f7d74b298b5fb81d9ce85bea123d1246252c21ef1ff82c4792d38831f",
     "candidate": "c53a2cd24d065bdcaa4ee151d25aabde03e7b73ab3bba09e86169675884fd97f",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -73,7 +118,12 @@
   },
   {
     "finding": "sqlite: published migration removed or rewritten: eventing/sqlite/0004_writer_fence_subscription_upd.sql",
-    "path": ["migrations", "sqlite", "files", "eventing/sqlite/0004_writer_fence_subscription_upd.sql"],
+    "path": [
+      "migrations",
+      "sqlite",
+      "files",
+      "eventing/sqlite/0004_writer_fence_subscription_upd.sql"
+    ],
     "published": "165dce5a39938faccf5275419a510b3d75bfb9bf6e494e2db0ca7ec30073ec70",
     "candidate": "c7e5d919fa6cae6f6340974d24eeac1299255920e356ccd8f59888634d97e062",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -81,7 +131,12 @@
   },
   {
     "finding": "sqlite: published migration removed or rewritten: eventing/sqlite/0005_writer_fence_sink_ins.sql",
-    "path": ["migrations", "sqlite", "files", "eventing/sqlite/0005_writer_fence_sink_ins.sql"],
+    "path": [
+      "migrations",
+      "sqlite",
+      "files",
+      "eventing/sqlite/0005_writer_fence_sink_ins.sql"
+    ],
     "published": "f67ca5a4fc545ec22a7225275b27be91429b6f1533e296163f3bb8ee831bdcc1",
     "candidate": "ffb7940f79cf8196eeebec5dadb966e40c82e9cb14dde7d5530b5c0f345d461f",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -89,7 +144,12 @@
   },
   {
     "finding": "sqlite: published migration removed or rewritten: eventing/sqlite/0006_writer_fence_sink_upd.sql",
-    "path": ["migrations", "sqlite", "files", "eventing/sqlite/0006_writer_fence_sink_upd.sql"],
+    "path": [
+      "migrations",
+      "sqlite",
+      "files",
+      "eventing/sqlite/0006_writer_fence_sink_upd.sql"
+    ],
     "published": "2a2592e85fec9d340d2bb5d35bac60e60c12a189e75b43ab98ab70e5a4fe8fbe",
     "candidate": "f9885975b88ecc2279f15305983da09211ffa62255aa79370abf4318690e27d5",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -97,7 +157,12 @@
   },
   {
     "finding": "sqlite: published migration removed or rewritten: eventing/sqlite/0007_writer_fence_sink_del.sql",
-    "path": ["migrations", "sqlite", "files", "eventing/sqlite/0007_writer_fence_sink_del.sql"],
+    "path": [
+      "migrations",
+      "sqlite",
+      "files",
+      "eventing/sqlite/0007_writer_fence_sink_del.sql"
+    ],
     "published": "1e57a4caaedb8bebdd6bcc73703eb00b879fdeb1aa6835a158d737af3ef23332",
     "candidate": "358842e81b586bf93bb12f295beb0f85941a5ccc3ea3dcc3fcdc205f15b293d9",
     "reason": "Only SQL comments differ; the complete exported SQL bytes equal the published migration.",
@@ -105,290 +170,1764 @@
   },
   {
     "finding": "openapi: GET /v1/access-edges ('query', 'limit'): changed default",
-    "path": ["openapi", "paths", "/v1/access-edges", "get", "parameters", {"in": "query", "name": "limit"}],
-    "published": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 50, "maximum": 1000, "minimum": 1, "type": "integer"}},
-    "candidate": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 100, "maximum": 1000, "minimum": 1, "type": "integer"}},
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/access-edges",
+      "get",
+      "parameters",
+      {
+        "in": "query",
+        "name": "limit"
+      }
+    ],
+    "published": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 50,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "candidate": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 100,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
     "reason": "The documented default 50 was corrected to the unchanged effective default 100; explicit limit=50 remains accepted.",
     "evidence": "core/api/handlers_core.go: parseListQuery leaves omitted limit unset; core/internal/store/sqlstore/generic.go defaults it to 100. Published Go, Python, TypeScript and Java generated operations pass caller queries without inserting a limit."
   },
   {
     "finding": "openapi: GET /v1/agents ('query', 'limit'): changed default",
-    "path": ["openapi", "paths", "/v1/agents", "get", "parameters", {"in": "query", "name": "limit"}],
-    "published": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 50, "maximum": 1000, "minimum": 1, "type": "integer"}},
-    "candidate": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 100, "maximum": 1000, "minimum": 1, "type": "integer"}},
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/agents",
+      "get",
+      "parameters",
+      {
+        "in": "query",
+        "name": "limit"
+      }
+    ],
+    "published": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 50,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "candidate": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 100,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
     "reason": "The documented default 50 was corrected to the unchanged effective default 100; explicit limit=50 remains accepted.",
     "evidence": "core/api/handlers_core.go: parseListQuery leaves omitted limit unset; core/internal/store/sqlstore/generic.go defaults it to 100. Published Go, Python, TypeScript and Java generated operations pass caller queries without inserting a limit."
   },
   {
     "finding": "openapi: GET /v1/audit ('query', 'limit'): changed default",
-    "path": ["openapi", "paths", "/v1/audit", "get", "parameters", {"in": "query", "name": "limit"}],
-    "published": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 50, "maximum": 1000, "minimum": 1, "type": "integer"}},
-    "candidate": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 100, "maximum": 1000, "minimum": 1, "type": "integer"}},
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/audit",
+      "get",
+      "parameters",
+      {
+        "in": "query",
+        "name": "limit"
+      }
+    ],
+    "published": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 50,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "candidate": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 100,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
     "reason": "The documented default 50 was corrected to the unchanged effective default 100; explicit limit=50 remains accepted.",
     "evidence": "core/api/handlers_audit.go: auditListInto and handleSystemAuditList default to 100. Published Go, Python, TypeScript and Java generated operations pass caller queries without inserting a limit."
   },
   {
     "finding": "openapi: GET /v1/audit/system ('query', 'limit'): changed default",
-    "path": ["openapi", "paths", "/v1/audit/system", "get", "parameters", {"in": "query", "name": "limit"}],
-    "published": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 50, "maximum": 1000, "minimum": 1, "type": "integer"}},
-    "candidate": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 100, "maximum": 1000, "minimum": 1, "type": "integer"}},
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/audit/system",
+      "get",
+      "parameters",
+      {
+        "in": "query",
+        "name": "limit"
+      }
+    ],
+    "published": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 50,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "candidate": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 100,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
     "reason": "The documented default 50 was corrected to the unchanged effective default 100; explicit limit=50 remains accepted.",
     "evidence": "core/api/handlers_audit.go: auditListInto and handleSystemAuditList default to 100. Published Go, Python, TypeScript and Java generated operations pass caller queries without inserting a limit."
   },
   {
     "finding": "openapi: GET /v1/users ('query', 'limit'): changed default",
-    "path": ["openapi", "paths", "/v1/users", "get", "parameters", {"in": "query", "name": "limit"}],
-    "published": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 50, "maximum": 1000, "minimum": 1, "type": "integer"}},
-    "candidate": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 100, "maximum": 1000, "minimum": 1, "type": "integer"}},
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/users",
+      "get",
+      "parameters",
+      {
+        "in": "query",
+        "name": "limit"
+      }
+    ],
+    "published": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 50,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "candidate": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 100,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
     "reason": "The documented default 50 was corrected to the unchanged effective default 100; explicit limit=50 remains accepted.",
     "evidence": "core/api/handlers_core.go: parseListQuery leaves omitted limit unset; core/internal/store/sqlstore/generic.go defaults it to 100. Published Go, Python, TypeScript and Java generated operations pass caller queries without inserting a limit."
   },
   {
     "finding": "openapi: GET /v1/workspaces ('query', 'limit'): changed default",
-    "path": ["openapi", "paths", "/v1/workspaces", "get", "parameters", {"in": "query", "name": "limit"}],
-    "published": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 50, "maximum": 1000, "minimum": 1, "type": "integer"}},
-    "candidate": {"description": "Maximum number of items to return.", "in": "query", "name": "limit", "required": false, "schema": {"default": 100, "maximum": 1000, "minimum": 1, "type": "integer"}},
+    "path": [
+      "openapi",
+      "paths",
+      "/v1/workspaces",
+      "get",
+      "parameters",
+      {
+        "in": "query",
+        "name": "limit"
+      }
+    ],
+    "published": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 50,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "candidate": {
+      "description": "Maximum number of items to return.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+        "default": 100,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
     "reason": "The documented default 50 was corrected to the unchanged effective default 100; explicit limit=50 remains accepted.",
     "evidence": "core/api/handlers_core.go: parseListQuery leaves omitted limit unset; core/internal/store/sqlstore/generic.go defaults it to 100. Published Go, Python, TypeScript and Java generated operations pass caller queries without inserting a limit."
   },
   {
+    "finding": "openapi: POST /v1/console/appliance/storage/authorize: operation removed",
+    "path": [
+      "openapi",
+      "tags",
+      {
+        "name": "console"
+      }
+    ],
+    "published": {
+      "description": "Console admin operations (secrets, sources, connectors, SSO, license)",
+      "name": "console"
+    },
+    "candidate": {
+      "description": "Console admin operations (secrets, sources, connectors, SSO, license)",
+      "name": "console"
+    },
+    "reason": "The operation answered only the Appliance Console's storage step-up: it asked the authorizer about one backup or grow act on a disk before the console's storage page ran it. That page and its acts are gone; Cockpit Storage prepares disks and the operating system authorizes host acts. The owner removed the operation before 1.0 (ruling of 2026-11-14: removed, pre-1.0, no users).",
+    "evidence": "core/api/storage_authority.go, its route in core/api/server.go, its OpenAPI operation in core/api/openapi.go and its permission row in core/api/openapi_permissions.go are removed; git grep finds no caller of storage/authorize or authorizeStorageIntent in web/src, sdk/, cmd/, core/ or modules/ outside the regenerated clients. A removed operation has no candidate value, so the row is pinned at the console tag the published 0.9 operation carried (tags: [console]); core/api/openapi.go declares that tag unchanged."
+  },
+  {
     "finding": "olivares db init: flag app-role metadata default changed; native effective default preserved",
-    "path": ["cli", "commands", {"path": "olivares db init"}, "flags", {"name": "app-role"}],
-    "published": {"name": "app-role", "type": "string", "default": "olivares_app", "usage": "application role (runtime traffic; NOSUPERUSER NOBYPASSRLS)", "effective_default": "olivares_app"},
-    "candidate": {"name": "app-role", "type": "string", "default": "", "usage": "application role (runtime traffic; NOSUPERUSER NOBYPASSRLS; default olivares_app; with --data-dir, generated)", "effective_default": "olivares_app"},
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares db init"
+      },
+      "flags",
+      {
+        "name": "app-role"
+      }
+    ],
+    "published": {
+      "name": "app-role",
+      "type": "string",
+      "default": "olivares_app",
+      "usage": "application role (runtime traffic; NOSUPERUSER NOBYPASSRLS)",
+      "effective_default": "olivares_app"
+    },
+    "candidate": {
+      "name": "app-role",
+      "type": "string",
+      "default": "",
+      "usage": "application role (runtime traffic; NOSUPERUSER NOBYPASSRLS; default olivares_app; with --data-dir, generated)",
+      "effective_default": "olivares_app"
+    },
     "reason": "The optional data-directory mode has different flag metadata; classic omitted-input behavior is unchanged.",
     "evidence": "cmd/olivares/cmd_db.go and the actual published/candidate db init provisioning JSON both retain 'olivares_app' for app-role."
   },
   {
     "finding": "olivares db init: flag database metadata default changed; native effective default preserved",
-    "path": ["cli", "commands", {"path": "olivares db init"}, "flags", {"name": "database"}],
-    "published": {"name": "database", "type": "string", "default": "olivares", "usage": "application database name to create/own", "effective_default": "olivares"},
-    "candidate": {"name": "database", "type": "string", "default": "", "usage": "application database name to create/own (default olivares; with --data-dir, generated for that installation)", "effective_default": "olivares"},
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares db init"
+      },
+      "flags",
+      {
+        "name": "database"
+      }
+    ],
+    "published": {
+      "name": "database",
+      "type": "string",
+      "default": "olivares",
+      "usage": "application database name to create/own",
+      "effective_default": "olivares"
+    },
+    "candidate": {
+      "name": "database",
+      "type": "string",
+      "default": "",
+      "usage": "application database name to create/own (default olivares; with --data-dir, generated for that installation)",
+      "effective_default": "olivares"
+    },
     "reason": "The optional data-directory mode has different flag metadata; classic omitted-input behavior is unchanged.",
     "evidence": "cmd/olivares/cmd_db.go and the actual published/candidate db init provisioning JSON both retain 'olivares' for database."
   },
   {
     "finding": "olivares db init: flag sslmode metadata default changed; native effective default preserved",
-    "path": ["cli", "commands", {"path": "olivares db init"}, "flags", {"name": "sslmode"}],
-    "published": {"name": "sslmode", "type": "string", "default": "verify-full", "usage": "libpq sslmode for the printed DSN hints", "effective_default": "verify-full"},
-    "candidate": {"name": "sslmode", "type": "string", "default": "", "usage": "libpq sslmode (default verify-full for the printed DSN hints; with --data-dir, prefer for local hosts/sockets and verify-full for remote hosts; preserves an explicit DSN mode)", "effective_default": "verify-full"},
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares db init"
+      },
+      "flags",
+      {
+        "name": "sslmode"
+      }
+    ],
+    "published": {
+      "name": "sslmode",
+      "type": "string",
+      "default": "verify-full",
+      "usage": "libpq sslmode for the printed DSN hints",
+      "effective_default": "verify-full"
+    },
+    "candidate": {
+      "name": "sslmode",
+      "type": "string",
+      "default": "",
+      "usage": "libpq sslmode (default verify-full for the printed DSN hints; with --data-dir, prefer for local hosts/sockets and verify-full for remote hosts; preserves an explicit DSN mode)",
+      "effective_default": "verify-full"
+    },
     "reason": "The optional data-directory mode has different flag metadata; classic omitted-input behavior is unchanged.",
     "evidence": "cmd/olivares/cmd_db.go and the actual published/candidate db init provisioning JSON both retain 'verify-full' for sslmode."
   },
   {
     "finding": "olivares tenants create: command removed",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants ls: command removed",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants rm: command removed",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants set-region: command removed",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants set-status: command removed",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed allow-cleartext",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed ca-cert",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed insecure",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed pin-sha256",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed server",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed tenant",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed timeout",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed token",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares tenants: flag removed token-file",
-    "path": ["cli", "commands", {"path": "olivares tenants"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares tenants"
+      },
+      "short"
+    ],
     "published": "Organizations: create, list, suspend, delete",
-    "candidate": "Organization management requires Enterprise",
-    "reason": "Managing several organizations moved to the Enterprise edition. Community keeps the organization created by setup; `olivares tenants` remains and exits 9 naming the edition that provides it.",
+    "candidate": "Organization management requires Olivares AI Enterprise",
+    "reason": "Managing several organizations requires an Olivares AI Enterprise contract. Olivares AI Community keeps the organization created by setup. The `olivares tenants` command exits 9.",
     "evidence": "cmd/olivares/cmd_tenants.go (Community build): `olivares tenants` is a hidden stub with no subcommands or flags that returns exitcode.Edition; the pinned short help states the requirement."
   },
   {
     "finding": "olivares governance nhi events: command removed",
-    "path": ["cli", "commands", {"path": "olivares governance nhi"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares governance nhi"
+      },
+      "short"
+    ],
     "published": "Non-human identities: ownership, rotation age and what is already being refused",
-    "candidate": "Agent identity lifecycle requires Business Identity & Scale",
+    "candidate": "Agent identity lifecycle requires Olivares AI Business",
     "reason": "The non-human identity register moved to the Business edition (Identity & Scale). `olivares governance nhi` remains and reports the edition that provides it.",
     "evidence": "cmd/olivares/identity_noenterprise.go unavailableIdentityCommand(\"nhi\"): a hidden stub with no subcommands; docs/editions.md places agent identity federation and directories in Business Identity & Scale."
   },
   {
     "finding": "olivares governance nhi get: command removed",
-    "path": ["cli", "commands", {"path": "olivares governance nhi"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares governance nhi"
+      },
+      "short"
+    ],
     "published": "Non-human identities: ownership, rotation age and what is already being refused",
-    "candidate": "Agent identity lifecycle requires Business Identity & Scale",
+    "candidate": "Agent identity lifecycle requires Olivares AI Business",
     "reason": "The non-human identity register moved to the Business edition (Identity & Scale). `olivares governance nhi` remains and reports the edition that provides it.",
     "evidence": "cmd/olivares/identity_noenterprise.go unavailableIdentityCommand(\"nhi\"): a hidden stub with no subcommands; docs/editions.md places agent identity federation and directories in Business Identity & Scale."
   },
   {
     "finding": "olivares governance nhi ls: command removed",
-    "path": ["cli", "commands", {"path": "olivares governance nhi"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares governance nhi"
+      },
+      "short"
+    ],
     "published": "Non-human identities: ownership, rotation age and what is already being refused",
-    "candidate": "Agent identity lifecycle requires Business Identity & Scale",
+    "candidate": "Agent identity lifecycle requires Olivares AI Business",
     "reason": "The non-human identity register moved to the Business edition (Identity & Scale). `olivares governance nhi` remains and reports the edition that provides it.",
     "evidence": "cmd/olivares/identity_noenterprise.go unavailableIdentityCommand(\"nhi\"): a hidden stub with no subcommands; docs/editions.md places agent identity federation and directories in Business Identity & Scale."
   },
   {
     "finding": "olivares governance nhi posture: command removed",
-    "path": ["cli", "commands", {"path": "olivares governance nhi"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares governance nhi"
+      },
+      "short"
+    ],
     "published": "Non-human identities: ownership, rotation age and what is already being refused",
-    "candidate": "Agent identity lifecycle requires Business Identity & Scale",
+    "candidate": "Agent identity lifecycle requires Olivares AI Business",
     "reason": "The non-human identity register moved to the Business edition (Identity & Scale). `olivares governance nhi` remains and reports the edition that provides it.",
     "evidence": "cmd/olivares/identity_noenterprise.go unavailableIdentityCommand(\"nhi\"): a hidden stub with no subcommands; docs/editions.md places agent identity federation and directories in Business Identity & Scale."
   },
   {
     "finding": "olivares identity external-keys: flag removed strict",
-    "path": ["cli", "commands", {"path": "olivares identity external-keys"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares identity external-keys"
+      },
+      "short"
+    ],
     "published": "List the customer-managed encryption key inventory",
-    "candidate": "External key inventory requires Business Identity & Scale",
+    "candidate": "External key inventory requires Olivares AI Business",
     "reason": "The external key inventory moved to the Business edition (Identity & Scale). `olivares identity external-keys` remains and reports the edition that provides it, so its posture flag no longer applies.",
     "evidence": "cmd/olivares/identity_noenterprise.go unavailableIdentityCommand(\"external-keys\"): a hidden stub that parses no flags; the pinned short help states the requirement."
   },
   {
     "finding": "olivares identity residency: flag removed strict",
-    "path": ["cli", "commands", {"path": "olivares identity residency"}, "short"],
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares identity residency"
+      },
+      "short"
+    ],
     "published": "List each workspace's data-residency and CMEK posture",
-    "candidate": "Residency posture requires Business Identity & Scale",
+    "candidate": "Residency posture requires Olivares AI Business",
     "reason": "The residency posture moved to the Business edition (Identity & Scale). `olivares identity residency` remains and reports the edition that provides it, so its posture flag no longer applies.",
     "evidence": "cmd/olivares/identity_noenterprise.go unavailableIdentityCommand(\"residency\"): a hidden stub that parses no flags; the pinned short help states the requirement."
   },
   {
     "finding": "openapi_beta: PATCH /v1/m/sessions/workspaces/{ref} request: tightened minProperties",
-    "path": ["openapi_beta", "paths", "/v1/m/sessions/workspaces/{ref}", "patch", "requestBody", "content", "application/json", "schema"],
-    "published": {"additionalProperties": false, "properties": {"read_only_folders": {"description": "Additional read-only host folders for native sessions. Read-only folders protect file content and directory entries (no write, truncate, create, remove or rename); permissions, ownership, extended attributes and timestamps follow the host's normal permissions. Must be absolute, existing directories outside protected engine folders. The server stores canonical paths. Omitted on create or an empty array grants no extra access.", "items": {"minLength": 1, "type": "string"}, "type": "array"}}, "required": ["read_only_folders"], "type": "object"},
-    "candidate": {"additionalProperties": false, "description": "Name at least one setting with a value. A setting left out or null is not changed.", "minProperties": 1, "properties": {"dlp_mode": {"anyOf": [{"description": "Empty selects off, as on registration.", "enum": ["", "label", "deny", "off"], "type": "string"}, {"type": "null"}]}, "read_only_folders": {"anyOf": [{"description": "Additional read-only host folders for native sessions. Read-only folders protect file content and directory entries (no write, truncate, create, remove or rename); permissions, ownership, extended attributes and timestamps follow the host's normal permissions. Must be absolute, existing directories outside protected engine folders. The server stores canonical paths. Omitted on create or an empty array grants no extra access.", "items": {"minLength": 1, "type": "string"}, "type": "array"}, {"type": "null"}]}}, "type": "object"},
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/sessions/workspaces/{ref}",
+      "patch",
+      "requestBody",
+      "content",
+      "application/json",
+      "schema"
+    ],
+    "published": {
+      "additionalProperties": false,
+      "properties": {
+        "read_only_folders": {
+          "description": "Additional read-only host folders for native sessions. Read-only folders protect file content and directory entries (no write, truncate, create, remove or rename); permissions, ownership, extended attributes and timestamps follow the host's normal permissions. Must be absolute, existing directories outside protected engine folders. The server stores canonical paths. Omitted on create or an empty array grants no extra access.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "read_only_folders"
+      ],
+      "type": "object"
+    },
+    "candidate": {
+      "additionalProperties": false,
+      "description": "Name at least one setting with a value. A setting left out or null is not changed.",
+      "minProperties": 1,
+      "properties": {
+        "dlp_mode": {
+          "anyOf": [
+            {
+              "description": "Empty selects off, as on registration.",
+              "enum": [
+                "",
+                "label",
+                "deny",
+                "off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "read_only_folders": {
+          "anyOf": [
+            {
+              "description": "Additional read-only host folders for native sessions. Read-only folders protect file content and directory entries (no write, truncate, create, remove or rename); permissions, ownership, extended attributes and timestamps follow the host's normal permissions. Must be absolute, existing directories outside protected engine folders. The server stores canonical paths. Omitted on create or an empty array grants no extra access.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "reason": "Beta tier change: the request now accepts dlp_mode, and read_only_folders is no longer required. minProperties 1 replaces that required field, so every request valid in 0.1 stays valid.",
     "evidence": "modules/sessions/openapi_closure.go sessionsPatchWorkspaceSchema; modules/sessions/workspace_dlp_mode_patch_test.go; CHANGELOG.md [0.2] Changed (PATCH /v1/m/sessions/workspaces/{ref} accepts dlp_mode)."
   },
   {
     "finding": "openapi_beta: POST /v1/m/agenttools/plans request.driver: field removed",
-    "path": ["openapi_beta", "paths", "/v1/m/agenttools/plans", "post", "requestBody", "content", "application/json", "schema"],
-    "published": {"additionalProperties": false, "properties": {"driver": {"enum": ["claude", "codex", "grok", "opencode", "gemini-cli", "ollama"], "type": "string"}, "version": {"maxLength": 128, "type": "string"}}, "required": ["driver", "version"], "type": "object"},
-    "candidate": {"additionalProperties": false, "oneOf": [{"not": {"required": ["from"]}, "required": ["driver"]}, {"not": {"required": ["driver"]}, "required": ["from"]}], "properties": {"driver": {"enum": ["claude", "codex", "grok", "opencode", "gemini-cli", "ollama"], "minLength": 1, "type": "string"}, "from": {"format": "uri", "maxLength": 2048, "minLength": 1, "type": "string"}, "version": {"maxLength": 128, "minLength": 1, "type": "string"}}, "required": ["version"], "type": "object"},
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/agenttools/plans",
+      "post",
+      "requestBody",
+      "content",
+      "application/json",
+      "schema"
+    ],
+    "published": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "enum": [
+            "claude",
+            "codex",
+            "grok",
+            "opencode",
+            "gemini-cli",
+            "ollama"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "type": "string"
+        }
+      },
+      "required": [
+        "driver",
+        "version"
+      ],
+      "type": "object"
+    },
+    "candidate": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "required": [
+              "from"
+            ]
+          },
+          "required": [
+            "driver"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "driver"
+            ]
+          },
+          "required": [
+            "from"
+          ]
+        }
+      ],
+      "properties": {
+        "driver": {
+          "enum": [
+            "claude",
+            "codex",
+            "grok",
+            "opencode",
+            "gemini-cli",
+            "ollama"
+          ],
+          "minLength": 1,
+          "type": "string"
+        },
+        "from": {
+          "format": "uri",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
     "reason": "Beta tier change: a tool install plan can name a pinned Git or release URL (from) instead of a driver. A request with a driver and a non-empty version keeps its 0.1 meaning; an empty version is refused.",
     "evidence": "POST /v1/m/agenttools/plans schema: oneOf driver or from, version required with minLength 1; CHANGELOG.md [0.2] Added (install a third-party CLI or MCP server from a pinned Git or release URL)."
   },
   {
     "finding": "openapi_beta: POST /v1/m/agenttools/plans request.version: field removed",
-    "path": ["openapi_beta", "paths", "/v1/m/agenttools/plans", "post", "requestBody", "content", "application/json", "schema"],
-    "published": {"additionalProperties": false, "properties": {"driver": {"enum": ["claude", "codex", "grok", "opencode", "gemini-cli", "ollama"], "type": "string"}, "version": {"maxLength": 128, "type": "string"}}, "required": ["driver", "version"], "type": "object"},
-    "candidate": {"additionalProperties": false, "oneOf": [{"not": {"required": ["from"]}, "required": ["driver"]}, {"not": {"required": ["driver"]}, "required": ["from"]}], "properties": {"driver": {"enum": ["claude", "codex", "grok", "opencode", "gemini-cli", "ollama"], "minLength": 1, "type": "string"}, "from": {"format": "uri", "maxLength": 2048, "minLength": 1, "type": "string"}, "version": {"maxLength": 128, "minLength": 1, "type": "string"}}, "required": ["version"], "type": "object"},
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/agenttools/plans",
+      "post",
+      "requestBody",
+      "content",
+      "application/json",
+      "schema"
+    ],
+    "published": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "enum": [
+            "claude",
+            "codex",
+            "grok",
+            "opencode",
+            "gemini-cli",
+            "ollama"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "type": "string"
+        }
+      },
+      "required": [
+        "driver",
+        "version"
+      ],
+      "type": "object"
+    },
+    "candidate": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "required": [
+              "from"
+            ]
+          },
+          "required": [
+            "driver"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "driver"
+            ]
+          },
+          "required": [
+            "from"
+          ]
+        }
+      ],
+      "properties": {
+        "driver": {
+          "enum": [
+            "claude",
+            "codex",
+            "grok",
+            "opencode",
+            "gemini-cli",
+            "ollama"
+          ],
+          "minLength": 1,
+          "type": "string"
+        },
+        "from": {
+          "format": "uri",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
     "reason": "Beta tier change: a tool install plan can name a pinned Git or release URL (from) instead of a driver. A request with a driver and a non-empty version keeps its 0.1 meaning; an empty version is refused.",
     "evidence": "POST /v1/m/agenttools/plans schema: oneOf driver or from, version required with minLength 1; CHANGELOG.md [0.2] Added (install a third-party CLI or MCP server from a pinned Git or release URL)."
   },
   {
     "finding": "openapi_beta: POST /v1/m/agenttools/plans request: changed type",
-    "path": ["openapi_beta", "paths", "/v1/m/agenttools/plans", "post", "requestBody", "content", "application/json", "schema"],
-    "published": {"additionalProperties": false, "properties": {"driver": {"enum": ["claude", "codex", "grok", "opencode", "gemini-cli", "ollama"], "type": "string"}, "version": {"maxLength": 128, "type": "string"}}, "required": ["driver", "version"], "type": "object"},
-    "candidate": {"additionalProperties": false, "oneOf": [{"not": {"required": ["from"]}, "required": ["driver"]}, {"not": {"required": ["driver"]}, "required": ["from"]}], "properties": {"driver": {"enum": ["claude", "codex", "grok", "opencode", "gemini-cli", "ollama"], "minLength": 1, "type": "string"}, "from": {"format": "uri", "maxLength": 2048, "minLength": 1, "type": "string"}, "version": {"maxLength": 128, "minLength": 1, "type": "string"}}, "required": ["version"], "type": "object"},
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/agenttools/plans",
+      "post",
+      "requestBody",
+      "content",
+      "application/json",
+      "schema"
+    ],
+    "published": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "enum": [
+            "claude",
+            "codex",
+            "grok",
+            "opencode",
+            "gemini-cli",
+            "ollama"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "type": "string"
+        }
+      },
+      "required": [
+        "driver",
+        "version"
+      ],
+      "type": "object"
+    },
+    "candidate": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "required": [
+              "from"
+            ]
+          },
+          "required": [
+            "driver"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "driver"
+            ]
+          },
+          "required": [
+            "from"
+          ]
+        }
+      ],
+      "properties": {
+        "driver": {
+          "enum": [
+            "claude",
+            "codex",
+            "grok",
+            "opencode",
+            "gemini-cli",
+            "ollama"
+          ],
+          "minLength": 1,
+          "type": "string"
+        },
+        "from": {
+          "format": "uri",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
     "reason": "Beta tier change: a tool install plan can name a pinned Git or release URL (from) instead of a driver. A request with a driver and a non-empty version keeps its 0.1 meaning; an empty version is refused.",
     "evidence": "POST /v1/m/agenttools/plans schema: oneOf driver or from, version required with minLength 1; CHANGELOG.md [0.2] Added (install a third-party CLI or MCP server from a pinned Git or release URL)."
   },
   {
     "finding": "openapi_beta: POST /v1/m/agenttools/plans request: review changed not",
-    "path": ["openapi_beta", "paths", "/v1/m/agenttools/plans", "post", "requestBody", "content", "application/json", "schema"],
-    "published": {"additionalProperties": false, "properties": {"driver": {"enum": ["claude", "codex", "grok", "opencode", "gemini-cli", "ollama"], "type": "string"}, "version": {"maxLength": 128, "type": "string"}}, "required": ["driver", "version"], "type": "object"},
-    "candidate": {"additionalProperties": false, "oneOf": [{"not": {"required": ["from"]}, "required": ["driver"]}, {"not": {"required": ["driver"]}, "required": ["from"]}], "properties": {"driver": {"enum": ["claude", "codex", "grok", "opencode", "gemini-cli", "ollama"], "minLength": 1, "type": "string"}, "from": {"format": "uri", "maxLength": 2048, "minLength": 1, "type": "string"}, "version": {"maxLength": 128, "minLength": 1, "type": "string"}}, "required": ["version"], "type": "object"},
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/agenttools/plans",
+      "post",
+      "requestBody",
+      "content",
+      "application/json",
+      "schema"
+    ],
+    "published": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "enum": [
+            "claude",
+            "codex",
+            "grok",
+            "opencode",
+            "gemini-cli",
+            "ollama"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "type": "string"
+        }
+      },
+      "required": [
+        "driver",
+        "version"
+      ],
+      "type": "object"
+    },
+    "candidate": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "not": {
+            "required": [
+              "from"
+            ]
+          },
+          "required": [
+            "driver"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "driver"
+            ]
+          },
+          "required": [
+            "from"
+          ]
+        }
+      ],
+      "properties": {
+        "driver": {
+          "enum": [
+            "claude",
+            "codex",
+            "grok",
+            "opencode",
+            "gemini-cli",
+            "ollama"
+          ],
+          "minLength": 1,
+          "type": "string"
+        },
+        "from": {
+          "format": "uri",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
     "reason": "Beta tier change: a tool install plan can name a pinned Git or release URL (from) instead of a driver. A request with a driver and a non-empty version keeps its 0.1 meaning; an empty version is refused.",
     "evidence": "POST /v1/m/agenttools/plans schema: oneOf driver or from, version required with minLength 1; CHANGELOG.md [0.2] Added (install a third-party CLI or MCP server from a pinned Git or release URL)."
   },
   {
     "finding": "olivares upgrade: flag timeout changed default",
-    "path": ["cli", "commands", {"path": "olivares upgrade"}, "flags", {"name": "timeout"}],
-    "published": {"default": "5m0s", "name": "timeout", "type": "duration", "usage": "overall network timeout"},
-    "candidate": {"default": "30s", "name": "timeout", "type": "duration", "usage": "give up on a transfer that delivers no data for this long; a download that keeps arriving is never cut"},
+    "path": [
+      "cli",
+      "commands",
+      {
+        "path": "olivares upgrade"
+      },
+      "flags",
+      {
+        "name": "timeout"
+      }
+    ],
+    "published": {
+      "default": "5m0s",
+      "name": "timeout",
+      "type": "duration",
+      "usage": "overall network timeout"
+    },
+    "candidate": {
+      "default": "30s",
+      "name": "timeout",
+      "type": "duration",
+      "usage": "give up on a transfer that delivers no data for this long; a download that keeps arriving is never cut"
+    },
     "reason": "--timeout now bounds how long a transfer may deliver no data (default 30s) instead of the whole upgrade (5m0s): a release of about 155 MB could never install below about 4 Mbit/s. Every published invocation still parses; a default transfer that stays silent between 30 s and 5 min and then resumes now stops with the stall message, and a longer --timeout restores that patience.",
     "evidence": "cmd/olivares/cmd_upgrade.go: the timeout flag; cmd/olivares/cmd_upgrade_source.go: upgradeStallDefault re-armed by every byte read; docs-site reference/cli.md in every language; CHANGELOG.md [0.7] Changed (olivares upgrade --timeout)."
   },
   {
     "finding": "openapi_beta: POST /v1/m/sessions/runs/{ref}/attachments: status removed 507",
-    "path": ["openapi_beta", "paths", "/v1/m/sessions/runs/{ref}/attachments", "post", "responses"],
-    "published": {"201": {"content": {"application/json": {"schema": {"additionalProperties": false, "properties": {"id": {"type": "string"}, "media_type": {"enum": ["image/png", "image/jpeg", "image/webp", "image/gif"], "type": "string"}, "size_bytes": {"type": "integer"}}, "required": ["id", "media_type", "size_bytes"], "type": "object"}}}, "description": "the image is stored with the session; send its id with the next message"}, "400": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "bad request"}, "401": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "unauthenticated"}, "403": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "forbidden"}, "404": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "not found"}, "409": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "conflict / setup required"}, "413": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "the image is over the size the tools take"}, "415": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "the file is not a PNG, JPEG, WebP or GIF image"}, "422": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "the session's tool does not take images"}, "429": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "other images are being stored on this node; retry"}, "503": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "attaching images is not available on this node"}, "507": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "the session already holds as many images as it keeps"}},
-    "candidate": {"201": {"content": {"application/json": {"schema": {"additionalProperties": false, "properties": {"id": {"type": "string"}, "media_type": {"enum": ["image/png", "image/jpeg", "image/webp", "image/gif"], "type": "string"}, "size_bytes": {"type": "integer"}}, "required": ["id", "media_type", "size_bytes"], "type": "object"}}}, "description": "the image is stored with the session; send its id with the next message"}, "400": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "bad request"}, "401": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "unauthenticated"}, "403": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "forbidden"}, "404": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "not found"}, "409": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "conflict / setup required"}, "413": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "the image is over the size the tools take"}, "415": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "the file is not a PNG, JPEG, WebP or GIF image"}, "422": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "the session's tool does not take images"}, "429": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "other images are being stored on this node; retry"}, "503": {"content": {"application/json": {"schema": {"type": "object"}}}, "description": "attaching images is not available on this node"}},
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/sessions/runs/{ref}/attachments",
+      "post",
+      "responses"
+    ],
+    "published": {
+      "201": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "media_type": {
+                  "enum": [
+                    "image/png",
+                    "image/jpeg",
+                    "image/webp",
+                    "image/gif"
+                  ],
+                  "type": "string"
+                },
+                "size_bytes": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "media_type",
+                "size_bytes"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        "description": "the image is stored with the session; send its id with the next message"
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "bad request"
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "unauthenticated"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "forbidden"
+      },
+      "404": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "not found"
+      },
+      "409": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "conflict / setup required"
+      },
+      "413": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "the image is over the size the tools take"
+      },
+      "415": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "the file is not a PNG, JPEG, WebP or GIF image"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "the session's tool does not take images"
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "other images are being stored on this node; retry"
+      },
+      "503": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "attaching images is not available on this node"
+      },
+      "507": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "the session already holds as many images as it keeps"
+      }
+    },
+    "candidate": {
+      "201": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "media_type": {
+                  "enum": [
+                    "image/png",
+                    "image/jpeg",
+                    "image/webp",
+                    "image/gif"
+                  ],
+                  "type": "string"
+                },
+                "size_bytes": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "media_type",
+                "size_bytes"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        "description": "the image is stored with the session; send its id with the next message"
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "bad request"
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "unauthenticated"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "forbidden"
+      },
+      "404": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "not found"
+      },
+      "409": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "conflict / setup required"
+      },
+      "413": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "the image is over the size the tools take"
+      },
+      "415": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "the file is not a PNG, JPEG, WebP or GIF image"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "the session's tool does not take images"
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "other images are being stored on this node; retry"
+      },
+      "503": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object"
+            }
+          }
+        },
+        "description": "attaching images is not available on this node"
+      }
+    },
     "reason": "Beta tier change: an image upload past the session's image bound no longer answers 507; it removes the session's oldest images until the new one fits and stores it. No request that succeeded before fails now; the other eleven responses are unchanged.",
     "evidence": "modules/sessions/run_attachment.go: an upload evicts the oldest images instead of refusing; the upload route's published responses lose only 507."
+  },
+  {
+    "finding": "openapi_beta: GET /v1/m/gitpublish/intents: new required parameter ('query', 'target_id')",
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/gitpublish/intents",
+      "get",
+      "parameters"
+    ],
+    "published": [
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "description": "The publication target whose intents are listed.",
+        "in": "query",
+        "name": "target_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Target tenant id; required when the principal can act in more than one tenant.",
+        "in": "header",
+        "name": "X-Olivares-Tenant",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      }
+    ],
+    "reason": "Documentation only: the handler has always answered 400 without ?target_id (it lists the intents of one target); #5228 now documents the parameter it always required. No request that worked before is refused now.",
+    "evidence": "modules/gitpublish/routes.go handleListIntents: target == \"\" -> writeErr(errInvalid), unchanged by #5228 (git log -L on that function); the published description already said «named by ?target_id»."
+  },
+  {
+    "finding": "openapi_beta: GET /v1/m/sessions/usage response 200.items[]: required output fields weakened",
+    "path": [
+      "openapi_beta",
+      "paths",
+      "/v1/m/sessions/usage",
+      "get",
+      "responses",
+      "200",
+      "content",
+      "application/json",
+      "schema",
+      "properties",
+      "items",
+      "items",
+      "required"
+    ],
+    "published": [
+      "runs",
+      "input_tokens",
+      "output_tokens",
+      "cost_micro_usd",
+      "runs_without_tokens",
+      "runs_without_cost"
+    ],
+    "candidate": [
+      "runs",
+      "input_tokens",
+      "output_tokens",
+      "runs_without_tokens",
+      "runs_without_cost"
+    ],
+    "reason": "Deliberate (#5211, ruling 33): what sessions cost is a money read; cost_micro_usd is sent only to a caller holding finops:spend:read and omitted for anyone else, so a viewer no longer learns spend. A caller with the permission receives the field exactly as before.",
+    "evidence": "modules/sessions/run_money.go withoutMoneyUnlessAdmitted; modules/sessions/runtime_usage_read_test.go (administrator gets cost 50, a viewer gets no cost field); published 0.9 web/openapi/openapi.beta.json lists cost_micro_usd as required."
+  },
+  {
+    "finding": "openapi: GET /v1/console/license response 200.max_users: field removed",
+    "path": [
+      "openapi",
+      "components",
+      "schemas",
+      "LicenseStatus"
+    ],
+    "published": {
+      "properties": {
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "licensee": {
+          "type": "string"
+        },
+        "max_users": {
+          "type": "integer"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "support_profile": {
+          "description": "Signed v3 product profile; separate from the legacy support relationship. Display only.",
+          "type": "string"
+        },
+        "support_tier": {
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "candidate": {
+      "description": "The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer.",
+      "properties": {
+        "activation": {
+          "description": "not_activated when the license is valid but opens its edition only on the server it is activated on, and this server holds no activation for it; activation_command is then the command that activates it. Absent otherwise.",
+          "enum": [
+            "not_activated"
+          ],
+          "type": "string"
+        },
+        "activation_command": {
+          "description": "The command that activates the license on this server. Present only with activation.",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "grace_until": {
+          "description": "Issuer-attested post-term boundary; absent means no additional grace.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "instance_lease_until": {
+          "description": "When the instance lease ends (failing, and refused while it runs) or ended (not_renewed). Present with renewal when a lease end is known.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "lease_until": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "license_fingerprint": {
+          "description": "SHA256 of the verified signed licence source after Go strings.TrimSpace removes leading and trailing whitespace. Interior bytes are unchanged; no payload decoding or reserialization. Omitted for absent or unverified material. Not an issuer-key fingerprint.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "licensed_edition": {
+          "description": "The edition the live license entitles; community without one. Absent for a product this build does not know. The build edition stays in edition.",
+          "enum": [
+            "community",
+            "engineer",
+            "business",
+            "enterprise"
+          ],
+          "type": "string"
+        },
+        "licensee": {
+          "type": "string"
+        },
+        "paid_through": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "renewal": {
+          "description": "State of the instance lease of a license activated on this server, Business and Engineer builds only. failing: a renewal failed and the lease is still running. refused: the license service answered and refused the renewal. not_renewed: the lease ended without a renewal, and the edition is refused with license_not_renewed. Absent when renewals succeed, and always absent in Community.",
+          "enum": [
+            "failing",
+            "refused",
+            "not_renewed"
+          ],
+          "type": "string"
+        },
+        "renewal_diagnostic": {
+          "description": "Credential renewal failure and recovery action; absent without a failure. Contains no credential or transport details and grants no rights.",
+          "type": "string"
+        },
+        "renewal_warning": {
+          "description": "The sentence to show for renewal, with the hours left while it is failing. Present with renewal.",
+          "type": "string"
+        },
+        "support_profile": {
+          "description": "Signed v3 product profile; separate from the legacy support relationship. Display only.",
+          "type": "string"
+        },
+        "support_tier": {
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "reason": "max_users was an attested seat figure that no build enforced or read (published 0.9: «IGNORED by every build since B10»; the --max-users flag is display-only and 0 means unlimited). No edition limits the number of users and EDITIONS.md rule 6 (No count) forbids counting people, so the key left the licence answer (5c000fc9, #4999) and its property left the schema (3266cb32, #5561). A client that read it now finds the key absent, which reads as no limit, the same as the 0 that every self-hosted build sent; nothing in the console, the CLI or the generated clients reads it.",
+    "evidence": "core/api/license.go: LicenseStatus has no MaxUsers (published 0.9 core/api/license.go:97 declared `MaxUsers int json:\"max_users\"`, not omitempty); cmd/olivares/license_service.go statusFor sets no max_users; git grep finds no read of max_users in web/src, clients/ or sdk/. The two exact schemas are pinned at components.schemas.LicenseStatus: published is web/openapi/openapi.json at the public 0.9 tag, candidate is web/openapi/openapi.json at this tree."
+  },
+  {
+    "finding": "openapi: POST /v1/console/license response 200.max_users: field removed",
+    "path": [
+      "openapi",
+      "components",
+      "schemas",
+      "LicenseStatus"
+    ],
+    "published": {
+      "properties": {
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "licensee": {
+          "type": "string"
+        },
+        "max_users": {
+          "type": "integer"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "support_profile": {
+          "description": "Signed v3 product profile; separate from the legacy support relationship. Display only.",
+          "type": "string"
+        },
+        "support_tier": {
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "candidate": {
+      "description": "The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer.",
+      "properties": {
+        "activation": {
+          "description": "not_activated when the license is valid but opens its edition only on the server it is activated on, and this server holds no activation for it; activation_command is then the command that activates it. Absent otherwise.",
+          "enum": [
+            "not_activated"
+          ],
+          "type": "string"
+        },
+        "activation_command": {
+          "description": "The command that activates the license on this server. Present only with activation.",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "grace_until": {
+          "description": "Issuer-attested post-term boundary; absent means no additional grace.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "instance_lease_until": {
+          "description": "When the instance lease ends (failing, and refused while it runs) or ended (not_renewed). Present with renewal when a lease end is known.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "lease_until": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "license_fingerprint": {
+          "description": "SHA256 of the verified signed licence source after Go strings.TrimSpace removes leading and trailing whitespace. Interior bytes are unchanged; no payload decoding or reserialization. Omitted for absent or unverified material. Not an issuer-key fingerprint.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "licensed_edition": {
+          "description": "The edition the live license entitles; community without one. Absent for a product this build does not know. The build edition stays in edition.",
+          "enum": [
+            "community",
+            "engineer",
+            "business",
+            "enterprise"
+          ],
+          "type": "string"
+        },
+        "licensee": {
+          "type": "string"
+        },
+        "paid_through": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "renewal": {
+          "description": "State of the instance lease of a license activated on this server, Business and Engineer builds only. failing: a renewal failed and the lease is still running. refused: the license service answered and refused the renewal. not_renewed: the lease ended without a renewal, and the edition is refused with license_not_renewed. Absent when renewals succeed, and always absent in Community.",
+          "enum": [
+            "failing",
+            "refused",
+            "not_renewed"
+          ],
+          "type": "string"
+        },
+        "renewal_diagnostic": {
+          "description": "Credential renewal failure and recovery action; absent without a failure. Contains no credential or transport details and grants no rights.",
+          "type": "string"
+        },
+        "renewal_warning": {
+          "description": "The sentence to show for renewal, with the hours left while it is failing. Present with renewal.",
+          "type": "string"
+        },
+        "support_profile": {
+          "description": "Signed v3 product profile; separate from the legacy support relationship. Display only.",
+          "type": "string"
+        },
+        "support_tier": {
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "reason": "max_users was an attested seat figure that no build enforced or read (published 0.9: «IGNORED by every build since B10»; the --max-users flag is display-only and 0 means unlimited). No edition limits the number of users and EDITIONS.md rule 6 (No count) forbids counting people, so the key left the licence answer (5c000fc9, #4999) and its property left the schema (3266cb32, #5561). A client that read it now finds the key absent, which reads as no limit, the same as the 0 that every self-hosted build sent; nothing in the console, the CLI or the generated clients reads it.",
+    "evidence": "core/api/license.go: LicenseStatus has no MaxUsers (published 0.9 core/api/license.go:97 declared `MaxUsers int json:\"max_users\"`, not omitempty); cmd/olivares/license_service.go statusFor sets no max_users; git grep finds no read of max_users in web/src, clients/ or sdk/. The two exact schemas are pinned at components.schemas.LicenseStatus: published is web/openapi/openapi.json at the public 0.9 tag, candidate is web/openapi/openapi.json at this tree."
   }
 ]

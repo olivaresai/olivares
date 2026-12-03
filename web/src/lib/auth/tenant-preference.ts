@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { savedViewsApi } from '@/features/saved-views/api'
@@ -36,7 +36,13 @@ export async function restoreTenant(
       ? current
       : (principal.grants[0]?.tenant ?? null)
   // The saved choice lives in consoleviews; a module that is off has none to read.
-  if (principal.kind !== 'user' || !moduleOn('consoleviews')) return selected
+  // A non-superadmin with at most one grant has no alternative organization to switch to.
+  if (
+    principal.kind !== 'user' ||
+    !moduleOn('consoleviews') ||
+    (!principal.superadmin && principal.grants.length <= 1)
+  )
+    return selected
   try {
     const home = await tenantPreferenceHome(principal, guard)
     if (!home) return selected

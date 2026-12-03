@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package sessions
 import (
 	"net/http"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/api/oas"
 )
 
@@ -46,11 +47,12 @@ func sessionsHostToolsResponses() map[string]any {
 	return oas.Obj(
 		"200", oas.JSONRespSchema(
 			"The official provider CLI candidates this node observed for the profile, counted into closed groups. It is a dated observation and grants nothing: it starts no launch, installs nothing and registers nothing. Cache-Control: no-store is returned on every answer, so a client must not cache it.",
-			sessionsHostToolsSchema()),
+			oas.Overlay(oas.SchemaFor[SessionHostTools](), sessionsHostToolsSchema())),
 		"400", oas.JSONResp("malformed profile reference, or a non-empty query string: this route declares no query parameters and does not ignore one"),
 		"401", oas.JSONResp("unauthenticated"),
 		"403", oas.JSONResp("the caller lacks sessions:profile:read; nothing was inspected"),
 		"404", oas.JSONResp("no such profile in this tenant (a profile of another tenant is indistinguishable from an absent one)"),
+		"408", api.RequestAbandonedResponse(),
 		"409", oas.JSONRespSchema(
 			"The profile changed during the observation, so it straddled two states; it was discarded and must be read again. The body carries the same ratified stable identifier profile_changed the readiness sibling uses, so a client detects this conflict by code and never by matching the message text.",
 			sessionsLaunchReadinessConflictSchema()),

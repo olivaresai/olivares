@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Sign each rpm signature header with the package-repository OpenPGP key.
@@ -153,10 +153,35 @@ def run(command: list[str], env: dict[str, str] | None = None, check: bool = Fal
     )
 
 
-def signing_diagnostics(result: subprocess.CompletedProcess[bytes], home: Path, env: dict[str, str]) -> None:
-    # These commands carry only paths and key identifiers, never key bytes or passphrases.
+def clean_env(base: dict[str, str] | None = None) -> dict[str, str]:
+    env = dict(os.environ if base is None else base)
+    env["LC_ALL"] = "C"
+    return env
+
+
+def command_diagnostics(result: subprocess.CompletedProcess[bytes]) -> None:
+    """The failed command, its exit code and what it printed, so a refusal or a blind check names its cause. The
+    commands given here carry only paths and key identifiers, never key bytes or passphrases."""
     stderr(f"command: {shlex.join(result.args)}; exit code: {result.returncode}")
-    stderr(f"stderr: {result.stderr.decode('utf-8', 'replace').rstrip()}")
+    for name, data in (("stdout", result.stdout or b""), ("stderr", result.stderr or b"")):
+        text = data.decode("utf-8", "replace").rstrip()
+        if text:
+            stderr(f"{name}: {text}")
+
+
+def public_key_diagnostics(public_key: Path, env: dict[str, str] | None = None) -> None:
+    """Log the public certificate's OpenPGP packets (timestamps, algorithms, key IDs; never secret material)
+    when rpmkeys rejects an import, so the diagnostic names what rpm-sequoia refused."""
+    lookup_path = (env or os.environ).get("PATH")
+    gpg = shutil.which("gpg", path=lookup_path)
+    if gpg is None or not public_key.is_file():
+        return
+    packets = run([gpg, "--batch", "--no-tty", "--with-colons", "--list-packets", str(public_key)], clean_env(env))
+    command_diagnostics(packets)
+
+
+def signing_diagnostics(result: subprocess.CompletedProcess[bytes], home: Path, env: dict[str, str]) -> None:
+    command_diagnostics(result)
     gpgconf = shutil.which("gpgconf", path=env.get("PATH"))
     if gpgconf is None:
         stderr("gpgconf --list-dirs unavailable: gpgconf is not installed")
@@ -244,6 +269,8 @@ def unlock_for_rpmsign(gpg: str, home: Path, env: dict[str, str], fingerprint: s
         listed = run([gpgconf, "--list-dirs", "libexecdir"], env)
         preset = Path(listed.stdout.decode("utf-8", "replace").strip()) / "gpg-preset-passphrase"
         if listed.returncode != 0 or not preset.is_file() or not os.access(preset, os.X_OK):
+            if listed.returncode != 0:
+                command_diagnostics(listed)
             blind("gpg-preset-passphrase is absent from gpgconf's libexecdir")
         keys = run([gpg, "--homedir", str(home), "--batch", "--with-colons", "--with-keygrip", "--list-secret-keys", fingerprint], env)
         grips = [
@@ -252,6 +279,8 @@ def unlock_for_rpmsign(gpg: str, home: Path, env: dict[str, str], fingerprint: s
             if line.startswith("grp:") and len(line.split(":")) > 9
         ]
         if keys.returncode != 0 or not grips:
+            if keys.returncode != 0:
+                command_diagnostics(keys)
             blind("the imported secret key has no keygrip to unlock")
         # gpg --passphrase-file reads the first line; the agent gets the same text.
         secret = passphrase.read_bytes().split(b"\n", 1)[0]
@@ -260,11 +289,12 @@ def unlock_for_rpmsign(gpg: str, home: Path, env: dict[str, str], fingerprint: s
                 [str(preset), "--preset", grip],
                 env=env,
                 input=secret + b"\n",
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=False,
             )
             if seeded.returncode != 0:
+                command_diagnostics(seeded)
                 blind("gpg-preset-passphrase could not seed the agent")
     probe = home / "unlock-probe"
     probe.write_bytes(b"rpm-payload-sign unlock probe\n")
@@ -282,8 +312,9 @@ def unlock_for_rpmsign(gpg: str, home: Path, env: dict[str, str], fingerprint: s
 
 def signature_query(rpm_bin: str) -> str:
     """The signature-header query this rpm answers, from its own --querytags list."""
-    listed = run([rpm_bin, "--querytags"])
+    listed = run([rpm_bin, "--querytags"], clean_env())
     if listed.returncode != 0:
+        command_diagnostics(listed)
         blind("rpm --querytags failed, so the signature tags it answers are unknown")
     known = set(listed.stdout.decode("utf-8", "replace").split())
     absent = [tag for tag in SIGNATURE_QUERY_TAGS if tag not in known]
@@ -297,8 +328,9 @@ def signature_query(rpm_bin: str) -> str:
 
 
 def signature_text(rpm_bin: str, query: str, rpm_path: Path) -> str:
-    result = run([rpm_bin, "-qp", "--qf", query, str(rpm_path)])
+    result = run([rpm_bin, "-qp", "--qf", query, str(rpm_path)], clean_env())
     if result.returncode != 0:
+        command_diagnostics(result)
         blind(f"rpm could not read the signature header of {rpm_path.name}")
     return result.stdout.decode("utf-8", "replace")
 
@@ -357,12 +389,16 @@ def sign_one(
         refuse(f"{rpm_path.name} signature header has no OpenPGP signature after rpmsign --addsign")
     db = home.parent / f"rpmdb-{rpm_path.name}"
     db.mkdir(mode=0o700)
-    imported = run([rpmkeys, "--dbpath", str(db), "--import", str(public_key)])
+    rpm_env = clean_env(env)
+    imported = run([rpmkeys, "--dbpath", str(db), "--import", str(public_key)], rpm_env)
     if imported.returncode != 0:
+        command_diagnostics(imported)
+        public_key_diagnostics(public_key, env)
         blind(f"rpmkeys --import failed while checking {rpm_path.name}")
-    checked = run([rpmkeys, "--dbpath", str(db), "-Kv", str(rpm_path)])
+    checked = run([rpmkeys, "--dbpath", str(db), "-Kv", str(rpm_path)], rpm_env)
     check_text = checked.stdout.decode("utf-8", "replace") + checked.stderr.decode("utf-8", "replace")
     if checked.returncode != 0 or not signature_verifies(check_text):
+        command_diagnostics(checked)
         refuse(f"rpmkeys --checksig did not accept {rpm_path.name}")
 
 
@@ -379,6 +415,7 @@ def export_public(gpg: str, home: Path, env: dict[str, str], fingerprint: str, d
         env,
     )
     if exported.returncode != 0 or b"BEGIN PGP PUBLIC KEY BLOCK" not in exported.stdout:
+        signing_diagnostics(exported, home, env)
         blind("OpenPGP public key export failed")
     destination.write_bytes(exported.stdout)
     os.chmod(destination, 0o644)
@@ -410,16 +447,20 @@ def verify_with(public_key: Path, raws: list[str]) -> int:
     scratch = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
     if not scratch.is_dir():
         blind("TMPDIR is not an existing directory")
+    rpm_env = clean_env()
     for rpm_path in paths:
         with tempfile.TemporaryDirectory(prefix="rpm-payload-verify-", dir=scratch) as temporary:
             db = Path(temporary) / "pinned-rpmdb"
             db.mkdir(mode=0o700)
-            imported = run([rpmkeys, "--dbpath", str(db), "--import", str(public_key)])
+            imported = run([rpmkeys, "--dbpath", str(db), "--import", str(public_key)], rpm_env)
             if imported.returncode != 0:
+                command_diagnostics(imported)
+                public_key_diagnostics(public_key)
                 blind(f"rpmkeys --import of the pinned key failed while checking {rpm_path.name}")
-            checked = run([rpmkeys, "--dbpath", str(db), "-Kv", str(rpm_path)])
+            checked = run([rpmkeys, "--dbpath", str(db), "-Kv", str(rpm_path)], rpm_env)
         text = checked.stdout.decode("utf-8", "replace") + checked.stderr.decode("utf-8", "replace")
         if checked.returncode != 0 or not signature_verifies(text):
+            command_diagnostics(checked)
             refuse(f"{rpm_path.name} has no header signature that verifies with the pinned repository key")
     print(f"rpm-payload-sign: {len(paths)} rpm header signature(s) verify with the pinned repository key")
     return 0

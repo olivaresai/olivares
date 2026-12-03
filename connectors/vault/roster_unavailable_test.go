@@ -1,13 +1,14 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package vault
 
 import (
-	"github.com/olivaresai/olivares/connectors/internal/identitytest"
 	"testing"
+
+	"github.com/olivaresai/olivares/connectors/internal/identitytest"
 )
 
 func TestCommunitySnapshotUnavailable(t *testing.T) {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -102,11 +102,23 @@ func TestProviderAddDeepSeekServiceUsesTheExistingCredentialInput(t *testing.T) 
 			}
 		})
 	}
-	t.Run("native_binding_refused_before_registration", func(t *testing.T) {
-		p := newProviderProbeServer(t, http.StatusCreated, providerRecordJSON)
-		_, _, err := execRootStdin(t, "fixture-deepseek-key\n", providerArgs(p.URL, "--kind", "openai_compatible", "--service", "deepseek", "--profile", "ppf_fixture")...)
-		if exitcode.From(err) != exitcode.Usage || p.calls.Load() != 0 {
-			t.Fatal("service/native binding must refuse before registering or probing a credential")
+	t.Run("native_binding_binds_profile_after_registration", func(t *testing.T) {
+		var calls atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n := calls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			if n == 1 {
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, providerRecordJSON)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"profile_ref":"ppf_fixture","provider_record_ref":"prv_fixture","state":"active"}`)
+		}))
+		t.Cleanup(srv.Close)
+		_, errb, err := execRootStdin(t, "fixture-deepseek-key\n", providerArgs(srv.URL, "--kind", "openai_compatible", "--service", "deepseek", "--profile", "ppf_fixture")...)
+		if err != nil || calls.Load() != 2 {
+			t.Fatalf("ungoverned deepseek service must register and bind profile: err=%v calls=%d stderr=%s", err, calls.Load(), errb)
 		}
 	})
 }
@@ -311,7 +323,7 @@ func TestAgentDeployRegistersTheProfileAndBindsTheProvider(t *testing.T) {
 	if body["driver"] != "claude" {
 		t.Fatalf("driver=%v", body["driver"])
 	}
-	// Naming a provider ALSO authorises managed injection. A profile that carried a
+	// Naming a provider ALSO authorizes managed injection. A profile that carried a
 	// credential it was not allowed to use would read as configured and launch as
 	// denied, so the two travel together.
 	if body["auth_source"] != "managed_injection" || body["provider_record_ref"] != "prv_fixture" {
@@ -369,10 +381,10 @@ func TestAgentDeployWithoutProviderDoesNotAuthoriseInjection(t *testing.T) {
 		t.Fatalf("without --provider the host's own credentials decide, and the profile must say so: %v", body)
 	}
 	// The line that carries the original guarantee: injection is what must never
-	// be authorised unasked, because it is the one that hands the session a
+	// be authorized unasked, because it is the one that hands the session a
 	// credential the operator did not name.
 	if body["auth_source"] == "managed_injection" {
-		t.Fatalf("deploy must not authorise injection nobody asked for: %v", body)
+		t.Fatalf("deploy must not authorize injection nobody asked for: %v", body)
 	}
 	if _, ok := body["provider_record_ref"]; ok {
 		t.Fatalf("deploy must not bind a provider nobody named: %v", body)

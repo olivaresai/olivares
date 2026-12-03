@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,10 +7,12 @@ package sessions
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -458,7 +460,7 @@ func TestCredentials_ATypedNilRefusalIsADeclineNotAnOutageOrAPanic(t *testing.T)
 	}
 }
 
-// A Business broker whose licence does not cover managed credentials refuses with the add-on
+// A Business broker whose license does not cover managed credentials refuses with the add-on
 // refusal: the launch answers 403 addon_requires_license, not an outage a queued resume would
 // retry, and the child never starts.
 func TestCredentials_AnUnlicensedBrokerIsTheAddonRefusal(t *testing.T) {
@@ -472,10 +474,21 @@ func TestCredentials_AnUnlicensedBrokerIsTheAddonRefusal(t *testing.T) {
 		t.Fatalf("create = %v (status %d), want 403 addon_requires_license", err, statusOf(err))
 	}
 	if retryableApprovalWait(err) {
-		t.Fatalf("a queued resume would retry a licence refusal: %v", err)
+		t.Fatalf("a queued resume would retry a license refusal: %v", err)
 	}
 	if got := launchCount(fr); got != 0 {
 		t.Fatalf("an unlicensed broker reached the runner %d times", got)
+	}
+	// The answer names the edition that includes the add-on, and the add-on.
+	rec := httptest.NewRecorder()
+	writeRunErr(rec, httptest.NewRequest(http.MethodPost, "/runs", nil), err)
+	var body struct {
+		Error struct{ Code, Message, Edition, Capability string } `json:"error"`
+	}
+	if jerr := json.Unmarshal(rec.Body.Bytes(), &body); jerr != nil || rec.Code != http.StatusForbidden ||
+		body.Error.Code != "addon_requires_license" || body.Error.Edition != license.EditionBusiness ||
+		body.Error.Capability != "session-credentials" || !strings.Contains(body.Error.Message, "Olivares AI Business") {
+		t.Fatalf("answer = %d %s, want 403 addon_requires_license naming Business and session-credentials", rec.Code, rec.Body.String())
 	}
 }
 

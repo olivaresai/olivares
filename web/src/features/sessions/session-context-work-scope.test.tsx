@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 import { act, screen, within, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -17,8 +17,11 @@ vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
     activeTenant: 'tenant-fixture',
     principal: { user_id: 'human-fixture' },
+    // An operator who works with Git: a member without sessions:git:write opens on Results
+    // and has no Changes tab (the J6 member portal), which is not what these cases read.
     can: (p: string) =>
-      auth.read && ['sessions:run:read', 'tenant:read'].includes(p),
+      auth.read &&
+      ['sessions:run:read', 'sessions:git:write', 'tenant:read'].includes(p),
   }),
 }))
 vi.mock('@/components/layout/tenant-label', () => ({
@@ -36,9 +39,12 @@ import { ApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
 import { SessionContextPane } from './session-context-pane'
 import { mergeSessions } from './provenance'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { SessionResolution } from './use-session-resolution'
 const run: RunDTO = {
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run-fixture',
   transport: 'stream-json',
   permission_mode: 'default',
@@ -125,14 +131,14 @@ it('shows no tool mode row before the tool has reported one', () => {
   mount(run)
   expect(screen.queryByTestId('context-tool-mode')).toBeNull()
 })
-it('shows the branch changes of a session in its own worktree', () => {
+it('offers branch changes in the scope selector of a session in its own worktree', () => {
   // What a session changed is the Changes tab's.
   mount(
     { ...run, workspace_ref: 'ws-main', worktree_branch: 'olivares/ab12cd34' },
     undefined,
     'changes',
   )
-  expect(screen.getByTestId('session-branch-changes')).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'Branch' })).toBeInTheDocument()
 })
 
 it('shows no branch changes for a session that works in its folder', () => {
@@ -144,7 +150,7 @@ it('shows no branch changes for a session that works in its folder', () => {
 it('does not infer a legacy run role from its current profile or selected workspace', () => {
   mount({
     ...run,
-    process_state: undefined,
+    process_state: '',
     work_scope: undefined,
     provider_profile_ref: 'ppf_current',
   })

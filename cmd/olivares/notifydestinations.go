@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,7 +30,6 @@ import (
 	"github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/olivaresai/olivares/core/secret"
-	"github.com/olivaresai/olivares/modules/eventing"
 	"github.com/olivaresai/olivares/sdk"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
@@ -38,8 +38,8 @@ import (
 // (core/api/notify_destinations.go). Each secret setting is sealed in the secret store
 // under `notify/<name>/<setting>`, and the definition kept in the deployment settings
 // holds only the `store:` reference, so the same reference resolver the operator file
-// uses opens it. Business kinds and tenant scopes stay in the operator file; a name in
-// both is the file's.
+// uses opens it. An edition's overlay registers its own kinds in notifyConsoleKinds;
+// tenant scopes stay in the operator file, and a name in both is the file's.
 
 // notifyWebhookField is the Slack and Teams setting that carries the webhook URL.
 const notifyWebhookField = "webhook_url"
@@ -52,11 +52,22 @@ const notifyWebhookField = "webhook_url"
 // any public address is accepted and the engine's egress guard refuses private and
 // reserved ones at connect time, so a destination added here is never a way to reach
 // internal addresses. Anything else is provisioned in the operator file.
+//
+// A kind an edition's overlay registers brings its own rules in the three functions.
+// allow is asked before a destination of the kind is saved or tested, and its refusal
+// is the answer (a license that does not cover the kind is 403 addon_requires_license);
+// listing and deleting never ask it, so what was added stays readable and removable.
+// check validates the typed settings in place of the address rules above and returns
+// the host the list shows. connect builds the connector a destination of the kind
+// added here sends through; the operator file's keeps its own transport.
 type notifyConsoleKind struct {
 	title   string
 	fields  []string
 	address string
 	hosts   []string
+	allow   func() error
+	check   func(ctx context.Context, settings map[string]string) (string, error)
+	connect func() (sdk.OutputConnector, error)
 }
 
 var notifyConsoleKinds = map[string]notifyConsoleKind{
@@ -67,8 +78,28 @@ var notifyConsoleKinds = map[string]notifyConsoleKind{
 	"twilio":  {title: "Twilio SMS", fields: []string{"account_sid", "auth_token", "from", "messaging_service_sid", "to"}},
 }
 
-// notifyConsoleKindNames is the refusal text for an unknown kind.
-const notifyConsoleKindNames = "slack, teams, webhook, email or twilio; other kinds are provisioned in the operator file"
+// notifyConsoleKindNames is the refusal text for an unknown kind: the kinds this build
+// can add, sorted.
+func notifyConsoleKindNames() string {
+	names := slices.Sorted(maps.Keys(notifyConsoleKinds))
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " or " + names[last] + "; other kinds are provisioned in the operator file"
+}
+
+// consoleKind returns the kind an administrator may add or test, or the refusal: an
+// unknown kind, or the kind's own allow.
+func consoleKind(kindName string) (notifyConsoleKind, error) {
+	kind, ok := notifyConsoleKinds[kindName]
+	if !ok {
+		return notifyConsoleKind{}, invalidNotifyDestination("the kind must be %s", notifyConsoleKindNames())
+	}
+	if kind.allow != nil {
+		if err := kind.allow(); err != nil {
+			return notifyConsoleKind{}, err
+		}
+	}
+	return kind, nil
+}
 
 // consoleHTTPClient posts to a console destination without following redirects. The
 // host check validates only the first hop: a flow on an allowed Teams host can answer
@@ -86,18 +117,22 @@ var consoleHTTPClient = &http.Client{
 
 // buildConsoleConnector builds the connector for a destination added here: Slack and
 // Teams use consoleHTTPClient; a webhook and an SMTP server are reached through the
-// engine's egress guard (no private or reserved address, no redirect, no proxy). Any
-// other kind is built as the operator file builds it.
+// engine's egress guard (no private or reserved address, no redirect, no proxy). A
+// kind with its own connect builds through it; any other kind is built as the
+// operator file builds it.
 func buildConsoleConnector(kind string) (sdk.OutputConnector, error) {
+	if k := notifyConsoleKinds[kind]; k.connect != nil {
+		return k.connect()
+	}
 	switch kind {
 	case "slack":
 		return slack.New().WithHTTPClient(consoleHTTPClient), nil
 	case "teams":
 		return teams.New().WithHTTPClient(consoleHTTPClient), nil
 	case "webhook":
-		return webhook.New().WithHTTPClient(eventing.GuardedClient(eventingAllowLoopback(envconfig.Get))), nil
+		return webhook.New().WithHTTPClient(egress.GuardedClient(eventingAllowLoopback(envconfig.Get), guardedClientTimeout)), nil
 	case "email":
-		guarded, ok := eventing.GuardedClient(eventingAllowLoopback(envconfig.Get)).Transport.(*http.Transport)
+		guarded, ok := egress.GuardedClient(eventingAllowLoopback(envconfig.Get), guardedClientTimeout).Transport.(*http.Transport)
 		if !ok {
 			return nil, errors.New("notify: the egress guard has no dialer for SMTP")
 		}
@@ -122,10 +157,37 @@ type storedNotifyDestination struct {
 	Kind        string            `json:"kind"`
 	Config      map[string]string `json:"config"`
 	WebhookHost string            `json:"webhook_host,omitempty"`
+	// Tenants is the operator file's tri-state: nil, every tenant; a list, those; an empty
+	// list, none. A pointer, so an empty list is stored as written.
+	Tenants *[]string `json:"tenants,omitempty"`
 }
 
 func (d storedNotifyDestination) spec() notifyDestinationSpec {
-	return notifyDestinationSpec{Name: d.Name, Kind: d.Kind, Config: d.Config}
+	spec := notifyDestinationSpec{Name: d.Name, Kind: d.Kind, Config: d.Config}
+	if d.Tenants != nil {
+		spec.Tenants = append([]string{}, *d.Tenants...)
+	}
+	return spec
+}
+
+// notifyDestinationTenantScope checks a destination's tenants list and spells each id the
+// one way the dispatcher compares it. A malformed id is refused: a typo would otherwise
+// narrow the scope in silence. nil (the list left out) stays nil.
+func notifyDestinationTenantScope(in *[]string) (*[]string, error) {
+	if in == nil {
+		return nil, nil
+	}
+	out := make([]string, 0, len(*in))
+	for _, raw := range *in {
+		t, present, err := parseBusinessTenant("notify destination: tenant", strings.TrimSpace(raw))
+		if err != nil || !present {
+			return nil, invalidNotifyDestination("%q is not a tenant id", raw)
+		}
+		if !slices.Contains(out, t.String()) {
+			out = append(out, t.String())
+		}
+	}
+	return &out, nil
 }
 
 func notifySecretName(name, field string) string { return "notify/" + name + "/" + field }
@@ -198,7 +260,7 @@ func newNotifyDestinationService(settings *productSettings, secrets *auth.Secret
 }
 
 func invalidNotifyDestination(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", api.ErrNotifyDestinationInvalid, fmt.Sprintf(format, args...))
+	return auth.ClientErrorf(api.ErrNotifyDestinationInvalid, "%s", fmt.Sprintf(format, args...))
 }
 
 // validateNotifyWebhook checks a typed webhook URL against the kind's hosts and returns
@@ -261,10 +323,12 @@ func checkPublicAddress(ctx context.Context, setting, rawHost string, port int) 
 // checkAddress validates the setting that says where a destination sends and returns
 // its host for the list. Slack and Teams keep their vendor rule; a webhook is an
 // https URL (http only to loopback in the development posture) and an SMTP server a
-// host, both on a public address.
+// host, both on a public address. A kind with its own check is validated by it.
 func checkAddress(ctx context.Context, kind notifyConsoleKind, settings map[string]string) (string, error) {
 	raw := settings[kind.address]
 	switch {
+	case kind.check != nil:
+		return kind.check(ctx, settings)
 	case kind.hosts != nil:
 		return validateNotifyWebhook(kind, raw)
 	case kind.address == "url":
@@ -272,7 +336,7 @@ func checkAddress(ctx context.Context, kind notifyConsoleKind, settings map[stri
 		if err != nil {
 			return "", invalidNotifyDestination("url must be an https URL without credentials")
 		}
-		if dest.Scheme != "https" && !(eventingAllowLoopback(envconfig.Get) && dest.IP != nil && dest.IP.IsLoopback()) {
+		if dest.Scheme != "https" && (!eventingAllowLoopback(envconfig.Get) || dest.IP == nil || !dest.IP.IsLoopback()) {
 			return "", invalidNotifyDestination("url must be an https URL")
 		}
 		return dest.Host, checkPublicAddress(ctx, "url", dest.Host, dest.Port)
@@ -357,9 +421,9 @@ func missingSetting(fields []api.NotifyDestinationField, cfg map[string]string) 
 // identity validates the kind and the name; the name must not belong to the operator file.
 func (s *notifyDestinationService) identity(in api.NotifyDestinationInput) (string, string, notifyConsoleKind, error) {
 	kindName := strings.TrimSpace(in.Kind)
-	kind, ok := notifyConsoleKinds[kindName]
-	if !ok {
-		return "", "", notifyConsoleKind{}, invalidNotifyDestination("the kind must be %s", notifyConsoleKindNames)
+	kind, err := consoleKind(kindName)
+	if err != nil {
+		return "", "", notifyConsoleKind{}, err
 	}
 	name := strings.TrimSpace(in.Name)
 	if !notifyDestinationName.MatchString(name) {
@@ -393,16 +457,19 @@ func (s *notifyDestinationService) List(ctx context.Context) (api.NotifyDestinat
 	}
 	out := api.NotifyDestinationList{SealerAvailable: s.secrets != nil && s.secrets.SealerWired()}
 	for _, f := range s.dispatch.specs {
-		out.Destinations = append(out.Destinations, api.NotifyDestination{
-			Name: f.Name, Kind: f.Kind, Source: api.NotifyDestinationSourceFile, Live: s.dispatch.has(f.Name),
-		})
+		row := api.NotifyDestination{Name: f.Name, Kind: f.Kind, Source: api.NotifyDestinationSourceFile, Live: s.dispatch.has(f.Name)}
+		if f.Tenants != nil {
+			tenants := append([]string{}, f.Tenants...)
+			row.Tenants = &tenants
+		}
+		out.Destinations = append(out.Destinations, row)
 	}
 	for _, d := range stored {
 		if _, file := s.dispatch.fileSpec(d.Name); file {
 			continue // the file wins a name in both; the stored one never opened
 		}
 		out.Destinations = append(out.Destinations, api.NotifyDestination{
-			Name: d.Name, Kind: d.Kind, Source: api.NotifyDestinationSourceConsole, Live: s.dispatch.has(d.Name), WebhookHost: d.WebhookHost,
+			Name: d.Name, Kind: d.Kind, Source: api.NotifyDestinationSourceConsole, Live: s.dispatch.has(d.Name), WebhookHost: d.WebhookHost, Tenants: d.Tenants,
 		})
 	}
 	slices.SortFunc(out.Destinations, func(a, b api.NotifyDestination) int { return strings.Compare(a.Name, b.Name) })
@@ -435,6 +502,13 @@ func (s *notifyDestinationService) Put(ctx context.Context, actor auth.Principal
 	if err != nil {
 		return api.NotifyDestination{}, err
 	}
+	if in.AllTenants && in.Tenants != nil {
+		return api.NotifyDestination{}, invalidNotifyDestination("all_tenants and tenants cannot be given together")
+	}
+	tenants, err := notifyDestinationTenantScope(in.Tenants)
+	if err != nil {
+		return api.NotifyDestination{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	existing, found, err := s.find(ctx, name)
@@ -443,6 +517,11 @@ func (s *notifyDestinationService) Put(ctx context.Context, actor auth.Principal
 	}
 	if found && existing.Kind != kindName {
 		return api.NotifyDestination{}, invalidNotifyDestination("%q is a %s destination; delete it to create a %s one", name, existing.Kind, kindName)
+	}
+	if in.Tenants == nil && !in.AllTenants && found {
+		// An update that leaves the list out keeps the stored scope: an edit never widens
+		// it. all_tenants is the explicit way to.
+		tenants = existing.Tenants
 	}
 	// The definition: typed settings, and the stored reference of each secret left blank.
 	keep := sameAddress(kind, typed, existing.Config)
@@ -496,7 +575,7 @@ func (s *notifyDestinationService) Put(ctx context.Context, actor auth.Principal
 			return api.NotifyDestination{}, perr
 		}
 	}
-	def := storedNotifyDestination{Name: name, Kind: kindName, Config: config, WebhookHost: host}
+	def := storedNotifyDestination{Name: name, Kind: kindName, Config: config, WebhookHost: host, Tenants: tenants}
 	if err := s.settings.saveNotifyDestination(ctx, actor, def); err != nil {
 		unseal(seal)
 		return api.NotifyDestination{}, err
@@ -508,7 +587,7 @@ func (s *notifyDestinationService) Put(ctx context.Context, actor auth.Principal
 		// it is not open, so the destination closes until it is saved again.
 		s.dispatch.removeStored(ctx, name)
 	}
-	return api.NotifyDestination{Name: name, Kind: kindName, Source: api.NotifyDestinationSourceConsole, Live: live, WebhookHost: host}, nil
+	return api.NotifyDestination{Name: name, Kind: kindName, Source: api.NotifyDestinationSourceConsole, Live: live, WebhookHost: host, Tenants: tenants}, nil
 }
 
 // Delete removes an added destination, closes it and deletes its sealed settings.
@@ -554,9 +633,9 @@ func (s *notifyDestinationService) Test(ctx context.Context, _ auth.Principal, i
 	if kindName == "" && found {
 		kindName = stored.Kind
 	}
-	kind, ok := notifyConsoleKinds[kindName]
-	if !ok {
-		return invalidNotifyDestination("the kind must be %s", notifyConsoleKindNames)
+	kind, err := consoleKind(kindName)
+	if err != nil {
+		return err
 	}
 	fields := notifyKindFields(kindName, kind)
 	typed, err := typedSettings(kindName, fields, in)
@@ -570,7 +649,7 @@ func (s *notifyDestinationService) Test(ctx context.Context, _ auth.Principal, i
 	}
 	conn, err := s.connect(kindName)
 	if err != nil {
-		return invalidNotifyDestination("the kind must be %s", notifyConsoleKindNames)
+		return invalidNotifyDestination("the kind must be %s", notifyConsoleKindNames())
 	}
 	cfg := map[string]string{}
 	if found && stored.Kind == kindName && sameAddress(kind, typed, stored.Config) {

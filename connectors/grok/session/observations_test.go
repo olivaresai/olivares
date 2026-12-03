@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -22,40 +22,40 @@ func reqDe(event, tool string) Request {
 	}
 }
 
-// ⛔ LA POSTURA DE UNA LLAMADA NO ES LA DEL EVENTO, y ésta es la celda que lo fija. Un
-// deny-closed emitido porque el decisor no contestó ocurre en un evento CON veto y aun así no es
-// una imposición: no hubo política detrás. Pintarlo «enforced» sería enseñar un control que no
-// existe.
+// ⛔ A CALL'S POSTURE IS NOT THE EVENT'S, and this is the cell that pins it. A
+// deny-closed emitted because the decider did not answer occurs on an event WITH a veto and still is not
+// enforcement: there was no policy behind it. Painting it «enforced» would be showing a control that does not
+// exist.
 func TestLaPosturaDeUnaLlamadaExigeLasDosCosas(t *testing.T) {
 	t.Parallel()
 
 	gobernada := Decision{Verdict: VerdictDeny, Enforced: true, SessionSID: "sid"}
 	if got := PostureForCall(EventPreToolUse, gobernada); got != model.PostureEnforced {
-		t.Fatalf("evento con veto + decisión gobernada = enforced, salió %q", got)
+		t.Fatalf("event with veto + governed decision = enforced, got %q", got)
 	}
-	// Mismo evento, decisión NO gobernada.
+	// Same event, decision NOT governed.
 	if got := PostureForCall(EventPreToolUse, Decision{Verdict: VerdictDeny, SessionSID: "sid"}); got != model.PostureObserved {
-		t.Fatalf("sin decisión gobernada no hay imposición, salió %q", got)
+		t.Fatalf("without a governed decision there is no enforcement, got %q", got)
 	}
-	// Y la FAMILIA entera por el otro lado: ningún evento sin veto puede salir enforced, ni
-	// siquiera con la decisión gobernada. Una celda con un solo evento la satisface un mapa que
-	// devuelva enforced para todo menos ése.
+	// And the whole FAMILY from the other side: no event without a veto can come out enforced, not
+	// even with the governed decision. A cell with a single event is satisfied by a map that
+	// returns enforced for everything but that one.
 	for _, e := range KnownEvents() {
 		if e == EventPreToolUse {
 			continue
 		}
 		if got := PostureForCall(e, gobernada); got != model.PostureObserved {
-			t.Fatalf("%q no admite veto y salió %q", e, got)
+			t.Fatalf("%q does not admit a veto and came out %q", e, got)
 		}
 	}
-	// Control positivo de la familia: si `KnownEvents` viniera vacía el bucle pasaría solo.
+	// Positive control of the family: if `KnownEvents` came back empty the loop would pass on its own.
 	if len(KnownEvents()) < 2 {
-		t.Fatal("el barrido de familia no examinó nada")
+		t.Fatal("the family sweep examined nothing")
 	}
 }
 
-// Un evento de ciclo de vida NO es un acceso a recurso: inventarle un edge inflaría el recuento
-// de llamadas de herramienta de la sesión con cosas que no lo son.
+// A lifecycle event is NOT a resource access: inventing an edge for it would inflate the count
+// of the session's tool calls with things that are not.
 func TestSoloLasLlamadasDeHerramientaProducenEdge(t *testing.T) {
 	t.Parallel()
 
@@ -65,55 +65,55 @@ func TestSoloLasLlamadasDeHerramientaProducenEdge(t *testing.T) {
 	}
 	e, ok := EdgeFor(reqDe(EventPreToolUse, "Bash"), dec)
 	if !ok {
-		t.Fatal("una llamada de herramienta SÍ produce edge")
+		t.Fatal("a tool call DOES produce an edge")
 	}
 	if e.OriginKind != originSession || e.OriginRef != "sid" {
-		t.Fatalf("el edge tiene que clavar el pliegue vivo: %+v", e)
+		t.Fatalf("the edge has to pin the live fold: %+v", e)
 	}
 	if e.Labels[model.LabelEngine] != model.EngineGrok {
-		t.Fatalf("el edge tiene que decir de qué motor viene: %+v", e.Labels)
+		t.Fatalf("the edge has to say which engine it comes from: %+v", e.Labels)
 	}
-	// ⛔ El modo NO se adivina: Grok no dice si una herramienta lee o escribe, y deducirlo del
-	//    nombre convertiría una suposición en un dato de auditoría.
+	// ⛔ The mode is NOT guessed: Grok does not say whether a tool reads or writes, and deducing it from the
+	//    name would turn a guess into audit data.
 	if e.Mode != model.AccessMode("unknown") {
-		t.Fatalf("el modo se declara desconocido, no se adivina: %q", e.Mode)
+		t.Fatalf("the mode is declared unknown, not guessed: %q", e.Mode)
 	}
 }
 
-// Una llamada DENEGADA produce edge igual: registrar el intento es el punto. Un operador
-// necesita ver lo que una sesión INTENTÓ hacer, no sólo lo que consiguió.
+// A DENIED call produces an edge all the same: recording the attempt is the point. An operator
+// needs to see what a session TRIED to do, not just what it achieved.
 func TestUnaLlamadaDenegadaTambienProduceEdge(t *testing.T) {
 	t.Parallel()
 
 	den := Decision{Verdict: VerdictDeny, Enforced: true, SessionSID: "sid"}
 	e, ok := EdgeFor(reqDe(EventPreToolUse, "Bash"), den)
 	if !ok {
-		t.Fatal("un intento denegado tiene que quedar registrado")
+		t.Fatal("a denied attempt has to be recorded")
 	}
 	if e.Labels[model.LabelPosture] != model.PostureEnforced {
-		t.Fatalf("este deny SÍ impidió algo y debe decirlo: %+v", e.Labels)
+		t.Fatalf("this deny DID prevent something and must say so: %+v", e.Labels)
 	}
 }
 
-// Sin sesión canónica no se emite NADA por ninguna de las tres puertas: una fila con referencia
-// vacía la descarta la vista viva y parecería un hecho entregado.
+// Without a canonical session NOTHING is emitted through any of the three gates: a row with an empty
+// reference is dropped by the live view and would look like a delivered fact.
 func TestSinSesionCanonicaNoSeEmiteNada(t *testing.T) {
 	t.Parallel()
 
 	dec := Decision{Verdict: VerdictDeny, Enforced: true}
 	if _, ok := EdgeFor(reqDe(EventPreToolUse, "Bash"), dec); ok {
-		t.Fatal("edge sin sesión")
+		t.Fatal("edge without a session")
 	}
 	if _, ok := LifecycleFinding(reqDe(EventSessionStart, ""), dec); ok {
-		t.Fatal("ciclo de vida sin sesión")
+		t.Fatal("lifecycle without a session")
 	}
 	if _, ok := DenyFinding(reqDe(EventPreToolUse, "Bash"), dec); ok {
-		t.Fatal("deny sin sesión")
+		t.Fatal("deny without a session")
 	}
 }
 
-// El arranque lleva el MODO DE PERMISOS en el título, porque es donde un operador lo busca y
-// porque `bypassPermissions` cambia cómo se lee todo lo que venga después en esa sesión.
+// The start carries the PERMISSION MODE in the title, because it is where an operator looks for it and
+// because `bypassPermissions` changes how everything that comes after in that session is read.
 func TestElArranqueLlevaElModoDePermisos(t *testing.T) {
 	t.Parallel()
 
@@ -123,19 +123,19 @@ func TestElArranqueLlevaElModoDePermisos(t *testing.T) {
 		t.Fatal("el arranque produce hallazgo de ciclo de vida")
 	}
 	if !strings.Contains(f.Title, "bypassPermissions") {
-		t.Fatalf("el modo de permisos tiene que verse en el título: %q", f.Title)
+		t.Fatalf("the permission mode has to be visible in the title: %q", f.Title)
 	}
 	if f.SubjectKind != "session" || f.SubjectRef != "sid" {
-		t.Fatalf("el hallazgo tiene que colgar de la sesión: %+v", f)
+		t.Fatalf("the finding has to hang from the session: %+v", f)
 	}
-	// Un evento que no es de ciclo de vida no inventa uno.
+	// An event that is not a lifecycle one does not invent one.
 	if _, ok := LifecycleFinding(reqDe(EventPreToolUse, "Bash"), dec); ok {
-		t.Fatal("pre_tool_use no es un momento del ciclo de vida")
+		t.Fatal("pre_tool_use is not a lifecycle moment")
 	}
 }
 
-// ⛔ UNA NEGATIVA IMPUESTA Y UNA OBSERVADA NO PUEDEN GRADUARSE IGUAL: si lo hicieran, encontrar
-// las que de verdad pararon algo sería imposible en una lista de miles.
+// ⛔ AN ENFORCED REFUSAL AND AN OBSERVED ONE CANNOT BE GRADED THE SAME: if they were, finding
+// the ones that really stopped something would be impossible in a list of thousands.
 func TestLaGravedadDistingueImpuestaDeObservada(t *testing.T) {
 	t.Parallel()
 
@@ -145,34 +145,34 @@ func TestLaGravedadDistingueImpuestaDeObservada(t *testing.T) {
 		Decision{Verdict: VerdictDeny, Enforced: true, SessionSID: "sid"})
 
 	if impuesta.Severity != model.SeverityHigh {
-		t.Fatalf("una negativa que impidió algo es alta, salió %q", impuesta.Severity)
+		t.Fatalf("a refusal that prevented something is high, got %q", impuesta.Severity)
 	}
 	if observada.Severity != model.SeverityMedium {
-		t.Fatalf("una negativa que no pudo impedir nada no es alta, salió %q", observada.Severity)
+		t.Fatalf("a refusal that could not prevent anything is not high, got %q", observada.Severity)
 	}
-	// Y un allow no es una negativa.
+	// And an allow is not a refusal.
 	if _, ok := DenyFinding(reqDe(EventPreToolUse, "Bash"),
 		Decision{Verdict: VerdictAllow, Enforced: true, SessionSID: "sid"}); ok {
-		t.Fatal("un allow no puede producir un hallazgo de negativa")
+		t.Fatal("an allow cannot produce a refusal finding")
 	}
 }
 
-// ⛔ EL HASH LLEVA LONGITUDES POR ESTO, y sin esta celda nadie sabría por qué. Sin el prefijo,
-// ("ab","c") y ("a","bc") concatenan igual y dos hechos DISTINTOS colapsarían en uno — que en un
-// canal de datos mínimos significa perder una evidencia sin que nada lo señale.
+// ⛔ THE HASH CARRIES LENGTHS FOR THIS REASON, and without this cell nobody would know why. Without the prefix,
+// ("ab","c") and ("a","bc") concatenate the same and two DIFFERENT facts would collapse into one — which in a
+// minimal-data channel means losing a piece of evidence without anything pointing it out.
 func TestElHashNoColisionaAlMoverUnLimite(t *testing.T) {
 	t.Parallel()
 
 	if detailHash("ab", "c") == detailHash("a", "bc") {
-		t.Fatal("dos detalles distintos producen el mismo hash: falta el prefijo de longitud")
+		t.Fatal("two different details produce the same hash: the length prefix is missing")
 	}
-	// Control positivo: el mismo detalle SÍ da el mismo hash, o la comprobación de arriba la
-	// pasaría cualquier función que devolviera un valor distinto cada vez.
-	if detailHash("ab", "c") != detailHash("ab", "c") {
-		t.Fatal("el hash no es estable")
+	// Positive control: the same detail DOES give the same hash, or the check above would be
+	// passed by any function that returned a different value each time.
+	if first, second := detailHash("ab", "c"), detailHash("ab", "c"); first != second {
+		t.Fatal("the hash is not stable")
 	}
-	// Y el vacío no colisiona con la ausencia.
+	// And empty does not collide with absence.
 	if detailHash("") == detailHash() {
-		t.Fatal("una cadena vacía no es la ausencia de campo")
+		t.Fatal("an empty string is not the absence of a field")
 	}
 }

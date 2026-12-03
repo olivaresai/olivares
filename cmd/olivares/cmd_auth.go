@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,8 +17,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/envconfig"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
@@ -54,6 +56,9 @@ type authClientFlags struct {
 	pins           []string
 	insecure       bool
 	timeout        time.Duration
+	// totpCode and totpCodeFile give `olivares login` the account's second factor
+	// (a code of its authenticator app, or one of its recovery codes) without a terminal.
+	totpCode, totpCodeFile string
 	// localOrigin is set when no server was given anywhere and resolve() used the
 	// engine this host's data directory recorded (localEngine).
 	localOrigin string
@@ -71,6 +76,8 @@ type authWhoamiResponse struct {
 type authWhoamiGrant struct {
 	Tenant string `json:"tenant"`
 	Role   string `json:"role"`
+	// Permissions is the effective permission set the principal holds in Tenant.
+	Permissions []string `json:"permissions"`
 }
 
 // The three CLI-STATE DTOs. auth login/logout/use-context change
@@ -177,7 +184,15 @@ type authSessionResult struct {
 	Token     string `json:"token"`
 	SessionID string `json:"session_id"`
 	ExpiresAt string `json:"expires_at"`
+	// The password was right and the account's second factor gates the sign-in: the
+	// engine answers the pending challenge, completed at authTOTPChallengePath.
+	MFARequired       bool   `json:"mfa_required"`
+	MFAToken          string `json:"mfa_token"`
+	EnrolmentRequired bool   `json:"enrolment_required"`
 }
+
+// authTOTPChallengePath completes a sign-in that the account's authenticator gates.
+const authTOTPChallengePath = "/v1/auth/totp/challenge"
 
 // newAuthBootstrapCmd redeems the one-time first-boot token WITHOUT a browser.
 //
@@ -195,6 +210,7 @@ func newAuthBootstrapCmd() *cobra.Command {
 		flags                                           authClientFlags
 		setupToken, setupTokenFile                      string
 		email, password, passwordFile, organizationName string
+		displayName                                     string
 		contextName                                     string
 		save                                            bool
 	)
@@ -212,7 +228,7 @@ func newAuthBootstrapCmd() *cobra.Command {
 		Example: `  olivares auth bootstrap --server https://127.0.0.1:8443 --ca-cert ./engine-ca.pem \
     --setup-token-file ./setup.token --email admin@example.com --password-file ./admin.pw
   olivares auth bootstrap --server https://127.0.0.1:8443 --setup-token-file - \
-    --email admin@example.com --password-file ./admin.pw --organization "Acme GmbH" --save-context`,
+    --email admin@example.com --password-file ./admin.pw --organization "Acme GmbH" --name "Emma Carter" --save-context`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Both secrets can be read from stdin in principle, but not BOTH at once:
@@ -237,7 +253,8 @@ func newAuthBootstrapCmd() *cobra.Command {
 			if strings.TrimSpace(token) == "" {
 				return exitcode.New(exitcode.Usage, errors.New(
 					"the one-time setup token is required: pass --setup-token-file <file> (or - for stdin). "+
-						"`olivares serve` prints it once, under \"=== FIRST-BOOT SETUP ===\""))
+						"`olivares serve` on a terminal prints it once, under \"=== FIRST-BOOT SETUP ===\"; "+
+						"under systemd, `sudo olivares first-boot --new-token` mints one (the journal never shows it)"))
 			}
 			if strings.TrimSpace(email) == "" {
 				return exitcode.New(exitcode.Usage, errors.New("--email is required: it identifies the first superadmin"))
@@ -250,6 +267,9 @@ func newAuthBootstrapCmd() *cobra.Command {
 			body := map[string]any{"token": token, "email": email, "password": pw}
 			if org := strings.TrimSpace(organizationName); org != "" {
 				body["organization"] = org
+			}
+			if name := strings.TrimSpace(displayName); name != "" {
+				body["display_name"] = name
 			}
 			raw, err := client.expect(cmd, http.MethodPost, authSetupPath, body, http.StatusCreated)
 			if err != nil {
@@ -298,6 +318,7 @@ func newAuthBootstrapCmd() *cobra.Command {
 	cmd.Flags().StringVar(&password, "password", "", "password of the first superadmin (prefer --password-file)")
 	cmd.Flags().StringVar(&passwordFile, "password-file", "", "read the first superadmin's password from a file, or - for stdin")
 	cmd.Flags().StringVar(&organizationName, "organization", "", "name of the first organization (default: \"Default Organization\")")
+	cmd.Flags().StringVar(&displayName, "name", "", "the first superadmin's name, shown where they invite or act (default: \"Administrator\")")
 	cmd.Flags().BoolVar(&save, "save-context", false, "log in as the new superadmin and save the session in a client context")
 	cmd.Flags().StringVar(&contextName, "context", "", "context name to create or update with --save-context (default: server hostname)")
 	return cmd
@@ -325,6 +346,9 @@ func newAuthLoginCmd() *cobra.Command {
 			"tls_pin_sha256).\n" +
 			"Scripts have no terminal: they sign in with --email and --password-file (- reads standard\n" +
 			"input), or with an API token (--token-file).\n" +
+			"An account with a second factor is asked for its authenticator code on a terminal;\n" +
+			"a script passes it, or one of the account's recovery codes, with --totp-code-file\n" +
+			"(- reads standard input) or --totp-code.\n" +
 			"Nothing is saved unless the engine accepts the credential; the context is named\n" +
 			"after the server's host unless you pass --context.\n\n" +
 			"Every command also takes --server, --tenant, --token-file, --ca-cert, --pin-sha256,\n" +
@@ -332,6 +356,7 @@ func newAuthLoginCmd() *cobra.Command {
 			"(scripts). They are not repeated in each command's help.",
 		Example: `  olivares login
   olivares login --server https://olivares.example.com --email ana@example.com
+  olivares login --server https://olivares.example.com --email ana@example.com --password-file ./pw --totp-code-file -
   olivares login --server https://olivares.example.com --token-file ./token --context prod`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -341,15 +366,30 @@ func newAuthLoginCmd() *cobra.Command {
 				return redactCoded(err, flags.effectiveToken())
 			}
 			if resolved.Server == "" {
+				if packagedDataDirUnreadable() {
+					return sentence(exitcode.Usage,
+						"No readable engine state found on this machine (%s is restricted to the service account). Sign in as root with sudo olivares login, or give the server address: olivares login --server https://<host>:8443",
+						packagedDataDir)
+				}
 				return sentence(exitcode.Usage,
 					"No engine found on this machine. Give its address: olivares login --server https://<host>:8443")
 			}
 			if flags.localOrigin != "" {
-				fmt.Fprintf(cmd.ErrOrStderr(), "Using the engine on this machine: %s\n", flags.localOrigin)
+				// The address people know the server by, when it declared one: the CLI dials
+				// its listener and checks the certificate as that name.
+				where := flags.localOrigin
+				if resolved.ServerName != "" {
+					where += " (" + resolved.ServerName + ")"
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "Using the engine on this machine: %s\n", where)
 			}
 			// The password leg. It runs only when the operator asked for it, so the
 			// bearer-token path above and below is byte-for-byte the one it always
 			// was — this ADDS a way in, it does not reroute the existing one.
+			if passwordFile == "-" && flags.totpCodeFile == "-" {
+				return sentence(exitcode.Usage,
+					"--password-file - and --totp-code-file - both read standard input: give one of them a file.")
+			}
 			password, pwErr := resolveLoginPassword(cmd, password, passwordFile)
 			if pwErr != nil {
 				return pwErr
@@ -417,6 +457,9 @@ func newAuthLoginCmd() *cobra.Command {
 					return errors.New("cannot derive a context name from the server; pass --context")
 				}
 				name = u.Hostname()
+				if resolved.ServerName != "" {
+					name = resolved.ServerName
+				}
 			}
 			if strings.ContainsAny(name, "\r\n") {
 				return errors.New("context name must not contain newline characters")
@@ -440,6 +483,8 @@ func newAuthLoginCmd() *cobra.Command {
 				Tenant:    resolved.Tenant,
 				CACert:    resolved.CACert,
 				PinSHA256: append([]string(nil), resolved.PinSHA256...),
+				// Saved only for the server it was found for: localEngineFallback.
+				TLSServerName: resolved.ServerName,
 			})
 			cfg.CurrentContext = name
 			if err := writeCLIConfig(path, cfg); err != nil {
@@ -501,6 +546,8 @@ func newAuthLoginCmd() *cobra.Command {
 	cmd.Flags().StringVar(&email, "email", "", "sign in with this account's password instead of a bearer token")
 	cmd.Flags().StringVar(&password, "password", "", "password for --email (prefer --password-file: this form is visible in the process table)")
 	cmd.Flags().StringVar(&passwordFile, "password-file", "", "read the password for --email from a file, or - for stdin")
+	cmd.Flags().StringVar(&flags.totpCode, "totp-code", "", "the code of the account's authenticator app, or one of its recovery codes, when it signs in with a second factor")
+	cmd.Flags().StringVar(&flags.totpCodeFile, "totp-code-file", "", "read the second-factor code from a file, or - for stdin")
 	return cmd
 }
 
@@ -557,6 +604,11 @@ func passwordLogin(cmd *cobra.Command, flags *authClientFlags, email, password s
 	if err := decodeBootstrapJSON("login", raw, &session); err != nil {
 		return "", err
 	}
+	if session.MFARequired {
+		if session.Token, session.ExpiresAt, err = secondFactorLogin(cmd, flags, client, session, password); err != nil {
+			return "", err
+		}
+	}
 	if session.Token == "" {
 		return "", exitcode.New(exitcode.Server, errors.New("the engine accepted the password but returned no session"))
 	}
@@ -567,6 +619,96 @@ func passwordLogin(cmd *cobra.Command, flags *authClientFlags, email, password s
 	fmt.Fprintf(cmd.ErrOrStderr(), "Signed in as %s until %s.\n",
 		safeCLIValue(email, password), safeCLIValue(until, password))
 	return session.Token, nil
+}
+
+// secondFactorLogin completes a sign-in that the account's second factor gates:
+// the code of its authenticator app, or one of its recovery codes, from
+// --totp-code-file, --totp-code or, at a terminal, asked for. It returns the session.
+func secondFactorLogin(cmd *cobra.Command, flags *authClientFlags, client bootstrapClient, pending authSessionResult, password string) (token, expiresAt string, err error) {
+	if pending.EnrolmentRequired {
+		return "", "", sentence(exitcode.Auth,
+			"This account must set up its authenticator app before it signs in. Sign in once in the browser, "+
+				"set it up there, then sign in here again.")
+	}
+	if pending.MFAToken == "" {
+		return "", "", exitcode.New(exitcode.Server, errors.New("the engine asked for a second factor but sent no challenge"))
+	}
+	code, err := secondFactorCode(cmd, flags)
+	if err != nil {
+		return "", "", err
+	}
+	body := map[string]any{"mfa_token": pending.MFAToken}
+	if normalized := strings.NewReplacer(" ", "", "-", "").Replace(code); len(normalized) == 6 && strings.Trim(normalized, "0123456789") == "" {
+		body["code"] = normalized
+	} else {
+		body["recovery_code"] = code
+	}
+	raw, status, _, err := client.do(cmd, http.MethodPost, authTOTPChallengePath, body, http.StatusOK, http.StatusUnauthorized)
+	if err != nil {
+		return "", "", redactCoded(err, password, code, pending.MFAToken)
+	}
+	if status == http.StatusUnauthorized {
+		// A code the engine refused, not a session that ended: the generic 401
+		// sentence would send the person to sign in again, which is what they did.
+		var refusal struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &refusal)
+		why := strings.TrimSpace(refusal.Error.Message)
+		if why == "" {
+			why = "The code was not accepted."
+		} else if !strings.HasSuffix(why, ".") && !strings.HasSuffix(why, "!") && !strings.HasSuffix(why, "?") {
+			why += "."
+		}
+		return "", "", sentence(exitcode.Auth, "%s Sign in again with a current code of the authenticator app, or one of the account's recovery codes.",
+			safeCLIValue(why, password))
+	}
+	if status != http.StatusOK {
+		return "", "", redactCoded(bootstrapHTTPError(status, raw), password, code, pending.MFAToken)
+	}
+	var session authSessionResult
+	if err := decodeBootstrapJSON("login", raw, &session); err != nil {
+		return "", "", err
+	}
+	return session.Token, session.ExpiresAt, nil
+}
+
+// secondFactorCode is the code that completes the sign-in: --totp-code-file (- reads
+// standard input), else --totp-code, else asked for at a terminal. Without any of them
+// the refusal says what to pass.
+func secondFactorCode(cmd *cobra.Command, flags *authClientFlags) (string, error) {
+	if flags.totpCodeFile != "" {
+		code, err := readSecretValue(cmd, "", flags.totpCodeFile)
+		if err != nil {
+			return "", exitcode.New(exitcode.Usage, fmt.Errorf("read --totp-code-file %s: %w", flags.totpCodeFile, err))
+		}
+		if code = strings.TrimSpace(code); code == "" {
+			return "", sentence(exitcode.Usage, "--totp-code-file %s holds no code.", flags.totpCodeFile)
+		}
+		return code, nil
+	}
+	if code := strings.TrimSpace(flags.totpCode); code != "" {
+		return code, nil
+	}
+	in := cmd.InOrStdin()
+	if !interactiveStdin(in) {
+		return "", sentence(exitcode.Auth,
+			"This account signs in with a second factor. Pass the code of its authenticator app, or one of "+
+				"its recovery codes: --totp-code-file <file> (- reads standard input) or --totp-code <code>.")
+	}
+	fmt.Fprint(cmd.ErrOrStderr(), "Authenticator code (or a recovery code): ")
+	code, err := readHiddenInput(in, bufio.NewReader(in))
+	fmt.Fprintln(cmd.ErrOrStderr())
+	if err != nil {
+		return "", sentence(exitcode.Usage,
+			"Could not read the code from this terminal (%v). Use --totp-code-file <file>.", err)
+	}
+	if code = strings.TrimSpace(code); code == "" {
+		return "", sentence(exitcode.Usage, "A code is required: the account signs in with a second factor.")
+	}
+	return code, nil
 }
 
 // whoamiHoldsTenant checks an EXPLICIT --tenant against the identity that just
@@ -651,6 +793,8 @@ func saveSessionContext(cmd *cobra.Command, flags *authClientFlags, contextName,
 		Tenant:    resolved.Tenant,
 		CACert:    resolved.CACert,
 		PinSHA256: append([]string(nil), resolved.PinSHA256...),
+		// The name the local engine's certificate is checked as (localEngineFallback).
+		TLSServerName: resolved.ServerName,
 	})
 	cfg.CurrentContext = name
 	if err := writeCLIConfig(path, cfg); err != nil {
@@ -880,7 +1024,7 @@ func (f *authClientFlags) add(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&f.allowCleartext, "allow-cleartext", false, "allow sending the credential to a non-loopback host over plain HTTP (DANGEROUS: it travels readable)")
 	cmd.Flags().StringVar(&f.tenant, "tenant", "", "tenant id (default $OLIVARES_TENANT, then current context)")
 	cmd.Flags().StringVar(&f.caCert, "ca-cert", "", "PEM file containing an additional trusted root CA (default: current context)")
-	cmd.Flags().StringArrayVar(&f.pins, "pin-sha256", nil, "trusted leaf SPKI SHA-256 pin, base64 or hex, repeatable — the engine prints it as pin_sha256 on the line reporting its certificate (default: current context)")
+	cmd.Flags().StringArrayVar(&f.pins, "pin-sha256", nil, "trusted leaf SPKI SHA-256 pin, base64 or hex, repeatable; the engine prints it as pin_sha256 on the line reporting its certificate (default: current context)")
 	cmd.Flags().BoolVar(&f.insecure, "insecure", false, "skip TLS certificate verification (DANGEROUS; development only)")
 	cmd.Flags().DurationVar(&f.timeout, "timeout", defaultCLIRequestTimeout, "request timeout")
 	hideConnectionFlags(cmd.Flags())
@@ -962,11 +1106,11 @@ func localEngineFallback(resolved cliResolvedConfig, serverExplicit bool) (cliRe
 	if resolved.Server != "" || serverExplicit {
 		return resolved, ""
 	}
-	origin, crt := localEngineFor()
+	origin, crt, serverName := localEngineFor()
 	if origin == "" {
 		return resolved, ""
 	}
-	resolved.Server = origin
+	resolved.Server, resolved.ServerName = origin, serverName
 	if resolved.CACert == "" && len(resolved.PinSHA256) == 0 {
 		resolved.CACert = crt
 	}
@@ -985,6 +1129,15 @@ func (f *authClientFlags) readTokenFile(cmd *cobra.Command) (string, error) {
 	if value == "" {
 		return "", exitcode.New(exitcode.Usage, fmt.Errorf(
 			"--token-file %s supplied no token; a bearer is required", f.tokenFile))
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		// Still refused, as resolveCLIConfig refuses any token with a line break (and
+		// with the same exit code), but saying why: the file people reach for here is the
+		// engine's <data-dir>/operator.token, which holds its token and then its tenant.
+		return "", fmt.Errorf("--token-file %s holds more than one line; it must hold the API token alone. "+
+			"The engine's operator.token is not a token file: as the account that owns the data directory, run the "+
+			"command without --token-file (on a package installation: sudo -u olivares olivares <command>); any other "+
+			"account signs in once with: olivares login", f.tokenFile)
 	}
 	f.tokenFileValue, f.tokenFileRead = value, true
 	return value, nil
@@ -1179,4 +1332,17 @@ func firstNonEmptyCLI(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func (f *authClientFlags) addPersistent(cmd *cobra.Command) {
+	cmd.PersistentFlags().StringVar(&f.server, "server", "", "the engine's address, https://<host>:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in)")
+	cmd.PersistentFlags().StringVar(&f.token, "token", "", "API bearer token (prefer --token-file: this form is visible in the process table and in shell history; default $OLIVARES_TOKEN, then current context)")
+	cmd.PersistentFlags().StringVar(&f.tokenFile, "token-file", "", "read the API bearer token from a file, or - for stdin")
+	cmd.PersistentFlags().BoolVar(&f.allowCleartext, "allow-cleartext", false, "allow sending the credential to a non-loopback host over plain HTTP (DANGEROUS: it travels readable)")
+	cmd.PersistentFlags().StringVar(&f.tenant, "tenant", "", "tenant id (default $OLIVARES_TENANT, then current context)")
+	cmd.PersistentFlags().StringVar(&f.caCert, "ca-cert", "", "PEM file containing an additional trusted root CA (default: current context)")
+	cmd.PersistentFlags().StringArrayVar(&f.pins, "pin-sha256", nil, "trusted leaf SPKI SHA-256 pin, base64 or hex, repeatable; the engine prints it as pin_sha256 on the line reporting its certificate (default: current context)")
+	cmd.PersistentFlags().BoolVar(&f.insecure, "insecure", false, "skip TLS certificate verification (DANGEROUS; development only)")
+	cmd.PersistentFlags().DurationVar(&f.timeout, "timeout", defaultCLIRequestTimeout, "request timeout")
+	hideConnectionFlags(cmd.PersistentFlags())
 }

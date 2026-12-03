@@ -1,26 +1,25 @@
 ---
 title: セッションランタイム API（公式 CLI）
 description: >-
-  所有する Claude Code、Codex、Grok CLI プロセスを一覧・接続・入力・停止する Community HTTP 面。
+  所有する Claude Code、Codex、Grok CLI プロセスを一覧・接続・入力・停止する Olivares AI Community HTTP 面。
   権限、stdio 入出力、再開、再接続。
 ---
 
-コントロールプレーンは **ベンダー CLI を起動する**。Claude Code、Codex、Grok Build を
+サーバーは **ベンダー CLI を起動する**。Claude Code、Codex、Grok Build を
 置き換えない。セッションと端末はこの製品の一モジュールであって、製品そのものでは
 ない。
 
-このページは `/v1/m/sessions/runs` 下の Community operate ルートを文書化する。
-これらのルートは既に [beta OpenAPI](/reference/api-beta/) にある。26.10 では、
-ドライバ契約、各起動形式が必要とするトランスポート、そして旅程 J01–J08 をテストとして追加する。
+このページは `/v1/m/sessions/runs` 下の Olivares AI Community operate ルートを文書化する。
+これらのルートは [beta OpenAPI](/reference/api-beta/) にある。ドライバ契約と各起動形式が必要とするトランスポートは、このページの末尾で説明する。
 
 ## エディション境界
 
 | エディション | 行うこと | 行わないこと |
 |---|---|---|
-| **Community（本ページ）** | 所有するローカル子プロセス：起動、stdin/stdout/stderr、カーソル付き attach、正確な会話の resume、生きているストリームの reconnect、観測した終了ステータスでの stop。セッション行と証拠はモジュール II に残る。 | Identity & Scale の複数ペインエンジン、mTLS エージェントリスナー、コックピットのペイン入力、xterm UI チャンク |
-| **Identity & Scale オーバーレイ** | 商用のセッションコックピットエンジン（リスナー、ペイン、記録台帳）。モジュールが存在するとき、経路は `/v1/m/session-cockpit/` 下に載る。 | `/v1/m/sessions/runs` を置き換えない |
+| **Olivares AI Community（本ページ）** | 所有するローカル子プロセス：起動、stdin/stdout/stderr、カーソル付き attach、正確な会話の resume、生きているストリームの reconnect、観測した終了ステータスでの stop。セッション行と証拠はモジュール II に残る。 | Olivares AI Engineer の複数ペインエンジン、コックピットのペイン入力、xterm UI チャンク、他のマシン向けの mTLS エージェントリスナー（Olivares AI Business） |
+| **Olivares AI Engineer オーバーレイ** | 商用のセッションコックピットエンジン（ペイン、記録台帳。他のマシン向けのリスナーは Olivares AI Business）。モジュールが存在するとき、経路は `/v1/m/session-cockpit/` 下に載る。 | `/v1/m/sessions/runs` を置き換えない |
 
-Community ビルドは、オーバーレイの名前空間に対して **不在**（404）で応答する。
+Olivares AI Community ビルドは、オーバーレイの名前空間に対して **不在**（404）で応答する。
 501 のスタブは載せない。
 
 Claude Code の hook 経路は `olivares claude-hook`（PreToolUse PEP）のままである。
@@ -28,17 +27,27 @@ Claude Code の hook 経路は `olivares claude-hook`（PreToolUse PEP）のま�
 
 ## 権限
 
+カスタムロールは `sessions:stop:write` または `sessions:output:read` を個別に付与できる。停止は、入力、再開、Git 書き込みの権限を与えない。保存済みのカスタムロール、権限グループ、Cedar ポリシーは既存の適用範囲を保つ。`sessions:run:write` は停止を含み、`sessions:run:read` は出力を含む。Cedar ポリシーは、分割されたルートで、ワイルドカード条件や否定条件を含め、既定で元のアクションと `context.permission` を受け取る。アクションまたは `context.permission` を、より狭い代替の権限と明示的に比較するポリシーは、新しい権限を使う。無関係なリソース文字列では、その扱いにはならない。独立した付与には狭い権限を使うこと。出力へのアクセスは特権であり、editor、admin、owner が既定で持つ。
+
+ヘルプデスク業務では、`authenticator:write` により、テナントメンバーの TOTP を AAL3 でリセットできる。ただし、既存の共有アカウントとテナント保管のチェックに従う。メンバーシップや招待の書き込みは付与しない。`audit:read`、`authz:read`、`accessgraph:read` も個別に付与できる。これらのコア機能にはテナントスコープが必要で、ワークスペースツリーのノードではない。テナントスコープの付与は、テナントのメンバーではない指名ユーザーを認可できる。
+
+組織のメンバーディレクトリである `user:read`（`GET /v1/members`）も同じように付与でき、ヘルプデスクは支援する相手を見つけられる。これによってユーザー、メンバーシップ、招待のほかの動詞が付与可能になることはない。Olivares AI Business では、`sessions:oversight:read`（管理者と所有者が持ち、どのロールにも付与できる）は組織内のほかの人のセッションを一覧し、それぞれが何であるか（誰がどのツールをどのフォルダーで起動したか、その状態と時刻）を読む。`sessions:stop:write` と組み合わせると、それらを停止することもできる。トランスクリプト、出力、変更、ファイルはいずれも読まず、セッションに何も入力しない。これによる停止はそれぞれ `sessions.run.oversight_act` として記録される。これがない場合、`sessions:stop:write` が停止できるのはその人がすでに読めるセッションだけで、ほかのセッションは未知のセッションと同じく 404 を返す。
+
 モジュールの経路に既存の執行点がある：
 
 | 権限 | 経路 |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin` |
-| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
-| `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
+| `sessions:run:read` | `GET /runs`、`GET /runs/{ref}`、`POST /runs/{ref}/pin`、`DELETE /runs/{ref}/pin`、`GET /push/key`、`POST /push/subscriptions`、`DELETE /push/subscriptions/{id}` |
+| `sessions:output:read` | `GET /runs/{ref}/events`、`GET /runs/{ref}/attach`、`GET /runs/{ref}/changes`、`GET /runs/{ref}/changes/file`、`GET /runs/{ref}/git`、`GET /runs/{ref}/diff`、`GET /runs/{ref}/diff/file`、`GET /runs/{ref}/checkpoints`、`GET /runs/{ref}/handoff`、`GET /runs/{ref}/activity`、`GET /runs/{ref}/activity/agents/{agent}`、`GET /runs/{ref}/messages`、`GET /runs/{ref}/attachments/{id}` |
+| `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/checkpoints/{seq}/rewind`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/title`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
 | `sessions:run:admin` | `POST /runs/{ref}/cleanup`、`DELETE /runs/{ref}` |
 
-viewer はセッションの一覧表示と自分用のピン留めを利用できます。作成と入力には `sessions:run:write`、停止には `sessions:stop:write` が必要です。出力、会話記録、ファイルや Git の内容には、editor 以上が標準で持つ `sessions:output:read` が必要になりました。viewer はメタデータと個人のマークを保持しますが、明示的に許可されない限り、これらの内容へのアクセスを失います。権限がない場合は 403 を返します。
+viewer は、自分用にセッションを一覧表示してピン留めできる。作成と入力には `sessions:run:write` が必要で、停止には `sessions:stop:write` が必要である。セッションの出力には現在 `sessions:output:read` が必要で、editor、admin、owner が持つ。viewer は、一覧、メタデータ、個人の印を保つが、出力アクセスを明示的に付与されない限り、イベント、添付ファイルの本体、トランスクリプト、ハンドオフの要約、ファイルや git の内容は見られなくなる。ルート上の認可器が適用点であり、権限がない場合は 403 になる。
+
+保存済みの ABAC の deny は、従来のセッション権限と、その新しい出力権限または停止権限の両方を引き続き制限する。OPA は分割された各リクエストを 2 回評価する。1 回は `input.permission` を新しい権限にし、もう 1 回は従来の値にする。両方の結果が許可でなければならず、エラーと未定義の判定は引き続き拒否になる。リソースの識別子とその他のリクエスト属性は変わらない。
+
+保存済みのカスタムロールと権限グループのリストは、アップグレード時に従来のセッションの明示的な適用範囲を保つ。新しく作成したリストは厳密である。`sessions:run:read` は出力を読まずにセッションを一覧表示する。組み込みの viewer の付与も同じ境界を使い、editor はカスタムロールから `sessions:output:read` を取り除ける。`sessions:run` のリソースクラスフィルタは、ロールにすでにある出力権限と停止権限を含むが、どちらも追加しない。手書きの Cedar ポリシーは、新しい権限を名指ししない限り、`!=` や一致する `like` パターンを通じる場合も含め、従来の入力を保つ。`run:stop` のように宣言された Cedar アクションは変わらず、互換性は `context.permission` に適用される。
 
 ## コンソールが読む経路
 
@@ -56,6 +65,9 @@ viewer はセッションの一覧表示と自分用のピン留めを利用で�
 | `POST` | `/runs/{ref}/interrupt` | 活動中のターンを取り消す。プロセスは残る |
 | `POST`, `DELETE` | `/runs/{ref}/pin` | 呼び出し元のためにセッションをピン留めする、またはピンを外す。ピンは呼び出し元自身のものであり、別のブラウザーやマシンにも引き継がれる。他の人の一覧は決して変えない。どちらの呼び出しも冪等で、200 `{run_ref, pinned, pinned_at}` で応答する。1 人が保持できるピンは最大 20 件で、21 件目をピン留めすると最も古いものが外れる。セッションを解放または削除すると、そのセッションのすべてのピンが外れる。`GET /runs` と `GET /runs/{ref}` は呼び出し元自身の `pinned` と `pinned_at` を返す。`GET /runs` は、さらにそのページの外にある呼び出し元のピン留めセッションも返す（`limit` を超えて最大 20 行まで。`pagination=cursor` は、すべてのセッションに一度で到達するため、追加しない）。ピンは、それを作成した認証情報に属する。人のコンソールと `olivares login` のセッションはピンを共有し、API トークンは自身のピンを保持する。解放されたセッションは 409 で応答する |
 | `POST`, `DELETE` | `/live/by-id/{live_ref}/pin` | Olivares が観測するだけのセッション（どの run にも属さないライブの行）に対する同じピン留め。`sessions:live:read` の下で動作します。200 `{live_ref, pinned, pinned_at}` で応答し、双方向に冪等です。観測したものと起動したもののピンは、同じ順序と上限 20 件を共有します。その後消えたセッションへのピンは、上限に達したときに外れます。`GET /live`、`GET /live/{ref}` と `GET /live/by-id/{live_ref}` は呼び出し元自身の `pinned` と `pinned_at` を返し、`GET /live` は、さらにそのページの外にある呼び出し元のピン留めセッションも返します。ある run に属するライブの行は、その run のピン状態を読み取り、それをピン留めしようとすると 409 で応答します: run をピン留めしてください |
+| `GET` | `/push/key` | ブラウザが購読に使うアプリケーションサーバーキー（`PushManager.subscribe`）。200 `{public_key}` で応答する。このエンジンに Web Push がない場合は 503 |
+| `POST` | `/push/subscriptions` | 呼び出し元のブラウザを Web Push に登録する。`{endpoint, keys: {p256dh, auth}}` で、ブラウザの `PushSubscription` の形である。200 `{id}` で応答し、`id` はエンドポイントの 16 進 SHA-256 である。同じブラウザが再び登録すると、そのキーが更新される。エンドポイントはポート 443 の `https` で、アドレスではなく名前でなければならない（それ以外は 400）。これはピンと同じく呼び出し元自身のもので、その人のセッションが承認を求めたとき、または本人の停止以外で終了したときに、ブラウザ宛てに暗号化して（RFC 8291）、エンジンの VAPID キーで署名して（RFC 8292）プッシュされる。1 人が保持できるブラウザは最大 10 台で、11 台目が登録されると最も古いものが外れる。プッシュサービスがブラウザをもう認識しない場合（404 または 410）は、そのブラウザが削除される |
+| `DELETE` | `/push/subscriptions/{id}` | 呼び出し元自身のブラウザの 1 つを、登録時に返された `id` で削除する。冪等である。登録されていた場合も、すでになかった場合も、他人のものだった場合も 204 で応答する |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | 呼び出し元のために、セッションを指定の時刻までスヌーズする。または、スヌーズを終える。`POST` は `{until}`（将来の RFC 3339 時刻。それ以外は 400）を受け取り、2 回目の `POST` で時刻を移動できる。スヌーズはピンと同様に呼び出し元自身のものであり、コンソールは `until` までそのセッションを本人の一覧から外すが、他の人の一覧は変わらない。どちらも 200 `{run_ref, snoozed_until?, done, unread}` で応答する。`GET /runs` と `GET /runs/{ref}` が呼び出し元の `snoozed_until` を返すのは、スヌーズが続いている間だけである。セッションを解放または削除すると、そのセッションのすべてのスヌーズが外れる。解放されたセッションは 409 で応答する |
 | `POST`, `DELETE` | `/runs/{ref}/done` | 呼び出し元のためにセッションを完了にする、または完了の印を消す。コンソールは、完了したセッションをその本人の一覧の「以前」に分類する。どちらも冪等で、200 `{run_ref, snoozed_until?, done, unread}` で応答する。`GET /runs` と `GET /runs/{ref}` は呼び出し元の `done` を返す。セッションを解放または削除すると、そのセッションのすべての印が外れる。解放されたセッションは 409 で応答する |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | 呼び出し元のためにセッションを未読（`POST`）または既読（`DELETE`）にする。既読状態はピン留めと同じく本人だけのもので、呼び出し元が最後に見た時点より後にセッションが何かをしていれば未読になる。コンソールはセッションを開くときに `DELETE` を送る。`POST` は、セッションが何をしていても未読として表示させる。どちらも冪等で、200 `{run_ref, snoozed_until?, done, unread}` で応答する。`GET /runs` と `GET /runs/{ref}` は呼び出し元の `unread` を返す。誰も開いたり印を付けたりしていないセッションには基準がなく、既読として扱う。セッションを解放または削除すると、そのセッションのすべての印が外れる。解放されたセッションは 409 で応答する |
@@ -63,6 +75,7 @@ viewer はセッションの一覧表示と自分用のピン留めを利用で�
 | `PATCH`, `DELETE` | `/runs/{ref}/queue/{id}` | 待機中のメッセージの本文を変更する(`{text}`、メッセージとともに 200)か、送信せずにキューから外す(キューとともに 200)。キューにない id は 404 を返します |
 | `POST` | `/runs/{ref}/queue/{id}/steer` | 待機中のメッセージをセッションの入力から今すぐ送信します。ツールが受け付ける場合は実行中のターンへ(`can_steer`)、そうでなければ次のメッセージとして送ります。メッセージは先にキューから外れるため一度だけ送られ、何も書き込まれる前に拒否された場合は元の位置に戻ります。202 `{accepted}` を返します。実行中のターンにメッセージを受け付けないツールは、ターンの間 409 を返します |
 | `PUT` | `/runs/{ref}/name` | 本文 `{name}`。セッションの名前を変更する。名前は前後の空白が除かれ、空の名前は名前を消し、クライアントは独自の命名に戻る。200 文字を超える名前、制御文字または不可視文字（書式文字、行区切り・段落区切り：ゼロ幅スペース、方向の上書き）、または `name` がない場合は 400。クリーニングされていない別のセッションがすでに持っている名前も同様に 409。200 で run を返す。名前はセッションのものなので、すべての読み手に見える。監査台帳に `sessions.run.renamed` として、名前ではなく run の参照とともに記録される。すでにセッションの名前と同じ名前は何も変えず、何も記録しない |
+| `POST` | `/runs/{ref}/title` | 省略可能な本文 `{style, if_untitled}`。その人が送った最初のメッセージから、エンジン自身のホスト上でセッションのタイトルを作る。モデルには問い合わせないため、セッションのプロバイダーの外には何も出ず、本人のアカウントでサインインしたセッションも、キーを使ったセッションと同じようにタイトルが付く。`style` は `short`（28 文字）、`sentence`（60 文字、既定。コンソールの「通常」）、`long`（100 文字）のいずれかで、それ以外の値は 400 になる。`if_untitled: true` は、名前もタイトルもないセッションにだけタイトルを作り、そうでなければトランスクリプトを読まずに run をそのまま返す。200 で `title` を含む run を返す。その人のメッセージがまだトランスクリプトにないセッションは 409 を返し、タイトルは保持されない。vault シークレット、リポジトリ認証情報、マネージド認証情報、パッケージレジストリトークンを与えられていて、トランスクリプトにそれらが含まれないと証明できないセッションも同様であり、Claude Code と Codex 以外のツールのセッションは 422 を返す。会話を読まない場合は、タイトルは拒否される。タイトルは表示専用であり、名前ではなく、アドレスにもならないため、2 つのセッションが同じタイトルを持てて、名前の変更がタイトルに負けることはない。`sessions:run:write` が必要で、会話から作るため `sessions:output:read` も必要になる。後者がない呼び出し元は 403 になる。タイトルは本人の言葉なので、`GET /runs`、`GET /runs/{ref}`、run を返す応答は、その run の `sessions:output:read` を持つ呼び出し元にだけ `title` を含め、これは run ごとに判定される。それ以外の呼び出し元は、タイトルなしで run を読む。監査台帳には `sessions.run.title_generated` として、タイトルではなく run の参照とともに記録される。タイトルの作成では、メッセージの読み取りは別には記録されない。 |
 | `POST`, `DELETE` | `/runs/{ref}/archive` | セッションをアーカイブする、またはアーカイブを解除する。本文なし。200 で run を返し、アーカイブ中は `archived_at` を含む。アーカイブしてもセッションは停止も削除もされない。印は呼び出し元ではなくセッションのものなので、全員にとってアーカイブされる。`GET /runs` はこれで絞り込まれず、各クライアントがアーカイブ済みセッションを一覧から外す。どちらの呼び出しも冪等で、アーカイブ済みセッションをアーカイブしても `archived_at` は保たれ、何も記録されない。監査台帳に `sessions.run.archived` と `sessions.run.unarchived` として記録される |
 | `POST` | `/runs/{ref}/move` | 本文 `{provider_profile_ref}`。停止または失敗した Claude Code セッションを、同じツールの別のプロファイルに付け替え、その会話を引き継ぐ。何も開始しない。200 で run を返す |
 | `GET` | `/runs/{ref}/handoff` | ハンドオフが開始点とする要約：`summary`、`source_driver`、`turns`、`transcript_bytes`。読み取り専用で、監査台帳に記録される。実行中のセッションはそのままの状態で読み取られ、まだ開始していないセッションは 409 で応答する |
@@ -73,6 +86,9 @@ viewer はセッションの一覧表示と自分用のピン留めを利用で�
 | `DELETE` | `/runs/{ref}` | `sessions:run:admin` が必要。解放されたセッションの記録を削除する。解放されていないセッションは 409 `session must be cleaned before delete (state=…)` を返す。削除と同じトランザクションで、監査台帳に `sessions.run.deleted` として記録される |
 | `GET` | `/runs/{ref}/diff` | ワークツリーセッションのブランチを、開始時点と比較したもの：`branch`、`base`、`head`、変更された `files`（`path`、`status`）。ワークツリーがなければ 404 |
 | `GET` | `/runs/{ref}/diff/file?path=` | `base` と `head` における 1 パスのテキスト（`original`、`modified`。各々、ワークスペースの `max_read_bytes` と 64 KiB の小さい方が上限） |
+| `GET` | `/runs/{ref}/checkpoints` | セッションの各ターンが何を変更したかを、古いターンから順に返す。`available`、`reason`（利用できない場合）、`turns` で、各ターンは `{seq, prompt, clipped, at, open, files, truncated}` であり、そのターンが変更したファイル（`path`、`status`：added、modified、deleted）を含む。ターンは、ターンが開いていないときにツールが受け取る各メッセージから始まる。最新のもの（`open`）は、これまでのフォルダの変更を列挙する。エンジンはターンごとにフォルダのスナップショットを 1 つ、自身のデータディレクトリに保持し、フォルダ内には決して置かない。また、フォルダからはそのファイルと `.gitignore` しか読まない。`.gitignore` が名指ししているファイル、空のフォルダ、入れ子のリポジトリはスナップショットに含まれない。ノードがチェックポイントを保持しない場合、またはセッションに読み取り可能なフォルダがない場合は、`available` が false になり、`reason` が付く。各ターンは `checkpoint` も持ち、`complete`、`delayed`（スナップショットがメッセージの待機時間 400 ms を超え、まだ取得中である。ターンは番号を保つ）、`failed` のいずれかで、`failed` の場合は `checkpoint_reason` が付く。遅延したスナップショットは、ファイルまたはフォルダの一覧を、メッセージの 2 秒より前に最後に変更されたときにだけ保持するため、後の変更がメッセージ時点の版と取り違えられることはない。その 2 秒の間に変更されたパス、またはメッセージの後で削除、置換、リポジトリ化されたパスがあると、そのターンは `failed` になる。遅延または失敗したターンのフォーク（`from_checkpoint`）とターンのファイル読み取り（`side=start` または `end`）は、巻き戻しと同じく 409 `checkpoint_delayed` または `checkpoint_failed` を返す。制限：ファイルの変更時刻が、メッセージの時刻と同じ基準の、このサーバーの時計に由来すると信頼している。そのため、サーバーの時計が 2 秒を超えて遅れているネットワークファイルシステムや、メッセージの後でサーバーの壁時計が 2 秒を超えて戻された場合、後の変更が古いものとして通ることがある |
+| `POST` | `/runs/{ref}/checkpoints/{seq}/rewind` | 本文 `{to}`。`start` はセッションのフォルダをターン `seq` の前の状態に戻し、`end` はそのターンが終わったときの状態に戻す。これは巻き戻しを取り消す。200 `{seq, to, files}` で、各ファイルは `restored` または `removed` である。スナップショットの外のファイルはそのままで、ツール自身の会話は変更されない。セッションがターンで作業中か承認を待っている間は 409、読み取り専用のフォルダやファイルの削除を許さないフォルダは 403、一度に巻き戻すには差分のファイルが多すぎる場合は 422 である。最初のファイルが変わる前に、監査台帳へ `sessions.workspace.git-rewind` として記録される。セッションのチェックポイントのいずれかがまだ取得中の間は 409 `checkpoint_delayed`、チェックポイントが失敗したターンには 409 `checkpoint_failed` を返す |
+| `GET` | `/source-items?workspace_ref=&url=` | 開始が指す GitHub の issue または pull request：`url`、`kind`、`number`、`title`、`body`。テナント管理が必要で、そのワークスペースの承認済みリポジトリバインディングで読み取る。GitHub の issue または pull request から開始する、を参照 |
 
 Codex の Code Mode 呼び出しで、プラン引数が rollout に保持されないものについては、
 Activity はライブブリッジがすでに受信した最新の `turn/plan/updated` 通知も読み取る。
@@ -193,6 +209,42 @@ git リポジトリのトップフォルダーである登録済みのワーク�
 セッションを解放し、ワークツリーをそのままの場所に残すこともできる。台帳の `cleaned` イベントは、
 ブランチの先端とともに、ワークツリーに何が起きたかを示す。
 
+### GitHub の issue または pull request から開始する
+
+`POST /runs` は、省略可能な文字列 `source_url` を受け付ける。これは GitHub の issue または pull request のページである（`https://github.com/<owner>/<repo>/issues/<n>` または `/pull/<n>`。クエリ、フラグメント、pull request の `/files` や `/commits` は無視される）。これは `worktree` を意味するため、git リポジトリの最上位フォルダである登録済みワークスペースが必要で、ブランチは項目にちなんで `olivares/issue-<n>-<suffix>` または `olivares/pr-<n>-<suffix>` と名付けられる。run は `source_url` を 1 つの正規形で報告し、コンソールと `olivares session show` がそこへリンクする。そのようなページではない値、別のホストを指す値、`repository_url` と一緒に来る値は 400 になる。worktree は、pull request の場合も、ワークスペースの現在のコミットから始まる。
+
+`GET /source-items?workspace_ref=<ref>&url=<page>` は、開始のために項目を読み取る。応答は `url`、`kind`（`issue` または `pull_request`）、`number`、`title`、`body`（最大 32 KiB）である。セッション用のリポジトリ認証情報と同様に、`sessions:run:write` とテナント管理が必要になる。エンジンは、そのワークスペースのリポジトリを列挙する承認済みの GitHub リポジトリバインディングで項目を読み取る。使うのは、issue と pull request の読み取りだけができるインストールトークンで、読み取り後に失効させる。そのようなバインディングがリポジトリを列挙していなければ 422、項目が存在しないか認証情報から見えなければ 404、ホストが失敗するかノードに Git ホストのカストディがなければ 503 を返し、ホスト自身のエラーテキストは決して含めない。`olivares session start --from <page>` とコンソールの GitHub issue または pull request フィールドは、まず項目を読み取るため、読み取れないページはセッションを残さず、そのタイトルと本文を最初のメッセージとして送る。
+
+### サーバーのフォルダー
+
+フォルダーを管理する人（`sessions:workspace:admin`）は、Olivares AI Community 以上で、
+サーバーのフォルダーをその利用者のために登録します。コンソールでは
+**ファイル › フォルダーを追加** です。ファイルに表示されたフォルダーには **名前を変更** と
+**削除** があります。フォルダーを読める各利用者は、ファイルと **新しいセッション › フォルダー**
+でそれを見つけます（Olivares AI Engineer と Business では、付与された人）。
+
+- `POST /workspaces` は `{"root_path": "/srv/accounting", "name": "accounting",
+  "mount_mode": "rw"}` を受け取り、フォルダーとともに 201 を返します。`root_path` は既存
+  フォルダーの絶対パス、`mount_mode` は `rw`（既定）、`ro`、`write_no_delete` のいずれかです。
+  エンジンはまずパスを実際の場所に解決するため、リンクはその行き先で判断され、その場所が
+  保存されます。サーバーのデータディレクトリ、それを含むフォルダー、エンジンが保護する
+  フォルダー（アカウントのルート、各人のツールのサインイン、エンジンがシークレットを読む
+  ファイル）の中のフォルダー、他の人のフォルダーを含むまたはその中にあるフォルダー、
+  そしてそれらのいずれかに通じるリンクには 400 を返します。
+- `GET /workspaces?pagination=cursor` は、呼び出し元が見られるフォルダーをページごとに
+  一覧します。個人のフォルダー（マイファイル）では `personal` が `true` です。
+- `PATCH /workspaces/{ref}` に `{"name": "Accounting 2026"}` を送るとフォルダー名が変わり、
+  パスとファイルはそのままです。名前は前後の空白が除かれ、1〜200 文字で制御文字を含みません
+  （そうでなければ 400）。個人のフォルダーは名前を変えられません（409）。変更は新旧の名前を
+  記した `configure` イベントとして監査台帳に記録されます。
+- `DELETE /workspaces/{ref}` は登録を削除し、200 `{"deleted": true}` を返します。サーバー上の
+  ファイルには触れません。
+
+CLI では `olivares agent workspace add`、`ls`、`rename`、`rm-workspace` です。gRPC では
+`olivares.api.v1.ControlPlane` の `ListFolders`、`RegisterFolder`、`RenameFolder`、
+`RemoveFolder` です（[gRPC リファレンス](/reference/grpc/)）。いずれもエンジン内で対応する
+REST によって処理され、拒否、ステータス、記録は同じです。
+
 ### ツールがすでに使っていたフォルダーを取り込む
 
 `GET /workspace-candidates` は、エンジンが実行されるアカウントのツールが既に作業していたフォルダーを一覧表示します。そのため、最初の実行が空の状態で始まることはありません。ワークスペース管理権限が必要で、読み取りのみを行います。人が `POST /workspaces` でフォルダーを登録するまで、何も登録されません。その登録には、他のフォルダーと同じチェックが適用されます。
@@ -308,6 +360,10 @@ Resume は新しい世代を始める。Reconnect は代替プロセスを捏造
 | Codex | `.codex/config.toml` | `hooks`、`notify`、`mcp_servers`、`model_providers`、`otel`、最上位の任意の `*_base_url`、および最終行に挙げた名前を持つ `shell_environment_policy.set` エントリ。`profiles.<name>` 配下の同じキー |
 | Gemini CLI | `.gemini/settings.json` | `hooks`、`mcpServers`、`toolDiscoveryCommand`、`toolCallCommand`、`proxy`、`tools.discoveryCommand`、`tools.callCommand`、`mcp.serverCommand`、`telemetry.otlpEndpoint` |
 | Gemini CLI | `.gemini/.env`、`.env` | 最終行に挙げた名前を持つエントリ |
+| Cursor CLI | `.cursor` フォルダの `cli.json` | `permissions`、`approvalMode`、`autoAcceptWebSearch` |
+| Cursor CLI | `.cursor` フォルダの `mcp.json` | `mcpServers` |
+| Cursor CLI | `.cursor` フォルダの `hooks.json` | `hooks` |
+| Cursor CLI | `.claude` フォルダの `settings.json` と `settings.local.json`。Cursor も Claude Code のプロジェクト設定のフックを読み込むため | `hooks` のみ。これらのファイルのその他のキーは Claude Code のもの |
 | OpenCode | `opencode.json`、`opencode.jsonc` | `$schema`、`theme`、`keybinds`、`logLevel`、`model`、`small_model`、`username`、`share`、`autoupdate`、`snapshot`、`layout` 以外のすべてのトップレベルキー。テキスト中のあらゆる `{file:…}` と `{env:…}` トークン。`{file:}` は、それが指すファイルの sha256 に結び付けられる |
 | OpenCode | `.opencode/` | フォルダー全体。各ファイルをその sha256 で（フォルダー内のリンクはリンク先で）扱う。ただし、そのフォルダー自身の `.gitignore` は除く。その中の `opencode.json` と `opencode.jsonc` は上の行と同じく扱い、`{file:}` は `.opencode/` から読む |
 | 環境変数名 | | `NODE_OPTIONS`、`NODE_EXTRA_CA_CERTS`、`NODE_TLS_REJECT_UNAUTHORIZED`、`LD_PRELOAD`、`LD_LIBRARY_PATH`、`LD_AUDIT`、`DYLD_INSERT_LIBRARIES`、`BASH_ENV`、`PATH`、`PYTHONPATH`、`GIT_SSH_COMMAND`、`GIT_EXTERNAL_DIFF`、`SSL_CERT_FILE`、`CLAUDE_CODE_SHELL_PREFIX`、`ANTHROPIC_CUSTOM_HEADERS`、`AWS_ENDPOINT_URL*`、および `_BASE_URL`、`_API_BASE`、`_ENDPOINT`、`_PROXY` で終わる任意の名前（`NO_PROXY` はプロキシを絞り込むだけなので、フラグは付かない） |
@@ -353,7 +409,7 @@ Claude Code の起動（リモートコントロール、またはフックの�
 CLI では、`olivares agent workspace project-config <ref>` で読み取り、
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` で承認する。
 
-## トランスポート（Community）
+## トランスポート（Olivares AI Community）
 
 各公式 CLI は、その operate 形式が必要とするトランスポートで起動される。どれかは
 `cliruntime.LaunchTransport` が宣言する。現在の 3 つの形式はすべて stdio プロトコルなので、
@@ -367,7 +423,7 @@ Codex の app-server と Grok の stdio エージェントは、同じストリ�
 端末が必要になるのは対話形式であり、`sessions.NewPTYRunner()` は Linux でその用途のために残る。
 stdin と stdout は raw なローカル PTY、stderr はパイプになる。どちらも container または sandbox の隔離は実行しない。
 podman または Docker のあるホストでは、stdio 形式に対して `isolation=container` 用のコンテナランナーが追加される。sandbox は引き続き拒否される
-（[Topology 4](/how-to/run-claude-code-with-olivares/#topology-4--olivares-native-claude-in-a-per-session-container) を参照）。
+（[Topology 4](/ja/how-to/run-claude-code-with-olivares/#トポロジー-4--olivares-ai-ネイティブclaude-はセッションごとのコンテナ) を参照）。
 
 ドライバ契約は `modules/sessions/cliruntime` にある。種類は `claude`、`codex`、`grok`。
 適合テストは、常にプロセス内の fake と、両方のトランスポートにおけるローカルのピアに対して走る。
@@ -381,3 +437,9 @@ podman または Docker のあるホストでは、stdio 形式に対して `iso
 - [モジュール II — ライブ運用](/reference/modules/ii-sessions/)
 - [Claude Code を接続する](/how-to/connect-claude-code/)
 - [Beta OpenAPI](/reference/api-beta/)
+
+## Git コミットにおける AI アシスタンス
+
+`GET /v1/m/sessions/git-attribution-settings` は、既定で `{"ai_attribution":"off"}` を返す。セッション管理者は、同じオブジェクトを `off`、`assisted-by`、`co-authored-by` のいずれかで `PUT` できる。変更は監査される。組織の明示的な設定は、テンプレートの既定より優先される。組織が設定を選んでいない場合、University と Studio のテンプレートは `settings.ai_attribution` を `assisted-by` にする。
+
+セッションの Git パネルと公開経路からのコミットは、サインインしている本人を author と committer のままにする。帰属が有効な場合は、セッションの記録済みのツールとモデルから、`Assisted-by: <tool> (<model>)` または `Co-authored-by: <tool> (<model>)` のトレーラーを 1 つ追加する。起動時にモデルが選ばれていなければ、読み取り可能なトランスクリプトに報告されたモデルを使う。不明なモデルの場合、コミットは拒否される。帰属がオフのときは、アシスタンスのトレーラーは追加されない。sign-off 行を含むメッセージは拒否される。このセッションのコミット操作の外では、人間の提出者だけが DCO を証明できるためである。人間の共著者を含むその他のメッセージトレーラーは保たれ、同じツールとモデルの既存のアシスタンストレーラーは重複させない。これらの設定が管理するのはコンソールと公開経路のコミットであり、人が別に実行する任意の Git コマンドではない。

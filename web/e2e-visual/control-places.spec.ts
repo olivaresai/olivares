@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -194,17 +194,20 @@ async function expectUsageFigures(page: Page) {
   const accounts = page.getByRole('region', { name: 'Accounts' })
   const rows = accounts.getByRole('listitem')
   await expect(rows).toHaveCount(2)
+  // The account nearest its limit leads: its share of each window, and when each resets.
   await expect(rows.nth(0)).toContainText('Codex · Team')
-  await expect(rows.nth(0)).toContainText('58% 5-hour · 37% weekly')
-  await expect(rows.nth(0)).toContainText('resets in 41 minutes')
-  await expect(rows.nth(1)).toContainText('resets in 2 hours')
+  await expect(rows.nth(0)).toContainText('37% of the week · 58% of 5 hours')
+  await expect(rows.nth(0)).toContainText('5-hour resets')
+  await expect(rows.nth(1)).toContainText('resets')
   const today = page.getByRole('region', { name: 'Today' })
-  // Yesterday's run is not today's; the run that reported a cost and no tokens adds its
-  // cost and is said apart, never as 0 tokens.
+  // Yesterday's run is not today's. One of today's runs reported a cost and no tokens: the
+  // cost of every run is known, so the day's cost is said; a token sum would leave that run
+  // out, so no token figure is said at all (Home's rule, usage-view.tsx), never one that
+  // reads as the whole day.
   await expect(today.getByTestId('usage-today')).toHaveText(
-    '4 sessions · 171K input · 37,500 output · $6.03',
+    '4 sessions · $6.03',
   )
-  await expect(today).toContainText('1 session reported no tokens.')
+  await expect(today).not.toContainText('input')
 }
 
 async function axeClean(page: Page, where: string) {
@@ -223,7 +226,6 @@ test('Usage is one click from the sidebar and leads with the account nearest its
   await mockApi(page)
   await page.goto('/')
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
-  await nav.getByRole('button', { name: 'More', exact: true }).click()
   await nav.getByRole('link', { name: /^Usage/ }).click()
   await expect(page).toHaveURL(/\/usage$/)
   await expectUsageFigures(page)
@@ -258,10 +260,12 @@ test('the palette names each page by its place and offers no retired area', asyn
 }, testInfo) => {
   await mockApi(page)
   await page.goto('/')
-  // The search button the top bar shows (its ⌘K key opens the same palette).
-  await page
-    .locator('header[data-slot="topbar"] button[aria-keyshortcuts]')
-    .click()
+  // The palette's chord (the top bar's search button that says it is drawn on a phone only;
+  // on a desktop the sidebar holds the search).
+  await expect(
+    page.getByRole('navigation', { name: 'Main navigation' }),
+  ).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+K')
   await page.getByRole('combobox').fill('oversight')
   const usage = page.getByRole('option', { name: /^Usage/ })
   // The place alone: no group before it (0.7).
@@ -277,12 +281,14 @@ test('Reach opens the table a link names and writes the choice back', async ({
   page,
 }, testInfo) => {
   await mockApi(page)
+  // Reach opens on its table: no key is the table, `?view=graph` the graph, and the older
+  // `?view=table` link still opens the table (reach-view.tsx).
   await page.goto('/reach?view=table')
   await expect(page.getByRole('table')).toBeVisible()
   await page.getByRole('button', { name: 'Graph' }).click()
-  await expect(page).toHaveURL(/\/reach$/)
+  await expect(page).toHaveURL(/\/reach\?view=graph$/)
   await page.getByRole('button', { name: 'Table' }).click()
-  await expect(page).toHaveURL(/\/reach\?view=table$/)
+  await expect(page).toHaveURL(/\/reach$/)
   await axeClean(page, '/reach?view=table')
   await page.screenshot({
     path: testInfo.outputPath('reach-table-light-1280.png'),

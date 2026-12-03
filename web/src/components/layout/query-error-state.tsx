@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,10 +12,13 @@
 //   - 501 (open-core seam): this edition does not include it; no Retry;
 //   - 404 module_not_enabled: the module is off here, with the administrator's enable action.
 //     No Retry, and no New: ModuleGate does not mount the panel's reads or its actions;
-//   - a network failure or a 5xx: the error, with Retry and the request id.
+//   - a network failure or a 5xx: the error, with Retry, the request id and its cause
+//     behind «Copy detail».
 import { lazy, Suspense, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ErrorState, ForbiddenState } from '@/components/ui/error-state'
+import type { StateSize } from '@/components/ui/empty-state'
+import { ForbiddenState, errorDetail } from '@/components/ui/error-state'
+import { StateBlock } from '@/components/ui/state-block'
 import { StepUpRequiredState } from '@/components/layout/step-up-state'
 import { useModuleName } from '@/features/settings/module-names'
 import {
@@ -25,10 +28,16 @@ import {
   isOpenCoreSeam,
   isModuleNotEnabled,
 } from '@/lib/api/errors'
+import { remedyText } from '@/lib/api/remedy'
 import { networkErrorText } from '@/lib/api/network-error-text'
 import { useAuth } from '@/lib/auth/context'
 import { cn } from '@/lib/utils'
 import { useModuleOn } from '@/stores/modules'
+import {
+  EditionNote,
+  editionRefusal,
+  type EditionNoteProps,
+} from '@/components/ui/edition-note'
 
 // The enable action lives with the Modules screen; it loads only when the line offers it.
 const TurnOnModule = lazy(() =>
@@ -82,6 +91,15 @@ export function ModuleEnableAction({ module }: { module?: string }) {
   )
 }
 
+/** The edition line where a panel mounts it. Whoever can add a license reads its ways on;
+ * anyone else is asked to ask an administrator. The gate is the license tab's own. */
+export function EditionRefusalNote(
+  props: Omit<EditionNoteProps, 'canAddLicense'>,
+) {
+  const { isSuperadmin } = useAuth()
+  return <EditionNote {...props} canAddLicense={isSuperadmin} />
+}
+
 /** Mounts `children` only while `module` runs here: a panel that reads another module's
  * routes neither reads them nor offers New while that module is off (EU18). */
 export function ModuleGate({
@@ -109,11 +127,16 @@ export interface QueryErrorStateProps {
   /** What the panel shows, already translated ("agents", "model groups"): the 403 line
    * says "You do not have access to <subject>." */
   subject?: string
+  /** What a failed read could not load ("Could not load <loadSubject>"), when the panel
+   * names it but the 403 and edition lines keep their own wording; `subject` is the default. */
+  loadSubject?: string
   /** The module whose routes the panel reads, when it is not the page's own. */
   module?: string
   /** The failure's own words; the default is the generic one. */
   title?: ReactNode
   description?: ReactNode
+  /** `panel` inside a side panel, a sheet, a card or a table body. */
+  size?: StateSize
   className?: string
 }
 
@@ -121,19 +144,25 @@ export function QueryErrorState({
   error,
   retry,
   subject,
+  loadSubject = subject,
   module,
   title,
   description,
+  size,
   className,
 }: QueryErrorStateProps) {
   const { t } = useTranslation('errors')
   if (error instanceof ApiError && error.isStepUpRequired)
     return (
       <StepUpRequiredState
-        action="generic"
+        action="showPage"
         onElevated={retry ? () => retry() : undefined}
       />
     )
+  // The panel's module is wider than what an answer refuses: it never names the capability.
+  const refusal = editionRefusal(error)
+  if (refusal)
+    return <EditionRefusalNote refusal={refusal} className={className} />
   if (
     error instanceof ApiError &&
     error.isForbidden &&
@@ -142,6 +171,7 @@ export function QueryErrorState({
     return (
       <ForbiddenState
         className={className}
+        size={size}
         title={t('tenantAdmission.title')}
         description={t('tenantAdmission.description')}
       />
@@ -152,6 +182,7 @@ export function QueryErrorState({
     return (
       <ForbiddenState
         className={className}
+        size={size}
         title={
           subject
             ? t('forbidden.accessTo', { subject })
@@ -190,15 +221,19 @@ export function QueryErrorState({
   const network = error instanceof NetworkError ? networkErrorText(t) : null
   const unknown = isEvidenceUnavailable(error)
   return (
-    <ErrorState
+    <StateBlock
+      state="error"
       className={className}
+      size={size}
       title={
         title ??
-        (network
-          ? network.title
-          : unknown
-            ? t('evidenceUnavailable.title')
-            : t('serverError.title'))
+        (unknown
+          ? t('evidenceUnavailable.title')
+          : loadSubject
+            ? t('serverError.couldNotLoad', { subject: loadSubject })
+            : network
+              ? network.title
+              : t('serverError.title'))
       }
       description={
         description ??
@@ -206,10 +241,12 @@ export function QueryErrorState({
           ? network.description
           : unknown
             ? t('evidenceUnavailable.description')
-            : t('serverError.description'))
+            : // What to do next, where the engine names it for the answer's code.
+              (remedyText(error, t) ?? t('serverError.description')))
       }
-      retry={retry}
+      onRetry={retry}
       requestId={error instanceof ApiError ? error.requestId : undefined}
+      detail={errorDetail(error)}
     />
   )
 }

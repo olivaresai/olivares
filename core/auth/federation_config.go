@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,15 +6,14 @@ package auth
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"net"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -57,7 +56,7 @@ var ErrFederationBuilderUnavailable = errors.New("auth: SSO provider builder una
 // already active returns this — never a generic 501, never a crash. It is a
 // product cut, not a security control. The enterprise build injects a MultiIDP
 // capability (enterprise/federation) that lifts it.
-var ErrMultiIDPRequiresEnterprise = errors.New("auth: multi_idp_requires_enterprise: a second active SSO IdP is a Business feature (Identity & Scale)")
+var ErrMultiIDPRequiresEnterprise = errors.New("auth: multi_idp_requires_enterprise: a second active SSO IdP is an Olivares AI Business feature (Identity & Scale)")
 
 // ErrScopeActiveIdPExists is the U4 per-scope single-active rule (BOTH builds):
 // a scope may hold SEVERAL IdP configs (the first-class IdP entity, keyed by alias),
@@ -67,7 +66,7 @@ var ErrMultiIDPRequiresEnterprise = errors.New("auth: multi_idp_requires_enterpr
 // Switching the active IdP is therefore an explicit deactivate-then-activate flip
 // (audited), never an implicit steal. U5 relaxes this to one active IdP per (scope,
 // claimed email domain), once the home-realm login flow can disambiguate by domain.
-var ErrScopeActiveIdPExists = errors.New("auth: scope_active_idp_exists: this scope already has an active SSO IdP; deactivate it before activating another")
+var ErrScopeActiveIdPExists = errors.New("auth: scope_active_idp_exists: this scope already has an active SSO IdP; deactivate it before activating another") //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
 
 // ErrBadFederationAlias is returned for a malformed IdP alias (slug validation).
 var ErrBadFederationAlias = errors.New("auth: invalid SSO IdP alias")
@@ -77,13 +76,83 @@ var ErrBadFederationAlias = errors.New("auth: invalid SSO IdP alias")
 // nothing routes among several active GLOBAL IdPs yet — that is the U5 home-realm-by-
 // domain line. A non-default global IdP may be STAGED (inactive) but not activated, so an
 // operator can never reach a "console shows it active but login ignores it" state.
-var ErrGlobalIdPMustBeDefault = errors.New("auth: global_idp_must_be_default: the deployment-wide login IdP must use the \"default\" alias")
+var ErrGlobalIdPMustBeDefault = errors.New("auth: global_idp_must_be_default: the deployment-wide login IdP must use the \"default\" alias") //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling the rest of this API uses (PutConfigIdP, ResolvedIdP)
 
 // ErrDomainClaimed enforces GLOBAL uniqueness of a home-realm email domain (U5, D7):
 // a domain is claimed by at most one IdP config across every scope. Because the domain
 // determines WHICH IdP authenticates a home-realm login, a duplicate would let one config
 // silently steer another tenant's users — so the claim is refused at write time.
 var ErrDomainClaimed = errors.New("auth: domain_claimed: this email domain is already claimed by another SSO IdP")
+
+// The holders a DomainClaimedError names.
+const (
+	DomainHolderDirectory        = "directory"
+	DomainHolderIdentityProvider = "identity_provider"
+	DomainHolderOtherScope       = "other_scope"
+)
+
+// DomainClaimedError is ErrDomainClaimed saying what holds the domain, so the administrator
+// knows what to do. A holder that governs the scope being written is named (HolderKind
+// DomainHolderDirectory or DomainHolderIdentityProvider, HolderName its display name when it
+// has one); another scope's is only said to be another scope's; HolderKind is empty when the
+// holder is not known (a claim the unique index refused at commit). ByDirectory reports that
+// the refused claim is a directory's.
+type DomainClaimedError struct {
+	Domain      string
+	HolderKind  string
+	HolderName  string
+	ByDirectory bool
+}
+
+func (e *DomainClaimedError) Error() string {
+	return ErrDomainClaimed.Error() + ": " + strconv.Quote(e.Domain)
+}
+
+// Unwrap is the sentinel, so errors.Is and the status table read the refusal as before.
+func (e *DomainClaimedError) Unwrap() error { return ErrDomainClaimed }
+
+// ClientMessage is the sentence the API answers with. When one side is this organization's
+// directory and the other its identity provider, it names the two setups that serve a company
+// whose people are in both: the identity provider reads the directory and is the only sign-in
+// for the domain, or the identity provider serves the Global scope beside the directory.
+func (e *DomainClaimedError) ClientMessage() string {
+	const authority = ". One email domain has one sign-in authority: "
+	const elsewhere = "remove the domain there first, or use another domain."
+	domain, named := strconv.Quote(e.Domain), ""
+	if e.HolderName != "" {
+		named = " " + strconv.Quote(e.HolderName)
+	}
+	switch {
+	case e.HolderKind == DomainHolderDirectory && !e.ByDirectory:
+		return "The email domain " + domain + " already signs people in through this organization's directory" + named + authority +
+			"either let this identity provider read the directory (as Keycloak's user federation does) and make it the organization's only sign-in for the domain, " +
+			"or keep the directory and configure this identity provider in the Global scope beside it."
+	case e.HolderKind == DomainHolderIdentityProvider && e.ByDirectory:
+		return "The email domain " + domain + " is already claimed by this organization's identity provider" + named + authority +
+			"either let that identity provider read this directory (as Keycloak's user federation does) and keep it as the organization's only sign-in for the domain, " +
+			"or configure that identity provider in the Global scope and connect the directory here."
+	case e.HolderKind == DomainHolderDirectory:
+		return "The email domain " + domain + " is already claimed by this organization's directory" + named + authority + elsewhere
+	case e.HolderKind == DomainHolderIdentityProvider:
+		return "The email domain " + domain + " is already claimed by this organization's identity provider" + named + authority + elsewhere
+	case e.HolderKind == DomainHolderOtherScope:
+		return "The email domain " + domain + " is already claimed by an identity provider of another scope" + authority + elsewhere
+	}
+	return "The email domain " + domain + " is already claimed by another identity provider" + authority + elsewhere
+}
+
+// domainClaimedBy is the refusal of a claim of domain, written for scope, that holder already
+// holds: it names holder only when holder governs scope.
+func domainClaimedBy(domain string, holder model.FederationConfig, scope model.TenantID, claimant string) error {
+	e := &DomainClaimedError{Domain: domain, HolderKind: DomainHolderOtherScope, ByDirectory: claimant == ProtocolExternal}
+	if holder.TargetTenantID == scope {
+		e.HolderKind, e.HolderName = DomainHolderIdentityProvider, holder.DisplayName
+		if holder.Protocol == ProtocolExternal {
+			e.HolderKind = DomainHolderDirectory
+		}
+	}
+	return e
+}
 
 // federationAliasPattern is the canonical slug an IdP alias must match (after
 // model.NormalizeFederationAlias trims + lowercases it): a DNS-label-like token, 1–31
@@ -103,7 +172,7 @@ var federationDomainPattern = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}
 // so a bad value never becomes a distinct row, a 404, or a confusable duplicate.
 func validateFederationAlias(alias string) error {
 	if a := model.NormalizeFederationAlias(alias); !federationAliasPattern.MatchString(a) {
-		return fmt.Errorf("%w: %q must be 1-31 chars of [a-z0-9-] starting alphanumeric", ErrBadFederationAlias, alias)
+		return ClientErrorf(ErrBadFederationAlias, "%q must be 1-31 chars of [a-z0-9-] starting alphanumeric", alias)
 	}
 	return nil
 }
@@ -226,7 +295,7 @@ type SelectionInput struct {
 // completes against the SAME IdP and the SELECTED tenant — not the raw ?tenant= hint —
 // governs JIT/SCIM/group reconciliation, and the asserted email can be constrained to the
 // IdP's claimed domains. It carries NO secrets.
-type ResolvedIdP struct {
+type ResolvedIdP struct { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
 	// Scope is the authenticating tenant (the selected config's TargetTenantID). This, not
 	// the request hint, is the scope CompleteSSO must use so D4 (SCIM-authoritative) and U2
 	// (group reconciliation) key on the IdP that actually validated the assertion.
@@ -240,6 +309,10 @@ type ResolvedIdP struct {
 	// from the config that actually authenticated the user — not a scope-LIMIT-1 lookup that
 	// (post-U4, several configs per scope) could read a sibling's flag and bypass D4.
 	SCIMAuthoritative bool
+	// SignInDigest is SignInTestedDigest of the managed config the provider was built from,
+	// so a sign-in it completes is recorded against exactly those settings (RecordSignIn).
+	// Empty for the env-configured provider and for a provider that could not be used.
+	SignInDigest string
 }
 
 // AllowsEmail is the U5 domain boundary at the callback, applied to the IdP SELECTED
@@ -276,6 +349,10 @@ type FederationConfigInput struct {
 	AssuranceMapping *model.FederationAssuranceMapping
 	// Omission preserves the label for existing clients; blank resets its default.
 	DisplayName *string
+	// DefaultRole is the role a first sign-in through an organization's provider
+	// provisions with: a built-in role below owner. Omission preserves it; blank
+	// resets it to viewer.
+	DefaultRole *string
 	Protocol    string
 	Enabled     bool
 	// External provider metadata contains only an opaque immutable revision.
@@ -324,8 +401,10 @@ type FederationConfigInput struct {
 // FederationConfigView is the console's read shape: every field EXCEPT secrets,
 // plus non-secret hints and whether this build can activate SSO.
 type FederationConfigView struct {
-	AssuranceMapping  *model.FederationAssuranceMapping
-	DisplayName       string
+	AssuranceMapping *model.FederationAssuranceMapping
+	DisplayName      string
+	// DefaultRole is the role a first sign-in provisions with; viewer when unset.
+	DefaultRole       string
 	Configured        bool
 	ProviderAvailable bool
 	// Alias is the IdP's scope-unique identifier (U4); "default" is the scope's
@@ -372,6 +451,10 @@ type FederationConfigView struct {
 	// signal (the reserved MultiIDP), symmetric with groups_mapped_by / enforced_by.
 	ClaimedDomains []string
 
+	// SignInTested reports whether somebody has signed in through this provider at its
+	// current settings: until then it backs no require-SSO (postureFromConfig).
+	SignInTested bool
+
 	UpdatedAt model.Timestamp
 }
 
@@ -379,9 +462,10 @@ type FederationConfigView struct {
 // console CRUD, and provider resolution (cached per scope by row version). It
 // implements FederationResolver.
 type FederationService struct {
-	st      store.Store
-	sealer  FederationSealer
-	builder FederationBuilder
+	st         store.Store
+	sealer     FederationSealer
+	fallbackFP fallbackFingerprint
+	builder    FederationBuilder
 	// fallback is the provider used when NO managed config row exists for the
 	// scope — the env-configured provider (or NoFederation), so existing env-only
 	// deployments keep working until an operator configures SSO from the console.
@@ -404,6 +488,9 @@ type FederationService struct {
 	// loginComponent is the declared login enforcement component state (R5,
 	// login_capability.go). The zero value is LoginComponentUnset.
 	loginComponent loginComponentCell
+
+	// clock is what the claims record and view read (federation_claims.go); nil is time.Now.
+	clock func() time.Time
 }
 
 type cachedFederation struct {
@@ -429,7 +516,7 @@ func NewFederationService(st store.Store, sealer FederationSealer, builder Feder
 
 // SelectableIdP carries only the display label and the selection needed to begin
 // browser SSO. Discovery never opens secrets or contacts an identity provider.
-type SelectableIdP struct {
+type SelectableIdP struct { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
 	Label string
 	Scope model.TenantID
 	Alias string
@@ -522,10 +609,11 @@ func (s *FederationService) loadConfig(ctx context.Context, scope model.TenantID
 }
 
 // viewOf builds the console view (no secrets) of a stored config row.
-func (s *FederationService) viewOf(cfg model.FederationConfig) FederationConfigView {
+func (s *FederationService) viewOf(cfg model.FederationConfig, signIns map[string]string) FederationConfigView {
 	return FederationConfigView{
 		AssuranceMapping: cfg.AssuranceMapping,
 		DisplayName:      cfg.DisplayName,
+		DefaultRole:      jitRole(cfg),
 		// A row with no protocol is a deleted/tombstoned config — report it as
 		// unconfigured (DeleteConfig clears the DEFAULT row rather than removing it, so the
 		// "off" state authoritatively overrides any env-configured fallback at login).
@@ -555,6 +643,7 @@ func (s *FederationService) viewOf(cfg model.FederationConfig) FederationConfigV
 		SAMLGroupsAttr:              cfg.SAMLGroupsAttr,
 		SCIMAuthoritative:           cfg.SCIMAuthoritative,
 		ClaimedDomains:              cfg.ClaimedDomains,
+		SignInTested:                signInTested(cfg, signIns),
 		UpdatedAt:                   cfg.UpdatedAt,
 	}
 }
@@ -562,7 +651,7 @@ func (s *FederationService) viewOf(cfg model.FederationConfig) FederationConfigV
 // GetConfigIdP returns the console view of one IdP (scope, alias); an unconfigured
 // alias yields the empty view (Configured=false) carrying the alias + build capability,
 // so the console can render a create form for it.
-func (s *FederationService) GetConfigIdP(ctx context.Context, scope model.TenantID, alias string) (FederationConfigView, error) {
+func (s *FederationService) GetConfigIdP(ctx context.Context, scope model.TenantID, alias string) (FederationConfigView, error) { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling the rest of this API uses (PutConfigIdP, ResolvedIdP)
 	cfg, ok, err := s.loadConfigByAlias(ctx, scope, alias)
 	if err != nil {
 		return FederationConfigView{}, err
@@ -570,7 +659,11 @@ func (s *FederationService) GetConfigIdP(ctx context.Context, scope model.Tenant
 	if !ok {
 		return FederationConfigView{ProviderAvailable: s.builder != nil, Alias: model.NormalizeFederationAlias(alias)}, nil
 	}
-	return s.viewOf(cfg), nil
+	signIns, err := s.signIns(ctx)
+	if err != nil {
+		return FederationConfigView{}, err
+	}
+	return s.viewOf(cfg, signIns), nil
 }
 
 // GetConfig returns the console view of a scope's PRIMARY ("default") IdP (no secrets).
@@ -582,14 +675,18 @@ func (s *FederationService) GetConfig(ctx context.Context, scope model.TenantID)
 // deterministically ordered (the "default" primary first, then alias ascending). A
 // tombstoned default (protocol "") is included as Configured=false so the console can
 // re-enable it; it never carries a secret (viewOf copies only hints).
-func (s *FederationService) ListIdPs(ctx context.Context, scope model.TenantID) ([]FederationConfigView, error) {
+func (s *FederationService) ListIdPs(ctx context.Context, scope model.TenantID) ([]FederationConfigView, error) { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
 	rows, err := s.configsForScope(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	signIns, err := s.signIns(ctx)
 	if err != nil {
 		return nil, err
 	}
 	views := make([]FederationConfigView, 0, len(rows))
 	for _, c := range rows {
-		views = append(views, s.viewOf(c))
+		views = append(views, s.viewOf(c, signIns))
 	}
 	sort.SliceStable(views, func(i, j int) bool {
 		di := views[i].Alias == model.DefaultFederationAlias
@@ -635,11 +732,11 @@ func (s *FederationService) PutConfig(ctx context.Context, actor Principal, scop
 // secret field is empty. Deny-closed: a write with no sealer wired is refused (never
 // cleartext); a malformed alias is refused. It enforces two activation caps atomically
 // inside the write transaction (see the cap block below).
-func (s *FederationService) PutConfigIdP(ctx context.Context, actor Principal, scope model.TenantID, alias string, in FederationConfigInput) (FederationConfigView, error) {
-	return s.putConfigIdP(ctx, actor, scope, alias, in, nil)
+func (s *FederationService) PutConfigIdP(ctx context.Context, actor Principal, scope model.TenantID, alias string, in FederationConfigInput) (FederationConfigView, error) { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
+	return s.putConfigIDP(ctx, actor, scope, alias, in, nil)
 }
 
-func (s *FederationService) putConfigIdP(ctx context.Context, actor Principal, scope model.TenantID, alias string, in FederationConfigInput, authority *configurationAuthority) (FederationConfigView, error) {
+func (s *FederationService) putConfigIDP(ctx context.Context, actor Principal, scope model.TenantID, alias string, in FederationConfigInput, authority *configurationAuthority) (FederationConfigView, error) {
 	if err := validateFederationAlias(alias); err != nil {
 		return FederationConfigView{}, err
 	}
@@ -647,7 +744,17 @@ func (s *FederationService) putConfigIdP(ctx context.Context, actor Principal, s
 		return FederationConfigView{}, err
 	}
 	if in.Protocol == ProtocolExternal && !isTenantScope(scope) {
-		return FederationConfigView{}, fmt.Errorf("%w: an external provider requires an organization scope", ErrBadFederationConfig)
+		return FederationConfigView{}, ClientErrorf(ErrBadFederationConfig, "an external provider requires an organization scope")
+	}
+	if in.DefaultRole != nil && *in.DefaultRole != "" {
+		// The deployment's provider provisions accounts with no membership, so a
+		// role there would be a promise the sign-in does not keep.
+		if !isTenantScope(scope) {
+			return FederationConfigView{}, ClientErrorf(ErrBadFederationConfig, "a default role requires an organization scope")
+		}
+		if err := checkRoleCeiling(actor, scope, *in.DefaultRole); err != nil {
+			return FederationConfigView{}, err
+		}
 	}
 	alias = model.NormalizeFederationAlias(alias)
 	// The global scope's login resolves the single "default" IdP (multi-global-IdP by
@@ -677,6 +784,9 @@ func (s *FederationService) putConfigIdP(ctx context.Context, actor Principal, s
 	next.OIDCClientID = in.OIDCClientID
 	if in.DisplayName != nil {
 		next.DisplayName = strings.TrimSpace(*in.DisplayName)
+	}
+	if in.DefaultRole != nil {
+		next.DefaultRole = *in.DefaultRole
 	}
 	if in.AssuranceMapping != nil {
 		next.AssuranceMapping = in.AssuranceMapping
@@ -720,21 +830,21 @@ func (s *FederationService) putConfigIdP(ctx context.Context, actor Principal, s
 	next.ClaimedDomains = normalizeDomains(in.ClaimedDomains)
 
 	if in.OIDCClientSecret != "" {
-		sealed, hint, err := s.seal(ctx, scope, in.OIDCClientSecret)
+		sealed, hint, err := s.seal(ctx, scope, "oidc.client_secret|"+next.OIDCIssuer+"|"+next.OIDCClientID, in.OIDCClientSecret)
 		if err != nil {
 			return FederationConfigView{}, err
 		}
 		next.OIDCClientSecretSealed, next.OIDCClientSecretHint = sealed, hint
 	}
 	if in.SAMLSPKeyPEM != "" {
-		sealed, hint, err := s.seal(ctx, scope, in.SAMLSPKeyPEM)
+		sealed, hint, err := s.seal(ctx, scope, "saml.sp_key|"+next.SAMLEntityID+"|"+next.SAMLIDPSSOURL, in.SAMLSPKeyPEM)
 		if err != nil {
 			return FederationConfigView{}, err
 		}
 		next.SAMLSPKeySealed, next.SAMLSPKeyHint = sealed, hint
 	}
 	if in.SAMLSPSignKeyPEM != "" {
-		sealed, hint, err := s.seal(ctx, scope, in.SAMLSPSignKeyPEM)
+		sealed, hint, err := s.seal(ctx, scope, "saml.sp_sign_key|"+next.SAMLEntityID+"|"+next.SAMLIDPSSOURL, in.SAMLSPSignKeyPEM)
 		if err != nil {
 			return FederationConfigView{}, err
 		}
@@ -742,7 +852,7 @@ func (s *FederationService) putConfigIdP(ctx context.Context, actor Principal, s
 	}
 	// A brand-new OIDC config MUST carry a client secret (no existing one to keep).
 	if in.Protocol == ProtocolOIDC && next.OIDCClientSecretSealed == "" {
-		return FederationConfigView{}, fmt.Errorf("%w: oidc client secret required", ErrBadFederationConfig)
+		return FederationConfigView{}, ClientErrorf(ErrBadFederationConfig, "oidc client secret required")
 	}
 	// The RESOLVED SP keypairs must be whole. "blank = keep" above makes a half-pair
 	// unreachable by OMISSION, but not by construction: a brand-new IdP supplying only one
@@ -810,7 +920,7 @@ func (s *FederationService) putConfigIdP(ctx context.Context, actor Principal, s
 				}
 				for _, d := range c.ClaimedDomains {
 					if want[d] {
-						return fmt.Errorf("%w: %q", ErrDomainClaimed, d)
+						return domainClaimedBy(d, c, scope, next.Protocol)
 					}
 				}
 			}
@@ -856,7 +966,7 @@ func (s *FederationService) putConfigIdP(ctx context.Context, actor Principal, s
 			// after the rules above so that their refusals keep their own names. The open build
 			// never selects a tenant's IdP, so its activation is unchanged.
 			if s.multiIDP != nil && isTenantScope(scope) && len(next.ClaimedDomains) == 0 {
-				return fmt.Errorf("%w: a tenant's SSO IdP must claim at least one email domain to be active", ErrBadFederationConfig)
+				return ClientErrorf(ErrBadFederationConfig, "a tenant's SSO IdP must claim at least one email domain to be active")
 			}
 		}
 		var (
@@ -892,7 +1002,11 @@ func (s *FederationService) putConfigIdP(ctx context.Context, actor Principal, s
 	}
 	s.invalidateAll()
 	if authority != nil {
-		return s.viewOf(committed), nil
+		signIns, err := s.signIns(ctx)
+		if err != nil {
+			return FederationConfigView{}, err
+		}
+		return s.viewOf(committed, signIns), nil
 	}
 	return s.GetConfigIdP(ctx, scope, alias)
 }
@@ -910,7 +1024,7 @@ func (s *FederationService) DeleteConfig(ctx context.Context, actor Principal, s
 // never silently reactivate an env IdP. A NON-default (added) IdP is a discrete entity
 // and is physically REMOVED, freeing its alias for reuse and dropping it from the
 // scope's IdP list.
-func (s *FederationService) DeleteConfigIdP(ctx context.Context, actor Principal, scope model.TenantID, alias string) error {
+func (s *FederationService) DeleteConfigIdP(ctx context.Context, actor Principal, scope model.TenantID, alias string) error { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling the rest of this API uses (PutConfigIdP, ResolvedIdP)
 	if err := validateFederationAlias(alias); err != nil {
 		return err
 	}
@@ -960,6 +1074,42 @@ func (s *FederationService) DeleteConfigIdP(ctx context.Context, actor Principal
 	return nil
 }
 
+// ReleaseRequireSSO turns require-SSO off on the deployment-wide provider, the one the
+// login posture reads (Posture), and changes nothing else it stores. It is the teardown
+// of the requirement, so it stays open below the edition that configures providers: a
+// lapsed license must leave an administrator able to lift what the organization required.
+// It only reduces demand, like DeleteConfigIdP. With no provider stored it answers
+// store.ErrNotFound; a requirement already off writes nothing.
+func (s *FederationService) ReleaseRequireSSO(ctx context.Context, actor Principal) error {
+	cfg, found, err := s.loadConfigByAlias(ctx, GlobalFederationScope, model.DefaultFederationAlias)
+	if err != nil {
+		return err
+	}
+	if !found || cfg.Protocol == "" {
+		return store.ErrNotFound
+	}
+	if !cfg.RequireSSO {
+		return nil
+	}
+	err = s.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		if err := s.guardConfigWrite(ctx, as, nil); err != nil {
+			return err
+		}
+		next := cfg
+		next.RequireSSO = false
+		saved, err := as.FederationConfigs().Update(ctx, next)
+		if err != nil {
+			return err
+		}
+		return auditAct(ctx, as, actor, "federation.config.require_sso_off", "core.federation_config", saved.ID)
+	})
+	if err != nil {
+		return err
+	}
+	s.invalidateAll()
+	return nil
+}
+
 // TestConfig builds a provider from the supplied input (opening the existing
 // sealed secret when the input leaves it blank) WITHOUT persisting anything, so
 // the console can validate connectivity (OIDC discovery / SAML metadata fetch)
@@ -970,7 +1120,7 @@ func (s *FederationService) TestConfig(ctx context.Context, scope model.TenantID
 
 // TestConfigIdP validates a candidate config for one IdP (scope, alias) without
 // persisting, opening the alias's existing sealed secret when the input leaves it blank.
-func (s *FederationService) TestConfigIdP(ctx context.Context, scope model.TenantID, alias string, in FederationConfigInput) error {
+func (s *FederationService) TestConfigIdP(ctx context.Context, scope model.TenantID, alias string, in FederationConfigInput) error { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling the rest of this API uses (PutConfigIdP, ResolvedIdP)
 	if err := validateFederationAlias(alias); err != nil {
 		return err
 	}
@@ -1079,8 +1229,7 @@ func (s *FederationService) ResolveLogin(ctx context.Context, in SelectionInput)
 		}
 		// No per-tenant / by-domain match → fall through to the global default.
 	}
-	fed, scim := s.resolveGlobal(ctx)
-	return fed, ResolvedIdP{Scope: GlobalFederationScope, Alias: model.DefaultFederationAlias, SCIMAuthoritative: scim}
+	return s.resolveGlobal(ctx)
 }
 
 // resolvedOf is the ResolvedIdP describing a chosen config (no secrets).
@@ -1088,6 +1237,7 @@ func resolvedOf(cfg model.FederationConfig) ResolvedIdP {
 	return ResolvedIdP{
 		Scope: cfg.TargetTenantID, Alias: cfg.Alias,
 		ClaimedDomains: cfg.ClaimedDomains, SCIMAuthoritative: cfg.SCIMAuthoritative,
+		SignInDigest: SignInTestedDigest(cfg),
 	}
 }
 
@@ -1104,8 +1254,7 @@ func (s *FederationService) ResolveByAlias(ctx context.Context, scope model.Tena
 	// authoritative-off tombstone. ResolveByAlias's managed-only lookup is for per-tenant /
 	// non-default IdPs, which never have an env fallback.
 	if scope == GlobalFederationScope && model.NormalizeFederationAlias(alias) == model.DefaultFederationAlias {
-		fed, scim := s.resolveGlobal(ctx)
-		return fed, ResolvedIdP{Scope: GlobalFederationScope, Alias: model.DefaultFederationAlias, SCIMAuthoritative: scim}
+		return s.resolveGlobal(ctx)
 	}
 	cfg, ok, err := s.loadConfigByAlias(ctx, scope, alias)
 	if err != nil || !ok || cfg.Status != model.StatusActive || cfg.Protocol == "" || s.builder == nil {
@@ -1119,25 +1268,29 @@ func (s *FederationService) ResolveByAlias(ctx context.Context, scope model.Tena
 }
 
 // resolveGlobal resolves the deployment-wide GLOBAL "default" IdP (the fallback and the
-// only IdP the open build ever uses), returning its D4 SCIM-authoritative flag alongside.
+// only IdP the open build ever uses), with the ResolvedIdP of the global default: its D4
+// SCIM-authoritative flag and, when a managed row built the provider, its SignInDigest.
 // No managed config → the env-configured fallback; stored-but-disabled → NoFederation
 // (authoritative off); build error → fail closed.
-func (s *FederationService) resolveGlobal(ctx context.Context) (Federation, bool) {
+func (s *FederationService) resolveGlobal(ctx context.Context) (Federation, ResolvedIdP) {
+	resolved := ResolvedIdP{Scope: GlobalFederationScope, Alias: model.DefaultFederationAlias}
 	cfg, ok, err := s.loadConfig(ctx, GlobalFederationScope)
 	if err != nil {
-		return NoFederation{Cause: err}, false // a transient store error must not 500 the login surface
+		return NoFederation{Cause: err}, resolved // a transient store error must not 500 the login surface
 	}
 	if !ok {
-		return s.fallback, false // no managed config: defer to the env-configured provider
+		return s.fallback, resolved // no managed config: defer to the env-configured provider
 	}
+	resolved.SCIMAuthoritative = cfg.SCIMAuthoritative
 	if cfg.Status != model.StatusActive || cfg.Protocol == "" || s.builder == nil {
-		return NoFederation{}, cfg.SCIMAuthoritative
+		return NoFederation{}, resolved
 	}
 	fed, err := s.buildCached(ctx, cfg)
 	if err != nil {
-		return NoFederation{Cause: err, ConfiguredProtocol: cfg.Protocol}, cfg.SCIMAuthoritative
+		return NoFederation{Cause: err, ConfiguredProtocol: cfg.Protocol}, resolved
 	}
-	return fed, cfg.SCIMAuthoritative
+	resolved.SignInDigest = SignInTestedDigest(cfg)
+	return fed, resolved
 }
 
 // isTenantScope reports whether t names a real per-tenant scope (not empty, not the global
@@ -1267,7 +1420,7 @@ func writeDomainClaims(ctx context.Context, as store.AuthScope, configID model.I
 		}
 		if _, err := repo.Create(ctx, model.FederationDomainClaim{TargetTenantID: scope, ConfigID: configID, Domain: nd}); err != nil {
 			if errors.Is(err, store.ErrConflict) {
-				return fmt.Errorf("%w: %q", ErrDomainClaimed, nd)
+				return &DomainClaimedError{Domain: nd}
 			}
 			return err
 		}
@@ -1441,9 +1594,8 @@ func validateResolvedSPKeypairs(cfg model.FederationConfig) error {
 		if p.cert == "" {
 			missing, supplied = "private key", "certificate"
 		}
-		return fmt.Errorf("%w: the SAML SP %s keypair has a %s but no %s; supply both halves "+
-			"(a keypair with only one half cannot be loaded and would stop SSO logins for this provider)",
-			ErrBadFederationConfig, p.what, supplied, missing)
+		return ClientErrorf(ErrBadFederationConfig, "the SAML SP %s keypair has a %s but no %s; supply both halves "+
+			"(a keypair with only one half cannot be loaded and would stop SSO logins for this provider)", p.what, supplied, missing)
 	}
 	return nil
 }
@@ -1482,9 +1634,9 @@ func (s *FederationService) openSealed(ctx context.Context, scope model.TenantID
 	return string(b), nil
 }
 
-// seal seals a plaintext secret and returns the sealed value plus a non-secret
-// fingerprint (for display).
-func (s *FederationService) seal(ctx context.Context, scope model.TenantID, plaintext string) (sealed, hint string, err error) {
+// seal seals a plaintext secret and returns the sealed value plus a keyed
+// non-secret display fingerprint.
+func (s *FederationService) seal(ctx context.Context, scope model.TenantID, label, plaintext string) (sealed, hint string, err error) {
 	if s.sealer == nil {
 		return "", "", ErrNoFederationSealer
 	}
@@ -1492,7 +1644,7 @@ func (s *FederationService) seal(ctx context.Context, scope model.TenantID, plai
 	if err != nil {
 		return "", "", err
 	}
-	return sealed, fingerprint(plaintext), nil
+	return sealed, secretFingerprintWith(s.sealer, &s.fallbackFP, scope, label, []byte(plaintext)), nil
 }
 
 // invalidateAll clears the whole provider cache. A config write may change which IdP
@@ -1521,24 +1673,27 @@ func validateFederationInput(in FederationConfigInput) error {
 	if in.AssuranceMapping != nil {
 		for _, values := range [][]string{in.AssuranceMapping.AMR, in.AssuranceMapping.ACR, in.AssuranceMapping.SAMLContexts} {
 			if len(values) > 32 {
-				return fmt.Errorf("%w: assurance mapping permits at most 32 values per list", ErrBadFederationConfig)
+				return ClientErrorf(ErrBadFederationConfig, "assurance mapping permits at most 32 values per list")
 			}
 			for _, value := range values {
 				if value == "" || len(value) > 512 || !utf8.ValidString(value) ||
 					strings.TrimSpace(value) != value || strings.ContainsFunc(value, unicode.IsControl) || strings.Contains(value, "*") {
-					return fmt.Errorf("%w: assurance mapping needs exact nonempty values without wildcards or control characters", ErrBadFederationConfig)
+					return ClientErrorf(ErrBadFederationConfig, "assurance mapping needs exact nonempty values without wildcards or control characters")
 				}
 			}
 		}
 	}
+	if in.DefaultRole != nil && *in.DefaultRole != "" && (!IsRole(*in.DefaultRole) || *in.DefaultRole == RoleOwner) {
+		return ClientErrorf(ErrBadFederationConfig, "the default role must be a built-in role below owner")
+	}
 	if in.DisplayName != nil {
 		name := strings.TrimSpace(*in.DisplayName)
 		if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
-			return fmt.Errorf("%w: display name must contain at most 80 characters without control characters", ErrBadFederationConfig)
+			return ClientErrorf(ErrBadFederationConfig, "display name must contain at most 80 characters without control characters")
 		}
 	}
 	if in.Protocol != ProtocolExternal && (in.ExternalConnectorRef != "" || in.ExternalConnectorGeneration != 0 || in.ExternalIssuer != "") {
-		return fmt.Errorf("%w: external metadata requires an external provider", ErrBadFederationConfig)
+		return ClientErrorf(ErrBadFederationConfig, "external metadata requires an external provider")
 	}
 	for _, c := range in.NetworkAllowCIDRs {
 		c = strings.TrimSpace(c)
@@ -1546,7 +1701,7 @@ func validateFederationInput(in FederationConfigInput) error {
 			continue
 		}
 		if _, _, err := net.ParseCIDR(c); err != nil {
-			return fmt.Errorf("%w: network allow-list entry %q is not a valid CIDR (e.g. 10.0.0.0/8 or 2001:db8::/32)", ErrBadFederationConfig, c)
+			return ClientErrorf(ErrBadFederationConfig, "network allow-list entry %q is not a valid CIDR (e.g. 10.0.0.0/8 or 2001:db8::/32)", c)
 		}
 	}
 	// U5: every claimed home-realm domain must be a valid host after normalization,
@@ -1558,7 +1713,7 @@ func validateFederationInput(in FederationConfigInput) error {
 		}
 		nd := model.NormalizeFederationDomain(d)
 		if !federationDomainPattern.MatchString(nd) {
-			return fmt.Errorf("%w: claimed domain %q is not a valid domain (e.g. corp.example.com)", ErrBadFederationConfig, d)
+			return ClientErrorf(ErrBadFederationConfig, "claimed domain %q is not a valid domain (e.g. corp.example.com)", d)
 		}
 	}
 	switch in.Protocol {
@@ -1566,7 +1721,7 @@ func validateFederationInput(in FederationConfigInput) error {
 		return validateExternalInput(in)
 	case ProtocolOIDC:
 		if in.OIDCIssuer == "" || in.OIDCClientID == "" {
-			return fmt.Errorf("%w: oidc requires issuer and client_id", ErrBadFederationConfig)
+			return ClientErrorf(ErrBadFederationConfig, "oidc requires issuer and client_id")
 		}
 	case ProtocolSAML:
 		// Match what samlFromParts actually needs (core/auth/federation/saml.go),
@@ -1575,20 +1730,12 @@ func validateFederationInput(in FederationConfigInput) error {
 		// keypair ends up whole depends on what is already stored and sealed. That half of
 		// the same promise lives in validateResolvedSPKeypairs, on the resolved row.
 		if in.SAMLEntityID == "" || in.SAMLMetadataURL == "" || in.SAMLACSURL == "" || in.SAMLIDPSSOURL == "" {
-			return fmt.Errorf("%w: saml requires entity_id, metadata_url, acs_url and idp_sso_url", ErrBadFederationConfig)
+			return ClientErrorf(ErrBadFederationConfig, "saml requires entity_id, metadata_url, acs_url and idp_sso_url")
 		}
 	default:
-		return fmt.Errorf("%w: protocol must be oidc, saml or external", ErrBadFederationConfig)
+		return ClientErrorf(ErrBadFederationConfig, "protocol must be oidc, saml or external")
 	}
 	return nil
-}
-
-// fingerprint is a short, non-secret SHA-256 prefix of a secret, for display
-// (so the console can show "a secret is set" and detect a change without
-// revealing it).
-func fingerprint(secret string) string {
-	sum := sha256.Sum256([]byte(secret))
-	return hex.EncodeToString(sum[:])[:12]
 }
 
 // normalizeCIDRs trims each entry and drops blanks, preserving order, so the stored
@@ -1631,22 +1778,112 @@ func normalizeDomains(in []string) []string {
 // it. A missing config row (no SSO ever configured) is the zero posture (no
 // enforcement). Per-tenant scoping is the additive future (the SSO config's own road).
 func (s *FederationService) Posture(ctx context.Context) (LoginEnforcementPosture, error) {
-	cfg, ok, err := s.loadConfig(ctx, GlobalFederationScope)
-	if err != nil {
-		return LoginEnforcementPosture{}, err
-	}
-	if !ok {
-		return LoginEnforcementPosture{}, nil
-	}
-	return postureFromConfig(cfg), nil
+	var post LoginEnforcementPosture
+	err := s.st.AuthView(ctx, func(as store.AuthScope) error {
+		rows, err := drainList(ctx, as.FederationConfigs().List, byEq("target_tenant_id", GlobalFederationScope.String(), 0))
+		if err != nil {
+			return err
+		}
+		cfg, ok := configByAlias(rows, model.DefaultFederationAlias)
+		if !ok {
+			return nil
+		}
+		signIns, err := signInsOrUntested(ctx, as)
+		if err != nil {
+			return err
+		}
+		post = postureFromConfig(cfg, signIns)
+		return nil
+	})
+	return post, err
 }
 
 // postureFromConfig is the one mapping from a stored FederationConfig to its
-// LoginEnforcementPosture, shared by Posture and the R5 transaction guards.
-func postureFromConfig(cfg model.FederationConfig) LoginEnforcementPosture {
+// LoginEnforcementPosture, shared by Posture and the R5 transaction guards. A provider
+// backs require-SSO only while it is active and somebody has signed in through it at its
+// current settings (signInTested). The R5 guards read Configured() alone and pass no
+// sign-ins.
+func postureFromConfig(cfg model.FederationConfig, signIns map[string]string) LoginEnforcementPosture {
 	return LoginEnforcementPosture{
 		RequireSSO:        cfg.RequireSSO,
-		HasActiveIdP:      cfg.Status == model.StatusActive && cfg.Protocol != "",
+		HasActiveIdP:      cfg.Status == model.StatusActive && cfg.Protocol != "" && signInTested(cfg, signIns),
 		NetworkAllowCIDRs: cfg.NetworkAllowCIDRs,
 	}
+}
+
+func (s *FederationService) reconcileConfigRowHints(ctx context.Context, cfg *model.FederationConfig) bool {
+	changed := false
+	reconcileField := func(sealed string, hint *string, label string) {
+		if sealed == "" {
+			if isHexFingerprintHint(*hint) {
+				*hint = ""
+				changed = true
+			}
+			return
+		}
+		if !isHexFingerprintHint(*hint) {
+			return
+		}
+		pt, oerr := s.sealer.Open(ctx, cfg.TargetTenantID, sealed)
+		want, ch := reconciledHexHint(s.sealer, &s.fallbackFP, cfg.TargetTenantID, label, pt, oerr, *hint)
+		clear(pt)
+		if ch {
+			*hint = want
+			changed = true
+		}
+	}
+	reconcileField(cfg.OIDCClientSecretSealed, &cfg.OIDCClientSecretHint, "oidc.client_secret|"+cfg.OIDCIssuer+"|"+cfg.OIDCClientID)
+	reconcileField(cfg.SAMLSPKeySealed, &cfg.SAMLSPKeyHint, "saml.sp_key|"+cfg.SAMLEntityID+"|"+cfg.SAMLIDPSSOURL)
+	reconcileField(cfg.SAMLSPSignKeySealed, &cfg.SAMLSPSignKeyHint, "saml.sp_sign_key|"+cfg.SAMLEntityID+"|"+cfg.SAMLIDPSSOURL)
+	return changed
+}
+
+// ReconcileSecretHints upgrades any pre-existing unsalted SHA-256 SSO secret hints
+// (OIDC client secret, SAML SP encryption key, SAML SP signing key) to server-keyed
+// HMAC fingerprints at startup, performing zero writes once converged.
+func (s *FederationService) ReconcileSecretHints(ctx context.Context) error {
+	if s.sealer == nil {
+		return nil
+	}
+	var ids []model.ID
+	err := s.st.AuthView(ctx, func(as store.AuthScope) error {
+		ids = nil
+		configs, lerr := drainList(ctx, as.FederationConfigs().List, model.Query{})
+		if lerr != nil {
+			return lerr
+		}
+		for i := range configs {
+			probe := configs[i]
+			if s.reconcileConfigRowHints(ctx, &probe) {
+				ids = append(ids, probe.ID)
+			}
+		}
+		return nil
+	})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	err = s.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		repo := as.FederationConfigs()
+		for _, id := range ids {
+			cfg, gerr := repo.Get(ctx, id)
+			if errors.Is(gerr, store.ErrNotFound) {
+				continue
+			}
+			if gerr != nil {
+				return gerr
+			}
+			if !s.reconcileConfigRowHints(ctx, &cfg) {
+				continue
+			}
+			if _, uerr := repo.Update(ctx, cfg); uerr != nil {
+				return uerr
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, store.ErrNotLeader) || errors.Is(err, store.ErrReadOnly) {
+		return nil
+	}
+	return err
 }

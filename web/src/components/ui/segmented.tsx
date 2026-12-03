@@ -1,8 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Info } from 'lucide-react'
 import {
+  useEffect,
   useId,
   useRef,
   type HTMLAttributes,
@@ -12,11 +13,16 @@ import {
 import { cn } from '@/lib/utils'
 
 /**
- * Segmented — one choice among two to five, side by side: List or Table, a time range, a
- * theme. It is a radio group: the group is one tab stop (the checked option), the arrow keys
+ * Segmented — one choice among two to five (six when each is a bare mark, as the tool choice
+ * of the New session form), side by side: List or Table, a time range, a theme. More than
+ * five stay side by side at their natural width and scroll inside the group's own track
+ * (it is capped at its parent's width, so the page never scrolls sideways), and the option
+ * a choice moves to is scrolled into view; the caller adds no wrapper and no width class.
+ * It is a radio group: the group is one tab stop (the checked option), the arrow keys
  * move the choice and wrap, Home and End go to the ends, and a disabled option is skipped
  * and does not act. Every option says whether it is checked (`aria-checked`); the checked
- * one is raised on the group's surface.
+ * one is raised on the group's track with the card shadow and a bold label. The group is
+ * concentric: 9 px outside, 6 px inside, 3 px between; an option is 44 px high on a phone.
  *
  * ⛔ A DISABLED OPTION CARRIES ITS REASON. The type asks for `reason` beside `disabled`, the
  *    reason is visible text under the group, and the option points at it with
@@ -29,6 +35,8 @@ export type SegmentedOption<V extends string = string> = {
   value: V
   label: ReactNode
   icon?: ReactNode
+  /** The option's words on hover, for an option drawn by its icon and a figure. */
+  title?: string
 } & (
   | { disabled?: false; reason?: never }
   | {
@@ -103,6 +111,19 @@ export function Segmented<V extends string = string>({
 
   const checkedIndex = options.findIndex((o) => o.value === value)
   const tabStop = checkedIndex >= 0 ? checkedIndex : (enabled[0] ?? -1)
+  // More than five do not fit a phone side by side: the group scrolls on its own axis.
+  const scrolls = options.length > 5
+  // The checked option comes into view when the choice moves, never on the first paint, so
+  // opening a page does not scroll it to the control.
+  const painted = useRef(false)
+  useEffect(() => {
+    if (painted.current && scrolls)
+      refs.current[checkedIndex]?.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'nearest',
+      })
+    painted.current = true
+  }, [scrolls, checkedIndex])
 
   const reasons = options
     .map((o, i) => (o.disabled ? { i, text: o.reason } : null))
@@ -113,7 +134,8 @@ export function Segmented<V extends string = string>({
       role="radiogroup"
       data-slot="segmented"
       className={cn(
-        'inline-flex max-w-full gap-0.5 rounded-ctl bg-hover p-0.5',
+        'inline-flex max-w-full gap-0.5 rounded-ctl bg-hover p-[3px]',
+        scrolls && 'overflow-x-auto',
         className,
       )}
       {...props}
@@ -133,18 +155,24 @@ export function Segmented<V extends string = string>({
             aria-describedby={option.disabled ? `${reasonId}-${i}` : undefined}
             tabIndex={i === tabStop ? 0 : -1}
             data-state={checked ? 'on' : 'off'}
+            title={option.title}
             onClick={() => {
               if (!option.disabled && !checked) onValueChange(option.value)
             }}
             onKeyDown={(event) => onKeyDown(event, i)}
             className={cn(
-              'inline-flex min-w-0 items-center justify-center gap-1.5 rounded-[5px] font-medium whitespace-nowrap',
-              size === 'sm' ? 'h-7 px-2 text-caption' : 'h-7 px-3 text-body',
-              'text-text-2 transition-colors duration-100 ease-out outline-none',
-              'hover:text-text',
-              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-              'data-[state=on]:bg-raised data-[state=on]:text-text data-[state=on]:shadow-[0_0_0_1px_var(--line-strong)]',
-              'aria-disabled:cursor-not-allowed aria-disabled:text-text-3 aria-disabled:hover:text-text-3',
+              'inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded-sm text-caption font-medium whitespace-nowrap max-md:min-h-11',
+              scrolls && 'shrink-0',
+              size === 'sm' ? 'px-2' : 'px-3',
+              'text-text-2 transition-[color,background-color,box-shadow] ease-out outline-none',
+              'hover:bg-hover hover:text-text active:bg-[var(--pressed)] active:text-text',
+              // A count in the option (CountBadge) takes the option's ink: its second tone is
+              // under 4.5:1 on its tint over the pressed or chosen tint in dark (3.74:1).
+              '[&_[data-slot=count-badge]]:text-inherit',
+              'focus-ring',
+              'data-[state=on]:bg-surface data-[state=on]:font-bold data-[state=on]:text-text data-[state=on]:shadow-[var(--shadow-card)]',
+              'dark:data-[state=on]:bg-[color-mix(in_srgb,var(--text)_15%,transparent)]',
+              'aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-2',
               '[&_svg]:size-3.5 [&_svg]:shrink-0',
             )}
           >

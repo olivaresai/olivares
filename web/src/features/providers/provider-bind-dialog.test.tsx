@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -6,15 +6,39 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import './i18n'
-const { api, auth } = vi.hoisted(() => ({
+const { api, auth, edition } = vi.hoisted(() => ({
   api: { listProfiles: vi.fn(), getProfile: vi.fn(), patchProfile: vi.fn() },
   auth: { can: () => true, activeTenant: 'tenant', principal: null },
+  // The edition this server holds: Community unless a test says Engineer.
+  edition: { engineer: false },
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
-vi.mock('@/features/agentops/api', async (original) => ({
-  ...(await original<typeof import('@/features/agentops/api')>()),
+vi.mock('@/features/edition-slots', async (original) => {
+  const actual = await original<typeof import('@/features/edition-slots')>()
+  return {
+    EDITION_SLOTS: new Proxy(actual.EDITION_SLOTS, {
+      get: (slots, name) =>
+        name === 'sharedProfileCreate'
+          ? edition.engineer
+            ? () => Promise.resolve({} as never)
+            : undefined
+          : Reflect.get(slots, name),
+    }),
+  }
+})
+vi.mock('@/features/console/commercial-edition', async (original) => ({
+  ...(await original<typeof import('@/features/console/commercial-edition')>()),
+  useLicensedCapability: () => ({
+    readsStored: edition.engineer,
+    canAuthor: edition.engineer,
+  }),
+}))
+vi.mock('@/lib/api/sessions/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
+import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
+import { createTestQueryClient } from '@/test/intel'
 import { ProviderBindDialog } from './provider-bind-dialog'
 const profile = {
   profile_ref: 'pp_codex',
@@ -51,6 +75,7 @@ function show() {
     <QueryClientProvider client={client}>
       <ProviderBindDialog
         record={{
+          default_model: null,
           provider_ref: 'prv_local',
           kind: 'ollama',
           display_name: 'Ollama local',
@@ -70,7 +95,7 @@ it('binds only a compatible profile through the existing managed provider contra
   expect(
     screen.queryByRole('option', { name: /Other agent/ }),
   ).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Bind profile' }))
+  await user.click(screen.getByRole('button', { name: 'Use with an account' }))
   await waitFor(() =>
     expect(api.patchProfile).toHaveBeenCalledWith(
       'pp_codex',
@@ -81,6 +106,11 @@ it('binds only a compatible profile through the existing managed provider contra
       expect.objectContaining({ dispatchGuard: expect.any(Function) }),
     ),
   )
+  // The profile is checked in the tenant it is bound in.
+  expect(api.getProfile).toHaveBeenCalledWith(
+    'pp_codex',
+    expect.objectContaining({ tenant: 'tenant' }),
+  )
 })
 it('rechecks profile state before changing a binding', async () => {
   show()
@@ -88,7 +118,7 @@ it('rechecks profile state before changing a binding', async () => {
   await user.click(await screen.findByRole('combobox'))
   await user.click(await screen.findByRole('option', { name: /Local agent/ }))
   api.getProfile.mockResolvedValue({ ...profile, state: 'retired' })
-  await user.click(screen.getByRole('button', { name: 'Bind profile' }))
+  await user.click(screen.getByRole('button', { name: 'Use with an account' }))
   await waitFor(() => expect(api.getProfile).toHaveBeenCalled())
   expect(api.patchProfile).not.toHaveBeenCalled()
 })
@@ -159,6 +189,7 @@ it('offers an OpenCode profile for a vendor key only at its own address', async 
     defaultOptions: { queries: { retry: false } },
   })
   const key = {
+    default_model: null,
     provider_ref: 'prv_key',
     kind: 'anthropic' as const,
     display_name: 'Anthropic key',
@@ -186,7 +217,7 @@ it('offers an OpenCode profile for a vendor key only at its own address', async 
   )
   expect(
     await screen.findByText(
-      'No compatible active profile. Create one on Provider profiles.',
+      "No account of a tool that runs on Anthropic key yet. Start a session on this key: the tool's account is set up when the session starts.",
     ),
   ).toBeInTheDocument()
   expect(screen.queryByRole('option', { name: /OpenCode agent/ })).toBeNull()
@@ -198,8 +229,80 @@ it('announces a refused bind inside the dialog', async () => {
   const user = userEvent.setup()
   await user.click(await screen.findByRole('combobox'))
   await user.click(await screen.findByRole('option', { name: /Local agent/ }))
-  await user.click(screen.getByRole('button', { name: 'Bind profile' }))
+  await user.click(screen.getByRole('button', { name: 'Use with an account' }))
   expect(
     await within(screen.getByRole('dialog')).findByRole('alert'),
   ).toHaveTextContent('the engine refused the bind')
+})
+
+// A Community developer's own key, before the first session: no account of a tool exists
+// yet. The dialog names the step every edition has (a session on this key sets the tool's
+// account up), and never sends the person to a page placed above Community (adding an
+// account nobody owns is shared providers, Olivares AI Engineer).
+it('offers a session on the key when no account runs on it yet, and no Engineer page', async () => {
+  api.listProfiles.mockResolvedValue({ items: [], has_more: false })
+  useNewSessionDialog.setState({ open: false, draft: null, advanced: null })
+  const closed = vi.fn()
+  const client = createTestQueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <ProviderBindDialog
+        record={{
+          default_model: null,
+          provider_ref: 'prv_zen',
+          kind: 'anthropic',
+          display_name: 'My key',
+          state: 'active',
+        }}
+        open
+        onOpenChange={closed}
+      />
+    </QueryClientProvider>,
+  )
+  const dialog = await screen.findByRole('dialog')
+  expect(
+    await within(dialog).findByText(
+      "No account of a tool that runs on My key yet. Start a session on this key: the tool's account is set up when the session starts.",
+    ),
+  ).toBeInTheDocument()
+  // No empty list to choose from, no dead primary action, no link to a paid page.
+  expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole('button', { name: 'Use with an account' }),
+  ).not.toBeInTheDocument()
+  expect(within(dialog).queryAllByRole('link')).toEqual([])
+  expect(dialog).not.toHaveTextContent(/Provider profiles|AI tools/)
+  const user = userEvent.setup()
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Start a session' }),
+  )
+  expect(closed).toHaveBeenCalledWith(false)
+  expect(useNewSessionDialog.getState()).toMatchObject({
+    open: true,
+    draft: { tool: 'claude' },
+  })
+})
+
+it('offers AI tools only where an account can be added there (Olivares AI Engineer)', async () => {
+  edition.engineer = true
+  try {
+    api.listProfiles.mockResolvedValue({ items: [], has_more: false })
+    show()
+    const link = await screen.findByRole('link', { name: 'Open AI tools' })
+    expect(link).toHaveAttribute('href', '/agent-tools')
+    expect(
+      screen.getByRole('button', { name: 'Start a session' }),
+    ).toBeInTheDocument()
+  } finally {
+    edition.engineer = false
+  }
+})
+
+it('names the account list and each account’s tool by its product name', async () => {
+  show()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('combobox', { name: 'Account' }))
+  expect(
+    await screen.findByRole('option', { name: 'Local agent · Codex' }),
+  ).toBeInTheDocument()
 })

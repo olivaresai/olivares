@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,19 +11,19 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronRight } from 'lucide-react'
 import { KvList, KvRow } from '@/components/ui/kv'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import {
   AccountUsage as UsageLine,
   sharesOf,
 } from '@/features/agentops/account-usage'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
-import { useModelName } from '@/features/agentops/model-choices'
-import { toolName } from '@/features/agentops/engine-tools'
-import type { RunDTO } from '@/features/agentops/types'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { useRunModelName } from '@/features/agentops/model-choices'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import { formatMicroUsd } from '@/lib/format'
 import type { UnifiedSession } from './provenance'
 import { useAccessWords } from './session-meter'
+import { SessionIdentity } from './session-identity'
 import { StateWord } from './session-state-word'
 import './i18n'
 
@@ -43,17 +43,11 @@ export function SessionFacts({
   /** The workspace's name, when the person may read it. */
   workspace: string | null
 }) {
-  const { t, i18n } = useTranslation(['sessions', 'agentops'])
-  const modelName = useModelName(
-    run?.provider_profile_ref ?? session.profileRef,
-  )
+  const { t, i18n } = useTranslation('sessions')
+  const modelName = useRunModelName(run, session.profileRef)
   const titleId = useId()
   const live = session.live
-  const driver = run?.provider_driver || live?.provider
-  const model = run?.model_ref || run?.usage_model_ref
-  const effort = run?.effort
-    ? t(`agentops:effort.${run.effort}`, { defaultValue: run.effort })
-    : ''
+  // This session's cost is said in every edition (U1).
   const cost = live?.cost_micro_usd
   // ONE PLACE PER FACT: the header and the composer already say the tool, account, model
   // and access, and the status bar the account's use. Details shows what they do not
@@ -81,6 +75,13 @@ export function SessionFacts({
             {formatMicroUsd(cost, { locale: i18n.language })}
           </KvRow>
         ) : null}
+        {/* Said only where it is so: a session held to its hosts is not called confined
+            here, and one on this server's network is never called confined anywhere. */}
+        {run?.reaches?.network === 'server' ? (
+          <KvRow label={t('context.facts.network')} align="start">
+            {t('context.facts.serverNetwork')}
+          </KvRow>
+        ) : null}
       </KvList>
       <details data-testid="session-facts-more" className="group">
         <summary
@@ -94,21 +95,15 @@ export function SessionFacts({
           />
         </summary>
         <KvList className="mt-1 [&_dt]:w-24 [&_dt]:shrink-0">
-          {driver ? (
-            <KvRow label={t('context.facts.tool')} align="start">
-              {toolName(driver)}
-            </KvRow>
-          ) : null}
-          {account ? (
-            <KvRow label={t('context.facts.account')} align="start">
-              {account}
-            </KvRow>
-          ) : null}
-          {model ? (
-            <KvRow label={t('context.facts.model')} align="start">
-              {[modelName(model), effort].filter(Boolean).join(' · ')}
-            </KvRow>
-          ) : null}
+          {/* Tool with the provider's mark, Account, Model «model · effort»: the session's
+              identity in its panel form (session-identity.tsx). */}
+          <SessionIdentity
+            session={session}
+            run={run}
+            form="panel"
+            account={account}
+            nameModel={modelName}
+          />
           {run ? <AccessRow run={run} /> : null}
         </KvList>
         {accountRef ? <AccountUsage profileRef={accountRef} /> : null}

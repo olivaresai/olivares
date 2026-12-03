@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 /**
@@ -309,5 +309,31 @@ describe('useLiveStream — the owner changes from inside the tree', () => {
       ctx: 2,
       id: 'current',
     })
+  })
+})
+
+describe('useLiveStream — a stream the server ended for good', () => {
+  it('is not reopened after `event: ended`, while a stream that merely closed is', async () => {
+    const sink = {
+      got: [] as { ctx: string | number | undefined; id: string }[],
+    }
+    const view = render(<Consumer sink={sink} />)
+    await waitFor(() => expect(conns).toHaveLength(1))
+    // A plain close (a restart, a dropped link) is reconnected after its backoff.
+    conns[0]!.end()
+    await waitFor(() => expect(conns).toHaveLength(2), { timeout: 3000 })
+    // The session it followed has ended: the server says so and closes.
+    conns[1]!.push(frame('last'))
+    conns[1]!.push('event: ended\ndata: {"reason":"run_ended"}\n\n')
+    conns[1]!.end()
+    await waitFor(() =>
+      expect(view.getByTestId('status').textContent).toBe('closed'),
+    )
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(conns, 'ended/not-reopened').toHaveLength(2)
+    expect(
+      sink.got.map((g) => g.id),
+      'ended/frames-before-the-end-delivered',
+    ).toEqual(['last'])
   })
 })

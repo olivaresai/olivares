@@ -1,85 +1,84 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# check-test-timeout-headroom.sh — el tope por binario es un ACANTILADO; esto lo convierte en cuesta.
+# check-test-timeout-headroom.sh — warn before a per-binary time limit becomes a cliff.
 #
 # CENSUS-SUBJECT: external
-#   Su sujeto es una CORRIDA DE CI (un log), no el árbol. Pasar sobre un repo vacío sería correcto;
-#   lo que NO puede hacer es pasar sin log, y por eso sin duraciones responde NO_HE_PODIDO_MIRAR.
+# Its subject is a CI RUN (a log), not the tree. Passing over an empty repository would be correct;
+# passing without a log would not, so missing durations return COULD NOT CHECK.
 #
-# WHY THIS EXISTS, medido el 2026-08-19 y con dos precedentes del MISMO fallo.
+# WHY THIS EXISTS, measured on 2026-08-19 with two precedents for the SAME failure.
 #
-# `go test -timeout N` mata el binario del paquete al llegar a N. El pánico que imprime nombra el
-# test EN VUELO, que casi nunca es el culpable: el 2026-08-19, en la corrida 32233087960,
-# modules/compliance murió a los 45m00 nombrando un test que llevaba **22 s**, y modules/governance
-# nombrando uno de **3 s**. Ninguno colgaba. Lo que se agotó fue el PRESUPUESTO DEL PAQUETE.
+# `go test -timeout N` kills the package binary when it reaches N. Its panic names the
+# test IN FLIGHT, which is rarely responsible: on 2026-08-19, run 32233087960 killed
+# modules/compliance at 45m00, naming a test that had run for **22 s**, and modules/governance
+# naming one at **3 s**. Neither was stuck. The PACKAGE BUDGET had run out.
 #
-# ⛔ Y EL MODO DE FALLO NO ES EL ROJO: ES EL VERDE DE LA VÍSPERA. Un paquete a 44 de 45 minutos
-# pasa, y pasa EN SILENCIO. No hay ninguna señal entre «cómodo» y «muerto». Medido en el job
-# race-modules de esa noche: 54,0 → 64,4 → 57,9 → 58,5 → 66,3 → **79,0 min**, verde hasta el último.
+# THE FAILURE STARTS WITH THE PREVIOUS DAY'S SUCCESS. A package at 44 of 45 minutes passes
+# SILENTLY. There is no signal between comfortable and dead. Measured in that night's
+# race-modules job: 54,0 → 64,4 → 57,9 → 58,5 → 66,3 → **79,0 min**, passing until the last run.
 #
-# Este repositorio YA sabía todo esto, y ahí está el argumento entero. El comentario de
-# `test:race-hot:modules` en el Taskfile dice, del 2026-07-25:
+# This repository already documented the problem. The Taskfile comment for
+# `test:race-hot:modules` says, from 2026-07-25:
 #
 #     modules/governance measured 1120s (18m41s) […] i.e. 93% of a 20m per-binary cap, so the
 #     cap was one slow runner away from failing a passing suite.
 #
-# Alguien calculó ese margen A MANO, lo escribió en PROSA, y nadie lo volvió a mirar. Veinticinco
-# días después ese mismo paquete pasa de 45 minutos —2,4×— y el tope se había subido de 20m a 45m
-# esa misma madrugada por tres paquetes muertos a 1200,4 s exactos. **Subir el tope ya se probó:
-# compró horas.** Un número en prosa envejece en silencio; éste envejeció 2,4×.
+# Someone calculated that margin MANUALLY and wrote it in PROSE, but nobody checked it again.
+# Twenty-five days later the same package exceeded 45 minutes — 2,4× — and the limit had risen
+# from 20m to 45m that morning after three packages died at exactly 1200,4 s. Raising the limit
+# had already been tried: it bought hours. A number in prose ages silently; this one aged 2,4×.
 #
-# ⇒ Lo que faltaba no era un tope mayor: era un instrumento que vigile el MARGEN.
+# The missing piece was an instrument to monitor the MARGIN.
 #
-# EL TOPE NO SE ESCRIBE AQUÍ, SE LEE DEL LOG. Es la decisión de diseño que sostiene lo demás: el
-# cap sale de la misma línea `go test … -timeout 45m …` que produjo las duraciones, por JOB. Así
-# este gate no puede discrepar de la realidad que mide, y cuando alguien vuelva a subir el tope
-# —que volverá— el umbral se mueve con él sin que nadie tenga que acordarse. Un cap escrito a mano
-# aquí se habría podrido exactamente igual que el de la prosa que este fichero viene a corregir.
+# READ THE LIMIT FROM THE LOG. It comes from the same `go test … -timeout 45m …` line
+# that produced the durations, per JOB. This keeps the gate aligned with what it measures.
+# When the limit rises again, the threshold follows automatically. A manually written cap
+# here would have become stale in exactly the same way as the prose this file corrects.
 #
-# LAS TRES RESPUESTAS
-#   LIMPIO (0)             todos los paquetes por debajo del umbral de margen
-#   ROTO (1)               al menos uno lo cruza — SE NOMBRAN, con su porcentaje
-#   NO_HE_PODIDO_MIRAR (2) sin log, sin duraciones, o un job con duraciones y SIN cap legible
+# THE THREE ANSWERS
+#   CLEAN (0)           all packages below the headroom threshold
+#   BROKEN (1)          at least one crosses it — NAMED, with its percentage
+#   COULD NOT CHECK (2) no log, no durations, or a job with durations but no readable cap
 #
-# El tercer caso incluye deliberadamente «un job cuyo cap no sé leer». Saltárselo dejaría un verde
-# que no cubre ese job, que es la clase de ceguera que el canon §0-COBERTURA prohíbe: un gate dice
-# lo que su DESCUBRIMIENTO alcanza, no lo que comprueba.
+# The third case deliberately includes a job whose cap cannot be read. Skipping it would
+# report success without covering that job. A gate's coverage is limited by what it can
+# DISCOVER, even when the checks it performs are correct.
 #
-# USO
-#   scripts/check-test-timeout-headroom.sh <fichero-log>   # offline, determinista (lo que usa la batería)
-#   scripts/check-test-timeout-headroom.sh --fetch [run-id] # baja el log del último mainline-ci
+# USAGE
+#   scripts/check-test-timeout-headroom.sh <log-file>        # offline, deterministic (used by the suite)
+#   scripts/check-test-timeout-headroom.sh --fetch [run-id] # download the latest mainline-ci log
 #
-# UMBRAL: OLIVARES_HEADROOM_PCT (por defecto 75). Con el cap de 45m son 33m45s. Sobre los datos
-# del 2026-08-19 habría nombrado eventing (36,1 min = 80%) ANTES de que reventara, y sobre los del
-# 2026-07-25 habría nombrado governance al 93%.
+# THRESHOLD: OLIVARES_HEADROOM_PCT (default 75). With a 45m cap this is 33m45s. On the
+# 2026-08-19 data it would have named eventing (36,1 min = 80%) BEFORE it timed out;
+# on the 2026-07-25 data it would have named governance at 93%.
 
 set -euo pipefail
-# ⛔ LOCALE FIJO. El awk que mide corre ya con LC_ALL=C y emite «10.0»; pero el `printf %.1f` de
-#    bash del veredicto y el awk del listado heredaban el locale del usuario, y bajo es_ES.UTF-8
-#    bash rechaza «10.0» —«printf: 10.0: invalid number», espera coma— y el instrumento sale 1 con
-#    el veredicto LIMPIO ya escrito. Medido el 2026-09-05 en el preflight con LC_ALL=es_ES.UTF-8
-#    heredado: 31/7 en el banco; con C, 38/0. Un instrumento numerico fija su locale y no hereda
-#    el idioma de quien lo lanza: ni los topes ni el umbral cambian, solo deja de depender de la
-#    caja. El banco lo ejerce bajo un locale con coma decimal (test-check-test-timeout-headroom.sh).
+# FIX THE LOCALE. The measuring awk already uses LC_ALL=C and emits «10.0», but bash's
+# `printf %.1f` in the verdict and the listing's awk inherited the user's locale. Under
+# es_ES.UTF-8, bash rejects «10.0» with «printf: 10.0: invalid number», expecting a comma,
+# and the instrument exits 1 after printing CLEAN. Measured on 2026-09-05 in preflight
+# with inherited LC_ALL=es_ES.UTF-8: 31/7 in the suite; with C, 38/0. A numeric instrument
+# fixes its locale instead of inheriting the caller's language. Limits and thresholds stay
+# the same. test-check-test-timeout-headroom.sh exercises a decimal-comma locale.
 export LC_ALL=C
 
-UMBRAL="${OLIVARES_HEADROOM_PCT:-75}"
+THRESHOLD="${OLIVARES_HEADROOM_PCT:-75}"
 
 case "${1:-}" in
   --raw)
-    # ⛔ MODO SIN PREFIJO, y existe porque el de arriba NO SIRVE para un log crudo. El parser separa
-    # el prefijo `<job>\t<paso>\t` BUSCANDO tabuladores, y en el log que un job deja con `tee` el
-    # PRIMER tabulador es de Go (`FAIL\tpaquete\t7284.106s`). Se come el marcador y el guion
-    # contesta «NO HE PODIDO MIRAR: el log no trae NINGUNA duracion» sobre un log lleno de ellas.
-    # Medido el 2026-08-26 contra un log real de `race-rest`: rc=2 con tres duraciones dentro.
+    # PREFIX-FREE MODE: the normal parser cannot read a raw log. It separates the
+    # `<job>\t<step>\t` prefix by finding tabs, but in a log saved by a job with `tee`,
+    # the FIRST tab belongs to Go (`FAIL\tpackage\t7284.106s`). It consumes the marker
+    # and reports «COULD NOT CHECK: the log contains NO durations» for a log full of them.
+    # Measured on 2026-08-26 against a real `race-rest` log: rc=2 with three durations present.
     #
-    # Con `--raw` el job se NOMBRA en la orden en vez de deducirse, y no se toca el prefijo. Asi el
-    # censo puede correr DENTRO del propio job, que es donde sirve: `--fetch` necesita
-    # `gh run view --log`, y eso exige la corrida ENTERA terminada — no puede medir la suya.
+    # With `--raw`, the job is NAMED in the command instead of inferred, and no prefix is removed.
+    # The census can therefore run INSIDE the job, where it is useful. `--fetch` requires
+    # `gh run view --log`, which needs the ENTIRE run finished and cannot measure its own run.
     [ $# -ge 3 ] || { echo "usage: $0 --raw <job-name> <log-file>" >&2; exit 2; }
-    JOB_FIJO="$2"
+    FIXED_JOB="$2"
     LOG="$3"
     [ -r "$LOG" ] || { echo "NO_HE_PODIDO_MIRAR — cannot read $LOG" >&2; exit 2; }
     ;;
@@ -113,13 +112,13 @@ case "${1:-}" in
     ;;
 esac
 
-# Un solo recorrido: cap por job, duraciones por job, y el veredicto.
-# El log de `gh run view --log` viene como  <job>\t<paso>\t<timestamp> <contenido>, y el CONTENIDO
-# lleva sus propios tabuladores (`ok\tpaquete\t1.2s`), así que se separa el prefijo por posición y
-# el resto se trata como texto — partir todo por \t mezclaría las dos capas.
-salida=$(LC_ALL=C awk -v umbral="$UMBRAL" -v jobfijo="${JOB_FIJO:-}" '
-  function segundos(txt,   n, u) {
-    # 45m | 2700s | 1h30m0s → segundos. Devuelve -1 si no lo entiende.
+# One pass: per-job caps, per-job durations, and the verdict.
+# `gh run view --log` yields <job>\t<step>\t<timestamp> <content>, and the CONTENT
+# contains its own tabs (`ok\tpackage\t1.2s`). Split the prefix by position and treat
+# the rest as text: splitting everything on \t would mix the two layers.
+output=$(LC_ALL=C awk -v threshold="$THRESHOLD" -v fixed_job="${FIXED_JOB:-}" '
+  function to_seconds(txt,   n, u) {
+    # 45m | 2700s | 1h30m0s → seconds. Returns -1 if unrecognized.
     if (txt ~ /^[0-9]+h[0-9]+m[0-9.]+s$/) { split(txt, p, /[hms]/); return p[1]*3600 + p[2]*60 + p[3] }
     if (txt ~ /^[0-9.]+h$/) { n = txt; sub(/h$/, "", n); return n * 3600 }
     if (txt ~ /^[0-9.]+m$/) { n = txt; sub(/m$/, "", n); return n * 60 }
@@ -127,123 +126,123 @@ salida=$(LC_ALL=C awk -v umbral="$UMBRAL" -v jobfijo="${JOB_FIJO:-}" '
     return -1
   }
   {
-    linea = $0
+    line = $0
     job = ""
-    # ⛔ CON `--raw` NO HAY PREFIJO QUE QUITAR: el job viene nombrado y los tabuladores de la linea
-    # son de Go. Quitarlos aqui es exactamente el defecto que `--raw` existe para evitar.
-    if (jobfijo != "") {
-      job = jobfijo
-      resto = linea
+    # With `--raw` there is NO PREFIX TO REMOVE: the job is named and the tabs belong to Go.
+    # Removing them here is exactly the defect `--raw` prevents.
+    if (fixed_job != "") {
+      job = fixed_job
+      rest = line
     } else
-    # prefijo: dos campos separados por tabulador antes del contenido
-    if (match(linea, /\t/)) {
-      job = substr(linea, 1, RSTART - 1)
-      resto = substr(linea, RSTART + 1)
-      if (match(resto, /\t/)) resto = substr(resto, RSTART + 1)
+    # Prefix: two tab-separated fields before the content.
+    if (match(line, /\t/)) {
+      job = substr(line, 1, RSTART - 1)
+      rest = substr(line, RSTART + 1)
+      if (match(rest, /\t/)) rest = substr(rest, RSTART + 1)
     } else {
-      resto = linea
+      rest = line
     }
     if (job == "") job = "(no job)"
 
-    # 0) INVOCACIONES de go test, para poder distinguir «sin tope» de «no lo veo».
-    # `go test` sin -timeout NO es un tope desconocido: es el DEFECTO DOCUMENTADO de Go, 10m.
-    # Medido el 2026-08-19 sobre la corrida 32233087960: `examples` corre
-    # `go test ./... && ./scripts/check-boundary.sh` y produce 3 duraciones, asi que su tope es
-    # 600s y es deducible. `control-plane` MEZCLA invocaciones con y sin, y ahi un numero por job
-    # no es defendible. `fuzz` tiene duraciones y NINGUNA orden en el log: esa ceguera es real.
-    # Tres situaciones distintas que antes daban la misma respuesta.
-    # ⛔ EMPIEZA por `go test`, no lo CONTIENE. Medido el 2026-08-19 y es un defecto que estuvo
-    # publicado: el job `examples` imprime
-    #   «next: cd …/.examples-tmp/bring-your-own-… && go test ./... && ./scripts/check-boundary.sh»
-    # que es una INSTRUCCION AL LECTOR, no una orden ejecutada. Con `contiene`, el gate derivaba
-    # un tope de 600s a partir de PROSA y lo presentaba como dato — exactamente lo que un gate
-    # que mide holgura no puede hacer. Un tope inventado es peor que ninguno: ninguno se declara.
-    contenido = resto
-    # SIN llaves de repeticion: el awk de esta caja no aplica expresiones de intervalo y `{4}`
-    # se quedaba sin efecto EN SILENCIO — la normalizacion no hacia nada y la bateria cayo a
-    # 22/5 sin que el patron pareciera el culpable. Medido el 2026-08-19.
-    sub(/^[0-9-]+T[0-9:.]+Z[ \t]*/, "", contenido)                      # sello del runner
-    sub(/^##\[group\]Run[ \t]+/, "", contenido)                        # el eco del propio Actions
-    sub(/^\+[ \t]+/, "", contenido)                                    # `set -x`
-    sub(/^[ \t]+/, "", contenido)
-    # Prefijo de entorno: `GOWORK=off go test ./...` es una invocacion, no prosa. Los smokes de
-    # examples usan exactamente esa forma. Se quitan los pares NOMBRE=valor y un `env` inicial,
-    # en bucle, porque puede haber varios. `sub` sin `{n}` por la misma razon que arriba.
-    while (contenido ~ /^env[ \t]/ || contenido ~ /^[A-Za-z_][A-Za-z_0-9]*=[^ \t]*[ \t]/) {
-      sub(/^env[ \t]+/, "", contenido)
-      sub(/^[A-Za-z_][A-Za-z_0-9]*=[^ \t]*[ \t]+/, "", contenido)
+    # 0) go test INVOCATIONS distinguish a missing cap from one we cannot see.
+    # `go test` without -timeout uses the DOCUMENTED DEFAULT of Go, 10m.
+    # Measured on 2026-08-19 in run 32233087960: `examples` runs
+    # `go test ./... && ./scripts/check-boundary.sh` and produces 3 durations, so its cap
+    # is inferable as 600s. `control-plane` MIXES invocations with and without a cap, so one
+    # number per job is unjustified. `fuzz` has durations and NO command in its log: a real blind spot.
+    # These three situations previously received the same answer.
+    # REQUIRE THE START OF `go test`, not merely its presence. Measured on 2026-08-19:
+    # `examples` prints
+    # «next: cd …/.examples-tmp/bring-your-own-… && go test ./... && ./scripts/check-boundary.sh».
+    # That is an INSTRUCTION TO THE READER, not an executed command. Matching presence alone
+    # made the gate infer a 600s cap from PROSE and present it as data. An invented cap is
+    # worse than none: the absence of a cap is reported.
+    content = rest
+    # NO repetition braces: the awk on this machine does not apply interval expressions, so `{4}`
+    # silently had no effect. Normalization did nothing and the suite fell to 22/5 without
+    # the pattern looking responsible. Measured on 2026-08-19.
+    sub(/^[0-9-]+T[0-9:.]+Z[ \t]*/, "", content)                      # runner timestamp
+    sub(/^##\[group\]Run[ \t]+/, "", content)                        # command echo from Actions
+    sub(/^\+[ \t]+/, "", content)                                    # `set -x`
+    sub(/^[ \t]+/, "", content)
+    # Environment prefix: `GOWORK=off go test ./...` is an invocation, not prose. The examples
+    # smokes use exactly this form. Repeatedly remove NAME=value pairs and an initial `env`,
+    # because there may be several. Use `sub` without `{n}` for the reason above.
+    while (content ~ /^env[ \t]/ || content ~ /^[A-Za-z_][A-Za-z_0-9]*=[^ \t]*[ \t]/) {
+      sub(/^env[ \t]+/, "", content)
+      sub(/^[A-Za-z_][A-Za-z_0-9]*=[^ \t]*[ \t]+/, "", content)
     }
-    if (contenido ~ /^go test([ \t]|$)/ && contenido !~ /-timeout[ =]/) {
-      # Abre un TRAMO cuyo tope es el defecto documentado de Go. Por INVOCACION, no por job:
-      # `control-plane` mezcla ordenes con y sin -timeout, y darle un solo numero al job
-      # inventaria holgura para la mitad de sus paquetes o alarma para la otra mitad.
+    if (content ~ /^go test([ \t]|$)/ && content !~ /-timeout[ =]/) {
+      # Start a SEGMENT with the documented default cap of Go. Per INVOCATION, not per job:
+      # `control-plane` mixes commands with and without -timeout. One number for the job
+      # would invent headroom for half its packages or false alarms for the other half.
       cap_actual[job] = 600
-      derivado_actual[job] = 1
-      jobs_derivados[job] = 1
+      derived_current[job] = 1
+      derived_jobs[job] = 1
     }
 
-    # 1) el cap, de la propia linea de comando que produjo las duraciones
-    if (match(resto, /-timeout[ =][0-9hms.]+/)) {
-      t = substr(resto, RSTART, RLENGTH)
+    # 1) The cap, from the command line that produced the durations.
+    if (match(rest, /-timeout[ =][0-9hms.]+/)) {
+      t = substr(rest, RSTART, RLENGTH)
       sub(/^-timeout[ =]/, "", t)
-      s = segundos(t)
+      s = to_seconds(t)
       if (s > 0) {
-        # Abre un tramo NUEVO. Los paquetes de aqui en adelante, en este job, se miden contra
-        # ESTE tope y no contra el minimo de todo el job.
+        # Start a NEW segment. Subsequent packages in this job are measured against
+        # THIS cap, not the minimum across the entire job.
         cap_actual[job] = s
-        derivado_actual[job] = 0
+        derived_current[job] = 0
       }
       next
     }
 
-    # 2) las duraciones por paquete
-    if (match(resto, /(^|[^A-Za-z])(ok|FAIL)[ \t]+[^ \t]+[ \t]+[0-9.]+s([ \t]|$)/)) {
-      trozo = substr(resto, RSTART, RLENGTH)
-      nf = split(trozo, c, /[ \t]+/)
-      # c[] puede empezar con basura si el match arranco en el separador
+    # 2) Per-package durations.
+    if (match(rest, /(^|[^A-Za-z])(ok|FAIL)[ \t]+[^ \t]+[ \t]+[0-9.]+s([ \t]|$)/)) {
+      chunk = substr(rest, RSTART, RLENGTH)
+      nf = split(chunk, c, /[ \t]+/)
+      # c[] may start with garbage if the match began at the separator.
       for (i = 1; i <= nf; i++) if (c[i] == "ok" || c[i] == "FAIL") break
       if (i + 2 > nf) next
-      estado = c[i]; paquete = c[i+1]; dur = c[i+2]
-      if (paquete !~ /\//) next
+      state = c[i]; package = c[i+1]; dur = c[i+2]
+      if (package !~ /\//) next
       sub(/s$/, "", dur)
-      clave = job "|" paquete
-      if (!(clave in visto) || dur + 0 > tiempo[clave]) {
-        visto[clave] = 1; tiempo[clave] = dur + 0; estado_de[clave] = estado; job_de[clave] = job
-        # El tope VIGENTE cuando se imprimio esta duracion, capturado aqui y no en END.
-        if (job in cap_actual) { cap_de[clave] = cap_actual[job]; deriv_de[clave] = derivado_actual[job] }
-        else if (clave in cap_de) { delete cap_de[clave] }
+      key = job "|" package
+      if (!(key in seen) || dur + 0 > elapsed[key]) {
+        seen[key] = 1; elapsed[key] = dur + 0; state_of[key] = state; job_of[key] = job
+        # The cap IN EFFECT when this duration was printed, captured here rather than in END.
+        if (job in cap_actual) { cap_of[key] = cap_actual[job]; derived_of[key] = derived_current[job] }
+        else if (key in cap_of) { delete cap_of[key] }
       }
     }
   }
   END {
-    total = 0; sin_cap = 0; peor = 0
-    for (clave in visto) {
+    total = 0; no_cap = 0; worst = 0
+    for (key in seen) {
       total++
-      j = job_de[clave]
-      # MEZCLA: el job tiene un -timeout explicito Y ademas una invocacion sin el. El cap es por
-      # INVOCACION y las duraciones son por PAQUETE, asi que atribuir uno de los dos al job entero
-      # inventaria holgura o inventaria alarma. Se dice, no se elige.
-      # Sin tramo vigente no hay nada que deducir: la duracion salio antes de cualquier orden
-      # visible. Eso es ceguera de verdad, y se dice; no se rellena con un numero plausible.
-      if (!(clave in cap_de)) { sin_cap++; jobs_sin_cap[j] = 1; continue }
-      cap_j = cap_de[clave]; derivado = deriv_de[clave]
-      pct = tiempo[clave] * 100.0 / cap_j
-      if (pct > peor) peor = pct
-      if (pct >= umbral + 0) {
-        split(clave, k, "|")
-        printf "CRUZA\t%.1f\t%s\t%.1f\t%.1f\t%s\n", pct, k[2], tiempo[clave] / 60, cap_j / 60, (derivado ? estado_de[clave] " · limit = Go default 10m" : estado_de[clave])
+      j = job_of[key]
+      # MIXED: the job has an explicit -timeout AND an invocation without it. Caps are per
+      # INVOCATION and durations per PACKAGE, so assigning either cap to the whole job would
+      # invent headroom or a false alarm. Report the ambiguity instead of guessing.
+      # Without a current segment, there is nothing to infer: the duration preceded every
+      # visible command. Report that blind spot instead of substituting a plausible number.
+      if (!(key in cap_of)) { no_cap++; no_cap_jobs[j] = 1; continue }
+      cap_j = cap_of[key]; derived = derived_of[key]
+      pct = elapsed[key] * 100.0 / cap_j
+      if (pct > worst) worst = pct
+      if (pct >= threshold + 0) {
+        split(key, k, "|")
+        printf "CROSSES\t%.1f\t%s\t%.1f\t%.1f\t%s\n", pct, k[2], elapsed[key] / 60, cap_j / 60, (derived ? state_of[key] " · limit = Go default 10m" : state_of[key])
       }
     }
-    printf "RESUMEN\t%d\t%d\t%.1f\n", total, sin_cap, peor
-    for (j in jobs_sin_cap) printf "SINCAP\t%s\n", j
-    for (j in jobs_derivados) printf "DERIVADO\t%s\n", j
+    printf "SUMMARY\t%d\t%d\t%.1f\n", total, no_cap, worst
+    for (j in no_cap_jobs) printf "NOCAP\t%s\n", j
+    for (j in derived_jobs) printf "DERIVED\t%s\n", j
   }
 ' "$LOG")
 
-resumen=$(printf '%s\n' "$salida" | grep '^RESUMEN' | head -1)
-total=$(printf '%s' "$resumen" | cut -f2)
-sin_cap=$(printf '%s' "$resumen" | cut -f3)
-peor=$(printf '%s' "$resumen" | cut -f4)
+summary=$(printf '%s\n' "$output" | grep '^SUMMARY' | head -1)
+total=$(printf '%s' "$summary" | cut -f2)
+no_cap=$(printf '%s' "$summary" | cut -f3)
+worst=$(printf '%s' "$summary" | cut -f4)
 
 if [ "${total:-0}" -eq 0 ]; then
   echo "NO_HE_PODIDO_MIRAR — log contains no package durations ('ok'/'FAIL' plus time)."
@@ -251,36 +250,36 @@ if [ "${total:-0}" -eq 0 ]; then
   exit 2
 fi
 
-# `grep` sin coincidencias devuelve 1, y bajo `set -e` eso mata la asignacion ENTERA: el
-# script salia 1 sin imprimir una linea. El `|| true` es lo que separa «no hay ninguno» de
-# «he fallado». Medido el 2026-08-19 al anadir estas tres.
-derivados=$(printf '%s\n' "$salida" | grep '^DERIVADO' | cut -f2 | sort || true)
-if [ -n "$derivados" ]; then
+# `grep` with no matches returns 1, and under `set -e` that kills the ENTIRE assignment:
+# the script exited 1 without printing a line. `|| true` distinguishes «none found»
+# from «failed». Measured on 2026-08-19 when these three were added.
+derived_list=$(printf '%s\n' "$output" | grep '^DERIVED' | cut -f2 | sort || true)
+if [ -n "$derived_list" ]; then
   echo "LIMIT DERIVED from the documented Go default (10m), not read from the command, in:"
-  printf '%s\n' "$derivados" | sed 's|^|    job: |'
+  printf '%s\n' "$derived_list" | sed 's|^|    job: |'
   echo "  A 'go test' without -timeout uses 600s; its limit is not unknown. This distinguishes"
   echo "  derived values from observed values; both are valid but must be identified."
 fi
 
-if [ "${sin_cap:-0}" -gt 0 ]; then
-  echo "NO_HE_PODIDO_MIRAR — $sin_cap package(s) have durations printed before any visible test"
+if [ "${no_cap:-0}" -gt 0 ]; then
+  echo "NO_HE_PODIDO_MIRAR — $no_cap package(s) have durations printed before any visible test"
   echo "  command in their job, so no command segment provides a limit:"
-  # `grep` sin coincidencias devuelve 1 y bajo `set -e` eso mata la asignacion ENTERA: el script
-  # salia 1 sin imprimir una sola linea. El `|| true` separa «no hay ninguno» de «he fallado».
-  ciegos=$(printf '%s\n' "$salida" | grep '^SINCAP' | cut -f2 | sort || true)
-  if [ -n "$ciegos" ]; then printf '%s\n' "$ciegos" | sed 's|^|      job: |'; fi
+  # `grep` with no matches returns 1; under `set -e` that kills the ENTIRE assignment.
+  # The script exited 1 without printing a line. `|| true` distinguishes «none found» from «failed».
+  blind=$(printf '%s\n' "$output" | grep '^NOCAP' | cut -f2 | sort || true)
+  if [ -n "$blind" ]; then printf '%s\n' "$blind" | sed 's|^|      job: |'; fi
   echo "  Skipping them would leave the pass incomplete. A check must state what it discovered."
   exit 2
 fi
 
-cruzan=$(printf '%s\n' "$salida" | grep -c '^CRUZA' || true)
-if [ "${cruzan:-0}" -gt 0 ]; then
-  echo "FAIL — $cruzan of $total package(s) exceed ${UMBRAL}% of their per-binary limit:"
-  printf '%s\n' "$salida" | grep '^CRUZA' | sort -t$'\t' -k2 -rn \
+crossing=$(printf '%s\n' "$output" | grep -c '^CROSSES' || true)
+if [ "${crossing:-0}" -gt 0 ]; then
+  echo "FAIL — $crossing of $total package(s) exceed ${THRESHOLD}% of their per-binary limit:"
+  printf '%s\n' "$output" | grep '^CROSSES' | sort -t$'\t' -k2 -rn \
     | awk -F'\t' '{printf "    %5.1f%%  %-58s %5.1f of %.0f min  (%s)\n", $2, $3, $4, $5, $6}'
   echo "  The timeout kills the package binary; the panic names the active test, which may not be the cause."
   exit 1
 fi
 
 printf 'CLEAN — %d package(s) measured; worst at %.1f%% of its limit (threshold %s%%).\n' \
-  "$total" "$peor" "$UMBRAL"
+  "$total" "$worst" "$THRESHOLD"

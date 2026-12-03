@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -21,6 +21,17 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+# No release build carries a test-only build tag. olivares_testabi lets a test cap the Landlock ABI
+# from an environment variable (core/runtime/confine/abicap_testabi_linux.go); CI's test scripts set
+# it, a release binary must never read that variable. Refused on the command line and in GOFLAGS,
+# before anything is built.
+if [ "${1:-}" = "build" ]; then
+  case " $* ${GOFLAGS:-} " in
+    *olivares_testabi*)
+      echo "goreleaser-build-wrapper: a release build may not carry the test-only build tag olivares_testabi" >&2
+      exit 1 ;;
+  esac
+fi
 
 # Compile-only qualification may opt out; distributable builds require the console.
 if [ "${1:-}" = "build" ] && [ "${OLIVARES_REQUIRE_CONSOLE:-1}" != 0 ] && ! bash "${repo_root}/scripts/check-web-bundle-freshness.sh" --built >&2; then
@@ -51,4 +62,13 @@ if [ "$stamped" = 0 ]; then args=("${args[0]}" "-ldflags" "$version_flags" "${ar
 exec 9>"${repo_root}/.connector-embed.lock"
 flock 9
 bash "${repo_root}/scripts/build-connectors.sh" "${GOOS}" "${GOARCH}"
+# An evidence-producing candidate keeps, per target, the connector executables this build
+# embeds: scripts/release/installed-evidence/stage.py stages exactly those bytes, still under
+# the lock, so another target's build cannot have replaced them.
+if [ -n "${OLIVARES_FIRSTPARTY_KEEP:-}" ]; then
+  keep="${OLIVARES_FIRSTPARTY_KEEP}/${GOOS}_${GOARCH}"
+  rm -rf "${keep}"
+  mkdir -p "${keep}"
+  find "${repo_root}/cmd/olivares/firstparty/bins" -maxdepth 1 -type f ! -name PLACEHOLDER -exec cp -p -- {} "${keep}/" \;
+fi
 exec go "${args[@]}"

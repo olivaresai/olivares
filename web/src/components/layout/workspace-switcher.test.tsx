@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -8,8 +8,14 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { WorkspaceSwitcher } from './workspace-switcher'
 
+const auth = vi.hoisted(() => ({
+  holds: (_permission: string): boolean => true,
+}))
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 'tenant-one' }),
+  useAuth: () => ({
+    activeTenant: 'tenant-one',
+    can: (permission: string) => auth.holds(permission),
+  }),
 }))
 const { listWorkspaces } = vi.hoisted(() => ({ listWorkspaces: vi.fn() }))
 vi.mock('@/features/console/api', async (importOriginal) => {
@@ -29,6 +35,7 @@ function show(variant: 'row' | 'card' = 'card') {
 }
 
 beforeEach(() => {
+  auth.holds = () => true
   useWorkspaceStore.getState().clear()
   listWorkspaces.mockReset().mockResolvedValue({
     items: [
@@ -102,4 +109,13 @@ it('does not offer an inactive workspace for selection', async () => {
     screen.queryByRole('menuitem', { name: /^Default/ }),
   ).not.toBeInTheDocument()
   expect(useWorkspaceStore.getState().activeWorkspace).toBeNull()
+})
+
+it('never asks for the departments of a member, who may not read the organization', async () => {
+  // Every page a member opened, the New session dialog's included, drew a 403 here.
+  auth.holds = (permission) => permission !== 'tenant:read'
+  const { container } = show('row')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(listWorkspaces).not.toHaveBeenCalled()
+  expect(container).toBeEmptyDOMElement()
 })

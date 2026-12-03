@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -767,6 +767,21 @@ func (sys *systemScope) DropTenant(ctx context.Context, tenant model.TenantID) (
 	if err := sys.bindFor(ctx, tenant); err != nil {
 		return err
 	}
+	if policy := sys.s.reg.disposition; policy != nil {
+		sc := &tenantScope{s: sys.s, tx: sys.tx, tenant: tenant}
+		if err := sc.lockDisposition(ctx); err != nil {
+			return err
+		}
+		if err := policy.CheckTenantDisposition(ctx, sc); err != nil {
+			return err
+		}
+	} else {
+		for _, d := range sys.s.reg.byKind {
+			if d.Preservation != model.PreservationOrdinary {
+				return fmt.Errorf("%w: missing disposition authority", store.ErrInvalidDescriptor)
+			}
+		}
+	}
 	if _, found, err := readDirectoryEpochRow(ctx, sys.tx, sys.s.dia, tenant); err != nil {
 		return directoryEpochUnavailable(err)
 	} else if !found {
@@ -1144,7 +1159,7 @@ func tenantDropDescriptors(reg *registry) []model.EntityDescriptor {
 	for _, d := range reg.descriptors() {
 		// Append-only tables and explicitly retained mutable no-delete tables are
 		// durable evidence. Org and epoch have exact, separately ordered deletes.
-		if d.AppendOnly || d.RetainOnTenantDrop ||
+		if d.AppendOnly || d.RetainOnTenantDrop || d.Preservation == model.PreservationAuthority ||
 			d.Kind == orgDescriptor.Kind || d.Kind == model.DirectoryEpochKind || model.IsLineageEpochKind(d.Kind) {
 			continue
 		}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package model
@@ -33,7 +33,7 @@ func TestBudgetEvidenceShapeAndPresence(t *testing.T) {
 			f.BudgetEvidence.Crossing = "unproven"
 			f.BudgetEvidence.Causes = []string{"cost_cursor_missing"}
 		}},
-		{"catalogue", "structurally_valid", func(f *FindingReport) {
+		{"catalog", "structurally_valid", func(f *FindingReport) {
 			f.Kind = "finops_budget_evaluation_incomplete"
 			f.SubjectRef = ""
 			f.BudgetEvidence.AlertID = ""

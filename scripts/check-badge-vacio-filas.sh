@@ -1,39 +1,39 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# check-badge-vacio-filas.sh — trinquete de F-04: un `<ListTruncationBadge>` que convive con un
-# `<EmptyState>` tiene que decir cuántas filas hay.
+# check-badge-vacio-filas.sh — F-04 ratchet: a `<ListTruncationBadge>` that coexists with an
+# `<EmptyState>` has to say how many rows there are.
 #
-# ⛔ QUÉ CLASE CIERRA. `ListTruncationBadge` se pinta con `has_more === true && !error`. Con
-#    `{items: [], has_more: true}` eso saca el aviso ENCIMA del estado vacío: «no hay nada» y
-#    «cargadas 0, hay más» a la vez, un mensaje que se contradice solo. La prop `filas` lo corta,
-#    pero es OPCIONAL a propósito —el componente tiene ~84 montajes y no todos pasan un sobre con
-#    `items`, así que exigirla dentro apagaría avisos ajenos en silencio—. Este gate es lo que
-#    convierte esa opcionalidad en una deuda que sólo puede bajar.
+# ⛔ WHAT CLASS IT CLOSES. `ListTruncationBadge` is drawn with `has_more === true && !error`. With
+#    `{items: [], has_more: true}` that puts the notice ABOVE the empty state: «there is nothing» and
+#    «loaded 0, there is more» at the same time, a message that contradicts itself. The `filas` prop cuts it,
+#    but it is OPTIONAL on purpose (the component has ~84 mounts and not all of them pass an envelope with
+#    `items`, so requiring it inside would silently switch off other people's notices). This gate is what
+#    turns that optionality into a debt that can only go down.
 #
-# ⛔ EL CONJUNTO NO SON «LOS QUE NO PASAN filas». Un aviso sin estado vacío al lado no puede
-#    superponerse a nada. El riesgo es montar el badge SIN `filas` **y** pintar un `<EmptyState>`
-#    en el mismo componente. Medido el 2026-08-30: 84 montajes, 8 con `filas`, 76 sin, y **68** en
-#    el conjunto de riesgo. Confundir 76 con 68 mandaría a alguien a tocar ocho ficheros que no lo
+# ⛔ THE SET IS NOT «THE ONES THAT DO NOT PASS filas». A notice with no empty state beside it cannot
+#    overlap anything. The risk is mounting the badge WITHOUT `filas` **and** drawing an `<EmptyState>`
+#    in the same component. Measured on 2026-08-30: 84 mounts, 8 with `filas`, 76 without, and **68** in
+#    the risk set. Confusing 76 with 68 would send someone to touch eight files that do not need it.
 #    necesitan.
 #
-# ⛔ LA BASELINE VA POR FICHERO Y CUENTA, NO POR `fichero:línea`. Un número de línea se desplaza
-#    con cualquier edición de más arriba, así que una baseline anclada a líneas se vuelve roja sin
-#    que nadie haya empeorado nada — y un gate que miente se desactiva. Por fichero es estable
-#    frente a reordenaciones y sigue siendo exacto para lo que importa: cuántos quedan dónde.
+# ⛔ THE BASELINE IS PER FILE AND COUNT, NOT PER `file:line`. A line number shifts
+#    with any edit above it, so a baseline anchored to lines turns red without
+#    anyone having made anything worse, and a gate that lies gets switched off. Per file it is stable
+#    under reordering and still exact for what matters: how many remain where.
 set -u -o pipefail
 
-# ⛔⛔ NI `BADGE_SRC` NI `BADGE_BASELINE`: eran la MISMA palanca con otro nombre. Con
-#     `BADGE_BASELINE` apuntando a una copia externa, el mismo 68→70 que da rc 1 pasaba a rc 0
-#     `PARCIAL` aunque git existiera — porque la ruta relativa de esa baseline no esta en el
-#     merge-base y la mitad monotona se declara no comprobable. Retire `BADGE_RAIZ` por esto
-#     mismo y deje dos hermanas suyas vivas: lo vio the reviewer al releer la v5.
+# ⛔⛔ NEITHER `BADGE_SRC` NOR `BADGE_BASELINE`: they were the SAME lever under another name. With
+#     `BADGE_BASELINE` pointing at an external copy, the same 68→70 that gives rc 1 became rc 0
+#     `PARTIAL` even though git existed, because that baseline's relative path is not in the
+#     merge-base and the monotone half is declared unverifiable. I removed `BADGE_RAIZ` for this
+#     very reason and left two of its siblings alive: a review spotted it when rereading v5.
 #
-#     La regla que saco: al retirar una palanca, se buscan TODAS las de su clase, no la que te
-#     senalaron. Aqui las rutas salen SIEMPRE de la raiz del guion, y la bateria ejercita los
-#     caminos ejecutando una COPIA sobre un arbol de mentira con el layout por defecto.
+#     The rule that came out of it: when removing a lever, look for ALL of its class, not the one
+#     you were pointed at. Here the paths ALWAYS come from the script's root, and the battery exercises the
+#     paths by running a COPY over a fake tree with the default layout.
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 FUENTE="$RAIZ/web/src"
 BASE="$RAIZ/web/badge-vacio-filas.baseline"
@@ -47,32 +47,32 @@ if [ ! -f "$BASE" ]; then
 	exit 2
 fi
 
-# ⛔⛔ «SOLO PUEDE BAJAR» ERA PROSA, NO UN CONTROL — y lo era en la primera linea del propio
-#     fichero de baseline. El check leia UNICAMENTE la baseline PRESENTE, asi que un commit que
-#     subiera el riesgo en el JSX **y** subiera la baseline a la vez salia VERDE: la baseline nueva
-#     se autorizaba a si misma. Lo encontro the reviewer (asiento 01:12Z) con el mutante exacto.
+# ⛔⛔ «CAN ONLY GO DOWN» WAS PROSE, NOT A CONTROL, and it was so in the first line of the baseline
+#     file itself. The check read ONLY the PRESENT baseline, so a commit that
+#     raised the risk in the JSX **and** raised the baseline at the same time came out GREEN: the new baseline
+#     authorized itself. A review found it with the exact mutant.
 #
-#     El trinquete de verdad compara con la baseline de ANTES: la del merge-base con `origin/main`.
-#     Una subida se rechaza por ruta y por total AUNQUE la baseline nueva la declare.
+#     The real ratchet compares with the baseline from BEFORE: the one at the merge-base with `origin/main`.
+#     A rise is rejected by path and by total EVEN IF the new baseline declares it.
 #
-# ⛔ Y SI NO HAY GIT, SE DICE. El banco ejecuta esto desde un `git archive` sin `.git`, donde el
-#    merge-base no existe. Ahi la mitad monotona NO se puede comprobar, y callarselo seria vender
-#    un trinquete que en ese entorno es solo un contador. Se declara PARCIAL y se sigue.
-# ⛔⛔ `BADGE_RAIZ` RETIRADO, y la razon es mejor que su arreglo. La version anterior sustituia
-#     la raiz ANTES de preguntar a git, asi que fijar `BADGE_RAIZ=<subdir>` movia la pregunta a
-#     donde git no contesta y el MISMO arbol pasaba de rc 1 a rc 0 `PARCIAL`: el override SI
-#     debilitaba el gate, justo lo contrario de lo que el comentario prometia cuatro lineas mas
-#     arriba. Lo midio the reviewer.
+# ⛔ AND IF THERE IS NO GIT, IT SAYS SO. The bench runs this from a `git archive` without `.git`, where the
+#    merge-base does not exist. There the monotone half CANNOT be checked, and keeping quiet about it would be
+#    selling a ratchet that in that environment is just a counter. It is declared PARTIAL and it goes on.
+# ⛔⛔ `BADGE_RAIZ` REMOVED, and the reason is better than its fix. The earlier version substituted
+#     the root BEFORE asking git, so setting `BADGE_RAIZ=<subdir>` moved the question to
+#     where git does not answer and the SAME tree went from rc 1 to rc 0 `PARTIAL`: the override DID
+#     weaken the gate, exactly the opposite of what the comment promised four lines
+#     above. A review measured it.
 #
-#     Reordenarlo lo arreglaba, pero dejaba la palanca puesta — y una palanca que no debe usarse
-#     nunca es mejor no tenerla. Se retira: la raiz es SIEMPRE la del guion, y como la bateria
-#     ejecuta una COPIA desde un directorio sin `.git`, ejercita el camino de respaldo sin
-#     necesitar override ninguno. `BADGE_ANTERIOR` solo se mira cuando ahi git no contesta, o sea
-#     jamas dentro del repositorio.
+#     Reordering fixed it, but left the lever in place, and a lever that must never be used
+#     is better not to have. It is removed: the root is ALWAYS the script's, and since the battery
+#     runs a COPY from a directory without `.git`, it exercises the fallback path without
+#     needing any override. `BADGE_ANTERIOR` is only looked at when git does not answer there, that is
+#     never inside the repository.
 #
-#     Un comentario que promete una propiedad que el codigo no tiene es peor que no tenerla: se
-#     lee como garantia y nadie vuelve a comprobarla. Tercera de esta clase esta noche, con el
-#     «SOLO PUEDE BAJAR» de la baseline y la frase del renombrado.
+#     A comment that promises a property the code does not have is worse than not having it: it
+#     reads as a guarantee and nobody checks it again. Third of this class tonight, with the
+#     «CAN ONLY GO DOWN» of the baseline and the rename sentence.
 ANTERIOR=""
 MONOTONO="si"
 if command -v git >/dev/null 2>&1 && git -C "$RAIZ" rev-parse --git-dir >/dev/null 2>&1; then
@@ -120,6 +120,19 @@ for f in sorted(fuente.rglob('*.tsx')):
             detalle[rel].append(s[:i].count('\n') + 1)
         i = s.find('<ListTruncationBadge', j)
 
+# The Community export withholds the paid console folders, and every one of them
+# declares its views in `edition-views.tsx`. A tree without any such file is that export: a
+# baseline row for a file it does not hold has nothing left to count, so it is set aside.
+# A tree that holds the folders (this development tree, the licensed build) reads every row,
+# and in the export a row for a file that IS present is still held to its count.
+raiz = fuente.parent.parent
+exportado = not any(fuente.glob('features/*/edition-views.tsx'))
+
+def presentes(c):
+    if not exportado:
+        return c
+    return collections.Counter({r: n for r, n in c.items() if (raiz / r).exists()})
+
 esperado = collections.Counter()
 for linea in base.read_text().splitlines():
     linea = linea.strip()
@@ -127,6 +140,7 @@ for linea in base.read_text().splitlines():
         continue
     ruta, _, n = linea.rpartition('\t')
     esperado[ruta] = int(n)
+esperado = presentes(esperado)
 
 print(f"check-badge-vacio-filas: {montajes} uses · {con_filas} with `filas` · "
       f"{montajes - con_filas} without · {sum(actual.values())} at risk (baseline {sum(esperado.values())})")
@@ -165,19 +179,19 @@ for ruta, e in idos:
     rc = 1
     print(f"  ⛔ RESOLVED without a baseline update: {ruta} ({e}). Remove its entry from {base.name}.")
 
-# ⛔ UN RENOMBRADO NO ES UN EMPEORAMIENTO, Y EL MENSAJE NO PUEDE DECIR QUE SI LO ES. Mover un
-#    fichero produce un NUEVO y un RESUELTO por una edicion que no cambio una sola linea de JSX, y
-#    los dos mensajes acusan de algo que no paso: uno de anadir un defecto, otro de haberlo
-#    arreglado. Sigue siendo rojo —la baseline TIENE que reflejar el arbol— pero el rojo dice la
-#    verdad y da la edicion exacta. Un gate cuyo mensaje miente se desactiva, que es como mueren.
-# ⛔⛔ Y EL AVISO NO PUEDE AFIRMAR QUE NADIE AÑADIO NADA, porque desde aqui NO SE PUEDE SABER.
-#     Decia «nadie ha anadido un aviso; se ha movido de sitio» y lo probe con el caso que lo
-#     rompe: baseline {A:1, B:1}; arbol con A renombrado a C, B ARREGLADO y D NUEVO. Total 2 = 2,
-#     el aviso saltaba, y su frase era FALSA — habia un alta de verdad escondida detras de una
-#     coincidencia aritmetica. Un total invariante es compatible con un renombrado Y con
-#     «arreglo + alta», y este gate no distingue las dos: lo que puede hacer es DECIRLO.
-#     Mi primer negativo («si el total sube, no se disfraza») era demasiado debil y por eso no lo
-#     vio: cubria la direccion facil.
+# ⛔ A RENAME IS NOT A WORSENING, AND THE MESSAGE CANNOT SAY IT IS. Moving a
+#    file produces a NEW one and a RESOLVED one from an edit that did not change a single line of JSX, and
+#    the two messages accuse of something that did not happen: one of adding a defect, the other of having
+#    fixed it. It is still red (the baseline HAS to reflect the tree) but the red tells
+#    the truth and gives the exact edit. A gate whose message lies gets switched off, which is how they die.
+# ⛔⛔ AND THE NOTICE CANNOT CLAIM THAT NOBODY ADDED ANYTHING, because from here it CANNOT BE KNOWN.
+#     It said «nobody has added a notice; it has been moved» and I tested it with the case that
+#     breaks it: baseline {A:1, B:1}; tree with A renamed to C, B FIXED and D NEW. Total 2 = 2,
+#     the notice fired, and its sentence was FALSE: there was a real addition hidden behind
+#     an arithmetic coincidence. An unchanged total is compatible with a rename AND with
+#     «fix + addition», and this gate cannot tell the two apart: what it can do is SAY SO.
+#     My first negative («if the total rises, it is not disguised») was too weak and that is why it did not
+#     see it: it covered the easy direction.
 if nuevos and idos and sum(actual.values()) == sum(esperado.values()):
     print()
     print("  ⚠ THE TOTAL IS UNCHANGED ({}). This may be a rename or a redistribution across"
@@ -202,7 +216,7 @@ def lee(txt):
     return c
 
 if monotono == 'si':
-    antes = lee(anterior_txt)
+    antes = presentes(lee(anterior_txt))
     subidas_reales = [(r, antes.get(r, 0), n) for r, n in sorted(actual.items()) if n > antes.get(r, 0)]
     if subidas_reales:
         rc = 1

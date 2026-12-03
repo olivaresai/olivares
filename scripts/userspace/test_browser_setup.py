@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the actual CI setup shell without installing packages or browsers."""
@@ -18,7 +18,7 @@ from upgrade import Upgrade
 
 class BrowserSetup(unittest.TestCase):
     def test_runner_setup_and_install_failure(self) -> None:
-        for workflow, job in [('pr-ci.yml', 'userspace-compat'), ('integration-check.yml', 'integration-check')]:
+        for workflow, job in [('pr-ci.yml', 'userspace-compat')]:
             with self.subTest(workflow=workflow):
                 self.check_setup(workflow, job)
 

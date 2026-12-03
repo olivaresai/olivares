@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Static, network-free DIST-24-16 uninstall and migration contract.
@@ -27,7 +27,7 @@ for path in \
 	scripts/check-release-index.sh \
 	scripts/install.sh scripts/install-bootstrap.sh scripts/install-service.sh \
 	packaging/nfpm/postinstall.sh packaging/nfpm/preremove.sh packaging/nfpm/postremove.sh \
-	packaging/nfpm/apk-preupgrade.sh packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
+	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
 	packaging/nfpm/package-init-openrc.txt packaging/nfpm/package-init-systemd.txt \
 	scripts/check-uninstall-contract.sh scripts/test-uninstall-migration.sh \
 	scripts/test-nfpm-openrc.sh scripts/nfpm-apk-postinstall-runtime.sh \
@@ -42,21 +42,21 @@ for script in \
 	scripts/check-uninstall-contract.sh scripts/test-uninstall-migration.sh \
 	scripts/install.sh scripts/install-bootstrap.sh scripts/install-service.sh \
 	packaging/nfpm/postinstall.sh packaging/nfpm/preremove.sh packaging/nfpm/postremove.sh \
-	packaging/nfpm/apk-preupgrade.sh packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
+	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
 	scripts/test-nfpm-openrc.sh scripts/nfpm-apk-postinstall-runtime.sh; do
 	bash -n "$root/$script"
 done
 
-# ⛔ EL CENSO DE .go MIDE LOS FICHEROS SEGUIDOS, NO EL DISCO.
+# ⛔ THE .go CENSUS MEASURES TRACKED FILES, NOT THE DISK.
 #
-# Antes recorria `root.rglob("*.go")`, que entra tambien en lo IGNORADO. El 2026-09-03 un
-# `.export-tmp/tmp.NZajCfxMeT` filtrado el 23-08 —650 ficheros, 20 MB, once dias— llevaba un
-# `cmd_support_test.go` con `dr.WriteBundle(` que el arbol ya NO tiene, y el gate se puso rojo
-# acusando a un fichero limpio: medido, 0 ocurrencias en `origin/main` y 0 en la rama, y la
-# unica llamada viva del repositorio era la permitida en `core/dr/lowlevel_test.go`.
+# It used to walk `root.rglob("*.go")`, which also descends into IGNORED paths. On 2026-09-03 a
+# `.export-tmp/tmp.NZajCfxMeT` leaked on 08-23 (650 files, 20 MB, eleven days old) carried a
+# `cmd_support_test.go` with `dr.WriteBundle(` that the tree NO longer has, and the gate went red
+# blaming a clean file: measured, 0 occurrences on `origin/main` and 0 on the branch, and the
+# only live call in the repository was the allowed one in `core/dr/lowlevel_test.go`.
 #
-# Un censo que mide el disco mide los residuos de OTROS guiones. `git ls-files` mide lo que el
-# repositorio dice que existe, que es el sujeto que esta regla quiere vigilar.
+# A census that measures the disk measures the residue of OTHER scripts. `git ls-files` measures
+# what the repository says exists, which is the subject this rule is meant to watch.
 go_census="$(mktemp)"
 trap 'rm -f "$go_census"' EXIT
 if ! git -C "$root" ls-files -z -- '*.go' >"$go_census" 2>/dev/null; then
@@ -73,8 +73,8 @@ import pathlib
 import sys
 
 root = pathlib.Path(sys.argv[1])
-# El censo de Go de mas abajo mide el REPOSITORIO, no el disco. Lo recibe ya hecho, con NUL
-# de separador para que un salto de linea en un nombre no lo parta.
+# The Go census further down measures the REPOSITORY, not the disk. It arrives already built,
+# NUL-separated so that a newline in a file name cannot split an entry.
 go_census = [b.decode() for b in pathlib.Path(sys.argv[2]).read_bytes().split(b"\0") if b]
 read = lambda p: (root / p).read_text(encoding="utf-8")
 
@@ -293,6 +293,9 @@ assert apk_stamp.get("src") == "packaging/nfpm/package-init-openrc.txt"
 data_dirs = [c for c in contents if c.get("dst") == "/var/lib/olivares"]
 assert {c.get("packager") for c in data_dirs} == {"deb", "rpm"}
 assert nfpm[0]["apk"]["scripts"]["preupgrade"] == "packaging/nfpm/apk-preupgrade.sh"
+assert nfpm[0]["overrides"]["deb"]["scripts"]["preinstall"] == "packaging/nfpm/preinstall.sh"
+assert nfpm[0]["overrides"]["rpm"]["scripts"]["preinstall"] == "packaging/nfpm/preinstall.sh"
+assert "preinstall" not in nfpm[0]["scripts"]
 assert nfpm[0]["apk"]["scripts"]["postupgrade"] == "packaging/nfpm/postinstall.sh"
 assert "scripts/test-nfpm-openrc.sh" in taskfile
 assert "scripts/nfpm-apk-postinstall-runtime.sh" in taskfile

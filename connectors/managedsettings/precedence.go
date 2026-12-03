@@ -1,9 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package managedsettings
-
-import "strings"
 
 // precedence.go CODIFIES the Claude Code settings PRECEDENCE semantics (B2) — the
 // rules the authoring console must resolve correctly so a published managed policy means
@@ -188,24 +186,4 @@ func PrecedencePreview() []DryRunLine {
 		})
 	}
 	return lines
-}
-
-// normalizeScope maps a free-form scope token to a known SettingsScope (tolerant of
-// common spellings), or "" if unrecognized. Useful when a caller passes scope strings
-// from an external source.
-func normalizeScope(s string) SettingsScope {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "managed", "managed-settings", "managed_settings":
-		return ScopeManaged
-	case "cli", "cli-args", "cli_args", "command-line", "args":
-		return ScopeCLIArgs
-	case "local":
-		return ScopeLocal
-	case "project":
-		return ScopeProject
-	case "user":
-		return ScopeUser
-	default:
-		return ""
-	}
 }

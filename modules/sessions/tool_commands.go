@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -87,7 +87,9 @@ const maxAbandonedCommandRequests = 16
 
 // toolCommand is one entry of the menu. Kind is "command" (a slash command or a
 // skill: the tool types both as /name) or "agent". Source is "built-in", "user",
-// "project" or "plugin" when the tool says so and "" when it does not.
+// "project" or "plugin" when the tool says so and "" when it does not. InsertText
+// is what choosing the entry types when that is not /name; no driver sets it for a
+// command or skill, and "$" is not a skill trigger.
 type toolCommand struct {
 	// The native skill path stays in the driver; it is never menu JSON.
 	codexSkillPath string
@@ -524,7 +526,7 @@ func (m *Module) askClaudeCommands(ctx context.Context, lr *liveRun) ([]toolComm
 		p.commandResponses.Store(&lr.commands)
 	}
 	// One deadline covers the write and the wait. The write is not the caller's to
-	// cancel: a request cancelled mid-write leaves a half-written frame and breaks the
+	// cancel: a request canceled mid-write leaves a half-written frame and breaks the
 	// session's stdin for good (procrunner.go Send).
 	deadline := time.Now().Add(toolCommandsWait)
 	sendCtx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
@@ -682,10 +684,15 @@ func clipToolText(s string) string {
 // reports. It starts no turn and runs nothing: a command is run by typing it into
 // the session, which is governed like any other message.
 func (m *Module) handleRunCommands(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	got, err := m.runToolCommands(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+	ref := chi.URLParam(r, "ref")
+	if err := m.launcherReads(r.Context(), mc, ref); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	got, err := m.runToolCommands(r.Context(), mc.Tenant, ref)
 	if err != nil {
 		if r.Context().Err() == nil {
-			writeRunErr(w, err)
+			writeRunErr(w, r, err)
 		}
 		return
 	}
@@ -713,7 +720,7 @@ func sessionsRunCommandsResponses(method, pattern string) (map[string]any, bool)
 						"name", str("What follows the slash, without it."),
 						"description", str("One line, as the tool wrote it."),
 						"argument_hint", str("How the tool shows the arguments, when it does."),
-						"insert_text", str("Native invocation when it is not /name, without trailing space (Codex skills use $name)."),
+						"insert_text", str("What choosing the entry types when it is not /name, without the trailing space. Absent for a command or skill: both are typed as /name, and the session hands /name to its tool the way that tool expects (to Codex as its skill input)."),
 						"source", oas.Obj("type", "string", "enum", oas.Enum("", "built-in", "user", "project", "plugin"),
 							"description", "Where the command comes from, when the tool says so."),
 						"kind", oas.Obj("type", "string", "enum", oas.Enum("command", "agent"),

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package codexmanagedconfig
@@ -136,11 +136,11 @@ func matcherValue(v any) bool {
 }
 
 // denyRead returns the live [permissions.filesystem] deny_read entries.
-func (r requirementsWire) denyRead() []string {
-	if r.Permissions == nil || r.Permissions.Filesystem == nil {
+func (w requirementsWire) denyRead() []string {
+	if w.Permissions == nil || w.Permissions.Filesystem == nil {
 		return nil
 	}
-	return r.Permissions.Filesystem.DenyRead
+	return w.Permissions.Filesystem.DenyRead
 }
 
 // managedConfigWire is the live managed_config.toml subset. approval_policy / web_search

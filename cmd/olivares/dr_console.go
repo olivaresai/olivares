@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,7 +41,11 @@ func isApplianceImage(path string) bool {
 
 // registerSchema is the register func the live store opened with: the restore's scratch
 // verification opens the snapshot with it (api.DRConfig.RegisterSchema).
-func consoleDRConfig(cfg bootConfig, engine store.Engine, registerSchema func(store.ExtensionRegistry) error, quiesce func(context.Context) error, bus eventbus.Bus) *api.DRConfig {
+//
+// storeValues gives every value the sealed store holds, which a backup masks out of the copies
+// it carries of the tools' homes (maskToolHomes), and the backup's one ledger entry counts; nil
+// masks only the sessions' run tokens.
+func consoleDRConfig(cfg bootConfig, engine store.Engine, registerSchema func(store.ExtensionRegistry) error, quiesce func(context.Context) error, bus eventbus.Bus, storeValues func(context.Context) ([][]byte, int, error)) *api.DRConfig {
 	config := &api.DRConfig{DataDir: cfg.DataDir, EngineKind: string(engine), PassphraseFile: osGetenv("OLIVARES_DR_PASSPHRASE_FILE"), RegisterSchema: registerSchema, QuiesceStore: quiesce, Getenv: osGetenv}
 	if bus != nil {
 		config.Alert = func(ctx context.Context, tenant model.TenantID, title string) error {
@@ -56,9 +60,22 @@ func consoleDRConfig(cfg bootConfig, engine store.Engine, registerSchema func(st
 	config.SealKeys = func(cipher *dr.KeyCipher) (map[string][]byte, []dr.KeyRef, []dr.SealerProbe, error) {
 		return sealSigningKeys(cfg.DataDir, cipher)
 	}
-	config.TreeSources = func(ctx context.Context, snapshot string) ([]dr.TreeSource, []dr.NotIncluded, error) {
-		return drTreeSources(ctx, cfg.DataDir, snapshot, engine != store.EnginePostgres)
+	config.TreeSources = func(ctx context.Context, snapshot string) ([]dr.TreeSource, []dr.NotIncluded, dr.Masking, error) {
+		sources, left, err := drTreeSources(ctx, cfg.DataDir, drStoreSnapshot{engine: engine, path: snapshot, pgRestore: drRestoreClientForDump("pg_dump")})
+		if err != nil {
+			return nil, nil, dr.Masking{}, err
+		}
+		sources, homesLeft, masking, err := maskToolHomes(ctx, sources, cfg.DataDir, storeValues)
+		if err != nil {
+			return nil, nil, masking, err
+		}
+		return sources, append(left, homesLeft...), masking, nil
 	}
+	config.HostTrees = func(_ context.Context, scratch string) ([]dr.TreeSource, []dr.NotIncluded, error) {
+		return drNetfolderTrees(scratch)
+	}
+	// The accounts tree, persons' homes included, in a child of its own (dr_tree_child.go).
+	config.PackTree, config.RestoreTree = drPackTree, drRestoreTree
 	if engine != store.EnginePostgres {
 		return config
 	}
@@ -154,6 +171,9 @@ func restoreConsolePostgres(ctx context.Context, live bootConfig, bundle, passph
 	}
 	if m.EngineKind != "postgres" || m.Store.Method != dr.MethodPgDump {
 		return "", fmt.Errorf("console PostgreSQL restore requires a logical PostgreSQL bundle; use olivares dr restore for PITR")
+	}
+	if err := checkRestoreAuditKey(m); err != nil {
+		return "", err
 	}
 	payload, err := classifyDRPayload(ctx, m.EngineKind, m.Store.Method, filepath.Join(extracted, m.Store.File), "pg_restore")
 	if err != nil {

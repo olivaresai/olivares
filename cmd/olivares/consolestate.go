@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -99,18 +99,37 @@ func newConsoleState(addr consoleAddress, listen, grpcListen string, insecure bo
 // Mode 0600. The file carries no secret, but its directory holds the signing keys
 // and the store, and a first-boot convenience is not a reason to widen anything.
 func writeConsoleState(dataDir string, state consoleState) error {
+	return writeConsoleStateMode(dataDir, state, 0o600)
+}
+
+// writePublicConsoleState publishes the same non-secret console record with mode
+// 0644 into a dedicated runtime discovery directory (such as /run/olivares under
+// the packaged systemd unit) so non-root administrators on the same host can run
+// `olivares login` without widening /var/lib/olivares.
+func writePublicConsoleState(dir string, state consoleState) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("stat runtime discovery directory: %w", err)
+	}
+	if !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("runtime discovery directory %s is unsafe", dir)
+	}
+	return writeConsoleStateMode(dir, state, 0o644)
+}
+
+func writeConsoleStateMode(dir string, state consoleState, mode os.FileMode) error {
 	body, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode console state: %w", err)
 	}
 	body = append(body, '\n')
-	tmp, err := os.CreateTemp(dataDir, consoleStateFile+".*")
+	tmp, err := os.CreateTemp(dir, consoleStateFile+".*")
 	if err != nil {
 		return fmt.Errorf("create console state: %w", err)
 	}
 	name := tmp.Name()
 	defer func() { _ = os.Remove(name) }()
-	if err := tmp.Chmod(0o600); err != nil {
+	if err := tmp.Chmod(mode); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("set console state mode: %w", err)
 	}
@@ -121,7 +140,7 @@ func writeConsoleState(dataDir string, state consoleState) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close console state: %w", err)
 	}
-	if err := os.Rename(name, filepath.Join(dataDir, consoleStateFile)); err != nil {
+	if err := os.Rename(name, filepath.Join(dir, consoleStateFile)); err != nil {
 		return fmt.Errorf("publish console state: %w", err)
 	}
 	return nil

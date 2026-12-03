@@ -18,12 +18,17 @@ sur `/project`, et affiche une adresse de console ainsi qu’un jeton de
 configuration à usage unique de remplacement. Utilisez-y les instructions
 AppArmor lorsqu’elles s’appliquent à votre hôte Docker.
 
-Ouvrez l’adresse affichée. La première installation utilise un certificat
-auto-signé ; vérifiez que vous ouvrez bien votre propre serveur avant d’accepter
-l’avertissement du navigateur. Saisissez le jeton de configuration, votre adresse
+Ouvrez l’adresse affichée. Le serveur signe son certificat avec sa propre
+autorité, que votre navigateur ne connaît pas encore : il affiche donc un
+avertissement. Ne l’acceptez pas. Faites d’abord confiance à l’autorité du
+serveur, comme le décrit l’étape 3 de
+[Installer Olivares AI sur votre réseau](/fr/how-to/install-on-your-network/)
+(les mêmes étapes valent sur la machine qui exécute le serveur), puis rouvrez
+l’adresse. Saisissez le jeton de configuration, votre adresse
 e-mail et un mot de passe pour créer le premier administrateur. Gardez le jeton
 et le mot de passe confidentiels. La console vous connecte et ouvre
 Sessions, avec le champ de votre premier message à l’écran.
+La console est sur le port 8443 par défaut ; pour la déplacer, par exemple sur 443, voir [Changer le port et le certificat](/fr/how-to/change-port-and-certificate/).
 
 Le conteneur exécute les outils sur le serveur. Un outil connecté sur votre
 ordinateur portable correspond à une autre installation ; sa connexion n’est pas
@@ -38,11 +43,22 @@ parcours de connexion. Pour Claude Code ou Codex, approuvez la connexion avec
 votre compte Claude ou ChatGPT.
 
 Sur une installation native, l’instance par défaut utilise la connexion de
-l’utilisateur qui exécute le moteur. Les connexions faites via Olivares restent
+l’utilisateur qui exécute le moteur. Les connexions faites via Olivares AI restent
 des instances distinctes. Les outils indiquent le compte, le forfait, les modèles
 et les fenêtres d’utilisation qu’ils exposent. Une valeur indisponible n’est pas
 un solde nul ; si une actualisation échoue, le dernier relevé s’affiche comme
 périmé, avec la commande qui a échoué.
+
+Chaque compte enregistré affiche sa part de la semaine avant que vous ne démarriez
+une session, et sa part de la fenêtre de 5 heures lorsque l’outil en signale une,
+par exemple « 29 % de la semaine · 17 % de 5 heures ». Une utilisation de 80 % ou
+plus est mise en évidence. Pour voir toutes les fenêtres que l’outil signale et le
+moment où chacune se réinitialise, ouvrez le compte dans **Usage**. Cette liste
+affiche aussi le plafond hebdomadaire d’un modèle, les plafonds de dépenses
+mensuels lorsque Claude Code les signale et les soldes de crédit Codex. Un solde de
+crédit est distinct d’une limite en pourcentage : un solde inconnu n’est jamais
+affiché comme nul. La sélection du compte conserve ces relevés avec la connexion
+choisie, y compris lorsque vous remplacez la valeur par défaut pour une session.
 
 Pour utiliser une clé d’API à la place, ouvrez **Outils**, ajoutez le fournisseur
 sous **Clés d’API**, puis testez la connexion. Pour un modèle local, ajoutez un

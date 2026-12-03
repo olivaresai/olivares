@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -41,6 +41,40 @@ beforeEach(() => {
 })
 
 describe('a sign-in in progress, after a reload', () => {
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,hello',
+    'file:///tmp/login',
+    '//example.test/login',
+  ])('does not offer a non-web sign-in URL: %s', async (url) => {
+    const pending = { ...waiting, url }
+    vi.spyOn(signInApi, 'status').mockResolvedValue({
+      driver: 'codex',
+      installed: true,
+      signed_in: false,
+      pending,
+    })
+    vi.mocked(signInApi.get).mockResolvedValue(pending)
+    wrap(<SignIn driver="codex" />)
+    await screen.findByText('ABCD-1234')
+    expect(screen.queryByRole('link', { name: /open/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /cancel/i })).toBeEnabled()
+  })
+
+  it('keeps focus on page context when a pending code field appears', async () => {
+    const pending: SignInFlow = { ...waiting, state: 'needs_code' }
+    vi.spyOn(signInApi, 'status').mockResolvedValue({
+      driver: 'codex',
+      installed: true,
+      signed_in: false,
+      pending,
+    })
+    vi.mocked(signInApi.get).mockResolvedValue(pending)
+    wrap(<SignIn driver="codex" />)
+    const input = await screen.findByRole('textbox')
+    expect(input).not.toHaveFocus()
+  })
+
   it('shows the link and code the server still holds, and starts nothing new', async () => {
     vi.spyOn(signInApi, 'status').mockResolvedValue({
       driver: 'codex',

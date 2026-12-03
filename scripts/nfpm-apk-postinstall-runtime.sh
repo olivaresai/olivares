@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -497,6 +497,12 @@ import sys, json
 recipe = json.loads(Path(sys.argv[1]).read_text())
 for entry in recipe["nfpms"]:
     entry.pop("version_schema", None)
+    # Native nFPM calls these depends; GoReleaser's fixture schema calls them dependencies: in each format's overrides and,
+    # for an entry with no overrides (archlinux, since ed562565), at the entry itself. Left as depends, GoReleaser refused
+    # the whole recipe («field depends not found in type config.NFPM»).
+    for override in [entry, *entry.get("overrides", {}).values()]:
+        if "depends" in override:
+            override["dependencies"] = override.pop("depends")
 out = "nfpms: " + json.dumps(recipe["nfpms"]) + "\n"
 Path(sys.argv[2]).write_text(out)
 PY
@@ -504,7 +510,7 @@ PY
 
 make_pkgproj() {
 	local proj=$1 nfpms=$2 f
-	mkdir -p "$proj/cmd/olivares" "$proj/packaging"
+	mkdir -p "$proj/cmd/olivares" "$proj/packaging" "$proj/bin"
 	cp -a "$root/packaging/." "$proj/packaging/"
 	for f in LICENSE NOTICE LICENSING.md DISCLAIMER.md; do
 		cp "$root/$f" "$proj/"
@@ -523,7 +529,8 @@ GOMOD
 	{
 		printf '%s\n' 'version: 2' 'project_name: olivares' 'builds:' \
 			'  - id: olivares' '    main: ./cmd/olivares' '    binary: olivares' \
-			'    goos: [linux]' '    goarch: [amd64]' '    env: [CGO_ENABLED=0]'
+			'    goos: [linux]' '    goarch: [amd64]' '    env: [CGO_ENABLED=0]' \
+			'    hooks:' '      post:' '        - cp {{ .Path }} bin/olivares'
 		cat "$nfpms"
 	} >"$proj/.goreleaser.yaml"
 	(
@@ -537,7 +544,7 @@ GOMOD
 		git remote add origin https://example.invalid/olivares/olivares.git
 	)
 	(
-		cd "$proj"
+		cd "$proj" || exit
 		"$goreleaser_bin" check --config .goreleaser.yaml >/dev/null
 	) || fail "goreleaser check rejected the $(basename "$proj") config"
 }
@@ -950,6 +957,7 @@ command -v docker >/dev/null 2>&1 ||
 scratch="$(mktemp -d "$scratch_parent/nfpm-apk-pi.XXXXXX")"
 container_names=()
 cleanup() {
+	rm -rf -- "${tmp:-}"
 	local n
 	if command -v docker >/dev/null 2>&1; then
 		for n in "${container_names[@]+"${container_names[@]}"}"; do
@@ -961,6 +969,7 @@ cleanup() {
 	fi
 	case "$scratch" in "$scratch_parent"/nfpm-apk-pi.*) rm -rf -- "$scratch" ;; esac
 }
+tmp=   # local to the function that makes it; the trap can run here, after it returned: then tmp is this script's, empty
 trap cleanup EXIT INT TERM
 
 set +e

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -25,7 +26,22 @@ func TestCommunityRouteSurfaces(t *testing.T) {
 		t.Fatalf("Community table has %d entries, want its own %d: the Business base leaked in",
 			len(editionRouteSurfaces), len(communityRouteSurfaces))
 	}
-	b, err := json.Marshal(Build(testModules(t)))
+	modules := testModules(t)
+	// The Community export withholds the modules placed above Community (reporting, recording, deploy and
+	// orchestration among them): the registry answers each of their namespaces with a placeholder that mounts no
+	// route and refuses the whole namespace. Their routes are not in this tree's inventory, so the rows below that
+	// name them are checked only where the module itself is built (every development tree).
+	withheld := map[string]bool{}
+	for _, m := range modules {
+		rt := reflect.TypeOf(m)
+		for rt.Kind() == reflect.Pointer {
+			rt = rt.Elem()
+		}
+		if strings.HasSuffix(rt.PkgPath(), "/modules/registry") {
+			withheld[m.APINamespace()] = true
+		}
+	}
+	b, err := json.Marshal(Build(modules))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,28 +59,44 @@ func TestCommunityRouteSurfaces(t *testing.T) {
 	if err := json.Unmarshal(b, &inv); err != nil {
 		t.Fatal(err)
 	}
+	// The claude-policy console is not a registry placeholder: the governance module's
+	// PolicyConsole stays, and where the Community export withholds claudepolicy.go (EDITIONS
+	// R7, Engineer) it mounts no route, so core/api refuses /v1/m/claude-policy naming Engineer.
+	// A tree whose claude-policy mounts nothing is withholding it; the development tree, which
+	// mounts its routes, still checks every claude-policy surface.
+	for _, m := range inv.Modules {
+		if m.Namespace == "claude-policy" && len(m.Routes) == 0 {
+			withheld["claude-policy"] = true
+		}
+	}
 	got := map[string]string{}
-	nhiRoutes := 0
+	// Capabilities extracted to Business whose Community routes all refuse with 501: no
+	// Community screen asks for their permissions, so none may be counted as a missing
+	// console surface. The Identity & Scale lifecycle, and the Recordings and Deployment
+	// pages, which left the Community tree.
+	refused := map[string]int{"governance:nhi:": 0, "recording:": 0, "deploy:": 0}
 	for _, m := range inv.Modules {
 		for _, r := range m.Routes {
 			got[m.Namespace+" "+r.Method+" "+r.Pattern] = r.Surface
-			// The Identity & Scale lifecycle was extracted to Business: every route that
-			// requires its permissions refuses with 501 here, and no Community screen
-			// asks for them, so none may be counted as a missing console surface.
-			if strings.HasPrefix(r.Permission, "governance:nhi:") {
-				nhiRoutes++
-			}
-			if strings.HasPrefix(r.Permission, "governance:nhi:") && r.Surface != "edition-refusal" {
-				t.Errorf("%s %s %s requires %s and has surface %q, want edition-refusal",
-					m.Namespace, r.Method, r.Pattern, r.Permission, r.Surface)
+			for prefix := range refused {
+				if !strings.HasPrefix(r.Permission, prefix) {
+					continue
+				}
+				refused[prefix]++
+				if r.Surface != "edition-refusal" {
+					t.Errorf("%s %s %s requires %s and has surface %q, want edition-refusal",
+						m.Namespace, r.Method, r.Pattern, r.Permission, r.Surface)
+				}
 			}
 		}
 	}
-	if nhiRoutes == 0 {
-		t.Fatal("the inventory carries no governance:nhi:* route: the class assertion above checked nothing")
+	for prefix, n := range refused {
+		if n == 0 && !withheld[strings.SplitN(prefix, ":", 2)[0]] {
+			t.Errorf("the inventory carries no %s* route: the class assertion above checked nothing", prefix)
+		}
 	}
 	for route := range editionRouteSurfaces {
-		if _, ok := got[route]; !ok {
+		if _, ok := got[route]; !ok && !withheld[strings.SplitN(route, " ", 2)[0]] {
 			t.Errorf("surface annotation names an unmounted route: %s", route)
 		}
 	}
@@ -91,11 +123,18 @@ func TestCommunityRouteSurfaces(t *testing.T) {
 		"posture GET /export":                 "edition-refusal",
 
 		// Fleet-wide managed settings are Business; validate stays.
-		"claude-policy POST /{surface}/publish":  "edition-refusal",
-		"claude-policy GET /{surface}/artifact":  "edition-refusal",
-		"claude-policy GET /inventory":           "edition-refusal",
-		"claude-policy POST /{surface}/validate": "console",
+		"claude-policy POST /{surface}/publish":     "edition-refusal",
+		"claude-policy GET /{surface}/artifact":     "edition-refusal",
+		"claude-policy GET /{surface}/artifact/own": "edition-refusal",
+		"claude-policy GET /inventory":              "edition-refusal",
+		"claude-policy POST /{surface}/validate":    "console",
 	} {
+		if withheld[strings.SplitN(route, " ", 2)[0]] {
+			if _, ok := got[route]; ok {
+				t.Errorf("%s is mounted although a placeholder answers its namespace", route)
+			}
+			continue
+		}
 		if got[route] != want {
 			t.Errorf("%s surface = %q, want %q", route, got[route], want)
 		}
@@ -115,6 +154,24 @@ func TestEditionRefusalMustReturn501(t *testing.T) {
 			})
 		})
 	}
+	t.Run("403-non-edition-body", func(t *testing.T) {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("ordinary 403 silently received edition-refusal credit")
+			}
+		}()
+		routeSurface("observability", "GET", "/traces", func(w http.ResponseWriter, _ *http.Request, _ api.ModuleContext) {
+			api.WriteJSON(w, http.StatusForbidden, map[string]any{"error": map[string]any{"code": "forbidden"}})
+		})
+	})
+	t.Run("403-edition-required", func(t *testing.T) {
+		got := routeSurface("observability", "GET", "/traces", func(w http.ResponseWriter, _ *http.Request, _ api.ModuleContext) {
+			api.WriteJSON(w, http.StatusForbidden, api.EditionRefusalBody(api.NewEditionRequired("engineer", "observability", "Observability")))
+		})
+		if got != "edition-refusal" {
+			t.Fatalf("got %q, want edition-refusal", got)
+		}
+	})
 }
 
 func testModules(t *testing.T) []api.Module {

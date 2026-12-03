@@ -1,78 +1,164 @@
 <div align="center">
 
-<a href="https://olivares.ai"><img src=".github/assets/olivares-banner.png" alt="Olivares AI™ — Ground truth for enterprise AI" width="720"></a>
+<a href="https://olivares.ai"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/olivares-banner-dark.svg">
+  <img src=".github/assets/olivares-banner-light.svg" alt="Olivares AI: あらゆる AI ツールを、1 台のサーバーで、どのブラウザーからでも。" width="720">
+</picture></a>
 
-<a href="https://olivares.ai/business"><img src=".github/assets/film-poster-business.webp" alt="Olivares AI Business の映像を見る" width="720"></a>
+### あらゆる AI ツールを、1 台のサーバーで、どのブラウザーからでも。
+
+公式の AI コーディングエージェントとローカルモデルを、自分が所有する Linux サーバーで実行します。1 人の開発者にも、エンジニアリングチームにも、すべての部署にも対応し、誰のデスクトップにも何もインストールしません。
+
+<a href="https://olivares.ai/business"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-showcase-dark.webp">
+  <img src=".github/assets/hero-showcase-light.webp" alt="Olivares AI: あらゆる AI ツールを、1 台のサーバーで、どのブラウザーからでも。Olivares AI コンソールで動作する Claude Code のセッション。Antigravity、OpenCode、Kimi Code、Codex、Ollama のタブがあり、自分のネットワーク上のサーバーで実行されています" width="840">
+</picture></a>
 
 **言語:** [English](./README.md) · [Español](./README.es.md) · [简体中文](./README.zh.md) · [Русский](./README.ru.md) · **日本語** · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Українська](./README.uk.md) · [한국어](./README.ko.md) · [Português](./README.pt.md)
 
-**チームがすでに使っている AI を、他のインフラと同じように管理しながら実行できます。**
-
-[できること](#できること) · [インストール](#インストール) · [エディション](#エディションと価格) · [ドキュメント](#ドキュメント) · [コミュニティ](#コミュニティ) · [olivares.ai](https://olivares.ai)
+[Olivares AI を選ぶ理由](#olivares-ai-を選ぶ理由) · [できること](#olivares-ai-community-でできること) · [ツール](#olivares-ai-が実行するツール) · [アーキテクチャ](#アーキテクチャ) · [エディション](#エディション) · [インストール](#linux-にインストールする) · [最初の1時間](#最初の1時間) · [ドキュメント](https://docs.olivares.ai)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSING.md)
 [![SDK & connectors: Apache-2.0](https://img.shields.io/badge/SDK%20%26%20connectors-Apache--2.0-blue)](LICENSING.md) <!-- release -->
-[![Next release: 0.9](https://img.shields.io/badge/release-0.9-28282B)](https://github.com/olivaresai/olivares/releases/tag/0.9)<!-- /release -->
-[![Status: beta](https://img.shields.io/badge/status-beta-F08000)](CHANGELOG.md)
+[![Latest release: 1.0.0](https://img.shields.io/badge/release-1.0.0-28282B)](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa)](CODE_OF_CONDUCT.md)
 
 </div>
 
+## Olivares AI を選ぶ理由
 
-開発者は Claude Code や Codex で作業しています。エージェントは MCP サーバー、モデル、社内 API を呼び出し、スケジュールされたジョブは自動で動きます。それぞれが別々のログと権限を持つため、単純な疑問にもすぐには答えられません。このファイルを変更したエージェントはどれか、誰が承認したのか、今月の AI 費用はいくらだったのか。
+多くのチームは、AI ツールをノートパソコン 1 台ずつ導入しています。マシンごとに違う CLI があり、API キーはドットファイルにコピーされ、ふたを閉じるとセッションは終わってしまい、IT 部門や技術職以外の部署が安全に参加する方法はありません。
 
-Olivares AI は、その答えを一か所にまとめます。すでに使っているエージェントやツールに接続し、それぞれの動きを表示し、実行前にルールを適用して、すべての署名付き記録を残します。自社のサーバーで動く単一のプログラムで、製品全体を無料のオープンソースとして利用できます。
+Olivares AI は組織の AI サーバーです。IT 担当者がネットワーク内のマシンに一度インストールし、そこで管理します。ほかの全員はどのブラウザーからでも `https://<host>:8443` を開くだけで、各自のデスクトップには何もインストールしません。1 人でも、10 人のチームでも、数百人の会社でも使えます。
+
+公式の AI ツールを、各ベンダーが提供するそのままの形で実行します。最初は Claude Code です。ツールを作り直すことはしません。Olivares AI は各ツールを起動し、人、フォルダー、アカウント、ローカルモデルに接続し、必要なシークレットを保管し、Linux カーネルで隔離して、実行された内容を署名付きの台帳に記録します。
+
+| 原則 | 実際の意味 |
+|---|---|
+| **公式ツールを改変せずに** | 各ベンダー自身のプログラムを提供されたままの形で、あなたが運用するローカルモデルのランタイムと並べて実行します。 |
+| **セッションはサーバー上に** | 作業は、リポジトリ、GPU、ホスト、データベースがある場所で実行されます。ノートパソコンを閉じてもセッションは動き続け、どのブラウザーからでも再び開けます。 |
+| **カーネルによるプライバシー** | 各人のセッション、トランスクリプト、アカウントは管理者を含め本人のものです。各セッションは Linux 上で隔離されて動作します。 |
+| **エージェントが使い、誰も読めないキー** | 保存したプロバイダーのキーはサーバーに残ります。各セッションが受け取るのはそのセッション専用のトークンで、キー自体は渡されません。 |
+| **すべてのエディションで人数無制限** | Olivares AI Community（AGPL-3.0）なら、1 人でも会社全体でも無料で始められます。席数を数えるエディションはありません。 |
+
+このリポジトリは **Olivares AI Community** です。オープンソースのサーバー、エンジン、組み込みの Web コンソールです。公式の AI ツールを自分のサーバーで実行し、ブラウザーから操作できます。セッション、チャット、独自のプロバイダー、ターミナル、ファイル、変更、Git を使えます。
 
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-overview-dark.webp">
-  <img src=".github/assets/console-overview-light.webp" width="840" alt="Olivares AI コンソールの概要画面: ルールに一致した承認と、コストとアカウント付きで作業中の5つのエージェント">
+  <img src=".github/assets/console-overview-light.webp" width="840" alt="Larkspur Freight 組織の Olivares AI Community コンソールの概要画面: 今日のセッションと承認、あなたの対応が必要なリクエスト、公式の AI ツールで作業中のセッション">
 </picture>
-<br><sub><b>概要</b>: 承認が必要なもの、ルールに照らして一致したもの、コスト付きで作業中のすべてのエージェント。</sub>
+<br><sub><b>概要</b>: ルールに照らして一致した、あなたの対応が必要なもの。そして、ツール、モデル、コスト付きで作業中のすべてのセッション。</sub>
 <br><br>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-changed-files-dark.webp">
-  <img src=".github/assets/console-changed-files-light.webp" width="840" alt="Olivares AI コンソールで作業中のセッション。変更ペインを開いた状態">
+  <img src=".github/assets/console-changed-files-light.webp" width="840" alt="Olivares AI Community コンソールの Claude Code セッション: 会話、チェックアウトコンポーネントに加えた編集の diff、変更したファイルを示す変更ペイン">
 </picture>
-<br><sub><b>セッション</b>: 変更したファイルと並んだ会話。</sub>
+<br><sub><b>セッション</b>: 会話、各編集の diff、セッションが変更したファイル。そのまま Git とプルリクエストに進めます。</sub>
 </div>
 
-[対応ツール](docs-site/src/content/docs/reference/supported-tools.md) (English).
+## Olivares AI Community でできること
 
-## できること
+- **セッション、チャット、サブエージェント。** 公式ツールのセッションをブラウザーから開始、追跡、誘導、停止、再開し、すべてのツール呼び出しとサブエージェントを実行中にそのまま追えます。このビルドで実行できるツールは[ツール](#olivares-ai-が実行するツール)に一覧があります。
+- **独自のプロバイダーとローカルモデル。** ベンダーのサインイン、API キー、エンドポイント、ローカルモデル（Ollama、vLLM、llama.cpp）を使えます。保存したキーはサーバーに残り、ツールが受け取るのはそのセッション用のトークンで、キー自体は渡されません。
+- **本物のターミナル**を各セッションに用意します。エージェントと同じ Linux ホスト上で動作し、複数のターミナル、タブ、分割表示に対応します。
+- **ファイル、変更、Git。** ファイルの閲覧、アップロード、ダウンロードができ、セッションが変更した内容を diff で確認し、Git でプルリクエストまで進められます。
+- **ローカルユーザー、バックアップ、アップデート。** 人数の上限はありません。すべてのインストールは毎日自動でバックアップし、毎週リストアをテストします。
+- **OS によって隔離されたセッション。** Linux では各セッションが隔離されて動作し、各人のセッション、トランスクリプト、アカウントは管理者を含め本人のものです。隔離はツールと接続方式によって異なります。[対応ツール](https://docs.olivares.ai/ja/reference/supported-tools/#隔離は接続によって決まる)を参照してください。ネットワークは組織のものです。セッションがどのアドレスに到達するかは、Olivares AI ではなく組織のルーター、ファイアウォール、DNS、Linux が決めます（[ツールごとのネットワーク接続先](https://docs.olivares.ai/reference/network-destinations/)）。
+- **自分自身の承認、緊急停止、署名付き記録。** エージェントが求める確認や質問には自分で答え、スイッチ 1 つで全セッションを停止できます。実行内容をハッシュチェーンでつなぎ Ed25519 で署名した記録は、`olivares audit verify` で検証できます。
+- **Deny-closed のチェック。** Olivares AI には、実行前に動作を確認する 4つの deny-closed エンフォースメントポイントがあります。Olivares AI Community に含まれるのは、Claude Code のフックと MCP のツール呼び出しゲートの 2 つです。モデルプロキシは Olivares AI Engineer に、エージェント間の委任は Olivares AI Business に含まれます。
 
-- **何が動いているかを把握する。** すべてのエージェント、セッション、モデル、MCP サーバー、ツールを一つのインベントリにまとめます。アクセスマップはそれぞれの読み書きを表示し、どのルールも許可していないアクセスを示します。
-- **被害が出る前に操作を止める。** Olivares AI の **4 つの deny-closed エンフォースメントポイント**が、実行前に各操作を確認します。確認する場所は Claude Code 内、モデルプロキシ、各 MCP ツール呼び出し、エージェント間です。リスクのある操作は二人目の確認を待ち、禁止された操作は実行されません。一つのスイッチですべてのエージェントを同時に停止できます。確認で判断できない場合も、操作は実行されません。
-- **AI の支出を管理する。** チーム、エージェント、モデルごとの予算で、請求書が届く前に警告し、支出のペースを落とすか、支出を止めます。
-- **社内の知識を安全にエージェントへ渡す。** Google Drive、Notion、S3、PostgreSQL に接続します。Business では Confluence、Snowflake、Azure AI Search、SharePoint、SAP、Salesforce も使えます。各エージェントが閲覧できるのは、それを使う人に閲覧権限がある情報だけです。
-- **セッションをまたいで作業を続ける。** セッションが終わっても、タスク、担当者、決定は残ります。SSH を使わずに、ブラウザーから Claude Code、Codex、Grok のセッションを開始し、参加し、停止できます。
-- **求められたときに証拠を示す。** すべての決定は、後からの改ざんを検出できる署名付きログに記録されます。Business Compliance Packs は証拠を 26 フレームワークカタログに対応付け、セキュリティチームや監査担当者向けのレポートを生成します。Community は保存済みの証拠と JSON/CSV エクスポートを引き続き提供します。
+## Olivares AI が実行するツール
 
-Claude Code、Codex、Grok、Cursor、gemini-cli、opencode、OpenHands、Ollama 経由のローカルモデルなど、既存のツールと連携します。**33 のモジュール**と **136 件の統合**があります。[全モジュール](docs-site/src/content/docs/reference/modules/overview.md) · [全コネクター](connectors/README.md)。
+Olivares AI は各ツールを改変せずに、つまりベンダー自身のプログラムのまま実行し、あなたが選んだモデルとともに、1 つのワークスペースと 1 組のルールのもとで動かします:
 
-Community はローカルの可観測性、保存済み設定、バックアップのエクスポートを保持します。SIEM/ITSM 配信、外部テレメトリー配信、ポスチャーのエクスポート、アクティブ・パッシブ HA のリーダールーティング、エッジコレクターは Business の基本版に含まれます。
+| 種類 | このビルドで | 接続方法 |
+|---|---|---|
+| **公式の AI ツール** | まず **Claude Code**。さらに **Codex**、**Antigravity**（Google のツール）、**Grok Build**、**OpenCode**、**Cursor CLI** | ベンダー自身のサインイン、API キー、または Olivares AI に追加したプロバイダー。 |
+| **ACP Registry から** | **Muse Code**、**Qwen Code**、**Mistral Vibe**、**Kimi Code**、**GLM Agent**、**GitHub Copilot** | Qwen Code、Mistral Vibe、Kimi Code、GLM Agent は Olivares AI に追加したプロバイダーでも実行でき、GitHub Copilot はデバイスコードで Olivares AI を通じてサインインします。Muse Code は、プロファイルのホームにすでにあるログインで実行されます。Olivares AI を通じた Muse Code のサインインは、このビルドにはまだありません。 |
+| **プロバイダーとローカルモデル** | Anthropic、OpenAI、Google、xAI、DeepSeek、Mistral、Kimi、Z.ai のキー、OpenAI 互換のエンドポイント、**Ollama**、**vLLM**、**llama.cpp** | サーバーに一度追加するだけで、クラウドのアカウントと自社の GPU 上のモデルが 1 つのモデル選択リストに並びます。 |
 
-ネットワーク隔離はツールと接続方式によって異なります。Claude Code、Codex、OpenCode、Gemini CLI のプロバイダーキーによるセッションと、対応する OpenCode、Cursor のアカウントセッションには、名前空間とプロキシによる境界があります。Grok Build とその他のアカウントセッションにはありません。対象範囲と検証の制限は[対応ツールと隔離の制限](docs-site/src/content/docs/reference/supported-tools.md#confinement-depends-on-the-connection)（英語）を参照してください。
+すべてのセッションはオペレーティングシステムによって隔離されて実行されます。隔離がどこまで及ぶかは、ツールと、そのサインインや接続の方法によって決まります。各ツールがセッションでできること、サインインの種類ごとの隔離の範囲: [対応ツール](https://docs.olivares.ai/ja/reference/supported-tools/)。
 
-## インストール
+## アーキテクチャ
 
-方法を一つ選び、そのコードブロックをコピーしてください。最後に `olivares quickstart` がコンソールのアドレスと、最初の管理者を作成するための一回限りのトークンを表示します。すべてのリリースに署名が付いており、どの方法でもダウンロードしたものを検証してからインストールします（[ダウンロードを自分で検証する](INSTALL.md#verifying-a-release)）。
+Olivares AI は、Web コンソールを組み込んだ Linux 向けのセルフホスト型 Go バイナリ 1 つです。REST API、用途を絞った gRPC のサブセット、CLI、Terraform プロバイダーの背後に **33 のモジュール**と **136 件の統合**があります。データは標準では SQLite に保存し、行レベルセキュリティを強制した PostgreSQL にも保存できます。
 
-**Linux と macOS、コマンド一つで。** システムを検出し、リリースを検証して、バイナリだけをインストールします。`sudo` は使いません。
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/02-architecture-dark.svg">
+  <img src=".github/assets/02-architecture-light.svg" width="840" alt="Olivares AI のアーキテクチャ: 公式の AI ツール、ローカルモデル、MCP サーバー、スキルとメモリ、136 件の統合が、1 台のセルフホスト型 Linux サーバーに接続します。その内部には、Web コンソールを組み込んだ Go バイナリ、隔離された 33 のモジュール、4つの deny-closed エンフォースメントポイントで適用されるポリシー、SQLite または PostgreSQL 上の署名付き監査台帳があります。サーバーは Web コンソール、REST と gRPC の API、ホストのターミナルと Git、CLI を提供します">
+</picture>
+</div>
 
-```sh
-curl -fsSL https://olivares.ai/olivares/install.sh | sh
-olivares quickstart
-```
+全体の構成、信頼境界、パッケージマップ: [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 
-**Docker。** マルチアーキテクチャ。コンテナイメージは Debian 13 slim（エージェントツール用の Node.js 24 を含む）をベースとし、非 root ユーザーとして実行されます。 ホストのすべてのインターフェースで待ち受けます。ローカルに限定するには、各 `-p` の前に `127.0.0.1:` を付けてください。
+## エディション
+
+どのエディションでも人数に上限はありません。ライセンスは同時に 1 台のサーバーでのみ有効です。
+
+| エディション | 価格 | 内容 |
+|---|---|---|
+| **Olivares AI Community** | 無料、AGPL-3.0 | 公式の AI ツールを自分のサーバーで実行し、ブラウザーから操作できます。上に挙げたすべての内容です。 |
+| **Olivares AI Engineer** | 月額 US$19 または年額 US$190 | Olivares AI Community のすべてに加えて、上級者や小規模チームが管理する機能: 多数のセッションを扱う**コックピット**、**アクセスマップ**、**ルール**、**スキル**、**ナレッジ**、エージェントの**メモリ**、**MCP サーバー**、モデルプロキシのエンフォースメントポイント、使用量と上限（自分の分、管理者には各人の分と合計）、個人に付与されたフォルダー、共有プロバイダー、エージェントが使うシークレット。 |
+| **Olivares AI Business** | 月額 US$99 または年額 US$990 | Olivares AI Engineer のすべてに加えて、企業に必要な機能: 各人が組織の ID（内部ユーザー、LDAP/AD、Keycloak、任意の SSO）でサインインし、**グループと部署**、個人・グループ・部署に付与されたフォルダー、プロバイダー、接続、シークレット、ターミナルを開くことのない人のための**メンバーポータル**、部署別の使用量、個人別・部署別のコスト、監督、記録のエクスポートと保持、フリートを利用できます。その Compliance Packs は証拠を **26 フレームワークカタログ**に対応付け、セキュリティチームや監査担当者向けのレポートを生成します。 |
+| **Olivares AI Enterprise** | 契約による | 1 つのデプロイで複数の組織を扱う場合と、エアギャップ環境のサイト。 |
+| **Olivares AI Server** | Olivares AI Community。ライセンスで Olivares AI Engineer または Olivares AI Business を追加 | 上記のエディションで起動する、SELinux を enforcing にした AlmaLinux 10 上のインストール可能なシステム（ISO、qcow2 ディスク、OVA）。 |
+
+サーバーにライセンスを入れると、ライセンス版ビルドで Olivares AI Engineer または Olivares AI Business が有効になります（[ライセンスのインストール](https://docs.olivares.ai/ja/how-to/install-a-license/)）。[エディションの比較と購入](https://olivares.ai/pricing) · [Olivares AI Business](https://olivares.ai/business) · [オープンな部分と商用の部分](LICENSING.md)
+
+## Linux にインストールする
+
+Linux はサーバーのプラットフォームです。セッションには Linux ホストが必要で、ほかの全員はどのシステムのブラウザーからでも接続します。方法を 1 つ選び、そのブロックをコピーしてください。すべてのリリースは署名されています。パッケージのブロックはインストールの前にダウンロードした内容を検証し、Docker イメージには専用の検証手順があります（[ダウンロードを自分で検証する](INSTALL.md#verifying-a-release)）。リリースのインストール検査は、AlmaLinux 10 の `.rpm` パッケージ、Debian 12 と 13、Ubuntu 24.04 と 26.04 LTS の `.deb` パッケージ、そしてコンテナイメージを対象にしています。[認定されている範囲](INSTALL.md#installation-qualification)を参照してください。
+
+**パッケージのブロックをコピーする前に：** ブロックはリリースの署名を `cosign`（Sigstore）で確認しますが、新しく入れた AlmaLinux、Debian、Ubuntu には入っていません。先に cosign をインストールしてください（[リリースの検証](INSTALL.md#verifying-a-release)）。
+
+<!-- install-blocks -->
+**AlmaLinux 10。** パッケージはログインできない `olivares` ユーザーと、堅牢化されたサービスを追加し、`git` もインストールします。稼働中の systemd ホストではサービスを自動で起動します。
 
 <!-- release -->
 ```sh
-docker pull docker.io/olivaresai/olivares:0.9 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:0.9) &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares-selinux_1.0.0_linux_noarch.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep -E ' olivares(-selinux)?_1.0.0_linux_(amd64|noarch).rpm$' checksums.txt | sha256sum -c &&
+sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm && sudo systemctl enable --now olivares
+```
+<!-- /release -->
+
+**Debian 12、Debian 13、Ubuntu 24.04 LTS、Ubuntu 26.04 LTS。** パッケージはログインできない `olivares` ユーザーと、堅牢化されたサービスを追加し、稼働中の systemd ホストではサービスを自動で起動します。 ブロックは先に `apt-get update` を実行します。パッケージは `git` に依存しており、新しいマシンのパッケージリストにはまだ含まれていないことがあります。Ubuntu 24.04 以降では、セッションが独自のユーザー名前空間を作成できるようにする AppArmor プロファイルもパッケージが読み込みます。ほかに必要な作業はありません。
+
+<!-- release -->
+```sh
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.deb" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep ' olivares_1.0.0_linux_amd64.deb$' checksums.txt | sha256sum -c &&
+sudo apt-get update && sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb && sudo systemctl enable --now olivares
+```
+<!-- /release -->
+
+firewalld が動いているホスト（AlmaLinux の Server インストールの既定）では、ポートを開けるまで、ほかのマシンからコンソールに届きません: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`。ufw を使う Ubuntu では: `sudo ufw allow 'Olivares AI'`。パッケージのインストールメッセージが対応するコマンドを表示します。
+
+リリースのすべてのファイル: <!-- release -->[リリースページ](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->。
+
+**Docker。** マルチアーキテクチャ。イメージは Olivares AI Server と同じ AlmaLinux 10（エージェントツール用の Node.js 24 を含む）をベースにし、非 root ユーザーで動作します。amd64 では x86-64-v2 に対応した CPU が必要です。2009 年ごろ以降の 64 ビットの Intel・AMD プロセッサーはすべて対応しています。それより古いプロセッサーと、仮想マシンの CPU モデル qemu64 と kvm64 はサポートされないため、仮想マシンにはホストの CPU モデルか x86-64-v2 を与えてください。ホストのすべてのインターフェースで待ち受けます。ローカルのみにするには、各 `-p` の前に `127.0.0.1:` を付けてください。まずイメージを取得します:
+
+<!-- release -->
+```sh
+docker pull docker.io/olivaresai/olivares:1.0.0 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
@@ -82,146 +168,67 @@ if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mas
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
-docker run -d --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
+docker run -d --restart unless-stopped --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
+  --security-opt systempaths=unconfined \
   -v olivares-data:/var/lib/olivares \
+  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
   "$img" \
   serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
 ```
 <!-- /release -->
 
-セッションには、検証済みイメージに含まれるプロファイルが必要です。seccomp プロファイルは常に、AppArmor がユーザー名前空間を制御するホスト（Debian 13、Ubuntu 24.04 以降）では AppArmor プロファイルも必要で、ブロックが `sudo` で読み込みます。[Docker](INSTALL.md#docker) を参照してください。
+`OLIVARES_PUBLIC_URL` は、ほかのマシンから開くアドレスです。コンテナー内のサーバーにはコンテナー自身の名前とアドレスしか見えないため、証明書、表示するアドレス、パスキーはこの設定に従います。`hostname -f` はこのホストの完全な名前、つまりパッケージが表示するものと同じ名前を返します。別の名前でサーバーに接続する場合は、その名前を、最初の `-p` が公開するポートとともに指定してください。
 
-**Docker Compose。** 単一ノードで SQLite を使用し、Postgres とバックアップは任意で追加できます。
+すべてのイメージは Sigstore でキーレス署名されています。ブロックは cosign（インストールが必要です）で、いま取得したダイジェストの署名を検証し、検証に失敗すると停止します。コンテナを実行する前に、ブロックはイメージからプロファイルを取り出します。セッションにはイメージが同梱する seccomp のプロファイルが必要で、AppArmor がユーザー名前空間を制限するホスト（Debian 13、Ubuntu 24.04 以降）では AppArmor のプロファイルも必要で、ブロックはこれを `sudo` で読み込みます。`--security-opt systempaths=unconfined` により、複数人サーバーの隔離セッションが独自の `/proc` をマウントできるようになり、Docker が隠さなくなるパスはセッション用 AppArmor プロファイルが遮断します。ブロックはタグではなく、検証したダイジェストでイメージを実行します。Docker Compose（`deploy/compose/docker-compose.yml`）については [Docker](INSTALL.md#docker) を、`OlivaresAI-Setup-<version>-x64.exe`（`checksums.txt` と `cosign` で検証）、`install.ps1`（WSL 2）、Docker Desktop、および Server ISO については [Windows](https://docs.olivares.ai/how-to/install-on-windows/) を参照してください。
+<!-- /install-blocks -->
 
-```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  sudo install -m 0644 deploy/apparmor/olivares-sessions.conf /etc/apparmor.d/olivares-sessions &&
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
-  export OLIVARES_APPARMOR_PROFILE=olivares-sessions
-fi &&
-docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
-```
+## 最初の1時間
 
-セッションはホスト上の 1 つのフォルダーで作業します。`up` の前に `OLIVARES_PROJECT_DIR` にその絶対パスを設定すると、Compose がそれを `/project` にマウントします。AppArmor がユーザー名前空間を制御するホスト（Debian 13、Ubuntu 24.04 以降）では、ブロックが先にセッション用 AppArmor プロファイルを `sudo` で読み込みます。[Docker Compose](INSTALL.md#docker-compose) を参照してください。
+1. **1 回限りのセットアップトークンを読み取ります。** 表示されるのは 1 回だけで、保存されるのはハッシュのみです。インストール方法に合った行を使ってください:
 
-**Debian と Ubuntu。** パッケージはログインできない `olivares` ユーザーと、セキュリティ設定を強化したサービスを追加します。サービスは自分で起動します。
+   ```sh
+   sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+   docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+   ```
 
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.deb" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.deb$' checksums.txt | sha256sum -c &&
-sudo dpkg -i olivares_0.9_linux_amd64.deb && sudo systemctl enable --now olivares
-```
-<!-- /release -->
+   1 行目はパッケージ用です。root 以外のアカウントも読めるジャーナルにはトークンは表示されないため、このコマンドがトークンを発行し、ターミナルに 1 回だけ表示します。2 行目は Docker 用です。
+2. **別のマシンからコンソールを開きます:** `https://<name>:8443`。`<name>` はサーバーのホスト名またはアドレスです。ブラウザーは、証明書に含まれる名前に対してのみ証明書を受け入れます。ほかの名前で開く場合は、初回起動の前に `OLIVARES_PUBLIC_URL` で宣言するか、後から **設定** の **サーバーのアドレス** で設定します: [ネットワークへのインストール](https://docs.olivares.ai/ja/how-to/install-on-your-network/)。
+3. **サーバーの認証局を信頼します。** サーバーは独自の認証局を作り、それで証明書に署名したため、ブラウザーが警告を表示します。`https://<name>:8443/v1/server/ca.crt` から認証局をダウンロードするか、`https://<name>:8443/trust` を開き、フィンガープリントをセットアップパネルのものと照合して、各マシンのブラウザーまたはシステムに一度だけ追加します。会社にすでに認証局がある場合は、代わりに **設定** の **証明書** で会社の証明書をアップロードします。
+4. **最初の管理者を作成します。** セットアップトークン、メールアドレス、パスワードを使います。
+5. **ツールにサインインするか、モデルを追加します。** **AI ツール**を開き、使いたいツールをインストールしてそのツール自身のサインインを完了するか、**AI ツール**で API キーまたはローカルモデルを追加します。
+6. **セッションを開始します。** **セッション**を開き、**新しいセッション**、準備のできたツール、フォルダーを選んで、**開始**を押します。
+7. **使う人を追加します。** **ユーザー**を開き、各人を招待して初期パスワードを設定します。各人は初回サインインで自分のパスワードを選び、その人のセッション、アカウント、保管庫は本人のものとして保たれます。
 
-**RHEL、Fedora、SUSE。**
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.rpm" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.rpm$' checksums.txt | sha256sum -c &&
-sudo rpm -i olivares_0.9_linux_amd64.rpm && sudo systemctl enable --now olivares
-```
-<!-- /release -->
-
-**Alpine。**
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.apk" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.apk$' checksums.txt | sha256sum -c &&
-sudo apk add --allow-untrusted olivares_0.9_linux_amd64.apk && sudo rc-service olivares start
-```
-<!-- /release -->
-
-ARM サーバーでは `amd64` の代わりに `arm64` を使ってください。リリースの全ファイルは<!-- release -->[リリースページ](https://github.com/olivaresai/olivares/releases/tag/0.9)<!-- /release -->にあります。
-
-**Homebrew。** macOS と Linux。
-
-```sh
-brew install olivaresai/tap/olivares && olivares quickstart
-```
-
-**ソースから。** Go 1.26 以降、[Task](https://taskfile.dev)、pnpm。
-
-```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares
-task build && ./bin/olivares quickstart
-```
-
-**オフラインのネットワーク：** 署名付きイメージ、chart、検証用の資料をまとめ、[隔離環境にインストール](docs-site/src/content/docs/how-to/air-gap-install.md)してください。**Windows** 向けのネイティブビルドはまだありません。Docker イメージか WSL2 を使ってください。アップグレードとロールバックは[手順](docs-site/src/content/docs/how-to/upgrade-and-rollback.md)を、各方法の詳細は [`INSTALL.md`](INSTALL.md) を参照してください。
-
-**まずはデモデータで試せます。** 自分のマシンだけで実行してください（デモのパスワードは公開されています）：
-
-```sh
-olivares serve --seed-demo --insecure --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 --data-dir "$(mktemp -d)"
-```
-
-その後、http://127.0.0.1:8901 を開いてください。
-
-Helm、Kubernetes オペレーター、Terraform、アプライアンス、FIPS/STIG のデプロイ成果物は Business で提供されます。オフライン環境へのインストールには Enterprise が必要です。社内インフラへのエージェントと MCP サーバーのデプロイ（`olivares deploy`）は Business の機能です。[エディション](docs/editions.md) を参照してください。
-
-## エディションと価格
-
-Community は製品全体を無料のオープンソースとして提供します。Business は企業が本番運用に必要とする機能を追加します。Enterprise は、規模の大きいインフラや規制対象のインフラを持つ企業グループ向けです。
-
-| | **Community** | **Business** | **Enterprise** |
-|---|---|---|---|
-| **料金** | 無料、AGPL-3.0 | 月額 99 USD または年額 990 USD | 年間契約 |
-| **提供内容** | 製品全体：ユーザー数無制限、すべての 4 つの deny-closed エンフォースメントポイント | Community のすべてに加え、Regulated Operations、AI Runtime Security、Compliance Packs、Identity & Scale、商用ライセンス、署名付きアップデート、メールサポート | Business のすべてに加え、企業・デプロイ・ID プロバイダー数の拡大、オフラインミラー、個別に合意したサポート条件 |
-| **利用範囲** | 有効な ID プロバイダー一つ | 一つの企業、同時に有効なインスタンス一つ | 契約で合意 |
-
-**Regulated Operations** は、法的保全、鍵の破棄を伴う消去、規制上の最低保存期間、アーカイブに対する法的保全の照合、Azure と GCS 上の WORM アーカイブを追加します。**AI Runtime Security** は、エージェントが送信、受信、実行するものをより深く検査します。**Compliance Packs** は、監査人向けに DORA の情報登録簿と ISO/IEC 42001 パックの草案を作成します。**Identity & Scale** は複数の ID プロバイダーを同時に接続し、より大きなデプロイに対応します。
-
-[olivares.ai/pricing](https://olivares.ai/pricing) · [各エディションの内容](docs/editions.md) · [オープンソースと商用の範囲](LICENSING.md)
-
-## アーキテクチャ
-
-コンソールを内蔵した単一の Go バイナリです。REST API、gRPC API、`olivares` コマンドライン、Terraform プロバイダーを提供します。エッジコレクター（Business）はネットワーク内で動き、データは自社のサーバー上の SQLite または PostgreSQL に保存されます。[全体の構成](ARCHITECTURE.md)。
+同じ手順を画面ごとに説明しています: [Quickstart](https://docs.olivares.ai/ja/start/quickstart/) · [最初の1時間](https://docs.olivares.ai/ja/how-to/first-hour/)。
 
 ## ドキュメント
 
-[docs.olivares.ai](https://docs.olivares.ai) には、インストールガイド、各コネクターのガイド、よく使うポリシーのレシピ、API リファレンスがあります。[Olivares AI とは](docs-site/src/content/docs/start/what-is-olivares-ai.md)から始めてください。現在動く機能と今後の予定は[正直さと限界](docs-site/src/content/docs/start/honesty-and-limits.md)に記載しています。リリース：[GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md)。
+すべて [docs.olivares.ai](https://docs.olivares.ai) にあります:
 
-ウェブサイト：[製品](https://olivares.ai/product) · [ソリューション](https://olivares.ai/solutions) · [仕組み](https://olivares.ai/how-it-works) · [アーキテクチャ](https://olivares.ai/architecture) · [セキュリティ](https://olivares.ai/security) · [信頼](https://olivares.ai/trust) · [比較](https://olivares.ai/compare) · [デモ](https://olivares.ai/demo) · [changelog](https://olivares.ai/changelog) · [ステータス](https://olivares.ai/status) · [ロードマップ](https://olivares.ai/roadmap) · [ブランド](https://olivares.ai/brand) · [プレス](https://olivares.ai/press)。
+- **はじめに:** [Olivares AI とは](https://docs.olivares.ai/ja/start/what-is-olivares-ai/) · [Quickstart](https://docs.olivares.ai/ja/start/quickstart/) · [最初の1時間](https://docs.olivares.ai/ja/how-to/first-hour/)
+- **運用:** [ネットワークへのインストール](https://docs.olivares.ai/ja/how-to/install-on-your-network/) · [バックアップとリストア](https://docs.olivares.ai/ja/how-to/backup-and-restore/) · [アップグレードとロールバック](https://docs.olivares.ai/ja/how-to/upgrade-and-rollback/) · [インストールの堅牢化](https://docs.olivares.ai/ja/how-to/security-hardening/)
+- **リファレンス:** [対応ツール](https://docs.olivares.ai/ja/reference/supported-tools/) · [ネットワーク接続先](https://docs.olivares.ai/reference/network-destinations/) · Olivares AI には 33 のモジュールと 136 件の統合があります: [すべてのモジュール](https://docs.olivares.ai/ja/reference/modules/overview/) · [すべてのコネクター](connectors/README.md) · 全体の構成: [`ARCHITECTURE.md`](ARCHITECTURE.md)
+- **リリース:** [GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md)
 
 ## セキュリティ
 
-脆弱性を見つけた場合は、[`SECURITY.md`](SECURITY.md) の手順で非公開で報告してください。Olivares AI は、どのエージェントがどのリソースにアクセスしたかを記録し、内容は記録しません。その記録の閲覧自体もログに残します。ライセンスはオフラインで検証され、オープンソースのコアが私たちに通信することはありません。
+脆弱性を見つけた場合は、[`SECURITY.md`](SECURITY.md) の手順で非公開で報告してください。Olivares AI に必須のテレメトリーはありません。Olivares AI Community が Olivares AI に通信することはありません。Olivares AI Engineer または Olivares AI Business のライセンスでアクティベートしたサーバーは、ライセンスサービスでリースを更新します。ファイルでライセンスを適用したサーバーは通信を行いません。4つの deny-closed エンフォースメントポイントのいずれかでチェックが判断できないときは、その動作は実行されません。[セキュリティモデル](https://docs.olivares.ai/ja/explanation/security/security-model/) · [インストールの堅牢化](https://docs.olivares.ai/ja/how-to/security-hardening/)。
 
-## コミュニティ
+## コントリビュート
 
-貢献を歓迎します。[`CONTRIBUTING.md`](CONTRIBUTING.md) で、環境の準備、サインオフ、コネクターの構成を説明しています。[行動規範](CODE_OF_CONDUCT.md) · [サポート](SUPPORT.md) · [ガバナンス](GOVERNANCE.md) · [変更履歴](CHANGELOG.md)。
+貢献を歓迎します。[`CONTRIBUTING.md`](CONTRIBUTING.md) で、環境の準備、サインオフ、コネクターの構成を説明しています。[行動規範](CODE_OF_CONDUCT.md) · [ガバナンス](GOVERNANCE.md)。
 
-## プロジェクトを支援する
+## サポート
 
-Olivares AI は公開で開発しています。役に立ったら、GitHub Sponsors の [olivaresai](https://github.com/sponsors/olivaresai) または [fran-olivares](https://github.com/sponsors/fran-olivares) で開発を支援するか、Ko-fi でコーヒーをおごってください。名前の掲載を希望するスポンサーは [`SUPPORTERS.md`](SUPPORTERS.md) に記載します。スポンサーはサポート契約ではありません（[`SUPPORT.md`](SUPPORT.md)）。
+バグと質問は GitHub の issue とディスカッションへ。どちらを使うかは [`SUPPORT.md`](SUPPORT.md) に書いてあります。Olivares AI は公開で開発しています。役に立ったら、GitHub Sponsors で開発を支援するか、Ko-fi でチップを送ってください。名前の掲載を希望するスポンサーは [`SUPPORTERS.md`](SUPPORTERS.md) に記載します。スポンサーシップはサポート契約ではありません。
 
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Z1R625SAD2)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/olivaresai)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/Z1R625SAD2)
 
 ## ライセンス
 
-エンジン、モジュール、コンソールは **AGPL-3.0-only**、SDK、コネクター、クライアントは **Apache-2.0** です。商用コードは別途ビルドされ、このリポジトリには含まれません。商用ライセンスの問い合わせ先：`enterprise@olivares.ai`。コントリビューションには DCO の sign-off（`git commit -s`）と [CLA](CLA.md) が必要です。
+エンジン、モジュール、コンソールは **AGPL-3.0-only**、SDK、コネクター、クライアントは **Apache-2.0** です。商用コードは別途ビルドされ、このリポジトリには含まれません。商用ライセンスの問い合わせ先: `enterprise@olivares.ai`。コントリビューションには DCO の sign-off（`git commit -s`）と [CLA](CLA.md) が必要です。
 
 > **現状のまま**提供され、いかなる保証もなく、データ損失、業務中断、逸失利益について責任を負いません。[`DISCLAIMER.md`](DISCLAIMER.md) を参照してください。
 
@@ -234,6 +241,6 @@ Olivares AI は公開で開発しています。役に立ったら、GitHub Spon
   <img src=".github/assets/olivares-mark-light.svg" alt="Olivares AI" width="44">
 </picture>
 
-<sub><strong>エンタープライズ AI のグラウンドトゥルース。</strong> · <a href="https://olivares.ai">olivares.ai</a> · <a href="LICENSING.md">AGPL-3.0 + commercial</a></sub>
+<sub><strong>あらゆる AI ツールを、1 台のサーバーで、どのブラウザーからでも。</strong> · エンタープライズ AI のグラウンドトゥルース · <a href="https://olivares.ai">olivares.ai</a> · <a href="LICENSING.md">AGPL-3.0 + commercial</a></sub>
 
 </div>

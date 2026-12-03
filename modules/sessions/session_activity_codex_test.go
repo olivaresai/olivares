@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -206,7 +206,7 @@ const codexActivityRecords = `{"timestamp":"2026-10-13T12:00:00Z","type":"sessio
 {"timestamp":"2026-10-13T12:00:08Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":99000},"last_token_usage":{"input_tokens":1200,"cached_input_tokens":900,"output_tokens":50,"total_tokens":1250},"model_context_window":258400}}}
 `
 
-// Produced by a real Codex 0.162.1 process against a labelled loopback Responses
+// Produced by a real Codex 0.162.1 process against a labeled loopback Responses
 // stand-in. Codex ran the command, applied the patch and executed update_plan.
 // Only activity records remain; the home/path and thread id are normalized.
 func TestCodexActivity_RealNativeRollout(t *testing.T) {
@@ -374,7 +374,7 @@ func TestCodexActivity_PendingMissingStoppedAndRedacted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := f.m.runActivity(ctx, f.tenant, f.runRef); err == nil {
-		t.Fatal("cancelled read succeeded")
+		t.Fatal("canceled read succeeded")
 	}
 	var decoded map[string]any
 	got, r := f.activity(t)

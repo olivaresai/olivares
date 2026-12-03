@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package tak
@@ -61,11 +61,6 @@ const (
 	defaultRateLimitEPS   = 500
 	defaultMaxTCPConns    = 128
 	defaultFeedRef        = "tak"
-	// defaultCoreConfigPath is where a package install keeps its configuration:
-	// "the /opt/tak/CoreConfig.xml file. If that file does not exist (e.g. on a
-	// fresh install), then when TAK Server starts up it will copy
-	// /opt/tak/CoreConfig.example.xml" [TAK Server Configuration Guide v5.2].
-	defaultCoreConfigPath = "/opt/tak/CoreConfig.xml"
 	// defaultVersionPath is the Marti API version endpoint. It is CONFIGURABLE
 	// because tak.gov's API reference is account-gated: we will not hard-code a
 	// path we cannot cite, and an unknown path degrades to an honest finding

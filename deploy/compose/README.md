@@ -1,11 +1,11 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
-# Olivares AI — Docker Compose (single node)
+# Olivares AI: Docker Compose (single node)
 
 The one-command single-host deployment. The base file runs the engine with the
-embedded pure-Go SQLite store — zero external dependencies, air-gap-ready.
+embedded pure-Go SQLite store: zero external dependencies, air-gap-ready.
 
 ## Quickstart (SQLite, one command)
 
@@ -13,8 +13,12 @@ On hosts that mediate user namespace creation, complete
 [the AppArmor setup](#session-confinement-on-apparmor-hosts) before starting the stack.
 
 ```sh
+grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+  printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
 docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
 ```
+
+The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`, the one the packages print. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
 
 Then, without a shell, these four commands are the whole operator surface:
 
@@ -45,8 +49,8 @@ is not `compose-olivares-1`), and the Postgres and backup services of the overri
 
 The host ports are published on **every interface** by default: this is a server, the
 console serves TLS with a self-signed first-boot certificate, and there are no default
-credentials. Set `OLIVARES_BIND=127.0.0.1` in `.env` to restrict it to the host itself — and
-note that a published Docker port is DNAT'd ahead of a host firewall's INPUT chain, so that
+credentials. Set `OLIVARES_BIND=127.0.0.1` in `.env` to restrict it to the host itself. Note
+that a published Docker port is DNAT'd ahead of a host firewall's INPUT chain, so that
 variable, not `ufw deny 8443`, is what closes it. Data persists in the `olivares-data`
 volume (audit signing key, TLS material, the SQLite store).
 
@@ -58,7 +62,7 @@ docker compose -f deploy/compose/docker-compose.yml exec olivares olivares first
 ```
 
 **Compose readiness contract.** The image carries `olivares readyz`,
-and the reference stack invokes it directly—no shell, curl, or wget. The hermetic
+and the reference stack invokes it directly, with no shell, curl, or wget. The hermetic
 battery proves local HTTP 200 → rc 0, a received non-200 → rc 1, and an input/TLS/
 transport failure → rc 2; `up --wait` consumes that health state. The probe trusts the
 certificate chain the engine serves (`/var/lib/olivares/public/tls.crt`), so it follows an
@@ -76,7 +80,7 @@ right pin. Declare that address with `OLIVARES_PUBLIC_URL` in `.env` and the eng
 its host, an IP address or a DNS name, to the certificate next to those names:
 
 ```sh
-OLIVARES_PUBLIC_URL=https://192.168.8.17:8443
+OLIVARES_PUBLIC_URL=https://olivares.example.com:8443
 ```
 
 ```sh
@@ -87,7 +91,7 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | grep pin_sha
 Then, from the other machine, with the `pin_sha256` value that line prints:
 
 ```sh
-olivares auth login --server https://192.168.8.17:8443 --pin-sha256 <pin_sha256> --token-file <file>
+olivares auth login --server https://olivares.example.com:8443 --pin-sha256 <pin_sha256> --token-file <file>
 ```
 
 Setting, changing or clearing the variable re-issues the certificate at the next start
@@ -96,6 +100,32 @@ already hold keep working. Without the variable the certificate is what it was. 
 certificate you supply with `--tls-cert` and `--tls-key` is never changed: it has to name
 the address itself. The variable also sets the console address the startup banner prints
 and the passkey relying party.
+
+### Serve the console on port 443
+
+Inside the container the console always listens on 8443; the port people reach is the one
+the host publishes. To serve it on 443, publish 443 as well in a Compose override (Compose
+adds an override's `ports` to the base file's, so 8443 keeps answering), and declare the
+address without a port, so the banner, the certificate and the passkey relying party name
+443:
+
+```yaml
+# deploy/compose/docker-compose.https.yml, next to the base file
+services:
+  olivares:
+    ports:
+      - "${OLIVARES_BIND:-0.0.0.0}:443:8443"
+```
+
+```sh
+OLIVARES_PUBLIC_URL=https://olivares.example.com    # in .env
+docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.https.yml up -d --wait
+```
+
+Docker's daemon binds the host's 443, so the container needs no capability for it. The
+console's port setting (Settings › Server address, `olivares port set`) does not apply in a
+container and says so: moving the port inside would leave the mapping pointing at nothing.
+Change the mapping instead. The health check keeps probing 8443 inside the container.
 
 ### Use your own certificate
 
@@ -125,7 +155,7 @@ container user. Then start both files together and give clients your CA, not a p
 
 ```sh
 docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.tls.yml up -d --wait
-olivares auth login --server https://192.168.8.17:8443 --ca-cert <your-ca.pem> --token-file <file>
+olivares auth login --server https://olivares.example.com:8443 --ca-cert <your-ca.pem> --token-file <file>
 ```
 
 The container's health check follows the certificate the engine serves, so it stays healthy
@@ -285,8 +315,15 @@ variable on the client; the client's feature mask describes only its own kernel.
 
 The profile retains [Docker's default AppArmor rules](https://github.com/moby/moby/blob/v26.1.5/profiles/apparmor/template.go)
 and adds `userns` and `mount` (the session helper's read-only bind mounts of a folder's Git
-hooks and configuration, inside its own mount namespace), with the profile and daemon signal
-peer names fixed for this deployment.
+hooks and configuration, and the `/proc`, `/dev/shm` and `/dev/pts` of a session's own on a
+server of two or more people, each inside the session's own mount namespace), with the profile
+and daemon signal peer names fixed for this deployment. It also refuses the paths Docker masks
+in a container: Compose starts the engine with `systempaths=unconfined`, because the kernel
+refuses a session a `/proc` of its own while entries of the container's `/proc` are covered.
+`SECURITY.md` lists what was measured with the profile and without it. A host that keeps
+`docker-default` refuses every mount of that view: there a session on a server of two or more
+people is not started, and the refusal names this profile. The profile needs an AppArmor 4
+parser; a Docker host with AppArmor 3 is not supported for two or more people.
 A daemon confined under a custom AppArmor profile needs that profile as an additional
 `signal (receive)` peer. This permission applies to every process in the engine container;
 it does not change the session's own Landlock or seccomp filters. Keep the non-root user,
@@ -295,6 +332,31 @@ read-only root, dropped capabilities and `no-new-privileges` enabled.
 After uninstalling the stack (`down`), unload the profile with
 `sudo apparmor_parser -R /etc/apparmor.d/olivares-sessions`, then remove that file.
 Other containers using this profile must be stopped first.
+
+## Session confinement on Docker Desktop
+
+Docker Desktop runs the engine in a Linux VM, so the engine's kernel is Docker's, not the Mac's.
+Landlock, user namespaces and AppArmor reach a session only as that kernel offers them, and a Mac has
+no host AppArmor to load a profile into: the install blocks look for it and skip that step.
+
+Ask the running engine what it found:
+
+```sh
+docker compose -f deploy/compose/docker-compose.yml exec olivares olivares doctor
+```
+
+- `session-confinement` `ok`, `landlock (ABI n)`: sessions run confined to their folder, as on Linux.
+- `session-confinement` `fail`, `Landlock is disabled at boot…` or `this Linux kernel has no Landlock…`:
+  the stack is still healthy (`up --wait` passes) and the console and the API answer. Starting a session
+  answers HTTP 502, `this server cannot confine sessions … the session was not started`: a session never
+  runs unconfined. A tool's sign-in, status read and probe run with the engine user's rights inside the
+  container, and the engine log says so at start (`agent tools: … run UNCONFINED`). The Mac has nothing to
+  change: sessions start once a Docker Desktop release enables Landlock in its kernel.
+
+Measured on a Linux host by taking Landlock away from this stack with a seccomp profile that answers its
+three calls with `ENOSYS` (a kernel without it), `EOPNOTSUPP` (disabled at boot) or `EPERM` (a Docker
+profile that does not allow them): in each case the stack was healthy, `doctor` failed and the session
+start was refused. Docker Desktop's own kernel is not measured here.
 
 ## Work on a host project folder
 
@@ -327,12 +389,41 @@ engine's data out of its reach.
   file in the tree, including `.env` files and keys, and 65532 is the usual non-root user
   of minimal images, so other containers share it. Files a session creates belong to
   UID 65532 on the host.
+- **macOS (Docker Desktop).** Use a folder under a path Docker Desktop shares: `/Users`, `/Volumes`,
+  `/private`, `/tmp` and `/var/folders` by default, others in Settings → Resources → File sharing. A Mac
+  has no `setfacl`, and whether UID 65532 may write depends on Docker Desktop's file sharing, so test it
+  once, with the folder you will use, before the first session:
+
+  ```sh
+  docker run --rm --user 65532:65532 -v "$OLIVARES_PROJECT_DIR:/project" --entrypoint touch \
+    "$(docker compose -f deploy/compose/docker-compose.yml config --images)" /project/.olivares-write-test &&
+    rm "$OLIVARES_PROJECT_DIR/.olivares-write-test"
+  ```
+
+  `Permission denied` means a session in `/project` can read the folder and cannot change it. Do not
+  widen the folder's permissions to fix that.
 - **SELinux hosts (Fedora, RHEL).** Access from the container may be refused until the
   folder is relabelled for containers. That relabels the whole tree, so it is your decision.
   This path is not measured here.
 - **Changing the folder.** `/project` is the registered session folder, so pointing
   `OLIVARES_PROJECT_DIR` elsewhere and running `up` again moves every session folder
   registered at `/project` to the new host folder. The data volume is untouched.
+
+## Reach a model server on the host
+
+A model server on the host (Ollama, LM Studio, vLLM, llama.cpp) is not at `127.0.0.1` for an engine in a
+container: that address is the container itself. Docker Desktop names the host `host.docker.internal`,
+but the engine takes a plain-http endpoint only at `localhost`, a loopback address or a literal private
+IP address, never at another name. Ask Docker for the address behind the name and give the provider that
+address (`http://<address>:11434` for Ollama, under **API keys** on **Tools**):
+
+```sh
+docker run --rm --add-host host.docker.internal:host-gateway --entrypoint getent \
+  "$(docker compose -f deploy/compose/docker-compose.yml config --images)" hosts host.docker.internal
+```
+
+Run it again if the connection test starts failing after a Docker Desktop update. On Linux the same
+command prints the Docker bridge's address, and the server has to listen on it.
 
 ## Postgres (multi-tenant)
 
@@ -348,10 +439,10 @@ unequal principals**:
 
 | Role | Attributes | What it is for |
 |---|---|---|
-| `olivares_app` | `NOSUPERUSER NOBYPASSRLS` | Owns the `olivares` database and serves **all** traffic. FORCE ROW LEVEL SECURITY isolates tenants on it — even as the table owner. Provisioned by `deploy/postgres/01-app-role.sql`. Its append-only protections are unchanged. |
-| `olivares_admin` | `NOSUPERUSER BYPASSRLS`, **read-only** | The cross-tenant System read pool behind `--admin-dsn`. Holds exactly `CONNECT`, schema `USAGE` and `SELECT` on the app role's current and future tables — no write privilege on any engine relation, no `CREATE`, no sequences. (PostgreSQL's `PUBLIC` default also leaves it `TEMP` on the database, as it does for the product's own provisioner; that creates temporary objects in its own session and cannot touch the estate.) Provisioned by `deploy/postgres/02-admin-role.sql`. |
+| `olivares_app` | `NOSUPERUSER NOBYPASSRLS` | Owns the `olivares` database and serves **all** traffic. FORCE ROW LEVEL SECURITY isolates tenants on it, even as the table owner. Provisioned by `deploy/postgres/01-app-role.sql`. Its append-only protections are unchanged. |
+| `olivares_admin` | `NOSUPERUSER BYPASSRLS`, **read-only** | The cross-tenant System read pool behind `--admin-dsn`. Holds exactly `CONNECT`, schema `USAGE` and `SELECT` on the app role's current and future tables, with no write privilege on any engine relation, no `CREATE`, no sequences. (PostgreSQL's `PUBLIC` default also leaves it `TEMP` on the database, as it does for the product's own provisioner; that creates temporary objects in its own session and cannot touch the estate.) Provisioned by `deploy/postgres/02-admin-role.sql`. |
 
-so the FORCE-RLS tenant backstop is real (`docs/SECURITY-HARDENING.md`; the engine refuses
+so the FORCE-RLS tenant backstop holds (`docs/SECURITY-HARDENING.md`; the engine refuses
 to start against a superuser/BYPASSRLS **application** role), while the authoritative
 cross-tenant reads still have a pool that can actually perform them.
 
@@ -365,7 +456,7 @@ reported as an empty estate. A Postgres stack with only `olivares_app` therefore
 * `POST /v1/setup` → `501 cross_tenant_admin_pool_not_configured`
 * `GET /readyz` → `503 {"status":"setup_blocked","setup_required":true,"code":"cross_tenant_admin_pool_not_configured"}`, with the remedy in the body
 
-— and its `olivares` container reports **unhealthy**, because the healthcheck consumes
+The `olivares` container also reports **unhealthy**, because the healthcheck consumes
 `/readyz`. That is the intended refusal: the install genuinely cannot be set up. It is
 not something to work around by relaxing the probe or by passing
 `--allow-privileged-db-role`. The same read also backs the org list, multi-tenant
@@ -373,8 +464,8 @@ checkpoint coverage and DR backup, so the pool keeps earning its place after fir
 
 `02-admin-role.sql` refuses rather than report a read-only pool that is not one: before it
 grants anything it checks whether `olivares_admin` can reach write authority on schema
-`public` — a table or column privilege, ownership of a relation, or membership of
-`pg_write_all_data` — counting grants made to it, to `PUBLIC`, or to any role it can
+`public` (a table or column privilege, ownership of a relation, or membership of
+`pg_write_all_data`), counting grants made to it, to `PUBLIC`, or to any role it can
 `SET ROLE` into. Sequences, functions, other schemas and other databases are outside that
 check, and it is a bootstrap rather than a monitor: it says nothing about a privilege
 granted after it runs.
@@ -390,8 +481,8 @@ Three principals, three **different** passwords, none of them reused:
 | `.env` variable | Principal |
 |---|---|
 | `POSTGRES_SUPERUSER_PASSWORD` | the Postgres superuser, used once at cluster init |
-| `OLIVARES_DB_PASSWORD` | `olivares_app` — the engine's traffic role |
-| `OLIVARES_ADMIN_PASSWORD` | `olivares_admin` — the cross-tenant read role |
+| `OLIVARES_DB_PASSWORD` | `olivares_app` (the engine's traffic role) |
+| `OLIVARES_ADMIN_PASSWORD` | `olivares_admin` (the cross-tenant read role) |
 
 Each is referenced as `${VAR:?…}`, so a missing one fails the `docker compose`
 invocation **by name** instead of starting a half-configured stack. Nothing is
@@ -400,11 +491,11 @@ defaulted, and no credential is written into the repository.
 Set all three password variables after copying `.env.example`. Compose refuses to
 start when a required value is empty and identifies the missing variable.
 
-> ⛔ **URI-safe passwords only — a real restriction of this demo, not advice.** Both
+> ⛔ **URI-safe passwords only: a real restriction of this demo, not advice.** Both
 > DSNs are built by interpolating the password into a
 > `postgres://user:password@host/db` URI in the override, so a password containing
 > `@ : / ? # [ ] %` or a space is parsed as URI structure and the engine either fails to
-> connect or connects somewhere unintended. Use `A-Z a-z 0-9 . _ ~ -` only — e.g.
+> connect or connects somewhere unintended. Use `A-Z a-z 0-9 . _ ~ -` only, e.g.
 > `openssl rand -base64 33 | tr -d '=+/'`. This is **not** arbitrary-password support.
 > A deployment that needs the full character set uses the Helm chart, which passes a
 > DSN Secret instead of interpolating a URI.
@@ -414,7 +505,7 @@ start when a required value is empty and identifies the missing variable.
 `docker-entrypoint-initdb.d` runs **only when the data directory is empty**. If this
 stack was first started before `olivares_admin` existed, the retained `pg-data` volume
 has the app role and your data but no administrative role, and **editing the initdb hook
-or the SQL changes nothing there**. Provision it explicitly instead — two commands, no
+or the SQL changes nothing there**. Provision it explicitly instead: two commands, no
 data loss, no volume deletion:
 
 ```sh
@@ -444,12 +535,12 @@ docker compose -f deploy/compose/docker-compose.yml \
 ```
 
 > **Where that password is, and is not, visible.** `$OLIVARES_ADMIN_PASSWORD` is expanded by
-> the shell **inside** the container, so it stays out of your own shell history — the outer
+> the shell **inside** the container, so it stays out of your own shell history. The outer
 > command carries the name, not the value. It does **not** stay out of the process list:
 > `-v admin_password=…` puts the value in the `psql` process's argv, readable through
 > `/proc` by anything in that container's PID namespace for as long as the command runs.
 > That is inherent to `psql -v`. If your threat model does not accept it, provision with
-> the binary instead — `olivares db init --admin-role olivares_admin --admin-password-file
+> the binary instead: `olivares db init --admin-role olivares_admin --admin-password-file
 > …` reads the credential from a **file** and never places it in an argument
 > (`../postgres/README.md`).
 
@@ -457,12 +548,12 @@ docker compose -f deploy/compose/docker-compose.yml \
 if absent, **never runs `DROP ROLE` or `ALTER ROLE`**, grants `SELECT` on the tables that
 already exist as well as on future ones, and **refuses out loud** if a role of that name
 already exists with the wrong posture rather than silently changing an existing
-principal's authority. Re-running it does not rotate an existing password — so if the role
+principal's authority. Re-running it does not rotate an existing password, so if the role
 already existed, the value in `.env` must be the one it already has; the file verifies the
 role's privileges, not that the credential you supplied authenticates, and a mismatch
 surfaces later as the engine failing to open the admin pool at boot. It also
 refuses if `olivares_app` is missing, if the database is missing, or if either role is a
-member of the other — membership would let the application role `SET ROLE` into
+member of the other. Membership would let the application role `SET ROLE` into
 `BYPASSRLS` and make the tenant backstop inert.
 
 If you would rather let the binary do it, `olivares db init --admin-role olivares_admin
@@ -470,13 +561,13 @@ If you would rather let the binary do it, `olivares db init --admin-role olivare
 reconnecting (`../postgres/README.md`).
 
 > `sslmode=disable` in the override is for the in-network compose demo only.
-> Production uses TLS + `sslmode=verify-full` — prefer the Helm chart with a DSN
+> Production uses TLS + `sslmode=verify-full`. Prefer the Helm chart with a DSN
 > Secret for that, and a managed/your-own Postgres.
 
 ## Operate Claude Code (co-deployment)
 
 The standard stack runs governed Claude Code sessions: the engine installs the agent tools
-into its data volume and signs them in through the product, so the control plane launches,
+into its data volume and signs them in through the product, so the server launches,
 governs and tears down Claude Code sessions with no second image and no override file:
 
 HTTPS and gRPC publish on every host interface (`0.0.0.0`) by default. Restrict them
@@ -496,25 +587,49 @@ three topologies:
 
 ## Supply chain
 
-Pin the image by **digest** for a verifiable deploy — set `OLIVARES_IMAGE` in
+Pin the image by **digest** for a verifiable deploy. Set `OLIVARES_IMAGE` in
 `.env` to `docker.io/olivaresai/olivares@sha256:<digest>` (the official registry;
 the `ghcr.io/olivaresai/olivares` fallback carries identical content under the same
 digest) and verify it first:
 
 ```sh
 cosign verify docker.io/olivaresai/olivares@sha256:<digest> \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The same `cosign verify` works verbatim against `ghcr.io/olivaresai/olivares@sha256:…`
-— the mirror is a `cosign copy` by digest, so the signatures and attestations travel
+The same `cosign verify` works verbatim against `ghcr.io/olivaresai/olivares@sha256:…`.
+The mirror is a `cosign copy` by digest, so the signatures and attestations travel
 with the image. Docker Hub applies a **rate limit to anonymous pulls**; ghcr.io does
 not rate-limit anonymous pulls of public images, which is what the fallback is for
 (authenticate with `docker login` on Docker Hub, or point `OLIVARES_IMAGE` at the
 ghcr.io coordinate, if a CI node or a large fleet hits the ceiling).
 
-Kubernetes deployment packages are supplied through Business; offline installation requires Enterprise. See `../../docs/RELEASE-VERIFICATION.md`.
+### The installation's trust
+
+Security, Supply chain verifies each component the server runs against the signed evidence its image
+carries under `/usr/share/olivares/evidence/v1/`, once the installation's trust is in place: the signed
+release receipt (`installed-release.json` and `installed-release.sig`) and the pin selected for this
+installation (`installed-release.pin.json`). They live in the `olivares-trust` volume, which the base file
+mounts at `/etc/olivares/trust`. The engine only reads it; until it holds a trust, every component reads
+as not verifiable.
+
+`olivares release install-trust` places them there, once, as root in a one-off container of the service.
+It checks the receipt and the pin under the update key the image's engine embeds and changes nothing
+when they do not match. With the three files in `./transaction/`, readable by everyone:
+
+```sh
+docker compose -f deploy/compose/docker-compose.yml run --rm -T --no-deps --user 0:0 \
+  -v "$PWD/transaction:/run/olivares-transaction:ro,z" \
+  olivares release install-trust --receipt /run/olivares-transaction/installed-release.json \
+  --signature /run/olivares-transaction/installed-release.sig --pin /run/olivares-transaction/installed-release.pin.json
+```
+
+The running server reads the new trust at its next supply-chain read, without a restart. A plain
+`docker run` mounts the same volume with `-v olivares-trust:/etc/olivares/trust`. `docker compose down
+--volumes` removes it with the others.
+
+Kubernetes deployment packages are supplied through Olivares AI Business; offline installation requires Olivares AI Enterprise. See `../../docs/RELEASE-VERIFICATION.md`.
 
 ## Upgrades, rollback & reconfiguration
 
@@ -540,15 +655,15 @@ docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-com
 
 The last command reports the running binary's version. The data volume is reused and schema migrations apply on
 boot. Schema changes use the online expand-contract model, so **rollback is redeploying
-the previous digest**, not reversing the database (the one exception — rolling back across
-a destructive `contract` migration — and how to check for it with `olivares migrate
+the previous digest**, not reversing the database (the one exception, rolling back across
+a destructive `contract` migration, and how to check for it with `olivares migrate
 status`, plus the table of which config changes need a restart, are in the
 [Upgrade & rollback runbook](../../docs/UPGRADE-AND-ROLLBACK.md)). Back up first
 (below).
 
 ## Disaster recovery (backup/restore)
 
-Scheduled, ledger-continuity-safe DR bundles — store snapshot + signing
+Scheduled, ledger-continuity-safe DR bundles: store snapshot + signing
 keys encrypted under your KEK + a manifest of the per-tenant chain tips:
 
 Keep the passphrase in a private file outside the checkout and the image, and keep

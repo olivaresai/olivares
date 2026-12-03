@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -104,18 +104,18 @@ func ExecPerm(euid int) (dirPerm, binPerm os.FileMode) {
 	return execPermFor(euid, runtime.GOOS)
 }
 
-// execPermFor toma el euid Y el sistema operativo como argumentos, y el segundo no es adorno:
-// plugjail solo baja de uid en LINUX. `core/runtime/plugjail/plugjail_other.go` lo dice de si
-// mismo — *«on a non-Linux host applies NO OS-level isolation: dedicated uid, cgroup…»*— asi que
-// en macOS o Windows corriendo como root NO hay ningun uid distinto que necesite atravesar nada,
-// y conceder 0711 alli seria ensanchar un permiso que nadie va a usar.
+// execPermFor takes the euid AND the operating system as arguments, and the second is not decoration:
+// plugjail only drops uid on LINUX. `core/runtime/plugjail/plugjail_other.go` says so about
+// itself — *«on a non-Linux host applies NO OS-level isolation: dedicated uid, cgroup…»*— so
+// on macOS or Windows running as root there is NO distinct uid that needs to traverse anything,
+// and granting 0711 there would be widening a permission nobody will use.
 //
-// Encontrado revisando mi propio cambio: la primera version miraba solo el euid, «espejando la
-// condicion de plugjail», y esa condicion vive en el fichero con `//go:build linux`. Espejar la
-// mitad de una condicion no es espejarla.
+// Found while reviewing my own change: the first version looked only at the euid, «mirroring the
+// plugjail condition», and that condition lives in the file with `//go:build linux`. Mirroring half
+// a condition is not mirroring it.
 //
-// Va como argumento por lo mismo que el euid: con runtime.GOOS leido dentro, la rama no-Linux
-// seria incomprobable en la maquina donde se escribe, que es Linux.
+// It goes in as an argument for the same reason as the euid: with runtime.GOOS read inside, the non-Linux branch
+// would be untestable on the machine where it is written, which is Linux.
 func execPermFor(euid int, goos string) (dirPerm, binPerm os.FileMode) {
 	if euid == 0 && goos == "linux" {
 		return 0o711, 0o711
@@ -128,12 +128,12 @@ func extractFrom(fsys fs.FS, dir, name string) (string, error) {
 	return extractWithPerm(fsys, dir, name, dirPerm, binPerm)
 }
 
-// extractWithPerm existe para que los modos sean UN ARGUMENTO y no el euid ambiente. No es
-// ceremonia: la primera version del test de esta propiedad era VACUA y lo demostro una
-// mutacion — con euid 1000, ExecPerm devuelve 0700, el directorio del caso ya estaba en 0700,
-// y quitar entero el `os.Chmod` que el test existia para proteger lo dejaba igual de verde.
-// Un test que solo puede distinguir el arreglo cuando corre como root no distingue nada en la
-// maquina donde se escribe.
+// extractWithPerm exists so that the modes are AN ARGUMENT and not the ambient euid. It is not
+// ceremony: the first version of the test for this property was VACUOUS and a
+// mutation proved it — with euid 1000, ExecPerm returns 0700, the case's directory was already at 0700,
+// and removing the `os.Chmod` the test existed to protect altogether left it just as green.
+// A test that can only tell the fix apart when it runs as root tells nothing on the
+// machine where it is written.
 func extractWithPerm(fsys fs.FS, dir, name string, dirPerm, binPerm os.FileMode) (string, error) {
 	if name == "" || name == placeholderName {
 		return "", fmt.Errorf("%w: %q", ErrNotEmbedded, name)
@@ -145,15 +145,15 @@ func extractWithPerm(fsys fs.FS, dir, name string, dirPerm, binPerm os.FileMode)
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return "", err
 	}
-	// Y SE IMPONE, no solo se pide al crear. MkdirAll NO cambia el modo de un directorio que
-	// ya existe, y en la practica SIEMPRE existe: los dos llamantes reales —boot y collector—
-	// lo crean antes con os.MkdirTemp, que hace 0700. Pedirle el modo a MkdirAll era pedirselo
-	// al unico caso que no ocurre.
+	// And it is ENFORCED, not just requested at creation. MkdirAll does NOT change the mode of a directory that
+	// already exists, and in practice it ALWAYS exists: the two real callers —boot and collector—
+	// create it first with os.MkdirTemp, which makes 0700. Asking MkdirAll for the mode was asking it
+	// of the one case that does not occur.
 	//
-	// Va AQUI y no en cada llamante a proposito. La primera version de este arreglo puso el
-	// chmod en cmd/olivares/boot.go y dejo cmd/olivares/collector.go con el mismo defecto
-	// intacto: dos sitios, uno actualizado. Extract es quien decide el modo del binario, asi
-	// que es quien tiene que decidir el del directorio que lo contiene.
+	// It goes HERE and not in each caller on purpose. The first version of this fix put the
+	// chmod in cmd/olivares/boot.go and left cmd/olivares/collector.go with the same defect
+	// intact: two places, one updated. Extract is what decides the binary's mode, so
+	// it is what has to decide the mode of the directory that contains it.
 	if err := os.Chmod(dir, dirPerm); err != nil {
 		return "", fmt.Errorf("plugin scratch dir %q: %w", dir, err)
 	}

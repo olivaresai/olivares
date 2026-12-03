@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-worktree-identity.sh — does Git operate on the tree this script is STANDING IN?
@@ -113,14 +113,14 @@ EOF
 # ⛔ GLOBAL on purpose. As a \`local\` of self_test the EXIT trap fires after the function has
 # returned, \`set -u\` kills it with "t: unbound variable", and the guard prints its own crash
 # among its results. Measured here on 2026-08-16 — and it is the SECOND time this exact shape
-# bit in this repo (scripts/census-blind-verdict.sh carries the same note).
+# bit in this repo.
 t=""
 self_test() {
 	local ok=0 ko=0
 	t="$(mktemp -d "${TMPDIR:-/tmp}/wt-identity.XXXXXX")" || { echo "mktemp failed" >&2; exit 2; }
 	trap 'rm -rf "$t"' EXIT HUP INT TERM
 
-	espera() { # <name> <expected-state> <dir> [VAR=value...]
+	expect_verdict() { # <name> <expected-state> <dir> [VAR=value...]
 		local name="$1" want="$2" dir="$3"; shift 3
 		local got
 		got="$(env "$@" bash -c "$(declare -f verdict); verdict '$dir'" 2>/dev/null | cut -f1)"
@@ -131,35 +131,35 @@ self_test() {
 		fi
 	}
 
-	mkdir -p "$t/real" "$t/otro"
+	mkdir -p "$t/real" "$t/other"
 	( cd "$t/real" && git init -q -b main . && git commit -q --allow-empty -m x ) >/dev/null 2>&1
-	: > "$t/otro/fichero"
+	: > "$t/other/file"
 
-	espera "a healthy repository passes"              ok           "$t/real"
-	espera "a path outside any repository cannot be measured"   unmeasurable "$t/otro"
+	expect_verdict "a healthy repository passes"              ok           "$t/real"
+	expect_verdict "a path outside any repository cannot be measured"   unmeasurable "$t/other"
 
 	# (1) the 2026-08-16 mechanism: state that PERSISTS in the repository config.
-	git -C "$t/real" config --local core.worktree "$t/otro"
-	espera "core.worktree in repository config is detected"          mismatch     "$t/real"
+	git -C "$t/real" config --local core.worktree "$t/other"
+	expect_verdict "core.worktree in repository config is detected"          mismatch     "$t/real"
 	git -C "$t/real" config --local --unset core.worktree
-	espera "removing it restores a pass"              ok           "$t/real"
+	expect_verdict "removing it restores a pass"              ok           "$t/real"
 
 	# (2) a mechanism sharing NOT ONE CHARACTER with the first — and the one a
 	#     `config --get core.worktree` guard cannot see at all, because it reports nothing.
-	espera "GIT_WORK_TREE is also detected"                 mismatch     "$t/real" \
-		"GIT_WORK_TREE=$t/otro" "GIT_DIR=$t/real/.git"
+	expect_verdict "GIT_WORK_TREE is also detected"                 mismatch     "$t/real" \
+		"GIT_WORK_TREE=$t/other" "GIT_DIR=$t/real/.git"
 
 	# (3) THE DECLARED LIMIT, pinned as a fixture so nobody re-adds a false alarm for it:
 	#     git IGNORES core.worktree from the environment/-c scope, so this must stay GREEN.
 	#     A guard reading the config key would fail here — wrongly.
-	espera "core.worktree from the environment is INERT (passes)" ok           "$t/real" \
-		"GIT_CONFIG_PARAMETERS='core.worktree=$t/otro'"
+	expect_verdict "core.worktree from the environment is INERT (passes)" ok           "$t/real" \
+		"GIT_CONFIG_PARAMETERS='core.worktree=$t/other'"
 
 	# (4) a LINKED worktree is legitimate and must NOT be flagged: it stands in its own tree
 	#     even though its .git is a file pointing into the parent's directory.
-	git -C "$t/real" worktree add -q -b rama "$t/enlazado" >/dev/null 2>&1
-	if [ -d "$t/enlazado" ]; then
-		espera "a LINKED worktree is valid"        ok           "$t/enlazado"
+	git -C "$t/real" worktree add -q -b linked-branch "$t/linked" >/dev/null 2>&1
+	if [ -d "$t/linked" ]; then
+		expect_verdict "a LINKED worktree is valid"        ok           "$t/linked"
 	else
 		ko=$((ko + 1)); printf '  FAIL %-48s could not create the linked worktree\n' "linked worktree"
 	fi

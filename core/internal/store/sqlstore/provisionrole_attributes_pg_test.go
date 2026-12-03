@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -85,7 +85,7 @@ func roleLabSQLState(err error) string {
 	if errors.As(err, &state) {
 		code := state.SQLState()
 		if len(code) == 5 && strings.IndexFunc(code, func(r rune) bool {
-			return !(r >= '0' && r <= '9' || r >= 'A' && r <= 'Z')
+			return (r < '0' || r > '9') && (r < 'A' || r > 'Z')
 		}) == -1 {
 			return code
 		}

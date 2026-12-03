@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
@@ -13,7 +13,7 @@ function MethodBadge({ method }: { method: string }) {
   return (
     <span
       className={cn(
-        'inline-flex w-16 items-center justify-center rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase',
+        'inline-flex w-16 items-center justify-center rounded px-1.5 py-0.5 font-mono text-metadata font-semibold uppercase',
         METHOD_COLORS[method] || 'bg-muted text-muted-foreground',
       )}
     >
@@ -95,7 +95,7 @@ export function EndpointTree({
               )}
               {group.tag}
               {group.beta && (
-                <span className="rounded bg-warning-soft px-1 py-0.5 text-[9px] font-semibold uppercase tracking-normal text-warning">
+                <span className="rounded bg-warning-soft px-1 py-0.5 text-metadata font-semibold uppercase tracking-normal text-warning">
                   {t('beta')}
                 </span>
               )}

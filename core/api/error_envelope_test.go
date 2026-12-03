@@ -1,11 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -13,17 +12,40 @@ import (
 	"testing"
 )
 
+// TestStableOpenAPIMatchesUnchangedSnapshot holds the core half of web/openapi/openapi.json to the
+// Community projection of the document this package builds. The snapshot also carries the module operations published as
+// stable (stable_module_operations.go); they come from the modules, which this package cannot
+// import, so they are set aside here and held by cmd/olivares's
+// TestStableOpenAPIMatchesCommittedSnapshot.
 func TestStableOpenAPIMatchesUnchangedSnapshot(t *testing.T) {
-	want, err := os.ReadFile("../../web/openapi/openapi.json")
+	raw, err := os.ReadFile("../../web/openapi/openapi.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := json.MarshalIndent(OpenAPIDocument(), "", "  ")
+	var want map[string]any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	paths, _ := want["paths"].(map[string]any)
+	for path := range paths {
+		if IsStableModulePath(path) {
+			delete(paths, path)
+		}
+	}
+	// The committed snapshot is the Community document, as `olivares openapi` prints it, so its
+	// core half is the Community projection of the core document. Both sides go through the
+	// same decoder, so the comparison is of the documents and not of how a number or a key is
+	// spelled.
+	built, err := json.Marshal(CommunityOpenAPI(OpenAPIDocument()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, bytes.TrimSpace(want)) {
-		t.Fatal("stable OpenAPI differs from the published snapshot")
+	var got map[string]any
+	if err := json.Unmarshal(built, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("the core half of the stable OpenAPI differs from the published snapshot")
 	}
 }
 

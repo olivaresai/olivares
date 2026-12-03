@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -235,7 +235,7 @@ func publishedLocales(t *testing.T, root string) []string {
 	if err := json.Unmarshal(out, &roster); err != nil {
 		t.Fatalf("the locale roster is not readable JSON: %v", err)
 	}
-	// An unrecognised schema is CANNOT LOOK, not "read it as the old one" — the
+	// An unrecognized schema is CANNOT LOOK, not "read it as the old one" — the
 	// rule the generator states for the same document.
 	if roster.Schema != "olivares.cli-ref-locales/1" {
 		t.Fatalf("the locale roster declares schema %q, which this test does not speak", roster.Schema)

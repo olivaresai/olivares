@@ -89,8 +89,8 @@
   "Forward to Splunk": {
     "de": "An Splunk weiterleiten"
   },
-  "From zero to a read/write access graph": {
-    "de": "Von null zum Lese-/Schreib-Zugriffsgraphen"
+  "From zero to your first session": {
+    "de": "Von null zur ersten Sitzung"
   },
   "Getting started by scenario": {
     "de": "Erste Schritte nach Szenario"
@@ -122,8 +122,8 @@
   "Health, SLA & uptime": {
     "de": "Health, SLA & Verfügbarkeit"
   },
-  "Honesty & limits": {
-    "de": "Ehrlichkeit & Grenzen"
+  "Limits": {
+    "de": "Grenzen"
   },
   "How this documentation is organized": {
     "de": "Wie diese Dokumentation aufgebaut ist"
@@ -185,8 +185,8 @@
   "Observability": {
     "de": "Observability"
   },
-  "Olivares AI control plane API": {
-    "de": "Olivares AI Control-Plane-API"
+  "Olivares AI REST API": {
+    "de": "Olivares AI REST-API"
   },
   "Open core & licensing": {
     "de": "Open Core & Lizenzierung"
@@ -203,8 +203,8 @@
   "Overview": {
     "de": "Übersicht"
   },
-  "Overview — the 36 selectable modules": {
-    "de": "Übersicht — die 36 auswählbaren Module"
+  "Overview — the 37 selectable modules": {
+    "de": "Übersicht — die 37 auswählbaren Module"
   },
   "Skills catalog & assignments": {
     "de": "Skills-Katalog & Zuweisungen"
@@ -214,9 +214,6 @@
   },
   "Paths by role": {
     "de": "Pfade nach Rolle"
-  },
-  "Positioning & fit": {
-    "de": "Positionierung & Einsatz"
   },
   "Posture export to control towers": {
     "de": "Posture-Export an Control Towers"
@@ -266,8 +263,8 @@
   "Security, guardrails & audit": {
     "de": "Sicherheit, Guardrails & Audit"
   },
-  "Self-host the control plane": {
-    "de": "Control Plane selbst hosten"
+  "Self-host Olivares AI": {
+    "de": "Olivares AI selbst hosten"
   },
   "Source & credential scoping": {
     "de": "Quellen- & Credential-Scoping"
@@ -304,5 +301,14 @@
   },
   "Your first hour (local, team, hybrid)": {
     "de": "Ihre erste Stunde (lokal, Team, hybrid)"
+  },
+  "Install Olivares AI on your network": {
+    "de": "Olivares AI in Ihrem Netzwerk installieren"
+  },
+  "Change the port and the certificate": {
+    "de": "Port und Zertifikat ändern"
+  },
+  "The server, for the sysadmin": {
+    "de": "Der Server, für Systemadministratoren"
   }
 }

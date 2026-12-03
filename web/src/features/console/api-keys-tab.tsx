@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -12,7 +12,8 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { copySecret } from '@/features/vault/clipboard'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -49,9 +50,10 @@ import {
   type RotateTokenResult,
   type TokenDTO,
 } from './api'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 
-/** El máximo que el repositorio genérico acepta (`maxLimit`, sqlstore/generic.go:29). */
+/** The maximum the generic repository accepts (`maxLimit`, sqlstore/generic.go:29). */
 const CONSOLE_PAGE = 1000
 
 const ROLES = ['viewer', 'editor', 'admin', 'owner'] as const
@@ -64,10 +66,10 @@ export function ApiKeysTab() {
   const [rotating, setRotating] = useState<TokenDTO | null>(null)
   const [newToken, setNewToken] = useState<string | null>(null)
 
-  // ⛔ ESTA LISTA ES DE CREDENCIALES VIVAS, y el recorte silencioso no oculta filas: oculta
-  //    TOKENS QUE SIGUEN AUTENTICANDO y a los que no se puede llegar para revocarlos desde la
-  //    UI. `handleListTokens` usa `parseListQuery` y publica `has_more`; sin `limit` el store
-  //    paginaba a 100 y la pantalla se leía «éstas son nuestras claves».
+  // ⛔ THIS LIST IS OF LIVE CREDENTIALS, and the silent truncation does not hide rows: it hides
+  //    TOKENS THAT STILL AUTHENTICATE and that cannot be reached to revoke them from the
+  //    UI. `handleListTokens` uses `parseListQuery` and publishes `has_more`; without `limit` the store
+  //    paginated at 100 and the screen read «these are our keys».
   const tokenParams = { limit: CONSOLE_PAGE }
   const tokensQuery = useQuery({
     queryKey: consoleKeys.tokens(activeTenant, tokenParams),
@@ -75,6 +77,7 @@ export function ApiKeysTab() {
   })
 
   const revokeMutation = usePrivilegedMutation<string, void>({
+    stepUpAction: 'apiKeys',
     mutationFn: (id) => consoleApi.revokeToken(id),
     invalidateKeys: () => [consoleKeys.tokens(activeTenant)],
     successMessage: t('console:apiKeys.revoked'),
@@ -119,12 +122,12 @@ export function ApiKeysTab() {
         </Button>
       </div>
 
-      {/* ⛔ UN SOLO AVISO POR LISTA, con el texto especifico. Aqui habia DOS —este y un
-          `<Badge>` heredado arriba— que decian lo mismo con palabras distintas, asi que ningun
-          `findByText` los delataba: la pantalla enseñaba el recorte dos veces y la bateria salia
-          verde. Contraste (F-01), reproducido con `getAllByText(/there are more/i)` = 2.
-          Se conserva el label de siempre y se gana el componente comun, que es el que el
-          trinquete sabe auditar. */}
+      {/* ⛔ A SINGLE NOTICE PER LIST, with the specific text. There were TWO here —this one and an
+          inherited `<Badge>` above— that said the same thing in different words, so no
+          `findByText` gave them away: the screen showed the truncation twice and the battery came out
+          green. Cross-check (F-01), reproduced with `getAllByText(/there are more/i)` = 2.
+          The usual label is kept and the common component is gained, which is the one the
+          ratchet knows how to audit. */}
       <ListTruncationBadge
         query={tokensQuery}
         label={t('console:apiKeys.truncated', { n: tokens.length })}
@@ -148,7 +151,10 @@ export function ApiKeysTab() {
           icon={<Key />}
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <XScroll
+          className="rounded-lg border border-border"
+          accessibleLabel={t('console:apiKeys.title')}
+        >
           <StaticTable>
             <thead>
               <tr>
@@ -221,7 +227,7 @@ export function ApiKeysTab() {
               ))}
             </tbody>
           </StaticTable>
-        </div>
+        </XScroll>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -265,13 +271,15 @@ export function ApiKeysTab() {
             .then(handleRotated)
             .catch((err) => {
               toast.error(
-                err instanceof Error ? err.message : 'Failed to rotate token',
+                err instanceof Error ? err.message : t('common:errors.generic'),
               )
             })
         }}
       />
 
-      <TokenRevealDialog token={newToken} onClose={() => setNewToken(null)} />
+      {newToken !== null && (
+        <TokenRevealDialog token={newToken} onClose={() => setNewToken(null)} />
+      )}
     </div>
   )
 }
@@ -304,7 +312,9 @@ function CreateTokenForm({
       const result = await consoleApi.issueToken(input)
       onCreated(result)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create token')
+      toast.error(
+        err instanceof Error ? err.message : t('common:errors.generic'),
+      )
     } finally {
       setPending(false)
     }
@@ -372,7 +382,7 @@ function CreateTokenForm({
         )}
       </div>
       <DialogFooter>
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose} offlineOk>
           {t('common:actions.cancel')}
         </Button>
         <Button
@@ -388,7 +398,8 @@ function CreateTokenForm({
   )
 }
 
-function TokenRevealDialog({
+/** The one sight of a new token's value; the console never shows it again. */
+export function TokenRevealDialog({
   token,
   onClose,
 }: {
@@ -397,13 +408,24 @@ function TokenRevealDialog({
 }) {
   const { t } = useTranslation(['console', 'common'])
   const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+    },
+    [],
+  )
 
   const handleCopy = useCallback(async () => {
     if (!token) return
-    await navigator.clipboard.writeText(token)
+    if (!(await copySecret(token))) {
+      toast.error(t('common:ui.copy.failed'))
+      return
+    }
     setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }, [token])
+    if (copyTimer.current) clearTimeout(copyTimer.current)
+    copyTimer.current = setTimeout(() => setCopied(false), 2000)
+  }, [token, t])
 
   return (
     <Dialog open={token !== null} onOpenChange={(o) => !o && onClose()}>
@@ -434,7 +456,7 @@ function TokenRevealDialog({
           </Button>
         </div>
         <DialogFooter>
-          <Button variant="primary" onClick={onClose}>
+          <Button variant="primary" onClick={onClose} offlineOk>
             {t('common:actions.close')}
           </Button>
         </DialogFooter>

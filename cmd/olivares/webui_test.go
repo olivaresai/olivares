@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -354,6 +354,22 @@ func TestSPA_SecurityHeaders(t *testing.T) {
 	}
 }
 
+// The pages a link opens with a single-use credential (the setup token, an invitation, a
+// pairing) send no Referer from anything they load: the fragment never reaches a request,
+// and an invitation issued with the token in its query does not pass it on either.
+func TestSPA_CredentialPagesSendNoReferrer(t *testing.T) {
+	h := newSPAHandler(sentinelAPI(), testWebFS())
+	for _, p := range []string{"/setup", "/accept-invite", "/accept-invite?token=olvi_old_secret", "/pair"} {
+		rr := do(h, http.MethodGet, p)
+		if rr.Code != http.StatusOK || rr.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("GET %s = %d, Referrer-Policy %q, want 200 and no-referrer", p, rr.Code, rr.Header().Get("Referrer-Policy"))
+		}
+		if strings.Contains(rr.Body.String(), "olvi_old_secret") {
+			t.Errorf("GET %s echoes the query's token in the document", p)
+		}
+	}
+}
+
 func TestSPA_NoTraversalOutOfBundle(t *testing.T) {
 	h := newSPAHandler(sentinelAPI(), testWebFS())
 	// A traversal attempt resolves within the bundle root and, finding nothing,
@@ -387,5 +403,28 @@ func TestSPA_LocalTLSDisablesWorkerBeforeBrowserFetch(t *testing.T) {
 		if got != direct {
 			t.Fatalf("local TLS marker = %v, direct TLS = %v", got, direct)
 		}
+	}
+}
+
+// A PDF the console reads is shown in a frame on a blob: URL the console makes from the
+// bytes it was given. blob: is the one source added to frame-src: a remote page still
+// cannot be framed, no other fetch directive gains blob:, and objects stay closed.
+func TestSPA_CSPFramesItselfAndItsOwnBlobsOnly(t *testing.T) {
+	directives := map[string]string{}
+	for _, d := range strings.Split(buildCSP("TESTNONCE"), ";") {
+		d = strings.TrimSpace(d)
+		name, _, _ := strings.Cut(d, " ")
+		directives[name] = d
+	}
+	if got := directives["frame-src"]; got != "frame-src 'self' blob:" {
+		t.Errorf("frame-src = %q, want the console's own origin and blob: only", got)
+	}
+	for _, name := range []string{"default-src", "script-src", "img-src", "connect-src", "worker-src", "object-src", "frame-ancestors"} {
+		if strings.Contains(directives[name], "blob:") {
+			t.Errorf("%s gained blob: %q; only frame-src may frame a blob", name, directives[name])
+		}
+	}
+	if directives["object-src"] != "object-src 'none'" {
+		t.Errorf("object-src = %q, want 'none'", directives["object-src"])
 	}
 }

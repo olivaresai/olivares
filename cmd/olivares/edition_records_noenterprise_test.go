@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,7 @@ import (
 // script as the Business sentence and exit 9.
 
 func TestCommunityHelpHidesLegalHoldAndErasure(t *testing.T) {
+	skipWithheldCommand(t, "compliance")
 	for _, path := range []string{"compliance holds", "compliance erasure", "compliance subject"} {
 		command, _, err := newRootCmd().Find(strings.Fields(path))
 		if err != nil || command == nil || command.Name() != strings.Fields(path)[1] {
@@ -31,6 +32,7 @@ func TestCommunityHelpHidesLegalHoldAndErasure(t *testing.T) {
 }
 
 func TestCommunityLegalHoldAndErasureRefusalIsTheEditionExit(t *testing.T) {
+	skipWithheldCommand(t, "compliance")
 	for _, tc := range []struct {
 		feature string
 		args    []string
@@ -46,10 +48,10 @@ func TestCommunityLegalHoldAndErasureRefusalIsTheEditionExit(t *testing.T) {
 		t.Run(strings.Join(tc.args, "-"), func(t *testing.T) {
 			server := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNotImplemented)
-				_, _ = w.Write([]byte(`{"error":{"code":"business_required","message":"Legal holds and erasure require Olivares Business."}}`))
+				_, _ = w.Write([]byte(`{"error":{"code":"business_required","message":"Legal holds and erasure require Olivares AI Business."}}`))
 			})
 			_, _, err := execRoot(t, lot3Args(server.URL, tc.args...)...)
-			want := tc.feature + " is a Business feature: " + pricingURL
+			want := tc.feature + " is part of Olivares AI Business: " + pricingURL
 			if err == nil || exitcode.From(err) != exitcode.Edition || err.Error() != want {
 				t.Fatalf("refusal = %v (exit %d); want %q and exit %d", err, exitcode.From(err), want, exitcode.Edition)
 			}

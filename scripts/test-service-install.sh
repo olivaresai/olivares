@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -68,10 +68,10 @@ mkdir -p "$e2e/payload/scripts" "$e2e/payload/packaging/service" "$e2e/fixture" 
 make_binary "$e2e/payload/olivares"
 cp "$root/scripts/install-service.sh" "$e2e/payload/scripts/"
 cp "$root/packaging/service/"* "$e2e/payload/packaging/service/"
-tar -C "$e2e/payload" -czf "$e2e/fixture/olivares_1.0_linux_amd64.tar.gz" \
+tar -C "$e2e/payload" -czf "$e2e/fixture/olivares_1.0.0_linux_amd64.tar.gz" \
   olivares scripts/install-service.sh packaging/service
-digest="$(sha256sum "$e2e/fixture/olivares_1.0_linux_amd64.tar.gz" | awk '{print $1}')"
-printf '%s  %s\n' "$digest" olivares_1.0_linux_amd64.tar.gz >"$e2e/fixture/checksums.txt"
+digest="$(sha256sum "$e2e/fixture/olivares_1.0.0_linux_amd64.tar.gz" | awk '{print $1}')"
+printf '%s  %s\n' "$digest" olivares_1.0.0_linux_amd64.tar.gz >"$e2e/fixture/checksums.txt"
 printf '%s\n' test-signature >"$e2e/fixture/checksums.txt.sig"
 printf '%s\n' test-certificate >"$e2e/fixture/checksums.txt.pem"
 cat >"$e2e/fakebin/curl" <<'FAKECURL'
@@ -93,17 +93,17 @@ cat >"$e2e/fakebin/cosign" <<'FAKECOSIGN'
 exit 0
 FAKECOSIGN
 chmod 0755 "$e2e/fakebin/curl" "$e2e/fakebin/cosign"
-rendered="$e2e/olivares-install-1.0.sh"
-bash "$root/scripts/render-release-installer.sh" 1.0 "$rendered"
+rendered="$e2e/olivares-install-1.0.0.sh"
+bash "$root/scripts/render-release-installer.sh" 1.0.0 "$rendered"
 expect_rc 0 "signed second stage installs its archived user-service adapter" \
   env FIXTURE="$e2e/fixture" HOME="$e2e/home" OLIVARES_OS=linux OLIVARES_ARCH=amd64 \
   OLIVARES_GITHUB_URL=https://fixture.invalid PATH="$e2e/fakebin:/usr/bin:/bin" \
-  /bin/sh "$rendered" --version 1.0 --bindir "$e2e/home/.local/bin" --user --init systemd
+  /bin/sh "$rendered" --version 1.0.0 --bindir "$e2e/home/.local/bin" --user --init systemd
 [[ -x "$e2e/home/.local/bin/olivares" ]]
 [[ -f "$e2e/home/.config/systemd/user/olivares.service" ]]
 [[ -f "$e2e/home/.local/share/olivares/install-manifest.json" ]]
 grep -Fq 'result-json: {"schema":"olivares.ai/service-install-result/v1"' "$scratch/out"
-grep -Fq "journalctl --user -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'" \
+grep -Fq "first-boot setup: '$e2e/home/.local/bin/olivares' first-boot --new-token --data-dir '$e2e/home/.local/share/olivares'" \
   "$scratch/out"
 case_ok "signed second stage leaves a machine-readable local ownership manifest"
 
@@ -118,7 +118,10 @@ expect_rc 0 "systemd system adapter stages modes, config and manifest" \
 [[ "$(stat -c '%a' "$stage/etc/olivares/olivares.env")" = 640 ]]
 [[ "$(stat -c '%a' "$stage/etc/systemd/system/olivares.service")" = 644 ]]
 grep -Fq 'User=olivares' "$stage/etc/systemd/system/olivares.service"
-grep -Fq "journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'" \
+# A system service binds a console port below 1024 (443) with one ambient capability.
+grep -Fqx 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE' "$stage/etc/systemd/system/olivares.service"
+grep -Fqx 'AmbientCapabilities=CAP_NET_BIND_SERVICE' "$stage/etc/systemd/system/olivares.service"
+grep -Fq "first-boot setup: sudo '/opt/olivares/bin/olivares' first-boot --new-token --data-dir '/var/lib/olivares'" \
   "$scratch/out"
 grep -Fq 'https://127.0.0.1:8443' "$scratch/out" || true
 python3 - "$stage/var/lib/olivares/install-manifest.json" <<'PY'
@@ -139,13 +142,42 @@ sh "$root/scripts/render-package-systemd.sh" > "$scratch/rendered.service"
 # and 0755 when none is set.
 expect_rc 0 "the package unit render keeps the data directory private" \
   grep -qx 'StateDirectoryMode=0750' "$scratch/rendered.service"
+expect_rc 0 "the package unit render exposes a runtime discovery directory" \
+  grep -qx 'RuntimeDirectory=olivares' "$scratch/rendered.service"
+expect_rc 0 "the package unit render sets 0755 on the runtime discovery directory" \
+  grep -qx 'RuntimeDirectoryMode=0755' "$scratch/rendered.service"
+# systemd applies the last RuntimeDirectoryMode= to every RuntimeDirectory=: a second line overrides
+# the first (0700 then 0755 left 0755), so each unit names its directory and its mode once.
+for unit in "package:$scratch/rendered.service" "installer:$stage/etc/systemd/system/olivares.service"; do
+  expect_rc 0 "the ${unit%%:*} unit names RuntimeDirectory= once" \
+    test "$(grep -c '^RuntimeDirectory=' "${unit#*:}")" = 1
+  expect_rc 0 "the ${unit%%:*} unit names RuntimeDirectoryMode= once" \
+    test "$(grep -c '^RuntimeDirectoryMode=' "${unit#*:}")" = 1
+done
+expect_rc 0 "the installer's unit keeps the runtime directory at 0700" \
+  grep -qx 'RuntimeDirectoryMode=0700' "$stage/etc/systemd/system/olivares.service"
+# The render refuses a template whose runtime directory mode it would not be the only one to set.
+mini="$scratch/render-mutant"
+mkdir -p "$mini/scripts" "$mini/packaging/service"
+cp "$root/scripts/render-package-systemd.sh" "$mini/scripts/"
+sed 's/^RuntimeDirectoryMode=0700$/&\nRuntimeDirectoryMode=0755/' "$root/packaging/service/systemd.service" \
+  > "$mini/packaging/service/systemd.service"
+expect_rc 1 "mutant: a template with a second RuntimeDirectoryMode= is refused by the render" \
+  sh "$mini/scripts/render-package-systemd.sh"
+sed '/^RuntimeDirectoryMode=0700$/d' "$root/packaging/service/systemd.service" \
+  > "$mini/packaging/service/systemd.service"
+expect_rc 1 "mutant: a template with no RuntimeDirectoryMode=0700 to widen is refused by the render" \
+  sh "$mini/scripts/render-package-systemd.sh"
 expect_rc 0 "checked-in package unit matches the template render" \
   cmp "$scratch/rendered.service" "$root/packaging/systemd/olivares.service"
 # Package and archive installs use the same unit. Only the binary location and
-# package-owned StateDirectory (and its mode) differ; all policy and command bytes must agree.
+# package-owned StateDirectory/RuntimeDirectory (and their modes) differ; all policy and command bytes must agree.
 sed 's|/opt/olivares/bin/olivares|/usr/bin/olivares|g' \
   "$stage/etc/systemd/system/olivares.service" > "$scratch/installer.service"
-sed '/^# Generated by scripts\/render-package-systemd.sh/d; /^StateDirectory=olivares$/d; /^StateDirectoryMode=0750$/d' \
+# The package owns its state directory lines (@STATE_DIRECTORY_LINE@) and its runtime directory's
+# 0755, where the installer keeps 0700: the template's one RuntimeDirectory=olivares is policy both
+# units keep.
+sed '/^# Generated by scripts\/render-package-systemd.sh/d; /^StateDirectory=olivares$/d; /^StateDirectoryMode=0750$/d; s/^RuntimeDirectoryMode=0755$/RuntimeDirectoryMode=0700/' \
   "$root/packaging/systemd/olivares.service" > "$scratch/package.service"
 expect_rc 0 "package and installer systemd units share one template" \
   diff -u "$scratch/installer.service" "$scratch/package.service"
@@ -245,7 +277,7 @@ if grep -q '^BindPaths=' "$unit"; then
   printf 'default unit gained a folder-specific bind mount\n' >&2; exit 1
 fi
 grep -Fqx 'SystemCallFilter=@system-service landlock_create_ruleset landlock_add_rule landlock_restrict_self' "$unit"
-grep -Fqx 'RestrictNamespaces=user net mnt' "$unit"
+grep -Fqx 'RestrictNamespaces=user net mnt pid ipc' "$unit"
 grep -Fqx 'SystemCallFilter=mount' "$unit"
 case_ok "default unit supports Node and chosen folders without a second installer"
 
@@ -454,8 +486,11 @@ expect_rc 0 "a user service keeps chosen temporary folders visible" \
 user_unit="$user_tmp_root$user_home/.config/systemd/user/olivares.service"
 grep -Fqx 'PrivateTmp=false' "$user_unit"
 grep -Fqx 'ProtectHome=false' "$user_unit"
-grep -Fqx 'RestrictNamespaces=user net mnt' "$user_unit"
+grep -Fqx 'RestrictNamespaces=user net mnt pid ipc' "$user_unit"
 grep -Fqx 'SystemCallFilter=mount' "$user_unit"
+# A user service manager has no capability to give: the user unit asks for none.
+grep -Fqx 'CapabilityBoundingSet=' "$user_unit"
+grep -Fqx 'AmbientCapabilities=' "$user_unit"
 if grep -q '^BindPaths=' "$user_unit"; then exit 1; fi
 
 expect_rc 1 "mutant: data directory under /proc is refused as an API file system" \
@@ -660,7 +695,21 @@ FAKESLEEP
 [ "$1" = "+%s" ] || exec /bin/date "$@"
 cat "$CLOCK_FILE"
 FAKEDATE
-  chmod 0755 "$dir/fakebin/systemctl" "$dir/fakebin/curl" "$dir/fakebin/sleep" "$dir/fakebin/date"
+  # logind: LINGER is the account's answer (yes by default), LINGER_GRANT=yes makes the
+  # account's own enable-linger succeed. The host's own logind is never asked.
+  cat >"$dir/fakebin/loginctl" <<'FAKELOGINCTL'
+#!/bin/sh
+printf 'loginctl %s\n' "$*" >>"$INIT_LOG"
+state="${INIT_LOG%/*}/linger"
+case "$*" in
+  "show-user "*" --property=Linger --value") cat "$state" 2>/dev/null || printf '%s\n' "${LINGER:-yes}" ;;
+  "--no-ask-password enable-linger "*)
+    [ "${LINGER_GRANT:-no}" = yes ] || { printf 'Could not enable linger: Access denied\n' >&2; exit 1; }
+    printf 'yes\n' >"$state" ;;
+esac
+exit 0
+FAKELOGINCTL
+  chmod 0755 "$dir/fakebin/systemctl" "$dir/fakebin/curl" "$dir/fakebin/sleep" "$dir/fakebin/date" "$dir/fakebin/loginctl"
   printf '%s\n' 1700000000 >"$dir/clock"
   printf '%s\n' "$dir"
 }
@@ -687,7 +736,7 @@ request_count() { grep -c . "$1/requests.log"; }
 max_time_of() {
   sed -n "${2}p" "$1/requests.log" | sed 's/.*--max-time \([0-9][0-9]*\).*/\1/'
 }
-window="first-boot setup: journalctl --user -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'"
+window="first-boot --new-token --data-dir"
 
 # Case 1 — positive control. A first boot that answers must still install, start
 # and report success, with no failure diagnosis anywhere in its output.
@@ -706,6 +755,23 @@ if grep -Fq 'local readiness diagnosis' "$scratch/out" "$scratch/err"; then
   exit 1
 fi
 case_ok "a healthy first boot needs exactly one attempt over both endpoints"
+
+# A user service runs only while its user manager runs: an account that already lingers is left
+# alone; one that does not asks logind itself, without a password prompt; one logind refuses is
+# told the one root command, and the install still succeeds.
+grep -Fq 'loginctl show-user' "$healthy/init.log"
+if grep -Fq 'enable-linger' "$healthy/init.log" "$scratch/out" "$scratch/err"; then
+  printf 'an account that lingers was asked to linger again\n' >&2
+  exit 1
+fi
+lingered="$(start_fixture start-linger-granted modern)"
+LINGER=no LINGER_GRANT=yes start_run "$lingered" 0 "an account that may linger is made to" 0 0 0 0
+grep -Fq "loginctl --no-ask-password enable-linger $(id -un)" "$lingered/init.log"
+grep -Fq 'now starts at boot and outlives a sign-out' "$scratch/out"
+refused="$(start_fixture start-linger-refused modern)"
+LINGER=no start_run "$refused" 0 "an account logind refuses is told the root command" 0 0 0 0
+grep -Fq "keep its user manager running with: sudo loginctl enable-linger $(id -un)" "$scratch/err"
+case_ok "a user service's account lingers, or is told the one root command that makes it"
 
 # Every request carries its own connect and total limit, and with the whole
 # budget left those are the configured values. Read from the fixture's argv log,
@@ -861,6 +927,12 @@ sed -i '0,/`MemoryDenyWriteExecute=false`/s//`MemoryDenyWriteExecute`/' \
 expect_docs_red 1 "mutant: a translated page naming a relaxed directive as on is red" \
   'de/how-to/install-from-packages.md: bare `MemoryDenyWriteExecute` reads as on'
 
+# INSTALL.md names no directive; one it does name is read against the packages' unit.
+mutant="$(make_mutant docs-install-md)"
+printf '\nThe unit sets `ProtectHome=true`.\n' >>"$mutant/INSTALL.md"
+expect_docs_red 1 "mutant: INSTALL.md that claims ProtectHome=true is red" \
+  'INSTALL.md: `ProtectHome=true`, unit sets'
+
 mutant="$(make_mutant docs-unknown-directive)"
 sed -i 's/`ProtectHome=false`/`ProtectHom=false`/' \
   "$mutant/docs-site/src/content/docs/how-to/install-from-packages.md"
@@ -873,9 +945,14 @@ expect_docs_red 1 "mutant: a unit change the install docs do not follow is red" 
   'how-to/install-from-packages.md: `PrivateTmp=false`, unit sets'
 
 mutant="$(make_mutant unit-no-mount-namespace)"
-sed -i 's/^RestrictNamespaces=user net mnt$/RestrictNamespaces=user net/' "$mutant/packaging/service/systemd.service"
-expect_docs_red 1 "mutant: a unit that denies the session mount namespace is red" \
-  'packaging/service/systemd.service denies the session mount namespace'
+sed -i 's/^RestrictNamespaces=user net mnt pid ipc$/RestrictNamespaces=user net/' "$mutant/packaging/service/systemd.service"
+expect_docs_red 1 "mutant: a unit that denies a namespace a session starts in is red" \
+  'packaging/service/systemd.service denies a namespace a session starts in'
+
+mutant="$(make_mutant unit-covers-proc)"
+sed -i 's/^ProtectControlGroups=true$/&\nProtectKernelLogs=true/' "$mutant/packaging/systemd/olivares.service"
+expect_docs_red 1 "mutant: a unit that covers entries of /proc is red" \
+  'packaging/systemd/olivares.service covers entries of /proc'
 
 mutant="$(make_mutant unit-no-mount-call)"
 sed -i '/^SystemCallFilter=mount$/d' "$mutant/packaging/systemd/olivares.service"
@@ -911,6 +988,16 @@ sed -i 's/^SystemCallFilter=setpriority$/&\nSystemCallFilter=~@resources/' "$mut
 expect_docs_red 1 "mutant: a later line that removes setpriority again is red" \
   "packaging/systemd/olivares.service denies the setpriority syscall"
 
+mutant="$(make_mutant unit-refused-call-ends-caller)"
+sed -i '/^SystemCallErrorNumber=EPERM$/d' "$mutant/packaging/systemd/olivares.service"
+expect_docs_red 1 "mutant: a unit that ends the caller of a refused call is red" \
+  "packaging/systemd/olivares.service ends the caller of a refused system call"
+
+mutant="$(make_mutant unit-refused-call-reset-later)"
+sed -i 's/^SystemCallErrorNumber=EPERM$/&\nSystemCallErrorNumber=kill/' "$mutant/packaging/service/systemd.service"
+expect_docs_red 1 "mutant: a later line that ends the caller again is red" \
+  "packaging/service/systemd.service ends the caller of a refused system call"
+
 mutant="$(make_mutant frozen-template-edited)"
 printf '# edited\n' >> "$mutant/packaging/service/systemd-0.2.service"
 expect_docs_red 1 "mutant: an edit to a frozen upgrade-recognition template is red" \
@@ -933,9 +1020,9 @@ expect_rc 1 "mutant: first boot without readyz is red" \
   env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-service-install.sh"
 
 mutant="$(make_mutant first-boot-window)"
-sed -i "s#sed -n '/FIRST-BOOT SETUP/,/========================/p'#journalctl -n 20#" \
+sed -i "s#first-boot --new-token --data-dir#journalctl -u#" \
   "$mutant/scripts/install-service.sh"
-expect_rc 1 "mutant: truncated first-boot window is red" \
+expect_rc 1 "mutant: a hint that sends the operator to the journal for the token is red" \
   env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-service-install.sh"
 
 mutant="$(make_mutant unbounded-request)"
@@ -999,5 +1086,82 @@ expect_rc 1 "mutant: reading the remaining budget only after both requests still
 [[ "$(request_count "$late_clock")" -eq 61 ]]
 grep -Fq 'over 181s, bounded at 180 attempts and 180s' "$scratch/err"
 case_ok "mutant: it overruns the deadline it names, which the wall-clock case forbids"
+
+# Implicit privilege: the installers never run sudo, but they may print a root step for the person
+# to run (install.sh's AppArmor step). The scan reads the installers as the shell does. Text a print
+# command writes to the terminal is no privilege; every form the shell runs, or that turns text into
+# a command, is: text written to a file, a pipe or a substitution, and a shell behind a wrapper.
+# The line-matching scan before it failed the printed step and the usage text, and missed every
+# executed form below except the plain command and the here-document written to a file.
+privilege=0
+privilege_case() { # privilege_case <rc> <label> <snippet> [<finding>]
+  privilege=$((privilege + 1))
+  mutant="$(make_mutant "privilege-$privilege")"
+  printf '\n%s\n' "$3" >>"$mutant/scripts/install-service.sh"
+  if [[ "$1" -eq 0 ]]; then
+    expect_rc 0 "$2" env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-service-install.sh"
+  else
+    expect_docs_red 1 "$2" "$4"
+  fi
+}
+privilege_case 0 "privilege: a root step printed with | sudo tee is an instruction, not privilege" \
+  "say \"run as root: printf 'x' | sudo tee /etc/x >/dev/null && sudo apparmor_parser -r /etc/x\""
+privilege_case 0 "privilege: a printed command that starts with sudo is an instruction" \
+  "printf '%s\\n' 'sudo apparmor_parser -r /etc/apparmor.d/x'"
+privilege_case 0 "privilege: usage text a cat here-document prints is an instruction" \
+  "usage_root() {
+  cat <<'EOF'
+sudo apt install olivares
+EOF
+}"
+privilege_case 1 "privilege: sudo as a command is red" "sudo true" "runs sudo"
+privilege_case 1 "privilege: sudo by its path is red" "/usr/bin/sudo true" "runs sudo"
+privilege_case 1 "privilege: a quoted or escaped sudo command is red" "\"sudo\" true; \\sudo true" "runs sudo"
+privilege_case 1 "privilege: sudo after if is red" "if sudo true; then :; fi" "sudo outside quoted text"
+privilege_case 1 "privilege: sudo given to another command is red" "env sudo true" "runs sudo"
+privilege_case 1 "privilege: sudo in a command substitution is red" "x=\"\$(sudo id -u)\"" "runs sudo"
+privilege_case 1 "privilege: sudo in a backquoted substitution, even inside printed text, is red" \
+  "say \"uid \`sudo id -u\`\"" "runs sudo"
+privilege_case 1 "privilege: sudo in text eval runs is red" "eval \"sudo true\"" "eval runs text as commands"
+privilege_case 1 "privilege: sudo in text sh -c runs is red" "sh -c 'sudo true'" "sudo in text that no print command writes to the terminal (sh)"
+privilege_case 1 "privilege: printed text piped into a shell is red" "printf 'sudo true\\n' | sh" "sh reads commands from text or its input"
+privilege_case 1 "privilege: sudo kept in a variable is red" "step='sudo tee /etc/x'" "sudo in text that no print command writes to the terminal (a variable assignment)"
+privilege_case 1 "privilege: sudo in a here-document written to a file is red" \
+  "cat >/tmp/olivares-step.sh <<EOF
+sudo true
+EOF" "sudo in a here-document that is not printed to the terminal (cat)"
+
+# Printed means written to the terminal: text redirected to a file, piped on or captured is not
+# printed (review of 9795107d: each of these passed as printed).
+privilege_case 1 "privilege: printed text written to a file a shell runs is red" "printf 'sudo true' > f; sh f" \
+  "(printf, whose output does not reach the terminal)"
+privilege_case 1 "privilege: printed text piped into env sh is red" "say 'sudo true' | env sh" \
+  "(say, whose output does not reach the terminal)"
+privilege_case 1 "privilege: printed text piped into command bash is red" "say 'sudo true' | command bash" \
+  "(say, whose output does not reach the terminal)"
+privilege_case 1 "privilege: printed text piped into xargs sh -c is red" "say 'sudo true' | xargs sh -c" \
+  "(say, whose output does not reach the terminal)"
+privilege_case 1 "privilege: printed text written to a file and sourced is red" "echo 'sudo true' > f; . f" \
+  "(echo, whose output does not reach the terminal)"
+privilege_case 1 "privilege: printed text captured in a variable is red" "step=\"\$(say 'sudo true')\"" \
+  "(say, whose output does not reach the terminal)"
+privilege_case 1 "privilege: printed text sent to another descriptor is red" "say 'sudo true' >&3" \
+  "(say, whose output does not reach the terminal)"
+privilege_case 0 "privilege: printed text sent to the error output is still printed" "err \"run as root: sudo true\" >&2"
+# A shell behind a wrapper, or a file the script writes run as commands, is red even when the text
+# it runs holds no sudo the scan can see.
+for wrapper in "env -i PATH=/bin" command exec "xargs -I {}" "timeout -k 5 10" "nice -n 5" nohup "stdbuf -oL"; do
+  privilege_case 1 "privilege: a shell behind $wrapper reading piped text is red" "say \"\$step\" | $wrapper sh" \
+    "sh reads commands from text or its input"
+done
+privilege_case 1 "privilege: a written file sourced is red" "say \"\$step\" > \"\$tmp/step\"; source \"\$tmp/step\"" \
+  "source runs a file this script writes as commands"
+privilege_case 1 "privilege: a written file given to a shell is red" "say \"\$step\" > \"\$tmp/step\"; sh \"\$tmp/step\"" \
+  "sh runs a file this script writes as commands"
+privilege_case 0 "privilege: command -v sh runs nothing" "command -v sh >/dev/null"
+
+mutant="$(make_mutant privilege-unit)"
+sed -i 's|^ExecStart=|ExecStartPre=/usr/bin/sudo true\nExecStart=|' "$mutant/packaging/service/systemd.service"
+expect_docs_red 1 "privilege: sudo in a service unit is red" "systemd.service:"
 
 printf '1..%d\n' "$passes"

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -48,6 +48,9 @@ func TestProcRunnerSessionProcessesEndWhenEngineIsKilled(t *testing.T) {
 	}
 	for _, mode := range []string{"pipes", "pty", "landlock", "landlock-network", "pipes-storm"} {
 		t.Run(mode, func(t *testing.T) {
+			if !inFixtureProcessView(t) {
+				return
+			}
 			if strings.HasPrefix(mode, "landlock") {
 				if s := confine.Probe(); s.Mode != confine.ModeLandlock {
 					t.Fatal("this reproducer requires Landlock: " + s.Reason)
@@ -78,21 +81,18 @@ func TestProcRunnerSessionProcessesEndWhenEngineIsKilled(t *testing.T) {
 			if !waitForFile(filepath.Join(dir, "ready")) {
 				t.Fatal("the session never reached the exec")
 			}
-			// Never leave the sleeps behind when the assertion below fails.
-			defer func() { _ = syscall.Kill(-child, syscall.SIGKILL) }()
 			if mode == "pipes-storm" {
-				// Never leave the storm behind when the assertion below fails.
-				defer func() {
-					for _, pid := range stormPIDs() {
-						_ = syscall.Kill(pid, syscall.SIGKILL)
-					}
-				}()
 				time.Sleep(time.Second) // let the session fork for a while
+				if fixtureProcessCount(t, "sleep", stormSleep) == 0 {
+					t.Fatal("the storm never started a process in the fixture")
+				}
 			}
 			chain := append([]int{child}, descendantsOf(child)...)
-			started := sessionStartedPIDs(t, dir)
+			started := sessionStartedPIDs(t, dir, child)
 			for _, own := range started {
-				defer func() { _ = syscall.Kill(own.pid, syscall.SIGKILL) }()
+				if endsWithin(own.pid, 0) {
+					t.Fatalf("the session's %s process was already gone before the engine was killed", own.kind)
+				}
 			}
 			if err := engine.Process.Kill(); err != nil {
 				t.Fatal(err)
@@ -100,19 +100,19 @@ func TestProcRunnerSessionProcessesEndWhenEngineIsKilled(t *testing.T) {
 			_ = engine.Wait()
 			engineGone = true
 			for _, pid := range chain {
-				if !endsWithin(pid, 5*time.Second) {
+				if !endsWithin(pid, testHangBound) {
 					t.Errorf("process %d of the session's launch chain (the engine started %d) is still alive 5s after the engine was killed with SIGKILL", pid, child)
 				}
 			}
 			if mode == "pipes-storm" {
 				// Processes the session was still starting when the engine died are in no
 				// list taken before: look for them by what they run.
-				if n := stormLive(5 * time.Second); n > 0 {
+				if n := stormLive(t, 5*time.Second); n > 0 {
 					t.Errorf("%d of the processes a session kept starting are still alive 5s after the engine was killed with SIGKILL", n)
 				}
 			}
 			for _, own := range started {
-				if !endsWithin(own.pid, 5*time.Second) {
+				if !endsWithin(own.pid, testHangBound) {
 					t.Errorf("%s process %d, started by the session for itself, is still alive 5s after the engine was killed with SIGKILL", own.kind, own.pid)
 				}
 			}
@@ -195,7 +195,7 @@ type startedProcess struct {
 // sessionStartedPIDs reads the pids the session published, which is the only
 // way to find a process the kernel has moved away from the session's own tree.
 // A file is absent only when the host has no setsid(1).
-func sessionStartedPIDs(t *testing.T, dir string) []startedProcess {
+func sessionStartedPIDs(t *testing.T, dir string, child int) []startedProcess {
 	t.Helper()
 	var out []startedProcess
 	for _, f := range sessionStartedFiles {
@@ -207,44 +207,55 @@ func sessionStartedPIDs(t *testing.T, dir string) []startedProcess {
 			}
 			t.Fatalf("the session never published %s", f.file)
 		}
-		out = append(out, startedProcess{waitForPID(t, path), f.kind})
+		out = append(out, startedProcess{inTestView(t, child, waitForPID(t, path)), f.kind})
 	}
 	return out
 }
 
-// stormSleep is how long the processes of the storm mode run: distinctive, so a
-// scan of /proc finds them and nothing else.
-const stormSleep = "6137"
-
-// stormPIDs lists the live processes of the storm, by the program they run.
-func stormPIDs() []int {
-	var pids []int
-	entries, _ := os.ReadDir("/proc")
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
+// inTestView is the number, in this test's view of processes, of the process the session
+// published as pid. A session with a private view of processes (confine.PrivateProcesses)
+// numbers its processes in a PID namespace of its own, below the process the engine started
+// (child, the guard); a session without one shares the test's numbers.
+func inTestView(t *testing.T, child, pid int) int {
+	t.Helper()
+	self, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil {
+		t.Fatalf("this test's PID namespace: %v", err)
+	}
+	private := false
+	for _, p := range append([]int{child}, descendantsOf(child)...) {
+		ns, err := os.Readlink("/proc/" + strconv.Itoa(p) + "/ns/pid")
+		if err != nil || ns == self {
+			continue
+		}
+		private = true
+		status, err := os.ReadFile("/proc/" + strconv.Itoa(p) + "/status")
 		if err != nil {
 			continue
 		}
-		cmdline, err := os.ReadFile("/proc/" + e.Name() + "/cmdline")
-		if err != nil || string(cmdline) != "sleep\x00"+stormSleep+"\x00" {
-			continue
-		}
-		if stat, err := os.ReadFile("/proc/" + e.Name() + "/stat"); err == nil {
-			if i := strings.LastIndexByte(string(stat), ')'); i >= 0 && strings.HasPrefix(string(stat[i+1:]), " Z") {
-				continue
+		for _, line := range strings.Split(string(status), "\n") {
+			numbers, ok := strings.CutPrefix(line, "NSpid:")
+			if fields := strings.Fields(numbers); ok && len(fields) > 1 && fields[len(fields)-1] == strconv.Itoa(pid) {
+				return p
 			}
 		}
-		pids = append(pids, pid)
 	}
-	return pids
+	if private {
+		t.Fatalf("no process of the session's PID namespace is its process %d", pid)
+	}
+	return pid
 }
+
+// stormSleep identifies the continuously started commands in the fixture's own procfs.
+const stormSleep = "6137"
 
 // stormLive waits up to d for the storm's processes to end and returns how many
 // still live.
-func stormLive(d time.Duration) int {
+func stormLive(t *testing.T, d time.Duration) int {
+	t.Helper()
 	deadline := time.Now().Add(d)
 	for {
-		n := len(stormPIDs())
+		n := fixtureProcessCount(t, "sleep", stormSleep)
 		if n == 0 || time.Now().After(deadline) {
 			return n
 		}

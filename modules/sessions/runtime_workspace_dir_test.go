@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -607,7 +607,7 @@ func TestReleaseKeepsADirectoryTheOperatorRegisteredAsAWorkspace(t *testing.T) {
 // A registered workspace has canonicalised its root since
 // (filepath.EvalSymlinks, workspace.go); the session root now does the same, and
 // the purge compares CANONICAL paths on both sides — so the same directory
-// written in either spelling is recognised as the same directory.
+// written in either spelling is recognized as the same directory.
 func TestASessionWorkspaceRootUnderASymlinkedParentIsCanonicalised(t *testing.T) {
 	t.Parallel()
 

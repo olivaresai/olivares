@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -44,10 +44,17 @@ func TestBareOlivaresTextOnAPipeIsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("olivares: %v", err)
 	}
-	want, err := os.ReadFile(filepath.Join("testdata", "root_status.golden.txt"))
+	golden := "root_status.golden.txt"
+	if thisEdition.name != "community" {
+		golden = "root_status." + thisEdition.name + ".golden.txt"
+	}
+	want, err := os.ReadFile(filepath.Join("testdata", golden))
 	if err != nil {
 		t.Fatalf("read the golden file: %v", err)
 	}
+	// The golden text is the whole Community list; a build that withholds a command does not
+	// list it under «Start here» (it is hidden: edition_withheld_cmds.go).
+	want = []byte(withoutWithheldStartLines(string(want)))
 	if out != string(want) {
 		t.Fatalf("bare olivares text on a pipe changed:\ngot:\n%q\nwant:\n%q", out, want)
 	}
@@ -64,4 +71,20 @@ func TestBareOlivaresTextOnAPipeIsUnchanged(t *testing.T) {
 			t.Fatalf("bare olivares text lost %q:\n%s", want, out)
 		}
 	}
+}
+
+// withoutWithheldStartLines drops from a golden root text the «Start here» lines of the
+// commands this build withholds.
+func withoutWithheldStartLines(text string) string {
+	lines := strings.SplitAfter(text, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if rest, ok := strings.CutPrefix(line, "  "); ok {
+			if fields := strings.Fields(rest); len(fields) > 0 && withheldInThisBuild(fields[:1]) {
+				continue
+			}
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "")
 }

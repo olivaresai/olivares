@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # test-web-e2e-boot.sh — battery for scripts/lib/engine-boot.sh.
 #
 # It sources the SUBJECT ITSELF and drives it with fake engines: a stranger already on the
-# port, a binary that dies on start, one that never answers, one healthy but tokenless, and
-# one that works. No pnpm, no web bundle, no Go build, no real engine — which is the whole
+# port, a binary that dies on start, one that never answers, one healthy but tokenless, one
+# whose token line arrives after /healthz answers, and one that works; and it runs
+# console-first-use.sh twice at once on stand-ins. No pnpm, no web bundle, no Go build, no real engine — which is the whole
 # point, because inline in web-e2e.sh these paths could not be reached in under ten minutes
 # and so were never reached at all.
 #
@@ -125,11 +126,48 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'ok')
     def log_message(s,*a): pass
 http.server.HTTPServer(('127.0.0.1', int('\${port}')), H).serve_forever()" ;;
+late)     exec python3 -c "
+import http.server,sys,threading
+def token(): print('one-time setup token: olst_TESTTOKEN42', flush=True)
+class H(http.server.BaseHTTPRequestHandler):
+    told = False
+    def do_GET(s):
+        s.send_response(200); s.end_headers(); s.wfile.write(b'ok')
+        if not H.told: H.told = True; threading.Timer(1, token).start()
+    def log_message(s,*a): pass
+http.server.HTTPServer(('127.0.0.1', int('\${port}')), H).serve_forever()" ;;
 good)     echo "one-time setup token: olst_TESTTOKEN42"
           exec python3 -c "
 import http.server,sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'ok')
+    def log_message(s,*a): pass
+http.server.HTTPServer(('127.0.0.1', int('\${port}')), H).serve_forever()" ;;
+lostrace) [ -e "\${LOST_MARK}" ] || { : >"\${LOST_MARK}"; echo "listener failed: listen tcp 127.0.0.1:\${port}: bind: address already in use"; exit 1; }
+          token="olst_RACE\$\$"; echo "one-time setup token: \${token}"
+          exec python3 -c "
+import http.server,sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'\${token}')
+    def log_message(s,*a): pass
+http.server.HTTPServer(('127.0.0.1', int('\${port}')), H).serve_forever()" ;;
+own)      token="olst_OWN\$\$"; echo "one-time setup token: \${token}"
+          exec python3 -c "
+import http.server,sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'\${token}')
+    def log_message(s,*a): pass
+http.server.HTTPServer(('127.0.0.1', int('\${port}')), H).serve_forever()" ;;
+verbose)  token="olst_TESTTOKEN123"
+          echo "one-time setup token: \${token}"
+          python3 -c '
+for i in range(1, 501):
+    print(f"2026-11-30T09:00:00Z INFO engine boot step {i:04d} module=core posture=ready pad=" + "x" * 96)
+'
+          exec python3 -c "
+import http.server,sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'\${token}')
     def log_message(s,*a): pass
 http.server.HTTPServer(('127.0.0.1', int('\${port}')), H).serve_forever()" ;;
 esac
@@ -332,19 +370,49 @@ fi
 P=$((BASE_PORT + 6))
 fake_engine "${WORK}/bin-deaf" deaf
 PF="${WORK}/pids.$RANDOM"; : >"$PF"
-out="$(boot_engine_at "${WORK}/bin-deaf" "${P}" "${WORK}/d4" "$PF" 2>&1)"
+# 4 polls (2 s), named: the default bound is a fresh engine's measured boot on a loaded host,
+# minutes, and a deaf engine would hold the battery that long.
+out="$(boot_engine_at "${WORK}/bin-deaf" "${P}" "${WORK}/d4" "$PF" 4 2>&1)"
 rc=$?
 check "alive but deaf is reported as never accepting connections" 1 "never accepted connections" "${rc}" "${out}"
+while read -r p _rest; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done <"$PF"
+
+# --- 4b. the default bound is the measured one (scripts/lib/engine-ready.sh) -----------
+# A fixed 40 polls (20 s) stopped first-boot runs while a fresh engine was still starting on a
+# loaded host. With no count given, the bound is ENGINE_READY_BOUND_S seconds, two polls each.
+P=$((BASE_PORT + 14))
+fake_engine "${WORK}/bin-deaf2" deaf
+PF="${WORK}/pids.$RANDOM"; : >"$PF"
+out="$(ENGINE_READY_BOUND_S=2 boot_engine_at "${WORK}/bin-deaf2" "${P}" "${WORK}/d4b" "$PF" 2>&1)"
+rc=$?
+check "the default bound follows ENGINE_READY_BOUND_S" 1 "4 polls of 0.5 s" "${rc}" "${out}"
 while read -r p _rest; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done <"$PF"
 
 # --- 5. healthy, ours, but no token ----------------------------------------------------
 P=$((BASE_PORT + 8))
 fake_engine "${WORK}/bin-notoken" notoken
 PF="${WORK}/pids.$RANDOM"; : >"$PF"
-out="$(boot_engine_at "${WORK}/bin-notoken" "${P}" "${WORK}/d5" "$PF" 2>&1)"
+out="$(boot_engine_at "${WORK}/bin-notoken" "${P}" "${WORK}/d5" "$PF" 4 2>&1)"
 rc=$?
 check "a real token problem still says so"        1 "could not read the one-time setup token" "${rc}" "${out}"
 check "and now that message can be trusted"       1 "The engine IS ours and IS healthy"       "${rc}" "${out}"
+while read -r p _rest; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done <"$PF"
+
+# --- 5b. the token line arrives after /healthz answers ---------------------------------
+# A /healthz answer does not mean the token line is in the log yet: on CI the port answered
+# while our engine's log still held no setup banner, and one read of the log at that moment
+# reported "a real token problem" for an engine that had not printed its token yet. This
+# stand-in writes its token line one second after it first answers /healthz.
+P=$((BASE_PORT + 12))
+fake_engine "${WORK}/bin-late" late
+PF="${WORK}/pids.$RANDOM"; : >"$PF"
+out="$(boot_engine_at "${WORK}/bin-late" "${P}" "${WORK}/d5b" "$PF" 2>&1)"
+rc=$?
+if [ "${rc}" = "0" ] && [ "${out}" = "olst_TESTTOKEN42" ]; then
+	ok "the token line arrives after /healthz answers, and the helper waits for it"
+else
+	no "the token line arrives after /healthz answers, and the helper gave up" "rc=${rc} out=[${out}]"
+fi
 while read -r p _rest; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done <"$PF"
 
 # --- 6. the happy path, because a gate tested in one direction is half a gate ----------
@@ -387,6 +455,140 @@ else
 	no "the recorded identity is missing or wrong" "got '${recorded_start}', /proc says '$(engine_proc_starttime "${recorded_pid}")'"
 fi
 while read -r p _rest; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done <"$PF"
+
+# --- 7. two runs of console-first-use.sh on one runner never share a port ---------------
+# The CI job ran on one fixed port, so two runs on one runner met there: one run's
+# pre-flight refused the other's engine, or its engine died on bind. This runs the real
+# script twice at the same moment. Each stand-in engine answers /healthz with its own
+# token; the stand-in pnpm records the base URL it was handed and who answers it.
+fake_engine "${WORK}/bin-own" own
+mkdir -p "${WORK}/pw"
+cat >"${WORK}/pw/pnpm" <<'EOF'
+#!/usr/bin/env bash
+# a stand-in for `pnpm exec playwright test`: who answers the URL this run was handed?
+printf '%s %s %s\n' "${PLAYWRIGHT_BASE_URL}" "${PLAYWRIGHT_SETUP_TOKEN}" \
+	"$(curl -sf "${PLAYWRIGHT_BASE_URL}/healthz")" >>"${FIRST_USE_SEEN}"
+sleep 2 # the journey's run: the other run boots while this engine holds its port
+EOF
+chmod +x "${WORK}/pw/pnpm"
+SEEN="${WORK}/first-use-seen.txt"; : >"${SEEN}"
+RUNS=()
+for run in a b; do
+	env -u E2E_PORT FIRST_USE_SEEN="${SEEN}" OLIVARES_BIN="${WORK}/bin-own" PATH="${WORK}/pw:${PATH}" \
+		bash "${ROOT}/scripts/console-first-use.sh" >"${WORK}/first-use-${run}.log" 2>&1 &
+	RUNS+=($!)
+	KIDS+=($!)
+done
+rcs=""
+for p in "${RUNS[@]}"; do wait "${p}"; rcs="${rcs}$? "; done
+urls="$(awk '{print $1}' "${SEEN}" | sort -u | wc -l)"
+theirs="$(awk '$2 != $3' "${SEEN}" | wc -l)"
+if [ "${rcs}" = "0 0 " ] && [ "$(wc -l <"${SEEN}")" = "2" ] && [ "${urls}" = "2" ] && [ "${theirs}" = "0" ]; then
+	ok "two runs of console-first-use.sh at once take two ports, each answered by its own engine"
+else
+	no "two runs of console-first-use.sh at once collide on a port" \
+		"rc=[${rcs}] seen=[$(tr '\n' '|' <"${SEEN}")] $(grep -h -m1 -E 'ERROR' "${WORK}"/first-use-*.log)"
+fi
+
+# --- 8. a run that loses the race for its port starts again on another ------------------
+# Between the pick of a port and the engine's bind, another process on the runner can take
+# it (an outbound connection holds a port of the ephemeral range without listening, so no
+# pre-flight sees it). The first stand-in start dies on the bind, as the real engine did in
+# run 43294621284; the script starts again and the journey still gets an engine that is its own.
+fake_engine "${WORK}/bin-race" lostrace
+SEEN="${WORK}/race-seen.txt"; : >"${SEEN}"
+race_out="$(env -u E2E_PORT FIRST_USE_SEEN="${SEEN}" LOST_MARK="${WORK}/lost-mark" OLIVARES_BIN="${WORK}/bin-race" \
+	PATH="${WORK}/pw:${PATH}" bash "${ROOT}/scripts/console-first-use.sh" 2>&1)"
+race_rc=$?
+if [ "${race_rc}" = "0" ] && [ "$(wc -l <"${SEEN}")" = "1" ] && [ "$(awk '$2 != $3' "${SEEN}" | wc -l)" = "0" ] &&
+	case "${race_out}" in *"starting again on another port"*) true ;; *) false ;; esac; then
+	ok "an engine that loses the race for its port is started again on another, and answers"
+else
+	no "a lost race for the port ends the run" "rc=${race_rc} seen=[$(tr '\n' '|' <"${SEEN}")] $(printf '%s' "${race_out}" | grep -m2 -E 'ERROR|taken|did not')"
+fi
+
+# --- 9. a failed run's artifacts are redacted before they are uploaded ------------------
+# What Playwright writes for a failed journey holds the setup token, the session token (in
+# Authorization and Cookie headers and in a cookie dump), a bearer credential and the account
+# password, inside a trace.zip. The redactor removes them, leaves the trace readable, and
+# its check fails on anything it did not remove. The values below are made up for this case.
+RED="${ROOT}/scripts/redact-first-use-artifacts.py"
+mkdir -p "${WORK}/red/results/case"
+python3 - "${WORK}/red/results/case" <<'PY'
+import json, sys, zipfile
+setup = "olst_" + "SYNTHETICSETUP0123456789"
+session = "olvs_" + "SYNTHETICSESSION_0123456789"
+network = json.dumps({"snapshot": {"request": {"headers": [
+    {"name": "Authorization", "value": "Bearer " + session},
+    {"name": "Cookie", "value": "__Host-olivares-session=" + session}]}}})
+action = json.dumps({"params": {"value": setup},
+                     "cookies": [{"name": "__Host-olivares-session", "value": session, "domain": "127.0.0.1"}],
+                     "body": {"password": "first-use-browser-password-42"}})
+with zipfile.ZipFile(sys.argv[1] + "/trace.zip", "w") as z:
+    z.writestr("1-trace.network", network + "\n")
+    z.writestr("1-trace.trace", action + "\n")
+open(sys.argv[1] + "/engine.log", "w").write("one-time setup token: " + setup + "\n")
+PY
+python3 "${RED}" --check "${WORK}/red/results" >/dev/null 2>&1
+check_dirty=$?
+python3 "${RED}" "${WORK}/red/results" >/dev/null 2>&1
+redact_rc=$?
+python3 "${RED}" --check "${WORK}/red/results" >/dev/null 2>&1
+check_clean=$?
+python3 "${RED}" "${WORK}/red/missing" >/dev/null 2>&1
+missing_rc=$?
+left="$(python3 - "${WORK}/red/results/case" <<'PY'
+import json, re, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1] + "/trace.zip")
+text = b"".join(z.read(n) for n in z.namelist()) + open(sys.argv[1] + "/engine.log", "rb").read()
+for n in z.namelist():
+    for line in z.read(n).splitlines():
+        json.loads(line)
+print(len(re.findall(rb"olst_[A-Z]|olvs_[A-Z]|first-use-browser|Bearer olvs", text)))
+PY
+)"
+if [ "${check_dirty}" = "1" ] && [ "${redact_rc}" = "0" ] && [ "${check_clean}" = "0" ] && [ "${missing_rc}" = "0" ] && [ "${left}" = "0" ]; then
+	ok "the redactor finds the secrets of a failed run's trace, removes them, keeps the trace readable and passes its own check"
+else
+	no "the redactor leaves a secret or breaks the trace" "check-before=${check_dirty} redact=${redact_rc} check-after=${check_clean} missing-dir=${missing_rc} secrets-left=${left}"
+fi
+
+# --- 10. a verbose engine boot (>60 log lines) neither dies on SIGPIPE/EPIPE nor leaks the token ---
+# When engine.log exceeds 60 lines and the stdio/pipe buffer, piping redact_token (GNU sed) into
+# head -60 under `set -euo pipefail` closes the pipe early: sed exits 141 under default SIGPIPE or
+# exits 4 ("couldn't flush stdout: Broken pipe") when a runner ignores SIGPIPE, aborting before
+# Playwright starts. Truncating with head -n 60 before redact_token avoids early pipe closure.
+fake_engine "${WORK}/bin-verbose" verbose
+mkdir -p "${WORK}/pw-fast"
+cat >"${WORK}/pw-fast/pnpm" <<'EOF'
+#!/usr/bin/env bash
+printf '%s %s %s\n' "${PLAYWRIGHT_BASE_URL}" "${PLAYWRIGHT_SETUP_TOKEN}" \
+	"$(curl -sf "${PLAYWRIGHT_BASE_URL}/healthz")" >>"${FIRST_USE_SEEN}"
+EOF
+chmod +x "${WORK}/pw-fast/pnpm"
+SEEN="${WORK}/verbose-seen.txt"; : >"${SEEN}"
+env -u E2E_PORT FIRST_USE_SEEN="${SEEN}" OLIVARES_BIN="${WORK}/bin-verbose" \
+	PATH="${WORK}/pw-fast:${PATH}" bash "${ROOT}/scripts/console-first-use.sh" >"${WORK}/verbose-dfl.log" 2>&1
+verbose_dfl_rc=$?
+(
+	trap '' PIPE
+	exec env -u E2E_PORT FIRST_USE_SEEN="${SEEN}" OLIVARES_BIN="${WORK}/bin-verbose" \
+		PATH="${WORK}/pw-fast:${PATH}" bash "${ROOT}/scripts/console-first-use.sh"
+) >"${WORK}/verbose-ign.log" 2>&1
+verbose_ign_rc=$?
+verbose_dfl_lines="$(grep -c '^  engine: ' "${WORK}/verbose-dfl.log" || true)"
+verbose_ign_lines="$(grep -c '^  engine: ' "${WORK}/verbose-ign.log" || true)"
+verbose_leaks="$(grep -c 'olst_TESTTOKEN123' "${WORK}/verbose-dfl.log" "${WORK}/verbose-ign.log" | awk -F: '{s+=$2} END{print s+0}')"
+verbose_redacted="$(grep -c '^  engine: one-time setup token: olst_<redacted>$' "${WORK}/verbose-ign.log" || true)"
+if [ "${verbose_dfl_rc}" = "0" ] && [ "${verbose_ign_rc}" = "0" ] &&
+	[ "$(wc -l <"${SEEN}")" = "2" ] && [ "$(awk '$2 != $3' "${SEEN}" | wc -l)" = "0" ] &&
+	[ "${verbose_dfl_lines}" = "60" ] && [ "${verbose_ign_lines}" = "60" ] &&
+	[ "${verbose_leaks}" = "0" ] && [ "${verbose_redacted}" = "1" ]; then
+	ok "a 500-line engine boot log prints 60 redacted lines and reaches Playwright under SIG_DFL and SIG_IGN"
+else
+	no "a 500-line engine boot log aborted before Playwright or leaked the token" \
+		"dfl_rc=${verbose_dfl_rc} ign_rc=${verbose_ign_rc} seen=$(wc -l <"${SEEN}") lines=${verbose_dfl_lines}/${verbose_ign_lines} leaks=${verbose_leaks} redacted=${verbose_redacted}"
+fi
 
 echo
 echo "engine-boot battery: ${PASS} passed, ${FAIL} failed"

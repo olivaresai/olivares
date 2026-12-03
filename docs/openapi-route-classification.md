@@ -1,4 +1,4 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root. -->
 
@@ -9,8 +9,8 @@ in neither published OpenAPI document (`web/openapi/openapi.json`, `openapi.beta
 counted 167; the census below lists 171 rows (70 + 36 + 65), each method-agnostic MCP transport being
 one row. Measured by this change: the 65 core operations added to the stable document and the 5 module
 operations added to the beta snapshot are the diff of the regenerated documents against main; the 36
-protocol rows are `routeClassifications`; the 65 Business rows come from the editions catalog of
-the Business distribution, which this repository cannot walk,
+protocol rows are `routeClassifications`; the 65 Olivares AI Business rows come from the editions catalog of
+the Olivares AI Business distribution, which this repository cannot walk,
 so they are recorded here and not enforced. This table is the classification of every one of
 them; the LIVE enforcement is not this file but the in-code table
 `core/api/openapi_route_classification.go` and the test that walks the real router,
@@ -19,21 +19,21 @@ classified, a stale or hiding row is red).
 
 Classes (the four the issue names):
 
-- **Community public API** — the REST contract of the Community product for the web UI and SDK
+- **Olivares AI Community public API**: the REST contract of the Olivares AI Community product for the web UI and SDK
   clients; published in the generated OpenAPI (core routes in the stable document, module routes
   in the beta reflector). 70 operations: 65 core, published by this change; 5 module routes the
   beta reflector already covers (their committed snapshot had lagged one integration batch).
-- **protocol endpoint** — implements an external protocol whose own specification is the contract
+- **protocol endpoint**: implements an external protocol whose own specification is the contract
   (SCIM 2.0, SSF/CAEP, OAuth 2.0/OIDC/SAML federation, OpenID AuthZEN 1.0, MCP transports).
   36 operations; each row in the Go table carries its reason. Not published in the OpenAPI
-  documents because an external conformant client — an IdP, a PEP, an MCP host — consumes the
-  protocol, not the Olivares SDK surface.
-- **internal** — an engine mechanism that is not a client contract. The census found none: every
-  remaining Community route is a public console/directory surface beside already-published
+  documents because an external conformant client (an IdP, a PEP, an MCP host) consumes the
+  protocol, not the Olivares AI SDK surface.
+- **internal**: an engine mechanism that is not a client contract. The census found none: every
+  remaining Olivares AI Community route is a public console/directory surface beside already-published
   siblings. The class stays available (with a reason) for a future census.
-- **Business** — registered only in the Business distribution (the `session-cockpit` and
-  `ldap` module namespaces); ships in the Business distribution, which publishes its own
-  documents. 65 operations; not a Community gap. This repository cannot mount them, so the
+- **Olivares AI Business**: registered only in the Olivares AI Business distribution (the `session-cockpit` and
+  `ldap` module namespaces); ships in the Olivares AI Business distribution, which publishes its own
+  documents. 65 operations; not an Olivares AI Community gap. This repository cannot mount them, so the
   enforceable table does not list them.
 
 Known limit of the guard: the test mounts the production module set with no runtime services, so a
@@ -41,7 +41,7 @@ route mounted only when an optional service is wired is not walked. Today that i
 transports (`mcpGatewayRuntime`); their rows are `optional` and method-agnostic (`*`), which covers every
 method chi would expand them into if the gateway were wired, and is red if any of them is ever published.
 
-## Community public API — 70 operations (published by this change)
+## Olivares AI Community public API: 70 operations (published by this change)
 
 Core routes, added to the stable document (`core/api/openapi.go`):
 
@@ -123,7 +123,7 @@ Module routes, covered by the beta reflector (snapshot regenerated):
 | DELETE | `/v1/m/governance/rbac/inheritance-filters/{id}` |
 | GET | `/v1/m/governance/rbac/inheritance-filters/{id}` |
 
-## Protocol endpoints — 36 operations (classified, not published)
+## Protocol endpoints: 36 operations (classified, not published)
 
 | Method | Path | Protocol |
 | --- | --- | --- |
@@ -164,10 +164,10 @@ Module routes, covered by the beta reflector (snapshot regenerated):
 | PUT | `/v1/scim/v2/Users/{id}` | SCIM 2.0 (RFC 7644) |
 | POST | `/v1/ssf/events` | SSF/CAEP |
 
-## Business — 65 operations (enterprise registrations, not Community)
+## Olivares AI Business: 65 operations (enterprise registrations, not Olivares AI Community)
 
 All 65 are module routes of two namespaces registered only in the private enterprise tree:
-`/v1/m/session-cockpit/…` (55, the Business session cockpit) and `/v1/m/ldap/…` (10, the LDAP
+`/v1/m/session-cockpit/…` (55, the Olivares AI Business session cockpit) and `/v1/m/ldap/…` (10, the LDAP
 directory connector).
 
 | Method | Path |

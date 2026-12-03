@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package tak
@@ -154,7 +154,7 @@ type CertificateSigning struct {
 // TAKServerCAConfig is the built-in signer config. Guide attributes:
 //
 //	<TAKServerCAConfig keystorePass="..." validityDays="30" signatureAlg="SHA256WithRSA"/>
-type TAKServerCAConfig struct {
+type TAKServerCAConfig struct { //nolint:revive // exported: connector API; a rename breaks its users
 	KeystorePass string `xml:"keystorePass,attr"`
 	ValidityDays string `xml:"validityDays,attr"`
 	SignatureAlg string `xml:"signatureAlg,attr"`

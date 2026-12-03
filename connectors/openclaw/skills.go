@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // skills.go is the OpenClaw/ClawHub SKILL SUPPLY-CHAIN scanner. Where
@@ -579,8 +579,8 @@ func frontmatterIssues(ps parsedSkill) []skillIssue {
 		out = append(out, skillIssue{severity: sev, title: title, detailKey: key})
 	}
 	name := strings.TrimSpace(ps.fm.Name)
-	switch {
-	case name == "":
+	switch name {
+	case "":
 		add(model.SeverityMedium, "frontmatter `name` is missing/empty (ClawHub requires it)", "name-missing")
 	default:
 		if name != ps.name {

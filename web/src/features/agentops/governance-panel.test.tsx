@@ -1,19 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { FEATURE_EXTENSIONS } from '@/features/extensions'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { renderWithProviders } from '@/test/intel'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
+import { screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RunDTO } from './types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    activeTenant: 't1',
-    can: (p: string) => auth.allow === null || auth.allow.has(p),
-  }),
-}))
 vi.mock('@tanstack/react-router', () => ({
   //useUrlState follows the location, so the mock has to answer it.
   useRouterState: () => '',
@@ -33,10 +28,17 @@ import { governanceApi } from '@/features/governance/api'
 import { killswitchApi } from '@/features/killswitch/api'
 import { GovernancePanel } from './governance-panel'
 
+// The cost view is the licensed overlay's FinOps where it registers one, else the stored
+// budgets (registry COST_VIEW), which features/finops/edition-views.tsx declares: the
+// Community export withholds that folder and offers no budget link to anyone.
 const business = FEATURE_EXTENSIONS.some((view) => view.id === 'finops')
-const auth = vi.hoisted(() => ({ allow: null as Set<string> | null }))
+let grants: Set<string>
 
 const baseRun: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run-x',
   transport: 'stream-json',
   permission_mode: 'bypassPermissions',
@@ -51,27 +53,27 @@ const baseRun: RunDTO = {
 }
 
 function renderPanel(run: RunDTO) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={qc}>
-      <GovernancePanel run={run} />
-    </QueryClientProvider>,
-  )
+  return renderWithProviders(<GovernancePanel run={run} />, {
+    auth: {
+      activeTenant: 't1',
+      can: (permission) => grants.has(permission),
+    },
+  })
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
-  auth.allow = null
+  grants = new Set(['governance:killswitch:read', 'governance:approval:read'])
 })
 
 describe('GovernancePanel', () => {
   it.each([
-    ['finops:budget:read', !business],
+    ['finops:budget:read', HOLDS_EDITION_FOLDERS && !business],
     ['finops:spend:read', business],
   ])(
     'offers stored budgets only with the destination permission %s',
     (permission, visible) => {
-      auth.allow = new Set([permission])
+      grants = new Set([permission])
       renderPanel(baseRun)
       const link = screen.queryByRole('link', { name: /finops|budgets/i })
       if (visible)

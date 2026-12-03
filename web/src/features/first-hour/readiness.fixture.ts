@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,7 +9,7 @@ import type userEvent from '@testing-library/user-event'
 import type {
   ResolveProviderSource,
   ToolReadinessDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import { sessionTools, toolName, type SessionTool } from './api'
 
 export type ToolAnswer =
@@ -50,12 +50,11 @@ export function readinessOf(
   }
 }
 
-/** Picks a tool in the New session form's Tool dropdown, as a person does: open it, click
- * the tool. */
+/** Picks a tool in the New session form's Tool segmented control, as a person does: click
+ * its mark. */
 export async function chooseTool(
   user: ReturnType<typeof userEvent.setup>,
   name: string,
 ) {
-  await user.click(await screen.findByRole('combobox', { name: 'Tool' }))
-  await user.click(await screen.findByRole('option', { name }))
+  await user.click(await screen.findByRole('radio', { name }))
 }

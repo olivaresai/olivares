@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -81,6 +81,25 @@ const (
 // ErrEMAUnavailable is returned when the EMA grant handler is not configured.
 var ErrEMAUnavailable = errors.New("auth: EMA grant unavailable")
 
+// ErrEMAInvalidClient is returned when the client of a token request did not authenticate:
+// no client authentication is configured, or the credentials it presented are not a
+// registered client's (RFC 6749 §5.2 invalid_client).
+var ErrEMAInvalidClient = errors.New("auth: invalid client")
+
+// ErrEMAClientsUnconfigured is ErrEMAInvalidClient for a grant with no client
+// authentication configured: every token request is refused.
+var ErrEMAClientsUnconfigured = fmt.Errorf("%w: no client authentication is configured", ErrEMAInvalidClient)
+
+// EMAClientAuthenticator checks the credentials a token-endpoint client presents with
+// client_secret_basic (RFC 6749 §2.3.1), the one method the authorization-server metadata
+// advertises. It returns nil only when clientSecret is the secret registered for clientID.
+// EMAClientSecrets is the implementation core ships: digests only, SecretMatches, and the
+// same compare for an unknown id. AuthenticateClient keeps only whether an implementation
+// refused, never its error, so nothing an implementation returns reaches a response or a log.
+type EMAClientAuthenticator interface {
+	AuthenticateClient(ctx context.Context, clientID, clientSecret string) error
+}
+
 // EMAResult is the validated output of an ID-JAG assertion in the EMA flow.
 // It carries the IdP-asserted identity so the grant handler can resolve it
 // to a local principal and mint an access token.
@@ -133,6 +152,9 @@ type EMAGrantConfig struct {
 	TokenTTL time.Duration
 	// Clock overrides time.Now (for tests).
 	Clock func() time.Time
+	// Clients authenticates the token-endpoint client. Nil refuses every request as
+	// invalid_client: the grant never runs for an unauthenticated client.
+	Clients EMAClientAuthenticator
 }
 
 // EMAGrant is the EMA jwt-bearer grant handler: it validates an ID-JAG,
@@ -148,6 +170,7 @@ type EMAGrant struct {
 	tokenTTL time.Duration
 	clock    func() time.Time
 	authr    *Authenticator
+	clients  EMAClientAuthenticator
 }
 
 // NewEMAGrant builds the grant handler. Deny-closed: a nil receiver, missing
@@ -191,6 +214,7 @@ func NewEMAGrant(cfg EMAGrantConfig, authr *Authenticator) (*EMAGrant, error) {
 		tokenTTL: ttl,
 		clock:    clock,
 		authr:    authr,
+		clients:  cfg.Clients,
 	}, nil
 }
 
@@ -205,6 +229,27 @@ func (g *EMAGrant) Issuer() string {
 		return ""
 	}
 	return g.issuer
+}
+
+// AuthenticateClient authenticates the client of a token request before Grant names it as
+// authenticatedClientID. It is deny-closed: without a configured EMAClientAuthenticator it
+// refuses with ErrEMAClientsUnconfigured, and for an empty client id or secret, or a refusal
+// of the authenticator, with the bare ErrEMAInvalidClient.
+//
+// Deprecated: Olivares does not use this API. It keeps working in this release series;
+// its removal will be announced in the release notes beforehand.
+func (g *EMAGrant) AuthenticateClient(ctx context.Context, clientID, clientSecret string) error {
+	if g == nil || g.clients == nil {
+		return ErrEMAClientsUnconfigured
+	}
+	if clientID == "" || clientSecret == "" {
+		return ErrEMAInvalidClient
+	}
+	if g.clients.AuthenticateClient(ctx, clientID, clientSecret) != nil {
+		// The implementation's error is dropped: it is not ours to log or answer with.
+		return ErrEMAInvalidClient
+	}
+	return nil
 }
 
 // EMATokenResponse is the RFC 6749 §5.1 token response for a successful
@@ -400,7 +445,14 @@ func (a *Authenticator) PrincipalForExternalID(ctx context.Context, externalID s
 		if e != nil {
 			return e
 		}
-		p = newPrincipal(KindUser, u.ID, u.ID, u.IsSuperadmin, u.DisplayName, grants, groups).withConfinements(confined)
+		// The account's standing applies as in principalForUserInScope: a tenant that
+		// excluded or suspended the person gives a principal acting for them nothing.
+		standing, e := loadStanding(ctx, as, u.ID, "")
+		if e != nil {
+			return e
+		}
+		p = newPrincipal(KindUser, u.ID, u.ID, u.IsSuperadmin, u.DisplayName, grants, groups).
+			withConfinements(confined).withStanding(standing)
 		p.AAL = clampUserAAL(assurance)
 		found = true
 		return nil
@@ -436,7 +488,14 @@ func (a *Authenticator) PrincipalForSSOSubject(ctx context.Context, qualifiedSub
 		if e != nil {
 			return e
 		}
-		p = newPrincipal(KindUser, u.ID, u.ID, u.IsSuperadmin, u.DisplayName, grants, groups).withConfinements(confined)
+		// The account's standing applies as in principalForUserInScope: a tenant that
+		// excluded or suspended the person gives a principal acting for them nothing.
+		standing, e := loadStanding(ctx, as, u.ID, "")
+		if e != nil {
+			return e
+		}
+		p = newPrincipal(KindUser, u.ID, u.ID, u.IsSuperadmin, u.DisplayName, grants, groups).
+			withConfinements(confined).withStanding(standing)
 		p.AAL = clampUserAAL(assurance)
 		found = true
 		return nil

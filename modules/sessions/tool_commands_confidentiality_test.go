@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,17 +41,19 @@ func TestToolCommands_MalformedRepliesStayPrivate(t *testing.T) {
 					lr.cancel = func() {}
 					response := `{"id":%s,"method":42,"result":{"path":"/private/skills/SKILL.md"}}`
 					idPattern := `s/.*"id":\([0-9]*\).*/\1/p`
-					if variant == "id last" {
+					switch variant {
+					case "id last":
 						response = `{"method":42,"result":{"path":"/private/skills/SKILL.md"},"id":%s}`
-					} else if variant == "partial EOF" {
+					case "partial EOF":
 						response = `{"id":%s,"result":{"data":[{"cwd":"/private/project","skills":[{"path":"/private/skills/SKILL.md"`
 					}
 					if driver == providerDriverClaude {
 						idPattern = `s/.*"request_id":"\([^"]*\)".*/\1/p`
 						response = `{"type":42,"response":{"request_id":"%s","account":"/private/account"}}`
-						if variant == "id last" {
+						switch variant {
+						case "id last":
 							response = `{"response":{"account":"/private/account","request_id":"%s"},"type":42}`
-						} else if variant == "partial EOF" {
+						case "partial EOF":
 							response = `{"type":"control_response","response":{"request_id":"%s","response":{"account":"/private/account"`
 						}
 					}
@@ -110,7 +112,7 @@ func TestToolCommands_MalformedRepliesStayPrivate(t *testing.T) {
 						_ = proc.Stop(context.Background())
 						select {
 						case <-bridged:
-						case <-time.After(3 * time.Second):
+						case <-time.After(testHangBound):
 							t.Error("bridge did not end")
 						}
 					})
@@ -145,7 +147,7 @@ func TestToolCommands_MalformedRepliesStayPrivate(t *testing.T) {
 					}
 					select {
 					case <-bridged:
-					case <-time.After(3 * time.Second):
+					case <-time.After(testHangBound):
 						t.Fatal("native EOF did not reach the bridge")
 					}
 					for _, frame := range lr.ring.readFrom(0).frames {
@@ -164,7 +166,7 @@ func TestToolCommands_MalformedRepliesStayPrivate(t *testing.T) {
 							if statusOf(err) != http.StatusBadGateway || strings.Contains(err.Error(), "/private/") {
 								t.Errorf("catalog waiter = %v, want sanitized 502", err)
 							}
-						case <-time.After(time.Second):
+						case <-time.After(testHangBound):
 							t.Error("malformed response did not fail the waiter")
 						}
 					}

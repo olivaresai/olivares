@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -25,7 +25,7 @@
 #      renderer is the point: a hand-written bootstrap that drifts from the binary's
 #      own provisioning is how an operator ends up with a role the engine refuses.
 #
-# Verdicts: 0 = contract holds · 1 = violation (named) · 2 = NO HE PODIDO MIRAR.
+# Verdicts: 0 = contract holds · 1 = violation (named) · 2 = COULD NOT LOOK.
 set -euo pipefail
 
 root="${OLIVARES_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -100,20 +100,63 @@ app_stmts = statements(app_sql)
 
 # ---------------------------------------------------------------- 1 · the sample wires
 # a second pool, with a credential of its own.
-need("--admin-dsn=postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?" in override,
+# The override passes each pool by indirection (`--dsn=env:VAR`), so the password is in
+# the engine container's environment, never in its argv. Only the olivares service's own
+# blocks count: a variable set in another service never reaches the engine.
+def block(text, header, indent):
+    """The lines under `header` (at `indent` spaces) up to the next key at that indent."""
+    lines = text.splitlines()
+    out, inside = [], False
+    for line in lines:
+        bare = line.split("#", 1)[0].rstrip() if not line.lstrip().startswith("#") else ""
+        if not bare:
+            if inside:
+                out.append(line)
+            continue
+        lead = len(bare) - len(bare.lstrip())
+        if inside and lead <= indent:
+            break
+        if not inside and lead == indent and bare.strip() == header:
+            inside = True
+            continue
+        if inside:
+            out.append(line)
+    return "\n".join(out)
+
+
+engine = block(override, "olivares:", 2)
+engine_command = block(engine, "command:", 4)
+engine_env = block(engine, "environment:", 4)
+
+
+def pool_url(flag):
+    m = re.search(r"^\s*-\s+" + re.escape(flag) + r"=env:([A-Z_][A-Z0-9_]*)\s*$", engine_command, re.M)
+    if not m:
+        return ""
+    v = re.search(r"^\s+" + m.group(1) + r":\s*(\S.*?)\s*$", engine_env, re.M)
+    return v.group(1) if v else ""
+
+
+admin_url = pool_url("--admin-dsn")
+app_url = pool_url("--dsn")
+need(admin_url.startswith("postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?"),
      "the Postgres override does not pass --admin-dsn for olivares_admin: a fresh install "
      "cannot complete POST /v1/setup (501 cross_tenant_admin_pool_not_configured)")
-need("--dsn=postgres://olivares_app:${OLIVARES_DB_PASSWORD:?" in override,
+need(app_url.startswith("postgres://olivares_app:${OLIVARES_DB_PASSWORD:?"),
      "the override's --dsn no longer names olivares_app with OLIVARES_DB_PASSWORD")
+# A connection URL anywhere in the engine's command (one token or two, quoted or not) puts
+# its password in argv.
+need("postgres://" not in engine_command and "postgresql://" not in engine_command,
+     "the override passes a DSN in the engine's command line, password and all; pass it as "
+     "env:VAR so the password stays out of the process list")
 need("OLIVARES_ADMIN_PASSWORD: ${OLIVARES_ADMIN_PASSWORD:?" in override,
      "the postgres service does not receive OLIVARES_ADMIN_PASSWORD, so the initdb hook "
      "cannot set the administrative role's password")
 # Distinct credentials. Three principals, three variables, no reuse.
-need("--admin-dsn=postgres://olivares_admin:${OLIVARES_DB_PASSWORD" not in override
-     and "--admin-dsn=postgres://olivares_admin:${POSTGRES_SUPERUSER_PASSWORD" not in override,
+need("${OLIVARES_DB_PASSWORD" not in admin_url and "${POSTGRES_SUPERUSER_PASSWORD" not in admin_url,
      "the administrative DSN reuses the application or superuser credential; the three "
      "principals must have three distinct passwords")
-need("--dsn=postgres://olivares_app:${POSTGRES_SUPERUSER_PASSWORD" not in override,
+need("${POSTGRES_SUPERUSER_PASSWORD" not in app_url,
      "the application DSN reuses the superuser credential")
 need("postgres://postgres:" not in override,
      "the override points an engine pool at the postgres superuser")
@@ -271,10 +314,9 @@ need("--allow-privileged-db-role" in readme,
      "to reach for when the refusal appears")
 
 # ---------------------------------------------------------------- 6 · the leg is wired in
-# the Taskfile and in mainline-ci. ANCHORED TO THE WHOLE LINE: `lint:compose-postgres-bootstrap`
-# is a PREFIX of `lint:compose-postgres-bootstrap:selftest`, so a substring search would find
-# the base leg inside the selftest line and miss its removal.
-for target in ("lint:compose-postgres-bootstrap", "lint:compose-postgres-bootstrap:selftest"):
+# the Taskfile and in mainline-ci (the task runs its mutation battery first). ANCHORED TO THE WHOLE
+# LINE, so a longer task name that starts with this one cannot stand in for it.
+for target in ("lint:compose-postgres-bootstrap",):
     t = re.escape(target)
     need(re.search(rf"(?m)^  {t}:$", taskfile),
          f"Taskfile.yml has no {target} target")

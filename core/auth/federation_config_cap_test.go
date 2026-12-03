@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -68,7 +68,7 @@ type fedTestMultiIDP struct{ refuse error }
 // AllowsAdditionalActiveIdP is the entitlement question PutConfig asks at call time. The
 // zero value allows, so every existing case keeps its old meaning; a case that wants the
 // enterprise-side refusal sets refuse.
-func (m fedTestMultiIDP) AllowsAdditionalActiveIdP(context.Context) error { return m.refuse }
+func (m fedTestMultiIDP) AllowsAdditionalActiveIdP(context.Context) error { return m.refuse } //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
 
 func (fedTestMultiIDP) SelectActive(in auth.SelectionInput, active []model.FederationConfig) (model.FederationConfig, bool) {
 	if in.Tenant == "" || in.Tenant == auth.GlobalFederationScope {

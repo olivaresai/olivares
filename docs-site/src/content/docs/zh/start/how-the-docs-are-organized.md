@@ -19,8 +19,8 @@ description: >-
 
 各部分位置的快速地图：
 
-- **教程** —— 学习路径：[从零到一个读/写访问
-  图谱](/zh/tutorials/zero-to-graph/)，以及按真实场景的入门 ——
+- **教程**（学习路径：[从零到第一个
+  会话](/zh/tutorials/zero-to-graph/)，以及按真实场景的入门）
   [单节点](/zh/tutorials/getting-started/single-node/)、
   [Docker Compose](/zh/tutorials/getting-started/docker-compose/)、
   [Kubernetes](/zh/tutorials/getting-started/kubernetes/)、
@@ -32,11 +32,11 @@ description: >-
   [按连接器的指南](/zh/how-to/connectors/pgaudit/)（pgAudit、CloudTrail、
   eBPF、Claude Code、MCP、身份），以及
   治理配方[手册](/zh/how-to/cookbook/deny-closed-policies/)
-  （deny-closed 策略、预算、审批、漂移分诊、kill switch、
-  SIEM 推送）。
-- **参考** —— [REST API](/reference/api/)（从产品自身的
+  （deny-closed 策略、审批、kill switch；漂移分诊属于 Olivares AI Engineer，
+  预算和 SIEM 推送属于 Olivares AI Business）。
+- **参考**：[REST API](/reference/api/)（从产品自身的
   OpenAPI 3.1 契约渲染）、[API 稳定性策略](/zh/reference/api-stability/)、
-  [事件总线](/zh/reference/events/)（一份 AsyncAPI 3.0
+  事件总线 (Olivares AI Engineer)（一份 AsyncAPI 3.0
   契约）、[模块目录](/zh/reference/modules/overview/)、
   [CLI](/zh/reference/cli/)和[配置](/zh/reference/configuration/)。
 - **解释** —— [架构](/zh/explanation/architecture/overview/)、
@@ -52,9 +52,9 @@ description: >-
 - **带版本。** 文档是带版本的：当一个新产品版本发布时，
   上一个版本的文档会被保留。版本选择器位于
   顶栏中。
-- **对边界诚实。** 凡是某项能力处于设计阶段、v1 之后，或干脆
+- **对边界直言不讳。** 凡是某项能力处于设计阶段、v1 之后，或干脆
   尚未构建，文档都会直白说明。参见
-  [诚实与边界](/zh/start/honesty-and-limits/)。教程和操作指南中的命令
+  [局限](/zh/start/honesty-and-limits/)。教程和操作指南中的命令
   都应**按所写内容原样运行**。
 - **语言。** 规范文档为英文；提供西班牙语、简体中文、俄语、日语、德语和法语的
   译文（机器翻译，以英文为权威版本，对于尚未翻译的页面会回退到英文）。

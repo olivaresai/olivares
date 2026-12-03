@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -90,7 +90,7 @@ const clockRaceHandoffs = 16
 // handoffTimeout bounds a rendezvous. A bare send would be correct but unkind: if the
 // bridge ever stopped consuming Output, the test would produce no assertion at all and
 // hold the whole package until go test's global timeout.
-const handoffTimeout = 10 * time.Second
+const handoffTimeout = testHangBound
 
 // countingClock is the clock for THIS regression: testClock, plus a count of how many
 // times production called Now.

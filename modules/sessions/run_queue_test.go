@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -116,7 +116,12 @@ func TestQueuedMessagesAreSavedOnTheServerInOrder(t *testing.T) {
 	q.add(t, "run the tests")
 	q.add(t, "then the linter")
 
-	second := q.h.userToken(q.admin, q.tenant, "other-device@queue.io", "admin")
+	// The same account signed in again: a session's queue is its launcher's to read.
+	login := q.h.doJSON("POST", "/v1/auth/login", "", map[string]any{"email": "root@x.io", "password": "supersecret1"}, nil)
+	second, _ := login.body["token"].(string)
+	if login.code != http.StatusOK || second == "" {
+		t.Fatalf("second login = %d %s", login.code, login.raw)
+	}
 	for name, token := range map[string]string{"the same person": q.admin, "a second device": second} {
 		texts, hold, body := q.list(t, token)
 		if !equalTexts(texts, []string{"run the tests", "then the linter"}) {
@@ -397,31 +402,134 @@ func TestSteerSendsTheChosenMessageIntoTheRunningTurn(t *testing.T) {
 	}
 }
 
-// Steer is offered only where the tool takes input into a running turn.
+// Steer is offered natively where the tool takes input into a running turn; ACP tools
+// without mid-turn steer expose can_interrupt_and_send instead.
 func TestOnlyToolsThatTakeInputInATurnCanSteer(t *testing.T) {
-	cases := map[string]bool{
-		"":                   true, // Claude Code, the historical path
-		providerDriverClaude: true,
-		providerDriverCodex:  true,
-		providerDriverGrok:   false, // ACP has no steer (driver_grok.go)
-		providerDriverGemini: false,
+	cases := []struct {
+		driver           string
+		transport        Transport
+		wantSteer        bool
+		wantInterruptNow bool
+	}{
+		{"", TransportStreamJSON, true, false}, // Claude Code, the historical path
+		{providerDriverClaude, TransportStreamJSON, true, false},
+		{providerDriverClaude, TransportRemoteControl, false, false},
+		{providerDriverCodex, TransportStreamJSON, true, false},
+		{providerDriverGrok, TransportStreamJSON, false, true},
+		{providerDriverGemini, TransportStreamJSON, false, true},
+		{providerDriverOpenCode, TransportStreamJSON, false, true},
+		{providerDriverAntigravity, TransportStreamJSON, false, true},
+		{providerDriverCursor, TransportStreamJSON, false, true},
 	}
-	for driver, want := range cases {
-		rec := model.Record{colRunProfileDriver: driver, colTransport: string(TransportStreamJSON)}
-		if got := queueCanSteer(rec); got != want {
-			t.Errorf("queueCanSteer(driver %q) = %v, want %v", driver, got, want)
+	for _, tc := range cases {
+		rec := model.Record{colRunProfileDriver: tc.driver, colTransport: string(tc.transport)}
+		if got := queueCanSteer(rec); got != tc.wantSteer {
+			t.Errorf("queueCanSteer(%q, %q) = %v, want %v", tc.driver, tc.transport, got, tc.wantSteer)
+		}
+		if got := queueCanInterruptAndSend(rec); got != tc.wantInterruptNow {
+			t.Errorf("queueCanInterruptAndSend(%q, %q) = %v, want %v", tc.driver, tc.transport, got, tc.wantInterruptNow)
 		}
 	}
 }
 
-// Who may message a session is unchanged: a reader who may not write cannot queue, and
-// another organization cannot see the queue at all.
+func TestQueuedMessagesCarryAndDeliverAttachedImages(t *testing.T) {
+	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+	h, fr, admin, tenant := attachHTTPHarness(t, WithAttachmentRoot(t.TempDir()))
+	fr.initSID = "queue-attach-session"
+	ref := launchHTTPRun(t, h, admin, tenant, map[string]any{"transport": "stream-json", "name": "queue-attach"})
+	q := queueRun{h: h, fr: fr, admin: admin, tenant: tenant, ref: ref, proc: fr.lastProc()}
+	if r := h.doJSON("POST", q.path("/input"), admin, map[string]any{"text": "first"}, tenantHdr(tenant)); r.code != http.StatusAccepted {
+		t.Fatalf("first message = %d %s", r.code, r.raw)
+	}
+	waitFor(t, "the first message reached the child", func() bool { return q.proc.sentCount() == 1 })
+
+	upload := h.doJSON("POST", q.path("/attachments"), admin, map[string]any{"media_type": "image/png", "data": pngB64}, tenantHdr(tenant))
+	if upload.code != http.StatusCreated {
+		t.Fatalf("upload attachment = %d %s", upload.code, upload.raw)
+	}
+	attID, _ := upload.body["id"].(string)
+
+	// Reject unknown or duplicate attachment ids.
+	if bad := h.doJSON("POST", q.path("/queue"), admin, map[string]any{"text": "bad", "attachments": []string{"att_" + model.NewID().String()}}, tenantHdr(tenant)); bad.code != http.StatusNotFound {
+		t.Fatalf("unknown attachment id = %d %s, want 404", bad.code, bad.raw)
+	}
+	if dup := h.doJSON("POST", q.path("/queue"), admin, map[string]any{"text": "dup", "attachments": []string{attID, attID}}, tenantHdr(tenant)); dup.code != http.StatusBadRequest {
+		t.Fatalf("duplicate attachment id = %d %s, want 400", dup.code, dup.raw)
+	}
+
+	// Queue with attachment.
+	added := h.doJSON("POST", q.path("/queue"), admin, map[string]any{"text": "inspect this shot", "attachments": []string{attID}}, tenantHdr(tenant))
+	if added.code != http.StatusCreated {
+		t.Fatalf("queue add with attachment = %d %s", added.code, added.raw)
+	}
+	msgID, _ := added.body["id"].(string)
+	atts, _ := added.body["attachments"].([]any)
+	if len(atts) != 1 || atts[0].(map[string]any)["id"] != attID || atts[0].(map[string]any)["media_type"] != "image/png" {
+		t.Fatalf("queued attachments = %s, want %s image/png", added.raw, attID)
+	}
+
+	// Editing text alone preserves attachments.
+	edited := h.doJSON("PATCH", q.path("/queue/"+msgID), admin, map[string]any{"text": "inspect this screenshot"}, tenantHdr(tenant))
+	if edited.code != http.StatusOK {
+		t.Fatalf("queue edit = %d %s", edited.code, edited.raw)
+	}
+	editedAtts, _ := edited.body["attachments"].([]any)
+	if len(editedAtts) != 1 || editedAtts[0].(map[string]any)["id"] != attID {
+		t.Fatalf("edit lost attachments: %s", edited.raw)
+	}
+
+	// End the running turn: the queued message arrives with the image content block.
+	q.endTurn(turnResultFrame)
+	waitFor(t, "queued message with image reached the child", func() bool { return q.proc.sentCount() == 2 })
+	waitFor(t, "queue emptied", func() bool {
+		texts, _, _ := q.list(t, q.admin)
+		return len(texts) == 0
+	})
+	q.proc.mu.Lock()
+	rawLine := string(q.proc.sent[1])
+	q.proc.mu.Unlock()
+	var frame struct {
+		Type    string `json:"type"`
+		Message struct {
+			Content []struct {
+				Type   string `json:"type"`
+				Text   string `json:"text"`
+				Source *struct {
+					MediaType string `json:"media_type"`
+					Data      string `json:"data"`
+				} `json:"source"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(rawLine), &frame); err != nil {
+		t.Fatalf("parse child frame %s: %v", rawLine, err)
+	}
+	if frame.Type != "user" || len(frame.Message.Content) < 2 {
+		t.Fatalf("expected user frame with image and text blocks, got %s", rawLine)
+	}
+	var gotText, gotImage bool
+	for _, block := range frame.Message.Content {
+		if block.Type == "text" && block.Text == "inspect this screenshot" {
+			gotText = true
+		}
+		if block.Type == "image" && block.Source != nil && block.Source.MediaType == "image/png" && block.Source.Data == pngB64 {
+			gotImage = true
+		}
+	}
+	if !gotText || !gotImage {
+		t.Fatalf("child frame missing text (%v) or image (%v): %s", gotText, gotImage, rawLine)
+	}
+}
+
+// Who may message a session is unchanged: a reader who may not write cannot queue (and,
+// not having started the session, is told what its read tells: 404), and another
+// organization cannot see the queue at all.
 func TestTheQueueFollowsTheSessionsOwnAccessRules(t *testing.T) {
 	q := newQueueRun(t)
 	q.add(t, "mine")
 	viewer := q.h.viewerToken(q.admin, q.tenant, "v@queue.io")
-	if r := q.h.doJSON("POST", q.path("/queue"), viewer, map[string]any{"text": "x"}, tenantHdr(q.tenant)); r.code != http.StatusForbidden {
-		t.Fatalf("a viewer queueing = %d %s, want 403", r.code, r.raw)
+	if r := q.h.doJSON("POST", q.path("/queue"), viewer, map[string]any{"text": "x"}, tenantHdr(q.tenant)); r.code != http.StatusNotFound {
+		t.Fatalf("a viewer queueing = %d %s, want 404", r.code, r.raw)
 	}
 	other := q.h.createOrg(q.admin, "globex")
 	if r := q.h.do("GET", q.path("/queue"), q.admin, tenantHdr(other)); r.code != http.StatusNotFound {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -310,6 +310,7 @@ const MIGRATED = [
   'commercial/license-worker/src/delivery/resend.ts',
   'commercial/license-worker/src/email/render.ts',
   'cmd/olivares/invitemail.go',
+  'cmd/olivares/sessionmail.go',
   'core/emailtemplate/emailtemplate.go',
   'email/layout.mjs',
   'email/templates.mjs',
@@ -327,13 +328,13 @@ const MIGRATED = [
 // because there is nothing for it to render; it IS held to rule 2, so the day it
 // grows a body with a colour in it, this gate says so. That is the difference
 // between this list and the not-a-surface list, which exempts entirely.
-// Estas tres rutas viven en `cloud/`, que el export NO publica. El guion NO las lee alli: se
-// guarda por PERFIL antes del `readFileSync` — `applicable()` devuelve false para `cloud/` en
-// todo arbol que no sea el hub, y esta corrida lo imprime como NOT APPLICABLE. El gate de
-// cierre no puede VER esa guarda (lee sintaxis de shell), asi que la declara y lo dice.
-// export-closure: hub-only cloud/control-plane/internal/lifecycle/resend.go — el modulo cloud/ no viaja al export; guardado por perfil en applicable()
-// export-closure: hub-only cloud/control-plane/internal/billing/unmapped_alert.go — el modulo cloud/ no viaja al export; guardado por perfil en applicable()
-// export-closure: hub-only cloud/control-plane/internal/lifecycle/notifier.go — el modulo cloud/ no viaja al export; guardado por perfil en applicable()
+// These three paths live in `cloud/`, which the export does NOT publish. The script does NOT read them there: it is
+// guarded by PROFILE before the `readFileSync` — `applicable()` returns false for `cloud/` in
+// every tree that is not the source repository, and this run prints it as NOT APPLICABLE. The closure
+// gate cannot SEE that guard (it reads shell syntax), so it declares it and says so.
+// export-closure: hub-only cloud/control-plane/internal/lifecycle/resend.go — the cloud/ module does not travel to the export; guarded by profile in applicable()
+// export-closure: hub-only cloud/control-plane/internal/billing/unmapped_alert.go — the cloud/ module does not travel to the export; guarded by profile in applicable()
+// export-closure: hub-only cloud/control-plane/internal/lifecycle/notifier.go — the cloud/ module does not travel to the export; guarded by profile in applicable()
 const TRANSPORT_ONLY = [
   {
     path: 'cloud/control-plane/internal/lifecycle/resend.go',
@@ -425,18 +426,18 @@ const NOT_A_SURFACE = [
   { path: 'core/emailtemplate/emailtemplate_test.go', why: 'asserts the derived values' },
 ]
 
-// Se rechaza al ARRANCAR, antes de mirar un solo fichero: un gate que no puede confiar en su
-// propia configuración no puede dar un verde. Cada ruta debe tener una sola razón.
+// Refused at STARTUP, before looking at a single file: a gate that cannot trust its
+// own configuration cannot give a green. Each path must have exactly one reason.
 {
-  const vistos = new Map()
-  const repetidos = []
+  const seenPaths = new Map()
+  const duplicates = []
   for (const n of NOT_A_SURFACE) {
-    if (vistos.has(n.path)) repetidos.push(`${n.path} — «${vistos.get(n.path)}» y «${n.why}»`)
-    else vistos.set(n.path, n.why)
+    if (seenPaths.has(n.path)) duplicates.push(`${n.path} — «${seenPaths.get(n.path)}» and «${n.why}»`)
+    else seenPaths.set(n.path, n.why)
   }
-  if (repetidos.length > 0) {
+  if (duplicates.length > 0) {
     console.error('check-email-brand: NO_HE_PODIDO_MIRAR — NOT_A_SURFACE declares the same path more than once:')
-    for (const r of repetidos) console.error(`    ${r}`)
+    for (const r of duplicates) console.error(`    ${r}`)
     console.error('  Keep ONE entry with the complete reason. Two reasons for the same path cannot be')
     console.error('  audited: the second is invisible to readers of the first.')
     process.exit(2)
@@ -832,9 +833,12 @@ if (!isEntry) {
   if (!selftest()) process.exit(1)
   if (treeProfile().name === 'hub') {
     // export-closure: hub-only scripts/test-email-private-inventory.mjs — private fixture battery.
+    // Three minutes: the battery builds its fixture trees and runs this gate in each of its 16 cases;
+    // on a loaded CI host a 30 s bound stopped it while every case passed when it ran by itself, and a
+    // stopped battery is «could not look» (2), never a pass.
     try {
       execFileSync(process.execPath, [join(ROOT, 'scripts/test-email-private-inventory.mjs')], {
-        cwd: ROOT, stdio: 'inherit', timeout: 30_000,
+        cwd: ROOT, stdio: 'inherit', timeout: 180_000,
       })
     } catch (error) {
       console.error('check-email-brand: private inventory battery failed')

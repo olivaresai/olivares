@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -58,9 +58,10 @@ func TestConsoleSupportBundleSecretInventoryOmitsFingerprints(t *testing.T) {
 		t.Fatalf("put synthetic secret = %d %s", put.code, put.raw)
 	}
 	sum := sha256.Sum256([]byte(supportBundlePrivacySecret))
-	hint := hex.EncodeToString(sum[:])[:12]
-	if put.body["hint"] != hint {
-		t.Fatalf("live secret hint = %v, want computed fixture fingerprint %s", put.body["hint"], hint)
+	unsalted := hex.EncodeToString(sum[:])[:12]
+	hint, _ := put.body["hint"].(string)
+	if len(hint) != 12 || hint == unsalted {
+		t.Fatalf("live secret hint = %v, want 12-hex keyed fingerprint distinct from unsalted %s", put.body["hint"], unsalted)
 	}
 	updated, ok := put.body["updated_at"].(string)
 	if !ok || updated == "" {

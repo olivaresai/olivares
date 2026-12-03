@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package paperclip
@@ -19,12 +19,12 @@ import (
 // before and one on-demand heartbeat run. They carry fields the connector must
 // ignore (avatars, org-chain health, adapterConfig, runtimeConfig).
 const (
-	recordedCompany = "18441100-b5d7-4169-b36b-b0d6355e809c"
-	recordedCEO     = "0f60e247-9e35-4e70-afc2-26903be83d73"
-	recordedEng     = "4ffe5145-786a-46c6-a250-ff6669c9980b"
+	recordedCompany = "18441100-b5d7-4169-b36b-b0d6355e809c" //nolint:unused // used by enterprise overlay source-overlay/connectors/paperclip/recorded_business_test.go
+	recordedCEO     = "0f60e247-9e35-4e70-afc2-26903be83d73" //nolint:unused // used by enterprise overlay source-overlay/connectors/paperclip/recorded_business_test.go
+	recordedEng     = "4ffe5145-786a-46c6-a250-ff6669c9980b" //nolint:unused // used by enterprise overlay source-overlay/connectors/paperclip/recorded_business_test.go
 )
 
-func recordedServer(t *testing.T) *httptest.Server {
+func recordedServer(t *testing.T) *httptest.Server { //nolint:unused // used by enterprise overlay source-overlay/connectors/paperclip/recorded_business_test.go
 	t.Helper()
 	serve := func(w http.ResponseWriter, name string) {
 		data, err := os.ReadFile(filepath.Join("testdata", "recorded", name))
@@ -39,14 +39,14 @@ func recordedServer(t *testing.T) *httptest.Server {
 			t.Errorf("connector sent %s %s", r.Method, r.URL.Path)
 		}
 		p := r.URL.Path
-		switch {
-		case p == "/api/companies":
+		switch p {
+		case "/api/companies":
 			serve(w, "companies.json")
-		case p == "/api/companies/"+recordedCompany+"/agents":
+		case "/api/companies/" + recordedCompany + "/agents":
 			serve(w, "agents.json")
-		case p == "/api/companies/"+recordedCompany+"/heartbeat-runs":
+		case "/api/companies/" + recordedCompany + "/heartbeat-runs":
 			serve(w, "runs.json")
-		case p == "/api/companies/"+recordedCompany+"/costs/by-agent-model":
+		case "/api/companies/" + recordedCompany + "/costs/by-agent-model":
 			// The cost event was dated 2026-10-04; every other day is empty.
 			if strings.HasPrefix(r.URL.Query().Get("from"), "2026-10-04T") {
 				serve(w, "costs.json")

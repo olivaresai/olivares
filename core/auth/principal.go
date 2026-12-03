@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -67,6 +67,10 @@ type Principal struct {
 	DisplayName string
 	// Email identifies the signed-in user; token principals do not carry it.
 	Email string
+	// PasswordChangeRequired is the account's mark of a password someone else
+	// typed (model.User): the session reaches nothing but its own password
+	// change, sign-out and identity until it is cleared.
+	PasswordChangeRequired bool
 	// AAL is the EFFECTIVE authenticator assurance level of the credential
 	// (NIST SP 800-63B-4 vocabulary, target standard — no conformance
 	// claim): 1 = single factor, 3 = a phishing-resistant hardware ceremony
@@ -190,6 +194,9 @@ type Principal struct {
 	// confinement and ceiling there, and the authorizer refuses the tenant before
 	// any grant is evaluated.
 	excluded map[model.TenantID]struct{}
+	// suspended holds every tenant that suspended the account (a subset of
+	// excluded): a request to one of them is refused as unauthenticated.
+	suspended map[model.TenantID]struct{}
 	// sessionScope confines a scoped session to one tenant. It is zero for an
 	// account-scope credential.
 	sessionScope model.TenantID
@@ -298,6 +305,34 @@ func (p Principal) RoleIn(tenant model.TenantID) (string, bool) {
 func (p Principal) ConfinedWorkspaceIn(tenant model.TenantID) (model.ID, bool) {
 	ws, ok := p.confined[tenant]
 	return ws, ok && !ws.IsZero()
+}
+
+// OrganizationOwnerIn reports whether p is the organization's owner in tenant: an
+// account-wide superadmin or a holder of the owner role, not confined to a department. A
+// department's owner is not the organization's (core/api isOwner with !confined).
+func (p Principal) OrganizationOwnerIn(tenant model.TenantID) bool {
+	if _, confined := p.ConfinedWorkspaceIn(tenant); confined {
+		return false
+	}
+	if p.Superadmin {
+		return true
+	}
+	role, ok := p.RoleIn(tenant)
+	return ok && role == RoleOwner
+}
+
+// OrganizationAdminIn reports whether p administers the organization in tenant: an
+// account-wide superadmin or a holder of the admin or owner role, not confined to a
+// department.
+func (p Principal) OrganizationAdminIn(tenant model.TenantID) bool {
+	if _, confined := p.ConfinedWorkspaceIn(tenant); confined {
+		return false
+	}
+	if p.Superadmin {
+		return true
+	}
+	role, ok := p.RoleIn(tenant)
+	return ok && RoleRank(role) >= RoleRank(RoleAdmin)
 }
 
 // withConfinements returns a copy of the principal carrying the per-tenant workspace
@@ -483,6 +518,14 @@ func (p Principal) ExcludedFrom(tenant model.TenantID) bool {
 	return excluded
 }
 
+// SuspendedFrom reports whether tenant has suspended the principal's account.
+// A suspended person's credentials authenticate nothing there: the
+// API edge answers a request to that tenant 401, self-only routes included.
+func (p Principal) SuspendedFrom(tenant model.TenantID) bool {
+	_, suspended := p.suspended[tenant]
+	return suspended
+}
+
 // SessionScope returns the tenant a scoped session is confined to, or the zero
 // tenant for an account-scope credential.
 func (p Principal) SessionScope() model.TenantID { return p.sessionScope }
@@ -509,6 +552,12 @@ func (p Principal) withStanding(s accountStanding) Principal {
 			return !excluded
 		})
 	}
+	if len(s.suspended) > 0 {
+		p.suspended = make(map[model.TenantID]struct{}, len(s.suspended))
+		for tenant := range s.suspended {
+			p.suspended[tenant] = struct{}{}
+		}
+	}
 	if len(s.floors) > 0 {
 		p.floors = make(map[model.TenantID]int64, len(s.floors))
 		for tenant, floor := range s.floors {
@@ -516,6 +565,13 @@ func (p Principal) withStanding(s accountStanding) Principal {
 		}
 	}
 	return p
+}
+
+// withSuspensions records the tenants that suspended the account and nothing
+// else of its standing: a superadmin token keeps its grants and exclusions as
+// they are, and the API edge refuses it in a suspending tenant.
+func (p Principal) withSuspensions(s accountStanding) Principal {
+	return p.withStanding(accountStanding{suspended: s.suspended})
 }
 
 // withSessionScope confines the principal to tenant: it keeps that tenant's

@@ -1,7 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { http, type RequestOptions } from '@/lib/api/client'
+import type { paths } from '@/lib/api/openapi.gen'
+type PinsRoute = paths['/v1/m/agenttools/pins']
+type PinsBody =
+  PinsRoute['get']['responses'][200]['content']['application/json']
+type ProvidersRoute = paths['/v1/m/agenttools/providers']
+type ProvidersBody =
+  ProvidersRoute['get']['responses'][200]['content']['application/json']
+type OllamaRoute = paths['/v1/m/agenttools/ollama']
+type PullRoute = paths['/v1/m/agenttools/ollama/pulls/{id}']
 export interface InstalledTool {
   driver: string
   version: string
@@ -9,12 +18,7 @@ export interface InstalledTool {
   reason?: string
   executable: string
 }
-export interface ToolVersionPin {
-  driver: string
-  version: string
-  workspace_ref?: string
-  agent_ref?: string
-}
+export type ToolVersionPin = PinsBody['pins'][number]
 export interface ToolJob {
   id: string
   driver: string
@@ -32,6 +36,14 @@ export interface ToolInventory {
   inventory: { installed: InstalledTool[]; leftovers: unknown[] }
   read_only: boolean
   jobs: ToolJob[]
+  /** Each installed tool's newest official release, from the engine's cache: the read
+   * asks no release channel. A failed check keeps the last version and says why. */
+  newest_releases?: Record<string, NewestRelease>
+}
+export interface NewestRelease {
+  version?: string
+  checked_at: string
+  error?: string
 }
 export interface ToolPlan {
   driver: string
@@ -50,23 +62,16 @@ export interface ToolDetection {
     version?: string
     match: string
     executable?: boolean
+    /** Where it was found: managed, path, default or named. */
+    origin?: string
     probe_error?: string
     probe_skipped?: string
   }[]
   probe_error?: string
 }
 /** The Ollama this engine runs (HU-R17). */
-export interface OllamaStatus {
-  installed: boolean
-  state: 'stopped' | 'starting' | 'running' | 'failed'
-  message?: string
-  endpoint?: string
-  models: string[]
-  /** Bytes each model in `models` takes on disk, as Ollama reports it. */
-  model_sizes?: Record<string, number>
-  /** Present when Ollama's model list could not be read; `models` is not an authoritative empty list. */
-  models_error?: string
-}
+export type OllamaStatus =
+  OllamaRoute['get']['responses'][200]['content']['application/json']
 /** A local model server the engine runs beside Ollama: llama.cpp (`llama-cpp`) or vLLM (`vllm`). */
 export interface ModelServerStatus {
   kind: string
@@ -80,45 +85,14 @@ export interface ModelServerStatus {
   models: string[]
 }
 /** One model download, with Ollama's own progress. */
-export interface OllamaPull {
-  id: string
-  model: string
-  state: 'running' | 'succeeded' | 'failed'
-  status?: string
-  completed: number
-  total: number
-  error?: string
-}
+export type OllamaPull =
+  PullRoute['get']['responses'][200]['content']['application/json']
 /** One usage window a tool reports for a plan login (5-hour, weekly). */
-export interface ProviderLimit {
-  label: string
-  percent: number
-  resets_at?: string
-  severity?: string
-}
+export type ProviderLimit = ProviderSnapshot['limits'][number]
 /** One tool instance (the tool plus its config directory) as the tool itself reports it:
  * plan and method are its raw values, the email is masked by the engine. A stale snapshot
  * is the last good one, with `error` naming the command that failed. */
-export interface ProviderSnapshot {
-  instance: string
-  driver: string
-  default: boolean
-  config_dir: string
-  state: 'ready' | 'not_signed_in' | 'not_installed' | 'unknown' | 'error'
-  installed: boolean
-  version?: string
-  auth_method?: string
-  plan?: string
-  email?: string
-  limits: ProviderLimit[]
-  models: { id: string; name?: string }[]
-  notes?: string[]
-  next_command?: string
-  checked_at: string
-  source: string
-  stale?: boolean
-  error?: string
-}
+export type ProviderSnapshot = ProvidersBody['providers'][number]
 const ROOT = '/v1/m/agenttools'
 type Options = Pick<RequestOptions, 'signal' | 'dispatchGuard'>
 /** Every AI tools read (the installs, their jobs, the Ollama panel) sits under this key. */
@@ -130,7 +104,7 @@ export const OLLAMA_AVAILABLE_KEY = 'ollama-available'
 
 export const agentToolsApi = {
   pins: (tenantId: string, signal?: AbortSignal) =>
-    http.get<{ pins: ToolVersionPin[] }>(`${ROOT}/pins`, {
+    http.get<PinsBody>(`${ROOT}/pins`, {
       query: { tenant_id: tenantId },
       signal,
     }),
@@ -180,16 +154,13 @@ export const agentToolsApi = {
     signal?: AbortSignal,
     background = false,
   ) =>
-    http.get<{ providers: ProviderSnapshot[]; refreshing?: boolean }>(
-      `${ROOT}/providers`,
-      {
-        query: {
-          ...(background ? { background: true } : {}),
-          ...(tenantId ? { tenant_id: tenantId } : {}),
-        },
-        signal,
+    http.get<ProvidersBody>(`${ROOT}/providers`, {
+      query: {
+        ...(background ? { background: true } : {}),
+        ...(tenantId ? { tenant_id: tenantId } : {}),
       },
-    ),
+      signal,
+    }),
   ollama: (signal?: AbortSignal) =>
     http.get<OllamaStatus>(`${ROOT}/ollama`, { signal }),
   /** `tenantId` gets the endpoint in its Providers once Ollama answers; null, none does. */

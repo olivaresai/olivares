@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,7 +10,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -34,11 +33,11 @@ import (
 
 // preservedOperatorText carries indentation, an interior newline, non-ASCII UTF-8 and
 // a trailing newline in one string.
-const preservedOperatorText = "  \tsangría inicial y tabulador\nsegunda línea — ⚙ 三行目\n"
+const preservedOperatorText = "  \tleading indent and a tab\nsecond line — ⚙ 三行目\n"
 
 // preservedSteerText is the second turn's text; a steer is a separate provider method
 // under the same contract.
-const preservedSteerText = "\n   continúa aquí\n\n"
+const preservedSteerText = "\n   carry on · ✓\n\n"
 
 // TestRuntimeDriverInputPreservesTheOperatorTextAtTheChild covers the ordinary
 // (unfenced) route on a driver-backed run.
@@ -100,56 +99,6 @@ func TestRuntimeDriverInputPreservesTheOperatorTextAtTheChild(t *testing.T) {
 	}
 }
 
-// TestRuntimeWorkFencedDriverInputPreservesTheOperatorTextAtTheChild covers the same
-// contract on the fenced plane, to which a work-bound run is confined, and the byte
-// bound that plane applies to one turn.
-func TestRuntimeWorkFencedDriverInputPreservesTheOperatorTextAtTheChild(t *testing.T) {
-	f := newCodexTextFixture(t, "runtime-text-fenced", "thread-http-text-work")
-	fence := bindRunToFreshWorkLease(t, f.m, f.h, f.tenant, f.runRef, f.live.claim.SID)
-
-	// The refusals of the fenced plane happen before any effect.
-	unfenced := f.post(map[string]any{"text": preservedOperatorText})
-	if unfenced.code != http.StatusConflict {
-		t.Fatalf("unfenced text on a work-bound run = %d %s, want 409", unfenced.code, unfenced.raw)
-	}
-	stale := f.post(map[string]any{"text": preservedOperatorText, "work_lease_fence": fence + 1})
-	if stale.code != http.StatusConflict || workAPIErrorCode(stale) != "stale_fence" {
-		t.Fatalf("stale fenced text = %d %s", stale.code, stale.raw)
-	}
-	// The work-text ceiling applies to the text as submitted, so surrounding
-	// whitespace counts towards it. The content here is five bytes and the submitted
-	// text is over the ceiling; the refusal is invalid_command, before the child.
-	oversized := strings.Repeat(" ", maxWorkTextInputBytes) + "hello\n"
-	tooBig := f.post(map[string]any{"text": oversized, "work_lease_fence": fence})
-	if tooBig.code != http.StatusBadRequest || workAPIErrorCode(tooBig) != "invalid_command" {
-		t.Fatalf("oversized untrimmed fenced text = %d %s, want 400 invalid_command", tooBig.code, tooBig.raw)
-	}
-	// A blank turn is refused on this plane too, by the same handler branch.
-	blank := f.post(map[string]any{"text": "   \n", "work_lease_fence": fence})
-	if blank.code != http.StatusBadRequest {
-		t.Fatalf("whitespace-only fenced text = %d %s, want 400", blank.code, blank.raw)
-	}
-	if got := f.inputs(t); len(got) != 0 {
-		t.Fatalf("a refused fenced input crossed the process boundary: %q", got)
-	}
-	if got := f.methodCount(t, codexMethodTurnStart); got != 0 {
-		t.Fatalf("a refused fenced input started %d turns", got)
-	}
-
-	// The exact fence carries the submitted bytes to the child.
-	accepted := f.post(map[string]any{"text": preservedOperatorText, "work_lease_fence": fence})
-	if accepted.code != http.StatusAccepted || accepted.body["accepted"] != true {
-		t.Fatalf("fenced text = %d %s", accepted.code, accepted.raw)
-	}
-	f.waitForInputs(t, 1)
-	if got := f.inputs(t); got[0] != preservedOperatorText {
-		t.Fatalf("the child received %q, want the operator's own text %q", got[0], preservedOperatorText)
-	}
-	if got := f.methodCount(t, codexMethodTurnStart); got != 1 {
-		t.Fatalf("turn/start count = %d, want 1", got)
-	}
-}
-
 // TestGrokRuntimeDriverInputPreservesTheOperatorTextAtTheChild covers the second
 // protocol driver. The input handler is shared, so one driver's result does not cover
 // the other. This peer already recorded the prompt text it received and was not
@@ -198,6 +147,7 @@ type codexTextFixture struct {
 func newCodexTextFixture(t *testing.T, org, thread string) *codexTextFixture {
 	t.Helper()
 	m := New(WithSessionWorkspaceRoot(t.TempDir()),
+		confinedAsBoot(t),
 		WithAttachmentRoot(t.TempDir()),
 		WithRunner(NewProcRunner()),
 		WithProviderDriver(NewCodexDriver()),

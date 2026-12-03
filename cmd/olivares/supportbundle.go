@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/core/secret"
+	"github.com/olivaresai/olivares/core/sensitivity"
 	coresupport "github.com/olivaresai/olivares/core/supportbundle"
-	securitymodule "github.com/olivaresai/olivares/modules/security"
 )
 
 // supportPublicConfigKeys is deliberately deny-by-default: a new key is not
@@ -223,7 +223,7 @@ func redactConfigTextPreservingReferences(in string) (string, int) {
 		assignment++
 	}
 
-	redacted, total := securitymodule.RedactText(masked.String())
+	redacted, total := sensitivity.RedactText(masked.String())
 	for _, restore := range restores {
 		redacted = strings.ReplaceAll(redacted, restore.placeholder, restore.original)
 	}
@@ -243,7 +243,7 @@ func supportConfigValueMayBeShown(key, value string) bool {
 	// URL userinfo credential (https://<token>@host) under a public URL key — neither
 	// is a safe literal. Never show a value that carries a catalog shape or a URL
 	// authority userinfo, even under a public key.
-	if securitymodule.ContainsSecretOrPII(value) || supportValueHasAuthorityUserinfo(value) {
+	if sensitivity.ContainsSecretOrPII(value) || supportValueHasAuthorityUserinfo(value) {
 		return false
 	}
 	_, public := supportPublicConfigKeys[strings.ToUpper(configKey)]
@@ -323,7 +323,7 @@ func isExactSecretReference(value string) bool {
 }
 
 func redactSupportText(in []byte) ([]byte, int) {
-	out, redactions := securitymodule.RedactText(string(in))
+	out, redactions := sensitivity.RedactText(string(in))
 	return []byte(out), redactions
 }
 
@@ -331,7 +331,7 @@ func redactSupportText(in []byte) ([]byte, int) {
 // multi-line credential shapes are collapsed, then preserves the existing
 // per-line pass for every remaining shape and the original newline form.
 func redactSupportLines(in []byte) ([]byte, int) {
-	text, _ := securitymodule.RedactText(string(in))
+	text, _ := sensitivity.RedactText(string(in))
 	var out strings.Builder
 	total := 0
 	for len(text) > 0 {
@@ -341,7 +341,7 @@ func redactSupportLines(in []byte) ([]byte, int) {
 			line, rest = text[:i+1], text[i+1:]
 		}
 		text = rest
-		redacted, count := securitymodule.RedactText(line)
+		redacted, count := sensitivity.RedactText(line)
 		out.WriteString(redacted)
 		total += count
 	}
@@ -360,7 +360,7 @@ func writeSupportBundle(outPath, olivaresVersion string, createdAt time.Time, as
 		olivaresVersion,
 		createdAt,
 		assembler.shared,
-		securitymodule.ContainsSecretOrPII,
+		sensitivity.ContainsSecretOrPII,
 	)
 }
 

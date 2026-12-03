@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // The CREDENTIAL GENERATION of the session lifecycle. `POST /v1/auth/refresh` rotates the
 // CSRF token credential in place and answers with the SAME session id, so "did the credential
@@ -42,6 +43,26 @@ describe('session store — tab drafts', () => {
     expect(sessionStorage.getItem(draftA)).toBe('draft A')
     useSessionStore.getState().ended()
     expect(sessionStorage.getItem(draftA)).toBe('draft A')
+  })
+
+  //: a draft set aside or a prompt may hold a pasted secret, and the device may be
+  // shared; what outlives the tab ends with the session, not only at sign-out.
+  it('an ended session leaves no drafts set aside, prompt history or terminal list', () => {
+    const address = '["tenant-a","user","user:alice","alice","run-a"]'
+    const stash = `olivares.stash.v1.${address}["x1"]`
+    const history = `olivares.history.v1.${address}`
+    const person = JSON.stringify(['user', 'alice'])
+    const where = JSON.stringify([person, 'tenant-a', 'ws_1'])
+    const terminals = `olivares.terminals.v2.${where}`
+    localStorage.setItem(stash, '{"text":"sk-pasted","attachments":[]}')
+    sessionStorage.setItem(history, '["sk-pasted"]')
+    localStorage.setItem(terminals, '{"items":[]}')
+    localStorage.setItem('olivares.theme', 'dark')
+    useSessionStore.getState().ended()
+    const swept = /^olivares\.(stash\.v1|history\.v1|terminals\.v2)\./
+    const left = [...Object.keys(localStorage), ...Object.keys(sessionStorage)]
+    expect(left.filter((name) => swept.test(name))).toEqual([])
+    expect(localStorage.getItem('olivares.theme')).toBe('dark')
   })
 })
 

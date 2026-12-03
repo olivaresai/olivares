@@ -1,43 +1,76 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 import type { ButtonHTMLAttributes, Ref } from 'react'
 import { cn } from '@/lib/utils'
+import { useOfflineGate } from './offline-actions'
 
 /**
- * Button — the design-system action primitive (console 1.0). The orange
- * `primary` is the ONE verb a view exists for; every other labelled action is `secondary`
- * (a tonal fill, no border; `outline` is the same button, kept so no caller breaks);
- * toolbars and pane headers use `ghost`; icon buttons (`icon`, `icon-sm`) keep a 40 px hit
- * area around their 32/28 px face, with that space reserved in the layout. Destructive actions are a soft danger by default and a
- * solid fill only on an irreversible confirm step. Links are the text colour, never orange.
- * Focus is a 2 px outline in the focus color with a 2 px offset (an outline, so
+ * Button — the design-system action primitive, drawn as direction A2 draws it: bold labels and
+ * one state layer. The orange `primary` is the ONE suggested verb a view exists for, in the
+ * graphite ink (white on the orange is 2.7:1); every other labelled action is `secondary`, which
+ * rests on the selection token (10 % of its ink in the drawing, shipped as the token under the
+ * contrast ruling's 0.75 factor) and deepens to 15 % of its ink under the pointer and 24 % pressed
+ * (`outline` is the same button, kept so no caller breaks); toolbars and pane headers use the flat
+ * `ghost`, which `aria-pressed` turns into a selected toggle (the selection fill and a bold label);
+ * icon buttons (`icon`, `icon-sm`) keep a 40 px hit area around their 32/28 px face, with that
+ * space reserved in the layout, and are 44 px on a phone. The destructive answer is OUTLINED in
+ * its colour and never filled at rest (a fill lowers its label under 4.5:1 on a warm row): 8 %
+ * under the pointer, a 2 px edge pressed; the solid fill is for an irreversible confirm step only.
+ * Heights ( V16, CONCEPT §3.2): small 28, regular the density token (32), large 40, and
+ * 44 px high on a phone. A press scales the button to 0.97; reduced motion, a link and a
+ * control that cannot act leave it still. Motion is the duration token. A link
+ * is the text colour with its underline at 45 %, full under the pointer: orange is for the
+ * primary button and focus, never for a link or a selection ( N1, V15). Focus is a 2 px outline in the focus color with a 2 px offset (an outline, so
  * forced-colors mode keeps it). A control that cannot act — the native `disabled` attribute
- * or `aria-disabled="true"` — is never faded and never dashed: it keeps full legibility in
- * the third text tone on no fill, and its reason is visible text beside it (wrap it in
- * `DisabledReason`).
+ * or `aria-disabled="true"` — is faded to 45 %, and its reason is visible text beside it (wrap
+ * it in `DisabledReason`). An `aria-disabled` control keeps its pointer events, so
+ * `DisabledReason` refuses the click instead of letting it fall through to a row behind it, and
+ * shows the reason on hover; each variant paints its rest look back under the pointer and when
+ * pressed (`aria-disabled:hover:`, `aria-disabled:active:`), so it never looks pressable.
+ *
+ * OFFLINE («actions disabled with a tooltip»): while the engine cannot be reached or
+ * the browser is offline, EVERY Button is off, whatever its variant or its word (offline-actions.tsx):
+ * `aria-disabled`, the one status line at the top of the sheet as its visible reason (its id beside
+ * a DisabledReason's own), a hover `title` that repeats it (a caller's own title wins), and the
+ * activation refused. The one opt-out is `offlineOk`, put by the caller on a dismissal (Cancel,
+ * Keep editing, Close, Back), a way back (Retry that re-reads) or a view-only toggle. Links
+ * (`asChild`) and the triggers that only open something (`aria-expanded`, `aria-haspopup`) stay on.
  */
-const SECONDARY = 'bg-active text-text hover:bg-line-strong'
-const GHOST = 'bg-transparent text-text-2 hover:bg-hover hover:text-text'
-const DANGER = 'border-transparent bg-bad-soft text-bad hover:border-bad'
+const SECONDARY =
+  'bg-active text-text hover:bg-[color-mix(in_srgb,var(--text)_15%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_24%,transparent)] aria-disabled:hover:bg-active aria-disabled:active:bg-active'
+const GHOST =
+  'bg-transparent font-medium text-text-2 hover:bg-hover hover:text-text active:bg-[var(--pressed)] aria-pressed:bg-active aria-pressed:font-bold aria-pressed:text-text aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-2 aria-disabled:active:bg-transparent'
+// A link's look: the text colour with its underline at 45 %, full under the pointer.
+const LINK =
+  'font-medium text-text underline underline-offset-[3px] decoration-1 decoration-text/45 hover:decoration-text'
+
+/** A link inside a sentence: the link's look on plain inline text, kept whole on its line, so
+ * the sentence wraps between its own words. A Button or buttonVariants always carries a
+ * size (a button's height and padding), which would make the link a box of its own. */
+export const textLink = `${LINK} whitespace-nowrap`
+const DANGER =
+  'bg-transparent text-bad shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_45%,transparent)] hover:bg-[color-mix(in_srgb,var(--bad)_8%,transparent)] hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_70%,transparent)] active:bg-[color-mix(in_srgb,var(--bad)_8%,transparent)] active:shadow-[inset_0_0_0_2px_var(--bad)] aria-disabled:hover:bg-transparent aria-disabled:hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_45%,transparent)] aria-disabled:active:bg-transparent aria-disabled:active:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_45%,transparent)]'
 
 const buttonVariants = cva(
   cn(
     'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-ctl border border-transparent',
-    'text-body font-medium transition-[color,background-color,border-color,filter] duration-100 ease-out select-none outline-none',
-    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-    'disabled:pointer-events-none disabled:border-transparent disabled:bg-transparent disabled:text-text-3',
-    'aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-transparent aria-disabled:text-text-3',
-    'aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-3 aria-disabled:hover:brightness-100',
+    'text-body font-bold transition-[color,background-color,border-color,box-shadow,filter,scale] ease-out select-none outline-none',
+    'active:scale-[0.97] motion-reduce:active:scale-100 aria-disabled:active:scale-100',
+    'focus-ring',
+    'disabled:pointer-events-none disabled:opacity-45',
+    'aria-disabled:cursor-not-allowed aria-disabled:opacity-45',
     '[&_svg]:size-4 [&_svg]:shrink-0',
+    // A key hint inside a button is a soft key in the button's own ink.
+    '[&_kbd]:bg-current/14 [&_kbd]:text-inherit [&_kbd]:shadow-none',
   ),
   {
     variants: {
       variant: {
         primary:
-          'border-accent-border bg-accent font-semibold text-on-accent hover:brightness-106 active:bg-accent-active disabled:bg-surface aria-disabled:bg-surface aria-disabled:hover:bg-surface',
+          'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active aria-disabled:hover:bg-accent aria-disabled:active:bg-accent',
         secondary: SECONDARY,
         outline: SECONDARY,
         icon: GHOST,
@@ -45,21 +78,24 @@ const buttonVariants = cva(
         danger: DANGER,
         destructive: DANGER,
         'destructive-solid':
-          'bg-danger-solid text-danger-solid-foreground hover:brightness-110 active:brightness-95',
-        link: 'h-auto rounded-none border-0 p-0 text-text underline underline-offset-[3px] decoration-text-3 decoration-1 hover:decoration-text hover:decoration-2',
+          'bg-danger-solid text-danger-solid-foreground hover:brightness-110 active:brightness-95 aria-disabled:hover:brightness-100 aria-disabled:active:brightness-100',
+        link: `h-auto rounded-none border-0 p-0 active:scale-100 ${LINK} aria-disabled:hover:decoration-text/45`,
       },
       size: {
-        sm: 'h-7 gap-1.5 px-2.5 text-caption [&_svg]:size-3.5',
-        md: 'h-8 px-3',
-        base: 'h-8 px-3',
-        lg: 'h-10 rounded-[9px] px-4 text-body-l',
-        // Absolute offsets start inside the 1 px border. Reserve the outside
-        // space in the layout so a later action cannot cover this one's face.
-        icon: "relative m-1 size-8 after:absolute after:-inset-[5px] after:content-['']",
+        sm: 'h-7 gap-1.5 px-[11px] text-caption max-md:min-h-11 [&_svg]:size-3.5',
+        md: 'h-[var(--density-control)] px-3.5 max-md:min-h-11',
+        base: 'h-[var(--density-control)] px-3.5 max-md:min-h-11',
+        lg: 'h-10 px-5 text-body-l max-md:min-h-11',
+        // Absolute offsets start inside the 1 px border, so the hit area is 40 px:
+        // 4 px (icon) and 6 px (icon-sm) outside the face. That space is reserved
+        // in the layout so a later action cannot cover this one's face.
+        icon: "relative m-1 size-[var(--density-control)] after:absolute after:-inset-[5px] after:content-[''] max-md:size-11",
         'icon-sm':
-          "relative m-1.5 size-7 after:absolute after:-inset-[7px] after:content-[''] [&_svg]:size-3.5",
+          "relative m-1.5 size-7 after:absolute after:-inset-[7px] after:content-[''] max-md:size-11 [&_svg]:size-3.5",
       },
     },
+    // A link inside a sentence keeps the line's height on a phone.
+    compoundVariants: [{ variant: 'link', className: 'max-md:min-h-0' }],
     defaultVariants: { variant: 'secondary', size: 'base' },
   },
 )
@@ -72,6 +108,8 @@ export interface ButtonProps
   asChild?: boolean
   /** React 19 passes `ref` as an ordinary prop; the spread below forwards it to the element. */
   ref?: Ref<HTMLButtonElement>
+  /** Stays on while the engine cannot be reached: a read or a way back, never a change. */
+  offlineOk?: boolean
 }
 
 export function Button({
@@ -79,9 +117,18 @@ export function Button({
   variant,
   size,
   asChild = false,
+  offlineOk = false,
   ...props
 }: ButtonProps) {
   const Comp = asChild ? Slot : 'button'
+  const gate = useOfflineGate(offlineOk, props)
+  // Opening something (a menu, a popover) and a link change nothing: they stay on.
+  const off =
+    asChild ||
+    props['aria-expanded'] !== undefined ||
+    props['aria-haspopup'] !== undefined
+      ? null
+      : gate
   return (
     <Comp
       className={cn(
@@ -92,6 +139,7 @@ export function Button({
         className,
       )}
       {...props}
+      {...(off ? { ...off.attrs, onClick: off.refuse } : null)}
     />
   )
 }

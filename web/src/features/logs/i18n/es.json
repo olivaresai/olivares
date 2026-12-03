@@ -10,7 +10,8 @@
     "entryCount": "{{value}} entradas"
   },
   "filters": {
-    "levelAria": "Filtrar logs {{level}}",
+    "level": "Nivel",
+    "levelAll": "Todos",
     "modulePlaceholder": "Módulo...",
     "moduleAria": "Filtrar por módulo",
     "searchPlaceholder": "Buscar...",
@@ -24,7 +25,13 @@
     "empty": "No hay entradas de log para mostrar.",
     "emptyHint": "Las líneas del registro del motor aparecen aquí según se escriben. Amplía el filtro, o baja el nivel, para ver más.",
     "ariaLabel": "Flujo de logs",
-    "attrsAriaLabel": "Atributos estructurados del registro"
+    "attrsAriaLabel": "Atributos estructurados del registro",
+    "columns": {
+      "time": "Hora",
+      "level": "Nivel",
+      "component": "Componente",
+      "message": "Mensaje"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "Depuración",
+    "INFO": "Información",
+    "WARN": "Aviso",
+    "ERROR": "Error"
   },
   "subtitle": "Cola en vivo del flujo de registro del motor, unida al búfer que conserva."
 }

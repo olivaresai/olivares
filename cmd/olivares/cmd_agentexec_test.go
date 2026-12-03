@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -126,9 +126,24 @@ func lot3TransportVerb(community, orchestration []string) []string {
 
 // lot3OrchestrationRefused checks the local Community boundary. Linked builds
 // continue into the transport assertions below; unavailable orchestration must
-// name its edition and never reach the fixture, regardless of its response.
+// name its edition and never reach the fixture, regardless of its response. A
+// command this build withholds (edition_withheld_cmds.go) is held to the same
+// boundary: the edition exit code, nothing on stdout, no request.
 func lot3OrchestrationRefused(t *testing.T, srv *lot3Server, args ...string) bool {
 	t.Helper()
+	if withheldInThisBuild(args) {
+		out, _, err := execRoot(t, args...)
+		if got := exitcode.From(err); got != exitcode.Edition {
+			t.Fatalf("exit = %d, want %d (edition) for a command this build withholds: %v", got, exitcode.Edition, err)
+		}
+		if out != "" {
+			t.Fatalf("an edition refusal must print nothing on stdout, got: %q", out)
+		}
+		if n := srv.calls.Load(); n != 0 {
+			t.Fatalf("%d requests reached the server for a command this build withholds", n)
+		}
+		return true
+	}
 	if editionOrchestrationAvailable || args[0] != "orchestration" {
 		return false
 	}
@@ -136,7 +151,7 @@ func lot3OrchestrationRefused(t *testing.T, srv *lot3Server, args ...string) boo
 	if got := exitcode.From(err); got != exitcode.Edition {
 		t.Fatalf("exit = %d, want %d (edition): %v", got, exitcode.Edition, err)
 	}
-	if !strings.Contains(err.Error(), "Orchestration is a Business feature: https://olivares.ai/pricing") {
+	if !strings.Contains(err.Error(), "Orchestration is part of Olivares AI Business: https://olivares.ai/pricing") {
 		t.Fatalf("the refusal must name the edition boundary, got: %v", err)
 	}
 	if out != "" {
@@ -156,8 +171,6 @@ var lot3ReadVerbs = map[string][]string{
 	"recording":     {"recording", "sessions", "ls"},
 	"deploy":        {"deploy", "definitions", "ls"},
 	"redteam":       {"redteam", "targets", "ls"},
-	"voice":         {"voice", "sessions", "ls"},
-	"claude-policy": {"claude-policy", "versions", "ls", "managed-settings"},
 	"claude-agents": {"claude-agents", "sessions", "events", "sess-1"},
 }
 
@@ -202,6 +215,7 @@ func TestAgentExecFamiliesRefuseWithoutACredentialBeforeOpeningAConnection(t *te
 // TestAgentExecMapsServerRefusalsToTheExitContract is D-2: the generic statuses
 // keep the codes the rest of the CLI gives them, through this lot's client.
 func TestAgentExecMapsServerRefusalsToTheExitContract(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	for _, tc := range []struct {
 		status int
 		want   int
@@ -237,10 +251,9 @@ func TestAgentExecMapsServerRefusalsToTheExitContract(t *testing.T) {
 // when linked and an approval is opened and NOTHING is actuated. Community
 // refuses the orchestration rows locally with the Edition exit code.
 var lot3TwoPhaseVerbs = map[string][]string{
-	"orchestration-fire":  {"orchestration", "schedules", "fire", "sc-1"},
-	"orchestration-run":   {"orchestration", "workflows", "run", "wf-1"},
-	"deploy-apply":        {"deploy", "apply", "dep-1"},
-	"voice-sessions-open": {"voice", "sessions", "open", "--session-ref", "vs-1", "--agent-ref", "agent-a", "--model-ref", "m1", "--provider-ref", "p1"},
+	"orchestration-fire": {"orchestration", "schedules", "fire", "sc-1"},
+	"orchestration-run":  {"orchestration", "workflows", "run", "wf-1"},
+	"deploy-apply":       {"deploy", "apply", "dep-1"},
 }
 
 // TestAgentExecPendingApprovalExitsDegraded is D-3, the central exit-code
@@ -310,6 +323,7 @@ func TestAgentExecCompletedActuationExitsZero(t *testing.T) {
 // TestAgentExecKillSwitchExitsConflict is D-4: a 423 is a state conflict, not a
 // generic failure, and the operator must be told nothing was actuated.
 func TestAgentExecKillSwitchExitsConflict(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	srv := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusLocked)
 		_, _ = io.WriteString(w, `{"op":"fire","op_status":"blocked","detail":"estate stop sw-1 is active"}`)
@@ -334,6 +348,7 @@ func TestAgentExecKillSwitchExitsConflict(t *testing.T) {
 // TestAgentExecUnprocessableArgumentExitsUsage is D-5: a 422 is the caller's
 // argument, so a script must stop rather than retry.
 func TestAgentExecUnprocessableArgumentExitsUsage(t *testing.T) {
+	skipWithheldCommand(t, "redteam")
 	srv := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_, _ = io.WriteString(w, `{"error":{"message":"agent_ref does not resolve to an agent in this tenant's inventory"}}`)
@@ -354,6 +369,7 @@ func TestAgentExecUnprocessableArgumentExitsUsage(t *testing.T) {
 // TestAgentExecUnimplementedNamesTheBoundary is D-6: a 501 is a wiring/edition
 // boundary and must not read as "request failed".
 func TestAgentExecUnimplementedNamesTheBoundary(t *testing.T) {
+	skipWithheldCommand(t, "recording")
 	srv := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotImplemented)
 		_, _ = io.WriteString(w, `{"error":{"message":"no summarizer configured"}}`)
@@ -377,6 +393,7 @@ func TestAgentExecUnimplementedNamesTheBoundary(t *testing.T) {
 // TestAgentExecStepUpRefusalNamesTheCeremony is D-7. Reported as a bare 403, this
 // sends an operator hunting a role nobody removed.
 func TestAgentExecStepUpRefusalNamesTheCeremony(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	srv := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"error":{"code":"step_up_required","message":"hardware step-up required"}}`)
@@ -399,6 +416,7 @@ func TestAgentExecStepUpRefusalNamesTheCeremony(t *testing.T) {
 // TestAgentExecGateDenialIsExplainedNotJustDenied is D-8: a governance denial and
 // a missing permission are different problems with different remedies.
 func TestAgentExecGateDenialIsExplainedNotJustDenied(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	srv := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"op":"apply","status":"blocked","requires_approval":true,
@@ -448,6 +466,9 @@ func TestAgentExecDestructiveVerbsRefuseUnattendedConsent(t *testing.T) {
 	for name, verb := range lot3DestructiveVerbs {
 		t.Run(name, func(t *testing.T) {
 			srv := newLot3Server(t, lot3OK(`{"id":"x","status":"ok"}`))
+			if lot3OrchestrationRefused(t, srv, lot3Args(srv.URL, verb...)...) {
+				return
+			}
 			_, _, err := execRoot(t, lot3Args(srv.URL, verb...)...)
 			if err == nil {
 				t.Fatal("a destructive verb must not run unattended without --yes")
@@ -475,6 +496,7 @@ func TestAgentExecDestructiveVerbsRefuseUnattendedConsent(t *testing.T) {
 // is on the dangerous DIRECTION only. `redteam targets revoke` withdraws consent
 // and must never be harder to reach than granting it.
 func TestAgentExecNonDestructiveTwinsAreNotGated(t *testing.T) {
+	skipWithheldCommand(t, "redteam")
 	srv := newLot3Server(t, lot3OK(`{"id":"rt-1","authorized":false,"status":"registered"}`))
 	if _, _, err := execRoot(t, lot3Args(srv.URL, "redteam", "targets", "revoke", "rt-1")...); err != nil {
 		t.Fatalf("revoking consent must not require a ceremony, got %v", err)
@@ -497,6 +519,7 @@ func TestAgentExecNonDestructiveTwinsAreNotGated(t *testing.T) {
 // handler runs, and that is what this asserts. A test that reads the decoded
 // path can only ever fail, which would have made this guard look absent.
 func TestAgentExecPositionalIDsCannotRetargetTheRequest(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	srv := newLot3Server(t, lot3OK(`{"id":"x"}`))
 	_, _, _ = execRoot(t, lot3Args(srv.URL,
 		"deploy", "definitions", "get", "../../../v1/system/orgs/t_victim")...)
@@ -519,28 +542,6 @@ func TestAgentExecPositionalIDsCannotRetargetTheRequest(t *testing.T) {
 	_, _, _ = execRoot(t, lot3Args(srv.URL, "deploy", "definitions", "get", "dep-1")...)
 	if want := prefix + "dep-1"; srv.lastPath() != want {
 		t.Fatalf("an ordinary id landed on %q, want %q", srv.lastPath(), want)
-	}
-}
-
-// TestAgentExecNegativeLimitIsAUsageErrorBeforeAnyRequest is D-11. An engine that silently
-// ignores an unparseable limit would let a typo look like it worked.
-func TestAgentExecNegativeLimitIsAUsageErrorBeforeAnyRequest(t *testing.T) {
-	srv := newLot3Server(t, lot3OK(`{"items":[]}`))
-	_, _, err := execRoot(t, lot3Args(srv.URL, "voice", "sessions", "ls", "--limit", "-3")...)
-	if err == nil || exitcode.From(err) != exitcode.Usage {
-		t.Fatalf("a negative --limit must exit %d, got %v", exitcode.Usage, err)
-	}
-	if n := srv.calls.Load(); n != 0 {
-		t.Fatalf("%d request(s) were sent with an invalid --limit", n)
-	}
-
-	// THE CONTROL: a valid limit is sent, and reaches the engine as a parameter.
-	if _, _, err := execRoot(t, lot3Args(srv.URL,
-		"voice", "sessions", "ls", "--limit", "25", "--cursor", "c-7")...); err != nil {
-		t.Fatalf("a valid page request must succeed, got %v", err)
-	}
-	if q := srv.lastQuery(); !strings.Contains(q, "limit=25") || !strings.Contains(q, "cursor=c-7") {
-		t.Fatalf("the page parameters did not reach the engine, query was %q", q)
 	}
 }
 
@@ -617,6 +618,7 @@ func TestAgentExecEmptyPatchIsRefusedBeforeAnyRequest(t *testing.T) {
 // TestAgentExecListTruncationNoteGoesToStderrNotStdout is P-2. `olivares deploy operations
 // | wc -l` must count operations, not a sentence about paging.
 func TestAgentExecListTruncationNoteGoesToStderrNotStdout(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	srv := newLot3Server(t, lot3OK(`{"items":[{"definition_id":"dep-1","op":"apply","status":"applied"}],
 		"cursor":"c-9","has_more":true}`))
 	out, errOut, err := execRoot(t, lot3Args(srv.URL, "deploy", "operations")...)
@@ -637,6 +639,7 @@ func TestAgentExecListTruncationNoteGoesToStderrNotStdout(t *testing.T) {
 // TestAgentExecJSONOutputPreservesFieldsTheCLIDoesNotModel is P-3. This plane adds fields
 // faster than a client can track them, so -o json returns the engine's own bytes.
 func TestAgentExecJSONOutputPreservesFieldsTheCLIDoesNotModel(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	srv := newLot3Server(t, lot3OK(`{"items":[{"id":"sc-1","name":"nightly",
 		"a_field_this_cli_has_never_heard_of":"keep me"}],"has_more":false}`))
 	out, _, err := execRoot(t, lot3Args(srv.URL, lot3TransportVerb(
@@ -650,82 +653,10 @@ func TestAgentExecJSONOutputPreservesFieldsTheCLIDoesNotModel(t *testing.T) {
 	}
 }
 
-// TestAgentExecEmptyListSaysSoOnStdout is P-5. Zero bytes cannot be told apart from a
-// swallowed command (the defect renderListOut exists to fix).
-func TestAgentExecEmptyListSaysSoOnStdout(t *testing.T) {
-	srv := newLot3Server(t, lot3OK(`{"items":[],"has_more":false}`))
-	out, _, err := execRoot(t, lot3Args(srv.URL, "sandbox", "scenarios", "ls")...)
-	if err != nil {
-		t.Fatalf("an empty list must exit 0, got %v", err)
-	}
-	if strings.TrimSpace(out) == "" {
-		t.Fatal("an empty list printed nothing: an operator cannot tell that from a broken command")
-	}
-	if !strings.Contains(out, "no scenarios") {
-		t.Errorf("the empty note must say what is empty, got: %q", out)
-	}
-}
-
-// TestAgentExecStreamEmitsNDJSONOnStdoutAndNoiseOnStderr is P-4: the stream contract is
-// one JSON object per line, so `| jq` works and nothing on stdout is a protocol
-// artifact.
-func TestAgentExecStreamEmitsNDJSONOnStdoutAndNoiseOnStderr(t *testing.T) {
-	srv := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, ": connected\n\n")
-		_, _ = io.WriteString(w, "event: relation\ndata: {\"supervisor_ref\":\"a\",\"worker_ref\":\"b\"}\n\n")
-		_, _ = io.WriteString(w, ": ping\n\n")
-	})
-	out, errOut, err := execRoot(t, lot3Args(srv.URL, lot3TransportVerb(
-		[]string{"voice", "sessions", "stream", "vs-1"},
-		[]string{"orchestration", "stream"})...)...)
-	if err != nil {
-		t.Fatalf("the stream must end cleanly, got %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 1 {
-		t.Fatalf("stdout carried %d line(s), want exactly the one data frame:\n%s", len(lines), out)
-	}
-	var frame struct {
-		Event string          `json:"event"`
-		Data  json.RawMessage `json:"data"`
-	}
-	if uerr := json.Unmarshal([]byte(lines[0]), &frame); uerr != nil {
-		t.Fatalf("stdout is not NDJSON: %v (%q)", uerr, lines[0])
-	}
-	if frame.Event != "relation" {
-		t.Errorf("event = %q, want relation", frame.Event)
-	}
-	if !strings.Contains(string(frame.Data), "worker_ref") {
-		t.Errorf("the frame lost its payload: %s", frame.Data)
-	}
-	if !strings.Contains(errOut, "connected") || !strings.Contains(errOut, "ping") {
-		t.Errorf("keep-alives must reach stderr so an idle stream is visibly alive, got:\n%s", errOut)
-	}
-	if strings.Contains(out, "connected") || strings.Contains(out, "ping") {
-		t.Errorf("a keep-alive comment leaked into the NDJSON pipe:\n%s", out)
-	}
-}
-
-// TestAgentExecStreamRefusalKeepsTheExitContract: a stream that is refused before the
-// first frame must classify like any other request, not exit 0 with no output.
-func TestAgentExecStreamRefusalKeepsTheExitContract(t *testing.T) {
-	srv := newLot3Server(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = io.WriteString(w, `{"error":{"message":"nope"}}`)
-	})
-	_, _, err := execRoot(t, lot3Args(srv.URL, "voice", "sessions", "stream", "vs-1")...)
-	if err == nil {
-		t.Fatal("a refused stream must not exit 0")
-	}
-	if got := exitcode.From(err); got != exitcode.Auth {
-		t.Fatalf("exit = %d, want %d", got, exitcode.Auth)
-	}
-}
-
 // TestAgentExecTableValuesAreSanitizedBeforeReachingTheTerminal: values come off the
 // network, and a control byte in one would otherwise be written verbatim.
 func TestAgentExecTableValuesAreSanitizedBeforeReachingTheTerminal(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	srv := newLot3Server(t, lot3OK(
 		"{\"items\":[{\"id\":\"sc-1\",\"name\":\"night\\u001b[31mly\"}],\"has_more\":false}"))
 	out, _, err := execRoot(t, lot3Args(srv.URL, lot3TransportVerb(
@@ -742,6 +673,7 @@ func TestAgentExecTableValuesAreSanitizedBeforeReachingTheTerminal(t *testing.T)
 // TestAgentExecLargeIntegersAreNotReformattedThroughFloat: a version or sequence number
 // must print as itself, not in scientific notation.
 func TestAgentExecLargeIntegersAreNotReformattedThroughFloat(t *testing.T) {
+	skipWithheldCommand(t, "deploy")
 	srv := newLot3Server(t, lot3OK(`{"items":[{"id":"dep-1","current_version":1099511627776}],"has_more":false}`))
 	out, _, err := execRoot(t, lot3Args(srv.URL, "deploy", "definitions", "ls")...)
 	if err != nil {
@@ -815,7 +747,9 @@ func TestAgentExecTableIsOnlyReachedThroughRenderOut(t *testing.T) {
 	}
 	// A scan that found nothing proves nothing: if a rename ever makes the needle
 	// miss, this test would certify silence as compliance.
-	if sites < 4 {
+	// A build that withholds commands (the Community export, edition_withheld_cmds.go) carries
+	// fewer of the files that call it; there the scan must still see one.
+	if want := 4; sites < want && (!withholdsCommands() || sites <= 0) {
 		t.Fatalf("found %d call site(s) of writeAgentExecTable; the scan is not seeing "+
 			"the package (4 were measured when this was written)", sites)
 	}
@@ -827,6 +761,44 @@ func TestAgentExecTableIsOnlyReachedThroughRenderOut(t *testing.T) {
 	}
 }
 
+// agentExecEnvelopeCase is one envelope shape: the engine's bytes and the column header the TEXT
+// form emits for it.
+type agentExecEnvelopeCase struct {
+	name    string
+	payload string
+	args    []string
+	header  string // a column header the TEXT form emits for this shape
+}
+
+// agentExecEnvelopeCases are the shapes TestAgentExecJSONNeverRendersATableForAnyEnvelopeShape
+// asks. A test file the Community export withholds with its command adds that command's shape in
+// its init (cmd_claudepolicy_agentexec_test.go).
+var agentExecEnvelopeCases = []agentExecEnvelopeCase{
+	{
+		name: "items",
+		payload: `{"items":[{"id":"sc-1","name":"nightly",
+			"unmodelled_field":"keep me"}],"has_more":false}`,
+		args: lot3TransportVerb(
+			[]string{"deploy", "definitions", "ls"},
+			[]string{"orchestration", "schedules", "ls"}),
+		header: "NAME",
+	},
+	{
+		name: "edges",
+		payload: `{"edges":[{"supervisor_ref":"a","worker_ref":"b","link_kind":"spawn",
+			"unmodelled_field":"keep me"}],"has_more":false}`,
+		args:   []string{"orchestration", "graph"},
+		header: "SUPERVISOR_REF",
+	},
+	{
+		name: "probes",
+		payload: `{"total":1,"probes":[{"id":"p-1","family":"exfil","severity":"high",
+			"unmodelled_field":"keep me"}]}`,
+		args:   []string{"redteam", "catalog"},
+		header: "SEVERITY",
+	},
+}
+
 // TestAgentExecJSONNeverRendersATableForAnyEnvelopeShape is the behavioral half:
 // the four envelope shapes this lot renders (items, edges, probes, scopes) each
 // return the ENGINE'S OWN BYTES under -o json, with no column header anywhere.
@@ -836,44 +808,7 @@ func TestAgentExecTableIsOnlyReachedThroughRenderOut(t *testing.T) {
 // header the text form WOULD have emitted is absent: that is what distinguishes
 // "json branch taken" from "table that looks like json".
 func TestAgentExecJSONNeverRendersATableForAnyEnvelopeShape(t *testing.T) {
-	cases := []struct {
-		name    string
-		payload string
-		args    []string
-		header  string // a column header the TEXT form emits for this shape
-	}{
-		{
-			name: "items",
-			payload: `{"items":[{"id":"sc-1","name":"nightly",
-				"unmodelled_field":"keep me"}],"has_more":false}`,
-			args: lot3TransportVerb(
-				[]string{"deploy", "definitions", "ls"},
-				[]string{"orchestration", "schedules", "ls"}),
-			header: "NAME",
-		},
-		{
-			name: "edges",
-			payload: `{"edges":[{"supervisor_ref":"a","worker_ref":"b","link_kind":"spawn",
-				"unmodelled_field":"keep me"}],"has_more":false}`,
-			args:   []string{"orchestration", "graph"},
-			header: "SUPERVISOR_REF",
-		},
-		{
-			name: "probes",
-			payload: `{"total":1,"probes":[{"id":"p-1","family":"exfil","severity":"high",
-				"unmodelled_field":"keep me"}]}`,
-			args:   []string{"redteam", "catalog"},
-			header: "SEVERITY",
-		},
-		{
-			name: "scopes",
-			payload: `{"surface":"managed-settings","latest_revision":3,
-				"scopes":[{"scope":"fleet","reporter":"r-1","verified":true,
-				"unmodelled_field":"keep me"}]}`,
-			args:   []string{"claude-policy", "distribution", "managed-settings"},
-			header: "REPORTER",
-		},
-	}
+	cases := agentExecEnvelopeCases
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// CONTROL FIRST: the text form really does build a table with that

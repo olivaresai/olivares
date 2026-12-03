@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package plugin_test
@@ -21,7 +21,7 @@ import (
 // is non-breaking, proto:check only proves genpb matches the proto it came from, and
 // the guide-docs gate reads method rosters, not options. The compiled metadata is
 // also what non-Go toolchains consume, so the announcement and the descriptor can
-// drift with nothing red anywhere. This is the sdk-side analogue of the route
+// drift with nothing red anywhere. This is the sdk-side analog of the route
 // deprecation table's window tests (core/api).
 //
 // If a future release un-deprecates the transport on purpose, update this set and

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # console-guide-catalog.tsv — the ONLY hand-written part of the console reference.
@@ -26,13 +26,17 @@
 #
 /	Start page	Opens your saved start page, or Sessions when no start page has been saved.
 /accept-invite	Accept an invitation	Where an emailed invitation link lands: the invitee sets a password and joins the workspace, with no prior session.
+/agent-risk	-	-
 /agentcore-export	-	-
 /backups	-	-
+/choose-password	Choose a new password	Where a session that still holds a password an administrator typed must set its own before anything else; the engine refuses its other requests until it does.
 /eventing	-	-
+/identities	-	-
 /login	Sign in	The credential and token sign-in page for an already provisioned account.
 /logs	-	-
 /pair	Pair a device	Where a one-time device-pairing link lands: the new device signs in with no prior session.
 /routine-policies	-	-
 /setup	First-run setup	The one-time page that turns a fresh deployment into a usable one: it consumes the setup token and creates the first owner account.
 /status-page	Public status	Component health for people who are not signed in, refreshed on its own while the page is open.
+/trust	Trust this server	Where a person downloads the server's own certificate authority, compares its fingerprint and follows the steps for their system, with no prior session.
 /workspace-templates	-	-

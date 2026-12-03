@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,6 +39,39 @@ type secretDTO struct {
 	Description string `json:"description,omitempty"`
 	CreatedAt   string `json:"created_at,omitempty"`
 	UpdatedAt   string `json:"updated_at,omitempty"`
+	// LastUsedAt and UsedBy: when the value was last used, and by what ("engine"
+	// resolving a reference, "person" reading it back). LastUsedByPerson is the id of
+	// the person that use was for, LastUsedInSession its session. Where uses are
+	// recorded (Engineer and Business) they are the last recorded use and kept across
+	// restarts; elsewhere the last opening since the engine started, with no person or
+	// session. Each is absent when unknown.
+	LastUsedAt        string `json:"last_used_at,omitempty"`
+	UsedBy            string `json:"used_by,omitempty"`
+	LastUsedByPerson  string `json:"last_used_by_person,omitempty"`
+	LastUsedInSession string `json:"last_used_in_session,omitempty"`
+	// Kind says which of the two kinds of secret this is (SecretKind). It is read from
+	// the name's place in the store: never stored, never an input.
+	Kind string `json:"kind"`
+}
+
+// The two kinds of secret. One that people read is kept in a vault:
+// its owner, or a person granted its shared vault, reads it back, and no session is ever
+// given it. One that agents use is every other secret: the engine opens it for a session, a
+// connector or a provider, and nobody reads it back, an administrator included.
+const (
+	SecretKindPeopleRead = "people_read"
+	SecretKindAgentsUse  = "agents_use"
+)
+
+// SecretKind is the kind of the secret called name in scope. A vault item is a name under
+// auth.PersonalVaultPrefix in an organization's store, the names SecretStore.Resolve refuses
+// to open for the engine; in the deployment's store such a name is an operator's own
+// reference (`store:vault/token`), which the engine resolves like any other.
+func SecretKind(scope model.TenantID, name string) string {
+	if scope != auth.GlobalSecretScope && strings.HasPrefix(name, auth.PersonalVaultPrefix) {
+		return SecretKindPeopleRead
+	}
+	return SecretKindAgentsUse
 }
 
 // secretsListDTO is the list response, plus whether the sealer is wired (so the
@@ -57,13 +90,17 @@ type secretInput struct {
 	Description string `json:"description"`
 }
 
-func toSecretDTO(v auth.SecretView) secretDTO {
-	d := secretDTO{Name: v.Name, Hint: v.Hint, Description: v.Description}
+func toSecretDTO(scope model.TenantID, v auth.SecretView) secretDTO {
+	d := secretDTO{Name: v.Name, Hint: v.Hint, Description: v.Description, Kind: SecretKind(scope, v.Name)}
 	if !v.CreatedAt.IsZero() {
 		d.CreatedAt = v.CreatedAt.String()
 	}
 	if !v.UpdatedAt.IsZero() {
 		d.UpdatedAt = v.UpdatedAt.String()
+	}
+	if !v.LastUsedAt.IsZero() {
+		d.LastUsedAt, d.UsedBy = v.LastUsedAt.String(), v.UsedBy
+		d.LastUsedByPerson, d.LastUsedInSession = v.LastUsedByPerson.String(), v.LastUsedInSession
 	}
 	return d
 }
@@ -79,7 +116,7 @@ func (s *Server) secretSvc(w http.ResponseWriter, r *http.Request) (*auth.Secret
 
 // The explicit tenant scope serves MCP credential handles (mcp/), the secrets
 // sessions receive as environment variables (env/, modules/sessions
-// session_secret_env.go) and every member's personal vault (vault/<user-id>/). It
+// session_secret_values.go) and every member's personal vault (vault/<user-id>/). It
 // cannot inventory or replace provider, federation, or deployment-wide secrets.
 //
 // Any member of the tenant is admitted to it, because every member keeps a vault; the
@@ -94,14 +131,11 @@ func (s *Server) secretScope(w http.ResponseWriter, r *http.Request) (auth.Princ
 		s.badRequest(w, r, "scope must be tenant or omitted for the global store")
 		return auth.Principal{}, model.TenantID(""), false
 	}
-	p, tenant, ok := s.authzTenant(w, r, "tenant:read")
-	if ok {
-		if _, confined := p.ConfinedWorkspaceIn(tenant); confined {
-			s.writeError(w, r, errForbidden)
-			ok = false
-		}
-	}
-	return p, tenant, ok
+	// A person placed in (confined to) a department is admitted as every member is: each name
+	// is then decided on its own. A vault name by its owner or by the share at its vault
+	// (mayUseVaultItem); every other name only by an administrator of the organization, which a
+	// confined person never is here (isTenantAdmin).
+	return s.authzTenant(w, r, "tenant:read")
 }
 
 // A person's own namespace in the tenant scope is auth.PersonalVaultPrefix
@@ -142,6 +176,11 @@ func tenantSecretVisible(p auth.Principal, name string, tenantAdmin bool) bool {
 // A refusal is false; a failure to decide (the policy engine, the store) is an error,
 // never a silent "not an admin" that would hide the organization's secrets from its admin.
 func (s *Server) isTenantAdmin(r *http.Request, p auth.Principal, tenant model.TenantID) (bool, error) {
+	// The organization's own secrets are the organization's, never a department's: a person
+	// confined to a department administers none of them, whatever their role.
+	if _, confined := p.ConfinedWorkspaceIn(tenant); confined {
+		return false, nil
+	}
 	_, err := s.admit(r.Context(), auth.Request{
 		Principal: p, Permission: "tenant:admin", Tenant: tenant, Resource: auth.ResourceFor("tenant:admin"),
 	}, errForbidden, ungovernedRoute)
@@ -162,8 +201,8 @@ func (s *Server) secretNameInScope(w http.ResponseWriter, r *http.Request, p aut
 		s.badRequest(w, r, "tenant secret names must begin with mcp/, env/, credential/ or vault/")
 		return false
 	}
-	// A vault name is decided by its owner, or by the grant at its shared vault; the admin
-	// question is for the rest.
+	// A vault name is decided by its owner, or in the licensed build by the grant at its shared
+	// vault (mayUseVaultItem); the admin question is for the rest.
 	if strings.HasPrefix(name, auth.PersonalVaultPrefix) {
 		_, may, err := s.mayUseVaultItem(r.Context(), p, scope, name, auth.TrusteeWrite)
 		if err != nil {
@@ -213,7 +252,7 @@ func (s *Server) handleListSecrets(w http.ResponseWriter, r *http.Request, mc Mo
 					return
 				}
 				if visible {
-					out.Secrets = append(out.Secrets, toSecretDTO(v))
+					out.Secrets = append(out.Secrets, toSecretDTO(scope, v))
 				}
 				continue
 			}
@@ -229,7 +268,7 @@ func (s *Server) handleListSecrets(w http.ResponseWriter, r *http.Request, mc Mo
 				continue
 			}
 		}
-		out.Secrets = append(out.Secrets, toSecretDTO(v))
+		out.Secrets = append(out.Secrets, toSecretDTO(scope, v))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
@@ -256,7 +295,7 @@ func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request, mc Modu
 	// Sessions read env/ secrets only in the tenant scope. Keep legacy global
 	// values readable and deletable, but refuse misleading writes here.
 	if scope == auth.GlobalSecretScope && strings.HasPrefix(strings.TrimSpace(in.Name), "env/") {
-		s.badRequest(w, r, "session secrets belong in the tenant store; use New session > More options > Manage session secrets, or scope=tenant")
+		s.badRequest(w, r, "an env/ secret is a session secret and belongs in the organization's store: in Administration › Secrets, use New secret in the Secret store whose names begin with env/")
 		return
 	}
 	var view auth.SecretView
@@ -279,13 +318,17 @@ func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request, mc Modu
 				return
 			}
 		}
+		if trimmed := strings.TrimSpace(in.Name); scope != auth.GlobalSecretScope && (trimmed == "env/" || strings.HasPrefix(trimmed, "env/env/")) {
+			s.badRequest(w, r, "session secret names begin with one env/ prefix, such as env/API_TOKEN")
+			return
+		}
 		view, err = svc.Put(r.Context(), p, scope, in.Name, in.Value, in.Description)
 	}
 	if err != nil {
 		s.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toSecretDTO(view))
+	writeJSON(w, http.StatusOK, toSecretDTO(scope, view))
 }
 
 func (s *Server) handleDeleteSecret(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
@@ -333,7 +376,7 @@ func newRevealLimiter() *ratelimit.Limiter {
 // handleRevealSecret returns the plaintext of one vault item to the person it belongs to:
 // the single place the sealed store hands a value to a person. It answers only a
 // signed-in person (a token never passes the step-up), and only for an item of their own
-// vault/<user-id>/ namespace or of a shared vault they hold a read grant at (mayUseVaultItem):
+// vault/<user-id>/ namespace or, in the licensed build, of a shared vault they hold a read grant at (mayUseVaultItem):
 // global, mcp/, env/ and credential/ names, and everyone else's items, stay write-only. Each
 // success is one ledger entry without the value (SecretStore.Reveal), plus one on the
 // organization's own ledger for a shared vault, and the response is never cached.
@@ -380,7 +423,9 @@ func (s *Server) handleRevealSecret(w http.ResponseWriter, r *http.Request, mc M
 		s.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"name": strings.TrimSpace(in.Name), "value": string(value)})
+	// The answer says the kind of what it read, as the list does: a vault item, one that people read.
+	name := strings.TrimSpace(in.Name)
+	writeJSON(w, http.StatusOK, map[string]string{"name": name, "value": string(value), "kind": SecretKind(mc.Tenant, name)})
 }
 
 // handleVaultTOTP returns the current authenticator code of one of the caller's vault items

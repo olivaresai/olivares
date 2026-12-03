@@ -1,8 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { test, type Page } from '@playwright/test'
 import { fixtureFor } from './fixtures'
+import { settled } from './settled'
 
 const SHOTS = 'e2e-visual/__shots__'
 
@@ -56,29 +57,29 @@ test('access map — R/RW graph, light + dark + drift overlay (marketing asset)'
   // layout box — so wait for them ATTACHED, not visible).
   await page.locator('.react-flow__node').first().waitFor({ state: 'visible' })
   await page.locator('.react-flow__edge').first().waitFor({ state: 'attached' })
-  await page.waitForTimeout(900)
+  await settled(page)
   await page.screenshot({ path: `${SHOTS}/access-map-light.png` })
 
   // The killer feature: permitted-vs-observed overlay with unexpected access.
   await page.getByRole('button', { name: /permitted vs observed/i }).click()
-  await page.waitForTimeout(900)
+  await settled(page)
   await page.screenshot({ path: `${SHOTS}/access-map-drift.png` })
 
   await toDark(page)
-  await page.waitForTimeout(700)
+  await settled(page)
   await page.screenshot({ path: `${SHOTS}/access-map-dark.png` })
 })
 
 test('inventory — catalog, light + dark', async ({ page }) => {
   await page.goto('/inventory')
   await page.getByText('orchestrator').first().waitFor({ state: 'visible' })
-  await page.waitForTimeout(400)
+  await settled(page)
   await page.screenshot({
     path: `${SHOTS}/inventory-light.png`,
     fullPage: true,
   })
   await toDark(page)
-  await page.waitForTimeout(400)
+  await settled(page)
   await page.screenshot({ path: `${SHOTS}/inventory-dark.png`, fullPage: true })
 })
 
@@ -87,10 +88,10 @@ test('sessions — live operation, light + dark', async ({ page }) => {
   await page
     .getByRole('heading', { level: 1, name: 'Sessions', exact: true })
     .waitFor({ state: 'visible' })
-  await page.waitForTimeout(900)
+  await settled(page)
   await page.screenshot({ path: `${SHOTS}/sessions-light.png`, fullPage: true })
   await toDark(page)
-  await page.waitForTimeout(400)
+  await settled(page)
   await page.screenshot({ path: `${SHOTS}/sessions-dark.png`, fullPage: true })
 })
 
@@ -101,9 +102,9 @@ test('health — status + SLA + dependency map, light + dark', async ({
   await page
     .getByRole('heading', { level: 1, name: 'Health', exact: true })
     .waitFor({ state: 'visible' })
-  await page.waitForTimeout(900)
+  await settled(page)
   await page.screenshot({ path: `${SHOTS}/health-light.png`, fullPage: true })
   await toDark(page)
-  await page.waitForTimeout(400)
+  await settled(page)
   await page.screenshot({ path: `${SHOTS}/health-dark.png`, fullPage: true })
 })

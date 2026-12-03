@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -15,6 +15,12 @@
 # `dnf5 repo info --json` to --out-dir, and the effective gpg checks are parsed
 # on the runner host afterwards (check_repo_info).
 set -euo pipefail
+# test-rpm-repository.sh sources this file for its functions: the trap is this program's alone, and a caller that
+# sources it keeps its own EXIT trap (publish_rpm's removes the signer's work directory) and its own out.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	out=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+	trap 'rm -rf -- "${out:-}"' EXIT   # every exit, success or not
+fi
 LC_ALL=C
 export LC_ALL
 
@@ -27,6 +33,17 @@ REVIEWED_BASEURL='^https://packages[.]olivares[.]ai(/staging/run-[0-9]+-attempt-
 
 client_root() {
 	cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd
+}
+# shellcheck source=lib/private-origin.sh
+. "$(client_root)/lib/private-origin.sh"
+
+# private_baseurl_ok BASEURL: BASEURL is a channel of the private staging origin this run named
+# with --private-origin (CLIENT_PRIVATE_ORIGIN inside the container): a test-key repository on
+# the operator's own network, never published. Without that origin it is always refused.
+private_baseurl_ok() {
+	local origin="${CLIENT_PRIVATE_ORIGIN:-}"
+	[[ -n "$origin" ]] && private_origin_ok "$origin" || return 1
+	[[ "$1" == "$origin/stable/rpm/\$basearch" || "$1" == "$origin/security/rpm/\$basearch" ]]
 }
 
 repo_template_path() {
@@ -53,7 +70,7 @@ render_repo_file() {
 		printf 'dnf-repository-client: could not check — repo template is absent\n' >&2
 		return 2
 	}
-	if [[ "$baseurl" != file:///* && ! "$baseurl" =~ $REVIEWED_BASEURL ]]; then
+	if [[ "$baseurl" != file:///* && ! "$baseurl" =~ $REVIEWED_BASEURL ]] && ! private_baseurl_ok "$baseurl"; then
 		printf 'dnf-repository-client: refused — baseurl must be file:// or the reviewed HTTPS origin\n' >&2
 		return 1
 	fi
@@ -137,13 +154,31 @@ PY
 
 run_host() {
 	local repo="$1" gpgkey="$2" expect="$3" image="$4" package_name="$5" baseurl="$6" version="$7"
-	local evidence_file="$8" staging_id="$9"
+	local evidence_file="$8" staging_id="$9" private_origin="${10}" private_origin_set="${11}"
+	# The host reads the private origin from its flag only, never from its own environment.
+	local CLIENT_PRIVATE_ORIGIN=""
+	if [[ -n "$private_origin_set" ]]; then
+		[[ -z "$repo" && -z "$baseurl" ]] || {
+			printf 'dnf-repository-client: could not check — --private-origin excludes --repo and --baseurl\n' >&2
+			exit 2
+		}
+		[[ -z "$evidence_file" && -z "$staging_id" ]] || {
+			printf 'dnf-repository-client: could not check — a private staging repository writes no publication evidence\n' >&2
+			exit 2
+		}
+		private_origin_ok "$private_origin" || {
+			printf 'dnf-repository-client: could not check — --private-origin must be http(s)://ADDRESS[:PORT] on 10/8, 172.16/12, 192.168/16, 127/8 or [fd00::/8]\n' >&2
+			exit 2
+		}
+		CLIENT_PRIVATE_ORIGIN="$private_origin"
+		baseurl="$private_origin/stable/rpm/\$basearch"
+	fi
 	if [[ -n "$baseurl" ]]; then
 		[[ -z "$repo" ]] || {
 			printf 'dnf-repository-client: could not check — choose one of --repo or --baseurl\n' >&2
 			exit 2
 		}
-		[[ "$baseurl" =~ $REVIEWED_BASEURL ]] || {
+		[[ "$baseurl" =~ $REVIEWED_BASEURL ]] || private_baseurl_ok "$baseurl" || {
 			printf 'dnf-repository-client: could not check — --baseurl is not the reviewed HTTPS origin\n' >&2
 			exit 2
 		}
@@ -191,6 +226,7 @@ run_host() {
 	if [[ -n "$baseurl" ]]; then
 		# The HTTPS client needs the network.
 		docker_args+=(--env CLIENT_BASEURL="$baseurl")
+		[[ -z "$CLIENT_PRIVATE_ORIGIN" ]] || docker_args+=(--env CLIENT_PRIVATE_ORIGIN="$CLIENT_PRIVATE_ORIGIN")
 		inside_repo=()
 	else
 		# The local client transaction container has no network.
@@ -224,7 +260,7 @@ run_inside() {
 	local expect="$1" package_name="$2" repo="$3" gpgkey="$4" out_dir="$5"
 	local baseurl="${CLIENT_BASEURL:-}" version="${CLIENT_VERSION:-}"
 	if [[ -n "$baseurl" ]]; then
-		[[ -z "$repo" && "$baseurl" =~ $REVIEWED_BASEURL ]] || {
+		[[ -z "$repo" ]] && { [[ "$baseurl" =~ $REVIEWED_BASEURL ]] || private_baseurl_ok "$baseurl"; } || {
 			printf 'dnf-repository-client: could not check — the inside baseurl is not the reviewed origin\n' >&2
 			exit 2
 		}
@@ -288,8 +324,8 @@ run_inside() {
 	esac
 	local install_spec="$package_name"
 	if [[ -n "$version" ]]; then
-		[[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] || {
-			printf 'dnf-repository-client: could not check — version must be MAJOR.MINOR\n' >&2
+		[[ "$version" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+			printf 'dnf-repository-client: could not check — version must be MAJOR.MINOR.PATCH\n' >&2
 			exit 2
 		}
 		install_spec="${package_name}-${version}"
@@ -325,7 +361,7 @@ run_inside() {
 
 main() {
 	local inside=0 expect="install" repo="" gpgkey="" image="$FEDORA_44_IMAGE" package_name=""
-	local baseurl="" version="" evidence_file="" staging_id="" out_dir=""
+	local baseurl="" version="" evidence_file="" staging_id="" out_dir="" private_origin="" private_origin_set=""
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
 		--repo) repo="${2:-}"; shift 2 ;;
@@ -334,6 +370,7 @@ main() {
 		--image) image="${2:-}"; shift 2 ;;
 		--package) package_name="${2:-}"; shift 2 ;;
 		--baseurl) baseurl="${2:-}"; shift 2 ;;
+		--private-origin) private_origin="${2-}"; private_origin_set=1; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
 		--evidence-file) evidence_file="${2:-}"; shift 2 ;;
 		--staging-id) staging_id="${2:-}"; shift 2 ;;
@@ -341,7 +378,7 @@ main() {
 		--out-dir) out_dir="${2:-}"; shift 2 ;;
 		--check-repo-info) check_repo_info "${2:-}"; exit $? ;;
 		-h | --help)
-			printf '%s\n' "usage: dnf-repository-client.sh (--repo ABS | --baseurl REVIEWED_HTTPS/\$basearch) --gpgkey ABS" \
+			printf '%s\n' "usage: dnf-repository-client.sh (--repo ABS | --baseurl REVIEWED_HTTPS/\$basearch | --private-origin http(s)://PRIVATE-ADDRESS[:PORT]) --gpgkey ABS" \
 				"       [--expect install|refuse] [--image DIGEST] [--package NAME] [--version MAJOR.MINOR]" \
 				"       [--evidence-file ABS --staging-id run-N-attempt-N] [--inside]"
 			exit 0
@@ -356,7 +393,8 @@ main() {
 	if [[ "$inside" -eq 1 ]]; then
 		run_inside "$expect" "$package_name" "$repo" "$gpgkey" "$out_dir"
 	else
-		run_host "$repo" "$gpgkey" "$expect" "$image" "$package_name" "$baseurl" "$version" "$evidence_file" "$staging_id"
+		run_host "$repo" "$gpgkey" "$expect" "$image" "$package_name" "$baseurl" "$version" "$evidence_file" "$staging_id" \
+			"$private_origin" "$private_origin_set"
 	fi
 }
 

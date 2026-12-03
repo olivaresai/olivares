@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -102,7 +102,7 @@ it('offers Cursor CLI its own sign-in and relays the link without a code', async
   expect(within(card).getByText('Cursor CLI')).toBeInTheDocument()
   await userEvent.click(within(card).getByRole('button', { name: /^Sign in/ }))
   const dialog = await screen.findByRole('dialog', {
-    name: /Sign in Cursor CLI/,
+    name: /Sign in to Cursor CLI/,
   })
   // The login is the organization's own (first-hour check): the start names it.
   await waitFor(() =>
@@ -141,7 +141,7 @@ it('keeps the Cursor sign-in open and shows an error when cancellation fails', a
   const card = await screen.findByTestId('tool-cursor')
   await userEvent.click(within(card).getByRole('button', { name: /^Sign in/ }))
   const dialog = await screen.findByRole('dialog', {
-    name: /Sign in Cursor CLI/,
+    name: /Sign in to Cursor CLI/,
   })
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(await within(dialog).findByRole('alert')).toHaveTextContent(

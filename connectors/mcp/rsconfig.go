@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -477,7 +477,7 @@ func resolveResourceServerRevisionMode(cfg ResourceServerConfig) (string, error)
 // that read-back from drifting: resolveResourceServerRevisionMode above stays the
 // single resolver, and a caller that re-derived the mode would be publishing a
 // prediction instead of the value this server actually uses. It exposes no
-// secret, no credential and no request state, and changes no behaviour.
+// secret, no credential and no request state, and changes no behavior.
 func (rs *ResourceServer) RevisionMode() string { return rs.revisionMode }
 
 // metadataURLFor derives the absolute URL where this RS serves its PRM document

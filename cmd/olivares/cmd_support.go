@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,9 +6,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,8 +25,8 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/secret"
+	"github.com/olivaresai/olivares/core/sensitivity"
 	"github.com/olivaresai/olivares/core/store"
-	securitymodule "github.com/olivaresai/olivares/modules/security"
 )
 
 const (
@@ -56,7 +58,16 @@ type supportBundleOptions struct {
 	exclude       []string
 	drBundles     []string
 	verifyReports []string
+	maxLogBytes   int64
 	now           func() time.Time
+	journalFn     func(context.Context, []string) ([]byte, error)
+}
+
+func (o *supportBundleOptions) effectiveMaxLogBytes() int64 {
+	if o.maxLogBytes > 0 {
+		return o.maxLogBytes
+	}
+	return maxSupportLogBytes
 }
 
 func newSupportCmd() *cobra.Command {
@@ -115,12 +126,12 @@ func supportBundleCmd() *cobra.Command {
 	cmd.Flags().StringVar(&o.out, "out", "", "output tar.gz path (default olivares-support-<UTC timestamp>.tar.gz)")
 	addStoreFlags(cmd, &o.dataDir, &o.engine, &o.dsn)
 	cmd.Flags().StringVar(&o.server, "server", "", "the engine's address, https://<host>:8443 (default $OLIVARES_SERVER_URL)")
-	// `statusClientConfig` YA lleva caCert y pins —`status` los expone y los usa—, así que aquí
-	// faltaban sólo las banderas. Sin ellas, el texto de ayuda de más abajo ofrecía `--insecure`
-	// como remedio a un certificado autofirmado «que ya confías», que es justo el caso en el que
-	// un pin es la respuesta correcta y estaba a un `StringArrayVar` de distancia.
+	// `statusClientConfig` ALREADY carries caCert and pins —`status` exposes and uses them—, so here
+	// only the flags were missing. Without them, the help text further down offered `--insecure`
+	// as the remedy for a self-signed certificate «you already trust», which is exactly the case in which
+	// a pin is the right answer and it was one `StringArrayVar` away.
 	cmd.Flags().StringVar(&o.caCert, "ca-cert", "", "PEM CA bundle used to verify the engine")
-	cmd.Flags().StringArrayVar(&o.pins, "pin-sha256", nil, "pinned leaf SPKI SHA-256, base64 or hex (repeatable) — the engine prints it as pin_sha256 on the line reporting its certificate")
+	cmd.Flags().StringArrayVar(&o.pins, "pin-sha256", nil, "pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate")
 	cmd.Flags().BoolVar(&o.insecure, "insecure", false, "skip TLS certificate verification for the status request")
 	cmd.Flags().DurationVar(&o.timeout, "timeout", 10*time.Second, "status request timeout")
 	hideConnectionFlags(cmd.Flags())
@@ -207,6 +218,13 @@ func (o *supportBundleOptions) run(cmd *cobra.Command, configExplicit bool) erro
 		if err := o.collectVerifyReports(assembler); err != nil {
 			return err
 		}
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if err := o.collectDoctorReport(ctx, assembler); err != nil {
+			return err
+		}
 	}
 	if selected["secrets"] {
 		if err := o.collectSecretInventory(cmd, assembler); err != nil {
@@ -244,14 +262,59 @@ func (o *supportBundleOptions) collectConfig(assembler *supportBundleAssembler, 
 	return assembler.add("config/effective.txt", "configured env file", []byte(redacted), count)
 }
 
+func (o *supportBundleOptions) collectDoctorReport(ctx context.Context, assembler *supportBundleAssembler) error {
+	deps := defaultDoctorDeps()
+	if o.offline {
+		deps.httpGet = func(context.Context, string, string, time.Duration) (int, []byte, error) {
+			return 0, nil, errors.New("skipped in offline support bundle")
+		}
+	}
+	timeout := o.timeout
+	if timeout <= 0 || timeout > 5*time.Second {
+		timeout = 5 * time.Second
+	}
+	server := o.server
+	serverExplicit := server != ""
+	if server == "" {
+		server = "https://127.0.0.1:8443"
+	}
+	opts := &doctorOptions{
+		mode:           "auto",
+		init:           "auto",
+		dataDir:        o.dataDir,
+		config:         o.configPath,
+		server:         server,
+		serverExplicit: serverExplicit,
+		caCert:         o.caCert,
+		timeout:        timeout,
+		engine:         o.engine,
+		dsn:            o.dsn,
+	}
+	report, _, err := runDoctor(ctx, opts, deps)
+	var raw []byte
+	if err != nil {
+		raw, err = json.MarshalIndent(struct {
+			Error string `json:"error"`
+		}{Error: err.Error()}, "", "  ")
+	} else {
+		raw, err = json.MarshalIndent(report, "", "  ")
+	}
+	if err != nil {
+		return fmt.Errorf("collect doctor report: %w", err)
+	}
+	redacted, count := redactSupportText(append(raw, '\n'))
+	return assembler.add("verify/doctor.json", "olivares doctor", redacted, count)
+}
+
 func (o *supportBundleOptions) collectLogs(cmd *cobra.Command, assembler *supportBundleAssembler) error {
 	var raw bytes.Buffer
 	var sources []string
+	limit := o.effectiveMaxLogBytes()
 	if o.logsPath != "" {
 		if err := refuseSupportKeyMaterial(o.logsPath, o.dataDir); err != nil {
 			return err
 		}
-		b, err := readSupportFile(o.logsPath, maxSupportLogBytes)
+		b, err := readSupportTailFile(o.logsPath, limit)
 		if err != nil {
 			return fmt.Errorf("collect logs: %w", err)
 		}
@@ -259,15 +322,19 @@ func (o *supportBundleOptions) collectLogs(cmd *cobra.Command, assembler *suppor
 		sources = append(sources, "log file")
 	}
 	if o.journal {
-		journalCmd := exec.CommandContext(cmd.Context(), "journalctl", "-u", "olivares", "--since", o.since, "--no-pager", "-o", "short-iso") // #nosec G204 -- fixed journalctl invocation; o.since is passed as a single arg, not shell-interpolated
-		b, err := journalCmd.CombinedOutput()
+		journalArgs := []string{"-u", "olivares", "-u", "run-*.scope", "--since", o.since, "--no-pager", "-o", "short-iso"}
+		runJournal := o.journalFn
+		if runJournal == nil {
+			runJournal = func(ctx context.Context, args []string) ([]byte, error) {
+				return exec.CommandContext(ctx, "journalctl", args...).CombinedOutput() // #nosec G204 -- fixed journalctl args; o.since is passed as a single argv value
+			}
+		}
+		b, err := runJournal(cmd.Context(), journalArgs)
 		if err != nil {
-			safe, _ := securitymodule.RedactText(string(b))
+			safe, _ := sensitivity.RedactText(string(b))
 			return fmt.Errorf("collect journal: %w: %s", err, strings.TrimSpace(safe))
 		}
-		if len(b) > maxSupportLogBytes {
-			return fmt.Errorf("collect journal: output exceeds %d bytes", maxSupportLogBytes)
-		}
+		b = tailSupportBytes(b, int(limit), int64(len(b)))
 		if raw.Len() > 0 && !bytes.HasSuffix(raw.Bytes(), []byte("\n")) {
 			raw.WriteByte('\n')
 		}
@@ -277,11 +344,71 @@ func (o *supportBundleOptions) collectLogs(cmd *cobra.Command, assembler *suppor
 	if len(sources) == 0 {
 		return nil
 	}
-	if raw.Len() > maxSupportLogBytes {
-		return fmt.Errorf("collect logs: combined output exceeds %d bytes", maxSupportLogBytes)
-	}
-	redacted, count := redactSupportLines(raw.Bytes())
+	logBytes := tailSupportBytes(raw.Bytes(), int(limit), int64(raw.Len()))
+	redacted, count := redactSupportLines(logBytes)
 	return assembler.add("logs/engine.log", strings.Join(sources, " + "), redacted, count)
+}
+
+func readSupportTailFile(name string, limit int64) ([]byte, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat %q: %w", name, err)
+	}
+	if !info.Mode().IsRegular() || info.Size() <= limit {
+		b, err := readSupportInput(f, limit)
+		if err != nil {
+			return nil, fmt.Errorf("read %q: %w", name, err)
+		}
+		return b, nil
+	}
+	totalSize := info.Size()
+	const reserveHeader = 128
+	tailCap := limit
+	if tailCap > reserveHeader {
+		tailCap -= reserveHeader
+	}
+	offset := totalSize - tailCap
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("seek %q: %w", name, err)
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, tailCap))
+	if err != nil {
+		return nil, fmt.Errorf("read tail of %q: %w", name, err)
+	}
+	return formatTruncatedTail(buf, totalSize, int(limit)), nil
+}
+
+func tailSupportBytes(data []byte, limit int, originalTotal int64) []byte {
+	if len(data) <= limit {
+		return data
+	}
+	const reserveHeader = 128
+	tailCap := limit
+	if tailCap > reserveHeader {
+		tailCap -= reserveHeader
+	}
+	return formatTruncatedTail(data[len(data)-tailCap:], originalTotal, limit)
+}
+
+func formatTruncatedTail(tail []byte, originalTotal int64, limit int) []byte {
+	// Skip a split leading line when a newline appears early in the retained tail.
+	if nl := bytes.IndexByte(tail, '\n'); nl >= 0 && nl < 64<<10 && nl+1 < len(tail) {
+		tail = tail[nl+1:]
+	}
+	dropped := originalTotal - int64(len(tail))
+	header := fmt.Sprintf("[truncated oldest %d bytes; showing trailing %d bytes]\n", dropped, len(tail))
+	if len(header)+len(tail) > limit && len(tail) > len(header) {
+		tail = tail[len(header)+len(tail)-limit:]
+	}
+	out := make([]byte, 0, len(header)+len(tail))
+	out = append(out, header...)
+	out = append(out, tail...)
+	return out
 }
 
 func (o *supportBundleOptions) collectManifests(assembler *supportBundleAssembler) error {

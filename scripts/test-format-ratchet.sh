@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Test format-ratchet.sh with injected listings and disposable source trees.
 # Production-path cases use the repository's real formatter.
 set -uo pipefail
+t= tr= d= tA= tB= tC= tD= tE=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${t:-}" "${tr:-}" "${d:-}" "${tA:-}" "${tB:-}" "${tC:-}" "${tD:-}" "${tE:-}"' EXIT   # every exit, success or not
 
 # Create the unavailable-measurement marker before any fixture can write it.
 RATCHET_SELFTEST_UNAVAILABLE="${TMPDIR:-/tmp}/.ratchet-selftest-unavailable.$$"

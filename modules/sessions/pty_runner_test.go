@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -65,7 +65,7 @@ func writePTYPeer(t *testing.T) string {
 // answered `Not logged in · Please run /login` and exited 1 — the
 // unauthenticated answer, not a transport refusal. What the fixture reproduces
 // is the DEFINITIONAL requirement of a terminal client, and the wording is
-// labelled as a fixture's.
+// labeled as a fixture's.
 const terminalClientPeerScript = `#!/bin/sh
 trap 'exit 0' TERM
 if [ ! -t 0 ]; then
@@ -115,7 +115,7 @@ func TestTheTwoTransportPeersDisagree(t *testing.T) {
 		{"terminal peer on pipes", NewProcRunner(), terminalPeer, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
 			defer cancel()
 			proc, err := tc.runner.Launch(ctx, LaunchSpec{
 				Program: tc.program, Dir: t.TempDir(), WaitDelay: 2 * time.Second,
@@ -124,7 +124,7 @@ func TestTheTwoTransportPeersDisagree(t *testing.T) {
 				t.Fatalf("launch: %v", err)
 			}
 			defer func() { _ = proc.Stop(context.Background()) }()
-			gotInit := waitProcFrame(t, proc, 5*time.Second, func(f OutputFrame) bool {
+			gotInit := waitProcFrame(t, proc, testHangBound, func(f OutputFrame) bool {
 				return strings.Contains(string(f.Data), `"subtype":"init"`)
 			})
 			if tc.refused && gotInit {
@@ -153,7 +153,7 @@ func TestPTYRunner_ChildSeesTTYAndBridgesNDJSON(t *testing.T) {
 	if err := proc.Send(ctx, []byte(`{"type":"user"}`)); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	deadline := time.After(4 * time.Second)
+	deadline := time.After(testHangBound)
 	for !sawTTY || !sawEcho || !sawStderr {
 		select {
 		case f, open := <-proc.Output():
@@ -208,7 +208,7 @@ func TestProcRunner_ChildDoesNotSeeTTY(t *testing.T) {
 		t.Fatalf("launch: %v", err)
 	}
 	defer func() { _ = proc.Stop(ctx) }()
-	if !waitProcFrame(t, proc, 3*time.Second, func(f OutputFrame) bool {
+	if !waitProcFrame(t, proc, testHangBound, func(f OutputFrame) bool {
 		return strings.Contains(string(f.Data), `"tty":false`)
 	}) {
 		t.Fatal("pipe child must not see a terminal")

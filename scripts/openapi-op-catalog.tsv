@@ -18,111 +18,18 @@
 # the handler, which then reaches this document for free and cannot drift from the code
 # it sits next to.
 
-DELETE	/v1/m/compliance/depth/fedramp/{id}	Deletes one stored FedRAMP key security indicator by id.
-DELETE	/v1/m/compliance/depth/sector/{id}	Deletes one stored sector compliance pack by id.
-DELETE	/v1/m/compliance/depth/us-law/{id}	Deletes one stored US state law pack by id.
-DELETE	/v1/m/compliance/nis2/incidents/{id}	Deletes one classified NIS2 incident by id.
-DELETE	/v1/m/finops/budgets/{id}	Deletes one budget by id; a policy of any other kind is refused.
-DELETE	/v1/m/finops/cost-centers/{id}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-DELETE	/v1/m/finops/cost-centers/{id}/mappings/{mid}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-DELETE	/v1/m/finops/model-rates/{id}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
 DELETE	/v1/m/governance/rbac/grants/{id}	Revokes one scoped RBAC grant by id.
 DELETE	/v1/m/governance/rbac/inheritance-filters/{id}	Removes one inheritance filter by id. Only an admin of the filter's node may remove it.
 DELETE	/v1/m/governance/rbac/permission-groups/{name}	Deletes one permission group by name; the caller must be a tenant admin.
 DELETE	/v1/m/governance/rbac/roles/{name}	Deletes one custom role by name; the caller must be a tenant admin.
-DELETE	/v1/m/governance/vaults/{id}/shares	Returns HTTP 501 with business_required because shared vaults require Business; no vault or share is read or changed.
-DELETE	/v1/m/knowledge/data-products/{id}	Deletes one data product by id.
-DELETE	/v1/m/models/agent-artifacts/{id}	Deletes one registered agent artifact by id.
-DELETE	/v1/m/models/datasets/{id}	Deletes one registered dataset by id.
-DELETE	/v1/m/models/inference-deployments/{id}	Deletes one inference deployment by id.
-DELETE	/v1/m/models/model-access/{id}	Deletes one model-access rule by id.
-DELETE	/v1/m/models/model-versions/{id}	Deletes one model version by id, and refuses while a deployment still references it.
-DELETE	/v1/m/models/owned-models/{id}	Deletes one owned model by id, and refuses while a deployment still references it.
-DELETE	/v1/m/reporting/schedules/{id}	Deletes one report schedule by id.
-DELETE	/v1/m/reporting/templates/{type}	Deletes the tenant custom template for one report type.
+DELETE	/v1/m/governance/vaults/{id}/shares	Returns HTTP 403 with edition_required because shared vaults require Olivares AI Business; no vault or share is read or changed.
 DELETE	/v1/m/sessions/runs/{ref}	Deletes one session run by reference.
-DELETE	/v1/m/sessions/templates/{id}	Deletes one session template by id; a built-in template is refused.
-DELETE	/v1/m/sessions/work-items/{id}/dependencies/{dep_id}	Removes one dependency edge from a work item as a validate, plan or apply command.
 DELETE	/v1/m/sessions/workspaces/{ref}	Deletes one session workspace by reference.
 DELETE	/v1/m/sessions/workspaces/{ref}/files	Deletes one file of a workspace, or a whole subtree when recursive=true.
-GET	/v1/m/capabilities/toolpins	Lists the tenant approved tool pins, and answers 501 when no pin verifier is wired.
-GET	/v1/m/catalog/connector-admission/policy	Returns the connector admission policy in force, or the unset defaults when none has been authored.
-GET	/v1/m/catalog/mcp-admission/policy	Returns the MCP server admission policy in force, or the unset defaults when none has been authored.
-GET	/v1/m/compliance/aims/pack	Lists the stored AI management system packs.
-GET	/v1/m/compliance/aims/pack/{id}	Returns one AI management system pack with its full detail.
-GET	/v1/m/compliance/aims/pack/{id}/export	Exports one AI management system pack together with a ledger integrity proof taken at export time.
-GET	/v1/m/compliance/data-subjects/{id}/erasure-status	Returns the erasure status of one data subject, optionally narrowed by subject_kind.
-GET	/v1/m/compliance/depth/ccm/drift	Lists the recorded Cloud Controls Matrix drift findings.
-GET	/v1/m/compliance/depth/ccm/snapshots	Lists the stored Cloud Controls Matrix snapshots.
-GET	/v1/m/compliance/depth/ccm/snapshots/{id}	Returns one Cloud Controls Matrix snapshot with its full detail.
-GET	/v1/m/compliance/depth/fedramp	Lists the stored FedRAMP key security indicators.
-GET	/v1/m/compliance/depth/fedramp/{id}	Returns one FedRAMP key security indicator with its full detail.
-GET	/v1/m/compliance/depth/sector	Lists the stored sector compliance packs.
-GET	/v1/m/compliance/depth/sector/{id}	Returns one sector compliance pack with its full detail.
-GET	/v1/m/compliance/depth/us-law	Lists the stored US state law packs.
-GET	/v1/m/compliance/depth/us-law/{id}	Returns one US state law pack with its full detail.
-GET	/v1/m/compliance/dora/incidents	Lists the classified DORA incidents, optionally narrowed to the major ones.
-GET	/v1/m/compliance/dora/incidents/{id}	Returns one classified DORA incident with its full detail.
-GET	/v1/m/compliance/dora/register	Lists the maintained DORA registers of information.
-GET	/v1/m/compliance/dora/register/{id}	Returns one DORA register of information with its full detail.
-GET	/v1/m/compliance/dora/register/{id}/export	Exports one DORA register of information together with a ledger integrity proof taken at export time.
-GET	/v1/m/compliance/erasure	Lists the erasure requests, optionally filtered by status.
-GET	/v1/m/compliance/erasure/{id}	Returns one erasure request with its full detail.
-GET	/v1/m/compliance/erasure/{id}/events	Lists the recorded lifecycle events of one erasure request.
-GET	/v1/m/compliance/erasure/{id}/receipt	Returns the completion receipt of one erasure request, or 404 while none has been issued.
-GET	/v1/m/compliance/evidence	Lists the stored evidence packages, optionally filtered by framework.
-GET	/v1/m/compliance/frameworks	Lists the compliance frameworks the engine ships, each with its authority, version pin and control count.
-GET	/v1/m/compliance/frameworks/{id}	Returns one compliance framework with its controls.
-GET	/v1/m/compliance/frameworks/{id}/gaps	Returns the controls of one framework that the tenant evidence does not satisfy, as JSON or CSV.
-GET	/v1/m/compliance/frameworks/{id}/status	Assesses one framework against the tenant live evidence and returns the per-control result, as JSON or CSV.
-GET	/v1/m/compliance/hipaa/gap-report	Assesses the HIPAA technical safeguards against the tenant live evidence and returns the gaps.
-GET	/v1/m/compliance/holds	Lists the legal holds, optionally filtered by status.
-GET	/v1/m/compliance/holds/check	Answers whether a subject is under a legal hold, for a caller outside this process; subject_kind and subject_ref travel together.
-GET	/v1/m/compliance/holds/{id}	Returns one legal hold with its full detail.
-GET	/v1/m/compliance/holds/{id}/events	Lists the recorded lifecycle events of one legal hold.
-GET	/v1/m/compliance/nis2/incidents	Lists the recorded NIS2 incidents.
-GET	/v1/m/compliance/nis2/incidents/{id}	Returns one NIS2 incident with its full detail.
-GET	/v1/m/compliance/nis2/incidents/{id}/export	Exports one NIS2 incident together with a ledger integrity proof taken at export time.
-GET	/v1/m/compliance/oscal/profiles	Lists the registered OSCAL profiles, optionally filtered by framework.
-GET	/v1/m/compliance/oscal/profiles/{id}	Returns one registered OSCAL profile with its full detail.
-GET	/v1/m/compliance/residency	Lists the recorded data residency attestations.
-GET	/v1/m/compliance/retention/policies	Lists the retention policies with the state of each.
-GET	/v1/m/compliance/retention/runs	Lists the recorded retention runs, optionally filtered by data class.
-GET	/v1/m/compliance/risk	Lists the recorded risk entries, optionally filtered by tier.
-GET	/v1/m/eventing/dead-letters	Lists the deliveries that ended in the dead-letter queue, narrowed to the event types the caller is authorized for.
-GET	/v1/m/eventing/egress-policy/compat	Reports the destinations that only a legacy exception still permits under the tenant egress policy.
-GET	/v1/m/finops/alerts	Lists the budget alerts, optionally filtered by budget_id.
-GET	/v1/m/finops/analytics/team-summary	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/budgets	Lists the budgets defined for the tenant.
-GET	/v1/m/finops/budgets/{id}	Returns one budget by id; a policy of any other kind reads as absent.
-GET	/v1/m/finops/budgets/{id}/status	Returns the live consumption of one budget against its limit.
-GET	/v1/m/finops/comparison	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/cost-centers	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/cost-centers/{id}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/cost-centers/{id}/mappings	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/forecast	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/model-rates	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/model-rates/{id}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/outcomes	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/recommendations	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/seats/utilization	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/spend	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/spend/allocation	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/spend/changes	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/spend/reconciliation	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/spend/summary	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/spend/trend	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/spend/unified	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/statements	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/statements/{id}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/statements/{id}/export	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/value	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/finops/value/summary	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-GET	/v1/m/governance/approvals/review-quality	Returns HTTP 501 with business_required because approval review quality requires Business; no report is produced.
-GET	/v1/m/governance/breakglass	Returns HTTP 501 with business_required because break-glass access requires Business; no break-glass action is performed.
-GET	/v1/m/governance/breakglass/{id}	Returns HTTP 501 with business_required because break-glass access requires Business; no break-glass action is performed.
-GET	/v1/m/governance/breakglass/{id}/uses	Returns HTTP 501 with business_required because break-glass access requires Business; no break-glass action is performed.
-GET	/v1/m/governance/guardian/rules	Lists the guardian rules defined for the tenant.
+GET	/v1/m/governance/approvals/review-quality	Returns HTTP 403 with edition_required because approval review quality requires Olivares AI Business; no report is produced.
+GET	/v1/m/governance/breakglass	Returns HTTP 403 with edition_required because break-glass access requires Olivares AI Business; no break-glass action is performed.
+GET	/v1/m/governance/breakglass/{id}	Returns HTTP 403 with edition_required because break-glass access requires Olivares AI Business; no break-glass action is performed.
+GET	/v1/m/governance/breakglass/{id}/uses	Returns HTTP 403 with edition_required because break-glass access requires Olivares AI Business; no break-glass action is performed.
 GET	/v1/m/governance/pdp/tests	Returns the authored decision tests for one policy engine (cedar or opa), at the current or a requested revision.
 GET	/v1/m/governance/pdp/versions/{revision}	Returns one authored policy revision of the engine named by the engine query parameter.
 GET	/v1/m/governance/rbac/catalog	Returns the vocabulary an authoring console needs: the scopeable kinds, the kinds that carry a scope tree, the grantable module permissions, the verbs, the built-in roles and the subject kinds.
@@ -135,115 +42,24 @@ GET	/v1/m/governance/rbac/permission-groups	Lists the permission groups defined 
 GET	/v1/m/governance/rbac/permission-groups/{name}	Returns one permission group by name.
 GET	/v1/m/governance/rbac/roles	Lists the custom roles defined for the tenant.
 GET	/v1/m/governance/rbac/roles/{name}	Returns one custom role by name.
-GET	/v1/m/governance/vaults	Returns HTTP 501 with business_required because shared vaults require Business; no vault or share is read or changed.
-GET	/v1/m/governance/vaults/{id}/shares	Returns HTTP 501 with business_required because shared vaults require Business; no vault or share is read or changed.
-GET	/v1/m/knowledge/data-products	Lists the data products, optionally filtered by status, owner_ref and kb_ref.
-GET	/v1/m/knowledge/data-products/{id}	Returns one data product with its full detail.
-GET	/v1/m/knowledge/data-products/{id}/contracts	Lists the data contracts authored for one data product.
-GET	/v1/m/knowledge/data-products/{id}/contracts/active	Returns the data contract currently active for one data product.
-GET	/v1/m/knowledge/data-products/{id}/contracts/{ver}	Returns one numbered version of a data product contract.
-GET	/v1/m/knowledge/data-products/{id}/events	Lists the recorded lifecycle events of one data product.
-GET	/v1/m/knowledge/data-products/{id}/health	Evaluates and returns the current health of one data product.
-GET	/v1/m/knowledge/kbs/{id}	Returns one knowledge base with its full detail.
-GET	/v1/m/knowledge/memory/all	Lists every agent memory entry in the tenant scope, optionally narrowed by agent_ref, and flags any entry whose integrity check failed.
-GET	/v1/m/knowledge/prompts	Lists the stored prompts.
-GET	/v1/m/models/admission-policy	Returns the model admission policy in force, or the observe-mode defaults when none has been authored.
-GET	/v1/m/models/agent-artifacts	Lists the registered agent artifacts, optionally filtered by artifact_class.
-GET	/v1/m/models/aiboms	Lists the sealed AI bills of materials, optionally filtered by owned_ref.
-GET	/v1/m/models/datasets	Lists the registered datasets, optionally filtered by owned_ref.
-GET	/v1/m/models/finetune-jobs	Lists the fine-tune jobs, optionally filtered by status.
-GET	/v1/m/models/finetune-jobs/{id}	Returns one fine-tune job with its full detail.
-GET	/v1/m/models/inference-deployments	Lists the inference deployments, optionally filtered by runtime and status.
-GET	/v1/m/models/model-access	Lists the model-access rules, optionally filtered by subject and target kind and reference.
-GET	/v1/m/models/model-admissions	Lists the recorded model admission verdicts, optionally filtered by version_ref and by whether the signature verified.
-GET	/v1/m/models/model-groups	Lists the model groups defined for the tenant.
-GET	/v1/m/models/model-groups/{id}	Returns one model group with its full detail.
-GET	/v1/m/models/model-versions	Lists the model versions, optionally filtered by owned_ref and status.
-GET	/v1/m/models/owned-models	Lists the owned models, optionally filtered by kind and status.
-GET	/v1/m/models/owned-models/{id}	Returns one owned model with its full detail.
-GET	/v1/m/observability/traces/{id}/export	Returns HTTP 501 with observability_export_unavailable because telemetry export requires Business; no trace is exported.
-GET	/v1/m/orchestration/decisions	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/flows	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/graph	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/graph/neighbors	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/schedules	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/schedules/{id}	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/schedules/{id}/decisions	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/schedules/{id}/revisions	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/stream	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/timeline	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/workflows	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/workflows/{id}	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/workflows/{id}/revisions	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/workflows/{id}/runs	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/orchestration/workflows/{id}/runs/{run}	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-GET	/v1/m/posture/export	Returns HTTP 501 with posture_export_unavailable because posture export requires Business; no posture is exported.
-GET	/v1/m/redteam/catalog	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-GET	/v1/m/redteam/runs	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-GET	/v1/m/redteam/runs/{id}	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-GET	/v1/m/redteam/runs/{id}/results	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-GET	/v1/m/redteam/targets	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-GET	/v1/m/redteam/targets/{id}	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-GET	/v1/m/reporting/branding	Returns the tenant report branding, and answers 501 when no branding store is wired.
-GET	/v1/m/reporting/enterprise/bundle	Builds the evidence bundle, and answers 501 when the report engine is not configured.
-GET	/v1/m/reporting/enterprise/posture	Builds the posture report, and answers 501 when the report engine is not configured.
-GET	/v1/m/reporting/enterprise/risk	Builds the risk summary, and answers 501 when the report engine is not configured.
-GET	/v1/m/reporting/reports	Lists the report types this engine can generate, each with its available formats.
-GET	/v1/m/reporting/reports/{type}	Generates one report type in the requested format and locale over the requested window; an unavailable renderer answers 501.
-GET	/v1/m/reporting/schedules	Lists the report schedules of the tenant, and answers 501 when report scheduling is not wired.
-GET	/v1/m/reporting/schedules/{id}/runs	Lists the recorded runs of one report schedule, metadata only; the artifact downloads through the run route.
-GET	/v1/m/reporting/schedules/{id}/runs/{rid}	Returns one recorded run of a report schedule, with its artifact when the run produced one.
-GET	/v1/m/reporting/templates/{type}	Returns the tenant custom template for one report type, or 404 when none has been authored.
-GET	/v1/m/sandbox/runs/{id}/stream	Streams one sandbox run as server-sent events; a missing run answers 404 before any stream opens, and the open is recorded in the audit ledger.
-GET	/v1/m/security/cases/{id}/export	Returns HTTP 501 with audit_export_unavailable because forensic case export requires Business; no case is exported.
-GET	/v1/m/security/integrity/verify	Verifies the audit ledger integrity and returns the result; the verification is itself recorded in the ledger.
-GET	/v1/m/sessions/decisions	Lists the recorded work decisions with keyset paging, narrowed by the allowlisted filters, which combine with AND.
-GET	/v1/m/sessions/decisions/{id}	Returns one recorded work decision by id.
-GET	/v1/m/sessions/leases	Lists the work leases with keyset paging, narrowed by the allowlisted filters, which combine with AND.
+GET	/v1/m/governance/vaults	Returns HTTP 403 with edition_required because shared vaults require Olivares AI Business; no vault or share is read or changed.
+GET	/v1/m/governance/vaults/{id}/candidates	Returns HTTP 403 with edition_required because shared vaults require Olivares AI Business; no vault or share is read or changed.
+GET	/v1/m/governance/vaults/{id}/shares	Returns HTTP 403 with edition_required because shared vaults require Olivares AI Business; no vault or share is read or changed.
 GET	/v1/m/sessions/runs	Lists the session runs newest first, optionally narrowed by state or by the provider session a run drives.
 GET	/v1/m/sessions/runs/{ref}	Returns one session run by reference.
-GET	/v1/m/sessions/runs/{ref}/activity	Returns what one Claude Code session's tool is doing, read from the transcript it keeps: the agents it spawned, its background tasks, the files its edits changed, its task list, the skills and MCP servers it used, and its context; read-only.
-GET	/v1/m/sessions/runs/{ref}/activity/agents/{agent}	Returns what one subagent of a Claude Code session was asked, the tools it called and what it answered, from the subagent's own transcript; read-only.
+GET	/v1/m/sessions/runs/{ref}/activity	Returns what one Claude Code session's tool is doing, read from the transcript it keeps: the agents it spawned and the agents those spawned, each with the id of its parent and its own context, its background tasks, the files its edits changed, its task list, the skills and MCP servers it used, and its context; read-only.
+GET	/v1/m/sessions/runs/{ref}/activity/agents/{agent}	Returns what one subagent of a Claude Code session, at any depth, was asked, the tools it called and what it answered, from the subagent's own transcript; read-only.
 GET	/v1/m/sessions/runs/{ref}/events	Lists the events of one session run in sequence order.
-GET	/v1/m/sessions/runs/{ref}/git	Returns the current branch, local branches, working-tree status and write policy in the session's folder.
+GET	/v1/m/sessions/runs/{ref}/git	Returns the current branch, local branches, working-tree status, paused merge, rebase or cherry-pick and write policy in the session's folder, and the hunks or the conflict of the file that path names.
 GET	/v1/m/sessions/runs/{ref}/handoff	Returns the summary a handoff of one Claude Code, Codex, Gemini CLI or OpenCode session would start from, generated from its stored conversation without a model, for review; a running session is read as it is and nothing starts.
 GET	/v1/m/sessions/runs/{ref}/messages	Lists, searches and anchors by time the messages of one Claude Code or Codex session, read from the transcript its tool keeps: the person's own messages (the tool's answers with role=all), each with its id, time and first line, in pages from either end, narrowed by a phrase or a start time; one message whole by id; read-only.
-GET	/v1/m/sessions/templates	Lists the session templates, optionally narrowed to built-in ones and optionally including archived ones.
-GET	/v1/m/sessions/templates/{id}	Returns one session template with its full detail.
-GET	/v1/m/sessions/work-items	Lists the work items with keyset paging, narrowed by the allowlisted filters, which combine with AND; any other query parameter is refused.
-GET	/v1/m/sessions/work-items/{id}	Returns one work item with its data, and its version as a strong ETag for a later conditional write.
-GET	/v1/m/sessions/work-items/{id}/acceptance	Lists the acceptance criteria of one work item with keyset paging.
-GET	/v1/m/sessions/work-items/{id}/dependencies	Lists the dependency edges of one work item with keyset paging.
-GET	/v1/m/sessions/work-items/{id}/events	Lists the recorded events of one work item with keyset paging.
-GET	/v1/m/sessions/work-items/{id}/lease	Returns the lease of one work item, with the PARENT work item version as the ETag a lease mutation must send back.
-GET	/v1/m/sessions/work-stream	Streams work events as server-sent events, resuming strictly after the cursor query parameter or the Last-Event-ID header; the two must agree when both are sent.
 GET	/v1/m/sessions/workspaces	Lists the session workspaces of the tenant.
 GET	/v1/m/sessions/workspaces/{ref}	Returns one session workspace by reference.
 GET	/v1/m/sessions/workspaces/{ref}/files	Lists the files of a workspace under an optional path prefix, with paging.
 GET	/v1/m/sessions/workspaces/{ref}/files/archive	Returns the files and folders named by the repeated path query parameter as one zip, each file read under the same jail, size limit and DLP policy as a single read; one refused file refuses the whole archive.
 GET	/v1/m/sessions/workspaces/{ref}/files/raw	Reads the content of one workspace file named by the path query parameter, or with rev=HEAD the content git HEAD holds for it.
+GET	/v1/m/sessions/workspaces/{ref}/files/search	Finds the files of a workspace by name, or the lines of its text files by literal, case-insensitive content, under the same path, size and DLP limits as a single read; the response says when a bound cut the search short.
 GET	/v1/m/sessions/workspaces/{ref}/files/stat	Returns the metadata of one workspace entry named by the path query parameter, without its content.
-GET	/v1/m/sourcescope/resources	Lists the discovered resources, optionally filtered by kind, workspace, parent or subtree; a malformed id is refused before any store read.
-PATCH	/v1/m/orchestration/schedules/{id}	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-PATCH	/v1/m/orchestration/workflows/{id}	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-PATCH	/v1/m/sessions/work-items/{id}	Updates one work item as a validate, plan or apply command.
-PATCH	/v1/m/sessions/work-items/{id}/acceptance/{criterion_id}	Updates or evaluates one acceptance criterion of a work item as a validate, plan or apply command.
-POST	/v1/console/appliance/storage/authorize	Asks the current product authorizer about one storage act, disk identity and confirmation digest, including current deny rules. It changes no disk and accepts no caller-asserted identity or permission.
-POST	/v1/m/capabilities/toolpins/approve	Approves one tool pin; the call requires an Idempotency-Key header and the version the caller expects, and answers 501 when no pin verifier is wired.
-POST	/v1/m/capabilities/toolpins/unpin	Removes one tool pin; the call requires an Idempotency-Key header and the version the caller expects, and answers 501 when no pin verifier is wired.
-POST	/v1/m/catalog/entries/{id}/admit	Runs the admission decision for one catalog entry, dispatching on the entry kind; an entry of any other kind is refused.
-POST	/v1/m/compliance/data-subjects/{id}/erase	Opens an erasure request for one data subject, optionally narrowed by subject kind and tied to a case reference.
-POST	/v1/m/compliance/holds/{id}/release	Releases one legal hold under dual control; the approval gate runs before any store write.
-POST	/v1/m/compliance/nis2/incidents/classify	Classifies an operator incident against the NIS 2 significance thresholds; the operator reference is required and is refused rather than truncated when it is too long.
-POST	/v1/m/compliance/risk/{id}/review	Records a review of one risk entry, setting its tier to one of unacceptable, high, limited or minimal.
-POST	/v1/m/evals/gate/{id}/override	Overrides one eval gate verdict; a written reason is required.
-POST	/v1/m/finops/budgets	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-POST	/v1/m/finops/cost-centers	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-POST	/v1/m/finops/cost-centers/{id}/mappings	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-POST	/v1/m/finops/model-rates	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-POST	/v1/m/finops/outcomes	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-POST	/v1/m/finops/seats	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-POST	/v1/m/finops/statements/generate	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
 POST	/v1/m/gitpublish/targets/{id}/issue-comments	Publishes one fixed run result (state, optional pull-request link and cost) as an issue comment, and returns the publication intent with its receipt.
 POST	/v1/m/gitpublish/targets/{id}/merges	Merges one pull request only while its head is still the reviewed expected_head, and returns the publication intent with the merge commit and tree it recorded.
 POST	/v1/m/gitpublish/targets/{id}/pull-requests	Opens a pull request from a branch under the target's push prefix into an allowed merge base, or adopts the matching open one, and returns the publication intent with its receipt.
@@ -252,117 +68,43 @@ POST	/v1/m/gitpublish/targets/{id}/ships	Ships a session run's folder as one dec
 POST	/v1/m/governance/agentcore-export/apply	Applies a previously planned AgentCore export; the plan hash is required and must still reproduce.
 POST	/v1/m/governance/agentcore-export/plan	Plans an AgentCore export for the requested enforcement mode, without applying it.
 POST	/v1/m/governance/approvals/{id}/consume	Consumes one single-use approval on behalf of a named consumer; the consumer id is required and rides the immutable audit trail.
-POST	/v1/m/governance/breakglass	Returns HTTP 501 with business_required because break-glass access requires Business; no break-glass action is performed.
-POST	/v1/m/governance/breakglass/consume	Returns HTTP 501 with business_required because break-glass access requires Business; no break-glass action is performed.
-POST	/v1/m/governance/breakglass/{id}/review	Returns HTTP 501 with business_required because break-glass access requires Business; no break-glass action is performed.
-POST	/v1/m/governance/breakglass/{id}/revoke	Returns HTTP 501 with business_required because break-glass access requires Business; no break-glass action is performed.
+POST	/v1/m/governance/breakglass	Returns HTTP 403 with edition_required because break-glass access requires Olivares AI Business; no break-glass action is performed.
+POST	/v1/m/governance/breakglass/consume	Returns HTTP 403 with edition_required because break-glass access requires Olivares AI Business; no break-glass action is performed.
+POST	/v1/m/governance/breakglass/{id}/review	Returns HTTP 403 with edition_required because break-glass access requires Olivares AI Business; no break-glass action is performed.
+POST	/v1/m/governance/breakglass/{id}/revoke	Returns HTTP 403 with edition_required because break-glass access requires Olivares AI Business; no break-glass action is performed.
 POST	/v1/m/governance/killswitch	Engages a stop across the estate or over one named agent scope.
-POST	/v1/m/governance/nhi/{ref}/offboard/finalize	Requires Business Identity & Scale to finalize non-human identity offboarding; returns HTTP 501 when unavailable.
+POST	/v1/m/governance/nhi/{ref}/offboard/finalize	Requires Olivares AI Business Identity & Scale to finalize non-human identity offboarding; returns HTTP 501 when unavailable.
 POST	/v1/m/governance/pdp/dry-run	Evaluates an authorization request against an unpublished candidate policy; the route is separate from explain so a console can label the intent.
-POST	/v1/m/governance/rbac/grants	Creates one scoped RBAC grant from the posted document. Requires Business; Community returns 501.
 POST	/v1/m/governance/rbac/inheritance-filters	Stores one inheritance filter on a workspace, agent group or folder for one resource class. Only an admin of the node may set it. Rights that reach the node from above stop applying to that class there; grants at or below it and forbids are unchanged.
-POST	/v1/m/governance/rbac/permission-groups	Creates one permission group; the caller must be a tenant admin and every permission is validated. Requires Business; Community returns 501.
-POST	/v1/m/governance/rbac/roles	Creates one custom role; the caller must be a tenant admin, and a built-in role name is refused. Requires Business; Community returns 501.
-POST	/v1/m/governance/vaults	Returns HTTP 501 with business_required because shared vaults require Business; no vault or share is read or changed.
-POST	/v1/m/health/incidents/{id}/resolve	Resolves one open incident manually.
-POST	/v1/m/inferenceproxy/device/approve	Approves or denies one device authorization by its user code; an expired or consumed code answers 410.
-POST	/v1/m/knowledge/data-products	Creates one data product from the posted document; the name must be free.
-POST	/v1/m/knowledge/data-products/{id}/archive	Moves one data product to the archived state.
-POST	/v1/m/knowledge/data-products/{id}/contracts	Creates one data contract version for a data product.
-POST	/v1/m/knowledge/data-products/{id}/deprecate	Moves one data product to the deprecated state.
-POST	/v1/m/knowledge/data-products/{id}/publish	Moves one data product to the published state.
-POST	/v1/m/knowledge/data-products/{id}/validate	Validates a posted payload or metadata document against the active contract of one data product.
-POST	/v1/m/knowledge/kbs/{id}/query	Runs one retrieval query against a knowledge base and returns the ranked passages.
-POST	/v1/m/knowledge/memory/verify	Verifies the integrity of the stored agent memory, optionally narrowed by agent_ref; the verification is recorded in the audit ledger.
-POST	/v1/m/models/agent-artifacts	Registers one agent artifact from the posted document.
-POST	/v1/m/models/datasets	Registers one dataset; an owned_ref, when set, must resolve.
-POST	/v1/m/models/finetune-jobs	Creates one fine-tune job; a result version, when set, must already exist.
-POST	/v1/m/models/inference-deployments	Creates one inference deployment; its model and version references must resolve, and the admission policy can refuse it.
-POST	/v1/m/models/model-access	Creates one model-access rule; its subject and target references are validated.
-POST	/v1/m/models/model-groups	Creates one model group from the posted document.
-POST	/v1/m/models/model-versions	Creates one model version; the owned model it belongs to must exist in the same tenant.
-POST	/v1/m/models/owned-models	Creates one owned model from the posted document.
-POST	/v1/m/orchestration/schedules	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-POST	/v1/m/orchestration/schedules/{id}/fire	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-POST	/v1/m/orchestration/schedules/{id}/restore	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-POST	/v1/m/orchestration/workflows	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-POST	/v1/m/orchestration/workflows/{id}/dry-run	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-POST	/v1/m/orchestration/workflows/{id}/restore	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-POST	/v1/m/orchestration/workflows/{id}/run	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-POST	/v1/m/orchestration/workflows/{id}/runs/{run}/reauthorize	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-POST	/v1/m/redteam/runs	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-POST	/v1/m/redteam/targets	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-POST	/v1/m/redteam/targets/{id}/authorize	Returns HTTP 501 because red team is a Business feature; no red team action is performed.
-GET	/v1/m/deploy/definitions	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-POST	/v1/m/deploy/definitions	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-GET	/v1/m/deploy/definitions/{id}	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-PUT	/v1/m/deploy/definitions/{id}	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-DELETE	/v1/m/deploy/definitions/{id}	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-GET	/v1/m/deploy/definitions/{id}/revisions	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-POST	/v1/m/deploy/definitions/{id}/rollback	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-POST	/v1/m/deploy/definitions/{id}/plan	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-POST	/v1/m/deploy/definitions/{id}/verify	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-POST	/v1/m/deploy/definitions/{id}/apply	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-POST	/v1/m/deploy/definitions/{id}/retire	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-GET	/v1/m/deploy/wirings	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-GET	/v1/m/deploy/operations	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-GET	/v1/m/deploy/executor	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-GET	/v1/m/deploy/executor/config	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-PUT	/v1/m/deploy/executor/config	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-POST	/v1/m/deploy/executor/test	Returns HTTP 501 because deployment is a Business feature; no deployment action is performed.
-POST	/v1/m/reporting/schedules	Creates one report schedule, and answers 501 when report scheduling is not wired.
-POST	/v1/m/sessions/decisions	Records a work decision as a validate, plan or apply command.
-POST	/v1/m/sessions/decisions/{id}/revoke	Revokes one recorded work decision as a validate, plan or apply command.
+POST	/v1/m/governance/rbac/permission-groups	Creates one permission group; the caller must be a tenant admin and every permission is validated. Requires Olivares AI Business; Community returns 501.
+POST	/v1/m/governance/rbac/roles	Creates one custom role; the caller must be a tenant admin, and a built-in role name is refused. Requires Olivares AI Business; Community returns 501.
+POST	/v1/m/governance/vaults	Returns HTTP 403 with edition_required because shared vaults require Olivares AI Business; no vault or share is read or changed.
 POST	/v1/m/sessions/runs	Creates one session run from the posted parameters, and answers 503 when the runtime is not available.
 POST	/v1/m/sessions/runs/{ref}/cleanup	Cleans up the resources of one finished session run.
+POST	/v1/m/sessions/runs/{ref}/git/abort	Aborts the merge, rebase or cherry-pick paused in the session's folder and puts its branch back as it was.
 POST	/v1/m/sessions/runs/{ref}/git/branch	Switches the session's folder to the named branch, creating it first when requested.
 POST	/v1/m/sessions/runs/{ref}/git/commit	Commits the staged changes in the session's folder with the supplied message and authenticated author.
+POST	/v1/m/sessions/runs/{ref}/git/continue	Continues the merge, rebase or cherry-pick paused in the session's folder, committing as the authenticated person.
 POST	/v1/m/sessions/runs/{ref}/git/init	Makes the session's folder a Git repository on branch main when it is not one yet.
-POST	/v1/m/sessions/runs/{ref}/git/stage	Stages the selected paths in the session's folder for the next commit.
-POST	/v1/m/sessions/runs/{ref}/git/unstage	Removes the selected paths from the session's Git index while keeping their working-tree changes.
+POST	/v1/m/sessions/runs/{ref}/git/resolve	Resolves one file in conflict in the session's folder by one side or by the person's text, in the work tree and the index together.
+POST	/v1/m/sessions/runs/{ref}/git/resolve-with-agent	Sends the session's tool one turn, written by the engine from Git's state, that asks it to resolve the conflicts of the merge, rebase or cherry-pick paused in the session's folder; the tool's edits stay in the work tree for the person to review.
+POST	/v1/m/sessions/runs/{ref}/git/stage	Stages the selected paths, or one hunk of a file, in the session's folder for the next commit.
+POST	/v1/m/sessions/runs/{ref}/git/unstage	Removes the selected paths, or one hunk of a file, from the session's Git index while keeping their working-tree changes.
 POST	/v1/m/sessions/runs/{ref}/handoff	Starts a new session in the chosen provider profile, linked to one Claude Code, Codex, Gemini CLI or OpenCode session, from a reviewed summary and the attached transcript; a running session is stopped first and the answer says whether the first turn arrived.
 POST	/v1/m/sessions/runs/{ref}/input	Sends one input line or message to a live session run.
 POST	/v1/m/sessions/runs/{ref}/move	Moves one stopped or failed Claude Code session to another profile of the same tool, carrying that conversation's own files, without starting a process.
 POST	/v1/m/sessions/runs/{ref}/resume	Resumes one suspended session run. An optional at_reset choice schedules continuation after its usage reset; cancel_reset cancels that schedule. The choices are mutually exclusive.
 POST	/v1/m/sessions/runs/{ref}/stop	Stops one session run; a fenced stop carries the lease fence, and a reason without a fence is refused.
-POST	/v1/m/sessions/templates	Creates one session template; an unknown key in the body is refused rather than dropped, so a misspelled policy key cannot silently govern nothing.
-POST	/v1/m/sessions/templates/{id}/apply	Resolves one session template into the run parameters it would produce, without starting a run.
-POST	/v1/m/sessions/templates/{id}/duplicate	Duplicates one session template under a new name, which is required.
-POST	/v1/m/sessions/work-events/{event_id}/replay	Replays one dead-lettered work event as a validate, plan or apply command; a workspace-confined principal is refused because the receipt is anchored tenant-wide.
-POST	/v1/m/sessions/work-items	Creates one work item as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/acceptance	Adds one acceptance criterion to a work item as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/assignments	Assigns one work item as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/dependencies	Adds one dependency edge to a work item as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/lease/acquire	Acquires the lease of one work item as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/lease/clock-rebase	Rebases the clock of one work item lease as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/lease/release	Releases the lease of one work item as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/lease/renew	Renews the lease of one work item as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/lease/revoke	Revokes the lease another holder has on one work item, as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/lease/takeover	Takes over the lease of one work item from its current holder, as a validate, plan or apply command.
-POST	/v1/m/sessions/work-items/{id}/transitions	Transitions one work item to another status as a validate, plan or apply command.
 POST	/v1/m/sessions/workspaces	Creates one session workspace from the posted parameters, and answers 503 when the workspace registry is not available.
 POST	/v1/m/sessions/workspaces/{ref}/files/dir	Creates one directory in a workspace at the path query parameter.
 POST	/v1/m/sessions/workspaces/{ref}/files/move	Moves one workspace entry from the posted source path to the posted destination path.
 POST	/v1/m/sessions/workspaces/{ref}/wiki	Initializes the wiki layout and assigns wiki skills to the workspace, creating missing files while preserving existing content.
-POST	/v1/m/voice/sessions/open	Opens one voice session; session, agent, model and provider references are all required, and an engaged stop freezes the call.
-PUT	/v1/m/compliance/nis2/incidents/{id}	Updates one NIS2 incident, moving it to one of the early_warning, notification, intermediate or final phases.
-PUT	/v1/m/finops/budgets/{id}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-PUT	/v1/m/finops/cost-centers/{id}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-PUT	/v1/m/finops/model-rates/{id}	Returns HTTP 501 because FinOps is a Business feature; no FinOps action is performed.
-PUT	/v1/m/governance/rbac/permission-groups/{name}	Replaces one permission group; the caller must be a tenant admin and every permission is validated. Requires Business; Community returns 501.
-PUT	/v1/m/governance/rbac/roles/{name}	Replaces one custom role; the caller must be a tenant admin, and the base role and its exclusions are validated together. Requires Business; Community returns 501.
-PUT	/v1/m/governance/vaults/{id}/shares	Returns HTTP 501 with business_required because shared vaults require Business; no vault or share is read or changed.
-PUT	/v1/m/knowledge/data-products/{id}	Replaces one data product with the posted document.
-PUT	/v1/m/models/inference-deployments/{id}	Replaces one inference deployment; its references must resolve, and the admission policy can refuse it.
-PUT	/v1/m/models/model-access/{id}	Replaces one model-access rule; its subject and target references are validated.
-PUT	/v1/m/models/model-groups/{id}	Replaces one model group with the posted document.
-PUT	/v1/m/models/owned-models/{id}	Replaces one owned model with the posted document.
-PUT	/v1/m/orchestration/workflows/{id}/steps	Returns HTTP 501 with orchestration_unavailable because orchestration is a Business capability; no orchestration action is performed.
-PUT	/v1/m/reporting/branding	Replaces the tenant report branding, and answers 501 when no branding store is wired.
-PUT	/v1/m/reporting/templates/{type}	Replaces the tenant custom template for one report type; a body over the size ceiling is refused with 413.
-PUT	/v1/m/sessions/templates/{id}	Replaces one session template; an unknown key in the body is refused rather than dropped, and a built-in template is refused.
+PUT	/v1/m/governance/rbac/permission-groups/{name}	Replaces one permission group; the caller must be a tenant admin and every permission is validated. Requires Olivares AI Business; Community returns 501.
+PUT	/v1/m/governance/rbac/roles/{name}	Replaces one custom role; the caller must be a tenant admin, and the base role and its exclusions are validated together. Requires Olivares AI Business; Community returns 501.
+PUT	/v1/m/governance/vaults/{id}/shares	Returns HTTP 403 with edition_required because shared vaults require Olivares AI Business; no vault or share is read or changed.
 PUT	/v1/m/sessions/workspaces/{ref}/files/raw	Writes the request body as the content of one workspace file named by the path query parameter; a body over the size ceiling is refused with 413.
-PUT	/v1/m/sourcescope/guard-postures	Sets the retrieval guard posture of one source; a downgrade to public_only is queued as a posture request for approval instead of being applied.
+POST	/access/v1/search/resource	Lists what a subject may perform an action on: the AuthZEN 1.0 resource search over the tenant's resources, agents or sessions of resource.type. subject (type and id) and action are required; resource.id is ignored, and resource.properties may bound the scan to a subtree or a workspace. One store page of candidates is scanned per request and the page returns those the authorizer allows, so it may hold fewer or none: page until page.next_token is empty. Needs authz:read; answers 404 while the AuthZEN search surface is disabled and 403 outside its permitted network.
+POST	/access/v1/search/subject	Lists who may perform an action on a resource: the AuthZEN 1.0 subject search over the tenant's users and API tokens. action.name is an Olivares permission and resource.type is required; subject.type narrows the candidates to user or token. One page of candidates is scanned per request and the page returns those the authorizer allows, so it may hold fewer or none: page until page.next_token is empty. context.population counts the candidates and context.assurance is the assurance level asked (3 unless context.assurance says otherwise). Needs authz:read; answers 404 while the AuthZEN search surface is disabled and 403 outside its permitted network.
 GET	/healthz	Answers 200 while the process is alive. It is unauthenticated, exempt from the first-run setup gate, and exposes nothing beyond liveness.
 GET	/livez	Answers 200 while the process can serve. It runs no dependency check on purpose: a failing dependency must not trigger a liveness restart loop, which is what readiness is for.
 GET	/metrics	Serves the Prometheus text exposition of structural engine counters and gauges: request rates, in-flight requests, ingest throughput, Go runtime and store reachability. It is unauthenticated and setup-exempt, and carries no tenant data, no credentials and no per-record detail.
@@ -375,30 +117,36 @@ GET	/v1/agents	Lists the agents of the resolved tenant, with cursor paging.
 POST	/v1/agents	Creates one agent in the resolved tenant from the posted document.
 DELETE	/v1/agents/{id}	Deletes one agent of the resolved tenant by id.
 GET	/v1/agents/{id}	Returns one agent of the resolved tenant by id.
+GET	/v1/attestation/components	Lists every component this installation runs (the engine, the first-party connectors it embeds, the tools a session runs and the organization's MCP servers) with the verdict on its installed signed evidence: signature, provenance, SBOM and vulnerability scan, verified against the installation's signed release receipt. A component without evidence is not read, and nothing unverified carries a count. Reading it writes nothing.
 PATCH	/v1/agents/{id}	Updates the mutable fields of one agent from the posted document.
 GET	/v1/audit	Reads a page of the tenant evidence ledger. Paging is keyset by SEQUENCE, not a cursor, and the page runs FORWARDS from ?from in ascending sequence order — oldest first. The response carries head_seq, the chain tip, which is what a caller pairs with ?from to address the newest events.
 GET	/v1/audit/export	Streams the tenant ledger in the requested format, carrying the chain-integrity fields so an external archive or SIEM holds an independently verifiable copy. The export is itself recorded in the ledger.
 GET	/v1/audit/recent	Returns the newest ledger events, newest first, leaving out the ledger's own audit.read events. It is the console's notification read: it is not itself recorded, so polling it does not grow the chain. Searching, exporting and verifying the ledger stay recorded.
+GET	/v1/audit/blocks	Counts the tool calls refused since a time (default: the last 24 hours, at most 31 days back), for the Overview's blocks-today figure: every refusal the ledger records, whether the native approval policy, the Claude hook, the MCP gateway or the Codex and Grok hooks refused it. It reads the ledger and is not itself recorded, so asking on every Overview open does not grow the chain. Like the ledger reads, it needs audit:read.
 GET	/v1/audit/pubkey	Returns the Ed25519 checkpoint verification key in PEM form, so an external party can verify exported checkpoints offline.
 GET	/v1/audit/system	Reads the system-tenant evidence ledger, which records the cross-tenant operations. Superadmin only.
 GET	/v1/audit/verify	Verifies the ledger chain structurally and verifies every signed checkpoint against the engine key. The verification is not itself recorded, so it does not grow the chain it inspects.
+GET	/v1/account/password	Returns the signed-in person's local password status and the recorded time it was last set. Only a live human session can read its own status. The timestamp is omitted when no password or recorded time is available.
 POST	/v1/account/password	Changes the signed-in user's local password after verifying their current password. Retains the calling session, revokes the user's other sign-in sessions and records the change atomically. Requires a human session; API tokens cannot call it. Password attempts share the sign-in throttle. Passwords managed by an identity provider are changed there.
 POST	/v1/auth/capabilities	Projects the CALLING credential's authority over registered operations, up to 32 independent questions per batch. A surface question asks whether one registered collection may be loaded in the named workspace; an operation question asks whether one exact operation on one exact resource is authorized right now. It never executes the operation, so asking writes no row, no audit event and no expiry. UNKNOWN means the decision could not be established, never that a role is insufficient. A positive carries refresh_after_ms, the remaining evidence window capped at 30s: an observation budget, not a lease. The handler re-authorizes every real act.
 POST	/v1/auth/login	Verifies an email and password. Returns a completed session or a pending second-factor challenge without a session token.
 POST	/v1/auth/logout	Revokes the calling session. It applies to session principals only, never to an API token.
 POST	/v1/auth/refresh	Rotates the calling session credential and extends its expiry, returning a fresh token; the old one stops working. It applies to session principals only, and an API token is reissued rather than refreshed.
+POST	/v1/auth/token-exchange	Exchanges a subject token for a down-scoped, audience-bound delegated token (RFC 8693): a form in, OAuth JSON out, every answer with Cache-Control: no-store. The caller authenticates as for any route; the authority to down-scope comes from the subject token, which can only yield a lesser token. A browser caller passes subject_token=browser-session to exchange its own cookie session without handing its bearer to JavaScript.
 GET	/v1/auth/whoami	Returns the calling principal, its tenant grants, and the effective permission set it holds in each of them.
 GET	/v1/connectors/health	Returns per-connector health metrics and the fleet summary, compositing the live source roster status with the connector catalog metadata.
 GET	/v1/console/bus	Returns the privileged event-bus snapshot: subscribers, saturation, loss counters and the bridge state when one is configured.
 GET	/v1/console/config/effective	Returns the live effective configuration of the deployment with every secret-bearing value redacted.
 GET	/v1/console/exposure	Reports this node’s recorded console listeners, transport, effective and saved public URLs and administrative step-up policy without probing external reachability.
-PUT	/v1/console/exposure	Saves or removes the managed HTTPS public URL, refusing public exposure without administrative step-up; a restart applies the saved address.
+PUT	/v1/console/exposure	Saves or removes the managed HTTPS public URL, refusing public exposure without administrative step-up, and with 409 address_strands_passkeys a new name when step-up requires a passkey and no system administrator holds one for it; a restart applies the saved address.
 DELETE	/v1/console/connectors	Removes one configured connector instance.
 GET	/v1/console/connectors	Lists the connector types this build offers, each with the configuration fields it accepts.
 PUT	/v1/console/connectors	Onboards a connector instance, or replaces the configuration of an existing one.
 POST	/v1/console/connectors/test	Tests connectivity for a candidate connector configuration without persisting it.
 GET	/v1/console/health-summary	Returns the deployment health snapshot the console dashboard renders: readiness, the connector catalog size, the configured, running and failed connector counts, the user count and the SSO state.
 GET	/v1/console/keys	Returns the non-secret custody inventory of the signing keys and sealers resolved at boot. No key material is returned.
+GET	/v1/console/edition/summary	Reports, live, which modules placed in a higher edition than the running one are running, grouped by the edition each needs; it changes nothing.
+GET	/v1/console/reach	Returns what a person, a group or a department reaches and the grant each thing comes through: folders, providers, secrets that agents use, MCP servers and, in Olivares AI Business, connections and shared vaults, by name and never a value, a credential or an address. Every subject, including the caller, requires user:read. Each list also requires the permission of its administration page. A subject outside the caller's scope answers the same 404 as one that does not exist. A person's reach is part of Olivares AI Engineer, a group's or a department's of Olivares AI Business. It changes nothing.
 DELETE	/v1/console/license	Removes the installed license and reverts the deployment to the community build.
 GET	/v1/console/license	Returns the current license status and the entitlements it grants.
 POST	/v1/console/license	Installs a commercial license from the posted document.
@@ -406,11 +154,11 @@ DELETE	/v1/console/notify-destinations	Removes one added notification destinatio
 GET	/v1/console/notify-destinations	Lists every notification destination, added and operator file, with whether it is open and the host it sends to, plus the kinds that can be added and their settings. A secret setting is never returned.
 PUT	/v1/console/notify-destinations	Creates or updates a Slack, Teams, signed webhook, email (SMTP) or Twilio destination: a Slack or Teams URL is checked against the vendor's hosts, a webhook or SMTP host must not resolve to a private or reserved address, secret settings are sealed, and the definition is stored in the deployment settings and opened without a restart. A blank secret keeps the stored one.
 POST	/v1/console/notify-destinations/test	Sends one real test message through a candidate destination without saving it: the given settings over the stored ones of that name, whose kind is used when none is given. Returns 422 when the destination does not accept it.
-DELETE	/v1/console/secrets	Deletes one sealed secret by the name carried in the body. Omitted scope requires global superadmin; explicit scope=tenant admits any unconfined member of the tenant: its admins reach mcp/, env/ and credential/ names, and every member only their own vault/<user-id>/ items and, where a Business grant gives the write right at the vault, the items of that shared vault (vault/<vault-id>/), which are JSON item documents (login, note or totp) whose kind is the listed hint. Writes require AAL3.
-GET	/v1/console/secrets	Lists secret names and non-secret hints, never values. Omitted scope requires global superadmin; explicit scope=tenant admits any unconfined member of the tenant and returns the tenant's mcp/, env/ and credential/ names to its admins only, and to every member only their own vault/<user-id>/ items and the items of the shared vaults granted to them, whose hint is the item's kind (login, login+totp, note or totp).
-PUT	/v1/console/secrets	Creates or rotates a sealed secret using its name in the body. Omitted scope requires global superadmin; explicit scope=tenant admits any unconfined member of the tenant: its admins reach mcp/, env/ and credential/ names, and every member only their own vault/<user-id>/ items and, where a Business grant gives the write right at the vault, the items of that shared vault (vault/<vault-id>/), which are JSON item documents (login, note or totp) whose kind is the listed hint. Writes require AAL3.
-POST	/v1/console/secrets/reveal	Returns the plaintext of one item of the caller's own vault/<user-id>/ namespace or of a shared vault the caller was granted read on, from the tenant scope only. Requires a signed-in person who passed the deployment's step-up; a person with no grant at the vault, the superadmin and every token are refused, and global, mcp/, env/ and credential/ names never reveal. Rate limited per person, never cached, and recorded in the audit ledger without the value.
-POST	/v1/console/secrets/totp	Returns the current RFC 6238 authenticator code and the seconds it stays valid for one item of the caller's own vault/<user-id>/ namespace or of a shared vault the caller was granted read on, from the tenant scope only; the seed is never returned. Guarded and limited exactly like reveal (signed-in person with the deployment's step-up, the owner or a grantee, rate limited per person), never cached, and recorded in the audit ledger without the code.
+DELETE	/v1/console/secrets	Deletes one sealed secret by the name carried in the body. Omitted scope requires global superadmin; explicit scope=tenant admits any unconfined member of the tenant: its admins reach mcp/, env/ and credential/ names, and every member only their own vault/<user-id>/ items and, in the Olivares AI Business build, where a grant gives the write right at the vault, the items of that shared vault (vault/<vault-id>/), which are JSON item documents (login, note or totp) whose kind is the listed hint. Writes require AAL3.
+GET	/v1/console/secrets	Lists secret names and non-secret hints, never values. Omitted scope requires global superadmin; scope=tenant admits any unconfined tenant member: admins get the mcp/, env/ and credential/ names; each member their own vault/<user-id>/ items and, in Olivares AI Business, those of shared vaults granted to them, hinted by kind (login, login+totp, note or totp). Each row's kind is people_read (a vault item its owner or a grantee reads back; never given to a session) or agents_use (any other secret, global ones included; nobody reads it back); kind is never an input. Last recorded use: last_used_at, used_by (engine or person), last_used_by_person, last_used_in_session, each absent when unknown.
+PUT	/v1/console/secrets	Creates or rotates a sealed secret using its name in the body. Omitted scope requires global superadmin; explicit scope=tenant admits any unconfined member of the tenant: its admins reach mcp/, env/ and credential/ names, and every member only their own vault/<user-id>/ items and, in the Olivares AI Business build, where a grant gives the write right at the vault, the items of that shared vault (vault/<vault-id>/), which are JSON item documents (login, note or totp) whose kind is the listed hint. Writes require AAL3.
+POST	/v1/console/secrets/reveal	Returns the plaintext of one item of the caller's own vault/<user-id>/ namespace or, in the Olivares AI Business build, of a shared vault the caller was granted read on, from the tenant scope only. Requires a signed-in person who passed the deployment's step-up; a person with no grant at the vault, the superadmin and every token are refused, and global, mcp/, env/ and credential/ names never reveal. Rate limited per person, never cached, and recorded in the audit ledger without the value.
+POST	/v1/console/secrets/totp	Returns the current RFC 6238 authenticator code and the seconds it stays valid for one item of the caller's own vault/<user-id>/ namespace or, in the Olivares AI Business build, of a shared vault the caller was granted read on, from the tenant scope only; the seed is never returned. Guarded and limited exactly like reveal (signed-in person with the deployment's step-up, the owner or a grantee, rate limited per person), never cached, and recorded in the audit ledger without the code.
 POST	/v1/console/secrets/generate	Returns a random password for the signed-in member: 8 to 128 characters (20 by default) with at least one character of every chosen kind (lowercase, uppercase, digits, symbols). Nothing is stored or recorded; any option left out keeps its default.
 GET	/v1/console/setup-status	Returns which first-run setup steps the deployment has completed, so the console wizard can resume onboarding at the right step.
 DELETE	/v1/console/sources	Removes one configured source connector.
@@ -418,16 +166,38 @@ GET	/v1/console/sources	Lists the configured source connectors with the live sta
 PUT	/v1/console/sources	Creates or replaces one source connector and reconfigures it live.
 DELETE	/v1/console/sso	Removes the managed SSO or IdP configuration of the addressed scope.
 GET	/v1/console/sso	Returns the managed SSO or IdP configuration of the addressed scope. Sealed secrets are never returned.
+GET	/v1/console/sso/claims	Returns what the last sign-in through each deployment-wide identity provider asserted, refused or not (the provider, outcome, refusal code, issuer, subject, e-mail, display name, groups and assurance), kept a day at most and replaced by the next sign-in; never a token, an IdP session or a secret. Superadmin only; each read is written to the ledger. Olivares AI Business edition: a Community build answers 403 edition_required.
+DELETE	/v1/console/sso/require-sso	Turns require-SSO off on the deployment-wide identity provider and keeps the rest of its configuration. Superadmin with step-up; open under every license the build carries, since it only lifts a requirement. 404 when no provider is stored.
 PUT	/v1/console/sso	Creates or replaces the managed SSO or IdP configuration of the addressed scope; its secrets are sealed at rest.
 POST	/v1/console/sso/test	Validates a candidate SSO configuration by running discovery or fetching metadata, without persisting it. It answers 501 when the provider builder is not configured.
 POST	/v1/console/support-bundle	Builds and returns a redacted support archive from in-process data only; it invokes no host tooling and makes no loopback request.
 POST	/v1/console/update-check	Runs a check now against the configured signed update channel. An air-gapped or unconfigured deployment answers 501 rather than reporting no update.
 GET	/v1/members	Lists the members of the resolved tenant with the effective role, workspace scoping and directory groups of each.
+GET	/v1/members/default-role	Returns the role a new person from the organization's identity provider, directory or SCIM client receives in the resolved tenant (member where this server gives the member role, viewer where it does not, until an administrator chooses another) and the roles it may be; an explicit role, as an invitation's, is never replaced by it.
+PUT	/v1/members/default-role	Chooses the resolved tenant's default role among the existing roles up to admin, recorded on the tenant's ledger; 400 for a role that may not be a default or that this server does not offer; 403 for a role above the caller's own; a signed-in person also needs the administrative step-up. Olivares AI Business edition: a Community build answers 403 edition_required.
+GET	/v1/members/sso-claims	Returns what the last sign-in through each of the resolved organization's identity providers asserted, refused or not (the provider, outcome, refusal code, issuer, subject, e-mail, display name, groups and assurance), kept a day at most and replaced by the next sign-in; never a token, an IdP session or a secret. For the organization's administrators; each read is written to its ledger. Olivares AI Business edition: a Community build answers 403 edition_required.
+GET	/v1/members/{id}/to-replace	Returns what to replace now that a person has left the resolved tenant, as their newest removal (or, in Olivares AI Business, suspension) kept it: the secrets their sessions were given and the shared vault items they could read, by name and never a value, with an empty list where the edition holds none; 404 when no removal or suspension of the person kept it; 403 when the caller is confined to a workspace.
 DELETE	/v1/members/{id}	Removes one member from the resolved tenant: a scoped offboard that leaves the account and its other organizations in place; 404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up.
+POST	/v1/members/{id}/password	Sets a temporary password for a member of the resolved tenant who forgot theirs: the person chooses their own at the next sign-in, every session of the account ends, and the reset is recorded as user.set_password without the password; 409 sso_account for a person on single sign-on, account_has_own_credentials for an account this organization does not hold and cannot_reset_own_password for the caller's own; 403 when the member outranks the caller or the caller is confined to a workspace; 404 when the id is not a member; it needs a person's session with the administrative step-up, never an API token.
 POST	/v1/memberships	Grants one user a role in a tenant.
 GET	/v1/search	Fans one query out across every searchable kind and returns the matches. Each kind is gated on its own read permission, so the result only narrows what the caller could already list.
+GET	/v1/security/posture	Reads the security posture of this installation as this build enforces it: where a session can be confined on this node (native, container where a runtime was found, Landlock folder confinement, and whether launches are refused without it), how a person signs in (SSO, where it is required, the step-up an administrative change asks), the ledger's verdict as GET /v1/audit/verify gives it, and each enforcement point with its state, the blocks it wrote to the ledger since the start of today in UTC, the points it cannot count, and the ten newest blocks. It writes nothing and is not itself recorded.
 GET	/v1/server-info	Returns the non-sensitive server facts: version, engine, whether first-run setup is still required, and the informational license status.
+GET	/v1/server/address	Reports the address a browser reaches this server at: the one it runs on now, the one saved in the settings, whether --public-url or OLIVARES_PUBLIC_URL sets it, and the administrative step-up policy. Requires system administration.
+PUT	/v1/server/address	Saves or removes the server's https address and restarts the engine so its certificate and passkey relying party follow it. When the server's own authority does not cover the address, the save makes a new one for it and the server's LAN names (ca_replaced, audited); every device trusts the server again. Requires system administration and a configured step-up of totp or passkey; answers 409 when the deployment sets the address, and 409 address_strands_passkeys, with nothing saved, when step-up requires a passkey and no system administrator holds one for the new name.
+POST	/v1/server/ca/replace	Replaces the server's own certificate authority when it is one from before the limit to this server's name, so the next start makes a limited one and every device must trust the server again. Never automatic: an administrator past the configured step-up asks. 409 ca_already_limited when it is already limited, 409 ca_replace_unavailable when --tls-cert and --tls-key name the pair, 404 no_local_ca when another authority signed the served certificate. Audited.
+GET	/v1/server/certificate	Reports the certificate the server serves: whether it is the server's own authority's, an uploaded company certificate or one the deployment names, its subject, issuer, names, validity, SHA-256 fingerprint, whether it expires within 30 days and whether it names the server's address. Never the private key. Requires system administration.
+PUT	/v1/server/certificate	Uploads the company's certificate chain and private key (PEM) and serves them at once, with no restart, after checking that the key matches, the key is strong enough, the certificate is valid now, names the server's address and its chain reaches an authority. An upload that fails a check changes nothing. Requires system administration and a configured step-up of totp or passkey; answers 409 when --tls-cert and --tls-key name the pair. Audited.
+DELETE	/v1/server/certificate	Serves the certificate of the server's own authority again, with no restart; the uploaded pair is set aside on the server, which keeps the newest three set-aside pairs. Requires system administration and a configured step-up of totp or passkey; 409 no_uploaded_certificate when the own authority is served already. Audited.
+GET	/v1/server/acme	Reports the saved ACME directory, contact address, DNS provider, whether credentials are stored, the supported providers and their input fields, and the result of the last attempt. All credential values are write-only. Requires system administration.
+PUT	/v1/server/acme	Saves the ACME contact, directory and selected DNS provider, seals that provider's credential fields and requests a certificate in the background (202). Omitting credentials keeps those stored for the same provider. The certificate is installed after verification and renewed 30 days before expiry. Requires system administration and a configured totp or passkey step-up. Audited.
+DELETE	/v1/server/acme	Stops obtaining and renewing by ACME and forgets the settings and this node's sealed provider credentials; the certificate served now stays served. A deployment-wide DNS token other nodes may still read is kept, and the answer names it and its retirement command. Requires system administration and a configured step-up of totp or passkey. Audited.
+DELETE	/v1/server/acme/legacy-token	Retires the deployment-wide DNS token for every node after recording the nodes known to read it, and answers that list; those nodes cannot obtain a certificate until each saves credentials of its own. 404 acme_legacy_token_absent when none is stored. Requires system administration and a configured step-up of totp or passkey. Audited.
+GET	/v1/server/ca.crt	Downloads, without sign-in, the PEM public certificate of the server's own authority that signed the served certificate, to install once per computer. Answers 404 no_local_ca when another authority signed it.
+PUT	/v1/server/port	Saves the port the console listens on (0 for the deployment's, 8443 unless --listen names another) after checking that the server can listen there, moves a saved address on the old port with it, and restarts the engine to serve it. Answers 400 port_out_of_range, 409 port_in_use, port_not_permitted or port_unavailable with nothing saved, and 409 port_set_by_deployment when --listen names the port. Requires system administration and the administrative step-up. Audited.
 POST	/v1/setup	Creates the first organization and the superadmin that owns it, using the one-time setup token. It is atomic against a concurrent setup and consumes the token on success.
+GET	/v1/setup/host-admin	Reports whether the console's first run offers the appliance host administrator step: open, admin_exists (an account is in the host's wheel group), closed (the step was used) or unavailable (no helper on this install). Requires system administration.
+POST	/v1/setup/host-admin	On a seedless appliance image, creates the product administrator's own host account in the wheel group, for Cockpit and SSH, once: requires system administration and the unused one-time setup token, hashes the password before it leaves the engine and consumes the token. Answers 501 without the helper, 410 once used, 409 while wheel has a member, 403 without the token. Audited.
 GET	/v1/system/orgs	Lists the tenant orgs of the deployment. Superadmin only.
 POST	/v1/system/orgs	Provisions one tenant org. Superadmin only.
 DELETE	/v1/system/orgs/{tenant_id}	Hard-deletes one tenant org and its data, the unrecoverable step after the grace period has expired. The org is verified to exist first, so a missing tenant is not reported as a successful purge.
@@ -444,12 +214,11 @@ GET	/v1/users/superadmins	Lists the superadmin accounts with the active or inact
 POST	/v1/users/{id}/disable	Disables one superadmin account. The action is non-destructive and reversible.
 POST	/v1/users/{id}/enable	Enables one previously disabled superadmin account.
 GET	/v1/workspaces	Lists the workspaces of the resolved tenant.
-POST	/v1/workspaces	Creates one workspace. Without parent_id it creates a root: beyond the tenant admin permission the caller must be the tenant owner or a superadmin, because a workspace admin administers within a workspace and does not mint roots. With parent_id it creates a department under that parent in one write: the owner may name any parent, and anyone else needs governance:rbac:admin and must administer the parent (tenant administration or an admin-capable scoped grant that contains it); a caller confined to a workspace is refused. Both need the administrative step-up. Creating under a parent is the Business edition: a Community build answers 501 departments_unavailable.
+POST	/v1/workspaces	Creates one workspace. Without parent_id it creates a root: beyond the tenant admin permission the caller must be the tenant owner or a superadmin, because a workspace admin administers within a workspace and does not mint roots. With parent_id it creates a department under that parent in one write: the owner may name any parent, and anyone else needs governance:rbac:admin and must administer the parent (tenant administration or an admin-capable scoped grant that contains it); a caller confined to a workspace is refused. Both need the administrative step-up. Creating under a parent is the Olivares AI Business edition: a Community build answers 501 departments_unavailable.
 GET	/v1/workspaces/{id}	Returns one workspace of the resolved tenant by id.
 PATCH	/v1/workspaces/{id}	Renames a workspace, edits its settings or archives it. The slug is immutable, and the default workspace cannot be archived because it is the resolution target for an unset workspace.
 PATCH	/v1/agent-groups/{id}	Partially updates one agent group: only fields present in the request are touched, so an omitted description or metadata is never wiped. The slug is immutable; a set workspace_id re-scopes the group and an explicit empty string clears the scope to tenant-wide.
 PATCH	/v1/auth/webauthn/credentials/{id}	Renames one of the calling user's authenticators. Owner-only and no step-up required: a metadata change, ledgered in core/auth.
-
 GET	/v1/console/mcp-gateway	Returns the authenticated tenant's effective MCP configuration, source ownership and actual governance without credential values. Requires tenant admin; workspace-confined credentials are refused.
 POST	/v1/console/mcp-gateway/servers	Adds a disabled Streamable HTTP server using own-tenant sealed references and version compare-and-swap. Requires tenant admin and AAL3; file-owned mode is read-only.
 PUT	/v1/console/mcp-gateway/servers/{id}	Updates an own-tenant server using version compare-and-swap. Enabling requires a successful current probe, resource and issuer trust and explicit tool scopes. Requires tenant admin and AAL3.
@@ -458,12 +227,14 @@ POST	/v1/console/mcp-gateway/servers/{id}/test	Initializes the exact admitted HT
 PUT	/v1/console/mcp-gateway/session-tools	Changes the default-off session MCP switch for this tenant without granting agent authority. Requires tenant admin, AAL3 and the current configuration version.
 POST	/v1/auth/totp/enrol	Starts enrolment from an authenticated session or a primary-verified pending login. Returns the secret and QR once; replacing a factor requires AAL3.
 POST	/v1/auth/totp/activate	Activates the pending factor after verifying its code and reveals ten recovery codes once. A policy-forced enrolment also returns the completed login session.
+POST	/v1/auth/confirm-password	Checks the account's current password for the calling session, under the sign-in's attempt limit, and records the proof for 15 minutes: a factor (authenticator code or passkey) set up after the session signed in meets the extra check for that session only with this proof. A wrong password answers 400 and is recorded as a failed sign-in.
+POST	/v1/auth/totp/step-up	Gives the calling session the authenticator-code extra check with a code from its account's factor or an unused recovery code, so an act that asked for it goes on in this session. Throttled like the sign-in's code; the replay window advances and a recovery code is spent in the same transaction; a refused code answers 403 totp_code_refused.
 POST	/v1/auth/totp/challenge	Completes a primary-verified pending login with an authenticator code or a single-use recovery code. Wrong codes are throttled; successful proof and session issuance are transactional.
 GET	/v1/auth/totp/status	Returns the authenticated account's factor status and remaining recovery-code count without seed material.
 DELETE	/v1/auth/totp	Removes the calling account's factor and recovery codes. Requires an authenticated AAL3 session.
 GET	/v1/auth/totp/policy	Returns whether administrators must enrol a factor. Requires system administration authority.
 PUT	/v1/auth/totp/policy	Sets whether administrators must enrol a factor before completing password login. Requires system administration authority and AAL3.
-GET	/v1/auth/step-up-policy	Returns what administrative actions demand beyond the sign-in: nothing (the default), an authenticator code or a passkey. Requires system administration authority.
+GET	/v1/auth/step-up-policy	Returns what administrative actions demand beyond the sign-in: the saved policy (nothing, an authenticator code or a passkey). While the operator never saved one it answers none with default true, and default_asks: what a role change, a member removal, an invitation and this setting ask of the caller at this address meanwhile, a passkey for an administrator holding a passkey proven here, nothing otherwise. Requires system administration authority.
 PUT	/v1/auth/step-up-policy	Sets what administrative actions demand beyond the sign-in. Lowering or turning it off needs the caller's session to meet the current level (403 step_up_required otherwise); raising it needs the caller's session to meet the new level. Requires system administration authority.
 GET	/v1/auth/browser-session	Restores the browser session's metadata after a reload: its id, expiry and CSRF token, from the HttpOnly session cookie. Signed-in users only.
 POST	/v1/auth/browser-session	Moves a legacy bearer session into the HttpOnly cookie once, rotating the bearer without extending the session's expiry. Needs the bearer and X-Olivares-Session: cookie.
@@ -476,10 +247,13 @@ POST	/v1/auth/piv/elevate	Verifies the presented PIV smart-card certificate (cha
 POST	/v1/auth/webauthn/authenticate	Verifies the browser's assertion against the issued challenge and elevates the calling session to AAL3; the panel re-reads whoami to lift its gate. Any ceremony failure is a deliberately coarse 403 whose cause goes to the server log, never the response.
 POST	/v1/auth/webauthn/authenticate/options	Issues the WebAuthn assertion options (challenge) for a step-up of the calling session, bound to the request's relying party (host and forwarded origin).
 POST	/v1/auth/webauthn/register	Verifies the browser's attestation against the issued challenge and persists the credential; 409 when the credential id is already registered.
-POST	/v1/auth/webauthn/register/options	Issues the WebAuthn creation options (challenge) to register a new authenticator for the calling session's user, bound to the request's relying party (host and forwarded origin).
+POST	/v1/auth/webauthn/register/options	Issues the WebAuthn creation options (challenge) to register a new authenticator for the calling session's user, bound to the request's relying party (host and forwarded origin). A first passkey needs a session that has used a second factor or proven the password (POST /v1/auth/confirm-password), else 403 password_confirmation_required; another passkey needs the step-up.
+POST	/v1/auth/webauthn/sign-in	Signs in with a passkey: verifies the browser's assertion against a sign-in challenge (signature, origin, relying party, user verification, sign count) and answers as a completed password login, with a session that carries the passkey step-up. A refused assertion is 401 invalid_credentials, like a wrong password, and names no account; the login network allow-list, throttle and require-SSO rule apply.
+POST	/v1/auth/webauthn/sign-in/options	Issues the WebAuthn assertion options (single-use challenge, user verification required) to sign in with a passkey, bound to the request's relying party. No session and no allow-list: the options name no account, so they say nothing about which accounts or passkeys exist. 503 webauthn_relying_party_unusable where the address cannot be a relying party.
 POST	/v1/console/activation/apply	Applies an edition change: enable or disable a preset or one family, or promote one add-on. Step-up required; the answer says restart_required when the engine must restart to follow the change, and false when it already does. 501 without the activation service (a community build).
 POST	/v1/console/activation/preview	Previews one preset or family change as a per-add-on diff (activate, stage, unchanged or console) without applying anything.
 POST	/v1/console/dr/backup	Starts an encrypted disaster-recovery backup of the store and returns the job's id (202); follow the job at /v1/console/dr/jobs/{job_id}/stream. The passphrase must meet the documented floor and encrypts the backup keys.
+POST	/v1/console/dr/backup/cli	Records a backup that the olivares dr backup command took beside the serving engine as that backup's one system-ledger entry: the caller, the bundle's file name and how many stored secret values it read to mask them, never a name or a value (201 with the entry's sequence). The CLI refuses its backup when this fails.
 POST	/v1/console/dr/restore/upload	Uploads a raw .drbundle file for restore pre-flight. The body is the file's verbatim bytes (at most 10 GiB); the manifest is inspected and returned with the upload id, which the apply step consumes.
 POST	/v1/console/dr/restore/{id}/apply	Applies an uploaded bundle. With the dual-control gate armed this records an intent for a distinct administrator to approve (202 with request_id); otherwise it starts the restore job (202 with job_id). A delegated credential cannot pass the gate.
 POST	/v1/console/dr/restore/{id}/approve	Approves a pending dual-control restore with the approver's passphrase. A second credential of the requester cannot self-approve: the comparison is between stable administrator accounts.
@@ -488,22 +262,23 @@ POST	/v1/console/sso/idps/{alias}/test	Validates a candidate additional-IdP conf
 POST	/v1/console/sso/tenants/{tenant}/idps/{alias}/test	Validates a candidate tenant-scoped IdP config without persisting it. 501 when no SSO provider service is wired.
 POST	/v1/console/sso/tenants/{tenant}/test	Tests the tenant's primary IdP connectivity (OIDC discovery or SAML metadata fetch) against a candidate config without persisting it.
 POST	/v1/console/updates/apply	Installs the newest release in the channel as the olivares upgrade command does (signed, verified, atomic) and restarts the engine on it; requires the administrative step-up, and the restart stops running sessions. Nothing newer installs and restarts nothing.
+POST	/v1/invites/preview	Shows a pending invitation before it is accepted: the invitee's address, role, organization and inviter. Unauthenticated — the token is the gate; every invalid token answers 400 invite_invalid, as accept does, and the token is not spent.
 POST	/v1/invites/accept	Redeems an invitation token: sets the password, activates the account and mints a session. Unauthenticated — the single-use token is the gate; a browser session additionally receives the cookie envelope.
-POST	/v1/invites/{id}/resend	Rotates a pending invitation's secret and mails the new link to the invitee (202); the token travels only in the mail. 409 when no mailer is configured.
-POST	/v1/onboard	Creates-or-reuses an account and grants its tenant membership (membership:write, AAL3 step-up). Mode password sets the initial password; mode invite emails a single-use token. An account that exists and is not a member of the tenant answers 202 consent_required and writes nothing.
+POST	/v1/invites/{id}/resend	Rotates a pending invitation's secret, voiding the old link, and mails the new link to the invitee (202); with delivery=link the new token comes back once in the response instead. 409 when no mailer is configured and delivery=link is not asked.
+POST	/v1/onboard	Creates-or-reuses an account and grants its tenant membership (membership:write, AAL3 step-up). Mode password sets the initial password; mode invite emails a single-use token, or with delivery link returns it once for a link shown on the screen. An account this organization created and removed is re-admitted with the credential chosen (an initial password replaces its own; an invitation only when it has no sign-in of its own). Mode password refuses, writing nothing, a person on single sign-on (409 sso_account) and any member (409 account_has_own_credentials or already_member). Another account that is no member answers 202 consent_required and writes nothing.
 GET	/v1/auth/os-account-bindings/{id}	Reads current administrative mapping metadata for the selected user and tenant after current authorization and configured step-up. Private binding handles and credential references remain internal; only direct TLS is accepted.
 DELETE	/v1/auth/os-account-bindings/{id}	Revokes current OS-account authority under current administrative authorization and configured step-up while preserving the permanent UID, account and user reservation. Only direct TLS is accepted.
 DELETE	/v1/agent-groups/{id}	Deletes one agent group and its roster (the membership rows), never the member agents themselves.
 DELETE	/v1/agent-groups/{id}/members/{agentID}	Removes one agent's membership by exact lookup, so a member beyond a page cutoff is still found; 404 when the agent is not a member.
 DELETE	/v1/auth/webauthn/credentials/{id}	Unregisters one of the calling user's authenticators (lost or stolen-key remediation). Step-up required and ledgered.
-DELETE	/v1/console/dr/backups/{id}	Deletes one backup bundle by id.
+DELETE	/v1/console/dr/backups/{id}	Deletes one backup bundle by id and records the delete in the system ledger. It needs the administrative step-up (403 step_up_required), which an API token never meets. With the dual-control gate armed, a delete is held (202 with request_id) until a distinct administrator account deletes the same backup.
 DELETE	/v1/console/sso/idps/{alias}	Removes one additional IdP by alias within the global scope. Step-up required.
 DELETE	/v1/console/sso/tenants/{tenant}	Removes the tenant's primary IdP configuration. Step-up required.
 DELETE	/v1/console/sso/tenants/{tenant}/idps/{alias}	Removes one of the tenant's additional IdPs by alias. Step-up required.
-DELETE	/v1/invites/{id}	Deletes one pending invitation.
+DELETE	/v1/invites/{id}	Deletes one pending invitation and takes back the membership it granted, with the guards of DELETE /v1/members/{id}: 403 when the invitee outranks the caller or the caller is confined to a workspace; 409 when the invitee is the caller or the last active owner; a signed-in person also needs the administrative step-up. Deleting an accepted invitation removes nobody.
 GET	/v1/system/tracing	Reads saved tracing choices, the running node’s effective configuration and the names of environment overrides. Requires system administration. Override credential values are never returned.
 GET	/v1/system/host	Reads the host the engine runs on: load average, CPU percent, memory, swap, each mounted filesystem, the disk use of each session folder (cached for 60 seconds, bounded) and the last 24 hours of one-minute samples. Linux only; other hosts answer 501. Requires system administration.
-GET	/openapi.beta.json	Returns the beta module-route OpenAPI document: every /v1/m/<namespace>/ operation the mounted modules register, reflected from the routes themselves so it cannot drift from what the engine serves.
+GET	/openapi.beta.json	Returns the beta module-route OpenAPI document: every /v1/m/<namespace>/ operation the mounted modules register that is not stable, reflected from the routes themselves so it cannot drift from what the engine serves.
 GET	/v1/agent-groups	Lists the tenant's agent groups with their workspace scope, slug and status, keyset-paginated. A workspace-confined caller sees only its own workspace's groups; an optional workspace_id filter narrows a tenant-wide caller.
 GET	/v1/agent-groups/{id}	Returns one agent group. Authorization runs against the GROUP entity so a workspace-confined operator cannot read a cross-workspace group.
 GET	/v1/agent-groups/{id}/members	Lists the agents that are members of one group, keyset-paginated, as membership rows (membership id, group id, agent id).
@@ -513,7 +288,7 @@ GET	/v1/auth/webauthn/credentials	Lists the calling user's registered authentica
 GET	/v1/console/activation	Returns the edition's activation view: current edition and preset, each add-on's state (active, pending, available or console) with its family and its in-build and licence-covered facts, each preset's add-on keys for the chooser, and the families an administrator turns on or off as a whole.
 GET	/v1/console/dr/backups	Lists the backup directory's .drbundle files, newest first; each row carries the manifest's summary (engine, engine version, tenant count, notes) when the bundle is readable.
 GET	/v1/console/dr/backups/{id}	Returns one backup's manifest and size. The id is the bundle's filename; a malformed id (path separators, dotdot) is rejected before the filesystem is touched.
-GET	/v1/console/dr/backups/{id}/download	Streams one backup bundle's verbatim encrypted bytes (.drbundle).
+GET	/v1/console/dr/backups/{id}/download	Streams one backup bundle's verbatim encrypted bytes (.drbundle) and records the download in the system ledger before the first byte. It needs the administrative step-up (403 step_up_required), which an API token never meets.
 GET	/v1/console/dr/jobs	Lists the in-memory DR jobs (backup and restore) with kind, status, phase and progress.
 GET	/v1/console/dr/jobs/{id}/stream	A Server-Sent Events stream of one DR job's progress: event: job frames carrying the DR job payload, comment heartbeats, ending when the job completes or fails.
 GET	/v1/console/dr/restore/pending	Lists restore requests awaiting a second approver under the dual-control gate, newest first, so a distinct administrator can find and approve one.
@@ -525,25 +300,27 @@ GET	/v1/console/modules	Returns the module catalog with, for each module, whethe
 GET	/v1/console/sources/diff	Returns one bounded content diff between two refs of a repository owned by a configured source, on GitHub or GitLab. 501 when no git-host diff reader is wired, 422 when the diff exceeds the read cap, 503 with Retry-After when the host rate-limits the read.
 GET	/v1/console/sso/idps	Lists every IdP configured under the deployment-wide global scope, default first: configuration hints, never secrets. enforced_by differs per row because the posture engine resolves exactly one (scope, alias).
 GET	/v1/console/sso/idps/{alias}	Returns one additional IdP's configuration by alias within the global scope; a malformed alias is a 400 before the store is touched.
-GET	/v1/console/sso/tenants/{tenant}	Returns the tenant's primary ("default") IdP configuration; the per-tenant surface Business: Identity & Scale resolves at login.
+GET	/v1/console/sso/tenants/{tenant}	Returns the tenant's primary ("default") IdP configuration; the per-tenant surface Olivares AI Business: Identity & Scale resolves at login.
 GET	/v1/console/sso/tenants/{tenant}/idps	Lists every IdP configured under the tenant's scope, default first: configuration hints, never secrets.
 GET	/v1/console/sso/tenants/{tenant}/idps/{alias}	Returns one of the tenant's additional IdPs by alias; a malformed alias is a 400 before the store is touched.
-GET	/v1/console/updates	Checks the instance's release channel now and returns the running version, the newest signed release with its notes and advisories, whether it is newer, and the sessions an update would stop; a channel that cannot be checked is reported in check_error with the running version still present.
+GET	/v1/console/updates	Returns the running version, the sessions an update would stop and the last release-channel check this engine made (checked_at), asking the network nothing; with check=true it checks the channel now and returns the newest signed release with its notes and advisories and whether it is newer, a channel that cannot be checked being reported in check_error.
 GET	/v1/groups	Lists the tenant's provisioned groups with their mapped roles and member counts: the operator's view of what the IdP pushed and what each group confers, including the effective-role provenance an admin needs when a member's direct and acting roles differ.
 GET	/v1/invites	Lists the tenant's pending (unaccepted, unexpired) invitations without any token material.
 GET	/v1/workspaces/{id}/contents	Counts every kind that declares workspace lineage in the workspace, sorted by kind; a kind joins by declaring lineage in its descriptor, with no handler code. A capped count is a floor. 501 when no store census is wired.
 GET	/v1/workspaces/{id}/summary	Returns a workspace with counts of its scoped entities (agents, sessions, resources, groups). Counts come from one contents read through the caller's scope; a *_capped count is a floor ("at least N"), never a total.
 PUT	/v1/system/tracing	Saves tracing choices in the deployment settings and applies them on the running node without restarting sessions. Requires system administration and configured step-up. Existing environment inputs override saved choices.
 PUT	/v1/agent-groups/{id}/members/{agentID}	Adds an agent to a group. Idempotent by an exact (group, agent) lookup: an already-member returns the existing row with 200, a fresh add returns 201; an unknown agent is a 404, not a dangling membership.
-PUT	/v1/console/dr/schedule	Saves backup cadence, retention, verification cadence, recovery point target and reference-only offsite settings. Omitted protection fields preserve their current values; server-owned bookkeeping is ignored. Arming the restore gate is immediate and disarming is delayed.
-PUT	/v1/console/modules	Sets which optional modules the engine runs, by name. The selection is recorded in the deployment settings and the engine restarts itself to apply it (the reply says so); an unknown module is rejected.
+PUT	/v1/console/dr/schedule	Saves backup cadence, retention, verification cadence, recovery point target and reference-only offsite settings; omitted protection fields keep their values. Arming the restore gate is immediate, disarming is delayed. The administrative step-up (403 step_up_required; never met by an API token) guards turning retention on or shortening retain_days, registering or changing local_target, registering, changing or removing the offsite target (endpoint, region, prefix, bucket, credential_ref) and shortening an offsite GFS count; the system ledger records old and new values (credential_ref: only whether it changed). With no endpoint, region takes letters, digits and hyphens only (else 400).
+PUT	/v1/console/modules	Sets which optional modules the engine runs, by name. The selection is recorded in the deployment settings and the running engine follows it without a restart. A change it can take only at start restarts the engine when no session runs (the reply says so); while a session runs it answers 503 modules_restart_unavailable: the change is saved, applies at the next start, and no session is stopped. A change the running engine cannot follow for any other reason answers the same 503 and restarts nothing. An unknown module is rejected. Turning on a module placed above the running edition answers 403 edition_required naming that edition.
 PUT	/v1/console/sso/idps/{alias}	Creates or updates one additional IdP by alias within the global scope. Step-up required; secrets are sealed at rest and never returned.
 PUT	/v1/console/sso/tenants/{tenant}	Creates or updates the tenant's primary IdP configuration. Step-up required; secrets are sealed at rest and never returned.
 PUT	/v1/console/sso/tenants/{tenant}/idps/{alias}	Creates or updates one of the tenant's additional IdPs by alias. Step-up required; secrets are sealed at rest and never returned.
-PUT	/v1/groups/{id}/parent	Nests (or, with an empty parent_id, un-nests) a group under another group of the same tenant: a member of the child is then also a member of the parent for authorization, so a scoped grant on the parent reaches the child's members. Requires owner authority; a cycle is a 409. Operator-only, never SCIM. Business edition: a Community build answers 501 departments_unavailable.
-PUT	/v1/groups/{id}/role	Sets (or clears, with an empty role) the role a group's members are elevated to in the group's tenant. Ceiling-checked against the CALLER's authority in the group's stored tenant, and audited.
-PUT	/v1/groups/{id}/workspace	Places or moves a user group in a workspace of the same tenant; an explicit empty workspace_id clears placement. Requires an unconfined admin. Membership, role mapping and group hierarchy are unchanged. Business edition: a Community build answers 501 departments_unavailable.
-PUT	/v1/workspaces/{id}/parent	Places a workspace (a department) under another workspace of the same tenant, or with an empty parent_id makes it a root; the whole subtree moves with it. Requires the tenant owner and the administrative step-up, because a grant on a department reaches its sub-departments. A cycle is a 409 workspace_cycle and the default workspace stays a root. Business edition: a Community build answers 501 departments_unavailable.
+PUT	/v1/groups/{id}/parent	Nests (or, with an empty parent_id, un-nests) a group under another group of the same tenant: a member of the child is then also a member of the parent for authorization, so a scoped grant on the parent reaches the child's members. Requires owner authority; a cycle is a 409. Operator-only, never SCIM. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+PUT	/v1/groups/{id}/role	Sets (or clears, with an empty role) the role a group's members are elevated to in the group's tenant. Ceiling-checked against the CALLER's authority in the group's stored tenant, and audited. Setting a role is Olivares AI Business: Community answers 403 edition_required and clears a stored mapping only.
+PUT	/v1/groups/{id}/workspace	Places or moves a user group in a workspace of the same tenant; an explicit empty workspace_id clears placement. Requires an unconfined admin. Membership, role mapping and group hierarchy are unchanged. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+PUT	/v1/workspaces/{id}/parent	Places a workspace (a department) under another workspace of the same tenant, or with an empty parent_id makes it a root; the whole subtree moves with it. Requires the tenant owner and the administrative step-up, because a grant on a department reaches its sub-departments. A cycle is a 409 workspace_cycle and the default workspace stays a root. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+GET	/v1/system/invitations	Returns the saved invitations policy: the number of days an onboarding invitation stays valid, seven until a window is saved. Requires system administration.
+PUT	/v1/system/invitations	Saves the invitations policy: 1 to 30 days, applied to invitations sent or resent after the change. Requires system administration and configured step-up; the change is audited before it applies.
 GET	/v1/system/session-idle	Returns the saved instance idle-stop window in minutes; zero means off. Requires system administration.
 PUT	/v1/system/session-idle	Saves the instance idle-stop window: zero turns it off, and 6 to 10080 minutes enables it after the five-minute idle projection. Requires system administration and configured step-up; the change is audited before it applies.
 GET	/v1/auth/sessions	Lists the calling person's live sign-ins: when each was created and last used, whether it is a browser or a token, and which one is the caller's own. Own sign-ins only, for session principals.
@@ -551,3 +328,9 @@ DELETE	/v1/auth/sessions/{id}	Ends one of the calling person's other sign-ins an
 DELETE	/v1/users/{id}/sessions	Ends a selected tenant member's sign-ins in this organization: scoped sessions are revoked and account sessions are excluded from the tenant, never from another organization. Requires membership write authority and AAL3, and refuses the caller themself, a member above the caller's role, and a workspace-confined caller.
 POST	/v1/auth/sessions/pairing	Creates a ten-minute one-time pairing link for an owner-named device; only the signed-in person can grant it.
 POST	/v1/auth/sessions/pairing/accept	Consumes a pairing link once and returns a new independently revocable session; browser callers receive a protected cookie.
+POST	/v1/groups	Creates a group of the operator's own (provisioned_by operator) for people a directory does not know; the name is trimmed and one already in use is a 409. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+DELETE	/v1/groups/{id}	Removes a group of the operator's own with its roster; its members keep their accounts and roles; a directory group is refused with 403 group_origin_read_only. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+PUT	/v1/groups/{id}/members/{user_id}	Adds a person of the tenant to a group of the operator's own; idempotent. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+DELETE	/v1/groups/{id}/members/{user_id}	Takes a person out of a group of the operator's own; idempotent. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+POST	/v1/members/{id}/suspend	Suspends a member of the resolved tenant: their sessions and tokens stop at once while the membership, role and group places stay; reversible with reactivate; a signed-in person also needs the administrative step-up. Olivares AI Business edition: a Community build answers 501 departments_unavailable.
+POST	/v1/members/{id}/reactivate	Reactivates a suspended member of the resolved tenant: access returns as it was; a signed-in person also needs the administrative step-up. Olivares AI Business edition: a Community build answers 501 departments_unavailable.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -71,7 +71,7 @@ func TestTenantIsolationReads(t *testing.T) {
 // outside Mutate, it aborts with "lineage writer protocol required"
 // (SQLITE_CONSTRAINT_TRIGGER 1811) before tenancy is ever considered, so that
 // shape can no longer say anything about tenant scope on its own. The guarded
-// arm therefore enrols the protocol the way a legitimate transaction does — for
+// arm therefore enrolls the protocol the way a legitimate transaction does — for
 // both tenants, so the enrolment clause is satisfied for the foreign claim too —
 // and keeps the unarmed refusal as an explicit control instead of letting it
 // fail in setup.
@@ -171,11 +171,11 @@ VALUES (?,?,?,?,?,?,?,?)`
 
 	if err := st.Mutate(ctx, tenantA, func(sc store.Scope) error {
 		ts := sc.(*tenantScope)
-		// Enrol tenant B in the writer protocol as well. Nothing here writes on
+		// Enroll tenant B in the writer protocol as well. Nothing here writes on
 		// B's behalf through a repository; the enrolment exists so the lineage
 		// clause cannot be what refuses the foreign claim below.
 		if err := ts.lineageWriter.arm(ctx, tenantB); err != nil {
-			t.Fatalf("enrol the writer protocol for the foreign tenant: %v", err)
+			t.Fatalf("enroll the writer protocol for the foreign tenant: %v", err)
 		}
 		if _, err := ts.tx.ExecContext(ctx, insertAgent, agentArgs(tenantA)...); err != nil {
 			t.Fatalf("armed insert for bound tenant: %v", err)

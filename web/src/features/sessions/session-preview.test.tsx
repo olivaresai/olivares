@@ -1,23 +1,27 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The session preview panel: the session's ports, a sandboxed frame of the URL the
 // engine opened, reload and a new tab.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const allowed = vi.hoisted(() => ({ write: true }))
+const allowed = vi.hoisted(() => ({ write: true, tenant: 't1' }))
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
-    activeTenant: 't1',
+    activeTenant: allowed.tenant,
     can: (p: string) => p !== 'sessions:run:write' || allowed.write,
   }),
 }))
-vi.mock('@/features/agentops/api', async (orig) => ({
-  ...(await orig<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
     previewPorts: vi.fn(),
     openPreview: vi.fn(),
@@ -27,9 +31,9 @@ vi.mock('@/features/agentops/api', async (orig) => ({
   },
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import '@/features/agentops/i18n'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { SessionPreview } from './session-preview'
 
 const run = { run_ref: 'run_1', state: 'running' } as unknown as RunDTO
@@ -46,6 +50,7 @@ function show(shown: RunDTO = run) {
 beforeEach(() => {
   vi.clearAllMocks()
   allowed.write = true
+  allowed.tenant = 't1'
   vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
     has_more: false,
     items: [],
@@ -60,6 +65,39 @@ beforeEach(() => {
 })
 
 describe('SessionPreview', () => {
+  // An Open paused offline opens the preview in the tenant it was pressed in: the
+  // tenant travels in the mutation's variables, not in the refreshed closure.
+  it('keeps the tenant a paused Open was pressed in across a switch', async () => {
+    const user = userEvent.setup()
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <SessionPreview run={run} />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    await screen.findByLabelText('Port')
+    onlineManager.setOnline(false)
+    try {
+      await user.click(screen.getByRole('button', { name: 'Open' }))
+      expect(agentOpsApi.openPreview).not.toHaveBeenCalled()
+
+      allowed.tenant = 't2'
+      view.rerender(tree())
+      act(() => onlineManager.setOnline(true))
+
+      await waitFor(() =>
+        expect(agentOpsApi.openPreview).toHaveBeenCalledWith('run_1', 3000, {
+          tenant: 't1',
+        }),
+      )
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it('opens the chosen port in a sandboxed frame, reloads and offers a new tab', async () => {
     const user = userEvent.setup()
     show()
@@ -67,7 +105,9 @@ describe('SessionPreview', () => {
     await user.clear(screen.getByLabelText('Path'))
     await user.type(screen.getByLabelText('Path'), '/app')
     await user.click(screen.getByRole('button', { name: 'Open' }))
-    expect(agentOpsApi.openPreview).toHaveBeenCalledWith('run_1', 5173)
+    expect(agentOpsApi.openPreview).toHaveBeenCalledWith('run_1', 5173, {
+      tenant: 't1',
+    })
     const frame = await screen.findByTestId('session-preview-frame')
     expect(frame.getAttribute('src')).toBe('/session/preview/tok1/app')
     const sandbox = frame.getAttribute('sandbox') ?? ''
@@ -225,6 +265,32 @@ describe('SessionPreview', () => {
     // An empty tab is that one line, not a paragraph about previews before it.
     expect(screen.getByTestId('session-preview').textContent).toBe(
       'This session is not serving anything on a local port.',
+    )
+  })
+
+  it('says the ports could not be read, and reads them again on Retry', async () => {
+    const user = userEvent.setup()
+    vi.mocked(agentOpsApi.previewPorts).mockRejectedValueOnce(
+      new Error('engine down'),
+    )
+    show()
+    expect(
+      await screen.findByText(
+        "The session's ports could not be read. Try again in a moment.",
+      ),
+    ).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('combobox', { name: 'Port' })).toBeTruthy()
+    expect(agentOpsApi.previewPorts).toHaveBeenCalledTimes(2)
+  })
+
+  it('announces that it looks for the ports while it reads them', async () => {
+    vi.mocked(agentOpsApi.previewPorts).mockReturnValue(
+      new Promise<never>(() => {}),
+    )
+    show()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      "Looking for the session's ports…",
     )
   })
 

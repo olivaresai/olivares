@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -56,7 +56,7 @@ func (m *Module) handleGitAttributionSettings(w http.ResponseWriter, r *http.Req
 			return
 		}
 		if !validAIAttribution(body.AIAttribution) {
-			writeRunErr(w, badRequest("ai_attribution must be off, assisted-by or co-authored-by"))
+			writeRunErr(w, r, badRequest("ai_attribution must be off, assisted-by or co-authored-by"))
 			return
 		}
 		mode = body.AIAttribution
@@ -78,7 +78,7 @@ func (m *Module) handleGitAttributionSettings(w http.ResponseWriter, r *http.Req
 		})
 	}
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, gitAttributionSetting{mode})
@@ -93,7 +93,9 @@ func ReadGitAttribution(ctx context.Context, sc store.Scope, templateID string) 
 		return "", err
 	}
 	mode, explicit, err := attributionSetting(org.Settings)
-	if err != nil || explicit || templateID == "" {
+	// Edit files and run commands is the engine's own rules, not a stored template, and
+	// sets no attribution.
+	if err != nil || explicit || templateID == "" || templateID == EditsAndCommandsRef {
 		return mode, err
 	}
 	repo, err := sc.Ext(templateKind)

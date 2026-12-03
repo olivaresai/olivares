@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -149,7 +149,7 @@ func (f *fakeCredentialBroker) awaitRelease(t *testing.T) string {
 	select {
 	case run := <-f.released:
 		return run
-	case <-time.After(10 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the helpers were not released when the session ended")
 		return ""
 	}
@@ -187,39 +187,47 @@ func TestCredentials_TheChildGetsTheHelperLocationsAndNeverTheSecret(t *testing.
 		t.Fatalf("create with credentials: %v", err)
 	}
 	spec := fr.lastSpec()
+	// The Claude login runs behind its vendor network policy. Its broker must
+	// receive that confinement state before preparing the credential helpers.
+	if spec.NetworkPolicy == nil {
+		t.Fatal("the login launched without its vendor network policy")
+	}
 	if reqs := broker.requests(); len(reqs) != 1 || reqs[0].RunRef != dto.RunRef || reqs[0].Tenant != tenant ||
-		strings.Join(reqs[0].Names, ",") != "prod-db,build-host" || reqs[0].Confined {
-		t.Fatalf("broker requests = %+v, want one for this run, both names, unconfined", reqs)
+		strings.Join(reqs[0].Names, ",") != "prod-db,build-host" || !reqs[0].Confined {
+		t.Fatal("the broker did not receive one confined request with this run, tenant and both credential names")
 	}
 	if got, ok := specEnvValue(spec, "SSH_AUTH_SOCK"); !ok || !strings.HasSuffix(got, "agent.sock") {
-		t.Fatalf("the child is not told where its agent is: %q %v", got, ok)
+		t.Fatal("the child is missing its agent socket location")
 	}
 	service, ok := specEnvValue(spec, "PGSERVICEFILE")
 	if !ok {
 		t.Fatal("the child is not told where its service file is")
 	}
 	if spec.Confinement != nil && !slices.ContainsFunc(spec.ConfinementReadFiles, func(f confine.ReadFile) bool { return f.Path == service }) {
-		t.Fatalf("the confined child is not granted the service file: %v", spec.ConfinementReadFiles)
+		t.Fatal("the confined child is not granted the service file")
 	}
 	for _, e := range spec.Env {
 		if strings.Contains(e.Value, credentialCanary) {
-			t.Fatalf("the secret is in the child's environment: %s", e.Name)
+			t.Fatal("the secret is in the child's environment")
 		}
 	}
-	raw, _ := json.Marshal(dto)
+	raw, err := json.Marshal(dto)
+	if err != nil {
+		t.Fatal("could not encode the run DTO")
+	}
 	if strings.Contains(string(raw), credentialCanary) || !strings.Contains(string(raw), `"credentials":["prod-db","build-host"]`) {
-		t.Fatalf("run DTO = %s, want the names and never the secret", raw)
+		t.Fatal("the run DTO must contain both credential names and no secret")
 	}
 	rec, err := m.loadRun(ctx, tenant, dto.RunRef)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec.String(colRunCredentials) != `["prod-db","build-host"]` {
-		t.Fatalf("run row credential_names = %q", rec.String(colRunCredentials))
+		t.Fatal("the run row did not contain exactly the requested credential names")
 	}
 	details := strings.Join(runEventDetails(t, m, tenant, dto.RunRef), "\n")
 	if !strings.Contains(details, "credentials prod-db, build-host") || strings.Contains(details, credentialCanary) {
-		t.Fatalf("the ledger = %s, want the names and never the secret", details)
+		t.Fatal("the ledger must contain both credential names and no secret")
 	}
 
 	// The helpers go when the session does.
@@ -265,7 +273,7 @@ func TestCredentials_RefusalsStartNothing(t *testing.T) {
 			p.Credentials = []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
 			return p
 		}, status: http.StatusBadRequest},
-		"no broker in this edition": {unwire: true, status: http.StatusNotImplemented},
+		"no broker in this edition": {unwire: true, status: http.StatusForbidden},
 		"the broker declines":       {err: &CredentialRefusal{Reason: "no credential named prod-db"}, status: http.StatusUnprocessableEntity, asked: true},
 		"the broker is down":        {err: errors.New("dial vault: connection refused"), status: http.StatusServiceUnavailable, asked: true},
 	}
@@ -463,7 +471,7 @@ func TestCredentials_AnEarlyRefusalLeavesNoRun(t *testing.T) {
 	}{
 		"not a tenant administrator": {params: func(p CreateRunParams) CreateRunParams { p.MayUseSecretEnv = false; return p }, status: http.StatusForbidden},
 		"an invalid name":            {params: func(p CreateRunParams) CreateRunParams { p.Credentials = []string{"Prod DB"}; return p }, status: http.StatusBadRequest},
-		"no broker in this edition":  {unwire: true, status: http.StatusNotImplemented},
+		"no broker in this edition":  {unwire: true, status: http.StatusForbidden},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -553,7 +561,7 @@ func TestCredentials_ResumeRefusesWhenTheBrokerIsGoneRefusesOrFails(t *testing.T
 		status    int
 		untouched bool // refused before the run changes; the others fail the launch, as any launch failure does
 	}{
-		"the edition has no broker now": {func(m *Module, _ *fakeCredentialBroker) { m.CredentialBroker = nil }, http.StatusNotImplemented, true},
+		"the edition has no broker now": {func(m *Module, _ *fakeCredentialBroker) { m.CredentialBroker = nil }, http.StatusForbidden, true},
 		"the broker declines now": {func(_ *Module, b *fakeCredentialBroker) {
 			b.err = &CredentialRefusal{Reason: "no credential named prod-db"}
 		}, http.StatusUnprocessableEntity, false},

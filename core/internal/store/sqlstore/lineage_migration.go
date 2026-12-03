@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,9 +9,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/olivaresai/olivares/core/model"
 	"reflect"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/model"
 
 	"github.com/olivaresai/olivares/core/internal/store/dialect"
 	"github.com/olivaresai/olivares/core/migrate"
@@ -195,7 +196,11 @@ WHERE n.nspname='public' AND p.proname=$1 AND p.prokind='f'`, object.name).Scan(
 		if overloads != 1 {
 			return false, lineageUnavailable("overloaded lineage routine", nil)
 		}
-		if body != object.body || language != "plpgsql" || volatility != "v" || !security || config != "{search_path=pg_catalog}" || owner != current || args != object.arguments || result != object.result {
+		wantConfig := object.config
+		if wantConfig == "" {
+			wantConfig = legacyDefinerConfig
+		}
+		if body != object.body || language != "plpgsql" || volatility != "v" || !security || config != wantConfig || owner != current || args != object.arguments || result != object.result {
 			return false, lineageUnavailable("function drift "+object.name, nil)
 		}
 		return true, nil
@@ -230,7 +235,7 @@ func preflightLineage(ctx context.Context, db dialect.Execer, dia dialect.Dialec
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // after Commit it only reports sql.ErrTxDone
 	var tracked int
 	if err := tx.QueryRowContext(ctx, dia.Rebind("SELECT COUNT(*) FROM "+coreTrackingRelation(dia)+" WHERE version=?"), coreLineageMigrationVersion).Scan(&tracked); err != nil {
 		return err

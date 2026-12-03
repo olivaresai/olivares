@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -171,7 +171,7 @@ func TestOutputSequenceExhaustionStopsTheOwnedProcess(t *testing.T) {
 	proc.out <- OutputFrame{Stream: streamStdout, Data: []byte("must never appear")}
 	select {
 	case <-lr.finalizedCh:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("sequence exhaustion left the supervised process running")
 	}
 	got := h.do(http.MethodGet, "/v1/m/sessions/runs/"+ref, admin, tenantHdr(tenant))

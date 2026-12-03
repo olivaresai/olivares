@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -172,7 +172,7 @@ func TestSelectiveEnvelopeAdmitsOnlyCanonicalTenantsWithAnExistingOrg(t *testing
 // input, and asserts it UNCHANGED. That assertion is a scope fence, not an
 // endorsement: legacy Mutate admitting a canonical tenant with no org is an open
 // question for root about the older path, and this correction deliberately does
-// not answer it. Its behaviour is pinned here so that a later change to the
+// not answer it. Its behavior is pinned here so that a later change to the
 // selective envelope cannot quietly move the legacy one with it.
 func TestSelectiveHelperRefusesOrglessTenantWithoutResidue(t *testing.T) {
 	for _, engine := range []string{"sqlite", "postgres_split"} {
@@ -186,7 +186,7 @@ func TestSelectiveHelperRefusesOrglessTenantWithoutResidue(t *testing.T) {
 			}
 			// A real instance the tenant could have belonged to, so the refusal is
 			// about THIS tenant and not about an empty database.
-			provisionTenant(t, st, "selective-orphan-neighbour")
+			provisionTenant(t, st, "selective-orphan-neighbor")
 			missing := model.NewTenantID()
 
 			legacyRan := false

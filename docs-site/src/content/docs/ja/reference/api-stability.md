@@ -6,7 +6,7 @@ description: >-
   （RFC 9745 / RFC 8594 ヘッダ）、最小サポート期間。
 ---
 
-このページは、コントロールプレーンに対してプログラムするすべてのものに対する
+このページは、サーバーに対してプログラムするすべてのものに対する
 **安定性契約** です。何が安定しているか、互換性を壊す変更がどのようにシグナリングされるか、
 非推奨化されたサーフェスがどのくらいの間機能し続けるかを定めます。その強制は散文ではなく
 コードベースの中にあります。非推奨化テーブル、レスポンスヘッダ、OpenAPI マーカー、
@@ -14,36 +14,41 @@ description: >-
 （`core/api/stability.go`）から駆動されており、ポリシーが許す期間より早くスケジュールされた
 サンセットは **ビルドを失敗させます**。
 
-:::note[1.0 以前のステータス]
-Olivares AI は 1.0 以前です（[正直さと限界](/ja/start/honesty-and-limits/) を参照）。
-このページのシグナリング機構はすでに稼働しています。**最小サポート期間は 1.0/GA
-リリース以降に拘束力を持ちます**。それまでは公開サーフェスは実務上安定的に維持されますが、
-以下の正式な期間が、GA 以降にあなたが当方に対して保持できるコミットメントです。
+:::note[サポート期間]
+このページのシグナリング機構は稼働しており、**以下の最小サポート期間は、Olivares AI の最初のリリースである 1.0<!-- release-fixed -->
+から拘束力を持ちます**。まだ設計段階または計画中のものは [限界](/ja/start/honesty-and-limits/) にあります。
 :::
 
 ## カバーされるサーフェスとティア
 
+この表は、ご利用のエディションが提供する操作を対象とします。Olivares AI Community の操作は、同エディションの安定版とベータ版の OpenAPI ドキュメントで確認できます。
+
 | サーフェス | バージョニングの単位 | 現在のティア |
 |---|---|---|
-| REST コア契約 — [提供される OpenAPI ドキュメント](/reference/api/) 内のパス | URL メジャー（`/v1/…`） | **stable** |
+| REST コア契約 — [提供される OpenAPI ドキュメント](/reference/api/) 内のパス。以下に挙げる stable なモジュール操作を含む | URL メジャー（`/v1/…`） | **stable** |
 | gRPC ミラー — proto パッケージ `olivares.api.v1` 内の `ControlPlane` | proto パッケージメジャー | **stable**（凍結されたミラー） |
 | ライブインジェスト / コネクタ wire — proto パッケージ `olivares.sdk.v1` | proto パッケージメジャー + プラグイン `ProtocolVersion` | **stable**（凍結済み） |
 | コネクタ SDK（Go）— モジュール `sdk`、`sdk/plugin`（作成者サーフェス） | モジュール semver — 最初の公開リリース以降のタグ `sdk/v*`、`sdk/plugin/v*` | **stable v1**（Go 契約。wire は上の行） |
-| [イベントバス契約](/ja/reference/events/)（AsyncAPI 3.0）— そのイベントタイプは、イベンティングプラットフォームが [外部 webhook サブスクリプション](/ja/reference/events/#外部サブスクリプションイベンティングプラットフォーム) に配信するものでもある。サブスクリプション管理ルートはモジュールルート（`/v1/m/eventing/`、契約外）だが、各 **イベントタイプ** はコード内カタログから自身の安定性ティアを持つ | `info.version`（`1.0.0-preview`） | **beta**（ドキュメント）。イベントタイプにはタイプごとのティア |
+| イベントバス契約 (Olivares AI Engineer)（AsyncAPI 3.0）— そのイベントタイプは、イベンティングプラットフォームが 外部 webhook サブスクリプション (Olivares AI Engineer) に配信するものでもある。サブスクリプション管理ルートはモジュールルート（`/v1/m/eventing/`、下の beta ドキュメント内）だが、各 **イベントタイプ** はコード内カタログから自身の安定性ティアを持つ | `info.version`（`1.0.0-preview`） | **beta**（ドキュメント）。イベントタイプにはタイプごとのティア |
+| 1.0<!-- release-fixed --> のジャーニーが使うモジュールルート — `/v1/m/sessions/runs`、`/workspaces`、`/provider-profiles`、`/provider-accounts`、`/providers`；`/v1/m/agenttools/installs`、`/sign-in`；`/v1/m/governance/approvals`；`/v1/m/gitpublish` — [提供される OpenAPI ドキュメント](/reference/api/) 内 | URL メジャー（`/v1/`）。モジュールが登録するルートから反映 | **stable** |
+| それ以外のモジュールルート — `/v1/m/<ns>/…` — [beta のモジュールルートドキュメント](/reference/api-beta/) 内 | URL メジャー（`/v1/`）。モジュールが登録するルートから反映 | **beta** |
 | Terraform プロバイダ | 独自の semver（`terraform-provider-v*` タグ） | **stable**、MAJOR は API v1 を追従 |
-| クライアント SDK（Go / Java / Python / TypeScript） | 独自の semver。MAJOR は GA 以降に API メジャーを追従 | **beta**（1.0 以前のパッケージ） |
-| 列挙されていないもの — `/v1/m/<ns>/` モジュールルート、SCIM、フェデレーション、内部実装 | — | **out of contract** |
+| クライアント SDK（Go / Java / Python / TypeScript） | 独自の semver。MAJOR は GA 以降に API メジャーを追従 | **beta**（0.x のパッケージ） |
+| 列挙されていないもの — SCIM、フェデレーション、内部実装 | — | **out of contract** |
 
 **ティア。** *stable* なサーフェスは、そのメジャーバージョン内で互換性を壊す形で変化しません。
 それを削除または変更するには、以下の非推奨化プロセスが必要です。
 *beta* なサーフェスは依然として形が変わる可能性がありますが、同じシグナリングと
-より短い期間が適用されます。*out-of-contract* なサーフェス（特に、OpenAPI ドキュメントから
-意図的に外されているモジュールルート — [リファレンス概要](/ja/reference/) を参照）は
-互換性の約束を持ちません。その契約は、製品に同梱される型付きインターフェースの中に存在します。
+より短い期間が適用されます — stable でないモジュールルート（`/v1/m/<ns>/…`）は、stable なサーフェスを
+識別可能に保つため、stable 契約とは別の [beta ドキュメント](/reference/api-beta/) として公開されます。
+*out-of-contract* なサーフェス（SCIM、フェデレーション、内部実装）は互換性の約束を持ちません。
+その契約は、製品に同梱される型付きインターフェースの中に存在します。
 
-OpenAPI ドキュメント内のすべての操作は機械可読な
-`x-stability` マーカーを持ち、ドキュメント自体が
-`info.x-stability-policy` でこのページにリンクします。
+:::caution[1.0 のモジュールルート]
+安定版の OpenAPI ドキュメントに掲載されているモジュール操作には、1.0<!-- release-fixed --> の互換性保証と以下の非推奨化期間が適用されます。ベータ版に掲載されている操作は 1.x の間に変わる場合があります。これらの操作にはサーバーに付属のコンソールを使用してください。
+:::
+
+**両方の** OpenAPI ドキュメント内のすべての操作は機械可読な `x-stability` マーカーを持ちます — [stable 契約](/reference/api/) では `stable`、[モジュールルートドキュメント](/reference/api-beta/) では `beta` — そして各ドキュメントは `info.x-stability-policy` でこのページにリンクします。
 
 ## 互換性を壊す変更とは何か
 
@@ -127,7 +132,7 @@ stable なサーフェスについて、以下はすべて互換性を壊す変�
 
 ## クライアントが見るもの
 
-- **Terraform プロバイダ** — コントロールプレーンの
+- **Terraform プロバイダ** — サーバーの
   レスポンスが非推奨化シグナルを持つとき、実行ごとに一意のメソッドとリクエストパスごとに 1 回、
   `tflog` の WARN（メソッド、エンドポイント、日付、
   ガイド）を出します（非推奨化されたパラメータ化ルートは、それが触れるリソースごとに 1 回
@@ -148,7 +153,7 @@ stable なサーフェスについて、以下はすべて互換性を壊す変�
 - [クライアント SDK の利用](/ja/how-to/use-the-client-sdks/)
 - [コネクタをビルドして出荷する](/ja/how-to/build-a-connector/) — コネクタ SDK
   の契約とライフサイクル
-- [コードとして管理する（Terraform）](/ja/how-to/manage-as-code/)
+- コードとして管理する（Terraform） (Olivares AI Business)
 - [モジュール XIX — 独自の API + コードとしての管理](/ja/reference/modules/xix-api-manage-as-code/)
-- [イベントバス（AsyncAPI 3.0）](/ja/reference/events/)
-- [正直さと限界](/ja/start/honesty-and-limits/)
+- イベントバス（AsyncAPI 3.0） (Olivares AI Engineer)
+- [限界](/ja/start/honesty-and-limits/)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -348,6 +348,9 @@ type CheckpointReport struct {
 	Reason string
 	// LatestAttestedSeq is the highest sequence number a valid checkpoint attests.
 	LatestAttestedSeq int64
+	// LatestAttestedAt is when that checkpoint was signed: the time the newest attested
+	// entry was signed. Zero while nothing is attested.
+	LatestAttestedAt model.Timestamp
 }
 
 // Status collapses the report into the three answers a caller may render. The

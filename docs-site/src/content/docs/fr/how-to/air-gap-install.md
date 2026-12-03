@@ -3,10 +3,10 @@ title: Installer dans un environnement air-gapped
 description: >-
   Transportez un bundle de release signé de l'autre côté de la coupure, vérifiez
   chaque image et le chart Helm entièrement hors ligne, mettez-les en miroir
-  dans un registre privé par digest, et installez — sans appel sortant du côté déconnecté.
+  dans un registre privé par digest, et installez, sans appel sortant du côté déconnecté.
 ---
 
-This deployment capability is distributed with Enterprise. See [editions](https://olivares.ai/pricing).
+L’installation en réseau isolé est proposée dans le cadre d’un contrat Olivares AI Enterprise. [Périmètre de la licence](/fr/explanation/open-core-and-licensing/).
 
 ## 1. Construire le bundle (en ligne, une fois)
 
@@ -27,6 +27,9 @@ This deployment capability is distributed with Enterprise. See [editions](https:
 ### Installer par digest, jamais par tag
 
 ## À l'intérieur de la coupure, rien n'appelle vers l'extérieur
+
+Laissez `OLIVARES_TOOL_RELEASE_CHECK` non défini (il est désactivé par défaut) : une fois activé, un moteur servi
+interroge toutes les 6 heures le canal de release du fournisseur de chaque outil d'IA installé pour connaître sa dernière version.
 
 ## Variantes FIPS / STIG
 

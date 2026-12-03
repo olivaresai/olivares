@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -19,6 +19,24 @@
 #      are never imported; root's own record carries them.
 #   R  the readers: when the engine refuses the record (link, FIFO, directory, untrusted),
 #      the package removal still completes with the safe stop and touches no victim.
+#   A  AppArmor: the box, not the host, says whether AppArmor is managed here. The deb's
+#      postinstall loads its profile only where /sys/kernel/security/apparmor exists; the
+#      host's (every Ubuntu build host has one) used to send each deb cell into that branch
+#      with this run's PATH, which has no sbin, so 12 cells failed «apparmor-parser-missing»
+#      on such hosts, and a parser found would have written the host's /etc/apparmor.d.
+#      /sys/kernel/security and /etc/apparmor.d are box paths now; a box has an AppArmor
+#      filesystem only in the A cells: the profile goes into the box and a recording parser
+#      loads it (A1); with no parser the configuration is refused (A2). An A box has its own
+#      /proc with the kernel's userns switch, so the A cells run the same on any kernel.
+#   I  isolation, deny-closed: every absolute path in the staged maintainer scripts (and the migration helper they run)
+#      is inside the throwaway root, or one of the read-only system paths a script names as a tool or an argument to a
+#      stub (/dev/null, /bin/sh, /usr/bin/install, the nologin shells); a glob pattern is not a path. Any other path
+#      fails the cell by name: the suite never reaches the host's state (rpm's /etc/subuid and /etc/subgid, Anaconda's
+#      /run/install and AppArmor's files are box paths too).
+#   I2 deny-closed for commands (found in review: loginctl enable-linger and usermod --add-subuids reached the host's tools
+#      through /usr/bin): every command a script ran in any cell (its shell trace) is a shell builtin, a function the
+#      scripts define, or provided by the box, $box/bin: a recorder stub or a read-only tool linked in on purpose. The
+#      scripts run with PATH=$box/bin only.
 # Exit 0: every cell holds. Exit 1: a measured cell failed. Exit 2: could not look.
 set -euo pipefail
 LC_ALL=C
@@ -60,7 +78,8 @@ prefixes = [
     "/usr/lib/olivares", "/usr/lib/systemd/system", "/usr/libexec/olivares",
     "/usr/bin/olivares", "/usr/share/olivares", "/etc/init.d/olivares",
     "/etc/olivares", "/var/lib/olivares", "/var/log/olivares", "/run/olivares",
-    "/etc/systemd/system", "/boot", "/proc",
+    "/etc/systemd/system", "/boot", "/proc", "/etc/apparmor.d", "/sys/kernel/security",
+    "/etc/subuid", "/etc/subgid", "/run/install",
 ]
 pat = re.compile(r"(?<![\w./-])(" + "|".join(re.escape(p) for p in prefixes) + r")")
 out = pat.sub(lambda m: box + m.group(1), text)
@@ -204,7 +223,20 @@ if [ -f "$OLIVARES_TEST_BOX/state/stage-other-fs" ] && [ "$1 $2" = "-c %d" ]; th
 fi
 exec /usr/bin/stat "$@"
 STUB
+	# I2: the scripts run with PATH=$box/bin only. Commands that change the system are recorder stubs
+	# (loginctl's linger, the account tools, sync); the tools below only read, or act on the paths they are given, which
+	# I1 keeps inside the box, and are linked in by name. Anything else is «not found» and fails its cell.
+	for t in loginctl sync useradd usermod groupadd adduser addgroup userdel groupdel deluser delgroup; do
+		[[ -e "$box/bin/$t" ]] && continue
+		printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\nexit 0\n' "$t" >"$box/bin/$t"
+	done
 	chmod 0755 "$box/bin/"* "$box/usr/bin/olivares"
+	# Linked after the chmod above: chmod follows a link, and the host's own tools are not this suite's to change.
+	for t in cat date grep install mkdir mktemp sed tr wc awk cut head tail touch ln cp readlink dirname basename sleep id sort find env; do
+		[[ -e "$box/bin/$t" ]] && continue
+		real=$(PATH=/usr/bin:/bin command -v "$t") || could_not_look "missing $t"
+		ln -s "$real" "$box/bin/$t"
+	done
 	printf 'victim\n' >"$box/victim"
 	chmod 0600 "$box/victim"
 }
@@ -212,6 +244,8 @@ plant_hook() { printf '%s\n' "$3" >"$box/hooks/$1-$2"; }
 
 # run SCRIPT ARGS...: one maintainer script in the throwaway root; rc in $last_rc.
 run_timeout=30
+# The box's PATH has no timeout: it is the harness's, resolved here from the host's PATH.
+timeout_bin=$(command -v timeout) || could_not_look "missing timeout"
 run() {
 	local name=$1 k
 	shift
@@ -220,9 +254,13 @@ run() {
 	rewrite "$nfpm/$name" "$box/sut/$name" "$box" || could_not_look "could not stage $name"
 	printf '== %s %s\n' "$name" "$*" >>"$box/calls"
 	set +e
-	env OLIVARES_TEST_BOX="$box" PATH="$box/bin:/usr/bin:/bin" timeout "$run_timeout" sh "$box/sut/$name" "$@" \
-		>"$box/out/$k.stdout" 2>"$box/out/$k.stderr"
+	env OLIVARES_TEST_BOX="$box" PATH="$box/bin" "$timeout_bin" "$run_timeout" /bin/sh -x "$box/sut/$name" "$@" \
+		>"$box/out/$k.stdout" 2>"$box/out/$k.err"
 	last_rc=$?
+	# I2: the shell's trace of every command the script ran goes to its own file; stderr is the script's own.
+	grep '^+ ' "$box/out/$k.err" >"$box/out/$k.trace" || true
+	grep -v '^+ ' "$box/out/$k.err" >"$box/out/$k.stderr" || true
+	rm -f -- "$box/out/$k.err"
 	set -e
 	printf '%s\n' "$last_rc" >"$box/out/$k.rc"
 	last_out="$box/out/$k"
@@ -387,6 +425,109 @@ reader_case "R2 a link to a victim at the record's name, deb removal" link deb
 reader_case "R3 a FIFO at the record's name, deb removal" fifo deb
 reader_case "R4 a directory at the record's name, deb removal" directory deb
 reader_case "R5 the engine refuses an untrusted record, apk removal" untrusted apk
+
+# --- A: AppArmor, inside the box --------------------------------------------------------------
+apparmor_box() {   # NAME PARSER(yes|no): a deb box whose kernel manages AppArmor
+	new_box "$1" deb; installed
+	# The box's own /proc: the kernel's userns switch present, the boot id copied (all the scripts read there besides a
+	# process's stat, which a fresh configure does not reach), so the A cells run the same on any kernel.
+	rm -f "$box/proc"; mkdir -p "$box/proc/sys/kernel/random"
+	printf '0\n' >"$box/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+	cat /proc/sys/kernel/random/boot_id >"$box/proc/sys/kernel/random/boot_id" 2>/dev/null || printf '00000000-0000-0000-0000-000000000000\n' >"$box/proc/sys/kernel/random/boot_id"
+	mkdir -p "$box/sys/kernel/security/apparmor" "$box/etc/apparmor.d" "$box/usr/share/olivares/apparmor"
+	cp "$root/packaging/apparmor/olivares-engine.conf" "$box/usr/share/olivares/apparmor/usr.bin.olivares"
+	if [[ "$2" == yes ]]; then
+		cat >"$box/bin/apparmor_parser" <<'STUB'
+#!/bin/sh
+printf 'apparmor_parser %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+STUB
+		chmod 0755 "$box/bin/apparmor_parser"
+	fi
+}
+	case_id="A1 the profile is installed in the box and loaded before any start"
+	apparmor_box a1 yes
+	run postinstall.sh configure ''
+	profile="$box/etc/apparmor.d/usr.bin.olivares"
+	# No match is an answer here, not an error (set -e and pipefail end the suite on a pipeline that finds nothing).
+	load=$({ grep -n "^apparmor_parser -r -W -T $profile\$" "$box/calls" || true; } | head -1 | cut -d: -f1)
+	start=$({ grep -n -E '^systemctl (start|restart|try-restart)' "$box/calls" || true; } | head -1 | cut -d: -f1)
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+	elif ! cmp -s "$profile" "$root/packaging/apparmor/olivares-engine.conf"; then not_ok "$case_id: the box has no copy of the shipped profile"
+	elif [[ -z "$load" ]]; then not_ok "$case_id: the parser did not load $profile"
+	elif [[ -n "$start" && "$start" -lt "$load" ]]; then not_ok "$case_id: a start came before the load"
+	else ok "$case_id"; fi
+	case_id="A2 with no apparmor_parser the configuration is refused, the box untouched"
+	apparmor_box a2 no
+	run postinstall.sh configure ''
+	if [[ "$last_rc" -eq 0 ]]; then not_ok "$case_id: rc=0"
+	elif ! grep -q 'apparmor-parser-missing' "$last_out.stderr"; then not_ok "$case_id: not refused as apparmor-parser-missing: $(err)"
+	elif [[ -e "$box/etc/apparmor.d/usr.bin.olivares" ]]; then not_ok "$case_id: a profile was installed anyway"
+	else ok "$case_id"; fi
+
+# --- I: isolation, deny-closed --------------------------------------------------------------------------
+case_id="I1 every path in the staged install scripts is inside the throwaway root or a read-only system path"
+new_box i1 deb
+mkdir -p "$box/sut"
+for name in postinstall.sh preremove.sh; do rewrite "$nfpm/$name" "$box/sut/$name" "$box" || could_not_look "could not stage $name"; done
+outside=$(python3 - "$box" "$box/sut/postinstall.sh" "$box/sut/preremove.sh" "$root/packaging/service/migrate-agentops-dropin.sh" <<'PY'
+import re, sys
+box, files = sys.argv[1], sys.argv[2:]
+allowed = {"/dev/null", "/bin/sh", "/usr/bin/install", "/usr/sbin/nologin", "/sbin/nologin"}
+path = re.compile(r"(?<![\w./$}-])/(?:etc|var|run|usr|sys|proc|opt|home|srv|tmp|lib|lib64|boot|root|bin|sbin|dev|mnt|media)(?:/[\w.+*-]*)*")
+found = set()
+for f in files:
+    for line in open(f, encoding="utf-8"):
+        if line.lstrip().startswith("#"):
+            continue
+        for m in path.finditer(line):
+            p = m.group(0).rstrip("/")
+            if p == box or p.startswith(box + "/") or "*" in p or p in allowed:
+                continue
+            found.add(p)
+print(" ".join(sorted(found)))
+PY
+)
+if [[ -n "$outside" ]]; then not_ok "$case_id: outside the box: $outside"; else ok "$case_id"; fi
+
+case_id="I2 every command the scripts ran in any cell is a builtin, a script function or provided by the box"
+unboxed=$(python3 - "$scratch" "$nfpm/postinstall.sh" "$nfpm/preremove.sh" <<'PY'
+import re, shutil, sys
+from pathlib import Path
+scratch = Path(sys.argv[1])
+HOST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+builtins = set("alias bg break cd command continue echo eval exec exit export false fc fg getopts hash jobs kill local "
+               "printf pwd read readonly return set shift test times trap true type ulimit umask unalias unset wait [ : . "
+               "if then else elif fi for while until do done case esac in { } ! &&".split())
+functions = set()
+for f in sys.argv[2:]:
+    functions |= set(re.findall(r"^\s*([A-Za-z_][\w]*)\s*\(\)", Path(f).read_text(encoding="utf-8"), re.M))
+missing = set()
+for trace in scratch.glob("*/out/*.trace"):
+    box = trace.parent.parent
+    for line in trace.read_text(encoding="utf-8", errors="replace").splitlines():
+        words = line[2:].split()
+        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+            words.pop(0)
+        if not words:
+            continue
+        cmd = words[0]
+        if cmd in builtins or cmd in functions:
+            continue
+        # Only a command the host itself could run counts (a multi-line string's continuation lines are not commands).
+        if not re.match(r"^(/[\w./+-]+|[A-Za-z_][\w.+-]*)$", cmd):
+            continue
+        if not cmd.startswith("/") and not shutil.which(cmd, path=HOST_PATH):
+            continue
+        if cmd.startswith("/"):
+            if cmd == "/bin/sh" or cmd.startswith(str(scratch) + "/"):
+                continue
+            missing.add(cmd)
+        elif not (box / "bin" / cmd).exists():
+            missing.add(cmd)
+print(" ".join(sorted(missing)))
+PY
+)
+if [[ -n "$unboxed" ]]; then not_ok "$case_id: not provided by the box: $unboxed"; else ok "$case_id"; fi
 
 printf '%s: %d cells, %d failed\n' "$me" "$cells" "$failures"
 [[ "$failures" -eq 0 ]]

@@ -5,7 +5,14 @@
     "grok": "Grok Build",
     "opencode": "OpenCode",
     "gemini-cli": "Gemini CLI",
-    "cursor": "Cursor CLI"
+    "cursor": "Cursor CLI",
+    "antigravity": "Antigravity",
+    "mistral-vibe": "Mistral Vibe",
+    "muse-code": "Muse Code",
+    "qwen-code": "Qwen Code",
+    "kimi-code": "Kimi Code",
+    "glm-agent": "GLM Agent",
+    "github-copilot": "GitHub Copilot"
   },
   "status": {
     "installed": "已安装",
@@ -13,6 +20,7 @@
     "signedIn": "已登录",
     "signedInAs": "已以 {{account}} 登录",
     "notSignedIn": "未登录",
+    "checking": "正在检查登录状态…",
     "usesKey": "使用你的 API 密钥：{{name}}",
     "usesLocal": "使用本地模型服务器：{{name}}",
     "keyRefused": "API 密钥 {{name}} 被拒绝。请在“提供商”中替换它。",
@@ -20,6 +28,7 @@
   },
   "actions": {
     "install": "安装",
+    "installTool": "安装 {{tool}}",
     "installing": "正在安装…",
     "retry": "重试",
     "cancel": "取消",
@@ -50,15 +59,25 @@
     "methods": {
       "opencode": "OpenCode Zen 和免费模型（API 密钥）",
       "opencode-go": "OpenCode Go（API 密钥）",
-      "chatgpt-headless": "ChatGPT Pro/Plus（无浏览器）"
-    }
+      "chatgpt-headless": "ChatGPT Pro/Plus（无浏览器）",
+      "oauth-personal": "Google 账号",
+      "oauth-business": "Gemini Enterprise（组织账号）",
+      "agent-platform": "Vertex AI（Google Cloud 项目）"
+    },
+    "gcpProjectLabel": "Google Cloud 项目 ID",
+    "gcpProjectHint": "Gemini Enterprise 和 Vertex AI 必填。",
+    "gcpLocationLabel": "Google Cloud 区域",
+    "gcpLocationHint": "选填，例如 global 或 us-central1。",
+    "redirectUrlLabel": "浏览器中的回调地址",
+    "redirectUrlHint": "在 Google 中授予访问权限后，浏览器会打开一个可能无法在您的电脑上加载的 localhost 地址。请从浏览器地址栏复制完整地址并粘贴到此处。"
   },
   "errors": {
     "status": "无法读取该工具的状态。",
     "install": "安装未完成：{{error}}",
     "signIn": "登录未完成。请重新开始。",
     "start": "会话未能启动：{{error}}",
-    "needsApproval": "在此部署中，不经询问就运行命令需要另一人批准。请改为仅编辑开始："
+    "needsApproval": "在此部署中，不经询问就运行命令需要另一人批准。请改为仅编辑开始：",
+    "readsFolderOnly": "你可以读取此文件夹，但不能更改它。请以只读方式启动："
   },
   "steps": {
     "install": {
@@ -70,8 +89,7 @@
     },
     "signIn": {
       "title": "登录工具",
-      "body": "使用你的 Claude 或 ChatGPT 订阅。登录信息保留在此服务器上工具存放它的位置。",
-      "waiting": "请先安装一个工具。"
+      "body": "使用你的 Claude 或 ChatGPT 订阅。登录信息保留在此服务器上工具存放它的位置。"
     },
     "start": {
       "title": "启动会话",
@@ -79,38 +97,71 @@
     },
     "progress": "已完成 {{done}}/3"
   },
+  "workStart": {
+    "title": "我们要做什么？",
+    "body": "选择一个文件夹，或不选文件夹直接开始。"
+  },
   "start": {
     "tool": "工具",
     "notReady": "{{tool}} 尚无法启动。",
     "folder": "文件夹",
     "folderHint": "此服务器上的一个文件夹。",
+    "folderHintGiven": "此服务器上已登记的文件夹的路径。新文件夹由管理员登记。",
     "folderChoose": "选择文件夹",
     "folderNew": "为此会话新建的文件夹",
     "folderTyped": "其他文件夹…",
     "readingFolder": "正在读取上次会话的文件夹…",
     "prompt": "第一条消息（可选）",
     "promptPlaceholder": "它应该先做什么？",
+    "documents": "文档",
+    "attachDocument": "附加文档",
+    "removeDocument": "移除 {{name}}",
+    "savingDocument": "正在将 {{name}} 保存到文件夹（第 {{n}} 个，共 {{total}} 个）…",
+    "documentFailed": "{{name}} 未保存到文件夹（{{reason}}）。",
+    "documentsNeedFolder": "在你的某个文件夹的当前检出中工作时，可以附加文档。",
+    "documentsMessage": "我附加的文档，已保存在文件夹中：",
+    "documentsAdded": "将添加到你的第一条消息：",
+    "documentsKept": "已在文件夹中：{{paths}}。",
+    "documentsReadOnly": "此文件夹为只读：在会话可以写入的文件夹中工作时，可以附加文档。",
+    "documentsWaiting": "启动正在等待已附加的文档：请选择可以保存它们的文件夹，或移除这些文档。",
+    "documentWaiting": "{{size}} · 等待中",
+    "documentsNeedWords": "请简单写下要对这些文档做什么：会话将以你写的内容命名。",
+    "moreHeldDocuments": "在此启动以保留附加的文档，或移除它们以打开更多选项。",
+    "moreHeldFolder": "在此启动以保留你输入的文件夹，或从文件夹列表中选择它以打开更多选项。",
+    "documentTooLarge": "{{name}} 超过此文件夹每个文件 {{size}} 的上限，未附加。",
+    "documentAttachedTwice": "{{name}} 已附加。",
     "more": "更多选项",
     "permission": "智能体可以做什么",
     "start": "启动",
     "starting": "正在启动…",
+    "startSession": "启动会话",
     "needTool": "请先安装并登录一个工具。",
     "dialogTitle": "新建会话",
     "dialogDescription": "选择一个工具并说明要做什么。",
+    "keyToStart": "按 <key/> 启动",
     "advanced": "高级启动选项",
     "secrets": "作为环境变量的密钥",
-    "secretsHint": "会话从你指定的变量中读取所选的保管库密钥。该值不会被显示、记录或写入文件夹。",
+    "secretsHint": "由智能体使用；无人读取。会话通过你指定的变量接收所选的每个密钥。该值不会被显示、记录或写入文件夹。",
     "secretsNone": "还没有会话密钥。请添加一个以 env/ 开头命名的密钥。",
     "secretUse": "将 {{name}} 提供给此会话",
     "secretVariable": "{{name}} 的变量",
     "secretsManage": "管理会话密钥",
+    "grantsHint": "可用于使用管理员添加的提供商的 Claude Code、Codex、OpenCode 或 Antigravity 会话，以及使用 Claude Code、Codex、OpenCode 或 Cursor CLI 自己登录的会话。其他工具不会收到它。",
+    "grantsVariable": "{{name}} 的变量",
+    "grantsAddress": "使用 {{name}} 的地址",
+    "grantsNoAddress": "在指定使用 {{name}} 的 HTTPS 地址之前，无法授予该密钥。",
+    "grantsRegister": "允许授予",
+    "grantsPerson": "要授予 {{name}} 的人员",
+    "grantsChoose": "选择人员",
+    "grantsAdd": "授予",
     "credentials": "托管凭据（Business）",
-    "credentialsHint": "会话通过引擎运行的助手使用所选的每个凭据；封存的值永远不会到达会话。需要 Olivares Business。",
+    "credentialsHint": "由智能体使用；无人读取。会话通过引擎运行的助手使用所选的每个凭据；封存的值永远不会到达会话。需要 Olivares AI Business。",
     "credentialsNone": "还没有托管凭据。请添加一个以 credential/ 开头的名称。",
     "credentialUse": "授予此会话 {{name}}",
     "credentialsManage": "管理托管凭据",
     "listUnavailable": "引擎未返回密钥列表。目前无法选择任何内容。",
     "openTools": "打开 AI 工具",
+    "askAdmin": "请让管理员将其准备就绪。",
     "model": "模型",
     "providerDefault": "默认（{{model}}）",
     "nativeDefault": "{{tool}} 默认",
@@ -123,14 +174,24 @@
     "profileNeedsKey": "需要密钥",
     "foldersUnreadable": "无法读取已登记的文件夹。请输入此服务器上某个文件夹的路径。",
     "folderPermission": "将以“{{name}}”启动，这是此文件夹的默认权限。",
-    "autoAsks": "{{tool}} 没有自动模式：每次操作前都会询问。"
+    "autoAsks": "{{tool}} 没有自动模式：每次操作前都会询问。",
+    "worktreeCheckout": "当前检出",
+    "worktreeNew": "新建工作树",
+    "worktreeFrom": "起点",
+    "worktreeFromHint": "分支或提交（可选）",
+    "worktreeNewHint": "会话在单独文件夹的专属分支上工作，当前检出保持不变。",
+    "worktreeLegend": "工作副本",
+    "personalPermission": "将以“{{name}}”启动，这是你的默认权限。",
+    "acpRegistry": "ACP 注册表"
   },
   "composer": {
     "toolPill": "工具和账户：{{value}}",
     "modelPill": "模型：{{value}}",
-    "effortPill": "推理强度：{{value}}",
+    "modelEffortPill": "模型：{{model}}，推理强度 {{effort}}",
     "folderPill": "文件夹：{{value}}",
-    "moreOptions": "更多选项"
+    "moreOptions": "更多选项",
+    "accessPill": "智能体可以做什么：{{value}}",
+    "worktreePill": "工作副本：{{value}}"
   },
   "lists": {
     "foldersTruncated": "已注册文件夹：已加载 {{count}} 个；还有更多。",
@@ -144,6 +205,14 @@
     "auto": "自动",
     "full": "完全访问"
   },
+  "permissionShort": {
+    "editsOnly": "编辑",
+    "editsAndCommands": "编辑和运行",
+    "readOnly": "只读",
+    "ask": "询问",
+    "auto": "自动",
+    "full": "完全"
+  },
   "next": {
     "title": "后续步骤（需要时再做）",
     "invite": "邀请成员",
@@ -153,6 +222,14 @@
     "budgets": "设置预算",
     "cli": "使用 olivares 命令行",
     "cliHint": "此服务器上已安装 olivares 命令。在其他计算机上，可用以下命令安装："
+  },
+  "passkeyOffer": {
+    "body": "下次可用通行密钥登录：用指纹、面容或屏幕锁代替密码。",
+    "add": "添加通行密钥",
+    "notNow": "以后再说",
+    "added": "已添加通行密钥。下次可用它登录。",
+    "failed": "未能添加通行密钥。请重试，或稍后在设置中添加。",
+    "unknown": "无法确认通行密钥。它可能已添加：请先在设置中查看，再添加另一个。"
   },
   "permissionSummary": {
     "readOnly": "只读取和规划。所有更改都会被拒绝。",
@@ -165,6 +242,9 @@
   "bring": {
     "title": "导入你的文件夹",
     "body": "你的工具已经工作过的文件夹，读取自各工具自身记录的项目路径和日期。在你确认之前不会注册任何内容。",
+    "offer_other": "你的工具已经在 {{count}} 个文件夹中工作过。",
+    "review": "查看",
+    "conversationsOffer_other": "你的工具中已有 {{count}} 个最近的对话。",
     "error": "无法查找你的工具使用过的文件夹。",
     "unreadable": "无法读取 {{tool}} 的记录。请改为手动添加文件夹。",
     "cols": {
@@ -185,5 +265,12 @@
     "failed": "无法注册。",
     "toast": "已注册：{{n}}",
     "result": "已注册：{{imported}}。已跳过：{{skipped}}。"
+  },
+  "engineKey": {
+    "offer": "此服务器在 {{variable}} 中有 {{tool}} 的密钥。",
+    "use": "将此密钥用于我的会话",
+    "done": "{{tool}} 现在使用服务器的密钥在你自己的账户上运行。",
+    "perPerson": "在此服务器上，每个人都使用自己的账户登录。",
+    "yourAccounts": "你的账户"
   }
 }

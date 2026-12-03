@@ -18,12 +18,28 @@ vers la page concernée plutôt que de la re-dériver.
 ### J'ai raté le jeton d'amorçage
 
 Un redémarrage ne le ré-affiche **pas** (seul le hachage du jeton est stocké, dans
-`setup.token` dans le répertoire de données). Tant qu'aucun utilisateur n'existe encore, la
-récupération est sûre : arrêtez le moteur, supprimez `setup.token`, démarrez-le — un nouveau
-jeton est généré et affiché. Cela ne fonctionne *que* sur une installation sans utilisateur,
-ce n'est donc pas un chemin de prise de contrôle. Le jeton va **uniquement sur stdout** (le
-journal sous systemd, le log du conteneur sous Docker/Kubernetes) — jamais dans des fichiers
-de log.
+`setup.token` dans le répertoire de données). Tant qu'aucun utilisateur n'existe encore, créez un jeton de remplacement sur l'hôte :
+`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` (dans un conteneur, `docker exec olivares olivares first-boot --new-token`).
+L'ancien jeton cesse aussitôt de fonctionner. Cela ne fonctionne *que* sur une installation sans
+utilisateur, ce n'est donc pas un chemin de prise de contrôle. Le moteur n'affiche un jeton que là
+où sa sortie n'est pas un log que d'autres comptes lisent : dans un terminal, ou dans le log du
+conteneur sous Docker/Kubernetes. Sous systemd, sa sortie est le journal, que lisent les groupes
+`adm` et `wheel` ; il n'y en affiche aucun et son panneau de premier démarrage nomme la commande
+ci-dessus.
+
+### Le setup répond `setup_token_unreadable` (HTTP 503)
+
+Le moteur a un fichier de jeton de setup mais n'y lit aucun jeton : un autre compte possède
+le fichier, son mode est plus large que `0600` ou son contenu est endommagé. Un mauvais
+jeton répond toujours `403 forbidden` ; cette réponse signifie qu'aucun jeton ne peut
+fonctionner tant que le fichier n'est pas réparé. Le log du moteur nomme le fichier et la
+raison sur la ligne `api: refused by design` avec `code=setup_token_unreadable`. Remplacez
+le jeton en tant que root ou en tant que compte du moteur, puis terminez le setup avec le
+jeton qu'il affiche (aucun redémarrage n'est nécessaire) :
+
+```sh
+sudo olivares first-boot --data-dir /var/lib/olivares --new-token
+```
 
 ### `=== FIRST-BOOT SETUP ===` n'est jamais apparu
 
@@ -73,7 +89,7 @@ commande générée.
 ### `agentops-layout` check
 
 `olivares doctor` rapporte une vérification nommée `agentops-layout`
-(`CHANGELOG.md` `[26.9.0]` ; `cmd/olivares/cmd_doctor.go` `doctorAgentOpsCheck`).
+(`cmd/olivares/cmd_doctor.go` `doctorAgentOpsCheck`).
 Ce n’est pas une sous-commande. Elle mesure la disposition AgentOps native que
 le manifeste de propriété enregistre : le drop-in géré doit exister avec son
 mode et doit nommer le `HOME` claude, le répertoire de jetons et l’espace de
@@ -98,6 +114,40 @@ et `recreate the recorded workspace or rerun install-agentops.sh with OLIVARES_W
 
 Le texte et `-o json` contiennent des noms de clés et des chemins, jamais des
 valeurs de configuration (`docs/RELEASE-INSTALLER.md`).
+
+### Contrôle `secret-store-key`
+
+`olivares doctor` signale un contrôle nommé `secret-store-key`. Il compare la clé de store que le moteur de
+cet hôte utiliserait (`OLIVARES_SECRET_STORE_KEY`, sinon `secret-store.key` dans le répertoire de données)
+avec la valeur de contrôle que le store enregistre pour la clé sous laquelle il est scellé. Il lit le store
+sans démarrer le moteur et ne modifie rien. La valeur de contrôle est un MAC à clé d'une étiquette fixe sous
+la clé, jamais la clé elle-même.
+
+| Statut | Quand |
+|---|---|
+| `not_applicable` | pas encore de clé de store, donc rien n'est scellé |
+| `pass` | la clé est celle du store ; sur un store créé avant l'existence de la valeur de contrôle, la clé ouvre les secrets stockés et le moteur enregistre la valeur de contrôle à son prochain démarrage |
+| `fail` | `secret store key does not match the key in effect for this store`, ou `secret-store-next.key` est resté d'un `olivares keys rotate-store` interrompu |
+| `unknown` | la clé ou le store ne peut pas être lu par le compte qui a lancé doctor |
+
+Une clé qui n'est pas celle du store est la raison pour laquelle le moteur ne démarre pas : `olivares serve`
+s'arrête avec la même phrase et la même étape suivante. Donnez au nœud la clé qu'utilisent les autres
+nœuds du store : définissez `OLIVARES_SECRET_STORE_KEY` à leur valeur (après `olivares keys rotate-store`,
+la clé de son `--next-key-file`), ou remettez la `secret-store.key` sous laquelle le store a été scellé
+(une sauvegarde faite avec elle la contient). Le contrôle est obligatoire dès qu'il y a une clé à comparer.
+
+Pour un store que `olivares serve` reçoit seulement par `--dsn`, passez à doctor les
+mêmes `--engine` et `--dsn` (aussi en référence `file:` ou `env:`) ; sans eux, doctor ne
+peut pas nommer ce store et indique `unknown`.
+
+Si la clé du store est perdue pour de bon (aucun nœud ne l'a et aucune sauvegarde ne la
+contient), lancez, moteur arrêté,
+`olivares keys reset-store --confirm-lost-key --actor <qui> --reason <pourquoi>`. En une
+seule transaction, la commande supprime chaque secret stocké que la clé en vigueur n'ouvre
+pas et l'enregistrement par le store de sa clé perdue, et écrit une entrée dans le journal
+d'audit (`secret.store_key.reset`) avec l'acteur, la raison et ce qu'elle a supprimé, par
+nom et par type, jamais une valeur. Démarrez le moteur, qui enregistre la clé en vigueur,
+et saisissez à nouveau les secrets supprimés sous les mêmes noms. C'est irréversible.
 
 ## Sources et l'access map
 
@@ -132,7 +182,7 @@ Trois causes couvrent presque tous les cas, toutes par conception
 
 Attendu sur une installation fraîche : sans grant déclaré, chaque accès observé est honnêtement
 « inattendu ». C'est l'état de départ, pas un bug —
-[triez-le](/fr/how-to/cookbook/drift-triage/) en déclarant les grants que vous comptez accorder.
+triez-le (Olivares AI Engineer) en déclarant les grants que vous comptez accorder.
 
 ## Disponibilité
 
@@ -223,9 +273,11 @@ plutôt que de relever les limites.
 
 ### Le ledger échoue à la vérification
 
-D'abord, sachez ce que vous avez exécuté : le `audit verify` par défaut **se termine avec le code
-0 même sur une chaîne en échec** (le résultat est dans le rapport JSON) — l'automatisation doit
-utiliser `--strict` ou analyser le rapport :
+D'abord, sachez ce que vous avez exécuté : `audit verify` **se termine avec le code 1 quand il
+trouve le ledger corrompu (`corrupt`)**, avec ou sans `--strict`. Seul `--strict` échoue aussi sur les
+deux réponses plus douces : code 8 tant qu'aucun checkpoint signé n'existe (`unattested`) et
+code 1 pour un incident récupéré (`recovered`) ; le mode par défaut signale ces deux cas dans le
+rapport JSON et se termine avec le code 0 — l'automatisation devrait utiliser `--strict` :
 
 ```bash
 olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
@@ -260,9 +312,9 @@ d'altération vieillit.
 
 Une destination dont le kind est inconnu est **ignorée et journalisée**
 (`notify: destination has unknown connector kind; skipped` — vérifiez l'orthographe du
-`kind`). Pour les sinks d'eventing, `POST …/subscriptions/{id}/test` envoie une livraison que
+`kind`). Une destination d'un kind Business (`siem`, `pagerduty`, `servicenow`, `teamsbot` et les autres connecteurs Business) dans un binaire inférieur à Business est ignorée avec `notify: destination connector kind is a Business capability; skipped`. Pour les sinks d'eventing, `POST …/subscriptions/{id}/test` envoie une livraison que
 vous pouvez observer, et les endpoints doivent être en HTTPS
-([pousser vers un SIEM](/fr/how-to/cookbook/push-to-siem/)).
+(pousser vers un SIEM (Olivares AI Business)).
 
 ---
 

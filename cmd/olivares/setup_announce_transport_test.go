@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -53,10 +53,10 @@ func TestFirstBootBannerDescribesTheRealTransport(t *testing.T) {
 		reject   []string
 	}{
 		{
-			name:     "TLS on: the self-signed warning is true and stays",
+			name:     "TLS on: the console says how to trust its own certificate",
 			insecure: false,
 			baseURL:  "https://127.0.0.1:8443",
-			want:     []string{"serves HTTPS", "self-signed", "browser will warn once"},
+			want:     []string{"serves HTTPS", "own certificate", "from /trust"},
 			reject:   []string{"PLAIN HTTP", "in the clear"},
 		},
 		{
@@ -66,7 +66,7 @@ func TestFirstBootBannerDescribesTheRealTransport(t *testing.T) {
 			want:     []string{"TLS is OFF", "PLAIN HTTP", "in the clear"},
 			// The exact regression: an HTTPS promise on a plaintext listener, and a browser
 			// warning the operator is told to expect and will never see.
-			reject: []string{"serves HTTPS", "self-signed", "browser will warn"},
+			reject: []string{"serves HTTPS", "own certificate", "from /trust"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

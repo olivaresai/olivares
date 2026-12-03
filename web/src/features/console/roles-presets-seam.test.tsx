@@ -1,9 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The roles page has one place for the edition's role presets: after the custom roles and before
 // the groups. The Community console registers none, so its page is unchanged.
+import { withTestLicense } from '@/test/intel'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -15,7 +16,6 @@ const { api, authState, extensions } = vi.hoisted(() => ({
     listRoles: vi.fn(),
     listPermGroups: vi.fn(),
     listGrants: vi.fn(),
-    listInheritanceFilters: vi.fn(),
     listGroups: vi.fn(),
     listModelGroups: vi.fn(),
     listModelAccess: vi.fn(),
@@ -79,8 +79,11 @@ function registerPresets() {
   }
 }
 
-function renderRoles() {
+function renderRoles(
+  edition: 'engineer' | 'business' | 'pending' = 'business',
+) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (edition !== 'pending') withTestLicense(qc, edition)
   return render(
     <QueryClientProvider client={qc}>
       <RolesTab />
@@ -97,7 +100,6 @@ beforeEach(() => {
     api.listRoles,
     api.listPermGroups,
     api.listGrants,
-    api.listInheritanceFilters,
     api.listModelGroups,
     api.listModelAccess,
     api.listWorkspaces,
@@ -133,6 +135,32 @@ describe('RolesTab — the edition role presets', () => {
       presets.compareDocumentPosition(groups) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it('shows stored Business roles without their authoring controls to an Engineer superadmin', async () => {
+    registerPresets()
+    api.listRoles.mockResolvedValue({
+      items: [{ name: 'StoredAuditor', permissions: [] }],
+    })
+    renderRoles('engineer')
+    await screen.findByText('StoredAuditor')
+    expect(screen.queryByRole('region', { name: 'Role presets' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /create role|new role|edit role/i }),
+    ).toBeNull()
+  })
+
+  it('sends no stored-role or group request and shows no authoring controls until the licence resolves', async () => {
+    registerPresets()
+    renderRoles('pending')
+    await screen.findByText(/you administer this installation/i)
+    expect(api.listRoles).not.toHaveBeenCalled()
+    expect(api.listPermGroups).not.toHaveBeenCalled()
+    expect(api.listAgentGroups).not.toHaveBeenCalled()
+    expect(screen.queryByRole('region', { name: 'Role presets' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /create role|new role|edit role/i }),
+    ).toBeNull()
   })
 
   it('tells the presets when the reader may not administer roles', async () => {

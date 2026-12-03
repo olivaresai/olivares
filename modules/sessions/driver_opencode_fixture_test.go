@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ package sessions
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,6 +19,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 const (
@@ -52,6 +55,13 @@ type openCodeFixture struct {
 	RequireMCPURL          string `json:"require_mcp_url"`
 	ConnectMCP             bool   `json:"connect_mcp"`
 	NoMCPHTTP              bool   `json:"no_mcp_http"`
+	// MCPListChanged makes the peer connect to the session MCP server as OpenCode 1.19.3
+	// does (measured against a logging MCP server): once per process, on the first
+	// session/new, session/resume or session/load that names it, initialize,
+	// notifications/initialized, the GET event stream, then one tools/list; a later
+	// session/resume in the same process makes no MCP call, and every
+	// notifications/tools/list_changed on the stream makes it call tools/list again.
+	MCPListChanged bool `json:"mcp_list_changed"`
 	// EchoPrompt makes the peer send the prompt back as a user_message_chunk first,
 	// as an agent that echoes the person's message would.
 	EchoPrompt bool `json:"echo_prompt"`
@@ -72,7 +82,7 @@ type openCodeFixture struct {
 	UsageCostTotals []float64 `json:"usage_cost_totals"`
 	// FailCall makes the peer behave as OpenCode 1.19.3 does when its model call fails
 	// upstream: it logs the error on stderr (with --print-logs, for the title helper
-	// and for the conversation) and never answers the prompt until it is cancelled.
+	// and for the conversation) and never answers the prompt until it is canceled.
 	FailCall string `json:"fail_call"`
 	// FailCallRecovers makes the peer go on after logging the failure, as a retry would:
 	// it sends output, then answers the turn after 2.5 s, or, with FailCallThen, logs that
@@ -85,6 +95,24 @@ type openCodeFixture struct {
 	// the session folder the client named in session/new.
 	WritePath    string `json:"write_path"`
 	WriteContent string `json:"write_content"`
+
+	// DBTurnSteps simulates OpenCode's opencode.db message store per prompt turn:
+	// every assistant step (including finish="tool-calls" and child sessions) is
+	// persisted in XDG_DATA_HOME/opencode/opencode.db, while PromptResponse.usage
+	// carries only the final step of the main session.
+	DBTurnSteps [][]openCodeFixtureStep `json:"db_turn_steps"`
+}
+
+type openCodeFixtureStep struct {
+	ID         string `json:"id"`
+	ChildID    string `json:"child_id"`
+	ModelID    string `json:"model_id"`
+	Finish     string `json:"finish"`
+	Input      int64  `json:"input"`
+	Output     int64  `json:"output"`
+	Reasoning  int64  `json:"reasoning"`
+	CacheRead  int64  `json:"cache_read"`
+	CacheWrite int64  `json:"cache_write"`
 }
 
 type openCodeFixtureRecord struct {
@@ -127,6 +155,9 @@ type openCodeFixturePeer struct {
 	session    string
 	cwd        string
 	heldPrompt json.RawMessage
+	// mcpConnected is whether this process has connected to the session MCP server
+	// (MCPListChanged).
+	mcpConnected bool
 }
 
 func runOpenCodeFixturePeer() int {
@@ -199,6 +230,56 @@ func (p *openCodeFixturePeer) flush() {
 	_ = os.WriteFile(p.cfg.RecordPath, raw, 0o600)
 }
 
+// connectOpenCodeFixtureMCP connects to a session MCP server as OpenCode 1.19.3 does
+// (openCodeFixture.MCPListChanged) and keeps its event stream open for the life of the
+// process, calling tools/list again on every notifications/tools/list_changed.
+func connectOpenCodeFixtureMCP(endpoint, authorization string) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	post := func(body string, want int) error {
+		req, _ := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", authorization)
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			return fmt.Errorf("%s answered %d", body, resp.StatusCode)
+		}
+		return nil
+	}
+	const list = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
+	if err := post(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"opencode","version":"1.19.3"}}}`, http.StatusOK); err != nil {
+		return err
+	}
+	if err := post(`{"jsonrpc":"2.0","method":"notifications/initialized"}`, http.StatusAccepted); err != nil {
+		return err
+	}
+	req, _ := http.NewRequest(http.MethodGet, endpoint, nil)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Authorization", authorization)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		_ = resp.Body.Close()
+		return fmt.Errorf("the event stream answered %d", resp.StatusCode)
+	}
+	go func() {
+		defer resp.Body.Close()
+		events := bufio.NewScanner(resp.Body)
+		for events.Scan() {
+			if line := events.Text(); strings.HasPrefix(line, "data:") && strings.Contains(line, `"notifications/tools/list_changed"`) {
+				_ = post(list, http.StatusOK)
+			}
+		}
+	}()
+	return post(list, http.StatusOK)
+}
+
 func (p *openCodeFixturePeer) send(v any) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -219,7 +300,7 @@ func (p *openCodeFixturePeer) handle(frame map[string]json.RawMessage) {
 	p.rec.Envelopes = append(p.rec.Envelopes, envelope)
 	if !hasID {
 		if method == acpMethodSessionCancel {
-			p.releaseHeldPrompt("cancelled")
+			p.releaseHeldPrompt("cancelled") //nolint:misspell // external protocol value
 		}
 		p.flush()
 		return
@@ -252,7 +333,15 @@ func (p *openCodeFixturePeer) handle(frame map[string]json.RawMessage) {
 			p.replyError(id, -32602, "the session MCP connection is missing or unauthenticated")
 			return
 		}
-		if p.cfg.ConnectMCP {
+		if p.cfg.MCPListChanged {
+			if !p.mcpConnected {
+				if err := connectOpenCodeFixtureMCP(servers[0].URL, servers[0].Headers[0].Value); err != nil {
+					p.replyError(id, -32603, "session MCP connection failed: "+err.Error())
+					return
+				}
+				p.mcpConnected = true
+			}
+		} else if p.cfg.ConnectMCP {
 			req, _ := http.NewRequest(http.MethodPost, servers[0].URL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Authorization", servers[0].Headers[0].Value)
@@ -425,6 +514,7 @@ func (p *openCodeFixturePeer) onPrompt(id json.RawMessage) {
 			},
 		})
 	}
+	lastStepUsage := p.writeDBTurnSteps()
 	switch p.cfg.PromptMode {
 	case "never":
 		return
@@ -441,11 +531,86 @@ func (p *openCodeFixturePeer) onPrompt(id json.RawMessage) {
 	default:
 		p.sendUsage()
 		result := map[string]any{"stopReason": "end_turn"}
-		if p.cfg.PromptUsage != nil {
+		switch {
+		case p.cfg.PromptUsage != nil:
 			result["usage"] = p.cfg.PromptUsage
+		case lastStepUsage != nil:
+			result["usage"] = lastStepUsage
 		}
 		p.reply(id, result)
 	}
+}
+
+func (p *openCodeFixturePeer) writeDBTurnSteps() map[string]int64 {
+	p.mu.Lock()
+	turn := len(p.rec.PromptTexts)
+	p.mu.Unlock()
+	if turn <= 0 || len(p.cfg.DBTurnSteps) < turn {
+		return nil
+	}
+	steps := p.cfg.DBTurnSteps[turn-1]
+	if len(steps) == 0 {
+		return nil
+	}
+	dataHome := os.Getenv(envXDGDataHome)
+	if dataHome == "" {
+		return nil
+	}
+	dir := filepath.Join(dataHome, "opencode")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "opencode.db"))
+	if err != nil {
+		return nil
+	}
+	defer db.Close()
+	_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS session (id TEXT PRIMARY KEY, parent_id TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)`)
+	_, _ = db.Exec(`CREATE TABLE IF NOT EXISTS message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)`)
+	now := time.Now().UnixMilli()
+	_, _ = db.Exec(`INSERT OR IGNORE INTO session (id, parent_id, time_created, time_updated, data) VALUES (?, NULL, ?, ?, '{}')`, p.session, now, now)
+
+	var last map[string]int64
+	for i, st := range steps {
+		sid := p.session
+		if st.ChildID != "" {
+			sid = st.ChildID
+			_, _ = db.Exec(`INSERT OR IGNORE INTO session (id, parent_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, '{}')`, sid, p.session, now, now)
+		}
+		msgID := st.ID
+		if msgID == "" {
+			msgID = fmt.Sprintf("msg_%s_%d_%d_%d", sid, os.Getpid(), turn, i)
+		}
+		total := st.Input + st.Output + st.Reasoning + st.CacheRead + st.CacheWrite
+		payload, _ := json.Marshal(map[string]any{
+			"role":    "assistant",
+			"modelID": st.ModelID,
+			"finish":  st.Finish,
+			"tokens": map[string]any{
+				"total":     total,
+				"input":     st.Input,
+				"output":    st.Output,
+				"reasoning": st.Reasoning,
+				"cache": map[string]any{
+					"read":  st.CacheRead,
+					"write": st.CacheWrite,
+				},
+			},
+		})
+		_, _ = db.Exec(`INSERT OR REPLACE INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)`,
+			msgID, sid, now+int64(i), now+int64(i), string(payload))
+		if st.ChildID == "" {
+			last = map[string]int64{
+				"inputTokens":       st.Input,
+				"outputTokens":      st.Output,
+				"thoughtTokens":     st.Reasoning,
+				"cachedReadTokens":  st.CacheRead,
+				"cachedWriteTokens": st.CacheWrite,
+				"totalTokens":       total,
+			}
+		}
+	}
+	return last
 }
 
 // sendUsage sends the session's cumulative cost after this many prompts, as OpenCode's

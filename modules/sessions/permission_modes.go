@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,11 +32,11 @@ type PermissionName struct {
 	Name    string `json:"name"`
 	Label   string `json:"label"`
 	Summary string `json:"summary"`
-	// Mode is the permission_mode the launch sends ("" for the built-in template,
-	// which carries dontAsk with its allowlist).
+	// Mode is the permission_mode the launch sends ("" for edits and commands, whose
+	// rules carry dontAsk with their allowlist).
 	Mode string `json:"mode"`
 	// Template says the launch also names the engine's built-in "Edits and commands"
-	// template, the allowlist that dontAsk confines.
+	// rules (EditsAndCommandsRef), the allowlist that dontAsk confines.
 	Template bool `json:"template,omitempty"`
 	// Aliases are older names that keep working.
 	Aliases []string `json:"aliases,omitempty"`
@@ -55,7 +55,7 @@ var permissionNames = []PermissionName{
 	{Name: "auto", Label: "Auto", Mode: "auto",
 		Summary: "The tool's own reviewed automatic mode decides. A tool without one asks, as in Supervised. Needs run administration."},
 	{Name: "full", Label: "Full", Mode: permModeBypass,
-		Summary: "Nothing asks. Olivares still confines the session and records every action. Needs run administration."},
+		Summary: "Nothing asks. Olivares AI still confines the session and records every action. Needs run administration."},
 }
 
 // PermissionNames returns the permissions a person can choose, least to most.
@@ -87,6 +87,25 @@ func normalizeDefaultPermission(s string) (PermissionName, error) {
 		return PermissionName{}, badRequest("invalid default_permission (want read-only|supervised|auto-accept-edits|edits-and-commands|auto|full, or empty for none)")
 	}
 	return n, nil
+}
+
+// permissionRank orders the permission modes by how much a session may do without
+// asking: read only, ask, edits only, the allowlist's commands, auto, full. An
+// unknown mode ranks widest, so it is never kept as "narrower".
+func permissionRank(mode string) int {
+	switch strings.TrimSpace(mode) {
+	case "plan":
+		return 0
+	case "default":
+		return 1
+	case "acceptEdits":
+		return 2
+	case permModeDontAsk:
+		return 3
+	case "auto":
+		return 4
+	}
+	return 5
 }
 
 // refuseUnrestrictedFolderDefault keeps Full and Auto a run administrator's choice
@@ -156,7 +175,11 @@ func permissionCell(driver string, n PermissionName) PermissionCell {
 	mode := n.Mode
 	var allowed []string
 	if n.Template {
-		mode, allowed = permModeDontAsk, builtinAllowedTools(EditsAndCommandsTemplate)
+		// The published table is one file in every build (permission-modes.gen.json, the
+		// permissions page), so it lists the built-in tools alone. What the Business build
+		// adds, the session's connection tools (SessionConnectionToolNames), the
+		// connections page says.
+		mode, allowed = permModeDontAsk, slices.Clone(builtinEditsAndCommandsTools)
 	}
 	effective := launchPermissionMode(driver, mode)
 	preset := (LaunchIntent{PermissionMode: effective, TemplateBuiltin: n.Template, AllowedTools: allowed}).Preset()
@@ -185,14 +208,4 @@ func permissionCell(driver string, n PermissionName) PermissionCell {
 		cell.Receives = []string{"mode " + geminiModeFor(preset)}
 	}
 	return cell
-}
-
-// builtinAllowedTools is the allowlist of a built-in template, by name.
-func builtinAllowedTools(name string) []string {
-	for _, t := range builtinTemplates {
-		if t.name == name && t.body.Policies != nil {
-			return t.body.Policies.AllowedTools
-		}
-	}
-	return nil
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -58,7 +58,7 @@ type fakeSessionEngine struct {
 	// the one asked for, as when the engine makes a tool without an automatic mode ask.
 	launchRunMode string
 	// launchRefusal, when set, answers a new run with 422 and this sentence, as the
-	// engine does for a permission preset the tool cannot honour. launchRefusalStatus
+	// engine does for a permission preset the tool cannot honor. launchRefusalStatus
 	// replaces the 422 (403: the caller is not a run administrator).
 	launchRefusal       string
 	launchRefusalStatus int
@@ -718,14 +718,14 @@ func TestSessionNameHeldByAStoppedSessionRequiresAnID(t *testing.T) {
 		{"run_ref": "r-new", "name": "demo", "state": "running", "created_at": "2026-10-01T10:00:00Z"},
 		{"run_ref": "r-old", "name": "demo", "state": "stopped", "created_at": "2026-10-01T09:00:00Z"},
 	}
-	out, errb, err := execSessionCLI(t, nil, append([]string{"session", "stop", "demo"}, sessionCreds(f.URL)...)...)
+	_, _, err := execSessionCLI(t, nil, append([]string{"session", "stop", "demo"}, sessionCreds(f.URL)...)...)
 	if exitcode.From(err) != exitcode.Usage || !strings.Contains(err.Error(), "2 sessions match") || !strings.Contains(err.Error(), "by its id") {
 		t.Fatalf("stop by a shared name: %v, want the refusal naming the id", err)
 	}
 	if len(f.postsTo(sessionRunsPath+"/r-new/stop")) != 0 || len(f.postsTo(sessionRunsPath+"/r-old/stop")) != 0 {
 		t.Fatalf("an ambiguous name stopped a session: %v", f.hits)
 	}
-	out, errb, err = execSessionCLI(t, nil, append([]string{"session", "stop", "r-new"}, sessionCreds(f.URL)...)...)
+	out, errb, err := execSessionCLI(t, nil, append([]string{"session", "stop", "r-new"}, sessionCreds(f.URL)...)...)
 	if err != nil {
 		t.Fatalf("stop: %v\n%s", err, errb)
 	}
@@ -939,25 +939,20 @@ func TestSessionViewDropsTerminalControls(t *testing.T) {
 	}
 }
 
-// TestSessionStartRefusesWhenTheEditsAndCommandsTemplateCannotBeResolved (SR2 report 194):
-// edits-and-commands is the engine's built-in template, sent as template_id with an empty
-// permission_mode. When the template list fails or has no such template, the CLI sent the
-// start without it, and the engine could then apply the profile's stored mode. A session
-// never starts without the preset the person chose (or the default they accepted): the
-// CLI refuses before it registers the folder or posts the start, and keeps the engine's
-// sentence.
-func TestSessionStartRefusesWhenTheEditsAndCommandsTemplateCannotBeResolved(t *testing.T) {
+// TestSessionStartNamesEditsAndCommandsWithoutTheTemplateList (SR2 report 194, owner
+// decision 2026-11-16 08:15Z item 3): edits-and-commands is the engine's own rules, named
+// by their reference with an empty permission_mode. A session never starts without the
+// preset the person chose (or the default they accepted), and it no longer depends on the
+// session template list, which an edition without session templates does not serve: a
+// list that fails or is empty changes nothing.
+func TestSessionStartNamesEditsAndCommandsWithoutTheTemplateList(t *testing.T) {
 	for _, tool := range []string{"claude", "codex", "grok", "opencode", "gemini-cli", "cursor"} {
 		for _, tc := range []struct {
-			name     string
-			set      func(*fakeSessionEngine)
-			code     int
-			sentence string
+			name string
+			set  func(*fakeSessionEngine)
 		}{
-			{"503", func(f *fakeSessionEngine) { f.templatesStatus = http.StatusServiceUnavailable },
-				exitcode.Server, "template lookup unavailable"},
-			{"missing", func(f *fakeSessionEngine) { f.noTemplates = true },
-				exitcode.NotFound, "this engine has none"},
+			{"503", func(f *fakeSessionEngine) { f.templatesStatus = http.StatusServiceUnavailable }},
+			{"missing", func(f *fakeSessionEngine) { f.noTemplates = true }},
 		} {
 			for _, permission := range [][]string{{"--permission", "edits-and-commands"}, nil} {
 				label := tool + "/" + tc.name + "/explicit"
@@ -968,23 +963,12 @@ func TestSessionStartRefusesWhenTheEditsAndCommandsTemplateCannotBeResolved(t *t
 					f := newFakeSessionEngine(t)
 					tc.set(f)
 					args := append([]string{"session", "start", t.TempDir(), "--tool", tool}, permission...)
-					out, errb, err := execSessionCLI(t, nil, append(args, sessionCreds(f.URL)...)...)
-					if err == nil {
-						t.Fatalf("start went on without the Edits and commands template\nstdout=%s\nstderr=%s", out, errb)
+					if out, errb, err := execSessionCLI(t, nil, append(args, sessionCreds(f.URL)...)...); err != nil {
+						t.Fatalf("start: %v\nstdout=%s\nstderr=%s", err, out, errb)
 					}
-					if got := exitcode.From(err); got != tc.code {
-						t.Fatalf("exit code = %d, want %d (%v)", got, tc.code, err)
-					}
-					for _, want := range []string{"edits-and-commands", tc.sentence} {
-						if !strings.Contains(err.Error(), want) {
-							t.Fatalf("error %q does not say %q", err, want)
-						}
-					}
-					if runs := f.postsTo(sessionRunsPath); len(runs) != 0 {
-						t.Fatalf("the CLI posted a start without the preset: %v", runs)
-					}
-					if ws := f.postsTo(sessionWorkspacesPath); len(ws) != 0 {
-						t.Fatalf("the CLI registered the folder before refusing: %v", ws)
+					runs := f.postsTo(sessionRunsPath)
+					if len(runs) != 1 || runs[0]["template_id"] != sessions.EditsAndCommandsRef || runs[0]["permission_mode"] != "" {
+						t.Fatalf("launches = %v, want one naming %q with no mode", runs, sessions.EditsAndCommandsRef)
 					}
 				})
 			}
@@ -1006,8 +990,8 @@ func TestSessionStartUsesTheConsolesDefaultsForAClaudeSession(t *testing.T) {
 		t.Fatalf("resolve requests = %v, want one {\"driver\":\"claude\"}", res)
 	}
 	run := f.postsTo(sessionRunsPath)[0]
-	if run["template_id"] != "tpl-edit-run" || run["permission_mode"] != "" {
-		t.Fatalf("launch = %v, want the built-in Edits and commands template", run)
+	if run["template_id"] != "edits-and-commands" || run["permission_mode"] != "" {
+		t.Fatalf("launch = %v, want the built-in Edits and commands rules", run)
 	}
 	if _, _, err := execSessionCLI(t, nil, append([]string{"session", "start", t.TempDir(), "--permission", "read-only"}, sessionCreds(f.URL)...)...); err != nil {
 		t.Fatal(err)

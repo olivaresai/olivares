@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,12 +6,12 @@
 // name, its own home, one way to sign in). One read of the whole list, so a tool's
 // rows and the next free name come from the same answer.
 import { useQuery } from '@tanstack/react-query'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import type {
   ProviderAccountDTO,
   ProviderProfileDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 
 /** The most pages one read follows: 20 x 100 accounts is far past any real install. */
@@ -25,6 +25,12 @@ export const USAGE_REFRESH_MS = 30_000
 export interface ProfileList {
   /** Every active account: the set both AI tools and New session count. */
   accounts: ProviderAccountDTO[]
+  /** The accounts switched off: the AI tools page lists them so they can be switched back
+   * on; New session never offers them. */
+  disabled: ProviderAccountDTO[]
+  /** The accounts retired for good. A person's own one stays theirs: no other of that
+   * tool can be made for them (the home says so). */
+  retired: ProviderAccountDTO[]
   /** The references of accounts that are not active (disabled, removed). */
   inactive: ReadonlySet<string>
   /** Every name the engine has reserved, removed ones included (a name is unique). */
@@ -71,17 +77,23 @@ export function useProfileList(enabled = true) {
   const { activeTenant, can } = useAuth()
   const boundary = useAuthBoundary()
   const canReadProfiles = can('sessions:profile:read')
+  // A person who reads no account of the organization (a member) reads their own only.
+  const ownOnly =
+    !can('sessions:account:read') && can('sessions:own-account:write')
   return useQuery<ProfileList>({
     queryKey: [
       ...agentOpsKeys.accounts(activeTenant, boundary.epoch),
       'tool-profiles',
+      ownOnly ? 'own' : 'all',
     ],
     queryFn: async ({ signal }) => {
       const all: ProviderAccountDTO[] = []
       let cursor: string | undefined
       let more = false
       for (let page = 0; page < MAX_PAGES; page++) {
-        const answer = await agentOpsApi.listAccounts({ cursor }, { signal })
+        const answer = ownOnly
+          ? await agentOpsApi.listOwnAccounts({ cursor }, { signal })
+          : await agentOpsApi.listAccounts({ cursor }, { signal })
         all.push(...answer.items)
         more = answer.has_more && !!answer.cursor
         if (!more) break
@@ -93,6 +105,8 @@ export function useProfileList(enabled = true) {
       )
       return {
         accounts: all.filter((a) => a.state === 'active'),
+        disabled: all.filter((a) => a.state === 'disabled'),
+        retired: all.filter((a) => a.state === 'retired'),
         inactive: new Set(
           all.filter((a) => a.state !== 'active').map((a) => a.account_ref),
         ),
@@ -103,7 +117,7 @@ export function useProfileList(enabled = true) {
         named: names.length > 0,
       }
     },
-    enabled: enabled && can('sessions:account:read'),
+    enabled: enabled && (can('sessions:account:read') || ownOnly),
     refetchInterval: USAGE_REFRESH_MS,
   })
 }

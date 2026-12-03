@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -272,13 +272,26 @@ esac
 exit 2
 `
 
+const providerAntigravity = `#!/bin/sh
+` + providerStubGuard + `
+fire "antigravity archive must never be spawned during status or provider reads"
+`
+
+const providerCopilot = `#!/bin/sh
+` + providerStubGuard + `
+case "$1" in
+--version) echo "1.0.115"; exit 0;;
+esac
+exit 2
+`
+
 // newProvidersServer serves the module with the provider stubs. The engine user's own
 // logins (the decoy home of newSignInServer) are signed in for every tool.
 func newProvidersServer(t *testing.T) (call func(method, path string, body any) (int, map[string]any), m *Module, tenantHome string) {
 	t.Helper()
 	call, home := newSignInServer(t, func(mod *Module, bin string) {
 		m = mod
-		for name, script := range map[string]string{"claude": providerClaude, "codex": providerCodex, "grok": providerGrok, "opencode": providerOpenCode, "gemini-cli": providerGemini, "cursor": providerCursor} {
+		for name, script := range map[string]string{"claude": providerClaude, "codex": providerCodex, "grok": providerGrok, "opencode": providerOpenCode, "gemini-cli": providerGemini, "antigravity": providerAntigravity, "cursor": providerCursor, "github-copilot": providerCopilot} {
 			if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -679,6 +692,260 @@ esac
 	}
 }
 
+func TestOpenCodeTransientExpiredAndAuthProbeErrorsDoNotPoisonStatus(t *testing.T) {
+	t.Run("version timeout", func(t *testing.T) {
+		call, m, home := newProvidersServer(t)
+		tenant := model.TenantID(filepath.Base(home))
+		stale := &providerEntry{
+			snap: ProviderSnapshot{
+				Driver: "opencode",
+				State:  stateError,
+				Error:  cmdLine(m.program("opencode"), "--version") + ": " + context.DeadlineExceeded.Error(),
+			},
+			attempted: time.Now(),
+		}
+		m.mu.Lock()
+		if m.providerEntries == nil {
+			m.providerEntries = make(map[string]*providerEntry)
+		}
+		m.providerEntries[providerKey("opencode", filepath.Join(home, "opencode", ".config", "opencode"))] = stale
+		m.mu.Unlock()
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 200 || body["signed_in"] != false {
+			t.Fatalf("status after version timeout = %d %v, want 200 signed_in=false", status, body)
+		}
+		installed, signedIn, err := m.LoginStatus(t.Context(), tenant, "opencode")
+		if err != nil || !installed || signedIn {
+			t.Fatalf("LoginStatus after version timeout = installed:%v signedIn:%v err:%v", installed, signedIn, err)
+		}
+	})
+
+	t.Run("expired version error re-probes and stays failed", func(t *testing.T) {
+		call, m, _ := newProvidersServer(t)
+		if err := os.WriteFile(m.program("opencode"), []byte("#!/bin/sh\necho 'permission denied' >&2; exit 1\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		ageProviders(m)
+		providers(t, call, "")
+		ageProviders(m)
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 503 {
+			t.Fatalf("status after expired probe error still failing = %d %v, want 503", status, body)
+		}
+	})
+
+	t.Run("expired version error re-probes and recovers", func(t *testing.T) {
+		call, m, _ := newProvidersServer(t)
+		if err := os.WriteFile(m.program("opencode"), []byte("#!/bin/sh\necho 'permission denied' >&2; exit 1\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		ageProviders(m)
+		providers(t, call, "")
+		if err := os.WriteFile(m.program("opencode"), []byte(providerOpenCode), 0755); err != nil {
+			t.Fatal(err)
+		}
+		ageProviders(m)
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 200 || body["signed_in"] != false {
+			t.Fatalf("status after expired probe recovered = %d %v, want 200 signed_in=false", status, body)
+		}
+	})
+
+	t.Run("tenant auth failure without credentials", func(t *testing.T) {
+		call, m, home := newProvidersServer(t)
+		tenant := filepath.Base(home)
+		script := `#!/bin/sh
+case "$1" in
+--version) echo 1.19.0;;
+*) echo 'auth list failed' >&2; exit 1;;
+esac
+`
+		if err := os.WriteFile(m.program("opencode"), []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+		ageProviders(m)
+		providers(t, call, "?tenant_id="+string(tenant))
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 200 || body["signed_in"] != false {
+			t.Fatalf("status after tenant auth probe error = %d %v, want 200 signed_in=false", status, body)
+		}
+	})
+
+	t.Run("newer successful version probe supersedes older failure", func(t *testing.T) {
+		call, m, home := newProvidersServer(t)
+		now := time.Now()
+		versionCmd := cmdLine(m.program("opencode"), "--version")
+		m.mu.Lock()
+		if m.providerEntries == nil {
+			m.providerEntries = make(map[string]*providerEntry)
+		}
+		m.providerEntries[providerKey("opencode", "/tmp/stale-own")] = &providerEntry{
+			snap: ProviderSnapshot{
+				Driver: "opencode",
+				State:  stateError,
+				Error:  versionCmd + ": permission denied",
+			},
+			attempted: now.Add(-10 * time.Second),
+		}
+		m.providerEntries[providerKey("opencode", filepath.Join(home, "opencode", ".config", "opencode"))] = &providerEntry{
+			snap: ProviderSnapshot{
+				Driver:  "opencode",
+				State:   stateNotSignedIn,
+				Version: "1.19.0",
+			},
+			have:      true,
+			attempted: now.Add(-2 * time.Second),
+		}
+		m.mu.Unlock()
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 200 || body["signed_in"] != false {
+			t.Fatalf("status when newer probe succeeded version = %d %v, want 200 signed_in=false", status, body)
+		}
+	})
+
+	t.Run("recent non-transient version failure still fails sign-in", func(t *testing.T) {
+		call, m, home := newProvidersServer(t)
+		versionCmd := cmdLine(m.program("opencode"), "--version")
+		m.mu.Lock()
+		if m.providerEntries == nil {
+			m.providerEntries = make(map[string]*providerEntry)
+		}
+		m.providerEntries[providerKey("opencode", filepath.Join(home, "opencode", ".config", "opencode"))] = &providerEntry{
+			snap: ProviderSnapshot{
+				Driver: "opencode",
+				State:  stateError,
+				Error:  versionCmd + ": permission denied",
+			},
+			lastErr:   errors.New("permission denied"),
+			attempted: time.Now(),
+		}
+		m.mu.Unlock()
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 503 {
+			t.Fatalf("status after recent non-transient version failure = %d %v, want 503", status, body)
+		}
+	})
+
+	t.Run("version timeout note neither fails nor clears active version failure", func(t *testing.T) {
+		call, m, home := newProvidersServer(t)
+		now := time.Now()
+		versionCmd := cmdLine(m.program("opencode"), "--version")
+		ownKey := providerKey("opencode", "/tmp/stale-own")
+		timeoutKey := providerKey("opencode", filepath.Join(home, "opencode", ".config", "opencode"))
+		m.mu.Lock()
+		if m.providerEntries == nil {
+			m.providerEntries = make(map[string]*providerEntry)
+		}
+		m.providerEntries[timeoutKey] = &providerEntry{
+			snap: ProviderSnapshot{
+				Driver: "opencode",
+				State:  stateNotSignedIn,
+				Notes:  []string{"OpenCode --version did not answer within 15s on this server; its version is not shown."},
+			},
+			have:      true,
+			attempted: now,
+		}
+		m.mu.Unlock()
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 200 || body["signed_in"] != false {
+			t.Fatalf("status after version timeout note alone = %d %v, want 200 signed_in=false", status, body)
+		}
+		m.mu.Lock()
+		m.providerEntries[ownKey] = &providerEntry{
+			snap: ProviderSnapshot{
+				Driver: "opencode",
+				State:  stateError,
+				Error:  versionCmd + ": permission denied",
+			},
+			lastErr:   errors.New("permission denied"),
+			attempted: now.Add(-10 * time.Second),
+		}
+		m.mu.Unlock()
+		status, body = call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 503 {
+			t.Fatalf("status when newer probe had version timeout note without version = %d %v, want 503", status, body)
+		}
+	})
+
+	t.Run("two login homes probe only caller scope", func(t *testing.T) {
+		call, m, home := newProvidersServer(t)
+		runsLog := filepath.Join(t.TempDir(), "runs.log")
+		stub := "#!/bin/sh\nprintf '%s:%s\\n' \"$1\" \"$HOME\" >> '" + runsLog + "'\ncase \"$1\" in\n--version) echo 0.1.0; exit 0;;\nauth) echo '└  0 credentials'; exit 0;;\nesac\nexit 0\n"
+		if err := os.WriteFile(m.program("opencode"), []byte(stub), 0755); err != nil {
+			t.Fatal(err)
+		}
+		thisHome := filepath.Join(home, "opencode")
+		otherHome := filepath.Join(t.TempDir(), "other-org", "opencode")
+		otherCfg := filepath.Join(otherHome, ".config", "opencode")
+		noInstHome := filepath.Join(t.TempDir(), "engine-own", "opencode")
+		noInstCfg := filepath.Join(noInstHome, ".config", "opencode")
+		expired := time.Now().Add(-2 * providerRefresh)
+		versionCmd := cmdLine(m.program("opencode"), "--version")
+		otherKey := providerKey("opencode", otherCfg)
+		noInstKey := providerKey("opencode", noInstCfg)
+		m.mu.Lock()
+		if m.providerEntries == nil {
+			m.providerEntries = make(map[string]*providerEntry)
+		}
+		m.providerEntries[otherKey] = &providerEntry{
+			snap: ProviderSnapshot{
+				Instance: "opencode/olivares",
+				Driver:   "opencode",
+				State:    stateError,
+				Error:    versionCmd + ": permission denied",
+			},
+			lastErr:   errors.New("permission denied"),
+			attempted: expired,
+		}
+		m.providerEntries[noInstKey] = &providerEntry{
+			snap: ProviderSnapshot{
+				Instance: "opencode",
+				Driver:   "opencode",
+				State:    stateError,
+				Error:    "sentinel-unchanged",
+			},
+			lastErr:   errors.New("sentinel"),
+			attempted: expired,
+		}
+		m.mu.Unlock()
+
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 200 || body["signed_in"] != false {
+			t.Fatalf("status = %d %v, want 200 signed_in=false", status, body)
+		}
+		rawRuns, err := os.ReadFile(runsLog)
+		if err != nil {
+			t.Fatalf("read runs log: %v", err)
+		}
+		gotRuns := strings.Split(strings.TrimSpace(string(rawRuns)), "\n")
+		versionRuns := 0
+		for _, line := range gotRuns {
+			arg, probedHome, ok := strings.Cut(line, ":")
+			if !ok || probedHome != thisHome {
+				t.Fatalf("probed unexpected home %q (all runs: %v), want only %q", line, gotRuns, thisHome)
+			}
+			if arg == "--version" {
+				versionRuns++
+			}
+		}
+		if versionRuns != 1 {
+			t.Fatalf("--version probe count = %d (runs: %v), want 1", versionRuns, gotRuns)
+		}
+		m.mu.Lock()
+		noInstSnap := m.providerEntries[noInstKey].snap
+		noInstAttempted := m.providerEntries[noInstKey].attempted
+		otherSnap := m.providerEntries[otherKey].snap
+		otherAttempted := m.providerEntries[otherKey].attempted
+		m.mu.Unlock()
+		if noInstSnap.State != stateError || noInstSnap.Error != "sentinel-unchanged" || !noInstAttempted.Equal(expired) {
+			t.Fatalf("no-instance entry mutated: snap=%+v attempted=%v", noInstSnap, noInstAttempted)
+		}
+		if otherSnap.State != stateError || !otherAttempted.Equal(expired) {
+			t.Fatalf("other-home entry mutated: snap=%+v attempted=%v", otherSnap, otherAttempted)
+		}
+	})
+}
+
 // The reset time a run's usage limit falls back to: the latest reset among the windows of
 // the instance that are used up, from the last answer, never a probe of its own.
 func TestLimitResetsAtIsWhenTheUsedUpWindowsLift(t *testing.T) {
@@ -777,6 +1044,35 @@ func TestAccountUsageIsReadFromTheAccountsOwnHome(t *testing.T) {
 	}
 	if want := map[string]float64{"five_hour": 12.5, "seven_day": 100}; !reflect.DeepEqual(byWindow, want) {
 		t.Fatalf("codex windows = %v, want %v", byWindow, want)
+	}
+}
+
+// An account's plan is what its own tool reports from its own home, raw: the same probe and
+// cache as its usage, and none for a login that names no plan or a tool that reports none.
+func TestAccountPlanIsReadFromTheAccountsOwnHome(t *testing.T) {
+	_, m, home := newProvidersServer(t)
+	ctx := context.Background()
+	tenant := model.TenantID(filepath.Base(home))
+	signIn := func(driver, ref, file string) {
+		dir := filepath.Join(home, driver, ref, map[string]string{"claude": ".claude", "codex": ".codex"}[driver])
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signIn("claude", "ppf_a", ".credentials.json")
+	signIn("codex", "ppf_c", "auth.json")
+	for _, c := range []struct{ driver, ref, want string }{
+		{"claude", "ppf_a", "max"},
+		{"codex", "ppf_c", "promax"},
+		{"claude", "ppf_other", ""},
+		{"grok", "ppf_g", ""},
+	} {
+		if got := m.AccountPlan(ctx, tenant, c.driver, c.ref, true); got != c.want {
+			t.Fatalf("plan of %s %s = %q, want %q", c.driver, c.ref, got, c.want)
+		}
 	}
 }
 
@@ -1015,4 +1311,249 @@ func TestClaudeMonthlyUsageKeepsUnknownAndDisabledDistinct(t *testing.T) {
 			}
 		})
 	}
+}
+
+// probedOpenCode waits until the providers read has a finished probe of OpenCode: its
+// version or its error (the read itself answers before a background probe ends).
+func probedOpenCode(t *testing.T, call func(string, string, any) (int, map[string]any)) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(45 * time.Second)
+	for {
+		p := providers(t, call, "")["opencode"]
+		if v, _ := p["version"].(string); v != "" {
+			return p
+		}
+		if e, _ := p["error"].(string); e != "" {
+			return p
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no finished probe of OpenCode: %v", p)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// On a 2-vCPU server (the documented minimum) OpenCode 1.19.6, a 215 MB binary, answered
+// --version in 2.0-2.7 s idle and past 4 s while the other tools were probed; the tool then
+// read «not readable» and no OpenCode session could start. A slow version is no failure.
+func TestASlowVersionLeavesTheToolUsable(t *testing.T) {
+	call, m, _ := newProvidersServer(t)
+	slow := strings.Replace(providerOpenCode, `"--version ") echo "1.18.30"; exit 0;;`, `"--version ") sleep 6; echo "1.18.30"; exit 0;;`, 1)
+	if slow == providerOpenCode {
+		t.Fatal("the fixture's --version line moved")
+	}
+	if err := os.WriteFile(m.program("opencode"), []byte(slow), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ageProviders(m)
+	p := probedOpenCode(t, call)
+	if e, _ := p["error"].(string); e != "" {
+		t.Fatalf("a version that answers in 6 s made the tool unreadable: %q", e)
+	}
+	status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+	if status != 200 || body["signed_in"] != false {
+		t.Fatalf("sign-in status after a slow version = %d %v, want 200 and not signed in", status, body)
+	}
+}
+
+// openCodeNotes are the notes of an OpenCode snapshot.
+func openCodeNotes(p map[string]any) string {
+	var notes []string
+	for _, n := range asSlice(p["notes"]) {
+		if s, ok := n.(string); ok {
+			notes = append(notes, s)
+		}
+	}
+	return strings.Join(notes, "\n")
+}
+
+func asSlice(v any) []any { s, _ := v.([]any); return s }
+
+// A version past its limit says nothing about whether the tool works: the probe notes it and
+// reads the tool's status, and a session on it is not refused for it.
+func TestAVersionPastItsLimitIsANoteNotAFailure(t *testing.T) {
+	previous := versionTimeout
+	versionTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { versionTimeout = previous })
+	call, m, _ := newProvidersServer(t)
+	// The state the tool's own read gives with a prompt version, to compare with.
+	want, _ := probedOpenCode(t, call)["state"].(string)
+	slow := strings.Replace(providerOpenCode, `"--version ") echo "1.18.30"; exit 0;;`, `"--version ") sleep 3; echo "1.18.30"; exit 0;;`, 1)
+	if err := os.WriteFile(m.program("opencode"), []byte(slow), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ageProviders(m)
+	var p map[string]any
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		p = providers(t, call, "")["opencode"]
+		if e, _ := p["error"].(string); e != "" || strings.Contains(openCodeNotes(p), "--version") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no finished probe of OpenCode: %v", p)
+		}
+	}
+	if e, _ := p["error"].(string); e != "" {
+		t.Fatalf("a version past its limit is the tool's failure: %q", e)
+	}
+	if !strings.Contains(openCodeNotes(p), "OpenCode --version did not answer within 300ms") {
+		t.Errorf("notes = %q, want the version's limit named", openCodeNotes(p))
+	}
+	if state, _ := p["state"].(string); state == "" || state != want {
+		t.Errorf("state = %q, want the status the tool's own read gives (%q)", state, want)
+	}
+	if status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil); status != 200 || body["signed_in"] != false {
+		t.Fatalf("sign-in status = %d %v, want 200 and not signed in", status, body)
+	}
+}
+
+// hangingOpenCode is an OpenCode whose `auth list` runs past any bound while the file hang
+// exists, and logs the login home of every run to runs: a tool that answers slowly on a
+// busy small server.
+func hangingOpenCode(t *testing.T, m *Module) (hang, runs string) {
+	t.Helper()
+	dir := t.TempDir()
+	hang, runs = filepath.Join(dir, "hang"), filepath.Join(dir, "runs")
+	stub := `#!/bin/sh
+case "$1 $2" in
+"--version ") echo "1.18.30"; exit 0;;
+"auth list")
+  echo "$HOME" >> '` + runs + `'
+  [ -f '` + hang + `' ] && exec sleep 5
+  printf '┌  Credentials\n│\n'
+  if [ -f "$XDG_DATA_HOME/opencode/auth.json" ]; then printf '●  OpenAI oauth\n│\n└  1 credentials\n'; else printf '└  0 credentials\n'; fi
+  exit 0;;
+"models ") printf 'openai/gpt-5\n'; exit 0;;
+esac
+exit 2
+`
+	if err := os.WriteFile(m.program("opencode"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hang, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return hang, runs
+}
+
+// statusRuns counts the auth list runs per login home.
+func statusRuns(t *testing.T, runs string) map[string]int {
+	t.Helper()
+	raw, err := os.ReadFile(runs)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	out := map[string]int{}
+	for _, home := range strings.Fields(string(raw)) {
+		out[home]++
+	}
+	return out
+}
+
+// eachRanTimes fails unless every login home ran auth list exactly n times.
+func eachRanTimes(t *testing.T, got map[string]int, n int, why string) {
+	t.Helper()
+	if len(got) == 0 {
+		t.Fatalf("auth list never ran, want %d run(s) per login home: %s", n, why)
+	}
+	for home, runs := range got {
+		if runs != n {
+			t.Fatalf("auth list runs = %v (%s: %d), want %d per login home: %s", got, home, runs, n, why)
+		}
+	}
+}
+
+// A status the tool does not answer within its bound is unknown, still checking: never a
+// failure, kept by nobody (the next read asks the tool again), and never a refused start.
+// Only an answer that says signed out is "not signed in". No fixed bound holds on every
+// loaded host, so a slow `opencode auth list` must not disable Start.
+func TestStatusTimeoutIsCheckingNeverAFailure(t *testing.T) {
+	shortStatus := func(t *testing.T) {
+		previous := statusTimeout
+		statusTimeout = 150 * time.Millisecond
+		t.Cleanup(func() { statusTimeout = previous })
+	}
+
+	t.Run("sign-in read with a native login", func(t *testing.T) {
+		shortStatus(t)
+		call, m, home := newProvidersServer(t)
+		tenant := model.TenantID(filepath.Base(home))
+		authPath := filepath.Join(home, "opencode", ".local", "share", "opencode", "auth.json")
+		if err := os.MkdirAll(filepath.Dir(authPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(authPath, []byte(`{"openai":{"type":"oauth"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		hang, runs := hangingOpenCode(t, m)
+
+		status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 200 || body["checking"] != true || body["signed_in"] != false {
+			t.Fatalf("sign-in read past the bound = %d %v, want 200 checking=true signed_in=false", status, body)
+		}
+		if _, ok := body["ended_reason"]; ok {
+			t.Fatalf("an unanswered status says why a login ended: %v", body)
+		}
+		m.mu.Lock()
+		kept := len(m.statusReads)
+		m.mu.Unlock()
+		if kept != 0 {
+			t.Fatalf("an answer still checking was kept (%d status reads)", kept)
+		}
+		installed, signedIn, err := m.LoginStatus(t.Context(), tenant, "opencode")
+		if err != nil || !installed || !signedIn {
+			t.Fatalf("LoginStatus past the bound = installed:%v signedIn:%v err:%v, want a start never refused", installed, signedIn, err)
+		}
+		eachRanTimes(t, statusRuns(t, runs), 2, "one per read, no retry, nothing kept")
+
+		if err := os.Remove(hang); err != nil {
+			t.Fatal(err)
+		}
+		status, body = call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil)
+		if status != 200 || body["signed_in"] != true || body["checking"] != nil {
+			t.Fatalf("next read once the tool answers = %d %v, want 200 signed_in=true without checking", status, body)
+		}
+	})
+
+	t.Run("provider probe", func(t *testing.T) {
+		shortStatus(t)
+		call, m, home := newProvidersServer(t)
+		tenant := model.TenantID(filepath.Base(home))
+		hang, runs := hangingOpenCode(t, m)
+
+		p := providers(t, call, "?tenant_id="+string(tenant))["opencode"]
+		if e, _ := p["error"].(string); e != "" {
+			t.Fatalf("a status past the bound is the tool's failure: %q", e)
+		}
+		if state, _ := p["state"].(string); state != stateUnknown {
+			t.Fatalf("state = %q, want %q while the sign-in is unknown", state, stateUnknown)
+		}
+		if !strings.Contains(openCodeNotes(p), "OpenCode did not answer its sign-in status within 150ms") {
+			t.Fatalf("notes = %q, want the unanswered status named", openCodeNotes(p))
+		}
+		eachRanTimes(t, statusRuns(t, runs), 1, "no retry")
+		installed, signedIn, err := m.LoginStatus(t.Context(), tenant, "opencode")
+		if err != nil || !installed || signedIn {
+			t.Fatalf("LoginStatus after the probe = installed:%v signedIn:%v err:%v, want installed, not signed in, no error", installed, signedIn, err)
+		}
+		if status, body := call("GET", "/v1/m/agenttools/sign-in?driver=opencode", nil); status != 200 || body["signed_in"] != false {
+			t.Fatalf("sign-in read after the probe = %d %v, want 200 signed_in=false", status, body)
+		}
+
+		// Re-probed on the next read, not after the refresh window.
+		if err := os.Remove(hang); err != nil {
+			t.Fatal(err)
+		}
+		p = providers(t, call, "?tenant_id="+string(tenant))["opencode"]
+		if state, _ := p["state"].(string); state != stateReady && state != stateNotSignedIn {
+			t.Fatalf("state on the next read = %q (%v), want the tool's own answer (%q or %q)", state, p, stateReady, stateNotSignedIn)
+		}
+		if strings.Contains(openCodeNotes(p), "did not answer its sign-in status") {
+			t.Fatalf("the next read kept the unanswered note: %q", openCodeNotes(p))
+		}
+		if e, _ := p["error"].(string); e != "" {
+			t.Fatalf("next read kept an error: %q", e)
+		}
+		eachRanTimes(t, statusRuns(t, runs), 2, "the next read probed again")
+	})
 }

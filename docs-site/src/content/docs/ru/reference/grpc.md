@@ -1,5 +1,5 @@
 ---
-title: Справочник gRPC — службы, методы и типы сообщений
+title: "Справочник gRPC: службы, методы и типы сообщений"
 description: >-
   Каждый RPC, регистрируемый движком Olivares AI и хостом плагинов, с типом потока,
   сообщениями запроса и ответа и полным именем метода, по которому он передаётся.
@@ -8,10 +8,10 @@ description: >-
 
 Olivares AI использует gRPC в двух местах, направленных в противоположные стороны:
 
-- **API control plane движка** (`olivares.api.v1.ControlPlane`) — небольшое отражение
+- **Собственный API движка** (`olivares.api.v1.ControlPlane`): небольшое отражение
   REST-поверхности для клиентов, предпочитающих типизированную заглушку. Более широким из
   этих двух остаётся REST-контракт в [справочнике API](/reference/api/).
-- **Протокольный контракт плагинов** (`olivares.sdk.v1.*`) — версионированный контракт,
+- **Протокольный контракт плагинов** (`olivares.sdk.v1.*`): версионированный контракт,
   на котором говорит каждый внепроцессный коннектор. Именно его вы реализуете,
   когда [создаёте коннектор](/ru/how-to/build-a-connector/) на языке, отличном от Go.
   (Пара сервисов для модулей есть в замороженном контракте, но она устарела и никогда
@@ -37,20 +37,20 @@ buf: несовместимое изменение требует нового m
 `List`, `Watch`) обслуживается тем же listener без субъекта, потому что probe или service
 mesh должен обращаться к ней в каждом pod так же, как kubelet обращается к `/livez`.
 Отсутствующий bearer-токен оставляет запрос анонимным, а присутствующий, но недействительный
-токен отклоняется. Служба control plane доступна на gRPC-listener движка; службы плагинов
+токен отклоняется. Служба `olivares.api.v1.ControlPlane` доступна на gRPC-listener движка; службы плагинов
 вызываются через брокер go-plugin (коннекторы на хосте) либо через gRPC с взаимным TLS
 (удалённый сборщик). Настройте listener переменными `OLIVARES_*` из
 [справочника конфигурации](/ru/reference/configuration/).
 
-<!-- BEGIN GENERATED olivares-grpc-reference — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-grpc-reference: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-Движок и хост плагинов регистрируют **29 RPC** в **7 службах**. Таблицы ниже считываются из
+Движок и хост плагинов регистрируют **33 RPC** в **7 службах**. Таблицы ниже считываются из
 сгенерированных регистрационных таблиц, которые серверы передают gRPC; указанный здесь метод
 доступен для вызова клиентом.
 
 ### `olivares.api.v1.ControlPlane`
 
-Определено в `apiv1/api.proto`; 5 RPC.
+Определено в `apiv1/api.proto`; 9 RPC.
 
 | Метод | Полное имя метода | Вид | Запрос | Ответ | Назначение |
 |---|---|---|---|---|---|
@@ -58,6 +58,10 @@ mesh должен обращаться к ней в каждом pod так же
 | `GetAgent` | `/olivares.api.v1.ControlPlane/GetAgent` | unary | `GetAgentRequest` | `Agent` | Возвращает одного агента по идентификатору с теми же полями, что и REST-endpoint инвентаря. |
 | `GetServerInfo` | `/olivares.api.v1.ControlPlane/GetServerInfo` | unary | `Empty` | `ServerInfo` | Сообщает версию, редакцию и готовность. Это единственный метод службы, не требующий аутентифицированного субъекта. |
 | `ListAgents` | `/olivares.api.v1.ControlPlane/ListAgents` | unary | `ListAgentsRequest` | `ListAgentsResponse` | Постранично перечисляет агентов, видимых вызывающему субъекту. |
+| `ListFolders` | `/olivares.api.v1.ControlPlane/ListFolders` | unary | `ListFoldersRequest` | `ListFoldersResponse` | Постранично перечисляет зарегистрированные на сервере папки, которые может видеть вызывающий субъект, так, как их предлагает «Новая сессия». |
+| `RegisterFolder` | `/olivares.api.v1.ControlPlane/RegisterFolder` | unary | `RegisterFolderRequest` | `Folder` | Регистрирует папку сервера для его людей и возвращает её; путь с собственными данными сервера, папкой другого человека или ссылкой туда отклоняется, как и через REST. |
+| `RemoveFolder` | `/olivares.api.v1.ControlPlane/RemoveFolder` | unary | `RemoveFolderRequest` | `RemoveFolderResponse` | Убирает регистрацию папки; ни один файл на сервере не затрагивается. |
+| `RenameFolder` | `/olivares.api.v1.ControlPlane/RenameFolder` | unary | `RenameFolderRequest` | `Folder` | Даёт зарегистрированной папке имя, которое видят люди; её путь и файлы остаются как есть, а собственная папка человека сохраняет своё имя. |
 | `VerifyAudit` | `/olivares.api.v1.ControlPlane/VerifyAudit` | unary | `VerifyAuditRequest` | `VerifyAuditResponse` | Повторно проверяет цепочку аудита на диапазоне и сообщает, продолжают ли хеши связываться, включая состояние контрольной точки. |
 
 ### `olivares.sdk.v1.ContentSourceService`
@@ -144,6 +148,6 @@ mesh должен обращаться к ней в каждом pod так же
 ## Создание клиента
 
 Файлы `.proto` — контракт. Для контракта плагинов направьте protobuf-инструменты вашего
-языка на `sdk/plugin/proto/olivaresv1/v1.proto`, а для зеркала control plane — на
+языка на `sdk/plugin/proto/olivaresv1/v1.proto`, а для зеркала API движка — на
 `core/api/proto/apiv1/api.proto`. Готовые клиенты для Go и TypeScript описаны в руководстве
 [Использование клиентских SDK](/ru/how-to/use-the-client-sdks/).

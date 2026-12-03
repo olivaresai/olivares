@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -75,6 +75,14 @@ type NotifyDestinationInput struct {
 	Kind       string            `json:"kind"`
 	WebhookURL string            `json:"webhook_url,omitempty"`
 	Settings   map[string]string `json:"settings,omitempty"`
+	// Tenants scopes the destination to the tenants that may address it, as the operator
+	// file's "tenants" list does: a list, those tenants; an empty list, none. Left out on
+	// a new destination it is every tenant's; left out on an update it keeps the stored
+	// scope, so an edit never widens one. Ignored by a test send.
+	Tenants *[]string `json:"tenants,omitempty"`
+	// AllTenants makes the destination every tenant's: the explicit way to widen a scoped
+	// one. It is refused beside a tenants list.
+	AllTenants bool `json:"all_tenants,omitempty"`
 }
 
 // NotifyDestination is the read shape: who owns it, whether it is open in the running
@@ -85,6 +93,9 @@ type NotifyDestination struct {
 	Source      string `json:"source"`
 	Live        bool   `json:"live"`
 	WebhookHost string `json:"webhook_host,omitempty"`
+	// Tenants is the tenants that may address the destination; absent, every tenant; an
+	// empty list, none.
+	Tenants *[]string `json:"tenants,omitempty"`
 }
 
 // NotifyDestinationKind is one kind that can be added, with its settings.

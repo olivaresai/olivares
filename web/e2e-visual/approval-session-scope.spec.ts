@@ -1,15 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import type { RunDTO } from '../src/features/agentops/types'
+import type { RunDTO } from '../src/lib/api/sessions/types'
 import type { ApprovalDTO } from '../src/features/governance/types'
 import { fixtureFor } from './fixtures'
 
 // Synthetic API state; the Go integration test separately crosses the real
 // approval service, immutable trail and Codex reply codec.
 const run: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: true,
+  reads_agent_transcripts: false,
   run_ref: 'scope-run',
   name: 'Review project files',
   provider_driver: 'codex',
@@ -117,7 +121,7 @@ for (const [surface, path, region] of [
     })
     await page.goto(path)
     const button = page.getByRole('button', {
-      name: 'Approve for this session',
+      name: 'Allow for this session',
       exact: true,
     })
     await expect(button).toBeVisible()

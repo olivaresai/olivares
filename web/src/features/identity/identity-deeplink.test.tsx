@@ -1,20 +1,20 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// the `?tab=` seam on Identity & NHI.
-//
-// The access map sends an operator here to review the origin identity of an observed access,
-// and the roster lives on the `inventory` tab. With the tab as plain local state seeded at
-// `federation`, that link landed on a different surface — the same "leads nowhere" this work
-// removes. The tabs are stubbed: what is under test is which tab a URL selects.
-//
-// and the seam only READ the parameter. Console and Claude policy write the new tab
-// back with `replace: true`; this one did not, and nothing said so, because the suite tested
-// only the landing. A shared deep link therefore reopened the roster whatever tab was on
-// screen. The write is here now, and so is the case that turns red without it.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+// People with the panels a licensed build adds (PANEL_EXTENSIONS.identityTabs). People is one
+// page (CONCEPT §1.1); a licensed build may add panels of its own beside it, and only then
+// does the page draw a tab strip: People first, then each panel the person may open, each
+// reachable by its `?tab=` link. A tab change REPLACES the history entry and keeps the rest
+// of the address. The panels and People are stubbed: what is under test is which one a URL
+// selects.
+import {
+  createTestQueryClient,
+  renderWithProviders,
+  withTestLicense,
+} from '@/test/intel'
+import type { QueryClient } from '@tanstack/react-query'
+import { screen } from '@testing-library/react'
 import { queryKeys } from '@/lib/api/query'
 import { liveCapabilityContext } from '@/lib/auth/capabilities'
 import { useCommandStore } from '@/stores/command'
@@ -27,9 +27,28 @@ import './i18n'
 
 import { fakeRouter } from '@/test/fake-router'
 
+// Two panels as the licensed overlay offers them: one every reader of identities may open,
+// one only a workspace administrator may.
 vi.mock('@/features/extensions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/extensions')>()),
-  PANEL_EXTENSIONS: { identityTabs: [] },
+  PANEL_EXTENSIONS: {
+    identityTabs: [
+      {
+        id: 'handovers',
+        group: 'people',
+        permission: 'sessions:workspace:admin',
+        label: () => 'Handovers',
+        Component: () => <div>Handovers mounted</div>,
+      },
+      {
+        id: 'posture',
+        group: 'posture',
+        permission: 'governance:identity:read',
+        label: () => 'Key & residency posture',
+        Component: () => <div>Posture mounted</div>,
+      },
+    ],
+  },
 }))
 
 const navigate = vi.fn()
@@ -41,16 +60,9 @@ vi.mock('@tanstack/react-router', async () => ({
   useRouter: () => undefined,
 }))
 
-// The Identity page's administration sections need `tenant:admin`; by default this principal
-// lacks it, so every case below sees exactly the identity sections /identity always had.
+// People is an organization admin's; by default this principal reads identities and is
+// not one.
 const auth = vi.hoisted(() => ({ admin: false }))
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    can: (p: string) =>
-      (p === 'tenant:admin' || p === 'membership:write') && auth.admin,
-    activeTenant: 't1',
-  }),
-}))
 vi.mock('@/features/console/people-tab', () => ({
   PeopleTab: ({ inviteRequested }: { inviteRequested?: boolean }) => (
     <div>
@@ -58,45 +70,28 @@ vi.mock('@/features/console/people-tab', () => ({
     </div>
   ),
 }))
-vi.mock('@/features/console/roles-tab', () => ({
-  RolesTab: () => <div>RolesTab mounted</div>,
-}))
-vi.mock('@/features/console/sso-tab', () => ({
-  SSOTab: () => <div>SSOTab mounted</div>,
-}))
-vi.mock('@/features/console/api-keys-tab', () => ({
-  ApiKeysTab: () => <div>ApiKeysTab mounted</div>,
-}))
 
-vi.mock('./federation', () => ({
-  FederationTab: () => <div>FederationTab mounted</div>,
-}))
-
-vi.mock('./nhi-roster', () => ({
-  NhiRosterTab: () => <div>NhiRosterTab mounted</div>,
-}))
-vi.mock('./mcp-auth', () => ({
-  McpAuthTab: () => <div>McpAuthTab mounted</div>,
-}))
-
-vi.mock('./privileged-login', () => ({
-  PrivilegedLoginTab: () => <div>PrivilegedLoginTab mounted</div>,
-}))
-
-import IdentityView from './identity-view'
+import IdentityView from './identity-page'
 
 function renderAt(search: string, client?: QueryClient) {
   fakeRouter.reset(`/identity${search}`)
   // The view listens for its ⌘K verb (Invite people), whose authority reads the query
   // cache, so it mounts inside a client as it does in the app.
-  const qc =
-    client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={qc}>
-      <IdentityView />
-    </QueryClientProvider>,
-  )
+  return renderWithProviders(<IdentityView />, {
+    queryClient: withTestLicense(client ?? createTestQueryClient(), 'business'),
+    auth: {
+      can: (p: string) =>
+        p === 'governance:identity:read' ||
+        ((p === 'tenant:admin' ||
+          p === 'membership:write' ||
+          p === 'sessions:workspace:admin') &&
+          auth.admin),
+      activeTenant: 't1',
+    },
+  })
 }
+
+const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent)
 
 beforeEach(() => {
   fakeRouter.reset('/identity')
@@ -104,68 +99,46 @@ beforeEach(() => {
   auth.admin = false
 })
 
-describe('IdentityView — ?tab= deep link', () => {
-  it('opens the identity inventory when the access map links to ?tab=inventory', () => {
-    renderAt('?tab=inventory')
-    expect(screen.getByText('NhiRosterTab mounted')).toBeInTheDocument()
-    expect(screen.queryByText('FederationTab mounted')).toBeNull()
-  })
-
-  it('Community keeps local sign-in and the inventory, and omits the Business identity panels', () => {
-    renderAt('?tab=federation')
-    for (const name of [
-      'NHI lifecycle',
-      'WIF graph',
-      'Key & residency posture',
-    ]) {
-      expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument()
-    }
-    expect(
-      screen.getByRole('tab', { name: 'Identity inventory' }),
-    ).toBeInTheDocument()
-    expect(screen.getByText('FederationTab mounted')).toBeInTheDocument()
-    expect(
-      screen.getByRole('tab', { name: /privileged login/i }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /TOTP/i })).toBeInTheDocument()
-  })
-
-  it('falls back to federation with no tab parameter', () => {
-    // Non-firing direction: a seam honouring any value would pass the case above and
-    // change what every plain visit to /identity shows.
-    renderAt('')
-    expect(screen.getByText('FederationTab mounted')).toBeInTheDocument()
-  })
-
-  it('falls back to federation for a tab that does not exist', () => {
-    renderAt('?tab=nope')
-    expect(screen.getByText('FederationTab mounted')).toBeInTheDocument()
-  })
-})
-
-describe('IdentityView — what a person who does not administer can do here', () => {
-  // TOTP and passkeys are the person's own, on any role, so "read-only" would be false here.
-  const OWN = /You can set up your own sign-in factors here\./
-
-  it('says what they can do and who changes the rest', () => {
-    renderAt('')
-    expect(screen.getByText(OWN)).toHaveTextContent(
-      'An organization admin changes the rest of this page.',
-    )
-  })
-
-  it('says nothing to an administrator', () => {
+describe('People with the panels a licensed build adds', () => {
+  it('draws one strip: People first, then the panels the person may open', () => {
     auth.admin = true
     renderAt('')
-    expect(screen.queryByText(OWN)).toBeNull()
+    expect(screen.getAllByRole('tablist')).toHaveLength(1)
+    expect(tabNames()).toEqual([
+      'People',
+      'Handovers',
+      'Key & residency posture',
+    ])
+    expect(screen.getByText('PeopleTab mounted')).toBeInTheDocument()
+  })
+
+  it('opens a panel by its link', () => {
+    auth.admin = true
+    renderAt('?tab=posture')
+    expect(screen.getByText('Posture mounted')).toBeInTheDocument()
+    expect(screen.queryByText('PeopleTab mounted')).toBeNull()
+  })
+
+  it('opens People for an address that names no tab it offers', () => {
+    auth.admin = true
+    renderAt('?tab=inventory')
+    expect(screen.getByText('PeopleTab mounted')).toBeInTheDocument()
+  })
+
+  it('offers anyone else the panels they may open, and no People', () => {
+    renderAt('')
+    expect(tabNames()).toEqual(['Key & residency posture'])
+    expect(screen.getByText('Posture mounted')).toBeInTheDocument()
+    expect(screen.queryByText(/PeopleTab mounted/)).toBeNull()
   })
 })
 
-describe('IdentityView — the URL follows a manual tab change', () => {
+describe('People with panels — the URL follows a manual tab change', () => {
   it('writes the new tab, REPLACING the history entry rather than pushing one', async () => {
     const user = userEvent.setup()
+    auth.admin = true
     renderAt('')
-    await user.click(screen.getByRole('tab', { name: /inventory|roster/i }))
+    await user.click(screen.getByRole('tab', { name: 'Handovers' }))
 
     expect(navigate).toHaveBeenCalledTimes(1)
     const arg = navigate.mock.calls[0]![0] as {
@@ -174,80 +147,28 @@ describe('IdentityView — the URL follows a manual tab change', () => {
       resetScroll: boolean
     }
     expect(arg.replace).toBe(true)
-    expect(arg.search({})).toEqual({ tab: 'inventory' })
+    expect(arg.search({ q: 'svc' })).toEqual({ q: 'svc', tab: 'handovers' })
     // Out of scroll restoration too, like the console's setter: a tab switch is not a
     // page change (console-tab-scroll-restoration, 2026-09-06).
     expect(arg.resetScroll).toBe(false)
   })
 
-  it('PRESERVES the parameters already on the URL instead of clearing them', async () => {
-    const user = userEvent.setup()
-    renderAt('?tab=federation')
-    await user.click(screen.getByRole('tab', { name: /inventory|roster/i }))
-
-    const arg = navigate.mock.calls[0]![0] as {
-      search: (p: Record<string, unknown>) => Record<string, unknown>
-    }
-    expect(arg.search({ q: 'svc', tab: 'federation' })).toEqual({
-      q: 'svc',
-      tab: 'inventory',
-    })
-  })
-
   it('does NOT navigate on the initial deep-linked render', () => {
     // Non-firing direction: writing while reading would fight the caller's own navigation.
-    renderAt('?tab=inventory')
+    auth.admin = true
+    renderAt('?tab=posture')
     expect(navigate).not.toHaveBeenCalled()
   })
 })
 
-describe('IdentityView — Identities & access (console remake slice 3)', () => {
-  it('for an administrator, adds people, roles, identity providers and API keys and opens People', () => {
-    auth.admin = true
-    renderAt('')
-    expect(screen.getByText('PeopleTab mounted')).toBeInTheDocument()
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    // The section list names its sections and nothing else: no group label above them.
-    expect(screen.getByRole('tablist').textContent).toBe(tabs.join(''))
-    for (const name of ['People', 'Roles', 'Identity provider', 'API keys'])
-      expect(tabs).toContain(name)
-    // The identity sections are all still there, after people and roles.
-    expect(tabs.indexOf('People')).toBe(0)
-    expect(tabs).toContain('Identity inventory')
-  })
-
-  it('without tenant:admin, offers exactly the identity sections and mounts no administration panel', () => {
-    renderAt('')
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(tabs).toHaveLength(5)
-    expect(tabs).not.toContain('People')
-    expect(
-      screen.queryByText(/PeopleTab|RolesTab|SSOTab|ApiKeysTab/),
-    ).toBeNull()
-  })
-
-  it('opens an administration section by deep link, and ignores it without the permission', () => {
-    auth.admin = true
-    const first = renderAt('?tab=apiKeys')
-    expect(screen.getByText('ApiKeysTab mounted')).toBeInTheDocument()
-    first.unmount()
-    auth.admin = false
-    renderAt('?tab=apiKeys')
-    expect(screen.getByText('FederationTab mounted')).toBeInTheDocument()
-    expect(screen.queryByText('ApiKeysTab mounted')).toBeNull()
-  })
-})
-
-describe('IdentityView — the Invite people verb (console remake slice 12)', () => {
+describe('People with panels — the Invite people verb', () => {
   it('opens People with its onboarding dialog requested in invite mode', async () => {
     auth.admin = true
     useTenantStore.setState({ activeTenant: 't1' })
     useSessionStore.setState({ credentialGeneration: 0 })
     useWorkspaceStore.setState({ activeWorkspace: null })
     useCommandStore.setState({ pendingAction: null, open: false, opener: null })
-    const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
+    const qc = createTestQueryClient()
     qc.setQueryData(queryKeys.whoami, {
       kind: 'user',
       user_id: 'u-1',
@@ -259,7 +180,7 @@ describe('IdentityView — the Invite people verb (console remake slice 12)', ()
     useCommandStore
       .getState()
       .setPendingAction('identity', 'invite', liveCapabilityContext(qc))
-    renderAt('?tab=federation', qc)
+    renderAt('?tab=posture', qc)
     expect(
       await screen.findByText('PeopleTab mounted · invite'),
     ).toBeInTheDocument()

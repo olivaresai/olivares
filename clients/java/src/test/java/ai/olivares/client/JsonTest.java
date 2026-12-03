@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package ai.olivares.client;
@@ -52,7 +52,7 @@ class JsonTest {
         // A surrogate pair reconstructs the full code point (😀, U+1F600).
         assertEquals("😀", Json.parse("\"\\uD83D\\uDE00\""));
         // Raw (already-UTF-16) non-ASCII passes through verbatim.
-        assertEquals("ñ€", Json.parse("\"ñ€\""));
+        assertEquals("ü€", Json.parse("\"ü€\""));
     }
 
     @Test
@@ -93,7 +93,7 @@ class JsonTest {
         assertEquals("\"a\\\"b\\\\c\"", Json.write("a\"b\\c"));
         // Control characters become a six-char escape; printable non-ASCII is emitted raw.
         assertEquals("\"\\u0001\"", Json.write("\u0001"));
-        assertEquals("\"ñ\"", Json.write("ñ"));
+        assertEquals("\"ü\"", Json.write("ü"));
     }
 
     @Test

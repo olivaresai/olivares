@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -482,16 +482,16 @@ func TestColorNeverCarriesMeaning(t *testing.T) {
 	plain := rendered(testModel(80, 24, false))
 	color := rendered(testModel(80, 24, true))
 	if plain == color {
-		t.Fatal("the colour renderer emitted no SGR, so the comparison below proves nothing")
+		t.Fatal("the color renderer emitted no SGR, so the comparison below proves nothing")
 	}
 	if got := termrender.StripANSI(color); got != plain {
-		t.Fatalf("stripping colour changed the screen:\ncolour:\n%s\nplain:\n%s", got, plain)
+		t.Fatalf("stripping color changed the screen:\ncolor:\n%s\nplain:\n%s", got, plain)
 	}
 	if !strings.Contains(color, "\x1b[32m") {
-		t.Fatalf("the selected row carried no colour:\n%q", color)
+		t.Fatalf("the selected row carried no color:\n%q", color)
 	}
 	if strings.Contains(plain, "\x1b[") {
-		t.Fatalf("a renderer with colour off emitted an escape sequence: %q", plain)
+		t.Fatalf("a renderer with color off emitted an escape sequence: %q", plain)
 	}
 }
 

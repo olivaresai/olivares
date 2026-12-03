@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -13,10 +13,14 @@ import {
   AccountUsage,
   AtLimit,
   limitReached,
+  UsageMeter,
+  UsageMeters,
+  UsagePace,
   UsageWindows,
   useWindowName,
+  windowPace,
 } from './account-usage'
-import type { ProviderAccountUsage } from './types'
+import type { ProviderAccountUsage } from '@/lib/api/sessions/types'
 
 const win = (
   window: string,
@@ -38,6 +42,37 @@ describe('AccountUsage', () => {
     // The week comes first whatever order the engine sent.
     expect(container.textContent).toBe('17% of the week · 42% of 5 hours')
     expect(findRawI18nKeys(container)).toEqual([])
+  })
+
+  // V11, U7: where an account is named, when each window shown resets: the line's title,
+  // and read aloud after the figures, which stay as they are.
+  it('says when each window resets, in its title and read after the figures', () => {
+    const { container } = render(
+      <AccountUsage
+        usage={[
+          win('five_hour', 42, {
+            label: '5-hour',
+            resets_at: '2030-01-01T16:41:00Z',
+          }),
+          win('seven_day', 17, {
+            label: 'Weekly',
+            resets_at: '2030-01-04T18:28:00Z',
+          }),
+        ]}
+      />,
+    )
+    const line = screen.getByTestId('account-usage')
+    expect(line.getAttribute('title')).toMatch(
+      /^Weekly resets .+ · 5-hour resets .+$/,
+    )
+    expect(container.textContent).toMatch(
+      /^17% of the week · 42% of 5 hours\. Weekly resets .+ · 5-hour resets .+$/,
+    )
+    // Without a reset time the line has no title and nothing more to read.
+    const { container: bare } = render(
+      <AccountUsage usage={[win('seven_day', 17)]} />,
+    )
+    expect(bare.textContent).toBe('17% of the week')
   })
 
   it('leaves out a window the tool did not report; it is unknown, not 0 %', () => {
@@ -68,9 +103,10 @@ describe('AccountUsage', () => {
       win('seven_day', 75, { resets_at: '2030-01-03T10:00:00Z' }),
       win('seven_day:fable', 0, { label: 'Weekly (Fable)' }),
     ]
-    expect(render(<AccountUsage usage={usage} />).container.textContent).toBe(
-      '75% of the week',
-    )
+    // The share line names the week alone (then when it resets, read aloud), never the cap.
+    const line = render(<AccountUsage usage={usage} />).container
+    expect(line.textContent).toMatch(/^75% of the week\. Weekly resets /)
+    expect(line).not.toHaveTextContent(/Fable/)
     const detail = render(<UsageWindows usage={usage} />).container
     const [week, fable] = within(detail).getAllByRole('listitem')
     expect(week).toHaveTextContent('Weekly 75%')
@@ -140,6 +176,71 @@ describe('AccountUsage', () => {
       '80% of 5 hours',
     )
     expect(limitReached([win('five_hour', 80)])).toBeUndefined()
+  })
+})
+
+// S3: the account's bar is over the limit once one of its shares is at 100 %.
+describe('UsageMeter', () => {
+  it('draws the bar over the limit when a window is at 100 %, amber near it', () => {
+    const fill = () =>
+      document.querySelector('[data-slot="meter"]')!.firstElementChild!
+    const { rerender } = render(
+      <UsageMeter usage={[win('five_hour', 100), win('seven_day', 40)]} />,
+    )
+    expect(fill()).toHaveClass('bg-bad')
+    rerender(
+      <UsageMeter usage={[win('five_hour', 85), win('seven_day', 40)]} />,
+    )
+    expect(fill()).toHaveClass('bg-warn')
+    expect(fill()).not.toHaveClass('bg-bad')
+  })
+})
+
+// The Limits list draws one meter per window an account is judged by: five hours, then the
+// week, each named for a screen reader and saying its figure in words.
+describe('UsageMeters', () => {
+  const meters = () => screen.queryAllByRole('meter')
+  const fillOf = (meter: HTMLElement) => meter.firstElementChild!
+
+  it('draws one named meter for 5 hours and one for the week, in that order', () => {
+    render(
+      <UsageMeters usage={[win('seven_day', 84), win('five_hour', 41.6)]} />,
+    )
+    expect(meters().map((m) => m.getAttribute('aria-label'))).toEqual([
+      '5-hour',
+      'Weekly',
+    ])
+    expect(meters().map((m) => m.getAttribute('aria-valuenow'))).toEqual([
+      '42',
+      '84',
+    ])
+    expect(meters()[1]).toHaveAttribute('aria-valuetext', 'Weekly 84%')
+  })
+
+  it('draws only the windows the tool reported, never a 0 % bar for the rest', () => {
+    render(<UsageMeters usage={[win('five_hour', 9)]} />)
+    expect(meters()).toHaveLength(1)
+    expect(meters()[0]).toHaveAttribute('aria-label', '5-hour')
+  })
+
+  it('is amber from 80 %, over the limit at 100 %, and each bar by its own figure', () => {
+    render(
+      <UsageMeters usage={[win('five_hour', 100), win('seven_day', 85)]} />,
+    )
+    expect(fillOf(meters()[0])).toHaveClass('bg-bad')
+    expect(fillOf(meters()[1])).toHaveClass('bg-warn')
+    expect(fillOf(meters()[1])).not.toHaveClass('bg-bad')
+  })
+
+  it('draws nothing for an account with no figure, or whose window has reset', () => {
+    const { container, rerender } = render(<UsageMeters usage={undefined} />)
+    expect(container).toBeEmptyDOMElement()
+    rerender(
+      <UsageMeters
+        usage={[win('five_hour', 40, { resets_at: '2020-01-01T10:00:00Z' })]}
+      />,
+    )
+    expect(container).toBeEmptyDOMElement()
   })
 })
 
@@ -231,5 +332,66 @@ describe('accessibility', () => {
       rules: { 'color-contrast': { enabled: false } },
     })
     expect(results.violations.map((v) => v.id)).toEqual([])
+  })
+})
+
+describe('windowPace and UsagePace (U7 / G6)', () => {
+  it('classifies burn rate against elapsed fraction of active 5-hour and weekly windows', () => {
+    const now = Date.now()
+    const halfFiveHour = new Date(now + 2.5 * 3600_000).toISOString()
+    const halfWeek = new Date(now + 3.5 * 24 * 3600_000).toISOString()
+
+    expect(
+      windowPace(win('five_hour', 52, { resets_at: halfFiveHour }), now)
+        ?.status,
+    ).toBe('on_track')
+    expect(
+      windowPace(win('five_hour', 75, { resets_at: halfFiveHour }), now)
+        ?.status,
+    ).toBe('ahead_of_pace')
+    expect(
+      windowPace(win('seven_day', 20, { resets_at: halfWeek }), now)?.status,
+    ).toBe('under_pace')
+    expect(
+      windowPace(win('seven_day', 100, { resets_at: halfWeek }), now)?.status,
+    ).toBe('at_limit')
+    expect(windowPace(win('five_hour', 40), now)).toBeUndefined()
+  })
+
+  it('renders pace badges in UsageWindows, markers in UsageMeters, and optional showPace in AccountUsage with zero raw i18n keys', async () => {
+    const now = Date.now()
+    const reset5h = new Date(now + 2.5 * 3600_000).toISOString()
+    const reset7d = new Date(now + 3.5 * 24 * 3600_000).toISOString()
+    const antigravityUsage = [
+      win('five_hour', 78, { label: '5-hour', resets_at: reset5h }),
+      win('seven_day', 48, { label: 'Weekly', resets_at: reset7d }),
+    ]
+
+    const { container } = render(
+      <div>
+        <AccountUsage usage={antigravityUsage} showPace />
+        <UsageWindows usage={antigravityUsage} />
+        <UsageMeters usage={antigravityUsage} />
+        <UsagePace
+          usage={win('five_hour', 15, { label: '5-hour', resets_at: reset5h })}
+          nowMs={now}
+        />
+      </div>,
+    )
+    expect(findRawI18nKeys(container)).toEqual([])
+    const paces = screen.getAllByTestId('usage-pace')
+    expect(paces.map((el) => el.getAttribute('data-pace'))).toEqual([
+      'on_track',
+      'ahead_of_pace',
+      'ahead_of_pace',
+      'on_track',
+      'under_pace',
+    ])
+    expect(screen.getAllByTestId('pace-marker')).toHaveLength(2)
+
+    const axeRes = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    })
+    expect(axeRes.violations.map((v) => v.id)).toEqual([])
   })
 })

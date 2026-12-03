@@ -8,7 +8,7 @@ description: >-
 
 import { Aside } from '@astrojs/starlight/components'
 
-Olivares AI es un producto de seguridad que corre en tus propios hosts y construye un
+Olivares AI corre en tus propios hosts y construye un
 mapa de lo que cada agente puede tocar. Eso hace que un fallo del proveedor equivalga a
 una brecha del cliente — por eso el producto está diseñado para superar un pentest
 empresarial desde el primer día, y el modelo de amenazas se publica, no se oculta.
@@ -45,7 +45,7 @@ evidencia a nivel de código.
   lectura/escritura, fuente, confianza, timestamp — **nunca** payloads, cuerpos SQL,
   secretos o PII. *Lo que no se almacena no puede filtrarse.*
 - **Autoalojado = sin proveedor en la ruta de datos.** No hay telemetría obligatoria ni
-  egreso del plano de control de forma predeterminada, y el proveedor queda fuera de
+  llamadas salientes a Olivares AI de forma predeterminada, y Olivares AI queda fuera de
   las rutas de observación y enforcement. Al proveedor solo se le llega cuando le pides algo — `olivares upgrade`, o una descarga
   por suscripción de módulos comerciales y sus actualizaciones — nunca como efecto de ejecutar. Y `olivares upgrade --endpoint` apunta incluso eso a tu propio mirror.
   Solo cruza el perímetro del cliente lo que este configura para que lo cruce: llamadas a
@@ -78,7 +78,7 @@ Hay **cuatro fronteras de confianza**:
 4. `core → store`
 
 ```text
-  CUSTOMER INFRASTRUCTURE                         CONTROL PLANE (self-hosted or managed)
+  CUSTOMER INFRASTRUCTURE                         SERVER (self-hosted or managed)
   ┌─ Collectors (edge) ───────────────┐           ┌─ Engine (Go) ───────────────────────────┐
   │ • OTLP receiver (agents)          │           │ Ingest + event bus                       │
   │ • MCP / skills introspection      │ ──mTLS──▶  │ Connector SDK · Module runtime           │
@@ -112,7 +112,7 @@ que la aborda (no una cuadrícula exhaustiva).
 
 ## Contra qué *no* protege este modelo
 
-Ser honesto sobre los bordes del modelo es parte del modelo:
+Exponer los bordes del modelo es parte del modelo:
 
 - **Un root del host / superusuario de base de datos** puede alterar el ledger local en
   disco. El hash-chain hace las reescrituras previas al checkpoint criptográficamente
@@ -124,10 +124,10 @@ Ser honesto sobre los bordes del modelo es parte del modelo:
 - **La cobertura del access map es escalonada** (limpia en almacenes auditados, con
   pérdidas en algunos, imposible de reconstruir pasivamente en otros). Una arista
   ausente no es prueba de que un acceso no ocurriera — lee
-  [Honestidad y límites](/es/start/honesty-and-limits/).
+  [Límites](/es/start/honesty-and-limits/).
 - **Un host de colector comprometido** es un evento serio; el colector corre en solo
   lectura con privilegios mínimos y sin listener entrante para reducir ese radio de
-  impacto, pero el compromiso del host queda fuera de lo que el control plane por sí
+  impacto, pero el compromiso del host queda fuera de lo que Olivares AI por sí
   solo puede prevenir.
 
 ## Relacionado

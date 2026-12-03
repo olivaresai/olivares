@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -76,7 +76,7 @@ const ManifestSchemaVersion = 1
 type Manifest struct {
 	SchemaVersion int        `json:"schema_version"`
 	Channel       string     `json:"channel"`
-	Version       string     `json:"version"`               // MAJOR.MINOR of the release this manifest points at
+	Version       string     `json:"version"`               // MAJOR.MINOR.PATCH of the release this manifest points at
 	MinVersion    string     `json:"min_version,omitempty"` // a direct jump requires current >= this
 	ReleasedAt    time.Time  `json:"released_at"`
 	Security      bool       `json:"security,omitempty"`   // this release carries a security fix
@@ -211,14 +211,14 @@ func ParseManifest(b []byte) (Manifest, error) {
 		return Manifest{}, manifestErr("release: manifest channel %q is not one of %s", m.Channel, strings.Join(Channels, "|"))
 	}
 	if _, err := ParseVersion(m.Version); err != nil || IsUnstamped(m.Version) {
-		return Manifest{}, manifestErr("release: manifest version %q is not a valid MAJOR.MINOR version", m.Version)
+		return Manifest{}, manifestErr("release: manifest version %q is not a valid semver", m.Version)
 	}
 	if m.Edition != "" && !validEdition(m.Edition) {
 		return Manifest{}, manifestErr("release: manifest edition %q is not a lowercase slug of at most 32 characters", m.Edition)
 	}
 	if m.MinVersion != "" {
 		if _, err := ParseVersion(m.MinVersion); err != nil || IsUnstamped(m.MinVersion) {
-			return Manifest{}, manifestErr("release: manifest min_version %q is not a valid MAJOR.MINOR version", m.MinVersion)
+			return Manifest{}, manifestErr("release: manifest min_version %q is not a valid semver", m.MinVersion)
 		}
 	}
 	if m.Rollout.Percentage != nil && (*m.Rollout.Percentage < 0 || *m.Rollout.Percentage > 100) {
@@ -422,32 +422,32 @@ func ExpectedArtifactName(version, goos, goarch, variant string) string {
 // ceremony-side change must not make on its own. Named here rather than silently skipped
 // because the row that ordered this work requires adversarial review before it lands.
 //
-// ⛔ NI EL EJE `set` ENTRA EN EL NOMBRE — declarado NO NECESARIO el 2026-08-19 (fila C02-02),
-// porque la fila llegaba con una premisa que el código desmiente. C02-03/C02-04 publican
-// `enterprise/<version>/<set>/olivares_<v>_<os>_<arch>.tar.gz`: el conjunto viaja en la CLAVE R2 y
-// el basename no cambia, y se preguntó si el contrato OTA obliga a nombrarlo también en el fichero.
-// No obliga, y las tres razones son comprobables:
+// ⛔ NOR DOES THE `set` AXIS ENTER THE NAME — declared NOT NEEDED on 2026-08-19,
+// because the code already carries the set in the artifact path:
+// `enterprise/<version>/<set>/olivares_<v>_<os>_<arch>.tar.gz`: the set travels in the R2 KEY and
+// the basename does not change, and it was asked whether the OTA contract requires naming it in the file too.
+// It does not, and the three reasons are verifiable:
 //
-//  1. ExpectedArtifactName tiene UN llamador de producción — la línea de abajo, dentro de esta
-//     misma función. Es una COMPROBACIÓN de ceremonia, no un compositor de rutas: no hay descarga
-//     que pueda cambiar por lo que diga.
-//  2. El párrafo de arriba ya rehúsa ensanchar la clave de duplicado a (os, arch, variant), y el
-//     conjunto es exactamente el mismo eje un paso más allá. Un manifiesto lleva un conjunto, así
-//     que el conjunto YA está desambiguado por CUÁL manifiesto se lee. Meterlo en el nombre sin
-//     ensanchar la clave sería decorativo; ensancharla está rehusado ahí arriba con su motivo.
-//  3. Y la premisa —«el motor pedirá la ruta vieja»— es falsa en el carril enterprise, porque el
-//     motor NO PIDE NINGUNA RUTA: gatedSource.fetchArtifact ignora el artefacto (parámetro `_`) y
-//     downloadGated emite GET <endpoint>/download?token&os&arch&channel&kind
-//     (cmd/olivares/cmd_upgrade_source.go:104 · cmd/olivares/cmd_upgrade.go:745-760). Sin versión,
-//     sin conjunto, sin clave. El layout del publicador es INVISIBLE para el motor, así que no
-//     existe ninguna «ruta vieja» que pueda pedir. Quien sí compone ruta es communitySource
-//     (`<base>/<channel>/<filename>`, :77), y ése es el carril comunitario, que no lleva conjuntos.
+//  1. ExpectedArtifactName has ONE production caller — the line below, inside this
+//     same function. It is a ceremony CHECK, not a path composer: there is no download
+//     that could change because of what it says.
+//  2. The paragraph above already refuses to widen the duplicate key to (os, arch, variant), and the
+//     set is exactly the same axis one step further. A manifest carries one set, so
+//     the set is ALREADY disambiguated by WHICH manifest is read. Putting it in the name without
+//     widening the key would be decorative; widening it is refused up there with its reason.
+//  3. And the premise —«the engine will ask for the old path»— is false in the enterprise lane, because the
+//     engine ASKS FOR NO PATH: gatedSource.fetchArtifact ignores the artifact (parameter `_`) and
+//     downloadGated emits GET <endpoint>/download?token&os&arch&channel&kind
+//     (cmd/olivares/cmd_upgrade_source.go:104 · cmd/olivares/cmd_upgrade.go:745-760). No version,
+//     no set, no key. The publisher's layout is INVISIBLE to the engine, so there is
+//     no «old path» it could ask for. The one that does compose a path is communitySource
+//     (`<base>/<channel>/<filename>`, :77), and that is the community lane, which carries no sets.
 //
-// ⇒ Lo que esta declaración deja FIJADO para quien venga: el cliente manda cuatro cosas —token, os,
-// arch, channel— y nada más, así que **cualquier** derivación de la clave R2 tiene que ser función
-// de esas cuatro. Una derivación que necesite la versión o el conjunto como entrada explícita del
-// cliente no es implementable sin cambiar el protocolo, y ese límite vive aquí para que no se
-// vuelva a descubrir desde el lado del nombre del fichero.
+// ⇒ What this declaration leaves FIXED for whoever comes next: the client sends four things —token, os,
+// arch, channel— and nothing else, so **any** derivation of the R2 key has to be a function
+// of those four. A derivation that needs the version or the set as an explicit input from the
+// client is not implementable without changing the protocol, and that limit lives here so that it is not
+// rediscovered from the file-name side.
 //
 // This lives on the SUPPLY-CHAIN seam (CrossCheckChecksums), not in ParseManifest:
 // the client trusts the publisher's signature for filenames, whereas the ceremony is
@@ -624,7 +624,7 @@ func (m Manifest) CheckPolicy(now time.Time, b PolicyBounds) (warnings []string,
 	if mv := strings.TrimSpace(m.MinVersion); mv != "" {
 		minV, perr := ParseVersion(mv)
 		if perr != nil {
-			refuse("min_version %q is not a valid MAJOR.MINOR version", mv)
+			refuse("min_version %q is not a valid semver", mv)
 		} else if tgt, terr := ParseVersion(m.Version); terr == nil && Compare(minV, tgt) >= 0 {
 			// EQUAL is a kill switch too, not just GREATER: MinTooOld is
 			// Compare(current, min) < 0, so min_version == version fails every node
@@ -961,7 +961,9 @@ type UpgradePlan struct {
 // gate; it does not enforce policy (anti-rollback/min-version refusal is the caller's,
 // so `--force-rollback` can override with an audit trail).
 func (m Manifest) PlanUpgrade(currentVersionStr, goos, goarch, installID string, now time.Time) (UpgradePlan, error) {
-	cur, err := ParseVersion(currentVersionStr)
+	// The current version is a build's (a release candidate included); the target is a
+	// published release.
+	cur, err := ParseBuildVersion(currentVersionStr)
 	if err != nil {
 		return UpgradePlan{}, err
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 // method and the body the engine's routes take, through the real client.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 
 interface Sent {
   method: string
@@ -43,10 +43,12 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('agentOpsApi snooze and done', () => {
   it('sends each mark to its own route, with the moment as the only body', async () => {
-    await agentOpsApi.snooze('run_1', '2030-01-02T09:00:00.000Z')
-    await agentOpsApi.unsnooze('run_1')
-    await agentOpsApi.markDone('run_1')
-    await agentOpsApi.unmarkDone('run_1')
+    await agentOpsApi.snooze('run_1', '2030-01-02T09:00:00.000Z', {
+      tenant: 't1',
+    })
+    await agentOpsApi.unsnooze('run_1', { tenant: 't1' })
+    await agentOpsApi.markDone('run_1', { tenant: 't1' })
+    await agentOpsApi.unmarkDone('run_1', { tenant: 't1' })
     expect(sent).toEqual([
       {
         method: 'POST',

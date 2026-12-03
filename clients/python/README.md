@@ -1,7 +1,9 @@
 # olivares-client
 
-First-party Python client for the Olivares AI control plane REST API (`/v1`).
+First-party Python client for the Olivares AI server REST API (`/v1`).
 Standard library only; Python ≥ 3.10. Apache-2.0.
+
+From the exported source tree, install with `python3 -m pip install ./clients/python`.
 
 ```python
 from olivares_client import Client
@@ -18,7 +20,7 @@ pagination, Retry-After-aware retries for rate-limited calls and the stability
 policy's deprecation signal (RFC 9745 `Deprecation` / RFC 8594 `Sunset`
 response headers → one `DeprecationWarning` per endpoint, or your
 `on_deprecation` callback). The operation layer (`_operations.py`) is generated
-from the published OpenAPI snapshot by `task sdk:generate` — do not edit it.
+from the published OpenAPI snapshot by `task sdk:generate`. Do not edit it.
 
 Ordinary operations accept per-call headers separately from query parameters.
 For example, pass `headers={"Idempotency-Key": "reviewed-update"}` when applying

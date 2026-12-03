@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -278,7 +278,7 @@ func TestTaskUpdateSettlementFailureWithholdsResponse(t *testing.T) {
 		t.Errorf("unsettled outcome code = %d, want -31012", code)
 	}
 	// The claim is burned: a same-operation retry is a status replay only.
-	aud.fakeEvidenceJournal.settleFail = false
+	aud.settleFail = false
 	w2 := httptest.NewRecorder()
 	rs.ServeHTTP(w2, taskReq(token, methodTasksUpdate, opKeyedTaskUpdate))
 	if got := up.count(methodTasksUpdate); got != 1 {
@@ -438,12 +438,12 @@ func TestTaskAdmissionDenyCompensationAnchoredCancelsOnce(t *testing.T) {
 	}
 	// TWO distinct operations claimed: the tools/call parent AND the compensating
 	// cancel (stage-3 code claimed only the parent — the cancel ran unclaimed).
-	if got := aud.fakeEvidenceJournal.opCount(); got != 2 {
+	if got := aud.opCount(); got != 2 {
 		t.Errorf("claimed operations = %d, want 2 (parent tools/call + compensation cancel)", got)
 	}
 	// The compensation cancel (the most recent claim) settled completed.
-	comp := aud.fakeEvidenceJournal.lastBinding()
-	if got := aud.fakeEvidenceJournal.settledState(comp.OperationID); got != DispatchCompleted {
+	comp := aud.lastBinding()
+	if got := aud.settledState(comp.OperationID); got != DispatchCompleted {
 		t.Errorf("compensation settled state = %q, want completed", got)
 	}
 }
@@ -546,7 +546,7 @@ func TestTrackFenceRefusalQuarantinesInsteadOfRegistering(t *testing.T) {
 		}
 		// Whatever happened, no mcp.task.track operation may have settled
 		// completed: the registration effect never ran under a valid fence.
-		if got := aud.fakeEvidenceJournal.settledCount(DispatchCompleted); got != 2 {
+		if got := aud.settledCount(DispatchCompleted); got != 2 {
 			// parent tools/call + compensation cancel; the track claim stays unsettled.
 			t.Errorf("settled completed operations = %d, want 2 (parent + compensation, NOT the registration)", got)
 		}
@@ -610,8 +610,8 @@ func TestTrackAnchorFailureCompensationAnchoredCancelsOnce(t *testing.T) {
 	if got := up.count(methodTasksCancel); got != 1 {
 		t.Errorf("upstream tasks/cancel calls = %d, want EXACTLY 1 (anchored compensation)", got)
 	}
-	comp := aud.fakeEvidenceJournal.lastBinding()
-	if got := aud.fakeEvidenceJournal.settledState(comp.OperationID); got != DispatchCompleted {
+	comp := aud.lastBinding()
+	if got := aud.settledState(comp.OperationID); got != DispatchCompleted {
 		t.Errorf("compensation settled state = %q, want completed", got)
 	}
 }
@@ -694,10 +694,10 @@ func TestTaskCapDenySettlesTrackBlockedAndCompensates(t *testing.T) {
 	// stops the track REGISTRATION before it ever applies (taskLedger.insert
 	// refused atomically — nothing was registered). It stays `blocked`; a
 	// `withheld` here would falsely claim the registration effect was produced.
-	if got := aud.fakeEvidenceJournal.settledCount(DispatchBlocked); got != 1 {
+	if got := aud.settledCount(DispatchBlocked); got != 1 {
 		t.Errorf("blocked settlements = %d, want 1 (the capped track operation: its effect never applied)", got)
 	}
-	if got := aud.fakeEvidenceJournal.settledCount(DispatchWithheld); got != 0 {
+	if got := aud.settledCount(DispatchWithheld); got != 0 {
 		t.Errorf("withheld settlements = %d, want 0: no observed effect was withheld on this flow", got)
 	}
 }
@@ -722,10 +722,10 @@ func TestCancelActiveTasksSweepEvidenceGated(t *testing.T) {
 			t.Errorf("upstream cancels = %d, want 2", got)
 		}
 		// One evidence-bound operation PER task, each settled completed.
-		if got := aud.fakeEvidenceJournal.opCount(); got != 2 {
+		if got := aud.opCount(); got != 2 {
 			t.Errorf("claimed sweep operations = %d, want 2 (one per task)", got)
 		}
-		if got := aud.fakeEvidenceJournal.settledCount(DispatchCompleted); got != 2 {
+		if got := aud.settledCount(DispatchCompleted); got != 2 {
 			t.Errorf("settled completed sweep operations = %d, want 2", got)
 		}
 	})
@@ -874,7 +874,7 @@ func TestTaskGetForwardsCanonicalBytesAndEvidenceIdentity(t *testing.T) {
 	if fwd.OperationID == "" || fwd.EffectDigest == "" || fwd.FenceToken != "epoch-1" {
 		t.Errorf("upstream request lacks the evidence identity/fence: %+v", fwd)
 	}
-	if got := aud.fakeEvidenceJournal.settledState(fwd.OperationID); got != DispatchCompleted {
+	if got := aud.settledState(fwd.OperationID); got != DispatchCompleted {
 		t.Errorf("tasks/get settled state = %q, want completed", got)
 	}
 }
@@ -1158,7 +1158,7 @@ func TestSweepCompletedUpstreamErrorIsNotACancellation(t *testing.T) {
 	}
 	// The evidence is still honest: the operation settled `completed` (the round
 	// trip happened) — the SUCCESS verdict is what must not be inferred from it.
-	if got := aud.fakeEvidenceJournal.settledCount(DispatchCompleted); got != 1 {
+	if got := aud.settledCount(DispatchCompleted); got != 1 {
 		t.Errorf("settled completed operations = %d, want 1 (the round trip IS completed)", got)
 	}
 }
@@ -1244,7 +1244,7 @@ func TestSweepNeverRepeatsAnUnsettledCancellation(t *testing.T) {
 		t.Error("an unsettled cancellation must be reported")
 	}
 	aud.fakeEvidenceJournal.mu.Lock()
-	aud.fakeEvidenceJournal.settleFail = false
+	aud.settleFail = false
 	aud.fakeEvidenceJournal.mu.Unlock()
 	if _, err := rs.CancelActiveTasks(context.Background(), nil, "stop-2"); err == nil {
 		t.Error("the second sweep must still refuse (the previous outcome never recorded)")
@@ -1338,17 +1338,17 @@ func (a *hookAuditor) Record(ctx context.Context, dec ToolDecision, binding sdk.
 
 func (a *hookAuditor) BeforeEffect(ctx context.Context, rec GateRecord) sdk.EvidenceReceipt {
 	if a.onBeforeEffect != nil {
-		a.onBeforeEffect(a.taskAuditor.fakeEvidenceJournal.action(rec.Binding.OperationID))
+		a.onBeforeEffect(a.action(rec.Binding.OperationID))
 	}
-	return a.taskAuditor.fakeEvidenceJournal.BeforeEffect(ctx, rec)
+	return a.fakeEvidenceJournal.BeforeEffect(ctx, rec) //nolint:staticcheck // QF1008: the journal's BeforeEffect, which this one wraps; a.BeforeEffect is this method
 }
 
 func (a *hookAuditor) Settle(ctx context.Context, out GateOutcome) GateSettlement {
-	action := a.taskAuditor.fakeEvidenceJournal.action(out.Record.Binding.OperationID)
+	action := a.action(out.Record.Binding.OperationID)
 	if a.onSettle != nil {
 		a.onSettle(action)
 	}
-	s := a.taskAuditor.fakeEvidenceJournal.Settle(ctx, out)
+	s := a.fakeEvidenceJournal.Settle(ctx, out) //nolint:staticcheck // QF1008: the journal's Settle, which this one wraps; a.Settle is this method
 	if a.onSettleDone != nil {
 		a.onSettleDone(action)
 	}
@@ -1591,8 +1591,8 @@ func TestRevokedToolCompensationIgnoresTheClientOperationKey(t *testing.T) {
 	}
 	// Exactly one compensation operation was claimed for this task.
 	comps := 0
-	for _, id := range aud.fakeEvidenceJournal.claimedOperations() {
-		if aud.fakeEvidenceJournal.action(id) == taskActionCompensation {
+	for _, id := range aud.claimedOperations() {
+		if aud.action(id) == taskActionCompensation {
 			comps++
 		}
 	}
@@ -1653,7 +1653,7 @@ func TestStrictTaskHandleValidation(t *testing.T) {
 		result string
 	}{
 		{"whitespace-ambiguous id", `{"resultType":"task","taskId":" task-ws ","status":"working"}`},
-		{"case-alias status", `{"resultType":"task","taskId":"task-x","status":"working","Status":"cancelled"}`},
+		{"case-alias status", `{"resultType":"task","taskId":"task-x","status":"working","Status":"cancelled"}`}, //nolint:misspell // external protocol value
 		{"case-alias id", `{"resultType":"task","taskId":"task-x","TaskId":"task-evil","status":"working"}`},
 		{"duplicate id member", `{"resultType":"task","taskId":"task-x","taskId":"task-evil","status":"working"}`},
 		{"unknown status", `{"resultType":"task","taskId":"task-x","status":"pretend"}`},
@@ -1735,9 +1735,9 @@ func TestTaskStatusSyncRefusesAmbiguousResults(t *testing.T) {
 		// test, so every case still discriminates the rule it was written for (a
 		// round-4 body would now be refused for missing Task fields alone, which
 		// would make these subtests vacuous rather than stronger).
-		{"case-alias status", `{"resultType":"complete","taskId":"task-sync","status":"working","Status":"cancelled",` +
+		{"case-alias status", `{"resultType":"complete","taskId":"task-sync","status":"working","Status":"cancelled",` + //nolint:misspell // external protocol value
 			`"createdAt":"2026-06-08T12:00:00Z","lastUpdatedAt":"2026-06-08T12:00:01Z","ttlMs":null}`},
-		{"foreign task id", `{"resultType":"complete","taskId":"task-other","status":"cancelled",` +
+		{"foreign task id", `{"resultType":"complete","taskId":"task-other","status":"cancelled",` + //nolint:misspell // external protocol value
 			`"createdAt":"2026-06-08T12:00:00Z","lastUpdatedAt":"2026-06-08T12:00:01Z","ttlMs":null}`},
 		{"unknown status", `{"resultType":"complete","taskId":"task-sync","status":"vanished",` +
 			`"createdAt":"2026-06-08T12:00:00Z","lastUpdatedAt":"2026-06-08T12:00:01Z","ttlMs":null}`},
@@ -2190,10 +2190,10 @@ func TestPreForwardRevalidationRefusesAStaleOrQuarantinedRecord(t *testing.T) {
 			// the lease refusal runs BEFORE Upstream.Forward, so `blocked` states
 			// its narrowed truth ("nothing reached the upstream") and the cancel
 			// custodian's retryability inference from it is legitimate here.
-			if got := base.fakeEvidenceJournal.settledCount(DispatchBlocked); got != 1 {
+			if got := base.settledCount(DispatchBlocked); got != 1 {
 				t.Errorf("blocked settlements = %d, want 1 (stopped before the effect)", got)
 			}
-			if got := base.fakeEvidenceJournal.settledCount(DispatchWithheld); got != 0 {
+			if got := base.settledCount(DispatchWithheld); got != 0 {
 				t.Errorf("withheld settlements = %d, want 0: nothing was fetched on this flow", got)
 			}
 		})
@@ -2578,7 +2578,7 @@ func TestTaskUpdateResultIsAckOnlyAndNeverConfirmsStatus(t *testing.T) {
 	t.Run("a status-bearing update result can neither mutate nor retire the record", func(t *testing.T) {
 		up := &taskUpstream{fn: func(req UpstreamRequest) (json.RawMessage, error) {
 			if req.Method == methodTasksUpdate {
-				return json.RawMessage(`{"resultType":"complete","taskId":"task-ack-only","status":"cancelled"}`), nil
+				return json.RawMessage(`{"resultType":"complete","taskId":"task-ack-only","status":"cancelled"}`), nil //nolint:misspell // external protocol value
 			}
 			return json.RawMessage(`{}`), nil
 		}}
@@ -2590,7 +2590,7 @@ func TestTaskUpdateResultIsAckOnlyAndNeverConfirmsStatus(t *testing.T) {
 		if w.Code != http.StatusBadGateway {
 			t.Errorf("status = %d, want 502 (an ack-only violation is not relayed); body=%s", w.Code, w.Body.String())
 		}
-		if strings.Contains(w.Body.String(), "cancelled") {
+		if strings.Contains(w.Body.String(), "cancelled") { //nolint:misspell // external protocol value
 			t.Errorf("the unauthoritative status reached the client: %s", w.Body.String())
 		}
 		after, ok := rs.taskLedger.get("task-ack-only")
@@ -2671,7 +2671,7 @@ func TestTaskUpdateResultIsAckOnlyAndNeverConfirmsStatus(t *testing.T) {
 			// Task state may never ride on an acknowledgement.
 			"status":              `{"resultType":"complete","status":"working"}`,
 			"taskId":              `{"resultType":"complete","taskId":"t"}`,
-			"aliased status":      `{"resultType":"complete","Status":"cancelled"}`,
+			"aliased status":      `{"resultType":"complete","Status":"cancelled"}`, //nolint:misspell // external protocol value
 			"inputRequests":       `{"resultType":"complete","inputRequests":{}}`,
 			"unknown member":      `{"resultType":"complete","x":1}`,
 			"_meta case alias":    `{"resultType":"complete","_Meta":{}}`,

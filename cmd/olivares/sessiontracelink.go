@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,9 +6,11 @@ package main
 
 import (
 	"net/http"
+	"strings"
+
+	oteltrace "go.opentelemetry.io/otel/trace"
 
 	obstrace "github.com/olivaresai/olivares/core/observability/trace"
-	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 // linkSessionTrace installs the caller session's GenAI agent-span context on
@@ -33,4 +35,14 @@ func linkSessionTrace(next http.Handler, resolve func(string) (oteltrace.SpanCon
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// gatewayBearerToken is the credential a client sends: an Authorization bearer, else the
+// x-api-key header the Anthropic clients send.
+func gatewayBearerToken(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return strings.TrimSpace(r.Header.Get("x-api-key"))
 }

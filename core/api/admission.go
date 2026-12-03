@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,12 +50,20 @@ import (
 // behind it. AuthorizeRoute checks the same floor as its own precondition: two doors on
 // purpose, one predicate (auth.RouteMetadata.RequiresStepUp).
 func (s *Server) admit(ctx context.Context, req auth.Request, denial error, governed routeGovernance) (auth.RouteAuthorizationWitness, error) {
+	witness, err := s.decide(ctx, req, denial, governed)
+	return witness, s.namedRefusal(ctx, req, err)
+}
+
+// decide is admit without the wording of its refusal: Admits asks it, because an
+// in-handler question discards the refusal and must not pay for its sentence.
+func (s *Server) decide(ctx context.Context, req auth.Request, denial error, governed routeGovernance) (auth.RouteAuthorizationWitness, error) {
 	var none auth.RouteAuthorizationWitness
 	if denial == nil || denial == errForbidden {
 		// A refusal must stay a refusal: a nil denial would read as an admission.
-		// The plain one names the permission it lacked; a concealing
-		// route's store.ErrNotFound is kept exactly as the route chose it.
-		denial = forbiddenFor(req.Permission, req.Tenant.IsSystem())
+		// The plain one names the permission it lacked and what the route
+		// asks beyond it; a concealing route's store.ErrNotFound is kept exactly as
+		// the route chose it.
+		denial = forbiddenForRoute(req.Permission, req.Tenant.IsSystem(), req.Route)
 	}
 	p := req.Principal
 	// Dedicated orchestration collection authority is the immutable credential
@@ -90,7 +98,11 @@ func (s *Server) admit(ctx context.Context, req auth.Request, denial error, gove
 			// retain their authorization path, as does governed evidence below.
 			authorize = s.authz.AuthorizeDisclosure
 		}
-		if dec := authorize(ctx, req); !dec.Allow {
+		dec := authorize(ctx, req)
+		if sink, ok := ctx.Value(admitDecisionKey{}).(*auth.Decision); ok {
+			*sink = dec
+		}
+		if !dec.Allow {
 			return none, denial
 		}
 		return none, nil
@@ -125,7 +137,10 @@ func (s *Server) admit(ctx context.Context, req auth.Request, denial error, gove
 				return err
 			})
 			if err != nil {
-				s.log.Error("api: tenant owner admission audit unavailable", "err", err)
+				auth.DecisionNotMade(decisionCtx)
+				if !auth.CallerLeft(decisionCtx) {
+					s.log.Error("api: tenant owner admission audit unavailable", "err", err)
+				}
 				return none, auth.ErrRouteUndecided
 			}
 		}
@@ -140,6 +155,11 @@ func (s *Server) admit(ctx context.Context, req auth.Request, denial error, gove
 	// two answers have different remedies. It was already served this way before the witness path.
 	case errors.Is(aerr, auth.ErrStepUpRequired):
 		return none, auth.ErrStepUpRequired
+
+	// The step-up policy could not be read: nobody said no and no ceremony would help, so it
+	// keeps its own answer (503 policy_unavailable), before any denial and any row read.
+	case errors.Is(aerr, auth.ErrStepUpPolicyUnavailable):
+		return none, aerr
 
 	// ⛔ THE THIRD STATE, which did NOT EXIST on this path before the witness: a decision that
 	// could not be established used to be served as a denial. It has its own shape (503) and
@@ -167,7 +187,20 @@ func (s *Server) admit(ctx context.Context, req auth.Request, denial error, gove
 // principal's confining workspace (auth.Request.WithinConfinement), so a workspace-confined
 // admin stays an admin there. Any refusal is false, and so is an evaluation error, which the
 // authorizer fails closed: a caller cannot tell an outage from a denial.
+//
+// It asks with the engine's authority, as route admission does: a request carries its
+// principal's workspace-confinement mark after its own authorization
+// (withModuleRequestBoundary), and that mark is for the module's data. Asked under it, the
+// governance engine's own reads through its boot ModuleData ran confined, a kind with no
+// workspace lineage was refused, and the question became a deny for every confined caller.
+// The caller's context keeps its mark.
 func (s *Server) Admits(ctx context.Context, req auth.Request) bool {
-	_, err := s.admit(ctx, req.WithinConfinement(), errForbidden, false)
+	ctx = context.WithValue(ctx, ctxKeyModuleBoundary, nil)
+	_, err := s.decide(ctx, req.WithinConfinement(), errForbidden, false)
 	return err == nil
 }
+
+// admitDecisionKey asks admit's ungoverned door to leave the engine's decision in the
+// *auth.Decision it carries (ModuleContext.RefusedForWantOfGrant). Nothing else sets it, and
+// a refusal before the engine decides (a step-up) leaves the zero decision.
+type admitDecisionKey struct{}

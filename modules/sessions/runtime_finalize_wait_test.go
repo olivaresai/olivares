@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,34 +33,34 @@ func TestTheFinalizeWaitIsABackstopAndNotABudget(t *testing.T) {
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
 	ctx := context.Background()
 
-	// ⛔ LA DIRECCIÓN 1 CORRE UNA CARRERA Y PUEDE PERDERLA — Y AL PERDERLA, ESTE TEST ACUSABA AL
-	// CÓDIGO. Lo señaló un contraste externo y lo confirmé con un mutante.
+	// ⛔ DIRECTION 1 RUNS A RACE AND CAN LOSE IT — AND WHEN IT LOST, THIS TEST BLAMED THE
+	// CODE. An external cross-check pointed it out and I confirmed it with a mutant.
 	//
-	// `waitWorkRuntimeFinalized` devuelve `true` ÚNICAMENTE por el caso `<-lr.finalizedCh`, así
-	// que `true` significa exactamente una cosa: el canal estaba cerrado, o sea que el run SÍ
-	// había finalizado. Nunca significa que el plazo fallara. Por eso el `t.Fatal` que había aquí
-	// —«con un plazo de 1 ns el run no puede haber finalizado»— era **falso de raíz**: el run sí
-	// puede haber finalizado, si la finalización le gana la carrera al test.
+	// `waitWorkRuntimeFinalized` returns `true` ONLY through the `<-lr.finalizedCh` case, so
+	// `true` means exactly one thing: the channel was closed, i.e. the run HAD finalized. It never
+	// means that the deadline failed. So the `t.Fatal` that was here
+	// —"with a 1 ns deadline the run cannot have finalized"— was **false at the root**: the run can
+	// have finalized, if finalization wins the race against the test.
 	//
-	// Y la lectura no bloqueante de abajo NO cierra ese agujero, sólo lo ESTRECHA — escribí que
-	// «lo cierra» y lo retiro. Entre su `default` y el `select` de dentro del ayudante queda una
-	// ventana; si el planificador desaloja la gorrutina justo ahí, la finalización termina y los
-	// DOS casos quedan listos. Go elige entonces uniformemente (spec del `select`), de modo que
-	// el rojo salía la mitad de las veces.
+	// And the non-blocking read below does NOT close that hole, it only NARROWS it — I wrote that
+	// it "closes it" and I withdraw that. Between its `default` and the `select` inside the helper a
+	// window remains; if the scheduler preempts the goroutine right there, finalization completes and
+	// BOTH cases are ready. Go then chooses uniformly (the `select` spec), so
+	// the red showed up half the time.
 	//
-	// MEDIDO, no razonado — 20 corridas por columna, mutante que ensancha la ventana con 50 ms:
+	// MEASURED, not reasoned — 20 runs per column, a mutant that widens the window by 50 ms:
 	//
-	//	test tal cual .................  0 rojos de 20
-	//	con la ventana ensanchada ..... 10 rojos de 20   <- el 50 % que predice la moneda
+	//	test as is ....................  0 reds out of 20
+	//	with the window widened ....... 10 reds out of 20   <- the 50 % the coin predicts
 	//
-	// EL ARREGLO NO ES ESPERAR MÁS NI AFINAR LA GUARDA: una tirada en la que la finalización gana
-	// no mide nada, así que se DESCARTA y se repite con un run nuevo. Si se pierden todas, la
-	// respuesta correcta es la TERCERA —«no pude mirar»—, y no un rojo que le cuelga al código una
-	// carrera del instrumento.
-	const intentos = 8
+	// THE FIX IS NOT TO WAIT LONGER OR TO TUNE THE GUARD: a draw in which finalization wins
+	// measures nothing, so it is DISCARDED and repeated with a new run. If all are lost, the
+	// right answer is the THIRD one —"could not check"—, and not a red that blames the code for a
+	// race in the instrument.
+	const attempts = 8
 	var lr *liveRun
-	perdidas := 0
-	for i := 0; i < intentos; i++ {
+	lost := 0
+	for i := 0; i < attempts; i++ {
 		dto, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
 			Transport: TransportStreamJSON, Isolation: IsolationNative,
 			Actor: "user:u1", ActorKind: model.ActorUser,
@@ -73,108 +73,108 @@ func TestTheFinalizeWaitIsABackstopAndNotABudget(t *testing.T) {
 			t.Fatalf("run %s has no live handle", dto.RunRef)
 		}
 
-		// El proceso muere. A partir de aquí la finalización es trabajo REAL: tres viajes al
-		// store (runtime_bridge.go:253, :273, :279) antes de que se cierre `finalizedCh`.
+		// The process dies. From here on finalization is REAL work: three trips to the
+		// store (runtime_bridge.go:253, :273, :279) before `finalizedCh` is closed.
 		fr.lastProc().finish(0)
 
-		// Si ya finalizó, no hay finalización EN VUELO que cronometrar: tirada descartada.
+		// If it already finalized, there is no finalization IN FLIGHT to time: draw discarded.
 		select {
 		case <-cand.finalizedCh:
-			perdidas++
+			lost++
 			continue
 		default:
 		}
 
-		// DIRECCIÓN 1 · con un plazo imposible, el veredicto es «no finalizó».
-		veredicto := waitWorkRuntimeFinalized(cand, time.Nanosecond)
+		// DIRECTION 1 · with an impossible deadline, the verdict is "did not finalize".
+		verdict := waitWorkRuntimeFinalized(cand, time.Nanosecond)
 
-		// ⛔ Y LA VALIDEZ DE LA TIRADA SE COMPRUEBA, NO SE SUPONE. Mi primer arreglo daba la
-		// tirada por buena en cuanto el veredicto era `false`, y ESO ERA UN VERDE FALSO —lo
-		// cazó el mismo mutante que había cazado el rojo falso, ensanchando la ventana 50 ms:
+		// ⛔ AND THE VALIDITY OF THE DRAW IS CHECKED, NOT ASSUMED. My first fix took the
+		// draw as good as soon as the verdict was `false`, and THAT WAS A FALSE GREEN —the same
+		// mutant that had caught the false red caught it, widening the window by 50 ms:
 		//
-		//	rojo falso (antes del arreglo) ....... 10 rojos de 20
-		//	verde falso (arreglo a medias) ....... 20 PASAN de 20, sin medir nada
+		//	false red (before the fix) ....... 10 reds out of 20
+		//	false green (half fix) ........... 20 PASS out of 20, measuring nothing
 		//
-		// La razón es la misma moneda por el otro lado: si `finalizedCh` YA está cerrado y el
-		// plazo YA venció, los dos casos del `select` están listos y Go elige uniformemente.
-		// Cuando elige el temporizador devuelve `false` — y `false` sobre un run que ya había
-		// finalizado no dice que el plazo cortara nada: no había nada que cortar.
+		// The reason is the same coin from the other side: if `finalizedCh` is ALREADY closed and the
+		// deadline has ALREADY passed, both cases of the `select` are ready and Go chooses uniformly.
+		// When it picks the timer it returns `false` — and `false` on a run that had already
+		// finalized does not say that the deadline cut anything off: there was nothing to cut.
 		//
-		// Por eso la condición de validez es una POSCONDICIÓN OBSERVADA, no una suposición
-		// sobre tiempos: la tirada vale sólo si el veredicto fue `false` **y** el canal sigue
-		// abierto, o sea que quedaba finalización EN VUELO que el plazo pudiera cortar.
-		abierto := true
+		// That is why the validity condition is an OBSERVED POSTCONDITION, not an assumption
+		// about timing: the draw counts only if the verdict was `false` **and** the channel is still
+		// open, i.e. there was finalization IN FLIGHT that the deadline could cut.
+		open := true
 		select {
 		case <-cand.finalizedCh:
-			abierto = false
+			open = false
 		default:
 		}
-		if veredicto || !abierto {
-			perdidas++
+		if verdict || !open {
+			lost++
 			continue
 		}
 		lr = cand
 		break
 	}
 	if lr == nil {
-		t.Skipf("NO PUDE MIRAR: en %d intentos la finalización ganó SIEMPRE la ventana entre la "+
-			"guarda y la espera de 1 ns, así que no hubo ninguna finalización en vuelo que "+
-			"cronometrar. No es un rojo —no acusa al código— pero tampoco es un verde: si esto "+
-			"pasa de forma sostenida, la finalización se ha vuelto tan rápida que este test ya no "+
-			"separa las dos explicaciones y hay que rediseñarlo", intentos)
+		t.Skipf("COULD NOT CHECK: in %d attempts finalization ALWAYS won the window between the "+
+			"guard and the 1 ns wait, so there was no finalization in flight to "+
+			"time. It is not a red —it does not blame the code— but it is not a green either: if this "+
+			"keeps happening, finalization has become so fast that this test no longer "+
+			"separates the two explanations and it has to be redesigned", attempts)
 	}
-	// DIRECCIÓN 2 · el MISMO run, con un plazo generoso, SÍ finaliza.
+	// DIRECTION 2 · the SAME run, with a generous deadline, DOES finalize.
 	//
-	// Aquí está la carga de la prueba: si el veredicto cambia sin que cambie nada del run, lo
-	// que decidía era el PLAZO. Si no cambiara, habría un cuelgue de verdad y la atribución
-	// sería del código — que es la otra explicación, y ésta es la que la descartaría.
+	// The burden of proof is here: if the verdict changes while nothing about the run changes, what
+	// decided it was the DEADLINE. If it did not change, there would be a real hang and the blame
+	// would lie with the code — which is the other explanation, and this is what would rule it out.
 	start := time.Now()
 	ok := waitWorkRuntimeFinalized(lr, 30*time.Second)
 	elapsed := time.Since(start)
 
-	// ⛔ EL LOG DE TIRADAS DESCARTADAS VA AQUÍ, DESPUÉS DE PARAR EL CRONÓMETRO. Estaba entre la
-	// poscondición de validez y `start`, así que su E/S caía DENTRO de la ventana medida y
-	// `elapsed` infra-informaba — la dirección insegura, porque `elapsed >= budget` es lo que
-	// tiene que poder enrojecer.
-	if perdidas > 0 {
-		t.Logf("FINALIZE_WAIT|tiradas_descartadas=%d|de=%d", perdidas, intentos)
+	// ⛔ THE LOG OF DISCARDED DRAWS GOES HERE, AFTER STOPPING THE STOPWATCH. It used to sit between the
+	// validity postcondition and `start`, so its I/O fell INSIDE the measured window and
+	// `elapsed` under-reported — the unsafe direction, because `elapsed >= budget` is what
+	// has to be able to go red.
+	if lost > 0 {
+		t.Logf("FINALIZE_WAIT|discarded_attempts=%d|of=%d", lost, attempts)
 	}
 	if !ok {
-		t.Fatal("el run NO finaliza ni con 30 s: entonces no es un plazo apretado, es un " +
-			"cuelgue real en la ruta de finalize y la atribución sí es del código")
+		t.Fatal("the run does NOT finalize even with 30 s: so it is not a tight deadline, it is a " +
+			"real hang in the finalize path and the blame does lie with the code")
 	}
 
-	// ⛔ Y SE PUBLICA EL TRAMO, que es la cifra que el diagnóstico necesitaba y no tenía.
-	// Medir el test entero no sirve: incluye `createRun` y el montaje. Esto es SÓLO la
-	// finalización, y es lo único comparable con los 3 s de `finalizeWaitBudget`.
-	t.Logf("FINALIZE_WAIT|elapsed=%s|budget=%s|margen=%s", elapsed, finalizeWaitBudget,
+	// ⛔ AND THE SPAN IS PUBLISHED, which is the figure the diagnosis needed and did not have.
+	// Timing the whole test is no use: it includes `createRun` and the setup. This is ONLY
+	// finalization, and it is the only thing comparable with the 3 s of `finalizeWaitBudget`.
+	t.Logf("FINALIZE_WAIT|elapsed=%s|budget=%s|margin=%s", elapsed, finalizeWaitBudget,
 		finalizeWaitBudget-elapsed)
 	if elapsed >= finalizeWaitBudget {
-		// ⛔ ESTO ERA UN `t.Logf` Y POR TANTO NO ERA NADA. Lo cazó un contraste externo y es
-		// mi propia trampa fichada: *un número que sólo avisa*. El test podía PASAR en el
-		// caso exacto que existe para detectar — el tramo de finalize cruzando el plazo por
-		// omisión — porque escribía una línea y seguía. Un control que no puede enrojecer
-		// no es un control; es documentación con formato de código.
+		// ⛔ THIS WAS A `t.Logf` AND THEREFORE WAS NOTHING. An external cross-check caught it and it is
+		// my own filed trap: *a number that only warns*. The test could PASS in the
+		// exact case it exists to detect — the finalize span crossing the default deadline
+		// — because it wrote a line and carried on. A control that cannot go red
+		// is not a control; it is documentation formatted as code.
 		//
-		// Ahora falla, y puede hacerlo porque el test es SERIAL: el número mide la ruta de
-		// finalize, no la carga de la caja. Si esto se pone en paralelo, esta aserción hay
-		// que quitarla en el MISMO cambio — medirían cosas distintas.
-		t.Fatalf("el tramo de finalize (%s) CRUZA el plazo por omisión (%s): aquí el "+
-			"«did not finalize» no es intermitente, es seguro — y el plazo es el sospechoso, "+
-			"no el código", elapsed, finalizeWaitBudget)
+		// Now it fails, and it can do so because the test is SERIAL: the number measures the finalize
+		// path, not the load on the box. If this is ever made parallel, this assertion
+		// has to be removed in the SAME change — they would measure different things.
+		t.Fatalf("the finalize span (%s) CROSSES the default deadline (%s): here "+
+			"the \"did not finalize\" is not intermittent, it is certain — and the deadline is the suspect, "+
+			"not the code", elapsed, finalizeWaitBudget)
 	}
 }
 
-// TestTheFinalizeBudgetIsNotRaisedToSilenceARed fija el valor por omisión.
+// TestTheFinalizeBudgetIsNotRaisedToSilenceARed pins the default value.
 //
-// No vigila un comportamiento: vigila una TENTACIÓN. Cuando este plazo corte de nuevo bajo carga,
-// la reacción barata es subirlo — y subirlo convierte un rojo ruidoso en una espera larga que
-// acaba en el mismo sitio, sin que nadie vuelva a mirar. Si hay que cambiarlo, que sea con este
-// test delante y con la medida que lo justifique, no de pasada.
+// It does not watch a behavior: it watches a TEMPTATION. When this deadline cuts again under load,
+// the cheap reaction is to raise it — and raising it turns a noisy red into a long wait that
+// ends up in the same place, without anyone looking again. If it has to change, let it be with this
+// test in front of you and with the measurement that justifies it, not in passing.
 func TestTheFinalizeBudgetIsNotRaisedToSilenceARed(t *testing.T) {
 	if finalizeWaitBudget != 3*time.Second {
-		t.Fatalf("finalizeWaitBudget = %s, y estaba en 3s. Si lo has subido para acallar un "+
-			"rojo, el rojo sigue ahí y ahora tarda más en aparecer: mide la ruta de finalize "+
-			"(tres viajes al store) antes de mover este número", finalizeWaitBudget)
+		t.Fatalf("finalizeWaitBudget = %s, and it was 3s. If you raised it to silence a "+
+			"red, the red is still there and now takes longer to show up: measure the finalize path "+
+			"(three trips to the store) before moving this number", finalizeWaitBudget)
 	}
 }

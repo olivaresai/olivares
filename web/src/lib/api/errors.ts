@@ -1,14 +1,32 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ApiErrorCode, ErrorEnvelope } from './types'
+
+const PAID_EDITIONS = ['engineer', 'business', 'enterprise'] as const
+export type PaidEdition = (typeof PAID_EDITIONS)[number]
+
+export function isPaidEdition(value: unknown): value is PaidEdition {
+  return (PAID_EDITIONS as readonly unknown[]).includes(value)
+}
+
+/** The codes that send a person to an edition, from an engine that names none yet. */
+const EDITION_REFUSALS = [
+  'edition_required',
+  'business_required',
+  'addon_requires_license',
+  // A valid license that is not activated on this server:
+  // the edition's own answer, not the person's role, read as its own line (edition-note.tsx).
+  'license_not_activated',
+]
 
 /**
  * ApiError is a typed failure from the engine's REST API. It carries the HTTP
  * status, the stable non-leaking error code (core/api/errors.go), the human
  * message and the X-Request-ID (for support/correlation). The UI maps these to
  * consistent UX: 401 → re-login, 403 → a clear "not authorized" state (never a
- * generic red toast), 409 setup_required → the setup flow, etc.
+ * generic red toast), an edition refusal → the edition line, 409 setup_required
+ * → the setup flow, etc.
  */
 export class ApiError extends Error {
   readonly status: number
@@ -50,6 +68,16 @@ export class ApiError extends Error {
     this.retryAfter = retryAfter
   }
 
+  /** The refusal a console without a capability's code gives itself: the answer the engine
+   * gives above the edition (403 edition_required), naming the edition and the capability,
+   * so the page says it through the edition line like any other edition refusal. */
+  static editionRequired(edition: PaidEdition, capability: string): ApiError {
+    return new ApiError(403, 'edition_required', '', undefined, {
+      edition,
+      capability,
+    })
+  }
+
   /** detailString reads one structured detail as a non-empty string, or
    * undefined when it is absent or not a string. */
   detailString(key: string): string | undefined {
@@ -60,7 +88,25 @@ export class ApiError extends Error {
   get isUnauthenticated(): boolean {
     return this.status === 401
   }
+  /** The product's edition answers, not the person's role: any answer that names a
+   * paid edition, and the refusal codes of an engine that names none yet (403
+   * edition_required or addon_requires_license, 501 business_required). Its words are
+   * the edition line, never a permission. */
+  get isEditionRefusal(): boolean {
+    return (
+      isPaidEdition(this.detailString('edition')) ||
+      EDITION_REFUSALS.includes(this.code)
+    )
+  }
+  /** A refusal by ROLE: a 403 that is not an edition refusal. Step-up and tenant
+   * admission are 403 too; they keep their own branches, read first. */
   get isForbidden(): boolean {
+    return this.status === 403 && !this.isEditionRefusal
+  }
+  /** Every 403, role or edition alike: what `isForbidden` answered before an edition
+   * refusal had its own words. For logic that treats both the same (stop a retry,
+   * close a dialog, leave a read to the reporter), never to choose words. */
+  get isForbiddenOrEdition(): boolean {
     return this.status === 403
   }
   get isNotFound(): boolean {
@@ -75,9 +121,9 @@ export class ApiError extends Error {
   /** The action was refused for ASSURANCE, not for role: the operator may do
    * this, but the session must be elevated by a phishing-resistant ceremony
    * first (403 step_up_required — core/api/errors.go:224). Branch on THIS before
-   * `isForbidden`, which is only a status: both are 403, and reporting a step-up
-   * as "not authorized" tells the operator to go ask for a role they already
-   * hold. The remedy is the step-up ceremony, never a generic toast. */
+   * `isForbidden`, which a step-up satisfies too (a 403 that is no edition refusal):
+   * reporting a step-up as "not authorized" tells the operator to go ask for a role
+   * they already hold. The remedy is the step-up ceremony, never a generic toast. */
   get isStepUpRequired(): boolean {
     return this.code === 'step_up_required'
   }
@@ -97,19 +143,19 @@ export class NetworkError extends Error {
   }
 }
 
-/** ¿Es este fallo la FRONTERA open-core, y no una avería?
+/** Is this failure the open-core BOUNDARY, and not a breakdown?
  *
- *  Se detecta por ESTADO, nunca casando el mensaje: 501 es el motor diciendo «esta capacidad
- *  vive en un add-on que no está enlazado» (`modules/compliance/nis2incident.go:121-126`,
- *  `modules/reporting/enterprise.go:104` y sus hermanas). El mensaje es prosa y se reescribe;
- *  el estado es el contrato. **Una consola que pinta esto en rojo enseña a los operadores a
- *  desconfiar de los errores de verdad.**
+ *  It is detected by STATUS, never by matching the message: 501 is the engine saying «this capability
+ *  lives in an add-on that is not linked» (`modules/compliance/nis2incident.go:121-126`,
+ *  `modules/reporting/enterprise.go:104` and its siblings). The message is prose and gets rewritten;
+ *  the status is the contract. **A console that paints this red teaches operators to
+ *  distrust real errors.**
  *
- *  ⛔ VIVÍA DENTRO DE `features/compliance/api.ts` y se sube aquí porque `reporting` necesita la
- *  MISMA regla: sus tres informes enterprise contestan 501 con el motor sin cablear
- *  (`enterprise.go:104-106`). Copiarla habría sido duplicar una regla SEMÁNTICA, que es como se
- *  produce la deriva — el día que una de las dos aprenda otro estado, la otra no. Compliance la
- *  re-exporta, así que ningún importador cambia. */
+ *  ⛔ IT LIVED INSIDE `features/compliance/api.ts` and is lifted here because `reporting` needs the
+ *  SAME rule: its three enterprise reports answer 501 with the engine unwired
+ *  (`enterprise.go:104-106`). Copying it would have meant duplicating a SEMANTIC rule, which is how
+ *  drift happens — the day one of the two learns another status, the other does not. Compliance
+ *  re-exports it, so no importer changes. */
 export function isOpenCoreSeam(error: unknown): boolean {
   return error instanceof ApiError && error.status === 501
 }

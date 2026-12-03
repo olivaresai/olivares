@@ -1,12 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +23,7 @@ import (
 func TestCheckpointerWritesVerifiableAnchor(t *testing.T) {
 	ctx := context.Background()
 	eng, err := boot(ctx, bootConfig{
-		DataDir: t.TempDir(), Engine: "sqlite", Logger: slog.Default(), DemoSeed: true,
+		DataDir: t.TempDir(), Engine: "sqlite", Version: "test", Logger: slog.Default(), DemoSeed: true,
 	})
 	if err != nil {
 		t.Fatalf("boot: %v", err)
@@ -57,7 +59,7 @@ func TestCheckpointerWritesVerifiableAnchor(t *testing.T) {
 // no-op (no panic, no checkpoint), for deployments that drive checkpoints out of band.
 func TestCheckpointerDisabled(t *testing.T) {
 	ctx := context.Background()
-	eng, err := boot(ctx, bootConfig{DataDir: t.TempDir(), Engine: "sqlite", Logger: slog.Default(), DemoSeed: true})
+	eng, err := boot(ctx, bootConfig{DataDir: t.TempDir(), Engine: "sqlite", Version: "test", Logger: slog.Default(), DemoSeed: true})
 	if err != nil {
 		t.Fatalf("boot: %v", err)
 	}
@@ -76,4 +78,30 @@ func TestCheckpointerDisabled(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// TestCheckpointerStopKeepsToItsBound: stop's context bounds the final checkpoint (serve passes
+// finalCheckpointBound). When it has ended, stop returns at once and says so at WARN, and the
+// shutdown goes on: the tip stays signed by the last checkpoint and the next start anchors it.
+func TestCheckpointerStopKeepsToItsBound(t *testing.T) {
+	ctx := context.Background()
+	eng, err := boot(ctx, bootConfig{DataDir: t.TempDir(), Engine: "sqlite", Version: "test", Logger: slog.Default(), DemoSeed: true})
+	if err != nil {
+		t.Fatalf("boot: %v", err)
+	}
+	defer func() { _ = eng.Close() }()
+
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	cp := startCheckpointer(eng.signer, eng.store, time.Hour, log, eng.metrics)
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	started := time.Now()
+	cp.stop(ended)
+	if elapsed := time.Since(started); elapsed > finalCheckpointBound {
+		t.Errorf("stop took %s with its context already ended, beyond its %s bound", elapsed, finalCheckpointBound)
+	}
+	if !strings.Contains(logged.String(), "final audit checkpoint not written in time; the next start anchors the tip") {
+		t.Errorf("stop did not warn that the final checkpoint was cut: %q", logged.String())
+	}
 }

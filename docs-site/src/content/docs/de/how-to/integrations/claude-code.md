@@ -1,11 +1,11 @@
 ---
 title: Claude Code integrieren
 description: >-
-  Claude Code in die Governance-Control-Plane einbinden: den Connector, Managed
+  Claude Code unter die Olivares-AI-Governance stellen: den Connector, Managed
   Settings, den governed PEP-Hook und die Anzeige in der Konsole im laufenden Betrieb.
 ---
 
-Diese Integration bindet Claude Code in die Governance-Control-Plane ein, ohne Olivares AI zu
+Diese Integration stellt Claude Code unter die Governance von Olivares AI, ohne Olivares AI zu
 einem obligatorischen Proxy zu machen. Der `claude`-Connector empfängt OTLP-Telemetrie und
 Hook-Events, korreliert Sessions und erfasst R/RW-Zugriffe, Kosten und Findings. Wenn präventive
 Kontrolle erforderlich ist, fragt der verwaltete Hook `olivares claude-hook` den lokalen
@@ -31,7 +31,7 @@ Sie authentifizieren den Sender nicht; jeder erreichbare Host könnte daher Tele
 Der governte PEP ist eine getrennte Oberfläche: Er verwendet einen eigenen lokalen Socket,
 authentifiziert jede Anfrage und zeichnet jede Entscheidung auf.
 
-1. Öffnen Sie die **Control console** (`/console`) und wählen Sie den Tab **Connectors**. Das
+1. Öffnen Sie **Administration** (`/console`) und wählen Sie den Tab **Connectors**. Das
    Connector-Roster ist global: Ein Superadmin-Konto ist erforderlich. Speichern, Testen und
    Neuladen folgen der Richtlinie für zusätzliche administrative Authentifizierung
    (`admin_step_up`, standardmäßig `none`).
@@ -85,7 +85,7 @@ OTLP mit dem Protokoll `grpc`; daher verwendet der obige Endpoint Receiver `4317
 HTTP-Receiver `4318`. Die Datei gehört in die verwaltete Systemebene, nicht in das `HOME` der
 Session.
 
-Der PEP-Server ist aktiviert, wenn Olivares mit einer über `OLIVARES_HOOK_PEP_CONFIG` angegebenen
+Der PEP-Server ist aktiviert, wenn Olivares AI mit einer über `OLIVARES_HOOK_PEP_CONFIG` angegebenen
 Datei startet. Das folgende Beispiel ist eine gültige Policy für einen Tenant:
 
 ```json
@@ -112,7 +112,7 @@ Datei startet. Das folgende Beispiel ist eine gültige Policy für einen Tenant:
 }
 ```
 
-Von Olivares gestartete Sessions erhalten kurzlebige Werte für `OLIVARES_HOOK_PEP_URL`,
+Von Olivares AI gestartete Sessions erhalten kurzlebige Werte für `OLIVARES_HOOK_PEP_URL`,
 `OLIVARES_HOOK_PEP_TOKEN`, `OLIVARES_HOOK_PEP_TENANT` und die Agent-Zuordnung. Bei einer
 unabhängig gestarteten Session muss der Betreiber diese Werte über den Secrets-Kanal bereitstellen;
 schreiben Sie sie nicht in `managed-settings.json`. Wenn der Endpoint fehlt oder nicht verfügbar
@@ -122,11 +122,11 @@ Verwenden Sie für einen zunächst nicht blockierenden Rollout den Modus `observ
 zukünftigen RFC3339-Wert für `observe_until`. Diese Ausnahme ist temporär: Ein fehlender,
 ungültiger oder abgelaufener Zeitstempel wird zu `enforce`. Plattforminvarianten — einschließlich
 Identität, Tenant, Kill Switch, Firewall und fail-closed-Fehlern — bleiben durchgesetzt, während
-Business-Regeln beobachtet werden.
+Olivares AI Business-Regeln beobachtet werden.
 
 Eine Session, die immer wieder abgelehnt wird, wird an eine Person übergeben. Erreicht ein Lauf
 3 Ablehnungen in Folge oder insgesamt 20, durch Policy, Firewall oder Plattformregeln, unterbricht
-Olivares seinen Turn, wenn jemand ihn beobachtet, und stoppt ihn, wenn niemand ihn beobachtet. Der
+Olivares AI seinen Turn, wenn jemand ihn beobachtet, und stoppt ihn, wenn niemand ihn beobachtet. Der
 Lauf zeigt dann `needs_person` mit den letzten Gründen, und ein Eintrag `sessions.run.denial_budget`
 wird in das Ledger geschrieben. Lehnt eine Person eine Prüfung ab, zählt das nicht, und ein
 erlaubter Tool-Aufruf setzt die Zählung der Ablehnungen in Folge zurück. Eine Eingabe einer
@@ -134,8 +134,8 @@ Person beginnt ein neues Budget. Ändern Sie die Limits pro Tenant mit
 `"denial_budget": {"consecutive": 3, "total": 20}`; ein weggelassenes Feld behält seinen
 Standardwert.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up-Authentifizierung erforderlich — AAL3 (Hardware, phishing-resistent)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up-Authentifizierung erforderlich — AAL3 (Hardware, phishing-resistent)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
 
 ## CLI-Nutzung
 
@@ -218,26 +218,26 @@ Diese Sonde prüft den lokalen Client und keine entfernte Policy-Entscheidung. T
 Produktion außerdem eine erlaubte Regel, eine verweigerte Regel und eine `ask`-Anfrage mit fester
 Identität, bevor Sie den Rollout ausweiten.
 
-## Control Console
+## Konsole
 
 Das Hinzufügen einer Quelle erzeugt keine historischen Daten. Nach dem Neuladen des Rosters und
 dem Empfang des ersten Events können Betreiber die folgenden Ansichten verwenden:
 
 | Ort | Anzeige | Interpretation des Zustands |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Name, Typ `claude`, Modus, nicht geheime Konfiguration, Roster-Status sowie Speicher- und Reload-Aktionen. | „Gespeichert“ beweist Persistenz. Es beweist nicht, dass ein Event eingetroffen ist. |
+| **Administration > Connectors** (`/console`) | Name, Typ `claude`, Modus, nicht geheime Konfiguration, Roster-Status sowie Speicher- und Reload-Aktionen. | „Gespeichert“ beweist Persistenz. Es beweist nicht, dass ein Event eingetroffen ist. |
 | **Health > Connectors** (`/health`) | Connector-Zustand, Betriebsmeldung, Trend und zuletzt bekannter Poll bzw. letzte Aktivität. | Ein offener Receiver kann gesund sein, während der Agent still bleibt. |
 | **Observability > Ingestion** (`/observability`) | Datensätze nach Quelle, Typen `edge`, `cost` und `finding`, Signal sowie erstes/letztes Event. | Dies sind prozessweite Zähler seit dem Start; sie werden beim Neustart zurückgesetzt und sind nicht Tenant-spezifisch. |
 | **Sessions** (`/sessions`) | Session, Zustand, Aktion, Modell, Tokens, Kosten, letzte Aktivität sowie Haltung `enforced` oder `observed`. | Die Haltung fasst Event-Evidenz zusammen; sie wird nicht aus der Registrierung des Connectors abgeleitet. |
 | **Access map** (`/access-map`) | Aus beobachteten Tools, MCP und Ressourcen zugeordnete R/RW-Edges. | Eine beobachtete Edge beschreibt Aktivität und entspricht keiner vorherigen Autorisierung. |
 | **Budgets** (`/stored-budgets`) | Verbrauch gegenüber jedem gespeicherten Budgetlimit, berechnet aus Kosten- und Token-Samples, die aus empfangener Telemetrie abgeleitet werden. | Die Abdeckung ist auf Exporte der Flotte begrenzt; Aufrufe ohne OTLP lassen sich nicht rekonstruieren. |
 | **Security** (`/security`) | Telemetrielücken, Sandbox-/MCP-Haltung und andere ausgegebene Findings. | Ein fehlendes Finding macht eine unbeobachtete Oberfläche nicht compliant. |
-| **Claude Policy** (`/claude-policy`) | Validierung und Vorschau für verwaltete Claude-Code-Oberflächen; Business ergänzt Veröffentlichung, Verteilung, Versionen und Check-in-Status. | Verteilung und Drift-Verifikation sind getrennte Fakten und werden separat angezeigt. |
+| **Claude Policy** (`/claude-policy`) | Validierung und Vorschau für verwaltete Claude-Code-Oberflächen; Olivares AI Business ergänzt Veröffentlichung, Verteilung, Versionen und Check-in-Status. | Verteilung und Drift-Verifikation sind getrennte Fakten und werden separat angezeigt. |
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Live-Betrieb von Agenten — was jede Sitzung gerade tut, ihre Tokens, Kosten und Taktung, aktualisiert über einen Live-Stream.">
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Live-Betrieb von Agenten — was jede Sitzung gerade tut, ihre Tokens, Kosten und Taktung, aktualisiert über einen Live-Stream.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch — sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch — sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Live-Betrieb von Agenten: was jede Sitzung gerade tut, ihre Tokens, Kosten und Taktung, aktualisiert über einen Live-Stream.">
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Live-Betrieb von Agenten: was jede Sitzung gerade tut, ihre Tokens, Kosten und Taktung, aktualisiert über einen Live-Stream.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
 
 ## Produktionseinsatz
 

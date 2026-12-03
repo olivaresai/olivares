@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Command kmip-source ships the OASIS KMIP v2.1 key-inventory connector as a standalone go-plugin binary. The engine runs this connector in-process, so

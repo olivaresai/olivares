@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -52,13 +52,8 @@ func TestCoreListsWorkspaceFilterOfATenantWideCaller(t *testing.T) {
 			t.Fatalf("create agent %s = %d %s", row.slug, r.code, r.raw)
 		}
 		agents[row.slug] = r.body["id"].(string)
-		r = h.do("POST", "/v1/agent-groups", admin, map[string]any{
-			"name": row.slug, "slug": row.slug, "workspace_id": row.workspace,
-		}, tenantHdr(tenant))
-		if r.code != http.StatusCreated {
-			t.Fatalf("create agent group %s = %d %s", row.slug, r.code, r.raw)
-		}
-		groups[row.slug] = r.body["id"].(string)
+		// Creating an agent group is Business: the group is stored as one would be.
+		groups[row.slug] = seedAgentGroup(t, h, tenant, row.slug, row.slug, row.workspace)
 	}
 
 	ids := func(path string) []string {

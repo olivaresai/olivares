@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { preferenceStorage } from '@/lib/preference-storage'
@@ -10,6 +10,10 @@ import { persist, createJSONStorage } from 'zustand/middleware'
  * read it so the whole console switches compact/comfortable as one.
  */
 export type Density = 'compact' | 'comfortable'
+
+/** The console's font size, as a factor of the browser's root size (`--font-scale`). */
+export const FONT_SIZES = ['default', 'large', 'larger'] as const
+export type FontSize = (typeof FONT_SIZES)[number]
 
 /** How much of a session's first message its title keeps; the engine's own set. */
 export const TITLE_STYLES = ['short', 'sentence', 'long'] as const
@@ -65,18 +69,12 @@ export const DENSITY_ROW: Record<
     headClassName: 'h-[31px]',
     headPx: 31,
   },
-  // ⛔ 36 px, AND IT WAS 40. `--console-row-height: 2.25rem` is the
-  //    budget the design declares for a management table row, and `h-9` is that value
-  //    on this scale. The step down is one row of type, not a redesign: a single-line
-  //    row is still governed by this minimum (20 px of text plus `py-1`'s 8 px is 28),
-  //    it is still well above the 24 px WCAG 2.5.8 pointer target, and it still leaves
-  //    room for the inset focus ring. Over the 60-row page `/audit` loads it is 240 px
-  //    of viewport returned — four more rows on a 900 px screen.
+  // Comfortable tables use a 44 px row; the compact preference stays 32 px.
   comfortable: {
-    className: 'h-9 py-1',
-    px: 36,
-    headClassName: 'h-[35px]',
-    headPx: 35,
+    className: 'h-11 py-1',
+    px: 44,
+    headClassName: 'h-[43px]',
+    headPx: 43,
   },
 }
 
@@ -88,26 +86,43 @@ export function densityHeightToken(density: Density): string {
 }
 
 /**
- * The two appearance switches the design tokens honor, written onto <html>:
- * `data-density` keys the spacing tokens (comfortable by default, compact on request) and
- * `data-motion="reduce"` stops the motion tokens and animations, exactly as the operating
- * system's reduced-motion preference does (styles/tokens.css, index.css). The attribute is
- * absent unless the operator asks for reduced motion, so the system preference still
- * applies on its own.
+ * The appearance switches the design tokens honor, written onto <html>:
+ * `data-density` keys the spacing tokens (comfortable by default, compact on request),
+ * `data-font-size` the root size every rem follows, `data-contrast="more"` the higher
+ * contrast set of each theme, and `data-motion="reduce"` stops the motion tokens and
+ * animations, exactly as the operating system's reduced-motion preference does
+ * (styles/tokens.css, index.css). The motion and contrast attributes are absent unless the
+ * operator asks for them, so the system preference still applies on its own.
  */
 export function applyAppearance(p: {
   density: Density
   reduceMotion: boolean
+  fontSize?: FontSize
+  moreContrast?: boolean
 }): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
   root.dataset.density = p.density
+  root.dataset.fontSize = p.fontSize ?? 'default'
+  if (p.moreContrast) root.dataset.contrast = 'more'
+  else root.removeAttribute('data-contrast')
   if (p.reduceMotion) root.dataset.motion = 'reduce'
   else root.removeAttribute('data-motion')
 }
 
+export interface DiffDisplay {
+  layout: 'unified' | 'split'
+  wrap: boolean
+  whitespace: boolean
+}
+
 interface PreferencesState {
+  diffDisplay: DiffDisplay
+  setDiffDisplay: (patch: Partial<DiffDisplay>) => void
   density: Density
+  /** Settings › Appearance: the font size, and the higher contrast set of every theme. */
+  fontSize: FontSize
+  moreContrast: boolean
   /** The console's own Reduce motion setting; the system preference applies regardless. */
   reduceMotion: boolean
   /** Nav group ids the operator collapsed in the expanded sidebar. Retired hub ids;
@@ -115,6 +130,8 @@ interface PreferencesState {
   collapsedNavGroups: string[]
   /** The left navigation folded to its icons (0.5), as the person chose it; null until
    * they choose, when the sidebar names its places as the drawer does. */
+  panelOpen: boolean | null
+  setPanelOpen: (panelOpen: boolean) => void
   navCollapsed: boolean | null
   /** Every place in the left navigation, not only the first ones. A new person starts
    * without it; a person who had preferences before the fold keeps what they saw. */
@@ -124,10 +141,18 @@ interface PreferencesState {
   /** The Sessions list's Working section folded by the person; open by default. */
   workingFolded: boolean
   setWorkingFolded: (workingFolded: boolean) => void
+  /** The Sessions list draws the sessions that finished (Show finished); hidden by default. */
+  finishedShown: boolean
+  setFinishedShown: (finishedShown: boolean) => void
+  /** The folder the Sessions list is narrowed to; null shows every folder. */
+  sessionsFolder: string | null
+  setSessionsFolder: (sessionsFolder: string | null) => void
   setTitleStyle: (titleStyle: TitleStyle) => void
   setNavCollapsed: (navCollapsed: boolean) => void
   setNavAll: (navAll: boolean) => void
   setDensity: (density: Density) => void
+  setFontSize: (fontSize: FontSize) => void
+  setMoreContrast: (moreContrast: boolean) => void
   setReduceMotion: (reduceMotion: boolean) => void
   toggleNavGroup: (group: string) => void
 }
@@ -135,18 +160,31 @@ interface PreferencesState {
 export const usePreferencesStore = create<PreferencesState>()(
   persist(
     (set) => ({
+      diffDisplay: { layout: 'split', wrap: true, whitespace: false },
+      setDiffDisplay: (patch) =>
+        set((s) => ({ diffDisplay: { ...s.diffDisplay, ...patch } })),
       density: 'comfortable',
+      fontSize: 'default',
+      moreContrast: false,
       reduceMotion: false,
       collapsedNavGroups: [],
       navCollapsed: null,
+      panelOpen: null,
+      setPanelOpen: (panelOpen) => set({ panelOpen }),
       navAll: false,
       titleStyle: 'sentence',
       workingFolded: false,
       setWorkingFolded: (workingFolded) => set({ workingFolded }),
+      finishedShown: false,
+      setFinishedShown: (finishedShown) => set({ finishedShown }),
+      sessionsFolder: null,
+      setSessionsFolder: (sessionsFolder) => set({ sessionsFolder }),
       setTitleStyle: (titleStyle) => set({ titleStyle }),
       setNavCollapsed: (navCollapsed) => set({ navCollapsed }),
       setNavAll: (navAll) => set({ navAll }),
       setDensity: (density) => set({ density }),
+      setFontSize: (fontSize) => set({ fontSize }),
+      setMoreContrast: (moreContrast) => set({ moreContrast }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
       toggleNavGroup: (group) =>
         set((s) => ({
@@ -169,14 +207,24 @@ export const usePreferencesStore = create<PreferencesState>()(
           sidebarChoices?: unknown
           sidebarUnsent?: unknown
           navAreas?: unknown
+          reviewed?: unknown
         }
         const {
           navAreas: _areas,
           navCollapsed,
+          panelOpen,
           navAll,
           reduceMotion,
+          fontSize,
+          moreContrast,
           titleStyle,
           workingFolded,
+          finishedShown,
+          diffDisplay,
+          // Marks of the hashed form were kept here until 1.0: a hash names no path, so
+          // they cannot move to the plain marks of stores/reviewed.ts and are left out.
+          reviewed: _reviewed,
+          sessionsFolder,
           sidebarCollapsed: _collapsed,
           sidebarChoices: _choices,
           sidebarUnsent: _unsent,
@@ -187,14 +235,35 @@ export const usePreferencesStore = create<PreferencesState>()(
           ...rest,
           // A blob saved before the setting existed (or holding anything but `true`)
           // keeps full motion; the system preference still applies on its own.
+          diffDisplay: {
+            layout:
+              (diffDisplay as Partial<DiffDisplay> | undefined)?.layout ===
+              'unified'
+                ? 'unified'
+                : 'split',
+            wrap:
+              (diffDisplay as Partial<DiffDisplay> | undefined)?.wrap !== false,
+            whitespace:
+              (diffDisplay as Partial<DiffDisplay> | undefined)?.whitespace ===
+              true,
+          },
           reduceMotion: reduceMotion === true,
+          // Anything but one of the sizes is the browser's; anything but `true` is the
+          // theme's own contrast.
+          fontSize: FONT_SIZES.find((f) => f === fontSize) ?? 'default',
+          moreContrast: moreContrast === true,
           // A stored boolean is the person's choice; anything else is no choice yet.
+          panelOpen: typeof panelOpen === 'boolean' ? panelOpen : null,
           navCollapsed: typeof navCollapsed === 'boolean' ? navCollapsed : null,
           // Stored preferences from before the fold keep every place; no stored
           // preferences at all is a new person, who starts with the first ones.
           navAll: persisted ? navAll !== false : current.navAll,
           // Anything but `true` keeps the Working sessions open.
           workingFolded: workingFolded === true,
+          // Anything but `true` keeps the finished sessions out of the list.
+          finishedShown: finishedShown === true,
+          sessionsFolder:
+            typeof sessionsFolder === 'string' ? sessionsFolder : null,
           // Anything but one of the engine's styles takes the default.
           titleStyle: TITLE_STYLES.find((s) => s === titleStyle) ?? 'sentence',
         }
@@ -206,6 +275,11 @@ export const usePreferencesStore = create<PreferencesState>()(
 // The switches reach <html> once the stored preference is read, and on every change after.
 applyAppearance(usePreferencesStore.getState())
 usePreferencesStore.subscribe((s, prev) => {
-  if (s.density !== prev.density || s.reduceMotion !== prev.reduceMotion)
+  if (
+    s.density !== prev.density ||
+    s.reduceMotion !== prev.reduceMotion ||
+    s.fontSize !== prev.fontSize ||
+    s.moreContrast !== prev.moreContrast
+  )
     applyAppearance(s)
 })

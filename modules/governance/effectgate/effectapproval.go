@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,12 +64,13 @@ const (
 // effectAnswer is the approval of one effect. Failed is set exactly when the
 // approval returned an error.
 type Answer struct {
-	Outcome   Outcome
-	Ref       string // the approval, or its "breakglass:" or "no-gate:" reference
-	Status    string // the approval's own status: nbApproved, nbBreakGlass, nbPending, ...
-	BoundHash string // gateEffect: the plan hash the approval is bound to
-	Spent     bool   // spent once for the consumer, or a break-glass use the engine recorded
-	Failed    Step
+	Outcome        Outcome
+	Ref            string // the approval, or its "breakglass:" or "no-gate:" reference
+	Status         string // the approval's own status: nbApproved, nbBreakGlass, nbPending, ...
+	SelectedOption string // holdEffect: the offered option id chosen by the reviewer
+	BoundHash      string // gateEffect: the plan hash the approval is bound to
+	Spent          bool   // spent once for the consumer, or a break-glass use the engine recorded
+	Failed         Step
 }
 
 // approvalSpend is how an approved answer authorizes a gated effect.
@@ -198,6 +199,24 @@ type Queue interface {
 // itself, and a deadline never becomes a cancellation. A racing terminal decision
 // is retained either way.
 func Hold(ctx context.Context, queue Queue, e HeldEffect) (Answer, error) {
+	if e.Request.SessionAllowanceKey != "" {
+		if grants, ok := queue.(interface {
+			ReuseSessionAllowance(context.Context, model.TenantID, auth.Principal, governance.ApprovalRequest, string) (string, error)
+		}); ok {
+			if e.Recheck != nil {
+				if err := e.Recheck(ctx); err != nil {
+					return Answer{Failed: Recheck}, err
+				}
+			}
+			ref, err := grants.ReuseSessionAllowance(ctx, e.Tenant, e.Principal, e.Request, e.Consumer)
+			if err != nil {
+				return Answer{Failed: Open}, err
+			}
+			if ref != "" {
+				return Answer{Outcome: Allowed, Ref: ref, Status: governance.GateStatusApproved}, nil
+			}
+		}
+	}
 	request, err := queue.Request(ctx, e.Tenant, e.Principal, e.Request)
 	if err != nil {
 		return Answer{Failed: Open}, withCause(ctx, err)
@@ -232,6 +251,9 @@ func Hold(ctx context.Context, queue Queue, e HeldEffect) (Answer, error) {
 	}
 	withdraw = false
 	a.Status = answer.Status
+	if answer.Review != nil {
+		a.SelectedOption = answer.Review.SelectedOption
+	}
 	if answer.SessionRef != e.Request.SessionRef || answer.Action != e.Request.Action || answer.SubjectKind != e.Request.SubjectKind || answer.SubjectRef != e.Request.SubjectRef {
 		a.Outcome = Foreign
 		return a, nil

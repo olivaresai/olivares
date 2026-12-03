@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -98,8 +98,11 @@ func (s *Server) directoryDataAsOf(ctx context.Context, subject auth.Principal, 
 type effectiveRightsDirectory struct {
 	groups map[model.ID]model.UserGroup
 	cache  map[model.ID]*model.UserGroup
-	direct []model.ID
-	asOf   time.Time
+	// departments are the subjects the person carries that name no group: the departments
+	// they are in, by id (core/auth loadFiledDepartmentSubjects).
+	departments map[string]bool
+	direct      []model.ID
+	asOf        time.Time
 }
 
 // explainEffectiveRightsDirectory adds group chains to determining grants and
@@ -122,6 +125,12 @@ func (s *Server) explainEffectiveRightsDirectory(ctx context.Context, subject au
 				continue
 			}
 			chain, ok := directory.chain(subject.UserID, model.ID(matched.Ref))
+			if directory.departments[matched.Ref] {
+				// A grant to a department is carried on the department's own id, which names
+				// no group: it is the department the person is in, with no group chain.
+				matched.Kind = "department"
+				continue
+			}
 			if !ok {
 				return "", fmt.Errorf("effective-rights: directory group chain unavailable")
 			}
@@ -137,6 +146,7 @@ func (s *Server) explainEffectiveRightsDirectory(ctx context.Context, subject au
 func (d *effectiveRightsDirectory) load(ctx context.Context, as store.AuthScope, subject auth.Principal, tenant model.TenantID) error {
 	d.groups = map[model.ID]model.UserGroup{}
 	d.cache = map[model.ID]*model.UserGroup{}
+	d.departments = map[string]bool{}
 	var memberships []model.UserGroupMember
 	membersQuery := model.Query{Filters: []model.Filter{{Column: "user_id", Op: model.OpEq, Value: subject.UserID.String()}}, Limit: 1000}
 	if err := store.WalkPages(ctx, as.GroupMembers().List, membersQuery, 100000, func(rows []model.UserGroupMember) error {
@@ -177,6 +187,18 @@ func (d *effectiveRightsDirectory) load(ctx context.Context, as store.AuthScope,
 	}
 	expected := map[string]bool{}
 	for _, id := range subject.GroupsIn(tenant) {
+		if !resolved[id] {
+			// A department the person is in is carried among their subjects by its own id
+			// (core/auth loadFiledDepartmentSubjects): it names no group, so no group chain.
+			group, err := d.group(ctx, as, model.ID(id), tenant)
+			if err != nil {
+				return err
+			}
+			if group == nil {
+				d.departments[id] = true
+				continue
+			}
+		}
 		expected[id] = true
 	}
 	if len(resolved) != len(expected) {

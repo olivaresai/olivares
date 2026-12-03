@@ -1,10 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package store
 
-import "github.com/olivaresai/olivares/core/model"
+import (
+	"context"
+
+	"github.com/olivaresai/olivares/core/model"
+)
 
 // CompositionCensus is an OPTIONAL Store capability: the descriptors of the
 // closed registry the store opened with, and the readiness verdict computed once
@@ -88,6 +92,46 @@ type CompositionContribution struct {
 	// the registry. Every column must be declared, and every counted or content column read
 	// by exactly one declared module.
 	OutsideStores []model.EntityDescriptor
+	// Presence names, for a declared module a build may link no reader for, where the
+	// store it owns lives in an installation. Such a module needs no reader at boot: each
+	// retirement pass asks whether that store exists here. Absent proves the module holds
+	// nothing in this installation; present, or unreadable, keeps the census incomplete.
+	Presence []OutsidePresence
+}
+
+// OutsideStoreDir is the one directory of the data directory where a SQLite core keeps the
+// declared modules' own stores outside the registry (OutsidePresence.SQLiteFile). Such a store
+// holds people's and tenants' data, so the directory is a server data entry (no folder is
+// registered at it or inside it) and a backup carries it as a data tree.
+const OutsideStoreDir = "outside-stores"
+
+// OutsidePresence is where a declared module's own store lives in an installation, outside
+// the registry: a file in the data directory's OutsideStoreDir, or in the edition's own entry
+// of the data directory that already holds it, for a SQLite core; a schema of the core's
+// database for a PostgreSQL core.
+type OutsidePresence struct {
+	// Module is the declared module that owns the store; the contribution names it.
+	Module string
+	// SQLiteFile is the store's file, relative to SQLiteEntry when it is set and to
+	// OutsideStoreDir otherwise. The registry refuses one that is not a file inside it.
+	SQLiteFile string
+	// SQLiteEntry is the edition's own entry of the data directory where a store that
+	// predates OutsideStoreDir already lives, so no stored file moves. It is one name, and
+	// the composition root refuses one the edition does not keep as its server data, so no
+	// folder is registered at it or inside it. Empty, the store is in OutsideStoreDir.
+	SQLiteEntry string
+	// PostgresSchema is the store's schema in the core's database.
+	PostgresSchema string
+}
+
+// OutsidePresenceProbe answers whether p's store exists in this installation, once the
+// core store is open. An error is never read as absence.
+type OutsidePresenceProbe func(ctx context.Context, p OutsidePresence) (bool, error)
+
+// OutsideSchemaProber is an OPTIONAL capability of a PostgreSQL core store: whether a schema
+// exists in its database, whatever privileges the store's role holds on it.
+type OutsideSchemaProber interface {
+	OutsideSchemaPresent(ctx context.Context, schema string) (bool, error)
 }
 
 // CompositionContributionRegistry is the OPTIONAL registry capability a

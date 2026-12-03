@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,12 +20,12 @@ func TestCommunityApprovalReviewQualityRequiresBusiness(t *testing.T) {
 	tenant := h.createOrg(admin, "acme")
 	for _, query := range []string{"", "?format=csv", "?min_decisions=5"} {
 		r := h.do("GET", govPath+"/approvals/review-quality"+query, admin, nil, tenantHdr(tenant))
-		if r.code != http.StatusNotImplemented {
-			t.Fatalf("review-quality%s = %d %s, want 501", query, r.code, r.raw)
+		if r.code != http.StatusForbidden {
+			t.Fatalf("review-quality%s = %d %s, want 403", query, r.code, r.raw)
 		}
 		errBody, _ := r.body["error"].(map[string]any)
-		if errBody["code"] != "business_required" {
-			t.Fatalf("review-quality%s error = %s, want code business_required", query, r.raw)
+		if errBody["code"] != "edition_required" || errBody["edition"] != "business" {
+			t.Fatalf("review-quality%s error = %s, want code edition_required naming business", query, r.raw)
 		}
 	}
 }

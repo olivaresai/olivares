@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,9 +20,7 @@ import (
 // composition), never the host's /tmp: on the Server image the tool's temporary type covers that folder only, and the
 // engine's own scratch in /tmp (the egress proxy, gpg, DR) stays out of the tool's reach.
 func TestProcRunnerConfinedChildTempDirIsUnderTheChildTempRoot(t *testing.T) {
-	if s := confine.Probe(); s.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + s.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	root := filepath.Join(t.TempDir(), "tool-tmp")
 	confine.UseChildTempRoot(root)
 	t.Cleanup(func() { confine.UseChildTempRoot("") })
@@ -59,9 +57,7 @@ func TestProcRunnerConfinedChildTempDirIsUnderTheChildTempRoot(t *testing.T) {
 // A child that leaves a read-only folder in its TMPDIR (Go's module cache, a test that ended before restoring a mode)
 // still leaves nothing under the child temporary root once it has exited: a long-running engine starts no sweep.
 func TestProcRunnerConfinedChildTempDirIsRemovedWhenTheChildLeftAReadOnlyFolder(t *testing.T) {
-	if s := confine.Probe(); s.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + s.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	root := filepath.Join(t.TempDir(), "tool-tmp")
 	confine.UseChildTempRoot(root)
 	t.Cleanup(func() { confine.UseChildTempRoot(""); _ = exec.Command("chmod", "-R", "u+w", root).Run() })

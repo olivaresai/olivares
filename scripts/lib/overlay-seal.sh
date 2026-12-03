@@ -1,29 +1,29 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# overlay-seal.sh — a repository gate. El sello de frescura del clon hermano del overlay.
+# overlay-seal.sh — a repository gate. The freshness seal of the overlay's sibling clone.
 #
-# ⛔ POR QUE EXISTE: UN REF CONGELADO NO ES UN VEREDICTO. El 2026-08-29 la caja entera leyo un
-# `origin/main` RANCIO del overlay durante horas — el clon TRAE por SSH (que falla EN SILENCIO sin
-# clave) y EMPUJA por HTTPS —, y los checkers compararon contra el ref viejo y dijeron CLEAN. No
-# fallo ningun gate: todos midieron bien contra un ref que llevaba un merge de retraso.
+# ⛔ WHY IT EXISTS: A FROZEN REF IS NOT A VERDICT. On 2026-08-29 the whole box read a
+# STALE `origin/main` of the overlay for hours — the clone FETCHES over SSH (which fails SILENTLY without a
+# key) and PUSHES over HTTPS —, and the checkers compared against the old ref and said CLEAN. No
+# gate failed: they all measured correctly against a ref that was one merge behind.
 #
-# Los lectores comparten un fetch por lote. El gancho renueva antes de addon-sets si llega
-# a ese segundo lote; la corrida conserva su nonce y el límite de edad sigue siendo 900s.
+# Readers share one fetch per batch. The hook renews before addon-sets if it reaches
+# that second batch; the run keeps its nonce and the age limit remains 900s.
 #
-#   escribe:  scripts/fetch-overlay-seal.sh   (la pata barata del gancho, junto a los registros)
-#   leen:     los SIETE checkers que resuelven `origin/main` del clon hermano
+#   writes:   scripts/fetch-overlay-seal.sh   (the cheap leg of the hook, next to the registries)
+#   readers:  the SEVEN checkers that resolve `origin/main` of the sibling clone
 #
-# CONTRATO DEL LECTOR — exige DOS cosas, no una:
-#   1. que el sello sea DEL MISMO ACTO: su ID de acto == el de este acto (por defecto el HEAD que
-#      se empuja), `rc=0`, y edad <= OLIVARES_OVERLAY_SEAL_MAX_S (900 s) como segundo cinturon.
-#      ⛔ La EDAD SOLA no demuestra «mismo acto»: un sello del push anterior con el mismo SHA y
-#      menos de N segundos pasaria. Lo dijo el contraste `sol max` (A-04) y por eso hay ID.
-#   2. que el SHA sellado COINCIDA con el que ese checker resuelve AHORA en el clon
-# Si no puede establecer las dos, el checker sale 2 — «no he podido mirar» —, nunca 0. La segunda
-# no es redundante: un sello fresco de OTRO clon, o de otro worktree, es fresco y no habla de este.
+# READER CONTRACT — it demands TWO things, not one:
+#   1. that the seal be OF THE SAME ACT: its act ID == that of this act (by default the HEAD being
+#      pushed), `rc=0`, and age <= OLIVARES_OVERLAY_SEAL_MAX_S (900 s) as a second belt.
+#      ⛔ AGE ALONE does not prove «same act»: a seal from the previous push with the same SHA and
+#      fewer than N seconds would pass. The `sol max` contrast said so (A-04) and that is why there is an ID.
+#   2. that the sealed SHA MATCH the one that this checker resolves NOW in the clone
+# If it cannot establish both, the checker exits 2 — «could not look» —, never 0. The second
+# is not redundant: a fresh seal from ANOTHER clone, or another worktree, is fresh and says nothing about this one.
 
-# Devuelve 0 si la frescura queda establecida; 1 si no, con OVERLAY_SEAL_WHY puesto.
+# Returns 0 if freshness is established; 1 if not, with OVERLAY_SEAL_WHY set.
 overlay_seal_require() {
 	local ent="$1" seal age now line srel ssha src
 	OVERLAY_SEAL_WHY=""
@@ -35,7 +35,7 @@ overlay_seal_require() {
 		return 1
 	fi
 	line="$(head -1 "$seal" 2>/dev/null)" || line=""
-	# forma: <epoch> <act-id> <sha40> rc=<n>
+	# form: <epoch> <act-id> <sha40> rc=<n>
 	srel="${line%% *}"
 	sact="$(printf '%s' "$line" | awk '{print $2}')"
 	ssha="$(printf '%s' "$line" | awk '{print $3}')"
@@ -57,14 +57,14 @@ overlay_seal_require() {
 		return 1
 		;;
 	esac
-	# ⛔ A-04 · EL ACTO SE IDENTIFICA, NO SE INFIERE DE LA EDAD. El contraste `sol max` lo dijo con
-	# el caso: un sello del push ANTERIOR, con el mismo SHA y menos de N segundos, pasaba — y es
-	# otro acto. Se exige que el id coincida con el de ESTE acto (por defecto, el HEAD que se
-	# empuja). La edad se conserva como segundo cinturon, no como definicion.
+	# ⛔ A-04 · THE ACT IS IDENTIFIED, NOT INFERRED FROM THE AGE. The `sol max` contrast said it with
+	# the case: a seal from the PREVIOUS push, with the same SHA and fewer than N seconds, passed — and it is
+	# another act. The id is required to match that of THIS act (by default, the HEAD being
+	# pushed). The age is kept as a second belt, not as the definition.
 	local act_now
-	# ⚠ Sin `OLIVARES_ACT_ID` NO se inventa un id equivalente al del escritor: derivarlo del HEAD
-	# aqui haria que dos reintentos del mismo commit compartieran acto (A-04). Si nadie lo fija,
-	# esto no puede establecer de que acto es el sello, y eso es «no he podido mirar».
+	# ⚠ Without `OLIVARES_ACT_ID` an id equivalent to the writer's is NOT invented: deriving it from HEAD
+	# here would make two retries of the same commit share an act (A-04). If nobody sets it,
+	# this cannot establish which act the seal is from, and that is «could not look».
 	act_now="${OLIVARES_ACT_ID:-}"
 	if [ -z "$act_now" ]; then
 		OVERLAY_SEAL_WHY="no act id in the environment: the act that fetched cannot be identified,"

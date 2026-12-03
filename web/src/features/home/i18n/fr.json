@@ -1,14 +1,67 @@
 {
   "recent": {
     "title": "Travail récent",
-    "description": "Les cinq sessions les plus récentes observées par ce déploiement.",
     "openAll": "Toutes les sessions",
     "emptyTitle": "Aucune session pour l’instant",
     "emptyDescription": "Chaque session que vous démarrez apparaît ici.",
     "emptyAction": "Démarrer une session",
     "unavailableTitle": "Impossible de charger le travail récent",
     "unavailableDescription": "La lecture des sessions n’a pas répondu. Les chiffres ci-dessus ne sont pas affectés.",
-    "untitled": "Session sans titre"
+    "untitled": "Session sans titre",
+    "pull": "PR #{{number}}",
+    "pullBare": "Pull request",
+    "pullOpen": "Ouvrir la pull request"
+  },
+  "accounts": {
+    "title": "Vos comptes",
+    "loading": "Lecture de vos comptes…",
+    "none": "Vous n’avez pas encore de compte à vous pour {{tool}}. Les sessions que vous lancez travaillent avec votre propre compte, et personne d’autre ne peut l’utiliser.",
+    "confined": "Votre appartenance est limitée à {{department}} ; un administrateur vous fournit votre compte de fournisseur.",
+    "yourDepartment": "votre service",
+    "create": "Créer mon compte",
+    "createFailed": "Votre compte n’a pas pu être créé.",
+    "createExists": "Vous avez déjà un compte à vous pour {{tool}}, donc un autre ne peut pas être créé. Demandez à un administrateur si vous ne pouvez pas l’utiliser.",
+    "createForbidden": "Votre rôle ne vous permet pas de créer un compte à vous. Demandez à un administrateur.",
+    "createNotAssigned": "{{tool}} ne vous est pas attribué : un compte à vous ne peut donc pas être créé pour cet outil. Demandez à un administrateur du département.",
+    "createUnavailable": "Les comptes à vous ne sont pas disponibles sur ce serveur.",
+    "signInWaits": "Non connecté. La connexion à votre propre compte n’est pas encore disponible sur ce serveur.",
+    "signInNotAssigned": "{{tool}} ne vous est pas attribué : vous ne pouvez donc pas vous connecter à votre compte pour cet outil. Demandez à un administrateur du département.",
+    "signedIn": "Connecté en tant que {{identity}}",
+    "signOut": "Se déconnecter",
+    "signingOut": "Déconnexion…",
+    "settings": "Paramètres",
+    "settingsFor": "Paramètres de {{tool}}",
+    "signOutBusy": "Une session tourne encore sur ce compte. Il lui a été demandé de s’arrêter : déconnectez-vous à nouveau une fois qu’elle sera terminée.",
+    "signOutFailed": "La déconnexion de ce compte a échoué. Réessayez.",
+    "cannotIsolate": "Ce serveur ne peut pas séparer votre connexion de celles des autres personnes : la connexion est donc refusée. Un administrateur lance olivares doctor (la vérification du confinement des sessions) pour corriger cela.",
+    "disabled": "Désactivé par un administrateur.",
+    "retired": "Retiré. Créer mon compte en crée un nouveau à vous.",
+    "limit": "{{label}} : {{percent}} % utilisé",
+    "unavailableTitle": "Vos comptes n’ont pas pu être lus",
+    "unavailableDescription": "On ne sait pas si vous avez un compte à vous tant qu’ils ne sont pas lus.",
+    "expired": "Votre connexion a pris fin ou a expiré. Reconnectez-vous.",
+    "notSignedIn": "Non connecté.",
+    "otherTools": "Vos autres outils",
+    "signInTool": "Se connecter à {{tool}}",
+    "signInFirst": "Connectez-vous d’abord à votre propre compte : les sessions que vous lancez l’utilisent.",
+    "signInFirstGo": "Aller à Vos comptes",
+    "theirAccounts": "Ses comptes",
+    "theirSignOutFailed": "Ce compte n’a pas pu être déconnecté. Réessayez.",
+    "connectAnother": "Connecter un autre outil",
+    "signInShort": "Se connecter"
+  },
+  "folders": {
+    "title": "Vos dossiers",
+    "start": "Commencer",
+    "startIn": "Commencer dans {{folder}}",
+    "canWork": "Vous pouvez travailler",
+    "readOnly": "Lecture seule",
+    "showAll": "Afficher tous les dossiers ({{total}})",
+    "loading": "Chargement de vos dossiers",
+    "emptyTitle": "Vous n’avez encore aucun dossier",
+    "emptyDescription": "Quand votre administrateur vous donnera accès à un dossier, il apparaîtra ici.",
+    "unavailableTitle": "Impossible de charger vos dossiers",
+    "unavailableDescription": "Vos sessions ci-dessous ne sont pas concernées."
   },
   "empty": {
     "title": "Rien à afficher pour l’instant",
@@ -20,7 +73,7 @@
     "now": "Maintenant {{at}}",
     "range": "{{from}} à {{to}}",
     "selectSlot": "{{from}} à {{to}}",
-    "active": "Active {{spans}}",
+    "active": "Actifs : {{spans}}",
     "noActivity": "Aucune activité dans la dernière heure",
     "unread": "Activité non lue",
     "toolCalls_one": "{{n}} appel d’outil",
@@ -45,7 +98,7 @@
     "legendFailure": "Échec",
     "table": "Afficher en tableau",
     "colSession": "Session",
-    "colActive": "Active",
+    "colActive": "Actif",
     "colCalls": "Appels d’outils",
     "colNow": "Maintenant",
     "working": "En cours",
@@ -70,8 +123,63 @@
   },
   "overview": {
     "running": "En cours",
+    "greetingMorning": "Bonjour, {{name}}",
+    "greetingAfternoon": "Bon après-midi, {{name}}",
+    "greetingEvening": "Bonsoir, {{name}}",
+    "greetingMorningAlone": "Bonjour",
+    "greetingAfternoonAlone": "Bon après-midi",
+    "greetingEveningAlone": "Bonsoir",
+    "sentence": "Ce qui a besoin de vous, et ce qui avance tout seul.",
     "recent": "Récentes",
     "wantsToRun": "{{session}} veut exécuter",
-    "approvals": "Approbations : {{approved}} sur {{required}}"
+    "approvals": "Approbations : {{approved}} sur {{required}}",
+    "finishedToday": "Terminé aujourd’hui",
+    "today": "Aujourd’hui"
+  },
+  "today": {
+    "sessions": "Sessions",
+    "cost": "Coût",
+    "approvals": "Approbations en attente",
+    "blocks": "Appels bloqués",
+    "failed": "Échecs"
+  },
+  "limits": {
+    "title": "Limites de vos comptes"
+  },
+  "needs": {
+    "reply": "Répondre",
+    "replyTo": "Répondre à {{title}}",
+    "send": "Envoyer"
+  },
+  "admin": {
+    "title": "Votre organisation",
+    "license": {
+      "label": "Licence",
+      "noLicense": "Aucune licence",
+      "none": "Les pages Business s'ouvrent dès qu'une licence est ajoutée dans Paramètres › Édition.",
+      "valid": "Valide",
+      "validUntil": "Valide jusqu'au {{date}}",
+      "expiring": "Expire le {{date}}",
+      "grace": "En période de grâce jusqu'au {{date}}",
+      "expired": "Expirée le {{date}}",
+      "invalid": "Non valide : Paramètres › Édition indique pourquoi."
+    },
+    "people": {
+      "label": "Personnes",
+      "caption": "Membres de cette organisation",
+      "none": "Personne pour l'instant : invitez des personnes depuis Personnes.",
+      "error": "La liste des membres n'a pas pu être lue."
+    },
+    "sessions": {
+      "label": "Sessions",
+      "caption": "En cours",
+      "error": "Les sessions n'ont pas pu être lues."
+    },
+    "spend": {
+      "label": "Dépenses",
+      "caption": "Dépensé aujourd'hui par les sessions",
+      "unknown": "Le coût du jour n'est pas encore connu.",
+      "error": "Les dépenses n'ont pas pu être lues."
+    }
   }
 }

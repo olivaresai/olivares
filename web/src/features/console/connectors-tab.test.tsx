@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -378,6 +378,7 @@ describe('ConnectorsTab', () => {
       )
       const dialog = await screen.findByRole('dialog')
       await user.type(within(dialog).getByLabelText(/^name/i), 'vault-prod')
+      await user.clear(within(dialog).getByLabelText(/^tenant/i))
       await user.type(within(dialog).getByLabelText(/^tenant/i), 'acme')
       await user.type(
         within(dialog).getByLabelText(/^base_url/),
@@ -421,6 +422,9 @@ describe('ConnectorsTab', () => {
     const dialog = await screen.findByRole('dialog')
 
     await user.type(within(dialog).getByLabelText(/^name/i), 'vault-prod')
+    // A new connector starts in the organization the administrator works in.
+    expect(within(dialog).getByLabelText(/^tenant/i)).toHaveValue('t1')
+    await user.clear(within(dialog).getByLabelText(/^tenant/i))
     await user.type(within(dialog).getByLabelText(/^tenant/i), 'acme')
     // Descriptor-driven fields: a non-secret text field and a masked secret field.
     await user.type(
@@ -462,6 +466,7 @@ describe('ConnectorsTab', () => {
     )
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText(/^name/i), 'vault-prod')
+    await user.clear(within(dialog).getByLabelText(/^tenant/i))
     await user.type(within(dialog).getByLabelText(/^tenant/i), 'acme')
     await user.type(
       within(dialog).getByLabelText(/^base_url/),
@@ -486,6 +491,7 @@ describe('ConnectorsTab', () => {
     )
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText(/^name/i), 'vault-prod')
+    await user.clear(within(dialog).getByLabelText(/^tenant/i))
     await user.type(within(dialog).getByLabelText(/^tenant/i), 'acme')
     await user.type(
       within(dialog).getByLabelText(/^base_url/),
@@ -499,7 +505,7 @@ describe('ConnectorsTab', () => {
     await waitFor(() =>
       expect(useStepUpStore.getState().request).not.toBeNull(),
     )
-    expect(useStepUpStore.getState().request?.action).toBe('console')
+    expect(useStepUpStore.getState().request?.action).toBe('connectors')
     expect(toastMock.error).not.toHaveBeenCalled()
     expect(api.testConnector).toHaveBeenCalledTimes(1)
     useStepUpStore.setState({ request: null })
@@ -919,7 +925,7 @@ describe('ConnectorsTab — catalog and roster are independent authorities', () 
     await refuse(qc, 'connectors', STEP_UP())
 
     expect(
-      await screen.findByText('step-up ceremony:generic'),
+      await screen.findByText('step-up ceremony:showPage'),
     ).toBeInTheDocument()
     // Assurance is read BEFORE role: a step-up must not be reported as a permission
     // the operator has to go and ask for.
@@ -940,7 +946,7 @@ describe('ConnectorsTab — catalog and roster are independent authorities', () 
       FORBIDDEN,
       'Not authorized to view the configured connectors',
     ],
-    ['a step-up', STEP_UP, 'step-up ceremony:generic'],
+    ['a step-up', STEP_UP, 'step-up ceremony:showPage'],
   ])(
     'a roster refused with %s retires its rows, their actions and their open dialog, and leaves the catalog and Add',
     async (_label, makeError, notice) => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //go:build !enterprise
@@ -21,8 +21,8 @@ func TestCommunityAuditExportRouteUnavailable(t *testing.T) {
 			t.Errorf("export%s = %d %s, want 501 audit_export_unavailable", query, r.code, r.raw)
 		}
 	}
-	if r := h.do("GET", "/v1/audit/verify", admin, nil, tenantHdr(tenant)); r.code != http.StatusNotImplemented {
-		t.Errorf("Community verify = %d %s, want 501", r.code, r.raw)
+	if r := h.do("GET", "/v1/audit/verify", admin, nil, tenantHdr(tenant)); r.code != http.StatusOK {
+		t.Errorf("Community verify = %d %s, want 200", r.code, r.raw)
 	}
 	for _, path := range []string{"/v1/audit", "/v1/audit/pubkey"} {
 		if r := h.do("GET", path, admin, nil, tenantHdr(tenant)); r.code != http.StatusOK {

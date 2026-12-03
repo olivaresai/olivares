@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -82,7 +82,12 @@ func adminTokenFor(t *testing.T, eng *engine, do func(string, string, string, an
 	if code != http.StatusOK {
 		t.Fatalf("login = %d %s", code, raw)
 	}
-	return body["token"].(string)
+	token := body["token"].(string)
+	// A first passkey is registered with the password proven in the session.
+	if code, _, raw := do("POST", "/v1/auth/confirm-password", token, map[string]any{"password": "supersecret1"}); code != http.StatusOK {
+		t.Fatalf("confirm password = %d %s", code, raw)
+	}
+	return token
 }
 
 func registrationRPID(t *testing.T, do func(string, string, string, any) (int, map[string]any, string), token string) (int, string, string) {

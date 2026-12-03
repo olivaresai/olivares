@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 type managedSessionServer struct {
@@ -80,9 +81,13 @@ func (m *mcpManagement) serveManagedSession(w http.ResponseWriter, r *http.Reque
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	// A server assigned elsewhere is absent for this session, like an unknown one.
+	// A server that does not reach this session is absent for it, like an unknown
+	// one; a call to it is also written in the record.
 	if !assigned {
 		m.mu.RUnlock()
+		if row != nil && request.Method == "tools/call" {
+			m.recordOutOfReach(r.Context(), tenant, p, *row)
+		}
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -102,7 +107,7 @@ func (m *mcpManagement) serveManagedSession(w http.ResponseWriter, r *http.Reque
 	case "tools/list":
 		tools, err := listManagedTools(ctx, entry.upstream)
 		if err != nil || !managedCatalogueMatches(entry.probe, tools) {
-			sessionRPCError(w, request.ID, -32001, "Tool catalogue changed or is unavailable; test the server again")
+			sessionRPCError(w, request.ID, -32001, "Tool catalog changed or is unavailable; test the server again")
 			return
 		}
 		allowed := map[string]bool{}
@@ -134,28 +139,50 @@ func (m *mcpManagement) serveManagedSession(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// assignedToSession reports whether a roster server serves this session: one
-// without targets serves every session of the tenant, one with targets only a
-// run whose skills assignment tree (workspace, folder, template, agent groups,
-// agent, session) holds one of them. The tree is read once, on first need.
+// assignedToSession reports whether a roster server reaches this session, the one
+// rule the launch, the list and both call doors ask. A server whose reach says
+// everyone reaches it. Otherwise one of its targets must name the session: a node
+// of its run's skills assignment tree (workspace, folder, template, agent groups,
+// agent, session), the person who started it or a group that person is in now, of a
+// kind the running edition honors (mcpTargetOffered). A
+// server with neither a reach nor a target reaches no session. The tree and the
+// launcher are read once, on first need; who the launcher is now is read for
+// each session request, never kept from the launch.
 func (m *mcpManagement) assignedToSession(ctx context.Context, tenant model.TenantID, p auth.Principal) func(auth.MCPGatewayServer) (bool, error) {
-	var tree map[auth.MCPGatewayTarget]bool
+	var (
+		tree     map[auth.MCPGatewayTarget]bool
+		launcher model.ID
+		who      *auth.MCPLauncher
+	)
 	return func(row auth.MCPGatewayServer) (bool, error) {
-		if len(row.Targets) == 0 {
+		if row.Reach == auth.MCPReachEveryone {
 			return true, nil
+		}
+		if len(row.Targets) == 0 {
+			return false, nil
 		}
 		if tree == nil {
 			if m.eng == nil || m.eng.sessionsMod == nil || m.eng.store == nil || p.SessionRunRef == "" {
 				return false, auth.ErrMCPGatewayUnavailable
 			}
-			var stored []skills.StoredTarget
+			var (
+				stored  []skillset.StoredTarget
+				started auth.PersonRef
+			)
 			err := m.eng.store.View(ctx, tenant, func(sc store.Scope) error {
 				var err error
-				stored, err = m.eng.sessionsMod.RunAssignmentTargets(ctx, sc, p.SessionRunRef)
+				if stored, err = m.eng.sessionsMod.RunAssignmentTargets(ctx, sc, p.SessionRunRef); err != nil {
+					return err
+				}
+				started, err = m.eng.sessionsMod.RunLauncher(ctx, sc, p.SessionRunRef)
 				return err
 			})
 			if err != nil {
 				return false, err
+			}
+			// An account id that does not parse names nobody.
+			if id, err := model.ParseID(started.User); err == nil && id.String() == started.User {
+				launcher = id
 			}
 			tree = map[auth.MCPGatewayTarget]bool{}
 			for _, target := range stored {
@@ -163,12 +190,43 @@ func (m *mcpManagement) assignedToSession(ctx context.Context, tenant model.Tena
 			}
 		}
 		for _, target := range row.Targets {
-			if tree[target] {
+			// A node of the run's tree a higher edition stored matches nothing below it.
+			if tree[target] && mcpTargetOffered(target.Kind) {
 				return true, nil
 			}
 		}
-		return false, nil
+		if !slices.ContainsFunc(row.Targets, mcpHonoredPersonTarget) {
+			return false, nil
+		}
+		if who == nil {
+			current, err := m.store.Launcher(ctx, tenant, launcher)
+			if err != nil {
+				return false, err
+			}
+			who = &current
+		}
+		return len(mcpTargetsNaming(row, *who, launcher)) > 0, nil
 	}
+}
+
+// mcpHonoredPersonTarget reports whether target names people (a person or a group) and the
+// running edition honors it. A target a higher edition stored stays listed and removable,
+// and matches nothing below it.
+func mcpHonoredPersonTarget(target auth.MCPGatewayTarget) bool {
+	return mcpPersonTarget(target.Kind) && mcpTargetOffered(target.Kind)
+}
+
+// mcpTargetsNaming is the person half of assignedToSession: the targets of row that name
+// user, as who says they are now (their account, or a group they are in), and that this
+// edition honors. The reach read asks the same for a person (reachReader.mcpServers).
+func mcpTargetsNaming(row auth.MCPGatewayServer, who auth.MCPLauncher, user model.ID) []auth.MCPGatewayTarget {
+	var out []auth.MCPGatewayTarget
+	for _, target := range row.Targets {
+		if mcpHonoredPersonTarget(target) && who.Matches(user, target) {
+			out = append(out, target)
+		}
+	}
+	return out
 }
 
 func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.TenantID, p auth.Principal, companion sessions.RuntimeCompanion, version int64, row auth.MCPGatewayServer) (_ *managedSessionServer, resultErr error) {
@@ -203,18 +261,22 @@ func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.Te
 	defer stopSetup()
 	defer stopLifetime()
 	if row.Transport == "stdio" {
-		env, patterns, err := m.localEnvironment(setup, tenant, row)
+		env, patterns, err := m.localEnvironment(setup, tenant, row, mcpSecretUse(row, p))
 		if err != nil {
 			return nil, err
 		}
 		spec := companion.LaunchSpec
 		spec.Program, spec.Args = row.Command, row.Args
 		spec.Env = env
-		if err := m.confineLocalServer(&spec, row.EgressHosts...); err != nil {
-			return nil, newManagedStdioFailure("process_start", err, patterns)
-		}
-		if err := checkPinnedProgram(spec.Program, row.Pin); err != nil {
-			return nil, newManagedStdioFailure("process_start", err, patterns)
+		localServerLaunch(&spec, row.EgressHosts...)
+		// The command and the files its arguments name are looked up at the start, by the
+		// session's runner, once it has judged the session's folder and holds it: no name in
+		// the folder is followed before that, and a folder that is refused starts nothing.
+		spec.ResolveInFolder = func(held *sessions.LaunchSpec) error {
+			if err := m.resolveLocalServer(held); err != nil {
+				return err
+			}
+			return checkPinnedProgram(held.Program, row.Pin)
 		}
 		client, err := launchManagedStdio(lifetime, companion.Runner, spec, patterns)
 		if err != nil {
@@ -231,7 +293,7 @@ func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.Te
 		}
 		up := &mcpgateway.UpstreamForwarder{
 			URL: row.URL, Client: client,
-			CredProv:        tenantMCPCredentialProvider{store: m.secrets, tenant: tenant, ref: row.CredentialRef, target: row.URL},
+			CredProv:        tenantMCPCredentialProvider{store: m.secrets, tenant: tenant, ref: row.CredentialRef, target: row.URL, use: mcpSecretUse(row, p)},
 			SessionIdentity: &mcpc.SessionToolIdentity{Subject: p.SessionIdentity, ClientID: companion.LaunchID.String(), Scopes: []string{"tools:call"}},
 		}
 		mcpgateway.EnableManagedForwarding(up)
@@ -281,6 +343,17 @@ func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.Te
 		if err != nil || current.Version != version {
 			return auth.ErrMCPGatewayUnavailable
 		}
+		// Who the launcher is can change while a call waits for its approval, and
+		// that moves no version: the reach is asked again for the server as stored,
+		// and a call it no longer covers is refused and written in the record.
+		reached, err := m.assignedToSession(ctx, tenant, p)(row)
+		if err != nil {
+			return auth.ErrMCPGatewayUnavailable
+		}
+		if !reached {
+			m.recordOutOfReach(ctx, tenant, p, row)
+			return auth.ErrMCPGatewayUnavailable
+		}
 		return nil
 	}}
 	var gate mcpc.ApprovalGate
@@ -290,7 +363,7 @@ func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.Te
 	input, _ := json.Marshal(row.MCPGatewayServerInput)
 	digest := sha256.Sum256(input)
 	server, err := mcpc.NewSessionToolServer(mcpc.SessionToolServerConfig{Tenant: tenant.String(), ServerID: row.ID, Descriptor: "managed-session:" + hex.EncodeToString(digest[:]), Toolset: toolset, Upstream: guarded, Gate: gate, Auditor: mcpgateway.GateAuditor{Log: m.eng.log, Store: m.eng.store, Tenant: tenant},
-		DataFlow: m.sessionDataFlow(tenant.String()+"/"+p.SessionRunRef+"/"+companion.LaunchID.String(), companion.Context)})
+		DataFlow: m.sessionDataFlow(companion.Context, tenant.String()+"/"+p.SessionRunRef+"/"+companion.LaunchID.String())})
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +389,7 @@ func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.Te
 // server's result can be restored into another's call. It lives in memory only
 // and is dropped when the launch ends; a resumed launch starts with none. The
 // caller holds cacheMu.
-func (m *mcpManagement) sessionDataFlow(launch string, lifetime context.Context) mcpc.ToolDataFlow {
+func (m *mcpManagement) sessionDataFlow(lifetime context.Context, launch string) mcpc.ToolDataFlow {
 	if m.newToolDataFlow == nil {
 		return nil
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,22 +54,26 @@ func newTestUpdateService(t *testing.T, f *fakeUpgrade, restart func(string) err
 
 func availableDoc() upgradeResult {
 	return upgradeResult{
-		Action: upgradeActionChecked, Status: upgradeStatusAvailable, Channel: "stable",
+		Action: upgradeActionChecked, Status: upgradeStatusAvailable, Channel: "stable", ManifestVerified: true,
 		Current: "0.2", Available: "0.3", ReleasedAt: "2026-10-16T00:00:00Z",
 		Notes: "Adds the Updates page.", Security: true, Advisories: []string{"CVE-2026-0001"},
 	}
 }
 
 func TestUpdateStatusReportsTheNewestReleaseFromUpgradeCheck(t *testing.T) {
-	f := &fakeUpgrade{doc: availableDoc()}
+	doc := availableDoc()
+	doc.Warnings = []string{"folder refused at every use (organization acme, folder /srv/old): it lies outside the data directory"}
+	f := &fakeUpgrade{doc: doc}
 	got, err := newTestUpdateService(t, f, nil).UpdateStatus(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := api.UpdateStatusDTO{
-		Edition: "community", Version: "0.2", Channel: "stable", Available: "0.3", UpdateAvailable: true,
+		Edition: "community", Version: "0.2", Channel: "stable", Available: "0.3", UpdateAvailable: true, ManifestVerified: true,
 		ReleasedAt: "2026-10-16T00:00:00Z", Notes: "Adds the Updates page.", Security: true,
 		Advisories: []string{"CVE-2026-0001"}, RunningSessions: 2,
+		// The pre-upgrade check's findings, as the check printed them.
+		Warnings: []string{"folder refused at every use (organization acme, folder /srv/old): it lies outside the data directory"},
 	}
 	if !equalUpdateDTO(got, want) {
 		t.Fatalf("status = %+v, want %+v", got, want)
@@ -398,5 +402,37 @@ func TestApplyUpdateRestartsEvenWhenTheAuditEventCannotBeWritten(t *testing.T) {
 	got, err := svc.ApplyUpdate(context.Background(), operator(t))
 	if err != nil || !got.Restarting || !restarted {
 		t.Fatalf("apply = %+v, %v, restarted=%v: the binary is replaced, so the engine must restart even without a ledger entry", got, err, restarted)
+	}
+}
+
+func TestUpdateStatusReportsOnlyVerifiedReleaseManifests(t *testing.T) {
+	for _, tc := range []struct {
+		verified bool
+		checkErr error
+	}{{true, nil}, {false, nil}, {true, errors.New("manifest signature refused")}} {
+		doc := availableDoc()
+		doc.ManifestVerified = tc.verified
+		got, err := newTestUpdateService(t, &fakeUpgrade{doc: doc, err: tc.checkErr}, nil).UpdateStatus(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire map[string]any
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+		verified, present := wire["manifest_verified"]
+		if tc.checkErr != nil || !tc.verified {
+			if present {
+				t.Fatal("failed check certified a release manifest")
+			}
+			continue
+		}
+		if !present || verified != true {
+			t.Errorf("successful verified release check omitted its manifest verification result")
+		}
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,9 @@
 // (no tick per call); a warn-tinted span waits on an approval, a dotted line waits for the
 // person's next prompt, a red tick is a failure, and the approval Needs you shows first is
 // the one orange mark. Each row opens its session in the Estate sheet. Dragging across
-// the rows, or choosing a ten-minute mark, selects a range and offers the Ledger for it.
+// the rows, or choosing a ten-minute mark, selects a range and offers the Ledger for it;
+// where the Ledger does not open for the person, the marks are plain times and nothing
+// selects.
 // The numbers are in each row's name and in the table under the rows; nothing moves but
 // the clock, so reduced motion changes nothing.
 import { useQueries } from '@tanstack/react-query'
@@ -30,9 +32,15 @@ import { StatusChip } from '@/components/ui/status-chip'
 import { AccountBadge } from '@/features/agent-tools/account-marks'
 import { RunStateBadge } from '@/features/agentops/run-state-badge'
 import type { ApprovalDTO } from '@/features/governance/types'
+import { useViewAccess } from '@/features/navigation/authorization'
+import { viewById } from '@/features/navigation/model'
 import { sessionsApi } from '@/features/sessions/api'
 import { CcStateBadge } from '@/features/sessions/cc-state-badge'
-import { runFolder } from '@/features/sessions/folder'
+import { namedRunFolder } from '@/features/sessions/folder'
+import {
+  sessionFolderRefs,
+  useFolderNames,
+} from '@/features/sessions/folder-names'
 import { opensInSheet } from '@/features/sessions/opens-in-sheet'
 import {
   primaryRun,
@@ -43,6 +51,7 @@ import {
 } from '@/features/sessions/provenance'
 import { addressOf, SESSION_PARAM } from '@/features/sessions/session-address'
 import type { TimelineDTO } from '@/features/sessions/types'
+import { engineTool } from '@/lib/api/sessions/engine-tools'
 import { useAuth } from '@/lib/auth/context'
 import { formatInt, formatTimeOfDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -91,10 +100,12 @@ const tone = (calls: number) =>
   `color-mix(in oklab, var(--text) ${TONE[densityStep(calls)]}, transparent)`
 
 /** The tool's own colour, beside its name (never alone). Literal classes, so the build
- * keeps them. */
+ * keeps them. A tool with no theme color here wears the color of the engine's tool table
+ * (engineTool), so a new tool row needs no console change. */
 const TOOL_MARK: Record<string, string> = {
   claude: 'bg-tool-claude',
   codex: 'bg-tool-codex',
+  antigravity: 'bg-tool-antigravity',
   opencode: 'bg-tool-opencode',
   'gemini-cli': 'bg-tool-gemini',
 }
@@ -261,7 +272,7 @@ function LanePlot({
           data-mark={a.flagged ? 'ask-flagged' : 'ask'}
           className={cn(
             'absolute top-1/2 h-7 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-[2px]',
-            a.flagged ? 'bg-accent' : 'bg-text',
+            a.flagged ? 'bg-warn' : 'bg-text',
           )}
           style={{ left: pct(a.at, now) }}
         />
@@ -377,8 +388,15 @@ export function Swimlane({
   )
   const readByKey = new Map(shown.map((s, i) => [s.key, readOf(i)]))
   const untitled = t('recent.untitled')
-  const shared = sharedNames(shown, untitled)
+  // A folder by the name it was registered under («My files»), never the directory its
+  // owner's account id names: the row's name, its caption and its sentence alike.
+  const folderNames = useFolderNames(sessionFolderRefs(shown))
+  const shared = sharedNames(shown, untitled, folderNames)
   const ticks = windowTicks(now)
+  // A range is chosen to open the Ledger: offered only where the Ledger opens.
+  const { navigable } = useViewAccess()
+  const ledger = viewById('audit')
+  const selects = !!ledger && navigable(ledger)
 
   // Range selection: a drag across the plot, or a ten-minute mark.
   const plotRef = useRef<HTMLDivElement>(null)
@@ -402,6 +420,7 @@ export function Swimlane({
     return now - WINDOW_MS + share * WINDOW_MS
   }
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
+    if (!selects) return
     if (e.button !== 0 || (e.target as HTMLElement).closest('a,button')) return
     const box = plotRef.current?.getBoundingClientRect()
     if (!box || e.clientX < box.left || e.clientX > box.right) return
@@ -429,7 +448,7 @@ export function Swimlane({
     return [
       sessionTool(s),
       actsFor?.kind === 'automation' ? t('swimlane.automation') : actsFor?.name,
-      runFolder(run),
+      namedRunFolder(run, folderNames),
     ]
   })
   const common = [0, 1, 2].map(
@@ -497,27 +516,40 @@ export function Swimlane({
             data-testid="swimlane-plot"
             className="@container/axis relative h-7"
           >
-            {ticks.map((tick) => (
-              <button
-                key={tick}
-                type="button"
-                aria-label={t('swimlane.selectSlot', {
-                  from: clock(tick),
-                  to: clock(tick + TICK_MS),
-                })}
-                onClick={() => {
-                  focusLedger.current = true
-                  setRange({ a: tick, b: Math.min(tick + TICK_MS, now) })
-                }}
-                className={cn(
-                  'absolute top-0 h-7 -translate-x-1/2 rounded-full px-1.5 text-caption tabular-nums text-text-3 outline-none hover:bg-hover hover:text-text focus-visible:ring-2 focus-visible:ring-focus',
-                  narrowAxisHides(tick),
-                )}
-                style={{ left: pct(tick, now) }}
-              >
-                {clock(tick)}
-              </button>
-            ))}
+            {ticks.map((tick) =>
+              selects ? (
+                <button
+                  key={tick}
+                  type="button"
+                  aria-label={t('swimlane.selectSlot', {
+                    from: clock(tick),
+                    to: clock(tick + TICK_MS),
+                  })}
+                  onClick={() => {
+                    focusLedger.current = true
+                    setRange({ a: tick, b: Math.min(tick + TICK_MS, now) })
+                  }}
+                  className={cn(
+                    'absolute top-0 h-7 -translate-x-1/2 rounded-full px-1.5 text-caption tabular-nums text-text-3 outline-none hover:bg-hover hover:text-text focus-ring',
+                    narrowAxisHides(tick),
+                  )}
+                  style={{ left: pct(tick, now) }}
+                >
+                  {clock(tick)}
+                </button>
+              ) : (
+                <span
+                  key={tick}
+                  className={cn(
+                    'absolute top-0 flex h-7 -translate-x-1/2 items-center px-1.5 text-caption tabular-nums text-text-3',
+                    narrowAxisHides(tick),
+                  )}
+                  style={{ left: pct(tick, now) }}
+                >
+                  {clock(tick)}
+                </span>
+              ),
+            )}
           </div>
           <span className="hidden justify-self-start pl-2 text-caption font-medium tabular-nums text-text @2xl/swim:inline">
             {t('swimlane.now', { at: clock(now) })}
@@ -554,9 +586,12 @@ export function Swimlane({
           {lanes.map((lane, i) => {
             const s = lane.session
             const run = primaryRun(s.runs)
-            const naming = sessionNaming(s, untitled, shared)
+            const naming = sessionNaming(s, untitled, shared, folderNames)
             const driver =
               run?.provider_driver || s.live?.provider || s.live?.engine
+            const toolMark = driver ? TOOL_MARK[driver] : undefined
+            const toolColor =
+              driver && !toolMark ? engineTool(driver)?.color : undefined
             const actsFor = run?.acts_for
             const meta = metas[i]!.filter(Boolean).join(' · ')
             // The row leads with its title; the tool, person and folder every row
@@ -585,7 +620,7 @@ export function Swimlane({
                     e.preventDefault()
                     onOpen(addressOf(s))
                   }}
-                  className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5 rounded-ctl bg-surface py-1 pr-3 pl-1 outline-none focus-visible:ring-2 focus-visible:ring-focus @2xl/swim:bg-transparent"
+                  className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5 rounded-ctl bg-surface py-1 pr-3 pl-1 outline-none @2xl/swim:bg-transparent focus-ring"
                 >
                   {actsFor?.kind === 'automation' ? (
                     <span
@@ -607,13 +642,19 @@ export function Swimlane({
                       {naming.name}
                     </span>
                     <span className="flex min-w-0 items-center gap-1.5 text-caption text-text-3">
-                      {driver && TOOL_MARK[driver] ? (
+                      {toolMark || toolColor ? (
                         <span
                           aria-hidden
+                          data-testid="tool-mark"
                           className={cn(
                             'size-2 shrink-0 rounded-[2px]',
-                            TOOL_MARK[driver],
+                            toolMark,
                           )}
+                          style={
+                            toolColor
+                              ? { backgroundColor: toolColor }
+                              : undefined
+                          }
                         />
                       ) : null}
                       <AccountBadge
@@ -675,33 +716,35 @@ export function Swimlane({
         </ol>
       </div>
 
-      <div className="mt-3 flex min-h-8 flex-wrap items-center gap-x-5 gap-y-2 text-caption text-text-3">
-        {selected && range ? (
-          <span className="flex flex-wrap items-center gap-2 text-text">
-            <span id="swimlane-range-text" className="tabular-nums">
-              {t('swimlane.range', {
-                from: clock(Date.parse(selected.since)),
-                to: clock(Date.parse(selected.until)),
-              })}
+      {selects ? (
+        <div className="mt-3 flex min-h-8 flex-wrap items-center gap-x-5 gap-y-2 text-caption text-text-3">
+          {selected && range ? (
+            <span className="flex flex-wrap items-center gap-2 text-text">
+              <span id="swimlane-range-text" className="tabular-nums">
+                {t('swimlane.range', {
+                  from: clock(Date.parse(selected.since)),
+                  to: clock(Date.parse(selected.until)),
+                })}
+              </span>
+              <Button asChild size="sm" variant="outline">
+                <Link
+                  ref={ledgerRef}
+                  to={'/audit' as never}
+                  search={selected as never}
+                  aria-describedby="swimlane-range-text"
+                >
+                  {t('swimlane.openLedger')}
+                </Link>
+              </Button>
+              <Button size="sm" variant="ghost" onClick={clear}>
+                {t('swimlane.clear')}
+              </Button>
             </span>
-            <Button asChild size="sm" variant="outline">
-              <Link
-                ref={ledgerRef}
-                to={'/audit' as never}
-                search={selected as never}
-                aria-describedby="swimlane-range-text"
-              >
-                {t('swimlane.openLedger')}
-              </Link>
-            </Button>
-            <Button size="sm" variant="ghost" onClick={clear}>
-              {t('swimlane.clear')}
-            </Button>
-          </span>
-        ) : (
-          <span>{t('swimlane.hint')}</span>
-        )}
-      </div>
+          ) : (
+            <span>{t('swimlane.hint')}</span>
+          )}
+        </div>
+      ) : null}
 
       <ul
         className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-caption text-text-3"
@@ -760,7 +803,12 @@ export function Swimlane({
           </thead>
           <tbody>
             {lanes.map((lane) => {
-              const naming = sessionNaming(lane.session, untitled, shared)
+              const naming = sessionNaming(
+                lane.session,
+                untitled,
+                shared,
+                folderNames,
+              )
               const now_ = stateWords(lane, clock, t)
               return (
                 <tr key={lane.session.key} className="border-t border-line">

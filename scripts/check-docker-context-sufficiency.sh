@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -40,12 +40,12 @@
 # "Could not look" is never spent as a pass: a config this cannot read is a refusal.
 set -uo pipefail
 
-# El entorno git ambiental gana al `cd`: con un `GIT_DIR` heredado —y git lo exporta a todo hook
-# `pre-push`, que es donde este gate corre— `--show-toplevel` puede responder por OTRO repositorio,
-# y entonces esto leeria el .goreleaser.yaml de otro arbol y emitiria su veredicto sobre el mio.
-# Solo lee, asi que no puede corromper nada; pero un veredicto sobre el sujeto equivocado es
-# exactamente lo que este fichero existe para impedir en otra capa.
-# Fail-closed: no poder aislar es «no he podido mirar», nunca «no hacia falta».
+# The ambient git environment wins over `cd`: with an inherited `GIT_DIR` —and git exports it to every
+# `pre-push` hook, which is where this gate runs— `--show-toplevel` can answer for ANOTHER repository,
+# and then this would read another tree's .goreleaser.yaml and issue its verdict about mine.
+# It only reads, so it cannot corrupt anything; but a verdict about the wrong subject is
+# exactly what this file exists to prevent at another layer.
+# Fail-closed: not being able to isolate is «could not look», never «it was not needed».
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -87,7 +87,7 @@ if not entries:
 
 
 def parse_dockerfile(path):
-    """(stages en orden, aristas stage->dependencias, COPY de contexto por stage)."""
+    """(stages in order, edges stage->dependencies, context COPY per stage)."""
     stages, edges, ctx = [], {}, {}
     cur, anon = None, 0
     cont, buf = False, ''
@@ -124,7 +124,7 @@ def parse_dockerfile(path):
             if frm:
                 edges.setdefault(cur, set()).add(frm)
             elif len(paths) >= 2:
-                ctx.setdefault(cur, []).extend(paths[:-1])   # el ultimo es el destino
+                ctx.setdefault(cur, []).extend(paths[:-1])   # the last one is the destination
     return stages, edges, ctx
 
 
@@ -175,9 +175,9 @@ for e in entries:
 
     extra = e.get('extra_files') or []
     allowed_files = set(extra)
-    allowed_dirs  = set(extra)                       # una entrada puede ser un directorio
+    allowed_dirs  = set(extra)                       # an entry may be a directory
     for bid in (e.get('ids') or []):
-        allowed_files.add(binaries.get(bid, bid))    # el binario que GoReleaser deposita
+        allowed_files.add(binaries.get(bid, bid))    # the binary that GoReleaser deposits
 
     stages, edges, ctx = parse_dockerfile(dfp)
     if not stages:
@@ -191,19 +191,19 @@ for e in entries:
         print(f"    name. BuildKit would look for an IMAGE by that name. build-args seen: {args or '{}'}")
         rc = 1
 
-    faltan = []
+    missing = []
     for st in sorted(seen):
         for p in ctx.get(st, []):
             reached.append((eid, dfp, st, p, allowed_files - set(extra)))
             if not covered(p, allowed_files, allowed_dirs):
-                faltan.append((st, p))
+                missing.append((st, p))
     checked += 1
-    if faltan:
+    if missing:
         rc = 1
         print(f"check-docker-context-sufficiency: CANNOT BUILD — {eid} ({dfp})")
         print(f"    GoReleaser's context holds only: {', '.join(sorted(allowed_files)) or '(nothing)'}")
         print(f"    build-args applied: {args or '{}'}")
-        for st, p in faltan:
+        for st, p in missing:
             print(f"    stage `{st}` COPYs `{p}` from the context, and nothing puts it there.")
         print("    repair: either add the path to `extra_files`, or keep the stage that needs it OUT")
         print("            of the graph for this entry (a build-arg selecting a prebuilt-binary")

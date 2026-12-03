@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,8 @@ import (
 // reaches only its record's endpoint; the own login on OpenCode Zen or Go reaches
 // opencode.ai, on ChatGPT chatgpt.com and auth.openai.com (an expired token is
 // refreshed there), and every own login reads OpenCode's catalog at models.opencode.ai.
-// A launch whose model names no known provider keeps the host network, as before.
+// A launch whose model names no known provider is held to no host, and refused
+// before it starts (openCodeUnknownHosts): it never keeps the host network.
 func TestOpenCodeSessionsAreHeldToTheirProviderHosts(t *testing.T) {
 	m := New(WithConfinement([]string{"/srv/olivares"}, false), WithProviderDriver(NewOpenCodeDriver()))
 	home := &ProviderHomeSnapshot{Driver: providerDriverOpenCode, AuthSource: AuthSourceAccountHome, ConfigHome: "/homes/p/config", UserHome: "/homes/p/user"}
@@ -41,8 +42,12 @@ func TestOpenCodeSessionsAreHeldToTheirProviderHosts(t *testing.T) {
 			spec := m.childSpec(p, childDecision{cred: tc.cred})
 			pinned := slices.Contains(spec.Args, "--port")
 			if tc.providers == nil {
-				if spec.NetworkPolicy != nil || pinned {
-					t.Fatalf("a launch with no known provider got a boundary: %+v %q", spec.NetworkPolicy, spec.Args)
+				got := spec.NetworkPolicy
+				if got == nil || !got.Open || len(got.Providers)+len(got.PublicProviders) != 0 || !pinned || !slices.Equal(got.LoopbackPorts, []int{openCodeACPPort}) {
+					t.Fatalf("a launch with no known provider: %+v %q, want a policy held to no host, its ACP port pinned", got, spec.Args)
+				}
+				if err := openCodeUnknownHosts(providerDriverOpenCode, tc.cred.bound, tc.model, got); err == nil {
+					t.Fatal("a launch with no known provider is not refused")
 				}
 				return
 			}

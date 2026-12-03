@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -20,6 +20,8 @@ export interface BackupListItem {
   notes: string
   /** How long the backup took to prepare; absent for an older bundle. */
   duration_ms?: number
+  /** The administrator whose delete the dual-control gate holds for a second account. */
+  delete_requested_by?: string
 }
 
 /** One tenant chain tip from core/dr.Manifest.Tenants. */
@@ -102,12 +104,18 @@ export interface RestoreUploadResponse {
 
 /** GET/PUT /v1/console/dr/schedule — automated backup cadence + DR policy. */
 export interface DRSchedule {
+  /** The backup disk the scheduled backups write to: an ext4 filesystem prepared and
+   *  mounted in Cockpit's Storage page at /mnt/olivares-backups/<filesystem UUID>.
+   *  Absent or empty is the engine's own backup directory. */
+  local_target?: string
   verify_cron?: string
   rpo_hours?: number
   /** The restore time the operator commits to; the scheduled restore test is measured against it. */
   rto_minutes?: number
   offsite?: DROffsite
   last_backup?: string
+  /** Next scheduled backup, calculated by the engine's scheduler. */
+  next_run?: string
   backup_age_seconds?: number
   rpo_exceeded?: boolean
   /** The last completed restore test took longer than `rto_minutes`. */
@@ -122,6 +130,8 @@ export interface DRSchedule {
   last_verify?: string
   last_verify_status?: string
   last_verify_error?: string
+  /** The copy (file name) the last restore test checked. */
+  last_verify_bundle?: string
   /** How long the last completed restore test took, in milliseconds. */
   last_verify_rto_ms?: number
   enabled: boolean
@@ -219,6 +229,9 @@ export interface ApplyRestoreResponse {
   request_id?: string
   initiator?: string
 }
+
+/** A delete held by the dual-control gate (202): the same shape as a held restore. */
+export type DeleteBackupResponse = ApplyRestoreResponse
 
 /** Second-approver confirmation under dual-control. */
 export interface ApproveRestoreRequest {

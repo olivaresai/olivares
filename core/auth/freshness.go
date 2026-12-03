@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -94,10 +94,22 @@ func staleOr(p Principal, refusal error) error {
 }
 
 // StepUpRefusal is the error a failed administrative step-up answers with:
-// ErrRightsDataStale when p's data is past its instant, else the policy's own
+// ErrRightsDataStale when p's data is past its instant, ErrStepUpPolicyUnavailable when
+// the gate refused only because the policy could not be read, else the policy's own
 // step-up requirement.
 func StepUpRefusal(ctx context.Context, p Principal) error {
-	return staleOr(p, StepUpRequiredFor(StepUpPolicyFrom(ctx)))
+	return staleOr(p, stepUpOrUnavailable(ctx, p, StepUpRequiredFor(StepUpPolicyFrom(ctx))))
+}
+
+// stepUpOrUnavailable is refusal, the answer of a step-up gate that refused p, unless the
+// one reason for the refusal is a policy that could not be read (stepUpAnswer's unread):
+// then it is ErrStepUpPolicyUnavailable. Ask it with the context the gate asked, so both
+// read the same memoised policy.
+func stepUpOrUnavailable(ctx context.Context, p Principal, refusal error) error {
+	if _, unread := stepUpAnswer(ctx, p); unread {
+		return ErrStepUpPolicyUnavailable
+	}
+	return refusal
 }
 
 // requireFreshSignIn is requireFresh for a new sign-in: a refusal also lands on

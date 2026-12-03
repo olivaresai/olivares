@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -362,8 +362,8 @@ func TestResolveTestConfig(t *testing.T) {
 	sr, srcStore, secretStore := newOnboardHarness(t)
 	ctx := context.Background()
 
-	// An existing source whose token references a sealed secret = "STORED".
-	if _, err := secretStore.Put(ctx, recAdmin(), auth.GlobalSecretScope, "source/vp/token", "STORED", ""); err != nil {
+	// An existing source whose token references a sealed secret = "STORED-SECRET".
+	if _, err := secretStore.Put(ctx, recAdmin(), auth.GlobalSecretScope, "source/vp/token", "STORED-SECRET", ""); err != nil {
 		t.Fatalf("seal: %v", err)
 	}
 	if _, err := srcStore.Put(ctx, recAdmin(), model.SourceDef{
@@ -382,7 +382,7 @@ func TestResolveTestConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve (blank): %v", err)
 	}
-	if resolved.Settings["token"] != "STORED" {
+	if resolved.Settings["token"] != "STORED-SECRET" {
 		t.Fatalf("blank token resolved to %q, want the opened stored value", resolved.Settings["token"])
 	}
 

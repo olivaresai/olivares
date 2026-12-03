@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,9 +17,7 @@ import (
 )
 
 func TestWorktreeMergeHTTP(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("Landlock unavailable")
-	}
+	confine.RequireLandlock(t, 0)
 	repo := gitRepoFixture(t)
 	linked := filepath.Join(t.TempDir(), "winner")
 	worktreeGitOut(t, repo, "worktree", "add", "-b", "owned-winner", "--", linked, "main")
@@ -46,8 +44,9 @@ func TestWorktreeMergeHTTP(t *testing.T) {
 		rec[colState], rec[colPermissionMode] = stateStopped, "dontAsk"
 	})
 	url := "/v1/m/sessions/runs/winner/git/merge"
+	// A viewer does not reach a session it did not start: the merge answers as its read (404).
 	reader := h.viewerToken(admin, tenant, "merge-reader@example.invalid")
-	if got := h.doJSON("POST", url, reader, map[string]any{}, tenantHdr(tenant)); got.code != http.StatusForbidden {
+	if got := h.doJSON("POST", url, reader, map[string]any{}, tenantHdr(tenant)); got.code != http.StatusNotFound {
 		t.Fatalf("reader: %d %s", got.code, got.raw)
 	}
 	other := h.createOrg(admin, "merge-other")
@@ -85,9 +84,7 @@ func TestWorktreeMergeHTTP(t *testing.T) {
 }
 
 func TestWorktreeMergeRefusesUnsafeState(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("Landlock unavailable")
-	}
+	confine.RequireLandlock(t, 0)
 	for _, name := range []string{"running", "dirty winner", "dirty target", "diverged", "filter", "switched winner", "detached target", "read-only", "equals target", "merge in progress"} {
 		t.Run(name, func(t *testing.T) {
 			repo := gitRepoFixture(t)
@@ -156,9 +153,7 @@ func TestWorktreeMergeRefusesUnsafeState(t *testing.T) {
 // real Git worktrees. The existing protocol fixture replaces only the provider;
 // worktree creation, input admission, diffs, stop, merge and release are real.
 func TestWorktreeMergeRaceJourney(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("Landlock unavailable")
-	}
+	confine.RequireLandlock(t, 0)
 	repo := gitRepoFixture(t)
 	fr := &fakeRunner{}
 	m := New(WithConfinement([]string{t.TempDir()}, true), WithSessionWorkspaceRoot(t.TempDir()), WithRunner(fr), WithCredentialSource(staticCred()))

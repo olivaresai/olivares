@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -75,11 +75,7 @@ func (b *engineLogBuffer) flushTo(w io.Writer) error {
 // for releases that OLIVARES_LOG_LEVEL is "the minimum log level the engine emits",
 // and it governed only the in-memory capture ring: the process itself emitted
 // whatever Go's default handler did, so `debug` produced nothing extra and `warn`
-// silenced nothing. Honouring it here makes the documented sentence true.
-
-// engineLogFormat is the one format, named so a test can assert the choice rather
-// than a substring of one line.
-const engineLogFormat = "logfmt-utc"
+// silenced nothing. Honoring it here makes the documented sentence true.
 
 // engineLogHandler builds the engine's log handler: logfmt with the timestamp in
 // UTC, at the given level.

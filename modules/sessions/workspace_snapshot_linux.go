@@ -1,6 +1,6 @@
 //go:build linux
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,10 +26,25 @@ import (
 // proven inode is reopened through /proc/self/fd; a pathname swap cannot cause a
 // link, FIFO or device to be opened for reading. No directory root escapes this
 // implementation.
+// The walk starts at the folder's root as it was judged: the directory its name leads to
+// with no link must be the root the resolution holds.
 func readWorkspaceSnapshot(ctx context.Context, ws *resolvedWorkspace, dir string) (snapshotTree, error) {
-	root, err := openSnapshotDirectory(ctx, filepath.Join(ws.rootReal, filepath.FromSlash(dir)))
+	root, err := openSnapshotDirectory(ctx, ws.rootReal)
 	if err != nil {
 		return snapshotTree{}, err
+	}
+	held, err := ws.root.Stat(".")
+	if info, serr := root.Stat(); err != nil || serr != nil || !os.SameFile(held, info) {
+		_ = root.Close()
+		return snapshotTree{}, snapshotChanged()
+	}
+	if rel := strings.Trim(filepath.ToSlash(filepath.Clean("/"+dir)), "/"); rel != "" {
+		fd, err := snapshotDescend(ctx, int(root.Fd()), strings.Split(rel, "/"))
+		_ = root.Close()
+		if err != nil {
+			return snapshotTree{}, err
+		}
+		root = os.NewFile(uintptr(fd), "workspace snapshot directory")
 	}
 	defer func() { _ = root.Close() }()
 	limit := min(ws.maxReadBytes, snapshotMaxFile)
@@ -61,23 +76,42 @@ func openSnapshotDirectory(ctx context.Context, absolute string) (*os.File, erro
 	if err != nil {
 		return nil, snapshotUnavailable()
 	}
-	for _, part := range strings.Split(strings.TrimPrefix(absolute, "/"), "/") {
+	if absolute != "/" {
+		start := fd
+		fd, err = snapshotDescend(ctx, start, strings.Split(strings.TrimPrefix(absolute, "/"), "/"))
+		_ = unix.Close(start)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return os.NewFile(uintptr(fd), "workspace snapshot directory"), nil
+}
+
+// snapshotDescend opens parts below the directory start, one name at a time, following no
+// link. start stays the caller's to close.
+func snapshotDescend(ctx context.Context, start int, parts []string) (int, error) {
+	fd, err := unix.Dup(start)
+	if err != nil {
+		return -1, snapshotUnavailable()
+	}
+	unix.CloseOnExec(fd)
+	for _, part := range parts {
 		if err := ctx.Err(); err != nil {
 			_ = unix.Close(fd)
-			return nil, err
+			return -1, err
 		}
 		if !safeSnapshotPath(part) {
 			_ = unix.Close(fd)
-			return nil, forbiddenErr("workspace snapshot cannot read a protected source tree")
+			return -1, forbiddenErr("workspace snapshot cannot read a protected source tree")
 		}
 		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		_ = unix.Close(fd)
 		if err != nil {
-			return nil, forbiddenErr("workspace snapshot directory is unavailable or contains a link")
+			return -1, forbiddenErr("workspace snapshot directory is unavailable or contains a link")
 		}
 		fd = next
 	}
-	return os.NewFile(uintptr(fd), "workspace snapshot directory"), nil
+	return fd, nil
 }
 
 func walkSnapshot(ctx context.Context, dir *os.File, prefix string, limit int64, count *int, total *int64, tree *snapshotTree, nodes map[string]string) error {

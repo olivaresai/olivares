@@ -1,0 +1,19 @@
+# Lines of the public text that may keep a phrase scripts/check-product-wording.sh looks for.
+# Three tab-separated fields: path glob, regex matched against the line (case-insensitive), reason.
+# Whole-file entries ("." matches every line) are temporary: they name the open pull request that owns the file.
+
+# Third-party products and categories, and the gRPC service name.
+# Another party's own control plane or control tower, not the product.
+docs-site/src/content/docs/reference/connectors.md	cloud's org/tenant control plane|control-plane (\*\*)?(activity|operations|writes|CRDs)|observe the control plane only|control towers|AI Control Tower	a cloud provider's or Kubernetes' own control plane, and third-party control towers
+docs-site/src/content/docs/reference/events.mdx	a control tower can	the receiving system is the customer's SIEM or third-party control tower
+docs-site/src/content/docs/reference/modules/posture-export.md	control towers?|AI Control Tower	the page is about third-party control towers that pull the posture export; ServiceNow AI Control Tower is a product name
+docs-site/src/content/docs/reference/grpc.md	control-plane (API|service|mirror)	refers to the gRPC service olivares.api.v1.ControlPlane in api.proto
+docs-site/src/content/docs/reference/modules/xvi-voice.md	gRPC control plane	refers to the gRPC service olivares.api.v1.ControlPlane
+docs-site/public/asyncapi/asyncapi.yaml	control tower\. it is subscribable|siem control tower receives|a control tower can verify	the receiving system is the customer's SIEM or a third-party control tower, as in reference/events.mdx
+docs-site/src/content/docs/*/reference/connectors.md	control[- ]plane|控制平面|control tower	translation of the connectors page: it names the cloud providers' own org/tenant control planes, the ServiceNow AI Control Tower connector and the control towers it feeds (third party), as its English page does
+docs-site/src/content/docs/*/reference/events.mdx	control tower	translation of the events page: the receiving system is the customer's SIEM or a third-party control tower, as in the English page
+docs-site/src/content/docs/*/reference/modules/posture-export.md	control towers?|ai control tower	translation of the posture export page: third-party control towers pull the export; ServiceNow AI Control Tower is a product name
+docs-site/src/content/docs/*/reference/modules/xvi-voice.md	grpc.{0,4}(control[- ]plane|コントロールプレーン|控制平面)|((п|П)лоскост[^ ]* управления|control plane) grpc	translation of the voice module page: the gRPC service olivares.api.v1.ControlPlane, as in the English page
+docs-site/src/content/docs/*/how-to/connectors/cloudtrail.md	событ[^ ]* плоскости управления	translation of the CloudTrail page: AWS's own control-plane events (third party)
+docs-site/src/locales/*.json	control towers	the sidebar label of the posture export page: third-party control towers, as the page says
+web/src/features/compliance/i18n/*/nav.json	control tower	the posture export entry: the export goes to a third-party control tower (ServiceNow AI Control Tower and the like), as the posture export page says

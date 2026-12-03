@@ -1,15 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
 
 import (
 	"encoding/json"
-	"github.com/olivaresai/olivares/sdk"
-	"github.com/olivaresai/olivares/sdk/model"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/sdk"
+	"github.com/olivaresai/olivares/sdk/model"
 )
 
 func TestDescriptor(t *testing.T) {

@@ -1,10 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"strings"
@@ -20,14 +22,16 @@ func newAdminCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "admin",
-		Short:       "Host-local repairs: give a person who lost their only passkey a way back",
+		Short:       "Host-local repairs: a way back for a lost passkey or password, or an unreachable console",
 		Long: "Repairs that run on the engine's host with its access to the database, for the cases\n" +
 			"the console cannot reach. On SQLite run them against a stopped engine; on Postgres\n" +
 			"they are safe alongside a running one. Every repair is audited.",
-		Example: "  olivares admin recover --email ops@example.com --actor ops-oncall --reason \"lost passkey\" --yes",
+		Example: "  olivares admin recover --email ops@example.com --actor ops-oncall --reason \"lost passkey\" --yes\n" +
+			"  olivares admin password --email ops@example.com --actor ops-oncall --reason \"signs in only through SSO\" --yes\n" +
+			"  olivares admin address --port 0 --actor ops-oncall --reason \"console unreachable\" --yes",
 	}
 	addTextJSONFormatFlag(root)
-	root.AddCommand(adminRecoverCmd())
+	root.AddCommand(adminRecoverCmd(), adminPasswordCmd(), adminPasswordlessCmd(), adminAddressCmd())
 	return root
 }
 
@@ -101,5 +105,138 @@ func adminRecoverCmd() *cobra.Command {
 	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
 	cmd.Flags().StringVar(&email, "email", "", "REQUIRED: the email of the person who lost their passkey")
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm removing that person's passkeys and ending their sessions")
+	return cmd
+}
+
+// adminPasswordResult is what `admin password` reports: the account id, no email (PII), and the
+// one-time password, shown once.
+type adminPasswordResult struct {
+	UserID   string `json:"user_id"`
+	Password string `json:"one_time_password"`
+}
+
+func adminPasswordCmd() *cobra.Command {
+	var dataDir, engine, dsn, email, actorFlag, reasonFlag string
+	var yes bool
+	cmd := &cobra.Command{
+		Annotations: map[string]string{"changes_data": "write"},
+		Use:         "password",
+		Short:       "Give a person a one-time password and end their sessions",
+		Long: "password is the way back for someone who cannot sign in with a password: one who\n" +
+			"signs in only through an identity provider this build does not carry (single sign-on\n" +
+			"in Olivares AI Community), or one who lost their password. In one audited\n" +
+			"transaction it sets a one-time password, which the person changes at their next\n" +
+			"sign-in, and ends their sessions. Nothing else changes: not their passkeys, their API\n" +
+			"tokens, their roles or anyone else. The password is printed once; give it to the\n" +
+			"person over a channel you trust.",
+		Example: "  olivares admin password --email ops@example.com --actor ops-oncall --reason \"signs in only through SSO\" --yes",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(email) == "" {
+				return sessionCLIUsage("provide --email")
+			}
+			if !yes {
+				return sessionCLIUsage("this sets a one-time password for " + email + " and ends their sessions: pass --yes")
+			}
+			eng, err := auditBoot(cmd, dataDir, engine, dsn)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = eng.Close() }()
+			op, err := requireLocalActor(viaCLIAdminPassword, actorFlag, reasonFlag)
+			if err != nil {
+				return err
+			}
+			uid, err := resolveUserID(cmd.Context(), eng, "", email)
+			if err != nil {
+				return err
+			}
+			password, err := oneTimePassword()
+			if err != nil {
+				return err
+			}
+			if err := eng.authr.SetPassword(cmd.Context(), op, uid, password); err != nil {
+				return err
+			}
+			result := adminPasswordResult{UserID: uid.String(), Password: password}
+			return renderOut(cmd, func(out io.Writer) error {
+				r := renderTo(out)
+				r.Line(fmt.Sprintf("Set a one-time password for %s and ended their sessions: %s", email, result.Password))
+				r.Line(fmt.Sprintf("%s signs in with it and chooses their own password at that sign-in.", email))
+				return nil
+			}, result)
+		},
+	}
+	addStoreFlags(cmd, &dataDir, &engine, &dsn)
+	addLocalActorFlags(cmd, &actorFlag, &reasonFlag)
+	cmd.Flags().StringVar(&email, "email", "", "REQUIRED: the email of the person who needs a password")
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm setting that person's password and ending their sessions")
+	return cmd
+}
+
+// oneTimePassword is 144 random bits, written in 24 URL-safe characters.
+func oneTimePassword() (string, error) {
+	raw := make([]byte, 18)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+// passwordRecoveryStep is the host-local step that gives an account a password, for one that
+// signs in only through an identity provider this build does not carry.
+const passwordRecoveryStep = "olivares admin password --email <email> --actor <who> --reason <why> --yes"
+
+// adminPasswordlessAccount is one row of `admin passwordless`: a host-local read, so it names
+// the email the next step needs.
+type adminPasswordlessAccount struct {
+	UserID      string `json:"user_id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+func adminPasswordlessCmd() *cobra.Command {
+	var dataDir, engine, dsn string
+	cmd := &cobra.Command{
+		Annotations: map[string]string{"changes_data": "read"},
+		Use:         "passwordless",
+		Short:       "List the active accounts that have no password",
+		Long: "passwordless lists the active accounts that have no password: they sign in only\n" +
+			"through an identity provider (single sign-on, a directory). Where this build does not\n" +
+			"carry that provider (single sign-on in Olivares AI Community), they cannot sign in\n" +
+			"until an administrator on this host gives them a password with `olivares admin\n" +
+			"password`. It reads only; `olivares doctor` runs it.",
+		Example: "  olivares admin passwordless -o json",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			eng, err := auditBootRO(cmd, dataDir, engine, dsn)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = eng.Close() }()
+			users, err := eng.authr.PasswordlessAccounts(cmd.Context())
+			if err != nil {
+				return err
+			}
+			rows := make([]adminPasswordlessAccount, 0, len(users))
+			for _, u := range users {
+				rows = append(rows, adminPasswordlessAccount{UserID: u.ID.String(), Email: u.Email, DisplayName: u.DisplayName})
+			}
+			return renderOut(cmd, func(out io.Writer) error {
+				if len(rows) == 0 {
+					_, err := fmt.Fprintln(out, "Every active account has a password.")
+					return err
+				}
+				for _, r := range rows {
+					if _, err := fmt.Fprintf(out, "%s\t%s\n", r.Email, r.UserID); err != nil {
+						return err
+					}
+				}
+				_, err := fmt.Fprintf(out, "Give one a password on this host: %s\n", passwordRecoveryStep)
+				return err
+			}, rows)
+		},
+	}
+	addStoreFlags(cmd, &dataDir, &engine, &dsn)
 	return cmd
 }

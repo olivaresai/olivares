@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,11 +18,11 @@ func TestBoundedTextKeepsTheBoundedPrintablePart(t *testing.T) {
 		"plain":                {"Scheduled", "Scheduled"},
 		"trims the ends":       {"  Scheduled \t", "Scheduled"},
 		"control characters":   {"Sched\x00ul\x1bed\n", "Scheduled"},
-		"bidi override":        {"Sched‮uled", "Scheduled"},
-		"zero width":           {"Sched​uled", "Scheduled"},
+		"bidi override":        {"Sched\u202euled", "Scheduled"},
+		"zero width":           {"Sched\u200buled", "Scheduled"},
 		"no-break space":       {"Pending Approval", "PendingApproval"},
 		"invalid utf-8":        {"Sched\xffuled", "Scheduled"},
-		"empty after the trim": {" ​\n", ""},
+		"empty after the trim": {" \u200b\n", ""},
 		"cut on a rune":        {long, strings.Repeat("\u00e9", 32)},
 	} {
 		got := boundedText(tc.in)

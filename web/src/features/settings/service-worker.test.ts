@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -59,7 +60,7 @@ const pushOf = (body: unknown) => ({
 describe('push', () => {
   it('shows the person’s own words for the kind, titled by the session name', async () => {
     const { listeners, showNotification } = boot({
-      app: 'Olivares',
+      app: 'Olivares AI',
       approval: 'Braucht Sie',
       finished: 'Beendet',
       failed: 'Fehler',
@@ -93,7 +94,7 @@ describe('push', () => {
       pushOf({ kind: 'failed', url: '/x', tag: 'run:1' }),
     )
     const [title, options] = showNotification.mock.calls[0]!
-    expect(title).toBe('Olivares')
+    expect(title).toBe('Olivares AI')
     expect(options.body).toBe('The session stopped with an error.')
     expect(options.renotify).toBe(false)
   })
@@ -110,7 +111,7 @@ describe('push', () => {
     await fire(listeners, 'push', {}) // no data at all
     expect(showNotification).toHaveBeenCalledTimes(2)
     for (const [title, options] of showNotification.mock.calls) {
-      expect(title).toBe('Olivares')
+      expect(title).toBe('Olivares AI')
       expect(options.data.url).toBe('/')
       expect(options.tag).toBeUndefined()
       expect(options.renotify).toBe(false)

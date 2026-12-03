@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Battery for check-0022-exit1-remeasure-20260820.sh. Both firing directions.
@@ -23,7 +23,9 @@ stage() {
 	cp "$CHECK" "$TMP/tree/scripts/"
 	chmod +x "$TMP/tree/scripts/check-0022-exit1-remeasure-20260820.sh"
 	cp "$ROOT/design/c0022-exit1-remeasure-20260820.json" "$TMP/tree/design/"
+	# language-data-begin: name of a private design record, which is kept in Spanish
 	cp "$ROOT/design/VEREDICTO-0022-SALIDA-1-2026-08-20.md" "$TMP/tree/design/"
+	# language-data-end
 	cp "$ROOT/commercial/license-worker/migrations/0016_dodo_cohort_barrier.sql" \
 		"$TMP/tree/commercial/license-worker/migrations/"
 	cp "$ROOT/commercial/license-worker/migrations/0018_dodo_atomic_issuance.sql" \
@@ -73,7 +75,9 @@ else
 fi
 
 stage
+# language-data-begin: name of a private design record, which is kept in Spanish
 echo '0022 creates the tables' >>"$TMP/tree/design/VEREDICTO-0022-SALIDA-1-2026-08-20.md"
+# language-data-end
 run
 if [ "$(cat "$TMP/rc")" = 1 ]; then
 	ok "firing: doc claims CREATE is FAIL"
@@ -82,7 +86,9 @@ else
 fi
 
 stage
+# language-data-begin: name of a private design record, which is kept in Spanish
 rm -f "$TMP/tree/design/VEREDICTO-0022-SALIDA-1-2026-08-20.md"
+# language-data-end
 run
 if [ "$(cat "$TMP/rc")" = 2 ]; then
 	ok "missing verdict doc is COULD NOT LOOK"

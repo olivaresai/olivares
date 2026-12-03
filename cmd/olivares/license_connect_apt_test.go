@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -457,8 +457,8 @@ func TestConnectAptRefreshRefusesAnInvalidCycleBeforeAnyEffect(t *testing.T) {
 }
 
 // TestConnectAptRefreshPublishesTheCredentialOnlyInTheHandoff: an issued answer is checked, published as
-// <cycle>.json and then the pending operation is cleared; exit 0. The licence file, ota.token and the last
-// licence credential are untouched, and no download credential reaches stdout, stderr or a file of the data
+// <cycle>.json and then the pending operation is cleared; exit 0. The license file, ota.token and the last
+// license credential are untouched, and no download credential reaches stdout, stderr or a file of the data
 // directory (r2 §3.1.4.2, §3.1.1.5; r3 §3.1.5.5).
 func TestConnectAptRefreshPublishesTheCredentialOnlyInTheHandoff(t *testing.T) {
 	c := newAptCLI(t)
@@ -490,7 +490,7 @@ func TestConnectAptRefreshPublishesTheCredentialOnlyInTheHandoff(t *testing.T) {
 		t.Fatalf("after issue: pending %+v, last %+v (was %+v)", st.Pending, st.Last, last)
 	}
 	if !bytes.Equal(c.license(), lic) || !bytes.Equal(c.token(), tok) {
-		t.Fatal("apt-refresh changed the licence file or ota.token")
+		t.Fatal("apt-refresh changed the license file or ota.token")
 	}
 	c.assertCredentialOnlyInHandoff()
 	c.assertNoSecretsLeaked()
@@ -590,7 +590,7 @@ func TestConnectAptRefreshPersistsThePendingOperationAndRepeatsItAfterALostAnswe
 }
 
 // TestConnectAptRefreshAnswerThatFailsItsChecksIsUnknown: an answer that fails a check of r2 §3.1.4.2 is
-// unknown: it keeps the pending operation, publishes no credential and changes no licence or token.
+// unknown: it keeps the pending operation, publishes no credential and changes no license or token.
 // Repeating it receives the same stored answer, never a second mint.
 func TestConnectAptRefreshAnswerThatFailsItsChecksIsUnknown(t *testing.T) {
 	for _, tc := range []struct {
@@ -636,7 +636,7 @@ func TestConnectAptRefreshAnswerThatFailsItsChecksIsUnknown(t *testing.T) {
 				t.Fatalf("%d requests and %d credentials, want 2 and 1", sends, minted)
 			}
 			if !bytes.Equal(c.license(), lic) || !bytes.Equal(c.token(), tok) {
-				t.Fatal("the licence file or ota.token changed")
+				t.Fatal("the license file or ota.token changed")
 			}
 			c.assertCredentialOnlyInHandoff()
 		})
@@ -645,7 +645,7 @@ func TestConnectAptRefreshAnswerThatFailsItsChecksIsUnknown(t *testing.T) {
 
 // TestConnectAptRefreshOutcomeRows: rows R1 and R6-R12 of Interface Q3 r2 §3.1.4.1, R7 as r3 amends it.
 // Each publishes its outcome and code for this cycle and keeps or clears the pending operation as its row
-// says; only issued exits 0. No row touches the licence file or ota.token. authority_denied is R7 only
+// says; only issued exits 0. No row touches the license file or ota.token. authority_denied is R7 only
 // with reason revoked, refunded or absent (r3 §3.1.5.4); otherwise it is unknown and kept, and the helper
 // removes nothing. A pending feature or owner operation still answers pending_other_operation.
 func TestConnectAptRefreshOutcomeRows(t *testing.T) {
@@ -743,7 +743,7 @@ func TestConnectAptRefreshOutcomeRows(t *testing.T) {
 				t.Fatalf("pending %+v; an apt-refresh operation should be pending: %v", p, tc.pending)
 			}
 			if !bytes.Equal(c.license(), lic) || !bytes.Equal(c.token(), tok) {
-				t.Fatal("the licence file or ota.token changed")
+				t.Fatal("the license file or ota.token changed")
 			}
 			c.assertCredentialOnlyInHandoff()
 		})

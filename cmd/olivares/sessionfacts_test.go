@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,7 +15,7 @@ import (
 // A session's read names only accounts the tenant holds: a member's display name comes
 // back, a stranger's does not, and an account is never named by its email.
 func TestSessionFactsUserNamesAnswerOnlyForTenantMembers(t *testing.T) {
-	f := newDirectoryEligibilityFixture(t)
+	f := newDirectoryFixture(t)
 	member := f.createUser(t, model.StatusActive)
 	f.grantMembership(t, member, model.ID(""))
 	stranger := f.createUser(t, model.StatusActive)

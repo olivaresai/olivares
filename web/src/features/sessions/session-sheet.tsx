@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -43,8 +43,8 @@ function SheetBody({
 
   return (
     <>
-      {/* The name its operator typed; "Session" for one without, whose header tells it
-          by the tail of its reference. */}
+      {/* The name its operator typed, else the engine's title; "Session" for one with
+          neither, whose header names it by its tool and folder, else its reference tail. */}
       <SheetTitle className="sr-only">
         {operatorName(resolution.session) ??
           runTitle(resolution.session) ??

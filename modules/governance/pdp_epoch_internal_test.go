@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,7 +64,7 @@ func (d cedarEpochModuleData) Mutate(ctx context.Context, tenant model.TenantID,
 
 // cedarEpochScopedData is the route equivalent of cedarEpochModuleData. Its hook
 // makes GET's live-before → View → live-after bracket directly observable.
-type cedarEpochScopedData struct {
+type cedarEpochScopedData struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	st        store.Store
 	tenant    model.TenantID
 	viewWrap  func(store.Scope) store.Scope
@@ -75,7 +75,7 @@ type cedarEpochScopedData struct {
 // underlying store. It exposes the committed C2 rows/epoch after their Mutate but before
 // reloadTenantGrants can replace the live state, without holding SQLite's connection and
 // artificially serializing the whoami probe.
-type cedarEpochGateModuleData struct {
+type cedarEpochGateModuleData struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	st      store.Store
 	entered chan struct{}
 	release chan struct{}
@@ -83,7 +83,7 @@ type cedarEpochGateModuleData struct {
 	views   int
 }
 
-func (d *cedarEpochGateModuleData) View(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+func (d *cedarEpochGateModuleData) View(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error { //nolint:unused // used by modules/governance/ddilsnapshot.go (//go:build enterprise)
 	d.mu.Lock()
 	d.views++
 	view := d.views
@@ -95,11 +95,11 @@ func (d *cedarEpochGateModuleData) View(ctx context.Context, tenant model.Tenant
 	return d.st.View(ctx, tenant, fn)
 }
 
-func (d *cedarEpochGateModuleData) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+func (d *cedarEpochGateModuleData) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error { //nolint:unused // used by modules/governance/ask_internal_test.go (//go:build enterprise)
 	return d.st.Mutate(ctx, tenant, fn)
 }
 
-func (d cedarEpochScopedData) View(ctx context.Context, fn func(store.Scope) error) error {
+func (d cedarEpochScopedData) View(ctx context.Context, fn func(store.Scope) error) error { //nolint:unused // used by modules/governance/ddilsnapshot.go (//go:build enterprise)
 	err := d.st.View(ctx, d.tenant, func(sc store.Scope) error {
 		if d.viewWrap != nil {
 			sc = d.viewWrap(sc)
@@ -112,11 +112,11 @@ func (d cedarEpochScopedData) View(ctx context.Context, fn func(store.Scope) err
 	return err
 }
 
-func (d cedarEpochScopedData) Mutate(ctx context.Context, fn func(store.Scope) error) error {
+func (d cedarEpochScopedData) Mutate(ctx context.Context, fn func(store.Scope) error) error { //nolint:unused // used by modules/governance/ask_internal_test.go (//go:build enterprise)
 	return d.st.Mutate(ctx, d.tenant, fn)
 }
 
-func (d cedarEpochScopedData) Export(ctx context.Context, fn func(store.ExportScope) error) error {
+func (d cedarEpochScopedData) Export(ctx context.Context, fn func(store.ExportScope) error) error { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	return d.st.Export(ctx, d.tenant, fn)
 }
 
@@ -144,7 +144,7 @@ func (a cedarEpochFailingAudit) Append(context.Context, model.AuditDraft) (model
 // first, and the first for a surface its active-row list selects. A stable
 // dangling marker is already rejected elsewhere; this decorator pins the hole so
 // it cannot be collapsed into an innocent empty surface.
-type cedarEpochVanishingRevisionRepo struct {
+type cedarEpochVanishingRevisionRepo struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	store.GenericRepo
 	surface    string
 	revision   int64
@@ -155,7 +155,7 @@ type cedarEpochVanishingRevisionRepo struct {
 // cedarEpochRewrittenRevisionRepo models a same-selection/same-epoch durable read
 // whose selected bytes drift from the compiled runtime. It only changes records handed
 // to the reader; the backing immutable history and its activation are untouched.
-type cedarEpochRewrittenRevisionRepo struct {
+type cedarEpochRewrittenRevisionRepo struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	store.GenericRepo
 	surface  string
 	revision int64
@@ -166,7 +166,7 @@ type cedarEpochRewrittenRevisionRepo struct {
 // read and latestActiveRevision's DTO read intact, but rewrites a hypothetical third
 // exact row lookup. GET must not make that third read after it has captured the durable
 // snapshot; otherwise it would display B alongside A's digest and live proof.
-type cedarEpochThirdReadRewriteRevisionRepo struct {
+type cedarEpochThirdReadRewriteRevisionRepo struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	store.GenericRepo
 	surface    string
 	revision   int64
@@ -222,7 +222,7 @@ func cedarEpochQuerySelectsSurface(query model.Query, surface string) bool {
 	return false
 }
 
-func (r cedarEpochRewrittenRevisionRepo) List(ctx context.Context, query model.Query) ([]model.Record, model.Page, error) {
+func (r cedarEpochRewrittenRevisionRepo) List(ctx context.Context, query model.Query) ([]model.Record, model.Page, error) { //nolint:unused // used by modules/governance/routines.go (//go:build enterprise)
 	rows, page, err := r.GenericRepo.List(ctx, query)
 	if err != nil {
 		return nil, model.Page{}, err
@@ -241,7 +241,7 @@ func (r cedarEpochRewrittenRevisionRepo) List(ctx context.Context, query model.Q
 	return rows, page, nil
 }
 
-func (r *cedarEpochThirdReadRewriteRevisionRepo) List(ctx context.Context, query model.Query) ([]model.Record, model.Page, error) {
+func (r *cedarEpochThirdReadRewriteRevisionRepo) List(ctx context.Context, query model.Query) ([]model.Record, model.Page, error) { //nolint:unused // used by modules/governance/routines.go (//go:build enterprise)
 	rows, page, err := r.GenericRepo.List(ctx, query)
 	if err != nil || !r.exactRevisionRead(query) {
 		return rows, page, err
@@ -264,7 +264,7 @@ func (r *cedarEpochThirdReadRewriteRevisionRepo) List(ctx context.Context, query
 	return rows, page, nil
 }
 
-func (r *cedarEpochThirdReadRewriteRevisionRepo) exactRevisionRead(query model.Query) bool {
+func (r *cedarEpochThirdReadRewriteRevisionRepo) exactRevisionRead(query model.Query) bool { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	var surfaceOK, revisionOK bool
 	for _, filter := range query.Filters {
 		if filter.Op != model.OpEq {
@@ -331,7 +331,7 @@ func (r *cedarEpochWrongIdentityRevisionRepo) exactRevisionRead(query model.Quer
 	return surfaceOK && revisionOK
 }
 
-func (r *cedarEpochVanishingRevisionRepo) List(ctx context.Context, query model.Query) ([]model.Record, model.Page, error) {
+func (r *cedarEpochVanishingRevisionRepo) List(ctx context.Context, query model.Query) ([]model.Record, model.Page, error) { //nolint:unused // used by modules/governance/routines.go (//go:build enterprise)
 	if r.exactRevisionRead(query) {
 		r.exactReads++
 		if r.exactReads >= r.vanishAt {
@@ -341,7 +341,7 @@ func (r *cedarEpochVanishingRevisionRepo) List(ctx context.Context, query model.
 	return r.GenericRepo.List(ctx, query)
 }
 
-func (r *cedarEpochVanishingRevisionRepo) exactRevisionRead(query model.Query) bool {
+func (r *cedarEpochVanishingRevisionRepo) exactRevisionRead(query model.Query) bool { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	var surfaceOK, revisionOK bool
 	for _, filter := range query.Filters {
 		if filter.Op != model.OpEq {
@@ -359,7 +359,7 @@ func (r *cedarEpochVanishingRevisionRepo) exactRevisionRead(query model.Query) b
 	return surfaceOK && revisionOK
 }
 
-func invokeCedarEpochPublish(t *testing.T, f *managedEpochFixture, data api.ScopedData, source string) *httptest.ResponseRecorder {
+func invokeCedarEpochPublish(t *testing.T, f *managedEpochFixture, data api.ScopedData, source string) *httptest.ResponseRecorder { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	t.Helper()
 	rec := httptest.NewRecorder()
 	f.m.handlePdpPublish(rec, managedEpochRequest(t, http.MethodPost, "/pdp/publish", map[string]any{
@@ -369,7 +369,7 @@ func invokeCedarEpochPublish(t *testing.T, f *managedEpochFixture, data api.Scop
 	return rec
 }
 
-func invokeCedarEpochRollback(t *testing.T, f *managedEpochFixture, data api.ScopedData, revision int64) *httptest.ResponseRecorder {
+func invokeCedarEpochRollback(t *testing.T, f *managedEpochFixture, data api.ScopedData, revision int64) *httptest.ResponseRecorder { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	t.Helper()
 	rec := httptest.NewRecorder()
 	f.m.handlePdpRollback(rec, managedEpochRequest(t, http.MethodPost, "/pdp/rollback", map[string]any{
@@ -430,7 +430,7 @@ func (f *managedEpochFixture) seedSelectedCedarSurface(t *testing.T, surface, so
 	return number, 1
 }
 
-func cedarEpochHasAuditAction(t *testing.T, f *managedEpochFixture, action string) bool {
+func cedarEpochHasAuditAction(t *testing.T, f *managedEpochFixture, action string) bool { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	t.Helper()
 	found := false
 	if err := f.st.View(context.Background(), f.tenant, func(sc store.Scope) error {
@@ -539,7 +539,7 @@ func assertCedarAuthorityDelta(t *testing.T, before, after cedarEpochAuthoritySn
 	}
 }
 
-func cedarEpochResponseRevision(t *testing.T, rec *httptest.ResponseRecorder) int64 {
+func cedarEpochResponseRevision(t *testing.T, rec *httptest.ResponseRecorder) int64 { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	t.Helper()
 	var body struct {
 		Revision int64 `json:"revision"`
@@ -565,7 +565,7 @@ func requireCedarEpochTrace(t *testing.T, got, want []string) {
 	}
 }
 
-func cedarEpochOrderedData(t *testing.T, f *managedEpochFixture, dbNow time.Time, trace *[]string) *managedEpochScopedData {
+func cedarEpochOrderedData(t *testing.T, f *managedEpochFixture, dbNow time.Time, trace *[]string) *managedEpochScopedData { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	t.Helper()
 	return f.scopedData(func(sc store.Scope) store.Scope {
 		revisions, err := sc.Ext(revisionKind)
@@ -589,14 +589,14 @@ func cedarEpochOrderedData(t *testing.T, f *managedEpochFixture, dbNow time.Time
 	})
 }
 
-type cedarEpochFailNthCreateRepo struct {
+type cedarEpochFailNthCreateRepo struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	store.GenericRepo
 	failAt int
 	calls  int
 	err    error
 }
 
-func (r *cedarEpochFailNthCreateRepo) Create(ctx context.Context, rec model.Record) (model.Record, error) {
+func (r *cedarEpochFailNthCreateRepo) Create(ctx context.Context, rec model.Record) (model.Record, error) { //nolint:unused // used by modules/governance/ask_test.go (//go:build enterprise)
 	r.calls++
 	if r.calls == r.failAt {
 		return nil, r.err
@@ -604,14 +604,14 @@ func (r *cedarEpochFailNthCreateRepo) Create(ctx context.Context, rec model.Reco
 	return r.GenericRepo.Create(ctx, rec)
 }
 
-type cedarEpochLockGate struct{ locked bool }
+type cedarEpochLockGate struct{ locked bool } //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 
-type cedarEpochGatedAuthority struct {
+type cedarEpochGatedAuthority struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	store.AuthoritySnapshotLocker
 	gate *cedarEpochLockGate
 }
 
-func (a cedarEpochGatedAuthority) LockAuthoritySnapshot(ctx context.Context, refs []store.AuthorizationFactRef) error {
+func (a cedarEpochGatedAuthority) LockAuthoritySnapshot(ctx context.Context, refs []store.AuthorizationFactRef) error { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	a.gate.locked = true
 	return a.AuthoritySnapshotLocker.LockAuthoritySnapshot(ctx, refs)
 }
@@ -619,29 +619,29 @@ func (a cedarEpochGatedAuthority) LockAuthoritySnapshot(ctx context.Context, ref
 // cedarEpochAcceptingAuthority is a narrow stale-snapshot decorator for tests. It
 // accepts the exact fact supplied by its paired reader so C3's caller-side monotonic
 // fence, rather than the concrete store's lock implementation, is observable.
-type cedarEpochAcceptingAuthority struct {
+type cedarEpochAcceptingAuthority struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	locks [][]store.AuthorizationFactRef
 }
 
-func (a *cedarEpochAcceptingAuthority) LockAuthoritySnapshot(_ context.Context, refs []store.AuthorizationFactRef) error {
+func (a *cedarEpochAcceptingAuthority) LockAuthoritySnapshot(_ context.Context, refs []store.AuthorizationFactRef) error { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	a.locks = append(a.locks, append([]store.AuthorizationFactRef(nil), refs...))
 	return nil
 }
 
-type cedarEpochRejectReadBeforeLockRepo struct {
+type cedarEpochRejectReadBeforeLockRepo struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	store.GenericRepo
 	gate *cedarEpochLockGate
 	err  error
 }
 
-func (r cedarEpochRejectReadBeforeLockRepo) List(ctx context.Context, query model.Query) ([]model.Record, model.Page, error) {
+func (r cedarEpochRejectReadBeforeLockRepo) List(ctx context.Context, query model.Query) ([]model.Record, model.Page, error) { //nolint:unused // used by modules/governance/routines.go (//go:build enterprise)
 	if !r.gate.locked {
 		return nil, model.Page{}, r.err
 	}
 	return r.GenericRepo.List(ctx, query)
 }
 
-type cedarEpochFailReadEpochStore struct {
+type cedarEpochFailReadEpochStore struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	store.AuthorizationEpochStore
 	failAt int
 	err    error
@@ -653,13 +653,13 @@ type cedarEpochFailReadEpochStore struct {
 // when a caller performs an unnecessary read after its CAS. The CAS itself still
 // writes G+1, so a test can prove C3 carries the returned witness rather than
 // accepting a later, independently decorable read.
-type cedarEpochWrongAfterCASStore struct {
+type cedarEpochWrongAfterCASStore struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	store.AuthorizationEpochStore
 	reads int
 	bumps int
 }
 
-func (s *cedarEpochWrongAfterCASStore) ReadAuthorizationEpoch(ctx context.Context) (store.AuthorizationFactRef, error) {
+func (s *cedarEpochWrongAfterCASStore) ReadAuthorizationEpoch(ctx context.Context) (store.AuthorizationFactRef, error) { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	s.reads++
 	fact, err := s.AuthorizationEpochStore.ReadAuthorizationEpoch(ctx)
 	if err != nil {
@@ -671,7 +671,7 @@ func (s *cedarEpochWrongAfterCASStore) ReadAuthorizationEpoch(ctx context.Contex
 	return fact, nil
 }
 
-func (s *cedarEpochWrongAfterCASStore) BumpAuthorizationEpoch(ctx context.Context, expected store.AuthorizationFactRef) (store.AuthorizationFactRef, error) {
+func (s *cedarEpochWrongAfterCASStore) BumpAuthorizationEpoch(ctx context.Context, expected store.AuthorizationFactRef) (store.AuthorizationFactRef, error) { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	s.bumps++
 	return s.AuthorizationEpochStore.BumpAuthorizationEpoch(ctx, expected)
 }
@@ -685,17 +685,17 @@ type cedarEpochWrongSecondReadStore struct {
 	bumpExpected store.AuthorizationFactRef
 }
 
-type cedarEpochFixedEpochStore struct {
+type cedarEpochFixedEpochStore struct { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	fact         store.AuthorizationFactRef
 	reads, bumps int
 }
 
-func (s *cedarEpochFixedEpochStore) ReadAuthorizationEpoch(context.Context) (store.AuthorizationFactRef, error) {
+func (s *cedarEpochFixedEpochStore) ReadAuthorizationEpoch(context.Context) (store.AuthorizationFactRef, error) { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	s.reads++
 	return s.fact, nil
 }
 
-func (s *cedarEpochFixedEpochStore) BumpAuthorizationEpoch(_ context.Context, expected store.AuthorizationFactRef) (store.AuthorizationFactRef, error) {
+func (s *cedarEpochFixedEpochStore) BumpAuthorizationEpoch(_ context.Context, expected store.AuthorizationFactRef) (store.AuthorizationFactRef, error) { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	s.bumps++
 	next := expected
 	next.Version++
@@ -733,7 +733,7 @@ func (s *cedarEpochWrongSecondReadStore) BumpAuthorizationEpoch(ctx context.Cont
 	return next, nil
 }
 
-func (s *cedarEpochFailReadEpochStore) ReadAuthorizationEpoch(ctx context.Context) (store.AuthorizationFactRef, error) {
+func (s *cedarEpochFailReadEpochStore) ReadAuthorizationEpoch(ctx context.Context) (store.AuthorizationFactRef, error) { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	s.reads++
 	if s.reads == s.failAt {
 		return store.AuthorizationFactRef{}, s.err
@@ -741,7 +741,7 @@ func (s *cedarEpochFailReadEpochStore) ReadAuthorizationEpoch(ctx context.Contex
 	return s.AuthorizationEpochStore.ReadAuthorizationEpoch(ctx)
 }
 
-func (s *cedarEpochFailReadEpochStore) BumpAuthorizationEpoch(ctx context.Context, expected store.AuthorizationFactRef) (store.AuthorizationFactRef, error) {
+func (s *cedarEpochFailReadEpochStore) BumpAuthorizationEpoch(ctx context.Context, expected store.AuthorizationFactRef) (store.AuthorizationFactRef, error) { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
 	s.bumps++
 	return s.AuthorizationEpochStore.BumpAuthorizationEpoch(ctx, expected)
 }

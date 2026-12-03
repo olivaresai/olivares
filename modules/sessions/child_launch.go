@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -113,24 +115,59 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 	if err := d.ws.noDeleteIsolationRefusal(p.Isolation); err != nil {
 		return LaunchSpec{}, nil, "folder access mode", err
 	}
+	// Tell the tool the folder's effective access before argv, sandbox probes and
+	// the protocol handshake consume the launch parameters.
+	if d.ws != nil && d.ws.mountMode == mountRO {
+		p.PermissionMode = "plan"
+	}
 	if p.Isolation == IsolationContainer {
 		if err := m.containerRefusal(*p, d); err != nil {
 			return LaunchSpec{}, nil, "container isolation", err
 		}
 	}
-	program, err := m.resolveRunProgram(ctx, tenant, *p)
+	program, probed, err := m.resolveRunProgramProbed(ctx, tenant, *p)
 	if err != nil {
 		return LaunchSpec{}, nil, "tool version selection", err
 	}
 	p.resolvedProgram, p.resolvedIdentity = toolProgramIdentity(program)
+	// The child runs the file the profile's version probe ran, or it does not run.
+	if err := probedIsLaunched(probed, p.resolvedProgram, p.resolvedIdentity); err != nil {
+		return LaunchSpec{}, nil, "tool version selection", err
+	}
 	d.networkModel, d.networkModelSet = launchNetworkModel(launchDriverKey(*p), *p, d), true
 	spec := m.childSpec(*p, d)
 	spec.RunOn, spec.RunRef, spec.WorkspaceDirOwned = p.RunOn, runRef, p.WorkspaceDirOwned
 	spec.TenantID = string(tenant)
+	spec.Person = launchPerson(tenant, *p)
+	if err := heldKeyLaunchRefusal(d.cred, spec); err != nil {
+		return spec, nil, "provider key", err
+	}
+	if err := secretDoorLaunchRefusal(*p, spec); err != nil {
+		return spec, nil, "granted secrets", err
+	}
 	if err := openCodeUnknownHosts(launchDriverKey(*p), d.cred.bound, d.networkModel, spec.NetworkPolicy); err != nil {
 		return spec, nil, "provider hosts", err
 	}
+	if err := antigravityRegionalHosts(launchDriverKey(*p), d.cred.bound, p.ProviderHome, spec.NetworkPolicy); err != nil {
+		return spec, nil, "provider hosts", err
+	}
 	m.watchEgressRefusals(tenant, runRef, spec.NetworkPolicy)
+	if spec.NetworkPolicy != nil && m.rt.RecordQuotaHeaders != nil && p.ProviderHome != nil {
+		driver := launchDriverKey(*p)
+		configDir := strings.TrimSpace(p.ProviderHome.ConfigHome)
+		if driver != "" && configDir != "" {
+			recordQuota := m.rt.RecordQuotaHeaders
+			spec.NetworkPolicy.OnResponseHeaders = func(_ string, headers http.Header) {
+				if len(headers) == 0 {
+					return
+				}
+				recordQuota(driver, configDir, headers, m.now())
+			}
+		}
+	}
+	if spec.NetworkPolicy != nil && m.egressResolver != nil {
+		spec.NetworkPolicy.Resolver = m.egressResolver
+	}
 	if spec.NetworkPolicy != nil && keyHeaderKinds[d.cred.bound.Kind] && spec.NetworkPolicy.CredentialSHA256 == ([sha256.Size]byte{}) {
 		m.warnf("sessions: a launch on a provider key has no key to pin; the session proxy does not check which key it forwards",
 			"run_ref", runRef, "kind", d.cred.bound.Kind)
@@ -141,19 +178,38 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 	if stage, err := m.prepareSessionLaunch(ctx, runCtx, tenant, runRef, p, &spec); err != nil {
 		return spec, launchPreparationProcess(err), stage, err
 	}
+	// Last, once the policy and the first-process hook are final: the run's bearer is
+	// accepted only from the run (run_origin.go).
+	if err := m.bindRunOrigin(tenant, runRef, &spec); err != nil {
+		return spec, nil, "session origin", err
+	}
 	return spec, nil, "", nil
 }
 
+// createCancelStage names the stage that finds a start's create request canceled.
+const createCancelStage = "create request cancellation"
+
+// createCancelled is the refusal of a start whose create request was canceled (err says
+// how) before its session could start.
+func createCancelled(err error) error {
+	return worktreeRefusal("the create request was canceled before the session could start: %v", err)
+}
+
 // startChildProcess is the launch after the setup: the project configuration check, the
-// last look at whether the start was cancelled (cancelled says so: the request's context
+// last look at whether the start was canceled (canceled says so: the request's context
 // for a start that waits, the start's own for one the session owns) and the process.
-func (m *Module) startChildProcess(ctx, runCtx context.Context, tenant model.TenantID, runRef string, p *CreateRunParams, ws *resolvedWorkspace, spec LaunchSpec, cancelled func() error) (Process, string, error) {
+func (m *Module) startChildProcess(ctx, runCtx context.Context, tenant model.TenantID, runRef string, p *CreateRunParams, ws *resolvedWorkspace, spec LaunchSpec, canceled func() error) (Process, string, error) {
+	if launchDriverKey(*p) == providerDriverAntigravity && spec.RunOn == "" && (spec.Isolation == "" || spec.Isolation == IsolationNative) {
+		if _, noexec, err := confine.ChildTempRootNoExec(); err == nil && noexec {
+			return nil, "session temporary directory", &runErr{503, "Antigravity unpacks native runtime libraries into the session temporary directory, which is mounted with noexec on this host; remount the data directory or tool-tmp without noexec and run olivares doctor"}
+		}
+	}
 	// The files may have changed since the check that let this start through.
 	if verdict := m.checkProjectConfig(ctx, tenant, *p, ws); verdict.refusal != nil && !m.claudeHooksApply(*p, spec.Env) {
 		return nil, "project agent configuration check", verdict.refusal
 	}
-	if err := cancelled(); err != nil {
-		return nil, "create request cancellation", worktreeRefusal("the create request was cancelled before the session could start: %v", err)
+	if err := canceled(); err != nil {
+		return nil, createCancelStage, createCancelled(err)
 	}
 	if err := remoteLaunchSpecRefusal(spec); err != nil {
 		return nil, "remote launch preparation", err
@@ -163,6 +219,11 @@ func (m *Module) startChildProcess(ctx, runCtx context.Context, tenant model.Ten
 		return proc, "remote tool process launch", err
 	}
 	proc, err := m.rt.Runner.Launch(runCtx, spec)
+	var refused *containerFolderRefusal
+	if errors.As(err, &refused) {
+		// The container held another folder than the one that was judged: said in the ledger.
+		m.auditContainerFolderRefused(ctx, tenant, ws, refused.cause)
+	}
 	return proc, "tool process launch", err
 }
 
@@ -189,7 +250,7 @@ func launchNetworkModel(driver string, p CreateRunParams, d childDecision) strin
 // model and the account's configuration sets none. Such a session would keep the host
 // network, and a session reaches only its provider or does not start.
 func openCodeUnknownHosts(driver string, bound BoundProvider, model string, network *egress.Policy) error {
-	if driver != providerDriverOpenCode || bound.Kind != "" || network != nil {
+	if driver != providerDriverOpenCode || bound.Kind != "" || network != nil && !network.Open {
 		return nil
 	}
 	if facts, ok := driverfacts.Lookup(driver); !ok || !facts.EgressMeasured {
@@ -260,7 +321,17 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	if !d.networkModelSet {
 		netModel = launchNetworkModel(driverKey, p, d)
 	}
-	network := sessionNetworkPolicy(driverKey, d.cred.bound, netModel, d.gateEnv, d.providerEnv)
+	network := childNetworkPolicy(p, m.rt.baseURL, driverKey, d.cred.bound, netModel, d.gateEnv, d.providerEnv)
+	if network != nil && len(d.cred.heldKey) > 0 {
+		// The child holds the session token; its proxy, in this process, holds the key and
+		// puts it in place of the token on the bound endpoint (provider_key_held.go).
+		network.ProviderKey = d.cred.heldKey
+	}
+	if network != nil && p.RunOn == "" {
+		// A granted secret: the child holds a stand-in and its proxy asks for the value at
+		// each use (session_secret_door.go).
+		network.Secrets = p.secretDoors.entries()
+	}
 	var args []string
 	var driverLaunch DriverLaunch
 	program := p.resolvedProgram
@@ -370,6 +441,10 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 			// argv with no form flag at all — that would launch the vendor CLI
 			// INTERACTIVELY under a row that claims a bridged session.
 			args = cliruntime.ClaudeArgs(claude)
+			// The profile's launch arguments: each on the engine's allow-list, checked when
+			// declared and again by applySessionPolicy for this launch. After the engine's
+			// own flags, so none of them is replaced.
+			args = append(args, p.profileLaunchArgs...)
 		}
 	}
 
@@ -391,8 +466,10 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	// the credential and Olivares injects nothing at all.
 	env = append(env, d.providerEnv...)
 	// The vault secrets this launch was given, by the names validated against every
-	// reserved variable (session_secret_env.go); opened for this spawn only.
+	// reserved variable (session_secret_values.go); opened for this spawn only.
 	env = append(env, p.secretEnvValues...)
+	// The secrets granted to the launcher: a stand-in each, never a value.
+	env = append(env, p.secretDoors.env()...)
 	if d.work.Token != "" {
 		// Exact-session kernel authority. These are explicit launch values, not
 		// inherited host environment, and the token is never persisted/logged.
@@ -462,9 +539,24 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		// so inject it explicitly here, where it actually reaches `claude`. It is Claude's
 		// own variable and is not invented for another provider's CLI.
 		env = append(env, EnvVar{Name: envDisableAutoupdater, Value: "1"})
+		if p.profileAutoCompactWindow > 0 {
+			// The profile's declared compaction point: Claude's own variable, set by the
+			// launch alone (a caller or a gate naming it is refused as a provider variable).
+			env = append(env, EnvVar{Name: envAutoCompactWindow, Value: strconv.Itoa(p.profileAutoCompactWindow)})
+		}
 		if d.cred.bound.Kind != "" {
 			env = append(env, claudeBoundProviderEnv...)
+		} else if network != nil && !network.Open {
+			// On its own sign-in held to its vendor's hosts: the traffic the quiet switch
+			// stops (telemetry, error reporting, feature flags) would only be refused, and
+			// each refusal told and asked of the person. A launch held to no host (Remote
+			// Control, the gateway's) refuses none of it, and keeps it.
+			env = append(env, EnvVar{Name: "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", Value: "1"})
 		}
+		// The profile's environment variables: each on the engine's allow-list, checked when
+		// declared and again by applySessionPolicy for this launch. Before the gate's own
+		// variables, which stay authoritative.
+		env = append(env, launchEnvVars(p.profileLaunchEnv)...)
 	}
 
 	// The governance env the LaunchGate wants on the child — the OLIVARES_HOOK_PEP_*
@@ -474,8 +566,14 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	env = append(env, d.gateEnv...)
 
 	preset := launchPreset(p)
+	// A tool's permission mode cannot widen the registered folder's access.
+	if d.ws != nil && d.ws.mountMode == mountRO {
+		preset = PresetReadOnly
+	}
 	var policy *confine.Policy
 	var confinementFiles []*os.File
+	var folder *os.File
+	var judged []confine.ReadFile
 	var noDelete []string
 	var mounts confine.Mounts
 	var mountsNote string
@@ -495,16 +593,26 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 			mount.ReadOnly = true
 		}
 	} else {
-		policy = m.sessionConfinement(dir, p.ProviderHome, preset)
+		policy, judged = m.folderConfinement(d.ws, dir, p.ProviderHome, preset)
 		if policy != nil && d.ws != nil {
 			confinementFiles = d.ws.readOnlyHandles
+			if dir == d.ws.rootReal {
+				// The registered folder as it was judged (resolveLaunchWorkspace): the child is
+				// granted it and started in it through the held handle, never by its name again,
+				// and a linked worktree's Git directories as they were judged.
+				folder = d.ws.folder
+			} else {
+				// A worktree of the folder's repository: its Git directories lie inside the
+				// folder, and are granted as the held folder has them, not by their names.
+				judged = judgedDirs(d.ws, policy)
+			}
 			if d.ws.mountMode == mountNoDelete && preset != PresetReadOnly {
 				noDelete = withoutDelete(policy, dir)
 			}
 		}
 		if policy != nil && preset != PresetReadOnly && dir != "" {
 			// A read-only session cannot write its folder at all.
-			mounts, mountsNote = m.GitMounts(dir)
+			mounts, mountsNote = m.gitMounts(d.ws, dir)
 		}
 	}
 	return LaunchSpec{
@@ -512,6 +620,7 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		Args:          args,
 		Dir:           dir,
 		Env:           env,
+		DedicatedTemp: driverKey == providerDriverAntigravity,
 		BoundProvider: d.cred.bound,
 		NetworkPolicy: network,
 		EnvAllow:      p.EnvAllow,
@@ -521,9 +630,10 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		Binds:         binds,
 		// The child may write its folder and its account homes, and nothing of
 		// the engine (runtime_confinement.go).
-		Confinement: policy, ConfinementFiles: confinementFiles, ConfinementNoDelete: noDelete,
+		Confinement: policy, ConfinementFolder: folder, ConfinementFiles: confinementFiles, ConfinementNoDelete: noDelete, ConfinementJudgedDirs: judged,
 		ConfinementMounts: mounts, ConfinementMountsNote: mountsNote,
 		files:                                newFileScope(dir, p.Isolation != IsolationNative && p.Isolation != "", preset, d.ws, policy, mounts),
+		reads:                                newReadScope(dir, p.Isolation != IsolationNative && p.Isolation != "", d.ws, policy),
 		ConfinementRequireTruncateProtection: p.requireTruncateProtection,
 		// A read-only session's promise, like a no-delete folder's, is the operating
 		// system's: it does not start where it cannot be confined, whatever the node's
@@ -531,8 +641,10 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		// configuration of every ancestor of its folder, and only the operating system keeps
 		// those out (a check before spawn would race their creation).
 		ConfinementRequired: m.rt.confineRequired || preset == PresetReadOnly || (driverKey == providerDriverOpenCode && p.Isolation != IsolationContainer) || (d.ws != nil && (len(d.ws.readOnlyFolders) > 0 || d.ws.mountMode == mountNoDelete)),
+		ProcessViewRequired: m.rt.processViewRequired,
 		MemoryMax:           m.rt.limits.MemoryMax,
 		TasksMax:            m.rt.limits.TasksMax,
+		NoCeilings:          m.rt.limits.MemoryMax == "" && m.rt.limits.TasksMax == "",
 	}
 }
 
@@ -557,6 +669,7 @@ func launchWorkspaceTarget(p CreateRunParams, ws *resolvedWorkspace) (string, *W
 			HostPath:        ws.rootReal,
 			ContainerTarget: ws.containerTgt,
 			ReadOnly:        ws.mountMode == mountRO,
+			Held:            ws.held("."),
 		}
 	default: // native
 		if p.WorktreeBranch != "" {
@@ -580,6 +693,9 @@ const sessionLaunchSetupTimeout = 30 * time.Second
 // injected credentials. A registry outage cannot hold the create request open
 // longer than sessionLaunchSetupTimeout.
 func (m *Module) prepareSessionLaunch(ctx, runCtx context.Context, tenant model.TenantID, runRef string, p *CreateRunParams, spec *LaunchSpec) (string, error) {
+	// The provider's own hosts, before skills, credentials, registries, listed hosts,
+	// remotes and grants add theirs: what is beyond them is the session's network access.
+	provider := providerHosts(spec.NetworkPolicy)
 	if err := m.prepareSessionSkills(ctx, runCtx, tenant, runRef, *p, spec); err != nil {
 		return "assigned skills delivery", err
 	}
@@ -594,6 +710,11 @@ func (m *Module) prepareSessionLaunch(ctx, runCtx context.Context, tenant model.
 	}
 	if err := m.configureProfilePackages(ctx, runCtx, tenant, runRef, p, spec); err != nil {
 		return "profile programs, package registries and egress hosts", err
+	}
+	m.configureApprovedRemotes(ctx, tenant, runRef, p, spec)
+	applyEgressGrants(p, spec)
+	if err := p.asks.refuseNetwork(launchReachesBeyondProvider(spec.NetworkPolicy, provider)); err != nil {
+		return "organization policy", err
 	}
 	if err := m.prepareOpenCodeSearch(*p, spec); err != nil {
 		return "OpenCode's ripgrep", err
@@ -674,46 +795,57 @@ func (m *Module) prepareClaudeHooks(spec *LaunchSpec, p CreateRunParams, runRef 
 	return nil
 }
 
-// The common create/resume/work spec resolves network authority once. Only a
-// record-bound launch of a tool whose hosts were measured behind the proxy is
-// confined: to its record's endpoint and the engine's own hook control endpoints.
-// Every other launch keeps today's network.
+// The common create/resume/work spec resolves network authority once, and every launch
+// gets a boundary: a namespace of its own with the socket filter, behind the session
+// proxy, so no launch reaches this server's own loopback, addresses, metadata services or
+// unix sockets (AGENTS.md: "never the host's own loopback ... or it does not start"). A
+// record-bound launch of a tool whose hosts were measured behind the proxy is confined: to
+// its record's endpoint and the engine's own hook control endpoints. A launch on the tool's
+// own sign-in is held to its vendor's hosts where they are known. Every other launch is held
+// to no host (openNetworkPolicy): it reaches the organization's network as this server
+// would, and the engine's own endpoints it is given.
 //
 // The provider's endpoint accepts any key, so the policy also carries the SHA-256 of
-// the record's key (never the key) and the proxy forwards only that one. Only the
-// kinds whose tool sends its key in a header the proxy compares are pinned: Claude
-// Code (X-Api-Key) and Codex (bearer). Gemini CLI and xAI keys are not checked.
+// the credential the child holds where its key goes: for a key the server holds, the
+// session's token (provider_key_held.go), whose key childSpec then gives the proxy. The
+// proxy forwards only that credential, with the key in its place. Every kind with a key
+// is pinned: its tools send it in a header the proxy reads (X-Api-Key, a bearer,
+// X-Goog-Api-Key). A policy held to no host pins nothing: a key the server holds needs a
+// tool measured behind the proxy, and such a launch is refused (heldKeyLaunchRefusal).
 //
 // OpenCode's own login has no record: its model's provider names the hosts it
-// needs (openCodeOwnLoginHosts), and a model naming none keeps today's network.
+// needs (openCodeOwnLoginHosts), and a model naming none is refused (openCodeUnknownHosts).
 // Cursor's account has no model-dependent route: its vendor-declared production
 // apiUrl, metricsUrl and websiteUrl are the whole boundary (cursorOwnLoginHosts).
+// Claude Code, Codex and Gemini CLI on their own sign-in are held to the hosts their
+// facts list (driverfacts SessionHosts); Grok Build lists none and is held to no host.
 func sessionNetworkPolicy(driver string, bound BoundProvider, model string, injected, credentials []EnvVar) *egress.Policy {
-	if facts, ok := driverfacts.Lookup(driver); !ok || !facts.EgressMeasured {
-		return nil
-	}
+	facts, ok := driverfacts.Lookup(driver)
 	var p *egress.Policy
 	switch {
+	case !ok || !facts.EgressMeasured:
+		// Not measured behind the proxy: its record's endpoint, if it has one, is reached as
+		// the tool reaches it, never decrypted.
+		p = openNetworkPolicy(bound.Endpoint)
 	case bound.Kind != "":
 		p = &egress.Policy{Providers: []string{bound.Endpoint}}
 	case driver == providerDriverOpenCode:
-		hosts, ok := openCodeOwnLoginHosts[openCodeModelProvider(model)]
-		if !ok {
-			return nil
+		if hosts, known := openCodeOwnLoginHosts[openCodeModelProvider(model)]; known {
+			p = egress.VendorPolicy(hosts)
+		} else {
+			p = openNetworkPolicy()
 		}
-		// The own login's hosts are public names: a reserved address refuses.
-		// Copies: a profile's registries are appended to this launch's policy
-		// (applyProfileRegistries), never to the table every launch reads.
-		p = &egress.Policy{Providers: slices.Clone(hosts[:1]), PublicProviders: slices.Clone(hosts[1:]), PublicOnly: true}
 	case driver == providerDriverCursor:
-		p = &egress.Policy{Providers: slices.Clone(cursorOwnLoginHosts[:1]), PublicProviders: slices.Clone(cursorOwnLoginHosts[1:]), PublicOnly: true}
+		p = egress.VendorPolicy(cursorOwnLoginHosts[:])
+	case len(facts.SessionHosts) > 0:
+		p = egress.VendorPolicy(facts.SessionHosts)
 	default:
-		return nil
+		p = openNetworkPolicy()
 	}
 	if driver == providerDriverOpenCode {
 		p.LoopbackPorts = []int{openCodeACPPort}
 	}
-	if keyHeaderKinds[bound.Kind] {
+	if !p.Open && keyHeaderKinds[bound.Kind] {
 		keyEnv := providerRecordKeyEnv(bound.Kind)
 		for _, item := range credentials {
 			if key := strings.TrimSpace(item.Value); (item.Name == keyEnv || bound.Kind == ProviderKindAnthropic && item.Name == "ANTHROPIC_AUTH_TOKEN") && key != "" {
@@ -721,14 +853,75 @@ func sessionNetworkPolicy(driver string, bound BoundProvider, model string, inje
 			}
 		}
 	}
+	withHookControls(p, injected)
+	return p
+}
+
+// launchNetworkPolicy is sessionNetworkPolicy for the launch p on an engine whose
+// gateway (WithInferenceBaseURL, "" for none) carries Claude Code's inference or not. Two
+// launches on the tool's own sign-in do not call the vendor's hosts its facts list, and are
+// held to no host: a Claude Code Remote Control child, driven from claude.ai through the
+// vendor's relay, and a Claude Code session whose inference goes through this engine's
+// gateway. Either reaches the gateway, when there is one, as the one endpoint the engine
+// names (openNetworkPolicy), and the engine's hook endpoints as its controls.
+func launchNetworkPolicy(p CreateRunParams, gateway string, driver string, bound BoundProvider, model string, injected, credentials []EnvVar) *egress.Policy {
+	if bound.Kind == "" && (p.Transport == TransportRemoteControl || gateway != "" && driver == providerDriverClaude) {
+		var n *egress.Policy
+		if driver == providerDriverClaude {
+			// The Claude path names the gateway in ANTHROPIC_BASE_URL whatever its transport.
+			n = openNetworkPolicy(gateway)
+		} else {
+			n = openNetworkPolicy()
+		}
+		withHookControls(n, injected)
+		return n
+	}
+	return sessionNetworkPolicy(driver, bound, model, injected, credentials)
+}
+
+// childNetworkPolicy is the policy childSpec gives the launch p: launchNetworkPolicy's, but
+// none for a launch in a container that it holds to no host. Such a container keeps its
+// runtime's own network, which never maps this server's loopback, and reaches the engine's
+// loopback endpoints through the relay the container runner gives it (engineLoopbackPolicy).
+func childNetworkPolicy(p CreateRunParams, gateway string, driver string, bound BoundProvider, model string, injected, credentials []EnvVar) *egress.Policy {
+	network := launchNetworkPolicy(p, gateway, driver, bound, model, injected, credentials)
+	if network.Open && (p.Isolation == IsolationContainer || p.Isolation == IsolationSandbox) {
+		return nil
+	}
+	return network
+}
+
+// openNetworkPolicy is the policy of a launch held to no host (egress.Policy.Open): the
+// organization's network from a namespace of its own, and the endpoints the engine names
+// for it, which may be on this server itself, where the namespace reaches nothing else: an
+// https one as a tunnel the proxy never opens, so the tool checks its certificate as it did
+// on this server's network, any other as a provider the proxy carries (an http gateway or
+// local endpoint; one that is not a valid endpoint refuses the launch there).
+func openNetworkPolicy(endpoints ...string) *egress.Policy {
+	p := &egress.Policy{Open: true}
+	for _, raw := range endpoints {
+		if raw == "" {
+			continue
+		}
+		if u, err := url.Parse(raw); err == nil && u.Scheme == "https" {
+			p.Tunnels = append(p.Tunnels, raw)
+			continue
+		}
+		p.Providers = append(p.Providers, raw)
+	}
+	return p
+}
+
+// withHookControls adds the engine's hook endpoints a launch gate injected to p's controls.
+func withHookControls(p *egress.Policy, injected []EnvVar) {
 	for _, item := range injected {
 		if slices.Contains(hookControlEnv, item.Name) {
 			p.Controls = append(p.Controls, item.Value)
 		}
 	}
-	return p
 }
 
 // keyHeaderKinds are the record kinds whose launched tool sends the record's key
 // in a header the egress proxy compares (egress.credentialHeaders).
-var keyHeaderKinds = map[string]bool{ProviderKindAnthropic: true, ProviderKindOpenAI: true, ProviderKindOpenAICompatible: true}
+var keyHeaderKinds = map[string]bool{ProviderKindAnthropic: true, ProviderKindOpenAI: true, ProviderKindOpenAICompatible: true,
+	ProviderKindGemini: true, ProviderKindXAI: true}

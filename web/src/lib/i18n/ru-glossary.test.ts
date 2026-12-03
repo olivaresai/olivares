@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,6 +12,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { floorFor, HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 
 type Tree = { [key: string]: string | Tree }
 
@@ -19,6 +20,8 @@ const files = import.meta.glob(
   [
     '@/features/**/i18n/en.json',
     '@/features/**/i18n/ru.json',
+    '@/features/*/i18n/en/nav.json',
+    '@/features/*/i18n/ru/nav.json',
     '@/lib/i18n/locales/en/*.json',
     '@/lib/i18n/locales/ru/*.json',
   ],
@@ -55,13 +58,17 @@ function load() {
     ru: new Set(),
   }
   for (const [file, json] of Object.entries(files)) {
+    // An edition folder's navigation labels join `nav` (lib/i18n merges them).
+    const nav = /features\/[^/]+\/i18n\/([^/]+)\/nav\.json$/.exec(file)
     const feature = /features\/(.+)\/i18n\/([^/.]+)\.json$/.exec(file)
     const lib = /locales\/([^/]+)\/([^/.]+)\.json$/.exec(file)
-    const found = feature ?? lib
+    const found = nav ?? feature ?? lib
     if (!found) throw new Error(`${file}: not a catalog path`)
-    const [locale, ns] = feature
-      ? [feature[2], feature[1]]
-      : [found[1], found[2]]
+    const [locale, ns] = nav
+      ? [nav[1], 'nav']
+      : feature
+        ? [feature[2], feature[1]]
+        : [found[1], found[2]]
     const flat = new Map<string, string>()
     leaves(json, '', flat, file)
     namespaces[locale].add(ns)
@@ -111,9 +118,16 @@ const LATIN_OK = new Set([
     : []),
   'sandbox:scenarios.create.subjectKindPlaceholder',
   'rate-limits:caveats.managedAgents',
-  'nav:items.agentArtifacts',
-  'nav:aliases.agentArtifacts',
+  // The agent artifacts registry is Engineer: its navigation labels join `nav` only where the
+  // tree holds its folder (features/agent-artifacts/i18n/ru/nav.json).
+  ...(HOLDS_EDITION_FOLDERS
+    ? ['nav:items.agentArtifacts', 'nav:aliases.agentArtifacts']
+    : []),
   'agent-artifacts:title',
+  // A Business family is a product name, English in every language (EDITIONS.md, the price text).
+  'settings:edition.families.compliance-packs',
+  // GLM Agent, the ACP Registry agent's own product name.
+  'first-hour:tools.glm-agent',
 ])
 /** JSON a person types, copied verbatim into every locale. */
 const EXAMPLES = new Set([
@@ -128,6 +142,12 @@ const KEPT_ENGLISH = new Set<string>([
   'agentops:readiness.protocol.grok_acp',
   'agentops:readiness.protocol.opencode_acp',
   'agentops:transport.remote-control',
+  // The providers' own names, as their companies write them.
+  'agentops:providerName.anthropic',
+  'agentops:providerName.openai',
+  'agentops:providerName.gemini',
+  'agentops:providerName.ollama',
+  'agentops:providerName.cursor',
   // A GitHub page, shown as a person types it in every locale.
   'agentops:create.sourceUrlPlaceholder',
   'agentops:readiness.protocol.claude_stream_json',
@@ -135,6 +155,7 @@ const KEPT_ENGLISH = new Set<string>([
   'agentops:readiness.protocol.codex_app_server',
   'agentops:readiness.protocol.gemini_acp',
   'agentops:readiness.protocol.cursor_acp',
+  'agentops:readiness.protocol.acp',
   'identity:references.labels.prm',
   'identity:references.labels.asMetadata',
   'identity:references.labels.resourceIndicators',
@@ -175,7 +196,7 @@ describe('ru console glossary', () => {
   // An empty or partial glob would make every check below pass on nothing.
   it('reads the whole catalog, with an English source for every key', () => {
     // About 13,000 values today; far fewer means the glob lost files.
-    expect(all.length).toBeGreaterThan(12000)
+    expect(all.length).toBeGreaterThan(floorFor(12000, 7000))
     expect(missingEnglish).toEqual([])
     expect([...namespaces.ru].sort()).toEqual([...namespaces.en].sort())
   })
@@ -187,7 +208,7 @@ describe('ru console glossary', () => {
       ...LATIN_OK,
       ...EXAMPLES,
       ...KEPT_ENGLISH,
-    ].filter((k) => !keys.has(k))
+    ].filter((k) => !keys.has(k) && namespaces.ru.has(k.split(':')[0]!))
     expect(gone).toEqual([])
   })
 
@@ -236,7 +257,8 @@ describe('ru console glossary', () => {
   const fromEnglish: [string, RegExp, RegExp][] = [
     ['парк', /\bestates?\b/i, /парк/iu],
     ['kill switch', /kill switch/i, /kill switch/i],
-    ['хук', /\bhooks?\b/i, /хук/iu],
+    // Not a host name that says hooks (https://hooks.example.com): that is an address, not the concept.
+    ['хук', /(?<![/.])\bhooks?\b(?!\.[a-z])/i, /хук/iu],
   ]
   it.each(fromEnglish)(
     'says %s where the English names the concept',
@@ -248,15 +270,22 @@ describe('ru console glossary', () => {
   )
 
   it('names the sidebar words the same way everywhere', () => {
-    expect(ruText('models:tabs.estate')).toBe('Парк')
+    // The models, platforms, compliance and managed policy pages are edition folders: the
+    // Community export withholds their catalogs and the labels they add to `nav`, so the
+    // exported tree checks the words its own catalogs hold.
+    const held = (key: string) =>
+      HOLDS_EDITION_FOLDERS || all.some((e) => e.key === key)
+    if (held('models:tabs.estate'))
+      expect(ruText('models:tabs.estate')).toBe('Парк')
     expect(ruText('nav:shell.rail.session')).toBe('Сессия')
     for (const key of [
       'nav:items.compliance',
       'settings:modules.names.compliance',
       'platforms:surfaces.columns.compliance',
-    ])
+    ].filter(held))
       expect(ruText(key), key).toBe('Соответствие требованиям')
-    expect(ruText('claude-policy:tabs.hooks')).toBe('Хуки')
+    if (held('claude-policy:tabs.hooks'))
+      expect(ruText('claude-policy:tabs.hooks')).toBe('Хуки')
   })
 
   it('sends the reader to the page by the sidebar word', () => {

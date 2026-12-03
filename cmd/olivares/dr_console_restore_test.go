@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,12 +28,13 @@ import (
 // restoreOwnBackup boots a SQLite engine, takes a console backup of it and restores that
 // bundle through the console (upload, apply), waiting for the restore job. A job that does
 // not complete fails the test. It returns the engine, still running, and its boot config.
-func restoreOwnBackup(t *testing.T) (*engine, bootConfig) {
+// Each seed writes into the data directory once the engine is up, before the backup.
+func restoreOwnBackup(t *testing.T, seed ...func(dataDir string)) (*engine, bootConfig) {
 	t.Helper()
 	ctx := context.Background()
 	const passphrase = "console restore passphrase"
 	// A restore compares the bundle's engine version, so the boot needs a stamped one.
-	cfg := bootConfig{DataDir: t.TempDir(), Engine: "sqlite", Logger: slog.Default(), Version: "26.1001"}
+	cfg := bootConfig{DataDir: t.TempDir(), Engine: "sqlite", Logger: slog.Default(), Version: "1.10.1"}
 	prepareCompositionTestBoot(t)
 	eng, err := boot(ctx, cfg)
 	if err != nil {
@@ -47,6 +48,9 @@ func restoreOwnBackup(t *testing.T) (*engine, bootConfig) {
 	}
 	handler := eng.api.Handler()
 	token := consoleLogin(t, handler)
+	for _, write := range seed {
+		write(cfg.DataDir)
+	}
 
 	bundle := consoleBackupBundle(t, handler, token, passphrase)
 	// The restored account must come from the backup rather than the newer live
@@ -278,7 +282,7 @@ func TestConsoleRestoreInvalidKeyDestinationRefusesBeforePromotion(t *testing.T)
 	const passphrase = "console restore passphrase"
 	const secretName = "restore-test-provider"
 	const secretValue = "synthetic restored provider credential"
-	sourceCfg := bootConfig{DataDir: t.TempDir(), Engine: "sqlite", Logger: quietLog(), Version: "26.1001"}
+	sourceCfg := bootConfig{DataDir: t.TempDir(), Engine: "sqlite", Logger: quietLog(), Version: "1.10.1"}
 	prepareCompositionTestBoot(t)
 	source, err := boot(ctx, sourceCfg)
 	if err != nil {

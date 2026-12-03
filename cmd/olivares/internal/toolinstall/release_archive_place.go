@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 package toolinstall
@@ -113,7 +113,7 @@ func extractReleaseArchive(ctx context.Context, driver string, root *os.Root, pr
 			}
 		}
 		if strings.HasPrefix(driver, "declared-") && name != "" && !releaseArchiveMember(driver, name) {
-			if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+			if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {
 				return nil, refuse(KindManifestInvalid, "declared archive contains a link or special file")
 			}
 			continue
@@ -150,7 +150,7 @@ func extractReleaseArchive(ctx context.Context, driver string, root *os.Root, pr
 			if err := ensureDirAll(root, relative, 0755); err != nil {
 				return nil, err
 			}
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if name == "bin" || name == "lib" || name == "lib/ollama" {
 				return nil, refuse(KindManifestInvalid, "archive directory is a file")
 			}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 // and the body the engine's PATCH takes, through the real client.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 
 interface Sent {
   method: string
@@ -43,8 +43,10 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('agentOpsApi folder default permission', () => {
   it('patches the folder with the permission name, and an empty name takes it away', async () => {
-    await agentOpsApi.setWorkspaceDefaultPermission('ws-1', 'supervised')
-    await agentOpsApi.setWorkspaceDefaultPermission('ws-1', '')
+    const set = (name: string) =>
+      agentOpsApi.setWorkspaceDefaultPermission('ws-1', name, { tenant: 't1' })
+    await set('supervised')
+    await set('')
     expect(sent).toEqual([
       {
         method: 'PATCH',

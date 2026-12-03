@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	gp "github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/secret"
@@ -153,7 +154,7 @@ func requireKnownOnboardKind(kind string) error {
 	if businessKindUnavailable(kind) {
 		return errBusinessSourceKind(kind)
 	}
-	return fmt.Errorf("%w: unknown connector kind %q (not offered by this build)", auth.ErrBadSourceDef, strings.TrimSpace(kind))
+	return auth.ClientErrorf(auth.ErrBadSourceDef, "unknown connector kind %q (not offered by this build)", strings.TrimSpace(kind))
 }
 
 // ownedSecretName is the deterministic name of the sealed secret the onboarding flow
@@ -169,6 +170,21 @@ func ownedSecretName(source, field string) string {
 // externally-supplied reference) when the connector is removed.
 func ownedSecretRefPrefix(source string) string {
 	return secret.SchemeStore + ":source/" + strings.TrimSpace(source) + "/"
+}
+
+// publicationSecretName is where onboarding seals the credential of a publication
+// row (a Git-host target kind's publish_credential): custody reads a publication
+// credential only as store:git-host/<name> (gitpublishcustody.go), so the row's
+// own name names it there. It is owned by the row like the source/ secrets: the
+// row's removal removes it unless another row still names it.
+func publicationSecretName(kind, source, field string) (string, bool) {
+	if field != gp.PublicationCredentialKey {
+		return "", false
+	}
+	if _, ok := gp.LookupTargetKind(strings.TrimSpace(kind)); !ok {
+		return "", false
+	}
+	return gitpublishSecretPrefix + strings.TrimSpace(source), true
 }
 
 // TestConnector builds the candidate connector and Opens it (then Closes it) WITHOUT
@@ -221,11 +237,11 @@ func (sr *sourceReconciler) testObservationConnector(ctx context.Context, in api
 	// wiring its subprocess; the honest answer is that it is validated WHEN SAVED (it
 	// is Opened in its subprocess and the live-apply result reports the outcome).
 	if _, isPlugin := pluginBinaryForKind[in.Kind]; isPlugin {
-		return fmt.Errorf("%w: connection test is only available for in-process connectors; %q runs out-of-process and is validated when you save it", auth.ErrBadSourceDef, in.Kind)
+		return auth.ClientErrorf(auth.ErrBadSourceDef, "connection test is only available for in-process connectors; %q runs out-of-process and is validated when you save it", in.Kind)
 	}
 	conn, ok := buildInProcSource(in.Kind)
 	if !ok {
-		return fmt.Errorf("%w: unknown connector kind %q", auth.ErrBadSourceDef, in.Kind)
+		return auth.ClientErrorf(auth.ErrBadSourceDef, "unknown connector kind %q", in.Kind)
 	}
 	resolved, err := sr.resolveTestConfig(ctx, conn.Descriptor(), in)
 	if err != nil {
@@ -281,7 +297,7 @@ func (sr *sourceReconciler) resolveTestConfig(ctx context.Context, desc sdk.Desc
 	}
 	resolved, rerr := resolveConfig(ctx, sr.resolver, desc, sdk.Config{Settings: refCfg})
 	if rerr != nil {
-		return sdk.Config{}, fmt.Errorf("%w: a secret reference could not be resolved", auth.ErrBadSourceDef)
+		return sdk.Config{}, auth.ClientErrorf(auth.ErrBadSourceDef, "a secret reference could not be resolved")
 	}
 	out := resolved.Settings
 	if out == nil {
@@ -302,10 +318,10 @@ func (sr *sourceReconciler) PutConnector(ctx context.Context, actor auth.Princip
 	// Validate the operator-facing identity BEFORE sealing, so an invalid name/tenant
 	// never leaves an orphan sealed credential behind.
 	if msg := auth.ValidateSourceName(in.Name); msg != "" {
-		return api.SourceApplyResult{}, fmt.Errorf("%w: %s", auth.ErrBadSourceName, msg)
+		return api.SourceApplyResult{}, auth.ClientErrorf(auth.ErrBadSourceName, "%s", msg)
 	}
 	if strings.TrimSpace(in.Tenant) == "" {
-		return api.SourceApplyResult{}, fmt.Errorf("%w: a connector must name the business tenant its observations belong to", auth.ErrBadSourceDef)
+		return api.SourceApplyResult{}, auth.ClientErrorf(auth.ErrBadSourceDef, "a connector must name the business tenant its observations belong to")
 	}
 	if isDocumentKind(in.Kind) {
 		if err := checkDocumentSettings(in.Config); err != nil {
@@ -368,6 +384,23 @@ func (sr *sourceReconciler) sealOnboardSecrets(ctx context.Context, actor auth.P
 				return nil, auth.ErrNoSecretSealer // deny-closed: never persist a literal
 			}
 			name := ownedSecretName(in.Name, field)
+			if pub, ok := publicationSecretName(in.Kind, in.Name, field); ok {
+				if _, valid := gitpublishSecretName(secret.SchemeStore + ":" + pub); !valid {
+					return nil, auth.ClientErrorf(auth.ErrBadSourceName, "a publication row's name also names its credential, git-host/<name>: use a name without '..', '//' or a trailing '/'")
+				}
+				// Sealing replaces a secret of that name, so it never replaces one another row
+				// publishes with: that row would publish with this one's credential, unseen.
+				other, err := sr.rowNamingSecret(ctx, pub, in.Name)
+				if err != nil {
+					return nil, err
+				}
+				if other != "" {
+					return nil, auth.ClientErrorf(auth.ErrBadSourceDef,
+						"row %q publishes with the credential %s that this row would seal over; nothing was saved: give this row another name, or choose that credential (store:%s) for it",
+						other, pub, pub)
+				}
+				name = pub
+			}
 			desc := fmt.Sprintf("console connector %q credential for field %q", strings.TrimSpace(in.Name), field)
 			if _, perr := sr.secrets.Put(ctx, actor, auth.GlobalSecretScope, name, val, desc); perr != nil {
 				return nil, perr
@@ -378,9 +411,31 @@ func (sr *sourceReconciler) sealOnboardSecrets(ctx context.Context, actor auth.P
 	return cfg, nil
 }
 
+// rowNamingSecret is the name of a roster row other than self that names the sealed secret
+// name (store:<name>) in its configuration, or "".
+func (sr *sourceReconciler) rowNamingSecret(ctx context.Context, name, self string) (string, error) {
+	rows, err := sr.store.List(ctx, sr.scope)
+	if err != nil {
+		return "", err
+	}
+	self = strings.TrimSpace(self)
+	for _, row := range rows {
+		if strings.TrimSpace(row.Name) == self {
+			continue
+		}
+		for _, ref := range row.Config {
+			if target, ok := secret.ParseReference(ref); ok && target.Scheme == secret.SchemeStore && target.Locator == name {
+				return row.Name, nil
+			}
+		}
+	}
+	return "", nil
+}
+
 // DeleteConnector removes the source (stopping it live) and then deletes the
 // onboarding-OWNED sealed credentials it created. Only auto-owned secrets
-// (`store:source/<name>/<field>`) are removed; an operator- or externally-supplied
+// (`store:source/<name>/<field>`, and a publication row's `store:git-host/<name>`)
+// are removed; an operator- or externally-supplied
 // reference is left untouched. The secret cleanup is best-effort: the source is
 // already gone, so a failed credential delete is logged, not fatal.
 func (sr *sourceReconciler) DeleteConnector(ctx context.Context, actor auth.Principal, name string) (api.SourceApplyResult, error) {
@@ -401,10 +456,17 @@ func (sr *sourceReconciler) DeleteConnector(ctx context.Context, actor auth.Prin
 			return res, nil
 		}
 		prefix := ownedSecretRefPrefix(name)
+		var publication string
+		if pub, ok := publicationSecretName(def.Kind, name, gp.PublicationCredentialKey); ok {
+			publication = secret.SchemeStore + ":" + pub
+		}
 	credentials:
 		for _, ref := range def.Config {
 			target, ok := secret.ParseReference(ref)
-			if !ok || !strings.HasPrefix(target.Scheme+":"+target.Locator, prefix) {
+			if !ok {
+				continue
+			}
+			if owned := target.Scheme + ":" + target.Locator; !strings.HasPrefix(owned, prefix) && (publication == "" || owned != publication) {
 				continue
 			}
 			// Source names and setting keys may contain slashes. Preserve ambiguous

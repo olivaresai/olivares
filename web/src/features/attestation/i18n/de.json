@@ -5,7 +5,63 @@
   "forbidden": "Das Anzeigen des Attestierungsvertrags erfordert die Berechtigung compliance:read.",
   "disclaimer": {
     "body": "Dieser Build ist kein veröffentlichtes Release.",
-    "declaredRef": "Deklarierte Referenz — Stand {{date}}. Wortwörtlich übernommen aus docs/RELEASE-VERIFICATION.md, SECURITY.md, .goreleaser.yaml sowie den Release-, Scorecard- und Patch-Velocity-Workflows. Die Engine kann den Zustand von Repository oder CI nicht beobachten, daher wird diese Hälfte nicht live bereitgestellt."
+    "declaredRef": "Mit jedem Release veröffentlicht, Stand {{date}}. Der Server kann das Repository und die Release-Pipeline nicht einsehen, daher wird dieser Teil nicht live gelesen."
+  },
+  "supply": {
+    "notRead": "Nicht gelesen",
+    "figures": {
+      "components": "Komponenten",
+      "componentsCaption": "Die Engine, ihre Konnektoren, die Sitzungstools und die MCP-Server dieser Organisation",
+      "signature": "Signatur geprüft",
+      "sbom": "Mit SBOM",
+      "vulnerabilities": "Schwachstellen",
+      "of": "{{n}} von {{total}}",
+      "scanned": "{{n}} von {{total}} geprüft; der Rest nicht gelesen"
+    },
+    "table": {
+      "label": "Komponenten dieser Installation",
+      "component": "Komponente",
+      "version": "Version",
+      "origin": "Herkunft",
+      "signature": "Signatur",
+      "provenance": "Herkunftsnachweis",
+      "sbom": "SBOM",
+      "vulnerabilities": "Schwachstellen",
+      "provenanceAttested": "Attestiert",
+      "sbomPackages": "{{format}}, {{count}} Pakete"
+    },
+    "channel": {
+      "rehearsal": "Mit dem Probeschlüssel verifiziert",
+      "production": "Mit dem Release-Schlüssel verifiziert"
+    },
+    "trustMissing": "Nichts verifiziert: {{reason}}",
+    "severity": "Kritisch {{critical}} · Hoch {{high}} · Mittel {{medium}} · Niedrig {{low}} · Nicht eingestuft {{unknown}}",
+    "scannedAt": "{{scanner}}, {{at}}",
+    "kind": {
+      "engine": "Engine",
+      "connector": "Konnektor",
+      "tool": "Sitzungstool",
+      "mcp_server": "MCP-Server"
+    },
+    "status": {
+      "verified_rehearsal": "Verifiziert (Probe)",
+      "verified_production": "Verifiziert",
+      "not_read": "Nicht gelesen",
+      "not_verifiable": "Nicht verifizierbar",
+      "mismatch": "Stimmt nicht überein"
+    },
+    "reason": {
+      "ok": "Verifiziert",
+      "unreadable": "Kein Nachweis installiert oder nicht lesbar",
+      "trust_unavailable": "Diese Installation hat keine bereitgestellte Release-Identität",
+      "invalid_record": "Der Datensatz ist fehlerhaft",
+      "incomplete_evidence": "Der Nachweis ist unvollständig",
+      "unsupported": "Das Format des Datensatzes wird nicht unterstützt",
+      "signature_mismatch": "Signatur oder Schlüssel stimmen nicht überein",
+      "identity_mismatch": "Der Datensatz gehört zu einem anderen Release oder einer anderen Komponente",
+      "subject_mismatch": "Die ausführbare Datei ist nicht die, die der Datensatz signiert",
+      "document_mismatch": "Ein Dokument stimmt nicht mit seinem Datensatz überein"
+    }
   },
   "live": {
     "title": "Laufendes Binärprogramm (gemessen)",
@@ -21,7 +77,7 @@
       "mainModule": "Hauptmodul",
       "moduleSums": "Modul-Hashes",
       "vcsStamp": "VCS-Stempel",
-      "selfHash": "Self-SHA256",
+      "selfHash": "Eigener SHA256",
       "capturedAt": "Erfasst am",
       "releaseReason": "Release-Zustand",
       "signature": "Signatur",
@@ -35,14 +91,23 @@
     "sumsAbsent": "keine Abhängigkeits-Hashes erfasst",
     "vcsAvailable": "VCS-Einstellungen durch die Go-Toolchain gestempelt",
     "vcsUnavailable": "Kein VCS-Stempel",
-    "selfHashHint": "Der Self-SHA256 ist ein Stream-Hash der laufenden ausführbaren Datei, der einmalig beim ersten Lesen berechnet wird. Vergleichen Sie ihn OFFLINE mit einer künftigen signierten checksums.txt — der Browser verifiziert niemals Signaturen, und ein Hash allein belegt die Identität, nicht die Herkunft.",
+    "selfHashHint": "Der Self-SHA256 ist ein Hash der laufenden ausführbaren Datei, der einmalig beim ersten Lesen berechnet wird: Er benennt genau diese Bytes und belegt nicht, woher sie stammen. Um ein Release zu prüfen, nutzen Sie „Selbst prüfen“ weiter unten; haben Sie aus dem Archiv installiert, das dort geprüft wird, ergibt sha256sum der Datei olivares in diesem Archiv genau diesen Wert.",
     "published": "Veröffentlicht",
     "notPublished": "Nicht veröffentlicht",
-    "verifierAvailable": "Nativer Verifizierer einkompiliert (core/secure/modelsign)",
+    "verifierAvailable": "Signaturprüfung eingebaut",
     "verifierUnavailable": "Kein Verifizierer verfügbar",
     "pipelineStatus": {
       "declared": "Deklariert."
     }
+  },
+  "check": {
+    "title": "Selbst prüfen",
+    "description": "Dieselbe Prüfung in einem Terminal, ohne die Konsole.",
+    "download": "Laden Sie von der <release>Release-Seite von {{version}}</release> checksums.txt, checksums.txt.sig, checksums.txt.pem und das Archiv oder Paket herunter, das Sie installiert haben. Führen Sie dann dies in deren Ordner aus:",
+    "provenance": "Laden Sie zum Archiv multiple.intoto.jsonl von der <release>Release-Seite von {{version}}</release> herunter und führen Sie dies dann in deren Ordner aus:",
+    "passes": "Zeigt es „Verified OK“ und danach OK neben jeder Datei, sind die heruntergeladenen Dateien die, die der Release-Workflow von Olivares AI für {{version}} signiert hat.",
+    "notRelease": "Dieser Build ist kein signiertes Release, daher gibt es keine Release-Signatur, gegen die er sich prüfen ließe.",
+    "business": "Olivares AI Business wird mit den Anweisungen des Business-Kanals geprüft."
   },
   "status": {
     "declared": "Deklariert",
@@ -66,7 +131,7 @@
   "artifacts": {
     "title": "Release-Artefakte",
     "description": "Was mit einem Release ausgeliefert wird und wie das Vertrauen in jedes Artefakt hergestellt wird. Schlüsselloses (Fulcio/Rekor) und schlüsselbasiertes (Air-Gap) Signieren sind beide gleichrangig — keines ist kanonisch.",
-    "identityNote": "Schlüssellose Signatur-Identität (deklariert): OIDC-Aussteller {{issuer}} · cosign-Zertifikatsidentität {{regexp}}",
+    "identityNote": "Schlüssellose Signatur-Identität (deklariert): OIDC-Aussteller {{issuer}} · cosign-Zertifikatsidentität <identity />",
     "columns": {
       "artifact": "Artefakt",
       "producedBy": "Erzeugt von",
@@ -128,7 +193,7 @@
   },
   "scorecard": {
     "title": "OpenSSF Scorecard",
-    "description": "Die vier Lieferketten-Prüfungen, die für ein selbst gehostetes Sicherheitsprodukt am wichtigsten sind.",
+    "description": "Die vier Lieferketten-Prüfungen, die für einen selbst gehosteten Server am wichtigsten sind.",
     "checksTitle": "Verfolgte Prüfungen",
     "schedule": "Zeitplan",
     "gauge": {

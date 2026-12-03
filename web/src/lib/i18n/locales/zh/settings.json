@@ -11,33 +11,35 @@
     "policy": "管理操作增强认证",
     "unverified": "尚未验证外部可达性。",
     "hint": "这些是本地信息；公共 URL 或本地地址并不能证明此网络以外的手机可以访问控制台。",
-    "guard": "启用公共访问前，请在“管理操作增强认证”中启用身份验证器代码或通行密钥。",
-    "saved": "控制台访问设置已更新。",
     "managed": "已登记托管的公共访问。",
     "unmanaged": "未登记任何托管的公共访问。",
-    "urlHint": "使用 tailnet 或命名隧道的地址；留空可移除托管的公共 URL。",
-    "unchanged": "编辑公共 URL 后即可保存。",
     "tunnelHint": "使用 tailnet 客户端进行私有访问，或使用命名 Cloudflare Tunnel 进行公共访问。隧道无需开放 WAN 入站端口。",
     "notSet": "未设置"
   },
   "title": "设置",
   "restoreAll": "全部恢复默认",
+  "restoreAllConfirm": {
+    "title": "全部恢复默认？",
+    "description": "主题、字号、对比度、密度、动画、语言、时间、起始页以及会话、通知和编辑器设置将恢复默认，您在“键盘”中更改的按键也会恢复。"
+  },
   "search": "搜索设置",
   "changedReset": "已更改 · 重置",
   "noMatches": "没有匹配的设置。",
   "groups": {
     "you": "你",
-    "work": "工作",
-    "installation": "此安装"
+    "installation": "此安装",
+    "admin": "系统管理"
   },
   "nav": {
     "general": "常规",
+    "accounts": "我的账户",
     "keyboard": "键盘",
     "aiTools": "AI 工具",
     "workspaces": "工作区",
     "deploy": "部署与更新",
     "signIn": "登录",
-    "setup": "设置向导",
+    "serverAddress": "服务器地址",
+    "setup": "初始设置",
     "edition": "版本",
     "modules": "模块",
     "about": "关于",
@@ -47,14 +49,32 @@
     "sessionIdle": "会话内存",
     "updates": "更新",
     "permissions": "权限",
+    "archive": "归档",
     "newSessions": "新建会话",
-    "notifications": "通知"
+    "notifications": "通知",
+    "dictation": "听写"
   },
   "general": {
     "title": "常规",
     "scope": "你自己的偏好。它们会跟随你到此安装上的每个工作区。",
+    "groups": {
+      "appearance": "外观",
+      "language": "语言和地区",
+      "start": "打开控制台时",
+      "sessions": "会话",
+      "editor": "代码编辑器"
+    },
     "theme": "主题",
     "themeHint": "除非你选择浅色、深色或纯黑，否则跟随系统。",
+    "fontSize": "字号",
+    "fontSizeHint": "放大整个控制台中的文字和界面元素。",
+    "fontSizes": {
+      "default": "默认",
+      "large": "大",
+      "larger": "更大"
+    },
+    "contrast": "增强对比度",
+    "contrastHint": "在所有主题中使文字更深、边框更清晰、线条更明显。",
     "density": "密度",
     "densityHint": "紧凑显示更多行；舒适更易阅读。",
     "language": "语言",
@@ -65,14 +85,20 @@
     "clock12": "12 小时",
     "startPage": "起始页",
     "startPageHint": "登录后打开的页面。默认：会话。",
-    "confirmStop": "停止会话前确认",
-    "confirmStopHint": "在停止结束仍在工作的会话之前，询问一次。",
+    "confirmStop": "结束会话前确认",
+    "confirmStopHint": "在“结束会话”关闭会话之前，询问一次。",
     "editor": "文件链接使用的编辑器",
     "editorHint": "此电脑上“在…中打开”链接启动的编辑器。默认：VS Code。",
     "editorSsh": "编辑器的 SSH 主机",
     "editorSshHint": "编辑器连接另一台机器上会话文件夹的方式，格式为 user@host 或 user@host:port。留空则使用提供此控制台的地址；若为本机则不使用 SSH。",
     "reduceMotion": "减少动态效果",
-    "reduceMotionHint": "用淡入淡出代替移动。系统要求时开启。"
+    "reduceMotionHint": "用淡入淡出代替移动。系统要求时开启。",
+    "sendKey": "发送键",
+    "sendKeyHint": "在会话中发送消息的按键。选第二项时，Enter 为换行。",
+    "sendWhileRunning": "工具工作时",
+    "sendWhileRunningHint": "一轮运行期间发送键的作用。若 Enter 发送，则 Ctrl+Enter 执行另一种。",
+    "sendQueue": "排队",
+    "sendSteer": "插入当前轮"
   },
   "sessionNotifications": {
     "title": "会话通知",
@@ -84,38 +110,78 @@
     "finished": "本轮已完成。",
     "ended": "会话已结束。",
     "failed": "会话因错误而停止。",
+    "inApp": {
+      "needsYou": "{{name}} 需要您处理",
+      "finished": "{{name}} 本轮已完成",
+      "failed": "{{name}} 因错误而停止"
+    },
+    "open": "打开",
     "pushOn": "即使关闭标签页，此设备也会收到通知。",
     "pushUnavailable": "仅在标签页打开时通知：此设备未能注册推送。",
     "installHint": "通知需要将应用添加到主屏幕：点按“分享”，再选择“添加到主屏幕”。"
   },
   "keyboard": {
     "title": "键盘",
-    "scope": "此安装响应的按键。对每个人都相同。"
+    "scope": "控制台响应的按键。按下新按键即可更改某一行；您的按键在任何浏览器中都可用。",
+    "change": "更改",
+    "changeLabel": "更改“{{command}}”的按键",
+    "record": "为“{{command}}”按下新按键",
+    "recordHint": "请按下按键。Escape 取消；Backspace 恢复默认。",
+    "recording": "{{command}}：请按下新的按键。",
+    "recorded": "{{command}}：{{keys}}。",
+    "cancelled": "{{command}}：按键未更改。",
+    "browserKeeps": "浏览器保留 {{keys}}，控制台永远收不到它。请按其他按键。",
+    "resetLabel": "重置“{{command}}”的按键",
+    "resetAll": "重置所有按键",
+    "resetDone": "{{command}}：已恢复默认按键。",
+    "allReset": "所有行已恢复默认按键。"
   },
   "edition": {
-    "scope": "此构建的版本、其许可证，以及 Business 增加的功能。",
+    "scope": "此构建的版本、其许可证，以及 Olivares AI Engineer 和 Olivares AI Business 增加的功能。",
     "label": "版本",
     "unknown": "此引擎未报告",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 合同)"
     },
-    "businessAdds": "Business 新增",
+    "engineerAdds": "Olivares AI Engineer 新增",
+    "businessAdds": "Olivares AI Business 新增",
+    "familiesTitle": "您的许可证可启用的功能",
+    "familiesNote": "此版本为 Community，无论许可证内容如何都保持不变；这些功能系列在 Olivares AI Business 中运行。",
+    "familyNotIn": "不在您的许可证中",
+    "familyIn": "在您的许可证中；在 Olivares AI Business 中运行",
+    "families": {
+      "regulated": "Regulated Operations",
+      "ai-runtime-security": "AI Runtime Security",
+      "compliance-packs": "Compliance Packs",
+      "identity-scale": "Identity & Scale"
+    },
     "summary": {
-      "Session cockpit and fleet deployment.": "会话驾驶舱与批量部署。",
+      "The cockpit, with many sessions side by side, work items and channels.": "驾驶舱：并排显示多个会话，包含工作项和频道。",
+      "The access map and the inventory of agents, models, MCP servers and tools.": "访问图，以及智能体、模型、MCP 服务器和工具的清单。",
+      "Guardrails, data-loss prevention, security findings and managed policy files.": "护栏、数据防泄漏、安全发现和受管理的策略文件。",
+      "Skills, knowledge, agent memory and MCP servers managed for sessions.": "技能、知识、智能体记忆，以及为会话管理的 MCP 服务器。",
+      "Usage and limits, shared providers, folders granted to people and secrets that agents use.": "用量与限额、共享提供商、授予个人的文件夹，以及智能体使用的密钥。",
+      "Evals, sandbox, webhooks and alerting.": "评测、沙箱、Webhook 和告警。",
+      "Commercial license and signed release channel.": "商业许可证和已签名的发布渠道。",
+      "Fleet deployment.": "批量部署。",
       "Live session sharing with named, expiring guest access and owner-approved message proposals.": "实时会话共享，提供具名且会过期的访客访问，以及由所有者批准的消息提议。",
       "Directories and several identity providers, departments and delegated administration.": "目录与多个身份提供商、部门及委派管理。",
       "Compliance and reporting, regulated records.": "合规与报告，受监管记录。",
       "Deeper runtime inspection and key management.": "更深入的运行时检查与密钥管理。",
-      "Integrations with enterprise systems, commercial license and support.": "与企业系统的集成、商业许可证及支持。",
-      "Enterprise includes everything in Business, plus terms agreed in a contract and the capabilities that depend on them.": "Enterprise 包含 Business 的全部内容，另加合同约定的条款以及依赖这些条款的功能。"
+      "Integrations with enterprise systems and business-hours email support.": "与企业系统的集成，以及工作时间内的电子邮件支持。",
+      "With Olivares AI Enterprise, a company agrees by contract on the capabilities and service it needs on top of Olivares AI Business.": "采用 Olivares AI Enterprise 时，企业通过合同约定在 Olivares AI Business 基础上增加的功能和服务。"
     },
     "badge": {
-      "business": "Business",
-      "enterprise": "Enterprise",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 合同)",
+      "engineerShort": "Eng",
       "businessShort": "Biz",
-      "enterpriseShort": "Ent",
-      "accessibleName": "{{edition}} 版本",
+      "enterpriseShort": "Biz",
+      "accessibleName": "{{edition}}",
       "show": "显示版本徽章",
       "loadError": "无法加载徽章偏好设置。",
       "saveError": "无法保存徽章偏好设置。请重试。"
@@ -123,7 +189,7 @@
   },
   "about": {
     "title": "关于",
-    "scope": "此安装及已登录的用户。",
+    "scope": "本安装、已登录的人员以及随附的软件。",
     "version": "版本",
     "engine": "存储引擎",
     "edition": "版本",
@@ -135,25 +201,65 @@
     "actor": "主体 ID",
     "role": "在此组织中的角色",
     "memberships": "组织",
-    "email": "电子邮件"
+    "email": "电子邮件",
+    "built": "构建于 {{date}} · {{platform}}",
+    "channel": "更新渠道",
+    "origin": "来源证明",
+    "originHint": "正在运行的此二进制文件对自身的报告，以及如何验证其来源版本。",
+    "originOpen": "查看来源证明",
+    "thirdParty": "第三方软件",
+    "noticeLink": "{{name}} 的 {{license}}",
+    "notices": {
+      "console": {
+        "name": "控制台软件包",
+        "what": "此控制台内置的开源软件包及各自的许可证。",
+        "license": "软件包声明"
+      },
+      "fonts": {
+        "name": "Adwaita Sans 和 Adwaita Mono",
+        "what": "控制台的字体。",
+        "license": "SIL OFL 1.1"
+      },
+      "lobeIcons": {
+        "name": "Lobe Icons",
+        "what": "AI 工具和提供商的标志。",
+        "license": "MIT"
+      },
+      "acpRegistry": {
+        "name": "ACP Registry",
+        "what": "Kimi Code 的标志。",
+        "license": "Apache 2.0"
+      },
+      "simpleIcons": {
+        "name": "Simple Icons",
+        "what": "GitHub 和 GitLab 的标志。",
+        "license": "CC0 1.0"
+      },
+      "whisper": {
+        "name": "Whisper",
+        "what": "听写的语音模型。",
+        "license": "MIT"
+      }
+    }
   },
   "stopConfirm": {
-    "title": "停止此会话？",
-    "description": "停止会结束仍在工作的会话。",
-    "confirm": "停止会话"
+    "title": "结束此会话？",
+    "description": "即使会话仍在工作，也会被关闭。",
+    "confirm": "结束会话"
   },
   "modules": {
+    "dataRetained": "关闭模块会保留其数据。",
+    "editionNote": "带有版本标记的模块属于该版本，因此此服务器无法开启它。已开启的模块仍可关闭。",
     "title": "模块",
-    "description": "开启或关闭此安装运行的 Olivares 功能。应用会重启引擎一次以生效，重启会停止正在运行的会话。",
+    "description": "开启或关闭此安装运行的 Olivares 功能。正在运行的会话不会停止；每项更改都会注明是立即生效还是下次启动时生效。",
     "apply_other": "应用 {{count}} 项更改",
     "applied": "模块选择已保存。",
+    "appliedNow": "已应用。没有会话被停止。",
+    "appliesNow": "立即生效",
+    "appliesAtNextStart": "下次启动时生效",
+    "savedForNextStart": "已保存。将在引擎下次启动时生效；没有正在运行的会话被停止。",
+    "notSaved": "无法保存模块选择。没有任何更改。",
     "restarting": "正在重启引擎…",
-    "restartWarning": {
-      "title": "重启引擎？",
-      "stop_other": "{{count}} 个正在运行的会话将停止。重启后可以逐个恢复。",
-      "unknown": "所有正在运行的会话都将停止。重启后可以逐个恢复。",
-      "confirm": "重启并应用"
-    },
     "pending_other": "{{count}} 项更改等待应用。",
     "unavailable": "此引擎不支持选择模块。",
     "loadFailed": "无法读取模块列表。请重试。",
@@ -163,10 +269,10 @@
       "addOn": "附加组件",
       "keptOn": "保持开启",
       "on": "开",
-      "off": "关",
+      "off": "已停用",
       "needsRestart": "需要重启",
       "willTurnOn": "应用后开启",
-      "willTurnOff": "应用后关闭"
+      "willTurnOff": "应用后停用"
     },
     "names": {
       "accessmap": "访问图",
@@ -263,7 +369,7 @@
     "turnOn": "开启{{name}}",
     "activatedBy": "由 {{addons}} 启用。只要该附加组件处于活动状态，它就保持开启。",
     "turnOnPlain": "开启",
-    "alsoTurnsOn": "开启后还会同时开启 {{names}}，并重启引擎。",
+    "alsoTurnsOn": "开启后还会同时开启 {{names}}。",
     "openModules": "打开“模块”",
     "askAdmin": "请管理员开启它。",
     "notSetUp": "此安装中尚未设置。",
@@ -299,6 +405,8 @@
   },
   "tracing": {
     "description": "将跟踪和指标导出到您的收集器。更改无需重启即可生效。",
+    "export": "导出",
+    "advanced": "高级",
     "enabled": "启用跟踪",
     "endpoint": "收集器地址",
     "protocol": "协议",
@@ -311,30 +419,76 @@
     "inactive": "跟踪已关闭。",
     "apply": "应用",
     "saved": "跟踪设置已保存。",
-    "businessRequired": "SIEM 推送和外部遥测导出需要 Business。设置会保留；Community 不会发送数据。"
+    "businessRequired": "SIEM 推送和外部遥测导出需要 Olivares AI Business。设置会保留；Olivares AI Community 不会发送数据。"
   },
   "signIn": {
     "methods": "登录方式",
+    "ssoName": "单点登录",
+    "available": "可用",
+    "required": "必需",
+    "blocked": "已阻止",
+    "notSetUp": "未设置",
+    "sessionGroup": "会话",
     "password": "密码",
     "sso": "单点登录：{{providers}}",
     "noSso": "登录页面没有可用的单点登录提供商。",
     "manageSso": "管理身份提供商",
     "session": "会话有效期",
     "sessionHint": "引擎在登录时设置此有效期，并在刷新会话时续期。此设置不可更改。",
+    "passwordChanged": "上次更改：{{age}}",
+    "passwordAgeUnknown": "无法确定密码更改日期",
+    "changePassword": "更改",
     "passwordAvailable": "可使用本地密码登录。",
     "passwordBlocked": "必须使用单点登录。本地密码登录已被阻止。",
     "ssoNotEnforced": "已要求使用单点登录，但此构建不会执行该策略。退出登录前，请检查身份提供商设置。",
+    "ssoUntested": "已要求使用单点登录，但还没有人以当前设置通过身份提供商登录过，因此密码登录仍然可用。请使用组织账户通过该身份提供商登录一次，以启用此要求。",
     "passwordManaged": "组织管理员负责管理密码登录。",
     "hours_other": "{{count}} 小时",
+    "passkeys": "通行密钥",
+    "passkeysHint": "你自己的通行密钥：登录和确认管理操作最安全的方式。",
+    "passkeysNone": "无",
+    "managePasskeys": "管理通行密钥",
+    "oneTimeCodes": "一次性验证码",
+    "oneTimeCodesHint": "你自己的身份验证器应用中的验证码，是密码之后的第二重验证。",
+    "manageOneTimeCodes": "管理一次性验证码",
+    "on": "开启",
+    "off": "关闭",
+    "requireSso": "要求单点登录",
+    "notInForce": "未生效",
+    "allowList": "网络允许列表",
+    "allowListHint": "仅接受来自这些地址范围的登录，管理员也不例外。",
+    "noRestriction": "无限制",
+    "passkeysCount_other": "已注册 {{count}} 个",
+    "allowListCount_other": "{{count}} 个范围",
     "ssoInactive": "已要求使用单点登录，但其身份提供商未启用。此要求不会阻止密码登录。"
+  },
+  "invitations": {
+    "group": "邀请",
+    "days": "邀请的有效天数",
+    "hint": "1 到 30 天。在你更改之前为 7 天。适用于保存之后发送或重新发送的邀请；已发送的邀请保持原有期限。",
+    "saved": "邀请设置已保存。"
   },
   "sessionIdle": {
     "minutes": "空闲多少分钟后停止",
     "description": "默认关闭。停止已完成且不再打开的会话以释放内存。恢复会保留文件夹和对话。",
     "hint": "0 表示关闭，否则为 6–10080 分钟。五分钟没有输出后开始空闲计时。有待审批事项、运行中的子进程或关联会话，或新消息的会话会继续运行。",
-    "saved": "会话内存设置已保存。"
+    "saved": "会话内存设置已保存。",
+    "group": "空闲时停止",
+    "stop": "停止空闲会话"
   },
   "updates": {
+    "releaseVersion": "{{version}} 可用",
+    "runningVersion": "版本 {{version}}",
+    "published": "发布日期",
+    "notReported": "未报告",
+    "signature": "版本签名",
+    "signatureVerified": "已签名",
+    "how": {
+      "title": "如何更新",
+      "backup": "使用正在运行的版本创建并验证备份。",
+      "install": "批准更新。引擎验证签名版本、安装并重启；正在运行的会话将停止。",
+      "verify": "重新登录，检查运行版本并恢复会话。"
+    },
     "title": "更新",
     "description": "此引擎正在运行的版本、其通道中最新的已签名版本，以及安装它的一个操作。引擎会验证版本、替换自己的二进制文件并重启一次；重启会停止正在运行的会话。",
     "check": "重新检查",
@@ -348,7 +502,8 @@
     "status": {
       "available": "有可用更新",
       "current": "已是最新",
-      "unchecked": "无法检查更新"
+      "unchecked": "无法检查更新",
+      "notChecked": "尚未检查"
     },
     "security": "安全版本",
     "release": "版本",
@@ -356,7 +511,7 @@
     "channel": "通道",
     "newest": "最新版本",
     "advisories": "修复内容",
-    "notes": "版本说明",
+    "notes": "更新内容",
     "confirm": {
       "title": "更新到 {{version}}？",
       "stop_other": "{{count}} 个正在运行的会话将停止。重启后可以逐个恢复。",
@@ -372,16 +527,42 @@
     "switchTitle": "切换到 {{edition}}",
     "switched": "切换已安装。",
     "terminal": "在服务器终端中执行同样的操作",
-    "orTerminal": "或在服务器终端中执行"
+    "orTerminal": "或在服务器终端中执行",
+    "backup": {
+      "prompt": "更新前，请使用当前版本创建并验证备份。回滚将在上一版本中恢复该备份；备份后的写入将丢失。",
+      "create": "创建备份",
+      "rollback": "回滚说明"
+    },
+    "rollback": "要回退，请在之前的版本上恢复事先做的备份。在 Olivares AI 一体机上，这条命令会完成这一步，恢复上次更新前的数据和软件包：",
+    "checkedAt": "检查于 {{time}}",
+    "precheck": {
+      "title": "本次更新之前",
+      "clear": "检查未发现安装前需要处理的问题。"
+    },
+    "connect": {
+      "title": "下载令牌或服务器连接",
+      "tokenLabel": "下载令牌",
+      "tokenHelp": "粘贴来自 licenses.olivares.ai 的下载令牌以生成可直接运行的切换命令。令牌仅保留在当前标签页中，绝不会保存。",
+      "tokenPlaceholder": "粘贴下载令牌",
+      "tokenCommand": "使用下载令牌运行",
+      "connectSummary": "或一次性连接此服务器（olivares license connect）",
+      "businessId": "Business 标识",
+      "holderId": "持有人 ID",
+      "licenseId": "许可证 ID",
+      "connectCommand": "连接此服务器",
+      "recheck": "检查连接状态"
+    }
   },
   "permissions": {
-    "description": "智能体在会话中可以做什么，以及每个工具为此收到什么。相同的名称可用于新建会话表单和 olivares session start --permission。",
+    "description": "智能体在会话中可以做什么，以及每个工具为此收到什么。",
+    "cli": "相同的名称可用于新建会话表单和 olivares session start --permission。",
     "caption": "每种权限交给每个工具的内容",
     "permission": "权限",
-    "what": "作用",
     "default": "默认",
     "asksInstead": "没有自动模式：像“{{name}}”一样询问",
-    "note": "对于 Claude Code 以外的工具，工具每次请求批准时，由 Olivares 按权限作答。单元格中工具自带的“ask”并不表示会询问你。"
+    "note": "对于 Claude Code 以外的工具，工具每次请求批准时，由 Olivares 按权限作答。单元格中工具自带的“ask”并不表示会询问你。",
+    "chooseLabel": "默认权限",
+    "chooseHint": "选择启动会话时智能体可以做什么。新建会话表单会以它开始，你仍可在那里更改；文件夹自己的权限优先。"
   },
   "newSessions": {
     "tool": "默认工具",
@@ -389,6 +570,9 @@
     "model": "默认模型",
     "effort": "默认推理强度",
     "folder": "默认文件夹",
+    "permission": "默认权限",
+    "worktree": "在新分支上工作",
+    "worktreeHint": "每个会话在已注册的文件夹中拥有自己的 worktree，两个会话不会编辑相同的文件。",
     "automatic": "自动",
     "unavailable": "已不可用",
     "reset": "重置{{name}}",
@@ -399,10 +583,46 @@
   "notificationEvents": {
     "needsYou": "需要处理",
     "finished": "已完成",
-    "failed": "已失败"
+    "failed": "已失败",
+    "console": "控制台",
+    "browser": "浏览器",
+    "choice": "{{event}} — {{channel}}",
+    "table": "按事件和渠道设置通知",
+    "event": "事件",
+    "email": "邮件",
+    "emailTo": "邮件发送至 {{address}}。",
+    "emailUnavailable": "邮件需要此服务器的邮件设置，由管理员配置。",
+    "emailNoAddress": "你的账户没有可发送的电子邮件地址。",
+    "emailFailed": "无法确认此服务器是否发送邮件。"
+  },
+  "quietHours": {
+    "title": "免打扰时段",
+    "description": "免打扰时段内不会发送浏览器通知和邮件。控制台仍会显示每条通知，并加以标记。免打扰时段仅在此组织中生效。",
+    "from": "开始",
+    "to": "结束",
+    "days": "日期",
+    "timeZone": "时区",
+    "held": "免打扰时段：未发送到浏览器，也未通过邮件发送。",
+    "saveFailed": "未能保存免打扰时段。请重试。",
+    "unavailable": "免打扰时段需要已保存的界面设置，而此服务器已将其关闭。"
   },
   "aliases": {
+    "general": "外观、字号、对比度",
     "edition": "许可证",
-    "signIn": "登录与安全"
+    "signIn": "登录与安全",
+    "serverAddress": "公开 URL",
+    "archive": "已归档的会话"
+  },
+  "archive": {
+    "description": "您归档的会话。恢复后会回到会话列表，删除后将永久移除。",
+    "empty": "没有已归档的内容。可在会话列表中通过会话的菜单将其归档。",
+    "loading": "正在加载归档…",
+    "noRead": "需要读取会话的权限才能查看归档。",
+    "archivedAt": "归档于 {{when}}",
+    "restore": "恢复",
+    "restoreNamed": "恢复 {{name}}",
+    "delete": "删除…",
+    "deleteNamed": "删除 {{name}}",
+    "more": "显示更多"
   }
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,8 +33,8 @@ func TestCredentials_ACommunityEngineAnswers501NamingBusiness(t *testing.T) {
 	}, tenantHdr(tenant))
 	errBody, _ := got.body["error"].(map[string]any)
 	msg, _ := errBody["message"].(string)
-	if got.code != http.StatusNotImplemented || errBody["code"] != "business_required" || !strings.Contains(msg, "Business") {
-		t.Fatalf("launch naming a credential = %d %s, want 501 business_required naming Business", got.code, got.raw)
+	if got.code != http.StatusForbidden || errBody["code"] != "edition_required" || errBody["edition"] != "business" || !strings.Contains(msg, "Business") {
+		t.Fatalf("launch naming a credential = %d %s, want 403 edition_required naming Business", got.code, got.raw)
 	}
 	if n := launchCount(runner); n != 0 {
 		t.Fatalf("a refused launch reached the runner %d times", n)

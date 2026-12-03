@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -19,13 +19,34 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { ApiError } from '@/lib/api/errors'
 import { isRelyingPartyUnusable } from './api'
-import { en, es, fr, de, ja, ru, zh } from './i18n'
+import { en } from './i18n'
+import es from './i18n/es.json'
+import fr from './i18n/fr.json'
+import de from './i18n/de.json'
+import ja from './i18n/ja.json'
+import ru from './i18n/ru.json'
+import zh from './i18n/zh.json'
 import {
+  authorityCovers,
   classifyConsoleHost,
+  outsidePasskeyOrigin,
   passkeyAddressProblem,
   sameDeviceLocalhostURL,
   PasskeyAddressNotice,
 } from './passkey-address'
+import it_ from './i18n/it.json'
+import ko from './i18n/ko.json'
+import pt from './i18n/pt.json'
+import uk from './i18n/uk.json'
+
+// The notice reads where this server's passkeys work from server-info.
+const serverInfo = vi.hoisted(() => ({
+  data: undefined as
+    { passkey_origin?: string; ca_limited_to?: string[] } | undefined,
+}))
+vi.mock('@/lib/hooks/use-server-info', () => ({
+  useServerInfo: () => serverInfo,
+}))
 
 interface ClassificationRow {
   host: string
@@ -344,6 +365,67 @@ describe('PasskeyAddressNotice', () => {
     expect(screen.getByText(/relying party/i)).toBeInTheDocument()
   })
 
+  it("at another of the server's addresses, names where its passkeys work and links this page there", () => {
+    serverInfo.data = { passkey_origin: 'https://olivares.local:8443' }
+    try {
+      for (const href of [
+        'https://olivares:8443/setup',
+        'https://192.168.77.80:8443/setup',
+      ]) {
+        atLocation(href, true)
+        const { unmount } = render(<PasskeyAddressNotice />)
+        const link = screen.getByTestId('passkey-address-full-name')
+        expect(link).toHaveAttribute(
+          'href',
+          'https://olivares.local:8443/setup',
+        )
+        expect(
+          screen.getByText(en.assurance.address.fullNameBody),
+        ).toBeInTheDocument()
+        unmount()
+      }
+      atLocation('https://olivares.local:8443/setup', true)
+      const { container } = render(<PasskeyAddressNotice />)
+      expect(container).toBeEmptyDOMElement()
+    } finally {
+      serverInfo.data = undefined
+    }
+  })
+
+  it('says the authority must be renewed once when it does not cover where passkeys work, wherever it is read', () => {
+    serverInfo.data = {
+      passkey_origin: 'https://olivares.local:8443',
+      ca_limited_to: ['olivares', '192.168.77.80'],
+    }
+    try {
+      for (const href of [
+        'https://olivares:8443/settings?section=signIn',
+        'https://olivares.local:8443/setup',
+      ]) {
+        atLocation(href, true)
+        const { unmount } = render(<PasskeyAddressNotice onlyElsewhere />)
+        expect(screen.getByTestId('passkey-address-renew')).toHaveAttribute(
+          'href',
+          '/settings?section=serverAddress',
+        )
+        expect(screen.getByTestId('passkey-address-trust')).toHaveAttribute(
+          'href',
+          '/trust',
+        )
+        expect(screen.queryByTestId('passkey-address-full-name')).toBeNull()
+        unmount()
+      }
+    } finally {
+      serverInfo.data = undefined
+    }
+  })
+
+  it('on the setup page says only where passkeys work, nothing about an address with no declared one', () => {
+    atLocation('https://10.0.0.7:8443/setup', true)
+    const { container } = render(<PasskeyAddressNotice onlyElsewhere />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it('says "not a secure context" rather than "no passkey support"', () => {
     atLocation('http://olivares.example.com/login', false)
     render(<PasskeyAddressNotice />)
@@ -359,6 +441,39 @@ describe('PasskeyAddressNotice', () => {
 // click: no click at this address can succeed until the declared address changes.
 // An independent review routed operators into exactly this case (its R4) and
 // found the console had nothing to say when they arrived.
+describe("whether the server's own authority covers where passkeys work", () => {
+  it('covers its names and the names under them, and judges no other authority', () => {
+    const origin = 'https://olivares.local:8443'
+    expect(authorityCovers(['olivares', 'olivares.local'], origin)).toBe(true)
+    expect(authorityCovers(['local'], origin)).toBe(true)
+    expect(authorityCovers(['olivares', '192.168.77.80'], origin)).toBe(false)
+    expect(authorityCovers(undefined, origin)).toBe(true)
+  })
+})
+
+describe("another of the server's addresses than the one its passkeys work at", () => {
+  const loc = (hostname: string) => ({
+    hostname,
+    protocol: 'https:',
+    port: '8443',
+  })
+  it('is any host that is not the declared name or under it', () => {
+    const declared = 'https://olivares.local:8443'
+    expect(outsidePasskeyOrigin(loc('olivares.local'), declared)).toBe(false)
+    expect(outsidePasskeyOrigin(loc('OLIVARES.local.'), declared)).toBe(false)
+    expect(outsidePasskeyOrigin(loc('a.olivares.local'), declared)).toBe(false)
+    expect(outsidePasskeyOrigin(loc('olivares'), declared)).toBe(true)
+    expect(outsidePasskeyOrigin(loc('olivares.lan'), declared)).toBe(true)
+    expect(outsidePasskeyOrigin(loc('192.168.77.80'), declared)).toBe(true)
+    expect(outsidePasskeyOrigin(loc('olivares'), undefined)).toBe(false)
+  })
+  it('is said in every living locale', () => {
+    for (const bundle of [en, es, fr, de, ja, ru, zh, it_, ko, pt, uk]) {
+      expect((bundle as typeof en).assurance.address.fullNameBody).toBeTruthy()
+    }
+  })
+})
+
 describe('a relying party the engine cannot build', () => {
   it('is classified apart from an ordinary denied ceremony', () => {
     const unusable = new ApiError(

@@ -1,13 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api_test
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -124,6 +126,13 @@ func TestInvariant_ItemsIsNeverANullableSlice(t *testing.T) {
 		t.Errorf("list-envelope invariant: %s", v)
 	}
 	for key, why := range allowed {
+		// The Community export withholds the evals module whole (EDITIONS R16):
+		// a tree without the entry's file has nothing to hold it against. A tree that holds
+		// the file holds the entry to it.
+		file, _, _ := strings.Cut(key, ":")
+		if _, err := os.Stat(filepath.Join(root, file)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if !used[key] {
 			t.Errorf("stale allowlist entry %q (%s): the type is gone or renamed — delete the entry", key, why)
 		}

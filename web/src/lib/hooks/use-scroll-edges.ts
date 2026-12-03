@@ -1,7 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 
 /**
  * A TABLE THAT DOES NOT FIT SAYS SO, and the fix is not a scroller.
@@ -36,13 +36,18 @@ export interface ScrollEdges {
  *
  * `deps` exists because the content, not the element, is what changes: a table that
  * loads 60 rows or switches density keeps the same node and needs a new measurement.
+ *
+ * It measures before the browser paints (`useLayoutEffect`), not after: `XScroll` makes an
+ * overflowing box a named tab stop from these edges, and a box that appears with its rows (the
+ * supply chain table on /attestation, whose components arrive after the page is idle) was
+ * painted, and read by axe at 390 px, one frame before it became one (`scrollable-region-focusable`).
  */
 export function useScrollEdges(
   ref: { current: HTMLElement | null },
   deps: readonly unknown[] = [],
 ): ScrollEdges {
   const [edges, setEdges] = useState<ScrollEdges>({ left: false, right: false })
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     const measure = () => {

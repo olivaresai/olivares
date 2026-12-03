@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,7 +50,7 @@ func TestHeadBlobDoesNotWaitOnAFifo(t *testing.T) {
 			if !errors.Is(err, errNoRepository) {
 				t.Errorf("fifo as %s: err = %v, want errNoRepository", name, err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("fifo as %s: the read is blocked", name)
 		}
 		if err := os.Remove(victim); err != nil {
@@ -89,7 +89,7 @@ func TestHeadBlobDoesNotWaitOnAFifoPackDirectory(t *testing.T) {
 		if !errors.Is(err, errNoRepository) {
 			t.Errorf("fifo as objects/pack: err = %v, want errNoRepository", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("fifo as objects/pack: the read is blocked")
 	}
 }

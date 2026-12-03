@@ -1,12 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The strip reads the router through `useRouter({ warn: false })`, whose installed
 // no-provider contract is to answer undefined. These two controls pin the boundary of that
-// contract, and are adopted from the independent review's fault-injection probe
-// (an internal design note (not shipped)
-// optional-router-fault.test.tsx, 2026-09-06): the real hook is kept for its normal
+// contract, and are adopted from the independent review's fault-injection probe:
+// the real hook is kept for its normal
 // behaviour, and an explicitly injected Error stands in for "some other failure of the
 // hook". Injection proves what the strip does with such an error; it is not a report of a
 // naturally occurring one. Reintroducing only this file's subject — a `try { … } catch {

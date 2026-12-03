@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -121,4 +121,19 @@ func (r coreEntityResolver) ResolveCoreEntity(
 		// rejects an unregistered kind; this is the second half of the same rule.
 		return api.CoreEntityFacts{}, fmt.Errorf("core-entity resolver: unsupported kind %s", kind)
 	}
+}
+
+// lineageWorkspace is the workspace an agent or group belongs to. An unset one
+// means the tenant's default workspace, and the assignment table hides a row
+// with no workspace from every confined principal, so the pin carries the real
+// default workspace ID instead of none.
+func lineageWorkspace(ctx context.Context, sc store.Scope, id model.ID) (model.ID, error) {
+	if !id.IsZero() {
+		return id, nil
+	}
+	def, err := sc.DefaultWorkspace(ctx)
+	if err != nil {
+		return model.ID(""), err
+	}
+	return def.ID, nil
 }

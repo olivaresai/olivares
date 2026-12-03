@@ -1,14 +1,67 @@
 {
   "recent": {
     "title": "Trabajo reciente",
-    "description": "Las cinco sesiones más recientes que ha observado este despliegue.",
     "openAll": "Todas las sesiones",
     "emptyTitle": "Aún no hay sesiones",
     "emptyDescription": "Aquí aparece cada sesión que inicies.",
     "emptyAction": "Iniciar una sesión",
     "unavailableTitle": "No se ha podido cargar el trabajo reciente",
     "unavailableDescription": "La lectura de sesiones no ha respondido. Las cifras de arriba no se ven afectadas.",
-    "untitled": "Sesión sin título"
+    "untitled": "Sesión sin título",
+    "pull": "PR #{{number}}",
+    "pullBare": "Pull request",
+    "pullOpen": "Abrir la pull request"
+  },
+  "accounts": {
+    "title": "Tus cuentas",
+    "loading": "Leyendo tus cuentas…",
+    "none": "Todavía no tienes una cuenta propia de {{tool}}. Las sesiones que inicias trabajan con tu propia cuenta, y nadie más puede usarla.",
+    "confined": "Tu pertenencia está limitada a {{department}}; un administrador te proporciona la cuenta del proveedor.",
+    "yourDepartment": "tu departamento",
+    "create": "Crear mi cuenta",
+    "createFailed": "No se pudo crear tu cuenta.",
+    "createExists": "Ya tienes una cuenta propia de {{tool}}, así que no se puede crear otra. Pide ayuda a un administrador si no puedes usarla.",
+    "createForbidden": "Tu rol no te permite crear una cuenta propia. Pide ayuda a un administrador.",
+    "createNotAssigned": "{{tool}} no está asignado a ti, así que no se puede crear una cuenta propia para él. Pide ayuda a un administrador del departamento.",
+    "createUnavailable": "Las cuentas propias no están disponibles en este servidor.",
+    "signInWaits": "Sin iniciar sesión. Iniciar sesión en tu propia cuenta aún no está disponible en este servidor.",
+    "signInNotAssigned": "{{tool}} no está asignado a ti, así que no puedes iniciar sesión en tu cuenta para él. Pide ayuda a un administrador del departamento.",
+    "signedIn": "Sesión iniciada como {{identity}}",
+    "signOut": "Cerrar sesión",
+    "signingOut": "Cerrando sesión…",
+    "settings": "Ajustes",
+    "settingsFor": "Ajustes de {{tool}}",
+    "signOutBusy": "Aún hay una sesión en marcha con esta cuenta. Se le ha pedido que pare: cierra la sesión de nuevo cuando haya terminado.",
+    "signOutFailed": "No se pudo cerrar la sesión de esta cuenta. Inténtalo de nuevo.",
+    "cannotIsolate": "Este servidor no puede mantener tu acceso separado del de otras personas, así que el inicio de sesión se rechaza. Un administrador ejecuta olivares doctor (la comprobación de aislamiento de sesiones) para arreglarlo.",
+    "disabled": "Desactivada por un administrador.",
+    "retired": "Retirada. Crear mi cuenta crea una nueva propia.",
+    "limit": "{{label}}: {{percent}} % usado",
+    "unavailableTitle": "No se pudieron leer tus cuentas",
+    "unavailableDescription": "No se sabe si tienes una cuenta propia hasta que se lean.",
+    "expired": "Tu sesión ha terminado o ha caducado. Vuelve a iniciar sesión.",
+    "notSignedIn": "Sin iniciar sesión.",
+    "otherTools": "Tus otras herramientas",
+    "signInTool": "Iniciar sesión en {{tool}}",
+    "signInFirst": "Inicia sesión primero en tu propia cuenta: las sesiones que inicias trabajan con ella.",
+    "signInFirstGo": "Ir a Tus cuentas",
+    "theirAccounts": "Sus cuentas",
+    "theirSignOutFailed": "No se pudo cerrar la sesión de esta cuenta. Vuelve a intentarlo.",
+    "connectAnother": "Conectar otra herramienta",
+    "signInShort": "Iniciar sesión"
+  },
+  "folders": {
+    "title": "Tus carpetas",
+    "start": "Empezar",
+    "startIn": "Empezar en {{folder}}",
+    "canWork": "Puedes trabajar",
+    "readOnly": "Solo lectura",
+    "showAll": "Ver todas las carpetas ({{total}})",
+    "loading": "Cargando tus carpetas",
+    "emptyTitle": "Aún no tienes carpetas",
+    "emptyDescription": "Cuando tu administrador te dé acceso a una carpeta, aparecerá aquí.",
+    "unavailableTitle": "No se han podido cargar tus carpetas",
+    "unavailableDescription": "Tus sesiones de abajo no se ven afectadas."
   },
   "empty": {
     "title": "Aún no hay nada que mostrar",
@@ -70,8 +123,63 @@
   },
   "overview": {
     "running": "En marcha",
+    "greetingMorning": "Buenos días, {{name}}",
+    "greetingAfternoon": "Buenas tardes, {{name}}",
+    "greetingEvening": "Buenas noches, {{name}}",
+    "greetingMorningAlone": "Buenos días",
+    "greetingAfternoonAlone": "Buenas tardes",
+    "greetingEveningAlone": "Buenas noches",
+    "sentence": "Lo que te necesita y lo que avanza por su cuenta.",
     "recent": "Recientes",
     "wantsToRun": "{{session}} quiere ejecutar",
-    "approvals": "Aprobaciones: {{approved}} de {{required}}"
+    "approvals": "Aprobaciones: {{approved}} de {{required}}",
+    "finishedToday": "Terminado hoy",
+    "today": "Hoy"
+  },
+  "today": {
+    "sessions": "Sesiones",
+    "cost": "Coste",
+    "approvals": "Aprobaciones en espera",
+    "blocks": "Llamadas bloqueadas",
+    "failed": "Fallidas"
+  },
+  "limits": {
+    "title": "Límites de tus cuentas"
+  },
+  "needs": {
+    "reply": "Responder",
+    "replyTo": "Responder a {{title}}",
+    "send": "Enviar"
+  },
+  "admin": {
+    "title": "Tu organización",
+    "license": {
+      "label": "Licencia",
+      "noLicense": "Sin licencia",
+      "none": "Las páginas de Business se abren al añadir una licencia en Ajustes › Edición.",
+      "valid": "Válida",
+      "validUntil": "Válida hasta el {{date}}",
+      "expiring": "Vence el {{date}}",
+      "grace": "En periodo de gracia hasta el {{date}}",
+      "expired": "Venció el {{date}}",
+      "invalid": "No es válida: Ajustes › Edición dice por qué."
+    },
+    "people": {
+      "label": "Personas",
+      "caption": "Miembros de esta organización",
+      "none": "Aún nadie: invita a personas desde Personas.",
+      "error": "No se pudo leer la lista de miembros."
+    },
+    "sessions": {
+      "label": "Sesiones",
+      "caption": "En marcha ahora",
+      "error": "No se pudieron leer las sesiones."
+    },
+    "spend": {
+      "label": "Gasto",
+      "caption": "Gastado hoy por las sesiones",
+      "unknown": "El coste de hoy aún no se conoce.",
+      "error": "No se pudo leer el gasto."
+    }
   }
 }

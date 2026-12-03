@@ -19,7 +19,7 @@
       }
     ]
   },
-  "description": "Policy enforcement, authentication, rate limiting, and audit checkpoint health for the Olivares AI control plane.",
+  "description": "Policy enforcement, authentication, rate limiting, and audit checkpoint health for the Olivares AI server.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -283,7 +283,7 @@
     }
   ],
   "schemaVersion": 39,
-  "tags": ["olivares", "control-plane", "policy", "compliance"],
+  "tags": ["olivares", "server", "policy", "compliance"],
   "templating": {
     "list": [
       {

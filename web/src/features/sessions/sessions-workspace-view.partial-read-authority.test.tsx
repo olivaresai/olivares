@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 /**
@@ -37,6 +37,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { usePreferencesStore } from '@/stores/preferences'
 import { fakeRouter } from '@/test/fake-router'
 import {
   createSessionRowLocator,
@@ -45,7 +46,7 @@ import {
   sessAddress,
   type SessionRowLocator,
 } from '@/test/session-row-locator'
-import type { ProviderProfileDTO, RunDTO } from '@/features/agentops/types'
+import type { ProviderProfileDTO, RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import type { QueryClient } from '@tanstack/react-query'
 import { createQueryClient } from '@/lib/api/query'
@@ -198,8 +199,8 @@ vi.mock('./api', async (importOriginal) => ({
 //    NAME. A seam that is simply absent makes "the query never ran" and "the query ran
 //    and threw" the same green, and the profile half of the authority question — what a
 //    row shows when the profile read is refused — could not be posed at all.
-vi.mock('@/features/agentops/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
     listRuns: harness.listRuns,
     listProfiles: harness.listProfiles,
@@ -208,7 +209,12 @@ vi.mock('@/features/agentops/api', async (importOriginal) => ({
 
 import { SessionsWorkspaceView } from './sessions-workspace-view'
 
-vi.mock('@/lib/notify', () => ({ notify: vi.fn(), resolveNotice: vi.fn() }))
+vi.mock('@/lib/notify', () => ({
+  notify: vi.fn(),
+  resolveNotice: vi.fn(),
+  noticeSeen: () => false,
+  rememberNotice: vi.fn(),
+}))
 import { notify } from '@/lib/notify'
 
 // What the page has told: a half that could not be loaded is a toast, not a strip.
@@ -250,6 +256,10 @@ const SENTINEL_FRAME: LiveDTO = {
 }
 
 const RUN_ONLY: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'spr-run-only',
   name: 'spr-run-name',
   transport: 'stream-json',
@@ -296,6 +306,14 @@ const STEP_UP = new ApiError(
   'run list needs step-up',
   'spr-req-run-stepup',
 )
+/** The same read refused because the edition held here does not hold it. */
+const EDITION_REFUSED = new ApiError(
+  403,
+  'edition_required',
+  'live list needs a higher edition',
+  'spr-req-live-edition',
+  { edition: 'business' },
+)
 const LIVE_5XX = new ApiError(
   500,
   'internal',
@@ -331,7 +349,7 @@ function makeClient() {
 let currentClient: QueryClient | undefined
 
 function view() {
-  return <SessionsWorkspaceView entrance="observe" />
+  return <SessionsWorkspaceView />
 }
 
 /**
@@ -502,6 +520,10 @@ function listRunReads() {
       (params as { limit?: number } | undefined)?.limit !== undefined,
   )
 }
+
+// Finished sessions are hidden by default (V12, Show finished): these cases read rows of
+// every state, so they start with them shown.
+beforeEach(() => usePreferencesStore.setState({ finishedShown: true }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -735,6 +757,41 @@ describe('SessionsWorkspaceView — one half refused, the other still admitted',
         'spr-auth/live-403/healthy-run-row-action',
       )
       .toHaveTextContent('run:spr-run-only')
+  })
+
+  // An edition answer withdraws the half's admission exactly as a role answer does: what
+  // the half returned before must not stay painted under the failure notice.
+  it('success then live 403 refused by edition: its rows leave, the runs stay', async () => {
+    renderView()
+    await rowFor(LIVE_ONLY_AT, 'spr-auth/live-edition/setup-live-row')
+    await rowFor(RUN_ONLY_AT, 'spr-auth/live-edition/setup-run-row')
+    await streamOpen('spr-auth/live-edition/setup-stream-open')
+
+    harness.live.mockRejectedValue(EDITION_REFUSED)
+    await refreshReads()
+    await waitFor(() => {
+      expect(
+        toldNotice('sessions.live-lookup-failed')?.message,
+        'spr-auth/live-edition/setup-live-error-notice',
+      ).toMatch(/started outside Olivares could not be loaded/i)
+    })
+
+    expect(
+      rows.gone(
+        LIVE_ONLY_AT,
+        'spr-auth/live-edition/refused-live-row-excluded',
+        { alsoPainted: RUN_ONLY_AT },
+      ),
+      'spr-auth/live-edition/refused-live-row-excluded',
+    ).toBeNull()
+    expect(
+      harness.stream.enabled,
+      'spr-auth/live-edition/stream-retired-with-the-refusal',
+    ).toBe(false)
+    expect(
+      tileValue('Sessions'),
+      'spr-auth/live-edition/total-count-healthy-only',
+    ).toBe('1')
   })
 
   it('success then run step-up: refused run leaves, live stays, and origin counts say NOT READ', async () => {
@@ -2054,7 +2111,7 @@ describe('SessionsWorkspaceView — leaving a context and coming back to it', ()
     harness.live.mockImplementation(() => pending.promise)
     render(
       <QueryClientProvider client={qc}>
-        <SessionsWorkspaceView entrance="observe" />
+        <SessionsWorkspaceView />
       </QueryClientProvider>,
     )
     // This case mounts the view itself rather than through `renderView`, so it opens
@@ -2823,7 +2880,7 @@ describe('SessionsWorkspaceView — the PROFILE name is a read like any other', 
  * ⛔ WHY IT NEEDED A SECOND FIXTURE. Every case in the block above uses `PROFILED_LIVE`,
  *    whose live half carries `provider: 'spr-driver-from-the-row'`, so a refusal, a
  *    failure and an absent profile all stop on the SECOND rung and the third is never
- *    executed. That third rung used to be the field LABEL — "Provider profile" — so the
+ *    executed. That third rung used to be the field LABEL — "Provider profile", now "Account" — so the
  *    cases named "it does not invent a name" were green over a cell that invents one.
  *
  * ⛔ AND `provider` IS OPTIONAL BY DECLARATION (`types.ts:94`), not by accident: a
@@ -2841,7 +2898,7 @@ const DRIVERLESS_AT = liveAddress('spr-lr-driverless')
 /** The label the cell used to borrow. It is the name of the FIELD, and it is still a
  *  correct label elsewhere — the context pane titles the profile row with it — which is
  *  precisely why a cell painting it reads as a value nobody can tell apart from one. */
-const FIELD_LABEL = 'Provider profile'
+const FIELD_LABEL = 'Account'
 
 describe('SessionsWorkspaceView — with no driver on the row, the cell paints no name at all', () => {
   beforeEach(() => {
@@ -2908,11 +2965,12 @@ describe('SessionsWorkspaceView — with no driver on the row, the cell paints n
           'spr-auth/driverless/reference-still-on-the-title',
         )
         .toBe(PROFILE.profile_ref)
-      // The label is not painted ANYWHERE on this screen — not in this cell and not
-      // borrowed into another one.
+      // The label is not painted ANYWHERE on this row — not in this cell and not
+      // borrowed into another one. (The word is the product's «Account», which other
+      // parts of the screen may use for their own purposes, so the row is the scope.)
       expect
         .soft(
-          screen.queryByText(FIELD_LABEL),
+          within(row).queryByText(FIELD_LABEL),
           'spr-auth/driverless/the-field-label-is-not-a-value',
         )
         .not.toBeInTheDocument()

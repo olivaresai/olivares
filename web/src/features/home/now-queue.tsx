@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,31 +14,41 @@
 // (features/governance/use-pending-approvals.ts) — the top bar's count reads the same
 // cache. One is FLAGGED: the first this person may decide, by the queue's own rule
 // (approval-queue.tsx `flaggedApprovalId`). Its card says what will run, the rule that
-// asked, what it reaches, and offers Approve once, the one orange control on Estate,
-// decided in one click when the card shows the whole request; otherwise it opens the
-// request beside the queue. Deny asks for a reason in the queue's own dialog. The card
-// holds that request until this person decides it (`useFlaggedRequest`).
+// asked, what it reaches, and offers Approve once (the page's one orange control is its
+// verb, New session), decided in one click when the card shows the whole request;
+// otherwise it opens the request beside the queue. Deny asks for a reason in the queue's
+// own dialog. The card holds that request until this person decides it
+// (`useFlaggedRequest`).
 // The others are quiet rows that open the queue.
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import { ArrowRightLeft, Check, Loader2, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
+import { CommandKeys } from '@/components/layout/command-keys'
+import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
 import { PathText } from '@/components/ui/path-text'
 import { Skeleton } from '@/components/ui/skeleton'
-import { readableAction } from '@/components/layout/bell-events'
 import { AccountBadge } from '@/features/agent-tools/account-marks'
 import {
+  railFolderRefs,
   railGroups,
   type RailRow,
 } from '@/components/layout/session-rail-model'
+import type { UnifiedSession } from '@/features/sessions/provenance'
 import {
   useCanOpenApprovals,
-  useMinuteClock,
   useOfferedHandoffs,
 } from '@/components/layout/use-session-rail'
+import { useClock } from '@/features/shared/clock'
 import {
   ApprovalRequestCell,
   ApprovalWhatRuns,
@@ -55,13 +65,25 @@ import {
   type ApprovalDTO,
 } from '@/features/governance/types'
 import { useAuth } from '@/lib/auth/context'
+import { useCommandKeys } from '@/lib/keybindings/effective'
+import {
+  ariaKeys,
+  isTypingTarget,
+  modalIsOpen,
+  navLeader,
+  resolveBinding,
+} from '@/lib/keybindings/model'
+import { KEYBINDINGS } from '@/lib/keybindings/table'
 import '@/features/governance/i18n'
 import {
   SessionStatusMark,
   useStatusWord,
 } from '@/features/sessions/session-status'
+import { useFolderNames } from '@/features/sessions/folder-names'
 import type { LiveDTO } from '@/features/sessions/types'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { ReplyRow } from './reply-row'
+import { replyRun } from './reply-target'
 import type { TileState } from './view-state'
 import './i18n'
 
@@ -73,8 +95,11 @@ function age(row: RailRow, t: TFunction<readonly ['home', 'nav']>): string {
   return t('nav:shell.rail.days', { count: Math.floor(row.minutes / 1440) })
 }
 
-function QueueRow({ row }: { row: RailRow }) {
+function QueueRow({ row, run }: { row: RailRow; run?: RunDTO }) {
   const { t } = useTranslation(['home', 'nav'])
+  const [replying, setReplying] = useState(false)
+  // The button that opened the field takes the focus back when it closes.
+  const replyButton = useRef<HTMLButtonElement>(null)
   const statusWord = useStatusWord()
   const handoff = row.kind === 'handoff'
   const title = handoff
@@ -84,37 +109,63 @@ function QueueRow({ row }: { row: RailRow }) {
     ? `${t('nav:shell.rail.workItem')} ${row.reference}`
     : row.meta
   return (
-    <li className="border-b border-line last:border-b-0">
-      <Link
-        to={row.to as never}
-        search={row.search as never}
-        data-testid="now-needs-row"
-        className="flex min-h-[52px] min-w-0 items-center gap-3 px-1.5 py-2 outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
-      >
-        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
-          {handoff ? (
-            <ArrowRightLeft aria-hidden className="size-4" />
-          ) : (
-            <SessionStatusMark status={row.status} decorative />
-          )}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium text-text">{title}</span>
-          {meta ? (
-            <span className="truncate text-caption text-text-2">{meta}</span>
-          ) : null}
-        </span>
-        <AccountBadge profileRef={row.profileRef} className="max-w-28" />
-        {/* The state as the Sessions list says it: its word and how long ago. */}
-        <span
-          data-testid="now-needs-row-status"
-          data-status={row.status}
-          className="shrink-0 text-caption text-text-3 tabular-nums"
+    <BoxedListRow role="listitem" flush>
+      <div className="flex items-center">
+        <Link
+          to={row.to as never}
+          search={row.search as never}
+          data-testid="now-needs-row"
+          className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 px-4 py-2 outline-none transition-colors hover:bg-hover focus-ring"
         >
-          {statusWord(row.status)} {age(row, t)}
-        </span>
-      </Link>
-    </li>
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
+            {handoff ? (
+              <ArrowRightLeft aria-hidden className="size-4" />
+            ) : (
+              <SessionStatusMark status={row.status} decorative />
+            )}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate font-medium text-text">{title}</span>
+            {meta ? (
+              <span className="truncate text-caption text-text-2">{meta}</span>
+            ) : null}
+          </span>
+          <AccountBadge profileRef={row.profileRef} className="max-w-28" />
+          {/* The state as the Sessions list says it: its word and how long ago. */}
+          <span
+            data-testid="now-needs-row-status"
+            data-status={row.status}
+            className="shrink-0 text-caption text-text-3 tabular-nums"
+          >
+            {statusWord(row.status)} {age(row, t)}
+          </span>
+        </Link>
+        {run ? (
+          // Beside the row's link, never inside it: a link holds no button.
+          <Button
+            ref={replyButton}
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-expanded={replying}
+            aria-label={t('needs.replyTo', { title })}
+            onClick={() => setReplying((open) => !open)}
+          >
+            {t('needs.reply')}
+          </Button>
+        ) : null}
+      </div>
+      {run && replying ? (
+        <ReplyRow
+          run={run}
+          title={title}
+          onClose={() => {
+            setReplying(false)
+            replyButton.current?.focus()
+          }}
+        />
+      ) : null}
+    </BoxedListRow>
   )
 }
 
@@ -151,16 +202,23 @@ export function useFlaggedRequest(
     (id: string) => setSettled((s) => new Set(s).add(id)),
     [],
   )
-  // Separation of duties decides the flag as it decides the buttons: the requester
-  // cannot decide their own, and a token has no stable user id. Asked on every render,
-  // so a role or a sign-in that changes takes the card with it.
+  // Only an open request is decided. Who may decide it is the engine's answer
+  // (`may_decide`, the field the bell and the ask panel read); an engine that sends none
+  // leaves it to the role and the separation of duties: the requester cannot decide
+  // their own, and a token has no stable user id. Asked of the current answer on every
+  // render, so a role, a sign-in or a re-read request that changes takes the card.
   const mayDecide = (a: ApprovalDTO) =>
     !settled.has(a.id) &&
-    can(APPROVAL_DECIDE) &&
-    canDecideOnRequest(a.requested_by, principal?.actor, principal?.kind)
-  // A request of another workspace is never this one's.
+    a.status === 'pending' &&
+    (a.may_decide ??
+      (can(APPROVAL_DECIDE) &&
+        canDecideOnRequest(a.requested_by, principal?.actor, principal?.kind)))
+  // A request of another workspace is never this one's. The held request is asked as
+  // the current answer has it; one that answer no longer holds, as it was.
+  const fresh =
+    held && (approvals?.find((a) => a.id === held.approval.id) ?? held.approval)
   const kept =
-    held && held.tenant === activeTenant && mayDecide(held.approval)
+    held && held.tenant === activeTenant && fresh && mayDecide(fresh)
       ? held.approval
       : null
   if (approvals && !kept) {
@@ -190,6 +248,10 @@ function FlaggedCard({
   const navigate = useNavigate()
   const session = useApprovalSession(approval)
   const [denyOpen, setDenyOpen] = useState(false)
+  // The keys that decide the request in the queue's page, as the person has them: here
+  // they act while focus is in this card, and are drawn on its buttons then.
+  const approveKeys = ariaKeys(useCommandKeys('approvals.approve'))
+  const denyKeys = ariaKeys(useCommandKeys('approvals.deny'))
   // Decided (or refused as no longer pending): the card moves on. A request that needs
   // more than one person stays in the queue as a quiet row, waiting for the others.
   const approve = useDecision(approval.id, 'approve', onSettled)
@@ -227,18 +289,34 @@ function FlaggedCard({
   useEffect(() => {
     if (decidedByMe) onSettled()
   }, [decidedByMe, onSettled])
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (gone || decidedByMe) return
+    const event = e.nativeEvent
+    if (event.defaultPrevented || event.repeat || event.isComposing) return
+    if (navLeader.armed() || isTypingTarget(e.target) || modalIsOpen()) return
+    // A control that answers letters itself keeps them (a menu's or a list's typeahead).
+    if (
+      e.target instanceof Element &&
+      e.target.closest('[role="combobox"],[role="listbox"],[role="menu"]')
+    )
+      return
+    const command = resolveBinding(KEYBINDINGS, event, { approvalQueue: true })
+    if (command === 'approvals.approve') {
+      e.preventDefault()
+      onApprove()
+    } else if (command === 'approvals.deny') {
+      e.preventDefault()
+      setDenyOpen(true)
+    }
+  }
   const toolCall = approval.subject_kind?.endsWith('.tool')
   // A request a person raised leads with their own words (the queue's rule,
-  // ApprovalRequestCell): the card then names itself by them, and its kind ("Db migrate")
-  // heads it only when they wrote none.
+  // ApprovalRequestCell): the card then names itself by them. With none, it is called a
+  // request: an action name made readable ("Db migrate") is still a record's name.
   const words = !toolCall && !!approval.reason
   const head =
     [approval.review?.tool, session.name].filter(Boolean).join(' · ') ||
-    (words
-      ? ''
-      : !toolCall && approval.action
-        ? readableAction(approval.action)
-        : t('governance:preview.requestSummary'))
+    (words ? '' : t('governance:preview.requestSummary'))
   const headingId = `now-flagged-${approval.id}`
   return (
     <article
@@ -246,7 +324,8 @@ function FlaggedCard({
       aria-label={head ? undefined : approval.reason}
       data-testid="now-flagged-request"
       data-trust-chrome=""
-      className="flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-foreground"
+      onKeyDown={onKeyDown}
+      className="group/approval flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-foreground"
     >
       {head || session.folder ? (
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -280,8 +359,9 @@ function FlaggedCard({
         {!gone && !decidedByMe ? (
           <>
             <Button
-              variant="primary"
+              variant="secondary"
               disabled={approve.isPending}
+              aria-keyshortcuts={approveKeys}
               onClick={onApprove}
             >
               {/* Disabled only while its decision is sent, and it says so. */}
@@ -293,14 +373,26 @@ function FlaggedCard({
               {approve.isPending
                 ? t('governance:approvals.approving')
                 : t('governance:approvals.approveOnce')}
+              <CommandKeys
+                command="approvals.approve"
+                className="hidden pointer-fine:group-focus-within/approval:flex"
+              />
             </Button>
-            <Button variant="ghost" onClick={() => setDenyOpen(true)}>
+            <Button
+              variant="ghost"
+              aria-keyshortcuts={denyKeys}
+              onClick={() => setDenyOpen(true)}
+            >
               {t('governance:approvals.deny')}
+              <CommandKeys
+                command="approvals.deny"
+                className="hidden pointer-fine:group-focus-within/approval:flex"
+              />
             </Button>
           </>
         ) : null}
         {gone ? (
-          <Button variant="ghost" onClick={onSettled}>
+          <Button variant="ghost" onClick={onSettled} offlineOk>
             {t('common:actions.close')}
           </Button>
         ) : null}
@@ -332,13 +424,13 @@ function ApprovalRow({ approval }: { approval: ApprovalDTO }) {
       ? t('home:overview.wantsToRun', { session: session.name })
       : null
   return (
-    <li className="border-b border-line last:border-b-0">
+    <BoxedListRow role="listitem" flush>
       <Link
         to={'/permissions' as never}
         // The request itself opens, beside the queue, as the rail's Needs you links it.
         search={{ tab: 'approvals', approval: approval.id } as never}
         data-testid="now-approval-row"
-        className="flex min-h-[52px] min-w-0 items-center gap-3 px-1.5 py-2 outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+        className="flex min-h-[52px] min-w-0 items-center gap-3 px-4 py-2 outline-none transition-colors hover:bg-hover focus-ring"
       >
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
           <ShieldCheck aria-hidden className="size-4" />
@@ -372,7 +464,7 @@ function ApprovalRow({ approval }: { approval: ApprovalDTO }) {
           </span>
         ) : null}
       </Link>
-    </li>
+    </BoxedListRow>
   )
 }
 
@@ -387,27 +479,31 @@ export function useNeedsYouRows(
   state: TileState = 'ready',
   approvalsState: TileState = 'ready',
 ) {
-  const now = useMinuteClock()
+  const now = useClock(true, { everyMs: 60_000 })
   const { readHandoffs, handoffs } = useOfferedHandoffs()
   const canOpenApprovals = useCanOpenApprovals()
   const listedApprovals = new Set(approvals.map((a) => a.id))
-  const group = railGroups(
-    {
-      live: sessionsReadable ? (sessions ?? []) : [],
-      handoffs: handoffs.data?.items ?? [],
-      runs: runs ?? [],
-    },
-    now,
-    {
-      canOpenApprovals,
-      // Keep the live page's sessions, including echoes folded into a run.
-      // A listed approval already has its own row; filter before the cap.
-      keepNeeds: (row, session) =>
-        (!!session.live || !!session.echoes?.length) &&
-        !(
-          row.to === '/permissions' && listedApprovals.has(row.search.approval)
-        ),
-    },
+  const sources = {
+    live: sessionsReadable ? (sessions ?? []) : [],
+    handoffs: handoffs.data?.items ?? [],
+    runs: runs ?? [],
+  }
+  const destinations = {
+    canOpenApprovals,
+    // Keep the live page's sessions, including echoes folded into a run.
+    // A listed approval already has its own row; filter before the cap.
+    keepNeeds: (row: RailRow, session: UnifiedSession) =>
+      (!!session.live || !!session.echoes?.length) &&
+      !(row.to === '/permissions' && listedApprovals.has(row.search.approval)),
+  }
+  // Only the folders of the rows Needs you shows are read: none when it shows none. A name
+  // changes a row's words, never whether it is listed or its place under the cap.
+  const unnamed = railGroups(sources, now, destinations)
+  const folderNames = useFolderNames(railFolderRefs(unnamed, ['needsYou']))
+  const group = (
+    folderNames.size > 0
+      ? railGroups({ ...sources, folderNames }, now, destinations)
+      : unnamed
   ).find((g) => g.id === 'needsYou')
   const sessionsState: TileState = sessionsReadable ? state : 'ready'
   const status: 'loading' | 'error' | 'ready' =
@@ -439,6 +535,7 @@ export function NowQueue({
   approvals = [],
   approvalsState = 'ready',
   flag,
+  runs,
 }: {
   /** The rows and their count, read once by Overview (the strip prints the same count). */
   needs: NeedsYou
@@ -448,6 +545,8 @@ export function NowQueue({
   approvalsState?: TileState
   /** The request the card holds: Estate's own, which also decides its orange control. */
   flag: FlaggedRequest
+  /** The runs Overview holds: a row whose session is one of them can be answered. */
+  runs?: readonly RunDTO[]
 }) {
   const { t } = useTranslation(['home', 'nav'])
   const { rows, count, status } = needs
@@ -496,11 +595,11 @@ export function NowQueue({
             />
           ) : null}
           {quiet.length > 0 ? (
-            <ul className="border-t border-line">
+            <BoxedList role="list">
               {quiet.map((a) => (
                 <ApprovalRow key={a.id} approval={a} />
               ))}
-            </ul>
+            </BoxedList>
           ) : null}
         </div>
       ) : null}
@@ -522,11 +621,11 @@ export function NowQueue({
           </p>
         )
       ) : (
-        <ul className="border-t border-line">
+        <BoxedList role="list">
           {rows.map((row) => (
-            <QueueRow key={row.key} row={row} />
+            <QueueRow key={row.key} row={row} run={replyRun(row, runs)} />
           ))}
-        </ul>
+        </BoxedList>
       )}
     </section>
   )

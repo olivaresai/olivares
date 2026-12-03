@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,7 +61,7 @@ func TestWorkspaceWriteNoDeleteFileAPIChangesButNeverDeletesOrMoves(t *testing.T
 				t.Fatalf("mkdir refused: %v", err)
 			}
 			deleteErr := m.deleteFile(ctx, tenant, ref, "other.txt", false, actorU, actorKindU)
-			moveErr := m.moveFile(ctx, tenant, ref, "keep.txt", "moved.txt", actorU, actorKindU)
+			moveErr := m.moveFile(ctx, tenant, ref, "keep.txt", "moved.txt", "", actorU, actorKindU)
 			if tc.wantRemoved {
 				if deleteErr != nil || moveErr != nil {
 					t.Fatalf("control workspace refused delete=%v move=%v", deleteErr, moveErr)
@@ -131,14 +131,17 @@ func TestWriteNoDeleteFolderRefusesContainerAndSandboxIsolation(t *testing.T) {
 // grant, and the launch is required to confine. Landlock grants add up, so a folder
 // left in ReadWrite would hand the delete right back.
 func TestWriteNoDeleteLaunchSpecMovesTheFolderToTheNoDeleteGrant(t *testing.T) {
-	folder, data := t.TempDir(), t.TempDir()
+	data := t.TempDir()
 	m, _, tenant, _ := newRuntimeHarness(t, WithConfinement([]string{data}, false))
 	for _, tc := range []struct {
 		mode         string
 		wantNoDelete bool
-		wantRequired bool
-	}{{mountNoDelete, true, true}, {mountRW, false, false}, {mountRO, false, false}} {
+		wantWritable bool // the folder stays in the writable grants: only read-write keeps it there
+		wantRequired bool // no-delete and read-only promise what only the operating system keeps (972cadf64)
+	}{{mountNoDelete, true, false, true}, {mountRW, false, true, false}, {mountRO, false, false, true}} {
 		t.Run(tc.mode, func(t *testing.T) {
+			// A folder is registered once: each mode registers a folder of its own.
+			folder := t.TempDir()
 			ws, err := m.createWorkspace(t.Context(), tenant, CreateWorkspaceParams{RootPath: folder, MountMode: tc.mode})
 			if err != nil {
 				t.Fatal(err)
@@ -147,17 +150,16 @@ func TestWriteNoDeleteLaunchSpecMovesTheFolderToTheNoDeleteGrant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(resolved.closeReadOnlyHandles)
+			t.Cleanup(resolved.close)
 			spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 			if got := len(spec.ConfinementNoDelete) == 1 && spec.ConfinementNoDelete[0] == resolved.rootReal; got != tc.wantNoDelete {
 				t.Fatalf("no-delete grant = %v, want folder granted: %v", spec.ConfinementNoDelete, tc.wantNoDelete)
 			}
 			writable := slices.Contains(spec.Confinement.ReadWrite, resolved.rootReal)
-			if tc.wantNoDelete == writable {
-				t.Fatalf("folder writable with delete = %v beside no-delete = %v: grants add up", writable, tc.wantNoDelete)
-			}
-			if tc.mode == mountRW && !writable {
-				t.Fatal("a read-write workspace lost its writable grant")
+			// A read-only folder is in neither writable grant (a read-only session cannot
+			// write its folder at all); no-delete leaves the writable grants for its own.
+			if writable != tc.wantWritable {
+				t.Fatalf("folder writable with delete = %v, want %v (no-delete grant %v): grants add up", writable, tc.wantWritable, tc.wantNoDelete)
 			}
 			if spec.ConfinementRequired != tc.wantRequired {
 				t.Fatalf("ConfinementRequired = %v, want %v", spec.ConfinementRequired, tc.wantRequired)

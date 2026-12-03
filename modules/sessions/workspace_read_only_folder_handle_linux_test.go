@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
@@ -49,7 +48,7 @@ func TestSR2CWorkspaceFolderGrantCannotRedirectIntoProtectedDataAtSpawn(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(resolved.closeReadOnlyHandles)
+			t.Cleanup(resolved.close)
 			spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 			if spec.Confinement == nil || !spec.ConfinementRequired {
 				t.Fatal("configured workspace grant did not require confinement")
@@ -80,7 +79,7 @@ func TestSR2CWorkspaceFolderGrantCannotRedirectIntoProtectedDataAtSpawn(t *testi
 					}
 				}
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), testHangBound)
 			defer cancel()
 			process, err := NewProcRunner().Launch(ctx, spec)
 			if err != nil {
@@ -91,7 +90,7 @@ func TestSR2CWorkspaceFolderGrantCannotRedirectIntoProtectedDataAtSpawn(t *testi
 				return
 			}
 			t.Cleanup(func() {
-				stop, done := context.WithTimeout(context.Background(), 2*time.Second)
+				stop, done := context.WithTimeout(context.Background(), testHangBound)
 				defer done()
 				_ = process.Stop(stop)
 			})
@@ -134,7 +133,7 @@ func TestValidatedWorkspaceFolderMovedUnderWriteGrantStaysReadOnly(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(resolved.closeReadOnlyHandles)
+	t.Cleanup(resolved.close)
 	spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 	moved := filepath.Join(folder, "moved-tools")
 	if err := os.Rename(tools, moved); err != nil {
@@ -142,12 +141,12 @@ func TestValidatedWorkspaceFolderMovedUnderWriteGrantStaysReadOnly(t *testing.T)
 	}
 	escape := filepath.Join(moved, "escape")
 	spec.Program, spec.Args = "/bin/sh", []string{"-c", "echo escaped > \"$1\"", "sh", escape}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), testHangBound)
 	defer cancel()
 	proc, err := NewProcRunner().Launch(ctx, spec)
 	if err == nil {
 		t.Cleanup(func() {
-			stop, done := context.WithTimeout(context.Background(), 2*time.Second)
+			stop, done := context.WithTimeout(context.Background(), testHangBound)
 			defer done()
 			_ = proc.Stop(stop)
 		})

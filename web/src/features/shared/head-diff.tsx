@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useState, type ReactNode } from 'react'
@@ -21,6 +21,8 @@ export function HeadDiff({
   language = 'text',
   height,
   unavailable = false,
+  view: controlledView,
+  onViewChange,
   children,
 }: {
   committed: string | undefined
@@ -30,11 +32,21 @@ export function HeadDiff({
   height?: string
   /** HEAD's text could not be read (see headUnavailable): say so under the file. */
   unavailable?: boolean
+  /** Optional controlled view mode so a toolbar toggle stays in sync. */
+  view?: 'file' | 'changes'
+  onViewChange?: (view: 'file' | 'changes') => void
   /** The plain view of the file, shown under "File". */
   children: ReactNode
 }) {
   const { t } = useTranslation('shared')
-  const [view, setView] = useState<'file' | 'changes'>('file')
+  const [uncontrolledView, setUncontrolledView] = useState<'file' | 'changes'>(
+    'file',
+  )
+  const view = controlledView ?? uncontrolledView
+  const setView = (next: 'file' | 'changes') => {
+    setUncontrolledView(next)
+    onViewChange?.(next)
+  }
   const showDiff = committed !== undefined && view === 'changes'
   // One wrapper in every state, so the file view keeps its identity (an editor keeps its
   // cursor, a <pre> its scroll) when HEAD's text arrives or goes away.
@@ -52,6 +64,7 @@ export function HeadDiff({
             variant={view === 'file' ? 'secondary' : 'ghost'}
             aria-pressed={view === 'file'}
             onClick={() => setView('file')}
+            offlineOk
           >
             {t('headDiff.file')}
           </Button>
@@ -61,6 +74,7 @@ export function HeadDiff({
             variant={view === 'changes' ? 'secondary' : 'ghost'}
             aria-pressed={view === 'changes'}
             onClick={() => setView('changes')}
+            offlineOk
           >
             {t('headDiff.changes')}
           </Button>

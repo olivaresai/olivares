@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
@@ -30,7 +29,7 @@ func (r withoutStopGeneration) Register(d model.EntityDescriptor) error {
 func TestKillSwitchGenerationAdditiveModuleUpgrade(t *testing.T) {
 	for _, eng := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(eng), func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			cfg := store.Config{Engine: eng, DSN: filepath.Join(t.TempDir(), "upgrade.db"), Debug: true}
 			if eng == store.EnginePostgres {

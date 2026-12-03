@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package oasf
@@ -228,7 +228,7 @@ func embeddedOutcome(vcRaw []byte, fileRef string) badgeOutcome {
 // failure along that path is an "invalid" outcome; a JWKS-URL fetch failure is
 // the only hard error.
 func verifyJOSE(ctx context.Context, r *keyResolver, token, fileRef string) (badgeOutcome, error) {
-	parsed, err := jose.ParseSigned(strings.TrimSpace(token), badgeAllowedAlgs)
+	parsed, err := jose.ParseSignedCompact(strings.TrimSpace(token), badgeAllowedAlgs)
 	if err != nil {
 		return badgeOutcome{ref: fileRef, status: badgeInvalid}, nil
 	}

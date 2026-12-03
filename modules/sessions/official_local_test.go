@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
+	"github.com/olivaresai/olivares/modules/sessions/cliruntime/cliruntimetest"
 )
 
 func TestOfficialLocal_ConformanceClaudeAndCodexOnPTY(t *testing.T) {
@@ -30,7 +31,7 @@ func TestOfficialLocal_ConformanceClaudeAndCodexOnPTY(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cliruntime.RunConformance(t, d)
+			cliruntimetest.RunConformance(t, d)
 		})
 	}
 }
@@ -40,7 +41,7 @@ func TestOfficialLocal_GrokConformanceOnPTY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cliruntime.RunConformance(t, d)
+	cliruntimetest.RunConformance(t, d)
 }
 
 // TestOfficialLocal_ConformanceOnTheSelectedTransport is the contract battery on
@@ -59,7 +60,7 @@ func TestOfficialLocal_ConformanceOnTheSelectedTransport(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cliruntime.RunConformance(t, d)
+			cliruntimetest.RunConformance(t, d)
 		})
 	}
 }
@@ -176,7 +177,7 @@ func TestOfficialLocal_HomesDoNotCross(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
 	defer cancel()
 	a, err := d.Launch(ctx, cliruntime.LaunchRequest{WorkDir: t.TempDir(), UserHome: homeA, ConfigHome: cfgA})
 	if err != nil {
@@ -188,8 +189,8 @@ func TestOfficialLocal_HomesDoNotCross(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _, _ = b.Stop(ctx) }()
-	waitFile(t, filepath.Join(cfgA, "seen-env"), 3*time.Second)
-	waitFile(t, filepath.Join(cfgB, "seen-env"), 3*time.Second)
+	waitFile(t, filepath.Join(cfgA, "seen-env"), testHangBound)
+	waitFile(t, filepath.Join(cfgB, "seen-env"), testHangBound)
 	gotA, _ := os.ReadFile(filepath.Join(cfgA, "seen-env"))
 	gotB, _ := os.ReadFile(filepath.Join(cfgB, "seen-env"))
 	if !strings.Contains(string(gotA), "HOME="+homeA) || !strings.Contains(string(gotA), "CLAUDE_CONFIG_DIR="+cfgA) {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,9 +29,12 @@ import (
 // decodes the tag correctly and still cuts the root by the wrong number of bytes passes any
 // test that only reads Tag().
 
+const channelRawTag = "v1ñ"                                          // language-data: UTF-8 release tag matching %C3%B1
+const channelRawEndpoint = "https://github.com/o/r/releases/tag/v1ñ" // language-data: unescaped UTF-8 release tag URL
+
 func TestResolveChannelKeepsRawSegmentBoundaries(t *testing.T) {
 	t.Parallel()
-	const asset = "olivares_26.800_linux_amd64.tar.gz"
+	const asset = "olivares_1.8.0_linux_amd64.tar.gz"
 	cases := []struct {
 		name     string
 		endpoint string
@@ -59,15 +62,15 @@ func TestResolveChannelKeepsRawSegmentBoundaries(t *testing.T) {
 	}, {
 		name:     "an encoded non-ASCII tag",
 		endpoint: "https://github.com/o/r/releases/tag/v1%C3%B1",
-		wantTag:  "v1ñ",
+		wantTag:  channelRawTag,
 		wantMani: "https://github.com/o/r/releases/download/v1%C3%B1/stable-manifest.json",
 		wantArt:  "https://github.com/o/r/releases/download/v1%C3%B1/" + asset,
 	}, {
 		// url.Parse accepts the raw bytes; the resolver must produce the SAME addresses as
 		// the encoded spelling above, or the two ways of writing one tag address two releases.
 		name:     "a literal non-ASCII tag resolves to the same release",
-		endpoint: "https://github.com/o/r/releases/tag/v1ñ",
-		wantTag:  "v1ñ",
+		endpoint: channelRawEndpoint,
+		wantTag:  channelRawTag,
 		wantMani: "https://github.com/o/r/releases/download/v1%C3%B1/stable-manifest.json",
 		wantArt:  "https://github.com/o/r/releases/download/v1%C3%B1/" + asset,
 	}, {
@@ -116,7 +119,7 @@ func TestResolveChannelKeepsRawSegmentBoundaries(t *testing.T) {
 		endpoint: "https://mirror.example.test/u/%72eleases/latest/download",
 		wantTag:  "",
 		wantMani: "https://mirror.example.test/u/%72eleases/latest/download/stable-manifest.json",
-		wantArt:  "https://mirror.example.test/u/%72eleases/download/26.800/" + asset,
+		wantArt:  "https://mirror.example.test/u/%72eleases/download/1.8.0/" + asset,
 	}, {
 		// A tag whose decoded value is one of the shape words. The POSITION decides, and the
 		// encoding must not change which position it is read in.
@@ -153,7 +156,7 @@ func TestResolveChannelKeepsRawSegmentBoundaries(t *testing.T) {
 			if got := l.SignatureURL(); got != c.wantMani+".sig" {
 				t.Fatalf("SignatureURL() = %q, want the manifest URL plus .sig", got)
 			}
-			got, err := l.ArtifactURL("26.800", "olivares_26.800_linux_amd64.tar.gz")
+			got, err := l.ArtifactURL("1.8.0", "olivares_1.8.0_linux_amd64.tar.gz")
 			if err != nil {
 				t.Fatalf("ArtifactURL: %v", err)
 			}
@@ -364,7 +367,7 @@ func TestResolveChannelAddressesTheServerItNames(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ResolveChannel(%q): %v", endpoint, err)
 		}
-		art, err := l.ArtifactURL("26.800", "olivares_26.800_linux_amd64.tar.gz")
+		art, err := l.ArtifactURL("1.8.0", "olivares_1.8.0_linux_amd64.tar.gz")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -372,7 +375,7 @@ func TestResolveChannelAddressesTheServerItNames(t *testing.T) {
 		want := []string{
 			"/o/r/releases/download/v1%20beta/stable-manifest.json",
 			"/o/r/releases/download/v1%20beta/stable-manifest.json.sig",
-			"/o/r/releases/download/v1%20beta/olivares_26.800_linux_amd64.tar.gz",
+			"/o/r/releases/download/v1%20beta/olivares_1.8.0_linux_amd64.tar.gz",
 		}
 		assertTargets(t, seen(), want)
 		assertAuth(t, seen())

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	coreadmission "github.com/olivaresai/olivares/core/admission"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/finops"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -84,7 +84,7 @@ func TestSessionLaunchGate_UnreachableLedgerIsRecordedInBothPostures(t *testing.
 // "budget check failed" stops meaning anything.
 func TestSessionLaunchGate_AnAllowedLaunchIsNotRecordedAsAFailure(t *testing.T) {
 	var buf bytes.Buffer
-	spy := &spyAdmissionBudget{chk: finops.BudgetCheck{Allowed: true}}
+	spy := &spyAdmissionBudget{chk: coreadmission.BudgetCheck{Allowed: true}}
 	g := &sessionLaunchGate{
 		fin:           spy,
 		budgetPosture: availabilityFailOpen,
@@ -110,7 +110,7 @@ func TestSessionLaunchGate_AnAdmissionErrorIsNotTheUnreachableOutcome(t *testing
 	for _, posture := range []availabilityPosture{availabilityFailOpen, availabilityFailClosed} {
 		t.Run(posture.String(), func(t *testing.T) {
 			g := &sessionLaunchGate{
-				fin:           &spyAdmissionBudget{reserveErr: finops.ErrAdmissionConflict},
+				fin:           &spyAdmissionBudget{reserveErr: coreadmission.ErrAdmissionConflict},
 				budgetPosture: posture,
 				log:           slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
 			}
@@ -134,8 +134,8 @@ func TestSessionLaunchGate_AnIntegrityRefusalIsA503InEveryPosture(t *testing.T) 
 		t.Run(posture.String(), func(t *testing.T) {
 			var buf bytes.Buffer
 			g := &sessionLaunchGate{
-				fin: fakeBudget{chk: finops.BudgetCheck{
-					Allowed: false, Action: "block", Reason: finops.ReasonAdmissionIntegrity,
+				fin: fakeBudget{chk: coreadmission.BudgetCheck{
+					Allowed: false, Action: "block", Reason: coreadmission.ReasonAdmissionIntegrity,
 				}},
 				budgetPosture: posture,
 				log:           slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})),
@@ -144,8 +144,8 @@ func TestSessionLaunchGate_AnIntegrityRefusalIsA503InEveryPosture(t *testing.T) 
 			if err != nil {
 				t.Fatalf("Authorize: %v", err)
 			}
-			if dec.Allowed || dec.DeniedStatus != http.StatusServiceUnavailable || dec.Reason != finops.ReasonAdmissionIntegrity {
-				t.Fatalf("an integrity refusal under %s = %+v, want refused 503 %q", posture, dec, finops.ReasonAdmissionIntegrity)
+			if dec.Allowed || dec.DeniedStatus != http.StatusServiceUnavailable || dec.Reason != coreadmission.ReasonAdmissionIntegrity {
+				t.Fatalf("an integrity refusal under %s = %+v, want refused 503 %q", posture, dec, coreadmission.ReasonAdmissionIntegrity)
 			}
 			if strings.Contains(buf.String(), "budget check failed") {
 				t.Fatalf("an integrity refusal was recorded as an unreachable budget control:\n%s", buf.String())
@@ -169,10 +169,10 @@ func TestSessionLaunchGate_RecordsTheClassOfAnAdmissionError(t *testing.T) {
 		wantReason  string
 		wantOutcome string
 	}{
-		{"store fault, fail-open", storeFault, availabilityFailOpen, true, finops.ReasonStoreUnreachable, "launched"},
-		{"store fault, fail-closed", storeFault, availabilityFailClosed, false, finops.ReasonStoreUnreachable, "refused"},
-		{"conflict, fail-open", finops.ErrAdmissionConflict, availabilityFailOpen, false, "admission failed", "refused"},
-		{"invalid request, fail-closed", finops.ErrInvalidAdmission, availabilityFailClosed, false, "admission failed", "refused"},
+		{"store fault, fail-open", storeFault, availabilityFailOpen, true, coreadmission.ReasonStoreUnreachable, "launched"},
+		{"store fault, fail-closed", storeFault, availabilityFailClosed, false, coreadmission.ReasonStoreUnreachable, "refused"},
+		{"conflict, fail-open", coreadmission.ErrAdmissionConflict, availabilityFailOpen, false, "admission failed", "refused"},
+		{"invalid request, fail-closed", coreadmission.ErrInvalidAdmission, availabilityFailClosed, false, "admission failed", "refused"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -195,7 +195,7 @@ func TestSessionLaunchGate_RecordsTheClassOfAnAdmissionError(t *testing.T) {
 					t.Fatalf("the record does not carry %q; got:\n%s", want, out)
 				}
 			}
-			if c.wantReason != finops.ReasonStoreUnreachable && strings.Contains(out, finops.ReasonStoreUnreachable) {
+			if c.wantReason != coreadmission.ReasonStoreUnreachable && strings.Contains(out, coreadmission.ReasonStoreUnreachable) {
 				t.Fatalf("an admission error was recorded as an unreachable ledger:\n%s", out)
 			}
 		})

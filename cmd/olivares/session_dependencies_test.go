@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -121,7 +121,7 @@ func TestSessionsDependencySetFromRealBoot(t *testing.T) {
 			"ProtocolBindingReconciler", "CommunicationSealer", "CommunicationDirectoryResolver",
 			"CommunicationAudienceAttestor", "CommunicationGrantClosure", "CommunicationReadAuthorizer",
 			"CommunicationOperationAuthorizer", "CommunicationGuardData", "CommunicationStoreReadiness",
-			"CommunicationPumpReadiness", "CursorKeyring", "Runner", "GitRead", "Creds", "Classifier",
+			"CommunicationPumpReadiness", "CursorKeyring", "Runner", "GitRead", "ApprovedRemotes", "Creds", "Classifier",
 			"ProgramResolver", "ProviderVault", "ProviderProbe", "HostTools", "Tracer", "ApprovalRecoveryTenants",
 		}
 		for _, name := range optional {

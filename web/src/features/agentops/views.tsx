@@ -1,20 +1,24 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { ContactRound, IdCard, Link2 } from 'lucide-react'
-import { toolsRoom } from '@/features/agent-tools/views'
+import { retiredPage } from '@/features/retired-page'
 import type { ViewEntry } from '@/features/registry'
 
-// The profile, binding and account pages are doors into Tools: an account and
-// its profile are one reference, and its settings and bindings are in its detail there.
-// Each door keeps its url and its OWN read tier (the route guard checks exactly the one
-// permission an entry declares), and navigation lists a door only to a principal who
-// cannot open Tools.
+// The profile, binding and account addresses are retired doors into Tools (area A2, row 2.2:
+// one page per concept, old routes redirect): an account and its profile are one reference,
+// and its settings and bindings are in its detail there. Each keeps its url, its OWN read
+// tier and its place (the route census, the navigation and the module spec name them), and a
+// visit lands on AI tools with its query and anchor (FeatureView.redirectTo); none mounts a
+// second copy of the room.
 export const VIEWS = [
   {
     order: 340,
-    // The profile tier's door. A profile is read in its account's detail on Tools; a
-    // reader without account read gets the profile list there on its own.
+    // The profile managing tier's door. A profile is read in its account's detail on
+    // Tools; a person who manages profiles without account read gets the profile list
+    // there on its own. Reading profiles alone is the member's set (core/auth
+    // permission.go): they launch with them in New session and have no Tools (J6,
+    // EDITIONS.md I10), so the door asks for the tier that changes one.
     id: 'providerProfiles',
     path: '/provider-profiles',
     navigation: {
@@ -24,13 +28,13 @@ export const VIEWS = [
     },
     helpHref: '/reference/modules/ii-sessions',
     icon: IdCard,
-    permission: 'sessions:profile:read',
-    changes: [
-      { permission: 'sessions:profile:write' },
-      { permission: 'sessions:profile:admin' },
-    ],
+    permission: 'sessions:profile:write',
+    changes: [{ permission: 'sessions:profile:admin' }],
     doorTo: 'agent-tools',
-    element: toolsRoom,
+    // The same room, so the same column.
+    column: 'doc',
+    redirectTo: { to: '/agent-tools' },
+    element: retiredPage,
   },
   {
     order: 350,
@@ -52,7 +56,10 @@ export const VIEWS = [
       { permission: 'sessions:profile-binding:admin' },
     ],
     doorTo: 'agent-tools',
-    element: toolsRoom,
+    // The same room, so the same column.
+    column: 'doc',
+    redirectTo: { to: '/agent-tools' },
+    element: retiredPage,
   },
   {
     order: 360,
@@ -70,6 +77,9 @@ export const VIEWS = [
     permission: 'sessions:account:read',
     changes: [{ permission: 'sessions:account:write' }],
     doorTo: 'agent-tools',
-    element: toolsRoom,
+    // The same room, so the same column.
+    column: 'doc',
+    redirectTo: { to: '/agent-tools' },
+    element: retiredPage,
   },
 ] satisfies ViewEntry[]

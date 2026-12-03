@@ -1,13 +1,22 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { useQueryClient } from '@tanstack/react-query'
+import { InvariantError } from '@/lib/api/invariant-error'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fingerprint, ShieldAlert } from 'lucide-react'
 import { useState, type ReactNode, useId, useRef, useLayoutEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { PanelSlot } from '@/components/ui/trust-chrome'
 import { queryKeys } from '@/lib/api'
 import { authApi } from '@/lib/api/endpoints'
@@ -18,21 +27,24 @@ import {
   stepUpPrincipal,
   useStepUpOwner,
   useStepUpStore,
+  type StepUpAct,
   type StepUpAttempt,
   type StepUpOwner,
 } from '@/stores/step-up'
 import {
   identityApi,
+  identityKeys,
   isContractPending,
   isNoWebAuthnCredential,
   isRelyingPartyUnusable,
+  totpApi,
 } from './api'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import {
   useOfferedPanels,
   type AdditionalStepUpCeremony,
 } from '@/features/panels'
-import { ContractPendingNotice } from './components'
+import { IdentitySeamNotice } from './components'
 import {
   addressCannotBeRelyingParty,
   PasskeyAddressNotice,
@@ -40,6 +52,7 @@ import {
 import {
   canEnrollPasskey,
   enrollPasskey,
+  passkeyNeedsPassword,
   RegistrationOutcomeUnknown,
 } from './enroll-passkey'
 import {
@@ -50,6 +63,7 @@ import {
 // Foreign lazy chunks use this gate, so it owns registration of its namespace.
 import './i18n'
 import { defaultPasskeyName } from './passkey-name'
+import { TOTPSetup } from './totp-setup'
 
 export const AAL = { PASSWORD: 1, MFA: 2, HARDWARE: 3 } as const
 export function useAssurance(): { aal: number; amr: string[] } {
@@ -74,7 +88,8 @@ export function useStepUpSatisfied(): boolean {
 
 interface GateProps {
   minAal: number
-  action: string
+  /** The act the gate confirms, named in the step-up's words. */
+  action: StepUpAct | (string & {})
   children: ReactNode
   allowEnrollment?: boolean
 }
@@ -88,12 +103,51 @@ export function RequireAssurance(props: GateProps) {
     />
   )
 }
+/**
+ * A dialog an administrative step-up guards. Below the deployment's extra check the dialog
+ * still opens, named as its action, and asks for the step-up inside itself; once the step-up
+ * holds, the same place shows the dialog it guards (its confirmation), so the action goes on
+ * from where the person chose it. Closing it closes the action, as the confirmation's Cancel does.
+ *
+ * Never RequireAssurance around a dialog: the gate draws its panel IN PLACE OF its children, so
+ * around a dialog the dialog never opens and the panel lands wherever the dialog's element sits
+ * in the page (assurance-dialog.census.test.ts).
+ */
+export function RequireAssuranceDialog({
+  title,
+  onOpenChange,
+  ...gate
+}: GateProps & { title: ReactNode; onOpenChange: (open: boolean) => void }) {
+  const { principal } = useAuth()
+  const revision = useStepUpStore((s) => s.contextRevision)
+  return (
+    <AssuranceGate
+      key={`${revision}:${stepUpPrincipal(principal)}`}
+      {...gate}
+      frame={(panel) => (
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogContent
+            trust
+            className="max-w-md"
+            aria-describedby={undefined}
+          >
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+            </DialogHeader>
+            {panel}
+          </DialogContent>
+        </Dialog>
+      )}
+    />
+  )
+}
 function AssuranceGate({
   minAal,
   action,
   children,
-  allowEnrollment,
-}: GateProps) {
+  allowEnrollment = true,
+  frame,
+}: GateProps & { frame?: (panel: ReactNode) => ReactNode }) {
   const { aal } = useAssurance()
   const stepUpSatisfied = useStepUpSatisfied()
   // Proof belongs to one challenge episode. A new low-AAL observation retires
@@ -108,7 +162,7 @@ function AssuranceGate({
     if (!sufficient) setEpisode({ verified: false })
   }
   if (sufficient && episode.verified) return <>{children}</>
-  return (
+  const panel = (
     <StepUpPanel
       minAal={minAal}
       currentAal={aal}
@@ -121,12 +175,13 @@ function AssuranceGate({
       }
     />
   )
+  return frame ? <>{frame(panel)}</> : panel
 }
 
 interface PanelProps {
   minAal: number
   currentAal: number
-  action: string
+  action: StepUpAct | (string & {})
   className?: string
   allowEnrollment?: boolean
   onElevated?: () => void
@@ -136,10 +191,27 @@ interface PanelProps {
 export function StepUpPanel(props: PanelProps) {
   const { principal } = useAuth()
   const revision = useStepUpStore((s) => s.contextRevision)
-  // Under the authenticator-code policy the remedy is a sign-in with the code,
-  // not a passkey ceremony: say so, and offer that sign-in.
-  if (principal?.admin_step_up === 'totp' && props.minAal >= AAL.HARDWARE)
-    return <CodeSignInPanel action={props.action} className={props.className} />
+  // Under the authenticator-code policy the remedy is the code, taken here, not a
+  // passkey ceremony: the act then goes on in this session. Only to a session that
+  // has neither: one signed in with its code that is still asked is asked for a
+  // passkey (choosing Passkey as the extra check proves one here first), and one
+  // that used a passkey renews it with the passkey.
+  const methods = principal?.amr ?? []
+  if (
+    principal?.admin_step_up === 'totp' &&
+    props.minAal >= AAL.HARDWARE &&
+    !methods.includes('totp') &&
+    !methods.includes('webauthn')
+  )
+    return (
+      <CodeStepUpPanel
+        key={`${revision}:${stepUpPrincipal(principal)}`}
+        action={props.action}
+        className={props.className}
+        onElevated={props.onElevated}
+        isCurrentRequest={props.isCurrentRequest}
+      />
+    )
   return (
     <CeremonyPanel
       key={`${revision}:${stepUpPrincipal(principal)}`}
@@ -148,17 +220,123 @@ export function StepUpPanel(props: PanelProps) {
   )
 }
 
-/** The step-up remedy when the deployment asks for an authenticator code: this
- * session was signed in without one, so it signs out and back in with the code. */
-function CodeSignInPanel({
+/** The words of the act a step-up confirms; a word a console built on this one names
+ * that this one does not know reads as «This action». */
+function useActName(action: string): string {
+  const { t } = useTranslation('identity')
+  return t(`identity:assurance.actions.${action}`, {
+    defaultValue: t('identity:assurance.actions.generic'),
+  })
+}
+
+/** The step-up remedy when the deployment asks for an authenticator code and this session
+ * has not used one: the code is taken HERE, where the act asked, and the act goes on in
+ * this session. A person whose account has no authenticator yet sets it up right here;
+ * its verified code steps this session up (the engine records it on the session). */
+function CodeStepUpPanel({
   action,
   className,
+  onElevated,
+  isCurrentRequest,
 }: {
   action: string
   className?: string
+  onElevated?: () => void
+  isCurrentRequest?: () => boolean
 }) {
   const { t } = useTranslation(['identity', 'common'])
-  const { logout } = useAuth()
+  const queryClient = useQueryClient()
+  const { principal, activeTenant } = useAuth()
+  const act = useActName(action)
+  const codeId = useId()
+  const passwordId = useId()
+  const [password, setPassword] = useState('')
+  // The setup of a first factor counts for this session once it proved the password.
+  const [passwordProven, setPasswordProven] = useState(false)
+  const [code, setCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const status = useQuery({
+    queryKey: [...identityKeys.totp(activeTenant ?? null), 'step-up'],
+    queryFn: () => totpApi.status(),
+    staleTime: 0,
+  })
+  const who = stepUpPrincipal(principal)
+
+  // The act goes on only once the engine says this same person's session now meets the
+  // extra check: the answer is the engine's, never this panel's assumption.
+  async function verify() {
+    await queryClient.cancelQueries({ queryKey: queryKeys.whoami, exact: true })
+    const current = await authApi.whoami()
+    if (
+      !who ||
+      stepUpPrincipal(current) !== who ||
+      current?.step_up_satisfied !== true
+    ) {
+      setError(t('identity:assurance.code.failed'))
+      return
+    }
+    queryClient.setQueryData(queryKeys.whoami, current)
+    if (isCurrentRequest && !isCurrentRequest()) return
+    onElevated?.()
+  }
+
+  // The password first: a factor set up after this session signed in meets the extra
+  // check for it only with the password proven (the engine's rule), so holding a
+  // session is never enough.
+  async function confirmPassword(): Promise<boolean> {
+    try {
+      await totpApi.confirmPassword({ password })
+      setPassword('')
+      setPasswordProven(true)
+      return true
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.isLockedOut
+          ? t('identity:assurance.code.locked')
+          : err instanceof ApiError && err.status === 400
+            ? t('identity:assurance.passwordWrong')
+            : t('identity:assurance.code.failed'),
+      )
+      return false
+    }
+  }
+
+  const passwordField = (
+    <Field label={t('identity:assurance.passwordLabel')} htmlFor={passwordId}>
+      <Input
+        id={passwordId}
+        type="password"
+        autoComplete="current-password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        className="w-64"
+      />
+    </Field>
+  )
+
+  async function submit() {
+    setBusy(true)
+    setError(null)
+    try {
+      if (!(await confirmPassword())) return
+      await totpApi.stepUp({ code: code.trim() })
+      setCode('')
+      await verify()
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.code === 'totp_code_refused'
+          ? t('identity:assurance.code.wrong')
+          : err instanceof ApiError && err.isLockedOut
+            ? t('identity:assurance.code.locked')
+            : t('identity:assurance.code.failed'),
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const enrolled = status.data?.enrolled === true
   return (
     <Card
       data-trust-chrome=""
@@ -167,24 +345,101 @@ function CodeSignInPanel({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <ShieldAlert className="size-4 text-warning" />
-          {t('identity:assurance.code.title')}
+          {enrolled || status.isPending
+            ? t('identity:assurance.code.title')
+            : t('identity:assurance.code.setupTitle')}
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <p className="text-body text-muted-foreground">
-          {t('identity:assurance.code.body', {
-            action: t(`identity:assurance.actions.${action}`, {
-              defaultValue: t('identity:assurance.actions.generic'),
-            }),
-          })}
-        </p>
-        <Button
-          variant="primary"
-          className="self-start"
-          onClick={() => void logout()}
-        >
-          {t('identity:assurance.code.signInAgain')}
-        </Button>
+        {status.isPending ? (
+          <Skeleton className="h-16 w-full" />
+        ) : enrolled ? (
+          <>
+            <p className="text-body text-muted-foreground">
+              {t('identity:assurance.code.body', { action: act })}
+            </p>
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void submit()
+              }}
+            >
+              {passwordField}
+              <Field
+                label={t('identity:assurance.code.label')}
+                htmlFor={codeId}
+              >
+                <Input
+                  id={codeId}
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="w-64"
+                />
+              </Field>
+              <Button
+                type="submit"
+                variant="primary"
+                className="self-start"
+                disabled={busy || !password || code.trim().length < 6}
+              >
+                {busy
+                  ? t('common:privileged.working')
+                  : t('identity:assurance.code.confirm')}
+              </Button>
+            </form>
+          </>
+        ) : (
+          <>
+            <p className="text-body text-muted-foreground">
+              {t('identity:assurance.code.setupBody', { action: act })}
+            </p>
+            {passwordProven ? (
+              <TOTPSetup
+                idPrefix={`step-up-${codeId}`}
+                startLabel={t('identity:assurance.code.setupStart')}
+                doneLabel={t('identity:assurance.code.continue')}
+                onActivated={() =>
+                  void queryClient.invalidateQueries({
+                    queryKey: identityKeys.totp(null),
+                  })
+                }
+                onDone={() => void verify()}
+              />
+            ) : (
+              <form
+                className="flex flex-col gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  setBusy(true)
+                  setError(null)
+                  void confirmPassword().finally(() => setBusy(false))
+                }}
+              >
+                <p className="text-body text-muted-foreground">
+                  {t('identity:assurance.code.setupPassword')}
+                </p>
+                {passwordField}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  className="self-start"
+                  disabled={busy || !password}
+                >
+                  {busy
+                    ? t('common:privileged.working')
+                    : t('identity:assurance.passwordConfirm')}
+                </Button>
+              </form>
+            )}
+          </>
+        )}
+        {error ? (
+          <p className="text-body text-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   )
@@ -207,6 +462,9 @@ type Status =
   | 'sessionExpired'
   | 'verificationFailed'
   | 'cancelled'
+  | 'needsPassword'
+  | 'passwordConfirmed'
+  | 'passwordWrong'
 
 function CeremonyPanel({
   minAal,
@@ -221,9 +479,16 @@ function CeremonyPanel({
   const { t } = useTranslation(['identity', 'common'])
   const queryClient = useQueryClient()
   const captureOwner = useStepUpOwner()
+  // A first passkey signs in on its own: a session that used no factor registers it
+  // with the password proven, typed beside its name.
+  const { principal: signedIn } = useAuth()
+  const registerNeedsPassword = passkeyNeedsPassword(signedIn?.amr)
   const [status, setStatus] = useState<Status>('idle')
   const [enrollmentAvailable, setEnrollmentAvailable] = useState(false)
   const [name, setName] = useState('')
+  const [password, setPassword] = useState('')
+  const [proving, setProving] = useState(false)
+  const passwordId = useId()
   const authenticateButton = useRef<HTMLButtonElement>(null)
   // THE NOTICE'S OWN POLICY, APPLIED TO THE ACTION IT EXPLAINS. The notice below
   // has always said "passkeys are not available at this address" while the
@@ -296,8 +561,20 @@ function CeremonyPanel({
       // outcome of the ceremony: no attempt at this address can succeed, so
       // "did not complete" and "check the session" are both the wrong advice.
       setStatus('relyingPartyUnusable')
+    } else if (registering && err instanceof ApiError && err.status === 400) {
+      // The password typed beside the new passkey's name was not the account's.
+      setStatus('passwordWrong')
+    } else if (
+      err instanceof ApiError &&
+      err.code === 'password_confirmation_required'
+    ) {
+      // The passkey was set up after this session signed in: it counts once the
+      // session proves the password (the engine's rule).
+      setStatus('needsPassword')
     } else if (isNoWebAuthnCredential(err)) {
-      // This is permanent for the owned demand, including any later additional-method success.
+      // The host decides what this means for the pending act: Add connector's Save drops its
+      // retry for good (including after any later additional-method success); every other
+      // act keeps it, so it goes on once the passkey registered here is used.
       onUnenrolled?.()
       setEnrollmentAvailable(true)
       setStatus('unenrolled')
@@ -361,7 +638,12 @@ function CeremonyPanel({
     try {
       attempt.dispatchGuard()
       if (method === 'register') {
-        await enrollPasskey(name.trim() || defaultPasskeyName(t), attempt)
+        await enrollPasskey(
+          name.trim() || defaultPasskeyName(t),
+          attempt,
+          registerNeedsPassword ? password : undefined,
+        )
+        setPassword('')
         attempt.dispatchGuard()
         setEnrollmentAvailable(false)
         setStatus('registered')
@@ -385,13 +667,13 @@ function CeremonyPanel({
         )
         attempt.dispatchGuard()
         if (result?.ok !== true)
-          throw new Error('Unknown authentication result')
+          throw new InvariantError('authentication_result_unknown')
       } else if (typeof method === 'function') {
         finalPost = true
         const result = await method(attempt)
         attempt.dispatchGuard()
         if (result?.ok !== true)
-          throw new Error('Unknown authentication result')
+          throw new InvariantError('authentication_result_unknown')
       }
       finalPost = false
       verifying = true
@@ -480,11 +762,25 @@ function CeremonyPanel({
                     disabled={busy || terminal}
                   />
                 </label>
+                {registerNeedsPassword && (
+                  <label className="flex flex-col gap-1.5 text-body font-medium">
+                    {t('assurance.passwordLabel')}
+                    <Input
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      disabled={busy || terminal}
+                    />
+                  </label>
+                )}
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => void run('register')}
-                  disabled={busy || terminal}
+                  disabled={
+                    busy || terminal || (registerNeedsPassword && !password)
+                  }
                   aria-disabled={addressUnusable || undefined}
                   aria-describedby={
                     addressUnusable ? addressNoticeId : undefined
@@ -503,8 +799,51 @@ function CeremonyPanel({
             )}
           </div>
         )}
+        {status === 'needsPassword' && (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setProving(true)
+              void totpApi
+                .confirmPassword({ password })
+                .then(() => {
+                  setPassword('')
+                  setStatus('passwordConfirmed')
+                  authenticateButton.current?.focus()
+                })
+                .catch((err: unknown) =>
+                  setStatus(
+                    err instanceof ApiError && err.status === 400
+                      ? 'needsPassword'
+                      : 'failed',
+                  ),
+                )
+                .finally(() => setProving(false))
+            }}
+          >
+            <Field label={t('assurance.passwordLabel')} htmlFor={passwordId}>
+              <Input
+                id={passwordId}
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-64"
+              />
+            </Field>
+            <Button
+              type="submit"
+              variant="primary"
+              className="self-start"
+              disabled={proving || !password}
+            >
+              {t('assurance.passwordConfirm')}
+            </Button>
+          </form>
+        )}
         {status === 'pending' && (
-          <ContractPendingNotice what={t('assurance.seamWhat')} />
+          <IdentitySeamNotice what={t('assurance.seamWhat')} />
         )}
         {status !== 'idle' && status !== 'pending' && !busy && (
           <p

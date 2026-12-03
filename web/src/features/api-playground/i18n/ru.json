@@ -36,6 +36,9 @@
     "enterPathParam": "Введите {{name}}",
     "headerNamePlaceholder": "Имя заголовка",
     "headerValuePlaceholder": "Значение",
+    "headerNameAria": "Имя заголовка",
+    "headerValueAria": "Значение заголовка",
+    "headerValueOfAria": "Значение {{name}}",
     "curlCommand": "curl",
     "removeHeaderAria": "Удалить заголовок {{header}}",
     "addHeaderAria": "Добавить пользовательский заголовок",
@@ -45,11 +48,6 @@
     "empty": "Выберите эндпоинт и отправьте запрос",
     "statusError": "ERR",
     "duration": "{{duration}} ms",
-    "size": {
-      "bytes": "{{value}} B",
-      "kilobytes": "{{value}} KB",
-      "megabytes": "{{value}} MB"
-    },
     "headersCount": "Заголовки ({{count}})",
     "bodyAria": "Тело ответа"
   },
@@ -57,12 +55,6 @@
     "recentCount": "Недавние ({{count}})",
     "clearAria": "Очистить историю запросов",
     "statusError": "ERR",
-    "duration": "{{duration}}ms",
-    "relative": {
-      "justNow": "только что",
-      "minutes": "{{count}} мин назад",
-      "hours": "{{count}} ч назад",
-      "days": "{{count}} д назад"
-    }
+    "duration": "{{duration}}ms"
   }
 }

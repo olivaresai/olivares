@@ -1,7 +1,7 @@
 {
   "severity": {
     "label": "Gravità",
-    "info": "Info",
+    "info": "Informazioni",
     "low": "Bassa",
     "medium": "Media",
     "high": "Alta",
@@ -61,10 +61,8 @@
     "architectural": "Architetturale"
   },
   "hash": {
-    "fingerprint": "Impronta",
     "hint": "Un'impronta unidirezionale, mai un payload (dati minimi).",
-    "copy": "Copia il valore completo",
-    "copied": "Copiato"
+    "copy": "Copia il valore completo"
   },
   "notices": {
     "truncated": "Dati parziali",
@@ -72,33 +70,22 @@
     "truncatedBrief": "limite di scansione raggiunto",
     "seam": "Non ancora collegato",
     "seamBody": "Contratto dichiarato: il collegamento di {{what}} al backend non è ancora attivo, quindi qui vedi la forma dichiarata, non dati live.",
-    "minimalData": "Solo aggregati e metadati: nessun prompt, output o segreto.",
-    "declared": "Riferimento dichiarato",
-    "noConnector": "Nessun connettore: assente, non zero.",
     "listTruncated": "Caricate {{n}} righe; ce ne sono altre",
     "listTruncatedHint": "Il motore ha restituito una pagina, non l'intero insieme. Il totale NON si può dedurre dalle righe caricate e potrebbero esistere righe non mostrate.",
     "listTruncatedBrief": "caricata una pagina; ce ne sono altre"
   },
   "badges": {
     "signed": "Firmato",
-    "linked": "Catena di custodia",
-    "governed": "Governato",
-    "ungoverned": "Non governato",
-    "approximate": "Approssimato",
-    "attributed": "Attribuito",
-    "isolated": "Isolato",
-    "destroyed": "Distrutto"
+    "linked": "Catena di custodia"
   },
   "timeline": {
     "title": "Cronologia ricostruita",
     "empty": "Nessun evento nell'intervallo.",
     "emptyHint": "Gli eventi di evidenza compaiono qui man mano che il motore li registra. Allarga l'intervallo di tempo per raggiungere gli eventi più vecchi.",
-    "seq": "seq"
+    "seq": "Sequenza"
   },
   "consumption": {
-    "projected": "proiezione {{pct}}",
-    "label": "Consumo del budget",
-    "valueText": "consumo {{consumed}}, proiezione {{projected}}"
+    "projected": "proiezione {{pct}}"
   },
   "disclaimers": {
     "aimsPack": "Bozza del pacchetto di preparazione alla certificazione ISO/IEC 42001:2023, basata sulla valutazione attuale di Olivares AI e sul contesto fornito dall'operatore. Tutti gli artefatti sono bozze: una persona competente deve esaminarli prima di inviarli a un organismo di certificazione, a un auditor o a un acquirente. Questo pacchetto non fornisce né una certificazione, né una garanzia di conformità, né una consulenza legale. La certificazione richiede un organismo accreditato (ISO/IEC 42006:2025). Lo stato dei controlli riflette le evidenze attuali del tenant; le lacune restano non soddisfatte.",

@@ -3,11 +3,11 @@ title: "安全模型"
 description: "Olivares AI 背后的 secure-by-design 姿态——为何 read-first、minimal-data、deny-by-default 以及篡改可检测的审计才是承重的安全决策，而非威胁枚举。"
 ---
 
-:::note[Business]
-审计导出（`GET /v1/audit/export`、`olivares audit export`）、账本验证（`GET /v1/audit/verify`、`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`）、目录归档和外部归档验证需要 Business。Community 保留签名账本、账本读取和 `olivares dr backup`；证据操作返回 HTTP 501 或退出码 9。审计转发和携带审计段的 DDIL 传输也需要 Business。
+:::note[Olivares AI Business]
+审计导出（`GET /v1/audit/export`、`olivares audit export`）、树证明（`olivares audit tree verify`、`olivares audit tree prove`）、目录归档和外部归档验证需要 Olivares AI Business。所有版本都保留签名账本、账本读取、`olivares dr backup` 以及对自身账本的检查（`olivares audit verify`、`GET /v1/audit/verify`）；在其他版本中，Olivares AI Business 的路由和命令返回 HTTP 501 或退出码 9。审计转发和携带审计段的 DDIL 传输也需要 Olivares AI Business。
 :::
 
-Olivares AI 是一款运行在 **客户自有基础设施之内** 的安全产品，它构建一张图，刻画每个 AI 智能体能够触及的范围。
+Olivares AI 运行在 **客户自有基础设施之内**，管理客户团队使用的 AI 工具，并提供一张访问图，刻画每个 AI 智能体能够触及的范围。
 这使它对攻击者而言既高度敏感又极具价值：本产品中的一个缺陷，就是客户资产范围（estate）的一次破防。因此标准是最高的，
 其姿态被设计为 **从一开始就能通过企业级渗透测试与审计**，而非事后再加固。
 
@@ -46,7 +46,7 @@ Olivares AI 是一款运行在 **客户自有基础设施之内** 的安全产�
 读/写保真度取决于底层存储暴露了什么。在具有原生审计的存储上（SQL、对象存储、数仓）它很高，在某些文档/向量存储上有损耗，
 在另一些存储上则 **无法被动重建**。当读与写无法区分时，该边被标记为 `unknown`；当一个共享服务账号掩盖了按智能体的身份时，
 归属退化为 `approximate`。产品会如实展示这些，而非编造确定性——参见
-[诚实与边界](/zh/start/honesty-and-limits/)。
+[局限](/zh/start/honesty-and-limits/)。
 :::
 
 ## 不透明、可撤销的令牌优先于 JWT
@@ -94,16 +94,16 @@ RBAC 本就不允许的权限。这种次序意味着一条配置错误或过度
 
 因此 **真正的反篡改控制在外部**。账本以标准格式（`cef`、`leef`、`syslog`、`otlp`、`otlp_envelope`、`otlp_log_record`、`ocsf`）导出到客户控制的
 **WORM/SIEM** 系统，携带序列号、前序哈希、哈希与签名，且 **永不携带 PII**。一旦一份副本驻留在产品之外的不可变存储中，
-一个攻陷了 Olivares 主机的攻击者便无法回头重写 SIEM 已经持有的内容。正是那份不可变的外部副本——而非单凭在机的链——
+一个攻陷了 Olivares AI 主机的攻击者便无法回头重写 SIEM 已经持有的内容。正是那份不可变的外部副本——而非单凭在机的链——
 才是企业审计方所要求的，也是原生遥测所无法给予的。
 
 :::note[出机有两条路径：拉取，以及真实存在的推送]
-可验证账本抵达 SIEM 有两条路径。**拉取（pull）** 导出（`GET /v1/audit/export`）需要 Business，
-是运维者用于归档的工件。**推送（push）** 同样需要 Business，且一经配置便真实存在：一个 `audit.recorded` 事件
+可验证账本抵达 SIEM 有两条路径。**拉取（pull）** 导出（`GET /v1/audit/export`）需要 Olivares AI Business，
+是运维者用于归档的工件。**推送（push）** 同样需要 Olivares AI Business，且一经配置便真实存在：一个 `audit.recorded` 事件
 订阅会启动按租户的账本泵，将每条封存记录以**至少一次**的语义，经由具备 SSRF 防护、重试与
 死信队列的持久传输投递（`modules/siemforward/forwarder.go`，在 `cmd/olivares/boot.go`
 中完成装配）。`NopForwarder` 是在未配置转发时才适用的实现，而非唯一存在的实现。
-[Splunk 操作指南](/zh/how-to/forward-audit-to-splunk/) 记录了这两条路径；签名验证在离机处、
+Splunk 操作指南 (Olivares AI Business) 记录了这两条路径；签名验证在离机处、
 针对公钥进行。
 :::
 
@@ -128,7 +128,7 @@ RBAC 本就不允许的权限。这种次序意味着一条配置错误或过度
 
 ## 自托管：由客户决定什么会跨越其边界
 
-该设计最强的结构性特性是产品 **没有强制遥测，控制平面默认也不产生出站流量**。只有客户明确
+该设计最强的结构性特性是产品 **没有强制遥测，默认也不向厂商发起出站调用**。只有客户明确
 配置为跨越边界的内容才会跨越其边界——对客户模型 API 的调用、客户接入的 SIEM/webhook 输出，
 以及客户配置时使用的外部嵌入提供商。Olivares AI 运行在客户自有的主机上；
 数据平面（采集器）**始终** 运行在客户基础设施上；并且 **没有遥测回传（telemetry-home）**——运行过程中不会有任何内容作为副作用发送给 Olivares AI。
@@ -143,7 +143,7 @@ RBAC 本就不允许的权限。这种次序意味着一条配置错误或过度
 :::tip[为审计而设计，稍后再认证]
 该架构被构建为 **映射到** SOC 2、ISO 27001 与 EU AI Act 所要求的控制——审计日志、访问控制、完整性、加密、变更管理——
 以便在时机成熟时通过评审。正式认证是其后一个独立的步骤；设计使之成为可能，但并不声称已经达成。
-[诚实与边界](/zh/start/honesty-and-limits/) 页面是关于"今日已构建 vs 设计中"的具约束力契约。
+[局限](/zh/start/honesty-and-limits/) 页面是关于"今日已构建 vs 设计中"的具约束力契约。
 :::
 
 ## 为何这些决策彼此契合
@@ -151,7 +151,7 @@ RBAC 本就不允许的权限。这种次序意味着一条配置错误或过度
 读优先观测将采集器故障限制为可见性缺口；内联控制依赖引擎，并采用 deny-closed。Minimal-data 收缩了
 对产品的破防本可能暴露的范围。不透明令牌、无默认凭据、deny-by-default 的 RBAC，以及一个只收紧的 ABAC 接缝，
 共同意味着权限既小、可撤销，又不可能被意外放宽。Hash-chained、签名、外部导出的账本让产品自身的诚实变得 **可验证**，
-而非仅是承诺。而自托管意味着产品没有强制遥测，控制平面默认也不产生出站流量。只有客户明确配置为
+而非仅是承诺。而自托管意味着产品没有强制遥测，默认也不向厂商发起出站调用。只有客户明确配置为
 跨越边界的内容才会跨越其边界——客户的模型 API、客户接入的 SIEM/webhook 输出，以及客户配置时使用的
 外部嵌入提供商。姿态即是那套安全论证；
 [威胁模型](/zh/explanation/security/threat-model/) 则是其中每一项被对照一个具体威胁加以核验之处。

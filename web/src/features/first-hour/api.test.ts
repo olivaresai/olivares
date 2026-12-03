@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +11,7 @@ const tools = vi.hoisted(() => ({
 vi.mock('@/features/agent-tools/api', () => ({ agentToolsApi: tools }))
 
 import { ApiError } from '@/lib/api/errors'
-import { installLatest } from './api'
+import { installLatest, isUnsettled } from './api'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -189,5 +189,24 @@ describe('one-click install', () => {
         vi.useRealTimers()
       }
     })
+  })
+})
+
+describe('isUnsettled', () => {
+  it('reads a status again while it is still checking or a login still runs, and stops once the tool answers', () => {
+    const base = { driver: 'opencode' as const, installed: true }
+    expect(isUnsettled({ ...base, signed_in: false, checking: true })).toBe(
+      true,
+    )
+    expect(
+      isUnsettled({
+        ...base,
+        signed_in: false,
+        pending: { id: 'si_1', driver: 'opencode', state: 'waiting' },
+      }),
+    ).toBe(true)
+    expect(isUnsettled({ ...base, signed_in: false })).toBe(false)
+    expect(isUnsettled({ ...base, signed_in: true })).toBe(false)
+    expect(isUnsettled(undefined)).toBe(false)
   })
 })

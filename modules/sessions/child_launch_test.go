@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -70,6 +70,7 @@ arg "stream-json"
 arg "--verbose"
 arg "--print"
 arg "--replay-user-messages"
+arg "--include-partial-messages"
 arg "--permission-mode"
 arg "default"
 arg "--model"
@@ -89,7 +90,131 @@ env DISABLE_AUTOUPDATER=1
 env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
 allow [MY_FLAG]
-net host
+net open providers=[] tunnels=[https://gateway.probe/v1] controls=[http://127.0.0.1:7/pep]
+fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
+fs required=false handles=0 truncate=false
+isolation  waitdelay 7s
+bound [] []
+`},
+		{name: "claude own login, profile launch arguments", p: func() CreateRunParams {
+			p := grants(CreateRunParams{ProviderHome: home(providerDriverClaude, AuthSourceAccountHome)})
+			p.profileLaunchArgs = []string{"--max-turns", "40", "--fallback-model", "claude-sonnet-5"}
+			return p
+		}(), want: `
+program /opt/probe/claude
+arg "--input-format"
+arg "stream-json"
+arg "--output-format"
+arg "stream-json"
+arg "--verbose"
+arg "--print"
+arg "--replay-user-messages"
+arg "--include-partial-messages"
+arg "--permission-mode"
+arg "default"
+arg "--model"
+arg "probe-model"
+arg "--tools"
+arg "default"
+arg "--max-turns"
+arg "40"
+arg "--fallback-model"
+arg "claude-sonnet-5"
+dir /srv/work
+env ANTHROPIC_BASE_URL=https://gateway.probe/v1
+env MY_SECRET=secret-value
+env OLIVARES_WORK_TOKEN=work-token
+env OLIVARES_WORK_SESSION_ID=ses_probe
+env OLIVARES_WORK_RUN_REF=run_probe
+env OLIVARES_COMMUNICATION_TOKEN=comm-token
+env HOME=/homes/p/user
+env CLAUDE_CONFIG_DIR=/homes/p/config
+env DISABLE_AUTOUPDATER=1
+env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
+env OLIVARES_HOOK_PEP_TOKEN=pep-token
+allow [MY_FLAG]
+net open providers=[] tunnels=[https://gateway.probe/v1] controls=[http://127.0.0.1:7/pep]
+fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
+fs required=false handles=0 truncate=false
+isolation  waitdelay 7s
+bound [] []
+`},
+		{name: "claude own login, profile environment variables", p: func() CreateRunParams {
+			p := grants(CreateRunParams{ProviderHome: home(providerDriverClaude, AuthSourceAccountHome)})
+			p.profileLaunchEnv = map[string]string{"MAX_THINKING_TOKENS": "8000", "DISABLE_TELEMETRY": "1"}
+			return p
+		}(), want: `
+program /opt/probe/claude
+arg "--input-format"
+arg "stream-json"
+arg "--output-format"
+arg "stream-json"
+arg "--verbose"
+arg "--print"
+arg "--replay-user-messages"
+arg "--include-partial-messages"
+arg "--permission-mode"
+arg "default"
+arg "--model"
+arg "probe-model"
+arg "--tools"
+arg "default"
+dir /srv/work
+env ANTHROPIC_BASE_URL=https://gateway.probe/v1
+env MY_SECRET=secret-value
+env OLIVARES_WORK_TOKEN=work-token
+env OLIVARES_WORK_SESSION_ID=ses_probe
+env OLIVARES_WORK_RUN_REF=run_probe
+env OLIVARES_COMMUNICATION_TOKEN=comm-token
+env HOME=/homes/p/user
+env CLAUDE_CONFIG_DIR=/homes/p/config
+env DISABLE_AUTOUPDATER=1
+env DISABLE_TELEMETRY=1
+env MAX_THINKING_TOKENS=8000
+env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
+env OLIVARES_HOOK_PEP_TOKEN=pep-token
+allow [MY_FLAG]
+net open providers=[] tunnels=[https://gateway.probe/v1] controls=[http://127.0.0.1:7/pep]
+fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
+fs required=false handles=0 truncate=false
+isolation  waitdelay 7s
+bound [] []
+`},
+		{name: "claude own login, profile auto-compact window", p: func() CreateRunParams {
+			p := grants(CreateRunParams{ProviderHome: home(providerDriverClaude, AuthSourceAccountHome)})
+			p.profileAutoCompactWindow = 300000
+			return p
+		}(), want: `
+program /opt/probe/claude
+arg "--input-format"
+arg "stream-json"
+arg "--output-format"
+arg "stream-json"
+arg "--verbose"
+arg "--print"
+arg "--replay-user-messages"
+arg "--include-partial-messages"
+arg "--permission-mode"
+arg "default"
+arg "--model"
+arg "probe-model"
+arg "--tools"
+arg "default"
+dir /srv/work
+env ANTHROPIC_BASE_URL=https://gateway.probe/v1
+env MY_SECRET=secret-value
+env OLIVARES_WORK_TOKEN=work-token
+env OLIVARES_WORK_SESSION_ID=ses_probe
+env OLIVARES_WORK_RUN_REF=run_probe
+env OLIVARES_COMMUNICATION_TOKEN=comm-token
+env HOME=/homes/p/user
+env CLAUDE_CONFIG_DIR=/homes/p/config
+env DISABLE_AUTOUPDATER=1
+env CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000
+env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
+env OLIVARES_HOOK_PEP_TOKEN=pep-token
+allow [MY_FLAG]
+net open providers=[] tunnels=[https://gateway.probe/v1] controls=[http://127.0.0.1:7/pep]
 fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
 fs required=false handles=0 truncate=false
 isolation  waitdelay 7s
@@ -104,6 +229,7 @@ arg "stream-json"
 arg "--verbose"
 arg "--print"
 arg "--replay-user-messages"
+arg "--include-partial-messages"
 arg "--permission-mode"
 arg "default"
 arg "--model"
@@ -126,7 +252,7 @@ env DISABLE_AUTOUPDATER=1
 env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
 allow [MY_FLAG]
-net host
+net open providers=[] tunnels=[https://gateway.probe/v1] controls=[http://127.0.0.1:7/pep]
 fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
 fs required=false handles=0 truncate=false
 isolation  waitdelay 7s
@@ -154,7 +280,7 @@ env DISABLE_AUTOUPDATER=1
 env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
 allow [MY_FLAG]
-net host
+net open providers=[] tunnels=[https://gateway.probe/v1] controls=[http://127.0.0.1:7/pep]
 fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
 fs required=false handles=0 truncate=false
 isolation  waitdelay 7s
@@ -173,6 +299,7 @@ arg "stream-json"
 arg "--verbose"
 arg "--print"
 arg "--replay-user-messages"
+arg "--include-partial-messages"
 arg "--permission-mode"
 arg "default"
 arg "--model"
@@ -219,6 +346,7 @@ arg "stream-json"
 arg "--verbose"
 arg "--print"
 arg "--replay-user-messages"
+arg "--include-partial-messages"
 arg "--permission-mode"
 arg "default"
 arg "--model"
@@ -278,7 +406,7 @@ env CODEX_HOME=/homes/p/config
 env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
 allow [MY_FLAG]
-net host
+net providers=[https://chatgpt.com] controls=[http://127.0.0.1:7/pep]
 fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
 fs required=false handles=0 truncate=false
 isolation  waitdelay 7s
@@ -351,7 +479,7 @@ env GROK_DISABLE_AUTOUPDATER=1
 env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
 allow [MY_FLAG]
-net host
+net open providers=[] tunnels=[] controls=[http://127.0.0.1:7/pep]
 fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
 fs required=false handles=0 truncate=false
 isolation  waitdelay 7s
@@ -367,6 +495,8 @@ arg "--log-level"
 arg "ERROR"
 arg "--cwd"
 arg "/srv/work"
+arg "--port"
+arg "4096"
 dir /srv/work
 env MY_SECRET=secret-value
 env OLIVARES_WORK_TOKEN=work-token
@@ -387,7 +517,7 @@ env OPENCODE_CONFIG_CONTENT={"share":"disabled","skills":{"paths":[".claude/skil
 env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
 allow [MY_FLAG]
-net host
+net open providers=[] tunnels=[] controls=[http://127.0.0.1:7/pep]
 fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
 fs required=true handles=0 truncate=false
 isolation  waitdelay 7s
@@ -405,10 +535,12 @@ env OLIVARES_COMMUNICATION_TOKEN=comm-token
 env HOME=/homes/p/user
 env GEMINI_CLI_HOME=/homes/p
 env GEMINI_CLI_NO_RELAUNCH=true
+env GEMINI_TELEMETRY_ENABLED=false
+env GEMINI_TELEMETRY_LOG_PROMPTS=false
 env OLIVARES_HOOK_PEP_URL=http://127.0.0.1:7/pep
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
 allow [MY_FLAG]
-net host
+net providers=[https://cloudcode-pa.googleapis.com] controls=[http://127.0.0.1:7/pep]
 fs rw=[/srv/work,/homes/p/config,/homes/p/user] ro=[] protect=[/srv/olivares]
 fs required=false handles=0 truncate=false
 isolation  waitdelay 7s
@@ -449,7 +581,9 @@ func describeChild(spec LaunchSpec) string {
 		fmt.Fprintf(&b, "env %s=%s\n", e.Name, e.Value)
 	}
 	fmt.Fprintf(&b, "allow [%s]\n", strings.Join(spec.EnvAllow, ","))
-	if p := spec.NetworkPolicy; p != nil {
+	if p := spec.NetworkPolicy; p != nil && p.Open {
+		fmt.Fprintf(&b, "net open providers=[%s] tunnels=[%s] controls=[%s]\n", strings.Join(p.Providers, ","), strings.Join(p.Tunnels, ","), strings.Join(p.Controls, ","))
+	} else if p != nil {
 		fmt.Fprintf(&b, "net providers=[%s] controls=[%s]\n", strings.Join(p.Providers, ","), strings.Join(p.Controls, ","))
 	} else {
 		b.WriteString("net host\n")
@@ -549,6 +683,7 @@ arg "stream-json"
 arg "--verbose"
 arg "--print"
 arg "--replay-user-messages"
+arg "--include-partial-messages"
 arg "--permission-mode"
 arg "default"
 arg "--model"
@@ -567,15 +702,20 @@ env ANTHROPIC_AUTH_TOKEN=tok-secret
 env HOME=<user>
 env CLAUDE_CONFIG_DIR=<config>
 env DISABLE_AUTOUPDATER=1
+env CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 env OLIVARES_HOOK_PEP_URL=https://127.0.0.1:7/v1/hooks
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
-env GIT_CONFIG_COUNT=2
+env GIT_CONFIG_COUNT=4
 env GIT_CONFIG_KEY_0=credential.https://github.com/acme/widgets.helper
-env GIT_CONFIG_VALUE_0=!f() { test "$1" = get && cat '<data>/run/<run>/git-credential-*'; }; f
-env GIT_CONFIG_KEY_1=credential.https://github.com/acme/widgets.git.helper
+env GIT_CONFIG_VALUE_0=
+env GIT_CONFIG_KEY_1=credential.https://github.com/acme/widgets.helper
 env GIT_CONFIG_VALUE_1=!f() { test "$1" = get && cat '<data>/run/<run>/git-credential-*'; }; f
+env GIT_CONFIG_KEY_2=credential.https://github.com/acme/widgets.git.helper
+env GIT_CONFIG_VALUE_2=
+env GIT_CONFIG_KEY_3=credential.https://github.com/acme/widgets.git.helper
+env GIT_CONFIG_VALUE_3=!f() { test "$1" = get && cat '<data>/run/<run>/git-credential-*'; }; f
 allow []
-net host
+net providers=[https://api.anthropic.com] controls=[https://127.0.0.1:7/v1/hooks,https://127.0.0.1:7/session/mcp]
 fs rw=[<folder>,<config>,<user>] ro=[<data>/run/<run>/git-credential-*,<data>/run/<run>,<data>/run/<run>/mcp-*.json] protect=[/srv/olivares]
 fs required=false handles=0 truncate=false
 isolation native waitdelay 5s
@@ -589,6 +729,7 @@ arg "stream-json"
 arg "--verbose"
 arg "--print"
 arg "--replay-user-messages"
+arg "--include-partial-messages"
 arg "--permission-mode"
 arg "default"
 arg "--model"
@@ -607,15 +748,20 @@ env ANTHROPIC_AUTH_TOKEN=tok-secret
 env HOME=<user>
 env CLAUDE_CONFIG_DIR=<config>
 env DISABLE_AUTOUPDATER=1
+env CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 env OLIVARES_HOOK_PEP_URL=https://127.0.0.1:7/v1/hooks
 env OLIVARES_HOOK_PEP_TOKEN=pep-token
-env GIT_CONFIG_COUNT=2
+env GIT_CONFIG_COUNT=4
 env GIT_CONFIG_KEY_0=credential.https://github.com/acme/widgets.helper
-env GIT_CONFIG_VALUE_0=!f() { test "$1" = get && cat '<data>/run/<run>/git-credential-*'; }; f
-env GIT_CONFIG_KEY_1=credential.https://github.com/acme/widgets.git.helper
+env GIT_CONFIG_VALUE_0=
+env GIT_CONFIG_KEY_1=credential.https://github.com/acme/widgets.helper
 env GIT_CONFIG_VALUE_1=!f() { test "$1" = get && cat '<data>/run/<run>/git-credential-*'; }; f
+env GIT_CONFIG_KEY_2=credential.https://github.com/acme/widgets.git.helper
+env GIT_CONFIG_VALUE_2=
+env GIT_CONFIG_KEY_3=credential.https://github.com/acme/widgets.git.helper
+env GIT_CONFIG_VALUE_3=!f() { test "$1" = get && cat '<data>/run/<run>/git-credential-*'; }; f
 allow []
-net host
+net providers=[https://api.anthropic.com] controls=[https://127.0.0.1:7/v1/hooks,https://127.0.0.1:7/session/mcp]
 fs rw=[<folder>,<config>,<user>] ro=[<data>/run/<run>/git-credential-*,<data>/run/<run>,<data>/run/<run>/mcp-*.json] protect=[/srv/olivares]
 fs required=false handles=0 truncate=false
 isolation native waitdelay 5s
@@ -786,4 +932,47 @@ func TestLaunchChildNamesTheStageThatFailed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestChildLaunchReadOnlyFolderDriverMode(t *testing.T) {
+	for _, mode := range []string{mountRO, mountRW} {
+		t.Run(mode, func(t *testing.T) {
+			session := newFakeTurnSession()
+			var launched DriverLaunch
+			driver := readOnlyLaunchDriver{fakeTurnDriver{session: session}, &launched}
+			m, _, tenant, _ := newRuntimeHarness(t, WithRunner(&fakeRunner{}),
+				WithCredentialSource(staticCred()), WithProviderDriver(driver),
+				WithConfinement([]string{t.TempDir()}, false))
+			m.UseExecutionEnvironmentRef(testEnvRef)
+			ws, err := m.createWorkspace(t.Context(), tenant, CreateWorkspaceParams{
+				RootPath: t.TempDir(), MountMode: mode, Actor: "user:u1", ActorKind: model.ActorUser,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			profile := mustCreateProfile(t, m, tenant, CreateProfileInput{
+				Driver: driver.Key(), ConfigHome: t.TempDir(), UserHome: t.TempDir(),
+				DisplayName: "folder mode", AuthSource: AuthSourceAccountHome,
+			})
+			run := startReachRun(t, m, tenant, profile, ws.WorkspaceRef, "default")
+			defer stopReachRun(t, m, tenant, run)
+			want := PresetAsk
+			if mode == mountRO {
+				want = PresetReadOnly
+			}
+			if launched.Preset != want || session.cfg.Preset != want {
+				t.Fatalf("driver launch=%q session=%q, want %q", launched.Preset, session.cfg.Preset, want)
+			}
+		})
+	}
+}
+
+type readOnlyLaunchDriver struct {
+	fakeTurnDriver
+	launch *DriverLaunch
+}
+
+func (d readOnlyLaunchDriver) LaunchArgs(l DriverLaunch) []string {
+	*d.launch = l
+	return d.fakeTurnDriver.LaunchArgs(l)
 }

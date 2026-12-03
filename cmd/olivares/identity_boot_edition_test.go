@@ -1,6 +1,6 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -28,6 +28,8 @@ import (
 func TestCommunityStoredCAEPStartsAndPreservesExport(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
+	var eng, offline *engine
+	closeLeftOpen(t, &eng, &offline)
 	prepareCompositionTestBoot(t)
 	eng, err := boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test", ServeMode: false})
 	if err != nil {
@@ -48,23 +50,18 @@ func TestCommunityStoredCAEPStartsAndPreservesExport(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeBooted(t, &eng)
 	prepareCompositionTestBoot(t)
 	eng, err = boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test", ServeMode: true})
 	if err != nil {
 		t.Fatalf("Community upgrade must start with retained CAEP: %v", err)
 	}
-	if err := eng.Close(); err != nil {
-		t.Fatal(err)
-	}
+	closeBooted(t, &eng)
 	prepareCompositionTestBoot(t)
-	offline, err := boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test", ServeMode: false})
+	offline, err = boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test", ServeMode: false})
 	if err != nil {
 		t.Fatalf("offline backup store unavailable: %v", err)
 	}
-	defer offline.Close()
 	if err := offline.store.Export(ctx, tenant, func(sc store.ExportScope) error {
 		org, err := sc.Org(ctx)
 		if err != nil {
@@ -78,6 +75,32 @@ func TestCommunityStoredCAEPStartsAndPreservesExport(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	closeBooted(t, &offline)
+}
+
+// closeLeftOpen closes, when the test ends, each engine its pointers still hold: one a t.Fatal left open between its
+// boot and its close would otherwise go on writing while t.TempDir removes its data directory. A t.Cleanup registered
+// after the t.TempDir call runs before that removal.
+func closeLeftOpen(t *testing.T, engines ...**engine) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, e := range engines {
+			if *e != nil {
+				_ = (*e).Close()
+				*e = nil
+			}
+		}
+	})
+}
+
+// closeBooted closes the engine *e holds, fails the test on its close error, and leaves nothing for closeLeftOpen.
+func closeBooted(t *testing.T, e **engine) {
+	t.Helper()
+	err := (*e).Close()
+	*e = nil
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCommunityWIFOptInCannotFallBackToStaticCredentials(t *testing.T) {
@@ -86,7 +109,7 @@ func TestCommunityWIFOptInCannotFallBackToStaticCredentials(t *testing.T) {
 		t.Fatal("nil broker permits caller static-credential fallback")
 	}
 	path := filepath.Join(t.TempDir(), "static-token")
-	const fixtureToken = "LABELLED-LOCAL-STATIC-TOKEN"
+	const fixtureToken = "LABELED-LOCAL-STATIC-TOKEN"
 	if err := os.WriteFile(path, []byte(fixtureToken), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +118,7 @@ func TestCommunityWIFOptInCannotFallBackToStaticCredentials(t *testing.T) {
 	compat, _ := sessionCredentialSource(getenv, broker)
 	credential, err := compat.Mint(context.Background(), sessions.CredentialRequest{})
 	if err != nil || credential.Token != fixtureToken {
-		t.Fatal("labelled static-token compatibility path did not mint")
+		t.Fatal("labeled static-token compatibility path did not mint")
 	}
 	settings[envSessionRuntimeWIF] = "true"
 	source, kind := sessionCredentialSource(getenv, broker)
@@ -148,6 +171,8 @@ func TestCommunityStoredNHIClockPolicyStartsAndPreservesExport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			dir := t.TempDir()
+			var eng, serving, offline *engine
+			closeLeftOpen(t, &eng, &serving, &offline)
 			prepareCompositionTestBoot(t)
 			eng, err := boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test"})
 			if err != nil {
@@ -176,15 +201,13 @@ func TestCommunityStoredNHIClockPolicyStartsAndPreservesExport(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := eng.Close(); err != nil {
-				t.Fatal(err)
-			}
+			closeBooted(t, &eng)
 			var logs bytes.Buffer
 			previousLog := slog.Default()
 			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 			t.Cleanup(func() { slog.SetDefault(previousLog) })
 			prepareCompositionTestBoot(t)
-			serving, err := boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test", ServeMode: true})
+			serving, err = boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test", ServeMode: true})
 			if err != nil {
 				t.Fatalf("Community upgrade must start with retained NHI: %v", err)
 			}
@@ -195,15 +218,12 @@ func TestCommunityStoredNHIClockPolicyStartsAndPreservesExport(t *testing.T) {
 			if got := strings.Count(logs.String(), "inactive"); got != wantLogs {
 				t.Fatalf("startup inactive logs = %d, want %d: %s", got, wantLogs, logs.String())
 			}
-			if err := serving.Close(); err != nil {
-				t.Fatal(err)
-			}
+			closeBooted(t, &serving)
 			prepareCompositionTestBoot(t)
-			offline, err := boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test"})
+			offline, err = boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test"})
 			if err != nil {
 				t.Fatalf("offline backup store unavailable: %v", err)
 			}
-			defer offline.Close()
 			if err := offline.store.Export(ctx, tenant, func(sc store.ExportScope) error {
 				repo, err := sc.Ext("governance.nhi_lifecycle")
 				if err != nil {
@@ -220,6 +240,7 @@ func TestCommunityStoredNHIClockPolicyStartsAndPreservesExport(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
+			closeBooted(t, &offline)
 		})
 	}
 }
@@ -239,7 +260,7 @@ func TestCommunityStoredIdentityUpgradeStartsRoutesRefuseAndExportsUnchanged(t *
 			_ = eng.Close()
 		}
 	})
-	if _, err := eng.authr.BootstrapSuperadmin(ctx, "upgrade@example.invalid", "labelled-upgrade-password"); err != nil {
+	if _, err := eng.authr.BootstrapSuperadmin(ctx, "upgrade@example.invalid", "labeled-upgrade-password"); err != nil {
 		t.Fatal(err)
 	}
 	tenants := []model.TenantID{
@@ -298,7 +319,14 @@ func TestCommunityStoredIdentityUpgradeStartsRoutesRefuseAndExportsUnchanged(t *
 	previousLog := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previousLog) })
+	// The package runs its tests without the Community route gate (beforeTests); the
+	// upgraded server starts with the route gate its build ships, as a real one does. The
+	// composition boot's preparation comes first: an edition's preparation may clear the
+	// gate for the composition tests, and this test measures the gate.
 	prepareCompositionTestBoot(t)
+	savedGate := thisEdition.routeGate
+	t.Cleanup(func() { thisEdition.routeGate = savedGate })
+	thisEdition.routeGate = editionPortsForBuild().routeGate
 	eng, err = boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test", ServeMode: true})
 	if err != nil {
 		t.Fatalf("Community 0.1-shaped upgrade refused to start: %v", err)
@@ -306,7 +334,7 @@ func TestCommunityStoredIdentityUpgradeStartsRoutesRefuseAndExportsUnchanged(t *
 	if strings.Count(logs.String(), "inactive") != 1 || !strings.Contains(logs.String(), "CAEP receiver") || !strings.Contains(logs.String(), "NHI rotation and escalation protection") || !strings.Contains(logs.String(), "Business Identity & Scale") {
 		t.Fatalf("want one startup line naming both inactive features and edition: %s", logs.String())
 	}
-	admin, _, err := eng.authr.Login(ctx, "upgrade@example.invalid", "labelled-upgrade-password", "fixture")
+	admin, _, err := eng.authr.Login(ctx, "upgrade@example.invalid", "labeled-upgrade-password", "fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,16 +347,23 @@ func TestCommunityStoredIdentityUpgradeStartsRoutesRefuseAndExportsUnchanged(t *
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, route := range []struct{ method, path string }{
-			{"POST", "/v1/ssf/events"}, {"GET", "/v1/m/governance/nhi"}, {"POST", "/v1/m/governance/nhi/sweep"},
+		// The NHI lifecycle is placed at Business (core/api placedRoutes): the route gate
+		// answers its edition before the build's own 501.
+		for _, route := range []struct {
+			method, path string
+			want         int
+		}{
+			{"POST", "/v1/ssf/events", http.StatusNotImplemented},
+			{"GET", "/v1/m/governance/nhi", http.StatusForbidden},
+			{"POST", "/v1/m/governance/nhi/sweep", http.StatusForbidden},
 		} {
 			for _, token := range []string{bound, ""} {
-				want := http.StatusNotImplemented
+				want := route.want
 				if token == "" {
 					want = http.StatusUnauthorized
 				}
 				code, _, raw := doDemoViewJSON(t, eng.api.Handler(), route.method, route.path, token, tenant.String(), nil)
-				if code != want {
+				if code != want || want == http.StatusForbidden && !strings.Contains(raw, "edition_required") {
 					t.Fatalf("%s %s = %d, want %d: %s", route.method, route.path, code, want, raw)
 				}
 			}

@@ -1,10 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 import { ApiError } from '@/lib/api/errors'
 import { moduleOn } from '@/stores/modules'
-import { http, type RequestOptions } from '@/lib/api/client'
+import {
+  http,
+  type RequestOptions,
+  type TenantRequestOptions,
+} from '@/lib/api/client'
 import type { FavoritesRemote } from '@/features/navigation/personal-navigation-store'
 import type {
   FavoriteLink,
@@ -21,7 +25,7 @@ const FAVORITES = '/v1/m/consoleviews/favorites'
 const UI_STATE = '/v1/m/consoleviews/ui-state'
 type CallOptions = Pick<
   RequestOptions,
-  'tenant' | 'signal' | 'dispatchGuard' | 'sessionEffects'
+  'tenant' | 'signal' | 'dispatchGuard' | 'sessionEffects' | 'crossTenant'
 >
 
 export const savedViewsApi = {
@@ -29,18 +33,22 @@ export const savedViewsApi = {
     http.get<SavedViewsResponse>(VIEWS, {
       query: { feature_id: featureId },
     }),
-  create: (input: SavedViewInput) => http.post<SavedView>(VIEWS, input),
-  update: (id: string, input: SavedViewInput) =>
-    http.put<SavedView>(`${VIEWS}/${id}`, input),
-  delete: (id: string) => http.delete<void>(`${VIEWS}/${id}`),
+  create: (input: SavedViewInput, request: TenantRequestOptions) =>
+    http.post<SavedView>(VIEWS, input, request),
+  update: (id: string, input: SavedViewInput, request: TenantRequestOptions) =>
+    http.put<SavedView>(`${VIEWS}/${id}`, input, request),
+  delete: (id: string, request: TenantRequestOptions) =>
+    http.delete<void>(`${VIEWS}/${id}`, undefined, request),
   /** The caller's own favorites (one list per user and organization). */
   favorites: (opts: CallOptions) =>
     http.get<FavoritesResponse>(FAVORITES, opts),
-  saveFavorites: (favorites: readonly FavoriteLink[], opts: CallOptions) =>
-    http.put<FavoritesResponse>(FAVORITES, { favorites }, opts),
+  saveFavorites: (
+    favorites: readonly FavoriteLink[],
+    opts: CallOptions & TenantRequestOptions,
+  ) => http.put<FavoritesResponse>(FAVORITES, { favorites }, opts),
   /** The caller's own interface state (one row per user and organization). */
   uiState: (opts: CallOptions) => http.get<UiStateResponse>(UI_STATE, opts),
-  saveUiState: (state: UiState, opts: CallOptions) =>
+  saveUiState: (state: UiState, opts: CallOptions & TenantRequestOptions) =>
     http.put<UiStateResponse>(UI_STATE, state, opts),
 }
 

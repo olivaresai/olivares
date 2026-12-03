@@ -1,0 +1,446 @@
+{
+ "generated_by": "appliance/selinux/generate.py",
+ "image": "docker.io/library/almalinux:10@sha256:ba31c3299856068f77bc10574cad51b0a4f6a3dafb882668656e1639bee63db6",
+ "packages": [
+  {
+   "name": "selinux-policy",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/selinux-policy-42.1.27-2.el10_3.2.noarch.rpm",
+   "sha256": "29c2ebe2df9c6cd0687d6fc32139cd6715f8a812f01a56203a25b497e72b5c53"
+  },
+  {
+   "name": "selinux-policy-targeted",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/selinux-policy-targeted-42.1.27-2.el10_3.2.noarch.rpm",
+   "sha256": "523a873163c09d5d381d6f31fa96bb351a305dff9061e582e8d2b78fc31afbcd"
+  },
+  {
+   "name": "selinux-policy-devel",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/selinux-policy-devel-42.1.27-2.el10_3.2.noarch.rpm",
+   "sha256": "790c052c46a286e87ff71467a67dcc82022d72e604eaa8a044ce7287948887f4"
+  },
+  {
+   "name": "audit-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/audit-libs-4.2.1-3.el10.x86_64.rpm",
+   "sha256": "14ab6c8d51e8250388a87d5449d65c97f27a121b8407341fb52600aacb6fb461"
+  },
+  {
+   "name": "authselect",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/authselect-1.5.3-1.el10.x86_64.rpm",
+   "sha256": "6c7f4606c522033838636b0a4ded0595737ca4a323c3338d5610eed2203c28b2"
+  },
+  {
+   "name": "authselect-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/authselect-libs-1.5.3-1.el10.x86_64.rpm",
+   "sha256": "8fecea7bf099e6fd772a4b97544d36643ac1fc8c3f603f57cfed88be842c1de4"
+  },
+  {
+   "name": "bzip2",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/bzip2-1.0.8-25.el10.x86_64.rpm",
+   "sha256": "02933bbadb018a6c799340d6e4e0e82765a34b333bd61692ae6fc3b03e0dcfa0"
+  },
+  {
+   "name": "checkpolicy",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/checkpolicy-3.11-2.el10.x86_64.rpm",
+   "sha256": "f7053c5aa064ffc61ae72ee9139cafe27487d287973f4c2d94e345e49cc4dac6"
+  },
+  {
+   "name": "cpio",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/cpio-2.15-3.el10.x86_64.rpm",
+   "sha256": "8e54d37255b3d67fc6ffb7cd2ca4f1be4eff3cfd8aaed963a6a7aa5a9c80d49e"
+  },
+  {
+   "name": "cracklib",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/cracklib-2.9.11-8.el10.x86_64.rpm",
+   "sha256": "a79c0b3a191aaee73c369fb1c692561e8f7870c749f432bdb7bcb73f3e9c0295"
+  },
+  {
+   "name": "cracklib-dicts",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/cracklib-dicts-2.9.11-8.el10.x86_64.rpm",
+   "sha256": "627d5845af0450fb57d178915e1ae9ada9d83a7ac88966a60c87001e0cc50fcc"
+  },
+  {
+   "name": "debugedit",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/debugedit-5.3-2.el10.x86_64.rpm",
+   "sha256": "71667dab2dea952d508e1f74006dcbfb785cdde99329580692d5d663c8bc4be5"
+  },
+  {
+   "name": "diffutils",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/diffutils-3.10-8.el10.x86_64.rpm",
+   "sha256": "5094ce1cca6f5538255a98f80e1b76f0965c1a4a5c84f6ec81e1375eea03eeea"
+  },
+  {
+   "name": "dwz",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/dwz-0.16-1.el10.x86_64.rpm",
+   "sha256": "f919d0d35ba999b9f2f38829b7ecdc645a1dd6325a2d206ae8f76019e208dd93"
+  },
+  {
+   "name": "ed",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/ed-1.20-5.el10.x86_64.rpm",
+   "sha256": "d2d7eb0376307e2232b54bcbec41d3cef655b99b3e3ab32155ad7b580e189dbe"
+  },
+  {
+   "name": "efi-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/efi-srpm-macros-6-8.el10.alma.2.noarch.rpm",
+   "sha256": "44f77359441b0245d57ff0483fc03912c9d2c279ddb074f2eb3b929ad7f20809"
+  },
+  {
+   "name": "elfutils",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/elfutils-0.195-1.el10.x86_64.rpm",
+   "sha256": "7b0f9dddca45c1fd5c62372bcbf9dc7afb828965bdfb25a254940dc53b24e28d"
+  },
+  {
+   "name": "elfutils-debuginfod-client",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/elfutils-debuginfod-client-0.195-1.el10.x86_64.rpm",
+   "sha256": "f4db58400c8a61cf397880cab474a7234bc52362bdd6743ad30931709f3eeec1"
+  },
+  {
+   "name": "elfutils-libelf",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/elfutils-libelf-0.195-1.el10.x86_64.rpm",
+   "sha256": "ab567b9204b2e244d4307882cf4f65e5b245f5667d53072a56d759592cd91e06"
+  },
+  {
+   "name": "elfutils-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/elfutils-libs-0.195-1.el10.x86_64.rpm",
+   "sha256": "7034a4359439b775d85027d05ad46e00fd854efc683b2a966572e1518744c732"
+  },
+  {
+   "name": "file",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/file-5.45-12.el10.x86_64.rpm",
+   "sha256": "9f08a10e6eb97043b578e851ace5768aa4bcbe853a12c8ab20f84a586dea664e"
+  },
+  {
+   "name": "file-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/file-libs-5.45-12.el10.x86_64.rpm",
+   "sha256": "ac79af7d03a91e531fb3f2a5f355cae96e1f015fe94e43b509e721022ef9267d"
+  },
+  {
+   "name": "fonts-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/fonts-srpm-macros-2.0.5-18.el10.noarch.rpm",
+   "sha256": "1c4eda423634a984d4976c2e9b4ef071aee2a3e60a16f148f1b83fcd64e05e96"
+  },
+  {
+   "name": "forge-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/forge-srpm-macros-0.4.0-6.el10.noarch.rpm",
+   "sha256": "c07ce83b6542f27f1f781c12dc1deee72e422c2ec8df742882e8cec9e4467471"
+  },
+  {
+   "name": "gdb-minimal",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/gdb-minimal-17.2-4.el10_3.x86_64.rpm",
+   "sha256": "b4f4b56a80ec9330998cacc10a102957a71a1e5597badb95bb1e7348234c2b1f"
+  },
+  {
+   "name": "gdbm",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/gdbm-1.23-12.el10_0.x86_64.rpm",
+   "sha256": "86ff6d860a32d06bc942490479ba7d0b44d162a29aef1c46ccce966152a79bea"
+  },
+  {
+   "name": "glibc",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-2.39-147.el10_3.alma.1.x86_64.rpm",
+   "sha256": "4a9ed585dc863c49f82c458fe0442e7981626cd2cf81b244c46677b0020050e1"
+  },
+  {
+   "name": "glibc-common",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-common-2.39-147.el10_3.alma.1.x86_64.rpm",
+   "sha256": "25524c8625c140e79bdef5080b5f641386b163ba689ed43cc6352f0505d022ca"
+  },
+  {
+   "name": "glibc-gconv-extra",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-gconv-extra-2.39-147.el10_3.alma.1.x86_64.rpm",
+   "sha256": "31eb44fb3203fae7b21c3f9495aa547250423c1383b686084a15af303422811f"
+  },
+  {
+   "name": "glibc-minimal-langpack",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-minimal-langpack-2.39-147.el10_3.alma.1.x86_64.rpm",
+   "sha256": "4ea08d3eff7eedc907947263759dcfff121d00c02e554edd1af2b86f3251c212"
+  },
+  {
+   "name": "go-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/go-srpm-macros-3.8.0-1.el10.noarch.rpm",
+   "sha256": "9e5e87cd317a9329616ce89932e0d9c86668c820926ad28d3a55e3421290c4e2"
+  },
+  {
+   "name": "kernel-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/kernel-srpm-macros-1.0-29.el10.noarch.rpm",
+   "sha256": "7c901fa014f719a182cd631d6f3d18b7abb8e6ea60ac9de6649090f007505028"
+  },
+  {
+   "name": "libblkid",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libblkid-2.40.2-24.el10_3.24.x86_64.rpm",
+   "sha256": "f0f6cd2b0a617b263e3f4138e5d93e194ed68517608351c2b0a22e988ee0a881"
+  },
+  {
+   "name": "libfdisk",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libfdisk-2.40.2-24.el10_3.24.x86_64.rpm",
+   "sha256": "15b229b3402520d5de66180517570caf2d24906dec508f8c014f19271a3dc15e"
+  },
+  {
+   "name": "libmount",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libmount-2.40.2-24.el10_3.24.x86_64.rpm",
+   "sha256": "8389d9aa56c59de36b6d909f339530d571b0fbf5f8caaf91bb6f93cf58593187"
+  },
+  {
+   "name": "libpkgconf",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libpkgconf-2.1.0-3.el10.x86_64.rpm",
+   "sha256": "c6687505e3de9fad0aa20f86146a90d6b3b094e5b51964caceb2df2d1eca89db"
+  },
+  {
+   "name": "libpwquality",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libpwquality-1.4.5-13.el10.x86_64.rpm",
+   "sha256": "a28d2ca6529a99de49edf7d45fad14518003c0e9570c74621b2fdf047b433de0"
+  },
+  {
+   "name": "libselinux",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libselinux-3.11-2.el10.x86_64.rpm",
+   "sha256": "1af436ce99510eb29425f15c4d71907c2b5a59b1bde2e8aa9f222d27e333014b"
+  },
+  {
+   "name": "libselinux-utils",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libselinux-utils-3.11-2.el10.x86_64.rpm",
+   "sha256": "8ebf191435668117b3a77e28c2e497e0f4bf59f9a20bd41adcbebb97c5d7329c"
+  },
+  {
+   "name": "libsemanage",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libsemanage-3.11-1.el10.x86_64.rpm",
+   "sha256": "a2ea5cc1256b5b5a83e0e0e5dc6b5aba07a7b92edeba10512d5c2d382bd9323b"
+  },
+  {
+   "name": "libsepol",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libsepol-3.11-2.el10.x86_64.rpm",
+   "sha256": "b5216d4729b502b1038cd78de909ea5c3d9a4ac2d2a32a6ea8e0ee31ec6495b0"
+  },
+  {
+   "name": "libsmartcols",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libsmartcols-2.40.2-24.el10_3.24.x86_64.rpm",
+   "sha256": "b343df31069da74b745bb8d46540afe3088e2b8ddd56979953fc17da2d44ffaa"
+  },
+  {
+   "name": "libutempter",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libutempter-1.2.1-15.el10.x86_64.rpm",
+   "sha256": "d15b62e90f81c017903c8b2e7784d2c6b2b9d4efe1ed081c379aec2f73b51e31"
+  },
+  {
+   "name": "libuuid",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/libuuid-2.40.2-24.el10_3.24.x86_64.rpm",
+   "sha256": "689542755d6f630cdf90d27643394638952d379d3e1a3f7af143ac140580d048"
+  },
+  {
+   "name": "lua-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/lua-srpm-macros-1-15.el10.noarch.rpm",
+   "sha256": "fabbbdf4425d90ccd25458e3b16b0f698427be88eeefaf78b6a081daf60de2bb"
+  },
+  {
+   "name": "m4",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/m4-1.4.19-11.el10.x86_64.rpm",
+   "sha256": "86875f7b4b35840d96f42c1cb13bd1de8d76e363cce4b596c42e02201a53ae7f"
+  },
+  {
+   "name": "make",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/make-4.4.1-9.el10.x86_64.rpm",
+   "sha256": "ac4ef0ec3add180db4a827647709fc3ffadf8a585fc97e54529887917c1b9c3d"
+  },
+  {
+   "name": "ocaml-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/ocaml-srpm-macros-10-4.el10.noarch.rpm",
+   "sha256": "f9ee48e40c5bc2dcdd87cb85a3d69088527801cf5c309f565753f834df097cb7"
+  },
+  {
+   "name": "openblas-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/openblas-srpm-macros-2-19.el10.noarch.rpm",
+   "sha256": "aaab4436f0b991293a491f72e8704906c2c2608032c3490c3dc05c68cff9b0ce"
+  },
+  {
+   "name": "package-notes-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/package-notes-srpm-macros-0.5-13.el10.noarch.rpm",
+   "sha256": "a0f267a35fa2d5fb57a4310cffac67849794e005e40b4d2a24e83e71647ce0cf"
+  },
+  {
+   "name": "pam",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/pam-1.6.1-11.el10.x86_64.rpm",
+   "sha256": "4aa9265cf303fba4f4a588a37e86e7b99464a516a8478227f2d69d3e583c85be"
+  },
+  {
+   "name": "pam-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/pam-libs-1.6.1-11.el10.x86_64.rpm",
+   "sha256": "56b3718e0434e3eec89265d437543376b3702a7dfe289cacc943bc0574dfee34"
+  },
+  {
+   "name": "patch",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/patch-2.7.6-26.el10_3.1.x86_64.rpm",
+   "sha256": "667776138b25ed44140d7a288d5b780776795a0c3a32ac6601447026bee329ec"
+  },
+  {
+   "name": "perl-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/perl-srpm-macros-1-57.el10.noarch.rpm",
+   "sha256": "c36cdcd1cb756cfddedd26684ee17c6b160abb0b3fffe845457b3191a322d881"
+  },
+  {
+   "name": "pkgconf",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/pkgconf-2.1.0-3.el10.x86_64.rpm",
+   "sha256": "d51b663b352b8cfedb5793c2b3d52292f5ad18d793fbf7044ad6c39cff9f90ca"
+  },
+  {
+   "name": "pkgconf-m4",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/pkgconf-m4-2.1.0-3.el10.noarch.rpm",
+   "sha256": "74cba7eb2aaa7c8bbc11f8125c01eb59b9be00fe60aa7f6b234ff448a7761824"
+  },
+  {
+   "name": "pkgconf-pkg-config",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/pkgconf-pkg-config-2.1.0-3.el10.x86_64.rpm",
+   "sha256": "61793deb5203b99a467cfbd3f17a306ef24d3a1b905a9daf1d98bed21e3fd71a"
+  },
+  {
+   "name": "policycoreutils",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/policycoreutils-3.11-1.el10.x86_64.rpm",
+   "sha256": "34c8c2c802213d563a30c68c3d0f5e278b5cb9b851be51029a0d63fe11ccd585"
+  },
+  {
+   "name": "policycoreutils-devel",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/policycoreutils-devel-3.11-1.el10.x86_64.rpm",
+   "sha256": "30f4cb37fefe1e72f8abfccc6e58006bb0fa4a9843006d068b04f0d417db418a"
+  },
+  {
+   "name": "policycoreutils-python-utils",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/policycoreutils-python-utils-3.11-1.el10.noarch.rpm",
+   "sha256": "4120a3251a2e7046ba3e9645756326447485f288a666be3e7c6b6bdf68255fc4"
+  },
+  {
+   "name": "pyproject-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/pyproject-srpm-macros-1.23.2-1.el10.noarch.rpm",
+   "sha256": "2a327d92cfdfc01777296122434f70f12a360856f8bd729c5e286df0b5701ec7"
+  },
+  {
+   "name": "python-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/python-srpm-macros-3.12-11.el10.noarch.rpm",
+   "sha256": "9407f3815a6838cb1cb4691d623bad32658714b15ee3d98a482741ed3dc51953"
+  },
+  {
+   "name": "python3-audit",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/python3-audit-4.2.1-3.el10.x86_64.rpm",
+   "sha256": "d971303987c0c29a13309076ed6bebc587978fed1acf509a2db53dbff220e7d0"
+  },
+  {
+   "name": "python3-distro",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/python3-distro-1.9.0-5.el10.noarch.rpm",
+   "sha256": "bd6ca26d98a0cfb27817fa33a1750a950a5149c43fdcf129b936950e19859613"
+  },
+  {
+   "name": "python3-libselinux",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/python3-libselinux-3.11-2.el10.x86_64.rpm",
+   "sha256": "4e904e1999f4b5cbabefda1383612c30dfc88fc6ab3c6d9d730d3bd24ac692e0"
+  },
+  {
+   "name": "python3-libsemanage",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/python3-libsemanage-3.11-1.el10.x86_64.rpm",
+   "sha256": "ac231f7af0faf87818ec37d2b34aacd40f0b72279c6b594119dbc05336ec73e4"
+  },
+  {
+   "name": "python3-policycoreutils",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/python3-policycoreutils-3.11-1.el10.noarch.rpm",
+   "sha256": "e381715ca08331e1a9879eb80352022268888dbd55f246a8fe06067733e8f53e"
+  },
+  {
+   "name": "python3-rpm",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/python3-rpm-4.19.1.1-29.el10_3.alma.1.x86_64.rpm",
+   "sha256": "f1773927da47257b78443cdc65d94784e64503b91de7f2fb069003f16cf41c7a"
+  },
+  {
+   "name": "python3-setools",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/python3-setools-4.7.1-1.1.el10_3.x86_64.rpm",
+   "sha256": "9efef99f4b33ee9dd8d0f34a4b9afbaac5bf8e64d9f536bc89ea7cd4a3f10730"
+  },
+  {
+   "name": "qt6-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/qt6-srpm-macros-6.10.1-1.el10.noarch.rpm",
+   "sha256": "894de6c329420bfac338492dbd3c77c6100f22775702f395c4d212f082abd6dd"
+  },
+  {
+   "name": "redhat-rpm-config",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/redhat-rpm-config-296-1.el10.alma.2.noarch.rpm",
+   "sha256": "d8a082597eedfb402afa11285fc1f765a77baa237e968d7ca97bb89091b1cef2"
+  },
+  {
+   "name": "rpm",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/rpm-4.19.1.1-29.el10_3.alma.1.x86_64.rpm",
+   "sha256": "34cefecc0039d8456e61035059dde952bb723601c961602960c5ae4be1b9049a"
+  },
+  {
+   "name": "rpm-build",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/rpm-build-4.19.1.1-29.el10_3.alma.1.x86_64.rpm",
+   "sha256": "1ec65f1b632ec5b38a6a7fa43e14cb1fd689d1c03f3e94b71bce66181dec5390"
+  },
+  {
+   "name": "rpm-build-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/rpm-build-libs-4.19.1.1-29.el10_3.alma.1.x86_64.rpm",
+   "sha256": "fdc60ab49c27e0853ec8222387d00277a22aad23b87898994d366f5f4dca582d"
+  },
+  {
+   "name": "rpm-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/rpm-libs-4.19.1.1-29.el10_3.alma.1.x86_64.rpm",
+   "sha256": "102d57ac0b794a176f25639bb7e930789c648ec77887b59afa3dbd3dc76cd010"
+  },
+  {
+   "name": "rpm-plugin-selinux",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/rpm-plugin-selinux-4.19.1.1-29.el10_3.alma.1.x86_64.rpm",
+   "sha256": "e5a39b932256e4f864209b88abd7942a2aa040cf72e590ac9d3544c045f5f06f"
+  },
+  {
+   "name": "rpm-plugin-syslog",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/rpm-plugin-syslog-4.19.1.1-29.el10_3.alma.1.x86_64.rpm",
+   "sha256": "0fa946581dc8cbf7926ee83dcfe85f996a52f6f6591674f5bbb7c0ebf67a8859"
+  },
+  {
+   "name": "rpm-sign-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/rpm-sign-libs-4.19.1.1-29.el10_3.alma.1.x86_64.rpm",
+   "sha256": "8f6be724c33442bcf76107f0fd43018d4d47000174048edbf951baca49e185e8"
+  },
+  {
+   "name": "rust-toolset-srpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/Packages/rust-toolset-srpm-macros-1.97.1-5.el10_3.alma.1.noarch.rpm",
+   "sha256": "b9ceefdd234c924e9e2f5275157d0f3abb21804e704d2a0294b86e35ea3b50f7"
+  },
+  {
+   "name": "systemd",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/systemd-257-33.el10.alma.2.x86_64.rpm",
+   "sha256": "5d1cc58ad18c41d63e91787960384d8af6788cd69518009406fcf6c9808028c9"
+  },
+  {
+   "name": "systemd-libs",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/systemd-libs-257-33.el10.alma.2.x86_64.rpm",
+   "sha256": "f50011cbf6828b499a4bd296c7094151c3ebf7666c7f6ad37562e2c2168733fe"
+  },
+  {
+   "name": "systemd-pam",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/systemd-pam-257-33.el10.alma.2.x86_64.rpm",
+   "sha256": "3d1c486a1ae317b67b2a89725eb60ce6289c8f269d3ef6b8dcbb9680bd321d20"
+  },
+  {
+   "name": "systemd-rpm-macros",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/systemd-rpm-macros-257-33.el10.alma.2.noarch.rpm",
+   "sha256": "7c2c1576fe1dba2193162eef1d150b625a0b6ec4275aef8de3dc7e383717e1ae"
+  },
+  {
+   "name": "unzip",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/unzip-6.0-69.el10.x86_64.rpm",
+   "sha256": "d20d5b892a953f5e19b62b743b986bc92321cab0f5035f59f92a3644335624e6"
+  },
+  {
+   "name": "util-linux",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/util-linux-2.40.2-24.el10_3.24.x86_64.rpm",
+   "sha256": "2a84c28ccb0ab6c414c82d0a82497133d4debab9e209407d0c91cbba7641efe9"
+  },
+  {
+   "name": "util-linux-core",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/util-linux-core-2.40.2-24.el10_3.24.x86_64.rpm",
+   "sha256": "03dc9996407606dff6ed5ffa6936b86f15bb27f3a1ae4ab3c65cc351f972f41f"
+  },
+  {
+   "name": "zip",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/zip-3.0-45.el10.x86_64.rpm",
+   "sha256": "07af1dfdb517e0fd308a40757690a6080e4d5bcc688318360dd9a28c191bfa35"
+  },
+  {
+   "name": "zstd",
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/zstd-1.5.5-9.el10.x86_64.rpm",
+   "sha256": "adf51488a4145d632442fc3e6a6861500442fad7b25c5165c465b608beadb0ff"
+  }
+ ]
+}

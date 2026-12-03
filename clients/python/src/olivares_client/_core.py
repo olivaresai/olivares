@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: Apache-2.0
-"""Transport core for the Olivares AI control plane client.
+"""Transport core for the Olivares AI Python client.
 
 The hand-written half of the SDK: endpoint/auth/tenancy wiring for the opaque
 bearer tokens (olvs_/olvk_), the single error envelope mapped to
@@ -29,7 +29,7 @@ from ._operations import API_VERSION
 
 
 class _NoRedirects(_urlrequest.HTTPRedirectHandler):
-    """Refuse redirects outright. A control plane does not 3xx its JSON
+    """Refuse redirects outright. The Olivares AI server does not 3xx its JSON
     endpoints, and urllib's default handler would forward the bearer token and
     tenant header cross-origin AND silently convert a redirected POST into a
     body-less GET — both unacceptable for a credentialed API client. The 3xx
@@ -38,10 +38,8 @@ class _NoRedirects(_urlrequest.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
         return None
 
-#: The SDK's own semantic version. Pre-1.0 while the product is pre-1.0 (the
-#: policy's support windows bind from GA); from GA on, the MAJOR tracks the API
-#: contract major (``API_VERSION``).
-VERSION = "0.1.0"
+#: The SDK version. Its major follows the API contract major (``API_VERSION``).
+VERSION = "1.0.0"
 
 _RETRYABLE_GET_ONLY = {503}  # not_leader HA handoff — idempotent reads only
 

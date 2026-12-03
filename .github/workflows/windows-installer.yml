@@ -1,0 +1,45 @@
+# Purpose: Builds the Olivares AI setup for Windows from a stand-in package and checks it from outside (signature, contents, Linux environment, languages, documented options, engine helpers).
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+# The setup itself is built from the release's own package by release-candidate.yml; this check
+# runs scripts/test-windows-installer.sh on every change to what builds it.
+name: windows-installer
+
+on:
+  workflow_dispatch:
+  # A pull request runs it when it gets the ci:ready label, as every pull_request workflow here.
+  pull_request:
+    types: [labeled]
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-installer.yml"
+      - "packaging/windows/**"
+      - "scripts/test-windows-installer.sh"
+      - "scripts/test-windows-installer.ps1"
+      - "docs-site/src/content/docs/how-to/install-on-windows.md"
+      - "appliance/logos/assets/icon-*.png"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci:ready' && format('irrelevant-label-{0}', github.run_id) || '' }}windows-installer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  setup:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'ci:ready'
+    # Our own runners outside the public repository (Docker builds the Linux environment and the wizard).
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the Windows setup builds, is signed and carries what it must (scripts/test-windows-installer.sh)
+        timeout-minutes: 25
+        run: bash scripts/test-windows-installer.sh

@@ -1,0 +1,98 @@
+{
+  "title": "セキュリティ状態",
+  "loading": "セキュリティ状態を読み込んでいます…",
+  "confinement": {
+    "name": "隔離",
+    "unknown": "このノードは、セッションを何で隔離できるかを報告していません。",
+    "folder": "セッションは自分のフォルダーに隔離され（Landlock）、エンジンのファイルには届きません。",
+    "unconfined": "このホストではセッションはフォルダーに隔離されず、エンジンのユーザーが読めるものを読めます。",
+    "refused": "ここではセッションを開始できません：{{reason}}。Landlock を有効にしてから olivares doctor を実行してください。",
+    "native": "セッションはこのホストのプロセスとして動きます。コンテナランタイムが見つからないため、ここではセッションをコンテナに入れられません。",
+    "container": "セッションは既定ではこのホストのプロセスとして動き、求められたときは専用のコンテナで動きます。"
+  },
+  "ceilings": {
+    "name": "セッションの上限",
+    "applied": "各セッションは専用の systemd スコープで、メモリーとタスクの上限のもとで動作します。1 つのセッションがメモリーを使い切ったり、際限なくプロセスを作ったりすることはできません。",
+    "missing": "このホストでは、セッションがメモリーとタスクの上限なしで動作しています: {{reason}}。1 つのセッションがメモリーを使い切ったり、際限なくプロセスを作ったりできます。",
+    "shared": "エンジンはコンテナ内で動作しています。セッションには独自の上限がなく、コンテナの上限を共有します。",
+    "off": "セッションにはメモリーとタスクの上限が設定されていません。",
+    "unknown": "エンジンは起動時にこれを確認します。まだ確認していません。"
+  },
+  "signIn": {
+    "name": "サインイン",
+    "unknown": "このノードは、ユーザーのサインイン方法を報告していません。",
+    "passwordOnly": "パスワードでサインインします。",
+    "ssoOptional": "ID プロバイダーまたはパスワードでサインインできます。",
+    "ssoRequired": "ID プロバイダーが管理する人はそこからサインインする必要があります。",
+    "ssoRequiredUnenforced": "ID プロバイダーの必須化は保存されていますが、このビルドでは適用されません。パスワードでのサインインも引き続き可能です。",
+    "noStepUp": "管理上の変更で追加の確認は求められません。",
+    "stepUp": "管理上の変更で{{method}}を再度求めます。",
+    "method": {
+      "totp": "認証アプリのコード",
+      "passkey": "パスキー"
+    }
+  },
+  "audit": {
+    "name": "監査台帳",
+    "unknown": "このノードは、監査台帳が保たれているかを報告していません。",
+    "pending_other": "チェーンは {{count}} 件のイベントで保たれています。署名済みチェックポイントはまだありません（時間とともに作られます）。",
+    "attested_other": "チェーンは {{count}} 件のイベントで保たれ、イベント {{seq}} まで署名済みです。",
+    "broken": "チェーンまたは署名済みチェックポイントを検証できません。監査ページで場所を確認してください。"
+  },
+  "state": {
+    "unknown": "不明",
+    "refused": "セッション停止中",
+    "folder": "フォルダー",
+    "contained": "コンテナ",
+    "hostOnly": "ホストのみ",
+    "basic": "パスワード",
+    "stepUp": "追加確認",
+    "intact": "正常",
+    "broken": "破損",
+    "on": "有効",
+    "off": "無効",
+    "ceilings": {
+      "applied": "適用済み",
+      "missing": "なし",
+      "shared": "共有",
+      "off": "オフ",
+      "unknown": "不明"
+    }
+  },
+  "pageDescription": "このインストールがセッションを隔離し、人をサインインさせ、証跡を保つ方法です。",
+  "figures": {
+    "label": "ポスチャーの指標",
+    "blocksToday": "今日のブロック",
+    "sinceMidnight": "UTC の午前 0 時から",
+    "pointsOn": "有効な適用ポイント",
+    "ofTotal": "{{total}} 中 {{on}}",
+    "pointsCaption": "Claude Code・Codex・Grok Build のフック、推論プロキシ、MCP ゲート、A2A ゲート",
+    "guardrailsOn": "有効なガードレール",
+    "partOf": "Olivares AI {{edition}} に含まれます",
+    "blocksFrom": "{{points}} から、UTC の午前 0 時以降",
+    "blocksPartial": "一部のみ: {{points}} の件数はありません。"
+  },
+  "edition": {
+    "engineer": "Engineer",
+    "business": "Business"
+  },
+  "points": {
+    "title": "適用ポイント",
+    "unknown": "このノードは実行している適用ポイントを伝えていません。",
+    "claude_code_hook": "Claude Code フック",
+    "codex_hook": "Codex のフック",
+    "grok_hook": "Grok Build のフック",
+    "inference_proxy": "推論プロキシ",
+    "mcp_gate": "MCP ゲート",
+    "a2a_gate": "A2A ゲート",
+    "blocks_other": "今日 {{count}} 件のブロック",
+    "noCount": "拒否を台帳に書き込まないため、ここではブロック数を数えません。"
+  },
+  "recent": {
+    "title": "最近のブロック",
+    "empty": "記録されたブロックはありません。",
+    "unknown": "この台帳のビューではブロックを一覧できません。",
+    "by": "{{point}} · {{actor}}",
+    "unnamed": "記録がツール名を示していないツール呼び出し"
+  }
+}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -283,7 +283,7 @@ func verifyCursorReceipt(ctx context.Context, root *os.Root, prefix string, rec 
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(inv.Members, rec.Payload.Members) {
+	if !receiptMembersMatch(inv.Members, rec.Payload.Members, cursorLayout()) {
 		return refuse(KindDamaged, "cursor files do not match the receipt inventory")
 	}
 	return nil
@@ -367,7 +367,7 @@ func extractCursorPackage(ctx context.Context, root *os.Root, prefix, fetched st
 			if err := ensureDirAll(root, relative, 0o755); err != nil {
 				return nil, err
 			}
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if hdr.Size < 0 || hdr.Size > layout.Limits.MaxMemberBytes || expanded > layout.Limits.MaxExpandedBytes-hdr.Size {
 				return nil, refuse(KindResponseTooLarge, "archive member or expanded size exceeds policy")
 			}

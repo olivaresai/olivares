@@ -1,40 +1,40 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# check-run-table.sh <run-id> — la TABLA de una corrida: por job, veredicto, duracion, paso mas
-# caro, y los pasos saltados que SI cuestan cobertura.
+# check-run-table.sh <run-id> — the TABLE of a run: per job, verdict, duration, most
+# expensive step, and the skipped steps that DO cost coverage.
 #
-# Es la implementacion del modo `--tabla` que pidio para `check-run-skipped-steps.sh`.
+# It is the implementation of the `--tabla` mode that asked for `check-run-skipped-steps.sh`.
 #
-# ⛔ VIVE APARTE PORQUE SU HUESPED NO EXISTE. Medido dos veces —07:5xZ y 10:1xZ—:
-# `scripts/check-run-skipped-steps.sh` NO esta en `origin/main` NI en ninguno de los claims
-# publicados de (`git ls-tree` sobre cada uno: cero las dos veces). Injertar un modo en un
-# fichero que no puedo leer seria escribir contra un contrato imaginado. Esto es la MISMA logica,
-# con su bateria, lista para pegarse dentro cuando el huesped aparezca — y mientras tanto sirve
-# sola, que es mejor que esperar: su primera corrida ya encontro dos saltos reales.
+# ⛔ IT LIVES APART BECAUSE ITS HOST DOES NOT EXIST. Measured twice —07:5xZ and 10:1xZ—:
+# `scripts/check-run-skipped-steps.sh` is NOT in `origin/main` NOR in any of the published
+# claims of (`git ls-tree` over each one: zero both times). Grafting a mode into a
+# file that I cannot read would be writing against an imagined contract. This is the SAME logic,
+# with its battery, ready to be pasted inside when the host appears — and meanwhile it works
+# on its own, which is better than waiting: its first run already found two real skips.
 #
-# QUE IMPRIME, por job: veredicto · duracion · paso mas caro; y para los jobs con pasos SALTADOS,
-# cuales. Todo derivado de la API (`steps[].started_at/completed_at`), nunca de la duracion del job.
+# WHAT IT PRINTS, per job: verdict · duration · most expensive step; and for jobs with SKIPPED steps,
+# which ones. All derived from the API (`steps[].started_at/completed_at`), never from the job's duration.
 #
-# ⛔ rc 2 MIENTRAS EL RUN ESTE EN VUELO, y no es prudencia: Midio **14 jobs a las 06:12Z y 15
-# al cerrar**. Una tabla tomada en vuelo enseña un job de menos y se lee igual que una completa.
-# Un `skipped` a mitad de corrida tampoco es un `skipped` final: puede no haber arrancado aun.
+# ⛔ rc 2 WHILE THE RUN IS IN FLIGHT, and it is not prudence: Measured **14 jobs at 06:12Z and 15
+# on closing**. A table taken in flight shows one job fewer and reads the same as a complete one.
+# A `skipped` in the middle of a run is not a final `skipped` either: it may not have started yet.
 #
-# 0 tabla completa y ningun job con saltados · 1 hay jobs con pasos saltados · 2 NO HE PODIDO MIRAR.
+# 0 complete table and no job with skips · 1 there are jobs with skipped steps · 2 COULD NOT LOOK.
 set -u -o pipefail
 RUN="${1:-}"
-# ⛔ EL REPOSITORIO NO SE FIJA EN EL CODIGO, Y SE RESUELVE TARDE. El valor por defecto era el slug
-# del repositorio privado escrito a mano, y este guion VIAJA en el export: el arbol publico nombraba
-# ese repositorio como su destino por defecto. `lint:export` lo caza en la clase «founder bare name /
-# private org-or-domain» y tenia razon. El slug NO se repite en este comentario, porque una
-# explicacion que cita la fuga la vuelve a filtrar.
+# ⛔ THE REPOSITORY IS NOT PINNED IN THE CODE, AND IT IS RESOLVED LATE. The default value was the slug
+# of the private repository written by hand, and this script TRAVELS in the export: the public tree named
+# that repository as its default destination. `lint:export` catches it in the class «founder bare name /
+# private org-or-domain» and was right. The slug is NOT repeated in this comment, because an
+# explanation that quotes the leak leaks it again.
 #
-# ⛔ Y SE RESUELVE AL USARLO, NO AL ARRANCAR, y eso lo dicto una prueba: resolverlo arriba llamaba a
-# `gh repo view` en cada invocacion y rompio el caso `hermetico` de la bateria —un guion que no va a
-# tocar la red no debe preguntarle a nadie quien es—. Orden de menos a mas suposicion: la variable
-# explicita, `GITHUB_REPOSITORY` (existe en toda corrida de Actions) y el remoto del directorio. Si
-# ninguna contesta NO se adivina: 2 «no he podido mirar», la tercera respuesta de siempre.
+# ⛔ AND IT IS RESOLVED WHEN USED, NOT AT STARTUP, and a test dictated that: resolving it at the top called
+# `gh repo view` on every invocation and broke the `hermetic` case of the battery —a script that is not going to
+# touch the network must not ask anyone who it is—. Order from least to most assumption: the
+# explicit variable, `GITHUB_REPOSITORY` (exists in every Actions run) and the directory's remote. If
+# none answers it is NOT guessed: 2 «could not look», the third answer as always.
 REPO=""
 repo_slug() {
 	[ -n "$(repo_slug)" ] && { printf '%s' "$(repo_slug)"; return 0; }
@@ -56,11 +56,11 @@ else
 fi
 printf '%s' "$J" | jq -e . >/dev/null 2>&1 || { echo "check-run-table: ⛔ COULD NOT CHECK: unreadable JSON" >&2; exit 2; }
 
-# ⛔ EL RUN SE PREGUNTA AL RUN, NO A SUS JOBS. Mirar solo `/jobs` confunde «todos los jobs que hay
-# AHORA han terminado» con «el run ha CERRADO», y son cosas distintas: GitHub materializa los jobs
-# por tandas. Lo midio — **14 jobs a las 06:12Z y 15 al cerrar** — y una tabla tomada en esa
-# ventana enseña un job de menos y **se lee igual que una completa**. Mi guarda de «en vuelo»
-# tenia dentro el agujero que esa guarda existe para tapar. Lo cazo the reviewer (A-01).
+# ⛔ THE RUN IS ASKED OF THE RUN, NOT OF ITS JOBS. Looking only at `/jobs` confuses «all the jobs that exist
+# NOW have finished» with «the run has CLOSED», and they are different things: GitHub materializes the jobs
+# in batches. Measured it — **14 jobs at 06:12Z and 15 on closing** — and a table taken in that
+# window shows one job fewer and **reads the same as a complete one**. My «in flight» guard
+# had inside it the hole that guard exists to plug. the reviewer caught it (A-01).
 if [ -n "${OLIVARES_TABLA_JSON:-}" ]; then
   EST=$(printf '%s' "$J" | jq -r '.run.status // empty')
   [ -n "$EST" ] || { echo "check-run-table: ⛔ COULD NOT CHECK: fixture has no \`run.status\`." >&2
@@ -75,11 +75,11 @@ if [ "$EST" != "completed" ]; then
   exit 2
 fi
 
-TOT=$(printf '%s' "$J" | jq '.jobs|length')
-[ "${TOT:-0}" -gt 0 ] || { echo "check-run-table: ⛔ COULD NOT CHECK: no jobs in ${RUN}" >&2; exit 2; }
+TOTAL_JOBS=$(printf '%s' "$J" | jq '.jobs|length')
+[ "${TOTAL_JOBS:-0}" -gt 0 ] || { echo "check-run-table: ⛔ COULD NOT CHECK: no jobs in ${RUN}" >&2; exit 2; }
 VUELO=$(printf '%s' "$J" | jq '[.jobs[]|select(.status!="completed")]|length')
 if [ "${VUELO:-0}" -gt 0 ]; then
-  echo "check-run-table: ⛔ COULD NOT CHECK: ${VUELO} of ${TOT} job(s) are still running." >&2
+  echo "check-run-table: ⛔ COULD NOT CHECK: ${VUELO} of ${TOTAL_JOBS} job(s) are still running." >&2
   echo "  A table captured during a run can look complete while omitting jobs." >&2
   echo "  One run had 14 jobs at 06:12Z and 15 when finished. Rerun this check after completion." >&2
   exit 2
@@ -96,35 +96,35 @@ fi
 # expensive step. Report each explicitly. Keep `or` inside select: `select(A) or (B)`
 # is a selection followed by disjunction, not select(A or B), and fails before the
 # probe with jq's diagnostic.
-SIN=$(printf '%s' "$J" | jq -r '[.jobs[]|select((has("steps")|not) or (.steps==null))|.name]|join(", ")' 2>/dev/null)
-if [ -n "${SIN:-}" ]; then
-  echo "check-run-table: ⛔ COULD NOT CHECK: job(s) with missing or null \`steps\` list: ${SIN}." >&2
+NO_STEPS=$(printf '%s' "$J" | jq -r '[.jobs[]|select((has("steps")|not) or (.steps==null))|.name]|join(", ")' 2>/dev/null)
+if [ -n "${NO_STEPS:-}" ]; then
+  echo "check-run-table: ⛔ COULD NOT CHECK: job(s) with missing or null \`steps\` list: ${NO_STEPS}." >&2
   echo "  The JSON is incomplete; this does not prove the jobs have no steps." >&2; exit 2
 fi
-VACIO=$(printf '%s' "$J" | jq -r '[.jobs[]|select((.steps|type=="array") and (.steps|length==0))|.name]|join(", ")' 2>/dev/null)
-if [ -n "${VACIO:-}" ]; then
-  echo "check-run-table: ⛔ COULD NOT CHECK: job(s) with no steps: ${VACIO}." >&2
+EMPTY_STEPS=$(printf '%s' "$J" | jq -r '[.jobs[]|select((.steps|type=="array") and (.steps|length==0))|.name]|join(", ")' 2>/dev/null)
+if [ -n "${EMPTY_STEPS:-}" ]; then
+  echo "check-run-table: ⛔ COULD NOT CHECK: job(s) with no steps: ${EMPTY_STEPS}." >&2
   echo "  An empty list leaves nothing to inspect; it does not prove the job needs no work." >&2; exit 2
 fi
 
-REGLAS="${OLIVARES_SKIPS_FILE:-scripts/lib/skips-estructurales.txt}"
-[ -r "$REGLAS" ] || { echo "check-run-table: ⛔ COULD NOT CHECK: cannot read shared predicate $REGLAS." >&2
+RULES="${OLIVARES_SKIPS_FILE:-scripts/lib/skips-estructurales.txt}"
+[ -r "$RULES" ] || { echo "check-run-table: ⛔ COULD NOT CHECK: cannot read shared predicate $RULES." >&2
                       echo "  The predicate's maintainer publishes it. Without it, every skip would be" >&2
                       echo "  treated as substantive, making the table noisy." >&2; exit 2; }
-EXENTOS=$(sed -n 's/^exacto:"\(.*\)"$/\1/p' "$REGLAS" | jq -R . | jq -s .) || {
-  echo "check-run-table: ⛔ COULD NOT CHECK: could not read rules from $REGLAS." >&2; exit 2; }
-NREG=$(printf '%s' "$EXENTOS" | jq 'length')
-[ "${NREG:-0}" -gt 0 ] || { echo "check-run-table: ⛔ COULD NOT CHECK: $REGLAS declares no rules using \`exacto:\`." >&2; exit 2; }
+EXEMPT=$(sed -n 's/^exacto:"\(.*\)"$/\1/p' "$RULES" | jq -R . | jq -s .) || {
+  echo "check-run-table: ⛔ COULD NOT CHECK: could not read rules from $RULES." >&2; exit 2; }
+N_RULES=$(printf '%s' "$EXEMPT" | jq 'length')
+[ "${N_RULES:-0}" -gt 0 ] || { echo "check-run-table: ⛔ COULD NOT CHECK: $RULES declares no rules using \`exacto:\`." >&2; exit 2; }
 
-FILA=$(mktemp "${TMPDIR:-/tmp}/tabla.XXXXXX") || exit 2
-trap 'rm -f "$FILA"' EXIT
-printf '%s' "$J" | jq -r --argjson exentos "$EXENTOS" '
+TABLE_FILE=$(mktemp "${TMPDIR:-/tmp}/table.XXXXXX") || exit 2
+trap 'rm -f "$TABLE_FILE"' EXIT
+printf '%s' "$J" | jq -r --argjson exempt "$EXEMPT" '
   def dur(s): if s.started_at and s.completed_at
               then ((s.completed_at|fromdateiso8601) - (s.started_at|fromdateiso8601)) else 0 end;
   .jobs[] |
   . as $j |
   ([.steps[] | {n: .name, d: dur(.), c: .conclusion}]) as $st |
-  ($st | map(select(.c=="skipped") | .n)) as $todos |
+  ($st | map(select(.c=="skipped") | .n)) as $all_skipped |
   # Warnings that fire everywhere hide lost coverage: run 33291332689 marked 9 of 11
   # jobs, usually because `report failure` under if: failure() and action Post Run
   # steps were structurally skipped on success. Separate these from substantive skips.
@@ -136,29 +136,29 @@ printf '%s' "$J" | jq -r --argjson exentos "$EXENTOS" '
   # structure, not an enumerated list; names change together across setup-go bumps.
   # Measured: all three Post Run skips paired, zero orphans.
   ([$st[].n] | map(select(startswith("Run ")))) as $runs |
-  ($todos | map(select(
+  ($all_skipped | map(select(
       . as $n
-      | ($exentos | index($n) != null)
+      | ($exempt | index($n) != null)
         or (($n | startswith("Post Run ")) and (($runs | index($n | sub("^Post ";""))) != null))
       | not))) as $skip |
-  ($todos | length) as $nskiptot |
-  ($st | max_by(.d)) as $caro |
-  ([$st[].d] | add) as $suma |
-  "\(.name)\t\(.conclusion // "-")\t\($suma)\t\($caro.n // "-")\t\($caro.d // 0)\t\($skip|length)\t\($nskiptot)\t\($skip|join(" · "))"
-# ⛔ EL CAMPO DE TEXTO VA EL ULTIMO, y no es estetica: el TABULADOR es «IFS whitespace», asi que
-# bash COLAPSA las secuencias de tabuladores en un solo delimitador. Con la lista de saltos vacia
-# —el caso normal— el campo desaparecia y el contador de la derecha se leia en su sitio: el
-# recuento estructural salia siempre 0 y su linea no se imprimia nunca. El sintoma parecia del
-# sujeto y era del formato.
-' > "$FILA" || { echo "check-run-table: ⛔ COULD NOT CHECK: jq expression failed on jobs for ${RUN}." >&2; exit 2; }
-[ -s "$FILA" ] || { echo "check-run-table: ⛔ COULD NOT CHECK: table is empty despite ${TOT} job(s)." >&2; exit 2; }
-CON=0
-while IFS=$'\t' read -r nombre veredicto suma caro cd nskip ntot skips; do
-  printf '  %-18s %-9s %5ss   slowest: %-46s %4ss\n' "$nombre" "$veredicto" "$suma" "${caro:0:46}" "$cd"
-  [ "${nskip:-0}" -gt 0 ] && CON=$((CON+1))
+  ($all_skipped | length) as $nskiptot |
+  ($st | max_by(.d)) as $slowest |
+  ([$st[].d] | add) as $total_dur |
+  "\(.name)\t\(.conclusion // "-")\t\($total_dur)\t\($slowest.n // "-")\t\($slowest.d // 0)\t\($skip|length)\t\($nskiptot)\t\($skip|join(" · "))"
+# ⛔ THE TEXT FIELD GOES LAST, and it is not aesthetics: the TAB is «IFS whitespace», so
+# bash COLLAPSES sequences of tabs into a single delimiter. With the skip list empty
+# —the normal case— the field disappeared and the counter on the right was read in its place: the
+# structural count always came out 0 and its line was never printed. The symptom seemed to belong to the
+# subject and was in the format.
+' > "$TABLE_FILE" || { echo "check-run-table: ⛔ COULD NOT CHECK: jq expression failed on jobs for ${RUN}." >&2; exit 2; }
+[ -s "$TABLE_FILE" ] || { echo "check-run-table: ⛔ COULD NOT CHECK: table is empty despite ${TOTAL_JOBS} job(s)." >&2; exit 2; }
+WITH_SKIPS=0
+while IFS=$'\t' read -r job_name verdict total_dur slowest cd nskip ntot skips; do
+  printf '  %-18s %-9s %5ss   slowest: %-46s %4ss\n' "$job_name" "$verdict" "$total_dur" "${slowest:0:46}" "$cd"
+  [ "${nskip:-0}" -gt 0 ] && WITH_SKIPS=$((WITH_SKIPS+1))
   [ "${nskip:-0}" -gt 0 ] && printf '  %-18s   ⚠ %s NONSTRUCTURAL skipped step(s): %s\n' "" "$nskip" "$skips"
-  est=$(( ${ntot:-0} - ${nskip:-0} ))
-  [ "$est" -gt 0 ] && printf '  %-18s     (%s structural skipped step(s): reporter/Post Run)\n' "" "$est"
-done < "$FILA"
-echo "  ── ${TOT} job(s); ${CON} with nonstructural skips"
-[ "${CON:-0}" -eq 0 ]
+  structural_n=$(( ${ntot:-0} - ${nskip:-0} ))
+  [ "$structural_n" -gt 0 ] && printf '  %-18s     (%s structural skipped step(s): reporter/Post Run)\n' "" "$structural_n"
+done < "$TABLE_FILE"
+echo "  ── ${TOTAL_JOBS} job(s); ${WITH_SKIPS} with nonstructural skips"
+[ "${WITH_SKIPS:-0}" -eq 0 ]

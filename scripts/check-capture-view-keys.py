@@ -1,73 +1,73 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# Comprueba que las entradas de `VIEWS` en `web/e2e/docs-captures.spec.ts` sólo usen claves que su
-# propio tipo declara. rc: 0 al día · 1 hay una clave no declarada · 2 no he podido mirar.
+# Checks that the `VIEWS` entries in `web/e2e/docs-captures.spec.ts` only use keys that their
+# own type declares. rc: 0 up to date · 1 an undeclared key exists · 2 could not look.
 #
-# ⛔ POR QUE EXISTE, Y NO ES ESTILO. Medido el 2026-08-30 sobre `main`: el arnés invoca
-#    `view.despues` (`docs-captures.spec.ts:908`) y DOS entradas la usan, pero **`despues` no está
-#    en el tipo de `VIEWS`** — sólo `prepara`. En TypeScript eso sería un error de compilación… si
-#    algún `tsconfig` mirara el fichero, y **ninguno lo mira**: `tsconfig.app.json` incluye sólo
-#    `src`, `tsconfig.node.json` sólo `vite.config.ts`, y nada menciona `e2e`. Verificado hoy, con
-#    la línea delante. Así que el desacuerdo entre el tipo y el uso vive ahí sin que nada lo vea.
+# ⛔ WHY IT EXISTS, AND IT IS NOT STYLE. Measured on 2026-08-30 on `main`: the harness invokes
+#    `view.despues` (`docs-captures.spec.ts:908`) and TWO entries use it, but **`despues` is not
+#    in the type of `VIEWS`** — only `prepara`. In TypeScript that would be a compile error… if
+#    any `tsconfig` looked at the file, and **none does**: `tsconfig.app.json` includes only
+#    `src`, `tsconfig.node.json` only `vite.config.ts`, and nothing mentions `e2e`. Verified today, with
+#    the line in front of me. So the disagreement between the type and the usage lives there unseen.
 #
-# ⛔ Y EL DAÑO NO ES EL TIPO DESACTUALIZADO: ES EL TYPO SILENCIOSO. El arnés hace
-#    `if (view.despues) await view.despues(page)`. Una entrada que escriba `despuess`, o que use
-#    `prepara` creyendo que es lo mismo, **no falla**: la condición sale falsa, no se pincha nada y
-#    la captura se guarda igual — con la pestaña POR DEFECTO — mientras su `id` promete el estado
-#    interno. Es la peor forma de verde que hay en este repositorio: la foto existe, el fichero
-#    pesa, el gate pasa, y enseña la pantalla equivocada. Ya pasó una vez con otra cara y por eso
-#    la propia spec dice de sí misma *«una captura que se guardara con el esqueleto puesto pasaría
-#    cualquier comprobación de “existe el fichero”, y ya pasó una vez»* (`:591-593`).
+# ⛔ AND THE HARM IS NOT THE OUTDATED TYPE: IT IS THE SILENT TYPO. The harness does
+#    `if (view.despues) await view.despues(page)`. An entry that writes `despuess`, or that uses
+#    `prepara` thinking it is the same thing, **does not fail**: the condition comes out false, nothing is clicked and
+#    the capture is saved anyway — with the DEFAULT tab — while its `id` promises the
+#    internal state. It is the worst form of green in this repository: the photo exists, the file
+#    has weight, the gate passes, and it shows the wrong screen. It already happened once in another guise, which is why
+#    the spec itself says of itself *«a capture saved with the skeleton still showing would pass
+#    any “the file exists” check, and it already happened once»* (`:591-593`).
 #
-# ⇒ Este gate compara las claves USADAS contra las DECLARADAS, que es la comprobación que `tsc`
-#   haría si mirase el fichero. No sustituye a meterlo en un `tsconfig` —eso sería mejor y es de
-#   quien gobierne la configuración del web—; corta el caso concreto mientras tanto.
+# ⇒ This gate compares the USED keys against the DECLARED ones, which is the check `tsc`
+#   would do if it looked at the file. It does not replace putting it in a `tsconfig` —that would be better and belongs to
+#   whoever governs the web configuration—; it cuts off the concrete case in the meantime.
 import re
 import sys
 
-RC_LIMPIO, RC_HALLAZGO, RC_UNAVAILABLE = 0, 1, 2
+RC_CLEAN, RC_FINDING, RC_UNAVAILABLE = 0, 1, 2
 
 RUTA = "web/e2e/docs-captures.spec.ts"
 
 
-def _blanquea(m):
-    """Sustituye por espacios del MISMO largo, para no mover ni un indice."""
+def _blank_match(m):
+    """Replaces with spaces of the SAME length, so as not to move a single index."""
     return " " * (m.end() - m.start())
 
 
 def sin_prosa(src):
-    """Quita comentarios y cadenas. NO es higiene: es la diferencia entre medir y contar prosa.
+    """Strips comments and strings. This is NOT hygiene: it is the difference between measuring and counting prose.
 
-    ⛔ CALIBRADO CONTRA EL FICHERO REAL, y sin esto la sonda miente en las dos direcciones. Medido
-       sobre `docs-captures.spec.ts`: `\bview\.` casa **cinco** veces con `adoption-view.tsx`, que
-       es un NOMBRE DE FICHERO citado en prosa, y aparecen `vista.id` / `vista.heading` /
-       `vista.path` que viven **solo dentro de comentarios en castellano**. Un gate que contara eso
-       inventaria claves y se apagaria a la primera.
+    ⛔ CALIBRATED AGAINST THE REAL FILE, and without this the probe lies in both directions. Measured
+       on `docs-captures.spec.ts`: `\bview\.` matches **five** times against `adoption-view.tsx`, which
+       is a FILE NAME quoted in prose, and there appear `vista.id` / `vista.heading` /
+       `vista.path` that live **only inside comments in Spanish**. A gate that counted that would
+       invent keys and be switched off at the first chance.
 
-    ⛔⛔ Y LA VERSION ANTERIOR BLANQUEABA LA PLANTILLA ENTERA, `${...}` INCLUIDO — que es CODIGO, no
-       prosa. El dano era un falso negativo del caso INSIGNIA de este gate: una invocacion escrita
-       dentro de una plantilla (`page.goto(`/x/$-{view.despuess}`)`, sin el guion) es un typo que
-       nada satisface jamas, y salia **rc 0**. Comprobado a mano ANTES de tocar nada: el token no
-       sobrevivia a la limpieza.
+    ⛔⛔ AND THE PREVIOUS VERSION BLANKED THE WHOLE TEMPLATE, `${...}` INCLUDED — which is CODE, not
+       prose. The harm was a false negative of this gate's FLAGSHIP case: an invocation written
+       inside a template (`page.goto(`/x/$-{view.despuess}`)`, without the hyphen) is a typo that
+       nothing ever satisfies, and it came out **rc 0**. Checked by hand BEFORE touching anything: the token
+       did not survive the cleanup.
 
-       Y dejaba huella en el propio gate: la lista `- {"id", "path"}` de mas abajo se escribio a
-       mano para callar el falso positivo «gancho muerto» de dos claves que SI se invocan… dentro
-       de plantillas. Una exencion a mano tapando el agujero de la sonda en vez de arreglarla.
+       And it left a trace in the gate itself: the `- {"id", "path"}` list further down was written by
+       hand to silence the «dead hook» false positive of two keys that ARE invoked… inside
+       templates. A hand-made exemption covering the probe's hole instead of fixing it.
     """
     return _sin_cadenas(src)
 
 
-def _fin_cadena(src, i):
-    """Indice pasado el cierre de la cadena que abre en `i`. Sin cierre: fin de linea."""
-    comilla, j, n = src[i], i + 1, len(src)
+def _string_end(src, i):
+    """Index past the close of the string that opens at `i`. No close: end of line."""
+    quote, j, n = src[i], i + 1, len(src)
     while j < n:
         if src[j] == "\\":
             j += 2
             continue
-        if src[j] == comilla:
+        if src[j] == quote:
             return j + 1
         if src[j] == "\n":
             return j
@@ -75,29 +75,29 @@ def _fin_cadena(src, i):
     return n
 
 
-def _fin_interp(src, i):
-    """Indice pasado el `}` que cierra la interpolacion cuya llave abre en `i`."""
-    prof, j, n = 0, i, len(src)
+def _interp_end(src, i):
+    """Index past the `}` that closes the interpolation whose brace opens at `i`."""
+    depth, j, n = 0, i, len(src)
     while j < n:
         c = src[j]
         if c in "'\"":
-            j = _fin_cadena(src, j)
+            j = _string_end(src, j)
             continue
         if c == "`":
-            j = _fin_plantilla(src, j)
+            j = _template_end(src, j)
             continue
         if c == "{":
-            prof += 1
+            depth += 1
         elif c == "}":
-            prof -= 1
-            if prof == 0:
+            depth -= 1
+            if depth == 0:
                 return j + 1
         j += 1
     return n
 
 
-def _fin_plantilla(src, i):
-    """Indice pasado el cierre de la plantilla que abre en `i`."""
+def _template_end(src, i):
+    """Index past the close of the template that opens at `i`."""
     j, n = i + 1, len(src)
     while j < n:
         if src[j] == "\\":
@@ -106,17 +106,17 @@ def _fin_plantilla(src, i):
         if src[j] == "`":
             return j + 1
         if src[j : j + 2] == "${":
-            j = _fin_interp(src, j + 1)
+            j = _interp_end(src, j + 1)
             continue
         j += 1
     return n
 
 
 def _sin_cadenas(src):
-    """Blanquea comentarios y cadenas CONSERVANDO el codigo de las interpolaciones.
+    """Blanks comments and strings KEEPING the code of the interpolations.
 
-    Devuelve una cadena del MISMO largo (espacios, y respeta los saltos), que es lo que permite que
-    el recorte por posiciones de mas abajo siga valiendo.
+    Returns a string of the SAME length (spaces, and it respects line breaks), which is what lets
+    the position-based slicing further down stay valid.
     """
     fuera = list(src)
 
@@ -139,7 +139,7 @@ def _sin_cadenas(src):
             blanquea(i, j)
             i = j
         elif c in "'\"":
-            j = _fin_cadena(src, i)
+            j = _string_end(src, i)
             blanquea(i, j)
             i = j
         elif c == "`":
@@ -154,11 +154,11 @@ def _sin_cadenas(src):
                     j += 1
                     break
                 elif src[j : j + 2] == "${":
-                    fin = _fin_interp(src, j + 1)
+                    end = _interp_end(src, j + 1)
                     blanquea(j, j + 2)
-                    fuera[j + 2 : fin - 1] = list(_sin_cadenas(src[j + 2 : fin - 1]))
-                    blanquea(fin - 1, fin)
-                    j = fin
+                    fuera[j + 2 : end - 1] = list(_sin_cadenas(src[j + 2 : end - 1]))
+                    blanquea(end - 1, end)
+                    j = end
                 else:
                     blanquea(j, j + 1)
                     j += 1
@@ -168,10 +168,10 @@ def _sin_cadenas(src):
     return "".join(fuera)
 
 
-FORMAS = (
-    # ⛔ ESTA LISTA ES A MANO Y NO PUEDE DEJAR DE SERLO: son formas sintacticas de JavaScript, y no
-    #    hay forma de derivarlas sin un parser. Lo que SI se puede es no fiarse de ella —ver
-    #    `usos_no_modelados`—, que es la diferencia entre una lista incompleta y una lista que miente.
+BINDING_FORMS = (
+    # ⛔ THIS LIST IS HAND-MADE AND CANNOT STOP BEING SO: these are JavaScript syntactic forms, and there
+    #    is no way to derive them without a parser. What CAN be done is not to trust it —see
+    #    `usos_no_modelados`—, which is the difference between an incomplete list and a list that lies.
     r"for\s*\(\s*(?:const|let|var)\s+(\w+)\s+of\s+VIEWS\b",
     r"VIEWS\s*\.\s*(?:map|forEach|filter|find|flatMap)\s*\(\s*\(?\s*(\w+)",
     r"(\w+)\s*:\s*\(typeof\s+VIEWS\)\[number\]",
@@ -179,107 +179,107 @@ FORMAS = (
 
 
 def usos_no_modelados(limpio):
-    """Sitios donde el codigo TOCA `VIEWS` de una forma que este gate no sabe leer.
+    """Places where the code TOUCHES `VIEWS` in a way this gate does not know how to read.
 
-    ⛔ SIN ESTO, LA LISTA DE FORMAS MIENTE EN SILENCIO. Ya habia una guarda para «ninguna ligadura»
-       (rc 2), y eso cubre el caso facil: una spec entera escrita de otra manera. **No cubre el
-       caso mixto, que es el que se da en la vida real**: un `for … of VIEWS` que la lista SI
-       modela conviviendo con un `VIEWS.reduce((acc, v) => …)` que no. Entonces la guarda pasa
-       —hay ligaduras— y las invocaciones del segundo son invisibles. Medido con un fichero de
-       prueba: `v.despuess`, un typo de invocacion, salia **rc 0 «sin hallazgos»**.
+    ⛔ WITHOUT THIS, THE LIST OF FORMS LIES SILENTLY. There was already a guard for «no binding»
+       (rc 2), and that covers the easy case: a whole spec written another way. **It does not cover the
+       mixed case, which is the one that happens in real life**: a `for … of VIEWS` that the list DOES
+       model living alongside a `VIEWS.reduce((acc, v) => …)` that it does not. Then the guard passes
+       —there are bindings— and the invocations of the second are invisible. Measured with a test
+       file: `v.despuess`, an invocation typo, came out **rc 0 «no findings»**.
 
-       Asi que la lista sigue siendo a mano y deja de ser una promesa: cada mencion a `VIEWS` que no
-       caiga ni en la declaracion ni en una forma modelada se NOMBRA, y el gate dice que no pudo
-       mirar en vez de decir que esta limpio.
+       So the list stays hand-made and stops being a promise: every mention of `VIEWS` that falls
+       neither in the declaration nor in a modeled form is NAMED, and the gate says it could not
+       look instead of saying it is clean.
     """
-    cubierto = []
-    for pat in FORMAS + (r"const\s+VIEWS\b", r"typeof\s+VIEWS\b"):
-        cubierto += [m.span() for m in re.finditer(pat, limpio)]
+    covered = []
+    for pat in BINDING_FORMS + (r"const\s+VIEWS\b", r"typeof\s+VIEWS\b"):
+        covered += [m.span() for m in re.finditer(pat, limpio)]
     sueltos = []
     for m in re.finditer(r"\bVIEWS\b", limpio):
-        if not any(a <= m.start() < b for a, b in cubierto):
+        if not any(a <= m.start() < b for a, b in covered):
             sueltos.append(limpio.count("\n", 0, m.start()) + 1)
     return sueltos
 
 
 def ligaduras(limpio):
-    """Nombres de variable que REPRESENTAN una entrada de VIEWS, DERIVADOS del codigo.
+    """Variable names that REPRESENT an entry of VIEWS, DERIVED from the code.
 
-    ⛔ NO SE FIJAN A MANO. Hoy la unica es `view` (`for (const view of VIEWS)`), pero escribir
-       «view» en el gate seria una lista de un elemento que caduca en cuanto alguien renombre o
-       añada un `.map`. Se buscan las formas por las que un nombre QUEDA LIGADO a una entrada.
+    ⛔ THEY ARE NOT FIXED BY HAND. Today the only one is `view` (`for (const view of VIEWS)`), but writing
+       «view» in the gate would be a one-element list that expires as soon as someone renames or
+       adds a `.map`. The forms through which a name BECOMES BOUND to an entry are searched for.
     """
     n = set()
-    for pat in FORMAS:
+    for pat in BINDING_FORMS:
         n |= set(re.findall(pat, limpio))
     return n
 
 
 def razon_de_existir():
-    """Comprueba —no recita— si algun `tsconfig` mira `e2e/`, que es la premisa de este gate.
+    """Checks —does not recite— whether any `tsconfig` looks at `e2e/`, which is this gate's premise.
 
-    ⛔ ESTA FRASE SE IMPRIMIA COMO VEREDICTO SIN COMPROBARSE: «NINGUN tsconfig incluye `e2e/`». Se
-       verifico UNA vez a mano, y desde entonces se afirmaba en cada rojo. El dia que alguien meta
-       `e2e/` en un tsconfig —que seria lo DESEABLE, y la cabecera de este fichero lo dice— el gate
-       seguiria diciendo que nadie lo hace, y su propia razon de existir se volveria falsa mientras
-       la sigue imprimiendo. Una garantia escrita donde no hay control.
+    ⛔ THIS SENTENCE WAS PRINTED AS A VERDICT WITHOUT BEING CHECKED: «NO tsconfig includes `e2e/`». It was
+       verified ONCE by hand, and since then it was asserted on every red. The day someone puts
+       `e2e/` in a tsconfig —which would be DESIRABLE, and the header of this file says so— the gate
+       would keep saying nobody does, and its own reason for existing would become false while
+       it keeps printing it. A guarantee written where there is no control.
 
-       Se mide por SUBCADENA y no parseando: un `tsconfig` es JSONC —comentarios de bloque, comas
-       colgantes— y tres intentos de parsearlo aqui fallaron. Para la pregunta que se hace, «¿alguno
-       NOMBRA e2e?», la subcadena es suficiente y se equivoca hacia el lado seguro: si aparece en un
-       comentario, deja de afirmar en vez de afirmar de mas.
+       It is measured by SUBSTRING and not by parsing: a `tsconfig` is JSONC —block comments, trailing
+       commas— and three attempts to parse it here failed. For the question being asked, «does any
+       NAME e2e?», the substring is enough and errs on the safe side: if it appears in a
+       comment, it stops asserting instead of asserting too much.
     """
     import glob
     source_files = sorted(glob.glob("web/tsconfig*.json"))
     if not source_files:
         return ("could not check whether any `tsconfig` includes `e2e/`: none were found "
                 "(has the path changed?), so this check cannot confirm its premise")
-    nombran = []
+    naming = []
     for f in source_files:
         try:
             if "e2e" in open(f, encoding="utf-8").read():
-                nombran.append(f)
+                naming.append(f)
         except OSError as e:
             return f"could not read {f} ({type(e).__name__}): this check cannot confirm its premise"
-    if nombran:
-        return ("⚠ A tsconfig NAMES `e2e`: " + ", ".join(nombran) + " — if it actually "
+    if naming:
+        return ("⚠ A tsconfig NAMES `e2e`: " + ", ".join(naming) + " — if it actually "
                 "compiles it, `tsc` already catches this and this check may be redundant. Verify it.")
     return (f"`tsc` cannot catch this: none of the {len(source_files)} tsconfig files in `web/` names "
             "`e2e` (checked now)")
 
 
 def universo():
-    """Los source_files de `web/e2e/` que DECLARAN una tabla `VIEWS`, enumerados, no listados a mano.
+    """The source_files of `web/e2e/` that DECLARE a `VIEWS` table, enumerated, not hand-listed.
 
-    ⛔ ESTE GATE FIJABA SU UNIVERSO A UN SOLO FICHERO (`RUTA`) y salia verde. Medido: `web/e2e/`
-       tiene DOS tablas `VIEWS` —`docs-captures.spec.ts` y `management-views.spec.ts`— y la
-       segunda no la miraba nadie. Un gate con el universo escrito a mano no da un falso verde
-       ruidoso: da uno silencioso, porque lo que no enumera no existe para el.
+    ⛔ THIS GATE PINNED ITS UNIVERSE TO A SINGLE FILE (`RUTA`) and came out green. Measured: `web/e2e/`
+       has TWO `VIEWS` tables —`docs-captures.spec.ts` and `management-views.spec.ts`— and nobody
+       looked at the second. A gate with a hand-written universe does not give a noisy false green:
+       it gives a silent one, because what it does not enumerate does not exist for it.
     """
     import glob
     return sorted(f for f in glob.glob("web/e2e/*.spec.ts")
                   if "const VIEWS" in open(f, encoding="utf-8", errors="replace").read())
 
 
-def revisa(ruta):
+def check_file(ruta):
     try:
         src = open(ruta, encoding="utf-8").read()
     except OSError as e:
         print(f"check-capture-view-keys: COULD NOT CHECK: {e}", file=sys.stderr)
         return RC_UNAVAILABLE
 
-    # ── el TIPO ───────────────────────────────────────────────────────────────────────────────
-    # ⛔ EL TIPO SE LEE SIN PROSA, IGUAL QUE TODO LO DEMAS. Este gate ya blanqueaba comentarios y
-    #    cadenas para el cuerpo del array y para el barrido de invocaciones, y el LADO DEL TIPO era
-    #    el unico que corria sobre el fuente en crudo. Consecuencia medida sobre la spec REAL: si se
-    #    retira `despues` de la declaracion y se deja MENCIONADA dentro de un `/* */`, el gate la
-    #    cuenta en `declaradas en el tipo` y sale **rc 0 «sin hallazgos»** — es decir, un comentario
-    #    que nombra la clave que falta basta para apagar el hallazgo. Y no es un caso inventado: es
-    #    palabra por palabra el estado que la cabecera de este gate describe como su motivo
-    #    (`despues` invocada en `:908` y ausente del tipo). El gate existia para cazar eso.
+    # ── the TYPE ──────────────────────────────────────────────────────────────────────────────
+    # ⛔ THE TYPE IS READ WITHOUT PROSE, LIKE EVERYTHING ELSE. This gate already blanked comments and
+    #    strings for the array body and for the invocation sweep, and the TYPE SIDE was
+    #    the only one that ran on the raw source. Consequence measured on the REAL spec: if
+    #    `despues` is removed from the declaration and left MENTIONED inside a `/* */`, the gate
+    #    counts it in `declared in the type` and comes out **rc 0 «no findings»** — that is, a comment
+    #    that names the missing key is enough to switch off the finding. And it is not an invented case: it is
+    #    word for word the state that this gate's header describes as its motive
+    #    (`despues` invoked at `:908` and absent from the type). The gate existed to catch that.
     #
-    #    `sin_prosa` sustituye por espacios del MISMO largo, asi que los indices no se mueven y el
-    #    recorte por profundidad de mas abajo —que depende de posiciones— sigue valiendo.
+    #    `sin_prosa` substitutes spaces of the SAME length, so the indices do not move and the
+    #    depth-based slicing further down —which depends on positions— stays valid.
     src_sin_prosa = sin_prosa(src)
     # The hand-written list is `A_MANO` when the file declares it (Business extensions
     # are added to `VIEWS` after filtering against it); otherwise the table is `VIEWS`.
@@ -296,31 +296,31 @@ def revisa(ruta):
               "keys — this indicates a failed read, not a type without keys", file=sys.stderr)
         return RC_UNAVAILABLE
 
-    # ── el USO ────────────────────────────────────────────────────────────────────────────────
-    # Se recorta el literal del array por conteo de llaves desde `= [` hasta su cierre, para no
-    # arrastrar el resto del fichero (que tiene objetos a patadas y daria claves fantasma).
-    inicio = src.index("const " + nombre + ":")
-    corchete = src.index("[", src.index("= [", inicio))
-    prof, fin = 0, None
-    for i in range(corchete, len(src)):
+    # ── the USAGE ─────────────────────────────────────────────────────────────────────────────
+    # The array literal is cut by counting braces from `= [` to its close, so as not to
+    # drag in the rest of the file (which has objects all over the place and would give phantom keys).
+    start_idx = src.index("const " + nombre + ":")
+    bracket = src.index("[", src.index("= [", start_idx))
+    depth, end = 0, None
+    for i in range(bracket, len(src)):
         if src[i] == "[":
-            prof += 1
+            depth += 1
         elif src[i] == "]":
-            prof -= 1
-            if prof == 0:
-                fin = i
+            depth -= 1
+            if depth == 0:
+                end = i
                 break
-    if fin is None:
+    if end is None:
         print("check-capture-view-keys: COULD NOT CHECK: the VIEWS literal is not closed",
               file=sys.stderr)
         return RC_UNAVAILABLE
-    cuerpo = src[corchete:fin]
+    cuerpo = src[bracket:end]
 
-    # ⛔ SE QUITAN COMENTARIOS Y CADENAS ANTES DE BUSCAR CLAVES. Sin esto, la prosa de los
-    #    comentarios —que en esta spec es larguisima y cita `id:`, `path:` y nombres de campo—
-    #    entraria como si fuera codigo. Es el defecto que este repositorio ya ha medido: «un regex
-    #    de tokens cuenta la prosa del fichero que mide». Se sustituyen por espacios del MISMO
-    #    largo para no mover ni un indice: la profundidad de abajo depende de las posiciones.
+    # ⛔ COMMENTS AND STRINGS ARE REMOVED BEFORE LOOKING FOR KEYS. Without this, the prose of the
+    #    comments —which in this spec is very long and quotes `id:`, `path:` and field names—
+    #    would enter as if it were code. It is the defect this repository has already measured: «a token
+    #    regex counts the prose of the file it measures». They are replaced by spaces of the SAME
+    #    length so as not to move a single index: the depth below depends on the positions.
     def blanquea(m):
         return " " * (m.end() - m.start())
 
@@ -329,44 +329,44 @@ def revisa(ruta):
     limpio = re.sub(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`",
                     blanquea, limpio, flags=re.S)
 
-    # ⛔ LA CLAVE DE UNA ENTRADA SE RECONOCE POR PROFUNDIDAD, NO POR UNA LISTA DE EXCEPCIONES.
-    #    La primera version llevaba un allowlist de nombres anidados (`timeout`, `name`, `state`…)
-    #    y daba SIETE falsos positivos: `body`, `status`, `json`… son claves de un objeto de
-    #    `page.route(...).fulfill(...)` DENTRO de un closure, no claves de `VIEWS`. Una lista de
-    #    excepciones es «la forma de gate que mas veces hemos encontrado rota» (canon §0-COBERTURA):
-    #    caduca con el primer nombre nuevo y produce ruido que hace que el gate se ignore. La
-    #    profundidad no caduca: una clave de entrada vive a UN nivel de llave dentro del array.
-    usadas, prof_llave, prof_corchete = set(), 0, 0
-    # ⛔ ESTA ALTERNANCIA NO VEIA LA PRIMERA CLAVE DE UNA ENTRADA ESCRITA EN LINEA, y era un FALSO
-    #    NEGATIVO en el sitio que mas duele. `re.finditer` NO solapa: en `{ id: 'x'` la rama
-    #    `[{}\[\]]` casaba y CONSUMIA la llave, asi que al llegar a ` id:` el escaner ya no tenia
-    #    delante ni `^` (no es inicio de linea) ni `{` ni `,`, y la clave no entraba en `usadas`.
+    # ⛔ AN ENTRY'S KEY IS RECOGNIZED BY DEPTH, NOT BY A LIST OF EXCEPTIONS.
+    #    The first version carried an allowlist of nested names (`timeout`, `name`, `state`…)
+    #    and gave SEVEN false positives: `body`, `status`, `json`… are keys of an object of
+    #    `page.route(...).fulfill(...)` INSIDE a closure, not keys of `VIEWS`. A list of
+    #    exceptions is «the form of gate we have found broken most often» (canon §0-COVERAGE):
+    #    it expires with the first new name and produces noise that makes the gate get ignored. Depth
+    #    does not expire: an entry key lives ONE brace level inside the array.
+    usadas, brace_depth, bracket_depth = set(), 0, 0
+    # ⛔ THIS ALTERNATION DID NOT SEE THE FIRST KEY OF AN INLINE ENTRY, and it was a FALSE
+    #    NEGATIVE in the place that hurts most. `re.finditer` does NOT overlap: in `{ id: 'x'` the branch
+    #    `[{}\[\]]` matched and CONSUMED the brace, so on reaching ` id:` the scanner no longer had
+    #    in front of it either `^` (it is not the start of a line) or `{` or `,`, and the key did not enter `usadas`.
     #
-    #    Medido sobre la spec REAL: cambiando `{ id: 'inventory'` por `{ idd: …` el gate imprimia
-    #    «sin hallazgos: tipo, entradas e invocaciones concuerdan» y salia 0 — con una entrada que
-    #    ha perdido justo la clave con la que el arnes NOMBRA el test y el fichero de la captura
-    #    (`docs-captures.spec.ts`: `test(\`capture ${view.id} …\`)`). El MISMO typo una clave mas
-    #    alla si salia 1: era la POSICION, no el typo. Y el caso del banco que dice dar sentido al
-    #    gate ponia su typo en tercera posicion, asi que media otra cosa.
+    #    Measured on the REAL spec: changing `{ id: 'inventory'` to `{ idd: …` the gate printed
+    #    «no findings: type, entries and invocations agree» and exited 0 — with an entry that
+    #    had lost precisely the key with which the harness NAMES the test and the capture file
+    #    (`docs-captures.spec.ts`: `test(\`capture ${view.id} …\`)`). The SAME typo one key further
+    #    along did exit 1: it was the POSITION, not the typo. And the bench case that is supposed to give the gate
+    #    its meaning put its typo in third position, so it was measuring something else.
     #
-    #    La cura es una MIRADA ATRAS: `(?<=[\{,])` inspecciona el caracter anterior SIN consumirlo,
-    #    asi que la rama de las llaves sigue contando profundidad y la clave de detras se ve igual.
-    #    Se conserva la rama `^` para la forma multilinea.
+    #    The cure is a LOOKBEHIND: `(?<=[\{,])` inspects the previous character WITHOUT consuming it,
+    #    so the brace branch keeps counting depth and the key behind it is seen all the same.
+    #    The `^` branch is kept for the multiline form.
     for m2 in re.finditer(r"[{}\[\]]|(?<=[\{,])\s*(\w+)\s*:|^\s*(\w+)\s*:", limpio, re.M):
         tok = m2.group(0).strip()
         clave = m2.group(1) or m2.group(2)
         if clave is None:
             if tok == "{":
-                prof_llave += 1
+                brace_depth += 1
             elif tok == "}":
-                prof_llave -= 1
+                brace_depth -= 1
             elif tok == "[":
-                prof_corchete += 1
+                bracket_depth += 1
             elif tok == "]":
-                prof_corchete -= 1
+                bracket_depth -= 1
             continue
-        # dentro del array (corchete 1) y en el objeto de la entrada (llave 1): eso es una clave.
-        if prof_corchete == 1 and prof_llave == 1:
+        # inside the array (bracket 1) and in the entry's object (brace 1): that is a key.
+        if bracket_depth == 1 and brace_depth == 1:
             usadas.add(clave)
 
     if not usadas:
@@ -375,13 +375,13 @@ def revisa(ruta):
         return RC_UNAVAILABLE
     hallazgos = sorted(k for k in usadas if k not in declaradas)
 
-    # ── las INVOCACIONES, que es el lado donde el fallo es silencioso ────────────────────────
+    # ── the INVOCATIONS, which is the side where the failure is silent ───────────────────────
     #
-    # ⛔ ESTE BLOQUE FALTABA Y ERA JUSTO EL QUE EL GATE PROMETIA (the reviewer). La version anterior
-    #    cruzaba el TIPO con las CLAVES DE ENTRADA y salia rc 0 ante el unico typo que de verdad
-    #    hace daño: el de la INVOCACION. Reproducido con un fixture sintetico — entrada correcta,
-    #    arnes leyendo `view.despuess` — y daba **rc 0 diciendo «ninguna»**. Construi un control que
-    #    media lo de al lado y me lo cobre como si cubriera lo de en medio.
+    # ⛔ THIS BLOCK WAS MISSING AND WAS EXACTLY THE ONE THE GATE PROMISED (the reviewer). The previous version
+    #    crossed the TYPE with the ENTRY KEYS and exited rc 0 on the only typo that really
+    #    does harm: the INVOCATION one. Reproduced with a synthetic fixture — correct entry,
+    #    harness reading `view.despuess` — and it gave **rc 0 saying «none»**. I built a control that
+    #    measured what is next door and billed it to me as if it covered what is in the middle.
     limpio_todo = sin_prosa(src)
     nombres = ligaduras(limpio_todo)
     if not nombres:
@@ -399,11 +399,11 @@ def revisa(ruta):
               file=sys.stderr)
         return RC_UNAVAILABLE
 
-    # ⛔ QUIEN INVOCA CADA CLAVE, NO «LA PRIMERA POR ORDEN ALFABETICO». El diagnostico decia
-    #    `{sorted(nombres)[0]}.{k}` — con dos ligaduras (`for (const alfa of VIEWS)` y
-    #    `VIEWS.map((zeta) => …)`) el typo de `zeta` se anunciaba como `alfa.despuess`. Medido: el
-    #    gate mandaba al lector al bucle equivocado, y el bucle equivocado esta LIMPIO, asi que el
-    #    rojo parecia un falso positivo. Un diagnostico que senala mal se archiva como ruido.
+    # ⛔ WHO INVOKES EACH KEY, NOT «THE FIRST IN ALPHABETICAL ORDER». The diagnostic said
+    #    `{sorted(nombres)[0]}.{k}` — with two bindings (`for (const alfa of VIEWS)` and
+    #    `VIEWS.map((zeta) => …)`) the typo of `zeta` was announced as `alfa.despuess`. Measured: the
+    #    gate sent the reader to the wrong loop, and the wrong loop is CLEAN, so the
+    #    red looked like a false positive. A diagnostic that points wrongly gets filed as noise.
     invocadas = set()
     quien = {}
     for n in sorted(nombres):
@@ -412,14 +412,14 @@ def revisa(ruta):
             quien.setdefault(k, []).append(n)
 
     def como(k):
-        """La invocacion literal, con TODAS sus ligaduras si son varias."""
+        """The literal invocation, with ALL its bindings if there are several."""
         return " / ".join(f"{n}.{k}" for n in dict.fromkeys(quien.get(k, sorted(nombres)[:1])))
 
     file_name = ruta.rsplit("/", 1)[-1]
-    # ⛔ UN HALLAZGO POR CLAVE, CON SU RAZON MAS ESPECIFICA. La primera version listaba `despuess`
-    #    DOS veces —«no declarada» y «ninguna entrada la trae»— porque las dos son ciertas a la vez.
-    #    Un gate que repite se lee como ruido y se apaga; el orden de abajo es de mas informativo a
-    #    menos, y se queda el primero que case.
+    # ⛔ ONE FINDING PER KEY, WITH ITS MOST SPECIFIC REASON. The first version listed `despuess`
+    #    TWICE —«not declared» and «no entry provides it»— because both are true at once.
+    #    A gate that repeats reads as noise and gets switched off; the order below goes from most informative to
+    #    least, and the first one that matches is kept.
     hallazgos = {}
 
     def anota(k, porque):
@@ -432,13 +432,13 @@ def revisa(ruta):
         anota(k, f"the harness accesses it ({como(k)}), but the type does not declare it")
     for k in sorted(usadas - declaradas):
         anota(k, "an entry uses it, but the type does not declare it")
-    # Declarada, puesta por alguna entrada, y que el arnes no lee nunca: gancho muerto.
-    # ⛔ AQUI HABIA UNA EXENCION A MANO: `- {"id", "path"}`, con el comentario «el arnes las consume
-    #    por otra via». La via era una PLANTILLA (`mgmt-${view.id}-${theme}.png`), y no las veia
-    #    porque `sin_prosa` blanqueaba las plantillas enteras. O sea: la exencion no describia una
-    #    excepcion del dominio, TAPABA UN AGUJERO DE LA SONDA — y de paso ocultaba el falso negativo
-    #    gemelo, que era el caso insignia de este gate. Arreglada la sonda, la exencion sobra y se
-    #    retira: una lista de exentos es donde van a morir los defectos que nadie vuelve a mirar.
+    # Declared, set by some entry, and never read by the harness: dead hook.
+    # ⛔ THERE WAS A HAND-MADE EXEMPTION HERE: `- {"id", "path"}`, with the comment «the harness consumes them
+    #    by another route». The route was a TEMPLATE (`mgmt-${view.id}-${theme}.png`), and it did not see them
+    #    because `sin_prosa` blanked the whole templates. That is: the exemption did not describe an
+    #    exception of the domain, it COVERED A HOLE IN THE PROBE — and incidentally hid the twin
+    #    false negative, which was this gate's flagship case. With the probe fixed, the exemption is superfluous and is
+    #    withdrawn: a list of exempt items is where defects that nobody looks at again go to die.
     for k in sorted((usadas & declaradas) - invocadas):
         anota(k, "entries provide it, but the harness never accesses it: unused hook")
 
@@ -448,30 +448,30 @@ def revisa(ruta):
     print(f"  accessed by harness : {sorted(invocadas)}  (bound variables: {sorted(nombres)})")
     if not hallazgos:
         print("  no findings: type, entries, and property accesses agree")
-        return RC_LIMPIO
+        return RC_CLEAN
     for k, porque in sorted(hallazgos.items()):
-        # ⛔ CLAVE **Y** FICHERO EN CADA LINEA. Sin el fichero, quien lea el rojo en un gancho con
-        #    ciento sesenta patas no sabe donde mirar; el banco protege esta forma con un mutante.
+        # ⛔ KEY **AND** FILE ON EVERY LINE. Without the file, whoever reads the red in a hook with
+        #    one hundred and sixty legs does not know where to look; the bench protects this form with a mutant.
         print(f"  ⛔ `{k}` in {file_name}: {porque}")
     print(f"  ⇒ {razon_de_existir()}", file=sys.stderr)
-    return RC_HALLAZGO
+    return RC_FINDING
 
 
 def main(argv):
     if len(argv) > 1:
-        return revisa(argv[1])
-    rutas = universo()
-    if not rutas:
+        return check_file(argv[1])
+    paths = universo()
+    if not paths:
         print("check-capture-view-keys: COULD NOT CHECK: no `VIEWS` tables found in "
               "`web/e2e/*.spec.ts`. They may have moved, or this check may be running from another "
               "directory; it cannot report a clean result", file=sys.stderr)
         return RC_UNAVAILABLE
-    print(f"check-capture-view-keys: {len(rutas)} VIEWS table(s): {', '.join(rutas)}")
-    # ⛔ SE REVISAN TODAS Y GANA LA PEOR: parar en el primer rojo dejaria el resto sin medir, que
-    #    es la cortina que este proyecto ya se ha comido (un rojo temprano oculta lo de detras).
-    peor = RC_LIMPIO
-    for r in rutas:
-        rc = revisa(r)
+    print(f"check-capture-view-keys: {len(paths)} VIEWS table(s): {', '.join(paths)}")
+    # ⛔ ALL ARE CHECKED AND THE WORST WINS: stopping at the first red would leave the rest unmeasured, which
+    #    is the curtain this project has already eaten (an early red hides what is behind it).
+    peor = RC_CLEAN
+    for r in paths:
+        rc = check_file(r)
         peor = max(peor, rc) if rc != RC_UNAVAILABLE and peor != RC_UNAVAILABLE else RC_UNAVAILABLE
     return peor
 

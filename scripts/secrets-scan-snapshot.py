@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Capture ONCE the input of the all-ref secrets sweep, so the guard, the scan and the
 attribution read the same subject (SG3 F1: a ref landing between guard and scan was scanned

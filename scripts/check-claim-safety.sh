@@ -1,52 +1,53 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# ¿Este commit, materializado, DESTRUIRIA algo que nadie ha decidido destruir?
+# Would this commit, once materialized, DESTROY something that nobody has decided to destroy?
 #
-# ⛔ POR QUE EXISTE, Y NO ES HIPOTETICO. El 2026-08-30 publique un claim que declare como «un
-# fichero, +14/−3» y que borraba **32 lineas en CADA uno de los nueve buzones** — un asiento
-# publicado a toda la flota. La causa: `read-tree origin/main` en una llamada y
-# `commit-tree -p origin/main` minutos despues; `origin/main` se movio CUATRO VECES en cinco
-# minutos (los worktrees comparten refs y el de publicacion fetchea en cada asiento), asi que el
-# arbol era de un `main` y el padre de OTRO, y todo lo que `main` gano en medio salio como BORRADO.
+# ⛔ WHY IT EXISTS, AND IT IS NOT HYPOTHETICAL. On 2026-08-30 I published a claim that I declared as «one
+# file, +14/−3» and that deleted **32 lines in EACH of the nine mailboxes** — an entry
+# published to the whole fleet. The cause: `read-tree origin/main` in one call and
+# `commit-tree -p origin/main` minutes later; `origin/main` moved FOUR TIMES in five
+# minutes (worktrees share refs and the publishing one fetches on every entry), so the
+# tree was from one `main` and the parent from ANOTHER, and everything `main` gained in between came out as DELETED.
 #
-# ⛔ Y LO QUE HACE FALTA ENTENDER: `git merge-tree` daba **rc 0**. No mentia — decia «no
-# CONFLICTA», que es otra pregunta. **Un borrado limpio en fast-forward es exactamente lo que ese
-# testigo no puede ver.** Para «no destruye» hay que CONTAR LOS BORRADOS, y eso es lo que hace esto.
+# ⛔ AND WHAT NEEDS TO BE UNDERSTOOD: `git merge-tree` gave **rc 0**. It did not lie — it said «it does not
+# CONFLICT», which is another question. **A clean deletion in fast-forward is exactly what that
+# witness cannot see.** For «does not destroy» you have to COUNT THE DELETIONS, and that is what this does.
 #
-# Veredictos: 0 = limpio · 1 = hallazgo (borra protegido, o toca otro numero de ficheros del
-# declarado) · 2 = NO HE PODIDO MIRAR. Nunca 0 por silencio.
+# Verdicts: 0 = clean · 1 = finding (deletes something protected, or touches a different number of files than
+# declared) · 2 = COULD NOT LOOK. Never 0 by silence.
 #
-#   bash scripts/check-claim-safety.sh <commit> [base]        # base por defecto: su primer padre
+#   bash scripts/check-claim-safety.sh <commit> [base]        # default base: its first parent
 #   OLIVARES_CLAIM_FILES=1 bash scripts/check-claim-safety.sh <commit>
 set -u
 
-# ⛔ EL ENTORNO GIT AMBIENTE NO DECIDE QUE REPOSITORIO NI QUE ALMACEN SE MIRAN. `GIT_DIR` llega
-# exportada desde cualquier worktree enlazado, y un `GIT_OBJECT_DIRECTORY` o un
-# `GIT_ALTERNATE_OBJECT_DIRECTORIES` heredados cambiarian el almacen que se lee y el que se escribe.
-# Se sanea como el resto de la casa, antes de resolver nada; la libreria trae ademas el almacen
-# propio de la fusion (abajo).
+# ⛔ THE AMBIENT GIT ENVIRONMENT DOES NOT DECIDE WHICH REPOSITORY OR WHICH STORE IS LOOKED AT. `GIT_DIR` arrives
+# exported from any linked worktree, and an inherited `GIT_OBJECT_DIRECTORY` or
+# `GIT_ALTERNATE_OBJECT_DIRECTORIES` would change the store that is read and the one that is written.
+# It is sanitized like the rest of the house, before resolving anything; the library also brings the
+# merge's own store (below).
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
-  echo "check-claim-safety: COULD NOT CHECK: cannot load $_olivares_git_env (aislamiento git)." >&2
+  echo "check-claim-safety: COULD NOT CHECK: cannot load $_olivares_git_env (git isolation)." >&2
   exit 2; }
 unset _olivares_git_env
 
 PROTEGIDO="${OLIVARES_CLAIM_PROTECTED:-sessions/status/inbox/}"
-# ⛔ OBLIGATORIA desde la v2, y la razon es la que encontro el lector: siendo opcional, OMITIRLA
-# daba rc 0 «limpio». Una guarda cuyo modo por defecto es no comprobar nada no protege: protege a
-# quien se acuerda, que es justo quien no la necesita. Ahora sin ella es 2 — «no he podido mirar».
+# ⛔ MANDATORY since v2, and the reason is the one the reader found: being optional, OMITTING IT
+# gave rc 0 «clean». A guard whose default mode is to check nothing does not protect: it protects
+# whoever remembers it, who is precisely the one who does not need it. Now without it it is 2 — «could not look».
 DECL="${OLIVARES_CLAIM_FILES:-}"
-# ⛔ BORRADOS FUERA DE LO PROTEGIDO, y esta guarda nace de un fallo MIO que ella misma no cazo. El
-# 2026-08-30 publique un claim que borraba **24 lineas del `Taskfile`** —por reusar ficheros de
-# cableado construidos contra una base ANTERIOR— y esta guarda dijo «limpio»: solo miraba borrados
-# bajo el prefijo protegido y los modos. **Un guarda que solo protege lo que su autor recordo
-# proteger deja fuera justo lo que no previo.**
+# ⛔ DELETIONS OUTSIDE WHAT IS PROTECTED, and this guard was born from a failure of MINE that it did not itself catch. On
+# 2026-08-30 I published a claim that deleted **24 lines of the `Taskfile`** —by reusing wiring
+# files built against an EARLIER base— and this guard said «clean»: it only looked at deletions
+# under the protected prefix and at modes. **A guard that only protects what its author remembered to
+# protect leaves out precisely what they did not foresee.**
 #
-# La forma es la misma que ya funciona con `OLIVARES_CLAIM_FILES`: se DECLARA lo que se espera, y
-# el defecto es CERO. Un claim que solo añade no puede tener borrados; si los tiene, o reusaste un
-# fichero rancio o estas revirtiendo trabajo ajeno — las dos cosas se ven en el mismo numero.
+# The form is the same one that already works with `OLIVARES_CLAIM_FILES`: what is expected is DECLARED, and
+# the default is ZERO. A claim that only adds cannot have deletions; if it has them, either you reused a
+# stale file or you are reverting someone else's work — both show up in the same number.
 BORRA_OK="${OLIVARES_CLAIM_DELETIONS:-0}"
 
 [ -n "$DECL" ] || { echo "check-claim-safety: COULD NOT CHECK: OLIVARES_CLAIM_FILES is not set." >&2
@@ -69,28 +70,28 @@ else
     || { echo "check-claim-safety: COULD NOT CHECK: '$C' has no first parent and no base was specified." >&2; exit 2; }
 fi
 
-# ⛔ LA BASE SE IMPRIME RESUELTA A SHA, SIEMPRE. Un veredicto contra `origin/main` no es citable:
-# ese nombre vale una cosa ahora y otra en cinco minutos, que es justo el defecto que creo esto.
+# ⛔ THE BASE IS PRINTED RESOLVED TO A SHA, ALWAYS. A verdict against `origin/main` is not citable:
+# that name means one thing now and another in five minutes, which is precisely the defect that created this.
 echo "check-claim-safety: commit ${CS} · base ${BS}"
 
-# ⛔ LA PREGUNTA ES SOBRE EL ARBOL FUSIONADO, NO SOBRE EL DIFF. Un `git diff base..claim` mide
-# «sustituir», y para un claim que DIVERGE de la base eso marca como borrado todo lo que la base
-# gano por su cuenta — que es la misma alarma falsa que ya me comi hoy con los diez claims. Lo que
-# de verdad aterriza es la FUSION: para un claim en fast-forward el arbol fusionado ES el del claim
-# (y el borrado se ve), y para uno divergente la fusion conserva lo de la base (y no hay borrado).
-# Se calcula el arbol de la fusion y se compara ESE con la base.
-# ⛔ EL VEREDICTO DEL MERGE SE LEE DEL rc, NO DE SI stdout VINO VACIO. Un stdout vacio puede ser
-# un conflicto, un fallo de git o un binario que no esta: los tres se escriben igual. `merge-tree`
-# sale != 0 cuando conflicta, y ese es el dato.
+# ⛔ THE QUESTION IS ABOUT THE MERGED TREE, NOT ABOUT THE DIFF. A `git diff base..claim` measures
+# «replace», and for a claim that DIVERGES from the base that marks as deleted everything the base
+# gained on its own — which is the same false alarm I already ate today with the ten claims. What
+# really lands is the MERGE: for a fast-forward claim the merged tree IS the claim's
+# (and the deletion shows), and for a divergent one the merge keeps what is in the base (and there is no deletion).
+# The merged tree is computed and THAT is compared with the base.
+# ⛔ THE MERGE VERDICT IS READ FROM THE rc, NOT FROM WHETHER stdout CAME BACK EMPTY. An empty stdout can be
+# a conflict, a git failure or a binary that is not there: all three are written the same. `merge-tree`
+# exits != 0 when it conflicts, and that is the datum.
 #
-# ⛔ Y LA FUSION ESCRIBE, Y NO PUEDE HACERLO EN EL ALMACEN DEL REPOSITORIO QUE SE JUZGA. `merge-tree
-# --write-tree` escribe el arbol fusionado y, al conflictar, los blobs con marcadores: medido con git
-# 2.39.5 en un repositorio desechable, 2 objetos sueltos en una fusion que conflicta y 1 en una limpia
-# divergente. Al conflictar este guion sale 2 aqui abajo y nadie vuelve a alcanzarlos. La fusion y
-# TODA lectura que dependa de su arbol van contra un almacen PROPIO y temporal que lee del almacen
-# resuelto del repositorio y de sus alternates (`scripts/lib/git-env.sh`). No se exporta nada, y se
-# borra al salir o al ser interrumpido; un SIGKILL no deja correr ninguna limpieza. Si no se puede
-# abrir, o no lee la base y el claim, es 2: un almacen que no ve lo que mide no da un veredicto.
+# ⛔ AND THE MERGE WRITES, AND IT CANNOT DO SO IN THE STORE OF THE REPOSITORY BEING JUDGED. `merge-tree
+# --write-tree` writes the merged tree and, on conflict, the blobs with markers: measured with git
+# 2.39.5 in a disposable repository, 2 loose objects in a merge that conflicts and 1 in a clean
+# divergent one. On conflict this script exits 2 below and nobody reaches them again. The merge and
+# EVERY read that depends on its tree go against a store of its OWN, temporary, that reads from the
+# repository's resolved store and its alternates (`scripts/lib/git-env.sh`). Nothing is exported, and it is
+# deleted on exit or on interruption; a SIGKILL lets no cleanup run. If it cannot be
+# opened, or it does not read the base and the claim, it is 2: a store that does not see what it measures gives no verdict.
 trap olivares_git_owned_store_close EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -105,8 +106,8 @@ if [ "$RCM" -ne 0 ] || [ -z "$FUS" ]; then
   echo "check-claim-safety: COULD NOT CHECK: merging ${CS} onto ${BS} causes conflicts." >&2
   echo "  The deletion check requires a conflict-free merge: rebase the change first." >&2; exit 2
 fi
-# El OID va MARCADO: ese arbol vive en el almacen propio y desaparece con el. Citarlo como un objeto
-# recuperable del repositorio seria citar algo que alli no existe.
+# The OID is MARKED: that tree lives in the own store and disappears with it. Citing it as an object
+# recoverable from the repository would be citing something that does not exist there.
 echo "  merged tree (temporary, in a separate object store removed on exit): ${FUS}"
 NUM=$(olivares_git_owned diff --numstat "$BS" "$FUS" 2>/dev/null) || { echo "check-claim-safety: COULD NOT CHECK: git diff failed." >&2; exit 2; }
 if [ -z "$NUM" ]; then
@@ -114,14 +115,14 @@ if [ -z "$NUM" ]; then
   echo "  An empty change cannot be reported as clean: it may already be merged, or compared against itself." >&2; exit 2
 fi
 
-# La guarda de arriba es la que hace fiable esta cuenta: `printf '%s\n' ""` emite UNA linea vacia,
-# asi que sobre un diff vacio esto daria 1 y no 0. No se llega aqui con $NUM vacio, a proposito.
+# The guard above is what makes this count reliable: `printf '%s\n' ""` emits ONE empty line,
+# so over an empty diff this would give 1 and not 0. It is never reached with $NUM empty, on purpose.
 NF=$(printf '%s\n' "$NUM" | wc -l)
 printf '%s\n' "$NUM" | awk '{printf "  %6s +%-6s -%s\n", "", $1, $2" "$3}'
 echo "  -- ${NF} file(s)"
 
 RC=0
-# 0-bis · borrados FUERA del prefijo protegido, contra lo declarado
+# 0-bis · deletions OUTSIDE the protected prefix, against what was declared
 case "$BORRA_OK" in ''|*[!0-9]*) echo "check-claim-safety: COULD NOT CHECK: OLIVARES_CLAIM_DELETIONS='$BORRA_OK' is not a number." >&2; exit 2;; esac
 BORRADAS=$(printf '%s\n' "$NUM" | awk -F'\t' -v p="$PROTEGIDO" '$3 !~ "^"p && $2 ~ /^[0-9]+$/ {s+=$2} END{print s+0}')
 if [ "$BORRADAS" -gt "$BORRA_OK" ]; then
@@ -132,13 +133,13 @@ if [ "$BORRADAS" -gt "$BORRA_OK" ]; then
   echo "      If intentional: OLIVARES_CLAIM_DELETIONS=${BORRADAS}" >&2
   RC=1
 fi
-# ⛔ 0 · MODOS. `git diff --numstat` CUENTA LINEAS y el modo viaja en el ARBOL, no en el diff de
-# texto: mi propia comprobacion «un fichero, +12/-0» era CIERTA Y CIEGA mientras el commit volvia
-# `test-claim-safety.sh` de 100755 a 100644 — una bateria no ejecutable es una bateria que el
-# gancho no puede correr (`./scripts/...` sale 126). La sonda que lo ve es `git diff --summary`.
+# ⛔ 0 · MODES. `git diff --numstat` COUNTS LINES and the mode travels in the TREE, not in the text
+# diff: my own check «one file, +12/-0» was TRUE AND BLIND while the commit turned
+# `test-claim-safety.sh` from 100755 into 100644 — a non-executable battery is a battery that the
+# hook cannot run (`./scripts/...` exits 126). The probe that sees it is `git diff --summary`.
 SUM=$(olivares_git_owned diff --summary "$BS" "$FUS" 2>/dev/null)
 MODO=$(printf '%s\n' "$SUM" | grep -E '^ *mode change ' || true)
-NOEXE=$(printf '%s\n' "$SUM" | grep -E '^ *create mode 100644 scripts/' || true)
+NONEXEC=$(printf '%s\n' "$SUM" | grep -E '^ *create mode 100644 scripts/' || true)
 if [ -n "$MODO" ]; then
   echo "check-claim-safety: ⛔ FINDING — the commit changes file modes:" >&2
   printf '%s\n' "$MODO" | sed 's/^ */      /' >&2
@@ -146,14 +147,14 @@ if [ -n "$MODO" ]; then
   echo "      rebuild the tree with the correct mode." >&2
   RC=1
 fi
-if [ -n "$NOEXE" ]; then
+if [ -n "$NONEXEC" ]; then
   echo "check-claim-safety: ⛔ FINDING — new nonexecutable script(s) under scripts/:" >&2
-  printf '%s\n' "$NOEXE" | sed 's/^ */      /' >&2
-  echo "      A script created with mode 100644 cannot run as \`./scripts/<nombre>.sh\` (exit 126)." >&2
+  printf '%s\n' "$NONEXEC" | sed 's/^ */      /' >&2
+  echo "      A script created with mode 100644 cannot run as \`./scripts/<name>.sh\` (exit 126)." >&2
   RC=1
 fi
 
-# 1 · borrados en rutas protegidas
+# 1 · deletions in protected paths
 MAL=$(printf '%s\n' "$NUM" | awk -v p="$PROTEGIDO" '$3 ~ "^"p && $2 ~ /^[0-9]+$/ && $2+0 > 0 {print "      " $3 ": -" $2}')
 if [ -n "$MAL" ]; then
   echo "check-claim-safety: ⛔ FINDING — the commit deletes lines under '${PROTEGIDO}':" >&2
@@ -163,7 +164,7 @@ if [ -n "$MAL" ]; then
   RC=1
 fi
 
-# 2 · el numero de ficheros DECLARADO
+# 2 · the DECLARED number of files
 if [ -n "$DECL" ]; then
   case "$DECL" in ''|*[!0-9]*) echo "check-claim-safety: COULD NOT CHECK: OLIVARES_CLAIM_FILES='$DECL' is not a number." >&2; exit 2;; esac
   if [ "$NF" -ne "$DECL" ]; then
@@ -173,21 +174,21 @@ if [ -n "$DECL" ]; then
   fi
 fi
 
-# ⛔ AVISO ESTRECHO, Y NACE DE UN INCIDENTE DE FLOTA. `scripts/` VIAJA ENTERO EN EL EXPORT, asi
-# que un guion NUEVO puede referenciar rutas que el espejo cura — y `lint:export-closure` es PATA
-# DEL GANCHO (tres invocaciones en `.githooks/pre-push`). El 2026-08-30 publique
-# `scripts/test-claim-safety.sh` sin correr ese gate sobre el: `main` se puso rojo y desde las
-# 17:20Z **ningun push local de ninguna caja pasaba el gancho**. No fue un fallo de una sesion: lo
-# pago la flota entera.
+# ⛔ NARROW WARNING, AND IT COMES FROM A FLEET INCIDENT. `scripts/` TRAVELS WHOLE IN THE EXPORT, so
+# a NEW script can reference paths that the mirror curates — and `lint:export-closure` is A LEG
+# OF THE HOOK (three invocations in `.githooks/pre-push`). On 2026-08-30 I published
+# `scripts/test-claim-safety.sh` without running that gate on it: `main` went red and from
+# 17:20Z **no local push from any box passed the hook**. It was not one session's failure: the
+# whole fleet paid for it.
 #
-# Salta SOLO con ficheros NUEVOS bajo `scripts/` —no con modificaciones— porque un aviso que se
-# enciende en todo no informa: se aprende a saltarlo. Y es AVISO, no hallazgo: no cambia el rc,
-# porque esto no sabe si ya lo corriste.
-NUEVOS=$(printf '%s\n' "$NUM" | awk -F'\t' '$3 ~ /^scripts\// {print $3}' | while IFS= read -r f; do
+# It fires ONLY with NEW files under `scripts/` —not with modifications— because a warning that
+# lights up on everything does not inform: people learn to skip it. And it is a WARNING, not a finding: it does not change the rc,
+# because this does not know whether you already ran it.
+NEW_FILES=$(printf '%s\n' "$NUM" | awk -F'\t' '$3 ~ /^scripts\// {print $3}' | while IFS= read -r f; do
            olivares_git_owned cat-file -e "${BS}:${f}" 2>/dev/null || printf '%s\n' "$f"; done)
-if [ -n "$NUEVOS" ]; then
+if [ -n "$NEW_FILES" ]; then
   echo "  ⚠ new script(s) under scripts/ — \`scripts/\` is included in the export:"
-  printf '%s\n' "$NUEVOS" | sed 's/^/      /'
+  printf '%s\n' "$NEW_FILES" | sed 's/^/      /'
   echo "     Run \`task lint:export-closure\` in a real checkout before publishing: this check"
   echo "     runs in the hook, and a finding on \`main\` blocks pushes from every host."
 fi

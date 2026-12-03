@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // govern.go turns the resolved Goose profile configuration into observations: PERMITTED
@@ -25,8 +25,6 @@ const (
 
 	resourceMCPServer = "mcp.server"
 	resourceTool      = "goose.tool"
-
-	costType = "goose"
 )
 
 func (s *Source) postureFindings(c profileConfig) []model.FindingReport {

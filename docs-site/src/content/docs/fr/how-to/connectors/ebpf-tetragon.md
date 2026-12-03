@@ -3,13 +3,13 @@ title: "eBPF / Tetragon (le filet de sécurité noyau)"
 description: >-
   Câblez la moitié non coopérative de la carte d'accès : Tetragon capture les
   événements fichier et réseau du noyau hors du contrôle de l'agent, et le
-  connecteur transforme son export JSON en arêtes d'accès honnêtement
+  connecteur transforme son export JSON en arêtes d'accès
   approximatives — plus un détecteur anti-évasion optionnel.
 sidebar:
   order: 3
 ---
 
-La source `ebpf` est la **moitié anti-évasion** de la carte R/RW. Là où le
+La source `ebpf` est la **moitié anti-évasion** de la carte R/RW (Olivares AI Engineer). Là où le
 chemin coopératif voit ce qu'un agent *rapporte*, celle-ci voit ce que le noyau
 *a fait* — lectures/écritures de fichiers et connexions sortantes — même quand
 un agent désactive sa propre télémétrie, parce qu'elle tourne **hors du contrôle
@@ -43,7 +43,7 @@ et une variante Compose pour les hôtes uniques.
 L'`approximate` est précis, pas modeste : l'*accès* est une vérité terrain du
 noyau (l'appel système a eu lieu) ; ce que le noyau ne peut pas fournir, c'est
 l'*agent* — il connaît le processus et le cgroup, pas quel agent gouverné
-c'était. Le module de carte d'accès améliore l'attribution lorsqu'une source
+c'était. Le module de carte d'accès (Olivares AI Engineer) améliore l'attribution lorsqu'une source
 d'identité lie l'identité d'exécution à un agent.
 
 ## 1. Déployer Tetragon (le capteur)
@@ -93,7 +93,7 @@ fichiers et connexions réseau) et `ProcessExit` (état du détecteur) ;
 
 ## 3. Ce que vous verrez dans la console
 
-Les arêtes du noyau rejoignent la carte d'accès attribuées à des identités
+Les arêtes du noyau rejoignent la carte d'accès (Olivares AI Engineer) attribuées à des identités
 d'exécution, toujours marquées `approximate`. La sortie du détecteur atterrit
 dans **Security** sous forme de constats — une session qui cesse d'émettre alors
 que le noyau voit encore de l'activité est exactement le cas pour lequel cette
@@ -102,13 +102,13 @@ source existe :
 <img class="light:sl-hidden" src="/console/security-dark.png" alt="La vue Security listant les constats issus des sources détectives du parc." />
 <img class="dark:sl-hidden" src="/console/security-light.png" alt="La vue Security listant les constats issus des sources détectives du parc." />
 
-## Limites assumées
+## Limites
 
 - **Sa profondeur d'attribution de bout en bout est encore en cours de
   validation.** Le chemin coopératif et l'audit natif des magasins sont les
   signaux vérifiés et à haute fidélité ; traitez le filet de sécurité noyau
   comme un rehausseur de plancher, pas comme une source primaire achevée
-  ([Honnêteté et limites](/fr/start/honesty-and-limits/)).
+  ([Limites](/fr/start/honesty-and-limits/)).
 - **La portée de Tetragon est celle de ses TracingPolicies.** Les politiques
   fournies couvrent l'accès fichier et les connexions réseau ; ce qu'elles ne
   tracent pas n'existe pas dans l'export.
@@ -119,7 +119,7 @@ source existe :
 
 - [Connecter Claude Code](/fr/how-to/connect-claude-code/) — la moitié coopérative
   que ceci protège.
-- [SSO/SCIM et sources d'identité](/fr/how-to/connectors/sso-scim-identity/) —
+- SSO/SCIM et sources d'identité (Olivares AI Business) —
   comment l'attribution est améliorée.
 - [Durcissement de sécurité](/fr/how-to/security-hardening/) — où le filet de
   sécurité s'insère dans la posture défensive.

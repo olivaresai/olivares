@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -115,7 +115,7 @@ func (c *guardAdmissionCache) release() {
 // predecessor. Historical migration callbacks keep their original declarations
 // and transitive source hashes; canonical encoders and SQL writers are shared.
 func buildGuardAdmissionGraph(current guardManifest) (guardEditionGraph, error) {
-	g, err := guardEditionGraphFor(current)
+	g, err := buildGuardEditionGraphFor(current)
 	if err != nil {
 		return g, err
 	}
@@ -196,41 +196,10 @@ func guardAdmissionEdge(g guardEditionGraph, from, to int64) (guardManifestEdge,
 	if err != nil {
 		return guardManifestEdge{}, err
 	}
-	want := map[string]bool{}
-	for _, table := range guardAdmissionDeltaTables(fromNode.Manifest, toNode.Manifest, delta) {
-		want[table] = true
-	}
-	additions := make([]guardSpec, 0, len(want))
-	for _, spec := range toNode.Manifest.Specs {
-		if want[spec.Key.Relation] {
-			additions = append(additions, spec)
-			continue
-		}
-		old, present := fromNode.Manifest.lookup(spec.Key)
-		if !present {
-			return guardManifestEdge{}, fmt.Errorf(
-				"sqlstore: guard edition %d -> %d carries %s, which its predecessor does not declare",
-				from, to, spec.Key)
-		}
-		if !guardSpecsByteIdentical(old, spec) {
-			return guardManifestEdge{}, fmt.Errorf(
-				"sqlstore: guard edition %d changes predecessor entry %s instead of carrying it forward byte-identically",
-				to, spec.Key)
-		}
-	}
-	if len(additions) != len(want) {
-		return guardManifestEdge{}, fmt.Errorf(
-			"sqlstore: guard edition %d -> %d adds %d of the %d relations the %s delta names",
-			from, to, len(additions), len(want), delta)
-	}
-	for _, old := range fromNode.Manifest.Specs {
-		if _, present := toNode.Manifest.lookup(old.Key); !present {
-			return guardManifestEdge{}, fmt.Errorf(
-				"sqlstore: guard edition %d drops predecessor entry %s without a retention transition",
-				to, old.Key)
-		}
-	}
-	return guardManifestEdge{From: fromNode.Manifest, To: toNode.Manifest, Additions: additions}, nil
+	// The same check as the post-module graph's own edges, reshapes included: a profile edge
+	// changes no carried entry, and the DR edge changes exactly the frame guard.
+	return guardEdgeBetween(fromNode.Manifest, toNode.Manifest, from, to, delta,
+		guardAdmissionDeltaTables(fromNode.Manifest, toNode.Manifest, delta))
 }
 
 func guardAdmissionLineagesEndingAt(g guardEditionGraph, epoch int64) ([]guardEditionLineage, error) {

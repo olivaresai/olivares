@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,7 +45,7 @@ func (m *Module) handleSetRunName(w http.ResponseWriter, r *http.Request, mc api
 	}
 	name := strings.TrimSpace(*body.Name)
 	if err := checkRunName(name); err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	m.changeRun(w, r, mc, "sessions.run.renamed", func(ctx context.Context, sc store.Scope, rec model.Record) (bool, error) {
@@ -108,11 +108,11 @@ func (m *Module) handleUnarchiveRun(w http.ResponseWriter, r *http.Request, mc a
 func (m *Module) changeRun(w http.ResponseWriter, r *http.Request, mc api.ModuleContext, action string, change func(context.Context, store.Scope, model.Record) (bool, error)) {
 	rec, err := m.applyRunChange(r.Context(), mc, chi.URLParam(r, "ref"), action, change)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	dto := m.toRunDTO(rec)
-	m.showTitle(r.Context(), mc, rec, &dto)
+	m.showContent(r.Context(), mc, rec, &dto)
 	writeJSON(w, http.StatusOK, dto)
 }
 

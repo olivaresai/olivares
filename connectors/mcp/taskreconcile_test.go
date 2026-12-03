@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -372,7 +372,7 @@ func TestTaskReconcileMutationsAreDenyClosedOnEvidenceRefusal(t *testing.T) {
 			aud := &taskAuditor{}
 			isReconcile := func(action string) bool { return strings.HasPrefix(action, "mcp.task.reconcile.") }
 			if tc.fault {
-				aud.fakeEvidenceJournal.recordFaultFn = func(d ToolDecision, _ sdk.EvidenceBinding) sdk.EvidenceFault {
+				aud.recordFaultFn = func(d ToolDecision, _ sdk.EvidenceBinding) sdk.EvidenceFault {
 					if isReconcile(d.EffectAction) {
 						return sdk.EvidenceFaultLedgerUnwired
 					}
@@ -380,7 +380,7 @@ func TestTaskReconcileMutationsAreDenyClosedOnEvidenceRefusal(t *testing.T) {
 				}
 			}
 			if tc.fence {
-				aud.fakeEvidenceJournal.fenceFaultFn = func(action string, _ GateRecord) sdk.EvidenceFault {
+				aud.fenceFaultFn = func(action string, _ GateRecord) sdk.EvidenceFault {
 					if isReconcile(action) {
 						return sdk.EvidenceFaultLedgerUnavailable
 					}
@@ -413,7 +413,7 @@ func TestTaskReconcileStatusNeverForwardsWithoutAnAnchor(t *testing.T) {
 	rs, stored := newReconcileRS(t, jwks, up, aud, token, "task-recon-unanchored")
 	before := up.count(methodTasksGet)
 	aud.fakeEvidenceJournal.mu.Lock()
-	aud.fakeEvidenceJournal.recordFaultFn = func(d ToolDecision, _ sdk.EvidenceBinding) sdk.EvidenceFault {
+	aud.recordFaultFn = func(d ToolDecision, _ sdk.EvidenceBinding) sdk.EvidenceFault {
 		if strings.HasPrefix(d.EffectAction, "mcp.task.reconcile.") {
 			return sdk.EvidenceFaultLedgerUnwired
 		}

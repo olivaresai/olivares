@@ -1,12 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE STATUS BAR: one thin row under the work that says how things stand, the
 // way the editors people already use do. Left to right: the engine (a dot and a word), the
-// sessions open, each tool's 5-hour and weekly use as the tool reported it, the agent
-// stops while one is active, what Business adds, then Stop all while a session works or waits
-// for a person. No version: Settings › About and the account menu carry it.
+// sessions open and how many of them need the person, each tool's 5-hour and weekly use as
+// the tool reported it (its mark, the figure and a small meter), the agent stops while one is
+// active, what Business adds, then Stop all while a session works or waits for a person, and
+// for an administrator who can read Settings › About the store and the signature (the mark and
+// the edition); a member is shown neither. No version: Settings › About and the account menu
+// carry it.
 //
 // ⛔ STOP ALL IS A SAFETY CONTROL, NOT CHROME. It left the top bar, where it sat on every
 //    page whether anything ran or not; it shows here only while a session works or waits
@@ -32,8 +35,10 @@ import {
   useBackgroundProviders,
   windowTone,
 } from '@/features/agent-tools/use-background-providers'
-import { engineToolsQuery } from '@/features/agentops/api'
-import { toolName } from '@/features/agentops/engine-tools'
+import { engineToolsQuery } from '@/lib/api/sessions/api'
+import { toolName } from '@/lib/api/sessions/engine-tools'
+import { ToolMark } from '@/features/agentops/tool-mark'
+import { Meter } from '@/components/ui/meter'
 import { PanelSlot } from '@/components/ui/trust-chrome'
 import type * as EngageCard from '@/features/killswitch/engage-card'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
@@ -44,15 +49,19 @@ import {
   useCommandActionAuthority,
 } from '@/features/navigation/command-actions'
 import { viewById } from '@/features/navigation/model'
+import { settingsSections } from '@/features/settings/sections'
 import { useAuth } from '@/lib/auth/context'
+import { editionName } from '@/lib/edition'
+import { useServerInfo } from '@/lib/hooks/use-server-info'
 import { cn } from '@/lib/utils'
+import { BrandMark } from './brand'
 import { EngineStatus } from './engine-status'
 import { KillSwitchStatus } from './killswitch-status'
 import { useKillSwitchState } from './use-killswitch-state'
 import { useSessionRail } from './use-session-rail'
 
-/** The metadata step: counters and secondary facts, never content. */
-const META = 'text-metadata'
+/** The status line's step: 12 px, for machine state out of the way, never content. */
+const META = 'text-[12px]'
 
 const loadConfirm = () => import('@/features/killswitch/engage-card')
 
@@ -108,17 +117,22 @@ function ProviderUsage() {
           role="group"
           aria-label={t('shell.status.usage', { tool: toolName(tool.driver) })}
           title={toolName(tool.driver)}
-          className="flex shrink-0 items-center gap-1.5 tabular-nums max-[760px]:hidden"
+          className="flex shrink-0 items-center gap-2 tabular-nums max-[760px]:hidden"
         >
-          <span className="text-text-3">{toolName(tool.driver)}</span>
-          {tool.windows.map((w, i) => (
-            <span key={w.key} className={windowTone(w.percent)}>
-              {i > 0 ? (
-                <span aria-hidden className="mr-1.5 text-text-3">
-                  ·
-                </span>
-              ) : null}
+          {/* The group's name says the tool; its mark stands for it here. */}
+          <ToolMark driver={tool.driver} className="size-3.5 rounded-sm" />
+          {tool.windows.map((w) => (
+            <span
+              key={w.key}
+              className={cn('flex items-center gap-1.5', windowTone(w.percent))}
+            >
               {w.percent}% {t(`shell.status.${w.key}`)}
+              <Meter
+                value={w.percent}
+                warn={windowTone(w.percent) !== undefined}
+                over={w.percent >= 100}
+                className="w-6"
+              />
             </span>
           ))}
         </span>
@@ -128,8 +142,7 @@ function ProviderUsage() {
 }
 
 /** The engine's tool table could not be read (engine-tools.ts): tools are named by their
- * keys and none is offered until it is. Says so, with the engine's reason on the hover,
- * and asks again. */
+ * keys and none is offered until it is. Offer recovery without exposing raw diagnostics. */
 function ToolsUnreadable() {
   const { t } = useTranslation('nav')
   const { status, activeTenant } = useAuth()
@@ -140,9 +153,8 @@ function ToolsUnreadable() {
   return (
     <button
       type="button"
-      title={tools.error.message}
       onClick={() => void tools.refetch()}
-      className="shrink-0 rounded-ctl text-bad outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-focus"
+      className="shrink-0 rounded-ctl text-bad hover:text-text max-[760px]:hidden"
     >
       {t('shell.status.toolsUnreadable')}
     </button>
@@ -185,7 +197,7 @@ function StopAll({ active, running }: { active: number; running: number }) {
           }}
           className={cn(
             META,
-            'inline-flex h-5 shrink-0 items-center gap-1 rounded-ctl px-1.5 font-medium text-text-2 outline-none hover:bg-bad-soft hover:text-bad focus-visible:ring-2 focus-visible:ring-focus',
+            'inline-flex h-5 shrink-0 items-center gap-1 rounded-ctl px-1.5 font-medium text-text-2 hover:bg-bad-soft hover:text-bad',
           )}
         >
           <OctagonX aria-hidden className="size-3 text-bad" />
@@ -205,11 +217,49 @@ function StopAll({ active, running }: { active: number; running: number }) {
   )
 }
 
+/** The stores an engine runs on (server-info `engine`), by their product names. */
+const STORES: Record<string, string> = {
+  sqlite: 'SQLite',
+  postgres: 'PostgreSQL',
+}
+
+/** The store the engine runs on, then the line's signature: the mark and the product with
+ * its edition, as Settings names it (server-info `edition`); an engine that names none is
+ * signed with the product alone. Only an administrator who can read Settings > About is
+ * shown them (StatusBar): a member sees what is live and nothing about the build. */
+function Signature() {
+  const { t } = useTranslation(['common', 'settings'])
+  const info = useServerInfo().data
+  const edition = editionName(info?.edition, t, info?.licensed_edition)
+  const name = edition ?? t('common:app.name')
+  return (
+    <>
+      {info?.engine ? (
+        <span className="shrink-0 max-[760px]:hidden">
+          {STORES[info.engine] ?? info.engine}
+        </span>
+      ) : null}
+      <span className="flex shrink-0 items-center gap-[7px] font-medium text-text-2 max-[760px]:hidden">
+        <BrandMark className="size-3.5 shrink-0 text-text" />
+        <span>{name}</span>
+      </span>
+    </>
+  )
+}
+
 export function StatusBar() {
   const { t } = useTranslation('nav')
+  const { isSuperadmin } = useAuth()
+  const { navigable } = useViewAccess()
+  const canReadAbout = settingsSections(isSuperadmin, navigable).some(
+    (section) => section.id === 'about',
+  )
+  // Store and edition are build facts, read in Settings > About: an administrator who can
+  // read it is shown them here; a member is not.
+  const showsBuild = canReadAbout && isSuperadmin
   // The total the list shows; Stop all shows while one works or waits for a person, and
   // counts every session it would end, idle and archived too.
-  const { active, running, open } = useSessionRail().sessionCounts
+  const { active, running, open, needsYou } = useSessionRail().sessionCounts
   const additions = useOfferedPanels(PANEL_EXTENSIONS.statusBarItems ?? [])
   return (
     <footer
@@ -217,34 +267,49 @@ export function StatusBar() {
       data-slot="status-bar"
       className={cn(
         META,
-        'flex h-6 min-h-6 shrink-0 items-center gap-3 border-t border-line bg-canvas px-3 text-text-2 print:hidden',
+        'flex h-7 min-h-7 shrink-0 items-center gap-5 border-t border-line bg-canvas px-4 pb-1 text-text-3 max-[760px]:sr-only max-[760px]:focus-within:not-sr-only print:hidden',
       )}
     >
-      {/* What can give way on a narrow screen is on the left; Stop all on the right
-          never does. */}
-      <span className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
+      {/* At 760 px and narrower the bar is out of sight (CONCEPT §8): the bottom bar is the phone's chrome.
+          It stays in the accessibility tree for what a person there must still be told, the engine's state
+          and a stopped estate; the controls and the figures leave it (display: none). A keyboard that
+          reaches the estate link shows the bar. Stop all stays within two actions there through the
+          palette and the kill switch page. */}
+      {/* What can give way on a narrow window is on the left; Stop all on the right never does. */}
+      <span className="flex min-w-0 flex-1 items-center gap-5 overflow-x-clip">
         <EngineStatus
           className={cn(META, 'flex-none gap-1.5 rounded-none p-0')}
         />
         {open ? (
-          <Link
-            to={'/sessions' as never}
-            className="shrink-0 rounded-ctl tabular-nums outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            {t('shell.status.running', { count: open })}
-          </Link>
+          <span className="flex shrink-0 items-center gap-1.5 tabular-nums max-[760px]:hidden">
+            <Link
+              to={'/sessions' as never}
+              className="rounded-ctl hover:text-text"
+            >
+              {t('shell.status.running', { count: open })}
+            </Link>
+            {needsYou ? (
+              <>
+                <span aria-hidden>·</span>
+                <span className="text-warn">
+                  {t('shell.status.needYou', { count: needsYou })}
+                </span>
+              </>
+            ) : null}
+          </span>
         ) : null}
-        <ToolsUnreadable />
+        {canReadAbout ? <ToolsUnreadable /> : null}
         <ProviderUsage />
         <KillSwitchStatus />
         {additions.map(({ id, Component }) => (
-          <PanelSlot key={id} className="flex items-center">
+          <PanelSlot key={id} className="flex items-center max-[760px]:hidden">
             <Component />
           </PanelSlot>
         ))}
       </span>
-      <span className="flex shrink-0 items-center gap-3">
+      <span className="flex shrink-0 items-center gap-5 max-[760px]:hidden">
         <StopAll active={active} running={running} />
+        {showsBuild ? <Signature /> : null}
       </span>
     </footer>
   )

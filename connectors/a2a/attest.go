@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -6,11 +6,12 @@ package a2a
 import (
 	"encoding/json"
 	"fmt"
-	jose "github.com/go-jose/go-jose/v4"
-	jwt "github.com/go-jose/go-jose/v4/jwt"
 	"net/http"
 	"strings"
 	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
+	jwt "github.com/go-jose/go-jose/v4/jwt"
 )
 
 // attest.go is the OPTIONAL attestation-based admission signal for inbound agent
@@ -42,20 +43,20 @@ import (
 // ABCA header names (draft -09 §"Client Attestation HTTP Headers"; case-insensitive
 // per RFC 9110 — http.Header canonicalizes).
 const (
-	attestationHeader    = "OAuth-Client-Attestation"
-	attestationPoPHeader = "OAuth-Client-Attestation-PoP"
+	attestationHeader    = "OAuth-Client-Attestation"     //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
+	attestationPoPHeader = "OAuth-Client-Attestation-PoP" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
 )
 
 // ABCA JOSE typ values (draft -09: the typ header parameter MUST be these).
 const (
-	attestationTyp    = "oauth-client-attestation+jwt"
-	attestationPoPTyp = "oauth-client-attestation-pop+jwt"
+	attestationTyp    = "oauth-client-attestation+jwt"     //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
+	attestationPoPTyp = "oauth-client-attestation-pop+jwt" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
 )
 
 // attestVerifier verifies the ABCA pair for inbound runtime admission. anchor is
 // the operator's trust anchor of Client Attester public keys (NOT the push-token
 // issuer anchor — attesters vouch for runtimes, issuers sign notifications).
-type attestVerifier struct {
+type attestVerifier struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 	anchor   *jose.JSONWebKeySet
 	audience string
 	replay   *replayCache
@@ -63,7 +64,7 @@ type attestVerifier struct {
 
 // attClaims are the Client Attestation JWT claims the verifier reads: sub is the
 // attested client/runtime id; cnf.jwk is the bound Client Instance Key (RFC 7800).
-type attClaims struct {
+type attClaims struct { //nolint:unused // used by connectors/a2a/community_conformance_integration_test.go (//go:build integration && (!enterprise || !addon_ids))
 	jwt.Claims
 	Cnf struct {
 		JWK json.RawMessage `json:"jwk"`
@@ -73,7 +74,7 @@ type attClaims struct {
 // verify checks the attestation pair from req fail-closed, returning the attested
 // client id (the attestation's sub) on success. now is the receiver's clock
 // (injectable in tests).
-func (v *attestVerifier) verify(req *http.Request, now time.Time) (string, error) {
+func (v *attestVerifier) verify(req *http.Request, now time.Time) (string, error) { //nolint:unused // used by connectors/a2a/community_conformance_integration_test.go (//go:build integration && (!enterprise || !addon_ids))
 	// One header each, exactly (draft: "precisely one ... header field").
 	att, err := exactlyOneHeader(req, attestationHeader)
 	if err != nil {
@@ -152,7 +153,7 @@ func (v *attestVerifier) verify(req *http.Request, now time.Time) (string, error
 
 // anchorKey resolves the attester verification key for the token's kid from the
 // operator anchor (kid-first, single-key fallback — mirrors lookupAnchorKey).
-func (v *attestVerifier) anchorKey(tok *jwt.JSONWebToken) (*jose.JSONWebKey, error) {
+func (v *attestVerifier) anchorKey(tok *jwt.JSONWebToken) (*jose.JSONWebKey, error) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 	if len(tok.Headers) == 0 {
 		return nil, fmt.Errorf("a2a: client attestation has no JOSE header")
 	}
@@ -163,7 +164,7 @@ func (v *attestVerifier) anchorKey(tok *jwt.JSONWebToken) (*jose.JSONWebKey, err
 }
 
 // requireTyp enforces the draft's mandatory typ header parameter on a parsed JWT.
-func requireTyp(tok *jwt.JSONWebToken, want string) error {
+func requireTyp(tok *jwt.JSONWebToken, want string) error { //nolint:unused // used by connectors/a2a/community_conformance_integration_test.go (//go:build integration && (!enterprise || !addon_ids))
 	if len(tok.Headers) == 0 {
 		return fmt.Errorf("a2a: attestation token has no JOSE header")
 	}
@@ -177,7 +178,7 @@ func requireTyp(tok *jwt.JSONWebToken, want string) error {
 // exactlyOneHeader returns the single value of name, erroring when absent or
 // repeated (the draft requires precisely one of each attestation header — a
 // duplicate is an ambiguity an attacker could smuggle through).
-func exactlyOneHeader(req *http.Request, name string) (string, error) {
+func exactlyOneHeader(req *http.Request, name string) (string, error) { //nolint:unused // used by connectors/a2a/community_conformance_integration_test.go (//go:build integration && (!enterprise || !addon_ids))
 	vals := req.Header.Values(name)
 	if len(vals) != 1 || strings.TrimSpace(vals[0]) == "" {
 		return "", fmt.Errorf("a2a: want exactly one %s header, got %d", name, len(vals))

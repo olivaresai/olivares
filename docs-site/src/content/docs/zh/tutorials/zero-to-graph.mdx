@@ -1,167 +1,152 @@
 ---
-title: 从零到一张读/写访问图
+title: 从零到你的第一个会话
 description: >-
-  构建单一二进制、用捆绑的演示资产域（estate）启动它，并到达一张
-  填充好的 Permitted-vs-Observed 访问图 —— 在几分钟内完整体验产品的核心理念，
-  端到端。
+  构建单一二进制并启动它，从另一台机器打开控制台，创建第一个管理员，在文件夹上
+  运行会话，并检查签名记录。需要 Olivares AI Engineer 的访问图有单独的一节。
 ---
 
-import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components'
+import { Steps, Aside } from '@astrojs/starlight/components'
 
-完成本教程后，你将在本地运行起 Olivares AI，
-并到达它的核心工件：一张带有真实 **Permitted-vs-Observed**
-偏差结果的 **读/写访问图**。你将 *通过看它运作来理解产品* ——
-这是一条学习路径，而非生产安装（关于后者，参见
-[自托管](/zh/how-to/self-hosting/)）。
+完成本教程后，你将运行起 Olivares AI Community，创建好第一个管理员，有一个会话在文件夹上
+工作，并验证过签名记录。你通过使用来了解产品。这是在一台机器上的学习路径，不是生产安装。
+生产安装请参见[自托管](/zh/how-to/self-hosting/)。
 
-我们使用捆绑的 **演示资产域**（`--seed-demo`）：一小组合成的 agents、
-身份和资源，它们会像一个实际运行的 pgAudit 或 OpenTelemetry collector 那样，
-**真实** 地流经事件总线。一切都在 `localhost` 上运行。
+访问图需要 Olivares AI Engineer。它放在末尾的[单独一节](#olivares-ai-engineer-的访问图)。
+在它之前的内容都没有用到它。
 
-<Aside type="caution" title="演示模式仅用于学习">
-`--seed-demo` 会预置一个使用 **公开的、源码树中的
-密码** 的演示管理员以及合成数据，且它 **会拒绝在非 loopback
-地址上启动**。切勿将其用于真实安装。真正的首次运行路径（一个一次性
-setup token、无默认凭据、真实 sources）见
-[自托管](/zh/how-to/self-hosting/)。
-</Aside>
+本教程接着[快速上手](/zh/start/quickstart/)继续：在同一个 shell 中，先运行它步骤 2 的下载
+和步骤 7 的命令。它们会保存 `olivares-ca.crt`，并设置下面的命令要用的 `BASE`、`TOKEN` 和
+`TENANT`。
 
-## 先决条件
+## 前提条件
 
-- **Go 1.26+**（用于构建二进制），或 Docker（关于容器路径，参见
-  [自托管操作指南](/zh/how-to/self-hosting/)）。
-- `curl` 和 `python3`，用于从 shell 与 API 通信。
-- 一份 Olivares AI 仓库的 checkout。
+- **Go 1.26+**（用于构建二进制），或 Docker（容器路径见
+  [自托管指南](/zh/how-to/self-hosting/)）。
+- 一台 Linux 主机。原生 macOS 服务器会拒绝启动会话（HTTP 502，
+  `this server cannot confine sessions`）；在 Mac 上，请在 Docker Desktop 中运行服务器。
+- 同一网络中带浏览器的第二台机器。
+- 从 shell 访问 API 所需的 `curl` 和 `python3`。
+- Olivares AI 仓库的检出副本。
 
 ## 构建并启动
 
 <Steps>
 
-1. **构建单一二进制。** 从仓库根目录：
+1. **构建单一二进制。** 在仓库根目录：
 
    ```bash
    task setup    # install git hooks, commit tooling and web deps
    task build    # compile the static binary with the web embedded (go:embed)
+   ```
+
+   ```bash
    ./bin/olivares version
    ```
 
-   `task build` 会构建 web bundle、第一方 connector 插件以及
-   二进制，生成一个位于 `./bin/olivares` 的自包含工件。
+   `task build` 会构建 Web 包、第一方连接器插件和二进制，在 `./bin/olivares` 生成一个自包含的
+   产物。
 
    <Aside type="note">
-   如果你只想要二进制且已构建好 web bundle，原始的
-   构建命令是 `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares`
-   —— 存储是纯 Go 的 SQLite（modernc），因此无需 C 工具链。
+   如果你只需要二进制，并且 Web 包已经构建好，原始构建命令是
+   `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares`。
+   存储是纯 Go 的 SQLite，因此不需要 C 工具链。
    </Aside>
 
-2. **用演示资产域在 loopback 上启动它。** 选一个全新的数据目录，以便
-   从干净状态开始：
+2. **启动服务器。** 它监听所有网络接口，所以你可以从另一台机器打开它：
 
    ```bash
-   DATA="$(mktemp -d)"
-   ./bin/olivares serve --insecure --seed-demo \
-     --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-     --data-dir "$DATA"
+   ./bin/olivares quickstart
    ```
 
-   `--insecure` 标志在 loopback 上以明文 HTTP 提供服务（对本地
-   教程而言没问题；否则 TLS 默认开启）。启动时你会看到一条 **DEMO MODE**
-   横幅，其中包含演示凭据：
-
-   ```
-   demo@olivares.local / olivares-demo-estate
-   ```
+   该命令启动引擎，开启 TLS，没有默认凭据，并带有一个一次性设置令牌。它会把控制台地址
+   打印为 `Console (LAN)`，同时打印令牌。如果只想在本机访问控制台，请加上
+   `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444`。
 
 </Steps>
 
-## 到达访问图
-
-让服务器保持运行，打开第二个终端。
+## 打开控制台并创建管理员
 
 <Steps>
 
-1. **登录**，使用演示凭据来获取一个 bearer token：
+1. **从另一台机器打开控制台。** 用 `Console (LAN)` 中的地址访问 `https://<host>:8443`。
+   浏览器会对证书发出警告，因为证书是服务器自己生成的。服务器在
+   `https://<host>:8443/v1/server/ca.crt` 提供它自己的证书颁发机构：下载并添加到浏览器，
+   即可信任该服务器。页面 `https://<host>:8443/trust` 给出了每个系统的步骤，因此每个使用控制台的人
+   都可以在自己的电脑上做一次。
 
-   ```bash
-   BASE=http://127.0.0.1:8901
-   TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-     -H 'Content-Type: application/json' \
-     -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-   ```
-
-2. **解析演示租户**（access-map 端点是租户范围的）：
-
-   ```bash
-   TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-   ```
-
-3. **获取读/写图。** 这是模块 III —— access map：
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   演示资产域大约返回 **20 个节点和 13 条边** —— agents、身份、
-   MCP servers、模型、provider 和资源，每条边都被分类为 read 或
-   read-write。
-
-4. **获取 Permitted-vs-Observed 偏差：**
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/drift" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   这会浮现出预置的 **意外访问**，例如：
-
-   - 一个 agent 读取它 **从未被授予** 的 `appdb.public.secrets`（已归属）；以及
-   - 一个共享池身份写入 `appdb.public.logs`（近似归属）。
-
-   <Aside type="tip" title="是 /drift，不是 /diff">
-   Permitted-vs-Observed 结果由 `/v1/m/accessmap/drift` 提供。不存在
-   `/v1/m/accessmap/diff` 端点。
-   </Aside>
-
-5. **（可选）查看整个预置清单：**
-
-   ```bash
-   curl -sf "$BASE/v1/m/inventory/summary" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
+2. **创建第一个管理员。** 输入一次性令牌、你的邮箱和密码。控制台会为你登录并打开 **会话**。
 
 </Steps>
 
-## 在 web UI 中查看
+## 运行你的第一个会话
 
-web UI **内嵌于同一个二进制中**，并从同一 origin 提供。在
-演示服务器仍在运行时，打开：
+<Steps>
 
+1. **添加提供商。** 打开 **AI 工具** 并登录一个官方工具，或者打开 **工具**，选择 **提供商**，
+   然后按 **添加 API 密钥**。
+
+2. **在文件夹上启动会话。** 在 **会话** 中选择 **新建会话**，选择一个就绪的工具和一个文件夹，
+   然后按 **启动**。发送一条消息并阅读回复。
+
+3. **使用终端。** 在会话中选择 **打开终端**。每个会话在其文件夹中都有一个真正的终端，
+   **新建终端** 会再打开一个。
+
+4. **阅读 diff 并使用 Git。** 打开 **变更** 标签页，查看会话改了什么。在 **Git** 部分暂存这些更改，
+   写下提交信息并提交。
+
+</Steps>
+
+## 检查签名记录
+
+在控制台中打开 **审计账本**，阅读签名记录。要检查它是否完好，请在命令行中验证。在新服务器上，
+报告可能会说还不存在已签名的检查点。这不是篡改：服务器按计划写入检查点。
+
+在服务器上：
+
+```bash
+./bin/olivares audit verify --tenant "$TENANT"
 ```
-http://127.0.0.1:8901
-```
 
-用演示凭据登录并打开 access-map 视图：图会渲染出
-相同的节点和边，偏差叠加层会高亮意外访问，
-仪表盘会汇总该资产域。
+[快速上手](/zh/start/quickstart/#7-检查签名记录)说明了如何读取 `$TENANT` 和报告。该命令会读取
+`./bin/olivares quickstart` 使用的数据目录。对于通过打包的 systemd 单元启动的服务器，请以
+`olivares` 用户身份运行，并加上 `--data-dir /var/lib/olivares`。
 
-<Aside type="note" title="你刚刚看到的就是这条主线">
-*discover → R/RW graph → Permitted-vs-Observed diff → inventory/dashboards* 是
-产品的核心流程。演示通过真实总线馈入合成观测数据；一个
-真实安装则改为通过 connectors 馈入 —— 参见
-[连接一个 source](/zh/how-to/connect-a-source/)。
+## Olivares AI Engineer 的访问图
+
+访问图是你的智能体所触及内容的读/写图，上面叠加着 Permitted-vs-Observed 漂移。它需要
+Olivares AI Engineer。
+
+Olivares AI Community 服务器会拒绝所有访问图请求，包括读取。它返回 `403`，错误码为
+`edition_required`，并指明 Olivares AI Engineer。
+
+<Aside type="note" title="本教程不展示什么">
+本页的检查 `scripts/check-docs-commands.py` 在 Olivares AI Community 服务器上运行。它证明
+的是拒绝，在 Olivares AI Engineer 服务器上什么也不衡量，所以本页不打印图或漂移的任何计数。
 </Aside>
 
-## 这里 *没有* 发生的事（以及接下来该做什么）
+在持有 Olivares AI Engineer 许可证的服务器上（[安装许可证](/zh/how-to/install-a-license/)），
+全新服务器的访问图是关闭的。以管理员身份在 **设置 > 模块** 中打开 **访问图**，然后选择 **应用**。
+更改立即生效，运行中的会话不会停止。然后用快速上手中的 shell 变量读取这两个路由：
 
-- 演示数据是合成的，且演示密码是公开的 —— 这 **不是** 一个
-  安全的部署。要做一个真实部署，请遵循[自托管](/zh/how-to/self-hosting/)：
-  它没有默认凭据，并使用一个一次性 setup token。
-- 上面用到的模块端点（`/v1/m/accessmap/*`、`/v1/m/inventory/*`）是
-  可达的，但按设计 **不** 属于所提供的 OpenAPI 文档；
-  [API 参考](/reference/api/)记录了核心 REST 面。
-- 要理解 *为什么* 图以这种方式构建（协作式遥测与原生存储
-  审计交叉、eBPF 作为后备、MCP 注解被视为
-  不可信），请阅读[架构概览](/zh/explanation/architecture/overview/)。
+```bash
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+```
+
+<Aside type="tip" title="是 /drift，不是 /diff">
+Permitted-vs-Observed 的结果由 `/v1/m/accessmap/drift` 提供。不存在 `/v1/m/accessmap/diff`
+端点。
+</Aside>
+
+图的完整程度取决于你接入的数据源。参见[接入数据源](/zh/how-to/connect-a-source/)和
+访问图参考（Olivares AI Engineer）。
+
+## 接下来做什么
+
+- 把它安装成服务：[单节点（systemd）](/zh/tutorials/getting-started/single-node/)。
+- 为团队运行它：[自托管](/zh/how-to/self-hosting/)。
+- 了解图是如何构建的（Olivares AI Engineer）：[架构概览](/zh/explanation/architecture/overview/)。

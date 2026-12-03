@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -101,7 +101,7 @@ func (s *twinSource) waitEntered(t *testing.T) {
 	t.Helper()
 	select {
 	case <-s.entered:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatalf("source %q never ran Gather", s.label)
 	}
 }
@@ -127,7 +127,7 @@ func collectEdges(t *testing.T, got <-chan event.Event, n int) map[string]string
 				t.Errorf("EdgeObservation.Source was rewritten to %q; the source label must not touch the signal dimension", edge.Source)
 			}
 			out[e.Source] = edge.OriginRef
-		case <-time.After(5 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("only %d of %d edges arrived; have %v", i, n, out)
 		}
 	}

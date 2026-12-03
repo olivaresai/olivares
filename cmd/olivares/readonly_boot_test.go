@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,13 +22,12 @@ import (
 // claim. The exhaustive check is the tree-wide sweep documented in
 // which runs EVERY leaf in an empty directory
 // against a built binary; this test is what keeps the regression from landing
-// between such sweeps, in the ordinary `go test` a contributor runs.
+// between such sweeps, in the ordinary `go test` a contributor runs. A test file the Community
+// export withholds with its command adds that command's rows in its init.
 var readOnlyVerbs = [][]string{
 	{"sources", "ls"},
 	{"secrets", "ls"},
 	{"superadmin", "status"},
-	{"eventing", "subscriptions", "ls", "--tenant", "00000000-0000-0000-0000-000000000000"},
-	{"eventing", "egress", "status"},
 	{"audit", "verify", "--tenant", "00000000-0000-0000-0000-000000000000"},
 }
 
@@ -44,32 +43,35 @@ func TestReadOnlyCommandsDoNotInstallAnything(t *testing.T) {
 			t.Setenv("HOME", dir)
 			t.Setenv("XDG_DATA_HOME", "")
 			t.Setenv("OLIVARES_DATA_DIR", "")
-			// ⛔ LA CADENA DE RESOLUCIÓN TIENE CUATRO ESLABONES Y ESTE TEST FIJABA DOS.
+			// ⛔ THE RESOLUTION CHAIN HAS FOUR LINKS AND THIS TEST USED TO PIN TWO.
 			//
-			//    `--data-dir` cae a `$OLIVARES_DATA_DIR`, luego a un `./olivares-data`
-			//    existente, luego a `$XDG_DATA_HOME/olivares` y por último a
-			//    `~/.local/share/olivares` (`cmd_serve.go:89`). Vaciar el primero y hacer
-			//    `Chdir` a un temporal cubre los dos primeros y **deja pasar los dos últimos**.
+			//    `--data-dir` falls back to `$OLIVARES_DATA_DIR`, then to an existing
+			//    `./olivares-data`, then to `$XDG_DATA_HOME/olivares` and finally to
+			//    `~/.local/share/olivares` (`cmd_serve.go:89`). Clearing the first and
+			//    changing directory to a temporary one covers the first two and **lets the
+			//    last two through**.
 			//
-			//    Medido el 2026-08-19: en esta máquina existe una instalación REAL en
-			//    `~/.local/share/olivares` —7,9 MB, la dejó una corrida de consola del 08-18—,
-			//    así que el test abría ESA. Fallaba con «unit … has two bootstrap receipts» en
-			//    `origin/main` limpio, en cualquier sha y con o sin `-race`, mientras los
-			//    runners de CI lo daban verde: allí ese directorio no existe. Dos carriles
-			//    gastaron una noche buscando la diferencia en Postgres y en el paralelismo.
+			//    Measured on a machine that had a REAL installation in
+			//    `~/.local/share/olivares` (7.9 MB, left by an earlier console run): the test
+			//    opened THAT one. It failed with "unit … has two bootstrap receipts" on a clean
+			//    `origin/main`, at any sha and with or without `-race`, while CI runners had it
+			//    green because that directory does not exist there. Two engineers spent a night
+			//    looking for the difference in Postgres and in parallelism.
 			//
-			//    Y el filo que lo hacía invisible: la aserción final cuenta ficheros DENTRO de
-			//    `dir`, así que no puede ver nada de lo que el comando haga fuera. Un test que
-			//    prueba «no instala nada» no miraba donde instala.
+			//    And the edge that made it invisible: the final assertion counts files INSIDE
+			//    `dir`, so it cannot see anything the command does outside it. A test that
+			//    proves "installs nothing" was not looking where it installs.
 			//
-			//    ⚠ LAS DOS LÍNEAS HACEN FALTA, y lo digo porque la mutación de la primera SALE
-			//    VERDE en esta caja: aquí `XDG_DATA_HOME` no está fijado, así que la cadena cae
-			//    al cuarto eslabón y `HOME` sola ya lo tapa. Es una guarda con OR cuya otra rama
-			//    mis condiciones no ejercitan. Con `XDG_DATA_HOME` fijado en el ambiente —lo
-			//    normal en un escritorio Linux y en muchas imágenes de CI— quitar la primera
-			//    línea vuelve a poner el test ROJO. Medido en las cuatro combinaciones.
+			//    ⚠ BOTH LINES ARE NEEDED, and the mutation of the first one comes out GREEN
+			//    on such a machine: `XDG_DATA_HOME` is not set there, so the chain falls to
+			//    the fourth link and `HOME` alone already covers it. It is a guard with an OR
+			//    whose other branch these conditions do not exercise. With `XDG_DATA_HOME` set
+			//    in the environment, which is normal on a Linux desktop and in many CI
+			//    images, removing the first line turns the test RED again. Measured in all
+			//    four combinations.
 			t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "xdg"))
 			t.Setenv("HOME", dir)
+			stubPackageHostPaths(t, "", "", nil)
 
 			root := newRootCmd()
 			var out, errb bytes.Buffer
@@ -107,10 +109,11 @@ func TestMutatingCommandsDoNotInstallImplicitly(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("OLIVARES_DATA_DIR", "")
-	// Los dos eslabones que faltaban aquí también — ver el comentario largo del test de
-	// arriba. Este caso los necesita por la misma razón y fallaba por la misma causa.
+	// The two links that were missing here too — see the long comment of the test
+	// above. This case needs them for the same reason and failed for the same cause.
 	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "xdg"))
 	t.Setenv("HOME", dir)
+	stubPackageHostPaths(t, "", "", nil)
 
 	root := newRootCmd()
 	var out, errb bytes.Buffer

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -111,7 +111,7 @@ func TestClaudeHookHostPolicyAcceptsTheDenyClosedManagedPEP(t *testing.T) {
 
 // The child reads managed settings from the directory the check read: the variable that could
 // move it is never handed to the child, and its path is never made readable (Root 2026-10-03
-// 00:5xZ). Before, the engine forwarded its own value, so a Claude Code that honoured it would
+// 00:5xZ). Before, the engine forwarded its own value, so a Claude Code that honored it would
 // have read a directory the check never saw.
 func TestClaudeHookLaunchNeverHandsTheManagedSettingsPathToTheChild(t *testing.T) {
 	useClaudeManagedSettingsDir(t, t.TempDir())

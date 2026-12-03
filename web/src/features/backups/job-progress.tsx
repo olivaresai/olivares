@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -64,8 +64,12 @@ export function JobProgress({ jobId, onFinished }: JobProgressProps) {
   })
 
   const progress = job?.progress ?? 0
-  const phase = job?.phase ?? t('job.initializing')
   const jobStatus = job?.status ?? 'running'
+  const phase = job?.phase
+    ? t(`job.phases.${job.phase}`, {
+        defaultValue: t(`job.status.${jobStatus}`),
+      })
+    : t('job.initializing')
 
   return (
     <div className="flex flex-col gap-3">
@@ -82,7 +86,7 @@ export function JobProgress({ jobId, onFinished }: JobProgressProps) {
       {/* Progress bar */}
       <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className="h-full rounded-full bg-accent-text transition-[width] duration-300 ease-out"
+          className="h-full rounded-full bg-text-2 transition-[width] duration-300 ease-out"
           style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
           role="progressbar"
           aria-valuenow={progress}

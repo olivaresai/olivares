@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -243,10 +243,11 @@ func TestHookPEPRequestShapeIsShownWhereOperatorsLook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cookbooks) < 7 {
-		t.Fatalf("found %d cookbook locale copies, want at least 7; the glob is not seeing the docs tree", len(cookbooks))
-	}
+	// English is at the docs root; the glob finds only the six translated copies.
 	cookbooks = append(cookbooks, "../../docs-site/src/content/docs/how-to/cookbook/deny-closed-policies.md")
+	if len(cookbooks) < 7 {
+		t.Fatalf("found %d cookbook copies including English, want at least 7; the glob is not seeing the docs tree", len(cookbooks))
+	}
 	for _, doc := range cookbooks {
 		text := readDoc(doc)
 		for _, want := range []string{
@@ -265,7 +266,7 @@ func TestHookPEPRequestShapeIsShownWhereOperatorsLook(t *testing.T) {
 	}
 }
 
-func runHookPEPCLI(t *testing.T, args ...string) (error, string) {
+func runHookPEPCLI(t *testing.T, args ...string) (error, string) { //nolint:staticcheck // ST1008: signature shared with the licensed build's tests
 	t.Helper()
 	cmd := newHookPEPCmd()
 	var output, errOut bytes.Buffer

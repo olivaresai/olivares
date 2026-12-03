@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,8 +43,8 @@ func TestCodexNativeSandboxProbeKeepsOrRefusesBeforeFallback(t *testing.T) {
 		{"fallback under the network boundary", codexFixture{SandboxExit: 1}, "default", true, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.confined && confine.Probe().Mode != confine.ModeLandlock {
-				t.Skip("Landlock unavailable")
+			if tc.confined {
+				confine.RequireLandlock(t, 0)
 			}
 			if tc.network && os.Getenv("OLIVARES_TEST_EGRESS_ENFORCE") != "1" {
 				t.Skip("OLIVARES_TEST_EGRESS_ENFORCE=1 is not set: the host must allow user and network namespaces")
@@ -70,9 +70,73 @@ func TestCodexNativeSandboxProbeKeepsOrRefusesBeforeFallback(t *testing.T) {
 	}
 }
 
+// A sandbox check that is slow but healthy, as on a loaded server of the documented minimum, keeps the
+// session: on a 2-vCPU host under load the probe measured up to 1.7 s, and under -race up to 11 s.
+func TestASlowCodexSandboxCheckStillStartsTheSession(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux native sandbox")
+	}
+	m, _, _, profile := codexHarness(t, AuthSourceAccountHome)
+	setCodexFixture(t, profile, codexFixture{SandboxDelayMillis: 4000})
+	p := CreateRunParams{PermissionMode: "default", ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverCodex}}
+	spec := LaunchSpec{Program: os.Args[0], Dir: t.TempDir(), Env: []EnvVar{{Name: envCodexHome, Value: profile.ConfigHome}, {Name: envUserHome, Value: profile.UserHome}}}
+	if err := m.prepareCodexSandbox(t.Context(), &p, &spec); err != nil {
+		t.Fatalf("a sandbox check that answered in 4 s refused the session: %v", err)
+	}
+	if p.codexSandboxFallback {
+		t.Fatal("a healthy native sandbox fell back")
+	}
+}
+
+// A sandbox check that runs out of its time refuses the session and names the step that did not finish: the
+// network boundary, or the tool's own run after the boundary was ready.
+func TestACodexSandboxCheckPastItsLimitNamesTheStep(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux native sandbox")
+	}
+	for _, tc := range []struct {
+		name    string
+		limit   time.Duration
+		delay   int
+		network bool
+		want    string
+	}{
+		{"the tool's run", 500 * time.Millisecond, 3000, false, "Codex sandbox check: the check did not finish within 500ms; the session was not started"},
+		{"the tool's run under the network boundary", 5 * time.Second, 8000, true, "Codex sandbox check: the check did not finish within 5s (its network boundary was ready after "},
+		{"the network boundary", time.Nanosecond, 0, true, "Codex sandbox check: the session's network boundary was not ready within 1ns; the session was not started"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.network {
+				confine.RequireLandlock(t, 0)
+				if os.Getenv("OLIVARES_TEST_EGRESS_ENFORCE") != "1" {
+					t.Skip("OLIVARES_TEST_EGRESS_ENFORCE=1 is not set: the host must allow user and network namespaces")
+				}
+			}
+			limit := codexSandboxProbeLimit
+			codexSandboxProbeLimit = tc.limit
+			t.Cleanup(func() { codexSandboxProbeLimit = limit })
+			m, _, _, profile := codexHarness(t, AuthSourceAccountHome)
+			setCodexFixture(t, profile, codexFixture{SandboxDelayMillis: tc.delay})
+			p := CreateRunParams{PermissionMode: "default", ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverCodex}}
+			spec := LaunchSpec{Program: os.Args[0], Dir: t.TempDir(), Env: []EnvVar{{Name: envCodexHome, Value: profile.ConfigHome}, {Name: envUserHome, Value: profile.UserHome}}}
+			if tc.network {
+				spec.Confinement = &confine.Policy{ReadWrite: []string{spec.Dir, profile.ConfigHome, profile.UserHome}, ReadOnly: []string{os.Args[0]}}
+				spec.NetworkPolicy = &egress.Policy{Providers: []string{"https://127.0.0.1:44399/v1"}} // no DNS lookup, no privileged port
+			}
+			err := m.prepareCodexSandbox(t.Context(), &p, &spec)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want it to contain %q", err, tc.want)
+			}
+			if p.codexSandboxFallback {
+				t.Fatal("a check that ran out of time fell back")
+			}
+		})
+	}
+}
+
 func TestCodexSandboxProbeKeepsNetworkBoundaryFailure(t *testing.T) {
 	launchErr := networkBoundaryErr(errors.New("namespace fixture"))
-	err := codexSandboxReadinessError(launchErr, nil, nil, context.Background())
+	err := codexSandboxReadinessError(context.Background(), launchErr, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "network boundary could not be set up") || !strings.Contains(err.Error(), "namespace fixture") {
 		t.Fatalf("the probe hid its network boundary failure: %v", err)
 	}
@@ -216,7 +280,7 @@ func TestProviderLaunchSetupStopsWhenTheRequestIsCancelled(t *testing.T) {
 		start := time.Now()
 		stage, err := m.prepareSessionLaunch(ctx, t.Context(), model.TenantID("fixture"), "run", &p, &spec)
 		if !errors.Is(err, context.Canceled) || stage != "session MCP setup" || time.Since(start) != 10*time.Second {
-			t.Fatalf("stage=%q err=%v after %v, want a cancelled setup at 10s", stage, err, time.Since(start))
+			t.Fatalf("stage=%q err=%v after %v, want a canceled setup at 10s", stage, err, time.Since(start))
 		}
 	})
 }

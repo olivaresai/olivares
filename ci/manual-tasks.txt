@@ -1,0 +1,82 @@
+# Tasks a person runs, and check or test scripts that something other than a workflow runs: what no workflow, hook,
+# composite action or line of ci/kept-checks.txt reaches. One line each, tab separated: the task name or the script's
+# path, and why a person (or a Go test, or the release) runs it rather than CI. scripts/check-taskfile-count.py (lint:taskfile-shape)
+# refuses a task or check script that is reached by nothing and named here by nothing, a line whose name is gone, and a
+# line for something CI reaches now. What a listed task runs counts as reached with it.
+#
+# Builds, images and release steps
+build:repro	the reproducible-build proof a release manager runs: two builds of the same source compared byte for byte
+image	builds the distroless container image from source; the release builds the published one
+image:ebpf	builds the eBPF backstop connector image; a release step
+sbom	writes an SPDX bill of materials for a built binary; a release step after build:repro
+release:check	validates the release configuration under both reviewed profiles before a candidate is cut
+release:smoke	verifies a stamped release binary (its source commit, connector plugins and command tree); it takes that binary
+release:stamp	rewrites every release mark from RELEASE-VERSION; the release manager's step
+publish:enterprise-artifacts	uploads release artifacts with --apply and reads them back; a release step
+security:feed:package	packages and verifies a signed out-of-band advisory feed with real keys, by the advisory runbook; never publishes
+security:report	the consolidated security evidence of a release candidate (full gosec scan, govulncheck, secret scan)
+security:campaign	the pre-release adversarial security campaign floor; a release step
+test:native-release-packages	builds the monthly and patch packages with the pinned packaging tools; release time
+generate:pack-codes	regenerates the pack-code declarations from the commercial composition file
+openapi:check:licensed	compares the whole SDK input documents with an assembled licensed binary (OLIVARES_ENTERPRISE_BIN), which this tree does not build; the person who refreshes them with openapi:dump:licensed runs it
+sdk:test:packages	builds the clients from exported source and installs them as an external consumer does, with each language's package toolchain; a client release step (clients/README.md)
+# Formatting and editing a checkout
+fmt	rewrites Go and console sources in place
+fmt:check	the whole-tree format check without a baseline; CI holds Go formatting through lint:gofmt and the console through its format ratchet
+rebase:web	rebases the current branch onto main rebuilding only the console bundle; it rewrites the person's branch
+web:check	builds the console once and verifies its source stamp and generated assets on a developer's tree; CI builds the console in pr-check
+lint:hooks-path	measures a clone's core.hooksPath, which `task setup` sets once and a CI checkout never has
+disk:residue	reads a development host's temporaries; a CI runner's are its own
+# Suites, journeys and walks on a built binary or a running engine
+at:gate	the release runbook's mandatory per-release accessibility gate (the VPAT's cadence): axe-core and token contrast over every route in both themes, with Chromium and a console build; mainline-ci's a11y job runs the same commands
+capture:gate	the capture review gate over both themes, with Chromium and a console build; mainline-ci's a11y job runs the same commands
+test:console-walk	the browser walk against a decoy console, with Chromium; mainline-ci's a11y job runs the same script
+test:functional	the full Go suite of every module without -race, a person's run before a release; pr-check runs the tests a change reaches
+test:race-hot	the race detector over the concurrency-critical paths, a person's run; race-full runs the whole race suite on its schedule
+test:commerce-core:norace	the commerce domain suite without -race, a leg of test:functional
+test:integration	the Tier-1 interop qualification against vendor endpoints named in the environment; pr-check compile vets the integration tag set
+cover	measures Go coverage per module, a report and not a gate
+bench	the capacity benchmarks, measured on a quiet host; bench-nightly runs the scheduled set
+bench:check	builds and runs each benchmark once, before a benchmark is changed
+e2e:web	browser tests against a built binary; it replaces core/internal/webui/dist, so it runs on a disposable checkout
+e2e:web:demo	the same browser tests with demo data, on a disposable checkout
+e2e:request-id-live	needs a seeded engine and the compiled console
+e2e:work-kernel	walks the work kernel against an engine a person started
+cli:walk	walks every command of a built binary and reports what an operator would hit
+web:community-sweep	a real-use sweep of a Community build with Chromium, run through the build hosts
+smoke:first-hour	the first-hour journey on a built binary, run through the build hosts
+smoke:quickstart-argv	the first-contact quickstart on a built binary
+smoke:session-journey	the core session journey on a built binary
+smoke:upgrade-journey	an upgrade and its documented rollback on two built binaries
+smoke:provider-onboarding	the provider path on a built binary against a recorded provider
+demo:governed-rag	the reference end-to-end demo against Claude Code and live governed data
+openapi:content-coverage	a measurement of the OpenAPI documents' operation content, a report and not a gate
+lint:commerce:report	the inspection twin of lint:commerce: it lists the same findings and never fails
+proto:breaking	the API stability page and sdk/VERSIONING.md tell a contributor to run it; pr-check static runs the same two buf breaking lines
+# Live services, credentials and networked reads
+check:claims	reads the live integration claims and their written adjudication in the private claims ledger
+check:commerce-preflight	reads the live worker configuration before a sale
+check:d1-trunk-parity	compares the deployed D1 schema with the trunk's migrations; needs the Cloudflare API
+check:deployed-config-drift	reads the deployed license worker through the Cloudflare API; needs a token
+check:published-domains	resolves every domain the product publishes; needs the network
+docs-site:live-check	reads the live documentation site; needs the network
+ci:branch-protection	reads the live branch protection through the API; needs a token
+lint:release-anchor-identity:live	reads the live repository variables; needs a token
+race:report	reads race-full runs from the runs API for a person
+# Scripts that a Go test, the release or a person runs
+scripts/check-mcp-pinned-schema.sh	run by the Go test cmd/olivares/mcpgateway_durable_restart_test.go
+scripts/test-agent-lan-journey.sh	run by the Go test cmd/olivares/deployexec_journey_test.go
+scripts/test-nfpm-archlinux.sh	run by the release (.goreleaser.yaml builds the Arch Linux package with it)
+scripts/test-release-archlinux-members.sh	run by scripts/release-finalize-stable.sh at release time
+scripts/check-adr-not-served.sh	reads the live documentation site for the ADR pages the export stopped shipping; needs the network
+scripts/test-docs-captures-community.py	captures Community screens with a real engine and Chromium, through the build hosts
+scripts/test-ensure-cosign.py	downloads the real pinned cosign release; a manual network test
+scripts/test-release-callers.py	exercises the release consumers with a source-built binary (OLIVARES_TEST_BINARY), through the build hosts
+scripts/test-s3archive-edition-pair.sh	compiles the shared archive source against a Community and an assembled Business tree given as arguments
+scripts/test-session-pipeline-flags.sh	checks the session pipeline flags of a binary given as its argument
+scripts/test-task-identity-lifetime.sh	runs one Go test on SQLite and on an isolated PostgreSQL with production roles, through the build hosts
+scripts/test-bench-check.py	runs the real Go benchmark discovery; the battery of bench:check
+scripts/test-cpu-quota.sh	its live-host row reads the cgroup's cpu.max, which a runner's service cgroup does not expose; a person runs it on a capped host
+scripts/test-overlay-measurement.sh	measures real objects of a sibling overlay clone (OLIVARES_ENT_DIR); a person runs it when the overlay moves
+scripts/check-licensed-contract-additive.py	the review of a change to the whole OpenAPI documents or the licensed clients runs it against that change's base; it requires the Community documents byte-identical, so a pull request that adds a Community operation fails it, and it cannot run on every one
+scripts/check-extension-edition-boundary.py	qualifies the extension implementations and their edition refusals on a built Community export; the person who places an extension's edition runs it on that export

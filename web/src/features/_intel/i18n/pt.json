@@ -61,10 +61,8 @@
     "architectural": "Arquitetónico"
   },
   "hash": {
-    "fingerprint": "Impressão digital",
     "hint": "Uma impressão digital unidirecional — nunca um conteúdo (dados mínimos).",
-    "copy": "Copiar valor completo",
-    "copied": "Copiado"
+    "copy": "Copiar valor completo"
   },
   "notices": {
     "truncated": "Dados parciais",
@@ -72,33 +70,22 @@
     "truncatedBrief": "limite de análise atingido",
     "seam": "Ainda não ligado",
     "seamBody": "Contrato declarado — o(a) {{what}} ainda não está ligado(a) ao backend, pelo que isto mostra a forma declarada, não dados em direto.",
-    "minimalData": "Apenas agregados e metadados — sem prompts, saídas nem segredos.",
-    "declared": "Referência declarada",
-    "noConnector": "Sem conector — ausente, não zero.",
     "listTruncated": "Carregadas {{n}} linhas; existem mais",
     "listTruncatedHint": "O motor devolveu uma página, não o conjunto completo. O total NÃO PODE ser inferido a partir das linhas carregadas, e podem existir linhas que não são mostradas.",
     "listTruncatedBrief": "uma página carregada; existem mais"
   },
   "badges": {
     "signed": "Assinado",
-    "linked": "Cadeia de custódia",
-    "governed": "Governado",
-    "ungoverned": "Não governado",
-    "approximate": "Aproximado",
-    "attributed": "Atribuído",
-    "isolated": "Isolado",
-    "destroyed": "Destruído"
+    "linked": "Cadeia de custódia"
   },
   "timeline": {
     "title": "Linha cronológica reconstruída",
     "empty": "Sem eventos no intervalo.",
     "emptyHint": "Os eventos de evidência aparecem aqui à medida que o motor os regista. Alargue o intervalo de tempo para chegar a eventos mais antigos.",
-    "seq": "seq"
+    "seq": "Sequência"
   },
   "consumption": {
-    "projected": "projetado {{pct}}",
-    "label": "Consumo do orçamento",
-    "valueText": "{{consumed}} consumido, {{projected}} projetado"
+    "projected": "projetado {{pct}}"
   },
   "disclaimers": {
     "aimsPack": "Pacote preliminar de preparação para certificação ISO/IEC 42001:2023, baseado na avaliação atual do Olivares AI e no contexto fornecido pelo operador. Todos os artefactos são rascunhos; uma pessoa competente deve revê-los antes da submissão a um organismo de certificação, auditor ou comprador. Este pacote não fornece certificação, garantia de conformidade nem aconselhamento jurídico. A certificação exige um organismo acreditado (ISO/IEC 42006:2025). O estado dos controlos reflete as evidências atuais do tenant; as lacunas continuam por satisfazer.",

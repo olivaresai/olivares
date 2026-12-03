@@ -1,38 +1,38 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md
 #
-# check-ci-history-depth.sh — un gate que necesita HISTORIA no puede correr en un clon SUPERFICIAL.
+# check-ci-history-depth.sh — a gate that needs HISTORY cannot run in a SHALLOW clone.
 #
-# ⛔ POR QUE EXISTE, y es una medida del 2026-08-27, no una precaucion. El job `control-plane` —uno
-#    de los CUATRO contextos REQUERIDOS de la proteccion de `main`— salio rojo en el paso
-#    `add-on sets still derive from today's canon`. No era el gate ni el codigo:
+# ⛔ WHY IT EXISTS, and it is a measurement of 2026-08-27, not a precaution. The `control-plane` job, one
+#    of the FOUR REQUIRED contexts of `main`'s protection, went red in the step
+#    `add-on sets still derive from today's canon`. It was neither the gate nor the code:
 #
 #        check-alc-ver-programs-prep: COULD NOT LOOK — derived baseline is not exactly one commit identity
 #        task: Failed to run task "lint:addon-sets": exit status 2
 #
-#    Ese guion deriva su base con `git log --follow --diff-filter=A --format=%P` y exige UN SHA de
-#    40 hex. `actions/checkout` clona SUPERFICIAL por defecto, asi que esa historia no existe, la
-#    cadena sale vacia y el gate contesta la TERCERA RESPUESTA: no he podido mirar. Probado
-#    clonando el repositorio de las dos formas:
+#    That script derives its base with `git log --follow --diff-filter=A --format=%P` and demands ONE SHA of
+#    40 hex. `actions/checkout` clones SHALLOW by default, so that history does not exist, the
+#    string comes out empty and the gate gives the THIRD ANSWER: could not look. Proved
+#    by cloning the repository both ways:
 #
 #        --depth 1  ->  ''                                          -> exit 2
-#        completo   ->  '9c02e0094c3d21fcde626a2f8d3608d92f4afcda'  -> verde
+#        full       ->  '9c02e0094c3d21fcde626a2f8d3608d92f4afcda'  -> green
 #
-# ⛔ Y LO QUE LO HACIA INTERMITENTE, que es la razon de que haga falta un GATE y no solo el arreglo:
-#    `actions/checkout` NO borra el clon entre jobs en un runner autoalojado. A veces la historia
-#    seguia ahi de una corrida anterior y el gate pasaba. **El veredicto dependia del RESIDUO de la
-#    caja**, y un fallo que depende del residuo no se reproduce, no se diagnostica y vuelve.
+# ⛔ AND WHAT MADE IT INTERMITTENT, which is why a GATE is needed and not only the fix:
+#    `actions/checkout` does NOT delete the clone between jobs on a self-hosted runner. Sometimes the history
+#    was still there from an earlier run and the gate passed. **The verdict depended on the RESIDUE of the
+#    box**, and a failure that depends on residue cannot be reproduced, cannot be diagnosed and comes back.
 #
-#    Arreglar el checkout de HOY no impide que manana alguien anada otro guion con derivacion
-#    historica a un job superficial. Eso es lo que este gate mira.
+#    Fixing today's checkout does not stop someone tomorrow from adding another script with a historical derivation
+#    to a shallow job. That is what this gate watches.
 #
-# Que hace, exactamente: para cada guion de scripts/ que derive de historia profunda, busca que
-# tarea lo invoca, que job de .github/workflows/ corre esa tarea, y exige que el `checkout` de ese
-# job traiga `fetch-depth: 0`.
+# What it does, exactly: for each script in scripts/ that derives from deep history, it looks for which
+# task invokes it, which job of .github/workflows/ runs that task, and demands that that
+# job's `checkout` bring `fetch-depth: 0`.
 #
-# Salidas: 0 = limpio · 1 = una pareja rota · 2 = NO HE PODIDO MIRAR.
+# Exits: 0 = clean · 1 = a broken pair · 2 = COULD NOT LOOK.
 set -uo pipefail
 
 ROOT="${OLIVARES_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || echo "")}"
@@ -43,13 +43,17 @@ command -v python3 >/dev/null 2>&1 || { echo "check-ci-history-depth: ⛔ COULD 
 TASKFILE="${OLIVARES_CIHD_TASKFILE:-Taskfile.yml}"
 WFDIR="${OLIVARES_CIHD_WFDIR:-.github/workflows}"
 SCRIPTSDIR="${OLIVARES_CIHD_SCRIPTS:-scripts}"
+# The kept list (scripts/kept-checks.sh runs each line in the job that calls it). A fixture that names its own Taskfile
+# names its own list too, or has none.
+if [ -n "${OLIVARES_CIHD_TASKFILE:-}" ]; then KEPT="${OLIVARES_CIHD_KEPT:-}"; else KEPT="${OLIVARES_CIHD_KEPT:-ci/kept-checks.txt}"; fi
+[ -z "$KEPT" ] || [ -r "$KEPT" ] || { echo "check-ci-history-depth: ⛔ COULD NOT CHECK: cannot read $KEPT." >&2; exit 2; }
 [ -r "$TASKFILE" ] || { echo "check-ci-history-depth: ⛔ COULD NOT CHECK: cannot read $TASKFILE." >&2; exit 2; }
 [ -d "$WFDIR" ]    || { echo "check-ci-history-depth: ⛔ COULD NOT CHECK: missing $WFDIR." >&2; exit 2; }
 [ -d "$SCRIPTSDIR" ] || { echo "check-ci-history-depth: ⛔ COULD NOT CHECK: missing $SCRIPTSDIR." >&2; exit 2; }
 
-python3 - "$TASKFILE" "$WFDIR" "$SCRIPTSDIR" <<'PY'
+python3 - "$TASKFILE" "$WFDIR" "$SCRIPTSDIR" "$KEPT" <<'PY'
 import os, re, sys, glob
-taskfile, wfdir, scriptsdir = sys.argv[1], sys.argv[2], sys.argv[3]
+taskfile, wfdir, scriptsdir, keptfile = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 
 def cannot(msg):
     print(f"check-ci-history-depth: ⛔ COULD NOT CHECK: {msg}", file=sys.stderr); sys.exit(2)
@@ -59,70 +63,70 @@ try:
 except Exception:
     cannot("cannot import yaml to read the workflows")
 
-# 1 · guiones que derivan de historia profunda
+# 1 · scripts that derive from deep history
 #
-# ⛔ ENSANCHADO EL 2026-08-29 (a repository gate), Y NO POR PRECAUCION: UN MUTANTE MIO SOBREVIVIO A ESTE
-#    PATRON. Al anadir el job `hook-only-legs` a mainline-ci quite su `fetch-depth: 0` para ver
-#    a este gate ponerse rojo — y salio CLEAN. `check-int-12-no-land.sh:115` deriva con
-#    `git("rev-list", "--count", f"{pin58}..{ovl_pin}", cwd=hub_dir)`: un RANGO de dos puntos
-#    entre dos objetos que un clon superficial no tiene. En `--depth 1` ese conteo falla y el
-#    guion contesta la tercera respuesta (exit 2), que es exactamente el fallo del 08-27 con
-#    otro comando.
+# ⛔ WIDENED ON 2026-08-29, AND NOT OUT OF PRECAUTION: A MUTANT OF MINE SURVIVED THIS
+#    PATTERN. When adding the `hook-only-legs` job to mainline-ci I removed its `fetch-depth: 0` to watch
+#    this gate turn red, and it came out CLEAN. `check-overlay-pin-no-regress.sh:115` derives with
+#    `git("rev-list", "--count", f"{pin58}..{ovl_pin}", cwd=hub_dir)`: a two-dot RANGE
+#    between two objects that a shallow clone does not have. At `--depth 1` that count fails and the
+#    script gives the third answer (exit 2), which is exactly the failure of 08-27 with
+#    another command.
 #
-#    El patron viejo solo conocia `git log` con `--follow` o `--diff-filter=A`, que son las dos
-#    formas del caso que lo motivo. Un gate dice lo que su MECANISMO DE DESCUBRIMIENTO alcanza,
-#    no lo que su nombre promete: este descubria por UNA forma y certificaba sobre todas.
+#    The old pattern only knew `git log` with `--follow` or `--diff-filter=A`, which are the two
+#    forms of the case that motivated it. A gate says what its DISCOVERY MECHANISM reaches,
+#    not what its name promises: this one discovered by ONE form and certified over all of them.
 #
-#    LA ASIMETRIA QUE HACE ESTE ENSANCHADO BARATO, declarada porque es la que decide si un falso
-#    positivo importa: este gate solo puede pedir MAS historia, nunca menos. Un falso positivo
-#    —clasificar como «profunda» una derivacion que no lo es— cuesta que un job traiga el
-#    historial entero en su checkout: segundos de red. Un falso NEGATIVO cuesta un job entero
-#    muerto con exit 2 y un diagnostico que apunta al gate en vez de al clon. ⇒ ante la duda, el
-#    patron se ensancha, y por eso la forma correcta de equivocarse aqui es hacia el exceso.
-#    Lo que NO se puede hacer es ensancharlo sin medir: eso convierte una precaucion en rojos
-#    ajenos, y por eso la medida de abajo va ANTES del cambio y no despues.
+#    THE ASYMMETRY THAT MAKES THIS WIDENING CHEAP, declared because it decides whether a false
+#    positive matters: this gate can only ask for MORE history, never less. A false positive
+#    (classifying as «deep» a derivation that is not) costs a job bringing the whole
+#    history in its checkout: seconds of network. A false NEGATIVE costs a whole job
+#    dead with exit 2 and a diagnosis that points at the gate instead of the clone. ⇒ when in doubt, the
+#    pattern is widened, and that is why the right way to be wrong here is toward excess.
+#    What CANNOT be done is widening it without measuring: that turns a precaution into other people's reds,
+#    and that is why the measurement below goes BEFORE the change and not after.
 #
-# ⛔ LO QUE ESTE DETECTOR **NO** VE, declarado tras el contraste `sol max` del 2026-08-29 (H-01),
-#    porque el nombre del gate promete una clase mayor que su mecanismo. Un gate dice lo que su
-#    MECANISMO DE DESCUBRIMIENTO alcanza, y el de aqui es una REGEX sobre el cuerpo de cada `.sh`
-#    mas una busqueda del basename en el Taskfile mas una invocacion textual `task X` en el
-#    workflow. De ahi salen las dos listas de abajo. Ninguna esta cerrada por este cambio.
+# ⛔ WHAT THIS DETECTOR DOES **NOT** SEE, declared after the `sol max` cross-check of 2026-08-29 (H-01),
+#    because the gate's name promises a larger class than its mechanism. A gate says what its
+#    DISCOVERY MECHANISM reaches, and the one here is a REGEX over the body of each `.sh`
+#    plus a search of the basename in the Taskfile plus a textual `task X` invocation in the
+#    workflow. From that come the two lists below. Neither is closed by this change.
 #
-#    FALSOS POSITIVOS (clasifica de mas; el coste es un checkout completo de mas):
-#      · comentarios, heredocs y fixtures cuentan como ejecucion — este propio guion y su bateria
-#        entran en los 13 por los EJEMPLOS de sus comentarios;
-#      · se pierde la PROCEDENCIA del repositorio: check-hub-web-fidelity.sh cuenta en un clon
-#        hermano y check-submodule-pin-distance.sh en `$HUB`, y la profundidad del checkout de
-#        ESTE repositorio no arregla la de aquellos;
-#      · basta que el basename aparezca en el `desc:` de una tarea que ejecuta OTRA cosa;
-#      · `..` cuenta aunque este en prosa, si cae tras `log` o `rev-list` en la misma linea.
+#    FALSE POSITIVES (classifies too much; the cost is one extra full checkout):
+#      · comments, heredocs and fixtures count as execution: this very script and its battery
+#        are among the 13 because of the EXAMPLES in their comments;
+#      · the PROVENANCE of the repository is lost: check-hub-web-fidelity.sh counts in a sibling
+#        clone and check-submodule-pin-distance.sh in `$HUB`, and the checkout depth of
+#        THIS repository does not fix that of those;
+#      · it is enough for the basename to appear in the `desc:` of a task that runs SOMETHING ELSE;
+#      · `..` counts even in prose, if it falls after `log` or `rev-list` on the same line.
 #
-#    FALSOS NEGATIVOS (los caros — un job muere con exit 2 y el diagnostico apunta aqui):
-#      · solo recorre `*.sh`: Python, Go, JS, acciones compuestas y comandos inline del workflow
-#        quedan fuera;
-#      · solo conoce `--follow`, `--diff-filter=A` y `..`: `merge-base`, `cat-file`, `show`,
-#        `diff BASE...HEAD`, `blame`, `describe`, `rev-parse HEAD~N` y `rev-list --all` no se ven
-#        (ejemplo real que combina cuatro de ellas: scripts/check-baseline-shrink.sh:38-66);
-#      · la regex no cruza saltos de linea, asi que un comando partido escapa;
-#      · el cruce con el workflow solo reconoce `task X` DIRECTO: ni `deps:`, ni `cmds: - task:`,
-#        ni `task -x X`, ni un `bash scripts/foo.sh` a pelo;
-#      · cualquier checkout con `fetch-depth: 0` en el job satisface el gate, aunque sea de OTRO
-#        repositorio, viva en otro `path` o ocurra DESPUES del comando que necesita la historia.
+#    FALSE NEGATIVES (the expensive ones: a job dies with exit 2 and the diagnosis points here):
+#      · it only walks `*.sh`: Python, Go, JS, composite actions and inline workflow commands
+#        are left out;
+#      · it only knows `--follow`, `--diff-filter=A` and `..`: `merge-base`, `cat-file`, `show`,
+#        `diff BASE...HEAD`, `blame`, `describe`, `rev-parse HEAD~N` and `rev-list --all` are not seen
+#        (a real example that combines four of them: scripts/check-baseline-shrink.sh:38-66);
+#      · the regex does not cross line breaks, so a split command escapes;
+#      · the cross with the workflow only recognizes a DIRECT `task X`: no `deps:`, no `cmds: - task:`,
+#        no `task -x X`, and no bare `bash scripts/foo.sh`;
+#      · any checkout with `fetch-depth: 0` in the job satisfies the gate, even if it is of ANOTHER
+#        repository, lives in another `path` or happens AFTER the command that needs the history.
 #
-#    Y la BATERIA cubre `log --follow/--diff-filter=A`, `rev-list A..B`, sin profundidad,
-#    profundidad 1, profundidad 0 y los fallos de lectura. NO cubre ninguna de las clases de
-#    arriba. ⇒ «ya esta corregido» es cierto para el mutante `rev-list A..B` y **NO** para la
-#    clase que el nombre del gate sugiere. Se dice aqui en vez de dejarlo implicito, porque un
-#    gate que certifica mas de lo que mira es la forma exacta de fallo que este fichero existe
-#    para corregir.
+#    And the BATTERY covers `log --follow/--diff-filter=A`, `rev-list A..B`, no depth,
+#    depth 1, depth 0 and read failures. It does NOT cover any of the classes
+#    above. ⇒ «it is already fixed» is true for the `rev-list A..B` mutant and **NOT** for the
+#    class that the gate's name suggests. It is said here instead of left implicit, because a
+#    gate that certifies more than it looks at is the exact failure form that this file exists
+#    to correct.
 #
-#    MEDIDO ANTES DE CAMBIARLO, porque ensanchar una sonda puede fabricar rojos ajenos:
-#      patron viejo ....  4 guiones ·  5 tareas ·  1 job de CI · CLEAN
-#      patron nuevo .... 13 guiones · 16 tareas ·  2 jobs de CI · CLEAN
-#    Los nueve que entran (check-int-12-no-land, check-c02-70-no-land-snapshot,
+#    MEASURED BEFORE CHANGING IT, because widening a probe can manufacture other people's reds:
+#      old pattern ....  4 scripts ·  5 tasks ·  1 CI job · CLEAN
+#      new pattern .... 13 scripts · 16 tasks ·  2 CI jobs · CLEAN
+#    The nine that come in (check-overlay-pin-no-regress, check-c02-70-no-land-snapshot,
 #    check-c02-hold-key-until-producer, check-c03-76-no-land-snapshot, check-hub-web-fidelity,
-#    check-submodule-pin-distance, hub-hygiene, rebase-web-branch, report-orphan-branches) NO
-#    producen ni un hallazgo hoy: el arbol ya estaba bien, lo que faltaba era la guarda.
+#    check-submodule-pin-distance, hub-hygiene, rebase-web-branch, report-orphan-branches) do NOT
+#    produce a single finding today: the tree was already fine, what was missing was the guard.
 DEEP = re.compile(r"git\b[^\n]*\b(log|rev-list)\b[^\n]*(--follow|--diff-filter=A|\.\.)")
 deep_scripts = set()
 for path in sorted(glob.glob(os.path.join(scriptsdir, "**", "*.sh"), recursive=True)):
@@ -135,7 +139,7 @@ for path in sorted(glob.glob(os.path.join(scriptsdir, "**", "*.sh"), recursive=T
 if not deep_scripts:
     cannot("no scripts derive values from history; the pattern changed and an empty scan would give a false pass")
 
-# 2 · tareas que invocan cada uno
+# 2 · tasks that invoke each one
 try:
     tf = open(taskfile, encoding="utf-8", errors="replace").read().split("\n")
 except OSError as e:
@@ -151,10 +155,26 @@ for line in tf:
         for s in deep_scripts:
             if s in line:
                 tasks_needing.setdefault(cur, set()).add(s)
+# A line of the kept list is run by the job that runs scripts/kept-checks.sh: a name is that task, a name and a tab are
+# a check whose command is the rest of the line, and a command that calls a history script needs history too.
+kept_runs = []
+if keptfile:
+    try:
+        kept_lines = open(keptfile, encoding="utf-8", errors="replace").read().split("\n")
+    except OSError as e:
+        cannot(f"cannot read {keptfile}: {e}")
+    for line in kept_lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, _, cmd = line.partition("\t")
+        kept_runs.append("task " + name)
+        for s in deep_scripts:
+            if s in cmd:
+                tasks_needing.setdefault(name, set()).add(s)
 if not tasks_needing:
     cannot("no tasks invoke these scripts; the Taskfile structure changed")
 
-# 3 · jobs que corren esas tareas, y su fetch-depth
+# 3 · jobs that run those tasks, and their fetch-depth
 findings = []
 checked = 0
 for wf in sorted(glob.glob(os.path.join(wfdir, "*.yml")) + glob.glob(os.path.join(wfdir, "*.yaml"))):
@@ -171,6 +191,8 @@ for wf in sorted(glob.glob(os.path.join(wfdir, "*.yml")) + glob.glob(os.path.joi
         if not isinstance(steps, list):
             continue
         runs = " \n".join(str(s.get("run", "")) for s in steps if isinstance(s, dict))
+        if "scripts/kept-checks.sh" in runs:
+            runs += " \n" + "\n".join(kept_runs)
         needed = {t: v for t, v in tasks_needing.items()
                   if re.search(r"(?<![A-Za-z0-9:_.-])task\s+" + re.escape(t) + r"(?![A-Za-z0-9:_.-])", runs)}
         if not needed:

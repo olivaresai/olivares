@@ -1,9 +1,9 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# Evaluation report template — proof-of-value results
+# Evaluation report template: proof-of-value results
 
 Use this template with the [evaluation guide](./evaluation-guide.md). Enter `pass`,
 `fail` or `blocked` in every Result cell and link or identify the retained evidence.
@@ -25,7 +25,8 @@ Use this template with the [evaluation guide](./evaluation-guide.md). Enter `pas
 | Report date |  |
 | Product version |  |
 | Source commit |  |
-| License tier | Community / Business / Enterprise |
+| Edition | Olivares AI Community / Olivares AI Engineer / Olivares AI Business |
+| Additional contractual scope | Terms agreed under Olivares AI Enterprise, if applicable |
 | Deployment topology |  |
 | Operating system and architecture |  |
 | CPU and memory allocation |  |
@@ -48,7 +49,7 @@ evidence export. Include operator actions and investigation time.
 | First evidence export |  |  |  |  |
 | **Time-to-hero total** |  |  |  |  |
 
-## Phase 1 — Deploy and verify supply chain
+## Phase 1: Deploy and verify supply chain
 
 | ID | Criterion | Result (pass/fail/blocked) | Evidence | Notes |
 |---|---|---|---|---|
@@ -65,7 +66,7 @@ evidence export. Include operator actions and investigation time.
 **Phase 1 verdict rationale:**
 
 
-## Phase 2 — Governance loop
+## Phase 2: Governance loop
 
 | ID | Criterion | Result (pass/fail/blocked) | Evidence | Notes |
 |---|---|---|---|---|
@@ -85,19 +86,19 @@ evidence export. Include operator actions and investigation time.
 **Phase 2 verdict rationale:**
 
 
-## Phase 3 — Compliance and enterprise readiness
+## Phase 3: Compliance and enterprise readiness
 
 | ID | Criterion | Result (pass/fail/blocked) | Evidence | Notes |
 |---|---|---|---|---|
 | 3.1 | Export OSCAL evidence bundle |  |  |  |
 | 3.2 | Review compliance dashboard |  |  |  |
-| 3.3 | Wire identity source (OIDC) |  |  |  |
+| 3.3 | Wire identity source (OIDC) (Business: base line) |  |  |  |
 | 3.4 | Backup/restore cycle |  |  |  |
 | 3.5 | Verify there is NO user cap |  |  |  |
-| 3.6 | SSO enforcement (Business: Identity & Scale) |  |  |  |
-| 3.7 | Content firewall (Business: AI Runtime Security) |  |  |  |
-| 3.8 | Multi-IdP federation (Business: Identity & Scale) |  |  |  |
-| 3.9 | Review honesty-and-limits page |  |  |  |
+| 3.6 | SSO enforcement (Olivares AI Business: Identity & Scale) |  |  |  |
+| 3.7 | Content firewall (Olivares AI Business: AI Runtime Security) |  |  |  |
+| 3.8 | Multi-IdP federation (Olivares AI Business: Identity & Scale) |  |  |  |
+| 3.9 | Review the Limits page |  |  |  |
 
 **Phase 3 verdict:** Pass / Fail / Blocked
 

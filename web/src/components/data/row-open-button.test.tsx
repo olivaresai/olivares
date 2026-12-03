@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { render, screen } from '@testing-library/react'
@@ -21,5 +21,14 @@ describe('RowOpenButton', () => {
     expect(screen.getByRole('button', { name: 'Home A' })).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(onOpen).toHaveBeenCalledOnce()
+  })
+
+  it('shows its focus as the 2 px outline in the focus color, a solid one', () => {
+    render(<RowOpenButton onOpen={() => {}}>Home A</RowOpenButton>)
+    const button = screen.getByRole('button', { name: 'Home A' })
+    // An outline, so forced-colors mode keeps it; solid, because a bare width
+    // inherits the style `outline-none` sets to none.
+    expect(button).toHaveClass('focus-ring')
+    expect(button.className).not.toMatch(/\bring-/)
   })
 })

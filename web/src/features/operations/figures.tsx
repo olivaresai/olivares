@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The two figures Operations draws, each as a titled card holding the chart, its sentence and
 // the same data as a table (`AccessibleChart`): bars for a ranking, a trend over time. They
 // only lay out what the sections hand them; no figure here is computed.
+import { useTranslation } from 'react-i18next'
 import {
   CategoryBarChart,
   TrendChart,
@@ -15,7 +16,9 @@ import {
   AccessibleChart,
   type AccessibleChartProps,
 } from '@/components/data/accessible-chart'
+import { StateBlock } from '@/components/ui/state-block'
 import { SectionCard } from '@/features/_intel'
+import './i18n'
 
 /** Bars drawn for a ranking; the table beside them holds every row. */
 const BAR_ROWS = 10
@@ -27,9 +30,20 @@ const MAX_LABEL = 18
 const shorten = (label: string) =>
   label.length > MAX_LABEL ? `…${label.slice(1 - MAX_LABEL)}` : label
 
-/** A figure is never given an empty `rows`: each section says in words that it has nothing
- *  to show (no samples, no filesystem, no live session) and draws no figure at all. */
-const NEVER_EMPTY = <></>
+/** Each section says in words that it has nothing to show (no samples, no filesystem, no
+ *  live session) and draws no figure then. A figure still names its own empty state, so the
+ *  chart's table never falls back to a generic one if it is handed no rows. */
+function FigureEmpty() {
+  const { t } = useTranslation('operations')
+  return (
+    <StateBlock
+      state="empty"
+      quiet
+      title={t('chartEmpty.title')}
+      description={t('chartEmpty.description')}
+    />
+  )
+}
 
 interface FigureProps<Row extends Record<string, unknown>> {
   title: string
@@ -64,7 +78,7 @@ export function BarFigure<Row extends Record<string, unknown>>({
         columns={columns}
         data={rows}
         getRowId={getRowId}
-        empty={NEVER_EMPTY}
+        empty={<FigureEmpty />}
       >
         <CategoryBarChart
           data={shown}
@@ -110,7 +124,7 @@ export function TrendFigure<Row extends Record<string, unknown>>({
         columns={columns}
         data={rows}
         getRowId={getRowId}
-        empty={NEVER_EMPTY}
+        empty={<FigureEmpty />}
       >
         <TrendChart
           data={rows}

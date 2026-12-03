@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,14 +15,16 @@ import {
   DEFAULT_AUTH,
 } from '@/test/intel'
 import { governanceApi } from '@/features/governance/api'
+import { useClientSettings } from '@/features/settings/preferences'
+import { setKeyOverride } from '@/lib/keybindings/effective'
 import type { ApprovalDTO } from '@/features/governance/types'
 import { expectNoRawI18nKeys } from '@/test/i18n-keys'
 import { AccountMarksContext } from '@/features/agent-tools/account-marks'
 import type { LiveDTO } from '@/features/sessions/types'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { sessionsApi } from '@/features/sessions/api'
-import { agentOpsApi } from '@/features/agentops/api'
-import * as communications from '@/features/communications/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import { offeredHandoffsReader } from '@/components/layout/offered-handoffs'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { FLAG_ARM_MS } from '@/features/governance/approval-preview'
 import { NowQueue, useFlaggedRequest, useNeedsYouRows } from './now-queue'
@@ -103,7 +105,7 @@ function Queue({
     props.state,
     props.approvalsState,
   )
-  return <NowQueue {...props} needs={needs} flag={flag} />
+  return <NowQueue {...props} needs={needs} flag={flag} runs={runs} />
 }
 
 function live(over: Partial<LiveDTO> = {}): LiveDTO {
@@ -228,12 +230,14 @@ describe('NowQueue — what needs a person', () => {
     expect(screen.queryByText('Nothing waits for you.')).toBeNull()
   })
 
-  it('adds a handoff offered to this operator in the selected workspace', async () => {
-    auth.superadmin = false
-    useWorkspaceStore.setState({ activeWorkspace: 'w1' } as never)
-    const inbox = vi
-      .spyOn(communications, 'listHandoffInbox')
-      .mockResolvedValue({
+  // Handoffs are Olivares AI Engineer (EDITIONS K3): a build without the feature has no reader,
+  // and these two cases are about it.
+  it.skipIf(!offeredHandoffsReader)(
+    'adds a handoff offered to this operator in the selected workspace',
+    async () => {
+      auth.superadmin = false
+      useWorkspaceStore.setState({ activeWorkspace: 'w1' } as never)
+      const inbox = vi.spyOn(offeredHandoffsReader!, 'list').mockResolvedValue({
         items: [
           {
             carrier: { delivery_id: 'd-1' },
@@ -246,34 +250,36 @@ describe('NowQueue — what needs a person', () => {
           },
         ],
       } as never)
-    renderIntel(<Queue state="ready" sessions={[]} />)
-    const row = await screen.findByTestId('now-needs-row')
-    expect(row.getAttribute('href')).toBe(
-      '/communications/handoffs?handoff=d-1',
-    )
-    expect(row.textContent).toContain('agent:reviewer')
-    expect(inbox).toHaveBeenCalledWith(
-      expect.objectContaining({ workspace_id: 'w1', state: 'offered' }),
-      expect.anything(),
-      expect.anything(),
-    )
-  })
-
-  it('the setup administrator (superadmin and owner here) is offered handoffs too', async () => {
-    auth.owner = true
-    useWorkspaceStore.setState({ activeWorkspace: 'w1' } as never)
-    const inbox = vi
-      .spyOn(communications, 'listHandoffInbox')
-      .mockResolvedValue({ items: [] } as never)
-    renderIntel(<Queue state="ready" sessions={[]} />)
-    await vi.waitFor(() =>
+      renderIntel(<Queue state="ready" sessions={[]} />)
+      const row = await screen.findByTestId('now-needs-row')
+      expect(row.getAttribute('href')).toBe(
+        '/communications/handoffs?handoff=d-1',
+      )
+      expect(row.textContent).toContain('agent:reviewer')
       expect(inbox).toHaveBeenCalledWith(
-        expect.objectContaining({ workspace_id: 'w1', state: 'offered' }),
+        expect.objectContaining({ workspace: 'w1' }),
         expect.anything(),
-        expect.anything(),
-      ),
-    )
-  })
+      )
+    },
+  )
+
+  it.skipIf(!offeredHandoffsReader)(
+    'the setup administrator (superadmin and owner here) is offered handoffs too',
+    async () => {
+      auth.owner = true
+      useWorkspaceStore.setState({ activeWorkspace: 'w1' } as never)
+      const inbox = vi
+        .spyOn(offeredHandoffsReader!, 'list')
+        .mockResolvedValue({ items: [] } as never)
+      renderIntel(<Queue state="ready" sessions={[]} />)
+      await vi.waitFor(() =>
+        expect(inbox).toHaveBeenCalledWith(
+          expect.objectContaining({ workspace: 'w1' }),
+          expect.anything(),
+        ),
+      )
+    },
+  )
 
   it('puts the pending request first, with its progress, and opens the queue from it', () => {
     renderIntel(
@@ -308,6 +314,31 @@ describe('NowQueue — what needs a person', () => {
     // An approval alone is something waiting: never "Nothing waits for you."
     expect(screen.queryByText('Nothing waits for you.')).toBeNull()
     expectNoRawI18nKeys(document.body)
+  })
+
+  it('heads a request with no words of its own in plain words, never its action name', () => {
+    renderIntel(
+      <Queue
+        state="ready"
+        sessions={[]}
+        approvals={[
+          {
+            id: 'ap-migrate-bare',
+            action: 'db.migrate',
+            requested_by: 'user:ada',
+            status: 'pending',
+            required_approvals: 1,
+            approve_count: 0,
+            reject_count: 0,
+            escalated: false,
+          },
+        ]}
+      />,
+    )
+    const card = screen.getByRole('article', { name: 'Request' })
+    expect(
+      within(card).queryByRole('heading', { name: 'Db migrate' }),
+    ).toBeNull()
   })
 
   it('leads the card with the request’s own words, never its action name made readable', () => {
@@ -562,13 +593,21 @@ describe('NowQueue — what needs a person', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toHaveTextContent('registry.terraform.io')
     expect(within(rows[0]!).queryByRole('button')).toBeNull()
+    // A quiet row is a boxed row, in the page's boxed list.
+    const boxed = rows[0]!.closest('[role="listitem"]') as HTMLElement
+    expect(boxed).toHaveAttribute('data-slot', 'boxed-list-row')
+    expect(boxed.parentElement).toHaveAttribute('data-slot', 'boxed-list')
 
     await armed()
     await user.click(
       within(flagged).getByRole('button', { name: 'Approve once' }),
     )
     expect(decide).toHaveBeenCalledTimes(1)
-    expect(decide).toHaveBeenCalledWith('ap-migrate', { decision: 'approve' })
+    expect(decide).toHaveBeenCalledWith(
+      'ap-migrate',
+      { decision: 'approve' },
+      expect.objectContaining({ tenant: 'demo' }),
+    )
     // One click: no confirmation stands between the reviewed command and the decision.
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -601,6 +640,75 @@ describe('NowQueue — what needs a person', () => {
     await user.click(screen.getByRole('button', { name: 'Deny' }))
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(decide).not.toHaveBeenCalled()
+  })
+
+  // The keys the queue's page decides with, said on the flagged card where they act: with
+  // focus in the card, as the conversation's own request card does. Announced always,
+  // drawn on the button while the card has focus (a fine pointer only).
+  it('announces and draws the keys that decide on the flagged request, as the person has them', async () => {
+    useClientSettings.setState({ keyOverrides: {} })
+    renderIntel(<Queue state="ready" sessions={[]} approvals={[MIGRATION]} />)
+    const flagged = screen.getByTestId('now-flagged-request')
+    const approve = within(flagged).getByRole('button', {
+      name: 'Approve once',
+    })
+    const deny = within(flagged).getByRole('button', { name: 'Deny' })
+    const caps = (button: HTMLElement) =>
+      Array.from(
+        button
+          .querySelector('[data-slot="command-keys"]')!
+          .querySelectorAll('kbd'),
+        (kbd) => kbd.textContent,
+      )
+    expect(approve).toHaveAttribute('aria-keyshortcuts', 'A')
+    expect(deny).toHaveAttribute('aria-keyshortcuts', 'D')
+    expect(caps(approve)).toEqual(['A'])
+    expect(caps(deny)).toEqual(['D'])
+    expect(flagged).toHaveClass('group/approval')
+    expect(approve.querySelector('[data-slot="command-keys"]')).toHaveClass(
+      'hidden',
+      'pointer-fine:group-focus-within/approval:flex',
+    )
+    // A key that decides a request takes Alt or Shift (Settings › Keyboard refuses a
+    // bare letter for it), so the person's own key here is Alt+Y.
+    act(() => {
+      expect(
+        setKeyOverride('approvals.approve|approvalQueue', 'Alt+y'),
+      ).toEqual({ ok: true })
+    })
+    expect(approve).toHaveAttribute('aria-keyshortcuts', 'Alt+Y')
+    expect(caps(approve)).toEqual(['Alt', 'Y'])
+    useClientSettings.setState({ keyOverrides: {} })
+  })
+
+  it('decides with those keys while focus is in the card, and nowhere else', async () => {
+    useClientSettings.setState({ keyOverrides: {} })
+    const decide = vi
+      .spyOn(governanceApi, 'decide')
+      .mockResolvedValue({ ...MIGRATION, status: 'approved' })
+    const user = userEvent.setup()
+    renderIntel(<Queue state="ready" sessions={[]} approvals={[MIGRATION]} />)
+    const flagged = screen.getByTestId('now-flagged-request')
+    await armed()
+    // Focus on the page, outside the card: the keys are not the card's.
+    await user.keyboard('ad')
+    expect(decide).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // In the card: D asks for the reason, A approves.
+    within(flagged).getByRole('button', { name: 'Approve once' }).focus()
+    await user.keyboard('d')
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    within(flagged).getByRole('button', { name: 'Approve once' }).focus()
+    await user.keyboard('a')
+    await waitFor(() =>
+      expect(decide).toHaveBeenCalledWith(
+        'ap-migrate',
+        { decision: 'approve' },
+        expect.objectContaining({ tenant: 'demo' }),
+      ),
+    )
   })
 
   it('a request this person may not decide is a quiet row, never the flag', () => {
@@ -637,7 +745,11 @@ describe('NowQueue — what needs a person', () => {
     await user.click(
       within(flagged).getByRole('button', { name: 'Approve once' }),
     )
-    expect(decide).toHaveBeenCalledWith('ap-network', { decision: 'approve' })
+    expect(decide).toHaveBeenCalledWith(
+      'ap-network',
+      { decision: 'approve' },
+      expect.objectContaining({ tenant: 'demo' }),
+    )
   })
 
   it('a poll never swaps another request in under the hand: the one shown stays and says it left', async () => {
@@ -777,6 +889,69 @@ describe('NowQueue — what needs a person', () => {
     auth.can = (p) => p !== 'governance:approval:admin'
     renderIntel(<Queue state="ready" sessions={[]} approvals={[MIGRATION]} />)
     expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+  })
+
+  // The engine answers who may decide each request (`may_decide`), as the approval
+  // queue reads it; the role decides only where the engine does not answer.
+  it('flags a request the engine says this person may decide, whatever their role', () => {
+    auth.can = (p) => p !== 'governance:approval:admin'
+    const theirs = { ...MIGRATION, may_decide: true }
+    renderIntel(<Queue state="ready" sessions={[]} approvals={[theirs]} />)
+    expect(screen.getByTestId('now-flagged-request')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Approve once' }),
+    ).toBeInTheDocument()
+  })
+
+  it('a request the engine says this person may not decide is a quiet row, whatever their role', () => {
+    const refused = { ...MIGRATION, may_decide: false }
+    renderIntel(<Queue state="ready" sessions={[]} approvals={[refused]} />)
+    expect(screen.queryByTestId('now-flagged-request')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
+    expect(screen.getByTestId('now-approval-row')).toHaveAttribute(
+      'href',
+      '/permissions?tab=approvals&approval=ap-migrate',
+    )
+  })
+
+  it('a request another person decided while the card was open offers no Approve once it is read again', async () => {
+    const decide = vi.spyOn(governanceApi, 'decide')
+    const { rerender } = renderIntel(
+      <Queue state="ready" sessions={[]} approvals={[MIGRATION]} />,
+    )
+    expect(
+      screen.getByRole('button', { name: 'Approve once' }),
+    ).toBeInTheDocument()
+    await armed()
+    // Read again between open and click: someone else approved it, on an engine that
+    // sends no may decide, so only the request itself says it is no longer open.
+    const decided = { ...MIGRATION, status: 'approved', approve_count: 1 }
+    rerender(<Queue state="ready" sessions={[]} approvals={[decided]} />)
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+    expect(decide).not.toHaveBeenCalled()
+  })
+
+  it('a request the engine stops letting this person decide takes the card and its Approve away', () => {
+    const theirs = { ...MIGRATION, may_decide: true }
+    const { rerender } = renderIntel(
+      <Queue state="ready" sessions={[]} approvals={[theirs]} />,
+    )
+    expect(screen.getByTestId('now-flagged-request')).toBeInTheDocument()
+    const refused = { ...theirs, may_decide: false }
+    rerender(<Queue state="ready" sessions={[]} approvals={[refused]} />)
+    expect(screen.queryByTestId('now-flagged-request')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+  })
+
+  it.each([
+    ['with the permission that decides, flags the request', true],
+    ['without it, leaves a quiet row', false],
+  ])('where the engine does not answer, the role decides: %s', (_, role) => {
+    if (!role) auth.can = (p) => p !== 'governance:approval:admin'
+    expect(MIGRATION.may_decide).toBeUndefined()
+    renderIntel(<Queue state="ready" sessions={[]} approvals={[MIGRATION]} />)
+    expect(screen.queryByTestId('now-flagged-request') !== null).toBe(role)
   })
 
   it('a request that needs two people offers no second Approve to the first', async () => {
@@ -1089,5 +1264,227 @@ describe('NowQueue — the state vocabulary', () => {
     expect(status).toHaveAttribute('data-status', 'needs-you')
     expect(status).toHaveTextContent(/^Needs you \d+[mhd]$/)
     expect(row).toHaveAccessibleName(/Needs you/)
+  })
+})
+
+// V2: a row that needs the person can be answered where it stands.
+describe('NowQueue — Reply on a row', () => {
+  const waiting = (over: Record<string, unknown> = {}) =>
+    ({
+      run_ref: 'r-wait',
+      tenant_id: 'demo',
+      state: 'running',
+      transport: 'stream-json',
+      permission_mode: 'default',
+      provider_driver: 'claude',
+      claude_session_id: 's-wait',
+      created_at: '2026-09-17T18:47:00Z',
+      needs_person: {
+        code: 'repeated_policy_denials',
+        consecutive_denials: 3,
+        total_denials: 3,
+        reasons: ['denied'],
+      },
+      ...over,
+    }) as unknown as RunDTO
+  const row = () =>
+    live({
+      session_ref: 's-wait',
+      live_ref: 'l-wait',
+      attribution: 'legacy',
+      cc_state: 'active',
+      goal: 'Migrate the invoices table',
+    })
+
+  it('answers the session from the row: Reply opens a field, Send sends the text to that run', async () => {
+    const user = userEvent.setup()
+    const text = vi
+      .spyOn(agentOpsApi, 'inputText')
+      .mockResolvedValue({ accepted: true })
+    const line = vi
+      .spyOn(agentOpsApi, 'input')
+      .mockResolvedValue({ accepted: true })
+    renderIntel(<Queue state="ready" sessions={[row()]} runs={[waiting()]} />)
+    const item = screen
+      .getByTestId('now-needs-row')
+      .closest('[role="listitem"]') as HTMLElement
+    await user.click(
+      within(item).getByRole('button', {
+        name: 'Reply to Migrate the invoices table',
+      }),
+    )
+    const field = within(item).getByRole('textbox', {
+      name: /Reply to Migrate the invoices table/,
+    })
+    await user.type(field, 'Yes, go ahead')
+    await user.click(within(item).getByRole('button', { name: 'Send' }))
+    await waitFor(() =>
+      expect(text.mock.calls.length + line.mock.calls.length).toBe(1),
+    )
+    const sent = [...text.mock.calls, ...line.mock.calls][0]
+    expect(sent[0]).toBe('r-wait')
+    expect(String(sent[1])).toContain('Yes, go ahead')
+    // The reply goes to the organization the person answered in, captured at Send.
+    expect(sent[3]).toEqual({ tenant: 'demo' })
+    // The text is cleared and the field closed once the engine accepted it.
+    await waitFor(() => expect(within(item).queryByRole('textbox')).toBeNull())
+  })
+
+  it('names each Reply button by its row, so a list of buttons is not six «Reply»', async () => {
+    renderIntel(<Queue state="ready" sessions={[row()]} runs={[waiting()]} />)
+    expect(
+      screen.getByRole('button', {
+        name: 'Reply to Migrate the invoices table',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('moves focus to the field when Reply is pressed, and gives it back to Reply when the field closes', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(agentOpsApi, 'inputText').mockResolvedValue({ accepted: true })
+    vi.spyOn(agentOpsApi, 'input').mockResolvedValue({ accepted: true })
+    renderIntel(<Queue state="ready" sessions={[row()]} runs={[waiting()]} />)
+    const reply = () =>
+      screen.getByRole('button', {
+        name: 'Reply to Migrate the invoices table',
+      })
+    await user.click(reply())
+    const field = screen.getByRole('textbox', { name: /Reply to Migrate/ })
+    expect(field).toHaveFocus()
+    // Escape closes it and the focus is on the button that opened it, not the page.
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(reply()).toHaveFocus()
+    // After a send the field closes and the focus comes back the same way.
+    await user.click(reply())
+    await user.type(screen.getByRole('textbox'), 'Go ahead')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull())
+    expect(reply()).toHaveFocus()
+  })
+
+  it('focuses the field once, when Reply is pressed, and not again when the row re-renders', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(agentOpsApi, 'inputText').mockResolvedValue({ accepted: true })
+    vi.spyOn(agentOpsApi, 'input').mockResolvedValue({ accepted: true })
+    const { rerender } = renderIntel(
+      <Queue state="ready" sessions={[row()]} runs={[waiting()]} />,
+    )
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Reply to Migrate the invoices table',
+      }),
+    )
+    await user.type(screen.getByRole('textbox'), 'Go ahead')
+    // The person tabs on to Send. Home refetches every 15 s and hands the
+    // row new props; that must not pull them back into the field.
+    await user.tab()
+    const send = screen.getByRole('button', { name: 'Send' })
+    expect(send).toHaveFocus()
+    rerender(<Queue state="ready" sessions={[row()]} runs={[waiting()]} />)
+    expect(send).toHaveFocus()
+    rerender(<Queue state="ready" sessions={[row()]} runs={[waiting()]} />)
+    expect(send).toHaveFocus()
+  })
+
+  it('keeps what was typed when the engine refuses it', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(agentOpsApi, 'inputText').mockRejectedValue(new Error('refused'))
+    vi.spyOn(agentOpsApi, 'input').mockRejectedValue(new Error('refused'))
+    renderIntel(<Queue state="ready" sessions={[row()]} runs={[waiting()]} />)
+    const item = screen
+      .getByTestId('now-needs-row')
+      .closest('[role="listitem"]') as HTMLElement
+    await user.click(
+      within(item).getByRole('button', {
+        name: 'Reply to Migrate the invoices table',
+      }),
+    )
+    const field = within(item).getByRole('textbox')
+    await user.type(field, 'Try again')
+    await user.click(within(item).getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(field).toHaveValue('Try again'))
+  })
+
+  it('offers no Reply on a row whose session cannot take a message', () => {
+    renderIntel(
+      <Queue
+        state="ready"
+        sessions={[row()]}
+        runs={[waiting({ run_on: 'node-2' })]}
+      />,
+    )
+    const item = screen
+      .getByTestId('now-needs-row')
+      .closest('[role="listitem"]') as HTMLElement
+    expect(
+      within(item).queryByRole('button', { name: /^Reply to / }),
+    ).toBeNull()
+  })
+
+  it('offers no Reply on a session Olivares does not run', () => {
+    renderIntel(
+      <Queue
+        state="ready"
+        sessions={[
+          live({
+            session_ref: 's-silent',
+            live_ref: 'l2',
+            cc_state: 'silent_evasion',
+            goal: 'gone quiet',
+          }),
+        ]}
+        runs={[]}
+      />,
+    )
+    const item = screen
+      .getByTestId('now-needs-row')
+      .closest('[role="listitem"]') as HTMLElement
+    expect(
+      within(item).queryByRole('button', { name: /^Reply to / }),
+    ).toBeNull()
+  })
+
+  it('draws the rows that need the person as a boxed list, one boxed row each', () => {
+    renderIntel(<Queue state="ready" sessions={[row()]} runs={[waiting()]} />)
+    const item = screen
+      .getByTestId('now-needs-row')
+      .closest('[role="listitem"]') as HTMLElement
+    expect(item).toHaveAttribute('data-slot', 'boxed-list-row')
+    expect(item.parentElement).toHaveAttribute('data-slot', 'boxed-list')
+    expect(item.parentElement).toHaveAttribute('role', 'list')
+  })
+})
+
+// Needs you names a session's folder by its registered name, and reads the folders of the
+// rows it shows and no other: none at all when it shows none.
+describe('NowQueue — the folders it reads', () => {
+  const running = (ref: string, folder: string): RunDTO =>
+    ({
+      run_ref: ref,
+      transport: 'stream-json',
+      permission_mode: 'default',
+      isolation: 'native',
+      state: 'running',
+      provider_driver: 'claude',
+      last_event_seq: 1,
+      pep_provisioned: true,
+      record_io: false,
+      critical: false,
+      workspace_ref: folder,
+      workspace_path: `/srv/work/${folder}`,
+    }) as RunDTO
+
+  it('reads no folder when no session needs the person', () => {
+    const one = vi.spyOn(agentOpsApi, 'getWorkspace')
+    renderIntel(
+      <Queue
+        state="ready"
+        sessions={[]}
+        runs={[running('r1', 'ws-a'), running('r2', 'ws-b')]}
+      />,
+    )
+    expect(screen.queryAllByTestId('now-needs-row')).toHaveLength(0)
+    expect(one).not.toHaveBeenCalled()
   })
 })

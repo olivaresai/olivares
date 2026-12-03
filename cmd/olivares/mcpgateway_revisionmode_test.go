@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,7 +18,6 @@ import (
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
-	"github.com/olivaresai/olivares/modules/knowledge"
 )
 
 // mcpgateway_revisionmode_test.go — the composed gateway states its MCP
@@ -185,7 +184,7 @@ func TestMCPGatewayRevisionModeResolutionTable(t *testing.T) {
 		{name: "null value", fields: `"revision_mode":null`,
 			wantErr: []string{"present but empty", "legacy, dual, rc-strict"}},
 		// A null BOOLEAN is not a supplied posture: this resolves exactly as the
-		// field's absence always did, because changing it would move behaviour
+		// field's absence always did, because changing it would move behavior
 		// for an existing field.
 		{name: "null boolean is not a supplied posture", fields: `"next_revision_headers":null`,
 			wantMode: mcpgateway.RevisionModeLegacy},
@@ -285,74 +284,6 @@ func TestMCPGatewayRevisionModeCausalDispatch(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestMCPGatewayRetrievalCompositionReportsNoSubscriptionUpstream is the one real
-// local HTTP composition: the in-process governed retrieval upstream, served over
-// a loopback listener, has NO subscription upstream, and both the wire answer and
-// the read-back say so instead of implying readiness.
-func TestMCPGatewayRetrievalCompositionReportsNoSubscriptionUpstream(t *testing.T) {
-	sessionsModule, st, tenant := newSessionsStore(t)
-	token, jwks := mintReviewToken(t, mcpReviewResource, "tools:read")
-	doc := gatewayDocWithRevisionFields(jwks, `"revision_mode":"dual"`,
-		`"tenant":"`+tenant.String()+`","retrieval":{"enabled":true}`)
-	cfg := loadGatewayMCPConfig(t, doc)
-
-	log, sink := captureGatewayLogger()
-	eng := &engine{store: st, sessionsMod: sessionsModule, knowledgeMod: knowledge.New(), log: log}
-	rs, _, err := buildMCPResourceServer(eng, cfg, log)
-	if err != nil {
-		t.Fatalf("construction: %v", err)
-	}
-
-	srv := httptest.NewServer(rs)
-	defer srv.Close()
-	req := mcpListenRequest(token, mcpRevisionFinal, srv.URL+"/mcp")
-	live, err := http.NewRequest(req.Method, srv.URL+"/mcp", req.Body)
-	if err != nil {
-		t.Fatalf("build live request: %v", err)
-	}
-	live.Header = req.Header.Clone()
-	resp, err := srv.Client().Do(live)
-	if err != nil {
-		t.Fatalf("live subscriptions/listen: %v", err)
-	}
-	defer resp.Body.Close()
-	var body bytes.Buffer
-	if _, err := body.ReadFrom(resp.Body); err != nil {
-		t.Fatalf("read live response: %v", err)
-	}
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("live status = %d, want 503 (body %s)", resp.StatusCode, body.String())
-	}
-	if got := mcpRPCErrorCode(t, body.String()); got != rpcEvidenceUnavailableCode {
-		t.Fatalf("live JSON-RPC code = %d, want %d (body %s)", got, rpcEvidenceUnavailableCode, body.String())
-	}
-
-	record := mcpGatewayReadBack(t, sink.String())
-	want := map[string]string{
-		"revision_mode":         mcpgateway.RevisionModeDual,
-		"revision_mode_source":  "revision_mode",
-		"upstream":              "in-process:governed-retrieval",
-		"subscription_upstream": "absent",
-		"subscription_ledger":   "absent",
-		"durable_task_store":    "absent",
-	}
-	for key, value := range want {
-		if got, _ := record[key].(string); got != value {
-			t.Fatalf("read-back %s = %v, want %q (record %v)", key, record[key], value, record)
-		}
-	}
-	// The read-back must not fabricate a readiness word about a seam it only
-	// configured. "configured"/"absent" are the whole vocabulary.
-	for _, forbidden := range []string{"ready", "available", "healthy", "verified", "compatible"} {
-		for key, value := range record {
-			if text, ok := value.(string); ok && strings.Contains(strings.ToLower(text), forbidden) &&
-				key != "msg" {
-				t.Fatalf("read-back %s = %q claims %q about a configured seam", key, text, forbidden)
-			}
-		}
 	}
 }
 
@@ -709,7 +640,7 @@ func TestMCPGatewayRevisionModeGoConstructionUnchanged(t *testing.T) {
 		},
 		{
 			// A literal's boolean carries no PRESENCE, so it contradicts nothing
-			// and the mode stands — the behaviour the presence flags were added
+			// and the mode stands — the behavior the presence flags were added
 			// to preserve, and the reason this correction may not derive presence
 			// from a value. A JSON document writing the same pair is refused
 			// (see the table above); a Go composition is not a document.

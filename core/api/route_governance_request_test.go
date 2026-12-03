@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,12 +6,13 @@ package api_test
 
 import (
 	"context"
-	"github.com/olivaresai/olivares/core/store"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/core/store"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -26,7 +27,7 @@ const witnessPerm auth.Permission = "witnessroute:thing:read"
 // ⛔ THE PROPERTY IS THAT THE WITNESS ANSWERS *THIS* REQUEST'S QUESTION. A witness carries a
 // QuestionDigest binding principal, permission, action, tenant and resource, precisely so an
 // authentic witness minted for another question cannot be presented for this one. Asserting
-// non-zero would pass for a witness transplanted from a neighbouring row, which is the transplant
+// non-zero would pass for a witness transplanted from a neighboring row, which is the transplant
 // QuestionDigest exists to refuse. So the handler rebuilds the question from what it was given —
 // mc.Resource is documented as "the exact resource against which the route wrapper authorized" —
 // and asks VerifyFor.
@@ -180,7 +181,7 @@ func TestAGovernedRouteWithoutReconstructableAuthorityRefusesBeforeTheHandler(t 
 // witnessTenantPrincipal returns a token for a REAL tenant member, and the reason it exists is a
 // defect this file had on its first run.
 //
-// ⛔ EL SUPERADMIN NO SIRVE, Y SU 503 PARECÍA DEL MECANISMO. La primera versión autenticaba con
+// ⛔ THE SUPERADMIN WON'T DO, AND ITS 503 LOOKED LIKE THE MECHANISM'S. The first version authenticated with
 // h.adminLogin(). The fixture uses an ordinary tenant member so this journey
 // independently exercises membership-derived authority. Explicit-tenant superadmin
 // admission has its own governed-route regression test.

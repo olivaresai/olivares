@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -69,15 +69,15 @@ func newSessionCmd() *cobra.Command {
 		Use:         "session",
 		Aliases:     []string{"sessions"},
 		Short:       "Start, follow, send to, stop and resume agent sessions",
-		Long: "Run an agent tool (Claude Code, Codex, Grok Build, OpenCode, Gemini CLI) in a folder on the engine's\n" +
-			"host and talk to it from here. Sessions keep running when this terminal closes. Refer to\n" +
-			"a session by its name or its id.",
+		Long: "Run an agent tool (Claude Code, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI and others)\n" +
+			"in a folder on the engine's host and talk to it from here. Sessions keep running when this\n" +
+			"terminal closes. Refer to a session by its name or its id.",
 		Example: "  olivares session start . \"fix the failing test\"\n" +
 			"  olivares session send my-app \"now run the linter\"\n" +
 			"  olivares session follow my-app\n" +
 			"  olivares session stop my-app",
 	}
-	cmd.AddCommand(
+	addCommands(cmd,
 		newSessionStartCmd(),
 		newSessionRaceCmd(),
 		newSessionSendCmd(),
@@ -87,7 +87,7 @@ func newSessionCmd() *cobra.Command {
 		newSessionMessagesCmd(),
 		newSessionDiffCmd(),
 		newSessionPeersCmd(),
-		newSessionUsageCmd(),
+		withheldCommand("session usage"),
 		newSessionLifecycleCmd("stop", "Stop a session", "/stop", "Stopped"),
 		newSessionLifecycleCmd("resume", "Resume a stopped session", "/resume", "Resumed"),
 		newSessionPinCmd("pin", "Pin a session to the top of your list", http.MethodPost, "Pinned"),
@@ -144,8 +144,8 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			"session after it. With a prompt, it sends the prompt and shows the reply. A supervised\n" +
 			"session shows each tool request it waits on and, at a terminal, asks your answer.\n\n" +
 			"The first time, it registers the folder for sessions; a folder it registers carries no\n" +
-			"DLP label unless you pass --dlp. Without --tool it runs the first tool that is ready\n" +
-			"(Claude Code, Codex, Grok Build, OpenCode, Gemini CLI), as the console's New session does. Without\n" +
+			"DLP label unless you pass --dlp. Without --tool it runs the first tool that is ready, in this\n" +
+			"order: " + sessionToolDisplayNames() + ", as the console's New session does. Without\n" +
 			"--profile the engine picks how the tool runs (its own login, or a key or local model\n" +
 			"from Providers), and one line says which. When the tool has provider accounts whose\n" +
 			"usage shows capacity, it runs on the first of them, and when every one is at its limit\n" +
@@ -220,7 +220,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			}
 			tool = strings.ToLower(strings.TrimSpace(tool))
 			if tool != "" && driverConfigHome(tool, "/") == "" {
-				return sentence(exitcode.Usage, "Unknown tool %q. Use claude, codex, grok, opencode, gemini-cli or cursor.", tool)
+				return sentence(exitcode.Usage, "Unknown tool %q. Use %s.", tool, sessionToolNames())
 			}
 			templateID := strings.TrimSpace(template)
 			if templateID != "" && !cmd.Flags().Changed("permission") {
@@ -298,12 +298,10 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 				}
 			}
 			// The preset next, for the same reason: edits-and-commands is the engine's
-			// built-in template, and a start without it could run under the profile's
-			// stored mode instead of the one the person chose.
+			// own rules, named by their reference, and a start without them could run under
+			// the profile's stored mode instead of the one the person chose.
 			if permission == "edits-and-commands" {
-				if templateID, err = cfg.builtinTemplate(ctx, sessions.EditsAndCommandsTemplate); err != nil {
-					return err
-				}
+				templateID = sessions.EditsAndCommandsRef
 			}
 			if ws == nil && repository == "" {
 				if ws, err = cfg.registerFolder(ctx, root, dlp); err != nil {
@@ -360,7 +358,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 				body["timeout_seconds"] = runTimeout.Seconds()
 			}
 			// The preset goes with every tool: the engine applies it in the tool's
-			// own settings, or refuses one the tool cannot honour with a sentence printed as
+			// own settings, or refuses one the tool cannot honor with a sentence printed as
 			// is. Sent only for Claude Code, Codex, Grok and OpenCode ran with "default".
 			body["permission_mode"] = permissionMode
 			if templateID != "" {
@@ -434,7 +432,7 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 	cmd.Flags().Int64Var(&costCap, "cost-cap-micro-usd", 0, "per-run cost ceiling in millionths of a US dollar; enforced by the engine on reported usage")
 	cmd.Flags().Lookup("timeout").Hidden = false
 	cmd.Flags().Lookup("timeout").Usage = "request timeout; with --wait, an explicit value sets the run deadline instead (positive, up to 720h)"
-	cmd.Flags().StringVar(&tool, "tool", "", "agent tool: claude, codex, grok, opencode, gemini-cli or cursor (default: the first one that is ready)")
+	cmd.Flags().StringVar(&tool, "tool", "", "agent tool: "+sessionToolNames()+" (default: the first one that is ready)")
 	cmd.Flags().StringVar(&name, "name", "", "session name (default: the folder's name; -2, -3 … when taken)")
 	cmd.Flags().StringVar(&profile, "profile", "", "provider profile to launch under (default: the one the engine picks, as in the console)")
 	cmd.Flags().StringVar(&account, "account", "", "launch under this provider account (its name or profile reference; see olivares provider account ls)")
@@ -449,9 +447,9 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 	cmd.Flags().BoolVar(&noSetup, "no-setup", false, "skip the folder's setup command for this start")
 	cmd.Flags().BoolVar(&worktree, "worktree", false, "work in a git worktree of its own, on a new branch (the folder must be a git repository's top folder)")
 	cmd.Flags().StringVar(&worktreeFrom, "worktree-from", "", "start the worktree at this commit id or local branch instead of the current commit (implies --worktree)")
-	cmd.Flags().StringArrayVar(&credentials, "credential", nil, fmt.Sprintf("managed credential the session may use, by name, sealed for the tenant (Business; repeatable, at most %d)", sessions.CredentialMaxNames))
+	cmd.Flags().StringArrayVar(&credentials, "credential", nil, fmt.Sprintf("managed credential the session may use, by name, sealed for the tenant (Olivares AI Business; repeatable, at most %d)", sessions.CredentialMaxNames))
 	_ = cmd.RegisterFlagCompletionFunc("tool", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-		return []string{"claude", "codex", "grok", "opencode", "gemini-cli", "cursor"}, cobra.ShellCompDirectiveNoFileComp
+		return driverfacts.SessionKeys(), cobra.ShellCompDirectiveNoFileComp
 	})
 	_ = cmd.RegisterFlagCompletionFunc("permission", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		var names []string
@@ -593,9 +591,31 @@ func (c *agentClientConfig) readyTool(ctx context.Context) (tool, refused string
 	return "", refused, nil
 }
 
+// sessionToolDisplayNames names the tools a session runs, in sessionToolOrder, so the help that
+// says which one a start without --tool picks reads the same table it picks from.
+func sessionToolDisplayNames() string {
+	names := make([]string, 0, len(sessionToolOrder))
+	for _, key := range sessionToolOrder {
+		if facts, ok := driverfacts.Lookup(key); ok {
+			names = append(names, facts.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 // readinessKeyRefused is the readiness code of a tool whose only key its provider
 // refused at the last test.
 const readinessKeyRefused = "key_refused"
+
+// sessionToolNames lists the tools a session runs, from the one tool table
+// (driverConfigHome accepts exactly these): "claude, codex, … or mistral-vibe".
+func sessionToolNames() string {
+	keys := driverfacts.SessionKeys()
+	if len(keys) < 2 {
+		return strings.Join(keys, "")
+	}
+	return strings.Join(keys[:len(keys)-1], ", ") + " or " + keys[len(keys)-1]
+}
 
 // toolProfile returns the profile a session of this tool launches under: the one
 // named by --profile, else the one the engine resolves for the tool (the same choice
@@ -605,7 +625,7 @@ func (c *agentClientConfig) toolProfile(ctx context.Context, stderr io.Writer, t
 		return ref, nil
 	}
 	if driverConfigHome(tool, "/") == "" {
-		return "", sentence(exitcode.Usage, "Unknown tool %q. Use claude, codex, grok, opencode, gemini-cli or cursor.", tool)
+		return "", sentence(exitcode.Usage, "Unknown tool %q. Use %s.", tool, sessionToolNames())
 	}
 	return c.launchProfile(ctx, stderr, tool)
 }
@@ -858,36 +878,6 @@ func startRemedy(tool string, err error) error {
 		r.text = strings.TrimSuffix(diagnosis, ".") + ". " + strings.ToUpper(next[:1]) + next[1:]
 	}
 	return err
-}
-
-// builtinTemplate returns the id of the engine's built-in session template with this
-// name. A list the engine refuses, or one without the template, is an error that names
-// the preset: the start must not go on without it.
-func (c *agentClientConfig) builtinTemplate(ctx context.Context, name string) (string, error) {
-	// do refuses anything but 200 with the engine's own sentence; the preset is named
-	// around it, and its exit code is kept.
-	_, b, err := c.do(ctx, "GET", "/v1/m/sessions/templates?builtin=true&limit=100", nil)
-	if err != nil {
-		return "", fmt.Errorf("--permission edits-and-commands needs the engine's built-in %q template, "+
-			"and the engine did not list its templates, so the session was not started: %w", name, err)
-	}
-	var page struct {
-		Items []struct {
-			ID      string `json:"id"`
-			Name    string `json:"name"`
-			Builtin bool   `json:"builtin"`
-		} `json:"items"`
-	}
-	if err := json.Unmarshal(b, &page); err != nil {
-		return "", fmt.Errorf("read the engine's session templates: %w", err)
-	}
-	for _, t := range page.Items {
-		if t.Builtin && t.Name == name {
-			return t.ID, nil
-		}
-	}
-	return "", sentence(exitcode.NotFound, "--permission edits-and-commands needs the engine's built-in %q template, "+
-		"and this engine has none, so the session was not started. Choose --permission auto-accept-edits, read-only or supervised.", name)
 }
 
 // freeSessionName returns base, or base-2, base-3 … when a session that is not
@@ -1198,15 +1188,26 @@ func (c *agentClientConfig) sendTurn(cmd *cobra.Command, run map[string]any, tex
 
 // sessionShowsTurns reports whether this CLI can tell when a turn of this run ends:
 // a Claude stream-json run emits a `result` frame, a Codex run `turn/completed`, an
-// OpenCode, Grok Build, Gemini CLI or Cursor CLI run (ACP) the session/prompt result with its stopReason.
-// Another driver's frames are its own protocol, so send returns once the engine
-// accepts the message.
+// OpenCode, Grok Build, Gemini CLI, Cursor CLI or ACP Registry agent run (ACP) the session/prompt
+// result with its stopReason. Another driver's frames are its own protocol, so send returns once
+// the engine accepts the message.
 func sessionShowsTurns(run map[string]any) bool {
-	switch d := strings.TrimSpace(str(run, "provider_driver")); d {
-	case "", "claude", "codex", "opencode", "grok", "gemini-cli", "cursor":
+	switch d := strings.TrimSpace(str(run, "provider_driver")); {
+	case d == "", d == "claude", d == "codex", acpSessionDriver(d):
 		return str(run, "transport") != "remote-control"
 	}
 	return false
+}
+
+// acpSessionDriver reports a driver whose session speaks ACP: the four with their own
+// driver, and every ACP Registry agent the generic ACP driver runs.
+func acpSessionDriver(driver string) bool {
+	switch driver {
+	case "opencode", "grok", "gemini-cli", "cursor":
+		return true
+	}
+	f, ok := driverfacts.Lookup(driver)
+	return ok && f.Registry != "" && f.Session
 }
 
 // sessionFrame is one output frame of the attach stream.

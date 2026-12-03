@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,19 +17,19 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-const workspaceEntityProbePermission auth.Permission = "workspaceprobe:target:write"
-const workspaceEntityProbeAction auth.CedarAction = "workspaceprobe:prepare"
+const workspaceEntityProbePermission auth.Permission = "workspaceprobe:target:write" //nolint:unused // used by cmd/olivares/communicationlineageauthority_http_test.go (//go:build enterprise)
+const workspaceEntityProbeAction auth.CedarAction = "workspaceprobe:prepare"         //nolint:unused // used by enterprise overlay cmd-overlay/olivares/coreentity_resolver_authorization_enterprise_test.go
 
-type workspaceEntityProbe struct{}
+type workspaceEntityProbe struct{} //nolint:unused // used by enterprise overlay cmd-overlay/olivares/coreentity_resolver_authorization_enterprise_test.go
 
-func (workspaceEntityProbe) APINamespace() string { return "workspaceprobe" }
-func (workspaceEntityProbe) Permissions() []auth.Permission {
+func (workspaceEntityProbe) APINamespace() string { return "workspaceprobe" } //nolint:unused // used by enterprise overlay cmd-overlay/olivares/erasurecensus_addon_ids_enterprise_test.go
+func (workspaceEntityProbe) Permissions() []auth.Permission { //nolint:unused // used by cmd/olivares/communicationlineageauthority_http_test.go (//go:build enterprise)
 	return []auth.Permission{workspaceEntityProbePermission}
 }
-func (workspaceEntityProbe) Actions() []auth.CedarAction {
+func (workspaceEntityProbe) Actions() []auth.CedarAction { //nolint:unused // used by cmd/olivares/hitl_origination_test.go (//go:build enterprise)
 	return []auth.CedarAction{workspaceEntityProbeAction}
 }
-func workspaceEntityProbeMetadata() api.RouteMetadata {
+func workspaceEntityProbeMetadata() api.RouteMetadata { //nolint:unused // used by cmd/olivares/capabilitynondisclosure_http_test.go (//go:build enterprise)
 	return api.RouteMetadata{
 		RouteMetadata: auth.RouteMetadata{
 			CedarAction: string(workspaceEntityProbeAction), RequireScopedGrant: true, MinimumAAL: auth.AAL3,
@@ -38,7 +38,7 @@ func workspaceEntityProbeMetadata() api.RouteMetadata {
 		ConcealDeniedAsNotFound: true,
 	}
 }
-func (workspaceEntityProbe) APIRoutes(reg api.RouteRegistrar) {
+func (workspaceEntityProbe) APIRoutes(reg api.RouteRegistrar) { //nolint:unused // used by cmd/olivares/capabilitynondisclosure_http_test.go (//go:build enterprise)
 	governed, ok := reg.(interface {
 		HandlePolicy(string, string, auth.Permission, api.RouteMetadata, api.ModuleHandler)
 	})
@@ -67,7 +67,7 @@ func (workspaceEntityProbe) APIRoutes(reg api.RouteRegistrar) {
 
 // requirePasskeyStepUpForTest turns on the strictest administrative step-up
 // policy (passkey) for an estate, the behavior before the policy existed.
-func requirePasskeyStepUpForTest(t *testing.T, st store.Store, a *auth.Authenticator) {
+func requirePasskeyStepUpForTest(t *testing.T, st store.Store, a *auth.Authenticator) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/capabilitynondisclosure_http_authorization_enterprise_test.go
 	t.Helper()
 	ctx := context.Background()
 	if err := st.AuthMutate(ctx, func(as store.AuthScope) error {

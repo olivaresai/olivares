@@ -5,7 +5,63 @@
   "forbidden": "Ver el contrato de atestación requiere el permiso compliance:read.",
   "disclaimer": {
     "body": "Esta compilación no es una versión publicada.",
-    "declaredRef": "Referencia declarada — AsOf {{date}}. Tomada textualmente de docs/RELEASE-VERIFICATION.md, SECURITY.md, .goreleaser.yaml y los workflows de release, scorecard y patch-velocity. El motor no puede observar el estado del repositorio ni de la CI, así que esta mitad no se sirve en vivo."
+    "declaredRef": "Publicado con cada versión, a fecha de {{date}}. El servidor no puede ver el repositorio ni el proceso de publicación, así que esta parte no se lee en vivo."
+  },
+  "supply": {
+    "notRead": "Sin leer",
+    "figures": {
+      "components": "Componentes",
+      "componentsCaption": "El motor, sus conectores, las herramientas de sesión y los servidores MCP de esta organización",
+      "signature": "Firma verificada",
+      "sbom": "Con SBOM",
+      "vulnerabilities": "Vulnerabilidades",
+      "of": "{{n}} de {{total}}",
+      "scanned": "{{n}} de {{total}} analizados; el resto sin leer"
+    },
+    "table": {
+      "label": "Componentes de esta instalación",
+      "component": "Componente",
+      "version": "Versión",
+      "origin": "Origen",
+      "signature": "Firma",
+      "provenance": "Procedencia",
+      "sbom": "SBOM",
+      "vulnerabilities": "Vulnerabilidades",
+      "provenanceAttested": "Atestada",
+      "sbomPackages": "{{format}}, {{count}} paquetes"
+    },
+    "channel": {
+      "rehearsal": "Verificada con la clave de ensayo",
+      "production": "Verificada con la clave de publicación"
+    },
+    "trustMissing": "Nada verificado: {{reason}}",
+    "severity": "Crítica {{critical}} · Alta {{high}} · Media {{medium}} · Baja {{low}} · Sin clasificar {{unknown}}",
+    "scannedAt": "{{scanner}}, {{at}}",
+    "kind": {
+      "engine": "Motor",
+      "connector": "Conector",
+      "tool": "Herramienta de sesión",
+      "mcp_server": "Servidor MCP"
+    },
+    "status": {
+      "verified_rehearsal": "Verificado (ensayo)",
+      "verified_production": "Verificado",
+      "not_read": "Sin leer",
+      "not_verifiable": "No verificable",
+      "mismatch": "No coincide"
+    },
+    "reason": {
+      "ok": "Verificado",
+      "unreadable": "No hay evidencia instalada o no se puede leer",
+      "trust_unavailable": "Esta instalación no tiene una identidad de versión aprovisionada",
+      "invalid_record": "El registro está mal formado",
+      "incomplete_evidence": "La evidencia está incompleta",
+      "unsupported": "El formato del registro no se admite",
+      "signature_mismatch": "La firma o la clave no coinciden",
+      "identity_mismatch": "El registro es de otra versión u otro componente",
+      "subject_mismatch": "El ejecutable no es el que firma el registro",
+      "document_mismatch": "Un documento no coincide con su registro"
+    }
   },
   "live": {
     "title": "Binario en ejecución (medido)",
@@ -35,14 +91,23 @@
     "sumsAbsent": "sin sumas de dependencias registradas",
     "vcsAvailable": "Ajustes VCS sellados por la toolchain de Go",
     "vcsUnavailable": "Sin sello VCS",
-    "selfHashHint": "El auto-SHA256 es un hash en streaming del ejecutable en ejecución, calculado una vez en la primera lectura. Compáralo SIN CONEXIÓN con un futuro checksums.txt firmado: el navegador nunca verifica firmas, y un hash por sí solo demuestra identidad, no procedencia.",
+    "selfHashHint": "El auto-SHA256 es un hash del ejecutable en ejecución, calculado una vez en la primera lectura: identifica estos bytes exactos y no demuestra de dónde vienen. Para comprobar una versión, usa «Compruébalo tú mismo» más abajo; si instalaste desde el archivo que comprueba, sha256sum del binario olivares que contiene ese archivo da este mismo valor.",
     "published": "Publicado",
     "notPublished": "No publicado",
-    "verifierAvailable": "Verificador nativo compilado (core/secure/modelsign)",
+    "verifierAvailable": "Verificador de firmas integrado",
     "verifierUnavailable": "Sin verificador disponible",
     "pipelineStatus": {
       "declared": "Declarado."
     }
+  },
+  "check": {
+    "title": "Compruébalo tú mismo",
+    "description": "La misma comprobación desde un terminal, sin pasar por la consola.",
+    "download": "Desde la <release>página de la versión {{version}}</release>, descarga checksums.txt, checksums.txt.sig, checksums.txt.pem y el archivo o paquete que instalaste. Después ejecuta esto en su carpeta:",
+    "provenance": "Junto con el archivo, descarga multiple.intoto.jsonl desde la <release>página de la versión {{version}}</release> y ejecuta esto en su carpeta:",
+    "passes": "Si muestra «Verified OK» y después OK junto a cada archivo, los archivos que descargaste son los que firmó el flujo de publicación de Olivares AI para {{version}}.",
+    "notRelease": "Esta compilación no es una versión firmada, así que no hay firma de versión con la que comprobarla.",
+    "business": "Olivares AI Business se comprueba con las instrucciones del canal Business."
   },
   "status": {
     "declared": "Declarado",
@@ -61,12 +126,12 @@
     "sbom": "SBOM",
     "scorecard": "Scorecard",
     "remediation": "SLA de remediación",
-    "airgap": "Air-gap"
+    "airgap": "Aislamiento de red"
   },
   "artifacts": {
     "title": "Artefactos del release",
     "description": "Qué acompaña a un release y cómo se establece la confianza de cada artefacto. La firma sin clave (Fulcio/Rekor) y con clave (air-gap) son ambas de primer nivel; ninguna es canónica.",
-    "identityNote": "Identidad de firma sin clave (declarada): emisor OIDC {{issuer}} · identidad del certificado cosign {{regexp}}",
+    "identityNote": "Identidad de firma sin clave (declarada): emisor OIDC {{issuer}} · identidad del certificado cosign <identity />",
     "columns": {
       "artifact": "Artefacto",
       "producedBy": "Producido por",
@@ -128,7 +193,7 @@
   },
   "scorecard": {
     "title": "OpenSSF Scorecard",
-    "description": "Las cuatro comprobaciones de cadena de suministro más relevantes para un producto de seguridad autoalojado.",
+    "description": "Las cuatro comprobaciones de cadena de suministro más relevantes para un servidor autoalojado.",
     "checksTitle": "Comprobaciones seguidas",
     "schedule": "Programación",
     "gauge": {

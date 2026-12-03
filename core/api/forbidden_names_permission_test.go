@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,6 +18,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api/genpb/apiv1"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // #491: a refused request said only "forbidden", so an invited teammate could not
@@ -49,7 +50,7 @@ func TestForbiddenNamesTheMissingPermissionAndItsScope(t *testing.T) {
 		{"issue token", "POST", "/v1/tokens", viewer,
 			map[string]any{"name": "t", "tenant": tenant.String(), "role": auth.RoleViewer}, inOrg("token:write", "admin")},
 		{"grant membership", "POST", "/v1/memberships", viewer,
-			map[string]any{"user_id": "x", "tenant": tenant.String(), "role": auth.RoleViewer}, inOrg("membership:write", "admin")},
+			map[string]any{"user_id": model.NewID().String(), "tenant": tenant.String(), "role": auth.RoleViewer}, inOrg("membership:write", "admin")},
 		// authzSystem: an organization admin is not enough.
 		{"system route", "GET", "/v1/users", admin, nil, serverWide("user:read")},
 		{"system admin route", "GET", "/v1/console/modules", admin, nil, serverWide("system:admin")},

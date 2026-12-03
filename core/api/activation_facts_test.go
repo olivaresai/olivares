@@ -1,12 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 func TestActivationAddonFactsPreserveUnknownAndKnownFalse(t *testing.T) {
@@ -55,5 +62,65 @@ func TestActivationSelectionFromARequest(t *testing.T) {
 				t.Fatalf("activationSelection(%q, %q) = %q, %v; want %q, error=%v", tc.preset, tc.family, got, err, tc.want, tc.wantErr)
 			}
 		})
+	}
+}
+
+type configurationActivation struct {
+	called  int
+	request ActivationApplyRequest
+}
+
+func (*configurationActivation) ActivationStatus(context.Context) (ActivationStatusDTO, error) {
+	return ActivationStatusDTO{}, nil
+}
+func (*configurationActivation) ActivationPreview(context.Context, string) (ActivationPlanDTO, error) {
+	return ActivationPlanDTO{}, nil
+}
+func (s *configurationActivation) ActivationApply(_ context.Context, request ActivationApplyRequest) (ActivationStatusDTO, error) {
+	s.called++
+	s.request = request
+	return ActivationStatusDTO{Edition: "enterprise"}, nil
+}
+
+func TestActivationConfigurationUsesTheExistingApplyAuthority(t *testing.T) {
+	secret := "fixture-" + t.Name()
+	configuration, err := json.Marshal(map[string]string{"credential": secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{"action": "configure", "addon": "example", "configuration": json.RawMessage(configuration), "validate_only": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []bool{false, true} {
+		service := &configurationActivation{}
+		server := &Server{activation: service}
+		principal := auth.Principal{Kind: auth.KindUser, AAL: auth.AAL1, CredID: model.NewID(), UserID: model.NewID(), Superadmin: true, DisplayName: "Configuration administrator"}
+		expected := http.StatusOK
+		if token {
+			principal.Kind = auth.KindToken
+			principal.AAL = 0
+			expected = http.StatusForbidden
+		}
+		ctx := auth.WithStepUpSource(context.Background(), func(context.Context) (string, error) { return auth.StepUpNone, nil })
+		request := httptest.NewRequest(http.MethodPost, "/v1/console/activation/apply", strings.NewReader(string(payload))).WithContext(ctx)
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		server.handleActivationApply(response, request, ModuleContext{Principal: principal})
+		if response.Code != expected {
+			t.Fatalf("token=%v: HTTP %d, want %d: %s", token, response.Code, expected, response.Body.String())
+		}
+		if token {
+			if service.called != 0 {
+				t.Fatal("a token bypassed the existing session requirement")
+			}
+			continue
+		}
+		if service.called != 1 || string(service.request.Configuration) != string(configuration) || service.request.Actor != principal.DisplayName || !service.request.ValidateOnly {
+			t.Fatalf("configuration did not use the authenticated apply service: calls=%d actor=%q", service.called, service.request.Actor)
+		}
+		if strings.Contains(response.Body.String(), secret) {
+			t.Fatal("configuration secret returned in activation status")
+		}
 	}
 }

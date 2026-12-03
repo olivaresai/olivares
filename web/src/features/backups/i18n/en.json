@@ -5,6 +5,19 @@
     "backups": "Backups",
     "schedule": "Schedule"
   },
+  "summary": {
+    "title": "Backup overview",
+    "nextBackup": "Next backup",
+    "latestSize": "Latest copy size",
+    "notReported": "Not reported",
+    "destination": "Destination",
+    "local": "This server",
+    "when": "When",
+    "kept": "Kept",
+    "keptDays_one": "{{count}} day",
+    "keptDays_other": "{{count}} days",
+    "took": "Took {{duration}}"
+  },
   "actions": {
     "restore": "Restore",
     "createBackup": "Create Backup",
@@ -13,25 +26,21 @@
     "upload": "Upload",
     "delete": "Delete"
   },
-  "units": {
-    "bytes": "{{value}} B",
-    "kilobytes": "{{value}} KB",
-    "megabytes": "{{value}} MB",
-    "gigabytes": "{{value}} GB",
-    "terabytes": "{{value}} TB"
-  },
   "list": {
     "label": "Backups",
     "searchPlaceholder": "Search backups...",
     "deleted": "Backup deleted",
     "deleteTitle": "Delete Backup",
     "deleteDescription": "Permanently delete \"{{filename}}\"? This cannot be undone.",
+    "deleteCompleteDescription": "{{actor}} asked to delete \"{{filename}}\". Delete it to complete that request? This cannot be undone.",
+    "deleteHeld": "Delete requested: a second administrator account must delete this backup too before it is removed.",
+    "deleteRequestedBy": "Delete requested by {{actor}}",
     "columns": {
+      "verification": "Checked",
       "date": "Date",
       "filename": "Filename",
       "size": "Size",
       "duration": "Duration",
-      "engine": "Engine",
       "tenants": "Tenants",
       "notes": "Notes"
     },
@@ -42,11 +51,15 @@
       "inspectAria": "Inspect {{filename}}",
       "deleteAria": "Delete {{filename}}",
       "downloadFailed": "Download failed: {{status}}"
-    }
+    },
+    "checked": "Checked {{time}}",
+    "checkFailed": "Check failed",
+    "checking": "Checking…"
   },
   "schedule": {
     "updated": "Backup schedule updated",
     "loading": "Loading schedule...",
+    "loadFailed": "Could not load the backup schedule.",
     "title": "Automated Backup Schedule",
     "description": "Configure recurring backups. The engine runs the schedule; passphrase is derived from the instance secret.",
     "enableAria": "Enable automated backups",
@@ -66,9 +79,12 @@
     },
     "retentionLabel": "Retention (days)",
     "retentionDescription": "Backups older than this are automatically pruned.",
+    "localTarget": "Backup disk",
+    "localTargetPlaceholder": "/mnt/olivares-backups/<filesystem UUID>",
+    "localTargetDescription": "Prepare the disk in Cockpit's Storage page and mount it at /mnt/olivares-backups/<filesystem UUID>, then enter that path. Leave it empty to keep the backups in the engine's own backup directory. Changing it asks for the administrative step-up and is recorded in the system ledger.",
     "dualControlAria": "Require dual-control for restore",
     "dualControlLabel": "Require dual-control for restore",
-    "dualControlDescription": "When enabled, a restore started from THIS CONSOLE must be approved by a second, distinct administrator before it runs. Turning it off is recorded and takes effect one hour later — the gate cannot be removed in the same sitting as the restore it guards; re-enabling cancels a pending removal. It does not cover `olivares dr restore` on the host, which replaces an estate outside this gate and records a declared operator instead (Postgres estates restore only that way). Leave off for a solo operator.",
+    "dualControlDescription": "When enabled, a restore started from THIS CONSOLE must be approved by a second, distinct administrator before it runs. Turning it off is recorded and takes effect one hour later — the gate cannot be removed in the same sitting as the restore it guards; re-enabling cancels a pending removal. It does not cover `olivares dr restore` on the host, which replaces an estate outside this gate and records a declared operator instead (Postgres estates restore only that way). Leave off for a solo operator. It also holds a backup delete from this console until a second, distinct administrator deletes the same backup.",
     "dualControlDisarmPending": "Removal requested — recorded, and it takes effect {{when}}. Until then a restore still needs a second administrator. Re-enable to cancel.",
     "dualControlDisarmRequestedBy": "Requested by {{who}}.",
     "save": "Save Schedule",
@@ -79,6 +95,7 @@
     "region": "Offsite region",
     "prefix": "Offsite prefix",
     "credential_ref": "Credential reference",
+    "offsiteDescription": "Registering an offsite target, or changing its endpoint, region, prefix, bucket or credential reference (a rotation that keeps the bucket included), or removing it, asks for the administrative step-up, whatever the copy counts, and is recorded in the system ledger with the old and new endpoint, region, prefix and bucket. For the credential, only that it changed is recorded. With no endpoint, the region takes letters, digits and hyphens only.",
     "daily": "Daily copies",
     "weekly": "Weekly copies",
     "monthly": "Monthly copies",
@@ -111,13 +128,32 @@
     "status": {
       "running": "Running",
       "completed": "Completed",
-      "failed": "Failed"
+      "failed": "Failed",
+      "pending": "Pending"
     },
     "progressAria": "{{phase}} {{progress}}%",
-    "complete": "{{progress}}% complete"
+    "complete": "{{progress}}% complete",
+    "phases": {
+      "preparing": "Preparing",
+      "snapshot": "Taking a snapshot",
+      "scanning_keys": "Collecting keys",
+      "files": "Backing up files",
+      "manifest": "Writing the manifest",
+      "bundle": "Sealing the backup",
+      "complete": "Complete",
+      "extracting": "Extracting the backup",
+      "decrypting_keys": "Decrypting keys",
+      "verifying_bundle": "Verifying the backup",
+      "draining_store": "Stopping database writes",
+      "restoring_store": "Restoring the database",
+      "restoring_files": "Restoring files",
+      "promoted": "Restore applied",
+      "restart_required": "Restart the server"
+    }
   },
   "pending": {
     "title": "Restores awaiting approval (dual-control)",
+    "loadFailed": "Could not load the restores awaiting approval.",
     "requestedByPrefix": "Requested by",
     "approveRestore": "Approve & Restore",
     "approved": "Restore approved",
@@ -178,7 +214,8 @@
     "keys": "Sealed keys",
     "empty": "None",
     "notIncluded": "Not in this backup",
-    "notIncludedHint": "These paths are not copied. Back them up yourself.",
+    "notIncludedHint": "These paths are not in this backup. The reason under each one says what, if anything, to do about it.",
+    "notIncludedReason": "Reason: {{reason}}",
     "loadFailed": "Failed to load the backup detail."
   },
   "empty": {

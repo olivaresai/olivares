@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -133,6 +133,7 @@ func TestProviderAccount_RenameMovesTheReservationOfAnEngineBuiltAccount(t *test
 				t.Fatalf("create = %d %s", first.code, first.raw)
 			}
 			ref := first.body["account_ref"].(string)
+			assignSeatToOperator(t, m, ref)
 			path := "/provider-accounts/" + ref
 			rename := func(name string) acctResp { return a.call(http.MethodPatch, path, map[string]any{"name": name}) }
 
@@ -150,6 +151,7 @@ func TestProviderAccount_RenameMovesTheReservationOfAnEngineBuiltAccount(t *test
 			}
 			// Renaming away from a name and back works once nobody else holds it.
 			other := second.body["account_ref"].(string)
+			assignSeatToOperator(t, m, other)
 			if r := a.call(http.MethodPatch, "/provider-accounts/"+other, map[string]any{"name": "other"}); r.code != http.StatusOK {
 				t.Fatalf("rename second = %d %s", r.code, r.raw)
 			}

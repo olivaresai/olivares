@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 set -eu
@@ -65,7 +65,7 @@ if [ "$digest" != da1e4406c5a5d4e332a8d9d5d547920b61cb3f4d34620a764f55e90c93a15f
 # policy, including when this drop-in accompanies an older native unit.
 cp -p "$snapshot" "$normalized"
 cat > "$normalized" <<EOF
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Managed by install-agentops.sh (olivares.ai/agentops-dropin/v1): regenerated on reinstall.
 # Migrated from the unedited Olivares AI 26.10 AgentOps layout.

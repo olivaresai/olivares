@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -90,7 +90,9 @@ type grokHTTPFixture struct {
 
 func newGrokHTTPFixture(t *testing.T, org, authSource string, opts ...Option) *grokHTTPFixture {
 	t.Helper()
-	m := New(grokRuntimeOptions(append(opts, WithSessionWorkspaceRoot(t.TempDir()))...)...)
+	// Confined as the boot confines every child: Grok Build's network boundary refuses a child
+	// the confinement helper did not start.
+	m := New(append([]Option{confinedAsBoot(t)}, grokRuntimeOptions(append(opts, WithSessionWorkspaceRoot(t.TempDir()))...)...)...)
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	h := newHarness(t, m)
 	admin := h.adminLogin()
@@ -356,7 +358,9 @@ func TestGrokRuntimeResumeUsesTheStoredConversationAndRefusesToFallBack(t *testi
 	// A resume is a NEW owned process and a NEW generation on the SAME run, SID and
 	// conversation — and the provider answers it with a NULL result, which is the
 	// protocol's own legal success. Requiring an id back would fail every one.
-	resumeRecord := filepath.Join(t.TempDir(), "resume.json")
+	// In the account home, which the confined resume may write (a fresh temporary directory is
+	// outside its view, as it is in production).
+	resumeRecord := filepath.Join(prof.ConfigHome, "resume.json")
 	setGrokFixture(t, prof, grokFixture{RecordPath: resumeRecord})
 	resumed, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser, "")
 	if err != nil {
@@ -391,7 +395,7 @@ func TestGrokRuntimeResumeUsesTheStoredConversationAndRefusesToFallBack(t *testi
 	if _, err := m.stopRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser); err != nil {
 		t.Fatalf("stopRun: %v", err)
 	}
-	failRecord := filepath.Join(t.TempDir(), "fail.json")
+	failRecord := filepath.Join(prof.ConfigHome, "fail.json") // in the account home, as resumeRecord
 	setGrokFixture(t, prof, grokFixture{RecordPath: failRecord, FailResume: true})
 	if _, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser, ""); err == nil {
 		t.Fatal("a refused resume must not report success")
@@ -424,7 +428,7 @@ func TestGrokRuntimeResumeRefusesAConflictingConversation(t *testing.T) {
 		t.Fatalf("stopRun: %v", err)
 	}
 	setGrokFixture(t, prof, grokFixture{
-		RecordPath: filepath.Join(t.TempDir(), "conflict.json"), ResumeSessionID: "a-different-conversation",
+		RecordPath: filepath.Join(prof.ConfigHome, "conflict.json"), ResumeSessionID: "a-different-conversation",
 	})
 	if _, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser, ""); err == nil {
 		t.Fatal("a resume that answered with another conversation must be refused")
@@ -451,7 +455,7 @@ func TestGrokRuntimeResumeReplayIsHistoryNotLiveOutput(t *testing.T) {
 		t.Fatalf("stopRun: %v", err)
 	}
 	setGrokFixture(t, prof, grokFixture{
-		RecordPath: filepath.Join(t.TempDir(), "replay.json"), ReplayUpdates: 3,
+		RecordPath: filepath.Join(prof.ConfigHome, "replay.json"), ReplayUpdates: 3,
 	})
 	if _, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser, ""); err != nil {
 		t.Fatalf("resumeRun: %v", err)
@@ -968,7 +972,7 @@ func TestGrokRuntimeApprovalRefusesWhenTheCurrentAuthorityIsGone(t *testing.T) {
 		t.Fatalf("the approval answer is not a permission response: %v", err)
 	}
 	if reply.Outcome.Outcome != acpOutcomeCancelled {
-		t.Fatalf("outcome = %+v, want cancelled: the authority behind this launch is gone", reply.Outcome)
+		t.Fatalf("outcome = %+v, want canceled: the authority behind this launch is gone", reply.Outcome)
 	}
 	// The runtime can still reap its own child — reaping is not a holder's power.
 	lr, _ := m.rt.getLive(tenant, dto.RunRef)
@@ -1063,9 +1067,11 @@ func TestGrokRuntimeRefusesAnUnadvertisedCapabilityRequest(t *testing.T) {
 // --- row 8: authentication sources, with no fallback between them -------------
 
 func TestGrokRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *testing.T) {
+	// Each fixture is written where a child of grokLaunch's launcher would run: their own home
+	// on the key-backed profile.
 	// (a) No governed adapter for this driver at all.
 	m, _, tenant, prof := grokHarness(t, AuthSourceManagedInjection)
-	record := setGrokFixture(t, prof, grokFixture{SessionID: "conv-managed"})
+	record := setGrokFixture(t, launcherHomes(t, m, tenant, prof, "user:u1"), grokFixture{SessionID: "conv-managed"})
 	_, err := grokLaunch(t, m, tenant, prof)
 	if err == nil {
 		t.Fatal("a managed launch with no configured adapter must be denied")
@@ -1083,7 +1089,7 @@ func TestGrokRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *t
 			func(context.Context, ProviderCredentialRequest) (ProviderCredential, error) {
 				return ProviderCredential{}, errors.New("mint refused")
 			})))
-	record2 := setGrokFixture(t, prof2, grokFixture{SessionID: "conv-managed"})
+	record2 := setGrokFixture(t, launcherHomes(t, m2, tenant2, prof2, "user:u1"), grokFixture{SessionID: "conv-managed"})
 	if _, err := grokLaunch(t, m2, tenant2, prof2); err == nil {
 		t.Fatal("a managed mint failure must deny the launch")
 	}
@@ -1105,7 +1111,7 @@ func TestGrokRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *t
 					Env: []EnvVar{{Name: "XAI_API_KEY", Value: "minted-for-this-launch"}},
 				}, nil
 			})))
-	record3 := setGrokFixture(t, prof3, grokFixture{SessionID: "conv-managed"})
+	record3 := setGrokFixture(t, launcherHomes(t, m3, tenant3, prof3, "user:u1"), grokFixture{SessionID: "conv-managed"})
 	dto, err := grokLaunch(t, m3, tenant3, prof3)
 	if err != nil {
 		t.Fatalf("an authorized managed launch must succeed: %v", err)
@@ -1134,7 +1140,7 @@ func TestGrokRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *t
 					Env: []EnvVar{{Name: envGrokHome, Value: "/somewhere/else"}},
 				}, nil
 			})))
-	setGrokFixture(t, prof4, grokFixture{SessionID: "conv-managed"})
+	setGrokFixture(t, launcherHomes(t, m4, tenant4, prof4, "user:u1"), grokFixture{SessionID: "conv-managed"})
 	if _, err := grokLaunch(t, m4, tenant4, prof4); err == nil {
 		t.Fatal("an adapter that names the profile's home must be refused")
 	}
@@ -1330,6 +1336,8 @@ func TestGrokRuntimeAForeignNotificationBindsNothing(t *testing.T) {
 // --- row 10: the terminal stop reaps the whole process group ------------------
 
 func TestGrokRuntimeStopReapsTheOwnedProcessGroup(t *testing.T) {
+	// The node confines its child as the boot does: Grok Build is held to no host, in a
+	// network boundary of its own, which refuses a child the confinement helper did not start.
 	m, _, tenant, prof := grokHarness(t, AuthSourceAccountHome)
 	record := setGrokFixture(t, prof, grokFixture{SessionID: "conv-stop", SpawnChild: true})
 	ctx := context.Background()
@@ -1342,7 +1350,10 @@ func TestGrokRuntimeStopReapsTheOwnedProcessGroup(t *testing.T) {
 	if peer.ChildPID <= 0 {
 		t.Fatal("the fixture did not spawn the grandchild this row exists to reap")
 	}
-	if !processRunning(peer.ChildPID) {
+	// The fixture numbers its grandchild in the session's view of processes: with a private
+	// view that is a PID namespace of its own. Ask the host about the host's number.
+	grandchild := inTestView(t, pid, peer.ChildPID)
+	if !processRunning(grandchild) {
 		t.Fatal("the grandchild is not running")
 	}
 	stopped, err := m.stopRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser)
@@ -1355,7 +1366,7 @@ func TestGrokRuntimeStopReapsTheOwnedProcessGroup(t *testing.T) {
 	waitFor(t, "the owned child is gone", func() bool { return !processRunning(pid) })
 	// The GROUP, not just the child: a grandchild holding the inherited stdout is
 	// exactly what a per-process signal would have left behind.
-	waitFor(t, "the grandchild is gone", func() bool { return !processRunning(peer.ChildPID) })
+	waitFor(t, "the grandchild is gone", func() bool { return !processRunning(grandchild) })
 	// The graceful half ran first, and session/close is NOT what ended the process.
 	final := readGrokFixtureRecord(t, record)
 	if countMethod(final.Methods, acpMethodSessionClose) != 1 {

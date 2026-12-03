@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,7 +37,7 @@ const UnboundedRows = math.MaxInt
 // page that announces more rows with no rows of its own, or without a fresh
 // cursor, makes no progress and answers ErrPageContinuation before visit sees
 // it; an empty last page completes the listing. A failed page answers its
-// error, and a cancelled ctx stops the walk before its next page.
+// error, and a canceled ctx stops the walk before its next page.
 func WalkPages[T any](ctx context.Context, list func(context.Context, model.Query) ([]T, model.Page, error),
 	q model.Query, maxRows int, visit func([]T) error) error {
 	seen := make(map[string]struct{})

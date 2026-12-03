@@ -5,9 +5,10 @@
   },
   "businessOnly": {
     "title": "属于 Business 版",
-    "description": "此页面属于 Olivares AI Business，当前版本不包含。",
-    "link": "了解 Business",
-    "start": "前往起始页"
+    "heading": "此页面属于 Olivares AI Business",
+    "description": "此安装运行的是 Olivares AI Community。你的数据和页面保持不变。",
+    "editions": "查看版本",
+    "link": "了解 Business"
   },
   "forbidden": {
     "title": "未获授权",
@@ -15,21 +16,30 @@
     "accessTo": "你无权访问{{subject}}。",
     "accessToThis": "你无权访问此内容。",
     "nextStep": "你的角色或组策略不允许此操作。此组织的所有者或管理员可以授予权限。",
-    "deniedByPolicy": "策略“{{policy}}”拒绝了此操作。此组织的所有者或管理员可以更改它。"
+    "deniedByPolicy": "策略“{{policy}}”拒绝了此操作。此组织的所有者或管理员可以更改它。",
+    "notInRole": "{{page}}不在你的角色范围内",
+    "roleExcludes": "你当前的角色是{{role}}。你的访问权限不允许打开{{page}}。",
+    "noRole": "你在此组织中没有角色。请联系此组织的所有者或管理员授予你访问{{page}}的权限。",
+    "requestAccess": "申请访问",
+    "requestSent": "申请已发送。此组织的管理员可以查看。",
+    "requestFailed": "无法发送申请。请重试。",
+    "grantedByOwnerOrAdmin": "此组织的所有者或管理员可以授予权限。",
+    "grantedByOwner": "此组织的所有者可以授予权限。",
+    "grantedByAnotherOwner": "此组织的其他所有者可以检查你的访问权限。"
   },
   "systemAdminOnly": "这是整个安装的设置。请联系系统管理员查看或更改。",
   "serverError": {
     "title": "出现问题",
-    "description": "Olivares 遇到意外错误。请重试。",
-    "back": "返回概览"
+    "couldNotLoad": "无法加载{{subject}}",
+    "description": "Olivares 遇到意外错误。请重试。"
   },
   "evidenceUnavailable": {
     "title": "无法核实此信息",
     "description": "目前无法加载此信息。请重试；若问题持续，请联系管理员。"
   },
   "network": {
-    "title": "无法连接控制平面",
-    "description": "我们无法连接控制平面。请检查您的网络连接以及引擎是否正在运行。"
+    "title": "无法连接服务器",
+    "description": "我们无法连接服务器。请检查您的网络连接以及引擎是否正在运行。"
   },
   "engineRetrying": {
     "title": "无法连接引擎",
@@ -42,13 +52,11 @@
   "boundary": {
     "title": "此视图已崩溃",
     "description": "渲染时发生意外错误。重试通常可以解决问题。",
-    "reload": "重新加载",
     "errorId": "错误 ID",
     "copyErrorId": "复制错误 ID",
     "goToNow": "前往概览"
   },
   "generic": "出现问题。",
-  "sessionTemplateUnavailable": "“Edits and commands”模板不可用，因此未启动会话。请选择其他权限，或请管理员恢复该模板。",
   "requestId": "请求 ID",
   "codes": {
     "unauthenticated": "您的会话已失效。",
@@ -58,7 +66,7 @@
     "bad_request": "请求无效。",
     "weak_password": "请选择更强的密码。",
     "locked_out": "尝试次数过多。请稍后重试。",
-    "setup_required": "控制平面需要进行首次启动设置。",
+    "setup_required": "服务器需要进行首次启动设置。",
     "setup_complete": "设置已完成。",
     "setup_token_unreadable": "引擎无法读取其设置令牌文件。请以 root 或引擎账户身份运行 `olivares first-boot --data-dir <data directory> --new-token` 替换它，然后使用新令牌；引擎日志中记录了该文件和原因。",
     "cross_tenant_admin_pool_not_configured": "此数据库无法列出所有组织。请运行 `olivares db init --superuser-dsn <superuser DSN> --data-dir <data directory> --install-directory-inventory` 并重启引擎。或者使用 `olivares db init --superuser-dsn <dsn> --admin-role olivares_admin --admin-password-file <file>` 预配 NOSUPERUSER BYPASSRLS 角色（参见 deploy/postgres/README.md），并使用指向该角色的 --admin-dsn 重启服务器。",
@@ -76,5 +84,79 @@
   "notInEdition": {
     "subject": "此版本不包含{{subject}}。",
     "generic": "此版本不包含此功能。"
-  }
+  },
+  "access": {
+    "checking": "正在检查访问权限…",
+    "globalAccountTitle": "使用成员账户登录",
+    "globalAccountBody": "请使用该组织的成员账户打开此视图。全局账户无法检查对此视图的访问权限。",
+    "undisclosedTitle": "此判定不予披露",
+    "undisclosedBody": "引擎未针对此处的该操作发布答复。这既不说明你的角色，也不说明目标是否存在，更不说明服务是否可用。",
+    "unavailableTitle": "无法确定访问权限",
+    "unavailableBody": "本控制台对该操作没有当前答复。既未做出判定，也未予以拒绝。",
+    "retrying": "每隔几秒重新检查一次。"
+  },
+  "remedy": {
+    "account_has_own_credentials": "本组织不持有此人的账户：他们保留自己的登录方式，并自行修改其密码。要添加此人，请改为邀请。",
+    "already_member": "要为该成员设置新密码，请重置：人员 › 该成员 › 重置密码，或使用 olivares users reset-password。",
+    "available_in_business": "Olivares AI Business 中提供：https://olivares.ai/pricing",
+    "cannot_change_own_role": "请其他管理员进行更改。",
+    "cannot_remove_self": "请其他管理员删除你的账户。",
+    "cannot_reset_own_password": "请在账户菜单（更改密码）中使用当前密码更改您自己的密码。",
+    "certificate_address_required": "请先在 设置 › 服务器地址 中保存服务器地址。",
+    "confirm_step_up": "请使用通行密钥或安全密钥确认；如消息要求，也可使用身份验证器应用的验证码确认。两者都可在 设置 › 登录 中注册。",
+    "conversation_owner_unknown": "请服务器管理员将该对话的记录文件从共享账户的主目录复制到你自己的该工具账户的主目录，然后从你自己的账户导入。",
+    "correct_and_resend": "请更正消息中指出的内容，然后重新发送请求。",
+    "domain_claimed": "请选择唯一一个让人员使用此域名登录的身份提供商或目录；消息中会指明当前持有该域名的一方。",
+    "edition_required": "请在 设置 > 版本 中添加许可证，或查看 https://olivares.ai/pricing",
+    "folder_target": "请改为更改该文件夹的远程仓库：其发布目标会随之变化。",
+    "global_idp_must_be_default": "整个安装的身份提供商请使用别名 \"default\"。",
+    "group_cycle": "请选择不在此组内部的父组。",
+    "host_account_name_invalid": "请选择其他账户名：仅限小写字母、数字、_ 和 -，且不能是系统账户。",
+    "host_admin_busy": "请等待正在进行的请求完成，然后重新加载页面。",
+    "host_admin_closed": "请使用已创建的主机账户登录 Cockpit 或 SSH。",
+    "host_admin_exists": "请使用主机现有的管理员账户登录 Cockpit 或 SSH。",
+    "host_admin_failed": "请在机器的控制台上查看 `journalctl -u olivares-host-admin`。",
+    "host_password_weak": "请选择至少 12 个字符且不同于账户名的密码。",
+    "host_rate_limited": "请等待 Git 主机的速率限制重置，然后重试。",
+    "interrupt_failed": "请再次按 停止。如果该轮仍在运行，请稍候，重新加载会话并在那里停止它。",
+    "interrupt_incomplete": "请稍候并重新加载会话：停止可能仍会完成。如果该轮仍在运行，请再次按 停止。",
+    "invalid_email": "请使用完整的电子邮件地址，例如 name@example.com。",
+    "invite_invalid": "请索取新的邀请。",
+    "last_owner": "请先将另一名成员设为所有者。",
+    "last_superadmin": "请先启用另一个超级管理员账户。",
+    "license_invalid": "请使用 `olivares license verify --file <file>` 检查文件，然后重新发送完整文件。",
+    "license_managed_externally": "请在启动引擎的地方更改许可证（--license、OLIVARES_LICENSE_PATH 或 OLIVARES_LICENSE），或移除该设置。",
+    "license_not_activated": "请使用 olivares license connect start 在此服务器上激活许可证。",
+    "license_not_renewed": "请将此服务器连接到许可证服务；它会立即续订许可证。",
+    "license_renewal_refused": "请运行 olivares license status 查看许可证服务给出的原因，然后在客户门户中解决。",
+    "locked_out": "请等待 15 分钟后重试。",
+    "no_conflict": "请重新读取文件夹的 Git 状态，然后继续或中止已暂停的 merge、rebase 或 cherry-pick。",
+    "no_webauthn_credential": "请在 设置 › 登录 中注册通行密钥。",
+    "organizations_unavailable": "Olivares AI Enterprise 中提供：https://olivares.ai/pricing",
+    "password_change_required": "请设置你自己的密码，然后重试。",
+    "password_confirmation_required": "请在提示处确认你的密码，然后重试：本次登录后设置的验证因素只有与密码一起才有效。",
+    "port_set_by_deployment": "请在启动此服务器的地方更改 --listen，或将其移除后在 设置 › 服务器地址 中选择端口。",
+    "rate_limited": "请稍候，然后重试。",
+    "recording_consent_required": "请确认录制通知，然后重试。",
+    "request_body_too_large": "请发送更小的请求正文。",
+    "role_ceiling": "请让角色至少等于你要授予的角色的人来进行此更改。",
+    "scope_active_idp_exists": "请先停用当前的身份提供商。",
+    "secret_store_key_mismatch": "请使用存储的其他服务器所用的存储密钥（OLIVARES_SECRET_STORE_KEY 或数据目录中的 secret-store.key）启动此服务器；`olivares doctor` 会说明此服务器读取的是哪个密钥。",
+    "setup_complete": "此引擎已完成设置：请使用其中一个账户登录。",
+    "setup_required": "请先完成设置：打开控制台，输入引擎首次启动时打印的一次性设置令牌。",
+    "sso_account": "此人通过组织的单点登录进行登录，其密码由单点登录保管：请在不设密码的情况下添加此人，并在单点登录中重置密码。",
+    "sso_required": "请在控制台登录页面上使用你的身份提供商的“使用 … 登录”按钮。",
+    "totp_code_refused": "请输入身份验证器应用当前显示的验证码，或一个未使用过的恢复代码。",
+    "totp_not_enrolled": "请在 设置 › 登录 中设置身份验证器应用。",
+    "totp_required": "请重新登录并完成身份验证步骤：输入验证码，或在提示时进行设置。",
+    "unauthenticated": "请重新登录，或发送有效的 API 令牌。",
+    "unclassified_route": "请告知你的管理员：此版本未将该操作归入任何版本，因此拒绝了它。",
+    "unknown_module": "请使用 `olivares modules ls` 列出模块名称。",
+    "weak_password": "请选择更长的密码。",
+    "workspace_confined": "请向管理员申请该工作区的访问权限。",
+    "workspace_confined_account_writer": "请管理员创建该账户。",
+    "workspace_cycle": "请选择不在此部门内部的上级。"
+  },
+  "tenantMoved": "此操作属于 {{asked}}；您已切换到 {{current}}；未发送任何内容。",
+  "tenantMovedNone": "无组织"
 }

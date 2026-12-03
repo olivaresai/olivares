@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -75,19 +76,8 @@ func (m *Module) readCachedStatus(ctx context.Context, tenant model.TenantID, ou
 		if err != nil {
 			return out, err
 		}
-		var authPath string
-		switch out.Driver {
-		case "claude":
-			authPath = filepath.Join(envValue(env, "CLAUDE_CONFIG_DIR"), ".credentials.json")
-		case "codex":
-			authPath = filepath.Join(envValue(env, "CODEX_HOME"), "auth.json")
-		case "opencode":
-			dataHome := envValue(env, "XDG_DATA_HOME")
-			if dataHome == "" {
-				dataHome = filepath.Join(key.home, ".local", "share")
-			}
-			authPath = filepath.Join(dataHome, "opencode", "auth.json")
-		default:
+		authPath := credentialFile(out.Driver, key.home, env)
+		if authPath == "" {
 			return m.readNativeStatus(ctx, out, program, configDir, env)
 		}
 		authInfo, err := os.Stat(authPath)
@@ -99,16 +89,75 @@ func (m *Module) readCachedStatus(ctx context.Context, tenant model.TenantID, ou
 		if out.Driver == "opencode" && os.IsNotExist(err) {
 			m.mu.Lock()
 			delete(m.statusReads, key)
-			// A missing login does not erase a failure already found by a probe.
-			var probeErr error
-			for entryKey, entry := range m.providerEntries {
-				command, cause, _ := strings.Cut(entry.snap.Error, ": ")
-				// A version failure belongs to the executable, across login homes.
-				if entry.snap.Error != "" && (entryKey == providerKey(out.Driver, configDir) ||
-					entry.snap.Driver == out.Driver && command == cmdLine(program, "--version")) {
-					probeErr = &probeError{command, errors.New(cause)}
-					break
+			targetKey := providerKey(out.Driver, configDir)
+			target := m.providerEntries[targetKey]
+			now := time.Now()
+			targetFresh := target != nil && target.done == nil && !target.attempted.IsZero() && now.Sub(target.attempted) < providerRefresh
+			needsRefresh := false
+			if !targetFresh && m.ctx.Err() == nil {
+				for entryKey, entry := range m.providerEntries {
+					driver, _, _ := strings.Cut(entryKey, "\x00")
+					if entry.snap.Driver != out.Driver && driver != out.Driver {
+						continue
+					}
+					if !entry.attempted.IsZero() && now.Sub(entry.attempted) >= providerRefresh {
+						needsRefresh = true
+						break
+					}
 				}
+			}
+			m.mu.Unlock()
+			if needsRefresh {
+				id := driverfacts.OlivaresLoginInstance(out.Driver)
+				own := out.serverHome != ""
+				if own {
+					id = out.Driver
+				}
+				m.providerSnapshotRead(ctx, providerInstance{
+					id:        id,
+					driver:    out.Driver,
+					configDir: configDir,
+					own:       own,
+					env:       env,
+				}, false)
+				if err := ctx.Err(); err != nil {
+					return out, err
+				}
+			}
+			m.mu.Lock()
+			// A missing login does not erase a non-transient --version failure found recently,
+			// unless another fresh probe already ran `opencode --version` cleanly.
+			var (
+				probeErr     error
+				errAttempted time.Time
+				latestOK     time.Time
+				versionCmd   = cmdLine(program, "--version")
+			)
+			now = time.Now()
+			for _, entry := range m.providerEntries {
+				if entry.done != nil || entry.snap.Driver != out.Driver {
+					continue
+				}
+				if entry.attempted.IsZero() || now.Sub(entry.attempted) >= providerRefresh {
+					continue
+				}
+				if entry.lastErr == nil && entry.snap.Version != "" && entry.attempted.After(latestOK) {
+					latestOK = entry.attempted
+				}
+				if entry.snap.Error == "" || isTransientProbeErr(entry.lastErr) {
+					continue
+				}
+				command, cause, _ := strings.Cut(entry.snap.Error, ": ")
+				if command != versionCmd || isTransientCause(cause) {
+					continue
+				}
+				if probeErr == nil || entry.attempted.After(errAttempted) {
+					probeErr = &probeError{command, errors.New(cause)}
+					errAttempted = entry.attempted
+				}
+			}
+			if !latestOK.IsZero() && !latestOK.Before(errAttempted) {
+				probeErr = nil
 			}
 			m.mu.Unlock()
 			return out, probeErr
@@ -163,8 +212,9 @@ func (m *Module) readCachedStatus(ctx context.Context, tenant model.TenantID, ou
 		read.status, read.err = m.readNativeStatus(ctx, out, program, configDir, env)
 		read.callerEnded = read.err != nil && ctx.Err() != nil
 		m.mu.Lock()
-		// Invalidation while the process ran must not restore the old entry.
-		if (read.err != nil || read.status.unrecognized) && m.statusReads[key] == read {
+		// Invalidation while the process ran must not restore the old entry. An answer still
+		// checking is kept by nobody: the next read asks the tool again.
+		if (read.err != nil || read.status.unrecognized || read.status.Checking) && m.statusReads[key] == read {
 			delete(m.statusReads, key)
 		}
 		close(read.done)
@@ -189,11 +239,19 @@ func (m *Module) refreshStatus(ctx context.Context, key statusSelection, old *st
 	if m.statusReads[key] != old {
 		return
 	}
-	if err != nil {
+	if err != nil || status.Checking {
 		delete(m.statusReads, key) // the next read asks again and says what failed
 		return
 	}
 	done := make(chan struct{})
 	close(done)
 	m.statusReads[key] = &statusRead{program: old.program, auth: old.auth, done: done, status: status, expires: time.Now().Add(statusLifetime)}
+}
+
+func isTransientProbeErr(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, exec.ErrWaitDelay)
+}
+
+func isTransientCause(cause string) bool {
+	return cause == "timed out" || cause == context.DeadlineExceeded.Error() || cause == context.Canceled.Error()
 }

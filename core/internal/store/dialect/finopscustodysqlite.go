@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,7 +22,7 @@ import "fmt"
 // writes the other way round is impossible — each guard reads the rows its predecessor
 // wrote — so the prefix has to be reachable. A caller with direct SQL authority can stop
 // there. The guards do not prevent it; the separately owned verifier's orphan checks detect
-// it, which is detection, not prevention, and is labelled as such.
+// it, which is detection, not prevention, and is labeled as such.
 
 // sqliteCustodyRel qualifies a custody relation for a trigger body. `main.` is explicit for
 // the same reason every other guard in this package qualifies: an ATTACHed database must not
@@ -315,21 +315,5 @@ END`, ControlCustodyEnrollmentTable, ControlCustodyEnrollmentTable, c3, c3, c2),
 		fmt.Sprintf("CREATE TRIGGER %s_no_delete BEFORE DELETE ON %s\nFOR EACH ROW\nBEGIN SELECT RAISE(ABORT, '%s is append-only'); END", ControlCustodyProofTable, ControlCustodyProofTable, ControlCustodyProofTable),
 		fmt.Sprintf("CREATE TRIGGER %s_no_update BEFORE UPDATE ON %s\nFOR EACH ROW\nBEGIN SELECT RAISE(ABORT, '%s is append-only'); END", ControlCustodyTransitionTable, ControlCustodyTransitionTable, ControlCustodyTransitionTable),
 		fmt.Sprintf("CREATE TRIGGER %s_no_delete BEFORE DELETE ON %s\nFOR EACH ROW\nBEGIN SELECT RAISE(ABORT, '%s is append-only'); END", ControlCustodyTransitionTable, ControlCustodyTransitionTable, ControlCustodyTransitionTable),
-	}
-}
-
-// finOpsCustodySQLiteGuardNames lists the guard identities v12 creates on SQLite, so a
-// verifier or a census can name them without re-parsing the DDL.
-func finOpsCustodySQLiteGuardNames() []string {
-	return []string{
-		ControlCustodyEnrollmentTable + "_insert",
-		ControlCustodyEnrollmentTable + "_update",
-		ControlCustodyEnrollmentTable + "_no_delete",
-		ControlCustodyProofTable + "_order",
-		ControlCustodyProofTable + "_no_update",
-		ControlCustodyProofTable + "_no_delete",
-		ControlCustodyTransitionTable + "_order",
-		ControlCustodyTransitionTable + "_no_update",
-		ControlCustodyTransitionTable + "_no_delete",
 	}
 }

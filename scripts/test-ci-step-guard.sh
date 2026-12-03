@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# test-ci-step-guard.sh — batería de `check-ci-step-guard.sh`.
+# test-ci-step-guard.sh — battery of `check-ci-step-guard.sh`.
 #
-# Las tres respuestas se prueban por separado, y el LÍMITE se prueba por los dos lados: un gate
-# que sólo se prueba con su caso rojo no distingue «caza lo que busca» de «lo caza todo».
+# The three answers are tested separately, and the LIMIT is tested from both sides: a gate
+# that is only tested with its red case does not tell «it catches what it looks for» from «it catches everything».
 #
-# ⛔ Y LLEVA CONTROL NEGATIVO. La primera versión de una batería así mide el fixture, no el gate:
-# si el fixture limpio saliera rojo, todos los «ok» de abajo serían el mismo rojo repetido.
+# ⛔ AND IT CARRIES A NEGATIVE CONTROL. The first version of a battery like this measures the fixture, not the gate:
+# if the clean fixture came out red, all the «ok» below would be the same red repeated.
 
 set -u -o pipefail
 export LC_ALL=C
 
-RAIZ="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
-SUT="$RAIZ/scripts/check-ci-step-guard.sh"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
+SUT="$ROOT/scripts/check-ci-step-guard.sh"
 [ -x "$SUT" ] || { echo "test-ci-step-guard: ⛔ COULD NOT LOOK: $SUT is not executable" >&2; exit 2; }
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/stepguard.XXXXXX")" || exit 2
@@ -24,76 +24,76 @@ trap 'rm -rf "$TMP"' EXIT
 pass_count=0; fail_count=0
 
 ok()   { printf '  ok    %-58s %s\n' "$1" "${2:-}"; pass_count=$((pass_count+1)); }
-malo() { printf '  FAIL  %-58s %s\n' "$1" "${2:-}" >&2; fail_count=$((fail_count+1)); }
+fail_case() { printf '  FAIL  %-58s %s\n' "$1" "${2:-}" >&2; fail_count=$((fail_count+1)); }
 
-# comprueba <titulo> <rc-esperado> <dir> [cadena-que-debe-aparecer]
-comprueba() {
-	local titulo="$1" esperado="$2" dir="$3" cadena="${4:-}"
+# check_case <title> <expected-rc> <dir> [string-that-must-appear]
+check_case() {
+	local title="$1" want="$2" dir="$3" needle="${4:-}"
 	local output rc
 	output="$("$SUT" "$dir" 2>&1)"
 	rc=$?
-	if [ "$rc" -ne "$esperado" ]; then
-		malo "$titulo" "rc=$rc, expected $esperado"
+	if [ "$rc" -ne "$want" ]; then
+		fail_case "$title" "rc=$rc, expected $want"
 		return
 	fi
-	# SIN TUBERIA, y no es estilo: `printf … | grep -q` bajo `set -o pipefail` devuelve **141
-	# CUANDO ENCUENTRA** — grep sale al primer casamiento, cierra su extremo, printf recibe
-	# SIGPIPE y pipefail propaga ese 141. La comprobacion falla justo cuando acierta, y de forma
-	# intermitente. Lo cazo `lint:sigpipe-booleans` en el push de este mismo commit.
-	if [ -n "$cadena" ]; then
+	# NO PIPE, and it is not style: `printf … | grep -q` under `set -o pipefail` returns **141
+	# WHEN IT FINDS** — grep exits at the first match, closes its end, printf receives
+	# SIGPIPE and pipefail propagates that 141. The check fails exactly when it succeeds, and
+	# intermittently. `lint:sigpipe-booleans` caught it on the push of this very commit.
+	if [ -n "$needle" ]; then
 		case "$output" in
-		*"$cadena"*) ;;
+		*"$needle"*) ;;
 		*)
-			malo "$titulo" "correct rc but does not report «$cadena»"
+			fail_case "$title" "correct rc but does not report «$needle»"
 			return
 			;;
 		esac
 	fi
-	ok "$titulo" "rc=$rc"
+	ok "$title" "rc=$rc"
 }
 
-nuevo_dir() { local d="$TMP/$1"; mkdir -p "$d"; printf '%s' "$d"; }
+new_dir() { local d="$TMP/$1"; mkdir -p "$d"; printf '%s' "$d"; }
 
-# ── job POR ENCIMA del umbral y SIN guarda de paso: es el hallazgo ────────────────────────────
-D="$(nuevo_dir rojo)"
+# ── job ABOVE the threshold and WITHOUT a step guard: it is the finding ─────────────────────
+D="$(new_dir red)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
 jobs:
-  lento:
+  slow:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: lo que tarda
+      - name: what takes long
         run: sleep 1
 YAML
-comprueba "a 90-minute job without a step guard is a FINDING" 1 "$D" "«lento»"
+check_case "a 90-minute job without a step guard is a FINDING" 1 "$D" "«slow»"
 
-# ── el mismo job CON guarda: limpio ──────────────────────────────────────────────────────────
-D="$(nuevo_dir verde)"
+# ── the same job WITH a guard: clean ──────────────────────────────────────────────────────
+D="$(new_dir green)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
 jobs:
-  lento:
+  slow:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: lo que tarda
+      - name: what takes long
         timeout-minutes: 60
         run: sleep 1
 YAML
-comprueba "the SAME job with a step guard is clean" 0 "$D" "CLEAN"
+check_case "the SAME job with a step guard is clean" 0 "$D" "CLEAN"
 
-# ── CONTROL NEGATIVO: el fixture limpio tiene que salir limpio, o mide el fixture ─────────────
+# ── NEGATIVE CONTROL: the clean fixture has to come out clean, or it measures the fixture ─────
 if [ "$("$SUT" "$D" >/dev/null 2>&1; echo $?)" = "0" ]; then
 	ok "negative control: the clean fixture does NOT flag itself" "rc=0"
 else
-	malo "negative control" "clean fixture returns red: test would measure the fixture"
+	fail_case "negative control" "clean fixture returns red: test would measure the fixture"
 fi
 
-# ── EL LÍMITE, POR LOS DOS LADOS. El umbral es ESTRICTAMENTE MAYOR ────────────────────────────
-D="$(nuevo_dir justo)"
+# ── THE LIMIT, FROM BOTH SIDES. The threshold is STRICTLY GREATER ─────────────────────────────
+D="$(new_dir exact)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
@@ -102,53 +102,53 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: sin guarda
+      - name: no guard
         run: sleep 1
 YAML
-comprueba "EXACTLY at the threshold (30) is NOT a finding" 0 "$D" "CLEAN"
+check_case "EXACTLY at the threshold (30) is NOT a finding" 0 "$D" "CLEAN"
 
-D="$(nuevo_dir pasado)"
+D="$(new_dir over)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
 jobs:
-  pasado:
+  over:
     runs-on: ubuntu-latest
     timeout-minutes: 31
     steps:
-      - name: sin guarda
+      - name: no guard
         run: sleep 1
 YAML
-comprueba "ONE MINUTE above the threshold (31) IS a finding" 1 "$D" "«pasado»"
+check_case "ONE MINUTE above the threshold (31) IS a finding" 1 "$D" "«over»"
 
-# ── un job barato sin guarda no es hallazgo: es el falso positivo que haria ignorar el gate ───
-D="$(nuevo_dir barato)"
+# ── a cheap job without a guard is not a finding: it is the false positive that would make the gate be ignored ───
+D="$(new_dir cheap)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
 jobs:
-  barato:
+  cheap:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: sin guarda
+      - name: no guard
         run: sleep 1
 YAML
-comprueba "a 5-minute job without a guard is NOT a finding" 0 "$D" "CLEAN"
+check_case "a 5-minute job without a guard is NOT a finding" 0 "$D" "CLEAN"
 
-# ── varios jobs: se nombran TODOS los que incumplen, no solo el primero ───────────────────────
-D="$(nuevo_dir varios)"
+# ── several jobs: ALL the offenders are named, not just the first ──────────────────────────────
+D="$(new_dir several)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
 jobs:
-  uno:
+  one:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: a
         run: sleep 1
-  dos:
+  two:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -156,46 +156,46 @@ jobs:
         run: sleep 1
 YAML
 output="$("$SUT" "$D" 2>&1)"; rc=$?
-nombra_los_dos=false
+names_both=false
 case "$output" in
-*'«uno»'*)
+*'«one»'*)
 	case "$output" in
-	*'«dos»'*) nombra_los_dos=true ;;
+	*'«two»'*) names_both=true ;;
 	esac
 	;;
 esac
-if [ "$rc" = 1 ] && [ "$nombra_los_dos" = true ]; then
+if [ "$rc" = 1 ] && [ "$names_both" = true ]; then
 	ok "both noncompliant jobs are NAMED" "rc=1"
 else
-	malo "two noncompliant jobs" "rc=$rc and does not name both"
+	fail_case "two noncompliant jobs" "rc=$rc and does not name both"
 fi
 
-# ── el umbral es configurable, y moverlo cambia el veredicto ──────────────────────────────────
-D="$(nuevo_dir umbral)"
+# ── the threshold is configurable, and moving it changes the verdict ─────────────────────────
+D="$(new_dir threshold)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
 jobs:
-  medio:
+  medium:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - name: sin guarda
+      - name: no guard
         run: sleep 1
 YAML
 if [ "$(OLIVARES_STEP_GUARD_MIN=60 "$SUT" "$D" >/dev/null 2>&1; echo $?)" = "0" ]; then
 	ok "with threshold 60, a 40-minute job is no longer a finding" "rc=0"
 else
-	malo "configurable threshold" "threshold is not honored"
+	fail_case "configurable threshold" "threshold is not honored"
 fi
 
-# ── LAS TRES RESPUESTAS: el tercer caso es un CODIGO, no una frase ────────────────────────────
-comprueba "a nonexistent directory is COULD NOT LOOK" 2 "$TMP/no-existe" "COULD NOT CHECK"
+# ── THE THREE ANSWERS: the third case is a CODE, not a phrase ─────────────────────────────────
+check_case "a nonexistent directory is COULD NOT LOOK" 2 "$TMP/does-not-exist" "COULD NOT CHECK"
 
-D="$(nuevo_dir vacio)"
-comprueba "a directory WITHOUT workflows is COULD NOT LOOK" 2 "$D" "COULD NOT CHECK"
+D="$(new_dir empty)"
+check_case "a directory WITHOUT workflows is COULD NOT LOOK" 2 "$D" "COULD NOT CHECK"
 
-D="$(nuevo_dir ilegible)"
+D="$(new_dir unreadable)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
@@ -210,12 +210,12 @@ chmod 000 "$D/w.yml"
 if [ "$(id -u)" = "0" ]; then
 	printf '  skip  %-58s %s\n' "an unreadable file is COULD NOT LOOK" "(root can still read it)"
 else
-	comprueba "an UNREADABLE file is COULD NOT LOOK, not clean" 2 "$D" "COULD NOT CHECK"
+	check_case "an UNREADABLE file is COULD NOT LOOK, not clean" 2 "$D" "COULD NOT CHECK"
 fi
 chmod 644 "$D/w.yml" 2>/dev/null || true
 
-# ── un umbral que no es un numero no se resuelve a favor del verde ────────────────────────────
-D="$(nuevo_dir malumbral)"
+# ── a threshold that is not a number is not resolved in favor of the green ────────────────────
+D="$(new_dir badthreshold)"
 cat > "$D/w.yml" <<'YAML'
 name: w
 on: {workflow_dispatch: {}}
@@ -226,15 +226,15 @@ jobs:
       - name: a
         run: sleep 1
 YAML
-if [ "$(OLIVARES_STEP_GUARD_MIN=cuarenta "$SUT" "$D" >/dev/null 2>&1; echo $?)" = "2" ]; then
+if [ "$(OLIVARES_STEP_GUARD_MIN=forty "$SUT" "$D" >/dev/null 2>&1; echo $?)" = "2" ]; then
 	ok "a nonnumeric threshold is COULD NOT LOOK" "rc=2"
 else
-	malo "nonnumeric threshold" "does not return 2"
+	fail_case "nonnumeric threshold" "does not return 2"
 fi
 
-# ── EL ARBOL DE VERDAD: este repositorio tiene que estar limpio ───────────────────────────────
-if [ -d "$RAIZ/.github/workflows" ]; then
-	comprueba "the real .github/workflows tree is clean" 0 "$RAIZ/.github/workflows" "CLEAN"
+# ── THE REAL TREE: this repository has to be clean ────────────────────────────────────────────
+if [ -d "$ROOT/.github/workflows" ]; then
+	check_case "the real .github/workflows tree is clean" 0 "$ROOT/.github/workflows" "CLEAN"
 fi
 
 printf '\ncheck-ci-step-guard selftest: %d passed, %d failed\n' "$pass_count" "$fail_count"

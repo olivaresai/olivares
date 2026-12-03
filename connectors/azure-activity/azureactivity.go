@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package azureactivity
@@ -166,16 +166,6 @@ func (s *Source) httpClient() *http.Client {
 		return s.client
 	}
 	return &http.Client{Timeout: defaultTimeout}
-}
-
-// getJSON issues one Bearer-authorized GET to a relative path (joined to the
-// management endpoint) and decodes the JSON response into out.
-func (s *Source) getJSON(ctx context.Context, path string, query url.Values, out any) error {
-	full := strings.TrimRight(s.cfg.managementEndpoint, "/") + path
-	if len(query) > 0 {
-		full += "?" + query.Encode()
-	}
-	return s.getURL(ctx, full, out)
 }
 
 // getURL issues one Bearer-authorized GET to an absolute URL (used to follow an

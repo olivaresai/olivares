@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -42,14 +42,14 @@ func ConfigureClaudeHookPEP(spec *LaunchSpec, dataDir, runRef, olivaresBinary st
 		}
 	}
 	if endpoint == "" || token == "" {
-		return errors.New("Claude hook launch credential is unavailable")
+		return errors.New("Claude hook launch credential is unavailable") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Claude
 	}
 	if err := CheckClaudeHookHostPolicy(); err != nil {
 		return err
 	}
 	// The child reads its managed settings from the system directory, the one the check above
 	// read (claudeManagedSettingsDir). CLAUDE_CODE_MANAGED_SETTINGS_PATH is never handed to it:
-	// a Claude Code that honoured the variable would read a directory the check never saw
+	// a Claude Code that honored the variable would read a directory the check never saw
 	// (Root 2026-10-03 00:5xZ).
 	for i := 0; i < len(spec.Env); i++ {
 		if spec.Env[i].Name == "CLAUDE_CODE_MANAGED_SETTINGS_PATH" {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -106,11 +106,14 @@ func Delete(t testing.TB, st store.Store, id model.ID) {
 	}
 }
 
+// deleteRoster removes every member row of group, reading all the roster's pages first.
 func deleteRoster(ctx context.Context, as store.AuthScope, group model.ID) error {
-	rows, _, err := as.GroupMembers().List(ctx, model.Query{Filters: []model.Filter{
-		{Column: "group_id", Op: model.OpEq, Value: group.String()},
-	}})
-	if err != nil {
+	var rows []model.UserGroupMember
+	q := model.Query{Filters: []model.Filter{{Column: "group_id", Op: model.OpEq, Value: group.String()}}, Limit: 1000}
+	if err := store.WalkPages(ctx, as.GroupMembers().List, q, store.UnboundedRows, func(page []model.UserGroupMember) error {
+		rows = append(rows, page...)
+		return nil
+	}); err != nil {
 		return err
 	}
 	for _, r := range rows {

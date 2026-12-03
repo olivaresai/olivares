@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// acceptance: Claude rejects the entire catalogue if one optional object or hint is
+// acceptance: Claude rejects the entire catalog if one optional object or hint is
 // null. Assert the Tool/ToolAnnotations field types from the negotiated schema:
 // https://modelcontextprotocol.io/specification/2025-11-25/schema#tool
 func TestSessionMCPAggregatedToolListKeepsOptionalHintsSchemaValid(t *testing.T) {

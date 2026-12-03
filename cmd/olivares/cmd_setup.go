@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	coreengine "github.com/olivaresai/olivares/core/engine"
+	"github.com/olivaresai/olivares/core/residency"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -46,7 +48,11 @@ func newSetupCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			p := &prompter{in: bufio.NewReader(cmd.InOrStdin()), out: cmd.OutOrStdout()}
+			in := cmd.InOrStdin()
+			p := &prompter{in: bufio.NewReader(in), out: cmd.OutOrStdout()}
+			if interactiveStdin(in) {
+				p.tty = in
+			}
 			plan, err := buildPlanInteractive(cmd, p, secretsDir)
 			if err != nil {
 				return err
@@ -72,6 +78,10 @@ func newSetupCmd() *cobra.Command {
 type prompter struct {
 	in  *bufio.Reader
 	out io.Writer
+	// tty is standard input when it is a terminal, where a secret is read with echo
+	// off. Without one (a pipe, a file of answers) there is no echo to turn off and
+	// a secret is read as a line of text, as it always was.
+	tty io.Reader
 	eof bool
 	err error
 }
@@ -113,9 +123,7 @@ func (p *prompter) ask(label, def string) string {
 func (p *prompter) askRequired(label string) string {
 	for {
 		if p.eof {
-			if p.err == nil {
-				p.err = fmt.Errorf("setup: %q is required but no input was provided (run setup on a terminal, or use `olivares config generate`)", label)
-			}
+			p.missing(label)
 			return ""
 		}
 		if v := p.ask(label, ""); v != "" {
@@ -125,11 +133,73 @@ func (p *prompter) askRequired(label string) string {
 	}
 }
 
-// askSecret reads a value that will be sealed into a 0600 file. The input is
-// line-echoed (no TTY raw-mode dependency); the note keeps that honest.
-func (p *prompter) askSecret(label string) string {
-	p.printf("  (the value is visible as you type; it is written to a 0600 file, not the env file)\n")
-	return p.askRequired(label)
+// missing records that a required answer never came.
+func (p *prompter) missing(label string) {
+	if p.err == nil {
+		p.err = fmt.Errorf("setup: %q is required but no input was provided (run setup on a terminal, or use `olivares config generate`)", label)
+	}
+}
+
+// askSecret reads a secret: typed at a terminal with echo off, or given as a
+// file:<path> or env:<VAR> reference, resolved here as db init resolves its DSN
+// flags. Without a terminal a plain-text answer is taken as it always was (scripted
+// setup keeps working) and a reference is resolved too. use says what the value is
+// used for.
+func (p *prompter) askSecret(ctx context.Context, label, use string) string {
+	if p.err != nil {
+		return ""
+	}
+	if p.tty != nil {
+		p.printf("  (not shown as you type; a file:<path> or env:<VAR> reference also works; %s)\n", use)
+	} else {
+		p.printf("  (a file:<path> or env:<VAR> reference also works; %s)\n", use)
+	}
+	for p.err == nil {
+		if p.eof {
+			p.missing(label)
+			break
+		}
+		p.printf("%s: ", label)
+		answer, ok := p.readSecret()
+		if !ok {
+			continue
+		}
+		if answer = strings.TrimSpace(answer); answer == "" {
+			p.printf("  (required)\n")
+			continue
+		}
+		value, err := resolveDSNRef(ctx, label, answer, osGetenv)
+		if err == nil {
+			return value
+		}
+		if p.tty == nil {
+			p.err = fmt.Errorf("setup: %w", err)
+			break
+		}
+		p.printf("  (%v)\n", err)
+	}
+	return ""
+}
+
+// rolePasswordUse is what setup does with a role password it asks for.
+const rolePasswordUse = "it is written to a 0600 file, not the env file"
+
+// readSecret reads one answer, with echo off at a terminal.
+func (p *prompter) readSecret() (string, bool) {
+	if p.tty == nil {
+		return p.readLine()
+	}
+	line, err := readHiddenInput(p.tty, p.in)
+	p.printf("\n") // the Enter that ended the answer was not echoed either
+	switch {
+	case errors.Is(err, io.EOF):
+		p.eof = true
+		return "", false
+	case err != nil:
+		p.err = fmt.Errorf("setup: this terminal cannot hide what is typed (%v), and a secret is never read visibly", err)
+		return "", false
+	}
+	return line, true
 }
 
 func (p *prompter) askBool(label string, def bool) bool {
@@ -224,7 +294,10 @@ func buildPlanInteractive(cmd *cobra.Command, p *prompter, secretsDir string) (i
 		}
 		askListeners(p, &plan, false)
 		askTLS(p, &plan)
-		plan.AuditSigningKeyFile = p.askRequired("External audit signing key file (operator-provisioned Ed25519 key)")
+		p.printf("  The audit key signs every event of the record. Make it once and keep a copy with your\n" +
+			"  backups: a restore needs it. `openssl genpkey -algorithm ed25519 -out /etc/olivares/pki/audit-ed25519.pem`,\n" +
+			"  then `chgrp olivares` and `chmod 0640` it.\n")
+		plan.AuditSigningKeyFile = p.askFile("External audit signing key file (operator-provisioned Ed25519 key, PKCS#8 PEM)", checkAuditKeyFile)
 		askResidency(p, &plan)
 	case profileK8s:
 		// Container-oriented: engine choice, a DSN the operator will mount as a
@@ -264,21 +337,47 @@ func askListeners(p *prompter, plan *installPlan, _ bool) {
 func askTLS(p *prompter, plan *installPlan) {
 	if plan.Profile == profilePostgresPro {
 		p.printf("  postgres-prod requires operator TLS and collector mTLS; self-signed/unauthenticated ingest is not a production posture.\n")
-		plan.TLSCert = p.askRequired("TLS certificate PEM path")
-		plan.TLSKey = p.askRequired("TLS private key PEM path")
-		plan.GRPCClientCA = p.askRequired("Collector client-CA PEM bundle path")
+		askTLSPair(p, plan)
+		plan.GRPCClientCA = p.askFile("Collector client-CA PEM bundle path", checkClientCAFile)
 		return
 	}
 	if p.askBool("Bring your own TLS certificate (else a self-signed cert is generated on first boot)?", false) {
-		plan.TLSCert = p.askRequired("TLS certificate PEM path")
-		plan.TLSKey = p.askRequired("TLS private key PEM path")
+		askTLSPair(p, plan)
 	}
 	if p.askBool("Require collector mutual TLS (a client-cert CA for gRPC ingest)?", false) {
-		plan.GRPCClientCA = p.askRequired("Collector client-CA PEM bundle path")
+		plan.GRPCClientCA = p.askFile("Collector client-CA PEM bundle path", checkClientCAFile)
 	}
 }
 
+// askTLSPair asks for the certificate and key and checks them as the engine loads them.
+func askTLSPair(p *prompter, plan *installPlan) {
+	for {
+		plan.TLSCert = p.askRequired("TLS certificate PEM path")
+		plan.TLSKey = p.askFile("TLS private key PEM path", checkTLSKeyFile)
+		if plan.TLSCert == "" || plan.TLSKey == "" {
+			return
+		}
+		err := checkTLSPair(plan.TLSCert, plan.TLSKey)
+		if err == nil {
+			return
+		}
+		p.printf("  %v\n", err)
+		if p.eof {
+			if p.err == nil {
+				p.err = fmt.Errorf("setup: TLS certificate: %w", err)
+			}
+			return
+		}
+	}
+}
+
+// askResidency offers data residency only where the engine holds it: the build whose
+// residency registry accepts a home region (the licensed build, EDITIONS A11). The Community
+// engine refuses any region at boot, so the question would be a dead end and is not asked.
 func askResidency(p *prompter, plan *installPlan) {
+	if _, err := residency.NewRegistry("eu", nil); err != nil {
+		return
+	}
 	if !p.askBool("Enforce data-residency (region-scope this instance)?", false) {
 		return
 	}
@@ -298,7 +397,7 @@ func askPostgres(cmd *cobra.Command, p *prompter, plan *installPlan, secretsDir 
 	sslmode := p.ask("TLS sslmode", "verify-full")
 
 	appRole := p.ask("Application role (runtime traffic; NOSUPERUSER NOBYPASSRLS)", "olivares_app")
-	appPw := p.askSecret("Application role password")
+	appPw := p.askSecret(cmd.Context(), "Application role password", rolePasswordUse)
 
 	split := plan.Profile == profilePostgresPro
 	if split {
@@ -309,7 +408,7 @@ func askPostgres(cmd *cobra.Command, p *prompter, plan *installPlan, secretsDir 
 	var ownerRole, ownerPw string
 	if split {
 		ownerRole = p.ask("Owner role", "olivares_owner")
-		ownerPw = p.askSecret("Owner role password")
+		ownerPw = p.askSecret(cmd.Context(), "Owner role password", rolePasswordUse)
 	}
 	wantAdmin := plan.Profile == profilePostgresPro
 	if wantAdmin {
@@ -320,7 +419,7 @@ func askPostgres(cmd *cobra.Command, p *prompter, plan *installPlan, secretsDir 
 	var adminRole, adminPw string
 	if wantAdmin {
 		adminRole = p.ask("Admin role (NOSUPERUSER BYPASSRLS)", "olivares_admin")
-		adminPw = p.askSecret("Admin role password")
+		adminPw = p.askSecret(cmd.Context(), "Admin role password", rolePasswordUse)
 	}
 	if p.err != nil {
 		return p.err
@@ -355,7 +454,8 @@ func askPostgres(cmd *cobra.Command, p *prompter, plan *installPlan, secretsDir 
 	// alternative to running deploy/postgres/01-app-role.sql by hand. The passwords
 	// are reused, so the provisioned roles match the DSNs setup just wrote.
 	if p.askBool("Provision these roles now with a superuser DSN (runs `db init`)?", false) {
-		superDSN := p.askRequired("Superuser / maintenance DSN (e.g. postgres://postgres@" + host + ":" + port + "/postgres)")
+		superDSN := p.askSecret(cmd.Context(), "Superuser / maintenance DSN (e.g. postgres://postgres:<password>@"+host+":"+port+"/postgres)",
+			"it is used only to provision and is not written anywhere")
 		if p.err != nil {
 			return p.err
 		}
@@ -470,7 +570,7 @@ func writePlan(out io.Writer, plan installPlan, envPath string, force bool) erro
 		fmt.Fprintf(out, "Wrote %d secret file(s) under %s (0600).\n", len(plan.Secrets), filepath.Dir(plan.Secrets[0].Path))
 	}
 	fmt.Fprintf(out, "serve will run: olivares serve %s\n", strings.Join(plan.serveFlags(), " "))
-	fmt.Fprintln(out, "Apply it: sudo systemctl restart olivares   (then `journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'` for the one-time token)")
+	fmt.Fprintln(out, "Apply it: sudo systemctl restart olivares   (then `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` for the one-time token: the journal never shows it)")
 	return nil
 }
 
@@ -478,7 +578,9 @@ func writePlan(out io.Writer, plan installPlan, envPath string, force bool) erro
 // tests replace them to stand in for a service account the test process is not.
 var (
 	setupServiceUser = func() (*user.User, error) { return user.Lookup("olivares") }
-	setupChown       = os.Chown
+	// setupServiceGroups lists the account's groups, supplementary ones included.
+	setupServiceGroups = func(u *user.User) ([]string, error) { return u.GroupIds() }
+	setupChown         = os.Chown
 )
 
 // chownToServiceUser best-effort makes a path accessible to the packaged `olivares`

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
@@ -19,8 +19,12 @@ import {
   formatScore,
   formatShortDateTime,
   formatTokens,
+  sinceForRange,
   truncateHash,
 } from './format'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 describe('formatMicroUsd', () => {
   it('renders dollars from integer micro-USD', () => {
@@ -214,5 +218,28 @@ describe('formatShortDateTime: the shortest absolute time a table cell needs', (
   it('nothing or nonsense: the dash', () => {
     expect(formatShortDateTime(undefined, 'en', now)).toBe('—')
     expect(formatShortDateTime('soon', 'en', now)).toBe('—')
+  })
+})
+
+describe('sinceForRange: the start of a dashboard range', () => {
+  const now = Date.UTC(2026, 10, 16, 12, 30)
+
+  it('counts back whole days for a day range', () => {
+    expect(sinceForRange('7d', now)).toBe(
+      new Date(now - 7 * 86_400_000).toISOString(),
+    )
+    expect(sinceForRange('90d', now)).toBe(
+      new Date(now - 90 * 86_400_000).toISOString(),
+    )
+  })
+
+  it('starts month to date at the first of the month, UTC', () => {
+    expect(sinceForRange('mtd', now)).toBe('2026-11-01T00:00:00.000Z')
+  })
+
+  it('reads an unknown range as thirty days', () => {
+    expect(sinceForRange('nope', now)).toBe(
+      new Date(now - 30 * 86_400_000).toISOString(),
+    )
   })
 })

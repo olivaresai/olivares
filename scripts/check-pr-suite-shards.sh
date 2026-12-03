@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -46,10 +46,6 @@ cd "$ROOT" || { echo "check-pr-suite-shards: COULD NOT LOOK — cannot enter $RO
 SPEC="${OLIVARES_PR_SUITE_SHARDS:-ci/pr-suite-shards.txt}"
 WF="${OLIVARES_PR_CI_WF:-.github/workflows/pr-ci.yml}"
 MAINLINE_WF="${OLIVARES_MAINLINE_CI_WF:-.github/workflows/mainline-ci.yml}"
-CANDIDATE_WF="${OLIVARES_CANDIDATE_SHARDS_WF:-.github/workflows/candidate-shards.yml}"
-# The export script is hub-only and the candidate workflow is dev-only: a tree with the script must
-# carry the workflow; a public tree has neither, and the candidate pin does not apply there.
-EXPORT_SCRIPT="${OLIVARES_EXPORT_SCRIPT:-scripts/export-public.sh}"
 TASKFILE="${OLIVARES_TASKFILE:-Taskfile.yml}"
 READER="${OLIVARES_PR_SUITE_READER:-scripts/pr-suite-shards.sh}"
 
@@ -261,21 +257,6 @@ fi
 }
 pin_workflow "$WF"
 pin_workflow "$MAINLINE_WF"
-if [ -r "$CANDIDATE_WF" ]; then
-  pin_workflow "$CANDIDATE_WF"
-  # The trigger is the battery's only start: the `on:` block is exactly a push to the candidate branches.
-  CANDIDATE_ON="$(awk '/^on:/{f=1;next} f&&/^[^ #]/{exit} f&&NF&&$1!~/^#/' "$CANDIDATE_WF")"
-  CANDIDATE_ON_WANT="  push:
-    branches: ['release/*-candidate']"
-  if [ "$CANDIDATE_ON" != "$CANDIDATE_ON_WANT" ]; then
-    finding "$CANDIDATE_WF triggers on something other than a push to ['release/*-candidate']: a candidate push would start no shard, and every shard would stay green. It declares: ${CANDIDATE_ON:-nothing}"
-    RC=1
-  fi
-elif [ -e "$EXPORT_SCRIPT" ]; then
-  cannot "missing $CANDIDATE_WF"
-else
-  say "NOTICE: $CANDIDATE_WF is not in this tree (the public export removes it); its pin does not apply here." >&2
-fi
 
 # ── the legs are real tasks ──────────────────────────────────────────────────────────
 # Same predicate check-gate-parity.sh uses to know what IS a task: a name that is not a

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,13 +6,14 @@ package agenttoolsapi
 
 import (
 	"context"
-	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
-	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/auth"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 )
 
 func TestLifecycleRoutesKeepHostAuthorityAndDenyReadOnly(t *testing.T) {

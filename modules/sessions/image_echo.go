@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,8 +40,8 @@ type imageEcho struct {
 }
 
 type imageTurn struct {
-	text   string
-	images []attachmentRef
+	text, inputID string
+	images        []attachmentRef
 }
 
 // The two shapes of the echo. Claude Code writes the message it was sent, and the
@@ -85,9 +85,10 @@ func oversizedImageEcho(prefix []byte) []byte {
 	return nil
 }
 
-// queue notes a message with images that is about to be written to the tool.
-func (e *imageEcho) queue(text string, images []turnImage) *imageTurn {
-	t := &imageTurn{text: text}
+// queue notes a message with images that is about to be written to the tool, and the
+// input id its echo carries ("" for none).
+func (e *imageEcho) queue(text, inputID string, images []turnImage) *imageTurn {
+	t := &imageTurn{text: text, inputID: inputID}
 	for _, img := range images {
 		t.images = append(t.images, img.ref())
 	}
@@ -161,12 +162,16 @@ func compactImageEcho(t *imageTurn) []byte {
 	if t.text != "" {
 		content = append(content, map[string]string{"type": "text", "text": t.text})
 	}
-	b, err := json.Marshal(map[string]any{
+	frame := map[string]any{
 		"type":        "user",
 		"isReplay":    true,
 		"message":     map[string]any{"role": "user", "content": content},
 		"attachments": t.images,
-	})
+	}
+	if t.inputID != "" {
+		frame["input_id"] = t.inputID
+	}
+	b, err := json.Marshal(frame)
 	if err != nil {
 		return imageEchoOversize
 	}

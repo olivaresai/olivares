@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -49,6 +49,21 @@ export function failedToday(
     (s) =>
       s.lastActivityMs >= from && sessionDisplayState(s).status === 'failed',
   ).length
+}
+
+/** The sessions that ended today: Done or Failed with nothing live behind them (an idle
+ * session still waiting for its next message has not ended), and last worked on the day
+ * of `now`. */
+export function finishedToday(
+  sessions: readonly UnifiedSession[],
+  now: number,
+): UnifiedSession[] {
+  const from = midnightOf(now, 0)
+  return sessions.filter((s) => {
+    if (s.lastActivityMs < from) return false
+    const { status, rail } = sessionDisplayState(s)
+    return rail === 'ended' && (status === 'done' || status === 'failed')
+  })
 }
 
 /** Local midnight `daysAgo` days before `now`'s day. */

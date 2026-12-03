@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import assert from 'node:assert/strict'
@@ -235,6 +235,43 @@ test('an area directory that ROUTE_ALIASES redirects is no screen of the guide',
   assert.ok(out.standalone.some((m) => m.path === '/login'))
 })
 
+test('an edition path stays in the guide in every tree, with its edition', (t) => {
+  const f = fixture(t)
+  f.registry('')
+  const census = (paths, edition) =>
+    f.write(
+      'web/src/features/route-census.json',
+      JSON.stringify({ paths, edition_paths: edition }),
+    )
+  const views = Array.from({ length: 26 }, (_, i) => `/view${i}`)
+  // /view3 is mounted here (the licensed tree holds its folder); /held-elsewhere is not
+  // (the Community export withheld it). Both stay in the census: stage 2 takes the second
+  // from the edition table, and reports a lost view where the tree holds the folders.
+  census(['/login', '/held-elsewhere', ...views], {
+    '/view3': 'engineer',
+    '/held-elsewhere': 'business',
+  })
+  const dumped = f.dump()
+  assert.equal(dumped.status, 0, dumped.stderr)
+  const out = JSON.parse(dumped.stdout)
+  assert.equal(out.schema, 'olivares.console.routes/3')
+  assert.ok(out.census.includes('/held-elsewhere'))
+  assert.ok(out.census.includes('/view3'))
+  assert.deepEqual(out.editions, { '/held-elsewhere': 'business', '/view3': 'engineer' })
+
+  census(['/login', ...views], { '/not-in-paths': 'engineer' })
+  const refused = f.dump()
+  assert.equal(refused.status, 2, refused.stderr)
+  assert.match(refused.stderr, /edition path that is not in "paths"/)
+  assert.equal(refused.stdout, '')
+
+  census(['/login', ...views], { '/view3': 'enterprise' })
+  const unnamed = f.dump()
+  assert.equal(unnamed.status, 2, unnamed.stderr)
+  assert.match(unnamed.stderr, /not engineer or business/)
+  assert.equal(unnamed.stdout, '')
+})
+
 test('area directories are read from NAV_AREAS as authenticated routes', (t) => {
   const f = fixture(t)
   f.registry('', "{ id: 'ai', path: '/areas/ai', sections: [] }")
@@ -269,4 +306,25 @@ test('area directories are read from NAV_AREAS as authenticated routes', (t) => 
   assert.equal(absent.status, 2, absent.stderr)
   assert.match(absent.stderr, /declares no NAV_AREAS/)
   assert.equal(absent.stdout, '', 'no partial roster')
+})
+
+test('a view that yields to a view the tree holds is dropped; one whose target is not held keeps its yieldsTo', (t) => {
+  const f = fixture(t)
+  f.write(
+    'web/src/features/extensions.ts',
+    'export const FEATURE_EXTENSIONS = Object.freeze([])\n',
+  )
+  f.registry(
+    "{ id: 'placed', path: '/placed', navigation: { kind: 'feature', areaId: 'ai', sectionId: 'x' } },\n" +
+      "{ id: 'yieldsHere', path: '/placed', yieldsTo: 'placed', navigation: { kind: 'feature', areaId: 'ai', sectionId: 'x' } },\n" +
+      "{ id: 'yieldsElsewhere', path: '/withheld', yieldsTo: 'withheld', navigation: { kind: 'feature', areaId: 'ai', sectionId: 'x' } }",
+  )
+  const dumped = f.dump()
+  assert.equal(dumped.status, 0, dumped.stderr)
+  const views = JSON.parse(dumped.stdout).views
+  assert.equal(views.filter((v) => v.path === '/placed').map((v) => v.id).join(), 'placed')
+  // The view it yields to is a row of the edition table in a tree without its folder
+  // (scripts/console-guide-editions.tsv): stage 2 applies the same rule there.
+  assert.equal(views.find((v) => v.id === 'yieldsElsewhere').yieldsTo, 'withheld')
+  assert.equal('yieldsTo' in views.find((v) => v.id === 'placed'), false)
 })

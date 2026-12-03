@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """CI owns behavior batteries; release owns artifact facts and required qualification."""
@@ -65,13 +65,23 @@ def check(release, ci):
             script = args[0] if command[0] in ('bash', 'sh', 'python3') and args else command[0]
             if script.removeprefix('./').startswith('scripts/test-'):
                 errors.append('offline release battery belongs in CI: ' + script)
-    gates = release['jobs']['goreleaser']['steps']
-    for workflow in ('race-full.yml', 'release-first-hour.yml'):
-        expected = f'bash scripts/require-green-run.sh {workflow} "$GITHUB_SHA" --tree-equal-ok'
-        matching = [step for step in gates if step.get('run', '').strip() == expected]
-        if (len(matching) != 1 or matching[0].get('continue-on-error', False)
-                or 'if' in matching[0] or release['jobs']['goreleaser'].get('continue-on-error', False)):
-            errors.append('missing or advisory release evidence gate: ' + workflow)
+    build = release['jobs']['goreleaser']
+    hour = 'bash scripts/require-green-run.sh release-first-hour.yml "$GITHUB_SHA" --tree-equal-ok'
+    matching = [s for s in build['steps'] if s.get('run', '').strip() == hour]
+    if (len(matching) != 1 or matching[0].get('continue-on-error', False)
+            or 'if' in matching[0] or build.get('continue-on-error', False)):
+        errors.append('missing or advisory release-first-hour evidence gate')
+
+    policy = release['jobs'].get('release-environment-policy', {})
+    race = ['set -euo pipefail', 'revision=$(python3 -I scripts/race-evidence.py revision)',
+            'python3 -I scripts/race-evidence.py verify --repository "$GITHUB_REPOSITORY" '
+            '--candidate "$GITHUB_SHA" --ledger-revision "$revision"']
+    matching = [s for s in policy.get('steps', []) if s.get('run', '').strip().splitlines() == race]
+    if ('release-environment-policy' not in build.get('needs', []) or 'if' in policy
+            or policy.get('continue-on-error', False) or len(matching) != 1
+            or matching[0].get('if') != "github.event_name == 'push'"
+            or matching[0].get('continue-on-error', False)):
+        errors.append('missing or advisory per-group race evidence gate')
     return errors
 
 

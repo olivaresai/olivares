@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package hookpep
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,24 +24,6 @@ import (
 )
 
 const maxClaudeReviewCommandBytes = 16 * 1024
-
-// Only the reviewable command or target path leaves the raw hook input. The
-// existing queue and its views receive the same redacted facts, never file text.
-func claudeToolApprovalReason(in claude.HookDecisionInput, disp hookDisposition) (string, error) {
-	reason, spans, err := claudeToolApprovalFacts(in, disp, func(text string) (string, []redact.GeneratedMaskSpan, error) { return text, nil, nil })
-	if err != nil {
-		return "", err
-	}
-	return redact.CleanMasked(reason, spans)
-}
-
-// The request carries pre-pattern-clean text and offsets produced by the exact
-// masker. Prefixing shifts those offsets; cleaning never supplies new provenance.
-// The queue applies the same pattern floor once to retain the proven display.
-func claudeToolApprovalFacts(in claude.HookDecisionInput, disp hookDisposition, mask func(string) (string, []redact.GeneratedMaskSpan, error)) (string, []redact.GeneratedMaskSpan, error) {
-	facts, err := buildClaudeApprovalFacts(in, disp, mask)
-	return facts.reason, facts.reasonMasks, err
-}
 
 type claudeApprovalFacts struct {
 	reason      string
@@ -213,16 +196,38 @@ func (d *Decider) gateViaSessionApproval(ctx context.Context, tenant model.Tenan
 	defer cancel()
 	consumer := NewSingleUseConsumerID()
 	var reviewed claude.HookDecisionResult // the reply the recheck settles on
+	// Match the same command or read path; mutations also bind the full
+	// effective input. Governance binds the session and its process fence.
+	input := in.RewriteBase()
+	if planned.UpdatedInput != nil {
+		input = planned.UpdatedInput
+	}
+	target := ""
+	switch in.Tool {
+	case "Bash":
+		target, _ = input["command"].(string)
+	case "Read":
+		target, _ = input["file_path"].(string)
+	case "Edit", "Write":
+		target = hex.EncodeToString(reviewedInput[:])
+	}
+	allowance := sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%s", in.SessionID, in.Tool, target)))
+	allowanceKey := ""
+	if target != "" {
+		allowanceKey = hex.EncodeToString(allowance[:])
+	}
 	a, err := effectgate.Hold(waitCtx, d.Approvals, effectgate.HeldEffect{
 		Tenant: tenant, Principal: p,
 		Request: governance.ApprovalRequest{
 			SessionRef: p.SessionIdentity, Action: ActionCapability, SubjectKind: "claude.tool",
-			SubjectRef:       d.SubjectRef(in.SessionID, in.PlanHash+":"+consumer),
-			Reason:           facts.reason,
-			ReasonMasks:      facts.reasonMasks,
-			Review:           facts.review,
-			ReviewMasks:      facts.reviewMasks,
-			ExpiresInSeconds: int64(sessions.ApprovalWait / time.Second),
+			SubjectRef:          d.SubjectRef(in.SessionID, in.PlanHash+":"+consumer),
+			Reason:              facts.reason,
+			ReasonMasks:         facts.reasonMasks,
+			Review:              facts.review,
+			SessionScopeAllowed: allowanceKey != "" && !disp.perRequestReview,
+			SessionAllowanceKey: allowanceKey,
+			ReviewMasks:         facts.reviewMasks,
+			ExpiresInSeconds:    int64(sessions.ApprovalWait / time.Second),
 		},
 		Consumer: consumer, PolicyVersion: version, Wait: d.ApprovalWait, Log: d.Log,
 		Recheck: func(ctx context.Context) error {

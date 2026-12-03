@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -13,8 +13,8 @@ REPO="olivaresai/olivares"
 GITHUB="${OLIVARES_GITHUB_URL:-https://github.com}"
 API="${OLIVARES_GITHUB_API_URL:-https://api.github.com}"
 EMBEDDED_VERSION='@OLIVARES_INSTALLER_VERSION@'
-# Release signatures name the exact bare MAJOR.MINOR tag.
-DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$'
+# Release signatures name the exact bare MAJOR.MINOR.PATCH tag.
+DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
 CERT_IDENTITY_REGEXP="${OLIVARES_CERT_IDENTITY:-$DEFAULT_CERT_IDENTITY}"
 CERT_OIDC_ISSUER="${OLIVARES_CERT_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
 # cosign is the verifier and is never optional. When it is not on PATH the installer fetches
@@ -39,19 +39,103 @@ err() { printf 'error: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 shell_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
+# On a host whose AppArmor restricts unprivileged user namespaces (kernel.
+# apparmor_restrict_unprivileged_userns=1, Ubuntu 24.04 and later), a program creates the
+# user and mount namespaces that confine each session only under a profile that grants it
+# `userns`. The .deb installs one for /usr/bin/olivares; a binary this installer puts
+# elsewhere needs its own, which only root can load. AppArmor attaches a profile by path, so
+# one is offered only for a path that root alone can change (userns_grantable): any program
+# written to a path the user may write would run with the namespaces the restriction keeps
+# from it. apparmor_slug names the profile after the binary's path, as /etc/apparmor.d names
+# profiles; `olivares doctor` prints the same command (cmd/olivares/apparmor_userns.go), and
+# --apparmor-step prints it here.
+OLIVARES_SYSROOT="${OLIVARES_TEST_SYSROOT:-}" # tests only: the root the host checks below read
+apparmor_slug() { printf '%s' "${1#/}" | tr '/' '.' | tr -c 'A-Za-z0-9._-' '_'; }
+# apparmor_unnamable <path>: a profile cannot name the path exactly: it holds a quote, a
+# backslash, a character AppArmor reads as a pattern (* ? [ ] { } ^) or a control character.
+apparmor_unnamable() {
+  case "$1" in *'
+'*) return 0 ;; esac
+  printf '%s' "$1" | LC_ALL=C grep -q "[][*?{}^\"'\\\\[:cntrl:]]"
+}
+# root_alone <existing path>: it belongs to root, and neither its group, nor others, nor an
+# access control list may write it. Otherwise it prints why and fails: a path whose owner, mode or
+# access control list cannot be read (ls fails) is not taken for root's alone.
+root_alone() (
+  set -f
+  p=$1
+  line="$(LC_ALL=C ls -ldn -- "$p" 2>/dev/null)" || { say "$p: its owner, mode or access control list cannot be read, so it is not taken for root's alone"; exit 1; }
+  # shellcheck disable=SC2086 # the fields of one ls line
+  set -- $line
+  if [ "$#" -lt 3 ] || [ "$3" != 0 ]; then say "$p can be changed by an account other than root"; exit 1; fi
+  case "$1" in ?????w*|????????w*|??????????+*) say "$p can be changed by an account other than root"; exit 1 ;; esac
+)
+# userns_grantable <absolute binary path>: only root can change what runs at the path, as
+# AppArmor resolves it: its directory exists, and the binary (when it is there) and every
+# directory up to / belong to root alone. Otherwise it prints why and fails.
+userns_grantable() {
+  dir="$(dirname -- "$1")" base="$(basename -- "$1")"
+  real="$(cd -P -- "$dir" 2>/dev/null && pwd -P)" || { say "$dir does not exist"; return 1; }
+  [ "$real" = / ] && real=""
+  file="$real/$base"
+  if [ -L "$file" ]; then say "$file is a symbolic link"; return 1; fi
+  if [ -e "$file" ] && ! why="$(root_alone "$file")"; then say "$why"; return 1; fi
+  p="${real:-/}"
+  while :; do
+    why="$(root_alone "$p")" || { say "$why"; return 1; }
+    [ "$p" = / ] && return 0
+    p="$(dirname -- "$p")"
+  done
+}
+# physical_binary <binary path>: the path with its directory resolved, as AppArmor sees it
+# (unchanged when the directory does not exist yet).
+physical_binary() {
+  real="$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P)" || { printf '%s' "$1"; return; }
+  [ "$real" = / ] && real=""
+  printf '%s/%s' "$real" "$(basename -- "$1")"
+}
+apparmor_step() { # apparmor_step <absolute binary path> -> the one root command
+  slug="$(apparmor_slug "$1")"
+  printf "printf '%%s\\\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile olivares-engine-%s \"%s\" flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/%s >/dev/null && sudo apparmor_parser -r /etc/apparmor.d/%s\n" \
+    "$slug" "$1" "$slug" "$slug"
+}
+# apparmor_step_for <binary path>: the step for a path a profile may name and root alone can
+# change, or an error that says why there is none.
+apparmor_step_for() {
+  case "$1" in /*) ;; *) err "the binary path must be absolute: $1" ;; esac
+  ! apparmor_unnamable "$1" || err "the binary path $1 holds a quote, a backslash, a pattern character (* ? [ ] { } ^) or a control character, which an AppArmor profile cannot name exactly; choose another --bindir"
+  why="$(userns_grantable "$1")" || err "no AppArmor profile is offered for $1: $why, and any program written there would run with the user namespaces this host keeps from ordinary programs. Install the .deb, or install as root into a directory only root can write (such as /usr/local/bin)"
+  apparmor_step "$(physical_binary "$1")"
+}
+userns_restricted() {
+  [ "$(cat "$OLIVARES_SYSROOT/proc/sys/kernel/apparmor_restrict_unprivileged_userns" 2>/dev/null)" = 1 ] &&
+    [ -d "$OLIVARES_SYSROOT/sys/kernel/security/apparmor" ]
+}
+userns_allowed() { # userns_allowed <binary path>: its profile is installed and, where this user may read the list, loaded
+  slug="$(apparmor_slug "$1")"
+  profile="$OLIVARES_SYSROOT/etc/apparmor.d/$slug"
+  [ -f "$profile" ] && grep -Fq "profile olivares-engine-$slug \"$1\" flags=(unconfined) {" "$profile" &&
+    grep -Fqx '  userns,' "$profile" || return 1
+  # The list of loaded profiles is mode 0444, yet AppArmor refuses it to an ordinary user at
+  # open (Ubuntu 24.04): only a list actually read can say the profile is not loaded.
+  loaded="$(cat "$OLIVARES_SYSROOT/sys/kernel/security/apparmor/profiles" 2>/dev/null)" || return 0
+  printf '%s\n' "$loaded" | grep -Fq "olivares-engine-$slug "
+}
+
 # A release version is already its tag. Never normalize an invalid input.
 release_tag() {
   case "$1" in ''|*[!0-9.]*) err "invalid release version: $1" ;; esac
-  printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+$' || err "invalid release version: $1"
+  printf '%s\n' "$1" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' || err "invalid release version: $1"
   printf '%s' "$1"
 }
 usage() {
   cat <<'EOF'
-Usage: olivares-install-<version>.sh [--version MAJOR.MINOR] [--bindir DIR]
+Usage: olivares-install-<version>.sh [--version MAJOR.MINOR.PATCH] [--bindir DIR]
        [--user|--system] [--init auto|systemd|openrc|launchd]
        [--data-dir PATH] [--config PATH] [--start] [--install-cosign] [--dry-run]
        olivares-install-<version>.sh --uninstall (--plan|--preserve|--purge)
        [--data-dir PATH] [--bindir DIR] [--yes]
+       olivares-install-<version>.sh --apparmor-step PATH
 
 The release asset is pinned to its embedded version. The tracked source requires
 --version/OLIVARES_VERSION or resolves the latest release. cosign verifies every
@@ -61,6 +145,15 @@ script, and removed afterwards (--install-cosign keeps it in the install directo
 OLIVARES_COSIGN=/path/to/cosign uses your own). sudo is never invoked. Service
 installation is opt-in; --start requires --user or --system and runs only after
 configuration validation.
+
+On a Linux host whose AppArmor restricts unprivileged user namespaces (Ubuntu
+24.04 and later), the server cannot confine a session, so it cannot start one,
+unless an AppArmor profile lets its binary create them. The installer stops
+before installing there and names the ways: the .deb, which brings its profile,
+or, for a binary only root can change (an install as root into a directory only
+root can write, such as /usr/local/bin), one root command that installs a
+profile for its path. A path an ordinary account can write is never offered
+one. --apparmor-step PATH prints that command for the binary at PATH.
 EOF
 }
 
@@ -97,6 +190,7 @@ while [ "$#" -gt 0 ]; do
     --preserve) [ -z "$uninstall_action" ] || err "choose exactly one uninstall action"; uninstall_action=preserve; shift ;;
     --purge) [ -z "$uninstall_action" ] || err "choose exactly one uninstall action"; uninstall_action=purge; shift ;;
     --yes|-y) uninstall_yes=1; shift ;;
+    --apparmor-step) [ "$#" -eq 2 ] || err "--apparmor-step takes one absolute binary path and nothing else"; apparmor_step_for "$2"; exit 0 ;;
     -h|--help) usage; exit 0 ;;
     *) err "unknown argument: $1" ;;
   esac
@@ -200,10 +294,10 @@ if [ -z "$tag" ]; then
   say "==> resolving the latest release of $REPO"
   tag="$(dl_stdout "$API/repos/$REPO/releases/latest" |
     sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')"
-  [ -n "$tag" ] || err "could not resolve a release; pass --version MAJOR.MINOR"
+  [ -n "$tag" ] || err "could not resolve a release; pass --version MAJOR.MINOR.PATCH"
 fi
 case "$tag" in ''|*[!0-9.]*) err "invalid release version: $tag" ;; esac
-printf '%s\n' "$tag" | grep -Eq '^[0-9]+\.[0-9]+$' ||
+printf '%s\n' "$tag" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' ||
   err "invalid release version: $tag"
 
 os="${OLIVARES_OS:-$(uname -s | tr '[:upper:]' '[:lower:]')}"
@@ -257,6 +351,25 @@ else
   else
     say "          (pass --install-cosign to keep it at $bindir/cosign, or set OLIVARES_COSIGN=/path/to/cosign)"
   fi
+fi
+# A server that could not start a session is not installed: name the ways instead. A root
+# command is named only for a binary root alone can change.
+target="$(physical_binary "$bindir/olivares")"
+if [ "$os" = linux ] && userns_restricted && ! userns_allowed "$target"; then
+  {
+    say "error: this host restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1, as Ubuntu 24.04 and later do), and no AppArmor profile lets $target create the user and mount namespaces that confine each session. The server it would install could not start a session, so nothing was installed."
+    say "Either install the .deb, which brings its profile (recommended): https://github.com/olivaresai/olivares#install-on-linux"
+    if apparmor_unnamable "$target"; then
+      say "or run this installer as root with --bindir /usr/local/bin: $target holds a character an AppArmor profile cannot name exactly."
+    elif why="$(userns_grantable "$target")"; then
+      say "or allow this binary path once, as root, then run this installer again:"
+      say "  $(apparmor_step "$target")"
+    else
+      say "or run this installer as root with --bindir /usr/local/bin, a directory only root can write; it then names the one root command that allows that path."
+      say "No AppArmor profile is offered for $target: $why, and any program written there would run with the user namespaces this host keeps from ordinary programs."
+    fi
+  } >&2
+  exit 1
 fi
 if [ "$dry_run" -eq 1 ]; then
   say "  action: dry-run; no downloads or filesystem changes"

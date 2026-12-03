@@ -51,6 +51,7 @@
     "done": "Fertig",
     "ended": "Beendet",
     "failed": "Fehlgeschlagen",
+    "paused": "Pausiert",
     "cleaned": "Bereinigt"
   },
   "transport": {
@@ -62,7 +63,7 @@
   "isolation": {
     "native": "Nativ",
     "container": "Container",
-    "sandbox": "Sandbox"
+    "sandbox": "Isolierte Umgebung"
   },
   "permissionMode": {
     "default": "default",
@@ -78,6 +79,14 @@
     "high": "Hoch",
     "xhigh": "Sehr hoch",
     "max": "Maximal"
+  },
+  "providerName": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "xai": "xAI",
+    "gemini": "Google",
+    "ollama": "Ollama",
+    "cursor": "Cursor"
   },
   "summary": {
     "total": "Gesamt",
@@ -147,6 +156,7 @@
     "workspaceNone": "Standard (Meine Dateien)",
     "worktree": "In einem neuen Git-Worktree arbeiten",
     "worktreeHint": "Startet einen neuen Branch in einem eigenen Worktree, damit Sitzungen im selben Repository keine Dateien teilen. Der Ordner muss der oberste Ordner des Repositorys sein.",
+    "editsUnavailable": "„Dateien bearbeiten und Befehle ausführen“ braucht die eingebaute Vorlage „Edits and commands“, die Sie hier nicht sehen können; deshalb fragt dieser Start vor jeder Aktion.",
     "worktreeFrom": "Startet bei",
     "sourceUrl": "GitHub-Issue oder Pull Request",
     "sourceUrlHint": "Startet in einem Worktree auf einem nach ihm benannten Branch und sendet Titel und Text als erste Nachricht. Erfordert Repository-Zugangsdaten, die für diesen Ordner registriert sind.",
@@ -170,7 +180,10 @@
     "profile": "Konto",
     "profileNone": "Konto auswählen",
     "profileNotOperable": "in dieser Umgebung nicht aktiviert",
-    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME und GROK_HOME gehören dem Profil: ein Start, der eine davon weiterreicht, wird hier abgelehnt. Andere Namen unterliegen weiterhin der Prüfung durch den Server.",
+    "toolOnKey": "{{key}} · {{tool}}",
+    "toolOwnLogin": "Standardanmeldung · {{tool}}",
+    "firstStartHint": "Das Konto wird beim Start der Sitzung eingerichtet.",
+    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME und GROK_HOME gehören dem Konto: ein Start, der eine davon weiterreicht, wird hier abgelehnt. Andere Namen unterliegen weiterhin der Prüfung durch den Server.",
     "identity": {
       "title": "Startidentität",
       "humanHint": "Die Sitzung läuft mit Ihrem eigenen Zugriff.",
@@ -178,17 +191,17 @@
       "required": "Ein Orchestrierungsprofil erfordert eine separat authentifizierte Agentenidentität."
     },
     "blocked": {
-      "profilesForbidden": "Ihre Rolle kann keine Provider-Profile lesen, daher kann hier keine Sitzung starten.",
-      "profilesFailed": "Die Provider-Profile konnten nicht gelesen werden.",
-      "profilesLoading": "Provider-Profile werden gelesen…",
-      "noProfile": "Noch kein Provider-Profil. Fügen Sie zuerst einen Anbieter hinzu.",
+      "profilesForbidden": "Ihre Rolle kann keine Konten lesen, daher kann hier keine Sitzung starten.",
+      "profilesFailed": "Die Konten konnten nicht gelesen werden.",
+      "profilesLoading": "Konten werden gelesen…",
+      "noProfile": "Noch kein Konto. Fügen Sie zuerst einen Anbieter hinzu.",
       "openProviders": "Anbieter öffnen",
-      "chooseProfile": "Wählen Sie ein Provider-Profil.",
+      "chooseProfile": "Wählen Sie ein Konto.",
       "worktreeFolder": "Wählen Sie einen Repository-Ordner für den Worktree.",
       "chooseAgent": "Wählen Sie den zugelassenen Agenten, als der diese Sitzung läuft, oder starten Sie sie als Sie selbst.",
-      "envConflict": "Host-Umgebung weiterleiten nennt eine Variable, die zum Profil gehört: Entfernen Sie sie unter Erweiterte Optionen.",
+      "envConflict": "Host-Umgebung weiterleiten nennt eine Variable, die zum Konto gehört: Entfernen Sie sie unter Erweiterte Optionen.",
       "templateRefused": "Die Vorlage verlangt Bedingungen, die dieser Start nicht durchsetzen kann: Wählen Sie unter Erweiterte Optionen eine andere.",
-      "readinessFailed": "Die Anforderungen des Profils konnten nicht gelesen werden."
+      "readinessFailed": "Die Anforderungen des Kontos konnten nicht gelesen werden."
     }
   },
   "picker": {
@@ -210,10 +223,11 @@
     "defaultUnnamed": "Vorgabe von {{tool}}",
     "toolDefault": "Vorgabe (empfohlen)",
     "effortDefaultNamed": "Modellstandard ({{effort}})",
+    "effortProfileDefault": "Profilstandard ({{effort}})",
     "effortNeedsModel": "Wählen Sie zuerst ein Modell: Der Aufwand ist eine Stufe eines Modells."
   },
   "detail": {
-    "live": "Live",
+    "live": "In Echtzeit",
     "governance": "Governance",
     "events": "Lebenszyklus",
     "info": "Details",
@@ -242,7 +256,7 @@
     "lastActivity": "Letzte Aktivität",
     "stopped": "Gestoppt",
     "none": "Keiner",
-    "providerProfile": "Provider-Profil",
+    "providerProfile": "Konto",
     "providerDriver": "Treiber",
     "providerEnvironment": "Server",
     "liveRef": "Live-Zeile"
@@ -320,7 +334,7 @@
   "events": {
     "title": "Lebenszyklus-Hauptbuch",
     "subtitle": "Jeder Übergang wird per PayloadHash im signierten Audit-Hauptbuch verankert.",
-    "seq": "Seq",
+    "seq": "Folge",
     "at": "Um",
     "event": "Ereignis",
     "transition": "Übergang",
@@ -430,6 +444,7 @@
     "newFile": "Neue Datei",
     "refresh": "Aktualisieren",
     "download": "Herunterladen",
+    "lineCount": "Zeilen: {{n}}",
     "source": "Quelltext",
     "rendered": "Gerendert",
     "htmlPreview": "HTML-Vorschau: {{name}}",
@@ -441,10 +456,25 @@
     "moreActions": "Weitere Aktionen",
     "delete": "Löschen",
     "loadMore": "Mehr laden",
+    "symlink": "Verknüpfung",
+    "gitCode": {
+      "conflict": "In Konflikt",
+      "untracked": "Nicht verfolgt",
+      "modified": "Geändert",
+      "added": "Hinzugefügt",
+      "deleted": "Gelöscht",
+      "typeChanged": "Typ geändert",
+      "copied": "Kopiert",
+      "staged": "{{change}} (vorgemerkt)",
+      "notStaged": "{{change}} (nicht vorgemerkt)",
+      "split": "{{staged}} (vorgemerkt); {{notStaged}} (nicht vorgemerkt)"
+    },
     "empty": "Dieser Ordner ist leer.",
     "readOnlyWorkspace": "Dieser Arbeitsbereich ist schreibgeschützt — Bearbeitungen sind deaktiviert.",
     "binary": "Binärdatei — Vorschau nicht angezeigt. Zum Untersuchen herunterladen.",
-    "truncated": "Lesevorgang an der Größenobergrenze abgeschnitten — laden Sie die vollständige Datei herunter.",
+    "pdfPreview": "PDF-Vorschau: {{name}}",
+    "pdfFallback": "Wenn das PDF oben nicht erscheint, laden Sie die Datei herunter, um sie zu lesen.",
+    "truncated": "Nur ein Teil dieser Datei wurde gelesen: sie überschreitet das Leselimit dieses Ordners von {{limit}} und kann hier weder heruntergeladen noch bearbeitet werden.",
     "sensitivity": "DLP",
     "sensitivityNone": "Kein sensibler Inhalt erkannt",
     "pickFile": "Wählen Sie eine Datei zum Anzeigen oder Bearbeiten aus.",
@@ -461,11 +491,21 @@
     "deleteRecursive": "Ordner und seinen gesamten Inhalt löschen (rekursiv)",
     "created": "Erstellt",
     "saved": "Gespeichert",
+    "stale": "Diese Datei wurde auf dem Server geändert, seit Sie sie geöffnet haben. Ihr Text ist noch da: Kopieren Sie ihn, oder laden Sie die Serverfassung neu.",
+    "staleReopen": "Diese Datei kann erst gespeichert werden, wenn sie erneut geöffnet wird. Ihr Text ist noch da: Kopieren Sie ihn, oder laden Sie die Serverfassung neu.",
+    "staleGone": "Diese Datei ist nicht mehr auf dem Server. Ihr Text ist noch da: Kopieren Sie ihn.",
+    "reopenToSave": "Diese Datei kann erst gespeichert werden, wenn sie erneut geöffnet wird.",
+    "staleCopy": "Meinen Text kopieren",
+    "staleReload": "Serverfassung neu laden",
+    "staleReloadTitle": "Serverfassung neu laden?",
+    "staleReloadBody": "Ihre Änderung wird verworfen, und die Datei wird so angezeigt, wie sie jetzt auf dem Server ist.",
+    "staleDiscard": "Meine Änderung verwerfen",
     "moved": "Verschoben",
     "deletedFile": "Gelöscht",
     "sizeLabel": "Größe",
     "modifiedLabel": "Geändert",
     "create": "Erstellen",
+    "exists": "<name /> ist in diesem Ordner bereits vorhanden.",
     "upload": "Hochladen",
     "uploadLimit": "Bis zu {{size}} pro Datei",
     "uploadReadOnly": "Dieser Ordner ist schreibgeschützt, daher können keine Dateien hinzugefügt werden.",
@@ -478,7 +518,19 @@
     "downloadFolder": "Ordner herunterladen",
     "downloadFailed": "Herunterladen fehlgeschlagen",
     "labeled": "DLP-Labels: {{classes}}",
-    "select": "{{name}} auswählen"
+    "select": "{{name}} auswählen",
+    "contentRestricted": "Sie sehen die Dateien dieses Ordners, können sie aber nicht öffnen.",
+    "breadcrumbsAria": "Dateipfad",
+    "copyPath": "Pfad kopieren",
+    "pathCopied": "Pfad kopiert",
+    "toggleWrap": "Zeilenumbruch umschalten",
+    "toggleDiff": "Änderungsvergleich umschalten",
+    "chooseEditor": "In anderem Editor öffnen",
+    "commentOnLine": "Zeile kommentieren",
+    "lineCommentLabel": "Kommentar für die aktive Sitzung",
+    "lineCommentPlaceholder": "Notiz zu diesen Zeilen für den Agenten hinzufügen…",
+    "addToComposer": "In Eingabefeld übernehmen",
+    "lineCommentAdded": "{{location}} zum Eingabefeld hinzugefügt."
   },
   "empty": {
     "title": "Keine Claude-Code-Sitzungen",
@@ -608,7 +660,8 @@
       "userHome": "Benutzerverzeichnis",
       "validatedOn": "Ordner, wie sie Server {{env}} geprüft und gespeichert hat.",
       "loading": "Konfiguration wird gelesen…",
-      "failed": "Die Konfiguration konnte nicht gelesen werden."
+      "failed": "Die Konfiguration konnte nicht gelesen werden.",
+      "ownerOnly": "Nur der Eigentümer des Profils und Superadmins sehen seine Ordner."
     },
     "bindings": {
       "title": "Quellenbindungen",
@@ -792,7 +845,7 @@
       "authSource": "Authentifizierungsquelle",
       "providerRecord": "Anbieter",
       "identity": "Angemeldete Identität",
-      "release": "Release",
+      "release": "Veröffentlichung",
       "pendingRelease": "Ausstehendes Release",
       "created": "Erstellt",
       "updated": "Aktualisiert",
@@ -853,7 +906,9 @@
       "retry": "Erstellung wiederholen",
       "uncertain": "Die Anfrage könnte abgeschlossen sein. Wiederholen Sie sie, um das Ergebnis abzurufen, oder prüfen Sie die Kontoliste, bevor Sie eine neue Anfrage starten.",
       "dismiss": "Anfrage verwerfen",
-      "success": "Konto {{name}} erstellt. Melden Sie sich vor dem Start separat an."
+      "success": "Konto {{name}} erstellt. Melden Sie sich vor dem Start separat an.",
+      "owner": "Für Person vorbereiten (optional)",
+      "ownerHint": "Benutzer-ID in Business: Bereitet die eigene Anmeldung dieser Person in ihrem privaten Verzeichnis vor, damit sie diese einmal bestätigt."
     },
     "metadata": {
       "edit": "Name und Farbe bearbeiten",
@@ -877,25 +932,36 @@
         "slate": "Schiefergrau",
         "unknown": "Unbekannte gespeicherte Farbe"
       }
+    },
+    "seat": {
+      "badge": "Braucht Plätze",
+      "title": "Platz einer Person",
+      "body": "Ein Abonnement ist der Platz einer Person: Die Anbieter verbieten, es zu teilen. Vor dem Upgrade war dieses auch den unten genannten Personen und Gruppen zugewiesen; das wurde zurückgenommen. Richten Sie für jede von ihnen einen eigenen Platz ein.",
+      "user": "Person {{ref}}",
+      "user_group": "Gruppe {{ref}}",
+      "workspace": "Abteilung {{ref}}",
+      "role": "Rolle {{ref}}",
+      "other": "{{tree}} {{ref}}",
+      "server": "Server {{ref}}"
     }
   },
   "readiness": {
     "title": "Lokale Startanforderungen",
-    "loading": "Lokale Anforderungen des gewählten Profils werden geprüft…",
+    "loading": "Lokale Anforderungen des gewählten Kontos werden geprüft…",
     "unavailable": "Anforderungen konnten nicht gelesen werden. Das ist keine Startentscheidung.",
-    "forbidden": "Ihre Rolle darf die Anforderungen dieses Profils nicht lesen.",
-    "notFound": "Dieses Profil ist im aktuellen Mandanten nicht verfügbar. Das vorherige Ergebnis wurde verworfen.",
+    "forbidden": "Ihre Rolle darf die Anforderungen dieses Kontos nicht lesen.",
+    "notFound": "Dieses Konto ist im aktuellen Mandanten nicht verfügbar. Das vorherige Ergebnis wurde verworfen.",
     "unauthenticated": "Die Sitzung ist nicht mehr authentifiziert. Das vorherige Ergebnis wurde verworfen.",
-    "conflict": "Das Profil hat sich während der Prüfung geändert. Die Beobachtung wurde verworfen.",
+    "conflict": "Das Konto hat sich während der Prüfung geändert. Die Beobachtung wurde verworfen.",
     "reread": "Anforderungen erneut lesen",
     "rereading": "Lesen…",
     "request": "Start anfordern",
     "requesting": "Anfordern…",
     "requestHintReady": "Eine Startanforderung durchläuft weiterhin Autorisierung, Mint und Prozessstart. Das belegt keine Anbieteranmeldung.",
     "requestHintUnknown": "Die Prüfung ist unvollständig. Sie können den Start trotzdem anfordern; der Server prüft alles erneut. Das ist kein „bereit“.",
-    "requestBlocked": "Dieses Profil kann hier keine Sitzung starten. Seine Anforderungen unter Erweiterte Optionen sagen, warum.",
+    "requestBlocked": "Dieses Konto kann hier keine Sitzung starten. Seine Anforderungen unter Erweiterte Optionen sagen, warum.",
     "noWrite": "Ihre Rolle kann keine Sitzungen starten.",
-    "waitingPreview": "Die Vorlage wird gelesen, bevor das Profil geprüft wird…",
+    "waitingPreview": "Die Vorlage wird gelesen, bevor das Konto geprüft wird…",
     "providerAuth": "Die Anbieteranmeldung wird hier nicht beobachtet. Ein gültiges Home oder Programm ist kein authentifiziertes Konto.",
     "launchAuth": "Ob Ihre Rolle diese Sitzung starten darf, wird beim Senden geprüft.",
     "remoteControl": "Nur Lebenszyklus — die Unterhaltung bleibt beim Anbieter; es gibt keine gebrückte Turn-Konsole.",
@@ -923,23 +989,23 @@
       "not_applicable": "nicht zutreffend"
     },
     "check": {
-      "profile": "Profil",
+      "profile": "Konto",
       "local_environment": "Dieser Knoten",
       "driver": "Treiber",
-      "runner": "Runner",
+      "runner": "Ausführungsdienst",
       "program": "Programm",
-      "homes": "Homes",
+      "homes": "Persönliche Verzeichnisse",
       "auth_source": "Authentifizierungsquelle",
       "credential_source": "Quelle der Anmeldedaten",
       "runtime_credentials": "Laufzeit-Anmeldedaten"
     },
     "code": {
-      "profile_active": "Das Profil ist aktiv.",
-      "profile_disabled": "Das Profil ist deaktiviert. Zum Aktivieren braucht es eine Rolle, die Profile ändern darf; ein stillgelegtes Profil kann nicht reaktiviert werden.",
-      "profile_retired": "Das Profil ist stillgelegt und kann nicht für einen neuen Start verwendet werden.",
-      "environment_local": "Dieses Profil gehört zu diesem Knoten.",
-      "other_environment": "Dieses Profil gehört zu einem anderen Server. Wählen Sie ein Profil auf diesem Server, oder nutzen Sie den Server, der es verwaltet. Sitzungen werden nie automatisch auf einem anderen Server gestartet.",
-      "environment_unavailable": "Der Server, der dieses Profil verwaltet, ist hier nicht verfügbar.",
+      "profile_active": "Das Konto ist aktiv.",
+      "profile_disabled": "Das Konto ist deaktiviert. Zum Aktivieren braucht es eine Rolle, die Konten ändern darf; ein stillgelegtes Konto kann nicht reaktiviert werden.",
+      "profile_retired": "Das Konto ist stillgelegt und kann nicht für einen neuen Start verwendet werden.",
+      "environment_local": "Dieses Konto gehört zu diesem Knoten.",
+      "other_environment": "Dieses Konto gehört zu einem anderen Server. Wählen Sie ein Konto auf diesem Server, oder nutzen Sie den Server, der es verwaltet. Sitzungen werden nie automatisch auf einem anderen Server gestartet.",
+      "environment_unavailable": "Der Server, der dieses Konto verwaltet, ist hier nicht verfügbar.",
       "driver_operable": "Ein Treiberpfad ist in dieser Runtime registriert.",
       "driver_not_registered": "Dieser Treiber ist in dieser Runtime nicht registriert. Für Codex setzen Sie OLIVARES_SESSION_RUNTIME_CODEX_BIN; für Grok OLIVARES_SESSION_RUNTIME_GROK_BIN.",
       "transport_unsupported": "Dieser Transport ist kein Vertrag des gewählten Treibers.",
@@ -952,35 +1018,36 @@
       "program_missing": "Das aufgelöste Programm ist nicht vorhanden. Konfigurieren Sie die offizielle CLI über das bestehende Verfahren; für Claude kann das OLIVARES_SESSION_RUNTIME_CLAUDE_BIN nennen. Dieser Lesevorgang installiert nichts.",
       "program_not_executable": "Das aufgelöste Programm ist für diese Identität nicht ausführbar.",
       "homes_resolved": "Registrierte Homes lösen sich als Verzeichnisse auf.",
-      "home_unavailable": "Ein registriertes Home ist nicht verfügbar. Prüfen Sie die Profilkonfiguration, wenn Sie Administrationsrechte haben. Pfade werden einem gewöhnlichen Leser nicht gezeigt.",
+      "home_unavailable": "Ein registriertes Home ist nicht verfügbar. Prüfen Sie die Kontokonfiguration, wenn Sie Administrationsrechte haben. Pfade werden einem gewöhnlichen Leser nicht gezeigt.",
       "home_changed": "Ein registriertes Home ist nicht mehr das gespeicherte Verzeichnis.",
-      "auth_source_account_home": "Die autorisierte Quelle ist das account-home des Profils selbst.",
+      "auth_source_account_home": "Die autorisierte Quelle ist das account-home des Kontos selbst.",
       "auth_source_managed_injection": "Die autorisierte Quelle ist die verwaltete Injektion für diesen Treiber.",
       "auth_source_legacy_claude": "Die autorisierte Quelle ist der historische Claude-Credencial-Pfad.",
-      "auth_source_required": "Dieser Treiber braucht eine explizite Authentifizierungsquelle: account-home oder verwaltete Injektion. Diese Wahl erfolgt am Profil, nicht durch diese Prüfung.",
+      "auth_source_required": "Dieser Treiber braucht eine explizite Authentifizierungsquelle: account-home oder verwaltete Injektion. Diese Wahl erfolgt am Konto, nicht durch diese Prüfung.",
       "managed_injection_not_applied_for_transport": "Verwaltete Injektion ist gewählt, aber dieser Transport wendet sie nicht an.",
       "claude_credential_source_configured": "Die Anmeldedaten-Quelle für die Claude-Inferenz ist konfiguriert.",
       "claude_credential_source_not_configured": "Hier gibt es keine Anmeldedaten für Claude Code: Melden Sie es mit seinem eigenen Login unter KI-Werkzeuge an oder verwenden Sie einen unter Anbieter gespeicherten API-Schlüssel. Eine Installation mit eigenem Inferenz-Gateway setzt OLIVARES_SESSION_RUNTIME_WIF oder OLIVARES_SESSION_RUNTIME_TOKEN_FILE.",
       "provider_credential_adapter_configured": "Der Anmeldedaten-Adapter dieses Treibers ist konfiguriert.",
       "provider_credential_adapter_not_configured": "Der gesteuerte Anmeldedaten-Adapter dieses Treibers ist nicht konfiguriert. Verwenden Sie nicht den Bearer eines anderen Anbieters und fallen Sie nicht auf account-home zurück.",
       "credential_source_not_injected": "Diese Kombination injiziert keine Inferenz-Credencial.",
-      "provider_record_bound": "Dieses Profil läuft mit einem API-Schlüssel, der unter Anbieter gespeichert ist; dieser Schlüssel ist sein Zugangsnachweis.",
+      "provider_record_bound": "Dieses Konto läuft mit einem API-Schlüssel, der unter Anbieter gespeichert ist; dieser Schlüssel ist sein Zugangsnachweis.",
+      "provider_key_tool_unsupported": "Dieses Werkzeug kann nicht mit einem Schlüssel aus Anbieter laufen: Der Schlüssel bleibt auf dem Server, und die Anfragen des Werkzeugs laufen nicht über ihn. Verwenden Sie die eigene Anmeldung des Werkzeugs oder binden Sie diesen Schlüssel an ein anderes Werkzeug, das mit ihm läuft.",
       "runtime_credentials_wired": "Die work/K3-Runtime-Anmeldedaten sind konfiguriert.",
       "runtime_credentials_not_requested": "Diese Zusammensetzung fordert keine work/K3-Runtime-Anmeldedaten an.",
       "runtime_credential_wiring_incomplete": "Die Einrichtung der work/K3-Runtime-Anmeldedaten ist unvollständig. Ein Operator prüft diese Zusammensetzung; dieser Lesevorgang fordert keine kommerziellen Anmeldedaten an.",
       "runtime_readiness_unavailable": "Die work/K3-Runtime-Readiness konnte nicht beobachtet werden.",
       "inspection_unavailable": "Diese Anforderung konnte nicht geprüft werden. Lesen Sie erneut oder bitten Sie um eine Umgebungsprüfung. Unsicherheit ist nicht „nicht installiert“.",
-      "not_checked_in_this_environment": "Diese Anforderung wurde auf diesem Knoten nicht geprüft, weil das Profil woanders hingehört. Das ist nicht „fehlende Homes“."
+      "not_checked_in_this_environment": "Diese Anforderung wurde auf diesem Knoten nicht geprüft, weil das Konto woanders hingehört. Das ist nicht „fehlende Homes“."
     },
     "remediation": {
-      "review_profile": "Prüfen Sie das Profil oder registrieren Sie ein anderes.",
-      "select_local_profile": "Wählen Sie ein Profil, das zu diesem Knoten lokal ist.",
-      "configure_execution_environment": "Verwenden Sie die Umgebung, die dieses Profil verwaltet.",
+      "review_profile": "Prüfen Sie das Konto oder registrieren Sie ein anderes.",
+      "select_local_profile": "Wählen Sie ein Konto, das zu diesem Knoten lokal ist.",
+      "configure_execution_environment": "Verwenden Sie die Umgebung, die dieses Konto verwaltet.",
       "configure_provider_driver": "Konfigurieren Sie den Anbietertreiber in dieser Runtime.",
       "configure_session_runner": "Konfigurieren Sie den Sitzungs-Runner.",
       "configure_provider_program": "Konfigurieren Sie die offizielle Anbieter-CLI in dieser Runtime.",
       "review_profile_homes": "Prüfen Sie die gespeicherten Homes über die Administrations-Konfigurationslesung.",
-      "authorize_auth_source": "Autorisieren Sie account-home oder verwaltete Injektion am Profil.",
+      "authorize_auth_source": "Autorisieren Sie account-home oder verwaltete Injektion am Konto.",
       "configure_claude_credential_source": "Melden Sie Claude Code unter KI-Werkzeuge an oder verwenden Sie einen API-Schlüssel aus Anbieter.",
       "configure_provider_credential_adapter": "Richten Sie den Anmeldedaten-Adapter dieses Werkzeugs ein.",
       "review_runtime_credential_composition": "Prüfen Sie die work/K3-Runtime-Anmeldedaten-Zusammensetzung.",
@@ -1002,8 +1069,9 @@
       "codex_app_server": "Codex app-server",
       "grok_acp": "Grok ACP",
       "opencode_acp": "OpenCode ACP",
-      "gemini_acp": "Gemini CLI ACP",
+      "gemini_acp": "Antigravity ACP",
       "cursor_acp": "Cursor CLI ACP",
+      "acp": "ACP (Agent der ACP-Registry)",
       "unknown": "Unbekanntes Protokoll"
     }
   },
@@ -1082,6 +1150,7 @@
     "shareOfWeek": "{{percent}} % der Woche",
     "shareOfFiveHours": "{{percent}} % von 5 Stunden",
     "resets": "Wird {{when}} zurückgesetzt",
+    "windowResets": "{{window}}: wird {{when}} zurückgesetzt",
     "unknown": "Nutzung unbekannt",
     "limit": {
       "fiveHour": "5-Stunden-Limit erreicht",
@@ -1090,6 +1159,31 @@
       "weekResets": "Wochenlimit erreicht, Zurücksetzung {{time}}",
       "other": "Limit erreicht",
       "otherResets": "Limit erreicht, Zurücksetzung {{time}}"
+    },
+    "pace": {
+      "underPace": "Unter Tempo",
+      "onTrack": "Im Plan",
+      "aheadOfPace": "Über Tempo",
+      "atLimit": "Am Limit"
     }
+  },
+  "fileSearch": {
+    "goToTitle": "Zu Datei gehen",
+    "searchTitle": "In Dateien suchen",
+    "description": "Eine Datei in einem Ordner finden und öffnen.",
+    "namePlaceholder": "Teil eines Dateinamens eingeben",
+    "contentPlaceholder": "Den Inhalt dieses Ordners durchsuchen",
+    "folder": "Ordner",
+    "results": "Ergebnisse",
+    "nameHint": "Geben Sie einen Teil eines Namens ein, um eine Datei zu finden.",
+    "contentHint": "Geben Sie ein Wort oder eine Wortgruppe ein, um Dateien zu durchsuchen.",
+    "searching": "Suche läuft…",
+    "empty": "Keine Treffer für „{{query}}“.",
+    "truncated": "Die ersten Ergebnisse werden angezeigt",
+    "failed": "Die Suche konnte nicht abgeschlossen werden.",
+    "foldersFailed": "Die Ordner konnten nicht geladen werden.",
+    "noFolder": "Es ist noch kein Ordner zum Durchsuchen verfügbar.",
+    "addFolder": "Ordner hinzufügen",
+    "close": "schließen"
   }
 }

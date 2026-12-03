@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -138,6 +138,9 @@ func TestRunPreviewAuthorizationAndIsolation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The reader launched the run; the administrators read it under Business oversight.
+	h.m.rt.SteerOthers = steerOthersLicensed
+	launchedBy(t, h, tenant, reader, runRef)
 	proc := &previewTestProc{pid: pid}
 	h.m.rt.putLive(&liveRun{tenant: tenant, runRef: runRef, transport: TransportStreamJSON, proc: proc, ring: newOutputRing(8, 1024)})
 	t.Cleanup(func() { h.m.rt.dropLive(tenant, runRef) })

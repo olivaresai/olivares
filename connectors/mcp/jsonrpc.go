@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -122,9 +122,6 @@ const (
 	// indeterminate (HTTP 503: settled unknown / settlement withheld — it will
 	// not be forwarded again).
 	rpcOperationRecorded = -31012
-	// rpcMissingClientCapability (RC): the request used a capability/extension it
-	// did not declare; data.requiredCapabilities lists what is missing.
-	rpcMissingClientCapability = -32021
 	// rpcUnsupportedProtocolVersion (RC): the server does not implement the
 	// requested protocol version; data.supported lists what it does.
 	rpcUnsupportedProtocolVersion = -32022

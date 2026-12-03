@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/modules/governance"
 )
 
 // An external policy engine (Cedar file or OPA, OLIVARES_PDP_ENGINE) is a Business
@@ -149,7 +150,16 @@ func TestBusinessServeStartsWithExternalPDPEngine(t *testing.T) {
 			"OLIVARES_PDP_OPA_URL": pdpMarkerURL, "OLIVARES_PDP_OPA_PATH": "olivares/allow"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := bootPDP(t, "enterprise", true, t.TempDir(), tc.env); err != nil {
+			_, err := bootPDP(t, "enterprise", true, t.TempDir(), tc.env)
+			// A build without the Open Policy Agent adapter (the Community export, EDITIONS R21)
+			// refuses the opa engine naming Business, and never serves native-only.
+			if tc.name == "opa" && !governance.OPAAdapterInBuild() {
+				if err == nil || !strings.Contains(err.Error(), errPDPOPANotInBuild.Error()) {
+					t.Fatalf("a build without the adapter served an opa engine: %v", err)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("the Business edition refused a valid external engine: %v", err)
 			}
 		})

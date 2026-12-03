@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -163,5 +163,28 @@ func ValidFormat(f Format) bool {
 func DefaultFormat() Format {
 	return ledgerFormats.Default()
 }
+
+// The two file formats of the pull export. They are not SIEM dialects and are not in
+// Formats(): a push destination renders only the registry's own formats.
+const (
+	// FormatCSV is one CSV row per event under one header row, for a spreadsheet. A cell a
+	// spreadsheet would run as a formula is neutralized.
+	FormatCSV = siemwire.TokenCSV
+	// FormatJSON is one JSON object per event per line (NDJSON), the ledger record with
+	// its integrity fields.
+	FormatJSON = siemwire.TokenJSON
+)
+
+var ledgerPullFormats = siemwire.LedgerPullExportFormats()
+
+// PullFormats returns the formats GET /v1/audit/export accepts: Formats(), then csv and
+// json. Callers that render the pull export's choices build them from here.
+func PullFormats() []Format { return ledgerPullFormats.Tokens() }
+
+// PullFormatList renders PullFormats() as an operator-facing choice list.
+func PullFormatList() string { return ledgerPullFormats.List() }
+
+// ValidPullFormat reports whether f, as submitted, is a pull-export format.
+func ValidPullFormat(f Format) bool { return ledgerPullFormats.Valid(f) }
 
 // cefVersion is the CEF/LEEF "Device Version" header — the engine's audit schema rev.

@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/engine/enginetest"
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/runtime"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
@@ -40,8 +42,11 @@ func TestModuleProfileLiveIngestSelectionCompatibility(t *testing.T) {
 			e.tT = e.createOrg("liveingest-off")
 			selected := slices.DeleteFunc(standardModuleSelection(), func(name string) bool { return name == "liveingest" })
 			changed := e.do(http.MethodPut, "/v1/console/modules", e.admin, "", map[string]any{"selected": selected})
-			if changed.code != http.StatusOK || changed.body["restarting"] != true || restarts != 1 {
-				t.Fatalf("administrator OFF did not request one restart: %d %s, restarts=%d", changed.code, changed.raw, restarts)
+			if changed.code != http.StatusOK || changed.body["restarting"] == true || restarts != 0 {
+				t.Fatalf("administrator OFF restarted the engine: %d %s, restarts=%d", changed.code, changed.raw, restarts)
+			}
+			if got := moduleStatus(eng, "olivares.liveingest"); got != runtime.StatusDormant {
+				t.Fatalf("administrator OFF did not apply live: liveingest runtime = %q, want dormant", got)
 			}
 			_ = eng.Close()
 			eng = reconcileModuleUpgradeEngine(t, cfg, startModuleUpgradeEngine(t, cfg))
@@ -54,6 +59,11 @@ func TestModuleProfileLiveIngestSelectionCompatibility(t *testing.T) {
 			}
 			runner := &managedCostTurnRunner{}
 			sessions.WithRunner(runner)(eng.sessionsMod)
+			// The launch of a named account profile reads the tool's sign-in status in a process bounded at
+			// 15 seconds, and the readiness executable here (this test binary) answers none: answer it.
+			eng.sessionsMod.ProfileLogin = func(context.Context, model.TenantID, string, string) (bool, bool, error) {
+				return true, true, nil
+			}
 			pep, err := buildClaudeHookPEPServer(eng, discardLog())
 			if err != nil {
 				t.Fatal(err)

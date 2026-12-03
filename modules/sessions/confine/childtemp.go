@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package confine
 
 import (
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -17,11 +18,24 @@ import (
 )
 
 // childTempRoot is the directory under which the engine makes each confined child's private TMPDIR. The composition root
-// sets it once, to <data>/tool-tmp; unset (a test, a bare library use) it is the system's temporary directory.
+// sets it once, to <data>/tool-tmp; unset (a test, a bare library use) ChildTempDir and PersonTempDir use a dedicated
+// per-process 0700 subdirectory of os.TempDir() so privateTemp's tmpfs cover on filepath.Dir(TMPDIR) never hides sibling
+// files in os.TempDir() while still hiding every other session's temp directory.
 var childTempRoot atomic.Pointer[string]
 
-// UseChildTempRoot sets the root of confined children's temporary directories.
-func UseChildTempRoot(root string) { childTempRoot.Store(&root) }
+var defaultChildRoots = struct {
+	sync.Mutex
+	byBase map[string]string
+}{byBase: map[string]string{}}
+
+// UseChildTempRoot sets the root of confined children's temporary directories, for the whole process. The release it
+// returns puts back the root it replaced, unless a later call has set another one since: an engine that ends leaves no
+// root in its data directory for the process's later children, and an engine started after it keeps its own.
+func UseChildTempRoot(root string) (release func()) {
+	mine := &root
+	before := childTempRoot.Swap(mine)
+	return func() { childTempRoot.CompareAndSwap(mine, before) }
+}
 
 func childRoot() string {
 	if p := childTempRoot.Load(); p != nil {
@@ -30,16 +44,104 @@ func childRoot() string {
 	return ""
 }
 
-// ChildTempDir makes one confined child's private temporary directory (0700, s-*) under the child temporary root. The
-// caller grants it to the child and removes it when the child has exited.
-func ChildTempDir() (string, error) {
-	root := childRoot()
-	if root != "" {
+// makeChildTemp creates a 0700 directory with prefix under the explicit childTempRoot when
+// configured, or under a dedicated 0700 subdirectory created under os.TempDir() via
+// os.MkdirTemp when unset. Holding defaultChildRoots.Lock across both parent lookup/creation
+// and child creation keeps a concurrent RemoveChildTemp from removing an empty unset-root
+// parent while a new child directory is being created inside it.
+func makeChildTemp(prefix string) (string, error) {
+	if root := childRoot(); root != "" {
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			return "", err
 		}
+		return os.MkdirTemp(root, prefix)
 	}
-	return os.MkdirTemp(root, "s-")
+	base := os.TempDir()
+	defaultChildRoots.Lock()
+	defer defaultChildRoots.Unlock()
+	if dir := defaultChildRoots.byBase[base]; dir != "" {
+		if info, err := os.Lstat(dir); err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+			return os.MkdirTemp(dir, prefix)
+		}
+		delete(defaultChildRoots.byBase, base)
+	}
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(base, "olv-tmp-")
+	if err != nil {
+		return "", err
+	}
+	child, err := os.MkdirTemp(dir, prefix)
+	if err != nil {
+		_ = os.Remove(dir)
+		return "", err
+	}
+	defaultChildRoots.byBase[base] = dir
+	return child, nil
+}
+
+// ChildTempDir makes one confined child's private temporary directory (0700, s-*) under the child temporary root. The
+// caller grants it to the child and removes it when the child has exited.
+func ChildTempDir() (string, error) {
+	return makeChildTemp("s-")
+}
+
+// persons are the temporary directories of the people whose confined children run in this engine
+// (PersonTempDir), by person, with how many of the person's children hold each.
+var persons = struct {
+	sync.Mutex
+	dirs map[string]*personTemp
+}{dirs: map[string]*personTemp{}}
+
+type personTemp struct {
+	dir  string
+	held int
+}
+
+// PersonTempDir is the temporary directory every confined child of one person shares on a server
+// of two or more people, and release, which a child calls once it has exited. The first of the
+// person's children in this engine makes it under the child temporary root, as ChildTempDir makes a
+// child's (0700, the engine's user, the label the root's files get: olivares_tmp_t on the Server),
+// named p-<n> as a child's is s-<n>; the last release removes it with what it holds. The name is
+// short on purpose: the person's tools make their sockets in it (tmux: tmux-<uid>/default), and a
+// Unix socket's whole path is at most 107 bytes on Linux. p-<32 hex digits>-<n> left a root of 48
+// bytes no room for tmux's socket. person is the engine's name for the person (LaunchSpec.Person): the directory is
+// found by it in this engine's memory only, so another person, the same OS user though every child
+// runs as, is never given it, and another engine on the same root makes its own.
+func PersonTempDir(person string) (dir string, release func(), err error) {
+	if person == "" {
+		return "", nil, errors.New("confine: a person's temporary directory needs the person")
+	}
+	persons.Lock()
+	defer persons.Unlock()
+	p := persons.dirs[person]
+	if p == nil {
+		made, err := makeChildTemp("p-")
+		if err != nil {
+			return "", nil, err
+		}
+		p = &personTemp{dir: made}
+		persons.dirs[person] = p
+	}
+	p.held++
+	var once sync.Once
+	return p.dir, func() { once.Do(func() { releasePersonTemp(person, p) }) }, nil
+}
+
+// releasePersonTemp is one child's release of the person's directory p: the last one removes it.
+// A child of the person that starts meanwhile makes a new one.
+func releasePersonTemp(person string, p *personTemp) {
+	persons.Lock()
+	p.held--
+	last := p.held == 0
+	if last && persons.dirs[person] == p {
+		delete(persons.dirs, person)
+	}
+	persons.Unlock()
+	if last {
+		RemoveChildTemp(p.dir)
+	}
 }
 
 // RemoveChildTemp removes a confined child's temporary directory once the child has exited. A failure is logged: the
@@ -47,6 +149,35 @@ func ChildTempDir() (string, error) {
 func RemoveChildTemp(dir string) {
 	if err := removeChildTemp(dir); err != nil {
 		slog.Warn("sessions: a confined child's temporary directory was not removed; the next start-up sweep removes it", "dir", dir, "err", err)
+		return
+	}
+	pruneDefaultChildRoot(dir)
+}
+
+// pruneDefaultChildRoot removes the dedicated unset-root parent directory (olv-tmp-*) once its last
+// child or person temporary directory has been removed, so a refused launch or completed test leaves
+// no empty subdirectory behind in os.TempDir(). Non-recursive os.Remove leaves the parent intact
+// whenever any concurrent session or person temporary directory still lives under it.
+func pruneDefaultChildRoot(dir string) {
+	if dir == "" {
+		return
+	}
+	parent := filepath.Dir(filepath.Clean(dir))
+	if !strings.HasPrefix(filepath.Base(parent), "olv-tmp-") {
+		return
+	}
+	defaultChildRoots.Lock()
+	defer defaultChildRoots.Unlock()
+	for base, root := range defaultChildRoots.byBase {
+		if filepath.Clean(root) == parent {
+			if os.Remove(parent) == nil {
+				delete(defaultChildRoots.byBase, base)
+			}
+			return
+		}
+	}
+	if childRoot() == "" {
+		_ = os.Remove(parent)
 	}
 }
 
@@ -125,8 +256,8 @@ func holdChildTemp(root string) error {
 }
 
 // SweepChildTemp removes the child temporary directories a previous engine left in the child temporary root: their
-// children are gone. It removes only what ChildTempDir makes there, direct s-<decimal> folders that are no link; it
-// leaves anything else in place and logs it. It first holds the root for this engine, so a second engine on the same
+// children are gone. It removes only what ChildTempDir and PersonTempDir make there, direct s-<decimal> and
+// p-<decimal> folders (and an engine's of 2026-11-16, p-<32 hex digits>-<decimal>) that are no link; it leaves anything else in place and logs it. It first holds the root for this engine, so a second engine on the same
 // data folder (started by hand, about to fail on the busy port, or a --reuse-port hand-over serving beside the previous
 // engine) removes nothing and gets ErrChildTempHeld; a serving one then holds the root once the previous engine exits.
 func SweepChildTemp() error {
@@ -160,9 +291,41 @@ func SweepChildTemp() error {
 	return errors.Join(errs...)
 }
 
-// childTempName reports a name ChildTempDir gives: "s-" and os.MkdirTemp's decimal suffix.
+// ErrNoChildTempRoot is HoldChildTemp's answer when this process names no child temporary
+// root (a test, a bare library use): there is no lock another engine would hold, so nothing
+// that engine may still use can be proved idle, and nothing is swept.
+var ErrNoChildTempRoot = errors.New("this engine names no child temporary root; nothing was swept")
+
+// HoldChildTemp holds the child temporary root for this engine, as SweepChildTemp does: the
+// lock is <root>.lock, taken once per process and held for its life. Every engine that has
+// written under its data directory, 0.9 included, holds it while it serves, so
+// ErrChildTempHeld means another engine serves on the same data folder and its sessions'
+// files there are live.
+func HoldChildTemp() error {
+	root := childRoot()
+	if root == "" {
+		return ErrNoChildTempRoot
+	}
+	return holdChildTemp(root)
+}
+
+// childTempName reports a name ChildTempDir gives ("s-" and os.MkdirTemp's decimal suffix) or
+// PersonTempDir gives ("p-" and that suffix), and the name an engine from 2026-11-16 gave a
+// person's directory ("p-", 32 hex digits, "-" and the suffix), which the start-up sweep still
+// removes.
 func childTempName(name string) bool {
+	decimal := func(digits string) bool {
+		_, err := strconv.ParseUint(digits, 10, 32)
+		return err == nil
+	}
+	if rest, ok := strings.CutPrefix(name, "p-"); ok {
+		digest, digits, legacy := strings.Cut(rest, "-")
+		if !legacy {
+			return decimal(rest)
+		}
+		_, herr := hex.DecodeString(digest)
+		return decimal(digits) && herr == nil && len(digest) == 32 && strings.ToLower(digest) == digest
+	}
 	digits, ok := strings.CutPrefix(name, "s-")
-	_, err := strconv.ParseUint(digits, 10, 32)
-	return ok && err == nil
+	return ok && decimal(digits)
 }

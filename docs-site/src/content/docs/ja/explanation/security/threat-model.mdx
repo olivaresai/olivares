@@ -9,7 +9,7 @@ description: >-
 import { Aside } from '@astrojs/starlight/components'
 
 Olivares AI は、あなた自身のホスト上で動作し、すべてのエージェントが何に触れられるか
-のマップを構築するセキュリティ製品です。そのためベンダーの欠陥は顧客の侵害と等価に
+のマップを構築します。そのためベンダーの欠陥は顧客の侵害と等価に
 なります——だからこの製品は初日からエンタープライズのペンテストに合格するよう設計
 されており、脅威モデルは隠されず、公開されています。
 
@@ -37,7 +37,7 @@ Spoofing、改ざん Tampering、否認 Repudiation、情報漏えい Informatio
   confidence、timestamp——を保存し、ペイロード、SQL ボディ、シークレット、PII を
   **決して**保存しません。*保存しないものは漏えいしない。*
 - **セルフホスト = データ経路にベンダーを置かない。** 必須のテレメトリはなく、デフォルト
-  ではコントロールプレーンからのエグレスもなく、ベンダーは観測と制御の経路の外にあります。当社に接続するのは、お客様が当社に何かを要求したときだけです——`olivares upgrade`、
+  では Olivares AI への外向き通信もなく、Olivares AI は観測と制御の経路の外にあります。当社に接続するのは、お客様が当社に何かを要求したときだけです——`olivares upgrade`、
   または商用モジュールとその更新のサブスクリプション経由のダウンロード——であり、
   稼働の副作用として接続することはありません。 さらに `olivares upgrade --endpoint` で、その唯一の外向き通信も自前のミラーに向けられます。
   顧客の境界を越えるのは、顧客がそのように設定したものだけです。具体的には、顧客のモデル
@@ -70,7 +70,7 @@ Spoofing、改ざん Tampering、否認 Repudiation、情報漏えい Informatio
 4. `core → store`
 
 ```text
-  CUSTOMER INFRASTRUCTURE                         CONTROL PLANE (self-hosted or managed)
+  CUSTOMER INFRASTRUCTURE                         SERVER (self-hosted or managed)
   ┌─ Collectors (edge) ───────────────┐           ┌─ Engine (Go) ───────────────────────────┐
   │ • OTLP receiver (agents)          │           │ Ingest + event bus                       │
   │ • MCP / skills introspection      │ ──mTLS──▶  │ Connector SDK · Module runtime           │
@@ -104,7 +104,7 @@ Spoofing、改ざん Tampering、否認 Repudiation、情報漏えい Informatio
 
 ## このモデルが*保護しない*もの
 
-モデルの端について正直であることも、モデルの一部です。
+モデルの端を明示することも、モデルの一部です。
 
 - **ホストの root／データベースのスーパーユーザー**は、ディスク上のローカル台帳を
   改変できます。ハッシュチェーンはチェックポイント前の書き換えを暗号学的に*検出
@@ -114,11 +114,11 @@ Spoofing、改ざん Tampering、否認 Repudiation、情報漏えい Informatio
   しますが、ディスク/FS/TDE 暗号化はデプロイ側が提供します。
 - **アクセスマップのカバレッジは段階的です**（監査済みのストアでは綺麗、一部では
   欠損があり、他では受動的に再構築することは不可能）。エッジが存在しないことは、
-  アクセスが起きなかったことの証明ではありません——[誠実さと限界](/ja/start/honesty-and-limits/)
+  アクセスが起きなかったことの証明ではありません——[限界](/ja/start/honesty-and-limits/)
   を読んでください。
 - **侵害されたコレクターのホスト**は深刻な事象です。コレクターは最小限の権限で
   読み取り専用に、インバウンドリスナーなしで動作してその爆発半径を縮小しますが、
-  ホストの侵害は、コントロールプレーン単体で防げる範囲の外にあります。
+  ホストの侵害は、Olivares AI 単体で防げる範囲の外にあります。
 
 ## 関連
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -37,7 +37,7 @@ const api = vi.hoisted(() => ({
   getAccount: vi.fn(),
   adoptAccount: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })
@@ -46,7 +46,7 @@ import { ApiError, NetworkError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
 import { useStepUpStore } from '@/stores/step-up'
 import { ProviderAccountsPanel } from './provider-accounts-panel'
-import type { ProviderAccountDTO } from './types'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 
 const adopted: ProviderAccountDTO = {
   account_ref: 'ppf_b',

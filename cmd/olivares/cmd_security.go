@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,15 +39,26 @@ func newSecurityCmd() *cobra.Command {
 			"publisher side: they build and sign the artifacts the fleet then verifies.\n\n" +
 			"drill exercises the whole pipeline end to end and times it, because an\n" +
 			"advisory path that was never rehearsed is not a response capability.",
-		Example: "  olivares security check --feed advisories.json --product-version 1.0\n" +
-			"  olivares security rulepack verify --in rulepack.json --pubkey \"$RELEASE_PUBLIC_KEY\"\n" +
-			"  olivares security drill",
+		Example: securityExample(),
 	}
-	cmd.AddCommand(newSecurityCheckCmd(), securityDrillCmd())
-	// (integration): the PSIRT advisory PRODUCER + the hot-reload rule-pack
-	// channel (connectors/threatfeed), grafted alongside the check consumer.
-	registerSecurityResponse(cmd)
+	// The self-check is in every edition (EDITIONS V9). The PSIRT advisory producer, the
+	// hot-reload rule-pack channel (connectors/threatfeed) and the drill are where their files
+	// are: cmd_security_response.go and cmd_security_drill.go.
+	addCommands(cmd, newSecurityCheckCmd(), withheldCommand("security drill"),
+		withheldCommand("security advisories"), withheldCommand("security rulepack"))
 	return cmd
+}
+
+// securityExample names only the subcommands this build runs.
+func securityExample() string {
+	lines := []string{"  olivares security check --feed advisories.json --product-version 1.0"}
+	if commandInThisBuild("security rulepack") {
+		lines = append(lines, "  olivares security rulepack verify --in rulepack.json --pubkey \"$RELEASE_PUBLIC_KEY\"")
+	}
+	if commandInThisBuild("security drill") {
+		lines = append(lines, "  olivares security drill")
+	}
+	return strings.Join(lines, "\n")
 }
 
 func newSecurityCheckCmd() *cobra.Command {
@@ -118,7 +129,7 @@ answer there would be an artifact of comparing against version zero, not a measu
 				// "this BUILD cannot be checked" so a fleet sweep can act on that alone.
 				if versionFromFlag && !release.IsUnstamped(checkVersion) {
 					return exitcode.New(exitcode.Usage, fmt.Errorf(
-						"olivares security check: --product-version %q is not a semantic version (MAJOR.MINOR)", checkVersion))
+						"olivares security check: --product-version %q is not a semantic version (MAJOR.MINOR.PATCH)", checkVersion))
 				}
 				// Deliberately NOT gated on --quiet, and deliberately on the same stream
 				// as the two verdicts. --quiet means "say nothing when UNAFFECTED", and
@@ -138,7 +149,7 @@ answer there would be an artifact of comparing against version zero, not a measu
 					fmt.Fprintf(out, "           here would be an artifact of comparing against version zero, not a\n")
 					fmt.Fprintf(out, "           measurement.\n")
 					fmt.Fprintf(out, "  way out: name the version to check —\n")
-					fmt.Fprintf(out, "             olivares security check --feed %s --product-version <MAJOR.MINOR>\n", feedPath)
+					fmt.Fprintf(out, "             olivares security check --feed %s --product-version <MAJOR.MINOR.PATCH>\n", feedPath)
 					fmt.Fprintf(out, "           A released binary carries its own stamp; only a build from source does not.\n")
 					_, werr := fmt.Fprintf(out, "  the feed itself verified fine (%d advisories) — it is the VERSION that is unknown.\n", len(feed.Advisories))
 					return werr

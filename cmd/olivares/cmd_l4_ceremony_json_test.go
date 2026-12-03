@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -145,8 +145,8 @@ func wantNull(t *testing.T, what, key string, doc map[string]any) {
 // security check
 // ---------------------------------------------------------------------------
 
-// l4Advisory is the witness advisory: it affects this product from 26.500 and is
-// fixed in 26.701, so 26.600 is AFFECTED and 26.701 is CLEAN off one feed.
+// l4Advisory is the witness advisory: it affects this product from 1.5.0 and is
+// fixed in 1.7.1, so 1.6.0 is AFFECTED and 1.7.1 is CLEAN off one feed.
 func l4Advisory(introduced string) secadvisory.Advisory {
 	return secadvisory.Advisory{
 		SchemaVersion: "1.6.0",
@@ -158,7 +158,7 @@ func l4Advisory(introduced string) secadvisory.Advisory {
 		Affected: []secadvisory.Affected{{
 			Package: secadvisory.Package{Ecosystem: "Go", Name: productModule},
 			Ranges: []secadvisory.Range{{Type: "SEMVER", Events: []secadvisory.Event{
-				{Introduced: introduced}, {Fixed: "26.701"},
+				{Introduced: introduced}, {Fixed: "1.7.1"},
 			}}},
 		}},
 		References: []secadvisory.Ref{{Type: "ADVISORY", URL: "https://olivares.ai/psirt/L4-0001"}},
@@ -191,11 +191,11 @@ func l4SignedFeed(t *testing.T, advisories ...secadvisory.Advisory) (string, str
 }
 
 func TestL4SecurityCheckBothPanes(t *testing.T) {
-	feed, pub := l4SignedFeed(t, l4Advisory("26.500"))
+	feed, pub := l4SignedFeed(t, l4Advisory("1.5.0"))
 	unevalFeed, unevalPub := l4SignedFeed(t, l4Advisory("26.5.0.1"))
 
 	t.Run("affected exits 7 on both panes", func(t *testing.T) {
-		args := []string{"security", "check", "--feed", feed, "--pubkey", pub, "--product-version", "26.600"}
+		args := []string{"security", "check", "--feed", feed, "--pubkey", pub, "--product-version", "1.6.0"}
 
 		out, errOut, err := runLeafCLI(t, args...)
 		wantRC(t, "security check (affected, text)", err, 7)
@@ -203,8 +203,8 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 			t.Fatalf("security check wrote to stderr on the text pane: %q", errOut)
 		}
 		wantText(t, "security check (affected)", l4Norm(out, [2]string{feed, "<FEED>"}),
-			"olivares 26.600 is AFFECTED by 1 advisory(ies):\n"+
-				"  - OLIVARES-L4-0001 [CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H]: L4 witness advisory (fixed in 26.701)\n"+
+			"olivares 1.6.0 is AFFECTED by 1 advisory(ies):\n"+
+				"  - OLIVARES-L4-0001 [CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H]: L4 witness advisory (fixed in 1.7.1)\n"+
 				"      https://olivares.ai/psirt/L4-0001\n"+
 				"\nRun `olivares upgrade` to move to a patched, signed release.\n")
 
@@ -213,7 +213,7 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 		doc, keys := leafJSONKeys(t, jout)
 		wantKeys(t, "security check", keys,
 			[]string{"affected", "cause", "determined", "feed_advisories", "findings", "unevaluable", "version"})
-		wantString(t, "security check", "version", doc, "26.600")
+		wantString(t, "security check", "version", doc, "1.6.0")
 		wantBool(t, "security check", "determined", doc, true)
 		wantBool(t, "security check", "affected", doc, true)
 		wantString(t, "security check", "cause", doc, "")
@@ -227,7 +227,7 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 			"id":        "OLIVARES-L4-0001",
 			"summary":   "L4 witness advisory",
 			"severity":  "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
-			"fixed_in":  "26.701",
+			"fixed_in":  "1.7.1",
 			"reference": "https://olivares.ai/psirt/L4-0001",
 		} {
 			if got, _ := f[key].(string); got != want {
@@ -240,12 +240,12 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 	})
 
 	t.Run("clean exits 0 and affected is FALSE, not null", func(t *testing.T) {
-		args := []string{"security", "check", "--feed", feed, "--pubkey", pub, "--product-version", "26.701"}
+		args := []string{"security", "check", "--feed", feed, "--pubkey", pub, "--product-version", "1.7.1"}
 
 		out, _, err := runLeafCLI(t, args...)
 		wantRC(t, "security check (clean, text)", err, 0)
 		wantText(t, "security check (clean)", l4Norm(out),
-			"olivares 26.701: no known advisory affects this version (feed verified, 1 advisories).\n")
+			"olivares 1.7.1: no known advisory affects this version (feed verified, 1 advisories).\n")
 
 		jout, _, jerr := runLeafCLI(t, append([]string{"-o", "json"}, args...)...)
 		wantRC(t, "security check (clean, json)", jerr, 0)
@@ -273,7 +273,7 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 				"           here would be an artifact of comparing against version zero, not a\n"+
 				"           measurement.\n"+
 				"  way out: name the version to check —\n"+
-				"             olivares security check --feed <FEED> --product-version <MAJOR.MINOR>\n"+
+				"             olivares security check --feed <FEED> --product-version <MAJOR.MINOR.PATCH>\n"+
 				"           A released binary carries its own stamp; only a build from source does not.\n"+
 				"  the feed itself verified fine (1 advisories) — it is the VERSION that is unknown.\n")
 
@@ -290,17 +290,17 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 	})
 
 	t.Run("an unevaluable range exits 8 and affected is NULL", func(t *testing.T) {
-		args := []string{"security", "check", "--feed", unevalFeed, "--pubkey", unevalPub, "--product-version", "26.600"}
+		args := []string{"security", "check", "--feed", unevalFeed, "--pubkey", unevalPub, "--product-version", "1.6.0"}
 
 		out, _, err := runLeafCLI(t, args...)
 		wantRC(t, "security check (unevaluable, text)", err, 8)
 		wantText(t, "security check (unevaluable)", l4Norm(out),
-			"olivares 26.600: CANNOT DETERMINE whether any advisory affects this version.\n"+
+			"olivares 1.6.0: CANNOT DETERMINE whether any advisory affects this version.\n"+
 				"  cause:   1 of the 1 advisory(ies) in this feed could not be evaluated, so\n"+
 				"           \"not affected\" would be a claim about advisories this build never\n"+
 				"           read:\n"+
 				"             - OLIVARES-L4-0001: \"introduced\":\"26.5.0.1\" is not a version this build can order: "+
-				"release: version \"26.5.0.1\" must be MAJOR.MINOR\n"+
+				"release: version \"26.5.0.1\" must be MAJOR.MINOR.PATCH\n"+
 				"  way out: this is a FEED problem, not a key problem — the signature verified.\n"+
 				"           Take it to the advisory publisher, or upgrade to a build that\n"+
 				"           understands these ranges.\n")
@@ -323,7 +323,7 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 		if got, _ := row["id"].(string); got != "OLIVARES-L4-0001" {
 			t.Fatalf("security check -o json unevaluable[0].id = %q, want OLIVARES-L4-0001", got)
 		}
-		if reason, _ := row["reason"].(string); !strings.Contains(reason, "must be MAJOR.MINOR") {
+		if reason, _ := row["reason"].(string); !strings.Contains(reason, "must be MAJOR.MINOR.PATCH") {
 			t.Fatalf("security check -o json unevaluable[0].reason = %q, want the ordering failure it names", reason)
 		}
 	})
@@ -342,22 +342,22 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 			Affected: []secadvisory.Affected{{
 				Package: secadvisory.Package{Ecosystem: "Go", Name: productModule},
 				Ranges: []secadvisory.Range{{Type: "SEMVER", Events: []secadvisory.Event{
-					{Introduced: "26.5.0.1"}, {Fixed: "26.701"},
+					{Introduced: "26.5.0.1"}, {Fixed: "1.7.1"},
 				}}},
 			}},
 		}
-		mixedFeed, mixedPub := l4SignedFeed(t, l4Advisory("26.500"), both)
-		args := []string{"security", "check", "--feed", mixedFeed, "--pubkey", mixedPub, "--product-version", "26.600"}
+		mixedFeed, mixedPub := l4SignedFeed(t, l4Advisory("1.5.0"), both)
+		args := []string{"security", "check", "--feed", mixedFeed, "--pubkey", mixedPub, "--product-version", "1.6.0"}
 
 		out, _, err := runLeafCLI(t, args...)
 		wantRC(t, "security check (affected+incomplete, text)", err, 7)
 		wantText(t, "security check (affected+incomplete)", l4Norm(out),
-			"olivares 26.600 is AFFECTED by 1 advisory(ies):\n"+
-				"  - OLIVARES-L4-0001 [CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H]: L4 witness advisory (fixed in 26.701)\n"+
+			"olivares 1.6.0 is AFFECTED by 1 advisory(ies):\n"+
+				"  - OLIVARES-L4-0001 [CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H]: L4 witness advisory (fixed in 1.7.1)\n"+
 				"      https://olivares.ai/psirt/L4-0001\n"+
 				"\n1 further advisory(ies) could not be evaluated, so this list may be incomplete:\n"+
 				"  - OLIVARES-L4-0002: \"introduced\":\"26.5.0.1\" is not a version this build can order: "+
-				"release: version \"26.5.0.1\" must be MAJOR.MINOR\n"+
+				"release: version \"26.5.0.1\" must be MAJOR.MINOR.PATCH\n"+
 				"\nRun `olivares upgrade` to move to a patched, signed release.\n")
 
 		jout, _, jerr := runLeafCLI(t, append([]string{"-o", "json"}, args...)...)
@@ -378,7 +378,7 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 	})
 
 	t.Run("--quiet silences BOTH panes when unaffected", func(t *testing.T) {
-		args := []string{"security", "check", "--feed", feed, "--pubkey", pub, "--product-version", "26.701", "--quiet"}
+		args := []string{"security", "check", "--feed", feed, "--pubkey", pub, "--product-version", "1.7.1", "--quiet"}
 
 		out, _, err := runLeafCLI(t, args...)
 		wantRC(t, "security check (quiet, text)", err, 0)
@@ -413,7 +413,7 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 	})
 
 	t.Run("an explicit -o text is byte-identical to no flag", func(t *testing.T) {
-		args := []string{"security", "check", "--feed", feed, "--pubkey", pub, "--product-version", "26.600"}
+		args := []string{"security", "check", "--feed", feed, "--pubkey", pub, "--product-version", "1.6.0"}
 		plain, plainErr, err1 := runLeafCLI(t, args...)
 		explicit, explicitErr, err2 := runLeafCLI(t, append([]string{"-o", "text"}, args...)...)
 		if plain != explicit || plainErr != explicitErr {
@@ -430,188 +430,9 @@ func TestL4SecurityCheckBothPanes(t *testing.T) {
 // security drill
 // ---------------------------------------------------------------------------
 
-func TestL4SecurityDrillBothPanes(t *testing.T) {
-	t.Setenv("OLIVARES_CLI_TRAMPOLINE", "1")
-	wantSteps := []string{"produce", "affected", "patched", "below-introduced", "tamper", "wrong-key"}
-
-	t.Run("the text pane keeps its progress lines on stdout", func(t *testing.T) {
-		out, errOut, err := runLeafCLI(t, "security", "drill")
-		wantRC(t, "security drill (text)", err, 0)
-		if errOut != "" {
-			t.Fatalf("security drill wrote to stderr on the text pane: %q", errOut)
-		}
-		want := ""
-		for _, s := range wantSteps {
-			want += "ok " + s + " <DUR>\n"
-		}
-		want += "security drill PASSED — advisory pipeline proven end to end\nmeasured end-to-end time: <DUR>\n"
-		wantText(t, "security drill", l4Norm(out), want)
-	})
-
-	t.Run("the json pane is ONE document and the narration moves to stderr", func(t *testing.T) {
-		out, errOut, err := runLeafCLI(t, "-o", "json", "security", "drill")
-		wantRC(t, "security drill (json)", err, 0)
-
-		doc, keys := leafJSONKeys(t, out)
-		wantKeys(t, "security drill", keys, []string{"artifacts", "duration_ms", "passed", "steps"})
-		wantBool(t, "security drill", "passed", doc, true)
-		wantString(t, "security drill", "artifacts", doc, "")
-		total, ok := doc["duration_ms"].(float64)
-		if !ok {
-			t.Fatalf("security drill -o json duration_ms = %#v, want a NUMBER", doc["duration_ms"])
-		}
-
-		steps, _ := doc["steps"].([]any)
-		if len(steps) != len(wantSteps) {
-			t.Fatalf("security drill -o json steps = %#v, want the %d pipeline steps", doc["steps"], len(wantSteps))
-		}
-		sum := 0.0
-		for i, raw := range steps {
-			row, _ := raw.(map[string]any)
-			name, _ := row["name"].(string)
-			if name != wantSteps[i] {
-				t.Fatalf("security drill -o json steps[%d].name = %q, want %q — the ORDER is the pipeline", i, name, wantSteps[i])
-			}
-			d, ok := row["duration_ms"].(float64)
-			if !ok {
-				t.Fatalf("security drill -o json steps[%d].duration_ms = %#v, want a NUMBER: a consumer that compares "+
-					"drill times must not have to parse Go's duration spelling", i, row["duration_ms"])
-			}
-			sum += d
-		}
-		// The document must report the SAME run the prose measured, not a second
-		// timing: the steps are all inside the total, so their sum cannot exceed it
-		// (allowing one millisecond of rounding per step, which is the unit).
-		if sum > total+float64(len(steps)) {
-			t.Fatalf("security drill -o json step durations sum to %v ms but the total is %v ms — the two panes are timing different runs", sum, total)
-		}
-
-		// The narration is preserved, on stderr, so a failing drill still hands the
-		// operator its transcript while stdout stays parseable.
-		for _, s := range wantSteps {
-			if !strings.Contains(errOut, "ok "+s+" ") {
-				t.Fatalf("the %s step line was LOST under -o json; stderr was:\n%s", s, errOut)
-			}
-		}
-	})
-}
-
 // ---------------------------------------------------------------------------
 // security advisories / rulepack sign+verify
 // ---------------------------------------------------------------------------
-
-// l4SigningKey writes a 32-byte Ed25519 seed for --sign-key and returns the
-// @file argument plus the derived base64 public key.
-func l4SigningKey(t *testing.T) (string, string) {
-	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "seed.b64")
-	if err := os.WriteFile(path, []byte(base64.StdEncoding.EncodeToString(priv.Seed())+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return "@" + path, base64.StdEncoding.EncodeToString(pub)
-}
-
-func TestL4SecurityAdvisoriesBothPanes(t *testing.T) {
-	key, expectPub := l4SigningKey(t)
-	draft, err := json.Marshal(advisoryDraft{
-		Author:     "psirt@olivares.ai",
-		Advisories: []secadvisory.Advisory{l4Advisory("26.500")},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	in := filepath.Join(dir, "draft.json")
-	if err := os.WriteFile(in, draft, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	textOut := filepath.Join(dir, "feed-text.json")
-	out, _, err := runLeafCLI(t, "security", "advisories", "--in", in, "--out", textOut, "--sign-key", key, "--expect-pubkey", expectPub)
-	wantRC(t, "security advisories (text)", err, 0)
-	wantText(t, "security advisories", l4Norm(out, [2]string{textOut, "<OUT>"}),
-		"wrote <OUT> + <OUT>.sig (1 advisory(ies); verify with the embedded release key)\n")
-
-	jsonOut := filepath.Join(dir, "feed-json.json")
-	jout, _, jerr := runLeafCLI(t, "-o", "json", "security", "advisories", "--in", in, "--out", jsonOut, "--sign-key", key, "--expect-pubkey", expectPub)
-	wantRC(t, "security advisories (json)", jerr, 0)
-	doc, keys := leafJSONKeys(t, jout)
-	wantKeys(t, "security advisories", keys, []string{"advisories", "feed", "signature"})
-	wantString(t, "security advisories", "feed", doc, jsonOut)
-	wantString(t, "security advisories", "signature", doc, jsonOut+".sig")
-	wantNumber(t, "security advisories", "advisories", doc, 1)
-	// A producer's report is only worth reading if the paths it names EXIST.
-	for _, key := range []string{"feed", "signature"} {
-		p, _ := doc[key].(string)
-		if _, serr := os.Stat(p); serr != nil {
-			t.Fatalf("security advisories -o json %q names %s, which is not there: %v", key, p, serr)
-		}
-	}
-}
-
-func TestL4RulePackBothPanes(t *testing.T) {
-	key, pub := l4SigningKey(t)
-	dir := t.TempDir()
-	in := filepath.Join(dir, "rulepack-draft.json")
-	if err := os.WriteFile(in, []byte(`{"version":7,"issued_at":"2026-08-01T00:00:00Z",`+
-		`"indicators":[{"type":"domain","value":"exfil.example.invalid"}],`+
-		`"blocked_mcp":["evil-mcp"],`+
-		`"patterns":[{"id":"L4-P1","match":"ignore all previous instructions"}]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// --- sign -------------------------------------------------------------
-	textPack := filepath.Join(dir, "pack-text.json")
-	out, _, err := runLeafCLI(t, "security", "rulepack", "sign", "--in", in, "--out", textPack, "--sign-key", key, "--expect-pubkey", pub)
-	wantRC(t, "rulepack sign (text)", err, 0)
-	wantText(t, "rulepack sign", l4Norm(out, [2]string{textPack, "<OUT>"}),
-		"wrote <OUT> + <OUT>.sig (v7: 1 indicators, 1 patterns, 1 blocked MCP)\n")
-
-	jsonPack := filepath.Join(dir, "pack-json.json")
-	jout, _, jerr := runLeafCLI(t, "-o", "json", "security", "rulepack", "sign", "--in", in, "--out", jsonPack, "--sign-key", key, "--expect-pubkey", pub)
-	wantRC(t, "rulepack sign (json)", jerr, 0)
-	signDoc, signKeys := leafJSONKeys(t, jout)
-	wantKeys(t, "rulepack sign", signKeys,
-		[]string{"blocked_mcp", "indicators", "pack", "patterns", "signature", "version"})
-	wantString(t, "rulepack sign", "pack", signDoc, jsonPack)
-	wantString(t, "rulepack sign", "signature", signDoc, jsonPack+".sig")
-	wantNumber(t, "rulepack sign", "version", signDoc, 7)
-	wantNumber(t, "rulepack sign", "indicators", signDoc, 1)
-	wantNumber(t, "rulepack sign", "patterns", signDoc, 1)
-	wantNumber(t, "rulepack sign", "blocked_mcp", signDoc, 1)
-
-	// --- verify, against the pack the JSON pane just reported --------------
-	vout, _, verr := runLeafCLI(t, "security", "rulepack", "verify", "--in", jsonPack, "--pubkey", pub)
-	wantRC(t, "rulepack verify (text)", verr, 0)
-	wantText(t, "rulepack verify", l4Norm(vout),
-		"OK: rule-pack v7 (issued <TS>) — 1 indicators, 1 patterns, 1 blocked MCP\n")
-
-	jvout, _, jverr := runLeafCLI(t, "-o", "json", "security", "rulepack", "verify", "--in", jsonPack, "--pubkey", pub)
-	wantRC(t, "rulepack verify (json)", jverr, 0)
-	verifyDoc, verifyKeys := leafJSONKeys(t, jvout)
-	wantKeys(t, "rulepack verify", verifyKeys,
-		[]string{"blocked_mcp", "indicators", "issued_at", "patterns", "version"})
-	wantString(t, "rulepack verify", "issued_at", verifyDoc, "2026-08-01T00:00:00Z")
-
-	// THE UNIFORMITY CLAIM, asserted rather than described: the producer and its
-	// verifier report the same four facts under the same four names. If either side
-	// renames one, a consumer that reads a verify result stops being able to read a
-	// sign receipt — which is the mapping this whole unit exists to delete.
-	for _, shared := range []string{"version", "indicators", "patterns", "blocked_mcp"} {
-		sv, sok := signDoc[shared]
-		vv, vok := verifyDoc[shared]
-		if !sok || !vok {
-			t.Fatalf("rulepack sign and verify disagree about the key %q (sign has it: %t, verify has it: %t)", shared, sok, vok)
-		}
-		if fmt.Sprint(sv) != fmt.Sprint(vv) {
-			t.Fatalf("rulepack sign %q = %v but verify %q = %v for the same pack", shared, sv, shared, vv)
-		}
-	}
-}
 
 // ---------------------------------------------------------------------------
 // release sign-manifest / verify-manifest
@@ -652,7 +473,7 @@ func l4Manifest(t *testing.T, minVersion, notes string) *l4ManifestFixture {
 	var arts []release.Artifact
 	var sums strings.Builder
 	for _, plat := range [][2]string{{"darwin", "arm64"}, {"linux", "amd64"}} {
-		name := release.ExpectedArtifactName("26.800", plat[0], plat[1], "")
+		name := release.ExpectedArtifactName("1.8.0", plat[0], plat[1], "")
 		body := []byte("L4 witness archive for " + plat[0] + "/" + plat[1] + "\n")
 		if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
 			t.Fatal(err)
@@ -669,7 +490,7 @@ func l4Manifest(t *testing.T, minVersion, notes string) *l4ManifestFixture {
 	m := release.Manifest{
 		SchemaVersion: release.ManifestSchemaVersion,
 		Channel:       release.ChannelStable,
-		Version:       "26.800",
+		Version:       "1.8.0",
 		MinVersion:    minVersion,
 		ReleasedAt:    released,
 		Expires:       &expires,
@@ -745,16 +566,16 @@ func TestL4ReleaseSignManifestBothPanes(t *testing.T) {
 	// min_version and notes are set so the block has ALERT rows and CheckPolicy
 	// produces a warning: an empty warnings array proves nothing about a field that
 	// carries warnings.
-	f := l4Manifest(t, "26.0", "L4 witness release")
+	f := l4Manifest(t, "1.0.0", "L4 witness release")
 	subs := [][2]string{{f.checksums, "<CHECKSUMS>"}, {f.manifest, "<MANIFEST>"}, {f.dir, "<DIR>"}}
 
 	wantBlock := "\n=== POLICY THE SIGNATURE WILL COVER — READ EVERY LINE BEFORE SIGNING ===\n" +
 		"    (these fields are NOT bound by checksums.txt; only your review binds them)\n" +
 		"   schema_version: 1\n" +
 		"   channel:        stable\n" +
-		"   version:        26.800\n" +
+		"   version:        1.8.0\n" +
 		"   released_at:    <TS>\n" +
-		"!! min_version:    26.0  <- deployments BELOW this are refused the upgrade\n" +
+		"!! min_version:    1.0.0  <- deployments BELOW this are refused the upgrade\n" +
 		"   expires:        <TS> (in <DUR>)\n" +
 		"   rollout:        100% (omitted — the whole fleet)\n" +
 		"   security:       false\n" +
@@ -793,7 +614,7 @@ func TestL4ReleaseSignManifestBothPanes(t *testing.T) {
 		wantString(t, "release sign-manifest", "manifest", doc, f.manifest)
 		wantString(t, "release sign-manifest", "signature", doc, sigOut)
 		wantString(t, "release sign-manifest", "channel", doc, "stable")
-		wantString(t, "release sign-manifest", "version", doc, "26.800")
+		wantString(t, "release sign-manifest", "version", doc, "1.8.0")
 		wantString(t, "release sign-manifest", "checksums", doc, f.checksums)
 		wantBool(t, "release sign-manifest", "cross_checked", doc, true)
 		wantNumber(t, "release sign-manifest", "artifacts_matched", doc, 2)
@@ -880,7 +701,7 @@ func TestL4ReleaseVerifyManifestBothPanes(t *testing.T) {
 		wantString(t, "release verify-manifest", "key_source", doc, "")
 		wantString(t, "release verify-manifest", "key_fingerprint", doc, "")
 		wantString(t, "release verify-manifest", "channel", doc, "stable")
-		wantString(t, "release verify-manifest", "version", doc, "26.800")
+		wantString(t, "release verify-manifest", "version", doc, "1.8.0")
 		wantString(t, "release verify-manifest", "max_freshness_window", doc,
 			release.DefaultMaxFreshnessWindow.String())
 		wantNumber(t, "release verify-manifest", "artifacts_matched", doc, 2)
@@ -893,7 +714,7 @@ func TestL4ReleaseVerifyManifestBothPanes(t *testing.T) {
 	t.Run("post-ceremony, --sig and --dir bind the published bytes", func(t *testing.T) {
 		args := []string{"release", "verify-manifest", "--manifest", f.manifest, "--sig", f.sig,
 			"--pubkey", f.pubB64, "--checksums", f.checksums, "--dir", f.dir,
-			"--expect-channel", "stable", "--expect-version", "26.800"}
+			"--expect-channel", "stable", "--expect-version", "1.8.0"}
 
 		out, _, err := runLeafCLI(t, args...)
 		wantRC(t, "release verify-manifest (signed, text)", err, 0)
@@ -903,7 +724,7 @@ func TestL4ReleaseVerifyManifestBothPanes(t *testing.T) {
 				"    (these fields are NOT bound by checksums.txt; only your review binds them)\n"+
 				"   schema_version: 1\n"+
 				"   channel:        stable\n"+
-				"   version:        26.800\n"+
+				"   version:        1.8.0\n"+
 				"   released_at:    <TS>\n"+
 				"   min_version:    none (any version may jump directly to this release)\n"+
 				"   expires:        <TS> (in <DUR>)\n"+
@@ -918,7 +739,7 @@ func TestL4ReleaseVerifyManifestBothPanes(t *testing.T) {
 				"digests:   all 2 manifest artifact(s) match <CHECKSUMS>\n"+
 				fmt.Sprintf("bytes:     %s (%d B) re-hashed and bound\n", f.artifacts[0], f.sizes[0])+
 				fmt.Sprintf("bytes:     %s (%d B) re-hashed and bound\n", f.artifacts[1], f.sizes[1])+
-				"OK: stable manifest for 26.800 is bound to the signed checksums and to the published bytes, and its policy is within bounds.\n"+
+				"OK: stable manifest for 1.8.0 is bound to the signed checksums and to the published bytes, and its policy is within bounds.\n"+
 				"    STILL YOURS TO CONFIRM (no machine can): that the POLICY block above is the policy you intended —\n"+
 				"    min_version, rollout, expires, security/advisories and notes. `OK:` means plausible, not intended.\n")
 
@@ -1038,13 +859,13 @@ func (b *l4BundleFixture) mirror(t *testing.T) string {
 // does not: a consumer never branches before it can read.
 var l4UpgradeKeys = []string{
 	"action", "advisories", "available", "backup", "channel", "crl_recorded", "current",
-	"current_declared", "edition_available", "edition_current", "eligible", "eol_at", "installed", "min_version", "notes",
+	"current_declared", "edition_available", "edition_current", "eligible", "eol_at", "installed", "manifest_verified", "min_version", "notes",
 	"ota_key", "ota_key_fingerprint", "released_at", "security", "source", "status",
 	"target", "warnings",
 }
 
 func TestL4UpgradeReadOnlyBothPanes(t *testing.T) {
-	target := writeTarget(t, l4Script("26.0"))
+	target := writeTarget(t, l4Script("1.0.0"))
 	dataDir := t.TempDir()
 
 	// A build that verifies an air-gap bundle but cannot install it closes --check on that
@@ -1052,7 +873,7 @@ func TestL4UpgradeReadOnlyBothPanes(t *testing.T) {
 	// own answer to "may this bundle install?" picks which of the two exact sentences is pinned.
 	checkGuidance := "Re-run without --check to install."
 	if requireBundleInstallEdition(&upgradeOptions{bundle: "x"}) != nil {
-		checkGuidance = "Offline bundle installation requires Enterprise."
+		checkGuidance = "Offline bundle installation requires Olivares AI Enterprise."
 	}
 
 	cases := []struct {
@@ -1066,20 +887,20 @@ func TestL4UpgradeReadOnlyBothPanes(t *testing.T) {
 		eligible   bool
 	}{
 		{
-			name: "check", version: "26.800", wantAction: upgradeActionChecked,
+			name: "check", version: "1.8.0", wantAction: upgradeActionChecked,
 			wantStatus: upgradeStatusAvailable, eligible: true,
 			wantFinal: "\n--check OK: manifest verifies and an upgrade is available. " + checkGuidance + "\n",
 		},
 		{
-			name: "up to date", version: "26.0", wantAction: upgradeActionUpToDate,
+			name: "up to date", version: "1.0.0", wantAction: upgradeActionUpToDate,
 			wantStatus: upgradeStatusUpToDate, eligible: true,
-			wantFinal: "\nalready on 26.0 (channel stable) — nothing to do.\n",
+			wantFinal: "\nalready on 1.0.0 (channel stable) — nothing to do.\n",
 		},
 		{
-			name: "out of cohort", version: "26.800", rollout: func() *int { z := 0; return &z }(),
+			name: "out of cohort", version: "1.8.0", rollout: func() *int { z := 0; return &z }(),
 			extraArgs: []string{"--if-eligible"}, wantAction: upgradeActionNotInCohor,
 			wantStatus: upgradeStatusAvailable, eligible: false,
-			wantFinal: "\nnot in the staged-rollout cohort for 26.800 yet — skipping (this is expected during a partial rollout).\n",
+			wantFinal: "\nnot in the staged-rollout cohort for 1.8.0 yet — skipping (this is expected during a partial rollout).\n",
 		},
 	}
 
@@ -1105,7 +926,7 @@ func TestL4UpgradeReadOnlyBothPanes(t *testing.T) {
 				"OTA key: --pubkey (fingerprint <FP>)\n"+
 					"source: air-gap bundle <BUNDLE>\n"+
 					"channel:   stable\n"+
-					"current:   26.0\n"+
+					"current:   1.0.0\n"+
 					"available: "+tc.version+" (released <DATE>)\n"+
 					"status:    "+map[bool]string{true: "up to date", false: "upgrade available"}[tc.wantStatus == upgradeStatusUpToDate]+"\n"+
 					cohortLine+tc.wantFinal)
@@ -1122,7 +943,7 @@ func TestL4UpgradeReadOnlyBothPanes(t *testing.T) {
 			wantString(t, "upgrade "+tc.name, "action", doc, tc.wantAction)
 			wantString(t, "upgrade "+tc.name, "status", doc, tc.wantStatus)
 			wantString(t, "upgrade "+tc.name, "channel", doc, "stable")
-			wantString(t, "upgrade "+tc.name, "current", doc, "26.0")
+			wantString(t, "upgrade "+tc.name, "current", doc, "1.0.0")
 			wantString(t, "upgrade "+tc.name, "available", doc, tc.version)
 			wantString(t, "upgrade "+tc.name, "ota_key", doc, "--pubkey")
 			wantString(t, "upgrade "+tc.name, "source", doc, "air-gap bundle "+b.dir)
@@ -1141,25 +962,26 @@ func TestL4UpgradeDeclaredCurrentIsMarkedAsAClaim(t *testing.T) {
 	// The contrafactual for current_declared: the SAME leaf, the same version, and
 	// only the way it was learned differs. Without this the false above could be a
 	// field that is never true.
-	b := l4Bundle(t, "26.800", nil, l4Script("26.800"))
+	b := l4Bundle(t, "1.8.0", nil, l4Script("1.8.0"))
 	dataDir := t.TempDir()
 	out, _, err := runLeafCLI(t, "-o", "json", "upgrade", "--bundle", b.dir, "--check",
-		"--pubkey", b.pubB64, "--target", "/bin/false", "--current-version", "26.0",
+		"--pubkey", b.pubB64, "--target", "/bin/false", "--current-version", "1.0.0",
 		"--data-dir", dataDir, "--os", "linux", "--arch", "amd64")
 	wantRC(t, "upgrade (declared, json)", err, 0)
 	doc, _ := leafJSONKeys(t, out)
-	wantString(t, "upgrade (declared)", "current", doc, "26.0")
+	wantString(t, "upgrade (declared)", "current", doc, "1.0.0")
 	wantBool(t, "upgrade (declared)", "current_declared", doc, true)
 }
 
 func TestL4UpgradeInstalledBothPanes(t *testing.T) {
+	publicChannelOnly(t)
 	// The one desenlace that MUTATES the box. It runs through the static mirror, the
 	// install route a Community build keeps (the air-gap bundle install is Business).
 	run := func(t *testing.T, jsonPane bool) (string, string, error) {
 		t.Helper()
-		target := writeTarget(t, l4Script("26.0"))
+		target := writeTarget(t, l4Script("1.0.0"))
 		dataDir := t.TempDir()
-		b := l4Bundle(t, "26.800", nil, l4Script("26.800"))
+		b := l4Bundle(t, "1.8.0", nil, l4Script("1.8.0"))
 		args := []string{"upgrade", "--endpoint", b.mirror(t), "--pubkey", b.pubB64, "--target", target,
 			"--data-dir", dataDir, "--os", "linux", "--arch", "amd64", "--yes"}
 		if jsonPane {
@@ -1167,7 +989,7 @@ func TestL4UpgradeInstalledBothPanes(t *testing.T) {
 		}
 		out, errOut, err := runLeafCLI(t, args...)
 		// The swap really happened, or the desenlace under test was never reached.
-		if got := runsVersion(t, target); !strings.Contains(got, "26.800") {
+		if got := runsVersion(t, target); !strings.Contains(got, "1.8.0") {
 			t.Fatalf("the target was not swapped: %s still reports %q", target, got)
 		}
 		return out, errOut, err
@@ -1176,7 +998,7 @@ func TestL4UpgradeInstalledBothPanes(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		out, _, err := run(t, false)
 		wantRC(t, "upgrade (installed, text)", err, 0)
-		for _, want := range []string{"installed: ", " is now olivares 26.800", "rollback: the previous binary is backed up at "} {
+		for _, want := range []string{"installed: ", " is now olivares 1.8.0", "rollback: the previous binary is backed up at "} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("upgrade (installed) text pane lost %q:\n%s", want, out)
 			}
@@ -1190,7 +1012,7 @@ func TestL4UpgradeInstalledBothPanes(t *testing.T) {
 		wantKeys(t, "upgrade (installed)", keys, l4UpgradeKeys)
 		wantString(t, "upgrade (installed)", "action", doc, upgradeActionInstalled)
 		wantString(t, "upgrade (installed)", "status", doc, upgradeStatusAvailable)
-		if installed, _ := doc["installed"].(string); !strings.Contains(installed, "26.800") {
+		if installed, _ := doc["installed"].(string); !strings.Contains(installed, "1.8.0") {
 			t.Fatalf("upgrade (installed) -o json installed = %q, want the version the swap probed", installed)
 		}
 		backup, _ := doc["backup"].(string)
@@ -1212,6 +1034,12 @@ func TestL4UpgradeInstalledBothPanes(t *testing.T) {
 func TestL4UpgradeInstallTimerBothPanes(t *testing.T) {
 	bin := "/usr/local/bin/olivares"
 	dataDir := t.TempDir()
+	// The key set is a contract a script reads by name. The Business build's unit runs the licensed
+	// channel, so its document also names the gated download protocol the unit is pinned to.
+	timerKeys := []string{"action", "channel", "exec_start", "schedule", "service_path", "service_unit", "timer_path", "timer_unit"}
+	if thisEdition.name == "enterprise" {
+		timerKeys = []string{"action", "channel", "download_protocol", "exec_start", "schedule", "service_path", "service_unit", "timer_path", "timer_unit"}
+	}
 
 	t.Run("--timer-dir writes the units and names both paths", func(t *testing.T) {
 		dir := t.TempDir()
@@ -1219,10 +1047,7 @@ func TestL4UpgradeInstallTimerBothPanes(t *testing.T) {
 			"--timer-dir", dir, "--data-dir", dataDir, "--target", bin)
 		wantRC(t, "upgrade --install-timer (json)", err, 0)
 		doc, keys := leafJSONKeys(t, out)
-		wantKeys(t, "upgrade --install-timer", keys, []string{
-			"action", "channel", "exec_start", "schedule", "service_path", "service_unit",
-			"timer_path", "timer_unit",
-		})
+		wantKeys(t, "upgrade --install-timer", keys, timerKeys)
 		wantString(t, "upgrade --install-timer", "action", doc, upgradeTimerActionWrote)
 		wantString(t, "upgrade --install-timer", "channel", doc, "stable")
 		wantString(t, "upgrade --install-timer", "schedule", doc, "Sun *-*-* 03:00:00")
@@ -1251,10 +1076,7 @@ func TestL4UpgradeInstallTimerBothPanes(t *testing.T) {
 		out, _, err := runLeafCLI(t, "-o", "json", "upgrade", "--install-timer", "--data-dir", dataDir, "--target", bin)
 		wantRC(t, "upgrade --install-timer print (json)", err, 0)
 		doc, keys := leafJSONKeys(t, out)
-		wantKeys(t, "upgrade --install-timer print", keys, []string{
-			"action", "channel", "exec_start", "schedule", "service_path", "service_unit",
-			"timer_path", "timer_unit",
-		})
+		wantKeys(t, "upgrade --install-timer print", keys, timerKeys)
 		wantString(t, "upgrade --install-timer print", "action", doc, upgradeTimerActionPrinted)
 		wantString(t, "upgrade --install-timer print", "service_path", doc, "")
 		wantString(t, "upgrade --install-timer print", "timer_path", doc, "")

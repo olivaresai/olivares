@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -180,8 +180,8 @@ engine_proc_gone() {
 # boot_engine_at <bin> <port> <data-dir> <pidfile> [polls] — start an engine, prove it is
 # OURS, print its one-time setup token on stdout, and record the child's pid in <pidfile> so
 # the caller's cleanup trap can kill it. It waits up to <polls> half-second polls (default
-# 40) for /healthz; a caller that boots a virgin store on a loaded runner passes a longer
-# bound, and a dead child still ends the wait at once.
+# 40) for /healthz and the token line together; a caller that boots a virgin store on a
+# loaded runner passes a longer bound, and a dead child still ends the wait at once.
 #
 # A PIDFILE, NOT AN ARRAY, AND THAT IS THE SECOND DEFECT THIS FILE CLOSES. The inline
 # version appended to a `PIDS` array — and every caller invokes it as
@@ -196,8 +196,12 @@ engine_proc_gone() {
 # them. Fixing only the probe would have left the script generating its own blockers.
 # Found by this file's own battery asserting that the caller can see the child — a case
 # written to confirm the happy path, which failed instead.
+# The default bound is the measured one of scripts/lib/engine-ready.sh, ENGINE_READY_BOUND_S
+# seconds (180: a fresh engine on a loaded CI host took up to 20.2 s, a loaded runner once
+# 100 s), two polls a second. A fixed 40 polls (20 s) stopped first-boot runs while the
+# engine was still starting.
 boot_engine_at() {
-	local bin="$1" port="$2" data="$3" pidfile="$4" polls="${5:-40}"
+	local bin="$1" port="$2" data="$3" pidfile="$4" polls="${5:-$((${ENGINE_READY_BOUND_S:-180} * 2))}"
 	local grpc log pid i owner token
 	grpc="$((port + 1))"
 	log="${data}/engine.log"
@@ -249,6 +253,10 @@ boot_engine_at() {
 	fi
 
 	# --- 2. LIVENESS + readiness ---------------------------------------------------
+	# Ready is /healthz answering AND the setup-token line in the log. An answer can come
+	# before that line is there (seen on CI: the port answered while the log held no setup
+	# banner yet), and reading the log once at that moment blamed the token. Both wait in
+	# this one loop, so the bound stays <polls> polls of 0.5 s; a dead child still ends it.
 	for i in $(seq 1 "${polls}"); do
 		if ! kill -0 "${pid}" 2>/dev/null; then
 			echo "ERROR: the engine we started for 127.0.0.1:${port} EXITED during boot." >&2
@@ -258,7 +266,8 @@ boot_engine_at() {
 			sed 's/^/         /' "${log}" >&2 || true
 			return 1
 		fi
-		if curl -sf "http://127.0.0.1:${port}/healthz" >/dev/null 2>&1; then break; fi
+		if curl -sf "http://127.0.0.1:${port}/healthz" >/dev/null 2>&1 &&
+			grep -qE 'olst_[A-Z0-9]+' "${log}"; then break; fi
 		sleep 0.5
 	done
 

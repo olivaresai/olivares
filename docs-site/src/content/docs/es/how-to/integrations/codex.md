@@ -1,7 +1,7 @@
 ---
 title: Integrar Codex
 description: >-
-  Incorpora Codex al plano de control de gobierno: el conector, la managed config,
+  Incorpora Codex bajo el gobierno de Olivares AI: el conector, la managed config,
   el hook gobernado y lo que muestra la consola una vez en funcionamiento.
 ---
 
@@ -35,7 +35,7 @@ más un perfil de proveedor).
   `127.0.0.1:8448`; no lo comparta con Claude o Grok porque cada agente interpreta una forma de
   respuesta distinta.
 
-1. Entre en **Control console** (`/console`) y abra **Connectors**.
+1. Entre en **Administration** (`/console`) y abra **Connectors**.
 2. Añada una fuente de tipo `codex`, un nombre estable, el tenant y un intervalo por lotes. Un
    valor de `300` segundos es un punto de partida razonable para un piloto; ajuste la frecuencia
    al presupuesto de las APIs y al objetivo de frescura.
@@ -99,7 +99,7 @@ organizativo cuando no se restringe y puede mezclar gasto que no procede de Code
 
 ### 2. Requisitos de sistema y valores administrados
 
-Olivares separa correctamente dos capas:
+Olivares AI separa correctamente dos capas:
 
 - `requirements.toml` contiene restricciones que el usuario no puede ampliar: políticas de
   aprobación, modos de sandbox, búsqueda web, control remoto, confianza de hooks, lecturas
@@ -173,7 +173,7 @@ un array puede parsear sin que el hook llegue a ejecutarse. La tabla `[hooks]` i
 }
 ```
 
-El servidor se monta al arrancar Olivares cuando
+El servidor se monta al arrancar Olivares AI cuando
 `OLIVARES_CODEX_HOOK_PEP_CONFIG` apunta a un JSON válido:
 
 ```json
@@ -183,7 +183,7 @@ El servidor se monta al arrancar Olivares cuando
 }
 ```
 
-Una instancia gobierna un tenant y la decisión procede del PDP ya configurado en Olivares. El
+Una instancia gobierna un tenant y la decisión procede del PDP ya configurado en Olivares AI. El
 cliente usa `OLIVARES_CODEX_HOOK_URL`, `OLIVARES_CODEX_HOOK_TOKEN`,
 `OLIVARES_CODEX_HOOK_TENANT`, `OLIVARES_CODEX_HOOK_AGENT`, `OLIVARES_CODEX_HOOK_ORG` y
 `OLIVARES_CODEX_HOOK_ACCOUNT`. Entregue esos valores mediante el gestor de procesos y secretos;
@@ -193,8 +193,8 @@ no los incruste en `hooks.json`.
 Sin confianza, Codex puede omitir un hook sin evento ni aviso: una instalación silenciosa no es
 evidencia de enforcement.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Se requiere reautenticación reforzada — AAL3 (hardware, resistente al phishing)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Se requiere reautenticación reforzada — AAL3 (hardware, resistente al phishing)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
 
 ## Uso por CLI
 
@@ -282,7 +282,7 @@ en un host donde el hook esté marcado como confiable.
 
 | Dónde | Qué se ve | Condición para que aparezca |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Fuente, modo, frecuencia, configuración no secreta y acciones Test/Save/Reload. | El alta persistida aparece de inmediato; los datos no. |
+| **Administration > Connectors** (`/console`) | Fuente, modo, frecuencia, configuración no secreta y acciones Test/Save/Reload. | El alta persistida aparece de inmediato; los datos no. |
 | **Health > Connectors** (`/health`) | Estado del conector, mensaje, tendencia y última actividad. | Tras recargar el roster. |
 | **Observability > Ingestion** (`/observability`) | Contadores por `olivares.codex`, tipos de observación y primera/última recepción. | Después de que `Gather` emita datos. Son contadores globales desde el arranque y se reinician. |
 | **Budgets** (`/stored-budgets`) | Consumo frente a cada límite de presupuesto guardado, calculado a partir del uso estimado de Analytics y, si se habilita, del coste diario facturado. | Credencial válida, `workspace_id` y APIs autorizadas; `costs` requiere su opt-in. |
@@ -294,10 +294,10 @@ No use el catálogo offline como prueba de que el panel de modelos contiene inve
 conector ofrece un catálogo al runtime, pero en este árbol no hay un consumidor de módulo que lo
 publique en esa pantalla.
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="Liveness, fiabilidad y dependencias de tu infraestructura — derivado de la actividad observada y del barrido de inactividad, nunca sondeando la infraestructura.">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="Liveness, fiabilidad y dependencias de tu infraestructura — derivado de la actividad observada y del barrido de inactividad, nunca sondeando la infraestructura.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto: registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto: registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="Liveness, fiabilidad y dependencias de tu infraestructura, derivado de la actividad observada y del barrido de inactividad, nunca sondeando la infraestructura.">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="Liveness, fiabilidad y dependencias de tu infraestructura, derivado de la actividad observada y del barrido de inactividad, nunca sondeando la infraestructura.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
 
 ## Uso profesional
 
@@ -324,7 +324,7 @@ publique en esa pantalla.
 | `requirements.toml` | **Impone restricciones del sistema** que el usuario no puede ampliar, incluida la confianza exclusiva en hooks administrados. |
 | `managed_config.toml` | **Establece defaults administrados.** No sustituye una restricción de `requirements.toml`. |
 | `codex-managed-config` | **Observa y compara drift.** Nunca corrige los ficheros del host. |
-| `olivares codex-hook` en `PreToolUse` o `PermissionRequest` | **Puede impedir la acción.** Codex no acepta un `permissionDecision=allow`; Olivares representa allow como no interferencia y una solicitud `ask` se traduce a negativa. |
+| `olivares codex-hook` en `PreToolUse` o `PermissionRequest` | **Puede impedir la acción.** Codex no acepta un `permissionDecision=allow`; Olivares AI representa allow como no interferencia y una solicitud `ask` se traduce a negativa. |
 | `PostToolUse` y eventos de ciclo de vida | **Evidencia con capacidad desigual.** Un bloqueo posterior no deshace una herramienta ya ejecutada y `SessionEnd` no tiene salida de veto. |
 | Receptor OTLP de Codex | **Recepción parcial en esta versión.** Cuenta y drena eventos; todavía no los transforma en sesiones ni hallazgos. |
 

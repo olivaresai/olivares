@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -412,10 +412,10 @@ func TestToolsCallRepinInsideVerifyWindowNeverBindsStalePin(t *testing.T) {
 			"mcp.tool", "search", rs.upstreamDescriptor, scopes, canon, pd, "", "")
 	}
 	recorded := journal.lastBinding()
-	switch {
-	case w.Code == http.StatusForbidden || w.Code == http.StatusServiceUnavailable:
+	switch w.Code {
+	case http.StatusForbidden, http.StatusServiceUnavailable:
 		// DENY under the racing re-pin is acceptable (fail-closed).
-	case w.Code == http.StatusOK:
+	case http.StatusOK:
 		if string(recorded.EffectDigest) == digestFor(pinB) {
 			t.Fatalf("TOCTOU: the evidence bound re-pinned pin B (%s) while authorization ran under pin A — false evidence", pinB.Fingerprint)
 		}

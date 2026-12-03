@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,6 +25,11 @@ type failClosedConfigLoaderCase struct {
 	empty   func(any) bool
 }
 
+// withheldConfigLoaderCases are the loaders of modules only the licensed build carries
+// (voice_config_enterprise_test.go adds voice's, deployexec_load_test.go deploy's and
+// inferenceproxyserver_test.go the inference proxy's).
+var withheldConfigLoaderCases []failClosedConfigLoaderCase
+
 func TestOperatorConfigLoadersFailClosed(t *testing.T) {
 	log := discardLog()
 	zero := func(want any) func(any) bool {
@@ -34,9 +39,6 @@ func TestOperatorConfigLoadersFailClosed(t *testing.T) {
 		{name: "admin actuator", envName: claudeAdminActuatorConfigEnv, load: func() (any, error) {
 			return loadClaudeAdminActuatorConfig(log)
 		}, empty: zero(claudeAdminActuatorConfig{})},
-		{name: "AgentCore export", envName: agentCoreExportConfigEnv, load: func() (any, error) {
-			return loadAgentCoreExportConfig(os.Getenv, log)
-		}, empty: zero(agentCoreExportConfig{})},
 		{name: "approval bridge", envName: "OLIVARES_APPROVAL_BRIDGE_CONFIG", load: func() (any, error) {
 			return loadApprovalBridgeConfig(log)
 		}, empty: zero(approvalBridgeConfig{})},
@@ -47,18 +49,12 @@ func TestOperatorConfigLoadersFailClosed(t *testing.T) {
 		{name: "hook PEP", envName: "OLIVARES_HOOK_PEP_CONFIG", load: func() (any, error) {
 			return loadHookPEPConfig(log)
 		}, empty: zero(hookpep.Config{Listen: "127.0.0.1:0"})},
-		{name: "deploy executor", envName: "OLIVARES_DEPLOY_EXECUTOR_CONFIG", load: func() (any, error) {
-			return loadDeployExecutorConfig(log)
-		}, empty: zero(deployExecutorConfig{})},
 		{name: "Claude eraser", envName: "OLIVARES_CLAUDE_ERASER_CONFIG", load: func() (any, error) {
 			return loadClaudeEraserConfig(log)
 		}, empty: zero(claudeEraserConfig{})},
 		{name: "HITL", envName: "OLIVARES_HITL_CONFIG", load: func() (any, error) {
 			return loadHITLConfig(log)
 		}, empty: zero(hitlConfig{})},
-		{name: "inference proxy", envName: "OLIVARES_INFERENCE_PROXY_CONFIG", load: func() (any, error) {
-			return loadInferenceProxyConfig(log)
-		}, empty: zero(inferenceProxyConfig{})},
 		{name: "agent gateway", envName: "OLIVARES_AGENT_GATEWAY_CONFIG", load: func() (any, error) {
 			return loadAgentGatewayConfig(log)
 		}, empty: zero(mcpgateway.Config{})},
@@ -83,13 +79,8 @@ func TestOperatorConfigLoadersFailClosed(t *testing.T) {
 		{name: "sources", envName: "OLIVARES_SOURCES_CONFIG", load: func() (any, error) {
 			return loadSourcesConfig(log)
 		}, empty: zero(sourcesConfig{})},
-		{name: "voice dispatch", envName: "OLIVARES_VOICE_DISPATCH_CONFIG", load: func() (any, error) {
-			return loadVoiceDispatchConfig(log)
-		}, empty: zero(voiceDispatchConfig{})},
-		{name: "voice call", envName: envVoiceCallConfig, load: func() (any, error) {
-			return loadVoiceCallConfig(log)
-		}, empty: zero(voiceCallConfig{})},
 	}
+	cases = append(cases, withheldConfigLoaderCases...)
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

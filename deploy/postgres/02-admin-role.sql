@@ -1,4 +1,4 @@
--- SPDX-FileCopyrightText: 2026 Olivares.AI
+-- SPDX-FileCopyrightText: 2026 Olivares AI
 -- SPDX-License-Identifier: AGPL-3.0-only
 -- Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 --
@@ -27,7 +27,7 @@
 --   psql "postgres://postgres@db:5432/postgres" -v ON_ERROR_STOP=1 \
 --        -v admin_password="$OLIVARES_ADMIN_PASSWORD" -f 02-admin-role.sql
 --
--- Then add the second pool to the control plane's own command line:
+-- Then add the second pool to the server's own command line:
 --   olivares serve --engine postgres \
 --     --dsn       "postgres://olivares_app:$OLIVARES_DB_PASSWORD@db:5432/olivares?sslmode=verify-full" \
 --     --admin-dsn "postgres://olivares_admin:$OLIVARES_ADMIN_PASSWORD@db:5432/olivares?sslmode=verify-full"

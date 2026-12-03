@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Static, network-free DIST-24-06 F2 publication contract.
@@ -95,6 +95,8 @@ for token in (
     "clean APK client verifies staged HTTPS repository",
     "clean apt client verifies promoted HTTPS repository",
     "olivares-packages.gpg", "cancel-in-progress: false",
+    # The rpm trees serve the policy package the rpm requires on a host with SELinux's targeted policy.
+    '--pattern "olivares-selinux_${RELEASE_VERSION}_linux_noarch.rpm"',
 ):
     assert token in workflow, token
 images = re.findall(r"--image\s+(\S+)", workflow)
@@ -190,7 +192,7 @@ for token in (
     "mutant immutable package collision",
     "previous canonical package", "FAKE_FAIL_KEY=stable/apt/dists/stable/InRelease",
     "positive promotion writes content before signed discovery roots",
-    "scripts/test-package-publish-pacman.sh", "18/18 cases green",
+    "scripts/test-package-publish-pacman.sh", "19/19 cases green",
 ):
     assert token in battery, token
 pacman_battery = read("scripts/test-package-publish-pacman.sh")
@@ -199,6 +201,7 @@ for token in (
     "case_unsigned_package", "case_database_names_other_bytes", "case_promote_needs_pacman_evidence",
     "case_render_then_publish_roots_last", "TEST ONLY", "case_tree_wholly_signed_by_another_key",
     "case_pacman_without_expected_fingerprint", "case_toplevel_pacman_tree_is_checked",
+    "case_render_under_a_long_tmpdir",
 ):
     assert token in pacman_battery, token
 
@@ -226,13 +229,24 @@ for target in ("lint:package-publish", "lint:package-publish:selftest"):
     assert f"  {target}:" in taskfile
     assert f"run: task {target}" in mainline
 
-for document in (
-    read("INSTALL.md"),
+# INSTALL.md shows only the install methods the release install gate qualifies (`supported-systems.py table
+# --check` refuses the package repositories' marker anywhere on it); every other method is kept word for word in
+# the install record (docs/install-record), which the Community export withholds, so its entry is read where the
+# tree carries it.
+# export-closure: absent-by-design docs/install-record/install/033-package-repositories.md — read only where docs/install-record is present; the export withholds the record
+documents = [
     read("docs/RELEASE-INSTALLER.md"),
     read("docs-site/src/content/docs/how-to/install-from-packages.md"),
-):
+]
+record = root / "docs/install-record/install/033-package-repositories.md"
+if (root / "docs/install-record").is_dir():
+    documents.append(record.read_text(encoding="utf-8"))
+# The release-engineering record says the repositories are proposed and no URL is live; the public
+# page names the repository and sends a host it does not serve yet to the verified release assets.
+for document in documents[:1] + documents[2:]:
     assert "Proposed package repositories" in document
     assert "No package-repository URL is live" in document
+assert "install from the verified release assets below." in documents[1]
 PY
 
 printf '%s\n' 'package publish contract: OK — custody, protected dispatch, staged reread, native evidence and roots-last rollback wired'

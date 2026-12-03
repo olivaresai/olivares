@@ -1,32 +1,32 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Battery for scripts/check-migration-contiguity.sh — the gate that refuses a GAP in a migration
 # directory.
 #
-# ⛔ POR QUÉ EXISTE ESTA BATERÍA, Y POR QUÉ LLEGA TARDE. El gate se escribió sin ninguna, y con
-# `ls` leía el DIRECTORIO EN DISCO en vez del árbol versionado. Los runners auto-alojados
-# reutilizan el mismo checkout entre corridas: `git checkout <sha>` deja bien lo RASTREADO, pero
-# la basura NO rastreada de la corrida anterior sigue ahí. Eso rompió `mainline-ci` y era
-# invisible para cualquier prueba que no fabricara esa condición a propósito — que es
-# exactamente lo que hace el caso «basura sin rastrear» de abajo.
+# ⛔ WHY THIS BATTERY EXISTS, AND WHY IT ARRIVES LATE. The gate was written without one, and with
+# `ls` it read the DIRECTORY ON DISK instead of the versioned tree. Self-hosted runners
+# reuse the same checkout between runs: `git checkout <sha>` leaves the TRACKED files right, but
+# the UNTRACKED garbage of the previous run is still there. That broke `mainline-ci` and was
+# invisible to any test that did not fabricate that condition on purpose — which is
+# exactly what the «untracked garbage» case below does.
 #
-# Cada caso verde va emparejado con el rojo que prueba que no pasó por casualidad, y los dos
-# casos que sostienen el arreglo se apoyan en un repositorio de verdad, no en un simulacro.
+# Every green case is paired with the red that proves it did not pass by chance, and the two
+# cases that hold up the fix lean on a real repository, not on a mock.
 set -u
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
-# ⛔ AISLAMIENTO DE ENTORNO GIT. Git EXPORTA `GIT_DIR` a los hooks desde todo worktree ENLAZADO
-# —o sea, desde cualquier sesion en paralelo— y `GIT_DIR` MANDA SOBRE `-C`: sin sanear, los
-# repositorios desechables que construye este banco son el repositorio VIVO de quien lo invoque.
-# MEDIDO el 2026-08-30 contra un repositorio de destino desechable, sin esta linea: el destino
-# recibio COMMITS. Falla cerrado: no poder aislar es «no he podido».
+# ⛔ GIT ENVIRONMENT ISOLATION. Git EXPORTS `GIT_DIR` to hooks from every LINKED worktree
+# —that is, from any parallel session— and `GIT_DIR` TAKES PRECEDENCE OVER `-C`: without sanitizing, the
+# throwaway repositories that this battery builds are the LIVE repository of whoever invokes it.
+# MEASURED on 2026-08-30 against a throwaway target repository, without this line: the target
+# received COMMITS. It fails closed: not being able to isolate is «could not».
 #
-# Este fichero es `#!/bin/sh`, asi que la ruta se resuelve por `$0` y no por `BASH_SOURCE` —
-# comprobado que `scripts/lib/git-env.sh` se sourcea limpio bajo dash.
+# This file is `#!/bin/sh`, so the path is resolved through `$0` and not `BASH_SOURCE` —
+# verified that `scripts/lib/git-env.sh` sources cleanly under dash.
 _olivares_git_env="${ROOT}/scripts/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -49,11 +49,11 @@ check() {
 	fi
 }
 
-# ⛔ EL GUION SE COPIA DENTRO DEL REPO DE JUGUETE, y no es comodidad: el gate resuelve su raíz
-# con `ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"`, así que mira SIEMPRE el
-# repositorio donde vive el fichero. Invocarlo desde fuera con otro `cwd` no prueba nada — lo
-# intenté y las ocho casillas dieron «no existe m», que es un NO_HE_PODIDO_MIRAR disfrazado de
-# rojo. Copiado dentro, `BASH_SOURCE` cae en el repo desechable y el gate mide lo que se le pide.
+# ⛔ THE SCRIPT IS COPIED INSIDE THE TOY REPO, and it is not a convenience: the gate resolves its root
+# with `ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"`, so it ALWAYS looks at the
+# repository where the file lives. Invoking it from outside with another `cwd` proves nothing — I
+# tried it and the eight boxes gave «m does not exist», which is a COULD_NOT_LOOK disguised as a
+# red. Copied inside, `BASH_SOURCE` falls in the throwaway repo and the gate measures what it is asked.
 repo="$WORK/r"
 mkdir -p "$repo/scripts" "$repo/m"
 cp "$SCRIPT" "$repo/scripts/"
@@ -62,37 +62,37 @@ GATE="scripts/$(basename "$SCRIPT")"
 for n in 001 002 003; do : > "$repo/m/${n}_x.up.sql"; done
 ( cd "$repo" && git add -A >/dev/null 2>&1 && git commit -qm base )
 
-corre() { ( cd "$repo" && env OLIVARES_MIGRATION_DIRS=m "$@" bash "$GATE" ) >"$WORK/out" 2>"$WORK/err"; rc=$?; }
+run_gate() { ( cd "$repo" && env OLIVARES_MIGRATION_DIRS=m "$@" bash "$GATE" ) >"$WORK/out" 2>"$WORK/err"; rc=$?; }
 
 echo "check-migration-contiguity — tracked tree, not the directory"
 
-corre
+run_gate
 [ "$rc" -eq 0 ] && grep -q 'CONTIGUOUS' "$WORK/out"
 check "three contiguous tracked migrations: CONTIGUOUS" "exit 0" $?
 
 grep -q 'tracked tree' "$WORK/out"
 check "the check SAYS where it read from (no silent fallback)" "declared mode" $?
 
-# GitHub pide el árbol que disparó el job, aunque HEAD haya avanzado en el checkout persistente.
-# Se prueban ambas respuestas y la tercera: limpio histórico, hueco en HEAD y ref irresoluble.
+# GitHub asks for the tree that triggered the job, even if HEAD has advanced in the persistent checkout.
+# Both answers and the third are tested: clean historical, gap at HEAD and unresolvable ref.
 clean_sha="$(git -C "$repo" rev-parse HEAD)"
 clean_short="$(printf '%.12s' "$clean_sha")"
 ( cd "$repo" && git rm -q m/002_x.up.sql && git commit -qm gap )
 gap_sha="$(git -C "$repo" rev-parse HEAD)"
-corre GITHUB_SHA="$clean_sha"
+run_gate GITHUB_SHA="$clean_sha"
 [ "$rc" -eq 0 ] && grep -q "requested tree ${clean_short}" "$WORK/out"
 check "clean GITHUB_SHA overrides a later HEAD with a gap" "requested tree" $?
 
-corre GITHUB_SHA="$gap_sha"
+run_gate GITHUB_SHA="$gap_sha"
 [ "$rc" -eq 1 ] && grep -q 'has gaps: 002' "$WORK/err"
 check "a gap in requested GITHUB_SHA still returns red" "missing 002" $?
 
-corre GITHUB_SHA=ffffffffffffffffffffffffffffffffffffffff
+run_gate GITHUB_SHA=ffffffffffffffffffffffffffffffffffffffff
 [ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK: cannot resolve' "$WORK/err"
 check "an unresolvable GITHUB_SHA returns 2, not a pass" "third response" $?
 
-# Mutante ejecutable: ignora el input y vuelve a HEAD. El SHA histórico limpio debe matarlo contra
-# el HEAD gappy; así la celda no puede pasar porque ambos árboles fueran casualmente iguales.
+# Executable mutant: it ignores the input and goes back to HEAD. The clean historical SHA must kill it against
+# the gappy HEAD; this way the cell cannot pass because both trees happened to be equal.
 mutant="$repo/scripts/check-migration-contiguity.head-mutant.sh"
 sed 's/^TREE_REF="${GITHUB_SHA:-HEAD}"$/TREE_REF=HEAD/' "$SCRIPT" > "$mutant"
 if cmp -s "$SCRIPT" "$mutant" || ! bash -n "$mutant"; then
@@ -106,85 +106,85 @@ check "TREE_REF=HEAD mutant dies against the historical SHA" "red mutant" $?
 
 git -C "$repo" checkout -q "$clean_sha"
 
-# ⛔ EL CASO QUE SOSTIENE TODO EL ARREGLO: basura NO rastreada del runner anterior.
-: > "$repo/m/009_dejado_por_la_corrida_anterior.up.sql"
-corre
+# ⛔ THE CASE THAT HOLDS UP THE WHOLE FIX: UNTRACKED garbage from the previous runner.
+: > "$repo/m/009_left_by_the_previous_run.up.sql"
+run_gate
 [ "$rc" -eq 0 ] && grep -q '001..003' "$WORK/out"
 check "an UNTRACKED .up.sql does not count (previous runner residue)" "ls-files, not ls" $?
 
-# y el control que prueba que el caso anterior no pasa por no mirar: la MISMA basura, rastreada,
-# sí abre un hueco y el gate lo acusa.
-( cd "$repo" && git add m/009_dejado_por_la_corrida_anterior.up.sql >/dev/null 2>&1 )
-corre
+# and the control that proves the previous case does not pass by not looking: the SAME garbage, tracked,
+# does open a gap and the gate flags it.
+( cd "$repo" && git add m/009_left_by_the_previous_run.up.sql >/dev/null 2>&1 )
+run_gate
 [ "$rc" -ne 0 ] && grep -q '004' "$WORK/err" 2>/dev/null || grep -q '004' "$WORK/out"
 check "the SAME migration, now tracked, DOES flag gap 004..008" "positive control" $?
-( cd "$repo" && git rm -q --cached m/009_dejado_por_la_corrida_anterior.up.sql >/dev/null 2>&1; rm -f m/009_dejado_por_la_corrida_anterior.up.sql )
+( cd "$repo" && git rm -q --cached m/009_left_by_the_previous_run.up.sql >/dev/null 2>&1; rm -f m/009_left_by_the_previous_run.up.sql )
 
-# una migración recién añadida al índice —el caso de quien la está escribiendo— SÍ cuenta.
-: > "$repo/m/004_la_que_estoy_escribiendo.up.sql"
-( cd "$repo" && git add m/004_la_que_estoy_escribiendo.up.sql >/dev/null 2>&1 )
-corre
+# a migration just added to the index —the case of whoever is writing it— DOES count.
+: > "$repo/m/004_the_one_i_am_writing.up.sql"
+( cd "$repo" && git add m/004_the_one_i_am_writing.up.sql >/dev/null 2>&1 )
+run_gate
 [ "$rc" -eq 0 ] && grep -q '001..004' "$WORK/out"
 check "a migration in the INDEX counts (ls-tree HEAD would miss it)" "indexed" $?
-( cd "$repo" && git rm -q --cached m/004_la_que_estoy_escribiendo.up.sql >/dev/null 2>&1; rm -f m/004_la_que_estoy_escribiendo.up.sql )
+( cd "$repo" && git rm -q --cached m/004_the_one_i_am_writing.up.sql >/dev/null 2>&1; rm -f m/004_the_one_i_am_writing.up.sql )
 
-# hueco real, rastreado: rojo
+# real gap, tracked: red
 : > "$repo/m/006_x.up.sql"
 ( cd "$repo" && git add -A >/dev/null 2>&1 )
-corre
+run_gate
 [ "$rc" -ne 0 ]
 check "a REAL gap still returns red" "missing 004..005" $?
 ( cd "$repo" && git rm -q --cached m/006_x.up.sql >/dev/null 2>&1; rm -f m/006_x.up.sql )
 
-# Fuera de un repositorio: repliegue a disco, DECLARADO. GITHUB_SHA se deja puesto a propósito:
-# el export puede heredar el input de Actions y su ausencia de `.git` NO debe convertirse en rc=2.
-plano="$WORK/p"; mkdir -p "$plano/m"
-for n in 001 002; do : > "$plano/m/${n}_x.up.sql"; done
-( mkdir -p "$plano/scripts" && cp "$SCRIPT" "$plano/scripts/" && cd "$plano" \
+# Outside a repository: fallback to disk, DECLARED. GITHUB_SHA is left set on purpose:
+# the export can inherit the Actions input and its lack of `.git` must NOT turn into rc=2.
+flat="$WORK/p"; mkdir -p "$flat/m"
+for n in 001 002; do : > "$flat/m/${n}_x.up.sql"; done
+( mkdir -p "$flat/scripts" && cp "$SCRIPT" "$flat/scripts/" && cd "$flat" \
 	&& env OLIVARES_MIGRATION_DIRS=m GITHUB_SHA=ffffffffffffffffffffffffffffffffffffffff \
 	bash "$GATE" ) >"$WORK/out" 2>&1; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'directory on disk' "$WORK/out"
 check "no repository + GITHUB_SHA: disk fallback is DECLARED" "export without git" $?
 
-# un directorio que no existe es NO_HE_PODIDO_MIRAR, no un verde
-( cd "$repo" && env OLIVARES_MIGRATION_DIRS=no-existe bash "$GATE" ) >"$WORK/out" 2>"$WORK/err"; rc=$?
+# a directory that does not exist is COULD_NOT_LOOK, not a green
+( cd "$repo" && env OLIVARES_MIGRATION_DIRS=does-not-exist bash "$GATE" ) >"$WORK/out" 2>"$WORK/err"; rc=$?
 [ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK' "$WORK/err"
 check "a missing directory returns 2, not 0" "third response" $?
 
-# ⛔ LA TERCERA RESPUESTA, Y SUS DOS MITADES. En el export publicado el modulo entero se
-# cura fuera, asi que la pata no tiene sujeto y NUNCA lo tendra: rc=2 alli es ruido y tumba
-# el job del CI publico. Los dos casos van juntos a proposito — el verde solo significa algo
-# si el mutante que cambia la clasificacion vuelve a poner el rc=2.
-publico="$WORK/exportado"
-mkdir -p "$publico/scripts"
-cp "$ROOT/scripts/hub-leg.sh" "$publico/scripts/hub-leg.sh"
-bash "$ROOT/scripts/hub-leg.sh" --marker-signature > "$publico/PUBLIC-EXPORT.md"
-cp "$SCRIPT" "$publico/scripts/check-migration-contiguity.sh"
-( cd "$publico" && git init -q . && git config user.email t@t && git config user.name t )
+# ⛔ THE THIRD ANSWER, AND ITS TWO HALVES. In the published export the whole module is
+# cured away, so the leg has no subject and NEVER will: rc=2 there is noise and brings down
+# the job of the public CI. The two cases go together on purpose — the green only means something
+# if the mutant that changes the classification puts the rc=2 back.
+public_tree="$WORK/exported"
+mkdir -p "$public_tree/scripts"
+cp "$ROOT/scripts/hub-leg.sh" "$public_tree/scripts/hub-leg.sh"
+bash "$ROOT/scripts/hub-leg.sh" --marker-signature > "$public_tree/PUBLIC-EXPORT.md"
+cp "$SCRIPT" "$public_tree/scripts/check-migration-contiguity.sh"
+( cd "$public_tree" && git init -q . && git config user.email t@t && git config user.name t )
 
-( cd "$publico" && bash scripts/check-migration-contiguity.sh ) >"$WORK/out" 2>"$WORK/err"; rc=$?
+( cd "$public_tree" && bash scripts/check-migration-contiguity.sh ) >"$WORK/out" 2>"$WORK/err"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'SCOPED' "$WORK/out"
 check "public export without the module: SCOPED rc 0, not 2 that fails the job" "third response" $?
 
-# MUTANTE: el MISMO arbol deja de ser publico en cuanto aparece un camino hub-only. Si el
-# rc siguiera siendo 0 aqui, la excepcion seria un comodin y no una respuesta acotada.
-mkdir -p "$publico/design"
-( cd "$publico" && bash scripts/check-migration-contiguity.sh ) >"$WORK/out" 2>"$WORK/err"; rc=$?
+# MUTANT: the SAME tree stops being public as soon as a hub-only path appears. If the
+# rc kept being 0 here, the exception would be a wildcard and not a bounded answer.
+mkdir -p "$public_tree/design"
+( cd "$public_tree" && bash scripts/check-migration-contiguity.sh ) >"$WORK/out" 2>"$WORK/err"; rc=$?
 [ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK' "$WORK/err"
 check "classifier->hub mutant: returns 2 again" "third response" $?
-rmdir "$publico/design"
+rmdir "$public_tree/design"
 
-# Y la excepcion es SOLO para el sujeto POR DEFECTO: apuntar la pata a otro sitio en el
-# mismo arbol publico sigue siendo un 2, porque ahi el error es de quien la apunto.
-( cd "$publico" && env OLIVARES_MIGRATION_DIRS=no-existe bash scripts/check-migration-contiguity.sh ) \
+# And the exception is ONLY for the DEFAULT subject: pointing the leg elsewhere in the
+# same public tree is still a 2, because there the error belongs to whoever pointed it.
+( cd "$public_tree" && env OLIVARES_MIGRATION_DIRS=does-not-exist bash scripts/check-migration-contiguity.sh ) \
 	>"$WORK/out" 2>"$WORK/err"; rc=$?
 [ "$rc" -eq 2 ]
 check "in the export, a NONDEFAULT subject still returns 2" "third response" $?
 
 # A partial, failed Git read must preserve diagnostics and refuse classification.
-falso_git="$WORK/bin"
-mkdir -p "$falso_git"
-cat > "$falso_git/git" <<'FAKE'
+fake_git="$WORK/bin"
+mkdir -p "$fake_git"
+cat > "$fake_git/git" <<'FAKE'
 #!/usr/bin/env bash
 # Only the tree listing fails; other Git operations retain their actual behavior.
 if [ "${1:-}" = "ls-tree" ]; then
@@ -196,11 +196,11 @@ if [ "${1:-}" = "ls-tree" ]; then
 fi
 exec /usr/bin/env -u PATH_FAKE "$OLIVARES_REAL_GIT" "$@"
 FAKE
-chmod +x "$falso_git/git"
+chmod +x "$fake_git/git"
 OLIVARES_REAL_GIT="$(command -v git)"
 export OLIVARES_REAL_GIT
 
-( cd "$repo" && env OLIVARES_MIGRATION_DIRS=m GITHUB_SHA="$(cd "$repo" && command git rev-parse HEAD)" 	PATH="$falso_git:$PATH" bash "$GATE" ) >"$WORK/out" 2>"$WORK/err"; rc=$?
+( cd "$repo" && env OLIVARES_MIGRATION_DIRS=m GITHUB_SHA="$(cd "$repo" && command git rev-parse HEAD)" 	PATH="$fake_git:$PATH" bash "$GATE" ) >"$WORK/out" 2>"$WORK/err"; rc=$?
 [ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK' "$WORK/err" && grep -q 'ls-tree' "$WORK/err" \
 	&& grep -q 'synthetic tree read failure' "$WORK/err"
 check "partial failed ls-tree: rc 2 COULD NOT LOOK" "partial read" $?

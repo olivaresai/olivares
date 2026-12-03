@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,12 +19,12 @@ import (
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 // openCodeComponentsRun is a stored OpenCode run whose launch spec carries the
 // account configuration directory and the driver's own inline configuration.
-func openCodeComponentsRun(t *testing.T, files []skills.DeliveryFile) (*Module, model.TenantID, string, string) {
+func openCodeComponentsRun(t *testing.T, files []skillset.DeliveryFile) (*Module, model.TenantID, string, string) {
 	t.Helper()
 	runner := &fakeRunner{initSID: "opencode-components"}
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
@@ -35,16 +35,16 @@ func openCodeComponentsRun(t *testing.T, files []skills.DeliveryFile) (*Module, 
 	if err := mutateRunForWorkTest(m, tenant, run.RunRef, func(r model.Record) { r[colRunProfileDriver] = providerDriverOpenCode }); err != nil {
 		t.Fatal(err)
 	}
-	members := make([]skills.SelectedMember, 0, len(files))
+	members := make([]skillset.SelectedMember, 0, len(files))
 	for _, f := range files {
 		name := f.Kind + ":" + strings.TrimSuffix(f.Path, ".md")
 		if f.Kind == "" {
 			name = filepath.Dir(f.Path) // a portable skill's member name is its folder
 		}
-		members = append(members, skills.SelectedMember{Kind: f.Kind, Name: name})
+		members = append(members, skillset.SelectedMember{Kind: f.Kind, Name: name})
 	}
 	root := t.TempDir()
-	if err := m.UseSessionSkills(sessionSkillsFixture{selection: skills.Selection{Digest: "fixture", Members: members}, files: files}, root); err != nil {
+	if err := m.UseSessionSkills(sessionSkillsFixture{selection: skillset.Selection{Digest: "fixture", Members: members}, files: files}, root); err != nil {
 		t.Fatal(err)
 	}
 	return m, tenant, run.RunRef, root
@@ -71,7 +71,7 @@ func splitTestFrontmatter(t *testing.T, b []byte) (map[string]any, string) {
 func TestRuntimeOpenCodeComponentsUseHomeOpenCodeAndInstructions(t *testing.T) {
 	agent := "---\nname: review\ndescription: \"Reviews: code\"\ntools: Read, Grep, Glob\nmodel: sonnet\ncolor: blue\n---\nYou review code.\n"
 	command := "---\ndescription: Review a change\nallowed-tools: Bash(git diff:*)\nargument-hint: [file]\nmodel: sonnet\n---\nReview $ARGUMENTS.\n"
-	m, tenant, runRef, _ := openCodeComponentsRun(t, []skills.DeliveryFile{
+	m, tenant, runRef, _ := openCodeComponentsRun(t, []skillset.DeliveryFile{
 		{Kind: "agent", Path: "review.md", Bytes: []byte(agent), Mode: 0444},
 		{Kind: "command", Path: "review.md", Bytes: []byte(command), Mode: 0444},
 		{Kind: "rule", Path: "selection.md", Bytes: []byte("project rule"), Mode: 0444},
@@ -155,31 +155,31 @@ func TestRuntimeOpenCodeComponentsUseHomeOpenCodeAndInstructions(t *testing.T) {
 func TestRuntimeOpenCodeComponentsRefuseUngovernedContentBeforeWriting(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		file   skills.DeliveryFile
+		file   skillset.DeliveryFile
 		reason string
 	}{
-		{"shell", skills.DeliveryFile{Kind: "command", Path: "diff.md", Bytes: []byte("---\ndescription: d\n---\nChanges: !`git diff`\n")}, "shell"},
-		{"shell-no-frontmatter", skills.DeliveryFile{Kind: "command", Path: "diff.md", Bytes: []byte("Changes: !`git diff`\n")}, "shell"},
-		{"file", skills.DeliveryFile{Kind: "command", Path: "read.md", Bytes: []byte("Summarize @README.md\n")}, "file reference"},
-		{"file-in-parens", skills.DeliveryFile{Kind: "command", Path: "read.md", Bytes: []byte("Summarize (@.env)\n")}, "file reference"},
+		{"shell", skillset.DeliveryFile{Kind: "command", Path: "diff.md", Bytes: []byte("---\ndescription: d\n---\nChanges: !`git diff`\n")}, "shell"},
+		{"shell-no-frontmatter", skillset.DeliveryFile{Kind: "command", Path: "diff.md", Bytes: []byte("Changes: !`git diff`\n")}, "shell"},
+		{"file", skillset.DeliveryFile{Kind: "command", Path: "read.md", Bytes: []byte("Summarize @README.md\n")}, "file reference"},
+		{"file-in-parens", skillset.DeliveryFile{Kind: "command", Path: "read.md", Bytes: []byte("Summarize (@.env)\n")}, "file reference"},
 		//: typed arguments would complete the interpolation.
 		// An opener left open is closed by a typed backtick (review of).
-		{"unclosed-opener", skills.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run !`git log $ARGUMENTS\n")}, "shell"},
-		{"splice-bang", skills.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run !$ARGUMENTS\n")}, "placeholder"},
-		{"splice-backtick", skills.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run `$ARGUMENTS` now.\n")}, "placeholder"},
-		{"splice-file", skills.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("See ($1@x)\n")}, "placeholder"},
+		{"unclosed-opener", skillset.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run !`git log $ARGUMENTS\n")}, "shell"},
+		{"splice-bang", skillset.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run !$ARGUMENTS\n")}, "placeholder"},
+		{"splice-backtick", skillset.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run `$ARGUMENTS` now.\n")}, "placeholder"},
+		{"splice-file", skillset.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("See ($1@x)\n")}, "placeholder"},
 		// OpenCode replaces $N before $ARGUMENTS, so removing an empty $1 can form a
 		// $ARGUMENTS that the splice check never saw (review of).
-		{"hidden-shell", skills.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run !$ARG$1UMENTS`id`\n")}, "placeholder"},
-		{"hidden-file", skills.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run $ARG$1UMENTS@/etc/passwd\n")}, "placeholder"},
-		{"builtin-agent", skills.DeliveryFile{Kind: "agent", Path: "build.md", Bytes: []byte("---\ndescription: d\n---\nx\n")}, "built-in"},
-		{"agent-tools-map", skills.DeliveryFile{Kind: "agent", Path: "review.md", Bytes: []byte("---\ndescription: d\ntools:\n  bash: true\n---\nx\n")}, "tools"},
-		{"scoped-rule", skills.DeliveryFile{Kind: "rule", Scoped: true, Path: "selection.md", Bytes: []byte("rule")}, "path-scoped rules"},
-		{"importing-rule", skills.DeliveryFile{Kind: "rule", Imports: true, Path: "selection.md", Bytes: []byte("@x.md")}, "rules with file imports"},
+		{"hidden-shell", skillset.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run !$ARG$1UMENTS`id`\n")}, "placeholder"},
+		{"hidden-file", skillset.DeliveryFile{Kind: "command", Path: "run.md", Bytes: []byte("Run $ARG$1UMENTS@/etc/passwd\n")}, "placeholder"},
+		{"builtin-agent", skillset.DeliveryFile{Kind: "agent", Path: "build.md", Bytes: []byte("---\ndescription: d\n---\nx\n")}, "built-in"},
+		{"agent-tools-map", skillset.DeliveryFile{Kind: "agent", Path: "review.md", Bytes: []byte("---\ndescription: d\ntools:\n  bash: true\n---\nx\n")}, "tools"},
+		{"scoped-rule", skillset.DeliveryFile{Kind: "rule", Scoped: true, Path: "selection.md", Bytes: []byte("rule")}, "path-scoped rules"},
+		{"importing-rule", skillset.DeliveryFile{Kind: "rule", Imports: true, Path: "selection.md", Bytes: []byte("@x.md")}, "rules with file imports"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.file.Mode = 0444
-			m, tenant, runRef, root := openCodeComponentsRun(t, []skills.DeliveryFile{tc.file})
+			m, tenant, runRef, root := openCodeComponentsRun(t, []skillset.DeliveryFile{tc.file})
 			spec := LaunchSpec{Dir: t.TempDir(), Isolation: IsolationNative, Confinement: &confine.Policy{}, Env: []EnvVar{{Name: envUserHome, Value: t.TempDir()}}}
 			err := m.prepareSessionSkills(t.Context(), t.Context(), tenant, runRef, CreateRunParams{}, &spec)
 			var refusal *runErr
@@ -197,7 +197,7 @@ func TestRuntimeOpenCodeComponentsRefuseUngovernedContentBeforeWriting(t *testin
 // name hides it (command/index.ts: if (commands[item.name]) continue). The same
 // ambiguous alias Claude Code refuses is refused for OpenCode (review of).
 func TestRuntimeOpenCodeRefusesASkillAndCommandWithOneSlashName(t *testing.T) {
-	m, tenant, runRef, root := openCodeComponentsRun(t, []skills.DeliveryFile{
+	m, tenant, runRef, root := openCodeComponentsRun(t, []skillset.DeliveryFile{
 		{Path: "review/SKILL.md", Bytes: []byte("---\nname: review\ndescription: d\n---\nskill\n"), Mode: 0444},
 		{Kind: "command", Path: "review.md", Bytes: []byte("command\n"), Mode: 0444},
 	})
@@ -340,7 +340,7 @@ func TestRuntimeOpenCodeRefusesSkillsWhoseCommandFormRunsOutsideApprovals(t *tes
 				folder = filepath.Join(base, tc.folder)
 			}
 			body := "---\nname: research\ndescription: d\n---\n" + strings.ReplaceAll(tc.body, "{outside}", strings.TrimPrefix(outside, "/")) + "\n"
-			m, tenant, runRef, root := openCodeComponentsRun(t, []skills.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte(body), Mode: 0444},
+			m, tenant, runRef, root := openCodeComponentsRun(t, []skillset.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte(body), Mode: 0444},
 				{Kind: "agent", Path: "reviewer.md", Bytes: []byte("---\ndescription: d\n---\nreview\n"), Mode: 0444}})
 			spec := LaunchSpec{Dir: folder, Isolation: IsolationNative, Confinement: &confine.Policy{}, Env: []EnvVar{{Name: envUserHome, Value: t.TempDir()}}}
 			ctx, cancel := context.WithCancel(t.Context())

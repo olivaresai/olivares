@@ -1,11 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement, ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import './i18n'
 
 const { api, mcp, runs, authState } = vi.hoisted(() => ({
@@ -14,6 +18,7 @@ const { api, mcp, runs, authState } = vi.hoisted(() => ({
     putSecret: vi.fn(),
     deleteSecret: vi.fn(),
     listSources: vi.fn(),
+    listMembers: vi.fn(),
   },
   mcp: { get: vi.fn() },
   runs: { listRuns: vi.fn() },
@@ -40,9 +45,8 @@ vi.mock('./mcp-gateway-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./mcp-gateway-api')>()
   return { ...actual, mcpGatewayApi: mcp }
 })
-vi.mock('@/features/agentops/api', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/sessions/api')>()
   return { ...actual, agentOpsApi: runs }
 })
 
@@ -74,11 +78,150 @@ beforeEach(() => {
   authState.can = () => true
   api.listSecrets.mockResolvedValue({ secrets: [], sealer_available: true })
   api.listSources.mockResolvedValue({ sources: [] })
+  api.listMembers.mockResolvedValue({ items: [], has_more: false })
   mcp.get.mockResolvedValue({ servers: [] })
   runs.listRuns.mockResolvedValue({ items: [], has_more: false })
 })
 
 describe('SecretsTab', () => {
+  it('shows the reported last use, person and session separately from current references', async () => {
+    api.listSecrets.mockResolvedValue({
+      ...oneSecret,
+      secrets: [
+        {
+          ...oneSecret.secrets[0],
+          last_used_at: '2026-06-12T12:00:00Z',
+          used_by: 'engine',
+          last_used_by_person: 'person-marta',
+          last_used_in_session: 'session-accounting',
+        },
+      ],
+    })
+    const { container } = wrap(<SecretsTab />)
+    await screen.findByRole('columnheader', { name: 'Last used' })
+    expect(await screen.findByText('Person: person-marta')).toBeInTheDocument()
+    expect(screen.getByText('Session: session-accounting')).toBeInTheDocument()
+    expect(
+      container.querySelector('time[datetime="2026-06-12T12:00:00Z"]'),
+    ).toBeInTheDocument()
+  })
+
+  it('names the person who last used a secret by email, as its grants do', async () => {
+    api.listMembers.mockResolvedValue({
+      items: [{ user_id: 'person-marta', email: 'marta@example.test' }],
+      has_more: false,
+    })
+    api.listSecrets.mockResolvedValue({
+      ...oneSecret,
+      secrets: [
+        {
+          ...oneSecret.secrets[0],
+          last_used_at: '2026-06-12T12:00:00Z',
+          used_by: 'person',
+          last_used_by_person: 'person-marta',
+        },
+      ],
+    })
+    wrap(<SecretsTab />)
+    expect(
+      await screen.findByText('Person: marta@example.test'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/person-marta/)).not.toBeInTheDocument()
+  })
+
+  it('names a person past the first page of the organization who last used a secret, by name and address', async () => {
+    api.listMembers.mockImplementation(
+      async (_secondFactors?: boolean, cursor?: string) =>
+        cursor === 'page-2'
+          ? {
+              items: [
+                {
+                  user_id: 'person-noah',
+                  email: 'noah@example.test',
+                  display_name: 'Noah Bennett',
+                },
+              ],
+              has_more: false,
+            }
+          : {
+              items: [{ user_id: 'person-marta', email: 'marta@example.test' }],
+              has_more: true,
+              cursor: 'page-2',
+            },
+    )
+    api.listSecrets.mockResolvedValue({
+      ...oneSecret,
+      secrets: [
+        {
+          ...oneSecret.secrets[0],
+          last_used_at: '2026-06-12T12:00:00Z',
+          used_by: 'person',
+          last_used_by_person: 'person-noah',
+        },
+      ],
+    })
+    wrap(<SecretsTab />)
+    expect(
+      await screen.findByText('Person: Noah Bennett · noah@example.test'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/person-noah/)).not.toBeInTheDocument()
+  })
+
+  it('gives the focus back to what opened a dialog when it closes: New secret, Rotate and Delete', async () => {
+    api.listSecrets.mockResolvedValue(oneSecret)
+    const user = userEvent.setup()
+    wrap(<SecretsTab />)
+    // New secret, closed with Escape.
+    const add = await screen.findByRole('button', { name: 'New secret' })
+    await user.click(add)
+    expect(
+      await screen.findByRole('dialog', { name: 'New secret' }),
+    ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(add).toHaveFocus())
+    // Rotate, closed with its Cancel.
+    const rotate = screen.getByRole('button', { name: 'Rotate' })
+    await user.click(rotate)
+    const dialog = await screen.findByRole('dialog', { name: 'Rotate secret' })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(rotate).toHaveFocus())
+    // Delete, closed with Escape.
+    const remove = screen.getByRole('button', { name: 'Delete' })
+    await user.click(remove)
+    expect(
+      await screen.findByRole('dialog', { name: 'Delete secret' }),
+    ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(remove).toHaveFocus())
+  })
+
+  it('does not call missing last-use metadata never used', async () => {
+    api.listSecrets.mockResolvedValue(oneSecret)
+    wrap(<SecretsTab />)
+    expect(await screen.findByText('No use reported')).toBeInTheDocument()
+    expect(screen.queryByText(/never used/i)).not.toBeInTheDocument()
+  })
+
+  it('shows an engine opening without inventing a person or a session', async () => {
+    api.listSecrets.mockResolvedValue({
+      ...oneSecret,
+      secrets: [
+        {
+          ...oneSecret.secrets[0],
+          last_used_at: '2026-06-12T12:00:00Z',
+          used_by: 'engine',
+        },
+      ],
+    })
+    wrap(<SecretsTab />)
+    expect(await screen.findByText('Engine')).toBeInTheDocument()
+    expect(screen.queryByText(/^Person:/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Session:/)).not.toBeInTheDocument()
+  })
+
   it('admits tenant admins without global authority and reads the captured tenant', async () => {
     authState.isSuperadmin = false
     wrap(<SecretsTab scope="tenant" />)
@@ -166,6 +309,36 @@ describe('SecretsTab', () => {
     expect(
       within(folder).getByRole('button', { name: /store:gdrive\/token/ }),
     ).toBeInTheDocument()
+  })
+
+  // A secret is of one of two kinds, and every secret this panel holds is the one agents
+  // use: it says so in the person's words, in each place the panel serves and in the
+  // dialog that enters one, and nothing in it reads a value back.
+  it('says the kind of secret it holds: agents use it; nobody reads it', async () => {
+    const kind =
+      'Agents use it; nobody reads it: the engine opens these secrets to use them, and no one reads them back, administrators included.'
+    api.listSecrets.mockResolvedValue(oneSecret)
+    const user = userEvent.setup()
+    const view = wrap(<SecretsTab />)
+    const folder = await screen.findByRole('rowgroup', { name: 'gdrive/' })
+    expect(screen.getByText(kind)).toBeInTheDocument()
+    expect(
+      within(folder).queryByRole('button', { name: /reveal|show|read/i }),
+    ).toBeNull()
+    await user.click(screen.getByRole('button', { name: /new secret/i }))
+    expect(
+      within(await screen.findByRole('dialog')).getByText(kind),
+    ).toBeInTheDocument()
+    view.unmount()
+
+    authState.isSuperadmin = false
+    api.listSecrets.mockResolvedValue({ secrets: [], sealer_available: true })
+    for (const namespace of ['env/', 'mcp/', 'credential/'] as const) {
+      const panel = wrap(<SecretsTab scope="tenant" namespace={namespace} />)
+      expect(await screen.findByText(/no secrets yet/i)).toBeInTheDocument()
+      expect(screen.getByText(kind)).toBeInTheDocument()
+      panel.unmount()
+    }
   })
 
   it('never renders a value, even one a server would wrongly send', async () => {
@@ -345,23 +518,17 @@ describe('SecretsTab', () => {
     ).toBeInTheDocument()
   })
 
-  it('lists the MCP servers that use a credential handle', async () => {
-    authState.isSuperadmin = false
+  it('names the edition of the managed roster without reading it', async () => {
     api.listSecrets.mockResolvedValue({
       secrets: [{ name: 'mcp/github', hint: 'm1' }],
       sealer_available: true,
     })
-    mcp.get.mockResolvedValue({
-      servers: [{ name: 'github-server', credential_ref: 'store:mcp/github' }],
-    })
     wrap(<SecretsTab scope="tenant" />)
     const folder = await screen.findByRole('rowgroup', { name: 'mcp/' })
-    expect(await within(folder).findByText('github-server')).toBeInTheDocument()
-    expect(mcp.get).toHaveBeenCalledWith(
-      expect.objectContaining({ tenant: 't1' }),
-    )
-    expect(api.listSources).not.toHaveBeenCalled()
-    expect(runs.listRuns).not.toHaveBeenCalled()
+    expect(
+      await within(folder).findByText(/Olivares AI Engineer/i),
+    ).toBeInTheDocument()
+    expect(mcp.get).not.toHaveBeenCalled()
   })
 
   it('shows an empty state when there are no secrets', async () => {
@@ -438,32 +605,6 @@ describe('SecretsTab', () => {
     expect(within(dialog).queryByText(/no session/i)).toBeNull()
   })
 
-  it('names the MCP servers that use a credential handle when deleting it', async () => {
-    authState.isSuperadmin = false
-    api.listSecrets.mockResolvedValue({
-      secrets: [{ name: 'mcp/github', hint: 'm1' }],
-      sealer_available: true,
-    })
-    mcp.get.mockResolvedValue({
-      servers: [
-        {
-          id: 'srv_1',
-          name: 'github-server',
-          credential_ref: 'store:mcp/github',
-        },
-      ],
-    })
-    const user = userEvent.setup()
-    wrap(<SecretsTab scope="tenant" />)
-    const folder = await screen.findByRole('rowgroup', { name: 'mcp/' })
-    await within(folder).findByText('github-server')
-    await user.click(within(folder).getByRole('button', { name: /delete/i }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('github-server')).toBeInTheDocument()
-    expect(within(dialog).getByText(/MCP server that/i)).toBeInTheDocument()
-    expect(within(dialog).queryByText(/connector/i)).toBeNull()
-  })
-
   it('creates a secret with a name + value (PUT)', async () => {
     api.putSecret.mockResolvedValue({
       name: 'slack/webhook',
@@ -485,11 +626,86 @@ describe('SecretsTab', () => {
       within(dialog).getByRole('button', { name: /save secret/i }),
     )
     await waitFor(() =>
-      expect(api.putSecret).toHaveBeenCalledWith({
-        name: 'slack/webhook',
-        value: 's3cr3t-value',
-        description: 'Alerts',
+      expect(api.putSecret).toHaveBeenCalledWith(
+        {
+          name: 'slack/webhook',
+          value: 's3cr3t-value',
+          description: 'Alerts',
+        },
+        undefined,
+        { tenant: 't1' },
+      ),
+    )
+  })
+
+  it('stores env/NAME whether the session store name is typed as env/NAME or NAME, and never stores env/env/', async () => {
+    authState.isSuperadmin = false
+    api.putSecret.mockImplementation(async (body: { name: string }) => ({
+      name: body.name,
+      hint: 'e1f2a3',
+      description: '',
+      created_at: '',
+      updated_at: '',
+    }))
+    const user = userEvent.setup()
+    wrap(<SecretsTab scope="tenant" namespace="env/" />)
+
+    // Typing env/BILLING_API_TOKEN without clearing first keeps one env/ prefix.
+    await user.click(await screen.findByRole('button', { name: /new secret/i }))
+    let dialog = screen.getByRole('dialog')
+    let name = within(dialog).getByLabelText(/^name/i)
+    expect(name).toHaveValue('')
+    await user.type(name, 'env/BILLING_API_TOKEN')
+    await user.type(
+      within(dialog).getByLabelText(/^value/i),
+      'fixture-billing-token',
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: /save secret/i }),
+    )
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(api.putSecret).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: 'env/BILLING_API_TOKEN',
+        value: 'fixture-billing-token',
       }),
+      'tenant',
+      expect.objectContaining({ tenant: 't1' }),
+    )
+
+    // Typing BILLING_API_TOKEN alone also stores env/BILLING_API_TOKEN, while
+    // an explicit env/env/… name refuses to save.
+    await user.click(screen.getByRole('button', { name: /new secret/i }))
+    dialog = screen.getByRole('dialog')
+    name = within(dialog).getByLabelText(/^name/i)
+    await user.type(
+      within(dialog).getByLabelText(/^value/i),
+      'fixture-billing-token',
+    )
+    await user.type(name, 'env/env/BILLING_API_TOKEN')
+    expect(
+      within(dialog).getByRole('button', { name: /save secret/i }),
+    ).toBeDisabled()
+    await user.clear(name)
+    await user.type(name, 'BILLING_API_TOKEN')
+    await user.click(
+      within(dialog).getByRole('button', { name: /save secret/i }),
+    )
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(api.putSecret).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: 'env/BILLING_API_TOKEN',
+        value: 'fixture-billing-token',
+      }),
+      'tenant',
+      expect.objectContaining({ tenant: 't1' }),
+    )
+    expect(api.putSecret).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: expect.stringMatching(/^env\/env\//),
+      }),
+      expect.anything(),
+      expect.anything(),
     )
   })
 
@@ -513,11 +729,15 @@ describe('SecretsTab', () => {
     await user.type(desc, 'Rotated label')
     await user.click(within(dialog).getByRole('button', { name: /^rotate$/i }))
     await waitFor(() =>
-      expect(api.putSecret).toHaveBeenCalledWith({
-        name: 'gdrive/token',
-        value: '',
-        description: 'Rotated label',
-      }),
+      expect(api.putSecret).toHaveBeenCalledWith(
+        {
+          name: 'gdrive/token',
+          value: '',
+          description: 'Rotated label',
+        },
+        undefined,
+        { tenant: 't1' },
+      ),
     )
   })
 
@@ -534,7 +754,54 @@ describe('SecretsTab', () => {
     ).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: /delete/i }))
     await waitFor(() =>
-      expect(api.deleteSecret).toHaveBeenCalledWith('gdrive/token'),
+      expect(api.deleteSecret).toHaveBeenCalledWith('gdrive/token', undefined, {
+        tenant: 't1',
+      }),
+    )
+  })
+})
+
+// scripts/check-tenant-bound-writes.sh: a write paused offline and resumed
+// after a tenant switch goes out with the tenant that started it, never the
+// new one. The global store's tab is not keyed by the tenant, so it stays
+// mounted across the switch and its paused delete resumes.
+describe('SecretsTab — a paused write keeps its tenant', () => {
+  afterEach(() => {
+    onlineManager.setOnline(true)
+    authState.activeTenant = 't1'
+  })
+
+  it('deletes the global secret with the tenant that asked', async () => {
+    api.listSecrets.mockResolvedValue(oneSecret)
+    api.deleteSecret.mockResolvedValue(undefined)
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <SecretsTab />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /delete/i }))
+    const dialog = await screen.findByRole('dialog')
+    onlineManager.setOnline(false)
+    await user.click(within(dialog).getByRole('button', { name: /delete/i }))
+    expect(api.deleteSecret).not.toHaveBeenCalled()
+
+    authState.activeTenant = 't2'
+    view.rerender(tree())
+    act(() => onlineManager.setOnline(true))
+    await waitFor(() =>
+      expect(api.deleteSecret).toHaveBeenCalledWith('gdrive/token', undefined, {
+        tenant: 't1',
+      }),
+    )
+    expect(api.deleteSecret).not.toHaveBeenCalledWith(
+      'gdrive/token',
+      undefined,
+      expect.objectContaining({ tenant: 't2' }),
     )
   })
 })

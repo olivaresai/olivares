@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -163,7 +163,18 @@ func (v guardEventFenceVerdict) String() string {
 type guardEventFenceStatus struct {
 	Verdict guardEventFenceVerdict
 	Reasons []string
+	// Previous is set on an INSTALLED fence whose handler is the previous accepted body
+	// (dialect.GuardEventFencePreviousHandlerBody). It boots; its end leg does not watch the
+	// recording frame guard, so the recording purge stays off until the current fence is
+	// installed (recordingPurgeFenceStep).
+	Previous bool
 }
+
+// recordingPurgeFenceStep is the superuser step that installs the current fence, named
+// wherever the previous fence keeps the recording purge off.
+const recordingPurgeFenceStep = "as a PostgreSQL superuser, re-apply the guard event fence DDL this build renders " +
+	"(the statements under «Installing or updating the fence» in docs/DEPLOYMENT-CONTRACT-RESERVED-NAMES.md); " +
+	"it replaces the fence handler in place and keeps both event triggers"
 
 // guardEventFenceProjectionSQL reads both legs and their owners in one statement.
 //
@@ -335,6 +346,7 @@ func judgeGuardEventFence(obs guardEventFenceObservation) guardEventFenceStatus 
 	}
 
 	var reasons []string
+	previous := false
 	for _, name := range names {
 		leg, ok := obs.Legs[name]
 		if !ok {
@@ -355,8 +367,13 @@ func judgeGuardEventFence(obs guardEventFenceObservation) guardEventFenceStatus 
 		reasons = append(reasons, fmt.Sprintf("%s.%s: the handler function the fence executes is missing, so the fence cannot refuse anything",
 			dialect.EngineSchema, dialect.GuardEventFenceHandlerFn))
 	default:
-		reasons = append(reasons, prefixEach(dialect.GuardEventFenceHandlerFn,
-			guardFunctionDiff(canonicalGuardEventFenceHandler(), obs.Handler))...)
+		diff := guardFunctionDiff(canonicalGuardEventFenceHandler(), obs.Handler)
+		if len(diff) != 0 && len(guardFunctionDiff(previousGuardEventFenceHandler(), obs.Handler)) == 0 {
+			// The previous accepted body: an older fence, not a rewritten one.
+			previous = true
+			diff = nil
+		}
+		reasons = append(reasons, prefixEach(dialect.GuardEventFenceHandlerFn, diff)...)
 		switch {
 		case !obs.AppRoleResolved:
 			reasons = append(reasons, fmt.Sprintf("%s: whether the application role can rewrite the handler could not be established, and an unanswered question is not a negative answer",
@@ -380,7 +397,7 @@ func judgeGuardEventFence(obs guardEventFenceObservation) guardEventFenceStatus 
 	}
 
 	if len(reasons) == 0 {
-		return guardEventFenceStatus{Verdict: guardEventFenceInstalled}
+		return guardEventFenceStatus{Verdict: guardEventFenceInstalled, Previous: previous}
 	}
 	return guardEventFenceStatus{Verdict: guardEventFenceDivergent, Reasons: reasons}
 }
@@ -446,6 +463,14 @@ func canonicalGuardEventFenceHandler() guardFunctionForm {
 	}
 }
 
+// previousGuardEventFenceHandler is the footprint of the previous accepted handler: the
+// current one with the previous body.
+func previousGuardEventFenceHandler() guardFunctionForm {
+	f := canonicalGuardEventFenceHandler()
+	f.Src = dialect.GuardEventFencePreviousHandlerBody
+	return f
+}
+
 // GuardEventFencePolicy is the operator's declared posture toward the fence.
 type GuardEventFencePolicy = store.GuardEventFencePolicy
 
@@ -489,8 +514,21 @@ func runGuardEventFenceCheck(ctx context.Context, q rowQuerier, dia dialect.Dial
 	if err != nil {
 		return err
 	}
+	logGuardEventFenceStatus(status, resolved)
+	return nil
+}
+
+// logGuardEventFenceStatus states the outcome of the boot leg, once.
+func logGuardEventFenceStatus(status guardEventFenceStatus, resolved GuardEventFencePolicy) {
 	switch status.Verdict {
 	case guardEventFenceInstalled:
+		if status.Previous {
+			// ONE line per boot, and it names the step: the previous fence boots, and the
+			// recording purge refuses every release until the current fence is installed.
+			slog.Warn("the deny-closed guard fence is the PREVIOUS version: it does not watch the recording frame guard, so the recording purge stays off until the current fence is installed — "+recordingPurgeFenceStep,
+				"fence_status", status.Verdict.String(), "fence_version", "previous", "policy", string(resolved))
+			break
+		}
 		slog.Info("the deny-closed guard fence is installed and matches what this build declares",
 			"fence_status", status.Verdict.String(), "policy", string(resolved))
 	case guardEventFenceAbsent:
@@ -511,7 +549,6 @@ func runGuardEventFenceCheck(ctx context.Context, q rowQuerier, dia dialect.Dial
 			"fence_status", status.Verdict.String(), "policy", string(resolved),
 			"reasons", strings.Join(status.Reasons, "; "))
 	}
-	return nil
 }
 
 // verifyGuardEventFence is the boot leg. It returns the status it reached AND an error only when

@@ -1,7 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
-// Transport core for the Olivares AI control plane client: endpoint/auth/
+// Transport core for the Olivares AI TypeScript client: endpoint/auth/
 // tenancy wiring for the opaque bearer tokens (olvs_/olvk_), the single error
 // envelope mapped to APIError, cursor pagination, Retry-After-aware retries
 // for rate-limited calls, and surfacing of the stability policy's deprecation
@@ -17,9 +17,8 @@ export type Json = Record<string, unknown>;
  * value shape; top-level null, scalars and arrays are represented explicitly. */
 export type JsonInput = Json | null | boolean | number | string | JsonInput[];
 
-/** The SDK's own semantic version. Pre-1.0 while the product is pre-1.0; from
- * GA on, the MAJOR tracks the API contract major (API_VERSION). */
-export const VERSION = "0.1.0";
+/** The SDK version. Its major follows the API contract major (API_VERSION). */
+export const VERSION = "1.0.0";
 
 /** One deprecated-endpoint signal, parsed from the policy's headers. */
 export interface DeprecationNotice {

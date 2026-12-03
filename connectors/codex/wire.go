@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package codex
@@ -139,19 +139,6 @@ type complianceActor struct {
 	ID        string `json:"id"`
 	Email     string `json:"email"`
 	IPAddress string `json:"ip_address"`
-}
-
-// parseComplianceJSONL parses the Compliance Logs Platform export body: one JSON
-// record per line (JSONL). Blank lines and lines that do not parse are skipped (an
-// immutable audit export should not abort a whole window on one odd line) — the caller
-// drops records with no id, so a malformed line never becomes a phantom finding.
-func parseComplianceJSONL(body string) []complianceRecord {
-	lines := parseComplianceJSONLLines(body)
-	out := make([]complianceRecord, 0, len(lines))
-	for _, line := range lines {
-		out = append(out, line.Record)
-	}
-	return out
 }
 
 type parsedComplianceLine struct {

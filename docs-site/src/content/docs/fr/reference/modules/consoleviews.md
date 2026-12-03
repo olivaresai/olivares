@@ -7,6 +7,8 @@ description: >-
   et de partage, ainsi que ses limites honnêtes.
 ---
 
+**Édition :** toutes les éditions, à partir d’Olivares AI Community.
+
 Le module `consoleviews` fournit à la console des **vues enregistrées** : un
 instantané nommé de l'état d'une vue — les mêmes filtres, plages de temps et
 scopes que la console encode dans l'URL — stocké **côté serveur par tenant**.

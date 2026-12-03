@@ -1,8 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
-import { aliveSessions, openSessions, railGroups } from './session-rail-model'
+import {
+  RAIL_ROWS_PER_GROUP,
+  aliveSessions,
+  openSessions,
+  railFolderRefs,
+  railGroups,
+} from './session-rail-model'
 
 describe('observed sessions of one tool in the rail', () => {
   const observed = (ref: string) =>
@@ -70,13 +76,16 @@ describe('operated runs in the rail', () => {
     const [needs, working, earlier] = groups
     expect(working.rows[0]).toMatchObject({
       title: 'What is in this folder?',
-      meta: 'claude',
+      // The tool by its own name, never its driver key: «claude · data-pipelines» read as a slug.
+      meta: 'Claude Code',
+      driver: 'claude',
       minutes: 2,
       href: '/sessions?session=run%3Ar1',
     })
     expect(needs.rows[0]).toMatchObject({
       title: 'Codex in app',
-      meta: 'codex',
+      meta: 'Codex',
+      driver: 'codex',
     })
     // No name and no prompt: the run is called by its tool, never left untitled.
     expect(earlier.rows[0]).toMatchObject({ title: 'Codex', reference: 'r3' })
@@ -365,5 +374,122 @@ describe('openSessions: the total the list shows', () => {
     expect(openSessions(sources)).toBe(2)
     // Stop all still counts every session it would end.
     expect(aliveSessions(sources)).toBe(4)
+  })
+})
+
+// A person's own folder lives in a directory named by their account's id; «My files» is its
+// name. The sidebar never paints that id where the folder has a name.
+describe('a launched run in a registered folder', () => {
+  const ACCOUNT = '0b6f6c1e-9d2a-4f3b-8c7d-5e4a3b2c1d0f'
+  const now = Date.parse('2026-10-01T11:00:00Z')
+  const run = (over: Record<string, unknown> = {}) =>
+    ({
+      run_ref: 'run-7c1d',
+      state: 'running',
+      provider_driver: 'claude',
+      started_at: '2026-10-01T10:58:00Z',
+      workspace_ref: 'ws-personal',
+      workspace_path: `/var/lib/olivares/personal/tenant-1/${ACCOUNT}`,
+      ...over,
+    }) as never
+  const folderNames = new Map([['ws-personal', 'My files']])
+
+  it('is called by its tool and the folder’s name, never the directory’s id', () => {
+    const [, working] = railGroups(
+      { live: [], handoffs: [], runs: [run()], folderNames },
+      now,
+    )
+    const [row] = working.rows
+    expect(row!.title).toBe('Claude Code · My files')
+    expect(JSON.stringify(row)).not.toContain(ACCOUNT)
+  })
+
+  it('keeps its typed name and says the folder by name beside it', () => {
+    const [, working] = railGroups(
+      {
+        live: [],
+        handoffs: [],
+        runs: [run({ name: 'Sort the invoices' })],
+        folderNames,
+      },
+      now,
+    )
+    const [row] = working.rows
+    expect(row!.title).toBe('Sort the invoices')
+    expect(row!.meta).toBe('Claude Code · My files')
+    expect(row!.folder).toBe('My files')
+  })
+
+  it('falls back to the directory’s name while the names are not read', () => {
+    const [, working] = railGroups(
+      {
+        live: [],
+        handoffs: [],
+        runs: [
+          run({ workspace_ref: 'ws-shop', workspace_path: '/srv/work/shop' }),
+        ],
+      },
+      now,
+    )
+    expect(working.rows[0]!.title).toBe('Claude Code · shop')
+  })
+})
+
+// The rail is on every page: the folders whose names it reads are those of the rows it
+// draws, under the cap, and no other.
+describe('the folders a rail reads', () => {
+  const now = Date.parse('2026-10-01T11:00:00Z')
+  const running = (i: number) =>
+    ({
+      run_ref: `run-${i}`,
+      state: 'running',
+      provider_driver: 'claude',
+      started_at: '2026-10-01T10:58:00Z',
+      workspace_ref: `ws-${i}`,
+      workspace_path: `/srv/work/f${i}`,
+    }) as never
+
+  it('are the drawn rows’ folders, each once, under the cap', () => {
+    const runs = Array.from({ length: 12 }, (_, i) => running(i))
+    const groups = railGroups({ live: [], handoffs: [], runs }, now)
+    const refs = railFolderRefs(groups)
+    expect(refs).toHaveLength(RAIL_ROWS_PER_GROUP)
+    expect(new Set(refs).size).toBe(refs.length)
+  })
+
+  it('are none of a group the caller does not draw', () => {
+    const groups = railGroups(
+      { live: [], handoffs: [], runs: [running(1)] },
+      now,
+    )
+    expect(railFolderRefs(groups, ['needsYou'])).toEqual([])
+    expect(railFolderRefs(groups)).toEqual(['ws-1'])
+  })
+})
+
+describe('the tool and the model of a row', () => {
+  it('carries the driver and the model the run ran on, for the mark and the line under the name', () => {
+    const [, working] = railGroups(
+      {
+        live: [],
+        handoffs: [],
+        runs: [
+          {
+            run_ref: 'r-oc',
+            name: 'Write docs for the export API',
+            state: 'running',
+            provider_driver: 'opencode',
+            model_ref: 'claude-sonnet-5-5',
+            usage_model_ref: 'claude-sonnet-5-5-20261101',
+          } as never,
+        ],
+      },
+      Date.parse('2026-10-01T11:00:00Z'),
+    )
+    expect(working.rows[0]).toMatchObject({
+      driver: 'opencode',
+      model: 'claude-sonnet-5-5-20261101',
+      meta: 'OpenCode',
+    })
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -134,53 +134,54 @@ func TestProviderAddRefusesPresetAndServiceTogether(t *testing.T) {
 	}
 }
 
-// What the add prints as the next step follows the row: the governed service has no
-// tool binding, every other preset binds to a profile.
+// What the add prints as the next step follows the row: every native preset
+// (including ungoverned deepseek per INT-04) binds to a profile, while an unknown
+// governed-only service returned by the server prints the governed text step.
 func TestProviderAddNextStepFollowsTheRow(t *testing.T) {
-	for ref, want := range map[string]string{
-		"deepseek":           "governed text execution profile",
-		"deepseek-anthropic": "olivares provider bind prv_fixture --profile",
+	for _, tc := range []struct {
+		preset, service, want string
+	}{
+		{"deepseek", "deepseek", "olivares provider bind prv_fixture --profile"},
+		{"deepseek-anthropic", "deepseek-anthropic", "olivares provider bind prv_fixture --profile"},
+		{"deepseek", "governed-only-fixture", "governed text execution profile"},
 	} {
-		rec := `{"provider_ref":"prv_fixture","state":"active","probe_state":"ok","kind":"anthropic","display_name":"Fixture","service":"` + ref + `"}`
+		rec := `{"provider_ref":"prv_fixture","state":"active","probe_state":"ok","kind":"anthropic","display_name":"Fixture","service":"` + tc.service + `"}`
 		p := newProviderProbeServer(t, http.StatusCreated, rec)
-		out, errb, err := execRootStdin(t, "fixture-key\n", "provider", "add", "--preset", ref, "--no-test",
+		out, errb, err := execRootStdin(t, "fixture-key\n", "provider", "add", "--preset", tc.preset, "--no-test",
 			"--server", p.URL, "--token", "test-token", "--tenant", "tenant-a")
-		if err != nil || !strings.Contains(out, want) {
-			t.Fatalf("%s: err=%v stdout=%q stderr=%q, want a next step with %q", ref, err, out, errb, want)
+		if err != nil || !strings.Contains(out, tc.want) {
+			t.Fatalf("%s/%s: err=%v stdout=%q stderr=%q, want a next step with %q", tc.preset, tc.service, err, out, errb, tc.want)
 		}
 	}
 }
 
-// Only the governed deepseek service is API-only; a native preset binds to a profile.
+// Both deepseek and deepseek-anthropic are native presets and bind to a profile.
 func TestProviderAddPresetBindsOnlyWhenTheRowIsNative(t *testing.T) {
-	governed := newProviderProbeServer(t, http.StatusCreated, providerRecordJSON)
-	_, _, err := execRootStdin(t, "fixture-key\n", "provider", "add", "--preset", "deepseek", "--profile", "ppf_fixture", "--no-test",
-		"--server", governed.URL, "--token", "test-token", "--tenant", "tenant-a")
-	if exitcode.From(err) != exitcode.Usage || governed.calls.Load() != 0 {
-		t.Fatalf("governed deepseek with --profile: exit=%d calls=%d, want usage before any call", exitcode.From(err), governed.calls.Load())
-	}
-	var mu sync.Mutex
-	var calls []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		calls = append(calls, r.Method+" "+r.URL.Path)
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodPost {
-			w.WriteHeader(http.StatusCreated)
+	for _, ref := range []string{"deepseek", "deepseek-anthropic"} {
+		var mu sync.Mutex
+		var calls []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			calls = append(calls, r.Method+" "+r.URL.Path)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			if r.Method == http.MethodPost {
+				w.WriteHeader(http.StatusCreated)
+			}
+			_, _ = io.WriteString(w, providerRecordJSON)
+		}))
+		defer srv.Close()
+		if _, errb, err := execRootStdin(t, "fixture-key\n", "provider", "add", "--preset", ref, "--profile", "ppf_fixture", "--no-test",
+			"--server", srv.URL, "--token", "test-token", "--tenant", "tenant-a"); err != nil {
+			t.Fatalf("native preset %s with --profile: %v %s", ref, err, errb)
 		}
-		_, _ = io.WriteString(w, providerRecordJSON)
-	}))
-	defer srv.Close()
-	if _, errb, err := execRootStdin(t, "fixture-key\n", "provider", "add", "--preset", "deepseek-anthropic", "--profile", "ppf_fixture", "--no-test",
-		"--server", srv.URL, "--token", "test-token", "--tenant", "tenant-a"); err != nil {
-		t.Fatalf("native preset with --profile: %v %s", err, errb)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	want := []string{"POST /v1/m/sessions/providers", "PATCH /v1/m/sessions/provider-profiles/ppf_fixture"}
-	if !slices.Equal(calls, want) {
-		t.Fatalf("calls %v, want the add and then the bind %v", calls, want)
+		mu.Lock()
+		got := slices.Clone(calls)
+		mu.Unlock()
+		want := []string{"POST /v1/m/sessions/providers", "PATCH /v1/m/sessions/provider-profiles/ppf_fixture"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s calls %v, want the add and then the bind %v", ref, got, want)
+		}
 	}
 }
 

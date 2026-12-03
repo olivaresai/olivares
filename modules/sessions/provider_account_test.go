@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -79,12 +80,33 @@ type acctResp struct {
 	raw  string
 }
 
-func newAcctAPI(m *Module, st store.Store, tenant model.TenantID) *acctAPI {
+func newAcctAPI(m *Module, st store.Store, tenant model.TenantID, drivers ...string) *acctAPI {
+	m.ActiveUserCount = auth.NewAuthenticator(st, nil).ActiveUserCount
+	operator := testActor()
+	prior, fixture := m.rt.ProfileAccess.(fixtureToolAssignment)
+	if m.rt.ProfileAccess == nil || fixture {
+		if len(drivers) == 0 {
+			drivers = []string{"claude", "codex"}
+		}
+		m.rt.ProfileAccess = fixtureToolAssignment{tenant: tenant, drivers: drivers, users: []model.ID{operator.UserID}, prior: &prior}
+	}
 	router := chi.NewRouter()
 	m.APIRoutes(acctRoutes{router: router, mc: api.ModuleContext{
-		Principal: testActor(), Tenant: tenant, Data: api.NewScopedData(st, tenant),
+		Principal: operator, Tenant: tenant, Data: api.NewScopedData(st, tenant),
 	}})
 	return &acctAPI{router: router}
+}
+
+// assignSeatToOperator assigns the subscription seat ref to the operator newAcctAPI acts as. A
+// seat nobody owns runs for, and is listed to, the one person it is assigned to (EDITIONS P5);
+// the operator is no administrator here, so an unassigned seat is not theirs to read.
+func assignSeatToOperator(t *testing.T, m *Module, ref string) {
+	t.Helper()
+	grant, ok := m.rt.ProfileAccess.(fixtureToolAssignment)
+	if !ok || ref == "" {
+		t.Fatalf("assigning seat %q needs newAcctAPI's tool assignment, have %T", ref, m.rt.ProfileAccess)
+	}
+	m.rt.ProfileAccess = grant.withProfiles(ref)
 }
 
 // call is safe from several goroutines: it reports and never stops the test.
@@ -159,15 +181,19 @@ func acctProfiles(t *testing.T, m *Module, tenant model.TenantID, driver string,
 	out := make([]ProviderProfile, 0, n)
 	for i := 0; i < n; i++ {
 		dir := filepath.Join(root, fmt.Sprintf("%s-%02d", driver, i))
-		out = append(out, mustCreateProfile(t, m, tenant, CreateProfileInput{
+		profile := mustCreateProfile(t, m, tenant, CreateProfileInput{
 			Driver: driver, ConfigHome: mk(filepath.Join(dir, "config")), UserHome: mk(filepath.Join(dir, "home")),
-		}))
+		})
+		out = append(out, profile)
+		if access, ok := m.rt.ProfileAccess.(fixtureToolAssignment); ok && access.tenant == tenant && slices.Contains(access.drivers, driver) {
+			m.rt.ProfileAccess = access.withProfiles(profile.Ref)
+		}
 	}
 	return out
 }
 
 // acctDigest is the K4 dispatch digest of a profiled launch of ref: the same
-// canonical encoding and hash runtime_k4_digest_test.go pins as literal bytes.
+// canonical encoding and hash runtime_digest_test.go pins as literal bytes.
 func acctDigest(t *testing.T, m *Module, tenant model.TenantID, ref string) string {
 	t.Helper()
 	snap, _, err := m.resolveLaunchProfile(context.Background(), tenant, ref)
@@ -339,6 +365,7 @@ func TestProviderAccount_ListsOnlyNamedRows(t *testing.T) {
 		admin := h.adminLogin()
 		tenant := h.createOrg(admin, "acme")
 		viewer := h.viewerToken(admin, tenant, "v@acme.com")
+		m.rt.ProfileAccess = toolForPeople(t, h, tenant, "claude", viewer, admin)
 		profiles := acctProfiles(t, m, tenant, "claude", 2)
 
 		base := "/v1/m/sessions/provider-accounts"
@@ -647,9 +674,10 @@ func TestProviderAccount_ArchivedNameIsStillTaken(t *testing.T) {
 }
 
 // acctProfileOnlyRegistry is the registration of a binary that predates the
-// account plane: the profile descriptor without the eight account columns and
-// none of the account migrations. Opening a database through it produces the
-// schema an existing deployment upgrades FROM.
+// account plane: the profile descriptor without the eight account columns, so
+// without the owner lineage on owner_ref, and none of the account migrations.
+// Opening a database through it produces the schema an existing deployment
+// upgrades FROM.
 type acctProfileOnlyRegistry struct{ store.ExtensionRegistry }
 
 func (r acctProfileOnlyRegistry) Register(d model.EntityDescriptor) error {
@@ -665,6 +693,7 @@ func (r acctProfileOnlyRegistry) Register(d model.EntityDescriptor) error {
 			}
 		}
 		d.Fields = fields
+		d.OwnerLineage = model.OwnerLineageSpec{}
 	}
 	return r.ExtensionRegistry.Register(d)
 }
@@ -751,6 +780,7 @@ func TestProviderAccount_UpgradeFromProfileOnlySchema(t *testing.T) {
 				}
 
 				a := newAcctAPI(m, st, tenant)
+				m.rt.ProfileAccess = m.rt.ProfileAccess.(fixtureToolAssignment).withProfiles(legacy[0].Ref, legacy[1].Ref)
 				for _, p := range legacy {
 					row := acctRow(t, m, tenant, p.Ref)
 					for _, c := range acctColumns {
@@ -915,13 +945,16 @@ func acctConfinedBackends(t *testing.T) []acctConfinedBackend {
 }
 
 // An account belongs to its tenant and an execution environment, never to a
-// workspace: the profile row declares no workspace lineage. A member confined to
-// one workspace therefore reads NO account — the list and a get answer 403
-// "workspace confined" before any row is read, the same for a reference that
-// exists and one that does not — and cannot adopt one either, while a
-// tenant-wide reader of the same tenant reads the account. Real memberships,
-// real route door, real scoped grants.
-func TestProviderAccount_WorkspaceConfinedReaderIsRefusedNeverShown(t *testing.T) {
+// workspace: the profile row declares no workspace lineage. It declares its owner
+// instead (owner_ref), and a person placed in a department works there:
+// they read their OWN account and no other. Until then the list and a get
+// answered 403 "workspace confined" and the console's tool accounts went down whole for
+// every such person; that refusal is deliberately gone. A shared account and a
+// colleague's own account stay out of the list and read as missing — the same 404 as a
+// reference that does not exist — and a confined member still cannot adopt one, while a
+// tenant-wide reader of the same tenant reads the account. Real memberships, real route
+// door, real scoped grants.
+func TestProviderAccount_WorkspaceConfinedReaderSeesOnlyTheirOwn(t *testing.T) {
 	for _, be := range acctConfinedBackends(t) {
 		be := be
 		t.Run(be.name, func(t *testing.T) {
@@ -938,7 +971,39 @@ func TestProviderAccount_WorkspaceConfinedReaderIsRefusedNeverShown(t *testing.T
 			}); err != nil {
 				t.Fatal(err)
 			}
-			confined := f.member(t, admin, tenant, "confined@accounts.test", workspace)
+			// Each person made their own login while tenant-wide, then the directory placed
+			// both in the department, as an OU sync does.
+			acctHomeRoot(t, f.m)
+			confined := f.memberAs(t, admin, tenant, "confined@accounts.test", "", auth.RoleEditor)
+			peer := f.memberAs(t, admin, tenant, "peer@accounts.test", "", auth.RoleEditor)
+			wide := f.viewerToken(admin, tenant, "wide@accounts.test")
+			f.m.rt.ProfileAccess = toolForPeople(t, f.harness, tenant, acctHomeDriver, admin, wide, confined, peer)
+			own := map[string]string{}
+			for who, token := range map[string]string{"confined": confined, "peer": peer} {
+				r := f.doJSON("POST", "/v1/m/sessions/provider-accounts/mine", token, map[string]any{"driver": acctHomeDriver}, tenantHdr(tenant))
+				if r.code != http.StatusCreated {
+					t.Fatalf("%s's own account = %d %s", who, r.code, r.raw)
+				}
+				own[who] = r.body["account_ref"].(string)
+				p, err := f.authr.Authenticate(ctx, token)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := f.st.AuthMutate(ctx, func(as store.AuthScope) error {
+					ms, _, err := as.Memberships().List(ctx, model.Query{Filters: []model.Filter{
+						{Column: "user_id", Op: model.OpEq, Value: p.UserID.String()},
+						{Column: "target_tenant_id", Op: model.OpEq, Value: tenant.String()},
+					}, Limit: 1})
+					if err != nil || len(ms) != 1 {
+						t.Fatalf("membership of %s: %v %d", who, err, len(ms))
+					}
+					ms[0].WorkspaceID = workspace
+					_, err = as.Memberships().Update(ctx, ms[0])
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			principal, err := f.authr.Authenticate(ctx, confined)
 			if err != nil {
 				t.Fatal(err)
@@ -946,31 +1011,40 @@ func TestProviderAccount_WorkspaceConfinedReaderIsRefusedNeverShown(t *testing.T
 			if ws, ok := principal.ConfinedWorkspaceIn(tenant); !ok || ws != workspace || principal.Superadmin {
 				t.Fatalf("the member is not workspace-confined: workspace=%s confined=%t superadmin=%t", ws, ok, principal.Superadmin)
 			}
-			wide := f.viewerToken(admin, tenant, "wide@accounts.test")
 			profiles := acctProfiles(t, f.m, tenant, "claude", 2)
 
 			base := "/v1/m/sessions/provider-accounts"
 			if r := f.doJSON("POST", base+"/"+profiles[0].Ref+"/adopt", admin, map[string]any{"name": "claude-1"}, tenantHdr(tenant)); r.code != http.StatusOK {
 				t.Fatalf("admin adopt = %d %s, want 200", r.code, r.raw)
 			}
-			// The positive control: a tenant-wide reader reads the account, so the
-			// refusals below are the confinement and not an absence.
+			// The positive control: a tenant-wide reader reads the shared account, so the
+			// answers below are the confinement and not an absence.
 			if r := f.do("GET", base+"/"+profiles[0].Ref, wide, tenantHdr(tenant)); r.code != http.StatusOK || r.body["name"] != "claude-1" {
 				t.Fatalf("tenant-wide get = %d %s, want 200 named claude-1", r.code, r.raw)
 			}
 
-			reads := []struct{ label, path string }{
-				{"get of an account", base + "/" + profiles[0].Ref},
-				{"get of an unknown reference", base + "/" + newProfileRef()},
-				{"list", base},
+			r := f.do("GET", base, confined, tenantHdr(tenant))
+			if r.code != http.StatusOK {
+				t.Fatalf("confined list = %d %s, want 200", r.code, r.raw)
 			}
-			for _, row := range reads {
-				r := f.do("GET", row.path, confined, tenantHdr(tenant))
-				if r.code != http.StatusForbidden || !strings.Contains(r.raw, "workspace confined") {
-					t.Fatalf("confined %s = %d %s, want 403 workspace confined", row.label, r.code, r.raw)
+			items, _ := r.body["items"].([]any)
+			if len(items) != 1 || items[0].(map[string]any)["account_ref"] != own["confined"] {
+				t.Fatalf("confined list = %s, want only their own account %s", r.raw, own["confined"])
+			}
+			if r := f.do("GET", base+"/"+own["confined"], confined, tenantHdr(tenant)); r.code != http.StatusOK || r.body["account_ref"] != own["confined"] {
+				t.Fatalf("confined get of their own account = %d %s, want 200", r.code, r.raw)
+			}
+			for _, row := range []struct{ label, ref, name string }{
+				{"a shared account", profiles[0].Ref, "claude-1"},
+				{"a colleague's own account", own["peer"], ""},
+				{"an unknown reference", newProfileRef(), ""},
+			} {
+				r := f.do("GET", base+"/"+row.ref, confined, tenantHdr(tenant))
+				if r.code != http.StatusNotFound {
+					t.Fatalf("confined get of %s = %d %s, want 404", row.label, r.code, r.raw)
 				}
-				if strings.Contains(r.raw, "claude-1") || strings.Contains(r.raw, profiles[0].Ref) {
-					t.Fatalf("confined %s disclosed the account: %s", row.label, r.raw)
+				if row.name != "" && (strings.Contains(r.raw, row.name) || strings.Contains(r.raw, row.ref)) {
+					t.Fatalf("confined get of %s disclosed it: %s", row.label, r.raw)
 				}
 			}
 			// A malformed reference is answered 404 before the data handle, for the
@@ -982,9 +1056,12 @@ func TestProviderAccount_WorkspaceConfinedReaderIsRefusedNeverShown(t *testing.T
 					t.Fatalf("%s get of a malformed reference = %d %s, want 404 disclosing nothing", who.label, r.code, r.raw)
 				}
 			}
-			r := f.doJSON("POST", base+"/"+profiles[1].Ref+"/adopt", confined, map[string]any{"name": "claude-2"}, tenantHdr(tenant))
-			if r.code != http.StatusForbidden {
-				t.Fatalf("confined adopt = %d %s, want 403", r.code, r.raw)
+			if strings.Contains(r.raw, own["peer"]) {
+				t.Fatalf("confined list disclosed the colleague's account: %s", r.raw)
+			}
+			r = f.doJSON("POST", base+"/"+profiles[1].Ref+"/adopt", confined, map[string]any{"name": "claude-2"}, tenantHdr(tenant))
+			if r.code != http.StatusForbidden && r.code != http.StatusNotFound {
+				t.Fatalf("confined adopt = %d %s, want a refusal", r.code, r.raw)
 			}
 			if got := acctRow(t, f.m, tenant, profiles[1].Ref); !got.IsNull("account_name") {
 				t.Fatalf("a confined adopt named the profile %q", got.String("account_name"))

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -85,7 +86,7 @@ func TestSignInIsNotHeldBehindToolJobAudits(t *testing.T) {
 		t.Helper()
 		select {
 		case <-slow.entered:
-		case <-time.After(10 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("%s never reached its audit", what)
 		}
 	}

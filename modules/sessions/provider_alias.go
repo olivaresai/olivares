@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -31,8 +30,8 @@ import (
 // cooperative observation that merely copies the id never reaches this write.
 
 const (
-	providerAliasKind  model.Kind = "sessions.provider_alias"
-	providerAliasTable            = "sessions_provider_alias"
+	providerAliasKind  = model.Kind("sessions.provider_alias")
+	providerAliasTable = "sessions_provider_alias"
 )
 
 // sessions.provider_alias columns.
@@ -45,6 +44,14 @@ const (
 	colPALaunchID   = "launch_id"
 	colPAClaimFence = "claim_fence"
 	colPABoundAt    = "bound_at"
+	// colPALauncherUserID and colPALauncherClaim are who launched the session the alias
+	// binds, copied from its run (launcher_user_id and claim_holder) when the alias is
+	// written, so that whose the conversation is outlives the run's row: a person imports
+	// the conversation of a session they removed, and nobody else does
+	// (conversationOpenTo). Unset on a row written before they existed; the run's row
+	// answers for it while it is stored, and deleteRun copies them before the row goes.
+	colPALauncherUserID = "launcher_user_id"
+	colPALauncherClaim  = "launcher_claim"
 )
 
 // ErrScopedAliasBound reports a (profile, provider, external_id) already bound to
@@ -66,6 +73,8 @@ func (m *Module) registerProviderAliasSchema(reg store.ExtensionRegistry) error 
 			{Name: colPALaunchID, Kind: model.KindUUID, Principal: model.None("the id of the launch generation that bound the alias: provider_alias.go:116, provider_alias.go:151, provider_alias.go:215")},
 			{Name: colPAClaimFence, Kind: model.KindInt},
 			{Name: colPABoundAt, Kind: model.KindTimestamp},
+			{Name: colPALauncherUserID, Kind: model.KindUUID, Nullable: true, Principal: model.Ref(model.EncodeUserID, model.ClassEvidence)},
+			{Name: colPALauncherClaim, Kind: model.KindText, Nullable: true, Principal: pdeclActorRef},
 		},
 		Indexes: []model.IndexSpec{{
 			// The scoped guarantee. Every component is mandatory, so the same
@@ -142,7 +151,7 @@ func (m *Module) bindManagedProviderAliasWithin(ctx context.Context, sc store.Sc
 		if err != nil {
 			return err
 		}
-		if _, err := repo.Create(ctx, model.Record{
+		row := model.Record{
 			colPAProfileID:  in.profileID,
 			colPAProvider:   in.provider,
 			colPAExternalID: in.externalID,
@@ -151,7 +160,19 @@ func (m *Module) bindManagedProviderAliasWithin(ctx context.Context, sc store.Sc
 			colPALaunchID:   in.launchID.String(),
 			colPAClaimFence: in.claimFence,
 			colPABoundAt:    model.NewTimestamp(m.now()).String(),
-		}); err != nil {
+		}
+		stampAliasLauncher(row, rec)
+		if _, err := repo.Create(ctx, row); err != nil {
+			return err
+		}
+	} else if stampAliasLauncher(existing, rec) {
+		// The same session binds its conversation again (a resume): a row written before
+		// it carried its launcher gets it now.
+		repo, err := sc.Ext(providerAliasKind)
+		if err != nil {
+			return err
+		}
+		if _, err := repo.Update(ctx, existing); err != nil {
 			return err
 		}
 	}
@@ -162,6 +183,46 @@ func (m *Module) bindManagedProviderAliasWithin(ctx context.Context, sc store.Sc
 	}
 	_, err = runRepo.Update(ctx, rec)
 	return err
+}
+
+// stampAliasLauncher copies who launched run onto alias when alias names nobody yet, and
+// reports whether it changed it. A run records its launcher's account, or, launched by a
+// credential with no account, only the claim it ran under; both are what readsRun asks.
+func stampAliasLauncher(alias, run model.Record) bool {
+	if alias.String(colPALauncherUserID) != "" || alias.String(colPALauncherClaim) != "" {
+		return false
+	}
+	setIf(alias, colPALauncherUserID, run.String(colRunLauncherUserID))
+	setIf(alias, colPALauncherClaim, run.String(colClaimHolder))
+	return alias.String(colPALauncherUserID) != "" || alias.String(colPALauncherClaim) != ""
+}
+
+// keepAliasLaunchers copies run's launcher onto the aliases bound for it that name nobody
+// yet (rows written before aliases carried one), inside the transaction that removes the
+// run's row: after it, the alias is all that says whose the conversation is.
+func keepAliasLaunchers(ctx context.Context, sc store.Scope, run model.Record) error {
+	repo, err := sc.Ext(providerAliasKind)
+	if err != nil {
+		return err
+	}
+	q := model.Query{Filters: []model.Filter{eq(colPARunRef, run.String(colRunRef))}, Limit: 1000}
+	for {
+		recs, page, err := repo.List(ctx, q)
+		if err != nil {
+			return err
+		}
+		for _, alias := range recs {
+			if stampAliasLauncher(alias, run) {
+				if _, err := repo.Update(ctx, alias); err != nil {
+					return err
+				}
+			}
+		}
+		if !page.HasMore || page.Cursor == "" {
+			return nil
+		}
+		q.Cursor = page.Cursor
+	}
 }
 
 // findScopedAlias reads one scoped alias row by its natural key.
@@ -190,6 +251,10 @@ type ScopedAlias struct {
 	LaunchID   model.ID
 	ClaimFence int64
 	BoundAt    string
+	// LauncherUserID and LauncherClaim are who launched the session the alias binds; both
+	// empty on a row written before aliases carried them.
+	LauncherUserID string
+	LauncherClaim  string
 }
 
 // LookupScopedAlias resolves (profile, provider, external id) to the canonical
@@ -214,19 +279,11 @@ func (m *Module) LookupScopedAlias(ctx context.Context, tenant model.TenantID, p
 			ExternalID: rec.String(colPAExternalID), SID: rec.String(colPASID),
 			RunRef: rec.String(colPARunRef), LaunchID: model.ID(rec.String(colPALaunchID)),
 			ClaimFence: rec.Int(colPAClaimFence), BoundAt: rec.String(colPABoundAt),
+			LauncherUserID: rec.String(colPALauncherUserID), LauncherClaim: rec.String(colPALauncherClaim),
 		}
 		return nil
 	})
 	return out, found, err
-}
-
-// scopedAliasStatus maps a scoped-alias failure to what the bridge logs.
-func scopedAliasStatus(err error) int {
-	var re *runErr
-	if errors.As(err, &re) {
-		return re.status
-	}
-	return http.StatusInternalServerError
 }
 
 // Principal declarations of the profile-scoped provider aliases. An alias

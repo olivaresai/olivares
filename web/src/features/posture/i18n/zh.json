@@ -1,0 +1,98 @@
+{
+  "title": "安全状况",
+  "loading": "正在读取安全状况…",
+  "confinement": {
+    "name": "隔离",
+    "unknown": "此节点尚未说明可以用什么隔离会话。",
+    "folder": "会话被限制在各自的文件夹中（Landlock），无法触及引擎自身的文件。",
+    "unconfined": "在此主机上会话不受文件夹限制：它们可以读取引擎用户能读取的内容。",
+    "refused": "此处无法启动会话：{{reason}}。请启用 Landlock，然后运行 olivares doctor。",
+    "native": "会话以本主机的进程运行。未找到容器运行时，因此这里无法把会话放进容器。",
+    "container": "会话默认以本主机的进程运行，会话要求时则在自己的容器中运行。"
+  },
+  "ceilings": {
+    "name": "会话上限",
+    "applied": "每个会话都在自己的 systemd scope 中运行，受其内存和任务上限约束：一个会话无法占满全部内存，也无法无限创建进程。",
+    "missing": "在此主机上，会话运行时没有内存和任务上限：{{reason}}。一个会话可能占满全部内存或无限创建进程。",
+    "shared": "引擎运行在容器中：会话没有自己的上限，共享容器的上限。",
+    "off": "没有为会话设置内存或任务上限。",
+    "unknown": "引擎在启动时检查这一点；它尚未检查。"
+  },
+  "signIn": {
+    "name": "登录",
+    "unknown": "此节点尚未说明人员如何登录。",
+    "passwordOnly": "用户使用密码登录。",
+    "ssoOptional": "用户可以通过您的身份提供商或使用密码登录。",
+    "ssoRequired": "由您的身份提供商管理的用户必须通过它登录。",
+    "ssoRequiredUnenforced": "已保存“必须通过身份提供商登录”，但此版本不会强制执行：仍可使用密码登录。",
+    "noStepUp": "管理变更不再额外要求验证。",
+    "stepUp": "管理变更会再次要求{{method}}。",
+    "method": {
+      "totp": "验证器代码",
+      "passkey": "通行密钥"
+    }
+  },
+  "audit": {
+    "name": "审计账本",
+    "unknown": "此节点尚未说明其审计账本是否完好。",
+    "pending_other": "链在其 {{count}} 个事件上保持完整；尚无签名检查点，会随时间生成。",
+    "attested_other": "链在其 {{count}} 个事件上保持完整，已签名至事件 {{seq}}。",
+    "broken": "链或某个签名检查点无法验证。请打开审计页面查看位置。"
+  },
+  "state": {
+    "unknown": "未知",
+    "refused": "会话已阻止",
+    "folder": "文件夹",
+    "contained": "容器",
+    "hostOnly": "仅主机",
+    "basic": "密码",
+    "stepUp": "二次验证",
+    "intact": "完整",
+    "broken": "已损坏",
+    "on": "开启",
+    "off": "关闭",
+    "ceilings": {
+      "applied": "已应用",
+      "missing": "缺失",
+      "shared": "共享",
+      "off": "关闭",
+      "unknown": "未知"
+    }
+  },
+  "pageDescription": "此安装如何隔离会话、让用户登录并保存证据。",
+  "figures": {
+    "label": "安全态势指标",
+    "blocksToday": "今日拦截",
+    "sinceMidnight": "自 UTC 午夜起",
+    "pointsOn": "已开启的执行点",
+    "ofTotal": "{{on}} / {{total}}",
+    "pointsCaption": "Claude Code、Codex 和 Grok Build 钩子、推理代理、MCP 网关、A2A 网关",
+    "guardrailsOn": "已开启的护栏",
+    "partOf": "属于 Olivares AI {{edition}}",
+    "blocksFrom": "来自{{points}}，自 UTC 午夜起",
+    "blocksPartial": "不完整：{{points}}没有计数。"
+  },
+  "edition": {
+    "engineer": "Engineer",
+    "business": "Business"
+  },
+  "points": {
+    "title": "执行点",
+    "unknown": "此节点未说明它运行哪些执行点。",
+    "claude_code_hook": "Claude Code 钩子",
+    "codex_hook": "Codex 钩子",
+    "grok_hook": "Grok Build 钩子",
+    "inference_proxy": "推理代理",
+    "mcp_gate": "MCP 网关",
+    "a2a_gate": "A2A 网关",
+    "blocks_other": "今日拦截 {{count}} 次",
+    "noCount": "它不会把拒绝写入台账，因此这里不统计它的拦截。"
+  },
+  "recent": {
+    "title": "最近的拦截",
+    "empty": "没有记录到拦截。",
+    "unknown": "无法在此台账视图中列出拦截。",
+    "by": "{{point}} · {{actor}}",
+    "unnamed": "记录未注明名称的工具调用"
+  }
+}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
@@ -24,10 +26,11 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secret"
 	"github.com/olivaresai/olivares/modules/sessions"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 	sessionegress "github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
-func (m *mcpManagement) localEnvironment(ctx context.Context, tenant model.TenantID, row auth.MCPGatewayServer) ([]sessions.EnvVar, []string, error) {
+func (m *mcpManagement) localEnvironment(ctx context.Context, tenant model.TenantID, row auth.MCPGatewayServer, use auth.SecretUse) ([]sessions.EnvVar, []string, error) {
 	env := []sessions.EnvVar{}
 	patterns := []string{}
 	keys := []string{}
@@ -45,7 +48,7 @@ func (m *mcpManagement) localEnvironment(ctx context.Context, tenant model.Tenan
 			if !ok || m.secrets == nil || ref.Scheme != secret.SchemeStore || reference != "store:"+ref.Locator || !strings.HasPrefix(ref.Locator, "mcp/") {
 				return nil, nil, auth.ErrSecretNotFound
 			}
-			raw, err := m.secrets.Resolve(ctx, tenant, ref.Locator)
+			raw, err := m.secrets.ResolveFor(ctx, tenant, ref.Locator, use)
 			if err != nil {
 				return nil, nil, auth.ErrSecretNotFound
 			}
@@ -61,7 +64,7 @@ func (m *mcpManagement) localEnvironment(ctx context.Context, tenant model.Tenan
 }
 
 func (m *mcpManagement) probeLocalServer(ctx context.Context, tenant model.TenantID, row auth.MCPGatewayServer) ([]mcpc.Tool, error) {
-	env, patterns, err := m.localEnvironment(ctx, tenant, row)
+	env, patterns, err := m.localEnvironment(ctx, tenant, row, mcpSecretUse(row))
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +116,13 @@ func (m *mcpManagement) probeLocalServer(ctx context.Context, tenant model.Tenan
 // Egress hosts replace the launch's network with exactly those HTTPS hosts, at
 // public addresses only; with none, the command keeps the network of its launch.
 func (m *mcpManagement) confineLocalServer(spec *sessions.LaunchSpec, egressHosts ...string) error {
+	localServerLaunch(spec, egressHosts...)
+	return m.resolveLocalServer(spec)
+}
+
+// localServerLaunch is the part of a local server's launch that names no file: that it must
+// be confined, its network and its environment.
+func localServerLaunch(spec *sessions.LaunchSpec, egressHosts ...string) {
 	spec.ConfinementRequired = true
 	if len(egressHosts) > 0 {
 		spec.NetworkPolicy = &sessionegress.Policy{PublicOnly: true}
@@ -131,19 +141,17 @@ func (m *mcpManagement) confineLocalServer(spec *sessions.LaunchSpec, egressHost
 		env = append(env, item)
 	}
 	spec.Env = env
-	program := spec.Program
-	if !filepath.IsAbs(program) && strings.ContainsRune(program, filepath.Separator) {
-		program = filepath.Join(spec.Dir, program)
-	}
-	resolved, err := exec.LookPath(program)
-	if err != nil {
-		return newManagedStdioFailure("process_start", err, nil)
-	}
-	resolved, err = filepath.Abs(resolved)
-	if err != nil {
-		return newManagedStdioFailure("process_start", err, nil)
-	}
-	resolved, err = filepath.EvalSymlinks(resolved)
+}
+
+// resolveLocalServer finds the server's command and the files its arguments name, and grants
+// them. For a session's server it runs at the start, once the session's runner has judged the
+// folder and holds it (LaunchSpec.ResolveInFolder): a name in the folder is followed from
+// that handle (localServerPath), and what is found inside the folder gets no grant of its
+// own, because the folder's grant, made through the same handle, already covers it. A grant
+// by name would be resolved again when the confinement is built, and would then give the
+// command whatever that name had come to lead to.
+func (m *mcpManagement) resolveLocalServer(spec *sessions.LaunchSpec) error {
+	resolved, inFolder, err := localServerCommand(spec)
 	if err != nil {
 		return newManagedStdioFailure("process_start", err, nil)
 	}
@@ -152,7 +160,10 @@ func (m *mcpManagement) confineLocalServer(spec *sessions.LaunchSpec, egressHost
 		return errMCPEgressUnconfined(spec)
 	}
 	rw := []string{spec.Dir}
-	ro := []string{resolved}
+	var ro []string
+	if !inFolder {
+		ro = []string{resolved}
+	}
 	spec.Confinement = m.eng.sessionsMod.ConfinementPolicy(rw, ro)
 	if spec.Confinement == nil {
 		return errMCPEgressUnconfined(spec)
@@ -165,23 +176,19 @@ func (m *mcpManagement) confineLocalServer(spec *sessions.LaunchSpec, egressHost
 		return newManagedStdioFailure("process_start", &os.PathError{Op: "execute configured MCP command", Path: resolved, Err: os.ErrPermission}, nil)
 	}
 	for _, arg := range spec.Args {
-		path := arg
-		if strings.HasPrefix(path, "-") {
+		name := arg
+		if strings.HasPrefix(name, "-") {
 			var ok bool
-			_, path, ok = strings.Cut(path, "=")
+			_, name, ok = strings.Cut(name, "=")
 			if !ok {
 				continue
 			}
 		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(spec.Dir, path)
-		}
-		path, err := filepath.EvalSymlinks(path)
-		if err != nil {
+		path, info, inFolder, err := localServerPath(spec, name)
+		if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
 			continue // package names, flags and nonexistent files grant nothing
 		}
-		info, err := os.Stat(path)
-		if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
+		if inFolder {
 			continue
 		}
 		if !m.allowedMCPCodePath(spec, path, info.IsDir()) {
@@ -193,6 +200,89 @@ func (m *mcpManagement) confineLocalServer(spec *sessions.LaunchSpec, egressHost
 		spec.Confinement.ReadOnly = append(spec.Confinement.ReadOnly, path)
 	}
 	return nil
+}
+
+// localServerCommand is the executable the server's command names, where it really is, and
+// whether that is inside the held folder. A bare name is looked up in PATH; a path is
+// followed as localServerPath follows it.
+func localServerCommand(spec *sessions.LaunchSpec) (string, bool, error) {
+	program := spec.Program
+	if !filepath.IsAbs(program) && strings.ContainsRune(program, filepath.Separator) {
+		program = filepath.Join(spec.Dir, program)
+	}
+	if spec.ConfinementFolder != nil && filepath.IsAbs(program) && mcpPathWithin(spec.Dir, program) {
+		resolved, info, inFolder, err := localServerPath(spec, program)
+		switch {
+		case err != nil:
+			return "", false, &exec.Error{Name: spec.Program, Err: err}
+		case info.IsDir():
+			return "", false, &exec.Error{Name: spec.Program, Err: syscall.EISDIR}
+		case info.Mode().Perm()&0o111 == 0:
+			return "", false, &exec.Error{Name: spec.Program, Err: fs.ErrPermission}
+		}
+		return resolved, inFolder, nil
+	}
+	resolved, err := exec.LookPath(program)
+	if err != nil {
+		return "", false, err
+	}
+	if resolved, err = filepath.Abs(resolved); err != nil {
+		return "", false, err
+	}
+	if resolved, err = filepath.EvalSymlinks(resolved); err != nil {
+		return "", false, err
+	}
+	return resolved, localServerInFolder(spec, resolved), nil
+}
+
+// localServerPath is where name, a command or a file argument of a local server, really is,
+// its os.Stat, and whether that is inside the held folder. A relative name is one in the
+// server's working directory. With the folder held (spec.ConfinementFolder, whose name is
+// spec.Dir), a name in it is followed from the handle: it is found in the folder that was
+// judged, whatever the folder's path leads to by now. A link may still lead out of the
+// folder, and the answer is then where the link leads. Any other name is resolved as a path.
+func localServerPath(spec *sessions.LaunchSpec, name string) (string, fs.FileInfo, bool, error) {
+	abs := name
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(spec.Dir, name)
+	}
+	if folder := spec.ConfinementFolder; folder != nil && mcpPathWithin(spec.Dir, abs) {
+		inside, err := filepath.Rel(spec.Dir, abs)
+		if err != nil {
+			return "", nil, false, err
+		}
+		path, info, err := confine.FindInFolder(folder, inside)
+		if err != nil {
+			return "", nil, false, err
+		}
+		return path, info, localServerInFolder(spec, path), nil
+	}
+	path, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", nil, false, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", nil, false, err
+	}
+	return path, info, localServerInFolder(spec, path), nil
+}
+
+// localServerInFolder reports whether path, where a file really is, lies inside the held
+// folder, so that the folder's own grant covers it. A launch that holds no folder has none
+// to be inside.
+func localServerInFolder(spec *sessions.LaunchSpec, path string) bool {
+	return spec.ConfinementFolder != nil && localServerFolderHolds(spec, path)
+}
+
+// localServerFolderHolds reports whether path, where a file really is, lies in the server's
+// working directory. The name of a held folder is compared as it is and never followed again:
+// it was canonical when the folder was judged, and what it leads to later is not that folder.
+func localServerFolderHolds(spec *sessions.LaunchSpec, path string) bool {
+	if spec.ConfinementFolder != nil {
+		return mcpPathWithin(spec.Dir, path)
+	}
+	return mcpPathContains(spec.Dir, path)
 }
 
 // pinDeclaredTool resolves a pinned local server to the verified install of its
@@ -230,15 +320,19 @@ func (m *mcpManagement) pinDeclaredTool(ctx context.Context, tenant model.Tenant
 			continue
 		}
 		if release.State != toolinstall.StateInstalled || release.SHA256 == "" {
-			return fmt.Errorf("%w: %s %s is %s here (%s); install it again with olivares tool install --from <url> --version %s", auth.ErrMCPGatewayInvalid, pin.Program, pin.Version, release.State, release.Reason, pin.Version)
+			// The reason stays out of the answer: the installer builds it from its own errors,
+			// which can name the server's data directory and the engine's uid. The state is a
+			// fixed class; the reason reaches the log through the wrapper.
+			refusal := auth.ClientErrorf(auth.ErrMCPGatewayInvalid, "%s %s is %s here; install it again with olivares tool install --from <url> --version %s", pin.Program, pin.Version, release.State, pin.Version)
+			return fmt.Errorf("%w (%s)", refusal, release.Reason)
 		}
 		if pin.SHA256 != "" && pin.SHA256 != release.SHA256 || in.Command != "" && in.Command != release.Executable {
-			return fmt.Errorf("%w: the pin differs from the installed %s %s", auth.ErrMCPGatewayInvalid, pin.Program, pin.Version)
+			return auth.ClientErrorf(auth.ErrMCPGatewayInvalid, "the pin differs from the installed %s %s", pin.Program, pin.Version)
 		}
 		in.Command, pin.SHA256 = release.Executable, release.SHA256
 		return nil
 	}
-	return fmt.Errorf("%w: %s %s is not installed here; install it with olivares tool install --from <url> --version %s", auth.ErrMCPGatewayInvalid, pin.Program, pin.Version, pin.Version)
+	return auth.ClientErrorf(auth.ErrMCPGatewayInvalid, "%s %s is not installed here; install it with olivares tool install --from <url> --version %s", pin.Program, pin.Version, pin.Version)
 }
 
 // checkPinnedProgram refuses a launch whose resolved executable is not the one
@@ -275,8 +369,8 @@ func errMCPEgressUnconfined(spec *sessions.LaunchSpec) error {
 func (m *mcpManagement) allowedMCPCodePath(spec *sessions.LaunchSpec, path string, directory bool) bool {
 	if directory {
 		home, _ := os.UserHomeDir()
-		if real, err := filepath.EvalSymlinks(home); err == nil {
-			home = real
+		if resolved, err := filepath.EvalSymlinks(home); err == nil {
+			home = resolved
 		}
 		if path == string(filepath.Separator) || (home != "" && mcpPathContains(path, home)) || (path != spec.Dir && mcpPathContains(path, spec.Dir)) {
 			return false
@@ -289,7 +383,7 @@ func (m *mcpManagement) allowedMCPCodePath(spec *sessions.LaunchSpec, path strin
 		// No inherited account/config grants. Only the already scoped folder
 		// and product-managed code below data/tools may cross the data carve-out.
 		if m.eng.dataDir != "" && mcpPathContains(protected, m.eng.dataDir) &&
-			(mcpPathContains(spec.Dir, path) || mcpPathContains(filepath.Join(m.eng.dataDir, "tools"), path)) {
+			(localServerFolderHolds(spec, path) || mcpPathContains(filepath.Join(m.eng.dataDir, "tools"), path)) {
 			continue
 		}
 		return false
@@ -301,6 +395,11 @@ func mcpPathContains(root, path string) bool {
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
+	return mcpPathWithin(root, path)
+}
+
+// mcpPathWithin reports whether path is root or lies under it, comparing the names as given.
+func mcpPathWithin(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -58,7 +58,7 @@ const stubCodex = `#!/bin/sh
 case "$1 $2" in
 "login --device-auth")
   printf '1. Open this link in your browser\n   \033[94mhttps://auth.openai.com/codex/device\033[0m\n2. Enter this one-time code\n   \033[94mABCD-12345\033[0m\n'
-  if [ -f "$HOME/.slow-login" ]; then echo $$ > "$HOME/.login.pid"; exec sleep 60; fi
+  if [ -f "$HOME/.slow-login" ]; then echo $$ > "$HOME/.login.pid"; exec sleep 3600; fi
   sleep 1; mkdir -p "$CODEX_HOME"; echo '{}' > "$CODEX_HOME/auth.json"; exit 0;;
 "login status")
   if [ -f "$CODEX_HOME/auth.json" ]; then echo "Logged in using ChatGPT"; exit 0; fi
@@ -128,20 +128,33 @@ exit 2
 func signedInDecoy(t *testing.T) string {
 	t.Helper()
 	engineHome := t.TempDir()
-	for _, f := range []string{".claude/.credentials.json", ".codex/auth.json", ".grok/auth.json", ".local/share/opencode/auth.json", ".config/cursor/auth.json"} {
+	for _, f := range []string{".claude/.credentials.json", ".codex/auth.json", ".grok/auth.json", ".local/share/opencode/auth.json", ".config/cursor/auth.json", ".copilot/hosts.json"} {
 		p := filepath.Join(engineHome, f)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
+		body := []byte("{}")
+		if strings.HasSuffix(f, "hosts.json") {
+			body = []byte(`{"github.com":{"oauth_token":"decoy"}}`)
+		}
+		if err := os.WriteFile(p, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	agyDecoy := filepath.Join(engineHome, ".gemini", "antigravity-acp", "acp_token.json")
+	if err := os.MkdirAll(filepath.Dir(agyDecoy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agyDecoy, []byte(`{"access_token":"decoy"}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("HOME", engineHome)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(engineHome, ".claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(engineHome, ".codex"))
 	t.Setenv("GROK_HOME", filepath.Join(engineHome, ".grok"))
+	t.Setenv("GEMINI_HOME", filepath.Join(engineHome, ".gemini"))
 	t.Setenv("CURSOR_CONFIG_DIR", filepath.Join(engineHome, ".cursor"))
+	t.Setenv("COPILOT_HOME", filepath.Join(engineHome, ".copilot"))
 	t.Setenv("CURSOR_API_KEY", "engine-key-must-not-reach-a-login")
 	t.Setenv("XDG_DATA_HOME", filepath.Join(engineHome, ".local", "share"))
 	t.Setenv("OPENCODE_CONFIG_DIR", filepath.Join(engineHome, ".config", "opencode"))
@@ -151,7 +164,7 @@ func signedInDecoy(t *testing.T) string {
 // testLoginHome is the composition's layout for the tests: <root>/<tenant>/<driver>.
 func testLoginHome(root string) LoginHomeFunc {
 	return func(_ context.Context, tenant model.TenantID, driver, accountRef string) (string, string, error) {
-		rel, ok := map[string]string{"claude": ".claude", "codex": ".codex", "grok": ".grok", "opencode": ".config/opencode", "gemini-cli": ".gemini", "cursor": ".cursor"}[driver]
+		rel, ok := map[string]string{"claude": ".claude", "codex": ".codex", "grok": ".grok", "opencode": ".config/opencode", "gemini-cli": ".gemini", "antigravity": ".gemini", "cursor": ".cursor", "github-copilot": ".copilot"}[driver]
 		if !ok || tenant.IsZero() {
 			return "", "", errors.New("no login home")
 		}
@@ -190,6 +203,8 @@ func newSignInServerWithStore(t *testing.T, configure ...func(m *Module, bin str
 	t.Cleanup(m.Close)
 	m.SetProgramResolver(func(driver string) string { return filepath.Join(bin, driver) })
 	m.SetLoginHome(testLoginHome(loginRoot))
+	// The stub homes are local unless the scenario explicitly shares a named account.
+	m.SetSignInPlacement(func(context.Context, model.TenantID, string) (bool, error) { return false, nil }, nil)
 	for _, c := range configure {
 		c(m, bin)
 	}
@@ -260,7 +275,7 @@ func newSignInServerWithStore(t *testing.T, configure ...func(m *Module, bin str
 
 func pollSignIn(t *testing.T, call func(string, string, any) (int, map[string]any), id, want string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		code, s := call("GET", "/v1/m/agenttools/sign-in/"+id, nil)
 		if code == 200 && s["state"] == want {
@@ -357,7 +372,7 @@ func TestSignInCancelEndsTheLoginProcess(t *testing.T) {
 	}
 	id := s["id"].(string)
 	var pid int
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for pid == 0 && time.Now().Before(deadline) {
 		if b, err := os.ReadFile(filepath.Join(home, "codex", ".login.pid")); err == nil {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
@@ -367,13 +382,17 @@ func TestSignInCancelEndsTheLoginProcess(t *testing.T) {
 	if pid == 0 {
 		t.Fatal("the stub login never started")
 	}
+	// The stub only ends by itself after an hour, far past testHangBound: the process
+	// going away below is the effect of Cancel, never the stub finishing. Should Cancel
+	// fail, do not leave the stub behind.
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 	if code, _ := call("DELETE", "/v1/m/agenttools/sign-in/"+id, nil); code != 200 {
 		t.Fatalf("cancel = %d", code)
 	}
 	if code, _ := call("GET", "/v1/m/agenttools/sign-in/"+id, nil); code != 404 {
-		t.Fatalf("a cancelled login is still pending: %d", code)
+		t.Fatalf("a canceled login is still pending: %d", code)
 	}
-	deadline = time.Now().Add(10 * time.Second)
+	deadline = time.Now().Add(testHangBound)
 	for syscall.Kill(pid, 0) == nil {
 		if time.Now().After(deadline) {
 			t.Fatalf("the login process %d is still running after Cancel", pid)
@@ -751,7 +770,7 @@ func TestAConfirmedSignInWakesModelAvailabilityForItsTenant(t *testing.T) {
 	})
 	_, s := call("POST", "/v1/m/agenttools/sign-in", map[string]string{"driver": "codex"})
 	pollSignIn(t, call, s["id"].(string), "signed_in")
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for len(wakes()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -794,4 +813,35 @@ func TestProfileLoginStatusReadsOnlyTheSelectedHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(tenant, selected, false)
+}
+
+func TestCopilotSignInStatusIgnoresConfigAndEmptyHostFiles(t *testing.T) {
+	dir := t.TempDir()
+	// Non-auth preference config.json must never report signed in.
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"theme":"dark","model":"gpt-5"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st := copilotSignInStatus(SignInStatus{Driver: "github-copilot"}, dir); st.SignedIn {
+		t.Fatalf("config.json reported SignedIn=true: %+v", st)
+	}
+
+	// Empty JSON object hosts.json and apps.json must not report signed in.
+	if err := os.WriteFile(filepath.Join(dir, "hosts.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "apps.json"), []byte(" { }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st := copilotSignInStatus(SignInStatus{Driver: "github-copilot"}, dir); st.SignedIn {
+		t.Fatalf("empty hosts.json/apps.json reported SignedIn=true: %+v", st)
+	}
+
+	// Non-empty OAuth hosts.json reports SignedIn=true with GitHub account.
+	if err := os.WriteFile(filepath.Join(dir, "hosts.json"), []byte(`{"github.com":{"user":"octocat","oauth_token":"gho_test"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := copilotSignInStatus(SignInStatus{Driver: "github-copilot"}, dir)
+	if !st.SignedIn || st.Method != "GitHub account" {
+		t.Fatalf("valid hosts.json = %+v, want SignedIn=true Method=GitHub account", st)
+	}
 }

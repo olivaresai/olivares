@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,7 +33,7 @@ func readLocalFile(path string) ([]byte, error) {
 }
 
 // cmd_agent_workspace.go is the operator CLI for the governed workspace plane:
-// `olivares agent workspace {add|ls|rm-workspace|files|stat|get|put|archive|mkdir|mv|rm}`.
+// `olivares agent workspace {add|ls|rename|rm-workspace|files|stat|get|put|archive|mkdir|mv|rm}`.
 // Every subcommand is a THIN HTTP client against /v1/m/sessions/workspaces* — all jail,
 // RBAC, DLP and audit logic lives server-side (the CLI never touches the filesystem).
 
@@ -99,7 +99,9 @@ func newAgentWorkspaceCmd() *cobra.Command {
 		newWorkspaceSetupCmd(false),
 		newWorkspaceSetupCmd(true),
 		newWorkspaceListCmd(),
+		newWorkspaceRenameCmd(),
 		newWorkspaceRemoveCmd(),
+		newWorkspaceRemoteCmd(),
 		newWorkspaceFilesCmd(),
 		newWorkspaceStatCmd(),
 		newWorkspaceGetCmd(),
@@ -201,6 +203,34 @@ func newWorkspaceListCmd() *cobra.Command {
 	return cmd
 }
 
+func newWorkspaceRenameCmd() *cobra.Command {
+	var cfg agentClientConfig
+	cmd := &cobra.Command{
+		Annotations:       map[string]string{"changes_data": "write"},
+		Use:               "rename <ref> <name>",
+		Short:             "Rename a registered folder (its path and files stay as they are)",
+		Long:              "rename gives a registered folder the name people see in Files and New session. A person's own folder keeps its name.",
+		Example:           "  olivares agent workspace rename ws-123 \"Contabilidad 2026\"",
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: completeWorkspaces,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cfg.resolve(); err != nil {
+				return err
+			}
+			status, b, err := cfg.do(cmd.Context(), http.MethodPatch,
+				"/v1/m/sessions/workspaces/"+url.PathEscape(args[0]),
+				map[string]any{"name": args[1]}, http.StatusOK)
+			if err != nil {
+				return err
+			}
+			return printWorkspace(cmd, status, b, http.StatusOK)
+		},
+	}
+	cfg.addFlags(cmd)
+	addDeprecatedJSONFlag(cmd)
+	return cmd
+}
+
 func newWorkspaceRemoveCmd() *cobra.Command {
 	var cfg agentClientConfig
 	cmd := &cobra.Command{
@@ -290,7 +320,10 @@ func newWorkspaceStatCmd() *cobra.Command {
 }
 
 func newWorkspaceGetCmd() *cobra.Command {
-	var cfg agentClientConfig
+	var (
+		cfg  agentClientConfig
+		etag bool
+	)
 	cmd := &cobra.Command{
 		Annotations:       map[string]string{"changes_data": "read"},
 		Use:               "get <ref> <path>",
@@ -310,11 +343,16 @@ func newWorkspaceGetCmd() *cobra.Command {
 			var resp struct {
 				Encoding string `json:"encoding"`
 				Content  string `json:"content"`
+				ETag     string `json:"etag"`
 			}
 			if err := json.Unmarshal(b, &resp); err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
+			if etag {
+				_, err = fmt.Fprintln(out, resp.ETag)
+				return err
+			}
 			if resp.Encoding == "base64" {
 				dec, derr := base64.StdEncoding.DecodeString(resp.Content)
 				if derr != nil {
@@ -328,13 +366,16 @@ func newWorkspaceGetCmd() *cobra.Command {
 		},
 	}
 	cfg.addFlags(cmd)
+	cmd.Flags().BoolVar(&etag, "etag", false, "print the file's version (its etag, for put --if-match and mv --if-match) instead of its content")
 	return cmd
 }
 
 func newWorkspacePutCmd() *cobra.Command {
 	var (
-		cfg  agentClientConfig
-		from string
+		cfg     agentClientConfig
+		from    string
+		ifMatch string
+		create  bool
 	)
 	cmd := &cobra.Command{
 		Annotations:       map[string]string{"changes_data": "write"},
@@ -352,7 +393,14 @@ func newWorkspacePutCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, b, err := cfg.putRaw(cmd.Context(), filesPath(args[0], "raw", args[1]), content)
+			header := http.Header{}
+			if ifMatch != "" {
+				header.Set("If-Match", ifMatch)
+			}
+			if create {
+				header.Set("If-None-Match", "*")
+			}
+			status, b, err := cfg.putRaw(cmd.Context(), filesPath(args[0], "raw", args[1]), content, header)
 			if err != nil {
 				return err
 			}
@@ -364,6 +412,8 @@ func newWorkspacePutCmd() *cobra.Command {
 	}
 	cfg.addFlags(cmd)
 	cmd.Flags().StringVar(&from, "from", "-", "source: a local file path, or '-' for stdin")
+	cmd.Flags().StringVar(&ifMatch, "if-match", "", "replace the existing file only at this version (the etag get --etag prints)")
+	cmd.Flags().BoolVar(&create, "create", false, "create only: refuse when the path already exists")
 	return cmd
 }
 
@@ -448,7 +498,10 @@ func newWorkspaceMkdirCmd() *cobra.Command {
 }
 
 func newWorkspaceMoveCmd() *cobra.Command {
-	var cfg agentClientConfig
+	var (
+		cfg     agentClientConfig
+		ifMatch string
+	)
 	cmd := &cobra.Command{
 		Annotations:       map[string]string{"changes_data": "write"},
 		Use:               "mv <ref> <from> <to>",
@@ -461,9 +514,13 @@ func newWorkspaceMoveCmd() *cobra.Command {
 			if err := cfg.resolve(); err != nil {
 				return err
 			}
-			status, b, err := cfg.do(cmd.Context(), "POST",
+			header := http.Header{}
+			if ifMatch != "" {
+				header.Set("If-Match", ifMatch)
+			}
+			status, b, err := cfg.doWithHeader(cmd.Context(), "POST",
 				"/v1/m/sessions/workspaces/"+url.PathEscape(args[0])+"/files/move",
-				map[string]any{"from": args[1], "to": args[2]}, http.StatusOK)
+				map[string]any{"from": args[1], "to": args[2]}, header, http.StatusOK)
 			if err != nil {
 				return err
 			}
@@ -474,6 +531,7 @@ func newWorkspaceMoveCmd() *cobra.Command {
 		},
 	}
 	cfg.addFlags(cmd)
+	cmd.Flags().StringVar(&ifMatch, "if-match", "", "replace an existing destination only at this version (the etag get --etag prints for it)")
 	return cmd
 }
 
@@ -533,7 +591,7 @@ func filesPath(ref, sub, rel string) string {
 }
 
 // putRaw sends a raw (non-JSON) body, used to upload file content verbatim.
-func (c *agentClientConfig) putRaw(ctx context.Context, path string, raw []byte) (int, []byte, error) {
+func (c *agentClientConfig) putRaw(ctx context.Context, path string, raw []byte, header http.Header) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.server+path, bytes.NewReader(raw))
 	if err != nil {
 		return 0, nil, err
@@ -541,6 +599,9 @@ func (c *agentClientConfig) putRaw(ctx context.Context, path string, raw []byte)
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("X-Olivares-Tenant", c.tenant)
 	req.Header.Set("Content-Type", "application/octet-stream")
+	for k, v := range header {
+		req.Header[k] = v
+	}
 	client, err := c.transport(c.timeout)
 	if err != nil {
 		return 0, nil, err

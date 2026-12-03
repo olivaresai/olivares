@@ -1,13 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // Offline, a language whose auth dictionary cannot load keeps the console in English; back
 // online, choosing it again loads it, without a reload. The dictionary used to be a module
 // import, and a failed import stays failed in the browser until the page reloads.
 import { preferenceStorage } from '@/lib/preference-storage'
 import { afterEach, expect, it, vi } from 'vitest'
-import i18n, { authBackend, setLanguage } from './index'
+import i18n, { dictionaryBackend, setLanguage } from './index'
 
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -41,7 +42,7 @@ it('marks a dictionary that did not load as retryable', async () => {
   )
   const failure = await new Promise<{ error: unknown; retryable: unknown }>(
     (resolve) => {
-      authBackend.read('fr', 'auth', (error, retryable) => {
+      dictionaryBackend.read('fr', 'auth', (error, retryable) => {
         resolve({ error, retryable })
       })
     },

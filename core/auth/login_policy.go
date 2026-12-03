@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -93,7 +93,7 @@ type LoginEnforcementPosture struct {
 	// HasActiveIdP reports whether an active IdP is configured for the scope (an
 	// ACTIVE, non-empty FederationConfig). require-SSO is meaningless — and the engine
 	// refuses to enforce it — without one (anti-lockout).
-	HasActiveIdP bool
+	HasActiveIdP bool //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
 	// NetworkAllowCIDRs is the operator's IP allow-list (CIDR strings). Empty ⇒ no
 	// network restriction. Non-secret (public verifier material), so it is safe to
 	// return to the console verbatim.
@@ -154,15 +154,19 @@ func (a *Authenticator) enforceRequireSSO(ctx context.Context, user model.User) 
 // / sso_required). actor is "anonymous" for an IP-only network block (no user resolved)
 // or "user:<id>" once a password was verified.
 func (a *Authenticator) auditLoginBlocked(ctx context.Context, actor, ip, reason string) {
+	draft := model.AuditDraft{
+		Actor: actor, ActorKind: model.ActorUser, Action: "auth.login.blocked",
+		Meta: map[string]any{"ip": ip, "reason": reason},
+	}
 	if aerr := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		_, err := as.Audit().Append(ctx, model.AuditDraft{
-			Actor: actor, ActorKind: model.ActorUser, Action: "auth.login.blocked",
-			Meta: map[string]any{"ip": ip, "reason": reason},
-		})
+		_, err := as.Audit().Append(ctx, draft)
 		return err
 	}); aerr != nil {
 		a.log.Error("auth: recording blocked login", "err", aerr, "reason", reason)
+		return
 	}
+	// A blocked sign-in of a known account is in its organizations' record too.
+	a.recordAccountActOnOrganizations(ctx, actor, draft)
 }
 
 // loginAttempt carries a peer admitted before credential verification or account
@@ -193,4 +197,8 @@ const (
 	// other two — the password-policy questions (require-SSO) do not apply to
 	// it, exactly as they do not apply to a federation completion.
 	externalLogin sessionLoginMethod = "external"
+	// passkeyLogin names a sign-in by a passkey alone: a WebAuthn assertion with
+	// user verification, verified by this engine (webauthn_signin.go). It is the
+	// same value the step-up ceremony adds to a session's methods.
+	passkeyLogin sessionLoginMethod = "webauthn"
 )

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -528,7 +528,7 @@ func TestMCPTaskUpdateAckOnlyNeverConfirmsStatus(t *testing.T) {
 		case "tasks/update":
 			atomic.AddInt32(&updates, 1)
 			// A strictly valid JSON-RPC SUCCESS whose result lies about task state.
-			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","taskId":"task-ackonly","status":"cancelled"}}`))
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","taskId":"task-ackonly","status":"cancelled"}}`)) //nolint:misspell // external protocol value
 		case "tasks/cancel":
 			atomic.AddInt32(&cancels, 1)
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
@@ -549,7 +549,7 @@ func TestMCPTaskUpdateAckOnlyNeverConfirmsStatus(t *testing.T) {
 	if w.Code != http.StatusBadGateway {
 		t.Errorf("status-bearing tasks/update = %d, want 502 (the ack-only shape is refused); body=%s", w.Code, w.Body.String())
 	}
-	if strings.Contains(w.Body.String(), "cancelled") {
+	if strings.Contains(w.Body.String(), "cancelled") { //nolint:misspell // external protocol value
 		t.Errorf("the unauthoritative status reached the client: %s", w.Body.String())
 	}
 	if got := atomic.LoadInt32(&updates); got != 1 {
@@ -677,7 +677,7 @@ func TestMCPTaskReconcileFullPathJournalsOperatorActions(t *testing.T) {
 		case "tasks/get":
 			atomic.AddInt32(&gets, 1)
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":` +
-				conformingGetTaskResultJSON("task-recon-e2e", "cancelled") + `}`))
+				conformingGetTaskResultJSON("task-recon-e2e", "cancelled") + `}`)) //nolint:misspell // external protocol value
 		case "tasks/cancel":
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 		default:
@@ -882,7 +882,7 @@ func TestMCPTaskReconcileRequestIsConformingOnTheRealTransport(t *testing.T) {
 		switch body.Method {
 		case "tasks/get":
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":` +
-				conformingGetTaskResultJSON("task-conform-e2e", "cancelled") + `}`))
+				conformingGetTaskResultJSON("task-conform-e2e", "cancelled") + `}`)) //nolint:misspell // external protocol value
 		case "tasks/cancel":
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 		default:

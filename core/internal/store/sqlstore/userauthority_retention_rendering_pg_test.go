@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -270,7 +270,7 @@ func retentionOverloadPosture(t *testing.T, posture string) (store.Config, *sql.
 // routine both before and after the overload appears. What refused was an exact digest
 // comparison against one of the two complete definitions PostgreSQL renders for it.
 //
-// The assertions are deliberately about the ESTATE and the BEHAVIOUR rather than about Open
+// The assertions are deliberately about the ESTATE and the BEHAVIOR rather than about Open
 // returning nil: the boot reaches the supported version, leaves exactly this build's routine beside the foreign
 // one, does not touch the foreign routine, serves its own SYSTEM scope, and still refuses a
 // DELETE and a TRUNCATE with the compiled body's own message.

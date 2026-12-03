@@ -62,7 +62,7 @@ deny-closed（既定で拒否）のままです。
 ## 関連
 
 - [コネクタの構築と配布](/ja/how-to/build-a-connector/) — ライフサイクル全体
-- [モジュール XIV — 内部カタログとマーケットプレイス](/ja/reference/modules/xiv-catalog/) —
+- モジュール XIV — 内部カタログとマーケットプレイス (Olivares AI Business) —
   製品内認証（コネクタエントリ + 署名付き受け入れ）
 - [API 安定性](/ja/reference/api-stability/) — SDK 安定性コントラクト
 - [リリースの検証](/ja/how-to/verify-a-release/) — 製品自身の成果物に対する同じ

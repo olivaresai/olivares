@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,7 +26,7 @@ const credentialRefusedActor = "engine:credential-refused"
 
 // credentialRefusedReason is the run's reason after the interrupt.
 func credentialRefusedReason(status int) string {
-	return fmt.Sprintf("the provider refused the credential (HTTP %d): replace the API key in AI tools › Providers, "+
+	return fmt.Sprintf("the provider refused the credential (HTTP %d): replace the API key in AI › Providers, "+
 		"or sign the tool in (olivares tool login claude)", status)
 }
 

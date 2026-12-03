@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,7 +16,10 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -44,9 +47,44 @@ var treeNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 // TreeSource names a directory to carry. Name is a token: the subtree's directory
 // name for TreeKindData, the folder's registry reference for TreeKindFolder.
 type TreeSource struct {
-	Kind string
-	Name string
-	Path string
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+	// Substitute, when set, is asked for every regular file of the tree what the bundle
+	// carries in its place: path is where the file lies (to name it), dir the walk's own
+	// handle on its folder and base its name there (open beside it only through dir: no path
+	// is looked up again), held the file opened for reading through that handle (read it at an
+	// offset: the walk may still copy it), and scratch a folder for a copy. A copy it names is
+	// packed under the file's name, mode and time, then removed; Omit leaves the file out, and
+	// Reason, when set, names it among what the bundle does not include; the zero
+	// TreeSubstitute packs the file as it is. The tree's own files are never opened for
+	// writing: a backup leaves them as they are, whoever writes them meanwhile (a running
+	// session's tool).
+	// It runs only where the tree is packed (PackTree, or PackTreeTo with a scratch folder): it
+	// is no part of the source a child is handed (json "-").
+	Substitute func(path string, dir *os.Root, base string, held *os.File, scratch string) (TreeSubstitute, error) `json:"-"`
+	// MaskValues, when set, are the values a tree packed outside this process is masked of:
+	// its packer hands them to the process that packs it (the engine's child, over its
+	// standard input), which builds its own Substitute from them. They are no part of the
+	// source as JSON, PackTree refuses a source that has them and no Substitute, and
+	// CollectTreesWith wipes them once every tree is packed.
+	MaskValues [][]byte `json:"-"`
+}
+
+// TreeSubstitute is what a tree's Substitute gives for one file.
+type TreeSubstitute struct {
+	// File is a copy to pack in the file's place, made by the source and removed once packed.
+	File string
+	// Omit leaves the file out of the bundle (one the copy of another already holds).
+	Omit bool
+	// Reason, with Omit, is why the bundle does not include the file; it is named in the
+	// manifest's not-included list. Empty leaves a file another one's copy holds unnamed.
+	Reason string
+	// Through, when set, writes the file's content as the bundle carries it: read once from
+	// the held file, at offsets, and at its own length (a mask that keeps every length), so
+	// no copy is made. It returns how many bytes it wrote; fewer than size means the file
+	// shrank while it was read, and the entry is padded and marked changed as a plain one is.
+	Through func(held io.ReaderAt, size int64, w io.Writer) (int64, error)
 }
 
 // NotIncluded records a directory the backup left out and why, so a person reading
@@ -73,6 +111,19 @@ type Tree struct {
 	SHA256    string `json:"sha256"`
 	// Files lists every regular file of the tree.
 	Files []TreeFile `json:"files"`
+	// Parents are the folders above a registered folder on the source host, outermost
+	// first, as the backup found them: a restore that has to make one again gives it this
+	// mode and owner, so the folder stays reachable by its owner (a parent made root's
+	// with mode 0700 locks the engine's account out).
+	Parents []TreeDir `json:"parents,omitempty"`
+}
+
+// TreeDir is one folder above a registered folder: its path, permission bits and owner.
+type TreeDir struct {
+	Path string `json:"path"`
+	Mode uint32 `json:"mode"`
+	UID  int    `json:"uid"`
+	GID  int    `json:"gid"`
 }
 
 // TreeFile is one regular file of a tree.
@@ -114,7 +165,36 @@ func (t Tree) validate() error {
 	if !filepath.IsAbs(t.Path) || filepath.Clean(t.Path) != t.Path {
 		return fmt.Errorf("dr: tree %q has a path that is not absolute and clean: %q", t.ID, t.Path)
 	}
+	above := t.Path
+	for i := len(t.Parents) - 1; i >= 0; i-- {
+		d := t.Parents[i]
+		if t.Kind != TreeKindFolder || d.Path != filepath.Dir(above) || d.Path == above || d.Mode&^0o1777 != 0 {
+			return fmt.Errorf("dr: tree %q names %q as a folder above it", t.ID, d.Path)
+		}
+		above = d.Path
+	}
 	return nil
+}
+
+// treeParents are the folders above dir, outermost first, below the filesystem's root.
+func treeParents(dir string) []TreeDir {
+	var out []TreeDir
+	for d := filepath.Dir(dir); d != filepath.Dir(d); d = filepath.Dir(d) {
+		info, err := os.Lstat(d)
+		if err != nil || !info.IsDir() {
+			return nil
+		}
+		uid, gid, ok := treeOwnerOf(info)
+		if !ok {
+			return nil
+		}
+		mode := uint32(info.Mode().Perm())
+		if info.Mode()&fs.ModeSticky != 0 {
+			mode |= 0o1000
+		}
+		out = append([]TreeDir{{Path: d, Mode: mode, UID: uid, GID: gid}}, out...)
+	}
+	return out
 }
 
 // validateTrees checks every tree of a manifest and that no two share an ID.
@@ -132,11 +212,14 @@ func validateTrees(trees []Tree) error {
 	return nil
 }
 
-// PackedTree is a tree sealed on disk, ready for WriteAuthenticatedBundle. Only
-// PackTree makes one, so a bundle cannot carry a tree in the clear.
+// PackedTree is a tree sealed on disk, ready for WriteAuthenticatedBundle. PackTree
+// makes one, and NewPackedTree takes one a child sealed only when the KEK opens it to
+// the tree it describes, so a bundle cannot carry a tree in the clear.
 type PackedTree struct {
 	Tree   Tree
 	sealed string
+	// left are the files of the tree its source left out with a reason.
+	left []NotIncluded
 }
 
 // Remove deletes the sealed copy.
@@ -150,26 +233,88 @@ func (p *PackedTree) Remove() {
 // it. The source is only read. The plaintext never touches the disk: the tar flows
 // through a pipe into the sealer.
 func PackTree(c *KeyCipher, src TreeSource, scratch string) (*PackedTree, error) {
+	if len(src.MaskValues) > 0 && src.Substitute == nil {
+		return nil, fmt.Errorf("dr: pack %s: the tree has values to be masked of and nothing here masks them", src.Path)
+	}
+	var out *os.File
+	t, left, err := packTree(c, src, scratch, func() (io.Writer, error) {
+		f, err := os.CreateTemp(scratch, "tree-*.sealed")
+		if err != nil {
+			return nil, err
+		}
+		out = f
+		return f, nil
+	})
+	if out == nil {
+		return nil, err
+	}
+	if closeErr := out.Close(); err == nil && closeErr != nil {
+		err = fmt.Errorf("dr: pack %s: %w", src.Path, closeErr)
+	}
+	if err != nil {
+		_ = os.Remove(out.Name())
+		return nil, err
+	}
+	return &PackedTree{Tree: t, sealed: out.Name(), left: left}, nil
+}
+
+// PackTreeTo is PackTree into out, a file of the caller's: the engine's child seals the
+// accounts tree into the file its parent made in the scratch directory, and the parent
+// takes it with NewPackedTree. scratch is where src's Substitute makes its copies (a tool's
+// SQLite store); a source with a Substitute and no scratch is refused, never packed without
+// it. It returns the tree out holds once sealed and the files its Substitute left out.
+func PackTreeTo(c *KeyCipher, src TreeSource, out io.Writer, scratch string) (Tree, []NotIncluded, error) {
+	if out == nil {
+		return Tree{}, nil, errors.New("dr: pack tree requires somewhere to seal it")
+	}
+	if src.Substitute != nil && scratch == "" {
+		return Tree{}, nil, fmt.Errorf("dr: pack %s: a tree packed with a substitute needs a scratch folder for its copies", src.Path)
+	}
+	if len(src.MaskValues) > 0 && src.Substitute == nil {
+		return Tree{}, nil, fmt.Errorf("dr: pack %s: the tree has values to be masked of and nothing here masks them", src.Path)
+	}
+	return packTree(c, src, scratch, func() (io.Writer, error) { return out, nil })
+}
+
+// packTree walks src and seals its tar under c into the writer open gives, which it
+// asks for once the tree is held; scratch is where src's Substitute makes its copies. It
+// returns the files the Substitute left out with a reason.
+func packTree(c *KeyCipher, src TreeSource, scratch string, open func() (io.Writer, error)) (Tree, []NotIncluded, error) {
 	if c == nil {
-		return nil, errors.New("dr: pack tree requires a KEK")
+		return Tree{}, nil, errors.New("dr: pack tree requires a KEK")
 	}
 	t := Tree{
 		ID: treeID(src.Kind, src.Name), Kind: src.Kind, Name: src.Name, Path: src.Path,
 		Member: treeMemberDir + treeID(src.Kind, src.Name) + treeMemberExt,
 	}
 	if err := t.validate(); err != nil {
-		return nil, err
+		return Tree{}, nil, err
 	}
-	root, err := filepath.EvalSymlinks(src.Path)
+	resolved, err := filepath.EvalSymlinks(src.Path)
 	if err != nil {
-		return nil, fmt.Errorf("dr: pack %s: %w", src.Path, err)
+		return Tree{}, nil, fmt.Errorf("dr: pack %s: %w", src.Path, err)
 	}
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("dr: pack %s: not a directory", src.Path)
+	if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
+		return Tree{}, nil, fmt.Errorf("dr: pack %s: not a directory", src.Path)
 	}
-	out, err := os.CreateTemp(scratch, "tree-*.sealed")
+	// A registered folder is stored at its canonical path, and the backup's listing left out
+	// one whose path no longer resolves to itself. One that resolves elsewhere now became a
+	// link, or a folder above it did, after that check: it is not followed.
+	if src.Kind == TreeKindFolder && resolved != filepath.Clean(src.Path) {
+		return Tree{}, nil, fmt.Errorf("dr: pack %s: %w", src.Path, errTreeRootMoved)
+	}
+	if src.Kind == TreeKindFolder {
+		t.Parents = treeParents(resolved)
+	}
+	// The tree is opened once and read only through that handle (writeTree).
+	root, err := openTreeRoot(resolved)
 	if err != nil {
-		return nil, err
+		return Tree{}, nil, fmt.Errorf("dr: pack %s: %w", src.Path, err)
+	}
+	defer func() { _ = root.Close() }()
+	out, err := open()
+	if err != nil {
+		return Tree{}, nil, err
 	}
 	pr, pw := io.Pipe()
 	type walked struct {
@@ -177,8 +322,20 @@ func PackTree(c *KeyCipher, src TreeSource, scratch string) (*PackedTree, error)
 		err   error
 	}
 	done := make(chan walked, 1)
+	var substitute treeSubstitute
+	var left []NotIncluded
+	if src.Substitute != nil {
+		substitute = func(name string, dir *os.Root, base string, held *os.File) (TreeSubstitute, error) {
+			path := filepath.Join(resolved, filepath.FromSlash(name))
+			sub, err := src.Substitute(path, dir, base, held, scratch)
+			if err == nil && sub.Omit && sub.Reason != "" {
+				left = append(left, NotIncluded{Kind: src.Kind, Name: src.Name, Path: path, Reason: sub.Reason})
+			}
+			return sub, err
+		}
+	}
 	go func() {
-		files, err := writeTree(pw, root)
+		files, err := writeTree(pw, root, substitute)
 		_ = pw.CloseWithError(err)
 		done <- walked{files, err}
 	}()
@@ -189,22 +346,99 @@ func PackTree(c *KeyCipher, src TreeSource, scratch string) (*PackedTree, error)
 		_ = pr.CloseWithError(sealErr)
 	}
 	w := <-done
-	closeErr := out.Close()
-	for _, err := range []error{w.err, sealErr, closeErr} {
+	for _, err := range []error{w.err, sealErr} {
 		if err != nil {
-			_ = os.Remove(out.Name())
-			return nil, fmt.Errorf("dr: pack %s: %w", src.Path, err)
+			return Tree{}, nil, fmt.Errorf("dr: pack %s: %w", src.Path, err)
 		}
 	}
 	t.Files, t.SizeBytes, t.SHA256 = w.files, counted.n, hex.EncodeToString(h.Sum(nil))
-	return &PackedTree{Tree: t, sealed: out.Name()}, nil
+	return t, left, nil
 }
+
+// NewPackedTree takes the tree t a child sealed with PackTreeTo into sealed, a regular
+// file directly in scratch: the engine's child packs the accounts tree into the file the
+// engine made there. It authenticates every chunk under c and checks the plaintext
+// against t's size and digest, so a bundle still carries no tree in the clear and none
+// its manifest does not describe. It changes nothing when it refuses; once it takes the
+// file, Remove deletes it.
+func NewPackedTree(c *KeyCipher, t Tree, sealed, scratch string, left []NotIncluded) (*PackedTree, error) {
+	if c == nil {
+		return nil, errors.New("dr: a packed tree requires a KEK")
+	}
+	if err := t.validate(); err != nil {
+		return nil, err
+	}
+	roots := []string{t.Path}
+	if resolved, err := filepath.EvalSymlinks(t.Path); err == nil {
+		roots = append(roots, resolved)
+	}
+	for _, l := range left {
+		inside := false
+		for _, root := range roots {
+			rel, err := filepath.Rel(root, l.Path)
+			inside = inside || (err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+		}
+		if l.Kind != t.Kind || l.Name != t.Name || !inside || l.Reason == "" {
+			return nil, fmt.Errorf("dr: the sealed tree %s names %q as left out, which is not a file of it with a reason", t.ID, l.Path)
+		}
+	}
+	dir, err := filepath.Abs(scratch)
+	if err != nil {
+		return nil, err
+	}
+	path, err := filepath.Abs(sealed)
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Dir(path) != dir {
+		return nil, fmt.Errorf("dr: the sealed tree %s is not a file of the scratch directory %s", sealed, scratch)
+	}
+	in, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
+	if err != nil {
+		return nil, fmt.Errorf("dr: the sealed tree %s: %w", t.ID, err)
+	}
+	defer func() { _ = in.Close() }()
+	if info, err := in.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("dr: the sealed tree %s is not a regular file", sealed)
+	}
+	if now, err := os.Lstat(path); err != nil || !now.Mode().IsRegular() {
+		return nil, fmt.Errorf("dr: the sealed tree %s is not a regular file", sealed)
+	}
+	h, n := sha256.New(), &countingWriter{}
+	if err := c.openStream(io.MultiWriter(h, n), in); err != nil {
+		return nil, fmt.Errorf("dr: the sealed tree %s does not open under the KEK: %w", t.ID, err)
+	}
+	if n.n != t.SizeBytes || hex.EncodeToString(h.Sum(nil)) != t.SHA256 {
+		return nil, fmt.Errorf("dr: the sealed tree %s does not hold the tree its description gives", t.ID)
+	}
+	return &PackedTree{Tree: t, sealed: path, left: left}, nil
+}
+
+// TreePacker packs one source into a sealed file in scratch. PackTree is the default;
+// the engine supplies one that packs the accounts tree, which holds the persons' homes,
+// in a child of its own SELinux domain (PackTreeTo, NewPackedTree).
+type TreePacker func(c *KeyCipher, src TreeSource, scratch string) (*PackedTree, error)
 
 // CollectTrees packs every source. A data subtree the host does not have is
 // skipped; a registered folder that is gone is listed as not included. Any other
 // failure aborts and removes what was packed: a backup that cannot read a file
 // says so instead of certifying a copy without it.
 func CollectTrees(c *KeyCipher, sources []TreeSource, scratch string) ([]*PackedTree, []NotIncluded, error) {
+	return CollectTreesWith(c, sources, scratch, PackTree)
+}
+
+// CollectTreesWith is CollectTrees packing each source with pack; nil is PackTree.
+func CollectTreesWith(c *KeyCipher, sources []TreeSource, scratch string, pack TreePacker) ([]*PackedTree, []NotIncluded, error) {
+	if pack == nil {
+		pack = PackTree
+	}
+	defer func() {
+		for _, src := range sources {
+			for _, v := range src.MaskValues {
+				clear(v)
+			}
+		}
+	}()
 	var packed []*PackedTree
 	var left []NotIncluded
 	fail := func(err error) ([]*PackedTree, []NotIncluded, error) {
@@ -226,11 +460,16 @@ func CollectTrees(c *KeyCipher, sources []TreeSource, scratch string) ([]*Packed
 			}
 			continue
 		}
-		p, err := PackTree(c, src, scratch)
+		p, err := pack(c, src, scratch)
+		if errors.Is(err, errTreeRootMoved) && src.Kind == TreeKindFolder {
+			left = append(left, NotIncluded{Kind: src.Kind, Name: src.Name, Path: src.Path, Reason: "the folder changed while the backup opened it (it, or a folder above it, was replaced), so the backup did not follow it; take the backup again"})
+			continue
+		}
 		if err != nil {
 			return fail(err)
 		}
 		packed = append(packed, p)
+		left = append(left, p.left...)
 	}
 	return packed, left, nil
 }
@@ -260,58 +499,73 @@ func (zeroReader) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// writeTree writes root as a tar to w: directories, regular files and symlinks,
-// each with its mode, owner, times and POSIX ACLs. Sockets, devices and pipes hold
-// nothing to restore. Everything is opened for reading only.
-func writeTree(w io.Writer, root string) ([]TreeFile, error) {
-	tw := tar.NewWriter(w)
-	var files []TreeFile
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			if errors.Is(walkErr, fs.ErrNotExist) && p != root {
-				return nil // removed while the walk was running
-			}
-			return walkErr
-		}
-		name := "."
-		if rel, err := filepath.Rel(root, p); err != nil {
-			return err
-		} else if rel != "." {
-			name = filepath.ToSlash(rel)
-		}
-		switch {
-		case d.IsDir():
-			info, err := d.Info()
-			if errors.Is(err, fs.ErrNotExist) && p != root {
-				return nil
-			} else if err != nil {
-				return err
-			}
-			return writeTreeHeader(tw, info, p, name+"/", "", 0)
-		case d.Type().IsRegular():
-			f, err := packTreeFile(tw, p, name)
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			} else if err != nil {
-				return err
-			}
-			files = append(files, f)
-		case d.Type()&fs.ModeSymlink != 0:
-			link, err := os.Readlink(p)
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			} else if err != nil {
-				return err
-			}
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			return writeTreeHeader(tw, info, p, name, link, 0)
+// treeDirEntered is called with a directory's name in its tree ("." is the root) just
+// before the walk reads that directory. Tests set it to change the tree mid-walk.
+var treeDirEntered = func(string) {}
+
+// errTreeRootMoved is a tree root that was no longer the directory its path named when
+// the backup opened it.
+var errTreeRootMoved = errors.New("the directory changed while the backup opened it")
+
+// openTreeRoot holds the directory dirPath, a path with no link in it, and keeps the handle
+// only when it is the directory dirPath names: on Linux as the kernel places the open
+// directory, elsewhere when dirPath still names, with no link, the directory held. The walk
+// then reaches the tree only through the handle.
+func openTreeRoot(dirPath string) (*os.Root, error) {
+	root, err := os.OpenRoot(dirPath)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := root.Open(".")
+	if err == nil {
+		err = heldDirIs(dir, dirPath)
+		_ = dir.Close()
+	}
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	return root, nil
+}
+
+func heldDirIs(dir *os.File, dirPath string) error {
+	held, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+	if !held.IsDir() {
+		return errTreeRootMoved
+	}
+	if at, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(int(dir.Fd()))); err == nil {
+		if at != dirPath {
+			return errTreeRootMoved
 		}
 		return nil
-	})
-	if err != nil {
+	}
+	now, err := os.Lstat(dirPath)
+	if err != nil || !os.SameFile(held, now) {
+		return errTreeRootMoved
+	}
+	return nil
+}
+
+// writeTree writes the tree held as root as a tar to w: directories, regular files and
+// symlinks, each with its mode, owner, times and POSIX ACLs. Sockets, devices and pipes
+// hold nothing to restore. Everything is opened for reading only, through the directory
+// that holds it: a name that becomes a link during the walk is read as the link it now is,
+// or left out when it leads out of its directory, never followed out of the tree.
+// treeSubstitute asks a tree's source what to carry in the place of the file name of the tree
+// (TreeSource.Substitute); nil packs every file as it is.
+type treeSubstitute func(name string, dir *os.Root, base string, held *os.File) (TreeSubstitute, error)
+
+// errTreeFileOmitted is a file the tree's source left out.
+var errTreeFileOmitted = errors.New("dr: the tree's source left the file out")
+
+func writeTree(w io.Writer, root *os.Root, substitute treeSubstitute) ([]TreeFile, error) {
+	tw := tar.NewWriter(w)
+	var files []TreeFile
+	treeDirEntered(".")
+	if err := writeTreeDir(tw, root, ".", &files, substitute); err != nil {
 		return nil, err
 	}
 	if err := tw.Close(); err != nil {
@@ -320,17 +574,105 @@ func writeTree(w io.Writer, root string) ([]TreeFile, error) {
 	return files, nil
 }
 
-func writeTreeHeader(tw *tar.Writer, info fs.FileInfo, p, name, link string, size int64) error {
-	hdr, err := tar.FileInfoHeader(info, link)
+// writeTreeDir writes the held directory at, named name in its tree, and what is below it.
+func writeTreeDir(tw *tar.Writer, at *os.Root, name string, files *[]TreeFile, substitute treeSubstitute) error {
+	dir, err := at.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	info, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+	if err := writeTreeHeader(tw, info, dir, name+"/", "", 0); err != nil {
+		return err
+	}
+	bases, err := dir.Readdirnames(-1)
+	if err != nil {
+		return err
+	}
+	slices.Sort(bases)
+	for _, base := range bases {
+		child := base
+		if name != "." {
+			child = name + "/" + base
+		}
+		info, err := at.Lstat(base)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // removed while the walk was running
+		} else if err != nil {
+			return err
+		}
+		switch {
+		case info.IsDir():
+			treeDirEntered(child)
+			sub, err := at.OpenRoot(base)
+			if err != nil {
+				if treeNameGone(err) {
+					continue // gone, or no longer a directory of this one, since the listing
+				}
+				return err
+			}
+			err = writeTreeDir(tw, sub, child, files, substitute)
+			_ = sub.Close()
+			if err != nil {
+				return err
+			}
+		case info.Mode().IsRegular():
+			f, err := packTreeFile(tw, at, base, child, substitute)
+			if treeNameGone(err) || errors.Is(err, errTreeFileOmitted) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			*files = append(*files, f)
+		case info.Mode()&fs.ModeSymlink != 0:
+			link, err := at.Readlink(base)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			if err := writeTreeHeader(tw, info, nil, child, link, 0); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// treeNameGone reports an error that says a name is no longer there to read as it was
+// listed: it does not exist, it is no longer a file or a directory (a link, a file where a
+// directory was), or it now leads out of the directory that holds it, which os.Root
+// refuses.
+func treeNameGone(err error) bool {
+	var pathErr *fs.PathError
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) ||
+		errors.As(err, &pathErr) && pathErr.Err.Error() == "path escapes from parent"
+}
+
+// treeEntryInfo is the FileInfo a backup gives tar for an entry: its owner names are
+// none, so tar.FileInfoHeader does not look them up in /etc/passwd and /etc/group,
+// which the backup trees' SELinux domain does not read. An entry carries its owner's
+// numeric ids only.
+type treeEntryInfo struct{ fs.FileInfo }
+
+func (treeEntryInfo) Uname() (string, error) { return "", nil }
+func (treeEntryInfo) Gname() (string, error) { return "", nil }
+
+// writeTreeHeader writes the header of one entry; held is the open directory or file
+// whose ACLs it carries (nil for a link).
+func writeTreeHeader(tw *tar.Writer, info fs.FileInfo, held *os.File, name, link string, size int64) error {
+	hdr, err := treeFileInfoHeader(treeEntryInfo{info}, link)
 	if err != nil {
 		return err
 	}
 	hdr.Name, hdr.Size = name, size
-	hdr.Uname, hdr.Gname = "", ""
 	hdr.AccessTime, hdr.ChangeTime = time.Time{}, time.Time{}
 	hdr.Format = tar.FormatPAX
-	if info.Mode().IsDir() || info.Mode().IsRegular() {
-		for k, v := range readACLs(p) {
+	if held != nil && (info.Mode().IsDir() || info.Mode().IsRegular()) {
+		for k, v := range readACLs(held) {
 			if hdr.PAXRecords == nil {
 				hdr.PAXRecords = map[string]string{}
 			}
@@ -340,11 +682,14 @@ func writeTreeHeader(tw *tar.Writer, info fs.FileInfo, p, name, link string, siz
 	return tw.WriteHeader(hdr)
 }
 
-// packTreeFile copies one regular file into the tar. The header carries the size
-// seen when the file was opened; a file that shrinks while it is read is padded
-// with zeros to that size and marked Changed, one that grows is cut at it.
-func packTreeFile(tw *tar.Writer, p, name string) (TreeFile, error) {
-	f, err := os.OpenFile(p, os.O_RDONLY|openNoFollow, 0)
+// packTreeFile copies the regular file base of the held directory at into the tar as
+// name. The header carries the size seen when the file was opened; a file that shrinks
+// while it is read is padded with zeros to that size and marked Changed, one that grows is
+// cut at it. A name that is no longer a regular file when it is opened is left out. The
+// tree's source, when it substitutes, gives a copy to pack instead (packTreeCopy) or leaves
+// the file out; the file itself is only ever opened for reading.
+func packTreeFile(tw *tar.Writer, at *os.Root, base, name string, substitute treeSubstitute) (TreeFile, error) {
+	f, err := at.OpenFile(base, os.O_RDONLY|openNoFollow, 0)
 	if err != nil {
 		return TreeFile{}, err
 	}
@@ -353,8 +698,30 @@ func packTreeFile(tw *tar.Writer, p, name string) (TreeFile, error) {
 	if err != nil {
 		return TreeFile{}, err
 	}
+	if !st.Mode().IsRegular() {
+		return TreeFile{}, fs.ErrNotExist // a link inside the folder, or a directory, since the listing
+	}
+	if substitute != nil {
+		sub, err := substitute(name, at, base, f)
+		switch {
+		case err != nil:
+			if sub.File != "" {
+				_ = os.Remove(sub.File)
+			}
+			return TreeFile{}, fmt.Errorf("copy %s: %w", name, err)
+		case sub.Omit:
+			if sub.File != "" {
+				_ = os.Remove(sub.File)
+			}
+			return TreeFile{}, errTreeFileOmitted
+		case sub.File != "":
+			return packTreeCopy(tw, st, f, sub.File, name)
+		case sub.Through != nil:
+			return packTreeThrough(tw, st, f, name, sub.Through)
+		}
+	}
 	size := st.Size()
-	if err := writeTreeHeader(tw, st, p, name, "", size); err != nil {
+	if err := writeTreeHeader(tw, st, f, name, "", size); err != nil {
 		return TreeFile{}, err
 	}
 	h := sha256.New()
@@ -366,7 +733,7 @@ func packTreeFile(tw *tar.Writer, p, name string) (TreeFile, error) {
 		_, err = io.CopyN(dst, zeroReader{}, size-n)
 	}
 	if err != nil {
-		return TreeFile{}, fmt.Errorf("read %s: %w", p, err)
+		return TreeFile{}, fmt.Errorf("read %s: %w", name, err)
 	}
 	if after, err := f.Stat(); err == nil && (after.Size() != size || !after.ModTime().Equal(st.ModTime())) {
 		changed = true
@@ -375,6 +742,63 @@ func packTreeFile(tw *tar.Writer, p, name string) (TreeFile, error) {
 		Path: name, SizeBytes: size, SHA256: hex.EncodeToString(h.Sum(nil)),
 		Mode: uint32(st.Mode().Perm()), Changed: changed,
 	}, nil
+}
+
+// packTreeThrough packs the file f holds as through writes it: under the header of its own
+// size, padded with zeros when the file shrank while it was read (marked changed), exactly as
+// a plain entry is; a through that writes more than the size is an error.
+func packTreeThrough(tw *tar.Writer, st fs.FileInfo, f *os.File, name string, through func(io.ReaderAt, int64, io.Writer) (int64, error)) (TreeFile, error) {
+	size := st.Size()
+	if err := writeTreeHeader(tw, st, f, name, "", size); err != nil {
+		return TreeFile{}, err
+	}
+	h := sha256.New()
+	dst := io.MultiWriter(tw, h)
+	n, err := through(f, size, dst)
+	if err != nil {
+		return TreeFile{}, fmt.Errorf("mask %s: %w", name, err)
+	}
+	changed := false
+	switch {
+	case n > size:
+		return TreeFile{}, fmt.Errorf("mask %s: wrote %d bytes of a %d-byte file", name, n, size)
+	case n < size:
+		changed = true
+		if _, err := io.CopyN(dst, zeroReader{}, size-n); err != nil {
+			return TreeFile{}, fmt.Errorf("read %s: %w", name, err)
+		}
+	}
+	if after, err := f.Stat(); err == nil && (after.Size() != size || !after.ModTime().Equal(st.ModTime())) {
+		changed = true
+	}
+	return TreeFile{
+		Path: name, SizeBytes: size, SHA256: hex.EncodeToString(h.Sum(nil)),
+		Mode: uint32(st.Mode().Perm()), Changed: changed,
+	}, nil
+}
+
+// packTreeCopy packs the copy at path, which the tree's source made, as the file name whose
+// mode, time and ACLs held and st carry, and removes the copy.
+func packTreeCopy(tw *tar.Writer, st fs.FileInfo, held *os.File, path, name string) (TreeFile, error) {
+	defer func() { _ = os.Remove(path) }()
+	c, err := os.Open(path)
+	if err != nil {
+		return TreeFile{}, fmt.Errorf("copy %s: %w", name, err)
+	}
+	defer func() { _ = c.Close() }()
+	cst, err := c.Stat()
+	if err != nil {
+		return TreeFile{}, fmt.Errorf("copy %s: %w", name, err)
+	}
+	size := cst.Size()
+	if err := writeTreeHeader(tw, st, held, name, "", size); err != nil {
+		return TreeFile{}, err
+	}
+	h := sha256.New()
+	if _, err := io.CopyN(io.MultiWriter(tw, h), c, size); err != nil {
+		return TreeFile{}, fmt.Errorf("copy %s: %w", name, err)
+	}
+	return TreeFile{Path: name, SizeBytes: size, SHA256: hex.EncodeToString(h.Sum(nil)), Mode: uint32(st.Mode().Perm())}, nil
 }
 
 // verifyTreeMember authenticates every chunk of a sealed tree and checks the
@@ -401,9 +825,47 @@ func verifyTreeMember(c *KeyCipher, work string, t Tree) error {
 
 // TreeTarget is where one tree will be restored.
 type TreeTarget struct {
-	Tree Tree
-	Dest string
+	Tree Tree   `json:"tree"`
+	Dest string `json:"dest"`
+	// Account, when set, is the account that owns the place the tree goes to: the
+	// engine's, for a tree restored into its data directory. A backup records numeric
+	// ids, and the engine's account has other ids on another machine (a package on
+	// another distribution, a container). An entry recorded with the ids of the tree's
+	// own top directory, which the engine made where the backup was taken, takes the
+	// account's ids; any other id is restored as recorded.
+	Account *TreeAccount `json:"account,omitempty"`
 }
+
+// TreeAccount is the numeric owner and group a restored tree's entries take.
+type TreeAccount struct {
+	UID int `json:"uid"`
+	GID int `json:"gid"`
+}
+
+// owner is the owner and group hdr's entry is restored with, top being the header of
+// the tree's own top directory (nil until it is read).
+func (tg TreeTarget) owner(top, hdr *tar.Header) (uid, gid int) {
+	uid, gid = hdr.Uid, hdr.Gid
+	if tg.Account == nil || top == nil {
+		return uid, gid
+	}
+	if hdr.Uid == top.Uid {
+		uid = tg.Account.UID
+	}
+	if hdr.Gid == top.Gid {
+		gid = tg.Account.GID
+	}
+	return uid, gid
+}
+
+// The seams tests replace: whether this process sets owners, the change itself (by path
+// and by descriptor), and how a backup makes an entry's header.
+var (
+	treeRestoreAsRoot  = func() bool { return os.Geteuid() == 0 }
+	treeLchown         = os.Lchown
+	treeFchown         = func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }
+	treeFileInfoHeader = tar.FileInfoHeader
+)
 
 // PlanTreeRestore decides where every tree of m goes and refuses a destination
 // that already holds files, before a restore writes anything. A data tree goes to
@@ -425,7 +887,7 @@ func PlanTreeRestore(m *Manifest, dataDir, filesRoot string, force, replaceData 
 				dest = filepath.Join(filesRoot, t.ID)
 			}
 		}
-		if !(replaceData && t.Kind == TreeKindData) {
+		if !replaceData || t.Kind != TreeKindData {
 			if err := checkTreeDestination(dest, force); err != nil {
 				return nil, fmt.Errorf("%s: %w", t.ID, err)
 			}
@@ -468,25 +930,107 @@ func PreserveDataTrees(targets []TreeTarget, suffix string) error {
 
 // TreeRestoreReport counts what RestoreTrees wrote.
 type TreeRestoreReport struct {
-	Files int
-	Bytes int64
+	Files int   `json:"files"`
+	Bytes int64 `json:"bytes"`
 	// OwnerSkipped and ACLSkipped count entries whose owner or ACL could not be
 	// restored (the restoring user is not root, or the filesystem has no ACLs).
-	OwnerSkipped int
-	ACLSkipped   int
+	OwnerSkipped int `json:"owner_skipped"`
+	ACLSkipped   int `json:"acl_skipped"`
+	// RootOwned lists the entries restored with root as their owner because the
+	// backup recorded root, so a caller that gives what root wrote to another account
+	// leaves them root's.
+	RootOwned []string `json:"root_owned,omitempty"`
+	// ParentsMade lists the folders above a tree the restore had to make and what each was
+	// given; ParentsSkipped, each folder it made and then left as made, with the reason.
+	ParentsMade    []TreeParentMade `json:"parents_made,omitempty"`
+	ParentsSkipped []string         `json:"parents_skipped,omitempty"`
 }
+
+// TreeParentMade is a folder a restore made above a tree: the mode it gave it; whether that
+// mode is the one the backup found it with (else the default 0755), and, if not, whether the
+// bundle recorded it for another place (the tree went elsewhere); and whether the restore gave
+// it the owner the backup found it with (only a restore that runs as root can).
+type TreeParentMade struct {
+	Path       string `json:"path"`
+	Mode       uint32 `json:"mode"`
+	AsRecorded bool   `json:"as_recorded"`
+	Elsewhere  bool   `json:"elsewhere,omitempty"`
+	OwnerGiven bool   `json:"owner_given,omitempty"`
+}
+
+func (r *TreeRestoreReport) add(o TreeRestoreReport) {
+	r.Files += o.Files
+	r.Bytes += o.Bytes
+	r.OwnerSkipped += o.OwnerSkipped
+	r.ACLSkipped += o.ACLSkipped
+	r.RootOwned = append(r.RootOwned, o.RootOwned...)
+	r.ParentsMade = append(r.ParentsMade, o.ParentsMade...)
+	r.ParentsSkipped = append(r.ParentsSkipped, o.ParentsSkipped...)
+}
+
+// TreeUnpacker restores one tree of work, an opened bundle, under its target and
+// reports what it wrote, also when it fails part way. RestoreTree is the default; the
+// engine supplies one that restores the accounts tree, which holds the persons' homes,
+// in a child of its own SELinux domain (OpenTreeMember, RestoreTreeFrom).
+type TreeUnpacker func(c *KeyCipher, work string, tg TreeTarget) (TreeRestoreReport, error)
 
 // RestoreTrees opens every sealed tree in work and writes it under its target. It
 // re-checks each file against the manifest's digest as it lands and fails on a
 // file the manifest does not list or one it lists and the tar lacks.
 func RestoreTrees(c *KeyCipher, work string, targets []TreeTarget) (TreeRestoreReport, error) {
+	return RestoreTreesWith(c, work, targets, RestoreTree)
+}
+
+// RestoreTreesWith is RestoreTrees restoring each tree with unpack; nil is RestoreTree.
+func RestoreTreesWith(c *KeyCipher, work string, targets []TreeTarget, unpack TreeUnpacker) (TreeRestoreReport, error) {
+	if unpack == nil {
+		unpack = RestoreTree
+	}
 	var rep TreeRestoreReport
 	for _, tg := range targets {
-		if err := restoreTree(c, work, tg, &rep); err != nil {
+		one, err := unpack(c, work, tg)
+		rep.add(one)
+		if err != nil {
 			return rep, fmt.Errorf("restore %s into %s: %w", tg.Tree.ID, tg.Dest, err)
 		}
 	}
 	return rep, nil
+}
+
+// RestoreTree restores the sealed member of tg in work under tg.Dest.
+func RestoreTree(c *KeyCipher, work string, tg TreeTarget) (TreeRestoreReport, error) {
+	in, err := OpenTreeMember(work, tg.Tree)
+	if err != nil {
+		return TreeRestoreReport{}, err
+	}
+	defer func() { _ = in.Close() }()
+	return RestoreTreeFrom(c, in, tg)
+}
+
+// OpenTreeMember opens the sealed member of t in work, an opened bundle, for reading.
+func OpenTreeMember(work string, t Tree) (*os.File, error) {
+	if err := t.validate(); err != nil {
+		return nil, err
+	}
+	member, err := safeJoin(work, t.Member)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(member)
+}
+
+// RestoreTreeFrom restores tg from sealed, its sealed member, under tg.Dest: the
+// engine's child restores the accounts tree from the member its parent opened.
+func RestoreTreeFrom(c *KeyCipher, sealed io.Reader, tg TreeTarget) (TreeRestoreReport, error) {
+	var rep TreeRestoreReport
+	if c == nil {
+		return rep, errors.New("dr: restore tree requires a KEK")
+	}
+	if err := tg.Tree.validate(); err != nil {
+		return rep, err
+	}
+	err := restoreTree(c, sealed, tg, &rep)
+	return rep, err
 }
 
 type dirMeta struct {
@@ -494,18 +1038,9 @@ type dirMeta struct {
 	hdr  *tar.Header
 }
 
-func restoreTree(c *KeyCipher, work string, tg TreeTarget, rep *TreeRestoreReport) error {
-	member, err := safeJoin(work, tg.Tree.Member)
-	if err != nil {
-		return err
-	}
-	in, err := os.Open(member)
-	if err != nil {
-		return err
-	}
+func restoreTree(c *KeyCipher, in io.Reader, tg TreeTarget, rep *TreeRestoreReport) error {
 	pr, pw := io.Pipe()
 	go func() {
-		defer func() { _ = in.Close() }()
 		_ = pw.CloseWithError(c.openStream(pw, in))
 	}()
 	defer func() { _ = pr.Close() }()
@@ -517,10 +1052,16 @@ func restoreTree(c *KeyCipher, work string, tg TreeTarget, rep *TreeRestoreRepor
 	for _, f := range tg.Tree.Files {
 		want[f.Path] = f
 	}
+	made, err := makeTreeParents(tg.Dest)
+	if err != nil {
+		return err
+	}
+	defer closeMadeTreeDirs(made)
 	if err := os.MkdirAll(tg.Dest, 0o700); err != nil {
 		return err
 	}
 	var dirs []dirMeta
+	var top *tar.Header
 	seen := 0
 	for {
 		hdr, err := tr.Next()
@@ -545,13 +1086,17 @@ func restoreTree(c *KeyCipher, work string, tg TreeTarget, rep *TreeRestoreRepor
 			if err := os.MkdirAll(target, 0o700); err != nil {
 				return err
 			}
+			if name == "." {
+				top = hdr
+			}
 			dirs = append(dirs, dirMeta{target, hdr})
 		case tar.TypeReg:
 			f, ok := want[name]
 			if !ok {
 				return fmt.Errorf("the tar holds %q, which the manifest does not list", name)
 			}
-			if err := restoreTreeFile(tr, target, hdr, f, rep); err != nil {
+			uid, gid := tg.owner(top, hdr)
+			if err := restoreTreeFile(tr, target, hdr, uid, gid, f, rep); err != nil {
 				return err
 			}
 			seen++
@@ -567,7 +1112,8 @@ func restoreTree(c *KeyCipher, work string, tg TreeTarget, rep *TreeRestoreRepor
 			if err := os.Symlink(hdr.Linkname, target); err != nil {
 				return err
 			}
-			applyTreeMeta(target, hdr, true, rep)
+			uid, gid := tg.owner(top, hdr)
+			applyTreeMeta(target, hdr, uid, gid, true, rep)
 		default:
 			return fmt.Errorf("entry %q has unsupported type %q", hdr.Name, string(hdr.Typeflag))
 		}
@@ -582,12 +1128,87 @@ func restoreTree(c *KeyCipher, work string, tg TreeTarget, rep *TreeRestoreRepor
 		return errors.New("the opened tree does not match its manifest digest")
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
-		applyTreeMeta(dirs[i].path, dirs[i].hdr, false, rep)
+		uid, gid := tg.owner(top, dirs[i].hdr)
+		applyTreeMeta(dirs[i].path, dirs[i].hdr, uid, gid, false, rep)
+	}
+	return giveTreeParents(tg, top, made, rep)
+}
+
+// madeTreeDir is a folder a restore made above a tree, held open from its making
+// (makeTreeParents), with the device and inode it was made with.
+type madeTreeDir struct {
+	path     string
+	f        *os.File
+	dev, ino uint64
+}
+
+func closeMadeTreeDirs(made []madeTreeDir) {
+	for _, m := range made {
+		_ = m.f.Close()
+	}
+}
+
+// giveTreeParents gives each folder the restore made above tg's destination, innermost
+// first and through the descriptor it was made with, the mode and owner the backup found
+// it with when the tree goes back where it was taken (its owner taken as the tree's own
+// entries are, TreeTarget.owner), and else mode 0755, root's: no folder is handed to
+// another account while root still has to act below it, and nothing is done through a
+// path. A folder whose path no longer names the one the restore made is left as made and
+// named. Then, when the restore runs as root, the host's default SELinux label for each. A
+// mode it cannot set fails the restore: the folder would stay root's with mode 0700.
+func giveTreeParents(tg TreeTarget, top *tar.Header, made []madeTreeDir, rep *TreeRestoreReport) error {
+	defer closeMadeTreeDirs(made)
+	recorded := map[string]TreeDir{}
+	if tg.Dest == tg.Tree.Path {
+		for _, d := range tg.Tree.Parents {
+			recorded[d.Path] = d
+		}
+	}
+	var given []string
+	for i := len(made) - 1; i >= 0; i-- {
+		m := made[i]
+		if !madeTreeDirStill(m) {
+			rep.ParentsSkipped = append(rep.ParentsSkipped, m.path+": it was replaced while the restore ran, so the restore left it as it was made (root's, 0700)")
+			continue
+		}
+		d, ok := recorded[m.path]
+		mode := fs.FileMode(0o755)
+		if ok {
+			mode = fs.FileMode(d.Mode & 0o777)
+			if d.Mode&0o1000 != 0 {
+				mode |= fs.ModeSticky
+			}
+		}
+		if err := m.f.Chmod(mode); err != nil {
+			return fmt.Errorf("give %s, a folder the restore made above %s, mode %#o: %w", m.path, tg.Dest, mode.Perm(), err)
+		}
+		ownerGiven := false
+		if ok && treeRestoreAsRoot() {
+			uid, gid := tg.owner(top, &tar.Header{Uid: d.UID, Gid: d.GID})
+			if err := treeFchown(m.f, uid, gid); err != nil {
+				rep.OwnerSkipped++
+				rep.ParentsSkipped = append(rep.ParentsSkipped, fmt.Sprintf("%s: its owner could not be set (%v)", m.path, err))
+			} else {
+				ownerGiven = true
+			}
+		}
+		bits := uint32(mode.Perm())
+		if mode&fs.ModeSticky != 0 {
+			bits |= 0o1000
+		}
+		rep.ParentsMade = append([]TreeParentMade{{Path: m.path, Mode: bits, AsRecorded: ok, OwnerGiven: ownerGiven,
+			Elsewhere: !ok && tg.Dest != tg.Tree.Path && len(tg.Tree.Parents) > 0}}, rep.ParentsMade...)
+		given = append(given, m.path)
+	}
+	// Only a restore that runs as root (the CLI) relabels: the engine's console restore
+	// leaves what it makes with the label the engine gives it, as it does the tree's own.
+	if treeRestoreAsRoot() {
+		restoreDefaultLabels(given)
 	}
 	return nil
 }
 
-func restoreTreeFile(tr io.Reader, target string, hdr *tar.Header, want TreeFile, rep *TreeRestoreReport) error {
+func restoreTreeFile(tr io.Reader, target string, hdr *tar.Header, uid, gid int, want TreeFile, rep *TreeRestoreReport) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
 	}
@@ -614,20 +1235,23 @@ func restoreTreeFile(tr io.Reader, target string, hdr *tar.Header, want TreeFile
 	if n != want.SizeBytes || hex.EncodeToString(h.Sum(nil)) != want.SHA256 {
 		return fmt.Errorf("%s does not match its manifest digest", want.Path)
 	}
-	applyTreeMeta(target, hdr, false, rep)
+	applyTreeMeta(target, hdr, uid, gid, false, rep)
 	rep.Files++
 	rep.Bytes += n
 	return nil
 }
 
-// applyTreeMeta sets owner, mode, ACLs and times. Setuid and setgid bits are never
-// restored. An owner or ACL the restoring user cannot set is counted, not fatal.
-func applyTreeMeta(target string, hdr *tar.Header, link bool, rep *TreeRestoreReport) {
-	if os.Geteuid() == 0 {
-		if err := os.Lchown(target, hdr.Uid, hdr.Gid); err != nil {
+// applyTreeMeta sets owner (uid and gid, TreeTarget.owner), mode, ACLs and times.
+// Setuid and setgid bits are never restored. An owner or ACL the restoring user
+// cannot set is counted, not fatal.
+func applyTreeMeta(target string, hdr *tar.Header, uid, gid int, link bool, rep *TreeRestoreReport) {
+	if treeRestoreAsRoot() {
+		if err := treeLchown(target, uid, gid); err != nil {
 			rep.OwnerSkipped++
+		} else if uid == 0 {
+			rep.RootOwned = append(rep.RootOwned, target)
 		}
-	} else if hdr.Uid != os.Geteuid() || hdr.Gid != os.Getegid() {
+	} else if uid != os.Geteuid() || gid != os.Getegid() {
 		rep.OwnerSkipped++
 	}
 	if link {

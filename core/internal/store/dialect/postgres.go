@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -210,7 +210,7 @@ func (d postgresDialect) CreateTableStmts(desc model.EntityDescriptor) []string 
 	stmts = append(stmts, pgTenantGuard(t)...)
 	if desc.AppendOnly {
 		stmts = append(stmts,
-			fmt.Sprintf("CREATE TRIGGER %s_immutable BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION %s()", t, t, blockMutationFn),
+			fmt.Sprintf("CREATE TRIGGER %s_immutable BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION %s()", t, t, AppendOnlyGuardFunction(t)),
 			pgRevokeMutations(t, d.appRole),
 		)
 	}
@@ -253,7 +253,7 @@ func (d postgresDialect) CreateTableStmts(desc model.EntityDescriptor) []string 
 func (d postgresDialect) AppendOnlyGuardStmts(table string) []string {
 	return []string{
 		fmt.Sprintf("CREATE OR REPLACE TRIGGER %s_immutable BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION %s()",
-			table, table, blockMutationFn),
+			table, table, AppendOnlyGuardFunction(table)),
 		fmt.Sprintf("ALTER TABLE ONLY %s ENABLE ALWAYS TRIGGER %s_immutable", table, table),
 		pgRevokeMutations(table, d.appRole),
 	}
@@ -358,7 +358,7 @@ BEGIN
     JOIN pg_proc p ON p.oid = t.tgfoid
     JOIN pg_namespace fn ON fn.oid = p.pronamespace
     WHERE n.nspname = sch AND NOT t.tgisinternal
-      AND p.proname = %s AND fn.nspname = sch
+      AND p.proname IN (%s, %s) AND fn.nspname = sch
   LOOP
     EXECUTE pg_catalog.format('REVOKE UPDATE, DELETE, TRUNCATE ON %%I.%%I FROM %%I', sch, r.relname, target);
   END LOOP;
@@ -370,7 +370,7 @@ BEGIN
       END IF;
     END LOOP;
   END IF;
-END `, pgDollarQuote(role), pgDollarQuote(schema), pgDollarQuote(ControlAppendOnlyScopeTable), pgDollarQuote(blockMutationFn))
+END `, pgDollarQuote(role), pgDollarQuote(schema), pgDollarQuote(ControlAppendOnlyScopeTable), pgDollarQuote(blockMutationFn), pgDollarQuote(RecordingFrameGuardFn))
 	tag := pgDollarTagNotIn(body)
 	return "DO " + tag + body + tag
 }
@@ -388,6 +388,9 @@ func (postgresDialect) AppendOnlyACLTables(ctx context.Context, q Querier) ([]st
 	// UPDATE/DELETE/TRUNCATE from an ordinary MUTABLE table the engine has no business
 	// touching. Measured: a public table went from true/true/true to false/false/false on
 	// a boot that reported no error.
+	// Two functions guard append-only relations: the shared block-mutation function and
+	// the recording frame's own guard, which admits a released delete. A relation either
+	// one guards is in the append-only scope.
 	const query = `SELECT DISTINCT c.relname
 FROM pg_trigger t
 JOIN pg_class c ON c.oid = t.tgrelid
@@ -395,9 +398,9 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 JOIN pg_proc p ON p.oid = t.tgfoid
 JOIN pg_namespace fn ON fn.oid = p.pronamespace
 WHERE n.nspname = $1 AND NOT t.tgisinternal
-  AND p.proname = $2 AND fn.nspname = $1
+  AND p.proname IN ($2, $3) AND fn.nspname = $1
 ORDER BY 1`
-	rows, err := q.QueryContext(ctx, query, EngineSchema, blockMutationFn)
+	rows, err := q.QueryContext(ctx, query, EngineSchema, blockMutationFn, RecordingFrameGuardFn)
 	if err != nil {
 		return nil, err
 	}

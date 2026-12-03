@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -339,7 +339,7 @@ func newSelectiveCancellationRelay(
 // stop deregisters the relay and reports whether it had already started.
 //
 // A false result from context.AfterFunc's stop function does NOT mean the relay
-// finished cancelling — it means the relay was ALREADY RUNNING and may not have
+// finished canceling — it means the relay was ALREADY RUNNING and may not have
 // reached its cancel call yet. stop therefore joins the relay's completion before
 // reporting, so a caller that refuses on a true result knows the owned context is
 // already canceled rather than about to be.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -90,6 +90,17 @@ func TestProfileEgressHosts_TheLaunchGrantsTheDeclaredHostsOnly(t *testing.T) {
 	}
 	if open.NetworkPolicy != nil {
 		t.Fatalf("declared hosts confined an unconfined session: %+v", open.NetworkPolicy)
+	}
+
+	// A session held to no host (a tool not measured behind the proxy) has no list to
+	// widen: it reaches the declared hosts on the organization's network as they are.
+	held := LaunchSpec{NetworkPolicy: sessionNetworkPolicy(providerDriverGrok, BoundProvider{}, "", nil, nil)}
+	r := CreateRunParams{Isolation: IsolationNative, profileEgressHosts: githubHosts}
+	if err := m.configureProfilePackages(ctx, ctx, tenant, "run_4", &r, &held); err != nil {
+		t.Fatal(err)
+	}
+	if !held.NetworkPolicy.Open || len(held.NetworkPolicy.Providers)+len(held.NetworkPolicy.PublicProviders) != 0 {
+		t.Fatalf("declared hosts were listed on a session held to no host: %+v", held.NetworkPolicy)
 	}
 }
 
@@ -296,6 +307,8 @@ func TestProfileEgressHosts_TheAPIAsksForTenantAdministration(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "egress-hosts")
+	access := toolForPeople(t, h, tenant, "claude", admin)
+	m.rt.ProfileAccess = access
 	created := h.doJSON(http.MethodPost, "/v1/m/sessions/provider-profiles", admin, map[string]any{
 		"driver": "claude", "config_home": t.TempDir(), "user_home": t.TempDir(),
 		"session_egress_hosts": []string{"github.com", "api.github.com"}}, tenantHdr(tenant))
@@ -303,6 +316,7 @@ func TestProfileEgressHosts_TheAPIAsksForTenantAdministration(t *testing.T) {
 		t.Fatalf("create by a tenant administrator = %d %s", created.code, created.raw)
 	}
 	ref := created.body["profile_ref"].(string)
+	m.rt.ProfileAccess = access.withProfiles(ref)
 	bad := h.doJSON(http.MethodPatch, "/v1/m/sessions/provider-profiles/"+ref, admin,
 		map[string]any{"session_egress_hosts": []string{"https://github.com"}}, tenantHdr(tenant))
 	if bad.code != http.StatusBadRequest {

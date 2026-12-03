@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -183,8 +183,7 @@ func TestRouteMutationAuthorizationEvaluatesOnceAndKeepsTheAlgebra(t *testing.T)
 			// ordinary denial, an unsealed one is undecided); MA1 owes that no
 			// value is issued and that the empty value stays inert.
 			got, err := m.az.AuthorizeRouteMutation(m.callerCtx(), bad)
-			if got.issued || !(errors.Is(err, ErrRouteUndecided) || errors.Is(err, ErrRouteDenied) ||
-				errors.Is(err, ErrScopedGrantRequired)) {
+			if got.issued || (!errors.Is(err, ErrRouteUndecided) && !errors.Is(err, ErrRouteDenied) && !errors.Is(err, ErrScopedGrantRequired)) {
 				t.Fatalf("err = %v (issued=%v), want a route refusal and no issuance", err, got.issued)
 			}
 			if _, err := got.AuthorityFor(m.now, bad); !errors.Is(err, ErrRouteUndecided) {

@@ -1,15 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// ⛔ EL IDENTIFICADOR QUE HACÍA FALTA PARA CASAR PANTALLA Y SERVIDOR. `lib/api/client.ts` captura
-// el `X-Request-ID` de CADA respuesta fallida y lo guarda en el `ApiError` — y hasta este cambio
-// no lo leía NADIE en toda la consola. El operador veía un error genérico, el motor tenía la línea
-// con la causa, y no había forma de casar las dos. Es el mismo `request_id` del log de peticiones.
+// ⛔ THE IDENTIFIER NEEDED TO MATCH SCREEN AND SERVER. `lib/api/client.ts` captures
+// the `X-Request-ID` of EVERY failed response and stores it in the `ApiError` — and until this change
+// NOBODY read it anywhere in the console. The operator saw a generic error, the engine had the line
+// with the cause, and there was no way to match the two. It is the same `request_id` as in the request log.
 //
-// Estas celdas fijan las DOS mitades, porque sólo la primera no basta:
-//   · si el error TRAE id, la pantalla lo enseña;
-//   · si NO lo trae, no se pinta un hueco — «id: —» es peor que no decir nada.
+// These cells pin BOTH halves, because only the first is not enough:
+//   · if the error CARRIES an id, the screen shows it;
+//   · if it does NOT, no gap is rendered — «id: —» is worse than saying nothing.
 import { describe, expect, it, vi } from 'vitest'
 import { renderIntel, screen } from '@/test/intel'
 import { AsyncSection } from './async'
@@ -27,7 +27,7 @@ function failing(error: Error) {
 }
 
 describe('AsyncSection — el request id llega a la pantalla', () => {
-  it('lo ENSEÑA cuando el error lo trae', async () => {
+  it('SHOWS it when the error carries it', async () => {
     renderIntel(
       <AsyncSection
         query={failing(
@@ -49,8 +49,8 @@ describe('AsyncSection — el request id llega a la pantalla', () => {
       </AsyncSection>,
     )
     await screen.findByRole('alert')
-    // el rótulo sólo existe si hay id que enseñar
-    expect(screen.queryByText(/Request ID|ID de petición/i)).toBeNull()
+    // the label only exists if there is an id to show
+    expect(screen.queryByText(/Request ID/i)).toBeNull()
   })
 
   it('un error de red tampoco inventa un id', async () => {
@@ -60,6 +60,19 @@ describe('AsyncSection — el request id llega a la pantalla', () => {
       </AsyncSection>,
     )
     await screen.findByRole('alert')
-    expect(screen.queryByText(/Request ID|ID de petición/i)).toBeNull()
+    expect(screen.queryByText(/Request ID/i)).toBeNull()
+  })
+
+  it('draws the failure small: a section is a pane, not a page', async () => {
+    renderIntel(
+      <AsyncSection
+        query={failing(new ApiError(500, 'internal_error', 'boom'))}
+      >
+        {() => <div>nunca</div>}
+      </AsyncSection>,
+    )
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveClass('py-8')
+    expect(alert).not.toHaveClass('pt-26')
   })
 })

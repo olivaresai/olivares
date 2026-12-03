@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -17,8 +17,8 @@ vi.mock('@/lib/auth/context', () => ({
     principal: { user_id: 'u1', aal: 1 },
   }),
 }))
-vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
     createRun: vi.fn(),
     getRun: vi.fn(),
@@ -31,13 +31,6 @@ vi.mock('./api', async (orig) => ({
     inputText: vi.fn(),
   },
 }))
-vi.mock('@/features/workspace-templates/api', () => ({
-  templatesApi: { list: vi.fn(), apply: vi.fn() },
-  templatesKeys: {
-    list: (t: string | null, p?: unknown) => ['tpl', t, 'list', p ?? null],
-    detail: (t: string | null, id: string) => ['tpl', t, 'detail', id],
-  },
-}))
 vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -46,14 +39,13 @@ vi.mock('@tanstack/react-router', async (orig) => ({
   useNavigate: () => vi.fn(),
 }))
 
-import { templatesApi } from '@/features/workspace-templates/api'
 import { ApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { fixtureReadiness } from './launch-readiness.fixture'
 import { RunCreateDialog } from './run-create-dialog'
-import type { ProviderProfileDTO } from './types'
+import type { ProviderProfileDTO } from '@/lib/api/sessions/types'
 
 const homeA: ProviderProfileDTO = {
   profile_ref: 'ppf_a',
@@ -121,7 +113,6 @@ beforeEach(() => {
     items: [homeA],
     has_more: false,
   })
-  vi.mocked(templatesApi.list).mockResolvedValue({ items: [], has_more: false })
   vi.mocked(agentOpsApi.profileLaunchReadiness).mockImplementation(
     async (ref: string) => fixtureReadiness({ profile_ref: ref }),
   )
@@ -176,8 +167,9 @@ describe('RunCreateDialog — start from a GitHub issue or pull request', () => 
     )
     expect(posted().source_url).toBe(PAGE)
     expect(posted().workspace_ref).toBe('folder-a')
-    // The session is listed by the item's title, not by the start of its body.
-    expect(posted().name).toBe('Crash on save')
+    // No name the person typed: the engine titles the session from the first line of
+    // its first message, the item's title.
+    expect(posted().name).toBe('')
     expect(
       vi.mocked(agentOpsApi.sourceItem).mock.invocationCallOrder[0],
     ).toBeLessThan(vi.mocked(agentOpsApi.createRun).mock.invocationCallOrder[0])

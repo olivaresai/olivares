@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -18,11 +18,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { consoleApi, consoleKeys } from '@/features/console/api'
 import { SecretsTab } from '@/features/console/secrets-tab'
 import { useAuth } from '@/lib/auth/context'
-import { useCommunityBuild } from '@/lib/hooks/use-server-info'
+import { useOpensAtEdition } from '@/features/console/commercial-edition'
 import './i18n'
 
 const CREDENTIAL_PREFIX = 'credential/'
@@ -50,16 +50,10 @@ export function SessionCredentials({
   // The credential/ names stay with the organization's administrators (the tenant
   // scope admits every member for their own vault), and the server asks again.
   const admitted = !!boundary.tenant && !!can?.('tenant:admin')
-  // Managed credentials are Business: a Community engine answers the launch 501, so
-  // the picker is not offered there (undefined, before server-info answers, keeps it).
-  const community = useCommunityBuild()
-  const offered = admitted && community !== true
+  const opens = useOpensAtEdition()
+  const offered = admitted && opens({ minEdition: 'business' })
   const query = useQuery({
-    queryKey: [
-      ...consoleKeys.secrets('tenant'),
-      boundary.tenant,
-      boundary.epoch,
-    ],
+    queryKey: [...consoleKeys.tenantSecrets(boundary.tenant), boundary.epoch],
     queryFn: ({ signal }) =>
       consoleApi.listSecrets('tenant', {
         signal,

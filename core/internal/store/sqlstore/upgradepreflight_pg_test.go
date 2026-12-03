@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -945,7 +945,7 @@ WHERE n.nspname=$1 AND c.relname LIKE 'olivares\_fresh\_probe\_%'`, dialect.Engi
 func TestMaintenancePreparationStillReachesItsCallback(t *testing.T) {
 	ctx := context.Background()
 	f := hcr1Split(t, registerWidget)
-	baseline := hcr1BackendCount(t, f)
+	hcr1BackendCount(t, f)
 
 	// The maintenance path has TWO preconditions of its own, and both belong to F2-A
 	// rather than to this change. Meeting them is what puts the callback in reach, so
@@ -971,7 +971,7 @@ func TestMaintenancePreparationStillReachesItsCallback(t *testing.T) {
 	if err := bootstrap.Close(); err != nil {
 		t.Fatalf("close the bootstrap store: %v", err)
 	}
-	baseline = hcr1BackendCount(t, f)
+	baseline := hcr1BackendCount(t, f)
 
 	// The seam itself, with a callback whose invocation is the assertion. Going through
 	// openPrepared rather than OpenDirectoryWriterMaintenance isolates the property under

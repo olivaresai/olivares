@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -21,13 +21,14 @@ import {
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import type { RunDTO } from '@/features/agentops/types'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import {
   isLiveRun,
   operatorName,
   runTitle,
   primaryRun,
+  sessionPlace,
   sessionShortId,
   type UnifiedSession,
 } from './provenance'
@@ -51,7 +52,9 @@ export function peerCandidates(
     const sid = s.live?.canonical_sid
     if (!run || !sid || sid === ownSid || !isLiveRun(run)) return []
     if (run.authz_workspace_id !== workspace) return []
-    return [{ sid, name: operatorName(s) ?? runTitle(s) ?? sessionShortId(s) }]
+    const name =
+      operatorName(s) ?? runTitle(s) ?? sessionPlace(s) ?? sessionShortId(s)
+    return [{ sid, name }]
   })
 }
 
@@ -70,11 +73,15 @@ export function CanMessage({
   const [template, setTemplate] = useState(run?.peers_rule === 'same-template')
   // The engine decides; its refusal stays beside Save instead of in a passing toast.
   const [refusal, setRefusal] = useState<string | null>(null)
-  const save = usePrivilegedMutation<void, RunDTO>({
-    mutationFn: () =>
+  // The variable is the tenant Save was pressed in. The privileged hook refuses
+  // a resume across tenants; the request names its tenant all the same.
+  const save = usePrivilegedMutation<string | null, RunDTO>({
+    stepUpAction: 'sessions',
+    mutationFn: (tenant, attempt) =>
       agentOpsApi.setPeers(
         run!.run_ref,
         template ? { peers_rule: 'same-template' } : { peers: chosen },
+        { tenant, ...attempt },
       ),
     invalidateKeys: [agentOpsKeys.runs(activeTenant)],
     successMessage: t('peers.saved'),
@@ -168,7 +175,7 @@ export function CanMessage({
             disabled={save.isPending}
             onClick={() => {
               setRefusal(null)
-              save.mutate()
+              save.mutate(activeTenant)
             }}
           >
             {t('peers.save')}

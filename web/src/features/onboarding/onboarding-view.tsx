@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -21,10 +21,13 @@ import { CodeLine } from '@/components/ui/code-line'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { PageHeader } from '@/components/ui/page-header'
+import { PanelSlot } from '@/components/ui/trust-chrome'
+import { PANEL_EXTENSIONS } from '@/features/extensions'
+import { useOfferedPanels } from '@/features/panels'
 import { FirstHourSteps } from '@/features/first-hour/first-hour'
 import '@/features/first-hour/i18n'
 import { useAuth } from '@/lib/auth/context'
-import { COST_VIEW } from '@/features/registry'
+import { COST_VIEW, FEATURE_VIEWS } from '@/features/registry'
 import { useViewAccess } from '@/features/navigation/authorization'
 import { useModuleEnabled } from '@/stores/modules'
 
@@ -34,8 +37,9 @@ const DISMISS_KEY = 'olivares.onboarding.dismissed'
 // a page of a module that is off has nothing to show (stores/modules.ts), and a fresh
 // install runs with most modules off.
 const NEXT: readonly { key: string; to: string; view?: string }[] = [
-  { key: 'invite', to: '/identity?tab=people' },
-  { key: 'identity', to: '/identity?tab=sso' },
+  { key: 'invite', to: '/identity' },
+  // Single sign-on is a section of Settings › Sign-in.
+  { key: 'identity', to: '/settings?section=signIn#single-sign-on' },
   // Managed settings, not the page's default Drift tab: drift reads the Security
   // module's findings, and a fresh install runs without Security.
   {
@@ -43,14 +47,30 @@ const NEXT: readonly { key: string; to: string; view?: string }[] = [
     to: '/claude-policy?tab=managed-settings',
     view: 'claudePolicy',
   },
-  { key: 'mcp', to: '/capabilities?tab=servers' },
-  // Stored budgets remain useful after an edition change; Community offers their read view.
-  { key: 'budgets', to: COST_VIEW.path, view: COST_VIEW.id },
+  { key: 'mcp', to: '/capabilities?tab=servers', view: 'capabilities' },
+  // Stored budgets remain useful after an edition change; offered where the console has a
+  // cost view (features/finops), which a console without that folder has not.
+  ...(COST_VIEW
+    ? [{ key: 'budgets', to: COST_VIEW.path, view: COST_VIEW.id }]
+    : []),
 ]
+
+/** A suggestion whose page this console does not carry is not offered: the Community
+ * console registers no view of a folder placed above it (features/claude-policy,
+ * features/capabilities), and a link to it would open a page that is not there. */
+const carried = (view?: string) =>
+  view === undefined || FEATURE_VIEWS.some((v) => v.id === view)
 
 export function OnboardingView() {
   const { t } = useTranslation(['onboarding', 'firstHour'])
   const { can } = useAuth()
+  const editionCards = useOfferedPanels(
+    PANEL_EXTENSIONS.onboardingCards ?? [],
+  ).map((panel) => (
+    <PanelSlot key={panel.id}>
+      <panel.Component />
+    </PanelSlot>
+  ))
   const access = useViewAccess()
   const moduleEnabled = useModuleEnabled()
   const [dismissed, setDismissed] = useState<boolean>(() => {
@@ -74,6 +94,7 @@ export function OnboardingView() {
   if (dismissed) {
     return (
       <div className="flex flex-col gap-4">
+        {editionCards}
         <EmptyState
           icon={<Rocket />}
           title={t('dismissed.title')}
@@ -88,17 +109,23 @@ export function OnboardingView() {
     )
   }
   return (
-    <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <PageHeader
         icon={Rocket}
         title={t('title')}
         description={t('subtitle')}
         actions={
-          <Button variant="ghost" size="sm" onClick={() => remember(true)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => remember(true)}
+            offlineOk
+          >
             {t('dismiss')}
           </Button>
         }
       />
+      {editionCards}
       <FirstHourSteps />
       <section
         className="flex flex-col gap-2"
@@ -110,16 +137,18 @@ export function OnboardingView() {
         <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
           {NEXT.filter((n) =>
             n.key === 'budgets'
-              ? access.navigable(COST_VIEW)
-              : moduleEnabled(undefined, n.view),
+              ? !!COST_VIEW && access.navigable(COST_VIEW)
+              : carried(n.view) && moduleEnabled(undefined, n.view),
           ).map((n) => (
             <li key={n.key}>
               <Link
                 to={n.to as '/'}
-                className="text-body text-accent-text underline underline-offset-2"
+                className="text-body text-foreground underline underline-offset-2"
               >
-                {n.key === 'budgets' && COST_VIEW.id === 'storedBudgets'
-                  ? t('nav:items.storedBudgets')
+                {/* The cost view's own nav label: features/finops carries it, and a console
+                    without that folder offers no budgets suggestion (NEXT above). */}
+                {n.key === 'budgets' && n.view === 'storedBudgets'
+                  ? t(`nav:items.${n.view}`)
                   : t(`firstHour:next.${n.key}`)}
               </Link>
             </li>

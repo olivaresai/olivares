@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -27,6 +27,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
 import { ApiError } from '@/lib/api/errors'
 import {
+  reportEditionRefusal,
   useFailedActionReporter,
   usePrivilegedMutation,
 } from '@/lib/hooks/use-privileged-mutation'
@@ -42,12 +43,17 @@ import type {
 export interface RestoreDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
 }
 
-export function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
-  // El reporte vive en un solo sitio (use-privileged-mutation.ts:25-32): esta rama conserva
-  // su manejo para lo suyo y DELEGA el reporte.
-  const report = useFailedActionReporter()
+export function RestoreDialog({
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+}: RestoreDialogProps) {
+  // The report lives in a single place (use-privileged-mutation.ts:25-32): this branch keeps
+  // its own handling for what is its own and DELEGATES the report.
+  const report = useFailedActionReporter('backups')
   const { t } = useTranslation('backups')
   const [file, setFile] = useState<File | null>(null)
   const [upload, setUpload] = useState<RestoreUploadResponse | null>(null)
@@ -77,18 +83,19 @@ export function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
     mutationFn: (f: File) => drApi.uploadRestore(f),
     onSuccess: (res) => setUpload(res),
     onError: (err) => {
-      // ⛔ ASEGURAMIENTO ANTES QUE ROL. `isForbidden` es SÓLO el status 403
-      // (lib/api/errors.ts:59-61) y un `step_up_required` lo satisface también, así que esta rama
-      // acusaba al operador de un permiso que SÍ tiene y le escondía la salida.
+      // ⛔ ASSURANCE BEFORE ROLE. `isForbidden` is ONLY the 403 status
+      // (lib/api/errors.ts:59-61) and a `step_up_required` satisfies it too, so this branch
+      // accused the operator of a permission they DO have and hid the way out.
       //
-      // DEFENSA EN PROFUNDIDAD: los emisores medidos son cuatro familias —21 `requireAAL3` en
-      // `core/api`, dos escrituras en `modules/governance`, el `requireStepUp` propio de
-      // `modules/deploy` y los retornos de `core/auth/webauthn.go`— y esta ruta no está en ninguna
-      // hoy. Se arregla porque el defecto es de FORMA y sobrevive al día en que el gate llegue.
+      // DEFENSE IN DEPTH: the measured emitters are four families —21 `requireAAL3` in
+      // `core/api`, two writes in `modules/governance`, `modules/deploy`'s own `requireStepUp`
+      // and the returns of `core/auth/webauthn.go`— and this route is in none of them
+      // today. It is fixed because the defect is one of SHAPE and survives the day the gate arrives.
       if (err instanceof ApiError && err.isStepUpRequired) {
         report(err)
         return
       }
+      if (reportEditionRefusal(err)) return
       if (err instanceof ApiError && err.isForbidden) {
         toast.warning(t('restore.notAuthorized'))
         return
@@ -103,6 +110,7 @@ export function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
   })
 
   const applyMutation = usePrivilegedMutation({
+    stepUpAction: 'backups',
     mutationFn: () =>
       drApi.applyRestore(upload!.upload_id, {
         passphrase: passphrase.trim(),
@@ -156,7 +164,10 @@ export function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
   return (
     <>
       <Dialog open={open} onOpenChange={(o) => !o && close()}>
-        <DialogContent className="max-h-[calc(100vh-2rem)] max-w-lg overflow-y-auto">
+        <DialogContent
+          className="max-h-[calc(100vh-2rem)] max-w-lg overflow-y-auto"
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           <DialogHeader>
             <DialogTitle>{t('restore.title')}</DialogTitle>
             <DialogDescription>{t('restore.description')}</DialogDescription>
@@ -219,6 +230,7 @@ export function RestoreDialog({ open, onOpenChange }: RestoreDialogProps) {
               variant="secondary"
               onClick={close}
               disabled={uploadMutation.isPending}
+              offlineOk
             >
               {jobId || awaiting ? t('actions.close') : t('actions.cancel')}
             </Button>

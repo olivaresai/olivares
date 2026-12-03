@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,7 +50,7 @@ func recvEvent(t *testing.T, ch <-chan event.Event) event.Event {
 	select {
 	case e := <-ch:
 		return e
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("no event delivered")
 	}
 	return event.Event{}

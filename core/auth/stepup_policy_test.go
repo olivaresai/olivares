@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -231,18 +231,18 @@ func TestManagedExposureRequiresAndRetainsStepUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	actor.AAL = auth.AAL3
-	if err := f.a.SetConsolePublicURL(f.ctx, actor, "https://console.example.test"); !errors.Is(err, auth.ErrExposureNeedsStepUp) {
+	if err := f.a.SetConsolePublicURL(f.ctx, actor, "https://console.example.test", auth.RelyingPartyChange{}); !errors.Is(err, auth.ErrExposureNeedsStepUp) {
 		t.Fatalf("public exposure with none: %v", err)
 	}
 	setStepUpPolicy(t, f.ctx, f.st, auth.StepUpPasskey)
 	f.a.ReloadStepUp()
-	if err := f.a.SetConsolePublicURL(f.ctx, actor, "https://console.example.test"); err != nil {
+	if err := f.a.SetConsolePublicURL(f.ctx, actor, "https://console.example.test", auth.RelyingPartyChange{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.a.SetAdminStepUp(f.ctx, actor, auth.StepUpNone); !errors.Is(err, auth.ErrExposureNeedsStepUp) {
 		t.Fatalf("removing step-up with exposure enabled: %v", err)
 	}
-	if err := f.a.SetConsolePublicURL(f.ctx, actor, ""); err != nil {
+	if err := f.a.SetConsolePublicURL(f.ctx, actor, "", auth.RelyingPartyChange{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.a.SetAdminStepUp(f.ctx, actor, auth.StepUpNone); !errors.Is(err, auth.ErrExposureNeedsStepUp) {

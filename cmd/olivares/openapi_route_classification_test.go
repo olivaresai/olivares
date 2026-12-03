@@ -12,12 +12,14 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/permcensus"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
@@ -87,14 +89,28 @@ func TestRoutedOperationsArePublishedOrClassified(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The mounted surface, walked straight off the chi router.
+	// The mounted surface, walked straight off the chi router. A wildcard mount whose module
+	// documents the operations below it is published as those operations, not as the wildcard
+	// (permcensus.WildcardOperations): wildcards holds them, normalised as the walk is.
 	router, ok := srv.Handler().(chi.Routes)
 	if !ok {
 		t.Fatal("handler is not a chi router")
 	}
+	modules := map[string]api.Module{}
+	for _, m := range set.all {
+		modules[m.APINamespace()] = m
+	}
 	routed := map[string]bool{}
+	wildcards := map[string][]string{}
 	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		routed[normaliseClassificationKey(method, route)] = true
+		key := normaliseClassificationKey(method, route)
+		routed[key] = true
+		if rest, ok := strings.CutPrefix(route, "/v1/m/"); ok {
+			ns, pattern, _ := strings.Cut(rest, "/")
+			for _, op := range permcensus.WildcardOperations(modules[ns], method, "/"+pattern) {
+				wildcards[key] = append(wildcards[key], normaliseClassificationKey(method, "/v1/m/"+ns+op))
+			}
+		}
 		return nil
 	}); err != nil {
 		t.Fatalf("walking the router: %v", err)
@@ -145,6 +161,9 @@ func TestRoutedOperationsArePublishedOrClassified(t *testing.T) {
 	gaps := make([]string, 0)
 	for key := range routed {
 		if published[key] {
+			continue
+		}
+		if ops := wildcards[key]; len(ops) > 0 && !slices.ContainsFunc(ops, func(op string) bool { return !published[op] }) {
 			continue
 		}
 		if _, ok := classified[key]; ok {

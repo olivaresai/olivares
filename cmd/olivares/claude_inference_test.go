@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,10 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	claudeapi "github.com/olivaresai/olivares/connectors/claude-api"
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/evals"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
@@ -44,12 +41,12 @@ func TestLoadClaudeInference_RefusesNonDirectGatewayWithoutBaseURL(t *testing.T)
 }
 
 // cannedDoer returns one canned HTTP body for every request (no live network).
-type cannedDoer struct {
+type cannedDoer struct { //nolint:unused // used by cmd/olivares/evals_judge_enterprise_test.go (//go:build enterprise)
 	body   string
 	status int
 }
 
-func (d cannedDoer) Do(req *http.Request) (*http.Response, error) {
+func (d cannedDoer) Do(req *http.Request) (*http.Response, error) { //nolint:unused // used by cmd/olivares/capabilitytransportbudget_http_test.go (//go:build enterprise)
 	if req.Body != nil {
 		_, _ = io.Copy(io.Discard, req.Body)
 	}
@@ -58,40 +55,6 @@ func (d cannedDoer) Do(req *http.Request) (*http.Response, error) {
 		st = http.StatusOK
 	}
 	return &http.Response{StatusCode: st, Body: io.NopCloser(strings.NewReader(d.body)), Header: make(http.Header)}, nil
-}
-
-// TestClaudeJudgeAdapter_RunsViaMockedHTTP proves the Claude-backed llm_judge RUNS
-// (and is no longer SKIPPED) end-to-end through the exact composition-root adapter,
-// with the inference client mocked at the HTTP layer — never a real production call.
-func TestClaudeJudgeAdapter_RunsViaMockedHTTP(t *testing.T) {
-	doer := cannedDoer{body: `{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-4-8",
-		"content":[{"type":"text","text":"{\"score\":0.8,\"passed\":true,\"reason\":\"ok\"}"}],
-		"usage":{"input_tokens":10,"output_tokens":5}}`}
-	adapter := &claudeJudgeAdapter{inf: claudeapi.NewInference(claudeapi.InferenceConfig{APIKey: "k", DefaultModel: "claude-opus-4-8", Doer: doer})}
-
-	// It satisfies the evals.Judge seam the composition root injects via WithJudge.
-	var _ evals.Judge = adapter
-
-	v, err := adapter.Judge(context.Background(), model.TenantID("t1"), evals.JudgeRequest{
-		Output: "the answer", Criterion: "is it correct",
-	})
-	if err != nil {
-		t.Fatalf("judge errored (would be outcome=error, not a pass): %v", err)
-	}
-	if !v.Passed || v.Score != 0.8 || v.Reason != "ok" {
-		t.Errorf("verdict = %+v", v)
-	}
-}
-
-// TestClaudeJudgeAdapter_HTTPFaultIsError proves a wired-but-failing judge surfaces
-// as an error (scorer outcome=error), never the offline sentinel (which would be a
-// silent SKIPPED).
-func TestClaudeJudgeAdapter_HTTPFaultIsError(t *testing.T) {
-	adapter := &claudeJudgeAdapter{inf: claudeapi.NewInference(claudeapi.InferenceConfig{APIKey: "k", DefaultModel: "claude-opus-4-8", Doer: cannedDoer{status: 500, body: "upstream down"}})}
-	_, err := adapter.Judge(context.Background(), model.TenantID("t1"), evals.JudgeRequest{Output: "x", Criterion: "y"})
-	if err == nil {
-		t.Fatal("want a real error on HTTP fault (scorer records outcome=error, not a silent SKIPPED)")
-	}
 }
 
 // TestClaudeEmbedderAdapter_AllowsEgress proves the model-backed embedder declares
@@ -258,22 +221,5 @@ func TestResolveInferenceAndEmbedder(t *testing.T) {
 	emb, ok := resolveEmbedder(func(k string) string { return embEnv[k] })
 	if !ok || emb.ModelRef() != "voyage-3" || emb.Dim() != 1024 || !emb.AllowsEgress() {
 		t.Errorf("resolveEmbedder = %+v ok=%v", emb, ok)
-	}
-}
-
-func TestClaudeJudgeAdapterDeclaredProtocolAndObservedModel(t *testing.T) {
-	env := map[string]string{"ANTHROPIC_API_KEY": "fixture-key", "ANTHROPIC_DEFAULT_OPUS_MODEL": "declared-model"}
-	doer := cannedDoer{body: `{"id":"fixture","model":"different-observed-model","content":[{"type":"text","text":"{\"score\":1,\"passed\":true,\"reason\":\"ok\"}"}]}`}
-	ci := loadClaudeInference(func(k string) string { return env[k] }, doer, discardLog())
-	if ci.judge == nil {
-		t.Fatal("fixture adapter did not wire")
-	}
-	p, ok := ci.judge.JudgingProtocol("")
-	if !ok || p.Model != "declared-model" || p.ConfigDigest == "" {
-		t.Fatalf("configured effective model absent: %+v %v", p, ok)
-	}
-	v, err := ci.judge.Judge(context.Background(), model.TenantID("fixture"), evals.JudgeRequest{Output: "answer", Criterion: "correct"})
-	if err != nil || v.ObservedModel != "different-observed-model" {
-		t.Fatalf("contradictory response was discarded: %+v %v", v, err)
 	}
 }

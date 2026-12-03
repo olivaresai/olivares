@@ -1,157 +1,39 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
-	"context"
-	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/models"
 )
 
-// Who may use which AI tool and account, on the real engine and through the real routes.
-// Departments are directory groups here (a group nested under another is inside it), the
-// way a person who is not confined to one workspace belongs to a department; the request
-// context of a person carries the boundary of their workspace if they have one, which the
-// decision must not be confined by. Assignments are stored the way a Business install
-// stores them: the Community build refuses to write them, which these tests also pin.
-type departmentEngine struct {
-	t      *testing.T
-	s      stubSessionEngine
-	tenant model.TenantID
-}
-
-const departmentPassword = "fixture-password-2026!"
-
-func newDepartmentEngine(t *testing.T) departmentEngine {
-	t.Helper()
-	s := bootStubSessionEngine(t, false, "sourcescope")
-	return departmentEngine{t: t, s: s, tenant: model.TenantID(s.tenant)}
-}
-
-func (d departmentEngine) profile(home, name string) string {
-	d.t.Helper()
-	got := d.s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{
-		"driver": "claude", "config_home": home, "user_home": home, "auth_source": "provider_account_home", "display_name": name,
-	}, http.StatusCreated)
-	return got["profile_ref"].(string)
-}
-
-func (d departmentEngine) user(email string) model.ID {
-	d.t.Helper()
-	out := d.s.do("POST", "/v1/users", map[string]any{
-		"email": email, "password": departmentPassword, "tenant": d.s.tenant, "role": "editor",
-	}, http.StatusCreated)
-	return model.ID(out["id"].(string))
-}
-
-func (d departmentEngine) group(name string, parent model.ID, members ...model.ID) model.ID {
-	d.t.Helper()
-	var id model.ID
-	if err := d.s.eng.store.AuthMutate(d.t.Context(), func(as store.AuthScope) error {
-		g, err := as.Groups().Create(d.t.Context(), model.UserGroup{TargetTenantID: d.tenant, DisplayName: name, ParentGroupID: parent})
-		if err != nil {
-			return err
-		}
-		id = g.ID
-		for _, u := range members {
-			if _, err := as.GroupMembers().Create(d.t.Context(), model.UserGroupMember{GroupID: g.ID, UserID: u}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		d.t.Fatal(err)
-	}
-	return id
-}
-
-// assign stores an assignment the way a Business install does.
-func (d departmentEngine) assign(sourceType, sourceRef string, g model.ID) {
-	d.t.Helper()
-	if err := d.s.eng.store.Mutate(d.t.Context(), d.tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext("sourcescope.binding")
-		if err != nil {
-			return err
-		}
-		_, err = repo.Create(d.t.Context(), model.Record{
-			"source_type": sourceType, "source_ref": sourceRef, "scope_tree": "user_group", "scope_ref": g.String(),
-			"enabled": true, "created_by": "fixture", "effect": "allow",
-		})
-		return err
-	}); err != nil {
-		d.t.Fatal(err)
-	}
-}
-
-func (d departmentEngine) login(email string) string {
-	d.t.Helper()
-	code, out, raw := doDemoViewJSON(d.t, d.s.eng.api.Handler(), "POST", "/v1/auth/login", "", "", map[string]any{"email": email, "password": departmentPassword})
-	if code != http.StatusOK {
-		d.t.Fatalf("login %s = %d %s", email, code, raw)
-	}
-	return out["token"].(string)
-}
-
-func (d departmentEngine) as(token, method, path string, body any) (int, map[string]any, string) {
-	return doDemoViewJSON(d.t, d.s.eng.api.Handler(), method, path, token, d.s.tenant, body)
-}
-
-func (d departmentEngine) listed(token string) []string {
-	d.t.Helper()
-	code, body, raw := d.as(token, "GET", "/v1/m/sessions/provider-profiles", nil)
-	if code != http.StatusOK {
-		d.t.Fatalf("list = %d %s", code, raw)
-	}
-	return profileRefsOf(body)
-}
-
-// readyTools are the tools the readiness answer lists for this person.
-func (d departmentEngine) readyTools(token string) []string {
-	d.t.Helper()
-	code, body, raw := d.as(token, "GET", "/v1/m/sessions/provider-profiles/readiness", nil)
-	if code != http.StatusOK {
-		d.t.Fatalf("readiness = %d %s", code, raw)
-	}
-	var tools []string
-	items, _ := body["tools"].([]any)
-	for _, it := range items {
-		tools = append(tools, it.(map[string]any)["driver"].(string))
-	}
-	return tools
-}
-
-// launch starts a session under the profile and stops it when it started.
-func (d departmentEngine) launch(token, profileRef string) (int, string) {
-	d.t.Helper()
-	code, body, raw := d.as(token, "POST", "/v1/m/sessions/runs", map[string]any{
-		"transport": "stream-json", "permission_mode": "default", "isolation": "native", "provider_profile_ref": profileRef,
-	})
-	if code == http.StatusCreated {
-		d.as(token, "POST", "/v1/m/sessions/runs/"+body["run_ref"].(string)+"/stop", map[string]any{})
-	}
-	return code, raw
-}
-
 func TestProfileAssignmentFollowsTheDepartmentTree(t *testing.T) {
+	if thisEdition.name == "community" {
+		saved := thisEdition.routeGate
+		gate := editionPortsForBuild().routeGate
+		thisEdition.routeGate = func(method, pattern string) error {
+			if strings.HasPrefix(pattern, "/v1/m/sourcescope") {
+				return gate(method, pattern)
+			}
+			return nil
+		}
+		t.Cleanup(func() { thisEdition.routeGate = saved })
+	}
 	d := newDepartmentEngine(t)
-	forEngineering, forSales := d.profile(d.s.home, "engineering tools"), d.profile(t.TempDir(), "sales tools")
+	forEngineering, forSales := d.keyProfile("engineering tools"), d.keyProfile("sales tools")
 
-	// The Community build does not write an assignment ...
+	// A build with no Business license does not write an assignment ...
+	wantStatus, wantCodes := unlicensedBusinessWrite()
 	refused := d.s.do("POST", "/v1/m/sourcescope/bindings", map[string]any{
 		"source_type": "profile", "source_ref": forEngineering, "scope_tree": "user_group", "scope_ref": "any", "enabled": true,
-	}, http.StatusNotImplemented)
-	if e, _ := refused["error"].(map[string]any); e["code"] != "business_required" {
-		t.Fatalf("assigning a profile in Community = %v, want business_required", refused)
+	}, wantStatus)
+	if e, _ := refused["error"].(map[string]any); !slices.Contains(wantCodes, fmt.Sprint(e["code"])) {
+		t.Fatalf("assigning a profile with no Business license = %v, want one of %v", refused, wantCodes)
 	}
 
 	engineer, platformer, seller := d.user("engineer@example.invalid"), d.user("platform@example.invalid"), d.user("seller@example.invalid")
@@ -213,11 +95,10 @@ func TestProfileAssignmentFollowsTheDepartmentTree(t *testing.T) {
 // the real resolver, which the sessions tests only fake.
 func TestToolAssignmentAndProfileAssignmentBothHaveToAllow(t *testing.T) {
 	d := newDepartmentEngine(t)
-	open, forEngineering := d.profile(d.s.home, "open tools"), d.profile(t.TempDir(), "engineering tools")
+	open := d.sharedProfile(d.s.home, "open tools")
 	engineer, seller := d.user("engineer@example.invalid"), d.user("seller@example.invalid")
 	engineering, sales := d.group("engineering", "", engineer), d.group("sales", "", seller)
 	d.assign("tool", "claude", sales)
-	d.assign("profile", forEngineering, engineering)
 	engineerToken, sellerToken := d.login("engineer@example.invalid"), d.login("seller@example.invalid")
 
 	// Claude Code is sales'. A profile nobody limited is open, but its tool is not.
@@ -238,7 +119,10 @@ func TestToolAssignmentAndProfileAssignmentBothHaveToAllow(t *testing.T) {
 	}
 
 	// Engineering's profile is of sales' tool: the profile is engineering's and the tool is
-	// not, so nobody but the administrator may start on it.
+	// not, so nobody but the administrator may start on it. It runs on a key, which a
+	// department shares (a tool's own login is one person's seat).
+	forEngineering := d.keyProfile("engineering tools")
+	d.assign("profile", forEngineering, engineering)
 	for who, token := range map[string]string{"engineering": engineerToken, "sales": sellerToken} {
 		if code, raw := d.launch(token, forEngineering); code != http.StatusForbidden || !strings.Contains(raw, "not assigned") {
 			t.Errorf("launch by %s under a profile and a tool assigned to different departments = %d %s, want 403 not assigned", who, code, raw)
@@ -255,9 +139,10 @@ func TestToolAssignmentAndProfileAssignmentBothHaveToAllow(t *testing.T) {
 // it opens it to everyone who may run a session. Only a profile administrator does that, also
 // when the caller may use the profile that runs on the key now.
 func TestAKeyAnAssignmentLimitsIsSharedByProfileAdministratorsOnly(t *testing.T) {
+	holdOrganizationKeys(t)
 	d := newDepartmentEngine(t)
 	key := d.s.do("POST", "/v1/m/sessions/providers", map[string]any{
-		"kind": "anthropic", "display_name": "Finance key", "api_key": "sk-ant-fixture-0123456789",
+		"kind": "anthropic", "display_name": "Finance key", "api_key": "sk-ant-fixture-0123456789", "organization": true,
 	}, http.StatusCreated)["provider_ref"].(string)
 	onKey := map[string]any{"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": key, "display_name": "On the key"}
 	forEngineering := d.s.do("POST", "/v1/m/sessions/provider-profiles", onKey, http.StatusCreated)["profile_ref"].(string)
@@ -267,9 +152,9 @@ func TestAKeyAnAssignmentLimitsIsSharedByProfileAdministratorsOnly(t *testing.T)
 	d.group("sales", "", seller)
 	engineerToken, sellerToken := d.login("engineer@example.invalid"), d.login("seller@example.invalid")
 
-	// Nothing limits the key yet: any editor shares it, as before assignments existed.
-	if code, _, raw := d.as(engineerToken, "POST", "/v1/m/sessions/provider-profiles", onKey); code != http.StatusCreated {
-		t.Fatalf("a profile made on a key nobody limited = %d %s, want 201", code, raw)
+	// An organization key nobody was given is its administrators': an editor puts no profile on it.
+	if code, _, raw := d.as(engineerToken, "POST", "/v1/m/sessions/provider-profiles", onKey); code != http.StatusForbidden {
+		t.Fatalf("a profile made by an editor on an organization key nobody was given = %d %s, want 403", code, raw)
 	}
 
 	d.assign("profile", forEngineering, engineering)
@@ -284,150 +169,94 @@ func TestAKeyAnAssignmentLimitsIsSharedByProfileAdministratorsOnly(t *testing.T)
 	d.s.do("POST", "/v1/m/sessions/provider-profiles", onKey, http.StatusCreated)
 }
 
-// The key a profile runs on is the assigned people's in every route that shows or changes
-// it, on the real resolver: the key's own routes and the models list answer a person of
-// another department as if the key did not exist. A key nobody limited stays open.
-func TestAKeyAnAssignmentLimitsIsTheAssignedPeoplesOnlyInEveryRoute(t *testing.T) {
-	s := bootStubSessionEngine(t, false, "sourcescope", "models")
-	d := departmentEngine{t: t, s: s, tenant: model.TenantID(s.tenant)}
+// A forbid binds a profile without assigning it: the resolver calls the profile bound and lets
+// everyone it does not name use it, but an ownerless login nobody assigned is still the
+// administrators' on a server with several people. Only an allow assignment shares it.
+func TestAForbidAloneDoesNotShareAnOwnerlessLogin(t *testing.T) {
+	d := newDepartmentEngine(t)
+	forbidOnly, assigned := d.profile(d.s.home, "forbid only"), d.profile(t.TempDir(), "assigned")
+	engineer, seller := d.user("engineer@example.invalid"), d.user("seller@example.invalid")
+	d.group("engineering", "", engineer)
+	sales := d.group("sales", "", seller)
+	d.forbid("profile", forbidOnly, sales)
+	// A login is a subscription seat: it is given to one person (profile_seat_test.go).
+	d.assignPerson("profile", assigned, engineer)
+	engineerToken := d.login("engineer@example.invalid")
+
+	if refs := d.listed(engineerToken); slices.Contains(refs, forbidOnly) || !slices.Contains(refs, assigned) {
+		t.Errorf("a member of engineering lists %v, want the assigned login and not the one only a forbid binds", refs)
+	}
+	if code, raw := d.launch(engineerToken, forbidOnly); code != http.StatusForbidden {
+		t.Errorf("launch under a login only a forbid binds = %d %s, want 403", code, raw)
+	}
+	if code, raw := d.launch(engineerToken, assigned); code != http.StatusCreated {
+		t.Errorf("launch under the assigned login = %d %s, want 201", code, raw)
+	}
+}
+
+// Business (EDITIONS P11, P12), on the real resolver and through the routes: an administrator
+// adds an organization key, an explicit choice, and makes a profile on it. Until it is
+// assigned nobody else reaches it; assigned to a department, a member of that department
+// launches on it and a person of another department neither sees it nor launches on it. A
+// person's own key stays theirs alone: the administrator and the department never reach it.
+func TestBusinessAssignsAnOrganizationKeyToADepartment(t *testing.T) {
+	holdOrganizationKeys(t)
+	d := newDepartmentEngine(t)
 	key := d.s.do("POST", "/v1/m/sessions/providers", map[string]any{
-		"kind": "anthropic", "display_name": "Finance key", "api_key": "sk-ant-fixture-0123456789",
-	}, http.StatusCreated)["provider_ref"].(string)
-	forEngineering := d.s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{
-		"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": key, "display_name": "On the key",
+		"kind": "anthropic", "display_name": "Engineering key", "api_key": "sk-ant-fixture-0123456789", "organization": true,
+	}, http.StatusCreated)
+	if key["own"] == true {
+		t.Fatalf("an organization key = %v, want it nobody's own", key)
+	}
+	keyRef := key["provider_ref"].(string)
+	profile := d.s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{
+		"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": keyRef, "display_name": "Engineering on the key",
 	}, http.StatusCreated)["profile_ref"].(string)
-	engineer, platformer, seller := d.user("engineer@example.invalid"), d.user("platform@example.invalid"), d.user("seller@example.invalid")
+	engineer, seller := d.user("engineer@example.invalid"), d.user("seller@example.invalid")
 	engineering := d.group("engineering", "", engineer)
-	d.group("platform", engineering, platformer) // nested under engineering: inside it
 	d.group("sales", "", seller)
-	engineerToken, platformToken, sellerToken := d.login("engineer@example.invalid"), d.login("platform@example.invalid"), d.login("seller@example.invalid")
-
-	keyPath := "/v1/m/sessions/providers/" + key
-	keyRefs := func(token, path, field string) []string {
-		d.t.Helper()
-		code, body, raw := d.as(token, "GET", path, nil)
+	engineerToken, sellerToken := d.login("engineer@example.invalid"), d.login("seller@example.invalid")
+	listsKey := func(token, ref string) bool {
+		code, _, raw := d.as(token, "GET", "/v1/m/sessions/providers", nil)
 		if code != http.StatusOK {
-			d.t.Fatalf("GET %s = %d %s", path, code, raw)
+			t.Fatalf("list providers = %d %s", code, raw)
 		}
-		var refs []string
-		items, _ := body["items"].([]any)
-		for _, it := range items {
-			if ref, ok := it.(map[string]any)[field].(string); ok {
-				refs = append(refs, ref)
-			}
-		}
-		return refs
-	}
-	listedKeys := func(token string) []string { return keyRefs(token, "/v1/m/sessions/providers", "provider_ref") }
-	modelKeys := func(token string) []string { return keyRefs(token, "/v1/m/models/availability", "provider_ref") }
-
-	// Nothing limits the key yet: it is open to the people who hold the routes' permissions.
-	if code, _, raw := d.as(sellerToken, "GET", keyPath, nil); code != http.StatusOK {
-		t.Fatalf("a key nobody limited, read by sales = %d %s, want 200", code, raw)
-	}
-	if !slices.Contains(listedKeys(sellerToken), key) || !slices.Contains(modelKeys(sellerToken), key) {
-		t.Fatalf("a key nobody limited is not listed to sales: %v, models %v", listedKeys(sellerToken), modelKeys(sellerToken))
+		return strings.Contains(raw, ref)
 	}
 
-	d.assign("profile", forEngineering, engineering)
-	// Revoking needs sessions:provider:admin, which an editor does not hold; that route's guard is
-	// the sessions module's test (a caller who holds the permission and is not assigned).
-	for _, route := range []struct {
-		name, method, path string
-		body               any
-	}{
-		{"read", "GET", keyPath, nil},
-		{"rename", "PATCH", keyPath, map[string]any{"display_name": "Taken over by sales"}},
-		{"change its model", "PATCH", keyPath, map[string]any{"default_model": "claude-haiku-5"}},
-		{"test", "POST", keyPath + "/test", map[string]any{}},
-	} {
-		if code, _, raw := d.as(sellerToken, route.method, route.path, route.body); code != http.StatusNotFound || !strings.Contains(raw, "provider not found") {
-			t.Errorf("%s of engineering's key by sales = %d %s, want 404 provider not found", route.name, code, raw)
+	for who, token := range map[string]string{"engineering": engineerToken, "sales": sellerToken} {
+		if listsKey(token, keyRef) {
+			t.Errorf("%s is shown the organization key before it is assigned", who)
 		}
-	}
-	if slices.Contains(listedKeys(sellerToken), key) || slices.Contains(modelKeys(sellerToken), key) {
-		t.Errorf("sales is shown engineering's key: providers %v, models %v", listedKeys(sellerToken), modelKeys(sellerToken))
+		if code, raw := d.launch(token, profile); code == http.StatusCreated {
+			t.Errorf("%s launches on the organization key before it is assigned = %d %s", who, code, raw)
+		}
 	}
 
-	// Engineering, whose profile runs on the key, and the administrator keep it.
-	if !slices.Contains(listedKeys(engineerToken), key) || !slices.Contains(modelKeys(engineerToken), key) {
-		t.Errorf("engineering is not shown its own key: providers %v, models %v", listedKeys(engineerToken), modelKeys(engineerToken))
+	d.assign("profile", profile, engineering)
+	if !listsKey(engineerToken, keyRef) {
+		t.Error("engineering is not shown the key assigned to it")
 	}
-	if code, _, raw := d.as(engineerToken, "PATCH", keyPath, map[string]any{"display_name": "Engineering key"}); code != http.StatusOK {
-		t.Errorf("rename of its own key by engineering = %d %s, want 200", code, raw)
+	if code, raw := d.launch(engineerToken, profile); code != http.StatusCreated {
+		t.Errorf("engineering launches on the key assigned to it = %d %s, want 201", code, raw)
 	}
-	// A group nested under engineering is inside it: the key is inherited, with its model list.
-	if code, _, raw := d.as(platformToken, "GET", keyPath, nil); code != http.StatusOK {
-		t.Errorf("read of engineering's key by a group nested under it = %d %s, want 200", code, raw)
+	if listsKey(sellerToken, keyRef) {
+		t.Error("sales is shown engineering's key")
 	}
-	if !slices.Contains(listedKeys(platformToken), key) || !slices.Contains(modelKeys(platformToken), key) {
-		t.Errorf("a group nested under engineering is not shown the inherited key: providers %v, models %v", listedKeys(platformToken), modelKeys(platformToken))
+	if code, raw := d.launch(sellerToken, profile); code == http.StatusCreated {
+		t.Errorf("sales launches on engineering's key = %d %s", code, raw)
 	}
-	got := d.s.do("GET", "/v1/m/sessions/providers/"+key, nil, http.StatusOK)
-	if got["display_name"] != "Engineering key" || got["state"] != "active" || got["default_model"] != "" {
-		t.Errorf("the key after sales' refused writes and engineering's rename = %v, want only the rename", got)
-	}
-}
 
-// A provider key in the models list is judged by the key rule of its own routes and by the
-// key's reference; a tool account or a tool's login by the assignment and by its own
-// references; with no way to ask about a key, or an unreadable assignment, nothing is shown.
-func TestModelsAccessJudgesAProviderKeyByTheKeyRuleAndAnAccountByTheAssignment(t *testing.T) {
-	type asked struct{ profile, driver, record string }
-	var got []asked
-	answer := func(ok bool, err error) (func(context.Context, model.TenantID, auth.Principal, string, string) (bool, error), func(context.Context, model.TenantID, auth.Principal, string) (bool, error)) {
-		return func(_ context.Context, _ model.TenantID, _ auth.Principal, profile, driver string) (bool, error) {
-				got = append(got, asked{profile: profile, driver: driver})
-				return ok && err == nil, err
-			}, func(_ context.Context, _ model.TenantID, _ auth.Principal, ref string) (bool, error) {
-				got = append(got, asked{record: ref})
-				return ok && err == nil, err
-			}
+	// A person's own key, in the same edition: nobody else reaches it, the administrator included.
+	code, own, raw := d.as(sellerToken, "POST", "/v1/m/sessions/providers", map[string]any{
+		"kind": "anthropic", "display_name": "Seller's own", "api_key": "sk-ant-fixture-9876543210",
+	})
+	if code != http.StatusCreated || own["own"] != true {
+		t.Fatalf("the seller's own key = %d %s", code, raw)
 	}
-	key := models.AvailabilitySource{Ref: "prv_key", ProviderRef: "prv_key", ProviderKind: "anthropic"}
-	account := models.AvailabilitySource{Ref: "ppf_a", AccountRef: "ppf_a", Driver: "claude"}
-	login := models.AvailabilitySource{Ref: "login:codex", Driver: "codex"}
-	unreadable := errors.New("store unavailable")
-	for name, c := range map[string]struct {
-		source  models.AvailabilitySource
-		ok      bool
-		err     error
-		noKeyFn bool
-		want    bool
-		wantErr bool
-		asked   asked
-	}{
-		"a key the caller may use":             {source: key, ok: true, want: true, asked: asked{record: "prv_key"}},
-		"a key the caller may not use":         {source: key, asked: asked{record: "prv_key"}},
-		"a key, assignment unreadable":         {source: key, ok: true, err: unreadable, wantErr: true, asked: asked{record: "prv_key"}},
-		"a key with no way to ask":             {source: key, ok: true, noKeyFn: true},
-		"an account the caller may use":        {source: account, ok: true, want: true, asked: asked{profile: "ppf_a", driver: "claude"}},
-		"an account the caller may not use":    {source: account, asked: asked{profile: "ppf_a", driver: "claude"}},
-		"a tool's own login":                   {source: login, ok: true, want: true, asked: asked{driver: "codex"}},
-		"a tool's own login, not assigned":     {source: login, asked: asked{driver: "codex"}},
-		"an account, assignment unreadable":    {source: account, err: unreadable, wantErr: true, asked: asked{profile: "ppf_a", driver: "claude"}},
-		"an account when keys cannot be asked": {source: account, ok: true, noKeyFn: true, want: true, asked: asked{profile: "ppf_a", driver: "claude"}},
-	} {
-		got = nil
-		mayUse, mayUseRecord := answer(c.ok, c.err)
-		if c.noKeyFn {
-			mayUseRecord = nil
-		}
-		shown, err := modelsAccess(mayUse, mayUseRecord)(t.Context(), "tnt", auth.Principal{}, c.source)
-		if shown != c.want || (err != nil) != c.wantErr {
-			t.Errorf("%s: shown=%v err=%v, want shown=%v err=%v", name, shown, err, c.want, c.wantErr)
-		}
-		if (c.asked == asked{}) != (len(got) == 0) || (len(got) > 0 && (len(got) != 1 || got[0] != c.asked)) {
-			t.Errorf("%s: asked %+v, want %+v", name, got, c.asked)
-		}
+	ownRef := own["provider_ref"].(string)
+	d.s.do("GET", "/v1/m/sessions/providers/"+ownRef, nil, http.StatusNotFound)
+	if listsKey(engineerToken, ownRef) {
+		t.Error("engineering is shown the seller's own key")
 	}
-}
-
-func profileRefsOf(body map[string]any) []string {
-	var refs []string
-	items, _ := body["items"].([]any)
-	for _, it := range items {
-		refs = append(refs, it.(map[string]any)["profile_ref"].(string))
-	}
-	return refs
 }

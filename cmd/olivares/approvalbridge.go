@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,33 +7,26 @@ package main
 import (
 	"log/slog"
 
-	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalbridge"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 )
 
-// The OUTBOUND approval bridge lives in internal/approvalbridge. This file wires it:
-// it reads the operator configuration and builds the bridge with this binary's
-// business-tenant parser. The names below are the ones the composition root's
-// gates already use.
-type (
-	approvalBridge       = approvalbridge.Bridge
-	approvalBridgeConfig = approvalbridge.Config
-	approvalBridgeTenant = approvalbridge.Tenant
-	serviceCred          = approvalbridge.ServiceCred
-	approverEvidence     = approvalbridge.ApproverEvidence
-)
-
+// The OUTBOUND approval core lives in internal/approvalcore (with Enterprise
+// break-glass and paid gates in internal/approvalbridge). This file wires
+// the shared neutral constants and operator configuration loader; see
+// wire_approvalbridge_*.go for edition-specific type aliases and
+// newApprovalBridge.
 const (
-	nbPending    = approvalbridge.Pending
-	nbApproved   = approvalbridge.Approved
-	nbRejected   = approvalbridge.Rejected
-	nbCanceled   = approvalbridge.Canceled
-	nbExpired    = approvalbridge.Expired
-	nbNoGate     = approvalbridge.NoGate
-	nbBreakGlass = approvalbridge.BreakGlass
+	nbPending    = approvalcore.Pending
+	nbApproved   = approvalcore.Approved
+	nbRejected   = approvalcore.Rejected
+	nbCanceled   = approvalcore.Canceled
+	nbExpired    = approvalcore.Expired
+	nbNoGate     = approvalcore.NoGate
+	nbBreakGlass = approvalcore.BreakGlass
 
-	noGateRefPrefix     = approvalbridge.NoGateRefPrefix
-	breakGlassRefPrefix = approvalbridge.BreakGlassRefPrefix
-	planBindingMarker   = approvalbridge.PlanBindingMarker
+	noGateRefPrefix     = approvalcore.NoGateRefPrefix
+	breakGlassRefPrefix = approvalcore.BreakGlassRefPrefix
+	planBindingMarker   = approvalcore.PlanBindingMarker
 )
 
 // loadApprovalBridgeConfig reads the optional OUTBOUND-gate provisioning file named by
@@ -54,7 +47,5 @@ func loadApprovalBridgeConfig(_ *slog.Logger) (approvalBridgeConfig, error) {
 	return cfg, nil
 }
 
-// newApprovalBridge builds the bridge from the operator config (see approvalbridge.New).
-func newApprovalBridge(cfg approvalBridgeConfig, log *slog.Logger) *approvalBridge {
-	return approvalbridge.New(cfg, parseBusinessTenant, log)
-}
+// newApprovalBridge lives in wire_approvalbridge_enterprise.go and
+// wire_approvalbridge_noenterprise.go.

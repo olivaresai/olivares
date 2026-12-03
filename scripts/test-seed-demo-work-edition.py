@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Regression battery for scripts/seed-demo-work.py: a demo estate holds only what its edition does.
@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 import sys
 import unittest
 import urllib.error
@@ -133,7 +134,10 @@ class CanonicalEstate(unittest.TestCase):
                 states = ["approved", "approved", "pending", "approved", "draft", "deprecated"]
                 return 200, {"items": [{"id": "c%d" % i, "status": s} for i, s in enumerate(states)]}
             if (method, path) == ("POST", "/v1/m/claude-policy/managed-settings/publish"):
-                return 501, {"error": "Fleet managed settings are a Business feature"}
+                # As seed-demo-work.py keeps a refused body: its text under "error".
+                return 403, {"error": json.dumps({"error": {
+                    "code": "edition_required", "edition": "engineer", "capability": "claude-policy",
+                    "message": "Managed settings are part of Olivares AI Engineer."}})}
             if (method, path) == ("GET", "/v1/server-info"):
                 return 200, {"edition": "community"}
             raise AssertionError("unexpected call: %s %s" % (method, path))

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,7 +64,7 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 	confined := member("confined-run@test.io", auth.RoleAdmin, workspaceA)
 	unconfined := member("tenant-reader@test.io", auth.RoleViewer, "")
 	sameWorkspace := member("same-workspace-run@test.io", auth.RoleViewer, workspaceB)
-	unconfinedOutput := member("tenant-output@test.io", auth.RoleEditor, "")
+	unconfinedOutput := member("tenant-output@test.io", auth.RoleAdmin, "")
 	sameWorkspaceOutput := member("workspace-output@test.io", auth.RoleEditor, workspaceB)
 	principal, err := auth.NewAuthenticator(h.st, nil).Authenticate(context.Background(), confined)
 	if err != nil {
@@ -73,6 +73,9 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 	if workspace, ok := principal.ConfinedWorkspaceIn(tenant); !ok || workspace != workspaceA || principal.Superadmin {
 		t.Fatalf("fixture did not establish workspace-A confinement: %s %t", workspace, ok)
 	}
+	// The same-workspace editor launched the run; the tenant-wide reader is an administrator,
+	// who reads it under Business oversight.
+	h.m.rt.SteerOthers = steerOthersLicensed
 	reads := &runRouteReadCounter{ModuleData: h.m.Data}
 	h.m.UseData(reads)
 	const marker = "FOREIGN-WORKSPACE-LIVE-OUTPUT"
@@ -118,6 +121,7 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	launchedBy(t, h, tenant, sameWorkspaceOutput, runRef)
 	if rowID.String() == runRef {
 		t.Fatal("test must distinguish the public run_ref from its primary row ID")
 	}
@@ -127,6 +131,9 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 	t.Cleanup(func() { h.m.rt.dropLive(tenant, runRef) })
 	ts := httptest.NewServer(h.srv.Handler())
 	t.Cleanup(ts.Close)
+	// An overseer reaches the run's record (the route gate reads its row) and is refused its
+	// content there: a 404 for them may follow a read of the row, never one of its content.
+	reachesRecord := map[string]bool{unconfinedOutput: true}
 	attach := func(t *testing.T, token, ref string, want int) {
 		t.Helper()
 		before := reads.views.Load()
@@ -153,7 +160,7 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 			if err != nil || res.Header.Get("Content-Type") == "text/event-stream" || strings.Contains(string(body), marker) || strings.Contains(string(body), "event:") || strings.Contains(string(body), ": connected") {
 				t.Fatalf("denied attach exposed stream bytes: headers=%v body=%q err=%v", res.Header, body, err)
 			}
-			if reads.views.Load() != before {
+			if reads.views.Load() != before && !reachesRecord[token] {
 				t.Fatal("denied attach reached the runtime reader instead of failing at the stored-row route gate")
 			}
 		} else {
@@ -176,6 +183,8 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 	t.Run("foreign workspace attach has no live bytes", func(t *testing.T) { attach(t, confined, runRef, 404) })
 	t.Run("missing reference is concealed", func(t *testing.T) { attach(t, confined, model.NewID().String(), 404) })
 	t.Run("primary ID is not a public reference alias", func(t *testing.T) { attach(t, unconfined, rowID.String(), 404) })
+	tenantWideRead := map[string]int{"": http.StatusOK, "/events": http.StatusNotFound}
+	concealed := map[string]string{}
 	for _, suffix := range []string{"", "/events"} {
 		for _, tc := range []struct {
 			name, token, ref string
@@ -186,7 +195,9 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 			{"confined missing content", sameWorkspace, model.NewID().String(), http.StatusNotFound},
 			{"primary ID is not content reference", sameWorkspace, rowID.String(), http.StatusNotFound},
 			{"same workspace read", sameWorkspaceOutput, runRef, http.StatusOK},
-			{"tenant wide read", unconfinedOutput, runRef, http.StatusOK},
+			// Oversight reaches another person's run for what it is, never its content
+			// (readsContent): the record answers, its events answer as absent.
+			{"tenant wide read", unconfinedOutput, runRef, tenantWideRead[suffix]},
 		} {
 			t.Run(tc.name+suffix, func(t *testing.T) {
 				before := reads.views.Load()
@@ -201,10 +212,15 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 					t.Fatal("run read included an unrelated event")
 				}
 				if tc.want == 404 {
-					if reads.views.Load() != before {
+					if reads.views.Load() != before && !reachesRecord[tc.token] {
 						t.Fatal("concealed content reached the module reader")
 					}
 					errorObject, _ := r.body["error"].(map[string]any)
+					if tc.name == "foreign content" {
+						concealed[suffix] = r.raw
+					} else if reachesRecord[tc.token] && r.raw != concealed[suffix] {
+						t.Fatalf("an overseer's refused content must answer as a concealed run: %s, want %s", r.raw, concealed[suffix])
+					}
 					if errorObject["code"] != "not_found" {
 						t.Fatalf("concealed read must have the same not_found envelope: %s", r.raw)
 					}
@@ -222,15 +238,17 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 		t.Run("foreign control/"+action, func(t *testing.T) {
 			beforeRead, beforeWrite := reads.views.Load(), reads.mutations.Load()
 			method, suffix := "POST", "/"+action
-			if action == "delete" {
+			switch action {
+			case "delete":
 				method, suffix = "DELETE", ""
-			} else if action == "peers" {
+			case "peers":
 				method = "PUT"
 			}
 			var body any
-			if action == "input" {
+			switch action {
+			case "input":
 				body = map[string]any{"text": "must not reach the foreign process"}
-			} else if action == "peers" {
+			case "peers":
 				body = map[string]any{"peers": []string{}}
 			}
 			r := h.doJSON(method, "/v1/m/sessions/runs/"+runRef+suffix, confined, body, tenantHdr(tenant))
@@ -246,22 +264,25 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 			name, token, ref string
 			want             int
 		}{
-			{"same workspace read but not act", sameWorkspace, runRef, http.StatusForbidden},
-			{"tenant wide read but not act", unconfined, runRef, http.StatusForbidden},
+			// Viewers who did not start the run do not reach it: an act answers as its read.
+			{"same workspace read but not act", sameWorkspace, runRef, http.StatusNotFound},
+			{"tenant wide read but not act", unconfined, runRef, http.StatusNotFound},
 			{"missing control", unconfined, model.NewID().String(), http.StatusNotFound},
 		} {
 			t.Run(tc.name+"/"+action, func(t *testing.T) {
 				beforeRead, beforeWrite := reads.views.Load(), reads.mutations.Load()
 				method, suffix := "POST", "/"+action
-				if action == "delete" {
+				switch action {
+				case "delete":
 					method, suffix = "DELETE", ""
-				} else if action == "peers" {
+				case "peers":
 					method = "PUT"
 				}
 				var body any
-				if action == "input" {
+				switch action {
+				case "input":
 					body = map[string]any{"text": "must not reach the process"}
-				} else if action == "peers" {
+				case "peers":
 					body = map[string]any{"peers": []string{}}
 				}
 				r := h.doJSON(method, "/v1/m/sessions/runs/"+tc.ref+suffix, tc.token, body, tenantHdr(tenant))
@@ -282,7 +303,12 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 			})
 		}
 	}
+	t.Run("tenant-wide overseer receives no live output", func(t *testing.T) { attach(t, unconfinedOutput, runRef, 404) })
+	t.Run("same-workspace reader receives live output", func(t *testing.T) { attach(t, sameWorkspaceOutput, runRef, 200) })
 	t.Run("readable admin policy-denied controls retain 403", func(t *testing.T) {
+		// The policy below takes the administrator's run administration away, so they are no
+		// longer the one who reads others' runs: the run is theirs, as its launcher.
+		launchedBy(t, h, tenant, admin, runRef)
 		testsupport.SeedCedar(t, h.st, tenant, `forbid(principal, action, resource) when { context.permission == "sessions:run:write" || context.permission == "sessions:run:admin" };`, f.gov)
 
 		if r := h.do("GET", "/v1/m/sessions/runs/"+runRef, admin, tenantHdr(tenant)); r.code != http.StatusOK {
@@ -292,9 +318,10 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 			t.Run(action, func(t *testing.T) {
 				beforeRead, beforeWrite := reads.views.Load(), reads.mutations.Load()
 				method, suffix := "POST", "/"+action
-				if action == "delete" {
+				switch action {
+				case "delete":
 					method, suffix = "DELETE", ""
-				} else if action == "peers" {
+				case "peers":
 					method = "PUT"
 				}
 				r := h.doJSON(method, "/v1/m/sessions/runs/"+runRef+suffix, admin, map[string]any{}, tenantHdr(tenant))
@@ -305,8 +332,6 @@ func TestRunHTTPWorkspaceConfinement(t *testing.T) {
 			})
 		}
 	})
-	t.Run("tenant-wide reader still receives live output", func(t *testing.T) { attach(t, unconfinedOutput, runRef, 200) })
-	t.Run("same-workspace reader receives live output", func(t *testing.T) { attach(t, sameWorkspaceOutput, runRef, 200) })
 }
 
 // Preserve the real store's confinement behavior while observing whether the

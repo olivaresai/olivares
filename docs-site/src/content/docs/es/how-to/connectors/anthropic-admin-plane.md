@@ -19,7 +19,7 @@ del lado del roster.
 | Fuente (`kind`) | Qué lee | Credencial |
 |---|---|---|
 | `claude-api` | uso y coste facturado, inventario de modelos/workspaces, analítica de Claude Code, gobernanza de MCP/server-tool del lado de la API | clave de Admin API (`admin_key`) |
-| `claude-compliance` | el feed de actividad de cumplimiento (eventos con valor de evidencia) + el directorio de la organización | clave del feed de actividad + una Compliance Access Key **distinta** (Business) |
+| `claude-compliance` | el feed de actividad de cumplimiento (eventos con valor de evidencia) + el directorio de la organización | clave del feed de actividad + una Compliance Access Key **distinta** (Olivares AI Business) |
 | `claude-console` | roster de IAM de la organización (miembros, roles) → findings de postura SSO/SCIM | credenciales de la consola |
 | `claude-wif` | identidades no humanas (cuentas de servicio `svac_…`, identidades federadas) + sus aristas de scope **permitido** | credenciales del endpoint WIF |
 
@@ -82,7 +82,7 @@ paréntesis):
 El feed de Claude Code Analytics solo rastrea el uso en la **Claude API**. Las
 flotas en Claude Platform on AWS, Bedrock, Gemini Enterprise Agent Platform (anteriormente Vertex AI) o Microsoft Foundry **no
 están en él** — la ausencia de findings ahí no es evidencia de ausencia. Para
-esas superficies el [plano OTel](/es/how-to/claude-code-enterprise-otel/) es la
+esas superficies el plano OTel (Olivares AI Business) es la
 observación que tienes.
 :::
 
@@ -137,9 +137,9 @@ superficie, footguns de WIF) en **Security**.
 
 ## Relacionado
 
-- [OTel empresarial para Claude Code](/es/how-to/claude-code-enterprise-otel/) — el
+- OTel empresarial para Claude Code (Olivares AI Business) — el
   plano por sesión que estos feeds a nivel de organización complementan.
-- [Presupuestos y guardrails de FinOps](/es/how-to/cookbook/budgets-and-finops-guardrails/)
+- Presupuestos y guardrails de FinOps (Olivares AI Business)
   — convierte el flujo de coste en límites aplicados.
 - [Connectors y niveles de cobertura](/es/reference/connectors/) — el catálogo
   completo.

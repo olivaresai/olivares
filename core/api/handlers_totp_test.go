@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -91,7 +91,7 @@ func wireTOTPSealer(t *testing.T, h *harness) {
 	h.authr.WithTOTPSeedSealer(&apiTOTPSealer{aead: aead})
 }
 
-// The console journey over the wire: enrol from a session (secret + otpauth URI
+// The console journey over the wire: enroll from a session (secret + otpauth URI
 // + QR PNG), activate with the app's code, then every password login answers
 // with the pending challenge that a code (or a recovery code) completes.
 func TestTOTPHTTPJourney(t *testing.T) {
@@ -99,10 +99,10 @@ func TestTOTPHTTPJourney(t *testing.T) {
 	wireTOTPSealer(t, h)
 	admin := h.adminLogin()
 
-	// Enrol: the provisioning material is shown exactly once, QR included.
-	r := h.do("POST", "/v1/auth/totp/enrol", admin, map[string]any{}, nil)
+	// Enroll: the provisioning material is shown exactly once, QR included.
+	r := h.do("POST", "/v1/auth/totp/enrol", admin, map[string]any{}, nil) //nolint:misspell // API route, a user contract
 	if r.code != http.StatusOK {
-		t.Fatalf("enrol = %d %s", r.code, r.raw)
+		t.Fatalf("enroll = %d %s", r.code, r.raw)
 	}
 	secret := r.body["secret"].(string)
 	uri := r.body["uri"].(string)
@@ -194,10 +194,10 @@ func TestTOTPPolicyHTTP(t *testing.T) {
 	}
 	mfa := r.body["mfa_token"].(string)
 
-	// Enrol from the pending credential, activate, and the login completes.
-	r = h.do("POST", "/v1/auth/totp/enrol", "", map[string]any{"mfa_token": mfa}, nil)
+	// Enroll from the pending credential, activate, and the login completes.
+	r = h.do("POST", "/v1/auth/totp/enrol", "", map[string]any{"mfa_token": mfa}, nil) //nolint:misspell // API route, a user contract
 	if r.code != http.StatusOK {
-		t.Fatalf("enrol for login = %d %s", r.code, r.raw)
+		t.Fatalf("enroll for login = %d %s", r.code, r.raw)
 	}
 	secret := r.body["secret"].(string)
 	r = h.do("POST", "/v1/auth/totp/activate", "", map[string]any{"mfa_token": mfa, "code": apiTOTPCode(t, secret, time.Now())}, nil)
@@ -235,9 +235,9 @@ func TestTOTPAdminResetHTTP(t *testing.T) {
 	h.requirePasskeyStepUp()
 
 	// The victim enroles a factor.
-	r := h.do("POST", "/v1/auth/totp/enrol", hand, map[string]any{}, nil)
+	r := h.do("POST", "/v1/auth/totp/enrol", hand, map[string]any{}, nil) //nolint:misspell // API route, a user contract
 	if r.code != http.StatusOK {
-		t.Fatalf("enrol = %d %s", r.code, r.raw)
+		t.Fatalf("enroll = %d %s", r.code, r.raw)
 	}
 	secret := r.body["secret"].(string)
 	if r = h.do("POST", "/v1/auth/totp/activate", hand, map[string]any{"code": apiTOTPCode(t, secret, time.Now())}, nil); r.code != http.StatusOK {
@@ -275,7 +275,7 @@ func TestTOTPRemoveRequiresAAL3(t *testing.T) {
 	wireTOTPSealer(t, h)
 	admin := h.adminLogin()
 
-	r := h.do("POST", "/v1/auth/totp/enrol", admin, map[string]any{}, nil)
+	r := h.do("POST", "/v1/auth/totp/enrol", admin, map[string]any{}, nil) //nolint:misspell // API route, a user contract
 	secret := r.body["secret"].(string)
 	if r = h.do("POST", "/v1/auth/totp/activate", admin, map[string]any{"code": apiTOTPCode(t, secret, time.Now())}, nil); r.code != http.StatusOK {
 		t.Fatalf("activate = %d %s", r.code, r.raw)
@@ -357,7 +357,7 @@ func TestTOTPResetOnlyPermissionHTTP(t *testing.T) {
 	member := r.body["token"].(string)
 	victimID := userID(t, h, member)
 	h.requirePasskeyStepUp()
-	r = h.do("POST", "/v1/auth/totp/enrol", member, map[string]any{}, nil)
+	r = h.do("POST", "/v1/auth/totp/enrol", member, map[string]any{}, nil) //nolint:misspell // API route, a user contract
 	secret := r.body["secret"].(string)
 	if r = h.do("POST", "/v1/auth/totp/activate", member, map[string]any{"code": apiTOTPCode(t, secret, time.Now())}, nil); r.code != http.StatusOK {
 		t.Fatalf("activate: %d %s", r.code, r.raw)

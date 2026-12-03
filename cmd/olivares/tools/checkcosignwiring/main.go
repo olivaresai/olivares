@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -229,7 +229,7 @@ func checkJob(file, jobName string, job *yaml.Node) {
 			cond = strings.TrimSpace(n.Value)
 		}
 		if uses := mapValue(step, "uses"); uses != nil && uses.Kind == yaml.ScalarNode &&
-			strings.Contains(uses.Value, installerRepo) {
+			(strings.Contains(uses.Value, installerRepo) || uses.Value == "./.github/actions/install-cosign") {
 			installers = append(installers, stepInfo{line: uses.Line, cond: cond})
 		}
 		run := mapValue(step, "run")

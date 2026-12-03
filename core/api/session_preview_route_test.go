@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,7 +18,7 @@ import (
 
 // The preview prefix is authorized by its token alone: the previewed app's own
 // Authorization header must reach it, the token never reaches a log line, and
-// neighbouring paths keep engine authentication.
+// neighboring paths keep engine authentication.
 func TestSessionPreviewPrefixIsTokenAuthorizedAndUnlogged(t *testing.T) {
 	calls := 0
 	var logs bytes.Buffer

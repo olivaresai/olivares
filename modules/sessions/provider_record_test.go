@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,7 +25,7 @@ import (
 // may hold, what a reader may see, and what a launch does when a named credential
 // cannot be produced.
 
-// testProviderKey is long enough to earn a hint and recognisable enough that a
+// testProviderKey is long enough to earn a hint and recognizable enough that a
 // search for it in a row, a DTO or a log finds it if it leaked.
 const testProviderKey = "sk-ant-api03-LEAKCANARY-0123456789-ABCD"
 
@@ -80,7 +80,7 @@ func (v *fakeVault) count() int {
 }
 
 // fakeProbe answers whatever the test set, and records the keys it was handed so a
-// test can prove the value travelled to the probe and nowhere else.
+// test can prove the value traveled to the probe and nowhere else.
 type fakeProbe struct {
 	mu     sync.Mutex
 	result ProviderProbeResult
@@ -323,7 +323,7 @@ func TestProviderRecord_SealFailureLeavesNoRow(t *testing.T) {
 	}
 }
 
-// THE SECRECY TEST, and it searches the artefacts rather than reading the code: the
+// THE SECRECY TEST, and it searches the artifacts rather than reading the code: the
 // credential must not appear in any column of the row, nor in anything the module
 // returns.
 func TestProviderRecord_ValueNeverLandsInARowOrAReader(t *testing.T) {
@@ -491,7 +491,7 @@ func TestRecordServesDriver(t *testing.T) {
 		{ProviderKindXAI, providerDriverClaude, false},
 		{ProviderKindOpenAI, providerDriverCodex, true},
 		{ProviderKindAnthropic, providerDriverCodex, false},
-		{ProviderKindXAI, providerDriverGrok, true},
+		{ProviderKindXAI, providerDriverGrok, false}, // a key from Providers stays in the server; Grok Build runs on its own sign-in
 		{ProviderKindOpenAI, providerDriverGrok, false},
 		{ProviderKindAnthropic, providerDriverOpenCode, true},
 		{ProviderKindOpenAI, providerDriverOpenCode, true},
@@ -520,10 +520,9 @@ func TestRecordServesDriver(t *testing.T) {
 	}
 }
 
-// The governed DeepSeek preset is API-only: it serves no native session. A record of it at
-// the catalog address must not count as serving OpenCode, or the automatic choice picks it
-// (oldest first) over a working local server, and over a preset key that could run.
-func TestOpenCodeNeverPicksTheGovernedDeepSeekRecord(t *testing.T) {
+// DeepSeek's openai_compatible preset now serves OpenCode, Kimi Code and Qwen Code natively
+// (INT-04), while retired/unknown service tags still fail closed and never get picked.
+func TestOpenCodePicksDeepSeekAndSkipsRetiredServiceRecord(t *testing.T) {
 	t.Parallel()
 	row := func(service string) ProviderRecord {
 		p, ok := modelprovider.LookupPreset(service)
@@ -532,24 +531,26 @@ func TestOpenCodeNeverPicksTheGovernedDeepSeekRecord(t *testing.T) {
 		}
 		return ProviderRecord{State: ProviderRecordActive, Kind: p.Kind, BaseURL: p.BaseURL, Service: service}
 	}
-	governed := row(modelprovider.ServiceDeepSeek)
-	if recordServesDriver(governed.Kind, governed.BaseURL, governed.Service, providerDriverOpenCode) {
-		t.Fatal("a governed DeepSeek record serves OpenCode")
+	deepseek := row(modelprovider.ServiceDeepSeek)
+	for _, driver := range []string{providerDriverOpenCode, "kimi-code", "qwen-code"} {
+		if !recordServesDriver(deepseek.Kind, deepseek.BaseURL, deepseek.Service, driver) {
+			t.Fatalf("DeepSeek preset record refused %s", driver)
+		}
 	}
-	// Untagged, the same address is an ordinary key record and still runs OpenCode.
-	if !recordServesDriver(governed.Kind, governed.BaseURL, "", providerDriverOpenCode) {
-		t.Fatal("an untagged record at the DeepSeek address no longer serves OpenCode")
+	retired := ProviderRecord{State: ProviderRecordActive, Kind: ProviderKindOpenAICompatible, BaseURL: modelprovider.DeepSeekBaseURL, Service: "retired-service"}
+	if recordServesDriver(retired.Kind, retired.BaseURL, retired.Service, providerDriverOpenCode) {
+		t.Fatal("a retired service record serves OpenCode")
 	}
 	local := ProviderRecord{State: ProviderRecordActive, Kind: ProviderKindOpenAICompatible, BaseURL: "http://127.0.0.1:8080/v1"}
 	openrouter := row("openrouter")
-	for _, want := range []ProviderRecord{local, openrouter} {
-		got := pickRecord(providerDriverOpenCode, resolveTool{}, []ProviderRecord{governed, want})
+	for _, want := range []ProviderRecord{local, openrouter, deepseek} {
+		got := pickRecord(providerDriverOpenCode, resolveTool{}, []ProviderRecord{retired, want})
 		if got == nil || got.BaseURL != want.BaseURL {
-			t.Fatalf("pickRecord over an older governed record and %q = %+v", want.BaseURL, got)
+			t.Fatalf("pickRecord over an older retired record and %q = %+v", want.BaseURL, got)
 		}
 	}
-	if got := pickRecord(providerDriverOpenCode, resolveTool{}, []ProviderRecord{governed}); got != nil {
-		t.Fatalf("pickRecord over only a governed record = %+v, want none", got)
+	if got := pickRecord(providerDriverOpenCode, resolveTool{}, []ProviderRecord{retired}); got != nil {
+		t.Fatalf("pickRecord over only a retired record = %+v, want none", got)
 	}
 }
 
@@ -584,7 +585,7 @@ func TestCodexBindsAPresetOnlyWhereItServesResponses(t *testing.T) {
 		}
 		if !tc.want {
 			const sentence = "Codex needs the Responses API; %s offers Chat Completions. Use OpenCode or Claude Code."
-			if got := recordDriverRefusal(providerDriverCodex, "my key", ProviderKindOpenAICompatible, tc.service); got != fmt.Sprintf(sentence, tc.title) {
+			if got := recordDriverRefusal(providerDriverCodex, "my key", ProviderKindOpenAICompatible, "", tc.service); got != fmt.Sprintf(sentence, tc.title) {
 				t.Fatalf("refusal for %q = %q", tc.service, got)
 			}
 		}

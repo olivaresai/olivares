@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Release derivation preserves records while updating install coordinates."""
@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 # Exercise the checker's own classifiers without running its repository census.
@@ -28,6 +29,20 @@ os.chdir(_before)
 
 
 class ReleaseGeneration(unittest.TestCase):
+    def test_pin_census_does_not_tokenize_files_without_pin_prefixes_or_marks(self):
+        text = 'package example\n// dependency version 2.3.4\n' * 100
+        with mock.patch.dict(CHECKER, tokens=mock.Mock(wraps=CHECKER['tokens'])):
+            self.assertEqual(CHECKER['file_hits']('example.go', text, None, CHECKER['is_pin']), [])
+            CHECKER['tokens'].assert_not_called()
+        for prefix in ('olivaresai/olivares:', 'olivares/olivares:', 'olivares-', 'olivares_'):
+            hits = CHECKER['file_hits']('example.go', prefix + '1.2', None, CHECKER['is_pin'])
+            self.assertEqual([hit.token for hit in hits], ['1.2'])
+        marked = '# release\nversion=1.2\n# /release\n'
+        self.assertEqual([hit.token for hit in CHECKER['file_hits'](
+            'example.sh', marked, None, CHECKER['is_pin'])], ['1.2'])
+        with self.assertRaises(SystemExit):
+            CHECKER['file_hits']('example.sh', '# release\n', None, CHECKER['is_pin'])
+
     def test_published_openapi_descriptions_use_current_release_vocabulary(self):
         def descriptions(value):
             if isinstance(value, dict):
@@ -85,13 +100,13 @@ class ReleaseGeneration(unittest.TestCase):
             ('CHANGELOG.md', '## [26.11.0] - 2026-10-08\nReleased 26.11.0', 'judge'),
             # export-closure: absent-by-design docs/RELEASE-GO-LIVE-RUNBOOK.md — a file name written into a temporary fixture tree, never read from this checkout
             ('docs/RELEASE-GO-LIVE-RUNBOOK.md', 'release 1.1', 'judge'),
-            ('README.md', '1.0.0<!-- release-fixed -->', 'judge'),
-            ('docs/PSIRT-RUNBOOK.md', 'Requires >= 1.0.0', 'judge'),
+            ('README.md', '1.0.1<!-- release-fixed -->', 'judge'),
+            ('docs/PSIRT-RUNBOOK.md', 'Requires >= 1.0.1', 'judge'),
         ):
             with self.subTest(path=path, text=text):
                 hits = CHECKER['scan']([path], lambda _: text)
                 self.assertTrue(hits, 'the actual scanner must see the refused token')
-                failures = CHECKER[judge]('1.0', hits) if judge == 'judge_artifacts' else CHECKER[judge]('1.0', hits, set(), set())[0]
+                failures = CHECKER[judge]('1.0.0', hits) if judge == 'judge_artifacts' else CHECKER[judge]('1.0.0', hits, set(), set())[0]
                 self.assertTrue(failures, 'unpublished reference was accepted')
 
     def test_named_calver_records_keep_only_their_existing_allowance(self):
@@ -107,7 +122,7 @@ class ReleaseGeneration(unittest.TestCase):
             with self.subTest(path=path, text=text):
                 hits = CHECKER['scan']([path], lambda _: text)
                 self.assertTrue(hits)
-                self.assertEqual(CHECKER['judge']('1.0', hits, {'docs/launch'}, set())[0], [])
+                self.assertEqual(CHECKER['judge']('1.0.0', hits, {'docs/launch'}, set())[0], [])
         for path, text in (
             ('README.md', '26.10.2<!-- release-fixed -->'),
             ('docs/integrations/paperclip-guide.md', 'install olivares:26.10.2'),
@@ -119,7 +134,7 @@ class ReleaseGeneration(unittest.TestCase):
         ):
             with self.subTest(path=path, text=text):
                 hits = CHECKER['scan']([path], lambda _: text)
-                self.assertTrue(CHECKER['judge']('1.0', hits, set(), set())[0])
+                self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0])
 
     def test_image_task_uses_canon_and_preserves_explicit_container_override(self):
         # Execute the real task recipe and Dockerfile build instruction, replacing
@@ -142,9 +157,9 @@ class ReleaseGeneration(unittest.TestCase):
             self.assertEqual(args[:2], ['build', '--build-arg'])
             self.assertEqual(args[-3:], ['-t', 'olivares:dev', '.'])
             supplied = dict(args[i + 1].split('=', 1) for i, arg in enumerate(args) if arg == '--build-arg')
-            for canon in ('1.0', '1.1'):
+            for canon in ('1.0.0', '1.1.0'):
                 (root / 'RELEASE-VERSION').write_text(canon + '\n')
-                for override in ('', '1.1-custom'):
+                for override in ('', '1.1.0-custom'):
                     with self.subTest(canon=canon, override=override):
                         build_env = {**env, **defaults, **supplied}
                         if override:
@@ -169,17 +184,17 @@ class ReleaseGeneration(unittest.TestCase):
                             path = Path('docs/PSIRT-RUNBOOK.md')
                             path.parent.mkdir()
                             original = '  Step: ' + '; '.join(parts) + '\n'
-                            expected = original.replace(mark(live), mark(live.replace('26.10.1', '1.1')))
+                            expected = original.replace(mark(live), mark(live.replace('26.10.1', '1.1.0')))
                             path.write_text(original)
                             hits = CHECKER['scan']([str(path)], lambda p: Path(p).read_text())
                             with self.subTest(stage='reject unstamped download'):
-                                self.assertTrue(CHECKER['judge']('1.1', hits, set(), set())[0])
+                                self.assertTrue(CHECKER['judge']('1.1.0', hits, set(), set())[0])
                             for _ in range(2):
                                 hits = CHECKER['scan']([str(path)], lambda p: Path(p).read_text())
-                                CHECKER['stamp_surfaces']('1.1', hits)
+                                CHECKER['stamp_surfaces']('1.1.0', hits)
                                 self.assertEqual(path.read_text(), expected)
                             hits = CHECKER['scan']([str(path)], lambda p: Path(p).read_text())
-                            self.assertEqual(CHECKER['judge']('1.1', hits, set(), set())[0], [])
+                            self.assertEqual(CHECKER['judge']('1.1.0', hits, set(), set())[0], [])
                         finally:
                             os.chdir(before)
 
@@ -205,32 +220,32 @@ class ReleaseGeneration(unittest.TestCase):
                     Path(name).parent.mkdir(parents=True, exist_ok=True)
                     Path(name).write_text(content)
                 hits = CHECKER['scan'](files, lambda path: Path(path).read_text())
-                CHECKER['stamp_surfaces']('1.1', hits)
+                CHECKER['stamp_surfaces']('1.1.0', hits)
                 self.assertEqual(Path('deploy/helm/olivares/Chart.yaml').read_text(),
-                                 '# release\nappVersion: "1.1"\n# /release\n')
-                self.assertIn('olivares:1.1', Path('deploy/manifests/install.yaml').read_text())
+                                 '# release\nappVersion: "1.1.0"\n# /release\n')
+                self.assertIn('olivares:1.1.0', Path('deploy/manifests/install.yaml').read_text())
                 self.assertEqual(Path('SECURITY.md').read_text(),
-                                 'Latest supported release: <!-- release -->1.1<!-- /release -->\n')
+                                 'Latest supported release: <!-- release -->1.1.0<!-- /release -->\n')
                 self.assertEqual(Path('docs/deprecation.md').read_text(),
-                                 'Deprecated in 26.10.1<!-- release-fixed -->; install <!-- release -->1.1<!-- /release -->\n')
+                                 'Deprecated in 26.10.1<!-- release-fixed -->; install <!-- release -->1.1.0<!-- /release -->\n')
                 self.assertEqual(Path('INSTALL.md').read_text(), files['INSTALL.md'].replace(
-                    'install <!-- release -->26.10.1', 'install <!-- release -->1.1').replace(
+                    'install <!-- release -->26.10.1', 'install <!-- release -->1.1.0').replace(
                     'olivares_26.10.1_linux_amd64.deb and olivares-install-26.10.1.sh. Release 26.10.1.',
-                    'olivares_1.1_linux_amd64.deb and olivares-install-1.1.sh. Release 1.1.'))
+                    'olivares_1.1.0_linux_amd64.deb and olivares-install-1.1.0.sh. Release 1.1.0.'))
                 self.assertEqual(Path('README.md').read_text(),
-                                 'See <!-- release -->Install olivares:1.1 and 1.1-fips<!-- /release -->\nSee CHANGELOG.md [26.10.1]\n')
+                                 'See <!-- release -->Install olivares:1.1.0 and 1.1.0-fips<!-- /release -->\nSee CHANGELOG.md [26.10.1]\n')
                 for name in ('CHANGELOG.md', 'docs/releases/26.10.1-install-surfaces.json', 'operator/README.md'):
                     self.assertEqual(Path(name).read_text(), files[name])
                 stamped = {name: Path(name).read_bytes() for name in files}
-                CHECKER['stamp_surfaces']('1.1', CHECKER['scan'](files, lambda p: Path(p).read_text()))
+                CHECKER['stamp_surfaces']('1.1.0', CHECKER['scan'](files, lambda p: Path(p).read_text()))
                 self.assertEqual(stamped, {name: Path(name).read_bytes() for name in files})
             finally:
                 os.chdir(before)
 
     def test_readme_download_urls_follow_the_canon(self):
         """A marked README package block is swept by the stamp; an unmarked URL is refused."""
-        url = ('https://github.com/olivaresai/olivares/releases/download/0.1/'
-               'olivares_0.1_linux_amd64.deb')
+        url = ('https://github.com/olivaresai/olivares/releases/download/1.0.0/'
+               'olivares_1.0.0_linux_amd64.deb')
         files = {'README.md': '<!-- release -->\ncurl -fsSLO ' + url + '\n<!-- /release -->\n',
                  'README.fr.md': 'curl -fsSLO ' + url + '\n'}
         with tempfile.TemporaryDirectory() as folder:
@@ -240,47 +255,54 @@ class ReleaseGeneration(unittest.TestCase):
                 for name, content in files.items():
                     Path(name).write_text(content)
                 hits = CHECKER['scan'](files, lambda path: Path(path).read_text())
-                self.assertEqual(CHECKER['judge']('0.2', hits, set(), set())[0],
-                                 [('README.md', 2, url), ('README.md', 2, '0.1'), ('README.md', 2, '0.1'),
-                                  ('README.fr.md', 1, url)])
-                CHECKER['stamp_surfaces']('0.2', hits)
+                self.assertEqual(CHECKER['judge']('1.1.0', hits, set(), set())[0],
+                                 [('README.md', 2, url), ('README.md', 2, '1.0.0'), ('README.md', 2, '1.0.0'),
+                                  ('README.fr.md', 1, url), ('README.fr.md', 1, '1.0.0'), ('README.fr.md', 1, '1.0.0')])
+                CHECKER['stamp_surfaces']('1.1.0', hits)
                 self.assertEqual(Path('README.md').read_text(),
                                  '<!-- release -->\ncurl -fsSLO https://github.com/olivaresai/olivares'
-                                 '/releases/download/0.2/olivares_0.2_linux_amd64.deb\n<!-- /release -->\n')
+                                 '/releases/download/1.1.0/olivares_1.1.0_linux_amd64.deb\n<!-- /release -->\n')
                 self.assertEqual(Path('README.fr.md').read_text(), files['README.fr.md'])
                 self.assertEqual(CHECKER['judge'](
-                    '0.2', CHECKER['scan'](files, lambda p: Path(p).read_text()), set(), set())[0],
-                    [('README.fr.md', 1, url)])
+                    '1.1.0', CHECKER['scan'](files, lambda p: Path(p).read_text()), set(), set())[0],
+                    [('README.fr.md', 1, url), ('README.fr.md', 1, '1.0.0'), ('README.fr.md', 1, '1.0.0')])
             finally:
                 os.chdir(before)
 
     def test_fixed_versions_are_checked_and_never_exempt_other_tokens(self):
         # An annotation binds the version right before it, never another occurrence on the line.
         for canon, text, failures in (
-            ('1.0', 'release 1.1<!-- release-fixed -->', 1),
-            ('1.1', '26.10.1<!-- release-fixed -->', 0),
-            ('1.1', '26.10.1<!-- release-fixed -->; install 26.10.0', 1),
-            ('1.1', '26.10.1<!-- release-fixed -->; install 26.10.1', 1),
-            ('1.1', 'install 26.10.1; 26.10.1<!-- release-fixed -->', 1),
+            ('1.0.0', 'release 1.1.0<!-- release-fixed -->', 1),
+            ('1.1.0', '26.10.1<!-- release-fixed -->', 0),
+            ('1.1.0', '26.10.1<!-- release-fixed -->; install 26.10.0', 1),
+            ('1.1.0', '26.10.1<!-- release-fixed -->; install 26.10.1', 1),
+            ('1.1.0', 'install 26.10.1; 26.10.1<!-- release-fixed -->', 1),
         ):
             hits = CHECKER['scan'](['README.md'], lambda p: text)
             self.assertEqual(len(CHECKER['judge'](canon, hits, set(), set())[0]), failures, text)
 
     def test_dependency_and_standard_versions_are_not_product_coordinates(self):
-        text = ('Requires Go 1.26.6 and PostgreSQL 15.1; RFC 302.1; April 2026.05; 40.32 minutes; '
-                'until 2554-07-21T23:34:33.709551615Z.\n')
-        self.assertEqual(CHECKER['judge']('1.0', CHECKER['scan'](['README.md'], lambda _: text), set(), set())[0], [])
+        text = 'Requires Go 1.26.6 and PostgreSQL 15.1; RFC 302.1; April 2026.05; 40.32 minutes'
+        # The time-of-day row names only timestamps of the CHANGELOG before 1.0, which the export does not publish: it
+        # applies in the development tree, and the export holds neither the row nor such a timestamp.
+        if any(name == 'a time of day' for name, _, _ in CHECKER['NOT_RELEASES']):
+            text += '; until 2554-07-21T23:34:33.709551615Z'
+        text += '.\n'
+        self.assertEqual(CHECKER['judge']('1.0.0', CHECKER['scan'](['README.md'], lambda _: text), set(), set())[0], [])
         for coordinate in ('olivares:1.0.1', 'olivares_1.0.1_linux_amd64.deb',
                            'release 1.0.1', 'olivares 1.0.1', 'chi v5.3.1', 'release 1.2.x of OSCAL'):
             hits = CHECKER['scan'](['README.md'], lambda _: coordinate)
-            self.assertTrue(CHECKER['judge']('1.0', hits, set(), set())[0], coordinate)
+            self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0], coordinate)
 
     def test_openssh_and_samba_versions_are_not_product_coordinates(self):
         # The OpenSSH and Samba version literals of two documents are dependency versions, never release coordinates.
-        text = ('measured 2026-11-04 with OpenSSH 9.2p1\n'
-                'gegen eine Samba-4.22-Freigabe (SMB 3.1.1).\n')
-        hits = CHECKER['scan'](['docs/design/workspace-sftp-v1.md'], lambda _: text)
-        self.assertEqual(CHECKER['judge']('0.6', hits, set(), set())[0], [])
+        # OpenSSH is a dependency word only where its document is (the development tree; the export withholds it
+        # with the file shares), so its line is planted only there; the Samba line holds in every tree.
+        text = 'gegen eine Samba-4.22-Freigabe (SMB 3.1.1).\n'
+        if 'OpenSSH' in CHECKER['DEPENDENCY_WORDS']:
+            text = 'measured 2026-11-04 with OpenSSH 9.2p1\n' + text
+        hits = CHECKER['scan'](['README.md'], lambda _: text)
+        self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [])
 
     def test_third_party_tool_examples_are_not_release_coordinates(self) -> None:
         guide = (ROOT / 'docs/THIRD-PARTY-TOOLS.md').read_text()
@@ -294,9 +316,9 @@ class ReleaseGeneration(unittest.TestCase):
                 for path in ('docs/THIRD-PARTY-TOOLS.md', 'docs/another-tool.md'):
                     with self.subTest(version=version, sort_keys=sort_keys, path=path):
                         hits = CHECKER['scan']([path], lambda _: example)
-                        self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [])
+                        self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [])
         hits = CHECKER['scan'](['docs/THIRD-PARTY-TOOLS.md'], lambda _: guide)
-        self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [])
+        self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [])
 
     def test_tool_install_examples_do_not_exempt_product_versions(self) -> None:
         external = 'https://github.com/example/fixture-mcp.git'
@@ -321,7 +343,7 @@ class ReleaseGeneration(unittest.TestCase):
         for text in plants:
             with self.subTest(text=text):
                 hits = CHECKER['scan'](['docs/THIRD-PARTY-TOOLS.md'], lambda _: text)
-                failures = CHECKER['judge']('1.0', hits, set(), set())[0]
+                failures = CHECKER['judge']('1.0.0', hits, set(), set())[0]
                 self.assertEqual([token for _, _, token in failures], ['1.0.1'])
 
     def test_ambiguous_tool_install_sources_remain_release_coordinates(self) -> None:
@@ -350,11 +372,11 @@ class ReleaseGeneration(unittest.TestCase):
         for text in plants:
             with self.subTest(text=text):
                 hits = CHECKER['scan'](['docs/another-tool.md'], lambda _: text)
-                self.assertEqual([token for _, _, token in CHECKER['judge']('1.0', hits, set(), set())[0]], ['1.0.1'])
+                self.assertEqual([token for _, _, token in CHECKER['judge']('1.0.0', hits, set(), set())[0]], ['1.0.1'])
 
     def test_release_stamp_preserves_third_party_tool_versions(self) -> None:
         original = (ROOT / 'docs/THIRD-PARTY-TOOLS.md').read_text()
-        original += '\nInstall <!-- release -->olivares:1.0<!-- /release -->.\n'
+        original += '\nInstall <!-- release -->olivares:1.0.0<!-- /release -->.\n'
         before = Path.cwd()
         with tempfile.TemporaryDirectory() as folder:
             try:
@@ -363,10 +385,10 @@ class ReleaseGeneration(unittest.TestCase):
                 path.parent.mkdir()
                 path.write_text(original)
                 hits = CHECKER['scan']([str(path)], CHECKER['read_surface'])
-                CHECKER['stamp_surfaces']('1.1', hits)
-                self.assertEqual(path.read_text(), original.replace('olivares:1.0', 'olivares:1.1'))
+                CHECKER['stamp_surfaces']('1.1.0', hits)
+                self.assertEqual(path.read_text(), original.replace('olivares:1.0.0', 'olivares:1.1.0'))
                 hits = CHECKER['scan']([str(path)], CHECKER['read_surface'])
-                self.assertEqual(CHECKER['judge']('1.1', hits, set(), set())[0], [])
+                self.assertEqual(CHECKER['judge']('1.1.0', hits, set(), set())[0], [])
             finally:
                 os.chdir(before)
 
@@ -456,6 +478,11 @@ class ReleaseGeneration(unittest.TestCase):
         ('docs/trust/csa-star-ai-readiness.md', 'The console shipped with the v1.1 release.'),
         ('docs-site/src/content/docs/how-to/connectors/tak.md', 'The connector (Version 2.0) adds mTLS.'),
         ('docs-site/src/content/docs/how-to/first-hour.md', 'Upgrade to 2.1.90 for the wizard.'),
+        # export-closure: absent-by-design docs-site/src/content/docs/reference/siem-telemetry-egress.md — a fixture path the scan reads from memory; the export withholds the page and nothing here opens it.
+        # export-closure: absent-by-design docs-site/src/content/docs/ja/reference/siem-telemetry-egress.md — a fixture path the scan reads from memory; the export withholds the page and nothing here opens it.
+        # export-closure: absent-by-design docs-site/src/content/docs/ru/reference/siem-telemetry-egress.md — a fixture path the scan reads from memory; the export withholds the page and nothing here opens it.
+        # export-closure: absent-by-design docs-site/src/content/docs/zh/reference/siem-telemetry-egress.md — a fixture path the scan reads from memory; the export withholds the page and nothing here opens it.
+        # export-closure: absent-by-design docs-site/src/content/docs/de/reference/siem-telemetry-egress.md — a fixture path the scan reads from memory; the export withholds the page and nothing here opens it.
         ('docs-site/src/content/docs/reference/siem-telemetry-egress.md', 'The 1.3 release adds the OCSF downgrade emitter.'),
         ('docs-site/src/content/docs/ja/reference/siem-telemetry-egress.md', 'OCSF エクスポートは リリース 1.3 で提供されます。'),
         ('docs-site/src/content/docs/reference/siem-telemetry-egress.md', '| OCSF | Community | 1.2 | release |'),
@@ -491,11 +518,11 @@ class ReleaseGeneration(unittest.TestCase):
             with self.subTest(path=path, text=text):
                 hits = CHECKER['scan']([path], lambda _: text + '\n')
                 self.assertTrue(hits, 'the scanner must see the planted version')
-                self.assertTrue(CHECKER['judge']('1.0', hits, set(), set())[0], 'a planted release was accepted')
+                self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0], 'a planted release was accepted')
         for text in self.BOUNDARY_WORDS:
             with self.subTest(text=text):
                 hits = CHECKER['scan'](['INSTALL.md'], lambda _: text + '\n')
-                self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [])
+                self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [])
 
     def test_private_rows_refuse_their_plants(self):
         # The rows file of the documents the export removes carries its own refusal plants
@@ -513,7 +540,7 @@ class ReleaseGeneration(unittest.TestCase):
                 with self.subTest(path=path, text=text):
                     hits = CHECKER['scan']([path], lambda _: text + '\n')
                     self.assertTrue(hits, 'the scanner must see the planted version')
-                    self.assertTrue(CHECKER['judge']('1.0', hits, set(), set())[0], 'a planted release was accepted')
+                    self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0], 'a planted release was accepted')
         finally:
             os.chdir(before)
 
@@ -567,7 +594,7 @@ class ReleaseGeneration(unittest.TestCase):
         for word in ('Kubernetes', 'XCCDF', 'nfpm'):
             with self.subTest(word=word):
                 hits = CHECKER['scan'](['INSTALL.md'], lambda _: f'{word} 1.0.1 ships.\n')
-                self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0],
+                self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0],
                                  [('INSTALL.md', 1, '1.0.1')])
 
     # Planted 2026-10-09: a patch release in a wording no context row named was neither refused nor
@@ -602,7 +629,7 @@ class ReleaseGeneration(unittest.TestCase):
             with self.subTest(path=path, line=line):
                 text = line.format(v='1.0.1') + '\n'
                 hits = CHECKER['scan']([path], lambda _: text)
-                self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [(path, 1, '1.0.1')])
+                self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [(path, 1, '1.0.1')])
 
     def test_a_release_in_any_wording_is_marked_and_stamped(self):
         for path, line in self.ANY_WORDING:
@@ -612,17 +639,17 @@ class ReleaseGeneration(unittest.TestCase):
                     os.chdir(folder)
                     Path(path).parent.mkdir(parents=True, exist_ok=True)
                     # Unmarked, the release would stay 1.0 at the next cut, so it is refused now.
-                    Path(path).write_text(line.format(v='1.0') + '\n')
+                    Path(path).write_text(line.format(v='1.0.0') + '\n')
                     hits = CHECKER['scan']([path], CHECKER['read_surface'])
-                    self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [(path, 1, '1.0')])
-                    Path(path).write_text(line.format(v='<!-- release -->1.0<!-- /release -->') + '\n')
+                    self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [(path, 1, '1.0.0')])
+                    Path(path).write_text(line.format(v='<!-- release -->1.0.0<!-- /release -->') + '\n')
                     hits = CHECKER['scan']([path], CHECKER['read_surface'])
-                    self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [])
-                    CHECKER['stamp_surfaces']('1.1', hits)
+                    self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [])
+                    CHECKER['stamp_surfaces']('1.1.0', hits)
                     self.assertEqual(Path(path).read_text(),
-                                     line.format(v='<!-- release -->1.1<!-- /release -->') + '\n')
+                                     line.format(v='<!-- release -->1.1.0<!-- /release -->') + '\n')
                     hits = CHECKER['scan']([path], CHECKER['read_surface'])
-                    self.assertEqual(CHECKER['judge']('1.1', hits, set(), set())[0], [])
+                    self.assertEqual(CHECKER['judge']('1.1.0', hits, set(), set())[0], [])
                 finally:
                     os.chdir(before)
 
@@ -641,8 +668,8 @@ class ReleaseGeneration(unittest.TestCase):
                             target.parent.mkdir(parents=True, exist_ok=True)
                             target.write_text(text)
                             hits = CHECKER['scan']([path], CHECKER['read_surface'])
-                            self.assertEqual(CHECKER['judge_artifacts']('0.1', hits), [])
-                            CHECKER['stamp_surfaces']('1.1', hits)
+                            self.assertEqual(CHECKER['judge_artifacts']('1.0.0', hits), [])
+                            CHECKER['stamp_surfaces']('1.1.0', hits)
                             self.assertEqual(target.read_text(), text)
             finally:
                 os.chdir(before)
@@ -657,23 +684,23 @@ class ReleaseGeneration(unittest.TestCase):
             with self.subTest(text=text):
                 hits = CHECKER['scan']([path], lambda _: text)
                 self.assertIn('4.0', [hit.token for hit in hits])
-                self.assertTrue(CHECKER['judge_artifacts']('0.1', hits))
+                self.assertTrue(CHECKER['judge_artifacts']('1.0.0', hits))
         # The syntax earns no allowance outside AppArmor policy files: a shipped file keeps its shape
         # judgment, and a document is judged by its words.
         for path, text in (('packaging/another.conf', 'abi <abi/4.0>,\n'),
                            ('docs/another.md', 'abi <abi/4.0>, # Olivares release\n')):
             hits = CHECKER['scan']([path], lambda _: text)
-            self.assertEqual(CHECKER['judge_artifacts']('0.1', hits), [(path, 1, '4.0')])
+            self.assertEqual(CHECKER['judge_artifacts']('1.0.0', hits), [(path, 1, '4.0')])
 
     def test_moby_policy_provenance_is_not_an_engine_release(self):
         for path in ('deploy/apparmor/olivares-sessions.conf', 'deploy/compose/README.md'):
             line = next(line for line in (ROOT / path).read_text().splitlines() if 'moby/moby' in line)
             with self.subTest(path=path):
-                self.assertEqual(CHECKER['judge']('1.0', CHECKER['scan']([path], lambda _: line), set(), set())[0], [])
+                self.assertEqual(CHECKER['judge']('1.0.0', CHECKER['scan']([path], lambda _: line), set(), set())[0], [])
                 # Dependency provenance must not waive another token on the line.
                 hits = CHECKER['scan']([path], lambda _: line + '; install olivares:26.11.0')
                 self.assertIn('26.11.0', [hit.token for hit in hits])
-                self.assertTrue(CHECKER['judge']('1.0', hits, set(), set())[0])
+                self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0])
 
     def test_prefixed_product_release_coordinates_are_rejected_and_never_stamped(self):
         # A prefix or a patch is no release the stamp can derive: it stays for the checker to
@@ -697,11 +724,11 @@ class ReleaseGeneration(unittest.TestCase):
                     path.write_text(marked)
                     hits = CHECKER['scan']([str(path)], lambda p: Path(p).read_text())
                     self.assertEqual(len(hits), 1, coordinate)
-                    self.assertEqual(len(CHECKER['judge']('1.0', hits, set(), set())[0]), 1)
-                    CHECKER['stamp_surfaces']('1.0', hits)
+                    self.assertEqual(len(CHECKER['judge']('1.0.0', hits, set(), set())[0]), 1)
+                    CHECKER['stamp_surfaces']('1.0.0', hits)
                     self.assertEqual(path.read_text(), marked)
                     hits = CHECKER['scan']([str(path)], lambda p: Path(p).read_text())
-                    self.assertEqual(len(CHECKER['judge']('1.0', hits, set(), set())[0]), 1)
+                    self.assertEqual(len(CHECKER['judge']('1.0.0', hits, set(), set())[0]), 1)
                 finally:
                     os.chdir(before)
 
@@ -709,33 +736,32 @@ class ReleaseGeneration(unittest.TestCase):
         # A dependency a row names, or another project's URL, is no release of ours.
         dependencies = 'PostgreSQL v15.1; https://github.com/go-chi/chi/releases/tag/v1.1'
         hits = CHECKER['scan'](['docs/install.md'], lambda _: dependencies)
-        self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [])
+        self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [])
         # One no row names is refused until a row names it or a mark claims it: the census fails closed.
         for unnamed in ('chi v1.1', 'install `v1.1`'):
             hits = CHECKER['scan'](['docs/install.md'], lambda _: unnamed)
-            self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [('docs/install.md', 1, 'v1.1')])
+            self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [('docs/install.md', 1, 'v1.1')])
         with tempfile.TemporaryDirectory() as folder:
             before = Path.cwd()
             try:
                 os.chdir(folder)
                 path = Path('docs/install.md')
                 path.parent.mkdir()
-                original = dependencies + '; <!-- release -->release version 1.0<!-- /release -->\n'
+                original = dependencies + '; <!-- release -->release version 1.0.0<!-- /release -->\n'
                 path.write_text(original)
                 hits = CHECKER['scan']([str(path)], lambda p: Path(p).read_text())
-                self.assertEqual([hit.token for hit in hits if hit.marked], ['1.0'])
-                CHECKER['stamp_surfaces']('1.1', hits)
-                self.assertEqual(path.read_text(), original.replace('version 1.0', 'version 1.1'))
+                self.assertEqual([hit.token for hit in hits if hit.marked], ['1.0.0'])
+                CHECKER['stamp_surfaces']('1.1.0', hits)
+                self.assertEqual(path.read_text(), original.replace('version 1.0.0', 'version 1.1.0'))
             finally:
                 os.chdir(before)
 
     def test_low_number_pins_and_variant_rows_are_stamped(self):
-        files = {'packaging/aur/olivares-bin/.SRCINFO': 'pkgver = 1.0\n',
-                 'packaging/docker/dockerhub-overview.md':
-                     '| <!-- release -->`1.0`<!-- /release -->, `latest` | base |\n'
-                     '| <!-- release -->`1.0-fips`<!-- /release --> | hardened |\n',
-                 'CHANGELOG.md': 'The next release is <!-- release -->`1.0`<!-- /release -->.\n',
-                 'deploy/manifests/install.yaml': '# release\nimage: olivaresai/olivares:1.0\n# /release\n'}
+        files = {'packaging/docker/dockerhub-overview.md':
+                     '| <!-- release -->`1.0.0`<!-- /release -->, `latest` | base |\n'
+                     '| <!-- release -->`1.0.0-fips`<!-- /release --> | hardened |\n',
+                 'CHANGELOG.md': 'The next release is <!-- release -->`1.0.0`<!-- /release -->.\n',
+                 'deploy/manifests/install.yaml': '# release\nimage: olivaresai/olivares:1.0.0\n# /release\n'}
         before = Path.cwd()
         with tempfile.TemporaryDirectory() as folder:
             try:
@@ -745,9 +771,9 @@ class ReleaseGeneration(unittest.TestCase):
                     Path(name).write_text(content)
                 hits = CHECKER['scan'](files, lambda p: Path(p).read_text())
                 self.assertEqual({h.path for h in hits if h.marked}, set(files))
-                CHECKER['stamp_surfaces']('1.1', hits)
+                CHECKER['stamp_surfaces']('1.1.0', hits)
                 for name, content in files.items():
-                    self.assertEqual(Path(name).read_text(), content.replace('1.0', '1.1'))
+                    self.assertEqual(Path(name).read_text(), content.replace('1.0.0', '1.1.0'))
                 self.assertTrue(CHECKER['scan_pins'](['deploy']))
             finally:
                 os.chdir(before)
@@ -776,24 +802,24 @@ class ReleaseGeneration(unittest.TestCase):
                     path.parent.mkdir(parents=True)
                     # The generator marks the whole render, the chart's own label included.
                     label = f'    helm.sh/chart: olivares-{chart_version}\n'
-                    original = ('# release\n' + label + '    app.kubernetes.io/version: "1.0"\n'
-                                '    image: olivaresai/olivares:1.0\n# /release\n')
+                    original = ('# release\n' + label + '    app.kubernetes.io/version: "1.0.0"\n'
+                                '    image: olivaresai/olivares:1.0.0\n# /release\n')
                     path.write_text(original)
                     hits = CHECKER['scan']([str(path)], lambda p: Path(p).read_text())
                     pins = CHECKER['scan_pins'](['deploy'])
-                    self.assertEqual([(hit.number, hit.token) for hit in pins], [(3, '1.0'), (4, '1.0')])
-                    CHECKER['stamp_surfaces']('1.1', hits + pins)
+                    self.assertEqual([(hit.number, hit.token) for hit in pins], [(3, '1.0.0'), (4, '1.0.0')])
+                    CHECKER['stamp_surfaces']('1.1.0', hits + pins)
                     self.assertIn(label, path.read_text())
-                    self.assertIn('app.kubernetes.io/version: "1.1"', path.read_text())
-                    self.assertIn('image: olivaresai/olivares:1.1', path.read_text())
+                    self.assertIn('app.kubernetes.io/version: "1.1.0"', path.read_text())
+                    self.assertIn('image: olivaresai/olivares:1.1.0', path.read_text())
                     # An unmarked engine pin beside the label is judged, and the stamp leaves it.
-                    stale = label.rstrip() + ' # image: olivaresai/olivares:1.0\n'
+                    stale = label.rstrip() + ' # image: olivaresai/olivares:1.0.0\n'
                     path.write_text(stale)
                     pins = CHECKER['scan_pins'](['deploy'])
-                    self.assertEqual([(hit.number, hit.token) for hit in pins], [(1, '1.0')])
-                    self.assertTrue(CHECKER['judge_pins']('1.1', pins, set(), set()))
+                    self.assertEqual([(hit.number, hit.token) for hit in pins], [(1, '1.0.0')])
+                    self.assertTrue(CHECKER['judge_pins']('1.1.0', pins, set(), set()))
                     hits = CHECKER['scan']([str(path)], lambda p: Path(p).read_text())
-                    CHECKER['stamp_surfaces']('1.1', hits + pins)
+                    CHECKER['stamp_surfaces']('1.1.0', hits + pins)
                     self.assertEqual(path.read_text(), stale)
                 finally:
                     os.chdir(before)
@@ -826,13 +852,13 @@ class ReleaseGeneration(unittest.TestCase):
                 shutil.copyfile(ROOT / file, root / file)
             helper = root / 'scripts/build-ldflags.sh'
             env = dict(os.environ, SOURCE_DATE_EPOCH='0')
-            for invalid in ('UNDECIDED', '1.0.1', '26.11.0', 'v26.10.1', '26.9.0', '26.11\n26.12', ''):
+            for invalid in ('UNDECIDED', '1.0', '26.11.0', 'v26.10.1', '26.9.0', '1.0.0\n1.1.0', ''):
                 with self.subTest(invalid=invalid):
                     (root / 'RELEASE-VERSION').write_text(invalid + '\n')
                     result = subprocess.run(['sh', str(helper)], env=env, capture_output=True, text=True)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout, '')
-            for valid in ('1.0', '1.10', '1.299', '2.0', '26.13'):
+            for valid in ('1.0.0', '1.0.1', '1.10.0', '1.299.0', '2.0.0', '24.13.0'):
                 (root / 'RELEASE-VERSION').write_text('# Release\n' + valid + '\n')
                 result = subprocess.check_output(['sh', str(helper)], env=env, text=True)
                 self.assertEqual(result, f'-X main.version={valid} -X main.commit=none -X main.date=1970-01-01T00:00:00Z\n')
@@ -859,18 +885,18 @@ class ReleaseGeneration(unittest.TestCase):
                 for name, value in content.items():
                     Path(name).parent.mkdir(parents=True, exist_ok=True)
                     Path(name).write_text(value)
-                self.assertTrue(CHECKER['judge_pins']('1.1', pin_hits, curated, kept),
+                self.assertTrue(CHECKER['judge_pins']('1.1.0', pin_hits, curated, kept),
                                 'the version bump must require published pins to change')
-                CHECKER['stamp_surfaces']('1.1', hits + pin_hits)
+                CHECKER['stamp_surfaces']('1.1.0', hits + pin_hits)
                 stamped_hits = CHECKER['scan'](files, lambda name: Path(name).read_text())
-                self.assertEqual(CHECKER['judge']('1.1', [h for h in stamped_hits if h[0] in docs], curated, kept)[0], [])
-                self.assertEqual(CHECKER['judge_artifacts']('1.1', [h for h in stamped_hits if h[0] in artifacts]), [])
+                self.assertEqual(CHECKER['judge']('1.1.0', [h for h in stamped_hits if h[0] in docs], curated, kept)[0], [])
+                self.assertEqual(CHECKER['judge_artifacts']('1.1.0', [h for h in stamped_hits if h[0] in artifacts]), [])
                 stamped_pins = CHECKER['scan_pins'](tops)
                 self.assertEqual(len(stamped_pins), len(pin_hits))
-                self.assertEqual(CHECKER['judge_pins']('1.1', stamped_pins, curated, kept), [])
+                self.assertEqual(CHECKER['judge_pins']('1.1.0', stamped_pins, curated, kept), [])
                 for name in ('README.md', 'README.es.md', 'SECURITY.md',
                              'deploy/compose/docker-compose.yml', 'packaging/docker/dockerhub-overview.md'):
-                    self.assertIn('1.1', Path(name).read_text(), name)
+                    self.assertIn('1.1.0', Path(name).read_text(), name)
                     self.assertNotIn('26.10.1', Path(name).read_text(), name)
                 for name in ('CHANGELOG.md', 'docs/releases/26.10.1-install-surfaces.json'):
                     # The changelog masthead changes; its dated entries never do.
@@ -926,7 +952,7 @@ class ReleaseGeneration(unittest.TestCase):
                     self.assertNotEqual(CHECKER['not_release'](match, 'docs/elsewhere.md'), name)
                     planted = paths[0].replace('/??/', '/de/').replace('*', 'x.md')
                     hits = CHECKER['scan']([planted], lambda _: 'Olivares version 1.0.1 ships.\n')
-                    self.assertEqual(CHECKER['judge']('1.0', hits, set(), set())[0], [(planted, 1, '1.0.1')])
+                    self.assertEqual(CHECKER['judge']('1.0.0', hits, set(), set())[0], [(planted, 1, '1.0.1')])
             # A published document's row names each literal by its context, never the literal alone:
             # a claim of ours that reuses one of them in that document is refused, after the product's
             # name, and for a two-number literal (a release's shape) also beside a release word.
@@ -939,7 +965,7 @@ class ReleaseGeneration(unittest.TestCase):
                     for claim in claims:
                         with self.subTest(row=name, claim=claim):
                             hits = CHECKER['scan']([planted], lambda _: claim + '\n')
-                            self.assertTrue(CHECKER['judge']('1.0', hits, set(), set())[0], f'{planted}: {claim}')
+                            self.assertTrue(CHECKER['judge']('1.0.0', hits, set(), set())[0], f'{planted}: {claim}')
         finally:
             os.chdir(before)
 
@@ -971,8 +997,8 @@ class ReleaseGeneration(unittest.TestCase):
                 # 0.N is a decimal), so a 0.x canon first stamps this copy forward to 1.0.
                 version_file = Path(folder, 'RELEASE-VERSION')
                 current = CHECKER['read_canon'](version_file.read_text())
-                if current != '1.0':
-                    version_file.write_text(version_file.read_text().replace('\n' + current + '\n', '\n1.0\n'))
+                if current != '1.0.0':
+                    version_file.write_text(version_file.read_text().replace('\n' + current + '\n', '\n1.0.0\n'))
                     result = run('--stamp')
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 for path, old, new in (('INSTALL.md', '', 'Olivares 1.0.1 is out.\n'),
@@ -992,8 +1018,8 @@ class ReleaseGeneration(unittest.TestCase):
                 # for a hardened tag.
                 target = Path(folder, 'INSTALL.md')
                 original = target.read_text()
-                for line, note in (('Olivares 1.0 is out.', 'the canon outside a release mark'),
-                                   ('Pull olivaresai/olivares:1.0-fips.', "the canon's HARDENED tag")):
+                for line, note in (('Olivares 1.0.0 is out.', 'the canon outside a release mark'),
+                                   ('Pull olivaresai/olivares:1.0.0-fips.', "the canon's HARDENED tag")):
                     with self.subTest(note=line):
                         target.write_text(original + line + '\n')
                         result = run()
@@ -1002,13 +1028,13 @@ class ReleaseGeneration(unittest.TestCase):
                                           and note not in row], [])
                 target.write_text(original)
                 canon = Path(folder, 'RELEASE-VERSION')
-                canon.write_text(canon.read_text().replace('\n1.0\n', '\n1.1\n'))
+                canon.write_text(canon.read_text().replace('\n1.0.0\n', '\n1.1.0\n'))
                 result = run('--stamp')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn('OK check-release-version', result.stdout.partition('Stamped')[2])
-                for path, stamped in (('README.md', 'release-1.1-'),
-                                      ('scripts/test-rpm-repository.sh', 'olivares-1.1-1.x86_64.rpm'),
-                                      ('deploy/compose/docker-compose.yml', 'image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.1}')):
+                for path, stamped in (('README.md', 'release-1.1.0-'),
+                                      ('scripts/test-rpm-repository.sh', 'olivares-1.1.0-1.x86_64.rpm'),
+                                      ('deploy/compose/docker-compose.yml', 'image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.1.0}')):
                     self.assertIn(stamped, Path(folder, path).read_text(), path)
         finally:
             os.chdir(before)
@@ -1020,12 +1046,12 @@ class ReleaseGeneration(unittest.TestCase):
             for file in ('scripts/build-ldflags.sh', 'scripts/lib/git-env.sh', 'scripts/goreleaser-build-wrapper.sh',
                          'scripts/check-web-bundle-freshness.sh', 'scripts/web-bundle-source-digest.sh'):
                 shutil.copyfile(ROOT / file, root / file)
-            (root / 'RELEASE-VERSION').write_text('26.11\n')
+            (root / 'RELEASE-VERSION').write_text('1.11.0\n')
             (root / 'scripts/build-connectors.sh').write_text('#!/bin/sh\nexit 0\n')
             (root / 'go').write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
             (root / 'go').chmod(0o755)
             env = dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'], GOOS='linux', GOARCH='amd64',
-                       OLIVARES_BUILD_VERSION='26.11-snapshot', OLIVARES_BUILD_COMMIT='123abcd',
+                       OLIVARES_BUILD_VERSION='1.11.0-snapshot', OLIVARES_BUILD_COMMIT='123abcd',
                        OLIVARES_BUILD_DATE='2026-10-01T00:00:00Z')
             (root / 'web').mkdir()
             (root / 'web/index.html').write_text('console source')
@@ -1061,11 +1087,41 @@ class ReleaseGeneration(unittest.TestCase):
                 self.assertIn('output with spaces', args)
                 self.assertEqual(args[-1], './cmd/olivares')
                 combined = ' '.join(args)
-                self.assertIn('-X main.version=26.11-snapshot', combined)
+                self.assertIn('-X main.version=1.11.0-snapshot', combined)
                 self.assertIn('-X main.commit=123abcd', combined)
                 self.assertIn('-X main.date=2026-10-01T00:00:00Z', combined)
                 if len(flags) == 2:
                     self.assertIn('-s -w -X example.key=anchor', combined)
+
+    def test_goreleaser_wrapper_refuses_the_test_only_build_tag(self):
+        # olivares_testabi lets a test cap the Landlock ABI from an environment variable: a release
+        # build never carries it, neither among the tags nor through GOFLAGS, and Go is never run.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'scripts/lib').mkdir(parents=True)
+            for file in ('scripts/build-ldflags.sh', 'scripts/lib/git-env.sh', 'scripts/goreleaser-build-wrapper.sh',
+                         'scripts/check-web-bundle-freshness.sh', 'scripts/web-bundle-source-digest.sh'):
+                shutil.copyfile(ROOT / file, root / file)
+            (root / 'RELEASE-VERSION').write_text('1.11.0\n')
+            (root / 'scripts/build-connectors.sh').write_text('#!/bin/sh\nexit 0\n')
+            (root / 'go').write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            (root / 'go').chmod(0o755)
+            env = dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'], GOOS='linux', GOARCH='amd64',
+                       OLIVARES_BUILD_VERSION='1.11.0-snapshot', OLIVARES_BUILD_COMMIT='123abcd',
+                       OLIVARES_BUILD_DATE='2026-10-01T00:00:00Z', OLIVARES_REQUIRE_CONSOLE='0')
+            env.pop('GOFLAGS', None)
+            wrapper = ['bash', str(root / 'scripts/goreleaser-build-wrapper.sh')]
+            for args, extra in ((['-tags', 'release,olivares_testabi'], {}), (['-tags=olivares_testabi'], {}),
+                                ([], {'GOFLAGS': '-tags=olivares_testabi'})):
+                result = subprocess.run([*wrapper, 'build', *args, './cmd/olivares'], env=dict(env, **extra),
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0, f'{args} {extra}: a release build carried the test-only tag')
+                self.assertEqual(result.stdout, '', 'Go must not run')
+                self.assertIn('test-only build tag olivares_testabi', result.stderr)
+            control = subprocess.run([*wrapper, 'build', '-tags', 'release', './cmd/olivares'], env=env,
+                                     capture_output=True, text=True)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertIn('release', control.stdout.splitlines())
 
 
 if __name__ == '__main__':

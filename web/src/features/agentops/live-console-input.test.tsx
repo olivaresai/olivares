@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,7 +14,11 @@
 // would go on the wire. A test that called `agentOpsApi.inputText` directly would pass
 // against the very bug this file is here to keep out — the bug was in WHICH operation
 // the console chose, not in either operation.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,9 +61,13 @@ import { ApiError, parseErrorEnvelope } from '@/lib/api/errors'
 import { toast } from '@/components/ui/toaster'
 import { useSessionStore } from '@/stores/session'
 import { LiveConsole } from './live-console'
-import type { RunDTO } from './types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 
 const baseRun: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run_1',
   name: 'session',
   transport: 'stream-json',
@@ -100,13 +108,23 @@ function wrap(run: RunDTO) {
   )
 }
 
+// Every Send names its input with a fresh command_id (api.ts); the rest of the body is
+// what each test pins exactly.
+const COMMAND_ID = expect.stringMatching(
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+)
+
 const posted = () => {
   const calls = vi.mocked(http.post).mock.calls
   expect(calls).toHaveLength(1)
-  return {
-    path: calls[0][0] as string,
-    body: calls[0][1] as Record<string, unknown>,
+  const path = calls[0][0] as string
+  let body = calls[0][1] as Record<string, unknown>
+  if (path.endsWith('/input')) {
+    const { command_id: commandId, ...rest } = body
+    expect(commandId).toEqual(COMMAND_ID)
+    body = rest
   }
+  return { path, body }
 }
 
 /** userEvent.type reads `{` and `[` as key descriptors; `{{`/`[[` type them literally. */
@@ -161,8 +179,8 @@ describe('LiveConsole interrupt contract', () => {
     await waitFor(() =>
       expect(http.post).toHaveBeenLastCalledWith(
         '/v1/m/sessions/runs/run_1/input',
-        { text: 'next turn draft' },
-        undefined,
+        { text: 'next turn draft', command_id: COMMAND_ID },
+        { tenant: 'tenant-a' },
       ),
     )
     expect(
@@ -344,6 +362,39 @@ describe('LiveConsole interrupt contract', () => {
 })
 
 describe('LiveConsole send contract', () => {
+  // A turn paused offline goes to the tenant it was typed in: the tenant travels in the
+  // mutation's variables, not in the closure react-query refreshes on a render.
+  it('keeps the tenant a paused turn was sent from across a switch', async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <LiveConsole run={codexRun} />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    onlineManager.setOnline(false)
+    try {
+      await send('review the tests')
+      expect(http.post).not.toHaveBeenCalled()
+
+      authority.tenant = 'tenant-b'
+      view.rerender(tree())
+      act(() => onlineManager.setOnline(true))
+
+      await waitFor(() =>
+        expect(http.post).toHaveBeenCalledWith(
+          '/v1/m/sessions/runs/run_1/input',
+          { text: 'review the tests', command_id: COMMAND_ID },
+          { tenant: 'tenant-a' },
+        ),
+      )
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it('sends a Codex run exactly {text}, and never a line', async () => {
     wrap(codexRun)
     await send('hello')
@@ -549,10 +600,10 @@ describe('LiveConsole controls after the work item is submitted', () => {
     await send('one more thing')
     await waitFor(() => expect(http.post).toHaveBeenCalled())
     expect(http.get).toHaveBeenCalledTimes(1)
-    expect(http.get).toHaveBeenCalledWith(
-      '/v1/m/sessions/runs/run_1',
-      undefined,
-    )
+    // The fence is read in the tenant Send was pressed in, like the write.
+    expect(http.get).toHaveBeenCalledWith('/v1/m/sessions/runs/run_1', {
+      tenant: 'tenant-a',
+    })
     expect(posted()).toEqual({
       path: '/v1/m/sessions/runs/run_1/input',
       body: { text: 'one more thing' },

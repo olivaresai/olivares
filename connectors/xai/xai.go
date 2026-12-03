@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package xai is the Olivares AI connector for xAI / Grok — a frontier provider (README.md
@@ -200,10 +200,7 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 			return err
 		}
 	}
-	if err := s.gatherAuditEvents(ctx, sink, team); err != nil {
-		return err
-	}
-	return nil
+	return s.gatherAuditEvents(ctx, sink, team)
 }
 
 // Close releases resources; this connector holds none.

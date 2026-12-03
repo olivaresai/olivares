@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,13 +11,15 @@ import (
 	"github.com/olivaresai/olivares/core/api/oas"
 )
 
-// The published contract of the caller's own Web Push devices (push.go). Closed objects,
+// The published contract of the caller's own Web Push devices (push.go) and of where their
+// session mail goes (session_mail.go). Closed objects,
 // because the handlers write exactly these fields: a console builds the subscription body
 // from a browser's PushSubscription, and the id it gets back is the one the delete takes.
 
 func sessionsPushRoute(method, pattern string) bool {
 	switch method + " " + pattern {
-	case http.MethodGet + " /push/key", http.MethodPost + " /push/subscriptions", http.MethodDelete + " /push/subscriptions/{id}":
+	case http.MethodGet + " /push/key", http.MethodPost + " /push/subscriptions", http.MethodDelete + " /push/subscriptions/{id}",
+		http.MethodGet + " /email":
 		return true
 	}
 	return false
@@ -46,6 +48,11 @@ func sessionsPushResponses(method, pattern string) (map[string]any, bool) {
 		resp["200"] = oas.JSONRespSchema("The application server key a browser subscribes with (PushManager.subscribe applicationServerKey), base64url.",
 			sessionsClosureClosedObject(oas.Obj("public_key", oas.Obj("type", "string")), "public_key"))
 		resp["503"] = oas.JSONResp("this server sends no Web Push")
+	case http.MethodGet + " /email":
+		resp["200"] = oas.JSONRespSchema("The caller's own account address, where the session events they turn on in the Email column of Settings › Notifications are mailed; empty when the account has none. Nothing about the server's mail destination is answered.",
+			sessionsClosureClosedObject(oas.Obj("address", oas.Obj("type", "string")), "address"))
+		resp["403"] = oas.JSONResp("the caller is not a signed-in person, or lacks sessions:run:read")
+		resp["503"] = oas.JSONResp("email needs this server's mail settings")
 	case http.MethodPost + " /push/subscriptions":
 		resp["200"] = oas.JSONRespSchema("The device is registered, or was already: the same browser registering again updates its keys. id is the hex SHA-256 of the endpoint, the id the delete takes. At most 10 devices per person; the oldest leaves for an eleventh.",
 			sessionsClosureClosedObject(oas.Obj("id", oas.Obj("type", "string", "pattern", "^[0-9a-f]{64}$")), "id"))
@@ -53,6 +60,8 @@ func sessionsPushResponses(method, pattern string) (map[string]any, bool) {
 		resp["403"] = oas.JSONResp("the caller is not a signed-in person, or lacks sessions:run:read")
 		resp["503"] = oas.JSONResp("this server sends no Web Push")
 	default:
+		// The removal answers 204 and nothing else (handlePushUnsubscribe).
+		delete(resp, "200")
 		resp["204"] = oas.Obj("description", "the device is not registered any more: it was removed, never registered, or belongs to someone else (idempotent)")
 	}
 	return resp, true

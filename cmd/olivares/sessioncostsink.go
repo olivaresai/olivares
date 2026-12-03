@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,7 +35,7 @@ var _ sessions.SessionCostSink = (*sessionCostSink)(nil)
 //   - Provenance ESTIMATED, always, and that is not a hedge. `billed` is reserved
 //     for a figure the provider's own cost API reported and finance can reconcile
 //     against an invoice; an official CLI's `total_cost_usd` is the client's own
-//     arithmetic. Labelling it billed would present a client-side number as the
+//     arithmetic. Labeling it billed would present a client-side number as the
 //     invoice, which is the one thing this vocabulary exists to prevent.
 //   - Gateway is left empty (consumers read that as direct): a governed session
 //     runs the vendor's own CLI against the vendor's own endpoint.
@@ -63,11 +63,20 @@ func (s *sessionCostSink) PublishSessionCost(
 		CacheReadTokens:       sample.CacheReadTokens,
 		CacheCreation5mTokens: sample.CacheCreationTokens,
 		WorkspaceRef:          sample.WorkspaceRef,
-		Actor:                 sample.AgentRef,
+		Actor:                 sessionCostActor(sample.AgentRef, principal),
 		Provenance:            sdkmodel.ProvenanceEstimated,
 		CostType:              "session_usage",
 	}
 	return s.sessions.RecordSessionObservation(ctx, principal, cs)
+}
+
+// sessionCostActor is the actor a session's spend is credited to: the agent identity it
+// runs as, or the person who launched it, whom a group budget counts.
+func sessionCostActor(agentRef string, principal auth.Principal) string {
+	if agentRef != "" {
+		return agentRef
+	}
+	return principal.Actor()
 }
 
 // sessionListPrice prices an operated session's turn that its tool metered in

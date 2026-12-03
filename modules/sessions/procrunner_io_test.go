@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,6 +17,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +30,7 @@ import (
 )
 
 // These are the permanent controls for the NATIVE process I/O bound: a native
-// stdin write that honours its context, a stop that can always reach the child,
+// stdin write that honors its context, a stop that can always reach the child,
 // and a stream that is never silently continued after a half-written frame.
 //
 // Every fixture here is an OWNED local child or an OWNED pipe, every one of them
@@ -268,6 +270,100 @@ func processGoneOrZombie(pid int) bool {
 	return raw[i+2] == 'Z'
 }
 
+// inFixtureProcessView reexecutes just this test in its own process namespace.
+// Its procfs contains only processes the test starts. When PID 1 exits, the
+// kernel also ends any survivors, including an orphan that escaped its group.
+func inFixtureProcessView(t *testing.T) bool {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return true // The real confined-process fixtures check their platform.
+	}
+	const parentView = "OLIVARES_TEST_PARENT_PID_NAMESPACE"
+	view, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parent := os.Getenv(parentView); parent != "" {
+		self, err := os.Readlink("/proc/self")
+		if err != nil || self != "1" || os.Getpid() != 1 || view == parent {
+			t.Fatalf("fixture requires its own PID namespace and procfs: pid=%d proc/self=%q view=%q parent=%q err=%v", os.Getpid(), self, view, parent, err)
+		}
+		return true
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(t.Name(), "/")
+	for i, part := range parts {
+		parts[i] = "^" + regexp.QuoteMeta(part) + "$"
+	}
+	cmd := exec.CommandContext(t.Context(), "unshare", "--user", "--map-current-user", "--pid", "--fork", "--mount-proc", "--kill-child=KILL", binary, "-test.v", "-test.run="+strings.Join(parts, "/"))
+	cmd.Env = append(os.Environ(), parentView+"="+view)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fixture in its process namespace: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "--- PASS: "+t.Name()+" (") {
+		t.Fatalf("fixture did not pass in its process namespace:\n%s", out)
+	}
+	return false
+}
+
+// The installer registered its writer before the marker. EOF proves every copy
+// closed, whether the detached child was still the shell or had already exec'd.
+func requireEscapedSetupStopped(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(dir, "escaped.ready")); err != nil {
+		t.Fatalf("the escaped process never started: %v", err)
+	}
+	fd, err := syscall.Open(filepath.Join(dir, "escaped.pipe"), syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(fd)
+	var buf [1]byte
+	for {
+		n, err := syscall.Read(fd, buf[:])
+		if err == syscall.EINTR {
+			continue
+		}
+		if err == syscall.EAGAIN {
+			t.Fatal("the escaped setup process still holds its pipe")
+		}
+		if err != nil || n != 0 {
+			t.Fatalf("read escaped setup pipe: got %d bytes, %v; want EOF", n, err)
+		}
+		return
+	}
+}
+
+// fixtureProcessCount observes the fixture's own procfs. Its callers run inside
+// inFixtureProcessView, where a simultaneous run has a separate view.
+func fixtureProcessCount(t *testing.T, argv ...string) int {
+	t.Helper()
+	if os.Getpid() != 1 {
+		t.Fatal("fixture process count requires its own PID namespace")
+	}
+	want := strings.Join(argv, "\x00") + "\x00"
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile("/proc/" + entry.Name() + "/cmdline")
+		if err == nil && string(raw) == want && !processGoneOrZombie(pid) {
+			count++
+		}
+	}
+	return count
+}
+
 // gateOf builds the write gate BEFORE any writer runs and hands it back, so the
 // waits below never take the lifecycle mutex. A regression that holds that mutex
 // across a write must fail a control, not freeze the helper watching for it.
@@ -336,7 +432,7 @@ func TestProcProcessSendStopsAtItsDeadlineWhenTheChildDoesNotRead(t *testing.T) 
 		t.Fatalf("Send error = %v, want a wrapped context deadline", err)
 	}
 	if elapsed := time.Since(started); elapsed > 5*time.Second {
-		t.Fatalf("Send took %s to honour a 250ms deadline", elapsed)
+		t.Fatalf("Send took %s to honor a 250ms deadline", elapsed)
 	}
 	// The child is still there and the stop ladder still works on it.
 	if err := p.Stop(context.Background()); err != nil {
@@ -367,13 +463,13 @@ func TestProcProcessSendStopsWhenItsContextIsCancelled(t *testing.T) {
 	waitGateHeld(t, gate)
 	cancel()
 
-	err := mustFinishWithin(t, "a cancelled Send", 10*time.Second, done)
+	err := mustFinishWithin(t, "a canceled Send", 10*time.Second, done)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Send error = %v, want a wrapped context cancellation", err)
 	}
 }
 
-// An already-cancelled request is NOT attempted: no byte of it reaches the child,
+// An already-canceled request is NOT attempted: no byte of it reaches the child,
 // so the caller may record a clean refusal instead of an uncertainty.
 func TestProcProcessAnAlreadyCancelledSendWritesNoBytes(t *testing.T) {
 	t.Parallel()
@@ -390,7 +486,7 @@ func TestProcProcessAnAlreadyCancelledSendWritesNoBytes(t *testing.T) {
 		t.Fatalf("Send error = %q, want it to report that nothing was attempted", err)
 	}
 	if got := readAvailable(t, r, 150*time.Millisecond); len(got) != 0 {
-		t.Fatalf("a cancelled request put %d byte(s) on the child's stdin: %q", len(got), got)
+		t.Fatalf("a canceled request put %d byte(s) on the child's stdin: %q", len(got), got)
 	}
 }
 
@@ -501,7 +597,7 @@ func TestProcProcessStopReapsAChildAndItsGrandchild(t *testing.T) {
 }
 
 // The remaining lifecycle edge, made explicit rather than left as a hang: a
-// holder of the output pipe that LEFT the process group cannot be signalled, the
+// holder of the output pipe that LEFT the process group cannot be signaled, the
 // pumps therefore never see EOF and cmd.Wait is never reached. With no session
 // guard in front (the short-lived children) Stop closes the parent read ends as
 // its last rung, reaps the child, and REPORTS the tail it had to drop — it never
@@ -814,7 +910,7 @@ func TestProcProcessACancelledQueueHandoffWritesNoBytes(t *testing.T) {
 		base, cancel := context.WithCancel(context.Background())
 		ctx := &queuedHandoffContext{Context: base, entered: make(chan struct{}), release: make(chan struct{})}
 		done := make(chan error, 1)
-		go func() { done <- p.Send(ctx, []byte("cancelled-queued-frame")) }()
+		go func() { done <- p.Send(ctx, []byte("canceled-queued-frame")) }()
 		select {
 		case <-ctx.entered:
 		case <-time.After(5 * time.Second):
@@ -827,7 +923,7 @@ func TestProcProcessACancelledQueueHandoffWritesNoBytes(t *testing.T) {
 		<-gate   // the preceding writer finishes: both arms are now ready
 		close(ctx.release)
 
-		err := mustFinishWithin(t, "the cancelled queue handoff", 10*time.Second, done)
+		err := mustFinishWithin(t, "the canceled queue handoff", 10*time.Second, done)
 		carried := readAvailable(t, r, time.Millisecond)
 		if len(carried) > 0 || !errors.Is(err, context.Canceled) {
 			violations++
@@ -837,7 +933,7 @@ func TestProcProcessACancelledQueueHandoffWritesNoBytes(t *testing.T) {
 		_ = w.Close()
 	}
 	if violations != 0 {
-		t.Fatalf("%d/%d legal cancelled handoffs attempted a frame or reported success", violations, schedules)
+		t.Fatalf("%d/%d legal canceled handoffs attempted a frame or reported success", violations, schedules)
 	}
 }
 
@@ -1030,7 +1126,7 @@ func TestProcProcessForcedTeardownClassificationSurvivesTheCredentialSafeWrapper
 }
 
 // Abandonment is the last resort, never a coin toss. With a teardown already
-// signalled AND room in the channel, a single select would drop frames the
+// signaled AND room in the channel, a single select would drop frames the
 // consumer could still take; delivery is attempted on its own first, so only a
 // genuinely stuck frame is ever abandoned.
 func TestProcProcessDeliveryIsPreferredOverAbandonment(t *testing.T) {
@@ -1038,7 +1134,7 @@ func TestProcProcessDeliveryIsPreferredOverAbandonment(t *testing.T) {
 
 	const room = 64
 	p := &procProcess{out: make(chan OutputFrame, room), abandon: make(chan struct{})}
-	close(p.abandon) // the teardown is already signalled for every call below
+	close(p.abandon) // the teardown is already signaled for every call below
 	for i := 0; i < room; i++ {
 		if !p.deliver(OutputFrame{Stream: streamStdout, Data: []byte("frame")}) {
 			t.Fatalf("frame %d was abandoned although the consumer had room", i)
@@ -1047,7 +1143,7 @@ func TestProcProcessDeliveryIsPreferredOverAbandonment(t *testing.T) {
 	if p.abandonedFrames.Load() != 0 {
 		t.Fatalf("%d deliverable frame(s) were abandoned", p.abandonedFrames.Load())
 	}
-	// Full channel and a signalled teardown: NOW it gives up, and it counts it.
+	// Full channel and a signaled teardown: NOW it gives up, and it counts it.
 	if p.deliver(OutputFrame{Stream: streamStdout, Data: []byte("frame")}) {
 		t.Fatalf("a frame was reported delivered into a full channel")
 	}

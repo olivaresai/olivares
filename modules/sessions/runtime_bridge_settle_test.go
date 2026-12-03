@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,7 +16,7 @@ import (
 // THE SILENCE IS THE HARD HALF, and it is the one a careless fix loses.
 //
 // `finalize` used to throw its transition's error away entirely (`_, _ = m.transition`)
-// — the only non-test caller in the module that did, while its own neighbour three lines
+// — the only non-test caller in the module that did, while its own neighbor three lines
 // up handles OwnerDied's error with a warnf. Handling it with a bare
 // `if err != nil { warn }` would be the wrong repair: guardRuntimeLaunch refuses with
 // conflictErr whenever a NEWER incarnation already took the row, which is legitimate and

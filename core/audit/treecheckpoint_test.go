@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -36,7 +36,7 @@ func treeFixture(t *testing.T, events int) (store.Store, model.TenantID, *audit.
 	return st, tenant, signer, pub
 }
 
-func withLog(t *testing.T, st store.Store, tenant model.TenantID, fn func(store.AuditLog)) {
+func withLog(t *testing.T, st store.Store, tenant model.TenantID, fn func(store.AuditLog)) { //nolint:unused // used by enterprise overlay core-overlay/audit/tree_verify_enterprise_test.go
 	t.Helper()
 	if err := st.View(context.Background(), tenant, func(sc store.Scope) error {
 		fn(sc.Audit())

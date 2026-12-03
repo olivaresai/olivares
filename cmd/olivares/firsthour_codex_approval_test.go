@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -46,7 +46,7 @@ func (s *codexStub) next() map[string]any {
 	select {
 	case f := <-s.frames:
 		return f
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		s.t.Fatal("the driver sent nothing")
 		return nil
 	}
@@ -127,7 +127,7 @@ func TestFirstHourCodexAsksBeforeCommandsAndHonoursThePolicy(t *testing.T) {
 			go func() { _, _ = stub.session.Input(context.Background(), "list the files") }()
 			id, _ = stub.request("turn/start")
 			stub.deliver(map[string]any{"id": id, "result": map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress", "items": []any{}}}})
-			deadline := time.Now().Add(3 * time.Second)
+			deadline := time.Now().Add(testHangBound)
 			for stub.session.ActiveTurn() != "turn-1" && time.Now().Before(deadline) {
 				time.Sleep(10 * time.Millisecond)
 			}
@@ -140,7 +140,7 @@ func TestFirstHourCodexAsksBeforeCommandsAndHonoursThePolicy(t *testing.T) {
 				if req.Driver != "codex" || req.TurnID != "turn-1" {
 					t.Fatalf("authority asked about %+v", req)
 				}
-			case <-time.After(3 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("the command approval never reached the session's approval authority")
 			}
 			if got := stub.replyTo("srv-1"); got["decision"] != tc.want {

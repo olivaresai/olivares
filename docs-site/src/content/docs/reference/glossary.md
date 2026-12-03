@@ -1,12 +1,12 @@
 ---
 title: Glossary
 description: >-
-  The product's vocabulary, precisely: the access map and its honesty axes,
+  The product's vocabulary, precisely: the access map and its confidence and coverage axes,
   the observation kinds, the governance primitives, and the operational
-  terms — each defined the way the engine actually uses it.
+  terms: each defined the way the engine actually uses it.
 ---
 
-Terms are defined as the engine uses them — several are deliberately
+Terms are defined as the engine uses them: several are deliberately
 narrower than their industry usage, and the narrowness is the point.
 
 ### Access map (R/RW map)
@@ -14,17 +14,17 @@ narrower than their industry usage, and the narrowness is the point.
 Module III's graph of **origins** (agents, identities, sessions) and the
 **resources** they touch, every edge classified by [mode](#mode) and tagged
 with its [signal source](#signal-source), [attribution](#attribution-confidence)
-and [coverage tier](#coverage-tier). A key differentiated capability — one of the 32
+and [coverage tier](#coverage-tier). A key differentiated capability: one of the 32
 modules, not the whole product. See [What is Olivares AI?](/start/what-is-olivares-ai/).
 
 ### Actuation states: `v1` / `on-demand` / `seam`
 
-The three honest states of every module's *acting* half. **`v1`** — live in
-the default binary with no provisioning. **`on-demand`** — built and wired,
+The three states of every module's *acting* half. **`v1`**: live in
+the default binary with no provisioning. **`on-demand`**: built and wired,
 but deny-closed or degraded until an operator provisions it (deploy
-apply/retire, orchestration fire, voice dispatch). **`seam`** — a declared
+apply/retire, orchestration fire, voice dispatch). **`seam`**: a declared
 interface with no backend. The [modules catalog](/reference/modules/overview/)
-marks every module; a regression guard in CI keeps the table honest.
+marks every module; a regression guard in CI keeps the table accurate.
 
 ### Agent
 
@@ -36,20 +36,18 @@ identities is what sharpens [attribution](#attribution-confidence).
 ### Agent sprawl
 
 The analyst term for AI agents, copilots and MCP servers proliferating
-across an organization faster than anyone keeps an inventory — unknown
+across an organization faster than anyone keeps an inventory: unknown
 agents with unknown access. It is the problem the
-[access map](#access-map-rrw-map) and discovery exist to make visible. See
-[Analyst vocabulary](/explanation/positioning/analyst-vocabulary/).
+[access map](#access-map-rrw-map) and discovery exist to make visible.
 
 ### AI TRiSM
 
-*AI Trust, Risk and Security Management* — a framework **coined and owned by
+*AI Trust, Risk and Security Management*: a framework **coined and owned by
 Gartner** for governing the trust, risk and security of AI. We map our
 capabilities to its **themes** (governance, runtime inspection, runtime
 enforcement, information governance); we do **not** reproduce Gartner's exact
-model, claim conformance, or imply endorsement — the taxonomy is Gartner
-proprietary research. See
-[Analyst vocabulary](/explanation/positioning/analyst-vocabulary/).
+model, claim conformance, or imply endorsement: the taxonomy is Gartner
+proprietary research.
 
 ### Approval (HITL)
 
@@ -62,23 +60,23 @@ separation-of-duty and expiry enforced server-side, and recorded in the
 
 How firmly an observed access is tied to a *specific* origin:
 **`attributed`** (a per-agent identity is in the trail) or
-**`approximate`** (inferred — a shared service account, a lossy store, a
+**`approximate`** (inferred: a shared service account, a lossy store, a
 kernel process not yet bound to an agent). The map shows the level instead
 of fabricating certainty; the console also renders attributed edges as
 *firm*. Upgrading attribution is an identity problem:
-[SSO/SCIM & identity sources](/how-to/connectors/sso-scim-identity/).
+SSO/SCIM & identity sources (Olivares AI Business).
 
 ### Audit ledger
 
 The append-only, hash-chained record of every governance decision and every
-privileged read, protected by Ed25519 signatures — each record carries
+privileged read, protected by Ed25519 signatures: each record carries
 `seq`, `prev_hash`, `hash`, `sig`, so rewriting history is cryptographically
 detectable. It never contains PII. Exposed as a pull export, a push sink,
 and offline verification (`olivares audit verify`).
 
 ### Break-glass
 
-A governed, audited emergency elevation for *specific* gated actions —
+A governed, audited emergency elevation for *specific* gated actions,
 deliberately **not** available for everything: re-enabling a
 [kill switch](#kill-switch) or finalizing an identity's lifecycle can never
 be broken-glass into.
@@ -93,20 +91,20 @@ what makes verification attacker-resistant after a host compromise.
 
 The push-only edge process (`olivares collector`) that runs
 [sources](#source) near the observed systems and pushes observations to the
-core over gRPC (optionally mTLS). Collectors have **no inbound listener**. The collector is a Business feature.
+core over gRPC (optionally mTLS). Collectors have **no inbound listener**. The collector is an Olivares AI Business feature.
 
 ### Cooperative path
 
-Observation that depends on the agent reporting — OTLP telemetry, hooks.
+Observation that depends on the agent reporting: OTLP telemetry, hooks.
 Highest fidelity when present, structurally evadable, which is why the
 [kernel backstop](#kernel-backstop) and store-native audit exist beside it.
 
 ### Coverage tier
 
 The fidelity of a *resource's* signal, orthogonal to attribution:
-**clean** (native audit classifies R/W verbatim — pgAudit, CloudTrail),
+**clean** (native audit classifies R/W verbatim: pgAudit, CloudTrail),
 **lossy** (edges land but imprecisely), **opaque / impossible passively**
-(no usable passive audit surface — the product says so instead of guessing);
+(no usable passive audit surface: the product says so instead of guessing);
 **mixed** marks an edge built from more than one tier.
 
 ### Demo estate
@@ -118,7 +116,7 @@ binds). A learning tool, never an install path.
 ### Destination (output connector)
 
 The delivery half of the connector catalog: Slack, Teams, PagerDuty,
-webhook, Splunk HEC, ServiceNow, Jira, email and peers — they deliver
+webhook, Splunk HEC, ServiceNow, Jira, email and peers: they deliver
 findings and notifications, and have no coverage tier because they observe
 nothing.
 
@@ -132,15 +130,15 @@ See [backup & restore](/how-to/backup-and-restore/).
 ### Drift (least-privilege drift)
 
 The diff between [Permitted and Observed](#permitted-vs-observed): the gap
-between granted and exercised access. Three classes — **unexpected access**
+between granted and exercised access. Three classes: **unexpected access**
 (observed, never granted), **unused grant** (granted, never observed),
 **reconciliation pending** (observed, identity link unresolved).
-[Triage recipe](/how-to/cookbook/drift-triage/).
+Triage recipe (Olivares AI Engineer).
 
 ### Edge / cost / finding
 
 The **closed set** of observation kinds a source can emit: an access
-relation, a usage-cost fact, or a detective finding. Closed by design — a
+relation, a usage-cost fact, or a detective finding. Closed by design: a
 connector cannot invent new kinds, which is what keeps the minimal-data
 contract enforceable.
 
@@ -154,29 +152,28 @@ organizations.
 
 A guardrail / posture / red-team / forensic observation, carrying a hash of
 any sensitive detail rather than the detail. Routed on the notification rail
-and to [SIEM sinks](/how-to/cookbook/push-to-siem/).
+and to SIEM sinks (Olivares AI Business).
 
 ### Guardian agent
 
 **Gartner's** term for AI that monitors or intervenes on *other* AI agents.
-Olivares AI delivers the **governance outcome** of the category — observe,
-diff permitted-vs-observed, gate deny-closed, record immutably — but as a
+Olivares AI delivers the **governance outcome** of the category (observe,
+diff permitted-vs-observed, gate deny-closed, record immutably) but as a
 **out-of-band observation and inline, deny-closed enforcement**, without an
 LLM standing guard. Managed Claude Code hooks depend on the engine's PEP; an
-unreachable PEP denies governed tool calls. See [Analyst vocabulary](/explanation/positioning/analyst-vocabulary/);
-contrast the in-product [guardian loop](#guardian-loop).
+unreachable PEP denies governed tool calls. Contrast the in-product [guardian loop](#guardian-loop).
 
 ### Guardian loop
 
 A governance rule that watches findings and engages containment
-automatically — including the [kill switch](#kill-switch) — with the
+automatically, including the [kill switch](#kill-switch), with the
 auto-path going through exactly the same gate as a human stop.
 
 ### Identity / NHI
 
 A credential-bearing principal: human, or **non-human identity** (service
 accounts, workload identities, API keys, agent identities). Rosters arrive
-from [identity sources](/how-to/connectors/sso-scim-identity/); binding them
+from identity sources (Olivares AI Business); binding them
 to agents is the bridge from observation to governance.
 
 ### Kernel backstop
@@ -188,11 +185,11 @@ process to an agent. See [eBPF/Tetragon](/how-to/connectors/ebpf-tetragon/).
 
 ### live_ref
 
-The server-assigned identity of **one** live session row. Olivares <!-- release -->0.9<!-- /release --> keys
+The server-assigned identity of **one** live session row. Olivares AI <!-- release -->1.0.0<!-- /release --> keys
 observation by `(observation scope, external id)` so two provider homes that
 announce the same session id stay two rows. Console and API reads that mean
 “this row” use `live_ref`, not the bare provider id. Bare external-id routes
-are legacy and answer only the legacy row (`CHANGELOG.md` `[26.9.0]` B2). See
+are legacy and answer only the legacy row. See
 [Live operation & sessions](/reference/modules/ii-sessions/).
 
 ### Kill switch
@@ -204,7 +201,7 @@ plus a post-review, with no break-glass around it.
 
 ### MCP annotation
 
-A server's self-declared `readOnlyHint` / `destructiveHint` — **untrusted by
+A server's self-declared `readOnlyHint` / `destructiveHint`: **untrusted by
 the MCP specification**, ingested only as a declared-capability hint
 (`approximate`, neither observed nor permitted), corroborated and never
 trusted alone. See [MCP governance](/how-to/connectors/mcp-governance/).
@@ -218,8 +215,8 @@ property of the connector vocabulary, not a setting.
 ### Mode
 
 An edge's read/write classification: `read`, `write`, `readwrite`, or
-`unknown` — taken verbatim from the signal and **never inferred**; `unknown`
-is an honest answer, not a missing one.
+`unknown`: taken verbatim from the signal and **never inferred**; `unknown`
+is an answer, not a missing one.
 
 ### Observed / Permitted
 
@@ -228,7 +225,7 @@ See [Permitted vs Observed](#permitted-vs-observed).
 ### Opaque tokens
 
 The product's credentials: random, revocable, server-side-validated tokens
-(`olvs_…` sessions, `olvk_…` API keys, `olst_…` the one-time setup token) —
+(`olvs_…` sessions, `olvk_…` API keys, `olst_…` the one-time setup token):
 deliberately not JWTs, so possession of a signing key can never mint access.
 
 ### Organization (tenant)
@@ -262,7 +259,7 @@ See [build a connector](/how-to/build-a-connector/).
 
 ### Setup token
 
-The single-use `olst_…` token printed to stdout on first boot — the entire
+The single-use `olst_…` token printed to stdout on first boot: the entire
 bootstrap credential story; there are no default credentials. Only its hash
 is stored.
 
@@ -277,7 +274,7 @@ never collapsed: a pgAudit READ and an MCP hint are not the same evidence.
 An eventing subscription that delivers events to a SIEM in its dialect
 (Splunk HEC, Sentinel DCR, Datadog, New Relic, or a generic HMAC-signed
 webhook), in OCSF/CEF/LEEF/syslog/OTLP/JSON.
-See [push to SIEM](/how-to/cookbook/push-to-siem/).
+See push to SIEM (Olivares AI Business).
 
 ### SLI / SLO
 
@@ -298,7 +295,7 @@ See [connect a source](/how-to/connect-a-source/).
 ### Stop gate
 
 The enforcement check every governed actuation makes against the
-[kill switch](#kill-switch) state — checked before any other gate, failing
+[kill switch](#kill-switch) state: checked before any other gate, failing
 **closed**: a stop check that cannot be read refuses the action. The budget
 admission of the engine's gates also refuses when it cannot read its ledger;
 only session launch applies its own configurable availability posture.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -12,12 +12,12 @@
 #   Taskfile.yml `fmt:` runs `gofmt -w clients/go` — ONE directory out of the whole workspace.
 #   .golangci.yml declares gofmt under `formatters:`, and in golangci-lint v2 a formatter is
 #   something the tool APPLIES, not something it FAILS on. `task lint:go` is red for an unrelated
-#   reason, so even its output was not being read. ⛔ Y ESA RAZÓN NO ES «golangci-lint vs go1.26»,
-#   que es lo que decía esta línea hasta hoy: medido el 2026-08-07 con golangci-lint 2.12.2
-#   (compilado con go1.26.5) sobre los once módulos de `go.work`, `lint:go` está rojo por **473
-#   hallazgos en nueve módulos** — misspell 217, staticcheck 100, unused 74, revive 54, errcheck 11,
-#   goimports 9, ineffassign 8. **ES el código.** Culpar a la toolchain convertía una campaña
-#   pendiente en ruido inevitable.
+#   reason, so even its output was not being read. ⛔ AND THAT REASON IS NOT «golangci-lint vs go1.26»,
+#   which is what this line said until today: measured on 2026-08-07 with golangci-lint 2.12.2
+#   (built with go1.26.5) over the eleven modules of `go.work`, `lint:go` is red from **473
+#   findings in nine modules** — misspell 217, staticcheck 100, unused 74, revive 54, errcheck 11,
+#   goimports 9, ineffassign 8. **It IS the code.** Blaming the toolchain turned a pending
+#   campaign into unavoidable noise.
 #
 # So the drift had no owner, no alarm and no upper bound. It was found by accident: an unrelated
 # legal-header change touched a file that gofmt already disliked, and the question "did I break
@@ -42,6 +42,8 @@
 # red case has never been observed is a gate nobody has tested.
 
 set -uo pipefail
+err_file= work=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${err_file:-}" "${work:-}"' EXIT   # every exit, success or not
 
 # The ambient git environment OUTRANKS `-C`: with GIT_DIR exported — which git does
 # from every LINKED worktree, i.e. from every parallel session — this script's throwaway

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -112,6 +112,9 @@ type webAuthnPlan struct {
 	// Unusable states that an address WAS declared and cannot be a relying party.
 	// It is not a fallback to per-request derivation: see resolveWebAuthnRP.
 	Unusable bool
+	// Explicit states that RP is the explicit OLIVARES_WEBAUTHN_RPID pair, which no saved
+	// console address changes.
+	Explicit bool
 	// Source names the input that decided this, for the startup log line.
 	Source string
 }
@@ -176,7 +179,7 @@ func resolveWebAuthnRP(addr webaddr.Address, addrSource publicAddrSource, getenv
 				"OLIVARES_WEBAUTHN_RPID/OLIVARES_WEBAUTHN_ORIGINS: %w. "+
 					"Correct the pair, or clear BOTH keys before restarting; an explicit relying party is never replaced by a derived one", err)
 		}
-		return webAuthnPlan{RP: rp, Source: "OLIVARES_WEBAUTHN_RPID"}, nil
+		return webAuthnPlan{RP: rp, Explicit: true, Source: "OLIVARES_WEBAUTHN_RPID"}, nil
 	}
 	if addr.IsZero() {
 		return webAuthnPlan{Source: "per-request"}, nil

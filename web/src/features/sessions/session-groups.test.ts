@@ -1,17 +1,22 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // WHAT THE RAIL IS SORTED BY. Pure, so each rule is driven rung by rung.
 import { describe, expect, it } from 'vitest'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { mergeSessions, type UnifiedSession } from './provenance'
 import type { LiveDTO } from './types'
 import {
   groupOf,
+  finishedCount,
   groupSessions,
   isArchived,
+  isFinishedSession,
+  byTableGroup,
   railOrder,
+  tableGroupOf,
+  withoutFinished,
   workingCount,
 } from './session-groups'
 
@@ -35,6 +40,10 @@ function live(over: Partial<LiveDTO> = {}): LiveDTO {
 
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: false,
+    reads_agent_transcripts: false,
     run_ref: 'run-1',
     transport: 'stream-json',
     permission_mode: 'default',
@@ -455,5 +464,115 @@ describe('the Working fold and the rise rule', () => {
     const groups = groupSessions([w], new Set([w.key]), now)
     expect(ids(groups, 'pinned')).toEqual(['w'])
     expect(ids(groups, 'active')).toEqual([])
+  })
+})
+
+// WHAT «FINISHED» MEANS for Show finished and the foot's count ( V12): a session that
+// is Done or Failed, or that the person marked done. A session at rest that nothing says
+// ended (an observed one that is Idle) is not finished, though it sits in the same section.
+describe('which sessions are finished', () => {
+  const ended = row({
+    session_ref: 's-end',
+    live_ref: 'lr-end',
+    cc_state: 'ended',
+  })
+  const idle = row({
+    session_ref: 's-idle',
+    live_ref: 'lr-idle',
+    cc_state: 'idle',
+  })
+  const failed = row(undefined, { run_ref: 'r-failed', state: 'failed' })
+  const stopped = row(undefined, { run_ref: 'r-stopped', state: 'stopped' })
+  const marked = row(undefined, {
+    run_ref: 'r-marked',
+    state: 'running',
+    done: true,
+  })
+  // A run that answered its turn and awaits its person: its badge says Done, but its process
+  // runs and the person can give it the next instruction. The engine says `idle`.
+  const answered = row(undefined, { run_ref: 'r-answered', state: 'idle' })
+  const keys = (list: UnifiedSession[]) => list.map((s) => s.key).sort()
+
+  it('is a Done, a Failed or a marked session, and not an Idle observed one', () => {
+    expect(isFinishedSession(ended)).toBe(true)
+    expect(isFinishedSession(failed)).toBe(true)
+    expect(isFinishedSession(stopped)).toBe(true)
+    expect(isFinishedSession(marked)).toBe(true)
+    expect(isFinishedSession(idle)).toBe(false)
+  })
+
+  it('is never a live run that answered its turn: it stays listed with Show finished off', () => {
+    expect(isFinishedSession(answered)).toBe(false)
+    const groups = groupSessions([answered, ended])
+    expect(finishedCount(groups)).toBe(1)
+    expect(
+      withoutFinished(groups)
+        .flatMap((g) => g.sessions)
+        .map((s) => s.key),
+    ).toContain(answered.key)
+  })
+
+  it('counts those and not the Idle one, though it sits in Earlier with them', () => {
+    const groups = groupSessions([ended, idle, failed, stopped, marked])
+    expect(finishedCount(groups)).toBe(4)
+    expect(finishedCount(groupSessions([idle]))).toBe(0)
+  })
+
+  it('leaves the finished out of the walk and keeps the Idle one', () => {
+    const groups = groupSessions([ended, idle, failed])
+    expect(keys(railOrder(groups, false, false, true, false))).toEqual([
+      idle.key,
+    ])
+    expect(keys(railOrder(groups))).toEqual(keys([ended, idle, failed]))
+  })
+
+  it('keeps one named session, the open one, in the walk', () => {
+    const groups = groupSessions([ended, idle, failed])
+    const open = (s: UnifiedSession) => s.key === ended.key
+    expect(keys(railOrder(groups, false, false, true, false, open))).toEqual(
+      keys([ended, idle]),
+    )
+  })
+})
+
+describe('tableGroupOf and byTableGroup — the table reads as the rail does', () => {
+  const waiting = row(undefined, {
+    run_ref: 'r-wait',
+    state: 'running',
+    pending_approval_ref: 'apr_1',
+  })
+  const working = row(undefined, { run_ref: 'r-work', state: 'running' })
+  const paused = row(undefined, {
+    run_ref: 'r-pause',
+    state: 'stopped',
+    resume_at: '2099-01-01T00:00:00Z',
+  })
+  const done = row(undefined, { run_ref: 'r-done', state: 'stopped' })
+
+  it.each<[string, UnifiedSession, string]>([
+    ['waits on a person', waiting, 'attention'],
+    ['is working', working, 'active'],
+    ['is held until a scheduled resume', paused, 'paused'],
+    ['has ended', done, 'settled'],
+  ])('puts a session that %s under %s', (_why, s, group) => {
+    expect(tableGroupOf(s)).toBe(group)
+  })
+
+  it('orders the groups Needs you, Working, Paused, Earlier and keeps the incoming order inside one', () => {
+    const second = row(undefined, { run_ref: 'r-work-2', state: 'running' })
+    const ordered = byTableGroup([done, working, paused, second, waiting])
+    expect(ordered.map((s) => s.runs[0]?.run_ref)).toEqual([
+      'r-wait',
+      'r-work',
+      'r-work-2',
+      'r-pause',
+      'r-done',
+    ])
+  })
+
+  it('does not change the list it is given', () => {
+    const input = [done, working]
+    byTableGroup(input)
+    expect(input).toEqual([done, working])
   })
 })

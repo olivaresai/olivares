@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 # Trust model of stored secrets and the personal vault
@@ -10,7 +10,7 @@ password generator, the console page (Vault), the `olivares vault` commands and 
 import` and `export` are built and are not in a published release yet. Section 5 lists what the
 appliance adds; the appliance is **planned**.
 
-> **In one sentence.** Olivares seals every stored secret with a key held by the engine. It is
+> **In one sentence.** Olivares AI seals every stored secret with a key held by the engine. It is
 > **not** end-to-end encrypted to each user and it is **not** zero-knowledge: whoever holds the
 > engine's key and its database can read the values.
 
@@ -26,8 +26,11 @@ appliance adds; the appliance is **planned**.
   seeds, SSO secrets and event-source secrets.
 - Only the engine opens a value, to resolve a `store:<name>` reference for a connector or a
   session. Listing returns names, a hint, descriptions and times, never values. The hint is the
-  first 12 hex characters of an unsalted SHA-256 of the value, so a low-entropy secret can be
-  guessed from it. A personal vault item has no such hint: its hint is its kind (section 3).
+  first 12 hex characters of an HMAC-SHA256 keyed with a domain-separated key derived from the
+  store's sealer key and bound to the secret's scope and name, so someone without the server's key
+  cannot test candidate values offline or link identical values across servers or names. Pre-existing
+  hints written before this derivation are reconciled to the server-keyed HMAC fingerprint at
+  startup. A personal vault item has no value fingerprint: its hint is its kind (section 3).
 - Console and API writes and deletes require the deployment's step-up policy; with the default
   policy that is the strength the administrator signed in with. The `olivares secrets` command
   needs a named actor and a reason. Every mutation is audited.
@@ -44,7 +47,7 @@ appliance adds; the appliance is **planned**.
 | The key **without** the database | No |
 | Anyone with the database **and** the key (shell on the host, a backup that carries both, the operator of the engine) | **Yes** |
 | The running engine | Yes, by design: it replays values to connectors and sessions |
-| Another Olivares user | No route returns a stored value to them. Only the owner of a `vault/<user-id>/` item can reveal it (section 3). A tenant administrator can still give a secret to a session as environment, or point a connector at a `store:` reference, and what runs there can send the value elsewhere |
+| Another Olivares AI user | No route returns a stored value to them. Only the owner of a `vault/<user-id>/` item can reveal it (section 3). A tenant administrator can still give a secret to a session as environment, or point a connector at a `store:` reference, and what runs there can send the value elsewhere |
 
 A key supplied through `OLIVARES_SECRET_STORE_KEY` lives in the process environment and in
 whatever holds that variable for the deployment. The file-mode check applies only to the key file.
@@ -119,7 +122,7 @@ The trust model of the vault, stated plainly:
 - A zero-knowledge mode with a user-held key is a possible later option. It is not part of the
   planned vault, and nothing in the product or its documentation claims it.
 
-Business shares a vault, not a copy. A shared vault is a folder whose items are stored once, as
+Olivares AI Business shares a vault, not a copy. A shared vault is a folder whose items are stored once, as
 `vault/<vault-id>/<item>`, and opened by the grants at the folder: a user or a directory group as
 viewer (reveal), editor (reveal and write) or owner (also shares). The ciphertext is not copied per
 recipient and no per-recipient re-encryption happens, because the engine does the sealing. The
@@ -132,7 +135,7 @@ vault at the next request. Creating a
 vault, sharing it and revoking a share are on the audit ledger with the actor and the target. A
 reveal of one of its items is a `secret.reveal` entry on the server's ledger and a `vault.reveal`
 entry (`vault.totp` for an authenticator code) on the organization's own ledger and audit export,
-with the person and the vault; none carries a value. A Community server keeps enforcing
+with the person and the vault; none carries a value. An Olivares AI Community server keeps enforcing
 the grants it holds and answers the share routes with 501 `business_required`.
 
 ## 4. Where the key lives
@@ -148,7 +151,7 @@ matches the source's. See
 Treat a backup bundle together with its key-encryption key as equivalent to the secrets
 themselves, and keep the two apart.
 
-**Customer-managed keys (CMEK, Business).** Today CMEK seals the audit, catalog and policy signing
+**Customer-managed keys (CMEK, Olivares AI Business).** Today CMEK seals the audit, catalog and policy signing
 keys and the operator's configuration files in envelopes that only the customer's key service
 opens. **It does not wrap the key of the secret store.** Moving the store key into the customer's
 key service is not offered yet, and this page will describe it when it is. Until then, an
@@ -158,7 +161,7 @@ operator who needs the store key outside the data directory can supply it throug
 
 ## 5. What the appliance adds
 
-The Olivares appliance (Business) runs the same engine, so the sealer, the key and every statement
+The Olivares AI appliance (Olivares AI Business) runs the same engine, so the sealer, the key and every statement
 above are unchanged. The appliance does not add end-to-end encryption or a different key model.
 It is planned: no appliance image has shipped. What it adds is hosting:
 
@@ -171,5 +174,5 @@ It is planned: no appliance image has shipped. What it adds is hosting:
 
 ## What this page does not claim
 
-Olivares does not claim zero-knowledge or end-to-end encryption for stored secrets, the personal
+Olivares AI does not claim zero-knowledge or end-to-end encryption for stored secrets, the personal
 vault or the appliance. A claim of that kind anywhere in the product's text is a defect: report it.

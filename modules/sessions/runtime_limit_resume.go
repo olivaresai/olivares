@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,7 +22,7 @@ const colLimitResumeCredentialKind = "limit_resume_credential_kind"
 const colLimitResumeCredentialVersion = "limit_resume_credential_version"
 const colLimitResumeCredentialSeal = "limit_resume_credential_seal"
 const colRunResumeDismissed = "resume_limit_dismissed"
-const colRunResumeCancelled = "resume_cancelled"
+const colRunResumeCancelled = "resume_cancelled" //nolint:misspell // JSON, config or column key, a user contract
 const colRunResumeAfterLimit = "resume_after_limit"
 const limitResumeMargin = 5 * time.Second
 const limitResumeMessage = "[Scheduled resume] Continue the interrupted work."
@@ -109,7 +109,7 @@ func (m *Module) cancelLimitResume(ctx context.Context, tenant model.TenantID, r
 	if rec.String(colRunResumeAt) == "" && (storedRunLimit(rec) == nil || rec.Bool(colRunResumeDismissed)) {
 		return nil
 	}
-	_, err = m.transition(ctx, tenant, ref, transitionInput{event: "resume_cancelled", actor: actor, actorKind: kind, keepReason: true, detail: "scheduled resume cancelled", mutate: func(r model.Record) {
+	_, err = m.transition(ctx, tenant, ref, transitionInput{event: "resume_cancelled", actor: actor, actorKind: kind, keepReason: true, detail: "scheduled resume cancelled", mutate: func(r model.Record) { //nolint:misspell // stored value, kept for compatibility
 		r[colRunResumeCancelled] = r.String(colRunResumeAt) != "" || r.Bool(colRunResumeAfterLimit)
 		r[colRunResumeAt] = nil
 		r[colRunResumeDismissed] = true
@@ -234,6 +234,11 @@ func (m *Module) stopLimitResumeWorker() {
 // A preference applies on the server to the person's sessions, including while all
 // browsers are closed. Cancellation suppresses this particular limit occurrence.
 func (m *Module) scheduleAutomaticLimitResumes(ctx context.Context, tenant model.TenantID) {
+	// Scheduling for a stored preference is continuing after a limit resets, Olivares AI
+	// Engineer (limitResumeEdition): below it a preference stored before schedules nothing.
+	if limitResumeEdition() != nil {
+		return
+	}
 	q := model.Query{Limit: 100, Filters: []model.Filter{{Column: colRunUsageLimit, Op: model.OpNotNull}, {Column: colRunResumeAt, Op: model.OpIsNull}, {Column: colRunResumeDismissed, Op: model.OpEqOrUnset, Value: false}}}
 	for {
 		var rows []model.Record

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,6 +26,7 @@ func TestProviderAccount_RetryIdentity(t *testing.T) {
 			if first.code != 201 {
 				t.Fatalf("first create = %d %s", first.code, first.raw)
 			}
+			assignSeatToOperator(t, m, first.body["account_ref"].(string))
 			again := a.call("POST", "/provider-accounts", body)
 			if again.code != 201 || again.body["account_ref"] != first.body["account_ref"] {
 				t.Fatalf("same intention created another account: first=%s replay=%s", first.raw, again.raw)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package googleagent
@@ -174,7 +174,7 @@ func (d *stubDoer) Do(req *http.Request) (*http.Response, error) {
 	return nil, fmt.Errorf("unreachable")
 }
 
-func sawPath(d *stubDoer, sub string) bool {
+func sawPath(d *stubDoer, sub string) bool { //nolint:unused // used by enterprise overlay source-overlay/connectors/google-agent/googleagent_business_test.go
 	for _, c := range d.calls {
 		if strings.Contains(c.URL, sub) {
 			return true
@@ -196,7 +196,7 @@ func openSource(t *testing.T, d *stubDoer, settings map[string]string) *Source {
 
 // configuredSettings is the standard online configuration (key token_uri used as
 // the token endpoint; both locations; the {location} base override).
-func configuredSettings(t *testing.T) map[string]string {
+func configuredSettings(t *testing.T) map[string]string { //nolint:unused // used by enterprise overlay source-overlay/connectors/google-agent/googleagent_business_test.go
 	t.Helper()
 	return map[string]string{
 		"credentials_json": credsJSON(t, pemPKCS8(t), testTokenURL),
@@ -272,7 +272,7 @@ func sequence(findings []model.FindingReport) []string {
 
 // assertNoSecret walks every string field of the Graph and fails if any secret
 // appears, proving the connector carries only identity metadata.
-func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) {
+func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/google-agent/googleagent_business_test.go
 	t.Helper()
 	var fields []string
 	for _, id := range g.Identities {
@@ -301,7 +301,7 @@ func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) {
 
 // assertNoKeyMaterial fails when an error message embeds the PEM (whole or any
 // base64 line of it) — bounded provider excerpts only, never the credential.
-func assertNoKeyMaterial(t *testing.T, msg, pemStr string) {
+func assertNoKeyMaterial(t *testing.T, msg, pemStr string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/google-agent/googleagent_business_test.go
 	t.Helper()
 	if strings.Contains(msg, "PRIVATE KEY") {
 		t.Errorf("error carries PEM markers: %v", msg)
@@ -755,7 +755,7 @@ func assertNoSentinelInFindings(t *testing.T, findings []model.FindingReport) {
 	}
 }
 
-func assertNoSentinelInGraph(t *testing.T, g identitysource.Graph) {
+func assertNoSentinelInGraph(t *testing.T, g identitysource.Graph) { //nolint:unused // used by enterprise overlay source-overlay/connectors/google-agent/googleagent_business_test.go
 	t.Helper()
 	sentinels := []string{"SENTINEL-AGENT-DESC", "SENTINEL-CARD", "SENTINEL-SKILL", "SENTINEL-TOOL-DESC", "SENTINEL-UNKNOWN"}
 	var fields []string

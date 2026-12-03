@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -457,8 +457,8 @@ func render(d cliDump, codes []exitCode) (string, error) {
 	b.WriteString("## Complete command reference\n\n")
 	b.WriteString(fmt.Sprintf(
 		"This section is generated from the command tree of the community (AGPL) build of the `%s` "+
-			"binary at this commit. It covers %d command nodes — the root command and %d subcommands, "+
-			"of which %d are groups that carry subcommands and %d are hidden diagnostics — together with "+
+			"binary at this commit. It covers %d command nodes: the root command and %d subcommands, "+
+			"of which %d are groups that carry subcommands and %d are hidden diagnostics, together with "+
 			"the %d flags they declare. It is regenerated from the binary rather than kept by hand, so a "+
 			"command or flag added without a documentation change fails the push gate.\n\n",
 		d.Root, len(d.Commands), len(d.Commands)-1, groups, hidden, countFlags(d)))
@@ -468,7 +468,7 @@ func render(d cliDump, codes []exitCode) (string, error) {
 	// Exit codes.
 	b.WriteString("### Exit codes\n\n")
 	b.WriteString("Every command in the tree exits with one of these codes. Scripts and CI pipelines " +
-		"branch on them, so an existing code is never renumbered — only appended to.\n\n")
+		"branch on them, so an existing code is never renumbered, only appended to.\n\n")
 	b.WriteString("| Code | Name | Meaning |\n|---|---|---|\n")
 	for _, c := range codes {
 		b.WriteString(fmt.Sprintf("| `%d` | `%s` | %s |\n", c.Value, c.Name, cell(c.Meaning)))
@@ -594,7 +594,7 @@ func flagTable(flags []dumpFlag) string {
 		if f.Shorthand != "" {
 			name = "`-" + f.Shorthand + "`, " + name
 		}
-		def := "—"
+		def := "none"
 		if f.Default != "" {
 			def = "`" + cell(f.Default) + "`"
 		}

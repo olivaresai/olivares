@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -11,47 +11,47 @@ import (
 	"github.com/olivaresai/olivares/sdk/model"
 )
 
-// observations.go convierte una llamada de hook gobernada en los hechos que la plataforma ya
-// sabe plegar. Es la dimensión que hace que una sesión de Grok EXISTA para el producto: sin
-// esto el PEP decide bien y nadie ve nada, que para un plano de gobierno es casi lo mismo que
-// no gobernar.
+// observations.go turns a governed hook call into the facts the platform already
+// knows how to fold. It is the dimension that makes a Grok session EXIST for the product: without
+// it the PEP decides well and nobody sees anything, which for a governance plane is almost the same as
+// not governing.
 //
-// NO emite ninguna muestra de coste. Una llamada de hook no cuesta nada, y los totales de
-// tokens y coste de la vista viva son cifras reales: sintetizar una muestra para que se cree
-// una fila sería fabricar datos.
+// It emits NO cost sample. A hook call costs nothing, and the live view's token and
+// cost totals are real figures: synthesizing a sample so that a row is created
+// would be fabricating data.
 //
-// Las dos puertas que `modules/sessions` pliega son el EDGE de origen «session» (avanza la
-// herramienta, el recurso y el modo actuales) y el FINDING con `SubjectKind` «session» (el
-// ciclo de vida y las negativas). Son las mismas que usa el hermano de Codex, y por eso no se
-// inventa una tercera.
+// The two gates that `modules/sessions` folds are the origin «session» EDGE (it advances the current
+// tool, resource and mode) and the FINDING with `SubjectKind` «session» (the
+// lifecycle and the refusals). They are the same ones Codex's sibling uses, and that is why a
+// third is not invented.
 
-// originSession es el valor sobre el que `modules/sessions` clava su pliegue vivo. Cualquier
-// otro encamina el edge al inventario y la sesión no aparece nunca.
+// originSession is the value on which `modules/sessions` pins its live fold. Any
+// other routes the edge to the inventory and the session never appears.
 const originSession = "session"
 
-// signalGrokHook nombra lo que produjo estos hechos. `sdk/model` no tiene constante para un hook
-// de agente —la más cercana, `SignalPolicy`, significa una concesión DECLARADA, que esto no es—,
-// así que el valor se declara aquí en vez de tomar prestado `SignalOTEL`, que sería mentira en
-// un campo que lee un auditor.
+// signalGrokHook names what produced these facts. `sdk/model` has no constant for an agent
+// hook —the closest, `SignalPolicy`, means a DECLARED grant, which this is not—,
+// so the value is declared here instead of borrowing `SignalOTEL`, which would be a lie in
+// a field an auditor reads.
 const signalGrokHook = model.SignalSource("grok_hook")
 
-// resourceKindTool es la clase que se afirma cuando la llamada trae herramienta. Es deliberadamente
-// GENÉRICA: el payload de Grok da el NOMBRE de la herramienta, no su naturaleza, y clasificarla
-// en «shell» o «file» a partir del nombre sería adivinar. Una clase inventada es peor que una
-// clase amplia, porque la primera se filtra en una consulta y la segunda no engaña a nadie.
+// resourceKindTool is the class asserted when the call carries a tool. It is deliberately
+// GENERIC: Grok's payload gives the tool's NAME, not its nature, and classifying it
+// as «shell» or «file» from the name would be guessing. An invented class is worse than a
+// broad class, because the first leaks into a query and the second deceives nobody.
 const resourceKindTool = "grok.tool"
 
-// PostureForCall dice la postura HONESTA de una llamada concreta.
+// PostureForCall states the HONEST posture of a specific call.
 //
-// ⛔ NO es `Posture(event)`, y la diferencia es la que un auditor necesita. `Posture` contesta
+// ⛔ It is NOT `Posture(event)`, and the difference is the one an auditor needs. `Posture` answers
 //
-//	sobre el EVENTO —«¿admite este evento un veto que el agente honre?»— y es lo que la consola
-//	usa para prometer cobertura. Esto contesta sobre esta LLAMADA: hace falta además que la
-//	decisión fuese GOBERNADA. Un deny-closed emitido porque el decisor no contestó ocurre en un
-//	evento con veto y aun así no es una imposición: no hubo política detrás.
+//	about the EVENT —«does this event admit a veto the agent honors?»— and it is what the console
+//	uses to promise coverage. This one answers about this CALL: in addition the
+//	decision must have been GOVERNED. A deny-closed emitted because the decider did not answer occurs on an
+//	event with a veto and still is not enforcement: there was no policy behind it.
 //
-//	Colapsar las dos preguntas pintaría «enforced» en sesiones donde el PEP no llegó a decidir,
-//	que es exactamente el control que no existe.
+//	Collapsing the two questions would paint «enforced» on sessions where the PEP never got to decide,
+//	which is exactly the control that does not exist.
 func PostureForCall(event string, dec Decision) string {
 	if dec.Enforced && CanVeto(event) {
 		return model.PostureEnforced
@@ -59,12 +59,12 @@ func PostureForCall(event string, dec Decision) string {
 	return model.PostureObserved
 }
 
-// EdgeFor construye el edge de acceso de una llamada de herramienta. Devuelve false para los
-// eventos que NO son un acceso a recurso —`session_start`, `stop`, `notification`…—: inventarles
-// un edge inflaría el recuento de llamadas de herramienta de la sesión con cosas que no lo son.
+// EdgeFor builds the access edge of a tool call. It returns false for events
+// that are NOT a resource access —`session_start`, `stop`, `notification`…—: inventing
+// an edge for them would inflate the session's tool-call count with things that are not.
 //
-// Una llamada DENEGADA produce edge igual. Registrar el intento es el punto: un operador
-// necesita ver lo que una sesión INTENTÓ hacer, no sólo lo que consiguió.
+// A DENIED call produces an edge all the same. Recording the attempt is the point: an operator
+// needs to see what a session TRIED to do, not just what it achieved.
 func EdgeFor(req Request, dec Decision) (model.EdgeObservation, bool) {
 	if dec.SessionSID == "" || req.Tool == "" {
 		return model.EdgeObservation{}, false
@@ -74,12 +74,12 @@ func EdgeFor(req Request, dec Decision) (model.EdgeObservation, bool) {
 		OriginRef:    dec.SessionSID,
 		ResourceKind: resourceKindTool,
 		ResourceRef:  req.ResourceRef,
-		// El modo se declara DESCONOCIDO y no se adivina. Grok no dice si una herramienta lee o
-		// escribe, y deducirlo del nombre convertiría una suposición en un dato de auditoría.
+		// The mode is declared UNKNOWN and not guessed. Grok does not say whether a tool reads or
+		// writes, and deducing it from the name would turn a guess into audit data.
 		Mode:   model.AccessMode("unknown"),
 		Source: signalGrokHook,
-		// Atribuido, no aproximado: el identificador de sesión vino del propio payload de Grok
-		// para ESTA llamada, no de un cruce heurístico.
+		// Attributed, not approximated: the session identifier came from Grok's own payload
+		// for THIS call, not from a heuristic cross-match.
 		Confidence: model.ConfidenceAttributed,
 		ToolRef:    req.Tool,
 		ObservedAt: req.At,
@@ -90,8 +90,8 @@ func EdgeFor(req Request, dec Decision) (model.EdgeObservation, bool) {
 	}, true
 }
 
-// LifecycleFinding registra un momento del ciclo de vida como hallazgo con ámbito de sesión — la
-// segunda puerta que pliega el módulo. Es lo que hace visible el ciclo arranque→…→cierre.
+// LifecycleFinding records a lifecycle moment as a session-scoped finding — the
+// second gate the module folds. It is what makes the start→…→close cycle visible.
 func LifecycleFinding(req Request, dec Decision) (model.FindingReport, bool) {
 	if dec.SessionSID == "" {
 		return model.FindingReport{}, false
@@ -99,9 +99,9 @@ func LifecycleFinding(req Request, dec Decision) (model.FindingReport, bool) {
 	var titulo string
 	switch req.Event {
 	case EventSessionStart:
-		// El modo de permisos viaja en el título del arranque porque es donde un operador lo
-		// busca, y porque `bypassPermissions` en el arranque cambia cómo se lee TODO lo que
-		// venga después en esa sesión.
+		// The permission mode travels in the start title because it is where an operator
+		// looks for it, and because `bypassPermissions` at start changes how ALL that
+		// comes after in that session is read.
 		titulo = fmt.Sprintf("grok session started (%s, permission mode: %s)",
 			PostureForCall(req.Event, dec), oDesconocido(req.PermissionMode))
 	case EventSessionEnd:
@@ -120,16 +120,16 @@ func LifecycleFinding(req Request, dec Decision) (model.FindingReport, bool) {
 	}, true
 }
 
-// DenyFinding registra una negativa gobernada contra la sesión. Una negativa que sólo existe en
-// la transcripción del agente no es evidencia; esto es lo que la pone en la línea de tiempo.
+// DenyFinding records a governed refusal against the session. A refusal that only exists in
+// the agent's transcript is not evidence; this is what puts it on the timeline.
 func DenyFinding(req Request, dec Decision) (model.FindingReport, bool) {
 	if dec.SessionSID == "" || dec.Verdict == VerdictAllow {
 		return model.FindingReport{}, false
 	}
 	postura := PostureForCall(req.Event, dec)
-	// Una negativa IMPUESTA impidió algo: la sesión intentó un acto que la política prohíbe y se
-	// la paró. Una observada es un hecho más débil y se gradúa como tal — graduar las dos igual
-	// haría imposible encontrar las impuestas.
+	// An ENFORCED refusal prevented something: the session attempted an act the policy forbids and it was
+	// stopped. An observed one is a weaker fact and is graded as such — grading both the same
+	// would make it impossible to find the enforced ones.
 	sev := model.SeverityMedium
 	if postura == model.PostureEnforced {
 		sev = model.SeverityHigh
@@ -146,9 +146,9 @@ func DenyFinding(req Request, dec Decision) (model.FindingReport, bool) {
 	}, true
 }
 
-// detailHash es el canal de datos mínimos: el contrato del SDK lleva un hash del detalle, nunca
-// el detalle. Los campos van con su longitud delante para que ("ab","c") y ("a","bc") no puedan
-// colisionar.
+// detailHash is the minimal-data channel: the SDK contract carries a hash of the detail, never
+// the detail. Fields go with their length in front so that ("ab","c") and ("a","bc") cannot
+// collide.
 func detailHash(partes ...string) string {
 	h := sha256.New()
 	for _, p := range partes {

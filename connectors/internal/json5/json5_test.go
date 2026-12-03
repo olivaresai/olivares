@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package json5
@@ -6,6 +6,7 @@ package json5
 import "testing"
 
 func TestUnmarshalQuirks(t *testing.T) {
+	decodedTildeN := "ñ" // language-data: decoded \u00f1 JSON5 fixture
 	tests := []struct {
 		name string
 		in   string
@@ -43,7 +44,7 @@ func TestUnmarshalQuirks(t *testing.T) {
 		{
 			name: "escapes unicode and surrogate pair",
 			in:   `{quote: 'it\'s', slash: "\x2f", unicode: "\u00f1", pair: "\uD83D\uDE00"}`,
-			want: map[string]any{"quote": "it's", "slash": "/", "unicode": "ñ", "pair": "😀"},
+			want: map[string]any{"quote": "it's", "slash": "/", "unicode": decodedTildeN, "pair": "😀"},
 		},
 	}
 

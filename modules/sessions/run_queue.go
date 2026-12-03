@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,9 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -27,7 +30,7 @@ import (
 // own, and a tool that takes no input into a running turn offers none (queueCanSteer).
 //
 // Who may queue is who may message the session: the write permission on the run and the
-// edition rule on steering a colleague's session (steering_edition.go). The row keeps who
+// edition rule on steering a colleague's session (edition_steering.go). The row keeps who
 // queued the message; the send itself is the engine's, after the turn.
 const (
 	// runQueueKind is one message waiting for a session's turn to end.
@@ -48,6 +51,15 @@ const (
 	colRunQueueBy   = "queued_by"
 	colRunQueueText = "body"
 	colRunQueuePos  = "position"
+	// colRunQueueCommand and colRunQueueDigest are the command a message was queued
+	// under (run_command.go), as a turn row keeps them; the turn the message becomes
+	// carries them. colRunQueueLeft marks such a message once it left the queue, sent or
+	// removed: the row stays as that command's receipt, so a retried queue post answers
+	// it instead of queueing the message again.
+	colRunQueueCommand     = "command_id"
+	colRunQueueDigest      = "input_digest"
+	colRunQueueLeft        = "left_at"
+	colRunQueueAttachments = "attachment_ids"
 )
 
 // What keeps the first queued message from going (runQueueDTO.Hold). Empty means nothing
@@ -55,6 +67,7 @@ const (
 const (
 	queueHoldTurn     = "turn"     // the tool is answering; the message goes when it stops
 	queueHoldApproval = "approval" // the session waits for the person to approve something
+	queueHoldStarting = "starting" // the launch is still starting (its worktree's setup); the message goes once it runs
 	queueHoldLimit    = "limit"    // the account's limit ended the last turn
 	queueHoldStopped  = "stopped"  // stopped, interrupted, failed or released
 )
@@ -71,7 +84,14 @@ func (m *Module) registerRunQueueSchema(reg store.ExtensionRegistry) error {
 			{Name: colRunQueueBy, Kind: model.KindText, Principal: pdeclActorRef},
 			{Name: colRunQueueText, Kind: model.KindText, Principal: model.None("a message the person typed for the session's tool, sent as written and never resolved to an account: run_queue.go:104, run_queue.go:304")},
 			{Name: colRunQueuePos, Kind: model.KindInt},
-			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the run's authorization lineage, never an account: runtime_schema.go:357, runtime_schema.go:397-401")},
+			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the run's authorization lineage, never an account: runtime_schema.go:363, runtime_schema.go:403-401")},
+			{Name: colRunQueueCommand, Kind: model.KindText, Nullable: true, Principal: model.None("opaque queue command identity: a one-way digest of the sender and the caller's command id, never an account: run_command.go:53, run_queue.go:598")},
+			{Name: colRunQueueDigest, Kind: model.KindText, Nullable: true, Principal: model.None("a one-way digest of the command and its text, compared for equality only, never an account or content: run_command.go:58, run_queue.go:504")},
+			{Name: colRunQueueLeft, Kind: model.KindTimestamp, Nullable: true},
+			{Name: colRunQueueAttachments, Kind: model.KindText, Nullable: true, Principal: model.None("JSON list of run-scoped attachment references stored with this session, never an account: run_queue.go:108, run_attachment.go:365")},
+		},
+		Indexes: []model.IndexSpec{
+			{Name: "sessions_run_queue_command_uniq", Columns: []string{model.ColTenantID, colRunQueueRun, colRunQueueCommand}, Unique: true},
 		},
 		WorkspaceLineage: model.WorkspaceLineageSpec{
 			Column:   colRunAuthzWorkspaceID,
@@ -83,26 +103,74 @@ func (m *Module) registerRunQueueSchema(reg store.ExtensionRegistry) error {
 
 // queuedMessageDTO is one message in the line. The list is in sending order.
 type queuedMessageDTO struct {
-	ID       string `json:"id"`
-	Text     string `json:"text"`
-	QueuedBy string `json:"queued_by"`
-	QueuedAt string `json:"queued_at"`
+	ID          string          `json:"id"`
+	Text        string          `json:"text"`
+	Attachments []attachmentRef `json:"attachments,omitempty"`
+	QueuedBy    string          `json:"queued_by"`
+	QueuedAt    string          `json:"queued_at"`
 }
 
 // runQueueDTO is a session's queue and what it waits for. CanSteer says whether this
-// session's tool takes a message into a running turn; Hold is absent when the first
-// message goes at once.
+// session's tool takes a message into a running turn; CanInterruptAndSend says whether
+// a tool without mid-turn steer can interrupt its active turn and dispatch a queued
+// message immediately; Hold is absent when the first message goes at once.
 type runQueueDTO struct {
-	RunRef   string                          `json:"run_ref"`
-	Items    api.JSONArray[queuedMessageDTO] `json:"items"`
-	Hold     string                          `json:"hold,omitempty"`
-	CanSteer bool                            `json:"can_steer"`
+	RunRef              string                          `json:"run_ref"`
+	Items               api.JSONArray[queuedMessageDTO] `json:"items"`
+	Hold                string                          `json:"hold,omitempty"`
+	CanSteer            bool                            `json:"can_steer"`
+	CanInterruptAndSend bool                            `json:"can_interrupt_and_send,omitempty"`
+	// Error says why the engine could not hand the first message to the session the last
+	// time it tried; the message stays first, and steer sends it again. Absent otherwise.
+	Error string `json:"error,omitempty"`
+}
+
+func encodeQueuedAttachments(refs []attachmentRef) string {
+	if len(refs) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(refs)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func decodeQueuedAttachments(raw string) []attachmentRef {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var refs []attachmentRef
+	if err := json.Unmarshal([]byte(raw), &refs); err == nil && len(refs) > 0 {
+		out := make([]attachmentRef, 0, len(refs))
+		for _, r := range refs {
+			if r.ID != "" {
+				out = append(out, r)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	var ids []string
+	if err := json.Unmarshal([]byte(raw), &ids); err == nil && len(ids) > 0 {
+		out := make([]attachmentRef, 0, len(ids))
+		for _, id := range ids {
+			if id != "" {
+				out = append(out, attachmentRef{ID: id, MediaType: "application/octet-stream"})
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 func queuedDTO(rec model.Record) queuedMessageDTO {
 	return queuedMessageDTO{
 		ID: rec.String(model.ColID), Text: rec.String(colRunQueueText),
-		QueuedBy: rec.String(colRunQueueBy), QueuedAt: rec.String(model.ColCreatedAt),
+		Attachments: decodeQueuedAttachments(rec.String(colRunQueueAttachments)),
+		QueuedBy:    rec.String(colRunQueueBy), QueuedAt: rec.String(model.ColCreatedAt),
 	}
 }
 
@@ -114,14 +182,15 @@ func queuedDTOs(recs []model.Record) api.JSONArray[queuedMessageDTO] {
 	return out
 }
 
-// queueRows reads one session's queue in sending order.
+// queueRows reads one session's queue in sending order: the messages that have not
+// left it.
 func queueRows(ctx context.Context, sc store.Scope, runRef string) ([]model.Record, error) {
 	repo, err := sc.Ext(runQueueKind)
 	if err != nil {
 		return nil, err
 	}
 	recs, _, err := repo.List(ctx, model.Query{
-		Filters: []model.Filter{eq(colRunQueueRun, runRef)},
+		Filters: []model.Filter{eq(colRunQueueRun, runRef), {Column: colRunQueueLeft, Op: model.OpIsNull}},
 		Sort:    []model.Sort{{Column: colRunQueuePos}},
 		Limit:   maxQueuedMessages + 1,
 	})
@@ -140,7 +209,8 @@ func queueItem(rows []model.Record, id string) (model.Record, error) {
 
 // queueCanSteer says whether the run's tool takes a message while its turn runs: Claude
 // Code reads its stdin at any time, and the Codex app-server has turn/steer. ACP tools
-// have no steer and refuse a second turn (driver_grok.go), so they get none.
+// have no mid-turn steer and refuse a second turn (driver_grok.go), so they offer
+// interrupt-and-send instead (queueCanInterruptAndSend).
 func queueCanSteer(rec model.Record) bool {
 	switch rec.String(colRunProfileDriver) {
 	case "", providerDriverClaude:
@@ -151,6 +221,54 @@ func queueCanSteer(rec model.Record) bool {
 	return false
 }
 
+// queueCanInterruptAndSend reports whether a run whose tool has no native mid-turn steer
+// can cleanly interrupt its active turn and immediately dispatch a queued message (all
+// ACP drivers: Antigravity, OpenCode, Grok, Gemini, Cursor, and ACP Registry agents).
+func queueCanInterruptAndSend(rec model.Record) bool {
+	if queueCanSteer(rec) {
+		return false
+	}
+	if Transport(rec.String(colTransport)) == TransportRemoteControl {
+		return false
+	}
+	driver := rec.String(colRunProfileDriver)
+	return driver != "" && driver != providerDriverClaude && driver != providerDriverCodex
+}
+
+func (lr *liveRun) signalTurnSettled() {
+	lr.mu.Lock()
+	if lr.turnSettledCh != nil {
+		close(lr.turnSettledCh)
+		lr.turnSettledCh = nil
+	}
+	lr.mu.Unlock()
+}
+
+func (lr *liveRun) waitDriverTurnSettled(ctx context.Context) error {
+	for {
+		lr.mu.Lock()
+		if lr.stopRequested || lr.finalized || lr.launchFailed {
+			lr.mu.Unlock()
+			return conflictErr("session stopped before the interrupted turn finished")
+		}
+		if lr.session == nil || lr.session.ActiveTurn() == "" {
+			lr.mu.Unlock()
+			return nil
+		}
+		ch := lr.turnSettledCh
+		if ch == nil {
+			ch = make(chan struct{})
+			lr.turnSettledCh = ch
+		}
+		lr.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // queueHold says why the first queued message has not gone, from the run row and its
 // live handle: the same facts the run's own state reads. A limit whose reset has passed
 // holds nothing.
@@ -159,6 +277,8 @@ func (m *Module) queueHold(rec model.Record) string {
 	case stateRunning:
 	case stateWaitingApproval:
 		return queueHoldApproval
+	case statePending:
+		return queueHoldStarting
 	default:
 		return queueHoldStopped
 	}
@@ -198,10 +318,42 @@ func (m *Module) queueState(ctx context.Context, sc store.Scope, run model.Recor
 	if err != nil {
 		return runQueueDTO{}, err
 	}
-	return runQueueDTO{
+	out := runQueueDTO{
 		RunRef: run.String(colRunRef), Items: queuedDTOs(rows),
 		Hold: m.queueHold(run), CanSteer: queueCanSteer(run),
-	}, nil
+		CanInterruptAndSend: queueCanInterruptAndSend(run),
+	}
+	if len(rows) > 0 {
+		if lr, ok := m.rt.getLive(model.TenantID(run.String(model.ColTenantID)), run.String(colRunRef)); ok {
+			lr.mu.Lock()
+			out.Error = lr.queueSendErr
+			lr.mu.Unlock()
+		}
+	}
+	return out, nil
+}
+
+// noteQueueSend keeps on the session's live handle why its queue's first message could not
+// go (err), or clears that once one went (nil), so the queue says it (runQueueDTO.Error)
+// instead of the message waiting in silence. The words are the engine's own sentence for a
+// refusal it explains, and a plain one for anything else: a store's error text is not
+// shown to the person.
+func (m *Module) noteQueueSend(tenant model.TenantID, runRef string, err error) {
+	lr, ok := m.rt.getLive(tenant, runRef)
+	if !ok {
+		return
+	}
+	reason := ""
+	if err != nil {
+		reason = "the server could not hand it to the session; send it again"
+		var refusal *runErr
+		if errors.As(err, &refusal) && refusal.status < http.StatusInternalServerError {
+			reason = refusal.msg
+		}
+	}
+	lr.mu.Lock()
+	lr.queueSendErr = reason
+	lr.mu.Unlock()
 }
 
 // queueSnapshot is what a session's queue holds now, for the answer of a release that is
@@ -232,8 +384,8 @@ func queueLockKey(tenant model.TenantID, runRef string) string {
 
 // claimQueued takes a message out of the queue before it is sent, so that no second send
 // can pick it: the one with this id, or the first when id is empty (nil when the queue
-// is empty).
-func claimQueued(ctx context.Context, sc store.Scope, runRef, id string) (model.Record, error) {
+// is empty). A message queued under a command stays as its receipt, marked as left.
+func claimQueued(ctx context.Context, sc store.Scope, runRef, id string, now time.Time) (model.Record, error) {
 	rows, err := queueRows(ctx, sc, runRef)
 	if err != nil {
 		return nil, err
@@ -253,6 +405,13 @@ func claimQueued(ctx context.Context, sc store.Scope, runRef, id string) (model.
 	if err != nil {
 		return nil, err
 	}
+	if pick.String(colRunQueueCommand) != "" {
+		pick[colRunQueueLeft] = model.NewTimestamp(now).String()
+		if pick, err = repo.Update(ctx, pick); err != nil {
+			return nil, err
+		}
+		return pick, pruneQueueReceipts(ctx, repo, runRef)
+	}
 	rowID, err := model.ParseID(pick.String(model.ColID))
 	if err != nil {
 		return nil, err
@@ -260,11 +419,43 @@ func claimQueued(ctx context.Context, sc store.Scope, runRef, id string) (model.
 	return pick, repo.Delete(ctx, rowID)
 }
 
+// maxQueueReceipts bounds the receipts one session keeps of messages that left its
+// queue: a retry comes within the next few messages, not fifty sends later.
+const maxQueueReceipts = maxQueuedMessages
+
+// pruneQueueReceipts deletes a session's oldest receipts beyond maxQueueReceipts. A
+// retry of a pruned one is refused by the turn row that still carries its command.
+func pruneQueueReceipts(ctx context.Context, repo store.GenericRepo, runRef string) error {
+	rows, _, err := repo.List(ctx, model.Query{
+		Filters: []model.Filter{eq(colRunQueueRun, runRef), {Column: colRunQueueLeft, Op: model.OpNotNull}},
+		Sort:    []model.Sort{{Column: colRunQueueLeft, Desc: true}},
+		Limit:   maxQueueReceipts + 10,
+	})
+	if err != nil || len(rows) <= maxQueueReceipts {
+		return err
+	}
+	for _, row := range rows[maxQueueReceipts:] {
+		id, err := model.ParseID(row.String(model.ColID))
+		if err != nil {
+			return err
+		}
+		if err := repo.Delete(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // restoreQueued puts a claimed message back where it was, under its own id, when the send
 // refused before any byte reached the tool.
 func restoreQueued(ctx context.Context, sc store.Scope, claimed model.Record) error {
 	repo, err := sc.Ext(runQueueKind)
 	if err != nil {
+		return err
+	}
+	if claimed.String(colRunQueueCommand) != "" {
+		claimed[colRunQueueLeft] = nil
+		_, err = repo.Update(ctx, claimed)
 		return err
 	}
 	id, err := model.ParseID(claimed.String(model.ColID))
@@ -278,8 +469,39 @@ func restoreQueued(ctx context.Context, sc store.Scope, claimed model.Record) er
 	if ws := claimed.String(colRunAuthzWorkspaceID); ws != "" {
 		row[colRunAuthzWorkspaceID] = ws
 	}
+	if att := claimed.String(colRunQueueAttachments); att != "" {
+		row[colRunQueueAttachments] = att
+	}
 	_, err = repo.CreateWithID(ctx, id, row)
 	return err
+}
+
+func (m *Module) validateQueuedAttachments(tenant model.TenantID, runRef string, run model.Record, ids []string) ([]attachmentRef, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > maxTurnAttachments {
+		return nil, badRequest(fmt.Sprintf("attach at most %d images to one message", maxTurnAttachments))
+	}
+	seen := make(map[string]bool, len(ids))
+	refs := make([]attachmentRef, 0, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			return nil, badRequest("an image is attached twice")
+		}
+		seen[id] = true
+		ref, err := m.inspectAttachment(tenant, runRef, id)
+		if err != nil {
+			return nil, err
+		}
+		if ext, ok := attachmentExt[ref.MediaType]; ok && !m.supportsDocument("document."+ext) {
+			if why := imageRefusal(run); why != "" {
+				return nil, &runErr{http.StatusUnprocessableEntity, why}
+			}
+		}
+		refs = append(refs, ref)
+	}
+	return refs, nil
 }
 
 // sendQueued sends one queued message (the first when id is empty) to the session's tool
@@ -296,18 +518,60 @@ func restoreQueued(ctx context.Context, sc store.Scope, claimed model.Record) er
 func (m *Module) sendQueued(ctx context.Context, tenant model.TenantID, runRef, id string) (bool, error) {
 	var claimed model.Record
 	if err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) (err error) {
-		claimed, err = claimQueued(ctx, sc, runRef, id)
+		claimed, err = claimQueued(ctx, sc, runRef, id, m.now())
 		return err
 	}); err != nil || claimed == nil {
+		if err != nil {
+			m.noteQueueSend(tenant, runRef, err)
+		}
 		return false, err
 	}
-	attempted, err := m.sendTextInputAttempt(ctx, tenant, runRef, claimed.String(colRunQueueText), true)
+	sendCtx := ctx
+	if key := claimed.String(colRunQueueCommand); key != "" {
+		// The turn this message becomes carries its command (insertRunTurn).
+		sendCtx = withRunCommand(ctx, runCommand{key: key, digest: claimed.String(colRunQueueDigest)})
+	}
+	var (
+		attempted bool
+		err       error
+	)
+	refs := decodeQueuedAttachments(claimed.String(colRunQueueAttachments))
+	if len(refs) == 0 {
+		attempted, err = m.sendTextInputAttempt(sendCtx, tenant, runRef, claimed.String(colRunQueueText), true)
+	} else {
+		attIDs := make([]string, len(refs))
+		for i, r := range refs {
+			attIDs[i] = r.ID
+		}
+		var rec model.Record
+		rec, err = m.loadRun(sendCtx, tenant, runRef)
+		var text string
+		if err == nil {
+			text, err = m.expandDocumentMentions(sendCtx, tenant, rec, claimed.String(colRunQueueText))
+		}
+		var imageIDs []string
+		if err == nil {
+			imageIDs, text, err = m.documentAttachments(sendCtx, tenant, runRef, attIDs, text)
+		}
+		var images []turnImage
+		if err == nil {
+			images, err = m.loadTurnImages(tenant, runRef, imageIDs, len(text))
+		}
+		if err == nil {
+			if len(images) == 0 {
+				attempted, err = m.sendTextInputAttempt(sendCtx, tenant, runRef, text, false)
+			} else {
+				attempted, err = m.sendImageInputAttempt(sendCtx, tenant, runRef, text, images)
+			}
+		}
+	}
 	if err != nil && !attempted {
 		restoreCtx := context.WithoutCancel(ctx)
 		if rerr := m.Data.Mutate(restoreCtx, tenant, func(sc store.Scope) error { return restoreQueued(restoreCtx, sc, claimed) }); rerr != nil {
 			m.warnf("sessions: a queued message refused by its session could not be put back", "run_ref", runRef, "error", rerr)
 		}
 	}
+	m.noteQueueSend(tenant, runRef, err)
 	return true, err
 }
 
@@ -328,6 +592,9 @@ func (m *Module) drainRunQueue(ctx context.Context, tenant model.TenantID, runRe
 		queued = len(rows) > 0
 		return err
 	}); err != nil || !queued {
+		if err != nil {
+			m.noteQueueSend(tenant, runRef, err)
+		}
 		return
 	}
 	release, err := m.rt.lockRunContext(ctx, queueLockKey(tenant, runRef))
@@ -336,7 +603,11 @@ func (m *Module) drainRunQueue(ctx context.Context, tenant model.TenantID, runRe
 	}
 	defer release()
 	rec, err := m.loadRun(ctx, tenant, runRef)
-	if err != nil || runHasWorkBinding(rec) || m.queueHold(rec) != "" {
+	if err != nil {
+		m.noteQueueSend(tenant, runRef, err)
+		return
+	}
+	if runHasWorkBinding(rec) || m.queueHold(rec) != "" {
 		return
 	}
 	if _, err := m.sendQueued(ctx, tenant, runRef, ""); err != nil {
@@ -344,13 +615,34 @@ func (m *Module) drainRunQueue(ctx context.Context, tenant model.TenantID, runRe
 	}
 }
 
-// queueTurnEnded is the bridge's word that a turn ended. The send runs off the bridge:
-// it writes to the child's stdin, and the answer to that arrives through the same loop.
-func (m *Module) queueTurnEnded(lr *liveRun) {
-	if m.Data == nil || lr.context == nil {
+// queueLaunched is the launch's word that the session runs and takes input: the moment a
+// message queued while the launch waited for its approval (the approved resume) or for its
+// worktree's setup (the create) goes. No turn has ended to send it, and the page that
+// queued it may be gone. The send runs off the launch, which may still hold the session's
+// lock.
+func (m *Module) queueLaunched(lr *liveRun) {
+	if lr.context == nil || m.Data == nil {
 		return
 	}
-	go m.drainRunQueue(lr.context, lr.tenant, lr.runRef)
+	m.startRunFollowUp(func() {
+		m.drainRunQueue(lr.context, lr.tenant, lr.runRef)
+	})
+}
+
+// queueTurnEnded is the bridge's word that a turn ended. The send runs off the bridge:
+// it writes to the child's stdin, and the answer to that arrives through the same loop.
+// The checkpoint's background pass starts after it, so a queued message's own snapshot
+// does not wait behind the pass.
+func (m *Module) queueTurnEnded(lr *liveRun) {
+	if lr.context == nil {
+		return
+	}
+	m.startRunFollowUp(func() {
+		if m.Data != nil {
+			m.drainRunQueue(lr.context, lr.tenant, lr.runRef)
+		}
+		m.warmCheckpoint(lr)
+	})
 }
 
 // queueMutate runs fn in one transaction on the run the path names, after the checks
@@ -383,7 +675,7 @@ func (m *Module) queueMutate(w http.ResponseWriter, r *http.Request, mc api.Modu
 		return fn(sc, run)
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return false
 	}
 	return true
@@ -396,7 +688,62 @@ func queueText(text string) bool {
 }
 
 type queueAddRequest struct {
-	Text string `json:"text"`
+	Text        string   `json:"text"`
+	Attachments []string `json:"attachments,omitempty"`
+	// CommandID names this queue post, so a retry queues and sends the message once
+	// and answers the first receipt (run_command.go). Absent, every post is a new message.
+	CommandID string `json:"command_id,omitempty"`
+}
+
+type queueEditRequest struct {
+	Text        string    `json:"text"`
+	Attachments *[]string `json:"attachments,omitempty"`
+}
+
+// queueCommandInput is what a queue command's digest covers: its text and any attached
+// file ids, apart from any input of the session's own input route.
+func queueCommandInput(text string, attachments []string) []byte {
+	if len(attachments) == 0 {
+		return []byte("queue\x00" + text)
+	}
+	return []byte("queue\x00" + text + "\x00" + strings.Join(attachments, "\x00"))
+}
+
+// errQueueCommandSent: a queue command whose receipt was pruned (maxQueueReceipts) is
+// still on its turn; the retry is refused, never queued again.
+var errQueueCommandSent = &runErr{http.StatusConflict, "command_id was already sent to this session"}
+
+// queuedCommand finds the message this person queued on this session under the command,
+// in the queue or left: the same text is that message (the retry's receipt), another
+// text is errCommandReused, and so is an id this person already used for a direct input.
+//
+// The receipt is the message as it was first queued, not as it stands: an edit changes
+// the text the message will send, never the answer to the post that queued it. The row
+// keeps that first text as its digest, so the receipt's text is the retry's own, which
+// the digest proves the first post had; its id, sender and time never change.
+func queuedCommand(ctx context.Context, sc store.Scope, runRef string, c runCommand, text string) (model.Record, error) {
+	repo, err := sc.Ext(runQueueKind)
+	if err != nil {
+		return nil, err
+	}
+	rows, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colRunQueueRun, runRef), eq(colRunQueueCommand, c.key)}, Limit: 1})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) > 0 {
+		if rows[0].String(colRunQueueDigest) == c.digest {
+			receipt := rows[0]
+			receipt[colRunQueueText] = text
+			return receipt, nil
+		}
+		return nil, errCommandReused
+	}
+	if err := c.unseen(ctx, sc, runRef); errors.Is(err, errCommandDuplicate) {
+		return nil, errQueueCommandSent
+	} else if err != nil {
+		return nil, err
+	}
+	return nil, nil
 }
 
 type queueOrderRequest struct {
@@ -423,7 +770,7 @@ func (m *Module) handleRunQueueGet(w http.ResponseWriter, r *http.Request, mc ap
 		return err
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -440,8 +787,29 @@ func (m *Module) handleRunQueueAdd(w http.ResponseWriter, r *http.Request, mc ap
 		writeJSON(w, http.StatusBadRequest, errorBody("a queued message needs some text"))
 		return
 	}
+	commandID, ok := parseCommandID(body.CommandID)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, errorBody("command_id must be a UUID in its canonical lower-case form"))
+		return
+	}
+	var command runCommand
+	if commandID != "" {
+		command = newRunCommand(mc.Principal.Actor(), commandID, queueCommandInput(body.Text, body.Attachments))
+	}
 	var created model.Record
+	retried := false
 	if !m.queueMutate(w, r, mc, func(sc store.Scope, run model.Record) error {
+		if commandID != "" {
+			prior, err := queuedCommand(r.Context(), sc, run.String(colRunRef), command, body.Text)
+			if err != nil || prior != nil {
+				created, retried = prior, prior != nil
+				return err
+			}
+		}
+		attRefs, err := m.validateQueuedAttachments(mc.Tenant, run.String(colRunRef), run, body.Attachments)
+		if err != nil {
+			return err
+		}
 		rows, err := queueRows(r.Context(), sc, run.String(colRunRef))
 		if err != nil {
 			return err
@@ -460,6 +828,12 @@ func (m *Module) handleRunQueueAdd(w http.ResponseWriter, r *http.Request, mc ap
 		if ws := run.String(colRunAuthzWorkspaceID); ws != "" {
 			row[colRunAuthzWorkspaceID] = ws
 		}
+		if encoded := encodeQueuedAttachments(attRefs); encoded != "" {
+			row[colRunQueueAttachments] = encoded
+		}
+		if commandID != "" {
+			row[colRunQueueCommand], row[colRunQueueDigest] = command.key, command.digest
+		}
 		repo, err := sc.Ext(runQueueKind)
 		if err != nil {
 			return err
@@ -469,14 +843,18 @@ func (m *Module) handleRunQueueAdd(w http.ResponseWriter, r *http.Request, mc ap
 	}) {
 		return
 	}
+	// A retry answers the first receipt and does nothing else.
 	writeJSON(w, http.StatusCreated, queuedDTO(created))
+	if retried {
+		return
+	}
 	// After the answer's data is fixed: a send that goes now is not part of the answer.
 	m.drainRunQueue(context.WithoutCancel(r.Context()), mc.Tenant, chi.URLParam(r, "ref"))
 }
 
 // handleRunQueueEdit changes the text of one queued message.
 func (m *Module) handleRunQueueEdit(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	var body queueAddRequest
+	var body queueEditRequest
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
@@ -493,6 +871,17 @@ func (m *Module) handleRunQueueEdit(w http.ResponseWriter, r *http.Request, mc a
 		row, err := queueItem(rows, chi.URLParam(r, "id"))
 		if err != nil {
 			return err
+		}
+		if body.Attachments != nil {
+			attRefs, err := m.validateQueuedAttachments(mc.Tenant, run.String(colRunRef), run, *body.Attachments)
+			if err != nil {
+				return err
+			}
+			if encoded := encodeQueuedAttachments(attRefs); encoded != "" {
+				row[colRunQueueAttachments] = encoded
+			} else {
+				row[colRunQueueAttachments] = nil
+			}
 		}
 		repo, err := sc.Ext(runQueueKind)
 		if err != nil {
@@ -545,7 +934,11 @@ func (m *Module) handleRunQueueOrder(w http.ResponseWriter, r *http.Request, mc 
 			}
 			ordered = append(ordered, row)
 		}
-		out = runQueueDTO{RunRef: run.String(colRunRef), Items: queuedDTOs(ordered), Hold: m.queueHold(run), CanSteer: queueCanSteer(run)}
+		out = runQueueDTO{
+			RunRef: run.String(colRunRef), Items: queuedDTOs(ordered),
+			Hold: m.queueHold(run), CanSteer: queueCanSteer(run),
+			CanInterruptAndSend: queueCanInterruptAndSend(run),
+		}
 		return nil
 	}) {
 		return
@@ -557,7 +950,7 @@ func (m *Module) handleRunQueueOrder(w http.ResponseWriter, r *http.Request, mc 
 func (m *Module) handleRunQueueRemove(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var out runQueueDTO
 	if !m.queueMutate(w, r, mc, func(sc store.Scope, run model.Record) error {
-		if _, err := claimQueued(r.Context(), sc, run.String(colRunRef), chi.URLParam(r, "id")); err != nil {
+		if _, err := claimQueued(r.Context(), sc, run.String(colRunRef), chi.URLParam(r, "id"), m.now()); err != nil {
 			return err
 		}
 		var err error
@@ -571,7 +964,20 @@ func (m *Module) handleRunQueueRemove(w http.ResponseWriter, r *http.Request, mc
 
 // handleRunQueueSteer sends one queued message now: into the running turn through the
 // tool's own input when a turn runs, or as the next message when the session waits.
+// When ?interrupt=1 is passed for a tool without native mid-turn steer (ACP drivers),
+// it atomically interrupts the active turn, waits for it to settle, and dispatches the
+// chosen queued message (with its attachments) immediately.
 func (m *Module) handleRunQueueSteer(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	interruptParam := r.URL.Query().Get("interrupt")
+	var interruptNow bool
+	switch interruptParam {
+	case "", "0", "false":
+	case "1", "true":
+		interruptNow = true
+	default:
+		writeJSON(w, http.StatusBadRequest, errorBody("interrupt must be 1 or true"))
+		return
+	}
 	var run model.Record
 	if !m.queueMutate(w, r, mc, func(_ store.Scope, rec model.Record) error {
 		run = rec
@@ -579,25 +985,72 @@ func (m *Module) handleRunQueueSteer(w http.ResponseWriter, r *http.Request, mc 
 	}) {
 		return
 	}
-	if m.queueHold(run) == queueHoldTurn && !queueCanSteer(run) {
-		writeJSON(w, http.StatusConflict, errorBody(toolDisplayName(run.String(colRunProfileDriver))+
-			" cannot take a message into a running turn; it goes when the turn ends"))
-		return
-	}
 	ref := chi.URLParam(r, "ref")
+	msgID := chi.URLParam(r, "id")
 	release, err := m.rt.lockRunContext(r.Context(), queueLockKey(mc.Tenant, ref))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	defer release()
-	found, err := m.sendQueued(r.Context(), mc.Tenant, ref, chi.URLParam(r, "id"))
-	if err != nil {
-		if !found {
-			writeRunErr(w, err)
+	if fresh, lerr := m.loadRun(r.Context(), mc.Tenant, ref); lerr == nil {
+		run = fresh
+	}
+	sendCtx := r.Context()
+	if m.queueHold(run) == queueHoldTurn && !queueCanSteer(run) {
+		if !interruptNow {
+			writeJSON(w, http.StatusConflict, errorBody(toolDisplayName(run.String(colRunProfileDriver))+
+				" cannot take a message into a running turn; it goes when the turn ends"))
 			return
 		}
-		writeRuntimeControlErr(w, err)
+		if !queueCanInterruptAndSend(run) {
+			writeJSON(w, http.StatusConflict, errorBody(toolDisplayName(run.String(colRunProfileDriver))+
+				" cannot interrupt and send a queued message"))
+			return
+		}
+		// Verify the queued item exists before canceling the active turn.
+		var existsErr error
+		if err := m.Data.View(r.Context(), mc.Tenant, func(sc store.Scope) error {
+			rows, err := queueRows(r.Context(), sc, ref)
+			if err != nil {
+				return err
+			}
+			_, err = queueItem(rows, msgID)
+			return err
+		}); err != nil {
+			existsErr = err
+		}
+		if existsErr != nil {
+			writeRunErr(w, r, existsErr)
+			return
+		}
+		interruptCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), interruptTimeout)
+		defer cancel()
+		op := &interruptOperation{stage: "authorization"}
+		interruptCtx = context.WithValue(interruptCtx, interruptOperationKey{}, op)
+		if _, ierr := m.interruptRun(interruptCtx, mc.Tenant, ref, mc.Principal.Actor(), mc.Principal.ActorKind()); ierr != nil {
+			var refusal *runErr
+			// If the active turn ended between queueHold and interruptRun, continue straight to dispatch.
+			if !errors.As(ierr, &refusal) || refusal.status != http.StatusConflict || !strings.Contains(refusal.msg, "no active provider turn") {
+				m.writeInterruptError(interruptCtx, w, r, ref, op, ierr)
+				return
+			}
+		}
+		if lr, ok := m.rt.getLive(mc.Tenant, ref); ok {
+			if werr := lr.waitDriverTurnSettled(interruptCtx); werr != nil {
+				m.writeInterruptError(interruptCtx, w, r, ref, op, werr)
+				return
+			}
+		}
+		sendCtx = interruptCtx
+	}
+	found, err := m.sendQueued(sendCtx, mc.Tenant, ref, msgID)
+	if err != nil {
+		if !found {
+			writeRunErr(w, r, err)
+			return
+		}
+		writeRuntimeControlErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": true})

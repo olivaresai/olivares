@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Exercise runtime dependencies and a fresh named volume; no provider credentials.
@@ -191,6 +191,18 @@ for host in ("127.0.0.1", "::1"):
             time.sleep(0.5)
     print(f"PASS default CMD: HTTPS readyz and gRPC TCP on {host}")
 PYTHON
+# PID 1 reaps orphans: a process whose parent ends is reparented to PID 1 of the
+# container, and with the engine as PID 1 it stayed a zombie for the container's life.
+# The image's init: catatonit in the AlmaLinux images, tini in the FIPS and STIG ones.
+init=$(docker exec "$container" cat /proc/1/comm)
+case "$init" in catatonit | tini) ;; *) echo "PID 1 is $init, not the image's init" >&2; exit 1 ;; esac
+docker exec "$container" sh -c 'sleep 1 & exit 0'
+sleep 3
+if docker exec "$container" ps -eo stat=,pid=,comm= | grep '^Z'; then
+	echo 'An orphan stayed a zombie: PID 1 does not reap' >&2
+	exit 1
+fi
+echo "PASS default CMD: PID 1 is $init and reaps an orphan"
 docker rm -f "$container" >/dev/null
 docker image inspect --format 'Qualified image ID: {{.Id}}' "$image"
 docker image inspect --format 'Runtime image size (uncompressed bytes): {{.Size}}' "$image"

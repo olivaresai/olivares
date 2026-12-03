@@ -1,0 +1,547 @@
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+package sessions
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
+)
+
+// What one session reaches of its person's other sessions through the session tools
+// (cmd/olivares/sessionmcp_autonomy.go): it finds them, reads them and messages them, as
+// its launcher would in the console, and nothing of anyone else's.
+//
+// The rule is the run owner rule asked of two stored runs (sameLauncher): a session reaches
+// the sessions whose recorded launcher is its own recorded launcher, and only while the
+// person running it is that launcher (agentSender). Each session is then asked the
+// launcher's own permission on it, as its route asks: a folder the launcher lost leaves its
+// sessions out. Another person's session is reached only to message it, only when the
+// sending session's launcher named it as a peer, and only under Business oversight by an
+// administrator of it who is not acting on that person's own login (peerAdministeredBy).
+// Absent and unreached sessions answer the same concealed 404.
+const (
+	agentListDefault = 25
+	agentListMax     = 100
+	// agentScanMax bounds the run rows one list reads to fill its page.
+	agentScanMax = 1000
+	// agentMessageScanMax bounds the transcripts one search reads.
+	agentMessageScanMax = 20
+)
+
+// AgentSession is one session as another session of its person sees it.
+type AgentSession struct {
+	RunRef         string `json:"run_ref"`
+	SID            string `json:"sid,omitempty"`
+	Title          string `json:"title,omitempty"`
+	Tool           string `json:"tool"`
+	Model          string `json:"model,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	PermissionMode string `json:"permission_mode,omitempty"`
+	Status         string `json:"status"`
+	QueueHold      string `json:"queue_hold,omitempty"`
+	CanSteer       bool   `json:"can_steer"`
+	Branch         string `json:"branch,omitempty"`
+	WorktreePath   string `json:"worktree_path,omitempty"`
+	WorkspaceRef   string `json:"workspace,omitempty"`
+	RunOn          string `json:"run_on,omitempty"`
+	ParentRunRef   string `json:"parent_run_ref,omitempty"`
+	Relation       string `json:"relation,omitempty"`
+	Depth          int    `json:"delegation_depth"`
+	Self           bool   `json:"self,omitempty"`
+	CreatedAt      string `json:"created_at,omitempty"`
+	LastActivityAt string `json:"last_activity_at,omitempty"`
+	ConsolePath    string `json:"console_path"`
+}
+
+// AgentSessionFilter narrows a list. Status is a displayed state, or active (still at work)
+// or ended. Query matches the title, branch, folder, tool, model, run_ref and sid, and with
+// InMessages the text of the newest transcripts too.
+type AgentSessionFilter struct {
+	Workspace, Status, Branch, TitleContains, Query string
+	InMessages, IncludeDelegated                    bool
+	Limit                                           int
+	Cursor                                          string
+}
+
+// AgentSessionPage is one page of a list, newest first; Next continues it.
+type AgentSessionPage struct {
+	Items api.JSONArray[AgentSession] `json:"items"`
+	Next  string                      `json:"next,omitempty"`
+}
+
+var agentStatuses = map[string][]string{
+	"active":             {statePending, stateRunning, stateWaitingApproval},
+	"ended":              {stateStopped, stateFailed, stateCleaned, stateDeclined, stateExpired},
+	statePending:         {statePending},
+	stateRunning:         {stateRunning},
+	stateIdle:            {stateRunning},
+	stateWaitingApproval: {stateWaitingApproval},
+	stateStopped:         {stateStopped},
+	stateFailed:          {stateFailed},
+	stateCleaned:         {stateCleaned},
+	stateDeclined:        {stateDeclined},
+	stateExpired:         {stateExpired},
+}
+
+// ValidAgentStatus reports whether status is one a list filters by.
+func ValidAgentStatus(status string) bool {
+	_, ok := agentStatuses[status]
+	return status == "" || ok
+}
+
+func (m *Module) agentSessionOf(rec model.Record, lineage agentLineage, delegated bool, self string) AgentSession {
+	title := rec.String(colRunName)
+	if title == "" {
+		title = rec.String(colRunTitle)
+	}
+	tool := rec.String(colRunProfileDriver)
+	if tool == "" {
+		tool = providerDriverClaude
+	}
+	out := AgentSession{
+		RunRef: rec.String(colRunRef), SID: rec.String(colRunClaimSID), Title: title, Tool: tool,
+		Model: rec.String(colRunModelRef), Effort: rec.String(colEffort), PermissionMode: rec.String(colPermissionMode), Status: m.deriveRunState(rec),
+		CanSteer: queueCanSteer(rec), Branch: rec.String(colRunWorktreeBranch),
+		WorktreePath: rec.String(colRunWorkspacePath), WorkspaceRef: rec.String(colWorkspaceRef), RunOn: rec.String(colRunOn),
+		CreatedAt: rec.String(model.ColCreatedAt), LastActivityAt: rec.String(colLastActivityAt),
+		ConsolePath: noticePath(rec), Self: rec.String(colRunRef) == self,
+	}
+	if out.Model == "" {
+		out.Model = rec.String(colRunUsageModelRef)
+	}
+	if activityRunState(rec.String(colState)) || rec.String(colState) == stateStopped {
+		out.QueueHold = m.queueHold(rec)
+	}
+	if delegated {
+		out.ParentRunRef, out.Relation, out.Depth = lineage.parent, lineage.relation, lineage.depth
+	}
+	return out
+}
+
+// agentMatches is the metadata half of a list's filter.
+func (s AgentSession) agentMatches(f AgentSessionFilter) bool {
+	if f.Status != "" {
+		switch f.Status {
+		case "active":
+			if !activityRunState(s.Status) {
+				return false
+			}
+		case "ended":
+			if activityRunState(s.Status) {
+				return false
+			}
+		default:
+			if s.Status != f.Status {
+				return false
+			}
+		}
+	}
+	if f.TitleContains != "" && !strings.Contains(strings.ToLower(s.Title), strings.ToLower(f.TitleContains)) {
+		return false
+	}
+	if !f.IncludeDelegated && s.Relation == AgentRelationChild && !s.Self {
+		return false
+	}
+	return true
+}
+
+func (s AgentSession) queryMatches(needle string) bool {
+	if needle == "" {
+		return true
+	}
+	for _, field := range []string{s.Title, s.Branch, s.WorkspaceRef, s.Tool, s.Model, s.RunRef, s.SID, s.Status} {
+		if strings.Contains(strings.ToLower(field), needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// AgentSessions lists the calling session's person's own sessions, itself included, newest
+// first, that its launcher may read.
+func (m *Module) AgentSessions(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, f AgentSessionFilter) (AgentSessionPage, error) {
+	sender, err := m.agentSender(ctx, tenant, session, launcher)
+	if err != nil {
+		return AgentSessionPage{}, err
+	}
+	limit := f.Limit
+	switch {
+	case limit < 0 || limit > agentListMax:
+		return AgentSessionPage{}, badRequest("limit must be 1..100")
+	case limit == 0:
+		limit = agentListDefault
+	}
+	if !ValidAgentStatus(f.Status) {
+		return AgentSessionPage{}, badRequest("status must be active, ended or one session state")
+	}
+	filters := []model.Filter{eq(colRunLauncherUserID, sender.String(colRunLauncherUserID))}
+	if f.Workspace != "" {
+		filters = append(filters, eq(colWorkspaceRef, f.Workspace))
+	}
+	if f.Branch != "" {
+		filters = append(filters, eq(colRunWorktreeBranch, f.Branch))
+	}
+	if states := agentStatuses[f.Status]; len(states) > 0 {
+		filters = append(filters, model.Filter{Column: colState, Op: model.OpIn, Value: states})
+	}
+	after := ""
+	if f.Cursor != "" {
+		if _, err := model.ParseID(f.Cursor); err != nil {
+			return AgentSessionPage{}, badRequest("cursor must be the next value of the previous page")
+		}
+		after = f.Cursor
+	}
+	needle := strings.ToLower(strings.TrimSpace(f.Query))
+	page := AgentSessionPage{Items: []AgentSession{}}
+	scanned, transcripts := 0, 0
+	for scanned < agentScanMax {
+		q := model.Query{Filters: slices.Clone(filters), Sort: []model.Sort{{Column: model.ColID, Desc: true}}, Limit: 200}
+		if after != "" {
+			q.Filters = append(q.Filters, model.Filter{Column: model.ColID, Op: model.OpLt, Value: after})
+		}
+		var recs []model.Record
+		var more bool
+		err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(runKind)
+			if err != nil {
+				return err
+			}
+			var p model.Page
+			recs, p, err = repo.List(ctx, q)
+			more = p.HasMore
+			return err
+		})
+		if err != nil {
+			return AgentSessionPage{}, err
+		}
+		lineages := m.agentLineageRefs(ctx, tenant, recs)
+		for _, rec := range recs {
+			scanned++
+			after = rec.String(model.ColID)
+			if !m.sessionPeerReadable(ctx, tenant, launcher, rec) {
+				continue
+			}
+			lineage, delegated := lineages[rec.String(colRunRef)]
+			s := m.agentSessionOf(rec, lineage, delegated, sender.String(colRunRef))
+			if !s.agentMatches(f) {
+				continue
+			}
+			if !s.queryMatches(needle) {
+				if !f.InMessages || transcripts >= agentMessageScanMax || !m.agentOutputReadable(ctx, tenant, launcher, rec) {
+					continue
+				}
+				transcripts++
+				found, err := m.runMessages(ctx, tenant, rec.String(colRunRef), messageQuery{all: true, needle: needle, limit: 1})
+				if err != nil || found.Total == 0 {
+					continue
+				}
+			}
+			page.Items = append(page.Items, s)
+			if len(page.Items) == limit {
+				page.Next = after
+				return page, nil
+			}
+		}
+		if !more || len(recs) == 0 {
+			return page, nil
+		}
+	}
+	// The scan bound ended the page early: the next page starts where the scan stopped.
+	page.Next = after
+	return page, nil
+}
+
+func (m *Module) agentOutputReadable(ctx context.Context, tenant model.TenantID, launcher auth.Principal, rec model.Record) bool {
+	resource := runResource(rec)
+	return m.WorkAuthorizer.Authorize(ctx, auth.Request{Principal: launcher, Tenant: tenant, Permission: permRunOutput, Resource: resource}).Allow
+}
+
+// resolveAgentTarget finds the run ref names: a run_ref, or the newest run of an osn_
+// session id. Whose it is the caller asks next (agentReach).
+func (m *Module) resolveAgentTarget(ctx context.Context, tenant model.TenantID, ref string) (model.Record, error) {
+	if !strings.HasPrefix(ref, "osn_") {
+		return m.loadRun(ctx, tenant, ref)
+	}
+	if !validCanonicalSID(ref) {
+		return nil, notFoundErr()
+	}
+	var rec model.Record
+	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		recs, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colRunClaimSID, ref)},
+			Sort: []model.Sort{{Column: model.ColID, Desc: true}}, Limit: 1})
+		if err != nil {
+			return err
+		}
+		if len(recs) == 0 {
+			return notFoundErr()
+		}
+		rec = recs[0]
+		return nil
+	})
+	return rec, err
+}
+
+// AgentSession reads one of the calling session's person's own sessions, by run_ref or
+// sid. act asks for what an act on it needs: the launcher's write permission on it, a
+// session still able to take messages, and not another person's login.
+func (m *Module) AgentSession(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, ref string, act bool) (AgentSession, error) {
+	sender, target, err := m.agentReach(ctx, tenant, session, launcher, ref, false)
+	if err != nil {
+		return AgentSession{}, err
+	}
+	if act {
+		if err := m.agentMayAct(ctx, tenant, launcher, target); err != nil {
+			return AgentSession{}, err
+		}
+	}
+	lineages := m.agentLineageRefs(ctx, tenant, []model.Record{target})
+	lineage, delegated := lineages[target.String(colRunRef)]
+	return m.agentSessionOf(target, lineage, delegated, sender.String(colRunRef)), nil
+}
+
+// agentReach is the reach rule of the file comment: the sender's own run and the target it
+// reaches, or the concealed 404. peer admits another person's session the sender's launcher
+// named as a peer, under Business oversight (a send only).
+func (m *Module) agentReach(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, ref string, peer bool) (model.Record, model.Record, error) {
+	sender, err := m.agentSender(ctx, tenant, session, launcher)
+	if err != nil {
+		return nil, nil, err
+	}
+	target, err := m.resolveAgentTarget(ctx, tenant, strings.TrimSpace(ref))
+	if err != nil {
+		return nil, nil, notFoundErr()
+	}
+	reachable := m.sessionPeerReadable(ctx, tenant, launcher, target) || (peer && m.agentPeerAdmitted(ctx, tenant, launcher, sender, target))
+	if !reachable {
+		return nil, nil, notFoundErr()
+	}
+	switch {
+	case target.String(colRunRef) == sender.String(colRunRef) || sameLauncher(sender, target):
+	case peer && m.agentPeerAdmitted(ctx, tenant, launcher, sender, target):
+	default:
+		return nil, nil, notFoundErr()
+	}
+	return sender, target, nil
+}
+
+// agentPeerAdmitted is the one way to another person's session: named by the sender's
+// launcher in its peers, under Business oversight, and administered by the launcher by the
+// owner rule, never on that person's own login.
+func (m *Module) agentPeerAdmitted(ctx context.Context, tenant model.TenantID, launcher auth.Principal, sender, target model.Record) bool {
+	sid := target.String(colRunClaimSID)
+	peers, valid := readRunPeers(sender)
+	if !valid || sid == "" || !m.overseesOthers() {
+		return false
+	}
+	listed := false
+	for _, p := range peers {
+		listed = listed || p == sid
+	}
+	return listed && m.peerAdministeredBy(ctx, tenant, launcher, target)
+}
+
+// agentMayAct asks what every act on a session asks: the launcher's write permission on it,
+// no other person's own login, and a session that still takes messages.
+func (m *Module) agentMayAct(ctx context.Context, tenant model.TenantID, launcher auth.Principal, target model.Record) error {
+	resource := runResource(target)
+	if !m.WorkAuthorizer.Authorize(ctx, auth.Request{Principal: launcher, Tenant: tenant, Permission: permRunWrite, Resource: resource}).Allow {
+		return forbiddenErr("your launcher may not message or steer that session")
+	}
+	if err := m.refuseAnotherPersonsRun(ctx, tenant, target, launcher); err != nil {
+		return forbiddenErr("that session runs on another person's own login; only that person acts on it")
+	}
+	switch {
+	case target.String(colState) == stateCleaned:
+		return conflictErr("a released session takes no messages")
+	case runHasWorkBinding(target):
+		return conflictErr("a session started by a work item takes messages through its work lease")
+	}
+	return nil
+}
+
+// The delivery modes of a session send.
+const (
+	AgentSendAuto    = "auto"
+	AgentSendQueue   = "queue"
+	AgentSendSteer   = "steer"
+	AgentSendRestart = "restart"
+	AgentSendInbox   = "inbox"
+	// agentSendResume is what auto and restart do with a stopped session: the message waits
+	// first in its queue, and the resume sends it.
+	agentSendResume = "resume"
+)
+
+// ValidAgentSendMode reports whether mode is a delivery a send names.
+func ValidAgentSendMode(mode string) bool {
+	switch mode {
+	case AgentSendAuto, AgentSendQueue, AgentSendSteer, AgentSendRestart, AgentSendInbox:
+		return true
+	}
+	return false
+}
+
+// AgentDelivery says what a send did: Mode is input, steer, queue, restart or resume.
+// Resume asks the caller to resume the session as its launcher: that needs the launcher's
+// own credential, which the session tools hold and this module does not; the resume sends
+// the message waiting first in its queue.
+type AgentDelivery struct {
+	RunRef    string `json:"run_ref"`
+	SID       string `json:"sid,omitempty"`
+	Mode      string `json:"delivered_as"`
+	QueueID   string `json:"queue_id,omitempty"`
+	QueueHold string `json:"queue_hold,omitempty"`
+	Resume    bool   `json:"resume_required,omitempty"`
+}
+
+// claudeClearCommand is Claude Code's own command that starts a fresh conversation.
+const claudeClearCommand = "/clear"
+
+// AgentDeliver sends text from the calling session into another session's conversation: at
+// once when it is idle, into its running turn (steer), after its turn (queue), after
+// interrupting it (restart), or by resuming it when it stopped (auto). The message names the
+// sender, so the receiver can answer it. fresh asks the tool to start a fresh conversation
+// first, where the tool has a command for it.
+func (m *Module) AgentDeliver(ctx context.Context, tenant model.TenantID, session, launcher auth.Principal, ref, text, mode string, fresh bool) (AgentDelivery, error) {
+	if mode == "" {
+		mode = AgentSendAuto
+	}
+	if !ValidAgentSendMode(mode) || mode == AgentSendInbox {
+		return AgentDelivery{}, badRequest("mode must be auto, queue, steer or restart")
+	}
+	if strings.TrimSpace(text) == "" {
+		return AgentDelivery{}, badRequest("text must hold the message")
+	}
+	sender, target, err := m.agentReach(ctx, tenant, session, launcher, ref, true)
+	if err != nil {
+		return AgentDelivery{}, err
+	}
+	if target.String(colRunRef) == sender.String(colRunRef) {
+		return AgentDelivery{}, badRequest("a session does not message itself")
+	}
+	if err := m.agentMayAct(ctx, tenant, launcher, target); err != nil {
+		return AgentDelivery{}, err
+	}
+	if fresh && (target.String(colRunProfileDriver) != "" && target.String(colRunProfileDriver) != providerDriverClaude || Transport(target.String(colTransport)) != TransportStreamJSON) {
+		return AgentDelivery{}, conflictErr(toolDisplayName(target.String(colRunProfileDriver)) + " has no command for a fresh conversation in a running session; start one with olivares_session_launch instead")
+	}
+	body := "Message from the Olivares AI session " + session.SessionIdentity + " (run_ref " + sender.String(colRunRef) +
+		"); answer it with olivares_session_send to that run_ref.\n\n" + text
+	if !queueText(body) {
+		return AgentDelivery{}, badRequest("text must hold some words, within the size a direct send takes")
+	}
+	runRef := target.String(colRunRef)
+	hold, steer := m.queueHold(target), queueCanSteer(target)
+	effective := mode
+	switch {
+	case mode == AgentSendAuto && hold == queueHoldStopped, mode == AgentSendRestart && hold == queueHoldStopped:
+		effective = agentSendResume
+	case mode == AgentSendAuto && hold == queueHoldTurn && steer:
+		effective = AgentSendSteer
+	case mode == AgentSendAuto:
+		effective = AgentSendQueue
+	case mode == AgentSendSteer && hold == queueHoldStopped:
+		return AgentDelivery{}, conflictErr("that session is not running; send with mode auto to resume it")
+	case mode == AgentSendSteer && !steer:
+		return AgentDelivery{}, conflictErr(toolDisplayName(target.String(colRunProfileDriver)) + " cannot take a message into a running turn; send with mode queue, or restart to interrupt it")
+	case mode == AgentSendRestart && hold != queueHoldTurn:
+		effective = AgentSendQueue
+	}
+	out := AgentDelivery{RunRef: runRef, SID: target.String(colRunClaimSID), Mode: effective}
+	queuedBy := agentActor(session)
+	switch effective {
+	case AgentSendRestart:
+		if _, err := m.interruptRun(ctx, tenant, runRef, queuedBy, model.ActorAgent); err != nil {
+			return AgentDelivery{}, err
+		}
+		if fresh {
+			if _, err := m.sendTextInputAttempt(ctx, tenant, runRef, claudeClearCommand, false); err != nil {
+				return AgentDelivery{}, err
+			}
+		}
+		if _, err := m.sendTextInputAttempt(ctx, tenant, runRef, body, false); err != nil {
+			return AgentDelivery{}, err
+		}
+	default:
+		if fresh && hold == "" {
+			if _, err := m.sendTextInputAttempt(ctx, tenant, runRef, claudeClearCommand, false); err != nil {
+				return AgentDelivery{}, err
+			}
+		}
+		var created model.Record
+		err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+			runs, err := sc.Ext(runKind)
+			if err != nil {
+				return err
+			}
+			run, err := findRunRec(ctx, runs, runRef)
+			if err != nil {
+				return err
+			}
+			created, err = insertAgentQueued(ctx, sc, run, queuedBy, body, effective == AgentSendSteer || effective == agentSendResume)
+			return err
+		})
+		if err != nil {
+			return AgentDelivery{}, err
+		}
+		out.QueueID = created.String(model.ColID)
+		switch effective {
+		case AgentSendSteer:
+			release, err := m.rt.lockRunContext(ctx, queueLockKey(tenant, runRef))
+			if err != nil {
+				return AgentDelivery{}, err
+			}
+			_, err = m.sendQueued(ctx, tenant, runRef, out.QueueID)
+			release()
+			if err != nil {
+				return AgentDelivery{}, err
+			}
+			out.QueueID = ""
+		case agentSendResume:
+			out.Resume = true
+		default:
+			m.drainRunQueue(context.WithoutCancel(ctx), tenant, runRef)
+		}
+	}
+	if rec, err := m.loadRun(ctx, tenant, runRef); err == nil {
+		out.QueueHold = m.queueHold(rec)
+	}
+	if err := m.AuditAgentAct(ctx, tenant, session, "send", runRef, map[string]any{"mode": mode, "delivered_as": effective, "fresh_context": fresh}); err != nil {
+		m.warnf("sessions: a session send was not recorded", "run_ref", runRef, "err", redactErr(err))
+	}
+	return out, nil
+}
+
+// AgentStatusCode is the HTTP status of a refusal, for the session tools: a refusal keeps its
+// own status and words, an ended turn is 401, anything else is 500 with words of its own (a
+// store error's text is not shown).
+func AgentStatusCode(err error) (int, string) {
+	var re *runErr
+	var coded interface{ HTTPStatusCode() int }
+	switch {
+	case err == nil:
+		return http.StatusOK, ""
+	case errors.As(err, &re):
+		return re.status, re.msg
+	case errors.As(err, &coded) && coded.HTTPStatusCode() != http.StatusInternalServerError:
+		// A refusal that names its status (an edition's 501, an unavailable 503) is the
+		// caller's to read; an internal error is not.
+		return coded.HTTPStatusCode(), err.Error()
+	case errors.Is(err, auth.ErrUnauthenticated), errors.Is(err, auth.ErrSessionAccessEnded), errors.Is(err, auth.ErrSessionCredentialExpired):
+		return http.StatusUnauthorized, "The session turn has ended"
+	}
+	return http.StatusInternalServerError, "the session could not be reached; try again"
+}

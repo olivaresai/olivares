@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -21,8 +21,10 @@ ROOT="${OLIVARES_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 [ -n "$ROOT" ] || cannot "cannot resolve repository root"
 cd "$ROOT" || cannot "cannot enter $ROOT"
 
+# language-data-begin: name of a private design record, which is kept in Spanish
 VERDICT="$ROOT/design/ADJUDICACION-0022-SALIDA-1-2026-08-18.md"
-[ -f "$VERDICT" ] || fail "verdict file missing: design/ADJUDICACION-0022-SALIDA-1-2026-08-18.md"
+# language-data-end
+[ -f "$VERDICT" ] || fail "verdict file missing: $VERDICT"
 grep -q 'Salida 1' "$VERDICT" || fail "verdict does not name Exit 1"
 grep -q '0022-exit: 1' "$VERDICT" || fail "verdict lost the machine Exit 1 marker"
 if grep -qE '0022-exit: [23]' "$VERDICT"; then
@@ -58,8 +60,8 @@ fi
 
 flight='body_sha256|billing_period|fragment_kind|normalized_json|cohort_hash|settlement_amount'
 # Only flag those names when they sit in an INSERT that names the published tables.
-# Sin la tuberia final a grep: bajo pipefail devuelve 141 CUANDO ACIERTA, porque grep
-# cierra el tubo en la primera coincidencia y le manda SIGPIPE al awk.
+# Without the final pipe to grep: under pipefail it returns 141 WHEN IT SUCCEEDS, because grep
+# closes the pipe at the first match and sends SIGPIPE to awk.
 _insert_lines="$(awk '
   BEGIN { ign=0 }
   /INSERT INTO dodo_line_grants|INSERT OR IGNORE INTO dodo_cohort_fragments/ { ign=1 }

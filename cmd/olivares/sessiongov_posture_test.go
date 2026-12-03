@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,8 +12,8 @@ import (
 	"net/http"
 	"testing"
 
+	coreadmission "github.com/olivaresai/olivares/core/admission"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/finops"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -113,9 +113,9 @@ func TestSessionLaunchGate_AdmissionNeverFollowsTheLaunchPosture(t *testing.T) {
 			if len(spy.seen) != 1 {
 				t.Fatalf("Reserve called %d time(s), want exactly 1", len(spy.seen))
 			}
-			if got := spy.seen[0].Unreachable; got != finops.UnreachableDeny {
+			if got := spy.seen[0].Unreachable; got != coreadmission.UnreachableDeny {
 				t.Fatalf("admission Unreachable = %q under a %s launch gate, want %q: admission must "+
-					"not read the launch-gate posture", got, c.posture, finops.UnreachableDeny)
+					"not read the launch-gate posture", got, c.posture, coreadmission.UnreachableDeny)
 			}
 			if got := spy.seen[0].EstimateMicroUSD; got != 0 {
 				t.Fatalf("a launch asked admission to hold %d µUSD: a launch never learns its cost, "+
@@ -132,26 +132,26 @@ func TestSessionLaunchGate_AdmissionNeverFollowsTheLaunchPosture(t *testing.T) {
 // the module does (fakeAdmissionReserve mirrors the module's unreachable refusal), so the
 // recorded field and the resulting decision are both real.
 type spyAdmissionBudget struct {
-	chk  finops.BudgetCheck
+	chk  coreadmission.BudgetCheck
 	err  error
-	seen []finops.AdmissionRequest
+	seen []coreadmission.AdmissionRequest
 	// reserveErr, when set, is the error Reserve returns: admission could not answer the
 	// request at all, which is not the refusal of an unreachable ledger.
 	reserveErr error
 }
 
-func (s *spyAdmissionBudget) CheckBudget(context.Context, model.TenantID, finops.SpendDims) (finops.BudgetCheck, error) {
+func (s *spyAdmissionBudget) CheckBudget(context.Context, model.TenantID, coreadmission.SpendDims) (coreadmission.BudgetCheck, error) {
 	return s.chk, s.err
 }
 
-func (s *spyAdmissionBudget) CheckSpendLimit(context.Context, model.TenantID, string, []string) (finops.SpendLimitCheck, error) {
-	return finops.SpendLimitCheck{Allowed: true}, nil
+func (s *spyAdmissionBudget) CheckSpendLimit(context.Context, model.TenantID, string, []string) (coreadmission.SpendLimitCheck, error) {
+	return coreadmission.SpendLimitCheck{Allowed: true}, nil
 }
 
-func (s *spyAdmissionBudget) Reserve(_ context.Context, _ model.TenantID, req finops.AdmissionRequest) (finops.Reservation, error) {
+func (s *spyAdmissionBudget) Reserve(_ context.Context, _ model.TenantID, req coreadmission.AdmissionRequest) (coreadmission.Reservation, error) {
 	s.seen = append(s.seen, req)
 	if s.reserveErr != nil {
-		return finops.Reservation{}, s.reserveErr
+		return coreadmission.Reservation{}, s.reserveErr
 	}
 	return fakeAdmissionReserve(s.chk, s.err, req)
 }
@@ -211,7 +211,7 @@ func TestSessionLaunchGate_BudgetCapDeniesRegardlessOfAvailabilityPosture(t *tes
 		for _, action := range actions {
 			t.Run(posture.String()+"/"+action.name, func(t *testing.T) {
 				g := &sessionLaunchGate{
-					fin:           fakeBudget{chk: finops.BudgetCheck{Allowed: false, Action: action.name}},
+					fin:           fakeBudget{chk: coreadmission.BudgetCheck{Allowed: false, Action: action.name}},
 					budgetPosture: posture,
 				}
 				dec, err := g.Authorize(context.Background(), "t1", sessions.LaunchIntent{PermissionMode: "default"})

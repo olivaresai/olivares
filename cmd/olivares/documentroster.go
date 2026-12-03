@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -18,9 +17,22 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/knowledge"
 	"github.com/olivaresai/olivares/sdk"
 )
+
+type knowledgeSourceSyncResult struct {
+	DocsSynced      int
+	DocsDeleted     int
+	DocsSkipped     int
+	DeletesWithheld string
+	Errors          []string
+}
+
+type knowledgeSourceRegistry interface {
+	AddSource(name string, src contentsource.Source) contentsource.Source
+	RemoveSource(name string) contentsource.Source
+	SyncSource(ctx context.Context, tenant model.TenantID, actor auth.Principal, kb model.ID, sourceName string) (knowledgeSourceSyncResult, error)
+}
 
 // Knowledge document sources share the durable source roster with observation
 // sources. A row whose kind is a document connector is not registered with the
@@ -64,11 +76,11 @@ func documentCredentialMissing(def model.SourceDef) bool {
 func checkDocumentSettings(cfg map[string]string) error {
 	if v := strings.TrimSpace(cfg["max_delete_percent"]); v != "" {
 		if n, err := strconv.Atoi(v); err != nil || n < 0 || n > 100 {
-			return fmt.Errorf("%w: max_delete_percent must be a whole number from 0 to 100", auth.ErrBadSourceDef)
+			return auth.ClientErrorf(auth.ErrBadSourceDef, "max_delete_percent must be a whole number from 0 to 100")
 		}
 	}
 	if v := strings.TrimSpace(cfg["kb"]); v != "" && model.ID(v).IsZero() {
-		return fmt.Errorf("%w: kb must be a knowledge base id", auth.ErrBadSourceDef)
+		return auth.ClientErrorf(auth.ErrBadSourceDef, "kb must be a knowledge base id")
 	}
 	return nil
 }
@@ -76,20 +88,25 @@ func checkDocumentSettings(cfg map[string]string) error {
 // useKnowledge binds the module document rows are wired into and the extractor
 // the file-server connector uses. Without it a document row is rejected with a
 // reason, never silently dropped.
-func (sr *sourceReconciler) useKnowledge(mod *knowledge.Module, richDoc contentsource.RichDocExtractor) {
+func (sr *sourceReconciler) useKnowledge(mod knowledgeSourceRegistry, richDoc contentsource.RichDocExtractor) {
 	sr.mu.Lock()
 	defer sr.mu.Unlock()
 	sr.knowledge, sr.richDoc = mod, richDoc
 	sr.schedules, sr.stopSchedules = context.WithCancel(context.Background())
 }
 
-// stopDocumentSchedules ends every scheduled document sync (engine shutdown).
-func (sr *sourceReconciler) stopDocumentSchedules() {
+// stopDocumentSchedules ends every scheduled document sync (engine shutdown) and waits for them
+// until ctx ends: they read the store, which the engine closes next. A wait that passes the bound
+// names them. The wait runs outside sr.mu: a sync that is reopening its source takes it.
+func (sr *sourceReconciler) stopDocumentSchedules(ctx context.Context) error {
 	sr.mu.Lock()
-	defer sr.mu.Unlock()
 	if sr.stopSchedules != nil {
 		sr.stopSchedules()
 	}
+	sr.mu.Unlock()
+	finished := make(chan struct{})
+	go func() { sr.scheduled.Wait(); close(finished) }()
+	return waitStopped(ctx, "the scheduled document syncs", finished)
 }
 
 // openDocumentSource builds a document connector for def, resolves its secret
@@ -168,8 +185,8 @@ func (sr *sourceReconciler) removeAppliedLocked(ctx context.Context, app applied
 // or sync.
 func (sr *sourceReconciler) scheduleDocumentSync(def model.SourceDef) context.CancelFunc {
 	kb := strings.TrimSpace(def.Config["kb"])
-	if kb == "" || sr.schedules == nil {
-		return nil
+	if kb == "" || sr.schedules == nil || sr.schedules.Err() != nil {
+		return nil // no schedule, or the engine is stopping (stopDocumentSchedules ran)
 	}
 	actor, err := auth.NewSystemOperator("sources/schedule", "scheduled sync of a document source")
 	if err != nil {
@@ -178,7 +195,9 @@ func (sr *sourceReconciler) scheduleDocumentSync(def model.SourceDef) context.Ca
 	}
 	ctx, stop := context.WithCancel(sr.schedules)
 	every := time.Duration(def.PollSeconds) * time.Second
+	sr.scheduled.Add(1) // under sr.mu, as stopDocumentSchedules' cancel: no Add after the engine stops
 	go func() {
+		defer sr.scheduled.Done()
 		for {
 			sr.runDocumentSync(ctx, actor, def, model.ID(kb))
 			if every <= 0 {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,9 +11,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/go-chi/chi/v5"
+
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
@@ -37,6 +43,13 @@ func boundHarness(t *testing.T) (*Module, model.TenantID, *fakeRunner, *counting
 		WithProviderSecretVault(vault), WithProviderProbe(probe))
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	rec := mustCreateRecord(t, m, tenant, anthropicInput("Anthropic (prod)"))
+	// An organization key shared with everyone (Engineer): these tests are about how a bound
+	// key runs, not about who may use it.
+	shared := true
+	rec, err := m.PatchProviderRecord(context.Background(), tenant, rec.Ref, ProviderRecordPatch{Shared: &shared, Actor: testActor()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	configHome, userHome, _, _ := twoHomes(t)
 	prof := mustCreateProfile(t, m, tenant, CreateProfileInput{
 		Driver: "claude", ConfigHome: configHome, UserHome: userHome, DisplayName: "bound",
@@ -53,8 +66,9 @@ func launchBound(m *Module, tenant model.TenantID, prof ProviderProfile) (runDTO
 }
 
 // The whole point of provider records, in one test: the operator registered a credential,
-// bound it to a profile, and the child receives exactly that credential — with no
-// host environment variable involved.
+// bound it to a profile, and the session runs on exactly that credential — with no host
+// environment variable involved. The child holds a session token where its tool reads the
+// key; the session proxy holds the key itself (provider_key_held.go).
 func TestBoundRecord_LaunchInjectsTheRegisteredCredential(t *testing.T) {
 	t.Parallel()
 	m, tenant, runner, host, _, rec, prof := boundHarness(t)
@@ -64,8 +78,11 @@ func TestBoundRecord_LaunchInjectsTheRegisteredCredential(t *testing.T) {
 		t.Fatalf("createRun: %v", err)
 	}
 	spec := runner.lastSpec()
-	if v, ok := envValue(spec, "ANTHROPIC_API_KEY"); !ok || v != testProviderKey {
-		t.Fatalf("ANTHROPIC_API_KEY = %q,%v — the bound record's credential must reach the child", v, ok)
+	if v, ok := envValue(spec, "ANTHROPIC_API_KEY"); !ok || !strings.HasPrefix(v, sessionTokenPrefix) {
+		t.Fatalf("ANTHROPIC_API_KEY holds a session token = %v, present = %v", strings.HasPrefix(v, sessionTokenPrefix), ok)
+	}
+	if spec.NetworkPolicy == nil || string(spec.NetworkPolicy.ProviderKey) != testProviderKey {
+		t.Fatal("the session proxy does not hold the bound record's key")
 	}
 	// The HOST-wide source was never consulted: a bound record is the answer, not a
 	// preference applied on top of one.
@@ -84,7 +101,7 @@ func TestBoundRecord_LaunchInjectsTheRegisteredCredential(t *testing.T) {
 		t.Fatalf("the run DTO leaks the credential: %s", raw)
 	}
 	// The snapshot persisted with the run names the record, which is how "which
-	// credential authorised this session" stays answerable afterwards.
+	// credential authorized this session" stays answerable afterwards.
 	stored, err := m.loadRun(context.Background(), tenant, dto.RunRef)
 	if err != nil {
 		t.Fatal(err)
@@ -94,8 +111,9 @@ func TestBoundRecord_LaunchInjectsTheRegisteredCredential(t *testing.T) {
 	}
 }
 
-// The session proxy forwards only the record's key: the launch pins its SHA-256 in the
-// network policy and reports a refused key as a finding on the run's core Session.
+// The session proxy forwards only the session's own credential, its token, with the record's
+// key in its place: the launch pins the token's SHA-256 in the network policy and reports a
+// refused key as a finding on the run's core Session.
 func TestBoundRecord_LaunchPinsTheRegisteredKeyInTheProxyPolicy(t *testing.T) {
 	t.Parallel()
 	m, tenant, runner, _, _, _, prof := boundHarness(t)
@@ -103,9 +121,11 @@ func TestBoundRecord_LaunchPinsTheRegisteredKeyInTheProxyPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("createRun: %v", err)
 	}
-	policy := runner.lastSpec().NetworkPolicy
-	if policy == nil || policy.CredentialSHA256 != sha256.Sum256([]byte(testProviderKey)) {
-		t.Fatalf("the launch's network policy does not pin the record's key: %+v", policy)
+	spec := runner.lastSpec()
+	token, _ := envValue(spec, "ANTHROPIC_API_KEY")
+	policy := spec.NetworkPolicy
+	if policy == nil || token == "" || policy.CredentialSHA256 != sha256.Sum256([]byte(token)) || string(policy.ProviderKey) != testProviderKey {
+		t.Fatal("the launch's network policy does not pin the session's token with the record's key behind it")
 	}
 	if policy.OnRefusal == nil {
 		t.Fatal("a refused key is not reported: the launch set no refusal callback")
@@ -169,6 +189,71 @@ func TestBoundRecord_RevokedRefusesTheLaunch(t *testing.T) {
 	if launchCount(runner) != 0 {
 		t.Fatal("a denied launch started a child")
 	}
+}
+
+// A disabled record refuses every use and says so, keeps its binding, comes back with one
+// action, and leaves the record's other changes open. Revoked stays final.
+func TestBoundRecord_DisabledRefusesUntilEnabled(t *testing.T) {
+	t.Parallel()
+	m, tenant, runner, _, _, rec, prof := boundHarness(t)
+	ctx := context.Background()
+	operator := testActor()
+	access := &fakeProfileAccess{}
+	access.grant(tenant, operator.UserID, prof.Ref)
+	m.rt.ProfileAccess = access
+	patchState := func(want int, state string, holds auth.Permission) string {
+		t.Helper()
+		route := chi.NewRouteContext()
+		route.URLParams.Add("ref", rec.Ref)
+		r := httptest.NewRequest(http.MethodPatch, "/v1/m/sessions/providers/"+rec.Ref, strings.NewReader(`{"state":"`+state+`"}`))
+		w := httptest.NewRecorder()
+		m.handlePatchProviderRecord(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route)),
+			api.ModuleContext{Tenant: tenant, Principal: operator, Admission: func(_ context.Context, q auth.Request) bool {
+				return q.Permission == holds
+			}})
+		if w.Code != want {
+			t.Fatalf("PATCH state %q = %d, want %d: %s", state, w.Code, want, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	setState := func(want int, state string) string { return patchState(want, state, permProviderAdmin) }
+
+	// A writer who may rename or rotate may not switch the provider off or back on.
+	patchState(http.StatusForbidden, ProviderRecordDisabled, permProviderWrite)
+	setState(http.StatusBadRequest, "paused")
+	if body := setState(http.StatusOK, ProviderRecordDisabled); !strings.Contains(body, `"state":"disabled"`) {
+		t.Fatalf("the record must show its state: %s", body)
+	}
+	_, err := launchBound(m, tenant, prof)
+	var re *runErr
+	if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "disabled") {
+		t.Fatalf("launch under a disabled provider = %v, want 409 naming the cause", err)
+	}
+	if launchCount(runner) != 0 {
+		t.Fatal("a refused launch started a child")
+	}
+	if _, err := m.TestProviderRecord(ctx, tenant, rec.Ref, false); !errors.Is(err, ErrProviderRecordDisabled) {
+		t.Fatalf("testing a disabled provider = %v, want ErrProviderRecordDisabled", err)
+	}
+	key := "sk-" + "synthetic-key-rotated-while-disabled"
+	if _, err := m.PatchProviderRecord(ctx, tenant, rec.Ref, ProviderRecordPatch{APIKey: &key, Actor: testActor()}); err != nil {
+		t.Fatalf("a disabled provider's key can still be replaced: %v", err)
+	}
+
+	setState(http.StatusOK, ProviderRecordActive)
+	if _, err := launchBound(m, tenant, prof); err != nil {
+		t.Fatalf("launch after enabling: %v", err)
+	}
+	for _, verb := range []string{"disable", "enable"} {
+		if got := acctAuditsOf(t, m, tenant, "sessions.provider_record."+verb); len(got) != 1 {
+			t.Fatalf("%s audited %d times, want once", verb, len(got))
+		}
+	}
+
+	if _, err := m.RevokeProviderRecord(ctx, testActor(), tenant, rec.Ref); err != nil {
+		t.Fatal(err)
+	}
+	setState(http.StatusConflict, ProviderRecordActive)
 }
 
 // Two endpoints for one launch is a conflict, not an ordering. Choosing silently
@@ -396,4 +481,104 @@ func envByName(env []EnvVar, name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// chatTool is a session's fake tool: started, it sends the model one chat request at the
+// endpoint and with the credential its environment names, as Claude Code does on the
+// first turn of «Hola». Each request's outcome goes to sent.
+type chatTool struct {
+	fakeRunner
+	sent chan error
+}
+
+func (c *chatTool) Launch(ctx context.Context, spec LaunchSpec) (Process, error) {
+	p, err := c.fakeRunner.Launch(ctx, spec)
+	if err != nil {
+		return p, err
+	}
+	base, _ := envValue(spec, "ANTHROPIC_BASE_URL")
+	token, _ := envValue(spec, "ANTHROPIC_API_KEY")
+	go func() {
+		req, err := http.NewRequest(http.MethodPost, strings.TrimRight(base, "/")+"/v1/messages",
+			strings.NewReader(`{"model":"claude-sonnet-4-5","max_tokens":64,"messages":[{"role":"user","content":"Hola"}]}`))
+		if err == nil {
+			req.Header.Set("X-Api-Key", token)
+			req.Header.Set("Content-Type", "application/json")
+			var res *http.Response
+			if res, err = http.DefaultClient.Do(req); err == nil {
+				_ = res.Body.Close()
+			}
+		}
+		c.sent <- err
+	}()
+	return p, nil
+}
+
+// TestAMembersSessionOnAnAssignedProviderReachesItsModel (P8b, row 50): an administrator
+// adds a provider key and assigns its profile; a person who is not an administrator starts a
+// session on it with «Hola». Within ten seconds the model receives a chat request from the
+// session, carrying the session's own token and never the stored key, which stays in the
+// server. The same launch by a colleague the profile was not assigned to is refused.
+func TestAMembersSessionOnAnAssignedProviderReachesItsModel(t *testing.T) {
+	type seen struct{ path, apiKey, body string }
+	got := make(chan seen, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body bytes.Buffer
+		_, _ = body.ReadFrom(r.Body)
+		got <- seen{path: r.URL.Path, apiKey: r.Header.Get("X-Api-Key"), body: body.String()}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"type":"message","role":"assistant","content":[{"type":"text","text":"Hola"}]}`))
+	}))
+	defer upstream.Close()
+
+	tool := &chatTool{sent: make(chan error, 4)}
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(tool), WithCredentialSource(&countingCredentialSource{}),
+		WithProviderSecretVault(newFakeVault()), WithProviderProbe(&fakeProbe{}))
+	m.UseExecutionEnvironmentRef(testEnvRef)
+	h := newHarness(t, m)
+	root := h.adminLogin()
+	tenant := h.createOrg(root, "arnela")
+	ana := h.userToken(root, tenant, "ana@arnela.test", auth.RoleEditor)
+	luis := h.userToken(root, tenant, "luis@arnela.test", auth.RoleEditor)
+	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{Kind: ProviderKindAnthropic, DisplayName: "Contabilidad", BaseURL: upstream.URL, APIKey: testProviderKey})
+	configHome, userHome, _, _ := twoHomes(t)
+	prof := mustCreateProfile(t, m, tenant, CreateProfileInput{
+		Driver: "claude", ConfigHome: configHome, UserHome: userHome, DisplayName: "Contabilidad",
+		AuthSource: AuthSourceManagedInjection, ProviderRecordRef: rec.Ref,
+	})
+	access := &fakeProfileAccess{}
+	access.grantBearer(t, h, tenant, ana, prof.Ref, "tool:claude")
+	access.limit(prof.Ref)
+	m.rt.ProfileAccess = access
+	launch := func(token string) resp {
+		return h.doJSON("POST", "/v1/m/sessions/runs", token, map[string]any{"provider_profile_ref": prof.Ref, "transport": "stream-json", "permission_mode": "default", "isolation": "native"}, tenantHdr(tenant))
+	}
+
+	access.deny() // nothing denied: the profile is assigned (limited) and Ana is in its scope
+	started := time.Now()
+	if r := launch(ana); r.code != http.StatusCreated {
+		t.Fatalf("Ana starts a session on the assigned provider = %d %s, want 201", r.code, r.raw)
+	}
+	select {
+	case req := <-got:
+		if took := time.Since(started); took > 10*time.Second {
+			t.Fatalf("the model received the session's first request %s after the start, want within 10 s", took)
+		}
+		if req.path != "/v1/messages" || !strings.Contains(req.body, "Hola") {
+			t.Fatalf("the model received %s %q, want the chat request", req.path, req.body)
+		}
+		if !strings.HasPrefix(req.apiKey, sessionTokenPrefix) || strings.Contains(req.apiKey+req.body, testProviderKey) {
+			t.Fatal("the session's request did not carry the session's own token, or carried the stored key")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the model received no request from Ana's session within 10 s")
+	}
+	if err := <-tool.sent; err != nil {
+		t.Fatalf("the session's request: %v", err)
+	}
+
+	access.deny(prof.Ref)
+	if r := launch(luis); r.code != http.StatusForbidden {
+		t.Fatalf("a colleague the provider was not assigned to starts a session on it = %d %s, want 403", r.code, r.raw)
+	}
 }

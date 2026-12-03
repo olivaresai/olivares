@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import type { TFunction } from 'i18next'
+import { ApiError } from './errors'
+
+/**
+ * What to do next about a refusal, in the reader's language. The engine serves one remedy per
+ * error code with a stable key (`error.remedy_key`) beside its English text (`error.remedy`);
+ * the console says the key's own translation (errors.json, `remedy`), and the engine's text for
+ * a key this console does not know. Undefined when the answer carries no remedy.
+ */
+export function remedyText(err: unknown, t: TFunction): string | undefined {
+  if (!(err instanceof ApiError)) return undefined
+  const english = err.detailString('remedy')
+  const key = err.detailString('remedy_key')
+  if (!key) return english
+  return t(`errors:remedy.${key}`, { defaultValue: english ?? '' }) || undefined
+}

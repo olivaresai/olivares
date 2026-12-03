@@ -1,15 +1,20 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The snooze, done and unread marks are the engine's: a change calls its
 // routes and the sessions are re-read afterwards, success or not. Opening a session marks it
 // read.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { labelNodes } from '@/test/node-text'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useMarkSeen, useSessionMarks } from './use-session-marks'
 import './i18n'
@@ -29,17 +34,22 @@ const toast = vi.hoisted(() => ({
   warning: vi.fn(),
   dismiss: vi.fn(),
 }))
-vi.mock('@/features/agentops/api', async (original) => ({
-  ...(await original<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 vi.mock('@/components/ui/toaster', () => ({ toast }))
+const auth = vi.hoisted(() => ({ tenant: 't-1' as string | null }))
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 't-1' }),
+  useAuth: () => ({ activeTenant: auth.tenant }),
 }))
 
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: false,
+    reads_agent_transcripts: false,
     run_ref: 'run-1',
     name: 'nightly',
     transport: 'stream-json',
@@ -60,6 +70,7 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 )
 
 beforeEach(() => {
+  auth.tenant = 't-1'
   client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
   for (const call of Object.values(api))
     call.mockResolvedValue({ run_ref: 'run-1', done: false })
@@ -86,6 +97,29 @@ describe('useSessionMarks', () => {
     )
   })
 
+  // A mark paused offline lands in the tenant it was made in: its calls are built at the
+  // click with that tenant and travel as the mutation's variables.
+  it('keeps the tenant a paused mark was made in across a switch', async () => {
+    const { result, rerender } = renderHook(() => useSessionMarks(), {
+      wrapper,
+    })
+    onlineManager.setOnline(false)
+    try {
+      act(() => result.current.setDone({ runs: [run()] }, true))
+      expect(api.markDone).not.toHaveBeenCalled()
+
+      auth.tenant = 't-2'
+      rerender()
+      act(() => onlineManager.setOnline(true))
+
+      await waitFor(() =>
+        expect(api.markDone).toHaveBeenCalledWith('run-1', { tenant: 't-1' }),
+      )
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it('clears a mark on every run that carries it', async () => {
     const { result } = renderHook(() => useSessionMarks(), { wrapper })
     const session = {
@@ -103,7 +137,9 @@ describe('useSessionMarks', () => {
     await waitFor(() => expect(api.unsnooze).toHaveBeenCalledTimes(2))
     expect(api.unsnooze.mock.calls.map((c) => c[0])).toEqual(['run-a', 'run-b'])
     act(() => result.current.setDone(session, false))
-    await waitFor(() => expect(api.unmarkDone).toHaveBeenCalledWith('run-b'))
+    await waitFor(() =>
+      expect(api.unmarkDone).toHaveBeenCalledWith('run-b', { tenant: 't-1' }),
+    )
     expect(api.unmarkDone).toHaveBeenCalledTimes(1)
   })
 
@@ -134,7 +170,7 @@ describe('useSessionMarks — Undo (a notice for 5 seconds, no question first)',
   const notice = () => {
     const [text, options] = toast.success.mock.calls.at(-1) as [
       string,
-      { duration: number; action: { label: string; onClick: () => void } },
+      { duration: number; action: { label: ReactNode; onClick: () => void } },
     ]
     return { text, ...options }
   }
@@ -150,11 +186,34 @@ describe('useSessionMarks — Undo (a notice for 5 seconds, no question first)',
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     expect(notice().text).toBe('Snoozed "nightly"')
     expect(notice().duration).toBe(5000)
-    expect(notice().action.label).toBe('Undo')
+    const label = labelNodes(notice().action.label)
+    // The first child is exactly «Undo», and the keys that do the same follow it.
+    expect(label.firstChild?.textContent).toBe('Undo')
+    expect(label.firstElementChild).toHaveAttribute('data-slot', 'command-keys')
+    expect(label.childNodes).toHaveLength(2)
 
     api.getRun.mockResolvedValue(run({ snoozed_until: UNTIL }))
     notice().action.onClick()
-    await waitFor(() => expect(api.unsnooze).toHaveBeenCalledWith('run-1'))
+    await waitFor(() =>
+      expect(api.unsnooze).toHaveBeenCalledWith('run-1', { tenant: 't-1' }),
+    )
+  })
+
+  it('names a session with no name and no title by its tool and folder', async () => {
+    api.snooze.mockResolvedValue({
+      run_ref: 'run-1',
+      snoozed_until: UNTIL,
+      done: false,
+    })
+    const { result } = renderHook(() => useSessionMarks(), { wrapper })
+    const unnamed = run({
+      name: undefined,
+      provider_driver: 'claude',
+      workspace_path: '/srv/work/app',
+    })
+    act(() => result.current.snooze({ runs: [unnamed] }, 3_600_000))
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(notice().text).toBe('Snoozed "Claude Code · app"')
   })
 
   it('puts the previous snooze time back when there was one', async () => {
@@ -175,7 +234,9 @@ describe('useSessionMarks — Undo (a notice for 5 seconds, no question first)',
     api.getRun.mockResolvedValue(run({ snoozed_until: UNTIL }))
     notice().action.onClick()
     await waitFor(() => expect(api.snooze).toHaveBeenCalledTimes(2))
-    expect(api.snooze).toHaveBeenLastCalledWith('run-1', before)
+    expect(api.snooze).toHaveBeenLastCalledWith('run-1', before, {
+      tenant: 't-1',
+    })
     expect(api.unsnooze).not.toHaveBeenCalled()
   })
 
@@ -208,7 +269,9 @@ describe('useSessionMarks — Undo (a notice for 5 seconds, no question first)',
 
     api.getRun.mockResolvedValue(run({ done: true }))
     notice().action.onClick()
-    await waitFor(() => expect(api.unmarkDone).toHaveBeenCalledWith('run-1'))
+    await waitFor(() =>
+      expect(api.unmarkDone).toHaveBeenCalledWith('run-1', { tenant: 't-1' }),
+    )
   })
 })
 
@@ -216,7 +279,9 @@ describe('unread', () => {
   it('marks the run unread, and reads every run that carries the mark', async () => {
     const { result } = renderHook(() => useSessionMarks(), { wrapper })
     act(() => result.current.setUnread({ runs: [run()] }, true))
-    await waitFor(() => expect(api.markUnread).toHaveBeenCalledWith('run-1'))
+    await waitFor(() =>
+      expect(api.markUnread).toHaveBeenCalledWith('run-1', { tenant: 't-1' }),
+    )
     const session = {
       runs: [
         run({ run_ref: 'run-a', unread: true }),
@@ -237,7 +302,9 @@ describe('unread', () => {
       ({ session }) => useMarkSeen(session, true),
       { wrapper, initialProps: { session: at('2026-11-02T10:00:00Z') } },
     )
-    await waitFor(() => expect(api.markRead).toHaveBeenCalledWith('run-1'))
+    await waitFor(() =>
+      expect(api.markRead).toHaveBeenCalledWith('run-1', { tenant: 't-1' }),
+    )
     // The same activity read again (the list refetched after Mark unread): nothing to say.
     rerender({
       session: {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -57,7 +57,7 @@
 // Exit: 0 clean · 1 findings · 2 could not run the check at all (fail-closed).
 
 import { execFileSync } from 'node:child_process'
-import { accessSync, constants as fsConstants, existsSync, readdirSync } from 'node:fs'
+import { accessSync, constants as fsConstants, existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -393,6 +393,15 @@ function sinkSignatureOf(decl) {
   if (ts.isParameter(host)) type = checker.getTypeAtLocation(host)
   else if (ts.isVariableDeclaration(host) && host.initializer) {
     type = checker.getTypeAtLocation(host.initializer)
+  } else if (
+    ts.isVariableDeclaration(host) &&
+    !host.initializer &&
+    host.parent &&
+    ts.isVariableDeclarationList(host.parent) &&
+    host.parent.parent &&
+    ts.isForOfStatement(host.parent.parent)
+  ) {
+    type = checker.getTypeAtLocation(decl.parent)
   }
   const d = type?.getProperty?.(name)?.declarations?.[0]
   if (d && (ts.isPropertySignature(d) || ts.isPropertyDeclaration(d))) return d
@@ -709,6 +718,24 @@ function outerExpression(node) {
   while (node.parent && unwrapExpr(node.parent) === unwrapExpr(node)) node = node.parent
   return node
 }
+// `[Object.prototype, null].includes(x)`: the prototype is an element of a list whose only
+// use is a called `.includes`, so it is compared by identity and handed to nothing that could
+// replace a method (web/src/features/sessions/same-plain.ts). Any other read still escapes.
+function comparedByIdentity(prototype) {
+  const list = outerExpression(prototype).parent
+  if (!list || !ts.isArrayLiteralExpression(list)) return false
+  const receiver = outerExpression(list)
+  const access = receiver.parent
+  return ts.isPropertyAccessExpression(access) && access.expression === receiver &&
+    access.parent.expression === access && standardMethod(access.parent, 'Array', 'includes')
+}
+// `'PushManager' in window`: the right operand of `in` is asked whether it has a key, and
+// the answer is a boolean; the object is handed to nothing that could replace a method
+// (web/src/features/settings/web-push.ts). Any other use of the same name still escapes.
+function presenceTest(node) {
+  const test = node.parent
+  return ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.InKeyword && test.right === node
+}
 const globalObjectNames = ['globalThis', 'window', 'self']
 const globalObjectSymbols = new Set(globalObjectNames.map((name) =>
   checker.resolveName(name, undefined, ts.SymbolFlags.Value, false)).filter(Boolean))
@@ -723,6 +750,7 @@ const registryBuiltinsIntact = !sourceFiles.some((sf) => {
     if (ts.isTypeReferenceNode(typeName.parent) || ts.isTypeQueryNode(typeName.parent)) return
     if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) node = node.parent
     node = outerExpression(node)
+    if (presenceTest(node)) return
     if (globalObject) {
       if (ts.isTypeOfExpression(node.parent)) return
       const access = node.parent
@@ -737,7 +765,7 @@ const registryBuiltinsIntact = !sourceFiles.some((sf) => {
       node = outerExpression(access) // dotted and computed constructors use the same check
     }
     if (ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node) {
-      if (node.parent.name.text === 'prototype') { exposed = true; return }
+      if (node.parent.name.text === 'prototype') { exposed = !comparedByIdentity(node.parent); return }
       node = outerExpression(node.parent)
     }
     exposed = !((ts.isCallExpression(node.parent) || ts.isNewExpression(node.parent)) &&
@@ -780,6 +808,22 @@ function sealedRegistryProperty(call, projection, depth, seen, bindings) {
   return values?.length ? values : null
 }
 
+// `opens(p)` in a panel filter, with `const opens = useOpensAtEdition()`: a boolean about the panel's minimum edition
+// that writes nothing and cannot change WHICH permission can() is asked, so the filter stays readable. Only that exact
+// declaration earns it: a const initialized by a no-argument call of the useOpensAtEdition exported by
+// features/console/commercial-edition.ts. Any other callee in a panel predicate is still an unknown this check will not assume.
+function isEditionPredicateCall(call) {
+  const callee = unwrapExpr(call.expression)
+  if (!ts.isIdentifier(callee)) return false
+  const d = declOf(callee)
+  if (!d || !ts.isVariableDeclaration(d) || !(d.parent.flags & ts.NodeFlags.Const) || callableAssignments.has(d)) return false
+  const init = unwrapExpr(d.initializer)
+  if (!init || !ts.isCallExpression(init) || init.arguments.length) return false
+  const name = calleeNameNode(init)
+  const fn = name && canonicalDecl(name)
+  return !!fn && fn.name?.text === 'useOpensAtEdition' &&
+    /[\/]features[\/]console[\/]commercial-edition\.ts$/.test(fn.getSourceFile().fileName)
+}
 // Panel filter callbacks are consumers of the installed composition, including a
 // known-empty Community collection. Follow actual arguments, not a generic type's
 // permission union or an unrelated object's writes. This is deliberately limited
@@ -793,7 +837,7 @@ function purePanelPredicate(predicate) {
         [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(n.operator) ||
         ts.isDeleteExpression(n) || ts.isNewExpression(n)) pure = false
     if (ts.isCallExpression(n) && !(standardMethod(n, 'Array', 'includes') ||
-        standardMethod(n, 'ReadonlyArray', 'includes') ||
+        standardMethod(n, 'ReadonlyArray', 'includes') || isEditionPredicateCall(n) ||
         callableOrigins(n.expression).every((origin) => canDecls.has(origin)))) pure = false
   })
   return pure
@@ -985,6 +1029,90 @@ function panelPermission(expr) {
 }
 
 /** Resolve permissions through finite local producers; null always fails closed. */
+// Every template or + concatenation that `resolve` read to the end, with the strings it gave: the walk that finds where a permission
+// is BUILT reads this instead of resolving every template of the tree again (2,877 of them in web/src, about 270 s).
+const resolvedTemplates = new Map()
+const resolvedConcats = new Map()
+function isKnownEmptyOverviewFiguresForOf(decl) {
+  if (!registryBuiltinsIntact || !ts.isBindingElement(decl)) return false
+  const host = decl.parent?.parent
+  if (
+    !host ||
+    !ts.isVariableDeclaration(host) ||
+    host.initializer ||
+    !host.parent ||
+    !ts.isVariableDeclarationList(host.parent) ||
+    !host.parent.parent ||
+    !ts.isForOfStatement(host.parent.parent)
+  ) {
+    return false
+  }
+  const iter = immutableInitializer(host.parent.parent.expression)
+  if (
+    !iter ||
+    !ts.isCallExpression(iter) ||
+    iter.arguments.length !== 0 ||
+    !ts.isPropertyAccessExpression(iter.expression) ||
+    iter.expression.name.text !== 'flat'
+  ) {
+    return false
+  }
+  const vals = unwrapExpr(iter.expression.expression)
+  if (
+    !vals ||
+    !ts.isCallExpression(vals) ||
+    vals.arguments.length !== 1 ||
+    !ts.isPropertyAccessExpression(vals.expression) ||
+    vals.expression.name.text !== 'values' ||
+    !standardConstructorReference(vals.expression.expression) ||
+    vals.expression.expression.text !== 'Object'
+  ) {
+    return false
+  }
+  const glob = unwrapExpr(vals.arguments[0])
+  if (
+    !glob ||
+    !ts.isCallExpression(glob) ||
+    glob.arguments.length !== 2 ||
+    !ts.isPropertyAccessExpression(glob.expression) ||
+    glob.expression.name.text !== 'glob' ||
+    !ts.isMetaProperty(glob.expression.expression) ||
+    glob.expression.expression.keywordToken !== ts.SyntaxKind.ImportKeyword ||
+    glob.expression.expression.name.text !== 'meta' ||
+    !/[\\/]features[\\/]home[\\/]overview-figures\.ts$/.test(glob.getSourceFile().fileName)
+  ) {
+    return false
+  }
+  const pat = unwrapExpr(glob.arguments[0])
+  const opts = unwrapExpr(glob.arguments[1])
+  if (
+    !pat ||
+    !(ts.isStringLiteral(pat) || ts.isNoSubstitutionTemplateLiteral(pat)) ||
+    pat.text !== '../*/overview-figure.tsx' ||
+    !opts ||
+    !ts.isObjectLiteralExpression(opts) ||
+    opts.properties.some((p) => !ts.isPropertyAssignment(p) || ts.isComputedPropertyName(p.name))
+  ) {
+    return false
+  }
+  let eagerTrue = false
+  let importOverviewFigures = false
+  for (const p of opts.properties) {
+    const k = p.name.text
+    const v = unwrapExpr(p.initializer)
+    if (k === 'eager' && v?.kind === ts.SyntaxKind.TrueKeyword) eagerTrue = true
+    if (
+      k === 'import' &&
+      v &&
+      (ts.isStringLiteral(v) || ts.isNoSubstitutionTemplateLiteral(v)) &&
+      v.text === 'OVERVIEW_FIGURES'
+    ) {
+      importOverviewFigures = true
+    }
+  }
+  if (!eagerTrue || !importOverviewFigures) return false
+  return !sourceFiles.some((sf) => /[\\/]features[\\/][^\\/]+[\\/]overview-figure\.tsx$/.test(sf.fileName))
+}
 function resolve(expr, depth = 0, seen = new Set(), bindings = new Map(), projection = []) {
   expr = unwrapExpr(expr)
   if (!expr || depth > 32) return null
@@ -1002,6 +1130,17 @@ function resolve(expr, depth = 0, seen = new Set(), bindings = new Map(), projec
       if (!values || out.length * values.length > 64) return null
       out = out.flatMap((prefix) => values.map((v) => prefix + v + span.literal.text))
     }
+    const known = resolvedTemplates.get(expr)
+    resolvedTemplates.set(expr, known ? [...new Set([...known, ...out])] : out)
+    return out
+  }
+  if (!projection.length && ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = dispatchValues(expr.left, depth + 1, bindings)
+    const right = dispatchValues(expr.right, depth + 1, bindings)
+    if (!left || !right || left.length * right.length > 64) return null
+    const out = [...new Set(left.flatMap((l) => right.map((r) => l + r)))]
+    const known = resolvedConcats.get(expr)
+    resolvedConcats.set(expr, known ? [...new Set([...known, ...out])] : out)
     return out
   }
   // Private views also publish flat, frozen permission dictionaries. Read only
@@ -1076,7 +1215,8 @@ function resolve(expr, depth = 0, seen = new Set(), bindings = new Map(), projec
   const sig = sinkSignatureOf(decl)
   if (sig && !projection.length) {
     const { writes, opaque } = writesTo(sig)
-    if (!writes.length || opaque) return null
+    if (opaque) return null
+    if (!writes.length) return isKnownEmptyOverviewFiguresForOf(decl) ? [] : null
     return combineValues(writes.map((w) => resolve(w, depth + 1, new Set(next), bindings)))
   }
   return null
@@ -1947,9 +2087,306 @@ const FORMS =
   '(auth.PrivilegedReadPerms) · module (Module.Permissions()) · route (the permission a ' +
   'mounted route requires)'
 
+// --- 4-ter. EDITIONS: a paid permission read by a paid view is not «undeclared» ----------
+//
+// The engine inventory (permsdump) is the COMMUNITY build's: the modules the paid lines of ci/edition-paths.tsv
+// place above Community are not in it. The development tree's console also carries the paid views (their
+// `edition-views.tsx` register only in a tree that holds the folder), so a paid view's own permission reads as
+// «declared in NO form» although its module declares it in the paid build. The manifest the export already reads
+// answers both halves, with no second table: the edition of a FILE (the paid line that matches it dominates) and the
+// edition of a PERMISSION (the line that places its namespace's module, modules/<ns>/). Editions are an ORDER,
+// community < engineer < business (< enterprise), defined once by core/license/envelope.go (editionRank).
+// A read is fine only when the file that WRITES the permission string is placed at or above the permission's
+// edition; a file placed lower is the finding (`paid-ungated`): a Community file reading a Business
+// permission, and equally an Engineer file reading a Business one.
+// A file that is paid in the manifest but still in the export's debt (ci/edition-export-debt.txt, `path` lines) is shipped
+// in Community TODAY, so it is judged as Community and printed as «Community by export debt», which shows what changes
+// when the debt is paid. Without the manifest (the exported tree) every file is Community and nothing here applies.
+function loadEditionRank() {
+  const file = path.join(REPO, 'core', 'license', 'envelope.go')
+  if (!existsSync(file)) die(`cannot read edition order: ${file} is missing`)
+  const src = readFileSync(file, 'utf8')
+  const consts = {}
+  for (const m of src.matchAll(/\b(Edition\w+)\s*=\s*"([^"]+)"/g)) {
+    consts[m[1]] = m[2]
+  }
+  const rankMatch = /var\s+editionRank\s*=\s*map\[string\]int\s*\{([^}]+)\}/.exec(src)
+  if (!rankMatch) die(`cannot read edition order: ${file} declares no editionRank map`)
+  const rank = {}
+  for (const m of rankMatch[1].matchAll(/(Edition\w+|"[^"]+")\s*:\s*(\d+)/g)) {
+    const key = m[1].startsWith('"') ? m[1].slice(1, -1) : consts[m[1]]
+    if (!key) die(`cannot read edition order: unresolved key ${m[1]} in ${file}`)
+    rank[key] = Number(m[2])
+  }
+  if (!(rank.community < rank.engineer && rank.engineer < rank.business)) {
+    die(`edition order in ${file} does not satisfy community < engineer < business: ${JSON.stringify(rank)}`)
+  }
+  return rank
+}
+const editionManifestFile = path.join(REPO, 'ci', 'edition-paths.tsv')
+const EDITION_RANK = existsSync(editionManifestFile) ? loadEditionRank() : null
+const editionRules = (() => {
+  if (!EDITION_RANK) return null
+  const rules = []
+  for (const line of readFileSync(editionManifestFile, 'utf8').split('\n')) {
+    if (!line || line.startsWith('#')) continue
+    const [pattern = '', edition = ''] = line.split('\t')
+    if (!pattern || !Object.hasOwn(EDITION_RANK, edition)) continue // the header line and unknown editions
+    const body = pattern.split('').map((c) =>
+      c === '*' ? '[^/]*' : c === '?' ? '[^/]' : c.replace(/[.+^${}()|\\[\]]/g, '\\$&')).join('')
+    const test = pattern.endsWith('/')
+      ? (p) => p.startsWith(pattern)
+      : /[*?]/.test(pattern) ? ((re) => (p) => re.test(p))(new RegExp(`^${body}$`)) : (p) => p === pattern
+    rules.push({ edition, test })
+  }
+  return rules
+})()
+const exportDebt = (() => {
+  const file = path.join(REPO, 'ci', 'edition-export-debt.txt')
+  if (!existsSync(file)) return new Set()
+  return new Set(readFileSync(file, 'utf8').split('\n').filter((l) => l.startsWith('path\t')).map((l) => l.slice(5)))
+})()
+const placedEdition = (p) => {
+  let best = 'community'
+  for (const r of editionRules ?? []) if (r.test(p) && EDITION_RANK[r.edition] > EDITION_RANK[best]) best = r.edition
+  return best
+}
+/** What the export SHIPS for a file: the placed edition, unless the file is still in the export's debt. */
+const shippedEdition = (rp) => {
+  const placed = placedEdition(rp)
+  return placed !== 'community' && exportDebt.has(rp)
+    ? { edition: 'community', placed, byDebt: true }
+    : { edition: placed, placed, byDebt: false }
+}
+// A module's directory is not always its namespace: modules/claudeadoption/ answers APINamespace() "adoption" and
+// modules/access-map/ answers "accessmap". The directory is found by READING APINamespace() in modules/*/ (an inline
+// literal, or a package constant declared in the same directory), not by assuming modules/<namespace>/ exists.
+const moduleDirOfNamespace = (() => {
+  const map = new Map()
+  const root = path.join(REPO, 'modules')
+  if (!existsSync(root)) return map
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const dir = path.join(root, entry.name)
+    const texts = readdirSync(dir).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go'))
+      .map((f) => readFileSync(path.join(dir, f), 'utf8'))
+    for (const text of texts) {
+      const m = /func\s*\([^)]*\)\s*APINamespace\(\)\s*string\s*\{\s*return\s+(?:"([^"]+)"|([A-Za-z_]\w*))\s*\}/.exec(text)
+      if (!m) continue
+      let ns = m[1]
+      if (ns === undefined) {
+        const constant = new RegExp(`\\b${m[2]}\\s*=\\s*"([^"]+)"`)
+        for (const t of texts) { const c = constant.exec(t); if (c) { ns = c[1]; break } }
+      }
+      if (ns && !map.has(ns)) map.set(ns, entry.name)
+    }
+  }
+  return map
+})()
+const moduleDir = (permission) => {
+  const ns = permission.split(':')[0]
+  return `modules/${moduleDirOfNamespace.get(ns) ?? ns}/`
+}
+/** The edition the manifest places the permission's module at (its directory, read from APINamespace()), or null when it places none above Community. */
+const permissionEdition = (permission) => {
+  const e = placedEdition(moduleDir(permission))
+  return e === 'community' ? null : e
+}
+// The files that WRITE each undeclared paid permission's string: the ORIGIN of the value, which the generic readers
+// (a registry iterated by `can(view.permission)`) hide. Built once, only for the permissions that need it.
+// A support file named `.fixture.` is not a read, and is left out ONLY when it is PROVED to be test support: it has importers
+// and every one of them is a test file. A name is not trusted (a fixture a production file imports, one nothing imports and a
+// file not named fixture that only tests import all stay judged).
+const testOnlyFixtures = new Map()
+{
+  const fixtureFiles = sourceFiles.filter((sf) => /\.fixture\.[cm]?[jt]sx?$/.test(sf.fileName))
+  if (fixtureFiles.length) {
+    const importers = new Map()
+    const options = program.getCompilerOptions()
+    for (const sf of program.getSourceFiles()) {
+      if (sf.isDeclarationFile || !sf.fileName.includes(`${path.sep}web${path.sep}src${path.sep}`)) continue
+      walk(sf, (n) => {
+        let spec = null
+        if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)) {
+          spec = n.moduleSpecifier.text
+        } else if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0] &&
+            ts.isStringLiteralLike(n.arguments[0])) spec = n.arguments[0].text
+        if (!spec) return
+        const resolved = ts.resolveModuleName(spec, sf.fileName, options, ts.sys).resolvedModule?.resolvedFileName
+        if (!resolved) return
+        if (!importers.has(resolved)) importers.set(resolved, new Set())
+        importers.get(resolved).add(sf.fileName)
+      })
+    }
+    for (const f of fixtureFiles) {
+      const list = [...(importers.get(f.fileName) ?? [])]
+      if (list.length && list.every((i) => !isProduction(i))) testOnlyFixtures.set(f.fileName, list.map(rel).sort())
+    }
+  }
+}
+const literalOrigins = new Map()
+if (editionRules) {
+  const wanted = new Set([...sitesOf.keys()].filter((p) => !inv.declared[p] && permissionEdition(p)))
+  if (wanted.size) {
+    for (const sf of sourceFiles) {
+      if (testOnlyFixtures.has(sf.fileName)) continue
+      walk(sf, (n) => {
+        if (!(ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) || !wanted.has(n.text)) return
+        if (!literalOrigins.has(n.text)) literalOrigins.set(n.text, [])
+        literalOrigins.get(n.text).push(n)
+      })
+    }
+    // A value whose TYPE is the permission while no resolution passed through where it was made: a template (`${ns}:thing:read` as
+    // const) and a value a GENERIC builder makes (a function or class with type parameters, called, constructed, tagged or curried,
+    // or a property of its result), whatever its argument is. The callee decides, not the argument: only these are asked for their
+    // type (a type query per call of the whole tree costs 15 s).
+    const generic = (e) => {
+      if (ts.isCallExpression(e)) return generic(e.expression)
+      let sym = checker.getSymbolAtLocation(ts.isPropertyAccessExpression(e) ? e.name : e)
+      if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
+      const d = sym?.valueDeclaration ?? sym?.declarations?.[0]
+      const f = d && (ts.isVariableDeclaration(d) || ts.isPropertyAssignment(d)) ? d.initializer : d
+      return !!f && (ts.isFunctionLike(f) || ts.isClassLike(f)) && !!f.typeParameters?.length
+    }
+    const builds = (n) => (ts.isCallExpression(n) || ts.isNewExpression(n)) ? generic(n.expression)
+      : ts.isTaggedTemplateExpression(n) ? generic(n.tag) : false
+    for (const sf of sourceFiles) {
+      if (testOnlyFixtures.has(sf.fileName)) continue
+      walk(sf, (n) => {
+        if (!ts.isTemplateExpression(n) && !builds(ts.isPropertyAccessExpression(n) ? n.expression : n)) return
+        const type = checker.getTypeAtLocation(n)
+        for (const t of type.isUnion() ? type.types : [type]) {
+          if (!t.isStringLiteral() || !wanted.has(t.value)) continue
+          const list = literalOrigins.get(t.value) ?? literalOrigins.set(t.value, []).get(t.value)
+          if (!list.includes(n)) list.push(n)
+        }
+      })
+    }
+    // A template that BUILDS the string (`${ns}:thing:read`) is an origin like a literal that writes it, wherever it is held (a const,
+    // a registry row, a helper): the ones the resolution of the can() sites passed through, not a second resolution of the tree.
+    for (const [node, values] of resolvedTemplates) {
+      if (testOnlyFixtures.has(node.getSourceFile().fileName)) continue
+      for (const text of values) {
+        if (!wanted.has(text)) continue
+        const list = literalOrigins.get(text) ?? literalOrigins.set(text, []).get(text)
+        if (!list.includes(node)) list.push(node)
+      }
+    }
+    for (const [node, values] of resolvedConcats) {
+      if (testOnlyFixtures.has(node.getSourceFile().fileName)) continue
+      for (const text of values) {
+        if (!wanted.has(text)) continue
+        const list = literalOrigins.get(text) ?? literalOrigins.set(text, []).get(text)
+        if (!list.includes(node)) list.push(node)
+      }
+    }
+  }
+}
+// `may(permission) => can(permission) && on(permission)` with `const on = useModuleEnabled()` (stores/modules.ts): a module
+// that is off is never asked, so a Business page that cross-links an Engineer module reads that module's permission only
+// where the module runs. The Console lead named THIS guard the gate; no other shape earns it: the permission
+// must be the call's own first argument, the function a const arrow with a single AND of can(param) and on(param), and the
+// hook the useModuleEnabled that stores/modules.ts exports, called with no argument into a const.
+function isModuleEnabledGatedRead(literal) {
+  const call = literal.parent
+  if (!call || !ts.isCallExpression(call) || call.arguments[0] !== literal) return false
+  const callee = unwrapExpr(call.expression)
+  if (!ts.isIdentifier(callee)) return false
+  const d = declOf(callee)
+  if (!d || !ts.isVariableDeclaration(d) || !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer) return false
+  const fn = unwrapExpr(d.initializer)
+  if (!fn || !ts.isArrowFunction(fn) || fn.parameters.length !== 1 || !ts.isIdentifier(fn.parameters[0].name) ||
+      ts.isBlock(fn.body)) return false
+  const param = fn.parameters[0]
+  const body = unwrapExpr(fn.body)
+  if (!ts.isBinaryExpression(body) || body.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) return false
+  const argIsParam = (c) => c.arguments.length >= 1 && ts.isIdentifier(unwrapExpr(c.arguments[0])) && declOf(unwrapExpr(c.arguments[0])) === param
+  const isCanCall = (e) => {
+    e = unwrapExpr(e)
+    if (!ts.isCallExpression(e) || !argIsParam(e)) return false
+    const origins = callableOrigins(e.expression)
+    return origins.length > 0 && origins.some((o) => canDecls.has(o))
+  }
+  const isModuleOnCall = (e) => {
+    e = unwrapExpr(e)
+    if (!ts.isCallExpression(e) || !argIsParam(e) || !ts.isIdentifier(unwrapExpr(e.expression))) return false
+    const od = declOf(unwrapExpr(e.expression))
+    if (!od || !ts.isVariableDeclaration(od) || !(od.parent.flags & ts.NodeFlags.Const) || !od.initializer) return false
+    const init = unwrapExpr(od.initializer)
+    if (!ts.isCallExpression(init) || init.arguments.length) return false
+    const name = calleeNameNode(init)
+    const hook = name && canonicalDecl(name)
+    return !!hook && hook.name?.text === 'useModuleEnabled' && /[\\/]stores[\\/]modules\.ts$/.test(hook.getSourceFile().fileName)
+  }
+  const [l, r] = [body.left, body.right]
+  return (isCanCall(l) && isModuleOnCall(r)) || (isModuleOnCall(l) && isCanCall(r))
+}
+// `on('x')` with `const on = useModuleEnabled()` hands the permission string to the MODULE SWITCH itself: it is not a read of the
+// permission (nothing is asked of can()), so that literal is not an origin to judge.
+function isModuleSwitchArgument(literal) {
+  const call = literal.parent
+  if (!call || !ts.isCallExpression(call) || call.arguments[0] !== literal) return false
+  const callee = unwrapExpr(call.expression)
+  if (!ts.isIdentifier(callee)) return false
+  const d = declOf(callee)
+  if (!d || !ts.isVariableDeclaration(d) || !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer) return false
+  const init = unwrapExpr(d.initializer)
+  if (!ts.isCallExpression(init) || init.arguments.length) return false
+  const name = calleeNameNode(init)
+  const hook = name && canonicalDecl(name)
+  return !!hook && hook.name?.text === 'useModuleEnabled' && /[\\/]stores[\\/]modules\.ts$/.test(hook.getSourceFile().fileName)
+}
+const editionNotes = []
+for (const [file, list] of testOnlyFixtures) {
+  editionNotes.push(`${rel(file)} is a test-only fixture (every importer is a test: ${list.join(', ')}), not read`)
+}
+/** null when editions do not apply (no manifest, or the namespace is placed in no paid edition): the caller reports `undeclared` as before. */
+function paidRead(permission, nodes) {
+  const pe = permissionEdition(permission)
+  if (!editionRules || !pe) return null
+  // Every file that WRITES the string, or builds it from parts, is an origin; with none, the call site's file.
+  const written = literalOrigins.get(permission) ?? []
+  const origins = written.length ? written : nodes
+  const out = []
+  const noted = new Set()
+  const flagged = new Set()
+  for (const node of origins) {
+    if (isModuleSwitchArgument(node)) continue
+    const rp = rel(node.getSourceFile().fileName)
+    const shipped = shippedEdition(rp)
+    const how = shipped.byDebt ? `Community by export debt, placed ${shipped.placed}` : shipped.edition
+    const ok = EDITION_RANK[shipped.edition] >= EDITION_RANK[pe]
+    if (ok || isModuleEnabledGatedRead(node)) {
+      if (noted.has(rp)) continue
+      noted.add(rp)
+      editionNotes.push(`declared in ${pe} (${moduleDir(permission)}), view gated to ${how}${ok ? '' : ' and by useModuleEnabled'}: ${permission} (${at(node)})`)
+    } else {
+      // one finding per file, but the first BARE read is the one named (a gated read earlier in the file never hides it)
+      if (flagged.has(rp)) continue
+      flagged.add(rp)
+      out.push({
+        kind: 'paid-ungated',
+        where: at(node),
+        detail:
+          `${rp} is placed ${how} and reads "${permission}", which only the ${pe} build declares ` +
+          `(${moduleDir(permission)} is placed ${pe}): the file's edition (${shipped.edition}) is below the ` +
+          `permission's (${pe}), so this read has no gate and its engine never grants it.`,
+        permission,
+      })
+    }
+  }
+  return out
+}
+
 for (const [permission, nodes] of [...sitesOf].sort()) {
   const d = inv.declared[permission]
   if (!d) {
+    // A paid module's permission, read by a view the manifest places at or above that edition, is declared in the paid build.
+    const paid = paidRead(permission, nodes)
+    if (paid) {
+      findings.push(...paid)
+      continue
+    }
     // Class 1: nothing in the engine declares it. There is no route to 403 — the
     // action the console offers does not exist server-side at all. Since can() became
     // set membership the CONSEQUENCE inverted: the string can appear in no effective
@@ -1999,48 +2436,66 @@ for (const [permission, nodes] of [...sitesOf].sort()) {
   }
 }
 
-// ═══ LA DIRECCIÓN INVERSA, ACOTADA PARA QUE NO GRITE EN FALSO ═══════════════════════════
+// ═══ THE REVERSE DIRECTION, BOUNDED SO THAT IT DOES NOT CRY WOLF ═══════════════════════
 //
-// Todo lo de arriba pregunta «¿existe en el motor lo que la consola pide?». Nada preguntaba lo
-// contrario, y por ahí se coló un defecto real: el motor exigía `compliance:aims:read|admin` en
-// las cinco rutas `/aims/pack*` y la consola servía esa familia bajo `compliance:depth:read`.
-// Quien tenía `aims:read` y no `depth:read` no veía nada; quien tenía `depth:read` y no
-// `aims:read` veía la pantalla y cada llamada le daba 403. Arreglado el 2026-08-19, y este
-// trinquete existe para que el siguiente se cace solo.
+// Everything above asks «does what the console requests exist in the engine?». Nothing asked the
+// opposite, and a real defect slipped in through there: the engine required `compliance:aims:read|admin` on
+// the five `/aims/pack*` routes and the console served that family under `compliance:depth:read`.
+// Whoever had `aims:read` and not `depth:read` saw nothing; whoever had `depth:read` and not
+// `aims:read` saw the screen and every call gave them a 403. Fixed on 2026-08-19, and this
+// ratchet exists so that the next one catches itself.
 //
-// ⛔ LA VERSIÓN INGENUA DE ESTA COMPROBACIÓN LA RECHAZA LA CABECERA DE ESTE FICHERO, con razón:
-//    cruzar la consola contra TODAS las declaraciones da 48 candidatos de los que 45 son
-//    permisos core ordinarios, y «un guardián que grita en falso 45 de 48 se apaga en una
-//    semana». Por eso el alcance se acota a los permisos declarados EN UNA RUTA MONTADA
-//    (`inv.modules[].routes[].permission`): los core concatenados no aparecen ahí por
-//    construcción, así que la clase de falso positivo que preocupaba queda fuera sin listas de
-//    exclusión que envejezcan.
+// ⛔ THE NAIVE VERSION OF THIS CHECK IS REJECTED BY THE HEADER OF THIS FILE, rightly:
+//    crossing the console against ALL the declarations gives 48 candidates of which 45 are
+//    ordinary core permissions, and «a guardian that cries wolf 45 times out of 48 gets switched off within
+//    a week». That is why the scope is bounded to the permissions declared ON A MOUNTED ROUTE
+//    (`inv.modules[].routes[].permission`): the concatenated core ones do not appear there by
+//    construction, so the class of false positive that was the worry stays out without
+//    exclusion lists that age.
 //
-// Es un TRINQUETE, no un umbral. Exigir cero hoy sería un gate que nadie puede satisfacer, y un
-// gate que nadie puede satisfacer es un gate que alguien apaga.
-// MEDIDO el 2026-08-19 con el resolutor DE ESTE FICHERO: **28**. Una sonda mía por `grep` de
-// literales daba 40 porque veía 177 permisos donde éste resuelve 188 — la diferencia son las
-// constantes, props y propiedades de objeto que sólo un parseo real alcanza. 40 era un TECHO, no
-// un censo, y fijar el trinquete ahí lo habría dejado flojo en doce.
-// MEDIDO el 2026-09-06 sobre el árbol de K3 I1 (web/src/features/communications): **25**. Las
-// cinco patas que bajan de 30 a 25 son las que ese incremento hace pedir a can() desde una
-// pantalla real —sessions:channel:write, sessions:delivery:read, sessions:delivery:write,
-// sessions:message-send:write y sessions:message:read—; quedan sessions:channel:admin y
-// sessions:handoff-response:write (I2/I3 del plan) y sessions:decision:write, que no es K3.
-// El trinquete baja al número verificado por este mismo guion, nunca a una cifra deducida.
-// MEDIDO el 2026-09-07 sobre el árbol de K3 I2 (la puerta /communications/administration y su
-// hoja): **24**. La pata que baja de 25 a 24 es sessions:channel:admin, que ahora pide can() desde
-// una pantalla real (el registro, la pestaña Administración, el guard de cada acto administrativo);
-// quedan sessions:handoff-response:write (I3) y sessions:decision:write, que no es K3.
-// MEDIDO el 2026-09-10 sobre el árbol de K3 I3 (la puerta /communications/handoffs, su hoja y el
-// host de respuesta): **22**. La pata que se cubre es sessions:handoff-response:write, que ahora
-// pide can() desde una pantalla real — la vista de comunicaciones, el control de respuesta de la
-// hoja y el guard del acto en handoff-response-host.tsx. Queda sessions:decision:write, que no
-// es K3.
-// La cifra no es la que el contrato preveía (esperaba 23 bajando de 24) y se fija la MEDIDA:
-// sobre el árbol base 27054d311a, antes de tocar nada, este guion ya daba 23 contra un trinquete
-// de 24, así que el trinquete venía uno flojo. 23 − 1 = 22.
-const SIN_SUPERFICIE_TRINQUETE = 22
+// It is a RATCHET, not a threshold. Demanding zero today would be a gate that nobody can satisfy, and a
+// gate that nobody can satisfy is a gate that somebody switches off.
+// MEASURED on 2026-08-19 with THIS FILE's resolver: **28**. A probe of mine by `grep` of
+// literals gave 40 because it saw 177 permissions where this one resolves 188; the difference is the
+// constants, props and object properties that only a real parse reaches. 40 was a CEILING, not
+// a census, and fixing the ratchet there would have left it loose by twelve.
+// MEASURED on 2026-09-06 on the tree of communications increment 1 (web/src/features/communications): **25**. The
+// five legs that go down from 30 to 25 are the ones that increment makes can() ask for from
+// a real screen: sessions:channel:write, sessions:delivery:read, sessions:delivery:write,
+// sessions:message-send:write and sessions:message:read. What remains is sessions:channel:admin and
+// sessions:handoff-response:write (later increments of the plan) and sessions:decision:write, which is not communications.
+// The ratchet goes down to the number verified by this very script, never to a deduced figure.
+// MEASURED on 2026-09-07 on the tree of communications increment 2 (the /communications/administration door and its
+// leaf): **24**. The leg that goes down from 25 to 24 is sessions:channel:admin, which now asks can() from
+// a real screen (the registry, the Administration tab, the guard of each administrative act);
+// what remains is sessions:handoff-response:write (increment 3) and sessions:decision:write, which is not communications.
+// MEASURED on 2026-09-10 on the tree of communications increment 3 (the /communications/handoffs door, its leaf and the
+// response host): **22**. The leg that gets covered is sessions:handoff-response:write, which now
+// asks can() from a real screen: the communications view, the leaf's response control and the
+// act's guard in handoff-response-host.tsx. What remains is sessions:decision:write, which
+// is not communications.
+// The figure is not the one the contract foresaw (it expected 23 going down from 24) and the MEASURE is fixed:
+// on base tree 27054d311a, before touching anything, this script already gave 23 against a ratchet
+// of 24, so the ratchet was one notch loose. 23 − 1 = 22.
+// MEASURED 2026-11-13 once the built-in proofs below read, on the tree that carries this change: **21**.
+// The built-in proofs were void on main (a prototype read in same-plain.ts and
+// 'PushManager' in window in web-push.ts), so console-authority.ts's can(permission) was
+// unreadable and governance:rbac:admin, which the console's role and grant screens ask
+// through it, counted as having no surface. Once it reads, it has one.
+// MEASURED 2026-11-15 on main 20abfc5f plus this change: **22** = 20 ordinary orphans + the two named console debts below.
+// Before main's governance session-secret routes the figure was 21 (sandbox:scenario:read had no screen then and has one
+// now, so the 20 ordinary ones are the same 20 minus it). The number only goes DOWN from here.
+const SIN_SUPERFICIE_BASE = 20
+// The console's debt: route permissions that entered main without a screen that asks for them. They are named, not
+// only counted, so the debt cannot grow without a line here and cannot shrink without the line going: a listed
+// permission that gets its screen (or loses its routes) must LEAVE this list, and the ratchet falls with it, or the
+// slot it held could be taken by a new orphan. The screens are the Console's to build; this check does not say the
+// console has no act for them (that would be `api-only`, which these are not).
+const CONSOLE_DEBT = new Map([
+  ['governance:session-secret:admin', 'entered main with dc060d4bf2 and 4f79814b68 on 2026-11-13: the console has no screen to register, grant or revoke a session secret'],
+  ['governance:session-secret:read', 'entered main with dc060d4bf2 and 4f79814b68 on 2026-11-13: the console has no screen to list the secrets granted to a session'],
+])
+const SIN_SUPERFICIE_TRINQUETE = SIN_SUPERFICIE_BASE + CONSOLE_DEBT.size
 const enRutas = new Map()
 for (const m of inv.modules ?? []) {
   for (const r of m.routes ?? []) {
@@ -2075,6 +2530,21 @@ console.error(
   `check-console-perms: ${sinSuperficie.length} route permission(s) have no console surface` +
     ` (ratchet ${SIN_SUPERFICIE_TRINQUETE}).`,
 )
+for (const [perm, why] of [...CONSOLE_DEBT].sort()) {
+  if (sinSuperficie.includes(perm)) {
+    console.error(`    console debt: ${perm} — ${why}`)
+  } else if (sitesOf.has(perm) || porCapacidad.has(perm)) {
+    // Only a permission that now HAS a screen leaves the list. A tree that does not declare the permission at all (a
+    // fixture, or an engine without that module) says nothing about it: flagging that turned 168 of 192 selftest cases red.
+    findings.push({
+      kind: 'divergent',
+      where: 'engine routes',
+      detail:
+        `${perm} now has a console surface: remove it from CONSOLE_DEBT; ` +
+        'the ratchet falls with the list, or the slot it held would let a new orphan pass.',
+    })
+  }
+}
 if (sinSuperficie.length > SIN_SUPERFICIE_TRINQUETE) {
   console.error(
     'The list is above. A route landed with a permission no screen asks for, or a screen that' +
@@ -2087,6 +2557,55 @@ if (sinSuperficie.length > SIN_SUPERFICIE_TRINQUETE) {
       `${sinSuperficie.length} route permission(s) have no console surface, ratchet ` +
       `${SIN_SUPERFICIE_TRINQUETE}`,
   })
+}
+
+// NAMED DEBT of paid-ungated reads: Community files that ask a permission only a paid module declares, listed one by one in a
+// COMMITTED data file (ci/console-perms-ungated-debt.tsv: file, permission, issue, why) with the issue that owns the product
+// fix, like CONSOLE_DEBT above. The check is green with the debt VISIBLE; the list covers those files and no other, a line
+// without an issue is refused (debt without an owner is not debt), and an entry whose read stopped being ungated (the file reads
+// something else, the read was gated, the permission got declared) must LEAVE the file: it is only ever removed from. The
+// product fix empties the file; the check keeps its cases because they write their own.
+const UNGATED_READ_DEBT_FILE = 'ci/console-perms-ungated-debt.tsv'
+const UNGATED_READ_DEBT = new Map()
+{
+  const debtPath = path.join(REPO, UNGATED_READ_DEBT_FILE)
+  if (existsSync(debtPath)) {
+    for (const line of readFileSync(debtPath, 'utf8').split('\n')) {
+      if (!line || line.startsWith('#') || line.startsWith('file\t')) continue
+      const [file = '', permission = '', issue = '', ...why] = line.split('\t')
+      if (!file || !permission) die(`${UNGATED_READ_DEBT_FILE}: a debt line needs a file and a permission: ${JSON.stringify(line)}`)
+      if (!/^[\w.-]+(\/[\w.-]+)*#\d+$|^#\d+$|^[\w.-]+#\d+$/.test(issue)) {
+        die(`${UNGATED_READ_DEBT_FILE}: the debt of ${file} (${permission}) needs the issue that owns the fix (for example example#1): debt without an owner is not debt`)
+      }
+      UNGATED_READ_DEBT.set(`${file}|${permission}`, `${issue}: ${why.join(' ')}`)
+    }
+  }
+}
+{
+  const present = new Set(sourceFiles.map((sf) => rel(sf.fileName)))
+  const matched = new Set()
+  for (let i = findings.length - 1; i >= 0; i--) {
+    const f = findings[i]
+    if (f.kind !== 'paid-ungated') continue
+    const key = `${f.where.split(':')[0]}|${f.permission}`
+    if (!UNGATED_READ_DEBT.has(key)) continue
+    matched.add(key)
+    findings.splice(i, 1)
+  }
+  for (const [key, why] of [...UNGATED_READ_DEBT].sort()) {
+    const [file, permission] = key.split('|')
+    if (matched.has(key)) {
+      console.error(`    console debt: ${file} reads "${permission}" (paid-ungated) — ${why}`)
+    } else if (present.has(file)) {
+      findings.push({
+        kind: 'paid-ungated',
+        where: `${file}:1`,
+        detail: `${file} no longer reads "${permission}" without a gate: remove it from ${UNGATED_READ_DEBT_FILE} ` +
+          'so the slot it held cannot let a new ungated read pass.',
+        permission,
+      })
+    }
+  }
 }
 
 // --- 5. report -------------------------------------------------------------
@@ -2117,8 +2636,9 @@ if (asJson) {
 }
 
 
-const order = { unreadable: 0, undeclared: 1, divergent: 2 }
+const order = { unreadable: 0, undeclared: 1, 'paid-ungated': 1, divergent: 2 }
 findings.sort((a, b) => (order[a.kind] - order[b.kind]) || a.where.localeCompare(b.where))
+for (const note of [...new Set(editionNotes)].sort()) console.error(`check-console-perms: ${note}`)
 for (const f of findings) {
   console.error(`${f.where}: [${f.kind}] ${f.detail}`)
   if (f.sites && f.sites.length > 1) {

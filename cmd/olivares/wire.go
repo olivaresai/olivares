@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,53 +9,31 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
-	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/olivaresai/olivares/core/model"
 	obstrace "github.com/olivaresai/olivares/core/observability/trace"
-	"github.com/olivaresai/olivares/core/runtime/executor"
-	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/capabilities"
-	"github.com/olivaresai/olivares/modules/catalog"
-	"github.com/olivaresai/olivares/modules/compliance"
-	"github.com/olivaresai/olivares/modules/deploy"
 	"github.com/olivaresai/olivares/modules/documents"
-	"github.com/olivaresai/olivares/modules/evals"
-	"github.com/olivaresai/olivares/modules/eventing"
-	"github.com/olivaresai/olivares/modules/finops"
 	"github.com/olivaresai/olivares/modules/gitpublish"
 	"github.com/olivaresai/olivares/modules/governance"
-	"github.com/olivaresai/olivares/modules/inferenceproxy"
-	"github.com/olivaresai/olivares/modules/inventory"
-	"github.com/olivaresai/olivares/modules/knowledge"
 	"github.com/olivaresai/olivares/modules/liveingest"
-	"github.com/olivaresai/olivares/modules/models"
-	"github.com/olivaresai/olivares/modules/notify"
-	"github.com/olivaresai/olivares/modules/observability"
-	"github.com/olivaresai/olivares/modules/orchestration"
-	"github.com/olivaresai/olivares/modules/recording"
-	"github.com/olivaresai/olivares/modules/redteam"
 	"github.com/olivaresai/olivares/modules/registry"
-	"github.com/olivaresai/olivares/modules/reporting"
-	"github.com/olivaresai/olivares/modules/sandbox"
-	"github.com/olivaresai/olivares/modules/security"
+	complianceschema "github.com/olivaresai/olivares/modules/schema/compliance"
 	"github.com/olivaresai/olivares/modules/sessions"
-	"github.com/olivaresai/olivares/modules/siemforward"
-	"github.com/olivaresai/olivares/modules/skills"
-	"github.com/olivaresai/olivares/modules/sourcescope"
-	"github.com/olivaresai/olivares/modules/voice"
-	"io/fs"
-	"log/slog"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"time"
 )
 
 // This file configures the composition root's module adapters. The shared module
@@ -65,13 +43,14 @@ import (
 //
 // Wired today (real adapters):
 //   - governance ABAC -> the core authorizer (set.gov.Evaluator() in boot.go).
-//   - sandbox.Scorer  -> evals.ScoreOutputs (the XII<->XVII integration, below).
+//   - sandbox.Scorer  -> evals.ScoreOutputs (the XII<->XVII integration, sandbox_enterprise.go).
 //   - security checkpoint key -> the audit signer's public key.
 //   - the FinOps pre-flight budget gate (FIN-08) -> finops.CheckBudget, wired into
 //     the orchestration fire / voice open actuation seams AND the model-router resolve
-//     (budgetgate.go). ALWAYS wired (FinOps is in-process, no operator config): an
-//     enforcing budget at its cap now DENIES the spend, not just emits a finding. Opt-in
-//     (no enforcing budget => never denies) and fail-open on a FinOps read error.
+//     (budgetgate.go). Wired wherever the build has FinOps (in-process, no operator
+//     config) and asked while FinOps runs on this node: an enforcing budget at its cap
+//     DENIES the spend, not just emits a finding. Opt-in (no enforcing budget => never
+//     denies) and fail-closed on a ledger it cannot read.
 //
 // Wired on demand from env (CLA-17-A; fail-closed when unconfigured):
 //   - evals.Judge -> the Claude Messages API (claudeJudgeAdapter); unwired => llm_judge
@@ -90,14 +69,14 @@ import (
 //     tenants, or through the local service by default. It never decides: SoD /
 //     duplicate-decider / threshold / expiry stay enforced by governance. Every edge
 //     is deny-closed (a new pending approval reports DENY/"ask"). See loadApprovalBridgeConfig.
-//   - the deploy executor and the orchestration/voice dispatchers -> the
-//     real, governed actuation engine (core/runtime/executor) and the A2A/voice
-//     connectors. The orchestration runtime fire route REUSES the same executor engine
-//     the deploy module acts through (shared, never re-implemented). Unwired (no
-//     OLIVARES_DEPLOY_EXECUTOR_CONFIG / OLIVARES_ORCH_DISPATCH_CONFIG /
-//     OLIVARES_VOICE_DISPATCH_CONFIG) => each module keeps its deny-closed default and
-//     an approved apply/fire/open is honestly "declared, not actuated". See
-//     deployexec_load.go, orchdispatch_load.go, voicedispatch_load.go.
+//   - the deploy executor (the licensed build only, deploy_wire_enterprise.go) and
+//     the orchestration/voice dispatchers -> the real, governed actuation engine
+//     (core/runtime/executor) and the A2A/voice connectors. The orchestration runtime
+//     fire route REUSES the same executor engine the deploy module acts through
+//     (shared, never re-implemented). Unwired (no OLIVARES_DEPLOY_EXECUTOR_CONFIG /
+//     OLIVARES_ORCH_DISPATCH_CONFIG / OLIVARES_VOICE_DISPATCH_CONFIG) => each module
+//     keeps its deny-closed default and an approved apply/fire/open is honestly
+//     "declared, not actuated". See orchdispatch_load.go, voicedispatch_load.go.
 //   - sandbox.Runner (XVII) & redteam.Sandbox (XVIII) -> the real, isolated,
 //     egress-controlled execution runtime (core/runtime/sandboxrt): a hardened,
 //     ephemeral, attested instance behind a deny-by-default egress proxy, with
@@ -147,14 +126,32 @@ import (
 // approvalBridge is the OUTBOUND ApprovalGate adapter whose service and handler
 // boot() late-binds.
 type moduleSet struct {
-	orchestrationExecutor *executor.Executor
-	deploySetup           *deployExecutorSetup
+	// Module VII's composition-root adapters (deploy_wire_enterprise.go): the executor
+	// setup, the identity binder, the drift loop and the executor engine the
+	// orchestration runtime fire route shares. A Community build holds none of them.
+	deployWiring
 
 	sessionDependencies *sessions.Dependencies
 
-	all           []api.Module
-	catalogDeploy *catalogDeploy
-	gov           *governance.Module
+	// active says whether a module runs on this node now (nil ⇒ every module runs). It
+	// follows the live profile, so a control a module owns can follow a change made
+	// after boot.
+	active func(module string) bool
+
+	// activity is the same answer for the gates built here, before the live profile
+	// exists; boot binds it (bindActivity). Voice and models ask it whether FinOps runs.
+	activity *moduleActivity
+
+	// outsideStorePresence answers whether a declared module's own outside store exists in
+	// this installation (auth.Authenticator.OutsideStorePresence, the answer the retirement
+	// census reads). Boot binds it once the store is open, before the API is composed, so an
+	// edition's erasure gate decides on the same proof; a set composed without a store, as
+	// reflection's, leaves it nil, which proves nothing.
+	outsideStorePresence func(ctx context.Context, module string) (bool, error)
+
+	all                 []api.Module
+	bindCatalogDispatch func(http.Handler)
+	gov                 *governance.Module
 	// the identity console, held so boot() can late-bind the SSO posture source
 	// once the federation service exists (it is built after the module set).
 	identityConsole *governance.IdentityConsole
@@ -163,19 +160,15 @@ type moduleSet struct {
 	// config is resolved and opened by boot()'s deferredSecrets.openAll once the
 	// store — and thus a `store:` reference — exists (the late-bind pattern).
 	deferredSecrets *deferredSecretWiring
-	// compliance is the records-management module instance: the retention
-	// sweep loop (retentionsweep.go) calls its exported RunRetention per tenant,
-	// and the knowledge hold-gate adapter wraps its CheckHold.
-	compliance *compliance.Module
-	// the firm IdentityBinder and the drift loop, both late-bound to the engine
-	// handler by boot() after api.New (nil when unconfigured).
-	deployBinder *deployIdentityBinder
-	deployDrift  *deployDriftLoop
-	// the knowledge RetrievalGuard, late-bound to the store handle by boot()
-	// after api.NewModuleData (always present); vectorIndex is the optional ANN backend
-	// adapter (nil unless OLIVARES_VECTOR_BACKEND is configured) kept for Close().
-	knowledgeGuard *governanceRetrievalGuard
-	vectorIndex    *vectorIndexAdapter
+	// XIII (compliance, Business): set.compliance, which the retention sweep loop runs
+	// per tenant and boot binds the crypto-shred ports and the long-horizon hold over
+	// (wire_compliance_enterprise.go). A Community build holds none
+	// (wire_compliance_noenterprise.go).
+	complianceSet
+	// What every edition does with the records the compliance module stores
+	// (modules/schema/compliance): the stored legal holds the hold gates read, and the
+	// erasure replay of a restore. boot binds its data handle in every build.
+	complianceRecords *complianceschema.Records
 	// liveingest (module XXIV) is the in-process publisher of runtime cost/forensic
 	// (CLA-15/ANT2-15) and detective events. Kept here so the models routing-execute
 	// executor can share it as its cost sink, the same instance the judge
@@ -189,29 +182,21 @@ type moduleSet struct {
 	wifBroker *wifCredentialBroker
 	// the privileged-session recorder, handed to api.Options.Recorder by
 	// boot() (the engine wraps every module route through it).
-	recorder *recording.Module
+	recorder privilegedRecorder
 	// the RTBF account-anonymization adapter into the auth partition,
 	// late-bound to the store handle by boot() (the knowledgeGuard pattern).
 	accountEraser *accountEraserAdapter
-	// the eventing platform, kept so boot() can late-bind its authorizer
-	// (built after the modules — the ABAC evaluator comes from governance) and
-	// its secret sealer (the key lives in the data dir), and so the dispatch
-	// pump (eventingpump.go) can call its tenant-scoped DispatchDue/PruneExpired.
-	eventing *eventing.Module
-	// the orchestration module, kept so the leader-gated cadence pump
-	// (orchcadencepump.go) can call its tenant-scoped RunCadenceScan per
-	// business tenant — unattended cadence-miss detection instead of the
-	// read-time-only piggyback.
-	orchestration *orchestration.Module
-	// module XV (notify), kept so the leader-gated durable-outbox pump
-	// (notifypump.go) can call its tenant-scoped NotifyDispatchDue — the retry/DLQ
-	// driver that delivers enqueued notifications out of band of the bus handler.
-	notify *notify.Module
-	// the SIEM ledger forwarder, kept so the leader-gated ledger-forward pump
-	// (ledgerforwardpump.go) can call its tenant-scoped ForwardDue per business
-	// tenant — the at-least-once driver that walks the ledger into the eventing
-	// engine for SIEM control-tower delivery.
-	siemforward *siemforward.Module
+	// the eventing platform, wired only in the licensed build (eventing_wire_enterprise.go).
+	eventingWiring
+	// Module IV (orchestration, Business): set.orchestration, which the cadence and
+	// workflow pumps scan and boot binds the workflow credential binder into
+	// (orchestration_wire_enterprise.go). A Community build holds none
+	// (wire_orchestration_noenterprise.go).
+	orchestrationWiring
+	// The modules the Community export withholds that this composition configures
+	// (wire_withheld_enterprise.go): the notify, inventory and SIEM-forward references
+	// of the licensed build. A Community build holds none of them.
+	withheldModules
 	// binds the data handle into the fleet policy truth loop's store-backed
 	// seams once the store opens (the knowledgeGuard pattern). nil in Community, which
 	// has no fleet distribution (governance.FleetPolicyOptions).
@@ -220,37 +205,33 @@ type moduleSet struct {
 	// governance (the kill-switch StopGate, the budget/HITL/PEP LaunchGate, the I/O
 	// Recorder, the active-termination sweep) once the store / bridge are live — module
 	// II is constructed before those dependencies, so its governance gates late-bind.
-	sessions                  *sessions.Module
-	skills                    *skills.Module
+	sessions *sessions.Module
+	skillsWiring
 	protocolBindingReconciler *protocolBindingReconcileMux
-	finops                    *finops.Module
-	// module X (models) and the inference-proxy governance module, kept so boot()
-	// can hand them (with the residency registry, FinOps and the killswitch) to the
-	// inline inference PEP server built post-boot (the ANTHROPIC_BASE_URL gateway
-	// already wires an env-ref for — this is the listener it points at).
-	models         *models.Module
-	inferenceProxy *inferenceproxy.Module
-	// contentFirewall is the recorder injected into inferenceProxy (contentfirewallstatus.go).
-	contentFirewall *messagesInspectorBinding
+	finops                    finopsModule
+	// module X (models, Engineer, EDITIONS.md P7). The licensed build holds it
+	// (wire_models_enterprise.go); a Community build holds none and mounts modelsStandIn for
+	// GET /keys (wire_models_noenterprise.go).
+	modelsWiring
+	// inferenceProxy is the inference proxy module (Olivares AI Engineer, EDITIONS.md P10)
+	// with what is built on its policy: the governed Chat path of models and Ask. Only
+	// the licensed build carries it (wire_inferenceproxy_enterprise.go, built with the models
+	// module); a Community wiring holds nothing, and boot hands the same value to the engine.
+	inferenceProxy *inferenceProxyWiring
 	// the FinOps→Anthropic-org upstream-cap backstop (nil unless opt-in + provisioned
 	// via OLIVARES_CLAUDE_ADMIN_ACTUATOR_CONFIG). boot() subscribes it to the bus after the
 	// approval bridge's handler is bound (its governed actuator gates through that bridge).
 	finopsBackstop *finopsBackstop
-	// the knowledge module, kept so the MCP retrieval upstream can invoke its
-	// programmatic Query/FetchDocument/ListKBs API in-process (the governed RAG
-	// exposed as MCP tools). The module is already in the `all` slice; this is the
-	// typed reference the composition root needs.
-	knowledge           *knowledge.Module
-	knowledgeStatus     *knowledgePlaneStatus
-	knowledgeEmbedder   *governedKnowledgeEmbedder
-	sourceScope         *sourcescope.Module
-	sourceScopeResolver *sourcescope.Resolver
-	workspaceSecrets    *workspaceConnectorSecrets
-	// the enterprise RTBF crypto-shred coordinator (nil / typed-nil in the
-	// default build). Kept as `any` — the AGPL root never imports enterprise/rtbf —
-	// so boot() can hand it to the bindCryptoShredPorts port once the compliance module and
-	// the audit archive sink exist (its evidence ports: legal holds + WORM sinks).
-	rtbfCoordinator any
+	// the knowledge module (Engineer, EDITIONS R11-R13), held in the licensed build
+	// by knowledgeWiring (wire_knowledge_enterprise.go); a Community build holds none
+	// (wire_knowledge_noenterprise.go).
+	knowledgeWiring
+	knowledgeStatus *knowledgePlaneStatus
+	// the source-scoping plane (Engineer, EDITIONS.md P6). The licensed build holds
+	// sourceScope, sourceScopeResolver and workspaceSecrets (wire_sourcescope_enterprise.go);
+	// a Community build holds none and reads already-stored profile/seat bindings directly
+	// (wire_sourcescope_noenterprise.go).
+	sourcescopeWiring
 	// the shared tool-pin verifier (nil in the community build). boot()
 	// threads it to the MCP gateway PEP so the reporting tool-pin source and the
 	// gateway enforce over the SAME store.
@@ -258,17 +239,9 @@ type moduleSet struct {
 	// editionGates are this engine's edition gates that an administrator's settings can
 	// change while it runs (edition_live.go). One set per engine, never per process.
 	editionGates *editionLiveGates
-	// the reporting module, held so boot() registers the schedule pump.
-	reporting *reporting.Module
-	// The governed Chat execution adapter (nil unless the explicit development
-	// activation selected it). boot() late-binds its store/policy/context/residency/
-	// secret/approval/bus dependencies before HTTP serving, exactly like knowledgeGuard.
-	chatExecutor *modelsChatExecutor
-	// Module VIII (inventory), kept so boot() can bind its durable sweep
-	// scope — the privileged tenant enumeration that stays in the composition root
-	// — before rt.Start. It is the SAME instance that is already in `all`; this is
-	// the typed reference, never a second inventory.New().
-	inventory *inventory.Module
+	// the reporting module, held so boot() registers the schedule pump. Only
+	// the licensed build carries it (reportingadapters.go); a Community set holds none.
+	reportingSet
 	// J10-S3: authorized Git-host publication, kept so boot() can bind its
 	// authority, custody and closed git executor and schedule its sweep. It is
 	// the SAME instance that is in `all`.
@@ -290,18 +263,7 @@ type moduleSet struct {
 // managed-tools root from the environment default while the engine ran on a
 // directory named by --data-dir, so an official CLI installed into the engine's
 // own tools root was never registered as a driver.
-func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Signer, catalogSigner, policySigner ed25519.PrivateKey, auditPriors []ed25519.PublicKey, inferenceDoer modelprovider.Doer, tracer *obstrace.Provider, srcCfg sourcesConfig, edition EditionConfig, dataDir string, log *slog.Logger, knowledgeOptions ...knowledge.Option) (moduleSet, error) {
-	modelGatewayProfiles, err := loadModelGatewayProfiles(osGetenv, log)
-	if err != nil {
-		return moduleSet{}, err
-	}
-	// The governed Chat dispatch path is activated by ONE explicit key and
-	// nothing else. An unknown value fails startup rather than falling back, so a
-	// deployment that asked for a mode this build does not have finds out at boot.
-	modelGatewayChatMode, err := loadModelGatewayChatMode(osGetenv)
-	if err != nil {
-		return moduleSet{}, err
-	}
+func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Signer, catalogSigner, policySigner ed25519.PrivateKey, auditPriors []ed25519.PublicKey, inferenceDoer modelprovider.Doer, tracer *obstrace.Provider, srcCfg sourcesConfig, edition EditionConfig, dataDir string, log *slog.Logger, knowledgeOptions ...knowledgeOptionPort) (moduleSet, error) {
 	sandboxCfg, err := loadSandboxRuntimeConfig(log)
 	if err != nil {
 		return moduleSet{}, err
@@ -327,16 +289,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	if err != nil {
 		return moduleSet{}, err
 	}
-	deployExecCfg, err := loadDeployExecutorConfig(log)
-	if err != nil {
-		return moduleSet{}, err
-	}
-	deployExecCfg = editionDeployExecutorConfig(deployExecCfg, log)
-	voiceDispatchCfg, err := loadVoiceDispatchConfig(log)
-	if err != nil {
-		return moduleSet{}, err
-	}
-	voiceCallCfg, err := loadVoiceCallConfig(log)
+	deployCfg, err := loadDeployWiringConfig(log)
 	if err != nil {
 		return moduleSet{}, err
 	}
@@ -348,38 +301,19 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	if err != nil {
 		return moduleSet{}, err
 	}
-	agentCoreCfg, err := loadAgentCoreExportConfig(osGetenv, log)
-	if err != nil {
-		return moduleSet{}, err
-	}
 
 	govOpts, err := loadGovernanceOptions(osGetenv, log)
 	if err != nil {
 		return moduleSet{}, err
 	}
-	gov := governance.New(append(govOpts, governance.WithBusinessApprovals(thisEdition.businessApprovals))...)
-	// the source-scoping plane. It owns the source→workspace/agent-group binding
-	// table and resolves, at the point an agent/session resolves a source, whether the
-	// actor is in scope (containment ∨ the grant engine ∨ tenant RBAC; a
-	// scoped forbid overrides) and which scoped credential reference applies. The
-	// resolver is injected into the models ScopeGate and the knowledge RetrievalScopeGate
-	// below; its store handle is late-bound by boot() (UseData), exactly like the
-	// scoped-grant engine it consults (gov.ScopedGrants()).
-	workspaceSecrets := &workspaceConnectorSecrets{}
-	// Assigning provider profiles and AI tools to departments and groups is Business, under a
-	// licence that covers it; a Community build keeps applying the assignments already stored.
-	ss := sourcescope.New(
-		sourcescope.WithScopedAuthorizer(gov.ScopedGrants()),
-		sourcescope.WithAuthorizer(auth.NewAuthorizer(gov.RequestEvaluator(), auth.WithScopedGrants(gov.ScopedGrants()))),
-		sourcescope.WithWorkspaceSealer(workspaceSecrets),
-		sourcescope.WithProfileAssignment(thisEdition.profileAssignment))
-	ssResolver := ss.Resolver()
-	var policyResolver store.PolicyResolver
-	if thisEdition.policyResolver != nil {
-		policyResolver = thisEdition.policyResolver(ssResolver)
-		// Source scope needs governance authorization before policy selection can bind.
-		governance.WithPolicyResolver(policyResolver)(gov)
-	}
+	gov := governance.New(append(govOpts, governance.WithBusinessApprovals(thisEdition.businessApprovals),
+		governance.WithScopedStops(thisEdition.steerOthers),
+		governance.WithGrantEdition(thisEdition.grantEdition), governance.WithMemberRole(thisEdition.memberRole))...)
+	// the source-scoping plane (Engineer, EDITIONS.md P6). The licensed build
+	// constructs sourcescope.Module, its resolver and its connector sealer
+	// (wire_sourcescope_enterprise.go); a Community build constructs none and lets the
+	// registry placeholder hold its namespace, schema and retirement step.
+	ssWired, policyResolver, ssModules := newSourcescopeWiring(gov)
 	// CLA-17-A: resolve the Claude inference seams (Judge / model-backed Embedder)
 	// from env. Both stay fail-closed (offline judge / zero-egress local embedder) when
 	// no credential is configured — never a false pass, never a silent egress.
@@ -425,6 +359,12 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	} else {
 		sm = sessions.NewWithDependencies(sessionDependencies, sessionOptions...)
 	}
+	// A sandbox run's spec files carry the job's key: the backends' instance roots are
+	// protected as the data directory is, wherever the operator put them (instanceRoots).
+	sm.ProtectServerFiles(sandboxCfg.instanceRoots(dataDir))
+	// A folder that holds the server's own data is never granted: every folder grant asks
+	// the sessions module, which answers the 409 every use of that folder gets.
+	gov.UseFolderGrantCheck(sm.FolderGrantRefusal)
 	// the place a session with NO registered workspace works in, bound
 	// through the door that reports a refusal. A refused root does not stop the
 	// engine — it deny-closes exactly those launches, and the ERROR line names the
@@ -441,91 +381,29 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// refuses that option only.
 	_ = useSessionWorktrees(sm, dataDir, osGetenv, log)
 	logSessionLaunchInspection(sm, log)
-	// II→XII: the monitor samples REAL sessions from the module-II live read-model
-	// within a short configurable recency window (OLIVARES_EVALS_MONITOR_WINDOW).
-	evOpts := append([]evals.Option{}, ci.evalsJudgeOptions()...)
-	evOpts = append(evOpts, evals.WithSessionSource(sessionsSampleAdapter{
-		ss: sm, window: loadEvalsMonitorWindow(osGetenv, log), log: log,
-	}))
-	// the regression gate's budget pre-flight over the CI's own judge
-	// spend. FinOps is constructed further down, so the adapter is LATE-BOUND
-	// (evBudget.bind(fin) below); until then it allows, with no ledger to ask yet.
-	// Once bound, a ledger it cannot read denies, as in budgetgate.go's other gates.
-	evBudget := &evalsBudgetGate{log: log}
-	evOpts = append(evOpts, evals.WithBudgetGate(evBudget))
-	ev := evals.New(evOpts...)
+	// XII (evaluation, Engineer): the licensed build wires the Claude judge, the monitor's
+	// live session sampler (II→XII) and the regression gate's budget pre-flight,
+	// whose FinOps is late-bound below (evals_wire_enterprise.go). A Community build
+	// configures nothing: the registry placeholder answers the namespace
+	// (wire_evals_noenterprise.go).
+	evalsWired, evalsModules := newEvalsWiring(ci, sm, log)
 
-	// module VIII's governed RAG defaults. The RetrievalGuard bridges so
-	// retrieval resolves REAL grants (groups/clearance/region), not just "public"; its
-	// store handle is late-bound by boot() (knowledgeGuard.useData). The VectorIndex is
-	// a production ANN backend (pgvector/Qdrant) wired only when OLIVARES_VECTOR_BACKEND
-	// is configured — otherwise the module keeps its in-process exact cosineIndex (the
-	// air-gap default). The model-backed embedder is wired later, after Module X exists,
-	// so /cmd can bridge it through model-access without coupling knowledge to
-	// models; boot() already refused to start if the operator REQUIRED it but left it
-	// unconfigured (checkEmbeddingsRequirement).
-	knowledgeGuard := newGovernanceRetrievalGuard(log)
-	knowledgeGuard.useGuardPostureResolver(ssResolver)
-	knowledgeOpts := append([]knowledge.Option(nil), knowledgeOptions...)
-	knowledgeOpts = append(knowledgeOpts, knowledge.WithRetrievalGuard(knowledgeGuard))
-	if thisEdition.policyResolver != nil {
-		knowledgeOpts = append(knowledgeOpts, knowledge.WithPolicyResolver(policyResolver))
-	}
-	// the source-scope gate (orthogonal to the guard's sensitivity/ACL) — is the
-	// requesting agent in the KB's workspace/agent-group scope? Deny-closed; an unbound
-	// KB is allowed (back-compat).
-	knowledgeOpts = append(knowledgeOpts, knowledge.WithRetrievalScopeGate(knowledgeScopeGate{resolver: ssResolver, log: log}))
-	vecOpts, vecAdapter := knowledgeVectorOptions(osGetenv, log)
-	knowledgeOpts = append(knowledgeOpts, vecOpts...)
-	// (B1): wire the configured knowledge DOCUMENT sources (gdrive/notion/
-	// s3content) the module drives on ingest. They are NOT runtime
-	// observation sources (no R/RW edge) — they are pulled by the module — so they are
-	// wired here at construction, not in wireSources. Deny-closed: none configured ⇒ no
-	// pull sources (knowledgeContentOptions warns per honest-posture).
 	// the configured document sources are resolved+opened post-store (their
 	// credential references can only resolve once the store exists), then registered
-	// on the knowledge module (km, below) by deferredSecretWiring.openAll.
+	// on the knowledge module (when linked) by deferredSecretWiring.openAll.
 	pendingContent := knowledgeContentSources(srcCfg, log)
-	// the PII/sensitivity classifier — ALWAYS wired (deterministic
-	// default-on), backed by the security module's catalog. Discovery scans,
-	// ingest-time labeling and the deny-closed DLP egress gate all key on it.
-	knowledgeOpts = append(knowledgeOpts, knowledge.WithSensitivityClassifier(securitySensitivityClassifier{}))
-	// B-02: the WRITE-path minimizer, wired from the same catalog as the
-	// classifier above. Unwired, the knowledge module falls back to its built-in
-	// shapes, which remove credentials and email only — which is how IBANs, cards,
-	// SSNs and NIF/NIEs reached the chunk store in the clear while the classifier
-	// dutifully reported them. Detection and minimization are one catalog now.
-	knowledgeOpts = append(knowledgeOpts, knowledge.WithRedactor(securityRedactor{}))
-	// scan each retrieved chunk as UNTRUSTED DATA before returning it to
-	// the caller. The CORE scanner runs textscan injection markers (HIGH severity
-	// = deny-closed block; LOW/MEDIUM = advisory finding, not blocked —).
-	// Enterprise depth (3 deterministic detectors) is nil in the community build.
-	knowledgeOpts = append(knowledgeOpts, knowledge.WithRetrievalContentScanner(
-		&coreRetrievalScanner{deepScanner: thisEdition.retrievalDeepScanner.get()},
-	))
 	// the real isolated, egress-controlled execution runtime (core/runtime/
 	// sandboxrt) backing BOTH the sandbox.Runner (XVII) and the redteam.Sandbox
 	// (XVIII) seams. nil when no operator config (OLIVARES_SANDBOX_RUNTIME_CONFIG) —
 	// the modules then keep their honest defaults (in-proc-mock runner / offline
 	// sandbox). When wired, gVisor/Firecracker are selected by policy and gated by a
 	// preflight; a host without the primitive fails CLOSED, never a faked microVM.
-	sbrt := newSandboxRuntime(sandboxCfg, log)
+	sbrt := newSandboxRuntime(sandboxCfg, dataDir, log)
 
-	// XII<->XVII: the sandbox scores its outputs through the evals module (the seam is
-	// expressed in the sandbox's own terms; this adapter is the only cross-module glue,
-	// and it lives here in the composition root, never in either module's code).
-	// II→XVII: replay and the session branch of compare reconstruct a
-	// session's ordered tool/mcp action sequence from the module-II timeline.
-	sbOpts := []sandbox.Option{
-		sandbox.WithScorer(evalsScorerAdapter{ev: ev}),
-		sandbox.WithHistorySource(sessionsHistoryAdapter{ss: sm}),
-	}
-	redteamOpts := newRedteamOptions(sbrt)
-	if sbrt != nil {
-		// XVII: the OS-level isolated runner replaces the in-proc-mock default.
-		sbOpts = append(sbOpts, sandbox.WithRunner(sandboxRunnerAdapter{eng: sbrt}))
-	}
-	sb := sandbox.New(sbOpts...)
+	// The sandbox (XVII) is configured by the licensed build only (sandbox_enterprise.go,
+	// through newWithheldModules); the red team (XVIII) takes the same engine, and only the
+	// licensed build constructs it (wire_redteam_enterprise.go).
+	redteamModules := newRedteamModules(sbrt)
 
 	// Configured tenants propose through the authenticated handler; otherwise the
 	// bridge uses governance's local service. Boot binds both before requests start.
@@ -535,36 +413,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 		sessionDependencies.ApprovalGate = providerApprovalAdapter{bridge: bridge, approvalWait: sm.BeginApprovalWait}
 		sessions.WithDriverTimeouts(0, sessions.ApprovalWait)(sm)
 	}
-	var (
-		deployOpts []deploy.Option
-		voiceOpts  []voice.Option
-		// IX: the security module verifies audit checkpoints against the engine's key.
-		secOpts = []security.Option{
-			security.WithCheckpointKey(signer.PublicKey()),
-			security.WithEngineVersion(version),
-		}
-	)
-	// with an off-box (KMS/HSM) checkpoint signer wired, the on-box key alone
-	// cannot satisfy off-box-signed checkpoints; likewise, after a `keys rotate`
-	// the PRIOR on-box generations signed past checkpoints. Hand module IX a lazy
-	// multi-candidate verifier covering all of them, so GET /integrity/verify
-	// never reports checkpoint-sig-invalid for a healthy custody posture.
-	if signer.OffBoxCheckpoints() || len(auditPriors) > 0 {
-		secOpts = append(secOpts, security.WithCheckpointVerifierSource(func(ctx context.Context) (*audit.CheckpointVerifier, error) {
-			v, err := signer.CheckpointVerifier(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, p := range auditPriors {
-				v.AddEd25519(p)
-			}
-			return v, nil
-		}))
-	}
 	if bridge != nil {
-		deployOpts = append(deployOpts, deploy.WithApprovalGate(bridge.DeployGate()))
-		voiceOpts = append(voiceOpts, voice.WithApprovalGate(bridge.VoiceGate()))
-		secOpts = append(secOpts, security.WithApprovalGate(bridge.SecurityGate()))
 		// NHI lifecycle rotation/offboarding inherit the SAME governed approval
 		// path (CRITICAL two-person floor + break-glass), via the module's gate seam.
 		gov.UseLifecycleGate(bridge.LifecycleGate())
@@ -573,193 +422,57 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// tenant. Absent ⇒ the module degrades honestly (manual rotation + coverage finding).
 	gov.UseLifecycleActuators(buildNHIActuatorBindings(nhiCfg, log))
 
-	// Records management. The compliance module gets (a) the Covered-Models
-	// forced-retention floor (always wired — models is in-process and read-only;
-	// §7's annotate-not-reject disclosure on model_io classes) and (b) the
-	// dual-control gate for its two dangerous verbs, compliance.retention.enable
-	// and compliance.hold.release — BOTH over GateOnceNoBreakGlass (no emergency
-	// path lifts a preservation or enables destruction; internal/approvalbridge). With
-	// no bridge the module keeps its deny-closed denyApprovalGate. knowledge gets
-	// the hold-gate over the SAME compliance instance (CheckHold), so an active
-	// legal hold vetoes KB/memory destruction (423; gate error ⇒ 503, fail closed)
-	// — the composition root is the only place that can speak both modules' types.
-	compOpts := []compliance.Option{compliance.WithProviderRetention(modelsProviderRetention{})}
-	if bridge != nil {
-		compOpts = append(compOpts, compliance.WithApprovalGate(bridge.ComplianceGate()))
-	}
-	// Right-to-erasure legs. The ACCOUNT eraser is always constructed (its store
-	// handle is late-bound by boot(), the knowledgeGuard pattern) — engine users live
-	// in the auth partition only this root can reach. The PROVIDER eraser (the
-	// Anthropic DELETE passthrough) is wired only when the operator provisioned the
-	// delete credential AND the approval bridge exists — its every deletion runs the
-	// connector's own dual-control PEP over bridge.eraseGate (CRITICAL
-	// "compliance.content.erase", no break-glass). Unwired ⇒ the module keeps its
-	// honest not-attempted / not-wired defaults and every receipt records the gap.
+	// what every edition does with the records the compliance module stores
+	// (modules/schema/compliance; storedrecords.go). The ACCOUNT eraser is always
+	// constructed (its store handle is late-bound by boot(), the knowledgeGuard pattern) —
+	// engine users live in the auth partition only this root can reach — and so are the
+	// erasure tombstones in the data dir: a restore applies every tombstoned erasure again
+	// through both, whichever build serves it. knowledge and sessions get the hold-gate
+	// over the stored holds (CheckHold), so an active legal hold vetoes KB/memory
+	// destruction and a registered folder's edit (423; gate error ⇒ 503, fail closed) in
+	// every edition — the composition root is the only place that can speak both types.
 	accEraser := &accountEraserAdapter{log: log}
-	compOpts = append(compOpts, compliance.WithAccountEraser(accEraser))
-	compOpts = append(compOpts, compliance.WithTombstoneLog(&erasureTombstoneLog{dir: dataDir}))
-	if provEraser := newProviderEraserAdapter(eraserCfg, bridge, log); provEraser != nil {
-		compOpts = append(compOpts, compliance.WithProviderEraser(provEraser))
-		log.Info("erasure: Provider-side RTBF passthrough wired (dual-control gated)")
-	}
-	// Governed Claude Files plane: the inventory + the CRITICAL dual-control, hold-gated
-	// point DELETE over the persistent Files store. Wired only when the operator provisioned a
-	// workspace key (OLIVARES_CLAUDE_FILES_CONFIG); the dual-control gate reuses the compliance
-	// ApprovalGate already wired above. Unwired ⇒ the plane is inert + the RTBF leg is skipped.
-	if fileEraser := newFileStoreEraserAdapter(filesCfg, log); fileEraser != nil {
-		compOpts = append(compOpts, compliance.WithFileStoreEraser(fileEraser))
-		log.Info("files: governed Claude Files plane wired (inventory + dual-control delete + RTBF disclosure)")
-	}
-	// the coordinator is CONSTRUCTED here (compOpts must carry it into
-	// compliance.New below) but its evidence ports — the legal-hold checker over
-	// this same compliance module and the WORM archive sink — are late-bound by
-	// boot() via the bindCryptoShredPorts port, once both exist. Until the ports bind, the
-	// coordinator is deny-closed: readiness blocks and verification reports
-	// explicit unverified gaps, never fabricated success.
-	rtbfCoord := thisEdition.cryptoShredCoordinator.get(osGetenv, log)
-	if rtbfCoord != nil {
-		compOpts = append(compOpts, compliance.WithCryptoShredCoordinator(rtbfCoord))
-		log.Info("compliance: enterprise RTBF crypto-shred coordinator wired")
-	}
-	// OSCAL profile/SSP ingestion. The resolver is the commercial enterprise add-on,
-	// wired only under -tags enterprise (the oscalProfileResolver port returns the real resolver
-	// there, nil in the default build). nil ⇒ the ingestion endpoint answers 501 and the
-	// OSCAL export keeps include-all — no feature removed from the free product.
-	if resolver := thisEdition.oscalProfileResolver.get(); resolver != nil {
-		compOpts = append(compOpts, compliance.WithProfileResolver(resolver))
-		log.Info("compliance: OSCAL profile/SSP ingestion wired (governed, deny-closed; scopes the assessment-results export)")
-	}
-	// Records-vault: the regulatory retention-floor + compliance-mode governor is the
-	// commercial enterprise/wormretention add-on, wired only under -tags enterprise
-	// (the retentionGovernor port returns the real governor there, nil in the default build). nil
-	// ⇒ no floor is enforced and schedules are freely relaxed/deleted — byte-identical to
-	// the free product (no feature removed; the floor only ADDS a deny when wired).
-	if governor := thisEdition.retentionGovernor.get(osGetenv, log); governor != nil {
-		compOpts = append(compOpts, compliance.WithRetentionGovernor(governor))
-		log.Info("compliance: retention governor wired (named regulatory floors + compliance-mode lock; enterprise)")
-	}
-	// Named-regulation depth: the DORA Register-of-Information generator + major-incident
-	// classifier (enterprise/doraregister) and the FedRAMP-adjacent OSCAL POA&M builder
-	// (enterprise/oscalingest) are wired only under -tags enterprise (the regulatoryPackager /
-	// poamBuilder ports return the real ones there, nil in the default build). nil ⇒ the
-	// /dora/register and /dora/incidents endpoints answer 501 and the evidence OSCAL export
-	// keeps its three models — no feature removed from the free product (no rug-pull).
-	if pkg := thisEdition.regulatoryPackager.get(); pkg != nil {
-		compOpts = append(compOpts, compliance.WithRegulatoryPackager(pkg))
-		log.Info("compliance: regulatory packager wired (DORA Register of Information + major-incident classification; enterprise)")
-	}
-	if poam := thisEdition.poamBuilder.get(); poam != nil {
-		compOpts = append(compOpts, compliance.WithPOAMBuilder(poam))
-		log.Info("compliance: OSCAL POA&M builder wired (FedRAMP-adjacent plan-of-action-and-milestones; enterprise)")
-	}
-	// ISO/IEC 42001 AIMS certification-readiness: the pack (SoA, AI policy, risk
-	// register, impact assessments, lifecycle controls, supplier governance) is the
-	// commercial enterprise/iso42001 add-on, wired only under -tags enterprise
-	// (the aimsPackager port returns the real packager there, nil in the default build). nil ⇒
-	// the /aims/pack endpoints answer 501. Catalogs and assessments belong to Business
-	// Compliance Packs; shared stored-evidence reads and operational risk remain available.
-	if aims := thisEdition.aimsPackager.get(); aims != nil {
-		compOpts = append(compOpts, compliance.WithAIMSPackager(aims))
-		log.Info("compliance: AIMS packager wired (ISO/IEC 42001 certification-readiness pack; enterprise)")
-	}
-	// Compliance-depth: the US state AI law packs, sector-overlay packs, CCM and FedRAMP
-	// 20x KSIs are the commercial enterprise/compliancedepth add-on, wired only under -tags
-	// enterprise (the complianceDepthPackager port returns the real packager there, nil in the default
-	// build). nil ⇒ the /depth/* endpoints answer 501. Catalogs and calendars belong to
-	// Business Compliance Packs; shared stored-evidence reads remain available.
-	if depth := thisEdition.complianceDepthPackager.get(); depth != nil {
-		compOpts = append(compOpts, compliance.WithComplianceDepth(depth))
-		log.Info("compliance: depth packager wired (US state AI laws + sector overlays + CCM + FedRAMP 20x; enterprise)")
-	}
-	// NIS 2 significant-incident classification: the Art 23 classifier is the
-	// commercial enterprise/nis2incident add-on, wired only under -tags enterprise
-	// (the nis2IncidentPackager port returns the real packager there when
-	// OLIVARES_NIS2INCIDENT_CONFIG is set and valid, nil in the default build). nil ⇒
-	// the /nis2/incidents classification endpoints answer 501. NIS 2 catalogs and
-	// calendars belong to Business Compliance Packs; shared stored-evidence reads
-	// remain available.
-	if nis2 := thisEdition.nis2IncidentPackager.get(osGetenv, log); nis2 != nil {
-		compOpts = append(compOpts, compliance.WithNIS2IncidentPackager(nis2))
-		log.Info("compliance: NIS 2 incident packager wired (Art 23 significant-incident classification; enterprise)")
-	}
-	compOpts = append(compOpts, compliance.WithCompliancePacksAuthorizer(compliancePacksAuthorizerForBuild()))
-	compOpts = append(compOpts, complianceRecordsOptions(thisEdition.name)...)
-	comp := compliance.New(compOpts...)
-	knowledgeOpts = append(knowledgeOpts, knowledge.WithHoldGate(complianceHoldGate{m: comp}))
-	sessions.WithHoldGate(sessionsHoldGate{m: comp})(sm)
+	tombstones := &erasureTombstoneLog{dir: dataDir}
+	records := complianceschema.NewRecords(nil, nil, accEraser, tombstones)
+	sessions.WithHoldGate(sessionsHoldGate{m: records})(sm)
+	// XIII: the compliance module (Olivares AI Business: retention, legal holds, erasure,
+	// the frameworks and their evidence). The licensed build constructs it with its
+	// edition's ports (wire_compliance_enterprise.go); a Community build constructs none,
+	// and the registry placeholder holds its namespace and its tables.
+	complianceWired, complianceModules := newComplianceModules(bridge, accEraser, tombstones, eraserCfg, filesCfg, log)
 
-	// wire the REAL deploy executor (module VII ACTS), the firm IdentityBinder
-	// and the drift loop from the operator config (OLIVARES_DEPLOY_EXECUTOR_CONFIG).
-	// All deny-closed when absent: no executor => the module keeps unwiredExecutor
-	// (apply/retire stay honest 503); no binder => degraded attribution (never faked);
-	// no drift tenants => no loop. Operator secrets live in the config file, never the
-	// store. The binder/drift handlers are late-bound by boot() after api.New.
-	deployExec := newDeployExecutor(deployExecCfg, wifBroker, log)
-	deploySetup := &deployExecutorSetup{log: log}
-	deployOpts = append(deployOpts, deploy.WithExecutorSetup(deploySetup, osGetenv("OLIVARES_DEPLOY_EXECUTOR_CONFIG") != ""))
-	if deployExec != nil {
-		deployOpts = append(deployOpts, deploy.WithExecutor(deployExec))
-	}
-	deployBinder := newDeployIdentityBinder(deployExecCfg.Identity.Tenants, log)
-	if deployBinder != nil {
-		deployOpts = append(deployOpts, deploy.WithIdentityBinder(deployBinder))
-	}
-	deployDrift := newDeployDriftLoop(deployExecCfg.Drift.Tenants, secs(deployExecCfg.Drift.IntervalSeconds), log)
+	// module VII (deployment, Business). The licensed build wires the REAL deploy
+	// executor, the firm IdentityBinder, the drift loop, the approval bridge and the
+	// kill-switch stop gate from the operator config (OLIVARES_DEPLOY_EXECUTOR_CONFIG),
+	// all deny-closed when absent (deploy_wire_enterprise.go). Operator secrets live in the
+	// config file, never the store. The binder/drift handlers are late-bound by boot()
+	// after api.New. A Community build configures nothing: the registry placeholder
+	// answers the namespace (wire_deploy_noenterprise.go).
+	deployWired, deployModules := newDeployWiring(deployCfg, wifBroker, bridge, gov, log)
 
-	// wire the orchestration + voice dispatchers from operator config (modules IV
-	// and XVI now ACT). Deny-closed when absent: no config => each module keeps its
-	// unwiredDispatcher (an approved fire/open stays declared_not_fired/declared_not_opened)
-	// and Start() warns. The orchestration runtime fire route REUSES the same governed
-	// executor engine the deploy module acts through (deployEngine(deployExec); nil when
-	// no executor is provisioned, so that route then fails closed per fire). The A2A
-	// fire route and the voice providers are minted from their own operator-secret config;
-	// master keys and BYO auth live in those files, never the store, never a returned ref.
-	if vd := newVoiceDispatcher(voiceDispatchCfg, log); vd != nil {
-		voiceOpts = append(voiceOpts, voice.WithDispatcher(vd))
-	}
-	if strings.TrimSpace(voiceCallCfg.WebhookSecret) != "" {
-		if cfg, ok := voiceCallModuleConfig(voiceCallCfg, log); ok {
-			voiceOpts = append(voiceOpts, voice.WithCallConfig(cfg), voice.WithTranscriptClassifier(voiceTranscriptClassifier{}))
-			if ctrl, attach := newVoiceCallController(voiceDispatchCfg, voiceCallCfg, log); ctrl != nil {
-				voiceOpts = append(voiceOpts, voice.WithCallController(ctrl))
-				if attach != nil {
-					voiceOpts = append(voiceOpts, voice.WithSidebandAttacher(attach))
-				}
-			}
-		}
-	}
-
-	// (FIN-08): wire the FinOps budget admission into the actuation seams
-	// (orchestration fire, voice open) and the model-router (resolve). The SAME finops
-	// instance is in the module set below, so the engine's UseData wires its store before
-	// any request reaches Reserve. Unlike the approval gate / dispatcher this needs
-	// NO operator config — FinOps is in-process — so it is ALWAYS wired: an exhausted
-	// enforcing budget (action=throttle|block) now DENIES the spend (deny-closed) instead
-	// of only emitting the finops_budget_cap finding. The gate is opt-in by nature (no
-	// enforcing budget ⇒ never denies), holds nothing (these seams never learn a cost),
-	// and fails CLOSED on a ledger it cannot read. See budgetgate.go.
-	fin := finops.New(finops.WithLegacyWriterStop(admissionLegacyWriterStop(osGetenv, log)))
-	voiceOpts = append(voiceOpts, voice.WithBudgetGate(voiceBudgetGate{fin: fin, log: log}))
+	// (FIN-08): the FinOps budget admission of the actuation seams (orchestration
+	// fire, voice open) and the model-router (resolve), and its upstream-cap backstop. FinOps
+	// is Olivares AI Business's (EDITIONS.md U5): the licensed build constructs both
+	// (wire_finops_enterprise.go); a Community build has neither, so no seam has a budget
+	// gate, and the registry placeholder answers the namespace.
+	//
+	// Whether FinOps runs now, for FinOps itself and the gates built here before the live
+	// profile exists (boot binds it): its pooled budgets are in force only while it runs,
+	// and models, voice and evals ask it only then. A person's own limit (U3, Engineer) is
+	// held by the launch gate and the inference proxy whether it runs or not.
+	activity := &moduleActivity{}
+	finWired := newFinopsWiring(adminActuatorCfg, bridge, activity, log)
+	fin := finWired.checker()
 	// late-bind the evals regression-gate budget adapter (evals is built first).
-	evBudget.bind(fin)
-
-	// the FinOps→Anthropic-org upstream-cap backstop (defense in depth). OPT-IN and
-	// default-OFF: nil unless OLIVARES_CLAUDE_ADMIN_ACTUATOR_CONFIG provisions an Admin
-	// credential + allowlist AND sets backstop.enabled. It governs every actuation through
-	// the same bridge (adminGate); boot() subscribes it to the bus once that bridge's
-	// handler is bound. fin satisfies budgetCapResolver (resolves a capped budget → the
-	// offending key/workspace).
-	finBackstop := newFinopsBackstop(adminActuatorCfg, fin, bridge, log)
+	evalsWired.bindEvalsBudget(fin, activity)
 
 	// the estate kill-switch stop gates, into EVERY actuation seam
-	// (orchestration fire, voice open, deploy apply/retire; models execute below
-	// once modelsOpts exists). Like the budget gates they are ALWAYS wired
+	// (orchestration fire, voice open, deploy apply/retire in newDeployWiring; models
+	// execute below once modelsOpts exists). Like the budget gates they are ALWAYS wired
 	// (governance is in-process, no operator config) — but with the INVERSE
 	// error posture: the module ports fail CLOSED on a gate error, because a
 	// stop is positive enforcement and an unreadable stop state must never mean
 	// "go" (killswitchgate.go).
-	voiceOpts = append(voiceOpts, voice.WithStopGate(voiceStopGate{guard: gov}))
-	deployOpts = append(deployOpts, deploy.WithStopGate(deployStopGate{guard: gov}))
 
 	// liveingest (module XXIV): the in-process producer for detective bus events the
 	// out-of-process Claude connector cannot Host.Publish (guardrail.observed,
@@ -779,54 +492,16 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// the same in-process producer. Late-bound (live's Host exists only at Init) and
 	// fail-open; a no-op when no dispatcher is provisioned.
 
-	// (module X): the governed routing-EXECUTION seam and the read-only rate-limit
-	// inventory. The executor reuses the SAME inference credential as the judge and
-	// publishes its runtime cost/forensic through `live`; with no credential it is nil,
-	// so /execute stays deny-closed (503). The rate-limit provider is read-only and
-	// degrades to empty-with-reason when no Admin credential is configured.
-	modelsOpts := []models.Option{
-		models.WithBudgetGate(modelsBudgetGate{fin: fin, log: log}),
-		// the kill-switch gate on the execute (spend) path — estate
-		// graduation only (routed execution has no agent dimension).
-		models.WithStopGate(modelsStopGate{guard: gov}),
-		// the source-scope gate on the execute path — drop every model the
-		// acting session is out of scope for (model→workspace/agent-group binding),
-		// deny-closed, before the budget gate and the executor.
-		models.WithScopeGate(modelsScopeGate{resolver: ssResolver, log: log}),
-		// the actor-scope resolver the model-access decision needs (workspace +
-		// agent-groups of the acting session) to match model-access grants. The grants/
-		// groups themselves are models-owned tables the module reads directly; this is the
-		// only cross-module dependency of the decision (deny-closed on error).
-		models.WithActorScopeResolver(modelsActorScopeResolver{resolver: ssResolver, log: log}),
-	}
-	if modelGatewayProfiles != nil {
-		modelsOpts = append(modelsOpts, models.WithExecutionProfileResolver(modelGatewayProfiles))
-	}
-	if ex := newModelsExecutor(osGetenv, inferenceDoer, live, log); ex != nil {
-		modelsOpts = append(modelsOpts, models.WithExecutor(ex))
-	}
-	// The SEPARATE synchronous Chat seam, deny-closed unless the explicit
-	// development activation selected it AND an immutable profile registry exists. Its
-	// store/policy/context/residency/secret/approval/bus dependencies are late-bound by
-	// boot() before HTTP serving; until they are, the port refuses rather than serving
-	// half-governed. Its availability is independent of the legacy executor above.
+	// (module X, Engineer, EDITIONS.md P7): the licensed build constructs models.Module
+	// with its stop/scope/budget/executor/chat/rate-limit/platforms ports, and the inference
+	// proxy wiring that builds its governed Chat seam (wire_models_enterprise.go); a Community
+	// build mounts modelsStandIn for GET /keys and lets the server refuse every other route
+	// under /v1/m/models naming Engineer, and has no inference proxy (wire_models_noenterprise.go).
 	editionGates := &editionLiveGates{}
-	chatExecutor := newModelsChatExecutor(modelGatewayChatMode, modelGatewayProfiles, osGetenv, log)
-	if chatExecutor != nil {
-		// The Chat path shares the content firewall with the Messages proxy: a setting
-		// changed while the engine runs governs both from the next request.
-		chatExecutor.inspectorLive = editionGates.contentFirewall.bootFrom(func() contentInspector { return chatExecutor.inspector })
-		modelsOpts = append(modelsOpts, models.WithChatExecutor(chatExecutor))
+	mdlWired, ipx, modelsModules, err := newModelsWiring(gov, ssWired, fin, activity, editionGates, inferenceDoer, live, log)
+	if err != nil {
+		return moduleSet{}, err
 	}
-	if rlp := newModelsRateLimitProvider(osGetenv, log); rlp != nil {
-		modelsOpts = append(modelsOpts, models.WithRateLimitProvider(rlp))
-	}
-	// the platforms reference (surfaces matrix + per-platform lifecycle) is
-	// DECLARED data compiled into the claude-api connector — credential-less, so it
-	// is wired unconditionally (unlike the rate-limit inventory above, which needs
-	// the Admin credential). GET /v1/m/models/platforms is what flipped the web
-	// platforms view from its static *.data.ts copy.
-	modelsOpts = append(modelsOpts, models.WithPlatformsProvider(newPlatformsProvider()))
 
 	// the policy/identity AUTHORING consoles the web already calls.
 	// Closed the truth loop — the seams that were honest nils are now real:
@@ -874,18 +549,18 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	}
 	identityConsole := governance.NewIdentityConsole(identityOpts...)
 
-	// privileged-session recording. The module is BOTH the api.Options.
+	// privileged-session recording. The recorder is BOTH the api.Options.
 	// Recorder (the engine's module-route capture wrapper, wired in boot.go) and
 	// governance's RecordingGate (break-glass refuses to activate without an
-	// actively recorded session — deny-closed). The optional Claude-backed
-	// summarizer rides the same inference credential as the judge (honest 501
-	// when unconfigured).
-	recOpts := append(ci.recordingOptions(), recording.WithTimelineResolver(&sessionsTimelineAdapter{sessions: sm}))
-	recOpts = append(recOpts, recordingEditionOptions(thisEdition.name)...)
-	recmod := recording.New(recOpts...)
-	gov.UseRecordingGate(recmod)
+	// actively recorded session — deny-closed). Only the licensed build carries it
+	// (recording.go); a Community build has none, so break-glass keeps the
+	// deny-closed gate and its namespace answers through the registry placeholder.
+	recorder, recordingModules := newRecordingModule(ci, sm, live, log)
+	gov.UseRecordingGate(recorder)
 
-	sec := security.New(secOpts...)
+	// IX: the security module (Olivares AI Engineer) and its audit checkpoint verification;
+	// a Community build has none, and its namespace answers through the registry placeholder.
+	securityModules := newSecurityModules(signer, auditPriors, bridge)
 	// XV: the notify module routes findings to output connectors through the
 	// connector-dispatcher adapter (notifydispatch.go). Destinations are provisioned by
 	// the operator (OLIVARES_NOTIFY_CONFIG, secrets out of the store); with none
@@ -898,63 +573,25 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// (srcCfg.ConnectorTrust) with external source/content plugins — an external
 	// output destination is admitted against the same anchors, never a second path.
 	notifyDispatcher := newConnectorDispatcher(notifyDestinations, srcCfg.ConnectorTrust, log)
-	nm := notify.New(notify.WithDispatcher(notifyDispatcher))
 
-	// XIX: the eventing platform (typed event subscriptions over the bus).
-	// Constructed deny-closed — no authorizer, no secret sealer; BOTH are
-	// late-bound by boot() (UseAuthorizer needs the composed evaluator,
-	// UseSecretSealer needs the data dir). Only the env posture options
-	// (loopback endpoints, retention window) resolve here. See eventingwire.go.
-	// an estate stop PARKS the tenant's deliveries (the only durable work
-	// queue) except the static governance channel — approval.requested and
-	// finding.reported keep flowing so the stop never silences the rail its own
-	// dual-control re-enable is decided through (killswitchgate.go).
-	// the SIEM-sink renderer re-shapes ledger and findings events into a
-	// control tower's native dialect (OCSF 1.8/CEF/LEEF) and envelope; the engine
-	// still owns the durable transport/retry/DLQ/replay. It is stateless, so it is
-	// wired at construction (no late-binding). Without it, SIEM-sink subscriptions
-	// are parked deny-closed; generic webhooks are unaffected.
-	// the egress destination policy. A malformed one is fatal here rather than
-	// a downgrade to "unconstrained" — see loadEventingOptions.
-	evtOpts, err := loadEventingOptions(osGetenv, log)
+	// XIX: eventing platform (typed event subscriptions over the bus), omitted in Community builds.
+	eventingWired, eventingModules, err := newEventingWiring(osGetenv, gov, log)
 	if err != nil {
 		return moduleSet{}, err
 	}
-	evtm := eventing.New(append(evtOpts,
-		eventing.WithDeliveryGate(eventingKillSwitchGate{guard: gov, log: log}),
-		eventing.WithSinkRenderer(siemforward.NewRenderer()), eventing.WithSinkGate(thisEdition.siemSink))...)
-	// the ledger forwarder walks the tamper-evident ledger from a per-tenant
-	// cursor and hands each sealed record to the eventing engine (IngestAudit), so
-	// the audit ledger reaches SIEM control towers over the SAME durable machinery.
-	// The leader-gated pump (ledgerforwardpump.go) calls its ForwardDue per tenant.
-	siemfwd := siemforward.New(evtm)
 
-	// Module X (models) handle kept so the composition root can reuse it as the
-	// model-access gate of the inline inference PEP, exactly as the routing
-	// execute path already does.
-	mdl := models.New(modelsOpts...)
-	var governedEmbedder *governedKnowledgeEmbedder
-	if ci.embedder != nil {
-		governedEmbedder = newGovernedKnowledgeEmbedder(ci.embedder, mdl, ci.knowledgeStatus, log)
-		knowledgeOpts = append(knowledgeOpts, knowledge.WithEmbedder(governedEmbedder))
+	knowledgeWired, knowledgeModules := newKnowledgeWiring(ci, ssWired.resolver(), policyResolver, records, mdlWired.knowledgeModelAccess(), log, knowledgeOptions...)
+	// XVI: voice is Engineer's (EDITIONS.md). The licensed build builds it from the
+	// operator's voice configuration with the approval, budget and stop gates
+	// (voicewire.go); a Community build carries none, and the registry placeholder holds
+	// its namespace and tables.
+	voiceModules, err := newVoiceModule(bridge, fin, activity, gov, log)
+	if err != nil {
+		return moduleSet{}, err
 	}
-	voiceMod := voice.New(voiceOpts...)
-	bindVoiceWebhookModule(voiceMod)
-	if b, ok := newAgentCoreExportBinding(agentCoreCfg, bridge, []governance.AgentCoreExportProvider{mdl, ss}, log); ok {
-		gov.UseAgentCoreExport(b)
+	if err := wireAgentCoreExportPlatform(osGetenv, bridge, gov, mdlWired.module(), ssWired.module(), log); err != nil {
+		return moduleSet{}, err
 	}
-	// the inline inference PEP's per-tenant governance config + DLP policy. The
-	// proxy LISTENER is built post-boot in cmd_serve.go (its own socket, opt-in via
-	// OLIVARES_INFERENCE_PROXY_CONFIG); this module is the durable, console-authorable
-	// policy the decider reads. It composes nothing (cmd composes). contentFirewall is
-	// the Messages proxy attachment recorder its status route reads; boot hands the same
-	// pointer to the engine, where buildClaudeMessagesProxyServer writes it.
-	contentFirewall := &messagesInspectorBinding{}
-	ipx := inferenceproxy.New(inferenceproxy.WithContentFirewallStatus(contentFirewall))
-
-	// the knowledge module is held so the deferred document sources can be
-	// registered on it (AddSource) after the store resolves their credentials.
-	km := knowledge.New(knowledgeOpts...)
 
 	// the tool-pin verifier is constructed ONCE here (nil in the
 	// community build) and shared by BOTH the MCP gateway PEP (rug-pull detection
@@ -962,46 +599,31 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// reflects the SAME pins the gateway enforces — not a second, always-empty
 	// store. boot() threads it to the gateway via the engine.
 	pinVerifier := thisEdition.toolPinVerifier.get(osGetenv, log)
-	var enterpriseReports reporting.EnterpriseReportSource
-	if thisEdition.enterpriseReportSource != nil {
-		enterpriseReports = thisEdition.enterpriseReportSource(osGetenv, comp, gov, pinVerifier, log)
-	}
 
-	// The private edition owns scheduled execution. Community keeps the reporting
-	// module's schema, API and nil provider seams.
-	rep := reporting.New(
-		reporting.WithCompliancePacksAuthorizer(compliancePacksAuthorizerForBuild()),
-		reporting.WithComplianceSource(reportingComplianceAdapter{comp: comp}),
-		reporting.WithScheduler(thisEdition.reportScheduler.get()),
-		reporting.WithBranding(thisEdition.reportBranding.get()),
-		reporting.WithCustomTemplates(thisEdition.reportCustomTemplates.get()),
-		// the enterprise report engine (posture/risk/bundle) wired with
-		// REAL data sources — nil in the community build (the /enterprise/*
-		// routes then answer 501). This is the call-site the engine
-		// previously lacked (it was constructed nowhere, with empty Deps).
-		reporting.WithEnterpriseReports(enterpriseReports),
-	)
+	// Reports are Business (EDITIONS.md A9). The licensed build configures the module
+	// with its edition's ports (reportingadapters.go); a Community build carries none, and
+	// the registry placeholder holds its namespace and tables.
+	reports, reportingModules := newReportingModule(complianceWired, gov, pinVerifier, log)
 
 	// Only the private edition hook binds execution and remote protocols.
 	protocolBindingReconciler := newProtocolBindingReconcileMux()
 	sessionDependencies.ProtocolBindingReconciler = protocolBindingReconciler
-	orch := orchestration.New()
-	compliance.WithAutonomySource(orchestrationAutonomy{source: orch})(comp)
-	inv := inventory.New(inventory.WithCollectionCoverage())
+	// IV: the licensed build constructs orchestration; a Community build answers its
+	// namespace with the registry placeholder.
+	orchWired, orchModules := newOrchestrationWiring()
 	// J10-S3: constructed outside the slice so boot() binds its ports and its
 	// sweep on this instance. A capability release that fails before any intent
 	// exists is logged by target and bounded code; the token never reaches it.
 	gpub := gitpublish.New(gitpublish.Options{OnReleaseFailure: func(target model.ID, code string) {
 		log.Warn("gitpublish: a host capability could not be released", "target", target.String(), "code", code)
 	}, OnLookupFailure: func(target model.ID, cause string) {
-		log.Warn("gitpublish: a host lookup failed; the request was refused with lookup_incomplete", "target", target.String(), "cause", cause)
+		log.Warn("gitpublish: a host lookup failed and the request was refused", "target", target.String(), "cause", cause)
 	}})
-	// Kept so boot() can late-bind the target authority, which needs the
-	// authorizer built after the module set.
-	skillsMod := skills.New(skills.Options{ArtifactRoot: filepath.Join(dataDir, "skills", "artifacts"), Workspace: skillsWorkspaceReader{owner: sm}, Git: &skills.GitImporter{ScratchRoot: filepath.Join(dataDir, "skills", "imports"), Policy: publicSkillsGitPolicy{}, Start: startGitImport}, Tracer: tracer})
+	// Kept so boot() can late-bind target authority once the authorizer exists.
+	skillsWired, skillsModules := newSkillsWiring(dataDir, sm, tracer)
 	// Only instances with configured adapters belong here. The shared spec
 	// supplies the remaining defaults and the complete registration order.
-	catalogBridge := &catalogDeploy{}
+	bindCatalogDispatch, catalogModules := newCatalogWiring(catalogSigner, gov, ssWired.module())
 	managedSCIM, err := managedSCIMModules()
 	if err != nil {
 		return moduleSet{}, err
@@ -1011,17 +633,17 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 		editionModules = append(editionModules, m) // the same instance governance and knowledge ask
 	}
 	editionModules = append(editionModules, managedSCIM...)
-	documentsMod := documents.New()
-	sm.UseDocumentConverter(documentsMod.Markdown)
-	all, err := registry.Build([]api.Module{documentsMod,
-		capabilities.New(capabilitiesOpts(pinVerifier)...), ss,
-		catalog.New(catalog.WithSigningKey(catalogSigner), catalog.WithActivation(catalogBridge.activate)),
-		skillsMod,
-		comp, deploy.New(deployOpts...), ev, evtm, fin, gpub, gov,
-		claudePolicyConsole, agentsConsole, identityConsole, inv, km, live, mdl, ipx, nm,
-		observability.New(observability.WithBuildInfo(observability.BuildInfo{Version: version, Commit: commit, Date: date})),
-		orch, recmod, redteam.New(redteamOpts...), rep, sb, sec, siemfwd, sm, voiceMod,
-	}, editionModules)
+	ocrMod := documents.NewOCR(srcCfg.DocumentOCR)
+	documentsMod := documents.New(ocrMod.Config)
+	sm.UseDocumentConverter(documentsMod.Markdown, documentsMod.ImageOCR)
+	// The licensed build configures the modules the Community export withholds; a
+	// Community build answers their namespaces with registry placeholders.
+	withheld, withheldConfigured := newWithheldModules(notifyDispatcher, pinVerifier, eventingWired, evalsWired, sm, sbrt)
+	all, err := registry.Build(append([]api.Module{documentsMod, ocrMod,
+		gpub, gov,
+		claudePolicyConsole, agentsConsole, identityConsole, live,
+		sm,
+	}, slices.Concat(knowledgeModules, ssModules, eventingModules, skillsModules, modelsModules, catalogModules, withheldConfigured, finWired.modules(), complianceModules, deployModules, evalsModules, ipx.modules(), orchModules, recordingModules, redteamModules, reportingModules, securityModules, voiceModules)...), editionModules)
 	if err != nil {
 		return moduleSet{}, fmt.Errorf("compose modules: %w", err)
 	}
@@ -1029,26 +651,21 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// hand the recorder the namespaces actually mounted so a tenant's
 	// recorded-namespace config is validated against reality (a typo would
 	// silently un-record a surface).
-	known := make([]string, 0, len(all))
-	for _, m := range all {
-		known = append(known, m.APINamespace())
+	if recorder != nil {
+		known := make([]string, 0, len(all))
+		for _, m := range all {
+			known = append(known, m.APINamespace())
+		}
+		recorder.UseKnownNamespaces(known)
 	}
-	recmod.UseKnownNamespaces(known)
-	return moduleSet{deploySetup: deploySetup, orchestrationExecutor: deployEngine(deployExec), all: all, catalogDeploy: catalogBridge, gov: gov, approvalBridge: bridge, compliance: comp, deployBinder: deployBinder, deployDrift: deployDrift, knowledgeGuard: knowledgeGuard, vectorIndex: vecAdapter, live: live, wif: wifAdapter, wifBroker: wifBroker, recorder: recmod, accountEraser: accEraser, eventing: evtm, notify: nm, orchestration: orch, siemforward: siemfwd, policyBind: policyBind, sessions: sm, sessionDependencies: sessionDependencies, skills: skillsMod, protocolBindingReconciler: protocolBindingReconciler, finops: fin, finopsBackstop: finBackstop, models: mdl, inferenceProxy: ipx, contentFirewall: contentFirewall, editionGates: editionGates,
-		knowledge:           km,
-		knowledgeStatus:     ci.knowledgeStatus,
-		knowledgeEmbedder:   governedEmbedder,
-		sourceScope:         ss,
-		sourceScopeResolver: ssResolver,
-		workspaceSecrets:    workspaceSecrets,
-		rtbfCoordinator:     rtbfCoord,
-		pinVerifier:         pinVerifier,
-		identityConsole:     identityConsole,
-		reporting:           rep,
-		chatExecutor:        chatExecutor,
-		inventory:           inv,
-		gitpublish:          gpub,
-		deferredSecrets:     &deferredSecretWiring{content: pendingContent, knowledge: km, notify: notifyDispatcher, claude: claudeThreads}}, nil
+	return moduleSet{deployWiring: deployWired, activity: activity, all: all, bindCatalogDispatch: bindCatalogDispatch, gov: gov, approvalBridge: bridge, complianceSet: complianceWired, complianceRecords: records, knowledgeWiring: knowledgeWired, live: live, wif: wifAdapter, wifBroker: wifBroker, recorder: recorder, accountEraser: accEraser, eventingWiring: eventingWired, withheldModules: withheld, orchestrationWiring: orchWired, policyBind: policyBind, sessions: sm, sessionDependencies: sessionDependencies, skillsWiring: skillsWired, protocolBindingReconciler: protocolBindingReconciler, finops: finWired.module, finopsBackstop: finWired.backstop, modelsWiring: mdlWired, inferenceProxy: ipx, editionGates: editionGates,
+		knowledgeStatus:   ci.knowledgeStatus,
+		sourcescopeWiring: ssWired,
+		pinVerifier:       pinVerifier,
+		identityConsole:   identityConsole,
+		reportingSet:      reports,
+		gitpublish:        gpub,
+		deferredSecrets:   &deferredSecretWiring{content: pendingContent, knowledge: knowledgeWired.sourceRegistry(), notify: notifyDispatcher, claude: claudeThreads}}, nil
 }
 
 // External-PDP configuration errors (CP1). Each is FIXED: it names the operator
@@ -1060,14 +677,15 @@ var (
 	errPDPCedarFileUnreadable = errors.New("OLIVARES_PDP_CEDAR_FILE cannot be read: check the configured path and the engine user's read permission; refusing to build the module set instead of silently dropping the configured external PDP")
 	errPDPCedarPolicyInvalid  = errors.New("OLIVARES_PDP_CEDAR_FILE is not a valid Cedar policy: fix the policy source; refusing to build the module set instead of silently dropping the configured external PDP")
 	errPDPOPASettingsInvalid  = errors.New("OLIVARES_PDP_OPA_URL and OLIVARES_PDP_OPA_PATH must both be non-empty after normalization (the decision path has no default): refusing to build the module set instead of silently dropping the configured external PDP")
+	errPDPOPANotInBuild       = errors.New("OLIVARES_PDP_ENGINE selects Open Policy Agent, an Olivares AI Business capability this build does not carry: run the Olivares AI Business edition, or set the engine to cedar or none: " + pricingURL)
 	errPDPEngineUnsupported   = errors.New("OLIVARES_PDP_ENGINE is not a supported external policy engine (want cedar, opa, none, or unset): refusing to build the module set instead of silently dropping the configured external PDP")
 )
 
 // errPDPEngineBusiness is the Community refusal of an external policy engine. Like the
 // errors above it is FIXED: it never carries the supplied engine string, path, URL or token.
 var errPDPEngineBusiness = errors.New("OLIVARES_PDP_ENGINE selects an external policy engine (a Cedar file or Open Policy Agent), " +
-	"which is a Business capability: run the Business edition, or remove OLIVARES_PDP_ENGINE from the environment " +
-	"and from the activation manifest and deployment settings record (use the Business edition's `olivares enterprise disable <preset>`, or set the engine to none) to use the native engine alone: " + pricingURL)
+	"which is an Olivares AI Business capability: run the Olivares AI Business edition, or remove OLIVARES_PDP_ENGINE from the environment " +
+	"and from the activation manifest and deployment settings record (use the Olivares AI Business edition's `olivares enterprise disable <preset>`, or set the engine to none) to use the native engine alone: " + pricingURL)
 
 // pdpEngineSelector is the trimmed OLIVARES_PDP_ENGINE, or "" when it is unset, blank or
 // a case-insensitive "none": the native ABAC engine alone, valid in every edition.
@@ -1195,7 +813,7 @@ func refuseUnreadableActivationManifestInCommunity(loadErr error) error {
 	if loadErr == nil || thisEdition.name != "community" {
 		return nil
 	}
-	return exitcode.New(exitcode.Edition, fmt.Errorf("%w: Community cannot tell which Business capabilities this manifest activates, so it refuses to serve: repair the file, or remove it once you know it activates nothing you need", loadErr))
+	return exitcode.New(exitcode.Edition, fmt.Errorf("%w: Community cannot tell which Olivares AI Business capabilities this manifest activates, so it refuses to serve: repair the file, or remove it once you know it activates nothing you need", loadErr))
 }
 
 // refuseBusinessProtectionsInCommunity makes a configured Business protection refuse the
@@ -1216,8 +834,8 @@ func refuseBusinessProtectionsInCommunity(getenv func(string) string) error {
 		if on, _ := strconv.ParseBool(raw); k.switchKey && !on {
 			continue
 		}
-		return exitcode.New(exitcode.Edition, fmt.Errorf("%s configures a Business capability, which this Community binary does not enforce: "+
-			"run the Business edition, or remove %s from the environment and from the activation manifest and deployment settings record (use the Business edition's `olivares enterprise disable <preset>`): %s", k.env, k.env, pricingURL))
+		return exitcode.New(exitcode.Edition, fmt.Errorf("%s configures an Olivares AI Business capability, which this Community binary does not enforce: "+
+			"run the Olivares AI Business edition, or remove %s from the environment and from the activation manifest and deployment settings record (use the Olivares AI Business edition's `olivares enterprise disable <preset>`): %s", k.env, k.env, pricingURL))
 	}
 	return nil
 }
@@ -1287,6 +905,18 @@ func loadGovernancePDP(getenv func(string) string, log *slog.Logger) ([]governan
 			cfg.CedarPolicy = string(b)
 		}
 	case governance.PDPOPA:
+		if !governance.OPAAdapterInBuild() {
+			// The Open Policy Agent adapter (EDITIONS R21, Olivares AI Business) is not in this
+			// build: the Community export withholds it. A Community build refuses to serve with an
+			// external engine before this (refuseExternalPDPInCommunity), and its offline commands
+			// enforce no policy, so they run with the native engine alone and say so: a restore
+			// never waits on this setting. Any other edition is refused, never left native-only.
+			if thisEdition.name == "community" {
+				log.Warn("governance: OLIVARES_PDP_ENGINE selects Open Policy Agent, which this build does not carry (Olivares AI Business); this offline command enforces no policy and runs with the native engine alone", "pricing", pricingURL)
+				return nil, nil
+			}
+			return nil, errPDPOPANotInBuild
+		}
 		invalid = errPDPOPASettingsInvalid
 		cfg.OPABaseURL = getenv("OLIVARES_PDP_OPA_URL")
 		cfg.OPADecisionPath = getenv("OLIVARES_PDP_OPA_PATH")
@@ -1307,99 +937,4 @@ func loadGovernancePDP(getenv func(string) string, log *slog.Logger) ([]governan
 	}
 	log.Info("pdp: external policy engine enabled", "engine", string(cfg.Engine))
 	return []governance.Option{governance.WithExternalPDP(pdp)}, nil
-}
-
-// complianceRecordsOptions enables legal holds, erasure and retention schedules in every edition
-// but Community: they are Business capabilities (docs/editions.md), and the compliance module
-// answers their routes 501 business_required without the option (modules/compliance/records_edition.go). The hold
-// gate below keeps reading stored holds in every edition.
-func complianceRecordsOptions(edition string) []compliance.Option {
-	if edition == "community" {
-		return nil
-	}
-	return []compliance.Option{compliance.WithBusinessRecords()}
-}
-
-// complianceHoldGate bridges the knowledge.HoldGate seam to the compliance
-// module's exported CheckHold: tenant-wide + class + subject holds
-// evaluated in ONE call, the single §4 matching rule. The mapping is
-// field-for-field (ids/matter/scope, never content); an error PROPAGATES as-is
-// so knowledge renders its 503 deny — it is NEVER swallowed into held=false (a
-// hold that cannot be ruled out blocks the destruction, the safe direction).
-// Neither module imports the other; the composition root owns the glue.
-type complianceHoldGate struct{ m *compliance.Module }
-
-var _ knowledge.HoldGate = complianceHoldGate{}
-
-func (g complianceHoldGate) Check(ctx context.Context, tenant model.TenantID, subjectKind, subjectRef, dataClass string) (bool, []knowledge.HoldRef, error) {
-	dec, err := g.m.CheckHold(ctx, tenant, compliance.HoldSubject{Kind: subjectKind, Ref: subjectRef, DataClass: dataClass})
-	if err != nil {
-		return false, nil, err
-	}
-	var holds []knowledge.HoldRef
-	for _, h := range dec.Holds {
-		holds = append(holds, knowledge.HoldRef{ID: h.ID, MatterRef: h.MatterRef, ScopeKind: h.ScopeKind})
-	}
-	return dec.Held, holds, nil
-}
-
-// sessionsHoldGate bridges the sessions.HoldGate seam to the same CheckHold: a
-// registered folder is the subject ("workspace", workspace_ref). An error propagates
-// so the folder edit is refused (fail closed).
-type sessionsHoldGate struct{ m *compliance.Module }
-
-var _ sessions.HoldGate = sessionsHoldGate{}
-
-func (g sessionsHoldGate) Check(ctx context.Context, tenant model.TenantID, subjectKind, subjectRef string) (bool, error) {
-	dec, err := g.m.CheckHold(ctx, tenant, compliance.HoldSubject{Kind: subjectKind, Ref: subjectRef})
-	return dec.Held, err
-}
-
-// modelsProviderRetention bridges compliance.ProviderRetention to the models
-// reference's read-only export: the maximum forced-retention period
-// across Covered families (≥30 days, no ZDR — uplift 2026-06-09), with the
-// covered families as provenance. days==0 (no covered family in the reference)
-// passes through honestly — the module then annotates a zero floor rather than
-// a fabricated one.
-type modelsProviderRetention struct{}
-
-var _ compliance.ProviderRetention = modelsProviderRetention{}
-
-func (modelsProviderRetention) MaxForcedRetentionDays(context.Context) (int, string) {
-	days, families := models.MaxCoveredRetentionDays()
-	source := "models.reference"
-	if len(families) > 0 {
-		source += ": " + strings.Join(families, ", ")
-	}
-	return days, source
-}
-
-// evalsScorerAdapter bridges the sandbox.Scorer seam to the evals module's public
-// ScoreOutputs method, translating between the two modules' own DTOs. It is the
-// production form of the adapter the sandbox integration test exercises:
-// neither module imports the other; the composition root owns the glue.
-type evalsScorerAdapter struct{ ev *evals.Module }
-
-func (a evalsScorerAdapter) Score(ctx context.Context, tenant model.TenantID, req sandbox.ScoreRequest) (sandbox.ScoreVerdict, error) {
-	card, err := a.ev.ScoreOutputs(ctx, tenant, evals.ScoreOutputsRequest{
-		SuiteRef:    req.SuiteRef,
-		SubjectKind: req.SubjectKind,
-		SubjectRef:  req.SubjectRef,
-		Variant:     req.Variant,
-		Actor:       "module:olivares.sandbox",
-		Outputs:     req.Outputs,
-	})
-	if err != nil {
-		return sandbox.ScoreVerdict{}, err
-	}
-	return sandbox.ScoreVerdict{
-		Score:    card.Score,
-		PassRate: card.PassRate,
-		// Passed = every scored case passed and at least one was actually scored; a
-		// degraded/all-skipped scorecard is never a pass.
-		Passed:  card.Status == "completed" && card.Failed == 0 && (card.Passed+card.Failed) > 0,
-		Total:   card.Total,
-		PassedN: card.Passed,
-		FailedN: card.Failed,
-	}, nil
 }

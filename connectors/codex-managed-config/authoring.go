@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package codexmanagedconfig
@@ -355,10 +355,7 @@ func (w requirementsWire) windowsSandboxImplementations() []string {
 func remoteSandboxConfigsFromWire(in []remoteSandboxConfigWire) []RemoteSandboxConfig {
 	out := make([]RemoteSandboxConfig, 0, len(in))
 	for _, c := range in {
-		out = append(out, RemoteSandboxConfig{
-			HostnamePatterns:    c.HostnamePatterns,
-			AllowedSandboxModes: c.AllowedSandboxModes,
-		})
+		out = append(out, RemoteSandboxConfig(c))
 	}
 	return out
 }

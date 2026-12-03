@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,7 +22,7 @@ func TestARecordTheToolCannotBeHeldToIsRefusedOnBindAndLaunch(t *testing.T) {
 		APIKey: testProviderKey, BaseURL: "https://llm.example.com/v1"})
 	for driver, want := range map[string]string{
 		providerDriverClaude:   `Claude Code runs only on an Anthropic key; "Gateway" (kind openai_compatible) is not one of these, so the session does not start`,
-		providerDriverGrok:     `Grok Build runs only on an xAI key; "Gateway" (kind openai_compatible) is not one of these, so the session does not start`,
+		providerDriverGrok:     `Grok Build runs only on its own sign-in. A key from Providers stays in the server, and Grok Build's requests do not go through the server. Use Codex, Qwen Code, Mistral Vibe, Kimi Code or GLM Agent with this key, or sign Grok Build in under AI tools.`,
 		providerDriverOpenCode: `OpenCode runs only on an Anthropic, OpenAI or xAI key at the provider's own address, an OpenRouter, DeepSeek, Mistral, Moonshot or Z.ai key at its documented address, or on a local model (Ollama, or an OpenAI-compatible server at a local address); "Gateway" (kind openai_compatible) is not one of these, so the session does not start`,
 		"some-future-driver":   "driver some-future-driver cannot be held to a provider from Providers; use its own sign-in",
 	} {

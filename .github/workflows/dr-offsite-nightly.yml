@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Qualifies disposable offsite backup targets with scripts/dr-offsite-targets.sh and records the tested targets.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 name: dr-offsite-nightly
 
@@ -17,7 +18,7 @@ concurrency:
 jobs:
   offsite:
     if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
-    runs-on: ${{ vars.CI_RUNNER_DB || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
     timeout-minutes: 75
     permissions:
       contents: read
@@ -26,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
       - name: qualify disposable offsite buckets

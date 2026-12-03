@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ErrorInfo } from 'react'
@@ -19,16 +19,28 @@ export function createBoundaryErrorId(): string {
   return crypto.randomUUID().slice(0, 8)
 }
 
+/** How much of a stack the engine is sent: enough frames to find the fault. */
+const STACK_MAX_LINES = 12
+const TEXT_MAX_CHARS = 2000
+
+/** What the engine is told of an error: its name, its message and the top of its stack,
+ * nothing else. A thrown value that is not an Error is named by its type only: it may be
+ * any object the console held (a response, a draft, a token), never serialized. */
 function errorText(error: unknown): string {
-  if (error instanceof Error)
-    return error.stack ?? `${error.name}: ${error.message}`
-  try {
-    return typeof error === 'string'
-      ? error
-      : (JSON.stringify(error) ?? String(error))
-  } catch {
-    return String(error)
+  let text: string
+  if (error instanceof Error) {
+    const head = `${error.name}: ${error.message}`
+    const frames = (error.stack ?? '')
+      .split('\n')
+      .filter((line) => /^\s*at |@/.test(line))
+      .slice(0, STACK_MAX_LINES)
+    text = [head, ...frames].join('\n')
+  } else {
+    text = `Thrown ${error === null ? 'null' : typeof error}`
   }
+  return text.length > TEXT_MAX_CHARS
+    ? `${text.slice(0, TEXT_MAX_CHARS)}…`
+    : text
 }
 
 /** Log a boundary error once: the browser console always, the engine log when

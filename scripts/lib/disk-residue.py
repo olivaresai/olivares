@@ -1,31 +1,31 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Agrupa el residuo de los TMPDIR en FAMILIAS y senala las que parecen una fuga.
+"""Groups the residue of the TMPDIRs into FAMILIES and flags those that look like a leak.
 
-QUE MIDE, DICHO SIN ADORNOS. Observa DOS veces quien esta vivo, censa las entradas de primer
-nivel de cada raiz, descarta las que un proceso sostiene, revalida que las demas sigan existiendo
-al decidir, y cuenta cuantas quedan y cuanto pesan. Eso es todo lo que mide.
+WHAT IT MEASURES, STATED WITHOUT FRILLS. It observes TWICE who is alive, takes a census of the first-level
+entries of each root, discards those that a process holds, revalidates that the others still exist
+at the time of deciding, and counts how many remain and how much they weigh. That is all it measures.
 
-QUE NO MIDE, y por eso el veredicto se llama SOSPECHA y no FUGA. No observa reapariciones en el
-TIEMPO: una sola foto no distingue "este gate creo 120 ficheros ahora" de "120 quedaron de ayer".
-No conoce al creador. No prueba que una familia sea una fuga ni que no sea una cache. Un productor
-que cierra sus descriptores entre fases y reabre por nombre parece muerto mientras trabaja.
+WHAT IT DOES NOT MEASURE, and that is why the verdict is called SUSPICION and not LEAK. It does not observe reappearances over
+TIME: a single snapshot does not tell "this gate created 120 files just now" from "120 were left over from yesterday".
+It does not know the creator. It does not prove that a family is a leak or that it is not a cache. A producer
+that closes its descriptors between phases and reopens by name looks dead while it works.
 
-⛔ ESTE FICHERO AFIRMABA "no tiene falsos positivos por construccion". ERA FALSO, y lo refuto por
-EJECUCION una revision independiente del 2026-09-02,
-que reprodujo las dos direcciones del error sobre la version anterior:
+⛔ THIS FILE CLAIMED "it has no false positives by construction". IT WAS FALSE, and an independent review of 2026-09-02
+refuted it BY EXECUTION,
+reproducing both directions of the error on the previous version:
 
-  . productor vivo sin descriptor abierto en el instante de la foto      -> decia FUGA
-  . `cwd` vivo en un DESCENDIENTE de la entrada, o ejecutable en /proc/PID/exe -> decia FUGA
-  . 120 entradas censadas y BORRADAS antes de decidir                    -> decia FUGA y afirmaba
-                                                                            que "siguen ahi"
-  . 119 huerfanas y UNA hermana viva                                     -> absolvia a las 119
-  . TMPDIR == /tmp, la raiz contada dos veces                            -> duplicaba n y bytes
-  . descendientes ilegibles                                             -> 0 MiB y CLEAN
+  . live producer with no open descriptor at the instant of the snapshot      -> said LEAK
+  . live `cwd` in a DESCENDANT of the entry, or executable in /proc/PID/exe -> said LEAK
+  . 120 entries counted and DELETED before deciding                    -> said LEAK and claimed
+                                                                            that "they are still there"
+  . 119 orphans and ONE live sibling                                     -> absolved the 119
+  . TMPDIR == /tmp, the root counted twice                            -> duplicated n and bytes
+  . unreadable descendants                                             -> 0 MiB and CLEAN
 
-Todo lo que sigue es la respuesta a ese contraste. Lo que NO se ha resuelto se dice en el veredicto
-en vez de taparse: sin registro de actividad de gates (PID + raiz temporal) o sin una ventana de
-antiguedad, la cardinalidad y el tamano no pueden dar un veredicto categorico.
+Everything that follows is the answer to that contrast. What has NOT been resolved is said in the verdict
+instead of being covered up: without a gate activity register (PID + temporary root) or without an age
+window, cardinality and size cannot give a categorical verdict.
 """
 import os
 import re
@@ -33,74 +33,74 @@ import subprocess
 import sys
 from collections import defaultdict
 
-lista, vivos_f = sys.argv[1], sys.argv[2]
+listing, live_file = sys.argv[1], sys.argv[2]
 RAIZ = os.environ["RAIZ"]
 
 
-def entero(nombre, defecto):
-    """Un umbral que no es un numero es NO PUDE MIRAR, no un valor por defecto silencioso."""
-    v = os.environ.get(nombre, "")
+def integer(name, default):
+    """A threshold that is not a number is COULD NOT CHECK, not a silent default."""
+    v = os.environ.get(name, "")
     if v == "":
-        return defecto
+        return default
     try:
         n = int(v)
     except ValueError:
         print(
-            "check-disk-residue: COULD NOT CHECK - %s=%r is not an integer." % (nombre, v),
+            "check-disk-residue: COULD NOT CHECK - %s=%r is not an integer." % (name, v),
             file=sys.stderr,
         )
         sys.exit(2)
     if n < 1:
         print(
-            "check-disk-residue: COULD NOT CHECK - %s=%d must be >= 1." % (nombre, n),
+            "check-disk-residue: COULD NOT CHECK - %s=%d must be >= 1." % (name, n),
             file=sys.stderr,
         )
         sys.exit(2)
     return n
 
 
-N_MIN = entero("OLIVARES_RESIDUE_MIN_COUNT", 20)
-MIB_MIN = entero("OLIVARES_RESIDUE_MIN_MIB", 50)
-N_SOLO = entero("OLIVARES_RESIDUE_COUNT_ONLY", 100)
+N_MIN = integer("OLIVARES_RESIDUE_MIN_COUNT", 20)
+MIB_MIN = integer("OLIVARES_RESIDUE_MIN_MIB", 50)
+N_COUNT_ONLY = integer("OLIVARES_RESIDUE_COUNT_ONLY", 100)
 
-with open(vivos_f, encoding="utf-8", errors="replace") as fh:
-    vivos_brutos = [x for x in fh.read().split("\n") if x]
+with open(live_file, encoding="utf-8", errors="replace") as fh:
+    raw_live = [x for x in fh.read().split("\n") if x]
 
-# Una ruta viva cubre a la entrada que la contiene: un `cwd` en `familia.X/sub/f` sostiene
-# `familia.X`. Se guarda tambien la forma canonica, porque /proc devuelve el destino resuelto
-# mientras `find` enumera el enlace.
-vivos = set()
-for v in vivos_brutos:
-    vivos.add(v)
+# A live path covers the entry that contains it: a `cwd` in `family.X/sub/f` holds
+# `family.X`. The canonical form is also kept, because /proc returns the resolved target
+# while `find` enumerates the link.
+live = set()
+for v in raw_live:
+    live.add(v)
     try:
-        vivos.add(os.path.realpath(v))
+        live.add(os.path.realpath(v))
     except OSError:
         pass
 
 
-def sostenida(ruta):
-    """True si algun proceso sostiene esta entrada o algo por debajo de ella."""
-    cands = {ruta}
+def held(path):
+    """True if some process holds this entry or something below it."""
+    cands = {path}
     try:
-        cands.add(os.path.realpath(ruta))
+        cands.add(os.path.realpath(path))
     except OSError:
         pass
     for c in cands:
-        if c in vivos:
+        if c in live:
             return True
         pref = c.rstrip("/") + "/"
-        for v in vivos:
+        for v in live:
             if v.startswith(pref):
                 return True
     return False
 
 
-def familia(base):
-    """Normaliza el segmento aleatorio de las plantillas de `mktemp` que usa esta casa.
+def family(base):
+    """Normalizes the random segment of the `mktemp` templates that this house uses.
 
-    Cubre `nombre.XXXXXX`, `nombre-XXXXXX`, `nombre.XXXXXX.ext` y `mktemp` a secas. NO pretende
-    cubrir todas las formas imaginables: lo que no reconoce queda como familia propia y por tanto
-    NO dispara, que es la direccion segura de fallar para un instrumento que acusa.
+    Covers `name.XXXXXX`, `name-XXXXXX`, `name.XXXXXX.ext` and bare `mktemp`. It does NOT claim to
+    cover every imaginable form: what it does not recognize stays as its own family and therefore
+    does NOT fire, which is the safe direction to fail for an instrument that accuses.
     """
     f = re.sub(r"^tmp[A-Za-z0-9_]{6,12}$", "tmpXXXXXX", base)
     if f != base:
@@ -111,83 +111,83 @@ def familia(base):
     return re.sub(r"([._-])[A-Za-z0-9]{6,12}$", r"\1XXXXXX", base)
 
 
-class Cobertura:
-    """Lo que no se pudo leer NO se convierte en cero: se cuenta y degrada el veredicto."""
+class Coverage:
+    """What could not be read is NOT turned into zero: it is counted and it degrades the verdict."""
 
     def __init__(self):
-        self.ilegibles = 0
-        self.desaparecidas = 0
+        self.unreadable = 0
+        self.vanished = 0
 
 
-cob = Cobertura()
-vistos_inodos = set()
+cov = Coverage()
+seen_inodes = set()
 
 
-def peso(ruta):
-    """Bytes reales. Deduplica por (st_dev, st_ino): un hard link no se cuenta dos veces."""
+def weigh(path):
+    """Real bytes. Deduplicates by (st_dev, st_ino): a hard link is not counted twice."""
     try:
-        st = os.lstat(ruta)
+        st = os.lstat(path)
     except OSError:
-        cob.ilegibles += 1
+        cov.unreadable += 1
         return 0
-    if os.path.islink(ruta):
+    if os.path.islink(path):
         return 0
-    if not os.path.isdir(ruta):
-        clave = (st.st_dev, st.st_ino)
-        if clave in vistos_inodos:
+    if not os.path.isdir(path):
+        key = (st.st_dev, st.st_ino)
+        if key in seen_inodes:
             return 0
-        vistos_inodos.add(clave)
+        seen_inodes.add(key)
         return st.st_size
     total = 0
-    fallo = []
-    for raiz, _, ficheros in os.walk(ruta, onerror=lambda e: fallo.append(e)):
-        for x in ficheros:
-            q = os.path.join(raiz, x)
+    failures = []
+    for root, _, files in os.walk(path, onerror=lambda e: failures.append(e)):
+        for x in files:
+            q = os.path.join(root, x)
             try:
                 st = os.lstat(q)
             except OSError:
-                cob.ilegibles += 1
+                cov.unreadable += 1
                 continue
-            clave = (st.st_dev, st.st_ino)
-            if clave in vistos_inodos:
+            key = (st.st_dev, st.st_ino)
+            if key in seen_inodes:
                 continue
-            vistos_inodos.add(clave)
+            seen_inodes.add(key)
             total += st.st_size
-    if fallo:
-        cob.ilegibles += len(fallo)
+    if failures:
+        cov.unreadable += len(failures)
     return total
 
 
-# --- censo: la clave lleva la RAIZ, para que dos raices no se sumen en una familia falsa.
-fam = defaultdict(lambda: [0, 0, 0])  # n, bytes, sostenidas-descartadas
-with open(lista, encoding="utf-8", errors="replace") as fh:
-    rutas = []
+# --- census: the key carries the ROOT, so that two roots do not add up into a false family.
+fam = defaultdict(lambda: [0, 0, 0])  # n, bytes, held-discarded
+with open(listing, encoding="utf-8", errors="replace") as fh:
+    paths = []
     for ln in fh.read().splitlines():
         if not ln:
             continue
-        raiz, _, p = ln.partition("\t")
-        rutas.append((raiz, p))
+        root, _, p = ln.partition("\t")
+        paths.append((root, p))
 
-for raiz, p in rutas:
-    if not os.path.lexists(p):          # revalidacion: desaparecio entre el censo y la decision
-        cob.desaparecidas += 1
+for root, p in paths:
+    if not os.path.lexists(p):          # revalidation: it disappeared between the census and the decision
+        cov.vanished += 1
         continue
-    clave = (raiz, familia(os.path.basename(p)))
-    if sostenida(p):                    # se descarta la ENTRADA, no la familia entera
-        fam[clave][2] += 1
+    key = (root, family(os.path.basename(p)))
+    if held(p):                    # the ENTRY is discarded, not the whole family
+        fam[key][2] += 1
         continue
-    fam[clave][0] += 1
-    fam[clave][1] += peso(p)
+    fam[key][0] += 1
+    fam[key][1] += weigh(p)
 
 
-def productor(f):
-    """(donde, None) si se puede atribuir; (None, motivo) si no. AMBIGUA si hay varias."""
+def producer(f):
+    """(where, None) if it can be attributed; (None, reason) if not. AMBIGUOUS if there are several."""
     pref = re.split(r"[._-]XXXXXX", f)[0]
     if f.startswith("tmpXXXXXX") or len(pref) < 4:
         return None, "no template: plain `mktemp` leaves no identifying name"
-    # ⛔ NO se comprueba `isdir(RAIZ/.git)`: EN UN WORKTREE `.git` ES UN FICHERO, no un
-    # directorio, y esa guarda dejaba sin atribuir todo lo que corriera desde un worktree -que es
-    # donde corre cada carril-. Se pregunta a git, que es quien lo sabe.
+    # ⛔ `isdir(RAIZ/.git)` is NOT checked: IN A WORKTREE `.git` IS A FILE, not a
+    # directory, and that guard left everything that ran from a worktree unattributed -which is
+    # where every session runs-. Git is asked, which is the one that knows.
     try:
         chk = subprocess.run(
             ["git", "-C", RAIZ, "rev-parse", "--git-dir"],
@@ -208,10 +208,10 @@ def productor(f):
         return None, "COULD NOT CHECK: git grep exited %d" % r.returncode
     hits = []
     for ln in r.stdout.splitlines():
-        partes = ln.split(":", 2)
-        if len(partes) >= 3 and partes[0].startswith(("scripts/", ".githooks/", "Taskfile")):
-            if re.search(re.escape(pref) + r"[._-]?X{4,}", partes[2]):   # la plantilla ENTERA
-                hits.append(partes[0] + ":" + partes[1])
+        parts = ln.split(":", 2)
+        if len(parts) >= 3 and parts[0].startswith(("scripts/", ".githooks/", "Taskfile")):
+            if re.search(re.escape(pref) + r"[._-]?X{4,}", parts[2]):   # the WHOLE template
+                hits.append(parts[0] + ":" + parts[1])
     if not hits:
         return None, "no script in the tree creates this template: its producer is outside the tree"
     if len(hits) > 1:
@@ -219,27 +219,27 @@ def productor(f):
     return hits[0], None
 
 
-sospechas = []
-for (raiz, f), (n, sz, viv) in fam.items():
+suspects = []
+for (root, f), (n, sz, viv) in fam.items():
     mib = sz / 1048576
-    if n >= N_SOLO or (n >= N_MIN and mib >= MIB_MIN):
-        sospechas.append((n, mib, f, raiz, viv))
-sospechas.sort(key=lambda x: (-x[0], -x[1]))
+    if n >= N_COUNT_ONLY or (n >= N_MIN and mib >= MIB_MIN):
+        suspects.append((n, mib, f, root, viv))
+suspects.sort(key=lambda x: (-x[0], -x[1]))
 
-cabecera = "check-disk-residue: %d family/families . thresholds: %d x %d MiB, or %d by count" % (
-    len(fam), N_MIN, MIB_MIN, N_SOLO,
+header = "check-disk-residue: %d family/families . thresholds: %d x %d MiB, or %d by count" % (
+    len(fam), N_MIN, MIB_MIN, N_COUNT_ONLY,
 )
-if cob.ilegibles or cob.desaparecidas:
-    cabecera += " . PARTIAL COVERAGE: %d unreadable, %d disappeared between scan and decision" % (
-        cob.ilegibles, cob.desaparecidas,
+if cov.unreadable or cov.vanished:
+    header += " . PARTIAL COVERAGE: %d unreadable, %d disappeared between scan and decision" % (
+        cov.unreadable, cov.vanished,
     )
-print(cabecera)
+print(header)
 
-if not sospechas:
-    if cob.ilegibles:
+if not suspects:
+    if cov.unreadable:
         print(
             "check-disk-residue: COULD NOT CHECK - %d unreadable entry/entries: a CLEAN result from a "
-            "partial read would be an unverified pass." % cob.ilegibles,
+            "partial read would be an unverified pass." % cov.unreadable,
             file=sys.stderr,
         )
         sys.exit(2)
@@ -247,11 +247,11 @@ if not sospechas:
     sys.exit(0)
 
 print("check-disk-residue: SUSPECTED LEAK - families their owners should inspect:", file=sys.stderr)
-for n, mib, f, raiz, viv in sospechas:
-    loc, motivo = productor(f)
-    quien = loc if loc else "UNATTRIBUTED (%s)" % motivo
+for n, mib, f, root, viv in suspects:
+    loc, reason = producer(f)
+    who = loc if loc else "UNATTRIBUTED (%s)" % reason
     extra = " [%d live entry/entries excluded]" % viv if viv else ""
-    print("    %5d x %-34s %8.1f MiB  in %s%s   %s" % (n, f, mib, raiz, extra, quien), file=sys.stderr)
+    print("    %5d x %-34s %8.1f MiB  in %s%s   %s" % (n, f, mib, root, extra, who), file=sys.stderr)
 print(
     "  SUSPECTED, not a proven leak: this measures count and size in one snapshot. It does not track\n"
     "  recurrence over time or identify the creator; a producer that closes handles between phases\n"

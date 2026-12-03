@@ -7,7 +7,7 @@ description: >-
 ---
 
 Olivares AI est **open core**, et cette séparation n'est pas un procédé marketing :
-la plateforme de gouvernance complète est sous AGPL-3.0-only et le cœur communautaire
+Olivares AI Community est sous AGPL-3.0-only et le cœur communautaire
 est la partie destinée à être la plus utilisée. Consultez [Open core et
 licences](/fr/explanation/open-core-and-licensing/) pour savoir ce qui se trouve dans
 chaque build.
@@ -17,7 +17,7 @@ dire clairement ce qui la finance.
 
 ## Ce qui finance le travail aujourd'hui
 
-L'**abonnement commercial** (Business et Enterprise) de la ligne additive `enterprise/`. Si votre organisation
+L'**abonnement commercial** (Olivares AI Engineer et Olivares AI Business) de la ligne commerciale additive. Si votre organisation
 a besoin de ces modules, leur achat finance le cœur AGPL que tous les autres exécutent
 gratuitement — y compris les personnes qui ne paient jamais rien.
 
@@ -27,12 +27,11 @@ pas de voie qui ne puisse pas être suivie.
 
 ## Moyens de soutenir le projet sans rien dépenser
 
-Ce sont des gestes ordinaires, et ils sont réellement utiles pour un projet pré-1.0
+Ce sont des gestes ordinaires, et ils sont réellement utiles pour un projet
 destiné à des ingénieurs qui exploitent leurs propres serveurs :
 
 - **Utilisez-le et signalez ce qui ne fonctionne pas.** Un rapport de défaut avec la
-  version, la commande et la sortie vaut davantage qu'une étoile. Le produit est en
-  bêta et l'indique.
+  version, la commande et la sortie vaut davantage qu'une étoile.
 - **Corrigez la documentation.** Si une page vous a indiqué quelque chose qui s'est
   révélé faux sur votre machine, c'est un défaut de documentation et nous voulons en
   être informés.

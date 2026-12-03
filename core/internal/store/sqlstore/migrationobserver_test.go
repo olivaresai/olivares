@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,7 +38,7 @@ type mutePostgres struct {
 	// package sets itself. It does not: against this fixture the probe times out and pgx
 	// discards the broken connection on its own, so hungUp reaches its target whether or
 	// not sql.DB.Close is ever called. Measured — deleting only the Close inside closePool
-	// left the assertion green, which is precisely the accidental pass this lane keeps
+	// left the assertion green, which is precisely the accidental pass this suite keeps
 	// finding. The counters are logged, and the closure itself is pinned against a real
 	// server in TestObserverPoolClosureEndsItsBackendSession.
 	//
@@ -154,7 +154,7 @@ func TestObserverAbandonedGoroutineStillClosesItsPool(t *testing.T) {
 	// THE PREMISE IS ASSERTED, not assumed: stopAndReport must actually have given up
 	// rather than joined a goroutine that finished quickly. Without this the test would
 	// pass just as well against a server that answered instantly, proving nothing about
-	// abandonment — which is exactly the accidental-pass shape this lane keeps finding.
+	// abandonment — which is exactly the accidental-pass shape this suite keeps finding.
 	started := time.Now()
 	_, degraded := obs.stopAndReport()
 	waited := time.Since(started)
@@ -230,7 +230,7 @@ func TestObserverPoolCloseIsIdempotentWhenBothClosersConverge(t *testing.T) {
 	// Wait for the goroutine to finish its in-flight probe FIRST, so stopAndReport takes
 	// the JOINED path rather than the abandoned one. The probe recording its degradation
 	// is the observable signal that it returned.
-	deadline := time.Now().Add(observerProbeTimeout + 5*time.Second)
+	deadline := time.Now().Add(observerProbeTimeout + testHangBound)
 	probeReturned := false
 	for time.Now().Before(deadline) {
 		obs.mu.Lock()

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,7 +38,7 @@ func TestConsoleRestoreRefusesLateJobUntilRestart(t *testing.T) {
 				sabotage = append(sabotage, func(dir string) { removeStagedConsoleKey(t, dir) })
 			}
 			first, dataDir, _, s := runConsoleRestoreJob(t, false, false, sabotage...)
-			if first.Status != drJobCompleted && !(failKey && first.Status == drJobFailed) {
+			if first.Status != drJobCompleted && (!failKey || first.Status != drJobFailed) {
 				t.Fatalf("first restore did not reach maintenance: %s", first.Error)
 			}
 			var before []byte
@@ -118,7 +118,7 @@ func runConsoleRestoreBundle(t *testing.T, bundle string, hold, failKey bool, af
 		}
 		return managed.(interface{ QuiesceForSQLiteRestore(context.Context) error }).QuiesceForSQLiteRestore(ctx)
 	}})
-	s := &Server{st: managed, log: slog.New(slog.NewTextHandler(io.Discard, nil)), drSvc: svc, version: "26.1001"}
+	s := &Server{st: managed, log: slog.New(slog.NewTextHandler(io.Discard, nil)), drSvc: svc, version: "1.10.1"}
 	job := svc.jobs.create(drJobRestore, "test")
 	s.runRestore(context.Background(), job.ID, bundle, "correct horse battery staple", "test")
 	got, ok := svc.jobs.get(job.ID)
@@ -258,7 +258,7 @@ func TestConsoleRestoreDifferentKeyRefusesLiveWritesUntilRestart(t *testing.T) {
 	}
 	defer live.Close()
 	svc := newDRService(DRConfig{DataDir: dir, EngineKind: "sqlite", QuiesceStore: live.(interface{ QuiesceForSQLiteRestore(context.Context) error }).QuiesceForSQLiteRestore})
-	s := &Server{st: live, signer: signer, log: slog.Default(), drSvc: svc, version: "26.1001"}
+	s := &Server{st: live, signer: signer, log: slog.Default(), drSvc: svc, version: "1.10.1"}
 	job := svc.jobs.create(drJobRestore, "test")
 	s.runRestore(ctx, job.ID, bundle, "correct horse battery staple", "test")
 	got, _ := svc.jobs.get(job.ID)
@@ -414,7 +414,7 @@ func TestConsoleRestoreUnsupportedEngineWritesNothing(t *testing.T) {
 	}
 	bundle, _ := buildTestBundle(t)
 	svc := newDRService(DRConfig{DataDir: dir, EngineKind: "postgres"})
-	s := &Server{log: slog.Default(), drSvc: svc, version: "26.1001"}
+	s := &Server{log: slog.Default(), drSvc: svc, version: "1.10.1"}
 	before, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)

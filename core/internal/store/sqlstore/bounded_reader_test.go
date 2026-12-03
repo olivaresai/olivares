@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -689,7 +689,7 @@ func TestBoundedReaderStableViewTraversal(t *testing.T) {
 		if err != nil {
 			t.Fatalf("writer: %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("writer never completed")
 	}
 }
@@ -725,12 +725,12 @@ func TestBoundedReaderTerminalAndNotFoundStates(t *testing.T) {
 		if _, _, err := reader.ListExtensions(ctx, boundedTestEntity.Kind, model.Query{Limit: 5}); err != nil {
 			t.Fatalf("Mutate list: %v", err)
 		}
-		cancelled, cancel := context.WithCancel(ctx)
+		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		cancelReader := newBoundedTestReader(t, sc, boundedTestLimits())
-		_, err := cancelReader.GetExtension(cancelled, boundedTestEntity.Kind, id)
+		_, err := cancelReader.GetExtension(canceled, boundedTestEntity.Kind, id)
 		if !errors.Is(err, context.Canceled) || !cancelReader.Usage().Terminal || cancelReader.Usage().ObservedComplete {
-			t.Errorf("cancelled: err=%v usage=%+v", err, cancelReader.Usage())
+			t.Errorf("canceled: err=%v usage=%+v", err, cancelReader.Usage())
 		}
 		if _, err := cancelReader.GetExtension(ctx, boundedTestEntity.Kind, id); !errors.Is(err, store.ErrBoundedReadTerminal) ||
 			!errors.Is(err, context.Canceled) {

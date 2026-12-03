@@ -92,7 +92,7 @@ hints declarados, skills, y cómo cada uno se cablea a los agentes:
 <img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="La vista de MCP & skills: el catálogo de capacidades vivo con servidores, tools, cableado y configuraciones gestionadas." />
 <img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="La vista de MCP & skills: el catálogo de capacidades vivo con servidores, tools, cableado y configuraciones gestionadas." />
 
-Los hints aportan la superficie *declarada* al **Access map**; el panel de drift
+Los hints aportan la superficie *declarada* al **Access map** (Olivares AI Engineer); el panel de drift
 es donde una tool declarada de solo lectura observada escribiendo deja de ser un
 problema de hint y se convierte en un finding.
 
@@ -113,6 +113,6 @@ problema de hint y se convierte en un finding.
 
 - [Conectar Claude Code](/es/how-to/connect-claude-code/) — donde los hints de MCP
   se encuentran con la telemetría de sesión.
-- [Módulo V — MCP, skills y capacidades](/es/reference/modules/v-capabilities/).
+- Módulo V — MCP, skills y capacidades (Olivares AI Engineer).
 - [Construir y publicar un conector](/es/how-to/build-a-connector/) — la historia
   de admisión firmada y deny-closed para los propios binarios de conector.

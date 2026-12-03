@@ -1,7 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test } from '@playwright/test'
+import { openSessionsPlace } from './browser-session'
+import { openStartComposer } from './session-launch-form'
 
 // Drives the REAL Claude Code OPERATE portal against a live olivares binary
 // serving the embedded bundle: first-boot setup → login → navigate to the portal →
@@ -36,32 +38,23 @@ test('Claude Code portal: setup → login → navigate → create form → works
   // Setup signs the new administrator in and opens the setup wizard (pages/setup.tsx).
   await page.waitForURL('**/sessions')
 
-  // THE ENTRY IS INSIDE A NAV AREA, AND SIGN-IN LANDS ON THE ROOT. The sidebar
-  // renders a closed area's panel hidden, and the root belongs to no area, so this
-  // link is not painted yet and waiting for it here waits forever. The portal is
-  // reached by its own address first; that makes its area the active one, which is
-  // what paints the entry the operator actually uses — so the entry is still
-  // asserted, and still clicked.
-  await page.goto('/agentops')
-
-  // The operate door opens the one Sessions screen, and the sidebar destination, the top
-  // bar and the page title name it Sessions (26.10.1 review: "Operate sessions" opened a
-  // page titled "Claude Code"). Only the directory and palette entry for the door read
-  // "Operate sessions".
-  // `exact` is load-bearing: neighbouring entries mention sessions, so the place is read
-  // in the left navigation.
-  const navLink = page
-    .getByRole('navigation', { name: 'Main navigation', exact: true })
-    .getByRole('link', { name: 'Sessions', exact: true })
-  await expect(navLink).toBeVisible()
-  await navLink.click()
-
-  // The page's title is its navigation entry, and an empty estate is one honest empty
-  // state — no SSH, no fabricated rows.
+  await expect(await openSessionsPlace(page)).toBeVisible()
+  // The first run is the empty list as a state ( V14): its name, one sentence and
+  // one New session pill. The composer is not drawn until the pill is pressed.
+  const main = page.getByRole('main')
   await expect(
-    page.getByRole('heading', { name: 'Sessions', level: 1 }),
+    main.getByRole('heading', { name: 'No sessions yet', exact: true }),
   ).toBeVisible()
-  await expect(page.getByText('No sessions yet')).toBeVisible()
+  await expect(
+    main.getByText(
+      'A session runs Claude Code, Codex or another tool in one of your folders. Start with a message.',
+    ),
+  ).toBeVisible()
+  await expect(main.locator('[data-slot="brand-mark"]')).toBeVisible()
+  await expect(
+    main.getByRole('button', { name: 'New session', exact: true }),
+  ).toHaveCount(1)
+  await expect(page.getByTestId('work-start')).toHaveCount(0)
   // Source facets belong to the Table view, reached through the list's own menu.
   // An empty estate needs no fabricated session to reach or use that view.
   await expect(page.getByLabel('All sources')).toHaveCount(0)
@@ -83,11 +76,7 @@ test('Claude Code portal: setup → login → navigate → create form → works
 
   // The create form is the visual equivalent of the CLI launch: New session focuses the
   // composer, and its folder pill's More options opens it.
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: 'New session', exact: true })
-    .first()
-    .click()
+  await openStartComposer(page, page.getByRole('main'))
   await page.getByRole('button', { name: /^Folder: / }).click()
   await page
     .getByRole('menuitem', { name: 'More options', exact: true })

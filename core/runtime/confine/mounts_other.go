@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,15 @@ import (
 func WrapMounts(*exec.Cmd, Mounts) error {
 	return fmt.Errorf("%w (%s)", ErrMountsUnavailable, runtime.GOOS)
 }
+
+// MountsUnavailable: mount namespaces are Linux's.
+func MountsUnavailable() error { return fmt.Errorf("%w (%s)", ErrMountsUnavailable, runtime.GOOS) }
+
+// ReadOnlyBindUnavailable is nil off Linux: there are no mounts to bind (MountsUnavailable says so).
+func ReadOnlyBindUnavailable(string) error { return nil }
+
+// ReadOnlyMounted: no read-only bind is made off Linux.
+func ReadOnlyMounted(string) bool { return false }
 
 // ConsumeMounts returns args unchanged: no other system produces the layer.
 func ConsumeMounts(args []string) ([]string, error) { return args, nil }
@@ -37,3 +46,36 @@ func IsMountsProbe([]string) bool { return false }
 
 // RunMountsProbe is never reached off Linux.
 func RunMountsProbe([]string) int { return 126 }
+
+// PrivateProcesses: PID namespaces are Linux's; elsewhere the child runs without them.
+func PrivateProcesses(*exec.Cmd) error {
+	return fmt.Errorf("%w (%s)", ErrProcessViewUnavailable, runtime.GOOS)
+}
+
+// ProcessViewUnavailable: PID namespaces are Linux's.
+func ProcessViewUnavailable() error {
+	return fmt.Errorf("%w (%s)", ErrProcessViewUnavailable, runtime.GOOS)
+}
+
+// HasPrivateProcesses is always false off Linux.
+func HasPrivateProcesses(*exec.Cmd) bool { return false }
+
+// MountPrivateProc is never reached off Linux.
+func MountPrivateProc() error { return fmt.Errorf("%w (%s)", ErrProcessViewUnavailable, runtime.GOOS) }
+
+// MountPrivateTemp is never reached off Linux.
+func MountPrivateTemp(PrivateTemp) error {
+	return fmt.Errorf("%w (%s)", ErrProcessViewUnavailable, runtime.GOOS)
+}
+
+// KeepsHostSharedMemory is always false off Linux: there is no private view of processes.
+func KeepsHostSharedMemory(string, string) bool { return false }
+
+// IsProcessViewProbe is always false off Linux.
+func IsProcessViewProbe([]string) bool { return false }
+
+// RunProcessViewProbe is never reached off Linux.
+func RunProcessViewProbe() int { return 126 }
+
+// SealedKept: no read-only bind is made off Linux.
+func SealedKept(string) bool { return false }

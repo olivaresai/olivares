@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,6 +25,7 @@ import (
 
 	"github.com/boombuler/barcode"
 	"github.com/boombuler/barcode/qr"
+
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -289,14 +290,14 @@ type totpEnrolPending struct {
 type totpPendingStore struct {
 	mu     sync.Mutex
 	logins map[string]*totpLoginPending
-	enrol  map[string]*totpEnrolPending
+	enroll map[string]*totpEnrolPending
 	now    func() time.Time
 }
 
 func newTOTPPendingStore(now func() time.Time) *totpPendingStore {
 	return &totpPendingStore{
 		logins: make(map[string]*totpLoginPending),
-		enrol:  make(map[string]*totpEnrolPending),
+		enroll: make(map[string]*totpEnrolPending),
 		now:    now,
 	}
 }
@@ -308,9 +309,9 @@ func (s *totpPendingStore) sweepLocked() {
 			delete(s.logins, k)
 		}
 	}
-	for k, v := range s.enrol {
+	for k, v := range s.enroll {
 		if now.After(v.expires) {
-			delete(s.enrol, k)
+			delete(s.enroll, k)
 		}
 	}
 }
@@ -347,16 +348,16 @@ func (s *totpPendingStore) putEnrol(key string, p *totpEnrolPending) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweepLocked()
-	s.enrol[key] = p
+	s.enroll[key] = p
 }
 
 func (s *totpPendingStore) takeEnrol(key string) (*totpEnrolPending, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweepLocked()
-	p, ok := s.enrol[key]
+	p, ok := s.enroll[key]
 	if ok {
-		delete(s.enrol, key)
+		delete(s.enroll, key)
 	}
 	return p, ok
 }
@@ -374,7 +375,7 @@ type LoginResult struct {
 	// MFAToken is the opaque pending credential when the factor is required.
 	MFAToken string
 	// MFAEnrolmentRequired switches the challenge from "enter a code" to
-	// "enrol a factor first": the policy requires administrators to hold one
+	// "enroll a factor first": the policy requires administrators to hold one
 	// and this account has none. The MFAToken then authorizes only enrolment.
 	MFAEnrolmentRequired bool
 }
@@ -435,7 +436,7 @@ func (a *Authenticator) nowFunc() func() time.Time {
 // (false, false), a code challenge (true, false), or a forced enrolment
 // (true, true). It reads the credential and the policy; a store error is
 // returned verbatim (deny-closed).
-func (a *Authenticator) totpGate(ctx context.Context, user model.User) (challenge bool, enrol bool, err error) {
+func (a *Authenticator) totpGate(ctx context.Context, user model.User) (challenge bool, enroll bool, err error) {
 	_, has, err := a.totpCredential(ctx, user.ID)
 	if err != nil {
 		return false, false, err
@@ -443,7 +444,7 @@ func (a *Authenticator) totpGate(ctx context.Context, user model.User) (challeng
 	if has {
 		return true, false, nil
 	}
-	// No factor: only the administrators-must-enrol policy can demand one.
+	// No factor: only the administrators-must-enroll policy can demand one.
 	required, err := a.totpPolicyRequires(ctx, user)
 	if err != nil {
 		return false, false, err
@@ -459,8 +460,9 @@ func (a *Authenticator) totpCredential(ctx context.Context, accountID model.ID) 
 	var cred model.TOTPCredential
 	var found bool
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		// One factor per account (the totp_credentials_account_uniq index): a page of one holds it.
 		rows, _, err := as.TOTPCredentials().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}},
+			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}}, Limit: 1,
 		})
 		if err != nil {
 			return err
@@ -490,9 +492,7 @@ func (a *Authenticator) accountIsAdministrator(ctx context.Context, user model.U
 	}
 	admin := false
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
-		rows, _, err := as.Memberships().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "user_id", Op: model.OpEq, Value: user.ID.String()}},
-		})
+		rows, err := drainList(ctx, as.Memberships().List, byEq("user_id", user.ID.String(), 0))
 		if err != nil {
 			return err
 		}
@@ -589,8 +589,9 @@ func (a *Authenticator) CompleteTOTPLogin(ctx context.Context, pendingToken, cod
 			return err
 		}
 		user = u
+		// One factor per account (the totp_credentials_account_uniq index): a page of one holds it.
 		rows, _, err := as.TOTPCredentials().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: pending.accountID.String()}},
+			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: pending.accountID.String()}}, Limit: 1,
 		})
 		if err != nil {
 			return err
@@ -700,9 +701,7 @@ func (a *Authenticator) spendTOTPRecoveryCode(ctx context.Context, accountID mod
 	var rows []model.TOTPRecoveryCode
 	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 		var err error
-		rows, _, err = as.TOTPRecoveryCodes().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}},
-		})
+		rows, err = drainList(ctx, as.TOTPRecoveryCodes().List, byEq("account_id", accountID.String(), 0))
 		return err
 	}); err != nil {
 		return nil, false, err
@@ -724,14 +723,10 @@ func (a *Authenticator) spendTOTPRecoveryCode(ctx context.Context, accountID mod
 }
 
 // recordTOTPFailure ledgers a failed factor attempt, exactly like a failed
-// password: the account sees it, with no key material in the record.
+// password (recordLoginFailure, whether or not the caller stays): the account
+// sees it, with no key material in the record.
 func (a *Authenticator) recordTOTPFailure(ctx context.Context, accountID model.ID, ip string) {
-	actor := "user:" + accountID.String()
-	if aerr := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		return appendLoginFail(ctx, as, actor, ip)
-	}); aerr != nil {
-		a.log.Error("auth: recording failed TOTP attempt", "err", aerr)
-	}
+	a.recordLoginFailure(ctx, "user:"+accountID.String(), ip)
 }
 
 // openTOTPSeed opens the sealed seed, failing closed without a sealer.
@@ -765,9 +760,13 @@ func (a *Authenticator) BeginTOTPEnrolment(ctx context.Context, actor Principal,
 	if err := mayChangeAuthenticators(actor, user); err != nil {
 		return nil, err
 	}
-	if has && !a.stepUpSatisfied(ctx, actor) {
-		a.auditStepUpFailure(ctx, actor, "totp", "enrolment_step_up")
-		return nil, ErrStepUpRequired
+	if has {
+		if err := a.stepUpRefused(ctx, actor); err != nil {
+			if errors.Is(err, ErrStepUpRequired) {
+				a.auditStepUpFailure(ctx, actor, "totp", "enrolment_step_up")
+			}
+			return nil, err
+		}
 	}
 	return a.newTOTPEnrolment(actor.CredID.String(), user, issuer)
 }
@@ -806,8 +805,9 @@ func (a *Authenticator) totpUserCredential(ctx context.Context, accountID model.
 			return err
 		}
 		user = u
+		// One factor per account (the totp_credentials_account_uniq index): a page of one holds it.
 		rows, _, err := as.TOTPCredentials().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}},
+			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}}, Limit: 1,
 		})
 		if err != nil {
 			return err
@@ -851,7 +851,11 @@ func (a *Authenticator) newTOTPEnrolment(key string, user model.User, issuer str
 // FinishTOTPEnrolment confirms a self-service enrolment: the code must verify
 // against the pending seed, and the confirmed factor plus fresh recovery codes
 // replace any prior factor in ONE transaction. The recovery codes are returned
-// exactly once; only their hashes are stored.
+// exactly once; only their hashes are stored. The verified code proves possession,
+// so the same transaction records "totp" on the acting session, as the policy-forced
+// enrolment of a login mints its session with it (FinishTOTPEnrolmentForLogin): a
+// person who sets up their authenticator where an act asked for the code goes on
+// with that act (totp_stepup.go).
 func (a *Authenticator) FinishTOTPEnrolment(ctx context.Context, actor Principal, code string) ([]string, error) {
 	if actor.Kind != KindUser || actor.CredID.IsZero() {
 		return nil, ErrUnauthenticated
@@ -868,11 +872,15 @@ func (a *Authenticator) FinishTOTPEnrolment(ctx context.Context, actor Principal
 	if err := mayChangeAuthenticators(actor, user); err != nil {
 		return nil, err
 	}
-	if has && !a.stepUpSatisfied(ctx, actor) {
-		a.auditStepUpFailure(ctx, actor, "totp", "enrolment_step_up")
-		return nil, ErrStepUpRequired
+	if has {
+		if err := a.stepUpRefused(ctx, actor); err != nil {
+			if errors.Is(err, ErrStepUpRequired) {
+				a.auditStepUpFailure(ctx, actor, "totp", "enrolment_step_up")
+			}
+			return nil, err
+		}
 	}
-	return a.confirmTOTPEnrolment(ctx, user, pending, code)
+	return a.confirmTOTPEnrolment(ctx, user, pending, code, actor)
 }
 
 // FinishTOTPEnrolmentForLogin confirms the policy-forced enrolment of a
@@ -887,7 +895,7 @@ func (a *Authenticator) FinishTOTPEnrolmentForLogin(ctx context.Context, pending
 	if !ok || !SecretMatches(secret, pendingLogin.secretHash) {
 		return "", model.AuthSession{}, nil, ErrTOTPVerification
 	}
-	enrol, ok := a.totpStores().takeEnrol(selector)
+	enroll, ok := a.totpStores().takeEnrol(selector)
 	if !ok {
 		return "", model.AuthSession{}, nil, ErrTOTPVerification
 	}
@@ -898,12 +906,12 @@ func (a *Authenticator) FinishTOTPEnrolmentForLogin(ctx context.Context, pending
 
 	// Verify the code against the pending seed BEFORE any write.
 	now := a.nowFunc()()
-	newHash, err := totpHash(enrol.algorithm)
+	newHash, err := totpHash(enroll.algorithm)
 	if err != nil {
 		return "", model.AuthSession{}, nil, err
 	}
-	step := int64(now.Unix()) / int64(enrol.period)
-	matched, ok := verifyTOTP(newHash, enrol.seed, code, enrol.digits, enrol.period, step, totpVerifySkew, 0)
+	step := int64(now.Unix()) / int64(enroll.period)
+	matched, ok := verifyTOTP(newHash, enroll.seed, code, enroll.digits, enroll.period, step, totpVerifySkew, 0)
 	if !ok {
 		a.recordTOTPFailure(ctx, user.ID, ip)
 		return "", model.AuthSession{}, nil, ErrTOTPVerification
@@ -918,7 +926,7 @@ func (a *Authenticator) FinishTOTPEnrolmentForLogin(ctx context.Context, pending
 	}
 	var codes []string
 	activate := func(as store.AuthScope) error {
-		minted, err := a.writeTOTPFactor(ctx, as, user, enrol, matched)
+		minted, err := a.writeTOTPFactor(ctx, as, user, enroll, matched)
 		if err == nil {
 			codes = minted
 		}
@@ -933,13 +941,13 @@ func (a *Authenticator) FinishTOTPEnrolmentForLogin(ctx context.Context, pending
 	if err != nil {
 		return "", model.AuthSession{}, nil, err
 	}
-	a.auditTOTPActivate(user, enrol)
+	a.auditTOTPActivate(user, enroll)
 	return token, sess, codes, nil
 }
 
 // confirmTOTPEnrolment is the session-path confirmation: verify, then replace
-// the factor and codes transactionally.
-func (a *Authenticator) confirmTOTPEnrolment(ctx context.Context, user model.User, pending *totpEnrolPending, code string) ([]string, error) {
+// the factor and codes and record the method on the acting session transactionally.
+func (a *Authenticator) confirmTOTPEnrolment(ctx context.Context, user model.User, pending *totpEnrolPending, code string, actor Principal) ([]string, error) {
 	now := a.nowFunc()()
 	newHash, err := totpHash(pending.algorithm)
 	if err != nil {
@@ -962,6 +970,15 @@ func (a *Authenticator) confirmTOTPEnrolment(ctx context.Context, user model.Use
 		// the very code the user's app shows for the current window at their
 		// next login. The first LOGIN verification records the first step.
 		codes, err = a.writeTOTPFactor(ctx, as, user, pending, 0)
+		if err != nil {
+			return err
+		}
+		// The new factor meets the check for this session only with a password proof
+		// (password_confirm.go); without one it is set up and the session stays as it was.
+		err = a.recordSessionMethod(ctx, as, actor, "totp", now)
+		if errors.Is(err, ErrPasswordConfirmationRequired) {
+			return nil
+		}
 		return err
 	})
 	if err != nil {
@@ -983,9 +1000,7 @@ func (a *Authenticator) writeTOTPFactor(ctx context.Context, as store.AuthScope,
 		return nil, fmt.Errorf("auth: seal TOTP seed: %w", err)
 	}
 	// Replace any prior factor and its codes (one factor per account).
-	old, _, err := as.TOTPCredentials().List(ctx, model.Query{
-		Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: user.ID.String()}},
-	})
+	old, err := drainList(ctx, as.TOTPCredentials().List, byEq("account_id", user.ID.String(), 0))
 	if err != nil {
 		return nil, err
 	}
@@ -994,9 +1009,7 @@ func (a *Authenticator) writeTOTPFactor(ctx context.Context, as store.AuthScope,
 			return nil, err
 		}
 	}
-	oldCodes, _, err := as.TOTPRecoveryCodes().List(ctx, model.Query{
-		Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: user.ID.String()}},
-	})
+	oldCodes, err := drainList(ctx, as.TOTPRecoveryCodes().List, byEq("account_id", user.ID.String(), 0))
 	if err != nil {
 		return nil, err
 	}
@@ -1009,7 +1022,7 @@ func (a *Authenticator) writeTOTPFactor(ctx context.Context, as store.AuthScope,
 	if _, err := as.TOTPCredentials().Create(ctx, model.TOTPCredential{
 		AccountID:    user.ID,
 		SeedSealed:   sealed,
-		SeedHint:     fingerprint(totpB32.EncodeToString(pending.seed)),
+		SeedHint:     secretFingerprintWith(a.totpSealer, &a.totpFallbackFP, model.SystemTenantID, "totp.seed:"+user.ID.String(), []byte(totpB32.EncodeToString(pending.seed))),
 		Algorithm:    pending.algorithm,
 		Digits:       pending.digits,
 		Period:       pending.period,
@@ -1101,15 +1114,14 @@ func (a *Authenticator) totpStatusChecked(ctx context.Context, accountID model.I
 				return err
 			}
 		}
+		// One factor per account (the totp_credentials_account_uniq index): a page of one holds it.
 		rows, _, err := as.TOTPCredentials().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}},
+			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}}, Limit: 1,
 		})
 		if err != nil {
 			return err
 		}
-		codes, _, err := as.TOTPRecoveryCodes().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}},
-		})
+		codes, err := drainList(ctx, as.TOTPRecoveryCodes().List, byEq("account_id", accountID.String(), 0))
 		if err != nil {
 			return err
 		}
@@ -1141,9 +1153,11 @@ func (a *Authenticator) RemoveTOTP(ctx context.Context, actor Principal) error {
 	if actor.Kind != KindUser || actor.CredID.IsZero() {
 		return ErrUnauthenticated
 	}
-	if !a.stepUpSatisfied(ctx, actor) {
-		a.auditStepUpFailure(ctx, actor, "totp", "removal_step_up")
-		return ErrStepUpRequired
+	if err := a.stepUpRefused(ctx, actor); err != nil {
+		if errors.Is(err, ErrStepUpRequired) {
+			a.auditStepUpFailure(ctx, actor, "totp", "removal_step_up")
+		}
+		return err
 	}
 	_, has, err := a.totpUserCredential(ctx, actor.UserID)
 	if err != nil {
@@ -1162,8 +1176,8 @@ func (a *Authenticator) ResetTOTP(ctx context.Context, actor Principal, accountI
 	if actor.Kind != KindUser || actor.CredID.IsZero() {
 		return ErrUnauthenticated
 	}
-	if !a.stepUpSatisfied(ctx, actor) {
-		return ErrStepUpRequired
+	if err := a.stepUpRefused(ctx, actor); err != nil {
+		return err
 	}
 	if !actor.Superadmin || !actor.SessionScope().IsZero() {
 		return ErrNotTenantGoverned
@@ -1187,8 +1201,8 @@ func (a *Authenticator) ResetTOTPInTenant(ctx context.Context, actor Principal, 
 	if actor.Kind != KindUser || actor.CredID.IsZero() {
 		return ErrUnauthenticated
 	}
-	if !a.stepUpSatisfied(ctx, actor) {
-		return ErrStepUpRequired
+	if err := a.stepUpRefused(ctx, actor); err != nil {
+		return err
 	}
 	if tenant.IsZero() || tenant.IsSystem() {
 		return ErrInvalidToken
@@ -1244,23 +1258,21 @@ func (a *Authenticator) loadUserByID(ctx context.Context, accountID model.ID) (m
 	return user, found, err
 }
 
-// deleteTOTPFactor removes the factor and its codes transactionally and
-// ledgers the removal. actor is the audit actor string ("user:<id>").
+// deleteTOTPFactor removes the factor and its codes and ledgers the removal in
+// the same transaction. actor is the audit actor string ("user:<id>").
 func (a *Authenticator) deleteTOTPFactor(ctx context.Context, actor string, accountID model.ID) error {
 	return a.deleteTOTPFactorChecked(ctx, actor, accountID, nil)
 }
 
 func (a *Authenticator) deleteTOTPFactorChecked(ctx context.Context, actor string, accountID model.ID, authorize func(store.AuthScope) error) error {
-	deleted := false
-	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
+	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		deleted := false
 		if authorize != nil {
 			if err := authorize(as); err != nil {
 				return err
 			}
 		}
-		rows, _, err := as.TOTPCredentials().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}},
-		})
+		rows, err := drainList(ctx, as.TOTPCredentials().List, byEq("account_id", accountID.String(), 0))
 		if err != nil {
 			return err
 		}
@@ -1270,9 +1282,7 @@ func (a *Authenticator) deleteTOTPFactorChecked(ctx context.Context, actor strin
 			}
 			deleted = true
 		}
-		codes, _, err := as.TOTPRecoveryCodes().List(ctx, model.Query{
-			Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: accountID.String()}},
-		})
+		codes, err := drainList(ctx, as.TOTPRecoveryCodes().List, byEq("account_id", accountID.String(), 0))
 		if err != nil {
 			return err
 		}
@@ -1281,15 +1291,22 @@ func (a *Authenticator) deleteTOTPFactorChecked(ctx context.Context, actor strin
 				return err
 			}
 		}
+		if !deleted {
+			return nil
+		}
+		// The removal and its ledger entry commit together, or neither does.
+		event, err := as.Audit().Append(ctx, model.AuditDraft{
+			Actor: actor, ActorKind: model.ActorUser, Action: "auth.totp.reset",
+			TargetKind: model.Kind("core.totp_credential"), TargetID: accountID,
+		})
+		if err != nil {
+			return err
+		}
+		if event.Seq <= 0 {
+			return store.ErrDirectoryUnavailable
+		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	if deleted {
-		a.auditTOTP(ctx, actor, "auth.totp.reset", model.Kind("core.totp_credential"), accountID, nil)
-	}
-	return nil
 }
 
 // --- the require-for-administrators policy --------------------------------------
@@ -1301,7 +1318,8 @@ func (a *Authenticator) deleteTOTPFactorChecked(ctx context.Context, actor strin
 func (a *Authenticator) RequireTOTPForAdmins(ctx context.Context) (bool, error) {
 	var on bool
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
-		rows, _, err := as.AuthPolicy().List(ctx, model.Query{Filters: []model.Filter{}})
+		// The policy singleton is its first row in id order, the one every writer updates.
+		rows, _, err := as.AuthPolicy().List(ctx, model.Query{Limit: 1})
 		if err != nil {
 			return err
 		}
@@ -1320,7 +1338,8 @@ func (a *Authenticator) SetRequireTOTPForAdmins(ctx context.Context, actor Princ
 		return ErrUnauthenticated
 	}
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		rows, _, err := as.AuthPolicy().List(ctx, model.Query{Filters: []model.Filter{}})
+		// The policy singleton is its first row in id order, the one every writer updates.
+		rows, _, err := as.AuthPolicy().List(ctx, model.Query{Limit: 1})
 		if err != nil {
 			return err
 		}
@@ -1405,7 +1424,7 @@ func (a *Authenticator) CompleteExternalLogin(ctx context.Context, user model.Us
 	if action == "" {
 		action = "auth.external.login"
 	}
-	challenge, enrol, err := a.totpGate(ctx, user)
+	challenge, enroll, err := a.totpGate(ctx, user)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -1414,7 +1433,7 @@ func (a *Authenticator) CompleteExternalLogin(ctx context.Context, user model.Us
 		if err != nil {
 			return LoginResult{}, err
 		}
-		return LoginResult{MFAToken: pending, MFAEnrolmentRequired: enrol}, nil
+		return LoginResult{MFAToken: pending, MFAEnrolmentRequired: enroll}, nil
 	}
 	if err := cont.RevalidateCurrent(ctx, a.st); err != nil {
 		return LoginResult{}, err
@@ -1427,4 +1446,71 @@ func (a *Authenticator) CompleteExternalLogin(ctx context.Context, user model.Us
 		return LoginResult{}, err
 	}
 	return LoginResult{Token: token, Session: sess}, nil
+}
+
+// ReconcileTOTPSeedHints upgrades any pre-existing unsalted SHA-256 TOTP seed hints
+// to server-keyed HMAC fingerprints at startup, performing zero writes once converged.
+func (a *Authenticator) ReconcileTOTPSeedHints(ctx context.Context) error {
+	if a.totpSealer == nil {
+		return nil
+	}
+	reconcileCred := func(cred *model.TOTPCredential) bool {
+		if !isHexFingerprintHint(cred.SeedHint) {
+			return false
+		}
+		seed, oerr := a.totpSealer.Open(ctx, model.SystemTenantID, cred.SeedSealed)
+		var b32 []byte
+		if oerr == nil {
+			b32 = []byte(totpB32.EncodeToString(seed))
+		}
+		want, ch := reconciledHexHint(a.totpSealer, &a.totpFallbackFP, model.SystemTenantID, "totp.seed:"+cred.AccountID.String(), b32, oerr, cred.SeedHint)
+		clear(seed)
+		clear(b32)
+		if ch {
+			cred.SeedHint = want
+			return true
+		}
+		return false
+	}
+
+	var ids []model.ID
+	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		ids = nil
+		return store.WalkPages(ctx, as.TOTPCredentials().List, model.Query{Limit: rekeyPageSize}, rekeyMaxEntries,
+			func(rows []model.TOTPCredential) error {
+				for i := range rows {
+					probe := rows[i]
+					if reconcileCred(&probe) {
+						ids = append(ids, probe.ID)
+					}
+				}
+				return nil
+			})
+	})
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	err = a.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		repo := as.TOTPCredentials()
+		for _, id := range ids {
+			cred, gerr := repo.Get(ctx, id)
+			if errors.Is(gerr, store.ErrNotFound) {
+				continue
+			}
+			if gerr != nil {
+				return gerr
+			}
+			if !reconcileCred(&cred) {
+				continue
+			}
+			if _, uerr := repo.Update(ctx, cred); uerr != nil {
+				return uerr
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, store.ErrNotLeader) || errors.Is(err, store.ErrReadOnly) {
+		return nil
+	}
+	return err
 }

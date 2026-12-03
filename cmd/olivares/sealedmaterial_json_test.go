@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/auth"
 )
 
 // The sealed-material leaves — secrets put/rotate/rm, license keygen, and ddil keygen
@@ -54,17 +56,6 @@ func runSecretsRoot(t *testing.T, args ...string) (string, string, error) {
 	root.SetErr(&errOut)
 	root.SetArgs(append([]string{"secrets"}, args...))
 	prepareCompositionTestBoot(t)
-	err := root.Execute()
-	return out.String(), errOut.String(), err
-}
-
-func runDDILRoot(t *testing.T, args ...string) (string, string, error) {
-	t.Helper()
-	root := newRootCmd()
-	var out, errOut bytes.Buffer
-	root.SetOut(&out)
-	root.SetErr(&errOut)
-	root.SetArgs(append([]string{"ddil"}, args...))
 	err := root.Execute()
 	return out.String(), errOut.String(), err
 }
@@ -296,8 +287,18 @@ func TestSecretsMutationsTextIsUnchangedAndJSONMatchesIt(t *testing.T) {
 		reasonWh = "L2 regression fixture"
 	)
 	hintOf := func(v string) string {
+		rawKey, err := readSealerKeyFile(filepath.Join(dir, secretStoreKeyFile))
+		if err != nil {
+			t.Fatalf("read sealer key: %v", err)
+		}
+		defer clear(rawKey)
+		fpKey := auth.DeriveSecretFingerprintKey(rawKey, auth.SecretStoreFingerprintDomain)
+		got := auth.KeyedSecretFingerprint(fpKey, auth.GlobalSecretScope, name, []byte(v))
 		sum := sha256.Sum256([]byte(v))
-		return hex.EncodeToString(sum[:])[:12]
+		if got == hex.EncodeToString(sum[:])[:12] {
+			t.Fatalf("keyed fingerprint equalled unsalted SHA-256 prefix")
+		}
+		return got
 	}
 
 	// ---- secrets put -----------------------------------------------------
@@ -388,6 +389,7 @@ func TestSecretsMutationsTextIsUnchangedAndJSONMatchesIt(t *testing.T) {
 	if obj["name"] != name {
 		t.Fatalf("secrets rm JSON = %#v, want the deleted name", obj)
 	}
+	t.Run("keyed_fingerprint_across_servers_backup_and_key_rotation", testSecretStoreKeyedFingerprintAcrossServersBackupAndKeyRotation)
 }
 
 // TestSecretsMutationsHonourTheDeprecatedFormatAliasAndExplicitText closes the two
@@ -413,14 +415,21 @@ func TestSecretsMutationsHonourTheDeprecatedFormatAliasAndExplicitText(t *testin
 		actor = "ops@example.com"
 		why   = "L2 alias fixture"
 	)
-	sum := sha256.Sum256([]byte(value))
-	hint := hex.EncodeToString(sum[:])[:12]
-
 	// The alias, through the group, exactly as the pre-existing ls test spells it.
 	aliasOut, err := runSecrets(t, "put", "--data-dir", dir, "--name", name,
 		"--value", value, "--actor", actor, "--reason", why, "--format", "json")
 	if err != nil {
 		t.Fatalf("secrets put --format json: %v\n%s", err, aliasOut)
+	}
+	rawKey, err := readSealerKeyFile(filepath.Join(dir, secretStoreKeyFile))
+	if err != nil {
+		t.Fatalf("read sealer key: %v", err)
+	}
+	hint := auth.KeyedSecretFingerprint(auth.DeriveSecretFingerprintKey(rawKey, auth.SecretStoreFingerprintDomain), auth.GlobalSecretScope, name, []byte(value))
+	clear(rawKey)
+	sum := sha256.Sum256([]byte(value))
+	if hint == hex.EncodeToString(sum[:])[:12] {
+		t.Fatalf("keyed fingerprint equalled unsalted SHA-256 prefix")
 	}
 	// The leak check FIRST, as on every other json form in this file. This one was
 	// missing, and a mutant showed what that costs: with the secret VALUE added to
@@ -454,119 +463,6 @@ func TestSecretsMutationsHonourTheDeprecatedFormatAliasAndExplicitText(t *testin
 	}
 	if explicit != bare {
 		t.Fatalf("asking for text changed the bytes: %q vs %q", explicit, bare)
-	}
-}
-
-// TestDDILKeygenJSONReportsTheFileAndNotTheKeyWhenAskedToWriteOne is the leak
-// contrafactual in both directions on the one leaf in the product that can print a
-// private key to stdout.
-//
-//   - WITH --out the private seed goes to a 0600 file and the text prints ONLY the
-//     public half (the documented `keygen --out priv > pub` idiom depends on that
-//     bare line). The JSON therefore reports private_key_file — the path the
-//     operator supplied — and the seed itself must be absent.
-//   - WITHOUT --out the operator has chosen stdout as the sink for both halves and
-//     the text already prints `private: <seed>`. Dropping it from the JSON would
-//     make the two forms of one command disagree about which fields exist, which
-//     render.go already refuses in writing for the empty-map case. It is present,
-//     and it is the same value the text shows.
-func TestDDILKeygenJSONReportsTheFileAndNotTheKeyWhenAskedToWriteOne(t *testing.T) {
-	asEdition(t, "enterprise")
-	dir := t.TempDir()
-
-	// ---- --out: text is the bare public key, byte for byte ---------------
-	textPath := filepath.Join(dir, "ddil-text.key")
-	textOut, errOut, err := runDDILRoot(t, "keygen", "--out", textPath)
-	if err != nil {
-		t.Fatalf("ddil keygen --out: %v\n%s", err, errOut)
-	}
-	if errOut != "" {
-		t.Fatalf("ddil keygen --out wrote stderr: %q", errOut)
-	}
-	seedText, err := os.ReadFile(textPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedB64 := strings.TrimSpace(string(seedText))
-	if textOut != strings.TrimSpace(textOut)+"\n" || !strings.HasSuffix(textOut, "\n") {
-		t.Fatalf("ddil keygen --out stdout is not one bare line: %q", textOut)
-	}
-	if textOut != publicOfSeed(t, seedB64)+"\n" {
-		t.Fatalf("ddil keygen --out text changed: got %q, want the bare public key line", textOut)
-	}
-
-	// ---- --out -o json: the PATH, never the seed -------------------------
-	jsonPath := filepath.Join(dir, "ddil-json.key")
-	jsonOut, errOut, err := runDDILRoot(t, "keygen", "--out", jsonPath, "-o", "json")
-	if err != nil {
-		t.Fatalf("ddil keygen --out -o json: %v\n%s", err, errOut)
-	}
-	if errOut != "" {
-		t.Fatalf("ddil keygen --out -o json wrote stderr: %q", errOut)
-	}
-	jsonSeedText, err := os.ReadFile(jsonPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	jsonSeed := strings.TrimSpace(string(jsonSeedText))
-	// THE mutant this exists to kill: the private seed serialized into the report
-	// whose text form deliberately withholds it. It runs FIRST, before the key-set
-	// and per-field checks, so that a leak is reported BY THE GUARD THAT NAMES IT.
-	// A serialized seed trips all three of them; whichever runs first is the one a
-	// mutation run measures, and the leak is the finding that matters.
-	assertNoSecretMaterial(t, "ddil keygen --out -o json", jsonOut, map[string]string{
-		"the private DDIL seed": jsonSeed,
-	})
-	obj := mustDecodeJSONObject(t, "ddil keygen --out", jsonOut)
-	assertKeySet(t, "ddil keygen --out", obj, "private_key_file", "public_key")
-	if obj["private_key_file"] != jsonPath {
-		t.Fatalf("ddil keygen --out JSON does not name the sink: %#v", obj)
-	}
-	if obj["public_key"] != publicOfSeed(t, jsonSeed) {
-		t.Fatalf("ddil keygen --out JSON public_key does not match the seed it wrote: %#v", obj)
-	}
-
-	// ---- no --out: both halves, in text and in JSON alike ----------------
-	textOut, errOut, err = runDDILRoot(t, "keygen")
-	if err != nil {
-		t.Fatalf("ddil keygen: %v\n%s", err, errOut)
-	}
-	if !strings.Contains(errOut, "off the importing node") {
-		t.Fatalf("ddil keygen dropped its stderr warning: %q", errOut)
-	}
-	privLine, pubLine, ok := twoLabelledLines(textOut, "private: ", "public: ")
-	if !ok {
-		t.Fatalf("ddil keygen text changed: %q", textOut)
-	}
-	if textOut != fmt.Sprintf("private: %s\npublic: %s\n", privLine, pubLine) {
-		t.Fatalf("ddil keygen text is not exactly the two labeled lines: %q", textOut)
-	}
-	// A labeled line with nothing after the label still satisfies the shape check
-	// above, so the emptiness is named separately. Measured with a mutant that
-	// removed the seed from the struct the renderer reads: the text degraded to
-	// `private: ` and the shape assertion passed.
-	if privLine == "" || pubLine == "" {
-		t.Fatalf("ddil keygen text kept its labels and LOST a value: %q", textOut)
-	}
-	if pubLine != publicOfSeed(t, privLine) {
-		t.Fatalf("ddil keygen printed a public key that is not the seed's: %q / %q", privLine, pubLine)
-	}
-
-	jsonOut, errOut, err = runDDILRoot(t, "keygen", "-o", "json")
-	if err != nil {
-		t.Fatalf("ddil keygen -o json: %v\n%s", err, errOut)
-	}
-	if !strings.Contains(errOut, "off the importing node") {
-		t.Fatalf("ddil keygen -o json dropped its stderr warning: %q", errOut)
-	}
-	obj = mustDecodeJSONObject(t, "ddil keygen", jsonOut)
-	assertKeySet(t, "ddil keygen", obj, "private_key", "public_key")
-	priv, _ := obj["private_key"].(string)
-	if priv == "" {
-		t.Fatal("ddil keygen -o json dropped the private key its own text form prints")
-	}
-	if obj["public_key"] != publicOfSeed(t, priv) {
-		t.Fatalf("ddil keygen -o json halves do not match: %#v", obj)
 	}
 }
 

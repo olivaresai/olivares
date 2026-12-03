@@ -1,7 +1,7 @@
 ---
 title: Grok Build を統合する
 description: >-
-  Grok Build をガバナンス control plane の管理下に置きます。コネクター、ガバナンス対象の
+  Grok Build を Olivares AI のガバナンス下に置きます。コネクター、ガバナンス対象の
   hook、稼働後にコンソールで確認できる内容を説明します。
 ---
 
@@ -26,7 +26,7 @@ remote model を照会せず、provider secret も不要です。予防的な to
 - Olivares AI と Grok Build が同じ host にインストールされていること。または Grok configuration
   path が connector host に read-only で mount されていること。
 - posture の帰属先となる tenant の UUID。
-- Olivares service account が `~/.grok/config.toml`、`/etc/grok/requirements.toml`、
+- Olivares AI service account が `~/.grok/config.toml`、`/etc/grok/requirements.toml`、
   `~/.grok/disabled-hooks`、および設定した場合は互換性のある `managed-settings.json` を
   読み取る権限。
 - コンソールから source を作成する場合、superadmin account。管理操作の書き込みは
@@ -34,7 +34,7 @@ remote model を照会せず、provider secret も不要です。予防的な to
 
 この source に xAI key を入力しないでください。secret field はなく、inference API call も行いません。
 
-1. **Control console**（`/console`）を開き、**Connectors** タブを選択します。
+1. **Administration**（`/console`）を開き、**Connectors** タブを選択します。
 2. 種別 `grok`、名前 `grok-demo`（または安定した host 名）、tenant、batch interval、有効状態を
    指定して source を追加します。`60` 秒であれば、ローカル file read を連続 loop にすることなく、
    pilot 中の posture change を確認できます。
@@ -70,11 +70,11 @@ profile = "strict"
 environment は設定に影響できますが、`requirements.toml` が制約層です。
 
 MCP を制限するには、fleet が使用できる `[mcp_servers.<nombre-aprobado>]` table だけを
-`requirements.toml` に宣言します。Olivares が inventory するのは名前であり、table 内の command、
+`requirements.toml` に宣言します。Olivares AI が inventory するのは名前であり、table 内の command、
 URL、credential ではありません。file がない場合、読めない場合、`[mcp_servers]` がない file がある
 場合は、それぞれ異なる状態になります。「未測定」が「なし」と表示されることはありません。
 
-Grok は互換性のため `/etc/claude-code/managed-settings.json` も読み取れます。Olivares でその surface
+Grok は互換性のため `/etc/claude-code/managed-settings.json` も読み取れます。Olivares AI でその surface
 を測定する場合に限り `managed_settings_path` を設定します。Claude hook を検証せずに再利用しないで
 ください。Grok payload は camelCase key と snake_case event を使用し、`olivares grok-hook`
 が必要です。
@@ -83,7 +83,7 @@ Grok は互換性のため `/etc/claude-code/managed-settings.json` も読み取
 
 配備した Grok version の native discovery mechanism を使用して `olivares grok-hook` をインストール
 します。Grok が `hooks` key を読み取る settings JSON file、または `~/.grok/hooks/` のような hook
-directory 内の `*.json` file を使用します。Grok はこれらを名前で読み込みます。Olivares は完全な
+directory 内の `*.json` file を使用します。Grok はこれらを名前で読み込みます。Olivares AI は完全な
 authoring wrapper を定義しておらず、この tree にも保持していません。インストール済み version の
 schema を使用し、command を正確に次の値に設定してください。
 
@@ -91,7 +91,7 @@ schema を使用し、command を正確に次の値に設定してください�
 olivares grok-hook
 ```
 
-Olivares の起動時に `OLIVARES_GROK_HOOK_PEP_CONFIG` が有効な設定を指していると、PEP が mount
+Olivares AI の起動時に `OLIVARES_GROK_HOOK_PEP_CONFIG` が有効な設定を指していると、PEP が mount
 されます。
 
 ```json
@@ -122,8 +122,8 @@ collection は trace を attribution、span 名、`session_id` に縮約し、co
 version では、次回の poll が span、session、drop count を含む aggregate finding を出力します。timeline
 と tool ごとの control には hook を使用します。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="ステップアップ認証が必要です — AAL3（ハードウェア、フィッシング耐性）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="ステップアップ認証が必要です — AAL3（ハードウェア、フィッシング耐性）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
 
 ## CLI の使用方法
 
@@ -216,11 +216,11 @@ no governance endpoint is configured (deny-closed)
 exit code は `2` で、Grok は `pre_tool_use` の veto として解釈します。その他の event では、拒否は
 記録されますが action を防止できません。client は enforcement を主張せず、stderr にその旨を報告します。
 
-## Control console
+## Console
 
 | 場所 | 表示内容 | 運用上の制限 |
 |---|---|---|
-| **Control console > Connectors**（`/console`） | `grok` roster、設定済み path、interval、mode、Test/Save/Reload action。 | test はコネクターを開閉しますが、TOML file を読みません。 |
+| **Administration > Connectors**（`/console`） | `grok` roster、設定済み path、interval、mode、Test/Save/Reload action。 | test はコネクターを開閉しますが、TOML file を読みません。 |
 | **Health > Connectors**（`/health`） | source 状態、message、傾向、最新 poll。 | process health は、欠落した file がガバナンスされていることを証明しません。 |
 | **Observability > Ingestion**（`/observability`） | `olivares.grok` が出力した finding、最初と最後の record、有効時の aggregate OTLP activity。 | 起動後の process 全体の counter です。リセットされ、tenant 固有ではありません。 |
 | **Security**（`/security`） | 観測・強制された sandbox profile、MCP 名、requirement の存在と妥当性、managed-settings compatibility、無効化 hook 名。 | 「読めない」は、欠落に変換されず unknown のままです。 |
@@ -241,11 +241,11 @@ content を破棄します。
   host を poll します。欠落は緑の default ではなく、actionable finding になります。
 - **MCP control：** user が宣言した名前と administrator が固定した名前を比較します。
   `GROK_CONFIG` variable は MCP、authentication、egress などの sensitive table を追加できません。
-  この保護は Grok が提供し、Olivares は重複実装せずに報告します。
+  この保護は Grok が提供し、Olivares AI は重複実装せずに報告します。
 - **Hook canary：** 無害な tool から始め、event、decision、effect を確認します。その後、control が
   名前単位で消える可能性があるため、`disabled-hooks` を継続的に監視します。
 - **共有 endpoint：** Grok を実行する account の実際の `HOME` への absolute path を設定します。
-  Olivares service の `~` は別の user に resolve され、誤った host profile を正確に測定しうります。
+  Olivares AI service の `~` は別の user に resolve され、誤った host profile を正確に測定しうります。
 - **最小限のテレメトリ：** aggregate signal が必要な場合のみ OTLP を有効にし、専用のローカル socket
   を予約します。予防的なガバナンスでは、hook の確実な実行を優先します。
 
@@ -254,12 +254,12 @@ content を破棄します。
 | Surface | 実際の動作 |
 |---|---|
 | `grok` source | **観測のみ、read-only です。** file を読み finding を出力します。Grok Build を変更せず、xAI を呼び出しません。 |
-| `/etc/grok/requirements.toml` | constrained sandbox 値と MCP 値を**agent 内で強制します**。Olivares は存在と宣言された効果を検証します。 |
+| `/etc/grok/requirements.toml` | constrained sandbox 値と MCP 値を**agent 内で強制します**。Olivares AI は存在と宣言された効果を検証します。 |
 | `~/.grok/config.toml` | **観測された preference です。** それ自体は administrative policy ではありません。 |
 | `pre_tool_use` の `olivares grok-hook` | command が実行され `2` で終了すると、**tool を防止できます**。PEP がないか失敗した場合、client は deny-closed で拒否します。 |
 | その他の Grok event | **観測されます。** 拒否は evidence として残りますが、event に同等の veto はありません。 |
 | timeout、crash、または実行されなかった hook | **agent は fail-open です。** Grok は継続します。`olivares grok-hook` 内部の fail-closed 動作は process が呼ばれた場合にのみ適用されます。 |
-| `~/.grok/disabled-hooks` | **managed hook も無効化できます。** Olivares は後から検出しますが、requirement layer は防止しません。 |
+| `~/.grok/disabled-hooks` | **managed hook も無効化できます。** Olivares AI は後から検出しますが、requirement layer は防止しません。 |
 | OTLP receiver | **aggregate を観測します。** 認証せず、content を保持せず、hook timeline を代替しません。 |
 
 sandbox が固定されているだけで deployment を「enforced」と宣言してはいけません。完了には、effective

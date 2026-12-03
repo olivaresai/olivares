@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,6 +26,12 @@ type Leader interface{ Active() bool }
 func (m *Module) SweepPump(l Leader, tenants func(context.Context) ([]model.TenantID, error)) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if l == nil || !l.Active() {
+			return nil
+		}
+		// Unbound (no git executable or no sealer on this host): the boot says once that
+		// every publication is refused until it is fixed, and a sweep can settle nothing
+		// without the binding. Failing every tick only repeated that every minute.
+		if !m.wired() {
 			return nil
 		}
 		list, err := tenants(ctx)
@@ -110,6 +116,9 @@ func (m *Module) SweepDue(ctx context.Context, tenant model.TenantID) error {
 		if _, err := m.observe(ctx, c, in, "sweep", ""); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if werr := m.SweepWatchedPullRequests(ctx, tenant); werr != nil {
+		errs = append(errs, werr)
 	}
 	return errors.Join(errs...)
 }

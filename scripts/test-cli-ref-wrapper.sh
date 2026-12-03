@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -24,7 +24,7 @@
 # and prints "OK — the page matches the binary", while the walk's own assertions
 # had failed. A gate that certifies is worse than no gate, and `… || true` on a
 # sentinel is a defect this repository has already paid for once (CLAUDE.md,
-# "un `fetch … || true` se traga el fallo").
+# "a `fetch … || true` swallows the failure").
 #
 # HOW IT TESTS THE STAGES WITHOUT A HOOK IN THEM. There is no environment variable
 # that makes the wrapper substitute its walk — an override like that would be an
@@ -341,7 +341,9 @@ else
 	report "second-write-is-idempotent" 0 1 "identical bytes" "$before_tree"$'\n'"$after_tree"
 fi
 es_prose="$(fix_page es)"
+# language-data-begin: Spanish prose sample the wrapper under test must not accept
 if grep -q 'Olivares AI se distribuye como un único binario' "$es_prose" &&
+# language-data-end
 	grep -q 'Referencia de CLI: olivares' "$es_prose"; then
 	report "write-leaves-locale-manual-prose" 0 0 "preserved" "preserved"
 else
@@ -413,15 +415,15 @@ run_fix "site-locales-unreadable-is-cannot-look" good 2 "could not import the pu
 # A PATH without `go` rather than a hardcoded /usr/bin:/bin: the wrapper still needs
 # dirname, mktemp and sed to reach its toolchain check at all, and where Go is installed
 # is a property of the machine.
-# ⛔ SE QUITA `go`, NO SU DIRECTORIO. La primera version descartaba del PATH cada directorio que
-# tuviera un `go` ejecutable; en la imagen hospedada de GitHub (ubuntu-24.04, 2026-09-16, control-plane
-# de olivares.preprod 35147069626) ese directorio es /usr/bin, donde tambien viven `bash` y `dirname`,
-# y el caso murio con «bash: command not found» (rc 127) en vez de medir la respuesta del wrapper.
-# Un caso que posee su entorno conserva el interprete y las utilidades que el sujeto necesita
-# ANTES de comprobar Go (misma clase que el caso XDG de test-service-install.sh). Se construye un
-# directorio sombra con un enlace a cada ejecutable del PATH menos `go` (la primera aparicion gana,
-# como en el PATH), y ese directorio es TODO el PATH del hijo: el resultado no depende de en que
-# directorio instale Go cada maquina.
+# ⛔ `go` IS REMOVED, NOT ITS DIRECTORY. The first version dropped from PATH every directory that
+# had an executable `go`; on the hosted GitHub image (ubuntu-24.04, 2026-09-16, control-plane
+# of olivares.preprod 35147069626) that directory is /usr/bin, where `bash` and `dirname` also live,
+# and the case died with «bash: command not found» (rc 127) instead of measuring the wrapper's answer.
+# A case that owns its environment keeps the interpreter and the utilities the subject needs
+# BEFORE checking for Go (same class as the XDG case of test-service-install.sh). A shadow
+# directory is built with a link to every executable on the PATH except `go` (the first occurrence wins,
+# as in PATH), and that directory is THE WHOLE PATH of the child: the result does not depend on which
+# directory each machine installs Go in.
 NOGO_BIN="$SCRATCH/nogo-bin"
 rm -rf "$NOGO_BIN" && mkdir -p "$NOGO_BIN"
 IFS=':' read -r -a path_dirs <<<"$PATH"

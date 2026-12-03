@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # The words localized documents write around a version, read by scripts/check-release-version.sh:
@@ -19,7 +19,6 @@ section	\b[Ss]ecci[oó]n(?:es)?|\bAbschnitt
 boundary-before	\bpr[eé]-|пред-|\b(?:before|from|from the|since|until|vor|ab|ab dem|seit|avant|à partir de|depuis|antes de|anterior a|desde)[ \t]+(?:\*\*)?|(?<!\w)до(?: версии)?[ \t]+|(?<!\w)начиная с(?: релиза)?[ \t]+|尚未到[ \t]*|从[ \t]*|自[ \t]*
 boundary-compound	-(?:Projekt|Produkt|Pakete|Status|стадии|продукт|пакеты)|／設計段階にある
 boundary-after	以前|以降|未満|前|之前|起
-ga-milestone	la release|サポート期間は
 thousands-word	aktiven|entradas
 ocsf-1.8-before	offiziellen|landen|de clase|`ai_operation`|officiels|公式の|official|классов|версии|官方|因此|、
 ocsf-1.3-before	de bajada a|rétrogradation en|понижением до

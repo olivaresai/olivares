@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -28,20 +28,31 @@ tmp_root="${TMPDIR:-}"
 for tool in awk bash cat chmod cmp cp find gpg gpgv grep ln mkdir mktemp mv python3 rm sed sha256sum sort wc; do
 	command -v "$tool" >/dev/null 2>&1 || could_not_look "missing $tool"
 done
+keys=
 cleanup() {
-	gpgconf --homedir "$keys/good" --kill all >/dev/null 2>&1 || true
-	gpgconf --homedir "$keys/wrong" --kill all >/dev/null 2>&1 || true
+	if [[ -n "$keys" ]]; then
+		gpgconf --homedir "$keys/good" --kill all >/dev/null 2>&1 || true
+		gpgconf --homedir "$keys/wrong" --kill all >/dev/null 2>&1 || true
+	fi
 	case "$scratch" in "$tmp_root"/package-publish-pacman-test.*) rm -rf -- "$scratch" ;; *) ;; esac
-	case "$keys" in "$tmp_root"/ppk.*) rm -rf -- "$keys" ;; *) ;; esac
+	case "$keys" in "$tmp_root"/ppk.* | /tmp/ppk.*) rm -rf -- "$keys" ;; *) ;; esac
 }
 scratch="$(mktemp -d "$tmp_root/package-publish-pacman-test.XXXXXX")" || could_not_look 'cannot allocate scratch'
-# The key homes get their own short directory: gpg-agent's socket path must stay
-# under the 108-byte sun_path limit.
-keys="$(mktemp -d "$tmp_root/ppk.XXXXXX")" || could_not_look 'cannot allocate key scratch'
 trap cleanup EXIT INT TERM
+# The key homes get their own short directory: gpg-agent binds $keys/<name>/S.gpg-agent.browser
+# wherever /run/user/UID is absent, and Linux sun_path holds 107 bytes plus the NUL. They go under
+# TMPDIR when that socket fits, else under /tmp, as the publisher's own signing home does.
+for key_base in "$tmp_root" /tmp; do
+	[[ -d "$key_base" ]] || continue
+	key_socket=/ppk.XXXXXX/wrong/S.gpg-agent.browser
+	((${#key_base} + ${#key_socket} <= 107)) || continue
+	keys="$(mktemp -d "$key_base/ppk.XXXXXX")" || could_not_look 'cannot allocate key scratch'
+	break
+done
+[[ -n "$keys" ]] || could_not_look 'no TMPDIR or /tmp path leaves room for the gpg-agent socket (107 bytes)'
 chmod 0700 "$scratch" "$keys"
 publisher="$root/scripts/publish-package-repositories.sh"
-version=26.1000
+version=1.10.0
 pkg_name="olivares_${version}_linux_amd64.pkg.tar.zst"
 pacman_key_rel=keys/olivares-pacman-repository.gpg
 epoch=1790000000
@@ -209,7 +220,7 @@ publish() {
 		>"$case_dir/out" 2>&1
 }
 render() {
-	env OLIVARES_REPO_ADD_BIN="$scratch/bin/repo-add" \
+	env ${render_tmpdir:+TMPDIR="$render_tmpdir"} OLIVARES_REPO_ADD_BIN="$scratch/bin/repo-add" \
 		OLIVARES_PACMAN_SIGNING_KEY_FILE="${render_key_file:-$keys/good.secret.asc}" \
 		OLIVARES_PACMAN_SIGNING_FINGERPRINT="${render_fpr:-$good_fpr}" \
 		OLIVARES_PACMAN_EXPECTED_FINGERPRINT="${expected_fpr:-$good_fpr}" \
@@ -255,6 +266,21 @@ case_render_writes_signed_repositories() (
 	cmp -s "$scratch/release/$pkg_name" "$repo/$pkg_name" || exit 1
 	[[ "$(grep -c '^repo-add olivares.db.tar.gz ' "$FAKE_REPO_ADD_LOG")" -eq 2 ]] || exit 1
 	grep -F "$good_fpr" "$case_dir/out" >/dev/null
+)
+# A TMPDIR too long for gpg-agent's socket (sun_path holds 107 bytes) still renders and signs: the
+# signing home goes under /tmp, and nothing of it is left in TMPDIR. On a host without /run/user/UID
+# (a runner service) the agent binds its sockets in that home, and every import failed there.
+case_render_under_a_long_tmpdir() (
+	new_case "${FUNCNAME[0]#case_}"
+	render_tmpdir="$case_dir/tmp-$(printf 'l%.0s' {1..100})"
+	mkdir -m 0700 "$render_tmpdir"
+	render || exit 1
+	for c in stable security; do
+		for f in olivares.db olivares.files "$pkg_name"; do
+			gpgv_ok "$keys/good.gpg" "$case_dir/tree/$c/pacman/x86_64/$f" || exit 1
+		done
+	done
+	[[ -z "$(find "$render_tmpdir" -mindepth 1 -print -quit)" ]]
 )
 case_render_refuses_other_fingerprint() (
 	new_case "${FUNCNAME[0]#case_}"
@@ -403,6 +429,7 @@ case_tree_without_pacman_is_unchanged() (
 
 for name in \
 	case_render_writes_signed_repositories \
+	case_render_under_a_long_tmpdir \
 	case_render_refuses_other_fingerprint \
 	case_render_refuses_shared_key_file \
 	case_render_then_publish_roots_last \

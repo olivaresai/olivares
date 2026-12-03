@@ -1,13 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { http } from '@/lib/api/client'
+import type { paths } from '@/lib/api/openapi.gen'
+
+type ServerInfo =
+  paths['/v1/server-info']['get']['responses'][200]['content']['application/json']
 
 /** True when the engine answers GET /v1/server-info (no session), the console's own
  * readiness read (the engine's machine readiness route is not a console call). */
 export async function engineReady(): Promise<boolean> {
   try {
-    await http.get('/v1/server-info', { anonymous: true })
+    await http.get<ServerInfo>('/v1/server-info', { anonymous: true })
     return true
   } catch {
     return false

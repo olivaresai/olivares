@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Cuenta, por linea, las tuberias de la forma 2: una asignacion por sustitucion de comando cuyo rc
 # SE PRUEBA (`VAR="$( … | consumidor … )"` seguida de `||` o `&&`), con el consumidor en posicion de

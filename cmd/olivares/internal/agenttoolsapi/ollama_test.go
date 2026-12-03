@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -186,7 +186,7 @@ func newOllamaServer(t *testing.T) (call func(string, string, any) (int, map[str
 
 func waitOllama(t *testing.T, call func(string, string, any) (int, map[string]any), want string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		code, st := call("GET", "/v1/m/agenttools/ollama", nil)
 		if code == 200 && st["state"] == want {
@@ -224,7 +224,7 @@ func TestOllamaStartsAnswersIsRegisteredAndStopsWithTheEngine(t *testing.T) {
 	if st["endpoint"] != "http://"+f.addr {
 		t.Fatalf("endpoint = %v, want http://%s", st["endpoint"], f.addr)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for f.registered() == "" && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -255,7 +255,7 @@ func TestOllamaDownloadsAModelWithItsProgress(t *testing.T) {
 	if code != 202 || p["state"] != "running" || p["model"] != "qwen2.5:0.5b" {
 		t.Fatalf("pull = %d %v", code, p)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		code, p = call("GET", "/v1/m/agenttools/ollama/pulls/"+p["id"].(string), nil)
 		if code == 200 && p["state"] == "succeeded" {
@@ -278,7 +278,7 @@ func TestOllamaDownloadsAModelWithItsProgress(t *testing.T) {
 // pullUntil polls one download until it leaves "running" (or the wanted state is read).
 func pullUntil(t *testing.T, call func(string, string, any) (int, map[string]any), id, want string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		code, p := call("GET", "/v1/m/agenttools/ollama/pulls/"+id, nil)
 		if code == 200 && p["state"] == want {
@@ -313,7 +313,7 @@ func TestOllamaCancelsADownloadAndTellsOllama(t *testing.T) {
 	waitOllama(t, call, "running")
 	_, p := call("POST", "/v1/m/agenttools/ollama/pulls", map[string]string{"model": "hang:1"})
 	id := p["id"].(string)
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		_, p = call("GET", "/v1/m/agenttools/ollama/pulls/"+id, nil)
 		if p["status"] == "pulling manifest" {
@@ -325,15 +325,15 @@ func TestOllamaCancelsADownloadAndTellsOllama(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	// The answer is the end state itself, not "running" until the worker notices.
-	if code, p := call("DELETE", "/v1/m/agenttools/ollama/pulls/"+id, nil); code != 200 || p["state"] != "failed" || p["error"] != "Download cancelled." {
-		t.Fatalf("cancel = %d %v, want failed with %q", code, p, "Download cancelled.")
+	if code, p := call("DELETE", "/v1/m/agenttools/ollama/pulls/"+id, nil); code != 200 || p["state"] != "failed" || p["error"] != "Download cancelled." { //nolint:misspell // text the console matches, a contract
+		t.Fatalf("cancel = %d %v, want failed with %q", code, p, "Download canceled.")
 	}
 	p = pullUntil(t, call, id, "failed")
-	if p["error"] != "Download cancelled." {
-		t.Fatalf("cancelled download error = %v, want %q", p["error"], "Download cancelled.")
+	if p["error"] != "Download cancelled." { //nolint:misspell // text the console matches, a contract
+		t.Fatalf("canceled download error = %v, want %q", p["error"], "Download cancelled.") //nolint:misspell // text the console matches, a contract
 	}
 	marker := filepath.Join(f.models, "..", "client-went-away")
-	deadline = time.Now().Add(5 * time.Second)
+	deadline = time.Now().Add(testHangBound)
 	for {
 		if _, err := os.Stat(marker); err == nil {
 			break
@@ -343,8 +343,8 @@ func TestOllamaCancelsADownloadAndTellsOllama(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if code, again := call("DELETE", "/v1/m/agenttools/ollama/pulls/"+id, nil); code != 200 || again["error"] != "Download cancelled." {
-		t.Fatalf("second cancel = %d %v, want the same cancelled download", code, again)
+	if code, again := call("DELETE", "/v1/m/agenttools/ollama/pulls/"+id, nil); code != 200 || again["error"] != "Download cancelled." { //nolint:misspell // text the console matches, a contract
+		t.Fatalf("second cancel = %d %v, want the same canceled download", code, again)
 	}
 	if code, _ := call("DELETE", "/v1/m/agenttools/ollama/pulls/no-such-download", nil); code != 404 {
 		t.Fatalf("cancel of an unknown download = %d, want 404", code)
@@ -354,7 +354,7 @@ func TestOllamaCancelsADownloadAndTellsOllama(t *testing.T) {
 	}
 }
 
-// Ollama has already downloaded the model when its success line arrives. Cancelling the
+// Ollama has already downloaded the model when its success line arrives. Canceling the
 // remaining provider synchronization cannot turn that installed model into a failed download.
 func TestOllamaCancelAfterDownloadSuccessDoesNotMarkItFailed(t *testing.T) {
 	call, f := newOllamaServer(t)
@@ -384,8 +384,8 @@ func TestOllamaCancelAfterDownloadSuccessDoesNotMarkItFailed(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if code, cancelled := call("DELETE", "/v1/m/agenttools/ollama/pulls/"+id, nil); code != 200 || cancelled["state"] != "running" {
-		t.Fatalf("cancel after Ollama finished = %d %v, want synchronization to finish", code, cancelled)
+	if code, canceled := call("DELETE", "/v1/m/agenttools/ollama/pulls/"+id, nil); code != 200 || canceled["state"] != "running" {
+		t.Fatalf("cancel after Ollama finished = %d %v, want synchronization to finish", code, canceled)
 	}
 	release()
 	p = pullUntil(t, call, id, "succeeded")
@@ -394,7 +394,7 @@ func TestOllamaCancelAfterDownloadSuccessDoesNotMarkItFailed(t *testing.T) {
 	}
 }
 
-// Cancelling a download that already finished changes nothing: it stays succeeded.
+// Canceling a download that already finished changes nothing: it stays succeeded.
 func TestOllamaCancelOfAFinishedDownloadKeepsItSucceeded(t *testing.T) {
 	call, _ := newOllamaServer(t)
 	call("POST", "/v1/m/agenttools/ollama/start", nil)
@@ -598,7 +598,7 @@ func TestOllamaStartedWithoutATenantRegistersNothing(t *testing.T) {
 	if code, st := call("POST", "/v1/m/agenttools/ollama/start", nil); code != 202 {
 		t.Fatalf("start = %d %v", code, st)
 	}
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		code, st := call("GET", "/v1/m/agenttools/ollama", nil)
 		if msg, _ := st["message"].(string); code == 200 && st["state"] == "running" && strings.Contains(msg, "in Providers") {
@@ -627,7 +627,7 @@ func TestOllamaDownloadRegistersAgainForTheStartingTenant(t *testing.T) {
 		defer f.mu.Unlock()
 		return f.registers
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for registers() == 0 && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -638,7 +638,7 @@ func TestOllamaDownloadRegistersAgainForTheStartingTenant(t *testing.T) {
 	if code != 202 {
 		t.Fatalf("pull = %d %v", code, p)
 	}
-	deadline = time.Now().Add(10 * time.Second)
+	deadline = time.Now().Add(testHangBound)
 	for registers() < 2 && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}

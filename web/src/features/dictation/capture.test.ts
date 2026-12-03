@@ -1,6 +1,6 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // The microphone itself, against fakes of the browser's stream, recorder and decoder: every
 // way a take can end, failures included, stops the microphone's tracks, and an end the person
@@ -127,5 +127,14 @@ describe('startCapture', () => {
     expect(released()).toBe(true)
     expect(recorder.state).toBe('inactive')
     expect(onInterrupt).not.toHaveBeenCalled()
+  })
+
+  it('swallows AudioContext.close() rejection after decoding', async () => {
+    class RejectingCloseContext extends FakeAudioContext {
+      close = vi.fn().mockRejectedValue(new Error('already closed'))
+    }
+    vi.stubGlobal('AudioContext', RejectingCloseContext)
+    const take = await startCapture(vi.fn())
+    await expect(take.stop()).resolves.toEqual(new Float32Array([0.5, -0.5]))
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -224,6 +224,9 @@ type announceOutput struct {
 	mu  sync.Mutex
 	err error
 }
+
+// Unwrap is the output the announcement is written to, which says whether it is the journal.
+func (o *announceOutput) Unwrap() io.Writer { return o.w }
 
 func (o *announceOutput) Write(p []byte) (int, error) {
 	o.mu.Lock()

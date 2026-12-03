@@ -126,14 +126,14 @@ en **Security**; la sesión en sí permanece visible en **Sessions**:
   `deny` es el cerrojo.
 - **Los subprocesos quedan fuera de alcance aquí** (los hooks se disparan para
   las propias llamadas de herramienta de Claude Code); consulta la
-  [página de OTel empresarial](/es/how-to/claude-code-enterprise-otel/) para saber
+  página de OTel empresarial (Olivares AI Business) para saber
   qué alcanza y qué no alcanza el entorno de telemetría.
 
 ## Relacionado
 
 - [Conectar Claude Code](/es/how-to/connect-claude-code/) — la mitad de
   observación.
-- [OTel empresarial para Claude Code](/es/how-to/claude-code-enterprise-otel/) —
+- OTel empresarial para Claude Code (Olivares AI Business) —
   telemetría de flota, etiquetas, tracing.
 - [Gobernar y aprobar](/es/how-to/govern-and-approve/) — el modelo de autorización
   en el que se enchufa el PEP.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package modelprovider
@@ -31,8 +31,12 @@ func TestPresetTableRowsAreWellFormed(t *testing.T) {
 				continue
 			}
 			u, err := url.Parse(raw)
-			if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" {
-				t.Errorf("%s: %q is not a plain https URL", p.Ref, raw)
+			wantScheme := "https"
+			if p.Local && raw == p.BaseURL {
+				wantScheme = "http"
+			}
+			if err != nil || u.Scheme != wantScheme || u.Host == "" || u.User != nil || u.RawQuery != "" {
+				t.Errorf("%s: %q is not a plain %s URL", p.Ref, raw, wantScheme)
 			}
 		}
 		if p.BaseURL == "" {
@@ -75,22 +79,18 @@ func TestDeepSeekRowsKeepTheDocumentedEndpoints(t *testing.T) {
 	}
 }
 
-// Only the governed deepseek service is closed to tool sessions; an unknown ref is
-// closed too, so a row that is later renamed cannot turn a stored record native.
+// Every documented preset row serves tool sessions; an unknown ref fails closed,
+// so a row that is later renamed cannot turn a stored record native.
 func TestNativeServiceFailsClosed(t *testing.T) {
 	if !NativeService("") {
 		t.Fatal("an untagged record serves tool sessions")
 	}
-	if NativeService(ServiceDeepSeek) || NativeService("not-a-vendor") {
-		t.Fatal("the governed service and an unknown ref are closed to tool sessions")
-	}
-	// LookupPreset trims its ref, so the governed service must stay closed however it is spelled.
-	if NativeService(" deepseek") || NativeService("deepseek\n") {
-		t.Fatal("a padded deepseek ref found its row and counted as native")
+	if NativeService("not-a-vendor") {
+		t.Fatal("an unknown ref is closed to tool sessions")
 	}
 	for _, ref := range PresetRefs() {
-		if ref != ServiceDeepSeek && !NativeService(ref) {
-			t.Errorf("%s is closed to tool sessions: only deepseek is", ref)
+		if !NativeService(ref) {
+			t.Errorf("%s is closed to tool sessions", ref)
 		}
 	}
 }
@@ -141,9 +141,19 @@ func TestEveryDocumentedVendorHasARow(t *testing.T) {
 	for _, ref := range []string{
 		"deepseek", "deepseek-anthropic", "zai", "zai-anthropic", "kimi-code",
 		"moonshot", "moonshot-anthropic", "openrouter", "openrouter-anthropic", "mistral", "opencode-zen", "opencode-go",
+		"vllm", "llamacpp", "lmstudio",
 	} {
 		if _, ok := LookupPreset(ref); !ok {
 			t.Errorf("no row for %s", ref)
+		}
+	}
+	for _, ref := range []string{"vllm", "llamacpp", "lmstudio"} {
+		row, _ := LookupPreset(ref)
+		if !row.Local {
+			t.Errorf("%s: Local = false, want true", ref)
+		}
+		if _, ok := LookupPresetByEndpoint(row.Kind, row.BaseURL); ok {
+			t.Errorf("%s: LookupPresetByEndpoint(%q, %q) matched a local runtime preset", ref, row.Kind, row.BaseURL)
 		}
 	}
 }

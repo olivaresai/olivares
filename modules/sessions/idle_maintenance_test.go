@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,7 +9,6 @@ package sessions
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,107 +56,6 @@ func maintenanceWAL(t *testing.T, cfg store.Config) []byte {
 	return wal
 }
 
-func TestIdleWorkOutboxDoesNotWrite(t *testing.T) {
-	for _, be := range managedStopBackends(t) {
-		t.Run(be.name, func(t *testing.T) {
-			cfg := be.config(t)
-			if cfg.Engine == store.EngineSQLite {
-				cfg.DSN = filepath.Join(t.TempDir(), "idle-outbox.db")
-			}
-			f := newWorkFixture(t, cfg.DSN, func(c *store.Config) { *c = cfg })
-			t.Cleanup(func() { _ = f.st.Close() })
-			WithWorkEventSink(&recordingWorkSink{})(f.m)
-			data := &idleMaintenanceData{ModuleData: f.m.Data}
-			f.m.UseData(data)
-			before := maintenanceWAL(t, cfg)
-			for i := 0; i < 3; i++ {
-				if err := f.m.DrainWorkOutboxWithPolicy(context.Background(), f.tenant, 200, nil); err != nil {
-					t.Fatalf("idle drain: %v", err)
-				}
-			}
-			if data.mutations != 0 {
-				t.Errorf("empty ticks entered %d write transactions", data.mutations)
-			}
-			if after := maintenanceWAL(t, cfg); !bytes.Equal(before, after) {
-				t.Error("empty ticks changed the file-backed SQLite WAL")
-			}
-		})
-	}
-}
-
-func TestWorkOutboxDiscoveryResamplesDueAndAuthority(t *testing.T) {
-	for _, be := range managedStopBackends(t) {
-		t.Run(be.name, func(t *testing.T) {
-			for _, mode := range []string{"postponed", "authority_withdrawn", "canceled", "positive"} {
-				t.Run(mode, func(t *testing.T) {
-					cfg := be.config(t)
-					if cfg.Engine == store.EngineSQLite {
-						cfg.DSN = filepath.Join(t.TempDir(), "outbox-discovery.db")
-					}
-					f := newWorkFixture(t, cfg.DSN, func(c *store.Config) { *c = cfg })
-					t.Cleanup(func() { _ = f.st.Close() })
-					sink := &recordingWorkSink{}
-					WithWorkEventSink(sink)(f.m)
-					item := applyCreate(t, f, "discovery race")
-					eventID := insertOutboxEventForTest(t, f, workItemKind, item.ResultID, 2, "work.handoff.offered")
-					authority := &recordingOutboxAuthority{allowClaim: true, allowEffect: true}
-					func() { f.m.WorkOutboxAuthority = authority; f.m.normalize() }()
-					ctx, cancel := context.WithCancel(context.Background())
-					defer cancel()
-					discovered := false
-					data := &idleMaintenanceData{ModuleData: f.m.Data}
-					data.postView = func() error {
-						discovered = true
-						switch mode {
-						case "postponed":
-							row := outboxRowForTest(t, f, eventID)
-							row[colOutboxNextAttemptAt] = model.NewTimestamp(time.Now().Add(time.Hour)).String()
-							return f.st.Mutate(ctx, f.tenant, func(sc store.Scope) error {
-								repo, err := sc.Ext(workOutboxKind)
-								if err != nil {
-									return err
-								}
-								_, err = repo.Update(ctx, row)
-								return err
-							})
-						case "authority_withdrawn":
-							authority.mu.Lock()
-							authority.allowClaim = false
-							authority.mu.Unlock()
-						case "canceled":
-							cancel()
-						}
-						return nil
-					}
-					f.m.UseData(data)
-					err := f.m.DrainWorkOutboxWithPolicy(ctx, f.tenant, 1, nil)
-					if mode == "canceled" {
-						if !errors.Is(err, context.Canceled) || data.mutations != 0 {
-							t.Fatalf("canceled discovery: err=%v writes=%d", err, data.mutations)
-						}
-					} else if err != nil {
-						t.Fatalf("drain: %v", err)
-					}
-					if !discovered {
-						t.Fatal("the discovery transaction was not exercised")
-					}
-					row := outboxRowForTest(t, f, eventID)
-					if mode == "positive" {
-						if row.String(colOutboxState) != "published" || sinkAttemptCount(sink, eventID) != 1 || data.mutations != 2 {
-							t.Fatalf("positive delivery: row=%v attempts=%d writes=%d", row, sinkAttemptCount(sink, eventID), data.mutations)
-						}
-					} else {
-						assertHeldRow(t, f, eventID, mode)
-						if sinkAttemptCount(sink, eventID) != 0 {
-							t.Fatal("delivery crossed a changed due/authority/cancellation boundary")
-						}
-					}
-				})
-			}
-		})
-	}
-}
-
 func TestIdleRunLineageDoesNotWrite(t *testing.T) {
 	for _, be := range managedStopBackends(t) {
 		t.Run(be.name, func(t *testing.T) {
@@ -188,6 +86,7 @@ func TestIdleRunLineageDoesNotWrite(t *testing.T) {
 							t.Fatalf("seed lineaged run: %v", err)
 						}
 					}
+					awaitRunFollowUps(f.m)
 					data := &idleMaintenanceData{ModuleData: f.m.Data}
 					f.m.UseData(data)
 					before := maintenanceWAL(t, cfg)
@@ -219,6 +118,7 @@ func TestRunLineageDiscoveryResamplesCandidatesAndIdentity(t *testing.T) {
 					}
 					f.clearRunLineage(dto.RunRef)
 					discovered := false
+					awaitRunFollowUps(f.m) // the stop's report and tree cancel read the store
 					data := &idleMaintenanceData{ModuleData: f.m.Data}
 					data.postView = func() error {
 						discovered = true

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,16 +7,21 @@
 // The two properties worth pinning are not "it renders": they are the two ways this screen can
 // LIE. Without a workspace selected it must request no workspace content, and without a summary
 // it must say it does not know instead of printing a zero.
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
+import { http } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import { ApiError } from '@/lib/api/errors'
 import { useModulesStore } from '@/stores/modules'
+import { clientAtEdition } from '@/test/edition-tree'
 import { useWorkspaceStore } from '@/stores/workspace'
 
-// El panel pinta `<Link>` y en jsdom no hay router: sin esto, `useLinkProps` revienta con
-// «Cannot read properties of null (reading 'isServer')», que no dice nada del componente.
-// Degradado a un ancla, como ya hace tenant-gate.test.tsx.
+// The panel renders `<Link>` and jsdom has no router: without this, `useLinkProps` blows up with
+// «Cannot read properties of null (reading 'isServer')», which says nothing about the component.
+// Degraded to an anchor, as tenant-gate.test.tsx already does.
 // The anchor carries `search` in its href, as the router renders it.
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -66,7 +71,6 @@ vi.mock('./api', async (importOriginal) => {
     workspaceDashboardApi: {
       summary: (...a: unknown[]) => summaryMock(...a),
       agents: (...a: unknown[]) => agentsMock(...a),
-      groups: (...a: unknown[]) => groupsMock(...a),
       contents: (...a: unknown[]) => contentsMock(...a),
     },
   }
@@ -74,8 +78,9 @@ vi.mock('./api', async (importOriginal) => {
 
 const { WorkspaceDashboardView } = await import('./workspace-dashboard-view')
 
-function show() {
+function show(edition: 'business' | 'engineer' | 'pending' = 'business') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (edition !== 'pending') clientAtEdition(edition, qc)
   return render(
     <QueryClientProvider client={qc}>
       <WorkspaceDashboardView />
@@ -99,13 +104,22 @@ beforeEach(() => {
   groupsMock.mockReset().mockResolvedValue({ items: [], has_more: false })
   granted.clear()
   granted.add('inventory:catalog:read')
+  granted.add('agent:read')
+  const get = http.get
+  vi.spyOn(http, 'get').mockImplementation((path, opts) => {
+    if (path === '/v1/agent-groups') return groupsMock(opts?.query)
+    return get(path, opts)
+  })
   contentsMock.mockReset().mockResolvedValue({
     workspace_id: 'w1',
     kinds: [{ kind: 'core.agent', count: 7, capped: false }],
   })
 })
 
-afterEach(() => useModulesStore.getState().setOff([]))
+afterEach(() => {
+  vi.restoreAllMocks()
+  useModulesStore.getState().setOff([])
+})
 
 describe('WorkspaceDashboardView', () => {
   /**
@@ -129,20 +143,40 @@ describe('WorkspaceDashboardView', () => {
     expect(groupsMock).not.toHaveBeenCalled()
   })
 
-  it('offers a next action when no workspace is selected', async () => {
-    show()
-    expect(
-      await screen.findByRole('link', { name: 'Open discovered resources' }),
-    ).toHaveAttribute('href', '/inventory')
-    expect(screen.getByText(/or go to the tenant-wide inventory/)).toBeVisible()
-  })
+  it.each(['pending', 'revoked'] as const)(
+    'withholds the group count and list when the licence or permission is %s',
+    async (state) => {
+      if (state === 'revoked') granted.delete('agent:read')
+      useWorkspaceStore.getState().setActiveWorkspace('w1')
+      show(state === 'pending' ? 'pending' : 'business')
+      await screen.findByText('7')
+      expect(screen.queryByRole('heading', { name: 'Agent groups' })).toBeNull()
+      expect(screen.queryByText('2')).toBeNull()
+      expect(groupsMock).not.toHaveBeenCalled()
+    },
+  )
+
+  // The links to Inventory (EDITIONS M3: the next action without a workspace, the agents
+  // preview's Show more, the overview's inventory actions) are tested with that page, in
+  // features/inventory/workspace-dashboard-actions.test.tsx.
 
   it('reads the three sources once a workspace is chosen', async () => {
     useWorkspaceStore.getState().setActiveWorkspace('w1')
     show()
     await waitFor(() => expect(summaryMock).toHaveBeenCalledWith('w1'))
     expect(agentsMock).toHaveBeenCalledWith('w1')
-    expect(groupsMock).toHaveBeenCalledWith('w1')
+    if (HOLDS_EDITION_FOLDERS)
+      await waitFor(() =>
+        expect(groupsMock).toHaveBeenCalledWith({
+          workspace_id: 'w1',
+          limit: 10,
+        }),
+      )
+    else {
+      expect(groupsMock).not.toHaveBeenCalled()
+      expect(screen.queryByRole('heading', { name: 'Agent groups' })).toBeNull()
+      expect(screen.queryByText('2')).toBeNull()
+    }
     expect(await screen.findByText('7')).toBeInTheDocument()
   })
 
@@ -179,21 +213,60 @@ describe('WorkspaceDashboardView', () => {
     expect(screen.queryByText('0')).not.toBeInTheDocument()
   })
 
-  it('ends the agents preview with Show more when has_more is true', async () => {
+  it('says a list is loading as skeleton rows, never an empty table', async () => {
     useWorkspaceStore.getState().setActiveWorkspace('w1')
-    agentsMock.mockResolvedValue({
-      items: Array.from({ length: 7 }, (_, i) => ({
-        id: `agent-${i}`,
-        name: `Agent ${i}`,
-        kind: 'assistant',
-        status: 'active',
-      })),
-      has_more: true,
-    })
+    agentsMock.mockReturnValue(new Promise(() => {}))
+    groupsMock.mockReturnValue(new Promise(() => {}))
     show()
+    for (const name of HOLDS_EDITION_FOLDERS
+      ? ['Agents in workspace', 'Agent groups']
+      : ['Agents in workspace']) {
+      const section = (await screen.findByRole('heading', { name })).closest(
+        'section',
+      ) as HTMLElement
+      const block = section.querySelector(
+        '[data-slot="state-block"][data-state="loading"]',
+      )
+      expect(block).toHaveAttribute('role', 'status')
+      expect(block).toHaveTextContent('Loading…')
+    }
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('says the agents could not be read, with Retry, instead of an empty table', async () => {
+    useWorkspaceStore.getState().setActiveWorkspace('w1')
+    agentsMock.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
+    show()
+    const failure = await screen.findByText(
+      'The agents of this workspace could not be read.',
+    )
+    const state = failure.closest('[role="alert"]') as HTMLElement
+    // Inside its section: the small page.
+    expect(state).toHaveClass('py-8')
+    expect(screen.queryByText('No agents in this workspace yet.')).toBeNull()
+    expect(screen.queryByRole('table')).toBeNull()
+    await userEvent.click(within(state).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(agentsMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('says the agent groups could not be read, with Retry', async () => {
+    useWorkspaceStore.getState().setActiveWorkspace('w1')
+    groupsMock.mockRejectedValue(new ApiError(503, 'unavailable', 'down'))
+    show()
+    if (!HOLDS_EDITION_FOLDERS) {
+      await screen.findByText('7')
+      expect(groupsMock).not.toHaveBeenCalled()
+      expect(screen.queryByRole('heading', { name: 'Agent groups' })).toBeNull()
+      return
+    }
+    const failure = await screen.findByText(
+      'The agent groups of this workspace could not be read.',
+    )
+    const state = failure.closest('[role="alert"]') as HTMLElement
+    expect(within(state).getByRole('button', { name: 'Retry' })).toBeVisible()
     expect(
-      await screen.findByRole('link', { name: 'Show more' }),
-    ).toHaveAttribute('href', '/inventory')
+      screen.queryByText('No agent groups in this workspace yet.'),
+    ).toBeNull()
   })
 
   it('ends the groups preview with Show more when has_more is true', async () => {
@@ -208,6 +281,12 @@ describe('WorkspaceDashboardView', () => {
       has_more: true,
     })
     show()
+    if (!HOLDS_EDITION_FOLDERS) {
+      await screen.findByText('7')
+      expect(groupsMock).not.toHaveBeenCalled()
+      expect(screen.queryByRole('heading', { name: 'Agent groups' })).toBeNull()
+      return
+    }
     expect(
       await screen.findByRole('link', { name: 'Show more' }),
     ).toHaveAttribute('href', '/console?tab=scopes')
@@ -280,8 +359,12 @@ describe('WorkspaceDashboardView', () => {
       expect(screen.getByText('Not every agent is shown.')).toBeInTheDocument()
       expect(screen.queryByTitle(/View all|inventory/i)).not.toBeInTheDocument()
       expect(
-        screen.getAllByRole('link').map((a) => a.getAttribute('href')),
-      ).toEqual(['/console?tab=scopes', '/console?tab=scopes'])
+        screen.queryAllByRole('link').map((a) => a.getAttribute('href')),
+      ).toEqual(
+        HOLDS_EDITION_FOLDERS
+          ? ['/console?tab=scopes', '/console?tab=scopes']
+          : [],
+      )
       page.unmount()
 
       agentsMock.mockResolvedValue({ items: [], has_more: false })
@@ -290,24 +373,12 @@ describe('WorkspaceDashboardView', () => {
         await screen.findByText('No agents in this workspace yet.'),
       ).toBeVisible()
       expect(
-        screen.getAllByRole('link').map((a) => a.getAttribute('href')),
-      ).toEqual(['/console?tab=scopes', '/console?tab=scopes'])
+        screen.queryAllByRole('link').map((a) => a.getAttribute('href')),
+      ).toEqual(
+        HOLDS_EDITION_FOLDERS
+          ? ['/console?tab=scopes', '/console?tab=scopes']
+          : [],
+      )
     })
-  })
-
-  it('offers the inventory actions on the workspace overview where Inventory opens', async () => {
-    useWorkspaceStore.getState().setActiveWorkspace('w1')
-    show()
-    expect(
-      await screen.findByRole('link', { name: 'Open discovered resources' }),
-    ).toHaveAttribute('href', '/inventory')
-    expect(
-      screen.getAllByRole('link').map((a) => a.getAttribute('href')),
-    ).toEqual([
-      '/inventory',
-      '/inventory',
-      '/console?tab=scopes',
-      '/console?tab=scopes',
-    ])
   })
 })

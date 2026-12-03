@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -29,17 +29,24 @@ package a2a
 // behind the transport seam (transport.go), not claimed. methodSendMessage lives in
 // emit_task.go (the emission primitive); the rest are the surface.
 const (
-	methodSendStreamingMessage = "SendStreamingMessage" // v1.0 rename of message/stream (SSE)
-	methodGetTask              = "GetTask"              // v1.0 rename of tasks/get
-	methodCancelTask           = "CancelTask"           // v1.0 rename of tasks/cancel
-	methodListTasks            = "ListTasks"            // NEW in v1.0 (pageToken pagination)
-	methodSubscribeToTask      = "SubscribeToTask"      // v1.0 rename of tasks/resubscribe (SSE resume)
-	methodGetExtendedAgentCard = "GetExtendedAgentCard" // v1.0 rename of agent/getAuthenticatedExtendedCard
+	// v1.0 rename of message/stream (SSE)
+	methodSendStreamingMessage = "SendStreamingMessage" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/stream.go
+	// v1.0 rename of tasks/get
+	methodGetTask = "GetTask" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
+	// v1.0 rename of tasks/cancel
+	methodCancelTask = "CancelTask" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
+	// NEW in v1.0 (pageToken pagination)
+	methodListTasks = "ListTasks" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
+	// v1.0 rename of tasks/resubscribe (SSE resume)
+	methodSubscribeToTask = "SubscribeToTask" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/stream.go
+	// v1.0 rename of agent/getAuthenticatedExtendedCard
+	methodGetExtendedAgentCard = "GetExtendedAgentCard" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 
-	methodCreatePushConfig = "CreateTaskPushNotificationConfig"
-	methodGetPushConfig    = "GetTaskPushNotificationConfig"
-	methodListPushConfigs  = "ListTaskPushNotificationConfigs" // plural "Configs" (§9.4.7)
-	methodDeletePushConfig = "DeleteTaskPushNotificationConfig"
+	methodCreatePushConfig = "CreateTaskPushNotificationConfig" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushconfig.go
+	methodGetPushConfig    = "GetTaskPushNotificationConfig"    //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushconfig.go
+	// plural "Configs" (§9.4.7)
+	methodListPushConfigs  = "ListTaskPushNotificationConfigs"  //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushconfig.go
+	methodDeletePushConfig = "DeleteTaskPushNotificationConfig" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushconfig.go
 )
 
 // ProtocolVersion is the A2A release this client is built and verified against,
@@ -53,15 +60,15 @@ const ProtocolVersion = "1.0.1"
 // an EMPTY header is interpreted as protocol 0.3). The format is Major.Minor —
 // "patch numbers MUST NOT be used" in version negotiation, so this is "1.0", not
 // the v1.0.1 pin above.
-const a2aVersionWire = "1.0"
+const a2aVersionWire = "1.0" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 
 // a2aVersionHeader is the registered A2A-Version header name (spec §14.2.1).
-const a2aVersionHeader = "A2A-Version"
+const a2aVersionHeader = "A2A-Version" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 
 // a2aErrorNames maps the v1.0 A2A-specific JSON-RPC error codes (§5.4, range
 // -32001..-32099) to their spec names, so a remote refusal surfaces diagnosably
 // (the name is spec vocabulary, never remote-controlled text).
-var a2aErrorNames = map[int]string{
+var a2aErrorNames = map[int]string{ //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	-32001: "TaskNotFoundError",
 	-32002: "TaskNotCancelableError",
 	-32003: "PushNotificationNotSupportedError",
@@ -75,4 +82,4 @@ var a2aErrorNames = map[int]string{
 
 // a2aErrorName returns the spec name for an A2A error code, or "" for a standard
 // JSON-RPC / unknown code.
-func a2aErrorName(code int) string { return a2aErrorNames[code] }
+func a2aErrorName(code int) string { return a2aErrorNames[code] } //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -34,8 +34,8 @@ func TestResourceDigestIsLengthPrefixed(t *testing.T) {
 	}
 	// And the control positive: the SAME resource digests the same, or nothing that
 	// compares digests would ever match.
-	if ResourceDigest("t1", ResourceAttrs{Kind: "session", ID: "x"}) !=
-		ResourceDigest("t1", ResourceAttrs{Kind: "session", ID: "x"}) {
+	if first, second := ResourceDigest("t1", ResourceAttrs{Kind: "session", ID: "x"}),
+		ResourceDigest("t1", ResourceAttrs{Kind: "session", ID: "x"}); first != second {
 		t.Fatal("the digest is not stable for one resource")
 	}
 }
@@ -69,10 +69,10 @@ func TestWitnessWithNoWindowIsNotFresh(t *testing.T) {
 	if w.Allows(now) {
 		t.Fatal("an ALLOW with no window authorizes")
 	}
-	// Los DOS extremos: IsFresh dejó de aceptar una ventana a medias, así que dar sólo el
-	// superior deja al testigo sin ventana y no dentro de ella. Un intervalo con un solo extremo
-	// no es un intervalo, y antes se leía como uno abierto por abajo — que autoriza una decisión
-	// que todavía no se había tomado.
+	// BOTH ends: IsFresh no longer accepts a half window, so giving only the
+	// upper one leaves the witness without a window and not inside one. An interval with a single end
+	// is not an interval, and used to be read as open below — which authorizes a decision
+	// that had not yet been made.
 	w.Decision.ObservedAt = now.Add(-time.Second)
 	w.Decision.FreshUntil = now.Add(time.Minute)
 
@@ -83,7 +83,7 @@ func TestWitnessWithNoWindowIsNotFresh(t *testing.T) {
 	// comment, and the only value that actually denied was the zero one.
 	if w.Allows(now) {
 		t.Fatal("a witness nobody minted authorizes on outcome and window alone: a value typed " +
-			"in any package would be honoured as an authorization")
+			"in any package would be honored as an authorization")
 	}
 	w.minted = true
 	if !w.Allows(now) {
@@ -351,7 +351,7 @@ func TestTheEvidenceDigestChangesWhenTheEvidenceChanges(t *testing.T) {
 	}
 	// And the digest is stable for the same witness: one that varied per call would make
 	// every comparison against a stored one fail.
-	if evidenceDigest(base) != evidenceDigest(base) {
+	if first, second := evidenceDigest(base), evidenceDigest(base); first != second {
 		t.Fatal("the digest is not stable across calls")
 	}
 }
@@ -400,80 +400,80 @@ func TestVerifyForAsksTheWholeQuestion(t *testing.T) {
 	}
 	qA := pregunta("uA", "session-cockpit:stop:write", res)
 
-	// CONTROL POSITIVO PRIMERO: sin él, cada rechazo de abajo lo satisface un VerifyFor que
-	// devuelva false siempre, que es la forma que toma una guarda rota.
+	// POSITIVE CONTROL FIRST: without it, every rejection below is satisfied by a VerifyFor that
+	// always returns false, which is the shape a broken guard takes.
 	if !mint(qA).VerifyFor(now, qA) {
-		t.Fatal("un testigo acuñado para esta pregunta exacta no verifica")
+		t.Fatal("a witness minted for this exact question does not verify")
 	}
 
-	// ⛔ EL TRASPLANTE, que es el hallazgo entero en una línea. El testigo es REAL: acuñado,
-	// sin editar, dentro de ventana y sobre ESTA fila. Lo único que cambia es de quién y para
-	// qué se preguntó.
+	// ⛔ THE TRANSPLANT, which is the entire finding in one line. The witness is REAL: minted,
+	// unedited, inside the window and about THIS row. The only thing that changes is whose and for
+	// what the question was asked.
 	for _, caso := range []struct {
 		nombre string
 		q      Request
 	}{
-		{"otro principal", pregunta("uB", "session-cockpit:stop:write", res)},
-		{"otro permiso", pregunta("uA", "session-cockpit:read:read", res)},
-		{"otra fila", pregunta("uA", "session-cockpit:stop:write", other)},
+		{"another principal", pregunta("uB", "session-cockpit:stop:write", res)},
+		{"another permission", pregunta("uA", "session-cockpit:read:read", res)},
+		{"another row", pregunta("uA", "session-cockpit:stop:write", other)},
 	} {
 		if mint(qA).VerifyFor(now, caso.q) {
-			t.Errorf("%s: un testigo auténtico de OTRA pregunta verificó; no hace falta falsificarlo, "+
-				"basta con presentarlo donde no toca", caso.nombre)
+			t.Errorf("%s: an authentic witness of ANOTHER question verified; no forging is needed, "+
+				"presenting it where it does not belong is enough", caso.nombre)
 		}
 	}
-	// Y la acción, que no viaja en el permiso: misma pregunta, otro Action ID declarado.
+	// And the action, which does not travel in the permission: same question, another declared Action ID.
 	qAccion := qA
 	qAccion.Route = RouteMetadata{CedarAction: "session:delete"}
 	if mint(qA).VerifyFor(now, qAccion) {
-		t.Error("un testigo de `session:stop` verificó para `session:delete`: la acción no se deriva " +
-			"del permiso, así que nada más la habría comparado")
+		t.Error("a witness of `session:stop` verified for `session:delete`: the action is not derived " +
+			"from the permission, so nothing else would have compared it")
 	}
 
-	// ORIGEN: todo lo demás en su sitio y nadie lo acuñó.
+	// ORIGIN: everything else in place and nobody minted it.
 	sinSello := mint(qA)
 	sinSello.minted = false
 	if sinSello.VerifyFor(now, qA) {
-		t.Error("un testigo que nadie acuñó verificó")
+		t.Error("a witness that nobody minted verified")
 	}
 
-	// INTEGRIDAD: real, copiado y editado después. El sello viaja con la copia; sólo recomputar
-	// el digest lo ve.
+	// INTEGRITY: real, copied and edited afterwards. The seal travels with the copy; only recomputing
+	// the digest sees it.
 	tocado := mint(qA)
 	tocado.CedarAction = "session:delete"
 	if tocado.VerifyFor(now, qA) {
-		t.Error("un testigo acuñado y editado después verificó")
+		t.Error("a minted witness edited afterwards verified")
 	}
-	// Y el digest de la PREGUNTA también está dentro del de evidencia: editarlo se nota.
+	// And the QUESTION digest is also inside the evidence one: editing it shows.
 	//
-	// ⛔ ESTE CASO FALLÓ, Y SU MENSAJE CULPABA AL SITIO EQUIVOCADO. Decía «no está en el digest
-	// de evidencia», y sí estaba (`evidenceDigest` escribe `w.QuestionDigest`). Lo que pasaba es
-	// que la «mutación» no mutaba NADA: `questionDigest` colisionaba para uA y uB, así que el
-	// testigo quedaba byte a byte idéntico al original y verificaba con razón. Un mensaje de
-	// fallo que afirma una causa se cree igual que un comentario, y éste habría mandado a
-	// arreglar una función correcta.
+	// ⛔ THIS CASE FAILED, AND ITS MESSAGE BLAMED THE WRONG PLACE. It said «it is not in the evidence
+	// digest», and it was (`evidenceDigest` writes `w.QuestionDigest`). What was happening was
+	// that the «mutation» mutated NOTHING: `questionDigest` collided for uA and uB, so the
+	// witness stayed byte for byte identical to the original and verified rightly. A failure
+	// message that asserts a cause is believed just like a comment, and this one would have sent someone
+	// to fix a correct function.
 	tocado2 := mint(qA)
 	tocado2.QuestionDigest = questionDigest(pregunta("uB", "session-cockpit:stop:write", res))
 	if tocado2.VerifyFor(now, qA) {
-		t.Error("un testigo real con el QuestionDigest editado verificó: o el digest de evidencia " +
-			"no lo cubre, o la edición no cambió nada porque las dos preguntas colisionan")
+		t.Error("a real witness with the QuestionDigest edited verified: either the evidence digest " +
+			"does not cover it, or the edit changed nothing because the two questions collide")
 	}
 
-	// VENTANA, los DOS extremos. Sin el inferior, un testigo cuya decisión aún no se ha tomado
-	// autorizaría hoy.
+	// WINDOW, both ends. Without the lower one, a witness whose decision has not yet been made
+	// would authorize today.
 	if mint(qA).VerifyFor(now.Add(2*time.Minute), qA) {
-		t.Error("un testigo verificó después de cerrarse su ventana")
+		t.Error("a witness verified after its window closed")
 	}
 	if mint(qA).VerifyFor(now.Add(-time.Minute), qA) {
-		t.Error("un testigo verificó ANTES de que su decisión se observara: una ventana con un solo " +
-			"extremo dice «válida desde siempre», que ninguna evaluación puede afirmar")
+		t.Error("a witness verified BEFORE its decision was observed: a window with a single " +
+			"end says «valid since forever», which no evaluation can assert")
 	}
 
-	// TENANT: mismo recurso, otro dueño.
+	// TENANT: same resource, another owner.
 	qT := qA
 	qT.Tenant = "t2"
 	if mint(qA).VerifyFor(now, qT) {
-		t.Error("un testigo sellado para t1 verificó sirviendo a t2")
+		t.Error("a witness sealed for t1 verified serving t2")
 	}
 }
 
@@ -594,15 +594,15 @@ func TestASoundWitnessCanStillAnswerAnotherQuestion(t *testing.T) {
 // TestTheQuestionDigestBindsEveryDecisiveRouteField is HIGH-3 of the third contrast, measured
 // field by field.
 //
-// ⛔ EL AGUJERO ERA UNA ESCALADA, NO UNA IMPRECISIÓN. El digest ataba la acción de la ruta y nada
-// más de su metadata, así que un testigo AUTÉNTICO acuñado en la ruta que concede FÁCIL —sin grant
-// scoped, sin suelo de rol, sin suelo de AAL— verificaba en la que concede DIFÍCIL, con el mismo
-// actor, el mismo permiso, la misma acción y la misma fila. No hacía falta falsificarlo: bastaba
-// con presentarlo donde no tocaba.
+// ⛔ THE HOLE WAS AN ESCALATION, NOT AN IMPRECISION. The digest bound the route's action and nothing
+// else of its metadata, so an AUTHENTIC witness minted on the route that grants EASILY —without scoped
+// grant, without role floor, without AAL floor— verified on the one that grants WITH DIFFICULTY, with the same
+// actor, the same permission, the same action and the same row. It did not need forging: it was enough
+// to present it where it did not belong.
 //
-// ⛔ Y SE COMPRUEBAN DE UNO EN UNO A PROPÓSITO. Cambiar varios a la vez pasa con que el digest ate
-// UNO cualquiera de ellos, que es exactamente el estado que teníamos y que un caso "cambio toda la
-// metadata" habría declarado sano. Cada campo es su propio mutante.
+// ⛔ AND THEY ARE CHECKED ONE BY ONE ON PURPOSE. Changing several at once passes if the digest binds
+// ANY one of them, which is exactly the state we had and which a case "change all the
+// metadata" would have declared healthy. Each field is its own mutant.
 func TestTheQuestionDigestBindsEveryDecisiveRouteField(t *testing.T) {
 	base := Request{
 		Principal:  Principal{Kind: KindUser, AAL: AAL1, UserID: "uA"},
@@ -617,28 +617,28 @@ func TestTheQuestionDigestBindsEveryDecisiveRouteField(t *testing.T) {
 		nombre string
 		muta   func(*Request)
 	}{
-		{"exige grant scoped", func(r *Request) { r.Route.RequireScopedGrant = true }},
-		{"suelo de rol RBAC", func(r *Request) { r.Route.RBACMinimumRole = "admin" }},
-		{"hereda grupos del agente", func(r *Request) { r.Route.SessionInheritsAgentGroups = true }},
-		{"suelo de AAL", func(r *Request) { r.Route.MinimumAAL = 3 }},
-		{"AAL efectivo del que pregunta", func(r *Request) { r.Principal.AAL = AAL3 }},
-		{"sensibilidad del recurso", func(r *Request) { r.Resource.Sensitivity = "restricted" }},
+		{"requires a scoped grant", func(r *Request) { r.Route.RequireScopedGrant = true }},
+		{"RBAC role floor", func(r *Request) { r.Route.RBACMinimumRole = "admin" }},
+		{"inherits the agent's groups", func(r *Request) { r.Route.SessionInheritsAgentGroups = true }},
+		{"AAL floor", func(r *Request) { r.Route.MinimumAAL = 3 }},
+		{"effective AAL of the asker", func(r *Request) { r.Principal.AAL = AAL3 }},
+		{"resource sensitivity", func(r *Request) { r.Resource.Sensitivity = "restricted" }},
 	} {
 		otra := base
 		c.muta(&otra)
 		if questionDigest(otra) == want {
-			t.Errorf("%s: la pregunta cambió y el digest NO. Un testigo acuñado sin ese término "+
-				"verifica para una ruta que sí lo exige: misma persona, mismo permiso, misma "+
-				"acción, misma fila, y una decisión distinta", c.nombre)
+			t.Errorf("%s: the question changed and the digest did NOT. A witness minted without that term "+
+				"verifies for a route that does require it: same person, same permission, same "+
+				"action, same row, and a different decision", c.nombre)
 		}
 	}
 
-	// ⛔ CONTROL POSITIVO, sin el cual todo lo de arriba lo satisface un digest aleatorio: la
-	// MISMA pregunta, construida dos veces, da el MISMO digest. Sin esto, un `questionDigest` que
-	// devolviera bytes distintos en cada llamada pasaría los seis casos y no verificaría nunca
-	// nada — el fallo se leería como «el testigo no vale» en vez de «la sonda está rota».
+	// ⛔ POSITIVE CONTROL, without which everything above is satisfied by a random digest: the
+	// SAME question, built twice, gives the SAME digest. Without this, a `questionDigest` that
+	// returned different bytes on each call would pass the six cases and never verify
+	// anything — the failure would read as «the witness is no good» instead of «the probe is broken».
 	if questionDigest(base) != want {
-		t.Fatal("la misma pregunta da dos digests distintos: nada verificaría jamás, y el síntoma " +
-			"sería indistinguible de un testigo manipulado")
+		t.Fatal("the same question gives two different digests: nothing would ever verify, and the symptom " +
+			"would be indistinguishable from a tampered witness")
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,11 +10,10 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalbridge"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	claudeapi "github.com/olivaresai/olivares/connectors/claude-api"
 	"github.com/olivaresai/olivares/core/eventbus"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/finops"
 	"github.com/olivaresai/olivares/sdk/event"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
@@ -115,15 +114,11 @@ type budgetCapResolver interface {
 	BudgetCapTarget(ctx context.Context, tenant model.TenantID, budgetID string) (dimension, key string, ok bool, err error)
 }
 
-var _ budgetCapResolver = (*finops.Module)(nil)
-
 // Optional only for the explicitly uncertified legacy branch. New evidence
 // requires this capability on the SAME injected FinOps module, or is refused.
 type budgetEvidenceCapResolver interface {
 	BudgetEvidenceCapTarget(context.Context, model.TenantID, sdkmodel.FindingReport) (dimension, key string, ok bool, err error)
 }
-
-var _ budgetEvidenceCapResolver = (*finops.Module)(nil)
 
 // finopsBackstop is the opt-in, default-off, fail-closed FinOps→upstream-cap bridge.
 type finopsBackstop struct {
@@ -251,13 +246,13 @@ func (s *finopsBackstop) onApprovalResolved(ctx context.Context, e event.Event) 
 		drive        func(context.Context, *claudeapi.Actuator, string, claudeapi.ActionSpec) error
 	)
 	switch res.Action {
-	case approvalbridge.AdminCapKeyDeactivate:
+	case approvalcore.AdminCapKeyDeactivate:
 		expectedKind = "claude_admin.api_key"
 		reportAction = "deactivate_key"
 		drive = func(ctx context.Context, act *claudeapi.Actuator, subject string, spec claudeapi.ActionSpec) error {
 			return act.DeactivateKey(ctx, claudeapi.ActionDeactivateKey, subject, spec)
 		}
-	case approvalbridge.AdminCapWorkspaceArchive:
+	case approvalcore.AdminCapWorkspaceArchive:
 		if !s.escalateArchive {
 			s.log.Info("finops-backstop: approved workspace archive ignored; archive escalation is currently disabled", "approval", res.ApprovalID)
 			return nil

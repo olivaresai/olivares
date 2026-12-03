@@ -1,75 +1,164 @@
 <div align="center">
 
-<a href="https://olivares.ai"><img src=".github/assets/olivares-banner.png" alt="Olivares AI — Ground truth for enterprise AI" width="720"></a>
+<a href="https://olivares.ai"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/olivares-banner-dark.svg">
+  <img src=".github/assets/olivares-banner-light.svg" alt="Olivares AI: кожен ШІ-інструмент. Один сервер. Будь-який браузер." width="720">
+</picture></a>
+
+### Кожен ШІ-інструмент. Один сервер. Будь-який браузер.
+
+Запускайте офіційних ШІ-агентів для програмування та локальні моделі на власному Linux-сервері, для одного розробника, інженерної команди чи всіх відділів, нічого не встановлюючи на комп'ютери людей.
+
+<a href="https://olivares.ai/business"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-showcase-dark.webp">
+  <img src=".github/assets/hero-showcase-light.webp" alt="Olivares AI: кожен ШІ-інструмент, один сервер, будь-який браузер. Сесія Claude Code в консолі Olivares AI з вкладками Antigravity, OpenCode, Kimi Code, Codex і Ollama, що працює на сервері у вашій власній мережі" width="840">
+</picture></a>
 
 **Мови:** [English](./README.md) · [Español](./README.es.md) · [简体中文](./README.zh.md) · [Русский](./README.ru.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · **Українська** · [한국어](./README.ko.md) · [Português](./README.pt.md)
 
-**Запускайте ШІ, яким ваша команда вже користується, з таким самим контролем, як і над рештою вашої інфраструктури.**
-
-[Що це робить](#що-це-робить) · [Встановлення](#встановлення) · [Редакції](#редакції-та-ціни) · [Документація](#документація) · [Community](#community) · [olivares.ai](https://olivares.ai)
+[Чому Olivares AI](#чому-olivares-ai) · [Що ви отримуєте](#що-дає-olivares-ai-community) · [Інструменти](#інструменти-які-запускає-olivares-ai) · [Архітектура](#архітектура) · [Редакції](#редакції) · [Встановлення](#встановлення-в-linux) · [Перша година](#перша-година) · [Документація](https://docs.olivares.ai)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSING.md)
 [![SDK & connectors: Apache-2.0](https://img.shields.io/badge/SDK%20%26%20connectors-Apache--2.0-blue)](LICENSING.md) <!-- release -->
-[![Next release: 0.9](https://img.shields.io/badge/release-0.9-28282B)](https://github.com/olivaresai/olivares/releases/tag/0.9)<!-- /release -->
-[![Status: beta](https://img.shields.io/badge/status-beta-F08000)](CHANGELOG.md)
+[![Latest release: 1.0.0](https://img.shields.io/badge/release-1.0.0-28282B)](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa)](CODE_OF_CONDUCT.md)
 
 </div>
 
-Ваші розробники працюють із Claude Code і Codex. Агенти звертаються до MCP-серверів, моделей і внутрішніх API, а заплановані завдання виконуються самостійно. Кожен компонент веде власні журнали й має власні дозволи, тому на прості запитання немає швидкої відповіді: який агент змінив цей файл, хто його затвердив, скільки нам коштував ШІ цього місяця?
+## Чому Olivares AI
 
-Olivares AI відповідає на них в одному місці. Він підключається до агентів та інструментів, якими ви вже користуєтеся, показує, що робить кожен із них, застосовує ваші правила до того, як дія виконається, і веде підписаний запис усього. Це єдина програма, що працює на ваших власних серверах, а повний продукт безкоштовний і має відкритий код.
+Більшість команд впроваджують ШІ-інструменти по одному ноутбуку: на кожній машині інший CLI, API-ключі скопійовані в dotfiles, сесії обриваються, щойно закривається кришка ноутбука, а ІТ-відділ і нетехнічні підрозділи не мають безпечного способу долучитися.
+
+Olivares AI є ШІ-сервером організації. ІТ-фахівці встановлюють його один раз на машині в мережі й керують ним там. Усі інші відкривають `https://<host>:8443` у будь-якому браузері, і на їхні комп'ютери нічого не встановлюється. Він обслуговує одну людину, команду з десяти або компанію з сотень людей.
+
+Він запускає офіційні ШІ-інструменти в тому вигляді, в якому їх випускають розробники, насамперед Claude Code, і не переписує їх заново. Olivares AI запускає кожен інструмент, поєднує його з людьми, теками, обліковими записами та локальними моделями, зберігає потрібні йому секрети, ізолює його засобами ядра Linux і записує в підписаний реєстр, що виконувалося.
+
+| Принцип | Що це означає на практиці |
+|---|---|
+| **Офіційні інструменти без змін** | Власна програма кожного розробника в тому вигляді, в якому її випущено, поруч із середовищами виконання локальних моделей, які ви запускаєте. |
+| **Сесії на сервері** | Робота виконується там, де ваші репозиторії, GPU, хости й бази даних. Сесія продовжує працювати, коли ноутбук закривається, і знову відкривається з будь-якого браузера. |
+| **Приватність на рівні ядра** | Сесії, транскрипти й облікові записи кожної людини, зокрема адміністратора, належать лише їй, а кожна сесія працює в Linux в ізоляції. |
+| **Ключі, якими користуються агенти, але ніхто не читає** | Збережений ключ постачальника залишається на сервері: кожна сесія отримує власний токен, а не сам ключ. |
+| **Необмежена кількість людей у кожній редакції** | Почніть безкоштовно з Olivares AI Community (AGPL-3.0) для однієї людини чи цілої компанії. Жодна редакція не рахує місць. |
+
+Цей репозиторій і є **Olivares AI Community**: сервер із відкритим кодом, рушій і вбудована вебконсоль. Запускайте офіційні ШІ-інструменти на власному сервері та працюйте з ними в браузері: сесії, чат, власні постачальники, термінал, файли, зміни та Git.
 
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-overview-dark.webp">
-  <img src=".github/assets/console-overview-light.webp" width="840" alt="Екран «Огляд» консолі Olivares AI: запит на схвалення, що відповідає правилу, і п’ять агентів у роботі з їхньою вартістю та обліковим записом">
+  <img src=".github/assets/console-overview-light.webp" width="840" alt="Екран «Огляд» консолі Olivares AI Community для організації Larkspur Freight: сесії та підтвердження за сьогодні, запити, що чекають на вас, і сесії в роботі в офіційних ШІ-інструментах">
 </picture>
-<br><sub><b>Огляд</b>: що чекає на ваше схвалення за вашими правилами та кожен агент у роботі з його вартістю.</sub>
+<br><sub><b>Огляд</b>: що чекає на вас відповідно до ваших правил і кожна сесія в роботі з її інструментом, моделлю і вартістю.</sub>
 <br><br>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-changed-files-dark.webp">
-  <img src=".github/assets/console-changed-files-light.webp" width="840" alt="Сесія в роботі в консолі Olivares AI з відкритою панеллю «Зміни»">
+  <img src=".github/assets/console-changed-files-light.webp" width="840" alt="Сесія Claude Code в консолі Olivares AI Community: розмова, diff правки, яку вона внесла в компонент оформлення замовлення, і панель «Зміни» з файлами, які вона змінила">
 </picture>
-<br><sub><b>Сесія</b>: розмова поруч із файлами, які вона змінила.</sub>
+<br><sub><b>Сесія</b>: розмова, diff кожної правки та файли, які змінила сесія, готові для Git і pull request.</sub>
 </div>
 
-[Підтримувані інструменти](docs-site/src/content/docs/reference/supported-tools.md) (англійською): глибина інтеграції, змагання кількох агентів над одним завданням, перегляд і випуск.
+## Що дає Olivares AI Community
 
-## Що це робить
+- **Сесії, чат і субагенти.** Запускайте, відстежуйте, спрямовуйте, зупиняйте й відновлюйте сесії офіційних інструментів у браузері та стежте за кожним викликом інструмента й кожним субагентом під час їхньої роботи. У розділі [«Інструменти»](#інструменти-які-запускає-olivares-ai) перелічено ті, що запускає ця збірка.
+- **Власні постачальники та локальні моделі.** Вхід у постачальника, API-ключ, ендпоінт або локальна модель (Ollama, vLLM, llama.cpp). Збережений ключ залишається на сервері: інструмент отримує токен для своєї сесії, а не сам ключ.
+- **Справжній термінал** у кожній сесії, на хості Linux поруч з агентом: кілька терміналів, вкладки та розділений вигляд.
+- **Файли, зміни та Git.** Переглядайте, завантажуйте й вивантажуйте файли, читайте зміни сесії у вигляді diff і доводьте їх через Git до pull request.
+- **Локальні користувачі, резервні копії та оновлення.** Кількість людей не обмежена. Кожне встановлення саме щодня робить резервну копію й раз на тиждень перевіряє відновлення.
+- **Сесії, ізольовані операційною системою.** У Linux кожна сесія працює в ізоляції, а сесії, транскрипти й облікові записи кожної людини, зокрема адміністратора, належать лише їй. Ізоляція залежить від інструмента та підключення: див. [підтримувані інструменти](https://docs.olivares.ai/reference/supported-tools/#confinement-depends-on-the-connection). Мережа належить вашій організації: до яких адрес дістається сесія, вирішують її маршрутизатор, мережевий екран, DNS і Linux, а не Olivares AI ([мережеві адреси призначення для кожного інструмента](https://docs.olivares.ai/reference/network-destinations/)).
+- **Власні підтвердження, аварійна зупинка та підписаний запис.** Ви відповідаєте на підтвердження й запитання вашого агента, один перемикач зупиняє всі сесії, а запис того, що виконувалося, пов'язаний ланцюжком гешів і підписаний Ed25519, можна перевірити командою `olivares audit verify`.
+- **Перевірки deny-closed.** В Olivares AI є чотири deny-closed точки застосування, які перевіряють дію до її виконання. До Olivares AI Community входять дві з них: хук Claude Code і шлюз викликів інструментів MCP. Проксі моделей входить до Olivares AI Engineer, а делегування між агентами до Olivares AI Business.
 
-- **Знати, що працює.** Усі агенти, сесії, моделі, MCP-сервери та інструменти в одному переліку. Карта доступу показує, що кожен із них читає й записує, і позначає доступ, який не дозволяє жодне правило.
-- **Зупинити дію, поки вона не завдала шкоди.** Olivares AI має **чотири deny-closed точки застосування**, які перевіряють кожну дію до її виконання: усередині Claude Code, у проксі моделей, при кожному виклику інструмента MCP і між агентами. Ризикована дія чекає на другу людину, заборонена не виконується, а один перемикач зупиняє всіх агентів одразу. Якщо перевірка не може ухвалити рішення, дія не виконується.
-- **Тримати витрати на ШІ під контролем.** Community показує вартість кожної сесії. Бюджети Business FinOps на команду, агента чи модель попереджають, сповільнюють або зупиняють витрати ще до надходження рахунку.
-- **Безпечно надати агентам знання вашої компанії.** Підключіть Google Drive, Notion, S3 і PostgreSQL; Business додає Confluence, Snowflake, Azure AI Search, SharePoint, SAP і Salesforce. Кожен агент бачить лише те, що дозволено бачити людині, яка за ним стоїть.
-- **Продовжувати роботу між сесіями.** Завдання, власники та рішення зберігаються після завершення сесії. Запускайте, приєднуйтеся до сесій Claude Code, Codex і Grok та зупиняйте їх із браузера, без SSH.
-- **Показати докази, коли їх запитують.** Кожне рішення потрапляє в підписаний журнал, де видно будь-яке втручання. Business Compliance Packs зіставляють докази з 26 каталогів фреймворків і створюють звіти для вашої служби безпеки та аудиторів. Community зберігає накопичені докази та їхній експорт у JSON/CSV.
+## Інструменти, які запускає Olivares AI
 
-Він працює з інструментами, які у вас уже є: Claude Code, Codex, Grok, Cursor, gemini-cli, opencode, OpenHands і локальні моделі через Ollama. **33 модулі** та **136 інтеграцій**: [усі модулі](docs-site/src/content/docs/reference/modules/overview.md) · [усі конектори](connectors/README.md).
+Кожен інструмент запускається без змін, як власна програма розробника, разом із вибраними вами моделями, в одному робочому просторі та за одним набором правил:
 
-Community зберігає локальну спостережуваність, збережені налаштування й експорт резервної копії. Надсилання до SIEM/ITSM, зовнішня доставка телеметрії, експорт стану безпеки, маршрутизація лідера активно-пасивного HA та крайовий колектор входять до базової редакції Business.
+| Тип | У цій збірці | Як підключається |
+|---|---|---|
+| **Офіційні ШІ-інструменти** | Насамперед **Claude Code**; **Codex**, **Antigravity** (інструмент Google), **Grok Build**, **OpenCode** і **Cursor CLI** | Власний вхід розробника, API-ключ або постачальник, якого ви додали в Olivares AI. |
+| **З ACP Registry** | **Muse Code**, **Qwen Code**, **Mistral Vibe**, **Kimi Code**, **GLM Agent** і **GitHub Copilot** | Qwen Code, Mistral Vibe, Kimi Code і GLM Agent також працюють із постачальником, якого ви додали в Olivares AI, а GitHub Copilot входить через Olivares AI за кодом пристрою. Muse Code працює із входом, який уже зберігається в домашній теці його профілю: вхід через Olivares AI для нього в цій збірці ще не підтримується. |
+| **Постачальники та локальні моделі** | Ключі Anthropic, OpenAI, Google, xAI, DeepSeek, Mistral, Kimi і Z.ai; ендпоінти, сумісні з OpenAI; **Ollama**, **vLLM** і **llama.cpp** | Додаються один раз на сервері, тож хмарні облікові записи й моделі на ваших власних GPU стоять поруч в одному списку вибору. |
 
-Мережева ізоляція сесій залежить від інструмента та підключення. Сесії з ключем постачальника в Claude Code, Codex, OpenCode і Gemini CLI, а також підтримувані сесії облікових записів OpenCode і Cursor мають ізоляцію через простір імен і проксі. Grok Build та інші сесії облікових записів її не мають. Точний обсяг і межі доказів дивіться в розділі [підтримувані інструменти та межі ізоляції](docs-site/src/content/docs/reference/supported-tools.md#confinement-depends-on-the-connection).
+Кожна сесія виконується в ізоляції засобами операційної системи; наскільки далеко сягає ізоляція, залежить від інструмента та від способу входу чи підключення. Що вміє кожен інструмент у сесії та яка ізоляція для кожного способу входу: [підтримувані інструменти](https://docs.olivares.ai/reference/supported-tools/).
 
-## Встановлення
+## Архітектура
 
-Виберіть один спосіб і скопіюйте його блок. Наприкінці `olivares quickstart` виводить адресу консолі та одноразовий токен для створення першого адміністратора. Кожен випуск підписано, і кожен спосіб перевіряє те, що завантажує, перш ніж це встановити ([перевірити завантаження самостійно](INSTALL.md#verifying-a-release)).
+Olivares AI є одним самостійно розміщуваним бінарним файлом Go для Linux із вбудованою вебконсоллю: **33 модулі** та **136 інтеграцій** за REST API, вибраною підмножиною gRPC, CLI і провайдером Terraform. Дані він зберігає в SQLite одразу після встановлення або в PostgreSQL із примусовим захистом на рівні рядків (row-level security).
 
-**Linux і macOS, одна команда.** Визначає вашу систему, перевіряє випуск, встановлює лише бінарний файл і ніколи не використовує `sudo`.
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/02-architecture-dark.svg">
+  <img src=".github/assets/02-architecture-light.svg" width="840" alt="Архітектура Olivares AI: офіційні ШІ-інструменти, локальні моделі, MCP-сервери, навички й пам'ять, а також 136 інтеграцій під'єднуються до одного самостійно розміщуваного сервера Linux; усередині нього один бінарний файл Go із вбудованою вебконсоллю, 33 ізольовані модулі, чотири deny-closed точки застосування політики та підписаний реєстр аудиту поверх SQLite або PostgreSQL; він обслуговує вебконсоль, REST і gRPC API, термінали хоста й Git, а також CLI">
+</picture>
+</div>
 
-```sh
-curl -fsSL https://olivares.ai/olivares/install.sh | sh
-olivares quickstart
-```
+Як усе влаштовано, межі довіри та карта пакетів: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-**Docker.** Multi-arch. Образи контейнерів засновані на Debian 13 slim (із Node.js 24 для інструментів агентів) і працюють від імені користувача без прав root. Він слухає на всіх інтерфейсах хоста; щоб залишити його локальним, поставте `127.0.0.1:` перед кожним `-p`.
+## Редакції
+
+Жодна редакція не обмежує кількість людей. Ліцензія активна одночасно лише на одному сервері.
+
+| Редакція | Ціна | Що це |
+|---|---|---|
+| **Olivares AI Community** | Безкоштовно, AGPL-3.0 | Запускайте офіційні ШІ-інструменти на власному сервері та працюйте з ними в браузері: усе, що перелічено вище. |
+| **Olivares AI Engineer** | US$19 на місяць або US$190 на рік | Усе з Olivares AI Community, а також те, чим керує досвідчений користувач або невелика команда: **кокпіт** багатьох сесій, **карта доступу**, **правила**, **навички**, **знання**, **пам'ять** агентів, **MCP-сервери**, точка застосування в проксі моделей, використання та ліміти (ваші власні, а для адміністраторів також кожної людини й загальні), теки, надані людям, спільні постачальники та секрети, які використовують ваші агенти. |
+| **Olivares AI Business** | US$99 на місяць або US$990 на рік | Усе з Olivares AI Engineer, а також те, що потрібно компанії: кожна людина входить із посвідченням організації (внутрішні користувачі, LDAP/AD, Keycloak або будь-який SSO), **групи й відділи**, теки, постачальники, підключення та секрети, надані людям, групам і відділам, **портал учасника** для людей, які ніколи не відкривають термінал, використання за відділами, вартість за людьми й за відділами, нагляд, експорт і зберігання журналу, а також парк вузлів. Його Compliance Packs зіставляють докази з вимогами **26 каталогів фреймворків** і створюють звіти для вашої служби безпеки та аудиторів. |
+| **Olivares AI Enterprise** | За договором | Кілька організацій в одному розгортанні та ізольовані майданчики (air-gapped). |
+| **Olivares AI Server** | Olivares AI Community; ліцензія додає Olivares AI Engineer або Olivares AI Business | Система для встановлення на базі AlmaLinux 10 з SELinux у режимі enforcing (ISO, диск qcow2 і OVA), яка завантажується в перелічені вище редакції. |
+
+Ліцензія на сервері вмикає Olivares AI Engineer або Olivares AI Business у ліцензованій збірці ([встановлення ліцензії](https://docs.olivares.ai/how-to/install-a-license/)). [Порівняти редакції та купити](https://olivares.ai/pricing) · [Olivares AI Business](https://olivares.ai/business) · [Що відкрите, а що комерційне](LICENSING.md)
+
+## Встановлення в Linux
+
+Linux є серверною платформою: для сесій потрібен хост із Linux, а всі інші підключаються з браузера в будь-якій системі. Оберіть один спосіб і скопіюйте його блок. Кожен реліз підписано. Блоки пакетів перевіряють те, що завантажують, перш ніж встановити, а образ Docker має власний крок перевірки ([перевірте завантаження самі](INSTALL.md#verifying-a-release)). Перевірка встановлення релізу охоплює пакет `.rpm` на AlmaLinux 10, пакет `.deb` на Debian 12 і 13 та Ubuntu 24.04 і 26.04 LTS, а також образ контейнера: див. [що кваліфіковано](INSTALL.md#installation-qualification).
+
+**Перш ніж копіювати блок пакета:** він перевіряє підпис версії за допомогою `cosign` (Sigstore), якого немає у щойно встановлених AlmaLinux, Debian та Ubuntu; спершу встановіть cosign ([перевірка версії](INSTALL.md#verifying-a-release)).
+
+<!-- install-blocks -->
+**AlmaLinux 10.** Пакет додає користувача `olivares` без можливості входу та захищену службу, приносить `git`, а на працюючому systemd-хості запускає службу сам.
 
 <!-- release -->
 ```sh
-docker pull docker.io/olivaresai/olivares:0.9 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:0.9) &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares-selinux_1.0.0_linux_noarch.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep -E ' olivares(-selinux)?_1.0.0_linux_(amd64|noarch).rpm$' checksums.txt | sha256sum -c &&
+sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm && sudo systemctl enable --now olivares
+```
+<!-- /release -->
+
+**Debian 12, Debian 13, Ubuntu 24.04 LTS і Ubuntu 26.04 LTS.** Пакет додає користувача `olivares` без можливості входу та захищену службу, а на працюючому systemd-хості запускає її сам. Блок спершу виконує `apt-get update`: пакет залежить від `git`, якого у списках пакетів нової машини може ще не бути. В Ubuntu 24.04 і новіших пакет також завантажує профіль AppArmor, який дає сесіям змогу створювати власні простори імен користувачів; більше нічого не потрібно.
+
+<!-- release -->
+```sh
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.deb" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep ' olivares_1.0.0_linux_amd64.deb$' checksums.txt | sha256sum -c &&
+sudo apt-get update && sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb && sudo systemctl enable --now olivares
+```
+<!-- /release -->
+
+На хості з firewalld, за замовчуванням у встановленні Server для AlmaLinux, інші машини потрапляють до консолі лише після того, як ви відкриєте її порти: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. В Ubuntu з ufw: `sudo ufw allow 'Olivares AI'`. Повідомлення про встановлення пакета друкує відповідну команду.
+
+Усі файли релізу: <!-- release -->[сторінка релізу](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->.
+
+**Docker.** Кілька архітектур. Образ ґрунтується на AlmaLinux 10, системі Olivares AI Server (з Node.js 24 для інструментів агентів), і працює від імені користувача без прав root. На amd64 йому потрібен процесор з x86-64-v2: він є в усіх 64-бітних процесорах Intel і AMD приблизно з 2009 року; старіші процесори та моделі процесора qemu64 і kvm64 віртуальних машин не підтримуються, тож дайте віртуальній машині модель процесора хоста або x86-64-v2. Він слухає на всіх інтерфейсах хоста; щоб залишити його лише локальним, поставте `127.0.0.1:` перед кожним `-p`. Спочатку завантажте образ:
+
+<!-- release -->
+```sh
+docker pull docker.io/olivaresai/olivares:1.0.0 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
@@ -79,147 +168,67 @@ if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mas
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
-docker run -d --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
+docker run -d --restart unless-stopped --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
+  --security-opt systempaths=unconfined \
   -v olivares-data:/var/lib/olivares \
+  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
   "$img" \
   serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
 ```
 <!-- /release -->
 
-Сесіям потрібні профілі, що постачаються з перевіреним образом: завжди профіль seccomp, а на хостах, де AppArmor контролює простори імен користувачів (Debian 13, Ubuntu 24.04 і новіші), ще й профіль AppArmor, який завантажує наведений вище блок команд через `sudo`. Дивіться [Docker](INSTALL.md#docker).
+`OLIVARES_PUBLIC_URL` — адреса, яку відкривають з інших машин. Усередині контейнера сервер бачить лише ім'я та адреси самого контейнера, тому його сертифікат, адреса, яку він виводить, і ключі доступу (passkeys) слідують цьому параметру: `hostname -f` дає повне ім'я цього хоста, те саме, що виводять пакети. Якщо до сервера звертаються за іншим ім'ям, вкажіть це ім'я з портом, який публікує перший `-p`.
 
-**Docker Compose.** SQLite на одному вузлі, з необов’язковими Postgres і резервними копіями.
+Кожен образ підписано без ключів за допомогою Sigstore. Блок перевіряє за допомогою cosign (він має бути встановлений) підпис щойно завантаженого дайджесту й зупиняється, якщо перевірка не пройшла. Перед запуском контейнера він витягує профілі з образу, тому що сесіям потрібен профіль seccomp, який постачає образ, а на хостах, де AppArmor обмежує простори імен користувачів (Debian 13, Ubuntu 24.04 і новіші), ще й профіль AppArmor, який блок завантажує через `sudo`. Опція `--security-opt systempaths=unconfined` дозволяє ізольованим сесіям на багатокористувацькому сервері монтувати власний `/proc`, а профіль AppArmor сесій блокує шляхи хоста, які Docker перестає приховувати. Він запускає образ за дайджестом, який перевірив, а не за тегом: див. [Docker](INSTALL.md#docker) для Docker Compose (`deploy/compose/docker-compose.yml`) та [Windows](https://docs.olivares.ai/how-to/install-on-windows/) для `OlivaresAI-Setup-<version>-x64.exe` (з перевіркою через `checksums.txt` і `cosign`), `install.ps1` (WSL 2), Docker Desktop і серверного ISO.
+<!-- /install-blocks -->
 
-```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  sudo install -m 0644 deploy/apparmor/olivares-sessions.conf /etc/apparmor.d/olivares-sessions &&
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
-  export OLIVARES_APPARMOR_PROFILE=olivares-sessions
-fi &&
-docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
-```
+## Перша година
 
-Сесії працюють в одній теці хоста: перед `up` задайте `OLIVARES_PROJECT_DIR` як її абсолютний шлях, і Compose змонтує її в `/project`. На хостах, де AppArmor контролює простори імен користувачів (Debian 13, Ubuntu 24.04 і новіші), блок спершу завантажує профіль AppArmor для сесій через `sudo`: дивіться [Docker Compose](INSTALL.md#docker-compose).
+1. **Прочитайте одноразовий токен налаштування.** Він виводиться один раз і зберігається лише у вигляді гешу. Використайте рядок для вашого способу встановлення:
 
-**Debian і Ubuntu.** Пакет додає користувача `olivares` без можливості входу та захищену службу; запускаєте її ви.
+   ```sh
+   sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+   docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+   ```
 
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.deb" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.deb$' checksums.txt | sha256sum -c &&
-sudo dpkg -i olivares_0.9_linux_amd64.deb && sudo systemctl enable --now olivares
-```
-<!-- /release -->
+   Перший рядок для пакета: журнал, який можуть читати й інші облікові записи, крім root, ніколи не показує токен, тож ця команда випускає токен і один раз виводить його у вашому терміналі. Другий рядок для Docker.
+2. **Відкрийте консоль з іншої машини:** `https://<name>:8443`, де `<name>` означає ім'я хоста або адресу сервера. Браузер приймає сертифікат лише для імені, яке в ньому вказано. Якщо люди вводитимуть інше ім'я, оголосіть його через `OLIVARES_PUBLIC_URL` до першого запуску або пізніше в розділі **Налаштування**, **Адреса сервера**: [встановлення у вашій мережі](https://docs.olivares.ai/how-to/install-on-your-network/).
+3. **Довірте центру сертифікації сервера.** Сервер створив власний центр сертифікації й підписав ним свій сертифікат, тому браузер попереджає. Завантажте центр сертифікації за адресою `https://<name>:8443/v1/server/ca.crt` або відкрийте `https://<name>:8443/trust`, звірте його відбитки з відбитками на панелі налаштування й один раз додайте його до браузера або системи кожної машини. Якщо у вашої компанії вже є центр сертифікації, натомість завантажте сертифікат компанії в розділі **Налаштування**, **Сертифікат**.
+4. **Створіть першого адміністратора** за допомогою токена налаштування, своєї електронної пошти та пароля.
+5. **Увійдіть в інструмент або додайте модель.** Відкрийте **Інструменти ШІ**, встановіть потрібний інструмент і завершіть його власний вхід або додайте API-ключ чи локальну модель у розділі **Інструменти ШІ**.
+6. **Запустіть сесію.** Відкрийте **Сесії**, виберіть **Нова сесія**, готовий інструмент і теку та натисніть **Запустити**.
+7. **Додайте людей, які ним користуватимуться.** Відкрийте **Люди**, запросіть кожну людину й задайте початковий пароль. Кожен обирає власний пароль під час першого входу, а його сесії, облікові записи та сховище лишаються його власними.
 
-**RHEL, Fedora і SUSE.**
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.rpm" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.rpm$' checksums.txt | sha256sum -c &&
-sudo rpm -i olivares_0.9_linux_amd64.rpm && sudo systemctl enable --now olivares
-```
-<!-- /release -->
-
-**Alpine.**
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.apk" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.apk$' checksums.txt | sha256sum -c &&
-sudo apk add --allow-untrusted olivares_0.9_linux_amd64.apk && sudo rc-service olivares start
-```
-<!-- /release -->
-
-На серверах ARM використовуйте `arm64` замість `amd64`. Усі файли випуску: <!-- release -->[сторінка випуску](https://github.com/olivaresai/olivares/releases/tag/0.9)<!-- /release -->.
-
-**Homebrew.** macOS і Linux.
-
-```sh
-brew install olivaresai/tap/olivares && olivares quickstart
-```
-
-**З вихідного коду.** Go 1.26+, [Task](https://taskfile.dev) і pnpm.
-
-```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares
-task build && ./bin/olivares quickstart
-```
-
-**Мережі без доступу до інтернету:** зберіть підписаний образ, чарт і матеріали для перевірки, а тоді [встановіть в ізольованому середовищі](docs-site/src/content/docs/how-to/air-gap-install.md). Для **Windows** власної збірки ще немає: використовуйте образ Docker або WSL2. Оновлення та відкат: [інструкція](docs-site/src/content/docs/how-to/upgrade-and-rollback.md). Усі варіанти докладно: [`INSTALL.md`](INSTALL.md).
-
-**Спершу спробуйте з демонстраційними даними**, лише на своїй машині (демонстраційний пароль загальнодоступний):
-
-```sh
-olivares serve --seed-demo --insecure --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 --data-dir "$(mktemp -d)"
-```
-
-Потім відкрийте http://127.0.0.1:8901.
-
-Helm, оператор Kubernetes, Terraform, апаратний пристрій (appliance) і артефакти розгортання FIPS/STIG постачаються з Business; встановлення в ізольованому середовищі вимагає Enterprise; air-gap-передача стану врядування в режимі DDIL — можливість Business. Розгортання агентів і MCP-серверів в інфраструктурі компанії (`olivares deploy`) — можливість Business. Дивіться [редакції](docs/editions.md).
-
-## Редакції та ціни
-
-Community — це повний продукт, безкоштовний і з відкритим кодом. Business додає те, що потрібно компанії для роботи у виробничому середовищі. Enterprise призначено для груп компаній із більшим або регульованим парком.
-
-| | **Community** | **Business** | **Enterprise** |
-|---|---|---|---|
-| **Ціна** | Безкоштовно, AGPL-3.0 | USD 99/місяць або USD 990/рік | Річний договір |
-| **Що ви отримуєте** | Повний продукт: необмежена кількість користувачів і усі чотири deny-closed точки застосування | Усе з Community, а також Regulated Operations, AI Runtime Security, Compliance Packs та Identity & Scale, комерційна ліцензія, підписані оновлення та підтримка електронною поштою | Усе з Business, а також більше компаній, розгортань і постачальників ідентифікації, офлайн-дзеркала та умови підтримки, погоджені з вами |
-| **Обсяг** | Один активний постачальник ідентифікації | Одна компанія, один активний екземпляр одночасно | Погоджується в договорі |
-
-**Regulated Operations** додає юридичні утримання (legal holds), право на видалення зі знищенням ключа, нормативні мінімальні строки зберігання, зіставлення юридичних утримань в архівах і WORM-архіви в Azure та GCS. **AI Runtime Security** додає глибшу перевірку того, що агенти надсилають, отримують і виконують. **Compliance Packs** надають оцінювання за фреймворками, регуляторні подання, експорт OSCAL і звіти HTML/PDF на вимогу, а також готують чернетки реєстру інформації DORA та пакета ISO/IEC 42001 для вашого аудитора. **Identity & Scale** підключає кількох постачальників ідентифікації одночасно й зростає разом із більшими розгортаннями.
-
-[Порівняти редакції та придбати](https://olivares.ai/pricing) · [Що входить до кожної редакції](docs/editions.md) · [Що відкрите, а що комерційне](LICENSING.md)
-
-## Архітектура
-
-Один бінарний файл Go зі вбудованою консоллю. Він надає REST API, gRPC API і командний рядок `olivares`. Постачальник Terraform постачається з Business. Крайові колектори (Business) працюють усередині вашої мережі, а дані залишаються в SQLite або PostgreSQL на ваших серверах. [Як усе поєднується](ARCHITECTURE.md).
+Ті самі кроки з кожним екраном (англійською): [Швидкий старт](https://docs.olivares.ai/start/quickstart/) · [Ваша перша година](https://docs.olivares.ai/how-to/first-hour/).
 
 ## Документація
 
-На [docs.olivares.ai](https://docs.olivares.ai) є посібники зі встановлення, настанова для кожного конектора, рецепти для поширених політик і довідник API. Почніть із [Що таке Olivares AI](docs-site/src/content/docs/start/what-is-olivares-ai.md). Що працює сьогодні, а що ще лише заплановано: [Чесність і обмеження](docs-site/src/content/docs/start/honesty-and-limits.md). Випуски: [GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md).
+Уся документація на [docs.olivares.ai](https://docs.olivares.ai) (англійською):
 
-На вебсайті: [продукт](https://olivares.ai/product) · [рішення](https://olivares.ai/solutions) · [як це працює](https://olivares.ai/how-it-works) · [архітектура](https://olivares.ai/architecture) · [безпека](https://olivares.ai/security) · [довіра](https://olivares.ai/trust) · [порівняння](https://olivares.ai/compare) · [демо](https://olivares.ai/demo) · [журнал змін](https://olivares.ai/changelog) · [статус](https://olivares.ai/status) · [дорожня карта](https://olivares.ai/roadmap) · [бренд](https://olivares.ai/brand) · [преса](https://olivares.ai/press).
+- **Початок:** [Що таке Olivares AI](https://docs.olivares.ai/start/what-is-olivares-ai/) · [Швидкий старт](https://docs.olivares.ai/start/quickstart/) · [Ваша перша година](https://docs.olivares.ai/how-to/first-hour/)
+- **Експлуатація:** [Встановлення у вашій мережі](https://docs.olivares.ai/how-to/install-on-your-network/) · [Резервне копіювання та відновлення](https://docs.olivares.ai/how-to/backup-and-restore/) · [Оновлення та відкат](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [Захист встановлення](https://docs.olivares.ai/how-to/security-hardening/)
+- **Довідка:** [Підтримувані інструменти](https://docs.olivares.ai/reference/supported-tools/) · [Мережеві адреси призначення](https://docs.olivares.ai/reference/network-destinations/) · В Olivares AI 33 модулі та 136 інтеграцій: [усі модулі](https://docs.olivares.ai/reference/modules/overview/) · [усі конектори](connectors/README.md) · Як усе влаштовано: [`ARCHITECTURE.md`](ARCHITECTURE.md)
+- **Релізи:** [GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Безпека
 
-Знайшли вразливість? Повідомте про неї приватно через [`SECURITY.md`](SECURITY.md). Olivares AI записує, який агент звертався до якого ресурсу, але не вміст, і саме відкриття цього запису теж журналюється. Ліцензії перевіряються офлайн; відкрите ядро ніколи не звертається до нас.
+Знайшли вразливість? Повідомте про неї конфіденційно за інструкцією в [`SECURITY.md`](SECURITY.md). В Olivares AI немає обов'язкової телеметрії. Olivares AI Community ніколи не звертається до Olivares AI. Сервер, активований ліцензією Olivares AI Engineer або Olivares AI Business, подовжує свою оренду в сервісі ліцензій; сервер, ліцензований файлом, не робить жодних звернень. Дії перевіряють чотири deny-closed точки застосування: коли перевірка в одній із них не може ухвалити рішення, дія не виконується. [Модель безпеки](https://docs.olivares.ai/explanation/security/security-model/) · [Захист встановлення](https://docs.olivares.ai/how-to/security-hardening/).
 
-## Community
+## Участь
 
-Внески вітаються. [`CONTRIBUTING.md`](CONTRIBUTING.md) пояснює налаштування, sign-off і те, як вбудовуються конектори. [Кодекс поведінки](CODE_OF_CONDUCT.md) · [Підтримка](SUPPORT.md) · [Врядування](GOVERNANCE.md) · [Журнал змін](CHANGELOG.md).
+Внески вітаються. [`CONTRIBUTING.md`](CONTRIBUTING.md) описує налаштування середовища, sign-off і влаштування конекторів. [Кодекс поведінки](CODE_OF_CONDUCT.md) · [Керування проєктом](GOVERNANCE.md).
 
-## Підтримати проєкт
+## Підтримка
 
-Olivares AI створюється відкрито. Якщо він вам допомагає, підтримайте його розробку через GitHub Sponsors або пригостіть нас на Ko-fi. Спонсори, які хочуть бути названими, з’являються в [`SUPPORTERS.md`](SUPPORTERS.md). Спонсорство не є договором підтримки ([`SUPPORT.md`](SUPPORT.md)).
+Про помилки та запитання пишіть в issues і обговорення GitHub: у [`SUPPORT.md`](SUPPORT.md) сказано, куди що. Olivares AI розробляється відкрито. Якщо він вам допомагає, підтримайте розробку через GitHub Sponsors або пригостіть нас кавою на Ko-fi. Спонсори, які хочуть, щоб їх назвали, перелічені в [`SUPPORTERS.md`](SUPPORTERS.md). Спонсорство не є договором підтримки.
 
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/olivaresai)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/Z1R625SAD2)
 
 ## Ліцензія
 
-Рушій, модулі та консоль — під **AGPL-3.0-only**; SDK, конектори та клієнти — під **Apache-2.0**. Комерційний код збирається окремо й не входить до цього репозиторію; комерційне ліцензування: `enterprise@olivares.ai`. Внески потребують підтвердження DCO (`git commit -s`) і [CLA](CLA.md).
+Рушій, модулі та консоль поширюються під **AGPL-3.0-only**, а SDK, конектори та клієнти під **Apache-2.0**. Комерційний код збирається окремо й не входить до цього репозиторію; комерційне ліцензування: `enterprise@olivares.ai`. Внески потребують підтвердження DCO (`git commit -s`) і [CLA](CLA.md).
 
 > Надається **«як є»**, без жодних гарантій і без відповідальності за втрату даних, переривання діяльності чи втрачений прибуток. Дивіться [`DISCLAIMER.md`](DISCLAIMER.md).
 
@@ -232,6 +241,6 @@ Olivares AI створюється відкрито. Якщо він вам до
   <img src=".github/assets/olivares-mark-light.svg" alt="Olivares AI" width="44">
 </picture>
 
-<sub><strong>Ground truth для корпоративного ШІ.</strong> · <a href="https://olivares.ai">olivares.ai</a> · <a href="LICENSING.md">AGPL-3.0 + commercial</a></sub>
+<sub><strong>Кожен ШІ-інструмент. Один сервер. Будь-який браузер.</strong> · Ground truth для корпоративного ШІ · <a href="https://olivares.ai">olivares.ai</a> · <a href="LICENSING.md">AGPL-3.0 + commercial</a></sub>
 
 </div>

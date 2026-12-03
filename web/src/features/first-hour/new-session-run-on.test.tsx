@@ -1,23 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Where a build mounts a Run on control, the node it picks goes with the Advanced handover
 // (new-session-model.test.tsx and new-session-profile.test.tsx pin that an unset node is left
 // out of it). The control is a build-time seam, so this file mounts a stand-in for it.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderWithProviders } from '@/test/intel'
 
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    activeTenant: 'tnt-a',
-    can: () => true,
-    isSuperadmin: true,
-  }),
-}))
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
   useRouterState: () => '',
@@ -38,14 +30,15 @@ vi.mock('@/features/extensions', async (orig) => ({
   ),
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { useTenantStore } from '@/stores/tenant'
 import { StartSessionForm } from './first-hour'
 import { readinessOf, chooseTool } from './readiness.fixture'
 
-function wrap(ui: ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
+const AUTH = {
+  activeTenant: 'tnt-a',
+  can: () => true,
+  isSuperadmin: true,
 }
 
 beforeEach(() => {
@@ -73,16 +66,21 @@ describe('the Run on node in the Advanced handover', () => {
       }),
     )
     const onAdvanced = vi.fn()
-    wrap(<StartSessionForm onAdvanced={onAdvanced} />)
+    renderWithProviders(<StartSessionForm onAdvanced={onAdvanced} />, {
+      auth: AUTH,
+    })
     await chooseTool(user, 'Codex')
     await user.click(screen.getByRole('button', { name: 'Pick node-remote' }))
     await user.click(screen.getByRole('button', { name: 'More options' }))
     await user.click(
       await screen.findByRole('button', { name: 'Advanced launch options' }),
     )
+    // No folder is registered here: the form's words and permission go with the node.
     expect(onAdvanced).toHaveBeenCalledExactlyOnceWith({
       driver: 'codex',
       runOn: 'node-remote',
+      message: '',
+      permission: 'editsAndCommands',
     })
   })
 
@@ -108,7 +106,9 @@ describe('the Run on node in the Advanced handover', () => {
       },
     })
     const onAdvanced = vi.fn()
-    wrap(<StartSessionForm onAdvanced={onAdvanced} />)
+    renderWithProviders(<StartSessionForm onAdvanced={onAdvanced} />, {
+      auth: AUTH,
+    })
     await chooseTool(user, 'Claude Code')
     await user.click(screen.getByRole('button', { name: 'Pick node-remote' }))
     await user.click(screen.getByRole('button', { name: 'More options' }))

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,22 +7,38 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/dr"
+	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // drDataTrees are the data-directory subtrees a backup carries: the tools' own
 // sign-ins and homes, the provider account homes, the installed tools and the skill
-// homes of the sessions. A subtree the host does not have is skipped.
-var drDataTrees = []string{"profile-homes", toolLoginsDir, "tools", "session-skill-homes", "accounts", "gitpublish", "skills"}
+// homes of the sessions, plus installed add-on configuration and uploads, and the
+// declared modules' own stores outside the registry (store.OutsideStoreDir). A
+// subtree the host does not have is skipped.
+const drActivationConfigTree = "enterprise-activation.d"
+
+// drAccountsTree holds the provider accounts' homes and every person's terminal home
+// (.persons/<tenant>/<person>/home); a backup packs it, and a restore writes it, in a
+// child of its own (dr_tree_child.go).
+const drAccountsTree = "accounts"
+
+var drDataTrees = []string{"profile-homes", toolLoginsDir, "tools", "session-skill-homes", drAccountsTree, "gitpublish", "skills", drActivationConfigTree, sessionCheckpointDirName, store.OutsideStoreDir}
 
 // drDataTreesLeftOut are subtrees that exist but are deliberately not carried.
 var drDataTreesLeftOut = []struct{ name, reason string }{
@@ -30,13 +46,93 @@ var drDataTreesLeftOut = []struct{ name, reason string }{
 	{"ollama", "model files that download again"},
 }
 
+// drSkippedTreeReasons say what each other folder of the data directory holds, for the
+// backup that does not carry it (drSkippedDataTrees).
+var drSkippedTreeReasons = map[string]string{
+	"run":                         "the sessions' run files, credentials and sockets, which belong to the engine that wrote them",
+	sessionWorkspaceDirName:       "the folders of sessions that named no registered folder",
+	sessionWorktreeDirName:        "the Git worktrees of sessions launched with a new worktree",
+	sessionAttachmentDirName:      "the images attached to session messages",
+	sessionTerminalHistoryDirName: "the output history of each open terminal",
+	"tool-tmp":                    "the AI tools' temporary files",
+	"tmp":                         "the engine's temporary files",
+	"backups":                     "the backups this server keeps",
+	"ota":                         "the applied release, which the update channel brings again",
+	"connect":                     "the connected service's state",
+	"public":                      "the public certificate",
+	"quickstart":                  "the quickstart's corpus",
+	"home":                        "the engine account's own home",
+	"claude-home":                 "the engine account's own home for its tools",
+	"podman-client":               "the engine account's rootless container client",
+}
+
+// drSkippedDataTrees names every folder of the data directory dataDir a backup does not
+// carry: not one of drDataTrees or drDataTreesLeftOut and holding no registered folder it
+// carries, each with what it holds. "Left out" then counts every tree the backup skips.
+func drSkippedDataTrees(dataDir string, sources []dr.TreeSource) []dr.NotIncluded {
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, name := range drDataTrees {
+		known[name] = true
+	}
+	for _, l := range drDataTreesLeftOut {
+		known[l.name] = true
+	}
+	var left []dr.NotIncluded
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || known[name] {
+			continue
+		}
+		path := filepath.Join(dataDir, name)
+		holdsFolder := false
+		for _, src := range sources {
+			if src.Kind == dr.TreeKindFolder {
+				if rel, err := filepath.Rel(path, src.Path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					holdsFolder = true
+					break
+				}
+			}
+		}
+		if holdsFolder {
+			continue
+		}
+		reason, ok := drSkippedTreeReasons[name]
+		switch {
+		case ok:
+		case strings.HasPrefix(name, "."):
+			reason = "a hidden folder of the data directory, where a tool keeps its own login when the data directory is the engine account's home"
+		default:
+			reason = "a folder of the data directory a backup does not know"
+		}
+		left = append(left, dr.NotIncluded{Kind: dr.TreeKindData, Name: name, Path: path, Reason: reason + "; a backup does not carry it"})
+	}
+	return left
+}
+
+// drStoreSnapshot names the store snapshot a bundle carries, so the backup reads
+// the folder registry from the same bytes it seals.
+type drStoreSnapshot struct {
+	engine store.Engine
+	// path is the SQLite snapshot or the PostgreSQL custom-format dump. It is empty
+	// for a PITR companion, which carries no store bytes.
+	path string
+	// pgRestore is the pg_restore that reads a PostgreSQL dump ("" is the one on PATH).
+	pgRestore string
+}
+
 // drTreeSources lists what a backup carries beside the store: the data
 // directory's subtrees and every registered folder not registered with
-// backup: false, read from the snapshot the bundle holds. Postgres keeps the
-// folder registry in the database, which this read does not open, so it says so.
-func drTreeSources(ctx context.Context, dataDir, snapshot string, sqliteStore bool) ([]dr.TreeSource, []dr.NotIncluded, error) {
+// backup: false, read from the snapshot the bundle holds, on either engine.
+func drTreeSources(ctx context.Context, dataDir string, snap drStoreSnapshot) ([]dr.TreeSource, []dr.NotIncluded, error) {
 	abs, err := filepath.Abs(dataDir)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := refuseUnprovenToolFiles(abs); err != nil {
 		return nil, nil, err
 	}
 	var sources []dr.TreeSource
@@ -49,12 +145,19 @@ func drTreeSources(ctx context.Context, dataDir, snapshot string, sqliteStore bo
 			left = append(left, dr.NotIncluded{Kind: dr.TreeKindData, Name: l.name, Path: filepath.Join(abs, l.name), Reason: l.reason})
 		}
 	}
-	if !sqliteStore {
+	var folders []sessions.BackupFolder
+	switch {
+	case snap.engine == store.EnginePostgres && snap.path == "":
+		// The store of a PITR companion is recovered out of band from the WAL
+		// archive, so there is no snapshot here to read the registry from.
 		left = append(left, dr.NotIncluded{Kind: dr.TreeKindFolder, Name: "registered-folders", Path: abs,
-			Reason: "the folder registry of a PostgreSQL store is not read by the backup; copy the registered folders separately"})
-		return sources, left, nil
+			Reason: "a PITR companion carries no store snapshot to read the folder registry from; copy the registered folders with the base backup, or take a pg_dump backup, which carries them"})
+		return sources, append(left, drSkippedDataTrees(abs, sources)...), nil
+	case snap.engine == store.EnginePostgres:
+		folders, err = pgDumpFolders(ctx, snap.pgRestore, snap.path)
+	default:
+		folders, err = registeredFolders(ctx, snap.path)
 	}
-	folders, err := registeredFolders(ctx, snapshot)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -63,9 +166,31 @@ func drTreeSources(ctx context.Context, dataDir, snapshot string, sqliteStore bo
 			left = append(left, dr.NotIncluded{Kind: dr.TreeKindFolder, Name: f.Ref, Path: f.RootPath, Reason: "registered with backup: false"})
 			continue
 		}
+		if drFolderRootMoved(f.RootPath) {
+			left = append(left, dr.NotIncluded{Kind: dr.TreeKindFolder, Name: f.Ref, Path: f.RootPath, Reason: drFolderRootMovedReason})
+			continue
+		}
 		sources = append(sources, dr.TreeSource{Kind: dr.TreeKindFolder, Name: f.Ref, Path: f.RootPath})
 	}
-	return sources, left, nil
+	return sources, append(left, drSkippedDataTrees(abs, sources)...), nil
+}
+
+// drFolderRootMovedReason is the sentence a backup gives for a folder whose stored path
+// no longer resolves to itself.
+const drFolderRootMovedReason = "the stored path no longer resolves to itself (it, or a folder above it, became a link), so the backup did not follow it; register the folder again at its real path, or replace the link with a bind mount"
+
+// drFolderRootMoved reports whether a registered folder's stored path now resolves to
+// another place: registration stores the canonical path, so a difference means the path,
+// or a folder above it, became a link since. The backup packs a tree by resolving its
+// links (dr.PackTree), so following it would carry another folder's files under this
+// folder's reference, and a restore would write them at the registered path.
+// A path that cannot be resolved is left to the backup, which says when a folder is gone.
+//
+// note: a canonical-root rule for folder registration and use is coming; when it
+// lands, this comparison should become a call to its check, so the rule is written once.
+func drFolderRootMoved(root string) bool {
+	resolved, err := filepath.EvalSymlinks(root)
+	return err == nil && resolved != filepath.Clean(root)
 }
 
 func registeredFolders(ctx context.Context, snapshot string) (_ []sessions.BackupFolder, err error) {
@@ -85,24 +210,63 @@ func registeredFolders(ctx context.Context, snapshot string) (_ []sessions.Backu
 // restoreTreeFiles writes the bundle's files once the store is restored and
 // proven. An in-place restore first moves the live data subtrees aside, as it does
 // the store and the keys, so nothing of the previous state is lost.
-func restoreTreeFiles(cmd *cobra.Command, cipher *dr.KeyCipher, work string, targets []dr.TreeTarget, inPlace bool, ts string) error {
+// It returns the entries it restored with root as their owner, as the backup recorded
+// them (dr.TreeRestoreReport.RootOwned), also when it fails part way.
+func restoreTreeFiles(cmd *cobra.Command, cipher *dr.KeyCipher, work string, targets []dr.TreeTarget, inPlace bool, ts string) ([]string, error) {
 	if len(targets) == 0 {
-		return nil
+		return nil, nil
 	}
 	if inPlace {
 		if err := dr.PreserveDataTrees(targets, ".pre-restore-"+ts); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	rep, err := dr.RestoreTrees(cipher, work, targets)
+	rep, err := dr.RestoreTreesWith(cipher, work, targets, drRestoreTree)
 	if err != nil {
-		return fmt.Errorf("the store is restored but its files are not: %w", err)
+		return rep.RootOwned, fmt.Errorf("the store is restored but its files are not: %w", err)
+	}
+	for _, target := range targets {
+		if target.Tree.Kind == dr.TreeKindData && target.Tree.Name == drActivationConfigTree {
+			if err := relocateRestoredConfigurationFiles(target); err != nil {
+				return rep.RootOwned, fmt.Errorf("the configuration files were restored but their managed paths could not be relocated: %w", err)
+			}
+		}
 	}
 	drNote(cmd, fmt.Sprintf("restored %d files (%d bytes) from %d folders", rep.Files, rep.Bytes, len(targets)))
+	if made := drParentsMade(rep); made != "" {
+		drNote(cmd, made)
+	}
 	if rep.OwnerSkipped > 0 || rep.ACLSkipped > 0 {
 		drNote(cmd, fmt.Sprintf("note: %d owners and %d ACLs were not restored (run the restore as root on a filesystem with ACLs to keep them)", rep.OwnerSkipped, rep.ACLSkipped))
 	}
-	return nil
+	return rep.RootOwned, nil
+}
+
+// drParentMadeHow says what a restore gave a folder it made above a restored folder.
+func drParentMadeHow(m dr.TreeParentMade) string {
+	switch {
+	case m.AsRecorded && m.OwnerGiven:
+		return fmt.Sprintf("mode %#o and owner as the backup found it", m.Mode)
+	case m.AsRecorded:
+		return fmt.Sprintf("mode %#o as the backup found it; its owner is the account the restore ran as", m.Mode)
+	case m.Elsewhere:
+		return fmt.Sprintf("default mode %#o applied: the folder goes elsewhere than where the backup was taken", m.Mode)
+	}
+	return fmt.Sprintf("default mode %#o applied: the bundle has no record of it", m.Mode)
+}
+
+// drParentsMade says which folders above the restored folders the restore made, what it gave
+// each, and which it left as made, or "" when it made none.
+func drParentsMade(rep dr.TreeRestoreReport) string {
+	var lines []string
+	for _, m := range rep.ParentsMade {
+		how := drParentMadeHow(m)
+		lines = append(lines, fmt.Sprintf("made %s (%s)", m.Path, how))
+	}
+	for _, s := range rep.ParentsSkipped {
+		lines = append(lines, "note: left as made: "+s)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // drTreesSummary is what a backup prints about the files it carried, or "" when it
@@ -135,4 +299,324 @@ func drTreesSummary(m *dr.Manifest) string {
 		line += fmt.Sprintf("\n  note: files were written to while they were copied (%s ...); back up again with the sessions paused for a clean copy", strings.Join(changed, ", "))
 	}
 	return line
+}
+
+// relocateRestoredActivation reads the verified database snapshot, never a newer
+// node cache. The existing settings writer records only changed managed paths.
+func relocateRestoredActivation(ctx context.Context, settings *productSettings, targets []dr.TreeTarget) error {
+	doc, _, err := settings.load(ctx)
+	if err != nil {
+		return err
+	}
+	manifest := doc.Activation
+	if manifest == nil {
+		manifest = &ActivationManifest{Version: activationManifestVersion}
+	}
+	changed := false
+	for _, target := range targets {
+		if target.Tree.Kind != dr.TreeKindData || target.Tree.Name != drActivationConfigTree {
+			continue
+		}
+		dest, err := filepath.Abs(target.Dest)
+		if err != nil {
+			return err
+		}
+		for i, entry := range manifest.Entries {
+			path := relocatedActivationPath(entry.Value, target.Tree.Path, dest)
+			if path != entry.Value {
+				manifest.Entries[i].Value, changed = path, true
+			}
+		}
+	}
+	if !changed {
+		return SaveActivationManifest(settings.dataDir, manifest, activationTime(manifest))
+	}
+	actor, err := auth.NewSystemOperator("dr/activation-relocation", "restore carried add-on configuration at its destination")
+	if err != nil {
+		return err
+	}
+	return settings.SaveActivation(ctx, actor, manifest, nil)
+}
+
+// restoredHomesMarker is the data-dir file a restore leaves when it put a data subtree at
+// another path than the subtree had on the server that took the backup (a new data directory):
+// it names each such subtree and that path. The restore brings the store back as the backup
+// holds it; the next serving start moves the homes the sessions' rows name under those paths to
+// the same subtrees of the data directory it serves (sessions.Dependencies.RestoredHomes), so
+// the sessions the backup carried resume there, and removes the file.
+const restoredHomesMarker = "restored-homes.pending"
+
+// restoredHomesRecord is restoredHomesMarker's content: each moved data subtree by its name and
+// where it lay on the server that took the backup.
+type restoredHomesRecord struct {
+	Trees []restoredHomesTree `json:"trees"`
+}
+
+type restoredHomesTree struct {
+	Name string `json:"name"`
+	From string `json:"from"`
+}
+
+// markRestoredHomes leaves restoredHomesMarker in dataDir when targets put a data subtree at
+// another path than it had on the server that took the backup, and removes a stale one when
+// none moved.
+func markRestoredHomes(dataDir string, targets []dr.TreeTarget) error {
+	var rec restoredHomesRecord
+	for _, target := range targets {
+		if target.Tree.Kind != dr.TreeKindData {
+			continue
+		}
+		dest, err := filepath.Abs(target.Dest)
+		if err != nil {
+			return err
+		}
+		if dest != target.Tree.Path {
+			rec.Trees = append(rec.Trees, restoredHomesTree{Name: target.Tree.Name, From: target.Tree.Path})
+		}
+	}
+	path := filepath.Join(dataDir, restoredHomesMarker)
+	if len(rec.Trees) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dataDir, ".restored-homes-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) //nolint:errcheck // gone once renamed
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// restoredHomes reads the restoredHomesMarker of dataDir for the sessions module: each subtree
+// the restore moved, from where it lay to where it lies in dataDir, and the call that removes
+// the marker. No marker: nothing (a nil done).
+func restoredHomes(dataDir string) ([]sessions.RestoredTree, func(), error) {
+	abs, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	path := filepath.Join(abs, restoredHomesMarker)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var rec restoredHomesRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
+	trees := make([]sessions.RestoredTree, 0, len(rec.Trees))
+	for _, t := range rec.Trees {
+		if !slices.Contains(drDataTrees, t.Name) {
+			return nil, nil, fmt.Errorf("%s names %q, which is no subtree of the data directory", path, t.Name)
+		}
+		trees = append(trees, sessions.RestoredTree{From: t.From, To: filepath.Join(abs, t.Name)})
+	}
+	return trees, func() {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Default().Warn("dr: the restored homes are moved but the restore's marker could not be removed; the next start moves what is left", "err", err)
+		}
+	}, nil
+}
+
+func relocatedActivationPath(value, source, dest string) string {
+	if !filepath.IsAbs(value) {
+		return value
+	}
+	rel, err := filepath.Rel(source, value)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return value
+	}
+	return filepath.Join(dest, rel)
+}
+
+// Only carried JSON configuration and its managed upload references are edited.
+// Root confines every read/write; files retain their owner, ACL and exact mode.
+func relocateRestoredConfigurationFiles(target dr.TreeTarget) error {
+	dest, err := filepath.Abs(target.Dest)
+	if err != nil || dest == target.Tree.Path {
+		return err
+	}
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, file := range target.Tree.Files {
+		if !strings.EqualFold(filepath.Ext(file.Path), ".json") {
+			continue
+		}
+		raw, err := root.ReadFile(file.Path)
+		if err != nil {
+			return err
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil || fields == nil {
+			continue
+		}
+		changed := false
+		for name, value := range fields {
+			if !strings.HasSuffix(name, "_file") {
+				continue
+			}
+			var path string
+			if json.Unmarshal(value, &path) != nil {
+				continue
+			}
+			relocated := relocatedActivationPath(path, target.Tree.Path, dest)
+			if relocated != path {
+				fields[name], err = json.Marshal(relocated)
+				if err != nil {
+					return err
+				}
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		raw, err = json.MarshalIndent(fields, "", "  ")
+		if err != nil {
+			return err
+		}
+		mode := fs.FileMode(file.Mode).Perm()
+		if err := root.Chmod(file.Path, mode|0200); err != nil {
+			return err
+		}
+		writeErr := root.WriteFile(file.Path, append(raw, '\n'), mode)
+		if err := errors.Join(writeErr, root.Chmod(file.Path, mode)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseUnprovenToolFiles refuses a backup while a file of a tool whose mask could not be proven
+// is in the data directory (sessions.UnprovenToolFiles): it may still hold a value a session was
+// handed, and a mask that cannot be proven refuses rather than ships. It names each file, the
+// session and why, and the step.
+func refuseUnprovenToolFiles(dataDir string) error {
+	unproven, err := sessions.UnprovenToolFiles(dataDir)
+	if err != nil {
+		return fmt.Errorf("backup refused, nothing was written: the list of the tools' files whose mask is unproven could not be read: %w", err)
+	}
+	if len(unproven) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "backup refused, nothing was written: %d file(s) of the AI tools may still hold a value a session was handed, and their mask could not be proven:", len(unproven))
+	for _, u := range unproven {
+		fmt.Fprintf(&b, "\n  %s (session %s: %s)", u.Path, u.Run, u.Reason)
+	}
+	b.WriteString("\nMove each file out of the data directory or delete it (the tool starts a new one), then run the backup again.")
+	return errors.New(b.String())
+}
+
+// drDataTreesNoKeyReason is why a backup with no store key in effect leaves a data tree out,
+// and the step that brings it in. No data tree is proven unable to hold a stored value: the
+// tools' homes and sign-ins hold what a session prints, the installed tools, the Git
+// publication state and the skills are written by sessions and people, and the add-on
+// configuration under enterprise-activation.d is filled in by an operator.
+const drDataTreesNoKeyReason = "no store key is in effect, so the stored values this tree must be masked of cannot be opened; " +
+	"make the store key available: " + drBackupStoreKeyRemedy
+
+// drActivationNoKeyStep is what restores the add-on activation left out of such a bundle.
+const drActivationNoKeyStep = " Without it, activate the license again after restore and enter each add-on's configuration again."
+
+// maskToolHomes masks every data tree of sources (the tools' homes and sign-ins, and the rest of
+// the data directory's trees) of every value the sealed store holds (storeValues) and every
+// token the run directories hold, in every form (sessions.BackupMasker): a tree packed in this
+// process through its Substitute, the accounts tree in the engine's child, which is handed the
+// values (MaskValues). No file of the trees is written. It returns the sources
+// to carry, the data trees it leaves out, and what it masked. With no store key in effect and
+// values in the store, it cannot mask the data trees, none of which is proven unable to hold a
+// stored value: it leaves every data tree out, named with the reason and the step that brings it
+// in, and carries the rest (the store, the registered folders, the host files). A backup that
+// cannot read the values for another reason is refused.
+func maskToolHomes(ctx context.Context, sources []dr.TreeSource, dataDir string, storeValues func(context.Context) ([][]byte, int, error)) ([]dr.TreeSource, []dr.NotIncluded, dr.Masking, error) {
+	var values [][]byte
+	var masking dr.Masking
+	var left []dr.NotIncluded
+	if storeValues != nil {
+		stored, read, err := storeValues(ctx)
+		if err != nil {
+			for _, v := range stored {
+				clear(v)
+			}
+		}
+		switch {
+		case errors.Is(err, auth.ErrNoSecretSealer):
+			kept := sources[:0:0]
+			for _, src := range sources {
+				if src.Kind != dr.TreeKindData {
+					kept = append(kept, src)
+					continue
+				}
+				reason := drDataTreesNoKeyReason
+				if src.Name == drActivationConfigTree {
+					reason += drActivationNoKeyStep
+				}
+				left = append(left, dr.NotIncluded{Kind: src.Kind, Name: src.Name, Path: src.Path, Reason: reason})
+				masking.DataTreesLeftOut = append(masking.DataTreesLeftOut, src.Name)
+			}
+			slices.Sort(masking.DataTreesLeftOut)
+			sources = kept
+		case err != nil:
+			return nil, nil, dr.Masking{}, fmt.Errorf("backup refused, nothing was written: the values a backup masks out of the tools' homes could not be read: %w", err)
+		default:
+			values, masking.SecretValuesRead = stored, read
+		}
+	}
+	tokens, err := sessions.RunTokens(dataDir)
+	if err != nil {
+		for _, v := range values {
+			clear(v)
+		}
+		return nil, nil, dr.Masking{}, fmt.Errorf("backup refused, nothing was written: the sessions' run files could not be read: %w", err)
+	}
+	all := append(values, tokens...)
+	masker := sessions.NewBackupMasker(all)
+	masking.SecretValuesShort = masker.Short
+	// The accounts tree is packed in the engine's child (dr_tree_child.go), which masks it
+	// itself: it is handed its own copy of the values (MaskValues, wiped once the trees are
+	// packed). Every other data tree is masked here, as it is packed (Substitute).
+	var forChild [][]byte
+	for i := range sources {
+		switch {
+		case sources[i].Kind != dr.TreeKindData:
+		case drTreeInChild(sources[i].Kind, sources[i].Name):
+			if forChild == nil {
+				forChild = make([][]byte, len(all))
+				for j, v := range all {
+					forChild[j] = slices.Clone(v)
+				}
+			}
+			sources[i].MaskValues = forChild
+		default:
+			sources[i].Substitute = masker.Copy
+		}
+	}
+	for _, v := range values {
+		clear(v)
+	}
+	return sources, left, masking, nil
 }

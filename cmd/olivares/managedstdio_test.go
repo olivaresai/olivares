@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -74,7 +74,7 @@ func TestManagedStdioRealProcessRoundTripAndLifetime(t *testing.T) {
 	cancel()
 	select {
 	case <-s.closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("child was not reaped on session cancellation")
 	}
 	if _, err := s.Forward(t.Context(), mcpc.UpstreamRequest{Method: "tools/call", Params: []byte(`{}`)}); err == nil {

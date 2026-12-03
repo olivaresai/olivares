@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -301,6 +301,7 @@ describe('IR2: the consumed Save retains its original dispatch authority', () =>
           screen.getByRole('textbox', { name: /^name/i }),
           'queued-save',
         )
+        await user.clear(screen.getByRole('textbox', { name: /^tenant/i }))
         await user.type(screen.getByRole('textbox', { name: /^tenant/i }), 't1')
         await user.click(screen.getByRole('button', { name: /^save/i }))
         await user.click(

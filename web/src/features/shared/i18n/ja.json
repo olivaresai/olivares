@@ -8,10 +8,6 @@
   "graph": {
     "empty": "表示する関係性がありません",
     "emptyHint": "現在のフィルターに一致するものはまだありません。",
-    "mobileTitle": "グラフには広い画面が必要です",
-    "mobileHint": "インタラクティブマップを表示するには、より大きなディスプレイでこのビューを開いてください。",
-    "fit": "ビューに合わせる",
-    "minimap": "ミニマップ",
     "controls": {
       "zoomIn": "ズームイン",
       "zoomOut": "ズームアウト",
@@ -41,8 +37,7 @@
   },
   "names": {
     "untitledSession": "無題のセッション",
-    "unknownUser": "不明なユーザー",
-    "unknownWorkspace": "不明なワークスペース"
+    "unknownUser": "不明なユーザー"
   },
   "openInEditor": "{{editor}} で開く",
   "headDiff": {
@@ -53,5 +48,21 @@
     "same": "HEAD との差分はありません。",
     "view": "表示",
     "unavailable": "HEAD と比較できませんでした。"
+  },
+  "diff": {
+    "layout": "差分表示",
+    "unified": "統合",
+    "split": "左右比較",
+    "wrap": "行を折り返す",
+    "whitespace": "空白の変更を無視",
+    "maximize": "最大化",
+    "restore": "サイズを戻す",
+    "reviewed": "確認済み",
+    "reviewedFull": "確認済みの印が多すぎて保存できません。別の印を付ける前に1つ外してください。",
+    "working": "作業ツリー",
+    "branch": "ブランチ"
+  },
+  "folders": {
+    "distinct": "{{folder}}（{{detail}}）"
   }
 }

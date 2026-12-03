@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -127,7 +127,7 @@ afterEach(() => {
 describe('an address the same card refuses', () => {
   it('withdraws the passkey action it cannot honour, and says why', async () => {
     // The reported address, verbatim.
-    atLocation('http://127.0.0.1:18761/identity?tab=login', true)
+    atLocation('http://127.0.0.1:18761/settings?section=signIn', true)
     const user = userEvent.setup()
     wrap()
 
@@ -150,7 +150,7 @@ describe('an address the same card refuses', () => {
   // challenge requested at an address that can never return an assertion —
   // would never be reached, let alone reported.
   it('refuses the activation at the callback, not only at the control', async () => {
-    atLocation('http://127.0.0.1:18761/identity?tab=login', true)
+    atLocation('http://127.0.0.1:18761/settings?section=signIn', true)
     const user = userEvent.setup()
     wrap()
     await user.click(passkeyButton())
@@ -158,14 +158,14 @@ describe('an address the same card refuses', () => {
   })
 
   it('keeps the same-device alternative it offers', () => {
-    atLocation('http://127.0.0.1:18761/identity?tab=login', true)
+    atLocation('http://127.0.0.1:18761/settings?section=signIn', true)
     wrap()
     const link = screen.getByTestId('passkey-address-localhost')
     expect(link).toHaveAttribute('href', 'http://localhost:18761')
   })
 
   it('withdraws it at a routable IP, which has no localhost to offer', async () => {
-    atLocation('http://10.0.0.7:8443/identity?tab=login', false)
+    atLocation('http://10.0.0.7:8443/settings?section=signIn', false)
     const user = userEvent.setup()
     wrap()
     expect(screen.queryByTestId('passkey-address-localhost')).toBeNull()
@@ -182,7 +182,11 @@ describe('an address the same card refuses', () => {
 // deployment. The notice keeps naming which of the two it is.
 describe('what the browser reports is not what the address is', () => {
   it('keeps the action when no WebAuthn API is exposed, and answers about the browser', async () => {
-    atLocation('https://console.example.com/identity?tab=login', true, false)
+    atLocation(
+      'https://console.example.com/settings?section=signIn',
+      true,
+      false,
+    )
     const user = userEvent.setup()
     wrap()
 
@@ -199,7 +203,7 @@ describe('what the browser reports is not what the address is', () => {
     // flag: jsdom answers isSecureContext=false at a host every real browser
     // treats as potentially trustworthy. An action gated on that answer would
     // vanish at an address that works. Explaining is safe; withdrawing is not.
-    atLocation('http://console.example.com/identity?tab=login', false)
+    atLocation('http://console.example.com/settings?section=signIn', false)
     wrap()
     expect(
       screen.getByText(new RegExp(en.assurance.address.insecureTitle, 'i')),
@@ -210,7 +214,7 @@ describe('what the browser reports is not what the address is', () => {
 
 describe('an address where a passkey can run', () => {
   it('starts the ceremony at a configured relying party', async () => {
-    atLocation('https://console.example.com/identity?tab=login', true)
+    atLocation('https://console.example.com/settings?section=signIn', true)
     api.webauthnAuthOptions.mockRejectedValue(
       new ApiError(403, 'webauthn_verification_failed', 'refused'),
     )
@@ -227,7 +231,7 @@ describe('an address where a passkey can run', () => {
   })
 
   it('starts it at supported localhost, which the engine accepts', async () => {
-    atLocation('http://localhost:18761/identity?tab=login', true)
+    atLocation('http://localhost:18761/settings?section=signIn', true)
     api.webauthnAuthOptions.mockRejectedValue(
       new ApiError(403, 'webauthn_verification_failed', 'refused'),
     )

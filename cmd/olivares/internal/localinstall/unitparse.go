@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -162,11 +162,12 @@ func splitSystemdCommandLine(value string) ([]string, error) {
 	for _, r := range value {
 		switch {
 		case quote != 0:
-			if r == quote {
+			switch r {
+			case quote:
 				quote = 0
-			} else if r == '\\' {
+			case '\\':
 				return nil, fmt.Errorf("escape sequence inside quotes is not supported")
-			} else {
+			default:
 				word.WriteRune(r)
 			}
 		case r == '"' || r == '\'':
@@ -380,7 +381,7 @@ func isShellParameter(word string) bool {
 		return false
 	}
 	for _, r := range name {
-		if !(r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+		if r != '_' && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (r < '0' || r > '9') {
 			return false
 		}
 	}

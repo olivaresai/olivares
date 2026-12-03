@@ -1,72 +1,74 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { QueryClient } from '@tanstack/react-query'
 import { useTenantStore } from '@/stores/tenant'
 
 /**
- * ⛔ POR QUÉ EXISTE: la clave se calcula al PINTAR y la cabecera se lee al ENVIAR.
+ * ⛔ WHY THIS EXISTS: the key is computed at RENDER time and the header is read at SEND time.
  *
- * El contrato de `query.ts` dice que un dato de inquilino lleva el inquilino en su clave, «so
- * switching tenant cache-isolates and refetches cleanly», y es cierto para lo que ya está en la
- * caché. No lo es para lo que está EN VUELO. La cabecera no viaja con la clave: para las consultas
- * JSON que pasan por el cliente genérico sin fijar `opts.tenant`, el inquilino se lee en el momento
- * del envío, de un getter al store (`app/providers.tsx` → `lib/api/client.ts:212`). Entre esos dos
- * instantes el operador puede cambiar de inquilino, y entonces la respuesta del inquilino B se
- * guarda bajo la clave del inquilino A.
+ * The contract of `query.ts` says tenant data carries the tenant in its key, «so switching
+ * tenant cache-isolates and refetches cleanly», and that is true for what is already in the
+ * cache. It is not true for what is IN FLIGHT. The header does not travel with the key: for the
+ * JSON queries that go through the generic client without setting `opts.tenant`, the tenant is
+ * read at send time, from a getter on the store (`app/providers.tsx` → `lib/api/client.ts:212`).
+ * Between those two moments the operator can switch tenant, and then tenant B's answer is stored
+ * under tenant A's key.
  *
- * (Acotación medida: NO vale para toda la consola. Los transportes que reciben el inquilino y lo
- * fijan explícitamente —SSE en `features/shared/sse.ts:79`, varias descargas crudas— no tienen esta
- * carrera. `RequestOptions.tenant` ya existía como costura por petición y hoy no lo usa ninguna
- * consulta JSON de producción.)
+ * (Measured limit: this does NOT apply to the whole console. The transports that receive the
+ * tenant and set it explicitly (SSE in `features/shared/sse.ts:79`, several raw downloads) have
+ * no such race. `RequestOptions.tenant` already existed as a per-request seam, and no production
+ * JSON query uses it today.)
  *
- * Tres ventanas, las tres en el código y no supuestas:
+ * Three windows, all three in the code and not assumed:
  *
- *  1 · ANTES DEL ENVÍO, y sólo si la credencial caduca pronto: `apiFetchWithMeta` hace
- *      `await refreshOnce()` (client.ts:200) ANTES de componer las cabeceras.
- *  2 · EL REINTENTO. `createQueryClient` reintenta dos veces los 5xx y los fallos de red
- *      (query.ts:23) con backoff por defecto. Un reintento posterior al cambio lleva la cabecera
- *      NUEVA y se guarda bajo la clave VIEJA.
- *  3 · EL REPLAY TRAS UN 401: el cliente refresca y vuelve a entrar en `apiFetchWithMeta`
- *      (client.ts:269), que recompone las cabeceras y vuelve a leer el inquilino actual. Ésta la
- *      encontró el contraste; es la más deliberada de las tres, porque el código la crea a propósito.
+ *  1 · BEFORE THE SEND, and only when the credential expires soon: `apiFetchWithMeta` does
+ *      `await refreshOnce()` (client.ts:200) BEFORE composing the headers.
+ *  2 · THE RETRY. `createQueryClient` retries 5xx and network failures twice (query.ts:23) with
+ *      the default backoff. A retry after the switch carries the NEW header and is stored under
+ *      the OLD key.
+ *  3 · THE REPLAY AFTER A 401: the client refreshes and enters `apiFetchWithMeta` again
+ *      (client.ts:269), which recomposes the headers and reads the current tenant again. The
+ *      cross-check found this one; it is the most deliberate of the three, because the code
+ *      creates it on purpose.
  *
- * Y el daño no se ve al instante: el dato queda cacheado bajo la clave del inquilino A, así que se
- * enseña —sin volver a pedirlo— cuando el operador VUELVE a A. No son sólo los 30 s de `staleTime`:
- * pasado ése, TanStack sigue sirviendo el dato cacheado mientras refresca, y la entrada vive hasta
- * `gcTime` (5 min).
+ * And the damage is not visible at once: the data stays cached under tenant A's key, so it is
+ * shown, without being fetched again, when the operator goes BACK to A. It is not only the 30 s
+ * of `staleTime`: after that, TanStack keeps serving the cached data while it refreshes, and the
+ * entry lives until `gcTime` (5 min).
  *
- * EL ARREGLO ES UNO Y ESTÁ EN UN SITIO. No hace falta pasar el inquilino por las ~474 llamadas a
- * las fábricas: basta con que ninguna consulta empezada bajo el inquilino viejo pueda ESCRIBIR
- * después del cambio. `cancelQueries` cancela lo que vuela y los reintentos pendientes, y TanStack
- * Query 5.101.4 descarta el resultado de una consulta cancelada aunque su promesa acabe
- * resolviendo (`retryer.ts:111-115`, `query.ts:565-579`). La excepción documentada son los hooks
- * Suspense, y en `web/src` no se usa ninguno.
+ * THE FIX IS ONE, IN ONE PLACE. There is no need to pass the tenant through the ~474 calls to the
+ * factories: it is enough that no query started under the old tenant can WRITE after the
+ * switch. `cancelQueries` cancels what is in flight and the pending retries, and TanStack Query
+ * 5.101.4 discards the result of a cancelled query even if its promise ends up resolving
+ * (`retryer.ts:111-115`, `query.ts:565-579`). The documented exception is Suspense hooks, and
+ * `web/src` uses none.
  *
- * ⛔ SE CANCELA SÓLO LO DEL INQUILINO VIEJO, Y ESO NO ES UN DETALLE. La primera versión llamaba a
- *    `cancelQueries()` sin filtro. El contraste lo midió con un observador real: una consulta
- *    GLOBAL cancelada al vuelo queda en `{status:'pending', fetchStatus:'idle'}` y **no se
- *    reintenta sola**; como `isLoading` sólo es cierto con `pending + fetching`, `AsyncSection`
- *    devuelve `null` (`features/_intel/async.tsx:36`) y el listado de inquilinos se queda en
- *    spinner (`features/tenants/tenants-view.tsx:104`) mientras la vista siga montada. Es decir:
- *    la primera versión curaba el envenenamiento y a cambio dejaba secciones en blanco.
+ * ⛔ ONLY THE OLD TENANT'S QUERIES ARE CANCELLED, AND THAT IS NOT A DETAIL. The first version
+ *    called `cancelQueries()` with no filter. The cross-check measured it with a real observer:
+ *    a GLOBAL query cancelled in flight stays at `{status:'pending', fetchStatus:'idle'}` and
+ *    **is not retried by itself**; since `isLoading` is true only for `pending + fetching`,
+ *    `AsyncSection` returns `null` (`features/_intel/async.tsx:36`) and the tenant list stays on
+ *    a spinner (`features/tenants/tenants-view.tsx:104`) for as long as the view stays mounted.
+ *    That is: the first version cured the poisoning and left blank sections in exchange.
  *
- *    El filtro se apoya en el trinquete de (`features/tenant-scoped-keys.test.ts`), que exige
- *    que toda clave de inquilino lleve el id dentro. Es exactamente tan fuerte como ese trinquete
- *    y no más: si alguien lo desactivara, este filtro dejaría de alcanzar esas claves.
+ *    The filter relies on the ratchet in `features/tenant-scoped-keys.test.ts`, which requires
+ *    every tenant key to carry the id inside it. It is exactly as strong as that ratchet and no
+ *    stronger: if someone disabled it, this filter would stop reaching those keys.
  *
- * ⛔ LO QUE ESTO **NO** CUBRE, dicho por delante para que nadie lo lea como que sí:
+ * ⛔ WHAT THIS DOES **NOT** COVER, said up front so nobody reads it as covered:
  *
- *  · **Las mutaciones.** `cancelQueries` sólo recorre la `QueryCache`; la `MutationCache` no se
- *    toca, y la versión instalada no tiene un `cancelMutations` público. Una ESCRITURA empezada en
- *    A que se detenga en el refresco previo o en el replay del 401 se aplica en B. Es un defecto
- *    peor que el de lectura y NO se arregla aquí: necesita fijar el inquilino en el acto
- *    (`RequestOptions.tenant` desde las variables de la mutación). Reportado aparte.
- *  · **Las fronteras de autorización.** Conservar la caché del inquilino viejo es correcto para un
- *    cambio ordinario, y no para un cambio de principal, un 401 terminal o una membresía retirada.
- *    Sólo `logout()` limpia (`lib/auth/context.tsx:209`).
- *  · **El primer cambio anterior al efecto.** El enganche toma como «previo» el valor que hay
- *    cuando corre; un cambio ocurrido entre el render y el efecto pasa a ser línea base.
+ *  · **Mutations.** `cancelQueries` walks only the `QueryCache`; the `MutationCache` is not
+ *    touched, and the installed version has no public `cancelMutations`. A WRITE started in A
+ *    that pauses at the early refresh or at the 401 replay is applied in B. It is a worse defect
+ *    than the read one and is NOT fixed here: it needs the tenant pinned at the call
+ *    (`RequestOptions.tenant` from the mutation's variables). Reported separately.
+ *  · **Authorization boundaries.** Keeping the old tenant's cache is right for an ordinary
+ *    switch, and not for a change of principal, a terminal 401 or a withdrawn membership. A
+ *    change of principal (sign-out, expiry, revocation, terminal 401, another sign-in) is
+ *    emptied by `principal-cache-isolation.ts`; a withdrawn membership is still not covered.
+ *  · **The first switch before the effect.** The hook takes as «previous» the value present when
+ *    it runs; a switch that happened between the render and the effect becomes the baseline.
  */
 export function isolateCacheOnTenantChange(
   queryClient: QueryClient,
@@ -76,9 +78,9 @@ export function isolateCacheOnTenantChange(
     if (s.activeTenant === previo) return
     const viejo = previo
     previo = s.activeTenant
-    // Sin inquilino previo no hay ninguna clave que lo lleve dentro: nada que aislar.
+    // Without a previous tenant there is no key carrying it: nothing to isolate.
     if (viejo === null) return
-    // `void`: cancelar es fire-and-forget — la promesa sólo dice cuándo terminó de cancelar.
+    // `void`: canceling is fire-and-forget — the promise only says when it finished canceling.
     void queryClient.cancelQueries({
       predicate: (q) => q.queryKey.some((seg) => seg === viejo),
     })

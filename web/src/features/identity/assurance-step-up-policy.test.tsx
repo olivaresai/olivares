@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,6 +14,11 @@ const authState = vi.hoisted(() => ({
   principal: null as Record<string, unknown> | null,
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
+const totp = vi.hoisted(() => ({ status: vi.fn() }))
+vi.mock('./api', async (orig) => {
+  const real = (await orig()) as Record<string, unknown>
+  return { ...real, totpApi: { ...(real.totpApi as object), ...totp } }
+})
 
 import { AAL, RequireAssurance } from './assurance'
 
@@ -50,7 +55,8 @@ describe('RequireAssurance follows the deployment step-up policy', () => {
     expect(screen.queryByText('the form')).not.toBeInTheDocument()
   })
 
-  it('marks the authenticator-code remedy as a trust surface, as the passkey panel is', () => {
+  it('marks the authenticator-code remedy as a trust surface, as the passkey panel is', async () => {
+    totp.status.mockResolvedValue({ enrolled: true })
     authState.principal = {
       aal: 1,
       amr: ['pwd'],
@@ -60,9 +66,9 @@ describe('RequireAssurance follows the deployment step-up policy', () => {
     gate()
     expect(screen.queryByText('the form')).not.toBeInTheDocument()
     expect(
-      screen
-        .getByRole('button', { name: /sign in again/i })
-        .closest('[data-trust-chrome]'),
+      (
+        await screen.findByLabelText('Code from your app, or a recovery code')
+      ).closest('[data-trust-chrome]'),
     ).not.toBeNull()
   })
 

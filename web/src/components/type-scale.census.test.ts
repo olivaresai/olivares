@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -32,10 +32,11 @@
 //    files this scans are the ones whose headers quote `text-xl` and `text-2xl` while
 //    describing why they no longer use them. `stripComments` is pinned by its own case.
 import { EXTENSION_ROUTES } from '@/features/extensions'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { TYPE_SCALE_STEPS } from '@/lib/utils'
+import { floorFor, HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 import { FEATURE_EXTENSIONS } from '@/features/extensions'
 
 const SRC = resolve(__dirname, '..')
@@ -44,7 +45,7 @@ const SRC = resolve(__dirname, '..')
  * Directories carried across to the ladder, whole. Adding one is the deliverable of a
  * family pass; the assertion below then holds it at zero for good.
  */
-const AT_THE_STANDARD = [
+const CARRIED = [
   'components/ui',
   'components/data',
   'components/layout',
@@ -137,6 +138,13 @@ const AT_THE_STANDARD = [
   'dev',
 ] as const
 
+/** A directory the Community export withholds (an edition folder) is carried where the tree
+ * holds it. A tree that holds the edition folders carries every one: a directory lost there
+ * is a failure, never a skip. */
+const AT_THE_STANDARD = CARRIED.filter(
+  (dir) => HOLDS_EDITION_FOLDERS || existsSync(resolve(SRC, dir)),
+)
+
 /**
  * Sites that name a raw size ON PURPOSE, each with the reason. A row here is a decision
  * someone has to defend in review — which is the point of writing them down instead of
@@ -224,15 +232,23 @@ describe('the type ladder, across the directories carried to it', () => {
     // directories below hold 703 of `web/src`'s 706 non-test sources — everything but
     // `features/onboarding`, the onboarding wizard's own screen.
     const total = AT_THE_STANDARD.reduce((n, d) => n + sources(d).length, 0)
-    expect(total).toBeGreaterThanOrEqual(650)
+    expect(total).toBeGreaterThanOrEqual(floorFor(650, 500))
   })
 
   it('offers a step for every role a surface needs to name', () => {
-    // Thirteen steps: the seven every surface already names, each at the design value of
-    // its role, the four the v26.10 design adds (hero, body-l, mono, mono-s) and the two
-    // metadata sizes below them (; styles/metadata-step.test.ts says where they may
-    // go). The census above is the evidence that they are enough: no exception row.
-    expect(TYPE_SCALE_STEPS).toHaveLength(13)
+    // Every step is named once and is a size the tokens declare (lib/utils.test.ts holds the
+    // list to the token source); the census above is the evidence that the steps are enough:
+    // no exception row. A step added or retired with its token passes; a duplicate, or a
+    // step with no size behind it, does not (: a rule, not a count).
+    expect(new Set(TYPE_SCALE_STEPS).size).toBe(TYPE_SCALE_STEPS.length)
+    const tokens = readFileSync(
+      resolve(__dirname, '../styles/tokens.css'),
+      'utf8',
+    )
+    for (const step of TYPE_SCALE_STEPS)
+      expect(tokens, `--text-${step}`).toMatch(
+        new RegExp(`--text-${step}:\\s*[0-9.]+rem;`),
+      )
     expect(DECLARED).toEqual([])
   })
 

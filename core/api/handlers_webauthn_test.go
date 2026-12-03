@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,6 +38,8 @@ type softAuthenticator struct {
 	credID    []byte
 	aaguid    [16]byte
 	signCount uint32
+	// rpID is the relying party the authenticator data names; empty is testRPID.
+	rpID string
 }
 
 func newSoftAuthenticator(t *testing.T) *softAuthenticator {
@@ -58,8 +60,11 @@ func b64url(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 // coseKey renders the authenticator's public key as a COSE_Key (EC2 / ES256).
 func (a *softAuthenticator) coseKey(t *testing.T) []byte {
 	t.Helper()
-	x := a.key.PublicKey.X.FillBytes(make([]byte, 32))
-	y := a.key.PublicKey.Y.FillBytes(make([]byte, 32))
+	pub, err := a.key.PublicKey.Bytes() // uncompressed point: 0x04 || X || Y, 32 bytes each
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, y := pub[1:33], pub[33:]
 	cose, err := cbor.Marshal(map[int]any{
 		1: 2, 3: -7, -1: 1, -2: x, -3: y, // kty EC2, alg ES256, crv P-256
 	})
@@ -72,7 +77,11 @@ func (a *softAuthenticator) coseKey(t *testing.T) []byte {
 // authData builds authenticator data: rpIdHash || flags || signCount [|| attestedCredentialData].
 func (a *softAuthenticator) authData(t *testing.T, flags byte, attested bool) []byte {
 	t.Helper()
-	rpHash := sha256.Sum256([]byte(testRPID))
+	rpID := a.rpID
+	if rpID == "" {
+		rpID = testRPID
+	}
+	rpHash := sha256.Sum256([]byte(rpID))
 	out := append([]byte{}, rpHash[:]...)
 	out = append(out, flags)
 	count := make([]byte, 4)
@@ -163,6 +172,16 @@ func (a *softAuthenticator) assert(t *testing.T, options resp, flags byte, origi
 }
 
 // registerOK runs a full happy-path registration for the token's session.
+// confirmPassword proves the harness administrator's password for the session token
+// (POST /v1/auth/confirm-password): a passkey or code set up after the session signed in
+// meets the extra check for it only with this proof.
+func (h *harness) confirmPassword(token string) {
+	h.t.Helper()
+	if r := h.do("POST", "/v1/auth/confirm-password", token, map[string]any{"password": harnessAdminPass}, nil); r.code != http.StatusOK {
+		h.t.Fatalf("confirm password = %d %s", r.code, r.raw)
+	}
+}
+
 func registerOK(t *testing.T, h *harness, token string, soft *softAuthenticator) {
 	t.Helper()
 	opts := h.do("POST", "/v1/auth/webauthn/register/options", token, nil, nil)
@@ -195,6 +214,27 @@ func whoamiAAL(t *testing.T, h *harness, token string) (int, []string) {
 	return aal, amr
 }
 
+// TestPasskeyRegistrationAsksForNoAttestation: the options a person's browser gets to
+// make a passkey ask for no attestation. Asking for a direct one makes Firefox stop on
+// its own privacy question («wants extended information about your security key»)
+// before the passkey is made, at every registration, and nothing on the server reads
+// the authenticator's model.
+func TestPasskeyRegistrationAsksForNoAttestation(t *testing.T) {
+	h := newHarness(t)
+	token := h.adminLogin()
+	h.confirmPassword(token)
+	opts := h.do("POST", "/v1/auth/webauthn/register/options", token, nil, nil)
+	if opts.code != http.StatusOK {
+		t.Fatalf("register options = %d %s", opts.code, opts.raw)
+	}
+	pk, _ := opts.body["publicKey"].(map[string]any)
+	if pk["attestation"] != "none" {
+		t.Fatalf("creation options ask for attestation %v, want \"none\": %s", pk["attestation"], opts.raw)
+	}
+	// The passkey the browser then makes registers as before.
+	registerOK(t, h, token, newSoftAuthenticator(t))
+}
+
 // TestWebAuthnRegistrationAndStepUp is the happy path: a password
 // session (AAL1, amr [pwd]) registers an authenticator, runs the step-up
 // ceremony and reads back AAL3 + amr [pwd webauthn] through whoami — the exact
@@ -202,6 +242,7 @@ func whoamiAAL(t *testing.T, h *harness, token string) (int, []string) {
 func TestWebAuthnRegistrationAndStepUp(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 
 	aal, amr := whoamiAAL(t, h, token)
 	if aal != 1 || len(amr) != 1 || amr[0] != "pwd" {
@@ -273,6 +314,7 @@ func TestWebAuthnRegistrationAndStepUp(t *testing.T) {
 func TestWebAuthnUserVerificationRequired(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 
 	// Registration without UV is refused.
 	opts := h.do("POST", "/v1/auth/webauthn/register/options", token, nil, nil)
@@ -301,6 +343,7 @@ func TestWebAuthnUserVerificationRequired(t *testing.T) {
 func TestWebAuthnInvalidAssertionDenied(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	soft := newSoftAuthenticator(t)
 	registerOK(t, h, token, soft)
 
@@ -327,6 +370,7 @@ func TestWebAuthnInvalidAssertionDenied(t *testing.T) {
 func TestWebAuthnChallengeSingleUse(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	soft := newSoftAuthenticator(t)
 	registerOK(t, h, token, soft)
 
@@ -358,6 +402,7 @@ func TestWebAuthnChallengeSingleUse(t *testing.T) {
 func TestWebAuthnCloneDetectionDenied(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	soft := newSoftAuthenticator(t)
 	registerOK(t, h, token, soft)
 
@@ -384,6 +429,7 @@ func TestWebAuthnAdditionalRegistrationRequiresStepUp(t *testing.T) {
 	h := newHarness(t)
 	h.requirePasskeyStepUp()
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	first := newSoftAuthenticator(t)
 	registerOK(t, h, token, first) // bootstrap at AAL1
 
@@ -411,6 +457,7 @@ func TestWebAuthnCredentialLifecycle(t *testing.T) {
 	h := newHarness(t)
 	h.requirePasskeyStepUp()
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	soft := newSoftAuthenticator(t)
 	registerOK(t, h, token, soft)
 
@@ -470,6 +517,7 @@ func TestWebAuthnCredentialLifecycle(t *testing.T) {
 func TestWebAuthnRegisterWithName(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	soft := newSoftAuthenticator(t)
 
 	opts := h.do("POST", "/v1/auth/webauthn/register/options", token, nil, nil)
@@ -504,6 +552,7 @@ func TestWebAuthnRegisterWithName(t *testing.T) {
 func TestWebAuthnRename(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	soft := newSoftAuthenticator(t)
 	registerOK(t, h, token, soft)
 
@@ -545,6 +594,7 @@ func TestWebAuthnRename(t *testing.T) {
 func TestWebAuthnPrincipalGates(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 
 	if r := h.do("POST", "/v1/auth/webauthn/register/options", "", nil, nil); r.code != http.StatusUnauthorized {
 		t.Fatalf("anonymous options = %d, want 401", r.code)

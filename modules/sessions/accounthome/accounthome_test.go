@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -221,4 +221,70 @@ func TestAccountHome_RootPerEnvironmentAndModes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The home of a person's terminals of one session is beside the
+// person's own home, at the same depth, and its own for each person and session:
+// never the person's home, never another person's or another session's, and a
+// session that is not one name is refused.
+func TestAccountHome_SessionHomeIsBesideThePersons(t *testing.T) {
+	t.Parallel()
+	ana := Person{Tenant: "t1", User: "ana"}
+	own, err := ana.HomeRelative()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ana.SessionHomeRelative("run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(got, "/")
+	if len(parts) != 4 || parts[0] != PersonsDir || parts[1] != "t1" || !strings.HasPrefix(parts[2], ".") || parts[3] != UserDir {
+		t.Fatalf("SessionHomeRelative = %q; want %s/t1/.<name>/%s", got, PersonsDir, UserDir)
+	}
+	if got == own || strings.HasPrefix(got, own+"/") || strings.HasPrefix(own, got+"/") {
+		t.Fatalf("the session's home %q is, or nests with, the person's own %q", got, own)
+	}
+	again, _ := ana.SessionHomeRelative("run-1")
+	other, _ := ana.SessionHomeRelative("run-2")
+	luis, _ := Person{Tenant: "t1", User: "luis"}.SessionHomeRelative("run-1")
+	if again != got || other == got || luis == got {
+		t.Fatalf("session homes: again %q, other session %q, other person %q; want %q kept and the others apart", again, other, luis, got)
+	}
+	for _, bad := range []string{"", "..", ".x", "a/b"} {
+		if _, err := ana.SessionHomeRelative(bad); !errors.Is(err, ErrComponent) {
+			t.Fatalf("SessionHomeRelative(%q) = %v; want ErrComponent", bad, err)
+		}
+	}
+	if _, err := (Person{Tenant: "t1", User: ".x"}).SessionHomeRelative("run-1"); !errors.Is(err, ErrComponent) {
+		t.Fatalf("a person that is not one name: %v; want ErrComponent", err)
+	}
+}
+
+// The launchers of a person's own logins are beside the person's own home, in the
+// person's directory: never in the home, which the engine does not write, never in
+// another person's directory, and a person that is not one name is refused.
+func TestAccountHome_LaunchersAreBesideThePersonsHome(t *testing.T) {
+	t.Parallel()
+	ana := Person{Tenant: "t1", User: "ana"}
+	own, err := ana.HomeRelative()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ana.LaunchersRelative()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := PersonsDir + "/t1/ana/" + LaunchersDir; got != want {
+		t.Fatalf("LaunchersRelative = %q; want %q", got, want)
+	}
+	if got == own || strings.HasPrefix(got, own+"/") || strings.HasPrefix(own, got+"/") {
+		t.Fatalf("the launchers %q are, or nest with, the person's home %q", got, own)
+	}
+	if luis, _ := (Person{Tenant: "t1", User: "luis"}).LaunchersRelative(); luis == got {
+		t.Fatalf("two people share the launchers %q", got)
+	}
+	if _, err := (Person{Tenant: "t1", User: ".x"}).LaunchersRelative(); !errors.Is(err, ErrComponent) {
+		t.Fatalf("a person that is not one name: %v; want ErrComponent", err)
+	}
 }

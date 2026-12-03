@@ -1,17 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE SIDE PANEL (redesign §3.2): a column beside the work, 380 px (340 px at or below
-// 1360 px), and an overlay sheet over the work below 1100 px. The frame owns its place and
+// 1360 px), and an overlay sheet over the work below 1181 px. The frame owns its place and
 // its toggle; a page owns its content. A page declares a panel by rendering
 // `<SidePanelContent title=…>`: the frame then shows the toggle in the top bar and draws
 // the content in the panel, through a portal, so the page's state stays the page's.
 //
 // A page that declares nothing gets no panel and no toggle: the work keeps the width.
+import { usePreferencesStore } from '@/stores/preferences'
 import { PanelRight, X } from 'lucide-react'
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -39,7 +41,7 @@ const PANEL_PANE: ResizablePane = {
 }
 
 /** Below this width the panel is an overlay sheet over the work. */
-const OVERLAY_BELOW = 1100
+const OVERLAY_BELOW = 1181
 const OVERLAY_QUERY = `(max-width: ${OVERLAY_BELOW - 1}px)`
 
 interface SidePanelState {
@@ -48,6 +50,9 @@ interface SidePanelState {
   open: boolean
   host: HTMLElement | null
   panelId: string
+  /** True once after a person's open (toggle, picked row): the panel takes focus then.
+   * Reading it clears it. */
+  claimFocus: () => boolean
   declare: (title: string | null) => void
   setOpen: (open: boolean) => void
   setHost: (host: HTMLElement | null) => void
@@ -63,12 +68,36 @@ function startsOpen(): boolean {
 
 export function SidePanelProvider({ children }: { children: ReactNode }) {
   const [title, declare] = useState<string | null>(null)
-  const [open, setOpen] = useState(startsOpen)
+  const choice = usePreferencesStore((s) => s.panelOpen)
+  const saveChoice = usePreferencesStore((s) => s.setPanelOpen)
+  const open = choice ?? startsOpen()
+  const takeFocus = useRef(false)
+  const setOpen = useCallback(
+    (next: boolean) => {
+      takeFocus.current = next
+      saveChoice(next)
+    },
+    [saveChoice],
+  )
+  const claimFocus = useCallback(() => {
+    const want = takeFocus.current
+    takeFocus.current = false
+    return want
+  }, [])
   const [host, setHost] = useState<HTMLElement | null>(null)
   const panelId = useId()
   const value = useMemo(
-    () => ({ title, open, host, panelId, declare, setOpen, setHost }),
-    [title, open, host, panelId],
+    () => ({
+      title,
+      open,
+      host,
+      panelId,
+      claimFocus,
+      declare,
+      setOpen,
+      setHost,
+    }),
+    [title, open, host, panelId, claimFocus, setOpen],
   )
   return (
     <SidePanelContext.Provider value={value}>
@@ -117,15 +146,60 @@ export function SidePanelHost() {
   const area = useRef<HTMLElement | null>(null)
   const vars = usePaneVars(PANEL_PANE)
   const covers = !useMinWidth(OVERLAY_BELOW)
+  const claimFocus = panel?.claimFocus
+  const shown = Boolean(title && open && setOpen && setHost)
+  // Over the work the panel is modal, as a sheet is (WCAG 2.4.3, 2.4.11): everything else in
+  // the frame is inert, focus moves in when a person opens it and goes back when it closes.
+  // Opened on load it only makes the rest inert: focus is not moved on load.
+  useEffect(() => {
+    const el = aside.current
+    if (!shown || !el) return
+    const wantFocus = claimFocus?.() ?? false
+    if (!covers) return
+    // `covers` is the trigger; the browser's own answer is the gate.
+    if (typeof window.matchMedia !== 'function') return
+    if (!window.matchMedia(OVERLAY_QUERY).matches) return
+    const back = document.activeElement
+    const made: Element[] = []
+    const stop = el.closest('[data-slot="app-frame"]') ?? el.parentElement
+    let node: Element = el
+    for (let up = node.parentElement; up; up = node.parentElement) {
+      for (const sib of Array.from(up.children))
+        if (
+          sib !== node &&
+          !sib.hasAttribute('inert') &&
+          sib.getAttribute('data-slot') !== 'side-panel-scrim'
+        ) {
+          sib.setAttribute('inert', '')
+          made.push(sib)
+        }
+      if (up === stop) break
+      node = up
+    }
+    // Focus left in what just turned inert (the window narrowed under an open panel) would
+    // fall to the body: it comes into the panel, as a person's open brings it.
+    if (wantFocus || (back instanceof Element && back.closest('[inert]')))
+      el.focus()
+    return () => {
+      for (const sib of made) sib.removeAttribute('inert')
+      if (
+        back instanceof HTMLElement &&
+        back !== document.body &&
+        back.isConnected
+      )
+        back.focus()
+    }
+  }, [shown, covers, claimFocus])
   if (!title || !open || !setOpen || !setHost) return null
   const close = () => setOpen(false)
   return (
     <>
-      {/* Below 1100 px the panel covers the work; the scrim closes it. */}
+      {/* Below 1181 px the panel covers the work; the scrim closes it. */}
       <div
         aria-hidden
+        data-slot="side-panel-scrim"
         onClick={close}
-        className="absolute inset-0 z-10 hidden bg-scrim max-[1099px]:block"
+        className="absolute inset-0 z-10 hidden bg-scrim max-[1180px]:block"
       />
       <aside
         ref={(el) => {
@@ -138,15 +212,23 @@ export function SidePanelHost() {
         data-slot="side-panel"
         // Over the work it is a layer of its own, as a sheet is; beside it, it is not.
         data-layer={covers || undefined}
+        tabIndex={-1}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') close()
+          // A menu or dialog opened from the panel is portalled out of it; its Escape still
+          // bubbles here through React and is its own, not the panel's.
+          if (
+            e.key === 'Escape' &&
+            e.target instanceof Node &&
+            e.currentTarget.contains(e.target)
+          )
+            close()
         }}
         className={cn(
-          'relative flex min-h-0 w-[min(var(--panel-w),50%)] shrink-0 flex-col border-l border-line bg-canvas [--panel-w:380px] max-[1360px]:[--panel-w:340px]',
-          'max-[1099px]:absolute max-[1099px]:inset-y-0 max-[1099px]:right-0 max-[1099px]:z-20 max-[1099px]:w-[340px] max-[1099px]:max-w-full max-[1099px]:shadow-pop',
+          'relative flex min-h-0 w-[min(var(--panel-w),50%)] outline-none shrink-0 flex-col border-l border-line bg-canvas [--panel-w:380px] max-[1360px]:[--panel-w:340px]',
+          'max-[1180px]:absolute max-[1180px]:inset-y-0 max-[1180px]:right-0 max-[1180px]:z-20 max-[1180px]:w-[340px] max-[1180px]:max-w-full max-[1180px]:shadow-pop',
         )}
       >
-        {/* Overlay sheets (below 1100 px) keep their width: the handle is for the column. */}
+        {/* Overlay sheets (below 1181 px) keep their width: the handle is for the column. */}
         <PaneResizeHandle
           pane={PANEL_PANE}
           container={aside}
@@ -154,7 +236,7 @@ export function SidePanelHost() {
           target={aside}
           grow={-1}
           label={t('shell.panel.resize', { title })}
-          className="left-0 -translate-x-1/2 max-[1099px]:hidden"
+          className="left-0 -translate-x-1/2 max-[1180px]:hidden"
         />
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
           <h2 className="min-w-0 flex-1 truncate text-heading">{title}</h2>
@@ -162,7 +244,7 @@ export function SidePanelHost() {
             type="button"
             onClick={close}
             aria-label={t('shell.panel.close')}
-            className="grid size-8 place-items-center rounded-ctl text-text-2 outline-none hover:bg-hover hover:text-text focus-visible:ring-2 focus-visible:ring-focus"
+            className="grid size-8 place-items-center rounded-ctl text-text-2 hover:bg-hover hover:text-text"
           >
             <X aria-hidden className="size-4" />
           </button>
@@ -192,9 +274,13 @@ export function SidePanelToggle() {
       aria-controls={panel.open ? panel.panelId : undefined}
       aria-label={toggleName}
       title={toggleName}
-      className="grid size-8 shrink-0 place-items-center rounded-ctl text-text-2 outline-none hover:bg-hover hover:text-text focus-visible:ring-2 focus-visible:ring-focus aria-pressed:bg-active aria-pressed:text-text"
+      className="grid size-8 shrink-0 place-items-center rounded-ctl text-text-2 hover:bg-hover hover:text-text aria-pressed:bg-active aria-pressed:text-text max-[760px]:size-11"
     >
       <PanelRight aria-hidden className="size-4" />
     </button>
   )
+}
+
+export function useSidePanel() {
+  return useContext(SidePanelContext)
 }

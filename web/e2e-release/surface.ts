@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { globSync, readFileSync } from 'node:fs'
@@ -11,8 +11,9 @@ import {
 } from '@playwright/test'
 import auth from '../src/lib/i18n/locales/en/auth.json' with { type: 'json' }
 
-/** The release grammar: bare MAJOR.MINOR, the one scripts/release-first-hour.sh admits. */
-export const RELEASE_VERSION = /^\d+\.\d+$/
+/** The release grammar: bare MAJOR.MINOR.PATCH, the one scripts/release-first-hour.sh admits. */
+export const RELEASE_VERSION =
+  /^(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/
 
 /** The signed-in Settings > About version; public screens carry no identity. */
 const IDENTITY = '[data-testid="about-version"]'
@@ -329,6 +330,9 @@ export interface PageRequest {
   error?: string
 }
 
+/** What a request ended by the main frame's next document is said to have met. */
+const TORN_DOWN = 'the page loaded another document'
+
 /** A load over the console's target and what the page asked for while it waited. */
 export interface SlowLoad {
   load: string
@@ -369,25 +373,34 @@ export async function recordSlowLoads(
     if (!entry) return
     entry.status = response.status()
     entry.requestId = response.headers()['x-request-id']
-    // The browser reports neither a response nor a failure for a request in flight when the
-    // main frame loads another document, so without this it stays open for the rest of the
-    // run and is listed under every later slow load as one the page still waits on.
+    // A request in flight when the main frame loads another document is torn down. The
+    // browser reports it either not at all (it would stay open for the rest of the run, listed
+    // under every later slow load as one the page still waits on) or, as Chromium does now,
+    // as a failure, net::ERR_ABORTED, before or after this response. Both are said the
+    // same way: a request still open, or aborted after this document was asked for.
     if (!request.isNavigationRequest() || request.frame() !== page.mainFrame())
       return
     const closedAt = Date.now()
+    const asked = seen.get(request)?.start ?? closedAt
     for (const [other, open] of seen) {
-      if (other === request || open.end !== undefined) continue
-      open.end = closedAt
-      open.error = 'the page loaded another document'
+      if (other === request) continue
+      if (open.end === undefined) {
+        open.end = closedAt
+        open.error = TORN_DOWN
+      } else if (open.error === 'net::ERR_ABORTED' && open.end >= asked) {
+        open.error = TORN_DOWN
+      }
     }
   })
   page.on('requestfinished', (request) => {
     const entry = seen.get(request)
-    if (entry) entry.end = Date.now()
+    if (entry && entry.end === undefined) entry.end = Date.now()
   })
   page.on('requestfailed', (request) => {
     const entry = seen.get(request)
-    if (entry) {
+    // A request the next document already ended keeps what it met: Chromium reports its
+    // teardown as net::ERR_ABORTED after the new document's response.
+    if (entry && entry.error !== TORN_DOWN) {
       entry.end = Date.now()
       entry.error = request.failure()?.errorText
     }

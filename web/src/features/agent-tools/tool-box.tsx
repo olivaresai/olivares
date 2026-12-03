@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -21,6 +21,9 @@ export function ToolBox({
   driver,
   name,
   version,
+  source,
+  updateTo,
+  onUpdateTo,
   onUpdate,
   onDetails,
   updateDisabled,
@@ -30,7 +33,13 @@ export function ToolBox({
   driver: string
   name: string
   version?: string
-  /** Plan the latest release of the tool (the page's install review). */
+  /** Where the tool comes from, when not from its vendor alone: «ACP Registry». */
+  source?: string
+  /** A release newer than `version` that the engine knows exists: «Update to x». */
+  updateTo?: string
+  /** Review `updateTo` (the page's install review). */
+  onUpdateTo?: () => void
+  /** Plan the latest release of the tool, from the menu, while the newest is unknown. */
   onUpdate?: () => void
   updateDisabled?: boolean
   /** Open the install details sheet. */
@@ -50,7 +59,7 @@ export function ToolBox({
       data-testid={`tool-${driver}`}
       className="overflow-hidden rounded-card border border-line bg-surface"
     >
-      <div className="flex items-center gap-3 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         <ToolMark driver={driver} />
         <h2 id={id} className="text-body-l font-semibold text-text">
           {name}
@@ -58,7 +67,20 @@ export function ToolBox({
         {version ? (
           <span className="text-overline text-text-3">{version}</span>
         ) : null}
+        {source ? (
+          <span className="text-overline text-text-3">{source}</span>
+        ) : null}
         <span className="flex-1" />
+        {updateTo && onUpdateTo ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={updateDisabled}
+            onClick={onUpdateTo}
+          >
+            {t('tool.updateTo', { version: updateTo })}
+          </Button>
+        ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button

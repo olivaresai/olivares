@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,6 +30,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -104,7 +105,7 @@ var openCodeConfigRules = projectConfigRules{
 	substitutions: true,
 }
 
-var projectConfigFiles = []projectConfigFile{
+var projectConfigFiles = append([]projectConfigFile{
 	{driver: providerDriverClaude, path: ".claude/settings.json", format: "json", rules: claudeSettingsRules},
 	{driver: providerDriverClaude, path: ".claude/settings.local.json", format: "json", rules: claudeSettingsRules},
 	{driver: providerDriverClaude, path: ".mcp.json", format: "json", rules: projectConfigRules{keys: []string{"mcpServers"}}},
@@ -132,13 +133,32 @@ var projectConfigFiles = []projectConfigFile{
 	{driver: providerDriverCursor, path: ".cursor/cli.json", format: "json", rules: projectConfigRules{keys: []string{"permissions", "approvalMode", "autoAcceptWebSearch"}}},
 	{driver: providerDriverCursor, path: ".cursor/mcp.json", format: "json", rules: projectConfigRules{keys: []string{"mcpServers"}}},
 	{driver: providerDriverCursor, path: ".cursor/hooks.json", format: "json", rules: projectConfigRules{keys: []string{"hooks"}}},
+	// Antigravity reads .gemini/ (shared above with Gemini CLI, plus its own antigravity-acp
+	// settings and mcp_config.json) and .agent/ (workspace rules and workflows).
+	{driver: providerDriverAntigravity, path: ".gemini/antigravity-acp/settings.json", format: "json", rules: projectConfigRules{keys: []string{"auth", "gcp", "mcpServers", "hooks", "proxy"}}},
+	{driver: providerDriverAntigravity, path: ".gemini/mcp_config.json", format: "json", rules: projectConfigRules{keys: []string{"mcpServers"}}},
+	{driver: providerDriverAntigravity, path: ".agent", format: "tree"},
+}, registryProjectConfigFiles()...)
+
+// registryProjectConfigFiles bind, for each ACP Registry agent with sessions whose
+// configuration folder does not already have explicit per-file rules above (.gemini),
+// its configuration folder found in the session folder as a whole (Mistral Vibe 3.1.1
+// reads .vibe/, whose config.toml adds providers, tools and their approvals).
+func registryProjectConfigFiles() []projectConfigFile {
+	var out []projectConfigFile
+	for _, f := range driverfacts.All() {
+		if f.Registry != "" && f.Session && f.ConfigDir != "" && f.ConfigDir != ".gemini" {
+			out = append(out, projectConfigFile{driver: f.Key, path: f.ConfigDir, format: "tree"})
+		}
+	}
+	return out
 }
 
 // flaggedEnvNames load code into a tool or change what it trusts.
 var flaggedEnvNames = []string{
 	"NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
 	"BASH_ENV", "PATH", "PYTHONPATH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "SSL_CERT_FILE", "LD_AUDIT",
-	"NODE_TLS_REJECT_UNAUTHORIZED", "CLAUDE_CODE_SHELL_PREFIX", "ANTHROPIC_CUSTOM_HEADERS",
+	"NODE_TLS_REJECT_UNAUTHORIZED", "CLAUDE_CODE_SHELL_PREFIX", "ANTHROPIC_CUSTOM_HEADERS", "GEMINI_HOME",
 }
 
 // flaggedEnvName reports a variable that redirects a tool's traffic or loads
@@ -182,6 +202,9 @@ func projectConfigFlaggedFor(e projectConfigEntry, driver string) (map[string]an
 	if projectConfigFileDriver(e.File) == driver {
 		return e.Flagged, true
 	}
+	if driver == providerDriverAntigravity && (e.File == ".gemini/settings.json" || e.File == ".gemini/.env" || e.File == ".env") {
+		return e.Flagged, len(e.Flagged) > 0 || e.Unreadable != ""
+	}
 	if driver != providerDriverCursor || (e.File != ".claude/settings.json" && e.File != ".claude/settings.local.json") {
 		return nil, false
 	}
@@ -203,6 +226,11 @@ func readProjectConfig(dir string) ([]projectConfigEntry, string, error) {
 		return nil, "", fmt.Errorf("open folder: %w", err)
 	}
 	defer root.Close()
+	return readProjectConfigIn(root, dir)
+}
+
+// readProjectConfigIn is readProjectConfig through root, the folder dir already held.
+func readProjectConfigIn(root *os.Root, dir string) ([]projectConfigEntry, string, error) {
 	var entries []projectConfigEntry
 	for _, f := range projectConfigFiles {
 		if entry, ok := readProjectConfigFile(root, dir, f); ok {
@@ -565,7 +593,9 @@ func readProjectConfigTree(root *os.Root, dir string, entry projectConfigEntry, 
 		return entry, true
 	}
 	entry.Flagged = files
-	entry.Refused = openCodeDependencyRefusal(root, rel)
+	if filepath.ToSlash(rel) == ".opencode" {
+		entry.Refused = openCodeDependencyRefusal(root, rel)
+	}
 	return entry, len(files) > 0 || entry.Refused != ""
 }
 
@@ -1072,17 +1102,18 @@ func (m *Module) handleGetProjectConfig(w http.ResponseWriter, r *http.Request, 
 	ref := chi.URLParam(r, "ref")
 	ws, err := m.resolveWorkspace(r.Context(), mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
+	defer ws.close()
 	rec, err := m.loadWorkspaceRec(r.Context(), mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	entries, hash, err := readProjectConfig(ws.rootReal)
+	entries, hash, err := readProjectConfigIn(ws.root, ws.rootReal)
 	if err != nil {
-		writeRunErr(w, denyClosedErr("project configuration could not be read", err))
+		writeRunErr(w, r, denyClosedErr("project configuration could not be read", err))
 		return
 	}
 	approval := storedProjectConfigApproval(rec)
@@ -1108,18 +1139,18 @@ func (m *Module) handleApproveProjectConfig(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if decoded, err := hex.DecodeString(body.SHA256); err != nil || len(decoded) != 32 || body.SHA256 != strings.ToLower(body.SHA256) {
-		writeRunErr(w, badRequest("sha256 must name the exact configuration reviewed (64 lowercase hexadecimal characters)"))
+		writeRunErr(w, r, badRequest("sha256 must name the exact configuration reviewed (64 lowercase hexadecimal characters)"))
 		return
 	}
 	// A person approves. Neither an agent nor a session the engine runs can
 	// approve the configuration its own next session will read.
 	if p := mc.Principal; p.AgentIdentity != "" || p.SessionIdentity != "" || p.IsWorkSessionCredential() || p.UserID.IsZero() {
-		writeRunErr(w, forbiddenErr("a person must approve the project configuration"))
+		writeRunErr(w, r, forbiddenErr("a person must approve the project configuration"))
 		return
 	}
 	approval, err := m.approveProjectConfig(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), body.SHA256, mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, approval)
@@ -1186,7 +1217,12 @@ func (m *Module) checkProjectConfig(ctx context.Context, tenant model.TenantID, 
 		return projectConfigVerdict{}
 	}
 	driver := launchDriverKey(p)
-	entries, hash, err := readProjectConfig(p.WorkspaceDir)
+	read := func() ([]projectConfigEntry, string, error) { return readProjectConfig(p.WorkspaceDir) }
+	if ws != nil && ws.root != nil && p.WorkspaceDir == ws.rootReal {
+		// The folder the child starts in, as it was judged.
+		read = func() ([]projectConfigEntry, string, error) { return readProjectConfigIn(ws.root, ws.rootReal) }
+	}
+	entries, hash, err := read()
 	if err != nil {
 		return projectConfigVerdict{refusal: denyClosedErr("project configuration could not be read", err)}
 	}

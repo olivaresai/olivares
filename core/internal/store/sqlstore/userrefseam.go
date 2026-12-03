@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,14 +33,14 @@ import (
 // ordinary counted reference, and readiness reports it.
 
 // memberBoundColumns are the counted columns, as kind.column, whose member-bound
-// declaration the store honours.
+// declaration the store honors.
 var memberBoundColumns = map[string]bool{
 	"sessions.message_delivery.recipient_ref":           true,
 	"sessions.message_audience_recipient.recipient_ref": true,
 }
 
 // memberBoundColumn reports whether f of desc is a member-bound declaration the
-// store honours.
+// store honors.
 func memberBoundColumn(desc model.EntityDescriptor, f model.FieldSpec) bool {
 	return f.Principal != nil && f.Principal.MemberBound && memberBoundColumns[string(desc.Kind)+"."+f.Name]
 }

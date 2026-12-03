@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // This file ingests the Compliance API DIRECTORY (the orgs/users/roles/groups
@@ -179,10 +179,7 @@ func (s *Source) gatherDirectory(ctx context.Context, sink sdk.Sink) error {
 	// content exists, without the connector ever downloading or persisting customer
 	// content. A 403 (scope absent) degrades to a single honest note; a transport
 	// error propagates for retry.
-	if err := s.gatherContentInventory(ctx, sink, at); err != nil {
-		return err
-	}
-	return nil
+	return s.gatherContentInventory(ctx, sink, at)
 }
 
 // gatherGroups pages the parent-wide group list and emits the group inventory + the

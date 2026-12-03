@@ -36,9 +36,8 @@
 /sdk/                           @olivaresai/maintainers
 /connectors/                    @olivaresai/maintainers
 
-# NOTE: the commercial, additive Enterprise Edition (LicenseRef-Olivares-Commercial)
-# is maintained in a separate, private repository — not in this public repo, and not
-# a destination for community contributions (see GOVERNANCE.md).
+# The private commercial implementation (LicenseRef-Olivares-Commercial) has its own
+# repository and maintainers. See GOVERNANCE.md for how to contribute here.
 
 # --- Licensing, governance & security: change with extra care --------------
 # These define the legal and trust boundary of the project; route them to the

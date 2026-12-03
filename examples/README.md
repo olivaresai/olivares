@@ -1,7 +1,7 @@
 # Examples
 
 Copy-paste paths by scenario, each **run against the current `olivares`
-binary** and validated in CI — no speculative snippets. Start with the
+binary** and validated in CI. No speculative snippets. Start with the
 [5-minute quickstart](../docs-site/src/content/docs/start/quickstart.md) (install →
 R/RW access map → permitted-vs-observed drift); the examples here pick up where it
 ends, one real scenario at a time.
@@ -11,9 +11,9 @@ ends, one real scenario at a time.
 | Example | What it shows | Surface |
 |---|---|---|
 | [**govern-claude-code/**](./govern-claude-code/) | Govern an agent's tool-calls: **allow / deny / rewrite** a Claude Code `PreToolUse` call before it runs, deny-closed and audited. | hooks PEP |
-| [**otel-genai-ingest/**](./otel-genai-ingest/) | Send vendor-neutral OpenTelemetry **GenAI** (`gen_ai.*`) telemetry from any framework and watch it become attributed **cost** in FinOps (cost read-back is a Business feature). | OTLP GenAI |
-| [**build-a-connector/**](./build-a-connector/) | Scaffold, build, test and boundary-check **your first connector** — offline, never importing `/core`. | connector SDK |
-| [**bring-your-own-protocol/**](./bring-your-own-protocol/) | Turn a **proprietary in-house protocol** (a fictional FabWorks ERP) into a governed content source: scaffold, fill, sign, and prove deny-closed admission — fully offline. | content-source SDK |
+| [**otel-genai-ingest/**](./otel-genai-ingest/) | Send vendor-neutral OpenTelemetry **GenAI** (`gen_ai.*`) telemetry from any framework and watch it become attributed **cost** in FinOps (cost read-back is an Olivares AI Business feature). | OTLP GenAI |
+| [**build-a-connector/**](./build-a-connector/) | Scaffold, build, test and boundary-check **your first connector**, offline, never importing `/core`. | connector SDK |
+| [**bring-your-own-protocol/**](./bring-your-own-protocol/) | Turn a **proprietary in-house protocol** (a fictional FabWorks ERP) into a governed content source: scaffold, fill, sign, and prove deny-closed admission, fully offline. | content-source SDK |
 
 Each directory has a `README.md` and a `smoke.sh` that runs the documented steps and
 asserts the outcome. Run one:
@@ -37,19 +37,19 @@ task smoke:examples
 
 ## Already covered elsewhere (don't duplicate)
 
-These scenarios ship as first-class assets — the examples above deliberately don't
+These scenarios ship as first-class assets. The examples above deliberately don't
 re-implement them:
 
-- **Run it** — single-node and real-Postgres Docker Compose stacks in
+- **Run it**: single-node and real-Postgres Docker Compose stacks in
   [`deploy/compose/`](../deploy/compose/); Helm chart in
-  Business deployment documentation;
+  Olivares AI Business deployment documentation;
   flat `kubectl apply` manifest at
-  Business deployment documentation.
-- **Manage as code** — the Terraform/OpenTofu provider, with its own standard
+  Olivares AI Business deployment documentation.
+- **Manage as code**: the Terraform/OpenTofu provider, with its own standard
   `examples/{provider,resources,data-sources}` layout, lives in
-  Business deployment source and documentation; GitOps
-  (ArgoCD/Flux) reconciliation in Business deployment documentation.
-- **Author policy** — managed-settings, hooks and Cedar/ABAC policy authoring are
+  Olivares AI Business deployment source and documentation; GitOps
+  (ArgoCD/Flux) reconciliation in Olivares AI Business deployment documentation.
+- **Author policy**: managed-settings, hooks and Cedar/ABAC policy authoring are
   documented under the [docs site how-to guides](../docs-site/src/content/docs/how-to/).
 
 ## Conventions

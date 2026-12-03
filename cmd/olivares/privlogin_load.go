@@ -1,6 +1,6 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,7 +26,7 @@ func loadPIVConfig(getenv func(string) string, _ *slog.Logger) (*auth.PIVConfig,
 	if err := loadOperatorJSONConfig("OLIVARES_PIV_CONFIG", path, &config); err != nil {
 		return nil, err
 	}
-	return nil, fmt.Errorf("OLIVARES_PIV_CONFIG=%q requires Business Identity & Scale; this build cannot serve smart-card sign-in", path)
+	return nil, fmt.Errorf("OLIVARES_PIV_CONFIG=%q requires Olivares AI Business Identity & Scale; this build cannot serve smart-card sign-in", path)
 }
 
 func configurePIVTLS(*http.Server, *auth.PIVConfig, bool, *slog.Logger) {}

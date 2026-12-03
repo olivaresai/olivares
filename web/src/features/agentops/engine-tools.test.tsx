@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,18 +6,10 @@
 // /v1/m/sessions/tools); the fixture is that answer, held to it by
 // modules/sessions/tools_api_test.go. A row the engine adds reaches the New session form
 // with no console change.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { createTestQueryClient, renderWithProviders } from '@/test/intel'
+import { screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    can: () => true,
-    isSuperadmin: true,
-    activeTenant: 'tnt-a',
-  }),
-}))
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
   useRouterState: () => '',
@@ -30,20 +22,20 @@ vi.mock('@/features/first-hour/api', async (orig) => ({
   },
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { readinessOf } from '@/features/first-hour/readiness.fixture'
 import { StartSessionForm } from '@/features/first-hour/first-hour'
 import { providersApi } from '@/features/providers/api'
 import { http } from '@/lib/api'
 import { useTenantStore } from '@/stores/tenant'
 import engineTools from './engine-tools.fixture.json'
-import { engineToolsQuery } from './api'
+import { engineToolsQuery } from '@/lib/api/sessions/api'
 import {
   sessionTools,
   setEngineTools,
   toolName,
   type EngineTool,
-} from './engine-tools'
+} from '@/lib/api/sessions/engine-tools'
 
 /** A tool row the engine could add to core/driverfacts; the console has never heard of it. */
 const NEW_TOOL: EngineTool = {
@@ -55,6 +47,7 @@ const NEW_TOOL: EngineTool = {
   color: '#888892',
   session: true,
   bindings: [{ kind: 'openai', egress: 'configured-endpoint' }],
+  assigned_skill_kinds: [],
 }
 
 describe("the engine's tool table", () => {
@@ -76,13 +69,20 @@ describe("the engine's tool table", () => {
       'opencode',
       'gemini-cli',
       'cursor',
+      'antigravity',
+      'muse-code',
+      'qwen-code',
+      'mistral-vibe',
+      'kimi-code',
+      'glm-agent',
+      'github-copilot',
     ])
   })
 
   it('is read from the engine, and an answer that is not a tool list is refused', async () => {
     const get = vi.spyOn(http, 'get')
     get.mockResolvedValueOnce({ tools: [NEW_TOOL] })
-    await new QueryClient().fetchQuery(engineToolsQuery('tnt-a'))
+    await createTestQueryClient().fetchQuery(engineToolsQuery('tnt-a'))
     expect(get).toHaveBeenCalledWith('/v1/m/sessions/tools')
     expect(toolName('hermes')).toBe('Hermes Agent')
     for (const answer of [
@@ -93,8 +93,8 @@ describe("the engine's tool table", () => {
     ]) {
       get.mockResolvedValueOnce(answer)
       await expect(
-        new QueryClient().fetchQuery(engineToolsQuery('tnt-a')),
-      ).rejects.toThrow('The engine did not list its tools.')
+        createTestQueryClient().fetchQuery(engineToolsQuery('tnt-a')),
+      ).rejects.toThrow('engine_tools_not_listed')
     }
     // A refused answer leaves the last good table in place.
     expect(toolName('hermes')).toBe('Hermes Agent')
@@ -125,23 +125,20 @@ describe('a tool the engine adds', () => {
     vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
       readinessOf({ hermes: 'own_login' }),
     )
-    render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <StartSessionForm />
-      </QueryClientProvider>,
-    )
-    // The Tool choice is a dropdown: open it, then the tool is an option by its name.
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('combobox', { name: 'Tool' }))
+    renderWithProviders(<StartSessionForm />, {
+      auth: {
+        can: () => true,
+        isSuperadmin: true,
+        activeTenant: 'tnt-a',
+      },
+    })
+    // The Tool choice is a segmented control of the tools' marks: each tool is a radio by
+    // its name.
     expect(
-      await screen.findByRole('option', { name: 'Hermes Agent' }),
+      await screen.findByRole('radio', { name: 'Hermes Agent' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('option', { name: 'Claude Code' }),
+      screen.getByRole('radio', { name: 'Claude Code' }),
     ).toBeInTheDocument()
   })
 })

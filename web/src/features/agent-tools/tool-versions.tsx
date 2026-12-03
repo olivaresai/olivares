@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
@@ -6,7 +6,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useTenantStore } from '@/stores/tenant'
 import { agentToolsApi, agentToolsKeys } from './api'
@@ -82,7 +82,7 @@ function VersionSelection({
     invalidateKeys: [pinKey],
     successMessage: t('versions.saved'),
     onDone: () => setAction(null),
-    stepUpAction: 'console',
+    stepUpAction: 'agentTools',
   })
   const remove = usePrivilegedMutation<string>({
     mutationFn: (release, authority) =>
@@ -90,7 +90,7 @@ function VersionSelection({
     invalidateKeys: [agentToolsKeys.all],
     successMessage: t('versions.removed'),
     onDone: () => setAction(null),
-    stepUpAction: 'console',
+    stepUpAction: 'agentTools',
   })
   const available = [
     ...new Set(

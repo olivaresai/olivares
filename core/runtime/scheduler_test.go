@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -234,7 +235,7 @@ func TestPollSourceBackoffJitterWithinBand(t *testing.T) {
 			if got.base != wantBase[i] || got.wait != wantWait[i] {
 				t.Errorf("retry %d = base %s wait %s, want base %s wait %s", i, got.base, got.wait, wantBase[i], wantWait[i])
 			}
-		case <-time.After(2 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("timed out waiting for jitter sample %d", i)
 		}
 	}
@@ -273,7 +274,10 @@ func TestOneShotSourceUnchanged(t *testing.T) {
 }
 
 // TestStopReturnsWhenGatherIgnoresCancellation exercises Stop's timeout-drain
-// arm: a wedged Gather cannot prevent the rest of teardown from completing.
+// arm: a wedged Gather cannot prevent the rest of teardown from completing. Stop
+// returns within its bound and names the sources it stopped waiting for: the
+// wedged goroutine is still running, so a nil Stop would let a caller close what
+// the source uses as if it had stopped.
 func TestStopReturnsWhenGatherIgnoresCancellation(t *testing.T) {
 	rt := New(Options{Logger: quietScheduler()})
 	src := &wedgedSource{
@@ -291,21 +295,21 @@ func TestStopReturnsWhenGatherIgnoresCancellation(t *testing.T) {
 		t.Fatal("wedged Gather never started")
 	}
 
-	stopCtx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	// The sources wait half the bound (sourcesShare); the other half, 500 ms, is the teardown's,
+	// where the wedged source's Close runs before Stop returns. The ceiling only catches a hang.
+	const bound = time.Second
+	stopCtx, cancel := context.WithTimeout(context.Background(), bound)
 	defer cancel()
-	started := time.Now()
 	stopDone := make(chan error, 1)
 	go func() { stopDone <- rt.Stop(stopCtx) }()
 	select {
 	case err := <-stopDone:
-		if err != nil {
-			t.Fatalf("Stop: %v", err)
+		if err == nil || !strings.Contains(err.Error(), "the sources did not stop within the stop bound") ||
+			!errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Stop = %v, want the sources named as not stopped, past the bound", err)
 		}
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("Stop remained blocked after its context deadline")
-	}
-	if elapsed := time.Since(started); elapsed >= 500*time.Millisecond {
-		t.Fatalf("Stop returned after %s, want bounded below 500ms", elapsed)
+	case <-time.After(testHangBound):
+		t.Fatalf("Stop remained blocked %s past its %s bound", testHangBound, bound)
 	}
 	cs, ok := statusByName(rt, src.name)
 	if !ok {
@@ -354,6 +358,48 @@ func TestSchedulePeriodicRunsImmediatelyAndRepeats(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 	if got := runs.Load(); got != settled {
 		t.Errorf("periodic job ran %d more times after Stop (want 0)", got-settled)
+	}
+}
+
+// TestJobGateSkipsAJobWhileItsModuleIsOff proves a job scheduled at boot runs only
+// while the gate says its module is active, and starts running the moment the gate
+// flips, without a restart of the runtime.
+func TestJobGateSkipsAJobWhileItsModuleIsOff(t *testing.T) {
+	rt := New(Options{Logger: quietScheduler()})
+	var on atomic.Bool
+	rt.SetJobGate(func(name string) bool { return name != "gated" || on.Load() })
+	var gated, open atomic.Int64
+	for name, runs := range map[string]*atomic.Int64{"gated": &gated, "open": &open} {
+		runs := runs
+		if err := rt.SchedulePeriodic(name, 10*time.Millisecond, false, func(context.Context) error {
+			runs.Add(1)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rt.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = rt.Stop(stopCtx)
+	}()
+	for open.Load() < 3 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := gated.Load(); got != 0 {
+		t.Fatalf("a job whose module is off ran %d times, want 0", got)
+	}
+	on.Store(true)
+	deadline := time.After(2 * time.Second)
+	for gated.Load() < 1 {
+		select {
+		case <-deadline:
+			t.Fatal("the job did not start after its module came on")
+		case <-time.After(5 * time.Millisecond):
+		}
 	}
 }
 
@@ -414,7 +460,7 @@ func TestIngestLiftsObservationOntoBus(t *testing.T) {
 		if e.ID == "" {
 			t.Error("runtime should stamp an event ID on ingest")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("pushed observation never reached the bus subscriber")
 	}
 }

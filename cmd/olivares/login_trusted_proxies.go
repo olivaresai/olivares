@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,7 +12,7 @@ import (
 
 const envLoginTrustedProxies = "OLIVARES_LOGIN_TRUSTED_PROXIES"
 
-const loginTrustedProxiesFlagHelp = "comma-separated proxy CIDRs trusted for the password-login throttle's X-Forwarded-For address only (default $OLIVARES_LOGIN_TRUSTED_PROXIES; empty trusts none). An explicit empty flag clears the environment setting; policy, session and audit keep the transport peer"
+const loginTrustedProxiesFlagHelp = "comma-separated proxy CIDRs trusted to supply X-Forwarded-For for the password-login throttle's address and X-Forwarded-Host/X-Forwarded-Proto for the address a request came to (default $OLIVARES_LOGIN_TRUSTED_PROXIES; empty trusts none and ignores those headers). An explicit empty flag clears the environment setting; policy, session and audit keep the transport peer"
 
 // loginProxyOptions carries flag presence separately from its value. resolved is
 // set before startup writes and prevents a downstream environment read.

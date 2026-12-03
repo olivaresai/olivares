@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Runs OpenSSF Scorecard analysis and uploads its security findings as SARIF.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # OpenSSF Scorecard (SCP-07). Runs on the public GitHub repository — Scorecard
@@ -32,7 +33,7 @@ jobs:
     # skips cleanly; it runs for real on the public repository, on a push or a
     # branch-protection change, and on the schedule only where CI_NIGHTLIES=true.
     if: github.repository == 'olivaresai/olivares' && (github.event_name != 'schedule' || vars.CI_NIGHTLIES == 'true')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       security-events: write # upload SARIF to the code-scanning dashboard
       id-token: write # OIDC for publish_results (required for the badge)
@@ -45,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: "Run analysis"
-        uses: ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e # v2.5.0
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:
           results_file: results.sarif
           results_format: sarif
@@ -68,6 +69,6 @@ jobs:
           retention-days: 1
 
       - name: "Upload to code-scanning"
-        uses: github/codeql-action/upload-sarif@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: results.sarif

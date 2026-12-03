@@ -1,0 +1,24 @@
+# The lines of web/e2e* that name the fixed-sleep call, per file (scripts/check-playwright-sleeps.py).
+# `<count> <path under web/>`. A file not listed has none. It only falls: lower a line, or delete it at 0,
+# when a sleep is replaced by a wait on state. The sum stays below 49.
+2 e2e-communications/administration.spec.ts
+1 e2e-communications/journey.spec.ts
+1 e2e/community-no-501.spec.ts
+1 e2e/console-func-l4.spec.ts
+1 e2e/console-wide-standard.spec.ts
+2 e2e/demo-graph.spec.ts
+2 e2e/dictation.spec.ts
+1 e2e/docs-capture-helpers.ts
+1 e2e/docs-captures.spec.ts
+4 e2e/launch-states.spec.ts
+3 e2e/navigation-places.spec.ts
+4 e2e-release/surface.spec.ts
+1 e2e/session-long-scroll.spec.ts
+1 e2e/session-messages.spec.ts
+1 e2e/session-slash-menu.spec.ts
+1 e2e/settings-sections.spec.ts
+1 e2e/shell-import-recovery.spec.ts
+1 e2e/shell-status-bar.spec.ts
+1 e2e-visual/a11y.spec.ts
+1 e2e-visual/admin-fold.spec.ts
+1 e2e-visual/at-run.ts

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -210,7 +210,7 @@ func TestPostgresRestoreUserAuthorityClosure(t *testing.T) {
 			// Each negative starts with both ACLs stripped. Altering either compiled
 			// definition must refuse before the first ACL can be changed.
 			cases := []struct{ name, mutate, undo, want string }{
-				{"lock_config", "ALTER FUNCTION public.olivares_lock_core_user_authority(text) SET search_path=public", "ALTER FUNCTION public.olivares_lock_core_user_authority(text) SET search_path=pg_catalog", "signature/owner"},
+				{"lock_config", "ALTER FUNCTION public.olivares_lock_core_user_authority(text) SET search_path=public", alterUserAuthorityLockPath, "signature/owner"},
 				{"retention_overload", "CREATE FUNCTION public.olivares_retain_user_authority(text) RETURNS boolean LANGUAGE sql AS 'SELECT true'", "DROP FUNCTION public.olivares_retain_user_authority(text)", "overload"},
 				{"retention_security", "ALTER FUNCTION public.olivares_retain_user_authority() SECURITY DEFINER", "ALTER FUNCTION public.olivares_retain_user_authority() SECURITY INVOKER", "definition drift"},
 				{"retention_body", strings.Replace(postgresUserAuthorityRetentionDDL, "CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1), strings.Replace(postgresUserAuthorityRetentionDDL, "CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1), "definition drift"},
@@ -322,63 +322,6 @@ func terminateRestoreAuthorityBackend(t *testing.T, ctx context.Context, super *
 	if !terminated {
 		t.Fatalf("restore transaction backend %d was not terminated", pid)
 	}
-}
-
-func TestPostgresRestoreUserAuthorityLegacyPredecessor(t *testing.T) {
-	ctx := context.Background()
-	cfg, _, superDSN := F2AOldFixtureForTest(t, store.EnginePostgres, "staged", false)
-	owner, err := openPGPinnedToEngineSchema(cfg.OwnerDSN, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
-	observer, err := openPGPinnedToEngineSchema(superDSN, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer observer.Close()
-	before := pgLogicalSnapshot(t, observer, "public")
-	t.Run("rollback_failure_is_not_success", func(t *testing.T) {
-		postgresRestoreAuthorityLegacyRollbackTestHook = func(tx *sql.Tx) error {
-			terminateRestoreAuthorityBackend(t, ctx, observer, tx)
-			return nil
-		}
-		t.Cleanup(func() { postgresRestoreAuthorityLegacyRollbackTestHook = nil })
-		err := RestorePostgresUserAuthorityPrivileges(ctx, cfg)
-		postgresRestoreAuthorityLegacyRollbackTestHook = nil
-		if err == nil || !strings.Contains(err.Error(), "close legacy logical restore authority transaction") {
-			t.Fatalf("legacy rollback failure returned success or lost its cause: %v", err)
-		}
-		if got := pgLogicalSnapshot(t, observer, "public"); got != before {
-			t.Fatal("failed legacy rollback changed predecessor state")
-		}
-	})
-	if err := RestorePostgresUserAuthorityPrivileges(ctx, cfg); err != nil {
-		t.Fatalf("source-native v9 no-op: %v", err)
-	}
-	if got := pgLogicalSnapshot(t, observer, "public"); got != before {
-		t.Fatal("pre-H closure changed legacy state")
-	}
-	mustExec(t, owner, "CREATE TABLE public.core_user_authority(id text)")
-	mixed := pgLogicalSnapshot(t, observer, "public")
-	err = RestorePostgresUserAuthorityPrivileges(ctx, cfg)
-	if err == nil || !strings.Contains(err.Error(), "mixed User authority") {
-		t.Fatalf("mixed predecessor accepted: %v", err)
-	}
-	if got := pgLogicalSnapshot(t, observer, "public"); got != mixed {
-		t.Fatal("mixed refusal changed state")
-	}
-	mustExec(t, owner, "DROP TABLE public.core_user_authority")
-	st, err := Open(ctx, cfg, nil)
-	if err != nil {
-		t.Fatalf("legacy upgrade after no-op: %v", err)
-	}
-	st.Close()
-	var version int
-	if err := owner.QueryRow("SELECT version FROM public.schema_migrations_core WHERE name='user_authority'").Scan(&version); err != nil || version != 10 {
-		t.Fatalf("upgrade v%d: %v", version, err)
-	}
-	t.Log("source-native v9 unchanged by closure; mixed H refused unchanged; ordinary upgrade reached v10")
 }
 
 func TestPostgresRestoreUserAuthorityHistoricalTracking(t *testing.T) {

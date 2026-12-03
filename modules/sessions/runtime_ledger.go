@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -76,7 +76,16 @@ const (
 	// obsHandleLostUnconfirmed: orphan recovery made the row terminal after losing
 	// the handle. reconcileTerminal says so itself and P1 keeps that distinction.
 	obsHandleLostUnconfirmed = "handle_lost_unconfirmed"
+	// obsProcessNotFound: a later reading of an ended run whose exit was not observed
+	// found no process with the identity the run recorded of it (process_identity.go).
+	// It is recorded by its own event (runEventProcessNotFound), never by a transition,
+	// and settles the run's process as no observed exit does not.
+	obsProcessNotFound = "process_not_found"
 )
+
+// runEventProcessNotFound is the event that records obsProcessNotFound on an ended run
+// without changing its state.
+const runEventProcessNotFound = "process_not_found"
 
 // runtimeTerminalEvidence is one complete observation of a retired generation.
 // launchID is the canonical parsed model.ID; it is zero only for a legacy orphan
@@ -111,9 +120,10 @@ func (e *runtimeTerminalEvidence) validate() error {
 			return fmt.Errorf("%w: %s requires the retired runtime launch id",
 				errInvalidTerminalEvidence, e.observation)
 		}
-	case obsHandleLostUnconfirmed:
+	case obsHandleLostUnconfirmed, obsProcessNotFound:
 		// An unbound legacy recovery is the ONLY case allowed to omit the id, and it
-		// is stored as NULL rather than a zero UUID.
+		// is stored as NULL rather than a zero UUID; the absence found later names the
+		// launch that recovery retired, or none when it named none.
 	case "":
 		return fmt.Errorf("%w: an observation is required", errInvalidTerminalEvidence)
 	default:
@@ -123,6 +133,14 @@ func (e *runtimeTerminalEvidence) validate() error {
 	return nil
 }
 
+// processNotFoundEvent reports the one event that carries an observation without a
+// transition: the absence of an ended run's unobserved process, which changes no state.
+func processNotFoundEvent(in runEventInput) bool {
+	return in.event == runEventProcessNotFound && in.terminalEvidence != nil &&
+		in.terminalEvidence.observation == obsProcessNotFound &&
+		in.fromState == in.toState && runEnded(model.Record{colState: in.toState})
+}
+
 // appendRunEvent seals one transition in both ledgers within the caller's
 // transaction and returns the per-session sequence number assigned to it (the
 // run row stores it as last_event_seq, an O(1) anchor for per-session reads).
@@ -130,15 +148,38 @@ func appendRunEvent(ctx context.Context, sc store.Scope, in runEventInput) (int6
 	if in.accessStopCause > accessStopCredentialExpired || (in.accessStopCause != accessStopNone && (!terminalLifecycle(in.event, in.toState) || in.terminalEvidence == nil)) {
 		return 0, fmt.Errorf("%w: access-stop cause requires terminal runtime evidence", errInvalidTerminalEvidence)
 	}
-	repo, err := sc.Ext(runEventKind)
-	if err != nil {
-		return 0, err
+	// The log is its run's (WorkspaceInheritedRead): read and appended through the run row,
+	// so a person confined to a department writes the log of their own session and of no
+	// other (store.AppendInheritedExtension). A caller with no run row id keeps the
+	// direct handle, which a confined Scope refuses.
+	list := func(q model.Query) ([]model.Record, error) {
+		if in.runID.IsZero() {
+			repo, err := sc.Ext(runEventKind)
+			if err != nil {
+				return nil, err
+			}
+			rows, _, err := repo.List(ctx, model.Query{Filters: append([]model.Filter{eq(colEvRunRef, in.runRef)}, q.Filters...), Sort: q.Sort, Limit: q.Limit})
+			return rows, err
+		}
+		rows, _, err := store.ListInheritedExtension(ctx, sc, runEventKind, in.runID, q)
+		return rows, err
+	}
+	create := func(row model.Record) error {
+		if in.runID.IsZero() {
+			repo, err := sc.Ext(runEventKind)
+			if err != nil {
+				return err
+			}
+			_, err = repo.Create(ctx, row)
+			return err
+		}
+		_, err := store.AppendInheritedExtension(ctx, sc, runEventKind, in.runID, row)
+		return err
 	}
 	// Next per-session sequence (0-based).
-	prior, _, err := repo.List(ctx, model.Query{
-		Filters: []model.Filter{eq(colEvRunRef, in.runRef)},
-		Sort:    []model.Sort{{Column: colEvSeq, Desc: true}},
-		Limit:   1,
+	prior, err := list(model.Query{
+		Sort:  []model.Sort{{Column: colEvSeq, Desc: true}},
+		Limit: 1,
 	})
 	if err != nil {
 		return 0, err
@@ -152,9 +193,12 @@ func appendRunEvent(ctx context.Context, sc store.Scope, in runEventInput) (int6
 		// Complete evidence is admitted only on a transition that actually retires a
 		// generation. `transition` checks this too; the append boundary is the one
 		// every writer passes through, so it enforces it as well.
-		if !terminalLifecycle(in.event, in.toState) {
+		if !terminalLifecycle(in.event, in.toState) && !processNotFoundEvent(in) {
 			return 0, fmt.Errorf("%w: %s/%s does not retire a generation",
 				errInvalidTerminalEvidence, in.event, in.toState)
+		}
+		if (in.terminalEvidence.observation == obsProcessNotFound) != (in.event == runEventProcessNotFound) {
+			return 0, fmt.Errorf("%w: %s is recorded only by its own event", errInvalidTerminalEvidence, obsProcessNotFound)
 		}
 		if err := in.terminalEvidence.validate(); err != nil {
 			return 0, err
@@ -241,7 +285,7 @@ func appendRunEvent(ctx context.Context, sc store.Scope, in runEventInput) (int6
 			row[colEvRetiredLaunchID] = in.terminalEvidence.launchID.String()
 		}
 	}
-	if _, err := repo.Create(ctx, row); err != nil {
+	if err := create(row); err != nil {
 		return 0, err
 	}
 	return seq, nil

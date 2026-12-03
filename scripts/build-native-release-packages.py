@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-"""Package the GoReleaser archives with their exact, unnormalized release version."""
+"""Package the GoReleaser archives with their exact, unnormalized release version, beside the product's SELinux policy
+package (olivares-selinux_VERSION_linux_noarch.rpm, which the rpm requires on a host with the targeted policy)."""
 from __future__ import annotations
 import argparse
 import copy
@@ -18,13 +19,33 @@ import subprocess
 import tarfile
 import tempfile
 
-from package_repository_lib import read_checksum_rows, digest_file, regular_file
+from package_repository_lib import read_checksum_rows, digest_file, regular_file, _parse_rpm_header
 
 
-def valid_version(version: str, snapshot: bool) -> bool:
+def policy_package_name(version: str) -> str:
+    return f'olivares-selinux_{version}_linux_noarch.rpm'
+
+
+def check_policy_package(path: Path) -> None:
+    """The product's policy package: a regular noarch rpm whose header names olivares-selinux."""
+    regular_file(path, 'policy package')
+    data = path.read_bytes()
+    try:
+        _, signature_end = _parse_rpm_header(data, 96)
+        tags, _ = _parse_rpm_header(data, (signature_end + 7) & ~7)
+    except Exception as exc:  # the parser's ContractError and a truncated file alike
+        raise ValueError(f'{path.name} is not an rpm: {exc}') from None
+    if (tags.get(1000), tags.get(1022)) != ('olivares-selinux', 'noarch'):
+        raise ValueError(f'{path.name} must be the noarch olivares-selinux package, not {tags.get(1000)} {tags.get(1022)}')
+
+
+def valid_version(version: str, snapshot: bool, candidate: bool = False) -> bool:
     # Rehearsal drafts keep the bare version; local GoReleaser snapshots may
-    # carry a commit suffix. Production never admits that suffix.
-    shape = r"[0-9]+\.[0-9]+(?:-SNAPSHOT-[A-Za-z0-9]+)?" if snapshot else r"[0-9]+\.[0-9]+"
+    # carry a commit suffix. Production never admits that suffix. A release
+    # candidate (scripts/release/candidate.sh) may carry -rc.N, N from 1.
+    shape = r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-SNAPSHOT-[A-Za-z0-9]+)?" if snapshot else r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    if candidate:
+        shape = r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?"
     return bool(re.fullmatch(shape, version))
 
 
@@ -60,9 +81,13 @@ def documentation(engine: Path, stage: Path, epoch: int, stamp: str) -> list[dic
     return contents
 
 
-def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapshot: bool) -> list[Path]:
-    if not valid_version(version, snapshot):
-        raise ValueError('version must be MAJOR.MINOR (or its build snapshot)')
+def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapshot: bool,
+          candidate: bool = False) -> list[Path]:
+    if not valid_version(version, snapshot, candidate):
+        raise ValueError('version must be MAJOR.MINOR.PATCH (or its build snapshot, or a candidate MAJOR.MINOR.PATCH-rc.N)')
+    # The package version of candidate N is MAJOR.MINOR~rc.N (nFPM's prerelease), which every packager sorts
+    # before MAJOR.MINOR; the file names keep the build's own spelling, MAJOR.MINOR-rc.N.
+    core, _, rc = version.partition('-rc.')
     if epoch < 0:
         raise ValueError('source date epoch must be nonnegative')
     stamp = datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
@@ -71,6 +96,10 @@ def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapsh
         raise ValueError('the two native payload recipes must use version_schema=none')
     checksum_file = dist / 'checksums.txt'
     rows = read_checksum_rows(checksum_file)
+    policy = dist / policy_package_name(version)
+    if not policy.exists():
+        raise ValueError(f'{policy.name} is missing: build it with scripts/build-selinux-package.sh --dist {dist} --version {version}')
+    check_policy_package(policy)
     result = subprocess.run(['bash', str(root / 'scripts/ensure-nfpm.sh'), '--dest',
         os.environ.get('OLIVARES_NFPM_DIR', str(Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'olivares/nfpm'))],
         check=True, text=True, stdout=subprocess.PIPE)
@@ -122,7 +151,9 @@ def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapsh
                 bindir = config.pop('bindir', '/usr/bin')
                 for key in ('id', 'ids', 'formats'):
                     config.pop(key, None)
-                config.update(version=version, arch=arch, platform='linux', mtime=stamp)
+                config.update(version=core if rc else version, arch=arch, platform='linux', mtime=stamp)
+                if rc:
+                    config['prerelease'] = f'rc.{rc}'
                 for content in config['contents']:
                     if content.get('src') == 'NOTICE':
                         content['src'] = str(notices[arch])
@@ -148,13 +179,14 @@ def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapsh
         if len(outputs) != 7:
             raise ValueError('native package inventory must have exactly seven assets')
         additions = {path.name: digest_file(path) for path in outputs}
+        additions[policy.name] = digest_file(policy)
         updated = dict(rows, **additions)
         for path in outputs:
             os.replace(path, dist / path.name)
         next_checksums = stage / 'checksums.next'
         next_checksums.write_text(''.join(f'{digest}  {name}\n' for name, digest in sorted(updated.items())))
         os.replace(next_checksums, checksum_file)
-    return [dist / path.name for path in outputs]
+    return [dist / path.name for path in outputs] + [policy]
 
 
 def main() -> None:
@@ -165,12 +197,17 @@ def main() -> None:
     parser.add_argument('--recipe', type=Path)
     parser.add_argument('--source-date-epoch', type=int)
     parser.add_argument('--snapshot', action='store_true')
+    parser.add_argument('--candidate', action='store_true', help='a release candidate: admits MAJOR.MINOR.PATCH-rc.N')
     args = parser.parse_args()
     root, dist = args.root.resolve(), args.dist.resolve()
     epoch = args.source_date_epoch
     if epoch is None:
         epoch = int(subprocess.check_output(['git', 'show', '-s', '--format=%ct', 'HEAD'], cwd=root, text=True).strip())
-    for path in build(root, dist, args.version, epoch, args.recipe or root / 'packaging/nfpm/packages.json', args.snapshot):
+    if not (dist / policy_package_name(args.version)).exists():
+        subprocess.run(['bash', str(root / 'scripts/build-selinux-package.sh'), '--dist', str(dist), '--version', args.version],
+                       check=True, stdout=subprocess.DEVNULL)
+    for path in build(root, dist, args.version, epoch, args.recipe or root / 'packaging/nfpm/packages.json', args.snapshot,
+                      args.candidate):
         print(path.name)
 
 

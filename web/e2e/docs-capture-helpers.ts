@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { createHash } from 'node:crypto'
@@ -106,7 +106,9 @@ export async function tomar(
 
   // The image outlives this release: hide the build number and the shell's live counts, then check
   // errors, dates, harness names and empty pages after loading and settling, immediately before the shot.
-  const info = await page.request.get('/v1/server-info')
+  const info = await page.request.get(
+    new URL('/v1/server-info', page.url()).href,
+  )
   expect(info.status(), `${id}: /v1/server-info`).toBe(200)
   const { version } = (await info.json()) as { version?: string }
   if (!version)

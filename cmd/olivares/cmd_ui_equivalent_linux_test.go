@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,27 @@ func newDemoEstate(t *testing.T) *demoEstate {
 // reads one registered key, a route neither fake plane has, so the estate serves
 // it from the tools plane's own records.
 func (e *demoEstate) serve(w http.ResponseWriter, r *http.Request) {
+	// The edition's Organization row reads the same demo estate as the other rows.
+	if r.Method == http.MethodGet {
+		switch r.URL.Path {
+		case "/v1/workspaces":
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"id": "ws-demo", "name": "Demo department", "slug": "demo", "status": "active"}}})
+			return
+		case "/v1/agent-groups":
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+			return
+		case "/v1/groups":
+			_ = json.NewEncoder(w).Encode(map[string]any{"groups": []any{}})
+			return
+		case "/v1/m/session-cockpit/sessions":
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{
+				"identity":   map[string]any{"core_session_id": "run_0192_storefront"},
+				"provenance": map[string]any{"provider": "claude"},
+				"lifecycle":  "running",
+			}}})
+			return
+		}
+	}
 	if r.Method == http.MethodGet && r.URL.Path == providersPath+"/prv_01" {
 		e.tools.mu.Lock()
 		defer e.tools.mu.Unlock()
@@ -136,14 +158,20 @@ func TestUIEveryShownLineRunsOnADemoEstate(t *testing.T) {
 	j.press("\x1b[B")
 	j.see("= olivares session ls")
 	j.press("\x1b[B")
-	j.see("= olivares ask")
-	j.press("\x1b[B")
+	if commandInThisBuild("ask") {
+		j.see("= olivares ask")
+		j.press("\x1b[B")
+	}
 	j.see("= olivares governance approvals ls")
 	j.press("\x1b[B")
 	j.see("= olivares config")
+	for _, item := range thisEdition.uiScreens.get() {
+		j.press("\x1b[B")
+		j.see("= " + item.Command)
+	}
 	j.press("\x1b[B")
 	j.see("= olivares --help")
-	j.press("\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A") // back to AI tools, the row with the actions
+	j.press(strings.Repeat("\x1b[A", len(mainMenuFixedRows())-1+len(thisEdition.uiScreens.get()))) // back to AI tools, the row with the actions
 
 	// AI tools: every action row is acted on, top to bottom, so the lines are seen
 	// in the order the rows show them.
@@ -192,7 +220,8 @@ func TestUIEveryShownLineRunsOnADemoEstate(t *testing.T) {
 	j.see("· version")
 
 	// Security: the approvals, the kill switch and the ledger.
-	j.press("\x1b[B\x1b[B\x1b[B\r")
+	rows := mainMenuFixedRows() // from AI tools down to Security
+	j.press(strings.Repeat("\x1b[B", slices.Index(rows, "Security")-slices.Index(rows, "AI tools")) + "\r")
 	j.see("= olivares governance approvals ls") // the menu's Approvals row
 	j.press("\x1b[B")
 	j.see("= olivares governance killswitch state")
@@ -238,11 +267,12 @@ func TestUIEveryShownLineRunsOnADemoEstate(t *testing.T) {
 
 	// Every line the screens showed, in the order each was first drawn.
 	shown := shownCommandLines(j.transcript.String())
-	want := []struct {
+	type commandWitness struct {
 		line   string
 		stdin  string // what a person types into it, where it asks
 		action bool   // Enter on the row did work on the engine
-	}{
+	}
+	want := []commandWitness{
 		{"olivares tool login claude", uiTestCode + "\n", true},
 		{"olivares tool ls", "", false},
 		{"olivares session ls", "", false},
@@ -266,12 +296,21 @@ func TestUIEveryShownLineRunsOnADemoEstate(t *testing.T) {
 		{"olivares governance approvals get apr_01", "", false},
 		{"olivares governance approvals get apr_02", "", false},
 	}
+	// A build that withholds ask draws no Ask row, so the menu shows no ask line.
+	if !commandInThisBuild("ask") {
+		want = slices.DeleteFunc(want, func(w commandWitness) bool { return w.line == "olivares ask" })
+	}
+	// The edition's rows follow Settings in menu order; a command an earlier row
+	// already showed adds no line, as the harvest deduplicates.
+	at := slices.IndexFunc(want, func(w commandWitness) bool { return w.line == "olivares config" }) + 1
+	for _, item := range thisEdition.uiScreens.get() {
+		if !slices.ContainsFunc(want[:at], func(w commandWitness) bool { return w.line == item.Command }) {
+			want = slices.Insert(want, at, commandWitness{item.Command, "", false})
+			at++
+		}
+	}
 	if auditVerificationAvailable {
-		want = append(want, struct {
-			line   string
-			stdin  string
-			action bool
-		}{"olivares audit verify", "", false})
+		want = append(want, commandWitness{"olivares audit verify", "", false})
 	}
 	var wantLines []string
 	for _, w := range want {
@@ -380,6 +419,10 @@ func TestUIEveryShownLineRunsOnADemoEstate(t *testing.T) {
 		}
 		var facts []string
 		switch w.line {
+		case "olivares workspaces tree":
+			facts = []string{"Demo department"}
+		case "olivares cockpit ls":
+			facts = []string{"run_0192_storefront", "claude", "running"}
 		case "olivares tool ls":
 			facts = []string{"Claude Code", "signed in as ana@example.com", "Codex", "Grok Build", "OpenCode", "Gemini CLI"}
 		case "olivares session ls":

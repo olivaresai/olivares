@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -18,6 +18,24 @@ const exists = async (p) => {
     if (error.code === 'ENOENT') return false
     throw error
   }
+}
+
+// The manifest overrides older module placements. The export ships its documentation
+// rows as ci/edition-docs-paths.tsv, so Community checks use the same edition boundary
+// as the exporter.
+const development = await exists(here('../../ci/edition-export-debt.txt'))
+const manifest = await exists(here('../../ci/edition-paths.tsv'))
+  ? here('../../ci/edition-paths.tsv')
+  : here('../../ci/edition-docs-paths.tsv')
+const placements = await exists(manifest)
+  ? (await readFile(manifest, 'utf8')).split('\n').filter(line => line && !line.startsWith('#')).slice(1)
+    .map(line => line.split('\t'))
+  : []
+function paidPage(slug, spec) {
+  const path = `docs-site/src/content/docs/reference/modules/${slug}.md`
+  return placements.some(([pattern, edition]) => edition !== 'community' &&
+    new RegExp('^' + pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + (pattern.endsWith('/') ? '.*' : '') + '$').test(path)) ||
+    (placements.length === 0 && spec?.edition && spec.edition !== 'community')
 }
 
 // Only historical URLs differ from the selectable namespace. New pages use the
@@ -64,21 +82,26 @@ const overview = await readFile(OVERVIEW, 'utf8')
 const links = new Set([...overview.matchAll(/\[[^\]\n]+\]\(\/reference\/modules\/([^/)]+)\/\)/g)]
   .map(match => match[1]))
 
-for (const { namespace } of selectable) {
+for (const spec of selectable) {
+  const { namespace } = spec
   const slug = LEGACY_SLUGS[namespace] ?? namespace
+  const paid = paidPage(slug, spec)
+  if (paid && !development) continue
   if (!(await exists(`${REF_DIR}/${slug}.md`))) {
     fail(`module "${namespace}" reference page reference/modules/${slug}.md is missing`)
   }
-  if (!links.has(slug)) {
+  if (!paid && !links.has(slug)) {
     fail(`module "${namespace}" reference/modules/${slug}.md is not linked from overview.md`)
   }
 }
 
 for (const slug of CATALOG_ONLY) {
+  const paid = paidPage(slug)
+  if (paid && !development) continue
   if (!(await exists(`${REF_DIR}/${slug}.md`))) {
     fail(`catalog page reference/modules/${slug}.md is missing (catalog coverage incomplete)`)
   }
-  if (!links.has(slug)) {
+  if (!paid && !links.has(slug)) {
     fail(`reference/modules/${slug}.md is not linked from overview.md`)
   }
 }
@@ -87,4 +110,4 @@ const count = overview.match(/^##? The (\d+) (?:selectable )?modules\b/m)
 if (!count || Number(count[1]) !== selectable.length) {
   fail(`catalog count must match ${selectable.length} selectable modules in core/modulespec/modules.json`)
 }
-console.log(`✓ modules: ${selectable.length} selectable modules + ${CATALOG_ONLY.length} supplementary pages covered and linked`)
+console.log(`✓ modules: ${selectable.length} selectable modules + ${CATALOG_ONLY.length} supplementary catalog entries checked against edition placement`)

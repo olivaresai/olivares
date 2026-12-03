@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Battery for check-c0022-exit1-remeasure.sh. Both firing directions.
@@ -35,12 +35,16 @@ stage() {
 	cp "$CHECK" "$TMP/tree/scripts/check-c0022-exit1-remeasure.sh"
 	chmod +x "$TMP/tree/scripts/check-c0022-exit1-remeasure.sh"
 	cp "$ROOT/design/c0022-exit1-remeasure.json" "$TMP/tree/design/"
+	# language-data-begin: fixture of a Spanish design record the gate under test reads
 	cat >"$TMP/tree/design/C0022-EXIT1-REMEASURE-2026-08-20.md" <<'EOF'
 Salida 1. schema NOT TOUCHED.
 EOF
+	# language-data-end
+	# language-data-begin: fixture of a Spanish design record the gate under test reads
 	cat >"$TMP/tree/design/ADJUDICACION-SLOTS-D1-LICENSE-WORKER-2026-08-17.md" <<'EOF'
 ### 5.1 Veredicto del carril de comercio · 2026-08-18 — **salida 1**
 EOF
+	# language-data-end
 	# The fake carries the SHAPE the gate reads - a closed template literal with its column
 	# list and its VALUES - at no particular position, because position is no longer contract.
 	python3 - "$TMP/tree/commercial/license-worker/src/store/db.ts" <<'PY'

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/cgi"
@@ -16,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -89,7 +89,7 @@ func (f *fakeGitRead) awaitRelease(t *testing.T) string {
 	select {
 	case tok := <-f.released:
 		return tok
-	case <-time.After(10 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the read credential was not revoked when the session ended")
 		return ""
 	}
@@ -370,12 +370,11 @@ func TestGitRead_RefusalsLeaveNoCredential(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	cases := map[string]struct {
-		params   func(CreateRunParams) CreateRunParams
-		err      error
-		unwire   bool
-		confined bool
-		status   int
-		minted   bool
+		params func(CreateRunParams) CreateRunParams
+		err    error
+		unwire bool
+		status int
+		minted bool
 	}{
 		"not a tenant administrator": {params: func(p CreateRunParams) CreateRunParams { p.MayUseSecretEnv = false; return p }, status: http.StatusForbidden},
 		"malformed binding":          {params: func(p CreateRunParams) CreateRunParams { p.GitRead = "acme widgets"; return p }, status: http.StatusBadRequest},
@@ -387,8 +386,6 @@ func TestGitRead_RefusalsLeaveNoCredential(t *testing.T) {
 		"no custody on this node": {unwire: true, status: http.StatusServiceUnavailable},
 		"a GitLab binding":        {err: ErrGitReadUnsupported, status: http.StatusUnprocessableEntity, minted: true},
 		"not approved":            {err: ErrGitReadNotApproved, status: http.StatusUnprocessableEntity, minted: true},
-		// Claude Code on a Providers record reaches only that record's endpoint.
-		"an egress-confined launch": {confined: true, status: http.StatusUnprocessableEntity},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -397,12 +394,6 @@ func TestGitRead_RefusalsLeaveNoCredential(t *testing.T) {
 			src.err = tc.err
 			if tc.unwire {
 				m.GitRead, m.GitReadDataDir = nil, ""
-			}
-			if tc.confined {
-				m.rt.Creds = CredentialSourceFunc(func(context.Context, CredentialRequest) (Credential, error) {
-					return Credential{ID: "cred-1", Token: "tok-secret", Scheme: "mock", NotAfter: farFuture,
-						bound: BoundProvider{Kind: ProviderKindAnthropic, Endpoint: "https://api.anthropic.com"}}, nil
-				})
 			}
 			p := gitReadParams(true)
 			if tc.params != nil {
@@ -519,20 +510,29 @@ func TestGitRead_ALaunchThatFailsAfterTheMintRevokesIt(t *testing.T) {
 	})
 }
 
-// A record-bound Codex session reaches only its provider, so git_read, which needs
-// its Git host, is refused (422) before any credential is minted.
-func TestGitReadRefusedForANetworkConfinedCodexSession(t *testing.T) {
-	m, tenant, _, src, _, _ := gitReadHarness(t, "https://github.com/acme/widgets.git")
-	p := gitReadParams(true)
-	p.WorkspaceDir = t.TempDir()
-	p.ProviderHome = &ProviderHomeSnapshot{Driver: providerDriverCodex, AuthSource: AuthSourceManagedInjection}
-	spec := m.childSpec(p, childDecision{cred: Credential{bound: BoundProvider{Kind: ProviderKindOpenAI, Endpoint: "https://api.openai.com/v1"}}})
-	err := m.configureGitRead(t.Context(), t.Context(), tenant, "run-one", &p, &spec)
-	var re *runErr
-	if !errors.As(err, &re) || re.status != http.StatusUnprocessableEntity {
-		t.Fatalf("a confined Codex session with git_read: %v, want 422", err)
+// A session confined to its Providers record reaches the repository's Git host beside
+// that provider, as it reaches an approved remote: the read token is minted, and the
+// launch's network gains the host and port, and nothing else.
+func TestGitReadOfANetworkConfinedSessionIsReachedBesideItsProvider(t *testing.T) {
+	m, tenant, fr, src, _, _ := gitReadHarness(t, "https://github.com/acme/widgets.git")
+	m.rt.Creds = CredentialSourceFunc(func(context.Context, CredentialRequest) (Credential, error) {
+		return Credential{ID: "cred-1", Token: "tok-secret", Scheme: "mock", NotAfter: farFuture,
+			bound: BoundProvider{Kind: ProviderKindAnthropic, Endpoint: "https://api.anthropic.com"}}, nil
+	})
+	if _, err := createProfiledTestRun(t, m, t.Context(), tenant, gitReadParams(true)); err != nil {
+		t.Fatalf("a confined session with git_read: %v", err)
 	}
-	if minted := src.minted(); len(minted) != 0 {
-		t.Fatalf("a credential was minted for a session that cannot use it: %v", minted)
+	if minted := src.minted(); len(minted) != 1 {
+		t.Fatalf("custody minted %v, want one read token", minted)
+	}
+	spec := fr.lastSpec()
+	if spec.NetworkPolicy == nil {
+		t.Fatal("the record-bound session lost its confinement")
+	}
+	if want := []string{"https://api.anthropic.com", "https://github.com:443/"}; !slices.Equal(spec.NetworkPolicy.Providers, want) {
+		t.Fatalf("providers %v, want %v", spec.NetworkPolicy.Providers, want)
+	}
+	if _, ok := specEnvValue(spec, "GIT_CONFIG_COUNT"); !ok {
+		t.Fatal("the session has no credential helper for its repository")
 	}
 }

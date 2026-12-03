@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
@@ -14,14 +14,14 @@ the production code paths.
 
 ## Order of use
 
-1. [Quickstart](../../docs-site/src/content/docs/start/quickstart.md) — build the
+1. [Quickstart](../../docs-site/src/content/docs/start/quickstart.md): build the
    binary and reproduce the permitted-versus-observed drift result on the demo estate
    and a real pgAudit connector.
-2. [Adopter checklist](./adopter-checklist.md) — record the operational path from
+2. [Adopter checklist](./adopter-checklist.md): record the operational path from
    install to the first drift finding, first deny and first verified evidence export.
-3. [Evaluation guide](./evaluation-guide.md) — execute the phased proof of value and
+3. [Evaluation guide](./evaluation-guide.md): execute the phased proof of value and
    retain evidence for every numbered criterion.
-4. [Evaluation report template](./evaluation-report-template.md) — record results,
+4. [Evaluation report template](./evaluation-report-template.md): record results,
    findings, measured time-to-hero and the procurement verdict.
 
 ## Prerequisites
@@ -37,7 +37,7 @@ the production code paths.
 
 Optional tooling and infrastructure depend on evaluation scope: `cosign` for release
 signature verification, Docker for the container path, and Postgres for HA topology
-evaluation. Criteria marked with a Business family name require a Business
+evaluation. Criteria marked with an Olivares AI Business family name require an Olivares AI Business
 evaluation license with that family enabled; [Editions](../editions.md) defines the families.
 
 ## Expected duration

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,9 +10,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/residency"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/core/suspension"
 )
 
 // A store.Store decorator must forward every optional capability the wrapped
@@ -33,10 +31,6 @@ func TestGuardsPreserveRolloutStater(t *testing.T) {
 	if _, ok := inner.(store.RolloutStater); !ok {
 		t.Fatal("precondition: the real store must expose RolloutStater")
 	}
-	reg, err := residency.NewRegistry("eu", []string{"eu", "us"})
-	if err != nil {
-		t.Fatalf("registry: %v", err)
-	}
 	log := slog.New(slog.DiscardHandler)
 	tenant := createOrg(t, inner, "capability-forwarding")
 	plan, err := store.NewTransactionLockPlan("capability:forwarding")
@@ -47,12 +41,7 @@ func TestGuardsPreserveRolloutStater(t *testing.T) {
 	// The production stack, in the order boot.go composes it: residency inside,
 	// suspension outside. If EITHER drops the capability, this fails — which is
 	// precisely what a region-scoped boot did.
-	for name, st := range map[string]store.Store{
-		"suspension":            suspension.Guard(inner, log),
-		"residency":             residency.Guard(inner, reg, log),
-		"suspension(residency)": suspension.Guard(residency.Guard(inner, reg, log), log),
-		"residency(suspension)": residency.Guard(suspension.Guard(inner, log), reg, log),
-	} {
+	for name, st := range guardStacks(t, inner, log) {
 		rs, ok := st.(store.RolloutStater)
 		if !ok {
 			t.Fatalf("%s: the guard swallowed store.RolloutStater; a region-scoped instance cannot boot", name)
@@ -95,14 +84,10 @@ func TestGuardsPreserveRolloutStater(t *testing.T) {
 // that cannot, and that check could never fire again.
 func TestGuardsDoNotFabricateRolloutStater(t *testing.T) {
 	t.Parallel()
-	reg, _ := residency.NewRegistry("eu", []string{"eu"})
 	log := slog.New(slog.DiscardHandler)
 	bare := storeWithoutRollout{}
 
-	for name, st := range map[string]store.Store{
-		"suspension": suspension.Guard(bare, log),
-		"residency":  residency.Guard(bare, reg, log),
-	} {
+	for name, st := range guardStacks(t, bare, log) {
 		if _, ok := st.(store.RolloutStater); ok {
 			t.Fatalf("%s: the guard fabricated store.RolloutStater over a store that has none — boot's deny-closed check can no longer fire", name)
 		}
@@ -119,7 +104,6 @@ func TestGuardsDoNotFabricateRolloutStater(t *testing.T) {
 
 func TestGuardsPreserveOptionalCapabilityTruthTable(t *testing.T) {
 	t.Parallel()
-	reg, _ := residency.NewRegistry("eu", []string{"eu"})
 	log := slog.New(slog.DiscardHandler)
 	cases := []struct {
 		name                    string
@@ -132,10 +116,7 @@ func TestGuardsPreserveOptionalCapabilityTruthTable(t *testing.T) {
 		{name: "both", inner: rolloutSelectiveStore{selectiveOnlyStore{storeWithoutRollout{}}}, wantRollout: true, wantNarrow: true},
 	}
 	for _, tc := range cases {
-		for order, wrapped := range map[string]store.Store{
-			"suspension(residency)": suspension.Guard(residency.Guard(tc.inner, reg, log), log),
-			"residency(suspension)": residency.Guard(suspension.Guard(tc.inner, log), reg, log),
-		} {
+		for order, wrapped := range guardStacks(t, tc.inner, log) {
 			_, gotRollout := wrapped.(store.RolloutStater)
 			_, gotNarrow := wrapped.(store.SelectiveMutator)
 			if gotRollout != tc.wantRollout || gotNarrow != tc.wantNarrow {

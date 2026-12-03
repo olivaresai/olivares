@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -313,7 +313,7 @@ func TestIR3MaxConns1NoLeakedSessionOnFinalFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("Open succeeded after pre-L loss")
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	var after int
 	for {
 		after = ir3ClientBackends(t, super, pg.Database)
@@ -467,7 +467,7 @@ func TestIR3SchemaOnlyLossBeforeCompletionRefuses(t *testing.T) {
 // not have: the retained session STAYS ALIVE and merely stops holding the fence.
 //
 // Every other pre-L case here terminates the backend, so none of them can
-// distinguish the required behaviour — "inspect the exact key/mode in pg_locks
+// distinguish the required behavior — "inspect the exact key/mode in pg_locks
 // rather than taking the lock again" — from "any query on a dead connection
 // fails". An implementation that ran SELECT 1 on the retained connection would
 // pass those and fail this one. The positive controls are part of the case: before
@@ -780,7 +780,7 @@ func TestIR3FinalObservationHasItsOwnFiniteBound(t *testing.T) {
 		t.Fatalf("the final observation was not bounded by its own budget: %s elapsed against an observation bound of %s", elapsed, drCoordinationTimeout)
 	}
 	if elapsed < drCoordinationTimeout/2 {
-		t.Fatalf("the refusal came back in %s, too early to have been the stalled observation; it is not the behaviour under test", elapsed)
+		t.Fatalf("the refusal came back in %s, too early to have been the stalled observation; it is not the behavior under test", elapsed)
 	}
 	if !errors.Is(oerr, ErrRestorePublicationFenced) && !errors.Is(oerr, ErrRestoreCoordinationUnknown) {
 		t.Fatalf("want a publication refusal from the stalled observation, got %v", oerr)

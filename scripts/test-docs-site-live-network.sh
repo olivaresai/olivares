@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -28,7 +28,9 @@ printf '%s\n' '/old/* /new/ 301' '/es /es/ 301' \
 	'/es/2026-06/how-to/x/ /es/how-to/x/ 301' \
 	'/es/reference/api/* /reference/api/:splat 301' >"$work/tree/docs-site/public/_redirects"
 printf '%s\n' '# reference' >"$work/tree/docs-site/src/content/docs/reference/index.mdx"
+# language-data-begin: Spanish locale page the fixture tree carries
 printf '%s\n' '# español' >"$work/tree/docs-site/src/content/docs/es/index.mdx"
+# language-data-end
 
 # The fake edge returns the measured runner symptom (403) unless the exact agreed header arrives.
 # With the header it implements the five response classes the real checker needs.

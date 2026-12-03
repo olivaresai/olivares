@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claudeapi
@@ -83,9 +83,10 @@ func TestForwardPreparedFreezesNormalization(t *testing.T) {
 func TestForwardPreparedSendsExactBytesWithHTMLAndUnicode(t *testing.T) {
 	doer := &bodyCapturingDoer{}
 	inf := NewInference(InferenceConfig{APIKey: "k", Gateway: model.GatewayDirect, Doer: doer})
+	sysPrompt := "compare 1 < 2 && 3 > 2 — café ☃" // language-data: multibyte UTF-8 prompt fixture
 	req := MessageRequest{
 		Model: "claude-opus-4-8", MaxTokens: 16,
-		System:   []ContentBlock{TextBlock("compare 1 < 2 && 3 > 2 — café ☃")},
+		System:   []ContentBlock{TextBlock(sysPrompt)},
 		Messages: []Message{{Role: "user", Content: []ContentBlock{TextBlock("<script>alert(&x)</script>")}}},
 		Tools:    []any{map[string]any{"type": "web_search_20250305", "allowed_domains": []string{"a&b.com", "<x>"}}},
 	}

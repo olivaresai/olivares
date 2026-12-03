@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -579,6 +579,13 @@ func TestLegacyManagedGrantKeepsWhoamiAndDisableLive(t *testing.T) {
 	t.Run("disable", func(t *testing.T) {
 		h.publishGrant(admin, tenant, `permit(principal, action == Action::"agent:read", resource);`)
 		r := h.do("DELETE", "/v1/m/governance/pdp/active?engine=cedar", admin, nil, tenantHdr(tenant))
+		if !buildCarriesCustomPolicies {
+			// This build does not carry custom policy authoring (EDITIONS R20): it refuses the disable.
+			if r.code != http.StatusForbidden || !strings.Contains(string(r.raw), `"edition_required"`) {
+				t.Errorf("Community disable = %d %s, want 403 edition_required", r.code, r.raw)
+			}
+			return
+		}
 		if r.code != http.StatusOK || r.body["live_activation"] != "applied" {
 			t.Errorf("legacy disable = %d %s, want applied", r.code, r.raw)
 		}

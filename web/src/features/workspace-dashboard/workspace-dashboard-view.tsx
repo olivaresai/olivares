@@ -1,15 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { Suspense } from 'react'
+import { useStoredAgentGroups } from '@/features/shared/use-stored-agent-groups'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Bot, Boxes, FolderOpen, Layers, Users } from 'lucide-react'
+import { ArrowRight, Bot, Boxes, FolderOpen, Layers } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { StaticTable } from '@/components/data/static-table'
 import { XScroll } from '@/components/data/scroll-edges'
+import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { StateBlock } from '@/components/ui/state-block'
 import {
   IntelPage,
   ListTruncationBadge,
@@ -62,11 +66,15 @@ function WorkspaceSelection({
   t: ReturnType<typeof useTranslation>['t']
 }) {
   const { setActiveWorkspace } = useWorkspaceStore()
+  const { can } = useAuth()
   const inventoryOffered = useInventoryOffered()
+  // The overview this page opens or offers reads the department's summary (tenant:read).
+  // A member reads the departments they are in, not their summaries, so for them the page
+  // asks for no department and stays the folders they were given.
   const { data } = useQuery({
     queryKey: consoleKeys.workspaces(tenant, { limit: 1000 }),
     queryFn: () => consoleApi.listWorkspaces({ limit: 1000 }),
-    enabled: !!tenant,
+    enabled: !!tenant && can('tenant:read'),
     staleTime: 60_000,
   })
   const only = data?.items.length === 1 ? data.items[0] : undefined
@@ -142,11 +150,9 @@ function WorkspaceDashboard({
     staleTime: 30_000,
   })
 
-  const groupsQ = useQuery({
-    queryKey: workspaceDashboardKeys.groups(tenant, workspaceId),
-    queryFn: () => workspaceDashboardApi.groups(workspaceId),
-    staleTime: 30_000,
-  })
+  const groups = useStoredAgentGroups()
+  const GroupCount = groups?.DashboardCount
+  const GroupList = groups?.DashboardList
 
   const s = summaryQ.data
   // The heading names the page; the subtitle says which workspace this is.
@@ -214,15 +220,11 @@ function WorkspaceDashboard({
               : '—'
           }
         />
-        <MetricStat
-          icon={<Users className="size-4 text-muted-foreground" />}
-          label={t('workspaceDashboard:groups')}
-          value={
-            s
-              ? cuentaConSuelo(s.group_count, s.group_count_capped, formatInt)
-              : '—'
-          }
-        />
+        {GroupCount && (
+          <Suspense fallback={null}>
+            <GroupCount count={s?.group_count} capped={s?.group_count_capped} />
+          </Suspense>
+        )}
       </StatGrid>
 
       <SessionFolders tenant={tenant} />
@@ -241,8 +243,18 @@ function WorkspaceDashboard({
             </Button>
           )}
         </div>
-        {agentsQ.data?.items.length === 0 ? (
+        {agentsQ.isPending ? (
+          <StateBlock state="loading" rows={3} />
+        ) : agentsQ.isError ? (
+          <QueryErrorState
+            size="panel"
+            error={agentsQ.error}
+            retry={() => void agentsQ.refetch()}
+            title={t('workspaceDashboard:agentsFailed')}
+          />
+        ) : agentsQ.data.items.length === 0 ? (
           <EmptyState
+            size="panel"
             title={t('workspaceDashboard:noAgents')}
             description={t('workspaceDashboard:noAgentsHint')}
             action={
@@ -257,7 +269,10 @@ function WorkspaceDashboard({
           />
         ) : (
           <>
-            <XScroll contentKey={agentsQ.data?.items.length}>
+            <XScroll
+              contentKey={agentsQ.data?.items.length}
+              accessibleLabel={t('workspaceDashboard:agents')}
+            >
               <StaticTable oneLine>
                 <thead>
                   <tr>
@@ -300,71 +315,11 @@ function WorkspaceDashboard({
         )}
       </section>
 
-      <section className="flex flex-col gap-2">
-        <div className="flex min-h-8 items-center justify-between gap-2">
-          <h2 className="text-overline text-muted-foreground uppercase">
-            {t('workspaceDashboard:recentGroups')}
-          </h2>
-          <Button variant="ghost" size="sm" asChild>
-            <Link to={'/console' as never} search={{ tab: 'scopes' } as never}>
-              {t('workspaceDashboard:viewAll')}{' '}
-              <ArrowRight className="ml-1 size-3.5" />
-            </Link>
-          </Button>
-        </div>
-        {groupsQ.data?.items.length === 0 ? (
-          <EmptyState
-            title={t('workspaceDashboard:noGroups')}
-            description={t('workspaceDashboard:noGroupsHint')}
-            action={
-              <Button asChild size="sm" variant="secondary">
-                <Link
-                  to={'/console' as never}
-                  search={{ tab: 'scopes' } as never}
-                >
-                  {t('workspaceDashboard:viewAll')}
-                </Link>
-              </Button>
-            }
-          />
-        ) : (
-          <>
-            <XScroll contentKey={groupsQ.data?.items.length}>
-              <StaticTable oneLine>
-                <thead>
-                  <tr>
-                    <th>{t('workspaceDashboard:name')}</th>
-                    <th>{t('workspaceDashboard:slug')}</th>
-                    <th>{t('workspaceDashboard:status')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {groupsQ.data?.items.map((g) => (
-                    <tr key={g.id}>
-                      <td className="font-medium">{g.name}</td>
-                      <td className="font-mono text-caption">{g.slug}</td>
-                      <td>
-                        <Badge
-                          variant={
-                            g.status === 'active' ? 'success' : 'neutral'
-                          }
-                        >
-                          {g.status}
-                        </Badge>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </StaticTable>
-            </XScroll>
-            <ShowMore
-              query={groupsQ}
-              to="/console"
-              search={{ tab: 'scopes' }}
-            />
-          </>
-        )}
-      </section>
+      {GroupList && (
+        <Suspense fallback={null}>
+          <GroupList workspaceId={workspaceId} tenant={tenant} />
+        </Suspense>
+      )}
     </IntelPage>
   )
 }

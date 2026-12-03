@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -77,7 +78,10 @@ done
 			request := httptest.NewRequest(http.MethodGet, "/runs/"+dto.RunRef+"/commands", nil)
 			request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, route))
 			response := httptest.NewRecorder()
-			m.handleRunCommands(response, request, api.ModuleContext{Tenant: tenant})
+			// The catalog of a session is read by the person who started it, as every read
+			// of a run is (launcherReads). The harness starts the run in process, which
+			// records no launcher, so the test records one and asks as that person.
+			m.handleRunCommands(response, request, api.ModuleContext{Tenant: tenant, Principal: launcherFor(t, m, tenant, dto.RunRef)})
 			if cached {
 				var got toolCommandsDTO
 				if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
@@ -264,7 +268,7 @@ exec sleep 300
 	}()
 	select {
 	case <-written:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("native child did not write the oversized prefix")
 	}
 	stopped := make(chan error, 1)
@@ -279,7 +283,7 @@ exec sleep 300
 	case <-time.After(5 * time.Second):
 		t.Fatal("unterminated discard blocked Stop")
 	}
-	if !p.finishedWithin(time.Second) {
+	if !p.finishedWithin(testHangBound) {
 		t.Fatal("unterminated discard left the child or pumps running")
 	}
 	if _, err := p.Wait(); err != nil {

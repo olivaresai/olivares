@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,21 +45,23 @@ func newReleaseCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "release",
-		Short:       "Release/OTA tooling (manifest generation) — ops use",
+		Short:       "Release/OTA tooling (manifest generation), ops use",
 		Long: "release builds the per-channel OTA manifest that `olivares upgrade` verifies\n" +
 			"before it swaps a binary, signs that manifest during the off-box release\n" +
 			"ceremony, and cross-checks a finished manifest against the cosign-verified\n" +
-			"checksums.txt.\n\n" +
+			"checksums.txt. It also installs an installation's signed release receipt and its\n" +
+			"pin, which the supply chain read checks.\n\n" +
 			"Hidden because it is release-engineering tooling, not an operator surface: the\n" +
 			"signing half runs on the ceremony host, never on a serving node.",
 		Example: "  olivares release manifest --version " + version + " --dir ./dist\n" +
 			"  olivares release verify-manifest --manifest stable-manifest.json\n" +
 			"  olivares release verify-channel-advance --candidate stable-manifest.json\n" +
-			"  olivares release sign-manifest --manifest stable-manifest.json --sign-key @prod-ota.key",
+			"  olivares release sign-manifest --manifest stable-manifest.json --sign-key @prod-ota.key\n" +
+			"  sudo olivares release install-trust --receipt installed-release.json --signature installed-release.sig --pin installed-release.pin.json",
 		Hidden: true,
 	}
 	cmd.AddCommand(newReleaseManifestCmd(), newReleaseSignManifestCmd(), newReleaseVerifyManifestCmd(),
-		newReleaseVerifyChannelAdvanceCmd(), newReleaseExportMirrorCmd())
+		newReleaseVerifyChannelAdvanceCmd(), newReleaseExportMirrorCmd(), newReleaseInstallTrustCmd())
 	return cmd
 }
 
@@ -113,22 +115,22 @@ func newReleaseManifestCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.channel, "channel", release.ChannelStable, "channel: stable | security (lts is accepted by the validator, but no lts line is produced)")
-	f.StringVar(&o.version, "version", "", "release version (MAJOR.MINOR, required)")
+	f.StringVar(&o.version, "version", "", "release version (MAJOR.MINOR.PATCH, required)")
 	f.StringVar(&o.dir, "dir", ".", "directory holding the release archives")
 	f.StringVar(&o.minVersion, "min-version", "", "minimum current version allowed to jump directly to this release")
 	f.StringArrayVar(&o.advisories, "advisory", nil, "advisory/CVE id fixed by this release (repeatable)")
 	f.BoolVar(&o.security, "security", false, "mark this as a security release")
 	f.IntVar(&o.rollout, "rollout", -1, "staged rollout percentage 0..100 (-1 = full rollout / omit)")
 	f.StringVar(&o.startAt, "start-at", "", "rollout start time (RFC3339); before it no node upgrades")
-	f.StringVar(&o.eolAt, "eol-at", "", "channel/line end-of-life date (RFC3339): recorded and printed, never enforced — a past date only warns, it never refuses (core/release/manifest.go:638-640)")
+	f.StringVar(&o.eolAt, "eol-at", "", "channel/line end-of-life date (RFC3339): recorded and printed, never enforced: a past date only warns, it never refuses (core/release/manifest.go:638-640)")
 	f.StringVar(&o.expiresIn, "expires-in", defaultExpiresIn, "freshness window as a duration (e.g. 168h): clients REFUSE the manifest after released_at+this (anti-freeze; re-sign periodically)")
-	f.BoolVar(&o.noExpiry, "no-expiry", false, "UNSAFE: emit a manifest with NO freshness bound — a mirror can then serve it forever. Only for a throwaway/test manifest")
+	f.BoolVar(&o.noExpiry, "no-expiry", false, "UNSAFE: emit a manifest with NO freshness bound, so a mirror can then serve it forever. Only for a throwaway/test manifest")
 	f.StringVar(&o.notes, "notes", "", "short human note or URL")
 	f.StringVar(&o.out, "out", "manifest.json", "output manifest path (a .sig is written beside it when --sign-key is set)")
 	f.StringVar(&o.signKey, "sign-key", "", "base64 (or @file) Ed25519 PRIVATE key to sign the manifest")
 	f.StringArrayVar(&o.revokeSerials, "revoke-serial", nil, "license serial to revoke via this channel's CRL (repeatable)")
 	f.StringArrayVar(&o.revokeHolders, "revoke-holder", nil, "holder_id whose EVERY license is revoked via this channel's CRL (repeatable)")
-	f.StringVar(&o.edition, "edition", "", "edition stated by the signer; Enterprise may install a signed community bundle without a license; Community supports only --bundle --check. Leave unset on the public channel manifest for older binaries")
+	f.StringVar(&o.edition, "edition", "", "edition stated by the signer; Olivares AI Enterprise may install a signed community bundle without a license; Community supports only --bundle --check. Leave unset on the public channel manifest for older binaries")
 	f.StringVar(&o.licenseKeyEpoch, "license-key-epoch", "", "key-compromise fence (RFC3339, the PAST compromise time): licenses issued before it are invalid; set only during an O03 rotation")
 	return cmd
 }
@@ -142,7 +144,7 @@ func runReleaseManifest(cmd *cobra.Command, o *manifestGenOptions) error {
 		return fmt.Errorf("unknown --channel %q (want %s)", o.channel, strings.Join(release.Channels, " | "))
 	}
 	if release.IsUnstamped(o.version) {
-		return fmt.Errorf("--version must be MAJOR.MINOR")
+		return fmt.Errorf("--version must be MAJOR.MINOR.PATCH")
 	}
 	if _, err := release.ParseVersion(o.version); err != nil {
 		return fmt.Errorf("--version: %w", err)
@@ -572,7 +574,7 @@ func newReleaseVerifyManifestCmd() *cobra.Command {
 	f.StringVar(&o.checksums, "checksums", "", "the release's checksums.txt, ALREADY verified with cosign (required)")
 	f.StringVar(&o.dir, "dir", "", "directory holding the published archives; every manifest artifact must be present and re-hash to its digest")
 	f.StringVar(&o.channel, "expect-channel", "", "fail unless the manifest declares this channel")
-	f.StringVar(&o.version, "expect-version", "", "fail unless the manifest declares this exact release version (bare MAJOR.MINOR)")
+	f.StringVar(&o.version, "expect-version", "", "fail unless the manifest declares this exact release version (bare MAJOR.MINOR.PATCH)")
 	// A freshness bound is now REQUIRED by default. It used to be opt-in, so a
 	// custodian who simply forgot the flag got `expires: none (anti-freeze DISABLED)`
 	// followed by a reassuring `OK:` — the exact shape of a check that fails open.
@@ -582,7 +584,7 @@ func newReleaseVerifyManifestCmd() *cobra.Command {
 	f.StringVar(&o.maxExpiresIn, "max-expires-in", release.DefaultMaxFreshnessWindow.String(),
 		"upper bound on the freshness window (expires-released_at and expires-now): beyond it the anti-freeze defense is effectively off")
 	f.BoolVar(&o.allowPausedRollout, "allow-paused-rollout", false,
-		"accept a SECURITY manifest whose rollout is paused (percentage 0 or a future start_at) — only when the pause is deliberate")
+		"accept a SECURITY manifest whose rollout is paused (percentage 0 or a future start_at), only when the pause is deliberate")
 	return cmd
 }
 
@@ -641,7 +643,7 @@ func runReleaseVerifyManifest(cmd *cobra.Command, o *manifestVerifyOptions) erro
 	}
 	if o.version != "" || cmd.Flags().Changed("expect-version") {
 		if release.IsUnstamped(o.version) {
-			return fmt.Errorf("REFUSING: --expect-version must be MAJOR.MINOR")
+			return fmt.Errorf("REFUSING: --expect-version must be MAJOR.MINOR.PATCH")
 		}
 		if _, err := release.ParseVersion(o.version); err != nil {
 			return fmt.Errorf("REFUSING: --expect-version: %w", err)

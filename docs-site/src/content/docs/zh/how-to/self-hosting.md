@@ -2,18 +2,18 @@
 title: 自托管 Olivares AI
 description: >-
   自行运行 Olivares AI — 单一二进制文件、Docker Compose 或 Kubernetes — 采用安全的默认配置：无默认凭据、一次性安装令牌、默认启用
-  TLS、没有强制遥测，且控制平面默认不产生出站流量。只有你明确配置为跨越边界的内容才会跨越你的边界，例如对你的模型 API 的调用和你接入的 SIEM/webhook 输出。
+  TLS、没有强制遥测，且默认不向 Olivares AI 发起出站调用。只有你明确配置为跨越边界的内容才会跨越你的边界，例如对你的模型 API 的调用和你接入的 SIEM/webhook 输出。
 ---
 
-> 部署包通过 Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Business 提供的 `business-install.yaml`。隔离环境安装需要 Enterprise。
+> 部署包通过 Olivares AI Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Olivares AI Business 提供的 `business-install.yaml`。隔离环境安装需要 Olivares AI Enterprise。
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-下一个版本是 <!-- release -->`0.9`<!-- /release -->，其 GitHub 发行尚未发布。以下命令描述计划中的产物。发布前请从源码构建，发布后也应在使用前验证每个产物。观测到的发布状态记录在 <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release -->。
+Olivares AI <!-- release -->`1.0.0`<!-- /release --> 的发布产物已通过 cosign / Sigstore 签名，并附带 SBOM 与 SLSA 来源证明。运行前请先校验下载的每个产物。
 
 Olivares AI 是 **自托管优先（self-host-first）** 的。整个产品就是一个内嵌了 Web UI 的静态二进制文件，因此最简单的部署方式就是一个文件；Compose 与
-Kubernetes 路径则用于多节点和生产环境。每条路径都共享相同的安全默认配置 — 无默认凭据、一次性安装令牌、默认启用 TLS —，没有强制遥测，控制平面默认也不产生出站流量。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、你接入的 SIEM/webhook 输出，以及你配置时使用的外部嵌入提供商。
+Kubernetes 路径则用于多节点和生产环境。每条路径都共享相同的安全默认配置 — 无默认凭据、一次性安装令牌、默认启用 TLS —，没有强制遥测，默认也不向 Olivares AI 发起出站流量。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、你接入的 SIEM/webhook 输出，以及你配置时使用的外部嵌入提供商。
 
 本指南是部署的 **决策页面** — 一览各个选项及其安全默认配置。各场景的逐步安装说明，请参阅从头到尾走完每条路径的入门教程：
 [单节点（systemd）](/tutorials/getting-started/single-node/) ·
@@ -23,7 +23,7 @@ Kubernetes 路径则用于多节点和生产环境。每条路径都共享相同
 [验证你下载的内容](/how-to/verify-a-release/)；对于离线站点，请参阅
 [在气隙环境中安装](/how-to/air-gap-install/)。
 
-**NATS 事件传递：** Core NATS 桥接和 NATS JetStream 需要 Business Identity & Scale。Community 在进程内传递事件。
+**NATS 事件传递：** Core NATS 桥接和 NATS JetStream 需要 Olivares AI Business Identity & Scale。Olivares AI Community 在进程内传递事件。
 
 ## 安全默认配置（所有路径）
 
@@ -32,7 +32,7 @@ Kubernetes 路径则用于多节点和生产环境。每条路径都共享相同
 | **凭据** | 无。首次启动会打印一个 **一次性、单次使用的安装令牌**（`olst_…`）；你用它创建第一个管理员。 |
 | **TLS** | 默认启用。`--insecure`（明文）仅用于本地开发。 |
 | **绑定** | 默认绑定**所有网络接口**（`:8443`、`:8444`）——这是一台服务器。传入 `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` 可将其限制在本机。 |
-| **许可证** | 在开放（AGPL）二进制文件中，许可证采用 **离线**校验（Ed25519），且仅用于证明——它绝不对开放产品设门槛或使其降级，这一点不会改变。Business 在一个订阅中包含 Regulated Operations、AI Runtime Security、Compliance Packs 和 Identity & Scale。客户可以启用或禁用每个产品系列。Business 和 Enterprise 以二进制文件交付；付费版本的源代码保持私有。 |
+| **许可证** | 在开放（AGPL）二进制文件中，许可证采用 **离线**校验（Ed25519），且仅用于证明，它绝不对开放产品设门槛或使其降级，这一点不会改变。Olivares AI Business 在一个订阅中包含 Regulated Operations、AI Runtime Security、Compliance Packs 和 Identity & Scale。客户可以启用或禁用每个产品系列。Olivares AI Engineer 和 Olivares AI Business 使用同一份授权二进制文件。其余商业代码不公开。 |
 | **遥测回传（Telemetry-home）** | 关闭。引擎在启动时不发起任何强制的出站调用。 |
 
 ## 选项 1 — 单一二进制文件
@@ -58,8 +58,8 @@ makes that administrator its owner:
   Console:  https://127.0.0.1:8443
   Token:    olst_…
 
-The console serves HTTPS with a self-signed certificate on first boot — your
-browser will warn once; that is expected.
+The console serves HTTPS with this server's own certificate on first boot. Trust
+it once from /trust in your browser instead of clicking through the warning.
 
 Passkeys will not work at that address:
 a browser will not run a passkey ceremony at an IP address. Reach the
@@ -81,21 +81,34 @@ Organization"). The reply carries the new organization's tenant_id.
 ```bash
 curl --cacert /var/lib/olivares/tls.crt -fsS -X POST https://localhost:8443/v1/setup \
   -H 'Content-Type: application/json' \
-  -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+  -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 
 curl --cacert /var/lib/olivares/tls.crt -fsS -X POST https://localhost:8443/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"<strong-password>"}'
+  -d '{"email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 ```
 
 数据目录保存着 SQLite 数据库、审计签名密钥和 TLS 材料 — 请备份并妥善保护它。
+
+### 使用公司的证书
+
+当有人从 `https://<名称>:8443/trust` 安装服务器自有的证书颁发机构后，浏览器就会信任服务器；如果服务器提供公司的证书，浏览器会立即信任它。要让服务器提供公司的证书：
+
+1. 在 **设置 › 服务器地址** 中保存服务器地址。证书必须包含该地址。
+2. 在 **证书** 中，粘贴或选择证书链（先是服务器的证书，然后是中间证书，PEM），并选择其私钥文件（PEM，不带密码短语）。页面从不显示密钥：只显示文件名、大小和密钥算法，例如“RSA 密钥，2048 位”。同时包含证书链和密钥的文件放在证书链字段中，页面会从中取出密钥。
+3. 选择 **上传并使用**。正在运行的服务器立即提供该证书，不会重启。
+
+在终端中，`olivares certificate upload --cert chain.pem --key server-key.pem` 完成同样的操作，`olivares certificate show` 显示正在使用的证书。
+
+更改需要管理操作的额外验证（totp 或通行密钥），审计记录会记下每次更改。服务器会拒绝与证书不匹配的密钥、弱于 RSA 2048 或 ECDSA P-256 的密钥、已过期或未包含服务器地址的证书，以及未到达证书颁发机构的证书链。被拒绝的上传不会更改任何内容。请先将 `.pfx` 或 `.p12` 文件转换为 PEM：`openssl pkcs12 -in company.pfx -nokeys -out chain.pem` 和 `openssl pkcs12 -in company.pfx -nocerts -nodes -out server-key.pem`。
+
+服务器将密钥写入它保存自身 TLS 密钥的位置：数据目录中的 `tls.key`，只有服务器的账户可以读取。没有任何路由会返回它。使用公司证书期间，服务器将自身的密钥对保存为 `tls.crt.local` 和 `tls.key.local`。**使用服务器自有的证书颁发机构**（或 `olivares certificate revert --yes`）会恢复该密钥对。每个被上传替换或被恢复操作移除的证书都保存为 `tls.crt.operator-<UTC>` 和 `tls.key.operator-<UTC>`。服务器保留最新的三对，并删除更早的。不再需要时，请手动删除它们。
 
 ### 自定义数据目录（`layout: custom`）
 
 默认原生布局是 `/var/lib/olivares`。签名的服务适配器（`install.sh --data-dir`、
 `scripts/install-service.sh`）按 **形状** 接受 **自定义** 数据目录，而不是按
-允许列表。所有权清单记录 `"layout": "custom"`（`CHANGELOG.md` `[26.9.0]`
-Added；`INSTALL.md`）。
+允许列表。所有权清单记录 `"layout": "custom"`（`INSTALL.md`）。
 
 SDD 04 §6：每个可配置字段声明 owner、schema、accepted sources 和 validator。
 此处适配器拥有专用目录；操作者拥有父目录。以下是适配器自己的拒绝字符串
@@ -133,6 +146,8 @@ AgentOps 布局 — 见
 仓库提供了一套 Compose 栈：
 
 ```bash
+grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+  printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
 docker compose -f deploy/compose/docker-compose.yml up -d
 
 # Read the one-time first-boot setup token from the logs:
@@ -140,6 +155,8 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
+
+`printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称，与软件包显示的名称相同。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
 
 若要使用多租户的 Postgres 后端，请设置好密码并叠加 Postgres override：
 
@@ -149,14 +166,13 @@ docker compose -f deploy/compose/docker-compose.yml \
                -f deploy/compose/docker-compose.postgres.yml up -d
 ```
 
-:::note[容器默认在容器内部绑定]
-容器的默认命令在 *容器内部* 绑定 `0.0.0.0`，以便你用自己的入口网关（ingress）置于其前；Compose 栈则将主机端口映射到 `127.0.0.1`。
-没有裸 `docker run` 的方案 — 请使用 Compose（或 Helm chart），以便数据卷、端口和首次启动流程都被正确连接。
+:::note[端口在哪些主机接口上监听]
+容器的默认命令在 *容器内部* 绑定 `0.0.0.0`；谁能访问它由主机侧的端口映射决定。Compose 栈默认在主机的所有接口上发布端口 8443 和 8444：在 `deploy/compose/.env` 中设置 `OLIVARES_BIND=127.0.0.1` 可将它们限制在主机本身。若不使用 Compose 运行单个容器，请按照[使用 Docker 部署](/how-to/docker-deployment/)中加固的 `docker run` 步骤操作。
 :::
 
 ## 选项 3 — Kubernetes（Helm）
 
-部署包通过 Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Business 提供的 `business-install.yaml`。隔离环境安装需要 Enterprise。
+部署包通过 Olivares AI Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Olivares AI Business 提供的 `business-install.yaml`。隔离环境安装需要 Olivares AI Enterprise。
 
 ```bash
 # Set these inputs from the authenticated Business channel after verification.
@@ -173,7 +189,7 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 | **分布式** | 多主机、扩容、多租户 | Postgres + RLS | 进程内 + **NATS 桥接**（`OLIVARES_BUS_CONFIG`；跨节点投递诚实地为至多一次） |
 | **气隙** | 不允许出站流量 | SQLite 或 Postgres | 进程内（边界内可选 NATS 桥接） |
 
-**数据平面（采集器）始终运行在你自己的基础设施上** — 控制平面是唯一由你选择托管位置的部分。
+**数据平面（采集器）始终运行在你自己的基础设施上** — 服务器是唯一由你选择托管位置的部分。
 [架构概述](/explanation/architecture/overview/)阐述了其中的权衡取舍。
 
 ## 连接真实数据源

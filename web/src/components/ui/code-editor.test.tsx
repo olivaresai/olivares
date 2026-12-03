@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { EditorView } from '@codemirror/view'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -91,4 +92,25 @@ describe('CodeEditor', () => {
       'rego-help',
     )
   })
+})
+
+it('selects a requested line and clamps it to the loaded document', () => {
+  const { container, rerender } = render(
+    <CodeEditor
+      value={'first\nsecond\nthird'}
+      language="text"
+      ariaLabel="File"
+      line={2}
+    />,
+  )
+  const view = EditorView.findFromDOM(
+    container.querySelector<HTMLElement>('.cm-editor')!,
+  )!
+  expect(view.state.selection.main.from).toBe(6)
+  expect(view.state.selection.main.to).toBe(12)
+  rerender(
+    <CodeEditor value="short" language="text" ariaLabel="File" line={99} />,
+  )
+  expect(view.state.selection.main.from).toBe(0)
+  expect(view.state.selection.main.to).toBe(5)
 })

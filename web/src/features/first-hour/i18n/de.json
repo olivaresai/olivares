@@ -5,7 +5,14 @@
     "grok": "Grok Build",
     "opencode": "OpenCode",
     "gemini-cli": "Gemini CLI",
-    "cursor": "Cursor CLI"
+    "cursor": "Cursor CLI",
+    "antigravity": "Antigravity",
+    "mistral-vibe": "Mistral Vibe",
+    "muse-code": "Muse Code",
+    "qwen-code": "Qwen Code",
+    "kimi-code": "Kimi Code",
+    "glm-agent": "GLM Agent",
+    "github-copilot": "GitHub Copilot"
   },
   "status": {
     "installed": "Installiert",
@@ -13,6 +20,7 @@
     "signedIn": "Angemeldet",
     "signedInAs": "Angemeldet als {{account}}",
     "notSignedIn": "Nicht angemeldet",
+    "checking": "Anmeldung wird geprüft…",
     "usesKey": "Verwendet Ihren API-Schlüssel: {{name}}",
     "usesLocal": "Verwendet den lokalen Modellserver: {{name}}",
     "keyRefused": "Der API-Schlüssel {{name}} wurde abgelehnt. Ersetzen Sie ihn unter Anbieter.",
@@ -20,6 +28,7 @@
   },
   "actions": {
     "install": "Installieren",
+    "installTool": "{{tool}} installieren",
     "installing": "Wird installiert…",
     "retry": "Erneut versuchen",
     "cancel": "Abbrechen",
@@ -50,15 +59,25 @@
     "methods": {
       "opencode": "OpenCode Zen und kostenlose Modelle (API-Schlüssel)",
       "opencode-go": "OpenCode Go (API-Schlüssel)",
-      "chatgpt-headless": "ChatGPT Pro/Plus (ohne Browser)"
-    }
+      "chatgpt-headless": "ChatGPT Pro/Plus (ohne Browser)",
+      "oauth-personal": "Google-Konto",
+      "oauth-business": "Gemini Enterprise (Organisationskonto)",
+      "agent-platform": "Vertex AI (Google-Cloud-Projekt)"
+    },
+    "gcpProjectLabel": "Google-Cloud-Projekt-ID",
+    "gcpProjectHint": "Erforderlich für Gemini Enterprise und Vertex AI.",
+    "gcpLocationLabel": "Google-Cloud-Region",
+    "gcpLocationHint": "Optional, etwa global oder us-central1.",
+    "redirectUrlLabel": "Rücksprungadresse aus dem Browser",
+    "redirectUrlHint": "Nachdem Sie den Zugriff in Google gewährt haben, öffnet der Browser eine localhost-Adresse, die auf Ihrem Computer möglicherweise nicht lädt. Kopieren Sie die vollständige Adresse aus der Adressleiste und fügen Sie sie hier ein."
   },
   "errors": {
     "status": "Der Status des Werkzeugs konnte nicht gelesen werden.",
     "install": "Die Installation wurde nicht abgeschlossen: {{error}}",
     "signIn": "Die Anmeldung wurde nicht abgeschlossen. Starten Sie sie erneut.",
     "start": "Die Sitzung wurde nicht gestartet: {{error}}",
-    "needsApproval": "Befehle ohne Rückfrage auszuführen erfordert in dieser Installation die Genehmigung einer zweiten Person. Beginnen Sie stattdessen nur mit Bearbeitungen:"
+    "needsApproval": "Befehle ohne Rückfrage auszuführen erfordert in dieser Installation die Genehmigung einer zweiten Person. Beginnen Sie stattdessen nur mit Bearbeitungen:",
+    "readsFolderOnly": "Sie können diesen Ordner lesen, aber nicht ändern. Starten Sie mit «Nur lesen»:"
   },
   "steps": {
     "install": {
@@ -70,8 +89,7 @@
     },
     "signIn": {
       "title": "Anmelden",
-      "body": "Verwenden Sie Ihr Claude- oder ChatGPT-Abonnement. Die Anmeldung bleibt auf diesem Server, wo das Werkzeug sie speichert.",
-      "waiting": "Installieren Sie zuerst ein Werkzeug."
+      "body": "Verwenden Sie Ihr Claude- oder ChatGPT-Abonnement. Die Anmeldung bleibt auf diesem Server, wo das Werkzeug sie speichert."
     },
     "start": {
       "title": "Eine Sitzung starten",
@@ -79,38 +97,71 @@
     },
     "progress": "{{done}} von 3 erledigt"
   },
+  "workStart": {
+    "title": "Woran sollen wir arbeiten?",
+    "body": "Wählen Sie einen Ordner oder starten Sie ohne."
+  },
   "start": {
     "tool": "Werkzeug",
     "notReady": "{{tool}} kann noch nicht starten.",
     "folder": "Ordner",
     "folderHint": "Ein Ordner auf diesem Server.",
+    "folderHintGiven": "Der Pfad eines Ordners, der auf diesem Server bereits registriert ist. Neue Ordner registriert ein Administrator.",
     "folderChoose": "Ordner auswählen",
     "folderNew": "Ein neuer Ordner für diese Sitzung",
     "folderTyped": "Anderer Ordner …",
     "readingFolder": "Der Ordner der letzten Sitzung wird gelesen…",
     "prompt": "Erste Nachricht (optional)",
     "promptPlaceholder": "Was soll es zuerst tun?",
+    "documents": "Dokumente",
+    "attachDocument": "Dokument anhängen",
+    "removeDocument": "{{name}} entfernen",
+    "savingDocument": "{{name}} wird im Ordner gespeichert ({{n}} von {{total}})…",
+    "documentFailed": "{{name}} wurde nicht im Ordner gespeichert ({{reason}}).",
+    "documentsNeedFolder": "Dokumente lassen sich an Arbeit in einem Ihrer Ordner anhängen, im aktuellen Checkout.",
+    "documentsMessage": "Von mir angehängte Dokumente, im Ordner gespeichert:",
+    "documentsAdded": "Wird Ihrer ersten Nachricht hinzugefügt:",
+    "documentsKept": "Bereits im Ordner: {{paths}}.",
+    "documentsReadOnly": "Dieser Ordner ist schreibgeschützt: Dokumente lassen sich an Arbeit in einem Ordner anhängen, in den die Sitzung schreiben darf.",
+    "documentsWaiting": "Starten wartet auf die angehängten Dokumente: Wählen Sie einen Ordner, der sie aufnehmen kann, oder entfernen Sie sie.",
+    "documentWaiting": "{{size}} · wartet",
+    "documentsNeedWords": "Schreiben Sie in wenigen Worten, was mit den Dokumenten geschehen soll: Die Sitzung wird nach Ihrem Text benannt.",
+    "moreHeldDocuments": "Starten Sie hier, um die angehängten Dokumente zu behalten, oder entfernen Sie sie, um weitere Optionen zu öffnen.",
+    "moreHeldFolder": "Starten Sie hier, um den eingegebenen Ordner zu behalten, oder wählen Sie ihn aus der Ordnerliste, um weitere Optionen zu öffnen.",
+    "documentTooLarge": "{{name}} überschreitet die Grenze dieses Ordners von {{size}} pro Datei und wurde nicht angehängt.",
+    "documentAttachedTwice": "{{name}} ist bereits angehängt.",
     "more": "Weitere Optionen",
     "permission": "Was der Agent tun darf",
     "start": "Starten",
     "starting": "Wird gestartet…",
+    "startSession": "Sitzung starten",
     "needTool": "Installieren Sie zuerst ein Werkzeug und melden Sie es an.",
     "dialogTitle": "Neue Sitzung",
     "dialogDescription": "Wählen Sie ein Werkzeug und sagen Sie, was zu tun ist.",
+    "keyToStart": "<key/> zum Starten",
     "advanced": "Erweiterte Startoptionen",
     "secrets": "Geheimnisse als Umgebungsvariablen",
-    "secretsHint": "Die Sitzung liest jedes gewählte Tresor-Geheimnis aus der Variablen, die Sie angeben. Der Wert wird nie angezeigt, protokolliert oder in den Ordner geschrieben.",
+    "secretsHint": "Agenten verwenden es; niemand liest es. Die Sitzung erhält jedes gewählte Geheimnis in der Variablen, die Sie angeben. Der Wert wird nie angezeigt, protokolliert oder in den Ordner geschrieben.",
     "secretsNone": "Noch keine Sitzungsgeheimnisse. Fügen Sie eines hinzu, dessen Name mit env/ beginnt.",
     "secretUse": "{{name}} an diese Sitzung geben",
     "secretVariable": "Variable für {{name}}",
     "secretsManage": "Sitzungsgeheimnisse verwalten",
+    "grantsHint": "Verfügbar in Sitzungen mit Claude Code, Codex, OpenCode oder Antigravity über einen Anbieter, den Ihre Administratoren hinzugefügt haben, und mit Claude Code, Codex, OpenCode oder Cursor CLI über deren eigene Anmeldung. Andere Werkzeuge erhalten es nicht.",
+    "grantsVariable": "Variable für {{name}}",
+    "grantsAddress": "Adresse, an der {{name}} verwendet wird",
+    "grantsNoAddress": "{{name}} kann erst gewährt werden, wenn es die HTTPS-Adresse hat, an der es verwendet wird.",
+    "grantsRegister": "Gewährung erlauben",
+    "grantsPerson": "Person, der {{name}} gewährt wird",
+    "grantsChoose": "Person wählen",
+    "grantsAdd": "Gewähren",
     "credentials": "Verwaltete Zugangsdaten (Business)",
-    "credentialsHint": "Die Sitzung nutzt alle gewählten Zugangsdaten über einen Helfer, den die Engine betreibt; der versiegelte Wert erreicht sie nie. Erfordert Olivares Business.",
+    "credentialsHint": "Agenten verwenden es; niemand liest es. Die Sitzung nutzt alle gewählten Zugangsdaten über einen Helfer, den die Engine betreibt; der versiegelte Wert erreicht sie nie. Erfordert Olivares AI Business.",
     "credentialsNone": "Noch keine verwalteten Zugangsdaten. Legen Sie einen Eintrag mit einem Namen an, der mit credential/ beginnt.",
     "credentialUse": "Dieser Sitzung {{name}} geben",
     "credentialsManage": "Verwaltete Zugangsdaten verwalten",
     "listUnavailable": "Die Engine hat die Secretliste nicht beantwortet. Vorerst kann nichts gewählt werden.",
     "openTools": "KI-Werkzeuge öffnen",
+    "askAdmin": "Bitten Sie einen Administrator, es einzurichten.",
     "model": "Modell",
     "providerDefault": "Standard ({{model}})",
     "nativeDefault": "Standard von {{tool}}",
@@ -123,14 +174,24 @@
     "profileNeedsKey": "Schlüssel fehlt",
     "foldersUnreadable": "Die registrierten Ordner konnten nicht gelesen werden. Geben Sie den Pfad eines Ordners auf diesem Server ein.",
     "folderPermission": "Startet als {{name}}, dem Standard dieses Ordners.",
-    "autoAsks": "{{tool}} hat keinen Automatikmodus: Es fragt vor jeder Aktion nach."
+    "autoAsks": "{{tool}} hat keinen Automatikmodus: Es fragt vor jeder Aktion nach.",
+    "worktreeCheckout": "Aktueller Checkout",
+    "worktreeNew": "Neuer Worktree",
+    "worktreeFrom": "Starten von",
+    "worktreeFromHint": "Branch oder Commit (optional)",
+    "worktreeNewHint": "Die Sitzung arbeitet auf einem eigenen Branch in einem separaten Ordner. Der Checkout bleibt unverändert.",
+    "worktreeLegend": "Arbeitskopie",
+    "personalPermission": "Startet als {{name}}, Ihrem Standard.",
+    "acpRegistry": "ACP-Verzeichnis"
   },
   "composer": {
     "toolPill": "Werkzeug und Konto: {{value}}",
     "modelPill": "Modell: {{value}}",
-    "effortPill": "Aufwand: {{value}}",
+    "modelEffortPill": "Modell: {{model}}, Aufwand {{effort}}",
     "folderPill": "Ordner: {{value}}",
-    "moreOptions": "Weitere Optionen"
+    "moreOptions": "Weitere Optionen",
+    "accessPill": "Was der Agent tun darf: {{value}}",
+    "worktreePill": "Arbeitskopie: {{value}}"
   },
   "lists": {
     "foldersTruncated": "Registrierte Ordner: {{count}} geladen; es gibt weitere.",
@@ -144,6 +205,14 @@
     "auto": "Automatisch",
     "full": "Vollzugriff"
   },
+  "permissionShort": {
+    "editsOnly": "Änderungen",
+    "editsAndCommands": "Ändern & ausführen",
+    "readOnly": "Nur lesen",
+    "ask": "Fragen",
+    "auto": "Automatisch",
+    "full": "Voll"
+  },
   "next": {
     "title": "Als Nächstes, wenn Sie es brauchen",
     "invite": "Personen einladen",
@@ -153,6 +222,14 @@
     "budgets": "Budgets festlegen",
     "cli": "Die olivares-Befehlszeile verwenden",
     "cliHint": "Auf diesem Server ist der Befehl olivares bereits installiert. Auf einem anderen Computer installieren Sie ihn mit:"
+  },
+  "passkeyOffer": {
+    "body": "Melden Sie sich beim nächsten Mal mit einem Passkey an: mit Fingerabdruck, Gesicht oder Bildschirmsperre statt mit einem Passwort.",
+    "add": "Passkey hinzufügen",
+    "notNow": "Nicht jetzt",
+    "added": "Passkey hinzugefügt. Melden Sie sich beim nächsten Mal damit an.",
+    "failed": "Der Passkey wurde nicht hinzugefügt. Versuchen Sie es erneut oder fügen Sie später in den Einstellungen einen hinzu.",
+    "unknown": "Der Passkey konnte nicht bestätigt werden. Er wurde möglicherweise hinzugefügt: Sehen Sie in den Einstellungen nach, bevor Sie einen weiteren hinzufügen."
   },
   "permissionSummary": {
     "readOnly": "Liest und plant. Jede Änderung wird abgelehnt.",
@@ -165,6 +242,11 @@
   "bring": {
     "title": "Ordner übernehmen",
     "body": "Ordner, in denen Ihre Werkzeuge schon gearbeitet haben, gelesen aus den eigenen Aufzeichnungen der Werkzeuge über Projektpfade und Daten. Nichts wird registriert, bevor Sie bestätigen.",
+    "offer_one": "{{count}} Ordner, in dem Ihre Werkzeuge bereits gearbeitet haben.",
+    "offer_other": "{{count}} Ordner, in denen Ihre Werkzeuge bereits gearbeitet haben.",
+    "review": "Prüfen",
+    "conversationsOffer_one": "{{count}} neue Unterhaltung, die Ihre Werkzeuge bereits hatten.",
+    "conversationsOffer_other": "{{count}} neue Unterhaltungen, die Ihre Werkzeuge bereits hatten.",
     "error": "Die Ordner Ihrer Werkzeuge konnten nicht gesucht werden.",
     "unreadable": "Die Aufzeichnungen von {{tool}} konnten nicht gelesen werden. Fügen Sie Ordner stattdessen von Hand hinzu.",
     "cols": {
@@ -185,5 +267,12 @@
     "failed": "Er konnte nicht registriert werden.",
     "toast": "Registriert: {{n}}",
     "result": "Registriert: {{imported}}. Übersprungen: {{skipped}}."
+  },
+  "engineKey": {
+    "offer": "Dieser Server hat einen Schlüssel für {{tool}} in {{variable}}.",
+    "use": "Diesen Schlüssel für meine Sitzungen verwenden",
+    "done": "{{tool}} läuft jetzt mit dem Schlüssel des Servers auf Ihrem eigenen Konto.",
+    "perPerson": "Auf diesem Server meldet sich jede Person mit ihrem eigenen Konto an.",
+    "yourAccounts": "Ihre Konten"
   }
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,6 +18,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
+	complianceschema "github.com/olivaresai/olivares/modules/schema/compliance"
 )
 
 // bootedHarness drives a boot() engine on a real data dir through its own HTTP
@@ -51,38 +52,6 @@ func (h *harness) login(t *testing.T, email, password string) string {
 	}
 	h.stepUp(login.Token)
 	return login.Token
-}
-
-// eraseUser runs the governed erasure of one tenant member: the DSR, the
-// execute that opens the approval, two distinct approvers, the execute that
-// shreds.
-func (h *harness) eraseUser(t *testing.T, email string, approvers ...string) {
-	t.Helper()
-	var req struct {
-		ID string `json:"id"`
-	}
-	if code := h.reqInto("POST", "/v1/m/compliance/erasure", h.adminToken, h.tenantA, map[string]any{
-		"subject_kind": "user", "subject_ref": email, "case_ref": "DSR-RESTORE",
-	}, &req); code != http.StatusCreated || req.ID == "" {
-		t.Fatalf("create erasure = %d", code)
-	}
-	path := "/v1/m/compliance/erasure/" + req.ID + "/execute"
-	var pending struct {
-		Status      string `json:"status"`
-		ApprovalRef string `json:"approval_ref"`
-	}
-	if code := h.reqInto("POST", path, h.adminToken, h.tenantA, map[string]any{}, &pending); code != http.StatusAccepted || pending.ApprovalRef == "" {
-		t.Fatalf("first execute = %d %+v, want 202 with an approval ref", code, pending)
-	}
-	for _, tok := range approvers {
-		if code, raw := h.decide(t, tok, pending.ApprovalRef, "approve"); code != http.StatusOK {
-			t.Fatalf("approve = %d: %s", code, raw)
-		}
-	}
-	var receipt map[string]any
-	if code := h.reqInto("POST", path, h.adminToken, h.tenantA, map[string]any{}, &receipt); code != http.StatusOK || receipt["key_shredded"] != true {
-		t.Fatalf("execute after two approvals = %d %v, want a shredded-key receipt", code, receipt)
-	}
 }
 
 func excludedIn(t *testing.T, dir string, tenant model.TenantID, user model.ID) bool {
@@ -122,7 +91,11 @@ type erasedEstate struct {
 	subject       model.ID
 }
 
-func newErasedEstate(t *testing.T) erasedEstate {
+// eraseFunc erases the tenant member email on the engine h drives, whose data dir is
+// dataDir, after the backup.
+type eraseFunc func(t *testing.T, h *harness, eng *engine, dataDir string, tenant model.TenantID, subject model.ID, email string, approvers ...string)
+
+func newErasedEstate(t *testing.T, erase eraseFunc) erasedEstate {
 	t.Helper()
 	ctx := context.Background()
 	e := erasedEstate{dir: t.TempDir()}
@@ -171,7 +144,7 @@ func newErasedEstate(t *testing.T) erasedEstate {
 		t.Fatalf("reboot: %v", err)
 	}
 	h.h, h.st, h.authr = eng.api.Handler(), eng.store, eng.authr
-	h.eraseUser(t, "maria@replay.test", approverB, approverC)
+	erase(t, h, eng, e.dir, e.tenant, e.subject, "maria@replay.test", approverB, approverC)
 	if err := eng.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -190,18 +163,18 @@ func newErasedEstate(t *testing.T) erasedEstate {
 
 // A person erased after the backup was taken must not come back when that
 // backup is restored: the restore reapplies the erasure, says so, and the
-// chain still verifies.
+// chain still verifies. Backup and restore are every edition's (EDITIONS.md
+// V4) and so is the right of an erased person to stay erased: the engine that
+// restores here carries no compliance module in a Community build, and the
+// erasure is the one a Business engine leaves (its tombstone and its account
+// leg), recorded through the stored records every edition keeps.
 func TestDRRestoreReappliesAnErasureTheBackupPredates(t *testing.T) {
 	prevVersion := version
-	version = "1.900" // the DR manifest refuses an unstamped producer (TestDRBackupVerifyRestoreCLI)
+	version = "1.9.0" // the DR manifest refuses an unstamped producer (TestDRBackupVerifyRestoreCLI)
 	t.Cleanup(func() { version = prevVersion })
-	previous := thisEdition
-	t.Cleanup(func() { thisEdition = previous })
-	thisEdition.name = "enterprise" // erasure with key shred is Business
-
 	for _, mode := range []string{"--force", "--in-place"} {
 		t.Run(mode, func(t *testing.T) {
-			e := newErasedEstate(t)
+			e := newErasedEstate(t, eraseAsStored)
 			out, err := runDR(t, "restore", "--in", e.bundle, "--data-dir", e.dir, "--engine", "sqlite",
 				"--passphrase-file", e.passFile, mode, "--operator", "dpo@replay.test", "--reason", "INC-RESTORE")
 			if err != nil {
@@ -221,16 +194,13 @@ func TestDRRestoreReappliesAnErasureTheBackupPredates(t *testing.T) {
 }
 
 // The console restore promotes the store and leaves only the marker: the serve
-// boot that loads the estate applies the erasure before it serves.
+// boot that loads the estate applies the erasure before it serves, in every
+// edition.
 func TestServeBootReappliesAnErasureAfterAConsoleRestore(t *testing.T) {
 	prevVersion := version
-	version = "1.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
-	previous := thisEdition
-	t.Cleanup(func() { thisEdition = previous })
-	thisEdition.name = "enterprise"
-
-	e := newErasedEstate(t)
+	e := newErasedEstate(t, eraseAsStored)
 	// What runRestore leaves (core/api/dr_handler.go): the marker, then the store.
 	if err := dr.MarkErasureReplay(e.dir); err != nil {
 		t.Fatal(err)
@@ -257,5 +227,27 @@ func TestServeBootReappliesAnErasureAfterAConsoleRestore(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.dir, dr.ErasureReplayMarker)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the replay marker is still there after the boot replayed: %v", err)
+	}
+}
+
+// eraseAsStored leaves what a completed erasure of a user leaves outside the
+// governed workflow: the account leg on the live store and the tombstone in the
+// data dir, through the stored records (modules/schema/compliance) and the
+// composition's account eraser, which every edition carries.
+func eraseAsStored(t *testing.T, _ *harness, eng *engine, dataDir string, tenant model.TenantID, subject model.ID, email string, _ ...string) {
+	t.Helper()
+	ctx := context.Background()
+	accounts := &accountEraserAdapter{log: discardLogger()}
+	accounts.use(eng.store, eng.authr)
+	refs := []string{email, "user:" + subject.String()}
+	// A tenant's erasure contains the account: its membership here goes, and its global record waits
+	// for the deployment's erasure ceremony (erasurewiring.go accountContainmentNote).
+	if out, err := accounts.EraseAccount(ctx, tenant, refs, "user:dpo", "user"); err != nil || !out.Attempted || out.Erased != 0 || !strings.Contains(out.Detail, accountContainmentNote) {
+		t.Fatalf("account leg = %+v err=%v, want the membership removed and the global record left to the ceremony", out, err)
+	}
+	records := complianceschema.NewRecords(nil, nil, accounts, &erasureTombstoneLog{dir: dataDir})
+	key := complianceschema.SubjectKey{ID: model.NewID(), Kind: complianceschema.ErasureSubjectUser, Ref: email, Aliases: refs[1:]}
+	if err := records.RecordTombstone(tenant, model.NewID(), key, complianceschema.AffectedClasses(key.Kind)); err != nil {
+		t.Fatalf("record the tombstone: %v", err)
 	}
 }

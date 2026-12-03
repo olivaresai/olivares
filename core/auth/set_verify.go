@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -60,7 +60,7 @@ var esCurves = map[string]string{"ES256": "P-256", "ES384": "P-384", "ES512": "P
 // and jti, and a secevent+jwt typ so it is never taken for another kind of JWT), the
 // configured issuer/audience binding, and the freshness of iat. It fails closed: a
 // publisher that binds no issuer or no audience verifies nothing. exp is NOT
-// RECOMMENDED for a SET (RFC 8417 §2.2), so it is optional, and honoured when
+// RECOMMENDED for a SET (RFC 8417 §2.2), so it is optional, and honored when
 // present. It accepts the generic SETPublisher and SETEnvelope so it can be shared
 // across SET receiver profiles (SCIM, CAEP, RISC).
 func checkIssuerAudience(pub SETPublisher, env SETEnvelope, now model.Timestamp) error {

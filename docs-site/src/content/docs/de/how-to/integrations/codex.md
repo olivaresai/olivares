@@ -1,7 +1,7 @@
 ---
 title: Codex integrieren
 description: >-
-  Codex in die Governance-Control-Plane einbinden: den Connector, Managed Config,
+  Codex unter die Olivares-AI-Governance stellen: den Connector, Managed Config,
   den governed Hook und die Anzeige in der Konsole im laufenden Betrieb.
 ---
 
@@ -36,7 +36,7 @@ Installation, danach `codex` im `PATH` der Engine, plus ein Anbieterprofil).
   verwenden Sie ihn nicht gemeinsam mit Claude oder Grok, da jeder Agent ein anderes
   Antwortformat erwartet.
 
-1. Öffnen Sie die **Control console** (`/console`) und wählen Sie **Connectors**.
+1. Öffnen Sie **Administration** (`/console`) und wählen Sie **Connectors**.
 2. Fügen Sie eine Quelle vom Typ `codex` mit einem stabilen Namen, dem Tenant und einem
    Batch-Intervall hinzu. `300` Sekunden sind ein sinnvoller Ausgangspunkt für einen Pilotbetrieb;
    passen Sie die Häufigkeit an das API-Budget und das Aktualitätsziel an.
@@ -105,7 +105,7 @@ Codex gehören.
 
 ### 2. Systemanforderungen und verwaltete Werte
 
-Olivares hält zwei Ebenen getrennt:
+Olivares AI hält zwei Ebenen getrennt:
 
 - `requirements.toml` enthält Einschränkungen, die Benutzer nicht ausweiten können:
   Genehmigungs-Policies, Sandbox-Modi, Websuche, Remote Control, Hook-Vertrauen, verbotene
@@ -181,7 +181,7 @@ Inline-Tabelle `[hooks]` in `config.toml` wurde von der gemessenen Version nicht
 }
 ```
 
-Der Server wird beim Start von Olivares gemountet, wenn `OLIVARES_CODEX_HOOK_PEP_CONFIG` auf
+Der Server wird beim Start von Olivares AI gemountet, wenn `OLIVARES_CODEX_HOOK_PEP_CONFIG` auf
 gültiges JSON verweist:
 
 ```json
@@ -191,7 +191,7 @@ gültiges JSON verweist:
 }
 ```
 
-Jede Instanz verwaltet einen Tenant, und die Entscheidung kommt aus dem bereits in Olivares
+Jede Instanz verwaltet einen Tenant, und die Entscheidung kommt aus dem bereits in Olivares AI
 konfigurierten PDP. Der Client verwendet `OLIVARES_CODEX_HOOK_URL`,
 `OLIVARES_CODEX_HOOK_TOKEN`, `OLIVARES_CODEX_HOOK_TENANT`, `OLIVARES_CODEX_HOOK_AGENT`,
 `OLIVARES_CODEX_HOOK_ORG` und `OLIVARES_CODEX_HOOK_ACCOUNT`. Stellen Sie diese Werte über den
@@ -201,8 +201,8 @@ Prozess und den Secrets Manager bereit; betten Sie sie nicht in `hooks.json` ein
 werden darf. Ohne erzwungenes Vertrauen kann Codex einen Hook auslassen, ohne ein Event oder eine
 Warnung zu erzeugen; eine stille Installation ist keine Enforcement-Evidenz.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up-Authentifizierung erforderlich — AAL3 (Hardware, phishing-resistent)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up-Authentifizierung erforderlich — AAL3 (Hardware, phishing-resistent)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
 
 ## CLI-Nutzung
 
@@ -289,11 +289,11 @@ Der Prozess wird mit Code `0` beendet, da die Ablehnung im von Codex interpretie
 `PreToolUse`-Events durch Codex muss zusätzlich auf einem Host getestet werden, auf dem der Hook
 als vertrauenswürdig markiert ist.
 
-## Control Console
+## Konsole
 
 | Ort | Anzeige | Bedingung für die Anzeige |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Quelle, Modus, Häufigkeit, nicht geheime Konfiguration sowie Test/Save/Reload-Aktionen. | Die persistierte Quelle erscheint sofort, ihre Daten nicht. |
+| **Administration > Connectors** (`/console`) | Quelle, Modus, Häufigkeit, nicht geheime Konfiguration sowie Test/Save/Reload-Aktionen. | Die persistierte Quelle erscheint sofort, ihre Daten nicht. |
 | **Health > Connectors** (`/health`) | Connector-Status, Meldung, Trend und letzte Aktivität. | Nachdem das Roster neu geladen wurde. |
 | **Observability > Ingestion** (`/observability`) | Zähler für `olivares.codex`, Beobachtungstypen und erster/letzter Empfang. | Nachdem `Gather` Daten ausgegeben hat. Diese prozessweiten Zähler beginnen beim Start und werden bei einem Neustart zurückgesetzt. |
 | **Budgets** (`/stored-budgets`) | Verbrauch gegenüber jedem gespeicherten Budgetlimit, berechnet aus der geschätzten Analytics-Nutzung und, wenn aktiviert, den täglich abgerechneten Kosten. | Gültige Zugangsdaten, `workspace_id` und autorisierte APIs; `costs` erfordert explizites Opt-in. |
@@ -305,10 +305,10 @@ Behandeln Sie den Offline-Katalog nicht als Beweis dafür, dass das Modellpanel 
 Inventar enthält. Der Connector stellt dem Runtime einen Katalog bereit, aber kein
 Modul-Consumer in diesem Baum veröffentlicht ihn auf dieser Ansicht.
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="Lebendigkeit, Zuverlässigkeit und Abhängigkeiten in Ihrem gesamten Bestand — abgeleitet aus beobachteter Aktivität und dem Veralterungs-Sweep, niemals durch Abfragen der Infrastruktur.">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="Lebendigkeit, Zuverlässigkeit und Abhängigkeiten in Ihrem gesamten Bestand — abgeleitet aus beobachteter Aktivität und dem Veralterungs-Sweep, niemals durch Abfragen der Infrastruktur.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch — sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch — sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="Lebendigkeit, Zuverlässigkeit und Abhängigkeiten in Ihrem gesamten Bestand, abgeleitet aus beobachteter Aktivität und dem Veralterungs-Sweep, niemals durch Abfragen der Infrastruktur.">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="Lebendigkeit, Zuverlässigkeit und Abhängigkeiten in Ihrem gesamten Bestand, abgeleitet aus beobachteter Aktivität und dem Veralterungs-Sweep, niemals durch Abfragen der Infrastruktur.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
 
 ## Produktionseinsatz
 
@@ -336,7 +336,7 @@ Modul-Consumer in diesem Baum veröffentlicht ihn auf dieser Ansicht.
 | `requirements.toml` | **Setzt Systemeinschränkungen durch**, die Benutzer nicht ausweiten können, einschließlich ausschließlichen Vertrauens in verwaltete Hooks. |
 | `managed_config.toml` | **Setzt verwaltete Standardwerte.** Ersetzt keine Einschränkung in `requirements.toml`. |
 | `codex-managed-config` | **Beobachtet und vergleicht Drift.** Korrigiert niemals Dateien auf dem Host. |
-| `olivares codex-hook` bei `PreToolUse` oder `PermissionRequest` | **Kann die Aktion verhindern.** Codex akzeptiert `permissionDecision=allow` nicht; Olivares stellt Allow als Nichteingriff dar und übersetzt eine `ask`-Anfrage in eine Ablehnung. |
+| `olivares codex-hook` bei `PreToolUse` oder `PermissionRequest` | **Kann die Aktion verhindern.** Codex akzeptiert `permissionDecision=allow` nicht; Olivares AI stellt Allow als Nichteingriff dar und übersetzt eine `ask`-Anfrage in eine Ablehnung. |
 | `PostToolUse` und Lifecycle-Events | **Evidenz mit ungleichen Fähigkeiten.** Ein späterer Block kann ein ausgeführtes Tool nicht rückgängig machen, und `SessionEnd` hat keine Veto-Ausgabe. |
 | Codex-OTLP-Receiver | **Partieller Empfang in dieser Version.** Zählt und leert Events, wandelt sie aber noch nicht in Sessions oder Findings um. |
 

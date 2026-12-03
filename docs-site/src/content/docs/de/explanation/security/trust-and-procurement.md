@@ -56,10 +56,10 @@ Das vollständige käuferseitige Paket befindet sich im Repository unter
 - **Agent-Safety-Case** — eine vorausschauende, CAE-artige strukturierte
   Argumentationsvorlage mit ehrlichen Restrisiko-Spalten.
 - **Single-Vendor-Risiko** — der Tragfähigkeitseinwand strukturell beantwortet:
-  Der AGPL-Core ist die vollständige Governance-Plattform, intern ohne zum Upselling
-  funktionsbeschränkte Teile (eine kleine additive kommerzielle Produktlinie wird separat
-  gebaut, privat verteilt und fehlt im offenen Binary — sie ergänzt Fähigkeiten, nimmt dem
-  offenen Core aber niemals welche). In diesem offenen Binary dient der Lizenzschlüssel nur
+  Olivares AI Community, der AGPL-Build, ist die Basis-Edition und läuft für sich allein.
+  Olivares AI Engineer und Olivares AI Business werden separat gebaut, privat verteilt
+  und fehlen im offenen Binary, das auf ihre Funktionen mit einer Zeile antwortet, die
+  die Edition nennt. In diesem offenen Binary dient der Lizenzschlüssel nur
   der Attestierung, funktioniert offline und aktiviert nichts. Builds sind reproduzierbar und
   Provenance-attestiert, sodass die Kontinuität nicht von der Existenz des
   Anbieters abhängt.
@@ -95,8 +95,8 @@ eigenen Bereitstellung überprüfen.
 
 ## Support und Barrierefreiheit
 
-- Business beinhaltet E-Mail-Support während der Geschäftszeiten nach bestem
-  Bemühen, ohne Reaktionsziel. Enterprise ergänzt unverbindliche Ziele für die
+- Olivares AI Business beinhaltet E-Mail-Support während der Geschäftszeiten nach bestem
+  Bemühen, ohne Reaktionsziel. Olivares AI Enterprise ergänzt unverbindliche Ziele für die
   erste Antwort, die im Vertrag vereinbart werden. Das Support-Modell und der
   Eskalationsweg stehen in `SUPPORT.md` und im
   [aktuellen Angebot](https://olivares.ai/pricing); die Eskalationskette umfasst
@@ -118,6 +118,6 @@ Das [Trust Center](https://olivares.ai/trust) auf der Produktwebsite präsentier
   Plattform selbst verteidigt.
 - [Bedrohungsmodell](/de/explanation/security/threat-model/) — Angreifer und
   Vertrauensgrenzen.
-- [Ehrlichkeit und Grenzen](/de/start/honesty-and-limits/) — was heute läuft im
+- [Grenzen](/de/start/honesty-and-limits/) — was heute läuft im
   Vergleich zu dem, was produktweit geplant ist.
 - [Trust Center](https://olivares.ai/trust) — öffentliche Lieferkettenverifizierung und Compliance-Status.

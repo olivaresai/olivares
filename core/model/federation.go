@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -51,7 +51,7 @@ func NormalizeFederationDomain(d string) string {
 // Secret-bearing fields (the OIDC client secret, the SAML SP private key) are
 // SEALED at rest (an AES-256-GCM SecretSealer bound to the scope; never the
 // cleartext, never a one-way hash — the engine must replay them to the IdP) and
-// carry a non-secret *Hint (a SHA-256 fingerprint prefix) for display. The public
+// carry a non-secret *Hint (keyed HMAC fingerprint prefix) for display. The public
 // SAML SP certificate is stored in the clear (it is public verifier material).
 type FederationConfig struct {
 	BaseFields
@@ -160,6 +160,10 @@ type FederationConfig struct {
 	DisplayName string
 	// AssuranceMapping overrides the protocol defaults for this identity provider.
 	AssuranceMapping *FederationAssuranceMapping
+	// DefaultRole is the built-in role a person this provider provisions on their
+	// first sign-in receives in its organization: any built-in role below owner.
+	// Empty is viewer.
+	DefaultRole string
 }
 
 // FederationDomainClaim is the DERIVED, unique-constrained home-realm routing index

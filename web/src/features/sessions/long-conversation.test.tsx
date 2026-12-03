@@ -1,7 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
   cleanup,
@@ -11,9 +11,16 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { RunDTO } from '@/features/agentops/types'
+import { createTestQueryClient } from '@/test/intel'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { SessionConversation } from './session-conversation'
 import { openOnWords } from './conversation-work'
+import {
+  forgetOpenRowsForTests,
+  openScope,
+  setRowsOpen,
+} from './conversation-open'
+import { useTenantStore } from '@/stores/tenant'
 import './i18n'
 
 // Every conversation row reads its click handler from openOnWords while it renders, so the
@@ -101,7 +108,7 @@ afterEach(() => cleanup())
 describe('a long conversation', () => {
   it('paints only the new row when one more frame arrives', () => {
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SessionConversation run={run} composerId="composer" />
       </QueryClientProvider>,
     )
@@ -117,9 +124,60 @@ describe('a long conversation', () => {
     expect(vi.mocked(openOnWords).mock.calls.length).toBeLessThanOrEqual(2)
   })
 
+  it('announces completion outside the virtualized history, once per turn', () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SessionConversation run={run} composerId="composer" />
+      </QueryClientProvider>,
+    )
+    const status = screen.getByTestId('conversation-completion')
+    expect(status).toHaveAttribute('role', 'status')
+    expect(screen.getByRole('log')).not.toContainElement(status)
+    expect(status).toBeEmptyDOMElement()
+    act(() => {
+      push(0)
+      push(1)
+    })
+    expect(status).toBeEmptyDOMElement()
+    act(() =>
+      onFrameRef.current?.({
+        seq: 3,
+        stream: 'stdout',
+        line: JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          result: 'Done',
+        }),
+      }),
+    )
+    expect(status).toHaveTextContent('Answered')
+    const announcement = status.firstChild
+    fireEvent.scroll(screen.getByRole('log'))
+    expect(screen.getByTestId('conversation-completion')).toBe(status)
+    expect(status.firstChild).toBe(announcement)
+    // A fast turn can arrive in one render, without an intermediate empty status.
+    act(() => {
+      push(4)
+      push(5)
+      onFrameRef.current?.({
+        seq: 7,
+        stream: 'stdout',
+        line: JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          result: 'Done',
+        }),
+      })
+    })
+    expect(status).toHaveTextContent('Answered')
+    expect(status.firstChild).not.toBe(announcement)
+    act(() => push(8))
+    expect(status).toBeEmptyDOMElement()
+  })
+
   it('keeps the page to a bounded number of rows with 2000 frames', () => {
     const view = render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SessionConversation run={run} composerId="composer" />
       </QueryClientProvider>,
     )
@@ -132,13 +190,155 @@ describe('a long conversation', () => {
     const rows = view.container.querySelectorAll(
       '[data-testid="session-conversation"] li',
     )
+    expect(screen.getByRole('log')).toHaveAttribute('aria-live', 'off')
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.length).toBeLessThanOrEqual(120)
     expect(screen.getByRole('log')).toHaveClass('[overflow-anchor:none]')
   })
 
+  // a conversation of 2,000 rows (a thought, a call with its 60-line result and
+  // a reply per turn) with more than a hundred rows the person opened stays within the page's
+  // budget: only the rows near the screen are in the page, opened ones with their content.
+  it('stays within its budget with 2000 rows and a hundred of them open', () => {
+    window.sessionStorage.clear()
+    forgetOpenRowsForTests()
+    const lines: string[] = []
+    for (let n = 0; n < 500; n++) {
+      lines.push(
+        JSON.stringify({
+          type: 'assistant',
+          message: {
+            id: `m${n}`,
+            model: 'claude-opus-5-5',
+            content: [
+              { type: 'thinking', thinking: `step ${n}`, signature: 's' },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          message: {
+            id: `m${n}`,
+            content: [
+              {
+                type: 'tool_use',
+                id: `toolu_${n}`,
+                name: 'Bash',
+                input: { command: `echo ${n}` },
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                tool_use_id: `toolu_${n}`,
+                type: 'tool_result',
+                content: `line ${n}\n`.repeat(60),
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          message: {
+            id: `m${n}`,
+            content: [{ type: 'text', text: `answer ${n}` }],
+          },
+        }),
+      )
+    }
+    const opened = [
+      ...Array.from({ length: 90 }, (_, n) => `tool-toolu_${n}`),
+      ...Array.from({ length: 10 }, (_, k) => 490 + k).flatMap((n) => [
+        `work-thought-m${n}-0`,
+        `thought-m${n}-0`,
+        `tool-toolu_${n}`,
+      ]),
+    ]
+    setRowsOpen(
+      openScope(useTenantStore.getState().activeTenant, run.run_ref),
+      opened,
+      true,
+    )
+    const view = render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SessionConversation run={run} composerId="composer" />
+      </QueryClientProvider>,
+    )
+    const started = performance.now()
+    act(() => {
+      lines.forEach((line, i) =>
+        onFrameRef.current?.({ seq: i + 1, stream: 'stdout', line }),
+      )
+    })
+    const took = performance.now() - started
+    expect(screen.getByText('answer 499')).toBeInTheDocument()
+    // The rows the person opened near the screen are open, with their thought and result.
+    expect(
+      view.container.querySelectorAll('[data-testid="call-result"]').length,
+    ).toBeGreaterThan(0)
+    expect(
+      view.container.querySelectorAll('[data-testid="thought-text"]').length,
+    ).toBeGreaterThan(0)
+    expect(view.container.querySelectorAll('*').length).toBeLessThan(4000)
+    expect(took).toBeLessThan(30_000)
+  })
+
+  // THE ROW'S BUDGET (area 4949 row 2): after 300 turns the page holds under 3000 elements. The
+  // elements of every row that is in the page count, so a thread that stays whole in the page is
+  // as heavy as its rows: 240 turns (480 rows, under the old limit of 500) hold more than 3000.
+  it('holds under 3000 elements after 300 turns', () => {
+    const view = render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SessionConversation run={run} composerId="composer" />
+      </QueryClientProvider>,
+    )
+    act(() => {
+      for (let i = 0; i < 600; i++) push(i)
+    })
+    expect(screen.getByText('answer 599')).toBeInTheDocument()
+    expect(view.container.querySelectorAll('*').length).toBeLessThan(3000)
+  })
+
+  it('holds under 3000 elements with 240 turns, a thread the page used to keep whole', () => {
+    const view = render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SessionConversation run={run} composerId="composer" />
+      </QueryClientProvider>,
+    )
+    act(() => {
+      for (let i = 0; i < 480; i++) push(i)
+    })
+    expect(screen.getByText('answer 479')).toBeInTheDocument()
+    expect(view.container.querySelectorAll('*').length).toBeLessThan(3000)
+  })
+
+  // Typing stays inside one frame because a keystroke elsewhere in the page paints no row of the thread.
+  it('paints no row when the page around the thread renders again', () => {
+    const client = createTestQueryClient()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <SessionConversation run={run} composerId="composer" />
+      </QueryClientProvider>,
+    )
+    act(() => {
+      for (let i = 0; i < 600; i++) push(i)
+    })
+    vi.mocked(openOnWords).mockClear()
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <SessionConversation run={run} composerId="composer" />
+      </QueryClientProvider>,
+    )
+    expect(vi.mocked(openOnWords).mock.calls.length).toBe(0)
+  })
+
   it('does not remeasure unchanged virtual rows when selection changes', async () => {
-    const client = new QueryClient()
+    const client = createTestQueryClient()
     const view = render(
       <QueryClientProvider client={client}>
         <SessionConversation run={run} selectedId="before" />
@@ -175,7 +375,7 @@ describe('a long conversation', () => {
 
   it('keeps the first turn of a view that stays open past MAX_FRAMES frames', () => {
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SessionConversation run={run} composerId="composer" />
       </QueryClientProvider>,
     )
@@ -199,7 +399,7 @@ describe('a long conversation', () => {
 
   it('opens on the last frames and reads earlier ones a page at a time', async () => {
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SessionConversation run={run} composerId="composer" />
       </QueryClientProvider>,
     )

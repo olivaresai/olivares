@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -42,11 +42,13 @@ var readOnlyCommands = map[string][]string{
 		// A session that sends no prompt: initialize and get_usage only, hooks and MCP off.
 		`-p --input-format stream-json --output-format stream-json --verbose --no-session-persistence --settings {"disableAllHooks":true} --strict-mcp-config --mcp-config {"mcpServers":{}}`,
 	},
-	"codex":      {"--version", "login status", "app-server --disable hooks"},
-	"grok":       {"--version", "models"},
-	"opencode":   {"--version", "auth list", "models"},
-	"gemini-cli": {"--version"},
-	"cursor":     {"--version", "status --format json"},
+	"codex":          {"--version", "login status", "app-server --disable hooks"},
+	"grok":           {"--version", "models"},
+	"opencode":       {"--version", "auth list", "models"},
+	"gemini-cli":     {"--version"},
+	"antigravity":    {},
+	"cursor":         {"--version", "status --format json"},
+	"github-copilot": {"--version"},
 }
 
 // governedClaudeStatus is the read of the engine user's own login as a governed session
@@ -74,13 +76,17 @@ func TestStatusAndHealthReadsNeverStartAnything(t *testing.T) {
 	m.SetServerLoginOpen(func(context.Context, model.TenantID) bool { return true })
 	bin := filepath.Dir(m.program("claude"))
 	tenant := "?tenant_id=" + url.QueryEscape(filepath.Base(home))
-	tenantLogins := []string{"claude/.claude/.credentials.json", "codex/.codex/auth.json", "grok/.grok/auth.json", "cursor/.config/cursor/auth.json", "opencode/.local/share/opencode/auth.json"}
+	tenantLogins := []string{"claude/.claude/.credentials.json", "codex/.codex/auth.json", "grok/.grok/auth.json", "cursor/.config/cursor/auth.json", "opencode/.local/share/opencode/auth.json", "github-copilot/.copilot/hosts.json"}
 	for _, f := range tenantLogins {
 		p := filepath.Join(home, f)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
+		body := []byte("{}")
+		if strings.HasSuffix(f, "hosts.json") {
+			body = []byte(`{"github.com":{"oauth_token":"decoy"}}`)
+		}
+		if err := os.WriteFile(p, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -109,6 +115,12 @@ func TestStatusAndHealthReadsNeverStartAnything(t *testing.T) {
 		}
 		for driver, allowed := range readOnlyCommands {
 			raw, err := os.ReadFile(filepath.Join(bin, driver+".runs"))
+			if len(allowed) == 0 {
+				if err == nil {
+					t.Errorf("%s: %s ran %q, want zero spawns", state, driver, strings.TrimSpace(string(raw)))
+				}
+				continue
+			}
 			if err != nil {
 				t.Errorf("%s: %s never ran: %v", state, driver, err)
 				continue

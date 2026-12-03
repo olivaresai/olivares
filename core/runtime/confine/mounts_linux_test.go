@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -75,7 +75,7 @@ func startScript(t *testing.T, folder string, m *Mounts, script string) func() m
 	}
 	if m != nil {
 		if err := WrapMounts(cmd, *m); errors.Is(err, ErrMountsUnavailable) {
-			t.Skip("this host does not allow user and mount namespaces: " + err.Error())
+			RequireConfined(t, err)
 		} else if err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +150,7 @@ while [ ! -e go ]; do sleep 0.1; done
 w after 'echo x >> .git/config'
 w hook-after 'echo x > .git/hooks/pre-commit'
 `)
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		if _, err := os.Lstat(filepath.Join(folder, "ready")); err == nil {
 			break
@@ -266,6 +266,28 @@ func TestCreateWritesTheWholeNodeOrNothingAndNeverReplaces(t *testing.T) {
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".olivares-node-") {
 			t.Fatalf("temporary file left behind: %s", e.Name())
+		}
+	}
+}
+
+// The probe tries the cover only when asked: a host without a user manager covers
+// nothing, and its seccomp profile (Docker Compose's) refuses the cover's mount (a new
+// filesystem mounted read-only), so a cover there would refuse every guarded run.
+func TestTheMountsProbeCoversOnlyWhenAsked(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		hide bool
+		want Mounts
+	}{
+		{false, Mounts{ReadOnly: []string{dir}}},
+		{true, Mounts{ReadOnly: []string{dir}, Hide: []string{dir}}},
+	} {
+		args := probeArgs(dir, tc.hide)
+		if !IsMountsProbe(args) {
+			t.Fatalf("IsMountsProbe(%q) = false", args)
+		}
+		if got := probeLayer(args); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("hide=%v: the probe mounts %+v, want %+v", tc.hide, got, tc.want)
 		}
 	}
 }

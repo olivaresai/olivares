@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,6 +33,7 @@ const (
 	colWsName            = "name"
 	colWsRootPath        = "root_path"
 	colWsTransferred     = "ownership_transferred"
+	colWsPersonalRoot    = "personal_allocation_root"
 	colWsMountMode       = "mount_mode"        // rw | ro | write_no_delete
 	colWsContainerTgt    = "container_target"  // e.g. /workspace
 	colWsAllowSubpaths   = "allow_subpaths"    // JSON array of relative subpaths (empty = whole root)
@@ -96,6 +97,7 @@ func (m *Module) registerWorkspaceSchema(reg store.ExtensionRegistry) error {
 			{Name: colWsName, Kind: model.KindText, Nullable: true, Principal: model.None("an operator-chosen workspace label, shown only: workspace_dto.go:28")},
 			{Name: colWsRootPath, Kind: model.KindText, Principal: model.None("the canonical host root path of the workspace: workspace.go:73, workspace_dto.go:29")},
 			{Name: colWsTransferred, Kind: model.KindBool, Nullable: true},
+			{Name: colWsPersonalRoot, Kind: model.KindText, Nullable: true, Principal: model.None("the engine stores the allocation path and compares its original location: workspace.go:189, personal_folder.go:130")},
 			{Name: colWsMountMode, Kind: model.KindText, Principal: model.None("a mount mode, a closed set: workspace.go:545, workspace_schema.go:41-42")},
 			{Name: colWsContainerTgt, Kind: model.KindText, Nullable: true, Principal: model.None("an absolute in-container mount path: workspace.go:554-558, workspace_dto.go:31")},
 			{Name: colWsAllowSubpaths, Kind: model.KindJSON, Nullable: true, Principal: pdeclWorkspaceSubpaths},
@@ -111,6 +113,12 @@ func (m *Module) registerWorkspaceSchema(reg store.ExtensionRegistry) error {
 			{Name: colWsProjectConfigHash, Kind: model.KindText, Nullable: true, Principal: model.None("SHA-256 of the approved project agent configuration: workspace_project_config.go:482-487")},
 			{Name: colWsProjectConfigActor, Kind: model.KindText, Nullable: true, Principal: pdeclActorRef},
 			{Name: colWsProjectConfigAt, Kind: model.KindText, Nullable: true, Principal: model.None("time the operator approved the project agent configuration: workspace_project_config.go:482-487")},
+			{Name: colWsRemote, Kind: model.KindText, Nullable: true, Principal: model.None("the https address of the folder's remote repository, set by its registrar: workspace_remote.go:168, workspace_remote.go:446")},
+			{Name: colWsRemoteKind, Kind: model.KindText, Nullable: true, Principal: model.None("the kind of the folder's remote, a closed set: workspace_remote.go:168")},
+			{Name: colWsRemoteBase, Kind: model.KindText, Nullable: true, Principal: model.None("the branch a pull request goes into: workspace_remote.go:168")},
+			{Name: colWsRemoteSecret, Kind: model.KindText, Nullable: true, Principal: model.None("the vault's non-secret locator of the remote's sealed credential: workspace_remote.go:311, workspace_remote.go:445, workspace_remote.go:529")},
+			{Name: colWsRemoteBy, Kind: model.KindText, Nullable: true, Principal: pdeclActorRef},
+			{Name: colWsRemoteAt, Kind: model.KindText, Nullable: true, Principal: model.None("time the registrar set the folder's remote: workspace_remote.go:169")},
 		},
 		Indexes: []model.IndexSpec{{
 			Name:    "sessions_workspace_ref_uniq",

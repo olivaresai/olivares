@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -71,15 +71,19 @@ for tool in awk cat chmod cmp dirname find grep mkdir mktemp rm sha256sum sort t
 done
 
 cleanup() {
-	if [[ -d "$scratch/g" ]]; then gpgconf --homedir "$scratch/g" --kill all >/dev/null 2>&1 || true; fi
+	if [[ -n "$gpg_home" && -d "$gpg_home/g" ]]; then gpgconf --homedir "$gpg_home/g" --kill all >/dev/null 2>&1 || true; fi
+	case "$gpg_home" in "$tmp_root"/ppg.* | /tmp/ppg.*) rm -rf -- "$gpg_home" ;; *) ;; esac
 	case "$scratch" in "$tmp_root"/package-publish.*) rm -rf -- "$scratch" ;; *) ;; esac
+	rm -rf -- "${home:-}"
 }
+home=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+gpg_home=
 scratch="$(mktemp -d "$tmp_root/package-publish.XXXXXX")" || blind 'cannot allocate scratch'; trap cleanup EXIT
 chmod 0700 "$scratch"
 
 pacman_key_rel=keys/olivares-pacman-repository.gpg
 pacman_channels=(stable security)
-pacman_object_re='^(stable|security)/pacman/x86_64/(olivares\.(db|files)(\.sig)?|olivares_[0-9]+\.[0-9]+_linux_amd64\.pkg\.tar\.zst(\.sig)?)$'
+pacman_object_re='^(stable|security)/pacman/x86_64/(olivares\.(db|files)(\.sig)?|olivares_([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)_linux_amd64\.pkg\.tar\.zst(\.sig)?)$'
 
 # pacman_key_primaries KEYRING: the primary fingerprints of the keys in KEYRING, one per
 # line, read without importing them anywhere.
@@ -165,10 +169,29 @@ PY
 	done
 }
 
+# signing_home: the pacman signing key's gpg home, $gpg_home/g. gpg-agent binds its sockets
+# there ($gpg_home/g/S.gpg-agent.browser the longest) wherever /run/user/UID is absent, as on a
+# runner service, and Linux sun_path holds 107 bytes plus the NUL: a long TMPDIR made every import
+# fail. The home goes under TMPDIR when its socket fits, else under /tmp (as render-rpm-repodata.py);
+# when neither fits the render could not look.
+signing_home() {
+	local base socket=/ppg.XXXXXX/g/S.gpg-agent.browser
+	for base in "$tmp_root" /tmp; do
+		[[ -d "$base" ]] || continue
+		# LC_ALL=C makes ${#base} a byte count, the unit sun_path counts.
+		((${#base} + ${#socket} <= 107)) || continue
+		gpg_home="$(mktemp -d "$base/ppg.XXXXXX")" || blind "cannot allocate the signing key home under $base"
+		chmod 0700 "$gpg_home"
+		mkdir -m 0700 "$gpg_home/g"
+		return 0
+	done
+	blind 'no TMPDIR or /tmp path leaves room for the gpg-agent socket (107 bytes)'
+}
+
 # pacman_sign FILE: FILE.sig, a detached binary signature by the signing fingerprint,
 # dated at the source date so that the same inputs and key give the same bytes.
 pacman_sign() {
-	gpg --homedir "$scratch/g" --batch --yes "${pacman_pass_args[@]}" \
+	gpg --homedir "$gpg_home/g" --batch --yes "${pacman_pass_args[@]}" \
 		--faked-system-time "${source_date_epoch}!" --local-user "${pacman_fpr}!" \
 		--digest-algo SHA256 --no-armor --detach-sign --output "$1.sig" "$1" >/dev/null 2>&1 ||
 		blind "signing failed: ${1#"$tree"/}"
@@ -181,7 +204,7 @@ pacman_render() {
 	pacman_fpr="${OLIVARES_PACMAN_SIGNING_FINGERPRINT:-}"
 	[[ "$pacman_packages" == /* && -d "$pacman_packages" && ! -L "$pacman_packages" ]] ||
 		blind '--pacman-packages must be an existing absolute directory'
-	[[ "$release_version" =~ ^[0-9]+\.[0-9]+$ ]] || blind '--version must be MAJOR.MINOR'
+	[[ "$release_version" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || blind '--version must be MAJOR.MINOR.PATCH'
 	[[ "$source_date_epoch" =~ ^[0-9]+$ ]] || blind '--source-date-epoch must be a Unix time'
 	if [[ -z "$repo_add" ]]; then repo_add="$(command -v repo-add || true)"; fi
 	[[ "$repo_add" == /* && -x "$repo_add" ]] || blind 'repo-add is not an absolute executable'
@@ -208,14 +231,16 @@ pacman_render() {
 		[[ ! -e "$tree/$channel/pacman" ]] || fail "refusing to overwrite an existing pacman tree: $channel/pacman"
 	done
 
-	mkdir -m 0700 "$scratch/g"
-	gpg --homedir "$scratch/g" --batch --import "$key_file" >/dev/null 2>&1 || blind 'signing key import failed'
-	gpg --homedir "$scratch/g" --batch --with-colons --list-secret-keys 2>/dev/null |
+	signing_home
+	# gpg's own words go into the refusal: without them a failed import names no cause.
+	gpg_err="$(gpg --homedir "$gpg_home/g" --batch --import "$key_file" 2>&1 >/dev/null)" ||
+		blind "signing key import failed: $(printf '%s' "$gpg_err" | tail -n 3 | tr '\n' ' ')"
+	gpg --homedir "$gpg_home/g" --batch --with-colons --list-secret-keys 2>/dev/null |
 		awk -F: -v want="$pacman_fpr" '$1 == "fpr" && $10 == want {found = 1} END {exit !found}' ||
 		fail "signing key file does not hold the signing fingerprint $pacman_fpr"
 	pacman_pass_args=(--pinentry-mode loopback --passphrase '')
 	if [[ -n "$pass_file" ]]; then pacman_pass_args=(--pinentry-mode loopback --passphrase-file "$pass_file"); fi
-	gpg --homedir "$scratch/g" --batch --export-options export-minimal --export "$pacman_fpr" \
+	gpg --homedir "$gpg_home/g" --batch --export-options export-minimal --export "$pacman_fpr" \
 		>"$scratch/pacman-key.gpg" 2>/dev/null || blind 'public key export failed'
 	[[ -s "$scratch/pacman-key.gpg" ]] || blind 'public key export is empty'
 	if [[ -e "$tree/$pacman_key_rel" ]]; then

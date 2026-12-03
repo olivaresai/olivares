@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -277,7 +277,7 @@ func openCodeApprovalAfterUpdates(t *testing.T, updates []map[string]any, toolCa
 		if req.Method != acpReqRequestPermission || req.Kind != acpKindToolCallPermission || !reflect.DeepEqual(req.Requested, []string{"once", "always", "reject"}) {
 			t.Fatal("fact projection changed the permission family or offered grant IDs")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the owned permission never reached its authority")
 	}
 	reply := peer.next()

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,8 +33,8 @@ func (a *Authenticator) CreateSessionPairing(ctx context.Context, actor Principa
 		return "", model.AuthSession{}, ErrPairingName
 	}
 	ctx = a.withStepUpPolicy(ctx)
-	if !a.stepUpSatisfied(ctx, actor) {
-		return "", model.AuthSession{}, ErrStepUpRequired
+	if err := a.stepUpRefused(ctx, actor); err != nil {
+		return "", model.AuthSession{}, err
 	}
 	credential, err := NewCredential(PrefixPairing)
 	if err != nil {
@@ -137,6 +137,10 @@ func (a *Authenticator) AcceptSessionPairing(ctx context.Context, token, ip stri
 	}
 	var result model.AuthSession
 	var bearer string
+	var (
+		paired model.AuditDraft
+		orgs   []model.TenantID
+	)
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		if err := a.guardNewLoginSession(ctx, as); err != nil {
 			return err
@@ -210,8 +214,13 @@ func (a *Authenticator) AcceptSessionPairing(ctx context.Context, token, ip stri
 		if err != nil {
 			return err
 		}
+		paired = model.AuditDraft{Actor: current.Actor(), ActorKind: current.ActorKind(), Action: "auth.session.paired", TargetKind: "core.auth_session", TargetID: pending.ID,
+			Meta: map[string]any{"method": "pairing"}}
 		_, err = as.Audit().Append(ctx, model.AuditDraft{Actor: current.Actor(), ActorKind: current.ActorKind(), Action: "auth.session.paired", TargetKind: "core.auth_session", TargetID: pending.ID})
 		if err != nil {
+			return err
+		}
+		if orgs, err = signInOrganizations(ctx, as, pending.UserID, pending.TenantScope, pending.ID); err != nil {
 			return err
 		}
 		bearer = credential.Token
@@ -220,5 +229,7 @@ func (a *Authenticator) AcceptSessionPairing(ctx context.Context, token, ip stri
 	if err != nil {
 		return "", model.AuthSession{}, err
 	}
+	// A paired device is a sign-in: it is in the organizations' record as well.
+	a.recordOnOrganizations(ctx, orgs, paired)
 	return bearer, result, nil
 }

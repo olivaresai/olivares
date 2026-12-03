@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -14,32 +14,32 @@ import (
 	"time"
 )
 
-// pep.go es el punto de imposición gobernado para las llamadas de hook de Grok Build. Es dueño
-// del protocolo de cable y de los deny-closed; la DECISIÓN pertenece al `Decider` inyectado, que
-// vive del lado AGPL porque anclar necesita `/core` y este paquete NO puede importarlo.
+// pep.go is the governed enforcement point for Grok Build hook calls. It owns
+// the wire protocol and the deny-closeds; the DECISION belongs to the injected `Decider`, which
+// lives on the AGPL side because anchoring needs `/core` and this package CANNOT import it.
 //
-// La separación no es cortesía: `scripts/check-boundary.sh` rompe la compilación si un paquete de
-// `connectors/*` alcanza `/core` transitivamente. El compilador sostiene la regla, no la memoria
-// de nadie.
+// The separation is not courtesy: `scripts/check-boundary.sh` breaks the build if a package of
+// `connectors/*` reaches `/core` transitively. The compiler upholds the rule, not anyone's
+// memory.
 //
-// ⛔ Y ESTE PEP NO ES EL DE CODEX CON OTRO NOMBRE, aunque su forma sea la misma. Las tres
-//    diferencias son justo las que un copiar-pegar borraría, y las tres están medidas contra el
-//    fuente público de xAI (mismo commit anclado en `hook.go`):
+// ⛔ AND THIS PEP IS NOT CODEX'S WITH ANOTHER NAME, even if its shape is the same. The three
+//    differences are exactly the ones a copy-paste would erase, and all three are measured against xAI's
+//    public source (same commit pinned in `hook.go`):
 //
-//    1. **El evento del cable es snake_case.** `ParseHookPayload` ya lo canonicaliza, pero un PEP
-//       que compare contra literales PascalCase no reconocería ninguno.
-//    2. **Hay una segunda vía para el evento: el entorno.** Grok pone `GROK_HOOK_EVENT` además
-//       del cuerpo, y un cuerpo truncado —la malformación más probable— no parsea. Por eso
-//       `ParseHookPayload` toma `env`, y por eso este PEP se lo pasa: sin ella un stdin cortado
-//       se denegaría en la forma más estricta por no saber de qué evento se trata.
-//    3. **El veto sólo se expresa en `pre_tool_use`.** `Render` lo sabe y devuelve
-//       `expressed=false` cuando el agente no honra el deny de ese evento. Emitir un 2 que el
-//       agente ignora no impide nada y además deja en el registro la ilusión de que sí.
+//    1. **The wire event is snake_case.** `ParseHookPayload` already canonicalizes it, but a PEP
+//       that compares against PascalCase literals would not recognize any.
+//    2. **There is a second route for the event: the environment.** Grok sets `GROK_HOOK_EVENT` in addition
+//       to the body, and a truncated body —the most likely malformation— does not parse. That is why
+//       `ParseHookPayload` takes `env`, and why this PEP passes it: without it a cut-off stdin
+//       would be denied in the strictest form for not knowing which event it is.
+//    3. **The veto is only expressed on `pre_tool_use`.** `Render` knows this and returns
+//       `expressed=false` when the agent does not honor the deny of that event. Emitting a 2 that the
+//       agent ignores prevents nothing and also leaves in the record the illusion that it did.
 
-// Cabeceras de PISTA de identidad que el cliente sella desde su entorno. El payload de Grok no
-// trae tenant/agente/organización, así que las pone el cliente. Son PISTAS: el principal que
-// manda es el portador que el decisor resuelve. Una pista que contradiga a una política que
-// exige identidad firme es problema del decisor, no algo que aquí se dé por bueno.
+// Identity HINT headers that the client stamps from its environment. Grok's payload does not
+// carry tenant/agent/organization, so the client sets them. They are HINTS: the principal that
+// rules is the bearer that the decider resolves. A hint that contradicts a policy that
+// demands firm identity is the decider's problem, not something to take as good here.
 const (
 	hdrTenant  = "X-Olivares-Grok-Tenant"
 	hdrAgent   = "X-Olivares-Grok-Agent"
@@ -47,7 +47,7 @@ const (
 	hdrAccount = "X-Olivares-Grok-Account"
 )
 
-// Identity es el contexto de atribución de una llamada.
+// Identity is the attribution context of a call.
 type Identity struct {
 	Tenant  string
 	Agent   string
@@ -55,38 +55,38 @@ type Identity struct {
 	Account string
 }
 
-// Request es la vista de datos mínimos que ve el decisor gobernado. No lleva argumentos crudos de
-// herramienta: sólo la referencia derivada y saneada y los campos estructurales.
+// Request is the minimal-data view that the governed decider sees. It carries no raw tool arguments:
+// only the derived and sanitized reference and the structural fields.
 type Request struct {
 	Event string
-	// ExternalSessionID es el `sessionId` de Grok. Es un ALIAS, nunca nuestra clave.
+	// ExternalSessionID is Grok's `sessionId`. It is an ALIAS, never our key.
 	ExternalSessionID string
 	Tool              string
 	ResourceRef       string
-	// PermissionMode es la postura que el PROPIO agente declara para esta llamada. El fuente
-	// documenta sus cuatro valores —`default`, `auto`, `plan`, `bypassPermissions`—, así que es
-	// el agente diciéndonos cuándo corre sin pedir permisos. Se REPORTA, nunca se confunde con
-	// una autorización.
+	// PermissionMode is the posture that the agent ITSELF declares for this call. The source
+	// documents its four values —`default`, `auto`, `plan`, `bypassPermissions`—, so it is
+	// the agent telling us when it runs without asking permissions. It is REPORTED, never confused with
+	// an authorization.
 	PermissionMode string
 	WorkspaceRoot  string
 	Cwd            string
 	Identity       Identity
 	At             time.Time
-	// PayloadDigest es un SHA-256 sobre los BYTES EXACTOS que entregó Grok. Es el discriminador
-	// de idempotencia para los eventos que no traen identificador de llamada: dos
-	// `session_start` de una misma sesión difieren en su payload y no deben colapsar en un solo
-	// hecho, mientras que una REENTREGA es idéntica byte a byte y sí debe. Una marca de tiempo
-	// del servidor no puede hacer este trabajo: una reentrega tendría otra y anularía la
-	// garantía entera.
+	// PayloadDigest is a SHA-256 over the EXACT BYTES that Grok delivered. It is the idempotency
+	// discriminator for events that carry no call identifier: two
+	// `session_start` of the same session differ in their payload and must not collapse into a single
+	// fact, whereas a REDELIVERY is identical byte for byte and must. A server timestamp
+	// cannot do this job: a redelivery would have another one and would void the
+	// whole guarantee.
 	PayloadDigest string
 }
 
-// Decision es el veredicto gobernado de una llamada.
+// Decision is the governed verdict of a call.
 //
-// `Enforced` y `Verdict` son campos SEPARADOS a propósito: un deny que el evento no puede
-// expresar sigue siendo un deny para el registro —el operador tiene que ver que se intentó
-// impedir— y a la vez NO es una imposición. Colapsarlos obligaría a mentir en uno de los dos
-// sitios.
+// `Enforced` and `Verdict` are SEPARATE fields on purpose: a deny that the event cannot
+// express is still a deny for the record —the operator has to see that an attempt was made to
+// prevent— and at the same time is NOT enforcement. Collapsing them would force lying in one of the two
+// places.
 type Decision struct {
 	Verdict    Verdict
 	Reason     string
@@ -94,48 +94,48 @@ type Decision struct {
 	Enforced   bool
 }
 
-// DenyClosed construye la negativa por defecto. Es la única forma de decir que no en este
-// paquete: cualquier camino que no llegue a una decisión gobernada termina aquí.
+// DenyClosed builds the default refusal. It is the only way to say no in this
+// package: any path that does not reach a governed decision ends here.
 func DenyClosed(event, reason string) Decision {
 	return Decision{Verdict: VerdictDeny, Reason: reason, Enforced: CanVeto(event)}
 }
 
-// Decider es la costura de decisión. La raíz de composición lo implementa contra el PDP vivo, el
-// plano de identidad de sesión y el registro. `bearer` es la credencial entrante: es opaca aquí y
-// NO se registra ni se guarda. Un decisor nulo, o cualquier error devuelto, es un DENY.
+// Decider is the decision seam. The composition root implements it against the live PDP, the
+// session identity plane and the record. `bearer` is the incoming credential: it is opaque here and
+// is NOT logged or stored. A nil decider, or any returned error, is a DENY.
 type Decider interface {
 	Decide(ctx context.Context, req Request, bearer string) (Decision, error)
 }
 
-// Observer recibe un hecho por llamada gobernada para que el conector lo suba al bus. Va separado
-// del `Decider` porque emitir es trabajo del conector y decidir no lo es; tenerlos aparte es lo
-// que impide que el camino de emisión crezca un segundo escritor de registro.
+// Observer receives one fact per governed call so that the connector can push it to the bus. It is separate
+// from the `Decider` because emitting is the connector's work and deciding is not; keeping them apart is what
+// keeps the emission path from growing a second record writer.
 type Observer func(req Request, dec Decision)
 
-// PEP es la superficie HTTP a la que escribe el cliente del hook.
+// PEP is the HTTP surface that the hook client writes to.
 type PEP struct {
 	decider Decider
 	observe Observer
 	now     func() time.Time
 	env     func(string) string
 	maxBody int64
-	// onEmitPanic reporta un pánico que escape del observador. nil = la pérdida queda contenida
-	// y SIN REPORTAR, que es por lo que la raíz de composición debería fijarlo siempre.
+	// onEmitPanic reports a panic that escapes the observer. nil = the loss stays contained
+	// and UNREPORTED, which is why the composition root should always set it.
 	onEmitPanic func(event string, cause any)
 }
 
-// OnEmitPanic registra el sumidero de un pánico del observador. Existe para que una emisión
-// tragada sea al menos una emisión tragada REGISTRADA: una observación que falta es un agujero en
-// la evidencia, y un agujero que nadie cuenta es el peor.
+// OnEmitPanic registers the sink for an observer panic. It exists so that a swallowed emission
+// is at least a RECORDED swallowed emission: a missing observation is a hole in the
+// evidence, and a hole nobody counts is the worst.
 func (p *PEP) OnEmitPanic(fn func(event string, cause any)) { p.onEmitPanic = fn }
 
 var _ http.Handler = (*PEP)(nil)
 
-// NewPEP construye el punto. Un decisor nulo está permitido y deniega todas las llamadas: una
-// postura deny-closed VISIBLE, nunca una puerta abierta en silencio.
+// NewPEP builds the point. A nil decider is allowed and denies all calls: a
+// VISIBLE deny-closed posture, never a silently open door.
 //
-// `env` es una ENTRADA del contrato, no ambiente: se pasa explícito para que el paquete se pueda
-// probar sin ensuciar el proceso. nil significa «no hay segunda vía para el evento».
+// `env` is an INPUT of the contract, not ambient: it is passed explicitly so that the package can be
+// tested without polluting the process. nil means «there is no second route for the event».
 func NewPEP(d Decider, observe Observer, now func() time.Time, env func(string) string) *PEP {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
@@ -143,9 +143,9 @@ func NewPEP(d Decider, observe Observer, now func() time.Time, env func(string) 
 	return &PEP{decider: d, observe: observe, now: now, env: env, maxBody: maxHookBody}
 }
 
-// ServeHTTP gatea una llamada de hook de Grok. Sólo POST. Lo que no entienda se deniega en la
-// forma que ese evento honra — nunca se deja pasar, y nunca se deniega en una forma que el evento
-// ignora, que vendría a ser lo mismo.
+// ServeHTTP gates a Grok hook call. POST only. What it does not understand is denied in the
+// form that event honors — it is never let through, and never denied in a form the event
+// ignores, which would amount to the same thing.
 func (p *PEP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -163,8 +163,8 @@ func (p *PEP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !IsKnownEvent(payload.HookEventName) {
-		// No es un error: una versión de Grok que añada un evento no debe adquirir por eso un
-		// camino no gobernado. El código de salida le da al cliente el segundo canal.
+		// Not an error: a Grok version that adds an event must not thereby acquire an ungoverned
+		// path. The exit code gives the client the second channel.
 		p.write(w, payload.HookEventName,
 			DenyClosed(payload.HookEventName, "unknown hook event (deny-closed)"))
 		return
@@ -181,21 +181,21 @@ func (p *PEP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.write(w, req.Event, DenyClosed(req.Event, "governed decision failed (deny-closed)"))
 		return
 	}
-	// Una decisión que no resolvió sesión canónica no es un hecho de sesión. El veredicto se
-	// contesta igual —al agente hay que decírselo— pero no se emite nada: emitir con la
-	// referencia vacía escribe una fila que la vista viva descarta y parecería un hecho
-	// entregado.
+	// A decision that did not resolve a canonical session is not a session fact. The verdict is
+	// answered all the same —the agent has to be told— but nothing is emitted: emitting with an
+	// empty reference writes a row that the live view drops and that would look like a
+	// delivered fact.
 	if p.observe != nil && dec.SessionSID != "" {
 		p.emit(req, dec)
 	}
 	p.write(w, req.Event, dec)
 }
 
-// emit entrega el hecho al observador con un recover alrededor.
+// emit hands the fact to the observer with a recover around it.
 //
-// La razón merece nombre: emitir es TELEMETRÍA y decidir no lo es. Un pánico en el observador no
-// puede convertir un veredicto ya tomado en un 500 — el agente se quedaría sin respuesta y, en
-// `pre_tool_use`, sin veredicto es peor que un deny. Se contiene, y se REPORTA.
+// The reason deserves a name: emitting is TELEMETRY and deciding is not. A panic in the observer cannot
+// turn an already-made verdict into a 500 — the agent would be left without an answer and, on
+// `pre_tool_use`, no verdict is worse than a deny. It is contained, and REPORTED.
 func (p *PEP) emit(req Request, dec Decision) {
 	defer func() {
 		if c := recover(); c != nil && p.onEmitPanic != nil {
@@ -205,14 +205,14 @@ func (p *PEP) emit(req Request, dec Decision) {
 	p.observe(req, dec)
 }
 
-// requestFrom traduce el payload a la vista de datos mínimos.
+// requestFrom translates the payload into the minimal-data view.
 func (p *PEP) requestFrom(pl HookPayload, r *http.Request, body []byte) Request {
 	sum := sha256.Sum256(body)
 	at := p.now().UTC()
 	if pl.Timestamp != "" {
-		// El sello del agente se usa SI parsea, y sólo entonces. Un timestamp ilegible no
-		// degrada a «ahora» en silencio: eso ataría el hecho a la hora de recepción haciéndolo
-		// pasar por la de origen.
+		// The agent's stamp is used IF it parses, and only then. An unreadable timestamp does not
+		// silently degrade to «now»: that would tie the fact to the time of receipt, passing it off as
+		// the time of origin.
 		if t, err := time.Parse(time.RFC3339, pl.Timestamp); err == nil {
 			at = t.UTC()
 		}
@@ -236,11 +236,11 @@ func (p *PEP) requestFrom(pl HookPayload, r *http.Request, body []byte) Request 
 	}
 }
 
-// refFrom deriva la referencia de recurso SIN mirar los valores del input.
+// refFrom derives the resource reference WITHOUT looking at the input values.
 //
-// ⛔ Deliberadamente NO lee `toolInput`. Ahí es donde viven los secretos —un token en un
-// argumento de shell, una ruta con el nombre de un cliente— y este campo viaja a un registro que
-// se audita. Lo que se puede afirmar sin abrirlo es el ámbito, y con eso basta para gobernar.
+// ⛔ Deliberately does NOT read `toolInput`. That is where secrets live —a token in a shell
+// argument, a path with a customer's name— and this field travels to a record that is
+// audited. What can be asserted without opening it is the scope, and that is enough to govern.
 func refFrom(pl HookPayload) string {
 	switch {
 	case pl.ToolName != "":
@@ -252,22 +252,22 @@ func refFrom(pl HookPayload) string {
 	}
 }
 
-// maxRefLen acota una referencia derivada. Una ruta de trabajo puede ser arbitrariamente larga y
-// esto viaja a un registro que se audita: sin cota, una entrada del registro la fija el llamante.
+// maxRefLen bounds a derived reference. A work path can be arbitrarily long and
+// this travels to a record that is audited: without a bound, a record entry is set by the caller.
 const maxRefLen = 200
 
-// clipRef recorta SIN romper un carácter.
+// clipRef trims WITHOUT breaking a character.
 //
-// ⛔ NO es `s[:maxRefLen]`, y la diferencia importa justo donde más caro sale. Cortar por BYTES
+// ⛔ It is NOT `s[:maxRefLen]`, and the difference matters exactly where it costs the most. Cutting by BYTES
 //
-//	parte un rune multibyte por la mitad y produce UTF-8 INVÁLIDO — una ruta con acentos, un
-//	nombre de cliente en cirílico o japonés— y ese resultado acaba en una entrada de auditoría
-//	que después nadie puede leer ni comparar. El hermano de Codex corta por bytes
-//	(`connectors/codex/session/resource.go:120-123`); aquí no, y hay celda que lo fija.
+//	splits a multibyte rune in half and produces INVALID UTF-8 — a path with accents, a
+//	customer name in Cyrillic or Japanese— and that result ends up in an audit entry
+//	that nobody can later read or compare. Codex's sibling cuts by bytes
+//	(`connectors/codex/session/resource.go:120-123`); here it does not, and there is a cell that pins it.
 //
-//	Se mide en RUNAS y no en bytes también para que el límite signifique lo mismo en cualquier
-//	idioma: 200 bytes son 200 caracteres en inglés y 66 en japonés, y una cota que se estrecha
-//	según el idioma del cliente es una cota que discrimina sin querer.
+//	It is measured in RUNES and not bytes also so that the limit means the same in any
+//	language: 200 bytes are 200 characters in English and 66 in Japanese, and a bound that narrows
+//	according to the customer's language is a bound that discriminates unintentionally.
 func clipRef(s string) string {
 	if len(s) <= maxRefLen {
 		return s
@@ -279,43 +279,43 @@ func clipRef(s string) string {
 	return string(runas[:maxRefLen]) + "…"
 }
 
-// Response es el sobre que viaja del PEP al cliente del hook.
+// Response is the envelope that travels from the PEP to the hook client.
 //
-// ⛔⛔ AQUÍ ESTÁ LA DIFERENCIA REAL CON EL PEP DE CODEX, y la encontró una celda de este paquete
+// ⛔⛔ HERE IS THE REAL DIFFERENCE WITH CODEX'S PEP, and a cell of this package found it
 //
-//	antes que yo. La tentación es que el PEP llame a `Render` y escriba su stdout, que es lo
-//	que hace el hermano. **En Grok eso PIERDE el veredicto.** `Render` está hecho para el
-//	PROCESO —devuelve stdout, código de salida y si el deny pudo expresarse— y sus salidas son:
+//	before I did. The temptation is for the PEP to call `Render` and write its stdout, which is
+//	what the sibling does. **In Grok that LOSES the verdict.** `Render` is made for the
+//	PROCESS —it returns stdout, exit code and whether the deny could be expressed— and its outputs are:
 //
-//	  allow                        → cuerpo NIL, código 0
-//	  deny en evento SIN veto      → cuerpo NIL, código 0, expressed=false
-//	  deny en `pre_tool_use`       → {"decision":"deny",...}, código 2
+//	  allow                        → NIL body, code 0
+//	  deny, event WITHOUT veto     → NIL body, code 0, expressed=false
+//	  deny on `pre_tool_use`       → {"decision":"deny",...}, code 2
 //
-//	⇒ Un deny sobre un evento sin veto viajaría como **200 con cuerpo vacío**, byte a byte
-//	idéntico a un allow. El cliente no podría distinguirlos, y la negativa se perdería EN EL
-//	TRANSPORTE — no en la política, que es lo que la haría invisible en cualquier auditoría.
+//	⇒ A deny on an event without a veto would travel as a **200 with an empty body**, byte for byte
+//	identical to an allow. The client could not tell them apart, and the refusal would be lost IN
+//	TRANSPORT — not in policy, which is what would make it invisible in any audit.
 //
-//	Por eso el PEP contesta el VEREDICTO y **renderiza el cliente**, que es quien tiene el
-//	stdout y el código de salida del agente delante. Cada uno hace lo suyo, y ninguno de los
-//	dos tiene que adivinar lo del otro.
+//	That is why the PEP answers the VERDICT and **the client renders**, which is the one that has the
+//	agent's stdout and exit code in front of it. Each does its own thing, and neither of the
+//	two has to guess the other's.
 type Response struct {
 	Verdict string `json:"verdict"`
 	Reason  string `json:"reason,omitempty"`
-	// Expressed dice si un deny puede llegar a IMPEDIR algo en este evento. Va explícito
-	// porque un deny no expresable sigue siendo un deny para el registro y NO es una
-	// imposición: quien lo lea tiene que poder decir cuál de las dos cosas está viendo.
+	// Expressed says whether a deny can come to PREVENT anything on this event. It is explicit
+	// because an inexpressible deny is still a deny for the record and is NOT an
+	// enforcement: whoever reads it has to be able to tell which of the two things they are seeing.
 	Expressed bool `json:"expressed"`
-	// Exit es el código que el cliente debe devolverle al agente. Se calcula aquí, junto al
-	// veredicto, para que no haya dos tablas del mismo mapeo.
+	// Exit is the code that the client must return to the agent. It is computed here, next to the
+	// verdict, so that there are not two tables of the same mapping.
 	Exit int `json:"exit"`
-	// Event viaja de vuelta porque el cliente puede haber llegado aquí SIN saberlo: un cuerpo
-	// truncado se recupera por el entorno dentro del PEP.
+	// Event travels back because the client may have arrived here WITHOUT knowing it: a
+	// truncated body is recovered through the environment inside the PEP.
 	Event string `json:"event"`
 }
 
-// write contesta el veredicto. Siempre 200: el resultado de la POLÍTICA no es el resultado del
-// TRANSPORTE, y un deny devuelto como error HTTP se confundiría con un PEP caído — que es
-// justamente la situación en la que el cliente debe fallar cerrado por su cuenta.
+// write answers the verdict. Always 200: the result of the POLICY is not the result of the
+// TRANSPORT, and a deny returned as an HTTP error would be confused with a downed PEP — which is
+// precisely the situation in which the client must fail closed on its own.
 func (p *PEP) write(w http.ResponseWriter, event string, dec Decision) {
 	_, code, expressed := Render(event, dec.Verdict, dec.Reason)
 	resp := Response{
@@ -325,8 +325,8 @@ func (p *PEP) write(w http.ResponseWriter, event string, dec Decision) {
 		Exit:      code,
 		Event:     event,
 	}
-	// El cuerpo renderizado lo produce el CLIENTE a partir de este sobre; no se reenvía, para
-	// que no haya dos fuentes de la misma verdad.
+	// The rendered body is produced by the CLIENT from this envelope; it is not forwarded, so
+	// that there are not two sources of the same truth.
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(resp)
@@ -339,8 +339,8 @@ func verdictName(v Verdict) string {
 	return "allow"
 }
 
-// bearerOf extrae el portador. Devuelve "" cuando no hay uno con la forma esperada, y "" es un
-// deny para cualquier decisor que exija identidad.
+// bearerOf extracts the bearer. It returns "" when there is none with the expected form, and "" is a
+// deny for any decider that requires identity.
 func bearerOf(r *http.Request) string {
 	h := strings.TrimSpace(r.Header.Get("Authorization"))
 	const p = "Bearer "

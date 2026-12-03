@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -96,6 +96,9 @@ func (m *Module) readStoredConversation(ctx context.Context, tenant model.Tenant
 	case errors.Is(err, errStoredReaderVersion):
 		return errors.New("stored conversation tool version is unavailable; install it or clear its version selection")
 	case errors.Is(err, errStoredReaderStart):
+		if refused := (*runErr)(nil); errors.As(err, &refused) {
+			return refused
+		}
 		return errors.New("stored conversation reader could not be started")
 	case errors.Is(err, errStoredReaderStop):
 		return errors.New("stored conversation reader could not be stopped without error")
@@ -113,7 +116,7 @@ var (
 	errHistoryWrite = errors.New("the history could not be written to the client")
 	// The transcript on disk is the tool's own, unredacted; the activity's rules decide
 	// whether it may be read (session_activity.go), and these say so in the view.
-	errHistorySecretBearing = errors.New("this session was given vault secrets, a repository credential or a managed credential; " +
+	errHistorySecretBearing = errors.New("this session was given secrets that agents use, a repository credential or a managed credential; " +
 		"its saved conversation cannot be proven free of them, so only its live output is shown")
 	errHistoryRegistryToken = errors.New("this session used a package registry token; " +
 		"its saved conversation cannot be proven free of one an earlier launch printed, so only its live output is shown")
@@ -127,19 +130,85 @@ func noticeLine(message string) string {
 	return string(b)
 }
 
-// claudeWindow is the uuids of the messages among frames. Claude Code prints a message
-// with the uuid its transcript stores it under (measured on 2.1.316).
-func claudeWindow(frames []seqFrame) map[string]bool {
-	ids := map[string]bool{}
-	for _, f := range frames {
-		var frame struct {
-			UUID string `json:"uuid"`
-		}
-		if bytes.Contains(f.Data, []byte(`"uuid"`)) && json.Unmarshal(f.Data, &frame) == nil && frame.UUID != "" {
-			ids[frame.UUID] = true
+// frameUUID is the uuid of a Claude Code frame, "" for one that names none. Claude Code
+// prints a message with the uuid its transcript stores it under (measured on 2.1.316 and
+// 2.1.333).
+func frameUUID(line []byte) string {
+	var frame struct {
+		UUID string `json:"uuid"`
+	}
+	if !bytes.Contains(line, []byte(`"uuid"`)) || json.Unmarshal(line, &frame) != nil {
+		return ""
+	}
+	return frame.UUID
+}
+
+// claudeWindow is the messages an attach sends from the live ring, by uuid. The ring grows
+// while the transcript is read, so the window is asked for each record and takes in the
+// frames that arrived since: Claude Code prints a message before it writes it to its
+// transcript (about 80 ms on 2.1.333), so a message the transcript holds by now is found
+// here, and the history ends at it. A window fixed before the read missed it, and a new
+// session showed its first message twice.
+type claudeWindow struct {
+	ring *outputRing
+	next int64 // the first frame not read yet
+	ids  map[string]bool
+}
+
+func newClaudeWindow(ring *outputRing, start int64) *claudeWindow {
+	w := &claudeWindow{ring: ring, next: start, ids: map[string]bool{}}
+	w.grow()
+	return w
+}
+
+func (w *claudeWindow) grow() {
+	rd := w.ring.readFrom(w.next)
+	w.next = rd.next
+	for _, f := range rd.frames {
+		if id := frameUUID(f.Data); id != "" {
+			w.ids[id] = true
 		}
 	}
-	return ids
+}
+
+// holds reports whether the ring sends the message id. A nil window holds none.
+func (w *claudeWindow) holds(id string) bool {
+	if w == nil || id == "" {
+		return false
+	}
+	if w.ring.cursorNow() != w.next {
+		w.grow()
+	}
+	return w.ids[id]
+}
+
+// sentHistory is the messages a history sent, by uuid, the newest defaultRingFrames: what a
+// ring can still hold. A run that went live, or a frame printed, after its record was read
+// is in both, and the attach sends it once.
+type sentHistory struct {
+	order []string
+	ids   map[string]bool
+}
+
+func (s *sentHistory) add(line []byte) {
+	id := frameUUID(line)
+	if id == "" || s.ids[id] {
+		return
+	}
+	if s.ids == nil {
+		s.ids = map[string]bool{}
+	}
+	s.ids[id] = true
+	if s.order = append(s.order, id); len(s.order) > 2*defaultRingFrames {
+		for _, old := range s.order[:defaultRingFrames] {
+			delete(s.ids, old)
+		}
+		s.order = append([]string(nil), s.order[defaultRingFrames:]...)
+	}
+}
+
+func (s *sentHistory) has(line []byte) bool {
+	return len(s.ids) > 0 && s.ids[frameUUID(line)]
 }
 
 // claudeHistory sends through emit, one line each, the messages of a Claude Code
@@ -150,7 +219,7 @@ func claudeWindow(frames []seqFrame) map[string]bool {
 // withhold) and through the same redactor. read says the transcript was read to the
 // window, so the ring's older frames are not offered again. The error is a reason the
 // view shows, or errHistoryWrite.
-func (m *Module) claudeHistory(ctx context.Context, tenant model.TenantID, ref string, window map[string]bool,
+func (m *Module) claudeHistory(ctx context.Context, tenant model.TenantID, ref string, window *claudeWindow,
 	emit func(line []byte) error) (read bool, err error) {
 	rec, tr, redact, live, err := m.activitySource(ctx, tenant, ref, false)
 	switch {
@@ -216,7 +285,14 @@ func (m *Module) claudeHistory(ctx context.Context, tenant model.TenantID, ref s
 // the bytes of an inline image (the attachment route serves those). Other records give
 // nil. A record that cannot be shown whole, within the console's one-line bound
 // (maxOutputLine), is a notice in its place. stop is the first message of window.
-func claudeHistoryLine(line []byte, tooLong bool, window map[string]bool) (out []byte, stop bool) {
+func claudeHistoryLine(line []byte, tooLong bool, window *claudeWindow) (out []byte, stop bool) {
+	return claudeConversationLine(line, tooLong, window, false)
+}
+
+// claudeConversationLine is claudeHistoryLine for the main conversation (sidechain false)
+// or for a subagent's own transcript, every record of which is the subagent's (sidechain
+// true): the same line, so a subagent's view folds it into the same rows.
+func claudeConversationLine(line []byte, tooLong bool, window *claudeWindow, sidechain bool) (out []byte, stop bool) {
 	if tooLong {
 		return []byte(noticeLine(fmt.Sprintf("a record of the saved conversation is not shown: it is over the %d bytes the view reads", activityLineMax))), false
 	}
@@ -233,10 +309,10 @@ func claudeHistoryLine(line []byte, tooLong bool, window map[string]bool) (out [
 	if json.Unmarshal(line, &in) != nil {
 		return []byte(noticeLine("a record of the saved conversation could not be read")), false
 	}
-	if in.UUID != "" && window[in.UUID] {
+	if window.holds(in.UUID) {
 		return nil, true
 	}
-	if (in.Type != messageRoleUser && in.Type != messageRoleAssistant) || in.IsSidechain || in.IsMeta || in.IsCompactSummary || len(in.Message) == 0 {
+	if (in.Type != messageRoleUser && in.Type != messageRoleAssistant) || in.IsSidechain != sidechain || in.IsMeta || in.IsCompactSummary || len(in.Message) == 0 {
 		return nil, false
 	}
 	message, err := dropInlineImages(in.Message)
@@ -337,7 +413,10 @@ func (m *Module) withStoredReader(ctx context.Context, tenant model.TenantID, re
 		Isolation: IsolationNative, WaitDelay: time.Second,
 		// Its answer lists the images a person attached: see LaunchSpec.StripImageData.
 		StripImageData: true,
-		Confinement:    m.sessionConfinement("", &home, PresetNone), NetworkPolicy: &egress.Policy{Offline: true}}
+		// The tool reads the person's stored conversation with its own binary: an engine that
+		// requires confinement refuses the read on a host that cannot confine, as it refuses a session.
+		Confinement: m.sessionConfinement("", &home, PresetNone), ConfinementRequired: m.rt.confineRequired,
+		NetworkPolicy: &egress.Policy{Offline: true}}
 	proc, err := m.rt.Runner.Launch(ctx, spec)
 	if proc != nil {
 		defer func() {
@@ -360,12 +439,16 @@ func (m *Module) withStoredReader(ctx context.Context, tenant model.TenantID, re
 			// A read that failed on a child that was reaped keeps its own error: the
 			// teardown report then only says output was given up, which the read
 			// already knows.
-			if stopErr != nil && !(err != nil && childWasReaped(stopErr)) {
+			if stopErr != nil && (err == nil || !childWasReaped(stopErr)) {
 				err = errStoredReaderStop
 			}
 		}()
 	}
 	if err != nil || proc == nil {
+		// The cause stays reachable: a host that cannot confine the tool names what it lacks.
+		if err != nil {
+			return fmt.Errorf("%w: %w", errStoredReaderStart, err)
+		}
 		return errStoredReaderStart
 	}
 	return read(ctx, proc)

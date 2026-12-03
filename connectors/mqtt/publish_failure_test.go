@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mqtt
@@ -100,7 +100,7 @@ func TestPublishReaderTellsATLSFailureFromAnOutage(t *testing.T) {
 }
 
 // The caller's context ends the read at once; the reader's own timeout is far longer here, so only
-// a reader that honours cancellation passes.
+// a reader that honors cancellation passes.
 func TestPublishReaderHonoursCallerCancellation(t *testing.T) {
 	silent := newFakeBroker(t, connackOK, subackOK)
 	ctx, cancel := context.WithCancel(t.Context())

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,9 +8,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -51,9 +55,13 @@ type ssoFlow struct {
 	// domain/priority selection — and the SELECTED scope (not the raw ?tenant= hint) governs
 	// SCIM authority (D4) and group reconciliation (U2) in CompleteSSO. For the open build /
 	// global login these are (SystemTenantID, "default").
-	scope   string
-	alias   string
-	expires time.Time
+	scope string
+	alias string
+	// signInDigest is the start leg's ResolvedIdP.SignInDigest: the settings the request to
+	// the IdP was built from. The callback records the sign-in as tested only when its own
+	// provider has the same digest (a change in between tested neither).
+	signInDigest string
+	expires      time.Time
 }
 
 // ssoFlowStore is a small in-memory store of in-progress SSO logins, keyed by an
@@ -171,6 +179,9 @@ func (s *Server) resolveLoginCallback(r *http.Request, scope model.TenantID, ali
 // or whose metadata cannot be produced, answers sso_provider_unavailable with its cause
 // logged, never "not configured".
 func (s *Server) handleSAMLMetadata(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	if refuseSSO(w) {
+		return
+	}
 	fed, _ := s.resolveLoginStart(r, ssoSelection(r))
 	if absent, ok := fed.(auth.NoFederation); ok && absent.Cause != nil &&
 		(absent.ConfiguredProtocol == "" || absent.ConfiguredProtocol == auth.ProtocolSAML) {
@@ -199,6 +210,10 @@ type loginProviderDTO struct {
 
 func (s *Server) loginProviders(r *http.Request) []loginProviderDTO {
 	var providers []auth.SelectableIdP
+	if ssoRefusal != nil {
+		// A build without single sign-on offers no sign-in through a stored provider.
+		return nil
+	}
 	if s.fedSvc != nil {
 		providers = s.fedSvc.SelectableProviders(r.Context())
 	} else if s.fed.Protocol() == auth.ProtocolOIDC || s.fed.Protocol() == auth.ProtocolSAML {
@@ -220,6 +235,9 @@ func (s *Server) loginProviders(r *http.Request) []loginProviderDTO {
 // asks the provider for the IdP redirect, persists the flow under a cookie, and
 // 302-redirects the browser to the IdP.
 func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	if refuseSSO(w) {
+		return
+	}
 	flowID := randToken(16)
 	state := randToken(16)
 	nonce := randToken(16)
@@ -234,17 +252,18 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request, mc Modul
 		RedirectURI: redirectURI, RequestID: requestID,
 	})
 	if err != nil {
-		s.writeError(w, r, err) // ErrSSONotConfigured -> 501
+		s.refuseSSOStart(w, r, fed, err)
 		return
 	}
 
 	s.sso.put(flowID, ssoFlow{
 		state: state, nonce: nonce, verifier: verifier, requestID: requestID,
 		redirectURI: redirectURI, returnTo: r.URL.Query().Get("return_to"),
-		browser: r.URL.Query().Get("browser_session") == "1",
-		scope:   resolved.Scope.String(),
-		alias:   resolved.Alias,
-		expires: s.clock.Now().Time().Add(ssoFlowTTL),
+		browser:      r.URL.Query().Get("browser_session") == "1",
+		scope:        resolved.Scope.String(),
+		alias:        resolved.Alias,
+		signInDigest: resolved.SignInDigest,
+		expires:      s.clock.Now().Time().Add(ssoFlowTTL),
 	})
 	secure := strings.HasPrefix(schemeHost(r), "https://")
 	sameSite := http.SameSiteLaxMode
@@ -261,10 +280,83 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request, mc Modul
 	http.Redirect(w, r, redirect, http.StatusFound)
 }
 
+// Why a sign-in could not start, as the sign-in page names it (?sso=): no identity provider
+// is configured; one is, and the server does not trust its TLS certificate; or one is and
+// cannot be reached or built for another reason.
+const (
+	ssoRefusedNotConfigured       = "not_configured"
+	ssoRefusedIdPCertificate      = "idp_certificate" //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling the rest of this API uses (PutConfigIdP, ResolvedIdP)
+	ssoRefusedProviderUnavailable = "provider_unavailable"
+)
+
+// refuseSSOStart answers a sign-in that cannot start. A browser that pressed a sign-in
+// button lands back on the sign-in page, which says why in words and what the administrator
+// does about it, with the page the person asked for kept: before, it showed the raw
+// sso_not_configured JSON, which said the opposite of what the administrator had just saved.
+// An API caller keeps its answer (501 sso_not_configured, fail closed). A provider that is
+// configured but could not be built is logged with its cause, for the administrator.
+func (s *Server) refuseSSOStart(w http.ResponseWriter, r *http.Request, fed auth.Federation, err error) {
+	reason, cause := ssoStartRefusal(fed, err)
+	if cause != nil {
+		s.log.Warn("sso: a sign-in could not start: the identity provider is configured but cannot be used", "reason", reason, "err", cause)
+	}
+	if r.URL.Query().Get("browser_session") != "1" {
+		s.writeError(w, r, err) // ErrSSONotConfigured -> 501
+		return
+	}
+	q := url.Values{"sso": {reason}}
+	if returnTo := r.URL.Query().Get("return_to"); localReturnPath(returnTo) {
+		q.Set("returnTo", returnTo)
+	}
+	http.Redirect(w, r, "/login?"+q.Encode(), http.StatusSeeOther)
+}
+
+// ssoStartRefusal names why the provider could not begin a sign-in, with the cause to log
+// when one is configured (nil when none is).
+func ssoStartRefusal(fed auth.Federation, err error) (string, error) {
+	absent, isAbsent := fed.(auth.NoFederation)
+	switch {
+	case isAbsent && absent.Cause == nil:
+		return ssoRefusedNotConfigured, nil
+	case isAbsent:
+		err = absent.Cause
+	}
+	if idpCertificateRefused(err) {
+		return ssoRefusedIdPCertificate, err
+	}
+	return ssoRefusedProviderUnavailable, err
+}
+
+// idpCertificateRefused reports whether err is the server refusing the identity provider's
+// TLS certificate. Verification is never relaxed; this only names the refusal. go-oidc
+// formats a discovery failure with %v, so the x509 error may arrive as its text.
+func idpCertificateRefused(err error) bool {
+	var unknown x509.UnknownAuthorityError
+	var invalid x509.CertificateInvalidError
+	var hostname x509.HostnameError
+	var verify *tls.CertificateVerificationError
+	if errors.As(err, &unknown) || errors.As(err, &invalid) || errors.As(err, &hostname) || errors.As(err, &verify) {
+		return true
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "x509: ") || strings.Contains(text, "tls: failed to verify certificate")
+}
+
+// localReturnPath reports whether p is a path on this server, the rule the callback applies
+// to the page a sign-in returns to.
+func localReturnPath(p string) bool {
+	return strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.ContainsAny(p, "\\\r\n\t")
+}
+
 // handleSSOCallback completes an SSO login: it loads the persisted flow, validates
 // the assertion through the provider, find/provisions the local user, and mints
-// an opaque session (returned like /auth/login).
+// an opaque session (returned like /auth/login). Every refusal goes through
+// refuseSSOCallback: a browser lands on the sign-in page with the reason, an API sign-in
+// keeps the answer written here.
 func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	if refuseSSO(w) {
+		return
+	}
 	// Load the in-progress flow first: it carries the multi-IdP tenant hint, so the
 	// SAME IdP the start leg used resolves here (including a deployment whose only
 	// IdPs are per-tenant, with no global config — the global pre-check this
@@ -278,6 +370,9 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request, mc Mo
 		// No valid in-progress flow. With no flow there is no tenant to name, so probe
 		// the global provider: advertise 501 when SSO is entirely unconfigured (the
 		// honest seam, same as the start leg), else 400 for a callback without a start.
+		if s.refuseSSOCallback(w, r, nil, ssoRefusedExpired, "no sign-in in course: its cookie is missing or expired") {
+			return
+		}
 		if s.federation(r, "").Protocol() == "" {
 			s.writeError(w, r, auth.ErrSSONotConfigured)
 			return
@@ -294,13 +389,20 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request, mc Mo
 	fed, resolved := s.resolveLoginCallback(r, model.TenantID(flow.scope), flow.alias)
 	proto := fed.Protocol()
 	if proto == "" {
-		s.writeError(w, r, auth.ErrSSONotConfigured)
+		if !s.refuseSSOCallback(w, r, &flow, ssoRefusedNotConfigured, "the identity provider the sign-in began with is no longer configured") {
+			s.writeError(w, r, auth.ErrSSONotConfigured)
+		}
 		return
 	}
 
 	_ = r.ParseForm()
 	if e := r.Form.Get("error"); e != "" {
-		s.writeError(w, r, auth.ErrUnauthenticated) // the IdP denied the login
+		// The IdP denied the login: its RFC 6749 error and description, never anything else it sent.
+		said := []rune(strings.Join(strings.Fields(e+" "+r.Form.Get("error_description")), " "))
+		why := "the identity provider answered " + string(said[:min(len(said), 200)])
+		if !s.refuseSSOCallback(w, r, &flow, ssoRefusedDenied, why) {
+			s.writeError(w, r, auth.ErrUnauthenticated)
+		}
 		return
 	}
 
@@ -309,12 +411,16 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request, mc Mo
 	case auth.ProtocolOIDC:
 		// CSRF: the returned state must equal the persisted state.
 		if r.Form.Get("state") != flow.state {
-			s.writeError(w, r, errForbidden)
+			if !s.refuseSSOCallback(w, r, &flow, ssoRefusedExpired, "the returned state is not this sign-in's: it came back to another window, or it was forged") {
+				s.writeError(w, r, errForbidden)
+			}
 			return
 		}
 		code := r.Form.Get("code")
 		if code == "" {
-			s.badRequest(w, r, "missing authorization code")
+			if !s.refuseSSOCallback(w, r, &flow, ssoRefusedFailed, "the identity provider sent no authorization code") {
+				s.badRequest(w, r, "missing authorization code")
+			}
 			return
 		}
 		assertion = auth.Assertion{
@@ -324,7 +430,9 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request, mc Mo
 	case auth.ProtocolSAML:
 		resp := r.Form.Get("SAMLResponse")
 		if resp == "" {
-			s.badRequest(w, r, "missing SAMLResponse")
+			if !s.refuseSSOCallback(w, r, &flow, ssoRefusedFailed, "the identity provider sent no SAMLResponse") {
+				s.badRequest(w, r, "missing SAMLResponse")
+			}
 			return
 		}
 		assertion = auth.Assertion{
@@ -332,13 +440,18 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request, mc Mo
 			RedirectURI: flow.redirectURI,
 		}
 	default:
-		s.writeError(w, r, auth.ErrSSONotConfigured)
+		if !s.refuseSSOCallback(w, r, &flow, ssoRefusedNotConfigured, "the identity provider's protocol is not one this server completes") {
+			s.writeError(w, r, auth.ErrSSONotConfigured)
+		}
 		return
 	}
 
 	identity, err := fed.ValidateAssertion(r.Context(), assertion)
 	if err != nil {
-		s.writeError(w, r, auth.ErrUnauthenticated)
+		reason, why := ssoCompletionRefusal(err)
+		if !s.refuseSSOCallback(w, r, &flow, reason, why) {
+			s.writeError(w, r, auth.ErrUnauthenticated)
+		}
 		return
 	}
 	// Protocol comes from the exact provider selected by this single-use flow,
@@ -351,23 +464,52 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request, mc Mo
 	// unconstrained. The refusal is recorded like every refusal of the binding.
 	if !resolved.AllowsEmail(identity.Email) {
 		s.authr.RecordSSOOutsideScope(r.Context(), clientIP(r), resolved.Scope)
-		s.writeError(w, r, auth.ErrUnauthenticated)
+		s.recordSSOClaims(r, resolved, identity, "email_outside_claimed_domains")
+		why := fmt.Sprintf("the email address's domain %q is not one this identity provider claims (%s)",
+			identity.Email[strings.LastIndexByte(identity.Email, '@')+1:], strings.Join(resolved.ClaimedDomains, ", "))
+		if !s.refuseSSOCallback(w, r, &flow, auth.SSORefusedOutsideScope, why) {
+			s.writeError(w, r, auth.ErrUnauthenticated)
+		}
 		return
 	}
 	// Complete under the SELECTED IdP's scope (U5), NOT the raw ?tenant= hint, so SCIM
 	// authority (D4) and group reconciliation (U2) key on the tenant whose IdP actually
 	// validated the assertion. The global login resolves scope = SystemTenantID.
-	token, sess, err := s.authr.CompleteSSO(r.Context(), identity, clientIP(r), resolved.Scope, resolved.SCIMAuthoritative)
+	// A license that no longer carries single sign-on still lets an existing account in
+	// through the stored provider, and provisions nothing new (CompleteStoredSSO).
+	complete := s.authr.CompleteSSO
+	if !s.ssoLicensed() {
+		complete = s.authr.CompleteStoredSSO
+	}
+	ip := clientIP(r)
+	token, sess, err := complete(r.Context(), identity, ip, resolved.Scope, resolved.SCIMAuthoritative)
+	if err == nil && s.ssoAdmission != nil {
+		err = s.ssoAdmission(r.Context(), identity, ip, sess, resolved)
+	}
 	if err != nil {
-		s.writeError(w, r, err)
+		s.recordSSOClaims(r, resolved, identity, ssoRefusalCode(r, err))
+		reason, why := ssoCompletionRefusal(err)
+		if !s.refuseSSOCallback(w, r, &flow, reason, why) {
+			s.writeError(w, r, err)
+		}
 		return
+	}
+	s.recordSSOClaims(r, resolved, identity, "")
+	// This sign-in is the test that lets require-SSO be enforced through the provider at
+	// the settings both legs used: a change between the start leg and this callback tested
+	// neither, so nothing is recorded. A record that cannot be written leaves require-SSO
+	// waiting, never the person signed out.
+	if s.fedSvc != nil && flow.signInDigest == resolved.SignInDigest {
+		if err := s.fedSvc.RecordSignIn(r.Context(), resolved, sess.UserID); err != nil {
+			s.log.Error("sso: recording the provider's tested sign-in", "scope", resolved.Scope.String(), "idp", resolved.Alias, "err", err)
+		}
 	}
 	if flow.browser {
 		// The console returns to a local page and restores metadata from the
 		// cookie. Never put the bearer in HTML, JSON or the redirect URL.
 		SessionEnvelope(w, withBrowserCredential(r, token), token, sess)
 		returnTo := flow.returnTo
-		if !strings.HasPrefix(returnTo, "/") || strings.HasPrefix(returnTo, "//") || strings.ContainsAny(returnTo, "\\\r\n\t") {
+		if !localReturnPath(returnTo) {
 			returnTo = "/"
 		}
 		http.Redirect(w, r, returnTo, http.StatusSeeOther)
@@ -379,6 +521,60 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request, mc Mo
 		"expires_at": sess.ExpiresAt.String(),
 		"return_to":  flow.returnTo,
 	})
+}
+
+// Why a sign-in that came back from the identity provider was refused, as the sign-in page
+// names it (?sso=) beside the start leg's reasons and auth's SSORefused*: the provider did
+// not sign the person in; the sign-in came back with none in course, or to another window;
+// the server could not complete it.
+const (
+	ssoRefusedDenied  = "denied"
+	ssoRefusedExpired = "expired"
+	ssoRefusedFailed  = "failed"
+)
+
+// refuseSSOCallback records a sign-in refused at the callback and answers a browser: it
+// lands back on the sign-in page, which says why in words, with the page the person asked
+// for kept; before, it showed the callback's raw JSON and the journal named no cause. A
+// browser is one whose sign-in began with browser_session=1 or, with no sign-in in course,
+// a page navigation (Sec-Fetch-Mode). The journal line names the reason and why, never an
+// address, a code or a token; with no sign-in in course, which anybody can send, it is a
+// DEBUG line, as the API's other refusals are. It reports whether it answered: an API
+// sign-in is answered by the caller, as before.
+func (s *Server) refuseSSOCallback(w http.ResponseWriter, r *http.Request, flow *ssoFlow, reason, why string) bool {
+	level, scope, idp := slog.LevelDebug, "", ""
+	if flow != nil {
+		level, scope, idp = slog.LevelWarn, flow.scope, flow.alias
+	}
+	s.log.Log(r.Context(), level, "sso: a sign-in was refused at the callback", "reason", reason, "why", why, "scope", scope, "idp", idp)
+	if (flow != nil && !flow.browser) || (flow == nil && r.Header.Get("Sec-Fetch-Mode") != "navigate") {
+		return false
+	}
+	q := url.Values{"sso": {reason}}
+	if flow != nil && localReturnPath(flow.returnTo) {
+		q.Set("returnTo", flow.returnTo)
+	}
+	http.Redirect(w, r, "/login?"+q.Encode(), http.StatusSeeOther)
+	return true
+}
+
+// ssoCompletionRefusal names why a sign-in the identity provider sent back could not be
+// completed, and its cause for the journal: auth's own refusal (no email, outside the
+// provider's scope, the account), the provider's certificate, the provider out of reach,
+// or anything else.
+func ssoCompletionRefusal(err error) (reason, why string) {
+	var refused *auth.SSORefusal
+	var op *net.OpError
+	var dns *net.DNSError
+	switch {
+	case errors.As(err, &refused):
+		return refused.Reason, refused.Why
+	case idpCertificateRefused(err):
+		return ssoRefusedIdPCertificate, err.Error()
+	case errors.As(err, &op), errors.As(err, &dns), errors.Is(err, context.DeadlineExceeded):
+		return ssoRefusedProviderUnavailable, err.Error()
+	}
+	return ssoRefusedFailed, err.Error()
 }
 
 // backchannelLogoutPath is the OIDC Back-Channel Logout 1.0 backchannel_logout_uri.
@@ -395,6 +591,9 @@ const backchannelLogoutPath = "/v1/auth/federation/oidc/backchannel-logout"
 // provider's retry is applied (ending sessions twice is harmless).
 func (s *Server) handleBackchannelLogout(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	w.Header().Set("Cache-Control", "no-store")
+	if refuseSSO(w) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	scope := auth.GlobalFederationScope
 	if raw := r.URL.Query().Get("tenant"); raw != "" {
@@ -473,15 +672,17 @@ func federationCallbackURL(r *http.Request) string {
 // redirect_uri their IdP would then reject on exact match.
 func FederationCallbackURL(r *http.Request) string { return federationCallbackURL(r) }
 
-// schemeHost derives scheme://host honoring a trusted reverse proxy's
-// X-Forwarded-* headers (shared by SSO and SCIM absolute-URL construction).
+// schemeHost derives scheme://host, the address the request came to. It honors
+// X-Forwarded-Proto and X-Forwarded-Host only from a configured trusted proxy
+// (fromTrustedForwarder); from any other peer they are ignored.
 func schemeHost(r *http.Request) string {
+	trusted := fromTrustedForwarder(r)
 	scheme := "https"
-	if r.TLS == nil && r.Header.Get("X-Forwarded-Proto") != "https" {
+	if r.TLS == nil && (!trusted || r.Header.Get("X-Forwarded-Proto") != "https") {
 		scheme = "http"
 	}
 	host := r.Host
-	if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" {
+	if fwd := r.Header.Get("X-Forwarded-Host"); trusted && fwd != "" {
 		host = fwd
 	}
 	return scheme + "://" + host
@@ -498,4 +699,20 @@ func randToken(n int) string {
 func pkceS256(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// ssoRefusalCode is the API code the person was answered with.
+func ssoRefusalCode(r *http.Request, err error) string {
+	if errors.Is(err, auth.ErrConsentRequired) {
+		return "consent_required"
+	}
+	_, code := statusForRequest(r.Context(), err)
+	return code
+}
+
+// ssoLicensed reports whether the running license carries single sign-on: configuring a
+// provider (PUT /v1/console/sso, placedRoutes) is what it opens. A build with no edition
+// gate refuses nothing.
+func (s *Server) ssoLicensed() bool {
+	return s.editionRouteGate == nil || s.editionRouteGate(http.MethodPut, "/v1/console/sso") == nil
 }

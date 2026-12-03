@@ -1,7 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { engineTool } from '@/features/agentops/engine-tools'
+import { engineTool } from '@/lib/api/sessions/engine-tools'
 import type { ProviderKind } from './types'
 
 /**
@@ -14,6 +14,16 @@ export const PROVIDER_KINDS: ProviderKind[] = [
   'openai',
   'xai',
   'gemini',
+  'openai_compatible',
+  'ollama',
+]
+
+/**
+ * The kinds that are an endpoint the person names, not a vendor's own API: the picker offers
+ * the vendors first (Anthropic, OpenAI, xAI, Gemini), then the engine's vendor table, and
+ * these last, under "Other (custom endpoint)".
+ */
+export const CUSTOM_ENDPOINT_KINDS: readonly ProviderKind[] = [
   'openai_compatible',
   'ollama',
 ]
@@ -79,6 +89,9 @@ export const OPENCODE_PRESET_ENDPOINTS: readonly string[] = [
   'https://api.moonshot.ai/v1',
   'https://openrouter.ai/api/v1',
   'https://api.mistral.ai/v1',
+  'http://127.0.0.1:8000/v1',
+  'http://127.0.0.1:8080/v1',
+  'http://127.0.0.1:1234/v1',
 ]
 
 /**
@@ -109,8 +122,7 @@ export function recordServesDriver(
     case 'local-endpoint-only':
       return (
         isLocalHttpEndpoint(baseURL) ||
-        (service !== 'deepseek' &&
-          OPENCODE_PRESET_ENDPOINTS.includes((baseURL ?? '').trim()))
+        OPENCODE_PRESET_ENDPOINTS.includes((baseURL ?? '').trim())
       )
     default:
       return false

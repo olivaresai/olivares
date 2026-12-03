@@ -1,41 +1,65 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Builds the console and engine, then exercises a fresh browser first-use journey on the merge commit of every pull request push (called by pr-check, which check needs) or on dispatch.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 name: console-first-use
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'web/**'
-      - 'scripts/console-first-use.sh'
-      - '.github/workflows/console-first-use.yml'
+  # Called by main-suite.yml on the ci:ready label: its `gate` needs the journey, so a red journey stops the merge. It no
+  # longer starts on the label by itself, and it has no paths filter: it runs on every ready run (a skipped job reads as red).
+  workflow_call:
+  # A stability check: runs the journey once per entry of `runs`, each on its own runner.
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: 'JSON array, one journey run per entry, e.g. [1,2,3,4,5,6,7,8,9,10]'
+        required: false
+        default: '[1]'
+        type: string
+      # A proof of the artifact gate on a failed run: the journey fails on purpose on a navigation
+      # right after sign-in, and the steps marked "planted failure" below show that the secrets file
+      # holds every kind --report-secrets requires and that the artifact as uploaded holds none of
+      # its values. The run is red by design; those steps are the verdict.
+      planted_failure:
+        description: 'Fail the journey on purpose after sign-in and prove the gate on what is uploaded'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
-concurrency:
-  group: console-first-use-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 jobs:
   console-first-use:
-    # Run the focused journey when the full pr-web check is not enabled.
-    if: >-
-      github.repository != 'olivaresai/olivares' &&
-      vars.OLIVARES_DEV_CI != 'true' &&
-      vars.OLIVARES_RELEASE_PROFILE != 'preprod' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    # The required check keeps its name; only a dispatched run numbers its entries.
+    name: ${{ github.event_name == 'workflow_dispatch' && format('console-first-use ({0})', matrix.run) || 'console-first-use' }}
+    strategy:
+      fail-fast: false
+      # A stability check is a row of runs, not a burst: ten at once load the shared runners
+      # past what the journey meets in a pull request.
+      max-parallel: 3
+      matrix:
+        run: ${{ fromJSON(github.event.inputs.runs || '[1]') }}
+    # This file ships in the Community export: in the public repository only manual workflow_dispatch runs, on
+    # GitHub-hosted runners; called runs stay off the public repository and off repositories that run the full pr-web
+    # check. Private repositories never fall back to hosted runners when CI_RUNNER is unset.
+    if: (github.repository == 'olivaresai/olivares' && github.event_name == 'workflow_dispatch') || (github.repository != 'olivaresai/olivares' && vars.OLIVARES_DEV_CI != 'true' && vars.OLIVARES_RELEASE_PROFILE != 'preprod')
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    # Above the sum of the step limits (25 with the terminal journey, lint:ci-timeout-arithmetic; the timed proofs and
+    # the typing budgets run in console-proofs below), with room for the console and engine build and the browser install,
+    # which have no limit of their own. A bound, not a measured duration.
+    timeout-minutes: 67
     steps:
+      # The merge commit of the pull request (no `ref:`): a branch with an old base cannot test old code. The journey runs on
+      # every ready run, not only when web/ changed: an engine change that breaks first use must start it too.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}
@@ -46,11 +70,202 @@ jobs:
           pnpm --dir web install --frozen-lockfile
           task build:web build:bin
       - name: install Chromium
+        id: chromium
         shell: bash
         run: |
           deps=()
           if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then deps=(--with-deps); fi
           pnpm --dir web exec playwright install "${deps[@]}" chromium
       - name: fresh console first-use journey
-        timeout-minutes: 6
+        id: journey
+        timeout-minutes: 10
         run: bash scripts/console-first-use.sh
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+          FIRST_USE_PLANTED_FAILURE: ${{ inputs.planted_failure && '1' || '' }}
+      # The terminal on its own fresh engine: a real PTY in a folder, confined and recorded,
+      # kept across reloads, and real programs in it (a prompt, a paste, Ctrl+C, a resize, then vim, htop,
+      # an npx install prompt and a real npm install of a local package; nothing reaches a registry). Its own step, so a red first-use journey does not hide it. Its trace is off and
+      # it writes no secrets file; the engine log it leaves on a failure has the setup token redacted.
+      - name: session terminal journey
+        if: always() && steps.chromium.outcome == 'success'
+        timeout-minutes: 12
+        run: |
+          # vim and htop are the programs the journey drives; a runner image without them gets them here.
+          if ! command -v vim >/dev/null || ! command -v htop >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends vim htop
+          fi
+          bash scripts/console-first-use.sh e2e/session-terminal.spec.ts
+      # The trace, screenshot and engine log of a failed run: a log line names a step, not a cause.
+      # The journey writes the secrets file. When it never started (a step before it failed, as the demo proofs do), it
+      # handled none of its values, so there is no file and nothing to search by value: the artifacts the run left
+      # (the demo proofs' and the terminal journey's) are still redacted by name and checked by shape. A journey that
+      # started and left no readable file still stops the upload.
+      - name: remove the credentials from the trace and the engine log of a failed run
+        id: redact
+        if: failure()
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+          JOURNEY: ${{ steps.journey.outcome }}
+        run: |
+          if [ "$JOURNEY" = skipped ]; then
+            python3 -I scripts/redact-first-use-artifacts.py web/test-results
+          else
+            python3 -I scripts/redact-first-use-artifacts.py --secrets-file "$FIRST_USE_SECRETS_FILE" web/test-results
+          fi
+      - name: keep a copy of the trace and the engine log on the runner
+        if: always() && failure() && steps.redact.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: console-first-use-${{ github.run_id }}-${{ matrix.run }}
+          path: web/test-results/
+      - name: keep the trace and the engine log of a failed run
+        if: always() && failure() && steps.redact.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-first-use-${{ github.run_id }}-${{ matrix.run }}
+          path: web/test-results/
+          retention-days: 1
+          if-no-files-found: warn
+      # On a real failure nothing asserts that the secrets file is complete (the account step below
+      # runs on a green journey only). A planted failure does, for the file as a failed run leaves it:
+      # the password, the setup token and the csrf value can only have been recorded before the
+      # failure (at the fill and from the sign-in answer); the session and cookie values may also come
+      # from the afterEach sample of the cookie jar, which runs after the failure, as on a real failed
+      # run. Then the artifact as uploaded, fetched back, holds none of the file's values.
+      - name: planted failure, the secrets file holds every kind it requires
+        if: failure() && inputs.planted_failure && steps.redact.outcome == 'success'
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+        run: python3 -I scripts/redact-first-use-artifacts.py --report-secrets "$FIRST_USE_SECRETS_FILE" web/test-results
+      - name: planted failure, fetch the artifact as uploaded
+        if: failure() && inputs.planted_failure && steps.redact.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: console-first-use-${{ github.run_id }}-${{ matrix.run }}
+          path: ${{ runner.temp }}/first-use-uploaded
+      - name: planted failure, the uploaded artifact holds no value of the secrets file
+        if: failure() && inputs.planted_failure && steps.redact.outcome == 'success'
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+        run: python3 -I scripts/redact-first-use-artifacts.py --secrets-file "$FIRST_USE_SECRETS_FILE" --check "$RUNNER_TEMP/first-use-uploaded"
+      - name: account for the secrets file (kinds and counts only, never a value)
+        if: steps.journey.outcome == 'success'
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+        run: python3 -I scripts/redact-first-use-artifacts.py --report-secrets "$FIRST_USE_SECRETS_FILE" web/test-results
+      - name: delete the secrets file
+        if: always()
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+        run: |
+          rm -f "$FIRST_USE_SECRETS_FILE"
+          if [ -e "$FIRST_USE_SECRETS_FILE" ]; then echo "the first-use secrets file is still there" >&2; exit 1; fi
+          echo "the first-use secrets file is deleted"
+
+  # THE TIMED PROOFS ON A RUNNER THAT IS NOT OVERSUBSCRIBED. The first-paint budget (row 1, 300 ms best of
+  # three on a cold load) and the reload budget are figures of the browser, and the browser paints with the CPU it gets: on
+  # a shared runner reporting 8 CPUs at load 24-31 the same console measured 348-376 ms, elsewhere 88-140 ms. These proofs
+  # run on the speed pool (vars.CI_RUNNER_SPEED: a dedicated runner in its own slice, one job at a time), the journeys stay
+  # on the shared pool. Unset, the job runs where it always did, as the race pool does.
+  console-proofs:
+    name: ${{ github.event_name == 'workflow_dispatch' && format('console-proofs ({0})', matrix.run) || 'console-proofs' }}
+    strategy:
+      fail-fast: false
+      # One speed runner: a row of runs, one after the other.
+      max-parallel: 1
+      matrix:
+        run: ${{ fromJSON(github.event.inputs.runs || '[1]') }}
+    if: (github.repository == 'olivaresai/olivares' && github.event_name == 'workflow_dispatch') || (github.repository != 'olivaresai/olivares' && vars.OLIVARES_DEV_CI != 'true' && vars.OLIVARES_RELEASE_PROFILE != 'preprod')
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_SPEED || vars.CI_RUNNER }}
+    # Above the sum of the step limits (30 for the demo proofs, 14 for the typing budgets, 3 for the checkout), with room
+    # for the console and engine build and the browser install, which have no limit of their own. A bound, not a measured
+    # duration.
+    timeout-minutes: 65
+    steps:
+      # The merge commit of the pull request (no `ref:`): a branch with an old base cannot test old code. The journey runs on
+      # every ready run, not only when web/ changed: an engine change that breaks first use must start it too.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - uses: ./.github/actions/olivares-tool-cache
+      - name: build the embedded console and engine
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          task build:web build:bin
+      - name: install Chromium
+        id: chromium
+        shell: bash
+        run: |
+          deps=()
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then deps=(--with-deps); fi
+          pnpm --dir web exec playwright install "${deps[@]}" chromium
+      # The reload budget needs a seeded estate to sign in to, so it runs against the demo engine
+      # built above (scripts/web-e2e-demo.sh alone is a manual task, and a spec only that script runs
+      # proves nothing). Best of three reloads to a composer that takes typing; then every route the
+      # shell mounts at 390 px (sideways scroll, axe, keyboard), and the shell's header at 390 px with the fold
+      # and panel keys across a reload. ONE list: two proofs never replace each other.
+      - name: console proofs on the seeded demo engine (reload to a usable composer, every route at 390 px)
+        timeout-minutes: 30
+        env:
+          OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
+          E2E_DEMO_SPECS: e2e/session-reload-speed.spec.ts e2e/first-paint-budget.spec.ts e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
+        run: bash scripts/web-e2e-demo.sh
+      # Typing stays light: on the engine built above, a session that restores the conversation fixture
+      # driver's 600-turn transcript keeps the whole document under 3,000 elements, and a keystroke in its
+      # composer costs the page's main thread less than one frame of CPU time. The thread spec's second test
+      # plants a thread that breaks both bounds and requires the measure to see it, so it cannot pass
+      # vacuously. A keystroke in the ledger's search, over the seeded estate's entries, keeps the same bound.
+      # It runs on the speed pool so shared-runner SMT contention cannot inflate main-thread CPU ticks, and
+      # while it reports without failing the job it directs its Playwright scratch output under runner.temp
+      # and deletes it so a tolerated failure neither wipes web/test-results nor leaves unredacted files behind.
+      - name: a thread of hundreds of turns and the ledger search keep typing within a frame
+        if: always() && steps.chromium.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 14
+        env:
+          OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
+          E2E_MESSAGES_FIXTURE: '1'
+          E2E_SPECS: e2e/session-long-thread-budget.spec.ts e2e/ledger-search-budget.spec.ts
+        run: |
+          rc=0
+          bash scripts/e2e-session-conversation.sh --output "$RUNNER_TEMP/e2e-conversation-results" || rc=$?
+          rm -rf "$RUNNER_TEMP/e2e-conversation-results"
+          exit "$rc"
+      # The trace, screenshot and engine log of a failed proof. No first-use journey runs in this job, so it writes no
+      # secrets file: the artifacts are redacted by name and checked by shape (scripts/redact-first-use-artifacts.py).
+      - name: remove the credentials from the trace and the engine log of a failed run
+        id: redact
+        if: failure()
+        run: python3 -I scripts/redact-first-use-artifacts.py web/test-results
+      - name: keep a copy of the trace and the engine log on the runner
+        if: always() && failure() && steps.redact.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: console-proofs-${{ github.run_id }}-${{ matrix.run }}
+          path: web/test-results/
+      - name: keep the trace and the engine log of a failed proof
+        if: always() && failure() && steps.redact.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-proofs-${{ github.run_id }}-${{ matrix.run }}
+          path: web/test-results/
+          retention-days: 1
+          if-no-files-found: warn

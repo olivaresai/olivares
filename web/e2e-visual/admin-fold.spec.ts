@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -82,10 +82,9 @@ test('Administration repeats no tab another place holds', async ({ page }) => {
 test('an old Administration tab lands on its place with its query and hash', async ({
   page,
 }) => {
+  // People is one page (no tabs): the old tab lands there with the rest of its query and hash.
   await page.goto('/console?tab=people&focus=svc_pool#row-7')
-  await expect(page).toHaveURL(
-    /\/identity\?(?=.*tab=people)(?=.*focus=svc_pool).*#row-7$/,
-  )
+  await expect(page).toHaveURL(/\/identity\?focus=svc_pool#row-7$/)
   await page.goto('/console?tab=license')
   await expect(page).toHaveURL(/\/settings\?section=edition$/)
   await page.goto('/console?tab=mcpGateway')
@@ -107,18 +106,14 @@ test('Settings lists Edition among its sections, and no sidebar link opens a sec
     await expect(list.getByRole('button', { name, exact: true })).toHaveCount(0)
   await capture(page, 'settings')
 
-  // License left the sidebar: More holds no link to a Settings section.
-  await sidebar(page).getByRole('button', { name: 'More', exact: true }).click()
+  // License left the sidebar: no link there opens a Settings section.
   await expect(sidebar(page).locator('a[href*="section="]')).toHaveCount(0)
   await list.getByRole('button', { name: 'Edition', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\?section=edition$/)
+  // In Settings the sidebar is Settings' own: its sections, with the section open said current
+  // (its title links back to Overview, and is not a place of the main list).
   await expect(
     list.getByRole('button', { name: 'Edition', exact: true }),
-  ).toHaveAttribute('aria-current', 'page')
-  await expect(
-    page
-      .getByRole('navigation', { name: 'Main navigation', exact: true })
-      .getByRole('link', { name: 'Settings', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
   await capture(page, 'edition')
 })
@@ -173,9 +168,18 @@ for (const { width, theme } of [
     await expect(
       page.getByRole('heading', { level: 1, name: 'Edition', exact: true }),
     ).toBeVisible()
-    await expect(
-      page.getByRole('navigation', { name: 'Settings sections' }),
-    ).toBeVisible()
+    // Settings' sections are the shell's one navigation column: on a phone it is the drawer
+    // that the bar's More opens, and closing it gives the page back.
+    const sections = page.getByRole('navigation', { name: 'Settings sections' })
+    if (width < 761) {
+      await page
+        .locator('[data-slot="phone-navigation"]')
+        .getByRole('button', { name: 'More', exact: true })
+        .click()
+      await expect(sections).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(sections).toBeHidden()
+    } else await expect(sections).toBeVisible()
     await capture(page, 'edition', variant)
   })
 
@@ -198,14 +202,13 @@ test('measures the two Admin and Settings tasks of the 0.5 table in clicks from 
 
   await page.goto('/now')
   clicks = 0
-  // A new person's navigation holds the first places; People is under More.
-  await sidebar(page).getByRole('button', { name: 'More', exact: true }).click()
-  clicks++
+  // Every place is listed in the navigation: People is one click away.
   await sidebar(page).getByRole('link', { name: 'People', exact: true }).click()
   clicks++
   await expect(page).toHaveURL(/\/identity/)
+  // People is one page: its title is the top bar's.
   await expect(
-    page.getByRole('tab', { name: 'People', selected: true }),
+    page.getByRole('heading', { level: 1, name: 'People', exact: true }),
   ).toBeVisible()
   counted['Administer users and groups'] = clicks
   await capture(page, 'people')

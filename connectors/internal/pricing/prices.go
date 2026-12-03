@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package pricing
@@ -6,6 +6,8 @@ package pricing
 import (
 	"errors"
 	"math"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	genai_prices "github.com/pydantic/genai-prices/packages/go"
@@ -24,8 +26,8 @@ import (
 // datasetVersion — the date every dataset answer is stamped with. A module bump
 // moves both; TestDatasetAsOfMatchesLinkedModule fails until it does.
 const (
-	datasetVersion = "v0.1.13"
-	datasetAsOf    = "2026-10-15"
+	datasetVersion = "v0.2.5"
+	datasetAsOf    = "2026-11-19"
 )
 
 // perMTok is the unit the derived rates are expressed in (USD per million
@@ -59,25 +61,41 @@ func rate(total float64) float64 {
 	return math.Round(total*rateScale*math.Pow(10, ratePrecision)) / math.Pow(10, ratePrecision)
 }
 
-// dataset is the release-embedded calculator. A NewCalculator failure leaves it
-// nil and For answers not-found, so pricing fails open to the operator/fallback
-// paths instead of erroring on the metering path. (The library's own package
-// init panics on corrupt embedded data before this could matter; that data is
-// compiled in, so a build that reaches boot has already passed that point.)
-var dataset = newDataset()
+// dataset is the release-embedded calculator, built the first time a price is
+// asked for. A NewCalculator failure leaves it nil and For answers not-found, so
+// pricing fails open to the operator/fallback paths instead of erroring on the
+// metering path. (The library's own package init panics on corrupt embedded data
+// before this could matter; that data is compiled in, so a build that reaches
+// boot has already passed that point.)
+//
+// Not at package init: building it takes about 9 MB of heap, and every process of
+// the engine binary would pay it, among them the session guard and process init
+// each session starts, which never price anything.
+var (
+	datasetOnce  sync.Once
+	datasetCalc  *genai_prices.Calculator
+	datasetBuilt atomic.Bool
+)
 
-func newDataset() *genai_prices.Calculator {
-	c, err := genai_prices.NewCalculator()
-	if err != nil {
-		return nil
-	}
-	return c
+// DatasetBuilt says whether this process has built the dataset yet: it is built the
+// first time a price is asked for, so a process that prices nothing never pays for it.
+func DatasetBuilt() bool { return datasetBuilt.Load() }
+
+func dataset() *genai_prices.Calculator {
+	datasetOnce.Do(func() {
+		datasetBuilt.Store(true)
+		c, err := genai_prices.NewCalculator()
+		if err == nil {
+			datasetCalc = c
+		}
+	})
+	return datasetCalc
 }
 
 // calculate is the one call For makes into the dataset. It is a variable only so a
 // test can make a lookup fail transiently (see TestForRetriesTransientCalculateError).
 var calculate = func(request genai_prices.PriceRequest) (genai_prices.PriceCalculation, error) {
-	return dataset.Calculate(request)
+	return dataset().Calculate(request)
 }
 
 // lookupAttempts bounds how often each probe's Calculate call runs before For answers
@@ -103,7 +121,7 @@ const lookupAttempts = 3
 // the amount the provider charges for those tokens — so a derived rate equal
 // to InputPerMTokUSD means "no separate tier", never a fabricated one.
 func For(providerID, modelID string) (modelprovider.ModelPricing, bool) {
-	if dataset == nil || modelID == "" || providerID == "" {
+	if modelID == "" || providerID == "" || dataset() == nil {
 		return modelprovider.ModelPricing{}, false
 	}
 	total := func(u genai_prices.Usage) (float64, bool) {

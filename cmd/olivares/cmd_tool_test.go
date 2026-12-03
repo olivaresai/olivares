@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -384,7 +384,7 @@ func TestToolLoginClaudeTakesThePastedCode(t *testing.T) {
 		t.Fatalf("last code sent = %q", f.code)
 	}
 	if strings.Contains(f.allHits(), "DELETE") {
-		t.Fatal("a finished sign-in must not be cancelled")
+		t.Fatal("a finished sign-in must not be canceled")
 	}
 }
 
@@ -513,7 +513,7 @@ func TestToolLoginRefusesAddressesOffTheToolsHosts(t *testing.T) {
 		"a lookalike host":                    {link: "https://auth.openai.com.evil.example/codex/device", refused: true},
 		"another tool's host":                 {link: "https://claude.com/cai/oauth/authorize", refused: true},
 		"a host in the message":               {text: "Open claude-login.example to continue.", refused: true},
-		"a host an invisible character hides": {text: "Open claude-login​.example/auth to continue.", refused: true},
+		"a host an invisible character hides": {text: "Open claude-login\u200b.example/auth to continue.", refused: true},
 		"the tool's own host in the message":  {text: "Open auth.openai.com/codex/device to continue."},
 		"the tool's own link and plain text":  {text: "Waiting for you to finish on the page."},
 	} {

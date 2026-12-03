@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // contentscan.go is the inline proxy's CONTENT-COLLECTION surface: it walks a
@@ -603,7 +603,7 @@ func (c *contentCollector) searchResult(role string, raw json.RawMessage) {
 	if t := strings.TrimSpace(sr.Title + " " + sr.Source); t != "" {
 		c.scannable(ChannelSearchResult, role, t, "search_result/meta")
 	}
-	any := false
+	found := false
 	for _, blk := range sr.Content {
 		var tb struct {
 			Type string `json:"type"`
@@ -611,10 +611,10 @@ func (c *contentCollector) searchResult(role string, raw json.RawMessage) {
 		}
 		if json.Unmarshal(blk, &tb) == nil && tb.Type == blockText && tb.Text != "" {
 			c.scannable(ChannelSearchResult, role, tb.Text, "search_result/text")
-			any = true
+			found = true
 		}
 	}
-	if !any && len(sr.Content) > 0 {
+	if !found && len(sr.Content) > 0 {
 		c.opaque(ChannelSearchResult, role, "search_result/non-text")
 	}
 }

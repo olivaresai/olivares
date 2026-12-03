@@ -1,32 +1,32 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// La clave que se INVALIDA tiene que ser prefijo de la que se CONSULTA.
+// The key that is INVALIDATED has to be a prefix of the one that is QUERIED.
 //
-// ⛔ ESTE DEFECTO ESTUVO VIVO Y NO DEJABA RASTRO. `invalidateQueries({ queryKey })` casa por
-// PREFIJO. El panel consultaba con `workspaces(t, { limit: PAGE })` y las dos mutaciones
-// invalidaban con `workspaces(t)`, que resuelve a `[…,'workspaces', null]`. Ese `null` final NO es
-// prefijo de `[…,'workspaces', {limit}]`, así que la invalidación no casaba con nada.
+// ⛔ THIS DEFECT WAS ALIVE AND LEFT NO TRACE. `invalidateQueries({ queryKey })` matches by
+// PREFIX. The panel queried with `workspaces(t, { limit: PAGE })` and the two mutations
+// invalidated with `workspaces(t)`, which resolves to `[…,'workspaces', null]`. That trailing `null` is NOT a
+// prefix of `[…,'workspaces', {limit}]`, so the invalidation matched nothing.
 //
-// Para el operador: registra un directorio, el diálogo se cierra SIN error —la llamada tuvo éxito,
-// 201 verificado contra el motor— y la pantalla sigue diciendo «No workspaces registered». Ni
-// toast, ni error de consola. Un fallo que no se ve.
+// For the operator: they register a directory, the dialog closes WITHOUT error —the call succeeded,
+// 201 verified against the engine— and the screen keeps saying «No workspaces registered». No
+// toast, no console error. A failure that cannot be seen.
 //
-// ⚠ Y por eso la aserción es sobre las CLAVES y no sobre un render: el defecto no está en lo que se
-// pinta, está en dos arrays que no encajan. Una celda de componente lo taparía en cuanto el doble
-// devolviera la lista ya actualizada.
+// ⚠ And that is why the assertion is on the KEYS and not on a render: the defect is not in what is
+// painted, it is in two arrays that do not fit. A component cell would hide it as soon as the double
+// returned the already-updated list.
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
-import { agentOpsKeys } from './api'
+import { agentOpsKeys } from '@/lib/api/sessions/api'
 
-/** La regla de react-query, escrita como función para poder mutarla y ver la celda caer. */
+/** The react-query rule, written as a function so it can be mutated and the cell seen to fall. */
 function esPrefijo(prefijo: readonly unknown[], clave: readonly unknown[]) {
   if (prefijo.length > clave.length) return false
   return prefijo.every((x, i) => JSON.stringify(x) === JSON.stringify(clave[i]))
 }
 
-describe('claves de invalidación de agentops', () => {
+describe('agentops invalidation keys', () => {
   const t = 'tenant-1'
 
   it('keeps the branch file key compatible with the existing diff prefix', () => {
@@ -65,37 +65,37 @@ describe('claves de invalidación de agentops', () => {
     client.clear()
   })
 
-  it('la clave sin params es prefijo de la que usa la LISTA', () => {
+  it('the key without params is a prefix of the one the LIST uses', () => {
     const lista = agentOpsKeys.workspaces(t, { limit: 50 })
     expect(
       esPrefijo(agentOpsKeys.workspaces(t), lista),
       `invalidar con ${JSON.stringify(agentOpsKeys.workspaces(t))} no alcanza a ` +
-        `${JSON.stringify(lista)}: la lista no se refrescaría`,
+        `${JSON.stringify(lista)}: the list would not refresh`,
     ).toBe(true)
   })
 
-  it('y es idéntica a sí misma', () => {
+  it('and it is identical to itself', () => {
     expect(
       esPrefijo(agentOpsKeys.workspaces(t), agentOpsKeys.workspaces(t)),
     ).toBe(true)
   })
 
-  /** ⛔ AQUÍ HABÍA UNA CELDA QUE FIJABA EL DEFECTO: afirmaba que `workspaces(t)` NO era prefijo de
-   *  `workspaces(t, {limit})`, como guarda de regresión. Se retiró al arreglar el constructor, que
-   *  es lo correcto — una celda que exige que el fallo siga ahí impide arreglarlo.
+  /** ⛔ THERE USED TO BE A CELL HERE THAT PINNED THE DEFECT: it asserted that `workspaces(t)` was NOT a prefix of
+   *  `workspaces(t, {limit})`, as a regression guard. It was removed when the constructor was fixed, which
+   *  is right — a cell that demands the failure stay there prevents fixing it.
    *
-   *  Lo que la sustituye es la comprobación de la FORMA: la clave sin params no puede terminar en
-   *  un elemento extra, porque ése es el `null` que rompía el prefijo. */
-  it('la clave sin params no arrastra un elemento de más', () => {
+   *  What replaces it is the SHAPE check: the key without params cannot end in
+   *  an extra element, because that is the `null` that broke the prefix. */
+  it('the key without params does not drag an extra element', () => {
     expect(agentOpsKeys.workspaces(t)).toHaveLength(3)
     expect(agentOpsKeys.workspaces(t, { limit: 50 })).toHaveLength(4)
   })
 
-  // Las dos listas del plano de perfiles siguen la MISMA regla que workspaces — la
-  // clave sin params es prefijo de la que usa la lista y no arrastra un elemento de más —,
-  // y la configuración (la única lectura con rutas) cuelga de SU perfil: invalidar el perfil
-  // la alcanza, invalidar la lista no la toca, y todas llevan el inquilino en el mismo hueco.
-  it('perfiles y vínculos: sin params es prefijo de la lista y no arrastra nada', () => {
+  // The two lists of the profile plane follow the SAME rule as workspaces — the
+  // key without params is a prefix of the one the list uses and carries no extra element —,
+  // and the configuration (the only read with routes) hangs from ITS profile: invalidating the profile
+  // reaches it, invalidating the list does not touch it, and all of them carry the tenant in the same slot.
+  it('profiles and links: without params it is a prefix of the list and drags nothing', () => {
     const e = 7
     expect(
       esPrefijo(
@@ -153,11 +153,11 @@ describe('claves de invalidación de agentops', () => {
     }
   })
 
-  // C3: el plano de perfiles está PARTICIONADO por frontera de autoridad (una época
-  // opaca), no sólo por inquilino. La época va DEBAJO del inquilino, de modo que el
-  // ámbito de una frontera es prefijo de todas sus claves —y de ninguna de otra
-  // frontera— y `all(t)` sigue alcanzándolo todo.
-  it('la frontera de autoridad separa dos principales del mismo inquilino', () => {
+  // C3: the profile plane is PARTITIONED by authority boundary (an opaque
+  // epoch), not just by tenant. The epoch goes BELOW the tenant, so that the
+  // scope of a boundary is a prefix of all its keys —and of none of another
+  // boundary's— and `all(t)` still reaches everything.
+  it('the authority boundary separates two principals of the same tenant', () => {
     const a = agentOpsKeys.boundaryScope(t, 1)
     const b = agentOpsKeys.boundaryScope(t, 2)
     for (const mk of [
@@ -177,14 +177,14 @@ describe('claves de invalidación de agentops', () => {
       expect(esPrefijo(agentOpsKeys.all(t), mk(1))).toBe(true)
       expect(esPrefijo(agentOpsKeys.all('otro'), mk(1))).toBe(false)
     }
-    // Una época es un número opaco: ni id de usuario, ni id de sesión, ni token.
+    // An epoch is an opaque number: not a user id, not a session id, not a token.
     expect(typeof a[3]).toBe('number')
   })
 
-  // CONTROL: `all` sí alcanza, pero invalida TAMBIÉN runs y ficheros. Se prefiere el prefijo
-  // estrecho; esta celda existe para que quede escrito que la alternativa ancha funcionaba y se
-  // descartó a propósito, no por desconocerla.
-  it('all alcanzaría, y es más ancho de lo necesario', () => {
+  // CONTROL: `all` does reach, but it ALSO invalidates runs and files. The narrow prefix is preferred;
+  // this cell exists so it is written down that the broad alternative worked and was
+  // discarded on purpose, not out of ignorance.
+  it('all would reach it, and it is wider than necessary', () => {
     expect(
       esPrefijo(agentOpsKeys.all(t), agentOpsKeys.workspaces(t, { limit: 50 })),
     ).toBe(true)

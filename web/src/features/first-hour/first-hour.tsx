@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,6 +6,8 @@
 // login, start a session in a folder — and the one New session form every entry
 // point opens. Every error says in one sentence what to do and offers the
 // button that does it.
+import { focusOnMount } from '@/lib/focus-on-mount'
+import { BrandMark } from '@/components/layout/brand'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { usePermissionRestriction } from '@/features/agentops/permission-restriction'
 import {
@@ -16,37 +18,55 @@ import {
 } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { AppLink } from '@/components/ui/app-link'
-import { ArrowUp, Check, ExternalLink, Loader2 } from 'lucide-react'
+import { Check, ExternalLink, Loader2 } from 'lucide-react'
 import {
+  Fragment,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
+  Suspense,
+  type ChangeEvent,
   type Dispatch,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   type SetStateAction,
 } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { agentToolsKeys } from '@/features/agent-tools/api'
-import { SessionSkillsPreview } from '@/features/skills/selection-preview'
+import { EDITION_SLOTS } from '@/features/edition-slots'
+import { useOpensAtEdition } from '@/features/console/commercial-edition'
 import { useProfileList } from '@/features/agent-tools/use-profiles'
 import { listaRecortada } from '@/features/_intel/notices'
 import { Badge } from '@/components/ui/badge'
+import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
+import { useOfflineGuard } from '@/components/ui/offline-actions'
+import { copyText } from '@/components/ui/use-copy'
+import { Card, CardContent } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
+  DialogClose,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { DisabledReason } from '@/components/ui/disabled-reason'
+import { COMPOSER_CARD } from '@/components/layout/work-composer-controls'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Meter } from '@/components/ui/meter'
 import { PathText } from '@/components/ui/path-text'
 import { Spinner } from '@/components/ui/spinner'
+import { StateBlock } from '@/components/ui/state-block'
+import { STATE_SENTENCE, STATE_TITLE } from '@/components/ui/state-primitives'
+import { StatusDot, type StatusTone } from '@/components/ui/status-chip'
+import { StatusGlyph } from '@/components/ui/status-glyph'
 import {
   Select,
   SelectContent,
@@ -57,10 +77,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { Kbd } from '@/components/ui/kbd'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { PANEL_EXTENSIONS, RUN_ON_EXTENSION } from '@/features/extensions'
-import type { ToolReadinessDTO, WorkspaceDTO } from '@/features/agentops/types'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import type { ToolReadinessDTO, WorkspaceDTO } from '@/lib/api/sessions/types'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { ModelEffortFields } from '@/features/agentops/model-effort-picker'
 import {
   AccountUsage,
@@ -78,21 +99,44 @@ import type { ProviderKind } from '@/features/providers/types'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
 import type { RequestOptions } from '@/lib/api/client'
-import { useStepUpOwner, type StepUpAttempt } from '@/stores/step-up'
+import { chordHint, resolveBinding } from '@/lib/keybindings/model'
+import { useKeyName } from '@/lib/keybindings/key-names'
+import { KEYBINDINGS } from '@/lib/keybindings/table'
+import {
+  useStepUpOwner,
+  type StepUpAttempt,
+  type StepUpOwner,
+} from '@/stores/step-up'
 import { useTenantStore } from '@/stores/tenant'
+import {
+  STARTED_WINDOW,
+  useSessionStarted,
+  useToolsReadiness,
+} from './setup-progress'
 import { cn } from '@/lib/utils'
-import { BringFoldersStep } from './bring-folders'
+import { BringConversationsStep, BringFoldersStep } from './bring-folders'
+import { EngineKeyStep, useEngineKeys } from './engine-key'
+import { useRegisteredFolders } from './folders-query'
+import {
+  FOLDER_MENU_ITEM,
+  folderLabels,
+  mayWorkIn,
+  ownFolder,
+  useDistinctLabel,
+} from '@/features/shared/folder-access'
 import {
   useNewSessionDialog,
   type AdvancedLaunch,
   type SessionDraft,
 } from './new-session-store'
-import { stoppedAtStartReason } from '@/features/agentops/launch-readiness'
+import { stoppedAtStartReason } from '@/lib/api/sessions/launch-readiness'
 import {
   DEFAULT_PERMISSION,
+  ensureFolder,
   launchSession,
   mayChoosePermission,
   needsApproval,
+  readsFolderOnly,
   PERMISSION_CHOICES,
   PERMISSION_NAME,
   type PermissionChoice,
@@ -100,13 +144,15 @@ import {
 import { ToolMark } from '@/features/agentops/tool-mark'
 import {
   FIRST_HOUR_TOOLS,
+  orderedSessionTools,
   sessionTools,
   toolName,
   firstHourKeys,
   installLatest,
-  isSigningIn,
+  isUnsettled,
   lastFolder,
   signInApi,
+  type SignInTransport,
   SIGNING_IN_POLL_MS,
   type SecretEnvChoice,
   type SessionTool,
@@ -125,20 +171,46 @@ import {
   useKeyTriggerFocus,
 } from './key-instead'
 import {
+  AccessPill,
   DEFAULT_MODEL,
   DEFAULT_PROFILE,
-  EffortPill,
   FOLDER_NEW,
   FOLDER_TYPED,
   FolderPill,
-  ModelPill,
+  ModelEffortPill,
   ToolPill,
+  ToolSegmented,
 } from './start-pills'
+import {
+  WorktreeChoice,
+  WorktreePill,
+  type StartWorktree,
+} from './start-worktree'
+import {
+  documentLimit,
+  documentsMessage,
+  saveDocuments,
+  StartDocuments,
+  type StartDocument,
+} from './start-documents'
+import { SignInFirst } from '@/features/home/sign-in-first'
+import { isSignInRequired } from '@/features/home/sign-in-required'
+import { webAddress } from '@/features/sessions/terminal-links'
 import './i18n'
 import {
   useClientSettings,
   type SessionDefaults,
 } from '@/features/settings/preferences'
+
+/** The skills a new session would get are Skills' (R8, Engineer): no fill, no preview. */
+function SkillsPreviewSlot(props: { profileRef?: string; folderRef?: string }) {
+  const Preview = EDITION_SLOTS.SessionSkillsPreview
+  return Preview ? (
+    <Suspense fallback={null}>
+      <Preview {...props} />
+    </Suspense>
+  ) : null
+}
 
 function errorText(err: unknown): string {
   // A session that stopped as it started: the engine's 409 carries the run, whose
@@ -150,9 +222,8 @@ function errorText(err: unknown): string {
   return String(err)
 }
 
-/** How long the readiness answer is reused without asking (each read asks every tool's
- * own program for its sign-in). */
-const READINESS_STALE_MS = 10_000
+/** The setup checklist's steps: install, sign in, start. */
+const STEP_COUNT = 3
 
 /** The engine's code for a tool whose only key was refused at its last test. */
 const KEY_REFUSED = 'key_refused'
@@ -176,26 +247,13 @@ export function useToolStatus(driver: SignInTool, enabled = true) {
     queryFn: ({ signal }) => signInApi.status(driver, tenant, signal),
     enabled: isSuperadmin && enabled,
     refetchInterval: (query) =>
-      isSigningIn(query.state.data) ? SIGNING_IN_POLL_MS : false,
+      isUnsettled(query.state.data) ? SIGNING_IN_POLL_MS : false,
   })
 }
 
-/** What the engine says of every tool a session can run: ready, with what it would run
- * on (its own login, or a key or local model from Providers), or the one sentence that
- * says why not (not installed, nothing to run on, a refused key). One read, and one rule
- * in the engine for the console and the CLI (ARCH.C3); a refusal is data, not an error. */
-export function useToolsReadiness(enabled = true) {
-  const tenant = useTenantStore((s) => s.activeTenant)
-  return useQuery({
-    queryKey: firstHourKeys.readiness(tenant),
-    queryFn: ({ signal }) => agentOpsApi.toolsReadiness({ signal }),
-    enabled,
-    retry: false,
-    // The screens of one dialog mount at different moments and share one answer; a
-    // sign-in, an install and every Providers change ask again at once (invalidation).
-    staleTime: READINESS_STALE_MS,
-  })
-}
+// The readiness read and the started step live in ./setup-progress, which the Settings
+// list reads too; they are re-exported here for the callers that import them from here.
+export { useToolsReadiness }
 
 /** The engine's answer for one tool; undefined while the read is out or failed. */
 export function useToolReadiness(driver: string): ToolReadinessDTO | undefined {
@@ -211,7 +269,9 @@ export function useReadyTools(enabled = true) {
   const { t } = useTranslation('firstHour')
   const of = (driver: SessionTool) =>
     answer.data?.tools.find((tool) => tool.driver === driver)
-  const ready = sessionTools().filter((driver) => of(driver)?.ready === true)
+  const ready = orderedSessionTools().filter(
+    (driver) => of(driver)?.ready === true,
+  )
   const refusal = (driver: SessionTool): string | undefined => {
     const tool = of(driver)
     // The key's refusal reads in the person's language, with the key's name.
@@ -257,10 +317,14 @@ function StatusLine({ ok, children }: { ok: boolean; children: ReactNode }) {
 export function ToolCard({
   driver,
   part = 'all',
+  primary = false,
 }: {
   /** Grok Build is installed from AI tools' own review, so it shows `part="signIn"`. */
   driver: SignInTool
   part?: 'all' | 'install' | 'signIn'
+  /** This card's action is the screen's one next step (WorkStart): the filled button,
+   * drawn as the empty state's pill. Cards listed side by side keep it secondary. */
+  primary?: boolean
 }) {
   const { t } = useTranslation('firstHour')
   const qc = useQueryClient()
@@ -283,107 +347,113 @@ export function ToolCard({
   const answer = useToolReadiness(driver)
   const installed = status.data?.installed ?? false
   const signedIn = status.data?.signed_in ?? false
+  // A status the tool did not answer in time is unknown, never "not signed in".
+  const checking = !signedIn && status.data?.checking === true
   const key =
     !signedIn && answer?.reason === 'api_key' ? answer.provider : undefined
   // The provider refused this key at its last test: the tool runs on nothing.
   const keyRefused = answer?.code === KEY_REFUSED
-  const ready = signedIn || (!!key && answer?.ready === true)
+  const ready = signedIn || checking || (!!key && answer?.ready === true)
   const failedJob =
     install.data && install.data.state !== 'succeeded'
       ? install.data
       : undefined
   return (
-    <div
-      className="flex flex-col gap-3 rounded-[10px] border border-line p-4"
-      data-testid={`tool-${driver}`}
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <ToolMark driver={driver} />
-        <span className="text-body font-semibold text-text">
-          {t(`tools.${driver}`)}
-        </span>
-        {status.isLoading ? (
-          <Loader2 aria-hidden className="size-4 animate-spin text-text-3" />
-        ) : (
-          <>
-            {part !== 'signIn' ? (
-              <StatusLine ok={installed}>
-                {installed ? t('status.installed') : t('status.notInstalled')}
-              </StatusLine>
-            ) : null}
-            {installed &&
-            part !== 'install' &&
-            !ready &&
-            status.data?.reason ? (
-              <span className="text-body text-text-2">
-                {status.data.reason}
-              </span>
-            ) : installed && part !== 'install' ? (
-              <StatusLine ok={ready}>
-                {signedIn
-                  ? status.data?.account
-                    ? t('status.signedInAs', { account: status.data.account })
-                    : t('status.signedIn')
-                  : key
-                    ? t(
-                        keyRefused
-                          ? 'status.keyRefused'
-                          : // A local model server has no key (EU on RC10: "Uses your
-                            // API key: EU local Ollama").
-                            key.kind === 'ollama'
-                            ? 'status.usesLocal'
-                            : 'status.usesKey',
-                        { name: key.display_name || key.kind },
-                      )
-                    : t('status.notSignedIn')}
-              </StatusLine>
-            ) : null}
-          </>
-        )}
-      </div>
-      {status.isError ? (
-        <p className="text-body text-danger" role="alert">
-          {t('errors.status')}{' '}
-          <Button variant="link" onClick={() => status.refetch()}>
-            {t('actions.retry')}
-          </Button>
-        </p>
-      ) : null}
-      {!status.isLoading && !installed && part !== 'signIn' ? (
-        <div className="flex flex-col gap-2">
-          {/* Secondary on purpose: several tool rows offer Install at once, and
-              one orange control per first screen is the rule. The
-              wizard's one next step — Start — keeps the orange. */}
-          <Button
-            variant="secondary"
-            className="self-start"
-            onClick={() => install.mutate()}
-            disabled={install.isPending}
-          >
-            {install.isPending ? (
-              <>
-                <Loader2 aria-hidden className="animate-spin" />
-                {t('actions.installing')}
-              </>
-            ) : (
-              t('actions.install')
-            )}
-          </Button>
-          {install.isError || failedJob ? (
-            <p className="text-body text-danger" role="alert">
-              {t('errors.install', {
-                error: install.error
-                  ? errorText(install.error)
-                  : (failedJob?.error ?? failedJob?.state),
-              })}
-            </p>
-          ) : null}
+    <Card data-testid={`tool-${driver}`}>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <ToolMark driver={driver} />
+          <span className="text-body font-semibold text-text">
+            {t(`tools.${driver}`)}
+          </span>
+          {status.isLoading ? (
+            <Spinner />
+          ) : (
+            <>
+              {part !== 'signIn' ? (
+                <StatusLine ok={installed}>
+                  {installed ? t('status.installed') : t('status.notInstalled')}
+                </StatusLine>
+              ) : null}
+              {installed &&
+              part !== 'install' &&
+              !ready &&
+              status.data?.reason ? (
+                <span className="text-body text-text-2">
+                  {status.data.reason}
+                </span>
+              ) : installed && part !== 'install' ? (
+                <StatusLine ok={ready}>
+                  {signedIn
+                    ? status.data?.account
+                      ? t('status.signedInAs', { account: status.data.account })
+                      : t('status.signedIn')
+                    : checking
+                      ? t('status.checking')
+                      : key
+                        ? t(
+                            keyRefused
+                              ? 'status.keyRefused'
+                              : // A local model server has no key (EU on RC10: "Uses your
+                                // API key: EU local Ollama").
+                                key.kind === 'ollama'
+                                ? 'status.usesLocal'
+                                : 'status.usesKey',
+                            { name: key.display_name || key.kind },
+                          )
+                        : t('status.notSignedIn')}
+                </StatusLine>
+              ) : null}
+            </>
+          )}
         </div>
-      ) : null}
-      {installed && !ready && part !== 'install' ? (
-        <SignIn driver={driver} variant="secondary" />
-      ) : null}
-    </div>
+        {status.isError ? (
+          <p className="text-body text-danger" role="alert">
+            {t('errors.status')}{' '}
+            <Button variant="link" onClick={() => status.refetch()} offlineOk>
+              {t('actions.retry')}
+            </Button>
+          </p>
+        ) : null}
+        {!status.isLoading && !installed && part !== 'signIn' ? (
+          <div className="flex flex-col gap-2">
+            {/* Secondary on purpose: several tool rows offer Install at once.
+                Only the first screen's one card fills its Install. */}
+            <Button
+              variant={primary ? 'primary' : 'secondary'}
+              className={cn('self-start', primary && 'rounded-full')}
+              onClick={() => install.mutate()}
+              disabled={install.isPending}
+            >
+              {install.isPending ? (
+                <>
+                  <Loader2 aria-hidden className="animate-spin" />
+                  {t('actions.installing')}
+                </>
+              ) : (
+                t('actions.install')
+              )}
+            </Button>
+            {install.isError || failedJob ? (
+              <p className="text-body text-danger" role="alert">
+                {t('errors.install', {
+                  error: install.error
+                    ? errorText(install.error)
+                    : (failedJob?.error ?? failedJob?.state),
+                })}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {installed && !ready && part !== 'install' ? (
+          <SignIn
+            driver={driver}
+            variant={primary ? 'primary' : 'secondary'}
+            pill={primary}
+          />
+        ) : null}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -404,10 +474,7 @@ function DeviceCode({ code }: { code: string }) {
         variant="secondary"
         size="sm"
         onClick={() => {
-          void navigator.clipboard
-            ?.writeText(code)
-            .then(() => setCopied(true))
-            .catch(() => setCopied(false))
+          void copyText(code).then(setCopied)
         }}
       >
         {copied ? <Check aria-hidden /> : null}
@@ -435,6 +502,8 @@ export function SignIn({
   autoStart = false,
   offerKey = true,
   variant = 'primary',
+  pill = false,
+  transport,
 }: {
   driver: SignInTool
   accountRef?: string
@@ -452,7 +521,12 @@ export function SignIn({
   /** The one verb of a dialog is the filled primary; a list of cards, one per tool,
    * passes `secondary` so a screen shows a single filled control. */
   variant?: 'primary' | 'secondary'
+  /** The empty first screen's one next step: its start is the state page's pill. */
+  pill?: boolean
+  /** The routes the login goes through; a person's own account passes ownSignInApi. */
+  transport?: SignInTransport
 }) {
+  const api = transport ?? signInApi
   const { t } = useTranslation('firstHour')
   const qc = useQueryClient()
   const activeTenant = useTenantStore((s) => s.activeTenant)
@@ -483,8 +557,21 @@ export function SignIn({
     listedMethods ?? (ownsDefault ? statusRead.data?.methods : undefined) ?? []
   // The first listed method is the one to offer first (OpenCode's own key,).
   const [chosen, setChosen] = useState<string | undefined>(undefined)
+  const [gcpProject, setGcpProject] = useState('')
+  const [gcpLocation, setGcpLocation] = useState('')
   const method = methods.length > 1 ? (chosen ?? methods[0]?.id) : undefined
   const takesKey = methods.find((m) => m.id === method)?.key === true
+  const asksGcp =
+    driver === 'antigravity' &&
+    (method === 'oauth-business' || method === 'agent-platform')
+  const requiresGcpProject = asksGcp
+  const startExtra =
+    asksGcp && gcpProject.trim()
+      ? {
+          gcp_project: gcpProject.trim(),
+          gcp_location: gcpLocation.trim() || 'global',
+        }
+      : undefined
   // Once per mounted row: after a resume, a start or a cancel, the status's snapshot of a
   // pending login is never taken up again here.
   const [resumeSpent, setResumeSpent] = useState(false)
@@ -507,10 +594,12 @@ export function SignIn({
     gcTime: mutationScope ? 0 : undefined,
     mutationFn: (options?: RequestOptions) =>
       method
-        ? signInApi.start(driver, tenant, accountRef, options, method)
+        ? startExtra
+          ? api.start(driver, tenant, accountRef, options, method, startExtra)
+          : api.start(driver, tenant, accountRef, options, method)
         : accountRef
-          ? signInApi.start(driver, tenant, accountRef, options)
-          : signInApi.start(driver, tenant),
+          ? api.start(driver, tenant, accountRef, options)
+          : api.start(driver, tenant),
     onSuccess: (f) => {
       setResumeSpent(true)
       setFlow(f)
@@ -523,8 +612,8 @@ export function SignIn({
     gcTime: mutationScope ? 0 : undefined,
     mutationFn: (options?: RequestOptions) =>
       accountRef
-        ? signInApi.code(flow!.id, code.trim(), options)
-        : signInApi.code(flow!.id, code.trim()),
+        ? api.code(flow!.id, code.trim(), options)
+        : api.code(flow!.id, code.trim()),
     onSuccess: (f) => setFlow(f),
     onError: (err) => setError(errorText(err)),
     // A typed key or code is not kept on the page once it was handed over.
@@ -558,8 +647,8 @@ export function SignIn({
       const options = authority.current
       try {
         const next = accountRef
-          ? await signInApi.get(flow.id, controller.signal, options)
-          : await signInApi.get(flow.id)
+          ? await api.get(flow.id, controller.signal, options)
+          : await api.get(flow.id)
         if (
           !accountRef ||
           (!controller.signal.aborted && !options?.signal?.aborted)
@@ -587,7 +676,7 @@ export function SignIn({
       clearInterval(id)
       controller.abort()
     }
-  }, [flow, live, accountRef])
+  }, [flow, live, accountRef, api])
   useEffect(() => {
     // Not under the key form: a login that completes then must not close the sheet
     // (or the dialog) over a key the person is typing.
@@ -607,9 +696,7 @@ export function SignIn({
     mutationKey: mutationScope && [...mutationScope, 'cancel'],
     gcTime: mutationScope ? 0 : undefined,
     mutationFn: (options?: RequestOptions) =>
-      accountRef
-        ? signInApi.cancel(flow!.id, options)
-        : signInApi.cancel(flow!.id),
+      accountRef ? api.cancel(flow!.id, options) : api.cancel(flow!.id),
     onSuccess: () => {
       setResumeSpent(true)
       setFlow(null)
@@ -656,11 +743,40 @@ export function SignIn({
             ))}
           </div>
         ) : null}
+        {asksGcp ? (
+          <div className="flex flex-col gap-2">
+            <Field
+              label={t('signIn.gcpProjectLabel')}
+              description={t('signIn.gcpProjectHint')}
+            >
+              <Input
+                value={gcpProject}
+                onChange={(e) => setGcpProject(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+            <Field
+              label={t('signIn.gcpLocationLabel')}
+              description={t('signIn.gcpLocationHint')}
+            >
+              <Input
+                value={gcpLocation}
+                onChange={(e) => setGcpLocation(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant={variant}
+            className={pill ? 'rounded-full' : undefined}
             onClick={() => start.mutate(captureRequest())}
-            disabled={start.isPending}
+            disabled={
+              start.isPending || (requiresGcpProject && !gcpProject.trim())
+            }
           >
             {start.isPending ? (
               <Loader2 aria-hidden className="animate-spin" />
@@ -669,7 +785,7 @@ export function SignIn({
               ? t('signIn.continue')
               : driver === 'claude'
                 ? t('actions.signInClaude')
-                : driver === 'gemini-cli'
+                : driver === 'gemini-cli' || driver === 'antigravity'
                   ? t('actions.signInGoogle')
                   : driver === 'grok'
                     ? t('actions.signInGrok')
@@ -703,6 +819,8 @@ export function SignIn({
       </div>
     )
   }
+  // The tool's login names its page: only a web address becomes a link.
+  const flowHref = flow.url ? webAddress(flow.url) : null
   // The engine says when the tool waits for a pasted code (state needs_code). Claude Code
   // and Gemini CLI show their field from the start, as they always did.
   const keyAsked =
@@ -729,13 +847,18 @@ export function SignIn({
           {t('signIn.lostTouch')}
         </p>
       ) : null}
-      {flow.url ? (
+      {flowHref ? (
         <Button asChild variant="secondary" className="self-start">
-          <a href={flow.url} target="_blank" rel="noreferrer noopener">
+          <a href={flowHref} target="_blank" rel="noreferrer noopener">
             <ExternalLink aria-hidden />
             {keyAsked ? t('signIn.openKeyPage') : t('signIn.openLink')}
           </a>
         </Button>
+      ) : null}
+      {flow.url && !flowHref ? (
+        <p role="alert" className="text-body text-danger">
+          {t('errors.signIn')}
+        </p>
       ) : null}
       {driver !== 'claude' && (flow.user_code || flow.state === 'waiting') ? (
         <div className="flex flex-col gap-1">
@@ -779,16 +902,26 @@ export function SignIn({
           }}
         >
           <Field
-            label={keyAsked ? t('signIn.keyLabel') : t('signIn.codeLabel')}
+            label={
+              keyAsked
+                ? t('signIn.keyLabel')
+                : driver === 'antigravity'
+                  ? t('signIn.redirectUrlLabel')
+                  : t('signIn.codeLabel')
+            }
             description={
               flow.message ||
               (keyAsked
                 ? t('signIn.keyHint', { name: toolName(driver) })
-                : t('signIn.codeHint'))
+                : driver === 'antigravity'
+                  ? t('signIn.redirectUrlHint')
+                  : t('signIn.codeHint'))
             }
           >
             <Input
-              autoFocus
+              // Only a sign-in the person started here moves focus. Resuming a
+              // pending flow on page load must leave the page context intact.
+              ref={start.isSuccess ? focusOnMount : undefined}
               type={keyAsked ? 'password' : undefined}
               value={code}
               onChange={(e) => setCode(e.target.value)}
@@ -800,6 +933,7 @@ export function SignIn({
             <Button
               type="submit"
               variant="primary"
+              className={pill ? 'rounded-full' : undefined}
               disabled={
                 !code.trim() || submit.isPending || flow.state === 'checking'
               }
@@ -830,33 +964,21 @@ export function SignIn({
 }
 
 /** A folder row stays on one line, with its whole label on the tooltip. */
-const FOLDER_ITEM =
-  '[&>span:last-child]:min-w-0 [&>span:last-child]:overflow-hidden [&>span:last-child]:whitespace-nowrap'
-
-/** A registered folder's chosen name, or its path when it has no name. */
-function folderLabel(w: Pick<WorkspaceDTO, 'name' | 'root_path'>): string {
-  return w.name || w.root_path
-}
-
+/** A registered folder's label in the list: its chosen name, or its path when it has no
+ * name, with what tells it apart from another of the same name (folderLabels). */
 function FolderLabel({
   workspace,
+  label,
 }: {
   workspace: Pick<WorkspaceDTO, 'name' | 'root_path'>
+  label: string
 }) {
-  return workspace.name && workspace.name !== workspace.root_path ? (
-    <span className="truncate">{workspace.name}</span>
+  return label !== workspace.root_path ? (
+    <span className="truncate">{label}</span>
   ) : (
     <PathText value={workspace.root_path} copy={false} />
   )
 }
-
-/** How many recent sessions the "Start a session" step looks at for one that ran, and
- * the New session form for the last folder. */
-const STARTED_WINDOW = 20
-
-/** How many registered folders, newest first, the New session form matches the last
- * folder against; one beyond them gives a new folder instead. */
-const FOLDER_WINDOW = 200
 
 /** How many folders, newest first, the composer's folder pill lists before Another folder…. */
 const RECENT_FOLDERS = 8
@@ -871,8 +993,11 @@ export function StartSessionForm({
   onStarted,
   onAdvanced,
   initialDraft,
+  dialog = false,
   composer = false,
   toolChoice,
+  toolStepId,
+  startVariant = 'primary',
 }: {
   initialDraft?: SessionDraft
   onStarted?: () => void
@@ -880,12 +1005,21 @@ export function StartSessionForm({
    * It opens on the sign-in, model and effort this form shows; `opener` takes the focus
    * back when it closes. */
   onAdvanced?: (launch?: AdvancedLaunch, opener?: HTMLElement | null) => void
+  /** In the New session dialog: the answers go on the dialog's own band. */
+  dialog?: boolean
   composer?: boolean
   /** The tool the person picked, held by a parent that shows something for it. */
   toolChoice?: ToolChoice
+  /** The id of the parent's sentence for the step that gets the picked tool ready: the
+   * form does not say it a second time, and its disabled Start points at that sentence. */
+  toolStepId?: string
+  /** Settings carry no orange: the setup guide's Start is secondary. */
+  startVariant?: 'primary' | 'secondary'
 }) {
   const { t } = useTranslation('firstHour')
   const formId = useId()
+  // The keys start a session through requestSubmit(), which clicks no Button.
+  const offlineGuard = useOfflineGuard()
   const [prompt, setPrompt] = useState(initialDraft?.prompt ?? '')
   const field = useRef<HTMLTextAreaElement>(null)
   // New session (the N key, the list's +) puts the keyboard here.
@@ -893,33 +1027,50 @@ export function StartSessionForm({
   useEffect(() => {
     if (composer && composeRequest) field.current?.focus()
   }, [composer, composeRequest])
-  const message = (
-    <Textarea
-      ref={field}
-      aria-label={composer ? t('start.prompt') : undefined}
-      form={formId}
-      value={prompt}
-      onChange={(e) => setPrompt(e.target.value)}
-      // As in a session's composer: Enter sends, Shift+Enter starts a new line.
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-          e.preventDefault()
-          e.currentTarget.form?.requestSubmit()
-        }
-      }}
-      placeholder={t('start.promptPlaceholder')}
-      rows={3}
-      className={
-        composer ? 'resize-none border-0 bg-transparent shadow-none' : undefined
+  // The key that starts is the person's choice (Settings › General).
+  const sendKey = useClientSettings((s) => s.sendKey)
+  const messageProps = {
+    ref: field,
+    form: formId,
+    value: prompt,
+    onChange: (e: ChangeEvent<HTMLTextAreaElement>) =>
+      setPrompt(e.target.value),
+    // As in a session's composer, through its bindings: the chosen key starts (Enter,
+    // or Ctrl+Enter with Enter breaking the line), Ctrl+Enter always does, and
+    // Shift+Enter starts a new line.
+    onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.nativeEvent.isComposing) return
+      const command = resolveBinding(KEYBINDINGS, e, {
+        launcherFocused: true,
+      })
+      if (
+        command === 'launcher.startBackground' ||
+        (command === 'launcher.start' && sendKey === 'enter')
+      ) {
+        e.preventDefault()
+        if (offlineGuard) return offlineGuard.refuse()
+        e.currentTarget.form?.requestSubmit()
       }
+    },
+    placeholder: t('start.promptPlaceholder'),
+  }
+  // THE START COMPOSER IS THE SESSION'S: the same card, and inside it a bare field whose
+  // focus the card draws, so there is one ring, not two.
+  const message = composer ? (
+    <textarea
+      {...messageProps}
+      aria-label={t('start.prompt')}
+      rows={3}
+      className="max-h-48 min-h-16 w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-body-l text-text outline-none placeholder:text-text-3"
     />
+  ) : (
+    <Textarea {...messageProps} rows={3} />
   )
   return (
     <div
       className={cn(
         'flex min-w-0 flex-col gap-4',
-        composer &&
-          'gap-0 rounded-lg border border-border bg-surface focus-within:border-border-strong',
+        composer && cn(COMPOSER_CARD, 'gap-0'),
       )}
     >
       {composer ? message : <Field label={t('start.prompt')}>{message}</Field>}
@@ -929,9 +1080,12 @@ export function StartSessionForm({
         prompt={prompt}
         onStarted={onStarted}
         onAdvanced={onAdvanced}
+        dialog={dialog}
         composer={composer}
         field={field}
         toolChoice={toolChoice}
+        toolStepId={toolStepId}
+        startVariant={startVariant}
       />
     </div>
   )
@@ -949,27 +1103,36 @@ function StartSessionChoices({
   prompt,
   onStarted,
   onAdvanced,
+  dialog,
   composer,
   field,
   toolChoice,
+  toolStepId,
+  startVariant,
 }: {
   initialDraft?: SessionDraft
   formId: string
   prompt: string
   onStarted?: () => void
   onAdvanced?: (launch?: AdvancedLaunch, opener?: HTMLElement | null) => void
+  dialog: boolean
   composer: boolean
   field: RefObject<HTMLTextAreaElement | null>
   toolChoice?: ToolChoice
+  toolStepId?: string
+  startVariant: 'primary' | 'secondary'
 }) {
   const { t } = useTranslation('firstHour')
   const navigate = useNavigate()
+  const opensAtEdition = useOpensAtEdition()
   const { ready, refusal, boundKey, isLoading } = useReadyTools()
   const { can } = useAuth()
   const tenant = useTenantStore((s) => s.activeTenant)
   const boundary = useAuthBoundary()
   const { epoch } = boundary
   const defaults = useClientSettings((s) => s.sessionDefaults)
+  const sendKey = useClientSettings((s) => s.sendKey)
+  const keyName = useKeyName()
   const profileList = useProfileList()
   const ownChoice = useState<SessionTool | null>(
     sessionTools().find((d) => d === initialDraft?.tool) ?? null,
@@ -1024,20 +1187,7 @@ function StartSessionChoices({
     enabled: !!boundary.tenant,
     staleTime: 0,
   })
-  const registered = useQuery({
-    queryKey: [
-      ...agentOpsKeys.boundaryScope(boundary.tenant, epoch),
-      'workspaces',
-      { state: 'active', limit: FOLDER_WINDOW },
-    ],
-    queryFn: ({ signal }) =>
-      agentOpsApi.listWorkspaces(
-        { state: 'active', limit: FOLDER_WINDOW },
-        { tenant: boundary.tenant, signal },
-      ),
-    enabled: !!boundary.tenant,
-    staleTime: 0,
-  })
+  const registered = useRegisteredFolders(boundary.tenant, epoch)
   // A sole named account still supplies its reference. Readiness belongs to the
   // selected profile; the default login cannot qualify another home.
   const profiles = useSessionProfiles(
@@ -1075,22 +1225,31 @@ function StartSessionChoices({
     typing?: boolean
     selected?: boolean
   } | null>(null)
+  // Only the folders a session of this person may start in: an administrator's listing
+  // also holds every other person's «My files», to manage, which a session never enters.
   const pickable = (registered.data?.items ?? []).filter(
-    (w) => w.state === 'active' && w.root_path,
+    (w) => w.state === 'active' && w.root_path && mayWorkIn(w),
   )
+  const distinct = useDistinctLabel()
+  const labels = folderLabels(pickable, distinct)
+  const folderLabel = (
+    w: Pick<WorkspaceDTO, 'workspace_ref' | 'name' | 'root_path'>,
+  ) => labels.get(w.workspace_ref) ?? (w.name || w.root_path)
   const linkedFolder = pickable.find(
     (w) => w.workspace_ref === initialDraft?.workspace,
   )
   const preferredFolder = pickable.find(
     (w) => w.workspace_ref === defaults.folder,
   )
-  const recentFolder = lastFolder(
-    runs.data?.items ?? [],
-    registered.data?.items ?? [],
-  )
+  // The last session's folder that a session may still start in: one the person now only
+  // reads is passed over for the one before it, not for their «My files».
+  const recentFolder = lastFolder(runs.data?.items ?? [], pickable)
+  // With no default kept and no recent session, the person's own «My files», never the
+  // newest folder of the list, which on an administrator's server is anyone's.
   const defaultFolder =
     preferredFolder ??
     pickable.find((w) => w.workspace_ref === recentFolder.workspace_ref) ??
+    ownFolder(pickable) ??
     pickable[0]
   if (
     chosen?.scope !== folderScope &&
@@ -1118,6 +1277,55 @@ function StartSessionChoices({
     !!current && !current.workspace_ref && !folder.trim() && !current.selected
   // The folders sessions already use, to pick from; a path is typed only as the fallback.
   const [runOn, setRunOn] = useState('')
+  // The folder's current checkout, or a worktree of the session's own (needs a registered folder).
+  // Until the person picks, the default they keep in Settings › New sessions.
+  // Non-technical members (without sessions:git:write) never see or use Git worktrees, so
+  // a stored defaultWorktree preference can never silently disable document attachment for them.
+  const canGit = can('sessions:git:write')
+  const defaultWorktree = useClientSettings((s) => s.defaultWorktree)
+  const [pickedWorktree, setWorktree] = useState<StartWorktree | null>(null)
+  const worktree = canGit
+    ? (pickedWorktree ?? { on: defaultWorktree, from: '' })
+    : { on: false, from: '' }
+  // Documents attached to the work, saved in its folder at Start.
+  const [documents, setDocuments] = useState<StartDocument[]>([])
+  const [savingDocument, setSavingDocument] = useState('')
+  // They are saved before the session starts, so only into a folder that exists and
+  // takes writes: a new folder of its own has none yet, a worktree of its own does not
+  // see the folder's files, and a read-only folder refuses every write. Elsewhere the
+  // control is not offered, and documents attached before wait.
+  const place = pickable.find((w) =>
+    current?.workspace_ref
+      ? w.workspace_ref === current.workspace_ref
+      : !!current?.typing && w.root_path === folder.trim(),
+  )
+  const documentFolder = current?.workspace_ref
+    ? !worktree.on
+    : !!current?.typing && !!folder.trim()
+  const documentsRefusal = !documentFolder
+    ? t('start.documentsNeedFolder')
+    : place?.mount_mode === 'ro'
+      ? t('start.documentsReadOnly')
+      : ''
+  // Start holds while documents wait, and asks for the person's own words with them:
+  // the session is named after its first message, never after the documents line.
+  const documentsHold =
+    documents.length === 0
+      ? ''
+      : documentsRefusal
+        ? t('start.documentsWaiting')
+        : !prompt.trim()
+          ? t('start.documentsNeedWords')
+          : ''
+  // A new worktree of the session's own, as Start sends it and More options opens on it:
+  // only with a registered folder, from the branch or commit the person named.
+  const newWorktree =
+    worktree.on && current?.workspace_ref
+      ? {
+          worktree: true,
+          ...(worktree.from ? { worktreeFrom: worktree.from } : {}),
+        }
+      : {}
   const [more, setMore] = useState(false)
   // The person's own pick; until there is one, the permission the folder stores, else the
   // usual default. A stored Full is offered only to someone who may run it: the engine
@@ -1134,7 +1342,16 @@ function StartSessionChoices({
       PERMISSION_NAME[c] === storedPermission &&
       mayChoosePermission(c, can('sessions:run:admin')),
   )
-  const preferred = folderPermission ?? DEFAULT_PERMISSION
+  // Behind the folder's own: the permission this person chose in Settings › Permissions
+  // (the same rule for Full and Auto, which only a run administrator may start).
+  const personalName = useClientSettings((s) => s.defaultPermission)
+  const personalPermission = PERMISSION_CHOICES.find(
+    (c) =>
+      !!personalName &&
+      PERMISSION_NAME[c] === personalName &&
+      mayChoosePermission(c, can('sessions:run:admin')),
+  )
+  const preferred = folderPermission ?? personalPermission ?? DEFAULT_PERMISSION
   const permission =
     picked ??
     (restriction.allows(PERMISSION_NAME[preferred])
@@ -1144,6 +1361,14 @@ function StartSessionChoices({
         ) ?? preferred))
   const permissionBlocked = !restriction.allows(PERMISSION_NAME[permission])
   const setPermission = setPicked
+  // What More options opens on: what Start would send from here (the words, the folder,
+  // what the agent may do and the working copy), so nothing the person chose is lost.
+  const handoff: AdvancedLaunch = {
+    message: prompt,
+    ...(current?.workspace_ref ? { workspaceRef: current.workspace_ref } : {}),
+    permission,
+    ...newWorktree,
+  }
   const [secretEnv, setSecretEnv] = useState<SecretEnvChoice[]>([])
   const [credentials, setCredentials] = useState<string[]>([])
   // The model, for a tool that runs on a key: its saved default unless the user picks one.
@@ -1270,6 +1495,22 @@ function StartSessionChoices({
   // An unknown driver still needs a connection test when it has no model choices.
   const untested = noDefault && keyModels.length === 0
   const canReadProviders = can('sessions:provider:read')
+  // A new typed path is registered by the engine (POST workspaces asks
+  // sessions:workspace:admin); without it a typed path reaches only a folder
+  // already registered, and the hint says so. The AI tools place opens on
+  // sessions:account:read; without it the note says who readies a tool.
+  const mayRegisterFolders = can('sessions:workspace:admin')
+  const canOpenTools = can('sessions:account:read')
+  // Attached documents are written into the folder (PUT files asks this).
+  const mayAttach = can('sessions:workspace:write')
+  // More options cannot take attached documents, nor a folder path typed in (the launch
+  // lists registered folders only): it is held, and says how to keep them.
+  const moreHeld =
+    documents.length > 0
+      ? t('start.moreHeldDocuments')
+      : current?.typing && folder.trim()
+        ? t('start.moreHeldFolder')
+        : ''
   const openProviders = () => {
     onStarted?.()
     navigate({ to: '/providers' as '/' })
@@ -1281,14 +1522,56 @@ function StartSessionChoices({
     : t('start.chooseModel')
   // The launch authority: the sign-in, organization and credential the Start was pressed
   // under, checked at every dispatch, as the New session dialog's.
-  const captureOwner = useStepUpOwner()
+  // A start outlives its form: opening the new session from the list before its launch is
+  // done ends composing and unmounts this form, and the launch must still send its first
+  // message. Its owner retires as it settles, or when the person, organization or sign-in
+  // changes. The dialog keeps its own rule: it holds itself open while it writes.
+  const captureOwner = useStepUpOwner({ outlivesUnmount: !dialog })
+  // Whether this form is still on screen when its launch answers: one that went (the person
+  // opened a session) does not move them.
+  const onScreen = useRef(false)
+  useLayoutEffect(() => {
+    onScreen.current = true
+    return () => {
+      onScreen.current = false
+    }
+  }, [])
+  // The starts of this form that have not ended; composing is given back by the last one.
+  const holds = useRef(0)
+  const giveBackComposing = (before: boolean | undefined) => {
+    holds.current = Math.max(0, holds.current - 1)
+    // A form that went gives nothing back: composing is no longer its own (the person may have
+    // opened New session again, and that composer is not this launch's to close).
+    if (!dialog && holds.current === 0 && onScreen.current)
+      useNewSessionDialog.setState({ composing: before ?? false })
+  }
   const start = useMutation({
-    mutationFn: ({
+    // THE FORM STAYS WHERE IT IS UNTIL ITS LAUNCH IS DONE. The engine lists the new session
+    // the moment it creates it, before the launch has sent the first message and opened it,
+    // and the empty list's composer goes with the empty list: the launch's owner retires on
+    // unmount, so the message was aborted and the session never opened (the first-use journey
+    // failed this way on a loaded engine). Composing is what keeps the composer in front of a
+    // list. Every way out gives it back as it was: a refused launch, a launch whose authority
+    // retired after the engine answered, and a start that goes on to open the session (which
+    // ends composing). The dialog is its own surface and never holds it.
+    onMutate: () => {
+      holds.current += 1
+      const before = useNewSessionDialog.getState().composing
+      if (!dialog) useNewSessionDialog.setState({ composing: true })
+      return { before }
+    },
+    onError: (_error, _variables, context) =>
+      giveBackComposing(context?.before),
+    // The launch's owner goes with the launch: released once it settles, however it ends.
+    onSettled: (_run, _error, { owner }) => owner.retire(),
+    mutationFn: async ({
       tenant,
       attempt,
     }: {
       tenant: string | null
       attempt: StepUpAttempt
+      /** The authority this start was pressed under; retired once the start settles. */
+      owner: StepUpOwner
       access: {
         sourceType: 'profile' | 'tool'
         sourceRef: string
@@ -1298,17 +1581,57 @@ function StartSessionChoices({
       chosen: SessionDefaults
       /** The folder was a typed path: the engine's folder for it is the one kept. */
       typed: boolean
-    }) =>
-      launchSession(
+    }) => {
+      const authority = {
+        tenant,
+        signal: attempt.signal,
+        dispatchGuard: attempt.dispatchGuard,
+      }
+      // Attached documents are saved in the folder first: a typed path is registered for
+      // that, as the launch would, and the session then starts in that folder.
+      const typedFolder =
+        documents.length > 0 && !current?.workspace_ref
+          ? await ensureFolder(folder.trim(), authority)
+          : undefined
+      const workspaceRef = typedFolder?.workspace_ref ?? current?.workspace_ref
+      const known =
+        typedFolder ?? pickable.find((w) => w.workspace_ref === workspaceRef)
+      // A typed path can name a folder registered read-only: say so before any write.
+      if (documents.length > 0 && known?.mount_mode === 'ro')
+        throw new Error(t('start.documentsReadOnly'))
+      const paths =
+        documents.length > 0 && workspaceRef
+          ? await saveDocuments({
+              documents,
+              wref: workspaceRef,
+              maxBytes: documentLimit(known),
+              authority,
+              onSaving: setSavingDocument,
+              onSaved: (file, path) =>
+                setDocuments((all) =>
+                  all.map((d) =>
+                    d.file === file
+                      ? { ...d, saved: { ...d.saved, [workspaceRef]: path } }
+                      : d,
+                  ),
+                ),
+            })
+          : []
+      return launchSession(
         {
           quick: {
             driver: tool!,
             folder,
-            workspace_ref: current?.workspace_ref,
+            workspace_ref: workspaceRef,
+            // «A new folder for this session»: chosen, with no folder named or typed.
+            ...(current?.selected && !workspaceRef && !folder.trim()
+              ? { newFolder: true }
+              : {}),
             permission,
             secretEnv,
             ...(credentials.length ? { credentials } : {}),
             ...(runOn ? { runOn } : {}),
+            ...newWorktree,
             ...(model ? { model } : {}),
             ...(effort ? { effort } : {}),
             ...(speed?.fastMode !== undefined
@@ -1316,17 +1639,18 @@ function StartSessionChoices({
               : {}),
             ...(speed?.serviceTier ? { serviceTier: speed.serviceTier } : {}),
             ...(profileRef ? { profileRef } : {}),
+            // A person whose role may not set an account up (a member) starts on the profile
+            // the engine already has for them, and never asks it for a new one.
+            ...(can('sessions:profile:write') ? {} : { reusesProfile: true }),
           },
-          message: prompt,
+          message: documentsMessage(prompt, paths),
         },
-        {
-          tenant,
-          signal: attempt.signal,
-          dispatchGuard: attempt.dispatchGuard,
-        },
-      ),
-    onSuccess: (run, { attempt, chosen, typed }) => {
-      if (!attempt.current()) return
+        authority,
+      )
+    },
+    onSuccess: (run, { attempt, chosen, typed }, context) => {
+      if (!attempt.current()) return giveBackComposing(context?.before)
+      holds.current = Math.max(0, holds.current - 1)
       useClientSettings
         .getState()
         .setSessionDefaults(
@@ -1334,6 +1658,11 @@ function StartSessionChoices({
             ? { ...chosen, folder: run.workspace_ref }
             : chosen,
         )
+      // The form went before its launch answered: the person opened a session or the list
+      // themselves, so the session started and its message was sent, and they stay where
+      // they chose to be, with whatever composer they opened since left as it is.
+      if (!onScreen.current) return
+      if (!dialog) useNewSessionDialog.getState().stopComposing()
       onStarted?.()
       // The conversation in front, not the list: on a phone only one pane fits, and the
       // rail is the default one (SC 59 item 2: the new session needed an extra tap).
@@ -1351,9 +1680,7 @@ function StartSessionChoices({
     start.variables?.access.sourceRef ?? (profileRef || tool)
   const accessWorkspaceRef =
     start.variables?.access.workspaceRef ?? current?.workspace_ref ?? ''
-  if (isLoading) {
-    return <Loader2 aria-hidden className="size-5 animate-spin text-text-3" />
-  }
+  if (isLoading) return <StateBlock state="loading" rows={composer ? 1 : 3} />
   if (!tool) {
     return <p className="text-body text-text-2">{t('start.needTool')}</p>
   }
@@ -1368,6 +1695,7 @@ function StartSessionChoices({
       !toolReady ||
       speedUnavailable ||
       permissionBlocked ||
+      !!documentsHold ||
       (noDefault && !model)
     )
       return
@@ -1375,6 +1703,7 @@ function StartSessionChoices({
     start.mutate({
       tenant: owner.tenant,
       attempt: owner.begin(),
+      owner,
       access: {
         sourceType: profileRef ? 'profile' : 'tool',
         sourceRef: profileRef || tool,
@@ -1425,7 +1754,7 @@ function StartSessionChoices({
     </p>
   ) : null
   const notReadyNote =
-    tool && !toolReady ? (
+    tool && !toolReady && !toolStepId ? (
       <p
         id={notReadyId}
         className="text-caption text-text-2"
@@ -1436,16 +1765,20 @@ function StartSessionChoices({
           ? `${selectedProfile.label} · ${t(selectedProfile.missing === 'key' ? 'start.profileNeedsKey' : 'start.profileNotSignedIn')}`
           : (refusal(tool) ??
             t('start.notReady', { tool: toolName(tool) }))}{' '}
-        <Button
-          type="button"
-          variant="link"
-          onClick={() => {
-            onStarted?.()
-            navigate({ to: '/agent-tools' as '/' })
-          }}
-        >
-          {t('start.openTools')}
-        </Button>
+        {canOpenTools ? (
+          <Button
+            type="button"
+            variant="link"
+            onClick={() => {
+              onStarted?.()
+              navigate({ to: '/agent-tools' as '/' })
+            }}
+          >
+            {t('start.openTools')}
+          </Button>
+        ) : (
+          t('start.askAdmin')
+        )}
       </p>
     ) : null
   const typedFolderField = current?.typing ? (
@@ -1470,7 +1803,9 @@ function StartSessionChoices({
           // folders is not told of a list they were never to see.
           registered.isError && can('sessions:workspace:read')
             ? t('start.foldersUnreadable')
-            : t('start.folderHint')
+            : mayRegisterFolders
+              ? t('start.folderHint')
+              : t('start.folderHintGiven')
         }
       </p>
     </>
@@ -1485,7 +1820,12 @@ function StartSessionChoices({
       {restriction.error ? (
         <QueryErrorState error={restriction.error} retry={restriction.retry} />
       ) : restriction.retry ? (
-        <Button type="button" variant="link" onClick={restriction.retry}>
+        <Button
+          type="button"
+          variant="link"
+          onClick={restriction.retry}
+          offlineOk
+        >
           {t('common:actions.retry')}
         </Button>
       ) : null}
@@ -1494,7 +1834,10 @@ function StartSessionChoices({
   const startNotes = (
     <>
       {start.isError ? (
-        needsApproval(start.error) ? (
+        isSignInRequired(start.error) ? (
+          // No account of their own signed in to run on: the single state, one button.
+          <SignInFirst onGo={onStarted} />
+        ) : needsApproval(start.error) ? (
           <p className="text-body text-danger" role="alert">
             {t('errors.needsApproval')}{' '}
             <Button
@@ -1505,6 +1848,20 @@ function StartSessionChoices({
               }}
             >
               {t('permission.editsOnly')}
+            </Button>
+          </p>
+        ) : readsFolderOnly(start.error) ? (
+          <p className="text-body text-danger" role="alert">
+            {t('errors.readsFolderOnly')}{' '}
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => {
+                setPermission('readOnly')
+                start.reset()
+              }}
+            >
+              {t('permission.readOnly')}
             </Button>
           </p>
         ) : (
@@ -1543,6 +1900,18 @@ function StartSessionChoices({
           })}
         </p>
       ) : null}
+      {picked === null &&
+      !folderPermission &&
+      personalPermission &&
+      permission === personalPermission ? (
+        <p
+          className={`text-caption ${personalPermission === 'full' ? 'text-warning' : 'text-text-3'}`}
+        >
+          {t('start.personalPermission', {
+            name: t(`permission.${personalPermission}`),
+          })}
+        </p>
+      ) : null}
       {permission === 'auto' && tool && tool !== 'claude' ? (
         // Only Claude Code has an automatic mode; the engine makes any other tool ask,
         // and the person who chose Auto is told so before Start.
@@ -1560,6 +1929,15 @@ function StartSessionChoices({
     e.preventDefault()
     typedFolder.current?.focus()
   }
+  const documentAttachments = mayAttach ? (
+    <StartDocuments
+      documents={documents}
+      onChange={setDocuments}
+      saving={savingDocument}
+      maxBytes={documentLimit(place)}
+      refusal={documentsRefusal}
+    />
+  ) : null
   if (composer) {
     const shownFolder = pickable.find(
       (w) => w.workspace_ref === current?.workspace_ref,
@@ -1591,48 +1969,11 @@ function StartSessionChoices({
         {typedFolderField ? (
           <div className="flex flex-col gap-3">{typedFolderField}</div>
         ) : null}
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {documentAttachments}
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           <ToolPill tool={tool} onTool={setDriver} profiles={profiles} />
-          {toolReady ? (
-            <>
-              <ModelPill
-                tool={tool}
-                choices={modelChoices}
-                model={model}
-                onModel={(next) =>
-                  setPick({
-                    scope,
-                    model: next,
-                    // As the form's model fields: an effort the next model does not take,
-                    // or a key's default that names no model, is forgotten.
-                    effort: key
-                      ? next === '' && !saved
-                        ? ''
-                        : effort
-                      : effortAfterModel(
-                          tool,
-                          modelChoices.catalog,
-                          next,
-                          saved,
-                          effort,
-                        ),
-                  })
-                }
-                {...(key
-                  ? { tested: keyModels, keyDefault: saved, noDefault }
-                  : {})}
-              />
-              <EffortPill
-                efforts={modelChoices.efforts}
-                value={effort}
-                defaultEffort={modelChoices.start?.default_effort}
-                onChange={(next) => setPick({ scope, model, effort: next })}
-              />
-            </>
-          ) : null}
           {current ? (
             <FolderPill
-              autoFocus={needsFolder && !prompt}
               label={folderText}
               value={
                 current.typing
@@ -1643,18 +1984,16 @@ function StartSessionChoices({
               folders={folders}
               onPick={pickFolder}
               onCloseAutoFocus={focusTypedOnClose}
+              moreHeld={moreHeld}
               onMore={
                 onAdvanced
                   ? () =>
                       onAdvanced(
                         {
-                          message: prompt,
+                          ...handoff,
                           driver: tool,
                           ...(catalogProfile
                             ? { profileRef: catalogProfile, model, effort }
-                            : {}),
-                          ...(current.workspace_ref
-                            ? { workspaceRef: current.workspace_ref }
                             : {}),
                         },
                         field.current,
@@ -1663,10 +2002,57 @@ function StartSessionChoices({
               }
             />
           ) : (
-            <Loader2 aria-hidden className="size-4 animate-spin text-text-3" />
+            <Spinner />
           )}
+          {toolReady ? (
+            <ModelEffortPill
+              tool={tool}
+              choices={modelChoices}
+              model={model}
+              onModel={(next) =>
+                setPick({
+                  scope,
+                  model: next,
+                  // As the form's model fields: an effort the next model does not take,
+                  // or a key's default that names no model, is forgotten.
+                  effort: key
+                    ? next === '' && !saved
+                      ? ''
+                      : effort
+                    : effortAfterModel(
+                        tool,
+                        modelChoices.catalog,
+                        next,
+                        saved,
+                        effort,
+                      ),
+                })
+              }
+              {...(key
+                ? { tested: keyModels, keyDefault: saved, noDefault }
+                : {})}
+              efforts={modelChoices.efforts}
+              effort={effort}
+              defaultEffort={modelChoices.defaultEffort}
+              profileDefault={modelChoices.effortFromProfile}
+              onEffort={(next) => setPick({ scope, model, effort: next })}
+            />
+          ) : null}
+          {canGit && current?.workspace_ref ? (
+            <WorktreePill value={worktree} onChange={setWorktree} />
+          ) : null}
+          <AccessPill
+            value={permission}
+            choices={PERMISSION_CHOICES.filter((p) =>
+              mayChoosePermission(p, can('sessions:run:admin')),
+            )}
+            allows={(p) => restriction.allows(PERMISSION_NAME[p])}
+            reason={restriction.reason}
+            onChange={setPermission}
+            describedBy={accessId}
+          />
           <DisabledReason
-            className="ms-auto max-w-full"
+            className="ms-auto max-w-full max-sm:w-full"
             mode="native"
             disabled={
               !current ||
@@ -1674,7 +2060,8 @@ function StartSessionChoices({
               defaultsLoading ||
               permissionBlocked ||
               start.isPending ||
-              speedUnavailable
+              speedUnavailable ||
+              !!documentsHold
             }
             reason={
               start.isPending
@@ -1687,20 +2074,20 @@ function StartSessionChoices({
                       ? t('common:states.loading')
                       : needsFolder
                         ? t('start.folderChoose')
-                        : t('start.readingFolder')
+                        : documentsHold || t('start.readingFolder')
             }
           >
+            {/* START SAYS START: the word is its name. Filled while it is the screen's
+                next step; secondary while a tool's card above is. The composer is the
+                empty state's, so Start is its pill (CONCEPT 5). */}
             <Button
               type="submit"
-              variant="primary"
-              size="icon"
-              className="ms-auto pointer-coarse:size-11"
-              aria-label={
-                start.isPending ? t('start.starting') : t('start.start')
-              }
+              variant={toolStepId ? 'secondary' : 'primary'}
+              size="base"
+              className="ms-auto rounded-full max-sm:min-h-11 max-sm:w-full"
               aria-describedby={
                 tool && !toolReady
-                  ? notReadyId
+                  ? (toolStepId ?? notReadyId)
                   : needsKeyModel
                     ? keyModelId
                     : undefined
@@ -1713,17 +2100,25 @@ function StartSessionChoices({
                 start.isPending ||
                 !toolReady ||
                 speedUnavailable ||
+                !!documentsHold ||
                 (noDefault && !model)
               }
             >
               {start.isPending ? (
-                <Loader2 aria-hidden className="animate-spin" />
+                <>
+                  <Loader2 aria-hidden className="animate-spin" />
+                  {t('start.starting')}
+                </>
               ) : (
-                <ArrowUp aria-hidden />
+                t('start.startSession')
               )}
             </Button>
           </DisabledReason>
         </div>
+        {/* What the session may do, in one sentence, as New session says it. */}
+        <p id={accessId} className="text-caption text-text-2">
+          {t(`permissionSummary.${permission}`)}
+        </p>
         {fallbackNote}
         {notReadyNote}
         {needsKeyModel ? (
@@ -1745,27 +2140,24 @@ function StartSessionChoices({
       </form>
     )
   }
+  // In the New session dialog the answers sit on its own band (the key that starts,
+  // Cancel and Start); elsewhere Start goes across the form.
+  const Answers = dialog ? DialogFooter : 'div'
+  const startKey =
+    sendKey === 'modEnter' ? chordHint('Mod+Enter', keyName) : keyName('Enter')
   return (
     <form id={formId} className="flex min-w-0 flex-col gap-4" onSubmit={submit}>
       {/* Every tool the engine drives; the chosen one, when it cannot start yet,
           says why in the engine's own sentence, with the way to AI tools. */}
       {fallbackNote}
       <Field label={t('start.tool')}>
-        <Select value={tool} onValueChange={(v) => setDriver(v as SessionTool)}>
-          <SelectTrigger aria-label={t('start.tool')}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {sessionTools().map((d) => (
-              <SelectItem key={d} value={d}>
-                <span className="inline-flex items-center gap-1.5">
-                  <ToolMark driver={d} />
-                  {toolName(d)}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {(field) => (
+          <ToolSegmented
+            tool={tool}
+            onTool={setDriver}
+            labelledBy={field['aria-labelledby']}
+          />
+        )}
       </Field>
       {profiles && profiles.choices.length > 1 ? (
         <Field label={t('start.profile')}>
@@ -1846,8 +2238,8 @@ function StartSessionChoices({
           </Select>
         </Field>
       ) : null}
-      {tool && toolReady && (
-        <SessionSkillsPreview
+      {tool && toolReady && opensAtEdition({ minEdition: 'engineer' }) && (
+        <SkillsPreviewSlot
           profileRef={catalogProfile || undefined}
           folderRef={current?.workspace_ref}
         />
@@ -1923,8 +2315,9 @@ function StartSessionChoices({
                 // was just asked for, so the field takes it.
                 onCloseAutoFocus={focusTypedOnClose}
               >
-                {/* The list is a page of the registered folders: when it is cut, the picker
-                  says so where the list is, and "Another folder…" reaches the rest. */}
+                {/* The list holds every page the engine gave; when it still says there are more
+                  (it offered no way to read on), the picker says so where the list is, and
+                  "Another folder…" reaches the rest. */}
                 {listaRecortada(registered) ? (
                   <SelectGroup>
                     <SelectLabel>{t('lists.foldersHint')}</SelectLabel>
@@ -1940,7 +2333,7 @@ function StartSessionChoices({
                     value={current.workspace_ref}
                     textValue={folder}
                     title={folder}
-                    className={FOLDER_ITEM}
+                    className={FOLDER_MENU_ITEM}
                   >
                     <PathText value={folder} copy={false} />
                   </SelectItem>
@@ -1951,9 +2344,9 @@ function StartSessionChoices({
                     value={w.workspace_ref}
                     textValue={folderLabel(w)}
                     title={folderLabel(w)}
-                    className={FOLDER_ITEM}
+                    className={FOLDER_MENU_ITEM}
                   >
-                    <FolderLabel workspace={w} />
+                    <FolderLabel workspace={w} label={folderLabel(w)} />
                   </SelectItem>
                 ))}
                 <SelectItem value={FOLDER_NEW}>
@@ -1966,10 +2359,19 @@ function StartSessionChoices({
             </Select>
           </Field>
           {typedFolderField}
+          {documentAttachments}
         </>
       ) : (
-        <Loader2 aria-hidden className="size-4 animate-spin text-text-3" />
+        <Spinner />
       )}
+      {canGit && current?.workspace_ref ? (
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="text-body font-medium text-foreground">
+            {t('start.worktreeLegend')}
+          </legend>
+          <WorktreeChoice value={worktree} onChange={setWorktree} />
+        </fieldset>
+      ) : null}
       {/* The same presets for every tool (N1); a launch a tool cannot honour is refused
           by the engine with one sentence, shown below. The current one is always on
           screen, with what it does. */}
@@ -2011,7 +2413,7 @@ function StartSessionChoices({
             </SelectContent>
           </Select>
         </Field>
-        <p id={accessId} className="text-caption text-text-3">
+        <p id={accessId} className="text-caption text-text-2">
           {t(`permissionSummary.${permission}`)}
         </p>
       </div>
@@ -2041,49 +2443,82 @@ function StartSessionChoices({
         <SessionCredentials value={credentials} onChange={setCredentials} />
       ) : null}
       {more && onAdvanced ? (
-        <Button
-          type="button"
-          variant="link"
+        <DisabledReason
           className="self-start"
-          // The tool always goes with it, so the dialog reads its default profile for this
-          // tool and no other. A tool on a key has no profile before its first launch, and
-          // a model tested for the key is no model of a profile: only the tool is handed
-          // over then, and while the reuse profile is still being read.
-          onClick={() =>
-            onAdvanced(
-              catalogProfile
-                ? {
-                    driver: tool,
-                    profileRef: catalogProfile,
-                    model,
-                    effort,
-                    ...(runOn ? { runOn } : {}),
-                    ...(speed?.fastMode !== undefined
-                      ? { fastMode: speed.fastMode }
-                      : {}),
-                    ...(speed?.serviceTier
-                      ? { serviceTier: speed.serviceTier }
-                      : {}),
-                  }
-                : { driver: tool, ...(runOn ? { runOn } : {}) },
-            )
-          }
+          disabled={!!moreHeld}
+          reason={moreHeld || t('start.advanced')}
         >
-          {t('start.advanced')}
-        </Button>
+          <Button
+            type="button"
+            variant="link"
+            className="self-start"
+            // The tool always goes with it, so the dialog reads its default profile for this
+            // tool and no other. A tool on a key has no profile before its first launch, and
+            // a model tested for the key is no model of a profile: only the tool is handed
+            // over then, and while the reuse profile is still being read.
+            onClick={() =>
+              onAdvanced(
+                catalogProfile
+                  ? {
+                      driver: tool,
+                      profileRef: catalogProfile,
+                      model,
+                      effort,
+                      ...(runOn ? { runOn } : {}),
+                      ...(speed?.fastMode !== undefined
+                        ? { fastMode: speed.fastMode }
+                        : {}),
+                      ...(speed?.serviceTier
+                        ? { serviceTier: speed.serviceTier }
+                        : {}),
+                      ...handoff,
+                    }
+                  : {
+                      driver: tool,
+                      ...(runOn ? { runOn } : {}),
+                      ...handoff,
+                    },
+              )
+            }
+          >
+            {t('start.advanced')}
+          </Button>
+        </DisabledReason>
       ) : null}
       {startNotes}
-      <div>
+      <Answers className={dialog ? 'sm:flex-wrap' : undefined}>
         {/* A tool that cannot start says why under the tool choice; a key that needs a
             model says it here, under Start. */}
+        {dialog ? (
+          <>
+            <p className="me-auto self-center text-caption text-text-2">
+              <Trans
+                t={t}
+                i18nKey="start.keyToStart"
+                components={{ key: <Kbd>{startKey}</Kbd> }}
+              />
+            </p>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" offlineOk>
+                {t('common:actions.cancel')}
+              </Button>
+            </DialogClose>
+          </>
+        ) : null}
         <DisabledReason
-          className="w-full"
+          // Start stays beside Cancel; a reason takes a line of its own.
+          className={
+            dialog
+              ? 'contents [&>[data-slot=disabled-reason-text]]:basis-full [&>[data-slot=disabled-reason-text]]:justify-end'
+              : 'w-full'
+          }
           disabled={
             permissionBlocked ||
             !current ||
             needsFolder ||
             defaultsLoading ||
             speedUnavailable ||
+            !!documentsHold ||
             needsKeyModel
           }
           reason={
@@ -2097,16 +2532,18 @@ function StartSessionChoices({
                     ? t('start.readingFolder')
                     : needsFolder
                       ? t('start.folderChoose')
-                      : keyModelReason
+                      : documentsHold || keyModelReason
           }
           mode="native"
         >
           <Button
             type="submit"
-            variant="primary"
+            variant={startVariant}
             size="lg"
-            className="w-full"
-            aria-describedby={tool && !toolReady ? notReadyId : undefined}
+            className={dialog ? undefined : 'w-full'}
+            aria-describedby={
+              tool && !toolReady ? (toolStepId ?? notReadyId) : undefined
+            }
             disabled={
               !current ||
               needsFolder ||
@@ -2115,16 +2552,21 @@ function StartSessionChoices({
               start.isPending ||
               !toolReady ||
               speedUnavailable ||
+              !!documentsHold ||
               (noDefault && !model)
             }
           >
             {start.isPending ? (
               <Loader2 aria-hidden className="animate-spin" />
             ) : null}
-            {start.isPending ? t('start.starting') : t('start.start')}
+            {start.isPending
+              ? t('start.starting')
+              : dialog
+                ? t('start.startSession')
+                : t('start.start')}
           </Button>
         </DisabledReason>
-      </div>
+      </Answers>
     </form>
   )
 }
@@ -2151,13 +2593,15 @@ export function NewSessionDialog({
       onOpenChange={(o) => (keyBeingStored() ? undefined : onOpenChange(o))}
     >
       {/* Keep the release version in the status bar (24 px, over the 64 px phone bar
-          below 761 px) clear of the expanded dialog, which is centred. */}
-      <DialogContent className="max-h-[calc(100dvh-3rem)] max-w-lg max-[760px]:max-h-[calc(100dvh-11rem)]">
+          below 761 px) clear of the expanded dialog, which is centred. Its width is the
+          dialog's own, 560 px. */}
+      <DialogContent className="max-h-[calc(100dvh-3rem)] max-[760px]:max-h-[calc(100dvh-11rem)]">
         <DialogHeader>
           <DialogTitle>{t('start.dialogTitle')}</DialogTitle>
           <DialogDescription>{t('start.dialogDescription')}</DialogDescription>
         </DialogHeader>
         <SessionReady
+          dialog
           initialDraft={initialDraft}
           onStarted={() => onOpenChange(false)}
           onAdvanced={onAdvanced}
@@ -2186,10 +2630,18 @@ function ToolCards() {
   return FIRST_HOUR_TOOLS.map((d) => <ToolCard key={d} driver={d} />)
 }
 
-/** The work surface before any session: the composer is always there, and until a tool
- * can start one, the card that gets the composer's tool ready is the one step above it. */
-export function WorkStart() {
+/** The work surface before any session, drawn as an empty state: the brand mark over one
+ * heading and one sentence, then one action. With a tool ready the action is the composer;
+ * until then it is the card that gets the composer's tool ready (install, then sign in),
+ * and the composer waits under it, its Start described by the sentence. Only a system
+ * administrator installs or signs in a tool: anyone else gets no card, and the composer's
+ * own note says who gets the tool ready. Folders the person's tools already worked in are
+ * offered in one line under the composer once a session can start. */
+/** `onImport` opens the conversation import (absent: the person may not import). */
+export function WorkStart({ onImport }: { onImport?: () => void } = {}) {
   const { t } = useTranslation('firstHour')
+  const { isSuperadmin } = useAuth()
+  const sentenceId = useId()
   const canStart = useCanStart()
   const openAdvanced = useNewSessionDialog((s) => s.openAdvanced)
   const stopComposing = useNewSessionDialog((s) => s.stopComposing)
@@ -2198,40 +2650,51 @@ export function WorkStart() {
   // picked another (StartSessionChoices). A tool the first hour installs gets its card here;
   // any other says its step under the composer, with the way to AI tools.
   const cardTool =
-    canStart === false
+    canStart === false && isSuperadmin
       ? FIRST_HOUR_TOOLS.find((d) => d === (toolChoice[0] ?? sessionTools()[0]))
       : undefined
+  const cardStatus = useToolStatus(cardTool ?? FIRST_HOUR_TOOLS[0], !!cardTool)
+  // With nothing ready, a key in the engine's environment is offered first: taking it is
+  // the screen's one next step, and the tool's card steps back to a secondary action.
+  const engineKeys = useEngineKeys(canStart === false)
+  const keyOffered =
+    canStart === false && (engineKeys.data?.items.length ?? 0) > 0
+  // One question, as the first screen asks it («What should we work on?»). Its sentence
+  // is the one next step: the composer's two answers (its folder, or none), or what gets
+  // the picked tool ready.
+  const sentence = !cardTool
+    ? t('workStart.body')
+    : cardStatus.data?.installed
+      ? t('steps.signIn.body')
+      : t('steps.install.body')
   return (
     <div
       data-testid="work-start"
-      className="mx-auto flex w-full max-w-[640px] flex-col gap-5 p-4 sm:p-6"
+      className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 sm:p-6"
     >
-      <h2 className="text-title font-semibold text-text">
-        {t('steps.start.title')}
-      </h2>
-      {cardTool ? (
-        <section
-          className="flex flex-col gap-3"
-          aria-labelledby="work-start-tools"
-        >
-          <div>
-            <h3
-              id="work-start-tools"
-              className="text-body-l font-semibold text-text"
-            >
-              {t('steps.signIn.title')}
-            </h3>
-            <p className="text-body text-text-2">{t('steps.signIn.body')}</p>
-          </div>
-          <ToolCard driver={cardTool} />
-        </section>
-      ) : null}
+      {/* The state page's face as the approved empty Sessions draws it (CONCEPT 5, A2):
+          the brand mark at 64 px in the text color, no tile behind it, then the title and
+          the one sentence at the state page's steps. */}
+      <div className="flex flex-col items-center text-center">
+        <BrandMark className="mb-5 size-16 text-text" />
+        <div className="flex flex-col items-center gap-2">
+          <h2 className={STATE_TITLE}>{t('workStart.title')}</h2>
+          <p id={sentenceId} className={STATE_SENTENCE}>
+            {sentence}
+          </p>
+        </div>
+      </div>
+      {canStart === false ? <EngineKeyStep /> : null}
+      {cardTool ? <ToolCard driver={cardTool} primary={!keyOffered} /> : null}
       <StartSessionForm
         composer
         onAdvanced={openAdvanced}
         onStarted={stopComposing}
         toolChoice={toolChoice}
+        toolStepId={cardTool ? sentenceId : undefined}
       />
+      {canStart ? <BringFoldersStep /> : null}
+      {canStart ? <BringConversationsStep onReview={onImport} /> : null}
     </div>
   )
 }
@@ -2240,21 +2703,27 @@ export function SessionReady({
   onStarted,
   onAdvanced,
   initialDraft,
+  dialog,
 }: {
   initialDraft?: SessionDraft
   onStarted?: () => void
   onAdvanced?: (launch?: AdvancedLaunch) => void
+  /** Shown in the New session dialog, whose band takes the form's answers. */
+  dialog?: boolean
 }) {
   const { t } = useTranslation('firstHour')
+  const { isSuperadmin } = useAuth()
   const canStart = useCanStart()
-  if (canStart === undefined)
-    return <Loader2 aria-hidden className="size-5 animate-spin text-text-3" />
-  if (canStart)
+  if (canStart === undefined) return <StateBlock state="loading" rows={3} />
+  // Only a system administrator installs or signs in a tool: anyone else gets the form,
+  // whose note under the tool says who gets it ready.
+  if (canStart || !isSuperadmin)
     return (
       <StartSessionForm
         initialDraft={initialDraft}
         onStarted={onStarted}
         onAdvanced={onAdvanced}
+        dialog={dialog}
       />
     )
   // No tool ready: the cards that get one ready, and the advanced dialog as the only link.
@@ -2274,58 +2743,72 @@ export function SessionReady({
   )
 }
 
+type StepState = 'done' | 'current' | 'later'
+
+const STEP_TONE: Record<StepState, StatusTone> = {
+  done: 'ok',
+  current: 'warn',
+  later: 'neutral',
+}
+
+/** One row of the checklist: a done row says what it did, with its check; the current row
+ * is marked and holds its one action; a later row only says what comes. */
 function Step({
-  n,
   title,
   body,
-  done,
+  state,
   children,
 }: {
-  n: number
   title: string
-  body: string
-  done: boolean
-  children: ReactNode
+  body: ReactNode
+  state: StepState
+  /** The step's action, while it has one. */
+  children?: ReactNode
 }) {
   return (
-    <section
-      className="flex gap-4 rounded-[12px] border border-line p-5"
+    <BoxedListRow
+      role="region"
       aria-label={title}
+      aria-current={state === 'current' ? 'step' : undefined}
+      className="flex-col items-stretch"
     >
-      <div
-        className={
-          done
-            ? 'flex size-8 shrink-0 items-center justify-center rounded-full bg-success-soft text-success'
-            : 'flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-text-2'
-        }
-        aria-hidden
-      >
-        {done ? <Check className="size-4" /> : n}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div>
-          <h2 className="text-body-l font-semibold text-text">{title}</h2>
-          <p className="text-body text-text-2">{body}</p>
+      <div className="flex items-center gap-3">
+        <StatusDot tone={STEP_TONE[state]} />
+        <div className="min-w-0 flex-1">
+          <h2
+            className={cn(
+              'text-body font-medium',
+              state === 'later' ? 'text-text-2' : 'text-text',
+            )}
+          >
+            {title}
+          </h2>
+          <p className="text-caption text-text-2">{body}</p>
         </div>
-        {children}
+        {state === 'done' ? (
+          <StatusGlyph status="done" showLabel={false} />
+        ) : null}
       </div>
-    </section>
+      {children}
+    </BoxedListRow>
   )
 }
 
-/** The three steps of the setup wizard. */
+/** The three steps of the setup wizard, as a checklist under a meter. */
 export function FirstHourSteps() {
   const { t } = useTranslation('firstHour')
   const status = {
     claude: useToolStatus('claude'),
     codex: useToolStatus('codex'),
+    antigravity: useToolStatus('antigravity'),
     grok: useToolStatus('grok'),
     opencode: useToolStatus('opencode'),
     'gemini-cli': useToolStatus('gemini-cli'),
     cursor: useToolStatus('cursor'),
-  }
+    'github-copilot': useToolStatus('github-copilot'),
+  } satisfies Record<SignInTool, ReturnType<typeof useToolStatus>>
   // The steps install and sign in the session tools whose own login the console relays.
-  const signInTools = sessionTools().filter(
+  const signInTools = orderedSessionTools().filter(
     (driver): driver is SignInTool => driver in status,
   )
   const installedTools = signInTools.filter(
@@ -2338,6 +2821,9 @@ export function FirstHourSteps() {
       installedTools.includes(driver) ||
       readyTools.ready.includes(driver),
   )
+  const readySignInTools = signInTools.filter((driver) =>
+    readyTools.ready.includes(driver),
+  )
   const signedIn = readyTools.ready.length > 0
   // Installation is known even while a tool's provider is being checked or is refused.
   // A ready tool also proves installation when its status could not be read.
@@ -2345,96 +2831,126 @@ export function FirstHourSteps() {
   // Unknown is not "no": while what the tools run on is still being read, the steps wait
   // instead of saying no tool is ready (binary 14: "2 of 3" for seconds, then "3 of 3").
   const deciding = !signedIn && readyTools.isLoading
-  const boundary = useAuthBoundary()
-  const runs = useQuery({
-    queryKey: agentOpsKeys.runsScoped(boundary.tenant, boundary.epoch, {
-      limit: STARTED_WINDOW,
-    }),
-    queryFn: ({ signal }) =>
-      agentOpsApi.listRuns(
-        { limit: STARTED_WINDOW },
-        { tenant: boundary.tenant, signal },
-      ),
-    enabled: !!boundary.tenant,
-  })
   // A session that failed did not start (Root 19:15Z): the step is done when one ran.
-  const started = (runs.data?.items ?? []).some((r) => r.state !== 'failed')
+  const started = useSessionStarted()
   const done = [installed, signedIn, started].filter(Boolean).length
+  const state = (isDone: boolean, isCurrent: boolean): StepState =>
+    isDone ? 'done' : isCurrent ? 'current' : 'later'
+  // What a ready tool runs on, in the words of its card: its own login, or a key or a
+  // local model from Providers.
+  const runsOn = (driver: SignInTool) => {
+    const data = status[driver].data
+    if (data?.signed_in)
+      return data.account
+        ? t('status.signedInAs', { account: data.account })
+        : t('status.signedIn')
+    const key = readyTools.boundKey(driver)?.record
+    if (!key) return ''
+    return t(key.kind === 'ollama' ? 'status.usesLocal' : 'status.usesKey', {
+      name: key.display_name || key.kind,
+    })
+  }
+  const installedList = [...new Set([...installedTools, ...readySignInTools])]
+  const installedNames = installedList.map((d) => t(`tools.${d}`)).join(', ')
+  const readyNames = readySignInTools.map((driver, i) => {
+    const on = runsOn(driver)
+    return (
+      <Fragment key={driver}>
+        {i > 0 ? ', ' : null}
+        {t(`tools.${driver}`)}
+        {on ? ' · ' : null}
+        {on ? <span>{on}</span> : null}
+      </Fragment>
+    )
+  })
+  // A key or a local model needs no install first, and stays offered until a tool can
+  // start a session. A page link to the Providers form, which brings the person back here
+  // (keyHref).
+  const orUse =
+    signedIn || deciding ? null : (
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-text-2">
+        {t('steps.install.orUse')}
+        <AppLink
+          href={keyHref('anthropic')}
+          className="text-foreground underline underline-offset-2"
+        >
+          {t('steps.install.addKey')}
+        </AppLink>
+        <AppLink
+          href={keyHref('ollama')}
+          className="text-foreground underline underline-offset-2"
+        >
+          {t('steps.install.addLocal')}
+        </AppLink>
+      </p>
+    )
   return (
     <div className="flex flex-col gap-4">
       {deciding ? (
         <Spinner className="size-4" />
       ) : (
-        <p className="text-caption text-text-2" role="status">
-          {t('steps.progress', { done })}
-        </p>
-      )}
-      <Step
-        n={1}
-        title={t('steps.install.title')}
-        body={t('steps.install.body')}
-        done={installed}
-      >
-        <div className="grid gap-3 md:grid-cols-2">
-          {tools.map((d) => (
-            <ToolCard key={d} driver={d} part="install" />
-          ))}
-        </div>
-        {signedIn || deciding ? null : (
-          // A key or a local model needs no install first, and stays offered until a tool
-          // can start a session. A page link to the Providers form, which brings the
-          // person back here (keyHref).
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-text-2">
-            {t('steps.install.orUse')}
-            <AppLink
-              href={keyHref('anthropic')}
-              className="text-accent-text underline underline-offset-2"
-            >
-              {t('steps.install.addKey')}
-            </AppLink>
-            <AppLink
-              href={keyHref('ollama')}
-              className="text-accent-text underline underline-offset-2"
-            >
-              {t('steps.install.addLocal')}
-            </AppLink>
+        <div className="flex flex-col gap-2">
+          <p className="text-caption text-text-2" role="status">
+            {t('steps.progress', { done })}
           </p>
-        )}
-      </Step>
-      <Step
-        n={2}
-        title={t('steps.signIn.title')}
-        body={t('steps.signIn.body')}
-        done={signedIn}
-      >
-        {installed ? (
-          <div className="grid gap-3 md:grid-cols-2">
-            {tools
-              .filter(
-                (d) =>
-                  readyTools.ready.includes(d) || installedTools.includes(d),
-              )
-              .map((d) => (
-                <ToolCard key={d} driver={d} part="signIn" />
-              ))}
-          </div>
-        ) : (
-          <p className="text-body text-text-2">{t('steps.signIn.waiting')}</p>
-        )}
-      </Step>
-      <Step
-        n={3}
-        title={t('steps.start.title')}
-        body={t('steps.start.body')}
-        done={started}
-      >
-        {signedIn ? <BringFoldersStep /> : null}
-        {signedIn ? (
-          <StartSessionForm />
-        ) : deciding ? null : (
-          <p className="text-body text-text-2">{t('start.needTool')}</p>
-        )}
-      </Step>
+          <Meter
+            value={(done / STEP_COUNT) * 100}
+            label={t('steps.progress', { done })}
+            className="w-full max-w-xs"
+          />
+        </div>
+      )}
+      <BoxedList>
+        <Step
+          title={t('steps.install.title')}
+          body={installedNames || t('steps.install.body')}
+          state={state(installed, true)}
+        >
+          {installed ? null : (
+            <>
+              <div className="grid gap-3 md:grid-cols-2">
+                {tools.map((d) => (
+                  <ToolCard key={d} driver={d} part="install" />
+                ))}
+              </div>
+              {orUse}
+            </>
+          )}
+        </Step>
+        <Step
+          title={t('steps.signIn.title')}
+          body={
+            signedIn && readySignInTools.length > 0
+              ? readyNames
+              : t('steps.signIn.body')
+          }
+          state={state(signedIn, installed)}
+        >
+          {installed && !signedIn ? (
+            <>
+              <div className="grid gap-3 md:grid-cols-2">
+                {installedTools.map((d) => (
+                  <ToolCard key={d} driver={d} part="signIn" />
+                ))}
+              </div>
+              {orUse}
+            </>
+          ) : null}
+        </Step>
+        {/* The last step keeps its Start: the next session starts here too. */}
+        <Step
+          title={t('steps.start.title')}
+          body={t('steps.start.body')}
+          state={state(started, signedIn)}
+        >
+          {signedIn ? (
+            <>
+              <BringFoldersStep />
+              <StartSessionForm startVariant="secondary" />
+            </>
+          ) : null}
+        </Step>
+      </BoxedList>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -268,16 +268,22 @@ func TestPackageUpgradeSnapshotPostgresInvalidOutput(t *testing.T) {
 	for _, missing := range []bool{true, false} {
 		t.Run(fmt.Sprintf("missing=%t", missing), func(t *testing.T) {
 			dir, request, _ := packageSnapshotFixture(t)
-			binDir := t.TempDir()
-			// Model a dump tool that exits successfully without usable output.
-			body := "#!/bin/sh\nexit 0\n"
-			if !missing {
-				body = "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --file ]; then : > \"$2\"; exit 0; fi\n  shift\ndone\nexit 1\n"
+			if missing {
+				// runPgDump creates the dump file itself before binding pg_dump's stdout (SELinux),
+				// so model a dump runner that returns nil without creating the snapshot file to pin
+				// snapshotPackageUpgrade's os.Stat filesystem-error wrapping.
+				prev := pgDumpRunner
+				t.Cleanup(func() { pgDumpRunner = prev })
+				pgDumpRunner = func(context.Context, string, string, string) error { return nil }
+			} else {
+				// runPgDump binds the dump file to pg_dump's stdout (no --file flag): a dump tool
+				// that exits 0 without writing anything to stdout leaves a 0-byte snapshot file.
+				binDir := t.TempDir()
+				if err := os.WriteFile(filepath.Join(binDir, "pg_dump"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			}
-			if err := os.WriteFile(filepath.Join(binDir, "pg_dump"), []byte(body), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			cfg := store.Config{Engine: store.EnginePostgres, DSN: source.dsn, AllowPrivilegedRole: true}
 			_, err := snapshotPackageUpgrade(t.Context(), request, dir, cfg)
 			if missing {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,7 +13,7 @@ import (
 )
 
 // handlePdpPublish publishes and selects an authored policy revision. Cedar
-// editing requires Business; Community answers 501. OPA remains externally enforced.
+// editing requires Olivares AI Business; Community answers 501. OPA remains externally enforced.
 func (m *Module) handlePdpPublish(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var in pdpEngineSourceBody
 	if !decodeJSON(w, r, &in) {
@@ -25,7 +25,18 @@ func (m *Module) handlePdpPublish(w http.ResponseWriter, r *http.Request, mc api
 		return
 	}
 	if engine == surfaceCedar {
+		// A group written by its name is saved by its id (pdp_group_names.go).
+		resolved, err := m.resolveGroupNames(r.Context(), mc.Tenant, in.Source)
+		if err != nil {
+			writeGroupNameError(w, err)
+			return
+		}
+		in.Source = resolved
 		m.handleCedarPublish(w, r, mc, in)
+		return
+	}
+	if in.Tests != nil {
+		writeJSON(w, http.StatusBadRequest, errorBody("policy tests apply to Cedar; an OPA policy is tested with your own OPA tooling"))
 		return
 	}
 	if len(in.Source) > maxPolicyContentBytes {
@@ -76,7 +87,7 @@ func (m *Module) handlePdpPublish(w http.ResponseWriter, r *http.Request, mc api
 }
 
 // handlePdpRollback selects a prior immutable policy revision. Cedar editing
-// requires Business; Community answers 501. OPA remains externally enforced.
+// requires Olivares AI Business; Community answers 501. OPA remains externally enforced.
 func (m *Module) handlePdpRollback(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var in pdpRollbackBody
 	if !decodeJSON(w, r, &in) {

@@ -93,44 +93,50 @@ profile cannot reach them. A launch that forwards `npm_config_*` through
 `env_allow` beside declared registries is refused.
 
 Limits: npm only, native sessions only. A registry that serves its tarballs
-from another host fails in a confined session. An unconfined session (a tool's
-own sign-in, or a tool whose network is not yet confined) keeps the host
-network: another profile can reach the registry host but has no token. An
+from another host fails in a confined session. A session held to no host (Grok
+Build, or another tool whose hosts are not measured) declares no registry host:
+it reaches the registry over the organization's network, as a session of another
+profile can, which has no token for it. An
 engine stopped before a session ends leaves that session's file in its data
 directory, as a repository read credential does.
 
-## Let an API-key session reach the hosts its work needs
+## The network a session reaches
 
-A session on an API-key provider reaches that provider's endpoint and nothing
-else, so it cannot `git push`, call `gh` or fetch modules. A tenant
-administrator can declare the hosts a provider profile's sessions may also
-reach:
+Your organization's router, firewall, DNS and Linux decide which addresses a
+session reaches, as they do for this server. A session's tool and its terminal
+reach your organization's network and the internet over any protocol, on an
+API-key provider as on a vendor's own sign-in, so the agent can `git push`,
+call `gh` and fetch modules with nothing declared. Olivares AI keeps a session
+from one place only, the server itself: its loopback and its own addresses, the
+networks of the containers it runs on, and link-local addresses such as the
+cloud metadata service. The organization's provider key never enters a session:
+the session holds a token of its own, which only the server's session proxy
+turns into the key, on the provider's own address. Every session runs in a
+network namespace of its own behind the session proxy, Grok Build and a Claude
+Code Remote Control child included, and so does a terminal opened in a folder:
+none reaches the server's loopback, its own addresses or the cloud metadata
+service (169.254.169.254). The docs-site reference page
+"Network destinations per tool" lists what each tool calls, for your firewall.
+
+A tenant administrator can also declare hosts on a provider profile:
 
 ```sh
 olivares agent profile update <profile-ref> --egress-host github.com --egress-host api.github.com
 olivares agent profile update <profile-ref> --egress-host ""   # withdraw them
 ```
 
-REST uses `session_egress_hosts` on `PATCH /v1/m/sessions/provider-profiles/{ref}`.
+Declared hosts neither widen nor narrow the network a session reaches. REST
+uses `session_egress_hosts` on `PATCH /v1/m/sessions/provider-profiles/{ref}`.
 `olivares agent profile get` and `olivares provider account get` list them, and
 `olivares audit` records each change (`sessions.provider_profile.egress_hosts`).
 A change applies from the next launch or resume. Declaring or withdrawing hosts
-needs tenant administration, and no host is added by default.
+needs tenant administration, and no host is declared by default.
 
 A host is a DNS name such as `github.com`: no scheme, port, path, wildcard or
-address, and at most four per profile. The session reaches HTTPS on port 443 and
-SSH on port 22 of exactly that name, and only at public addresses. The SSH route
-is a raw tunnel through the session's proxy, so `ssh` and `scp` in the container
-image work without an operator mount; the proxy cannot read inside it. A launch whose declared host
-does not resolve, or resolves to a loopback, private or other reserved address,
-does not start, and the error names the host. Any program the session runs can
-send data to a declared host, its provider key included: the proxy checks which
-key it forwards only on the provider's own endpoint. Declare only hosts you
-would let the agent write to.
-
-Limits: native sessions only, and a session whose network is not confined (its
-own sign-in) keeps the host network. A confined session still gets no
-`git_read` repository credential.
+address, and at most four per profile. A launch whose declared host does not
+resolve, or resolves to a loopback, private or other reserved address, does not
+start, and the error names the host. A profile that declares hosts starts
+native sessions only: a container launch on it is refused by name.
 
 ## Use an installed MCP server in sessions
 
@@ -147,15 +153,21 @@ start whose executable no longer has that digest is refused with
 `process_start`; reinstall the release or pin the server again. Add
 `--egress-host <host>` to limit the server's network to those HTTPS hosts.
 
-By default an enabled server serves every session of the organization. To give
-it only to some sessions, assign it to the targets skills use:
+A new server reaches no session until you say who reaches it. Give it to
+every session, or to the targets skills use, to a person or to a group:
 
 ```sh
+olivares mcp assign rea --reach everyone
 olivares mcp assign rea --workspace <workspace-id>
 olivares mcp assign rea --agent <agent-id>
+olivares mcp assign rea --target user:<user-id>
 olivares mcp unassign rea --workspace <workspace-id>
 ```
 
-A session gets the server's tools when its workspace, registered folder,
-template, agent groups, agent or the session itself is a target. Every change
-is in the audit ledger.
+A session gets the server's tools when its reach is every session, or when its
+workspace, registered folder, template, agent groups, agent, the session itself,
+the person who started it or a group that person is in is a target. A person as
+target is part of Olivares AI Engineer, a group of Olivares AI Business. A server
+that existed before 0.10 without a target keeps reaching every session;
+`olivares mcp ls` shows who each server reaches. Every change is in the audit
+ledger.

@@ -1,10 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // the credentials picked in New session's More options reach the launch's
 // quick form — the one link no component or launch test pins on its own. The
-// same form shows the skills the session will get before it starts.
+// skills preview is the skills catalog's (EDITIONS R8), an edition slot the
+// Community console leaves empty; this file holds the form as that console has it,
+// in every tree (the preview's own test is
+// features/skills/new-session-preview.test.tsx).
+import { clientAtEdition } from '@/test/edition-tree'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -37,20 +41,20 @@ vi.mock('@/features/console/api', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   consoleApi,
 }))
+vi.mock('@/features/edition-slots', () => ({ EDITION_SLOTS: {} }))
 
-import { agentOpsApi } from '@/features/agentops/api'
-import { skillsApi } from '@/features/skills/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import { http } from '@/lib/api/client'
 import { useTenantStore } from '@/stores/tenant'
 import { StartSessionForm } from './first-hour'
 import { readinessOf } from './readiness.fixture'
 
 function wrap(ui: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={clientAtEdition('business', client)}>
       {ui}
     </QueryClientProvider>,
   )
@@ -98,31 +102,18 @@ beforeEach(() => {
   })
 })
 
-describe('New session: the skills it will get are shown before it starts', () => {
-  it('lists what the server resolves for the default department', async () => {
-    const selection = vi.spyOn(skillsApi, 'selection').mockResolvedValue({
-      digest: 'resolved',
-      members: [
-        {
-          name: 'review',
-          directory: 'review',
-          pack_id: 'p',
-          pack_revision_id: 'r',
-        },
-      ],
-    })
+describe('New session without the skills catalog', () => {
+  it('renders the form and asks nothing of the skills catalog', async () => {
+    const get = vi.spyOn(http, 'get')
     wrap(<StartSessionForm />)
     expect(
-      await screen.findByText('This session gets 1 skill'),
+      await screen.findByRole('button', { name: 'Start' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('review')).toBeInTheDocument()
-    expect(selection).toHaveBeenCalledWith(
-      'workspace',
-      'ws-default',
-      expect.any(AbortSignal),
-      undefined,
-      'ws_fixture',
+    expect(screen.queryByText(/This session gets/)).toBeNull()
+    const skills = get.mock.calls.filter(([path]) =>
+      String(path).startsWith('/v1/m/skills'),
     )
+    expect(skills).toEqual([])
   })
 })
 

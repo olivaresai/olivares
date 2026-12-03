@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package googleagent
@@ -62,7 +62,7 @@ type registryAgentProtocol struct {
 	Type string `json:"type"`
 }
 
-func (a registryAgent) framework() string {
+func (a registryAgent) framework() string { //nolint:unused // used by enterprise overlay source-overlay/connectors/google-agent/googleagent_business.go
 	return registryAttributeString(a.Attributes, registryAttrFramework, "framework")
 }
 

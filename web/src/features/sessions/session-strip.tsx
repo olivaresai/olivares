@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,7 +8,8 @@
 // a second press shows the whole list again); the cost opens Usage. A part with nothing to
 // say is left out, and with nothing at all there is no strip. The cost is what today's
 // sessions reported; one that reported none is left out of it, never counted as $0, and
-// with none reported there is no cost part.
+// with none reported there is no cost part. It is told only where Usage opens for the
+// person (`usagePath`): money follows the capability, whatever cost a caller hands in.
 // Overview shows the same strip with what failed today, its filters opening Sessions.
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
@@ -18,7 +19,7 @@ import { PANE_PARAM, SHOW_PARAM, type StripFilter } from './session-address'
 import './i18n'
 
 const PART =
-  'rounded-sm outline-none hover:text-text hover:underline focus-visible:ring-2 focus-visible:ring-focus aria-[current=true]:font-semibold aria-[current=true]:text-text'
+  'rounded-sm outline-none hover:text-text hover:underline aria-[current=true]:font-semibold aria-[current=true]:text-text focus-ring'
 
 export function SessionStrip({
   needYou,
@@ -43,7 +44,7 @@ export function SessionStrip({
   failed?: number | null
   /** What today's sessions reported they cost; null when none did, and 0 is left out. */
   costMicroUsd: number | null
-  /** The Usage page when the person may open it; else the cost is plain text. */
+  /** The Usage page where it opens for the person (`useUsagePath`); null, no cost. */
   usagePath: string | null
   /** Another page's strip (Overview): need you and running open this list narrowed to
    *  their section; null, the person may not open it and they are plain text. */
@@ -114,9 +115,7 @@ export function SessionStrip({
       <Link to={usagePath as never} className={PART}>
         {cost}
       </Link>
-    ) : (
-      cost
-    ),
+    ) : null,
   ].filter(Boolean)
   if (parts.length === 0) return null
 
@@ -126,7 +125,7 @@ export function SessionStrip({
       aria-live="polite"
       data-testid="sessions-strip"
       className={cn(
-        'min-w-0 truncate px-3 pb-2 text-caption tabular-nums text-text-2',
+        'min-w-0 truncate px-3 pt-1 pb-2 text-caption tabular-nums text-text-2',
         className,
       )}
     >

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -180,6 +180,11 @@ func (az *Authorizer) authorizeEvidenceWithPrincipal(ctx context.Context, req Re
 	ctx, capture := beginAuthorizationCapture(ctx, req)
 	at := az.clock()
 	defer func() {
+		if out.Outcome == EvidenceUnknown && CallerLeft(ctx) {
+			DecisionNotMade(ctx)
+			return // the caller went away before the evidence was established: nothing to retain
+		}
+		decided(ctx)
 		if capture != nil {
 			capture.snapshot.Typed = &RetainedChecks{Core: out.CorePermission, ResourceGuard: out.ResourceGuard}
 			if out.Outcome == EvidenceUnknown {
@@ -426,6 +431,13 @@ func cloneEvidenceRequest(req Request) Request {
 }
 
 func cloneEvidencePrincipal(principal Principal) Principal {
+	if principal.suspended != nil {
+		suspended := make(map[model.TenantID]struct{}, len(principal.suspended))
+		for tenant := range principal.suspended {
+			suspended[tenant] = struct{}{}
+		}
+		principal.suspended = suspended
+	}
 	if principal.excluded != nil {
 		excluded := make(map[model.TenantID]struct{}, len(principal.excluded))
 		for tenant := range principal.excluded {

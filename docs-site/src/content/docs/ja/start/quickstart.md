@@ -1,270 +1,217 @@
 ---
 title: クイックスタート
 description: >-
-  ゼロから、実際の Permitted-vs-Observed ドリフト結果を伴う read/write
-  アクセスグラフが構築されるまで、おおよそ5分。まずは同梱のデモエステートで、
-  続いて実物の pgAudit コネクターで、これがデモではないことを証明します。
+  Olivares AI Community をインストールし、別のマシンからコンソールを開き、
+  最初の管理者を作成し、プロバイダーを追加し、フォルダーで作業して、署名付き
+  記録を確認します。
 ---
 
-> デプロイ用パッケージは Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Enterprise が必要です。
+このページでは、Olivares AI Community での最初の 1 時間を順に進めます。すべての
+手順は、無料エディションに含まれるものだけを使います。Olivares AI Engineer が必要な
+手順は、末尾の[専用セクション](#olivares-ai-engineer-のアクセスマップ)にまとめています。
 
+このページは、1 台のサーバーでの学習用の流れです。インストールの選択肢全体は
+[セルフホスティング](/ja/how-to/self-hosting/)を、Docker Compose の手順の詳細は
+[最初の 1 時間](/ja/how-to/first-hour/)を参照してください。
 
-これは Olivares AI が *何のためにあるのか* を最短で体感する経路です。エステートの
-**read/write アクセスマップ**と、その上に重ねた **Permitted-vs-Observed ドリフト** —
-エージェントに*付与された*アクセスと、実際に使用していると*観測された*アクセスとの差分です。
+## 1. インストールする
 
-その結果には2回、合計でおおよそ5分で到達します。
-
-1. **1分で、同梱のデモエステート上で** — 「そもそもどんな見た目なのか」を即座に確認する
-   オンランプ（合成された観測データが、実物のエンジンを通って流れます）。
-2. **続いて実物のコネクターで** — 同じグラフとドリフトを、今度は PostgreSQL の
-   **pgAudit** ログから一字一句そのまま解析し、このヒーローがデモではなく本物のデータ上で
-   動くことを証明します。
-
-以下のすべてのコマンドは、書かれたとおりそのまま `scripts/quickstart-smoke.sh`
-（[再現性](#5-自分で再現する)）が実行します。そのため、このページがバイナリから知らぬ間に
-ずれていくことはありません。
-
-これは学習用の経路であり、本番デプロイではありません。実物のインストール（デフォルト認証情報なし、
-ワンタイムのセットアップトークン、TLS）については、[セルフホスティング](/ja/how-to/self-hosting/)
-を参照してください。UI のガイド付きウォークスルーは、
-[zero-to-graph チュートリアル](/ja/tutorials/zero-to-graph/)を参照してください。
-
-:::caution[デモモードは学習専用]
-`--seed-demo` は、**公開された、ソースツリー上のパスワード**を持つデモ管理者と合成データを
-プロビジョニングし、**非ループバックアドレスでは起動を拒否します**。実物のインストールには
-決して使用しないでください。本物の初回起動の経路は、以下のステップ3と
-[セルフホスティング](/ja/how-to/self-hosting/)にあります。
-:::
-
-## 1. 単一バイナリをビルドする
-
-リポジトリのチェックアウトから（Go 1.26+、[Task](https://taskfile.dev)、pnpm が必要 —
-`task build` はコンパイル前に Web UI をバンドルします。ストアは pure-Go の SQLite なので、
-C ツールチェーンは不要です）：
+ネットワーク内の Linux または macOS マシンで、インストーラーをダウンロードし、内容を
+読んでから実行します。
 
 ```bash
-task build                      # compiles ./bin/olivares with the web UI embedded
-./bin/olivares version
+curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
+less install.sh
+sh install.sh
 ```
 
-`task build` は `./bin/olivares` に1つの自己完結型アーティファクトを生成します —
-エンジン、組み込みの Web UI、そしてファーストパーティのコネクタープラグインです。
-**コンテナおよび Kubernetes のインストールはこの同じバイナリをラップします**：
-公開イメージと Compose ファイル（[セルフホスティング](/ja/how-to/self-hosting/)）、または
-`kubectl apply -f ./business-install.yaml` するフラットなマニフェスト（Helm 不要）。
-以下に見るヒーローは3つすべてで同一です — 異なるのはデモシードだけです
-（ループバック専用であり、実物のインストールには決して含まれません）。
-
-## 2. デモエステートを起動する（ループバックのみ）
+サーバーを起動し、そのまま動かしておきます。次の手順のコマンドは、2 つ目のターミナルで
+実行します。
 
 ```bash
-DATA="$(mktemp -d)"
-./bin/olivares serve --insecure --seed-demo \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-  --data-dir "$DATA"
+olivares quickstart
 ```
 
-`--insecure` はループバック上でプレーンテキストの HTTP を提供します（ローカルデモには問題ありません。
-それ以外では **TLS がデフォルトで有効**です）。最初は、デフォルトで deny-closed になっている
-シーム（ジャッジなし、エンベッダーなし、承認ゲートなし、実物のソースなし）に対する正直な
-`WARN` 行が表示され、続いて認証情報を含む **DEMO MODE** バナーが表示されます：
+`olivares quickstart` は、安全な既定値でサーバーを起動します。サーバー自身が作る証明書を
+使う TLS、既定の資格情報なし、SQLite ストアです。すべてのインターフェースで待ち受け、
+コンソールはポート 8443、gRPC はポート 8444 を使います。コンソールのアドレスと、
+一度だけ使えるセットアップトークンを表示します。
 
-```text
-demo@olivares.local / olivares-demo-estate
-```
-
-合成エステートは、ライブの pgAudit や OpenTelemetry コレクターとまったく同じように、**実物の**
-イベントバスを通って流れます — シードされているのは観測データだけです。
-
-## 3. アクセスグラフとそのドリフトに到達する（ヒーロー）
-
-サーバーを起動したまま、2つ目のターミナルでログインし、デモテナントを解決して、グラフとその
-ドリフトを取得します：
+コンソールをこのマシンだけに限定するには、ループバックアドレスを追加します。
 
 ```bash
-BASE=http://127.0.0.1:8901
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
+olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
+```
+
+セッション（手順 5 と 6）には Linux ホストが必要です。macOS のネイティブサーバーは
+セッションの開始を拒否し、HTTP 502 と `this server cannot confine sessions` を返します。
+Mac では、サーバーを Docker Desktop で実行してください。
+[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop)
+を参照してください。
+
+そのほかのインストール方法は [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md)
+にあります。リリースの最初の 1 時間のチェックは、Docker Compose の手順で実行します。
+
+## 2. 別のマシンからコンソールを開く
+
+同じネットワークの 2 台目のマシンで、ブラウザーから `https://<host>:8443` を開きます。
+`<host>` は、`olivares quickstart` が `Console (LAN)` として表示した名前またはアドレスです。
+
+サーバーが自分で証明書を作ったため、ブラウザーは証明書について警告します。一度だけ
+信頼するには、サーバー自身の認証局をダウンロードし、ブラウザーまたはシステムに追加します。
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+このダウンロードにサインインは不要です。まだ信頼していない経路を通るため、追加する前に、
+開いているのが自分のサーバーであることを確認してください。
+
+コンソールを使う人はそれぞれ、自分のコンピューターで、コマンドラインを使わずに一度だけ
+サーバーを信頼します。ページ `https://<host>:8443/trust` は、同じファイルと、Windows、
+macOS、Linux、Firefox、Android、iPhone での手順を提供します。会社が独自の証明書を
+持っている場合は、IT 部門が **設定**、**サーバーのアドレス**、**証明書** でアップロード
+するため、誰も何もインストールしません。[ネットワークにインストールする](/ja/how-to/install-on-your-network/)
+を参照してください。
+
+## 3. 最初の管理者を作成する
+
+コンソールで、手順 1 のワンタイムトークン、メールアドレス、パスワードを入力します。
+コンソールはサインインさせ、**セッション** を開きます。トークンとパスワードは秘密に
+してください。
+
+ローカルユーザーは無料で、人数の上限はありません。準備ができたら、コンソールからほかの
+メンバーを招待してください。
+
+## 4. プロバイダーを追加する
+
+**AI ツール**（`/agent-tools`）を開きます。公式の各ツールに、インストール済みか、
+サインイン済みかが表示されます。使いたいツールをインストールし、そのツール自身の
+サインインを完了します。
+
+代わりに API キーまたはローカルモデルを使うには、**ツール** を開き、**プロバイダー** を
+選んで **APIキーを追加** を押します。[プロバイダーを追加する](/ja/how-to/add-a-provider/)
+を参照してください。
+
+## 5. フォルダーでセッションを開始する
+
+1. **セッション** を開き、**新規セッション** を選びます。
+2. 準備ができたツールと、サーバー上のフォルダーを選びます。
+3. **開始** を押し、会話で最初のメッセージを送ります。
+
+Linux では、セッションはオペレーティングシステムの隔離の中で実行されます。各メンバーの
+セッションとアカウントは本人のものです。管理者も同じです。
+
+## 6. ターミナル、diff、Git を使う
+
+各セッションには、そのフォルダーに実際のターミナルがあります。セッションで
+**ターミナルを開く** を選びます。**新しいターミナル** で別のターミナルが開きます。
+
+**変更** タブには、セッションがフォルダー内で変更した内容が diff として表示されます。
+**ファイル** タブでは、セッションのファイルを参照、表示、アップロード、ダウンロードできます。
+**Git** セクションでは、ステージ、コミット、ブランチの切り替えができます。push やプルリクエストは、
+公開全体について 1 回の承認を求めます。
+
+## 7. 署名付き記録を確認する
+
+Olivares AI は、実行された内容の署名付き記録を書き込みます。コンソールで **監査台帳**
+を開くと読めます。記録が改ざんされていないことを確認するには、コマンドラインから検証します。
+
+コマンドラインには、`curl`、`python3`、手順 2 で保存した `olivares-ca.crt` ファイルが必要です。
+まず、サーバーからテナント ID を読み取ります。ご自身のメールアドレスを入力し、続いて
+プロンプトでパスワードを入力します。コマンドは bash と zsh のどちらでも動きます。
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-
-# The read/write access map — module III:
-curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-
-# The Permitted-vs-Observed drift:
-curl -sf "$BASE/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
 ```
 
-デモエステートはきっかり **20個のノードと13個のエッジ**を返し、ドリフトは
-**8件の予期しないアクセス**と **2件の未使用の付与**を浮かび上がらせます。すべてのエッジは
-本製品の正直さの軸を備えており、各 finding を当て推量なしで読み取れます：
-
-- **`mode`** — `read` / `write` / `readwrite` / `unknown`：R/W 分類で、シグナルから一字一句
-  そのまま取得され、推論されることは決してありません。
-- **`attribution_tier`** — `firm` / `approximate` / `unknown`：そのアクセスが*特定の*
-  エージェントまたはワークロード ID にどれだけ確実に紐づいているか。デモでは、**6個のエッジが
-  firm、7個が approximate** です — 例えば、付与されたことのないリソースを読むエージェント
-  （`appdb.public.secrets`、*firm*）に対し、共有プールの ID がログを書く場合
-  （`appdb.public.logs`、正直に *approximate*）。
-- **`coverage_tier`** — `clean` / `lossy` / `opaque` / `mixed`：*リソース側の*シグナルの
-  忠実度で、attribution とは直交します。
-
-:::tip[差別化された主要な能力]
-**Permitted と Observed の差分**こそが *least-privilege ドリフト* です — 監査人や攻撃者よりも
-先に見つけたいものです。シードはそれが「すべてがドリフト」ではなく本物であることを証明します：
-付与され、**かつ**観測された3個のエッジは突き合わせられてドリフト結果から外れ、本物のギャップ
-だけが残ります（8件の予期しないアクセス + 宣言されているが一度も行使されていない2件の付与）。
-そして本製品は、証明できないラベルを決して捏造しません — 単に `approximate` でしかない attribution
-はそう言い、`firm` なエージェントをでっち上げたりはしません。
-:::
-
-同じグラフは、`http://127.0.0.1:8901` の組み込み Web UI でもレンダリングされます
-（デモ認証情報でログインし、**Demo Estate** 組織に切り替えてください）。
-
-次のステップに進む前に、デモサーバーを停止してください（`Ctrl-C`）。
-
-## 4. 実物のコネクターで証明する（デモではない）
-
-このヒーローはシードされた魔法ではありません。あなたのソースが観測するもの上で動きます。ここでは
-**実物の pgAudit コネクター** — 本番インストールが使うのと同じコードパス — を、PostgreSQL の
-監査ログに対して、**デモシードなしで**配線します。
-
-まず、小さな `pgAudit` の csvlog（1つのアプリケーションによる本物の監査ログ3行：2件の read と
-1件の write）を作ります。本番では pgAudit がこれを Postgres のログに書き込みます。ここではその
-末尾の代わりにファイルを使います：
+次に、サーバー上で、サーバーを実行しているユーザーとして実行します。
 
 ```bash
-WORK="$(mktemp -d)"
-python3 - "$WORK/postgresql.csv" <<'PY'
-import csv, sys
-def row(ts, user, db, msg, app):
-    r = [''] * 26
-    r[0], r[1], r[2] = ts, user, db
-    r[11] = 'LOG'; r[13] = msg; r[22] = app; r[23] = 'client backend'
-    return r
-rows = [
-    row("2026-06-09 09:00:01.001 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,1,1,READ,SELECT,TABLE,public.customers", "billing-agent"),
-    row("2026-06-09 09:00:02.002 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,2,1,WRITE,INSERT,TABLE,public.orders", "billing-agent"),
-    row("2026-06-09 09:00:03.003 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,3,1,READ,SELECT,TABLE,public.secrets", "billing-agent"),
-]
-with open(sys.argv[1], 'w', newline='') as f:
-    csv.writer(f).writerows(rows)
-PY
+olivares audit verify --tenant "$TENANT"
 ```
 
-次に、**実物の初回起動**を行います：デフォルト認証情報なしで一度起動し、ワンタイムのセットアップ
-トークンをクレームし、初期設定で作成された組織にコネクターを接続します。
+2 つの監査コマンドは、どちらも `olivares quickstart` が使うデータディレクトリを読みます。
+パッケージ版の systemd ユニットから起動したサーバーは、データを `/var/lib/olivares` に
+保存します。これを読めるのは `olivares` ユーザーだけです。そのユーザーとして実行し、
+`--data-dir /var/lib/olivares` を追加してください。たとえば
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"` です。
+
+レポートは JSON です。`chain` と `event_sigs` はすべてのイベントを対象にします。署名付き
+チェックポイントがチェーンを対象にしているとき、`status` は `ok` になります。新しい
+サーバーにはまだチェックポイントがなく、`unattested` と表示されます。これは改ざんでは
+ありません。サーバーはスケジュールに従ってチェックポイントを書き込みます。今すぐ 1 つ
+書き込み、もう一度検証します。`--strict` を付けると、status が `ok` のときだけコマンドが
+終了ステータス 0 で終わります。
 
 ```bash
-BASE=http://127.0.0.1:8901
-./bin/olivares serve --insecure \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-  --data-dir "$WORK/data" > "$WORK/server.log" 2>&1 &
-SERVER=$!
-sleep 2
-
-# The one-time setup token is printed to stdout on first boot (look for `olst_…` on the
-# server's console, or read it from the redirected log):
-SETUP="$(grep -oE 'olst_[A-Z0-9]+' "$WORK/server.log" | head -1)"
-
-curl -sf -X POST "$BASE/v1/setup" -H 'Content-Type: application/json' \
-  -d "{\"token\":\"$SETUP\",\"email\":\"admin@local\",\"password\":\"correct-horse-battery-staple\"}"
-
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@local","password":"correct-horse-battery-staple"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-# 初期設定で単一の組織はすでに作成されています。そのテナント ID を取得します。
-TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-echo "tenant: $TENANT"
-
-kill "$SERVER"                  # stop the first-run server; we restart it with pgAudit wired
+olivares audit checkpoint --tenant "$TENANT"
+olivares audit verify --tenant "$TENANT" --strict
 ```
 
-コネクターは1つのオペレーター設定ファイルから、値で配線され、エンジンによって永続化されることは
-決してありません。pgAudit をあなたのテナントのログに向け、その設定で**再起動**します：
+## Olivares AI Engineer のアクセスマップ
+
+アクセスマップには Olivares AI Engineer が必要です。上の手順では、どれも使いません。
+
+Olivares AI Community のサーバーは、読み取りを含め、アクセスマップへのすべての
+リクエストを拒否します。コード `edition_required` とともに `403` を返し、Olivares AI Engineer
+を示します。
+
+Olivares AI Engineer のライセンスがあるサーバー（[ライセンスをインストールする](/ja/how-to/install-a-license/)）
+では、新しいサーバーのアクセスマップはオフです。管理者が **設定 > モジュール** で
+**アクセスマップ** をオンにして、**適用** を選びます。変更はすぐに反映され、実行中のセッションは
+停止しません。続いて、2 つのリクエストでグラフと、その Permitted-vs-Observed ドリフトを読み取ります。
 
 ```bash
-cat > "$WORK/sources.json" <<JSON
-{"sources":[{"name":"salesdb-pgaudit","kind":"pgaudit","tenant":"$TENANT",
-  "config":{"log_path":"$WORK/postgresql.csv","format":"csvlog"}}]}
-JSON
-
-OLIVARES_SOURCES_CONFIG="$WORK/sources.json" ./bin/olivares serve --insecure \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 --data-dir "$WORK/data"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
 ```
 
-起動ログは `ingest: wired source … kind=pgaudit` を出力します。2つ目のターミナルで再度ログインし、
-グラフを読みます — 今度はエッジが**本物として解析されたもの**であり、シードされたものではありません：
+Olivares AI Community のサーバーでは、このチェックと同じく、2 つのリクエストは `403` を
+表示します。
+
+`$BASE`、`$TOKEN`、`$TENANT` は、手順 7 のものです。グラフは、接続したソースの範囲までしか
+完全になりません。[ソースを接続する](/ja/how-to/connect-a-source/)と、
+アクセスマップのリファレンス (Olivares AI Engineer)を参照してください。
+このページのチェックは、Olivares AI Community での拒否を証明します。Olivares AI Engineer の
+サーバーの応答は測定しません。
+
+`/v1/m/accessmap/*` ルートは、{{core-paths}} パスの安定したコア契約には含まれません。
+別のベータ文書、[モジュールルートのリファレンス](/reference/api-beta/)として公開しています。
+
+## このページを自分で確認する
+
+このページのコマンドがテストです。リポジトリのチェックアウトから、
+`scripts/check-docs-commands.py` がこのページと 2 つのチュートリアルのすべての `bash`
+ブロックを読み、ツリーからビルドしたバイナリの新規インストールに対して、その文字列をそのまま
+順番に実行します。実行してはならないブロックには、ページのソースに理由が記されています。
+最初の管理者を作成するブラウザー手順は、チェックがセットアップリクエストで代行します。
+セッションは開始しないため、手順 4 から 6 はチェックの対象外です。2 つ目のテスト
+`TestFirstHourPagesMatchThePlacement` は、これらのページのエディションマーカーと API コマンド
+ブロックをサーバーの配置と照合し、名前を挙げた有償エディションを、その段落のマーカーと
+照合します。
 
 ```bash
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@local","password":"correct-horse-battery-staple"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-curl -sf "$BASE/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
+task smoke:quickstart
 ```
-
-**3個のエッジ**が得られます — `salesdb.public.customers`（read）、`…orders`（write）、
-`…secrets`（read） — それぞれ `signal_source: pg_audit` と `coverage_tier: clean`
-（pgAudit は R/W を一字一句そのまま報告します）を持ち、ドリフトは**3件すべてを予期しない
-アクセスとしてフラグ**します（まだ付与が配線されていないため、観測されたすべてのアクセスが
-ドリフトです）。
-
-:::note[デフォルトで正直に：identity を配線するまでは approximate]
-これらの実物のエッジは `attribution_tier: firm` ではなく `approximate` として着地します —
-pgAudit シグナルが名指しするのは*統制されたエージェント*ではなく、データベースのロール／
-アプリケーションだからです。それが正直なデフォルトです：本製品は、証明できないアクセスを
-エージェントに確実に attribution したと主張しません。`firm` を得るには、認証情報をエージェント
-またはワークロード ID に紐づける identity ソース（LDAP/IdP/SPIFFE）を配線します —
-[ソースを接続する](/ja/how-to/connect-a-source/)を参照してください。デモエステートが `firm` な
-エッジを示すのは、まさにそのエージェントを事前に紐づけているからです。
-:::
-
-:::note[エンドポイントの形]
-Permitted-vs-Observed の結果は `/v1/m/accessmap/drift` で提供されます（`/diff` は存在しません）。
-`/v1/m/accessmap/*` のルートは {{core-paths}} パスの安定コア契約には含まれず、別の **beta**
-ドキュメントとして [module-route リファレンス](/reference/api-beta/) で公開されます。
-[API リファレンス](/reference/api/)は安定コアサーフェスを記述します。
-:::
-
-## 5. 自分で再現する
-
-上記のすべては、実物のバイナリに対してエンドツーエンドでアサートされています：
-
-```bash
-task smoke:quickstart          # or: scripts/quickstart-smoke.sh
-```
-
-これはデモエステート**と**実物の pgAudit 経路の両方を起動し、このページの正確なコマンドを実行し、
-数字（20ノード／13エッジ、8件の予期しない + 2件の未使用、3件の実物 pgAudit エッジ）を検証します。
-install→value の経路、またはドリフト結果が真でなくなった瞬間、スモークは失敗します — それがこの
-ページを正直に保つ契約です。実時間で数秒で完了します。上記の人間が歩く経路が、ドキュメント化された
-**5分**です。
 
 ## 次のステップ
 
-- **実物で動かす：** getting-started チュートリアルは、すべてのインストールシナリオを
-  エンドツーエンドで歩きます —
-  [シングルノード（systemd）](/ja/tutorials/getting-started/single-node/)、
-  [Docker Compose](/ja/tutorials/getting-started/docker-compose/)、
-  [Kubernetes/Helm](/ja/tutorials/getting-started/kubernetes/)、そして
-  [エアギャップ](/ja/tutorials/getting-started/air-gapped/)。
-  [セルフホスティング](/ja/how-to/self-hosting/)はそれらを横断する意思決定ページです。
-- **実物のシグナルを供給する：** [ソースを接続する](/ja/how-to/connect-a-source/)と
-  [コネクターカタログ](/ja/reference/connectors/) — 各ソースが何を観測するか、その正直な
-  coverage tier、そして attribution を `firm` にするための identity の配線方法。
-- **堅牢化する：** [セキュリティ堅牢化](/ja/how-to/security-hardening/) — 安全なデフォルト、
-  human-in-the-loop の承認、そして実行前のリリース検証。
-- **限界を知る：** [正直さと限界](/ja/start/honesty-and-limits/) — 今日動くもの、設計段階のもの、
-  そして本製品が意図的に行わないこと。
+- [最初の 1 時間](/ja/how-to/first-hour/)：Docker Compose でのインストールを、手順を追って説明します。
+- [シングルノード（systemd）](/ja/tutorials/getting-started/single-node/)：1 台の Linux マシンでのサービス。
+- [バックアップとリストア](/ja/how-to/backup-and-restore/)：サーバーをバックアップし、2 台目のマシンでリストアします。
+- [セキュリティ堅牢化](/ja/how-to/security-hardening/)：安全な既定値と、リリースの検証。
+- [限界](/ja/start/honesty-and-limits/)：現時点で動くものと動かないもの。

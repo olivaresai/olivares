@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
-import { sessionTools, toolName } from '@/features/agentops/engine-tools'
+import { sessionTools, toolName } from '@/lib/api/sessions/engine-tools'
 import { firstHourKeys } from '@/features/first-hour/api'
+import { webAddress } from '@/features/sessions/terminal-links'
 import { useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -29,6 +30,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { useAuth } from '@/lib/auth/context'
 import {
   failureText,
@@ -36,7 +38,13 @@ import {
 } from '@/lib/hooks/use-privileged-mutation'
 import { providerKeys, providersApi } from './api'
 import { useProviderBoundary } from './auth-boundary'
-import { LOCAL_HTTP_KINDS, PROVIDER_KINDS, recordServesDriver } from './kinds'
+import {
+  CUSTOM_ENDPOINT_KINDS,
+  LOCAL_HTTP_KINDS,
+  PROVIDER_KINDS,
+  recordServesDriver,
+} from './kinds'
+import { SignInElsewhere } from './sign-in-elsewhere'
 import type {
   CreateProviderRequest,
   ProviderKind,
@@ -54,6 +62,11 @@ const defaultBaseURL = (kind: ProviderKind | '') =>
 
 /** A preset's select value; the six kinds keep their own names as values. */
 const PRESET = 'preset:'
+
+/** The vendors' own APIs, offered first; an endpoint the person names comes last. */
+const VENDOR_KINDS = PROVIDER_KINDS.filter(
+  (k) => !CUSTOM_ENDPOINT_KINDS.includes(k),
+)
 
 /** The session tools a preset serves, by the engine's binding rule for its kind,
  * endpoint and ref: the same rule that decides whether such a session starts. */
@@ -83,9 +96,13 @@ export function ProviderCreateDialog({
   onOpenChange,
   onCreated,
   initialKind = PROVIDER_KINDS[0],
+  signInElsewhere = false,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
+  /** Say where a tool signs in with the person's own subscription instead of a key (AI
+   * tools): on the Providers page, not where AI tools itself opens this form. */
+  signInElsewhere?: boolean
   /** The provider chosen when the form opens: the first one offered, or the one the
    * tool that sent the person here runs on. The form never opens on nothing. */
   initialKind?: ProviderKind
@@ -94,8 +111,14 @@ export function ProviderCreateDialog({
   onCreated?: (record: ProviderRecordDTO) => void
 }) {
   const { t } = useTranslation(['providers', 'errors'])
-  const { activeTenant } = useAuth()
+  const { activeTenant, can } = useAuth()
   const boundary = useProviderBoundary()
+  // An organization key, nobody's own, is the edition's (Engineer) and an administrator's
+  // choice; without it, every key a person adds is their own.
+  const OrganizationChoice = can('sessions:provider:admin')
+    ? EDITION_SLOTS.ProviderOrganizationChoice
+    : undefined
+  const [organization, setOrganization] = useState(false)
 
   const [kind, setKind] = useState<ProviderKind | ''>(initialKind)
   const [presetRef, setPresetRef] = useState('')
@@ -118,6 +141,14 @@ export function ProviderCreateDialog({
   })
   const presets = (presetRows.data?.items ?? []).filter((p) => !p.governed)
   const preset = presets.find((p) => p.ref === presetRef)
+  // The engine names the vendor's pages: only a web address becomes a link.
+  const keyHref = preset?.key_url ? webAddress(preset.key_url) : null
+  const docsHref = preset?.docs_url ? webAddress(preset.docs_url) : null
+  const presetLink = keyHref
+    ? { href: keyHref, key: true }
+    : docsHref
+      ? { href: docsHref, key: false }
+      : null
 
   const reset = () => {
     setKind(initialKind)
@@ -127,6 +158,7 @@ export function ProviderCreateDialog({
     setApiKey('')
     setDefaultModel('')
     setAdvanced(false)
+    setOrganization(false)
     // The dialog stays mounted between openings: a refusal does not outlive it.
     setError(undefined)
   }
@@ -135,14 +167,21 @@ export function ProviderCreateDialog({
     mutationFn: () => {
       // A preset fixes the kind and the vendor's endpoint: the engine reads both
       // from its ref, so no base URL travels.
+      const scope =
+        OrganizationChoice && organization ? { organization: true } : {}
       const body: CreateProviderRequest = preset
         ? {
+            ...scope,
             kind: preset.kind,
             service: preset.ref,
             display_name: displayName.trim() || preset.title,
-            api_key: apiKey,
+            ...(preset.local && baseURL.trim()
+              ? { base_url: baseURL.trim() }
+              : {}),
+            ...(preset.local && !apiKey.trim() ? {} : { api_key: apiKey }),
           }
         : {
+            ...scope,
             kind: kind as ProviderKind,
             // The name is the operator's label; with none typed it is the provider's own.
             display_name: displayName.trim() || t(`kinds.${kind}`),
@@ -177,10 +216,11 @@ export function ProviderCreateDialog({
   // one. The form says so before the request rather than after the refusal.
   const endpointRequired =
     !preset && (kind === 'openai_compatible' || kind === 'ollama')
+  const keyOptional = kind === 'ollama' || Boolean(preset?.local)
   const missingFields = [
     ...(kind === '' ? [t('create.kind')] : []),
     ...(endpointRequired && !baseURL.trim() ? [t('create.baseURL')] : []),
-    ...(kind !== 'ollama' && !apiKey.trim() ? [t('create.apiKey')] : []),
+    ...(!keyOptional && !apiKey.trim() ? [t('create.apiKey')] : []),
   ]
   const ready = missingFields.length === 0
 
@@ -215,6 +255,11 @@ export function ProviderCreateDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="flex flex-col gap-3">
+          {signInElsewhere ? (
+            <p className="text-caption text-text-2">
+              <SignInElsewhere />
+            </p>
+          ) : null}
           <Field label={t('create.kind')} required>
             <Select
               value={preset ? PRESET + preset.ref : kind}
@@ -223,7 +268,7 @@ export function ProviderCreateDialog({
                 setPresetRef(row?.ref ?? '')
                 if (row) {
                   setKind(row.kind)
-                  setBaseURL('')
+                  setBaseURL(row.local ? row.base_url : '')
                   setDefaultModel('')
                   setAdvanced(false)
                   return
@@ -242,6 +287,14 @@ export function ProviderCreateDialog({
                 <SelectValue placeholder={t('create.kindPlaceholder')} />
               </SelectTrigger>
               <SelectContent>
+                <SelectGroup>
+                  {VENDOR_KINDS.map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {t(`kinds.${k}`)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+                <SelectSeparator />
                 {presets.length > 0 && (
                   <>
                     <SelectGroup>
@@ -266,10 +319,8 @@ export function ProviderCreateDialog({
                   </>
                 )}
                 <SelectGroup>
-                  {presets.length > 0 && (
-                    <SelectLabel>{t('create.otherKinds')}</SelectLabel>
-                  )}
-                  {PROVIDER_KINDS.map((k) => (
+                  <SelectLabel>{t('create.otherKinds')}</SelectLabel>
+                  {CUSTOM_ENDPOINT_KINDS.map((k) => (
                     <SelectItem key={k} value={k}>
                       {t(`kinds.${k}`)}
                     </SelectItem>
@@ -297,7 +348,8 @@ export function ProviderCreateDialog({
               autoComplete="off"
             />
           </Field>
-          {kind !== 'gemini' && (endpointRequired || advanced) ? (
+          {kind !== 'gemini' &&
+          (endpointRequired || advanced || preset?.local) ? (
             <Field
               label={t('create.baseURL')}
               required={endpointRequired}
@@ -334,7 +386,7 @@ export function ProviderCreateDialog({
           {kind !== 'ollama' && (
             <Field
               label={t('create.apiKey')}
-              required
+              required={!keyOptional}
               description={t('create.apiKeyHint')}
             >
               <Input
@@ -350,16 +402,16 @@ export function ProviderCreateDialog({
               />
             </Field>
           )}
-          {preset && (
+          {presetLink && (
             <a
-              href={preset.key_url || preset.docs_url}
+              href={presetLink.href}
               target="_blank"
               rel="noreferrer noopener"
-              className="inline-flex items-center gap-1 self-start text-caption text-accent-text underline-offset-2 hover:underline"
+              className="inline-flex items-center gap-1 self-start text-caption text-foreground underline underline-offset-2"
             >
               <ExternalLink aria-hidden className="size-3.5" />
-              {t(preset.key_url ? 'create.keyLink' : 'create.docsLink', {
-                vendor: preset.title,
+              {t(presetLink.key ? 'create.keyLink' : 'create.docsLink', {
+                vendor: preset!.title,
               })}
             </a>
           )}
@@ -377,6 +429,12 @@ export function ProviderCreateDialog({
               />
             </Field>
           )}
+          {OrganizationChoice && (
+            <OrganizationChoice
+              checked={organization}
+              onCheckedChange={setOrganization}
+            />
+          )}
           {!ready && (
             <p
               id={missingFieldsId}
@@ -386,7 +444,7 @@ export function ProviderCreateDialog({
               {t('create.missingFields', { fields: missingFields.join(', ') })}
             </p>
           )}
-          <FieldError>{error}</FieldError>
+          <FieldError fix={t('common:fix.rejected')}>{error}</FieldError>
           <DialogFooter>
             <Button
               type="button"
@@ -396,6 +454,7 @@ export function ProviderCreateDialog({
                 onOpenChange(false)
               }}
               disabled={create.isPending}
+              offlineOk
             >
               {t('create.cancel')}
             </Button>

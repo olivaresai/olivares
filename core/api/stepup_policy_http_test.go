@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -99,13 +99,20 @@ func TestStepUpPolicyLowerNeedsTheCurrentLevel(t *testing.T) {
 	wireTOTPSealer(t, h)
 	password := h.adminLogin()
 	tenant := h.createOrg(password, "lower")
+	// The factor is set up in another session: the one that activates it proves its code
+	// there, and that session meets the totp level (FinishTOTPEnrolment).
+	r := h.do("POST", "/v1/auth/login", "", map[string]any{"email": harnessAdminEmail, "password": harnessAdminPass}, nil)
+	enroller, _ := r.body["token"].(string)
+	if r.code != http.StatusOK || enroller == "" {
+		t.Fatalf("second password session = %d %s", r.code, r.raw)
+	}
 
-	r := h.do("POST", "/v1/auth/totp/enrol", password, map[string]any{}, nil)
+	r = h.do("POST", "/v1/auth/totp/enrol", enroller, map[string]any{}, nil) //nolint:misspell // API route, a user contract
 	if r.code != http.StatusOK {
-		t.Fatalf("enrol = %d %s", r.code, r.raw)
+		t.Fatalf("enroll = %d %s", r.code, r.raw)
 	}
 	secret := r.body["secret"].(string)
-	if r := h.do("POST", "/v1/auth/totp/activate", password, map[string]any{"code": apiTOTPCode(t, secret, time.Now())}, nil); r.code != http.StatusOK {
+	if r := h.do("POST", "/v1/auth/totp/activate", enroller, map[string]any{"code": apiTOTPCode(t, secret, time.Now())}, nil); r.code != http.StatusOK {
 		t.Fatalf("activate = %d %s", r.code, r.raw)
 	}
 	r = h.do("POST", "/v1/auth/login", "", map[string]any{"email": harnessAdminEmail, "password": harnessAdminPass}, nil)

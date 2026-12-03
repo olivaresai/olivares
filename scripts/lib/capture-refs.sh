@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -31,4 +31,22 @@ referenced_captures() {
 	}
 	[ -z "$out" ] || sed 's#^console/##' <<<"$out" | sort -u
 	return 0
+}
+
+# Check the exact filename, theme and bytes recorded by this invocation.
+check_referenced_takes() {
+	local root="$1" run="$2" manifest="$3" phase="${4:-published}" refs evidence png sha missing=0
+	refs="$(referenced_captures "$root")" || return 2
+	[ -n "$refs" ] || { echo 'No console capture references found' >&2; return 2; }
+	evidence="$(jq -er '[.take[] | "\(.id)-\(.theme).png \(.sha256)"] | join("\n")' "$manifest")" || return 2
+	while read -r png; do
+		sha="$(awk -v name="$png" '$1 == name {print $2}' <<<"$evidence")"
+		if ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || [ ! -s "$run/$png" ]; then
+			echo "Referenced image was not taken by this run: /console/$png" >&2; missing=1
+		elif [ "$(sha256sum "$run/$png" | cut -d' ' -f1)" != "$sha" ] ||
+			{ [ "$phase" = published ] && ! cmp -s "$run/$png" "$root/docs-site/public/console/$png"; }; then
+			echo "Referenced image differs from this run's take: /console/$png" >&2; missing=1
+		fi
+	done <<<"$refs"
+	return "$missing"
 }

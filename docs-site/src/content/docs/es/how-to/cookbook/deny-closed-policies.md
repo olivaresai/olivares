@@ -8,7 +8,7 @@ sidebar:
   order: 1
 ---
 
-**Edición:** crear o editar políticas Cedar personalizadas, tanto permit como forbid, requiere Business. Community mantiene la aplicación de políticas, roles personalizados y concesiones acotadas ya almacenadas; permite leerlas y revocarlas. `DELETE /v1/m/governance/pdp/active?engine=cedar` desactiva solo la política Cedar redactada y conserva el historial, las concesiones gestionadas y las políticas adoptadas. Los roles integrados, las reglas nativas de denegación y el interruptor de emergencia siguen en Community. El PDP externo de esta receta solo restringe; un permit Cedar redactado puede conceder acceso dentro de su ámbito. Seleccionar ese motor externo (`OLIVARES_PDP_ENGINE`, un archivo Cedar u OPA) requiere Business: Community se niega a arrancar con un motor seleccionado.
+**Edición:** crear o editar políticas Cedar personalizadas, tanto permit como forbid, requiere Olivares AI Business. Olivares AI Community mantiene la aplicación de políticas, roles personalizados y concesiones acotadas ya almacenadas; permite leerlas y revocarlas. `DELETE /v1/m/governance/pdp/active?engine=cedar` desactiva solo la política Cedar redactada y conserva el historial, las concesiones gestionadas y las políticas adoptadas. Los roles integrados, las reglas nativas de denegación y el interruptor de emergencia siguen en Olivares AI Community. El PDP externo de esta receta solo restringe; un permit Cedar redactado puede conceder acceso dentro de su ámbito. Seleccionar ese motor externo (`OLIVARES_PDP_ENGINE`, un archivo Cedar u OPA) requiere Olivares AI Business: Olivares AI Community se niega a arrancar con un motor seleccionado.
 
 **Objetivo:** añadir restricciones basadas en atributos sobre un RBAC
 deny-by-default — por ejemplo, "nadie toca los recursos etiquetados como
@@ -99,7 +99,7 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/publish" …
 
 - Reinicia con un fichero de políticas **inválido**: el motor deshabilita solo
   el PDP externo y lo registra — el RBAC y el ABAC nativo siguen gobernando; el
-  control plane no se cae.
+  servidor no se cae.
 - Cada restricción que aplica el PDP queda **auditada** — comprueba el ledger
   tras una petición denegada.
 

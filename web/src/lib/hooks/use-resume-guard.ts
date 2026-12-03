@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -21,13 +21,13 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/components/ui/toaster'
 
 /**
- * Devuelve un envoltorio para el callback de reintento. Mientras el componente siga montado el
- * reintento corre igual; si ya no lo está, no ejecuta nada y lo dice.
+ * Returns a wrapper for the retry callback. While the component is still mounted the
+ * retry runs as usual; if it no longer is, it executes nothing and says so.
  *
- * ⛔ TECHO DECLARADO: esto protege al PROPIETARIO del reintento, no al store. Si el operador
- * abandona la acción, la demanda global sigue en pie hasta que la ceremonia termine o alguien la
- * cierre — no se limpia desde aquí porque el store no distingue de quién es cada petición
- * (`stores/step-up.ts:48-56`) y borrarla a ciegas cancelaría la ceremonia de otro.
+ * ⛔ DECLARED CEILING: this protects the retry's OWNER, not the store. If the operator
+ * abandons the action, the global demand stays standing until the ceremony ends or someone
+ * closes it — it is not cleared from here because the store does not tell whose each request is
+ * (`stores/step-up.ts:48-56`) and deleting it blindly would cancel someone else's ceremony.
  */
 export function useResumeGuard() {
   const { t } = useTranslation('common')

@@ -1,0 +1,221 @@
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/audit"
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/dr"
+	coreengine "github.com/olivaresai/olivares/core/engine"
+	"github.com/olivaresai/olivares/core/store"
+)
+
+// A backup reads every stored secret value to mask it out of the copies it carries of the
+// tools' homes, and it is one audited act: it records one ledger entry for itself, naming who
+// took it, the bundle's file name and how many stored values it read for masking (a count,
+// never a name or a value). The openings are not recorded one by one: no value leaves.
+//
+// The CLI writes nothing to a store an engine serves. While an engine answers for the data
+// directory, the entry is recorded through it (POST /v1/console/dr/backup/cli), as the account
+// the CLI reaches it with; with the engine stopped, the CLI appends the entry to the system
+// ledger itself, through the store and hash chain the engine uses, as the account that runs it.
+// A backup whose entry cannot be written is refused, and the refusal names the step that
+// fixes it.
+
+// drBackupRecorder writes the entry of one backup; it is ready before the backup reads a
+// value, and writes the entry before the bundle is published.
+type drBackupRecorder func(cmd *cobra.Command, bundle string, masking dr.Masking) error
+
+// drBackupRecordRefused starts every refusal of this step.
+const drBackupRecordRefused = "backup refused, no bundle was published: its ledger entry cannot be written"
+
+// prepareDRBackupRecord checks, before anything is read or written, that this backup's entry
+// can be written where it must be, and returns the recorder.
+func prepareDRBackupRecord(cmd *cobra.Command, flags *authClientFlags, dataDir string, sf drFlags) (drBackupRecorder, error) {
+	if origin := engineServingDataDir(cmd.Context(), dataDir); origin != "" {
+		if err := drBackupEngineReachable(cmd, flags, dataDir, origin); err != nil {
+			return nil, err
+		}
+		return func(cmd *cobra.Command, bundle string, masking dr.Masking) error {
+			return recordDRBackupThroughEngine(cmd, flags, dataDir, origin, bundle, masking)
+		}, nil
+	}
+	op, err := drBackupLocalOperator()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
+	return func(cmd *cobra.Command, bundle string, masking dr.Masking) error {
+		// An engine that started meanwhile holds the store: the entry goes through it.
+		if origin := engineServingDataDir(cmd.Context(), dataDir); origin != "" {
+			return recordDRBackupThroughEngine(cmd, flags, dataDir, origin, bundle, masking)
+		}
+		st, err := openDRBackupLedger(cmd, dataDir, sf)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = st.Close() }()
+		if err := appendLocalAuditStore(cmd.Context(), st, op, "dr.backup.created", "core.dr_backup", drBackupEntryMeta(bundle, masking, "cli")); err != nil {
+			return fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+		}
+		return nil
+	}, nil
+}
+
+// drBackupLedgerOpens checks, with the engine stopped and a SQLite store, that this binary can
+// open the store to write the entry, before the backup copies it: a store another edition wrote
+// refuses before it is touched. A PostgreSQL store is checked when the entry is written, before
+// the bundle is published, after the flags and a supplied dump are checked without a dial.
+func drBackupLedgerOpens(cmd *cobra.Command, dataDir string, sf drFlags) error {
+	if store.Engine(sf.engineKind) != store.EngineSQLite || engineServingDataDir(cmd.Context(), dataDir) != "" {
+		return nil
+	}
+	st, err := openDRBackupLedger(cmd, dataDir, sf)
+	if err != nil {
+		return err
+	}
+	return st.Close()
+}
+
+// drBackupSchemaRegistrar is the schema this binary registers, with which the entry's store is
+// opened.
+var drBackupSchemaRegistrar = bootSchemaRegistrar
+
+// drBackupOtherEditionStep is the step of a store this binary cannot open to write the entry:
+// another edition (a fuller module census) wrote it.
+const drBackupOtherEditionStep = "run the backup with the olivares of the edition that wrote this store, or start its engine so it records the backup"
+
+// openDRBackupLedger opens the store of dataDir for a backup's one entry, with the engine
+// stopped. A backup never changes the server's state: the store is opened with the schema a
+// boot registers and the engine's own event signer but no boot, so no key is minted and nothing
+// else is written. A store this binary cannot open (another edition wrote it) is refused, with
+// the step.
+func openDRBackupLedger(cmd *cobra.Command, dataDir string, sf drFlags) (store.Store, error) {
+	cfg, dir, err := offlineStoreConfig(cmd, dataDir, sf.engineKind, sf.dsn, sf.ownerDSN)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
+	if cfg.Engine == store.EnginePostgres {
+		adminRef := sf.adminDSN
+		if adminRef == "" && sf.dsn == "" {
+			if adminFile := filepath.Join(dir, "postgres", "admin.dsn"); fileExistsAt(adminFile) {
+				adminRef = "file:" + adminFile
+			}
+		}
+		if adminRef != "" {
+			cfg.AdminDSN, err = resolveDSNRef(cmd.Context(), "--admin-dsn", adminRef, osGetenv)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+			}
+		}
+	}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	registrar, err := drBackupSchemaRegistrar(quiet)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
+	// Signed as the engine signs every event: with its own audit key, never a minted one.
+	key, err := loadAuditSigningKey(dataDir, quiet, withoutMinting())
+	if err != nil {
+		return nil, fmt.Errorf("%s: the engine's audit signing key could not be loaded to sign it (%w); start the engine and run the backup again, so the engine records it", drBackupRecordRefused, err)
+	}
+	signer, err := audit.NewSigner(key.priv)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
+	cfg.SignEvent = signer.SignEvent
+	st, err := coreengine.Open(cmd.Context(), cfg, registrar)
+	if err != nil {
+		return nil, fmt.Errorf("%s: the store could not be opened to write it (%w); %s", drBackupRecordRefused, err, drBackupLedgerOpenStep(err))
+	}
+	return st, nil
+}
+
+// drBackupLedgerOpenStep is the step that lets the entry's store open, by why it did not.
+func drBackupLedgerOpenStep(err error) string {
+	var coded interface{ Code() int }
+	code := -1
+	if errors.As(err, &coded) {
+		code = coded.Code() & 0xff
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case errors.Is(err, coreengine.ErrGuardManifestNoEdge):
+		return drBackupOtherEditionStep
+	// SQLITE_BUSY, SQLITE_LOCKED: another connection holds the database.
+	case code == 5 || code == 6 || strings.Contains(msg, "database is locked") || strings.Contains(msg, "sqlite_busy"):
+		return "another olivares is using this store: stop it, and run the backup again"
+	// SQLITE_CORRUPT, SQLITE_NOTADB: the file is not a sound database.
+	case code == 11 || code == 26 || strings.Contains(msg, "malformed") || strings.Contains(msg, "file is not a database"):
+		return "the store is damaged: restore it from its last good bundle with `olivares dr restore`, and run the backup again"
+	default:
+		return "start the engine and run the backup again, so the engine records it"
+	}
+}
+
+// drBackupEntryMeta is what the entry records of a backup; never a name or a value.
+func drBackupEntryMeta(bundle string, masking dr.Masking, via string) map[string]any {
+	meta := map[string]any{"bundle": filepath.Base(bundle), "secret_values_read": masking.SecretValuesRead,
+		"secret_values_short": masking.SecretValuesShort, "via": via}
+	if len(masking.DataTreesLeftOut) > 0 {
+		meta["data_trees_left_out"] = masking.DataTreesLeftOut
+	}
+	return meta
+}
+
+// drBackupLocalOperator is the account that runs the CLI, the operator of a backup taken with
+// the engine stopped: the account that holds the data directory, the store and its keys.
+func drBackupLocalOperator() (auth.Principal, error) {
+	return localOperator(viaCLIDRBackup, localOperatorOwner(), "disaster-recovery backup")
+}
+
+// drBackupEngineReachable resolves the credential the CLI reaches the engine with and checks
+// that it reaches the engine serving dataDir, not another one a saved sign-in names.
+func drBackupEngineReachable(cmd *cobra.Command, flags *authClientFlags, dataDir, origin string) error {
+	resolved, err := flags.resolve(cmd)
+	if err != nil {
+		return fmt.Errorf("%s: %w", drBackupRecordRefused, err)
+	}
+	if resolved.Token == "" {
+		return fmt.Errorf("%s: the engine serving %s records it, and no credential reaches it: run `olivares login --server %s` (or pass --token-file) and run the backup again", drBackupRecordRefused, dataDir, origin)
+	}
+	want, werr := normalizeCLIServer(origin)
+	got, gerr := normalizeCLIServer(resolved.Server)
+	if werr != nil || gerr != nil || got != want {
+		return fmt.Errorf("%s: the engine serving %s answers at %s, and the CLI's sign-in reaches %s: run the backup with --server %s", drBackupRecordRefused, dataDir, origin, resolved.Server, origin)
+	}
+	return nil
+}
+
+// recordDRBackupThroughEngine records the entry through the engine serving dataDir.
+func recordDRBackupThroughEngine(cmd *cobra.Command, flags *authClientFlags, dataDir, origin, bundle string, masking dr.Masking) error {
+	if err := drBackupEngineReachable(cmd, flags, dataDir, origin); err != nil {
+		return err
+	}
+	client := bootstrapClient{flags: flags, surface: "dr backup"}
+	raw, err := client.expect(cmd, http.MethodPost, "/v1/console/dr/backup/cli",
+		map[string]any{"bundle": filepath.Base(bundle), "secret_values_read": masking.SecretValuesRead,
+			"secret_values_short": masking.SecretValuesShort, "data_trees_left_out": masking.DataTreesLeftOut}, http.StatusCreated)
+	if err != nil {
+		return fmt.Errorf("%s: the engine serving %s did not record it (%w); it needs a system administrator's credential", drBackupRecordRefused, dataDir, err)
+	}
+	var recorded struct {
+		Seq int64 `json:"seq"`
+	}
+	if err := json.Unmarshal(raw, &recorded); err != nil || recorded.Seq == 0 {
+		return fmt.Errorf("%s: the engine's answer names no ledger entry", drBackupRecordRefused)
+	}
+	return nil
+}

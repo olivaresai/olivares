@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -78,6 +78,8 @@ func newGVisorBackendWith(cfg GVisorConfig, runner cmdRunner) *gvisorBackend {
 		cfg.Platform = "systrap"
 	}
 	if cfg.BundleRoot == "" {
+		// A library default. The engine passes a root under its data directory: the spec files
+		// carry the job's key, and a person may register the temporary directory as a folder.
 		cfg.BundleRoot = filepath.Join(os.TempDir(), "olivares-sandboxrt", "gvisor")
 	}
 	if cfg.StateRoot == "" {

@@ -11,32 +11,34 @@
     "policy": "管理操作の追加認証",
     "unverified": "外部からの到達性は未確認です。",
     "hint": "これはローカルの情報です。公開 URL やローカルアドレスがあっても、このネットワーク外のスマートフォンからコンソールにアクセスできるとは限りません。",
-    "guard": "公開アクセスを有効にする前に、「管理操作の追加認証」で認証アプリのコードまたはパスキーを有効にしてください。",
-    "saved": "コンソールへのアクセス設定を更新しました。",
     "managed": "管理対象の公開アクセスは登録されています。",
     "unmanaged": "管理対象の公開アクセスは登録されていません。",
-    "urlHint": "tailnet または名前付きトンネルのアドレスを指定してください。管理対象の公開 URL を削除するには空欄にします。",
-    "unchanged": "保存するには公開 URL を編集してください。",
     "tunnelHint": "プライベートアクセスには tailnet クライアントを、公開アクセスには名前付き Cloudflare Tunnel を使用してください。トンネルには WAN からの受信ポートは不要です。",
     "notSet": "未設定"
   },
   "title": "設定",
   "restoreAll": "すべて既定に戻す",
+  "restoreAllConfirm": {
+    "title": "すべて既定に戻しますか?",
+    "description": "テーマ、文字サイズ、コントラスト、密度、モーション、言語、時刻、開始ページ、セッション、通知、エディターの設定が既定に戻ります。キーボードで変更したキーも元に戻ります。"
+  },
   "search": "設定を検索",
   "changedReset": "変更済み · リセット",
   "noMatches": "一致する設定はありません。",
   "groups": {
     "you": "あなた",
-    "work": "作業",
-    "installation": "このインストール"
+    "installation": "このインストール",
+    "admin": "システム管理"
   },
   "nav": {
     "general": "一般",
+    "accounts": "自分のアカウント",
     "keyboard": "キーボード",
     "aiTools": "AI ツール",
     "workspaces": "ワークスペース",
     "deploy": "デプロイと更新",
     "signIn": "サインイン",
+    "serverAddress": "サーバーのアドレス",
     "setup": "セットアップ",
     "edition": "エディション",
     "modules": "モジュール",
@@ -47,14 +49,32 @@
     "sessionIdle": "セッションのメモリ",
     "updates": "アップデート",
     "permissions": "権限",
+    "archive": "アーカイブ",
     "newSessions": "新しいセッション",
-    "notifications": "通知"
+    "notifications": "通知",
+    "dictation": "音声入力"
   },
   "general": {
     "title": "一般",
     "scope": "あなた自身の設定です。このインストールのすべてのワークスペースに付いていきます。",
+    "groups": {
+      "appearance": "外観",
+      "language": "言語と地域",
+      "start": "コンソールを開いたとき",
+      "sessions": "セッション",
+      "editor": "コードエディター"
+    },
     "theme": "テーマ",
     "themeHint": "ライト、ダーク、ブラックのいずれかを選ぶまで、システムに従います。",
+    "fontSize": "文字サイズ",
+    "fontSizeHint": "コンソール全体の文字と画面要素を大きくします。",
+    "fontSizes": {
+      "default": "標準",
+      "large": "大",
+      "larger": "特大"
+    },
+    "contrast": "コントラストを上げる",
+    "contrastHint": "すべてのテーマで、文字を濃く、縁を強く、線を見やすくします。",
     "density": "密度",
     "densityHint": "コンパクトは行を多く表示し、ゆったりは読みやすくなります。",
     "language": "言語",
@@ -65,14 +85,20 @@
     "clock12": "12 時間",
     "startPage": "開始ページ",
     "startPageHint": "サインインしたときに開くページです。既定: セッション。",
-    "confirmStop": "セッションを停止する前に確認する",
-    "confirmStopHint": "作業中のセッションを停止が終える前に、一度確認します。",
+    "confirmStop": "セッションを終了する前に確認する",
+    "confirmStopHint": "「セッションを終了」でセッションを閉じる前に、一度確認します。",
     "editor": "ファイルリンクのエディター",
     "editorHint": "このコンピューターで「開く」リンクが起動するエディター。既定: VS Code。",
     "editorSsh": "エディターの SSH ホスト",
     "editorSshHint": "別のマシンにあるセッションフォルダーにエディターが接続する方法。user@host または user@host:port の形式。空欄の場合はこのコンソールの提供元アドレスを使い、このコンピューターなら SSH は使いません。",
     "reduceMotion": "動きを減らす",
-    "reduceMotionHint": "動きをフェードに置き換えます。システムが求めたときにオンになります。"
+    "reduceMotionHint": "動きをフェードに置き換えます。システムが求めたときにオンになります。",
+    "sendKey": "送信キー",
+    "sendKeyHint": "セッションでメッセージを送信するキーです。2つ目を選ぶと、Enter は改行になります。",
+    "sendWhileRunning": "ツールの作業中",
+    "sendWhileRunningHint": "ターンの実行中に送信キーが行うことです。Enter で送信する場合、Ctrl+Enter がもう一方を行います。",
+    "sendQueue": "待機させる",
+    "sendSteer": "ターンに割り込ませる"
   },
   "sessionNotifications": {
     "title": "セッション通知",
@@ -84,38 +110,78 @@
     "finished": "ターンが完了しました。",
     "ended": "セッションが終了しました。",
     "failed": "セッションがエラーで停止しました。",
+    "inApp": {
+      "needsYou": "{{name}} が対応を必要としています",
+      "finished": "{{name}} のターンが完了しました",
+      "failed": "{{name}} がエラーで停止しました"
+    },
+    "open": "開く",
     "pushOn": "タブを閉じていても、このデバイスに通知が届きます。",
     "pushUnavailable": "タブを開いている間だけ通知されます。このデバイスをプッシュに登録できませんでした。",
     "installHint": "通知を受け取るには、アプリをホーム画面に追加してください。共有をタップし、「ホーム画面に追加」を選びます。"
   },
   "keyboard": {
     "title": "キーボード",
-    "scope": "このインストールが応答するキーです。だれにとっても同じです。"
+    "scope": "コンソールが応答するキーです。行のキーは新しいキーを押して変更します。変更したキーはどのブラウザーでも使えます。",
+    "change": "変更",
+    "changeLabel": "{{command}} のキーを変更",
+    "record": "{{command}} の新しいキーを押してください",
+    "recordHint": "キーを押してください。Escape で取り消し、Backspace で既定に戻します。",
+    "recording": "{{command}}: 新しいキーを押してください。",
+    "recorded": "{{command}}: {{keys}}。",
+    "cancelled": "{{command}}: キーは変更されていません。",
+    "browserKeeps": "{{keys}} はブラウザーが使うため、コンソールには届きません。別のキーを押してください。",
+    "resetLabel": "{{command}} のキーをリセット",
+    "resetAll": "すべてのキーをリセット",
+    "resetDone": "{{command}}: 既定のキーに戻しました。",
+    "allReset": "すべての行を既定のキーに戻しました。"
   },
   "edition": {
-    "scope": "このビルドのエディション、そのライセンス、Business で追加される機能。",
+    "scope": "このビルドのエディション、そのライセンス、Olivares AI Engineer と Olivares AI Business で追加される機能。",
     "label": "エディション",
     "unknown": "このエンジンは報告していません",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 契約)"
     },
-    "businessAdds": "Business で追加されるもの",
+    "engineerAdds": "Olivares AI Engineer で追加されるもの",
+    "businessAdds": "Olivares AI Business で追加されるもの",
+    "familiesTitle": "ライセンスで有効になるもの",
+    "familiesNote": "このビルドは Community で、ライセンスの内容にかかわらず Community のままです。これらのファミリーは Olivares AI Business で動作します。",
+    "familyNotIn": "ライセンスに含まれていません",
+    "familyIn": "ライセンスに含まれています。Olivares AI Business で動作します",
+    "families": {
+      "regulated": "Regulated Operations",
+      "ai-runtime-security": "AI Runtime Security",
+      "compliance-packs": "Compliance Packs",
+      "identity-scale": "Identity & Scale"
+    },
     "summary": {
-      "Session cockpit and fleet deployment.": "セッションコックピットとフリートへのデプロイ。",
+      "The cockpit, with many sessions side by side, work items and channels.": "コックピット: 複数のセッションを並べて表示し、作業項目とチャンネルを扱います。",
+      "The access map and the inventory of agents, models, MCP servers and tools.": "アクセスマップと、エージェント、モデル、MCP サーバー、ツールのインベントリ。",
+      "Guardrails, data-loss prevention, security findings and managed policy files.": "ガードレール、データ損失防止、セキュリティ検出結果、管理対象のポリシーファイル。",
+      "Skills, knowledge, agent memory and MCP servers managed for sessions.": "スキル、ナレッジ、エージェントメモリ、セッション用に管理される MCP サーバー。",
+      "Usage and limits, shared providers, folders granted to people and secrets that agents use.": "使用量と上限、共有プロバイダー、個人に付与されたフォルダー、エージェントが使うシークレット。",
+      "Evals, sandbox, webhooks and alerting.": "評価、サンドボックス、Webhook、アラート。",
+      "Commercial license and signed release channel.": "商用ライセンスと署名付きリリースチャンネル。",
+      "Fleet deployment.": "フリートへのデプロイ。",
       "Live session sharing with named, expiring guest access and owner-approved message proposals.": "名前付きで有効期限のあるゲストアクセスと、所有者が承認するメッセージ提案によるライブセッション共有。",
       "Directories and several identity providers, departments and delegated administration.": "ディレクトリと複数の ID プロバイダー、部門、委任管理。",
       "Compliance and reporting, regulated records.": "コンプライアンスとレポート、規制対象の記録。",
       "Deeper runtime inspection and key management.": "より詳細なランタイム検査と鍵管理。",
-      "Integrations with enterprise systems, commercial license and support.": "エンタープライズシステムとの統合、商用ライセンス、サポート。",
-      "Enterprise includes everything in Business, plus terms agreed in a contract and the capabilities that depend on them.": "Enterprise には Business のすべてに加え、契約で合意した条件とそれに依存する機能が含まれます。"
+      "Integrations with enterprise systems and business-hours email support.": "エンタープライズシステムとの統合、および営業時間内のメールサポート。",
+      "With Olivares AI Enterprise, a company agrees by contract on the capabilities and service it needs on top of Olivares AI Business.": "Olivares AI Enterprise では、Olivares AI Business に追加する機能とサービスを企業ごとの契約で定めます。"
     },
     "badge": {
-      "business": "Business",
-      "enterprise": "Enterprise",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 契約)",
+      "engineerShort": "Eng",
       "businessShort": "Biz",
-      "enterpriseShort": "Ent",
-      "accessibleName": "{{edition}} エディション",
+      "enterpriseShort": "Biz",
+      "accessibleName": "{{edition}}",
       "show": "エディションバッジを表示",
       "loadError": "バッジの設定を読み込めませんでした。",
       "saveError": "バッジの設定を保存できませんでした。もう一度お試しください。"
@@ -123,7 +189,7 @@
   },
   "about": {
     "title": "情報",
-    "scope": "このインストールとサインイン中のユーザー。",
+    "scope": "このインストール、サインイン中のユーザー、同梱のソフトウェア。",
     "version": "バージョン",
     "engine": "ストアエンジン",
     "edition": "エディション",
@@ -135,25 +201,65 @@
     "actor": "プリンシパル ID",
     "role": "この組織でのロール",
     "memberships": "組織",
-    "email": "メールアドレス"
+    "email": "メールアドレス",
+    "built": "{{date}} にビルド · {{platform}}",
+    "channel": "更新チャネル",
+    "origin": "出所の証明",
+    "originHint": "実行中のこのバイナリが自身について報告する内容と、元のリリースを検証する方法。",
+    "originOpen": "出所の証明を確認",
+    "thirdParty": "サードパーティ ソフトウェア",
+    "noticeLink": "{{name}} の {{license}}",
+    "notices": {
+      "console": {
+        "name": "コンソールのパッケージ",
+        "what": "このコンソールに組み込まれたオープンソース パッケージとそれぞれのライセンス。",
+        "license": "パッケージのライセンス情報"
+      },
+      "fonts": {
+        "name": "Adwaita Sans と Adwaita Mono",
+        "what": "コンソールの書体。",
+        "license": "SIL OFL 1.1"
+      },
+      "lobeIcons": {
+        "name": "Lobe Icons",
+        "what": "AI ツールとプロバイダーのマーク。",
+        "license": "MIT"
+      },
+      "acpRegistry": {
+        "name": "ACP Registry",
+        "what": "Kimi Code のマーク。",
+        "license": "Apache 2.0"
+      },
+      "simpleIcons": {
+        "name": "Simple Icons",
+        "what": "GitHub と GitLab のマーク。",
+        "license": "CC0 1.0"
+      },
+      "whisper": {
+        "name": "Whisper",
+        "what": "音声入力の音声モデル。",
+        "license": "MIT"
+      }
+    }
   },
   "stopConfirm": {
-    "title": "このセッションを停止しますか？",
-    "description": "停止は、まだ作業中のセッションを終えます。",
-    "confirm": "セッションを停止"
+    "title": "このセッションを終了しますか？",
+    "description": "まだ作業中でも、セッションは閉じられます。",
+    "confirm": "セッションを終了"
   },
   "modules": {
+    "dataRetained": "モジュールをオフにしてもデータは保持されます。",
+    "editionNote": "エディションのタグが付いたモジュールはそのエディションに含まれるため、このサーバーではオンにできません。すでにオンのモジュールは、引き続きオフにできます。",
     "title": "モジュール",
-    "description": "このインストールで動かす Olivares の機能をオン・オフします。適用するとエンジンが 1 回再起動して変更を反映し、実行中のセッションは停止します。",
+    "description": "このインストールで動かす Olivares の機能をオン・オフします。実行中のセッションは停止しません。変更ごとに、すぐに反映されるか次回の起動時に反映されるかを表示します。",
     "apply_other": "{{count}} 件の変更を適用",
     "applied": "モジュールの選択を保存しました。",
+    "appliedNow": "適用しました。停止したセッションはありません。",
+    "appliesNow": "すぐに反映",
+    "appliesAtNextStart": "次回の起動時に反映",
+    "savedForNextStart": "保存しました。次回エンジンの起動時に適用されます。実行中のセッションは停止していません。",
+    "notSaved": "モジュールの選択を保存できませんでした。何も変更されていません。",
     "restarting": "エンジンを再起動しています…",
-    "restartWarning": {
-      "title": "エンジンを再起動しますか？",
-      "stop_other": "実行中のセッション {{count}} 件が停止します。再起動後にそれぞれ再開できます。",
-      "unknown": "実行中のセッションはすべて停止します。再起動後にそれぞれ再開できます。",
-      "confirm": "再起動して適用"
-    },
     "pending_other": "{{count}} 件の変更が適用待ちです。",
     "unavailable": "このエンジンではモジュールを選べません。",
     "loadFailed": "モジュール一覧を読み込めませんでした。もう一度お試しください。",
@@ -163,10 +269,10 @@
       "addOn": "アドオン",
       "keptOn": "有効のまま",
       "on": "オン",
-      "off": "オフ",
+      "off": "無効",
       "needsRestart": "再起動が必要",
       "willTurnOn": "適用後にオン",
-      "willTurnOff": "適用後にオフ"
+      "willTurnOff": "適用後に無効"
     },
     "names": {
       "accessmap": "アクセスマップ",
@@ -263,7 +369,7 @@
     "turnOn": "{{name}} をオンにする",
     "activatedBy": "{{addons}} によって有効化されています。そのアドオンが有効な間はオンのままです。",
     "turnOnPlain": "オンにする",
-    "alsoTurnsOn": "オンにすると {{names}} も一緒にオンになり、エンジンが再起動します。",
+    "alsoTurnsOn": "オンにすると {{names}} も一緒にオンになります。",
     "openModules": "「モジュール」を開く",
     "askAdmin": "管理者にオンにするよう依頼してください。",
     "notSetUp": "この環境ではまだ設定されていません。",
@@ -299,6 +405,8 @@
   },
   "tracing": {
     "description": "トレースとメトリクスを指定したコレクターへ送信します。変更は再起動せずに適用されます。",
+    "export": "エクスポート",
+    "advanced": "詳細設定",
     "enabled": "トレースを有効にする",
     "endpoint": "コレクターのアドレス",
     "protocol": "プロトコル",
@@ -311,30 +419,76 @@
     "inactive": "トレースは無効です。",
     "apply": "適用",
     "saved": "トレース設定を保存しました。",
-    "businessRequired": "SIEM 配信と外部テレメトリエクスポートには Business が必要です。設定は保持されますが、Community はデータを送信しません。"
+    "businessRequired": "SIEM 配信と外部テレメトリエクスポートには Olivares AI Business が必要です。設定は保持されますが、Olivares AI Community はデータを送信しません。"
   },
   "signIn": {
     "methods": "サインイン方法",
+    "ssoName": "シングルサインオン",
+    "available": "利用可能",
+    "required": "必須",
+    "blocked": "ブロック中",
+    "notSetUp": "未設定",
+    "sessionGroup": "セッション",
     "password": "パスワード",
     "sso": "シングルサインオン: {{providers}}",
     "noSso": "サインインページで利用できるシングルサインオンプロバイダーはありません。",
     "manageSso": "ID プロバイダーを管理",
     "session": "セッションの有効期間",
     "sessionHint": "エンジンはサインイン時にこの有効期間を設定し、セッションの更新時に延長します。変更はできません。",
+    "passwordChanged": "変更日時: {{age}}",
+    "passwordAgeUnknown": "パスワードの変更日は不明です",
+    "changePassword": "変更",
     "passwordAvailable": "ローカルパスワードでのサインインを利用できます。",
     "passwordBlocked": "シングルサインオンが必須です。ローカルパスワードでのサインインはブロックされています。",
     "ssoNotEnforced": "シングルサインオンが要求されていますが、このビルドではポリシーが適用されません。サインアウトする前に ID プロバイダーの設定を確認してください。",
+    "ssoUntested": "シングルサインオンが必須ですが、現在の設定で ID プロバイダー経由でサインインした人がまだいないため、パスワードによるサインインは引き続き使用できます。組織のアカウントで一度 ID プロバイダー経由でサインインすると、この要件が有効になります。",
     "passwordManaged": "組織の管理者がパスワードでのサインインを管理します。",
     "hours_other": "{{count}} 時間",
+    "passkeys": "パスキー",
+    "passkeysHint": "あなた自身のパスキー：サインインと管理操作の確認に最も安全な方法です。",
+    "passkeysNone": "なし",
+    "managePasskeys": "パスキーを管理",
+    "oneTimeCodes": "ワンタイムコード",
+    "oneTimeCodesHint": "あなた自身の認証アプリのコード。パスワードの後の 2 つ目の要素です。",
+    "manageOneTimeCodes": "ワンタイムコードを管理",
+    "on": "オン",
+    "off": "オフ",
+    "requireSso": "シングルサインオンを必須にする",
+    "notInForce": "無効",
+    "allowList": "ネットワーク許可リスト",
+    "allowListHint": "サインインはこれらのアドレス範囲からのみ受け付けます。管理者も同様です。",
+    "noRestriction": "制限なし",
+    "passkeysCount_other": "{{count}} 件登録済み",
+    "allowListCount_other": "{{count}} 件の範囲",
     "ssoInactive": "シングルサインオンが要求されていますが、ID プロバイダーは無効です。この要件はパスワードでのサインインをブロックしません。"
+  },
+  "invitations": {
+    "group": "招待",
+    "days": "招待の有効日数",
+    "hint": "1〜30日。変更するまでは7日です。保存後に送信または再送した招待に適用され、送信済みの招待は期限が変わりません。",
+    "saved": "招待の設定を保存しました。"
   },
   "sessionIdle": {
     "minutes": "アイドル状態で停止するまでの分数",
     "description": "既定では無効です。開かれていない完了済みセッションを停止してメモリを解放します。再開するとフォルダと会話が維持されます。",
     "hint": "0で無効、それ以外は6～10080分です。出力がない状態が5分続くとアイドルになります。承認待ち、実行中の子プロセスや関連セッション、新しいメッセージがある場合は停止しません。",
-    "saved": "セッションのメモリ設定を保存しました。"
+    "saved": "セッションのメモリ設定を保存しました。",
+    "group": "アイドル時の停止",
+    "stop": "アイドル状態のセッションを停止"
   },
   "updates": {
+    "releaseVersion": "{{version}} が利用可能です",
+    "runningVersion": "バージョン {{version}}",
+    "published": "公開日",
+    "notReported": "報告なし",
+    "signature": "リリースの署名",
+    "signatureVerified": "署名済み",
+    "how": {
+      "title": "更新の手順",
+      "backup": "実行中のバージョンでバックアップを作成し、検証します。",
+      "install": "更新を承認します。エンジンが署名付きリリースを検証してインストールし、再起動します。実行中のセッションは停止します。",
+      "verify": "再度サインインし、実行中のバージョンを確認してセッションを再開します。"
+    },
     "title": "アップデート",
     "description": "このエンジンが実行しているバージョン、チャンネルの最新の署名付きリリース、そしてインストールする操作です。エンジンはリリースを検証し、バイナリを置き換えて一度だけ再起動します。再起動すると実行中のセッションは停止します。",
     "check": "もう一度確認",
@@ -348,7 +502,8 @@
     "status": {
       "available": "アップデートがあります",
       "current": "最新です",
-      "unchecked": "アップデートを確認できませんでした"
+      "unchecked": "アップデートを確認できませんでした",
+      "notChecked": "まだ確認していません"
     },
     "security": "セキュリティリリース",
     "release": "リリース",
@@ -356,7 +511,7 @@
     "channel": "チャンネル",
     "newest": "最新リリース",
     "advisories": "修正内容",
-    "notes": "リリースノート",
+    "notes": "新機能と変更点",
     "confirm": {
       "title": "{{version}} に更新しますか？",
       "stop_other": "実行中のセッション {{count}} 件が停止します。再起動後にそれぞれ再開できます。",
@@ -372,16 +527,42 @@
     "switchTitle": "{{edition}} に切り替える",
     "switched": "切り替えをインストールしました。",
     "terminal": "サーバーのターミナルでも同じことができます",
-    "orTerminal": "またはサーバーのターミナルで"
+    "orTerminal": "またはサーバーのターミナルで",
+    "backup": {
+      "prompt": "更新前に、現在のバージョンでバックアップを作成して検証してください。ロールバックは以前のバージョンでそのバックアップを復元します。それ以降の書き込みは失われます。",
+      "create": "バックアップを作成",
+      "rollback": "ロールバック手順"
+    },
+    "rollback": "元に戻すには、先に作成したバックアップを以前のバージョンで復元します。Olivares AI アプライアンスでは、このコマンドが最後の更新前のデータとパッケージに戻します:",
+    "checkedAt": "確認 {{time}}",
+    "precheck": {
+      "title": "この更新の前に",
+      "clear": "インストール前に修正が必要な問題は見つかりませんでした。"
+    },
+    "connect": {
+      "title": "ダウンロードトークンまたはサーバー接続",
+      "tokenLabel": "ダウンロードトークン",
+      "tokenHelp": "licenses.olivares.ai のダウンロードトークンを貼り付けると、実行可能な切替コマンドを作成します。トークンはこのタブ内のみに保持され、保存されません。",
+      "tokenPlaceholder": "ダウンロードトークンを貼り付け",
+      "tokenCommand": "ダウンロードトークンで実行",
+      "connectSummary": "またはこのサーバーを一度接続する（olivares license connect）",
+      "businessId": "Business の ID",
+      "holderId": "保有者 ID",
+      "licenseId": "ライセンス ID",
+      "connectCommand": "このサーバーを接続",
+      "recheck": "接続状態を確認"
+    }
   },
   "permissions": {
-    "description": "エージェントがセッションで行えることと、そのために各ツールへ渡されるもの。新規セッションのフォームと olivares session start --permission で同じ名前を使えます。",
+    "description": "エージェントがセッションで行えることと、そのために各ツールへ渡されるもの。",
+    "cli": "新規セッションのフォームと olivares session start --permission で同じ名前を使えます。",
     "caption": "各権限が各ツールへ渡す内容",
     "permission": "権限",
-    "what": "内容",
     "default": "既定",
     "asksInstead": "自動モードなし: 「{{name}}」と同じく確認します",
-    "note": "Claude Code 以外のツールでは、ツールが求める承認のたびに、Olivares が権限に従って応答します。表のセルにあるツール独自の「ask」は、あなたに確認が来るという意味ではありません。"
+    "note": "Claude Code 以外のツールでは、ツールが求める承認のたびに、Olivares が権限に従って応答します。表のセルにあるツール独自の「ask」は、あなたに確認が来るという意味ではありません。",
+    "chooseLabel": "既定の権限",
+    "chooseHint": "セッションを開始するとき、エージェントが行えることを選びます。新規セッションのフォームはこの権限で始まり、そこで変更もできます。フォルダー固有の権限が優先されます。"
   },
   "newSessions": {
     "tool": "既定のツール",
@@ -389,6 +570,9 @@
     "model": "既定のモデル",
     "effort": "既定の推論レベル",
     "folder": "既定のフォルダー",
+    "permission": "既定の権限",
+    "worktree": "新しいブランチで作業",
+    "worktreeHint": "登録済みフォルダーでセッションごとに専用の worktree を作り、2 つのセッションが同じファイルを編集しないようにします。",
     "automatic": "自動",
     "unavailable": "利用できなくなりました",
     "reset": "{{name}}をリセット",
@@ -399,10 +583,46 @@
   "notificationEvents": {
     "needsYou": "対応が必要",
     "finished": "完了",
-    "failed": "失敗"
+    "failed": "失敗",
+    "console": "コンソール",
+    "browser": "ブラウザー",
+    "choice": "{{event}} — {{channel}}",
+    "table": "イベントとチャンネルごとの通知設定",
+    "event": "イベント",
+    "email": "メール",
+    "emailTo": "メールの送信先: {{address}}",
+    "emailUnavailable": "メールにはこのサーバーのメール設定が必要です。管理者が設定します。",
+    "emailNoAddress": "あなたのアカウントには送信先のメールアドレスがありません。",
+    "emailFailed": "このサーバーがメールを送信するか確認できませんでした。"
+  },
+  "quietHours": {
+    "title": "通知停止時間",
+    "description": "通知停止時間中は、ブラウザーの通知もメールも送信されません。コンソールには各通知が印付きで表示されます。通知停止時間はこの組織でのみ有効です。",
+    "from": "開始",
+    "to": "終了",
+    "days": "曜日",
+    "timeZone": "タイムゾーン",
+    "held": "通知停止時間: ブラウザーにもメールにも送信していません。",
+    "saveFailed": "通知停止時間を保存できませんでした。もう一度お試しください。",
+    "unavailable": "通知停止時間には保存済みのインターフェース設定が必要ですが、このサーバーではオフになっています。"
   },
   "aliases": {
+    "general": "外観、文字サイズ、コントラスト",
     "edition": "ライセンス",
-    "signIn": "サインインとセキュリティ"
+    "signIn": "サインインとセキュリティ",
+    "serverAddress": "公開 URL",
+    "archive": "アーカイブ済みのセッション"
+  },
+  "archive": {
+    "description": "アーカイブしたセッションです。復元するとセッション一覧に戻り、削除すると完全に消えます。",
+    "empty": "アーカイブされたものはありません。セッション一覧のメニューからセッションをアーカイブできます。",
+    "loading": "アーカイブを読み込んでいます…",
+    "noRead": "アーカイブを見るには、セッションを読む権限が必要です。",
+    "archivedAt": "{{when}} にアーカイブ",
+    "restore": "復元",
+    "restoreNamed": "{{name}} を復元",
+    "delete": "削除…",
+    "deleteNamed": "{{name}} を削除",
+    "more": "さらに表示"
   }
 }

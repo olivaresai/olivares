@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -167,15 +167,15 @@ export { jsonParseLinter }
 
 /** Token → DTCG-var highlight map; re-resolves per theme because it uses CSS vars. */
 export const tokenHighlightStyle = HighlightStyle.define([
-  { tag: t.keyword, color: 'var(--accent-text)', fontWeight: '600' },
-  { tag: [t.atom, t.bool, t.null], color: 'var(--accent-text)' },
+  { tag: t.keyword, color: 'var(--foreground)', fontWeight: '600' },
+  { tag: [t.atom, t.bool, t.null], color: 'var(--info)' },
   { tag: [t.string, t.special(t.string)], color: 'var(--success)' },
-  { tag: t.number, color: 'var(--confidence-attributed)' },
+  { tag: t.number, color: 'var(--info)' },
   {
     tag: [t.propertyName, t.definition(t.propertyName)],
     color: 'var(--foreground)',
   },
-  { tag: [t.variableName, t.attributeName], color: 'var(--accent-text)' },
+  { tag: [t.variableName, t.attributeName], color: 'var(--foreground)' },
   {
     tag: [t.comment, t.lineComment, t.blockComment],
     color: 'var(--muted-foreground)',
@@ -201,13 +201,11 @@ export const editorTheme = EditorView.theme({
     fontFamily: 'var(--font-mono, ui-monospace, monospace)',
     lineHeight: '1.6',
   },
-  // The caret is a FOREGROUND mark on the editor surface, not a brand fill, so it
-  // takes --accent-text: on light that is the deepened #b45500 (4.95:1 on #ffffff),
-  // where the fill orange #f08000 would drop to 2.69:1. In dark the two tokens are
-  // the same #f08000, so this is a no-op there. Selection below stays on --accent:
-  // it IS a fill.
-  '.cm-content': { caretColor: 'var(--accent-text)' },
-  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent-text)' },
+  // The caret is a FOREGROUND mark on the editor surface: the ink, which holds 3:1 on it in
+  // every theme. Selection below is the ink at 18 %: orange is neither a caret nor a
+  // selection (#4936 V15).
+  '.cm-content': { caretColor: 'var(--foreground)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--foreground)' },
   '.cm-gutters': {
     backgroundColor: 'var(--surface)',
     color: 'var(--muted-foreground)',
@@ -220,9 +218,45 @@ export const editorTheme = EditorView.theme({
   '.cm-activeLineGutter': {
     backgroundColor: 'color-mix(in oklab, var(--muted) 45%, transparent)',
   },
+  '.cm-highlighted-range': {
+    backgroundColor: 'color-mix(in oklab, var(--info) 14%, transparent)',
+    boxShadow: 'inset 2px 0 0 var(--info)',
+  },
+  '.cm-comment-gutter': {
+    width: '1.35rem',
+  },
+  '.cm-comment-gutter .cm-gutterElement': {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '0 2px',
+  },
+  '.cm-comment-gutter-btn': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '1.125rem',
+    height: '1.125rem',
+    borderRadius: 'var(--radius-sm)',
+    border: '1px solid var(--info-line)',
+    backgroundColor: 'var(--info-soft)',
+    color: 'var(--info)',
+    fontFamily: 'var(--font-sans)',
+    fontSize: '0.75rem',
+    fontWeight: '700',
+    lineHeight: '1',
+    cursor: 'pointer',
+    opacity: '0',
+    transition: 'opacity var(--duration-fast) var(--ease-out)',
+  },
+  '.cm-comment-gutter .cm-gutterElement:hover .cm-comment-gutter-btn, .cm-comment-gutter .cm-activeLineGutter .cm-comment-gutter-btn, .cm-comment-gutter-btn:focus-visible':
+    {
+      opacity: '1',
+    },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection':
     {
-      backgroundColor: 'color-mix(in oklab, var(--accent) 22%, transparent)',
+      backgroundColor:
+        'color-mix(in oklab, var(--foreground) 18%, transparent)',
     },
   '.cm-lintRange-error': {
     textDecoration: 'underline wavy var(--danger)',

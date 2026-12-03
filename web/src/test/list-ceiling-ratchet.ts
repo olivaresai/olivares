@@ -1,76 +1,181 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 /**
- * El trinquete del recorte, en UN sitio.
+ * The ratchet on truncated lists, in ONE place.
  *
- * ⛔ POR QUÉ COMPARTIDO Y NO COPIADO. La primera versión vivía dentro de la batería de finops. Al
- *    llegar la segunda feature iba a copiarla, y dos copias de un control **envejecen aparte**: la
- *    de finops ya se había arreglado dos veces —multiconjunto en vez de conjunto, e inventario
- *    derivado en vez de tecleado— y la copia habría nacido con los dos defectos.
+ * ⛔ WHY SHARED AND NOT COPIED. The first version lived inside the finops battery. When the second
+ *    feature arrived it was going to copy it, and two copies of a check **age apart**: the finops
+ *    one had already been fixed twice —multiset instead of set, and a derived inventory instead of a
+ *    typed one— and the copy would have been born with both defects.
  *
- * Se aplica por FEATURE a propósito: el censo cuenta ocho features con este defecto todavía
- * abierto, y un trinquete de árbol nacería rojo por deuda que esta PR no arregla. Un rojo que nadie
- * puede quitar hoy enseña a saltarse el gate.
+ * It applies per FEATURE on purpose: the census counts eight features still carrying this defect,
+ * and a tree-wide ratchet would be born red over debt this PR does not fix. A red nobody can clear
+ * today teaches people to skip the gate.
  */
 
-/** Resuelve una ruta del árbol web tanto si vitest corre desde `web/` como desde la raíz. */
-export function rutaWeb(relativa: string): string {
-  const candidatas = [
-    resolve(process.cwd(), 'src', relativa),
-    resolve(process.cwd(), 'web/src', relativa),
+/** Resolves a path in the web tree whether vitest runs from `web/` or from the root. */
+export function webPath(relative: string): string {
+  const candidates = [
+    resolve(process.cwd(), 'src', relative),
+    resolve(process.cwd(), 'web/src', relative),
   ]
-  const encontrada = candidatas.find((c) => existsSync(c))
-  if (!encontrada)
-    throw new Error(`no encuentro ${relativa} en ${candidatas.join(' ni ')}`)
-  return encontrada
+  const found = candidates.find((c) => existsSync(c))
+  if (!found)
+    throw new Error(`${relative} is in neither ${candidates.join(' nor ')}`)
+  return found
+}
+
+/** A GET route as a template: every `{name}` parameter written `{}`. */
+function routeTemplate(route: string): string {
+  return route.replace(/\{[^}]+\}/g, '{}').split('?')[0]
+}
+
+type Schema = {
+  $ref?: string
+  type?: string
+  properties?: Record<string, Schema>
+}
+
+let paginated: Set<string> | undefined
+
+/**
+ * The GET routes the contract answers with a page (an `items` array and `has_more`), as templates:
+ * the Community documents and, in a tree that holds them, the whole ones.
+ *
+ * ⛔ WHY THE CONTRACT AND NOT ONLY THE TYPE ARGUMENT. A call typed from the contract
+ *    (`http.get<AgentPage>('/v1/agents', …)`, the census's goal) names no `ListResponse`, and a
+ *    route the type argument alone recognizes left the ratchet the day its call was typed from
+ *    the contract, silently: what a route answers is the contract's to say.
+ */
+export function paginatedRoutes(): Set<string> {
+  if (paginated) return paginated
+  const out = new Set<string>()
+  for (const name of [
+    'openapi.json',
+    'openapi.beta.json',
+    'whole/openapi.json',
+    'whole/openapi.beta.json',
+  ]) {
+    const file = [
+      resolve(process.cwd(), 'openapi', name),
+      resolve(process.cwd(), 'web/openapi', name),
+    ].find((c) => existsSync(c))
+    if (!file) continue
+    const document = JSON.parse(readFileSync(file, 'utf8')) as {
+      paths: Record<string, { get?: { responses?: Record<string, unknown> } }>
+      components?: { schemas?: Record<string, Schema> }
+    }
+    const resolved = (s: Schema | undefined): Schema | undefined => {
+      for (let i = 0; s?.$ref && i < 8; i++)
+        s = document.components?.schemas?.[s.$ref.split('/').pop() ?? '']
+      return s
+    }
+    for (const [path, item] of Object.entries(document.paths)) {
+      const answer = item.get?.responses?.['200'] as
+        { content?: Record<string, { schema?: Schema }> } | undefined
+      const properties = resolved(
+        answer?.content?.['application/json']?.schema,
+      )?.properties
+      if (
+        resolved(properties?.items)?.type === 'array' &&
+        properties &&
+        'has_more' in properties
+      )
+        out.add(routeTemplate(path))
+    }
+  }
+  if (out.size === 0)
+    throw new Error(
+      'no page route read from web/openapi: the contract is missing',
+    )
+  paginated = out
+  return out
+}
+
+/** The route a call's first argument names: a literal or template whose `${CONSTANT}` is a path
+ * constant of the same source, or that constant alone; any other `${…}` is a parameter. */
+function routeOfCall(apiSrc: string, argument: string): string | undefined {
+  const constants = new Map<string, string>()
+  for (const m of apiSrc.matchAll(
+    /^(?:export )?const ([A-Za-z_$][\w$]*)\s*(?::\s*string)?\s*=\s*(['"`])(\/[^'"`$]*)\2/gm,
+  ))
+    constants.set(m[1], m[3])
+  const literal = /^([`'"])([^`'"]*)\1$/.exec(argument)
+  if (!literal) return constants.get(argument)
+  return routeTemplate(
+    literal[2]
+      .replace(
+        /\$\{([A-Za-z_$][\w$]*)\}/g,
+        (_, n: string) => constants.get(n) ?? '{}',
+      )
+      .replace(/\$\{[^}]*\}/g, '{}'),
+  )
 }
 
 /**
- * Los métodos del cliente que devuelven `ListResponse`.
+ * The client methods that read a list, with where their read starts: a `ListResponse` type
+ * argument, or a GET of a route the contract answers with a page (paginatedRoutes).
  *
- * El patrón está ATEMPERADO —no cruza a la entrada siguiente— porque una firma puede ocupar varias
- * líneas: en finops, `statements` lleva su objeto de parámetros desplegado y con un `[^\n]*` se
- * perdía. Lo cazó la cota, que exigía 7 y encontró 6.
+ * The pattern is TEMPERED —it does not cross into the next entry— because a signature can span
+ * several lines: in finops, `statements` has its parameter object spread out and a `[^\n]*` would
+ * miss it. The floor caught it: it demanded 7 and found 6.
  */
-export function nombresDeLista(apiSrc: string): string[] {
-  const fuera: string[] = []
-  for (const m of apiSrc.matchAll(
-    /^\s{2}(\w+):(?:(?!^\s{2}\w+:)[\s\S]){0,400}?http\.get<\s*ListResponse</gm,
-  )) {
-    fuera.push(m[1])
+export function listReads(apiSrc: string): Map<string, number> {
+  const reads = new Map<string, number>()
+  const note = (method: string, at: number) => {
+    if (!reads.has(method)) reads.set(method, at)
   }
-  // ⛔ Y la forma de MÉTODO ABREVIADO (`nombre(args) { … }`), que la primera versión no veía: un
-  //    contraste construyó ese falso negativo. Sin esto, una ruta nueva escrita así no entra en el
-  //    inventario y la vista que la pinte se queda fuera del trinquete.
   for (const m of apiSrc.matchAll(
-    /^\s{2}(\w+)\((?:(?!^\s{2}\w+[:(])[\s\S]){0,400}?http\.get<\s*ListResponse</gm,
+    /^\s{2}(\w+):(?:(?!^\s{2}\w+:)[\s\S]){0,400}?(http\.get<\s*ListResponse<)/gm,
   )) {
-    if (!fuera.includes(m[1])) fuera.push(m[1])
+    note(m[1], (m.index ?? 0) + m[0].length - m[2].length)
   }
-  return fuera
+  // ⛔ And the SHORTHAND METHOD form (`name(args) { … }`), which the first version did not see: an
+  //    adversarial cross-check built that false negative. Without this, a new route written that way does not
+  //    enter the inventory and the view that renders it stays outside the ratchet.
+  for (const m of apiSrc.matchAll(
+    /^\s{2}(\w+)\((?:(?!^\s{2}\w+[:(])[\s\S]){0,400}?(http\.get<\s*ListResponse<)/gm,
+  )) {
+    note(m[1], (m.index ?? 0) + m[0].length - m[2].length)
+  }
+  // A read typed from the contract: its route is a page.
+  const pages = paginatedRoutes()
+  for (const m of apiSrc.matchAll(
+    /^\s{2}(\w+)[:(](?:(?!^\s{2}\w+[:(])[\s\S]){0,400}?(http\.get<[^(]*?>\(\s*)((['"`])[^'"`]*\4|[A-Za-z_$][\w$]*)/gm,
+  )) {
+    const route = routeOfCall(apiSrc, m[3])
+    if (route && pages.has(route))
+      note(m[1], (m.index ?? 0) + m[0].length - m[3].length - m[2].length)
+  }
+  return reads
 }
 
-/** ¿Lleva `limit:` dentro de la llamada que empieza en `desde`? Cuenta paréntesis. */
-export function pideTecho(src: string, desde: number): boolean {
-  let prof = 0
-  let i = src.indexOf('(', desde)
-  const inicio = i
+/** The names of the client methods that read a list (listReads). */
+export function listMethodNames(apiSrc: string): string[] {
+  return [...listReads(apiSrc).keys()]
+}
+
+/** Does the call that starts at `from` carry `limit:`? Counts parentheses. */
+export function sendsLimit(src: string, from: number): boolean {
+  let depth = 0
+  let i = src.indexOf('(', from)
+  const start = i
   for (; i < src.length; i++) {
-    if (src[i] === '(') prof++
+    if (src[i] === '(') depth++
     else if (src[i] === ')') {
-      prof--
-      if (prof === 0) break
+      depth--
+      if (depth === 0) break
     }
   }
-  const cuerpo = src.slice(inicio, i + 1)
-  // ⛔ `limit:` a secas no basta, y lo señaló un contraste: `{ limit: undefined }` y `{ limit: 0 }`
-  //    pasaban la sonda y NO son techos —el primero no viaja y el segundo pide cero—. Se exige un
-  //    valor que sea una constante nombrada o un entero positivo.
-  const m = cuerpo.match(/\blimit:\s*([A-Za-z_$][\w$]*|\d+)/)
+  const call = src.slice(start, i + 1)
+  // ⛔ A bare `limit:` is not enough, and an adversarial cross-check pointed it out: `{ limit: undefined }` and
+  //    `{ limit: 0 }` passed the probe and are NOT ceilings —the first does not travel and the second
+  //    asks for zero—. A value that is a named constant or a positive integer is required.
+  const m = call.match(/\blimit:\s*([A-Za-z_$][\w$]*|\d+)/)
   if (!m) return false
   if (m[1] === 'undefined' || m[1] === 'null') return false
   if (/^\d+$/.test(m[1]) && Number(m[1]) <= 0) return false
@@ -78,115 +183,112 @@ export function pideTecho(src: string, desde: number): boolean {
 }
 
 /**
- * Rutas de lista sin techo, POR NOMBRE, saltando las que tienen razón escrita para no tenerlo.
+ * List routes without a ceiling, BY NAME, skipping those with a written reason for not having one.
  *
- * ⛔ LAS EXCLUSIONES LLEVAN SU MEDIDA, no una etiqueta. Hay handlers que **no paginan**: devuelven
- *    el conjunto completo drenando las páginas por dentro. Ahí pedir `limit` es decorativo y el
- *    aviso sería **inalcanzable** — un aviso que no puede aparecer no protege, sólo afirma que
- *    protege. Se excluyen nombrando el fichero del motor que lo demuestra.
+ * ⛔ THE EXCLUSIONS CARRY THEIR MEASUREMENT, not a label. Some handlers **do not paginate**: they return
+ *    the complete set by draining the pages inside. Asking for `limit` there is decorative and the
+ *    notice would be **unreachable** — a notice that cannot appear does not protect, it only claims
+ *    to protect. They are excluded by naming the engine file that proves it.
  */
-export function rutasSinTecho(
+export function routesWithoutLimit(
   apiSrc: string,
-  noPaginan: Record<string, string> = {},
-): { rutas: string[]; sinTecho: string[] } {
-  const rutas = nombresDeLista(apiSrc)
-  const sinTecho: string[] = []
-  for (const nombre of rutas) {
-    if (nombre in noPaginan) continue
-    const property = apiSrc.indexOf(`${nombre}:`)
-    const i = property >= 0 ? property : apiSrc.indexOf(`${nombre}(`)
-    const call = /http\.get<\s*ListResponse</.exec(apiSrc.slice(i))
-    const j = call ? i + call.index : -1
-    if (j < 0 || !pideTecho(apiSrc, j)) sinTecho.push(nombre)
+  unpaged: Record<string, string> = {},
+): { routes: string[]; uncapped: string[] } {
+  const reads = listReads(apiSrc)
+  const routes = [...reads.keys()]
+  const uncapped: string[] = []
+  for (const [method, at] of reads) {
+    if (method in unpaged) continue
+    if (!sendsLimit(apiSrc, at)) uncapped.push(method)
   }
-  return { rutas, sinTecho }
+  return { routes, uncapped }
 }
 
-/** Consultas y avisos comparados POR FICHERO: la concatenación deja escapar un desvío compuesto. */
+/** Queries and notices compared PER FILE: concatenation lets a compound drift escape. */
 export function mismatchesByFile(
-  vistas: Array<{ nombre: string; src: string }>,
-  listas: string[],
-  cliente: string,
-): { total: number; desajustes: string[] } {
+  views: Array<{ name: string; src: string }>,
+  lists: string[],
+  client: string,
+): { total: number; mismatches: string[] } {
   let total = 0
-  const desajustes: string[] = []
-  for (const v of vistas) {
-    const { deLista, conAviso } = avisosPorConsulta(v.src, listas, cliente)
-    total += deLista.length
-    const a = JSON.stringify(cuenta(deLista))
-    const b = JSON.stringify(cuenta(conAviso))
-    if (a !== b) desajustes.push(`${v.nombre}: consultas ${a} vs avisos ${b}`)
+  const mismatches: string[] = []
+  for (const v of views) {
+    const { listQueries, withNotice } = noticesByQuery(v.src, lists, client)
+    total += listQueries.length
+    const a = JSON.stringify(countOf(listQueries))
+    const b = JSON.stringify(countOf(withNotice))
+    if (a !== b) mismatches.push(`${v.name}: queries ${a} vs notices ${b}`)
   }
-  return { total, desajustes }
+  return { total, mismatches }
 }
 
 /**
- * Consultas de lista y avisos, como MULTICONJUNTOS.
+ * Queries and notices of the lists, as MULTISETS.
  *
- * ⛔ Multiconjunto y no conjunto, y esto lo encontró un contraste: dos componentes distintos
- *    pueden llamar `q` a su consulta. Con `Set`, borrar el aviso de uno dejaba el nombre del otro
- *    cubriéndolo y el mutante escapaba — una lista recortada, muda, con el gate en verde.
+ * ⛔ Multiset and not set, and an adversarial cross-check found this: two different components
+ *    can call their query `q`. With a `Set`, deleting one's notice left the other's name
+ *    covering it and the mutant escaped — a truncated list, silent, with the gate green.
  */
-export function avisosPorConsulta(
-  vistaSrc: string,
-  listas: string[],
-  cliente: string,
-): { deLista: string[]; conAviso: string[] } {
-  const deLista: string[] = []
+export function noticesByQuery(
+  viewSrc: string,
+  lists: string[],
+  client: string,
+): { listQueries: string[]; withNotice: string[] } {
+  const listQueries: string[] = []
   const rx = new RegExp(
-    `const (\\w+) = useQuery\\(\\{[\\s\\S]{0,240}?${cliente}\\.(\\w+)\\(`,
+    `const (\\w+) = useQuery\\(\\{[\\s\\S]{0,240}?${client}\\.(\\w+)\\(`,
     'g',
   )
-  for (const m of vistaSrc.matchAll(rx)) {
-    if (listas.includes(m[2])) deLista.push(m[1])
+  for (const m of viewSrc.matchAll(rx)) {
+    if (lists.includes(m[2])) listQueries.push(m[1])
   }
-  const conAviso: string[] = []
-  for (const m of vistaSrc.matchAll(
+  const withNotice: string[] = []
+  for (const m of viewSrc.matchAll(
     /<ListTruncationBadge[\s\S]{0,120}?query=\{(\w+)\}/g,
   )) {
-    conAviso.push(m[1])
+    withNotice.push(m[1])
   }
-  return { deLista, conAviso }
+  return { listQueries, withNotice }
 }
 
-/** Cuenta ocurrencias: la comparación honesta entre los dos multiconjuntos. */
-export function cuenta(xs: string[]): Record<string, number> {
+/** Counts occurrences: the honest comparison between the two multisets. */
+export function countOf(xs: string[]): Record<string, number> {
   return xs.reduce<Record<string, number>>(
     (a, x) => ({ ...a, [x]: (a[x] ?? 0) + 1 }),
     {},
   )
 }
 
-export function leer(relativa: string): string {
-  return readFileSync(rutaWeb(relativa), 'utf8')
+export function readWeb(relative: string): string {
+  return readFileSync(webPath(relative), 'utf8')
 }
 
 /**
- * El `label` de cada aviso interpola EL RECUENTO CARGADO, no una constante.
+ * The `label` of each notice interpolates THE LOADED COUNT, not a constant.
  *
- * ⛔ POR QUÉ ESTO Y NO UN CASO DE VISTA. Bajo el estado real —`has_more` sólo se enciende cuando el
- *    motor recorta, o sea con exactamente `limit` filas— «interpola el techo» e «interpola el
- *    recuento» dan LA MISMA CADENA, así que ningún caso de vista honesto puede distinguirlos. Lo
- *    que sí se puede fijar es la FORMA: que el número salga de la consulta y no de un literal.
+ * ⛔ WHY THIS AND NOT A VIEW CASE. Under the real state —`has_more` only turns on when the
+ *    engine truncates, that is, with exactly `limit` rows— "interpolates the ceiling" and
+ *    "interpolates the count" give THE SAME STRING, so no honest view case can tell them apart. What
+ *    can be pinned is the SHAPE: that the number comes from the query and not from a literal.
  */
-export function etiquetasConLiteral(vistaSrc: string): string[] {
-  const malas: string[] = []
-  let vistos = 0
-  for (const m of vistaSrc.matchAll(
+export function literalLabels(viewSrc: string): string[] {
+  const wrong: string[] = []
+  let seen = 0
+  for (const m of viewSrc.matchAll(
     /<ListTruncationBadge[\s\S]{0,120}?query=\{(\w+)\}[\s\S]{0,240}?label=\{([^\n]*(?:\n[^\n]*){0,3}?)\}\}?/g,
   )) {
-    vistos++
-    const [, variable, etiqueta] = m
-    // ⛔ LA FORMA EXACTA, no «que mencione `.data`». Un contraste construyó dos escapes con la
-    //    versión laxa: `n: q.data?.cursor?.length` —usa `.data` y cuenta otra cosa— y
-    //    `(q.data, t(…, { n: 1000 }))`, que la menciona y la tira.
-    if (!etiqueta.includes(`${variable}.data?.items?.length`))
-      malas.push(`${variable}: ${etiqueta.trim().slice(0, 70)}`)
+    seen++
+    const [, variable, label] = m
+    // ⛔ THE EXACT SHAPE, not "that it mentions `.data`". A adversarial cross-check built two escapes with the
+    //    lax version: `n: q.data?.cursor?.length` —uses `.data` and counts something else— and
+    //    `(q.data, t(…, { n: 1000 }))`, which mentions it and throws it away.
+    if (!label.includes(`${variable}.data?.items?.length`))
+      wrong.push(`${variable}: ${label.trim().slice(0, 70)}`)
   }
-  // ⛔ Y CERO COINCIDENCIAS NO ES «TODO BIEN». Si el patrón deja de casar —atributos en otro orden,
-  //    otro formato—, la lista sale vacía y la casilla verde sobre una pantalla sin comprobar.
-  const avisos = [...vistaSrc.matchAll(/<ListTruncationBadge\b/g)].length
-  if (vistos !== avisos)
-    malas.push(`la sonda vio ${vistos} etiquetas y hay ${avisos} avisos`)
-  return malas
+  // ⛔ And ZERO MATCHES IS NOT "ALL GOOD". If the pattern stops matching —attributes in another order,
+  //    another format— the list comes out empty and the box goes green over a screen nobody checked.
+  const notices = [...viewSrc.matchAll(/<ListTruncationBadge\b/g)].length
+  if (seen !== notices)
+    wrong.push(`the probe saw ${seen} labels and there are ${notices} notices`)
+  return wrong
 }

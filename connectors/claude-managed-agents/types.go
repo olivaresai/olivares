@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claudemanagedagents
@@ -12,19 +12,6 @@ import (
 
 // CMA resource id prefixes (verified, jun-2026). These are REFERENCES the connector
 // ingests — never credential material, memory content or payloads (docs/SECURITY-HARDENING.md).
-const (
-	prefixVault       = "vlt_"
-	prefixVaultCred   = "vcrd_"
-	prefixMemoryStore = "memstore_"
-	prefixMemoryVer   = "memver_"
-	prefixEnvironment = "env_"
-	prefixWork        = "work_"
-	prefixOutcome     = "outc_"
-	prefixSkillCustom = "skill_"
-	prefixDream       = "drm_"  // Dreams research preview
-	prefixThread      = "sthr_" // multi-agent session thread
-	prefixAgentDef    = "agent_"
-)
 
 // Resource / subject kinds. These literal strings are the contract between this Apache
 // connector (which emits them) and the AGPL modules that recognize them (inventory,

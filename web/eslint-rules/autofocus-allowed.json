@@ -1,0 +1,5 @@
+{
+  "features/agentops/workspace-browser.tsx": "a dialog: the new-folder name field in its DialogContent",
+  "features/saved-views/saved-views-menu.tsx": "a dialog: the view name field in its DialogContent",
+  "features/sessions/session-menu.tsx": "a dialog: the rename field in its DialogContent"
+}

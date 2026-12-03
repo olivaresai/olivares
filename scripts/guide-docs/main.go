@@ -1,15 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 // guide-docs — the generator and the gate for the three guide surfaces that had no
 // coverage at all: the CONSOLE, the UPGRADE path, and the gRPC mirror.
 //
-// WHAT WAS MEASURED, and it is why this exists (an internal design note (not shipped):74):
-// "Consola: 0 de 57 rutas con guía … Sin guía de actualización de ninguna clase, con
-// `olivares upgrade` y /v1/console/update-check ya existiendo. Sin referencia gRPC (28
-// rpc)." Three surfaces, three zeros, and the same structural cause the same document
-// names at :79 — there is a coverage gate for modules and there was none for screens,
+// WHAT WAS MEASURED, and it is why this exists: "Console: 0 of 57 routes with a guide …
+// No upgrade guide of any kind, with `olivares upgrade` and /v1/console/update-check already
+// existing. No gRPC reference (28 rpc)." Three surfaces, three zeros, and one structural
+// cause — there is a coverage gate for modules and there was none for screens,
 // upgrades or rpc. A page written by hand is stale the day the 58th route lands, so what
 // has a denominator is ENUMERATED from the tree and the page is REGENERATED from it.
 //
@@ -62,14 +61,16 @@ const (
 	// dumpSchema is the contract with stage 1. A dump that declares anything else is
 	// CANNOT LOOK rather than a best-effort read: a field whose meaning changed must
 	// not be consumed by a gate that still assumes the old one.
-	dumpSchema = "olivares.console.routes/2"
+	dumpSchema = "olivares.console.routes/3"
 
 	consolePageRel = "docs-site/src/content/docs/reference/console.md"
 	grpcPageRel    = "docs-site/src/content/docs/reference/grpc.md"
 	upgradePageRel = "docs-site/src/content/docs/how-to/upgrade-and-rollback.md"
 
 	consoleCatalogRel = "scripts/console-guide-catalog.tsv"
-	grpcCatalogRel    = "scripts/grpc-ref-catalog.tsv"
+	// consoleEditionsRel is the generated table of the edition-held views.
+	consoleEditionsRel = "scripts/console-guide-editions.tsv"
+	grpcCatalogRel     = "scripts/grpc-ref-catalog.tsv"
 
 	navEnRel      = "web/src/lib/i18n/locales/en/nav.json"
 	censusRel     = "web/src/features/route-census.json"

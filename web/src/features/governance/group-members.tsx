@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -108,7 +108,7 @@ export function GroupMembersSheet({
             /* Assurance before role: `isForbidden` is only the status
                (lib/api/errors.ts:59) and the ceremony 403 satisfies it too. */
             <StepUpRequiredState
-              action="generic"
+              action="showPage"
               onElevated={() => void query.refetch()}
             />
           ) : query.error instanceof ApiError && query.error.isForbidden ? (
@@ -120,11 +120,13 @@ export function GroupMembersSheet({
             />
           ) : query.data?.not_found ? (
             <EmptyState
+              size="panel"
               title={t('members.title')}
               description={t('members.notFound')}
             />
           ) : members.length === 0 ? (
             <EmptyState
+              size="panel"
               description={t('members.emptyHint')}
               title={t('members.empty')}
             />

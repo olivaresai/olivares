@@ -1,8 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { renderIntel, screen, waitFor, within } from '@/test/intel'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  act,
+  createTestQueryClient,
+  renderIntel,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from '@/test/intel'
+import { fakeRouter } from '@/test/fake-router'
 import '@/features/_intel' // register the shared `intel` namespace for badges/notices
 import {
   AirgapPanel,
@@ -21,7 +30,21 @@ import {
   exampleReleaseFixture,
   publishedBinaryAttestationFixture,
 } from './fixtures'
+import type { EvidenceComponent, RunningBinaryAttestation } from './types'
+import en from './i18n/en.json'
 import './i18n'
+
+// Every language this feature ships, as modules (not a read of the tree): the feature's
+// i18n index registers the other languages by URL and exports English alone, so a test
+// that walked it checked English only.
+const locales = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<typeof en>('./i18n/*.json', {
+      eager: true,
+      import: 'default',
+    }),
+  ).map(([path, bundle]) => [/(\w+)\.json$/.exec(path)![1], bundle]),
+)
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
@@ -37,16 +60,39 @@ const auth = vi.hoisted(() => ({
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
 
 // The live running-binary read: mock only the api object, keep keys real.
-const api = vi.hoisted(() => ({ binary: vi.fn() }))
+const api = vi.hoisted(() => ({
+  binary: vi.fn(),
+  // Every component's evidence (core read): nothing provisioned, nothing verified.
+  components: vi.fn(async () => ({
+    trust: {
+      established: false,
+      status: 'not_verifiable',
+      reason: 'trust_unavailable',
+      release: null,
+    },
+    components: [] as EvidenceComponent[],
+    read_at: '2026-11-18T00:00:00Z',
+  })),
+}))
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
   return { ...actual, attestationApi: api }
 })
 
+// The edition is a build fact from server-info: the terminal check names the
+// Community release, so a Business build must not be handed it.
+const build = vi.hoisted(() => ({ community: true as boolean | undefined }))
+vi.mock('@/lib/hooks/use-server-info', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/hooks/use-server-info')>()),
+  useCommunityBuild: () => build.community,
+}))
+
 const release = exampleReleaseFixture
 
 afterEach(() => {
   auth.can = () => true
+  build.community = true
+  fakeRouter.reset()
   vi.clearAllMocks()
 })
 
@@ -146,15 +192,15 @@ describe('SlaPanel', () => {
 describe('AirgapPanel', () => {
   it('renders offline bundles and the private Business chart contract', () => {
     renderIntel(<AirgapPanel airgap={release.airgap} helm={release.helm} />)
-    // ⛔ ESTA CELDA FIJABA UNA PROMESA QUE EL PRODUCTO NO SOSTIENE. Afirmaba que la pantalla dice
-    //    «nothing phones home», y el contacto con el fabricante está APROBADO por decisión firmada:
-    //    `olivares upgrade` alcanza `olivares.ai/updates` (`cmd/olivares/cmd_upgrade.go:60-61`).
-    //    Una celda que exige que la copy siga siendo falsa impide corregirla — es la segunda vez
-    //    hoy que me encuentro una así, y las dos eran mías.
+    // ⛔ THIS CELL PINNED A PROMISE THE PRODUCT DOES NOT HOLD. It asserted that the screen says
+    //    «nothing phones home», and contact with the vendor is APPROVED by a signed decision:
+    //    `olivares upgrade` reaches `olivares.ai/updates` (`cmd/olivares/cmd_upgrade.go:60-61`).
+    //    A cell that demands the copy stay false prevents fixing it — it is the second time
+    //    today that I have come across one like it, and both were mine.
     //
-    //    Lo que fija ahora son las DOS mitades: que se diga lo acotado y cierto —sin llamadas
-    //    obligatorias al arranque— y que la promesa absoluta NO esté. Una sola de las dos deja
-    //    pasar la mitad del defecto.
+    //    What it pins now are the TWO halves: that the bounded, true thing is said —no mandatory
+    //    calls at startup— and that the absolute promise is NOT there. Just one of the two lets
+    //    half the defect through.
     expect(
       screen.getByText(/no mandatory outbound calls at boot/i),
     ).toBeInTheDocument()
@@ -193,10 +239,14 @@ describe('BinaryPanel — measured honesty', () => {
     expect(
       screen.getByText(/Go stamps no vcs\.\* settings/i),
     ).toBeInTheDocument()
-    // Self-hash is a fingerprint for OFFLINE comparison — the hint says so.
+    // The self hash names these bytes and says so; a release is checked by the
+    // card below, never by finding this hash in checksums.txt, which lists the
+    // archives and packages, not the executable inside them.
     expect(
-      screen.getByText(/Compare it OFFLINE against a future signed/i),
+      screen.getByText(/does not prove where they came from/i),
     ).toBeInTheDocument()
+    expect(screen.getByText(new RegExp(en.check.title))).toBeInTheDocument()
+    expect(screen.queryByText(/checksums\.txt/)).toBeNull()
   })
 })
 
@@ -212,8 +262,8 @@ describe('ReleaseStatePanel — honest not-published state', () => {
     // IntegrityBadge `unavailable` (calm neutral), NEVER a fake "verified".
     expect(screen.getByText(/Signing not available/i)).toBeInTheDocument()
     expect(screen.queryByText(/Integrity verified/i)).not.toBeInTheDocument()
-    // The verifier claim is the compile-time-proven one, with its coordinates.
-    expect(screen.getByText(/Native verifier compiled in/i)).toBeInTheDocument()
+    // The verifier claim is the compile-time-proven one.
+    expect(screen.getByText(en.live.verifierAvailable)).toBeInTheDocument()
     // No fabricated Rekor-inclusion claim.
     expect(
       screen.getByText(/never claims Rekor inclusion/i),
@@ -342,10 +392,32 @@ describe('AttestationView — RBAC + live flip', () => {
   it('renders the LIVE measured panels plus the declared tabs when permitted', async () => {
     auth.can = () => true
     api.binary.mockResolvedValue(binaryAttestationFixture)
+    // The engine's row of the components read names the same version.
+    api.components.mockResolvedValueOnce({
+      trust: {
+        established: false,
+        status: 'not_verifiable',
+        reason: 'trust_unavailable',
+        release: null,
+      },
+      components: [
+        {
+          id: 'olivares',
+          kind: 'engine',
+          name: 'Olivares AI',
+          version: 'dev',
+          status: 'not_verifiable',
+          reason: 'trust_unavailable',
+          observations: null,
+        },
+      ],
+      read_at: '2026-11-18T00:00:00Z',
+    })
     renderIntel(<AttestationView />)
     await waitFor(() => expect(api.binary).toHaveBeenCalled())
-    // Live half: measured binary facts + the honest not-published state.
-    expect(await screen.findByText('dev')).toBeInTheDocument()
+    // Live half: measured binary facts + the honest not-published state. The version shows
+    // in the binary panel and in the components table.
+    await waitFor(() => expect(screen.getAllByText('dev')).toHaveLength(2))
     expect(screen.getByText(/Not published/i)).toBeInTheDocument()
     expect(screen.getByText(/Signing not available/i)).toBeInTheDocument()
     // Declared half: the artifact rows still render from attestation.data.ts
@@ -386,6 +458,20 @@ describe('AttestationView — RBAC + live flip', () => {
     ).toBeInTheDocument()
   })
 
+  // cosign matches an identity pattern unanchored: the declared one must be the
+  // whole identity docs/RELEASE-VERIFICATION.md and verify-release.sh require,
+  // the release workflow at a MAJOR.MINOR tag, never a prefix of the repo.
+  it('names the exact identity a release signature carries, ready to copy', async () => {
+    api.binary.mockResolvedValue(binaryAttestationFixture)
+    renderIntel(<AttestationView />)
+    const identity = String.raw`^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$`
+    const code = await screen.findByText(identity, { selector: 'code' })
+    const line = code.closest('[data-slot="code-line"]') as HTMLElement
+    expect(
+      within(line).getByRole('button', { name: 'Copy command' }),
+    ).toBeInTheDocument()
+  })
+
   // The gate is DENY-CLOSED: only an actual `published` answer removes the notice.
   // While the live read is in flight the console knows nothing, and "nothing" must
   // not be rendered as "a release exists".
@@ -396,5 +482,177 @@ describe('AttestationView — RBAC + live flip', () => {
     expect(
       screen.getByText(/This build is not a published release/i),
     ).toBeInTheDocument()
+  })
+})
+
+// --- Check it yourself: the terminal check of the release this build names ---
+
+/** A release build of 0.10: the version stamp is the signed tag. */
+const release010: RunningBinaryAttestation = {
+  ...publishedBinaryAttestationFixture,
+  binary: { ...publishedBinaryAttestationFixture.binary, version: '0.10' },
+}
+
+/** INSTALL.md's own check of a downloaded release, flag for flag, for 0.10. */
+const CHECK_010 = [
+  'cosign verify-blob',
+  '--certificate checksums.txt.pem',
+  '--signature checksums.txt.sig',
+  '--certificate-identity',
+  'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.10',
+  '--certificate-oidc-issuer https://token.actions.githubusercontent.com',
+  'checksums.txt && sha256sum --ignore-missing -c checksums.txt',
+].join(' ')
+
+describe('AttestationView — check it yourself', () => {
+  it('gives the terminal check of the installed release, pinned to its tag', async () => {
+    api.binary.mockResolvedValue(release010)
+    renderIntel(<AttestationView />)
+    expect(
+      await screen.findByRole('heading', { name: en.check.title }),
+    ).toBeInTheDocument()
+    // Other lines on the page have a Copy control of their own.
+    const command = screen.getByText(CHECK_010, { selector: 'code' })
+    const line = command.closest('[data-slot="code-line"]') as HTMLElement
+    expect(
+      within(line).getByRole('button', { name: 'Copy command' }),
+    ).toBeInTheDocument()
+    // Where the files come from: the release page of the same tag, opened only
+    // by the person's click, in a tab of its own.
+    const page = screen.getByRole('link', { name: '0.10 release page' })
+    expect(page).toHaveAttribute(
+      'href',
+      'https://github.com/olivaresai/olivares/releases/tag/0.10',
+    )
+    expect(page).toHaveAttribute('target', '_blank')
+    expect(page).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  // V9: «Check it yourself» is a copy line in the mono face. Copy writes exactly the
+  // command a terminal takes, never the prompt sign, and says it did.
+  it('copies the check exactly, from a mono line with its prompt outside', async () => {
+    const user = userEvent.setup()
+    const write = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockResolvedValue(undefined)
+    api.binary.mockResolvedValue(release010)
+    renderIntel(<AttestationView />)
+    const command = await screen.findByText(CHECK_010, { selector: 'code' })
+    expect(command).toHaveClass('font-mono')
+    const line = command.closest('[data-slot="code-line"]') as HTMLElement
+    const prompt = line.querySelector('[data-slot="code-line-prompt"]')!
+    expect(prompt).toHaveTextContent('$')
+    expect(command.contains(prompt)).toBe(false)
+    await user.click(within(line).getByRole('button', { name: 'Copy command' }))
+    expect(write).toHaveBeenCalledWith(CHECK_010)
+    await waitFor(() =>
+      expect(within(line).getByRole('status')).toHaveTextContent('Copied'),
+    )
+    write.mockRestore()
+  })
+
+  it('a build that is not a release gets no command to check', async () => {
+    api.binary.mockResolvedValue(binaryAttestationFixture)
+    renderIntel(<AttestationView />)
+    expect(await screen.findByText(en.check.notRelease)).toBeInTheDocument()
+    expect(screen.queryByText(/cosign verify-blob/)).toBeNull()
+  })
+
+  it('a stamp that is not a release tag gets no command, even when published', async () => {
+    // Every signature names a MAJOR.MINOR tag: 26.8.0 can have none.
+    api.binary.mockResolvedValue(publishedBinaryAttestationFixture)
+    renderIntel(<AttestationView />)
+    expect(await screen.findByText(en.check.notRelease)).toBeInTheDocument()
+    expect(screen.queryByText(/cosign verify-blob/)).toBeNull()
+  })
+
+  it('a Business build is sent to its own channel, never the Community check', async () => {
+    build.community = false
+    api.binary.mockResolvedValue(release010)
+    renderIntel(<AttestationView />)
+    expect(await screen.findByText(en.check.business)).toBeInTheDocument()
+    expect(screen.queryByText(/cosign verify-blob/)).toBeNull()
+  })
+
+  it('a read that fails after a good one takes the command away', async () => {
+    api.binary.mockResolvedValue(release010)
+    const queryClient = createTestQueryClient()
+    renderIntel(<AttestationView />, { queryClient })
+    expect(
+      await screen.findByText(CHECK_010, { selector: 'code' }),
+    ).toBeInTheDocument()
+
+    api.binary.mockRejectedValue(new Error('boom'))
+    await act(() => queryClient.refetchQueries())
+
+    expect(
+      await screen.findByRole('button', { name: 'Retry' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/cosign verify-blob/)).toBeNull()
+    expect(screen.queryByRole('heading', { name: en.check.title })).toBeNull()
+  })
+})
+
+// --- The SLSA check of the installed archive, on the Provenance tab ---------
+
+/** verify-release.sh's own SLSA step, for the linux/amd64 archive of 0.10. */
+const SLSA_010 = [
+  'slsa-verifier verify-artifact olivares_0.10_linux_amd64.tar.gz',
+  '--provenance-path multiple.intoto.jsonl',
+  '--source-uri github.com/olivaresai/olivares --source-tag 0.10',
+].join(' ')
+
+describe('AttestationView — the SLSA check of the installed archive', () => {
+  beforeEach(() => fakeRouter.reset('/?tab=provenance'))
+
+  it('gives the SLSA check of the installed archive, ready to copy', async () => {
+    api.binary.mockResolvedValue(release010)
+    renderIntel(<AttestationView />)
+    const code = await screen.findByText(SLSA_010, { selector: 'code' })
+    const line = code.closest('[data-slot="code-line"]') as HTMLElement
+    expect(
+      within(line).getByRole('button', { name: 'Copy command' }),
+    ).toBeInTheDocument()
+    // The declared placeholder, which failed as copied, is gone.
+    expect(screen.queryByText(/verify-artifact …/)).toBeNull()
+    // The provenance file the command names comes from the same release page.
+    const panel = screen.getByRole('tabpanel')
+    expect(
+      within(panel).getByText(/download multiple\.intoto\.jsonl/),
+    ).toBeInTheDocument()
+    expect(
+      within(panel).getByRole('link', { name: '0.10 release page' }),
+    ).toHaveAttribute(
+      'href',
+      'https://github.com/olivaresai/olivares/releases/tag/0.10',
+    )
+  })
+
+  it('a build that is not a release gets no SLSA command', async () => {
+    api.binary.mockResolvedValue(binaryAttestationFixture)
+    renderIntel(<AttestationView />)
+    const panel = await screen.findByRole('tabpanel')
+    expect(
+      await within(panel).findByText(en.check.notRelease),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/slsa-verifier verify-artifact/)).toBeNull()
+  })
+})
+
+describe('AttestationView — words an administrator reads', () => {
+  it('names no source file or repository path, in any locale', () => {
+    const paths = /\b(core|cmd|docs|modules)\/|\.md\b|\.goreleaser/
+    const found: string[] = []
+    const walk = (locale: string, prefix: string, node: unknown) => {
+      if (typeof node === 'string') {
+        if (paths.test(node)) found.push(`${locale}:${prefix}`)
+        return
+      }
+      for (const [key, value] of Object.entries(node as object))
+        walk(locale, prefix ? `${prefix}.${key}` : key, value)
+    }
+    for (const [locale, strings] of Object.entries(locales))
+      walk(locale, '', strings)
+    expect(found).toEqual([])
   })
 })

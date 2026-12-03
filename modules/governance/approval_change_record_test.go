@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -989,12 +989,12 @@ func TestChangeRecordRefusalsAreInTheLedger(t *testing.T) {
 // character survives.
 func TestChangeRecordStateLabelKeepsPrintableCharactersOnly(t *testing.T) {
 	c := newChangeRecordHarness(t, serviceNowSpec())
-	c.system.set(governance.ChangeRecord{State: "Dra‮\nf​t\x00\x1b[31m"}, nil)
+	c.system.set(governance.ChangeRecord{State: "Dra\u202e\nf\u200bt\x00\x1b[31m"}, nil)
 	r := c.h.decide(c.second, c.tenant, c.approval, "approve")
 	if r.code != http.StatusConflict || !strings.Contains(errMessage(r), "is in state Draft[31m, and") {
 		t.Fatalf("approve against a draft = %d %s, want 409 naming the printable part of the state", r.code, r.raw)
 	}
-	for _, bad := range []string{"‮", "\n", "​", "\x00", "\x1b"} {
+	for _, bad := range []string{"\u202e", "\n", "\u200b", "\x00", "\x1b"} {
 		if strings.Contains(errMessage(r), bad) {
 			t.Errorf("refusal sentence %q holds %q", errMessage(r), bad)
 		}
@@ -1031,10 +1031,10 @@ func TestChangeRecordStillHoldsReadsNothingForAnApprovalShortOfItsQuorum(t *test
 // the printable part of it: a label that differs by an invisible character is another state.
 func TestChangeRecordStateIsComparedAsTheSystemReturnedIt(t *testing.T) {
 	c := newChangeRecordHarness(t, serviceNowSpec())
-	c.system.set(governance.ChangeRecord{State: "Sche​duled"}, nil)
+	c.system.set(governance.ChangeRecord{State: "Sche\u200bduled"}, nil)
 	r := c.h.decide(c.second, c.tenant, c.approval, "approve")
 	if r.code != http.StatusConflict || errCode(r) != "change_record_not_approved" {
-		t.Fatalf("approve with the state %q = %d %s, want 409 change_record_not_approved", "Sche​duled", r.code, r.raw)
+		t.Fatalf("approve with the state %q = %d %s, want 409 change_record_not_approved", "Sche\u200bduled", r.code, r.raw)
 	}
 	if st := c.status(); st != "pending" {
 		t.Fatalf("approval after the refusal = %q, want pending", st)

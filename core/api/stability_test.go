@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -144,14 +144,13 @@ func TestDeprecationHeaders(t *testing.T) {
 	if got := rec.Header().Get("Sunset"); got != "" {
 		t.Errorf("/healthz: unscheduled sunset must not emit Sunset (got %q)", got)
 	}
-	// RELAJADO a proposito el 2026-08-19, y aqui esta el motivo para poder revertirlo:
-	// esta asercion exigia que la URL nombrara la PAGINA (`api-stability`). La URL
-	// apuntaba a docs.olivares.ai, que no resuelve, y la pagina solo existe en el
-	// docs-site sin desplegar. Publicarla en olivares.ai/docs cuesta 13 locales -- el
-	// sitio enlaza cada pagina a todos -- y el canon pide `sol max` para traduccion
-	// tecnica. Asi que la URL pasa a la RAIZ de las docs, que si resuelve, y esto
-	// comprueba el host canonico en vez del nombre de la pagina. Cuando la pagina se
-	// publique, devolved la cadena a "reference/api-stability".
+	// RELAXED on purpose on 2026-08-19, and here is the reason so it can be reverted:
+	// this assertion required the URL to name the PAGE (`api-stability`). The URL
+	// pointed to docs.olivares.ai, which does not resolve, and the page only exists in the
+	// undeployed docs-site. Publishing it at olivares.ai/docs costs 13 locales -- the
+	// site links every page to all of them. The URL therefore names the ROOT of the docs, which does resolve, and this
+	// checks the canonical host instead of the page name. When the page is
+	// published, revert the string to "reference/api-stability".
 	if links := rec.Header().Values("Link"); len(links) != 1 || !strings.Contains(links[0], "olivares.ai/docs") {
 		t.Errorf("/healthz: want a single policy deprecation link, got %v", links)
 	}
@@ -235,14 +234,13 @@ func TestOpenAPIStabilityExtensions(t *testing.T) {
 
 	doc := api.OpenAPIDocument()
 	info := doc["info"].(map[string]any)
-	// RELAJADO a proposito el 2026-08-19, y aqui esta el motivo para poder revertirlo:
-	// esta asercion exigia que la URL nombrara la PAGINA (`api-stability`). La URL
-	// apuntaba a docs.olivares.ai, que no resuelve, y la pagina solo existe en el
-	// docs-site sin desplegar. Publicarla en olivares.ai/docs cuesta 13 locales -- el
-	// sitio enlaza cada pagina a todos -- y el canon pide `sol max` para traduccion
-	// tecnica. Asi que la URL pasa a la RAIZ de las docs, que si resuelve, y esto
-	// comprueba el host canonico en vez del nombre de la pagina. Cuando la pagina se
-	// publique, devolved la cadena a "reference/api-stability".
+	// RELAXED on purpose on 2026-08-19, and here is the reason so it can be reverted:
+	// this assertion required the URL to name the PAGE (`api-stability`). The URL
+	// pointed to docs.olivares.ai, which does not resolve, and the page only exists in the
+	// undeployed docs-site. Publishing it at olivares.ai/docs costs 13 locales -- the
+	// site links every page to all of them. The URL therefore names the ROOT of the docs, which does resolve, and this
+	// checks the canonical host instead of the page name. When the page is
+	// published, revert the string to "reference/api-stability".
 	if pol, _ := info["x-stability-policy"].(string); !strings.Contains(pol, "olivares.ai/docs") {
 		t.Errorf("info.x-stability-policy = %v", info["x-stability-policy"])
 	}

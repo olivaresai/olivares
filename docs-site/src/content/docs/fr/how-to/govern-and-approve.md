@@ -3,8 +3,8 @@ title: "Gouverner et approuver (human-in-the-loop)"
 description: "Comment un opérateur gouverne l'estate : identité et permissions, le modèle RBAC deny-by-default, la couture de politique restrict-only, et la posture human-in-the-loop où les décisions sont consignées dans le ledger d'audit."
 ---
 
-:::note[Business]
-L’export d’audit (`GET /v1/audit/export`, `olivares audit export`), la vérification du registre (`GET /v1/audit/verify`, `olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), les archives en répertoire et la vérification d’archives externes nécessitent Business. Community conserve le registre signé, sa lecture et `olivares dr backup` ; les routes et commandes de preuve renvoient HTTP 501 ou le code de sortie 9. Le transfert d’audit et les transferts DDIL contenant des segments d’audit nécessitent aussi Business.
+:::note[Olivares AI Business]
+L’export d’audit (`GET /v1/audit/export`, `olivares audit export`), les preuves d’arbre (`olivares audit tree verify`, `olivares audit tree prove`), les archives en répertoire et la vérification d’archives externes nécessitent Olivares AI Business. Toutes les éditions conservent le registre signé, sa lecture, `olivares dr backup` et la vérification de votre propre registre (`olivares audit verify`, `GET /v1/audit/verify`) ; dans les autres éditions, les routes et commandes Olivares AI Business renvoient HTTP 501 ou le code de sortie 9. Le transfert d’audit et les transferts DDIL contenant des segments d’audit nécessitent aussi Olivares AI Business.
 :::
 
 Cette page s'adresse à l'opérateur qui a connecté au moins une source et doit
@@ -30,7 +30,7 @@ consignées ; là où l'UI opérateur est encore au stade de conception, elle le
 ## Le modèle d'autorisation au sein duquel vous gouvernez
 
 Chaque décision de gouvernance est prise par le même noyau d'autorisation qui protège le
-reste du control plane. Comprenez ses trois propriétés avant de modifier quoi que ce
+reste du moteur. Comprenez ses trois propriétés avant de modifier quoi que ce
 soit.
 
 ### Le RBAC est deny-by-default
@@ -45,9 +45,9 @@ Les rôles intégrés forment une échelle de capacité croissante :
 
 | Rôle | Ce qu'il peut faire |
 |---|---|
-| `viewer` | lire les données opérationnelles et la piste d'audit |
+| `viewer` | lire les données opérationnelles |
 | `editor` | ce qui précède, plus écrire les données opérationnelles |
-| `admin` | ce qui précède, plus l'IAM du locataire — utilisateurs, appartenances, tokens, paramètres |
+| `admin` | ce qui précède, plus l'IAM du locataire — utilisateurs, appartenances, tokens, paramètres — et la piste d'audit, les règles, les constats de sécurité et les dépenses |
 | `owner` | toutes les permissions au sein du locataire |
 
 Un module déclare ses propres permissions avec espace de noms
@@ -77,7 +77,7 @@ d'environnement :
 OLIVARES_PDP_ENGINE=cedar   # or: opa | none
 ```
 
-Le moteur externe est une capacité Business. Un build Community refuse de démarrer avec `cedar`, `opa` ou toute autre valeur de moteur ; non défini, vide ou `none` n’exécute que le moteur natif.
+Le moteur externe est une capacité Olivares AI Business. Un build Olivares AI Community refuse de démarrer avec `cedar`, `opa` ou toute autre valeur de moteur ; non défini, vide ou `none` n’exécute que le moteur natif.
 
 Les deux moteurs se placent derrière une seule couture, et la couture a un invariant qui
 régit la façon dont vous devez raisonner à son sujet :
@@ -103,7 +103,7 @@ politique en conséquence :
 
 Une **configuration de PDP invalide ne désactive que le PDP externe** et journalise le
 fait — l'ABAC natif et le RBAC continuent de gouverner. Un moteur de politique mal
-configuré ne laisse jamais des requêtes non gouvernées et ne met jamais le control plane
+configuré ne laisse jamais des requêtes non gouvernées et ne met jamais le moteur
 à l'arrêt. **Chaque restriction que le PDP applique est auditée.**
 
 ## Ce que les surfaces vous disent d'examiner
@@ -190,7 +190,7 @@ authentifié** :
 
 ```bash
 # Pull the signed, hash-chained ledger for offline re-verification.
-# Requires a token whose role can read the audit trail (viewer and up).
+# Requires a token whose role can read the audit trail (admin and up).
 curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
@@ -205,12 +205,13 @@ WORM puisse **re-vérifier la chaîne hors ligne**. La signature détachée prot
 compromission limitée à la base (injection, sauvegarde ou réplica volé, rôle contournant
 le RLS) et contre la suppression de checkpoint ; une **copie hors machine** est le
 contrôle contre un hôte entièrement compromis. Voir
-[forwarder l'audit vers Splunk](/fr/how-to/forward-audit-to-splunk/) pour un pipeline
+forwarder l'audit vers Splunk (Olivares AI Business) pour un pipeline
 file-tail complet.
 
 Le least-privilege drift sur lequel ces décisions agissent est le résultat
-permitted-vs-observed de l'access map. Le [tutoriel zero-to-graph](/fr/tutorials/zero-to-graph/)
-guide pour l'atteindre concrètement sur l'estate de démo ; la surface du module access map
+permitted-vs-observed de l'access map, qui fait partie d'Olivares AI Engineer. La dernière section du
+[tutoriel de la première heure](/fr/tutorials/zero-to-graph/) montre comment le lire sur un serveur avec une
+licence Engineer ; la surface du module access map
 est soumise aux mêmes RBAC deny-by-default, scoping au locataire et audit par lecture que
 tout le reste, ce qui explique pourquoi la lire est une action editor-et-au-dessus.
 
@@ -228,4 +229,4 @@ tout le reste, ce qui explique pourquoi la lire est une action editor-et-au-dess
 
 ## Éditions et approbations (0.1)
 
-Community conserve le moteur d’approbation, le minimum de deux personnes distinctes pour les actions CRITICAL, le double contrôle du kill-switch et les politiques qui imposent la revue d’une action. Les politiques d’approbation qui modifient le niveau de risque ou le nombre d’approbations, ainsi que l’accès d’urgence break-glass, font partie de la base Business. Les politiques stockées qui augmentent le niveau de risque ou le nombre d’approbations continuent de s’appliquer ; les politiques d’abaissement stockées et les accès d’urgence restent lisibles et exportables, mais ne peuvent ni abaisser les valeurs par défaut de Community ni autoriser un accès d’urgence.
+Olivares AI Community conserve le moteur d’approbation, le minimum de deux personnes distinctes pour les actions CRITICAL, le double contrôle du kill-switch et les politiques qui imposent la revue d’une action. Les politiques d’approbation qui modifient le niveau de risque ou le nombre d’approbations, ainsi que l’accès d’urgence break-glass, font partie de la base Olivares AI Business. Les politiques stockées qui augmentent le niveau de risque ou le nombre d’approbations continuent de s’appliquer ; les politiques d’abaissement stockées et les accès d’urgence restent lisibles et exportables, mais ne peuvent ni abaisser les valeurs par défaut de Olivares AI Community ni autoriser un accès d’urgence.

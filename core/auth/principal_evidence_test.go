@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/olivaresai/olivares/core/internal/store/sqlstore"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -82,7 +83,25 @@ type principalEvidenceScope struct {
 	hooks *principalEvidenceHooks
 }
 
-var _ store.AuthPrincipalEvidenceScope = (*principalEvidenceScope)(nil)
+var (
+	_ store.AuthPrincipalEvidenceScope = (*principalEvidenceScope)(nil)
+	_ store.AuthDepartmentLineageScope = (*principalEvidenceScope)(nil)
+)
+
+// ReadDepartmentLineage forwards the wrapped auth view's department tree: embedding
+// store.AuthScope promotes only its own methods, and a principal confined to a department
+// is not built without the tree it is resolved against.
+func (s *principalEvidenceScope) ReadDepartmentLineage(
+	ctx context.Context,
+	tenant model.TenantID,
+	department model.ID,
+) ([]model.ID, error) {
+	tree, ok := s.AuthScope.(store.AuthDepartmentLineageScope)
+	if !ok {
+		return nil, errors.New("principal evidence fixture: wrapped auth scope has no department tree")
+	}
+	return tree.ReadDepartmentLineage(ctx, tenant, department)
+}
 
 func (s *principalEvidenceScope) ReadDirectoryEpochFact(
 	ctx context.Context,
@@ -569,7 +588,9 @@ func TestPrincipalRefIsOpaqueVersionBoundAndAuthenticateStampsCredentialShapes(t
 		if !ok || ref.kind != wantKind || ref.credentialID != p.CredID || ref.version < 1 {
 			t.Fatalf("%s ref = %+v / %t, principal=%+v", name, ref, ok, p)
 		}
-		if ref != ref { // PrincipalRef must remain comparable for callers' stable maps/sets.
+		// PrincipalRef must remain comparable for callers' stable maps/sets: this map key
+		// stops compiling the day it is not, and the lookup proves equal refs match.
+		if set := map[PrincipalRef]bool{ref: true}; !set[ref] {
 			t.Fatalf("%s ref is not comparable", name)
 		}
 		return ref

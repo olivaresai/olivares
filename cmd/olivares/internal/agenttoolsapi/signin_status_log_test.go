@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -145,26 +145,28 @@ func TestASlowStatusReadIsLoggedWithItsTime(t *testing.T) {
 	}
 }
 
-// The deadline that answered 503 after 15 s in first hour is named as a timeout.
+// A status process past its deadline (the 503 first hour once answered after 15 s) is
+// named as a timeout in the log, while the read answers still checking: never a failure,
+// and never a refused start.
 func TestATimedOutStatusReadIsLoggedAsATimeout(t *testing.T) {
 	previous := statusTimeout
 	statusTimeout = 200 * time.Millisecond
 	t.Cleanup(func() { statusTimeout = previous })
 	m, tenant := statusModule(t, "exec sleep 5")
 	logs := captureLog(t)
-	if _, _, err := m.LoginStatus(t.Context(), tenant, "opencode"); err == nil {
-		t.Fatal("a status process that outlives its deadline must fail the read")
+	if installed, usable, err := m.LoginStatus(t.Context(), tenant, "opencode"); err != nil || !installed || !usable {
+		t.Fatalf("status past its deadline = %v %v %v, want still checking (installed, never refused, no error)", installed, usable, err)
 	}
 	wantLines(t, logs, "opencode", "timeout", 200, "process", "read")
 }
 
 // A tool that exits but leaves a child holding its output is cut off after the wait delay
-// and answers the same 503 as a deadline: the log says timeout too.
+// and answers as a deadline does, still checking: the log says timeout too.
 func TestAStatusReadCutOffByTheWaitDelayIsLoggedAsATimeout(t *testing.T) {
 	m, tenant := statusModule(t, "sleep 2 & printf 'OpenAI oauth\\n'")
 	logs := captureLog(t)
-	if _, _, err := m.LoginStatus(t.Context(), tenant, "opencode"); err == nil {
-		t.Fatal("a status process whose output stays open must fail the read")
+	if installed, usable, err := m.LoginStatus(t.Context(), tenant, "opencode"); err != nil || !installed || !usable {
+		t.Fatalf("status cut off by the wait delay = %v %v %v, want still checking (installed, never refused, no error)", installed, usable, err)
 	}
 	wantLines(t, logs, "opencode", "timeout", 0, "process", "read")
 }

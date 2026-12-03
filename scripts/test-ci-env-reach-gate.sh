@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# test-ci-env-reach-gate.sh — la matriz de mutación de check-ci-env-reach.
+# test-ci-env-reach-gate.sh — the mutation matrix of check-ci-env-reach.
 #
-# ⛔ POR QUÉ, y es la regla de la casa escrita en lint:ci-ports: «un gate que sólo se ha visto pasar
-# nunca se ha visto funcionar». Este gate en concreto lo necesita más que otros, porque acaba de ser
-# PORTADO de python a Go (2026-08-19) y un port se juzga por lo que sigue cazando, no por compilar.
+# ⛔ WHY, and it is the house rule written in lint:ci-ports: «a gate that has only been seen passing
+# has never been seen working». This gate in particular needs it more than others, because it has just been
+# PORTED from python to Go (2026-08-19) and a port is judged by what it still catches, not by compiling.
 #
-# Cada caso monta un árbol de juguete completo (fuentes + workflow) y exige un rc EXACTO. El caso
-# feliz está incluido a propósito: sin él, un gate que devolviera 1 siempre pasaría la matriz entera.
+# Each case sets up a complete toy tree (sources + workflow) and demands an EXACT rc. The happy
+# case is included on purpose: without it, a gate that always returned 1 would pass the whole matrix.
 set -uo pipefail
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
@@ -18,7 +18,7 @@ if ! cd "$ROOT/cmd/olivares" 2>/dev/null; then
 	exit 2
 fi
 
-# El binario NO puede vivir en /tmp: en estos contenedores está montado noexec (execve da 126).
+# The binary CANNOT live in /tmp: in these containers it is mounted noexec (execve gives 126).
 WORK="${TMPDIR:-$ROOT/.tmp}/cienvreach-matrix.$$"
 mkdir -p "$WORK" || { echo "test-ci-env-reach: COULD NOT LOOK: cannot create $WORK" >&2; exit 2; }
 cleanup() { rm -rf "$WORK"; }
@@ -30,14 +30,14 @@ if ! go build -o "$WORK/checkcienvreach" ./tools/checkcienvreach; then
 fi
 BIN="$WORK/checkcienvreach"
 
-fallos=0
-casos=0
+failures=0
+cases=0
 
-# fixture <dir> <fuentes-si|no> <cuerpo-del-workflow>
+# fixture <dir> <sources-yes|no> <workflow-body>
 fixture() {
-	local d="$1" fuentes="$2" wf="$3"
+	local d="$1" sources="$2" wf="$3"
 	mkdir -p "$d/.github/workflows" "$d/cloud/control-plane"
-	if [ "$fuentes" = si ]; then
+	if [ "$sources" = yes ]; then
 		{
 			printf 'package cp\n\nimport "os"\n\n'
 			printf 'func a() string { return os.Getenv("CLOUD_CP_INTEGRATION") }\n'
@@ -49,21 +49,21 @@ fixture() {
 	printf '%s\n' "$wf" > "$d/.github/workflows/mainline-ci.yml"
 }
 
-corre() { # corre <nombre> <esperado> <dir>
-	local nombre="$1" esperado="$2" dir="$3" rc
-	casos=$((casos + 1))
+run_case() { # run_case <name> <expected> <dir>
+	local label="$1" expected="$2" dir="$3" rc
+	cases=$((cases + 1))
 	CI_ENV_REACH_ROOT="$dir" "$BIN" >"$WORK/out" 2>&1
 	rc=$?
-	if [ "$rc" = "$esperado" ]; then
-		printf 'ok    %-46s rc=%s\n' "$nombre" "$rc"
+	if [ "$rc" = "$expected" ]; then
+		printf 'ok    %-46s rc=%s\n' "$label" "$rc"
 	else
-		printf 'FAIL  %-46s rc=%s (expected %s)\n' "$nombre" "$rc" "$esperado"
+		printf 'FAIL  %-46s rc=%s (expected %s)\n' "$label" "$rc" "$expected"
 		sed 's/^/        /' "$WORK/out"
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 	fi
 }
 
-WF_BUENO='name: ci
+WF_GOOD='name: ci
 jobs:
   control-plane:
     runs-on: ubuntu-latest
@@ -81,8 +81,8 @@ jobs:
     steps:
       - run: echo web'
 
-# EL DEFECTO REAL DE 2026-08-18: las variables las fija un job que NO ejecuta la suite.
-WF_SEPARADO='name: ci
+# THE REAL DEFECT OF 2026-08-18: the variables are set by a job that does NOT run the suite.
+WF_SEPARATE='name: ci
 jobs:
   control-plane:
     runs-on: ubuntu-latest
@@ -90,7 +90,7 @@ jobs:
       CLOUD_CP_INTEGRATION: "1"
       CLOUD_CP_REQUIRE_INTEGRATION: "1"
     steps:
-      - run: echo solo compila
+      - run: echo only compiles
   race-rest:
     runs-on: ubuntu-latest
     steps:
@@ -100,8 +100,8 @@ jobs:
     steps:
       - run: echo web'
 
-# Sólo UNA de las dos que encienden: media dosis NO enciende la suite.
-WF_MEDIO='name: ci
+# Only ONE of the two that turn it on: half a dose does NOT turn the suite on.
+WF_HALF='name: ci
 jobs:
   control-plane:
     runs-on: ubuntu-latest
@@ -112,13 +112,13 @@ jobs:
   race-rest:
     runs-on: ubuntu-latest
     steps:
-      - run: echo nada
+      - run: echo nothing
   web:
     runs-on: ubuntu-latest
     steps:
       - run: echo web'
 
-WF_SIN_SUITE='name: ci
+WF_NO_SUITE='name: ci
 jobs:
   a:
     steps:
@@ -130,29 +130,29 @@ jobs:
     steps:
       - run: echo c'
 
-WF_POCOS='name: ci
+WF_FEW='name: ci
 jobs:
   a:
     steps:
       - run: task test:cloud'
 
-fixture "$WORK/f-ok"        si "$WF_BUENO";     corre "happy path"                            0 "$WORK/f-ok"
-fixture "$WORK/f-sep"       si "$WF_SEPARADO";  corre "set by a job that does NOT run the suite"          1 "$WORK/f-sep"
-fixture "$WORK/f-medio"     si "$WF_MEDIO";     corre "only one of the two enabling variables"       1 "$WORK/f-medio"
-fixture "$WORK/f-sinsuite"  si "$WF_SIN_SUITE"; corre "no job runs test:cloud"                2 "$WORK/f-sinsuite"
-fixture "$WORK/f-pocos"     si "$WF_POCOS";     corre "fewer than 3 jobs"                         2 "$WORK/f-pocos"
-fixture "$WORK/f-sinfuente" no "$WF_BUENO";     corre "no sources: census below the minimum"        2 "$WORK/f-sinfuente"
+fixture "$WORK/f-ok"        yes "$WF_GOOD";     run_case "happy path"                            0 "$WORK/f-ok"
+fixture "$WORK/f-sep"       yes "$WF_SEPARATE";  run_case "set by a job that does NOT run the suite"          1 "$WORK/f-sep"
+fixture "$WORK/f-half"     yes "$WF_HALF";     run_case "only one of the two enabling variables"       1 "$WORK/f-half"
+fixture "$WORK/f-nosuite"  yes "$WF_NO_SUITE"; run_case "no job runs test:cloud"                2 "$WORK/f-nosuite"
+fixture "$WORK/f-few"     yes "$WF_FEW";     run_case "fewer than 3 jobs"                         2 "$WORK/f-few"
+fixture "$WORK/f-nosource" no "$WF_GOOD";     run_case "no sources: census below the minimum"        2 "$WORK/f-nosource"
 
-fixture "$WORK/f-roto"      si "$WF_BUENO"
-printf 'jobs:\n  a: [b\n   c\n' > "$WORK/f-roto/.github/workflows/mainline-ci.yml"
-corre "workflow does not parse" 2 "$WORK/f-roto"
+fixture "$WORK/f-broken"      yes "$WF_GOOD"
+printf 'jobs:\n  a: [b\n   c\n' > "$WORK/f-broken/.github/workflows/mainline-ci.yml"
+run_case "workflow does not parse" 2 "$WORK/f-broken"
 
-mkdir -p "$WORK/f-vacio"
-corre "no workflow to inspect" 2 "$WORK/f-vacio"
+mkdir -p "$WORK/f-empty"
+run_case "no workflow to inspect" 2 "$WORK/f-empty"
 
 echo
-if [ "$fallos" -ne 0 ]; then
-	echo "test-ci-env-reach: $fallos of $casos cases FAIL" >&2
+if [ "$failures" -ne 0 ]; then
+	echo "test-ci-env-reach: $failures of $cases cases FAIL" >&2
 	exit 1
 fi
-echo "test-ci-env-reach: $casos/$casos — gate is red for each defect and green for the happy path"
+echo "test-ci-env-reach: $cases/$cases — gate is red for each defect and green for the happy path"

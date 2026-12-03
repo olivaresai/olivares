@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package vectorindex
@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/redact"
@@ -39,9 +38,6 @@ type pinecone struct {
 	ns     string // Pinecone namespace (default "")
 	doer   Doer
 	to     time.Duration
-
-	mu    sync.Mutex
-	ready bool
 }
 
 func openPinecone(cfg Config) (Backend, error) {

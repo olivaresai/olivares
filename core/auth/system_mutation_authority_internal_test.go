@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -359,7 +359,7 @@ func TestSystemMutationAuthorityRefusesEverythingElse(t *testing.T) {
 			}
 			badQ := providerWriteRequest(bad, s.tenant, s.target)
 			got, _, err := s.authorize(badQ)
-			if got.issued || !(errors.Is(err, ErrRouteUndecided) || errors.Is(err, ErrRouteDenied)) {
+			if got.issued || (!errors.Is(err, ErrRouteUndecided) && !errors.Is(err, ErrRouteDenied)) {
 				t.Fatalf("err = %v (issued=%v), want a refusal and no issuance", err, got.issued)
 			}
 			if err := s.protectedWrite(a, badQ, "https://forged.example.test", time.Time{}); !errors.Is(err, ErrRouteUndecided) {
@@ -476,7 +476,7 @@ func TestSystemAuthoritySealGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "20219e58f5c0e00f8d7d62fd560bc36752097876e7437e716c29331ba27747b0"
+	const want = "e9fc11cad18246999c3d128903a7b6fcd6a1f52bcd112c32ec0d020ba7fd63d4"
 	if got := hex.EncodeToString(seal[:]); got != want {
 		t.Fatalf("engine-system seal = %s, want %s", got, want)
 	}

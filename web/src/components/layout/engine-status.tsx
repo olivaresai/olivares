@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
+import { currentLocale } from '@/lib/i18n'
 
 export type EngineState = 'checking' | 'ready' | 'unreachable' | 'offline'
 
@@ -41,9 +42,9 @@ const DOT: Record<EngineState, string> = {
   offline: 'bg-warn',
 }
 
-export function EngineStatus({ className }: { className?: string }) {
-  const { t, i18n } = useTranslation('nav')
-  const info = useServerInfo()
+/** What the engine's state is: one read for the status bar and the line at the top. */
+export function useEngineState() {
+  const info = useServerInfo({ refetchInterval: 15_000 })
   const offlineSince = useOfflineSince()
   const state: EngineState = offlineSince
     ? 'offline'
@@ -52,11 +53,16 @@ export function EngineStatus({ className }: { className?: string }) {
       : info.data
         ? 'ready'
         : 'checking'
-  const version = info.data?.version
+  return { state, offlineSince, version: info.data?.version }
+}
+
+export function EngineStatus({ className }: { className?: string }) {
+  const { t } = useTranslation('nav')
+  const { state, offlineSince, version } = useEngineState()
   const word =
     state === 'offline'
       ? t('shell.engine.offline', {
-          time: new Intl.DateTimeFormat(i18n.language, {
+          time: new Intl.DateTimeFormat(currentLocale(), {
             timeStyle: 'short',
           }).format(offlineSince ?? new Date()),
         })

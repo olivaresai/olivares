@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { act } from 'react'
@@ -6,14 +6,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import {
   createTestQueryClient,
-  renderIntel,
+  renderIntel as renderWithClient,
   screen,
   waitFor,
   within,
 } from '@/test/intel'
+import { toast } from '@/components/ui/toaster'
 import { ApiError } from '@/lib/api/errors'
+import { authApi } from '@/lib/api/endpoints'
 import { queryKeys } from '@/lib/api'
-import { consoleApi } from '@/features/console/api'
+import { consoleApi, consoleKeys } from '@/features/console/api'
 
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
@@ -33,23 +35,46 @@ vi.mock('@/features/console/engine-restart', () => ({
 import {
   ModulesSettings,
   TurnOnModule,
+  TurnOnPage,
   moduleRowState,
   modulesApi,
   type ModuleSelection,
 } from './modules-settings'
 
+function renderIntel(
+  ui: Parameters<typeof renderWithClient>[0],
+  options?: Parameters<typeof renderWithClient>[1],
+) {
+  const client = options?.queryClient ?? createTestQueryClient()
+  if (client.getQueryData(queryKeys.serverInfo) === undefined) {
+    client.setQueryData(queryKeys.serverInfo, {
+      edition: 'enterprise',
+      licensed_edition: 'business',
+      license: { status: 'valid' },
+    })
+  }
+  return renderWithClient(ui, { ...options, queryClient: client })
+}
+
 const catalog: ModuleSelection = {
   modules: [
-    { name: 'sessions', selected: true, running: true, always_on: true },
-    { name: 'finops', selected: true, running: true },
-    { name: 'inventory', selected: false, running: false },
+    {
+      name: 'sessions',
+      selected: true,
+      running: true,
+      always_on: true,
+      applies_live: true,
+    },
+    { name: 'finops', selected: true, running: true, applies_live: true },
+    { name: 'inventory', selected: false, running: false, applies_live: true },
     {
       name: 'eventing',
       selected: false,
       running: true,
       required_by: ['orchestration'],
+      applies_live: false,
     },
-    { name: 'health', selected: true, running: false },
+    { name: 'health', selected: true, running: false, applies_live: true },
   ],
   running_sessions: 0,
 }
@@ -60,6 +85,68 @@ beforeEach(() => {
 })
 
 describe('Settings > Modules (ARCH C1)', () => {
+  // The real edition answer (no mock of it here: the PLACED_MODULES suite
+  // below reads the same hook from the server's facts).
+  it('omits paid module controls and the activation read until server-info succeeds', async () => {
+    vi.spyOn(authApi, 'serverInfo').mockImplementation(
+      () => new Promise(() => {}),
+    )
+    const activation = vi.spyOn(consoleApi, 'getActivation')
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(consoleKeys.activation(), {
+      addons: [],
+      families: [{ title: 'Regulated Operations', modules: ['sessions'] }],
+    })
+    renderWithClient(<ModulesSettings />, { queryClient })
+    await screen.findByRole('switch', { name: 'Sessions' })
+    expect(screen.queryByRole('switch', { name: 'Cost' })).toBeNull()
+    expect(screen.queryByText('Regulated Operations')).toBeNull()
+    expect(activation).not.toHaveBeenCalled()
+  })
+
+  it('withholds the link to enable dependencies while the licence is pending', () => {
+    vi.spyOn(authApi, 'serverInfo').mockImplementation(
+      () => new Promise(() => {}),
+    )
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(['settings', 'modules'], {
+      modules: [{ name: 'finops', requires: ['inventory'], running: false }],
+    })
+    const select = vi.spyOn(modulesApi, 'select')
+    renderWithClient(<TurnOnPage module="finops" />, { queryClient })
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(select).not.toHaveBeenCalled()
+  })
+
+  it('does not offer to enable a module above the running edition', () => {
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(queryKeys.serverInfo, {
+      version: 'test',
+      engine: 'olivares',
+      setup_required: false,
+      license: { status: 'none', licensee: '' },
+      edition: 'community',
+    })
+    renderIntel(<TurnOnModule module="inventory" />, { queryClient })
+    expect(screen.queryByRole('button', { name: /Turn on/ })).toBeNull()
+    expect(screen.getByText(/Engineer/)).toBeVisible()
+  })
+
+  it('a failed module read offers recovery before turning anything on', async () => {
+    vi.mocked(modulesApi.get).mockRejectedValueOnce(
+      new ApiError(500, 'internal_error', 'internal failure'),
+    )
+    const select = vi.spyOn(modulesApi, 'select')
+    renderIntel(<TurnOnPage module="sessions" />)
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull()
+    expect(screen.queryByText('internal failure')).toBeNull()
+    expect(select).not.toHaveBeenCalled()
+    await userEvent.setup().click(retry)
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeVisible()
+  })
+
   it('says each module’s state from what is chosen and what runs', () => {
     expect(catalog.modules.map(moduleRowState)).toEqual([
       'alwaysOn',
@@ -72,7 +159,8 @@ describe('Settings > Modules (ARCH C1)', () => {
 
   it('lists every module with a line, a switch and its state; always-on cannot be turned off', async () => {
     renderIntel(<ModulesSettings />)
-    const list = await screen.findByRole('list')
+    await screen.findByRole('switch', { name: 'Sessions' })
+    const list = screen.getByRole('region', { name: 'Modules' })
     const sessions = within(list).getByRole('switch', { name: 'Sessions' })
     expect(sessions).toBeChecked()
     expect(sessions).toBeDisabled()
@@ -89,6 +177,27 @@ describe('Settings > Modules (ARCH C1)', () => {
     ).toHaveAccessibleDescription(
       'No changes to apply. Turn a module on or off first.',
     )
+  })
+
+  // V8: a module that is off is dimmed in the list and still says «Off»; the
+  // dimming never carries the meaning alone and never reaches the switch.
+  it('dims a module that is off in the list, keeps its word «Disabled» and its switch', async () => {
+    renderIntel(<ModulesSettings />)
+    await screen.findByRole('switch', { name: 'Inventory' })
+    const list = screen.getByRole('region', { name: 'Modules' })
+    const off = list.querySelector<HTMLElement>('[data-module="inventory"]')!
+    const on = list.querySelector<HTMLElement>('[data-module="finops"]')!
+    expect(off).toHaveAttribute('data-state', 'off')
+    expect(on).toHaveAttribute('data-state', 'on')
+    expect(within(off).getByText('Disabled')).toBeVisible()
+    expect(off.querySelector('[data-slot="module-name"]')).toHaveClass(
+      'text-text-2',
+    )
+    expect(on.querySelector('[data-slot="module-name"]')).toHaveClass(
+      'text-text',
+    )
+    expect(off.className).not.toMatch(/opacity/)
+    expect(within(off).getByRole('switch')).not.toHaveClass('opacity-50')
   })
 
   it('applies the chosen set, waits for the restart, then reads the result', async () => {
@@ -123,126 +232,58 @@ describe('Settings > Modules (ARCH C1)', () => {
     )
   })
 
-  it('warns with the running-session count, read at Apply, before the restart stops them', async () => {
-    const select = vi
-      .spyOn(modulesApi, 'select')
-      .mockResolvedValue({ ...structuredClone(catalog), restarting: true })
-    const user = userEvent.setup()
-    renderIntel(<ModulesSettings />)
-    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
-    // Two sessions started after the page was read: Apply reads the count again.
+  it('applies at once while sessions run: no warning is asked first', async () => {
     vi.mocked(modulesApi.get).mockResolvedValue({
       ...structuredClone(catalog),
       running_sessions: 2,
     })
+    const select = vi
+      .spyOn(modulesApi, 'select')
+      .mockResolvedValue(structuredClone(catalog))
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
     await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(
-      within(dialog).getByText(
-        '2 running sessions stop. Each one can be resumed after the restart.',
-      ),
-    ).toBeInTheDocument()
-    expect(select).not.toHaveBeenCalled()
-    await user.click(
-      within(dialog).getByRole('button', { name: 'Restart and apply' }),
-    )
     await waitFor(() =>
       expect(select).toHaveBeenCalledWith(['finops', 'inventory', 'health']),
     )
-  })
-
-  it('warns for a change only the engine knows restarts it', async () => {
-    // Health waits for a restart, so the engine restarts for any Apply, even one
-    // that only chooses Eventing, which Orchestration already keeps on.
-    vi.mocked(modulesApi.get).mockResolvedValue({
-      ...structuredClone(catalog),
-      running_sessions: 2,
-    })
-    const select = vi
-      .spyOn(modulesApi, 'select')
-      .mockResolvedValue({ ...structuredClone(catalog), restarting: true })
-    const user = userEvent.setup()
-    renderIntel(<ModulesSettings />)
-    await user.click(await screen.findByRole('switch', { name: 'Eventing' }))
-    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(
-      within(dialog).getByText(
-        '2 running sessions stop. Each one can be resumed after the restart.',
-      ),
-    ).toBeInTheDocument()
-    expect(select).not.toHaveBeenCalled()
-  })
-
-  it('warns without a number when the reply leaves the count out', async () => {
-    const select = vi.spyOn(modulesApi, 'select')
-    const user = userEvent.setup()
-    renderIntel(<ModulesSettings />)
-    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
-    const { running_sessions: _, ...without } = structuredClone(catalog)
-    vi.mocked(modulesApi.get).mockResolvedValue(without)
-    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(
-      within(dialog).getByText(
-        'Every running session stops. Each one can be resumed after the restart.',
-      ),
-    ).toBeInTheDocument()
-    expect(select).not.toHaveBeenCalled()
-  })
-
-  it('cancelling the warning applies nothing', async () => {
-    const select = vi.spyOn(modulesApi, 'select')
-    vi.mocked(modulesApi.get).mockResolvedValue({
-      ...structuredClone(catalog),
-      running_sessions: 1,
-    })
-    const user = userEvent.setup()
-    renderIntel(<ModulesSettings />)
-    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
-    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(
-      within(dialog).getByText(
-        '1 running session stops. It can be resumed after the restart.',
-      ),
-    ).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(select).not.toHaveBeenCalled()
-    // Opened from code, the dialog gives focus back to the button that asked.
-    expect(screen.getByRole('button', { name: 'Apply 1 change' })).toHaveFocus()
-  })
-
-  it('warns that running sessions stop when the count cannot be read at Apply', async () => {
-    const select = vi.spyOn(modulesApi, 'select')
-    const user = userEvent.setup()
-    renderIntel(<ModulesSettings />)
-    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
-    vi.mocked(modulesApi.get).mockRejectedValue(new Error('offline'))
-    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(
-      within(dialog).getByText(
-        'Every running session stops. Each one can be resumed after the restart.',
-      ),
-    ).toBeInTheDocument()
-    expect(select).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Restarting the engine…')).toBeNull()
   })
 
   it('a module that holds data says what stops when it is off (holds_data)', async () => {
     vi.spyOn(modulesApi, 'get').mockResolvedValue({
+      running_sessions: 0,
       modules: [
-        { name: 'finops', selected: true, running: true, holds_data: true },
-        { name: 'voice', selected: false, running: false, holds_data: true },
-        { name: 'security', selected: true, running: false, holds_data: true },
-        { name: 'deploy', selected: false, running: false },
+        {
+          name: 'finops',
+          selected: true,
+          running: true,
+          holds_data: true,
+          applies_live: true,
+        },
+        {
+          name: 'voice',
+          selected: false,
+          running: false,
+          holds_data: true,
+          applies_live: true,
+        },
+        {
+          name: 'security',
+          selected: true,
+          running: false,
+          holds_data: true,
+          applies_live: true,
+        },
+        { name: 'deploy', selected: false, running: false, applies_live: true },
         {
           name: 'compliance',
           selected: false,
           running: true,
           holds_data: true,
           required_by: ['reporting'],
+          applies_live: true,
         },
       ],
     })
@@ -294,6 +335,7 @@ describe('Settings > Modules (ARCH C1)', () => {
       presets: [],
     })
     vi.spyOn(modulesApi, 'get').mockResolvedValue({
+      running_sessions: 0,
       modules: [
         {
           name: 'inferenceproxy',
@@ -301,8 +343,9 @@ describe('Settings > Modules (ARCH C1)', () => {
           running: true,
           holds_data: true,
           activated_by: ['addon_airs'],
+          applies_live: true,
         },
-        { name: 'finops', selected: true, running: true },
+        { name: 'finops', selected: true, running: true, applies_live: true },
       ],
     })
     renderIntel(<ModulesSettings />)
@@ -321,6 +364,22 @@ describe('Settings > Modules (ARCH C1)', () => {
     expect(screen.getByRole('button', { name: /apply/i })).toBeDisabled()
   })
 
+  // dev V17 (CONCEPT §4.11, capture 80): «a notice that turning off keeps data» is the
+  // shared Notice, with Apply as its one action, not a hand-drawn box.
+  it('says that turning a module off keeps its data in the shared notice, Apply its action', async () => {
+    renderIntel(<ModulesSettings />)
+    await screen.findByRole('switch', { name: 'Sessions' })
+    const notice = screen
+      .getByText('Turning a module off keeps its data.')
+      .closest('[data-slot="notice"]')
+    expect(notice).not.toBeNull()
+    expect(notice).toHaveAttribute('data-tone', 'neutral')
+    const action = within(notice as HTMLElement).getByRole('button', {
+      name: /apply/i,
+    })
+    expect(action.closest('[data-slot="notice-action"]')).not.toBeNull()
+  })
+
   it('an engine without module selection says so plainly', async () => {
     vi.spyOn(modulesApi, 'get').mockRejectedValue(
       new ApiError(501, 'not_implemented', 'not wired'),
@@ -329,6 +388,65 @@ describe('Settings > Modules (ARCH C1)', () => {
     expect(
       await screen.findByText('Modules cannot be chosen on this engine.'),
     ).toBeInTheDocument()
+  })
+})
+
+describe('a module above this server’s edition (PLACED_MODULES)', () => {
+  // server-info is already answered when the page mounts, as it is in the console.
+  const renderOn = (facts: Record<string, unknown>) => {
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(queryKeys.serverInfo, {
+      version: 'test',
+      engine: 'olivares',
+      setup_required: false,
+      license: { status: 'none', licensee: '' },
+      ...facts,
+    })
+    renderIntel(<ModulesSettings />, { queryClient })
+  }
+  const rowOf = (name: string) =>
+    screen.getByRole('switch', { name }).closest('li')!
+
+  it('a Community server tags an Engineer module and will not turn it on', async () => {
+    renderOn({ edition: 'community' })
+    await screen.findByRole('switch', { name: 'Inventory' })
+    const inventory = rowOf('Inventory')
+    expect(within(inventory).getByText('Olivares AI Engineer')).toBeVisible()
+    expect(within(inventory).getByRole('switch')).toBeDisabled()
+    // One line says what the tag means.
+    expect(screen.getByText(/A module tagged with an edition/)).toBeVisible()
+    // A module the edition does not place stays as it was.
+    expect(within(rowOf('Cost')).queryByText(/Olivares AI/)).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Cost' })).toBeEnabled()
+  })
+
+  it('a module above the edition that is already on can still be turned off', async () => {
+    renderOn({ edition: 'community' })
+    const select = vi
+      .spyOn(modulesApi, 'select')
+      .mockResolvedValue(structuredClone(catalog))
+    const user = userEvent.setup()
+    const health = await screen.findByRole('switch', { name: 'Health' })
+    expect(
+      within(rowOf('Health')).getByText('Olivares AI Engineer'),
+    ).toBeVisible()
+    expect(health).toBeEnabled()
+    await user.click(health)
+    expect(health).not.toBeChecked()
+    // Off in the draft, it can be turned back on before Apply.
+    expect(health).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
+    await waitFor(() => expect(select).toHaveBeenCalledWith(['finops']))
+  })
+
+  it('a server whose license holds the edition shows no tag and no line', async () => {
+    // A commercial build also reads the activation catalog; none here.
+    vi.spyOn(consoleApi, 'getActivation').mockRejectedValue(new Error('none'))
+    renderOn({ edition: 'enterprise', licensed_edition: 'engineer' })
+    await screen.findByRole('switch', { name: 'Inventory' })
+    expect(screen.getByRole('switch', { name: 'Inventory' })).toBeEnabled()
+    expect(within(rowOf('Inventory')).queryByText(/Olivares AI/)).toBeNull()
+    expect(screen.queryByText(/A module tagged with an edition/)).toBeNull()
   })
 })
 
@@ -352,6 +470,47 @@ it('explains Apply after a module read failure', async () => {
   )
 })
 
+it('says a failed read once, as the alert: no status beside it repeats it', async () => {
+  vi.spyOn(modulesApi, 'get').mockRejectedValue(new Error('offline'))
+  renderIntel(<ModulesSettings />)
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The module list could not be read.',
+  )
+  expect(
+    screen
+      .queryAllByRole('status')
+      .filter((s) => s.textContent?.includes('could not be read')),
+  ).toHaveLength(0)
+  // Apply still gives it as its reason.
+  expect(
+    screen.getByRole('button', { name: 'Apply' }),
+  ).toHaveAccessibleDescription('The module list could not be read. Try again.')
+})
+
+it('shows the list loading as skeleton rows, not a spinner over nothing', () => {
+  vi.spyOn(modulesApi, 'get').mockImplementation(() => new Promise(() => {}))
+  renderIntel(<ModulesSettings />)
+  const loading = document.querySelector(
+    '[data-slot="state-block"][data-state="loading"]',
+  )
+  expect(loading).toHaveAttribute('role', 'status')
+})
+
+it('says a failed read with Retry, and Retry reads the list again', async () => {
+  const get = vi
+    .spyOn(modulesApi, 'get')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(structuredClone(catalog))
+  renderIntel(<ModulesSettings />)
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('The module list could not be read.')
+  await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+  expect(
+    await screen.findByRole('switch', { name: /inventory/i }),
+  ).toBeInTheDocument()
+})
+
 it('explains Apply during saving and removes the idle reason when a choice changes', async () => {
   vi.spyOn(modulesApi, 'select').mockImplementation(() => new Promise(() => {}))
   const user = userEvent.setup()
@@ -365,30 +524,21 @@ it('explains Apply during saving and removes the idle reason when a choice chang
   expect(apply).toHaveAccessibleDescription('Saving module selection…')
 })
 
-it('Turn on warns with the running-session count before the restart', async () => {
+it('Turn on applies at once while sessions run: no warning is asked first', async () => {
   vi.mocked(modulesApi.get).mockResolvedValue({
     ...structuredClone(catalog),
     running_sessions: 3,
   })
   const select = vi
     .spyOn(modulesApi, 'select')
-    .mockResolvedValue({ ...structuredClone(catalog), restarting: true })
+    .mockResolvedValue(structuredClone(catalog))
   const user = userEvent.setup()
   renderIntel(<TurnOnModule module="inventory" />)
   await user.click(screen.getByRole('button', { name: 'Turn on Inventory' }))
-  const dialog = await screen.findByRole('dialog')
-  expect(
-    within(dialog).getByText(
-      '3 running sessions stop. Each one can be resumed after the restart.',
-    ),
-  ).toBeInTheDocument()
-  expect(select).not.toHaveBeenCalled()
-  await user.click(
-    within(dialog).getByRole('button', { name: 'Restart and apply' }),
-  )
   await waitFor(() =>
     expect(select).toHaveBeenCalledWith(['finops', 'health', 'inventory']),
   )
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('Turn on applies at once when no session runs', async () => {
@@ -402,6 +552,94 @@ it('Turn on applies at once when no session runs', async () => {
     expect(select).toHaveBeenCalledWith(['finops', 'health', 'inventory']),
   )
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+describe('what a module change does now, as the engine answers it', () => {
+  const savedForNextStart = new ApiError(
+    503,
+    'modules_restart_unavailable',
+    'The module change is saved. It applies the next time the engine starts; no running session was stopped.',
+  )
+  beforeEach(() => {
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.error).mockClear()
+  })
+
+  it('applied at once: says so, and that no session stopped', async () => {
+    vi.spyOn(modulesApi, 'select').mockResolvedValue(structuredClone(catalog))
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
+    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Applied. No session was stopped.',
+        undefined,
+      ),
+    )
+    expect(screen.queryByText('Restarting the engine…')).toBeNull()
+  })
+
+  it('saved for the next start: says so as an alert and reads the list again', async () => {
+    vi.spyOn(modulesApi, 'select').mockRejectedValue(savedForNextStart)
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
+    const reads = vi.mocked(modulesApi.get).mock.calls.length
+    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Saved. It applies the next time the engine starts; no running session was stopped.',
+    )
+    // The list is read again after the answer: Apply reads nothing before it.
+    await waitFor(() =>
+      expect(vi.mocked(modulesApi.get).mock.calls.length).toBeGreaterThan(
+        reads,
+      ),
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('applied at once: re-reads server-info, so the navigation and the module’s page follow it without a reload', async () => {
+    vi.spyOn(modulesApi, 'select').mockResolvedValue(structuredClone(catalog))
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const user = userEvent.setup()
+    renderIntel(<TurnOnModule module="inventory" />, { queryClient })
+    await user.click(screen.getByRole('button', { name: 'Turn on Inventory' }))
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: queryKeys.serverInfo,
+      }),
+    )
+    expect(screen.queryByText('Restarting the engine…')).toBeNull()
+  })
+
+  it('not saved: says nothing changed as an alert', async () => {
+    vi.spyOn(modulesApi, 'select').mockRejectedValue(
+      new ApiError(503, 'modules_not_recorded', 'not recorded'),
+    )
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    await user.click(await screen.findByRole('switch', { name: 'Inventory' }))
+    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The module selection could not be saved. Nothing changed.',
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('Turn on saved for the next start: says so in place of the button', async () => {
+    vi.spyOn(modulesApi, 'select').mockRejectedValue(savedForNextStart)
+    const user = userEvent.setup()
+    renderIntel(<TurnOnModule module="inventory" />)
+    await user.click(screen.getByRole('button', { name: 'Turn on Inventory' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Saved. It applies the next time the engine starts; no running session was stopped.',
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Turn on Inventory' }),
+    ).toBeNull()
+  })
 })
 
 describe('when the restart does not end cleanly', () => {
@@ -456,5 +694,242 @@ describe('when the restart does not end cleanly', () => {
     expect(
       await screen.findByText('Still restarting. Reload the page.'),
     ).toBeInTheDocument()
+  })
+})
+
+describe('says before a change whether it applies now or at the next start (applies_live)', () => {
+  const live: ModuleSelection = {
+    modules: [
+      { name: 'finops', selected: false, running: false, applies_live: true },
+      { name: 'eventing', selected: true, running: true, applies_live: false },
+      {
+        name: 'health',
+        selected: false,
+        running: false,
+        applies_live: undefined as unknown as boolean,
+      },
+    ],
+    running_sessions: 1,
+  }
+  beforeEach(() => {
+    vi.mocked(modulesApi.get).mockResolvedValue(structuredClone(live))
+  })
+
+  it('a row that will change says when its change applies', async () => {
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    const cost = await screen.findByRole('switch', { name: 'Cost' })
+    const costRow = cost.closest('li')!
+    // Nothing is said before the row changes.
+    expect(within(costRow).queryByText('Applies now')).toBeNull()
+    await user.click(cost)
+    expect(within(costRow).getByText('Applies now')).toBeInTheDocument()
+    const eventing = screen.getByRole('switch', { name: 'Eventing' })
+    await user.click(eventing)
+    expect(
+      within(eventing.closest('li')!).getByText('Applies at the next start'),
+    ).toBeInTheDocument()
+    // Turned back, the row says nothing again.
+    await user.click(cost)
+    expect(within(costRow).queryByText('Applies now')).toBeNull()
+  })
+
+  it('a save that also changes a module applied at the next start waits as a whole: every pending row says so', async () => {
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    const cost = await screen.findByRole('switch', { name: 'Cost' })
+    await user.click(cost)
+    expect(
+      within(cost.closest('li')!).getByText('Applies now'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('switch', { name: 'Eventing' }))
+    expect(
+      within(cost.closest('li')!).getByText('Applies at the next start'),
+    ).toBeInTheDocument()
+    expect(within(cost.closest('li')!).queryByText('Applies now')).toBeNull()
+  })
+
+  it('an engine that does not say when a change applies: the row says nothing about it', async () => {
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    const health = await screen.findByRole('switch', { name: 'Health' })
+    await user.click(health)
+    const row = health.closest('li')!
+    expect(within(row).queryByText('Applies now')).toBeNull()
+    expect(within(row).queryByText('Applies at the next start')).toBeNull()
+  })
+
+  it('a module’s own page says when Turn on applies, before it is pressed', async () => {
+    const { unmount } = renderIntel(<TurnOnPage module="finops" />)
+    expect(
+      await screen.findByRole('button', { name: 'Turn on' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Applies now')).toBeInTheDocument()
+    unmount()
+    vi.mocked(modulesApi.get).mockResolvedValue({
+      running_sessions: 0,
+      modules: [
+        {
+          name: 'eventing',
+          selected: false,
+          running: false,
+          applies_live: false,
+        },
+      ],
+    })
+    renderIntel(<TurnOnPage module="eventing" />)
+    expect(
+      await screen.findByText('Applies at the next start'),
+    ).toBeInTheDocument()
+  })
+})
+
+// V16: the modules are grouped by the area of their page, one boxed list per area,
+// each row with its switch; a Business module is tagged and never shows On on Community.
+describe('Settings > Modules: groups by area, Business tagged', () => {
+  const renderWith = (
+    modules: ModuleSelection['modules'],
+    facts: Record<string, unknown> = {},
+    activation?: Awaited<ReturnType<typeof consoleApi.getActivation>>,
+  ) => {
+    vi.spyOn(modulesApi, 'get').mockResolvedValue({
+      running_sessions: 0,
+      modules,
+    })
+    // A Community build answers 501 here; a Business build answers families.
+    // Mocked in every case so the block does not depend on the environment.
+    if (activation) {
+      vi.spyOn(consoleApi, 'getActivation').mockResolvedValue(activation)
+    } else {
+      vi.spyOn(consoleApi, 'getActivation').mockRejectedValue(
+        new ApiError(501, 'not_implemented', 'not in this build'),
+      )
+    }
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(queryKeys.serverInfo, {
+      version: 'test',
+      engine: 'olivares',
+      setup_required: false,
+      license: { status: 'none', licensee: '' },
+      edition: 'community',
+      ...facts,
+    })
+    renderIntel(<ModulesSettings />, { queryClient })
+  }
+  const areaOf = (switchName: string | RegExp) =>
+    screen
+      .getByRole('switch', { name: switchName })
+      .closest('section')!
+      .querySelector('h3')!.textContent
+
+  it('lists each module under the area of its page, in the order of the navigation, and a module with no page under System', async () => {
+    renderWith([
+      {
+        name: 'sessions',
+        selected: true,
+        running: true,
+        always_on: true,
+        applies_live: true,
+      },
+      {
+        name: 'no-such-page-module',
+        selected: false,
+        running: false,
+        applies_live: true,
+      },
+    ])
+    await screen.findByRole('switch', { name: 'Sessions' })
+    expect(areaOf('Sessions')).toBe('AI')
+    expect(areaOf(/no.such.page.module/i)).toBe('System & settings')
+    const headings = within(screen.getByRole('region', { name: 'Modules' }))
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent)
+    expect(headings).toEqual(['AI', 'System & settings'])
+  })
+
+  it('lists every module once, none dropped for want of an area', async () => {
+    renderWith(structuredClone(catalog).modules)
+    await screen.findByRole('switch', { name: 'Sessions' })
+    expect(
+      within(screen.getByRole('region', { name: 'Modules' })).getAllByRole(
+        'switch',
+      ),
+    ).toHaveLength(catalog.modules.length)
+  })
+
+  it('tags a Business module on Community, off and unable to be turned on', async () => {
+    renderWith([
+      { name: 'adoption', selected: false, running: false, applies_live: true },
+    ])
+    const adoption = (
+      await screen.findByRole('switch', { name: 'Adoption' })
+    ).closest('li')!
+    expect(within(adoption).getByText('Olivares AI Business')).toBeVisible()
+    expect(within(adoption).getByRole('switch')).not.toBeChecked()
+    expect(within(adoption).getByRole('switch')).toBeDisabled()
+    expect(within(adoption).queryByText('On')).toBeNull()
+  })
+
+  it('tags a module with the family that sells it, and no other row', async () => {
+    renderWith(
+      [
+        { name: 'finops', selected: true, running: true, applies_live: true },
+        {
+          name: 'sessions',
+          selected: true,
+          running: true,
+          always_on: true,
+          applies_live: true,
+        },
+      ],
+      { edition: 'business' },
+      {
+        edition: 'business',
+        restart_required: false,
+        addons: [],
+        presets: [],
+        families: [
+          {
+            key: 'regulated',
+            title: 'Regulated Operations',
+            addons: [],
+            active: [],
+            modules: ['finops'],
+          },
+        ],
+      },
+    )
+    const finops = (
+      await screen.findByRole('switch', { name: 'Cost' })
+    ).closest('li')!
+    expect(
+      await within(finops).findByText('Regulated Operations'),
+    ).toBeVisible()
+    const sessions = screen
+      .getByRole('switch', { name: 'Sessions' })
+      .closest('li')!
+    expect(within(sessions).queryByText('Regulated Operations')).toBeNull()
+  })
+
+  it('shows no family badge on a Community build, which makes no activation read', async () => {
+    renderWith([
+      { name: 'finops', selected: true, running: true, applies_live: true },
+      {
+        name: 'sessions',
+        selected: true,
+        running: true,
+        always_on: true,
+        applies_live: true,
+      },
+    ])
+    await screen.findByRole('switch', { name: 'Cost' })
+    // The read is disabled on Community (modules-settings.tsx:217-222), so it is never made.
+    expect(vi.mocked(consoleApi.getActivation)).not.toHaveBeenCalled()
+    expect(screen.queryByText('Regulated Operations')).toBeNull()
+    expect(
+      within(
+        screen.getByRole('switch', { name: 'Cost' }).closest('li')!,
+      ).queryByText(/Regulated|Identity|Compliance/),
+    ).toBeNull()
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -68,11 +68,9 @@ type Route = permcensus.Route
 func build() *Inventory { return permcensus.Build(allModules()) }
 
 func invocationInventory() (*Inventory, error) {
-	if !permcensus.Business {
-		return build(), nil
-	}
-	// The native composition owns private registrars and configured edition seams.
-	// Its own compiler-reported tags keep this subprocess on exactly the same build.
+	// The native composition owns private registrars and configured edition seams
+	// (agenttools and observabilityStandIn in Community, configured licensed modules
+	// in Business). Its own compiler-reported tags keep this subprocess on the same build.
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return nil, fmt.Errorf("cannot determine the compiled engine build tags")
@@ -83,13 +81,18 @@ func invocationInventory() (*Inventory, error) {
 			tags = setting.Value
 		}
 	}
-	if tags == "" {
-		return nil, fmt.Errorf("Business inventory has no compiler-reported build tags")
+	if permcensus.Business && tags == "" {
+		return nil, fmt.Errorf("Olivares AI Business inventory has no compiler-reported build tags") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Olivares AI Business
 	}
 	// #nosec G204 -- the program is the literal "go" and every argument is fixed except the
 	// tag list, which the compiler stamped into this very binary (debug.ReadBuildInfo);
 	// no flag, environment or operator input reaches argv. This is a developer tool.
-	cmd := exec.Command("go", "run", "-tags="+tags, ".", "openapi", "--permission-inventory")
+	var cmd *exec.Cmd
+	if tags != "" {
+		cmd = exec.Command("go", "run", "-tags="+tags, ".", "openapi", "--permission-inventory") // #nosec G204 -- compiler-stamped -tags only
+	} else {
+		cmd = exec.Command("go", "run", ".", "openapi", "--permission-inventory")
+	}
 	cmd.Stderr = os.Stderr
 	b, err := cmd.Output()
 	if err != nil {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,7 +25,9 @@ func TestSuperadminCLILifecycle(t *testing.T) {
 	// Seed two superadmins (A + B) into the default SQLite file, then release the
 	// single-writer file so the CLI can open it.
 	prepareCompositionTestBoot(t)
-	eng, err := boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Logger: slog.Default()})
+	// A version, as every real boot has: a build that links login enforcement refuses to
+	// observe the login capability of an artifact with no version.
+	eng, err := boot(ctx, bootConfig{DataDir: dir, Engine: "sqlite", Version: "test", Logger: slog.Default()})
 	if err != nil {
 		t.Fatalf("boot: %v", err)
 	}

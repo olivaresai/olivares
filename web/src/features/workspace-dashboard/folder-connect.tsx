@@ -1,12 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { useId } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { CodeLine } from '@/components/ui/code-line'
-import { CopyButton } from '@/components/ui/copy-button'
+import { CopyIcon, CopyStatus } from '@/components/ui/copy-button'
+import type { CopyState } from '@/components/ui/use-copy'
+import { copySecret } from '@/features/vault/clipboard'
 import { ApiError } from '@/lib/api/errors'
 import { formatShortDateTime } from '@/lib/format'
 import {
@@ -21,7 +23,7 @@ const KEY_FILE = 'olivares-folder.key'
 /** The server answers 404 where it does not serve SFTP and 403 where the person may not read
  * and write the folder: in both the card is not there. */
 const absent = (error: unknown) =>
-  error instanceof ApiError && (error.status === 404 || error.status === 403)
+  error instanceof ApiError && (error.isNotFound || error.isForbiddenOrEdition)
 
 /** An IPv6 host needs its brackets in a user@host:path. */
 const hostOf = (hostname: string) =>
@@ -43,6 +45,12 @@ export function FolderConnect({
   const { t } = useTranslation('workspaceDashboard')
   const headingId = useId()
   const keyId = useId()
+  const [copyState, setCopyState] = useState<CopyState>('idle')
+  useEffect(() => {
+    if (copyState === 'idle') return
+    const timer = window.setTimeout(() => setCopyState('idle'), 4000)
+    return () => window.clearTimeout(timer)
+  }, [copyState])
   const status = useQuery({
     queryKey: keys.folderSftp(tenant, folderRef),
     queryFn: ({ signal }) => api.folderSftp(folderRef, { tenant, signal }),
@@ -107,11 +115,20 @@ export function FolderConnect({
               <label htmlFor={keyId} className="text-overline text-text-3">
                 {t('connect.privateKey')}
               </label>
-              <CopyButton
-                text={() => cred.private_key}
+              <CopyIcon
+                state={copyState}
                 label={t('connect.copyKey')}
-                copiedLabel={t('connect.copied')}
-                failedLabel={t('connect.copyFailed')}
+                onCopy={() => {
+                  void copySecret(cred.private_key).then((copied) =>
+                    setCopyState(copied ? 'copied' : 'failed'),
+                  )
+                }}
+              />
+              <CopyStatus
+                state={copyState}
+                copied={t('connect.copied')}
+                failed={t('connect.copyFailed')}
+                showFailure
               />
             </div>
             <textarea
@@ -121,7 +138,7 @@ export function FolderConnect({
               spellCheck={false}
               value={cred.private_key}
               onFocus={(e) => e.currentTarget.select()}
-              className="w-full rounded-ctl border border-ctl-border bg-background px-3 py-2 font-mono text-mono-s outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="w-full rounded-ctl border border-ctl-border bg-background px-3 py-2 font-mono text-mono-s outline-none focus-ring"
             />
             <p className="text-caption text-text-2">
               {t('connect.keyHint', { file: KEY_FILE })}

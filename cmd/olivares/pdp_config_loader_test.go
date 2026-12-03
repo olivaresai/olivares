@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -47,6 +47,20 @@ const pdpForbidSecret = `forbid(principal, action, resource) when { resource.sen
 // depends on the ambient process environment. An unset key reads as "".
 func pdpGetenv(env map[string]string) func(string) string {
 	return func(key string) string { return env[key] }
+}
+
+// pdpVerdict is the loader's answer to env where the build carries the Open Policy Agent
+// adapter: want. A build without it (the Community export, EDITIONS R21) answers an opa engine
+// before reading its settings: a Community build runs its offline command with the native
+// engine alone (no option, no error), and any other edition is refused (errPDPOPANotInBuild).
+func pdpVerdict(env map[string]string, want error) error {
+	if !strings.EqualFold(strings.TrimSpace(env["OLIVARES_PDP_ENGINE"]), "opa") || governance.OPAAdapterInBuild() {
+		return want
+	}
+	if thisEdition.name == "community" {
+		return nil
+	}
+	return errPDPOPANotInBuild
 }
 
 // pdpCaptureLog returns a logger whose every record is retained for inspection.
@@ -142,6 +156,11 @@ func TestGovernancePDPValidConfigurationsAreRetained(t *testing.T) {
 			"OLIVARES_PDP_OPA_PATH": "authz.allow"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// A build without the Open Policy Agent adapter (the Community export, EDITIONS R21)
+			// runs an offline command with the native engine alone for an opa engine: no option.
+			if strings.EqualFold(strings.TrimSpace(tc.env["OLIVARES_PDP_ENGINE"]), "opa") && !governance.OPAAdapterInBuild() {
+				tc.want = 0
+			}
 			opts, err := loadGovernancePDP(pdpGetenv(tc.env), discardLog())
 			if err != nil {
 				t.Fatalf("valid configuration was rejected: %v", err)
@@ -219,6 +238,7 @@ func TestGovernancePDPInvalidConfigurationsAreClassified(t *testing.T) {
 			errPDPEngineUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			tc.want = pdpVerdict(tc.env, tc.want)
 			opts, err := loadGovernancePDP(pdpGetenv(tc.env), discardLog())
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
@@ -272,6 +292,16 @@ func TestGovernancePDPDiagnosticsOmitOperatorValues(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			log, captured := pdpCaptureLog()
 			_, err := loadGovernanceOptions(pdpGetenv(tc.env), log)
+			if err == nil && pdpVerdict(tc.env, errPDPEngineUnsupported) == nil {
+				// A Community build without the adapter reads none of these settings and only
+				// warns; the warning must not echo them either.
+				for _, marker := range tc.markers {
+					if strings.Contains(captured.String(), marker) {
+						t.Errorf("loader log exposes %q: %s", marker, captured.String())
+					}
+				}
+				return
+			}
 			if err == nil {
 				t.Fatal("invalid configuration returned no error")
 			}
@@ -410,6 +440,14 @@ func TestInvalidExplicitPDPConfigIsNotSilentlyAccepted(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts, err := loadGovernanceOptions(pdpGetenv(tc.env), discardLog())
+			if err == nil && pdpVerdict(tc.env, errPDPEngineUnsupported) == nil {
+				// A Community build without the adapter runs an offline command with the native
+				// engine alone, and says so; it returns no option of an engine it does not carry.
+				if len(opts) != 0 {
+					t.Fatalf("a build without the adapter returned %d option(s) for an opa engine", len(opts))
+				}
+				return
+			}
 			if err == nil {
 				t.Fatalf("invalid explicit PDP configuration was accepted: %d option(s), nil error", len(opts))
 			}

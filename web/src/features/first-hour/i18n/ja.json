@@ -5,7 +5,14 @@
     "grok": "Grok Build",
     "opencode": "OpenCode",
     "gemini-cli": "Gemini CLI",
-    "cursor": "Cursor CLI"
+    "cursor": "Cursor CLI",
+    "antigravity": "Antigravity",
+    "mistral-vibe": "Mistral Vibe",
+    "muse-code": "Muse Code",
+    "qwen-code": "Qwen Code",
+    "kimi-code": "Kimi Code",
+    "glm-agent": "GLM Agent",
+    "github-copilot": "GitHub Copilot"
   },
   "status": {
     "installed": "インストール済み",
@@ -13,6 +20,7 @@
     "signedIn": "サインイン済み",
     "signedInAs": "{{account}} としてサインイン済み",
     "notSignedIn": "未サインイン",
+    "checking": "サインインを確認中…",
     "usesKey": "APIキーを使用: {{name}}",
     "usesLocal": "ローカルのモデルサーバーを使用: {{name}}",
     "keyRefused": "APIキー {{name}} が拒否されました。プロバイダーで置き換えてください。",
@@ -20,6 +28,7 @@
   },
   "actions": {
     "install": "インストール",
+    "installTool": "{{tool}} をインストール",
     "installing": "インストール中…",
     "retry": "再試行",
     "cancel": "キャンセル",
@@ -50,15 +59,25 @@
     "methods": {
       "opencode": "OpenCode Zen と無料モデル (APIキー)",
       "opencode-go": "OpenCode Go (APIキー)",
-      "chatgpt-headless": "ChatGPT Pro/Plus (ブラウザーなし)"
-    }
+      "chatgpt-headless": "ChatGPT Pro/Plus (ブラウザーなし)",
+      "oauth-personal": "Google アカウント",
+      "oauth-business": "Gemini Enterprise（組織アカウント）",
+      "agent-platform": "Vertex AI（Google Cloud プロジェクト）"
+    },
+    "gcpProjectLabel": "Google Cloud プロジェクト ID",
+    "gcpProjectHint": "Gemini Enterprise と Vertex AI では必須です。",
+    "gcpLocationLabel": "Google Cloud リージョン",
+    "gcpLocationHint": "任意（例: global または us-central1）。",
+    "redirectUrlLabel": "ブラウザのコールバック URL",
+    "redirectUrlHint": "Google でアクセスを許可すると、お使いのコンピュータでは読み込まれない localhost アドレスがブラウザで開きます。アドレスバーから URL 全体をコピーして、ここに貼り付けてください。"
   },
   "errors": {
     "status": "ツールの状態を読み取れませんでした。",
     "install": "インストールが完了しませんでした: {{error}}",
     "signIn": "サインインが完了しませんでした。もう一度始めてください。",
     "start": "セッションを開始できませんでした: {{error}}",
-    "needsApproval": "このデプロイでは、確認なしでコマンドを実行するには 2 人目の承認が必要です。代わりに編集のみで始めてください:"
+    "needsApproval": "このデプロイでは、確認なしでコマンドを実行するには 2 人目の承認が必要です。代わりに編集のみで始めてください:",
+    "readsFolderOnly": "このフォルダーは読み取れますが、変更できません。読み取り専用で開始してください:"
   },
   "steps": {
     "install": {
@@ -70,8 +89,7 @@
     },
     "signIn": {
       "title": "サインインする",
-      "body": "Claude または ChatGPT のサブスクリプションを使います。ログインはこのサーバー上の、ツールが保管する場所に残ります。",
-      "waiting": "まずツールをインストールしてください。"
+      "body": "Claude または ChatGPT のサブスクリプションを使います。ログインはこのサーバー上の、ツールが保管する場所に残ります。"
     },
     "start": {
       "title": "セッションを開始",
@@ -79,38 +97,71 @@
     },
     "progress": "3 件中 {{done}} 件完了"
   },
+  "workStart": {
+    "title": "何に取り組みますか？",
+    "body": "フォルダーを選ぶか、フォルダーなしで始めます。"
+  },
   "start": {
     "tool": "ツール",
     "notReady": "{{tool}} はまだ開始できません。",
     "folder": "フォルダー",
     "folderHint": "このサーバー上のフォルダーです。",
+    "folderHintGiven": "このサーバーに登録済みのフォルダーのパスです。新しいフォルダーは管理者が登録します。",
     "folderChoose": "フォルダーを選択",
     "folderNew": "このセッション用の新しいフォルダー",
     "folderTyped": "別のフォルダー…",
     "readingFolder": "前回のセッションのフォルダーを読み込んでいます…",
     "prompt": "最初のメッセージ (任意)",
     "promptPlaceholder": "最初に何をしますか?",
+    "documents": "ドキュメント",
+    "attachDocument": "ドキュメントを添付",
+    "removeDocument": "{{name}} を外す",
+    "savingDocument": "{{name}} をフォルダーに保存中 ({{n}}/{{total}})…",
+    "documentFailed": "{{name}} をフォルダーに保存できませんでした ({{reason}})。",
+    "documentsNeedFolder": "ドキュメントは、自分のフォルダーの現在のチェックアウトで作業するときに添付できます。",
+    "documentsMessage": "添付したドキュメント (フォルダーに保存済み):",
+    "documentsAdded": "最初のメッセージに追加されます:",
+    "documentsKept": "フォルダーに保存済み: {{paths}}。",
+    "documentsReadOnly": "このフォルダーは読み取り専用です。ドキュメントは、セッションが書き込めるフォルダーで作業するときに添付できます。",
+    "documentsWaiting": "開始は添付ドキュメントを待っています。ドキュメントを保存できるフォルダーを選ぶか、ドキュメントを外してください。",
+    "documentWaiting": "{{size}} · 待機中",
+    "documentsNeedWords": "ドキュメントで何をするかを短く書いてください。セッション名は書いた内容から付けられます。",
+    "moreHeldDocuments": "添付したドキュメントを残すにはここで開始してください。その他のオプションを開くには、ドキュメントを削除してください。",
+    "moreHeldFolder": "入力したフォルダーを使うにはここで開始してください。その他のオプションを開くには、フォルダー一覧から選んでください。",
+    "documentTooLarge": "{{name}} はこのフォルダーの 1 ファイルあたりの上限 {{size}} を超えているため、添付されませんでした。",
+    "documentAttachedTwice": "{{name}} はすでに添付されています。",
     "more": "その他のオプション",
     "permission": "エージェントに許可すること",
     "start": "開始",
     "starting": "開始中…",
+    "startSession": "セッションを開始",
     "needTool": "まずツールをインストールしてサインインしてください。",
     "dialogTitle": "新しいセッション",
     "dialogDescription": "ツールを選び、やることを伝えます。",
+    "keyToStart": "<key/> で開始",
     "advanced": "詳細な起動オプション",
     "secrets": "環境変数としてのシークレット",
-    "secretsHint": "セッションは、選んだ保管庫のシークレットを指定した変数から読み取ります。値が表示・記録されたり、フォルダーに書き込まれたりすることはありません。",
+    "secretsHint": "エージェントが使用し、誰も読み取りません。セッションは、選んだシークレットを指定した変数で受け取ります。値が表示・記録されたり、フォルダーに書き込まれたりすることはありません。",
     "secretsNone": "セッション用シークレットはまだありません。env/ で始まる名前で追加してください。",
     "secretUse": "このセッションに {{name}} を渡す",
     "secretVariable": "{{name}} の変数",
     "secretsManage": "セッション用シークレットを管理",
+    "grantsHint": "管理者が追加したプロバイダーを使う Claude Code、Codex、OpenCode、Antigravity のセッションと、Claude Code、Codex、OpenCode、Cursor CLI 自身のサインインのセッションで利用できます。ほかのツールには渡されません。",
+    "grantsVariable": "{{name}} の変数",
+    "grantsAddress": "{{name}} を使用するアドレス",
+    "grantsNoAddress": "{{name}} は、使用する HTTPS アドレスを指定するまで付与できません。",
+    "grantsRegister": "付与できるようにする",
+    "grantsPerson": "{{name}} を付与する相手",
+    "grantsChoose": "人を選択",
+    "grantsAdd": "付与",
     "credentials": "管理されたクレデンシャル（Business）",
-    "credentialsHint": "セッションは選んだクレデンシャルを、エンジンが動かすヘルパーを通して使います。封印された値がセッションに渡ることはありません。Olivares Business が必要です。",
+    "credentialsHint": "エージェントが使用し、誰も読み取りません。セッションは選んだクレデンシャルを、エンジンが動かすヘルパーを通して使います。封印された値がセッションに渡ることはありません。Olivares AI Business が必要です。",
     "credentialsNone": "管理されたクレデンシャルはまだありません。credential/ で始まる名前で追加してください。",
     "credentialUse": "このセッションに {{name}} を与える",
     "credentialsManage": "管理されたクレデンシャルを管理",
     "listUnavailable": "エンジンがシークレット一覧に応答しませんでした。今は何も選択できません。",
     "openTools": "AI ツールを開く",
+    "askAdmin": "管理者に準備を依頼してください。",
     "model": "モデル",
     "providerDefault": "既定 ({{model}})",
     "nativeDefault": "{{tool}} の既定",
@@ -123,14 +174,24 @@
     "profileNeedsKey": "キーが必要",
     "foldersUnreadable": "登録済みのフォルダーを読み込めませんでした。このサーバー上のフォルダーのパスを入力してください。",
     "folderPermission": "{{name}}で開始します（このフォルダーの既定）。",
-    "autoAsks": "{{tool}}には自動モードがないため、操作ごとに確認します。"
+    "autoAsks": "{{tool}}には自動モードがないため、操作ごとに確認します。",
+    "worktreeCheckout": "現在のチェックアウト",
+    "worktreeNew": "新しいワークツリー",
+    "worktreeFrom": "開始位置",
+    "worktreeFromHint": "ブランチまたはコミット（任意）",
+    "worktreeNewHint": "セッションは別フォルダー内の専用ブランチで作業します。現在のチェックアウトはそのままです。",
+    "worktreeLegend": "作業コピー",
+    "personalPermission": "{{name}}で開始します（あなたの既定）。",
+    "acpRegistry": "ACP レジストリ"
   },
   "composer": {
     "toolPill": "ツールとアカウント: {{value}}",
     "modelPill": "モデル: {{value}}",
-    "effortPill": "推論レベル: {{value}}",
+    "modelEffortPill": "モデル: {{model}}、推論レベル {{effort}}",
     "folderPill": "フォルダー: {{value}}",
-    "moreOptions": "その他のオプション"
+    "moreOptions": "その他のオプション",
+    "accessPill": "エージェントに許可すること: {{value}}",
+    "worktreePill": "作業コピー: {{value}}"
   },
   "lists": {
     "foldersTruncated": "登録済みフォルダー：{{count}} 件読み込み済み。ほかにもあります。",
@@ -144,6 +205,14 @@
     "auto": "自動",
     "full": "フルアクセス"
   },
+  "permissionShort": {
+    "editsOnly": "編集",
+    "editsAndCommands": "編集と実行",
+    "readOnly": "読み取り専用",
+    "ask": "確認",
+    "auto": "自動",
+    "full": "フル"
+  },
   "next": {
     "title": "次のステップ (必要になったら)",
     "invite": "ユーザーを招待",
@@ -153,6 +222,14 @@
     "budgets": "予算を設定",
     "cli": "olivares コマンドラインを使う",
     "cliHint": "このサーバーには olivares コマンドがすでにインストールされています。別のコンピューターからは次のコマンドでインストールします:"
+  },
+  "passkeyOffer": {
+    "body": "次回はパスキーでサインインできます。パスワードの代わりに指紋、顔、または画面ロックを使います。",
+    "add": "パスキーを追加",
+    "notNow": "後で",
+    "added": "パスキーを追加しました。次回はこれでサインインできます。",
+    "failed": "パスキーを追加できませんでした。もう一度試すか、後で設定から追加してください。",
+    "unknown": "パスキーを確認できませんでした。追加されている可能性があります。別のパスキーを追加する前に設定を確認してください。"
   },
   "permissionSummary": {
     "readOnly": "読み取りと計画のみ。変更はすべて拒否されます。",
@@ -165,6 +242,9 @@
   "bring": {
     "title": "フォルダーを取り込む",
     "body": "お使いのツールがすでに作業したフォルダーを、各ツール自身のプロジェクトパスと日付の記録から読み取ります。確認するまで何も登録されません。",
+    "offer_other": "ツールがすでに作業したフォルダーが {{count}} 件あります。",
+    "review": "確認",
+    "conversationsOffer_other": "ツールにすでにある最近の会話が {{count}} 件あります。",
     "error": "ツールのフォルダーを検索できませんでした。",
     "unreadable": "{{tool}} の記録を読み取れませんでした。代わりにフォルダーを手動で追加してください。",
     "cols": {
@@ -185,5 +265,12 @@
     "failed": "登録できませんでした。",
     "toast": "登録済み: {{n}}",
     "result": "登録: {{imported}} 件。スキップ: {{skipped}} 件。"
+  },
+  "engineKey": {
+    "offer": "このサーバーには {{variable}} に {{tool}} のキーがあります。",
+    "use": "このキーを自分のセッションに使う",
+    "done": "{{tool}} はサーバーのキーを使って、あなた自身のアカウントで動作するようになりました。",
+    "perPerson": "このサーバーでは、各自が自分のアカウントでサインインします。",
+    "yourAccounts": "あなたのアカウント"
   }
 }

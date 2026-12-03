@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -158,11 +158,11 @@ func (m *Module) handleSweep(w http.ResponseWriter, r *http.Request, mc api.Modu
 	}
 	// materialize break-glass expiry too. The set of stored-active grants is
 	// tiny (activation enforces one at a time), so a single bounded pass suffices.
-	if n, err := m.sweepBreakGlass(w, r, mc); err != nil {
+	n, err := m.sweepBreakGlass(w, r, mc)
+	if err != nil {
 		return // sweepBreakGlass already wrote the error
-	} else {
-		report.BreakGlassExpired = n
 	}
+	report.BreakGlassExpired = n
 	grantReport, err := m.SweepGrantExpiry(r.Context(), mc.Tenant)
 	if err != nil {
 		writeStoreError(w, err)

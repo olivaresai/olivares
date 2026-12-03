@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package ai.olivares.client;
@@ -43,9 +43,8 @@ import java.util.function.LongConsumer;
  */
 public abstract class ClientCore {
 
-    /** The SDK's own semantic version. Pre-1.0 while the product is pre-1.0; from
-     *  GA on, the MAJOR tracks the API contract major ({@link ApiMetadata#API_VERSION}). */
-    public static final String VERSION = "0.1.0";
+    /** The SDK version. Its major follows the API contract major ({@link ApiMetadata#API_VERSION}). */
+    public static final String VERSION = "1.0.0";
 
     private static final System.Logger LOG = System.getLogger("ai.olivares.client");
     private static final long BODY_LIMIT = 64L << 20; // 64 MiB, like the other SDKs

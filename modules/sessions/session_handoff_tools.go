@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -140,7 +140,7 @@ func (m *Module) readGeminiHandoff(ctx context.Context, tenant model.TenantID, r
 	if sid == "" || !claudeSessionIDPattern.MatchString(sid) {
 		return handoffConversation{}, errNoClaudeSessionID
 	}
-	if err := m.provenSourceHome(ctx, tenant, src); err != nil {
+	if err := m.provenSourceHome(ctx, tenant, rec, src); err != nil {
 		return handoffConversation{}, err
 	}
 	home, err := os.OpenRoot(src.ConfigHome)
@@ -445,7 +445,7 @@ func (m *Module) readOpenCodeHandoff(ctx context.Context, tenant model.TenantID,
 	if sid == "" || !claudeSessionIDPattern.MatchString(sid) {
 		return handoffConversation{}, errNoClaudeSessionID
 	}
-	if err := m.provenSourceHome(ctx, tenant, src); err != nil {
+	if err := m.provenSourceHome(ctx, tenant, rec, src); err != nil {
 		return handoffConversation{}, err
 	}
 	var export []byte
@@ -459,13 +459,18 @@ func (m *Module) readOpenCodeHandoff(ctx context.Context, tenant model.TenantID,
 		return handoffConversation{}, errOpenCodeTimeout
 	case errors.Is(err, errHandoffRecordTooLarge), errors.Is(err, errHandoffTooLarge), errors.Is(err, errOpenCodeExport):
 		return handoffConversation{}, err
+	case errors.Is(err, errStoredReaderStart) && errors.As(err, new(*runErr)):
+		// A host that cannot confine the tool says so and names what it lacks.
+		var refused *runErr
+		errors.As(err, &refused)
+		return handoffConversation{}, refused
 	case errors.Is(err, errStoredReaderVersion), errors.Is(err, errStoredReaderStart), errors.Is(err, errStoredReaderStop):
 		return handoffConversation{}, errOpenCodeUnavailable
 	case err != nil:
 		return handoffConversation{}, err
 	}
 	// The home is still the one the profile registered after the tool ran in it.
-	if err := m.provenSourceHome(ctx, tenant, src); err != nil {
+	if err := m.provenSourceHome(ctx, tenant, rec, src); err != nil {
 		return handoffConversation{}, err
 	}
 	return readOpenCodeExport(export)

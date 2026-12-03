@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,8 +10,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/envconfig"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/connectors/claude"
@@ -85,9 +86,9 @@ func newClaudeHookCmd() *cobra.Command {
 				Timeout:       clientTimeout,
 				StartedAt:     startedAt,
 				ExpectedEvent: hookEvent,
-				// La causa del deny-closed va a STDERR, nunca a stdout: stdout lleva el JSON que Claude
-				// Code interpreta, y su campo de razón es un contrato. Sin esto, un certificado que no
-				// verifica y un puerto cerrado eran el mismo mensaje.
+				// The cause of the deny-closed goes to STDERR, never to stdout: stdout carries the JSON that Claude
+				// Code interprets, and its reason field is a contract. Without this, a certificate that does not
+				// verify and a closed port were the same message.
 				Diag: cmd.ErrOrStderr(),
 			}
 			if inDomain, _ := inHookDomain(); inDomain {

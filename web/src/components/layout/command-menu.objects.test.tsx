@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -389,7 +389,14 @@ describe('object actions and scopes', () => {
     act(() =>
       useObjectActionsStore.getState().set({
         label: 'Marc · Codex',
-        actions: [{ id: 'approve', label: 'Approve', shortcut: 'A', run }],
+        actions: [
+          {
+            id: 'approve',
+            label: 'Approve',
+            command: 'approvals.approve',
+            run,
+          },
+        ],
       }),
     )
     const user = userEvent.setup()
@@ -408,12 +415,42 @@ describe('object actions and scopes', () => {
     expect(useCommandStore.getState().open).toBe(false)
   })
 
+  it.each(['Approve', '>Approve', '>'])(
+    'finds the selected object action with %s and runs it',
+    async (query) => {
+      const run = vi.fn()
+      useObjectActionsStore.getState().set({
+        label: 'Marc · Codex',
+        actions: [
+          {
+            id: 'approve',
+            label: 'Approve',
+            command: 'approvals.approve',
+            run,
+          },
+        ],
+      })
+      const user = userEvent.setup()
+      open()
+      await user.type(screen.getByRole('combobox'), query)
+      const action = screen.getByTestId('palette-object-approve')
+      await user.click(action)
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(useCommandStore.getState().open).toBe(false)
+    },
+  )
+
   it('withdraws the object actions once a typed query owns the list', async () => {
     act(() =>
       useObjectActionsStore.getState().set({
         label: 'Marc · Codex',
         actions: [
-          { id: 'approve', label: 'Approve', shortcut: 'A', run: vi.fn() },
+          {
+            id: 'approve',
+            label: 'Approve',
+            command: 'approvals.approve',
+            run: vi.fn(),
+          },
         ],
       }),
     )

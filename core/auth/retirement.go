@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -312,15 +313,19 @@ func (a *Authenticator) AdvanceRetirement(ctx context.Context, steps []Retiremen
 	}
 	results := make(map[string]moduleResult, len(steps))
 	censusLimits := a.retirementCensusLimits()
+	// The census decides whether the retirement can be proven complete, never whether the
+	// removed person's access goes: every step runs first, so their accounts, homes, sign-ins
+	// and grants are retired even while the census is incomplete. The incomplete census is
+	// then recorded as the retirement's failure, so it stays open, is retried and is shown.
 	cause := a.compositionUnready()
 	if cause == "" {
-		cause = a.missingSteps(steps)
+		cause = a.missingSteps(ctx, steps)
 	}
-	if cause != "" {
-		results["composition"] = moduleResult{State: "incomplete", Cause: cause, Limits: censusLimits}
-		return a.recordRetirementFailure(ctx, rec, req, results, errors.New(cause))
-	}
-	if len(censusLimits) != 0 {
+	incomplete := moduleResult{State: "incomplete", Cause: cause, Limits: censusLimits}
+	switch {
+	case cause != "":
+		results["composition"] = incomplete // also on the record of a step that fails below
+	case len(censusLimits) != 0:
 		results["composition"] = moduleResult{State: "limited", Limits: censusLimits}
 	}
 	var (
@@ -354,6 +359,10 @@ func (a *Authenticator) AdvanceRetirement(ctx context.Context, steps []Retiremen
 		if out.FactVersion > epoch {
 			epoch = out.FactVersion
 		}
+	}
+	if cause != "" {
+		results["composition"] = incomplete
+		return a.recordRetirementFailure(ctx, rec, req, results, errors.New(cause))
 	}
 	if epoch == 0 {
 		if epoch, err = a.readAuthorizationEpoch(ctx, tenant); err != nil {
@@ -487,7 +496,7 @@ func (a *Authenticator) retirementCensusLimits() []string {
 // expects, and "" when every such module has its step. The step list is the
 // caller's; what must be in it is the store's record of the composition, so a
 // declared module that is missing is never taken for one with nothing to find.
-func (a *Authenticator) missingSteps(steps []RetirementStep) string {
+func (a *Authenticator) missingSteps(ctx context.Context, steps []RetirementStep) string {
 	census := a.census
 	if census == nil {
 		census, _ = a.st.(store.CompositionCensus)
@@ -504,15 +513,32 @@ func (a *Authenticator) missingSteps(steps []RetirementStep) string {
 			want = append(want, module)
 		}
 	}
+	presence := map[string]store.OutsidePresence{}
 	if contributions, ok := census.(store.CompositionContributions); ok {
 		for _, c := range contributions.CompositionContributions() {
 			want = append(want, c.Modules...)
+			for _, p := range c.Presence {
+				presence[p.Module] = p
+			}
 		}
 	}
 	sort.Strings(want)
 	for _, module := range want {
-		if !have[module] {
+		if have[module] {
+			continue
+		}
+		p, declared := presence[module]
+		if !declared {
 			return "census_incomplete:" + module
+		}
+		// A module this build links no step for holds nothing here only if its own store
+		// is proven absent from this installation; anything else keeps the census open.
+		present, err := a.outsideStorePresence(ctx, p)
+		switch {
+		case err != nil:
+			return "census_incomplete:" + module + ": its store's presence could not be read"
+		case present:
+			return "census_incomplete:" + module + ": its store is present in this installation and this build links no reader"
 		}
 	}
 	return ""
@@ -663,6 +689,48 @@ func encodeModuleResults(results map[string]moduleResult) string {
 		return ""
 	}
 	return string(b)
+}
+
+// ErrNoDeclaredPresence answers for a module no contribution declares by the presence of
+// its store: nothing says where to look, so nothing proves that store absent.
+var ErrNoDeclaredPresence = errors.New("auth: no contribution declares where this module's store lives")
+
+// OutsideStorePresence answers whether the outside store a declared module keeps exists in
+// this installation: the presence its contribution declares (store.CompositionContribution.
+// Presence), asked of the probe bound at boot (UseOutsidePresence). It is the answer the
+// retirement census reads, given to the composition so an erasure gate decides on the same
+// proof. A module declared without a presence, no probe, or a presence that cannot be read is
+// an error, never absence.
+func (a *Authenticator) OutsideStorePresence(ctx context.Context, module string) (bool, error) {
+	census := a.census
+	if census == nil {
+		census, _ = a.st.(store.CompositionCensus)
+	}
+	if contributions, ok := census.(store.CompositionContributions); ok {
+		for _, c := range contributions.CompositionContributions() {
+			for _, p := range c.Presence {
+				if p.Module == module {
+					return a.outsideStorePresence(ctx, p)
+				}
+			}
+		}
+	}
+	return false, fmt.Errorf("%w: %s", ErrNoDeclaredPresence, module)
+}
+
+// outsideStorePresence asks the bound probe about one declared presence.
+func (a *Authenticator) outsideStorePresence(ctx context.Context, p store.OutsidePresence) (bool, error) {
+	if a.outsidePresence == nil {
+		return false, fmt.Errorf("auth: no probe reads the presence of %s's store", p.Module)
+	}
+	return a.outsidePresence(ctx, p)
+}
+
+// UseOutsidePresence gives the retirement census the composition's answer to whether a
+// declared outside store exists in this installation (store.CompositionContribution.Presence).
+// nil answers nothing, so such a store's presence stays unread.
+func (a *Authenticator) UseOutsidePresence(probe store.OutsidePresenceProbe) {
+	a.outsidePresence = probe
 }
 
 // UseCompositionCensus hands the authenticator the census of the store as it

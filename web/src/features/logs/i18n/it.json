@@ -10,7 +10,8 @@
     "entryCount": "{{value}} voci"
   },
   "filters": {
-    "levelAria": "Filtra i log {{level}}",
+    "level": "Livello",
+    "levelAll": "Tutti",
     "modulePlaceholder": "Modulo...",
     "moduleAria": "Filtra per modulo",
     "searchPlaceholder": "Cerca...",
@@ -24,7 +25,13 @@
     "empty": "Nessuna voce di log da mostrare.",
     "emptyHint": "Le righe di log del motore compaiono qui man mano che vengono scritte. Allarga il filtro o abbassa il livello per vederne di più.",
     "ariaLabel": "Flusso di log",
-    "attrsAriaLabel": "Attributi di log strutturati"
+    "attrsAriaLabel": "Attributi di log strutturati",
+    "columns": {
+      "time": "Ora",
+      "level": "Livello",
+      "component": "Componente",
+      "message": "Messaggio"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "Debug",
+    "INFO": "Info",
+    "WARN": "Avviso",
+    "ERROR": "Errore"
   },
   "subtitle": "Coda in tempo reale del flusso di log del motore, unita al buffer che contiene."
 }

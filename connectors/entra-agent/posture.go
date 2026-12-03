@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package entraagent
@@ -68,10 +68,7 @@ func (s *Source) gatherPosture(ctx context.Context, sink sdk.Sink, client *httpx
 	if err := s.gatherGovernanceAccessPackagePosture(ctx, sink, client, now); err != nil && !toleratedPostureStatus(err) {
 		return err
 	}
-	if err := s.gatherSponsorlessPosture(ctx, sink, client, agents, now); err != nil {
-		return err
-	}
-	return nil
+	return s.gatherSponsorlessPosture(ctx, sink, client, agents, now)
 }
 
 func (s *Source) liveAgentInventory(ctx context.Context, client *httpx.Client) ([]agentIdentity, error) {

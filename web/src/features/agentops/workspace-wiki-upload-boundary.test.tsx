@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -8,7 +8,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/errors'
 import { useTenantStore } from '@/stores/tenant'
 import { WorkspaceWiki } from './workspace-wiki'
-import type { WorkspaceDTO } from './types'
+import type { WorkspaceDTO } from '@/lib/api/sessions/types'
 
 const state = vi.hoisted(() => ({ denied: new Set<string>(), failed: false }))
 vi.mock('@/lib/auth/context', () => ({
@@ -18,8 +18,8 @@ vi.mock('@/lib/auth/context', () => ({
     can: (permission: string) => !state.denied.has(permission),
   }),
 }))
-vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
     statFile: async () => ({ type: 'dir' }),
     readFile: async (_ref: string, path: string) => {

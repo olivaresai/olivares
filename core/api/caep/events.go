@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,7 +21,7 @@ const (
 )
 
 // CAEPEventAction is the access effect the receiver applies for a CAEP/RISC event.
-type CAEPEventAction string
+type CAEPEventAction string //nolint:revive // exported: used by enterprise overlay source-overlay/core/api/caep/events_enterprise.go
 
 const (
 	ActionSessionRevoke        CAEPEventAction = "session_revoke"

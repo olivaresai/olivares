@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -288,10 +288,10 @@ func TestDRDestinationHolderLossCannotCommit(t *testing.T) {
 			cfg.MaxConns = 1
 			super := drOpenSuper(t, pg.Superuser)
 			// The barrier connection, the event-trigger DDL of the after_DDL phase, the
-			// advisory lock and the catalogue snapshot below are fixture; the 15 s budget is
+			// advisory lock and the catalog snapshot below are fixture; the 15 s budget is
 			// for the holder-loss race. Starting it here charged the DDL and the snapshot to
 			// the deadline the race depends on, which under -race on a contended runner is
-			// how this class fails at the wait instead of at the behaviour (01f81b8e81 /
+			// how this class fails at the wait instead of at the behavior (01f81b8e81 /
 			// 4859cc43f3 / 346bce0c8a).
 			setupCtx := context.Background()
 			barrier, err := super.Conn(setupCtx)

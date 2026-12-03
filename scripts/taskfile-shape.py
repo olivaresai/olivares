@@ -1,165 +1,165 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Imprime las tareas del Taskfile cuya FORMA esta rota.
+"""Prints the Taskfile tasks whose SHAPE is broken.
 
-Medido el 2026-08-20 sobre `main`: CATORCE tareas habian perdido sus claves.
-El YAML seguia parseando -- por eso nadie lo veia -- pero SIETE tenian como
-valor una CADENA con la prosa y el comando pegados, y `task` ejecuta una
-task_name-cadena como una orden de shell; y NUEVE conservaban solo `desc:`, asi que
-correrlas no hacia nada y salian 0. Nueve gates muertos que se leian como verdes.
+Measured on 2026-08-20 on `main`: FOURTEEN tasks had lost their keys.
+The YAML still parsed -- which is why nobody saw it -- but SEVEN had as their
+value a STRING with the prose and the command glued together, and `task` executes a
+string task as a shell command; and NINE kept only `desc:`, so
+running them did nothing and exited 0. Nine dead gates that read as green.
 
-Salida: una linea `CLASE<TAB>tarea` por hallazgo. Sin hallazgos, no imprime nada.
+Output: one line `CLASS<TAB>task` per finding. With no findings, it prints nothing.
 
-⛔ POR QUE HAY UN CAMINO SIN PyYAML, Y NO ES COMODIDAD (2026-08-20, mismo dia).
-Con `import yaml` como unica via, este fichero imprimia `NOPUEDO` en cuanto la
-biblioteca faltaba, `check-taskfile-graph.sh` lo convertia -- correctamente -- en
-exit 2, y el hook, que falla cerrado con razon, **bloqueaba TODO push desde ese
-contenedor**. Medido sobre `origin/main` puro, sin ningun cambio local:
+⛔ WHY THERE IS A PATH WITHOUT PyYAML, AND IT IS NOT A CONVENIENCE (2026-08-20, same day).
+With `import yaml` as the only route, this file printed `NOPUEDO` as soon as the
+library was missing, `check-taskfile-graph.sh` turned that -- correctly -- into
+exit 2, and the hook, which fails closed with a reason, **blocked EVERY push from that
+container**. Measured on pure `origin/main`, with no local change:
 
-    check-taskfile-graph: NO HE PODIDO MIRAR la forma: NOPUEDO  No module named 'yaml'
+    check-taskfile-graph: COULD NOT LOOK at the shape: NOPUEDO  No module named 'yaml'
     task: Failed to run task "lint:taskfile-graph": exit status 2
 
-Y en este contenedor **no hay `pip` en ninguna forma** (`pip`, `pip3`,
-`python3 -m pip`), asi que no era una dependencia que el carril pudiera resolver.
+And in this container **there is no `pip` in any form** (`pip`, `pip3`,
+`python3 -m pip`), so it was not a dependency that a contributor's working copy could resolve.
 
-Ninguna de las tres piezas se portaba mal: el helper avisa, el gate rehusa y el
-hook falla cerrado. Lo que faltaba era que el helper pudiera MIRAR sin la
-biblioteca. Y puede: el `Taskfile.yml` de este repositorio es un mapa plano de dos
-espacios de indentacion, y las dos clases que este guion reporta se deciden con la
-indentacion y la forma `clave:`, sin resolver YAML de verdad.
+None of the three pieces misbehaved: the helper warns, the gate refuses and the
+hook fails closed. What was missing was for the helper to be able to LOOK without the
+library. And it can: this repository's `Taskfile.yml` is a flat map with two
+spaces of indentation, and the two classes this script reports are decided with the
+indentation and the `key:` shape, without resolving real YAML.
 
-LIMITES DEL CAMINO DE REPUESTO, declarados porque no se pueden comprobar aqui:
-  * Es una LECTURA CONSERVADORA, no un parser de YAML. Si encuentra algo que no
-    sabe leer -- indentacion distinta de dos espacios, `tasks:` en flujo, un
-    ancla o un merge key -- **no adivina: imprime NOPUEDO** y el gate vuelve a
-    rehusar, que es el estado de hoy y nunca un falso verde.
-  * NO he podido contrastarlo contra PyYAML en este contenedor, porque PyYAML es
-    justamente lo que missing_items. Se usa SOLO cuando la biblioteca no esta, o sea
-    donde hoy no hay ninguna respuesta; con PyYAML presente el comportamiento es
-    byte a byte el de antes.
+LIMITS OF THE FALLBACK PATH, declared because they cannot be checked here:
+  * It is a CONSERVATIVE READING, not a YAML parser. If it finds something it does
+    not know how to read -- indentation other than two spaces, a flow-style `tasks:`, an
+    anchor or a merge key -- **it does not guess: it prints NOPUEDO** and the gate goes back to
+    refusing, which is today's state and never a false green.
+  * I have NOT been able to check it against PyYAML in this container, because PyYAML is
+    exactly what is missing. It is used ONLY when the library is absent, that is,
+    where today there is no answer at all; with PyYAML present the behavior is
+    byte for byte what it was before.
 """
 import re
 import sys
 
-RUTA = sys.argv[1]
+TASKFILE = sys.argv[1]
 
 
-def por_yaml():
-    """El camino de siempre. Devuelve la lista de hallazgos, o None si no puede."""
+def via_yaml():
+    """The usual path. Returns the list of findings, or None if it cannot."""
     try:
         import yaml
     except Exception:
         return None
     try:
-        doc = yaml.safe_load(open(RUTA, encoding="utf-8")) or {}
+        doc = yaml.safe_load(open(TASKFILE, encoding="utf-8")) or {}
     except Exception as exc:
         print("PARSE\t%s" % str(exc).replace("\n", " ")[:120])
         raise SystemExit(0)
     out = []
-    for nombre, cuerpo in (doc.get("tasks") or {}).items():
-        if not isinstance(cuerpo, dict):
-            out.append(("CADENA", nombre))
-        elif not any(k in cuerpo for k in ("cmds", "cmd", "deps")):
-            out.append(("SINCMD", nombre))
+    for name, body in (doc.get("tasks") or {}).items():
+        if not isinstance(body, dict):
+            out.append(("CADENA", name))
+        elif not any(k in body for k in ("cmds", "cmd", "deps")):
+            out.append(("SINCMD", name))
     return out
 
 
-CLAVE_TAREA = re.compile(r"^  ([A-Za-z][\w:.\-]*):\s*$")
-# ⛔ HUECO CERRADO EL 2026-08-20 al revisar el desbloqueo. `CLAVE_TAREA` solo ve la clave
-# SOLA en su linea, asi que una tarea-cadena escrita EN UNA LINEA — `  nombre: prosa …` —
-# no se reconocia ni como tarea y la lectura plana la dejaba pasar EN SILENCIO. Y esa es
-# justo la forma PELIGROSA: es la que `task` manda al shell. Verificado plantando
-# `lint:probe-cadena: esto es prosa - bash …`: con PyYAML salia CADENA y sin PyYAML NO
-# salia nada. Con esta segunda expresion, las dos vias coinciden.
-CLAVE_TAREA_EN_LINEA = re.compile(r"^  ([A-Za-z][\w:.\-]*):[ \t]+\S")
-CLAVE_HIJA = re.compile(r"^    ([A-Za-z][\w.\-]*):")
-EJECUTABLE = ("cmds", "cmd", "deps")
+TASK_KEY = re.compile(r"^  ([A-Za-z][\w:.\-]*):\s*$")
+# ⛔ GAP CLOSED ON 2026-08-20 when reviewing the unblocking. `TASK_KEY` only sees the key
+# ALONE on its line, so a string task written ON ONE LINE — `  name: prose …` —
+# was not recognized even as a task and the flat reading let it through SILENTLY. And that is
+# precisely the DANGEROUS shape: it is the one `task` sends to the shell. Verified by planting
+# `lint:probe-string: this is prose - bash …`: with PyYAML it came out CADENA and without PyYAML nothing
+# came out. With this second expression, both paths agree.
+TASK_KEY_INLINE = re.compile(r"^  ([A-Za-z][\w:.\-]*):[ \t]+\S")
+CHILD_KEY = re.compile(r"^    ([A-Za-z][\w.\-]*):")
+EXECUTABLE_KEYS = ("cmds", "cmd", "deps")
 
 
-def por_indentacion():
-    """Lectura conservadora sin PyYAML. Devuelve hallazgos, o None si no se fia."""
+def via_indentation():
+    """Conservative reading without PyYAML. Returns findings, or None if it does not trust itself."""
     try:
-        lineas = open(RUTA, encoding="utf-8").read().split("\n")
+        lines = open(TASKFILE, encoding="utf-8").read().split("\n")
     except Exception as exc:
         print("PARSE\t%s" % str(exc).replace("\n", " ")[:120])
         raise SystemExit(0)
 
-    # Formas que esta lectura NO sabe decidir. Ante cualquiera, se rehusa entera:
-    # media respuesta sobre la forma de un Taskfile es peor que ninguna.
-    if re.search(r"^tasks:\s*\{", "\n".join(lineas), re.M):
+    # Shapes that this reading does NOT know how to decide. Faced with any, it refuses entirely:
+    # half an answer about the shape of a Taskfile is worse than none.
+    if re.search(r"^tasks:\s*\{", "\n".join(lines), re.M):
         return None
-    for l in lineas:
+    for l in lines:
         if re.match(r"^\t", l) or re.match(r"^  [A-Za-z][\w:.\-]*:\s*[&*]", l):
             return None
 
-    dentro = False
-    hallazgos = []
+    inside = False
+    findings = []
     task_name = None
-    ejecutable = False
-    tenia_hijas = False
-    for l in lineas:
+    executable = False
+    had_children = False
+    for l in lines:
         if re.match(r"^tasks:\s*$", l):
-            dentro = True
+            inside = True
             continue
-        if dentro and re.match(r"^[A-Za-z]", l):  # otra clave de primer nivel
+        if inside and re.match(r"^[A-Za-z]", l):  # another top-level key
             break
-        if not dentro:
+        if not inside:
             continue
-        mi = CLAVE_TAREA_EN_LINEA.match(l)
-        if mi:
-            # Tarea con valor en la MISMA linea: su valor no es un mapa por
-            # construccion, asi que es CADENA sin necesidad de mirar hijas.
+        m_inline = TASK_KEY_INLINE.match(l)
+        if m_inline:
+            # Task with a value on the SAME line: its value is not a map by
+            # construction, so it is CADENA without needing to look at children.
             if task_name is not None:
-                if not tenia_hijas:
-                    hallazgos.append(("CADENA", task_name))
-                elif not ejecutable:
-                    hallazgos.append(("SINCMD", task_name))
-            hallazgos.append(("CADENA", mi.group(1)))
+                if not had_children:
+                    findings.append(("CADENA", task_name))
+                elif not executable:
+                    findings.append(("SINCMD", task_name))
+            findings.append(("CADENA", m_inline.group(1)))
             task_name = None
-            ejecutable = False
-            tenia_hijas = False
+            executable = False
+            had_children = False
             continue
-        m = CLAVE_TAREA.match(l)
+        m = TASK_KEY.match(l)
         if m:
             if task_name is not None:
-                if not tenia_hijas:
-                    hallazgos.append(("CADENA", task_name))
-                elif not ejecutable:
-                    hallazgos.append(("SINCMD", task_name))
+                if not had_children:
+                    findings.append(("CADENA", task_name))
+                elif not executable:
+                    findings.append(("SINCMD", task_name))
             task_name = m.group(1)
-            ejecutable = False
-            tenia_hijas = False
+            executable = False
+            had_children = False
             continue
         if task_name is None:
             continue
-        h = CLAVE_HIJA.match(l)
+        h = CHILD_KEY.match(l)
         if h:
-            tenia_hijas = True
-            if h.group(1) in EJECUTABLE:
-                ejecutable = True
+            had_children = True
+            if h.group(1) in EXECUTABLE_KEYS:
+                executable = True
     if task_name is not None:
-        if not tenia_hijas:
-            hallazgos.append(("CADENA", task_name))
-        elif not ejecutable:
-            hallazgos.append(("SINCMD", task_name))
-    return hallazgos
+        if not had_children:
+            findings.append(("CADENA", task_name))
+        elif not executable:
+            findings.append(("SINCMD", task_name))
+    return findings
 
 
-# ⛔ HUECO CERRADO EL 2026-08-21. Este guion contaba la forma de las TAREAS y no veia una clave
-#    DUPLICADA DENTRO de una tarea. La union mecanica de Taskfile.yml las produce: al integrar
-# en el lote 46, `lint:c13-06-canon-proposals:selftest` acabo con DOS `desc:`, cada una
-#    diciendo algo distinto y util.
+# ⛔ GAP CLOSED ON 2026-08-21. This script counted the shape of the TASKS and did not see a
+#    key DUPLICATED INSIDE a task. The mechanical merge of Taskfile.yml produces them: when integrating
+# in batch 46, `lint:c13-06-canon-proposals:selftest` ended up with TWO `desc:`, each
+#    saying something different and useful.
 #
-#    Lo grave es CUANDO se caza: PyYAML con carga permisiva no se queja, mi conteo de claves de
-#    tarea tampoco, y solo lo detecta `task --list` — que es de lo ultimo que se corre. Un lote
-#    entero puede montarse encima. Con esto sale en la misma pasada que el resto de la forma.
-def claves_repetidas_en_tarea(lineas):
-    hallazgos = []
-    task_name, vistas = None, {}
-    for n, l in enumerate(lineas, 1):
-        m = CLAVE_TAREA.match(l)
+#    What is serious is WHEN it gets caught: PyYAML with permissive loading does not complain, my count of
+#    task keys does not either, and only `task --list` detects it — which is among the last things run. A whole
+#    batch can be built on top. With this, it comes out in the same pass as the rest of the shape.
+def duplicate_keys_in_task(lines):
+    findings = []
+    task_name, seen = None, {}
+    for n, l in enumerate(lines, 1):
+        m = TASK_KEY.match(l)
         if m:
-            task_name, vistas = m.group(1), {}
+            task_name, seen = m.group(1), {}
             continue
         if task_name is None:
             continue
@@ -170,49 +170,74 @@ def claves_repetidas_en_tarea(lineas):
         if not m2:
             continue
         k = m2.group(1)
-        if k in vistas:
-            hallazgos.append(("DUPCLAVE", "%s :: %s (lines %d and %d)" % (task_name, k, vistas[k], n)))
+        if k in seen:
+            findings.append(("DUPCLAVE", "%s :: %s (lines %d and %d)" % (task_name, k, seen[k], n)))
         else:
-            vistas[k] = n
-    return hallazgos
+            seen[k] = n
+    return findings
 
 
-res = por_yaml()
+res = via_yaml()
 if res is None:
-    res = por_indentacion()
+    res = via_indentation()
 if res is None:
     print("NOPUEDO\tPyYAML is unavailable and the fallback reader does not support this file structure")
     raise SystemExit(0)
 
-def tareas_repetidas(lineas):
-    """Claves de TAREA definidas dos veces en el mismo mapa.
+def duplicate_tasks(lines):
+    """TASK keys defined twice in the same map.
 
-    ⛔ POR QUE HACE FALTA, con la medida (2026-08-21). `yaml.safe_load` de Python las ACEPTA
-       —gana la ultima— y `task --list-all` tambien, asi que dos instrumentos decian CLEAN sobre
-       un Taskfile con `lint:eco-11-reserve-funded` definida en la 2762 y otra vez en la 3305.
-       Lo unico que lo vio fue un parser ESTRICTO de Go (`checkpgwiring`), y por un camino que
-       no tiene nada que ver: rehuso el fichero entero y dejo `lint:pg-env` con 67 fallos, que se
-       leen como un problema de Postgres. Un duplicado de task_name no es cosmetico: la union
-       mecanica de dos ramas lo produce y la segunda definicion GANA en silencio.
+    ⛔ WHY IT IS NEEDED, with the measurement (2026-08-21). Python's `yaml.safe_load` ACCEPTS them
+       —the last one wins— and so does `task --list-all`, so two instruments said CLEAN about
+       a Taskfile with `lint:eco-11-reserve-funded` defined at line 2762 and again at 3305.
+       The only thing that saw it was a STRICT Go parser (`checkpgwiring`), and by a path that
+       has nothing to do with it: it refused the whole file and left `lint:pg-env` with 67 failures, which
+       read as a Postgres problem. A duplicate task_name is not cosmetic: the mechanical merge
+       of two branches produces it and the second definition WINS silently.
     """
-    hallazgos, vistas = [], {}
-    for n, l in enumerate(lineas, 1):
-        m = CLAVE_TAREA.match(l)
+    findings, seen = [], {}
+    for n, l in enumerate(lines, 1):
+        m = TASK_KEY.match(l)
         if not m:
             continue
         k = m.group(1)
-        if k in vistas:
-            hallazgos.append(("DUPTAREA", "%s (lines %d and %d)" % (k, vistas[k], n)))
+        if k in seen:
+            findings.append(("DUPTAREA", "%s (lines %d and %d)" % (k, seen[k], n)))
         else:
-            vistas[k] = n
-    return hallazgos
+            seen[k] = n
+    return findings
 
 
-res = list(res) + tareas_repetidas(
-    open(RUTA, encoding="utf-8").read().split("\n")
-) + claves_repetidas_en_tarea(
-    open(RUTA, encoding="utf-8").read().split("\n")
+def github_expressions(lines):
+    """A GitHub `${{ ... }}` expression anywhere in a task's text.
+
+    go-task parses the description and every command as a template, so a quoted expression such as
+    `${{ !github.event.repository.private && ... }}` makes `task <name>` fail with «template: :1:
+    unexpected "!" in command» before anything runs, while the script the task wraps is clean.
+    Write the expression without its braces (or escape it for go-task) in a Taskfile.
+    Known limit: a line that starts with `#` is skipped as a YAML comment, so one inside a multi-line block
+    scalar (shell that go-task does template) is not seen; the Taskfile has none.
+    """
+    findings, task_name = [], None
+    for n, l in enumerate(lines, 1):
+        m = TASK_KEY.match(l)
+        if m:
+            task_name = m.group(1)
+        if l.lstrip().startswith("#"):
+            continue   # a YAML comment is never parsed as a template
+        # `${{"{{"}}` is go-task's own way to write a literal `{{`: not a finding.
+        if re.search(r'\$\{\{(?!"\{\{"\}\})', l):
+            findings.append(("EXPRESION", "%s (line %d)" % (task_name or "-", n)))
+    return findings
+
+
+res = list(res) + github_expressions(
+    open(TASKFILE, encoding="utf-8").read().split("\n")
+) + duplicate_tasks(
+    open(TASKFILE, encoding="utf-8").read().split("\n")
+) + duplicate_keys_in_task(
+    open(TASKFILE, encoding="utf-8").read().split("\n")
 )
 
-for clase, nombre in res:
-    print("%s\t%s" % (clase, nombre))
+for klass, name in res:
+    print("%s\t%s" % (klass, name))

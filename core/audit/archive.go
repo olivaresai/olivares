@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -57,7 +57,7 @@ const DefaultSegmentEvents = 10000
 // raw; meta_blind is that record's commitment blind as hex, omitted for a record
 // sealed before blinding existed (its absence selects the legacy unblinded rule);
 // hashes are hex; sig is base64 ("" when unsigned).
-type archiveLine struct {
+type archiveLine struct { //nolint:unused // used by enterprise overlay core-overlay/audit/archive_enterprise.go
 	Seq         int64  `json:"seq"`
 	ID          string `json:"id"`
 	OccurredAt  string `json:"occurred_at"`
@@ -203,8 +203,8 @@ type ExportReport struct {
 //     Azure's x-ms-version-id is a DateTime and GCS's generation a decimal
 //     int64 — far shorter. The AWS 1,024-byte contract is the limit.
 const (
-	maxAnchorETagLen      = 64
-	maxAnchorVersionIDLen = 1024
+	maxAnchorETagLen      = 64   //nolint:unused // used by enterprise overlay core-overlay/audit/archive_enterprise.go
+	maxAnchorVersionIDLen = 1024 //nolint:unused // used by enterprise overlay core-overlay/audit/archive_enterprise.go
 )
 
 // ArchiveKeysFormat tags the advisory keys.json an export writes alongside the

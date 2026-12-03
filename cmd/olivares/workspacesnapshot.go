@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,21 +16,28 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
-	"github.com/olivaresai/olivares/modules/sourcescope"
 )
+
+type workspaceSnapshotScope interface {
+	readVersion(ctx context.Context, tenant model.TenantID, principal auth.Principal, ref string) (string, error)
+	allowed(ctx context.Context, tenant model.TenantID, principal auth.Principal, ref string) (bool, error)
+	txVersion(ctx context.Context, sc store.Scope, principal auth.Principal, ref string) (string, error)
+}
 
 type workspaceSnapshotAuthority struct {
 	data       store.Store
 	principals *auth.Authenticator
 	authz      *auth.Authorizer
-	scopes     *sourcescope.Resolver
+	scopes     workspaceSnapshotScope
+	// sessions asks the folder right, with the folders a stored grant guards.
+	sessions *sessions.Module
 }
 
 // Rehydrate the exact authenticated credential and use the existing authorizers.
 // A permitted synthetic principal, old credential or unavailable policy evidence
 // cannot become registered-folder snapshot authority.
 func (a workspaceSnapshotAuthority) Check(ctx context.Context, tenant model.TenantID, supplied auth.Principal, ref string, registration model.ID) (string, error) {
-	if a.data == nil || a.principals == nil || a.authz == nil || a.scopes == nil || registration.IsZero() {
+	if a.data == nil || a.principals == nil || a.authz == nil || a.scopes == nil || a.sessions == nil || registration.IsZero() {
 		return "", store.ErrConflict
 	}
 	credential, valid := supplied.Ref()
@@ -41,14 +48,14 @@ func (a workspaceSnapshotAuthority) Check(ctx context.Context, tenant model.Tena
 	if err != nil {
 		return "", err
 	}
-	before, err := a.scopes.ReadAuthorityVersion(ctx, tenant, principal, sourcescope.SourceData, ref)
+	before, err := a.scopes.readVersion(ctx, tenant, principal, ref)
 	if err != nil {
 		return "", err
 	}
 	var questions []auth.Request
 	var receipts []auth.RouteReadDecision
-	err = sessions.CheckFolderRight(ctx, api.NewModuleData(a.data), auth.Request{
-		Principal: principal, Tenant: tenant, Permission: "sessions:workspace:read",
+	err = a.sessions.CheckFolderRight(ctx, api.NewModuleData(a.data), auth.Request{
+		Principal: principal, Tenant: tenant, Permission: "sessions:workspace-content:read",
 		Resource: auth.ResourceAttrs{Kind: "resource", ID: registration.String()},
 	}, auth.TrusteeRead, func(q auth.Request) error {
 		receipt, err := a.authz.DecideRouteRead(ctx, q)
@@ -65,11 +72,11 @@ func (a workspaceSnapshotAuthority) Check(ctx context.Context, tenant model.Tena
 	if err != nil {
 		return "", err
 	}
-	decision, err := a.scopes.ResolveForAgent(ctx, tenant, principal, "", sourcescope.SourceData, ref)
-	if err != nil || !decision.Allowed {
+	allowed, err := a.scopes.allowed(ctx, tenant, principal, ref)
+	if err != nil || !allowed {
 		return "", store.ErrConflict
 	}
-	after, err := a.scopes.ReadAuthorityVersion(ctx, tenant, principal, sourcescope.SourceData, ref)
+	after, err := a.scopes.readVersion(ctx, tenant, principal, ref)
 	if err != nil || before != after {
 		return "", store.ErrConflict
 	}
@@ -106,7 +113,7 @@ func (a workspaceSnapshotAuthority) Check(ctx context.Context, tenant model.Tena
 				}
 			}
 		}
-		current, err := sourcescope.SourceAuthorityVersion(ctx, sc, principal, sourcescope.SourceData, ref)
+		current, err := a.scopes.txVersion(ctx, sc, principal, ref)
 		if err != nil || current != before {
 			return store.ErrConflict
 		}

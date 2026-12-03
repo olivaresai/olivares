@@ -2,14 +2,14 @@
   "title": "Administration",
   "subtitle": "The agents, workspaces, source bindings, secrets and connectors of this organization. People, sign-in and roles are in People & groups.",
   "tabs": {
+    "access": "Access",
     "people": "People",
     "agents": "Agents",
-    "sso": "Identity provider",
     "scopes": "Workspaces",
     "roles": "Roles",
     "secrets": "Secrets",
+    "connections": "Connections",
     "connectors": "Connectors",
-    "apiKeys": "API keys",
     "license": "Edition",
     "bindings": "Source bindings",
     "wsConnectors": "Workspace connectors"
@@ -48,7 +48,7 @@
     "fieldRole": "Role",
     "roles": {
       "viewer": "Viewer (read-only)",
-      "editor": "Editor (read/write)",
+      "editor": "Developer (read/write)",
       "admin": "Admin (full access)",
       "owner": "Owner"
     },
@@ -56,6 +56,18 @@
     "truncatedHint": "There are more API tokens than shown; this page takes rows by id — assigned at creation — so later rows are missing. These are LIVE credentials: a token you cannot see here still authenticates, and you cannot revoke it from this screen. A key not listed does not demonstrate that it does not exist."
   },
   "license": {
+    "summary": {
+      "title": "Running above this edition",
+      "body": "These run on this server and need more than {{edition}}. Nothing is deleted: what they store stays readable and exportable; only adding to them stops.",
+      "needs": "Needs {{edition}}"
+    },
+    "change": "Change license",
+    "installation": "This installation",
+    "build": "Build",
+    "fingerprint": "License fingerprint",
+    "support": "Support",
+    "refusal": "The license could not be installed; check the license file and try again.",
+    "installGuide": "Installation guide",
     "title": "License",
     "caption": "Current edition, license status and actions for this installation.",
     "helpSummary": "License apply versus this build",
@@ -64,8 +76,10 @@
     "remove": "Remove license",
     "edition": "Edition",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise contract)"
     },
     "status": "License status",
     "statuses": {
@@ -73,16 +87,15 @@
       "valid": "Valid",
       "expired": "Expired",
       "perpetual": "No expiry recorded",
-      "invalid": "Invalid"
+      "invalid": "Invalid",
+      "grace": "Renewal grace"
     },
     "licensee": "Licensed to",
     "plan": "Plan",
     "supportTier": "Support tier",
-    "activeUsers": "Active user accounts",
-    "noUserLimit": "self-hosted: no limit",
     "expires": "Expires",
     "leaseUntil": "Lease until",
-    "leaseNote": "Provisional lease (refund window). Renew before this date to stay valid through the paid date.",
+    "leaseNote": "Provisional lease (refund window). A server connected to the license service renews it by itself up to the paid date.",
     "issued": "Issued",
     "sourceLabel": "Source",
     "sources": {
@@ -93,6 +106,7 @@
       "data-dir": "data directory"
     },
     "communityNote": "Community edition: applying a verified license displays its details here; it does not change this build.",
+    "licensedBuild": "the licensed build",
     "buildMismatch": "Your license is for {{edition}}; this installation runs the Community build.",
     "switchDocs": "How the switch works",
     "editionAdds": "{{edition}} adds (from the edition documentation):",
@@ -105,22 +119,53 @@
     "uploadFile": "Upload a license file",
     "installed": "License installed ({{status}}).",
     "installFailed": "Could not install the license.",
+    "installFailedFix": "Try again. `olivares license status` says what this installation holds.",
     "downgradeWarn": "The engine asked for an explicit confirmation before applying this change. Existing accounts are never deleted and user accounts are never capped. Confirm to proceed.",
     "confirmDowngrade": "Confirm downgrade",
     "removeTitle": "Remove the license?",
     "removeBody": "This removes the license for {{licensee}} and reverts to the Community edition. Your data is intact; existing accounts are never deleted.",
     "removeBodyGeneric": "This removes the installed license and reverts to the Community edition. Your data is intact; existing accounts are never deleted.",
     "removed": "License removed; reverted to the Community edition.",
-    "removeFailed": "Could not remove the license."
+    "removeFailed": "Could not remove the license.",
+    "notice": {
+      "expiring": "License ends on {{date}}. This server does not renew it by itself: install the license file for the next term before then.",
+      "grace": "Signed renewal grace ends on {{date}}.",
+      "expired": "License expired. After any signed grace, new commercial operations are refused. Data, reading, export and security protections remain available.",
+      "noGrace": "This license grants no additional grace.",
+      "review": "Review license"
+    },
+    "renewal": {
+      "states": {
+        "failing": "Renewal failing",
+        "refused": "Renewal refused",
+        "not_renewed": "Not renewed"
+      },
+      "leaseEnds": "This server's lease ends {{date}}.",
+      "leaseEnded": "This server's lease ended {{date}}.",
+      "renewedThrough": "Renewed: paid through {{date}}.",
+      "label": "Renewal",
+      "byService": "By itself, with the license service. Nothing to do.",
+      "byFile": "Install the license file for the next term before {{date}}."
+    },
+    "planIncludes": "What the plan includes",
+    "validLabel": "License valid",
+    "signedRelease": "Releases are signed.",
+    "verifyRelease": "How to verify a release",
+    "refusalCommand": "To find the cause, run `olivares license verify --file ./customer.license` on the server.",
+    "activation": {
+      "notActivated": "This license is valid but not activated on this server. Activate it here with:",
+      "then": "Use the identifiers your customer portal shows, then run the same command again once the purchase owner approves.",
+      "label": "Activation",
+      "activeHere": "Active on this server"
+    },
+    "modulesOff_one": "Your plan includes {{names}}, turned off on this server.",
+    "modulesOff_other": "Your plan includes {{names}}, turned off on this server.",
+    "modulesOffLink": "Turn on in Settings › Modules"
   },
   "people": {
-    "title": "Users",
-    "caption": "Add a person to this organization, with a password you set or an email invitation.",
-    "onboard": "Onboard user",
+    "onboard": "Invite",
     "pendingTitle": "Pending invitations",
     "pendingCaption": "Invitations awaiting acceptance. The single-use link sets the password and activates the account.",
-    "noInvites": "No pending invitations.",
-    "noInvitesHint": "Invitations you send appear here until they are accepted or expire. Invite someone to add the first one.",
     "email": "Email",
     "role": "Role",
     "expires": "Expires",
@@ -131,11 +176,13 @@
     "resend": "Resend",
     "resent": "Invitation sent again.",
     "resendFailed": "The invitation could not be delivered.",
-    "inviteFirst": "Invite the first user"
+    "newLink": "New link",
+    "newLinkTitle": "New invitation link",
+    "newLinkNote": "The link made before no longer works."
   },
   "members": {
     "title": "Active members",
-    "caption": "Everyone in this organization, with their role, groups and status.",
+    "caption": "Everyone in this organization, with their role and status.",
     "readOnlyNotice": "You need user read access to view active members.",
     "none": "No active members.",
     "noneHint": "People appear here when you add them, or after their first sign-in through your identity provider.",
@@ -143,10 +190,51 @@
     "groups": "Groups",
     "status": "Status",
     "action": "Action",
-    "ssoOnly": "SSO only",
+    "ssoOnly": "Single sign-on",
+    "ssoAccountPassword": "This person signs in through the organization's single sign-on, so a password cannot be set for them.",
+    "ownCredentialsPassword": "This person already has their own sign-in, so a password cannot be set for them. Invite them instead.",
+    "alreadyMemberPassword": "This person is already a member, so a password cannot be set for them here. To give them a new one, reset their password from their row in People.",
+    "signIn": "Sign-in",
+    "sessions": "Sessions",
+    "lastActive": "Last active",
+    "neverActive": "Never signed in",
+    "password": "Password",
     "externalManagedNotice": "IdP-provisioned accounts can be reconciled back by the identity provider after a local enable or disable.",
     "idpManagedConfirm": "This account is provisioned by an IdP. The IdP may reconcile the active state back on its next sync.",
     "noGroups": "No groups",
+    "rolesSummary": {
+      "title": "Roles",
+      "caption": "What each role can do.",
+      "role": "Role",
+      "can": "What it can do",
+      "sentences": {
+        "owner": "Everything an administrator can do, and changing or removing other owners.",
+        "admin": "Adds and removes people, changes their roles and changes this organization's settings.",
+        "editor": "Starts sessions and works with tools and folders.",
+        "member": "Works in the folders they are given, through sessions and the file browser. No terminal, no Git, no organization-wide reads.",
+        "viewer": "Reads only. Changes nothing."
+      }
+    },
+    "roleOf": "Role of {{email}}",
+    "roleChanged": "Role changed for {{email}}.",
+    "ownRoleReason": "This is your own role. Another administrator or an owner can change it.",
+    "ownRoleReasonOwner": "This is your own role. Another owner can change it.",
+    "lastOwnerReason": "The only owner of the whole organization keeps this role. Make someone else an owner first.",
+    "confinedRoleReason": "This person works within a workspace, so their role cannot change here yet.",
+    "roleChangeTitle": "Change the role of {{name}} from {{from}} to {{to}}?",
+    "roleChangeConfirm": "Change role",
+    "roleGains": {
+      "owner": "An owner can do everything an administrator can, and change or remove other owners.",
+      "admin": "An administrator can add and remove people, change their roles and change this organization's settings.",
+      "editor": "A developer can start sessions and work with tools, the terminal and Git in their folders.",
+      "member": "A member can start sessions and work with the files of the folders given to them."
+    },
+    "roleLoses": {
+      "admin": "They will no longer change or remove owners.",
+      "editor": "They will no longer manage people or this organization's settings.",
+      "member": "They will no longer use tools, the terminal or Git.",
+      "viewer": "They will no longer start sessions or change anything."
+    },
     "disable": "Remove",
     "disableTitle": "Remove from organization",
     "disableBody": "{{email}} will be removed from this organization: its membership, group rows, tokens and sessions here. The account itself and its other organizations are not changed.",
@@ -156,11 +244,13 @@
     "statuses": {
       "active": "Active",
       "inactive": "Inactive",
-      "error": "Error"
+      "error": "Error",
+      "suspended": "Suspended"
     },
     "roles": {
       "viewer": "Viewer",
-      "editor": "Editor",
+      "member": "Member",
+      "editor": "Developer",
       "admin": "Admin",
       "owner": "Owner"
     },
@@ -169,10 +259,46 @@
     "totpResetTitle": "Reset this member's TOTP factor?",
     "totpResetBody": "The factor and every recovery code of {{email}} are deleted. The account enroles a new factor at next login — the require-for-administrators policy sends it there, never to a lockout.",
     "totpResetDone": "TOTP factor reset.",
+    "passwordReset": "Reset password",
+    "passwordResetLabel": "Reset the password of {{email}}",
+    "passwordResetTitle": "Reset this member's password?",
+    "passwordResetBody": "{{email}} signs in with the temporary password you give them and chooses their own right away. Every session they have now ends.",
+    "passwordResetField": "Temporary password",
+    "passwordResetHint": "At least {{n}} characters. Give it to the person yourself.",
+    "passwordResetShownOnce": "Shown only now: copy it and give it to the person.",
+    "passwordResetGenerate": "Generate",
+    "passwordResetCopy": "Copy",
+    "passwordResetDone": "Password reset. {{email}} chooses their own at the next sign-in.",
+    "passwordResetSso": "This person signs in through the organization's single sign-on, so their password is reset there, not here.",
+    "passwordResetOwnCredentials": "This person's sign-in is their own, not this organization's, so their password cannot be reset here.",
+    "passwordResetOwn": "Your own password is changed from the Account menu, with Change password.",
+    "passwordResetCeiling": "This member's role is above yours, so you cannot reset their password.",
+    "passwordResetWeak": "The temporary password is too short.",
     "endSessions": "End sign-ins",
     "endSessionsFor": "End sign-ins for {{email}}?",
     "endSessionsBody": "Every active sign-in for {{email}} will stop working in this organization. Their sign-ins to other organizations, API tokens and account are not changed.",
-    "sessionsEnded": "Access to this organization ended"
+    "sessionsEnded": "Access to this organization ended",
+    "search": "Search people",
+    "filterLabel": "Filter by status",
+    "filterAll": "All statuses",
+    "noMatch": "Nobody matches",
+    "noMatchHint": "Change the search or the status filter.",
+    "bulkLabel": "Actions for the selected people",
+    "selected": "Selected: {{n}}",
+    "selectAll": "Select every person shown",
+    "selectRow": "Select {{email}}",
+    "suspend": "Suspend",
+    "reactivate": "Reactivate",
+    "suspendTitle": "Suspend access",
+    "suspendBody": "{{email}} can no longer sign in or use API tokens in this organization, effective immediately. Their role and groups stay, and you can reactivate them at any time.",
+    "suspendBodyMany": "{{n}} people can no longer sign in or use API tokens in this organization, effective immediately. Their roles and groups stay, and you can reactivate them at any time.",
+    "suspendFor": "Suspend {{email}}",
+    "reactivateFor": "Reactivate {{email}}",
+    "suspendedToast": "Suspended: {{n}}",
+    "reactivatedToast": "Reactivated: {{n}}",
+    "footTotal": "Members: {{n}}",
+    "footState": "{{state}}: {{n}}",
+    "footShown": "Shown: {{n}}"
   },
   "superadmins": {
     "title": "Installation administrators",
@@ -190,7 +316,7 @@
     "disableBody": "{{email}} will be signed out and its sessions and API tokens revoked. The account is not deleted and can be re-enabled. Another active superadmin must remain."
   },
   "onboard": {
-    "title": "Onboard user",
+    "title": "Invite a person",
     "body": "Create an account in this organization. The role you give can never be higher than your own.",
     "displayName": "Display name",
     "displayNameHint": "A human label shown in the console.",
@@ -199,14 +325,20 @@
     "mode": "How they sign in",
     "modePassword": "Set an initial password",
     "modeInvite": "Send an email invitation",
-    "inviteUnavailable": "This server cannot mail invitations, so set an initial password.",
+    "modeLink": "Create an invitation link",
+    "inviteUnavailable": "This server cannot send mail, so you send them the link yourself.",
     "password": "Initial password",
     "passwordHint": "At least 8 characters. The user can change it later.",
-    "submit": "Onboard",
+    "submit": "Add person",
+    "submitInvite": "Create invitation",
     "created": "User onboarded.",
     "inviteCreatedTitle": "Invitation created",
     "inviteSentBody": "An invitation was sent to {{email}}. The link goes only to that address; if it does not arrive, resend it from the invitations list.",
     "inviteFailedBody": "The invitation to {{email}} was created, but the mail could not be delivered. Resend it from the invitations list.",
+    "inviteLinkFor": "The invitation for {{email}}.",
+    "inviteLinkLabel": "Invitation link",
+    "inviteLinkBody": "Send them this link. It expires on {{date}} and works only once. They use it to choose their own password.",
+    "copyLink": "Copy link",
     "consentRequiredTitle": "Consent required",
     "consentRequiredBody": "{{email}} already has an account. Nothing was changed: the account joins this organization only if its holder consents.",
     "consentRequiredToast": "Consent required: nothing was changed.",
@@ -244,6 +376,16 @@
     "keySet": "A key is stored (fingerprint {{hint}}). Leave blank to keep it.",
     "save": "Save configuration",
     "saved": "SSO configuration saved.",
+    "savedNotUsable": "Saved, but people cannot sign in with this provider yet",
+    "domainClaimed": {
+      "title": "This email domain already has a sign-in authority",
+      "directoryNamed": "{{domain}} already signs people in through this organization's directory “{{name}}”. One email domain has one sign-in authority: either let this identity provider read the directory (as Keycloak's user federation does) and make it the organization's only sign-in for the domain, or keep the directory and configure this identity provider in the Global scope beside it.",
+      "directory": "{{domain}} already signs people in through this organization's directory. One email domain has one sign-in authority: either let this identity provider read the directory (as Keycloak's user federation does) and make it the organization's only sign-in for the domain, or keep the directory and configure this identity provider in the Global scope beside it.",
+      "providerNamed": "{{domain}} is already claimed by this organization's identity provider “{{name}}”. One email domain has one sign-in authority: remove the domain there first, or use another domain.",
+      "provider": "{{domain}} is already claimed by another identity provider of this organization. One email domain has one sign-in authority: remove the domain there first, or use another domain.",
+      "otherScope": "{{domain}} is already claimed by an identity provider of another scope. One email domain has one sign-in authority: remove the domain there first, or use another domain.",
+      "unknown": "{{domain}} is already claimed by another identity provider. One email domain has one sign-in authority: remove the domain there first, or use another domain."
+    },
     "test": "Test connection",
     "tested": "Connection OK.",
     "delete": "Remove SSO",
@@ -280,9 +422,20 @@
       }
     }
   },
+  "agentSecrets": {
+    "title": "Secrets that agents use",
+    "caption": "Stored once, encrypted. A granted secret is injected only at its destination address, and nobody reads a value back, administrators included.",
+    "flow": {
+      "label": "How a secret reaches an agent",
+      "store": "Store encrypted",
+      "grant": "Grant access",
+      "inject": "Injected at destination"
+    }
+  },
   "secrets": {
     "title": "Secret store",
     "caption": "Named secrets in the deployment-wide sealed store. Reference one from a connector config as store:<name>; the value is resolved at connection time, so you reconfigure without restarting. The value is never shown — only a short fingerprint confirms a secret is set or changed.",
+    "kind": "Agents use it; nobody reads it: the engine opens these secrets to use them, and no one reads them back, administrators included.",
     "sealerUnavailable": "This build can list secrets but has no sealer set up, so values cannot be stored. Configure a sealer backend to enable the store.",
     "create": "New secret",
     "colName": "Name",
@@ -313,7 +466,7 @@
       "sessions": "The secret is removed from the store. A session that receives it keeps running, but it cannot be resumed, and a template that names it cannot launch, until you recreate it."
     },
     "sessionCaption": "Secrets a session can receive as environment variables. Names begin with env/. A value is never shown again.",
-    "credentialCaption": "Managed credentials a session can use through the engine's helpers (Business). Names begin with credential/. A value is never shown again.",
+    "credentialCaption": "Managed credentials a session can use through the engine's helpers (Olivares AI Business). Names begin with credential/. A value is never shown again.",
     "colValue": "Value",
     "colChanged": "Last changed",
     "colReference": "Reference",
@@ -337,7 +490,13 @@
     "readOnly": "Read-only",
     "usedByNoneRecent": "No session among the {{limit}} most recent",
     "usedByUnwired": "Not available in this build",
-    "usedByMore": "and {{more}} more"
+    "usedByMore": "and {{more}} more",
+    "colLastUsed": "Last used",
+    "lastUsePerson": "Person: {{person}}",
+    "lastUseSession": "Session: {{session}}",
+    "lastUseEngine": "Engine",
+    "lastUsePersonUnknown": "Person not reported",
+    "noUseReported": "No use reported"
   },
   "connectors": {
     "title": "Connectors",
@@ -493,6 +652,81 @@
     "maxDelete": "Deletion safeguard (%)",
     "maxDeleteHint": "If one sync would delete a larger share of the source's documents, it deletes none and says why. 0 turns it off."
   },
+  "connections": {
+    "title": "Connections",
+    "caption": "Databases, machines over SSH, HTTP services and ports that agents reach by name, for the people, groups or departments that hold them. A connection's credential goes to the secret store once and is never shown again.",
+    "new": "New connection",
+    "newTitle": "New connection",
+    "editTitle": "Edit {{name}}",
+    "formHint": "Agents reach it by its name. Its credential is stored in the secret store as this organization's own entry and never shown again.",
+    "name": "Name",
+    "nameHint": "Lower-case letters, digits and hyphens, up to 63 characters. It cannot be changed later.",
+    "kind": "Kind",
+    "kinds": {
+      "database": "Database",
+      "ssh": "Machine (SSH)",
+      "http": "HTTP service",
+      "tcp": "Port (TCP)"
+    },
+    "address": "Address",
+    "addressHint": "host:port, without a user name.",
+    "addressHintHttp": "The service's http or https URL, without a user name, query or fragment.",
+    "database": "Database",
+    "sslmode": "TLS mode",
+    "user": "User",
+    "hostKey": "Host key fingerprint",
+    "hostKeyHint": "The SHA256 fingerprint that ssh-keygen -lf prints for the machine's host key.",
+    "header": "Header",
+    "credential": {
+      "database": "Password",
+      "ssh": "Private key",
+      "http": "Header value"
+    },
+    "credentialHint": "It goes to the secret store and is never shown again.",
+    "credentialKept": "A credential is stored. Leave this blank to keep it.",
+    "description": "Description",
+    "save": "Save",
+    "created": "Connection registered.",
+    "saved": "Connection saved.",
+    "secretDescription": "Credential of the connection {{name}}",
+    "holders": "Held by",
+    "actions": "Actions",
+    "noHolders": "Nobody yet",
+    "holdersFor": "Who holds {{name}}",
+    "replaceFor": "Replace the credential of {{name}}",
+    "editFor": "Edit {{name}}",
+    "removeFor": "Remove {{name}}",
+    "removeTitle": "Remove {{name}}?",
+    "removeBody": "The departments, people and groups that hold it lose it.",
+    "remove": "Remove",
+    "removed": "Connection removed.",
+    "removeCredential": "Also delete its stored credential",
+    "removeCredentialHint": "It is deleted only if no other connection, in this organization or another, uses it. Left unticked, it stays in the secret store.",
+    "credentialDeleted": "The connection was removed and its credential deleted.",
+    "credentialKeptNamed": "The connection was removed. Its credential was kept: {{connection}} in {{organization}} still uses it.",
+    "credentialKeptUnchecked": "The connection was removed. Its credential {{entry}} was kept: not every organization could be checked for another connection that uses it.",
+    "emptyTitle": "No connections yet",
+    "emptyHint": "Register a database, a machine, a service or a port, then grant it to a department, a person or a group.",
+    "replaceTitle": "Replace the credential of {{name}}",
+    "replaceHint": "The new credential takes the old one's place for everyone who holds the connection.",
+    "replace": "Replace",
+    "replaced": "Credential replaced.",
+    "holdersTitle": "Who holds {{name}}",
+    "holdersHint": "The people of a department, a person, or the members of a group reach it from their sessions.",
+    "holderKind": "Holder",
+    "holderKinds": {
+      "department": "Department",
+      "user": "Person",
+      "group": "Group"
+    },
+    "choose": "Choose…",
+    "grant": "Grant",
+    "granted": "Granted.",
+    "revoked": "Holder removed.",
+    "removeHolder": "Remove {{name}}",
+    "removeHolderTitle": "Remove {{holder}} from {{name}}?",
+    "removeHolderBody": "They no longer reach the connection."
+  },
   "workspaces": {
     "title": "Workspaces",
     "caption": "Soft-isolation containers within this organization. Scope admins, agents and resources to a workspace. Creating one is owner-only; archived workspaces keep their history.",
@@ -541,6 +775,7 @@
     "externalId": "External ID",
     "identityId": "Identity ID",
     "workspace": "Workspace",
+    "workspaceAdministrator": "An administrator places an agent in a department.",
     "workspaceNone": "Tenant-wide",
     "labels": "Labels",
     "metadata": "Metadata",
@@ -645,7 +880,11 @@
       "revokeTitle": "Revoke grant",
       "revokeBody": "The subject loses this scoped role immediately. Revoking is itself ceiling-checked.",
       "revoked": "Grant revoked.",
-      "created": "Grant created."
+      "created": "Grant created.",
+      "namesTooLong": "This organization has more people or folders than the console reads at once ({{pages}} pages of each list), so a grant may be listed by its ids.",
+      "namesOfPeople": "the names of people",
+      "namesOfGroups": "the names of groups",
+      "theFolders": "the folders"
     },
     "grantForm": {
       "title": "New scoped grant",
@@ -767,7 +1006,7 @@
   },
   "granular": {
     "groupSubjects": {
-      "managedBy": "Managed by {{provisioner}} · read-only",
+      "managedBy": "Managed by {{provisioner}}",
       "title": "Group subjects & hierarchy",
       "caption": "Grant roles to provisioned user groups. A child group's members inherit the parent's grants.",
       "noGroups": "No groups yet. Groups come from your identity provider.",
@@ -907,6 +1146,7 @@
       "exportPopulation": "Population",
       "exportEntries": "Access entries",
       "exportIntegrity": "Integrity",
+      "exportAuditSeq": "Audit sequence: {{seq}}",
       "why": {
         "tab": "Why",
         "hint": "Which of the eight trustee rights a subject holds at one agent, session or resource, and the path of containers the node sits on. Each right is the authorization engine's own answer; this panel only shows it.",
@@ -936,8 +1176,8 @@
   },
   "activation": {
     "title": "Business activation",
-    "caption": "Turn on the modules your edition includes. Controls with a safe default activate; controls that need a secret or a policy review are staged for you to fill and promote.",
-    "unavailable": "Activation is available in the Business edition.",
+    "caption": "Activate the capabilities in your plan, then open a family to review its settings.",
+    "unavailable": "Activation is available in the Olivares AI Business edition.",
     "enablePreset": "Enable a preset",
     "addon": "Module",
     "state": "State",
@@ -968,7 +1208,14 @@
     "familyChangeFailed": "Could not change {{family}}.",
     "familyNotCovered": "This license does not include {{family}}.",
     "familyWaiting_one": "{{count}} needs your input",
-    "familyWaiting_other": "{{count}} need your input"
+    "familyWaiting_other": "{{count}} need your input",
+    "activateIncluded": "Activate included capabilities",
+    "includedActivated": "Included capabilities activated",
+    "configure": "Configure",
+    "configureHint": "Complete the fields, test the configuration, then save to activate.",
+    "advanced": "Advanced activation",
+    "familyReview": "Review settings and included capabilities",
+    "includesTitle": "What your license includes"
   },
   "bindings": {
     "readOnlyNotice": "You need source-scope binding access to view bindings.",
@@ -998,7 +1245,6 @@
     "scope": "Scope",
     "effect": "Effect",
     "enabled": "Enabled",
-    "credential": "Scoped credential",
     "note": "Note",
     "scopeTrees": {
       "workspace": "Workspace",
@@ -1014,7 +1260,6 @@
     "enabledYes": "Enabled",
     "expiresAt": "Expires at (optional)",
     "enabledNo": "Disabled",
-    "noCredential": "None",
     "edit": "Edit",
     "delete": "Delete",
     "createTitle": "New source binding",
@@ -1042,23 +1287,6 @@
       "require": "Require",
       "decline": "Opt out"
     },
-    "credName": "Credential name",
-    "credentialHint": "Optional. If any credential field is set, name, kind and locator are required.",
-    "credRefKind": "Reference kind",
-    "credNone": "No scoped credential",
-    "credKinds": {
-      "env": "Environment variable",
-      "vault": "Vault",
-      "secret_manager": "Secret manager",
-      "file": "File",
-      "other": "Other"
-    },
-    "credRef": "Reference locator",
-    "inlineCredentialError": "Use a locator only. Do not paste URLs with credentials or token/password query parameters.",
-    "credentialIncomplete": "A scoped credential needs a name, reference kind and locator.",
-    "credHint": "Masked hint",
-    "credHintHelp": "Short masked partial only, never a full credential.",
-    "credHintTooLong": "The hint must be 64 characters or fewer.",
     "noteTooLong": "The note must be 512 characters or fewer.",
     "save": "Save binding",
     "queued": "Relaxation queued — awaiting a second approver.",
@@ -1089,10 +1317,9 @@
       "confined": "{{source}} is confined because it has at least one enabled allow binding.",
       "globalWithForbids": "{{source}} is global except for the enabled forbid bindings below.",
       "global": "{{source}} is global because it has no enabled allow bindings and no enabled forbids.",
-      "algebra": "Forbid is absolute. When at least one allow binding is enabled, only matching subjects reach the source. Scoped credential precedence is session > agent > user > user_group > role > agent_group > folder > workspace.",
+      "algebra": "Forbid is absolute. When at least one allow binding is enabled, only matching subjects reach the source.",
       "noEnabled": "No enabled bindings participate in resolution.",
       "openAccessMap": "Open in Access Map",
-      "credential": "credential {{name}} {{hint}}",
       "actor": {
         "title": "Per-actor verdict",
         "hint": "Ask the engine what it would decide for one actor against this source.",
@@ -1104,8 +1331,11 @@
         "bound": "Bound",
         "unbound": "Not bound",
         "baseline": "BASELINE only — the engine runs the real resolver with a zero principal, so this is the deny-closed floor. What this actor's own grants or RBAC would add is NOT simulated.",
-        "cred": "Credential",
-        "empty": "Enter an actor reference to ask the engine."
+        "empty": "Enter an actor reference to ask the engine.",
+        "kinds": {
+          "agent": "agent",
+          "session": "session"
+        }
       }
     },
     "posture": {
@@ -1131,6 +1361,7 @@
         "notFound": "no matching assignment",
         "notApplicable": "not an assignment target — this resolver does not apply"
       },
+      "targetColumn": "Target",
       "reason": "Reason",
       "proposer": "Proposer",
       "approve": "Approve",
@@ -1145,7 +1376,10 @@
         "publicOnly": "Public only"
       },
       "truncated": "Loaded {{n}} requests; there are more",
-      "truncatedHint": "There are more posture requests than shown; this page takes rows by id and the status filter is applied by the ENGINE, so the cut is of the already-filtered queue — there are more requests inside it than these."
+      "truncatedHint": "There are more posture requests than shown; this page takes rows by id and the status filter is applied by the ENGINE, so the cut is of the already-filtered queue — there are more requests inside it than these.",
+      "waitingFor": "Waiting for {{missing}} more of {{required}} approvals.",
+      "waitingForBy": "Waiting for {{missing}} more of {{required}} approvals (approved by {{names}}).",
+      "unreachable": "The organization no longer has enough administrators to approve it: reject it to withdraw it."
     },
     "truncated": "Loaded {{n}} bindings; there are more",
     "truncatedHint": "There are more bindings for this source than shown; this page takes rows by id — assigned at creation — so later rows are missing. A binding not listed here does not demonstrate that the source has no such binding.",
@@ -1182,7 +1416,7 @@
   "mcpGateway": {
     "title": "MCP gateway",
     "caption": "Manage upstream servers and the session tools for this organization. Connection tests discover tools; execution requires an explicit policy.",
-    "add": "Add server",
+    "add": "Add MCP server",
     "configure": "Configure",
     "test": "Test connection",
     "enable": "Enable",
@@ -1219,6 +1453,7 @@
     "jwks": "Issuer's public keys (JWKS)",
     "jwksHint": "Provide one JWKS URL or public asymmetric keys. Private keys and arbitrary credential fields are refused.",
     "invalidJWKS": "Provide public asymmetric keys only.",
+    "invalidJWKSFix": "Remove private fields such as d, p and q from each key.",
     "resourceHint": "Callers' tokens must be issued for this exact address. The default is this console's address; change it if callers reach Olivares by another public address.",
     "resourceAfterCreate": "Shown after you save: callers' tokens must be issued for this server's address on Olivares.",
     "policy": "Tool permissions",
@@ -1305,16 +1540,18 @@
     "command": "Command",
     "commandHint": "The program that starts the server on this machine, for example npx. It runs with each session, in the session's folder.",
     "args": "Arguments",
-    "argsHint": "One per line, for example -y and @modelcontextprotocol/server-everything.",
+    "argsHint": "One per line, for example -y and @modelcontextprotocol/server-everything. Not for secrets.",
     "env": "Environment",
     "envHint": "One per line: NAME=value. Not for secrets.",
     "envSecrets": "Secret environment",
     "envSecretsHint": "One per line: NAME=mcp/secret-name, a secret stored in Manage credentials.",
     "pairsInvalid": "Each line needs NAME=value.",
+    "pairsInvalidFix": "Write one NAME=value pair per line, for example REGION=eu.",
     "policiesNotKept": "Not saved: the engine did not keep the permission for {{tools}}. Try again; if it persists, run olivares mcp ls.",
     "scopeMissing": "Each allowed tool needs a scope (sessions use tools:call).",
     "toolCallable": "Runs without approval",
     "toolAsks": "Asks for approval first",
+    "askWho": "The person who started the session is asked. To have someone else decide, add an approval policy under Policies.",
     "toolNotCallable": "Not allowed",
     "callableOff": "Off: sessions cannot call its tools.",
     "trustPartial": "Who may call it needs the resource, the issuer and the keys, or none of them.",
@@ -1344,6 +1581,9 @@
     "egressHosts": "Allowed hosts",
     "egressHostsHint": "The command reaches only these HTTPS hosts, one per line: host or host:port. Leave it empty to keep the session's network.",
     "egressHostsInvalid": "Write each host as host or host:port, in lowercase and without https://, at most 16.",
+    "egressHostsInvalidFix": "For example: api.example.com:443.",
+    "inSessionFolder": "In the session's folder",
+    "reachesOnly": "Reaches only {{hosts}}",
     "starters": {
       "filesystem": {
         "summary": "Reads and writes files in the session's folder.",
@@ -1370,6 +1610,93 @@
         "profile": "Runs on this server with npx, in a fresh browser profile. It writes only in the session's folder and reaches only registry.npmjs.org.",
         "setup": "Needs Node.js and Google Chrome on this server. Browsing behind this egress profile is not qualified yet: the browser may not trust the profile's HTTPS proxy."
       }
+    },
+    "reach": {
+      "none": "Reaches no session until you choose who uses it",
+      "everyoneLine": "Reaches every session.",
+      "namedLine": "Reaches: {{names}}",
+      "upgrade": "It reached every session before the upgrade. Choose who should reach it.",
+      "choose": "Choose who uses it",
+      "title": "Who uses {{name}}",
+      "hint": "Choose every session or named targets.",
+      "everyone": "Every session",
+      "named": "Named targets",
+      "confirm": "Every session of every person will be offered this server.",
+      "edition": "{{kind}} are part of {{edition}}.",
+      "unknown": "Target name unavailable",
+      "unavailable": "The names could not be loaded. Try again.",
+      "more": "Only part of the list is shown.",
+      "kinds": {
+        "user": "People",
+        "group": "Groups",
+        "workspace": "Workspaces",
+        "folder": "Folders",
+        "template": "Templates",
+        "session": "Sessions",
+        "agent": "Agents",
+        "agent_group": "Agent groups"
+      }
     }
+  },
+  "reach": {
+    "title": "What {{name}} reaches",
+    "dialogTitle": "What they reach",
+    "openFor": "What {{name}} reaches",
+    "lists": {
+      "departments": "Departments",
+      "folders": "Folders",
+      "providers": "Providers",
+      "connections": "Connections",
+      "secrets": "Secrets",
+      "mcp_servers": "MCP servers",
+      "vaults": "Vaults they can read"
+    },
+    "none": "None",
+    "nothingYet": "{{name}} reaches nothing yet.",
+    "removed": "{{name}} was removed. Their sessions were stopped and they reach nothing.",
+    "suspended": "{{name}} is suspended and reaches nothing.",
+    "noPeople": "No one is in {{name}} yet.",
+    "notInEffect": "Stored; not in effect in this edition.",
+    "agentsUse": "Agents use it; nobody reads it",
+    "access": {
+      "read": "Read",
+      "work": "Work",
+      "edit": "Edit"
+    },
+    "kinds": {
+      "database": "Database",
+      "ssh": "Machine (SSH)",
+      "http": "Service (HTTP)",
+      "tcp": "Port (TCP)"
+    },
+    "through": {
+      "group": "Through {{name}}",
+      "departmentSessions": "Sessions started in {{name}}",
+      "role": "Through the {{name}} role",
+      "everyone": "Everyone",
+      "everySession": "Every session",
+      "direct": {
+        "departments": "Works within it",
+        "folders": "Granted to {{name}}",
+        "providers": "Assigned to {{name}}",
+        "connections": "Granted to {{name}}",
+        "secrets": "Granted to {{name}}",
+        "mcp_servers": "Targeted at {{name}}",
+        "vaults": "Shared with {{name}}"
+      }
+    },
+    "otherOrganization": "This was opened in another organization. Open it again from this one."
+  },
+  "toReplace": {
+    "title": "What to replace now that {{who}} has left",
+    "body": "Their access has ended, but a person who read a password still knows it. Replace each of these now.",
+    "vaultItems": "Vault items they could read",
+    "sessionSecrets": "Secrets their sessions were given",
+    "none": "None",
+    "unread": "What this person could read was not read before they left: check the shared vaults by hand.",
+    "nothingKept": "Nothing was kept for this person: no removal or suspension of theirs is on record in this organization.",
+    "keptAt": "Recorded",
+    "open": "What to replace",
+    "openFor": "What to replace for {{email}}"
   }
 }

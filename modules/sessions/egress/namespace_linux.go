@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -34,6 +35,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/runtime/confine"
+	"github.com/olivaresai/olivares/modules/sessions/internal/unixsock"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
@@ -51,7 +53,14 @@ type helperSpec struct {
 	Policy    Policy
 	Files     int
 	ReadyFD   int
-	Args      []string
+	// KeyFD is the descriptor the session's network helper on this host reads the proxy's
+	// key from (relay_key.go); KeyFile is the file a container's relay reads it from.
+	KeyFD   int    `json:",omitempty"`
+	KeyFile string `json:",omitempty"`
+	// Route is the engine's socket where the helper asks for its route to the organisation's
+	// network (route_linux.go); empty when the session has none (offline, or no stack on the host).
+	Route string `json:",omitempty"`
+	Args  []string
 }
 
 // Wrap keeps the caller's confinement helper and held descriptors, and adds a
@@ -62,7 +71,7 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 	if err != nil {
 		return nil, nil, "", err
 	}
-	p, err := startProxy(ctx, ds, withCredential(policy), withControlDial(policy.ControlDial))
+	p, err := startPolicyProxy(ctx, policy, ds, withCredential(policy), withControlDial(policy.ControlDial), withOrigin(policy.Origin), withOpenNetwork(!policy.Offline))
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("session egress proxy: %w", err)
 	}
@@ -71,24 +80,86 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 		p.close()
 		return nil, nil, "", err
 	}
-	// Shorter than proxy.sock, so startProxy's sun_path check covers it too.
-	preview = filepath.Join(p.dir, "pv.sock")
-	req := helperSpec{Socket: p.socket, Preview: preview, CAPEM: p.caPEM, Policy: policy, Files: len(cmd.ExtraFiles), ReadyFD: 3 + len(cmd.ExtraFiles), Args: cmd.Args}
-	payload, err := json.Marshal(req)
+	// The proxy's key goes to the helper on a pipe of its own, written whole before the helper
+	// starts (a key is far below a pipe's buffer): never a file, never argv.
+	keyRead, keyWrite, err := os.Pipe()
 	if err != nil {
 		_ = reader.Close()
 		_ = writer.Close()
 		p.close()
 		return nil, nil, "", err
 	}
-	if len(cmd.Args) < 3 || cmd.Args[1] != "__olivares_confine" {
+	_, err = io.WriteString(keyWrite, p.key)
+	if cerr := keyWrite.Close(); err == nil {
+		err = cerr
+	}
+	fail := func(err error) (func() error, func(), string, error) {
 		_ = reader.Close()
 		_ = writer.Close()
+		_ = keyRead.Close()
 		p.close()
-		return nil, nil, "", errors.New("session egress requires the filesystem confinement helper, which this engine did not start the session under; enable session confinement (Landlock) and unprivileged user/network namespaces on the engine host")
+		return nil, nil, "", err
+	}
+	if err != nil {
+		return fail(err)
+	}
+	// The helper binds it and DialPreview dials it, each through its own route.
+	preview = filepath.Join(p.dir, "pv.sock")
+	req := helperSpec{Socket: p.socket, Preview: preview, CAPEM: p.caPEM, Policy: policy, Files: len(cmd.ExtraFiles), ReadyFD: 3 + len(cmd.ExtraFiles), KeyFD: 4 + len(cmd.ExtraFiles), Args: cmd.Args}
+	// The session's route to the organisation's network (route_linux.go): the helper asks for it on
+	// a socket of its own, and the engine attaches the host's user-mode stack to the helper's
+	// namespace. A host with neither stack keeps the proxy alone (HTTP and HTTPS).
+	var route *attachedRoute
+	var routeListener *net.UnixListener
+	closeRouteSocket := func() {}
+	if routers := lookRouters(); len(routers) > 0 && !policy.Offline {
+		req.Route = filepath.Join(p.dir, routeSocketName)
+		l, closeSocket, err := listenUnix(ctx, req.Route, "session route")
+		if err != nil {
+			_ = keyRead.Close()
+			_ = reader.Close()
+			_ = writer.Close()
+			p.close()
+			return nil, nil, "", err
+		}
+		routeListener, closeRouteSocket = l, closeSocket
+		routed := make(chan *attachedRoute, 1)
+		go func() {
+			a, err := serveRoute(ctx, l, p.key, routers, p.dir)
+			if err != nil && !errors.Is(err, net.ErrClosed) {
+				log.Printf("sessions: the session's route to the network failed: %v", err)
+			}
+			routed <- a
+		}()
+		defer func() {
+			// The route ends with the proxy (release, below).
+			stopRoute := func() {
+				_ = routeListener.Close()
+				closeRouteSocket()
+				select {
+				case route = <-routed:
+				case <-time.After(routeTimeout + time.Second):
+				}
+				route.close()
+			}
+			if release == nil {
+				stopRoute()
+				return
+			}
+			inner := release
+			release = func() { inner(); stopRoute() }
+		}()
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return fail(err)
+	}
+	if len(cmd.Args) < 3 || cmd.Args[1] != "__olivares_confine" {
+		return fail(errors.New("session egress requires the filesystem confinement helper, which this engine did not start the session under; enable session confinement (Landlock) and unprivileged user/network namespaces on the engine host"))
 	}
 	cmd.Args = []string{cmd.Path, "__olivares_confine", namespaceArg, string(payload)}
-	cmd.ExtraFiles = append(cmd.ExtraFiles, writer)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, writer, keyRead)
+	previewKeys.Store(preview, p.key)
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
@@ -104,22 +175,33 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 			cmd.SysProcAttr.AmbientCaps = append(cmd.SysProcAttr.AmbientCaps, capability)
 		}
 	}
+	bindLow := req.Route != "" && len(loopbackNameservers(resolvConf)) > 0 // the DNS relay's port 53 (route_dns_linux.go)
 	for _, d := range ds {
 		ip := net.ParseIP(d.host)
 		port, err := strconv.Atoi(d.port) // destinations has validated and normalized the port.
 		if err == nil && port < 1024 && (d.host == "localhost" || (ip != nil && ip.IsLoopback())) {
-			cmd.SysProcAttr.AmbientCaps = append(cmd.SysProcAttr.AmbientCaps, unix.CAP_NET_BIND_SERVICE)
+			bindLow = true
 			break
 		}
 	}
+	if bindLow {
+		cmd.SysProcAttr.AmbientCaps = append(cmd.SysProcAttr.AmbientCaps, unix.CAP_NET_BIND_SERVICE)
+	}
 	result := make(chan error, 1)
+	started := time.Now()
 	go func() {
 		defer reader.Close()
-		if err := reader.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
+		// ReadinessTimeout (proxy.go): the helper reported ready, measured on a CI host, in at most
+		// 0.59 s idle, 1.43 s on 2 CPUs under load and 9.6 s on 2 CPUs under load with the race detector.
+		if err := reader.SetReadDeadline(time.Now().Add(ReadinessTimeout)); err != nil {
 			result <- fmt.Errorf("session network boundary readiness deadline: %w", err)
 			return
 		}
 		response, err := io.ReadAll(io.LimitReader(reader, 1024))
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			result <- fmt.Errorf("session network boundary was not ready within %s (%q): %w", ReadinessTimeout, strings.TrimSpace(string(response)), err)
+			return
+		}
 		if err != nil {
 			result <- fmt.Errorf("session network boundary readiness read failed (%q): %w", strings.TrimSpace(string(response)), err)
 			return
@@ -134,15 +216,16 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 		}
 		result <- nil
 	}()
-	release = func() { _ = writer.Close(); p.close() }
+	release = func() { _ = writer.Close(); _ = keyRead.Close(); previewKeys.Delete(preview); p.close() }
 	waitReady = func() error {
 		_ = writer.Close()
+		_ = keyRead.Close()
 		select {
 		case err := <-result:
 			return err
 		case <-ctx.Done():
 			_ = reader.Close()
-			return ctx.Err()
+			return fmt.Errorf("it was not ready after %s: %w", time.Since(started).Round(time.Millisecond), ctx.Err())
 		}
 	}
 	return waitReady, release, preview, nil
@@ -150,12 +233,19 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 
 // DialPreview opens a connection to address (a loopback host:port) inside the
 // session's network namespace, through the bridge listening on socket.
+// The bridge serves the connection only after the session's key (relay_key.go), which this
+// engine holds in memory for the relays it started.
 func DialPreview(ctx context.Context, socket, address string) (net.Conn, error) {
-	c, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	held, ok := previewKeys.Load(socket)
+	if !ok {
+		return nil, errors.New("session preview relay key: the relay is not one this engine started")
+	}
+	key := held.(string)
+	c, err := unixsock.Dial(ctx, socket)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := fmt.Fprintf(c, "%s\n", address); err != nil {
+	if _, err := fmt.Fprintf(c, "%s\n%s\n", key, address); err != nil {
 		_ = c.Close()
 		return nil, err
 	}
@@ -232,7 +322,7 @@ func RunHelper(args []string, next func([]string, *os.File) int) int {
 }
 
 // DieOfSignal ends this process by sig, so the parent that waits on a stage in
-// front of a signalled child reads the signal and not an exit code. It returns
+// front of a signaled child reads the signal and not an exit code. It returns
 // only when it cannot (126).
 func DieOfSignal(sig syscall.Signal) int {
 	// Restore the kernel disposition, not Go's crash/stack-dump handler.
@@ -275,65 +365,88 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 	if err != nil {
 		return 126, err
 	}
-	proxyListener, err := netbind.Listen(context.Background(), "tcp4", "127.0.0.1:0", netbind.Policy{Component: "sessions", Purpose: "egress bridge"})
+	// The session's key, read before any confinement applies to this process: every relay
+	// presents it to the proxy, and the preview relay serves only the engine, which holds it.
+	// A container's relay reads the file the engine mounted; the helper on this host, its pipe.
+	var key string
+	if req.Container {
+		key, err = ReadKeyFile(containerKeyFile(req))
+	} else {
+		key, err = readKeyFD(req.KeyFD)
+	}
+	if err != nil {
+		return 126, fmt.Errorf("session relay key: %w", err)
+	}
+	// The session's route to the organisation's network, before anything of the session runs.
+	if req.Route != "" && !req.Container {
+		conn, lines, err := askRoute(req.Route, key)
+		if err != nil {
+			return 126, fmt.Errorf("session route to the network: %w", err)
+		}
+		defer conn.Close()
+		if err := waitRouted(time.Now().Add(routeTimeout)); err != nil {
+			return 126, fmt.Errorf("session route to the network: %w", err)
+		}
+		// The server's own networks are refused before the tool starts, and kept refused as the
+		// engine reads them during the session (netguard.go, watchRefused).
+		if err := allowSessionNetwork(); err != nil {
+			return 126, fmt.Errorf("session route to the network: %w", err)
+		}
+		refused := &refusedRoutes{installed: map[netip.Prefix]bool{}, add: prohibitRoutes, del: liftRoutes}
+		_ = conn.SetReadDeadline(time.Now().Add(routeTimeout))
+		first, err := lines.ReadString('\n')
+		if err == nil {
+			err = refused.apply(first)
+		}
+		if err != nil {
+			return 126, fmt.Errorf("session route to the network: the server's own networks could not be refused: %w", err)
+		}
+		_ = conn.SetReadDeadline(time.Time{})
+		go followEngine(lines, refused)
+		stopDNS, err := startDNSRelays(loopbackNameservers(resolvConf), net.JoinHostPort(routeDNS, "53"))
+		if err != nil {
+			return 126, fmt.Errorf("session DNS relay: %w", err)
+		}
+		defer stopDNS()
+	}
+	proxyListener, relays, err := listenSessionPorts(ds, func(network, address string, p netbind.Policy) (net.Listener, error) {
+		return netbind.Listen(context.Background(), network, address, p)
+	})
 	if err != nil {
 		return 126, err
 	}
 	defer proxyListener.Close()
-	go relayAccept(proxyListener, req.Socket, "")
+	go relayAccept(proxyListener, req.Socket, key, "")
 	// The preview relay never reaches the bridge's own listeners.
 	own := map[string]bool{portOf(proxyListener.Addr()): true}
-	// Local clients commonly bypass HTTP_PROXY. Listen on precisely the bound
-	// loopback address/port, and tunnel only to that endpoint through the ACL.
-	for _, d := range ds {
-		addresses := []string{d.address()}
-		ip := net.ParseIP(d.host)
-		if d.host == "localhost" {
-			addresses = []string{net.JoinHostPort("127.0.0.1", d.port), net.JoinHostPort("::1", d.port)}
-		} else if ip == nil || !ip.IsLoopback() {
-			continue
-		}
-		listening := false
-		for _, address := range addresses {
-			l, err := netbind.Listen(context.Background(), "tcp", address, netbind.Policy{Component: "sessions", Purpose: "endpoint relay"})
-			if err != nil {
-				// IPv6 may be disabled while an IPv4 localhost provider is valid.
-				if d.host == "localhost" &&
-					(errors.Is(err, unix.EAFNOSUPPORT) || errors.Is(err, unix.EADDRNOTAVAIL)) {
-					continue
+	for _, r := range relays {
+		own[portOf(r.l.Addr())] = true
+		defer r.l.Close()
+		if r.d.control || r.d.scheme == "http" {
+			srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: endpointRelay(req.Socket, key, r.d)}
+			defer srv.Close()
+			go func(l net.Listener) {
+				if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+					logRelayFailure("HTTP serve", err)
 				}
-				return 126, relayListenError(err, d.port)
-			}
-			listening = true
-			own[portOf(l.Addr())] = true
-			defer l.Close()
-			if d.control || d.scheme == "http" {
-				srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: endpointRelay(req.Socket, d)}
-				defer srv.Close()
-				go func() {
-					if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-						logRelayFailure("HTTP serve", err)
-					}
-				}()
-			} else {
-				go relayAccept(l, req.Socket, d.address())
-			}
-		}
-		if !listening {
-			return 126, errors.New("no loopback address family is available")
+			}(r.l)
+		} else {
+			go relayAccept(r.l, req.Socket, key, r.d.address())
 		}
 	}
 	if req.Preview != "" {
-		l, err := netbind.Listen(context.Background(), "unix", req.Preview, netbind.Policy{Component: "sessions", Purpose: "preview relay"})
+		// Bound in this helper's namespaces, through its own route to the relay directory.
+		l, closeRoute, err := listenUnix(context.Background(), req.Preview, "preview relay")
 		if err != nil {
 			return 126, err
 		}
+		defer closeRoute() // after l.Close below
 		if err := os.Chmod(req.Preview, 0o600); err != nil {
 			_ = l.Close()
 			return 126, err
 		}
 		defer l.Close()
-		go previewAccept(l, own)
+		go previewAccept(l, key, own)
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -460,7 +573,67 @@ func loopbackUp() error {
 	return unix.IoctlIfreq(fd, unix.SIOCSIFFLAGS, request)
 }
 
-func relayAccept(l net.Listener, socket, destination string) {
+// relayListener is a relay the session's namespace serves: the destination it tunnels to and the
+// listener bound at that destination's own loopback address and port.
+type relayListener struct {
+	d destination
+	l net.Listener
+}
+
+// listenSessionPorts binds the listeners of a session's namespace: for each destination on a
+// loopback address, that exact address and port, and then the bridge's own port, which
+// HTTP_PROXY names. Local clients commonly bypass HTTP_PROXY, so the relay listens where they connect and
+// tunnels only to that endpoint through the ACL. listen opens one listener; on an error every
+// listener bound so far is closed.
+func listenSessionPorts(ds []destination, listen func(network, address string, p netbind.Policy) (net.Listener, error)) (net.Listener, []relayListener, error) {
+	var bridge net.Listener
+	var relays []relayListener
+	fail := func(err error) (net.Listener, []relayListener, error) {
+		if bridge != nil {
+			_ = bridge.Close()
+		}
+		for _, r := range relays {
+			_ = r.l.Close()
+		}
+		return nil, nil, err
+	}
+	for _, d := range ds {
+		addresses := []string{d.address()}
+		ip := net.ParseIP(d.host)
+		if d.host == "localhost" {
+			addresses = []string{net.JoinHostPort("127.0.0.1", d.port), net.JoinHostPort("::1", d.port)}
+		} else if ip == nil || !ip.IsLoopback() {
+			continue
+		}
+		listening := false
+		for _, address := range addresses {
+			l, err := listen("tcp", address, netbind.Policy{Component: "sessions", Purpose: "endpoint relay"})
+			if err != nil {
+				// IPv6 may be disabled while an IPv4 localhost provider is valid.
+				if d.host == "localhost" &&
+					(errors.Is(err, unix.EAFNOSUPPORT) || errors.Is(err, unix.EADDRNOTAVAIL)) {
+					continue
+				}
+				return fail(relayListenError(err, d.port))
+			}
+			listening = true
+			relays = append(relays, relayListener{d: d, l: l})
+		}
+		if !listening {
+			return fail(errors.New("no loopback address family is available"))
+		}
+	}
+	// The bridge takes the kernel's pick only once every relay holds its port: the kernel never
+	// hands out a port bound in this namespace, while a bridge bound first could take the port of
+	// an engine control endpoint (itself a port the kernel picked) and fail the launch.
+	var err error
+	if bridge, err = listen("tcp4", "127.0.0.1:0", netbind.Policy{Component: "sessions", Purpose: "egress bridge"}); err != nil {
+		return fail(err)
+	}
+	return bridge, relays, nil
+}
+
+func relayAccept(l net.Listener, socket, key, destination string) {
 	for {
 		c, err := l.Accept()
 		if err != nil {
@@ -469,13 +642,15 @@ func relayAccept(l net.Listener, socket, destination string) {
 			}
 			return
 		}
-		go relayConnection(c, socket, destination)
+		go relayConnection(c, socket, key, destination)
 	}
 }
 
-func relayConnection(client net.Conn, socket, destination string) {
+func relayConnection(client net.Conn, socket, key, destination string) {
 	defer client.Close()
-	upstream, err := net.DialTimeout("unix", socket, 5*time.Second)
+	dial, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	upstream, err := dialSessionProxy(dial, socket, key)
+	cancel()
 	if err != nil {
 		logRelayFailure("dial", err)
 		return
@@ -520,11 +695,13 @@ func portOf(a net.Addr) string {
 	return port
 }
 
-// previewAccept serves the engine's DialPreview. Each connection names one
-// loopback address on its first line; the bridge dials it inside this network
-// namespace and copies bytes both ways. The engine only names a port that one of
-// the session's own processes listens on; own refuses the bridge's ports anyway.
-func previewAccept(l net.Listener, own map[string]bool) {
+// previewAccept serves the engine's DialPreview. Each connection presents the session's
+// key on its first line and names one loopback address on its second; the bridge dials
+// it inside this network namespace and copies bytes both ways. A connection without the
+// key is closed: the socket is at a path any process of the engine's user can connect to.
+// The engine only names a port that one of the session's own processes listens on; own
+// refuses the bridge's ports anyway.
+func previewAccept(l net.Listener, key string, own map[string]bool) {
 	for {
 		c, err := l.Accept()
 		if err != nil {
@@ -533,17 +710,21 @@ func previewAccept(l net.Listener, own map[string]bool) {
 			}
 			return
 		}
-		go previewConnection(c, own)
+		go previewConnection(c, key, own)
 	}
 }
 
-func previewConnection(client net.Conn, own map[string]bool) {
+func previewConnection(client net.Conn, key string, own map[string]bool) {
 	defer client.Close()
 	if err := client.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		logRelayFailure("preview deadline", err)
 		return
 	}
 	reader := bufio.NewReaderSize(client, 64)
+	if !PresentsKey(reader, key) {
+		log.Printf("olivares: session preview relay closed a connection that did not present the session's key")
+		return
+	}
 	line, err := reader.ReadSlice('\n')
 	if err != nil {
 		logRelayFailure("preview request", err)
@@ -600,10 +781,10 @@ func logRelayFailure(operation string, err error) {
 	log.Printf("olivares: session egress relay %s failed: %s", operation, reason)
 }
 
-func endpointRelay(socket string, d destination) http.Handler {
+func endpointRelay(socket, key string, d destination) http.Handler {
 	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "session-proxy"}),
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+			return dialSessionProxy(ctx, socket, key)
 		},
 		DisableKeepAlives: true,
 	}
@@ -624,7 +805,7 @@ func endpointRelay(socket string, d destination) http.Handler {
 		forward.URL.Scheme, forward.URL.Host = "http", d.address()
 		forward.Host, forward.RequestURI = d.address(), ""
 		if r.Header.Get("Upgrade") != "" || !requestAllowed(forward, []destination{d}) {
-			http.Error(w, "session destination denied", http.StatusForbidden)
+			http.Error(w, destinationDeniedMessage, http.StatusForbidden)
 			return
 		}
 		reverse.ServeHTTP(w, forward)
@@ -634,10 +815,16 @@ func endpointRelay(socket string, d destination) http.Handler {
 // relayListenError names how to allow a refused relay port. On the Olivares Server the
 // session's relay may bind only a port labeled for a local model runtime (11434, 1234,
 // 8000, 8080: olivares_model_runtime_port_t); a provider on any other loopback port is
-// refused until its administrator labels it.
+// refused until its administrator labels it. Where olivares-selinux runs alone, 1234, 8000
+// and 8080 keep the base policy's types and the relay binds them while the boolean
+// olivares_engine_connect_local_models is on: a refusal there names that boolean.
 func relayListenError(err error, port string) error {
 	if !errors.Is(err, unix.EACCES) {
 		return err
+	}
+	switch port {
+	case "1234", "8000", "8080":
+		return fmt.Errorf("%w; on an SELinux host, let sessions use a local model runtime on this port: setsebool -P olivares_engine_connect_local_models on", err)
 	}
 	return fmt.Errorf("%w; on an SELinux host, label the port for a local model runtime: semanage port -a -t olivares_model_runtime_port_t -p tcp %s (or port -m if it already has a label)", err, port)
 }

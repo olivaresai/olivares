@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,7 @@
 // it, so a wrong route or body key cannot hide behind a mocked API.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 
 interface Sent {
   method: string
@@ -44,7 +44,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('agentOpsApi.move and handoff', () => {
   it('moves with only the profile reference in the body', async () => {
-    await agentOpsApi.move('run_1', 'ppf_b')
+    await agentOpsApi.move('run_1', 'ppf_b', { tenant: 't1' })
     expect(sent).toEqual([
       {
         method: 'POST',
@@ -62,10 +62,11 @@ describe('agentOpsApi.move and handoff', () => {
   })
 
   it('starts a handoff with the reference and the reviewed text', async () => {
-    await agentOpsApi.handoff('run_1', {
-      provider_profile_ref: 'ppf_codex',
-      summary: 'Reviewed.',
-    })
+    await agentOpsApi.handoff(
+      'run_1',
+      { provider_profile_ref: 'ppf_codex', summary: 'Reviewed.' },
+      { tenant: 't1' },
+    )
     expect(sent).toHaveLength(1)
     expect(sent[0].method).toBe('POST')
     expect(sent[0].path).toBe('/v1/m/sessions/runs/run_1/handoff')
@@ -76,7 +77,7 @@ describe('agentOpsApi.move and handoff', () => {
   })
 
   it('escapes the run reference in the path', async () => {
-    await agentOpsApi.move('a/b', 'ppf_b')
+    await agentOpsApi.move('a/b', 'ppf_b', { tenant: 't1' })
     expect(sent[0].path).toBe('/v1/m/sessions/runs/a%2Fb/move')
   })
 })

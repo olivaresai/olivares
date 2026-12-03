@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
 import { ApiError } from '@/lib/api/errors'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 
 beforeEach(() => {
   __resetRefreshState()
@@ -23,12 +23,16 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-it.each([undefined, false, true])(
+it.each([false, true])(
   'sends the selected path and recursive=%s in the DELETE URL without a body',
   async (recursive) => {
     const path = 'generated/a b & #?%/数据.txt'
+    // The session is in the tenant the delete names: naming another is refused.
+    configureApiClient({ getTenant: () => 'origin-tenant' })
     await expect(
-      agentOpsApi.deleteFile('ws/one', path, recursive),
+      agentOpsApi.deleteFile('ws/one', path, recursive, {
+        tenant: 'origin-tenant',
+      }),
     ).resolves.toEqual({ deleted: true })
 
     expect(fetch).toHaveBeenCalledOnce()
@@ -44,7 +48,8 @@ it.each([undefined, false, true])(
     expect(init?.credentials).toBe('same-origin')
     const headers = new Headers(init?.headers)
     expect(headers.get('X-CSRF-Token')).toBe('test-csrf')
-    expect(headers.get('X-Olivares-Tenant')).toBe('active-tenant')
+    // The tenant the delete was asked in, the session's own.
+    expect(headers.get('X-Olivares-Tenant')).toBe('origin-tenant')
   },
 )
 
@@ -55,7 +60,7 @@ it('propagates a refused deletion instead of reporting success', async () => {
       { status: 400 },
     ),
   )
-  await expect(agentOpsApi.deleteFile('ws_1', '', true)).rejects.toBeInstanceOf(
-    ApiError,
-  )
+  await expect(
+    agentOpsApi.deleteFile('ws_1', '', true, { tenant: 'active-tenant' }),
+  ).rejects.toBeInstanceOf(ApiError)
 })

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # One-shot disaster-recovery backup for the compose (SQLite) deployment (docs/DR-RUNBOOK.md). Layer it on the base file and run the `backup` profile:
@@ -25,7 +25,7 @@
 services:
   backup:
     # release
-    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:0.9}
+    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.0.0}
     # /release
     profiles: ["backup"]
     # The release image is distroless (no shell / date / find): run the `olivares`

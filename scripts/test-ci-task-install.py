@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the shared Task installer and its workflow callers without services."""
@@ -27,18 +27,16 @@ ACTION = "./.github/actions/olivares-tool-cache"
 VERSION = "3.51.1"
 ARCHIVE_SHA = "da7e92f0ff961ef2aae7cfecbad8d1fd2a08d7b09ba968673adf7ff389b243b5"
 CALLERS = {
-    "commit-outcome-oracle.yml": ["generated"],
     "compose-ready.yml": ["qualify-compose-ready"],
     "drills-nightly.yml": ["drills"],
     "export-check.yml": ["pattern-net-static", "acceptance-empirical", "userspace-compat"],
     "mainline-ci.yml": ["sdk-tests"],
     "pr-ci.yml": ["pr-lint", "pr-build", "pr-test-shard", "pr-web"],
     "race-full.yml": ["race-workspace"],
-    "release-rehearsal.yml": ["goreleaser-rehearsal"],
     "release.yml": ["goreleaser"],
 }
-# The export deliberately omits these two workflows. All other callers ship.
-CURATED_HUB_CALLERS = {"export-check.yml", "release-rehearsal.yml"}
+# The export deliberately omits this workflow. All other callers ship.
+CURATED_HUB_CALLERS = {"export-check.yml"}
 
 
 class WorkflowInstallTest(unittest.TestCase):
@@ -98,7 +96,6 @@ class WorkflowScopeTest(unittest.TestCase):
         self.workflows.mkdir()
         # This fixture names the public obligations independently of CALLERS.
         self.public = {
-            "commit-outcome-oracle.yml": ["generated"],
             "compose-ready.yml": ["qualify-compose-ready"],
             "drills-nightly.yml": ["drills"],
             "mainline-ci.yml": ["sdk-tests"],
@@ -108,13 +105,12 @@ class WorkflowScopeTest(unittest.TestCase):
         }
         self.curated = {
             "export-check.yml": ["pattern-net-static", "acceptance-empirical", "userspace-compat"],
-            "release-rehearsal.yml": ["goreleaser-rehearsal"],
         }
         for filename, jobs in self.public.items():
             self.workflow(filename, jobs)
         self.marker = self.root / "PUBLIC-EXPORT.md"
         self.marker.write_text(
-            "This repository is the public, curated export of the Olivares AI control plane.\n"
+            "This repository is the public, curated export of Olivares AI Community.\n"
         )
 
     def workflow(self, filename, jobs):
@@ -134,14 +130,14 @@ class WorkflowScopeTest(unittest.TestCase):
             case.run(result)
         return result, output.getvalue()
 
-    def test_public_omits_only_the_two_curated_workflows(self):
+    def test_public_omits_only_the_curated_workflows(self):
         result, output = self.inspect()
         self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
         for filename in self.curated:
             self.assertIn("NOT APPLICABLE", output)
             self.assertIn(filename, output)
 
-    def test_all_seven_public_workflows_remain_required(self):
+    def test_all_six_public_workflows_remain_required(self):
         for filename in self.public:
             with self.subTest(workflow=filename):
                 path = self.workflows / filename
@@ -150,7 +146,7 @@ class WorkflowScopeTest(unittest.TestCase):
                 self.assertFalse(self.inspect()[0].wasSuccessful())
                 path.write_bytes(original)
 
-    def test_hub_cannot_hide_either_curated_workflow_behind_a_marker(self):
+    def test_hub_cannot_hide_any_curated_workflow_behind_a_marker(self):
         (self.root / "sessions").mkdir()
         for filename, jobs in self.curated.items():
             self.workflow(filename, jobs)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,12 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"time"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/dr/opgate"
@@ -17,11 +23,6 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/modules/sessions"
-	"io"
-	"log/slog"
-	"path/filepath"
-	"sync"
-	"time"
 )
 
 // Edition seams for the session cockpit (V269 / docs/contracts/COCKPIT-07-edition-cut.md §4).
@@ -78,6 +79,15 @@ func serveEditionAuxServers(ctx context.Context, servers []editionAuxServer, log
 	}
 }
 
+// editionAuxShutdownBound bounds the drain of the edition's auxiliary listeners at stop (serve
+// passes it to shutdownEditionAuxServers). It is part of serve's stop, which a container
+// runtime's or systemd's stop grace must hold (compose_stop_grace_test.go).
+const editionAuxShutdownBound = 5 * time.Second
+
+// editionResignBound bounds the leadership resignation closeEditionResources makes before it
+// releases the edition's resources; part of the same stop.
+const editionResignBound = 5 * time.Second
+
 // shutdownEditionAuxServers drains every auxiliary listener. Errors are logged and not
 // returned: shutdown runs after the process has already decided to stop, and a listener
 // that will not drain must not mask the exit reason the caller is carrying.
@@ -92,29 +102,29 @@ func shutdownEditionAuxServers(ctx context.Context, servers []editionAuxServer, 
 	}
 }
 
-// ⛔ ESTE BLOQUE VIVE AQUÍ Y NO EN `wire_noenterprise.go`, Y LA DIFERENCIA ES QUE COMPILE. Lo
-// escribí allí y ese fichero lleva `//go:build !enterprise`: el tipo que las DOS ediciones
-// necesitan quedaba invisible para la que de verdad lo consume, y el ensamblado falló con
-// `undefined: EditionConfig` en el gemelo del overlay. Este fichero no lleva etiqueta —es donde
-// viven las costuras— y es el único sitio desde el que una costura puede ser la misma para ambas.
+// ⛔ THIS BLOCK LIVES HERE AND NOT IN `wire_noenterprise.go`, AND THE DIFFERENCE IS THAT IT COMPILES. I
+// wrote it there and that file carries `//go:build !enterprise`: the type that BOTH editions
+// need was invisible to the one that actually consumes it, and the assembly failed with
+// `undefined: EditionConfig` in the overlay's twin. This file carries no tag —it is where the seams
+// live— and it is the only place from which a seam can be the same for both.
 // EditionConfig is what the composition root hands the edition seams. It exists because a seam
 // that needs the deployment's configuration cannot invent it.
 //
-// ⛔ Y NACE POR UNA AUSENCIA MEDIDA, no por simetría: el store privado del cockpit tiene runner de
-// migraciones, dos migraciones fijadas y 33 tablas, y NADIE lo abre — `Migrate` tiene una sola
-// aparición en el árbol comercial, su propia definición. La causa no era descuido: **ninguna
-// costura `edition*` recibía configuración**, así que el overlay no podía saber dónde vive el
-// directorio de datos, y un cliente que instala se queda sin base.
+// ⛔ AND IT EXISTS BECAUSE OF A MEASURED ABSENCE, not for symmetry: the cockpit's private store has a
+// migration runner, two pinned migrations and 33 tables, and NOBODY opens it — `Migrate` has a single
+// occurrence in the commercial tree, its own definition. The cause was not carelessness: **no
+// `edition*` seam received configuration**, so the overlay could not know where the
+// data directory lives, and a customer who installs is left without a database.
 //
-// ⛔ Y EL OVERLAY NO PUEDE RE-DERIVARLO, que es la salida cómoda y es un defecto. El directorio
-// sale de `--data-dir` con su cadena de defectos (`$OLIVARES_DATA_DIR`, un `./olivares-data`
-// existente, `$XDG_DATA_HOME/olivares`, `~/.local/share/olivares`) y la resuelve LA BASE. Un
-// segundo productor de esa decisión pondría la base del cockpit **en otro sitio que los datos del
-// motor** en cuanto el operador pasara el flag — verde en su propio SELECT y en el directorio
-// equivocado. Se pasa, no se recalcula.
+// ⛔ AND THE OVERLAY CANNOT RE-DERIVE IT, which is the comfortable way out and is a defect. The directory
+// comes from `--data-dir` with its chain of defaults (`$OLIVARES_DATA_DIR`, an existing `./olivares-data`,
+// `$XDG_DATA_HOME/olivares`, `~/.local/share/olivares`) and the BASE resolves it. A
+// second producer of that decision would put the cockpit's database **somewhere other than the engine's data**
+// as soon as the operator passed the flag — green on its own SELECT and in the wrong
+// directory. It is passed, not recomputed.
 //
-// Es una estructura y no un `string` para que el siguiente campo no vuelva a mover esta firma en
-// dos árboles a la vez.
+// It is a struct and not a `string` so that the next field does not move this signature again in
+// two trees at once.
 type EditionConfig struct {
 	// DataDir is the resolved data directory: the value the flag chain produced, never a
 	// re-derivation of it.
@@ -125,6 +135,19 @@ type EditionConfig struct {
 	// default file in DataDir when none was given. Empty on PostgreSQL, whose URL carries
 	// credentials and names no file a private store could sit beside.
 	CoreDSN string
+	// PostgresDSN and PostgresOwnerDSN are the resolved URLs the PostgreSQL core store was
+	// opened with: the application role, and the owner role that runs DDL (the application
+	// role when no --owner-dsn was given). PostgresAdminDSN is --admin-dsn, the cross-tenant
+	// read role backups run as, or empty. An edition keeps its private tables in that same
+	// database, under the same roles and row-level security, so every engine node sharing the
+	// database shares them too. Empty on SQLite. They carry the database passwords: never log,
+	// persist or print them.
+	PostgresDSN, PostgresOwnerDSN, PostgresAdminDSN string
+	// Scope is the engine's own hold on its license (editionScope): what the edition builds
+	// for this engine decides from it, never from another engine's. It is filled before any
+	// phase decides from the license; nil, for a composition that boots no engine, reads as
+	// no license.
+	Scope *editionScope
 }
 
 // coreStoreFile is the SQLite core file the data directory holds when --dsn names none.
@@ -152,15 +175,22 @@ func (c EditionConfig) CoreStoreInDataDir() bool {
 
 // editionConfigFrom is the mapping the composition root applies, split out so it can be tested.
 //
-// ⛔ ES LO ÚNICO DE ESTA CADENA QUE PUEDE ESTAR MAL DE FORMA SILENCIOSA. Que la costura reciba un
-// `EditionConfig` lo garantiza el compilador; que reciba EL CAMPO CORRECTO no lo garantiza nadie —
-// pasar aquí otro directorio compilaría igual y pondría la base del cockpit donde no toca. Por eso
-// el testigo del hub es sobre esta función y no sobre la firma.
+// ⛔ IT IS THE ONLY THING IN THIS CHAIN THAT CAN BE WRONG SILENTLY. That the seam receives an
+// `EditionConfig` is guaranteed by the compiler; that it receives THE RIGHT FIELD is guaranteed by nobody —
+// passing another directory here would compile the same and put the cockpit's database where it does not belong. That is why
+// the test's witness is about this function and not about the signature.
 func editionConfigFrom(cfg bootConfig, eng store.Engine, coreDSN string) EditionConfig {
-	if eng != store.EngineSQLite {
-		coreDSN = ""
+	out := EditionConfig{DataDir: cfg.DataDir, NoIngest: cfg.NoIngest}
+	switch eng {
+	case store.EngineSQLite:
+		out.CoreDSN = coreDSN
+	case store.EnginePostgres:
+		out.PostgresDSN, out.PostgresOwnerDSN, out.PostgresAdminDSN = coreDSN, cfg.OwnerDSN, cfg.AdminDSN
+		if out.PostgresOwnerDSN == "" {
+			out.PostgresOwnerDSN = coreDSN
+		}
 	}
-	return EditionConfig{DataDir: cfg.DataDir, CoreDSN: coreDSN, NoIngest: cfg.NoIngest}
+	return out
 }
 
 // EditionMutationAuthorizer exposes the existing request authorizer's mutation
@@ -320,7 +350,7 @@ func closeEditionResources(resources []io.Closer, leader store.LeaderElector, lo
 	// Promotion recovery can run on the elector's maintenance goroutine. Drain
 	// that producer before releasing state borrowed by recovery or module wiring.
 	if len(resources) != 0 && leader != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), editionResignBound)
 		resignErr = leader.Resign(ctx)
 		if resignErr != nil {
 			log.Error("edition resource shutdown: leader resignation failed", "err", resignErr)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -131,7 +131,7 @@ func TestLaunchReadinessPublishesATypedBody(t *testing.T) {
 	// And every status this read can answer is published, including the two that
 	// distinguish "I could not look" from "there is nothing here".
 	responses, _ := op["responses"].(map[string]any)
-	for _, status := range []string{"200", "400", "401", "403", "404", "409", "429", "503"} {
+	for _, status := range []string{"200", "400", "401", "403", "404", "408", "409", "429", "503"} {
 		if _, ok := responses[status]; !ok {
 			t.Fatalf("the operation does not publish %s: %v", status, responses)
 		}
@@ -181,7 +181,7 @@ func TestLaunchReadinessPublishedVocabularyIsClosedOverTheCode(t *testing.T) {
 	protocol, _ := capProps["protocol"].(map[string]any)
 	assertSameSet(t, "protocol", enumStrings(t, protocol), []string{
 		protocolClaudeStreamJSON, protocolClaudeRemoteControl, protocolCodexAppServer,
-		protocolGrokACP, protocolOpenCodeACP, protocolGeminiACP, protocolCursorACP, protocolUnknown,
+		protocolGrokACP, protocolOpenCodeACP, protocolGeminiACP, protocolCursorACP, protocolACP, protocolUnknown,
 	})
 	io, _ := capProps["io"].(map[string]any)
 	assertSameSet(t, "io", enumStrings(t, io), []string{ioBidirectional, ioLifecycleOnly, ioUnknown})
@@ -325,7 +325,7 @@ func TestLaunchReadinessConflictErrorKeepsItsStatusForEverySerializer(t *testing
 	}
 
 	coded := httptest.NewRecorder()
-	writeReadinessErr(coded, errReadinessProfileChanged)
+	writeReadinessErr(coded, stayingRequest(), errReadinessProfileChanged)
 	if coded.Code != http.StatusConflict {
 		t.Fatalf("coded writer status = %d, want 409", coded.Code)
 	}
@@ -334,7 +334,7 @@ func TestLaunchReadinessConflictErrorKeepsItsStatusForEverySerializer(t *testing
 	}
 
 	shared := httptest.NewRecorder()
-	writeRunErr(shared, errReadinessProfileChanged)
+	writeRunErr(shared, stayingRequest(), errReadinessProfileChanged)
 	if shared.Code != http.StatusConflict {
 		t.Fatalf("the shared writer answered %d for a wrapped conflict; wrapping exists so a "+
 			"serializer that does not know this type still answers the right status", shared.Code)
@@ -350,7 +350,7 @@ func TestLaunchReadinessConflictErrorKeepsItsStatusForEverySerializer(t *testing
 
 	// And a plain runErr is untouched by the new writer.
 	plain := httptest.NewRecorder()
-	writeReadinessErr(plain, badRequest("nope"))
+	writeReadinessErr(plain, stayingRequest(), badRequest("nope"))
 	if plain.Code != http.StatusBadRequest {
 		t.Fatalf("plain runErr through the readiness writer = %d, want 400", plain.Code)
 	}

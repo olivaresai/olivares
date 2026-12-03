@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ package confine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,10 +18,20 @@ import (
 	"testing"
 )
 
+// withoutMountNamespace makes this test's host one that gives a child no user and mount
+// namespace, where nothing but Landlock ABI 3 keeps sealed paths from truncation.
+func withoutMountNamespace(t *testing.T) {
+	unavailable := mountsUnavailable
+	t.Cleanup(func() { mountsUnavailable = unavailable })
+	mountsUnavailable = func() error { return fmt.Errorf("%w: user namespaces refused", ErrMountsUnavailable) }
+}
+
 // The compatibility default keeps Landlock's available protections and states
-// the missing one; opting into stricter protection is a separate policy choice.
+// the missing one where nothing gives it; opting into stricter protection is a
+// separate policy choice.
 func TestReadOnlyDefaultContinuesAndStatesTheTruncationLimit(t *testing.T) {
 	requireLandlock(t)
+	withoutMountNamespace(t)
 	realABI := Probe().ABI
 	query := probe
 	t.Cleanup(func() { probe = query })
@@ -54,6 +65,7 @@ func TestReadOnlyDefaultContinuesAndStatesTheTruncationLimit(t *testing.T) {
 
 func TestReadOnlyPresetRefusesAnABIWithoutTruncateProtection(t *testing.T) {
 	requireLandlock(t)
+	withoutMountNamespace(t)
 	query := probe
 	t.Cleanup(func() { probe = query })
 	for _, abi := range []int{1, 2, 3} {
@@ -63,7 +75,8 @@ func TestReadOnlyPresetRefusesAnABIWithoutTruncateProtection(t *testing.T) {
 			p := Policy{ReadWrite: []string{f.data}, Sealed: []string{f.folder}}
 			cmd, _, err := CommandWithTruncateProtection(context.Background(), p, true, "/bin/sh", "-c", "exit 0")
 			if abi < 3 {
-				if err == nil || cmd != nil || !strings.Contains(err.Error(), "ABI 3") {
+				var host *HostLimitError
+				if !errors.As(err, &host) || cmd != nil || !strings.Contains(err.Error(), "ABI 3") || !strings.Contains(err.Error(), "mount namespace") {
 					t.Fatalf("ABI %d admitted a read-only command: command=%v error=%v", abi, cmd != nil, err)
 				}
 			} else if err != nil || cmd == nil {

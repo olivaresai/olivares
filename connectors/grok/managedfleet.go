@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package grok
@@ -53,7 +53,7 @@ func ValidateRequirementsTOML(content []byte) []string {
 // the allowlist is the set of names.
 func VerifyDriftTOML(scope string, authored, observed []byte, at time.Time) ([]model.FindingReport, error) {
 	if issues := ValidateRequirementsTOML(authored); len(issues) > 0 {
-		return nil, fmt.Errorf("Grok Build: authored document is invalid: %s", issues[0])
+		return nil, fmt.Errorf("Grok Build: authored document is invalid: %s", issues[0]) //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Grok Build
 	}
 	return filedrift.TOML(filedrift.Spec{Origin: "grok_managed_config", Tool: "Grok Build", ExactTables: []string{"mcp_servers"}}, scope, authored, observed, at)
 }

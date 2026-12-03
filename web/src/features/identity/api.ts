@@ -1,89 +1,37 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Published identity transport contracts. Directory inventory, federation graphs,
-// lifecycle inventory and posture are Business capabilities; Community keeps these
-// thin clients for compatibility and the server answers 501. Local sign-in, passkeys,
-// TOTP and inbound SCIM use the same contracts in both editions.
+// Shared sign-in, passkeys, TOTP and identity inventory transports. The licensed
+// build owns the NHI clients in nhi-api.ts (M5) and stored-nhi-remediation-api.ts (M7).
 import { http } from '@/lib/api'
 import { auditApi } from '@/lib/api/endpoints'
-import type { RequestOptions } from '@/lib/api/client'
+import type { RequestOptions, TenantRequestOptions } from '@/lib/api/client'
+import type { components, paths } from '@/lib/api/openapi.gen'
 import { ApiError } from '@/lib/api/errors'
 import type { ListResponse, LoginResponse } from '@/lib/api/types'
 import type {
   AuditEntry,
   AuthSessionItem,
-  ExternalKeyRef,
   IdentityDTO,
-  IdentityFinding,
   IdentityGroupDTO,
-  NhiActionInput,
-  NhiActionResult,
-  NhiEventDTO,
-  NhiLifecycleDTO,
-  NhiOwnershipInput,
-  NhiPolicyInput,
-  NhiPostureDTO,
-  NhiSweepReport,
   PivStatus,
-  PostureAvailability,
-  ScimListResponse,
-  ScimServiceProviderConfig,
-  ScimUser,
-  SsoStatus,
   WebAuthnChallenge,
   WebAuthnCredentialItem,
-  WifGraphData,
-  WorkspaceResidency,
 } from './types'
 
-/** REAL — SCIM 2.0 service provider (first-party, NOT a /v1/m module). */
-const SCIM = '/v1/scim/v2'
 /** REAL — NHI roster (governance module). */
 const GOVERNANCE = '/v1/m/governance'
-/** REAL — security/governance Findings. */
-const SECURITY = '/v1/m/security'
 /** REAL — tamper-evident audit ledger. */
 const AUDIT = '/v1/audit'
-/** DECLARED — identity-console posture/graph the panel EXPOSES for the backend. */
-const IDENTITY = '/v1/m/identity'
 /** DECLARED — privileged-login ceremony (first-party auth seam). */
 const AUTH = '/v1/auth'
-
-/** SCIM error code from the unconfigured federation provider. */
-export const SSO_NOT_CONFIGURED = 'sso_not_configured'
-
-export interface FindingParams {
-  kind?: string
-  subject_kind?: string
-  status?: string
-  cursor?: string
-  limit?: number
-}
 
 export interface IdentityParams {
   source?: string
   kind?: string
   cursor?: string
   limit?: number
-}
-
-export interface NhiLifecycleParams {
-  enforcement?: string
-  offboard_state?: string
-  cursor?: string
-  limit?: number
-}
-
-function nhiPath(ref: string): string {
-  return `${GOVERNANCE}/nhi/${encodeURIComponent(ref)}`
-}
-
-export interface ScimUsersParams {
-  startIndex?: number
-  count?: number
-  filter?: string
 }
 
 /** Closed transport options for an owned ceremony; other callers keep defaults. */
@@ -102,19 +50,10 @@ function ceremonyOptions(opts?: CeremonyOptions): CeremonyOptions | undefined {
 }
 
 export const identityApi = {
-  // --- REAL: SSO / SCIM ------------------------------------------------
-  /** DECLARED summary of the SSO connection state. On 501 sso_not_configured the
-   *  view renders the explicit ErrSSONotConfigured state; on 404/other-501 → seam. */
-  ssoStatus: () => http.get<SsoStatus>(`${IDENTITY}/sso`),
-  /** REAL: SCIM service-provider config (read-only discovery). */
-  scimServiceProviderConfig: () =>
-    http.get<ScimServiceProviderConfig>(`${SCIM}/ServiceProviderConfig`),
-  /** REAL: SCIM Users (provisioned roster). SCIM envelope, not core ListResponse. */
-  scimUsers: (params?: ScimUsersParams) =>
-    http.get<ScimListResponse<ScimUser>>(`${SCIM}/Users`, {
-      query: { ...params },
-    }),
-
+  ownPasswordStatus: (signal?: AbortSignal) =>
+    http.get<
+      paths['/v1/account/password']['get']['responses'][200]['content']['application/json']
+    >('/v1/account/password', { signal }),
   // --- REAL: NHI roster ------------------------------------------------
   identities: (params?: IdentityParams) =>
     http.get<ListResponse<IdentityDTO>>(`${GOVERNANCE}/identities`, {
@@ -122,41 +61,6 @@ export const identityApi = {
     }),
   groups: (params?: { cursor?: string; limit?: number }) =>
     http.get<ListResponse<IdentityGroupDTO>>(`${GOVERNANCE}/groups`, {
-      query: { ...params },
-    }),
-
-  // --- REAL: NHI lifecycle ---------------------------------------------------
-  nhiLifecycle: (
-    params?: NhiLifecycleParams,
-    opts?: Pick<RequestOptions, 'signal'>,
-  ) =>
-    http.get<ListResponse<NhiLifecycleDTO>>(`${GOVERNANCE}/nhi`, {
-      query: { ...params },
-      signal: opts?.signal,
-    }),
-  nhiPosture: () => http.get<NhiPostureDTO>(`${GOVERNANCE}/nhi/posture`),
-  nhiDetail: (ref: string) => http.get<NhiLifecycleDTO>(nhiPath(ref)),
-  nhiEvents: (ref: string) =>
-    http.get<{ items: NhiEventDTO[] }>(`${nhiPath(ref)}/events`),
-  setNhiOwnership: (ref: string, input: NhiOwnershipInput) =>
-    http.put<void>(`${nhiPath(ref)}/ownership`, input),
-  setNhiPolicy: (ref: string, input: NhiPolicyInput) =>
-    http.put<void>(`${nhiPath(ref)}/policy`, input),
-  rotateNhi: (ref: string, input?: NhiActionInput) =>
-    http.post<NhiActionResult>(`${nhiPath(ref)}/rotate`, input),
-  offboardNhi: (ref: string, input?: NhiActionInput) =>
-    http.post<NhiActionResult>(`${nhiPath(ref)}/offboard`, input),
-  finalizeNhi: (ref: string, input?: NhiActionInput) =>
-    http.post<NhiActionResult>(`${nhiPath(ref)}/offboard/finalize`, input),
-  restoreNhi: (ref: string) =>
-    http.post<NhiActionResult>(`${nhiPath(ref)}/restore`),
-  sweepNhi: () => http.post<NhiSweepReport>(`${GOVERNANCE}/nhi/sweep`),
-
-  // --- REAL: Findings ------------------------------------------
-  /** iam_posture (claude-console blind-spot), governance (WIF key-shadow footgun),
-   *  mcp_auth (token-binding) — all REAL on the security findings stream. */
-  findings: (params?: FindingParams) =>
-    http.get<ListResponse<IdentityFinding>>(`${SECURITY}/findings`, {
       query: { ...params },
     }),
 
@@ -176,22 +80,6 @@ export const identityApi = {
   /** The ledger head (`head_seq`, 0 for an empty ledger), from the newest-events read the
    *  engine does not record: the one way to address the END of a ledger that pages forwards. */
   auditHead: async () => (await auditApi.recent({ limit: 1 })).head_seq,
-
-  // --- Business: WIF object graph -----------------------------------------
-  /** The rich fdis_/fdrl_/svac_ objects (CEL/lifetime/scope/jwks/subject) the linter
-   *  renders over. Served by GET /v1/m/identity/wif (modules/governance) — always
-   *  self-audited in Business; Community returns an explicit 501 edition seam. */
-  wifGraph: () => http.get<WifGraphData>(`${IDENTITY}/wif`),
-
-  // --- DECLARED: posture (ANT2-04/06 via via) ---------
-  externalKeys: () =>
-    http.get<ListResponse<ExternalKeyRef> & PostureAvailability>(
-      `${IDENTITY}/external-keys`,
-    ),
-  workspaceResidency: () =>
-    http.get<ListResponse<WorkspaceResidency> & PostureAvailability>(
-      `${IDENTITY}/residency`,
-    ),
 
   // --- REAL: privileged-login ceremony --------------------
   /** List the operator's live browser and bearer sign-ins. */
@@ -282,17 +170,9 @@ export function isContractPending(error: unknown): boolean {
   return error.status === 404 || error.status === 501 || error.status === 405
 }
 
-/** True for the specific "SSO not configured" signal (ErrSSONotConfigured → 501
- *  sso_not_configured) — distinct from a backend-pending route, it is a real, known
- *  state the view renders explicitly. */
-export function isSsoNotConfigured(error: unknown): boolean {
-  return error instanceof ApiError && error.code === SSO_NOT_CONFIGURED
-}
-
 /** True for the backend's "PIV/CAC not configured on this deployment" signal
  *  (501 piv_not_configured) — a real, known state (set OLIVARES_PIV_CONFIG),
- *  NOT the backend-pending seam (the route is live). Same pattern as
- *  isSsoNotConfigured. */
+ *  NOT the backend-pending seam (the route is live). */
 export function isPivNotConfigured(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'piv_not_configured'
 }
@@ -322,12 +202,10 @@ export function isRelyingPartyUnusable(error: unknown): boolean {
 /** Tenant-scoped query keys (same convention as queryKeys / claudePolicyKeys). */
 export const identityKeys = {
   all: (t: string | null) => ['identity', t] as const,
+  /** The signed-in person's own password, read again at each sign-in. */
+  ownPassword: (t: string | null, userId: string, signInEpoch: number) =>
+    ['identity', t, 'own-password', userId, signInEpoch] as const,
   sso: (t: string | null) => ['identity', t, 'sso'] as const,
-  scimConfig: (t: string | null) => ['identity', t, 'scim', 'config'] as const,
-  scimUsers: (t: string | null, params?: unknown) =>
-    params === undefined
-      ? (['identity', t, 'scim', 'users'] as const)
-      : (['identity', t, 'scim', 'users', params] as const),
   identities: (t: string | null, params?: unknown) =>
     params === undefined
       ? (['identity', t, 'identities'] as const)
@@ -344,10 +222,6 @@ export const identityKeys = {
     [...identityKeys.nhiAll(t), 'detail', ref] as const,
   nhiEvents: (t: string | null, ref: string) =>
     [...identityKeys.nhiAll(t), 'events', ref] as const,
-  findings: (t: string | null, params?: unknown) =>
-    params === undefined
-      ? (['identity', t, 'findings'] as const)
-      : (['identity', t, 'findings', params] as const),
   audit: (t: string | null, params?: unknown) =>
     params === undefined
       ? (['identity', t, 'audit'] as const)
@@ -410,6 +284,11 @@ export const totpApi = {
       anonymous: req.mfa_token !== undefined,
       headers:
         req.mfa_token !== undefined ? { 'X-Olivares-Session': 'cookie' } : {},
+      // In a session the engine answers a mistyped code 401: it is no lost session,
+      // so it must not sign the person out where they were setting it up.
+      ...(req.mfa_token === undefined
+        ? { sessionEffects: 'none' as const }
+        : {}),
     }),
   /** Complete a factor-gated login with a code or a recovery code. */
   challenge: (req: {
@@ -421,6 +300,18 @@ export const totpApi = {
       anonymous: true,
       headers: { 'X-Olivares-Session': 'cookie' },
     }),
+  /** Give this session the authenticator-code step-up with a code from the app or a
+   * recovery code, where an act asked for it; the act then goes on in this session. */
+  stepUp: (req: { code: string }) =>
+    http.post<components['schemas']['TOTPOK']>('/v1/auth/totp/step-up', req),
+  /** Prove the account's password for this session: a factor set up after the session
+   * signed in meets the extra check for it only with this proof (15 minutes). A wrong
+   * password answers 400, never 401: the session stays signed in. */
+  confirmPassword: (req: { password: string }) =>
+    http.post<components['schemas']['TOTPOK']>(
+      '/v1/auth/confirm-password',
+      req,
+    ),
   /** The calling account's factor (non-secret). */
   status: () => http.get<TOTPStatusDTO>('/v1/auth/totp/status'),
   /** Remove the calling account's own factor (AAL3-gated by the engine). */
@@ -436,9 +327,10 @@ export const totpApi = {
   userStatus: (userID: string) =>
     http.get<TOTPStatusDTO>(`/v1/users/${encodeURIComponent(userID)}/totp`),
   /** An administrator's reset of another account's factor. */
-  userReset: (userID: string) =>
+  userReset: (userID: string, request: TenantRequestOptions) =>
     http.post<{ ok: boolean }>(
       `/v1/users/${encodeURIComponent(userID)}/totp/reset`,
       {},
+      request,
     ),
 }

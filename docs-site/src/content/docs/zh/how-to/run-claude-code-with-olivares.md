@@ -1,10 +1,10 @@
 ---
-title: "在 Olivares 下运行 Claude Code（联合部署）"
-description: "在一台 Linux 主机上联合部署 Olivares 控制平面与 Claude Code 运行时，默认安全，使引擎能够启动、治理并拆除共享同一工作区的 Claude Code 会话——共四种拓扑。"
+title: "在 Olivares AI 下运行 Claude Code（联合部署）"
+description: "在一台 Linux 主机上联合部署 Olivares AI 与 Claude Code 运行时，默认安全，使引擎能够启动、治理并拆除共享同一工作区的 Claude Code 会话——共四种拓扑。"
 ---
 
 这是 Anthropic 优先这一叙事中的 **Operate（操作）** 那一半：不仅*观察*和*治理* Claude Code，
-还要**指挥**它。控制平面启动一个真实的 `claude` 进程，将其 I/O 桥接为受治理的流，将每一次生命周期
+还要**指挥**它。Olivares AI 启动一个真实的 `claude` 进程，将其 I/O 桥接为受治理的流，将每一次生命周期
 转换锚定在审计账本中，并将其拆除——在一个共享工作区之上，从 API/CLI（以及后续的门户）进行，
 **无需 SSH**。本页在一台 Linux 主机上以四种拓扑联合部署这两半，默认安全。
 
@@ -24,7 +24,7 @@ description: "在一台 Linux 主机上联合部署 Olivares 控制平面与 Cla
 
 ## 开始前的两条原则
 
-1. **可选启用（Opt-in）。** Olivares 镜像**不携带 `claude`**。在 Docker 中，当你需要时，Olivares
+1. **可选启用（Opt-in）。** Olivares AI 镜像**不携带 `claude`**。在 Docker 中，当你需要时，Olivares AI
    会把智能体工具安装到其数据卷，并通过产品完成登录；原生安装时由下文的安装附加项完成。如果你不运行
    受治理的 Claude Code，就不会安装任何东西。
 2. **官方来源，绝不二次分发。** Anthropic 的条款不允许二次分发 `claude` 二进制文件，因此我们
@@ -35,25 +35,24 @@ description: "在一台 Linux 主机上联合部署 Olivares 控制平面与 Cla
 
 ## 四种拓扑一览
 
-| # | Olivares | Claude Code | 引擎如何指挥它 | 状态 |
+| # | Olivares AI | Claude Code | 引擎如何指挥它 | 状态 |
 |---|----------|-------------|----------------------------|--------|
 | 1 | Docker | Docker | **同一容器**（标准镜像），procRunner 子进程 | **推荐**（与 2 相同的受治理路径） |
 | 2 | 原生 | 原生 | 同一主机（systemd），procRunner 子进程 | **推荐**，已做端到端冒烟测试 |
 | 3 | Docker | 原生（主机） | 跨命名空间——按现状无法治理 | 改为同址部署（见下文） |
-| 4 | 原生 | Docker（每会话） | 通过 Docker API 的每会话容器 | 后续工作（已记录） |
+| 4 | 原生 | 每会话容器（podman 或 Docker） | 通过容器 CLI 的每会话容器 | 主机有 podman 或 Docker 时可用 |
 
 两种**同址（co-located）**拓扑（1、2）是安全的默认选项。拓扑 2（原生）由
 [`scripts/smoke-agentops.sh`](https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh)
 做了端到端测试；拓扑 1 复用**同一条**受治理的 procRunner 路径，CI 会运行镜像的智能体运行时检查（`scripts/qualify-container-agent-runtime.sh`）。
-拓扑 3 和 4 要求治理者与被治理者位于*不同*的容器中；跨该边界桥接 stdio 需要 Docker-API 访问权限
-（这是引擎默认有意**不**获取的特权）。它们诚实的路径在
-[混合拓扑](#混合拓扑3-和-4) 中阐明。
+拓扑 3 要求治理者与被治理者位于*不同*的命名空间，引擎无法桥接。拓扑 4 用主机自己的容器 CLI 启动会话容器，
+因此不需要 Docker API 访问权限。两者都在 [混合拓扑](#混合拓扑3-和-4) 中阐明。
 
 ---
 
 ## 拓扑 1 — 两者都在 Docker 中（推荐）
 
-标准引擎容器同样运行 `claude`：Olivares 把智能体工具安装到其数据卷，并通过产品完成登录。非 root、只读根文件系统——与基础 compose 相同的姿态，没有第二个镜像，也没有 override 文件。
+标准引擎容器同样运行 `claude`：Olivares AI 把智能体工具安装到其数据卷，并通过产品完成登录。非 root、只读根文件系统——与基础 compose 相同的姿态，没有第二个镜像，也没有 override 文件。
 
 ### 启动它
 
@@ -62,8 +61,8 @@ description: "在一台 Linux 主机上联合部署 Olivares 控制平面与 Cla
 <!-- release -->
 ```sh
 # verify the engine image you run (it is cosign-signed)
-cosign verify docker.io/olivaresai/olivares:0.9 \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+cosign verify docker.io/olivaresai/olivares:1.0.0 \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 export OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
@@ -101,7 +100,7 @@ olivares tool login claude
 (
 set -eu
 cd "$(mktemp -d)"
-ver=0.9
+ver=1.0.0
 base=https://github.com/olivaresai/olivares/releases/download/$ver
 curl -fsSLO $base/checksums.txt
 curl -fsSLO $base/checksums.txt.sig
@@ -180,11 +179,11 @@ olivares agent session stop   <run-ref>
 [`scripts/smoke-agentops.sh`](https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh)，
 它对一个隔离的伪造 `claude` 拉起原生联合部署，并断言会话端到端可被治理。
 
-:::note[本次发布仅 `--isolation native` 可用]
-`--isolation container` 与 `--isolation sandbox` 是**前向兼容的接缝值，尚未接入**
-（每会话容器 Runner 是 [拓扑 4](#拓扑-4--olivares-原生claude-在每会话容器中) 中记录的后续工作）。
-原生 runner 会**拒绝**容器/沙箱启动（给出明确的错误），而不是悄悄地在缺少你所要求的隔离的情况下运行
-`claude`。请使用 `native`——在标准镜像 / systemd 联合部署之下，那就是引擎自身经过加固的容器/主机边界。
+:::note[`--isolation container` 需要引擎主机上有 podman 或 Docker]
+`native` 是默认值。`container` 在主机有 podman 或 Docker 时，把会话运行在它自己的容器中（见
+[拓扑 4](#拓扑-4--olivares-ai-原生claude-在每会话容器中)）；两者都没有时，以及对目前没有任何 runner 提供的 `sandbox`，引擎会在创建运行、工作区目录或
+凭据之前，以 HTTP 422（`isolation_unsupported`）**拒绝**启动。运行 `olivares doctor` 可以查看引擎找到了哪个
+运行时。
 :::
 
 :::caution[`bypassPermissions` 应处于治理之后]
@@ -199,25 +198,71 @@ olivares agent session stop   <run-ref>
 
 这两种拓扑将治理者与被治理者跨容器边界拆分开。要清醒地认识其代价。
 
-### 拓扑 3 — Olivares 在 Docker 中，Claude 在主机上
+### 拓扑 3 — Olivares AI 在 Docker 中，Claude 在主机上
 
 **不存在干净的受治理路径**：容器化的引擎无法掌握主机命名空间中某个进程的 stdio，而受治理的传输是 stdio。
 要触及主机上的 `claude` 就得共享主机 PID 命名空间并把挂载映射进引擎容器——这是一次范围很大、刻意为之的
 去隔离，违背了把引擎封装起来的初衷。**请改为同址部署**：把两者都放进标准镜像（那*就是*拓扑 1），
 或都原生运行（拓扑 2）。这是一个真实的限制，是被明说出来而非被掩盖的。
 
-### 拓扑 4 — Olivares 原生，Claude 在每会话容器中
+### 拓扑 4 — Olivares AI 原生，Claude 在每会话容器中
 
-这是**每会话全新容器隔离**的天然归宿：每个会话都获得一个全新的、经过加固的 `claude` 容器
-（工作区 bind 挂载、只读根、非 root、cap-drop），由引擎通过 Docker API 创建并拆除，stdio 经由
-Docker attach/hijack 桥接。数据模型接缝已经**建模**了它（`--isolation container` 是一个有效值，
-而它将要消费的执行器挂载原语已经交付）——但其背后的 runner 尚未接入，因此原生 runner 今天会拒绝该值
-（见上文的提示）。
+每个会话都运行在它自己的全新容器中：根文件系统只读，不保留任何 capability，无法获得任何特权，会话只能看到它的
+工作区、工具的账户主目录和工具自身的程序，这些都从主机挂载。引擎用主机的容器 CLI（`podman run` 或
+`docker run`）启动它，并像对原生子进程那样桥接它的 stdio。引擎不需要 Docker socket，也不需要额外特权：它以自己的
+用户身份运行 CLI，在 podman 下就是 rootless。
 
-**这是一项已记录的后续工作，并未在本次发布中交付。** 驱动同级容器意味着授予引擎 Docker-API 访问权限
-（理想情况下通过一个最小权限的 socket 代理）——本次发布有意回避的一个信任面，转而采用无 socket 的标准镜像。
-选择这一拓扑就是选择更强的治理者/被治理者隔离，*代价是*那项 Docker-API 授权；它将在现有的
-`isolation=container` 接缝之后到来。在那之前，安全的默认选项是同址部署。
+```bash
+olivares session start . --isolation container
+```
+
+**运行时。** 安装了 podman 时，引擎使用 podman，否则使用 Docker；AlmaLinux 和 RHEL 10 自带 podman。
+`OLIVARES_SESSION_CONTAINER_RUNTIME` 可以固定为 `podman` 或 `docker`，也可以把容器隔离设为 `off`。要在
+Olivares AI Server 上使用 Docker CE，请从 Docker 官方仓库为你的发行版安装它，移除 `podman-docker`（它占用了
+`docker` 命令），并设置 `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`。重启引擎；`olivares doctor` 会显示它找到的
+运行时。
+
+**容器会话从哪里启动。** 容器的第一个进程是引擎自己的程序：它检查挂载进容器的每个文件夹，是否就是引擎检查过的
+那个文件夹（同一设备、同一 inode），然后才启动工具。这需要一个运行时，在引擎自己的 Linux 内核上、以引擎的用户
+身份运行容器：podman（rootless 或 rootful 均可）或 Docker Engine。无法做这项检查时，引擎会拒绝会话并指出运行时：
+虚拟机中的运行时（Docker Desktop、podman machine）、不在 Linux 上运行的引擎，或与引擎用户不同的容器用户
+（rootless Docker、带 `userns-remap` 的 Docker）。创建容器时名字指向别处的文件夹，会以 HTTP 409 被拒绝，并记入
+审计账本。
+
+**镜像。** `OLIVARES_SESSION_CONTAINER_IMAGE` 指定镜像。默认的 `localhost/olivares-session:latest` 由
+`packaging/container/session/Containerfile` 构建：Debian 13 上的 shell、`git`、`ssh`、`curl`、`jq` 和 `rg`，不含
+工具本身及其设置，这些由主机挂载。软件包会安装这份配方；请从软件包或源码检出构建一次镜像（`docker build`
+接受相同的参数）。从软件包构建：
+
+```bash
+podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+从源码检出构建：
+
+```bash
+podman build -f packaging/container/session/Containerfile -t localhost/olivares-session:latest packaging/container/session
+```
+
+镜像存储属于某个用户：请以运行引擎的用户身份构建，并以该用户身份运行 `olivares doctor` 来检查。镜像缺失时，
+`olivares doctor` 会说明，会话启动就绪状态会报告 `container_image_missing`，容器启动会在任何东西开始之前以
+HTTP 422 被拒绝。要让自己的镜像被检查，请用 `localhost/` 前缀命名；以其他方式命名的镜像由运行时在首次使用时拉取，
+不会被检查。你自己的镜像必须与被挂载进来的主机工具程序兼容，并包含工具会调用的东西：一个 shell 和 `git`。
+
+**Rootless 与标签。** 当引擎以非 root 用户运行时，podman 以 rootless 方式运行，服务器的服务用户就是这样运行它的。
+以 root 运行的引擎得到 rootful 容器，就像它得到 root 会话一样。在强制执行 SELinux 的主机上，会话的挂载带有 `z`
+标签，它会永久更改文件夹和账户主目录的标签，较大的文件夹需要一些时间重新打标签。
+
+**治理与网络。** 用 hook 治理工具调用的服务器（默认）把 hook 保留在容器中。hook 程序和这次运行的设置以只读方式
+挂载，主机的 Claude Code managed settings 挂载到容器读取它们的位置（`/etc/claude-code`），在镜像中无法运行的
+hook（其他架构、没有 `/bin/sh`）会阻止该工具调用，而不是放行。hook 通过引擎的回环地址调用引擎。绑定到提供商页面
+中某个提供商的会话（包括本地 Ollama 端点），运行时没有外部容器网络。引擎侧的代理强制使用绑定的端点和凭据；
+回环中继承载提供商请求和 hook 请求。工具无法通过直接的外部连接或主机的 Unix socket 绕过代理。如果无法建立这条
+边界，会话不会启动。指向引擎回环端点的未绑定容器使用主机网络；否则保持运行时的默认网络。
+
+**镜像要求。** 单个程序文件的工具可以工作；需要旁边有自己目录的工具，或需要 Node 这类运行时的工具，需要包含它们
+的镜像。镜像需要 `/bin/sh`、`git` 以及工具会调用的东西。被分配的 skill 和 git worktree 需要原生隔离。同址部署，
+即标准镜像，仍然是默认选项。
 
 ---
 
@@ -242,4 +287,4 @@ Docker attach/hijack 桥接。数据模型接缝已经**建模**了它（`--isol
 - [连接 Claude Code](/how-to/connect-claude-code/) — 协作式观察路径。
 - [安全与加固](/how-to/security-hardening/) — 引擎的基线姿态。
 - [验证一次发布](/how-to/verify-a-release/) — cosign / SBOM / SLSA 验证。
-- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#operate-claude-code-co-deployment) — 安装矩阵，包括本次联合部署。
+- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — 安装矩阵。

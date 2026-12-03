@@ -1,13 +1,13 @@
 ---
 title: 集成 Claude Code
 description: >-
-  将 Claude Code 纳入治理 control plane：连接器、managed settings、受治理的 PEP hook，
+  将 Claude Code 纳入 Olivares AI 的治理：连接器、managed settings、受治理的 PEP hook，
   以及运行后控制台中显示的内容。
 ---
 
-此集成将 Claude Code 纳入治理 control plane，而不会把 Olivares AI 变成强制 proxy。
+此集成将 Claude Code 纳入 Olivares AI 的治理，而不会把 Olivares AI 变成强制 proxy。
 `claude` 连接器接收 OTLP 遥测和 hook 事件，关联 session，并记录 R/RW 访问、成本和发现项。
-需要预防性控制时，受管的 `olivares claude-hook` hook 会在每次使用工具前查询本地 Olivares
+需要预防性控制时，受管的 `olivares claude-hook` hook 会在每次使用工具前查询本地 Olivares AI
 PEP。这两个平面彼此独立：接收遥测并不代表 policy 正在被强制执行。
 
 ## 添加 Claude Code
@@ -17,16 +17,16 @@ PEP。这两个平面彼此独立：接收遥测并不代表 policy 正在被强
 - 一个包含 first-party `claude` 连接器的 Olivares AI 二进制文件。
 - 用来归属观测结果的企业 tenant UUID。
 - 已在待治理端点安装 Claude Code。本地接收端不需要 Anthropic API key。
-- Claude Code 到 Olivares 接收端之间的本地连接。默认地址为：OTLP/gRPC 使用
+- Claude Code 到 Olivares AI 接收端之间的本地连接。默认地址为：OTLP/gRPC 使用
   `127.0.0.1:4317`，OTLP/HTTP 和协作式 hook 使用 `127.0.0.1:4318`。
-- Olivares 服务可执行的临时路径。`claude` 作为隔离 plugin 运行；如果系统将 `/tmp` 以
-  `noexec` 挂载，请在 service unit 中把 `TMPDIR` 设置为 Olivares 服务账户所拥有的专用目录。
+- Olivares AI 服务可执行的临时路径。`claude` 作为隔离 plugin 运行；如果系统将 `/tmp` 以
+  `noexec` 挂载，请在 service unit 中把 `TMPDIR` 设置为 Olivares AI 服务账户所拥有的专用目录。
 
 不要把 OTLP 接收端或协作式 endpoint 暴露到 loopback 之外。它们不认证发送方，因此任何能够
 访问它们的主机都可能伪造遥测。受治理的 PEP 是另一处独立 surface：它使用自己的本地 socket，
 认证每个请求，并记录每次决策。
 
-1. 打开 **Control console**（`/console`），选择 **Connectors** 标签页。连接器 roster 是全局的：
+1. 打开 **Administration**（`/console`），选择 **Connectors** 标签页。连接器 roster 是全局的：
    需要 superadmin 账户。保存、测试和重新加载遵循管理操作的追加认证策略
    （`admin_step_up`，默认为 `none`）。
 2. 添加一个类型为 `claude` 的 source，指定稳定的运维名称（如 `claude-code-prod`）、对应的
@@ -61,7 +61,7 @@ PEP。这两个平面彼此独立：接收遥测并不代表 policy 正在被强
 
 ### 2. Managed settings 与受治理的 PEP
 
-使用 Olivares 二进制文件生成 Claude Code 的系统级文件：
+使用 Olivares AI 二进制文件生成 Claude Code 的系统级文件：
 
 ```sh
 olivares agent managed-settings \
@@ -74,7 +74,7 @@ hook，以及 `PostToolUse` redact hook。它还通过 `grpc` protocol 启用 OT
 使用接收端 `4317`，而不是 HTTP 接收端 `4318`。该文件属于受管的系统层，不应放在 session 的
 `HOME` 中。
 
-Olivares 启动时，如果 `OLIVARES_HOOK_PEP_CONFIG` 指定了一个文件，PEP server 就会启用。
+Olivares AI 启动时，如果 `OLIVARES_HOOK_PEP_CONFIG` 指定了一个文件，PEP server 就会启用。
 以下是适用于一个 tenant 的有效 policy 示例：
 
 ```json
@@ -101,7 +101,7 @@ Olivares 启动时，如果 `OLIVARES_HOOK_PEP_CONFIG` 指定了一个文件，P
 }
 ```
 
-由 Olivares 启动的 session 会收到 `OLIVARES_HOOK_PEP_URL`、`OLIVARES_HOOK_PEP_TOKEN`、
+由 Olivares AI 启动的 session 会收到 `OLIVARES_HOOK_PEP_URL`、`OLIVARES_HOOK_PEP_TOKEN`、
 `OLIVARES_HOOK_PEP_TENANT` 和 agent attribution 的短期值。对于独立启动的 session，operator
 必须通过 secrets channel 提供这些值；不要把它们写入 `managed-settings.json`。如果 endpoint
 缺失或不可用，`olivares claude-hook` 返回 `deny`。
@@ -111,14 +111,14 @@ Olivares 启动时，如果 `OLIVARES_HOOK_PEP_CONFIG` 指定了一个文件，P
 包括 identity、tenant、kill switch、firewall 和 fail-closed error 在内的平台 invariant 仍然强制执行。
 
 一个不断被拒绝的 session 会被移交给人。当一次 run 因 policy、firewall 或平台规则连续被拒绝 3 次，
-或累计被拒绝 20 次时，Olivares 会在有人正在查看时中断它的当前 turn，在无人查看时则停止它。
+或累计被拒绝 20 次时，Olivares AI 会在有人正在查看时中断它的当前 turn，在无人查看时则停止它。
 该 run 随后显示 `needs_person` 及最近的原因，并向 ledger 写入一条 `sessions.run.denial_budget` 记录。
 人工拒绝一次 review 不计入；一次被允许的 tool-call 会让连续拒绝的计数重新开始。来自人的输入会开始一个新的预算。
 按 tenant 修改上限，写作 `"denial_budget": {"consecutive": 3,
 "total": 20}`；省略的字段保持其默认值。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="需要升级认证 — AAL3（硬件、抗钓鱼）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="需要升级认证 — AAL3（硬件、抗钓鱼）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
 
 ## CLI 用法
 
@@ -196,25 +196,25 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{
 此 probe 检查的是本地 client，而不是远程 policy decision。在扩大 production rollout 前，还应测试
 一条允许规则、一条拒绝规则，以及带 firm identity 的 `ask` 请求。
 
-## Control console
+## Console
 
 添加 source 不会创建历史数据。重新加载 roster 并收到第一个 event 后，operator 可以使用以下 view：
 
 | 位置 | 显示内容 | 如何解读状态 |
 |---|---|---|
-| **Control console > Connectors**（`/console`） | 名称、`claude` 类型、mode、非 secret 配置、roster 状态，以及保存/重新加载 action。 | “已保存”证明持久化，但不能证明已收到 event。 |
+| **Administration > Connectors**（`/console`） | 名称、`claude` 类型、mode、非 secret 配置、roster 状态，以及保存/重新加载 action。 | “已保存”证明持久化，但不能证明已收到 event。 |
 | **Health > Connectors**（`/health`） | 连接器 health、运维消息、趋势，以及最近已知的 poll 或 activity。 | 接收端已打开且健康时，agent 仍可能保持静默。 |
 | **Observability > Ingestion**（`/observability`） | 按 source 分类的 record、`edge`、`cost` 和 `finding` 类型、signal，以及首个/末个 event。 | 这些是 process 自启动以来的全局 counter；重启时归零，且不按 tenant 区分。 |
 | **Sessions**（`/sessions`） | session、状态、action、model、token、cost、最近 activity，以及 `enforced` 或 `observed` posture。 | posture 汇总 event evidence，不会根据连接器注册状态推断。 |
 | **Access map**（`/access-map`） | 从已观测的 tool、MCP 和 resource 归属的 R/RW edge。 | 已观测 edge 描述 activity，不等于事先 authorization。 |
 | **Budgets**（`/stored-budgets`） | 各已保存预算限额的消耗情况，由从已接收遥测导出的 cost 和 token sample 计算得出。 | 覆盖范围仅限 fleet 导出的内容；从未发出 OTLP 的 call 无法重建。 |
 | **Security**（`/security`） | 遥测 gap、sandbox/MCP posture 和其他已发出的 finding。 | 没有 finding 并不能让未观测的 surface 变成合规。 |
-| **Claude Policy**（`/claude-policy`） | 受管 Claude Code surface 的验证与预览；Business 版另提供发布、分发、version 和 check-in 状态。 | 分发与 drift verification 是两个独立事实，分别显示。 |
+| **Claude Policy**（`/claude-policy`） | 受管 Claude Code surface 的验证与预览；Olivares AI Business 版另提供发布、分发、version 和 check-in 状态。 | 分发与 drift verification 是两个独立事实，分别显示。 |
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="智能体实时运行情况——每个会话当前正在执行的操作、其 token、成本与节奏，通过实时流持续更新。">
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="智能体实时运行情况——每个会话当前正在执行的操作、其 token、成本与节奏，通过实时流持续更新。">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测——它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测——它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="智能体实时运行情况：每个会话当前正在执行的操作、其 token、成本与节奏，通过实时流持续更新。">
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="智能体实时运行情况：每个会话当前正在执行的操作、其 token、成本与节奏，通过实时流持续更新。">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
 
 ## 生产环境使用
 

@@ -1,18 +1,18 @@
 ---
-title: "Module VI — identité, permissions et gouvernance"
+title: "Module VI : identité, permissions et gouvernance"
 description: >-
-  Le plan de contrôle sur le modèle d'autorisation : réconciliation du registre
+  Le modèle d'autorisation du serveur : réconciliation du registre
   des identités, le pont agent↔identité, le moteur ABAC en deny-only, et la barrière
   d'approbation human-in-the-loop avec une piste de décision en ajout seul. La
   racine de l'actionnement gouverné.
 ---
 
 :::note[Édition]
-Les sources d’annuaire (LDAP, Okta/Entra et IdP d’agents/charges), le cycle de vie des identités gérées et le serveur SCIM entrant nécessitent les extensions Business/Enterprise. Community conserve l’ingestion générique, le catalogue de ressources, les constats de sécurité, l’Access Map, l’inventaire des identités, SSO avec un IdP, les rôles et associations locaux, les politiques et approbations. Les panneaux et commandes CLI payants sont masqués ; leurs routes API publiées renvoient HTTP `501`. Activer un module n’ajoute pas son implémentation Business.
+Le SSO via un fournisseur OIDC ou SAML, SCIM, les sources d’annuaire (LDAP, Okta/Entra et IdP d’agents/charges) et le cycle de vie des identités gérées, qui alimentent l’inventaire des identités, nécessitent Olivares AI Business. La lecture de l’inventaire des identités reste dans toutes les éditions. L’Access Map et les constats de sécurité font partie d’Olivares AI Engineer et Olivares AI Business. Olivares AI Community conserve l’ingestion générique, le catalogue de ressources, les comptes, rôles et associations locaux, les politiques et approbations. Les panneaux et commandes CLI payants sont masqués ; leurs routes API publiées renvoient HTTP `501`. Activer un module n’ajoute pas son implémentation Olivares AI Business.
 :::
 
 Le module VI est le **plan de gouvernance sur le modèle d'autorisation existant du
-moteur** — il ne réimplémente **pas** l'enforcer ni les connecteurs d'identité, il
+moteur** : il ne réimplémente **pas** l'enforcer ni les connecteurs d'identité, il
 les consomme. Il lie cinq sous-systèmes derrière un contexte délimité unique
 (l'identité et sa gouvernance) : un réconciliateur de **registre** d'annuaire, le
 **pont agent↔identité** qui rend l'attribution ferme, un moteur **ABAC** en
@@ -22,10 +22,9 @@ dans le produit.
 
 ## Ce que c'est
 
-Le module se situe sur la couche de gestion et est l'autorité de **décision** pour
-le plan de contrôle : qui et quoi peut faire quoi, et quelles actions requièrent
+Le module se situe sur la couche de gestion et est l'autorité de **décision** pour le serveur : qui et quoi peut faire quoi, et quelles actions requièrent
 d'abord un humain. Son contrat est la posture deny-only, refus par défaut
-(deny-by-default), rendue applicable —
+(deny-by-default), rendue applicable :
 
 - **La réconciliation du registre** fait converger un annuaire connecté (les
   sources d'identité) vers les entités `Identity` canoniques du moteur ainsi que le
@@ -38,11 +37,11 @@ d'abord un humain. Son contrat est la posture deny-only, refus par défaut
   au module III (la carte d'accès) d'annuler la dérive (drift) erronée entre
   permis-et-observé (permitted-vs-observed).
 - **Le moteur ABAC** est un évaluateur natif qui s'exécute **après** le RBAC et ne
-  peut que *restreindre davantage* — il n'élargit jamais une autorisation.
+  peut que *restreindre davantage* : il n'élargit jamais une autorisation.
 
 ## Son contrat et ses entités
 
-Le module VI détient quatre entités dans le modèle de données partagé — une
+Le module VI détient quatre entités dans le modèle de données partagé : une
 **collection** et une arête **collection-member** (le graphe groupe/rôle dérivé des
 sources, résolu transitivement dans des bornes), une **approbation** (une requête
 HITL mutable), et une piste **approval-decision** en ajout seul. Les identités ne
@@ -78,49 +77,49 @@ affirmation `active` survit à un redémarrage.
 Le module **consomme** la base d'autorisation et d'audit du moteur ainsi que le
 registre d'identités typé des sources d'annuaire configurées ; il remplit le champ
 `Agent.IdentityID` dont dépend la carte d'accès. Il **produit** des événements
-`FindingReport` sur le [bus d'événements](/fr/reference/events/) — une **identité
+`FindingReport` sur le bus d'événements (Olivares AI Engineer) : une **identité
 partagée** liée à plus d'un agent, plus l'**escalade** et l'**expiration**
-d'approbations — chacun émis une seule fois, conditionné à un marqueur persisté de
+d'approbations : chacun émis une seule fois, conditionné à un marqueur persisté de
 sorte qu'un balayage répété ne puisse pas double-émettre. Chaque mutation
 privilégiée, et les lectures d'identité et de liaison pertinentes pour la
 réconciliation, **s'auto-auditent vers le principal réel** à l'intérieur d'une
 transaction validée ; l'acteur d'audit est toujours une référence de principal
 typée, jamais un e-mail.
 
-:::caution[Limites honnêtes]
+:::caution[Limites]
 - **Le moteur ABAC est édité et audité, mais l'application dépend de la
   composition.** L'état de gouvernance est écrit et audité aujourd'hui ; la racine de
   composition au démarrage câble l'évaluateur et injecte les fournisseurs
   d'annuaire. Là où ils ne sont pas câblés, le moteur n'est pas en vigueur et une
-  synchronisation de registre n'a pas de fournisseurs — c'est **énoncé, jamais une
+  synchronisation de registre n'a pas de fournisseurs : c'est **énoncé, jamais une
   opération nulle silencieuse**.
 - **L'attribution ferme requiert une identité par agent.** Une liaison rattache un
   agent à une identité *canonique*, jamais à une identité fraîchement émise utilisée
   pour feindre la réconciliation d'une entité partagée. Une identité liée à plus
-  d'un agent **fait s'effondrer l'attribution** au niveau de l'identité — révélée
-  honnêtement comme un constat, jamais récupérée.
+  d'un agent **fait s'effondrer l'attribution** au niveau de l'identité : révélée
+  comme un constat, jamais récupérée.
 - **La grammaire deny-only est bornée par conception.** Les règles v1 ne
   correspondent qu'aux attributs qui atteignent réellement l'évaluateur ; les règles
   sur attributs de ressource (p. ex. la sensibilité) nécessitent un seam central et
-  constituent un suivi documenté — **non livrées comme syntaxe inerte**, un champ
+  constituent un suivi documenté, **non livrées comme syntaxe inerte**, un champ
   inconnu est rejeté à l'écriture. La politique *restreint* ; les autorisations
   additives restent dans le RBAC.
 - **Un module ne peut pas énumérer les locataires.** L'expiration/escalade
   d'approbations est matérialisée par un **balayage explicite et cadré par
-  locataire** — il n'existe aucune garantie d'arrière-plan inter-locataires, car en
+  locataire** : il n'existe aucune garantie d'arrière-plan inter-locataires, car en
   affirmer une serait un mensonge. L'expiration effective est tout de même honorée
   paresseusement à la lecture.
 :::
 
 ## Voir aussi
 
-- [Catalogue des modules](/fr/reference/modules/overview/) — où se situe le module VI et son statut d'actionnement honnête.
-- [Carte d'accès et des ressources (III)](/fr/reference/modules/iii-access-map/) — le consommateur dont ce module résout la dépendance d'attribution.
-- [Référence du bus d'événements](/fr/reference/events/) — l'événement `finding.reported` que ce module émet.
-- [Gouverner et approuver](/fr/how-to/govern-and-approve/) — utiliser les surfaces de politique et d'approbation.
-- [Vue d'ensemble de l'architecture](/fr/explanation/architecture/overview/) — le moteur et les couches sur lesquels ce module se compose.
-- [Honnêteté et limites](/fr/start/honesty-and-limits/) — la posture fermée par défaut, détective par défaut.
+- [Catalogue des modules](/fr/reference/modules/overview/) : où se situe le module VI et son statut d'actionnement.
+- Carte d'accès et des ressources (III) (Olivares AI Engineer) : le consommateur dont ce module résout la dépendance d'attribution.
+- Référence du bus d'événements (Olivares AI Engineer) : l'événement `finding.reported` que ce module émet.
+- [Gouverner et approuver](/fr/how-to/govern-and-approve/) : utiliser les surfaces de politique et d'approbation.
+- [Vue d'ensemble de l'architecture](/fr/explanation/architecture/overview/) : le moteur et les couches sur lesquels ce module se compose.
+- [Limites](/fr/start/honesty-and-limits/) : la posture fermée par défaut, détective par défaut.
 
 ## Éditions et approbations (0.1)
 
-Community conserve le moteur d’approbation, le minimum de deux personnes distinctes pour les actions CRITICAL, le double contrôle du kill-switch et les politiques qui imposent la revue d’une action. Les politiques d’approbation qui modifient le niveau de risque ou le nombre d’approbations, ainsi que l’accès d’urgence break-glass, font partie de la base Business. Les politiques stockées qui augmentent le niveau de risque ou le nombre d’approbations continuent de s’appliquer ; les politiques d’abaissement stockées et les accès d’urgence restent lisibles et exportables, mais ne peuvent ni abaisser les valeurs par défaut de Community ni autoriser un accès d’urgence.
+Olivares AI Community conserve le moteur d’approbation, le minimum de deux personnes distinctes pour les actions CRITICAL, le double contrôle du kill-switch et les politiques qui imposent la revue d’une action. Les politiques d’approbation qui modifient le niveau de risque ou le nombre d’approbations, ainsi que l’accès d’urgence break-glass, font partie de la base Olivares AI Business. Les politiques stockées qui augmentent le niveau de risque ou le nombre d’approbations continuent de s’appliquer ; les politiques d’abaissement stockées et les accès d’urgence restent lisibles et exportables, mais ne peuvent ni abaisser les valeurs par défaut de Olivares AI Community ni autoriser un accès d’urgence.

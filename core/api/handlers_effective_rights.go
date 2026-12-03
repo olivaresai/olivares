@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,7 +33,7 @@ import (
 // Read-only and admin-gated (authz:admin, admin and owner): reading another subject's
 // rights reconstructs the access matrix, which a workspace-confined administrator has no
 // tenant-wide view of, so the handler refuses that caller itself. The subject is resolved
-// from the store, as the AuthZEN adapter does, at the highest assurance (AAL3): an access
+// from the store inside the caller's tenant at the highest assurance (AAL3): an access
 // review must not under-report standing entitlement.
 
 // effectiveRightsKinds are the node kinds with a stored lineage (store.Ancestors).
@@ -133,15 +133,22 @@ func (s *Server) handleEffectiveRights(w http.ResponseWriter, r *http.Request, m
 		return
 	}
 
-	// A subject the store does not know and one with no membership here answer alike: the
-	// read must not tell an administrator which ids exist in another tenant. A superadmin
-	// holds every right without a membership, and the answer says so rather than under-report.
-	subject, found, err := s.resolveAuthzenSubject(r.Context(), azSubject{Type: q.subjectType, ID: q.subjectID}, auth.AAL3)
+	// The subject is looked up inside what this caller may inspect before anything about
+	// it is read: a subject the store does not know and one outside that population take
+	// the same lookup and answer alike, so the read tells no administrator which ids exist
+	// elsewhere. Only a deployment administrator sees an account-wide administrator who is
+	// not a member here; a member is answered for what its membership gives.
+	kind := auth.KindUser
+	if q.subjectType == "token" {
+		kind = auth.KindToken
+	}
+	subjectID, _ := model.ParseID(q.subjectID)
+	subject, found, err := s.authr.EffectiveRightsPrincipal(r.Context(), mc.Tenant, mc.Principal, kind, subjectID)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
 	}
-	if !found || !(subject.Superadmin || subject.IsMember(mc.Tenant)) {
+	if !found {
 		s.writeError(w, r, store.ErrNotFound)
 		return
 	}

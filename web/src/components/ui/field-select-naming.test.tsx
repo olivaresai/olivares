@@ -1,18 +1,18 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// La costura Field ↔ SelectTrigger: que la etiqueta del campo NOMBRE al combobox.
+// The Field ↔ SelectTrigger seam: the field's label must NAME the combobox.
 //
-// ⛔ POR QUÉ ESTA CELDA EXISTE Y POR QUÉ SE CONSULTA POR NOMBRE ACCESIBLE. El defecto no era
-// «falta un atributo»: era que `Field` auto-asocia clonando su hijo único, y con un `<Select>` el
-// hijo único es la raíz de Radix, que **no pinta ningún nodo**. El `aria-labelledby` se evaporaba
-// y el `role="combobox"` quedaba sin nombre. Una aserción sobre el atributo pasaría con el
-// atributo puesto en el sitio equivocado; `getByRole('combobox', { name })` pregunta lo que de
-// verdad importa —¿cómo se llama esto para quien no lo ve?— y por eso es la aserción.
+// ⛔ WHY THIS CELL EXISTS AND WHY IT IS QUERIED BY ACCESSIBLE NAME. The defect was not
+// «an attribute is missing»: it was that `Field` auto-associates by cloning its single child, and with a `<Select>` the
+// single child is the Radix root, which **renders no node at all**. The `aria-labelledby` evaporated
+// and the `role="combobox"` was left without a name. An assertion on the attribute would pass with the
+// attribute in the wrong place; `getByRole('combobox', { name })` asks what really
+// matters —what is this called, for someone who cannot see it?— and that is why it is the assertion.
 //
-// Medido en el navegador antes de escribirla: axe daba `button-name` `noAttr` sobre los dos
-// combobox de /alerting, y la forma se repite en **77 sitios** de la consola.
+// Measured in the browser before writing it: axe gave `button-name` `noAttr` on the two
+// comboboxes of /alerting, and the shape repeats in **77 places** of the console.
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { Field } from './field'
@@ -51,7 +51,7 @@ describe('Field ↔ SelectTrigger', () => {
     ).toBeInTheDocument()
   })
 
-  it('un aria-label explícito del llamante GANA — no se pisa una decisión', () => {
+  it('an explicit aria-label from the caller WINS — a decision is not overridden', () => {
     render(<CampoConSelect label="Severity" aria="Nivel de gravedad" />)
     expect(
       screen.getByRole('combobox', { name: 'Nivel de gravedad' }),
@@ -63,10 +63,10 @@ describe('Field ↔ SelectTrigger', () => {
     expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  // CONTROL QUE NO DEBE DISPARAR: fuera de un `Field` no hay nada que heredar, y el contexto
-  // devuelve `null`. Si esta celda se pusiera roja al mutar la costura, la costura estaría
-  // inventando un nombre en vez de propagar el que existe.
-  it('fuera de un Field el trigger no inventa ningún nombre', () => {
+  // CONTROL THAT MUST NOT FIRE: outside a `Field` there is nothing to inherit, and the context
+  // returns `null`. If this cell went red when mutating the seam, the seam would be
+  // inventing a name instead of propagating the one that exists.
+  it('outside a Field the trigger invents no name', () => {
     render(
       <Select defaultValue="a">
         <SelectTrigger>

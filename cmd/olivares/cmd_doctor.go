@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,8 +27,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/envconfig"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/localinstall"
@@ -52,6 +54,9 @@ type doctorOptions struct {
 	auditTenant    string
 	checkUpdates   bool
 	timeout        time.Duration
+	// engine and dsn name the store as `serve --engine/--dsn` does, for a store the data
+	// directory does not record (a PostgreSQL given to serve only by its --dsn).
+	engine, dsn string
 }
 
 type doctorBuild struct {
@@ -111,6 +116,20 @@ type doctorDeps struct {
 	// user's user manager on this host; nil means it can (or there is none). A nil seam
 	// means doctor does not ask.
 	userBusUnhideable func() error
+	// executable is the path of this binary, which an AppArmor profile names.
+	executable func() (string, error)
+	// truncateUnprotected says why this host cannot keep a session's read-only paths from
+	// truncation, or nil when it can (confine.TruncateProtectionUnavailable). A nil seam means
+	// doctor does not ask.
+	truncateUnprotected func() error
+	// rootAlone says why an account other than root could change what runs at a path, or nil
+	// when none can: an AppArmor profile is offered only for such a path.
+	rootAlone func(string) error
+	// processViewUnavailable says why a confined child cannot get a private view of
+	// processes on this host; nil means it can. A nil seam means doctor does not ask.
+	processViewUnavailable func() error
+	// tempDirNoExec reports whether the child temporary directory is mounted noexec.
+	tempDirNoExec func(string) (bool, error)
 	// toolSignIn asks the engine of the saved sign-in whether a tool is signed in,
 	// the answer `olivares tool ls` shows. nil means doctor does not ask.
 	toolSignIn func(driver string) doctorToolState
@@ -118,14 +137,23 @@ type doctorDeps struct {
 	// host; the error says why a query that was made gave no answer. nil means doctor
 	// does not ask.
 	containerImage func(context.Context, sessions.ContainerRuntime) (sessions.RunnerImageState, error)
+	// reposDir is the directory of the dnf repository files, /etc/yum.repos.d; empty means doctor does not look.
+	// repoGet reads one address of the update repository (url, username, password, timeout) and returns its status.
+	reposDir string
+	repoGet  func(context.Context, string, string, string, time.Duration) (int, error)
+	// storeKey compares the store key in effect with the check value the store
+	// records (doctorSecretStoreKey). nil means doctor does not ask.
+	storeKey        func(ctx context.Context, dataDir, engine, dsn string, getenv func(string) string) doctorCheck
+	folderIntegrity func(context.Context, string) doctorCheck
 }
 
 // doctorCommands is the CLOSED SET of external programs `doctor` may run by NAME, and it exists
 // because gosec G204 asked "can an attacker choose what runs" of the exec seams below.
 //
 // Counted at the call sites rather than assumed: `doctor` reaches exec with a name from exactly
-// three places. One is the service-manager switch of doctorInitCheck, whose five branches assign
-// three literals (systemctl, rc-service, launchctl); the second is `o.binary`, the operator's own
+// three places. One is the service manager: the switch of doctorInitCheck, whose five branches
+// assign three literals (systemctl, rc-service, launchctl), and doctorSyscallErrnoCheck's literal
+// systemctl; the second is `o.binary`, the operator's own
 // `--binary` flag, which resolveDoctorPaths REFUSES unless it is absolute and which defaults to
 // this process's own executable; the third is the container runtime's image query, whose path
 // comes from LookPath and is checked absolute by this same predicate before it runs. So the
@@ -153,9 +181,19 @@ func doctorExecutable(name string) error {
 
 func defaultDoctorDeps() doctorDeps {
 	return doctorDeps{
-		toolSignIn:        doctorToolSignIn,
-		confinement:       confine.Probe,
-		userBusUnhideable: confine.UserBusUnhideable,
+		reposDir: "/etc/yum.repos.d",
+		repoGet:  doctorRepoGet,
+
+		toolSignIn:             doctorToolSignIn,
+		storeKey:               doctorSecretStoreKey,
+		folderIntegrity:        doctorFolderIntegrity,
+		confinement:            confine.Probe,
+		userBusUnhideable:      confine.UserBusUnhideable,
+		executable:             os.Executable,
+		truncateUnprotected:    confine.TruncateProtectionUnavailable,
+		rootAlone:              rootAlonePath,
+		processViewUnavailable: confine.ProcessViewUnavailable,
+		tempDirNoExec:          confine.DirNoExec,
 		containerImage: func(ctx context.Context, rt sessions.ContainerRuntime) (sessions.RunnerImageState, error) {
 			if err := doctorExecutable(rt.Path); err != nil {
 				return sessions.RunnerImageUnknown, err
@@ -273,10 +311,11 @@ var serviceShapedChecks = map[string]string{
 		"Install it as a service (INSTALL.md) if you want one",
 	"service-unit": "this installation has no service unit; the engine runs in the foreground. " +
 		"Install it as a service (INSTALL.md) to get one",
-	"install-manifest": "this installation has no ownership manifest; only the pinned service installer writes one",
-	"ownership":        "ownership is a service-install record; a local engine's files belong to the account that started it",
-	"init-state":       "this installation is not managed by a service manager; `olivares status` reports whether the engine is up",
-	"service-account":  "a local engine runs as the account that started it; only a service install creates the no-login `olivares` account",
+	"install-manifest":      "this installation has no ownership manifest; only the pinned service installer writes one",
+	"ownership":             "ownership is a service-install record; a local engine's files belong to the account that started it",
+	"init-state":            "this installation is not managed by a service manager; `olivares status` reports whether the engine is up",
+	"service-account":       "a local engine runs as the account that started it; only a service install creates the no-login `olivares` account",
+	"service-syscall-errno": "a local engine runs under no service unit, so no unit's system call filter applies to it",
 }
 
 // relaxLocalInstallChecks turns the service-shaped checks into `not_applicable`
@@ -332,7 +371,8 @@ func newDoctorCmd() *cobra.Command {
 			"be measured. `health` remains the separate remote subject-health namespace.",
 		Example: "  olivares doctor --mode system --data-dir /var/lib/olivares\n" +
 			"  olivares doctor --mode user -o json\n" +
-			"  olivares doctor --audit-tenant t_abc123 --check-updates",
+			"  olivares doctor --audit-tenant t_abc123 --check-updates\n" +
+			"  olivares doctor --engine postgres --dsn env:OLIVARES_DSN",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.serverExplicit = cmd.Flags().Changed("server")
@@ -362,6 +402,11 @@ func newDoctorCmd() *cobra.Command {
 	f.DurationVar(&o.timeout, "timeout", o.timeout, "deadline for each init/network subprocess")
 	f.StringVar(&o.auditTenant, "audit-tenant", "", "also run strict local audit verification for this tenant")
 	f.BoolVar(&o.checkUpdates, "check-updates", false, "also run the signed channel check (network; may record fresh CRL observations)")
+	f.StringVar(&o.engine, "engine", "sqlite", "store engine, as serve is given it: sqlite or postgres")
+	f.StringVar(&o.dsn, "dsn", "", "store DSN, as serve is given it (a file:<path> or env:<VAR> reference too); default the store the data directory records")
+	_ = cmd.RegisterFlagCompletionFunc("engine", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return []string{"sqlite", "postgres"}, cobra.ShellCompDirectiveNoFileComp
+	})
 	return cmd
 }
 
@@ -445,6 +490,7 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 		add(doctorUnitCheck(deps, o, unitModes))
 	}
 	add(doctorServiceOverridesCheck(deps, o))
+	add(doctorSyscallErrnoCheck(ctx, deps, o))
 	add(doctorManifestCheck(deps, report.Paths.Manifest, o))
 	accountCheck, accountUID := doctorAccountCheck(deps, o)
 	add(accountCheck)
@@ -463,6 +509,16 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(live)
 	add(ready)
 	add(doctorStoreCheck(ctx, deps, o, ca, initActive))
+	if deps.storeKey != nil {
+		keyCtx, cancel := context.WithTimeout(ctx, o.timeout)
+		add(deps.storeKey(keyCtx, o.dataDir, o.engine, o.dsn, deps.getenv))
+		cancel()
+	}
+	if deps.folderIntegrity != nil {
+		checkCtx, cancel := context.WithTimeout(ctx, o.timeout)
+		add(deps.folderIntegrity(checkCtx, o.dataDir))
+		cancel()
+	}
 	add(doctorLicenseCheck(o.dataDir))
 	add(doctorActivationSourceCheck(o.dataDir))
 	add(doctorTracingOverridesCheck())
@@ -474,17 +530,26 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	for _, check := range doctorToolVersionOverrides(deps.getenv) {
 		add(check)
 	}
+	for _, check := range doctorToolCompatibility(ctx, o.dataDir, deps.getenv) {
+		add(check)
+	}
 	add(doctorBackgroundJobsCheck(ctx, deps, o, ca))
 	add(doctorExposureCheck(ctx, deps, o))
+	add(doctorHostFirewallCheck(ctx, deps, o))
 	add(doctorAuditCheck(ctx, deps, o))
+	add(doctorPasswordlessCheck(ctx, deps, o))
 	add(doctorChannelCheck(ctx, deps, o))
+	if repo, ok := doctorUpdateRepository(ctx, deps, o.timeout); ok {
+		add(repo)
+	}
 	agentHour := doctorFirstHourCodingAgent(deps, o.dataDir)
 	pepHour := doctorFirstHourHookPEP(deps, ready)
 	add(agentHour)
 	add(pepHour)
 	add(doctorInferenceRouting(deps))
 	add(doctorSessionLaunchGate(deps))
-	add(doctorSessionConfinement(deps))
+	add(doctorSessionConfinement(deps, o.dataDir))
+	add(doctorSessionCeilings(deps, o.dataDir))
 	add(doctorContainerRuntime(ctx, deps))
 	add(doctorFirstHourNextStep(deps, agentHour, pepHour))
 
@@ -513,8 +578,56 @@ func doctorVerdict(report *doctorReport) int {
 	return exitcode.OK
 }
 
-// This probes the CLI host, which may differ from a remote engine host.
-func doctorSessionConfinement(deps doctorDeps) doctorCheck {
+// doctorSessionCeilings reports whether a native session gets its memory and task ceilings,
+// as the engine found it in its own context when it started or at its last launch (it records
+// that in dataDir: sessions.SessionCeilingsFile). This command runs outside the engine's unit
+// or container, so its own attempt would not answer for the engine; it reads the record.
+func doctorSessionCeilings(deps doctorDeps, dataDir string) doctorCheck {
+	c := doctorCheck{Name: "session-ceilings", Required: false}
+	record := filepath.Join(dataDir, sessions.SessionCeilingsFile)
+	var raw []byte
+	var err error
+	if deps.readFile != nil && dataDir != "" {
+		raw, err = deps.readFile(record)
+	}
+	if deps.readFile == nil || dataDir == "" || err != nil {
+		c.Status, c.Detail = "unknown", "the engine has recorded no check of a session's memory and task ceilings in "+record
+		c.Remediation = "start the engine (it checks when it starts), or run doctor with its --data-dir"
+		return c
+	}
+	found, err := sessions.ReadSessionCeilings(raw)
+	if err != nil {
+		c.Status, c.Detail = "unknown", record+" cannot be read: "+err.Error()
+		c.Remediation = "restart the engine, which writes it again"
+		return c
+	}
+	at := found.CheckedAt.Format(time.RFC3339)
+	switch found.State {
+	case sessions.CeilingsApplied:
+		c.Status, c.Detail = "pass", "each session runs in a systemd scope of its own, under its memory and task ceilings (the engine checked at "+at+")"
+	case sessions.CeilingsMissing:
+		c.Status = "fail"
+		c.Detail = "sessions run without their memory and task ceilings: " + found.Reason + " (the engine checked at " + at + "); one session can take all the memory or fork without bound"
+		c.Remediation = found.Remedy
+	case sessions.CeilingsShared:
+		c.Status = "warn"
+		c.Detail = "this engine runs in a container: sessions have no ceilings of their own and share its limits (" + found.Reason + ", checked at " + at + ")"
+		c.Remediation = found.Remedy
+	case sessions.CeilingsOff:
+		c.Status, c.Detail = "warn", "no memory or task ceiling is configured for sessions"
+		c.Remediation = "set OLIVARES_SESSION_MEMORY_MAX and OLIVARES_SESSION_TASKS_MAX, or leave them unset for the defaults"
+	default:
+		c.Status, c.Detail = "unknown", "the engine has not checked a session's ceilings yet ("+found.State+")"
+		c.Remediation = "restart the engine, which checks them when it starts and writes " + record + " again"
+	}
+	return c
+}
+
+// This probes the CLI host, which may differ from a remote engine host. For the private view of
+// processes it reports the engine's own check, which the engine records in dataDir: this
+// command runs outside the engine's unit, container profile or policy, so its own attempt does
+// not answer for the engine.
+func doctorSessionConfinement(deps doctorDeps, dataDir string) doctorCheck {
 	c := doctorCheck{Name: "session-confinement", Required: false}
 	if deps.confinement == nil {
 		c.Status, c.Detail = "unknown", "session filesystem confinement on this local host was not checked"
@@ -527,6 +640,12 @@ func doctorSessionConfinement(deps doctorDeps) doctorCheck {
 		c.Status = "fail"
 		c.Detail += "; managed sessions and local MCP children cannot start here"
 		c.Remediation = "use a Linux engine host with Landlock enabled; run olivares doctor on the engine host to verify availability"
+		if runningInContainer() {
+			// A container runs on its host's kernel; in Docker Desktop that is Docker's own Linux VM,
+			// which the user cannot reboot with another lsm= list. Say whose kernel decides, and that
+			// the rest of the engine works: a session is refused, never run unconfined.
+			c.Remediation = "this engine runs in a container, which uses its host's kernel: enable Landlock there (on a Linux host, add landlock to the lsm= list; on Docker Desktop the Linux VM's kernel is Docker's to change, so sessions stay refused until a Docker Desktop release enables Landlock). The console, the API and the audit ledger work without it"
+		}
 		if deps.goos != "linux" {
 			// Landlock is a Linux kernel feature: on another OS this is a known limit
 			// of a correct install, not a fault, so it warns instead of failing doctor.
@@ -544,6 +663,83 @@ func doctorSessionConfinement(deps doctorDeps) doctorCheck {
 			c.Status = "fail"
 			c.Detail += "; the engine user's user manager is reachable from a confined child (" + err.Error() + "), so a terminal, setup command, MCP server, Git run or tool read cannot start here"
 			c.Remediation = "allow unprivileged user and mount namespaces for the engine (on Ubuntu, the AppArmor profile the package installs; SECURITY.md), or stop the user manager (loginctl disable-linger <user>)"
+			if deps.executable != nil {
+				if self, err := deps.executable(); err == nil {
+					if remedy := apparmorUsernsRemedy(deps.readFile, self, deps.rootAlone); remedy != "" {
+						c.Remediation = remedy
+					}
+				}
+			}
+		}
+	}
+	// A session's read-only paths (its skills, a read-only folder or session) keep their files
+	// from truncation: Landlock ABI 3 does it, and on an earlier ABI a read-only bind in the
+	// session's own mount namespace does. Where neither can, a session with skills is refused.
+	if deps.truncateUnprotected != nil {
+		if err := deps.truncateUnprotected(); err != nil {
+			c.Status = "fail"
+			c.Detail += "; " + err.Error()
+			step := "use a kernel with Landlock ABI 3 or later (Linux 6.2), or allow unprivileged user and mount namespaces for the engine (on Ubuntu, the AppArmor profile the package installs)"
+			if c.Remediation == "" {
+				c.Remediation = step
+			} else {
+				c.Remediation += "; " + step
+			}
+		} else if state.ABI < 3 {
+			c.Detail += fmt.Sprintf("; Landlock ABI %d cannot block truncation, so a session's read-only paths are bound read-only in its own mount namespace", state.ABI)
+		}
+	}
+	// Every session runs as the engine's user, so only a PID namespace of its own keeps one
+	// person's session from reading another's process arguments and signaling its processes.
+	// It applies from two people on; a server with a single person keeps the host's view of
+	// processes. Doctor does not count the people: it says what each case does here.
+	if deps.processViewUnavailable != nil && c.Status == "pass" {
+		const single = "with a single person on this server, sessions, terminals and SFTP see this host's processes, so that person can stop from one a process started in another"
+		const refused = ", so from two people on, sessions, terminals, SFTP, Git commands and MCP servers are refused; "
+		record := filepath.Join(dataDir, sessions.ProcessViewCheckFile)
+		var engine *sessions.ProcessViewCheck
+		if deps.readFile != nil && dataDir != "" {
+			if raw, err := deps.readFile(record); err == nil {
+				if check, err := sessions.ReadProcessViewCheck(raw); err == nil && !check.CheckedAt.IsZero() {
+					engine = &check
+				}
+			}
+		}
+		switch err := deps.processViewUnavailable(); {
+		case engine != nil && engine.Available:
+			c.Detail += "; the engine checked it in its own context (" + engine.Deployment + ", " + engine.CheckedAt.Format(time.RFC3339) + "): from two people on, each session, terminal and SFTP session sees only its own processes; " + single
+			if engine.Exposure != "" {
+				c.Status = "warn"
+				c.Detail += "; " + engine.Exposure
+				c.Remediation = "load the image's session AppArmor profile, /usr/share/olivares/olivares-sessions.conf, and start the container with --security-opt apparmor=olivares-sessions (INSTALL.md shows the commands); a host without AppArmor 4 has no such profile, and SECURITY.md lists what a session reads there"
+			}
+		case engine != nil:
+			c.Status = "warn"
+			c.Detail += "; the engine checked it in its own context (" + engine.Deployment + ", " + engine.CheckedAt.Format(time.RFC3339) + ") and cannot give a confined child a private view of processes (" + engine.Refusal + ")" + refused + single
+			c.Remediation = engine.Remedy
+		case err != nil:
+			c.Status = "warn"
+			c.Detail += "; a confined child cannot get a private view of processes (" + err.Error() + ")" + refused + single
+			c.Remediation = "allow unprivileged user, mount, IPC and PID namespaces for the engine, and the /proc, tmpfs and devpts mounts in them (in the package's unit, RestrictNamespaces=user net mnt pid ipc; in a container, the seccomp profile this version's image ships; on Ubuntu, the AppArmor profile the package installs)"
+		default:
+			// This command could build the view, but it is not under the engine's unit, profile
+			// or policy: it does not say the engine can.
+			c.Detail += "; this command can give a confined child a private view of processes, but it runs outside what confines the engine and the engine has recorded no check of its own in " + record + " (it records one when it starts): start the engine, or run doctor with its --data-dir, to read the engine's answer; " + single
+		}
+	}
+	if deps.tempDirNoExec != nil {
+		tmpTarget := os.TempDir()
+		if strings.TrimSpace(dataDir) != "" {
+			tmpTarget = filepath.Join(dataDir, "tool-tmp")
+		}
+		if noexec, err := deps.tempDirNoExec(tmpTarget); err == nil && noexec {
+			if c.Status == "pass" {
+				c.Status = "warn"
+			}
+			c.Detail += "; the session temporary directory (" + tmpTarget + ") is mounted with noexec, so self-unpacking tools such as Antigravity cannot load native libraries from TMPDIR"
+			if c.Remediation == "" {
+				c.Remediation = "remount the data directory's filesystem (or bind-mount " + tmpTarget + ") without noexec so self-unpacking tool archives can run"
+			}
 		}
 	}
 	return c
@@ -605,7 +801,7 @@ func doctorContainerRuntime(ctx context.Context, deps doctorDeps) doctorCheck {
 			c.Detail += " (looked up, not started: the first container session shows whether the daemon and the image work)"
 		}
 		if rt.SELinux {
-			c.Detail += "; SELinux enforces, so mounts are labelled"
+			c.Detail += "; SELinux enforces, so mounts are labeled"
 		}
 	}
 	return c
@@ -819,7 +1015,7 @@ func doctorSourceStamp(buildVersion, buildCommit string) bool {
 		return false
 	}
 	for _, c := range hash {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}
@@ -1098,6 +1294,92 @@ func doctorServiceOverridesCheck(deps doctorDeps, o doctorOptions) doctorCheck {
 	c.Status, c.Detail = "warn", path+" overrides the base service unit"
 	c.Remediation = "review this drop-in if chosen folders are hidden or agent runtimes fail; hand-edited files are preserved during upgrades"
 	return c
+}
+
+// doctorSyscallErrnoCheck reports a systemd unit in force whose system call filter still ends
+// the program that makes a refused call. A shell makes one (setfsuid) as it reads its terminal
+// description, so under such a unit every terminal ends before it takes any input. The units
+// this release installs set SystemCallErrorNumber=EPERM, so a refused call fails and the program
+// goes on; a unit an administrator keeps under /etc/systemd/system, or a drop-in that sets
+// SystemCallErrorNumber=, keeps the old behavior. `systemctl show` answers for the unit with all
+// of its drop-ins, which reading one file would not.
+func doctorSyscallErrnoCheck(ctx context.Context, deps doctorDeps, o doctorOptions) doctorCheck {
+	c := doctorCheck{Name: "service-syscall-errno", Status: "not_applicable"}
+	if o.init != "systemd" {
+		c.Detail = "not a systemd install"
+		return c
+	}
+	systemctl := "systemctl"
+	args := []string{"show", "olivares", "-p", "LoadState", "-p", "SystemCallFilter", "-p", "SystemCallErrorNumber"}
+	if o.mode == "user" {
+		systemctl = "systemctl --user"
+		args = append([]string{"--user"}, args...)
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+	rc, body, err := deps.runOutput(ctx, "systemctl", args...)
+	if err != nil || rc != 0 {
+		c.Status, c.Detail = "unknown", systemctl+" show olivares did not answer"
+		c.Remediation = "run `" + systemctl + " show olivares -p SystemCallErrorNumber` to read the setting in force"
+		return c
+	}
+	props := map[string]string{}
+	for _, line := range strings.Split(string(body), "\n") {
+		if key, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			props[key] = value
+		}
+	}
+	load, loaded := props["LoadState"]
+	switch {
+	case !loaded:
+		c.Status, c.Detail = "unknown", systemctl+" show olivares answered no load state"
+		c.Remediation = "run `" + systemctl + " show olivares -p SystemCallErrorNumber` to read the setting in force"
+		return c
+	case load != "loaded":
+		c.Detail = "the olivares unit is not loaded (" + load + ")"
+		return c
+	case strings.TrimSpace(props["SystemCallFilter"]) == "":
+		c.Status, c.Detail = "pass", "the unit in force filters no system call"
+		return c
+	}
+	errno := strings.TrimSpace(props["SystemCallErrorNumber"])
+	ends, known := doctorRefusedCallEnds(errno)
+	switch {
+	case !known:
+		c.Status, c.Detail = "unknown", "the unit in force sets SystemCallErrorNumber="+errno+", which doctor cannot read"
+		c.Remediation = "check that the unit sets SystemCallErrorNumber=EPERM"
+	case ends:
+		shown := errno
+		if shown == "" {
+			shown = "nothing"
+		}
+		c.Status = "warn"
+		c.Detail = "the unit in force filters system calls and its SystemCallErrorNumber is " + shown +
+			": a refused call ends the program that made it, so every terminal ends before it takes any input"
+		c.Remediation = "add SystemCallErrorNumber=EPERM to the [Service] section of the unit you keep, or of the drop-in that sets it (`" +
+			systemctl + " edit olivares`), then `" + systemctl + " daemon-reload` and `" + systemctl + " restart olivares`"
+	default:
+		c.Status, c.Detail = "pass", "a refused system call fails with "+errno+" and the program goes on"
+	}
+	return c
+}
+
+// doctorRefusedCallEnds reads the SystemCallErrorNumber that `systemctl show` prints: whether
+// a refused call ends its caller (nothing set, "kill", or the number systemd stores for kill),
+// and whether the value was understood at all. An errno name, or an errno number, fails the
+// call instead.
+func doctorRefusedCallEnds(value string) (ends, known bool) {
+	switch value {
+	case "", "0", "kill", strconv.Itoa(math.MaxInt32):
+		return true, true
+	}
+	if n, err := strconv.Atoi(value); err == nil {
+		return false, n > 0 && n < 4096
+	}
+	if len(value) > 1 && value[0] == 'E' && strings.Trim(value[1:], "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == "" {
+		return false, true
+	}
+	return false, false
 }
 
 func doctorUnitCheck(deps doctorDeps, o doctorOptions, modes []fs.FileMode) doctorCheck {
@@ -1472,13 +1754,42 @@ func doctorAuditCheck(ctx context.Context, deps doctorDeps, o doctorOptions) doc
 	case err != nil:
 		c.Status, c.Remediation = "unknown", "make the installed binary executable and rerun the audit check"
 	case rc == exitcode.Edition:
-		c.Status, c.Remediation = "not_applicable", "audit verification requires the Business build"
+		c.Status, c.Remediation = "not_applicable", "audit verification requires the Olivares AI Business build"
 		c.Required = false
 	case rc != 0:
 		c.Status, c.Remediation = "fail", "run the same audit verify command interactively to inspect its redacted report"
 	default:
 		c.Status = "pass"
 	}
+	return c
+}
+
+// doctorPasswordlessCheck names, in a build that does not carry single sign-on, every active
+// account that signs in only through an identity provider, with the host-local step that gives
+// it a password, so no account is locked out in silence. It warns; it never fails an install.
+func doctorPasswordlessCheck(ctx context.Context, deps doctorDeps, o doctorOptions) doctorCheck {
+	c := doctorCheck{Name: "passwordless-accounts", Required: false}
+	if thisEdition.withoutSingleSignOn == nil {
+		c.Status, c.Detail = "not_applicable", "this build carries single sign-on"
+		return c
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+	rc, body, err := deps.runOutput(ctx, o.binary, "admin", "passwordless", "--data-dir", o.dataDir, "-o", "json")
+	var accounts []adminPasswordlessAccount
+	if err != nil || rc != 0 || json.Unmarshal(body, &accounts) != nil {
+		c.Status, c.Remediation = "unknown", "run olivares admin passwordless on this host to list them"
+		return c
+	}
+	if len(accounts) == 0 {
+		c.Status, c.Detail = "pass", "every active account has a password"
+		return c
+	}
+	// A count, not the addresses: the report is pasted into tickets; the host-local list names them.
+	c.Status = "warn"
+	c.Detail = fmt.Sprintf("%d account(s) sign in only through an identity provider, which this build does not carry",
+		len(accounts))
+	c.Remediation = "list them with olivares admin passwordless on this host, and give each a password: " + passwordRecoveryStep
 	return c
 }
 
@@ -1509,7 +1820,7 @@ func doctorChannelCheck(ctx context.Context, deps doctorDeps, o doctorOptions) d
 			c.Status, c.Remediation = "fail", "the signed-channel check did not return its version comparison as JSON"
 			break
 		}
-		if _, err := release.ParseVersion(result.Current); err != nil {
+		if _, err := release.ParseBuildVersion(result.Current); err != nil {
 			c.Status, c.Remediation = "fail", "the signed-channel check returned an invalid installed version"
 			break
 		}
@@ -1566,13 +1877,13 @@ func doctorFirstHourCodingAgent(deps doctorDeps, dataDir string) doctorCheck {
 			c.Status, c.Detail = "pass", "official CLI on PATH: "+name
 			if program != onPath {
 				// <tools>/<driver>/<release>/bin/<driver>: name the release.
-				c.Detail = "installed by Olivares: " + name + " " + filepath.Base(filepath.Dir(filepath.Dir(program)))
+				c.Detail = "installed by Olivares AI: " + name + " " + filepath.Base(filepath.Dir(filepath.Dir(program)))
 			}
 			return c
 		}
 	}
 	c.Status = "unknown"
-	c.Detail = "no official coding agent (claude, codex, grok) installed by Olivares or on PATH"
+	c.Detail = "no official coding agent (claude, codex, grok) installed by Olivares AI or on PATH"
 	c.Remediation = "olivares tool install claude"
 	return c
 }
@@ -1590,7 +1901,7 @@ func doctorFirstHourHookPEP(deps doctorDeps, ready doctorCheck) doctorCheck {
 		dir := sessions.ClaudeManagedSettingsDir()
 		c.Status, c.Detail = "fail", err.Error()
 		c.Remediation = "in " + dir + "/managed-settings.json and " + dir + "/managed-settings.d/*.json, " +
-			"enable hooks (disableAllHooks=false); when allowManagedHooksOnly=true, install the Olivares managed PEP hook"
+			"enable hooks (disableAllHooks=false); when allowManagedHooksOnly=true, install the Olivares AI managed PEP hook"
 		return c
 	}
 	if ready.Status != "pass" {
@@ -1765,7 +2076,7 @@ func doctorStatusRole(status string) termrender.Role {
 	}
 }
 
-// doctorOverallRole colours the one word an operator reads first.
+// doctorOverallRole colors the one word an operator reads first.
 func doctorOverallRole(overall string) termrender.Role {
 	switch overall {
 	case "healthy":

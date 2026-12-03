@@ -1,10 +1,10 @@
 ---
 title: "连接一个源"
-description: "把一个真实的观测源接入 control plane，理解连接器模型，并为每个系统选择合适的信号。"
+description: "把一个真实的观测源接入服务器，理解连接器模型，并为每个系统选择合适的信号。"
 ---
 
 :::note[版本]
-目录来源（LDAP、Okta/Entra 及智能体/工作负载 IdP）、托管身份生命周期和入站 SCIM 服务器需要 Business/Enterprise 附加组件。Community 保留通用来源采集、资源目录、安全发现、Access Map、身份清单、单 IdP SSO、本地角色与绑定、策略和审批。有偿控制台面板和 CLI 命令不会显示；其已发布的 API 路由返回 HTTP `501`。启用模块不会添加 Business 实现。
+通过 OIDC 或 SAML 提供方的 SSO、SCIM、目录来源（LDAP、Okta/Entra 及智能体/工作负载 IdP）和托管身份生命周期用于填充身份清单，需要 Olivares AI Business。读取身份清单在所有版本中均可用。Access Map 和安全发现属于 Olivares AI Engineer 和 Olivares AI Business。Olivares AI Community 保留通用来源采集、资源目录、本地账户、角色与绑定、策略和审批。有偿控制台面板和 CLI 命令不会显示；其已发布的 API 路由返回 HTTP `501`。启用模块不会添加 Olivares AI Business 实现。
 :::
 
 本页解释通用的连接器模型，以及如何把一个真实的源接入引擎。如果你只想连接一个编码智能体，请从
@@ -49,13 +49,9 @@ description: "把一个真实的观测源接入 control plane，理解连接器�
 而无需面对 copyleft 的摩擦。同一个连接器二进制无论在进程内还是通过 gRPC 在进程外运行，行为完全一致。
 完整边界参见 [开放内核与许可](/zh/explanation/open-core-and-licensing/)。
 
-同一连接器 kind 的多个源现在可以同时登记并运行（`CHANGELOG.md` `[26.9.0]`
-Fixed）。运行时曾用连接器的 Descriptor 名作为每个源的键，因此同 kind 的第二
-行名册会被持久化并列出——但引擎拒绝它。源现在按操作者自己的名称（名册行的
-`name`）登记，连接器 descriptor 放在旁边。`grok-home-a` 与 `grok-home-b` 各自
+同一连接器 kind 的多个源可以同时登记并运行。每个源按操作者自己的名称（名册行的 `name`）登记，连接器 descriptor 放在旁边。`grok-home-a` 与 `grok-home-b` 各自
 打开自己的配置和凭证引用，运行自己的连接器实例和进程，并独立轮换、失败和停
-止。`sources plan` / `validate` 不再宣布引擎已停止应用的“每种连接器一个实例”
-限制。由一个连接器服务的两条身份记录（`okta` 与 `entra` 共享 `idp`）在
+止。不存在“每种连接器一个实例”的限制，`sources plan` / `validate` 也不宣布这种限制。由一个连接器服务的两条身份记录（`okta` 与 `entra` 共享 `idp`）在
 `as_source: true` 时现在会接好两者。这本身不会端到端分开两个提供商会话或配置
 主目录——那是
 [运行提供商会话](/how-to/operate-provider-sessions/)。
@@ -116,7 +112,7 @@ access-map 模块把该身份系到某个智能体上，归因便会被升级。
 :::caution[内核兜底在其非协作深度上仍处于设计阶段]
 协作路径（存储原生审计、OTEL）是经核验的高保真情形。内核兜底在设计上是稳健的，但其端到端归因是
 仍在验证中的部分。请把它当作抬升下限的兜底，而非一个完工的主源。参见
-[诚实与局限](/zh/start/honesty-and-limits/)。
+[局限](/zh/start/honesty-and-limits/)。
 :::
 
 ### `mcp_annotation`——不可信
@@ -169,7 +165,7 @@ MCP 内省源列出一个服务器的工具、资源和提示词，并从每个�
     {
       "name": "prod-postgres",
       "kind": "pgaudit",
-      "tenant": "acme",
+      "tenant": "larkspur",
       "config": {
         "...": "connector-specific settings"
       }
@@ -185,7 +181,7 @@ MCP 内省源列出一个服务器的工具、资源和提示词，并从每个�
 每个连接器 `config` 块内部的确切键（日志路径、端点、凭据引用）由各连接器拥有，本页不予复述，因为
 发布一个未经核验的键会比省略它更糟糕。请阅读连接器自身的文档了解其设置，或在你对照所部署的连接器
 确认了这些键之前先用通用描述。不要复制你未曾核验的 schema。参见
-[诚实与局限](/zh/start/honesty-and-limits/)。
+[局限](/zh/start/honesty-and-limits/)。
 :::
 
 ### 一个未配置的源会如实告警
@@ -201,9 +197,8 @@ MCP 内省源列出一个服务器的工具、资源和提示词，并从每个�
 
 ## 这在哪里运行
 
-数据平面——运行这些源的采集器——**始终运行在客户基础设施上**，无论 control plane 是单个 self-hosted
-二进制、分布式部署，还是 air-gapped。源在本地观测，引擎进行摄取。产品没有强制遥测，控制平面默认也
-不产生出站流量。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、你接入的
+数据平面——运行这些源的采集器——**始终运行在客户基础设施上**，无论服务器是单个 self-hosted
+二进制、分布式部署，还是 air-gapped。源在本地观测，引擎进行摄取。产品没有强制遥测，默认也不向厂商发起出站调用。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、你接入的
 SIEM/webhook 输出，以及你配置时使用的外部嵌入提供商。部署拓扑参见 [自托管](/zh/how-to/self-hosting/) 与
 [气隙安装](/zh/how-to/air-gap-install/)。
 

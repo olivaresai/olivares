@@ -1,8 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query'
+import {
+  act,
   cleanup,
   render,
   screen,
@@ -11,7 +16,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement, ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import './i18n'
 
 const { api, authState } = vi.hoisted(() => ({
@@ -36,6 +41,9 @@ vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 vi.mock('@/features/identity/assurance', () => ({
   AAL: { PASSWORD: 1, MFA: 2, HARDWARE: 3 },
   RequireAssurance: ({ children }: { children: ReactNode }) => <>{children}</>,
+  RequireAssuranceDialog: ({ children }: { children: ReactNode }) => (
+    <>{children}</>
+  ),
 }))
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
@@ -100,7 +108,10 @@ describe('AgentsTab', () => {
     wrap(<AgentsTab />)
 
     expect(await screen.findByText(/no agents yet/i)).toBeInTheDocument()
-    expect(api.listAgents).toHaveBeenCalledWith({ limit: 1000 })
+    expect(api.listAgents).toHaveBeenCalledWith(
+      { limit: 1000 },
+      { tenant: 't1' },
+    )
   })
 
   it('renders a load error with retry', async () => {
@@ -134,6 +145,7 @@ describe('AgentsTab', () => {
           external_id: 'codex-prod',
           status: 'active',
         }),
+        expect.objectContaining({ tenant: 't1' }),
       ),
     )
   })
@@ -158,22 +170,26 @@ describe('AgentsTab', () => {
       expect(api.updateAgent).toHaveBeenCalledWith(
         'a1',
         expect.objectContaining({ status: 'inactive', name: 'Build bot' }),
+        { tenant: 't1' },
       ),
     )
   })
 })
 
 describe('el techo se pide y el recorte se declara', () => {
-  /** El techo va con la llamada: sin él el store pagina a 100 y el handler publica `has_more`. */
+  /** The ceiling goes with the call: without it the store paginates at 100 and the handler publishes `has_more`. */
   it('pide el techo real del motor en agentes y workspaces', async () => {
     wrap(<AgentsTab />)
     await waitFor(() => expect(api.listAgents).toHaveBeenCalled())
-    expect(api.listAgents).toHaveBeenLastCalledWith({ limit: 1000 })
+    expect(api.listAgents).toHaveBeenLastCalledWith(
+      { limit: 1000 },
+      { tenant: 't1' },
+    )
     expect(api.listWorkspaces).toHaveBeenLastCalledWith({ limit: 1000 })
   })
 
-  /** El aviso, en las dos direcciones y con la cifra CARGADA. */
-  it('declara el recorte con has_more y no sin él', async () => {
+  /** The notice, in both directions and with the LOADED figure. */
+  it('declares the cut with has_more and not without it', async () => {
     api.listAgents.mockResolvedValue({ items: [agent], has_more: true })
     wrap(<AgentsTab />)
     expect(
@@ -192,27 +208,27 @@ describe('el techo se pide y el recorte se declara', () => {
   })
 })
 
-// --- el recorte de WORKSPACES: no oculta una fila, impide una operación -------------------
+// --- the WORKSPACES truncation: it does not hide a row, it prevents an operation -------------------
 
 describe('AgentsTab — la lista de workspaces declara su recorte', () => {
-  // ⛔ POR QUÉ ESTE AVISO ES DISTINTO DE LOS DEMÁS, y por eso la auditoría lo marcó ALTA:
-  //    `workspaces` pedía el techo del almacén y NADIE leía su `has_more`. Un workspace más allá
-  //    de la página no desaparece de la pantalla — sale como **id crudo** en la tabla, porque el
-  //    mapa no puede resolver su nombre, y **no es elegible** al crear ni al editar un agente,
-  //    porque el selector se alimenta de esa misma lista. El recorte bloquea una OPERACIÓN.
+  // ⛔ WHY THIS NOTICE IS DIFFERENT FROM THE OTHERS, and why the audit marked it HIGH:
+  //    `workspaces` asked for the store's ceiling and NOBODY read its `has_more`. A workspace beyond
+  //    the page does not disappear from the screen — it comes out as a **raw id** in the table, because the
+  //    map cannot resolve its name, and it is **not selectable** when creating or editing an agent,
+  //    because the selector is fed from that same list. The truncation blocks an OPERATION.
   it('con has_more, avisa y nombra las filas CARGADAS', async () => {
     api.listWorkspaces.mockResolvedValue({ items: [workspace], has_more: true })
     wrap(<AgentsTab />)
 
-    // 1, no 1000: se pide el techo y se enseña lo que llegó. Imprimir el techo sería una medida
-    // que nadie tomó — el defecto exacto que la auditoría encontró en otra de estas claves.
+    // 1, not 1000: the ceiling is requested and what arrived is shown. Printing the ceiling would be a measure
+    // that nobody took — the exact defect the audit found in another of these keys.
     expect(
       await screen.findByText('Loaded 1 workspaces; there are more'),
     ).toBeVisible()
   })
 
-  // La otra mitad del par: sin ella, un aviso incondicional pasaría el caso de arriba.
-  it('dirección NO disparadora: sin has_more no hay aviso', async () => {
+  // The other half of the pair: without it, an unconditional notice would pass the case above.
+  it('NON-firing direction: without has_more there is no notice', async () => {
     api.listWorkspaces.mockResolvedValue({
       items: [workspace],
       has_more: false,
@@ -223,11 +239,11 @@ describe('AgentsTab — la lista de workspaces declara su recorte', () => {
     expect(screen.queryByText(/there are more/i)).not.toBeInTheDocument()
   })
 
-  // ⛔ EL CONTROL DE LA GUARDA (M-01): `has_more` se compara con el BOOLEANO, no por
-  //    «verdad-por-conveniencia». Con la comparación laxa, un `has_more` que llegue como la
-  //    CADENA "false" —truthy en JavaScript— pinta el aviso: el gate afirmaría un recorte
-  //    justo cuando el motor dice que no lo hay. Es la dirección peligrosa: inventar recorte
-  //    donde no lo hay entrena al operador a ignorar el aviso.
+  // ⛔ THE GUARD'S CONTROL (M-01): `has_more` is compared with the BOOLEAN, not by
+  //    «truth-by-convenience». With the lax comparison, a `has_more` that arrives as the
+  //    STRING "false" —truthy in JavaScript— renders the notice: the gate would claim a truncation
+  //    just when the engine says there is none. It is the dangerous direction: inventing truncation
+  //    where there is none trains the operator to ignore the notice.
   it('un has_more que no es booleano NO dispara el aviso', async () => {
     api.listWorkspaces.mockResolvedValue({
       items: [workspace],
@@ -239,17 +255,17 @@ describe('AgentsTab — la lista de workspaces declara su recorte', () => {
     expect(screen.queryByText(/there are more/i)).not.toBeInTheDocument()
   })
 
-  // ⛔ ESTE CASO ESTABA MAL Y LO DIJO EL CONTRASTE (A-01). La primera versión montaba con un
-  //    QueryClient vacío y una consulta que falla: entonces `data` es `undefined`, así que el
-  //    aviso no se pinta **por falta de datos**, no por la guarda de error. Borrar
-  //    `!workspaces.error` sobrevivía a ese test 3 de 3 — un caso que pasa por el motivo
-  //    equivocado no prueba nada, sólo lo parece.
+  // ⛔ THIS CASE WAS WRONG AND THE CROSS-CHECK SAID SO (A-01). The first version mounted with an
+  //    empty QueryClient and a failing query: then `data` is `undefined`, so the
+  //    notice is not rendered **for lack of data**, not because of the error guard. Deleting
+  //    `!workspaces.error` survived that test 3 out of 3 — a case that passes for the wrong reason
+  //    proves nothing, it only looks like it does.
   //
-  //    Lo que hay que construir es la coexistencia: datos TRUNCADOS ya en caché **y** un
-  //    refetch que falla. Ahí `data.has_more` es true y `error` está puesto a la vez, que es
-  //    exactamente el estado donde la guarda decide — y donde una consulta que falló NO SABE si
-  //    sigue habiendo más, así que afirmarlo sería fabricar un hecho desde un dato ausente.
-  it('con datos truncados EN CACHÉ y un refetch fallido, no afirma que haya más', async () => {
+  //    What has to be built is the coexistence: TRUNCATED data already in cache **and** a
+  //    refetch that fails. There `data.has_more` is true and `error` is set at the same time, which is
+  //    exactly the state where the guard decides — and where a query that failed DOES NOT KNOW whether
+  //    there are still more, so asserting it would be fabricating a fact from an absent datum.
+  it('with truncated data IN CACHE and a failed refetch, it does not claim there is more', async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -260,8 +276,8 @@ describe('AgentsTab — la lista de workspaces declara su recorte', () => {
     api.listWorkspaces.mockRejectedValue(new Error('boom'))
     wrap(<AgentsTab />, qc)
 
-    // Se espera a que el fallo haya ocurrido de verdad: sin esto, la ausencia se mediría antes
-    // de que el error exista, que es la otra forma de pasar por el motivo equivocado.
+    // It waits until the failure has really happened: without this, the absence would be measured before
+    // the error exists, which is the other way of passing for the wrong reason.
     await waitFor(() => expect(api.listWorkspaces).toHaveBeenCalled())
     await screen.findByText(/no agents yet/i)
 
@@ -308,6 +324,46 @@ describe('AgentsTab — one-line rows', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByDisplayValue(agent.id)).toBeInTheDocument()
   })
+
+  // An administrator places an agent in a department: the server refuses an editor's move,
+  // so the editor's form keeps the department and says who places it.
+  it.each([
+    ['an editor', false],
+    ['an administrator', true],
+  ])(
+    'offers %s the department of an agent it edits: %s',
+    async (_who, place) => {
+      authState.can = (permission: string) =>
+        permission !== 'membership:write' || place
+      api.listAgents.mockResolvedValue({ items: [agent], has_more: false })
+      const user = userEvent.setup()
+      wrap(<AgentsTab />)
+      const row = (await screen.findByText('Build bot')).closest('tr')!
+      await user.click(
+        within(row).getByRole('button', { name: /row actions/i }),
+      )
+      await user.click(await screen.findByRole('menuitem', { name: /^edit$/i }))
+      const dialog = await screen.findByRole('dialog')
+      const picker = within(dialog).getByRole('combobox', {
+        name: /workspace/i,
+      })
+      if (place) {
+        expect(picker).toBeEnabled()
+        expect(
+          within(dialog).queryByText(
+            'An administrator places an agent in a department.',
+          ),
+        ).toBeNull()
+      } else {
+        expect(picker).toBeDisabled()
+        expect(
+          within(dialog).getByText(
+            'An administrator places an agent in a department.',
+          ),
+        ).toBeInTheDocument()
+      }
+    },
+  )
 })
 
 describe('AgentsTab — no dead half, and no stretched row either', () => {
@@ -396,5 +452,49 @@ describe('AgentsTab — first work row', () => {
       empty.closest('[data-slot="empty-state"]')!.className,
       'and it takes the height rather than sitting at the top of it',
     ).toMatch(/\bflex-1\b/)
+  })
+})
+
+// scripts/check-tenant-bound-writes.sh: a write paused offline and resumed
+// after a tenant switch goes out with the tenant that started it, never the
+// new one. The switch moves useAuth only: the step-up owner reads the tenant
+// store, which in the product refuses such a resume outright, so here the
+// request itself is what is proven to carry the origin tenant.
+// The re-render after the switch is what would hand a mutationFn that read
+// the tenant from its render the new tenant.
+describe('AgentsTab — a paused write keeps its tenant', () => {
+  afterEach(() => {
+    onlineManager.setOnline(true)
+    authState.activeTenant = 't1'
+  })
+
+  it('deletes the agent in the tenant that asked', async () => {
+    api.listAgents.mockResolvedValue({ items: [agent], has_more: false })
+    api.deleteAgent.mockResolvedValue(undefined)
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <AgentsTab />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    const user = userEvent.setup()
+    const row = (await screen.findByText('Build bot')).closest('tr')!
+    await user.click(within(row).getByRole('button', { name: /row actions/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /^delete$/i }))
+    const dialog = await screen.findByRole('dialog', { name: /delete agent/i })
+    onlineManager.setOnline(false)
+    await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+    expect(api.deleteAgent).not.toHaveBeenCalled()
+
+    authState.activeTenant = 't2'
+    view.rerender(tree())
+    act(() => onlineManager.setOnline(true))
+    await waitFor(() =>
+      expect(api.deleteAgent).toHaveBeenCalledWith('a1', { tenant: 't1' }),
+    )
+    expect(api.deleteAgent).not.toHaveBeenCalledWith('a1', { tenant: 't2' })
   })
 })

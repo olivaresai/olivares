@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,3 +26,6 @@ func RunHelper([]string, func([]string, *os.File) int) int { return 126 }
 func PrepareContainer(context.Context, Policy, []string) ([]string, string, func() error, func(), error) {
 	return nil, "", nil, nil, errors.New("container network confinement requires Linux")
 }
+
+// RouteAvailable reports no route stack: a session's route to the network requires Linux.
+func RouteAvailable() (string, bool) { return "", false }

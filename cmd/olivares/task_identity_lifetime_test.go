@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -46,6 +46,7 @@ func TestTaskIdentityMCPAndInferenceLifetime(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = eng.Close() })
+			entitled(t) // the inference proxy is licensed in the Business build
 			clock := &taskIdentityClock{}
 			clock.nanos.Store(time.Now().UnixNano())
 			eng.authr = auth.NewAuthenticator(eng.store, clock)
@@ -71,7 +72,10 @@ func TestTaskIdentityMCPAndInferenceLifetime(t *testing.T) {
 				t.Fatal(err)
 			}
 			policy := map[string]any{"record_mandatory": true, "gate_model_access": false, "gate_budget": false, "gate_residency": false, "gate_context_window": false, "gate_dlp_request": false, "gate_dlp_response": false}
-			if code, _, raw := doDemoViewJSON(t, eng.api.Handler(), http.MethodPut, "/v1/m/inferenceproxy/config", ordinary, tenant.String(), policy); code != http.StatusOK {
+			// The inference proxy is Olivares AI Engineer's (EDITIONS.md P10): the Messages half
+			// of the task runs where the build carries the proxy, and the MCP half everywhere.
+			proxied := thisEdition.name != "community"
+			if code, _, raw := doDemoViewJSON(t, eng.api.Handler(), http.MethodPut, "/v1/m/inferenceproxy/config", ordinary, tenant.String(), policy); proxied && code != http.StatusOK {
 				t.Fatalf("configure fixture provider: %d %s", code, raw)
 			}
 			var forwards atomic.Int32
@@ -85,18 +89,21 @@ func TestTaskIdentityMCPAndInferenceLifetime(t *testing.T) {
 				_, _ = io.WriteString(w, `{"id":"msg_task_identity","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"text","text":"fixture response"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":2}}`)
 			}))
 			t.Cleanup(upstream.Close)
-			proxyConfig, _ := json.Marshal(inferenceProxyConfig{Listen: "127.0.0.1:0", Surface: "direct", Tenant: tenant.String(), BaseURL: upstream.URL, UpstreamKey: "fixture-provider-key"})
+			proxyConfig, _ := json.Marshal(map[string]string{"listen": "127.0.0.1:0", "surface": "direct", "tenant": tenant.String(), "base_url": upstream.URL, "upstream_key": "fixture-provider-key"})
 			configPath := filepath.Join(t.TempDir(), "inferenceproxy.json")
 			if err := os.WriteFile(configPath, proxyConfig, 0600); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("OLIVARES_INFERENCE_PROXY_CONFIG", configPath)
 			proxy, err := buildClaudeMessagesProxyServer(eng, discardLog(), "https://console.example.test")
-			if err != nil || proxy == nil {
-				t.Fatalf("build inference listener: %v", err)
+			if err != nil || (proxy != nil) != proxied {
+				t.Fatalf("build inference listener: %v (built %v, the edition includes the proxy %v)", err, proxy != nil, proxied)
 			}
-			inference := httptest.NewServer(proxy.Handler)
-			t.Cleanup(inference.Close)
+			var inference *httptest.Server
+			if proxy != nil {
+				inference = httptest.NewServer(proxy.Handler)
+				t.Cleanup(inference.Close)
+			}
 			eng.gatewayConfig = &mcpgateway.Config{Listen: "127.0.0.1:0", SessionTools: true}
 			gateway, err := buildAgentGatewayServer(eng, discardLog())
 			if err != nil || gateway == nil {
@@ -147,15 +154,24 @@ func TestTaskIdentityMCPAndInferenceLifetime(t *testing.T) {
 			both := func(token string, want int) {
 				t.Helper()
 				before := forwards.Load()
-				call(http.MethodPost, mcp.URL+"/session/mcp", token, mcpRequest, want)
-				call(http.MethodPost, inference.URL+"/v1/messages", token, message, want)
+				// The session MCP endpoint takes a bearer only from its own session, and this
+				// run was never launched: the test, outside it, is refused with 403 where the
+				// bearer itself is valid, and with 401 where it is not.
+				mcpWant := want
+				if want == http.StatusOK {
+					mcpWant = http.StatusForbidden
+				}
+				call(http.MethodPost, mcp.URL+"/session/mcp", token, mcpRequest, mcpWant)
+				if inference != nil {
+					call(http.MethodPost, inference.URL+"/v1/messages", token, message, want)
+				}
 				if want != http.StatusOK && forwards.Load() != before {
 					t.Fatal("refused task reached the provider fixture")
 				}
 			}
 			both(bearer, http.StatusOK)
-			t.Log("active task: MCP catalog and Messages accepted the same launch bearer")
-			if forwards.Load() == 0 {
+			t.Log("active task: Messages accepted the launch bearer; the session MCP endpoint refused it outside its session")
+			if inference != nil && forwards.Load() == 0 {
 				t.Fatal("live task did not reach the provider fixture")
 			}
 			principal, scope, err := eng.sessionHooks.Resolve(ctx, bearer)
@@ -165,27 +181,30 @@ func TestTaskIdentityMCPAndInferenceLifetime(t *testing.T) {
 			apiServer := httptest.NewServer(eng.api.Handler())
 			t.Cleanup(apiServer.Close)
 			call(http.MethodGet, apiServer.URL+"/v1/auth/whoami", bearer, "", http.StatusUnauthorized)
-			call(http.MethodGet, inference.URL+"/v1/organizations/spend_limits", bearer, "", http.StatusUnauthorized)
-			// An ordinary credential keeps its published inference behavior.
-			call(http.MethodPost, inference.URL+"/v1/messages", launchToken, message, http.StatusOK)
-			beforeForeign := forwards.Load()
-			foreignConfig := inferenceProxyConfig{Listen: "127.0.0.1:0", Surface: "direct", Tenant: model.NewTenantID().String(), BaseURL: upstream.URL, UpstreamKey: "fixture-provider-key"}
-			foreignBytes, _ := json.Marshal(foreignConfig)
-			if err := os.WriteFile(configPath, foreignBytes, 0600); err != nil {
-				t.Fatal(err)
-			}
-			foreignProxy, err := buildClaudeMessagesProxyServer(eng, discardLog(), "https://console.example.test")
-			if err != nil || foreignProxy == nil {
-				t.Fatalf("build foreign-tenant listener: %v", err)
-			}
-			foreign := httptest.NewServer(foreignProxy.Handler)
-			t.Cleanup(foreign.Close)
-			call(http.MethodPost, foreign.URL+"/v1/messages", bearer, message, http.StatusForbidden)
-			if forwards.Load() != beforeForeign {
-				t.Fatal("task crossed its tenant boundary")
+			foreignTenant := model.NewTenantID()
+			if inference != nil {
+				call(http.MethodGet, inference.URL+"/v1/organizations/spend_limits", bearer, "", http.StatusUnauthorized)
+				// An ordinary credential keeps its published inference behavior.
+				call(http.MethodPost, inference.URL+"/v1/messages", launchToken, message, http.StatusOK)
+				beforeForeign := forwards.Load()
+				foreignConfig := map[string]string{"listen": "127.0.0.1:0", "surface": "direct", "tenant": foreignTenant.String(), "base_url": upstream.URL, "upstream_key": "fixture-provider-key"}
+				foreignBytes, _ := json.Marshal(foreignConfig)
+				if err := os.WriteFile(configPath, foreignBytes, 0600); err != nil {
+					t.Fatal(err)
+				}
+				foreignProxy, err := buildClaudeMessagesProxyServer(eng, discardLog(), "https://console.example.test")
+				if err != nil || foreignProxy == nil {
+					t.Fatalf("build foreign-tenant listener: %v", err)
+				}
+				foreign := httptest.NewServer(foreignProxy.Handler)
+				t.Cleanup(foreign.Close)
+				call(http.MethodPost, foreign.URL+"/v1/messages", bearer, message, http.StatusForbidden)
+				if forwards.Load() != beforeForeign {
+					t.Fatal("task crossed its tenant boundary")
+				}
 			}
 			t.Log("task bearer refused by general API, inference administration and foreign tenant")
-			if _, _, err := eng.sessionHooks.ResolveRun(ctx, model.TenantID(foreignConfig.Tenant), intent.RunRef); err == nil {
+			if _, _, err := eng.sessionHooks.ResolveRun(ctx, foreignTenant, intent.RunRef); err == nil {
 				t.Fatal("run resolved in another tenant")
 			}
 			rotated, err := eng.sessionHooks.mint(ctx, tenant, intent)
@@ -236,7 +255,7 @@ func TestTaskIdentityMCPAndInferenceLifetime(t *testing.T) {
 					found[event.event.Action] = true
 				}
 			}
-			if !found["inference.proxy.authorized"] || !found["inference.proxy.recorded"] {
+			if inference != nil && (!found["inference.proxy.authorized"] || !found["inference.proxy.recorded"]) {
 				t.Fatal("successful task inference was not persisted in the ledger")
 			}
 		})

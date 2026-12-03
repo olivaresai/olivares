@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -58,9 +58,9 @@ func businessKindUnavailable(kind string) bool {
 // names the add-on the build lacks.
 func errBusinessSourceKind(kind string) error {
 	if thisEdition.name != "community" {
-		return fmt.Errorf("%w: the %q connector requires Business Identity & Scale, which this build does not include; remove it from the configuration", api.ErrConnectorUnavailable, kind)
+		return fmt.Errorf("%w: the %q connector requires Olivares AI Business Identity & Scale, which this build does not include; remove it from the configuration", api.ErrConnectorUnavailable, kind)
 	}
-	return fmt.Errorf("%w: the %q connector is a Business capability; run the Business edition or remove it from the configuration", api.ErrConnectorUnavailable, kind)
+	return fmt.Errorf("%w: the %q connector is an Olivares AI Business capability; run the Olivares AI Business edition or remove it from the configuration", api.ErrConnectorUnavailable, kind)
 }
 
 // unsupportedSourceKindReason is the sentence for a kind this build does not wire.

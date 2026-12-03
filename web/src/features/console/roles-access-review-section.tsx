@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 /**
@@ -25,19 +25,17 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { AAL, RequireAssurance } from '@/features/identity/assurance'
+import { EditionRefusalNote } from '@/components/layout/query-error-state'
+import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { useAuth } from '@/lib/auth/context'
 import { useTabParam } from '@/lib/hooks/use-tab-param'
-import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import {
   consoleApi,
-  type AccessReviewPack,
-  type AccessReviewRequest,
   type AuthZenEntityResult,
   type AuthZenSearchResponse,
 } from './api'
 import { EffectiveRightsPanel } from './effective-rights-panel'
-import { FormError } from './roles-shared'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 
 // --- main section ---------------------------------------------------------------
@@ -51,6 +49,7 @@ import { StaticTable } from '@/components/data/static-table'
 export function AccessReviewSection() {
   const { t } = useTranslation('console')
   const { can } = useAuth()
+  const Export = PANEL_EXTENSIONS.authorizationForms?.AccessReviewExport
   const canRead = can('authz:read')
   const canAdmin = can('authz:admin')
   // The roles tab already owns `?tab=`; this strip keeps its own `?review=`.
@@ -126,9 +125,14 @@ export function AccessReviewSection() {
 
         {canAdmin && (
           <TabsContent value="export" className="pt-4">
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
-              <ExportPanel />
-            </RequireAssurance>
+            {Export ? (
+              <Export />
+            ) : (
+              <EditionRefusalNote
+                refusal={{ edition: 'business', message: '' }}
+                whole
+              />
+            )}
           </TabsContent>
         )}
       </Tabs>
@@ -138,11 +142,15 @@ export function AccessReviewSection() {
 
 // --- subject search (who can do A on R?) ----------------------------------------
 
-/** Variables for both fresh search and load-more calls. */
-type SearchVars = { pageToken?: string; isNew: boolean }
+/** Variables for both fresh search and load-more calls. The tenant of the
+ * click travels here: TanStack hands a pending mutation the newest options on
+ * every render, mutationFn included, so a tenant read from the render would
+ * change. */
+type SearchVars = { pageToken?: string; isNew: boolean; tenant: string | null }
 
 function SubjectSearchPanel() {
   const { t } = useTranslation('console')
+  const { activeTenant } = useAuth()
   const [resType, setResType] = useState('resource')
   const [resId, setResId] = useState('')
   const [actionName, setActionName] = useState('')
@@ -150,12 +158,15 @@ function SubjectSearchPanel() {
   const [nextToken, setNextToken] = useState('')
 
   const mutation = useMutation<AuthZenSearchResponse, Error, SearchVars>({
-    mutationFn: ({ pageToken }) =>
-      consoleApi.searchSubjects({
-        resource: { type: resType, id: resId.trim() || undefined },
-        action: actionName.trim() ? { name: actionName.trim() } : undefined,
-        page: pageToken ? { token: pageToken } : undefined,
-      }),
+    mutationFn: ({ pageToken, tenant }) =>
+      consoleApi.searchSubjects(
+        {
+          resource: { type: resType, id: resId.trim() || undefined },
+          action: actionName.trim() ? { name: actionName.trim() } : undefined,
+          page: pageToken ? { token: pageToken } : undefined,
+        },
+        { tenant },
+      ),
     onSuccess: (data, { isNew }) => {
       if (isNew) {
         setResults(data.results)
@@ -224,7 +235,7 @@ function SubjectSearchPanel() {
 
       <div>
         <Button
-          onClick={() => mutation.mutate({ isNew: true })}
+          onClick={() => mutation.mutate({ isNew: true, tenant: activeTenant })}
           disabled={!valid || mutation.isPending}
         >
           {mutation.isPending && <Spinner size="sm" aria-hidden />}
@@ -244,7 +255,11 @@ function SubjectSearchPanel() {
           typeLabel={t('granular.accessReview.subjectType')}
           nextToken={nextToken}
           onLoadMore={() =>
-            mutation.mutate({ pageToken: nextToken, isNew: false })
+            mutation.mutate({
+              pageToken: nextToken,
+              isNew: false,
+              tenant: activeTenant,
+            })
           }
           isPending={mutation.isPending}
         />
@@ -257,6 +272,7 @@ function SubjectSearchPanel() {
 
 function ResourceSearchPanel() {
   const { t } = useTranslation('console')
+  const { activeTenant } = useAuth()
   const [subjectType, setSubjectType] = useState('user')
   const [subjectId, setSubjectId] = useState('')
   const [actionName, setActionName] = useState('')
@@ -264,12 +280,15 @@ function ResourceSearchPanel() {
   const [nextToken, setNextToken] = useState('')
 
   const mutation = useMutation<AuthZenSearchResponse, Error, SearchVars>({
-    mutationFn: ({ pageToken }) =>
-      consoleApi.searchResources({
-        subject: { type: subjectType, id: subjectId.trim() || undefined },
-        action: actionName.trim() ? { name: actionName.trim() } : undefined,
-        page: pageToken ? { token: pageToken } : undefined,
-      }),
+    mutationFn: ({ pageToken, tenant }) =>
+      consoleApi.searchResources(
+        {
+          subject: { type: subjectType, id: subjectId.trim() || undefined },
+          action: actionName.trim() ? { name: actionName.trim() } : undefined,
+          page: pageToken ? { token: pageToken } : undefined,
+        },
+        { tenant },
+      ),
     onSuccess: (data, { isNew }) => {
       if (isNew) {
         setResults(data.results)
@@ -335,7 +354,7 @@ function ResourceSearchPanel() {
 
       <div>
         <Button
-          onClick={() => mutation.mutate({ isNew: true })}
+          onClick={() => mutation.mutate({ isNew: true, tenant: activeTenant })}
           disabled={!valid || mutation.isPending}
         >
           {mutation.isPending && <Spinner size="sm" aria-hidden />}
@@ -355,7 +374,11 @@ function ResourceSearchPanel() {
           typeLabel={t('granular.accessReview.resourceType')}
           nextToken={nextToken}
           onLoadMore={() =>
-            mutation.mutate({ pageToken: nextToken, isNew: false })
+            mutation.mutate({
+              pageToken: nextToken,
+              isNew: false,
+              tenant: activeTenant,
+            })
           }
           isPending={mutation.isPending}
         />
@@ -392,7 +415,10 @@ function SearchResultsTable({
           {t('granular.accessReview.noResults')}
         </p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <XScroll
+          className="rounded-lg border border-border"
+          accessibleLabel={t('granular.accessReview.title')}
+        >
           <StaticTable>
             <thead>
               <tr>
@@ -415,7 +441,7 @@ function SearchResultsTable({
               ))}
             </tbody>
           </StaticTable>
-        </div>
+        </XScroll>
       )}
 
       {nextToken && (
@@ -424,179 +450,6 @@ function SearchResultsTable({
             {isPending && <Spinner size="sm" aria-hidden />}
             {t('granular.accessReview.loadMore')}
           </Button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// --- access-review export -------------------------------------------------------
-
-function ExportPanel() {
-  const { t } = useTranslation('console')
-  const [resType, setResType] = useState('resource')
-  const [resId, setResId] = useState('')
-  const [pack, setPack] = useState<AccessReviewPack | null>(null)
-
-  const exportMutation = usePrivilegedMutation<
-    AccessReviewRequest,
-    AccessReviewPack
-  >({
-    mutationFn: (req) => consoleApi.accessReviewExport(req),
-    invalidateKeys: () => [],
-    successMessage: (data) =>
-      t('granular.accessReview.exportSuccess', {
-        hash: data.integrity.pack_sha256.slice(0, 16),
-      }),
-    onDone: (data) => setPack(data),
-  })
-
-  const valid = resId.trim() !== ''
-
-  return (
-    <div className="flex flex-col gap-4">
-      <p className="text-body text-muted-foreground">
-        {t('granular.accessReview.exportHint')}
-      </p>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field
-          label={t('granular.accessReview.resourceType')}
-          htmlFor="ex-restype"
-        >
-          <Select value={resType} onValueChange={setResType}>
-            <SelectTrigger id="ex-restype">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="resource">
-                {t('granular.accessReview.resourceTypeResource')}
-              </SelectItem>
-              <SelectItem value="agent">
-                {t('granular.accessReview.resourceTypeAgent')}
-              </SelectItem>
-              <SelectItem value="session">
-                {t('granular.accessReview.resourceTypeSession')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <Field
-          label={t('granular.accessReview.resourceId')}
-          htmlFor="ex-resid"
-          description={t('granular.accessReview.resourceIdHint')}
-          required
-        >
-          <Input
-            id="ex-resid"
-            value={resId}
-            onChange={(e) => setResId(e.target.value)}
-            mono
-          />
-        </Field>
-      </div>
-
-      <div>
-        <Button
-          variant="primary"
-          onClick={() =>
-            exportMutation.mutate({
-              resource: { type: resType, id: resId.trim() },
-            })
-          }
-          disabled={!valid || exportMutation.isPending}
-        >
-          {exportMutation.isPending && <Spinner size="sm" aria-hidden />}
-          {t('granular.accessReview.runExport')}
-        </Button>
-      </div>
-
-      <FormError error={exportMutation.error} />
-
-      {pack && <AccessReviewPackView pack={pack} />}
-    </div>
-  )
-}
-
-// --- access-review pack display -------------------------------------------------
-
-function AccessReviewPackView({ pack }: { pack: AccessReviewPack }) {
-  const { t } = useTranslation('console')
-
-  return (
-    <div className="flex flex-col gap-4 rounded-lg border border-border p-4">
-      {/* Header: entry count + sealed status */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <span className="text-body font-medium text-foreground">
-          {t('granular.accessReview.exportEntries')}: {pack.entries.length}
-        </span>
-        <Badge variant={pack.integrity.sealed ? 'success' : 'warning'}>
-          {pack.integrity.sealed
-            ? t('granular.accessReview.exportSealed')
-            : t('granular.accessReview.exportNotSealed')}
-        </Badge>
-      </div>
-
-      {/* Integrity section: SHA-256 + audit seq */}
-      <div className="flex flex-col gap-1">
-        <p className="text-caption font-medium text-muted-foreground">
-          {t('granular.accessReview.exportIntegrity')}
-        </p>
-        <code className="break-all rounded bg-muted px-2 py-1 font-mono text-caption text-muted-foreground">
-          {pack.integrity.pack_sha256}
-        </code>
-        {pack.integrity.audit_seq !== undefined && (
-          <p className="text-caption text-muted-foreground">
-            seq: {pack.integrity.audit_seq}
-          </p>
-        )}
-      </div>
-
-      {/* Entries table */}
-      {pack.entries.length === 0 ? (
-        <p className="text-body text-muted-foreground">
-          {t('granular.accessReview.noResults')}
-        </p>
-      ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
-          <StaticTable>
-            <thead>
-              <tr>
-                <th>{t('granular.accessReview.resultSubject')}</th>
-                <th>{t('granular.accessReview.resultPermission')}</th>
-                <th>{t('granular.accessReview.resultVia')}</th>
-                <th>{t('granular.accessReview.resultReason')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pack.entries.map((entry, i) => (
-                <tr
-                  key={`${entry.subject.type}:${entry.subject.id}:${entry.permission ?? i}`}
-                >
-                  <td>
-                    <span className="font-mono text-caption text-foreground">
-                      {entry.subject.display ?? entry.subject.id}
-                    </span>
-                    <span className="ml-1 text-caption text-muted-foreground">
-                      ({entry.subject.type})
-                    </span>
-                  </td>
-                  <td>
-                    <code className="font-mono text-caption text-foreground">
-                      {entry.permission}
-                    </code>
-                  </td>
-                  <td className="text-caption text-muted-foreground">
-                    {entry.via}
-                  </td>
-                  <td className="text-caption text-muted-foreground">
-                    {entry.reason}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </StaticTable>
         </div>
       )}
     </div>

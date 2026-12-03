@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -139,10 +139,13 @@ const TEXT_INHERITS = /^text-(current|inherit)$/
 const TEXT_INVISIBLE = /^text-transparent$/
 
 function isColourText(base: string) {
+  // A size takes a line height after a slash (`text-metadata/[18px]`, `text-sm/6`), as a
+  // colour takes an opacity (`text-text/50`): the stem says which it is.
+  const stem = base.split('/')[0]!
   return (
     base.startsWith('text-') &&
-    !TEXT_NON_COLOUR.test(base) &&
-    !TYPE_SCALE.has(base) &&
+    !TEXT_NON_COLOUR.test(stem) &&
+    !TYPE_SCALE.has(stem) &&
     !TEXT_INHERITS.test(base) &&
     !TEXT_INVISIBLE.test(base)
   )

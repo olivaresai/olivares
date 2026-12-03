@@ -1,13 +1,13 @@
 {
   "live": {
-    "open": "Live",
+    "open": "In tempo reale",
     "connecting": "Connessione…",
     "error": "Riconnessione…",
-    "closed": "Offline"
+    "closed": "Non connesso"
   },
   "sourceModes": {
     "export": "Esportazione",
-    "live": "Live",
+    "live": "In tempo reale",
     "direct": "Diretto",
     "hints": {
       "export": "Il contenuto proviene da un'esportazione o da una fonte offline, oppure la modalità non è stata dichiarata.",
@@ -18,10 +18,6 @@
   "graph": {
     "empty": "Nessuna relazione da mostrare",
     "emptyHint": "Per ora nulla corrisponde ai filtri attuali.",
-    "mobileTitle": "Il grafo richiede uno schermo più largo",
-    "mobileHint": "Apri questa vista su uno schermo più grande per la mappa interattiva.",
-    "fit": "Adatta alla vista",
-    "minimap": "Minimappa",
     "controls": {
       "zoomIn": "Ingrandisci",
       "zoomOut": "Riduci",
@@ -45,8 +41,7 @@
   },
   "names": {
     "untitledSession": "Sessione senza titolo",
-    "unknownUser": "Utente sconosciuto",
-    "unknownWorkspace": "Workspace sconosciuto"
+    "unknownUser": "Utente sconosciuto"
   },
   "openInEditor": "Apri in {{editor}}",
   "headDiff": {
@@ -57,5 +52,21 @@
     "same": "Nessuna differenza rispetto a HEAD.",
     "view": "Visualizza",
     "unavailable": "Impossibile confrontare con HEAD."
+  },
+  "diff": {
+    "layout": "Vista differenze",
+    "unified": "Unificata",
+    "split": "Affiancata",
+    "wrap": "A capo automatico",
+    "whitespace": "Ignora spazi",
+    "maximize": "Ingrandisci",
+    "restore": "Ripristina dimensioni",
+    "reviewed": "Revisionato",
+    "reviewedFull": "Troppi contrassegni di revisione da conservare. Toglierne uno prima di aggiungerne un altro.",
+    "working": "Albero di lavoro",
+    "branch": "Ramo"
+  },
+  "folders": {
+    "distinct": "{{folder}} · {{detail}}"
   }
 }

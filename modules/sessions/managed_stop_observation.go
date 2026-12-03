@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -175,8 +175,10 @@ func readExactLaunchObservation(ctx context.Context, sc store.Scope, runRef stri
 	if err != nil {
 		return "", err
 	}
+	// The retiring transition only: a later process_not_found names the same launch.
+	retiring := model.Filter{Column: colEvEvent, Op: model.OpIn, Value: []string{"stopped", "failed"}}
 	rows, _, err := repo.List(ctx, model.Query{
-		Filters: []model.Filter{eq(colEvRunRef, runRef), eq(colEvRetiredLaunchID, launch.String())},
+		Filters: []model.Filter{eq(colEvRunRef, runRef), eq(colEvRetiredLaunchID, launch.String()), retiring},
 		Limit:   2,
 	})
 	switch {

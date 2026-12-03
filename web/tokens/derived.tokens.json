@@ -16,7 +16,7 @@
     },
     "danger-soft": {
       "$value": "color-mix(in oklab, var(--danger) 7%, var(--surface))",
-      "$description": "7%, no 12%: el mix toma --danger como ingrediente, asi que subir el texto sube tambien este fondo. El 2026-08-29 se subio --danger de #f38881 a #f7928b y axe paso de 4,42 a 4,38. La palanca que mueve el ratio es la MEZCLA."
+      "$description": "7%, not 12%: the mix takes --danger as an ingredient, so raising the text also raises this background. On 2026-08-29 --danger was raised from #f38881 to #f7928b and axe went from 4.42 to 4.38. The lever that moves the ratio is the MIX."
     },
     "danger-line": {
       "$value": "color-mix(in oklab, var(--danger) 32%, var(--surface))"
@@ -28,7 +28,7 @@
       "$value": "color-mix(in oklab, var(--info) 32%, var(--surface))"
     },
     "accent-strong": {
-      "$description": "Selection/active INDICATOR line — not a soft container hairline. WCAG 2.2 SC 1.4.11 requires >=3:1. ⛔ La definicion anterior, color-mix(accent 85%, surface), MEZCLABA HACIA EL FONDO: en claro salia ~#f29326, mas DEBIL que el propio --accent, y medía 2.06 sobre accent-soft, 2.24 sobre background y 2.34 sobre surface — las tres por debajo del 3:1 que esta misma descripcion prometia. Valor explicito medido: #c26000 da 3.72 en la peor superficie. NO se toca --accent (#f08000), el naranja de marca: esto es el color de INDICADOR, que es lo que esta linea siempre dijo que era.",
+      "$description": "Selection/active INDICATOR line — not a soft container hairline. WCAG 2.2 SC 1.4.11 requires >=3:1. ⛔ The previous definition, color-mix(accent 85%, surface), BLENDED TOWARD THE BACKGROUND: in light it came out ~#f29326, WEAKER than --accent itself, and measured 2.06 on accent-soft, 2.24 on background and 2.34 on surface — all three below the 3:1 this very description promised. Explicit measured value: #c26000 gives 3.72 on the worst surface. --accent (#f08000), the brand orange, is NOT touched: this is the INDICATOR color, which is what this line always said it was.",
       "$value": "#c26000"
     }
   }

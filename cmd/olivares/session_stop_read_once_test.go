@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
+	coreadmission "github.com/olivaresai/olivares/core/admission"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/finops"
 	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
@@ -163,7 +163,6 @@ func newLaunchFixture(t *testing.T) *launchFixture {
 	m := h.set.sessions
 	runner := &launchCounter{}
 	sessions.WithRunner(runner)(m)
-	m.EnableProfiledLaunches()
 	m.UseExecutionEnvironmentRef("stop-read-once")
 	stops := &countingStops{Module: h.set.gov}
 	credentials := newSessionHookCredentials(h.authr, h.st, m, stops)
@@ -181,6 +180,7 @@ func newLaunchFixture(t *testing.T) *launchFixture {
 	if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": t.TempDir(), "user_home": t.TempDir()}, &profile); code != http.StatusCreated {
 		t.Fatalf("profile=%d", code)
 	}
+	shareProfile(t, h.st, model.TenantID(h.tenantA), profile.Ref)
 	return &launchFixture{h: h, stops: stops, creds: credentials, rec: rec, runner: runner, stop: stop, profile: profile.Ref}
 }
 
@@ -409,6 +409,26 @@ func TestSessionLaunchCriticalLateStopPrecedesApproval(t *testing.T) {
 	}
 }
 
+// admitEveryLaunch is a budget admission with no budget: every check and reservation is
+// allowed, with nothing held.
+type admitEveryLaunch struct{}
+
+func (admitEveryLaunch) CheckBudget(context.Context, model.TenantID, coreadmission.SpendDims) (coreadmission.BudgetCheck, error) {
+	return coreadmission.BudgetCheck{Allowed: true}, nil
+}
+
+func (admitEveryLaunch) CheckSpendLimit(context.Context, model.TenantID, string, []string) (coreadmission.SpendLimitCheck, error) {
+	return coreadmission.SpendLimitCheck{Allowed: true}, nil
+}
+
+func (admitEveryLaunch) Reserve(_ context.Context, _ model.TenantID, req coreadmission.AdmissionRequest) (coreadmission.Reservation, error) {
+	return coreadmission.Reservation{Allowed: true, EstimateMicroUSD: req.EstimateMicroUSD}, nil
+}
+
+func (admitEveryLaunch) Commit(context.Context, model.TenantID, string, int64) error { return nil }
+
+func (admitEveryLaunch) Release(context.Context, model.TenantID, string) error { return nil }
+
 // reserveThenStop is the real budget admission with a real estate stop engaged while
 // it holds the reservation, so the stop commits after both stop-state reads and
 // before Reserve answers Allowed=true.
@@ -417,7 +437,7 @@ type reserveThenStop struct {
 	engage func()
 }
 
-func (r *reserveThenStop) Reserve(ctx context.Context, tenant model.TenantID, req finops.AdmissionRequest) (finops.Reservation, error) {
+func (r *reserveThenStop) Reserve(ctx context.Context, tenant model.TenantID, req coreadmission.AdmissionRequest) (coreadmission.Reservation, error) {
 	res, err := r.budgetChecker.Reserve(ctx, tenant, req)
 	if r.engage != nil {
 		r.engage()
@@ -430,10 +450,14 @@ func (r *reserveThenStop) Reserve(ctx context.Context, tenant model.TenantID, re
 // budget admission engages a real estate stop once armed.
 func (f *launchFixture) reserveGate(t *testing.T) *reserveThenStop {
 	t.Helper()
+	var checker budgetChecker = f.h.set.finops
 	if f.h.set.finops == nil {
-		t.Fatal("the harness must run the budget module")
+		// A build without FinOps (a Community build: EDITIONS U5) composes no budget
+		// admission, so the gate under test is handed one that admits every launch: the
+		// window between the stop-state reads and the mint is the same.
+		checker = admitEveryLaunch{}
 	}
-	reserve := &reserveThenStop{budgetChecker: f.h.set.finops}
+	reserve := &reserveThenStop{budgetChecker: checker}
 	gate := &sessionLaunchGate{fin: reserve, pep: f.creds.provisioner(), stopDeny: f.rec, clock: time.Now}
 	sessions.WithLaunchGate(buildSessionLaunchGate(f.h.set, gate))(f.h.set.sessions)
 	return reserve

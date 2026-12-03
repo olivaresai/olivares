@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { HTMLAttributes } from 'react'
@@ -7,8 +7,8 @@ import { VENDOR_MARKS } from './vendor-marks'
 
 /**
  * MonoMark — the mark of a tool, a provider, a workspace or an account. A `vendor` with a
- * mark of its own (./vendor-marks: Claude, Gemini, Ollama, OpenCode, Cursor, GitHub,
- * GitLab) is drawn as that mark; everything else is its letters in a rounded square, drawn
+ * mark of its own (./vendor-marks: Claude, OpenAI, Grok, Gemini, Ollama, OpenCode, Cursor,
+ * GitHub, GitLab) is drawn as that mark; everything else is its letters in a rounded square, drawn
  * in the interface face. It stands beside the name it marks, so by default it is decoration
  * (`aria-hidden`); `labelled` makes it an image named by `name` for the rare place it
  * stands alone.
@@ -40,8 +40,8 @@ export interface MonoMarkProps extends Omit<
 }
 
 const SIZE = {
-  sm: 'size-5 rounded-[6px] text-[9px]',
-  base: 'size-7 rounded-[8px] text-[11px]',
+  sm: 'size-6 rounded-[6px] text-metadata',
+  base: 'size-7 rounded-[8px] text-metadata',
   lg: 'size-10 rounded-[11px] text-[14px]',
 } as const
 
@@ -106,10 +106,14 @@ export function MonoMark({
           viewBox="0 0 24 24"
           aria-hidden="true"
           focusable="false"
+          fillRule="evenodd"
           className="size-[80%]"
           fill={mark.mono ? 'currentColor' : (color ?? 'currentColor')}
         >
           <path d={mark.d} />
+          {mark.inner ? (
+            <path data-slot="mono-mark-inner" d={mark.inner} opacity={0.45} />
+          ) : null}
         </svg>
       ) : (
         text

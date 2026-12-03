@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """The release runs release facts; CI owns batteries, and evidence gates must block."""
@@ -26,7 +26,7 @@ class ReleaseGate(unittest.TestCase):
         ci = '\n'.join(step.get('run', '') for job in self.ci['jobs'].values() for step in job.get('steps', []))
         self.assertNotIn('task openapi:check', release)
         self.assertIn('task openapi:check', ci)
-        self.assertIn('task lint:public', ci)
+        self.assertIn('--task lint:public', ci)
         common = yaml.safe_load((ROOT / 'Taskfile.yml').read_text())['tasks']['lint:public']['cmds']
         ci += '\n' + '\n'.join(c for c in common if isinstance(c, str))
         for battery in BATTERIES:
@@ -38,11 +38,14 @@ class ReleaseGate(unittest.TestCase):
     def test_both_evidence_gates_block_and_checkout_is_full(self):
         steps = self.release['jobs']['goreleaser']['steps']
         gates = [step for step in steps if 'scripts/require-green-run.sh' in step.get('run', '')]
-        self.assertEqual(len(gates), 2)
+        self.assertEqual(len(gates), 1)
         self.assertTrue(all(not step.get('continue-on-error', False) for step in gates))
         self.assertIn('release-first-hour.yml "$GITHUB_SHA" --tree-equal-ok', gates[0]['run'])
-        self.assertIn('race-full.yml "$GITHUB_SHA"', gates[1]['run'])
-        self.assertIn('--tree-equal-ok', gates[1]['run'])
+        job = self.release['jobs']['release-environment-policy']
+        self.assertIn('release-environment-policy', self.release['jobs']['goreleaser']['needs'])
+        verifier = next(step for step in job['steps'] if 'race-evidence.py verify' in step.get('run', ''))
+        self.assertFalse(verifier.get('continue-on-error', False))
+        self.assertIn('--candidate "$GITHUB_SHA" --ledger-revision "$revision"', verifier['run'])
         self.assertEqual(steps[0]['with']['fetch-depth'], 0)
         self.assertTrue(any('git rev-parse --is-shallow-repository' in step.get('run', '') for step in steps))
 
@@ -61,27 +64,27 @@ class ReleaseGate(unittest.TestCase):
                 changed = yaml.safe_load(yaml.safe_dump(self.release))
                 changed['jobs']['goreleaser']['steps'].append({'run': command})
                 self.assertTrue(guard.check(changed, ci))
-        for workflow in ('race-full.yml', 'release-first-hour.yml'):
-            changed = yaml.safe_load(yaml.safe_dump(self.release))
-            steps = changed['jobs']['goreleaser']['steps']
-            changed['jobs']['goreleaser']['steps'] = [s for s in steps if workflow not in s.get('run', '')]
-            self.assertTrue(guard.check(changed, ci))
-            changed = yaml.safe_load(yaml.safe_dump(self.release))
-            gate = next(s for s in changed['jobs']['goreleaser']['steps'] if workflow in s.get('run', ''))
-            gate['run'] += ' || true'
-            self.assertTrue(guard.check(changed, ci))
-            gate['run'] = '! ' + gate['run'].removesuffix(' || true')
-            self.assertTrue(guard.check(changed, ci))
-            for field, value in (('continue-on-error', True), ('if', False)):
+        for job, guard_text, argument in (
+                ('goreleaser', 'release-first-hour.yml', ' --tree-equal-ok'),
+                ('release-environment-policy', 'race-evidence.py verify', ' --ledger-revision "$revision"')):
+            with self.subTest(job=job):
                 changed = yaml.safe_load(yaml.safe_dump(self.release))
-                gate = next(s for s in changed['jobs']['goreleaser']['steps'] if workflow in s.get('run', ''))
-                gate[field] = value
+                steps = changed['jobs'][job]['steps']
+                gate = next(step for step in steps if guard_text in step.get('run', ''))
+                steps.remove(gate)
                 self.assertTrue(guard.check(changed, ci))
-        for workflow in ('race-full.yml', 'release-first-hour.yml'):
-            changed = yaml.safe_load(yaml.safe_dump(self.release))
-            gate = next(s for s in changed['jobs']['goreleaser']['steps'] if workflow in s.get('run', ''))
-            gate['run'] = gate['run'].removesuffix(' --tree-equal-ok')
-            self.assertTrue(guard.check(changed, ci))
+                for modified in (gate['run'].rstrip() + ' || true', '! ' + gate['run'],
+                                 gate['run'].replace(argument, '')):
+                    steps.append(dict(gate, run=modified))
+                    self.assertTrue(guard.check(changed, ci))
+                    steps.pop()
+                for field, value in (('continue-on-error', True), ('if', False)):
+                    steps.append(dict(gate, **{field: value}))
+                    self.assertTrue(guard.check(changed, ci))
+                    steps.pop()
+        changed = yaml.safe_load(yaml.safe_dump(self.release))
+        changed['jobs']['goreleaser']['needs'].remove('release-environment-policy')
+        self.assertTrue(guard.check(changed, ci))
         for command in ('# task openapi:check', 'echo "task openapi:check"'):
             changed = yaml.safe_load(yaml.safe_dump(self.release))
             changed['jobs']['goreleaser']['steps'].append({'run': command})

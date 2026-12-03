@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Checks prerequisite evidence, builds and verifies signed release assets, then publishes only through its protected second phase.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Release tags build a draft with signed binaries, archives, checksums, SBOMs,
 # OpenVEX and SLSA provenance. OTA manifests carry expiry and artifact digests.
@@ -10,9 +11,9 @@ name: release
 
 on:
   push:
-    # Preflight validates bare MAJOR.MINOR release tags; malformed
-    # numeric tags trigger its explicit refusal.
-    tags: ["[0-9]*.[0-9]*"]
+    # Preflight validates bare MAJOR.MINOR.PATCH release tags; malformed
+    # numeric tags trigger its explicit refusal, and -rc tags are excluded.
+    tags: ["[0-9]*.[0-9]*.[0-9]*", "![0-9]*-*"]
   # Phase 2 signs, verifies and publishes the selected draft. Approving
   # the `ota-release-ceremony` environment for this run
   # authorizes PUBLICATION of the release named by `release_tag` at the commit named by
@@ -22,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "PUBLISH this draft release tag (bare MAJOR.MINOR — no v prefix). Approving the protected environment makes it public."
+        description: "PUBLISH this draft release tag (bare MAJOR.MINOR.PATCH — no v prefix). Approving the protected environment makes it public."
         required: true
         type: string
       release_commit:
@@ -51,7 +52,7 @@ jobs:
   preflight:
     if: github.event_name == 'push'
     # Repository variables may override the runner for this read-only check.
-    runs-on: ${{ vars.CI_RUNNER_LIGHT || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     permissions:
       contents: read
     outputs:
@@ -128,24 +129,70 @@ jobs:
         if: github.event.repository.private
         run: echo "SLSA provenance is not started in a private repository (the official generator runs on a GitHub-hosted runner, and a private repository spends no hosted minutes)." >> "$GITHUB_STEP_SUMMARY"
 
+  # THE VULNERABILITY GATE ON THE RELEASE COMMIT (owner's decision, 2026-11-15): scripts/govulncheck-gate.sh, the
+  # gate of `task vuln:gate`, on the tagged commit. It refuses the release on a called vulnerability outside
+  # .govulncheck-allow.yaml, on an allowlist entry without a reason or an expiry, and on an expired entry; goreleaser
+  # needs it. Until now govulncheck ran here only to write the OpenVEX (gen-vex.sh, unchanged), which grades nothing.
+  # The same gate runs in every development batch (main-suite's vuln-gate), so a finding here is new since the batch.
+  vulnerability-gate:
+    if: github.event_name == 'push'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        timeout-minutes: 4
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: install govulncheck (the pin the OpenVEX step uses)
+        timeout-minutes: 5
+        env:
+          GOVULNCHECK_VERSION: "v1.3.0"
+        run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+      - name: govulncheck over every module, against the dated allowlist (refuses the release on a finding)
+        timeout-minutes: 35
+        run: bash scripts/govulncheck-gate.sh
+
   release-environment-policy:
     # Read-only (contents, actions): our pool where vars.CI_RUNNER is set, hosted fallback otherwise.
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: read
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: verify MAJOR.MINOR tag admission before protected signing
         if: github.repository == 'olivaresai/olivares'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/check-release-environment-tag-policy.sh
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        if: github.event_name == 'push'
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: Verify green race jobs for every candidate input key
+        if: github.event_name == 'push'
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          revision=$(python3 -I scripts/race-evidence.py revision)
+          python3 -I scripts/race-evidence.py verify --repository "$GITHUB_REPOSITORY" --candidate "$GITHUB_SHA" --ledger-revision "$revision"
 
   goreleaser:
     # The mutating job accepts the production repository or a validated preprod
     # profile. Preflight validates destinations before this repository guard runs.
-    needs: [preflight, release-environment-policy]
+    needs: [preflight, release-environment-policy, vulnerability-gate]
     # Use the validated release profile and destinations.
     if: github.event_name == 'push' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
     # Build and sign on a GitHub-hosted runner to keep provenance isolated. In a private repository this job runs on our runners instead.
@@ -154,7 +201,7 @@ jobs:
       contents: write # create the DRAFT release + upload assets
       packages: write # push the image to ghcr.io
       id-token: write # keyless cosign (Fulcio) + attestations
-      actions: read # read race-full's run history for the pre-release evidence gate
+      actions: read # read the release-first-hour run history
     outputs:
       hashes: ${{ steps.hashes.outputs.hashes }}
       image: ${{ steps.image.outputs.image }}
@@ -210,7 +257,7 @@ jobs:
             exit 1
           fi
           echo "checkout verified: phase 1 guard 1 — straight after checkout"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}
@@ -219,7 +266,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           # Standalone pnpm does not need Node at runtime; installing it still needs
           # the Node setup above.
@@ -261,7 +308,7 @@ jobs:
         uses: ./.github/actions/olivares-tool-cache
         with:
           gitleaks: "true"
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14.8"
       - name: prepare built-artifact secret scanning
@@ -278,16 +325,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/require-green-run.sh release-first-hour.yml "$GITHUB_SHA" --tree-equal-ok
-      - name: preflight — race-full passed on this commit or an identical tree
-        timeout-minutes: 10
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/require-green-run.sh race-full.yml "$GITHUB_SHA" --tree-equal-ok
       - name: full release history for GoReleaser metadata
         run: test "$(git rev-parse --is-shallow-repository)" = false
       # syft on PATH for goreleaser's `sboms`; cosign for `signs`/`docker_signs`.
-      - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: ./.github/actions/install-cosign
         with:
           # Pin cosign v2.6.4 for the signature/certificate outputs and flags checked by
           # scripts/check-cosign-contract.sh. A v3 bundle migration must update signers
@@ -344,7 +386,7 @@ jobs:
         with:
           image: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -424,17 +466,17 @@ jobs:
           # (~1 GB of output) and 72 in the overlay (~8 GB), and yet a hosted runner ran out
           # at 94 % of that build. The consumer is Go's cache plus the per-target plugin
           # builds, not the output, which is why 20 GiB and not "twice the output".
-          # ⛔ UN `df` QUE TIENE EXITO Y NO TRAE DIGITOS PASABA EL SUELO. Medido el 2026-08-31
-          # (REL-56) con un `df` señuelo que imprime `Avail\n-\n`: `tr -dc '0-9'` deja `after`
-          # VACIO, el pipeline sale 0 —asi que ni `pipefail` ni `set -e` lo ven—, y
-          # `[ "" -lt 20480 ]` escribe «integer expression expected» en stderr y devuelve 2. Un
-          # estado != 0 en la CONDICION de un `if` no dispara `set -e`: se toma la rama `else`,
-          # y el suelo queda satisfecho por una medida que no existe. En un runner alojado eso
-          # es justo el fallo que este bloque existe para impedir, disfrazado de verde.
+          # ⛔ A `df` THAT SUCCEEDS AND PRINTS NO DIGITS USED TO PASS THE FLOOR. Measured on 2026-08-31
+          # (REL-56) with a decoy `df` that prints `Avail\n-\n`: `tr -dc '0-9'` leaves `after`
+          # EMPTY, the pipeline exits 0 (so neither `pipefail` nor `set -e` sees it), and
+          # `[ "" -lt 20480 ]` writes «integer expression expected» to stderr and returns 2. A
+          # status != 0 in the CONDITION of an `if` does not trigger `set -e`: the `else` branch is taken,
+          # and the floor is satisfied by a measurement that does not exist. On a hosted runner that
+          # is exactly the failure this block exists to prevent, disguised as green.
           #
-          # Un `df` que FALLA si estaba cubierto (pipefail + set -e; medido: rc 1), y el control
-          # positivo con un numero por debajo del suelo tambien rehusa. El unico hueco era el
-          # exito sin digitos, y por eso la guarda pregunta por la FORMA del valor, no por el rc.
+          # A `df` that FAILS was already covered (pipefail + set -e; measured: rc 1), and the positive
+          # control with a number below the floor also refuses. The only gap was
+          # success without digits, and that is why the guard asks about the SHAPE of the value, not the rc.
           if ! printf '%s' "$after" | grep -qE '^[0-9]+$'; then
             echo "::error title=could not read free disk::\`df\` succeeded but produced no usable number, so the 20480 MB floor could not be evaluated. Refusing: not knowing how much disk there is is not the same as having enough." >&2
             exit 1
@@ -446,7 +488,11 @@ jobs:
 
       - name: render release notes from CHANGELOG
         run: |
-          python3 scripts/render-release-notes.py "$RELEASE_TAG" > "$RUNNER_TEMP/release-notes.md"
+          # Last check of the heading date: publish.sh refused a stale one before the tag; a run two or more days after
+          # the heading's date stops here (the day after it passes: a late tag's run crosses midnight).
+          python3 scripts/render-release-notes.py "$RELEASE_TAG" \
+            --surface github-release \
+            --publication-date "$(date -u +%F)" > "$RUNNER_TEMP/release-notes.md"
 
       - name: goreleaser release (build + SBOM + cosign-sign, into a DRAFT)
         id: goreleaser
@@ -469,7 +515,7 @@ jobs:
           # scoped token; production retains optional-token auto semantics.
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ needs.preflight.outputs.release_mode == 'preprod' && secrets.HOMEBREW_PREPROD_TAP_GITHUB_TOKEN || secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
 
-      - name: exact-version native packages and complete signed draft checksums
+      - name: exact-version native packages, Windows setup (.exe) and complete signed draft checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/publish-native-release-packages.sh
@@ -744,23 +790,23 @@ jobs:
           # a --clobber, so refusing afterwards would already have rewritten the stable
           # pair". That workaround exists because of this flag; removing it removes the
           # reason for the workaround.
-          # ⛔ Y SE FIRMA AQUÍ, DONDE SE ACABA DE GENERAR. Esto lo pide la orden 37 aunque no
-          # lo diga: automatizar la firma OTA retira al humano que leía el bloque
-          # «=== POLICY THE SIGNATURE WILL COVER — READ EVERY LINE BEFORE SIGNING ===», y ese
-          # humano era lo único que ataba SIETE campos que `--checksums` no toca — `expires`,
-          # `released_at`, `min_version`, `rollout`, `security`/`advisories`, `notes` y
-          # `channel`. El propio verificador lo dice: «OK: means plausible, not intended».
+          # ⛔ AND IT IS SIGNED HERE, WHERE IT WAS JUST GENERATED. The signing order demands this although it does not
+          # say so: automating the OTA signature removes the human who read the block
+          # «=== POLICY THE SIGNATURE WILL COVER — READ EVERY LINE BEFORE SIGNING ===», and that
+          # human was the only thing binding SEVEN fields that `--checksums` does not touch: `expires`,
+          # `released_at`, `min_version`, `rollout`, `security`/`advisories`, `notes` and
+          # `channel`. The verifier itself says so: «OK: means plausible, not intended».
           #
-          # `CheckPolicy` rehúsa los valores imposibles (un `min_version` que nadie puede
-          # satisfacer, un `rollout` de 0), pero no puede distinguir una política PLAUSIBLE de
-          # la política INTENCIONADA — para eso estaba la lectura. Sin sustituirla, la fase 2
-          # firmaría con la clave de producción unos bytes que descarga de un asset de BORRADOR,
-          # reemplazable por cualquiera con `contents:write`.
+          # `CheckPolicy` refuses impossible values (a `min_version` that nobody can
+          # satisfy, a `rollout` of 0), but it cannot tell a PLAUSIBLE policy from the
+          # INTENDED policy, which is what the reading was for. Without a substitute, phase 2
+          # would sign with the production key bytes it downloads from a DRAFT asset,
+          # replaceable by anyone with `contents:write`.
           #
-          # La sustitución no es restaurar la lectura: es ATAR LOS BYTES. Firmados aquí con la
-          # identidad keyless de este workflow, la fase 2 puede probar que el manifiesto es el
-          # que ESTE pipeline generó, y entonces la política es la salida determinista de la
-          # release y no la elección de nadie. Cierra los siete campos de una vez.
+          # The substitute is not restoring the reading: it is BINDING THE BYTES. Signed here with this
+          # workflow's keyless identity, phase 2 can prove that the manifest is the
+          # one THIS pipeline generated, and then the policy is the deterministic output of the
+          # release and nobody's choice. It closes the seven fields at once.
           bash scripts/cosign-verified.sh sign-blob --yes \
             --output-signature dist/stable-manifest.json.pipeline.sig \
             --output-certificate dist/stable-manifest.json.pipeline.pem \
@@ -950,7 +996,7 @@ jobs:
           # :935, the .sig write at :999, both verification legs, and the upload at :1083).
           # the model named it as the principal NO-LAND finding, and it was right: a
           # channel is a sequence of SIGNED manifests
-          # (an internal design note (not shipped):47-52), so producing an
+          # (see the channel and update plan), so producing an
           # unsigned one is not yet producing a channel.
           #
           # The gap is NOT closed by deleting this step — that would restore the original
@@ -1089,7 +1135,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         with:
           # Use the same cosign pin and signing contract as the build job.
           cosign-release: 'v2.6.4'
@@ -1097,7 +1143,7 @@ jobs:
       - name: assert the cosign binary is the reviewed artifact
         run: bash scripts/assert-cosign-binary.sh --isolate
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -1130,12 +1176,12 @@ jobs:
             '^'*'$') ;;
             *) echo "ERROR: OLIVARES_CERT_IDENTITY must be fully anchored (^…\$); got '${CERT_IDENTITY_REGEXP}'" >&2; exit 1;;
           esac
-              # ⛔ EL CRUCE VA CONTRA OTRA FUENTE. Preguntar si la cadena que acabo de construir
-              # con ${repo_rx} contiene ${repo_rx} no puede fallar nunca: sería decoración, el
-              # mismo defecto que `release-preflight.sh` documenta haber matado en §C.4.8
-              # («printing a fingerprint is not comparing it»). La afirmación real es que el
-              # repositorio con el que se construye el ancla es el MISMO que el preflight validó
-              # contra §C.4.1, §C.4.2 y §C.4.6 — dos caminos distintos que deben coincidir.
+              # ⛔ THE CROSS-CHECK GOES AGAINST ANOTHER SOURCE. Asking whether the string I just built
+              # with ${repo_rx} contains ${repo_rx} can never fail: it would be decoration, the
+              # same defect that `release-preflight.sh` documents having killed in §C.4.8
+              # («printing a fingerprint is not comparing it»). The real claim is that the
+              # repository the anchor is built with is the SAME one the preflight validated
+              # against §C.4.1, §C.4.2 and §C.4.6: two different paths that must agree.
               [ -n "${PREFLIGHT_RELEASE_REPO:-}" ] || {
                 echo "ERROR: the preflight's validated destination did not reach this step" >&2; exit 1; }
               [ "${GITHUB_REPOSITORY}" = "${PREFLIGHT_RELEASE_REPO}" ] || {
@@ -1236,7 +1282,7 @@ jobs:
         if: steps.cfg.outputs.enabled == 'true'
         with:
           persist-credentials: false
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         with:
           # Use the same cosign pin and signing contract as the build job.
           cosign-release: 'v2.6.4'
@@ -1249,14 +1295,14 @@ jobs:
         run: bash scripts/assert-cosign-binary.sh --isolate
       # Authenticate both source and destination when mirroring is enabled.
       # Source pulls must not depend on the package's anonymous access setting.
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: steps.cfg.outputs.enabled == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: steps.cfg.outputs.enabled == 'true'
         with:
           registry: docker.io
@@ -1287,6 +1333,9 @@ jobs:
               echo "::error::manifest bytes differ for ${tag}: source=${src_manifest}, destination=${dst_manifest}" >&2
               exit 1
             }
+            bash scripts/cosign-verified.sh verify "${DST}@sha256:${dst_manifest}" \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_VERSION}" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com
             echo "${tag} sha256:${src_manifest} — identical manifest bytes"
           done
       - name: sync Docker Hub repository description (best-effort)
@@ -1321,13 +1370,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         with:
           cosign-release: 'v2.6.4'
       - name: assert the cosign binary is the reviewed artifact
         run: bash scripts/assert-cosign-binary.sh --isolate
       # Authenticate the source with the scoped token that can write the sibling mirror.
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -1380,11 +1429,11 @@ jobs:
           ref: refs/tags/${{ inputs.release_tag }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         with:
           # Use the same cosign pin and signing contract as the build job.
           cosign-release: 'v2.6.4'
@@ -1575,16 +1624,16 @@ jobs:
           # would refuse every release until somebody filled it in. Landing that days before a
           # cut would trade one hole for an outage. The digest is printed on every run, so the
           # value the pin needs is one release away from being known.
-          # ⛔ SIN TUBERIA Y CON EL CODIGO DE SALIDA A LA VISTA, y las dos mitades son por lo
-          # mismo: este `||` convertia CUALQUIER fallo en una cadena vacia, y el error de abajo
-          # solo enseñaba la cadena. `X | head -1` bajo `pipefail` puede devolver 141 —SIGPIPE—
-          # cuando el escritor sigue escribiendo despues de que head cierre, y `gh --version`
-          # imprime DOS lineas; que ese sea el caso aqui NO esta demostrado (no se reprodujo con
-          # un stub de dos lineas cortas el 2026-08-19), pero un `head` que no aporta nada frente
-          # a una expansion de parametro no merece ni la duda. Lo que si esta medido es el
-          # sintoma: `release mechanics` fallo dos veces en runners distintos con
-          # `could not read a version from …/gh: ''`, sin una sola pista de por que la lectura
-          # devolvio vacio.
+          # ⛔ NO PIPE, AND WITH THE EXIT CODE IN VIEW, and both halves are for the same
+          # reason: this `||` turned ANY failure into an empty string, and the error below
+          # only showed the string. `X | head -1` under `pipefail` can return 141 (SIGPIPE)
+          # when the writer keeps writing after head closes, and `gh --version`
+          # prints TWO lines; that this is the case here is NOT demonstrated (it was not reproduced with
+          # a stub of two short lines on 2026-08-19), but a `head` that adds nothing over
+          # a parameter expansion does not deserve even the doubt. What is measured is the
+          # symptom: `release mechanics` failed twice on different runners with
+          # `could not read a version from …/gh: ''`, without a single hint of why the read
+          # returned empty.
           gh_ver_rc=0
           gh_ver_raw="$("${GH_BIN}" --version 2>/dev/null)" || gh_ver_rc=$?
           gh_ver_raw="${gh_ver_raw%%$'\n'*}"
@@ -1687,18 +1736,18 @@ jobs:
           '^'*'$') ;;
           *) echo "ERROR: OLIVARES_CERT_IDENTITY must be fully anchored (^…\$)" >&2; exit 1 ;;
           esac
-          # ⛔ AQUÍ NO HAY CRUCE CONTRA EL PREFLIGHT, Y NO PUEDE HABERLO. Este job responde a
-          # `workflow_dispatch` y **no declara `needs:`**, asi que `needs.preflight.outputs.*`
-          # no existe para el — actionlint rechaza el intento con «property "preflight" is not
-          # defined». Lo intente, y de la peor manera: retire la DEFINICION y deje el
-          # CONSUMIDOR, con lo que este paso moria siempre bajo `set -euo pipefail` y la fase 2
-          # entera no llegaba ni a descargar la evidencia. Lo cazo un contraste adversarial
-          # contra mi propio diseño, no una revision mia.
+          # ⛔ THERE IS NO CROSS-CHECK AGAINST THE PREFLIGHT HERE, AND THERE CANNOT BE. This job answers to
+          # `workflow_dispatch` and **does not declare `needs:`**, so `needs.preflight.outputs.*`
+          # does not exist for it: actionlint rejects the attempt with «property "preflight" is not
+          # defined». I tried it, and in the worst way: I removed the DEFINITION and left the
+          # CONSUMER, so this step always died under `set -euo pipefail` and the whole of phase 2
+          # did not even get to download the evidence. It was caught by an adversarial cross-check
+          # against my own design, not by a review of mine.
           #
-          # El cruce equivalente esta mas abajo y es MAS FUERTE que una comparacion en shell:
-          # `--certificate-github-workflow-repository "${GITHUB_REPOSITORY}"` exige que la
-          # reclamacion del CERTIFICADO nombre al repositorio que corre, asi que un ancla
-          # construida para otro repositorio no se satisface ni pasando esta gramatica.
+          # The equivalent cross-check is further down and is STRONGER than a shell comparison:
+          # `--certificate-github-workflow-repository "${GITHUB_REPOSITORY}"` demands that the
+          # CERTIFICATE's claim name the repository that is running, so an anchor
+          # built for another repository is not satisfied even by passing this grammar.
           case "${CERT_IDENTITY_REGEXP}" in
           *"/${repo_rx}/"*'workflows/'*) ;;
           *) echo "ERROR: the derived identity does not pin the repository AND the workflow path" >&2; exit 1 ;;
@@ -1841,10 +1890,10 @@ jobs:
           # message because the reflexive mistake is to paste the old shape, and "wrong
           # shape" alone sends the operator to the grammar instead of to the prefix.
           if [[ "${RELEASE_TAG}" =~ ^v[0-9] ]]; then
-            echo "ERROR: release_tag '${RELEASE_TAG}' carries a v prefix. Release tags are bare MAJOR.MINOR (e.g. 1.0) under the release version policy." >&2
+            echo "ERROR: release_tag '${RELEASE_TAG}' carries a v prefix. Release tags are bare MAJOR.MINOR.PATCH (e.g. 1.0.0) under the release version policy." >&2
             exit 1
           fi
-          [[ "${RELEASE_TAG}" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "ERROR: release_tag must be bare MAJOR.MINOR (e.g. 1.0), got '${RELEASE_TAG}'" >&2; exit 1; }
+          [[ "${RELEASE_TAG}" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "ERROR: release_tag must be bare MAJOR.MINOR.PATCH (e.g. 1.0.0), got '${RELEASE_TAG}'" >&2; exit 1; }
           version="${RELEASE_TAG}"
           mkdir -p ota-dist
           # ALL platform archives, not just linux/amd64: the cross-check below binds
@@ -1898,19 +1947,19 @@ jobs:
             '^'*'$') ;;
             *) echo "ERROR: OLIVARES_CERT_IDENTITY must be fully anchored (^…\$); got '${CERT_IDENTITY_REGEXP}'" >&2; exit 1;;
           esac
-              # ⛔ EL CRUCE VA CONTRA OTRA FUENTE. Preguntar si la cadena que acabo de construir
-              # con ${repo_rx} contiene ${repo_rx} no puede fallar nunca: sería decoración, el
-              # mismo defecto que `release-preflight.sh` documenta haber matado en §C.4.8
-              # («printing a fingerprint is not comparing it»). La afirmación real es que el
-              # repositorio con el que se construye el ancla es el MISMO que el preflight validó
-              # contra §C.4.1, §C.4.2 y §C.4.6 — dos caminos distintos que deben coincidir.
-              # ⛔ AQUÍ NO HAY CRUCE CONTRA EL PREFLIGHT, Y NO ES UN OLVIDO: este job es la fase 2
-              # por `workflow_dispatch` y NO depende del preflight — no hay output validado que
-              # consultar. El cruce equivalente lo hace cosign más abajo, y es más fuerte que
-              # una comparación en shell: `--certificate-github-workflow-repository
-              # "${GITHUB_REPOSITORY}"` exige que la reclamación del CERTIFICADO nombre al
-              # repositorio que corre, así que un ancla construida para otro repositorio no
-              # podría satisfacerse ni aunque pasara esta gramática.
+              # ⛔ THE CROSS-CHECK GOES AGAINST ANOTHER SOURCE. Asking whether the string I just built
+              # with ${repo_rx} contains ${repo_rx} can never fail: it would be decoration, the
+              # same defect that `release-preflight.sh` documents having killed in §C.4.8
+              # («printing a fingerprint is not comparing it»). The real claim is that the
+              # repository the anchor is built with is the SAME one the preflight validated
+              # against §C.4.1, §C.4.2 and §C.4.6: two different paths that must agree.
+              # ⛔ THERE IS NO CROSS-CHECK AGAINST THE PREFLIGHT HERE, AND IT IS NOT AN OVERSIGHT: this job is phase 2
+              # by `workflow_dispatch` and does NOT depend on the preflight: there is no validated output to
+              # consult. The equivalent cross-check is done by cosign further down, and it is stronger than
+              # a shell comparison: `--certificate-github-workflow-repository
+              # "${GITHUB_REPOSITORY}"` demands that the CERTIFICATE's claim name the
+              # repository that is running, so an anchor built for another repository could not
+              # be satisfied even if it passed this grammar.
           case "${CERT_IDENTITY_REGEXP}" in
             *"/${repo_rx}/"*'workflows/'*) ;;
             *) echo "ERROR: OLIVARES_CERT_IDENTITY must pin the repository AND the workflow path; got '${CERT_IDENTITY_REGEXP}'" >&2; exit 1;;
@@ -1931,24 +1980,24 @@ jobs:
             ota-dist/checksums.txt
           echo "checksums.txt is the one this repository's release workflow signed."
 
-          # --- Y LOS BYTES DEL MANIFIESTO, atados al mismo pipeline -------------------
-          # ⛔ AQUÍ, NO EN EL PASO DE FIRMA, y por dos razones. La mecánica: el ancla y el
-          # emisor se derivan en ESTE paso, así que consumirlos en otro los dejaría vacíos —
-          # lo intenté y creé ese consumidor huérfano, el mismo defecto que acababa de
-          # arreglar unas líneas más abajo. La de orden: este paso ES el que verifica la
-          # evidencia, y el manifiesto es evidencia; firmar viene después, cuando ya no queda
-          # nada por comprobar.
+          # --- AND THE MANIFEST'S BYTES, bound to the same pipeline -------------------
+          # ⛔ HERE, NOT IN THE SIGNING STEP, for two reasons. The mechanics: the anchor and the
+          # issuer are derived in THIS step, so consuming them in another would leave them empty;
+          # I tried it and created that orphan consumer, the same defect I had just
+          # fixed a few lines below. The ordering: this step IS the one that verifies the
+          # evidence, and the manifest is evidence; signing comes after, when nothing
+          # is left to check.
           #
-          # QUÉ CIERRA. `--checksums` ata los ARTEFACTOS del manifiesto, pero no `expires`,
-          # `released_at`, `min_version`, `rollout`, `security`/`advisories`, `notes` ni
-          # `channel`. A esos siete los ataba la lectura humana de la ceremonia — el bloque
-          # «READ EVERY LINE BEFORE SIGNING», cuyo propio verificador advierte que «OK: means
-          # plausible, not intended» —, y la orden 37 retira a ese humano. `CheckPolicy` rehúsa
-          # lo imposible; no distingue lo plausible de lo intencionado.
+          # WHAT IT CLOSES. `--checksums` binds the manifest's ARTIFACTS, but not `expires`,
+          # `released_at`, `min_version`, `rollout`, `security`/`advisories`, `notes` or
+          # `channel`. Those seven were bound by the human reading of the ceremony: the block
+          # «READ EVERY LINE BEFORE SIGNING», whose own verifier warns that «OK: means
+          # plausible, not intended», and the signing order removes that human. `CheckPolicy` refuses
+          # the impossible; it does not tell the plausible from the intended.
           #
-          # La sustitución no es restaurar la lectura: es ATAR LOS BYTES. Verificada la firma
-          # que la fase 1 puso sobre ESTOS bytes, la política pasa a ser la salida determinista
-          # del pipeline en vez de la elección de quien pueda reescribir un asset de borrador.
+          # The substitute is not restoring the reading: it is BINDING THE BYTES. Once the signature
+          # that phase 1 put on THESE bytes is verified, the policy becomes the deterministic output
+          # of the pipeline instead of the choice of whoever can rewrite a draft asset.
           bash scripts/cosign-verified.sh verify-blob \
             --certificate ota-dist/stable-manifest.json.pipeline.pem \
             --signature ota-dist/stable-manifest.json.pipeline.sig \
@@ -1972,12 +2021,12 @@ jobs:
           version="${RELEASE_TAG}"
 
 
-          # --- La firma se produce AQUÍ (orden 37) -----------------------------------
-          # ⛔ LA CLAVE NO PASA POR LA LÍNEA DE MANDATO. `--sign-key` acepta `@ruta` y es la
-          # forma que se usa: un valor en argv es visible en la tabla de procesos del runner
-          # y acaba en cualquier traza que imprima el mandato. `umask 077` antes de crearlo,
-          # y se borra en cuanto se usa — con `trap`, para que también desaparezca si algo
-          # de en medio falla.
+          # --- The signature is produced HERE (signing order) -----------------------------------
+          # ⛔ THE KEY DOES NOT GO THROUGH THE COMMAND LINE. `--sign-key` accepts `@path` and that is the
+          # form used: a value in argv is visible in the runner's process table
+          # and ends up in any trace that prints the command. `umask 077` before creating it,
+          # and it is deleted as soon as it is used, with a `trap`, so that it also disappears if something
+          # in between fails.
           [ -n "${OTA_PRIVATE_KEY:-}" ] || {
             echo "::error::OLIVARES_OTA_PRIVATE_KEY is not set on the ota-release-ceremony environment; phase 2 cannot sign" >&2
             exit 1; }
@@ -1986,10 +2035,10 @@ jobs:
           ( umask 077; printf '%s' "${OTA_PRIVATE_KEY}" > "$keyfile" )
           trap 'rm -f "$keyfile"' EXIT
 
-          # `--checksums` NO es opcional aquí: ata el manifiesto a los digests del
-          # checksums.txt que este mismo job acaba de verificar con cosign unas líneas más
-          # arriba. Sin ese cruce se firmaría JSON bien formado que podría describir OTROS
-          # bytes — exactamente la ventana que el paso anterior existe para cerrar.
+          # `--checksums` is NOT optional here: it binds the manifest to the digests of the
+          # checksums.txt that this same job has just verified with cosign a few lines
+          # above. Without that cross-check, well-formed JSON could be signed that might describe OTHER
+          # bytes, exactly the window that the previous step exists to close.
           go run ./cmd/olivares release sign-manifest \
             --manifest ota-dist/stable-manifest.json \
             --checksums ota-dist/checksums.txt \

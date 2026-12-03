@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,32 +10,34 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// TestTheEditionRouteGateAnswersEveryAuthenticatedCaller: a Business build's licence gate
+// TestTheEditionRouteGateAnswersEveryAuthenticatedCaller: a Business build's license gate
 // for its write routes (editionPorts routeGate) sits inside the engine router, after
 // authentication, and decides by the route the router matched:
-//   - activating a catalog instance applies its deployment through the router in-process,
-//     and that call meets the gate as a request from outside does;
-//   - a path the router resolves to the same route by a dot segment meets it too;
+//   - a path the router resolves to the same route by a dot segment meets it;
+//   - a call made in-process through the router (the approval bridge proposing as its
+//     service credential) meets the gate as a request from outside does;
 //   - an anonymous request is not asked about: the route's own 401 answers it.
 //
-// Community fills no gate; the test installs one that refuses the deploy apply route.
+// Community fills no gate; the test installs one that refuses the approval write routes.
 func TestTheEditionRouteGateAnswersEveryAuthenticatedCaller(t *testing.T) {
-	const apply = "POST /v1/m/deploy/definitions/{id}/apply"
+	const create, decide = "POST /v1/m/governance/approvals", "POST /v1/m/governance/approvals/{id}/decisions"
 	saved := thisEdition.routeGate
 	t.Cleanup(func() { thisEdition.routeGate = saved })
 	var asked []string
 	thisEdition.routeGate = func(method, pattern string) error {
 		asked = append(asked, method+" "+pattern)
-		if method+" "+pattern == apply {
-			return license.AddonRequired("deploy", "apply-deployment")
+		if route := method + " " + pattern; route == create || route == decide {
+			return license.AddonRequired("governance", "approvals")
 		}
 		return nil
 	}
@@ -67,31 +69,27 @@ func TestTheEditionRouteGateAnswersEveryAuthenticatedCaller(t *testing.T) {
 		}
 	}
 
-	applyPath := "/v1/m/deploy/definitions/" + model.NewID().String() + "/apply"
-	if code, raw := h.req("POST", applyPath, "", h.tenantA, map[string]any{}); code != http.StatusUnauthorized || len(asked) != 0 {
-		t.Fatalf("anonymous apply = %d %s, gate asked %v; want the route's 401 before the gate", code, raw, asked)
+	approval := map[string]any{"action": "deploy.apply", "subject_kind": "deployment", "subject_ref": "svc/x"}
+	if code, raw := h.req("POST", "/v1/m/governance/approvals", "", h.tenantA, approval); code != http.StatusUnauthorized || len(asked) != 0 {
+		t.Fatalf("anonymous create = %d %s, gate asked %v; want the route's 401 before the gate", code, raw, asked)
 	}
-	code, raw := h.req("POST", applyPath, h.adminToken, h.tenantA, map[string]any{})
-	refused("apply", code, raw)
-	code, raw = h.req("POST", "/v1/m/deploy/definitions/../apply", h.adminToken, h.tenantA, map[string]any{})
-	refused("apply through a dot segment", code, raw)
+	code, raw := h.req("POST", "/v1/m/governance/approvals", h.adminToken, h.tenantA, approval)
+	refused("create", code, raw)
+	code, raw = h.req("POST", "/v1/m/governance/approvals/../decisions", h.adminToken, h.tenantA, map[string]any{"decision": "approve"})
+	refused("decide through a dot segment", code, raw)
 
-	entry := h.catalogCreate(t, "/entries", map[string]any{
-		"kind": "agent", "name": "catalog agent", "slug": "catalog-agent", "version": "1.0.0", "spec": map[string]any{"image": "catalog-agent:1"},
-	})
-	if code, raw := h.req("POST", "/v1/m/catalog/entries/"+entry+"/approve", h.adminToken, h.tenantA, nil); code != http.StatusOK {
-		t.Fatalf("approve = %d %s", code, raw)
+	bridge := newApprovalBridge(approvalBridgeConfig{
+		Tenants: []approvalBridgeTenant{{Tenant: h.tenantA, Token: h.mintBoundToken(t, auth.RoleEditor)}},
+	}, discardLog())
+	if bridge == nil {
+		t.Fatal("bridge should build")
 	}
-	instance := h.catalogCreate(t, "/entries/"+entry+"/instantiate", map[string]any{"name": "catalog-agent", "target_ref": "deployment:" + entry})
-	path := "/v1/m/catalog/instances/" + instance + "/transition"
-	if code, raw := h.req("POST", path, h.adminToken, h.tenantA, map[string]any{"status": "approved"}); code != http.StatusOK {
-		t.Fatalf("approve instance = %d %s", code, raw)
-	}
+	bridge.UseHandler(h.h)
 	asked = nil
-	code, raw = h.req("POST", path, h.adminToken, h.tenantA, map[string]any{"status": "active"})
-	refused("catalog activation (its in-process apply)", code, raw)
-	if len(asked) != 2 || asked[1] != apply {
-		t.Fatalf("gate asked %v; want the transition, then the in-process apply", asked)
+	if _, _, _, err := bridge.Request(ctx, model.TenantID(h.tenantA), "deploy.apply", "deployment", "svc/x", "p", "", "user:svc"); err == nil {
+		t.Fatal("the bridge opened an approval through a route the gate refuses")
 	}
-	assertEq(t, "instance retained", h.getJSON(h.adminToken, h.tenantA, "/v1/m/catalog/instances/"+instance)["status"], "approved")
+	if !slices.Contains(asked, create) {
+		t.Fatalf("gate asked %v; want the bridge's in-process create", asked)
+	}
 }

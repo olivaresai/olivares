@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,12 +23,11 @@ import (
 // license_connect_wire.go is the connected client's transport and the ONLY place that knows the
 // request and response shapes of connect-v1.
 //
-// SHAPES: B's published wire, an internal design note (not shipped)
-// (SHA-256 fb5cc1e8…, relayed by Root as the currently implemented wire at B commit c04256a4), under
-// the Root direction an internal design note (not shipped) It is
-// not yet B's accepted final delivery; Root reports any bytes that change. Nothing outside this file
+// SHAPES: the license service's published wire, as currently implemented. It is
+// not yet the service's accepted final delivery, and any bytes that change there change here.
+// Nothing outside this file
 // names a body or response field, except the apt-refresh answer, whose checks are
-// core/license/aptrefresh.CheckAnswer (Interface Q3 r2 §3.1.4.2).
+// core/license/aptrefresh.CheckAnswer.
 
 // connectResponseMaxBytes bounds every response before it is parsed.
 const connectResponseMaxBytes = 256 << 10
@@ -98,10 +97,22 @@ type connectRefusal struct {
 	// reason is the body's reason token (connectv1.RefusalReason), "" for none. It is compared by
 	// apt-refresh's outcome rule and never printed.
 	reason string
+	// activeServer and activeSince name, for license_active_elsewhere, the server where the license
+	// is active and since when (connectv1.RefusalActiveServer), "" for none.
+	activeServer, activeSince string
 }
 
 func (e *connectRefusal) Error() string {
-	return fmt.Sprintf("the licensing service refused with %d (%s): %s", e.status, e.code.Display(), e.code.Action())
+	action := e.code.Action()
+	if e.code == connectv1.ErrLicenseActiveElsewhere && e.activeServer != "" {
+		// An Engineer or Business license is active on one server at a time (EDITIONS.md rule 6, F8).
+		where := e.activeServer
+		if e.activeSince != "" {
+			where += " since " + e.activeSince
+		}
+		action = "this license is active on " + where + "; release it there in the customer portal, or add a license for this server"
+	}
+	return fmt.Sprintf("the licensing service refused with %d (%s): %s", e.status, e.code.Display(), action)
 }
 
 // RefusalStatus is the HTTP status, for aptrefresh.OutcomeOf.
@@ -189,14 +200,17 @@ func parseConnectRefusal(status int, hdr http.Header, body []byte) error {
 		return &connectUnknownError{reason: fmt.Sprintf("unexpected success status %d", status)}
 	}
 	code := connectv1.ErrorCode(hdr.Get(connectv1.HeaderError))
-	reason := ""
+	reason, server, since := "", "", ""
 	if obj, err := connectv1.ParseStrictObject(body, connectResponseMaxBytes); err == nil {
 		if s, ok := obj["error"].(string); ok && connectv1.ErrorCode(s) != code {
 			code = connectv1.ErrorCodeUnknown
 		}
 		reason = connectv1.RefusalReason(obj)
+		if code == connectv1.ErrLicenseActiveElsewhere {
+			server, since = connectv1.RefusalActiveServer(obj)
+		}
 	}
-	return &connectRefusal{status: status, code: code.Display(), reason: reason}
+	return &connectRefusal{status: status, code: code.Display(), reason: reason, activeServer: server, activeSince: since}
 }
 
 type connectChallenge struct {

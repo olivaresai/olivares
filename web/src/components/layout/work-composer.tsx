@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -8,7 +8,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ArrowUp, ChevronDown } from 'lucide-react'
+import { ArrowUp, ChevronDown, MoreHorizontal, Shield } from 'lucide-react'
 import {
   useEffect,
   useId,
@@ -18,11 +18,21 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type MutableRefObject,
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Button } from '@/components/ui/button'
+import { useOfflineGuard } from '@/components/ui/offline-actions'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
   Popover,
@@ -37,18 +47,22 @@ import {
   mayChoosePermission,
 } from '@/features/agentops/session-launch'
 import { usePermissionRestriction } from '@/features/agentops/permission-restriction'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { AttachButton, AttachmentTray } from '@/features/agentops/attachment-ui'
 import { imagesIn, useImageDraft } from '@/features/agentops/attachments'
-import { modelName } from '@/features/agentops/model-name'
+import { modelName, shortModelName } from '@/features/agentops/model-name'
 import { SessionMode, useAccessWords } from '@/features/sessions/session-meter'
 import { sessionsKeys } from '@/features/sessions/api'
 import { ContextControls } from '@/features/sessions/context-controls'
+import { ContextRing, useRunActivity } from '@/features/sessions/context-ring'
 import { compactSession } from '@/features/sessions/compact-session'
-import { toolName } from '@/features/agentops/engine-tools'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { toolName } from '@/lib/api/sessions/engine-tools'
+import { ToolMark } from '@/features/agentops/tool-mark'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { useTurnInterrupt } from '@/features/agentops/turn-interrupt'
 import '@/features/agentops/i18n'
-import { launchFailureMessage } from '@/features/agentops/launch-readiness'
+import { providerName, providerOf } from '@/features/agentops/provider-name'
+import { launchFailureMessage } from '@/lib/api/sessions/launch-readiness'
 import { LaunchSpeedFields } from '@/features/agentops/launch-speed-fields'
 import { findModel } from '@/features/agentops/model-catalog'
 import {
@@ -64,12 +78,29 @@ import {
   useQueueTurn,
   useRunQueue,
 } from '@/features/agentops/run-queue'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { sendBlockedReason, sendTurn } from '@/features/agentops/session-turn'
-import type { RunDTO } from '@/features/agentops/types'
+import {
+  BUILD_MODE,
+  PLAN_MODE,
+  type RunDTO,
+  type RunQueueDTO,
+} from '@/lib/api/sessions/types'
 import { isWorkBound } from '@/features/agentops/work-fence'
-import { DictateButton } from '@/features/dictation/dictate-button'
+import { useOpensAtEdition } from '@/features/console/commercial-edition'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { BackgroundTaskStrip } from '@/features/sessions/background-task-strip'
-import { joinDictation } from '@/features/dictation/join'
+import { ComposerCitationTray } from '@/features/sessions/citation-chips'
+import {
+  citedPlainText,
+  clearDraftCitations,
+  discardDraftCitations,
+  readDraftCitations,
+  removeDraftCitation,
+  replaceDraftCitations,
+  serializeCitations,
+  subscribeDraftCitations,
+} from '@/features/sessions/citations'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
 import { governanceApi, governanceKeys } from '@/features/governance/api'
 import {
@@ -81,6 +112,7 @@ import {
   isResumableRun,
   startsAgain,
   runAwaitedApproval,
+  runLabel,
 } from '@/features/sessions/provenance'
 import {
   sentPlace,
@@ -89,22 +121,41 @@ import {
   type SentTurn,
 } from '@/features/sessions/sent-turns'
 import type { WorkGroupId } from '@/features/sessions/session-groups'
+import { useClientSettings } from '@/features/settings/preferences'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
+import { formatBytes } from '@/lib/format'
 import {
+  STASH_MAX_BYTES,
+  readPromptHistory,
   readSessionDraft,
+  rememberPrompt,
   sessionDraftKey,
   sessionDraftRefused,
   sessionDraftSnapshot,
+  stashDraft,
+  stashedDrafts,
   subscribeSessionDrafts,
+  unstashDraft,
   writeSessionDraft,
 } from '@/lib/session-drafts'
-import { resolveBinding } from '@/lib/keybindings/model'
+import { chordHint, resolveBinding } from '@/lib/keybindings/model'
+import { useKeyName } from '@/lib/keybindings/key-names'
+import { useCommandKeys } from '@/lib/keybindings/effective'
 import { KEYBINDINGS } from '@/lib/keybindings/table'
 import { cn } from '@/lib/utils'
+import { useIsPhone } from '@/lib/hooks/use-is-phone'
 import { useTenantLabel } from './tenant-label'
 import { SlashMenu } from './slash-menu'
 import { WorkComposerQueue } from './work-composer-queue'
+import {
+  COMPOSER_CARD,
+  CommandsButton,
+  PICKER,
+  PlanToggle,
+  StashedLine,
+  StopButton,
+} from './work-composer-controls'
 import {
   commandLabel,
   filterCommands,
@@ -129,9 +180,13 @@ import { COMPOSER_INPUT_ID } from './work-composer-id'
 
 const PAGE = 200
 
-/** A picker of the composer's footer: a quiet word and a chevron, its menu on click. */
-const PICKER =
-  'inline-flex min-w-0 max-w-48 shrink items-center gap-1 whitespace-nowrap rounded-[6px] px-1.5 py-0.5 text-overline font-normal text-text-2 outline-none hover:bg-hover hover:text-text focus-visible:ring-2 focus-visible:ring-focus'
+/** The microphone control of the composer is Dictation's (Engineer): its folder fills
+ * this slot (features/edition-slots.ts), and a console without it draws none. */
+const Dictation = EDITION_SLOTS.dictation
+
+/** A picker's chevron, which a phone and a narrow pane do without. */
+const CHEVRON =
+  'size-3 shrink-0 max-[760px]:hidden @max-[30rem]/composer:hidden'
 /** Eight rows of 24 px and the field's own padding. */
 const MAX_FIELD_PX = 8 * 24 + 16
 
@@ -162,7 +217,7 @@ function AdvancedDisclosure({
       <summary
         ref={summaryRef}
         data-testid="composer-advanced"
-        className="cursor-pointer list-none text-caption text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+        className="cursor-pointer list-none text-caption text-muted-foreground outline-none hover:text-foreground [&::-webkit-details-marker]:hidden focus-ring"
       >
         {label}
       </summary>
@@ -270,6 +325,13 @@ export function ScopeLine({
   )
 }
 
+/** Client-only id for optimistic sent turns so a failed send rolls back its own bubble. */
+let optimisticTurnSeq = 0
+function nextOptimisticTurnId(): string {
+  optimisticTurnSeq += 1
+  return `opt-${optimisticTurnSeq}`
+}
+
 export type ComposerFrame = 'panel' | 'docked'
 
 export type ComposerAttached = {
@@ -277,6 +339,8 @@ export type ComposerAttached = {
   group: WorkGroupId
   /** The session's name, which the field's placeholder addresses ("Message <title>…"). */
   title?: string
+  /** The session has no turn yet: the field asks for the first message. */
+  firstMessage?: boolean
 }
 
 export function WorkComposer({
@@ -297,6 +361,9 @@ export function WorkComposer({
   useEffect(() => {
     if (inputId === COMPOSER_INPUT_ID) document.getElementById(inputId)?.focus()
   }, [inputId])
+  // The field of a composer that is replaced (below) leaves with its focus; the next
+  // one takes it only if the person was in the field, never from another control.
+  const fieldHadFocus = useRef(false)
   // Scope all local composer state at once, including an in-flight send's callbacks.
   return (
     <SessionComposer
@@ -310,8 +377,15 @@ export function WorkComposer({
       attached={attached}
       draftKey={draftKey}
       inputId={inputId}
+      fieldHadFocus={fieldHadFocus}
     />
   )
+}
+
+/** A control's title with the keys that do the same, as the person has them. */
+function withKeys(title: string, ...keys: string[]): string {
+  const chords = keys.map((k) => chordHint(k)).filter(Boolean)
+  return chords.length > 0 ? `${title} (${chords.join(' · ')})` : title
 }
 
 function SessionComposer({
@@ -319,18 +393,32 @@ function SessionComposer({
   attached,
   draftKey,
   inputId,
+  fieldHadFocus,
 }: {
   frame: ComposerFrame
   attached: ComposerAttached
   draftKey: string | null
   inputId: string
+  fieldHadFocus: MutableRefObject<boolean>
 }) {
   const { t } = useTranslation('nav')
+  const opensAtEdition = useOpensAtEdition()
+  const dictationMinEdition = Dictation?.minEdition ?? 'community'
+  const canDictate =
+    dictationMinEdition === 'community' ||
+    opensAtEdition({ minEdition: dictationMinEdition })
+  // The keys of the actions the composer's controls do, as the person has them.
+  const stashKeys = useCommandKeys('launcher.stash')
+  const modelKeys = useCommandKeys('surface.model')
+  const effortKeys = useCommandKeys('surface.effort')
+  const accessKeys = useCommandKeys('surface.access')
   const sessionLaunch = {
     workspaceRef: attached.run.workspace_ref || undefined,
     profileRef: attached.run.provider_profile_ref,
   }
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, principal } = useAuth()
+  // The keyboard sends too: a refused send says why while the engine cannot be reached.
+  const offlineGuard = useOfflineGuard()
   const boundary = useAuthBoundary()
   const org = useTenantLabel()
 
@@ -371,6 +459,9 @@ function SessionComposer({
   const savedTurn = useSyncExternalStore(subscribeSessionDrafts, () =>
     readSessionDraft(draftKey),
   )
+  const draftCitations = useSyncExternalStore(subscribeDraftCitations, () =>
+    readDraftCitations(draftKey),
+  )
   // Without a scoped address there is nowhere to save: the field holds this tab's text only.
   const [unsavedTurn, setUnsavedTurn] = useState<string | null>(null)
   const turn = unsavedTurn ?? savedTurn
@@ -382,6 +473,19 @@ function SessionComposer({
     turnRef.current = turn
   }, [turn])
   const fieldRef = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const field = fieldRef.current
+    if (fieldHadFocus.current && field) {
+      field.focus()
+      // The new field starts with its caret at the front; the person was at the end.
+      field.setSelectionRange(field.value.length, field.value.length)
+    }
+    fieldHadFocus.current = false
+    // React runs this before it removes the old field, so the focus is still readable.
+    return () => {
+      fieldHadFocus.current = document.activeElement === field
+    }
+  }, [fieldHadFocus])
   // The field grows with its text from 2 to 8 rows, then scrolls.
   useLayoutEffect(() => {
     const el = fieldRef.current
@@ -416,16 +520,24 @@ function SessionComposer({
       asWire: boolean
       compactOnly?: boolean
       compactFirst?: boolean
+      draftKey?: string | null
       draftSnapshot?: string | null
+      draftText?: string
       attachments?: string[]
+      citationIds?: string[]
+      promptText?: string
       /** The sign-in and organization the message was sent under. */
       partition?: string
       /** Where the session's conversation stood when it was sent. */
       place?: Pick<SentTurn, 'after' | 'shown'>
+      /** The tenant it was sent from: a send paused offline and resumed after a
+       * tenant switch still goes there. */
+      tenant: string | null
     }) => {
+      const request = { tenant: payload.tenant }
       let run = attached.run
       if (accessChoice) {
-        run = await agentOpsApi.resume(run.run_ref, accessChoice)
+        run = await agentOpsApi.resume(run.run_ref, accessChoice, request)
         setAccessChoice(null)
         void queryClient.invalidateQueries({
           queryKey: agentOpsKeys.all(activeTenant),
@@ -436,7 +548,11 @@ function SessionComposer({
       }
       const signal = compactionAbort.current.signal
       if (payload.compactOnly || payload.compactFirst) {
-        await compactSession(run, signal, t('sessions:compact.failed'))
+        await compactSession(
+          run,
+          { signal, tenant: payload.tenant },
+          t('sessions:compact.failed'),
+        )
         signal.throwIfAborted()
         void queryClient.invalidateQueries({
           queryKey: agentOpsKeys.runActivity(activeTenant, run.run_ref),
@@ -449,15 +565,53 @@ function SessionComposer({
           run.run_ref,
           payload.value,
           payload.attachments,
+          request,
         )
       return sendTurn(
         run,
         payload.value,
+        {
+          tenant: payload.tenant,
+          signal: payload.compactFirst ? signal : undefined,
+        },
         payload.asWire,
-        payload.compactFirst ? signal : undefined,
       )
     },
     retry: false,
+    onMutate: (payload) => {
+      if (payload.compactOnly || payload.asWire) return {}
+      const optimisticId = nextOptimisticTurnId()
+      const previousTurn = payload.draftText ?? turnRef.current
+      // Show the user's bubble and clear the composer synchronously on Enter so fast
+      // turns feel instant and the user can immediately compose a follow-up.
+      // A slash command is answered by the tool, not shown as a message.
+      let noted = false
+      if (
+        payload.partition &&
+        payload.value.trim() &&
+        !payload.value.trimStart().startsWith('/')
+      ) {
+        useSentTurns.getState().note(
+          payload.partition,
+          payload.run,
+          {
+            text: payload.value,
+            ...payload.place,
+          },
+          { id: optimisticId, sentAt: Date.now() },
+        )
+        noted = true
+      }
+      const clearedDraft =
+        payload.draftKey === null ||
+        sessionDraftSnapshot(payload.draftKey ?? null) === payload.draftSnapshot
+      if (clearedDraft) changeTurn('')
+      return {
+        optimisticId: noted ? optimisticId : undefined,
+        previousTurn,
+        clearedDraft,
+      }
+    },
     onSuccess: (_ok, payload) => {
       if (payload.compactOnly) return
       // A message that reached the tool starts its turn: the queue's hold is now "turn".
@@ -466,28 +620,28 @@ function SessionComposer({
       })
       if (payload.asWire) setWire('')
       else {
-        // The conversation shows the message now; the tool shows it when it takes the
-        // turn, and then only its own row stays.
-        // A slash command is answered by the tool, not shown as a message.
-        if (
-          payload.partition &&
-          payload.value.trim() &&
-          !payload.value.trimStart().startsWith('/')
-        )
-          useSentTurns.getState().note(payload.partition, payload.run, {
-            text: payload.value,
-            ...payload.place,
-          })
-        // A→B→A can remount the field while this send is pending. Retain newer edits.
-        if (sessionDraftSnapshot(draftKey) === payload.draftSnapshot)
-          changeTurn('')
-        // Only if the person is still in the session it went to; its images leave the
-        // draft, and one attached while the message was going stays.
-        if (payload.run === attached.run.run_ref)
+        rememberPrompt(draftKey, payload.promptText ?? payload.value)
+        // Only if the person is still in the session it went to; its images and citations
+        // leave the draft, and anything attached while the message was going stays.
+        if (payload.run === attached.run.run_ref) {
           images.discard(payload.attachments ?? [])
+          if (payload.citationIds?.length)
+            discardDraftCitations(draftKey, payload.citationIds)
+        }
       }
     },
-    onError: (error: unknown) => {
+    onError: (error: unknown, payload, context) => {
+      if (context?.optimisticId)
+        useSentTurns.getState().remove(payload.run, context.optimisticId)
+      if (context?.clearedDraft && context.previousTurn) {
+        const key = payload.draftKey ?? null
+        if (key !== null) {
+          if (readSessionDraft(key) === '')
+            writeSessionDraft(key, context.previousTurn)
+        } else if (turnRef.current === '') {
+          changeTurn(context.previousTurn)
+        }
+      }
       toast.error(launchFailureMessage(error, t('nav:launcher.turnFailed')))
     },
   })
@@ -501,22 +655,36 @@ function SessionComposer({
     sendMutation.isPending || sendsInQueue > 0 || decline.isPending
   // THE QUEUE: while the tool works, Enter lines the message up on the server
   // and Ctrl+Enter steers it into the turn. A session started by a work item takes
-  // input through its lease, so it has no queue here.
-  const queueBound = canWrite && runLive && !isWorkBound(attached.run)
-  const queueRead = useRunQueue(attached.run, queueBound)
+  // input through its lease, so it has no queue here. The queue of a session another
+  // person launched is theirs (the engine answers 404): a message to it is sent directly.
+  const queueBound =
+    canWrite &&
+    runLive &&
+    !isWorkBound(attached.run) &&
+    !launchedByAnother(attached.run, principal?.user_id)
+  // The queue is read in every state but released: a first message a launch waited with
+  // is there while the launch waits for its approval or starts, and after one that never ran.
+  const queueRead = useRunQueue(
+    attached.run,
+    canWrite && attached.run.state !== 'cleaned' && !isWorkBound(attached.run),
+  )
   const queue = queueRead.data
-  const queueTurn = useQueueTurn(attached.run, (text) => {
+  const queueTurn = useQueueTurn(attached.run, (text, attachments) => {
+    rememberPrompt(draftKey, citedPlainText(text))
     if (turnRef.current.trim() === text) changeTurn('')
+    if (attachments?.length) images.discard(attachments)
   })
-  const deciding = useRef(false)
 
   // THE "/" MENU: while the first word of the message is a slash command being typed,
   // the session's own tool says what it offers (commands, skills, agents), asked again
   // each time the menu opens so a skill added meanwhile is there. Escape closes it for
   // the word typed so far; the next character brings it back. The same menu lists, after
   // an "@" at the end of the draft, the files and folders of the session's folder.
+  // Commands and skills (the row's "/") opens it over words already typed: the command
+  // picked goes first, and the words follow it as what the command is given.
+  const [slashOver, setSlashOver] = useState(false)
   const slash = slashQuery(turn)
-  const mention = slash === null ? mentionQuery(turn) : null
+  const mention = slash === null && !slashOver ? mentionQuery(turn) : null
   const menuKey = menuKeyOf(turn)
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
   const [slashActive, setSlashActive] = useState(0)
@@ -528,9 +696,10 @@ function SessionComposer({
       writeSessionDraft(draftKey, next)
     }
     setSlashActive(0)
+    setSlashOver(false)
     if (menuKeyOf(next) !== slashDismissed) setSlashDismissed(null)
   }
-  // While a send is pending the field is disabled and the list would only be a target
+  // While a send is pending the field is locked and the list would only be a target
   // for a click that rewrites the draft under it.
   const menuOpen =
     canWrite &&
@@ -538,8 +707,7 @@ function SessionComposer({
     runLive &&
     !sending &&
     !!activeTenant &&
-    menuKey !== null &&
-    slashDismissed !== menuKey
+    (slashOver || (menuKey !== null && slashDismissed !== menuKey))
   const commandsQuery = useQuery({
     queryKey: agentOpsKeys.runCommands(activeTenant, attached.run.run_ref),
     queryFn: ({ signal }) =>
@@ -590,7 +758,7 @@ function SessionComposer({
       menuOpen &&
       mention !== null &&
       can('sessions:run:read') &&
-      can('sessions:run:output'),
+      can('sessions:output:read'),
     retry: false,
   })
   const contextEntries = (
@@ -598,7 +766,7 @@ function SessionComposer({
   )
     .filter((r) => r.run_ref !== attached.run.run_ref)
     .flatMap((r) => {
-      const name = r.name || r.title || r.run_ref
+      const name = runLabel(r)
       const entries: MenuCommand[] = [
         {
           name,
@@ -781,7 +949,11 @@ function SessionComposer({
       }
       return
     }
-    if (mention === null) changeTurn(insertText(command))
+    if (mention === null)
+      changeTurn(
+        insertText(command) +
+          (slashOver && slash === null ? turn.trimStart() : ''),
+      )
     else {
       // The mention replaces the "@path" typed at the end; a folder stays open for its own.
       const text = command.name.endsWith('/')
@@ -794,7 +966,9 @@ function SessionComposer({
   // A disabled Send says why, from the state that disables it.
   const sendReason = sendBlockedReason({
     live: approvalId ? canDecline : runLive,
-    draft: turn,
+    draft:
+      turn.trim() ||
+      (!approvalId && draftCitations.length > 0 ? '[citation]' : ''),
     sending,
     uploading: images.uploading,
     waitingApproval: !!approvalId || waitingApproval,
@@ -807,9 +981,13 @@ function SessionComposer({
   })
   // `steer` is the person's other choice while the tool works (Ctrl+Enter): into the
   // running turn now, where the plain Enter lines the message up behind it.
-  const sendSentence = async (steer = false) => {
+  const sendSentence = (steer = false) => {
     const value = turn.trim()
-    if (!value || sendReason !== null) return
+    const citations = approvalId ? [] : draftCitations
+    const wireText =
+      citations.length > 0 ? serializeCitations(value, citations) : value
+    if (!wireText || sendReason !== null) return
+    if (offlineGuard) return offlineGuard.refuse()
     if (approvalId) {
       const snapshot = sessionDraftSnapshot(draftKey)
       decline.mutate(
@@ -822,44 +1000,183 @@ function SessionComposer({
       )
       return
     }
-    if (queueTurn.isPending || deciding.current) return
+    if (queueTurn.isPending) return
+    const citationIds = citations.map((c) => c.id)
     const sendNow = () =>
       sendMutation.mutate({
         run: attached.run.run_ref,
-        value,
+        value: wireText,
+        promptText: value || undefined,
         compactFirst: compactBeforeSend,
         asWire: false,
+        draftKey,
         draftSnapshot: sessionDraftSnapshot(draftKey),
+        draftText: turn,
         attachments: images.ids,
+        citationIds,
         partition: sentTurnsPartition(),
-        place: sentPlace(attached.run.run_ref, value),
+        place: sentPlace(attached.run.run_ref, wireText),
+        tenant: activeTenant,
       })
-    // Images go with a direct send, as does a session no queue serves.
-    if (accessChoice || !queueBound || images.ids.length > 0) return sendNow()
-    // The run's state on screen may be seconds old (a turn begun a moment ago still reads
-    // idle), so the engine is asked, not the card: a turn that just ended is not queued
-    // behind and one that just began is not sent into. A session with nothing running or
-    // waiting takes the message as it always did.
-    deciding.current = true
-    try {
-      const fresh = await queryClient
-        .fetchQuery({
-          queryKey: agentOpsKeys.runQueue(activeTenant, attached.run.run_ref),
-          queryFn: ({ signal }) =>
-            agentOpsApi.queue(attached.run.run_ref, { signal }),
-          staleTime: 0,
-        })
-        .catch(() => undefined)
-      if (sendMode(fresh, steer) === 'queue') queueTurn.mutate(value)
-      else sendNow()
-    } finally {
-      deciding.current = false
+    // A session with an active access change or no queue sends directly.
+    if (accessChoice || !queueBound) return sendNow()
+    // Read the cached queue state synchronously instead of blocking Enter on a
+    // staleTime: 0 HTTP pre-flight; useRunQueue keeps the cache fresh while active.
+    const cachedQueue =
+      queryClient.getQueryData<RunQueueDTO>(
+        agentOpsKeys.runQueue(activeTenant, attached.run.run_ref),
+      ) ?? queue
+    if (sendMode(cachedQueue, steer) === 'queue') {
+      queueTurn.mutate(
+        {
+          text: wireText,
+          ...(images.ids.length ? { attachments: images.ids } : {}),
+          tenant: activeTenant,
+        },
+        {
+          onSuccess: () => {
+            if (citationIds.length) discardDraftCitations(draftKey, citationIds)
+            if (turnRef.current.trim() === value) changeTurn('')
+          },
+        },
+      )
+    } else {
+      sendNow()
     }
   }
   const sendWire = () => {
     const value = wire.trim()
     if (!value || sending || !runLive || approvalId) return
-    sendMutation.mutate({ run: attached.run.run_ref, value, asWire: true })
+    sendMutation.mutate({
+      run: attached.run.run_ref,
+      value,
+      asWire: true,
+      tenant: activeTenant,
+    })
+  }
+
+  const sendKey = useClientSettings((s) => s.sendKey)
+  const sendWhileRunning = useClientSettings((s) => s.sendWhileRunning)
+  const keyName = useKeyName()
+  const turnInterrupt = useTurnInterrupt(attached.run)
+  const stashed = useSyncExternalStore(subscribeSessionDrafts, () =>
+    stashedDrafts(draftKey),
+  )
+  // ON A PHONE, ONE ROW IN EVERY STATE: Context and setting a draft aside share
+  // one menu. Its Context opens the panel, which then takes focus from the menu.
+  const phone = useIsPhone()
+  const contextChosen = useRef(false)
+  const commandsChosen = useRef(false)
+  const moreRef = useRef<HTMLButtonElement>(null)
+
+  // ARROW UP in an empty field brings back the last prompt sent, again the one before;
+  // ARROW DOWN walks back toward empty. A recalled prompt of several lines keeps both
+  // keys for its caret, and an edited one is the person's own text again.
+  const recalled = useRef<number | null>(null)
+  function recall(key: 'ArrowUp' | 'ArrowDown'): boolean {
+    const history = readPromptHistory(draftKey)
+    const at = recalled.current
+    const showing = at !== null && history[at] === turn
+    if (key === 'ArrowUp') {
+      if (turn !== '' && (!showing || turn.includes('\n'))) return false
+      const next = showing ? at + 1 : 0
+      if (next >= history.length) return showing
+      recalled.current = next
+      changeTurn(history[next]!)
+      return true
+    }
+    if (!showing || turn.includes('\n')) return false
+    recalled.current = at === 0 ? null : at - 1
+    changeTurn(at === 0 ? '' : history[at - 1]!)
+    return true
+  }
+
+  // CTRL+S sets the draft aside, words and attachments together; in an empty field it
+  // brings the last one back. The files stay stored with the session: the draft keeps
+  // their ids, and a file the engine has let go since is named beside the words. What
+  // became of it is one sentence, said while the field holds what it held then.
+  const [stashNote, setStashNote] = useState<{
+    said: string
+    turn: string
+    alert?: boolean
+  } | null>(null)
+  const stashShown = stashNote?.turn === turn ? stashNote : null
+  function stashOrRestore() {
+    if (draftKey === null || sending) return
+    setStashNote(null)
+    if (turn.trim() || images.images.length > 0 || draftCitations.length > 0) {
+      if (images.uploading) return
+      const attachments = images.images.flatMap((i) =>
+        i.id ? [{ id: i.id, name: i.name }] : [],
+      )
+      const citations = draftCitations.map((c) => c.citation)
+      const kept = stashDraft(draftKey, {
+        text: turn,
+        attachments,
+        ...(citations.length ? { citations } : {}),
+      })
+      // Not kept: the draft stays in the field, and the person is told why.
+      if (!kept.ok) {
+        const said = {
+          'too-large': t('nav:launcher.stashTooLarge', {
+            limit: formatBytes(STASH_MAX_BYTES),
+          }),
+          'no-storage': t('nav:launcher.stashNotKept'),
+          full: t('nav:launcher.stashNoRoom'),
+        }[kept.why]
+        setStashNote({ said, turn, alert: true })
+        return
+      }
+      changeTurn('')
+      images.discard(images.ids)
+      clearDraftCitations(draftKey)
+      if (kept.dropped.length > 0)
+        setStashNote({
+          said: t('nav:launcher.stashDropped', {
+            words: kept.dropped.join(' · '),
+          }),
+          turn: '',
+        })
+      return
+    }
+    const back = unstashDraft(draftKey)
+    if (!back) {
+      // Said only where a draft was offered: another tab took it back, or it
+      // aged out, since this one counted it.
+      if (stashed > 0)
+        setStashNote({ said: t('nav:launcher.stashTaken'), turn })
+      return
+    }
+    changeTurn(back.text)
+    if (back.citations?.length) replaceDraftCitations(draftKey, back.citations)
+    void images.restore(back.attachments).then((names) => {
+      // Said once the files are read, whatever was typed meanwhile.
+      if (names.length > 0)
+        setStashNote({
+          said: t('nav:launcher.stashGone', { names: names.join(', ') }),
+          turn: turnRef.current,
+        })
+    })
+  }
+
+  // PLAN FIRST is the session's plan permission mode, applied with the next message as
+  // the access picker applies any mode. Pressed again, it returns to the mode it left.
+  const buildBeforePlan = useRef<string | null>(null)
+  const effectiveMode = accessChoice ?? attached.run.permission_mode
+  const planning = effectiveMode === PLAN_MODE
+  function togglePlan() {
+    const left = planning ? (buildBeforePlan.current ?? BUILD_MODE) : PLAN_MODE
+    if (!planning) buildBeforePlan.current = effectiveMode || BUILD_MODE
+    setAccessChoice(left === attached.run.permission_mode ? null : left)
+  }
+
+  /** Commands and skills, from the row: an empty message starts with "/", a command being
+   * typed gets its list back, and words already typed get the list over them. */
+  const openCommands = () => {
+    if (turn.trim() === '') changeTurn('/')
+    else if (slash !== null) setSlashDismissed(null)
+    else setSlashOver(true)
+    fieldRef.current?.focus()
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -870,6 +1187,7 @@ function SessionComposer({
       e.preventDefault()
       e.stopPropagation()
       setSlashDismissed(menuKey)
+      setSlashOver(false)
       return
     }
     const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
@@ -892,11 +1210,31 @@ function SessionComposer({
         return
       }
     }
+    if (
+      plain &&
+      (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+      recall(e.key)
+    ) {
+      e.preventDefault()
+      return
+    }
     const command = resolveBinding(KEYBINDINGS, e, { launcherFocused: true })
+    if (command === 'launcher.stash') {
+      e.preventDefault()
+      stashOrRestore()
+      return
+    }
     if (command !== 'launcher.start' && command !== 'launcher.startBackground')
       return
+    // The person's choice (Settings › General): which key sends, and what it does while
+    // the tool works. With Ctrl+Enter chosen, a plain Enter breaks the line.
+    const withMod = command === 'launcher.startBackground'
+    if (sendKey === 'modEnter' && !withMod) return
     e.preventDefault()
-    void sendSentence(command === 'launcher.startBackground')
+    const primarySteers = sendWhileRunning === 'steer'
+    void sendSentence(
+      sendKey === 'modEnter' ? primarySteers : withMod !== primarySteers,
+    )
   }
 
   const attachedWorkspace = workspaces.find(
@@ -920,6 +1258,12 @@ function SessionComposer({
   const sessionModel =
     attached.run.model_ref || attached.run.usage_model_ref || ''
   const sessionEffort = attached.run.effort ?? ''
+  // THE PILL NAMES THE MODEL IN USE: a session started on its tool's default reads the
+  // model and effort its own record reports (the Context panel's), and "<Tool> default"
+  // only while it reports none.
+  const reported = useRunActivity(attached.run).data
+  const shownModel = sessionModel || reported?.model || ''
+  const shownEffort = sessionEffort || reported?.effort || ''
   const [modelOpen, setModelOpen] = useState(false)
   const [draft, setDraft] = useState<{ model: string; effort: string } | null>(
     null,
@@ -944,7 +1288,11 @@ function SessionComposer({
     profileRef: attached.run.provider_profile_ref ?? '',
     driver: attached.run.provider_driver ?? '',
     model: chosen.model,
-    enabled: canWrite,
+    // Another person's session runs on their own login, whose catalog is theirs (the
+    // engine answers 404): nothing is asked.
+    enabled: canWrite && !launchedByAnother(attached.run, principal?.user_id),
+    // A running session keeps what it started on, whatever the profile says now.
+    profileDefaults: false,
   })
   const chosenSpeed =
     speed ??
@@ -978,36 +1326,61 @@ function SessionComposer({
       speedModel?.supports_fast_mode !== true) ||
     (!!chosenSpeed.serviceTier &&
       !speedModel?.service_tiers?.includes(chosenSpeed.serviceTier))
-  const accessText = useAccessWords(
-    accessChoice
-      ? { ...attached.run, permission_mode: accessChoice, tool_mode: '' }
-      : attached.run,
-  )
+  const accessRun = accessChoice
+    ? { ...attached.run, permission_mode: accessChoice, tool_mode: '' }
+    : attached.run
+  const accessText = useAccessWords(accessRun)
+  // The row holds a word or two of it; its name, its hover and the panel say it whole.
+  const accessShort = useAccessWords(accessRun, true)
+  // What is read on it begins its name, for a person who speaks to it (WCAG 2.5.3).
+  const accessName = [
+    accessText.includes(accessShort) ? null : accessShort,
+    t('nav:launcher.accessPicker', { value: accessText }),
+  ]
+    .filter(Boolean)
+    .join('. ')
   // Read-only operators still see the scope declared by the run.
   if (!canWrite) {
     return <ScopeLine {...attachedScope} className="px-3 py-2" />
   }
 
-  const hasText = turn.trim().length > 0
+  const hasText = turn.trim().length > 0 || draftCitations.length > 0
   const driver = attached.run.provider_driver
   // The same catalog name as the picker, with the exact id one hover away.
-  const effortText = sessionEffort
-    ? t(`agentops:effort.${sessionEffort}`, { defaultValue: sessionEffort })
+  const effortText = shownEffort
+    ? t(`agentops:effort.${shownEffort}`, { defaultValue: shownEffort })
     : ''
+  // The provider the session's own account runs on, as its read says: a registered
+  // provider's own name, else the service its tool signs in at (provider-name.ts).
+  const providerText = providerName(t, providerOf(attachedProfile))
   const chipParts = (model: string) =>
-    [driver ? toolName(driver) : null, model || null, effortText || null]
+    [
+      driver ? toolName(driver) : null,
+      model || null,
+      model ? providerText || null : null,
+      effortText || null,
+    ]
       .filter(Boolean)
       .join(' · ')
   const toolModel = chipParts(
-    sessionModel && modelName(sessionModel, modelChoices.catalog?.models),
+    shownModel && modelName(shownModel, modelChoices.catalog?.models),
   )
   const chipText = toolModel || t('agentops:create.model')
-  const chipTitle = sessionModel ? chipParts(sessionModel) : chipText
-  // THREE PICKERS: the model by its name, the effort
-  // in a word, the access in the words New session offers. The tool is the pane header's.
-  const modelText = sessionModel
-    ? modelName(sessionModel, modelChoices.catalog?.models)
+  const chipTitle = shownModel ? chipParts(shownModel) : chipText
+  // TWO PICKERS: the model by the tool's mark and its name with its effort in a word,
+  // as one, and the access in the words New session offers.
+  const modelText = shownModel
+    ? modelName(shownModel, modelChoices.catalog?.models)
     : t('agentops:picker.defaultUnnamed', { tool: toolName(driver ?? '') })
+  // Where room is short (a phone), the name beside the mark leaves out the vendor word the
+  // mark draws, so more of the line stays in sight: «Opus 5.5 · Anthropic · Medium».
+  const shortText = shownModel
+    ? shortModelName(shownModel, driver ?? '', modelChoices.catalog?.models)
+    : ''
+  const vendorWord =
+    shortText !== modelText && modelText.endsWith(shortText)
+      ? modelText.slice(0, modelText.length - shortText.length)
+      : ''
   // A session that cannot take a turn says why where the sentence would go: the
   // placeholder is the one place a disabled field already is read.
   // A session that is not running offers one step, named as the header's button names it:
@@ -1031,17 +1404,141 @@ function SessionComposer({
       : null)
   // The field teaches what can be typed: the pane header names the session.
   // While the tool works the field says what Enter does.
-  const placeholder =
-    blockedText ??
-    (queue?.hold === 'turn'
-      ? t(
+  // The keys it names are the person's choice (Settings › General).
+  const mod = chordHint('Mod+Enter', keyName)
+  const stashChord = chordHint(stashKeys)
+  const hasDraft =
+    hasText || images.images.length > 0 || draftCitations.length > 0
+  const stashDisabled =
+    !runLive || sending || images.uploading || draftKey === null
+  const planDisabled =
+    !runLive ||
+    sending ||
+    isWorkBound(attached.run) ||
+    (planning
+      ? attached.run.permission_mode === PLAN_MODE &&
+        !accessRestriction.allows(PERMISSION_NAME.editsAndCommands)
+      : !accessRestriction.allows(PERMISSION_NAME.readOnly))
+  const primaryKey = sendKey === 'modEnter' ? mod : keyName('Enter')
+  const otherKey = sendKey === 'modEnter' ? null : mod
+  const queueKey = sendWhileRunning === 'steer' ? otherKey : primaryKey
+  const steerKey = sendWhileRunning === 'steer' ? primaryKey : otherKey
+  const customKeys = sendKey !== 'enter' || sendWhileRunning !== 'queue'
+  const whileWorking = !queue
+    ? ''
+    : customKeys
+      ? [
+          queueKey
+            ? t('nav:launcher.queue.placeholderQueueKey', { key: queueKey })
+            : '',
+          steerKey && queue.can_steer
+            ? t('nav:launcher.queue.placeholderSteerKey', { key: steerKey })
+            : '',
+        ]
+          .filter(Boolean)
+          .join('; ')
+      : t(
           queue.can_steer
             ? 'nav:launcher.queue.placeholderSteer'
             : 'nav:launcher.queue.placeholder',
         )
-      : t('nav:launcher.askPlaceholder'))
+  const placeholder =
+    blockedText ??
+    ((queue?.hold === 'turn' && whileWorking) ||
+      (attached.firstMessage
+        ? t('sessions:conversation.writeFirst')
+        : attached.title
+          ? t('nav:launcher.messagePlaceholder', { title: attached.title })
+          : t('nav:launcher.askPlaceholder')))
+  // The phone's menu: the Context panel opens from it, it sets a draft aside, and
+  // Plan waits in it while it is off.
+  const moreActions = (openContext: () => void) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={moreRef}
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="relative"
+          aria-label={
+            stashed > 0
+              ? t('nav:launcher.moreActionsStashed')
+              : t('nav:launcher.moreActions')
+          }
+          title={t('nav:launcher.moreActions')}
+        >
+          <MoreHorizontal aria-hidden />
+          {stashed > 0 ? (
+            <span
+              aria-hidden
+              data-testid="composer-more-dot"
+              className="absolute top-1 right-1 size-1.5 rounded-full bg-text-2"
+            />
+          ) : null}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          if (contextChosen.current) event.preventDefault()
+          contextChosen.current = false
+          // Commands and skills open in the field, which keeps the keyboard.
+          if (commandsChosen.current) {
+            event.preventDefault()
+            commandsChosen.current = false
+            openCommands()
+          }
+        }}
+      >
+        <DropdownMenuItem
+          inset
+          onSelect={() => {
+            contextChosen.current = true
+            openContext()
+          }}
+        >
+          {t('nav:launcher.contextAction')}
+          {/* How full the context is, as the Context button shows it from sm up. */}
+          <span className="ml-auto">
+            <ContextRing run={attached.run} />
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          inset
+          disabled={stashDisabled || (!hasDraft && stashed === 0)}
+          onSelect={stashOrRestore}
+        >
+          {/* Bring back only names a draft that is there. */}
+          {hasDraft || stashed === 0
+            ? t('nav:launcher.stash')
+            : t('nav:launcher.stashRestore')}
+          <DropdownMenuShortcut>{stashChord}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuCheckboxItem
+          checked={planning}
+          disabled={planDisabled}
+          title={accessRestriction.reason || t('nav:launcher.planHint')}
+          onCheckedChange={togglePlan}
+        >
+          {t('nav:launcher.plan')}
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuItem
+          inset
+          disabled={!canWrite || !runLive || !!approvalId || sending}
+          onSelect={() => {
+            commandsChosen.current = true
+          }}
+        >
+          {t('nav:launcher.slashLabel')}
+          <DropdownMenuShortcut>/</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
   const card = (
     <div
+      role="presentation"
       data-testid="work-composer"
       data-attached="true"
       data-session-state={attached.group}
@@ -1057,12 +1554,7 @@ function SessionComposer({
         e.preventDefault()
         images.add(files)
       }}
-      className={cn(
-        // THE COMPOSER IS A CARD: raised, 14 px radius, a 1 px line; its ring is the
-        // card's, so the field inside carries none of its own.
-        'relative flex flex-col rounded-[14px] border border-line bg-raised',
-        'focus-within:border-line-strong focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus',
-      )}
+      className={COMPOSER_CARD}
     >
       {menuOpen ? (
         <SlashMenu
@@ -1098,10 +1590,36 @@ function SessionComposer({
       {/* What the tool runs on its own, each with its Stop. */}
       <BackgroundTaskStrip run={attached.run} />
       <WorkComposerQueue run={attached.run} queue={queue} />
+      {/* What became of a draft set aside: a region there from the start, so the
+          sentence is said when it comes, and empty takes no room. A draft that
+          could not be set aside is refused aloud instead. */}
+      <p
+        role="status"
+        data-testid="stash-status"
+        className="px-4 pt-3 text-caption text-text-2 empty:p-0"
+      >
+        {stashShown?.alert ? null : stashShown?.said}
+      </p>
+      {stashShown?.alert ? (
+        <p role="alert" className="px-4 pt-3 text-caption text-text-2">
+          {stashShown.said}
+        </p>
+      ) : null}
+      {stashed > 0 && !phone ? (
+        <StashedLine
+          hasDraft={hasDraft}
+          disabled={stashDisabled}
+          onRestore={stashOrRestore}
+        />
+      ) : null}
       <AttachmentTray
         images={images.images}
         uploading={images.uploading}
         onRemove={images.remove}
+      />
+      <ComposerCitationTray
+        citations={draftCitations}
+        onRemove={(id) => removeDraftCitation(draftKey, id)}
       />
       <textarea
         ref={fieldRef}
@@ -1119,7 +1637,9 @@ function SessionComposer({
         }}
         // Leaving the field closes the menu: its keys only reach it while it has focus.
         onBlur={() => {
-          if (menuOpen) setSlashDismissed(menuKey)
+          if (!menuOpen) return
+          setSlashDismissed(menuKey)
+          setSlashOver(false)
         }}
         placeholder={placeholder}
         aria-label={t('nav:launcher.turnAria')}
@@ -1133,354 +1653,456 @@ function SessionComposer({
             : undefined
         }
         data-testid="launcher-input"
-        disabled={(!runLive && !waitingApproval) || sending}
-        className="max-h-48 min-h-14 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-body-l text-text outline-none placeholder:text-text-3 disabled:cursor-not-allowed"
+        disabled={!runLive && !waitingApproval && !(!!approvalId && canDecline)}
+        className="max-h-48 min-h-14 w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-body-l text-text outline-none placeholder:text-text-3 disabled:cursor-not-allowed"
       />
-      {/* The row wraps on a narrow screen: the buttons move below, the pickers keep their words. */}
-      <div className="flex min-w-0 flex-wrap items-center gap-2 px-3 pb-3">
-        {/* The tool default keeps model choices and the next action scope reachable. */}
-        <Popover
-          open={modelOpen}
-          onOpenChange={(next) => {
-            setModelOpen(next)
-            if (!next) {
-              setDraft(null)
-              setSpeedChoice(undefined)
-            }
-          }}
+      {/* ONE ROW, ONE HEIGHT, whatever is typed, chosen or running: nothing in it comes and
+          goes with the message, and it never wraps. The model gives way first, cut at its
+          end; in a narrow pane (the composer's own width, not the window's) the pickers shed
+          their chevrons and the access its words, as on a phone, where Context, setting a
+          draft aside and Plan while it is off share one menu. What the message needs is at
+          the end: Context, the microphone, Stop, Send. */}
+      <div className="@container/composer">
+        <div
+          data-testid="composer-bar"
+          className="flex min-w-0 flex-nowrap items-center gap-0.5 px-2 pt-1 pb-2"
         >
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              data-testid="composer-tool-model"
-              data-session-picker="model"
-              aria-label={t('nav:launcher.modelPicker', { value: modelText })}
-              title={chipTitle}
-              className={PICKER}
-            >
-              <span className="truncate">{modelText}</span>
-              <ChevronDown aria-hidden className="size-3 shrink-0" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="start"
-            className="w-80 max-w-[calc(100vw-2rem)] p-0"
-          >
-            <ModelList
-              driver={attached.run.provider_driver ?? ''}
-              choices={modelChoices}
-              value={chosen.model}
-              onPick={(next) => {
-                setSpeedChoice(undefined)
-                setDraft({
-                  model: next,
-                  effort: effortAfterModel(
-                    attached.run.provider_driver ?? '',
-                    modelChoices.catalog,
-                    next,
-                    '',
-                    chosen.effort,
-                  ),
-                })
-              }}
-            />
-            <div className="flex flex-col gap-2 border-t border-border p-3">
-              <label className="flex flex-col gap-1 text-caption text-text-2">
-                {t('agentops:create.effort')}
-                <EffortSelect
-                  label={t('agentops:create.effort')}
-                  efforts={modelChoices.efforts}
-                  value={chosen.effort}
-                  onChange={(effort) =>
-                    setDraft({ model: chosen.model, effort })
-                  }
-                  defaultEffort={modelChoices.start?.default_effort}
-                />
-              </label>
-              <LaunchSpeedFields
-                driver={attached.run.provider_driver ?? ''}
-                model={speedModel}
-                supportUnknown={
-                  ownModelUnlisted && !attachedProfile?.provider_record_ref
-                }
-                fastMode={chosenSpeed.fastMode}
-                serviceTier={chosenSpeed.serviceTier}
-                onFastMode={(fastMode) =>
-                  setSpeedChoice({ scope: speedScope, fastMode })
-                }
-                onServiceTier={(serviceTier) =>
-                  setSpeedChoice({ scope: speedScope, serviceTier })
-                }
-              />
-              {speedUnavailable ? (
-                <>
-                  <p
-                    role="alert"
-                    className="text-caption text-muted-foreground"
-                  >
-                    {t('agentops:create.speedUnavailable')}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    onClick={() => setSpeedChoice({ scope: speedScope })}
-                  >
-                    {t('agentops:create.speedDefault')}
-                  </Button>
-                </>
-              ) : null}
-              {modelChoices.efforts === null ? (
-                <p className="text-caption text-muted-foreground">
-                  {t('agentops:picker.effortNeedsModel')}
-                </p>
-              ) : null}
-              {(draft &&
-                (draft.model !== sessionModel ||
-                  draft.effort !== sessionEffort)) ||
-              speedChanged ? (
-                <>
-                  <p className="text-caption text-muted-foreground">
-                    {t('nav:launcher.sessionKeeps', {
-                      value: chipText,
-                    })}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    data-testid="composer-new-with-choice"
-                    disabled={speedUnavailable}
-                    onClick={() => {
-                      useNewSessionDialog.getState().openAdvanced({
-                        ...sessionLaunch,
-                        // A model the tool only reported (usage) was not chosen.
-                        model:
-                          chosen.model === sessionModel
-                            ? (attached.run.model_ref ?? '')
-                            : chosen.model,
-                        effort: chosen.effort,
-                        ...(chosenSpeed.fastMode !== undefined
-                          ? { fastMode: chosenSpeed.fastMode }
-                          : {}),
-                        ...(chosenSpeed.serviceTier
-                          ? { serviceTier: chosenSpeed.serviceTier }
-                          : {}),
-                      })
-                      setModelOpen(false)
-                      setDraft(null)
-                      setSpeedChoice(undefined)
-                    }}
-                  >
-                    {t('nav:launcher.startWithChoice')}
-                  </Button>
-                </>
-              ) : null}
-              <ScopeLine {...attachedScope} />
-            </div>
-          </PopoverContent>
-        </Popover>
-        {effortText ? (
-          <button
-            type="button"
-            data-testid="composer-effort"
-            aria-label={t('nav:launcher.effortPicker', { value: effortText })}
-            onClick={() => setModelOpen(true)}
-            // One short word: the model and the access give way before it.
-            className={cn(PICKER, 'shrink-0')}
-          >
-            <span className="truncate">{effortText}</span>
-            <ChevronDown aria-hidden className="size-3 shrink-0" />
-          </button>
-        ) : null}
-        {/* Access is applied at process start before the next turn. */}
-        <Popover>
-          {accessText ? (
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                data-testid="composer-access"
-                data-session-picker="access"
-                aria-label={t('nav:launcher.accessPicker', {
-                  value: accessText,
-                })}
-                className={PICKER}
-              >
-                <ChevronDown aria-hidden className="size-3 shrink-0" />
-                <span className="truncate">{accessText}</span>
-              </button>
-            </PopoverTrigger>
-          ) : null}
-          <PopoverContent
-            side="top"
-            align="start"
-            className="w-80 max-w-[calc(100vw-2rem)] p-3"
-          >
-            <div
-              data-testid="composer-access-panel"
-              className="flex flex-col items-start gap-2"
-            >
-              <SessionMode run={attached.run} />
-              {PERMISSION_CHOICES.filter((p) =>
-                mayChoosePermission(p, can('sessions:run:admin')),
-              ).map((p) => (
-                <Button
-                  key={p}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={
-                    (accessChoice ?? attached.run.permission_mode) ===
-                    (PERMISSION_MODE[p] || 'dontAsk')
-                  }
-                  disabled={
-                    sending ||
-                    isWorkBound(attached.run) ||
-                    !accessRestriction.allows(PERMISSION_NAME[p])
-                  }
-                  title={accessRestriction.reason}
-                  onClick={() =>
-                    setAccessChoice(PERMISSION_MODE[p] || 'dontAsk')
-                  }
-                >
-                  {t(`firstHour:permission.${p}`)}
-                </Button>
-              ))}
-              <p className="text-caption text-muted-foreground">
-                {t('nav:launcher.accessKeeps')}
-              </p>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  useNewSessionDialog.getState().openAdvanced({
-                    ...sessionLaunch,
-                    model: attached.run.model_ref ?? '',
-                    effort: sessionEffort,
-                  })
-                }
-              >
-                {t('nav:launcher.newWithOtherAccess')}
-              </Button>
-            </div>
-          </PopoverContent>
-        </Popover>
-        {/* THE RAW LINE IS A DEVELOPER'S TOOL: one NDJSON line to the tool's stdin. A
-            production console does not show it (the CLI and the API keep it), and it
-            carries its own name, not "Advanced". */}
-        {import.meta.env.DEV ? (
-          <AdvancedDisclosure label={t('nav:launcher.rawLine')}>
-            <div className="absolute inset-x-0 bottom-full z-20 mb-1 flex flex-col gap-2 rounded-md border border-border bg-elevated p-2 shadow-lg">
-              <p className="text-caption text-muted-foreground">
-                {t('nav:launcher.advancedHint')}
-              </p>
-              <div className="flex items-center gap-2">
-                <Input
-                  value={wire}
-                  onChange={(e) => setWire(e.target.value)}
-                  placeholder={t('nav:launcher.wirePlaceholder')}
-                  aria-label={t('nav:launcher.wireAria')}
-                  data-testid="composer-wire-input"
-                  disabled={!runLive || sending}
-                  mono
-                  className="h-8 min-w-0 flex-1"
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="shrink-0"
-                  disabled={wireReason !== null}
-                  aria-describedby={wireReason ? wireReasonId : undefined}
-                  onClick={sendWire}
-                  data-testid="composer-wire-send"
-                >
-                  {t('nav:launcher.send')}
-                </Button>
-              </div>
-              {wireReason && (
-                <p
-                  id={wireReasonId}
-                  className="text-caption text-muted-foreground"
-                >
-                  {t(`agentops:${wireReason}`)}
-                </p>
-              )}
-            </div>
-          </AdvancedDisclosure>
-        ) : null}
-        {/* SEND IS A 32 px ROUND ICON: orange only while there is something to send (the
-            one primary action of the thread), a quiet ghost otherwise. It is never
-            dashed: a control that cannot act says so by being quiet, and why in its
-            name. */}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <ContextControls
-            run={attached.run}
-            busy={sending}
-            beforeSend={compactBeforeSend}
-            onBeforeSend={setCompactBeforeSend}
-            onCompact={() => {
-              if (!canWrite || sending || attached.run.state !== 'idle') return
-              sendMutation.mutate({
-                run: attached.run.run_ref,
-                value: '/compact',
-                asWire: false,
-                compactOnly: true,
-              })
-            }}
-          />
           <AttachButton
             disabled={!runLive || !!approvalId || sending}
             onFiles={images.add}
           />
-          <DictateButton
-            disabled={!runLive || sending}
-            field={fieldRef}
-            onText={(text) => changeTurn(joinDictation(turnRef.current, text))}
-          />
-          <Button
-            type="button"
-            variant={
-              canDecline
-                ? 'danger'
-                : hasText && sendReason === null
-                  ? 'primary'
-                  : 'ghost'
-            }
-            size={canDecline ? 'base' : 'icon'}
-            className="max-w-full rounded-full disabled:border-solid disabled:border-transparent"
-            disabled={sendReason !== null}
-            aria-label={
-              canDecline
-                ? t('sessions:approval.declineSend')
-                : t('nav:launcher.send')
-            }
-            aria-describedby={sendReason ? sendReasonId : undefined}
-            title={
-              sendReason
-                ? t(`agentops:${sendReason}`)
-                : `${approvalId ? t('sessions:approval.declineSend') : t('nav:launcher.send')} ⏎`
-            }
-            onClick={() => void sendSentence()}
-            data-testid="composer-send"
+          {/* WHAT "/" OPENS, ALWAYS IN SIGHT: the tool's commands and skills. A phone
+            keeps it in More actions. */}
+          {phone ? null : (
+            <CommandsButton
+              disabled={!canWrite || !runLive || !!approvalId || sending}
+              onOpen={openCommands}
+            />
+          )}
+          {/* The tool default keeps model choices and the next action scope reachable. */}
+          <Popover
+            open={modelOpen}
+            onOpenChange={(next) => {
+              setModelOpen(next)
+              if (!next) {
+                setDraft(null)
+                setSpeedChoice(undefined)
+              }
+            }}
           >
-            {canDecline ? t('sessions:approval.declineSend') : <ArrowUp />}
-          </Button>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                data-testid="composer-tool-model"
+                data-session-picker="model"
+                aria-label={
+                  providerText && shownModel
+                    ? effortText
+                      ? t('nav:launcher.modelProviderEffortPicker', {
+                          model: modelText,
+                          provider: providerText,
+                          effort: effortText,
+                        })
+                      : t('nav:launcher.modelProviderPicker', {
+                          model: modelText,
+                          provider: providerText,
+                        })
+                    : effortText
+                      ? t('nav:launcher.modelEffortPicker', {
+                          model: modelText,
+                          effort: effortText,
+                        })
+                      : t('nav:launcher.modelPicker', { value: modelText })
+                }
+                title={withKeys(chipTitle, modelKeys, effortKeys)}
+                // As wide as its words, with no cap of its own; on a phone it takes the
+                // room the row leaves, never less than its mark.
+                className={cn(
+                  PICKER,
+                  'max-w-none min-w-11',
+                  'max-[760px]:basis-0 max-[760px]:grow',
+                )}
+              >
+                {/* ONE LINE, AS TALL AS THE MARK: the model's name, then its provider and its
+                  effort, one run of words cut at its end with an ellipsis where the row is
+                  short (a phone), so the name stays in sight. The whole is the picker's
+                  name and its hover; the header's line under the session's name says it in
+                  full. Wrapped, it stood three lines tall in the composer's foot. */}
+                <span className="flex h-5 min-w-0 items-center gap-x-1">
+                  <ToolMark driver={driver ?? null} />
+                  <span className="min-w-0 truncate">
+                    {vendorWord ? (
+                      <>
+                        <span className="max-[760px]:hidden">{vendorWord}</span>
+                        {shortText}
+                      </>
+                    ) : (
+                      modelText
+                    )}
+                    {providerText && shownModel ? (
+                      <span>{` · ${providerText}`}</span>
+                    ) : null}
+                    {effortText ? <span>{` · ${effortText}`}</span> : null}
+                  </span>
+                </span>
+                <ChevronDown aria-hidden className={CHEVRON} />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              side="top"
+              align="start"
+              className="w-80 max-w-[calc(100vw-2rem)] p-0"
+            >
+              <ModelList
+                driver={attached.run.provider_driver ?? ''}
+                choices={modelChoices}
+                value={chosen.model}
+                onPick={(next) => {
+                  setSpeedChoice(undefined)
+                  setDraft({
+                    model: next,
+                    effort: effortAfterModel(
+                      attached.run.provider_driver ?? '',
+                      modelChoices.catalog,
+                      next,
+                      '',
+                      chosen.effort,
+                    ),
+                  })
+                }}
+              />
+              <div className="flex flex-col gap-2 border-t border-border p-3">
+                <label className="flex flex-col gap-1 text-caption text-text-2">
+                  {t('agentops:create.effort')}
+                  <EffortSelect
+                    label={t('agentops:create.effort')}
+                    efforts={modelChoices.efforts}
+                    value={chosen.effort}
+                    onChange={(effort) =>
+                      setDraft({ model: chosen.model, effort })
+                    }
+                    defaultEffort={modelChoices.defaultEffort}
+                    profileDefault={modelChoices.effortFromProfile}
+                  />
+                </label>
+                <LaunchSpeedFields
+                  driver={attached.run.provider_driver ?? ''}
+                  model={speedModel}
+                  supportUnknown={
+                    ownModelUnlisted && !attachedProfile?.provider_record_ref
+                  }
+                  fastMode={chosenSpeed.fastMode}
+                  serviceTier={chosenSpeed.serviceTier}
+                  onFastMode={(fastMode) =>
+                    setSpeedChoice({ scope: speedScope, fastMode })
+                  }
+                  onServiceTier={(serviceTier) =>
+                    setSpeedChoice({ scope: speedScope, serviceTier })
+                  }
+                />
+                {speedUnavailable ? (
+                  <>
+                    <p
+                      role="alert"
+                      className="text-caption text-muted-foreground"
+                    >
+                      {t('agentops:create.speedUnavailable')}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      onClick={() => setSpeedChoice({ scope: speedScope })}
+                    >
+                      {t('agentops:create.speedDefault')}
+                    </Button>
+                  </>
+                ) : null}
+                {modelChoices.efforts === null ? (
+                  <p className="text-caption text-muted-foreground">
+                    {t('agentops:picker.effortNeedsModel')}
+                  </p>
+                ) : null}
+                {(draft &&
+                  (draft.model !== sessionModel ||
+                    draft.effort !== sessionEffort)) ||
+                speedChanged ? (
+                  <>
+                    <p className="text-caption text-muted-foreground">
+                      {t('nav:launcher.sessionKeeps', {
+                        value: chipText,
+                      })}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      data-testid="composer-new-with-choice"
+                      disabled={speedUnavailable}
+                      onClick={() => {
+                        useNewSessionDialog.getState().openAdvanced({
+                          ...sessionLaunch,
+                          // A model the tool only reported (usage) was not chosen.
+                          model:
+                            chosen.model === sessionModel
+                              ? (attached.run.model_ref ?? '')
+                              : chosen.model,
+                          effort: chosen.effort,
+                          ...(chosenSpeed.fastMode !== undefined
+                            ? { fastMode: chosenSpeed.fastMode }
+                            : {}),
+                          ...(chosenSpeed.serviceTier
+                            ? { serviceTier: chosenSpeed.serviceTier }
+                            : {}),
+                        })
+                        setModelOpen(false)
+                        setDraft(null)
+                        setSpeedChoice(undefined)
+                      }}
+                    >
+                      {t('nav:launcher.startWithChoice')}
+                    </Button>
+                  </>
+                ) : null}
+                <ScopeLine {...attachedScope} />
+              </div>
+            </PopoverContent>
+          </Popover>
+          {/* Access is applied at process start before the next turn. */}
+          <Popover>
+            {accessText ? (
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  data-testid="composer-access"
+                  data-session-picker="access"
+                  aria-label={accessName}
+                  title={withKeys(
+                    t('nav:launcher.accessPicker', { value: accessText }),
+                    accessKeys,
+                  )}
+                  className={cn(PICKER, 'max-w-40 shrink-0')}
+                >
+                  <Shield aria-hidden className="size-3.5 shrink-0" />
+                  {/* A phone and a narrow pane show the shield alone; its name says the words. */}
+                  <span className="truncate max-[760px]:hidden @max-[30rem]/composer:hidden">
+                    {accessShort}
+                  </span>
+                  <ChevronDown aria-hidden className={CHEVRON} />
+                </button>
+              </PopoverTrigger>
+            ) : null}
+            <PopoverContent
+              side="top"
+              align="start"
+              className="w-80 max-w-[calc(100vw-2rem)] p-3"
+            >
+              <div
+                data-testid="composer-access-panel"
+                className="flex flex-col items-start gap-2"
+              >
+                <SessionMode run={attached.run} />
+                {PERMISSION_CHOICES.filter((p) =>
+                  mayChoosePermission(p, can('sessions:run:admin')),
+                ).map((p) => (
+                  <Button
+                    key={p}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={
+                      (accessChoice ?? attached.run.permission_mode) ===
+                      (PERMISSION_MODE[p] || 'dontAsk')
+                    }
+                    disabled={
+                      sending ||
+                      isWorkBound(attached.run) ||
+                      !accessRestriction.allows(PERMISSION_NAME[p])
+                    }
+                    title={accessRestriction.reason}
+                    onClick={() =>
+                      setAccessChoice(PERMISSION_MODE[p] || 'dontAsk')
+                    }
+                    offlineOk
+                  >
+                    {t(`firstHour:permission.${p}`)}
+                  </Button>
+                ))}
+                <p className="text-caption text-muted-foreground">
+                  {t('nav:launcher.accessKeeps')}
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    useNewSessionDialog.getState().openAdvanced({
+                      ...sessionLaunch,
+                      model: attached.run.model_ref ?? '',
+                      effort: sessionEffort,
+                    })
+                  }
+                >
+                  {t('nav:launcher.newWithOtherAccess')}
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+          {/* PLAN CHANGES WHAT SEND DOES, SO IT IS NEVER HIDDEN WHILE IT IS ON: on a
+            phone it waits in More actions while it is off, and shows here, pressed,
+            while it is on; pressed off, it leaves and focus goes to that menu. */}
+          {!phone || planning ? (
+            <PlanToggle
+              planning={planning}
+              disabled={planDisabled}
+              reason={accessRestriction.reason}
+              onToggle={() => {
+                if (phone) moreRef.current?.focus()
+                togglePlan()
+              }}
+            />
+          ) : null}
+          {/* THE RAW LINE IS A DEVELOPER'S TOOL: one NDJSON line to the tool's stdin. A
+            production console does not show it (the CLI and the API keep it), and it
+            carries its own name, not "Advanced". */}
+          {import.meta.env.DEV ? (
+            <AdvancedDisclosure label={t('nav:launcher.rawLine')}>
+              <div className="absolute inset-x-0 bottom-full z-20 mb-1 flex flex-col gap-2 rounded-md border border-border bg-elevated p-2 shadow-lg">
+                <p className="text-caption text-muted-foreground">
+                  {t('nav:launcher.advancedHint')}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={wire}
+                    onChange={(e) => setWire(e.target.value)}
+                    placeholder={t('nav:launcher.wirePlaceholder')}
+                    aria-label={t('nav:launcher.wireAria')}
+                    data-testid="composer-wire-input"
+                    disabled={!runLive || sending}
+                    mono
+                    className="h-8 min-w-0 flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0"
+                    disabled={wireReason !== null}
+                    aria-describedby={wireReason ? wireReasonId : undefined}
+                    onClick={sendWire}
+                    data-testid="composer-wire-send"
+                  >
+                    {t('nav:launcher.send')}
+                  </Button>
+                </div>
+                {wireReason && (
+                  <p
+                    id={wireReasonId}
+                    className="text-caption text-muted-foreground"
+                  >
+                    {t(`agentops:${wireReason}`)}
+                  </p>
+                )}
+              </div>
+            </AdvancedDisclosure>
+          ) : null}
+          {/* SEND IS THE SHARED ICON BUTTON, ROUND: 34 px, 44 px on a phone. Orange only
+            while there is something to send (the one primary action of the thread), a
+            quiet ghost otherwise. It is never dashed: a control that cannot act says so
+            by being quiet, and why in its name. */}
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <ContextControls
+              run={attached.run}
+              busy={sending}
+              beforeSend={compactBeforeSend}
+              onBeforeSend={setCompactBeforeSend}
+              onCompact={() => {
+                if (!canWrite || sending || attached.run.state !== 'idle')
+                  return
+                sendMutation.mutate({
+                  run: attached.run.run_ref,
+                  value: '/compact',
+                  asWire: false,
+                  compactOnly: true,
+                  tenant: activeTenant,
+                })
+              }}
+              more={phone ? moreActions : undefined}
+            >
+              {phone
+                ? undefined
+                : (close) => (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-start"
+                      disabled={stashDisabled || !hasDraft}
+                      data-testid="composer-stash"
+                      onClick={() => {
+                        stashOrRestore()
+                        close()
+                      }}
+                    >
+                      {t('nav:launcher.stash')}
+                      <span className="ms-auto text-text-3">{stashChord}</span>
+                    </Button>
+                  )}
+            </ContextControls>
+            {/* THE VOICE IS ANOTHER WAY TO WRITE THE MESSAGE: beside the one that sends it. */}
+            {Dictation && canDictate ? (
+              <Dictation.DictateButton
+                disabled={!runLive || sending}
+                field={fieldRef}
+                onText={(text) =>
+                  changeTurn(Dictation.joinDictation(turnRef.current, text))
+                }
+              />
+            ) : null}
+            <StopButton turn={turnInterrupt} />
+            <Button
+              type="button"
+              variant={
+                canDecline
+                  ? 'danger'
+                  : hasText && sendReason === null
+                    ? 'primary'
+                    : 'ghost'
+              }
+              size={canDecline ? 'base' : 'icon'}
+              className="max-w-full rounded-full disabled:border-solid disabled:border-transparent"
+              disabled={sendReason !== null}
+              aria-label={
+                canDecline
+                  ? t('sessions:approval.declineSend')
+                  : t('nav:launcher.send')
+              }
+              aria-describedby={sendReason ? sendReasonId : undefined}
+              title={
+                sendReason
+                  ? t(`agentops:${sendReason}`)
+                  : `${approvalId ? t('sessions:approval.declineSend') : t('nav:launcher.send')} ${sendKey === 'modEnter' ? mod : '⏎'}`
+              }
+              onClick={() => void sendSentence()}
+              data-testid="composer-send"
+            >
+              {canDecline ? t('sessions:approval.declineSend') : <ArrowUp />}
+            </Button>
+          </div>
+          {sendReason ? (
+            <span id={sendReasonId} className="sr-only">
+              {notLive ?? t(`agentops:${sendReason}`)}
+            </span>
+          ) : null}
         </div>
-        {sendReason ? (
-          <span id={sendReasonId} className="sr-only">
-            {notLive ?? t(`agentops:${sendReason}`)}
-          </span>
-        ) : null}
       </div>
     </div>
   )
-  // DOCKED: the card sits at the foot of the thread, in the transcript's own column.
+  // DOCKED: the card sits at the foot of the thread, in the transcript's own column,
+  // 780 px as the drawing has it.
   return frame === 'docked' ? (
     <div className="shrink-0 px-4 pt-2 pb-4">
-      <div className="mx-auto w-full max-w-[760px]">{card}</div>
+      <div className="mx-auto w-full max-w-[780px]">{card}</div>
     </div>
   ) : (
     card

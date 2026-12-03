@@ -1,17 +1,22 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/modulespec"
-	"github.com/olivaresai/olivares/modules/recording"
+	"github.com/olivaresai/olivares/modules/governance"
 )
 
 // The module profile is the set of modules this node runs: the administrator's
@@ -45,6 +50,95 @@ func standardModuleSelection() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// freshModuleSelection is the selection a new installation saves at the edition its license
+// entitles: the standard one plus the catalog modules this edition names for that edition
+// (thisEdition.freshInstallModules). A name the catalog does not hold is dropped, so an
+// edition port cannot stop a first boot.
+func freshModuleSelection(licensed string) []string {
+	out := standardModuleSelection()
+	if thisEdition.freshInstallModules != nil {
+		for _, name := range thisEdition.freshInstallModules(licensed) {
+			if _, ok := moduleCatalog[name]; ok && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// freshModuleSelectionAt is freshModuleSelection for a first boot: it reads the license the
+// binary resolves by its own precedence (flag, environment, the data directory's file), and
+// only when the edition has a port, so a build with none reads no license here.
+func freshModuleSelectionAt(dataDir, licenseFile string, getenv func(string) string) []string {
+	if thisEdition.freshInstallModules == nil {
+		return standardModuleSelection()
+	}
+	return freshModuleSelection(licensedEditionAt(dataDir, licenseFile, getenv))
+}
+
+// licensedEditionAt is the edition the license resolved from these sources entitles now, as
+// the engine would read it at boot: Community when there is none, when it cannot be read or
+// verified, or when it has lapsed.
+func licensedEditionAt(dataDir, licenseFile string, getenv func(string) string) string {
+	src, err := resolveLicense(licenseFile, dataDir, getenv)
+	if err != nil {
+		return license.EditionCommunity
+	}
+	d := newDataDirLicenseHolder(dataDir, src, time.Now, slog.New(slog.NewTextHandler(io.Discard, nil))).display()
+	return licensedEditionOf(d)
+}
+
+// licensedEditionOf is the edition a license display entitles: Community unless it is a
+// verified, live license.
+func licensedEditionOf(d licenseDisplay) string {
+	if !d.verified {
+		return license.EditionCommunity
+	}
+	return d.lic.Edition(license.Status(d.status))
+}
+
+// licensedModulesToAdd is what applying a license adds to selected: the modules the edition
+// names at the edition the license entitles, while the non-Community-optional selection is
+// still the standard default (so enabling an extra Community module like ocr never blocks
+// additive Engineer/Business first-day auto-enablement), and only those it does not already
+// hold. A selection where an administrator changed standard or paid modules is never added to.
+func licensedModulesToAdd(selected []string, licensed string) []string {
+	if thisEdition.freshInstallModules == nil || !sameModules(withoutOptionalCommunity(selected), standardModuleSelection()) {
+		return nil
+	}
+	var add []string
+	for _, name := range freshModuleSelection(licensed) {
+		if !slices.Contains(selected, name) {
+			add = append(add, name)
+		}
+	}
+	return add
+}
+
+// withoutOptionalCommunity drops optional Community modules (such as ocr or claude-agents)
+// from sel, keeping every standard module and every paid-edition module. Turning on an
+// optional Community module never counts as customizing the paid module profile when a
+// commercial license is later applied.
+func withoutOptionalCommunity(sel []string) []string {
+	out := make([]string, 0, len(sel))
+	for _, name := range sel {
+		if spec, ok := moduleCatalog[name]; ok && spec.Edition == license.EditionCommunity && !spec.Standard {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// sameModules reports whether a and b name the same modules, in any order.
+func sameModules(a, b []string) bool {
+	x, y := slices.Clone(a), slices.Clone(b)
+	sort.Strings(x)
+	sort.Strings(y)
+	return slices.Equal(slices.Compact(x), slices.Compact(y))
 }
 
 // allModuleSelection selects every module in the catalog.
@@ -187,6 +281,35 @@ func (p moduleProfile) ActiveNames() []string {
 // ActivatedBy names the active activation add-ons that run name, sorted.
 func (p moduleProfile) ActivatedBy(name string) []string { return slices.Clone(p.activatedBy[name]) }
 
+// bootBoundModules are the modules whose wiring the engine builds once, when it
+// starts: eventing (communication custody and the work sink). Turning one on or off
+// in a running engine would report it running with nothing wired, so such a change
+// waits for the next start. Eventing runs on every new installation, so nobody has
+// to turn it on.
+var bootBoundModules = []string{"eventing"}
+
+// routedInference reports whether sessions route their model calls through the
+// inference proxy (inferenceRoutingPosture, OLIVARES_SESSION_RUNTIME_BASE_URL).
+// Tests replace it.
+var routedInference = func() bool { return inferenceRoutingPosture(osGetenv) == inferenceRouted }
+
+// bootBoundChange names the modules a change between two profiles turns on or off
+// that the running engine cannot follow live: the boot-bound modules, and the
+// inference proxy going off while sessions route their model calls through it
+// (their next call would fail mid-turn), which waits for the next start too.
+func bootBoundChange(have, want moduleProfile) []string {
+	var out []string
+	for _, name := range bootBoundModules {
+		if have.Active(name) != want.Active(name) {
+			out = append(out, name)
+		}
+	}
+	if have.Active("inferenceproxy") && !want.Active("inferenceproxy") && routedInference() {
+		out = append(out, "inferenceproxy")
+	}
+	return out
+}
+
 // sameActive reports whether two profiles run the same modules.
 func (p moduleProfile) sameActive(q moduleProfile) bool {
 	return slices.Equal(p.ActiveNames(), q.ActiveNames())
@@ -211,54 +334,71 @@ func (p moduleProfile) requiredBy(name string) []string {
 // that requires them keeps its value.
 func (set moduleSet) running(p moduleProfile) moduleSet {
 	r := set
-	if !p.Active("compliance") {
-		r.compliance = nil
-	}
+	r.complianceSet = r.complianceSet.forProfile(p)
 	if !p.Active("recording") {
 		r.recorder = nil
 	}
-	if !p.Active("eventing") {
-		r.eventing = nil
-	}
+	r.eventingWiring = r.eventingWiring.forProfile(p)
+	r.skillsWiring = r.skillsWiring.forProfile(p)
 	if !p.Active("orchestration") {
 		r.orchestration = nil
-	}
-	if !p.Active("notify") {
-		r.notify = nil
-	}
-	if !p.Active("siemforward") {
-		r.siemforward = nil
 	}
 	if !p.Active("finops") {
 		r.finops = nil
 		r.finopsBackstop = nil
 	}
-	if !p.Active("models") {
-		r.models = nil
-	}
+	r.modelsWiring = r.modelsWiring.forProfile(p)
 	if !p.Active("inferenceproxy") {
 		r.inferenceProxy = nil
 	}
 	if !p.Active("knowledge") {
 		r.knowledge = nil
 	}
-	if !p.Active("reporting") {
-		r.reporting = nil
-	}
-	if !p.Active("inventory") {
-		r.inventory = nil
-	}
+	r.reportingSet = r.reportingSet.forProfile(p)
 	if !p.Active("gitpublish") {
 		r.gitpublish = nil
 	}
+	r.withheldModules = r.withheldModules.forProfile(p)
 	return r
 }
 
-// sessionRecorderOf keeps a module that does not run out of the API's route
-// recorder: a nil *recording.Module would be a non-nil interface.
-func sessionRecorderOf(rec *recording.Module) api.SessionRecorder {
+// privilegedRecorder is what the composition holds of privileged-session recording
+// (Business, EDITIONS.md O3): the API's route recorder, governance's break-glass gate,
+// and the namespaces it may record. A Community build holds none: its recorder is nil
+// (wire_recording_noenterprise.go), the licensed build's is the recording module
+// (recording.go).
+type privilegedRecorder interface {
+	api.SessionRecorder
+	governance.RecordingGate
+	UseKnownNamespaces(known []string)
+}
+
+// sessionRecorderOf is the API's route recorder: the recorder behind the live profile
+// (on), so turning recording on or off applies to the next call with no restart. A nil
+// recorder gives an untyped nil, never a non-nil interface around a nil module.
+func sessionRecorderOf(rec privilegedRecorder, on func(namespace string) bool) api.SessionRecorder {
 	if rec == nil {
 		return nil
 	}
-	return rec
+	return liveSessionRecorder{rec: rec, on: on}
+}
+
+// liveSessionRecorder gates a call through rec only while recording runs; while it
+// does not, every call is unrecorded, as on an engine started without it. Record
+// follows the decision its Gate returned, so a call gated while recording ran keeps
+// its frame even if recording is turned off before the call completes.
+type liveSessionRecorder struct {
+	rec api.SessionRecorder
+	on  func(namespace string) bool
+}
+
+func (r liveSessionRecorder) Gate(ctx context.Context, call api.RecordedCall) (api.RecordingDecision, error) {
+	if !r.on("recording") {
+		return api.RecordingDecision{}, nil
+	}
+	return r.rec.Gate(ctx, call)
+}
+
+func (r liveSessionRecorder) Record(ctx context.Context, call api.RecordedCall, dec api.RecordingDecision, res api.RecordedResult) error {
+	return r.rec.Record(ctx, call, dec, res)
 }

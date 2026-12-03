@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -42,8 +42,8 @@ describe('networkErrorText', () => {
   it('over http the engine does not answer: unreachable, as before', () => {
     openedAs('http://localhost:8080/login')
     const text = networkErrorText(i18n.t)
-    expect(text.title).toBe('Control plane unreachable')
-    expect(text.line).toBe('Control plane unreachable')
+    expect(text.title).toBe('Server unreachable')
+    expect(text.line).toBe('Server unreachable')
     expect(text.description).toMatch(/engine is running/i)
   })
 
@@ -63,13 +63,13 @@ describe('QueryErrorState on a NetworkError', () => {
   it('over http says the control plane is unreachable', () => {
     openedAs('http://localhost:8080/')
     renderIntel(<QueryErrorState error={new NetworkError('down')} />)
-    expect(screen.getByText('Control plane unreachable')).toBeInTheDocument()
+    expect(screen.getByText('Server unreachable')).toBeInTheDocument()
   })
 
   it('over https names the certificate instead', () => {
     openedAs('https://192.168.8.17:8443/')
     renderIntel(<QueryErrorState error={new NetworkError('down')} />)
-    expect(screen.queryByText('Control plane unreachable')).toBeNull()
+    expect(screen.queryByText('Server unreachable')).toBeNull()
     expect(screen.getByText(/tls\.crt\.ca/)).toBeInTheDocument()
   })
 })

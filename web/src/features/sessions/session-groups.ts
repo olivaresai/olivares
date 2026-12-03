@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -55,6 +55,39 @@ export interface WorkGroup {
  */
 export function groupOf(s: UnifiedSession): WorkGroupId {
   return sessionDisplayState(s).group
+}
+
+/** The groups of the Sessions table, in the order they are read. */
+export const TABLE_GROUPS = [
+  'attention',
+  'active',
+  'paused',
+  'settled',
+] as const
+export type TableGroupId = (typeof TABLE_GROUPS)[number]
+
+/**
+ * The table's group of a session: the rail's Needs you and Working, then Paused (what a
+ * provider limit or a scheduled resume holds, by the one status every list says), then the
+ * rest as Earlier. The same engine facts decide it as the rail's sections; nothing is guessed.
+ */
+export function tableGroupOf(s: UnifiedSession): TableGroupId {
+  const state = sessionDisplayState(s)
+  if (state.group === 'attention' || state.group === 'active')
+    return state.group
+  return state.status === 'paused' ? 'paused' : 'settled'
+}
+
+/** The sessions in the table's group order. A stable sort: inside a group they keep the
+ * incoming order, and the list given is not changed. */
+export function byTableGroup<T extends UnifiedSession>(
+  sessions: readonly T[],
+): T[] {
+  const rank = (s: T) => TABLE_GROUPS.indexOf(tableGroupOf(s))
+  return sessions
+    .map((s, index) => ({ s, index, rank: rank(s) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ s }) => s)
 }
 
 /**
@@ -209,6 +242,54 @@ export function gatherWorkspaces(
     .map(({ s }) => s)
 }
 
+/** The sections of sessions that finished: Done today, and Earlier. Show finished draws
+ * them or leaves them out. */
+export function isFinishedGroup(id: RailGroupId): boolean {
+  return id === 'today' || id === 'settled'
+}
+
+/**
+ * Whether a session FINISHED: it is Done or Failed, or the person marked it done. The
+ * finished sections also hold sessions that only sit at rest (an observed one that is Idle,
+ * a Paused one), and those are not finished: Show finished neither hides nor counts them.
+ */
+export function isFinishedSession(s: UnifiedSession): boolean {
+  if (isMarkedDone(s)) return true
+  const { status, rail } = sessionDisplayState(s)
+  // A live run that answered its turn says Done on its badge, but its process runs and it
+  // waits for its person: it is at rest, not finished, so Show finished never hides it.
+  if (rail === 'idle') return false
+  return status === 'done' || status === 'failed'
+}
+
+/** How many sessions the finished sections hold that finished. */
+export function finishedCount(groups: readonly WorkGroup[]): number {
+  return groups
+    .filter((g) => isFinishedGroup(g.id))
+    .reduce((sum, g) => sum + g.sessions.filter(isFinishedSession).length, 0)
+}
+
+/**
+ * The groups with the finished sessions taken out, as Show finished off leaves them. A
+ * session `keep` names stays: the one the person has open has a row to stand on, whatever
+ * state it is in.
+ */
+export function withoutFinished(
+  groups: readonly WorkGroup[],
+  keep?: (s: UnifiedSession) => boolean,
+): WorkGroup[] {
+  return groups.map((g) =>
+    isFinishedGroup(g.id)
+      ? {
+          ...g,
+          sessions: g.sessions.filter(
+            (s) => !isFinishedSession(s) || keep?.(s) === true,
+          ),
+        }
+      : g,
+  )
+}
+
 /** Every row in rail order, which is what an arrow key walks. The snoozed and archived
  * rows are not in it unless the rail is showing them: a session out of the list is not
  * where the screen opens either. The Working rows are in it unless the caller says its
@@ -221,8 +302,10 @@ export function railOrder(
   withSnoozed = false,
   withArchived = false,
   withWorking = true,
+  withFinished = true,
+  keep?: (s: UnifiedSession) => boolean,
 ): UnifiedSession[] {
-  return groups
+  return (withFinished ? groups : withoutFinished(groups, keep))
     .filter(
       (g) =>
         (withSnoozed || g.id !== 'snoozed') &&

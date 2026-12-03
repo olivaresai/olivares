@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -251,6 +251,10 @@ func upgradePreflightNeeds(reg *registry, cfg upgradePreflightConfig, blindingWi
 		[]string{dialect.ControlRolloutStateTable}, sel, upd)
 	add("rollout transitions (store.SetRolloutMode append via the app pool)", false,
 		[]string{dialect.ControlRolloutTransitionTable}, sel, ins)
+	// The recording frame release relation is OWNER-ONLY too, and correctly absent: the
+	// application pool never touches it. A release is written by the release routine, which
+	// runs as the purge role, and the application role holds only EXECUTE on that routine
+	// (recordingframerelease.go).
 
 	// The audit spool counter, only when a budget makes it run at all.
 	if cfg.spoolBudgeted {
@@ -850,10 +854,16 @@ WHERE n.nspname = $1 AND c.relname = $2`, dialect.EngineSchema, name).Scan(&pres
 // covered — so the ceremony this contract promises could not actually be completed
 // without future-object defaults. Materializing it in the schema phase closes that, and
 // sharing the statement is what keeps the two paths from drifting into two shapes.
+func leaderEpochDDL() string {
+	return fmt.Sprintf(
+		`CREATE TABLE IF NOT EXISTS %s (id INTEGER PRIMARY KEY, epoch BIGINT NOT NULL, holder TEXT NOT NULL, acquired_at TEXT NOT NULL)`,
+		leaderEpochTable,
+	)
+}
+
 func ensureLeaderEpochRelation(ctx context.Context, ex dialect.Execer) error {
 	dia, _ := dialect.New(store.EnginePostgres)
-	return migrate.Apply(ctx, ex, dia, "schema_migrations_leader", []migrate.Migration{{
-		Version: 1, Name: "leader_epoch", Stmts: []string{fmt.Sprintf(
-			`CREATE TABLE IF NOT EXISTS %s (id INTEGER PRIMARY KEY, epoch BIGINT NOT NULL, holder TEXT NOT NULL, acquired_at TEXT NOT NULL)`, leaderEpochTable)},
+	return migrate.ApplyBatch(ctx, ex, dia, "schema_migrations_leader", []migrate.Migration{{
+		Version: 1, Name: "leader_epoch", Stmts: []string{leaderEpochDDL()},
 	}})
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,8 +15,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/license/aptrefresh"
 	"github.com/olivaresai/olivares/core/license/dnfrefresh"
+	"github.com/olivaresai/olivares/core/license/entitledrepo"
 )
 
 // cmd_license_connect.go is `olivares license connect`: the installed client of connect-v1.
@@ -38,7 +40,7 @@ const connectTimeout = 60 * time.Second
 func (f *connectCommonFlags) register(cmd *cobra.Command) {
 	fl := cmd.Flags()
 	fl.StringVar(&f.dataDir, "data-dir", "", "data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
-	fl.StringVar(&f.endpoint, "endpoint", "", "licensing service origin (default "+defaultConnectEndpoint+" on first use; afterwards the one recorded in the data directory)")
+	fl.StringVar(&f.endpoint, "endpoint", "", "licensing service origin (default on first use: the origin in "+imageLicensingEndpointFile+" when the image has one, else "+defaultConnectEndpoint+"; afterwards the one recorded in the data directory)")
 	fl.StringVar(&f.license, "license", "", "explicit license path the engine is started with; a connected credential is refused while it outranks the data directory")
 	fl.DurationVar(&f.timeout, "timeout", connectTimeout, "overall network timeout")
 }
@@ -60,8 +62,8 @@ func (f *connectIdentifierFlags) register(cmd *cobra.Command) {
 	fl.StringVar(&f.evidence, "evidence", "", "purchase credential to present (file, or - for stdin; default the installed license, which may be expired)")
 }
 
-func validConnectIdentifier(s string, max int) bool {
-	return s != "" && len(s) <= max && !strings.ContainsAny(s, " \t\r\n/")
+func validConnectIdentifier(s string, limit int) bool {
+	return s != "" && len(s) <= limit && !strings.ContainsAny(s, " \t\r\n/")
 }
 
 // newState builds the first state of a data directory from the identifier flags.
@@ -118,10 +120,17 @@ func openConnectRun(f *connectCommonFlags, create func(endpoint string) (*connec
 	if err != nil {
 		return nil, err
 	}
+	// Run by root, what this command writes in the data directory is given to the
+	// account that owns it when the store closes; another account is refused here.
+	handover, err := dataowner.Begin(dir, "olivares license connect …")
+	if err != nil {
+		return nil, err
+	}
 	store, err := openConnectStore(dir, time.Now)
 	if err != nil {
-		return nil, connectExit(err)
+		return nil, connectExit(handover.Finish(nil, err))
 	}
+	store.handover = handover
 	fail := func(err error) (*connectRun, error) {
 		_ = store.Close()
 		return nil, connectExit(err)
@@ -130,13 +139,17 @@ func openConnectRun(f *connectCommonFlags, create func(endpoint string) (*connec
 	if err != nil {
 		return fail(err)
 	}
+	source := endpointSourceStored
 	if st == nil {
 		if create == nil {
 			return fail(errConnectNoState)
 		}
 		raw := f.endpoint
+		source = endpointSourceFlag
 		if raw == "" {
-			raw = defaultConnectEndpoint
+			if raw, source, err = defaultLicensingEndpoint(); err != nil {
+				return fail(err)
+			}
 		}
 		ep, err := newConnectEndpoint(raw, f.timeout)
 		if err != nil {
@@ -163,7 +176,7 @@ func openConnectRun(f *connectCommonFlags, create func(endpoint string) (*connec
 	if err != nil {
 		return fail(err)
 	}
-	return &connectRun{store: store, st: st, ep: ep, dataDir: dir, licenseExplicit: f.license, getenv: osGetenv, now: time.Now}, nil
+	return &connectRun{store: store, st: st, ep: ep, endpointSource: source, dataDir: dir, licenseExplicit: f.license, getenv: osGetenv, now: time.Now}, nil
 }
 
 func renderConnect(cmd *cobra.Command, rep connectReport) error {
@@ -290,7 +303,7 @@ func licenseConnectAptRefreshCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "apt-refresh",
-		Short:       "Obtain this cycle's APT download credential by proof of possession and hand it to the appliance helper",
+		Short:       "Obtain the APT download credential by proof of possession and write the entitled repository, or hand it to the appliance helper",
 		Long: "apt-refresh proves possession of the bound key over a one-use challenge and obtains the download\n" +
 			"credential with which APT on this appliance fetches its entitled security packages. It uses no owner\n" +
 			"evidence, portal session or provider credential. --cycle is the appliance helper's cycle, exactly 32\n" +
@@ -298,12 +311,22 @@ func licenseConnectAptRefreshCmd() *cobra.Command {
 			"It prints no credential and writes only the handoff of its cycle, " + aptrefresh.HandoffDir + "/<cycle>.json,\n" +
 			"a directory compiled into the product; it writes neither the installed license nor ota.token. It exits 0\n" +
 			"only when a credential was issued; otherwise the handoff names the outcome. A lost answer keeps the\n" +
-			"operation pending, and the next cycle repeats it and receives the same credential.",
-		Example:      "  olivares license connect apt-refresh --data-dir /var/lib/olivares --cycle 0123456789abcdef0123456789abcdef",
+			"operation pending, and the next cycle repeats it and receives the same credential.\n\n" +
+			"Without --cycle it is the purchaser's run on a plain host, as root, with the service's --data-dir: it creates\n" +
+			"the handoff directory for the owner of the data directory, runs the step above as that user, and writes\n" +
+			entitledrepo.APTSources + " and its credential, root-only (0600),\n" +
+			"in " + entitledrepo.APTAuth + ". The package repository's public key must be at " + entitledrepo.APTKey + " first.\n" +
+			"Each file is replaced atomically and never through a symbolic link; running it again replaces them with\n" +
+			"the current credential, which is valid for 24 hours. Not as root, it refuses (exit 2) before any other step.",
+		Example: "  sudo olivares license connect apt-refresh --data-dir /var/lib/olivares\n" +
+			"  olivares license connect apt-refresh --data-dir /var/lib/olivares --cycle 0123456789abcdef0123456789abcdef",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Before any network call, state read, operation change or file write.
+			if !cmd.Flags().Changed("cycle") {
+				return installEntitledRepository(cmd, aptRepoFormat(), dataDir, liveRepoHost())
+			}
 			if err := aptrefresh.CheckCycle(cycle); err != nil {
 				return exitcode.New(exitcode.Usage, err)
 			}
@@ -323,7 +346,7 @@ func licenseConnectAptRefreshCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
-	cmd.Flags().StringVar(&cycle, "cycle", "", "the appliance helper's cycle: exactly 32 lowercase hexadecimal characters")
+	cmd.Flags().StringVar(&cycle, "cycle", "", "the appliance helper's cycle: exactly 32 lowercase hexadecimal characters; without it, the purchaser's run as root")
 	return cmd
 }
 
@@ -334,7 +357,7 @@ func licenseConnectDnfRefreshCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "dnf-refresh",
-		Short:       "Obtain this cycle's DNF download credential by proof of possession and hand it to the appliance helper",
+		Short:       "Obtain the DNF download credential by proof of possession and write the entitled repository, or hand it to the appliance helper",
 		Long: "dnf-refresh proves possession of the bound key over a one-use challenge and obtains the download\n" +
 			"credential with which DNF on this appliance fetches its entitled packages. It uses no owner\n" +
 			"evidence, portal session or provider credential. --cycle is the appliance helper's cycle, exactly 32\n" +
@@ -342,11 +365,21 @@ func licenseConnectDnfRefreshCmd() *cobra.Command {
 			"It prints no credential and writes only the handoff of its cycle, " + dnfrefresh.HandoffDir + "/<cycle>.json,\n" +
 			"a directory compiled into the product; it writes neither the installed license nor ota.token. It exits 0\n" +
 			"only when a credential was issued; otherwise the handoff names the outcome. A lost answer keeps the\n" +
-			"operation pending, and the next cycle repeats it and receives the same credential.",
-		Example:      "  olivares license connect dnf-refresh --data-dir /var/lib/olivares --cycle 0123456789abcdef0123456789abcdef",
+			"operation pending, and the next cycle repeats it and receives the same credential.\n\n" +
+			"Without --cycle it is the purchaser's run on a plain host, as root, with the service's --data-dir: it creates\n" +
+			"the handoff directory for the owner of the data directory, runs the step above as that user, and writes\n" +
+			entitledrepo.DNFRepo + ", root-only (0600) as it holds the\n" +
+			"credential. The package repository's public key must be at " + entitledrepo.DNFKey + " first.\n" +
+			"Each file is replaced atomically and never through a symbolic link; running it again replaces them with\n" +
+			"the current credential, which is valid for 24 hours. Not as root, it refuses (exit 2) before any other step.",
+		Example: "  sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares\n" +
+			"  olivares license connect dnf-refresh --data-dir /var/lib/olivares --cycle 0123456789abcdef0123456789abcdef",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !cmd.Flags().Changed("cycle") {
+				return installEntitledRepository(cmd, dnfRepoFormat(), dataDir, liveRepoHost())
+			}
 			if err := dnfrefresh.CheckCycle(cycle); err != nil {
 				return exitcode.New(exitcode.Usage, err)
 			}
@@ -366,7 +399,7 @@ func licenseConnectDnfRefreshCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
-	cmd.Flags().StringVar(&cycle, "cycle", "", "the appliance helper's cycle: exactly 32 lowercase hexadecimal characters")
+	cmd.Flags().StringVar(&cycle, "cycle", "", "the appliance helper's cycle: exactly 32 lowercase hexadecimal characters; without it, the purchaser's run as root")
 	return cmd
 }
 

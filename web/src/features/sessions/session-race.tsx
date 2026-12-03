@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -9,18 +9,20 @@ import {
 } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { agentOpsApi } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { currentControlFence } from '@/features/agentops/work-fence'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import { formatMicroUsd } from '@/lib/format'
 import { useStepUpOwner, type StepUpAttempt } from '@/stores/step-up'
 import { SessionBranchChanges } from './session-branch-changes'
 import { SessionChanges } from './session-changes'
 import { SessionGit } from './session-git'
+import { runLabel } from './provenance'
 import './i18n'
 
 export function SessionRace({ refs }: { refs: string[] }) {
@@ -83,16 +85,20 @@ function RacePanel({ refs }: { refs: string[] }) {
     mutationFn: async ({
       winner,
       attempt,
+      tenant,
     }: {
       winner: RunDTO
       attempt: StepUpAttempt
+      /** The tenant Keep was confirmed in; the attempt's guard also refuses a
+       * resume after a switch. */
+      tenant: string | null
     }) => {
       const guard = () => {
         attempt.dispatchGuard()
         if (!valid || !mayKeep) throw new Error(t('race.invalid'))
       }
       const options = {
-        tenant: activeTenant,
+        tenant,
         signal: attempt.signal,
         dispatchGuard: guard,
         sessionEffects: attempt.sessionEffects,
@@ -159,12 +165,12 @@ function RacePanel({ refs }: { refs: string[] }) {
                 className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3"
               >
                 <h2 className="break-words text-body font-semibold">
-                  <a
+                  <AppLink
                     className="underline underline-offset-2"
-                    href={`/agentops?session=run:${encodeURIComponent(run.run_ref)}`}
+                    href={`/sessions?session=run:${encodeURIComponent(run.run_ref)}`}
                   >
-                    {run.name || run.provider_driver || run.run_ref}
-                  </a>
+                    {runLabel(run)}
+                  </AppLink>
                 </h2>
                 <p
                   title={t('meter.costTitle')}
@@ -208,7 +214,7 @@ function RacePanel({ refs }: { refs: string[] }) {
         }}
         title={t('race.keep')}
         description={t('race.confirm', {
-          name: selected?.name || selected?.run_ref,
+          name: selected ? runLabel(selected) : '',
         })}
         confirmLabel={t('race.confirmKeep')}
         pending={keep.isPending}
@@ -216,7 +222,11 @@ function RacePanel({ refs }: { refs: string[] }) {
         tone="danger"
         onConfirm={() => {
           if (selected && valid && mayKeep)
-            keep.mutate({ winner: selected, attempt: captureOwner().begin() })
+            keep.mutate({
+              winner: selected,
+              attempt: captureOwner().begin(),
+              tenant: activeTenant,
+            })
         }}
       >
         {keep.isError ? (
@@ -240,7 +250,7 @@ function RaceEdits({ run }: { run: RunDTO }) {
       {open ? (
         <>
           <SessionChanges run={run} />
-          <SessionGit run={run} />
+          <SessionGit run={run} variant="lane" />
         </>
       ) : null}
     </details>

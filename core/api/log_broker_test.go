@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -197,7 +197,7 @@ func TestLogBroker_Subscribe(t *testing.T) {
 		if entry.Message != "test message" {
 			t.Errorf("message = %q, want 'test message'", entry.Message)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for entry")
 	}
 }
@@ -218,7 +218,7 @@ func TestLogBroker_SubscribeLevelFilter(t *testing.T) {
 		if entry.Level != "WARN" {
 			t.Errorf("level = %q, want WARN", entry.Level)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for warn entry")
 	}
 
@@ -244,7 +244,7 @@ func TestLogBroker_SubscribeExactLevelSet(t *testing.T) {
 		if entry.Level != "ERROR" {
 			t.Fatalf("level = %q, want ERROR", entry.Level)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for exact-set entry")
 	}
 	select {
@@ -269,7 +269,7 @@ func TestLogBroker_SubscribeModuleSubstring(t *testing.T) {
 		if entry.Message != "matched" {
 			t.Fatalf("module-filtered entry = %+v, want matched", entry)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for module substring match")
 	}
 	select {
@@ -372,7 +372,7 @@ func TestLogBroker_CaptureLevelGatesRingAndSubscribers(t *testing.T) {
 		if entry.Message != "captured" {
 			t.Fatalf("published entry = %+v, want captured WARN", entry)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for captured WARN")
 	}
 	select {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package modelprovider
@@ -137,7 +137,7 @@ func chatEndpointValid(endpoint string, allowHTTP bool) bool {
 	}
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Opaque != "" || u.Hostname() == "" || u.User != nil ||
-		(u.Scheme != "https" && !(allowHTTP && u.Scheme == "http")) {
+		(u.Scheme != "https" && (!allowHTTP || u.Scheme != "http")) {
 		return false
 	}
 	if strings.HasSuffix(u.Host, ":") {
@@ -164,8 +164,8 @@ func chatBearerValid(token string) bool {
 			padding = true
 			continue
 		}
-		if padding || !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
-			c >= '0' && c <= '9' || strings.ContainsRune("-._~+/", c)) {
+		if padding || ((c < 'a' || c > 'z') && (c < 'A' || c > 'Z') &&
+			(c < '0' || c > '9') && !strings.ContainsRune("-._~+/", c)) {
 			return false
 		}
 		content = true

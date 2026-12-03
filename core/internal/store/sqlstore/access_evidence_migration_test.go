@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -1180,14 +1180,16 @@ func TestPublicV268ProductBaselineHasACompiledAccessEvidenceEdge(t *testing.T) {
 
 	// THIS binary's product census is the published one plus exactly the four
 	// access-evidence relations. Building it here, rather than asserting it, is what
-	// makes the comparison below a measurement of the delta.
+	// makes the comparison below a measurement of the delta. The published census holds
+	// recording_frame, so this binary stands at 31, edition 7 with the recording frame
+	// guard (DR): the published release crosses 4 -> 7 (access evidence) and 7 -> 31.
 	candidate := append(append([]string(nil), census.ProductCensus...), guardAccessEvidenceTables[:]...)
 	graph, err := buildGuardEditionGraph(candidate)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if graph.Current != 7 {
-		t.Fatalf("the candidate product census is edition %d, want 7", graph.Current)
+	if graph.Current != 31 {
+		t.Fatalf("the candidate product census is edition %d, want 31", graph.Current)
 	}
 	recorded, ok := graph.node(census.Manifest.CodeEpoch)
 	if !ok {
@@ -1204,9 +1206,9 @@ func TestPublicV268ProductBaselineHasACompiledAccessEvidenceEdge(t *testing.T) {
 	// The edge that carries it, and the fact that it is the ACCESS-EVIDENCE one: the
 	// published release already has the directory, communication and protocol deltas, so
 	// the only thing this upgrade adds is DA.
-	edge, err := graph.edge(census.Manifest.CodeEpoch, graph.Current)
+	edge, err := graph.edge(census.Manifest.CodeEpoch, 7)
 	if err != nil {
-		t.Fatalf("no compiled edge from the published edition to this one: %v", err)
+		t.Fatalf("no compiled edge from the published edition to 7: %v", err)
 	}
 	delta, err := guardEditionEdgeDelta(edge.From.CodeEpoch, edge.To.CodeEpoch)
 	if err != nil {
@@ -1218,6 +1220,16 @@ func TestPublicV268ProductBaselineHasACompiledAccessEvidenceEdge(t *testing.T) {
 	}
 	if !edge.authorizes(census.Manifest.Format, census.Manifest.CodeEpoch, recorded.Manifest.CodeSHA256) {
 		t.Fatal("the compiled edge does not authorize the published release's own recorded tuple")
+	}
+	// And from 7 to this binary, the DR reshape of the recording frame guard alone.
+	reshape, err := graph.edge(7, graph.Current)
+	if err != nil {
+		t.Fatalf("no compiled edge from 7 to %d: %v", graph.Current, err)
+	}
+	if len(reshape.Additions) != 0 || len(reshape.Reshapes) != 1 ||
+		reshape.Reshapes[0].To.Key.Relation != dialect.RecordingFrameTable {
+		t.Fatalf("7 -> %d adds %d relations and reshapes %d entries, want only the recording frame guard",
+			graph.Current, len(reshape.Additions), len(reshape.Reshapes))
 	}
 	// The base census is the same object on both sides, which is what `same-B` means.
 	publicGraph, err := buildGuardEditionGraph(census.ProductCensus)

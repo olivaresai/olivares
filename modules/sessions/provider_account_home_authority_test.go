@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -91,6 +91,7 @@ func TestProviderAccount_CreateAdmissionPrecedesFilesystem(t *testing.T) {
 					t.Fatal(err)
 				}
 				confined := f.member(t, admin, tenant, "confined@home.test", workspace)
+				f.m.rt.ProfileAccess = toolForPeople(t, f.harness, tenant, "claude", confined, admin)
 				// Assert the premise; a route-level refusal for an unrelated role is not a
 				// control of the original post-filesystem confinement defect.
 				principal, err := f.authr.Authenticate(ctx, confined)
@@ -116,6 +117,12 @@ func TestProviderAccount_CreateAdmissionPrecedesFilesystem(t *testing.T) {
 					denied := f.doJSON(http.MethodPost, base, confined, request, tenantHdr(tenant))
 					if denied.code != 403 {
 						t.Fatalf("confined create=%d %s", denied.code, denied.raw)
+					}
+					// Under flat RBAC the member holds the route's permission, so the refusal
+					// is the handler's: its own code, its message unchanged. (Under scoped
+					// grants the route refuses first, with forbidden.)
+					if e, _ := denied.body["error"].(map[string]any); !scoped && (e["code"] != "workspace_confined_account_writer" || e["message"] != "workspace confined account writer") {
+						t.Fatalf("confined create error = %s, want code workspace_confined_account_writer", denied.raw)
 					}
 					if !existing {
 						if _, err := os.Lstat(root); !os.IsNotExist(err) {
@@ -145,6 +152,7 @@ func TestProviderAccount_CreateAdmissionPrecedesFilesystem(t *testing.T) {
 				if _, limited := widePrincipal.ConfinedWorkspaceIn(tenant); limited || widePrincipal.Superadmin {
 					t.Fatal("positive control must be a tenant-wide member")
 				}
+				f.m.rt.ProfileAccess = toolForPeople(t, f.harness, tenant, "claude", confined, wide)
 				positive := f.doJSON(http.MethodPost, base, wide, request, tenantHdr(tenant))
 				if positive.code != 201 {
 					t.Fatalf("tenant-authorized create=%d %s", positive.code, positive.raw)

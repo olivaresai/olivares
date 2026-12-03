@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,7 +10,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalbridge"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
 	"github.com/olivaresai/olivares/connectors/redact"
 	"github.com/olivaresai/olivares/core/auth"
@@ -57,7 +57,9 @@ func (g managedSessionApprovalGate) Authorize(ctx context.Context, req mcpc.Tool
 		Tenant: g.tenant, Principal: g.principal,
 		Request: governance.ApprovalRequest{
 			SessionRef: g.principal.SessionIdentity, Action: "mcp.tool.call", SubjectKind: "tool",
-			SubjectRef:       approvalbridge.EncodeSubjectRef(g.principal.SessionRunRef, g.serverID+":"+req.PlanHash+":"+consumer),
+			// The session's credential carries its launcher: the person who decides its asks.
+			LaunchedBy:       managedMCPLauncher(g.principal),
+			SubjectRef:       approvalcore.EncodeSubjectRef(g.principal.SessionRunRef, g.serverID+":"+req.PlanHash+":"+consumer),
 			Reason:           reason,
 			ExpiresInSeconds: int64(managedMCPApprovalWait / time.Second),
 		},
@@ -77,4 +79,13 @@ func (g managedSessionApprovalGate) Authorize(ctx context.Context, req mcpc.Tool
 		return decision(a.Ref, mapMCPGateStatus(a.Status))
 	}
 	return decision(a.Ref, mcpc.StatusRejected)
+}
+
+// managedMCPLauncher is the launched_by of a session's MCP ask: the launching person's
+// user, the form the session's other requests carry, else the principal's actor.
+func managedMCPLauncher(p auth.Principal) string {
+	if !p.UserID.IsZero() {
+		return "user:" + p.UserID.String()
+	}
+	return p.Actor()
 }

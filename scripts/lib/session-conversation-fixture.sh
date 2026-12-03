@@ -1,12 +1,16 @@
 # shellcheck shell=bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Shared setup for the two live browser runners. ROOT/DATA belong to the caller;
 # seed after its demo login has resolved PORT, TOKEN and TENANT.
 
 prepare_conversation_fixture() {
-  mkdir -p "$DATA/claude-config" "$DATA/claude-home" "$DATA/ws"
+  # The session's folder lives under the engine's folder home, <data>/workspaces: the engine keeps
+  # the rest of its data directory for itself and registers only folders that exist.
+  CONVERSATION_FIXTURE_FOLDER="$DATA/workspaces/conversation-fixture"
+  export CONVERSATION_FIXTURE_FOLDER
+  mkdir -p "$DATA/claude-config" "$DATA/claude-home" "$CONVERSATION_FIXTURE_FOLDER"
   printf 'fixture-dummy-bearer-not-a-secret' >"$DATA/session-token"
   export OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$ROOT/web/e2e/fixtures/conversation-driver.py"
   export OLIVARES_SESSION_RUNTIME_TOKEN_FILE="$DATA/session-token"
@@ -17,7 +21,8 @@ prepare_conversation_fixture() {
 seed_conversation_fixture() {
   local fixture
   fixture="$(FIXTURE_TOKEN="$TOKEN" FIXTURE_TENANT="$TENANT" \
-    FIXTURE_DATA="$DATA" FIXTURE_BASE="http://127.0.0.1:$PORT" python3 - <<'PY'
+    FIXTURE_DATA="$DATA" FIXTURE_FOLDER="$CONVERSATION_FIXTURE_FOLDER" \
+    FIXTURE_BASE="http://127.0.0.1:$PORT" python3 - <<'PY'
 import json
 import os
 import urllib.request
@@ -45,7 +50,7 @@ profile = post("provider-profiles", {
     "display_name": "Fixture Claude",
 })
 workspace = post("workspaces", {
-    "name": "Conversation fixture", "root_path": os.path.join(data, "ws"),
+    "name": "Conversation fixture", "root_path": os.environ["FIXTURE_FOLDER"],
     "mount_mode": "rw", "dlp_mode": "off",
 })
 run = post("runs", {
@@ -81,7 +86,7 @@ seed_messages_transcript() {
   [ -n "$sid" ] || { echo "seed_messages_transcript: the session reported no provider id" >&2; return 1; }
   # The driver records and echoes new turns, as the tool does. Do not seed a turn
   # before it is sent: opening the session already restores the seeded transcript.
-  printf '%s' "$DATA/claude-config/projects/messages-journey/$sid.jsonl" >"$DATA/ws/.fixture-echo-user"
+  printf '%s' "$DATA/claude-config/projects/messages-journey/$sid.jsonl" >"$CONVERSATION_FIXTURE_FOLDER/.fixture-echo-user"
   mkdir -p "$DATA/claude-config/projects/messages-journey"
   python3 - "$DATA/claude-config/projects/messages-journey/$sid.jsonl" <<'PY'
 import datetime

@@ -22,14 +22,15 @@ niveau et sa phrase secrète privée ou sa KEK sont nécessaires pour revenir à
 
 ## Quelle voie de mise à niveau vous correspond
 
-Il existe quatre manières de faire avancer le binaire, et elles aboutissent au même résultat.
+Il existe cinq façons de faire avancer le binaire, et elles aboutissent au même résultat.
 
 | Votre installation | Voie |
 |---|---|
 | Un paquet deb, rpm, apk ou AUR | Le gestionnaire de paquets. [Installer depuis un paquet](/fr/how-to/install-from-packages/) |
 | Un binaire sur un hôte, systemd (ne venant pas d'un paquet) | `olivares upgrade` — cette page |
+| Une build d'Olivares AI Engineer ou d'Olivares AI Business | `olivares upgrade --edition engineer` ou `--edition business`, avec une licence valide et, sur une installation par paquet, la liaison du serveur à l'achat (le canal de paquets autorisé). Engineer et Business sont une seule build sous licence. Une build sous licence lit un simple `olivares upgrade` de la même façon : elle n'installe jamais depuis le canal public, qui ne porte que Community, car l'échange ferait perdre l'édition. [Installer une licence](/fr/how-to/install-a-license/) |
 | Un conteneur Docker ou Podman | `docker compose exec olivares olivares upgrade`, puis recréez le conteneur. L'image ne peut pas changer : la version est donc conservée dans le volume de données (`ota/` sous le répertoire de données), et chaque démarrage du binaire de l'image la lance tant qu'elle est plus récente que l'image ou de même version construite autrement. Supprimer `ota/` ramène le conteneur au binaire de son image. [Docker et Compose](/fr/how-to/install-a-license/#docker-et-compose) donne les commandes. |
-| Kubernetes / Helm | Définissez l'image et laissez l'opérateur effectuer le rolling update. N'exécutez pas `olivares upgrade` dans un pod : le déploiement est déclaratif et la prochaine réconciliation annulerait le changement. |
+| Kubernetes / Helm (Olivares AI Business) | Définissez l'image et laissez l'opérateur effectuer le rolling update. N'exécutez pas `olivares upgrade` dans un pod : le déploiement est déclaratif et la prochaine réconciliation annulerait le changement. |
 
 ## Avant toute chose : lisez le plan
 
@@ -53,13 +54,13 @@ actives :
 
 <!-- release -->
 ```sh
-olivares upgrade --check --current-version 0.9
+olivares upgrade --check --current-version 1.0.0
 ```
 <!-- /release -->
 
 ## Canaux de publication
 
-<!-- BEGIN GENERATED olivares-upgrade-channels — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
 `olivares upgrade` suit un **canal** de publication. Il y en a **3**, déclarés dans
 `core/release/manifest.go` par ordre de stabilité croissante :
@@ -142,7 +143,7 @@ Un déploiement air-gap ne contacte jamais un hôte de mise à jour. Transférez
 moyen auquel vous faites déjà confiance, puis installez-le depuis le fichier local : la
 vérification est identique, car ce n'est jamais le réseau qui inspirait confiance.
 
-L’installation hors ligne nécessite Enterprise. Community vérifie un bundle avec `--bundle --check`, sans lire de licence ni l’installer.
+L’installation hors ligne nécessite Olivares AI Enterprise. Olivares AI Community vérifie un bundle avec `--bundle --check`, sans lire de licence ni l’installer.
 
 ```sh
 olivares upgrade --bundle ./olivares-release.tar.gz --check
@@ -171,7 +172,7 @@ C'est opt-in : rien ne se planifie tout seul.
 
 Sur une installation par paquet, la commande refuse : `/usr/bin/olivares` appartient au
 gestionnaire de paquets, donc elle se termine avec 2, n'écrit aucune unité et nomme la voie : le
-gestionnaire de paquets de l'hôte et, sur l'appliance Olivares, `systemctl start olivares-appliance-update.service`. Avec
+gestionnaire de paquets de l'hôte et, sur l'appliance Olivares AI, `systemctl start olivares-appliance-update.service`. Avec
 `--enterprise --connect`, elle nomme aussi `olivares license connect refresh`. La vérification
 se fait sur le chemin : un binaire que `install.sh --bindir /usr/bin` y a placé est donc refusé aussi.
 
@@ -221,20 +222,35 @@ et ne restaure aucune donnée. En dessous du seuil, passez par une version inter
 
 ### Tester la récupération avant la mise à niveau en production
 
-Démarrez la version précédente vérifiée avec un répertoire SQLite temporaire, terminez le setup,
-connectez-vous et arrêtez-la. Créez et vérifiez un bundle avec ses `dr backup` et `dr verify`.
-Démarrez le candidat sur le même store, connectez-vous et arrêtez-le. Si le schéma a dépassé
-le plafond de l'ancienne version, celle-ci doit échouer avec `core schema version newer than this binary supports`.
-Restaurez le bundle dans un répertoire neuf avec l'ancien `dr restore`. Exigez un code de sortie
-zéro et une vérification réussie du ledger ; démarrez-y l'ancienne version et vérifiez la connexion,
-la clé publique d'audit d'origine et les données sauvegardées. Un échec de restauration ou de
-connexion signifie que le test de récupération a échoué.
+Utilisez un répertoire de données SQLite jetable ainsi que les binaires vérifiés de la
+version précédente et de la candidate. Démarrez la version précédente, terminez le setup,
+connectez-vous, puis arrêtez-la. Définissez `PREVIOUS` et `CANDIDATE` sur les chemins de
+ces exécutables ; définissez `DATA`, `RESTORED`, `BUNDLE` et `PASSPHRASE` sur des chemins
+temporaires, `RESTORED` étant initialement absent et le fichier contenant la phrase
+secrète privée placé hors des deux répertoires de données. Créez et vérifiez la sauvegarde
+**avec la version précédente** :
 
-Vérification SQLite mesurée (2026-10-08) : la version officielle 26.10.1<!-- release-fixed --> a créé le schéma core 18,
-un candidat plus récent l’a avancé à 27. L’ancien binaire a refusé le store avec le code 1
-(`database=27 binary=18`). Ses `dr backup`, `dr verify` et `dr restore` ont terminé avec le code 0.
-Après restauration du bundle antérieur dans un répertoire neuf, le compte d’origine et
-la clé publique d’audit d’origine ont été retrouvés.
+```sh
+"$PREVIOUS" dr backup --engine sqlite --data-dir "$DATA" --out "$BUNDLE" --passphrase-file "$PASSPHRASE"
+"$PREVIOUS" dr verify --in "$BUNDLE" --passphrase-file "$PASSPHRASE"
+```
+
+Démarrez la candidate sur `DATA`, connectez-vous, puis arrêtez-la. Démarrez la version
+précédente sur ce même répertoire : si le schéma core a dépassé son plafond, elle doit se
+terminer avec un code de sortie non nul et
+`core schema version newer than this binary supports: database=… binary=…`.
+Restaurez ensuite le bundle sauvegardé avec la version précédente :
+
+```sh
+"$PREVIOUS" dr restore --engine sqlite --data-dir "$RESTORED" --in "$BUNDLE" --passphrase-file "$PASSPHRASE"
+```
+
+Exigez un code de sortie zéro et une vérification réussie du ledger ; démarrez la version
+précédente sur `RESTORED`, connectez-vous avec le compte d'origine et vérifiez la clé
+publique d'audit d'origine ainsi que les données sauvegardées. Un échec de restauration ou
+de connexion constitue un échec du test de récupération. Cela teste la récupération à
+partir d'un bundle antérieur à la mise à niveau, au lieu de prouver seulement qu'un
+binaire sait exécuter `version`.
 
 ## En cas de problème
 

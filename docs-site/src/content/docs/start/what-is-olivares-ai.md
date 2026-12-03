@@ -1,56 +1,90 @@
 ---
 title: What is Olivares AI?
 description: >-
-  Olivares AI runs AI tools and sessions, connects resources, and applies
-  permissions, policies, budgets and audit on your own infrastructure.
+  Olivares AI integrates, manages and secures the AI tools your teams use on
+  infrastructure you run: sessions, resources, permissions, policies, budgets
+  and audit. What Olivares AI Community, Olivares AI Engineer and Olivares AI Business each hold.
 ---
 
-Olivares AI runs AI tools such as Claude Code, Codex and Grok Build on your own
-infrastructure. It connects their sessions to resources and identities, with
-permissions, policies, budgets and audit evidence. The Go binary includes the
-console.
+Olivares AI integrates, manages and secures the AI tools your teams use, such as
+Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run. It
+connects their sessions to resources and identities, with permissions,
+policies, budgets and audit evidence. The Go binary includes the console.
 
 Olivares AI has no mandatory telemetry. Your configuration selects model API
 calls, SIEM and webhook outputs, and any external embedding provider.
 This describes the architecture and configuration; it is not a guarantee.
 
-## One capability: the read/write access map
+## The three editions
+
+There is no limit on the number of people in any edition. A license is active
+on one server at a time.
+
+- **Olivares AI Community** is free (AGPL-3.0). It runs the official AI tools on
+  your own server and lets you work with them from the browser: sessions, chat,
+  your own providers, a terminal, files, changes and Git. Sessions are confined
+  by the operating system, and the signed record can be verified with
+  `olivares audit verify`.
+- **Olivares AI Engineer** adds what an advanced person or a small team manages:
+  the cockpit of many sessions, the access map, rules, skills, knowledge, MCP
+  servers, usage and limits, folders granted to people, shared providers and the secrets your
+  agents use.
+- **Olivares AI Business** adds what a company needs: each person signs in with
+  the organization's identity and finds what IT assigned to them or to their
+  department, with oversight of other people, export and retention of the
+  record, compliance and the fleet. Its four families are switches an
+  administrator turns on.
+
+A license on the server turns on Engineer or Business
+([install a license](/how-to/install-a-license/)). Which capability belongs to
+which edition is written in one place, `docs/editions.md` in the repository.
+Each page of this site that describes a paid capability names its edition.
+
+## The access map (Olivares AI Engineer)
+
+The access map is part of Olivares AI Engineer and Olivares AI Business.
+It is one capability among several, not the whole product.
 
 The R/RW access map links each observed origin (agent, non-human identity or
 session) to a resource. An edge is read, write, read-write or unknown and carries:
 
-- **where the signal came from** (`SignalSource`) — OpenTelemetry from a
+- **where the signal came from** (`SignalSource`): OpenTelemetry from a
   cooperative agent, a Postgres pgAudit READ/WRITE classification, an AWS
   CloudTrail record, a kernel-level eBPF/Tetragon backstop, an MCP annotation
   (treated as **untrusted** and corroborated, never trusted alone), a declared
   policy grant, or an agent-to-agent (A2A) signal; and
-- **how much to trust the attribution** (`Confidence`) — `attributed` when it is
+- **how much to trust the attribution** (`Confidence`): `attributed` when it is
   firmly tied to a per-agent identity, `approximate` when it is inferred (a shared
   service account, or a lossy store).
 
-At its centre is the diff: **Permitted vs Observed**. Permitted edges come
+At its center is the diff: **Permitted vs Observed**. Permitted edges come
 from declared grants; observed edges come from real telemetry and audit. Comparing
 them surfaces *unexpected accesses* (an agent reading a table it was never granted),
 *unused grants* (a permission no agent ever exercised), and *reconciliation-pending*
 edges (an access the system cannot yet firmly attribute).
 
-The product is **honest about fidelity**. Coverage is **tiered**: clean on stores
+The product states its **fidelity**. Coverage is **tiered**: clean on stores
 with native audit (SQL, object storage, warehouses), lossy on some stores
 (document/vector), and impossible to reconstruct passively on others (e.g. Redis,
 SQLite, D1). Where the read/write nature cannot be determined, the mode is
-`unknown` — the product never fabricates a classification.
+`unknown`: the product never invents a classification.
 
-## A platform, not a single feature
+## What the modules cover
 
 The 33 modules cover inventory, sessions, resource access, orchestration (in
 development), MCP and skills, identity, deployment, knowledge, security, models
 and providers, costs, evals, sandboxing, red-teaming, compliance, catalogs,
-output integrations, voice and health. APIs, manage-as-code, multi-tenancy and
-executive dashboards provide shared platform capabilities. There are 136
+output integrations, voice and health. The API belongs to the
+engine in every edition. Manage-as-code and executive dashboards are part of
+Olivares AI Business, and several organizations in one deployment are part of
+Olivares AI Enterprise, a contract. There are 136
 integrations; that count does not establish the readiness of each one. Some
 capabilities are partial, planned or require configuration.
 
-Community keeps local observability, stored settings and backup export. SIEM/ITSM push, external telemetry delivery and posture export are included in the Business base edition.
+Olivares AI Community covers sessions and chat, providers, files, changes, Git, local users,
+backup and update, and the signed record. Local traces and metrics, webhooks and
+alerting are part of Olivares AI Engineer. SIEM and ITSM push, posture export,
+reporting and compliance are part of Olivares AI Business.
 
 See the [modules catalog](/reference/modules/overview/) for the full list, and the
 [architecture overview](/explanation/architecture/overview/) for how the engine and
@@ -60,8 +94,8 @@ modules fit together.
 
 The access map observes logs, OpenTelemetry and eBPF out of band. A failure of
 an observation collector creates a gap in visibility; it does not gate agent
-traffic. The access graph stores relations — origin → resource, read/write,
-source, confidence, timestamp — never payloads, SQL bodies, secrets or PII.
+traffic. The access graph stores relations (origin → resource, read/write,
+source, confidence, timestamp) never payloads, SQL bodies, secrets or PII.
 
 Enforcement points are inline and deny closed. Managed Claude Code sessions
 install tool-call hooks that call the engine's policy enforcement point (PEP).
@@ -77,15 +111,16 @@ for your own mirror or carry an update bundle into an air-gapped environment.
 
 ## Where to go next
 
-- **Try it:** the [zero-to-graph tutorial](/tutorials/zero-to-graph/) boots the
-  single binary and reaches a populated Permitted-vs-Observed graph.
+- **Try it:** the [first-hour tutorial](/tutorials/zero-to-graph/) boots the
+  single binary, creates the first administrator and runs a session on a folder.
+  Its last section reaches the Permitted-vs-Observed graph, which needs
+  Olivares AI Engineer.
 - **Understand it:** the [architecture overview](/explanation/architecture/overview/)
   and the [security & threat model](/explanation/security/threat-model/).
 - **Operate it:** [self-hosting](/how-to/self-hosting/) and
   [air-gapped installation](/how-to/air-gap-install/).
 
 :::note[Status]
-The product is pre-1.0. The test suite exercises the binary from startup to a
-populated access graph; several other capabilities remain design-stage or planned.
-Check [Honesty & limits](/start/honesty-and-limits/) for their status.
+Several capabilities remain design-stage or planned.
+Check [Limits](/start/honesty-and-limits/) for their status.
 :::

@@ -1,11 +1,9 @@
 # olivares-client (Java)
 
-First-party Java client for the Olivares AI control plane REST API (`/v1`).
+First-party Java client for the Olivares AI server REST API (`/v1`).
 JDK standard library only (`java.net.http`); Java ≥ 17. Apache-2.0.
 
-This tree does not configure Maven Central publication, so registry availability
-is not established here. Until the release notes confirm those coordinates, build
-and install the client into your local Maven repository:
+From the exported source tree, build and install the client into your local Maven repository:
 
 ```sh
 cd clients/java
@@ -16,7 +14,7 @@ mvn install
 <dependency>
   <groupId>ai.olivares</groupId>
   <artifactId>olivares-client</artifactId>
-  <version>0.1.0</version>
+  <version>1.0.0</version>
 </dependency>
 ```
 
@@ -37,11 +35,11 @@ rate-limited calls and the stability policy's deprecation signal (RFC 9745
 `Deprecation` / RFC 8594 `Sunset` response headers → one WARNING log per
 endpoint, or your `onDeprecation` handler). The operation layer (`Client.java`,
 `ApiMetadata.java`) is generated from the published OpenAPI snapshots by
-`task sdk:generate` — do not edit it.
+`task sdk:generate`. Do not edit it.
 
 Each operation has two overloads: a convenience form (`getV1Agents()`) and one
 taking per-call `RequestOptions` (`getV1Agents(RequestOptions.builder()
-.query("limit", "5").tenant("acme").build())`). Custom TLS / proxies / timeouts
+.query("limit", "5").tenant("larkspur").build())`). Custom TLS / proxies / timeouts
 go through your own `java.net.http.HttpClient` via
 `ClientOptions.builder().httpClient(...)`. Published JSON schemas are represented
 as `Map`/`List`/scalars by the dependency-free `Json` codec; raw request bytes keep

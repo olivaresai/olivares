@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,6 +14,14 @@ import (
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+)
+
+// partialInterval is the pace of the live preview of a reply, about 33 a second. Each one
+// carries the block so far, so a long block goes at a slower pace: a millisecond for every
+// partialBytesPerMilli bytes, which bounds the stream at about 1 MB/s.
+const (
+	partialInterval      = 30 * time.Millisecond
+	partialBytesPerMilli = 1 << 10
 )
 
 // activityWriteInterval throttles last_activity_at writes: a busy session
@@ -71,7 +79,39 @@ func (m *Module) bridge(lr *liveRun) {
 	ctx := context.Background() // a fresh ctx: the per-run ctx governs the PROCESS, not these DB writes
 	sequenceExhausted := false
 	replayWithheld := false
-	for frame := range lr.proc.Output() {
+	// Partial text is a replaceable snapshot, bounded like ordinary output.
+	// Keep it local to this pump: no timer goroutine can publish after a final frame.
+	// A delta goes out at once when none went out within the interval, and a burst of them
+	// at most once an interval; a session that writes nothing wakes nothing.
+	partial := newPartialText(lr.redact)
+	var envelope claudePartial
+	dirty := false
+	pace := time.NewTimer(time.Hour)
+	pace.Stop()
+	defer pace.Stop()
+	var paced <-chan time.Time
+	publishPartial := func() {
+		dirty = false
+		m.publishClaudePartial(lr, envelope, partial.text())
+		pace.Reset(max(partialInterval, time.Duration(partial.size()/partialBytesPerMilli)*time.Millisecond))
+		paced = pace.C
+	}
+	output := lr.proc.Output()
+	for {
+		var frame OutputFrame
+		select {
+		case <-paced:
+			paced = nil
+			if dirty {
+				publishPartial()
+			}
+			continue
+		case f, ok := <-output:
+			if !ok {
+				goto drained
+			}
+			frame = f
+		}
 		at := m.now()
 		lr.noteIdleActivity(at)
 		if codex, ok := lr.session.(*codexSession); ok && frame.Stream == streamStdout {
@@ -99,13 +139,48 @@ func (m *Module) bridge(lr *liveRun) {
 				frame.Data = compact
 			}
 		}
+		// Claude Code's replay of a message says which input it is (streamjson.go).
+		if frame.Stream == streamStdout && lr.session == nil {
+			frame.Data = stampReplayInput(frame.Data)
+		}
+		// A stream event is read before the redactor: a value split across deltas is found
+		// only over the whole block (partialText), never in one frame. It is not published.
+		if frame.Stream == streamStdout && lr.transport == TransportStreamJSON &&
+			(lr.driver == nil || lr.driver.Key() == providerDriverClaude) {
+			var event claudePartial
+			if json.Unmarshal(frame.Data, &event) == nil && event.Type == "stream_event" {
+				// A thought is previewed like a reply: one snapshot of its block so far.
+				delta := event.Event.Delta
+				if event.Event.Type == "content_block_delta" && (delta.Type == "text_delta" || delta.Type == "thinking_delta") {
+					if envelope.Parent != event.Parent || envelope.Event.Index != event.Event.Index || envelope.Event.Delta.Type != delta.Type {
+						partial.reset()
+						dirty = false
+					}
+					envelope = event
+					if partial.write(delta.Text + delta.Thinking) {
+						if dirty = true; paced == nil {
+							publishPartial()
+						}
+					}
+				} else if event.Event.Type == "content_block_start" || event.Event.Type == "message_start" {
+					partial.reset()
+					dirty = false
+				}
+				continue
+			}
+			partial.reset()
+			dirty = false
+		}
 		// A session's vault secret values never leave it through its output: they
 		// are withheld before the ring (the attach stream), the recorder and the
-		// frame parser see the line (session_secret_env.go).
+		// frame parser see the line (session_secret_values.go).
 		frame.Data = lr.redact.apply(frame.Data)
 		// Cursor CLI's one-time login link is withheld the same way.
 		if lr.driver != nil && lr.driver.Key() == providerDriverCursor {
 			frame.Data = withholdCursorLoginLink(frame.Data)
+		}
+		if frame.Stream == streamStdout && lr.session != nil {
+			frame.Data = truncateOversizedBase64InACPUpdate(frame.Data)
 		}
 		// The tool's answer to the engine's own request for its commands is handed to
 		// the waiter and goes no further (tool_commands.go).
@@ -127,6 +202,11 @@ func (m *Module) bridge(lr *liveRun) {
 		if t, ok := lr.session.(stderrTaker); ok && frame.Stream == streamStderr && t.takeStderr(frame.Data) {
 			continue
 		}
+		if frame.Stream == streamStdout {
+			if enricher, ok := lr.session.(stdoutUsageEnricher); ok {
+				frame.Data = enricher.enrichStdoutUsage(frame.Data)
+			}
+		}
 		seq := m.publishRuntimeOutput(lr, frame.Stream, frame.Data, at)
 		if seq == 0 {
 			if !sequenceExhausted {
@@ -146,12 +226,14 @@ func (m *Module) bridge(lr *liveRun) {
 			m.onStdout(ctx, lr, frame.Data, at)
 		}
 	}
+drained:
 	// The owned child is gone: fail every in-flight protocol waiter now, so a
 	// handshake or a turn returns an error instead of hanging on a dead process.
 	if err := m.endSessionCalls(lr, ""); err != nil {
 		m.warnf("session tool call cancellation incomplete", "run_ref", lr.runRef)
 	}
 	m.closeDriverSession(lr)
+	lr.signalTurnSettled()
 	lr.outputMu.Lock()
 	lr.outputClosed = true
 	lr.ring.close()
@@ -215,7 +297,7 @@ func (lr *liveRun) withholdsReplay(data []byte) bool {
 // It says what was held (what the tool sent while restoring), not that it was history.
 var replayWithheldNotice = []byte(`{"type":"olivares_notice","code":"history_withheld",` +
 	`"message":"Olivares held back what this tool sent while it restored the conversation, ` +
-	`because an earlier launch of this session used a vault secret, a repository credential, a managed credential or a package registry token ` +
+	`because an earlier launch of this session used a secret that agents use, a repository credential, a managed credential or a package registry token ` +
 	`that this launch may not be able to withhold."}`)
 
 // stderrTaker is a driver session that reads its tool's own log lines on stderr.
@@ -229,6 +311,7 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 	// turnEnded: this frame ended the tool's turn, so the first queued message may go
 	// (run_queue.go) once the frame has been applied.
 	turnEnded := false
+	endedTurnKey := ""
 	if lr.session != nil {
 		// Correlation happens first and is never deferred. An owned RPC child is
 		// blocked waiting for the answer to a request this process sent, and the
@@ -237,20 +320,42 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 		// window that exists to keep its writes out of the way. It is safe to run
 		// here precisely because it touches NO row: it resolves an in-memory waiter
 		// and dispatches a protocol reply, and every durable consequence still goes
-		// through the deferral below.
+		// through the deferral below. Only a frame that ended a turn then settles that
+		// turn's row, after the correlation and with a bounded write (finishRunTurn):
+		// no handshake or transaction waits on this reader.
 		turn := lr.session.ActiveTurn()
+		durableTurn := lr.durableTurn(false)
 		lr.session.Deliver(OutputFrame{Stream: streamStdout, Data: data})
 		if turn != "" && lr.session.ActiveTurn() != turn {
 			lr.setDriverTurnEnded(true)
+			lr.forgetDurableTurn(durableTurn)
+			m.finishRunTurn(lr, driverTurnOutcome(data), durableTurn, false)
 			m.finishSessionCalls(lr, turn)
+			lr.signalTurnSettled()
 			turnEnded = true
+			endedTurnKey = string(durableTurn)
+			if endedTurnKey == "" {
+				endedTurnKey = turn
+			}
 		}
 	} else if frame, ok := parseStreamJSON(data); ok && frame.isResult() {
-		// The read result ends the turn for a refusal before its calls are cancelled,
+		// The read result ends the turn for a refusal before its calls are canceled,
 		// which can wait on their owners: no refusal may act on it meanwhile.
 		lr.endCredentialRefusal()
+		state := "completed"
+		if frame.Subtype != "success" || bool(frame.IsError) {
+			state = "failed"
+		}
+		lr.mu.Lock()
+		if lr.turnInterrupted {
+			state = "interrupted"
+		}
+		lr.mu.Unlock()
+		durableTurn := lr.durableTurn(true)
+		m.finishRunTurn(lr, state, durableTurn, false)
 		m.finishSessionCalls(lr, "")
 		turnEnded = true
+		endedTurnKey = string(durableTurn)
 	} else if ok && frame.refusedCredential() {
 		if turn, first := lr.beginCredentialRefusal(); first {
 			// Off the bridge: the interrupt's answer arrives through this very loop.
@@ -313,6 +418,7 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 		aplicar = func() {
 			applied()
 			m.queueTurnEnded(lr)
+			m.agentTurnEnded(lr, endedTurnKey)
 		}
 	}
 	// Only this is deferred. The ring and the recorder have already run above, in the
@@ -415,10 +521,17 @@ func (m *Module) renewLaunchClaim(ctx context.Context, lr *liveRun) {
 		m.renewDualRuntimeCredentials(ctx, lr)
 		return
 	}
-	if _, err := m.Heartbeat(ctx, lr.tenant, lr.claim.SID, lr.claim.Holder, lr.claim.Fence, 0); err != nil {
+	lease, err := m.Heartbeat(ctx, lr.tenant, lr.claim.SID, lr.claim.Holder, lr.claim.Fence, 0)
+	if err != nil {
 		m.warnf("sessions: could not renew the launch claim", "run_ref", lr.runRef, "err", redactErr(err))
+		// The lease lapses unless a renewal lands first: the timer tries again soon, and
+		// the authority check ends the session once it has lapsed.
+		lr.mu.Lock()
+		lr.renewSoon = true
+		lr.mu.Unlock()
 		return
 	}
+	m.leaseRenewed(lr, lease)
 	// Extend the SAME exact-SID bearer only after Claim liveness committed. A
 	// failed Claim heartbeat must never keep API authority alive independently.
 	if m.rt.WorkSessionCreds == nil {
@@ -490,6 +603,11 @@ func (m *Module) stoppedBy(ctx context.Context, lr *liveRun, actor string) strin
 	if err == nil {
 		launcher = rec.String(colRunLauncherUserID)
 	}
+	return stopReasonOf(launcher, actor)
+}
+
+// stopReasonOf is stoppedBy's reason for a run whose launcher's account is launcher.
+func stopReasonOf(launcher, actor string) string {
 	switch {
 	case launcher == "" || actor == "":
 		return "stopped on request"
@@ -523,6 +641,9 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 	// early leaves no armed timer holding its handle.
 	lr.stopDeadline()
 	m.stopRuntimeCredentialHeartbeat(lr)
+	// The tool has stopped writing its own files: what this launch handed the session in
+	// hand is masked out of them before anything else can read or resume them.
+	m.maskLaunchToolFiles(lr)
 
 	state, event := stateStopped, "stopped"
 	if ioEvidenceFailure != "" || lr.launchFailed || (!requested && exit != 0) {
@@ -549,6 +670,16 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 		ctx, lr.tenant, lr.runRef, lr.launchID,
 	) == nil
 	if currentIncarnation {
+		// Turns still open here got no result: a process that ends on its own leaves
+		// them failed; a requested stop leaves them interrupted, an engine stop cut.
+		turnState := "failed"
+		if requested {
+			turnState = "interrupted"
+		}
+		if requestedReason == engineStoppedReason {
+			turnState = "cut"
+		}
+		m.finishRunTurn(lr, turnState, "", true)
 		m.releaseLaunchClaim(ctx, lr.tenant, lr.claim)
 	}
 	// The bearer is useful only while this exact supervised process is live.
@@ -644,6 +775,9 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 			m.warnf("sessions: could not settle the runtime row after the process died",
 				"run_ref", lr.runRef, "err", redactErr(err))
 		}
+		if err == nil {
+			m.agentRunSettled(lr.tenant, settled, requested, requestedReason)
+		}
 		// Only the launcher's own stop needs no message. Policies and other
 		// operators can end a session while its launcher is away.
 		if err == nil && stopActor != "user:"+settled.String(colRunLauncherUserID) {
@@ -660,6 +794,11 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 	// launch-error liveRun, which never started one.
 	lr.agentSpan.End()
 	m.unlinkTrace(lr)
+	if m.rt != nil && m.rt.OnRunEnded != nil {
+		cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		m.rt.OnRunEnded(cleanupCtx, lr.tenant, lr.runRef)
+		cancelCleanup()
+	}
 	lr.cancel()
 	close(lr.finalizedCh)
 	// The handle stays in the registry with its CLOSED ring so a late attach can
@@ -766,4 +905,39 @@ func outputWasIncomplete(proc Process, waitErr error) bool {
 		return reporter.OutputIncomplete()
 	}
 	return false
+}
+
+// publishClaudePartial publishes the live preview of the block envelope names. The line is
+// redacted once more as every other output line is; one that breaks is not sent.
+func (m *Module) publishClaudePartial(lr *liveRun, envelope claudePartial, text string) {
+	if text == "" {
+		return
+	}
+	if envelope.Event.Delta.Type == "thinking_delta" {
+		envelope.Event.Delta.Thinking, envelope.Event.Delta.Text = text, ""
+	} else {
+		envelope.Event.Delta.Text, envelope.Event.Delta.Thinking = text, ""
+	}
+	data, err := json.Marshal(envelope)
+	if err != nil {
+		return
+	}
+	if data = lr.redact.apply(data); json.Valid(data) {
+		lr.ring.publishDelta(data, m.now())
+	}
+}
+
+// claudePartial retains the routing of a text block, including subagent replies.
+type claudePartial struct {
+	Type   string `json:"type"`
+	Parent string `json:"parent_tool_use_id,omitempty"`
+	Event  struct {
+		Type  string `json:"type"`
+		Index int    `json:"index"`
+		Delta struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking,omitempty"`
+		} `json:"delta"`
+	} `json:"event"`
 }

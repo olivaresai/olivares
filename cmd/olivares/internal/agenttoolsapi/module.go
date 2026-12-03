@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,13 +19,14 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/driverfacts"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/catalog"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -67,20 +68,24 @@ type savedJob struct {
 }
 
 type Module struct {
-	toolDeclaration func(context.Context, api.ModuleContext, model.TenantID, string, string) (*catalog.ToolDeclaration, error)
-	engine          *toolinstall.Engine
-	root            string
-	readOnly        bool
-	ctx             context.Context
-	cancel          context.CancelFunc
-	wg              sync.WaitGroup
-	mu              sync.Mutex
-	installing      sync.Mutex // admits one install request at a time (install)
-	plans           map[string]*Plan
-	jobs            map[model.ID]*savedJob
-	files           *os.Root
-	active          bool
-	sessions        *sessions.Module
+	//nolint:unused // carries toolDeclaration in declared_enterprise.go (//go:build enterprise)
+	declarationResolver
+	engine     *toolinstall.Engine
+	root       string
+	readOnly   bool
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	mu         sync.Mutex
+	installing sync.Mutex // admits one install request at a time (install)
+	plans      map[string]*Plan
+	jobs       map[model.ID]*savedJob
+	files      *os.Root
+	active     bool
+	sessions   *sessions.Module
+	// groups are the process groups this module started and has not yet killed, by name, so a
+	// bounded close (CloseWithin) can end them when their own stop grace outlasts the bound.
+	groups map[int]string
 
 	// resolveProgram and signIns serve the tool sign-in (signin.go).
 	resolveProgram func(driver string) string
@@ -90,14 +95,26 @@ type Module struct {
 	// serverLoginOpen says the engine user's own login of a tool may serve this
 	// organization (SetServerLoginOpen); nil means it never does.
 	serverLoginOpen func(context.Context, model.TenantID) bool
-	signIns         map[model.ID]*SignIn
-	statusReads     map[statusSelection]*statusRead
+	// personOwned says an account is a person's own login (SetPersonOwned), which these
+	// operator routes neither read nor sign in; nil means no account is.
+	personOwned   func(context.Context, model.TenantID, string) (bool, error)
+	sharedAccount func(context.Context, model.TenantID, string) (bool, error)
+	signInEdition func() string
+	signIns       map[model.ID]*SignIn
+	statusReads   map[statusSelection]*statusRead
 	// providerEntries caches each tool instance's snapshot (providers.go); probeSlots
 	// bounds how many instances are probed at once, however many readers ask.
 	providerEntries map[string]*providerEntry
+	quotaTelemetry  map[string]cachedQuotaTelemetry
 	probeSlots      chan struct{}
 	// signedIn is told the tenant of each sign-in the tool confirmed (OnSignedIn).
 	signedIn func(model.TenantID)
+	// accountSignedIn is told the tenant and the account of each named account's sign-in the
+	// tool confirmed (OnAccountSignedIn).
+	accountSignedIn func(model.TenantID, string)
+	// signedInAt says when the product last confirmed a named account's sign-in
+	// (SetSignedInAt); nil means it never does.
+	signedInAt func(context.Context, model.TenantID, string) (time.Time, bool)
 	// ollama is the local model service this engine runs (ollama.go).
 	ollama ollamaService
 	// modelServers are the local OpenAI-compatible servers it runs (modelserver.go); lookPath
@@ -106,6 +123,13 @@ type Module struct {
 	lookPath     func(string) (string, error)
 	// childCommand builds every child this module starts (SetChildCommand).
 	childCommand ChildCommand
+	// newest caches each installed tool's newest official release (newest_release.go),
+	// under mu; the inventory read reports it and never fills it. resolveNewest asks a
+	// release channel (resolveNewestOfficial unless a test sets it); newestRefresh admits
+	// one refresh at a time.
+	newest        map[string]newestRelease
+	resolveNewest func(context.Context, string) (string, error)
+	newestRefresh sync.Mutex
 }
 
 var _ api.Module = (*Module)(nil)
@@ -163,25 +187,6 @@ func (m *Module) Close() {
 	if m.files != nil {
 		m.files.Close()
 	}
-}
-
-// SetToolDeclarationResolver binds the running catalog's tenant-scoped admission.
-func (m *Module) SetToolDeclarationResolver(f func(context.Context, api.ModuleContext, model.TenantID, string, string) (*catalog.ToolDeclaration, error)) {
-	m.toolDeclaration = f
-}
-
-func (m *Module) declaration(ctx context.Context, mc api.ModuleContext, tenant model.TenantID, source, version string) (*catalog.ToolDeclaration, error) {
-	if m.toolDeclaration == nil {
-		return nil, &toolinstall.Refusal{Kind: toolinstall.KindUnadmitted, Err: catalog.ErrToolUnadmitted}
-	}
-	d, err := m.toolDeclaration(ctx, mc, tenant, source, version)
-	if errors.Is(err, catalog.ErrToolUnadmitted) || (err == nil && d == nil) {
-		if err == nil {
-			err = catalog.ErrToolUnadmitted
-		}
-		err = &toolinstall.Refusal{Kind: toolinstall.KindUnadmitted, Err: err}
-	}
-	return d, err
 }
 
 func (*Module) APINamespace() string           { return "agenttools" }
@@ -339,7 +344,7 @@ func (m *Module) inventory(w http.ResponseWriter, r *http.Request, mc api.Module
 		recent = recent[:5]
 	}
 	programs, presence := m.launchPrograms()
-	write(w, 200, map[string]any{"drivers": m.engine.DriverKeys(), "presence": presence, "launch_programs": programs, "verification_levels": m.engine.VerificationLevels(), "platform": toolinstall.HostPlatform(), "inventory": inv, "read_only": m.readOnly, "jobs": recent})
+	write(w, 200, map[string]any{"drivers": m.engine.DriverKeys(), "presence": presence, "launch_programs": programs, "verification_levels": m.engine.VerificationLevels(), "platform": toolinstall.HostPlatform(), "inventory": inv, "read_only": m.readOnly, "jobs": recent, "newest_releases": m.newestReleases()})
 }
 func (m *Module) detect(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	driver := r.URL.Query().Get("driver")
@@ -350,7 +355,7 @@ func (m *Module) detect(w http.ResponseWriter, r *http.Request, mc api.ModuleCon
 			return
 		}
 		if m.readOnly {
-			fail(w, 409, "read_only", "This control plane cannot execute an unregistered host tool.")
+			fail(w, 409, "read_only", "This server cannot execute an unregistered host tool.")
 			return
 		}
 		if !filepath.IsAbs(selected) || filepath.Clean(selected) != selected || len(selected) > 4096 {
@@ -425,7 +430,7 @@ func (m *Module) plan(w http.ResponseWriter, r *http.Request, mc api.ModuleConte
 		fail(w, 400, "bad_request", "Choose a release version or vendor channel.")
 		return
 	}
-	var declaration *catalog.ToolDeclaration
+	var declaration *toolinstall.ToolDeclaration
 	var catalogTenant model.TenantID
 	var capab toolinstall.ProviderCapability
 	var err error
@@ -516,7 +521,7 @@ func (m *Module) plan(w http.ResponseWriter, r *http.Request, mc api.ModuleConte
 }
 func (m *Module) install(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if m.readOnly {
-		fail(w, 503, "read_only", "Tool installation is disabled on this read-only control plane.")
+		fail(w, 503, "read_only", "Tool installation is disabled on this read-only server.")
 		return
 	}
 	var in struct {
@@ -641,8 +646,12 @@ func fail(w http.ResponseWriter, status int, code, message string) {
 // stepUpFail refuses a failed administrative step-up: the stable freshness code
 // when the account's rights data is stale, else the ordinary step-up message.
 func stepUpFail(w http.ResponseWriter, r *http.Request, p auth.Principal, message string) {
-	if err := auth.StepUpRefusal(r.Context(), p); errors.Is(err, auth.ErrRightsDataStale) {
+	err := auth.StepUpRefusal(r.Context(), p)
+	if errors.Is(err, auth.ErrRightsDataStale) {
 		fail(w, 403, "rights_data_stale", err.Error())
+		return
+	}
+	if api.WriteStepUpPolicyUnavailable(w, err) {
 		return
 	}
 	fail(w, 403, "step_up_required", message)
@@ -651,6 +660,11 @@ func unavailable(w http.ResponseWriter) {
 	fail(w, 503, "unavailable", "Tool operation storage or audit is unavailable. No new installation was started.")
 }
 func installerError(w http.ResponseWriter, err error) {
+	if toolinstall.KindOf(err) == toolinstall.KindEditionRequired {
+		refusal := api.NewEditionRequired(license.EditionBusiness, "catalog", "Catalog declared tool installation")
+		write(w, http.StatusForbidden, api.EditionRefusalBody(refusal))
+		return
+	}
 	code := string(toolinstall.KindOf(err))
 	status := 422
 	switch toolinstall.KindOf(err) {

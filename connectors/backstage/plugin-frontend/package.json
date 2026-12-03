@@ -1,7 +1,7 @@
 {
   "name": "@olivaresai/backstage-plugin-olivares",
   "version": "0.1.0",
-  "description": "Backstage frontend plugin: a native portal view of the Olivares AI estate — agent/MCP/session inventory, live sessions, and the R/RW access-map + drift — plus entity tab/card, authenticated through the control plane's SSO/RBAC.",
+  "description": "Backstage frontend plugin: a native portal view of the Olivares AI estate — agent/MCP/session inventory, live sessions, and the R/RW access-map + drift — plus entity tab/card, authenticated through the server's SSO/RBAC.",
   "license": "Apache-2.0",
   "private": true,
   "main": "src/index.ts",

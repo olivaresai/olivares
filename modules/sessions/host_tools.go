@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -281,16 +281,16 @@ func (m *Module) handleProfileHostTools(w http.ResponseWriter, r *http.Request, 
 	// Before any branch: every answer of this handler is a dated observation.
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.RawQuery != "" {
-		writeReadinessErr(w, badRequest("this route accepts no query parameters"))
+		writeReadinessErr(w, r, badRequest("this route accepts no query parameters"))
 		return
 	}
 	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
-		writeReadinessErr(w, err)
+		writeReadinessErr(w, r, err)
 		return
 	}
 	out, err := m.EvaluateHostTools(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 	if err != nil {
-		writeReadinessErr(w, err)
+		writeReadinessErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -6,7 +6,7 @@ ships without copyleft obligations. The `olivares-connector-new` scaffold gives 
 complete, compiling, boundary-clean repository to start from.
 
 > The [`smoke.sh`](./smoke.sh) here generates a connector, builds it, runs its
-> lifecycle test, and proves the license boundary — all offline. Run it yourself:
+> lifecycle test, and proves the license boundary, all offline. Run it yourself:
 >
 > ```sh
 > examples/build-a-connector/smoke.sh
@@ -17,8 +17,8 @@ complete, compiling, boundary-clean repository to start from.
 ```sh
 go run ./sdk/scaffold/cmd/olivares-connector-new \
   -dir ./widget-audit \
-  -name acme.widget-audit \
-  -module example.com/acme/widget-audit \
+  -name larkspur.widget-audit \
+  -module example.com/larkspur/widget-audit \
   -kind source \
   -sdk-path ./sdk          # dev: point go.mod at this checkout's sdk/ so it builds now
 ```
@@ -44,7 +44,7 @@ widget-audit/
 
 ## 2. Build, test, and stay boundary-clean
 
-The repo is its own module — build it with `GOWORK=off` so it resolves exactly as a
+The repo is its own module. Build it with `GOWORK=off` so it resolves exactly as a
 third party's would (not through this workspace). A **source** connector pulls in
 **zero** third-party dependencies (the SDK is stdlib-only), so it builds fully
 offline:
@@ -58,21 +58,21 @@ GOWORK=off bash scripts/check-boundary.sh
 ```
 
 The boundary check runs `go list -deps` over the real build graph and fails if your
-connector ever reaches `/core`. Wire it into your CI — it is the one hard rule.
+connector ever reaches `/core`. Wire it into your CI. It is the one hard rule.
 
 ## 3. Implement your connector
 
 Open `widgetaudit.go` and fill in the lifecycle:
 
-- **`Descriptor()`** — your connector's stable identity and config fields.
-- **`Open(ctx, cfg, sink)`** — validate config, connect to your system.
-- **`Gather(ctx)`** (source) — pull facts and `Emit` `model.Observation` values
+- **`Descriptor()`**: your connector's stable identity and config fields.
+- **`Open(ctx, cfg, sink)`**: validate config, connect to your system.
+- **`Gather(ctx)`** (source): pull facts and `Emit` `model.Observation` values
   (`EdgeObservation` for R/RW access, `CostSample`, `FindingReport`); or
-  **`Notify(ctx, …)`** (output) — deliver events/findings to an external system.
-- **`Close()`** — release resources.
+  **`Notify(ctx, …)`** (output): deliver events/findings to an external system.
+- **`Close()`**: release resources.
 
-Be honest about coverage and confidence: if a signal is approximate or untrusted
-(for example MCP annotations), report it as such rather than as ground truth — the
+State coverage and confidence plainly: if a signal is approximate or untrusted
+(for example MCP annotations), report it as such rather than as ground truth. The
 SDK's `Confidence` / attribution vocabulary exists for exactly this.
 
 ## 4. Sign, distribute, certify
@@ -80,7 +80,7 @@ SDK's `Confidence` / attribution vocabulary exists for exactly this.
 The generated `README.md` covers the full lifecycle: sign your release artifact
 (Sigstore bundle), distribute it (GitHub release or OCI), and get it listed in the
 curated **verified connectors** index. The host only ever executes a connector whose
-signature it has verified against a pinned identity — see
+signature it has verified against a pinned identity. See
 [`how-to/build-a-connector`](../../docs-site/src/content/docs/how-to/build-a-connector.md).
 
 ## References
@@ -88,5 +88,5 @@ signature it has verified against a pinned identity — see
 - Scaffold + generator: `sdk/scaffold/` (`go doc ./sdk/scaffold`)
 - The SDK contract: `sdk/` (`go doc ./sdk`), versioning policy: `sdk/VERSIONING.md`
 - The first-party reference connector: `connectors/example/`
-- The connector contract: `docs/contracts/S142-external-connector-sdk.md`
+- The connector contract: `docs/contracts/external-connector-sdk.md`
 - Contributing a *first-party* connector: [`CONTRIBUTING.md`](../../CONTRIBUTING.md#adding-a-connector)

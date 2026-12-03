@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -43,14 +43,14 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toaster'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { AAL, RequireAssurance } from '@/features/identity/assurance'
 import {
   normalizeSourceMode,
   SourceModeBadge,
   type NormalizedSourceMode,
 } from '@/features/shared'
-import { SourceCompareControl } from '@/features/source-diff/source-diff-view'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import {
@@ -83,6 +83,7 @@ import {
   isDocumentKind,
   parseDefinition,
 } from './document-source'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 
 // A source name/handle: letters, digits and the separators `. _ - /` (mirrors the
@@ -207,6 +208,10 @@ function scopedCatalogKey(scope: string, episode: number) {
 function scopedSourcesKey(scope: string, episode: number) {
   return [...consoleKeys.sources(), { scope, episode }] as const
 }
+
+/** A source's compare control is the source-diff folder's, where the console carries it
+ * (features/edition-slots.ts). */
+const SourceCompare = EDITION_SLOTS.SourceCompare
 
 /**
  * ConnectorsTab is the console panel for connector ONBOARDING: an operator adds,
@@ -381,6 +386,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
       : null
 
   const deleteMutation = usePrivilegedMutation<string, SourceApplyResult>({
+    stepUpAction: 'connectors',
     mutationFn: (name) => consoleApi.deleteConnector(name),
     invalidateKeys: () => [consoleKeys.sources()],
     successMessage: t('console:connectors.deleted'),
@@ -393,6 +399,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
     ConnectorOnboardInput,
     SourceApplyResult
   >({
+    stepUpAction: 'connectors',
     mutationFn: (input, { signal, dispatchGuard }) =>
       consoleApi.putConnector(input, { signal, dispatchGuard }),
     invalidateKeys: () => [consoleKeys.sources()],
@@ -423,6 +430,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
   // rejections downgrade it to a partial, and a clean reload still carries the
   // restart caveat — because there is always boot-time config a reload cannot apply.
   const reloadMutation = usePrivilegedMutation<void, SourceReloadReport>({
+    stepUpAction: 'connectors',
     mutationFn: () => consoleApi.reloadRuntime(),
     invalidateKeys: () => [consoleKeys.sources(), consoleKeys.connectors()],
     successMessage: (r) =>
@@ -509,7 +517,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
         // the ceremony, and on elevation only the refused READ is re-issued — no
         // put/test/delete/reload is replayed because a GET came back 403.
         <StepUpRequiredState
-          action="generic"
+          action="showPage"
           onElevated={() => void sources.refetch()}
         />
       ) : rosterAdmission === 'forbidden' ? (
@@ -589,7 +597,10 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
               }
             />
           ) : (
-            <div className="overflow-hidden rounded-lg border border-border">
+            <XScroll
+              className="rounded-lg border border-border"
+              accessibleLabel={t('console:connectors.title')}
+            >
               <StaticTable>
                 <thead>
                   <tr>
@@ -634,10 +645,12 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
                       </td>
                       <td className="text-right">
                         <div className="flex justify-end gap-1">
-                          <SourceCompareControl
-                            source={s}
-                            allowed={can('system:admin')}
-                          />
+                          {SourceCompare ? (
+                            <SourceCompare
+                              source={s}
+                              allowed={can('system:admin')}
+                            />
+                          ) : null}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -675,7 +688,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
                   ))}
                 </tbody>
               </StaticTable>
-            </div>
+            </XScroll>
           )}
         </>
       )}
@@ -692,7 +705,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
         </div>
       ) : catalogAdmission === 'stepUp' ? (
         <StepUpRequiredState
-          action="generic"
+          action="showPage"
           onElevated={() => void catalog.refetch()}
         />
       ) : catalogAdmission === 'forbidden' ? (
@@ -732,7 +745,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
           {createFormOpen && (
             <RequireAssurance
               minAal={AAL.HARDWARE}
-              action="console"
+              action="connectors"
               allowEnrollment
             >
               <ConnectorForm
@@ -756,7 +769,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
             </DialogDescription>
           </DialogHeader>
           {editingRow && (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="connectors">
               <ConnectorForm
                 catalog={kinds}
                 existing={editingRow}
@@ -795,7 +808,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
         pending={reloadMutation.isPending}
         onConfirm={() => reloadMutation.mutate()}
       >
-        <RequireAssurance minAal={AAL.HARDWARE} action="console">
+        <RequireAssurance minAal={AAL.HARDWARE} action="connectors">
           <span className="flex items-start gap-2 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-danger">
             <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             {t('console:connectors.reload.confirmDisrupt')}
@@ -932,7 +945,7 @@ function ReloadReport({
       </div>
 
       <DialogFooter>
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose} offlineOk>
           {t('common:actions.close')}
         </Button>
       </DialogFooter>
@@ -967,7 +980,10 @@ function ConnectorForm({
   )
 
   const [name, setName] = useState(existing?.name ?? '')
-  const [tenant, setTenant] = useState(existing?.tenant ?? '')
+  // A new connector belongs to the organization the administrator works in: a
+  // Git-host row approves publication only in its own tenant (the gitpublish custody
+  // compares them), and the id is not something to type by hand.
+  const [tenant, setTenant] = useState(existing?.tenant ?? activeTenant ?? '')
   // A document source syncs into a knowledge base of its tenant (config "kb") and
   // never deletes more than max_delete_percent of its documents in one run.
   const isDocument = isDocumentKind(info)
@@ -1080,7 +1096,7 @@ function ConnectorForm({
   }
 
   const save = usePrivilegedMutation<ConnectorOnboardInput, SourceApplyResult>({
-    stepUpAction: 'console',
+    stepUpAction: 'connectors',
     stepUpEnrollment: isEdit ? undefined : 'connector-add',
     // Keep the HTTP refresh/replay defaults, with authority checked at each fetch.
     mutationFn: (input, { signal, dispatchGuard }) =>
@@ -1094,10 +1110,10 @@ function ConnectorForm({
     onDone: onClose,
   })
 
-  // La política de reporte vive en un solo sitio: una llamada escrita a mano conserva su
-  // `catch` para la limpieza y DELEGA el reporte (use-privileged-mutation.ts:25-32).
-  const report = useFailedActionReporter('console')
-  // No ejecutes la petición de un formulario ya desmontado: ver use-resume-guard.ts.
+  // The report policy lives in a single place: a hand-written call keeps its
+  // `catch` for cleanup and DELEGATES the report (use-privileged-mutation.ts:25-32).
+  const report = useFailedActionReporter('connectors')
+  // Do not run the request of an already unmounted form: see use-resume-guard.ts.
   const guardarReanudacion = useResumeGuard()
   const [testing, setTesting] = useState(false)
   async function test() {

@@ -1,11 +1,11 @@
 ---
 title: "使用客户端 SDK（Go、Java、Python、TypeScript）"
 description: >-
-  使用官方的 Go、Java、Python 和 TypeScript 客户端调用控制平面 REST API — 不透明令牌认证、租户、分页、重试行为
+  使用官方的 Go、Java、Python 和 TypeScript 客户端调用服务器 REST API — 不透明令牌认证、租户、分页、重试行为
   和弃用信号都已为你处理好。
 ---
 
-控制平面（control plane）为其已发布的 REST 契约（`/v1`）提供四个 **官方客户端 SDK**，它们由引擎所服务、并由 [API 参考](/reference/api/) 渲染的同一份 OpenAPI 文档生成：
+服务器为其已发布的 REST 契约（`/v1`）提供四个 **官方客户端 SDK**，它们由引擎所服务、并由 [API 参考](/reference/api/) 渲染的同一份 OpenAPI 文档生成：
 
 | SDK | 包 | 运行时要求 |
 |---|---|---|
@@ -15,7 +15,7 @@ description: >-
 | TypeScript | `@olivaresai/client` | 全局 `fetch`（Node ≥ 20、Deno、浏览器） |
 
 :::note[分发状态]
-这些 SDK 位于产品仓库的 `clients/` 下，并与其一同版本化。本页不断言 Olivares <!-- release -->0.9<!-- /release --> 客户端已发布到 pkg.go.dev、Maven Central、PyPI 或 npm。请从仓库使用它们（上面的 Go 模块路径、`mvn -f clients/java install`、`pip install ./clients/python`、`npm install ./clients/typescript`），除非你已自行核实该版本的注册表软件包。
+这些 SDK 位于产品仓库的 `clients/` 下，并与其一同版本化。本页不断言 Olivares AI <!-- release -->1.0.0<!-- /release --> 客户端已发布到 pkg.go.dev、Maven Central、PyPI 或 npm。请从仓库使用它们（上面的 Go 模块路径、`mvn -f clients/java install`、`pip install ./clients/python`、`npm install ./clients/typescript`），除非你已自行核实该版本的注册表软件包。
 :::
 
 四者共享同一套设计。一个手写的核心实现了契约规定的行为 — 不透明的 bearer 令牌（`olvs_` 会话 / `olvk_` API 密钥）、`X-Olivares-Tenant` 头、API 的单一错误信封、游标分页（`items`/`cursor`/`has_more`）、对受限流调用尊重 `Retry-After` 的重试（429 总是重试；503 仅对幂等的 GET 重试），以及[稳定性策略](/zh/reference/api-stability/)的弃用头（每个端点呈现一次）。其上则是按每个已发布操作生成的方法，以路由命名（`GET /v1/agents` → `GetV1Agents` / `get_v1_agents` /
@@ -108,5 +108,5 @@ for await (const agent of c.paginate("/v1/agents", { query: { limit: "100" } }))
 
 - [API 稳定性、版本管理、弃用与日落](/zh/reference/api-stability/)
 - [REST API 参考](/reference/api/)
-- [以代码方式管理控制平面](/zh/how-to/manage-as-code/) — Terraform
+- 以代码方式管理服务器 (Olivares AI Business) — Terraform
   provider，用于声明式管理而非编程式调用。

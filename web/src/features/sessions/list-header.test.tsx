@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,11 +8,13 @@ import {
   fireEvent,
   render as renderPlain,
   screen,
+  within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { stubViewportWidth } from '@/test/viewport'
 import { SessionsListHeader, SessionsViewHeader } from './list-header'
 import './i18n'
 
@@ -40,6 +42,15 @@ function renderHeader(
   return { onNew, onView }
 }
 
+/** Whether `b` comes after `a` in the page. */
+const follows = (a: Node, b: Node) =>
+  !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+const desktopMatchMedia = window.matchMedia
+afterEach(() => {
+  window.matchMedia = desktopMatchMedia
+})
+
 describe('SessionsListHeader', () => {
   it('is one 48 px row: the name as the heading and the count as a figure', () => {
     renderHeader()
@@ -66,12 +77,32 @@ describe('SessionsListHeader', () => {
     expect(screen.queryByText('Live')).toBeNull()
   })
 
-  it('starts a session from the + icon button, with a name and a hover', async () => {
+  it("offers New session as the bar's one filled, labeled button at desktop width", async () => {
     const user = userEvent.setup()
     const { onNew } = renderHeader()
     const add = screen.getByRole('button', { name: 'New session' })
-    await user.hover(add)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('New session')
+    // The screen's verb in words, filled, small, and last among the bar's actions.
+    expect(add).toHaveTextContent('New session')
+    expect(add).toHaveClass('bg-accent', 'h-7')
+    expect(add).toHaveAttribute('data-testid', 'sessions-new')
+    expect(
+      follows(screen.getByRole('button', { name: 'More' }), add),
+    ).toBeTruthy()
+    // Never a second filled control in this bar.
+    expect(document.querySelectorAll('button.bg-accent')).toHaveLength(1)
+    await user.click(add)
+    expect(onNew).toHaveBeenCalledOnce()
+  })
+
+  it('keeps it an icon with its name on a phone', async () => {
+    stubViewportWidth(390)
+    const user = userEvent.setup()
+    const { onNew } = renderHeader()
+    const add = screen.getByRole('button', { name: 'New session' })
+    expect(add).toHaveTextContent(/^$/)
+    expect(add).not.toHaveClass('bg-accent')
+    // 44 px on a phone: the icon size's own phone target.
+    expect(add).toHaveClass('max-md:size-11')
     await user.click(add)
     expect(onNew).toHaveBeenCalledOnce()
   })
@@ -195,7 +226,27 @@ describe('where the keyboard is', () => {
 
   it('shows a tooltip for an icon button on keyboard focus too', async () => {
     renderHeader()
-    act(() => screen.getByRole('button', { name: 'New session' }).focus())
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('New session')
+    // New session says its name in words; the icon-only `⋯` names itself on focus.
+    act(() => screen.getByRole('button', { name: 'More' }).focus())
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('More')
+  })
+})
+
+// V9: the List / Cockpit switch, where the edition holds the cockpit.
+describe('SessionsListHeader — the List / Cockpit switch', () => {
+  it('offers the switch with List chosen where the cockpit is offered, and Cockpit opens it', async () => {
+    const onCockpit = vi.fn()
+    renderHeader({ onCockpit })
+    const group = screen.getByRole('radiogroup', { name: 'Sessions view' })
+    expect(within(group).getByRole('radio', { name: 'List' })).toBeChecked()
+    await userEvent.click(within(group).getByRole('radio', { name: 'Cockpit' }))
+    expect(onCockpit).toHaveBeenCalledTimes(1)
+  })
+
+  it('draws no switch where the cockpit is not offered', () => {
+    renderHeader()
+    expect(
+      screen.queryByRole('radiogroup', { name: 'Sessions view' }),
+    ).toBeNull()
   })
 })

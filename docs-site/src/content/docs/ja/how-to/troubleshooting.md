@@ -15,11 +15,26 @@ runbook が存在する場合、エントリはそれを再導出するのでは
 ### セットアップトークンを見逃した
 
 再起動しても **再表示はされません** (トークンのハッシュのみが、データディレクトリの
-`setup.token` に保存されます)。まだユーザーが存在しないあいだは、復旧は安全です:
-エンジンを停止し、`setup.token` を削除して起動します — 新しいトークンが発行され、
-表示されます。これはユーザーが存在しないインストールでの *み* 機能するため、乗っ取りの
-経路にはなりません。トークンは **stdout のみ** に出力されます (systemd では journal、
-Docker/Kubernetes ではコンテナログ) — ログファイルには決して出力されません。
+`setup.token` に保存されます)。まだユーザーが存在しないあいだは、ホスト上で代わりのトークンを発行します:
+`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` (コンテナでは `docker exec olivares olivares first-boot --new-token`)。
+以前のトークンはすぐに使えなくなります。これはユーザーが存在しないインストールでの *み* 機能するため、
+乗っ取りの経路にはなりません。エンジンがトークンを表示するのは、出力が他のアカウントに読まれるログでは
+ない場所だけです: ターミナル、または Docker/Kubernetes のコンテナログ。systemd では出力は `adm` と
+`wheel` グループが読む journal なので、そこには表示せず、初回起動パネルが上のコマンドを示します。
+
+### セットアップが `setup_token_unreadable` (HTTP 503) を返す
+
+エンジンにはセットアップトークンのファイルがありますが、そこからトークンを読み取れません。
+別のアカウントがファイルを所有している、モードが `0600` より広い、または内容が壊れている
+のいずれかです。誤ったトークンは引き続き `403 forbidden` を返します。この応答は、ファイル
+を修復するまでどのトークンも機能しないことを意味します。エンジンのログには、
+`api: refused by design` の行に `code=setup_token_unreadable` とともにファイルと理由が
+記録されます。root またはエンジンのアカウントとしてトークンを置き換え、出力されたトークン
+でセットアップを完了してください (再起動は不要です)。
+
+```sh
+sudo olivares first-boot --data-dir /var/lib/olivares --new-token
+```
 
 ### `=== FIRST-BOOT SETUP ===` が一度も表示されない
 
@@ -67,7 +82,7 @@ installation without printing secrets
 ### `agentops-layout` check
 
 `olivares doctor` は `agentops-layout` という検査を報告します
-（`CHANGELOG.md` `[26.9.0]`、`cmd/olivares/cmd_doctor.go` `doctorAgentOpsCheck`）。
+（`cmd/olivares/cmd_doctor.go` `doctorAgentOpsCheck`）。
 サブコマンドではありません。所有マニフェストが記録するネイティブ AgentOps
 レイアウトを測ります: 管理 drop-in はその mode で存在し、記録された claude
 `HOME`、トークンディレクトリ、ワークスペースを名付ける必要があります。runtime env は
@@ -91,6 +106,40 @@ installation without printing secrets
 
 テキストも `-o json` もキー名とパスを含み、設定値は含みません
 （`docs/RELEASE-INSTALLER.md`）。
+
+### `secret-store-key` チェック
+
+`olivares doctor` は `secret-store-key` という名前のチェックを報告します。このホストのエンジンが使う
+ストアキー（`OLIVARES_SECRET_STORE_KEY`、なければデータディレクトリの `secret-store.key`）を、ストアが
+封印されているキーについて記録しているチェック値と比較します。エンジンを起動せずにストアを読み取り、
+何も変更しません。チェック値はキーのもとで固定ラベルに対して計算したキー付き MAC であり、キーそのもの
+ではありません。
+
+| ステータス | 条件 |
+|---|---|
+| `not_applicable` | ストアキーがまだなく、封印されたものがない |
+| `pass` | キーがストアのものである。チェック値が存在する前に作られたストアでは、キーが保存済みシークレットを開き、エンジンは次の起動時にチェック値を記録する |
+| `fail` | `secret store key does not match the key in effect for this store`、または中断された `olivares keys rotate-store` の `secret-store-next.key` が残っている |
+| `unknown` | doctor を実行したアカウントがキーまたはストアを読み取れない |
+
+ストアのものではないキーは、エンジンが起動しない理由です。`olivares serve` は同じ文と同じ次の手順を示して
+停止します。ストアの他のノードが使うキーをこのノードに渡してください。`OLIVARES_SECRET_STORE_KEY` をその値に
+設定する（`olivares keys rotate-store` の後は `--next-key-file` のキー）か、ストアが封印された
+`secret-store.key` を戻します（それを使って取ったバックアップに含まれています）。比較するキーがある
+場合、このチェックは必須です。
+
+`olivares serve` に `--dsn` だけで渡しているストアでは、doctor にも同じ `--engine` と
+`--dsn`（`file:` や `env:` の参照も可）を渡してください。渡さないと doctor はそのストアを
+特定できず `unknown` と報告します。
+
+ストアのキーが完全に失われた場合（どのノードも持たず、どのバックアップにも含まれない）、
+エンジンを停止したうえで
+`olivares keys reset-store --confirm-lost-key --actor <誰が> --reason <理由>` を実行します。
+1 つのトランザクションで、有効なキーで開けない保存済みシークレットすべてと、失われたキーの
+ストア側の記録を削除し、監査台帳に 1 件のエントリ（`secret.store_key.reset`）を書き込みます。
+エントリには実行者、理由、削除したものの名前と種類が含まれ、値は含まれません。エンジンを
+起動すると有効なキーが記録されるので、削除したシークレットを同じ名前で入力し直してください。
+この操作は元に戻せません。
 
 ## ソースと access map
 
@@ -125,7 +174,7 @@ ingest: no observation sources configured (OLIVARES_SOURCES_CONFIG.sources is em
 
 新規インストールでは想定どおりです: grant が一切宣言されていないため、観測された
 すべてのアクセスは正直なところ「予期しない」ものです。これはバグではなく、開始状態です —
-意図する grant を宣言して [トリアージ](/ja/how-to/cookbook/drift-triage/) してください。
+意図する grant を宣言して トリアージ (Olivares AI Engineer) してください。
 
 ## 可用性
 
@@ -214,9 +263,11 @@ olivares_eventbus_queue_depth / olivares_eventbus_queue_capacity > 0.9
 
 ### ledger が検証に失敗する
 
-まず、何を実行したかを把握してください: デフォルトの `audit verify` は **チェーンが
-失敗しても 0 で終了します** (結果は JSON レポートに含まれます) — 自動化では
-`--strict` を使うか、レポートをパースしなければなりません:
+まず、何を実行したかを把握してください: `audit verify` は、ledger が破損 (`corrupt`) していると判断したとき、
+`--strict` の有無にかかわらず **終了コード 1 で終了します**。`--strict` だけが、より穏やかな 2 つの結果でも
+失敗します: 署名済みチェックポイントがまだ存在しない間 (`unattested`) は 8、復旧済みのインシデント (`recovered`) では 1 です。
+デフォルトモードはこの 2 つを JSON レポートに記載して 0 で終了します — 自動化では
+`--strict` を使ってください:
 
 ```bash
 olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
@@ -250,9 +301,9 @@ olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
 
 不明な kind を持つ宛先は **スキップされ、ログに記録されます**
 (`notify: destination has unknown connector kind; skipped` — `kind` のスペルを確認して
-ください)。イベンティングのシンクについては、`POST …/subscriptions/{id}/test` が観察
+ください)。Business より下のバイナリでは、Business の kind の宛先 (`siem`、`pagerduty`、`servicenow`、`teamsbot` とその他の Business コネクタ) は `notify: destination connector kind is a Business capability; skipped` でスキップされます。イベンティングのシンクについては、`POST …/subscriptions/{id}/test` が観察
 できる配信を送り、エンドポイントは HTTPS でなければなりません
-([SIEM へプッシュする](/ja/how-to/cookbook/push-to-siem/))。
+(SIEM へプッシュする (Olivares AI Business))。
 
 ---
 

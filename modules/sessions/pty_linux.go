@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,7 +21,7 @@ import (
 // stderr stays a pipe so the two streams remain distinct on the bridge.
 // Closing stdin on Stop does not close the master: that would also tear down
 // the stdout pump before SIGTERM has a chance to flush.
-func (pr *procRunner) launchPTY(cmd *exec.Cmd, waitDelay time.Duration, stripImages bool, release func(), killTreeOnExit bool) (*procProcess, error) {
+func (pr *procRunner) launchPTY(cmd *exec.Cmd, waitDelay time.Duration, stripImages bool, release func(), killTreeOnExit bool, scope func(*exec.Cmd) bool) (*procProcess, error) {
 	master, slave, err := openLocalPTY()
 	if err != nil {
 		return nil, fmt.Errorf("sessions: local PTY: %w", err)
@@ -54,7 +54,8 @@ func (pr *procRunner) launchPTY(cmd *exec.Cmd, waitDelay time.Duration, stripIma
 	if engine != nil {
 		cmd.Cancel = func() error { engine.endLifetime(); return nil }
 	}
-	if err := cmd.Start(); err != nil {
+	scoped := scope != nil && scope(cmd)
+	if err := startSession(cmd, scoped); err != nil {
 		engine.close()
 		_ = stderr.Close()
 		_ = master.Close()

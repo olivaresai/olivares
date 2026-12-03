@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -133,12 +133,10 @@ func TestChildSpecGuardsTheGitFolderUnlessTheSessionIsReadOnly(t *testing.T) {
 // What the mounts could not cover reaches the run's confinement reason, so the
 // person who reads it knows what stays writable.
 func TestMountsNoteReachesTheConfinementReason(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + state.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	folder := t.TempDir()
 	m := New(WithConfinement([]string{t.TempDir()}, true))
-	_, _, state, release, err := (&procRunner{}).command(t.Context(), LaunchSpec{
+	_, _, state, release, err := (&procRunner{}).command(t.Context(), &LaunchSpec{
 		Program: "/bin/true", Dir: folder, Confinement: m.sessionConfinement(folder, nil, PresetAsk), ConfinementRequired: true,
 		ConfinementMountsNote: "hooks is a symbolic link",
 	})

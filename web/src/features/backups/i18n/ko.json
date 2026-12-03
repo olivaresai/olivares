@@ -5,6 +5,18 @@
     "backups": "백업",
     "schedule": "일정"
   },
+  "summary": {
+    "title": "백업 개요",
+    "nextBackup": "다음 백업",
+    "latestSize": "최신 사본 크기",
+    "notReported": "보고되지 않음",
+    "destination": "대상",
+    "local": "이 서버",
+    "when": "주기",
+    "kept": "보관 기간",
+    "keptDays_other": "{{count}}일",
+    "took": "소요 시간 {{duration}}"
+  },
   "actions": {
     "restore": "복원",
     "createBackup": "백업 생성",
@@ -13,25 +25,21 @@
     "upload": "업로드",
     "delete": "삭제"
   },
-  "units": {
-    "bytes": "{{value}} B",
-    "kilobytes": "{{value}} KB",
-    "megabytes": "{{value}} MB",
-    "gigabytes": "{{value}} GB",
-    "terabytes": "{{value}} TB"
-  },
   "list": {
     "label": "백업",
     "searchPlaceholder": "백업 검색...",
     "deleted": "백업 삭제됨",
     "deleteTitle": "백업 삭제",
     "deleteDescription": "\"{{filename}}\"을(를) 영구적으로 삭제하시겠습니까? 되돌릴 수 없습니다.",
+    "deleteCompleteDescription": "{{actor}}이(가) \"{{filename}}\" 삭제를 요청했습니다. 삭제하여 이 요청을 완료하시겠습니까? 되돌릴 수 없습니다.",
+    "deleteHeld": "삭제를 요청했습니다. 다른 관리자 계정도 이 백업을 삭제해야 제거됩니다.",
+    "deleteRequestedBy": "{{actor}}이(가) 삭제 요청",
     "columns": {
+      "verification": "확인됨",
       "date": "날짜",
       "filename": "파일 이름",
       "size": "크기",
       "duration": "소요 시간",
-      "engine": "엔진",
       "tenants": "테넌트",
       "notes": "메모"
     },
@@ -42,11 +50,15 @@
       "inspectAria": "{{filename}} 검사",
       "deleteAria": "{{filename}} 삭제",
       "downloadFailed": "다운로드 실패: {{status}}"
-    }
+    },
+    "checked": "확인됨 {{time}}",
+    "checkFailed": "확인 실패",
+    "checking": "확인 중…"
   },
   "schedule": {
     "updated": "백업 일정이 업데이트되었습니다",
     "loading": "일정을 불러오는 중...",
+    "loadFailed": "백업 일정을 불러오지 못했습니다.",
     "title": "자동 백업 일정",
     "description": "반복 백업을 구성합니다. 엔진이 일정을 실행하며 암호는 인스턴스 비밀에서 파생됩니다.",
     "enableAria": "자동 백업 활성화",
@@ -66,9 +78,12 @@
     },
     "retentionLabel": "보존(일)",
     "retentionDescription": "이 기간보다 오래된 백업은 자동으로 정리됩니다.",
+    "localTarget": "백업 디스크",
+    "localTargetPlaceholder": "/mnt/olivares-backups/<파일 시스템 UUID>",
+    "localTargetDescription": "Cockpit의 저장소 페이지에서 디스크를 준비하고 /mnt/olivares-backups/<파일 시스템 UUID>에 마운트한 다음 그 경로를 입력하세요. 비워 두면 백업은 엔진 자체의 백업 디렉터리에 보관됩니다. 변경하면 관리자 추가 인증을 요구하며 시스템 원장에 기록됩니다.",
     "dualControlAria": "복원에 이중 통제 필요",
     "dualControlLabel": "복원에 이중 통제 필요",
-    "dualControlDescription": "활성화하면 이 콘솔에서 시작된 복원은 실행 전에 별도의 두 번째 관리자가 승인해야 합니다. 끄면 기록되며 한 시간 후에 적용됩니다 — 게이트가 보호하는 복원과 같은 자리에서 제거할 수 없으며, 다시 활성화하면 대기 중인 제거가 취소됩니다. 호스트의 `olivares dr restore`는 이 게이트 밖에서 에스테이트를 교체하고 선언된 운영자를 기록하므로 포함되지 않습니다(Postgres 에스테이트는 이 방법으로만 복원). 단독 운영자는 꺼 두십시오.",
+    "dualControlDescription": "활성화하면 이 콘솔에서 시작된 복원은 실행 전에 별도의 두 번째 관리자가 승인해야 합니다. 끄면 기록되며 한 시간 후에 적용됩니다 — 게이트가 보호하는 복원과 같은 자리에서 제거할 수 없으며, 다시 활성화하면 대기 중인 제거가 취소됩니다. 호스트의 `olivares dr restore`는 이 게이트 밖에서 에스테이트를 교체하고 선언된 운영자를 기록하므로 포함되지 않습니다(Postgres 에스테이트는 이 방법으로만 복원). 단독 운영자는 꺼 두십시오. 이 콘솔에서의 백업 삭제도 다른 관리자가 같은 백업을 삭제할 때까지 보류됩니다.",
     "dualControlDisarmPending": "제거 요청됨 — 기록되었으며 {{when}}에 적용됩니다. 그때까지 복원에는 두 번째 관리자가 필요합니다. 다시 활성화하면 취소됩니다.",
     "dualControlDisarmRequestedBy": "{{who}}이(가) 요청했습니다.",
     "save": "일정 저장",
@@ -79,6 +94,7 @@
     "region": "외부 리전",
     "prefix": "외부 접두사",
     "credential_ref": "자격 증명 참조",
+    "offsiteDescription": "외부 대상을 등록하거나, 그 엔드포인트·리전·접두사·버킷·자격 증명 참조를 변경하거나(버킷을 유지하는 자격 증명 교체 포함), 제거하면 복사본 수와 관계없이 관리자 추가 인증을 요구하며, 이전 및 새 엔드포인트·리전·접두사·버킷과 함께 시스템 원장에 기록됩니다. 자격 증명은 변경 여부만 기록됩니다. 엔드포인트가 없으면 리전에는 문자, 숫자, 하이픈만 사용할 수 있습니다.",
     "daily": "일별 사본",
     "weekly": "주별 사본",
     "monthly": "월별 사본",
@@ -111,13 +127,32 @@
     "status": {
       "running": "실행 중",
       "completed": "완료됨",
-      "failed": "실패"
+      "failed": "실패",
+      "pending": "대기 중"
     },
     "progressAria": "{{phase}} {{progress}}%",
-    "complete": "{{progress}}% 완료"
+    "complete": "{{progress}}% 완료",
+    "phases": {
+      "preparing": "준비 중",
+      "snapshot": "스냅샷 생성 중",
+      "scanning_keys": "키 수집 중",
+      "files": "파일 백업 중",
+      "manifest": "매니페스트 작성 중",
+      "bundle": "백업 봉인 중",
+      "complete": "완료",
+      "extracting": "백업 추출 중",
+      "decrypting_keys": "키 복호화 중",
+      "verifying_bundle": "백업 검증 중",
+      "draining_store": "데이터베이스 쓰기 중지 중",
+      "restoring_store": "데이터베이스 복원 중",
+      "restoring_files": "파일 복원 중",
+      "promoted": "복원 적용됨",
+      "restart_required": "서버를 다시 시작하세요"
+    }
   },
   "pending": {
     "title": "승인 대기 중인 복원(이중 통제)",
+    "loadFailed": "승인 대기 중인 복원을 불러오지 못했습니다.",
     "requestedByPrefix": "요청자",
     "approveRestore": "승인 및 복원",
     "approved": "복원 승인됨",
@@ -177,7 +212,8 @@
     "keys": "봉인된 키",
     "empty": "없음",
     "notIncluded": "이 백업에 포함되지 않음",
-    "notIncludedHint": "이 경로는 복사되지 않습니다. 직접 백업하세요.",
+    "notIncludedHint": "이 경로는 이 백업에 포함되지 않았습니다. 각 경로 아래의 사유에 필요한 조치가 안내되어 있습니다.",
+    "notIncludedReason": "사유: {{reason}}",
     "loadFailed": "백업 세부 정보를 불러오지 못했습니다."
   },
   "empty": {

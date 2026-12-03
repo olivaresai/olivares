@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -52,6 +53,8 @@ var stableContractPaths = []string{
 	"/pod-readyz",
 	"/readyz",
 	"/status",
+	"/access/v1/search/resource",
+	"/access/v1/search/subject",
 	"/v1/access-edges",
 	"/v1/account/password",
 	"/v1/agents",
@@ -61,15 +64,18 @@ var stableContractPaths = []string{
 	"/v1/agent-groups/{id}/members",
 	"/v1/agent-groups/{id}/members/{agentID}",
 	"/v1/audit",
+	"/v1/audit/blocks",
 	"/v1/audit/export",
 	"/v1/audit/pubkey",
 	"/v1/audit/recent",
 	"/v1/audit/system",
 	"/v1/audit/verify",
 	"/v1/auth/totp",
-	"/v1/auth/totp/enrol",
+	"/v1/auth/totp/enrol", //nolint:misspell // API route, a user contract
 	"/v1/auth/totp/activate",
 	"/v1/auth/totp/challenge",
+	"/v1/auth/totp/step-up",
+	"/v1/auth/confirm-password",
 	"/v1/auth/totp/status",
 	"/v1/auth/totp/policy",
 	"/v1/auth/step-up-policy",
@@ -86,6 +92,8 @@ var stableContractPaths = []string{
 	"/v1/auth/os-account-bindings/complete",
 	"/v1/auth/os-account-bindings/{id}",
 	"/v1/auth/refresh",
+	// RFC 8693 token exchange: an OAuth wire contract, form in and OAuth JSON out.
+	"/v1/auth/token-exchange",
 	"/v1/auth/whoami",
 	"/v1/auth/capabilities",
 	"/v1/auth/effective-rights",
@@ -93,6 +101,8 @@ var stableContractPaths = []string{
 	"/v1/auth/webauthn/register",
 	"/v1/auth/webauthn/authenticate/options",
 	"/v1/auth/webauthn/authenticate",
+	"/v1/auth/webauthn/sign-in/options",
+	"/v1/auth/webauthn/sign-in",
 	"/v1/auth/webauthn/credentials",
 	"/v1/auth/webauthn/credentials/{id}",
 	"/v1/auth/piv/status",
@@ -102,6 +112,7 @@ var stableContractPaths = []string{
 	"/v1/console/config/effective",
 	"/v1/console/connectors",
 	"/v1/console/connectors/test",
+	"/v1/console/edition/summary",
 	"/v1/console/exposure",
 	"/v1/console/health-summary",
 	"/v1/console/keys",
@@ -111,6 +122,7 @@ var stableContractPaths = []string{
 	"/v1/console/mcp-gateway/servers/{id}",
 	"/v1/console/mcp-gateway/servers/{id}/test",
 	"/v1/console/mcp-gateway/session-tools",
+	"/v1/console/reach",
 	"/v1/console/notify-destinations",
 	"/v1/console/notify-destinations/test",
 	"/v1/console/secrets",
@@ -120,6 +132,8 @@ var stableContractPaths = []string{
 	"/v1/console/setup-status",
 	"/v1/console/sources",
 	"/v1/console/sso",
+	"/v1/console/sso/claims",
+	"/v1/console/sso/require-sso",
 	"/v1/console/sso/test",
 	"/v1/console/support-bundle",
 	"/v1/console/update-check",
@@ -134,6 +148,7 @@ var stableContractPaths = []string{
 	"/v1/console/sso/tenants/{tenant}/idps/{alias}",
 	"/v1/console/sso/tenants/{tenant}/idps/{alias}/test",
 	"/v1/console/dr/backup",
+	"/v1/console/dr/backup/cli",
 	"/v1/console/dr/backups",
 	"/v1/console/dr/backups/{id}",
 	"/v1/console/dr/backups/{id}/download",
@@ -144,7 +159,6 @@ var stableContractPaths = []string{
 	"/v1/console/dr/jobs",
 	"/v1/console/dr/jobs/{id}/stream",
 	"/v1/console/dr/schedule",
-	"/v1/console/appliance/storage/authorize",
 	"/v1/console/activation",
 	"/v1/console/activation/preview",
 	"/v1/console/activation/apply",
@@ -156,19 +170,43 @@ var stableContractPaths = []string{
 	"/v1/console/errors",
 	"/v1/members",
 	"/v1/members/{id}",
+	"/v1/members/{id}/password",
+	"/v1/members/{id}/to-replace",
+	"/v1/members/default-role",
+	"/v1/members/sso-claims",
+	"/v1/members/{id}/suspend",
+	"/v1/members/{id}/reactivate",
 	"/v1/groups",
+	"/v1/groups/{id}",
+	"/v1/groups/{id}/members/{user_id}",
 	"/v1/groups/{id}/role",
 	"/v1/groups/{id}/parent",
 	"/v1/groups/{id}/workspace",
 	"/v1/invites",
 	"/v1/invites/accept",
+	"/v1/invites/preview",
 	"/v1/invites/{id}",
 	"/v1/invites/{id}/resend",
 	"/v1/onboard",
 	"/v1/memberships",
 	"/v1/search",
+	"/v1/security/posture",
+	// The supply-chain read: every component's installed signed evidence, verified (the supply
+	// chain page's own observability:attestation:read).
+	"/v1/attestation/components",
 	"/v1/server-info",
+	"/v1/server/address",
+	"/v1/server/ca/replace",
+	"/v1/server/ca.crt",
+	"/v1/server/certificate",
+	// The certificate the server obtains and renews by ACME DNS-01: an additive stable core
+	// system operation (system:admin).
+	"/v1/server/acme",
+	"/v1/server/acme/legacy-token",
+	"/v1/server/port",
 	"/v1/setup",
+	// A seedless appliance's host administrator, right after setup.
+	"/v1/setup/host-admin",
 	// The host metrics read: an additive stable core system operation (superadmin).
 	"/v1/system/host",
 	"/v1/system/orgs",
@@ -176,6 +214,8 @@ var stableContractPaths = []string{
 	"/v1/system/orgs/{tenant_id}/region",
 	"/v1/system/orgs/{tenant_id}/status",
 	"/v1/system/residency",
+	// The invitations policy: an additive stable core system operation (superadmin, step-up on write).
+	"/v1/system/invitations",
 	// The instance idle-stop setting, next to tracing: an additive stable core
 	// system operation (superadmin, step-up on write).
 	"/v1/system/session-idle",
@@ -214,8 +254,8 @@ func TestStableOpenAPIHasNoModuleRoutes(t *testing.T) {
 	// TestEveryPublishedOperationExistsInTheRouter, which compares SETS against the
 	// router. 53 = 49 + those three + the service-withdrawal route, now
 	// declared where they actually live.
-	// ⛔ COMPARACIÓN POR NOMBRE, NO POR NÚMERO. Antes esto era `len(paths) != 53`, y un total deja
-	// pasar la sustitución sin decir nada: una ruta estable fuera y otra dentro suman lo mismo.
+	// ⛔ COMPARISON BY NAME, NOT BY NUMBER. This used to be `len(paths) != 53`, and a total lets
+	// a substitution through without saying anything: one stable route out and another in add up to the same.
 	got := make(map[string]bool, len(paths))
 	for p := range paths {
 		got[p] = true
@@ -358,7 +398,18 @@ func TestServedBetaOpenAPIEndpoint(t *testing.T) {
 	stable := decodeDoc(t, rawGet(h, "/openapi.json", "", nil))
 	stablePaths := stable["paths"].(map[string]any)
 	want := make(map[string]bool, len(stableContractPaths))
+	withheld := make(map[string]bool, len(withheldStablePaths))
+	for _, path := range withheldStablePaths {
+		withheld[path] = true
+	}
 	for _, path := range stableContractPaths {
+		if withheld[path] {
+			// The Community build serves the Community document, which has no entry for these.
+			if _, present := stablePaths[path]; present {
+				t.Errorf("/openapi.json carries %q, a path this build withholds", path)
+			}
+			continue
+		}
 		want[path] = true
 		if _, present := stablePaths[path]; !present {
 			t.Errorf("/openapi.json is missing pinned stable path %q", path)
@@ -371,6 +422,19 @@ func TestServedBetaOpenAPIEndpoint(t *testing.T) {
 	}
 	if len(stablePaths) != len(want) {
 		t.Errorf("/openapi.json has %d paths, pinned set has %d", len(stablePaths), len(want))
+	}
+	for path, kept := range keptStableOperations {
+		item, _ := stablePaths[path].(map[string]any)
+		var served []string
+		for key := range item {
+			if slices.Contains([]string{"get", "head", "post", "put", "patch", "delete", "options", "trace"}, key) {
+				served = append(served, key)
+			}
+		}
+		slices.Sort(served)
+		if !slices.Equal(served, slices.Sorted(slices.Values(kept))) {
+			t.Errorf("/openapi.json describes %s as %v; the Community document keeps exactly %v", path, served, kept)
+		}
 	}
 }
 
@@ -562,5 +626,48 @@ func TestModuleExtensionsAddOnlyNewXFields(t *testing.T) {
 	}
 	if got := op["x-module-field"]; got != "kept" {
 		t.Errorf("x-module-field = %v, want kept", got)
+	}
+}
+
+type wildcardDocumentModule struct{ extensionModule }
+
+func (wildcardDocumentModule) APIRoutes(reg api.RouteRegistrar) {
+	reg.Handle("GET", "/items/*", auth.Permission("ext.read"), nil)
+	reg.Handle("POST", "/items/*", auth.Permission("ext.write"), nil)
+}
+
+func (wildcardDocumentModule) OpenAPIWildcardSuffixes(method, pattern string) []string {
+	if method == "GET" && pattern == "/items/*" {
+		return []string{"{name}/history", "{name}/history/{version}"}
+	}
+	return nil
+}
+
+func TestWildcardDocumentsItsConcreteReadsWithTheMountedPermission(t *testing.T) {
+	doc := api.ModuleOpenAPIDocument([]api.Module{wildcardDocumentModule{}})
+	paths := doc["paths"].(map[string]any)
+	for _, suffix := range []string{"/{name}/history", "/{name}/history/{version}"} {
+		item, ok := paths["/v1/m/ext/items"+suffix].(map[string]any)
+		if !ok {
+			t.Fatalf("missing path %s", suffix)
+		}
+		op := item["get"].(map[string]any)
+		if op["x-required-permission"] != "ext.read" {
+			t.Errorf("path %s lost its mounted permission: %v", suffix, op["x-required-permission"])
+		}
+		params := map[string]bool{}
+		for _, param := range op["parameters"].([]any) {
+			field := param.(map[string]any)
+			if field["in"] == "path" && field["required"] == true {
+				params[field["name"].(string)] = true
+			}
+		}
+		if !params["name"] || params["version"] != strings.Contains(suffix, "{version}") {
+			t.Errorf("path %s parameters = %v", suffix, params)
+		}
+	}
+	wildcard := paths["/v1/m/ext/items/*"].(map[string]any)
+	if wildcard["get"] != nil || wildcard["post"] == nil {
+		t.Errorf("unexpected wildcard operations %v", wildcard)
 	}
 }

@@ -10,7 +10,8 @@
     "entryCount": "Записів: {{value}}"
   },
   "filters": {
-    "levelAria": "Фільтрувати журнали {{level}}",
+    "level": "Рівень",
+    "levelAll": "Усі",
     "modulePlaceholder": "Модуль…",
     "moduleAria": "Фільтрувати за модулем",
     "searchPlaceholder": "Пошук…",
@@ -24,7 +25,13 @@
     "empty": "Немає записів журналу для показу.",
     "emptyHint": "Рядки журналу рушія з’являються тут у міру запису. Розширте фільтр або знизьте рівень, щоб побачити більше.",
     "ariaLabel": "Потік журналу",
-    "attrsAriaLabel": "Структуровані атрибути журналу"
+    "attrsAriaLabel": "Структуровані атрибути журналу",
+    "columns": {
+      "time": "Час",
+      "level": "Рівень",
+      "component": "Компонент",
+      "message": "Повідомлення"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "Налагодження",
+    "INFO": "Інфо",
+    "WARN": "Попередження",
+    "ERROR": "Помилка"
   },
   "subtitle": "Потік журналу рушія наживо, об’єднаний із буфером, який він зберігає."
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Measure real managed installs at the old and shipped Compose resource limits.
 # Run only on a Docker CI runner; projects and volumes belong to this run.

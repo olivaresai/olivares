@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/eventbus/natsbus"
-	"github.com/olivaresai/olivares/modules/voice"
 	"github.com/olivaresai/olivares/sdk/event"
 )
 
@@ -56,16 +56,14 @@ func loadBusConfig(getenv func(string) string, log *slog.Logger) (*natsbus.Confi
 // struct living under /modules is only importable HERE (the composition root;
 // core cannot import modules — license boundary, scripts/check-boundary.sh).
 func busPayloadDecoders() map[event.Type]natsbus.PayloadDecoder {
-	return map[event.Type]natsbus.PayloadDecoder{
+	decoders := map[event.Type]natsbus.PayloadDecoder{
 		event.TypeApprovalResolved: func(b []byte) (any, error) {
 			var v event.ApprovalResolution
 			err := json.Unmarshal(b, &v)
 			return v, err
 		},
-		voice.TypeVoiceTelemetry: func(b []byte) (any, error) {
-			var t voice.Telemetry
-			err := json.Unmarshal(b, &t)
-			return t, err
-		},
 	}
+	// The payloads of modules only the licensed build carries (voice telemetry).
+	maps.Copy(decoders, voiceBusPayloadDecoders())
+	return decoders
 }

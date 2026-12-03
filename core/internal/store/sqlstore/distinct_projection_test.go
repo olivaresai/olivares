@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -116,7 +116,7 @@ func distinctProjectionWorkspaces(
 	return defaultWS, other
 }
 
-// runDistinctProjectionContract is the engine-neutral behaviour every engine
+// runDistinctProjectionContract is the engine-neutral behavior every engine
 // must reproduce: distinct ascending values, keyset anchor, HasMore lookahead,
 // ORed subject alternatives, the unset-or-after expiry predicate against the
 // observed database time, NULL exclusion, tenant isolation and workspace
@@ -290,7 +290,7 @@ func runDistinctProjectionContract(t *testing.T, st store.Store) {
 	}
 }
 
-// runDistinctProjectionUnionContract is the cross-engine behaviour of the
+// runDistinctProjectionUnionContract is the cross-engine behavior of the
 // per-alternative union shape: overlapping subjects deduplicate, disjoint
 // subjects interleave in column order, an absent subject contributes nothing,
 // the page cut can fall inside one arm or between arms, and the lookahead and

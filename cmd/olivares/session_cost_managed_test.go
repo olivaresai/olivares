@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,6 +49,17 @@ func TestGovernedTurnCostUpdatesOnlyItsManagedLiveRow(t *testing.T) {
 			m := e.eng.sessionsMod
 			runner := &managedCostTurnRunner{}
 			sessions.WithRunner(runner)(m)
+			// A named account profile makes the launch ask the tool whether that profile is signed in: a
+			// process of the tool's own, bounded at 15 seconds. This test is about the cost of a turn, so
+			// it answers "signed in" and no process is started. The executable above is this test binary,
+			// which answers no `auth status`, and the promotion's naming pass names a profile created
+			// while it runs: a launch that landed after it waited out the whole limit and was refused
+			// (503 tool_signin_unreadable) on a loaded runner.
+			var statusReads atomic.Int32
+			m.ProfileLogin = func(context.Context, model.TenantID, string, string) (bool, bool, error) {
+				statusReads.Add(1)
+				return true, true, nil
+			}
 			pep, err := buildClaudeHookPEPServer(e.eng, discardLog())
 			if err != nil {
 				t.Fatal(err)
@@ -63,6 +75,11 @@ func TestGovernedTurnCostUpdatesOnlyItsManagedLiveRow(t *testing.T) {
 			if profile.code != http.StatusCreated {
 				t.Fatalf("profile=%d %s", profile.code, profile.raw)
 			}
+			// Name the profile now, as the naming pass does whenever it lands between these two requests,
+			// so the launch below always meets a named profile and reads its sign-in status.
+			if _, err := m.AdoptUnnamedProfiles(t.Context(), e.tT); err != nil {
+				t.Fatalf("name the profile: %v", err)
+			}
 			run := e.do(http.MethodPost, "/v1/m/sessions/runs", e.admin, e.tT, map[string]any{
 				"transport": "stream-json", "permission_mode": "plan", "isolation": "native", "provider_profile_ref": profile.body["profile_ref"],
 			})
@@ -72,6 +89,9 @@ func TestGovernedTurnCostUpdatesOnlyItsManagedLiveRow(t *testing.T) {
 			runRef, ok := run.body["run_ref"].(string)
 			if !ok || runRef == "" || runner.process == nil {
 				t.Fatal("launch did not create its supervised process")
+			}
+			if statusReads.Load() == 0 {
+				t.Fatal("the launch of a named profile did not read its sign-in status: this test no longer covers the read")
 			}
 			t.Cleanup(func() { e.do(http.MethodPost, "/v1/m/sessions/runs/"+runRef+"/stop", e.admin, e.tT, nil) })
 			_, scope, err := e.eng.sessionHooks.ResolveRun(t.Context(), e.tT, runRef)

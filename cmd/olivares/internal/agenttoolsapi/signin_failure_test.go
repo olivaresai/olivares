@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -48,7 +48,7 @@ func TestAFailedSignInSaysTheToolsOwnReason(t *testing.T) {
 		absent: []string{"hunter2", "deviceauth", "s3cr3t", "ABCD-12345", "sk-abcdefghij"},
 	}, {
 		name: "other URL and token shapes", driver: "codex",
-		last:   "HTTPS://Auth.OpenAI.com/x?code=1 auth.openai.com/oauth?code=X&state=Y ftp://h/p?x=1 sk-​abcdefghijklmnopqrstuvwxyz0123 9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddcc",
+		last:   "HTTPS://Auth.OpenAI.com/x?code=1 auth.openai.com/oauth?code=X&state=Y ftp://h/p?x=1 sk-\u200babcdefghijklmnopqrstuvwxyz0123 9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddcc",
 		want:   "Codex stopped (exit status 1): HTTPS://Auth.OpenAI.com auth.openai.com/oauth ftp://h [REDACTED:openai-key] [REDACTED]. Fix that, then start the sign-in again.",
 		absent: []string{"code=", "state=", "/x", "/p", "abcdefghij", "9f8e7d6c"},
 	}, {

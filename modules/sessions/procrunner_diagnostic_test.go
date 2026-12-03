@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,7 +31,7 @@ func TestNativeDiagnosticOverflowPreservesHealthyProtocolOutput(t *testing.T) {
 			}
 			frames <- all
 		}()
-		if !p.finishedWithin(2 * time.Second) {
+		if !p.finishedWithin(testHangBound) {
 			t.Fatal("diagnostic overflow blocked natural exit")
 		}
 		if _, err := p.Wait(); err != nil {
@@ -71,7 +71,7 @@ func TestNativeDiagnosticUnterminatedDiscardStopsWithinTheBound(t *testing.T) {
 		if !ok || f.Stream != streamStderr || !strings.Contains(string(f.Data), "truncated") {
 			t.Fatalf("no bounded diagnostic before discard: %+v", f)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("no diagnostic before unterminated discard")
 	}
 	done := make(chan struct{})
@@ -81,7 +81,7 @@ func TestNativeDiagnosticUnterminatedDiscardStopsWithinTheBound(t *testing.T) {
 		close(done)
 	}()
 	err = p.Stop(context.Background())
-	if errors.Is(err, ErrChildNotReaped) || !p.finishedWithin(time.Second) {
+	if errors.Is(err, ErrChildNotReaped) || !p.finishedWithin(testHangBound) {
 		t.Fatalf("discard did not join: %v", err)
 	}
 	<-done

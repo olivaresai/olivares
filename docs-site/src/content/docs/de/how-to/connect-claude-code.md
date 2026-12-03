@@ -15,13 +15,13 @@ Receiver der Engine richten, dann die Quelle deklarieren, sodass ihre Telemetrie
 allgemeinen Quellenverkabelungsmechanismus und wo das hineinpasst, siehe
 [Eine Quelle verbinden](/de/how-to/connect-a-source/) und die
 [Architektur-Übersicht](/de/explanation/architecture/overview/). Für die Form der
-normalisierten Events, die das erzeugt, siehe die [Events-Referenz](/de/reference/events/).
+normalisierten Events, die das erzeugt, siehe die Events-Referenz (Olivares AI Engineer).
 
 :::note[Kooperativ, nicht autoritativ]
 Der kooperative Pfad ist **hochgenau, aber Trust-gestuft**. OTLP-Tool-Telemetrie wird
 einer konkreten Agentensitzung attribuiert; MCP-Annotationen sind ein nützliches R/RW-*Signal*,
 aber sind **gemäß MCP-Spec nicht vertrauenswürdig** und werden bestätigt, niemals allein vertraut
-(siehe [Ehrlichkeit und Grenzen](/de/start/honesty-and-limits/)). Für Aktivität außerhalb der
+(siehe [Grenzen](/de/start/honesty-and-limits/)). Für Aktivität außerhalb der
 Kooperation des Agenten — oder um einen Agenten zu erwischen, der aufhört zu emittieren — paare dies mit einem
 nicht-kooperativen Backstop (Kernel/eBPF) und Store-nativem Audit (pgAudit,
 CloudTrail). Diese Seite behandelt nur die kooperative Quelle.
@@ -161,8 +161,9 @@ richtigen Rolle:
 
 Diese Modul-Routen sind erreichbar, sind aber bewusst **nicht** im ausgelieferten
 OpenAPI-Dokument; ihre Verträge leben in den typisierten Go/TS-Interfaces des Produkts.
-Für den durchgängigen Durchlauf von einer frischen Engine zu einem befüllten Graph folge dem
-[Zero-to-Graph-Tutorial](/de/tutorials/zero-to-graph/).
+Für eine erste Sitzung auf einem frischen Server folge dem
+[Schnellstart](/de/start/quickstart/). Die Access-Map-Routen oben erfordern
+Olivares AI Engineer; der Schnellstart endet mit einem Abschnitt dazu.
 
 Du solltest Edges sehen, deren Signalquelle `otel` ist, attribuiert der Claude-Code-
 Sitzung. Wenn die MCP-Introspektion einen R/RW-Hinweis beigetragen hat, kommt der als separates
@@ -184,7 +185,7 @@ etabliert.
   oder Aktivität, die abseits des Pfads des Agenten passiert, ist für diese Quelle per
   Konstruktion unsichtbar — was genau der Grund ist, warum das nicht-kooperative Kernel-Backstop und
   Store-natives Audit daneben existieren.
-- **Design-Stadium-Tiefe.** Vieles an der Plattform ist Pre-1.0. Behandle die Fähigkeiten hier
+- **Design-Stadium-Tiefe.** Teile der Plattform befinden sich im Design-Stadium. Behandle die Fähigkeiten hier
   als den verifizierten kooperativen Ingest-Pfad; wo ein nachgelagertes Modul oder Feld
   noch nicht gebaut ist, sagt das Produkt das, statt Abdeckung zu implizieren.
 
@@ -194,7 +195,7 @@ etabliert.
   (kooperativ und nicht-kooperativ).
 - [Governance und Freigabe](/de/how-to/govern-and-approve/) — beobachteten Drift in eine
   Least-Privilege-Entscheidung verwandeln.
-- [Events-Referenz](/de/reference/events/) — die normalisierten Beobachtungen, die diese Quelle
+- Events-Referenz (Olivares AI Engineer) — die normalisierten Beobachtungen, die diese Quelle
   emittiert.
 - [Architektur-Übersicht](/de/explanation/architecture/overview/) — wo der
   kooperative Pfad in der Plattform sitzt.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,7 +43,7 @@ func TestServerInfoReadsAnAggregateCredential(t *testing.T) {
 		`{"grant_id":"gr_base","order_line_id":"ol_base","product_id":"pdt_business","kind":"base",` +
 		`"cadence":"year","paid_through":"2099-01-01T00:00:00Z","expires_at":"2099-01-01T00:00:00Z",` +
 		`"issuance_phase":"term","guarantee_deadline":null,"promotion_hold_deadline":null,"lease_until":null},` +
-		`{"grant_id":"gr_addon","order_line_id":"ol_addon","product_id":"adn_identity","kind":"addon",` +
+		`{"grant_id":"gr_addon","order_line_id":"ol_addon","product_id":"adn_identity","kind":"addon",` + //nolint:misspell // external product id, not a word
 		`"cadence":"year","paid_through":"2099-01-01T00:00:00Z","expires_at":"2099-01-01T00:00:00Z",` +
 		`"issuance_phase":"term","guarantee_deadline":null,"promotion_hold_deadline":null,"lease_until":null}]}`)
 	enc := base64.RawURLEncoding

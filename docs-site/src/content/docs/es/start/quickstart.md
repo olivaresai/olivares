@@ -1,281 +1,225 @@
 ---
 title: Inicio rápido
 description: >-
-  De cero a un grafo de acceso de lectura/escritura poblado con un resultado real
-  de desviación Permitido-frente-a-Observado en unos cinco minutos — primero sobre
-  el estate de demostración incluido, y luego sobre un conector pgAudit real para
-  demostrar que no es una demo.
+  Instala Olivares AI Community, abre la consola desde otra máquina, crea el
+  primer administrador, añade un proveedor, trabaja en una carpeta y comprueba
+  el registro firmado.
 ---
 
-> Los paquetes de despliegue se suministran por el canal Business; su publicación no está verificada aquí. Verifica el paquete del chart y su editor con las instrucciones del canal antes de usar el chart local. El ejemplo de manifiesto usa un archivo Business llamado `business-install.yaml`. La instalación aislada requiere Enterprise.
+Esta página te lleva por la primera hora con Olivares AI Community. Cada paso usa
+solo lo que incluye la edición gratuita. Los pasos que necesitan Olivares AI Engineer
+están en [su propia sección](#olivares-ai-engineer-el-mapa-de-acceso) al final.
 
+La página es una ruta de aprendizaje en un servidor. Para todas las opciones de
+instalación, consulta [autoalojamiento](/es/how-to/self-hosting/). Para el camino con
+Docker Compose en detalle, consulta [tu primera hora](/es/how-to/first-hour/).
 
-Esta es la vía rápida para ver para *qué* sirve Olivares AI: un **mapa de acceso de
-lectura/escritura** de tu estate y la **desviación Permitido-frente-a-Observado** sobre
-él — la brecha entre el acceso que se *concede* a un agente y el acceso que se *observa*
-que usa.
+## 1. Instalar
 
-Llegarás a ese resultado dos veces, en unos cinco minutos en total:
-
-1. **En un minuto, sobre el estate de demostración incluido** — la vía de entrada
-   instantánea para ver "qué pinta tiene esto" (observaciones sintéticas, fluyendo a
-   través del motor real).
-2. **Luego sobre un conector real** — el mismo grafo y la misma desviación, esta vez
-   parseados literalmente desde un log **pgAudit** de PostgreSQL, para demostrar que el
-   resultado estrella corre sobre datos genuinos, no una demo.
-
-Todos los comandos de abajo los ejecuta, exactamente tal como están escritos,
-`scripts/quickstart-smoke.sh` ([reproducibilidad](#5-reprodúcelo-tú-mismo)) — así que esta
-página no puede desviarse silenciosamente del binario.
-
-Es una vía de aprendizaje, no un despliegue de producción. Para la instalación real (sin
-credenciales por defecto, un token de configuración de un solo uso, TLS), ve a
-[autoalojamiento](/es/how-to/self-hosting/). Para un recorrido guiado por la UI, consulta el
-[tutorial de cero a grafo](/es/tutorials/zero-to-graph/).
-
-:::caution[El modo demo es solo para aprender]
-`--seed-demo` aprovisiona un administrador de demostración con una **contraseña pública,
-incluida en el árbol de fuentes** y datos sintéticos, y **se niega a arrancar en una
-dirección que no sea loopback**. Nunca lo uses para una instalación real — la vía genuina
-de primer arranque es el paso 3 de abajo y la de
-[autoalojamiento](/es/how-to/self-hosting/).
-:::
-
-## 1. Compila el binario único
-
-Desde un clon del repositorio (necesita Go 1.26+, [Task](https://taskfile.dev) y
-pnpm — `task build` empaqueta la UI web antes de compilar; el almacén es SQLite puro en Go,
-así que no hace falta toolchain de C):
+En una máquina Linux o macOS de tu red, descarga el instalador, léelo y después
+ejecútalo:
 
 ```bash
-task build                      # compiles ./bin/olivares with the web UI embedded
-./bin/olivares version
+curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
+less install.sh
+sh install.sh
 ```
 
-`task build` produce un único artefacto autocontenido en `./bin/olivares` — el
-motor, la UI web embebida y los plugins de conectores de primera parte. Las **instalaciones
-en contenedor y Kubernetes envuelven este mismo binario**: una imagen publicada más un
-fichero Compose ([autoalojamiento](/es/how-to/self-hosting/)), o un manifiesto plano que
-aplicas con `kubectl apply -f ./business-install.yaml` (sin necesidad de Helm). El
-resultado estrella que ves abajo es idéntico en las tres — solo difiere la semilla de
-demostración (solo loopback, nunca en una instalación real).
-
-## 2. Arranca el estate de demostración (solo loopback)
+Arranca el servidor y déjalo en ejecución. Ejecuta los comandos de los pasos
+siguientes en un segundo terminal:
 
 ```bash
-DATA="$(mktemp -d)"
-./bin/olivares serve --insecure --seed-demo \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-  --data-dir "$DATA"
+olivares quickstart
 ```
 
-`--insecure` sirve HTTP en texto plano sobre loopback (correcto para una demo local;
-**TLS está activado por defecto** en cualquier otro caso). Verás líneas `WARN` honestas
-para los seams que vienen deny-closed de fábrica (sin juez, sin embedder, sin gate de
-aprobación, sin fuentes reales), y luego un banner de **DEMO MODE** con las credenciales:
+`olivares quickstart` arranca el servidor con los valores predeterminados seguros: TLS
+con un certificado que el propio servidor genera, sin credenciales predeterminadas y
+con un almacén SQLite. Escucha en todas las interfaces, en el puerto 8443 para la
+consola y en el puerto 8444 para gRPC. Imprime la dirección de la consola y un token de
+configuración de un solo uso.
 
-```text
-demo@olivares.local / olivares-demo-estate
-```
-
-El estate sintético fluye a través del bus de eventos **real** exactamente como lo haría
-un colector pgAudit u OpenTelemetry en vivo — solo las observaciones están sembradas.
-
-## 3. Llega al grafo de acceso y a su desviación (el resultado estrella)
-
-Deja el servidor corriendo; en una segunda terminal, inicia sesión, resuelve el tenant de
-demostración y obtén el grafo y su desviación:
+Para dejar la consola solo en esta máquina, añade las direcciones de loopback:
 
 ```bash
-BASE=http://127.0.0.1:8901
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
+olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
+```
+
+Las sesiones (pasos 5 y 6) necesitan un host Linux. Un servidor macOS nativo se niega
+a iniciar una sesión: responde HTTP 502 con `this server cannot confine sessions`. En
+un Mac, ejecuta el servidor en Docker Desktop. Consulta
+[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop).
+
+Otros métodos de instalación están en [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md).
+La comprobación de la primera hora de una versión se ejecuta en el camino con Docker
+Compose.
+
+## 2. Abrir la consola desde otra máquina
+
+En una segunda máquina de la misma red, abre `https://<host>:8443` en un navegador.
+`<host>` es el nombre o la dirección que `olivares quickstart` imprimió como
+`Console (LAN)`.
+
+El navegador avisa del certificado, porque el servidor lo generó él mismo. Para
+confiar en él una vez, descarga la autoridad de certificación del propio servidor y
+añádela a tu navegador o a tu sistema:
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+La descarga no requiere iniciar sesión. Cruza un canal en el que todavía no confías,
+así que asegúrate de que estás abriendo tu propio servidor antes de añadirla.
+
+Cada persona que usa la consola confía en el servidor una vez en su propio ordenador,
+sin línea de comandos: la página `https://<host>:8443/trust` ofrece el mismo archivo y
+los pasos para Windows, macOS, Linux, Firefox, Android e iPhone. Si tu empresa tiene un
+certificado propio, el departamento de TI lo sube en **Ajustes**,
+**Dirección del servidor**, **Certificado**, y nadie instala nada. Consulta
+[instalar en tu red](/es/how-to/install-on-your-network/).
+
+## 3. Crear el primer administrador
+
+En la consola, introduce el token de un solo uso del paso 1, tu correo y una
+contraseña. La consola inicia tu sesión y abre **Sesiones**. Mantén el token y la
+contraseña en privado.
+
+Los usuarios locales son gratuitos y no tienen límite. Invita a más personas desde la
+consola cuando estés listo.
+
+## 4. Añadir un proveedor
+
+Abre **Herramientas de IA** (`/agent-tools`). Cada herramienta oficial muestra si está
+instalada y si tiene la sesión iniciada. Instala la herramienta que quieras y completa
+su propio inicio de sesión.
+
+Para usar una clave de API o un modelo local en su lugar, abre **Herramientas**, elige
+**Proveedores** y pulsa **Añadir una clave de API**. Consulta
+[añadir un proveedor](/es/how-to/add-a-provider/).
+
+## 5. Iniciar una sesión en una carpeta
+
+1. Abre **Sesiones** y elige **Nueva sesión**.
+2. Elige una herramienta lista y una carpeta del servidor.
+3. Pulsa **Iniciar** y envía tu primer mensaje en la conversación.
+
+En Linux, la sesión se ejecuta dentro del aislamiento del sistema operativo. Las
+sesiones y las cuentas de cada persona son suyas, también las del administrador.
+
+## 6. Usar el terminal, el diff y Git
+
+Cada sesión tiene un terminal real en su carpeta. Elige **Abrir terminal** en la
+sesión. **Nuevo terminal** abre otro.
+
+La pestaña **Cambios** muestra, como diff, lo que la sesión cambió en la carpeta. La
+pestaña **Archivos** explora, muestra, sube y descarga los archivos de la sesión. La
+sección **Git** prepara cambios, hace commits y cambia de rama. Un push o un pull
+request pide una sola aprobación para toda la publicación.
+
+## 7. Comprobar el registro firmado
+
+Olivares AI escribe un registro firmado de lo que se ejecutó. Abre **Registro de
+auditoría** en la consola para leerlo. Para comprobar que el registro está intacto,
+verifícalo desde la línea de comandos.
+
+La línea de comandos necesita `curl`, `python3` y el archivo `olivares-ca.crt` que
+guardaste en el paso 2. Primero lee el id de tu tenant desde el servidor. Escribe tu
+propio correo y después la contraseña en el aviso. Los comandos funcionan en bash y en
+zsh:
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-
-# The read/write access map — module III:
-curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-
-# The Permitted-vs-Observed drift:
-curl -sf "$BASE/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
 ```
 
-El estate de demostración devuelve exactamente **20 nodos y 13 aristas**, y la desviación
-saca a la superficie **8 accesos inesperados** y **2 concesiones sin usar**. Cada arista
-lleva los ejes de honestidad del producto, para que puedas leer cada hallazgo sin adivinar:
-
-- **`mode`** — `read` / `write` / `readwrite` / `unknown`: la clasificación de L/E, tomada
-  literalmente de la señal, nunca inferida.
-- **`attribution_tier`** — `firm` / `approximate` / `unknown`: con qué firmeza el acceso
-  está ligado a una identidad de agente o de carga de trabajo *específica*. En la demo,
-  **6 aristas son firmes y 7 aproximadas** — p. ej. un agente leyendo un recurso que nunca
-  le fue concedido (`appdb.public.secrets`, *firme*) frente a una identidad de pool
-  compartido escribiendo logs (`appdb.public.logs`, honestamente *aproximada*).
-- **`coverage_tier`** — `clean` / `lossy` / `opaque` / `mixed`: la fidelidad de la señal
-  *del recurso*, ortogonal a la atribución.
-
-:::tip[Una capacidad diferenciada clave]
-El **diff entre Permitido y Observado** es la *desviación de mínimo privilegio* — eso que
-quieres encontrar antes de que lo haga un auditor o un atacante. La semilla demuestra que
-es real, no "todo es desviación": las 3 aristas concedidas **y** observadas se reconcilian
-y desaparecen del resultado de desviación; solo quedan las brechas genuinas (8 accesos
-inesperados + 2 concesiones que están declaradas pero nunca se ejercen). Y el producto
-nunca fabrica una etiqueta que no puede demostrar — una atribución que es meramente
-`approximate` lo dice, en lugar de inventar un agente `firm`.
-:::
-
-El mismo grafo se renderiza en la UI web embebida en `http://127.0.0.1:8901` (inicia
-sesión con las credenciales de demostración y cambia a la organización **Demo Estate**).
-
-Detén el servidor de demostración (`Ctrl-C`) antes del siguiente paso.
-
-## 4. Demuéstralo sobre un conector real (no una demo)
-
-El resultado estrella no es magia sembrada: corre sobre lo que sea que tus fuentes
-observen. Aquí cableas el **conector pgAudit real** — la misma vía de código que usa una
-instalación de producción — contra un log de auditoría de PostgreSQL, con **ninguna semilla
-de demostración**.
-
-Primero, un pequeño csvlog de `pgAudit` (tres líneas de auditoría reales: dos lecturas y una
-escritura por una aplicación). En producción pgAudit escribe estas en el log de Postgres;
-aquí un fichero hace las veces de ese tail:
+Después, en el servidor, como el usuario que lo ejecuta:
 
 ```bash
-WORK="$(mktemp -d)"
-python3 - "$WORK/postgresql.csv" <<'PY'
-import csv, sys
-def row(ts, user, db, msg, app):
-    r = [''] * 26
-    r[0], r[1], r[2] = ts, user, db
-    r[11] = 'LOG'; r[13] = msg; r[22] = app; r[23] = 'client backend'
-    return r
-rows = [
-    row("2026-06-09 09:00:01.001 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,1,1,READ,SELECT,TABLE,public.customers", "billing-agent"),
-    row("2026-06-09 09:00:02.002 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,2,1,WRITE,INSERT,TABLE,public.orders", "billing-agent"),
-    row("2026-06-09 09:00:03.003 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,3,1,READ,SELECT,TABLE,public.secrets", "billing-agent"),
-]
-with open(sys.argv[1], 'w', newline='') as f:
-    csv.writer(f).writerows(rows)
-PY
+olivares audit verify --tenant "$TENANT"
 ```
 
-Ahora haz un **primer arranque real**: arranca una vez sin credenciales por defecto,
-reclama el token de configuración de un solo uso y usa la organización que crea la
-configuración inicial para conectar el conector.
+Los dos comandos de auditoría leen el directorio de datos que usa
+`olivares quickstart`. Un servidor iniciado desde la unidad systemd empaquetada guarda
+sus datos en `/var/lib/olivares`, que solo puede leer el usuario `olivares`: ejecútalos
+como ese usuario y añade `--data-dir /var/lib/olivares`, por ejemplo
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
+
+El informe es JSON. `chain` y `event_sigs` cubren todos los eventos. `status` es `ok`
+cuando un checkpoint firmado cubre la cadena. Un servidor nuevo todavía no tiene
+checkpoint y dice `unattested`. Eso no es manipulación. El servidor escribe checkpoints
+según un calendario. Escribe uno ahora y verifica de nuevo. Con `--strict`, el comando
+termina con estado 0 solo cuando el estado es `ok`:
 
 ```bash
-BASE=http://127.0.0.1:8901
-./bin/olivares serve --insecure \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-  --data-dir "$WORK/data" > "$WORK/server.log" 2>&1 &
-SERVER=$!
-sleep 2
-
-# The one-time setup token is printed to stdout on first boot (look for `olst_…` on the
-# server's console, or read it from the redirected log):
-SETUP="$(grep -oE 'olst_[A-Z0-9]+' "$WORK/server.log" | head -1)"
-
-curl -sf -X POST "$BASE/v1/setup" -H 'Content-Type: application/json' \
-  -d "{\"token\":\"$SETUP\",\"email\":\"admin@local\",\"password\":\"correct-horse-battery-staple\"}"
-
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@local","password":"correct-horse-battery-staple"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-# La configuración inicial ya creó la única organización; consulta su ID de tenant.
-TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-echo "tenant: $TENANT"
-
-kill "$SERVER"                  # stop the first-run server; we restart it with pgAudit wired
+olivares audit checkpoint --tenant "$TENANT"
+olivares audit verify --tenant "$TENANT" --strict
 ```
 
-Los conectores se cablean desde un único fichero de configuración del operador, por valor,
-nunca persistido por el motor. Apunta pgAudit al log de tu tenant y **reinicia** con la
-configuración:
+## Olivares AI Engineer: el mapa de acceso
+
+El mapa de acceso necesita Olivares AI Engineer. Nada de los pasos anteriores lo usa.
+
+Un servidor con Olivares AI Community rechaza toda petición al mapa de acceso, también
+las de lectura. Responde `403` con el código `edition_required` y nombra
+Olivares AI Engineer.
+
+En un servidor con una licencia de Olivares AI Engineer
+([instalar una licencia](/es/how-to/install-a-license/)), el mapa de acceso está
+desactivado en un servidor nuevo. Un administrador activa **Mapa de acceso** en
+**Ajustes > Módulos** y elige **Aplicar**. El cambio se aplica al instante y ninguna
+sesión activa se detiene. Después, dos peticiones leen el grafo y su desviación
+Permitted-vs-Observed:
 
 ```bash
-cat > "$WORK/sources.json" <<JSON
-{"sources":[{"name":"salesdb-pgaudit","kind":"pgaudit","tenant":"$TENANT",
-  "config":{"log_path":"$WORK/postgresql.csv","format":"csvlog"}}]}
-JSON
-
-OLIVARES_SOURCES_CONFIG="$WORK/sources.json" ./bin/olivares serve --insecure \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 --data-dir "$WORK/data"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
 ```
 
-El log de arranque imprime `ingest: wired source … kind=pgaudit`. En una segunda terminal,
-inicia sesión de nuevo y lee el grafo — esta vez las aristas están **genuinamente
-parseadas**, no sembradas:
+En un servidor con Olivares AI Community, como en esta comprobación, las dos peticiones
+imprimen el `403`.
+
+`$BASE`, `$TOKEN` y `$TENANT` son los del paso 7. El grafo solo es tan completo como las
+fuentes que conectes: consulta [conectar una fuente](/es/how-to/connect-a-source/) y la
+referencia del mapa de acceso (Olivares AI Engineer). La comprobación de
+esta página demuestra el rechazo en Olivares AI Community. No mide las respuestas de un
+servidor con Olivares AI Engineer.
+
+Las rutas `/v1/m/accessmap/*` no forman parte del contrato estable del núcleo de
+{{core-paths}} rutas. Se publican como un documento beta aparte, la
+[referencia de rutas de módulos](/reference/api-beta/).
+
+## Comprueba esta página tú mismo
+
+Los comandos de esta página son la prueba. Desde una copia del repositorio,
+`scripts/check-docs-commands.py` lee cada bloque `bash` de esta página y de los dos
+tutoriales, y ejecuta exactamente esos caracteres, en orden, sobre una instalación nueva
+de un binario compilado desde el árbol. Un bloque que no debe ejecutarse está marcado en
+el código fuente de la página con su motivo. La comprobación hace el paso del navegador de
+crear el primer administrador con la petición de configuración, y no inicia ninguna
+sesión, así que los pasos 4 a 6 no forman parte de ella. Una segunda prueba,
+`TestFirstHourPagesMatchThePlacement`, comprueba los marcadores de edición y los bloques
+de comandos de API de estas páginas contra la ubicación del servidor, y comprueba las
+ediciones de pago nombradas contra los marcadores de su párrafo.
 
 ```bash
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@local","password":"correct-horse-battery-staple"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-curl -sf "$BASE/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
+task smoke:quickstart
 ```
 
-Obtienes **3 aristas** — `salesdb.public.customers` (lectura), `…orders` (escritura),
-`…secrets` (lectura) — cada una con `signal_source: pg_audit` y `coverage_tier: clean`
-(pgAudit reporta L/E literalmente), y la desviación marca las **3 como accesos inesperados**
-(aún no hay ninguna concesión cableada, así que todo acceso observado es desviación).
+## Siguientes pasos
 
-:::note[Honesto por defecto: aproximado hasta que cablees la identidad]
-Estas aristas reales aterrizan como `attribution_tier: approximate`, no `firm` — la señal
-de pgAudit nombra un rol de base de datos / aplicación, no un *agente gobernado*. Ese es el
-valor por defecto honesto: el producto no afirmará que atribuyó firmemente un acceso a un
-agente que no puede demostrar. Ganas `firm` cableando una fuente de identidad
-(LDAP/IdP/SPIFFE) que liga la credencial a una identidad de agente o de carga de trabajo —
-consulta [conectar una fuente](/es/how-to/connect-a-source/). El estate de demostración muestra
-aristas `firm` precisamente porque pre-liga sus agentes.
-:::
-
-:::note[La forma del endpoint]
-El resultado Permitido-frente-a-Observado se sirve en `/v1/m/accessmap/drift` (no hay
-`/diff`). Las rutas `/v1/m/accessmap/*` no están en el contrato estable del núcleo de
-{{core-paths}} rutas; se publican en un documento **beta** separado — la
-[referencia de rutas de módulos](/reference/api-beta/). La
-[referencia de la API](/reference/api/) documenta la superficie estable del núcleo.
-:::
-
-## 5. Reprodúcelo tú mismo
-
-Todo lo de arriba está aseverado, de extremo a extremo, contra el binario real:
-
-```bash
-task smoke:quickstart          # or: scripts/quickstart-smoke.sh
-```
-
-Arranca el estate de demostración **y** la vía pgAudit real, ejecuta los comandos exactos de
-esta página y comprueba los números (20 nodos / 13 aristas, 8 inesperados + 2 sin usar, 3
-aristas pgAudit reales). Si la vía de instalación→valor o el resultado de desviación dejara
-alguna vez de ser cierto, el smoke falla — ese es el contrato que mantiene honesta esta
-página. Se completa en unos pocos segundos de reloj; la vía recorrida por un humano de
-arriba son los **cinco minutos** documentados.
-
-## Próximos pasos
-
-- **Ejecútalo de verdad:** los tutoriales de primeros pasos recorren cada escenario de
-  instalación de extremo a extremo —
-  [nodo único (systemd)](/es/tutorials/getting-started/single-node/),
-  [Docker Compose](/es/tutorials/getting-started/docker-compose/),
-  [Kubernetes/Helm](/es/tutorials/getting-started/kubernetes/) y
-  [air-gapped](/es/tutorials/getting-started/air-gapped/);
-  [autoalojamiento](/es/how-to/self-hosting/) es la página de decisión que los abarca.
-- **Aliméntalo con señales reales:** [conectar una fuente](/es/how-to/connect-a-source/) y el
-  [catálogo de conectores](/es/reference/connectors/) — qué observa cada fuente, su nivel de
-  cobertura honesto, y cómo cablear la identidad para que la atribución pase a ser `firm`.
-- **Endurécelo:** [endurecimiento de seguridad](/es/how-to/security-hardening/) — valores por
-  defecto seguros, aprobaciones human-in-the-loop, y verificar una release antes de
-  ejecutarla.
-- **Conoce los límites:** [Honestidad y límites](/es/start/honesty-and-limits/) — qué corre
-  hoy, qué está en fase de diseño, y qué hace el producto deliberadamente que no.
+- [Tu primera hora](/es/how-to/first-hour/): la instalación con Docker Compose, paso a paso.
+- [Nodo único (systemd)](/es/tutorials/getting-started/single-node/): un servicio en una máquina Linux.
+- [Copia de seguridad y restauración](/es/how-to/backup-and-restore/): haz una copia de seguridad del servidor y restáuralo en una segunda máquina.
+- [Endurecimiento de seguridad](/es/how-to/security-hardening/): valores predeterminados seguros y verificación de una versión.
+- [Límites](/es/start/honesty-and-limits/): qué funciona hoy y qué no.

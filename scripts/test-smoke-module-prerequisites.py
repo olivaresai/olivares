@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Catch missing optional readers before native smoke/browser credential setup."""
@@ -22,11 +22,10 @@ class SmokeModulePrerequisites(unittest.TestCase):
 
     def test_shared_readers_are_selected_before_each_dependent_journey(self):
         catalog = json.loads((self.root / "core/modulespec/modules.json").read_text())
-        required = {"inventory", "observability", "security"}
         # These are the client families reached by the demo route tables and the
         # full docs capture view table, plus each launcher's connector seeding.
         # The published module catalog owns dependency closure; a selected model
-        # reader also runs finops, governance and source-scope.
+        # reader also runs governance and source-scope (FinOps is selected by name).
         browser_readers = {
             "web-e2e-demo.sh": {
                 "accessmap", "catalog", "compliance", "evals", "finops", "health",
@@ -52,27 +51,22 @@ class SmokeModulePrerequisites(unittest.TestCase):
                 if requires.issubset(running):
                     return running
                 running.update(requires)
+        # The page runner owns quickstart now; these launchers still select readers themselves.
         callers = (
-            ("quickstart-smoke.sh", "check_findings\n", 0),
-            ("quickstart-smoke.sh", "# PATH B —", 1),
-            ("web-e2e-demo.sh", "# Only authenticated 200", 0),
-            ("docs-captures.sh", "# Seed the three guide connectors", 0),
+            ("web-e2e-demo.sh", "# Only authenticated 200"),
+            ("docs-captures.sh", "# Seed the three guide connectors"),
         )
-        for name, boundary, journey in callers:
-            with self.subTest(script=name, journey=journey):
+        for name, boundary in callers:
+            with self.subTest(script=name):
                 source = (self.root / "scripts" / name).read_text()
-                if journey:
-                    source = source[source.index(boundary):]
-                    boundary = 'kill "$PID"'
                 before = source[:source.index(boundary)]
-                requests = re.findall(r"^enable_console_modules[^\n]+", before, re.M)
-                # Path B already selects these readers through the registered API.
-                # Its existing inline flow is valid before sharing that same flow.
-                inline_selection = ('-X PUT "$BASE/v1/console/modules"' in before
-                                    and "api_get '/v1/console/modules'" in before
-                                    and all('"' + name + '"' in before for name in required))
-                needed = browser_readers.get(name, required)
-                self.assertTrue(inline_selection or any(needed.issubset(running_modules(line)) for line in requests),
+                # A launcher that selects what its build carries names the candidates once, in the
+                # modules_in_edition call that fills $MODULES, and selects "$MODULES".
+                candidates = re.findall(r'^MODULES="\$\(modules_in_edition "\$BUILD_EDITION" "[^"]+" ([^)]+)\)"', before, re.M)
+                requests = [line.replace("$MODULES", " ".join(candidates))
+                            for line in re.findall(r"^enable_console_modules[^\n]+", before, re.M)]
+                needed = browser_readers[name]
+                self.assertTrue(any(needed.issubset(running_modules(line)) for line in requests),
                                 "shared readers are queried before their optional modules are selected")
 
     def exercise_helper(self, *, poll_responses=(), put_status=200, names=None, prelude="", conditional=False,

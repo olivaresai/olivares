@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,7 +33,7 @@ func bootPostgresWithCompliance(t *testing.T, dsn, owner, admin string) []any {
 		t.Fatalf("server-info = %d %s", code, raw)
 	}
 	jobs, _ := info["jobs_not_running"].([]any)
-	return jobs
+	return withoutEditionJobs(t, jobs)
 }
 
 // The retention sweep must cover every tenant. On PostgreSQL with only the
@@ -68,7 +68,8 @@ func TestPostgresWithTheAdminRoleListsNoJobNotRunning(t *testing.T) {
 func TestSQLiteServerInfoListsNoJobNotRunning(t *testing.T) {
 	_, h, _, _ := bootWithModuleProfile(t, []string{"compliance"})
 	_, info, raw := doDemoViewJSON(t, h, http.MethodGet, "/v1/server-info", "", "", nil)
-	if _, present := info["jobs_not_running"]; present {
+	jobs, _ := info["jobs_not_running"].([]any)
+	if left := withoutEditionJobs(t, jobs); len(left) != 0 {
 		t.Fatalf("server-info on SQLite lists jobs_not_running: %s", raw)
 	}
 }

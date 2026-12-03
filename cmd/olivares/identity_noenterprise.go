@@ -1,6 +1,6 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,6 +14,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	claudewif "github.com/olivaresai/olivares/connectors/claude-wif"
 	"github.com/olivaresai/olivares/connectors/identitysource"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
@@ -26,10 +28,9 @@ import (
 	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/sdk"
-	"github.com/spf13/cobra"
 )
 
-var errIdentityRequiresBusiness = errors.New("directory rosters and agent federation require Business Identity & Scale")
+var errIdentityRequiresBusiness = errors.New("directory rosters and agent federation require Olivares AI Business Identity & Scale")
 
 func buildRosterProvider(string) (identitysource.GraphProvider, sdk.SourceConnector, bool) {
 	return nil, nil, false
@@ -76,32 +77,32 @@ func (*wifCredentialBroker) sessionSource(string) sessions.CredentialSource {
 		return sessions.Credential{}, errIdentityRequiresBusiness
 	})
 }
-func (*wifCredentialBroker) executorSource(model.TenantID, string) executor.CredentialSource {
+func (*wifCredentialBroker) executorSource(model.TenantID, string) executor.CredentialSource { //nolint:unused // used by cmd/olivares/deployexec_load.go (//go:build enterprise)
 	return executor.MintFunc(func(context.Context, executor.MintRequest) (executor.Credential, error) {
 		return executor.Credential{}, errIdentityRequiresBusiness
 	})
 }
 func (*wifCredentialBroker) Close() error { return nil }
 func unavailableIdentityCommand(name string, aliases ...string) *cobra.Command {
-	short := "Identity management requires Business Identity & Scale"
+	short := "Identity management requires Olivares AI Business"
 	path := "olivares identity " + name
 	switch name {
 	case "nhi":
-		short = "Agent identity lifecycle requires Business Identity & Scale"
+		short = "Agent identity lifecycle requires Olivares AI Business"
 		path = "olivares governance nhi"
 	case "wif":
-		short = "Workload identity federation requires Business Identity & Scale"
+		short = "Workload identity federation requires Olivares AI Business"
 	case "external-keys":
-		short = "External key inventory requires Business Identity & Scale"
+		short = "External key inventory requires Olivares AI Business"
 	case "residency":
-		short = "Residency posture requires Business Identity & Scale"
+		short = "Residency posture requires Olivares AI Business"
 	}
 	return &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         name, Aliases: aliases, Hidden: true, DisableFlagParsing: true,
 		Short:   short,
-		Long:    "This command is unavailable in this build. Directory rosters and agent federation require Business Identity & Scale.",
-		Example: "  " + path + " # Reports the Business requirement",
+		Long:    "This command is unavailable in this build. Directory rosters and agent federation require Olivares AI Business Identity & Scale.",
+		Example: "  " + path + " # Reports the Olivares AI Business requirement",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// DisableFlagParsing passes --help to RunE. Help answers as it always did; only running the command is refused.
 			if completionWantsHelp(args) {
@@ -119,7 +120,7 @@ func editionIdentityCommands(*authClientFlags) []*cobra.Command {
 func editionIdentityStartup(ctx context.Context, st store.Store) error {
 	var orgs []model.Org
 	if err := st.System(ctx, func(sys store.SystemScope) error { var err error; orgs, err = sys.ListOrgs(ctx); return err }); err != nil {
-		return fmt.Errorf("verify stored Business identity protection: %w", err)
+		return fmt.Errorf("verify stored Olivares AI Business identity protection: %w", err)
 	}
 	var caepEnabled, nhiProtected bool
 	tenants := map[model.TenantID]bool{}
@@ -159,7 +160,7 @@ func editionIdentityStartup(ctx context.Context, st store.Store) error {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("verify stored Business identity protection: %w", err)
+			return fmt.Errorf("verify stored Olivares AI Business identity protection: %w", err)
 		}
 	}
 	var inactive []string
@@ -170,7 +171,7 @@ func editionIdentityStartup(ctx context.Context, st store.Store) error {
 		inactive = append(inactive, "NHI rotation and escalation protection")
 	}
 	if len(inactive) > 0 {
-		slog.WarnContext(ctx, strings.Join(inactive, "; ")+" inactive in Community: requires Business Identity & Scale; stored data is retained")
+		slog.WarnContext(ctx, strings.Join(inactive, "; ")+" inactive in Community: requires Olivares AI Business Identity & Scale; stored data is retained")
 	}
 	return nil
 }

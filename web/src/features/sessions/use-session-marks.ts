@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,14 +14,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/components/ui/toaster'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import type { RunMarkDTO } from '@/features/agentops/types'
-import { sessionNameLadder } from '@/features/home/work-line'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunMarkDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { sessionsKeys } from './api'
 import { useOfferUndo } from './list-undo'
-import { primaryRun, type UnifiedSession } from './provenance'
+import { primaryRun, runName, type UnifiedSession } from './provenance'
 
 type Session = Pick<UnifiedSession, 'runs'>
 
@@ -48,14 +47,19 @@ export function useSessionMarks(): SessionMarks {
   const qc = useQueryClient()
   const offerUndo = useOfferUndo()
   const { mutate, isPending } = useMutation({
-    mutationFn: (calls: readonly (() => Promise<unknown>)[]) =>
-      Promise.all(calls.map((call) => call())),
+    mutationFn: ({
+      calls,
+    }: {
+      calls: readonly (() => Promise<unknown>)[]
+      tenant: string | null
+    }) => Promise.all(calls.map((call) => call())),
     onError: (err) =>
       toast.error(err instanceof ApiError ? err.message : t('rail.markFailed')),
-    // Success or not, the engine's answer is the truth: re-read it.
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
-      void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
+    // Success or not, the engine's answer is the truth: re-read it, in the tenant the
+    // marks were asked in (a resumed mark's render may be another tenant's).
+    onSettled: (_data, _err, { tenant }) => {
+      void qc.invalidateQueries({ queryKey: agentOpsKeys.all(tenant) })
+      void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
     },
   })
   const run = (
@@ -63,7 +67,10 @@ export function useSessionMarks(): SessionMarks {
     onDone?: (answers: unknown[]) => void,
   ) => {
     if (!isPending && calls.length > 0)
-      mutate(calls, { onSuccess: (answers) => onDone?.(answers) })
+      mutate(
+        { calls, tenant: activeTenant },
+        { onSuccess: (answers) => onDone?.(answers) },
+      )
   }
   const onMarkable = (
     session: Session,
@@ -73,14 +80,23 @@ export function useSessionMarks(): SessionMarks {
     return target ? [() => call(target.run_ref)] : []
   }
   const nameOf = (target: NonNullable<ReturnType<typeof markableRun>>) =>
-    sessionNameLadder(target.name, null, t('untitled'), target.title).text
+    runName(target) ?? t('untitled')
+  // The tenant of the render the person acted in. The calls below are built at
+  // the click and run later (a mark paused offline runs when the network is
+  // back), so each names this tenant, never the one active when it finally
+  // goes; so does Undo.
+  const request = { tenant: activeTenant }
   return {
     snooze: (session, ms) => {
       const target = markableRun(session)
       const before = target?.snoozed_until
       run(
         onMarkable(session, (ref) =>
-          agentOpsApi.snooze(ref, new Date(Date.now() + ms).toISOString()),
+          agentOpsApi.snooze(
+            ref,
+            new Date(Date.now() + ms).toISOString(),
+            request,
+          ),
         ),
         ([set]) => {
           const until = (set as RunMarkDTO).snoozed_until
@@ -96,8 +112,9 @@ export function useSessionMarks(): SessionMarks {
             // The snooze the session had before, when it had one.
             restore: () =>
               before
-                ? agentOpsApi.snooze(target.run_ref, before)
-                : agentOpsApi.unsnooze(target.run_ref),
+                ? agentOpsApi.snooze(target.run_ref, before, request)
+                : agentOpsApi.unsnooze(target.run_ref, request),
+            tenant: request.tenant,
           })
         },
       )
@@ -107,16 +124,16 @@ export function useSessionMarks(): SessionMarks {
       run(
         session.runs
           .filter((r) => !!r.snoozed_until)
-          .map((r) => () => agentOpsApi.unsnooze(r.run_ref)),
+          .map((r) => () => agentOpsApi.unsnooze(r.run_ref, request)),
       ),
     setDone: (session, done) => {
       const target = markableRun(session)
       run(
         done
-          ? onMarkable(session, (ref) => agentOpsApi.markDone(ref))
+          ? onMarkable(session, (ref) => agentOpsApi.markDone(ref, request))
           : session.runs
               .filter((r) => r.done === true)
-              .map((r) => () => agentOpsApi.unmarkDone(r.run_ref)),
+              .map((r) => () => agentOpsApi.unmarkDone(r.run_ref, request)),
         done && target
           ? () =>
               offerUndo({
@@ -124,7 +141,8 @@ export function useSessionMarks(): SessionMarks {
                 expect: [
                   { ref: target.run_ref, still: (now) => now.done === true },
                 ],
-                restore: () => agentOpsApi.unmarkDone(target.run_ref),
+                restore: () => agentOpsApi.unmarkDone(target.run_ref, request),
+                tenant: request.tenant,
               })
           : undefined,
       )
@@ -132,10 +150,10 @@ export function useSessionMarks(): SessionMarks {
     setUnread: (session, unread) =>
       run(
         unread
-          ? onMarkable(session, (ref) => agentOpsApi.markUnread(ref))
+          ? onMarkable(session, (ref) => agentOpsApi.markUnread(ref, request))
           : session.runs
               .filter((r) => r.unread === true)
-              .map((r) => () => agentOpsApi.markRead(r.run_ref)),
+              .map((r) => () => agentOpsApi.markRead(r.run_ref, request)),
       ),
   }
 }
@@ -153,10 +171,12 @@ export function useMarkSeen(session: Session, enabled: boolean) {
   const { activeTenant } = useAuth()
   const qc = useQueryClient()
   const { mutate } = useMutation({
-    mutationFn: (ref: string) => agentOpsApi.markRead(ref),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
-      void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
+    // The tenant the session was seen in travels with the mark.
+    mutationFn: ({ ref, tenant }: { ref: string; tenant: string | null }) =>
+      agentOpsApi.markRead(ref, { tenant }),
+    onSettled: (_data, _err, { tenant }) => {
+      void qc.invalidateQueries({ queryKey: agentOpsKeys.all(tenant) })
+      void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
     },
   })
   const target = markableRun(session)
@@ -169,10 +189,10 @@ export function useMarkSeen(session: Session, enabled: boolean) {
     const send = () => {
       if (document.visibilityState !== 'visible' || sent.current === key) return
       sent.current = key
-      mutate(ref)
+      mutate({ ref, tenant: activeTenant })
     }
     send()
     document.addEventListener('visibilitychange', send)
     return () => document.removeEventListener('visibilitychange', send)
-  }, [enabled, ref, activity, mutate])
+  }, [enabled, ref, activity, activeTenant, mutate])
 }

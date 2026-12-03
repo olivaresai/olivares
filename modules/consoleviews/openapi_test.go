@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,6 +22,7 @@ func TestConsoleViewsRequestBodyCensus(t *testing.T) {
 		{http.MethodPut, "/views/{id}", consoleViewsBodyful},
 		{http.MethodDelete, "/views/{id}", consoleViewsBodyless},
 		{http.MethodPut, "/favorites", consoleViewsBodyful},
+		{http.MethodPost, "/access-requests", consoleViewsBodyful},
 	}
 	counts := map[consoleViewsRequestBodyKind]int{}
 	for _, test := range tests {
@@ -36,7 +37,7 @@ func TestConsoleViewsRequestBodyCensus(t *testing.T) {
 		}
 		counts[test.kind]++
 	}
-	want := map[consoleViewsRequestBodyKind]int{consoleViewsBodyful: 3, consoleViewsBodyless: 1}
+	want := map[consoleViewsRequestBodyKind]int{consoleViewsBodyful: 4, consoleViewsBodyless: 1}
 	if !reflect.DeepEqual(counts, want) {
 		t.Fatalf("census = %#v, want %#v", counts, want)
 	}

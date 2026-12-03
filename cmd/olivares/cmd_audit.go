@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,9 +11,10 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/spf13/cobra"
 )
 
 // newAuditCmd offers offline operations on the evidence ledger: verify the chain
@@ -29,7 +30,7 @@ func newAuditCmd() *cobra.Command {
 		Example: "  olivares audit ls\n" +
 			"  olivares audit checkpoint --tenant t_abc123",
 	}
-	root.AddCommand(auditListCmd(), auditVerifyCmd(), auditRecoverCmd(), auditKeyTransitionCmd(), auditCheckpointCmd(), auditTreeCmd(), auditExportCmd(), auditArchiveCmd(), auditObserveReportCmd())
+	addCommands(root, auditListCmd(), auditVerifyCmd(), auditRecoverCmd(), auditKeyTransitionCmd(), auditCheckpointCmd(), auditTreeCmd(), auditExportCmd(), auditArchiveCmd(), withheldCommand("audit observe-report"))
 	return root
 }
 
@@ -55,7 +56,7 @@ func auditBoot(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, error)
 func auditBootCrossTenant(cmd *cobra.Command, dataDir, engine, dsn, adminDSN string) (*engine, error) {
 	return boot(cmd.Context(), bootConfig{
 		DataDir: dataDir, Engine: engine, DSN: dsn, AdminDSN: adminDSN,
-		Version: version, Logger: cliBootLogger(slog.LevelWarn),
+		Command: cmd.CommandPath() + " …", Version: version, Logger: cliBootLogger(slog.LevelWarn),
 		NoImplicitInstall:   true,
 		storeEngineExplicit: cmd.Flags().Changed("engine"),
 	})
@@ -67,7 +68,7 @@ func auditBootCrossTenant(cmd *cobra.Command, dataDir, engine, dsn, adminDSN str
 // one there. Everything that lists, shows, verifies or exports uses this.
 func auditBootRO(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, error) {
 	return boot(cmd.Context(), bootConfig{
-		DataDir: dataDir, Engine: engine, DSN: dsn, Version: version, Logger: cliBootLogger(slog.LevelError),
+		DataDir: dataDir, Engine: engine, DSN: dsn, Command: cmd.CommandPath() + " …", Version: version, Logger: cliBootLogger(slog.LevelError),
 		ReadOnly:            true,
 		storeEngineExplicit: cmd.Flags().Changed("engine"),
 	})
@@ -76,7 +77,7 @@ func auditBootRO(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, erro
 // sourceProbeBoot prepares only the explicitly requested source probe.
 func sourceProbeBoot(cmd *cobra.Command, dataDir, engine, dsn string) (*engine, error) {
 	return boot(cmd.Context(), bootConfig{
-		DataDir: dataDir, Engine: engine, DSN: dsn, Version: version, Logger: cliBootLogger(slog.LevelError),
+		DataDir: dataDir, Engine: engine, DSN: dsn, Command: cmd.CommandPath() + " …", Version: version, Logger: cliBootLogger(slog.LevelError),
 		ReadOnly: true, NoIngest: true,
 		storeEngineExplicit: cmd.Flags().Changed("engine"),
 	})
@@ -92,8 +93,10 @@ func auditVerifyCmd() *cobra.Command {
 		Use:         "verify",
 		Short:       "Verify a tenant's chain and its signed checkpoints",
 		Long: "verify checks a tenant's audit hash chain, signed checkpoints and per-event signatures.\n" +
-			"Without pinned keys the check is advisory; pass off-box public keys and --strict for an\n" +
-			"attacker-resistant automation gate that exits non-zero on any integrity failure.",
+			"A ledger it finds corrupt exits 1 in every mode; --strict also exits 8 for a ledger no\n" +
+			"signed checkpoint attests yet and 1 for a recovered incident. Without pinned keys the\n" +
+			"check is advisory; pass off-box public keys and --strict for an attacker-resistant\n" +
+			"automation gate.",
 		Example: `  # Advisory verification against the engine's own keys
   olivares audit verify --tenant t_abc123
 
@@ -114,10 +117,10 @@ func auditVerifyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ownerDSN, "owner-dsn", "", "Postgres owner-role DSN for topology verification (accepts file:/env: references; never runs DDL)")
 	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id to verify (default $OLIVARES_TENANT)")
 	cmd.Flags().Int64Var(&fromSeq, "from", 1, "first sequence of the structural walk (a recovered epoch begins at its recover_seq; genesis remains the default)")
-	cmd.Flags().BoolVar(&strict, "strict", false, "exit non-zero if any integrity check fails (chain/checkpoints/event_sigs); for on-call cron/CI. The default exits 0 and reports status only in the JSON")
-	cmd.Flags().StringArrayVar(&pubB64s, "pubkey", nil, "checkpoint public key pin, repeatable (key rotation): raw base64 Ed25519, or \"<alg>:<base64 DER SPKI>\" for an off-box key (default: the engine's own keys — advisory only; pin OFF-BOX keys for an attacker-resistant check, docs/SECURITY-HARDENING.md §5)")
+	cmd.Flags().BoolVar(&strict, "strict", false, "also exit non-zero when the ledger is not attested yet (8: no signed checkpoint) or carries a recovered incident (1); for on-call cron/CI. A corrupt ledger exits 1 with or without --strict")
+	cmd.Flags().StringArrayVar(&pubB64s, "pubkey", nil, "checkpoint public key pin, repeatable (key rotation): raw base64 Ed25519, or \"<alg>:<base64 DER SPKI>\" for an off-box key (default: the engine's own keys, advisory only; pin OFF-BOX keys for an attacker-resistant check, docs/SECURITY-HARDENING.md §5)")
 	cmd.Flags().StringVar(&pubAlg, "pubkey-alg", "", "algorithm of a SINGLE bare --pubkey (compat form): ed25519 (raw, default) | ecdsa-p256-sha256 | ecdsa-p384-sha384 | rsa-pkcs1-sha256 | rsa-pss-sha256 (DER SubjectPublicKeyInfo); with multiple --pubkey use the \"<alg>:<base64>\" form")
-	cmd.Flags().StringArrayVar(&eventPubB64s, "event-pubkey", nil, "per-event Ed25519 public key pin, repeatable (raw base64), optionally epoch-FENCED as \"<base64>@<last_seq>\" (retired generation, valid only up to that sequence) or \"<base64>@<lo>:<hi>\" (explicit window); a bare key is the current key. Pins REPLACE the advisory defaults — pin EVERY generation with its boundary ('keys status' lists prior_public_keys; the boundary is the audit.key.rotation marker's prior_last_seq). Without a boundary a retired key is trusted for every sequence")
+	cmd.Flags().StringArrayVar(&eventPubB64s, "event-pubkey", nil, "per-event Ed25519 public key pin, repeatable (raw base64), optionally epoch-FENCED as \"<base64>@<last_seq>\" (retired generation, valid only up to that sequence) or \"<base64>@<lo>:<hi>\" (explicit window); a bare key is the current key. Pins REPLACE the advisory defaults. Pin EVERY generation with its boundary ('keys status' lists prior_public_keys; the boundary is the audit.key.rotation marker's prior_last_seq). Without a boundary a retired key is trusted for every sequence")
 	_ = cmd.RegisterFlagCompletionFunc("pubkey-alg", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{"ed25519", "ecdsa-p256-sha256", "ecdsa-p384-sha384", "rsa-pkcs1-sha256", "rsa-pss-sha256"}, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -215,7 +218,7 @@ func auditExportCmd() *cobra.Command {
 			"ArcSight CEF, IBM QRadar LEEF 2.0, RFC 5424 syslog, a complete OTLP/HTTP export request " +
 			"(otlp; otlp_envelope is an exact alias), the bare OTLP LogRecord projection " +
 			"(otlp_log_record, one LogRecord JSON per line, not postable) or OCSF JSON. Every format " +
-			"carries the chain-integrity fields verbatim, so the copy re-verifies offline. Requires Business.",
+			"carries the chain-integrity fields verbatim, so the copy re-verifies offline. Requires Olivares AI Business.",
 		Example: `  # Export as CEF (ArcSight-compatible) to stdout
   olivares audit export --tenant t_abc123 --format cef
 
@@ -242,7 +245,7 @@ func auditExportCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id to export (default $OLIVARES_TENANT)")
 	cmd.Flags().StringVar(&format, "format", string(audit.DefaultFormat()),
 		"export format: "+audit.FormatList()+
-			" (this selects the SIEM export format and is fully supported — it is not the "+
+			" (this selects the SIEM export format and is fully supported; it is not the "+
 			"deprecated -o/--output alias other commands spell the same way)")
 	_ = cmd.RegisterFlagCompletionFunc("format", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		// Derived from the engine's registry, not copied from it: a literal here is
@@ -287,7 +290,7 @@ func auditArchiveExportCmd() *cobra.Command {
 		Use:         "export",
 		Short:       "Export a tenant's ledger as verifiable archive segments to a directory",
 		Long: "export writes immutable JSONL audit segments, manifests and advisory verification keys\n" +
-			"to a directory suitable for external WORM storage. Use --from-seq to resume an export. Requires Business.",
+			"to a directory suitable for external WORM storage. Use --from-seq to resume an export. Requires Olivares AI Business.",
 		Example: "  olivares audit archive export --tenant t_abc123 --out /mnt/worm/audit/t_abc123",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -312,7 +315,7 @@ func auditArchiveVerifyCmd() *cobra.Command {
 		Use:         "verify",
 		Short:       "Verify an exported archive directory offline (no store, no network)",
 		Long: "verify checks an exported archive's segment hashes, chain continuity and signatures without\n" +
-			"opening a store or using the network. Pin trusted keys and use --strict for an automation gate. Requires Business.",
+			"opening a store or using the network. Pin trusted keys and use --strict for an automation gate. Requires Olivares AI Business.",
 		Example: "  olivares audit archive verify --dir /mnt/worm/audit/t_abc123 --strict",
 		Args:    cobra.NoArgs,
 		// As in `audit verify`: the JSON report always prints; suppress the cobra
@@ -329,7 +332,7 @@ func auditArchiveVerifyCmd() *cobra.Command {
 	_ = cmd.RegisterFlagCompletionFunc("pubkey-alg", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{"ed25519", "ecdsa-p256-sha256", "ecdsa-p384-sha384", "rsa-pkcs1-sha256", "rsa-pss-sha256"}, cobra.ShellCompDirectiveNoFileComp
 	})
-	cmd.Flags().StringArrayVar(&eventPubB64s, "event-pubkey", nil, "per-event Ed25519 public key pin, repeatable (raw base64), optionally epoch-FENCED as \"<base64>@<last_seq>\" (retired generation, valid only up to that sequence) or \"<base64>@<lo>:<hi>\" (explicit window); a bare key is the current generation. Pins REPLACE the archive's advisory keys.json — pin EVERY generation with its boundary (the audit.key.rotation marker's prior_last_seq) for the attacker-resistant fenced check; without a boundary a retired key is trusted for every sequence")
+	cmd.Flags().StringArrayVar(&eventPubB64s, "event-pubkey", nil, "per-event Ed25519 public key pin, repeatable (raw base64), optionally epoch-FENCED as \"<base64>@<last_seq>\" (retired generation, valid only up to that sequence) or \"<base64>@<lo>:<hi>\" (explicit window); a bare key is the current generation. Pins REPLACE the archive's advisory keys.json. Pin EVERY generation with its boundary (the audit.key.rotation marker's prior_last_seq) for the attacker-resistant fenced check; without a boundary a retired key is trusted for every sequence")
 	_ = cmd.MarkFlagRequired("dir")
 	return cmd
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package sqlstore
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -111,7 +112,9 @@ func computeCompositionReadiness(reg *registry) store.Readiness {
 	byModule := reg.readersByModule()
 	for _, c := range reg.contributions {
 		for _, m := range c.Modules {
-			if len(byModule[m]) == 0 {
+			// A module declared by the presence of its own store needs no reader here: each
+			// retirement pass proves that store absent in the installation, or names it.
+			if len(byModule[m]) == 0 && !slices.ContainsFunc(c.Presence, func(p store.OutsidePresence) bool { return p.Module == m }) {
 				out.Causes = append(out.Causes, fmt.Sprintf(
 					"%s: a module the %s edition declares registered no retirement reader", m, c.Edition))
 			}

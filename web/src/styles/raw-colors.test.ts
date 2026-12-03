@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -328,6 +328,11 @@ describe('scripts/check-raw-palette.sh', () => {
       copyFileSync(
         join(WEB, '..', 'scripts', 'check-raw-palette.sh'),
         join(root, 'scripts', 'check-raw-palette.sh'),
+      )
+      // eslint.config.js imports the list of paid feature folders from scripts/.
+      copyFileSync(
+        join(WEB, '..', 'scripts', 'i18n-english-copies.mjs'),
+        join(root, 'scripts', 'i18n-english-copies.mjs'),
       )
       const web = join(root, 'web')
       mkdirSync(join(web, 'src'), { recursive: true })

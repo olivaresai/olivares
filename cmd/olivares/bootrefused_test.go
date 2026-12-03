@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -25,11 +27,23 @@ import (
 func TestServeBootRefusedExitCode(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	for name, version := range map[string]string{
-		"store migrated by a newer release":         "9999", // above this binary's newest core migration
-		"store carrying a version this build lacks": "12",   // below it, but not in the compiled plan
+	const newerCore = `INSERT INTO schema_migrations_core (version, name, applied_at, phase)
+VALUES ('9999', 'from_a_newer_release', '2026-11-01T00:00:00Z', 'expand')` // above this binary's newest core migration
+	for name, c := range map[string]struct {
+		insert string
+		newer  bool
+	}{
+		"store migrated by a newer release": {newerCore, true},
+		"store carrying a version this build lacks": {`INSERT INTO schema_migrations_core (version, name, applied_at, phase)
+VALUES ('12', 'from_a_newer_release', '2026-11-01T00:00:00Z', 'expand')`, false}, // below it, but not in the compiled plan
+		"store a newer release migrated in a module only": {`INSERT INTO schema_migrations_mod_sessions (version, name, applied_at, phase)
+VALUES (9999, '9999_from_a_newer_release.sql', '2026-11-01T00:00:00Z', 'expand')`, true},
 	} {
-		t.Run(name, func(t *testing.T) { schemaRefusedBoot(t, quiet, version) })
+		t.Run(name, func(t *testing.T) { schemaRefusedBoot(t, quiet, c.insert, c.newer, "") })
+		// A supported DSN may carry write-capable pragmas; the refusal still writes nothing.
+		t.Run(name+" through a DSN that asks for WAL", func(t *testing.T) {
+			schemaRefusedBoot(t, quiet, c.insert, c.newer, "?_pragma=journal_mode(WAL)&_pragma=user_version(77)")
+		})
 	}
 
 	t.Run("snapshot I/O failure stays restartable", func(t *testing.T) {
@@ -51,9 +65,10 @@ func TestServeBootRefusedExitCode(t *testing.T) {
 	})
 }
 
-// schemaRefusedBoot boots a fresh store, records core version in its migration history as a
-// newer release would, and requires the next boot to exit Refused.
-func schemaRefusedBoot(t *testing.T, quiet *slog.Logger, version string) {
+// schemaRefusedBoot boots a fresh store, records a migration in its history as a newer
+// release would, leaves it in rollback journal mode, and requires the next boot to exit
+// Refused without changing one byte of the store or creating a WAL, SHM or journal file. A store a newer release migrated also names the two ways back.
+func schemaRefusedBoot(t *testing.T, quiet *slog.Logger, insert string, newer bool, dsnQuery string) {
 	t.Helper()
 	dir := t.TempDir()
 	dsn := filepath.Join(dir, "olivares.db")
@@ -65,17 +80,51 @@ func schemaRefusedBoot(t *testing.T, quiet *slog.Logger, version string) {
 	if err := eng.Close(); err != nil {
 		t.Fatal(err)
 	}
-	packageSnapshotSQL(t, dsn, `INSERT INTO schema_migrations_core (version, name, applied_at, phase)
-VALUES ('`+version+`', 'from_a_newer_release', '2026-11-01T00:00:00Z', 'expand')`)
+	// Close returned nil, so nothing of that engine may still hold the store. A newer release
+	// may leave its store in rollback (DELETE) journal mode, which this binary's pool would
+	// switch to WAL: the refusal must come before that write too. Leaving WAL needs the store to
+	// itself, so a busy store here is a Close that reported clean with a writer alive.
+	if err := execOnClosedStore(dsn, insert, "PRAGMA journal_mode=DELETE"); err != nil {
+		t.Fatalf("the store is not free right after a Close that returned nil: %v", err)
+	}
+	before, err := os.ReadFile(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before[18] != 1 || before[19] != 1 {
+		t.Fatalf("fixture journal header = %d/%d, want rollback mode 1/1", before[18], before[19])
+	}
+	if dsnQuery != "" {
+		cfg.DSN = dsn + dsnQuery // not file: here, boot reads that prefix as a secret reference
+	}
 	eng, err = boot(context.Background(), cfg)
 	if eng != nil {
 		_ = eng.Close()
 	}
 	if err == nil {
-		t.Fatalf("boot accepted a store that records core version %s", version)
+		t.Fatalf("boot accepted a store that records %s", insert)
 	}
 	if got := exitcode.From(err); got != exitcode.Refused {
-		t.Fatalf("boot on core version %s exits %d, want Refused (%d): %v", version, got, exitcode.Refused, err)
+		t.Fatalf("boot exits %d, want Refused (%d): %v", got, exitcode.Refused, err)
+	}
+	if newer {
+		for _, want := range []string{"newer version of Olivares AI", "install that version", "restore the backup taken before the upgrade"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("refusal %q does not say %q", err, want)
+			}
+		}
+	}
+	after, err := os.ReadFile(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("the refused boot changed the store file (journal header %d/%d)", after[18], after[19])
+	}
+	for _, sidecar := range []string{dsn + "-wal", dsn + "-shm", dsn + "-journal"} {
+		if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
+			t.Errorf("the refused boot left %s (stat: %v)", filepath.Base(sidecar), err)
+		}
 	}
 }
 
@@ -110,4 +159,20 @@ func TestSystemdUnitsModelTheEngine(t *testing.T) {
 			}
 		}
 	}
+}
+
+// execOnClosedStore runs the statements on the store file through a connection of its own, with
+// no busy timeout: on a store an engine has closed, nothing else holds a lock to wait for.
+func execOnClosedStore(dsn string, statements ...string) error {
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			return fmt.Errorf("%.40s: %w", statement, err)
+		}
+	}
+	return nil
 }

@@ -1,11 +1,11 @@
 ---
-title: "Olivares で Claude Code を実行する（co-deployment）"
-description: "Olivares のコントロールプレーンと Claude Code ランタイムを 1 台の Linux マシンに、デフォルトでセキュアに co-deploy する。エンジンがワークスペースを共有しながら Claude Code セッションを起動し、ガバナンスし、破棄する — 4 つのトポロジーで。"
+title: "Olivares AI で Claude Code を実行する（co-deployment）"
+description: "Olivares AI と Claude Code ランタイムを 1 台の Linux マシンに、デフォルトでセキュアに co-deploy する。エンジンがワークスペースを共有しながら Claude Code セッションを起動し、ガバナンスし、破棄する — 4 つのトポロジーで。"
 ---
 
 これは Anthropic ファーストのストーリーの **Operate（運用）** の半分です。Claude Code を単に
 *観測（observe）* し *ガバナンス（govern）* するだけでなく、それを **指揮（conduct）** します。
-コントロールプレーンは実際の `claude` プロセスを起動し、その I/O をガバナンス対象のストリームに
+Olivares AI は実際の `claude` プロセスを起動し、その I/O をガバナンス対象のストリームに
 ブリッジし、すべてのライフサイクル遷移を監査台帳（audit ledger）にアンカーし、そして破棄します。
 共有ワークスペース上で、API/CLI（そして後にはポータル）から、**SSH なしで** 行います。
 このページは両方の半分を 1 台の Linux ホストに、4 つのトポロジーで、デフォルトでセキュアに
@@ -28,8 +28,8 @@ PreToolUse フック）については [govern-claude-code の例](https://githu
 
 ## 始める前の 2 つの原則
 
-1. **オプトイン。** Olivares イメージは **`claude` を含みません**。Docker では、要求したときに
-   Olivares がエージェントツールをデータボリュームにインストールし、製品を通じてサインインします。
+1. **オプトイン。** Olivares AI イメージは **`claude` を含みません**。Docker では、要求したときに
+   Olivares AI がエージェントツールをデータボリュームにインストールし、製品を通じてサインインします。
    ネイティブでは下記のインストールアドオンがそれを行います。ガバナンス対象の Claude Code を実行
    しない場合、何もインストールされません。
 2. **公式ソースから、再配布は決してしない。** Anthropic の利用規約は `claude` バイナリの再配布を
@@ -41,26 +41,25 @@ PreToolUse フック）については [govern-claude-code の例](https://githu
 
 ## 4 つのトポロジー一覧
 
-| # | Olivares | Claude Code | エンジンがどう指揮するか | ステータス |
+| # | Olivares AI | Claude Code | エンジンがどう指揮するか | ステータス |
 |---|----------|-------------|----------------------------|--------|
 | 1 | Docker | Docker | **同一コンテナ**（標準イメージ）、procRunner の子プロセス | **推奨**（2 と同じガバナンス経路） |
 | 2 | ネイティブ | ネイティブ | 同一ホスト（systemd）、procRunner の子プロセス | **推奨**、エンドツーエンドのスモークテスト済み |
 | 3 | Docker | ネイティブ（ホスト） | クロス名前空間 — そのままではガバナンス不可 | 代わりに co-locate（下記参照） |
-| 4 | ネイティブ | Docker（セッションごと） | Docker API 経由のセッションごとのコンテナ | フォローアップ（文書化済み） |
+| 4 | ネイティブ | セッションごとのコンテナ（podman または Docker） | コンテナ CLI 経由のセッションごとのコンテナ | ホストに podman または Docker がある場合に利用可能 |
 
 2 つの **co-located（同居）** トポロジー（1、2）がセキュアなデフォルトです。トポロジー 2（ネイティブ）は
 [`scripts/smoke-agentops.sh`](https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh)
 によってエンドツーエンドでテストされています。トポロジー 1 は **同じ** ガバナンス対象 procRunner 経路を
-再利用し、CI がイメージのエージェントランタイム検査（`scripts/qualify-container-agent-runtime.sh`）を実行します。トポロジー 3 と 4 は、
-ガバナンスする側とされる側を *別々の* コンテナに置こうとします。その境界を越えて stdio をブリッジするには
-Docker API へのアクセスが必要です（エンジンが意図的にデフォルトでは **取得しない** 特権です）。
-それらの正直な経路は [混在トポロジー](#混在トポロジー3-と-4) で詳述します。
+再利用し、CI がイメージのエージェントランタイム検査（`scripts/qualify-container-agent-runtime.sh`）を実行します。トポロジー 3 は、ガバナンスする側とされる側を *別々の* 名前空間に置こうとしますが、エンジンはそれらを
+ブリッジできません。トポロジー 4 は、ホスト自身のコンテナ CLI でセッションのコンテナを起動するため、
+Docker API へのアクセスは不要です。どちらも [混在トポロジー](#混在トポロジー3-と-4) で詳述します。
 
 ---
 
 ## トポロジー 1 — 両方とも Docker（推奨）
 
-標準のエンジンコンテナが `claude` も実行します。Olivares がエージェントツールをデータボリュームに
+標準のエンジンコンテナが `claude` も実行します。Olivares AI がエージェントツールをデータボリュームに
 インストールし、製品を通じてサインインします。非 root、読み取り専用のルート
 ファイルシステム — ベースの compose と同じ姿勢で、2 つ目のイメージもオーバーライドファイルも
 ありません。
@@ -72,8 +71,8 @@ Docker API へのアクセスが必要です（エンジンが意図的にデフ
 <!-- release -->
 ```sh
 # verify the engine image you run (it is cosign-signed)
-cosign verify docker.io/olivaresai/olivares:0.9 \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+cosign verify docker.io/olivaresai/olivares:1.0.0 \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 export OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
@@ -113,7 +112,7 @@ olivares tool login claude
 (
 set -eu
 cd "$(mktemp -d)"
-ver=0.9
+ver=1.0.0
 base=https://github.com/olivaresai/olivares/releases/download/$ver
 curl -fsSLO $base/checksums.txt
 curl -fsSLO $base/checksums.txt.sig
@@ -198,12 +197,12 @@ olivares agent session stop   <run-ref>
 であり、ハーメチックな偽の `claude` に対してネイティブの co-deployment を起動し、セッションが
 エンドツーエンドでガバナンス可能であることをアサートします。
 
-:::note[本リリースで機能するのは `--isolation native` のみ]
-`--isolation container` と `--isolation sandbox` は **前方互換のためのシーム値であり、まだ配線されていません**
-（セッションごとのコンテナ Runner は [トポロジー 4](#トポロジー-4--olivares-ネイティブclaude-はセッションごとのコンテナ)
-で文書化されたフォローアップです）。ネイティブランナーは、要求された分離なしに黙って `claude` を実行する
-代わりに、コンテナ/サンドボックスの起動を **拒否** します（明確なエラー）。`native` を使用してください —
-標準イメージ / systemd の co-deployment の下では、それがエンジン自身のハードニング済みコンテナ/ホスト境界です。
+:::note[`--isolation container` にはエンジンのホストに podman または Docker が必要]
+`native` が既定です。`container` は、ホストに podman または Docker がある場合に、セッションをそれ専用の
+コンテナで実行します（[トポロジー 4](#トポロジー-4--olivares-ai-ネイティブclaude-はセッションごとのコンテナ) を参照）。どちらもない場合と、まだどのランナーも提供して
+いない `sandbox` では、エンジンは実行、ワークスペースディレクトリ、資格情報を作る前に、HTTP 422
+（`isolation_unsupported`）で起動を **拒否** します。`olivares doctor` を実行すると、エンジンがどの
+ランタイムを見つけたかを確認できます。
 :::
 
 :::caution[`bypassPermissions` はガバナンスの背後に置くべき]
@@ -220,7 +219,7 @@ olivares agent session stop   <run-ref>
 これらはガバナンスする側とされる側をコンテナ境界で分割します。それが何を犠牲にするかを冷静に
 認識してください。
 
-### トポロジー 3 — Olivares が Docker、Claude がホスト上
+### トポロジー 3 — Olivares AI が Docker、Claude がホスト上
 
 **クリーンなガバナンス経路は存在しません**。コンテナ化されたエンジンは、ホストの名前空間にある
 プロセスの stdio を所有できず、ガバナンス対象のトランスポートは stdio です。ホスト上の `claude` に
@@ -229,21 +228,81 @@ olivares agent session stop   <run-ref>
 イメージで実行する（それが *まさに* トポロジー 1 です）か、両方をネイティブで実行する（トポロジー 2）かです。
 これは取り繕うのではなく明示する、実在する制限です。
 
-### トポロジー 4 — Olivares ネイティブ、Claude はセッションごとのコンテナ
+### トポロジー 4 — Olivares AI ネイティブ、Claude はセッションごとのコンテナ
 
-これは **セッションごとの新鮮なコンテナ分離** の自然な居場所です。各セッションは真新しい
-ハードニング済みの `claude` コンテナ（ワークスペースをバインドマウント、読み取り専用ルート、非 root、
-cap-drop）を得て、エンジンが Docker API を通じて作成し破棄し、stdio は Docker の attach/hijack 経由で
-ブリッジされます。データモデルのシームはすでにそれを **モデル化** しています（`--isolation container` は
-有効な値であり、それが消費するエグゼキューターのマウントプリミティブはすでに出荷されています）— ただし
-その背後のランナーはまだ配線されていないので、ネイティブランナーは今日その値を拒否します（上記の注を参照）。
+各セッションは、それ専用の真新しいコンテナで実行されます。ルートファイルシステムは読み取り専用で、
+ケーパビリティは保持されず、権限を新たに得ることもできません。セッションから見えるのは、ホストから
+マウントされたワークスペース、ツールのアカウントホーム、ツール自身のプログラムだけです。エンジンは
+ホストのコンテナ CLI（`podman run` または `docker run`）でコンテナを起動し、ネイティブの子プロセスの
+場合とまったく同じように stdio をブリッジします。エンジンに Docker ソケットや追加の権限は不要です。
+CLI はエンジン自身のユーザーとして実行され、podman ではそれが rootless になります。
 
-**これは文書化されたフォローアップであり、本リリースには出荷されていません。** 兄弟コンテナを駆動する
-ことは、エンジンに Docker API アクセスを与えることを意味します（理想的には最小権限のソケットプロキシ
-経由）— ソケットフリーの標準イメージを優先して本リリースが意図的に避けている信頼サーフェスです。
-このトポロジーを選ぶことは、その Docker API 付与 *を代償として* より強いガバナンス側/される側の分離を
-選ぶことです。これは既存の `isolation=container` シームの背後に到着します。それまでは、セキュアな
-デフォルトは co-location です。
+```bash
+olivares session start . --isolation container
+```
+
+**ランタイム。** エンジンは、podman がインストールされていれば podman を、なければ Docker を使います。
+podman は AlmaLinux と RHEL 10 に同梱されています。`OLIVARES_SESSION_CONTAINER_RUNTIME` で `podman` か
+`docker` を固定するか、コンテナ分離を `off` にします。Olivares AI Server で Docker CE を使うには、
+ディストリビューション向けの Docker 公式リポジトリからインストールし、`podman-docker`（`docker`
+コマンドを所有しています）を削除して、`OLIVARES_SESSION_CONTAINER_RUNTIME=docker` を設定します。
+エンジンを再起動してください。`olivares doctor` に、見つかったランタイムが表示されます。
+
+**コンテナセッションが起動する場所。** コンテナの最初のプロセスはエンジン自身のプログラムです。
+コンテナにマウントされたすべてのフォルダーが、エンジンが確認したフォルダー（同じデバイスと同じ inode）
+であることを確かめてから、はじめてツールを起動します。そのためには、エンジン自身の Linux カーネル上で、
+エンジンのユーザーとしてコンテナを実行するランタイムが必要です。podman（rootless でも rootful でも可）
+か Docker Engine です。この確認ができない場合、エンジンはセッションを拒否し、ランタイムを名指しします。
+仮想マシン内のランタイム（Docker Desktop、podman machine）、Linux 上で動いていないエンジン、エンジンとは
+別のコンテナユーザー（rootless Docker、`userns-remap` 付きの Docker）です。コンテナの作成時に名前が別の
+場所を指していたフォルダーは、HTTP 409 で拒否され、監査台帳に記録されます。
+
+**イメージ。** `OLIVARES_SESSION_CONTAINER_IMAGE` で名前を指定します。既定の
+`localhost/olivares-session:latest` は `packaging/container/session/Containerfile` からビルドされます。
+Debian 13 上のシェル、`git`、`ssh`、`curl`、`jq`、`rg` だけで、ツールとその設定はホストがマウントする
+ため含まれません。パッケージはレシピをインストールします。イメージは、パッケージから、またはソースの
+チェックアウトから、一度ビルドしてください（`docker build` も同じ引数を取ります）。パッケージからの場合:
+
+```bash
+podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+ソースのチェックアウトからの場合:
+
+```bash
+podman build -f packaging/container/session/Containerfile -t localhost/olivares-session:latest packaging/container/session
+```
+
+イメージストアはユーザーごとのものです。エンジンを実行しているユーザーとしてビルドし、確認も同じ
+ユーザーとして `olivares doctor` を実行してください。イメージがない間は、`olivares doctor` がそのことを
+表示し、セッション起動の準備状況は `container_image_missing` を報告し、コンテナでの起動は何かが始まる前に
+HTTP 422 で拒否されます。確認の対象にするには、独自のイメージに `localhost/` プレフィックスを付けて名前を
+指定します。それ以外の名前のイメージは、最初の使用時にランタイムが取得し、確認されません。独自のイメージは、
+マウントされるホストのツールプログラムと互換性があり、ツールが呼び出すもの（シェルと `git`）を含んでいる
+必要があります。
+
+**rootless とラベル。** エンジンが root 以外のユーザーとして動いているとき、podman は rootless で動きます。
+サーバーのサービスユーザーがエンジンを動かす場合がこれです。root として動くエンジンは、root セッションを
+得るのと同じように、rootful のコンテナを得ます。SELinux を強制しているホストでは、セッションのマウントに
+`z` ラベルが付き、フォルダーとアカウントホームのラベルが恒久的に変わります。大きなフォルダーはラベルの
+付け直しに時間がかかります。
+
+**ガバナンスとネットワーク。** フックでツール呼び出しをガバナンスするサーバー（既定）は、フックを
+コンテナ内に置きます。フックのプログラムと実行の設定は読み取り専用でマウントされ、ホストの Claude Code の
+managed settings は、コンテナが読む場所（`/etc/claude-code`）にマウントされます。イメージ内で実行できない
+フック（別のアーキテクチャ、`/bin/sh` なし）は、ツール呼び出しを通すのではなくブロックします。フックは
+エンジンのループバックアドレスを呼び出します。プロバイダーのページでプロバイダーにバインドされた
+セッションは、ローカルの Ollama エンドポイントを含め、外部のコンテナネットワークなしで動きます。
+エンジン側のプロキシが、バインドされたエンドポイントと資格情報を強制し、ループバックのリレーが
+プロバイダーとフックのリクエストを運びます。ツールは、外部への直接接続やホストの Unix ソケットを使って、
+このプロキシを迂回することはできません。この境界を確立できない場合、セッションは開始しません。
+エンジンのループバックエンドポイントを指定するバインドなしのコンテナは、ホストネットワークを使います。
+それ以外の場合は、ランタイムの既定ネットワークのままです。
+
+**イメージの要件。** 単一のプログラムファイルであるツールは動作します。隣に専用のディレクトリが必要な
+ツールや、Node などのランタイムが必要なツールには、それを含むイメージが必要です。イメージには `/bin/sh`、
+`git`、およびツールが呼び出すものが必要です。割り当てられたスキルと git worktree には、ネイティブ分離が
+必要です。co-location、つまり標準イメージが、引き続き既定です。
 
 ---
 
@@ -273,4 +332,4 @@ cap-drop）を得て、エンジンが Docker API を通じて作成し破棄し
 - [Claude Code を接続する](/how-to/connect-claude-code/) — 協調的な観測の経路。
 - [セキュリティとハードニング](/how-to/security-hardening/) — エンジンのベースラインポスチャ。
 - [リリースを検証する](/how-to/verify-a-release/) — cosign / SBOM / SLSA の検証。
-- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#operate-claude-code-co-deployment) — この co-deployment を含むインストールマトリクス。
+- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — インストールマトリクス。

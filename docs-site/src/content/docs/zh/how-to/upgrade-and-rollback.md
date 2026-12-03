@@ -18,14 +18,15 @@ description: >-
 
 ## 选择升级路径
 
-二进制文件有四种升级方式，最终结果相同。
+二进制文件有五种升级方式，最终结果相同。
 
 | 你的安装方式 | 路径 |
 |---|---|
 | deb、rpm、apk 或 AUR 软件包 | 包管理器。[从软件包安装](/zh/how-to/install-from-packages/) |
 | 主机上的二进制文件、systemd（非软件包安装） | `olivares upgrade`——本页 |
+| Olivares AI Engineer 或 Olivares AI Business 构建 | `olivares upgrade --edition engineer` 或 `--edition business`，需要有效许可证；若为软件包安装，还需将服务器关联到购买项目（授权软件包渠道）。Engineer 与 Business 是同一个带许可证的构建。带许可证的构建对单独的 `olivares upgrade` 也同样处理：它从不从只提供 Community 的公共渠道安装，否则替换会丢失该版本。[安装许可证](/zh/how-to/install-a-license/) |
 | Docker 或 Podman 容器 | 运行 `docker compose exec olivares olivares upgrade`，然后重新创建容器。镜像无法更改，因此该版本会保存在数据卷中（数据目录下的 `ota/`），镜像中的二进制文件每次启动时，只要该版本比镜像新或是同一版本的另一种构建，就会启动它。删除 `ota/` 即可让容器回到其镜像中的二进制文件。命令见 [Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose)。 |
-| Kubernetes / Helm | 设置镜像，让 operator 执行滚动更新。不要在 pod 内运行 `olivares upgrade`：部署是声明式的，下一次协调会撤销它。 |
+| Kubernetes / Helm (Olivares AI Business) | 设置镜像，让 operator 执行滚动更新。不要在 pod 内运行 `olivares upgrade`：部署是声明式的，下一次协调会撤销它。 |
 
 ## 首先阅读计划
 
@@ -47,13 +48,13 @@ olivares upgrade --check
 
 <!-- release -->
 ```sh
-olivares upgrade --check --current-version 0.9
+olivares upgrade --check --current-version 1.0.0
 ```
 <!-- /release -->
 
 ## 发布渠道
 
-<!-- BEGIN GENERATED olivares-upgrade-channels — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
 `olivares upgrade` 跟随一个发布**渠道**。共有 **3** 个，按稳定性递增顺序声明在
 `core/release/manifest.go` 中：
@@ -123,7 +124,7 @@ Go 二进制文件不会原地打补丁。这里的“零停机”指优雅排�
 隔离网络部署绝不会连接更新主机。使用你已经信任的方式移入发布包，再从本地文件安装；
 验证过程完全相同，因为受信任的从来都不是网络。
 
-离线安装需要 Enterprise。Community 使用 `--bundle --check` 验证包，不读取许可证，也不进行安装。
+离线安装需要 Olivares AI Enterprise。Olivares AI Community 使用 `--bundle --check` 验证包，不读取许可证，也不进行安装。
 
 ```sh
 olivares upgrade --bundle ./olivares-release.tar.gz --check
@@ -148,7 +149,7 @@ olivares upgrade --install-timer --timer-schedule 'Sun *-*-* 03:00:00'
 它默认输出 unit；`--timer-dir` 会将它们写入指定位置。这是选择加入功能——不会自行安排。
 
 在软件包安装上，该命令会拒绝：`/usr/bin/olivares` 归软件包管理器所有，因此它以退出码 2 结束，
-不写入任何 unit，并指出升级途径：主机的软件包管理器；在 Olivares 设备上则是
+不写入任何 unit，并指出升级途径：主机的软件包管理器；在 Olivares AI 设备上则是
 `systemctl start olivares-appliance-update.service`。带 `--enterprise --connect` 时还会指出
 `olivares license connect refresh`。检查按路径进行，因此由 `install.sh --bindir /usr/bin` 放在那里的
 二进制文件同样会被拒绝。
@@ -193,15 +194,28 @@ olivares upgrade --check
 
 ### 生产升级前测试恢复路径
 
-使用临时 SQLite 数据目录启动经过验证的上一版本，完成设置和登录，然后停止它。
-用该版本的 `dr backup` 和 `dr verify` 创建并验证发布包。让候选版本打开同一存储，登录后停止它。
-如果架构版本超过旧版本上限，旧版本必须以 `core schema version newer than this binary supports` 失败。
-用旧版本的 `dr restore` 恢复到新的目录。要求退出码为零且账本验证成功，再在那里启动旧版本，
-检查登录、原审计公钥和保存的数据。恢复或登录失败就表示恢复测试失败。
+准备一个一次性 SQLite 数据目录，以及经过验证的上一版本和候选版本二进制文件。启动上一版本，
+完成设置并登录，然后停止它。将 `PREVIOUS` 和 `CANDIDATE` 设为这两个可执行文件的路径；将
+`DATA`、`RESTORED`、`BUNDLE` 和 `PASSPHRASE` 设为临时路径，其中 `RESTORED` 初始不存在，
+私密口令文件位于两个数据目录之外。**使用上一版本**创建并验证备份：
 
-SQLite 恢复实测（2026-10-08）：官方 26.10.1<!-- release-fixed --> 创建了 core 架构 18，较新的候选版本将其提升至 27。
-旧版本以退出码 1（`database=27 binary=18`）拒绝升级后的存储。旧版本的 `dr backup`、`dr verify`、
-`dr restore` 均以退出码 0 完成。将升级前的发布包恢复到新目录后，原账户可以登录，原审计公钥保持一致。
+```sh
+"$PREVIOUS" dr backup --engine sqlite --data-dir "$DATA" --out "$BUNDLE" --passphrase-file "$PASSPHRASE"
+"$PREVIOUS" dr verify --in "$BUNDLE" --passphrase-file "$PASSPHRASE"
+```
+
+在 `DATA` 上启动候选版本，登录后停止它。在同一目录上启动上一版本：如果 core 架构版本已超出
+其支持上限，它必须以非零状态码退出并输出
+`core schema version newer than this binary supports: database=… binary=…`。
+随后使用上一版本恢复保存的发布包：
+
+```sh
+"$PREVIOUS" dr restore --engine sqlite --data-dir "$RESTORED" --in "$BUNDLE" --passphrase-file "$PASSPHRASE"
+```
+
+要求退出码为零且账本验证成功；在 `RESTORED` 上启动上一版本，使用原账户登录，并检查原审计公钥
+和保存的数据。恢复或登录失败即表示恢复测试失败。这会测试从升级前发布包执行恢复的完整路径，
+而不只是证明二进制文件能够运行 `version`。
 
 ## 出现问题时
 

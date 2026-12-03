@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -55,9 +55,7 @@ func TestKeepWritableMustLieInsideANoDeleteFolder(t *testing.T) {
 }
 
 func TestWrapPreservesCallerCommand(t *testing.T) {
-	if Probe().Mode != ModeLandlock {
-		t.Skip(Probe().Reason)
-	}
+	RequireLandlock(t, 0)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

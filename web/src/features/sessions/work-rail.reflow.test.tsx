@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,7 +9,8 @@
 // on a state badge; a dot has no width to lose. jsdom has no layout, so this pins the
 // arrangement; the browser capture at 1280 px in German and Japanese measures overflow.
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { usePreferencesStore } from '@/stores/preferences'
 import { mergeSessions } from './provenance'
 import type { LiveDTO } from './types'
 import { WorkRail } from './work-rail'
@@ -60,6 +61,10 @@ function renderRow() {
   }
 }
 
+// Finished sessions are hidden by default (V12, Show finished): these cases read rows of
+// every state, so they start with them shown.
+beforeEach(() => usePreferencesStore.setState({ finishedShown: true }))
+
 describe('a rail row leads with its title', () => {
   // THE TITLE FIRST, ON UP TO TWO LINES: the badge, the folder and the state used
   // to come first and left the title about 22 characters, even at 1920 px.
@@ -95,9 +100,10 @@ describe('a rail row leads with its title', () => {
     expect(order.indexOf(state)).toBeLessThan(order.indexOf(time))
   })
 
-  // A FACT EVERY ROW SHARES IS SAID BY NONE: in a list where every session runs
-  // the same tool in the same folder, the mark and the folder repeat one fact per row.
-  it('drops the tool mark and the folder a whole list shares, and keeps them when rows differ', () => {
+  // A FACT EVERY ROW SHARES IS SAID BY NONE: in a list where every session is in the same
+  // folder, the folder repeats one fact per row. The tool's mark is not such a fact: it is
+  // part of each row's identity (mark, model and effort), so every row keeps it.
+  it('drops the folder a whole list shares, keeps it when rows differ, and keeps each tool mark', () => {
     const at = (ref: string, project: string) =>
       mergeSessions(
         [
@@ -123,7 +129,7 @@ describe('a rail row leads with its title', () => {
         {...props}
       />,
     )
-    expect(screen.queryAllByTestId('tool-mark')).toHaveLength(0)
+    expect(screen.getAllByTestId('tool-mark')).toHaveLength(2)
     expect(screen.queryAllByTestId('rail-row-place')).toHaveLength(0)
     view.unmount()
     render(

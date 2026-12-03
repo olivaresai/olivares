@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,45 +8,46 @@ import (
 	"os"
 	"time"
 
-	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/envconfig"
 
 	"github.com/olivaresai/olivares/connectors/grok/session"
 )
 
-// newGrokHookCmd es el COMANDO DE HOOK que invoca Grok Build. Grok escribe el JSON del hook por
-// stdin y lee la decisión de stdout; este comando lo reenvía al PEP gobernado y transmite el
-// veredicto, DENY-CLOSED en cada fallo.
+// newGrokHookCmd is the HOOK COMMAND that Grok Build invokes. Grok writes the hook's JSON to
+// stdin and reads the decision from stdout; this command forwards it to the governed PEP and relays the
+// verdict, DENY-CLOSED on every failure.
 //
-// Es hermano de `codex-hook` y deliberadamente NO el mismo comando con un flag, porque los dos
-// motores difieren justo en lo que más caro sale suponer. Verificado el 2026-08-19 contra el
-// repositorio PÚBLICO de xAI (commit anclado en `connectors/grok/session/hook.go`):
+// It is a sibling of `codex-hook` and deliberately NOT the same command with a flag, because the two
+// engines differ in exactly what is most expensive to assume. Verified on 2026-08-19 against xAI's
+// PUBLIC repository (commit pinned in `connectors/grok/session/hook.go`):
 //
-//   - **El nombre del evento viaja en snake_case.** `event.rs` deriva `Serialize` con
-//     `rename_all = "snake_case"` mientras las CLAVES del sobre son camelCase. Un comando que
-//     comparase contra los nombres de la página pública no reconocería ni uno.
-//   - **Hay una segunda vía para el evento: el entorno.** Grok pone `GROK_HOOK_EVENT` además del
-//     cuerpo, y por eso este comando pasa `envconfig.Get` al cliente. Sin ella, un stdin cortado
-//     —la malformación más probable de todas— dejaría la negativa sin saber en qué forma emitirse.
-//   - **El veto sólo existe en `pre_tool_use`.** En el resto, un deny se REGISTRA y no impide; el
-//     cliente lo saca por stderr diciéndolo, porque callarlo convertiría «no pude impedirlo» en
-//     «no pasó nada».
+//   - **The event name travels in snake_case.** `event.rs` derives `Serialize` with
+//     `rename_all = "snake_case"` while the envelope's KEYS are camelCase. A command that
+//     compared against the names on the public page would not recognize a single one.
+//   - **There is a second route for the event: the environment.** Grok sets `GROK_HOOK_EVENT` in addition to the
+//     body, and that is why this command passes `envconfig.Get` to the client. Without it, a cut-off stdin
+//     —the most likely malformation of all— would leave the refusal not knowing what shape to be emitted in.
+//   - **The veto exists only on `pre_tool_use`.** On the rest, a deny is RECORDED and does not prevent; the
+//     client prints it to stderr saying so, because staying silent would turn «I could not prevent it» into
+//     «nothing happened».
 //
-// INSTALACIÓN. Grok descubre hooks por dos clases de fuente (`xai-grok-hooks/src/discovery.rs`):
-// un fichero de ajustes JSON del que sólo usa su clave `hooks`, y un DIRECTORIO de `*.json`
-// (p. ej. `~/.grok/hooks/`), que se cargan en orden de nombre.
+// INSTALLATION. Grok discovers hooks from two kinds of source (`xai-grok-hooks/src/discovery.rs`):
+// a JSON settings file of which it only uses its `hooks` key, and a DIRECTORY of `*.json`
+// (e.g. `~/.grok/hooks/`), loaded in name order.
 //
-// ⛔⛔ ANTI-MANIPULACIÓN, Y AQUÍ GROK NO DA LO QUE DA CODEX. Un hook se puede DESACTIVAR POR
+// ⛔⛔ ANTI-TAMPERING, AND HERE GROK DOES NOT GIVE WHAT CODEX GIVES. A hook can be DISABLED BY
 //
-//	NOMBRE escribiendo una línea en `~/.grok/disabled-hooks` —texto plano, en el HOME del
-//	usuario— y `dispatcher.rs:27` honra ese fichero EN EL DESPACHO, sin mirar de qué capa salió
-//	el hook. **Ni `/etc/grok/requirements.toml` ni el MDM de macOS lo acotan**: esas capas
-//	acotan CONFIGURACIÓN, y esto es otro fichero leído directamente.
+//	NAME by writing a line in `~/.grok/disabled-hooks` —plain text, in the user's HOME—
+//	and `dispatcher.rs:27` honors that file AT DISPATCH, without looking at which layer
+//	the hook came from. **Neither `/etc/grok/requirements.toml` nor macOS MDM bounds it**: those layers
+//	bound CONFIGURATION, and this is another file read directly.
 //
-//	⇒ El perfil de sandbox SÍ se puede imponer; la ejecución de este hook NO. Un plano que sólo
-//	mirase el sandbox diría «impuesto» de una sesión cuyo hook está apagado. `connectors/grok`
-//	lo vigila y lo reporta con la LISTA de nombres desactivados, que es lo que permite ver si el
-//	apagado es el nuestro.
+//	⇒ The sandbox profile CAN be enforced; the execution of this hook CANNOT. A plane that only
+//	looked at the sandbox would say «enforced» of a session whose hook is switched off. `connectors/grok`
+//	watches for it and reports it with the LIST of disabled names, which is what lets you see whether the
+//	switch-off is ours.
 func newGrokHookCmd() *cobra.Command {
 	var (
 		endpoint string
@@ -93,14 +94,14 @@ func newGrokHookCmd() *cobra.Command {
 				Org:      firstNonEmptyEnv(org, "OLIVARES_GROK_HOOK_ORG"),
 				Account:  firstNonEmptyEnv(account, "OLIVARES_GROK_HOOK_ACCOUNT"),
 				Timeout:  timeout,
-				// La segunda vía del evento. Se inyecta aquí y no dentro del paquete para que el
-				// conector siga siendo probable sin ensuciar el proceso.
+				// The second route for the event. It is injected here and not inside the package so that the
+				// connector stays testable without polluting the process.
 				Env: envconfig.Get,
 			}
 			res := session.RunClient(cmd.Context(), cmd.InOrStdin(), cfg)
-			// stdout lleva el veredicto y se escribe SIEMPRE y primero: un hook que no escribe
-			// nada el agente lo lee como «sin objeción», así que no hay camino de error en el que
-			// callarse sea la respuesta correcta.
+			// stdout carries the verdict and is ALWAYS written, and first: a hook that writes
+			// nothing is read by the agent as «no objection», so there is no error path in which
+			// staying silent is the right answer.
 			if _, err := cmd.OutOrStdout().Write(res.Stdout); err != nil {
 				return err
 			}
@@ -108,8 +109,8 @@ func newGrokHookCmd() *cobra.Command {
 				_, _ = cmd.ErrOrStderr().Write([]byte(res.Stderr + "\n"))
 			}
 			if res.ExitCode != 0 {
-				// Cobra imprimiría y envolvería un error; aquí el código de salida ES la señal, y
-				// la razón ya está en stderr.
+				// Cobra would print and wrap an error; here the exit code IS the signal, and
+				// the reason is already on stderr.
 				os.Exit(res.ExitCode)
 			}
 			return nil

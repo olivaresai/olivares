@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -256,7 +256,7 @@ func TestEveryEventFencePolicyIsAccountedFor(t *testing.T) {
 	if got := store.GuardEventFencePolicy("").Resolve(); got != store.GuardEventFenceVerify {
 		t.Errorf("the empty policy resolves to %q; a deployment that sets nothing must still VERIFY, not fall silent", got)
 	}
-	for _, bad := range []string{"requried", "on", "true", "VERIFY"} {
+	for _, bad := range []string{"requried", "on", "true", "VERIFY"} { //nolint:misspell // deliberate misspelling under test
 		if store.GuardEventFencePolicy(bad).Valid() {
 			t.Errorf("%q is accepted as a policy; an unrecognized value must be refused rather than resolved to the default", bad)
 		}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,7 +40,7 @@ type cancellationConflictRepo struct {
 func (r cancellationConflictRepo) Update(ctx context.Context, rec model.Record) (model.Record, error) {
 	if *r.conflicts > 0 && rec.String(colStatus) == statusCanceled {
 		*r.conflicts--
-		latest, err := r.GenericRepo.Get(ctx, model.ID(rec.String(model.ColID)))
+		latest, err := r.Get(ctx, model.ID(rec.String(model.ColID)))
 		if err != nil {
 			return nil, err
 		}

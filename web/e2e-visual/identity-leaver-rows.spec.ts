@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test, type Page } from '@playwright/test'
@@ -66,7 +66,7 @@ async function mockApi(page: Page, theme: string) {
 async function openLeaverCard(page: Page, width: number, theme: string) {
   await page.setViewportSize({ width, height: 900 })
   await mockApi(page, theme)
-  await page.goto('/identity?tab=federation')
+  await page.goto('/settings?section=signIn#single-sign-on')
   const heading = page.getByRole('heading', { name: 'Leaver evidence' })
   await expect(heading).toBeVisible()
   const card = heading.locator('xpath=..')

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -31,6 +32,36 @@ func WithConfinement(protect []string, required bool) Option {
 			}
 		}
 		m.rt.confineRequired = required
+	}
+}
+
+// WithRequiredProcessView requires every confined session launch on this node to run in a
+// private PID and mount namespace (/proc view), refusing single-person fallback to the host's
+// process view when process isolation cannot be established.
+func WithRequiredProcessView(required bool) Option {
+	return func(m *Module) {
+		m.rt.processViewRequired = required
+	}
+}
+
+// ProtectServerFiles adds to the protected paths (WithConfinement) the files this engine
+// reads a secret from outside its data directory, which the composition root names from
+// its configuration: the configured database, the TLS key and the key and token files
+// its environment names, and the directories the sandbox runtime keeps its runs' keys in.
+// No session child reaches them and no folder may hold them (workspace_server_data.go).
+// The composition root calls it before the module starts; with confinement not wired it
+// adds nothing, as it protects nothing.
+func (m *Module) ProtectServerFiles(paths []string) {
+	if len(m.rt.confineProtect) == 0 {
+		return
+	}
+	for _, path := range paths {
+		if path = strings.TrimSpace(path); !filepath.IsAbs(path) {
+			continue
+		}
+		if path = filepath.Clean(path); !slices.Contains(m.rt.confineProtect, path) {
+			m.rt.confineProtect = append(m.rt.confineProtect, path)
+		}
 	}
 }
 
@@ -84,6 +115,32 @@ func (m *Module) ConfinementPolicy(readWrite, readOnly []string) *confine.Policy
 // overlaps the folder (above it, the same directory or inside it): Landlock
 // grants add up, so a writable home there would reopen the folder.
 func (m *Module) sessionConfinement(dir string, home *ProviderHomeSnapshot, preset string) *confine.Policy {
+	return m.confinementWithLayout(dir, home, preset, gitlayout.Read)
+}
+
+// folderConfinement is sessionConfinement for a launch in dir. In the registered folder ws
+// holds (dir is the path where it was judged), the folder's Git layout is read at that path
+// and never resolved again: a name swapped for a link while the launch is built grants no
+// other folder's Git directories. A linked worktree's Git directories lie outside the
+// folder, so its handle does not hold them: they are returned as judged directories
+// (LaunchSpec.ConfinementJudgedDirs), granted only while they are the directories read here.
+func (m *Module) folderConfinement(ws *resolvedWorkspace, dir string, home *ProviderHomeSnapshot, preset string) (*confine.Policy, []confine.ReadFile) {
+	if ws != nil && ws.rootReal != "" && dir == ws.rootReal {
+		var judged []confine.ReadFile
+		policy := m.confinementWithLayout(dir, home, preset, func(root string) (gitlayout.Layout, bool) {
+			layout, ok := gitlayout.ReadReal(root)
+			if ok && layout.Linked() {
+				judged = linkedGitDirsJudged(root, layout)
+			}
+			return layout, ok
+		})
+		return policy, judged
+	}
+	return m.sessionConfinement(dir, home, preset), nil
+}
+
+// confinementWithLayout is sessionConfinement with dir's Git layout read by readLayout.
+func (m *Module) confinementWithLayout(dir string, home *ProviderHomeSnapshot, preset string, readLayout func(string) (gitlayout.Layout, bool)) *confine.Policy {
 	readOnly := preset == PresetReadOnly
 	rw, ro := []string{dir}, []string(nil)
 	if readOnly {
@@ -110,7 +167,7 @@ func (m *Module) sessionConfinement(dir string, home *ProviderHomeSnapshot, pres
 	// objects, refs and logs; a normal clone's metadata is already in its folder.
 	var linked []string
 	gitNamed := false
-	if layout, ok := gitlayout.Read(dir); ok && layout.Linked() {
+	if layout, ok := readLayout(dir); ok && layout.Linked() {
 		linked = []string{layout.GitDir, layout.CommonDir}
 		gitNamed = strings.HasSuffix(filepath.Base(layout.CommonDir), ".git")
 	}
@@ -184,13 +241,23 @@ func withoutDelete(p *confine.Policy, dir string) []string {
 // session's namespace and the session writes the new file.
 // Not covered: that, a sibling worktree's entry, a submodule's Git directory, a
 // repository nested in the folder and a folder that has no .git yet.
-func (m *Module) GitMounts(dir string) (confine.Mounts, string) {
+func (m *Module) GitMounts(dir string) (confine.Mounts, string) { return m.gitMounts(nil, dir) }
+
+// gitMounts is GitMounts for a launch in dir of the registered folder ws holds (nil: none).
+// The folder's Git layout is then read where the folder was judged, and each node the guard
+// makes is made in its directory as the held folder has it (Node.In): a name that leads
+// elsewhere by then gets nothing made, and the launch is refused.
+func (m *Module) gitMounts(ws *resolvedWorkspace, dir string) (confine.Mounts, string) {
 	var mounts confine.Mounts
 	var skipped []string
 	if dir == "" {
 		return mounts, "" // no folder: a relative ".git" would name the engine's own
 	}
-	layout, ok := gitlayout.Read(dir)
+	readLayout := gitlayout.Read
+	if ws != nil && ws.rootReal != "" && dir == ws.rootReal {
+		readLayout = gitlayout.ReadReal
+	}
+	layout, ok := readLayout(dir)
 	if !ok {
 		dotgit := filepath.Join(resolvedPath(dir), ".git")
 		info, err := os.Lstat(dotgit)
@@ -215,6 +282,7 @@ func (m *Module) GitMounts(dir string) (confine.Mounts, string) {
 		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist) && node != nil:
+			node.In = judgedNodeDir(ws, filepath.Dir(path))
 			mounts.Create = append(mounts.Create, *node)
 			mounts.ReadOnly = append(mounts.ReadOnly, path)
 		case err != nil:
@@ -261,6 +329,34 @@ func (m *Module) GitMounts(dir string) (confine.Mounts, string) {
 	return m.gitMountsNote(dir, mounts, skipped)
 }
 
+// judgedNodeDir is dir, where the Git guard makes a node, as the registered folder ws holds
+// it: the identity the held root has under that name. A directory outside the folder (a
+// linked worktree's Git directories) is held with no link in its names now, as the layout
+// was just read. Without a held folder it is unset, and the node is made where its name
+// leads, as before. A directory that cannot be held gets an identity nothing matches: the
+// node is not made and the launch is refused.
+func judgedNodeDir(ws *resolvedWorkspace, dir string) confine.ReadFile {
+	if ws == nil || ws.root == nil || ws.rootReal == "" {
+		return confine.ReadFile{}
+	}
+	if rel, err := filepath.Rel(ws.rootReal, dir); err == nil && rel != "." && filepath.IsLocal(rel) {
+		if info, err := ws.root.Lstat(rel); err == nil && info.IsDir() {
+			return confine.ReadFileOf(dir, info)
+		}
+		return confine.ReadFile{Path: dir}
+	}
+	held, err := confine.OpenDirectory(dir)
+	if err != nil {
+		return confine.ReadFile{Path: dir}
+	}
+	defer held.Close()
+	info, err := held.Stat()
+	if err != nil {
+		return confine.ReadFile{Path: dir}
+	}
+	return confine.ReadFileOf(dir, info)
+}
+
 func (m *Module) gitMountsNote(dir string, mounts confine.Mounts, skipped []string) (confine.Mounts, string) {
 	if len(skipped) == 0 {
 		return mounts, ""
@@ -282,8 +378,8 @@ func pathsOverlap(a, b string) bool {
 }
 
 func resolvedPath(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
 	}
 	return filepath.Clean(path)
 }
@@ -312,8 +408,14 @@ func (m *Module) confinementDetail(proc Process, runRef string) string {
 	if state.Mode == confine.ModeNone {
 		m.warnf("sessions: this session runs UNCONFINED and can read what the engine user can", "run_ref", runRef, "reason", state.Reason)
 	}
-	if state.Mode == confine.ModeLandlock && state.Reason != "" {
+	// A single person's server keeps the host's view of processes by design, not for a limit of
+	// the host: its reason is in the run's record, not a warning.
+	if state.Mode == confine.ModeLandlock && state.Reason != "" && state.Reason != singlePersonProcessView {
 		m.warnf("sessions: this session's confinement is limited on this host", "run_ref", runRef, "reason", state.Reason)
+	}
+	// It is live by now: the watch finds it, and ends it once a second person joins.
+	if hostProcessView(state) {
+		m.watchHostProcessViews()
 	}
 	return "confinement: " + state.String()
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -41,17 +41,6 @@ func loadWireFixture(t *testing.T, name string) wireFixture {
 		fx.HTTPStatus = http.StatusOK
 	}
 	return fx
-}
-
-func fixtureRequestMethod(t *testing.T, fx wireFixture) string {
-	t.Helper()
-	var msg struct {
-		Method string `json:"method"`
-	}
-	if err := json.Unmarshal(fx.Request, &msg); err != nil {
-		t.Fatalf("fixture request method: %v", err)
-	}
-	return msg.Method
 }
 
 func fixtureResponseResult(t *testing.T, fx wireFixture) json.RawMessage {

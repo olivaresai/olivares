@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -56,7 +56,7 @@ const (
 // the provider only assembles the IdP redirect from them. Keeping the PKCE
 // verifier and nonce in core means go-oidc/gosaml2 handle protocol crypto while
 // the secret-bearing flow state never leaves the engine.
-type AuthParams struct {
+type AuthParams struct { //nolint:revive // exported: used by enterprise enterprise/federation/university_shibboleth_test.go
 	// State is the opaque CSRF token echoed back on the callback.
 	State string
 	// Nonce is the OIDC nonce bound into the ID token (ignored for SAML).
@@ -127,6 +127,11 @@ type FederatedIdentity struct {
 	// operator-owned mapping resolves them (the IdP names the groups, the operator
 	// decides what they mean).
 	Groups []string
+	// GroupsRead is true when the provider's configuration names a groups claim or
+	// attribute, so Groups is the list the provider asserted for this sign-in, empty when it
+	// asserted none. False when the configuration reads no groups: Groups then says nothing
+	// about the person's groups, and nothing is taken away for it.
+	GroupsRead bool
 	// GroupsIndeterminate is true when Groups is NOT known to be the user's full list:
 	// the OIDC claim named by the groups claim is listed in `_claim_names` (aggregated
 	// or distributed claim, Entra group overage), is present but unreadable, or is

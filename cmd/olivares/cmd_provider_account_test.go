@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -326,6 +326,32 @@ func TestProviderAccountCommands_AddExitCodes(t *testing.T) {
 			}
 		})
 	}
+
+	// --mine adds another profile of the caller's own (EDITIONS P2, every edition): the
+	// own-account route with new_profile, never the shared provider route.
+	t.Run("add --mine adds a profile of the caller's own", func(t *testing.T) {
+		p := newAccountProbeServer(t, http.StatusCreated, managedAccountJSON)
+		out, errb, err := execRootStdin(t, "", "provider", "account", "add", "--mine", "--driver", "claude", "--name", "claude-b",
+			"--server", p.URL, "--token", "t", "--tenant", "tenant-a", "--idempotency-key", "cli-retry-key")
+		if err != nil {
+			t.Fatalf("add --mine: %v (stderr=%s)", err, errb)
+		}
+		calls := p.recorded()
+		if len(calls) != 1 || calls[0].method != http.MethodPost || calls[0].path != base+"/mine" {
+			t.Fatalf("add --mine called %+v, want one POST %s/mine", calls, base)
+		}
+		var sent map[string]any
+		if uerr := json.Unmarshal([]byte(calls[0].body), &sent); uerr != nil {
+			t.Fatalf("request body %q is not a JSON object: %v", calls[0].body, uerr)
+		}
+		want := map[string]any{"driver": "claude", "name": "claude-b", "new_profile": true, "idempotency_key": "cli-retry-key"}
+		if !reflect.DeepEqual(sent, want) {
+			t.Fatalf("add --mine sent %v, want %v", sent, want)
+		}
+		if !strings.Contains(out, "claude-b") {
+			t.Fatalf("the new profile was not shown: %q", out)
+		}
+	})
 
 	// A driver is not optional: without one there is nothing to build a home for,
 	// and the refusal happens here rather than as a round trip. (`main` reports

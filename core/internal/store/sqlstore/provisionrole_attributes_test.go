@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -599,7 +599,7 @@ func TestRoleStageErrorOnlyRepeatsAWellFormedSQLSTATE(t *testing.T) {
 // itself, so it proves the outcome — canceled, nothing created — without establishing
 // that the stage ever reached the state where a helper could have mistaken "canceled"
 // for "absent". upsertRole issues the identity query only after readRoleFromCatalog
-// returned a completed row-or-absent result with a nil error, so cancelling exactly
+// returned a completed row-or-absent result with a nil error, so canceling exactly
 // there is that state, deterministically.
 func TestUpsertRolePreservesCancellationIdentity(t *testing.T) {
 	t.Parallel()

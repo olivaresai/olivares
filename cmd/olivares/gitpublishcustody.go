@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,9 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,9 +26,9 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
+	"github.com/olivaresai/olivares/core/sensitivity"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/gitpublish"
-	"github.com/olivaresai/olivares/modules/security"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -73,7 +76,7 @@ type gitpublishSourceReader interface {
 // gitpublishSecretReader is the sealed secret read custody needs;
 // *auth.SecretStore implements it.
 type gitpublishSecretReader interface {
-	Resolve(ctx context.Context, scope model.TenantID, name string) ([]byte, error)
+	ResolveFor(ctx context.Context, scope model.TenantID, name string, use auth.SecretUse) ([]byte, error)
 }
 
 // gitpublishRepositoryInit creates an engine-owned bare server repository;
@@ -91,9 +94,16 @@ type gitpublishCustody struct {
 	root    string       // <data dir>/gitpublish/repositories
 	doer    gp.Doer
 	mu      sync.Mutex // serializes server repository creation
+	// folders resolves the bindings of a registered folder's own remote
+	// (gitpublishfolders.go); nil leaves them unapproved.
+	folders gitpublishFolderReader
 }
 
-var _ gitpublish.Custody = (*gitpublishCustody)(nil)
+var (
+	_ gitpublish.Custody          = (*gitpublishCustody)(nil)
+	_ gitpublish.RepositoryReader = (*gitpublishCustody)(nil)
+	_ gitpublish.BindingLister    = (*gitpublishCustody)(nil)
+)
 
 // approvedSource returns the roster row a binding id names when it is an
 // approved publication credential of tenant.
@@ -129,6 +139,40 @@ func (c *gitpublishCustody) approvedSource(ctx context.Context, tenant model.Ten
 	return gitpublishSource{SourceDef: def, kind: kind, row: row}, nil
 }
 
+// ListBindings implements gitpublish.BindingLister: every roster row approved as
+// a credential binding of tenant in workspace, by name, each with the
+// repositories a target create would accept with it (approved, and inside the
+// binding's owner). A row with none is still listed, so an administrator sees
+// why it offers nothing. No secret is read and no server repository is created.
+func (c *gitpublishCustody) ListBindings(ctx context.Context, tenant model.TenantID, workspace model.ID) ([]gitpublish.ApprovedBinding, error) {
+	defs, err := c.sources.List(ctx, auth.GlobalSourceScope)
+	if err != nil {
+		return nil, err
+	}
+	var out []gitpublish.ApprovedBinding
+	for _, d := range defs {
+		def, err := c.approvedIn(ctx, tenant, workspace, d.ID.String())
+		if errors.Is(err, gitpublish.ErrBindingNotApproved) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		cb := def.credentialBinding()
+		b := gitpublish.ApprovedBinding{ID: cb.ID, Name: def.Name, Host: def.Kind, Owner: def.row.Owner(), Repositories: []gitpublish.ApprovedRepository{}}
+		for _, path := range def.row.Paths() {
+			rb, err := c.repository(tenant, def, path)
+			if err != nil || !gitpublishContainsFold(cb.AllowedOwners, rb.Owner) {
+				continue
+			}
+			b.Repositories = append(b.Repositories, gitpublish.ApprovedRepository{ID: rb.ID, Repository: path})
+		}
+		out = append(out, b)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
 // approvedIn also requires workspace to be one the row allows.
 func (c *gitpublishCustody) approvedIn(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (gitpublishSource, error) {
 	def, err := c.approvedSource(ctx, tenant, id)
@@ -146,6 +190,9 @@ func (c *gitpublishCustody) approvedIn(ctx context.Context, tenant model.TenantI
 // row has exactly one remote, so its owner is the remote path without the
 // repository name, and the containment check stays meaningful.
 func (c *gitpublishCustody) CredentialBinding(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (gitpublish.CredentialBinding, error) {
+	if folder := gitpublish.FolderOfBinding(id); folder != "" {
+		return c.folderCredentialBinding(ctx, tenant, folder)
+	}
 	def, err := c.approvedIn(ctx, tenant, workspace, id)
 	if err != nil {
 		return gitpublish.CredentialBinding{}, err
@@ -165,6 +212,24 @@ func (def gitpublishSource) credentialBinding() gitpublish.CredentialBinding {
 // RepositoryBinding implements gitpublish.Custody. The server repository is
 // engine-owned and created empty on first use; no request names its path.
 func (c *gitpublishCustody) RepositoryBinding(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (gitpublish.RepositoryBinding, error) {
+	rb, err := c.ReadRepositoryBinding(ctx, tenant, workspace, id)
+	if err != nil {
+		return gitpublish.RepositoryBinding{}, err
+	}
+	if err := c.ensure(ctx, rb.LocalPath); err != nil {
+		return gitpublish.RepositoryBinding{}, err
+	}
+	return rb, nil
+}
+
+// ReadRepositoryBinding implements gitpublish.RepositoryReader: the binding
+// RepositoryBinding resolves, without creating the server repository, for a host
+// read that writes nothing. OpenHost accepts it as it accepts that one.
+func (c *gitpublishCustody) ReadRepositoryBinding(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (gitpublish.RepositoryBinding, error) {
+	if folder := gitpublish.FolderOfBinding(id); folder != "" {
+		rb, _, err := c.folderRepositoryBinding(ctx, tenant, folder)
+		return rb, err
+	}
 	source, path, ok := strings.Cut(id, ":")
 	if !ok {
 		return gitpublish.RepositoryBinding{}, gitpublish.ErrBindingNotApproved
@@ -173,14 +238,7 @@ func (c *gitpublishCustody) RepositoryBinding(ctx context.Context, tenant model.
 	if err != nil {
 		return gitpublish.RepositoryBinding{}, err
 	}
-	rb, err := c.repository(tenant, def, path)
-	if err != nil {
-		return gitpublish.RepositoryBinding{}, err
-	}
-	if err := c.ensure(ctx, rb.LocalPath); err != nil {
-		return gitpublish.RepositoryBinding{}, err
-	}
-	return rb, nil
+	return c.repository(tenant, def, path)
 }
 
 // repository resolves one approved repository of def. A github or gitlab row
@@ -205,9 +263,37 @@ func (c *gitpublishCustody) repository(tenant model.TenantID, def gitpublishSour
 	}, nil
 }
 
+// RepositoryName implements gitpublish.RepositoryNamer: the approved path of the
+// repository (owner/name, or a plain Git remote's path), without creating the
+// server repository.
+func (c *gitpublishCustody) RepositoryName(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (string, error) {
+	if folder := gitpublish.FolderOfBinding(id); folder != "" {
+		src, err := c.folderSource(ctx, tenant, folder)
+		return src.path, err
+	}
+	source, path, ok := strings.Cut(id, ":")
+	if !ok {
+		return "", gitpublish.ErrBindingNotApproved
+	}
+	def, err := c.approvedIn(ctx, tenant, workspace, source)
+	if err != nil {
+		return "", err
+	}
+	if _, err := def.row.Repository(path); errors.Is(err, gp.ErrTargetRepository) {
+		return "", gitpublish.ErrBindingNotApproved
+	} else if err != nil {
+		return "", fmt.Errorf("%w: %w", gitpublish.ErrBindingNotApproved, err)
+	}
+	return path, nil
+}
+
 // RepositoryWebBase implements gitpublish.WebBaseResolver. The approved row
 // supplies the external origin; the requested repository is validated first.
 func (c *gitpublishCustody) RepositoryWebBase(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (string, error) {
+	if folder := gitpublish.FolderOfBinding(id); folder != "" {
+		src, err := c.folderSource(ctx, tenant, folder)
+		return "https://" + src.remote.Host, err
+	}
 	source, path, ok := strings.Cut(id, ":")
 	if !ok {
 		return "", gitpublish.ErrBindingNotApproved
@@ -246,6 +332,9 @@ func (c *gitpublishCustody) ensure(ctx context.Context, path string) error {
 // when either pin moved or the pair does not come from one row, then builds
 // the adapter with the sealed credential.
 func (c *gitpublishCustody) OpenHost(ctx context.Context, tenant model.TenantID, cb gitpublish.CredentialBinding, rb gitpublish.RepositoryBinding) (gp.Host, error) {
+	if folder := gitpublish.FolderOfBinding(cb.ID); folder != "" {
+		return c.openFolderHost(ctx, tenant, folder, cb, rb)
+	}
 	source, path, ok := strings.Cut(rb.ID, ":")
 	if !ok || source != cb.ID {
 		return nil, gitpublish.ErrBindingNotApproved
@@ -265,7 +354,12 @@ func (c *gitpublishCustody) OpenHost(ctx context.Context, tenant model.TenantID,
 		return nil, errGitpublishBindingChanged
 	}
 	name, _ := gitpublishSecretName(def.row.CredentialRef())
-	value, err := c.secrets.Resolve(ctx, auth.GlobalSecretScope, name)
+	// A publication names its person and session in ctx (modules/gitpublish publish.go).
+	use := auth.SecretUseFrom(ctx, auth.SecretUsePublish)
+	if use.Via == "" {
+		use.Via = rb.ID
+	}
+	value, err := c.secrets.ResolveFor(ctx, auth.GlobalSecretScope, name, use)
 	if err != nil {
 		return nil, errors.New("gitpublish custody: the publication credential is unavailable")
 	}
@@ -310,6 +404,80 @@ func (c *gitpublishCustody) MintSessionGitRead(ctx context.Context, tenant model
 		RepoURL: repoURL, Token: tok.Value().Reveal(), ExpiresAt: tok.ExpiresAt,
 		Release: func(ctx context.Context) error { return host.Release(ctx, tok) },
 	}, nil
+}
+
+// gitpublishSessionRemotes implements sessions.SessionApprovedRemotes: the push
+// endpoint of each target of the workspace whose repository binding custody
+// still approves there. No secret is read and nothing is minted.
+type gitpublishSessionRemotes struct {
+	targets interface {
+		WorkspaceTargets(context.Context, model.TenantID, model.ID) ([]gitpublish.Target, error)
+	}
+	custody *gitpublishCustody
+}
+
+var _ sessions.SessionApprovedRemotes = gitpublishSessionRemotes{}
+
+func (r gitpublishSessionRemotes) ApprovedRemotes(ctx context.Context, tenant model.TenantID, workspace model.ID) ([]string, error) {
+	targets, err := r.targets.WorkspaceTargets(ctx, tenant, workspace)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, tg := range targets {
+		// A folder's own remote is where its Changes publish, never a network
+		// destination: it grants no session anything.
+		if !tg.Folder.IsZero() {
+			continue
+		}
+		remote, err := r.custody.pushEndpoint(ctx, tenant, workspace, tg.RepositoryBinding)
+		if errors.Is(err, gitpublish.ErrBindingNotApproved) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(out, remote) {
+			out = append(out, remote)
+		}
+	}
+	return out, nil
+}
+
+// pushEndpoint is the scheme://host:port/ an approved repository binding in
+// workspace pushes to: the web origin of a github or gitlab row, the remote of
+// a git row. The path, user and credential are left out.
+func (c *gitpublishCustody) pushEndpoint(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (string, error) {
+	source, path, ok := strings.Cut(id, ":")
+	if !ok {
+		return "", gitpublish.ErrBindingNotApproved
+	}
+	def, err := c.approvedIn(ctx, tenant, workspace, source)
+	if err != nil {
+		return "", err
+	}
+	if _, err := def.row.Repository(path); err != nil {
+		return "", gitpublish.ErrBindingNotApproved
+	}
+	raw := def.row.WebBase()
+	if raw == "" {
+		remote, err := gp.ParsePlainRemote(def.Config[gp.PublicationRemoteKey])
+		if err != nil {
+			return "", gitpublish.ErrBindingNotApproved
+		}
+		raw = remote.URL
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return "", gitpublish.ErrBindingNotApproved
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443", "ssh": "22"}[u.Scheme]
+	}
+	if port == "" {
+		return "", gitpublish.ErrBindingNotApproved
+	}
+	return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port) + "/", nil
 }
 
 // ReadSessionItem implements sessions.SessionItemSource: one issue or pull
@@ -401,7 +569,7 @@ func startGitPublish(cmd *exec.Cmd) error {
 
 // startGitImport starts the skills Git import's git in its own SELinux domain on the Olivares Server: its staging and
 // the engine's loopback relay only. Elsewhere it is exec.Cmd.Start.
-func startGitImport(cmd *exec.Cmd) error {
+func startGitImport(cmd *exec.Cmd) error { //nolint:unused // used by cmd/olivares/skills_wire_enterprise.go (//go:build enterprise)
 	return coreconfine.StartInDomain(cmd, coreconfine.GitImportDomain)
 }
 
@@ -484,9 +652,9 @@ func publicationSecretScanner(x *gp.Executor) func(context.Context, string, stri
 	return func(ctx context.Context, repo, commit string) ([]string, error) {
 		var paths []string
 		err := x.AddedLines(ctx, repo, commit, func(path, text string) {
-			for _, hit := range security.ClassifySensitivity(text) {
-				if hit.Class == security.SensSecretCredential {
-					safe, _ := security.RedactSensitive(path)
+			for _, hit := range sensitivity.Classify(text) {
+				if hit.Class == sensitivity.SecretCredential {
+					safe, _ := sensitivity.Redact(path)
 					paths = append(paths, safe)
 					break
 				}

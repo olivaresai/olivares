@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package redact
@@ -15,19 +15,93 @@ import (
 // redactor. Refusing preserves both the credential and the review boundary.
 // Only leading secret assignments or curl credential/header values and URL
 // userinfo may be masked. Unknown operand contexts refuse before human review.
+//
+// A plain reference to a variable inside double quotes ("$NAME", "${NAME}") expands
+// to one word of data, with no splitting, globbing or execution, so the proof reads
+// it as such a word, in the command and in its display alike: a granted secret's
+// variable used as a header's whole value ("X-Api-Key: $API_KEY") is the header's
+// value, which the pattern floor masks. A reference anywhere else (unquoted, in the
+// program position, inside an expansion with an operator) is still refused.
 func ReviewableShellCommand(command, redacted string) (string, error) {
 	if command != redacted {
 		display := shellReviewNamedMarkers(redacted)
-		programs, known := shellReviewPrograms(command)
-		shown, shownKnown := shellReviewPrograms(display)
-		if strings.ContainsAny(command, "\\") || strings.Contains(command, "((") || !known || !shownKnown || programs != shown || shellReviewSyntax(command, false) != shellReviewSyntax(display, true) {
+		original, plain := shellReviewWithoutReferences(command)
+		display, shownPlain := shellReviewWithoutReferences(display)
+		if !plain || !shownPlain {
 			return "", errors.New("command cannot be reviewed because redaction would hide shell syntax")
 		}
-		if !shellReviewCredentialPositions(command, display) {
+		programs, known := shellReviewPrograms(original)
+		shown, shownKnown := shellReviewPrograms(display)
+		if strings.ContainsAny(command, "\\") || strings.Contains(command, "((") || !known || !shownKnown || programs != shown || shellReviewSyntax(original, false) != shellReviewSyntax(display, true) {
+			return "", errors.New("command cannot be reviewed because redaction would hide shell syntax")
+		}
+		if !shellReviewCredentialPositions(original, display) {
 			return "", errors.New("command not reviewable: masking is outside a credential data value")
 		}
 	}
 	return redacted, nil
+}
+
+// shellReviewReference is the word a plain double-quoted variable reference reads as
+// in the proof. A command that already holds it is refused: the input never grants
+// itself the reading.
+const shellReviewReference = "olivares-shell-reference"
+
+// shellReviewWithoutReferences returns s with each plain variable reference inside
+// double quotes ("$NAME" or "${NAME}") replaced by shellReviewReference, and false when
+// s already holds that word. Single-quoted text, unquoted text and every other
+// expansion ("$(", "${NAME:-x}", "$((") are left as they are, for the checks below to
+// refuse as before.
+func shellReviewWithoutReferences(s string) (string, bool) {
+	if strings.Contains(s, shellReviewReference) {
+		return "", false
+	}
+	var out strings.Builder
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+		case quote == c:
+			quote = 0
+		case quote == '"' && c == '\\' && i+1 < len(s):
+			out.WriteByte(c)
+			i++
+			c = s[i]
+		case quote == '"' && c == '$':
+			if end := shellReviewReferenceEnd(s, i); end > i {
+				out.WriteString(shellReviewReference)
+				i = end - 1
+				continue
+			}
+		}
+		out.WriteByte(c)
+	}
+	return out.String(), true
+}
+
+// shellReviewReferenceEnd is the end of the plain variable reference at s[i] ('$'), or
+// i when there is none: a name, or a name in braces with nothing else in them.
+func shellReviewReferenceEnd(s string, i int) int {
+	j := i + 1
+	braced := j < len(s) && s[j] == '{'
+	if braced {
+		j++
+	}
+	if j >= len(s) || !bashNameStart(s[j]) {
+		return i
+	}
+	for j < len(s) && bashNamePart(s[j]) {
+		j++
+	}
+	if braced {
+		if j >= len(s) || s[j] != '}' {
+			return i
+		}
+		j++
+	}
+	return j
 }
 
 // Include program names, not just punctuation: a token-shaped executable must
@@ -58,7 +132,8 @@ func shellReviewPrograms(command string) (string, bool) {
 			if bashEnvAssignment(token.raw) {
 				continue
 			}
-			if bashTokenUsesPartialQuotes(token.raw) || strings.ContainsAny(word, "$`*?[]{}\\") {
+			if bashTokenUsesPartialQuotes(token.raw) || strings.ContainsAny(word, "$`*?[]{}\\") || strings.Contains(word, shellReviewReference) {
+				// A program named by a variable runs whatever the variable holds.
 				return "", false
 			}
 			if shellReviewControlWord(token.raw) {
@@ -383,6 +458,21 @@ func shellReviewCredentialValues(tokens []bashToken, program int) []shellReviewV
 			operands[i] = shellReviewHeaderValue(word[len("--header="):], offset+len("--header="))
 			continue
 		}
+		// curl's own options that take no value, or one plain value that is never a
+		// credential position, keep the proof aligned: a request an agent writes
+		// ("curl -sS -m 10 -H ...") is read through them, not refused at the first flag.
+		if shellReviewCurlFlags(word) {
+			continue
+		}
+		if takes, inline := shellReviewCurlValueOption(word); takes {
+			if !inline {
+				i++
+				if i >= len(tokens) || strings.HasPrefix(stripBashEnclosingQuotes(tokens[i].raw), "-") {
+					return positions
+				}
+			}
+			continue
+		}
 		// Unknown options and `--` end the proof for ALL operands, even a prior
 		// apparent credential flag. Leading secret assignments remain DATA.
 		if strings.HasPrefix(word, "-") {
@@ -403,6 +493,41 @@ func shellReviewCredentialValues(tokens []bashToken, program int) []shellReviewV
 		positions[i] = operands[i]
 	}
 	return positions
+}
+
+// shellReviewCurlFlags reports whether word is a cluster of curl's short options that
+// take no value (-s, -S, -f, -L, -i, -v, as in "-sS" or "-fsSL") or one of their long
+// names.
+func shellReviewCurlFlags(word string) bool {
+	switch word {
+	case "--silent", "--show-error", "--fail", "--location", "--include", "--verbose":
+		return true
+	}
+	if len(word) < 2 || word[0] != '-' || word[1] == '-' {
+		return false
+	}
+	for _, c := range []byte(word[1:]) {
+		if !strings.ContainsRune("sSfLiv", rune(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// shellReviewCurlValueOption reports whether word is a curl option that takes one plain
+// value (a time, a method, a file, a count, a user agent), and whether the value is in
+// the same word ("--max-time=10").
+func shellReviewCurlValueOption(word string) (takes, inline bool) {
+	switch word {
+	case "-m", "--max-time", "--connect-timeout", "-X", "--request", "-o", "--output", "-A", "--user-agent", "--retry":
+		return true, false
+	}
+	for _, long := range []string{"--max-time=", "--connect-timeout=", "--request=", "--output=", "--user-agent=", "--retry="} {
+		if strings.HasPrefix(word, long) {
+			return true, true
+		}
+	}
+	return false, false
 }
 
 func shellReviewHeaderValue(word string, offset int) shellReviewValue {

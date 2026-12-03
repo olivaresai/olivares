@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -108,6 +108,9 @@ func TestACappedScanIsAnnouncedAsAFloor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// CAPPED: the floor must be named.
 			spy := newObserveSpy(t, http.StatusOK, strings.Replace(tc.body, "%s", "true", 1))
+			if observeRowWithheld(t, spy, tc.args...) {
+				return
+			}
 			out, _, err := execRoot(t, observeArgs(spy.srv.URL, tc.args...)...)
 			if err != nil {
 				t.Fatalf("a capped answer is still an answer and must exit 0, got %v", err)
@@ -134,6 +137,7 @@ func TestACappedScanIsAnnouncedAsAFloor(t *testing.T) {
 // ever reported" are different facts, and the second is the one that means the
 // ingestion path is not wired. Printing an empty table says neither.
 func TestInventorySummaryNamesAnUnreportedCatalog(t *testing.T) {
+	skipWithheldCommand(t, "inventory")
 	t.Run("nothing reported", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK, `{"total":0,"by_kind":{},"by_source":{}}`)
 		out, _, err := execRoot(t, observeArgs(spy.srv.URL, "inventory", "summary")...)
@@ -165,6 +169,7 @@ func TestInventorySummaryNamesAnUnreportedCatalog(t *testing.T) {
 // zero. Collapsing the two says "nothing arrived through this standard" about a
 // standard nobody measured.
 func TestAnOmittedCountIsNotRenderedAsZero(t *testing.T) {
+	skipWithheldCommand(t, "observability", "ingestion-health")
 	spy := newObserveSpy(t, http.StatusOK, `{
 	  "since":"2026-08-01T00:00:00Z","engine_scope":true,"sources":[],
 	  "standards":[
@@ -196,6 +201,7 @@ func TestAnOmittedCountIsNotRenderedAsZero(t *testing.T) {
 // row that shows confidence in both columns reports an approximate attribution
 // as a high-confidence one.
 func TestTheGraphRendersAttributionFirmnessNotConfidence(t *testing.T) {
+	skipWithheldCommand(t, "accessmap")
 	spy := newObserveSpy(t, http.StatusOK, `{"nodes":[],"edges":[{
 	  "id":"e1","origin_kind":"agent","origin_id":"ag-7","origin_ref":"planner",
 	  "resource_id":"res-1","resource_ref":"payments-db","mode":"rw",
@@ -219,6 +225,7 @@ func TestTheGraphRendersAttributionFirmnessNotConfidence(t *testing.T) {
 // to the id, and the fallback is the point — it must be a FALLBACK. A graph
 // printed entirely in opaque ids is unreadable at the moment it is needed.
 func TestTheGraphPrefersTheHumanRefOverTheOpaqueID(t *testing.T) {
+	skipWithheldCommand(t, "accessmap")
 	spy := newObserveSpy(t, http.StatusOK, `{"nodes":[],"edges":[
 	  {"id":"e1","origin_kind":"agent","origin_id":"ag-7","origin_ref":"planner",
 	   "resource_id":"res-1","resource_ref":"payments-db","mode":"rw","confidence":"high",
@@ -247,6 +254,7 @@ func TestTheGraphPrefersTheHumanRefOverTheOpaqueID(t *testing.T) {
 // operator opens when a notification did not arrive, and there the answer to
 // their actual question has to be in words.
 func TestRouteGetSaysADisabledRouteCannotFire(t *testing.T) {
+	skipWithheldCommand(t, "notify")
 	t.Run("disabled", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK,
 			`{"id":"rt-1","name":"pager","enabled":false,"destination":"pd","match_types":[]}`)
@@ -280,8 +288,8 @@ func TestRouteGetSaysADisabledRouteCannotFire(t *testing.T) {
 // worst of the three, since the operator's screen is indistinguishable from a
 // complete answer.
 func TestATruncatedPageWithoutACursorSaysItIsNotTheWholeList(t *testing.T) {
-	const row = `{"kind":"agent","entity_id":"ag-7","name":"planner","status":"active",
-	              "signal_sources":["otel"],"first_seen":"t","last_seen":"t","occurrence_count":1}`
+	// A Community verb (the kill switches), so the note is held in every build.
+	const row = `{"id":"ks-1","scope_kind":"tenant","status":"active","source":"operator"}`
 	for _, tc := range []struct {
 		name    string
 		body    string
@@ -297,7 +305,7 @@ func TestATruncatedPageWithoutACursorSaysItIsNotTheWholeList(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spy := newObserveSpy(t, http.StatusOK, tc.body)
-			out, _, err := execRoot(t, observeArgs(spy.srv.URL, "inventory", "entities", "ls")...)
+			out, _, err := execRoot(t, observeArgs(spy.srv.URL, "governance", "killswitch", "ls")...)
 			if err != nil {
 				t.Fatalf("verb failed: %v", err)
 			}
@@ -365,6 +373,7 @@ func TestOverCapParamsAreRefusedBeforeTheRequest(t *testing.T) {
 }
 
 func TestANegativeLatencyIsRefusedBeforeTheRequest(t *testing.T) {
+	skipWithheldCommand(t, "health")
 	t.Run("negative", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK, `{"checks":[]}`)
 		_, _, err := execRoot(t, observeArgs(spy.srv.URL,
@@ -400,6 +409,7 @@ func TestANegativeLatencyIsRefusedBeforeTheRequest(t *testing.T) {
 // but no event in it carried a span_id the engine could use. An empty span table
 // under a populated header reads as "this trace did nothing".
 func TestATraceWithNoUsableSpanIDSaysSo(t *testing.T) {
+	skipWithheldCommand(t, "observability", "traces")
 	t.Run("no usable span id", func(t *testing.T) {
 		spy := newObserveSpy(t, http.StatusOK,
 			`{"trace_id":"tr-1","started_at":"2026-08-01T00:00:00Z","duration_ms":5,"spans":[]}`)

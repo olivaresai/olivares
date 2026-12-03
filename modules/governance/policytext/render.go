@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,14 +8,17 @@ package policytext
 
 import "strings"
 
-// Rule describes a permit with an already rendered subject and optional condition.
-// Actions are emitted in the supplied order. GrantID, when present, is preserved
-// as the stored scoped-grant annotation for effective-rights attribution.
+// Rule describes a permit, or with Forbid a forbid, with an already rendered subject
+// and optional conditions (When, then Unless). Actions are emitted in the supplied
+// order. GrantID, when present, is preserved as the stored scoped-grant annotation for
+// effective-rights attribution.
 type Rule struct {
 	Subject string
 	Actions []string
 	When    string
+	Unless  string
 	GrantID string
+	Forbid  bool
 }
 
 // Render emits each permit in the supplied order, with one trailing newline per rule.
@@ -28,7 +31,11 @@ func Render(rules []Rule) string {
 			b.WriteString(Str(rule.GrantID))
 			b.WriteString(")\n")
 		}
-		b.WriteString("permit(principal in ")
+		if rule.Forbid {
+			b.WriteString("forbid(principal in ")
+		} else {
+			b.WriteString("permit(principal in ")
+		}
 		b.WriteString(rule.Subject)
 		b.WriteString(", action in [")
 		for i, p := range rule.Actions {
@@ -42,6 +49,10 @@ func Render(rules []Rule) string {
 		if rule.When != "" {
 			b.WriteString(" ")
 			b.WriteString(rule.When)
+		}
+		if rule.Unless != "" {
+			b.WriteString(" ")
+			b.WriteString(rule.Unless)
 		}
 		b.WriteString(";\n")
 	}

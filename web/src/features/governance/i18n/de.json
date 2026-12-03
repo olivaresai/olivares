@@ -1,6 +1,10 @@
 {
   "title": "Berechtigungen",
   "subtitle": "Anfragen, die auf die Entscheidung einer Person warten, die Regeln, die Aktionen erlauben oder verweigern, und wer handeln darf.",
+  "pages": {
+    "identities": "Die Identitäten, Gruppen und Agentenbindungen hinter jeder Aktion, von Hand gepflegt oder aus einem Verzeichnis gefüllt.",
+    "agentRisk": "Wie viel jeder Agent tun darf, welches Risiko er trägt und was über ihn entschieden wurde."
+  },
   "tabs": {
     "approvals": "Genehmigungen",
     "policies": "Richtlinien",
@@ -118,17 +122,13 @@
     "title": "Genehmigungswarteschlange",
     "caption": "Anfragen, die auf eine Entscheidung warten. Jede Genehmigung, Ablehnung und Stornierung wird festgehalten.",
     "search": "Anfragen suchen…",
-    "age": "Alter",
     "expires": "Läuft ab",
-    "escalates": "Eskaliert",
-    "reason": "Grund",
     "progressOf": "{{approved}} von {{required}}",
     "rejectedCount": "{{count}} Ablehnung",
     "rejectedCount_one": "{{count}} Ablehnung",
     "rejectedCount_other": "{{count}} Ablehnungen",
     "escalatedBadge": "Eskaliert",
     "escalatedHint": "Diese Anfrage hat ihr Eskalationsfenster überschritten und wurde eskaliert.",
-    "noSubject": "Kein Gegenstand",
     "filterStatus": "Status",
     "statusAll": "Alle Status",
     "runSweep": "Überfällige Anfragen bearbeiten",
@@ -139,11 +139,15 @@
     "emptyPendingHint": "Die Warteschlange ist leer — nichts wartet auf eine Entscheidung.",
     "approve": "Genehmigen",
     "cancel": "Abbrechen",
-    "viewDetail": "Details anzeigen",
     "actorHint": "Audit-Akteurkennung — niemals eine E-Mail-Adresse. Die Identität wird aus dem Verzeichnis aufgelöst und hier nicht angezeigt.",
     "expiredAt": "Abgelaufen {{time}}",
     "approveOnce": "Einmal genehmigen",
     "approveForSession": "Für diese Sitzung genehmigen",
+    "lastsFor": "Genehmigung gilt",
+    "allowances": "Berechtigungen dieser Sitzung",
+    "revokeAllowance": "Widerrufen",
+    "sessionPolicy": "Die Richtlinie erfordert die Prüfung jeder Anfrage.",
+    "allowancesError": "Sitzungsberechtigungen konnten nicht gelesen oder geändert werden.",
     "approving": "Wird genehmigt…",
     "deny": "Ablehnen",
     "noMatch": "Keine Anfrage passt zur Suche",
@@ -154,7 +158,9 @@
     "approved": "Genehmigt",
     "rejected": "Abgelehnt",
     "canceled": "Storniert",
-    "expired": "Abgelaufen"
+    "expired": "Abgelaufen",
+    "approvedNotUsed": "Genehmigt, nicht verwendet",
+    "approvedUsed": "Genehmigt, verwendet"
   },
   "decide": {
     "rejectTitle": "Diese Anfrage ablehnen?",
@@ -165,7 +171,6 @@
     "notePlaceholder": "Warum Sie genehmigen oder ablehnen (optional)…",
     "approved": "Entscheidung festgehalten — genehmigt",
     "rejected": "Entscheidung festgehalten — abgelehnt",
-    "sodHint": "Sie können nicht über eine von Ihnen selbst eröffnete Anfrage entscheiden, und ein Token ohne stabilen Benutzer kann nicht entscheiden.",
     "notPending": "Diese Anfrage wartet nicht mehr auf eine Entscheidung."
   },
   "cancel": {
@@ -195,10 +200,11 @@
     "reasonHint": "Kontext für die Prüfer (optional).",
     "requiredApprovals": "Erforderliche Genehmigungen",
     "requiredApprovalsHint": "Wird ignoriert, wenn eine passende Genehmigungsrichtlinie gilt — die Richtlinie ist maßgeblich.",
-    "expiresInSeconds": "Läuft ab in (Sekunden)",
-    "escalateInSeconds": "Eskaliert in (Sekunden)",
     "submit": "Anfrage einreichen",
-    "created": "Genehmigungsanfrage eröffnet"
+    "created": "Genehmigungsanfrage eröffnet",
+    "expiresIn": "Läuft ab in",
+    "escalateIn": "Eskaliert in",
+    "subjectFold": "Worauf es sich bezieht (optional)"
   },
   "detail": {
     "title": "Genehmigungsanfrage",
@@ -215,6 +221,7 @@
     "expiresAt": "Läuft ab",
     "escalateAt": "Eskaliert",
     "decidedAt": "Entschieden",
+    "grantExpiresAt": "Freigegeben bis",
     "reason": "Grund",
     "trail": "Entscheidungspfad",
     "trailCaption": "Der unveränderliche, ausschließlich anfügende Datensatz, wer wann was entschieden hat. Schreibgeschützt — er kann niemals bearbeitet oder entfernt werden.",
@@ -224,11 +231,14 @@
     "decisionApproveForSession": "Für diese Sitzung genehmigt",
     "decisionReject": "Abgelehnt",
     "reenableNeedsAdmins": "Zwei andere Administratorkonten müssen dies genehmigen. Legen Sie sie unter Identität & Zugriff an oder mit `olivares users create`.",
-    "openIdentity": "Identität öffnen",
+    "openPeople": "Personen öffnen",
     "cannotDecideOwn": "Sie können Ihre eigene Anfrage nicht genehmigen. Ein anderer Administrator muss entscheiden.",
-    "requesterCannotApprove": "Wer die Anfrage gestellt hat, kann sie nicht selbst genehmigen.",
+    "ownRequest": "Sie können Ihre eigene Anfrage nicht genehmigen.",
     "launchedBy": "Gestartet von",
-    "decidedByYou": "Sie haben diese Anfrage genehmigt. Sie wartet auf eine weitere genehmigende Person."
+    "decidedByYou": "Sie haben diese Anfrage genehmigt. Sie wartet auf eine weitere genehmigende Person.",
+    "whoDecides": "Wer entscheiden kann: {{names}}.",
+    "nobodyDecides": "Niemand sonst kann über diese Anfrage entscheiden.",
+    "someoneWithRights": "jemand mit Genehmigungsrechten"
   },
   "policies": {
     "title": "Richtlinien",
@@ -238,7 +248,24 @@
     "kind": "Art",
     "enabled": "Aktiviert",
     "rules": "Regeln",
-    "newPolicy": "Neue Richtlinie",
+    "newRule": "Neue Regel",
+    "roles": {
+      "title": "Rollen",
+      "role": "Rolle",
+      "can": "Was sie darf",
+      "people": "Personen",
+      "kind": "Typ",
+      "builtIn": "Integriert",
+      "custom": "Eigene",
+      "from": "Basiert auf {{role}}",
+      "empty": "Hier stehen die integrierten Rollen, jede mit dem, was sie darf.",
+      "does": {
+        "owner": "Alle Berechtigungen innerhalb des Tenants",
+        "admin": "Das Obige, plus Tenant-IAM — Benutzer, Mitgliedschaften, Tokens, Einstellungen",
+        "editor": "Das Obige, plus operative Daten schreiben",
+        "viewer": "Operative Daten und den Audit-Trail lesen"
+      }
+    },
     "empty": "Keine Richtlinien",
     "emptyHint": "Verfassen Sie eine ABAC-Verweigerungsregel oder einen Genehmigungsschwellenwert, um passende Aktionen zu steuern.",
     "kindAbac": "ABAC",
@@ -247,7 +274,10 @@
     "ruleCount_one": "{{count}} Regel",
     "ruleCount_other": "{{count}} Regeln",
     "enabledYes": "Aktiviert",
-    "enabledNo": "Deaktiviert"
+    "enabledNo": "Deaktiviert",
+    "customPolicies": "Eigene Richtlinien",
+    "newApproval": "Neue Genehmigungsschwelle",
+    "foldNote": "Sperrregeln werden unten als eigene Richtlinien geschrieben. Die hier bereits gespeicherten Regeln gelten weiter und bleiben hier bearbeitbar."
   },
   "policyEditor": {
     "createTitle": "Neue Richtlinie",
@@ -276,23 +306,20 @@
     "denyImplicit": "Verweigern (implizit)",
     "requiredApprovals": "Erforderliche Genehmigungen",
     "requiredApprovalsHint": "0 bis 64. Leer oder 0 verwendet den Standard der Engine, der bei kritischen Aktionen höher sein kann.",
-    "expiresInSeconds": "Läuft ab in (Sekunden)",
-    "expiresInSecondsHint": "0–31536000 (0 = nie).",
-    "escalateInSeconds": "Eskaliert in (Sekunden)",
-    "escalateInSecondsHint": "0–31536000 (0 = nie).",
     "countError": "Geben Sie eine ganze Zahl von 0 bis {{max}} ein.",
     "matchAction": "Aktion abgleichen",
     "matchActionHint": "Leer = passt auf jede Aktion.",
     "matchSubjectKind": "Gegenstandsart abgleichen",
     "matchSubjectKindHint": "Leer = passt auf jede Gegenstandsart.",
-    "needsBusiness": "Eine Risikostufe oder eine Anzahl Genehmigungen, die vom Standard der Aktion abweicht, erfordert Business. Schalten Sie diese Richtlinie aus, um sie gespeichert zu lassen.",
     "create": "Richtlinie erstellen",
     "save": "Änderungen speichern",
     "confirmCreateBody": "Eine aktivierte ABAC-Richtlinie schränkt den Zugriff sofort weiter ein; eine aktivierte Genehmigungsrichtlinie beginnt, für passende Aktionen menschliche Genehmigungen zu verlangen. Wird sofort wirksam.",
     "confirmUpdateBody": "Sofern aktiviert, wird die Änderung sofort auf dem Autorisierungspfad / Genehmigungsablauf wirksam. Die Richtlinienart kann nicht geändert werden.",
     "created": "Richtlinie erstellt",
     "updated": "Richtlinie aktualisiert",
-    "credentialWarning": "Das sieht nach einem Anmeldedaten-Wert aus. Richtlinienregeln tragen ausschließlich Referenzen und Selektoren — niemals ein Geheimnis."
+    "credentialWarning": "Das sieht nach einem Anmeldedaten-Wert aus. Richtlinienregeln tragen ausschließlich Referenzen und Selektoren — niemals ein Geheimnis.",
+    "expiresIn": "Läuft ab in",
+    "escalateIn": "Eskaliert in"
   },
   "policyRemove": {
     "title": "Diese Richtlinie löschen?",
@@ -303,19 +330,8 @@
   "identities": {
     "title": "Identitäten",
     "caption": "Die abgeglichene Identitätsliste — wer und was im Bestand existiert. Metadaten werden vom Backend per Positivliste freigegeben; nur unbedenkliche Felder bleiben erhalten.",
-    "search": "Identitäten suchen…",
-    "name": "Name",
-    "ref": "Referenz",
-    "kind": "Art",
-    "source": "Quelle",
-    "principalType": "Typ",
-    "state": "Zustand",
-    "enabled": "Aktiviert",
-    "disabled": "Deaktiviert",
     "resync": "Liste neu abgleichen",
     "empty": "Keine Identitäten",
-    "emptyHint": "Identitäten erscheinen hier, sobald eine Verzeichnisquelle für diesen Mandanten abgeglichen wurde.",
-    "principalTypeHuman": "Mensch",
     "principalTypeNhi": "Nicht-menschlich",
     "principalTypeUnknown": "Unbekannt"
   },
@@ -335,11 +351,8 @@
     "notFound": "Diese Gruppe existiert nicht.",
     "title": "Gruppenmitglieder",
     "subtitle": "Mitglieder von „{{group}}“.",
-    "direct": "Direkt",
     "transitive": "Transitiv",
     "transitiveHint": "Transitiv durchläuft verschachtelte Sammlungen bis hinab zu den Blatt-Identitäten und zeigt den Verschachtelungspfad.",
-    "memberRef": "Mitglied",
-    "memberKind": "Art",
     "via": "über",
     "kindIdentity": "Identität",
     "kindCollection": "Sammlung",
@@ -359,7 +372,6 @@
     "sharedHint": "Diese Identität ist an mehr als einen Agenten gebunden — die Zuordnung je Agent wird zusammengefasst.",
     "unbind": "Bindung lösen",
     "empty": "Keine Agent-Bindungen",
-    "emptyHint": "Binden Sie einen Agenten an eine Identität, um seine Aktionen in der Zugriffskarte zuzuordnen.",
     "agentCount": "{{count}} Agent",
     "agentCount_one": "{{count}} Agent",
     "agentCount_other": "{{count}} Agenten"
@@ -375,33 +387,6 @@
     "body": "Die Zugriffskarte ordnet die Aktivität des Agenten seiner Identität nicht mehr zu. Dies ist idempotent.",
     "confirm": "Bindung lösen",
     "done": "Bindung des Agenten gelöst"
-  },
-  "caveat": {
-    "deny": "Eine Verweigerungsregel kann Zugriff nur entziehen. Sie gibt niemandem mehr, als seine Rolle erlaubt.",
-    "enforcement": "Eine aktivierte Regel wird geprüft; eine deaktivierte Regel bleibt gespeichert und wird nicht geprüft."
-  },
-  "computerUse": {
-    "title": "Computer-Use-Governance",
-    "description": "Governance der Computer-Use-Werkzeug-Aufrufe von Claude. Das PEP prüft jede vorgeschlagene Aktion (Klick, Eingabe, Screenshot, Scrollen) und wendet Deny-Closed-Richtlinien an.",
-    "actionAudit": "Computer-Use-Aktion vorgeschlagen: {{action}}",
-    "denied": "Computer-Use durch Richtlinie verweigert",
-    "sensitiveInput": "Computer-Use-Eingabetext enthält sensible Inhalte (DLP-Klassen erkannt)",
-    "responseBlocked": "Antwort zurückgehalten: Computer-Use-Eingabetext enthält sensible Inhalte",
-    "honesty": "Durchsetzung ist nur am Proxy verified-deployed. Eine benutzerdefinierte ANTHROPIC_BASE_URL umgeht dies. Computer-Use-Werkzeuge sind clientseitig: das Modell schlägt vor, der Client führt aus."
-  },
-  "projects": {
-    "title": "Claude-Projekte-Governance",
-    "description": "Inventar der Anthropic-Organisationsprojekte, Mitgliedschaften und projektbezogenen API-Schlüssel über die Admin-API.",
-    "inventoried": "Projekt inventarisiert: {{name}}",
-    "archived": "Projekt ist archiviert: {{name}}",
-    "forbiddenName": "Projektname entspricht einem verbotenen Muster: {{name}}",
-    "staleProject": "Projekt überschreitet Archive-After-Days-Limit ({{days}} Tage): {{name}}",
-    "missingOrgId": "Projekt-Connector hat einen API-Schlüssel, aber keine organization_id konfiguriert — Projektinventar ist deaktiviert",
-    "coverageGaps": "Wissensdateien, benutzerdefinierte Anweisungen und Artefakte sind über die Admin-API nicht verfügbar.",
-    "artifactCreated": "Artefakt-Lebenszyklus-Ereignis: erstellt",
-    "artifactShared": "Artefakt-Lebenszyklus-Ereignis: geteilt",
-    "artifactArchived": "Artefakt-Lebenszyklus-Ereignis: archiviert",
-    "retentionViolation": "Artefakt ohne vorherige Archivierung geteilt (Richtlinie: require_archive_on_share)"
   },
   "agentRisk": {
     "caption": "Risiko- und Autonomiestufe je Agent aus beobachteten Signalen. Die effektive Stufe ist die, die das Enforcement liest — die Operator-Übersteuerung, sofern gesetzt, sonst der heuristische Vorschlag.",
@@ -476,7 +461,7 @@
     "subtitle": "Kadenz-Untergrenzen, Nebenläufigkeitsgrenzen, Genehmigungspflichten, Cron-Zulassungslisten und gesperrte Umgebungen für Claude-Code-Routinen. Überlappende Richtlinien werden so kombiniert, dass stets die restriktivste gilt.",
     "search": "Routine-Richtlinien durchsuchen…",
     "newPolicy": "Neue Richtlinie",
-    "enforcementCaption": "Diese Kontrollen greifen bei der Deklaration einer Routine und erneut bei jedem Auslösen. Eine deaktivierte Richtlinie wird gespeichert, wirkt aber auf nichts.",
+    "enforcementCaption": "Diese Regeln greifen bei der Deklaration einer Routine und erneut bei jedem Auslösen. Eine deaktivierte Richtlinie wird gespeichert, wirkt aber auf nichts.",
     "enabledYes": "Aktiviert",
     "enabledNo": "Deaktiviert",
     "approvalYes": "Erforderlich",
@@ -486,13 +471,13 @@
     "secondsValue": "{{seconds}} s",
     "cols": {
       "name": "Richtlinie",
-      "scope": "Geltungsbereich",
+      "scope": "Gilt für",
       "enabled": "Status",
-      "floor": "Kadenz-Untergrenze",
-      "cap": "Grenze aktiver Routinen",
+      "floor": "Mindestabstand",
+      "cap": "Parallelität",
       "approval": "Genehmigung",
       "cron": "Cron-Zulassungsliste",
-      "envs": "Gesperrte Umgebungen"
+      "envs": "Umgebungen"
     },
     "scope": {
       "tenant": "Organisation",
@@ -506,9 +491,9 @@
       },
       "envs": {
         "unset": "Keine Sperrliste hinterlegt",
-        "empty": "Leere Sperrliste (sperrt nichts)"
+        "empty": "Leere Sperrliste (sperrt nichts)",
+        "listed": "Gesperrt: {{list}}"
       },
-      "emptyCaveat": "Eine leere Liste ist auch die Darstellung eines gespeicherten Werts, der nicht gelesen werden konnte — es kann also eine unlesbare Spalte sein und nicht etwas, das der Betreiber hinterlegt hat.",
       "unreadable": "Unlesbar — der gespeicherte Wert konnte nicht gelesen werden",
       "unreadableCaveat": "Die Engine konnte diese gespeicherte Spalte nicht parsen. Die Durchsetzung lehnt eine solche Richtlinie vollständig ab, verweigert also grundsätzlich, statt irgendetwas zu erlauben."
     },
@@ -520,7 +505,7 @@
       "defaultWorkspace": "Organisations-Standard",
       "noUser": "Kein Besitzer",
       "resolve": "Auflösen",
-      "indeterminate": "Diese Auflösung ist auf der Achse {{axis}} unbestimmt. Die Durchsetzung verweigert hier grundsätzlich — das ist eine Ablehnung, kein Fehlen von Kontrollen.",
+      "indeterminate": "Diese Auflösung ist auf der Achse {{axis}} unbestimmt. Die Durchsetzung verweigert hier grundsätzlich — das ist eine Ablehnung, kein Fehlen von Regeln.",
       "floor": "Kadenz-Untergrenze",
       "approval": "Genehmigung",
       "cron": "Cron-Zulassungsliste",
@@ -534,13 +519,19 @@
       "unknownUser": "Besitzer unbekannt",
       "unknownUserAxis": "Besitzer unbekannt",
       "supersededByIndeterminate": "Die Werte unten sind das bisher Zusammengesetzte. Sie sind NICHT das Ergebnis: eine unbestimmte Auflösung wird vollständig abgelehnt, was auch immer dort steht.",
-      "noneIndeterminate": "Olivares konnte nicht feststellen, welche Richtlinien für diesen Geltungsbereich gelten, daher wurde die Abfrage VERWEIGERT — das ist nicht dasselbe, als würden hier keine Kontrollen gelten."
+      "noneIndeterminate": "Olivares konnte nicht feststellen, welche Richtlinien für diesen Geltungsbereich gelten, daher wurde die Abfrage VERWEIGERT — das ist nicht dasselbe, als würden hier keine Regeln gelten."
     },
     "remove": {
       "title": "Routine-Richtlinie löschen",
       "body": "„{{name}}“ gilt dann nicht mehr. Die zuvor eingeschränkten Routinen unterliegen nur noch den verbleibenden Richtlinien.",
       "confirm": "Richtlinie löschen",
       "done": "Routine-Richtlinie gelöscht"
+    },
+    "blocked": {
+      "title": "Zuletzt blockierte Läufe",
+      "none": "Kein Lauf wurde blockiert.",
+      "noAccess": "Blockierte Läufe stehen im Prüfprotokoll, das Ihre Rolle nicht lesen darf.",
+      "failed": "Die blockierten Läufe konnten nicht gelesen werden."
     },
     "editor": {
       "newTitle": "Neue Routine-Richtlinie",
@@ -549,11 +540,13 @@
       "editDescription": "Name und Geltungsbereich sind unveränderlich — sie sind die Identität dieser Richtlinie gegenüber dem Betreiber.",
       "name": "Name",
       "nameRequired": "Ein Richtlinienname ist erforderlich.",
+      "nameRequiredFix": "Geben Sie der Richtlinie einen kurzen Namen, damit man sie findet.",
       "nameImmutable": "Nach der Erstellung unveränderlich.",
       "scopeKind": "Geltungsbereich",
       "scopeImmutable": "Nach der Erstellung unveränderlich.",
       "scopeRef": "Referenz des Geltungsbereichs",
       "scopeRefRequired": "Eine Arbeitsbereich- oder benutzerbezogene Richtlinie braucht ihre Referenz.",
+      "scopeRefRequiredFix": "Geben Sie die ID des Arbeitsbereichs oder des Benutzers ein, für den sie gilt.",
       "tenantScopeRef": "Eine organisationsweite Richtlinie darf keine Referenz tragen.",
       "enabled": "Richtlinie aktiviert",
       "floorToggle": "Kadenz-Untergrenze durchsetzen",
@@ -564,6 +557,7 @@
       "maxActive": "Grenze aktiver Routinen",
       "maxActiveHint": "0 bedeutet keine Grenze. Grenzen unterschiedlicher Geltungsbereiche betreffen unterschiedliche Populationen und werden nicht zusammengeführt.",
       "capRange": "Die Grenze muss 0 oder eine positive ganze Zahl sein.",
+      "capRangeFix": "Geben Sie 0 für keine Obergrenze ein, oder eine ganze Zahl über 0.",
       "requireApproval": "Genehmigung zur Aktivierung verlangen",
       "cronLabel": "Cron-Zulassungsliste",
       "cronListed": "Nur diese Cron-Muster",
@@ -578,7 +572,9 @@
       "keepUnreadable": "Den unlesbaren Wert unangetastet lassen",
       "unreadableWarning": "Der gespeicherte Wert konnte nicht gelesen werden, daher verweigert diese Richtlinie derzeit grundsätzlich. Eine Liste hier zu schreiben REPARIERT die Spalte und hebt diese Verweigerung auf — wählen Sie eine andere Option nur, wenn Sie genau das wollen.",
       "cronEntriesRequired": "Geben Sie mindestens ein Cron-Muster an oder wählen Sie die leere Zulassungsliste, um bewusst jeden Cron zu verweigern.",
-      "envsEntriesRequired": "Geben Sie mindestens eine Umgebung an oder wählen Sie die leere Sperrliste — die nichts sperrt."
+      "cronEntriesRequiredFix": "Fügen Sie ein Muster pro Zeile hinzu, etwa 0 * * * *.",
+      "envsEntriesRequired": "Geben Sie mindestens eine Umgebung an oder wählen Sie die leere Sperrliste — die nichts sperrt.",
+      "envsEntriesRequiredFix": "Fügen Sie einen Umgebungsnamen pro Zeile hinzu."
     }
   },
   "empty": {
@@ -594,10 +590,6 @@
       "title": "Noch keine Gruppen",
       "description": "Gruppen erscheinen hier, sobald eine Verzeichnisquelle sie meldet."
     },
-    "identity": {
-      "title": "Noch keine Identitäten",
-      "description": "Identitäten erscheinen hier, sobald Agenten auf Ressourcen zugreifen oder Sie einen Agenten an eine Identität binden."
-    },
     "policies": {
       "title": "Noch keine Regeln",
       "description": "Fügen Sie eine Verweigerungsregel oder einen Genehmigungsschwellenwert hinzu. Jede Richtlinie gilt, sobald sie gespeichert ist."
@@ -606,61 +598,6 @@
       "title": "Noch keine Routine-Richtlinien verfasst",
       "description": "Erstellen Sie eine Routine-Richtlinie für Kadenz-Untergrenzen, Nebenläufigkeitsgrenzen, Genehmigungspflichten, Cron-Zulassungslisten oder gesperrte Umgebungen."
     }
-  },
-  "agentcoreExport": {
-    "caption": "Projiziert die Governance-Regeln dieses Mandanten als Cedar-Richtlinien auf eine AWS-AgentCore-Richtlinien-Engine. Das Planen ist ein Trockenlauf, der nichts schreibt; das Anwenden schreibt den von Ihnen geprüften Plan und unterliegt der Governance-Genehmigung.",
-    "planTitle": "Export planen",
-    "modeLabel": "Durchsetzungsmodus",
-    "modeDefault": "Mandantenstandard (wie auf dem Host konfiguriert)",
-    "modeActive": "ACTIVE — die exportierten Richtlinien werden durchgesetzt",
-    "modeLogOnly": "LOG_ONLY — Entscheidungen werden protokolliert, nicht durchgesetzt",
-    "modeTenantConfigured": "der für diesen Mandanten konfigurierte Modus",
-    "modeHint": "Der Modus gehört zu dem, was beim Anwenden geschrieben wird; ein Plan gilt daher nur für den Modus, mit dem er berechnet wurde. Eine Änderung hier verwirft den angezeigten Plan.",
-    "computePlan": "Plan berechnen",
-    "replan": "Plan neu berechnen",
-    "planFailed": "Der Plan konnte nicht berechnet werden.",
-    "planChangedTitle": "Der Plan hat sich geändert — es wurde nichts angewendet.",
-    "planChangedBody": "Vor dem Schreiben hat die Engine erneut geplant und ein anderes Ergebnis erhalten; der von Ihnen geprüfte Plan beschreibt also nicht mehr, was geschehen würde. Berechnen Sie den Plan erneut und prüfen Sie ihn vor dem Anwenden.",
-    "emptyTitle": "Noch kein Plan berechnet",
-    "emptyBody": "Berechnen Sie einen Plan, um genau zu sehen, welche AgentCore-Richtlinien angelegt, aktualisiert oder gelöscht würden. Es wird nichts geschrieben, bis Sie einen geprüften Plan anwenden.",
-    "diffTitle": "Geprüfter Plan",
-    "applyAction": "Diesen Plan anwenden",
-    "creates": "Anzulegen: {{n}}",
-    "updates": "Zu aktualisieren: {{n}}",
-    "deletes": "Zu löschen: {{n}}",
-    "unchanged": "Unverändert: {{n}}",
-    "unmanaged": "Hier nicht verwaltet: {{n}}",
-    "planHash": "Plan-Hash: {{hash}}",
-    "noChanges": "Dieser Plan ändert nichts an der entfernten Richtlinien-Engine.",
-    "op": {
-      "create": "Anlegen",
-      "update": "Aktualisieren",
-      "delete": "Löschen"
-    },
-    "modeChange": "Durchsetzung: {{from}} → {{to}}",
-    "unsupportedTitle": "Regeln, die nicht exportiert werden konnten: {{n}}",
-    "unsupportedBody": "Diese Regeln sind NICHT Teil dieses Exports und erreichen AgentCore nicht. Das Anwenden des Plans überträgt sie nicht.",
-    "confirmTitle": "Diesen Export auf AgentCore anwenden?",
-    "confirmMode": "Dies wird im Durchsetzungsmodus {{mode}} angewendet.",
-    "confirmCounts": "Anzulegen: {{creates}}. Zu aktualisieren: {{updates}}. Zu löschen: {{deletes}}.",
-    "confirmEngine": "Richtlinien-Engine: {{engine}}",
-    "confirmHash": "Plan-Hash: {{hash}}",
-    "confirmApply": "Export anwenden",
-    "pendingTitle": "Warten auf Genehmigung — es wurde nichts geschrieben",
-    "pendingBody": "Die Governance hat diesen Export nicht genehmigt, daher wurde keine Richtlinie nach AgentCore geschrieben. Das ist weder ein Erfolg noch ein Fehler.",
-    "approvalRef": "Genehmigungsreferenz: {{ref}}",
-    "pendingRetry": "Der geprüfte Plan ist unverändert und bleibt angezeigt: Wenden Sie ihn erneut an, sobald die Genehmigung erteilt ist.",
-    "appliedTitle": "Export angewendet",
-    "appliedCount": "Richtlinien-Schreibvorgänge: {{n}}",
-    "partialTitle": "Einige Richtlinien-Schreibvorgänge sind fehlgeschlagen",
-    "partialCount": "Fehlgeschlagen: {{failed}} von {{total}}",
-    "partialBody": "Der Export wurde genehmigt und ausgeführt, aber einige Schreibvorgänge waren nicht erfolgreich. Die entfernte Engine hat sich verändert; berechnen Sie den Plan erneut, um zu sehen, was übrig ist.",
-    "applyFailed": "Der Export konnte nicht angewendet werden.",
-    "notWiredTitle": "Der AgentCore-Export ist in dieser Installation nicht eingerichtet",
-    "notWiredBody": "Ein Admin aktiviert ihn in der Serverkonfiguration.",
-    "deniedTitle": "Die Engine hat diesen Export abgelehnt",
-    "pageTitle": "AgentCore-Export",
-    "emptyAction": "Ersten Plan berechnen"
   },
   "preview": {
     "title": "Was ausgeführt wird",
@@ -671,6 +608,14 @@
     "askedByForSession": "{{name}} für eine neue Sitzung",
     "askedByThroughSession": "{{name}} über die eigene Sitzung",
     "tool": "Werkzeug",
+    "touches": "Betrifft",
+    "changeClass": {
+      "docs_only": "Nur Dokumentation",
+      "code": "Code",
+      "sensitive": "Sensible Dateien"
+    },
+    "lapses": "<when />; danach kann niemand sie genehmigen, und sie wird nicht ausgeführt.",
+    "lapsed": "Abgelaufen <when />: niemand kann sie genehmigen, und sie wird nicht ausgeführt.",
     "willRun": "Was ausgeführt wird",
     "noReview": "Diese Anfrage enthält nicht, was ausgeführt wird.",
     "commandUnknown": "Befehl wird für dieses Werkzeug noch nicht angezeigt",
@@ -695,11 +640,13 @@
     },
     "matchedUnknown": "Zutreffende Regel: eine Regel, die nicht gelesen werden konnte",
     "reachIncomplete": "weiteres, das nicht gelesen werden konnte",
+    "reachServerNetwork": "Netzwerk: das Netzwerk dieses Servers",
     "rule": {
       "default": "Keine Regel, daher gilt die Vorgabe",
       "unreadable": "Eine Regel, die Sie nicht lesen dürfen",
       "unknown": "Eine Regel, die nicht gelesen werden konnte"
-    }
+    },
+    "securityWarning": "Sicherheitswarnung des Werkzeugs"
   },
   "list": {
     "loadedOnly": "Die Suche umfasst nur die bisher geladenen Zeilen; weitere Zeilen lassen sich nachladen."
@@ -707,30 +654,20 @@
   "queue": {
     "needsYou": "Wartet auf Sie"
   },
-  "vaults": {
-    "heading": "Geteilte Tresore",
-    "name": "Tresorname",
-    "create": "Tresor anlegen",
-    "created": "Tresor angelegt",
-    "empty": "Noch keine geteilten Tresore.",
-    "shares": "Freigaben",
-    "sharesFor": "Freigaben von {{name}}",
-    "noShares": "Noch mit niemandem geteilt.",
-    "sharedWith": "Geteilt mit",
-    "subjectKind": "Art",
-    "role": "Rolle",
-    "share": "Teilen",
-    "shared": "Tresor geteilt",
-    "revoke": "Widerrufen",
-    "revoked": "Freigabe widerrufen",
-    "kind": {
-      "user": "Benutzer",
-      "group": "Gruppe"
-    },
-    "roles": {
-      "viewer": "Leser",
-      "editor": "Bearbeiter",
-      "owner": "Eigentümer"
-    }
+  "durations": {
+    "none": "Kein Limit",
+    "h1": "1 Stunde",
+    "h4": "4 Stunden",
+    "h8": "8 Stunden",
+    "h24": "24 Stunden",
+    "d7": "7 Tage",
+    "d30": "30 Tage",
+    "seconds": "{{value}} Sekunden"
+  },
+  "decidedToday": {
+    "title": "Heute entschieden",
+    "empty": "Heute wurde noch nichts entschieden.",
+    "by": "von {{names}}",
+    "more": "Die neuesten {{shown}} werden angezeigt. Heute wurde über weitere entschieden."
   }
 }

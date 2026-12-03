@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package awskms
@@ -30,7 +30,8 @@ const Name = "olivares.aws-kms"
 type Source struct {
 	path   string
 	shared identity.SharedSet
-	now    func() time.Time // injectable clock (tests); nil => time.Now
+	// injectable clock (tests); nil => time.Now
+	now func() time.Time //nolint:unused // used by enterprise overlay source-overlay/connectors/awskms/awskms_business.go
 }
 
 // Compile-time proof that Source satisfies both contracts.

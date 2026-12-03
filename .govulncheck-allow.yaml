@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Dated, justified allowlist for the fail-closed dependency-vulnerability gate
@@ -7,8 +7,11 @@
 # A vulnerability acceptance requires no upstream fix yet; a reviewed scanner
 # false positive additionally requires exact finding scope. Rules the gate enforces:
 #   - A vulnerability that IS called and is NOT listed here fails the gate.
-#   - Every entry MUST carry an `expires` date (YYYY-MM-DD, UTC); once that date
-#     passes the gate fails, forcing a re-review (no silent forever-exceptions).
+#   - Every entry MUST carry a `reason` (why it is accepted, with the advisory's
+#     link) and an `expires` date (YYYY-MM-DD, UTC); an entry without either is
+#     refused. Once that date passes the gate fails, whether or not a finding still
+#     needs the entry, forcing a re-review (no silent forever-exceptions).
+#   - Shape: `- id: GO-YYYY-NNNN` then indented `reason:`, `added:`, `expires:`.
 #   - An actual vulnerability WITH an available fix is never allowlisted — bump the
 #     dependency instead. False positives require the exact scope below.
 #

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -17,6 +17,7 @@ import { chordHint } from '@/lib/keybindings/model'
 import { PALETTE_KEYS } from '@/lib/keybindings/table'
 import { cn } from '@/lib/utils'
 import { useCommandStore } from '@/stores/command'
+import { create } from 'zustand'
 import {
   EMPTY_DRAFT,
   parseQuery,
@@ -27,11 +28,20 @@ import {
 } from './query'
 import { tokenText } from './ledger'
 
+/**
+ * The query being typed. Only the search reads it, so a keystroke draws the field and nothing
+ * else of the ledger (its list, strip and panel draw again when a query is applied). It lives
+ * outside the field because the field moves between the bar and the page with the window's
+ * width, and the move must keep what was typed; the ledger empties it when it closes.
+ */
+export const useLedgerDraft = create<{
+  draft: LedgerDraft
+  setDraft: (next: LedgerDraft) => void
+}>((set) => ({ draft: EMPTY_DRAFT, setDraft: (draft) => set({ draft }) }))
+
 export function LedgerQuery({
   params,
   onChange,
-  draft,
-  onDraft,
   resolvePerson,
   personName,
   className,
@@ -39,13 +49,13 @@ export function LedgerQuery({
   className?: string
   params: QueryParams
   onChange: (next: QueryParams) => void
-  draft: LedgerDraft
-  onDraft: (next: LedgerDraft) => void
   resolvePerson: (name: string) => string[] | null
   personName: (actor: string) => string | null
 }) {
   const { t } = useTranslation('audit')
   const setCommandOpen = useCommandStore((s) => s.setOpen)
+  const draft = useLedgerDraft((s) => s.draft)
+  const onDraft = useLedgerDraft((s) => s.setDraft)
   const { text, problems } = draft
   const problemId = useId()
   const field = useRef<HTMLInputElement>(null)
@@ -72,10 +82,13 @@ export function LedgerQuery({
   }
 
   return (
+    // Up to 32rem, so two filters as a person writes them (an action and a period) read
+    // whole: 28rem held them until the chips' remove buttons grew to 24 px (bb54943692) and
+    // the key hint to the palette's chord (9ff75221ed). Past it the tokens truncate, key first.
     <div
       role="search"
       className={cn(
-        'relative flex h-9 w-max max-w-[28rem] min-w-50 shrink items-center gap-1 rounded-full bg-hover pr-1 pl-3 text-body focus-within:ring-2 focus-within:ring-focus',
+        'relative flex h-9 w-max max-w-[32rem] min-w-50 shrink items-center gap-1 rounded-full bg-hover pr-1 pl-3 text-body focus-within-ring',
         className,
       )}
     >
@@ -87,7 +100,7 @@ export function LedgerQuery({
           return (
             <li
               key={token.filter}
-              className="flex h-6 min-w-0 shrink items-center gap-0.5 rounded-full border border-line-strong bg-canvas pr-0.5 pl-2 font-mono text-mono-s text-text"
+              className="flex h-7 min-w-0 shrink items-center gap-0.5 rounded-full border border-line-strong bg-canvas pr-0.5 pl-2 font-mono text-mono-s text-text"
             >
               {/* Short of room the key gives way first: the value is what was asked. */}
               <span className="flex min-w-0" title={label}>
@@ -108,7 +121,7 @@ export function LedgerQuery({
                   field.current?.focus()
                 }}
                 aria-label={t('ledger.remove', { token: label })}
-                className="grid size-5 shrink-0 place-items-center rounded-full text-text-2 outline-none hover:bg-hover hover:text-text focus-visible:ring-2 focus-visible:ring-focus"
+                className="grid size-6 shrink-0 place-items-center rounded-full text-text-2 outline-none hover:bg-hover hover:text-text focus-ring"
               >
                 <X aria-hidden className="size-3" />
               </button>
@@ -139,7 +152,7 @@ export function LedgerQuery({
         onClick={() => setCommandOpen(true)}
         aria-label={t('ledger.commands')}
         aria-keyshortcuts="Control+K Meta+K"
-        className="inline-flex shrink-0 items-center justify-center rounded-full text-text-2 outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-focus max-[1100px]:size-7"
+        className="inline-flex shrink-0 items-center justify-center rounded-full text-text-2 outline-none hover:text-text max-[1100px]:size-7 focus-ring"
       >
         {/* Narrow, the shortcut folds to its icon, as the shell's search does. */}
         {PALETTE_KEYS ? (

@@ -1,46 +1,45 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# check-disk-residue.sh - senala familias de temporales que MERECEN QUE SU DUENIO LAS MIRE.
+# check-disk-residue.sh - flags families of temporary files that DESERVE THEIR OWNER'S LOOK.
 #
 # CENSUS-SUBJECT: external
-#   Su sujeto es LA CAJA (los TMPDIR), no el repositorio. Por eso NO es pata del gancho: pasar
-#   sobre un arbol limpio no dice nada de una caja sucia. Lo corre cada carril al cerrar.
+#   Its subject is THE BOX (the TMPDIRs), not the repository. That is why it is NOT a hook leg: passing
+#   over a clean tree says nothing about a dirty box. Run it when a session closes.
 #
-# ⛔ EL VEREDICTO SE LLAMA SOSPECHA Y NO FUGA, Y ESO NO ES PRUDENCIA: ES LO QUE EL PREDICADO MIDE.
-# La version anterior afirmaba "no tiene falsos positivos por construccion". El contraste
-# `the model` max del 2026-09-02 lo REFUTO POR EJECUCION
-# (an internal design note (not shipped)) reproduciendo las dos direcciones del error:
-# acuso a un productor vivo que no tenia descriptores abiertos en el instante de la foto, acuso a
-# 120 entradas que ya habian sido BORRADAS afirmando que "siguen ahi", y absolvio a 119 huerfanas
-# porque UNA hermana estaba viva. Su veredicto fue NO-LAND y tenia razon.
+# ⛔ THE VERDICT IS CALLED SUSPICION AND NOT LEAK, AND THAT IS NOT CAUTION: IT IS WHAT THE PREDICATE MEASURES.
+# The earlier version claimed "it has no false positives by construction". An independent
+# contrast of 2026-09-02 REFUTED IT BY EXECUTION, reproducing both directions of the error:
+# it accused a live producer that had no open descriptors at the instant of the snapshot, it accused
+# 120 entries that had already been DELETED saying they "are still there", and it acquitted 119 orphans
+# because ONE sibling was alive. Its verdict was NO-LAND and it was right.
 #
-# QUE SE ARREGLO, punto por punto, y que NO:
-#   . raices canonicalizadas y DEDUPLICADAS  -> `TMPDIR=/tmp` ya no contaba `/tmp` dos veces
-#   . DOS fotos de /proc, antes y despues, y se toma la UNION -> cierra medio intervalo de carrera
-#   . se censa tambien /proc/PID/exe, y una ruta viva cubre a la entrada que la CONTIENE
-#   . se excluye la ENTRADA viva, no la familia entera; n y bytes se recalculan sin ella
-#   . se revalida la existencia al decidir: lo que desaparecio no cuenta ni se afirma que sigue
-#   . los bytes deduplican por (st_dev, st_ino): un hard link no se cuenta dos veces
-#   . lo ilegible NO se convierte en cero: degrada a la tercera respuesta
-#   . la familia lleva su RAIZ en la clave: dos raices no se suman en una familia falsa
-#   . el censo de PRIMER NIVEL se cuenta POR RAIZ y no con un booleano; cada `find` escribe en SU
-#     temporal y solo se adjunta si termina 0; cualquier raiz sin enumerar entera termina en 2
-#     ANTES del analisis. Lo anadio el 2026-09-05 la revision independiente `the model`, que
-#     reprodujo el defecto contrario: una raiz sana borraba el fallo de otra y un listado parcial
-#     se analizaba como completo, o sea CLEAN despues de omitir una raiz que se pidio.
-#   . NO se arregla, y se dice: sin registro de actividad de gates (PID + raiz) o sin una ventana
-#     de antiguedad, cardinalidad y tamano no pueden dar un veredicto categorico. De ahi SOSPECHA.
+# WHAT WAS FIXED, point by point, and what was NOT:
+#   . roots canonicalized and DEDUPLICATED  -> `TMPDIR=/tmp` no longer counted `/tmp` twice
+#   . TWO snapshots of /proc, before and after, and the UNION is taken -> closes half of the race interval
+#   . /proc/PID/exe is also censused, and a live path covers the entry that CONTAINS it
+#   . the live ENTRY is excluded, not the whole family; n and bytes are recomputed without it
+#   . existence is revalidated at decision time: what disappeared is not counted nor claimed to still be there
+#   . bytes deduplicate by (st_dev, st_ino): a hard link is not counted twice
+#   . what is unreadable is NOT turned into zero: it degrades to the third answer
+#   . the family carries its ROOT in the key: two roots are not summed into a false family
+#   . the FIRST-LEVEL census is counted PER ROOT and not with a boolean; each `find` writes to ITS OWN
+#     temporary file and is only attached if it ends 0; any root not enumerated whole ends in 2
+#     BEFORE the analysis. Added on 2026-09-05 by an independent review,
+#     which reproduced the opposite defect: a healthy root erased the failure of another and a partial listing
+#     was analyzed as complete, that is CLEAN after omitting a root that was requested.
+#   . NOT fixed, and said so: without a registry of gate activity (PID + root) or without an age
+#     window, cardinality and size cannot give a categorical verdict. Hence SUSPICION.
 #
-# ⚠ Y UN LIMITE DEL CONSUMIDOR, medido por el mismo contraste: `task disk:residue` APLASTA 1 y 2
-# a 201. Quien necesite distinguir "hallazgo" de "no pude mirar" tiene que invocar este guion
-# directamente, no la tarea.
+# ⚠ AND A LIMIT OF THE CONSUMER, measured by the same contrast: `task disk:residue` FLATTENS 1 and 2
+# to 201. Whoever needs to tell "finding" from "could not look" has to invoke this script
+# directly, not the task.
 #
-#   0  CLEAN          ninguna familia pasa los umbrales sobre lo que se pudo leer
-#   1  SOSPECHA       una familia merece que su duenio la mire
-#   2  NO PUDE MIRAR  cualquier raiz solicitada sin enumerar entera, ninguna raiz enumerada,
-#                     umbral no numerico, o lectura parcial de los descendientes
+#   0  CLEAN          no family passes the thresholds over what could be read
+#   1  SUSPICION      a family deserves its owner's look
+#   2  COULD NOT LOOK any requested root not enumerated whole, no root enumerated,
+#                     non-numeric threshold, or partial read of the descendants
 set -u
 
 N_MIN="${OLIVARES_RESIDUE_MIN_COUNT:-20}"
@@ -61,9 +60,9 @@ vivos="$(mktemp "${TMPDIR:-/tmp}/residue-live.XXXXXX" 2>/dev/null)" || {
 	echo "check-disk-residue: COULD NOT CHECK - cannot create a separate temporary directory." >&2
 	exit 2
 }
-# UN solo trap con TODOS los ficheros y armado aqui: `trap` sustituye, no acumula. Es la regla que
-# este guion existe para vigilar, aplicada a si mismo. `parcial` es el temporal POR RAIZ del censo
-# de abajo: se declara vacio para que el trap lo cubra desde ya, incluso antes de que exista.
+# ONE single trap with ALL the files and armed here: `trap` replaces, it does not accumulate. It is the rule
+# this script exists to watch, applied to itself. `parcial` is the PER-ROOT temporary of the census
+# below: it is declared empty so the trap covers it from now on, even before it exists.
 parcial=""
 trap 'rm -f "$lista" "$vivos" "${parcial:-}"' EXIT
 
@@ -78,32 +77,31 @@ foto_vivos() {
 # FOTO 1, antes de censar.
 foto_vivos >"$vivos"
 
-# --- CENSO DE PRIMER NIVEL. El contrato, y NO es el mismo para las dos fuentes de raices:
+# --- FIRST-LEVEL CENSUS. The contract, and it is NOT the same for the two sources of roots:
 #
-#   . EXPLICITAS (`OLIVARES_RESIDUE_DIRS`): cada una es una OBLIGACION de esta invocacion. Si no
-#     se puede enumerar ENTERA -no existe, no es un directorio, no se deja leer, no canonicaliza,
-#     o `find` no termina 0-, la inspeccion es PARCIAL y el veredicto global es 2. No se finge
-#     haber mirado una raiz que no esta: se dice que se pidio y no se pudo.
-#   . POR DEFECTO (`TMPDIR` y `/tmp`): son CANDIDATOS de esta caja, no peticiones. Uno que NO
-#     EXISTE no es un fallo -sencillamente no es una raiz de esta caja- y se NOMBRA en el
-#     diagnostico en vez de desaparecer. Uno que EXISTE y no se deja enumerar SI es un fallo: ahi
-#     hay un punto ciego real. Y si no queda ninguna raiz enumerada, no hay veredicto que dar.
+#   . EXPLICIT (`OLIVARES_RESIDUE_DIRS`): each one is an OBLIGATION of this invocation. If it cannot
+#     be enumerated WHOLE (it does not exist, is not a directory, cannot be read, does not canonicalize,
+#     or `find` does not end 0) the inspection is PARTIAL and the global verdict is 2. It does not pretend to
+#     have looked at a root that is not there: it says it was requested and could not be done.
+#   . BY DEFAULT (`TMPDIR` and `/tmp`): they are CANDIDATES of this box, not requests. One that DOES NOT
+#     EXIST is not a failure (it is simply not a root of this box) and it is NAMED in the
+#     diagnostic instead of disappearing. One that EXISTS and cannot be enumerated IS a failure: there
+#     is a real blind spot there. And if no root is left enumerated, there is no verdict to give.
 #
-# ⛔ ESTO ERA UN SOLO BOOLEANO `mirado`, Y LO REFUTO POR EJECUCION la revision independiente
-# `the model` del 2026-09-05 sobre `0525eed8e1` (an internal design note (not shipped)
-# review/first-level-enumeration-followup.md). CUALQUIER raiz que terminara 0 lo ponia a 1, asi
-# que UNA RAIZ SANA BORRABA EL FALLO DE OTRA. Reproducido por dos mecanismos distintos:
+# ⛔ THIS WAS A SINGLE BOOLEAN `mirado` ("looked"), AND AN INDEPENDENT REVIEW of 2026-09-05 over
+# `0525eed8e1` REFUTED IT BY EXECUTION. ANY root that ended 0 set it to 1, so
+# ONE HEALTHY ROOT ERASED THE FAILURE OF ANOTHER. Reproduced by two different mechanisms:
 #
-#   . raiz solicitada con `chmod 000`  -> rc 2 ella sola; con una raiz vacia al lado, rc 0 CLEAN
-#   . `find` que emite registros validos y termina 1 -> rc 2 el solo; con una raiz sana al lado,
-#     rc 0 CLEAN **y ademas analizando el listado parcial**, que ya se habia anadido a `lista`
+#   . a requested root with `chmod 000`  -> rc 2 on its own; with an empty root beside it, rc 0 CLEAN
+#   . a `find` that emits valid records and ends 1 -> rc 2 on its own; with a healthy root beside it,
+#     rc 0 CLEAN **and also analyzing the partial listing**, which had already been added to `lista`
 #
-# Un CLEAN categorico despues de omitir una raiz que se pidio es exactamente lo que este guion
-# existe para no hacer. Tres cosas lo cierran: se cuenta POR RAIZ y no con un booleano; cada
-# `find` escribe en SU temporal y solo se adjunta si termina 0; y cualquier fallo termina en 2
-# ANTES de llamar al analisis, porque una sospecha sobre un censo con agujeros no es un veredicto.
+# A categorical CLEAN after omitting a root that was requested is exactly what this script
+# exists not to do. Three things close it: it counts PER ROOT and not with a boolean; each
+# `find` writes to ITS OWN temporary file and is attached only if it ends 0; and any failure ends in 2
+# BEFORE the analysis is called, because a suspicion over a census with holes is not a verdict.
 if [ -n "${OLIVARES_RESIDUE_DIRS:-}" ]; then
-	# Con raices explicitas manda la lista dada: las de por defecto no se anaden.
+	# With explicit roots the given list rules: the default ones are not added.
 	fuente=explicitas
 	crudas="$(printf '%s\n' "$OLIVARES_RESIDUE_DIRS" | tr ' ' '\n' | sed '/^$/d' | sort -u)"
 else
@@ -111,11 +109,11 @@ else
 	crudas="$(printf '%s\n%s\n' "${TMPDIR:-/tmp}" '/tmp' | sed '/^$/d' | sort -u)"
 fi
 
-# `sort -u` sobre las rutas CRUDAS y otro sobre las CANONICAS: repetir la misma raiz -con la misma
-# grafia o con otra- no crea una segunda obligacion ni duplica el censo. Eso no cambia.
-incompleto=0    # raices que NO quedaron enumeradas enteras; >0 obliga a 2
-ausentes=0      # candidatos por defecto que no existen: no son fallo, pero se nombran
-motivos=""      # diagnostico agregado: rutas y motivos, NUNCA contenido de los temporales
+# `sort -u` over the RAW paths and another over the CANONICAL ones: repeating the same root (with the same
+# spelling or another) does not create a second obligation or duplicate the census. That does not change.
+incompleto=0    # roots that were NOT enumerated whole; >0 forces 2
+ausentes=0      # default candidates that do not exist: not a failure, but they are named
+motivos=""      # aggregated diagnostic: paths and reasons, NEVER the content of the temporaries
 canonicas=""
 
 anota() { motivos="$motivos    $1"$'\n'; }
@@ -155,9 +153,9 @@ canonicas="$(printf '%s' "$canonicas" | sed '/^$/d' | sort -u)"
 enumeradas=0
 while IFS= read -r d; do
 	[ -n "$d" ] || continue
-	# UN temporal POR RAIZ. Antes `find` escribia directo en `lista`, asi que un fallo a media
-	# enumeracion dejaba dentro los registros que hubiera alcanzado a emitir y el analisis los
-	# tomaba por un censo completo. Que haya producido lineas NO significa que enumerara entera.
+	# ONE temporary PER ROOT. Before, `find` wrote straight into `lista`, so a failure in the middle of
+	# enumeration left inside the records it had managed to emit and the analysis
+	# took them for a complete census. That it produced lines does NOT mean it enumerated whole.
 	parcial="$(mktemp "${TMPDIR:-/tmp}/residue-root.XXXXXX" 2>/dev/null)" || {
 		parcial=""
 		incompleto=$((incompleto + 1))
@@ -194,17 +192,17 @@ if [ "$incompleto" -ne 0 ] || [ "$enumeradas" -eq 0 ]; then
 	exit 2
 fi
 if [ "$ausentes" -ne 0 ]; then
-	# No es un fallo, y por eso no cambia el codigo de salida; pero desaparecer en silencio es
-	# justo el defecto que este bloque corrige, asi que se nombra.
+	# It is not a failure, and that is why it does not change the exit code; but disappearing silently is
+	# exactly the defect this block corrects, so it is named.
 	{
 		echo "check-disk-residue: $ausentes default candidate(s) missing:"
 		printf '%s' "$motivos"
 	} >&2
 fi
 
-# FOTO 2, despues de censar: se toma la UNION. Un proceso que abrio entre medias aparece aqui, y
-# una sola foto lo habria dejado fuera. No cierra la carrera entera -eso exige registro de
-# actividad-, pero cierra la mitad que se puede cerrar sin cambiar el modelo.
+# SNAPSHOT 2, after censusing: the UNION is taken. A process that opened in between appears here, and
+# a single snapshot would have left it out. It does not close the whole race (that requires an
+# activity registry), but it closes the half that can be closed without changing the model.
 foto_vivos >>"$vivos"
 
 RAIZ="$RAIZ" \

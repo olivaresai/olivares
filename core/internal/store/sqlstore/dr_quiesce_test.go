@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,10 +17,10 @@ import (
 // database/sql.Close refuses new work but permits an already-borrowed connection
 // to finish. Promotion must wait even for a connection that has not issued SQL.
 func TestSQLiteRestoreQuiesceDrainsBorrowedConnections(t *testing.T) {
-	for _, cancelled := range []bool{false, true} {
+	for _, canceled := range []bool{false, true} {
 		name := "drained"
-		if cancelled {
-			name = "cancelled"
+		if canceled {
+			name = "canceled"
 		}
 		t.Run(name, func(t *testing.T) {
 			db, err := sql.Open("sqlite", ":memory:")
@@ -61,23 +61,23 @@ func TestSQLiteRestoreQuiesceDrainsBorrowedConnections(t *testing.T) {
 			if _, err := conn.ExecContext(context.Background(), "CREATE TABLE still_borrowed(x)"); err != nil {
 				t.Fatal(err)
 			}
-			if cancelled {
+			if canceled {
 				cancel()
 			}
-			if !cancelled {
+			if !canceled {
 				if err := conn.Close(); err != nil {
 					t.Fatal(err)
 				}
 			}
 			select {
 			case err := <-done:
-				if cancelled && !errors.Is(err, context.Canceled) {
+				if canceled && !errors.Is(err, context.Canceled) {
 					t.Fatalf("cancel: %v", err)
 				}
-				if !cancelled && err != nil {
+				if !canceled && err != nil {
 					t.Fatal(err)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("drain did not return")
 			}
 			if err := db.Ping(); err == nil {

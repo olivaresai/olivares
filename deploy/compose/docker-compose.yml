@@ -1,7 +1,7 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# One-command single-node deployment of the Olivares AI control plane (SCP-05).
+# One-command single-node deployment of the Olivares AI server (SCP-05).
 # This base file runs the engine with the embedded, pure-Go SQLite store — zero
 # external dependencies, air-gap-ready, installable in one command (INSTALL.md).
 #
@@ -45,7 +45,7 @@ name: olivares
 services:
   olivares:
     # release
-    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:0.9}
+    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.0.0}
     # /release
     # A FIXED NAME, so the documented next step is one argv an operator can type:
     #   docker exec olivares olivares first-boot
@@ -85,6 +85,9 @@ services:
       # what the passkey relying party is derived from and which names the managed
       # certificate covers. A certificate given with --tls-cert is never changed.
       OLIVARES_PUBLIC_URL: "${OLIVARES_PUBLIC_URL:-}"
+      # The proxies whose X-Forwarded-Host and X-Forwarded-Proto the engine honors
+      # (see .env.example). Empty trusts none. Start-time only.
+      OLIVARES_LOGIN_TRUSTED_PROXIES: "${OLIVARES_LOGIN_TRUSTED_PROXIES:-}"
       HOME: /var/lib/olivares/home
       # The directory the command above serves, so a bare `olivares first-boot` finds it.
       OLIVARES_DATA_DIR: /var/lib/olivares
@@ -114,6 +117,11 @@ services:
       # The container user is UID 65532, so on a Linux host it needs write access to the
       # folder (deploy/compose/README.md, "Work on a host project folder").
       - "${OLIVARES_PROJECT_DIR:-olivares-project}:/project"
+      # The installation's trust, root's: the signed release receipt and its pin that Security, Supply
+      # chain verifies the image's installed evidence against. `olivares release install-trust`, run once as
+      # root in a one-off container of this service, places them here (deploy/compose/README.md, "Supply
+      # chain"); the engine only reads them. Empty, the supply chain reads every component as not verifiable.
+      - olivares-trust:/etc/olivares/trust
     # Agent dependencies are in the image; installations and caches stay in the volume.
     user: "65532:65532"
     read_only: true
@@ -135,10 +143,23 @@ services:
       # AppArmor 4 hosts: load the shipped profile as the README shows before up.
       - apparmor=${OLIVARES_APPARMOR_PROFILE:-docker-default}
       # Docker's default profile plus the user and network namespaces that confine
-      # a record-bound Claude Code or Codex session to its provider, and the mount
+      # a record-bound Claude Code or Codex session to its provider, the mount
       # namespace and `mount` call of the session helper that keeps a folder's Git hooks
-      # and configuration read-only; nothing else is added.
+      # and configuration read-only, and the PID and IPC namespaces in which a session
+      # sees only its own processes on a server of two or more people.
       - seccomp=../seccomp/olivares-sessions.json
+      # That session mounts a /proc of its own, which the kernel refuses while entries of
+      # the container's /proc are covered, as Docker's masked and read-only paths cover
+      # them. Without this line no session starts on a server of two or more people. The
+      # shipped AppArmor profile refuses the uncovered paths in Docker's place; what a
+      # host without it leaves readable is listed in SECURITY.md.
+      - systempaths=unconfined
+    # The TUN device a session's route to your network needs: pasta (or slirp4netns where
+    # AppArmor refuses pasta's pivot_root), in the image, gives each session a network of its
+    # own, routed to this server's network and never to its loopback. Without it a session
+    # reaches HTTP and HTTPS through its proxy only.
+    devices:
+      - /dev/net/tun:/dev/net/tun
     # Memory ceiling for the engine plus the first agent session (the rule for more sessions,
     # and for a process limit, is in deploy/compose/README.md). There is no CPU limit:
     # a Docker daemon refuses a CPU limit above its CPU count, so any limit above 1 would
@@ -152,10 +173,22 @@ services:
           cpus: "0.1"
           memory: 256M
     restart: unless-stopped
-    # Docker sends SIGKILL 10 s after SIGTERM by default. The engine drains its listeners
-    # (up to 20 s), then stops sessions, revokes their credentials and closes the store:
-    # killed earlier, every `docker compose up -d` after a pull is an unclean stop.
-    stop_grace_period: 60s
+    # Docker sends SIGKILL 10 s after SIGTERM by default. The engine's stop takes up to 89 s:
+    # it drains its listeners (up to 20 s) and the edition's auxiliary ones (up to 5 s), writes
+    # the final audit checkpoint (up to 10 s), closes its agent tools (up to 5 s), waits for its
+    # loops and its runtime to stop its sessions and revoke their credentials (up to 30 s),
+    # resigns leadership for the edition's resources and releases them (up to 5 s and 2 s),
+    # flushes traces and closes the bus and its other pools (up to 5 s) and closes the store
+    # (up to 7 s). Killed
+    # earlier, every `docker compose up -d` after a pull is an unclean stop. 90 s, as the
+    # systemd unit's TimeoutStopSec.
+    stop_grace_period: 90s
+    # Bound container stdout/stderr logs so verbose sessions cannot fill the host disk.
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     # Direct exec: readiness uses the engine binary. The probe trusts the
     # certificate chain the engine serves, which it publishes in the persistent data
     # volume: the first-boot certificate, or the pair given with --tls-cert and
@@ -185,3 +218,4 @@ services:
 volumes:
   olivares-data:
   olivares-project:
+  olivares-trust:

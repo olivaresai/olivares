@@ -1,75 +1,75 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# check-connector-onboard.sh — un conector cableado está OFRECIDO y aparece en la página pública.
+# check-connector-onboard.sh — a wired connector is OFFERED and appears on the public page.
 #
-# ⛔ POR QUÉ EXISTE, con el caso que lo trajo y la aritmética que lo justifica. El 2026-08-18
-#    aterrizó `connectors/grok` con su código, sus celdas, su registro en `sources.go` y **los tres
-#    gates de Go en verde** (`lint:connectors`, `lint:boundary`, `lint:spdx`). Traía DOS defectos que
-#    ninguno de ellos mira:
+# ⛔ WHY IT EXISTS, with the case that brought it and the arithmetic that justifies it. On 2026-08-18
+#    `connectors/grok` landed with its code, its cells, its registration in `sources.go` and **the three Go
+#    gates green** (`lint:connectors`, `lint:boundary`, `lint:spdx`). It carried TWO defects that
+#    none of them looks at:
 #
-#      · cableado en `buildInProcSource` y **NO ofrecido** en `inProcConnectorKinds` — se podía
-#        construir y no se ofrecía nunca;
-#      · **ausente** de `docs-site/…/reference/connectors.md` — la página pública anunciaba todos los
-#        tipos cableados menos ése.
+#      · wired in `buildInProcSource` and **NOT offered** in `inProcConnectorKinds` — it could be
+#        built and was never offered;
+#      · **absent** from `docs-site/…/reference/connectors.md` — the public page announced all the wired
+#        kinds except that one.
 #
-#    Los dos vivieron en `main` hasta que el carril de integración corrió el gate COMPLETO sobre un árbol
-#    anclado. Las pruebas que los cazan —`TestConnectorCatalogCoversSwitch` y
-#    `TestConnectorDocsListEveryWiredKind`— existen y son correctas; el problema es **cuándo** corren:
-#    sólo dentro de `go test ./...` de `cmd/olivares`, que en esa corrida costó **4 484 s**.
+#    Both lived on `main` until the integration lane ran the FULL gate on an anchored tree. The tests that catch them
+#    —`TestConnectorCatalogCoversSwitch` and
+#    `TestConnectorDocsListEveryWiredKind`— exist and are correct; the problem is **when** they run:
+#    only inside `go test ./...` of `cmd/olivares`, which in that run cost **4,484 s**.
 #
-# ⇒ Este gate NO reimplementa nada. Corre EXACTAMENTE esas dos pruebas, que siguen siendo la
-#   autoridad, y cuesta **13 s** medidos (la compilación; las pruebas en sí, 0,034 s). Trece segundos
-#   en el carril rápido contra hora y cuarto en el pesado, para la clase de defecto que sólo aparece
-#   cuando alguien añade un conector — es decir, exactamente cuando el carril rápido es lo único que
-#   se corre.
+# ⇒ This gate does NOT reimplement anything. It runs EXACTLY those two tests, which remain the
+#   authority, and costs **13 s** measured (the compilation; the tests themselves, 0.034 s). Thirteen seconds
+#   in the fast lane against an hour and a quarter in the heavy one, for the class of defect that only appears
+#   when someone adds a connector — that is, exactly when the fast lane is the only thing
+#   that is run.
 #
-# ⛔⛔ Y EL CONTROL POSITIVO ES LO QUE HACE QUE ESTO NO SEA DECORATIVO. `go test -run <regex>` con un
-#     patrón que no casa NADA sale **0**: si alguien renombra una de las dos pruebas, este gate
-#     seguiría verde para siempre sin ejecutar una sola aserción — la sonda que contesta lo mismo
-#     para cualquier entrada. Por eso se corre con `-v` y se EXIGE ver el `--- PASS:` de cada una por
-#     su nombre. Sin las dos líneas, el veredicto es 2, no 0.
+# ⛔⛔ AND THE POSITIVE CONTROL IS WHAT KEEPS THIS FROM BEING DECORATIVE. `go test -run <regex>` with a
+#     pattern that matches NOTHING exits **0**: if someone renames one of the two tests, this gate
+#     would stay green forever without executing a single assertion — the probe that answers the same for
+#     any input. That is why it runs with `-v` and REQUIRES seeing the `--- PASS:` of each one by
+#     name. Without both lines, the verdict is 2, not 0.
 #
-# Salida: 0 las dos pruebas corrieron y pasaron · 1 alguna falló · 2 NO HE PODIDO MIRAR.
+# Output: 0 both tests ran and passed · 1 one failed · 2 COULD NOT LOOK.
 set -uo pipefail
 LC_ALL=C
 export LC_ALL
 
-RAIZ="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
-cd "$RAIZ/cmd/olivares" 2>/dev/null || {
-	echo "check-connector-onboard: ⛔ COULD NOT CHECK: missing $RAIZ/cmd/olivares" >&2
+ROOT="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
+cd "$ROOT/cmd/olivares" 2>/dev/null || {
+	echo "check-connector-onboard: ⛔ COULD NOT CHECK: missing $ROOT/cmd/olivares" >&2
 	exit 2
 }
 
-PRUEBAS="TestConnectorCatalogCoversSwitch|TestConnectorDocsListEveryWiredKind"
-output="$(go test -run "$PRUEBAS" -count=1 -v . 2>&1)"
+TESTS="TestConnectorCatalogCoversSwitch|TestConnectorDocsListEveryWiredKind"
+output="$(go test -run "$TESTS" -count=1 -v . 2>&1)"
 rc=$?
 
-# ── El control positivo, ANTES de mirar el rc ────────────────────────────────────────────
-# Se comprueba que CADA prueba se ejecutó, por su nombre. Un `-run` que no casa nada, un paquete
-# que no compila con `-run` filtrado, o una prueba renombrada, salen todos por aquí y NUNCA por 0.
+# ── The positive control, BEFORE looking at the rc ───────────────────────────────────────
+# It is checked that EACH test ran, by name. A `-run` that matches nothing, a package
+# that does not compile with `-run` filtered, or a renamed test, all come out through here and NEVER through 0.
 missing_inputs=""
 for t in TestConnectorCatalogCoversSwitch TestConnectorDocsListEveryWiredKind; do
-	# ⛔ AQUI HABIA UNA TUBERIA, y bajo `pipefail` devuelve 141 EN EXITO: `grep -q` cierra su
-	# entrada al primer acierto, `printf` recibe SIGPIPE, y el codigo de la tuberia pasa a ser
-	# 141 — es decir, el caso que ACIERTA se lee como fallo. Es la trampa que `lint:sigpipe-booleans`
-	# vigila, y que le costo una jornada a `check-egress-claims.sh`. La forma sin tuberia es una
+	# ⛔ THERE WAS A PIPE HERE, and under `pipefail` it returns 141 ON SUCCESS: `grep -q` closes its
+	# input at the first match, `printf` receives SIGPIPE, and the pipe's code becomes
+	# 141 — that is, the case that SUCCEEDS reads as a failure. It is the trap that `lint:sigpipe-booleans`
+	# watches for, and that cost `check-egress-claims.sh` a working day. The pipe-free form is a
 	# here-string.
 	grep -qE "^(--- )?(PASS|FAIL): +${t}\b" <<<"$output" || missing_inputs="${missing_inputs} ${t}"
 done
 if [ -n "$missing_inputs" ]; then
 	echo "check-connector-onboard: ⛔ COULD NOT CHECK: these tests did not run:${missing_inputs}" >&2
 	echo "                        'go test -run' exits 0 when no tests match; that is not a pass." >&2
-	echo "                        Were they renamed or moved to another package? Update PRUEBAS here." >&2
+	echo "                        Were they renamed or moved to another package? Update TESTS here." >&2
 	printf '%s\n' "$output" | tail -12 | sed 's/^/  /' >&2
 	exit 2
 fi
 
 if [ "$rc" -ne 0 ]; then
 	echo "check-connector-onboard: ⛔ a wired connector is not offered or is missing from the public page:" >&2
-	printf '%s\n' "$output" | grep -E "^\s+--- FAIL|_test\.go:|cableado|wired" | head -12 | sed 's/^/  /' >&2
+	printf '%s\n' "$output" | grep -E "^\s+--- FAIL|_test\.go:|wired" | head -12 | sed 's/^/  /' >&2
 	echo "                        Offer: inProcConnectorKinds in cmd/olivares. Publish:" >&2
 	echo "                        docs-site/src/content/docs/reference/connectors.md" >&2
 	exit 1

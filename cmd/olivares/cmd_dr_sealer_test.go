@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,7 +61,7 @@ var drSealerKeys = []struct{ name, env string }{
 func clearSealerKeyEnv(t *testing.T) {
 	t.Helper()
 	prevVersion := version
-	version = "26.1001"
+	version = "1.10.1"
 	t.Cleanup(func() { version = prevVersion })
 	for _, k := range drSealerKeys {
 		t.Setenv(k.env, "")
@@ -252,6 +252,15 @@ func TestDRRestoreNamesASealerVariableThatIsNotTheSourceKey(t *testing.T) {
 	}
 	named := func(t *testing.T, out string, want map[string]bool) {
 		t.Helper()
+		// The list of files a restore moved aside names every key file; it says
+		// where the previous state is, not whose key the restore found.
+		var kept []string
+		for _, line := range strings.Split(out, "\n") {
+			if !strings.HasPrefix(line, "previous state preserved as ") {
+				kept = append(kept, line)
+			}
+		}
+		out = strings.Join(kept, "\n")
 		if strings.Contains(out, "key custody intact") {
 			t.Fatalf("restore claimed key custody intact with a key that is not the source's:\n%s", out)
 		}
@@ -546,7 +555,13 @@ func TestDRBackupLeavesOutASealerFileItsVariableSupplies(t *testing.T) {
 	clearSealerKeyEnv(t)
 	src := t.TempDir()
 	seedDataDir(t, src)
-	t.Setenv(secretStoreKeyEnv, drValidSealerKey)
+	// The variable carries the store's own key, as serve's does; the file beside it
+	// is then stale. (A variable with another key is refused: dr_backup_store_key.go.)
+	storeKey, err := os.ReadFile(filepath.Join(src, secretStoreKeyFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(secretStoreKeyEnv, strings.TrimSpace(string(storeKey)))
 	pf := l3Passphrase(t)
 	bundle := filepath.Join(t.TempDir(), "env.drbundle")
 	if out, err := runDR(t, "backup", "--data-dir", src, "--out", bundle, "--passphrase-file", pf); err != nil {
@@ -567,7 +582,8 @@ func TestDRBackupLeavesOutASealerFileItsVariableSupplies(t *testing.T) {
 		probes[p.Name] = p.Probe
 	}
 	for _, k := range drSealerKeys {
-		if probes[k.name] == "" || strings.Contains(probes[k.name], drValidSealerKey) {
+		if probes[k.name] == "" || strings.Contains(probes[k.name], drValidSealerKey) ||
+			strings.Contains(probes[k.name], strings.TrimSpace(string(storeKey))) {
 			t.Fatalf("manifest probe for %s = %q", k.name, probes[k.name])
 		}
 	}

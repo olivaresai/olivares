@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package openclaw
@@ -446,14 +446,14 @@ func readJSON5Config(path string, depth int, stack map[string]struct{}) (map[str
 	if depth > maxIncludeDepth {
 		return nil, fmt.Errorf("include depth exceeds %d", maxIncludeDepth)
 	}
-	real, err := filepath.EvalSymlinks(path)
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, os.ErrNotExist
 		}
 		return nil, err
 	}
-	abs, err := filepath.Abs(real)
+	abs, err := filepath.Abs(resolved)
 	if err != nil {
 		return nil, err
 	}

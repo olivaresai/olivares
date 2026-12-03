@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,9 +39,12 @@ const (
 	// maxAttachmentBytes is the largest image the tools take. Claude's API refuses an
 	// image whose base64 form is over 5 MiB, so the decoded limit is 3/4 of that.
 	maxAttachmentBytes = 5 << 20 / 4 * 3
-	// maxAttachmentBody is the JSON upload: the base64 form of the largest image
+	// maxDocumentBytes is the largest document: what the converter takes. A document
+	// reaches the tool as Markdown text, not as an image, so the image limit is not its.
+	maxDocumentBytes = conversion.MaxBytes
+	// maxAttachmentBody is the JSON upload: the base64 form of the largest document
 	// plus its envelope.
-	maxAttachmentBody = 5<<20 + 4<<10
+	maxAttachmentBody = (maxDocumentBytes+2)/3*4 + 4<<10
 	// maxTurnAttachments is the most images one message carries: one message reaches
 	// the model in one request, which takes 100 images on a model with a 200k-token
 	// context window and 600 on the others
@@ -50,7 +53,8 @@ const (
 	maxTurnAttachments = 100
 	attachmentIDPrefix = "att_"
 	// attachmentUploadSlots bounds the uploads in flight on a node: each holds about
-	// three copies of its image while it is decoded.
+	// three copies of its file while it is decoded and converted. A slot is taken after
+	// the body has arrived, so a slow sender holds none.
 	attachmentUploadSlots = 4
 )
 
@@ -73,6 +77,17 @@ var attachmentExt = map[string]string{
 	"image/jpeg":           "jpg",
 	"image/webp":           "webp",
 	"image/gif":            "gif",
+}
+
+// attachmentKind names what a person attached, for the sentences that refuse it.
+func attachmentKind(ext string) string {
+	switch {
+	case conversion.IsImage("document." + ext):
+		return "image"
+	case ext == "pdf":
+		return "PDF"
+	}
+	return strings.ToUpper(ext) + " file"
 }
 
 // turnImage is one stored image on its way into a message.
@@ -170,27 +185,19 @@ func (m *Module) handleRunAttachmentUpload(w http.ResponseWriter, r *http.Reques
 	ref := chi.URLParam(r, "ref")
 	dir, err := m.attachmentRunDir(mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
-		return
-	}
-	select {
-	case attachmentUploads <- struct{}{}:
-		defer func() { <-attachmentUploads }()
-	default:
-		w.Header().Set("Retry-After", "2")
-		writeJSON(w, http.StatusTooManyRequests, errorBody("other images are being stored; try again in a moment"))
+		writeRunErr(w, r, err)
 		return
 	}
 	rec, err := m.loadRun(r.Context(), mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	var body attachmentUpload
 	if err := api.DecodeRequestBody(w, r, &body, api.RequestBodySpec{MaxBytes: maxAttachmentBody}); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, errorBody(fmt.Sprintf("the image is over the limit of %.1f MB", megabytes(maxAttachmentBytes))))
+			writeJSON(w, http.StatusRequestEntityTooLarge, errorBody(fmt.Sprintf("the file is over the limit of %.1f MB for a document and %.1f MB for an image", megabytes(maxDocumentBytes), megabytes(maxAttachmentBytes))))
 			return
 		}
 		writeJSON(w, http.StatusBadRequest, errorBody(api.RequestBodyErrorMessage(err, "invalid request body")))
@@ -201,33 +208,52 @@ func (m *Module) handleRunAttachmentUpload(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusUnsupportedMediaType, errorBody("attach a supported image, PDF, Office document, HTML, CSV, JSON, XML, EPUB or ZIP"))
 		return
 	}
-	data, err := base64.StdEncoding.DecodeString(body.Data)
-	if err != nil || len(data) == 0 {
-		writeJSON(w, http.StatusBadRequest, errorBody("the image is empty or not valid base64"))
-		return
+	kind := attachmentKind(ext)
+	limit := maxDocumentBytes
+	if conversion.IsImage("document." + ext) {
+		limit = maxAttachmentBytes
 	}
-	if len(data) > maxAttachmentBytes {
-		writeJSON(w, http.StatusRequestEntityTooLarge, errorBody(fmt.Sprintf("the image is %.1f MB; the limit is %.1f MB", megabytes(len(data)), megabytes(maxAttachmentBytes))))
-		return
-	}
-	var markdown []byte
-	if conversion.Supports("document." + ext) {
-		markdown, err = m.documentMarkdown(r.Context(), "document."+ext, data)
-		if errors.Is(err, conversion.ErrBusy) {
+	// The body is here; a slot is held for the decode and the conversion only.
+	var data, markdown []byte
+	if !func() bool {
+		select {
+		case attachmentUploads <- struct{}{}:
+			defer func() { <-attachmentUploads }()
+		default:
 			w.Header().Set("Retry-After", "2")
-			writeJSON(w, http.StatusTooManyRequests, errorBody(err.Error()))
-			return
+			writeJSON(w, http.StatusTooManyRequests, errorBody("other files are being stored; try again in a moment"))
+			return false
 		}
-		if err != nil {
-			writeJSON(w, http.StatusUnprocessableEntity, errorBody(err.Error()))
-			return
+		data, err = base64.StdEncoding.DecodeString(body.Data)
+		if err != nil || len(data) == 0 {
+			writeJSON(w, http.StatusBadRequest, errorBody("the "+kind+" is empty or not valid base64"))
+			return false
 		}
-	} else if why := imageRefusal(rec); why != "" {
-		writeJSON(w, http.StatusUnprocessableEntity, errorBody(why))
+		if len(data) > limit {
+			writeJSON(w, http.StatusRequestEntityTooLarge, errorBody(fmt.Sprintf("the %s is %.1f MB; the limit is %.1f MB", kind, megabytes(len(data)), megabytes(limit))))
+			return false
+		}
+		if m.supportsDocument("document." + ext) {
+			markdown, err = m.documentMarkdown(r.Context(), "document."+ext, data)
+			if errors.Is(err, conversion.ErrBusy) {
+				w.Header().Set("Retry-After", "2")
+				writeJSON(w, http.StatusTooManyRequests, errorBody(err.Error()))
+				return false
+			}
+			if err != nil {
+				writeJSON(w, http.StatusUnprocessableEntity, errorBody(err.Error()))
+				return false
+			}
+		} else if why := imageRefusal(rec); why != "" {
+			writeJSON(w, http.StatusUnprocessableEntity, errorBody(why))
+			return false
+		}
+		return true
+	}() {
 		return
 	}
 	// The declared type is a claim; the bytes decide. A file renamed to .png is not one.
-	if !conversion.Supports("document."+ext) && http.DetectContentType(data) != body.MediaType {
+	if conversion.IsImage("document."+ext) && http.DetectContentType(data) != body.MediaType {
 		writeJSON(w, http.StatusUnsupportedMediaType, errorBody("the file is not a "+strings.ToUpper(ext)+" image"))
 		return
 	}
@@ -236,28 +262,28 @@ func (m *Module) handleRunAttachmentUpload(w http.ResponseWriter, r *http.Reques
 	// is not held while the body is read, which can be slow.
 	release, err := m.rt.lockRunContext(r.Context(), liveKey(mc.Tenant, ref))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	defer release()
 	if _, err := m.loadRun(r.Context(), mc.Tenant, ref); err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	if err := makeRoom(dir, int64(len(data)+len(markdown))); err != nil {
 		m.warnf("session attachments not removed", "run_ref", ref, "error", err)
-		writeJSON(w, http.StatusInternalServerError, errorBody("the image could not be stored"))
+		writeJSON(w, http.StatusInternalServerError, errorBody("the "+kind+" could not be stored"))
 		return
 	}
 	id := attachmentIDPrefix + string(model.NewID())
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.warnf("session attachment directory", "run_ref", ref, "error", err)
-		writeJSON(w, http.StatusInternalServerError, errorBody("the image could not be stored"))
+		writeJSON(w, http.StatusInternalServerError, errorBody("the "+kind+" could not be stored"))
 		return
 	}
 	if err := writeAttachment(filepath.Join(dir, id+"."+ext), data); err != nil {
 		m.warnf("session attachment write", "run_ref", ref, "error", err)
-		writeJSON(w, http.StatusInternalServerError, errorBody("the image could not be stored"))
+		writeJSON(w, http.StatusInternalServerError, errorBody("the "+kind+" could not be stored"))
 		return
 	}
 	if markdown != nil {
@@ -320,7 +346,7 @@ func makeRoom(dir string, incoming int64) error {
 func (m *Module) handleRunAttachmentGet(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	img, err := m.readAttachment(mc.Tenant, chi.URLParam(r, "ref"), chi.URLParam(r, "id"))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	// Served as the image it was checked to be, and never as anything a browser
@@ -332,6 +358,29 @@ func (m *Module) handleRunAttachmentGet(w http.ResponseWriter, r *http.Request, 
 	h.Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(img.Data)
+}
+
+// inspectAttachment validates that id names a stored attachment belonging to (tenant, runRef)
+// and returns its verified attachmentRef without loading the file bytes into memory.
+func (m *Module) inspectAttachment(tenant model.TenantID, runRef, id string) (attachmentRef, error) {
+	dir, err := m.attachmentRunDir(tenant, runRef)
+	if err != nil {
+		return attachmentRef{}, err
+	}
+	if _, err := model.ParseID(strings.TrimPrefix(id, attachmentIDPrefix)); err != nil || !strings.HasPrefix(id, attachmentIDPrefix) {
+		return attachmentRef{}, &runErr{http.StatusNotFound, "attachment not found"}
+	}
+	for media, ext := range attachmentExt {
+		info, err := os.Stat(filepath.Join(dir, id+"."+ext))
+		if err == nil && info.Mode().IsRegular() {
+			return attachmentRef{ID: id, MediaType: media}, nil
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			m.warnf("session attachment stat", "run_ref", runRef, "error", err)
+			return attachmentRef{}, &runErr{http.StatusInternalServerError, "the attachment could not be verified"}
+		}
+	}
+	return attachmentRef{}, &runErr{http.StatusNotFound, "attachment not found"}
 }
 
 // readAttachment loads one stored image of a run. An id that is not one this module
@@ -433,8 +482,8 @@ func sessionsRunAttachmentResponses(method, pattern string) (map[string]any, boo
 					"size_bytes", oas.Obj("type", "integer"),
 				),
 			))))
-		resp["413"] = oas.JSONResp("the image is over the size the tools take")
-		resp["429"] = oas.JSONResp("other images are being stored on this node; retry")
+		resp["413"] = oas.JSONResp("the file is over its limit: 3.75 MiB for an image (the tools' limit), 64 MiB for a document (the converter's)")
+		resp["429"] = oas.JSONResp("other files are being stored on this node; retry")
 		resp["415"] = oas.JSONResp("the file is not a PNG, JPEG, WebP or GIF image")
 		resp["422"] = oas.JSONResp("the session's tool does not take images")
 		resp["503"] = oas.JSONResp("attaching images is not available on this node")
@@ -458,7 +507,7 @@ func sessionsAttachmentUploadSchema() map[string]any {
 	return sessionsClosureClosedObject(oas.Obj(
 		"media_type", oas.Obj("type", "string", "enum", oas.Enum(sessionsAttachmentMediaTypes()...)),
 		"data", oas.Obj("type", "string", "contentEncoding", "base64",
-			"description", "The file, base64 encoded. At most 3.75 MiB decoded."),
+			"description", "The file, base64 encoded. At most 3.75 MiB decoded for an image, 64 MiB for a document."),
 	), "media_type", "data")
 }
 

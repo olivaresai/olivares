@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -75,6 +76,7 @@ func (m *Module) providerProfileRoutes(reg api.RouteRegistrar) {
 	reg.Handle("POST", "/provider-source-bindings/{ref}/revoke", permProfileBindingAdmin, m.handleRevokeBinding)
 	m.providerRecordRoutes(reg)
 	m.providerAccountRoutes(reg)
+	m.engineKeyRoutes(reg)
 }
 
 // providerProfileDTO is the NORMAL view of a profile: references and labels.
@@ -121,6 +123,9 @@ type providerProfileDTO struct {
 	// that needs no injected key, and would mix a stream-json requirement into a
 	// remote-control selection. Retiring the field is its own contract change.
 	Operable bool `json:"operable"`
+	// SeatNeededBy is who a subscription seat was assigned to before the upgrade kept it to
+	// one person: each needs a seat of their own. Absent for every other profile.
+	SeatNeededBy []SeatSubject `json:"seat_needed_by,omitempty"`
 	// AuthSource is the AUTHORIZED authentication source ("" = none authorized,
 	// which refuses every launch whose driver requires one). It is an
 	// authorization, never a credential and never a path.
@@ -129,6 +134,11 @@ type providerProfileDTO struct {
 	// launches use ("" = none; AuthSource still governs launch authentication).
 	// It is a reference: no key, no hint, no endpoint.
 	ProviderRecordRef string `json:"provider_record_ref,omitempty"`
+	// ProviderKind and ProviderName are the provider this account runs on, as the engine
+	// knows it (account_provider.go): the registered provider's kind and name when one is
+	// bound, else the kind of the service the tool signs in at. Absent when unknown.
+	ProviderKind string `json:"provider_kind,omitempty"`
+	ProviderName string `json:"provider_name,omitempty"`
 	// SessionTools is the DECLARED tool surface every session under this profile
 	// gets, and SessionToolsDeclared is whether the operator declared one at all.
 	// Undeclared launches the tool's default surface and declared-empty launches
@@ -144,9 +154,26 @@ type providerProfileDTO struct {
 	SessionPrograms    []string          `json:"session_programs,omitempty"`
 	SessionRegistries  []SessionRegistry `json:"session_registries,omitempty"`
 	SessionEgressHosts []string          `json:"session_egress_hosts,omitempty"`
-	CreatedAt          string            `json:"created_at,omitempty"`
-	UpdatedAt          string            `json:"updated_at,omitempty"`
-	RetiredAt          string            `json:"retired_at,omitempty"`
+	// AutoCompactWindow is the declared Claude Code auto-compact window in tokens;
+	// absent when the profile declares none and the tool compacts at its own default.
+	AutoCompactWindow int `json:"auto_compact_window,omitempty"`
+	// LaunchArgs are the extra launch arguments on the engine's allow-list for the tool;
+	// absent when the profile declares none. The binary path, a host path, is only on
+	// the configuration read.
+	LaunchArgs []string `json:"launch_args,omitempty"`
+	// LaunchEnv are the extra environment variables on the engine's allow-list for the
+	// tool; absent when the profile declares none.
+	LaunchEnv map[string]string `json:"launch_env,omitempty"`
+	// IdleCompactMinutes is the idle window after which a Claude Code session's next turn
+	// is preceded by /compact; absent when none is declared.
+	IdleCompactMinutes int `json:"idle_compact_minutes,omitempty"`
+	// DefaultModel and DefaultEffort are what a new session of the profile starts on when
+	// its launch names none; absent when the profile declares none.
+	DefaultModel  string `json:"default_model,omitempty"`
+	DefaultEffort string `json:"default_effort,omitempty"`
+	CreatedAt     string `json:"created_at,omitempty"`
+	UpdatedAt     string `json:"updated_at,omitempty"`
+	RetiredAt     string `json:"retired_at,omitempty"`
 }
 
 // providerProfileConfigurationDTO is the authorized configuration read: the
@@ -155,10 +182,13 @@ type providerProfileConfigurationDTO struct {
 	ProfileRef     string `json:"profile_ref"`
 	Driver         string `json:"driver"`
 	EnvironmentRef string `json:"environment_ref"`
-	ConfigHome     string `json:"config_home"`
-	UserHome       string `json:"user_home"`
+	ConfigHome     string `json:"config_home,omitempty"`
+	UserHome       string `json:"user_home,omitempty"`
 	State          string `json:"state"`
 	AuthSource     string `json:"auth_source,omitempty"`
+	// BinaryPath is the executable a superadmin chose from the engine's detection;
+	// absent when the node's own resolution runs.
+	BinaryPath string `json:"binary_path,omitempty"`
 }
 
 type createProfileRequest struct {
@@ -216,6 +246,25 @@ type patchProfileRequest struct {
 	SessionPrograms    *[]string          `json:"session_programs"`
 	SessionRegistries  *[]SessionRegistry `json:"session_registries"`
 	SessionEgressHosts *[]string          `json:"session_egress_hosts"`
+	// AutoCompactWindow declares Claude Code's auto-compact window in tokens (100000 to
+	// 1000000); 0 withdraws it and a missing or null field leaves it unchanged.
+	AutoCompactWindow *int `json:"auto_compact_window"`
+	// BinaryPath chooses, as a superadmin, one of the executables the engine detected for
+	// the tool; "" withdraws the choice. LaunchArgs re-declares the extra launch arguments
+	// on the tool's allow-list; [] withdraws them. Missing or null leaves either unchanged.
+	BinaryPath *string   `json:"binary_path"`
+	LaunchArgs *[]string `json:"launch_args"`
+	// LaunchEnv re-declares the extra environment variables on the tool's allow-list; {}
+	// withdraws them. Missing or null leaves them unchanged.
+	LaunchEnv *map[string]string `json:"launch_env"`
+	// IdleCompactMinutes declares the idle window in minutes (1 to 1440); 0 withdraws it
+	// and a missing or null field leaves it unchanged.
+	IdleCompactMinutes *int `json:"idle_compact_minutes"`
+	// DefaultModel and DefaultEffort declare the model and effort a new session of the
+	// profile starts on when its launch names none; "" withdraws one and a missing or
+	// null field leaves it unchanged.
+	DefaultModel  *string `json:"default_model"`
+	DefaultEffort *string `json:"default_effort"`
 }
 
 type providerBindingDTO struct {
@@ -253,11 +302,18 @@ func (m *Module) toProfileDTO(p ProviderProfile) providerProfileDTO {
 		SessionPrograms:       p.SessionPrograms,
 		SessionRegistries:     p.SessionRegistries,
 		SessionEgressHosts:    p.SessionEgressHosts,
+		AutoCompactWindow:     p.AutoCompactWindow,
+		LaunchArgs:            p.LaunchArgs,
+		LaunchEnv:             p.LaunchEnv,
+		IdleCompactMinutes:    p.IdleCompactMinutes,
+		DefaultModel:          p.DefaultModel,
+		DefaultEffort:         p.DefaultEffort,
 		LocalEnvironment:      local,
 		ServerUserLogin:       usesServerUserLogin(p.Driver, p.AuthSource, p.ConfigHome, p.UserHome) && !m.serverLoginUsable(p.Tenant, p),
 		Operable: local && p.State == ProfileActive && m.driverOperable(p.Driver) &&
 			requireAuthSourceForDriver(p.Driver, p.AuthSource) == nil,
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, RetiredAt: p.RetiredAt,
+		SeatNeededBy: p.SeatNeededBy,
 	}
 }
 
@@ -273,18 +329,18 @@ func toBindingDTO(b ProviderSourceBinding) providerBindingDTO {
 // handleListProfiles lists the tenant's provider profiles as references and labels, never paths.
 func (m *Module) handleListProfiles(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	state := strings.TrimSpace(r.URL.Query().Get("state"))
-	profiles, page, err := listVisible(r.Context(), m, mc, listQuery(r),
+	profiles, page, err := listVisibleBy(m, listQuery(r),
 		func(q model.Query) ([]ProviderProfile, model.Page, error) {
 			return m.ListProfiles(r.Context(), mc.Tenant, state, q)
 		},
-		func(p ProviderProfile) (string, string) { return p.Ref, p.Driver })
+		m.mayListProfile(r.Context(), mc))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	out := listResponse[providerProfileDTO]{Items: make([]providerProfileDTO, 0, len(profiles))}
 	for _, p := range profiles {
-		out.Items = append(out.Items, m.toProfileDTO(p))
+		out.Items = append(out.Items, m.profileDTO(r.Context(), p))
 	}
 	out.Cursor, out.HasMore = page.Cursor, page.HasMore
 	writeJSON(w, http.StatusOK, out)
@@ -300,12 +356,25 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 		writeJSON(w, http.StatusForbidden, errorBody("profile administration is required to approve a data class"))
 		return
 	}
-	if err := m.requireNamedTool(r.Context(), mc, body.Driver); err != nil {
-		writeRunErr(w, err)
+	// A profile made on a key a person added is that person's own (CreateProfile).
+	keyOwner, err := m.recordPerson(r.Context(), mc.Tenant, body.ProviderRecordRef)
+	if err != nil {
+		writeRunErr(w, r, err)
 		return
 	}
-	if err := m.requireRecordShare(r.Context(), mc, body.ProviderRecordRef, ""); err != nil {
-		writeRunErr(w, err)
+	// On the caller's own key the profile is theirs (EDITIONS P1): the tool question is the
+	// one their own account asks (requireOwnTool), not an organization login's assignment.
+	// requireRecordShare below keeps a key another person added from anyone else.
+	toolAccess := m.requireNamedTool
+	if keyOwner != "" && keyOwner == auth.PersonRefOf(mc.Principal).User {
+		toolAccess = m.requireOwnTool
+	}
+	if err := toolAccess(r.Context(), mc, body.Driver); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	if err := m.requireRecordShare(r.Context(), mc, body.ProviderRecordRef, "", keyOwner); err != nil {
+		writeRunErr(w, r, err)
 		return
 	}
 	prof, err := m.CreateProfile(r.Context(), mc.Tenant, CreateProfileInput{
@@ -323,10 +392,10 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 		MayUseSecretEnv:    len(body.SessionPrograms)+len(body.SessionRegistries)+len(body.SessionEgressHosts) > 0 && m.mayUseSecretEnv(r.Context(), mc),
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, m.toProfileDTO(prof))
+	writeJSON(w, http.StatusCreated, m.profileDTO(r.Context(), prof))
 }
 
 // resolveProfileResponse is the profile a new session uses and why: the tool's own
@@ -366,24 +435,36 @@ type resolvePreviewResponse struct {
 
 // handlePreviewProfile answers what a new session of a driver would run on, without creating anything: the tool's own login when it is signed in, otherwise the key or local model from Providers that the resolve rule picks, or the sentence that says what to add.
 func (m *Module) handlePreviewProfile(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if err := m.requireNamedTool(r.Context(), mc, r.URL.Query().Get("driver")); err != nil {
-		writeRunErr(w, err)
+	// What a launch would run on is the organization's launch configuration, read with the
+	// engine's authority (launchConfig) and told only where the caller's assignments admit
+	// it: the console's Start of a person confined to a department asks it.
+	read := launchConfig(r.Context())
+	if err := m.requireNamedTool(read, mc, r.URL.Query().Get("driver")); err != nil {
+		writeRunErr(w, r, err)
 		return
 	}
-	got, err := m.PreviewProfile(r.Context(), mc.Tenant, r.URL.Query().Get("driver"))
+	got, err := m.PreviewProfile(read, mc.Tenant, r.URL.Query().Get("driver"))
+	if nothingToRunOn(err) {
+		// The tenant's rule has nothing of its own; a key the caller added still runs the tool.
+		if own, ok, oerr := m.ownKeyOf(r.Context(), mc, r.URL.Query().Get("driver")); oerr != nil {
+			err = oerr
+		} else if ok {
+			got, err = own, nil
+		}
+	}
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	if got.Profile.Ref != "" {
-		if err := m.callerMayUse(r.Context(), mc.Tenant, mc.Principal, got.Profile.Ref, got.Profile.Driver); err != nil {
-			writeRunErr(w, err)
+		if err := m.askProfileAccess(read, mc.Tenant, mc.Principal)(got.Profile); err != nil {
+			writeRunErr(w, r, err)
 			return
 		}
 	}
 	if got.Provider != nil {
-		if err := m.requireRecordAccess(r.Context(), mc, got.Provider.Ref); err != nil {
-			writeRunErr(w, err)
+		if err := m.requireRecordAccess(read, mc, got.Provider.Ref); err != nil {
+			writeRunErr(w, r, err)
 			return
 		}
 	}
@@ -393,7 +474,7 @@ func (m *Module) handlePreviewProfile(w http.ResponseWriter, r *http.Request, mc
 	// The profile it would reuse, with the programs and registries it declares
 	// (AI tools > Installed here); absent when the launch would create one.
 	if got.Profile.Ref != "" {
-		dto := m.toProfileDTO(got.Profile)
+		dto := m.profileDTO(read, got.Profile)
 		out.Profile = &dto
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -409,27 +490,45 @@ type toolReadinessDTO struct {
 	ModelRequired bool                   `json:"model_required,omitempty"`
 	Code          string                 `json:"code,omitempty"`
 	Message       string                 `json:"message,omitempty"`
+	// Usage is the windows the tool last reported for its own login (the default sign-in),
+	// when it runs on it: the share of each a person who may start a session on it sees on
+	// AI tools and at session start. Absent when the tool reported none.
+	Usage []accountUsageDTO `json:"usage,omitempty"`
 }
 
 // handleToolsReadiness answers whether a new session can start on each tool now: what it would run on (its own login, or a key or local model from Providers), or a stable code and the one sentence that says why not (not installed, nothing to run on, a refused key, an unreadable sign-in); it creates nothing.
 func (m *Module) handleToolsReadiness(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	tools, err := m.ToolsReadiness(r.Context(), mc.Tenant)
+	// The readiness is the engine's answer about its tools, filtered by the caller's
+	// assignments before it is given: it reads the organization's provider keys and profiles
+	// with the engine's authority, as a person confined to a department may not read them,
+	// and the filters below still decide for the caller (mc).
+	read := api.DetachRequestContext(r.Context())
+	tools, err := m.ToolsReadiness(read, mc.Tenant)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	tools, err = visibleTo(r.Context(), m, mc, tools, func(t ToolReadiness) (string, string) { return "", t.Driver })
+	tools, err = visibleTo(read, m, mc, tools, func(t ToolReadiness) (string, string) { return "", t.Driver })
 	if err == nil {
-		tools, err = m.withUsableKey(r.Context(), mc, tools)
+		tools, err = m.withUsableKey(read, mc, tools)
+	}
+	if err == nil {
+		tools, err = m.withOwnKeys(r.Context(), mc, tools)
 	}
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	out := make([]toolReadinessDTO, 0, len(tools))
 	for _, t := range tools {
-		out = append(out, toolReadinessDTO{Driver: t.Driver, Ready: t.Ready, Reason: t.Reason,
-			Provider: resolveSourceOf(t.Provider), ModelRequired: t.ModelRequired, Code: t.Code, Message: t.Message})
+		dto := toolReadinessDTO{Driver: t.Driver, Ready: t.Ready, Reason: t.Reason,
+			Provider: resolveSourceOf(t.Provider), ModelRequired: t.ModelRequired, Code: t.Code, Message: t.Message}
+		// The default sign-in's windows, from the last answer its tool gave: the read never
+		// waits on the tool (a cold login answers nothing now, and the next read has it).
+		if t.Reason == ResolveOwnLogin && m.rt.AccountUsage != nil {
+			dto.Usage = usageDTOs(m.rt.AccountUsage(r.Context(), mc.Tenant, t.Driver, "", false))
+		}
+		out = append(out, dto)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tools": out})
 }
@@ -448,6 +547,9 @@ func (m *Module) handleResolveProfile(w http.ResponseWriter, r *http.Request, mc
 	if body.Account != "" {
 		if err = m.requireNamedTool(r.Context(), mc, body.Driver); err == nil {
 			got, err = m.resolveAccountProfile(r.Context(), mc.Tenant, body.Driver, body.Account, func(p ProviderProfile) error {
+				if m.seatAccess(r.Context(), mc)(p) != nil {
+					return ErrAccountNotFound
+				}
 				return m.callerMayUse(r.Context(), mc.Tenant, mc.Principal, p.Ref, p.Driver)
 			})
 		}
@@ -455,26 +557,37 @@ func (m *Module) handleResolveProfile(w http.ResponseWriter, r *http.Request, mc
 		got, err = m.resolveProfileForCaller(r.Context(), mc, body.Driver)
 	}
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resolveProfileResponse{
-		Profile: m.toProfileDTO(got.Profile), Reason: got.Reason, Provider: resolveSourceOf(got.Provider), Created: got.Created,
+		Profile: m.profileDTO(r.Context(), got.Profile), Reason: got.Reason, Provider: resolveSourceOf(got.Provider), Created: got.Created,
 	})
 }
 
 // handleGetProfile returns one provider profile by its reference, without its paths.
 func (m *Module) handleGetProfile(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	prof, err := m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, m.toProfileDTO(prof))
+	writeJSON(w, http.StatusOK, m.profileDTO(r.Context(), prof))
+}
+
+// changesWhereWorkGoes reports whether the request changes what a session on the profile
+// runs, what it reaches or where its key and work go: its key, sign-in, program, arguments,
+// environment, programs, registries, egress, tools, permission mode, work grant, or the
+// model and effort its new sessions start on (as a key's default model is its owner's).
+func (b patchProfileRequest) changesWhereWorkGoes() bool {
+	return b.ProviderRecordRef != nil || b.AuthSource != nil || b.BinaryPath != nil || b.LaunchArgs != nil ||
+		b.LaunchEnv != nil || b.SessionPrograms != nil || b.SessionRegistries != nil || b.SessionEgressHosts != nil ||
+		b.SessionTools != nil || b.SessionPermissionMode != nil || len(b.SessionWorkGrant) != 0 ||
+		b.DefaultModel != nil || b.DefaultEffort != nil
 }
 
 // handlePatchProfile renames a provider profile and/or moves it between active and disabled; driver, environment and homes are immutable and retirement has its own route.
@@ -489,9 +602,11 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 	}
 	if body.MaxDataClass == nil && body.DisplayName == nil && body.State == nil && body.AuthSource == nil &&
 		body.ProviderRecordRef == nil && body.SessionTools == nil && body.SessionPermissionMode == nil && len(body.SessionWorkGrant) == 0 &&
-		body.SessionPrograms == nil && body.SessionRegistries == nil && body.SessionEgressHosts == nil {
+		body.SessionPrograms == nil && body.SessionRegistries == nil && body.SessionEgressHosts == nil && body.AutoCompactWindow == nil &&
+		body.BinaryPath == nil && body.LaunchArgs == nil && body.LaunchEnv == nil && body.IdleCompactMinutes == nil &&
+		body.DefaultModel == nil && body.DefaultEffort == nil {
 		writeJSON(w, http.StatusBadRequest, errorBody(
-			"nothing to change: provide max_data_class, display_name, state, auth_source, provider_record_ref, session_tools, session_permission_mode, session_work_grant, session_programs, session_registries and/or session_egress_hosts"))
+			"nothing to change: provide max_data_class, display_name, state, auth_source, provider_record_ref, session_tools, session_permission_mode, session_work_grant, session_programs, session_registries, session_egress_hosts, auto_compact_window, binary_path, launch_args, idle_compact_minutes, launch_env, default_model and/or default_effort"))
 		return
 	}
 	if body.State != nil {
@@ -505,23 +620,39 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 			return
 		}
 	}
-	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
-		writeRunErr(w, err)
+	current, found, err := m.authorizedProfile(r.Context(), mc, chi.URLParam(r, "ref"))
+	if err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	if found && current.OwnerRef == "" && body.changesWhereWorkGoes() && !m.mayChangeUnownedProfiles(r.Context(), mc) {
+		// Launching on a profile is not changing it: its key, sign-in, program, arguments,
+		// environment, reach and permissions decide where every session on it sends the key
+		// and the work, and what it may do. Its name and its state stay with who may use it.
+		writeJSON(w, http.StatusForbidden, errorBody("changing how a profile you do not own launches needs "+string(permProfileAdmin)+": launching on a profile does not let you change it"))
 		return
 	}
 	if body.ProviderRecordRef != nil {
-		current, err := m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+		if !found {
+			current, err = m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+		}
 		if err == nil {
-			err = m.requireRecordShare(r.Context(), mc, *body.ProviderRecordRef, current.ProviderRecordRef)
+			err = m.requireRecordShare(r.Context(), mc, *body.ProviderRecordRef, current.ProviderRecordRef, current.OwnerRef)
 		}
 		if err != nil {
-			writeRunErr(w, err)
+			writeRunErr(w, r, err)
 			return
 		}
 	}
+	// The write rechecks, in its own transaction, the owner this decision was made on.
+	var admitted *string
+	if found {
+		admitted = &current.OwnerRef
+	}
 	prof, err := m.PatchProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), ProfilePatch{
-		MaxDataClass: body.MaxDataClass,
-		DisplayName:  body.DisplayName, State: body.State, AuthSource: body.AuthSource,
+		AdmittedOwner: admitted,
+		MaxDataClass:  body.MaxDataClass,
+		DisplayName:   body.DisplayName, State: body.State, AuthSource: body.AuthSource,
 		ProviderRecordRef:     body.ProviderRecordRef,
 		SessionTools:          body.SessionTools,
 		SessionPermissionMode: body.SessionPermissionMode,
@@ -529,59 +660,93 @@ func (m *Module) handlePatchProfile(w http.ResponseWriter, r *http.Request, mc a
 		SessionPrograms:    body.SessionPrograms,
 		SessionRegistries:  body.SessionRegistries,
 		SessionEgressHosts: body.SessionEgressHosts,
+		AutoCompactWindow:  body.AutoCompactWindow,
+		BinaryPath:         body.BinaryPath,
+		LaunchArgs:         body.LaunchArgs,
+		LaunchEnv:          body.LaunchEnv,
+		IdleCompactMinutes: body.IdleCompactMinutes,
+		DefaultModel:       body.DefaultModel,
+		DefaultEffort:      body.DefaultEffort,
 		MayUseSecretEnv: (body.SessionPrograms != nil || body.SessionRegistries != nil || body.SessionEgressHosts != nil) &&
 			m.mayUseSecretEnv(r.Context(), mc),
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, m.toProfileDTO(prof))
+	writeJSON(w, http.StatusOK, m.profileDTO(r.Context(), prof))
 }
 
 // handleRetireProfile retires a provider profile for good: the id stays, its history stays, and the home becomes free for a new profile id.
 func (m *Module) handleRetireProfile(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
-		writeRunErr(w, err)
+	// An administrator retires a person's own login too; it is never theirs to use.
+	if err := m.requireAccountAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
+		if errors.Is(err, ErrAccountNotFound) {
+			err = ErrProfileNotFound
+		}
+		writeRunErr(w, r, err)
 		return
 	}
 	retired := ProfileRetired
 	prof, err := m.PatchProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), ProfilePatch{State: &retired})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, m.toProfileDTO(prof))
+	writeJSON(w, http.StatusOK, m.profileDTO(r.Context(), prof))
 }
 
-// handleProfileConfiguration returns the stored canonical homes of one provider profile; this is the only read that exposes paths, and it never exposes a credential value.
+// handleProfileConfiguration returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.
 func (m *Module) handleProfileConfiguration(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
-		writeRunErr(w, err)
-		return
-	}
-	prof, err := m.GetProfile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+	ref := chi.URLParam(r, "ref")
+	prof, err := m.GetProfile(r.Context(), mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, providerProfileConfigurationDTO{
+	// Another person's own login reaches a superadmin here as it does through the account
+	// read (requireAccountAccess), whose directory they see. Every other case keeps the
+	// profile access rule, assignment included.
+	if prof.OwnerRef == "" || !superadminUser(mc.Principal) {
+		if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	}
+	dto := providerProfileConfigurationDTO{
 		ProfileRef: prof.Ref, Driver: prof.Driver, EnvironmentRef: prof.EnvironmentRef,
-		ConfigHome: prof.ConfigHome, UserHome: prof.UserHome, State: prof.State,
-		AuthSource: prof.AuthSource,
-	})
+		State: prof.State, AuthSource: prof.AuthSource, BinaryPath: prof.BinaryPath,
+	}
+	if seesConfigDir(prof, mc.Principal) {
+		dto.ConfigHome, dto.UserHome = prof.ConfigHome, prof.UserHome
+	}
+	writeJSON(w, http.StatusOK, dto)
 }
 
 // handleListBindings lists the source-to-profile bindings of the tenant, optionally narrowed to one profile.
 func (m *Module) handleListBindings(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	profile := strings.TrimSpace(r.URL.Query().Get("profile_ref"))
-	bindings, page, err := listVisible(r.Context(), m, mc, listQuery(r),
+	// One rule per row, asked while the listing pages (listVisibleBy), so a page whose rows
+	// are all on another person's own login is read past, never answered empty with more
+	// behind it (dev row 5): the caller may use the profile, and a binding on another
+	// person's own login is not listed to them.
+	allow := m.askProfileAccess(r.Context(), mc.Tenant, mc.Principal)
+	bindings, page, err := listVisibleBy(m, listQuery(r),
 		func(q model.Query) ([]ProviderSourceBinding, model.Page, error) {
 			return m.ListBindings(r.Context(), mc.Tenant, profile, q)
 		},
-		func(b ProviderSourceBinding) (string, string) { return b.ProfileRef, b.Driver })
+		func(b ProviderSourceBinding) error {
+			prof, err := m.GetProfile(r.Context(), mc.Tenant, b.ProfileRef)
+			if errors.Is(err, ErrProfileNotFound) {
+				return ErrProfileNotAssigned
+			}
+			if err != nil {
+				return err
+			}
+			return allow(prof)
+		})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	out := listResponse[providerBindingDTO]{Items: make([]providerBindingDTO, 0, len(bindings))}
@@ -605,7 +770,7 @@ func (m *Module) handleCreateBinding(w http.ResponseWriter, r *http.Request, mc 
 	}
 	if validProfileRef(body.ProfileRef) {
 		if err := m.requireProfileAccess(r.Context(), mc, body.ProfileRef); err != nil {
-			writeRunErr(w, err)
+			writeRunErr(w, r, err)
 			return
 		}
 	}
@@ -613,7 +778,7 @@ func (m *Module) handleCreateBinding(w http.ResponseWriter, r *http.Request, mc 
 		SourceID: sourceID, SourceRevision: body.SourceRevision, ProfileRef: body.ProfileRef,
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, toBindingDTO(b))
@@ -626,7 +791,7 @@ func (m *Module) handleGetBinding(w http.ResponseWriter, r *http.Request, mc api
 		err = m.requireProfileAccess(r.Context(), mc, b.ProfileRef)
 	}
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toBindingDTO(b))
@@ -639,12 +804,12 @@ func (m *Module) handleRevokeBinding(w http.ResponseWriter, r *http.Request, mc 
 		err = m.requireProfileAccess(r.Context(), mc, found.ProfileRef)
 	}
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	b, err := m.RevokeBinding(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toBindingDTO(b))

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,8 @@ import "github.com/olivaresai/olivares/core/model"
 // workspaceDTO is the API shape of one registered workspace. It carries no file
 // content and no secret — only the operator-chosen configuration and references.
 type workspaceDTO struct {
+	personalRoot       string                  // allocation witness used when filtering a listing
+	transferred        bool                    // the folder came to its owner from a person who left (ownership.go)
 	ResourceID         model.ID                `json:"resource_id"` // Stored Resource anchor, reported so a grant or filter can name the folder; never read from a request.
 	Backup             bool                    `json:"backup"`
 	SetupCommand       string                  `json:"setup_command"`
@@ -17,19 +19,28 @@ type workspaceDTO struct {
 	SetupApproved      bool                    `json:"setup_approved"`
 	WorkspaceRef       string                  `json:"workspace_ref"`
 	Name               string                  `json:"name,omitempty"`
-	RootPath           string                  `json:"root_path"`
-	MountMode          string                  `json:"mount_mode"`
-	ContainerTarget    string                  `json:"container_target,omitempty"`
-	AllowSubpaths      []string                `json:"allow_subpaths,omitempty"`
-	ReadOnlyFolders    []string                `json:"read_only_folders"`
-	MaxReadBytes       int64                   `json:"max_read_bytes"`
-	DataClass          string                  `json:"data_class"`
-	RetentionDays      int64                   `json:"retention_days"`
-	DLPMode            string                  `json:"dlp_mode"`
-	DefaultPermission  string                  `json:"default_permission,omitempty"`
-	State              string                  `json:"state"`
-	CreatedAt          string                  `json:"created_at,omitempty"`
-	UpdatedAt          string                  `json:"updated_at,omitempty"`
+	// Personal marks a person's own folder (My files), which the engine made for them and
+	// which keeps its name.
+	Personal          bool     `json:"personal"`
+	RootPath          string   `json:"root_path"`
+	MountMode         string   `json:"mount_mode"`
+	ContainerTarget   string   `json:"container_target,omitempty"`
+	AllowSubpaths     []string `json:"allow_subpaths,omitempty"`
+	ReadOnlyFolders   []string `json:"read_only_folders"`
+	MaxReadBytes      int64    `json:"max_read_bytes"`
+	DataClass         string   `json:"data_class"`
+	RetentionDays     int64    `json:"retention_days"`
+	DLPMode           string   `json:"dlp_mode"`
+	DefaultPermission string   `json:"default_permission,omitempty"`
+	State             string   `json:"state"`
+	CreatedAt         string   `json:"created_at,omitempty"`
+	UpdatedAt         string   `json:"updated_at,omitempty"`
+	// Access, OwnerName and PersonalKind are set on a listing, for the caller
+	// (folder_access.go); a single folder's read leaves them out. PersonalKind says
+	// whose a personal folder (Personal) is: the caller's own or another person's.
+	Access       string `json:"access,omitempty"`
+	OwnerName    string `json:"owner_name,omitempty"`
+	PersonalKind string `json:"personal_kind,omitempty"`
 }
 
 func toWorkspaceDTO(rec model.Record) (workspaceDTO, error) {
@@ -52,6 +63,9 @@ func toWorkspaceDTO(rec model.Record) (workspaceDTO, error) {
 		WorkspaceRef:       rec.String(colWsRef),
 		Name:               rec.String(colWsName),
 		RootPath:           rec.String(colWsRootPath),
+		personalRoot:       rec.String(colWsPersonalRoot),
+		transferred:        rec.Bool(colWsTransferred),
+		Personal:           rec.String(colWsPersonalRoot) != "",
 		MountMode:          rec.String(colWsMountMode),
 		ContainerTarget:    rec.String(colWsContainerTgt),
 		AllowSubpaths:      subpaths,
@@ -121,6 +135,9 @@ type fileReadResponse struct {
 	Truncated   bool             `json:"truncated,omitempty"`
 	Sensitivity []SensitivityHit `json:"sensitivity,omitempty"`
 	SHA256      string           `json:"sha256,omitempty"`
+	// ETag is the version a replace sends back as If-Match (workspace_precondition.go);
+	// a rev=HEAD read has none.
+	ETag string `json:"etag,omitempty"`
 }
 
 // writeResponse confirms a write (the content is anchored by hash, never echoed).
@@ -131,4 +148,10 @@ type writeResponse struct {
 	SHA256      string           `json:"sha256"`
 	Created     bool             `json:"created"`
 	Sensitivity []SensitivityHit `json:"sensitivity,omitempty"`
+	ETag        string           `json:"etag,omitempty"`
+}
+
+// movedDTO is the answer of a file move: the file or folder is at its new path.
+type movedDTO struct {
+	Moved bool `json:"moved"`
 }

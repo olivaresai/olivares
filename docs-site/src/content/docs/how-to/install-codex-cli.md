@@ -1,7 +1,7 @@
 ---
 title: Install the Codex CLI
 description: >-
-  Install or verify the official OpenAI Codex CLI with Olivares, record the
+  Install or verify the official OpenAI Codex CLI with Olivares AI, record the
   probe, author managed config, and launch or stop a governed session.
 ---
 
@@ -17,25 +17,23 @@ olivares agent tool install --driver codex --version latest --yes
 olivares agent tool list -o json
 ```
 
-**What is verified today.** `detect` and the `--version` probe of a Codex CLI
-that is already on the host are verified against the official CLI. The
-origin-install path is **unverified**: the declared origin answers HTTP 403 to
-a plain client, so Olivares refuses with `version_unknown`, prints the URL and
-the status, and records nothing. Install Codex with the publisher's own
-installer, then let Olivares detect, probe and govern it.
+Olivares AI takes Codex from the releases of the official `openai/codex` repository on
+GitHub. For `latest` and `stable` it reads the release that GitHub names as latest. It
+fetches the platform archive and compares its SHA-256 with the digest in the release's own
+checksum file (`codex-package_SHA256SUMS`) before it places anything. It never runs the
+vendor's install script. A version that the official releases do not name as a stable
+release is refused with `version_unknown`.
 
-The receipt records the version, the fetched-object digest, the `--version`
-probe, and the verification class. Probe is not authentication. Presence of
+The receipt records the version, the fetched-object digest, the `--version` probe, and the
+verification class `github-release-sha256`. Probe is not authentication. Presence of
 `~/.codex/auth.json` is reported as file presence only.
 
-**Verification class (honest):** Codex origin-install is designed as
-mixed-assurance (`codex-mixed-v1`): exact package digest plus publisher-signed
-subjects. If no subject-proof verifier is configured, install **refuses**
-(`verification_unavailable`) rather than recording a publisher-signed receipt.
-That refusal is reached only when the origin answers; today the origin refuses
-first. Detection of a Codex binary that is already on the host still works.
+**Verification class.** The SHA-256 comparison shows that the archive is the one the
+official release lists. It is not a publisher signature, and the receipt does not call it
+one. A Codex binary that is already on the host needs no install: `detect` finds it, probes
+`--version`, and Olivares AI governs it.
 
-macOS and Windows are not offered in this increment.
+Linux on amd64 and arm64 is offered. macOS and Windows are not offered in this increment.
 
 ## 2. Managed configuration
 

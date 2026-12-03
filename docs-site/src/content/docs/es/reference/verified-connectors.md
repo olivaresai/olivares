@@ -68,7 +68,7 @@ se eliminan.
 ## Relacionado
 
 - [Construir y distribuir un conector](/es/how-to/build-a-connector/) — el ciclo de vida completo
-- [Módulo XIV — catálogo interno y marketplace](/es/reference/modules/xiv-catalog/) —
+- Módulo XIV — catálogo interno y marketplace (Olivares AI Business) —
   certificación en el producto (entradas de conector + admisión firmada)
 - [Estabilidad de la API](/es/reference/api-stability/) — el contrato de estabilidad del SDK
 - [Verificar una release](/es/how-to/verify-a-release/) — la misma disciplina de

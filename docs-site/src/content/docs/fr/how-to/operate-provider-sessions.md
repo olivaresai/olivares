@@ -15,13 +15,13 @@ pas disponibles automatiquement.
 
 **Outils** (`/agent-tools`) installe les outils et exécute leurs propres parcours de
 connexion. Sur un moteur natif, l’instance d’outil par défaut utilise la connexion de
-l’utilisateur du moteur ; les comptes connectés via Olivares restent des instances
+l’utilisateur du moteur ; les comptes connectés via Olivares AI restent des instances
 distinctes. Sélectionnez le compte que vous voulez utiliser. Le relevé du compte
 affiche l’adresse e-mail, le forfait, les fenêtres d’utilisation et les modèles que
 l’outil expose. Les valeurs manquantes restent indisponibles, et les actualisations
 échouées sont marquées comme périmées.
 
-**Clés d’API** dans **Outils** (`/agent-tools`) contient les clés d’API et les
+**Fournisseurs** (`/providers`, dans **Outils**) contient les clés d’API et les
 points de terminaison de modèles locaux. Ajoutez et testez le fournisseur à cet
 endroit, puis utilisez-le depuis Nouvelle session. Une clé de fournisseur et un
 abonnement à un outil sont deux façons différentes de se connecter. Ollama nécessite
@@ -41,7 +41,7 @@ autorisée de son outil et n’a besoin d’aucune de ces variables. Voir
 
 Ouvrez **Sessions → Nouvelle session** et choisissez un outil prêt. Le moteur
 renseigne le profil et le dossier. Pour l’installation Compose du README, choisissez
-**Modifier le dossier** et saisissez `/project` pour travailler sur votre projet hôte
+**Dossier → Un autre dossier…** et saisissez `/project` pour travailler sur votre projet hôte
 monté. Conserver le dossier par défaut ne nécessite aucun chemin saisi. Laissez
 **Premier message** vide pour démarrer, puis saisissez dans la conversation, ou
 saisissez-le avant d’appuyer sur **Démarrer**.
@@ -49,15 +49,15 @@ saisissez-le avant d’appuyer sur **Démarrer**.
 Un outil qui utilise une clé de fournisseur emploie son modèle enregistré ou vous
 laisse sélectionner un modèle renvoyé par le test de connexion. Si le modèle est
 requis mais que le test n’en a renvoyé aucun, testez d’abord la connexion sous
-**Clés d’API** dans **Outils**. Claude Code peut utiliser son modèle par défaut natif.
+**Fournisseurs**. Claude Code peut utiliser son modèle par défaut natif.
 
 Pour l’installation Compose du README, exécutez la CLI à l’intérieur du conteneur du
 moteur. Elle y trouve le moteur local et son certificat. Connectez-vous avec le compte
-administrateur Olivares que vous avez créé pendant la configuration, et non avec votre
+administrateur Olivares AI que vous avez créé pendant la configuration, et non avec votre
 abonnement à l’outil.
 
 Lorsque vous utilisez une clé de fournisseur avec un outil qui exige un modèle, comme
-Codex, enregistrez un modèle par défaut sous **Clés d’API** dans **Outils** avant
+Codex, enregistrez un modèle par défaut sous **Fournisseurs** avant
 d’exécuter `session start` ci-dessous. Si ni le fournisseur ni le profil de l’outil
 n’a de modèle configuré, ajoutez `--model <tested-model-id>` à la commande
 `session start`, en remplaçant l’espace réservé par un identifiant de modèle renvoyé
@@ -75,7 +75,7 @@ docker compose exec olivares olivares session start /project --name first-hour
 docker compose exec olivares olivares session send first-hour "Explain this project."
 ```
 
-Pour une installation native, exécutez les mêmes commandes Olivares directement sur
+Pour une installation native, exécutez les mêmes commandes Olivares AI directement sur
 l’hôte du moteur et remplacez `/project` par le chemin de votre projet. Le client
 affiche l’outil et la connexion qu’il a choisis. Avec plusieurs outils, sélectionnez-en
 un avec `--tool` ; `--profile` sélectionne un profil existant. Fermer le terminal client
@@ -94,6 +94,15 @@ qui l’a déclenchée. Choisissez **Approuver une fois** (`A`), ou **Rejeter** 
 ajoutez une note. Un lancement qui exige une approbation de l’organisation attend aussi
 à cet endroit ; envoyez votre message une fois le lancement approuvé.
 
+Depuis un terminal, `olivares session start`, `send` et `follow` affichent la même
+demande pendant qu’un tour s’exécute, avec la commande ou le chemin que l’outil va
+exécuter. Dans un terminal, ils demandent `Allow? [y/N]` (Entrée refuse). Sans
+terminal, ils affichent la demande et les commandes qui y répondent, avec son
+identifiant déjà renseigné : `olivares session approve <session> <request>` ou
+`olivares session deny <session> <request> --note "why"`. Chacune répond exactement
+à cette demande et refuse une demande que la session n’attend plus. Le moteur refuse
+l’appel d’outil si personne ne répond avant son échéance.
+
 Utilisez **Interrompre** pour terminer le tour en cours tout en laissant la conversation
 ouverte. Utilisez **Arrêter** pour terminer le processus, en confirmant si cela vous est
 demandé. **Reprendre** relance cette même session avec le même profil, le même compte et
@@ -110,6 +119,37 @@ docker compose exec olivares olivares session send first-hour "Continue explaini
 Un compte modifié ou indisponible entraîne un refus de lancement, et non l’autorisation de
 passer à une autre connexion. Un tour Grok interrompu utilise l’annulation ACP sans accusé
 de réception ; attendez le résultat corrélé du tour avant de le considérer comme terminé.
+
+## Être prévenu quand une session a besoin de vous, onglet fermé
+
+Dans **Paramètres**, **Notifications de session**, choisissez **Me prévenir**. Tant
+qu’un onglet de la console est ouvert en arrière-plan, le navigateur vous prévient,
+comme avant. Sur un navigateur qui prend en charge Web Push, le même interrupteur
+enregistre aussi ce navigateur auprès de votre moteur, de sorte qu’une session que
+vous avez démarrée et qui demande une approbation, ou se termine, l’atteint même
+onglet fermé. Touchez la notification pour ouvrir cette session ; son approbation y
+attend. Désactiver l’interrupteur supprime l’enregistrement. Une personne peut
+enregistrer jusqu’à 10 navigateurs ; le plus ancien laisse la place à un onzième.
+
+Pour installer la console, utilisez l’action propre au navigateur **Installer** ou
+**Sur l’écran d’accueil**. Sur Android, Chrome propose **Installer l’application**.
+Sur un iPhone ou un iPad, les notifications ne fonctionnent que depuis l’application
+installée : touchez **Partager**, puis **Sur l’écran d’accueil**, ouvrez Olivares AI
+depuis l’écran d’accueil et activez l’interrupteur à cet endroit. Le moteur doit être
+joint en HTTPS, que les navigateurs exigent pour les applications installées et pour
+le push. Avec le certificat local intégré du moteur, la console garde les
+notifications dans l’onglet ouvert et n’utilise pas Web Push. Utilisez un certificat
+TLS de confiance ou un proxy inverse qui termine TLS pour les notifications onglet
+fermé.
+
+Le moteur envoie chaque notification chiffrée avec la clé propre à votre navigateur.
+Google, Mozilla ou Apple exploitent le service de push qui la relaie, et ce service
+voit un contenu chiffré et l’heure d’envoi, jamais le texte. Une notification porte
+le nom que vous avez donné à la session, ou aucun, et une phrase fixe dans votre
+langue ; elle ne porte jamais ce que la session a écrit. Votre moteur doit joindre le
+service de push sur le port 443 ; là où il ne le peut pas, l’interrupteur fonctionne
+toujours pour les onglets ouverts et **Paramètres** indique que cet appareil n’a pas
+pu être enregistré.
 
 ## Réglages facultatifs de profil et de git
 
@@ -145,3 +185,58 @@ ignorés sont supprimés avec le worktree. Les worktrees partagent les métadonn
 dépôt. Voir la [référence CLI des sessions](/reference/cli/#command-olivares-session-start)
 pour les options de worktree et l’[API d’exécution de session](/reference/session-runtime-api/)
 pour les permissions de profil, les appels de cycle de vie et les limites d’isolation.
+
+## Préréglages d’usage de l’IA pour les cours
+
+La liste des modèles de session intégrés comprend cinq préréglages de cours **AIAS**. Ce sont
+des adaptations opérationnelles de l’[AI Assessment Scale](https://researchonline.jcu.edu.au/87283/),
+et non une certification ni l’affirmation qu’un modèle peut faire respecter
+l’intégrité académique.
+
+| Modèle | Comportement de la session |
+| --- | --- |
+| AIAS 1, No AI | Refuse le lancement et la reprise de la session. |
+| AIAS 2: Plan only tutor | Met le dossier de la session en lecture seule ; demande au tuteur de donner des indices et des questions sans code ni réponse finale. |
+| AIAS 3: Scratch practice | Autorise les modifications dans un espace de travail brouillon configuré séparément ; attachez le dossier du cours en lecture seule comme décrit ci-dessous. |
+| AIAS 4: AI with review | Autorise les modifications, demande à l’apprenant de relire et d’attribuer les contributions de l’IA, et exige l’enregistrement de la conversation. |
+| AIAS 5: Full AI | Autorise l’usage complet de l’outil dans le périmètre du système de fichiers de la session ; l’administration des exécutions, les approbations de gouvernance et l’enregistrement de la conversation s’appliquent toujours. |
+
+Sélectionnez le modèle au démarrage d’une session. Le serveur applique les conditions
+du modèle au lancement et à la reprise. Un choix de permission explicitement plus
+restreint est conservé ; sélectionner **Accès complet** ne peut pas annuler le mode
+plan du tuteur. Les valeurs par défaut par département et l’affectation restent des
+fonctionnalités d’Olivares AI Business, qui utilisent le réglage existant de modèle de
+département. Une valeur par défaut n’interdit ni de sélectionner un autre modèle ni de
+démarrer une session ailleurs.
+
+Pour **Plan only tutor**, sélectionnez le dossier du cours. Les sessions natives
+utilisent Linux Landlock ; les sessions en conteneur utilisent un montage de l’espace
+de travail en lecture seule. Le préréglage exige une protection contre la troncature.
+Landlock ABI 3 ou ultérieur (Linux 6.2) la fournit ; avec un ABI antérieur, comme le
+Linux 6.1 de Debian 12, le dossier du cours est monté en lecture seule dans l’espace
+de noms de montage propre à la session. Un hôte qui ne peut fournir ni l’un ni l’autre
+refuse le lancement plutôt que de permettre la troncature de fichiers existants, et
+`olivares doctor` nomme l’étape.
+
+Pour **Scratch practice**, enregistrez un dossier brouillon distinct et vide comme
+racine de l’espace de travail (`root_path`, `mount_mode: "rw"`). Attachez le dossier
+du cours via `read_only_folders` de cet espace de travail. Gardez les deux dossiers
+séparés : le dossier du cours ne doit pas contenir le dossier brouillon accessible en
+écriture, et aucun des deux ne doit chevaucher un répertoire de compte accessible en
+écriture. Démarrez la session dans l’espace de travail brouillon avec ce préréglage.
+Le confinement existant accorde l’écriture dans le brouillon et la lecture dans le
+dossier du cours, tandis que l’état du compte de l’outil et son répertoire temporaire
+privé restent accessibles en écriture. Sans confinement ou sans protection contre la
+troncature, le lancement est refusé. Le modèle de session ne crée pas de dossiers et
+ne modifie pas les enregistrements d’espaces de travail. Il refuse un lancement ou une
+reprise sans espace de travail enregistré et sans dossiers de référence en lecture
+seule. L’enseignant doit attacher le véritable dossier du cours et accorder à
+l’apprenant l’accès à l’espace de travail brouillon ; attacher un dossier sans
+rapport ne protège pas le cours.
+
+Les consignes du tuteur sont une instruction donnée au modèle. La restriction du
+système de fichiers empêche l’écriture dans le dossier du cours même si le modèle
+désobéit, mais ne peut pas l’empêcher d’afficher le texte d’une solution.
+L’enregistrement capture la conversation ; il ne certifie ni l’attribution ni la
+conformité de l’évaluation. Le modèle de session No AI désactive les lancements qui
+l’utilisent, pas les autres modèles de session, les services d’IA externes ni les sessions déjà en cours.

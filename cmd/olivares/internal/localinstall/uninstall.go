@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -486,7 +486,7 @@ func fileAction(f File, op Operation) string {
 // that the software it listed was already gone — so a purge interrupted before
 // it could remove the binary reported success on the retry and left that binary
 // installed. v1 records are still accepted, as "pending unknown", because they
-// still corroborate the data directory; they no longer authorise concluding
+// still corroborate the data directory; they no longer authorize concluding
 // anything about software.
 const (
 	WitnessSchema   = "olivares.ai/uninstall-witness/v2"
@@ -600,7 +600,7 @@ func corroborateByWitness(m *Manifest, root string) (*Witness, error) {
 	if _, err := time.Parse(time.RFC3339, w.RecordedAt); err != nil {
 		return nil, fmt.Errorf("uninstall witness %s has no valid recorded_at", logical)
 	}
-	// A pending entry only ever authorises removing something this manifest
+	// A pending entry only ever authorizes removing something this manifest
 	// already records as managed software; anything else is a record about
 	// another estate and is refused rather than acted on.
 	managed := map[string]bool{}
@@ -904,7 +904,7 @@ func run(runner func(string, ...string) error, name string, args ...string) erro
 	return cmd.Run()
 }
 
-// uninstallActionRole colours the verdict column. "remove" is the destructive one
+// uninstallActionRole colors the verdict column. "remove" is the destructive one
 // and it is the only WARN: "keep" and "skip" are the plan deciding NOT to touch
 // something, which is the safe outcome and must not read as a problem.
 func uninstallActionRole(action string) termrender.Role {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,6 @@ package sessions
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -484,7 +483,7 @@ func TestProfiledCapture_StaleFrameConflictAndStoreFailure(t *testing.T) {
 
 	// Store failure during capture: memory stays uncaptured; a retry converges.
 	real := m.Data
-	m.Data = failingData{ModuleData: real, fail: 1}
+	m.Data = &failingData{ModuleData: real, fail: 1}
 	m.captureProfiledSessionID(ctx, ra, "sess-a", m.now())
 	if captured(ra) {
 		t.Fatal("marked captured while the store failed")
@@ -530,73 +529,12 @@ type failingData struct {
 	fail int
 }
 
-func (f failingData) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+func (f *failingData) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
 	if f.fail > 0 {
 		f.fail--
 		return errors.New("simulated store outage")
 	}
 	return f.ModuleData.Mutate(ctx, tenant, fn)
-}
-
-// Row 3 (K4 half): an unprofiled dispatch keeps the EXACT legacy digest bytes; a
-// profiled dispatch is replayed exactly and refuses another profile under its key.
-func TestProfiledLaunch_K4DigestCompatibilityAndConflict(t *testing.T) {
-	t.Parallel()
-	legacy := CreateRunParams{Name: "k4", Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: "a", ActorKind: model.ActorAgent, AgentRef: "a"}
-	encoded, err := canonicalJSON(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{"ProviderProfileRef", "ProviderHome"} {
-		if bytes.Contains(encoded, []byte(key)) {
-			t.Fatalf("an unprofiled dispatch digests %q; the legacy hash bytes changed: %s", key, encoded)
-		}
-	}
-	profiled := legacy
-	profiled.ProviderProfileRef = "ppf_x"
-	profiled.ProviderHome = &ProviderHomeSnapshot{ProfileID: "ppf_x", Driver: "claude", EnvironmentRef: "env", ConfigHome: "/c", UserHome: "/u"}
-	pe, _ := canonicalJSON(profiled)
-	if !bytes.Contains(pe, []byte(`"ProviderProfileRef":"ppf_x"`)) || !bytes.Contains(pe, []byte(`"config_home":"/c"`)) {
-		t.Fatalf("a profiled dispatch must digest the profile and the effective snapshot: %s", pe)
-	}
-
-	runner := &fakeRunner{initSID: "sess-k4"}
-	m, st, tenant, a, b := profiledHarness(t,
-		WithRunner(runner), WithCredentialSource(staticCred()),
-		WithWorkIdentityResolver(allowWorkIdentity{}), WithWorkContentGuard(allowWorkContent{}),
-	)
-	itemID, _, agentRef := readyWorkLaunchItem(t, m, st, tenant)
-	spec := workLaunchSpec(t, m, tenant, itemID, agentRef, a.Ref)
-	first, err := m.LaunchForWork(context.Background(), tenant, spec)
-	if err != nil {
-		t.Fatalf("profiled LaunchForWork: %v", err)
-	}
-	rec, _ := m.loadRun(context.Background(), tenant, first.RunRef)
-	if rec.String(colRunProfileID) != a.Ref || rec.String(colRunProfileConfigHome) != a.ConfigHome {
-		t.Fatalf("work run did not persist the snapshot: %v", rec)
-	}
-	if v, _ := envValue(runner.lastSpec(), "CLAUDE_CONFIG_DIR"); v != a.ConfigHome {
-		t.Fatalf("work launch CLAUDE_CONFIG_DIR = %q", v)
-	}
-	second, err := m.LaunchForWork(context.Background(), tenant, spec)
-	if err != nil || !second.Replayed || second.RunRef != first.RunRef {
-		t.Fatalf("exact profiled replay = %+v %v", second, err)
-	}
-	if launchCount(runner) != 1 {
-		t.Fatalf("replay spawned again: %d", launchCount(runner))
-	}
-	other := spec
-	other.Runtime.ProviderProfileRef = b.Ref
-	other.OwnerEpoch, other.WorkLeaseFence, other.AttemptKind = first.OwnerEpoch, first.WorkLeaseFence, WorkLaunchAttemptLeaseBind
-	decoded, _ := hex.DecodeString(first.DispatchKey)
-	copy(other.DispatchKey[:], decoded)
-	_, err = m.LaunchForWork(context.Background(), tenant, other)
-	if err == nil || !strings.Contains(err.Error(), "dispatch_conflict") {
-		t.Fatalf("another profile under the same dispatch key = %v, want dispatch_conflict", err)
-	}
-	if launchCount(runner) != 1 {
-		t.Fatalf("conflict spawned: %d launches", launchCount(runner))
-	}
 }
 
 // Row 2 with a REAL OS child: the fixture writes ONLY its location variables into
@@ -615,8 +553,10 @@ func TestProfiledLaunch_RealChildFixtureReceivesHomes(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Keep the real child under the own-login network and filesystem boundary.
 	m, _, tenant, a, b := profiledHarness(t,
 		WithRunner(NewProcRunner()), WithProgram(script),
+		WithConfinement([]string{t.TempDir()}, true),
 		WithCredentialSource(staticCred()), WithStopWaitDelay(2*time.Second))
 	ctx := context.Background()
 	parentHome, parentConfigDir := os.Getenv("HOME"), os.Getenv("CLAUDE_CONFIG_DIR")

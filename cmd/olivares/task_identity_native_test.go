@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,16 +15,30 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
+// nativeWorkRefusal is the error a refused MCP work probe carries in its structured body; the
+// zero value is the answer of a probe that is served. Each build's file declares
+// nativeWorkProbeStatus and nativeWorkProbeRefusal: what that build's work port answers.
+type nativeWorkRefusal struct {
+	Code       string `json:"code"`
+	Edition    string `json:"edition"`
+	Capability string `json:"capability"`
+}
+
 // Run locally through heavy-job: this starts the production native runner with
-// a provider-protocol fixture. The credential reaches the test only in a private
-// loopback header from that child; it is never written to disk or stdout.
+// a provider-protocol fixture. The credential reaches the test only through a FIFO in
+// the session's own folder, a channel its confinement keeps (a confined session runs
+// behind its own network boundary, so a loopback server of this test is out of its
+// reach); it passes through the kernel's pipe and is never written to disk or stdout.
 func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
@@ -31,27 +46,39 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 			if err != nil {
 				t.Fatal("native identity qualification requires python3")
 			}
+			folder, home := t.TempDir(), t.TempDir()
+			handback := filepath.Join(folder, ".task-credential")
+			if err := syscall.Mkfifo(handback, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// Opening a FIFO's read end waits for its writer: if the child never writes, this
+			// opens the write end once so the reader below returns.
+			t.Cleanup(func() {
+				if w, err := os.OpenFile(handback, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+					_ = w.Close()
+				}
+			})
 			credentials := make(chan string, 1)
-			capture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				credential := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-				if !strings.HasPrefix(credential, sessionHookTokenPrefix) {
-					w.WriteHeader(http.StatusUnauthorized)
+			go func() {
+				f, err := os.Open(handback)
+				if err != nil {
 					return
 				}
-				select {
-				case credentials <- credential:
-					w.WriteHeader(http.StatusNoContent)
-				default:
-					w.WriteHeader(http.StatusConflict)
+				defer f.Close()
+				line, _ := bufio.NewReader(f).ReadString('\n')
+				if credential := strings.TrimSpace(line); strings.HasPrefix(credential, sessionHookTokenPrefix) {
+					credentials <- credential
 				}
-			}))
-			t.Cleanup(capture.Close)
-			folder, home := t.TempDir(), t.TempDir()
+			}()
 			agent := filepath.Join(t.TempDir(), "identity-agent.py")
-			fixture := "#!" + python + "\nimport json, os, sys, urllib.request\n" +
-				"opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))\n" +
-				"request = urllib.request.Request(" + `"` + capture.URL + `"` + ", data=b'', headers={'Authorization': 'Bearer ' + os.environ['OLIVARES_HOOK_PEP_TOKEN']})\n" +
-				"opener.open(request, timeout=10).close()\n" +
+			// The engine also runs the tool for its own reads, which carry no session credential:
+			// its sign-in status (`auth status --json`) and its model catalog (a --print run with
+			// no session persistence, modules/sessions/provider_catalog_tools.go). They answer and
+			// exit; only the session hands its credential back.
+			fixture := "#!" + python + "\nimport json, os, sys\n" +
+				"if sys.argv[1:2] == ['auth']:\n    print(json.dumps({'loggedIn': True}), flush=True)\n    sys.exit(0)\n" +
+				"if '--no-session-persistence' in sys.argv[1:]:\n    print(json.dumps({'type':'system','subtype':'init','session_id':'catalog-read'}), flush=True)\n    sys.exit(0)\n" +
+				"with open(" + `"` + handback + `"` + ", 'w') as handback:\n    handback.write(os.environ['OLIVARES_HOOK_PEP_TOKEN'] + '\\n')\n" +
 				"print(json.dumps({'type':'system','subtype':'init','session_id':'task-identity-native'}), flush=True)\n" +
 				"for line in sys.stdin:\n    pass\n"
 			if err := os.WriteFile(agent, []byte(fixture), 0700); err != nil {
@@ -71,6 +98,7 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = eng.Close() })
+			entitled(t) // the inference proxy is licensed in the Business build
 			if _, err := eng.authr.BootstrapSuperadmin(t.Context(), "native-identity@example.invalid", "native-identity-fixture-123"); err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +117,12 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 			}
 			tenant = createOrganizationFixture(t, eng.store, "Native task identity", "native-task-identity").TenantID.String()
 			policy := map[string]any{"record_mandatory": true, "gate_model_access": false, "gate_budget": false, "gate_residency": false, "gate_context_window": false, "gate_dlp_request": false, "gate_dlp_response": false}
-			do(http.MethodPut, "/v1/m/inferenceproxy/config", policy, http.StatusOK)
+			// The inference proxy is Olivares AI Engineer's (EDITIONS.md P10): the Messages half
+			// of the task runs where the build carries the proxy, and the MCP half everywhere.
+			proxied := thisEdition.name != "community"
+			if proxied {
+				do(http.MethodPut, "/v1/m/inferenceproxy/config", policy, http.StatusOK)
+			}
 			var forwards atomic.Int32
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				forwards.Add(1)
@@ -97,18 +130,21 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 				_, _ = io.WriteString(w, `{"id":"msg_native_identity","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"text","text":"fixture response"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":2}}`)
 			}))
 			t.Cleanup(upstream.Close)
-			config, _ := json.Marshal(inferenceProxyConfig{Listen: "127.0.0.1:0", Surface: "direct", Tenant: tenant, BaseURL: upstream.URL, UpstreamKey: "fixture-provider-key"})
+			config, _ := json.Marshal(map[string]string{"listen": "127.0.0.1:0", "surface": "direct", "tenant": tenant, "base_url": upstream.URL, "upstream_key": "fixture-provider-key"})
 			configPath := filepath.Join(t.TempDir(), "inferenceproxy.json")
 			if err := os.WriteFile(configPath, config, 0600); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("OLIVARES_INFERENCE_PROXY_CONFIG", configPath)
 			proxy, err := buildClaudeMessagesProxyServer(eng, discardLog(), "https://console.example.test")
-			if err != nil || proxy == nil {
-				t.Fatalf("build inference listener: %v", err)
+			if err != nil || (proxy != nil) != proxied {
+				t.Fatalf("build inference listener: %v (built %v, the edition includes the proxy %v)", err, proxy != nil, proxied)
 			}
-			inference := httptest.NewServer(proxy.Handler)
-			t.Cleanup(inference.Close)
+			var inference *httptest.Server
+			if proxy != nil {
+				inference = httptest.NewServer(proxy.Handler)
+				t.Cleanup(inference.Close)
+			}
 			eng.gatewayConfig = &mcpgateway.Config{Listen: "127.0.0.1:0", SessionTools: true}
 			gateway, err := buildAgentGatewayServer(eng, discardLog())
 			if err != nil || gateway == nil {
@@ -127,7 +163,7 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 			}
 			workspace := do(http.MethodPost, "/v1/m/sessions/workspaces", map[string]any{"root_path": folder, "name": "identity folder"}, http.StatusCreated)
 			profile := do(http.MethodPost, "/v1/m/sessions/provider-profiles", map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": home, "user_home": home, "display_name": "identity fixture"}, http.StatusCreated)
-			run := do(http.MethodPost, "/v1/m/sessions/runs", map[string]any{"name": "Native task identity", "transport": "stream-json", "permission_mode": "plan", "isolation": "native", "workspace_ref": workspace["workspace_ref"], "provider_profile_ref": profile["profile_ref"]}, http.StatusCreated)
+			run := do(http.MethodPost, "/v1/m/sessions/runs", map[string]any{"name": "Native task identity", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "workspace_ref": workspace["workspace_ref"], "provider_profile_ref": profile["profile_ref"]}, http.StatusCreated)
 			if run["state"] != "running" {
 				t.Fatalf("native fixture did not launch: %v", run)
 			}
@@ -136,7 +172,7 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 			var bearer string
 			select {
 			case bearer = <-credentials:
-			case <-time.After(10 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("the native child did not receive its task credential")
 			}
 			principal, scope, err := eng.sessionHooks.Resolve(t.Context(), bearer)
@@ -163,6 +199,13 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 				req.Header.Set("Authorization", "Bearer "+bearer)
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("anthropic-version", "2023-06-01")
+				if isMCP {
+					// The session MCP endpoint takes the bearer only from its session: the test
+					// calls it as the session's own proxy would, with the run's stamp.
+					if stamp, ok := eng.sessionsMod.RunStamp(model.TenantID(tenant), runRef); ok {
+						req.Header.Set(egress.OriginHeader, stamp)
+					}
+				}
 				response, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 				if err != nil {
 					t.Fatal(err)
@@ -185,21 +228,33 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 							IsError           bool `json:"isError"`
 							StructuredContent struct {
 								Status int `json:"http_status"`
+								Body   struct {
+									Error nativeWorkRefusal `json:"error"`
+								} `json:"body"`
 							} `json:"structuredContent"`
 						} `json:"result"`
 					}
-					if err := json.Unmarshal(raw, &result); err != nil || len(result.Error) > 0 || result.Result.IsError || result.Result.StructuredContent.Status != http.StatusOK {
+					if err := json.Unmarshal(raw, &result); err != nil || len(result.Error) > 0 || result.Result.IsError != (nativeWorkProbeStatus >= 400) || result.Result.StructuredContent.Status != nativeWorkProbeStatus {
 						t.Fatalf("native MCP work operation failed: %s", raw)
+					}
+					// A refusal is the work port's own, after the bearer was admitted: an
+					// admission failure answers forbidden, not the edition refusal. The whole
+					// refusal is held (code, edition and capability), and an answer that is not a
+					// refusal carries no error at all.
+					if got := result.Result.StructuredContent.Body.Error; got != nativeWorkProbeRefusal {
+						t.Fatalf("native MCP work operation answered the refusal %+v, want %+v: %s", got, nativeWorkProbeRefusal, raw)
 					}
 				}
 			}
 			const workList = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"olivares_work_list","arguments":{"kind":"work","limit":5}}}`
 			const message = `{"model":"claude-sonnet-4-6","max_tokens":16,"messages":[{"role":"user","content":[{"type":"text","text":"fixture"}]}]}`
 			call(mcp.URL+"/session/mcp", workList, http.StatusOK, true)
-			call(inference.URL+"/v1/messages", message, http.StatusOK, false)
+			if inference != nil {
+				call(inference.URL+"/v1/messages", message, http.StatusOK, false)
+			}
 			t.Log("native task: real MCP work operation and Messages accepted its provisioned bearer")
 			beforeStop := forwards.Load()
-			if beforeStop == 0 {
+			if inference != nil && beforeStop == 0 {
 				t.Fatal("native task did not reach its inference provider")
 			}
 			do(http.MethodPost, "/v1/m/sessions/runs/"+runRef+"/stop", nil, http.StatusOK)
@@ -218,7 +273,9 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			call(mcp.URL+"/session/mcp", workList, http.StatusUnauthorized, true)
-			call(inference.URL+"/v1/messages", message, http.StatusUnauthorized, false)
+			if inference != nil {
+				call(inference.URL+"/v1/messages", message, http.StatusUnauthorized, false)
+			}
 			if forwards.Load() != beforeStop {
 				t.Fatal("stopped native task reached its inference provider")
 			}

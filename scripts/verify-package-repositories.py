@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Hermetic clean-client verifier for signed apt, rpm-md and APK v2 repositories."""
@@ -24,6 +24,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
 from package_repository_lib import (
+    INVENTORIES,
     ContractError,
     Package,
     UnmeasurableError,
@@ -31,6 +32,8 @@ from package_repository_lib import (
     gzip_members,
     load_release_packages,
     regular_file,
+    rpm_tree_arches,
+    rpm_tree_packages,
 )
 
 
@@ -217,6 +220,11 @@ def verify_byte_identity(repository_file: Path, release_asset: Path, label: str)
         fail(f"{label} is not byte-identical to the authenticated release asset")
 
 
+def arches_of(expected: dict[str, Package], fmt: str) -> list[str]:
+    """The internal architectures of the authenticated release packages of one format."""
+    return sorted(package.arch for package in expected.values() if package.format == fmt)
+
+
 def verify_apt(
     root: Path,
     channel: str,
@@ -262,18 +270,19 @@ def verify_apt(
             fields[name] = value.lstrip()
     if fields.get("Suite") != channel or fields.get("Codename") != channel:
         fail("APT Release suite/codename differs from the requested channel")
-    if fields.get("Architectures") != "amd64 arm64" or fields.get("Components") != "main":
+    deb_arches = arches_of(expected, "deb")
+    if fields.get("Architectures") != " ".join(deb_arches) or fields.get("Components") != "main":
         fail("APT Release architecture/component inventory is not exact")
     expected_hash_paths = {
         f"main/binary-{arch}/Packages{suffix}"
-        for arch in ("amd64", "arm64")
+        for arch in deb_arches
         for suffix in ("", ".gz")
     }
     if set(hashes) != expected_hash_paths:
         fail("APT Release does not bind exactly Packages and Packages.gz for both architectures")
     apt_records = {str(record["asset"]): record for record in records}
-    if len(apt_records) != 2:
-        fail("repository manifest does not contain exactly two apt records")
+    if len(apt_records) != len(deb_arches):
+        fail(f"repository manifest does not contain exactly {len(deb_arches)} apt records")
     for relative, (digest, size) in sorted(hashes.items()):
         metadata = safe_repo_file(release_root, relative, "APT index")
         files.add(metadata.relative_to(root).as_posix())
@@ -311,6 +320,32 @@ def xml_text(parent: ET.Element, path: str, namespaces: dict[str, str], label: s
     return element.text
 
 
+def rpm_tree_records(
+    channel: str, expected: dict[str, Package], records: list[dict[str, object]]
+) -> dict[str, dict[str, dict[str, object]]]:
+    """The rpm records by tree arch, then by asset: each tree holds exactly its served set.
+
+    A tree serves its architecture's olivares rpm and the noarch policy rpm, so a noarch
+    asset has one record in each tree.
+    """
+    packages = list(expected.values())
+    trees: dict[str, dict[str, dict[str, object]]] = {arch: {} for arch in rpm_tree_arches(packages)}
+    for record in records:
+        parts = PurePosixPath(str(record["repo_path"])).parts
+        arch = parts[2] if len(parts) > 2 and parts[:2] == (channel, "rpm") else ""
+        if arch not in trees:
+            fail(f"RPM record is outside the release rpm trees: {record['repo_path']}")
+        asset = str(record["asset"])
+        if asset in trees[arch]:
+            fail(f"repository manifest repeats {asset} in the {arch} rpm tree")
+        trees[arch][asset] = record
+    for arch, tree in trees.items():
+        wanted = sorted(package.source_name for package in rpm_tree_packages(packages, arch))
+        if sorted(tree) != wanted:
+            fail(f"RPM {arch} tree records are not exactly {', '.join(wanted)}")
+    return trees
+
+
 def verify_rpm(
     root: Path,
     channel: str,
@@ -319,42 +354,36 @@ def verify_rpm(
     pgp: OpenPGPVerifier,
     files: set[str],
 ) -> None:
-    rpm_records = {str(record["asset"]): record for record in records}
-    if len(rpm_records) != 2:
-        fail("repository manifest does not contain exactly two rpm records")
     namespaces = {"repo": RPM_REPO_NS, "common": RPM_COMMON_NS}
-    for asset_name, record in sorted(rpm_records.items()):
-        package = expected.get(asset_name)
-        if package is None:
-            fail(f"RPM manifest references an unexpected asset: {asset_name}")
-        arch_root = root / channel / "rpm" / package.arch
+    for arch, tree in sorted(rpm_tree_records(channel, expected, records).items()):
+        arch_root = root / channel / "rpm" / arch
         repomd = arch_root / "repodata" / "repomd.xml"
         signature = repomd.with_suffix(".xml.asc")
         for path in (repomd, signature):
             regular_file(path, f"RPM {path.name}")
             files.add(path.relative_to(root).as_posix())
-        pgp.detached(signature, repomd, f"RPM repomd.xml ({package.arch})")
+        pgp.detached(signature, repomd, f"RPM repomd.xml ({arch})")
         try:
             repomd_root = ET.fromstring(repomd.read_bytes())
         except ET.ParseError as exc:
-            fail(f"RPM repomd.xml is not XML for {package.arch}: {exc}")
+            fail(f"RPM repomd.xml is not XML for {arch}: {exc}")
         content = repomd_root.find("repo:tags/repo:content", namespaces)
         if content is None or content.text != f"olivares-{channel}":
-            fail(f"RPM repomd.xml channel tag differs for {package.arch}")
+            fail(f"RPM repomd.xml channel tag differs for {arch}")
         data = repomd_root.findall("repo:data", namespaces)
         if len(data) != 1 or data[0].get("type") != "primary":
-            fail(f"RPM repomd.xml must bind exactly primary metadata for {package.arch}")
+            fail(f"RPM repomd.xml must bind exactly primary metadata for {arch}")
         item = data[0]
         location = item.find("repo:location", namespaces)
         if location is None or not location.get("href"):
-            fail(f"RPM repomd.xml has no primary location for {package.arch}")
+            fail(f"RPM repomd.xml has no primary location for {arch}")
         primary_path = safe_repo_file(arch_root, str(location.get("href")), "RPM primary metadata")
         files.add(primary_path.relative_to(root).as_posix())
         compressed = primary_path.read_bytes()
         try:
             primary = gzip.decompress(compressed)
         except (OSError, EOFError) as exc:
-            fail(f"RPM primary metadata is not valid gzip for {package.arch}: {exc}")
+            fail(f"RPM primary metadata is not valid gzip for {arch}: {exc}")
         checks = {
             "checksum": hashlib.sha256(compressed).hexdigest(),
             "open-checksum": hashlib.sha256(primary).hexdigest(),
@@ -363,39 +392,49 @@ def verify_rpm(
         }
         for name, wanted in checks.items():
             if xml_text(item, f"repo:{name}", namespaces, name) != wanted:
-                fail(f"RPM repomd.xml {name} differs for {package.arch}")
+                fail(f"RPM repomd.xml {name} differs for {arch}")
         try:
             primary_root = ET.fromstring(primary)
         except ET.ParseError as exc:
-            fail(f"RPM primary metadata is not XML for {package.arch}: {exc}")
+            fail(f"RPM primary metadata is not XML for {arch}: {exc}")
         entries = primary_root.findall("common:package", namespaces)
-        if len(entries) != 1:
-            fail(f"RPM clean client expected one package for {package.arch}")
-        entry = entries[0]
-        location_entry = entry.find("common:location", namespaces)
-        version_entry = entry.find("common:version", namespaces)
-        size_entry = entry.find("common:size", namespaces)
-        if location_entry is None or version_entry is None or size_entry is None:
-            fail(f"RPM primary metadata lacks location/version/size for {package.arch}")
-        if location_entry.get("href") != f"Packages/{asset_name}":
-            fail(f"RPM primary location differs for {asset_name}")
-        if (
-            xml_text(entry, "common:name", namespaces, "package name") != package.name
-            or xml_text(entry, "common:arch", namespaces, "package arch") != package.arch
-            or version_entry.get("ver") != package.version
-            or version_entry.get("rel") != package.release
-        ):
-            fail(f"RPM primary identity differs for {asset_name}")
-        if (
-            xml_text(entry, "common:checksum", namespaces, "package checksum") != package.sha256
-            or size_entry.get("package") != str(package.size)
-        ):
-            fail(f"RPM primary package digest/size differs for {asset_name}")
-        repo_file = safe_repo_file(root, str(record["repo_path"]), "RPM package")
-        files.add(repo_file.relative_to(root).as_posix())
-        if digest_file(repo_file) != package.sha256:
-            fail(f"RPM package bytes differ from signed primary metadata: {asset_name}")
-        verify_byte_identity(repo_file, package.source_path, f"RPM package {asset_name}")
+        if len(entries) != len(tree):
+            fail(f"RPM clean client expected {len(tree)} packages for {arch}")
+        by_location: dict[str, ET.Element] = {}
+        for entry in entries:
+            location_entry = entry.find("common:location", namespaces)
+            href = "" if location_entry is None else str(location_entry.get("href") or "")
+            if not href or href in by_location:
+                fail(f"RPM primary metadata has a package without a unique location for {arch}")
+            by_location[href] = entry
+        for asset_name, record in sorted(tree.items()):
+            package = expected[asset_name]
+            entry = by_location.get(f"Packages/{asset_name}")
+            if entry is None:
+                fail(f"RPM primary location differs for {asset_name}")
+            version_entry = entry.find("common:version", namespaces)
+            size_entry = entry.find("common:size", namespaces)
+            if version_entry is None or size_entry is None:
+                fail(f"RPM primary metadata lacks version/size for {asset_name} in {arch}")
+            if (
+                xml_text(entry, "common:name", namespaces, "package name") != package.name
+                or xml_text(entry, "common:arch", namespaces, "package arch") != package.arch
+                or version_entry.get("ver") != package.version
+                or version_entry.get("rel") != package.release
+            ):
+                fail(f"RPM primary identity differs for {asset_name}")
+            if (
+                xml_text(entry, "common:checksum", namespaces, "package checksum") != package.sha256
+                or size_entry.get("package") != str(package.size)
+            ):
+                fail(f"RPM primary package digest/size differs for {asset_name}")
+            if record["repo_path"] != f"{channel}/rpm/{arch}/Packages/{asset_name}":
+                fail(f"repository manifest path differs for {asset_name} in {arch}")
+            repo_file = safe_repo_file(root, str(record["repo_path"]), "RPM package")
+            files.add(repo_file.relative_to(root).as_posix())
+            if digest_file(repo_file) != package.sha256:
+                fail(f"RPM package bytes differ from signed primary metadata: {asset_name}")
+            verify_byte_identity(repo_file, package.source_path, f"RPM package {asset_name}")
 
 
 def rpm_body(path: Path, label: str) -> bytes:
@@ -421,20 +460,17 @@ def verify_rpm_s3(
     files: set[str],
 ) -> None:
     """Check S3's signed rpm-md trees; each rpm keeps its release payload."""
-    rpm_records = {str(record["asset"]): record for record in records}
-    if len(rpm_records) != 2:
-        fail("repository manifest does not contain exactly two rpm records")
     s3_verifier = Path(__file__).with_name("render-rpm-repodata.py")
-    for asset_name, record in sorted(rpm_records.items()):
-        package = expected[asset_name]
-        arch_root = root / channel / "rpm" / package.arch
+    for arch, tree in sorted(rpm_tree_records(channel, expected, records).items()):
+        arch_root = root / channel / "rpm" / arch
         if not arch_root.is_dir() or arch_root.is_symlink():
-            fail(f"S3 rpm tree is missing for {package.arch}")
+            fail(f"S3 rpm tree is missing for {arch}")
+        names = sorted(expected[asset].name for asset in tree)
         checked = subprocess.run(
             [
                 sys.executable, str(s3_verifier), "verify-delivery", "--repo", str(arch_root),
                 "--fingerprint", pgp.fingerprint, "--public-key", str(openpgp_key),
-                "--expect-package", package.name,
+                *(argument for name in names for argument in ("--expect-package", name)),
             ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -444,28 +480,30 @@ def verify_rpm_s3(
         if checked.returncode != 0:
             detail = (checked.stderr or b"").decode("utf-8", "replace").strip()[-2000:]
             if checked.returncode == 1:
-                fail(f"S3 verify-delivery refused {channel}/rpm/{package.arch}: {detail}")
-            blind(f"S3 verify-delivery could not check {channel}/rpm/{package.arch}: {detail}")
+                fail(f"S3 verify-delivery refused {channel}/rpm/{arch}: {detail}")
+            blind(f"S3 verify-delivery could not check {channel}/rpm/{arch}: {detail}")
         delivery = json.loads((arch_root / "delivery.json").read_text(encoding="utf-8"))
-        entry = delivery["packages"][0]
-        served = safe_repo_file(root, str(record["repo_path"]), "S3 rpm package")
-        if (
-            len(delivery["packages"]) != 1
-            or f"{channel}/rpm/{package.arch}/{entry['file']}" != record["repo_path"]
-            or entry["sha256"] != record["sha256"]
-            or digest_file(served) != record["sha256"]
-            or served.stat().st_size != record["size"]
-        ):
-            fail(f"repository manifest does not describe the S3 rpm for {asset_name}")
-        if rpm_body(served, f"S3 rpm {asset_name}") != rpm_body(package.source_path, f"release asset {asset_name}"):
-            fail(f"S3 rpm {asset_name} does not carry the payload of its authenticated release asset")
+        by_name = {str(item["name"]): item for item in delivery["packages"]}
+        for asset_name, record in sorted(tree.items()):
+            package = expected[asset_name]
+            entry = by_name[package.name]
+            served = safe_repo_file(root, str(record["repo_path"]), "S3 rpm package")
+            if (
+                f"{channel}/rpm/{arch}/{entry['file']}" != record["repo_path"]
+                or entry["sha256"] != record["sha256"]
+                or digest_file(served) != record["sha256"]
+                or served.stat().st_size != record["size"]
+            ):
+                fail(f"repository manifest does not describe the S3 rpm for {asset_name} in {arch}")
+            if rpm_body(served, f"S3 rpm {asset_name}") != rpm_body(package.source_path, f"release asset {asset_name}"):
+                fail(f"S3 rpm {asset_name} does not carry the payload of its authenticated release asset")
         # The arch tree is exactly S3's declared delivery set: the rpms that
         # delivery.json names, every repomd location, repomd.xml and its
         # signature, delivery.json and checksums.txt. Anything else is refused.
         try:
             repomd = ET.fromstring((arch_root / "repodata" / "repomd.xml").read_bytes())
         except (OSError, ET.ParseError) as exc:
-            fail(f"S3 repomd.xml is unreadable for {package.arch}: {exc}")
+            fail(f"S3 repomd.xml is unreadable for {arch}: {exc}")
         declared = {"delivery.json", "checksums.txt", "repodata/repomd.xml", "repodata/repomd.xml.asc"}
         declared |= {
             str(location.get("href"))
@@ -475,10 +513,10 @@ def verify_rpm_s3(
         present = {path.relative_to(arch_root).as_posix() for path in arch_root.rglob("*") if not path.is_dir()}
         if present != declared:
             fail(
-                f"S3 {channel}/rpm/{package.arch} is not exactly its delivery set; "
+                f"S3 {channel}/rpm/{arch} is not exactly its delivery set; "
                 f"unexpected={sorted(present - declared)}, missing={sorted(declared - present)}"
             )
-        files.update(f"{channel}/rpm/{package.arch}/{relative}" for relative in declared)
+        files.update(f"{channel}/rpm/{arch}/{relative}" for relative in declared)
 
 
 def parse_apk_index(text: str) -> list[dict[str, str]]:
@@ -508,8 +546,8 @@ def verify_apk(
     openssl = require_tool("openssl")
     regular_file(apk_key, "externally trusted APK public key")
     apk_records = {str(record["asset"]): record for record in records}
-    if len(apk_records) != 2:
-        fail("repository manifest does not contain exactly two APK records")
+    if len(apk_records) != len(arches_of(expected, "apk")):
+        fail(f"repository manifest does not contain exactly {len(arches_of(expected, 'apk'))} APK records")
     for asset_name, record in sorted(apk_records.items()):
         package = expected.get(asset_name)
         if package is None:
@@ -596,6 +634,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="the rpm trees come from S3's signed path (render-package-repositories.py --rpm-tree)",
     )
+    parser.add_argument(
+        "--inventory",
+        choices=sorted(INVENTORIES),
+        default="release",
+        help="candidate: a release candidate's amd64 deb and rpm, accepted only under a test key",
+    )
     return parser.parse_args()
 
 
@@ -604,7 +648,7 @@ def main() -> int:
     try:
         if not args.repo_root.is_dir() or args.repo_root.is_symlink():
             blind(f"repository root is missing or unsafe: {args.repo_root}")
-        packages = load_release_packages(args.checksums, args.artifact_dir, args.version)
+        packages = load_release_packages(args.checksums, args.artifact_dir, args.version, args.inventory)
         expected = {package.source_name: package for package in packages}
         scratch_parent = Path(os.environ.get("TMPDIR", "/tmp"))
         if not scratch_parent.is_dir():
@@ -649,6 +693,8 @@ def main() -> int:
             keys = value.get("keys")
             if not isinstance(keys, dict) or keys.get("purpose") != KEY_PURPOSE:
                 fail("repository manifest key purpose is not the package-repository domain")
+            if args.inventory != "release" and keys.get("environment") != "test":
+                fail("the candidate inventory is accepted only from a test-key repository")
             if keys.get("openpgp_fingerprint") != pgp.fingerprint:
                 fail("externally trusted OpenPGP key differs from repository manifest")
             apk_key_name = str(keys.get("apk_public_key_name", ""))
@@ -665,8 +711,13 @@ def main() -> int:
             if published_apk.read_bytes() != args.apk_key.read_bytes():
                 fail("repository-published APK key differs from the external trust anchor")
             records = value.get("packages")
-            if not isinstance(records, list) or len(records) != 6:
-                fail("repository manifest must contain exactly six native package records")
+            # One record per served file: each rpm-md tree also serves the noarch policy rpm.
+            trees = rpm_tree_arches(packages)
+            wanted_records = sum(
+                len(trees) if package.format == "rpm" and package.arch == "noarch" else 1 for package in packages
+            )
+            if not isinstance(records, list) or len(records) != wanted_records:
+                fail(f"repository manifest must contain exactly {wanted_records} {args.inventory} package records")
             by_format: dict[str, list[dict[str, object]]] = {"apt": [], "rpm": [], "apk": []}
             source_format = {"apt": "deb", "rpm": "rpm", "apk": "apk"}
             seen_assets: set[str] = set()
@@ -687,7 +738,7 @@ def main() -> int:
                 package = expected.get(asset)
                 if fmt not in by_format or package is None or package.format != source_format[fmt]:
                     fail(f"repository manifest references an unexpected package: {asset}")
-                if asset in seen_assets:
+                if asset in seen_assets and not (fmt == "rpm" and package.arch == "noarch"):
                     fail(f"repository manifest repeats package: {asset}")
                 seen_assets.add(asset)
                 expected_record_version = (
@@ -746,7 +797,7 @@ def main() -> int:
             "apt/apk packages byte-identical to release assets; rpm trees pass S3 verify-delivery and carry "
             "their release payload (rpm header signatures are checked with the pinned key by S3's publish step)"
             if args.rpm_s3
-            else "6 repository packages byte-identical to release assets"
+            else f"{len(expected)} repository packages byte-identical to release assets"
         )
         print(f"verify-package-repositories: OK — {args.channel}, apt/rpm/apk signatures valid, {rpm_note}")
         return 0

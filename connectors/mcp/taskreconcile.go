@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -434,7 +434,7 @@ func isTaskReconcileMethod(method string) bool {
 // text — so a console can group and prioritize rows without parsing prose.
 const (
 	taskReconcileRowCollision         = "parked-collision"
-	taskReconcileRowReconciling       = "reconciliation-artefact"
+	taskReconcileRowReconciling       = "reconciliation-artefact" //nolint:misspell // wire value, kept for compatibility
 	taskReconcileRowQuarantined       = "quarantined-orphan"
 	taskReconcileRowCancelUnconfirmed = "cancellation-unconfirmed"
 	taskReconcileRowTerminalConfirmed = "terminal-confirmed"

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,7 +31,7 @@
 // support or cloud-plan decision may key off it. No managed cloud is deployed
 // today; when one lands it MUST derive a tenant's plan SOLELY from its own
 // Merchant-of-Record billing record, never from the engine's self-report
-// (LICENSING.md). The MoR is named in an internal design note (not shipped); whichever provider
+// (LICENSING.md). The MoR is named in the commercial canon; whichever provider
 // it is, the entitlement record is the MoR's, never this blob. Any entitlement the enterprise build derives
 // from these claims is a LOCAL decision in the customer's own commercial build
 // honoring its own signed license, not an Olivares server decision.

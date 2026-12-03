@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-"""Write the four self-contained demo tool executables into a directory.
+"""Write the self-contained demo tool executables into a directory.
 
 A session child runs confined and can read only its own program, so each executable is
-demo-tool.py with its tool name and conversations.json embedded.
+demo-tool.py with its tool name and conversations.json embedded. Each file carries the program name the
+engine launches (demo-tool.py PROGRAMS): the tool id for the pinned tools, the ACP Registry's program name
+(kimi, qwen, vibe-acp) for the registry agents, which the engine finds on its PATH.
 
 usage: build-demo-tools.py <output directory>
 """
@@ -14,7 +16,10 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-TOOLS = ("claude", "codex", "gemini", "opencode")
+# The tools in the order the estate shows them (seed-demo-dataset.py TOOL_PRIORITY): Claude Code and Antigravity,
+# then OpenCode, Kimi Code, Codex, Grok Build, Qwen Code and Mistral Vibe. DeepSeek runs as OpenCode on its key.
+TOOLS = ("claude", "antigravity", "opencode", "kimi-code", "codex", "grok", "qwen-code", "mistral-vibe")
+PROGRAMS = {"kimi-code": "kimi", "qwen-code": "qwen", "mistral-vibe": "vibe-acp"}
 
 
 def build(out_dir):
@@ -28,7 +33,7 @@ def build(out_dir):
             tool, conversations)
         # The shebang stays on line one; the header follows it.
         first, _, rest = source.partition("\n")
-        path = os.path.join(out_dir, tool)
+        path = os.path.join(out_dir, PROGRAMS.get(tool, tool))
         with open(path, "w", encoding="utf8") as fh:
             fh.write(first + "\n" + header + rest)
         os.chmod(path, 0o755)

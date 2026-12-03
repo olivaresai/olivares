@@ -1,0 +1,15 @@
+{
+  "choosePassword": {
+    "title": "Choisissez votre propre mot de passe",
+    "body": "Votre administrateur a défini un mot de passe pour vous. Choisissez-en un que vous seul connaissez pour continuer.",
+    "submit": "Enregistrer et continuer"
+  },
+  "passkey": {
+    "title": "Ajouter une clé d'accès",
+    "body": "La prochaine fois, connectez-vous avec votre empreinte, votre visage ou votre clé de sécurité.",
+    "add": "Ajouter une clé d'accès",
+    "adding": "En attente de votre appareil…",
+    "skip": "Pas maintenant",
+    "failed": "La clé d'accès n'a pas été ajoutée. Vous pourrez l'ajouter plus tard depuis votre profil."
+  }
+}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claudeappsgateway
@@ -116,7 +116,7 @@ func isLiteralSecret(v string) bool {
 	if v == "" {
 		return false
 	}
-	return !(strings.HasPrefix(v, "${") && strings.HasSuffix(v, "}"))
+	return !strings.HasPrefix(v, "${") || !strings.HasSuffix(v, "}")
 }
 
 func postgresURLHasLiteralPassword(raw string) bool {

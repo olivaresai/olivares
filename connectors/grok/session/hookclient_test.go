@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -11,120 +11,120 @@ import (
 	"testing"
 )
 
-const cuerpoHerramienta = `{"hookEventName":"pre_tool_use","sessionId":"s-1","toolName":"Bash"}`
+const toolBody = `{"hookEventName":"pre_tool_use","sessionId":"s-1","toolName":"Bash"}`
 
-func servidorQueContesta(t *testing.T, estado int, cuerpo string, visto *http.Header) *httptest.Server {
+func answeringServer(t *testing.T, status int, body string, seen *http.Header) *httptest.Server {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if visto != nil {
-			*visto = r.Header.Clone()
+		if seen != nil {
+			*seen = r.Header.Clone()
 		}
-		w.WriteHeader(estado)
-		_, _ = w.Write([]byte(cuerpo))
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(s.Close)
 	return s
 }
 
-func correr(t *testing.T, cuerpo string, cfg ClientConfig) ClientResult {
+func runHook(t *testing.T, body string, cfg ClientConfig) ClientResult {
 	t.Helper()
-	return RunClient(context.Background(), strings.NewReader(cuerpo), cfg)
+	return RunClient(context.Background(), strings.NewReader(body), cfg)
 }
 
-// ⛔ LAS CUATRO FORMAS DE QUE EL PLANO DE CONTROL NO CONTESTE SON UN DENY. Un plano caído tiene
-// que BLOQUEAR al agente, no volverse invisible — y en `pre_tool_use`, que es donde el veto se
-// honra, la diferencia es que el acto ocurra o no.
-func TestElPlanoCaidoDeniegaEnLasCuatroFormas(t *testing.T) {
+// ⛔ THE FOUR WAYS FOR THE CONTROL PLANE NOT TO ANSWER ARE A DENY. A downed plane has
+// to BLOCK the agent, not become invisible — and on `pre_tool_use`, which is where the veto is
+// honored, the difference is whether the act happens or not.
+func TestDownedPlaneDeniesInAllFourWays(t *testing.T) {
 	t.Parallel()
 
-	noJSON := servidorQueContesta(t, 200, "esto no es un veredicto", nil)
-	quinientos := servidorQueContesta(t, 500, `{"verdict":"allow"}`, nil)
+	noJSON := answeringServer(t, 200, "this is not a verdict", nil)
+	fiveHundred := answeringServer(t, 500, `{"verdict":"allow"}`, nil)
 
-	casos := map[string]struct {
+	cases := map[string]struct {
 		cfg    ClientConfig
 		reason string
 	}{
-		"sin endpoint": {
+		"no endpoint": {
 			reason: "no governance endpoint is configured (deny-closed)",
 		},
-		"inalcanzable": {
+		"unreachable": {
 			cfg:    ClientConfig{Endpoint: "http://127.0.0.1:1/hook"},
 			reason: "the governance plane is unreachable (deny-closed)",
 		},
-		"estado inservible": {
-			cfg:    ClientConfig{Endpoint: quinientos.URL},
+		"unusable status": {
+			cfg:    ClientConfig{Endpoint: fiveHundred.URL},
 			reason: "the governance plane returned an unusable status (deny-closed)",
 		},
-		"cuerpo que no es un veredicto": {
+		"body that is not a verdict": {
 			cfg:    ClientConfig{Endpoint: noJSON.URL},
 			reason: "the governance-plane response is not a verdict (deny-closed)",
 		},
 	}
-	for nombre, caso := range casos {
-		res := correr(t, cuerpoHerramienta, caso.cfg)
+	for name, tc := range cases {
+		res := runHook(t, toolBody, tc.cfg)
 		if res.ExitCode != ExitDeny {
-			t.Fatalf("%s: tiene que salir %d (deny), salió %d", nombre, ExitDeny, res.ExitCode)
+			t.Fatalf("%s: must exit %d (deny), exited %d", name, ExitDeny, res.ExitCode)
 		}
 		if !strings.Contains(string(res.Stdout), `"decision":"deny"`) {
-			t.Fatalf("%s: el cuerpo tiene que llevar la negativa: %s", nombre, res.Stdout)
+			t.Fatalf("%s: the body has to carry the refusal: %s", name, res.Stdout)
 		}
-		if res.Stderr != caso.reason {
-			t.Fatalf("%s: razón = %q, quiere %q", nombre, res.Stderr, caso.reason)
+		if res.Stderr != tc.reason {
+			t.Fatalf("%s: reason = %q, want %q", name, res.Stderr, tc.reason)
 		}
 	}
 }
 
-// ⛔ UN VEREDICTO NO RECONOCIDO ES UN DENY, no un permiso. Es la puerta que un plano de control
-// roto —o una versión futura del sobre— abriría sin que nadie lo notase.
-func TestUnVeredictoNoReconocidoEsDeny(t *testing.T) {
+// ⛔ AN UNRECOGNIZED VERDICT IS A DENY, not a permit. It is the door that a broken control plane
+// —or a future version of the envelope— would open without anyone noticing.
+func TestUnrecognizedVerdictIsDeny(t *testing.T) {
 	t.Parallel()
 
 	for _, v := range []string{`"maybe"`, `""`, `"ALLOW"`, `null`} {
-		s := servidorQueContesta(t, 200, `{"verdict":`+v+`}`, nil)
-		res := correr(t, cuerpoHerramienta, ClientConfig{Endpoint: s.URL})
+		s := answeringServer(t, 200, `{"verdict":`+v+`}`, nil)
+		res := runHook(t, toolBody, ClientConfig{Endpoint: s.URL})
 		if res.ExitCode != ExitDeny {
-			t.Fatalf("verdict=%s tenía que denegar, salió %d", v, res.ExitCode)
+			t.Fatalf("verdict=%s had to deny, exited %d", v, res.ExitCode)
 		}
 		if res.Stderr != "unrecognized verdict from the governance plane (deny-closed)" {
-			t.Fatalf("verdict=%s: razón inesperada: %q", v, res.Stderr)
+			t.Fatalf("verdict=%s: unexpected reason: %q", v, res.Stderr)
 		}
 	}
-	// Control positivo: el veredicto BUENO sí permite, o lo de arriba lo pasaría un cliente que
-	// deniegue siempre.
-	ok := servidorQueContesta(t, 200, `{"verdict":"allow","event":"pre_tool_use"}`, nil)
-	res := correr(t, cuerpoHerramienta, ClientConfig{Endpoint: ok.URL})
+	// Positive control: the GOOD verdict does allow, or the above would be passed by a client that
+	// always denies.
+	ok := answeringServer(t, 200, `{"verdict":"allow","event":"pre_tool_use"}`, nil)
+	res := runHook(t, toolBody, ClientConfig{Endpoint: ok.URL})
 	if res.ExitCode != ExitAllow || len(res.Stdout) != 0 {
-		t.Fatalf("un allow es NO INTERFERENCIA: código %d, cuerpo %q", res.ExitCode, res.Stdout)
+		t.Fatalf("an allow is NON-INTERFERENCE: code %d, body %q", res.ExitCode, res.Stdout)
 	}
 }
 
-// ⛔ UN DENY QUE EL AGENTE NO PUEDE HONRAR NO SE PIERDE. Hacia el agente sale 0 con cuerpo vacío
-// —un 2 que ignora no impide nada y falsea el registro—, pero la razón va a stderr para que el
-// operador vea que HUBO una negativa. Callarla convertiría «no pude impedirlo» en «no pasó nada».
-func TestUnDenyNoExpresableSaleEnStderrAunqueNoBloquee(t *testing.T) {
+// ⛔ A DENY THAT THE AGENT CANNOT HONOR IS NOT LOST. Toward the agent it exits 0 with an empty body
+// —a 2 that it ignores prevents nothing and falsifies the record—, but the reason goes to stderr so that the
+// operator sees that there WAS a refusal. Staying silent would turn «I could not prevent it» into «nothing happened».
+func TestInexpressibleDenyGoesToStderrEvenIfItBlocksNothing(t *testing.T) {
 	t.Parallel()
 
-	s := servidorQueContesta(t, 200, `{"verdict":"deny","reason":"politica X","event":"stop"}`, nil)
-	res := correr(t, `{"hookEventName":"stop","sessionId":"s"}`, ClientConfig{Endpoint: s.URL})
+	s := answeringServer(t, 200, `{"verdict":"deny","reason":"policy X","event":"stop"}`, nil)
+	res := runHook(t, `{"hookEventName":"stop","sessionId":"s"}`, ClientConfig{Endpoint: s.URL})
 
 	if res.ExitCode != ExitAllow {
-		t.Fatalf("un 2 que el agente no honra no impide nada: salió %d", res.ExitCode)
+		t.Fatalf("a 2 that the agent does not honor prevents nothing: it exited %d", res.ExitCode)
 	}
 	if len(res.Stdout) != 0 {
-		t.Fatalf("sin veto no hay cuerpo que el agente lea: %q", res.Stdout)
+		t.Fatalf("without a veto there is no body for the agent to read: %q", res.Stdout)
 	}
-	if !strings.Contains(res.Stderr, "politica X") {
-		t.Fatalf("la razón tiene que llegar al operador: %q", res.Stderr)
+	if !strings.Contains(res.Stderr, "policy X") {
+		t.Fatalf("the reason has to reach the operator: %q", res.Stderr)
 	}
 	if !strings.Contains(res.Stderr, "nothing was blocked") {
-		t.Fatalf("y tiene que decir que NO impidió nada, o se lee como un bloqueo: %q", res.Stderr)
+		t.Fatalf("and it has to say it did NOT prevent anything, or it reads as a block: %q", res.Stderr)
 	}
 }
 
-// ⛔ EL CUERPO TRUNCADO SE SALVA POR EL ENTORNO, que es la segunda vía que Grok ofrece y la
-// diferencia con el hermano de Codex. Sin ella la negativa se emitiría sin saber de qué evento
-// es, y por tanto en la forma más estricta.
-func TestUnCuerpoTruncadoRecuperaElEventoYDeniegaEnSuForma(t *testing.T) {
+// ⛔ THE TRUNCATED BODY IS SAVED BY THE ENVIRONMENT, which is the second route Grok offers and the
+// difference from Codex's sibling. Without it the refusal would be emitted without knowing which event
+// it is for, and therefore in the strictest form.
+func TestTruncatedBodyRecoversEventAndDeniesInItsForm(t *testing.T) {
 	t.Parallel()
 
 	env := func(k string) string {
@@ -133,36 +133,36 @@ func TestUnCuerpoTruncadoRecuperaElEventoYDeniegaEnSuForma(t *testing.T) {
 		}
 		return ""
 	}
-	res := correr(t, `{"hookEventName":"pre_tool_`, ClientConfig{Env: env})
+	res := runHook(t, `{"hookEventName":"pre_tool_`, ClientConfig{Env: env})
 	if res.ExitCode != ExitDeny {
-		t.Fatalf("sin endpoint y con evento conocido se deniega con veto: %d", res.ExitCode)
+		t.Fatalf("without an endpoint and with a known event it is denied with a veto: %d", res.ExitCode)
 	}
 	if !strings.Contains(string(res.Stdout), `"decision":"deny"`) {
-		t.Fatalf("y en la forma que pre_tool_use honra: %s", res.Stdout)
+		t.Fatalf("and in the form that pre_tool_use honors: %s", res.Stdout)
 	}
-	// Sin la segunda vía, el mismo cuerpo no puede saber el evento y NO puede emitir el veto.
-	sinEnv := correr(t, `{"hookEventName":"pre_tool_`, ClientConfig{})
-	if sinEnv.ExitCode == ExitDeny && len(sinEnv.Stdout) > 0 {
-		t.Fatal("sin entorno no debería poder rendir la forma de pre_tool_use: la celda no mide el entorno")
+	// Without the second route, the same body cannot know the event and CANNOT emit the veto.
+	noEnv := runHook(t, `{"hookEventName":"pre_tool_`, ClientConfig{})
+	if noEnv.ExitCode == ExitDeny && len(noEnv.Stdout) > 0 {
+		t.Fatal("without the environment it should not be able to render the pre_tool_use form: the cell does not measure the environment")
 	}
 }
 
-// Las pistas de identidad y el portador viajan en cabeceras, y el token NUNCA en stdout/stderr.
-func TestElTokenViajaEnCabeceraYNoEnLaSalida(t *testing.T) {
+// Identity hints and the bearer travel in headers, and the token NEVER in stdout/stderr.
+func TestTokenTravelsInHeaderAndNotInOutput(t *testing.T) {
 	t.Parallel()
 
-	var visto http.Header
-	s := servidorQueContesta(t, 200, `{"verdict":"allow","event":"pre_tool_use"}`, &visto)
-	res := correr(t, cuerpoHerramienta, ClientConfig{
-		Endpoint: s.URL, Token: "t-secreto", Tenant: "acme", Agent: "a1",
+	var seen http.Header
+	s := answeringServer(t, 200, `{"verdict":"allow","event":"pre_tool_use"}`, &seen)
+	res := runHook(t, toolBody, ClientConfig{
+		Endpoint: s.URL, Token: "t-secret", Tenant: "acme", Agent: "a1",
 	})
-	if visto.Get("Authorization") != "Bearer t-secreto" {
-		t.Fatalf("el portador tiene que viajar en la cabecera: %q", visto.Get("Authorization"))
+	if seen.Get("Authorization") != "Bearer t-secret" {
+		t.Fatalf("the bearer has to travel in the header: %q", seen.Get("Authorization"))
 	}
-	if visto.Get(hdrTenant) != "acme" || visto.Get(hdrAgent) != "a1" {
-		t.Fatalf("las pistas de identidad no llegaron: %v", visto)
+	if seen.Get(hdrTenant) != "acme" || seen.Get(hdrAgent) != "a1" {
+		t.Fatalf("the identity hints did not arrive: %v", seen)
 	}
-	if strings.Contains(string(res.Stdout)+res.Stderr, "t-secreto") {
-		t.Fatal("el token no puede aparecer en la salida del proceso")
+	if strings.Contains(string(res.Stdout)+res.Stderr, "t-secret") {
+		t.Fatal("the token cannot appear in the process output")
 	}
 }

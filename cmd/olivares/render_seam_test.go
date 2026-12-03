@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -67,7 +67,7 @@ func TestTheCommandLayerBuildsItsRendererInOnePlace(t *testing.T) {
 	}
 	if len(found) != 1 || len(found["render.go"]) != 1 {
 		t.Fatalf("termrender.New is built at %v. The command layer builds its renderer in "+
-			"renderTo (render.go) and nowhere else: the colour and width decisions have to "+
+			"renderTo (render.go) and nowhere else: the color and width decisions have to "+
 			"have one place to be taught.", found)
 	}
 }

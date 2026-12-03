@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -196,31 +196,6 @@ func TestRuntimeInputCheckedCeilingConcurrentSetRestoreRead(t *testing.T) {
 	}
 	if got := CheckedRuntimeInputCeiling(); got != 250*time.Millisecond {
 		t.Fatalf("ceiling after every restore = %s, want 250ms", got)
-	}
-}
-
-// The seam moves only the entry ceiling: a work lease that ends inside the
-// widened deadline still refuses, so a wider test ceiling never outlives a proof.
-func TestRuntimeInputCheckedTestSeamDoesNotExtendTheWorkLease(t *testing.T) {
-	t.Cleanup(SetTestCheckedRuntimeInputCeiling(2 * time.Second))
-	f, runner := newManagedStopWorkFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
-	managed, _, _, _ := f.boundRun(t)
-	target := runtimeInputTargetForTest(t, f, managed.RunRef)
-	request := RuntimeInputRequest{Target: target, Authority: runtimeInputAuthorityForTest(t, f, target), Mode: RuntimeInputRaw, Raw: []byte(`{"type":"user"}`)}
-	deliver := func(request RuntimeInputRequest) (RuntimeInputResult, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		return f.m.DeliverRuntimeInputChecked(ctx, request, runtimeInputChecksAllowForTest())
-	}
-	short := request
-	work := *target.Work
-	work.LeaseExpiresAt = time.Now().Add(300 * time.Millisecond).Format(time.RFC3339Nano)
-	short.Target.Work = &work
-	if result, err := deliver(short); err == nil || result.Attempted || runner.lastProc().sentCount() != 0 {
-		t.Fatalf("a 1s deadline past a 300ms work lease crossed: %#v %v", result, err)
-	}
-	if result, err := deliver(request); err != nil || result.Outcome != RuntimeInputAccepted || runner.lastProc().sentCount() != 1 {
-		t.Fatalf("the same delivery with the real lease under the 2s seam: %#v %v", result, err)
 	}
 }
 

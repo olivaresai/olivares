@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -83,9 +83,9 @@ req() {
 PROD_REPO="olivaresai/olivares"
 PROD_OCI="ghcr.io/olivaresai/olivares"
 PROD_SOURCE="https://github.com/olivaresai/olivares"
-# Releases are bare MAJOR.MINOR. Prefixes, patches and suffixes are refused
-# before any publication permissions or credentials reach a mutating job.
-PROD_TAG_RE='^[0-9]+\.[0-9]+$'
+# Releases are bare MAJOR.MINOR.PATCH (MAJOR 1..25, no leading zeroes). Prefixes and suffixes are
+# refused before any publication permissions or credentials reach a mutating job.
+PROD_TAG_RE='^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 # Rehearsals use the same bare version in an isolated destination. Their mode,
 # injected tuple and publication/signing guards provide containment, not a suffix.
@@ -162,27 +162,27 @@ preprod)
 	want_tap="${want_repo%%/*}/homebrew-preprod"
 	# A preprod act rehearses the real release grammar in its isolated destination.
 	tag_re="$PROD_TAG_RE"
-	# ⛔ FIRMA IGUAL QUE PRODUCCIÓN: keyless, con log de transparencia. Y esto ES una
-	# decisión sobre una fuga pública, así que va razonada y no por omisión.
+	# SIGN THE SAME WAY AS PRODUCTION: keyless, with a transparency log. This decision
+	# about public disclosure is explicit and explained here.
 	#
-	# Mi primera versión ponía `key`+`no-tlog` para no escribir el nombre del repositorio de
-	# preprod en el log público de Rekor. Era INCOHERENTE, medido en este mismo árbol:
-	#   · `RUN_SLSA` es obligatorio — este script rehúsa `false` unas líneas más abajo, y el
-	#     workflow lo fija incondicionalmente;
-	#   · los jobs de provenance (`release.yml`, `provenance-binaries` / `provenance-image`) no
-	#     llevan valla de repositorio y usan `slsa-github-generator`, que firma keyless por
-	#     Fulcio y publica en Rekor.
-	# O sea que el nombre acaba en un log público de todas formas, por una vía que este mismo
-	# script hace obligatoria. El modo clave pagaba el precio entero y no compraba el beneficio.
+	# The first version used `key`+`no-tlog` to keep the rehearsal destination out of
+	# Rekor's public log. That was INCONSISTENT, as measured in this tree:
+	#   · `RUN_SLSA` is mandatory — this script refuses `false` below, and the
+	#     workflow sets it unconditionally;
+	#   · the provenance jobs (`release.yml`, `provenance-binaries` / `provenance-image`)
+	#     have no repository guard and use `slsa-github-generator`, which signs keylessly
+	#     through Fulcio and publishes in Rekor.
+	# The name therefore ends up in a public log through a route this script itself requires.
+	# Key mode incurred the full cost without providing the benefit.
 	#
-	# Y el precio era el acto completo, no una molestia: sin material de clave en `release.yml`
-	# (`cosign-verified.sh` rehúsa firmar), `promote-latest` verificando keyless lo que se firmó
-	# con clave, y `goreleaser` sin emitir el `.pem` que la fase 2 exige por fichero. Keyless
-	# arregla los tres a la vez y ensaya la ruta REAL, que es lo que la orden 36 pide.
+	# The cost was failure of the entire ceremony: `release.yml` has no key material
+	# (`cosign-verified.sh` refuses to sign), `promote-latest` verifies keylessly what was
+	# signed with a key, and `goreleaser` does not emit the per-file `.pem` required by phase 2.
+	# Keyless signing fixes all three and rehearses the actual route.
 	#
-	# LO QUE ESTO SIGNIFICA, DICHO PARA QUE NADIE SE SORPRENDA: un acto en preprod deja el
-	# nombre del repositorio que declara ese perfil en registros públicos y permanentes. No es evitable
-	# mientras SLSA sea obligatorio; es una consecuencia de ensayar el acto de verdad.
+	# A preprod ceremony leaves the name of the repository declaring that profile in
+	# permanent public records. This is unavoidable while SLSA is mandatory:
+	# it is a consequence of rehearsing the actual ceremony.
 	want_cosign_mode="keyless" want_tlog="true"
 	# The act is COMPLETE: the Docker-Hub-shaped copy goes to the child GHCR package and the
 	# cask goes to the preprod-only tap. Neither path carries a production credential.
@@ -209,7 +209,7 @@ case "$RELEASE_MODE" in
 production | preprod)
 	case "$RELEASE_TAG" in
 	v[0-9]*)
-		fail "tag '$RELEASE_TAG' carries a v prefix: release tags are bare MAJOR.MINOR (e.g. 1.0) under the release version policy (§C.4.3)"
+		fail "tag '$RELEASE_TAG' carries a v prefix: release tags are bare MAJOR.MINOR.PATCH (e.g. 1.0.0) under the release version policy (§C.4.3)"
 		;;
 	esac
 	;;
@@ -322,7 +322,7 @@ elif [ "$RELEASE_MODE" = "preprod" ]; then
 	# third pair by design, so contrasting it against the production row compares two
 	# ENVIRONMENTS: the mismatch is an artefact of subject, not an impersonation. The enterprise
 	# mirror learned this the hard way — the control was wired into its release step 10 on
-	# 2026-08-30 and blocked the release with rc=2 until ent#156 removed it.
+	# 2026-08-30 and blocked the release with rc=2 until it was removed.
 	#
 	# WHEN THIS COMES BACK: the day the table gains a preprod row, the contrast acquires a
 	# subject and this branch should call the control with OLIVARES_RELEASE_PROFILE=preprod,

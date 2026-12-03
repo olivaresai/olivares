@@ -1,19 +1,20 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api_test
 
 import (
-	"github.com/olivaresai/olivares/core/api"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/api"
 )
 
 func TestTOTPOpenAPIContract(t *testing.T) {
 	doc := api.OpenAPIDocument()
 	paths := doc["paths"].(map[string]any)
 	for _, route := range []struct{ method, path string }{
-		{"post", "/v1/auth/totp/enrol"}, {"post", "/v1/auth/totp/activate"}, {"post", "/v1/auth/totp/challenge"},
+		{"post", "/v1/auth/totp/enrol"}, {"post", "/v1/auth/totp/activate"}, {"post", "/v1/auth/totp/challenge"}, //nolint:misspell // API route, a user contract
 		{"get", "/v1/auth/totp/status"}, {"delete", "/v1/auth/totp"}, {"get", "/v1/auth/totp/policy"}, {"put", "/v1/auth/totp/policy"},
 		{"get", "/v1/users/{id}/totp"}, {"post", "/v1/users/{id}/totp/reset"},
 	} {

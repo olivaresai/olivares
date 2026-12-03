@@ -1,10 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { DRJob } from './types'
+import i18n, { LANGUAGE_CODES } from '@/lib/i18n'
+import './i18n'
 
 const stream = vi.hoisted(() => ({
   snapshot: undefined as ((job: DRJob) => void) | undefined,
@@ -17,6 +19,9 @@ vi.mock('@/features/shared/sse', () => ({
 }))
 import { JobProgress } from './job-progress'
 import { drKeys } from './api'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 function show(jobId: string) {
   const client = new QueryClient()
@@ -90,3 +95,58 @@ it.each([
     expect(onFinished).toHaveBeenCalledTimes(1)
   },
 )
+
+it.each(LANGUAGE_CODES)('names restore progress in %s', async (language) => {
+  const previous = i18n.language
+  // A language switch fetches that language's auth dictionary, which this view does
+  // not use. It answers empty, so the test reads nothing from the tree
+  // (src/test/disk-reads.ts).
+  const online = globalThis.fetch
+  const dictionaries = vi.spyOn(globalThis, 'fetch')
+  dictionaries.mockImplementation((input, init) => {
+    if (!/\/(i18n|locales)\//.test(String(input))) return online(input, init)
+    return Promise.resolve(new Response('{}'))
+  })
+  try {
+    await act(async () => {
+      await i18n.changeLanguage(language)
+    })
+    show('localized-restore')
+    const snapshot: DRJob = {
+      id: 'localized-restore',
+      kind: 'restore',
+      status: 'pending',
+      phase: 'preparing',
+      progress: 0,
+      created_at: '',
+    }
+    act(() => stream.snapshot?.(snapshot))
+    expect(screen.getByText(i18n.t('backups:job.status.pending'))).toBeVisible()
+    expect(
+      screen.getByText(i18n.t('backups:job.phases.preparing')),
+    ).toBeVisible()
+    act(() =>
+      stream.snapshot?.({
+        ...snapshot,
+        status: 'completed',
+        phase: 'restart_required',
+        progress: 100,
+      }),
+    )
+    expect(
+      screen.getByText(i18n.t('backups:job.phases.restart_required')),
+    ).toBeVisible()
+    expect(screen.queryByText('restart_required')).not.toBeInTheDocument()
+    expect(screen.getByRole('progressbar')).toHaveAccessibleName(
+      i18n.t('backups:job.progressAria', {
+        phase: i18n.t('backups:job.phases.restart_required'),
+        progress: 100,
+      }),
+    )
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage(previous)
+    })
+    dictionaries.mockRestore()
+  }
+})

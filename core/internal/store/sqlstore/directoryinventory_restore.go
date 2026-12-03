@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -70,12 +70,12 @@ func withInventoryRestoreAuthority(ctx context.Context, cfg store.Config, dsn st
 		if err != nil {
 			return fmt.Errorf("inventory restore: application connection unavailable")
 		}
-		defer appTx.Rollback()
+		defer func() { _ = appTx.Rollback() }() // after Commit it only reports sql.ErrTxDone
 		ownerTx, err := ownerDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			return fmt.Errorf("inventory restore: owner connection unavailable")
 		}
-		defer ownerTx.Rollback()
+		defer func() { _ = ownerTx.Rollback() }() // after Commit it only reports sql.ErrTxDone
 		app, err := dia.ConnRolePosture(ctx, appTx)
 		if err != nil {
 			return err

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,9 +24,9 @@ func strictErr(format string, args ...any) error {
 // characters, invalid escapes and non-canonical or unsafe numbers are refused. Numbers decode to
 // int64. Two differences, both refusals: max counts bytes rather than UTF-16 units, and invalid
 // UTF-8 or an unpaired surrogate escape is refused because it has no Go string form.
-func ParseStrictObject(data []byte, max int) (map[string]any, error) {
-	if len(data) > max {
-		return nil, strictErr("document exceeds %d bytes", max)
+func ParseStrictObject(data []byte, limit int) (map[string]any, error) {
+	if len(data) > limit {
+		return nil, strictErr("document exceeds %d bytes", limit)
 	}
 	if !utf8.Valid(data) {
 		return nil, strictErr("document is not valid UTF-8")
@@ -312,16 +312,16 @@ func RequireExactFields(obj map[string]any, required, optional []string) error {
 }
 
 // String returns a required non-empty string field of at most max bytes.
-func String(obj map[string]any, key string, max int) (string, error) {
+func String(obj map[string]any, key string, limit int) (string, error) {
 	s, ok := obj[key].(string)
-	if !ok || s == "" || len(s) > max {
+	if !ok || s == "" || len(s) > limit {
 		return "", strictErr("field %s must be a non-empty string", key)
 	}
 	return s, nil
 }
 
 // NullableString returns a field that is a string of at most max bytes or null. Absent is refused.
-func NullableString(obj map[string]any, key string, max int) (string, bool, error) {
+func NullableString(obj map[string]any, key string, limit int) (string, bool, error) {
 	v, present := obj[key]
 	if !present {
 		return "", false, strictErr("missing field %q", key)
@@ -330,23 +330,23 @@ func NullableString(obj map[string]any, key string, max int) (string, bool, erro
 		return "", false, nil
 	}
 	s, ok := v.(string)
-	if !ok || len(s) > max {
+	if !ok || len(s) > limit {
 		return "", false, strictErr("field %s must be a string or null", key)
 	}
 	return s, true, nil
 }
 
 // Int returns a required integer field within [min, MaxSafeInteger].
-func Int(obj map[string]any, key string, min int64) (int64, error) {
+func Int(obj map[string]any, key string, minimum int64) (int64, error) {
 	n, ok := obj[key].(int64)
-	if !ok || n < min {
-		return 0, strictErr("field %s must be an integer >= %d", key, min)
+	if !ok || n < minimum {
+		return 0, strictErr("field %s must be an integer >= %d", key, minimum)
 	}
 	return n, nil
 }
 
 // NullableInt returns a field that is an integer >= min or null. Absent is refused.
-func NullableInt(obj map[string]any, key string, min int64) (int64, bool, error) {
+func NullableInt(obj map[string]any, key string, minimum int64) (int64, bool, error) {
 	v, present := obj[key]
 	if !present {
 		return 0, false, strictErr("missing field %q", key)
@@ -355,8 +355,8 @@ func NullableInt(obj map[string]any, key string, min int64) (int64, bool, error)
 		return 0, false, nil
 	}
 	n, ok := v.(int64)
-	if !ok || n < min {
-		return 0, false, strictErr("field %s must be an integer >= %d or null", key, min)
+	if !ok || n < minimum {
+		return 0, false, strictErr("field %s must be an integer >= %d or null", key, minimum)
 	}
 	return n, true, nil
 }

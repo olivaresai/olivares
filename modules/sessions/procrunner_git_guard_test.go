@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,6 +64,16 @@ func hostLacksMounts(t *testing.T) bool {
 	return errors.Is(confine.WrapMounts(probe, confine.Mounts{Pin: []string{t.TempDir()}}), confine.ErrMountsUnavailable)
 }
 
+// requireSessionMounts skips t, or fails it under OLIVARES_TEST_REQUIRE_CONFINEMENT=1,
+// when this host gives a session no user and mount namespace.
+func requireSessionMounts(t *testing.T) {
+	t.Helper()
+	probe := &exec.Cmd{Path: "/bin/true", Args: []string{"/bin/true", confine.HelperArg, "--", "/bin/true"}}
+	if err := confine.WrapMounts(probe, confine.Mounts{Pin: []string{t.TempDir()}}); errors.Is(err, confine.ErrMountsUnavailable) {
+		confine.RequireConfined(t, err)
+	}
+}
+
 // withRemoteTrackingBranch gives the repository an origin and origin/main, so
 // that `git switch -c <name> origin/main` has an upstream to record.
 func withRemoteTrackingBranch(t *testing.T, repo string) {
@@ -97,9 +107,7 @@ func TestSessionCannotWriteGitHooksOrConfigButStillCommits(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if hostLacksMounts(t) {
-				t.Skip("this host gives a session no user and mount namespace; the next test covers it")
-			}
+			requireSessionMounts(t)
 			dir, data, hooks, linked := plant(t)
 			out, state := launchWorktreeSession(t, dir, data, PresetAsk, true, guardScript(linked))
 			got := lines(out)
@@ -141,12 +149,10 @@ func TestUnguardedSessionWritesGitHooksAndConfig(t *testing.T) {
 // A guard the launch cannot apply is a bug, not a host limit: it refuses the
 // launch before the program runs.
 func TestRelativeGuardPathRefusesTheLaunch(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + state.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	m := New(WithConfinement([]string{t.TempDir()}, true))
 	folder := t.TempDir()
-	_, _, _, release, err := (&procRunner{}).command(t.Context(), LaunchSpec{
+	_, _, _, release, err := (&procRunner{}).command(t.Context(), &LaunchSpec{
 		Program: "/bin/true", Dir: folder, Confinement: m.sessionConfinement(folder, nil, PresetAsk), ConfinementRequired: true,
 		ConfinementMounts: confine.Mounts{ReadOnly: []string{"relative/hooks"}},
 	})

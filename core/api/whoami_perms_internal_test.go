@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,7 +32,7 @@ func (catalogModule) APIRoutes(reg RouteRegistrar) {
 // It ALSO declares and routes an EMPTY permission. That is the only way the catalog's
 // empty-string skip can be shown to do anything: with no module emitting "", asserting
 // that the catalog does not contain it passes whether the skip is there or not.
-type searchModule struct{ catalogModule }
+type searchModule struct{}
 
 func (searchModule) APINamespace() string { return "searchmod" }
 func (searchModule) Permissions() []auth.Permission {

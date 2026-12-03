@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,8 +43,10 @@ func (s *Server) NewGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
 	// SLIs); then authentication; then — only in the HA leader-routing layout —
 	// the leader gate, so an invalid credential still reports Unauthenticated
 	// rather than Unavailable (the REST chain orders them the same way).
-	unary := []grpc.UnaryServerInterceptor{s.grpcMetricsUnaryInterceptor, s.grpcAuthInterceptor, s.grpcAuthorizationRecordingInterceptor}
-	stream := []grpc.StreamServerInterceptor{s.grpcMetricsStreamInterceptor, s.grpcStreamAuthInterceptor}
+	// The abandoned-request answer sits right inside the metrics, as on REST: every
+	// decision below it is asked under the context it marks.
+	unary := []grpc.UnaryServerInterceptor{s.grpcMetricsUnaryInterceptor, s.grpcAbandonedUnaryInterceptor, s.grpcAuthInterceptor, s.grpcAuthorizationRecordingInterceptor}
+	stream := []grpc.StreamServerInterceptor{s.grpcMetricsStreamInterceptor, s.grpcAbandonedStreamInterceptor, s.grpcStreamAuthInterceptor}
 	if s.leaderRouteGate {
 		unary = append(unary, s.grpcLeaderGateUnaryInterceptor)
 		stream = append(stream, s.grpcLeaderGateStreamInterceptor)
@@ -62,6 +64,32 @@ func (s *Server) NewGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(gs, hs)
 	return gs
+}
+
+// grpcAbandoned is the same answer on gRPC: Canceled, the code a call its client
+// canceled already has on the client's side.
+func grpcAbandoned(ctx context.Context, err error) error {
+	if err == nil || !auth.DecisionAbandoned(ctx) {
+		return err
+	}
+	switch status.Code(err) {
+	case codes.Internal, codes.Unknown, codes.Unimplemented, codes.DataLoss:
+		return err
+	}
+	return status.Error(codes.Canceled, "request_abandoned: request abandoned")
+}
+
+func (s *Server) grpcAbandonedUnaryInterceptor(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	ctx = auth.WithRequest(ctx)
+	defer auth.EndRequest(ctx)
+	resp, err := handler(ctx, req)
+	return resp, grpcAbandoned(ctx, err)
+}
+
+func (s *Server) grpcAbandonedStreamInterceptor(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	ctx := auth.WithRequest(ss.Context())
+	defer auth.EndRequest(ctx)
+	return grpcAbandoned(ctx, handler(srv, &wrappedServerStream{ServerStream: ss, ctx: ctx}))
 }
 
 // grpcAuthInterceptor authenticates the bearer token in request metadata and puts
@@ -105,15 +133,20 @@ func (s *Server) grpcAuthenticate(ctx context.Context) (context.Context, error) 
 		return nil, grpcError(auth.ErrUnauthenticated)
 	}
 	p, err := s.authr.Authenticate(ctx, strings.TrimSpace(token))
-	if errors.Is(err, store.ErrStoreUnavailable) {
-		// The credential could not be checked: Unavailable, not Unauthenticated
-		// (the REST half is middleware.go authenticate, the regression). The cause goes
-		// to the log, as writeError does for REST; the client sees the curated text.
+	if err != nil && !errors.Is(err, auth.ErrUnauthenticated) && !auth.DecisionAbandoned(ctx) {
+		// The credential could not be checked (a store outage, a busy SQLite
+		// writer, a deadline): Unavailable, not Unauthenticated (the REST half is
+		// middleware.go authenticate, the regression). The cause goes to the log,
+		// as writeError does for REST; the client sees the curated text.
+		err = uncheckableCredential(err)
 		s.log.Error("api: store unavailable", "code", "store_unavailable", "transport", "grpc", "err", err)
-		return nil, grpcError(err)
+		return nil, grpcErrorFor(ctx, err)
 	}
 	if err != nil {
 		return nil, grpcError(auth.ErrUnauthenticated)
+	}
+	if err := auth.RequireOwnPassword(p); err != nil { // no gRPC method changes a password
+		return nil, grpcErrorFor(ctx, err)
 	}
 	return s.withStepUpPolicy(withPrincipal(ctx, p)), nil
 }
@@ -213,8 +246,7 @@ func (s *Server) grpcAuthorizeResource(ctx context.Context, perm auth.Permission
 	// ever deny a reconnecting collector, never bound throughput. Returns errRateLimited
 	// -> codes.ResourceExhausted; the retry hint + advisory limits ride response metadata.
 	if s.rl != nil && perm != auth.PermIngestWrite {
-		key, tier := s.rlIdentityFor(p, tenant)
-		if rd := s.rl.Allow(ctx, key, tier, rlClassForPerm(perm)); !rd.OK {
+		if rd := s.rlAllow(ctx, s.rlIdentityFor(p, tenant), rlClassForPerm(perm)); !rd.OK {
 			_ = grpc.SetHeader(ctx, metadata.Pairs(
 				"retry-after", strconv.Itoa(rd.RetryAfter),
 				"ratelimit-limit", strconv.Itoa(rd.Limit),
@@ -254,7 +286,7 @@ func (g *grpcService) GetServerInfo(ctx context.Context, _ *apiv1.Empty) (*apiv1
 func (g *grpcService) ListAgents(ctx context.Context, req *apiv1.ListAgentsRequest) (*apiv1.ListAgentsResponse, error) {
 	p, tenant, err := g.s.grpcAuthorize(ctx, "agent:read", req.GetTenant())
 	if err != nil {
-		return nil, grpcError(err)
+		return nil, grpcErrorFor(ctx, err)
 	}
 	q := model.Query{Limit: int(req.GetLimit()), Cursor: req.GetCursor()}
 	if workspace, confined := p.ConfinedWorkspaceIn(tenant); confined {
@@ -274,7 +306,7 @@ func (g *grpcService) ListAgents(ctx context.Context, req *apiv1.ListAgentsReque
 		return nil
 	})
 	if err != nil {
-		return nil, grpcError(err)
+		return nil, grpcErrorFor(ctx, err)
 	}
 	return out, nil
 }
@@ -282,7 +314,7 @@ func (g *grpcService) ListAgents(ctx context.Context, req *apiv1.ListAgentsReque
 func (g *grpcService) GetAgent(ctx context.Context, req *apiv1.GetAgentRequest) (*apiv1.Agent, error) {
 	_, tenant, err := g.s.grpcAuthorizeEntity(ctx, "agent:read", req.GetTenant(), req.GetId())
 	if err != nil {
-		return nil, grpcError(err)
+		return nil, grpcErrorFor(ctx, err)
 	}
 	var out *apiv1.Agent
 	err = g.s.st.View(ctx, tenant, func(sc store.Scope) error {
@@ -294,7 +326,7 @@ func (g *grpcService) GetAgent(ctx context.Context, req *apiv1.GetAgentRequest) 
 		return nil
 	})
 	if err != nil {
-		return nil, grpcError(err)
+		return nil, grpcErrorFor(ctx, err)
 	}
 	return out, nil
 }
@@ -302,7 +334,7 @@ func (g *grpcService) GetAgent(ctx context.Context, req *apiv1.GetAgentRequest) 
 func (g *grpcService) CreateAgent(ctx context.Context, req *apiv1.CreateAgentRequest) (*apiv1.Agent, error) {
 	p, tenant, err := g.s.grpcAuthorize(ctx, "agent:write", req.GetTenant())
 	if err != nil {
-		return nil, grpcError(err)
+		return nil, grpcErrorFor(ctx, err)
 	}
 	var out *apiv1.Agent
 	err = g.s.st.Mutate(ctx, tenant, func(sc store.Scope) error {
@@ -319,7 +351,7 @@ func (g *grpcService) CreateAgent(ctx context.Context, req *apiv1.CreateAgentReq
 		return appendAudit(ctx, sc, p, "agent.create", "core.agent", created.ID)
 	})
 	if err != nil {
-		return nil, grpcError(err)
+		return nil, grpcErrorFor(ctx, err)
 	}
 	return out, nil
 }
@@ -334,8 +366,60 @@ func toPBAgent(a model.Agent) *apiv1.Agent {
 
 // grpcError maps an internal error to a gRPC status using the same status table
 // as REST (so the two surfaces never diverge), preserving not-found==other-tenant.
+// It is the form for an error that is no call's own (a fixed refusal); a handler that
+// answers its call with what a read returned asks grpcErrorFor.
 func grpcError(err error) error {
-	httpStatus, code := statusFor(err)
+	return grpcErrorFor(context.Background(), err)
+}
+
+// grpcErrorFor is grpcError for the call served under ctx, as writeError is for a REST
+// request: the table is asked with the call's context, so that a read its caller
+// canceled is Canceled and a cancellation under a caller who is still there stays the
+// Internal it is (statusForRequest).
+func grpcErrorFor(ctx context.Context, err error) error {
+	httpStatus, code := statusForRequest(ctx, err)
+	c := grpcCode(httpStatus, code)
+	var msg string
+	// this used to read `httpStatus >= 500 && httpStatus != 503`, which is the
+	// shape writeError carried until 2026-08-05 and this twin kept. It was wrong in
+	// BOTH directions, and the comment claiming "the same status table as REST (so
+	// the two surfaces never diverge)" was true of the status and false of the
+	// message:
+	//
+	//   - every honest-seam 501 was reported as "internal error", which is exactly
+	//     the muteness the 2026-08-05 fix removed from REST; and
+	//   - 503 echoed err.Error() VERBATIM, so a wrapped sentinel leaked its
+	//     wrapper's text. The property errors_honestseam_test.go proves for REST —
+	//     the message is keyed on the CODE and can never echo a wrapper — simply did
+	//     not hold on this surface.
+	//
+	// Use the same curated table, so a deliberate refusal reads the same on both
+	// surfaces and neither can leak. A genuine 500 still says nothing.
+	//
+	// Below 500 the message is writeError's (clientMessage), for the same reason: the
+	// chain's text carries whatever failed under the sentinel.
+	switch {
+	case httpStatus == http.StatusInternalServerError:
+		msg = "internal error"
+	case httpStatus > http.StatusInternalServerError:
+		if m, ok := honestSeamMessage[code]; ok {
+			msg = m
+		} else {
+			msg = humanisedCode(code)
+		}
+	default:
+		msg = clientMessage(ctx, err, code)
+	}
+	if errors.Is(err, errSetupRequired) {
+		c = codes.FailedPrecondition
+	}
+	return status.Error(c, code+": "+msg)
+}
+
+// grpcCode is the gRPC code of an HTTP status and its error code: the one table REST and
+// gRPC share, so a refusal reads the same on both surfaces (grpcErrorFor, and the folder
+// RPCs served by their REST twins, grpc_folders.go).
+func grpcCode(httpStatus int, code string) codes.Code {
 	var c codes.Code
 	switch httpStatus {
 	case http.StatusUnauthorized:
@@ -350,6 +434,12 @@ func grpcError(err error) error {
 		c = codes.InvalidArgument
 	case http.StatusTooManyRequests:
 		c = codes.ResourceExhausted
+	case http.StatusRequestTimeout:
+		// request_abandoned: the call's own caller canceled it (the table asked the
+		// call's context; an error's type alone never reaches this arm). Canceled is the
+		// code it has on the caller's side already; Internal counted it as a fault of
+		// the server's.
+		c = codes.Canceled
 	case http.StatusLocked:
 		// the tenant's service is withdrawn (store.ErrTenantSuspended), or a
 		// governance stop is engaged. A deliberate refusal, not a server fault —
@@ -375,34 +465,5 @@ func grpcError(err error) error {
 	default:
 		c = codes.Internal
 	}
-	msg := err.Error()
-	// this used to read `httpStatus >= 500 && httpStatus != 503`, which is the
-	// shape writeError carried until 2026-08-05 and this twin kept. It was wrong in
-	// BOTH directions, and the comment claiming "the same status table as REST (so
-	// the two surfaces never diverge)" was true of the status and false of the
-	// message:
-	//
-	//   - every honest-seam 501 was reported as "internal error", which is exactly
-	//     the muteness the 2026-08-05 fix removed from REST; and
-	//   - 503 echoed err.Error() VERBATIM, so a wrapped sentinel leaked its
-	//     wrapper's text. The property errors_honestseam_test.go proves for REST —
-	//     the message is keyed on the CODE and can never echo a wrapper — simply did
-	//     not hold on this surface.
-	//
-	// Use the same curated table, so a deliberate refusal reads the same on both
-	// surfaces and neither can leak. A genuine 500 still says nothing.
-	switch {
-	case httpStatus == http.StatusInternalServerError:
-		msg = "internal error"
-	case httpStatus > http.StatusInternalServerError:
-		if m, ok := honestSeamMessage[code]; ok {
-			msg = m
-		} else {
-			msg = humanisedCode(code)
-		}
-	}
-	if errors.Is(err, errSetupRequired) {
-		c = codes.FailedPrecondition
-	}
-	return status.Error(c, code+": "+msg)
+	return c
 }

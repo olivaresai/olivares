@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -555,8 +555,10 @@ func LogEffectiveConfig(log *slog.Logger, e EffectiveConfig) {
 
 // RetrievalConfig enables the in-process governed retrieval MCP surface.
 type RetrievalConfig struct {
-	Enabled bool   `json:"enabled"`
-	Scope   string `json:"scope"` // OAuth scope for retrieval tools (default "knowledge:retrieval:read")
+	Enabled           bool     `json:"enabled"`
+	Scope             string   `json:"scope"`              // OAuth scope for read retrieval tools (default "knowledge:retrieval:read")
+	WriteScope        string   `json:"write_scope"`        // OAuth scope for memory_put (default "knowledge:memory:write")
+	AllowedWorkspaces []string `json:"allowed_workspaces"` // Explicit workspace:<slug> allowlist for external MCP memory tools (empty denies workspace:* namespaces)
 }
 
 // DurableTasksConfig is the JSON-facing local route for MCP durable tasks.
@@ -623,6 +625,11 @@ type A2AInboundConfig struct {
 	RequireClientAttestation bool                    `json:"require_client_attestation"`
 	AttesterJWKS             json.RawMessage         `json:"attester_jwks"`
 	Routes                   []A2AInboundRouteConfig `json:"routes"`
+	// PublicURL is the address peers reach /a2a at through the operator's ingress.
+	// Set, the gateway publishes the Agent Card at /.well-known/agent-card.json.
+	PublicURL string `json:"public_url"`
+	// CardSigningJWK is a dedicated private JWK that signs the Agent Card (secret).
+	CardSigningJWK json.RawMessage `json:"card_signing_jwk"`
 }
 
 type A2AInboundRouteConfig struct {

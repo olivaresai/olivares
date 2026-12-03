@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -60,6 +60,14 @@ import (
 // agentExecBase is the API prefix every module in this plane mounts under.
 const agentExecBase = "/v1/m/"
 
+// The namespaces of the agent-execution groups whose 501 the transport words as the edition
+// refusal (their command files are withheld from the Community export with their commands).
+const (
+	recordingModule = "recording"
+	deployModule    = "deploy"
+	redteamModule   = "redteam"
+)
+
 // maxAgentExecBodySize bounds a response read into memory. These are registers,
 // scorecards, plans and timelines — kilobytes to a few megabytes. A body past
 // this is a bug or a hostile endpoint, not a large legitimate answer.
@@ -104,6 +112,20 @@ func (r agentExecResult) decode(into any) error {
 	return nil
 }
 
+// requireAgentExecTarget refuses a call this plane cannot address: it needs a server, a
+// token and a tenant, and names the flag or variable that is missing.
+func requireAgentExecTarget(resolved cliResolvedConfig) error {
+	switch {
+	case resolved.Server == "":
+		return missingCLIValueError("server", "--server", "OLIVARES_SERVER_URL", resolved)
+	case resolved.Token == "":
+		return missingCLIValueError("token", "--token", "OLIVARES_TOKEN", resolved)
+	case resolved.Tenant == "":
+		return missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
+	}
+	return nil
+}
+
 // do performs the request and classifies every failure exactly once.
 //
 // The unresolved-precondition branch is a USAGE error (exit 2), not a server
@@ -118,13 +140,8 @@ func (c agentExecCall) do(cmd *cobra.Command) (agentExecResult, error) {
 	if err != nil {
 		return agentExecResult{}, redactCoded(err, c.flags.token)
 	}
-	switch {
-	case resolved.Server == "":
-		return agentExecResult{}, missingCLIValueError("server", "--server", "OLIVARES_SERVER_URL", resolved)
-	case resolved.Token == "":
-		return agentExecResult{}, missingCLIValueError("token", "--token", "OLIVARES_TOKEN", resolved)
-	case resolved.Tenant == "":
-		return agentExecResult{}, missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
+	if err := requireAgentExecTarget(resolved); err != nil {
+		return agentExecResult{}, err
 	}
 	client, headers, err := cliTransport(cliTransportOptions{
 		Resolved:       resolved,
@@ -168,9 +185,11 @@ func (c agentExecCall) do(cmd *cobra.Command) (agentExecResult, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, rerr := readCLIHTTPResponse(resp, req, maxAgentExecBodySize+1, resp.StatusCode < 300, func(status int, body []byte) error {
-		if status == http.StatusNotImplemented &&
+		code := agentExecErrorCode(body)
+		if (status == http.StatusNotImplemented &&
 			(c.module == redteamModule || c.module == deployModule ||
-				(c.module == recordingModule && agentExecErrorCode(body) == "business_required")) {
+				(c.module == recordingModule && code == "business_required"))) ||
+			(status == http.StatusForbidden && c.module == recordingModule && code == "edition_required") {
 			return notInEdition()
 		}
 		return agentExecHTTPError(status, body)
@@ -307,7 +326,7 @@ func agentExecDenialMessage(body []byte) (string, bool) {
 	var env agentExecErrorEnvelope
 	if json.Unmarshal(body, &env) == nil && env.Error.Code == "step_up_required" {
 		return "Refused: your administrator requires an extra check (step-up) for this action " +
-			"(Settings > Security); your role is not the problem. Sign in again with that check in " +
+			"(Settings › Sign-in › Extra check for administrative actions); your role is not the problem. Sign in again with that check in " +
 			"the console, then retry (HTTP 403)", true
 	}
 	var op agentExecOpEnvelope
@@ -609,13 +628,13 @@ func patchString(cmd *cobra.Command, body map[string]any, flag, key, value strin
 	}
 }
 
-func patchInt64(cmd *cobra.Command, body map[string]any, flag, key string, value int64) {
+func patchInt64(cmd *cobra.Command, body map[string]any, flag, key string, value int64) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/cmd_orchestration.go
 	if cmd.Flags().Changed(flag) {
 		body[key] = value
 	}
 }
 
-func patchBool(cmd *cobra.Command, body map[string]any, flag, key string, value bool) {
+func patchBool(cmd *cobra.Command, body map[string]any, flag, key string, value bool) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/cmd_orchestration.go
 	if cmd.Flags().Changed(flag) {
 		body[key] = value
 	}

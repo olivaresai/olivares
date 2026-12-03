@@ -14,12 +14,12 @@ available there.
 
 **AI tools** (`/agent-tools`) installs tools and runs their own login flows.
 On a native engine, the default tool instance uses the engine user's own login;
-accounts signed in through Olivares remain separate instances. Select the
+accounts signed in through Olivares AI remain separate instances. Select the
 account you want to use. The account snapshot shows the email, plan, usage
 windows and models the tool reports. Missing values stay unavailable, and
 failed refreshes are marked stale.
 
-**API keys** on **Tools** (`/agent-tools`) holds API keys and local-model
+**Providers** (`/providers`, under **Tools**) holds API keys and local-model
 endpoints. Add and test the provider there, then use it from New session. A provider key and a tool
 subscription are different ways to connect. Ollama needs a reachable endpoint
 and a model, with no API key. See [Add a provider](/how-to/add-a-provider/).
@@ -42,15 +42,15 @@ the conversation, or enter it before pressing **Start**.
 
 A tool using a provider key uses its saved model or lets you select a model
 returned by the connection test. If the model is required but the test has not
-returned any, test the connection under **API keys** on **Tools** first. Claude Code can use
+returned any, test the connection on **Providers** first. Claude Code can use
 its native default model.
 
 For the README Compose installation, run the CLI inside the engine container.
-It finds the local engine and its certificate there. Sign in with the Olivares
+It finds the local engine and its certificate there. Sign in with the Olivares AI
 administrator account you created during setup, not your tool subscription.
 
 When using a provider key with a tool that requires a model, such as Codex,
-save a default under **API keys** on **Tools** before running `session start` below. If neither
+save a default on **Providers** before running `session start` below. If neither
 the provider nor the tool's profile has a configured model, append
 `--model <tested-model-id>` to the `session start` command, replacing the
 placeholder with a model ID returned
@@ -68,7 +68,7 @@ docker compose exec olivares olivares session start /project --name first-hour
 docker compose exec olivares olivares session send first-hour "Explain this project."
 ```
 
-For a native installation, run the same Olivares commands directly on the
+For a native installation, run the same Olivares AI commands directly on the
 engine host and replace `/project` with your project path. The client prints
 which tool and connection it chose. With several tools, select
 one using `--tool`; `--profile` selects an existing profile. Closing the client
@@ -122,7 +122,7 @@ eleventh.
 
 To install the console, use the browser's own **Install** or **Add to Home Screen** action.
 On Android, Chrome offers **Install app**. On an iPhone or iPad, notifications only work from
-the installed app: tap **Share**, then **Add to Home Screen**, open Olivares from the Home
+the installed app: tap **Share**, then **Add to Home Screen**, open Olivares AI from the Home
 Screen and turn the switch on there. The engine must be reached over HTTPS, which browsers
 require for installed apps and for push. With the engine’s built-in local certificate,
 the console keeps notifications in the open tab and skips Web Push. Use a trusted TLS
@@ -140,7 +140,7 @@ for open tabs and Settings says this device could not be registered.
 For an existing configured tool home, the **Provider profiles** tab of **Sessions**
 (`/sessions?tab=profiles`) lets an administrator register a profile and inspect
 launch readiness. A named account's profile and source bindings are also in its
-detail on **Tools**.
+detail on **AI tools**.
 The homes must exist on the execution host. Use **More options → Advanced launch
 options** in New session to select that profile. Binary overrides choose an
 executable; otherwise the engine tries the newest verified managed install,
@@ -175,11 +175,11 @@ not a certification or a claim that a model can police academic honesty.
 
 | Template | Session behavior |
 | --- | --- |
-| AIAS 1 — No AI | Refuses session launch and resume. |
-| AIAS 2 — Plan only tutor | Makes the session folder read-only; instructs the tutor to give hints and questions without code or a final answer. |
-| AIAS 3 — Scratch practice | Permits edits in a separately configured scratch workspace; attach the course folder read-only as described below. |
-| AIAS 4 — AI with review | Permits edits, asks the learner to review and attribute AI contributions, and requires conversation recording. |
-| AIAS 5 — Full AI | Permits full tool use within the session's filesystem boundary; run administration, governance approvals and conversation recording still apply. |
+| AIAS 1, No AI | Refuses session launch and resume. |
+| AIAS 2: Plan only tutor | Makes the session folder read-only; instructs the tutor to give hints and questions without code or a final answer. |
+| AIAS 3: Scratch practice | Permits edits in a separately configured scratch workspace; attach the course folder read-only as described below. |
+| AIAS 4: AI with review | Permits edits, asks the learner to review and attribute AI contributions, and requires conversation recording. |
+| AIAS 5: Full AI | Permits full tool use within the session's filesystem boundary; run administration, governance approvals and conversation recording still apply. |
 
 Select the template when starting a session. Template terms are applied by the
 server on launch and resume. An explicitly narrower permission choice is kept;
@@ -189,8 +189,11 @@ A default is not a ban on selecting another template or starting a session elsew
 
 For **Plan only tutor**, select the course folder. Native sessions use Linux
 Landlock; container sessions use a read-only workspace mount. The preset requires
-truncation protection: a native launch on a kernel older than Landlock ABI 3 is
-refused rather than permitting existing files to be truncated.
+truncation protection. Landlock ABI 3 or later (Linux 6.2) gives it; on an earlier
+ABI, such as Debian 12's Linux 6.1, the course folder is bound read-only in the
+session's own mount namespace. A host that can give neither refuses the launch
+rather than permitting existing files to be truncated, and `olivares doctor` names
+the step.
 
 For **Scratch practice**, register a separate, empty scratch folder as the
 workspace root (`root_path`, `mount_mode: "rw"`). Attach the course folder through

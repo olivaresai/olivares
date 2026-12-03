@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -64,18 +64,18 @@ done
 
 command -v git >/dev/null 2>&1 || cannot_look "no git on PATH"
 if ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"; then cd "$ROOT" || cannot_look "cannot enter $ROOT"; fi
-# ⛔ ANTES DEL «no he podido mirar», LA TERCERA RESPUESTA. En el arbol PUBLICADO
-# `commercial/` entero esta CURADO FUERA a proposito, asi que este directorio no esta
-# AUSENTE POR ERROR: la pata no tiene sujeto y nunca lo tendra alli. Un rc=2 es correcto
-# como «no he mirado» y es RUIDO como veredicto — y en el CI publico tumba el job entero
-# por una pata cuyo sujeto se curo a proposito. Se distingue con el clasificador de
-# hub-leg.sh —firma del generador MAS ausencia de todo camino hub-only—, nunca con un
-# fichero-marcador suelto, que es una contraseña que cualquier copia teclea. Misma
-# plantilla que test-cloud-roles-partial.sh:51 y check-int-12-no-land.sh:37.
+# ⛔ BEFORE THE «could not look», THE THIRD ANSWER. In the PUBLISHED tree
+# all of `commercial/` is CURATED OUT on purpose, so this directory is not
+# ABSENT BY ERROR: the leg has no subject and never will have one there. An rc=2 is correct
+# as «I did not look» and is NOISE as a verdict, and in the public CI it takes down the whole job
+# for a leg whose subject was curated out on purpose. It is told apart with
+# hub-leg.sh's classifier (the generator's signature PLUS the absence of any hub-only path), never with a
+# loose marker file, which is a password that any copy types. Same
+# template as test-cloud-roles-partial.sh:51 and check-overlay-pin-no-regress.sh:37.
 #
-# Y SOLO PARA EL SUJETO POR DEFECTO: si alguien apunto la pata a OTRO directorio (por
-# `--dir` o por el entorno) y ese no esta, eso es un error suyo y sigue siendo rc=2.
-# Ampararlo bajo el mismo rc=0 convertiria la excepcion en un comodin.
+# And ONLY FOR THE DEFAULT SUBJECT: if someone pointed the leg at ANOTHER directory (through
+# `--dir` or the environment) and that one is not there, that is their error and it is still rc=2.
+# Covering it under the same rc=0 would turn the exception into a wildcard.
 if [ ! -d "$DIR" ] && [ "$DIR" = "$DIR_POR_DEFECTO" ] \
    && [ "$(bash "${ROOT:-.}/scripts/hub-leg.sh" --classify --root "${ROOT:-.}" 2>/dev/null)" = "public" ]; then
 	say "check-d1-migrations: SCOPED — public export; commercial/ is curated out of the"

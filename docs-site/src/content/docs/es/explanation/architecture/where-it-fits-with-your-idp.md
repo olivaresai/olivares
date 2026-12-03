@@ -33,15 +33,15 @@ explica exactamente dónde se sitúa la juntura.
 - **Los humanos** se autentican a través de **tu** IdP. Olivares AI se integra con
   **SSO y SCIM** estándar para las cuentas de operador y el mapeo de grupo a rol; no
   almacena credenciales ni se convierte en un segundo directorio.
-  → [Identidad SSO y SCIM](/es/how-to/connectors/sso-scim-identity/)
-- **Los agentes** obtienen su identidad de los registros que ya adoptaste. Olivares
+  → Identidad SSO y SCIM (Olivares AI Business)
+- **Los agentes** obtienen su identidad de los registros que ya adoptaste. Olivares AI
   AI federa esos rosters **en modo solo lectura** sobre un roster interno **SPIFFE/WIF**,
   de modo que cada acceso observado pueda ligarse a una identidad gobernada y con nombre, en lugar de un
   proceso anónimo.
 
 ## Qué hace en realidad la federación de identidad de agentes
 
-El control plane incluye conectores de roster de solo lectura para los registros de identidad de agentes en
+El servidor incluye conectores de roster de solo lectura para los registros de identidad de agentes en
 disponibilidad general, cada uno verificado contra su fuente primaria y **deny-closed** (sin
 credencial → roster vacío, nunca un error fantasma):
 
@@ -71,7 +71,7 @@ orientado al diseño — no los difuminamos.
 ## ID-JAG, XAA y autenticación de cliente basada en SPIFFE
 
 Los estándares enterprise para el acceso de agentes *delegado y atribuible* están
-convergiendo, y el control plane está construido para cabalgarlos en lugar de inventar el
+convergiendo, y el servidor está construido para cabalgarlos en lugar de inventar el
 suyo propio:
 
 - **ID-JAG** (Identity Assertion JWT Authorization Grant) y **XAA** (Cross-App
@@ -98,8 +98,7 @@ suyo propio:
   de este registro, propiedad de este humano, está usando un acceso que la política nunca
   concedió."
 - Como la federación es de solo lectura y self-hosted, esa correlación no requiere una
-  transferencia impuesta: no hay telemetría obligatoria ni egreso del plano de control de
-  forma predeterminada. Solo cruza tu perímetro lo que **tú** configuras para que lo cruce:
+  transferencia impuesta: no hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada. Solo cruza tu perímetro lo que **tú** configuras para que lo cruce:
   llamadas a tus API de modelos, las salidas SIEM/webhook que conectas y un proveedor
   externo de embeddings si aprovisionas uno.
 
@@ -107,5 +106,3 @@ suyo propio:
 
 - [Agente / Identidad / NHI](/es/reference/glossary/#identidad--nhi) — las definiciones
   del glosario.
-- [vs torres de control de IA](/es/explanation/positioning/vs-control-towers/) — la
-  integración bidireccional con los planos de administración del ecosistema.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,12 +20,12 @@ import (
 const reapWindow = 5 * time.Second
 
 // runProbe executes spec in its own process group. The group, not just the
-// child, is signalled: a tool that spawns helpers and ignores SIGTERM is still
+// child, is signaled: a tool that spawns helpers and ignores SIGTERM is still
 // collected, and a grandchild holding the output pipe cannot wedge the wait.
 func runProbe(ctx context.Context, spec probeSpec) (ProbeReport, error) {
 	out := &cappedBuffer{}
-	// The context passed to exec is never cancelled by us: escalation is done by
-	// hand below so the GROUP is signalled. Only the caller's ctx propagates.
+	// The context passed to exec is never canceled by us: escalation is done by
+	// hand below so the GROUP is signaled. Only the caller's ctx propagates.
 	cmd, err := newProbeCmd(context.WithoutCancel(ctx), spec, out)
 	if err != nil {
 		return ProbeReport{}, refuse(KindProbeFailed, "confine the probe of %s: %w", spec.Exe, err)
@@ -75,7 +75,7 @@ func runProbe(ctx context.Context, spec probeSpec) (ProbeReport, error) {
 	rep := report(waitErr)
 	if timedOut {
 		if ctx.Err() != nil {
-			return rep, refuse(KindProbeFailed, "probe of %s cancelled: %v", spec.Exe, ctx.Err())
+			return rep, refuse(KindProbeFailed, "probe of %s canceled: %v", spec.Exe, ctx.Err())
 		}
 		return rep, refuse(KindProbeFailed, "%s did not exit within its %s budget and was terminated (output: %q)", spec.Exe, spec.Budget, probeOutputExcerpt(out.String()))
 	}

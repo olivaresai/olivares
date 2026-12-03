@@ -1,34 +1,37 @@
 ---
 title: Docker でデプロイする
 description: >-
-  Docker Hub からイメージをプルして検証し、control plane を Docker で本番運用する ──
+  Docker Hub からイメージをプルして検証し、Olivares AI を Docker で本番運用する ──
   堅牢化したシングルノード SQLite、マルチテナント Postgres、スケジュール済み DR バックアップ、
   リバースプロキシによる TLS 終端、アップグレード、ダイジェスト固定。
 ---
 
-> デプロイ用パッケージは Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Enterprise が必要です。
+> デプロイ用パッケージは Olivares AI Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Olivares AI Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Olivares AI Enterprise が必要です。
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
 
-このガイドは、Olivares AI の control plane を Docker で本番運用に投入するエンジニアと SRE 向けです。
+このガイドは、Olivares AI を Docker で本番運用に投入するエンジニアと SRE 向けです。
 製品全体は単一のイメージ ── Web UI を組み込んだエンジン ── なので、
 単一ホストで外部依存なしに SQLite トポロジを実行でき、必要なときには Postgres オーバーライドで
-マルチテナントトポロジを構成できます。コンテナイメージは Debian 13 slim（エージェントツール用の Node.js 24 を含む）を
-ベースとし、非 root ユーザーとして実行されます。どの経路でも同じセキュアなデフォルトを維持します:
+マルチテナントトポロジを構成できます。コンテナイメージは Olivares AI Server と同じ AlmaLinux 10（エージェントツール用の Node.js 24 を含む）を
+ベースとし、非 root ユーザーとして実行されます。amd64 では x86-64-v2 に対応した CPU が必要です。
+2009 年ごろ以降の 64 ビットの Intel・AMD プロセッサーはすべて対応しています。それより古いプロセッサーと、
+仮想マシンの CPU モデル qemu64 と kvm64 はサポートされないため、仮想マシンにはホストの CPU モデルか
+x86-64-v2 を与えてください。対応していない CPU で起動すると、コンテナは理由を表示して停止します。どの経路でも同じセキュアなデフォルトを維持します:
 デフォルト認証情報なし、ワンタイムのセットアップトークン、TLS デフォルト有効、
 そして TLS はデフォルトで有効です。ホストポートはすべてのインターフェースに公開されます —
 これはサーバーだからです。下記のように意図して制限してください。
 
 <!-- release -->
-:::note[Olivares 0.9]
-次のリリースは `0.9` で、GitHub ではまだ公開されていません。以下のコマンドは予定されている成果物を示します。公開まではソースからビルドし、公開後も使用前に各成果物を検証してください。観測した公開状況は `docs/releases/0.9-install-surfaces.json` に記録されています。
+:::note[Olivares AI 1.0.0]
+Olivares AI `1.0.0` のコンテナーイメージと署名・チェックサム証明は Docker Hub および GHCR に公開されています。本番利用前に取得したダイジェストを検証してください。
 :::
 <!-- /release -->
 
 すべてのデプロイ選択肢とそのデフォルトを俯瞰する判断ページについては、
-[control plane をセルフホストする](/how-to/self-hosting/) を参照してください。
+[Olivares AI をセルフホストする](/how-to/self-hosting/) を参照してください。
 切り離されたサイトについては
 [エアギャップ環境にインストールする](/how-to/air-gap-install/) を、
 スケールアウトについては下記の Kubernetes/Helm 経路を参照してください。
@@ -39,7 +42,7 @@ description: >-
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:0.9
+docker pull docker.io/olivaresai/olivares:1.0.0
 ```
 <!-- /release -->
 
@@ -47,11 +50,11 @@ docker pull docker.io/olivaresai/olivares:0.9
 バックアップ兼ビルドレジストリとして使われます。Docker Hub は**匿名**プルにレート制限を課しますが、
 ghcr.io は公開イメージの匿名プルにレート制限を課しません。CI ノードや大規模なフリートが上限に達した
 場合は `docker login` するか、ghcr.io の座標に切り替えてください。タグには **先頭に `v` が付きません**: <!-- release -->
-`:0.9`<!-- /release --> はリリースを固定し、`:latest` は浮動、<!-- release -->`:0.9-fips`<!-- /release --> / <!-- release -->`:0.9-stig`<!-- /release --> は
+`:1.0.0`<!-- /release --> はリリースを固定し、`:latest` は浮動、<!-- release -->`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release --> は
 堅牢化されたバリアントです。ベースと `:latest` タグはマルチアーキ
 （`linux/amd64`、`linux/arm64`）で、`fips`/`stig` は `amd64` 専用です。
 
-control plane はセキュリティ製品なので、実行前に検証してください。署名は **キーレス**
+Olivares AI は自分のホスト上で動くので、実行前に検証してください。署名は **キーレス**
 （Sigstore）で、プロジェクトの GitHub Actions アイデンティティに対して行われ、どちらの
 レジストリに対しても同一に機能します ── 署名とアテステーションは `cosign copy` で
 Docker Hub にコピーされるため、ダイジェストは同じです:
@@ -59,14 +62,14 @@ Docker Hub にコピーされるため、ダイジェストは同じです:
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:0.9")"
+DIGEST="$(crane digest "$IMAGE:1.0.0")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 <!-- /release -->
@@ -87,18 +90,22 @@ cosign verify-attestation "$REF" --type spdxjson \
 
 <!-- release -->
 ```bash
-docker volume create olivares-data
-docker run --rm --entrypoint cat docker.io/olivaresai/olivares:0.9 \
-  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json
-apparmor=
+docker volume create olivares-data &&
+docker pull docker.io/olivaresai/olivares:1.0.0 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+cosign verify "$img" \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
+docker run --rm --entrypoint cat "$img" \
+  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
+apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat docker.io/olivaresai/olivares:0.9 /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
+    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
-fi
-
-docker run -d --name olivares \
+fi &&
+docker run -d --restart unless-stopped --name olivares \
   --hostname olivares \
   --user 65532:65532 \
   --read-only \
@@ -106,10 +113,13 @@ docker run -d --name olivares \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   --security-opt seccomp=olivares-sessions.json $apparmor \
+  --security-opt systempaths=unconfined \
+  --device /dev/net/tun \
   -v olivares-data:/var/lib/olivares \
+  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
   -p 8443:8443 \
   -p 8444:8444 \
-  docker.io/olivaresai/olivares:0.9 \
+  "$img" \
   serve \
     --listen=0.0.0.0:8443 \
     --grpc-listen=0.0.0.0:8444 \
@@ -118,6 +128,8 @@ docker run -d --name olivares \
 ```
 <!-- /release -->
 
+ブロックは、いま取得したダイジェストを cosign で検証し、検証に失敗すると停止します（cosign のインストールが必要です）。その後、タグではなくそのダイジェストでイメージを実行します。
+
 | フラグ | 理由 |
 |---|---|
 | `--user 65532:65532` | イメージに焼き込まれた非 root の `nonroot` UID として実行する |
@@ -125,8 +137,11 @@ docker run -d --name olivares \
 | `--tmpfs /tmp` | 書き込み可能なスクラッチ tmpfs。rootfs が読み取り専用のため必須 |
 | `--cap-drop ALL` | エンジンは Linux capability を一切必要としない |
 | `--security-opt no-new-privileges` | setuid バイナリ経由の権限昇格をブロックする |
-| `--security-opt seccomp=olivares-sessions.json $apparmor` | 最初のコマンドがイメージから読み取るセッション用 seccomp プロファイル: Docker の既定に、セッションがツールを閉じ込めるユーザー・ネットワーク・マウント名前空間を加えたもの（Debian 13 や Ubuntu 24.04 以降など AppArmor がユーザー名前空間を制御するホストでは、`$apparmor` がブロックの読み込むセッション用 AppArmor プロファイルも選択する） |
+| `--security-opt seccomp=olivares-sessions.json $apparmor` | 最初のコマンドがイメージから読み取るセッション用 seccomp プロファイル: Docker の既定に、セッションがツールを閉じ込めるユーザー・ネットワーク・マウント・PID・IPC 名前空間を加えたもの（Debian 13 や Ubuntu 24.04 以降など AppArmor がユーザー名前空間を制限するホストでは、`$apparmor` がブロックの読み込むセッション用 AppArmor プロファイルも選択する） |
+| `--security-opt systempaths=unconfined` | 2 人以上のサーバーでは、セッションは専用の `/proc` をマウントする。Docker がコンテナの `/proc` のエントリを覆っている間、カーネルはこれを拒否する。このオプションがないとそのセッションは起動せず、拒否メッセージにこのオプション名が出る。Docker が覆わなくなったパスは、セッション用 AppArmor プロファイルが拒否する（[測定結果](https://github.com/olivaresai/olivares/blob/main/SECURITY.md)） |
+| `--device /dev/net/tun` | セッションから組織ネットワークへの経路に必要な TUN デバイス（イメージ内の pasta が各セッションに独自のネットワークを与えます）。ない場合、セッションはプロキシ経由の HTTP と HTTPS にしか届かず、SSH 経由の Git やネットワーク上のデータベースは応答しません |
 | `-v olivares-data:/var/lib/olivares` | データディレクトリを永続化する（[§5](#5-運用上の注記) を参照） |
+| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` は、ほかのマシンから開くアドレスです。コンテナー内のサーバーにはコンテナー自身の名前とアドレスしか見えないため、証明書、表示するアドレス、パスキーはこの設定に従います。`hostname -f` はこのホストの完全な名前、つまりパッケージが表示するものと同じ名前を返します。別の名前でサーバーに接続する場合は、その名前を、最初の `-p` が公開するポートとともに指定してください。 |
 | `-p 8443:8443` | HTTPS（REST + Web UI）を **すべてのホストインターフェース** に公開する |
 | `-p 8444:8444` | gRPC（取り込み / ControlPlane API）をすべてのホストインターフェースに公開する |
 
@@ -138,7 +153,7 @@ docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
 
 curl -fsS -k -X POST https://127.0.0.1:8443/v1/setup \
   -H 'Content-Type: application/json' \
-  -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+  -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 ```
 
 `-k` は、エンジンが初回起動時に発行する自己署名証明書を受け入れます。リバースプロキシ
@@ -151,6 +166,8 @@ curl -fsS -k -X POST https://127.0.0.1:8443/v1/setup \
 配線した Compose スタックが同梱されています:
 
 ```bash
+grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+  printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
 docker compose -f deploy/compose/docker-compose.yml up -d
 
 # Where the console answers, and whether first setup is still pending:
@@ -167,7 +184,9 @@ docker compose -f deploy/compose/docker-compose.yml down
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-ベースファイルはイメージを `docker.io/olivaresai/olivares:latest`（Docker Hub）にデフォルト設定します。
+`printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前で、パッケージが表示するものと同じです。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
+
+ベースファイルはイメージを <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release -->（Docker Hub）にデフォルト設定します。
 検証可能な本番デプロイでは、`deploy/compose/.env` の `OLIVARES_IMAGE` を
 ダイジェスト固定の参照に設定してください（[§8](#8-本番ではダイジェストで固定する) を参照）。
 データは `olivares-data` ボリュームに永続化されます。
@@ -340,7 +359,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. 本番ではダイジェストで固定する
 
-可変タグ（<!-- release -->`:0.9`<!-- /release -->、`:latest`）は評価用です。本番では検証した **ダイジェスト** を固定してください ──
+可変タグ（<!-- release -->`:1.0.0`<!-- /release -->、`:latest`）は評価用です。本番では検証した **ダイジェスト** を固定してください ──
 ダイジェストは不変であり、まさにあなたが承認したものです:
 
 ```bash
@@ -356,5 +375,5 @@ OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
 スケールアウトとマルチノードには `./business-chart` の Helm チャートを使い、
 公開イメージを digest で固定してください。チャートの OCI 公開は未検証です（`publication-unverified`：このリポジトリから公開されたことはなく、レジストリ側は観測できません）。
 ソースからのコマンドについては
-[control plane をセルフホストする](/how-to/self-hosting/) を、完全に切り離されたサイトについては
+[Olivares AI をセルフホストする](/how-to/self-hosting/) を、完全に切り離されたサイトについては
 [エアギャップ環境にインストールする](/how-to/air-gap-install/) を参照してください。

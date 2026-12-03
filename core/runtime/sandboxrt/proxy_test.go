@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -53,12 +53,12 @@ func TestEgressDenyAllRefusesEverything(t *testing.T) {
 	defer func() { _ = p.Close() }()
 
 	// Forward HTTP through the proxy ⇒ 403.
-	code := forwardGET(t, p.Addr(), "http://"+net.JoinHostPort(host, strconv.Itoa(port))+"/")
+	code := forwardGET(t, p.authority(), "http://"+net.JoinHostPort(host, strconv.Itoa(port))+"/")
 	if code != http.StatusForbidden {
 		t.Fatalf("deny-all forward GET = %d, want 403", code)
 	}
 	// CONNECT tunnel through the proxy ⇒ 403, tunnel never opened.
-	if status := connectStatus(t, p.Addr(), net.JoinHostPort(host, strconv.Itoa(port))); status != http.StatusForbidden {
+	if status := connectStatus(t, p.authority(), net.JoinHostPort(host, strconv.Itoa(port))); status != http.StatusForbidden {
 		t.Fatalf("deny-all CONNECT = %d, want 403", status)
 	}
 	if _, denied := p.counts(); denied != 2 {
@@ -88,11 +88,11 @@ func TestEgressAllowlistPermitsExactTarget(t *testing.T) {
 	}
 	defer func() { _ = p.Close() }()
 
-	code := forwardGET(t, p.Addr(), "http://"+net.JoinHostPort(host, strconv.Itoa(port))+"/")
+	code := forwardGET(t, p.authority(), "http://"+net.JoinHostPort(host, strconv.Itoa(port))+"/")
 	if code != http.StatusOK {
 		t.Fatalf("allowed forward GET = %d, want 200", code)
 	}
-	if status := connectStatus(t, p.Addr(), net.JoinHostPort(host, strconv.Itoa(port))); status != http.StatusOK {
+	if status := connectStatus(t, p.authority(), net.JoinHostPort(host, strconv.Itoa(port))); status != http.StatusOK {
 		t.Fatalf("allowed CONNECT = %d, want 200 (Connection Established)", status)
 	}
 	if allowed, _ := p.counts(); allowed != 2 {
@@ -109,7 +109,7 @@ func TestEgressPortScope(t *testing.T) {
 	defer func() { _ = p.Close() }()
 	// A different port on the same host is denied.
 	other := port + 1
-	if status := connectStatus(t, p.Addr(), net.JoinHostPort(host, strconv.Itoa(other))); status != http.StatusForbidden {
+	if status := connectStatus(t, p.authority(), net.JoinHostPort(host, strconv.Itoa(other))); status != http.StatusForbidden {
 		t.Fatalf("off-port CONNECT = %d, want 403", status)
 	}
 }
@@ -178,7 +178,7 @@ func TestForwardDialsPinnedIPNoReResolve(t *testing.T) {
 	}
 	defer func() { _ = p.Close() }()
 
-	code := forwardGET(t, p.Addr(), "http://pinned.test:"+strconv.Itoa(port)+"/")
+	code := forwardGET(t, p.authority(), "http://pinned.test:"+strconv.Itoa(port)+"/")
 	if code != http.StatusOK {
 		t.Fatalf("pinned forward GET = %d, want 200", code)
 	}
@@ -201,7 +201,7 @@ func TestTunnelTornDownOnClose(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 	target := net.JoinHostPort(host, strconv.Itoa(port))
-	_, _ = conn.Write([]byte("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n\r\n"))
+	_, _ = conn.Write([]byte("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + proxyCredential(p.authority()) + "\r\n"))
 	br := bufio.NewReader(conn)
 	// Consume the FULL CONNECT response (status + blank line) so the buffer is empty.
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
@@ -218,7 +218,8 @@ func TestTunnelTornDownOnClose(t *testing.T) {
 
 // --- helpers ---------------------------------------------------------------------
 
-// forwardGET issues a GET through the proxy and returns the status code.
+// forwardGET issues a GET through the proxy at authority (the job's credential at its
+// address, as a guest is given it) and returns the status code.
 func forwardGET(t *testing.T, proxyAddr, target string) int {
 	t.Helper()
 	pu, _ := url.Parse("http://" + proxyAddr)
@@ -231,16 +232,21 @@ func forwardGET(t *testing.T, proxyAddr, target string) int {
 	return resp.StatusCode
 }
 
-// connectStatus issues a raw CONNECT to the proxy and returns the HTTP status of
-// the proxy's response line (200 ⇒ tunnel established, 403 ⇒ denied).
-func connectStatus(t *testing.T, proxyAddr, target string) int {
+// connectStatus issues a raw CONNECT, with the job's credential, to the proxy at
+// authority and returns the HTTP status of the proxy's response line (200 ⇒ tunnel
+// established, 403 ⇒ denied).
+func connectStatus(t *testing.T, authority, target string) int {
 	t.Helper()
-	conn, err := net.Dial("tcp", proxyAddr)
+	u, err := url.Parse("http://" + authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.Dial("tcp", u.Host)
 	if err != nil {
 		t.Fatalf("dial proxy: %v", err)
 	}
 	defer func() { _ = conn.Close() }()
-	_, _ = conn.Write([]byte("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n\r\n"))
+	_, _ = conn.Write([]byte("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + proxyCredential(authority) + "\r\n"))
 	br := bufio.NewReader(conn)
 	line, err := br.ReadString('\n')
 	if err != nil {
@@ -299,4 +305,14 @@ type fakeResolverFunc func(host string) ([]net.IP, error)
 
 func (f fakeResolverFunc) lookupIP(_ context.Context, host string) ([]net.IP, error) {
 	return f(host)
+}
+
+// proxyCredential is the Proxy-Authorization header line an HTTP client sends for the
+// credential in authority (sandbox:<key>@host:port).
+func proxyCredential(authority string) string {
+	u, _ := url.Parse("http://" + authority)
+	password, _ := u.User.Password()
+	req := &http.Request{Header: http.Header{}}
+	req.SetBasicAuth(u.User.Username(), password)
+	return "Proxy-Authorization: " + req.Header.Get("Authorization") + "\r\n"
 }

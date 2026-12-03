@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,6 +64,9 @@ func TestRecipeInvocationsResolve(t *testing.T) {
 				continue
 			}
 			checked++
+			if withheldInThisBuild(invocation) {
+				continue // a command this build does not carry: it only refuses (edition_withheld_cmds.go)
+			}
 			verifyInvocation(t, root, page.path, invocation)
 		}
 		// A guard on the guard. Without it, a fence-marker change (or a rename of the
@@ -98,14 +101,16 @@ func fencedLines(doc string) []string {
 
 // TestRecipeDocIsReachable fails when the recipes page stops being referenced from
 // the place an operator lands. A runbook nothing links to is a file, not a runbook;
-// this is the cheapest possible check that the link survives a docs reshuffle.
+// this is the cheapest possible check that the link survives a docs reshuffle. INSTALL.md
+// shows only the qualified install methods; an operator who has installed lands on the
+// CLI reference, whose first-week recipes link the page.
 func TestRecipeDocIsReachable(t *testing.T) {
-	const from = "../../INSTALL.md"
+	const from = "../../docs-site/src/content/docs/reference/cli.md"
 	raw, err := os.ReadFile(filepath.Clean(from))
 	if err != nil {
 		t.Fatalf("read %s: %v", from, err)
 	}
 	if !strings.Contains(string(raw), "docs/CLI-RECIPES-BY-OUTCOME.md") {
-		t.Errorf("%s no longer links docs/CLI-RECIPES-BY-OUTCOME.md — the recipes are unreachable from the install path", from)
+		t.Errorf("%s no longer links docs/CLI-RECIPES-BY-OUTCOME.md — the recipes are unreachable from the CLI reference", from)
 	}
 }

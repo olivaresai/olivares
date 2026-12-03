@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -145,13 +145,24 @@ func (r *Runtime) startModules(ctx context.Context) {
 	}
 }
 
+// Pausable is a module with background work of its own (a sweep, a worker) that it
+// begins in Start. While the module is turned off in a running engine that work
+// pauses, and it resumes when the module is turned on again; Stop still runs once,
+// at shutdown. Pause returns when the work has stopped, so nothing of the module is
+// left running while it is off.
+type Pausable interface {
+	Pause(ctx context.Context) error
+	Resume(ctx context.Context) error
+}
+
 // SetModuleActive turns a registered module on or off while the runtime runs, so a
 // node changes the modules it runs without a restart. Turning a module on delivers
 // the events it subscribed to in Init and, the first time, starts it; turning it off
 // stops its event delivery and leaves it initialized for direct calls, as a dormant
 // module is. It is not stopped: Stop runs once, at shutdown, for a module that ever
-// started. Changing a module to the state it is in is a no-op.
-func (r *Runtime) SetModuleActive(_ context.Context, name string, active bool) error {
+// started. A started module that is Pausable pauses its background work while off and
+// resumes it when turned on again. Changing a module to the state it is in is a no-op.
+func (r *Runtime) SetModuleActive(ctx context.Context, name string, active bool) error {
 	r.reloadMu.Lock()
 	defer r.reloadMu.Unlock()
 
@@ -171,6 +182,10 @@ func (r *Runtime) SetModuleActive(_ context.Context, name string, active bool) e
 		return fmt.Errorf("%w: %q", ErrModuleNotFound, name)
 	}
 	host, status, needsStart := reg.host, reg.status, reg.dormant && !reg.liveStarted
+	pausable, _ := reg.mod.(Pausable)
+	if needsStart {
+		pausable = nil // never started: no work of its own to pause or resume
+	}
 	runCtx := r.runCtx
 	r.mu.Unlock()
 
@@ -181,7 +196,19 @@ func (r *Runtime) SetModuleActive(_ context.Context, name string, active bool) e
 		return nil
 	}
 	if !active {
+		// Pause first: a module that refuses stays on, and since its events were never
+		// detached it misses none of them.
+		if pausable != nil {
+			if err := safe(func() error { return pausable.Pause(ctx) }); err != nil {
+				return fmt.Errorf("runtime: module %q pause: %w", name, err)
+			}
+		}
 		if err := host.setActive(false); err != nil {
+			if pausable != nil {
+				if rerr := safe(func() error { return pausable.Resume(runCtx) }); rerr != nil {
+					err = errors.Join(err, fmt.Errorf("resume: %w", rerr))
+				}
+			}
 			return err
 		}
 		r.set(&reg.status, &reg.err, StatusDormant, nil)
@@ -189,6 +216,15 @@ func (r *Runtime) SetModuleActive(_ context.Context, name string, active bool) e
 	}
 	if err := host.setActive(true); err != nil {
 		return fmt.Errorf("runtime: module %q: %w", name, err)
+	}
+	if pausable != nil {
+		// The module lives as long as the runtime: its work resumes on the runtime's context.
+		if err := safe(func() error { return pausable.Resume(runCtx) }); err != nil {
+			_ = host.setActive(false)
+			r.log.Warn("runtime: module could not be turned on", "module", name, "error", err)
+			r.set(&reg.status, &reg.err, StatusDormant, fmt.Errorf("resume: %w", err))
+			return fmt.Errorf("runtime: module %q resume: %w", name, err)
+		}
 	}
 	if needsStart {
 		// The module lives as long as the runtime, not as long as the request that turned
@@ -270,7 +306,10 @@ func (r *Runtime) gatherLoop(s *sourceReg) {
 
 	if s.poll <= 0 {
 		// Gather runs once, and again only after a dead plugin process was restarted.
-		for !r.runGatherOnce(s, sink, false) && r.restartDeadPlugin(s) {
+		for !r.runGatherOnce(s, sink, false) {
+			if !r.restartDeadPlugin(s) {
+				break
+			}
 		}
 		return
 	}
@@ -479,6 +518,9 @@ func (r *Runtime) jobLoop(j *jobReg) {
 				r.log.Warn("runtime: periodic job panicked; will run again next interval", "job", j.name, "panic", rec)
 			}
 		}()
+		if !r.JobActive(j.name) {
+			return
+		}
 		if err := j.fn(r.runCtx); err != nil && r.runCtx.Err() == nil {
 			r.log.Warn("runtime: periodic job failed; will run again next interval", "job", j.name, "error", err)
 		}
@@ -529,6 +571,13 @@ func (r *Runtime) sleep(ctx context.Context, d time.Duration) bool {
 // during teardown blocks until Stop has marked the runtime stopped, then refuses
 // with ErrNotRunning. Lock order is reloadMu→r.mu everywhere, so this cannot
 // deadlock (no path holds r.mu while waiting on reloadMu).
+//
+// It returns what did not stop: the sources when their share of ctx's bound (half of
+// it, sourcesShare) ended before their goroutines did, and each module whose Stop failed
+// (ctx ended first, it returned an error or it panicked), by name. The teardown still runs to its end; a nil error means every source
+// goroutine ended and every module's Stop returned cleanly. A caller that closes what the
+// modules use (the store) after Stop must not report that close as clean when this is not
+// nil: a module may still hold it.
 func (r *Runtime) Stop(ctx context.Context) error {
 	r.reloadMu.Lock()
 	defer r.reloadMu.Unlock()
@@ -553,18 +602,30 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	}
 	done := make(chan struct{})
 	go func() { r.wg.Wait(); close(done) }()
+	// The sources' goroutines may take half of what is left of the bound; the other half is the
+	// teardown's (closing the sources and outputs, stopping the modules). A source that ignores
+	// cancellation would otherwise use the whole bound, and every teardown call after it would
+	// start on a context already ended and be abandoned before it ran: a well-behaved module
+	// reported as not stopped and still stopping after Stop returned.
+	sourcesCtx, cancelSources := sourcesShare(ctx)
+	defer cancelSources()
+	var notStopped []error
 	select {
 	case <-done:
-	case <-ctx.Done():
-		r.log.Warn("runtime: timed out waiting for sources to stop", "error", ctx.Err())
+	case <-sourcesCtx.Done():
+		r.log.Warn("runtime: timed out waiting for sources to stop", "error", sourcesCtx.Err())
+		notStopped = append(notStopped, fmt.Errorf("runtime: the sources did not stop within the stop bound: %w", sourcesCtx.Err()))
 	}
 
 	for _, s := range sources {
 		r.mu.Lock()
 		conn := s.conn // a plugin restart swaps it under r.mu; Stop may arrive before it drained
 		r.mu.Unlock()
-		if err := safe(func() error { return conn.Close(ctx) }); err != nil {
+		if err := withinBound(ctx, func() error { return conn.Close(ctx) }); err != nil {
 			r.log.Warn("runtime: source close failed", "source", s.name, "component", s.component, "error", err)
+			if errors.Is(err, errStopBound) {
+				notStopped = append(notStopped, fmt.Errorf("runtime: source %s did not close: %w", s.name, err))
+			}
 		}
 		r.markStoppedUnlessFailed(&s.status, &s.err)
 	}
@@ -581,8 +642,9 @@ func (r *Runtime) Stop(ctx context.Context) error {
 		if m.host != nil {
 			m.host.unsubscribeAll()
 		}
-		if err := safe(func() error { return m.mod.Stop(ctx) }); err != nil {
+		if err := withinBound(ctx, func() error { return m.mod.Stop(ctx) }); err != nil {
 			r.log.Warn("runtime: module stop failed", "module", m.name, "error", err)
+			notStopped = append(notStopped, fmt.Errorf("runtime: module %s did not stop: %w", m.name, err))
 		}
 		r.markStoppedUnlessFailed(&m.status, &m.err)
 	}
@@ -591,14 +653,20 @@ func (r *Runtime) Stop(ctx context.Context) error {
 		if o.sub != nil {
 			o.sub.Unsubscribe()
 		}
-		if err := safe(func() error { return o.conn.Close(ctx) }); err != nil {
+		if err := withinBound(ctx, func() error { return o.conn.Close(ctx) }); err != nil {
 			r.log.Warn("runtime: output close failed", "output", o.name, "error", err)
+			if errors.Is(err, errStopBound) {
+				notStopped = append(notStopped, fmt.Errorf("runtime: output %s did not close: %w", o.name, err))
+			}
 		}
 		r.markStoppedUnlessFailed(&o.status, &o.err)
 	}
 	for _, o := range standaloneOutputs {
-		if err := safe(func() error { return o.Close(ctx) }); err != nil {
+		if err := withinBound(ctx, func() error { return o.Close(ctx) }); err != nil {
 			r.log.Warn("runtime: standalone output plugin close failed", "output", o.Descriptor().Name, "error", err)
+			if errors.Is(err, errStopBound) {
+				notStopped = append(notStopped, fmt.Errorf("runtime: output %s did not close: %w", o.Descriptor().Name, err))
+			}
 		}
 	}
 
@@ -619,7 +687,40 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	if r.ownBus {
 		_ = r.bus.Close()
 	}
-	return nil
+	return errors.Join(notStopped...)
+}
+
+// sourcesShare is the part of ctx's bound Stop waits for the sources' goroutines: half of what
+// is left of it, so the teardown after them keeps the other half. Without a deadline it is ctx.
+func sourcesShare(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, time.Now().Add(time.Until(deadline)/2))
+}
+
+// errStopBound marks a teardown call Stop stopped waiting for: its context ended first.
+var errStopBound = errors.New("did not return within the stop bound")
+
+// withinBound runs fn (panic-isolated, as safe) and waits for it until ctx ends. Then it stops
+// waiting and returns errStopBound with ctx's error: fn is abandoned, still running, and the
+// teardown goes on. This is Stop's hang guard: a component that ignores ctx cannot hold Stop,
+// the engine's Close or serve past the bound.
+func withinBound(ctx context.Context, fn func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- safe(fn) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		select {
+		case err := <-done: // it returned as the bound ended: its own answer
+			return err
+		default:
+			return fmt.Errorf("%w: %w", errStopBound, ctx.Err())
+		}
+	}
 }
 
 // safe runs fn, converting a panic into an error so a misbehaving component

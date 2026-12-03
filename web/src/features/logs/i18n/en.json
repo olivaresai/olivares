@@ -10,7 +10,8 @@
     "entryCount": "{{value}} entries"
   },
   "filters": {
-    "levelAria": "Filter {{level}} logs",
+    "level": "Level",
+    "levelAll": "All",
     "modulePlaceholder": "Module...",
     "moduleAria": "Filter by module",
     "searchPlaceholder": "Search...",
@@ -24,7 +25,13 @@
     "empty": "No log entries to display.",
     "emptyHint": "Engine log lines appear here as they are written. Widen the filter, or lower the level, to see more.",
     "ariaLabel": "Log stream",
-    "attrsAriaLabel": "Structured log attributes"
+    "attrsAriaLabel": "Structured log attributes",
+    "columns": {
+      "time": "Time",
+      "level": "Level",
+      "component": "Component",
+      "message": "Message"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "Debug",
+    "INFO": "Info",
+    "WARN": "Warning",
+    "ERROR": "Error"
   },
   "subtitle": "Live tail of the engine's log stream, merged with the buffer it holds."
 }

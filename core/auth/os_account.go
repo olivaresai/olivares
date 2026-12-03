@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -128,8 +128,8 @@ func (b *OSAccountBindings) administrator(ctx context.Context, ref PrincipalRef,
 	if err != nil {
 		return Principal{}, osAccountAuthority{}, err
 	}
-	if !b.a.stepUpSatisfied(ctx, p) {
-		return Principal{}, osAccountAuthority{}, ErrStepUpRequired
+	if err := b.a.stepUpRefused(ctx, p); err != nil {
+		return Principal{}, osAccountAuthority{}, err
 	}
 	request := Request{Principal: p, Tenant: tenant, Permission: "user:write", Resource: ResourceAttrs{Kind: "core.user", ID: target.String()}}
 	decision, err := b.az.AuthorizeRouteMutation(ctx, request)

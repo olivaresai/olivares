@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package codex is the Olivares AI connector for OpenAI Codex — the coding-agent
@@ -69,8 +69,8 @@ const Name = "olivares.codex"
 
 // Default configuration values.
 const (
-	// Medido contra codex-cli 0.147.0: el exportador hace POST a la RAÍZ del endpoint
-	// autorizado, no a /v1/logs.
+	// Measured against codex-cli 0.147.0: the exporter POSTs to the ROOT of the authorized
+	// endpoint, not to /v1/logs.
 	defaultOTLPAddr = "127.0.0.1:4318"
 	defaultOTLPPath = "/"
 
@@ -123,8 +123,8 @@ type Source struct {
 	projectID         string
 	lookback          time.Duration
 
-	// Receptor OTLP (AGT-02). Nil mientras no se habilite: un receptor apagado no debe reservar
-	// puerto ni aparecer como superficie activa.
+	// OTLP receiver. Nil while it is not enabled: a switched-off receiver must not reserve
+	// a port or appear as an active surface.
 	otlp            *otlpReceiver
 	otlpEnabled     bool
 	otlpAddr        string
@@ -230,8 +230,8 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	} else {
 		s.authMode = authModeAPIKey
 	}
-	// ⛔ EL RECEPTOR SE LIGA EN Open, no en Gather, y por la misma razón que en `claude`: un puerto
-	//    ocupado tiene que fallar ANTES, donde el SDK espera el error, y no a mitad de una recogida.
+	// ⛔ THE RECEIVER IS BOUND IN Open, not in Gather, and for the same reason as in `claude`: an occupied port
+	//    has to fail BEFORE, where the SDK expects the error, and not halfway through a collection.
 	s.otlpEnabled = cfg.GetBool("otlp_http", false)
 	s.otlpAddr = strings.TrimSpace(cfg.Get("otlp_http_addr"))
 	if s.otlpAddr == "" {
@@ -331,20 +331,20 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 			return err
 		}
 	}
-	// ⛔ EL DRENAJE VA AL FINAL Y FUERA DEL `credential == ""` DE ARRIBA. El receptor no necesita
-	//    credencial —lo que llega, llega— así que un despliegue SIN clave de API sigue recibiendo
-	//    telemetría y debe poder entregarla. Colocarlo arriba lo habría atado al modo con
-	//    credencial y el receptor habría quedado mudo justo en el caso air-gapped, que es donde más
-	//    valor tiene.
+	// ⛔ THE DRAIN GOES AT THE END AND OUTSIDE THE `credential == ""` ABOVE. The receiver needs no
+	//    credential —what arrives, arrives— so a deployment WITHOUT an API key still receives
+	//    telemetry and must be able to deliver it. Placing it above would have tied it to the mode with
+	//    a credential and the receiver would have gone mute exactly in the air-gapped case, which is where it has the most
+	//    value.
 	s.drainOTLP()
 	return nil
 }
 
-// drainOTLP vacía el buffer del receptor. Hoy sólo cuenta lo recibido y lo descartado; convertir
-// esos eventos en observaciones es el siguiente paso y necesita decidir su mapeo, que no se inventa
-// aquí: los NOMBRES están medidos (`codex.startup_phase`, `codex.user_prompt`, `codex.api_request`,
-// `codex.auth_recovery`, `codex.websocket_connect`, `codex.conversation_starts`) y lo que cada uno
-// significa para el plano de sesión es una decisión de contrato, no de este fichero.
+// drainOTLP empties the receiver's buffer. Today it only counts what was received and what was discarded; turning
+// those events into observations is the next step and needs to decide its mapping, which is not invented
+// here: the NAMES are measured (`codex.startup_phase`, `codex.user_prompt`, `codex.api_request`,
+// `codex.auth_recovery`, `codex.websocket_connect`, `codex.conversation_starts`) and what each one
+// means for the session plane is a contract decision, not this file's.
 func (s *Source) drainOTLP() (int, int) {
 	if s.otlp == nil {
 		return 0, 0

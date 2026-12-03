@@ -18,8 +18,8 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components'
 
 Вы владеете развёртыванием: аптайм, резервные копии, обновления, ёмкость.
 
-1. **Увидеть в работе:** [быстрый старт](/ru/start/quickstart/) (пять минут), затем
-   [учебник zero-to-graph](/ru/tutorials/zero-to-graph/), если хотите управляемую
+1. **Увидеть в работе:** [быстрый старт](/ru/start/quickstart/) (первый час), затем
+   учебник [От нуля до первой сессии](/ru/tutorials/zero-to-graph/), если хотите управляемую
    версию.
 2. **Установить по-настоящему**, по сценарию:
    [один узел (systemd)](/ru/tutorials/getting-started/single-node/) ·
@@ -32,7 +32,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components'
    [eBPF/Tetragon](/ru/how-to/connectors/ebpf-tetragon/)).
 4. **Первый час (локальная, командная, гибридная формы):** [Ваш первый час](/how-to/first-hour/)
    — токен установки, один кодирующий агент, управляемое разрешение/запрет, затем
-   [управлять сеансом провайдера](/how-to/operate-provider-sessions/).
+   [управлять сессией провайдера](/how-to/operate-provider-sessions/).
 5. **Эксплуатировать:** [мониторинг и SLO](/ru/how-to/monitor-with-prometheus/) ·
    [резервное копирование и восстановление](/ru/how-to/backup-and-restore/) ·
    [устранение неполадок](/ru/how-to/troubleshooting/).
@@ -46,17 +46,17 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components'
 для estate агентов.
 
 1. **Сначала модель:** [что такое access map](/ru/start/what-is-olivares-ai/)
-   и [честность и ограничения](/ru/start/honesty-and-limits/) — что продукт будет и
+   и [Ограничения](/ru/start/honesty-and-limits/) — что продукт будет и
    что не будет заявлять.
 2. **Управлять:** [управление и согласование](/ru/how-to/govern-and-approve/) (RBAC,
    restrict-only PDP, записанные решения), затем рецепты:
    [deny-closed-политики](/ru/how-to/cookbook/deny-closed-policies/) ·
    [HITL-согласования](/ru/how-to/cookbook/hitl-approvals/) ·
-   [разбор дрейфа](/ru/how-to/cookbook/drift-triage/).
+   разбор дрейфа (Olivares AI Engineer).
 3. **Применять на поверхности агента:**
    [хуки Claude Code и PEP](/ru/how-to/connectors/claude-code-hooks-pep/) ·
    [управление MCP](/ru/how-to/connectors/mcp-governance/) ·
-   [бюджеты как guardrails](/ru/how-to/cookbook/budgets-and-finops-guardrails/).
+   бюджеты как guardrails (Olivares AI Business).
 4. **Сдерживать:** [учения с аварийным выключателем](/ru/how-to/cookbook/kill-switch-drill/)
    и [закалка развёртывания](/ru/how-to/security-hardening/).
 
@@ -71,8 +71,8 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components'
 1. **Что является доказательством:** гарантия записанных решений в
    [управлении и согласовании](/ru/how-to/govern-and-approve/#постура-human-in-the-loop)
    — работающий только на добавление, подписанный журнал под каждым решением.
-2. **Вынести его наружу:** [протолкнуть в ваш SIEM](/ru/how-to/cookbook/push-to-siem/)
-   или [вытянуть/прочитать его хвост](/ru/how-to/forward-audit-to-splunk/) для
+2. **Вынести его наружу:** протолкнуть в ваш SIEM (Olivares AI Business)
+   или вытянуть/прочитать его хвост (Olivares AI Business) для
    WORM-архивирования — и проверить его офлайн
    ([устранение неполадок § журнал](/ru/how-to/troubleshooting/#ledger-не-проходит-проверку)).
 3. **Сохранить его живучим:** [резервное копирование и восстановление](/ru/how-to/backup-and-restore/) —
@@ -84,7 +84,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components'
    [open core и лицензирование](/ru/explanation/open-core-and-licensing/).
 
 Честная база для ссылок в оценках:
-[Честность и ограничения](/ru/start/honesty-and-limits/) — что работает, что по
+[Ограничения](/ru/start/honesty-and-limits/) — что работает, что по
 требованию, что на стадии проектирования.
 
 ## Самостоятельный запуск — одна машина, один человек
@@ -97,14 +97,15 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components'
 
 <CardGrid>
   <LinkCard title="Развёртывание с Docker" href="/ru/how-to/docker-deployment/"
-    description="Один Compose-файл, один контейнер, ваша собственная машина. Кратчайший путь от ничего до работающей управляющей плоскости." />
+    description="Один Compose-файл, один контейнер, ваша собственная машина. Кратчайший путь от ничего до работающего сервера." />
   <LinkCard title="Быстрый старт" href="/ru/start/quickstart/"
-    description="Первый запуск, первый агент, первая управляемая сессия — десять минут после старта." />
-  <LinkCard title="Затраты и бюджеты" href="/ru/reference/modules/xi-finops/"
-    description="Сколько стоят ваши модели, по агентам и сессиям, с бюджетами, которые дают ответ раньше счёта." />
+    description="Установка, первый администратор, первая сессия и подписанная запись: первый час." />
   <LinkCard title="Резервное копирование и восстановление" href="/ru/how-to/backup-and-restore/"
     description="Та операционная привычка, которую стоит завести с первого дня, кто бы ни владел машиной." />
 </CardGrid>
+
+Токены и стоимость сессии показываются в этой сессии в любой редакции. Ваша страница использования и
+лимиты входят в Olivares AI Engineer. Бюджеты и анализ расходов для других людей входят в Olivares AI Business.
 
 ## Строители — расширить
 
@@ -115,8 +116,6 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components'
     description="Каркас, реализация, подпись, распространение — с deny-closed подписанным допуском." />
   <LinkCard title="Использование клиентских SDK" href="/ru/how-to/use-the-client-sdks/"
     description="Клиенты на Go, Java, Python и TypeScript поверх опубликованного контракта REST." />
-  <LinkCard title="Управление как код" href="/ru/how-to/manage-as-code/"
-    description="Провайдер Terraform/OpenTofu поверх управляемого API." />
   <LinkCard title="Справочник по API и событиям" href="/reference/api/"
     description="Поверхность REST, отрисованная из OpenAPI, и шина событий AsyncAPI." />
 </CardGrid>

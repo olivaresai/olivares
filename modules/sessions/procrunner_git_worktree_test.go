@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -68,9 +68,7 @@ func runWorktreeSession(t *testing.T, folder, data, preset, script string, args 
 // real launch adds (gitMounts).
 func launchWorktreeSession(t *testing.T, folder, data, preset string, guarded bool, script string, args ...string) (string, confine.State) {
 	t.Helper()
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + state.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	m := New(WithConfinement([]string{data}, true))
 	spec := LaunchSpec{
 		Program: "/bin/sh", Args: append([]string{"-c", script, "sh"}, args...), Dir: folder,

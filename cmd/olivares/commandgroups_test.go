@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -8,22 +8,22 @@ import (
 	"testing"
 )
 
-// ⛔ UNA CLAVE DE `commandGroups` ES UNA AFIRMACIÓN SOBRE UN COMANDO QUE EXISTE, y hasta hoy una
-// era falsa: `"enterprise": "release"`. No hay ningún comando llamado `enterprise` — `enterprise`
-// es un FLAG de `upgrade` (`cmd_upgrade.go:119`). La asignación se hace con
-// `commandGroups[c.Name()]` sobre los comandos REALES, así que la entrada nunca casaba: no
-// rompía nada, y por eso llevaba ahí sin que nadie la viera.
+// ⛔ A KEY OF `commandGroups` IS A CLAIM ABOUT A COMMAND THAT EXISTS, and until today one
+// was false: `"enterprise": "release"`. There is no command called `enterprise` — `enterprise`
+// is a FLAG of `upgrade` (`cmd_upgrade.go:119`). The assignment is done with
+// `commandGroups[c.Name()]` over the REAL commands, so the entry never matched: it
+// broke nothing, and that is why it sat there unseen.
 //
-// El daño no es el `GroupID` que no se asigna: es que el mapa se lee como un censo. Al contarlo
-// da 38 «comandos» cuando 37 existen, y ese es el tercer denominador distinto que este repo tiene
-// para «cuántos comandos tiene el CLI» — junto a los 24 que se registran en la raíz y los 143
-// verbos de cobra del árbol completo. Un número público no puede salir de un mapa que puede
-// mentir en silencio.
+// The damage is not the `GroupID` that does not get assigned: it is that the map reads as a census. Counted,
+// it gives 38 «commands» when 37 exist, and that is the third different denominator this repo has
+// for «how many commands does the CLI have» — next to the 24 registered at the root and the 143
+// cobra verbs of the full tree. A public number cannot come out of a map that can
+// lie silently.
 //
-// Este test recorre el ÁRBOL REAL, no el fichero: una expresión regular sobre `Use:` cuenta
-// también los subcomandos y no distingue un comando registrado de uno declarado y nunca añadido.
+// This test walks the REAL TREE, not the file: a regular expression over `Use:` also counts
+// subcommands and does not distinguish a registered command from one declared and never added.
 //
-// LA MUTACIÓN: añadir una clave inventada al mapa. Se enciende.
+// THE MUTATION: add an invented key to the map. The test goes red.
 func TestCadaGrupoDeAyudaNombraUnComandoQueExiste(t *testing.T) {
 	t.Parallel()
 
@@ -33,7 +33,7 @@ func TestCadaGrupoDeAyudaNombraUnComandoQueExiste(t *testing.T) {
 		reales[c.Name()] = true
 	}
 	if len(reales) < 5 {
-		t.Fatalf("el árbol de comandos dio %d entradas: la sonda no mide y nada queda aprobado", len(reales))
+		t.Fatalf("the command tree gave %d entries: the probe measures nothing and nothing is approved", len(reales))
 	}
 
 	var huerfanas []string
@@ -44,8 +44,8 @@ func TestCadaGrupoDeAyudaNombraUnComandoQueExiste(t *testing.T) {
 	}
 	sort.Strings(huerfanas)
 	if len(huerfanas) > 0 {
-		t.Fatalf("commandGroups nombra %d comando(s) que no existen en la raíz: %v — "+
-			"la entrada no asigna ningún grupo y ademas infla el censo de comandos del CLI",
+		t.Fatalf("commandGroups names %d command(s) that do not exist at the root: %v — "+
+			"the entry assigns no group and also inflates the CLI's command census",
 			len(huerfanas), huerfanas)
 	}
 }

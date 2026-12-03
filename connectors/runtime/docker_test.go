@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package runtime
@@ -43,28 +43,28 @@ func (r *recordingMux) methods() []string {
 // the socket path and the recording mux. It registers handlers for the read-only
 // endpoints the connector calls.
 
-// sunPathMax es el limite del campo `sun_path` de sockaddr_un en Linux: 108 BYTES, contando el
-// NUL final. No es una constante de Go ni un limite de este proyecto: es del kernel.
+// sunPathMax is the limit of the `sun_path` field of sockaddr_un on Linux: 108 BYTES, counting the
+// trailing NUL. It is not a Go constant or a limit of this project: it is the kernel's.
 const sunPathMax = 108
 
-// shortSocketPath devuelve una ruta de socket que CABE, y falla ruidosamente si no puede.
+// shortSocketPath returns a socket path that FITS, and fails loudly if it cannot.
 //
-// ⛔ POR QUE NO VALE t.TempDir(), medido el 2026-08-19 en build-host:
+// ⛔ WHY t.TempDir() WON'T DO, measured on 2026-08-19 on build-host:
 //
 //	listen unix /home/runner/actions-runner-8/_work/_temp/o.0F2wyQ/
 //	  TestGatherDocker_APIError_HealthFinding1400357983/001/d.sock: bind: invalid argument
 //
-// 111 bytes. `t.TempDir()` construye la ruta con TMPDIR + EL NOMBRE DEL TEST + un contador, asi
-// que su longitud depende de como se llame el test: renombrar una funcion puede romper un socket
-// que funcionaba, y el error que sale —`bind: invalid argument`— no menciona la longitud por
-// ningun lado y se lee como un bug del codigo.
+// 111 bytes. `t.TempDir()` builds the path with TMPDIR + THE TEST NAME + a counter, so
+// its length depends on what the test is called: renaming a function can break a socket
+// that worked, and the error that comes out —`bind: invalid argument`— mentions the length
+// nowhere and reads like a bug in the code.
 //
-// El runner tampoco lo arregla: /dev/shm alli no ejecuta (rc=127) y el paso de CI cae a una base
-// de 50 caracteres, dejando 58 para lo demas. Depender de que TMPDIR sea corto es depender de la
-// maquina; esto no depende de nadie.
+// The runner does not fix it either: /dev/shm there does not execute (rc=127) and the CI step falls back to a base
+// of 50 characters, leaving 58 for the rest. Depending on TMPDIR being short is depending on the
+// machine; this depends on nobody.
 //
-// Prueba bases cortas en orden y coge la PRIMERA que quepa. Para un socket no hace falta poder
-// EJECUTAR ahi —eso es otra pregunta, la de los plugins—, asi que /tmp sirve aunque este noexec.
+// It tries short bases in order and takes the FIRST one that fits. A socket does not need to be able to
+// EXECUTE there —that is another question, the plugins'—, so /tmp works even if it is noexec.
 func shortSocketPath(t *testing.T) string {
 	t.Helper()
 	for _, base := range []string{"/tmp", "/dev/shm", os.TempDir()} {
@@ -86,10 +86,10 @@ func shortSocketPath(t *testing.T) string {
 		t.Cleanup(func() { _ = os.RemoveAll(dir) })
 		return sock
 	}
-	// Tercera respuesta: no es que el codigo falle, es que aqui no se puede medir. Se dice
-	// entero en vez de dejar un `bind: invalid argument` que apunta al sitio equivocado.
-	t.Skipf("ninguna base corta admite un socket unix de <=%d bytes (probadas /tmp, /dev/shm y %q); "+
-		"no es un fallo del codigo bajo prueba, es que esta maquina no permite medirlo",
+	// Third answer: it is not that the code fails, it is that it cannot be measured here. It says so
+	// in full instead of leaving a `bind: invalid argument` that points at the wrong place.
+	t.Skipf("no short base admits a unix socket of <=%d bytes (tried /tmp, /dev/shm and %q); "+
+		"this is not a failure of the code under test, it is that this machine does not allow measuring it",
 		sunPathMax, os.TempDir())
 	return ""
 }

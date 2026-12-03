@@ -1,23 +1,23 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
-// ⛔ EL CÓDIGO DEL MOTOR SE CONSERVA, Y ÉSTE ES EL INVARIANTE QUE LO FIJA.
+// ⛔ THE ENGINE'S CODE IS KEPT, AND THIS IS THE INVARIANT THAT PINS IT.
 //
-// `fetchSupportBundle` no puede usar el cliente JSON compartido porque la respuesta buena es
-// BINARIA. De ahí venía el defecto: al reimplementar la lectura del sobre de error se fijaba
-// `code: 'support_bundle_failed'` para CUALQUIER fallo y sólo se leía el mensaje.
+// `fetchSupportBundle` cannot use the shared JSON client because the good response is
+// BINARY. That is where the defect came from: when re-implementing the reading of the error envelope,
+// `code: 'support_bundle_failed'` was set for ANY failure and only the message was read.
 //
-// Consecuencia, y no es teórica: el handler responde 403 con `step_up_required`
-// (`core/api/handlers_support_bundle.go:28-37`, con prueba de wire en
-// `core/api/handlers_console_wave2_test.go:160-168`), pero `ApiError.isStepUpRequired` compara el
-// **CÓDIGO** (`lib/api/errors.ts:71-79`). Con el código aplastado ese predicado era **falso por
-// construcción**: la consola no podía distinguir una ceremonia pendiente de una negativa de rol
-// en esta ruta, hiciera lo que hiciera la pantalla.
+// Consequence, and it is not theoretical: the handler answers 403 with `step_up_required`
+// (`core/api/handlers_support_bundle.go:28-37`, with a wire test in
+// `core/api/handlers_console_wave2_test.go:160-168`), but `ApiError.isStepUpRequired` compares the
+// **CODE** (`lib/api/errors.ts:71-79`). With the code flattened that predicate was **false by
+// construction**: the console could not tell a pending ceremony from a role refusal
+// on this route, whatever the screen did.
 //
-// Por eso la celda vive aquí y no en la pantalla: arreglar `system-health-tab` sin esto habría
-// sido pintar una rama inalcanzable — que es exactamente lo que hice, y lo que el contraste
-// Codex `sol max` demostró.
+// That is why the cell lives here and not on the screen: fixing `system-health-tab` without this would have
+// been rendering an unreachable branch — which is exactly what I did, and what the Codex
+// `sol max` cross-check demonstrated.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/lib/api/errors'
@@ -29,7 +29,7 @@ vi.mock('@/stores/tenant', () => ({
   useTenantStore: { getState: () => ({ activeTenant: 'acme' }) },
 }))
 
-import { fetchSupportBundle } from './api'
+import { fetchSupportBundle } from '@/lib/api/download'
 
 const respuesta = (status: number, cuerpo: string, tipo = 'application/json') =>
   new Response(cuerpo, {
@@ -46,8 +46,8 @@ const conFetch = (r: Response) => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('fetchSupportBundle conserva el código del motor', () => {
-  it('un 403 `step_up_required` llega como ceremonia, no como fallo genérico', async () => {
+describe('fetchSupportBundle keeps the engine code', () => {
+  it('a 403 `step_up_required` arrives as a ceremony, not as a generic failure', async () => {
     conFetch(
       respuesta(
         403,
@@ -60,17 +60,17 @@ describe('fetchSupportBundle conserva el código del motor', () => {
     const err = await fetchSupportBundle().catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     const api = err as ApiError
-    // ⛔ LA ASERCIÓN QUE ESTABA ROTA: antes esto era `support_bundle_failed` y por tanto
-    //    `isStepUpRequired` salía false con un 403 que SÍ era una ceremonia.
+    // ⛔ THE ASSERTION THAT WAS BROKEN: before this it was `support_bundle_failed` and therefore
+    //    `isStepUpRequired` came out false with a 403 that WAS a ceremony.
     expect(api.code).toBe('step_up_required')
     expect(api.isStepUpRequired).toBe(true)
     expect(api.status).toBe(403)
     expect(api.message).toBe('assurance too low')
   })
 
-  it('y un 403 de ROL sigue siendo rol — el código NO se inventa en la otra dirección', async () => {
-    // ⛔ CONTROL NEGATIVO. Sin él, «devuelve step_up_required» se cumpliría también con un
-    //    fetcher que pusiera ese código a todo, que es el mismo defecto con otro literal.
+  it('and a ROLE 403 is still a role: the code is NOT invented in the other direction', async () => {
+    // ⛔ NEGATIVE CONTROL. Without it, «returns step_up_required» would also be satisfied by a
+    //    fetcher that put that code on everything, which is the same defect with another literal.
     conFetch(
       respuesta(
         403,
@@ -89,7 +89,7 @@ describe('fetchSupportBundle conserva el código del motor', () => {
   })
 
   it('un cuerpo que no es JSON no rompe: cae al texto del status', async () => {
-    // El motivo por el que el parseo iba en un `try`: una pasarela puede contestar HTML.
+    // The reason the parsing went in a `try`: a gateway may answer HTML.
     conFetch(respuesta(502, '<html>bad gateway</html>', 'text/html'))
 
     const api = (await fetchSupportBundle().catch(
@@ -101,8 +101,8 @@ describe('fetchSupportBundle conserva el código del motor', () => {
   })
 
   it('y el request-id del motor viaja con el error', async () => {
-    // Sin esto, «conserva el código» podría cumplirse tirando el resto del contexto, y un
-    // operador que llama a soporte se queda sin la única referencia que correlaciona su fallo.
+    // Without this, «keeps the code» could be satisfied by throwing away the rest of the context, and an
+    // operator who calls support is left without the only reference that correlates their failure.
     conFetch(
       respuesta(
         403,

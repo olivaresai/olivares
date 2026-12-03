@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,9 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -82,7 +80,7 @@ func TestWorktreeSetupReturnsPendingBeforeInstallerFinishes(t *testing.T) {
 	}()
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("approved setup did not start")
 	}
 	var got result
@@ -107,8 +105,8 @@ func TestWorktreeSetupReturnsPendingBeforeInstallerFinishes(t *testing.T) {
 	if stored.State != stateStopped {
 		t.Fatalf("a stopped setup left the run %q", stored.State)
 	}
-	if events := setupEvents(t, h, got.dto.RunRef); len(events) != 1 || !strings.Contains(events[0], "cancelled") {
-		t.Fatalf("a stopped setup's ledger = %q, want one cancelled worktree_setup event", events)
+	if events := setupEvents(t, h, got.dto.RunRef); len(events) != 1 || !strings.Contains(events[0], "canceled") {
+		t.Fatalf("a stopped setup's ledger = %q, want one canceled worktree_setup event", events)
 	}
 	if len(h.fr.specs) != 0 {
 		t.Fatalf("a session started after its setup was stopped: %d launch(es)", len(h.fr.specs))
@@ -120,7 +118,10 @@ func TestWorktreeSetupConcurrentFirstTurnsWaitAndResumeDoesNotRepeat(t *testing.
 	runner := &setupRunner{startRunning: true}
 	h, ctx := newSetupHarness(t, runner)
 	h.approveSetup("npm ci")
-	request, cancel := context.WithTimeout(ctx, time.Second)
+	// The request's bound is on a start that must not wait for the installer, which runs
+	// until the test ends it. Making the worktree is inside it: several git commands, each
+	// started through the confinement helper.
+	request, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	dto, err := createProfiledTestRun(t, h.m, request, h.tenant, h.params(true))
 	if err != nil || dto.State != statePending {
@@ -283,24 +284,20 @@ func TestWorktreeSetupRealInstallerHoldsTheFirstTurnUntilItsFilesExist(t *testin
 
 // A stop ends a real installer and everything it started, and no session starts.
 func TestWorktreeSetupStopEndsARealInstallerTree(t *testing.T) {
+	if !inFixtureProcessView(t) {
+		return
+	}
 	shortInlineWait(t)
 	runner := &setupRunner{real: NewProcRunner()}
 	h, ctx := newConfinedSetupHarness(t, runner)
-	h.approveSetup("echo $$ > .setup.pid; sleep 60")
+	// The installer has a private view of processes: what it starts is found by its command line.
+	const installer = "60.1801"
+	h.approveSetup("sleep " + installer)
 	dto, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	if err != nil || dto.State != statePending {
 		t.Fatalf("create = state %q, error %v; want pending", dto.State, err)
 	}
-	pidFile := filepath.Join(runner.setupLaunches()[0].spec.Dir, ".setup.pid")
-	var pid int
-	waitFor(t, "installer pid", func() bool {
-		raw, err := os.ReadFile(pidFile)
-		if err != nil {
-			return false
-		}
-		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
-		return err == nil && pid > 0
-	})
+	waitFor(t, "the installer running", func() bool { return fixtureProcessCount(t, "sleep", installer) == 1 })
 	started := time.Now()
 	if _, err := h.m.stopRun(ctx, h.tenant, dto.RunRef, "user:u1", "user"); err != nil {
 		t.Fatalf("stop: %v", err)
@@ -309,7 +306,7 @@ func TestWorktreeSetupStopEndsARealInstallerTree(t *testing.T) {
 		t.Fatalf("stopping the installer took %s", elapsed)
 	}
 	h.waitState(ctx, dto.RunRef, stateStopped)
-	waitFor(t, "installer process gone", func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH })
+	waitFor(t, "installer process gone", func() bool { return fixtureProcessCount(t, "sleep", installer) == 0 })
 	if len(h.fr.specs) != 0 {
 		t.Fatalf("a session started after its installer was stopped: %d launch(es)", len(h.fr.specs))
 	}

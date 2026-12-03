@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -62,6 +62,9 @@ func (g *GitLab) Mint(ctx context.Context, _ Effect) (Token, error) {
 		return Token{}, &he
 	}
 	if c.status != http.StatusOK {
+		if he := rateLimited(c.status, c.header); he != nil {
+			return Token{}, he
+		}
 		kind := ErrHostUnavailable
 		if c.status >= 400 && c.status < 500 {
 			kind = ErrCredentialRefused

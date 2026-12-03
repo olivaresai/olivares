@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,11 +13,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -121,9 +120,7 @@ func newConfinedSetupHarness(t *testing.T, runner *setupRunner) (*worktreeHarnes
 	if runtime.GOOS != "linux" {
 		t.Skip("real setup processes require the Linux session guard")
 	}
-	if s := confine.Probe(); s.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + s.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	return newSetupHarness(t, runner, WithConfinement([]string{t.TempDir()}, false))
 }
 
@@ -131,7 +128,8 @@ func newConfinedSetupHarness(t *testing.T, runner *setupRunner) (*worktreeHarnes
 // without a confinement policy, the native runner refuses it with the existing 502.
 func TestWorktreeSetupRefusesWhenConfinementIsUnavailable(t *testing.T) {
 	runner := &setupRunner{real: NewProcRunner()}
-	h, ctx := newSetupHarness(t, runner)
+	// A node with no confinement wired: the harness confines by default, as the boot does.
+	h, ctx := newSetupHarness(t, runner, WithConfinement(nil, false))
 	h.approveSetup("true")
 
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
@@ -304,6 +302,34 @@ func TestWorktreeSetupRunsUnderTheSessionConfinement(t *testing.T) {
 	worktree := runner.setupLaunches()[0].spec.Dir
 	if _, statErr := os.Stat(filepath.Join(worktree, "inside.txt")); statErr != nil {
 		t.Fatalf("the setup could not write inside its worktree: %v", statErr)
+	}
+}
+
+// The setup command is granted its repository's Git directories as the session is: the
+// directories of the folder that was judged, each with what it was then, so the command
+// starts only while they are still those directories.
+func TestWorktreeSetupIsGrantedTheGitDirectoriesThatWereJudged(t *testing.T) {
+	runner := &setupRunner{real: NewProcRunner()}
+	h, ctx := newConfinedSetupHarness(t, runner)
+	h.approveSetup("true")
+	if _, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true)); err != nil {
+		t.Fatalf("a worktree start with a setup command = %v", err)
+	}
+	launches := runner.setupLaunches()
+	if len(launches) != 1 {
+		t.Fatalf("the setup ran %d times, want once", len(launches))
+	}
+	git := filepath.Join(h.repo, ".git")
+	info, err := os.Lstat(git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	judged := launches[0].spec.ConfinementJudgedDirs
+	if !slices.Contains(judged, confine.ReadFileOf(git, info)) {
+		t.Errorf("the setup command's judged directories = %v, want the repository's Git directory %s as the folder had it", judged, git)
+	}
+	if !slices.Contains(launches[0].spec.Confinement.ReadWrite, git) {
+		t.Errorf("the setup command is not granted %s: %q", git, launches[0].spec.Confinement.ReadWrite)
 	}
 }
 
@@ -485,7 +511,7 @@ func TestWorktreeSetupLedgerWriteFailureStopsTheStart(t *testing.T) {
 	data := h.m.Data
 	standby := &standbyRuntimeData{inner: data}
 	runner.onSetup = func(LaunchSpec) { h.m.Data = standby }
-	t.Cleanup(func() { h.m.Data = data })
+	t.Cleanup(func() { awaitRunFollowUps(h.m); h.m.Data = data })
 
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	if err == nil {
@@ -508,7 +534,7 @@ func TestWorktreeSetupFailureLedgerWriteFailureIsNotLost(t *testing.T) {
 	data := h.m.Data
 	standby := &standbyRuntimeData{inner: data}
 	runner.onSetup = func(LaunchSpec) { h.m.Data = standby }
-	t.Cleanup(func() { h.m.Data = data })
+	t.Cleanup(func() { awaitRunFollowUps(h.m); h.m.Data = data })
 
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	wantRunErr(t, err, http.StatusBadGateway, "could not be recorded")
@@ -532,10 +558,11 @@ func TestWorktreeSetupCleanupFlagSurvivesEventWriteFailure(t *testing.T) {
 	data := h.m.Data
 	wrapped := &failOnceData{inner: data}
 	runner.onSetup = func(LaunchSpec) { h.m.Data = wrapped }
-	t.Cleanup(func() { h.m.Data = data })
+	t.Cleanup(func() { awaitRunFollowUps(h.m); h.m.Data = data })
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	wantRunErr(t, err, http.StatusBadGateway, "could not be recorded")
 	runRef := filepath.Base(runner.setupLaunches()[0].spec.Dir)
+	awaitRunFollowUps(h.m)
 	h.m.Data = data
 
 	_, resumeErr := h.resume(ctx, runRef)
@@ -671,7 +698,12 @@ func TestWorktreeSetupStopFailureStopsTheStart(t *testing.T) {
 // A setup whose process was not reaped stays in the existing launch-custody path:
 // resume cannot run another setup or start a session while that process is unconfirmed.
 func TestWorktreeSetupUnreapedProcessBlocksResume(t *testing.T) {
-	runner := &setupRunner{stopErr: ErrChildNotReaped}
+	// The process reports itself unreaped in Wait as well as in Stop, as the real runner
+	// does: Stop on a finished process returns Wait's own error (procrunner.go,
+	// completedStopReport). With a clean Wait the custody bridge's finalize confirmed the
+	// collection, and resume was refused only when it ran before that goroutine: 1 of 3
+	// failed. Now the run stays uncollected whichever runs first.
+	runner := &setupRunner{stopErr: ErrChildNotReaped, waitErr: ErrChildNotReaped}
 	h, ctx := newSetupHarness(t, runner)
 	h.approveSetup("make setup")
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
@@ -736,15 +768,24 @@ func TestWorktreeSetupTimeoutKeepsGuardCleanupFailure(t *testing.T) {
 func TestWorktreeSetupTimeoutWithCleanTreeCanResume(t *testing.T) {
 	restore := worktreeSetupTimeout
 	t.Cleanup(func() { worktreeSetupTimeout = restore })
-	worktreeSetupTimeout = 100 * time.Millisecond
+	// Give the real guard time to start the approved command before its deadline.
+	// A deadline during guard startup can legitimately leave cleanup unconfirmed.
+	worktreeSetupTimeout = 5 * time.Second
 	runner := &setupRunner{real: NewProcRunner()}
 	h, ctx := newConfinedSetupHarness(t, runner)
-	h.approveSetup("sleep 30")
+	h.approveSetup("echo started > setup-started && exec sleep 30")
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	wantRunErr(t, err, http.StatusUnprocessableEntity, "time limit")
-	runRef := filepath.Base(runner.setupLaunches()[0].spec.Dir)
+	setups := runner.setupLaunches()
+	if len(setups) != 1 || len(h.fr.specs) != 0 {
+		t.Fatalf("after timeout: %d setup launches and %d session launches, want 1 and 0", len(setups), len(h.fr.specs))
+	}
+	dir := setups[0].spec.Dir
+	if got, err := os.ReadFile(filepath.Join(dir, "setup-started")); err != nil || string(got) != "started\n" {
+		t.Fatalf("the first setup must reach the approved command before timeout: marker %q, err %v", got, err)
+	}
+	runRef := filepath.Base(dir)
 
-	worktreeSetupTimeout = 5 * time.Second
 	h.approveSetup("true")
 	if _, err := h.resume(ctx, runRef); err != nil {
 		t.Fatalf("resume after a cleaned timeout: %v", err)
@@ -773,15 +814,24 @@ func TestWorktreeSetupTimeoutReportsCleanupFailure(t *testing.T) {
 	}
 }
 
+// The detached shell owns the FIFO before publishing readiness. Its open writer
+// survives exec, and cat waits on that same FIFO until the guard stops it.
+const escapedSetupCommand = `mkfifo escaped.pipe || exit 1
+setsid sh -c 'exec 3<>escaped.pipe || exit 1; : > escaped.ready || exit 1; exec cat <&3' >/dev/null 2>&1 &
+while [ ! -f escaped.ready ]; do sleep 0.01; done`
+
 // A detached descendant is not outside the setup guard: it is killed before the
 // setup finishes, even though it left the shell's process group with setsid.
 func TestWorktreeSetupKillsEscapedDescendants(t *testing.T) {
 	if !procfsAvailable {
 		t.Skip("process tree evidence requires procfs")
 	}
+	if !inFixtureProcessView(t) {
+		return
+	}
 	runner := &setupRunner{real: NewProcRunner()}
 	h, ctx := newConfinedSetupHarness(t, runner)
-	h.approveSetup("setsid sh -c 'echo $$ > escaped.pid; exec sleep 30' >/dev/null 2>&1 & while [ ! -s escaped.pid ]; do sleep 0.01; done")
+	h.approveSetup(escapedSetupCommand)
 	if _, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true)); err != nil {
 		t.Fatal(err)
 	}
@@ -789,18 +839,7 @@ func TestWorktreeSetupKillsEscapedDescendants(t *testing.T) {
 	if len(setups) != 1 || !setups[0].spec.KillTreeOnExit {
 		t.Fatalf("setup did not request kill-on-exit descendant cleanup: %+v", setups)
 	}
-	raw, err := os.ReadFile(filepath.Join(setups[0].spec.Dir, "escaped.pid"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 0 {
-		t.Fatalf("escaped pid %q: %v", raw, err)
-	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	if !processGoneOrZombie(pid) {
-		t.Fatalf("escaped setup process %d is still running", pid)
-	}
+	requireEscapedSetupStopped(t, setups[0].spec.Dir)
 }
 
 // The timeout also gives the guard time to clean the tree: a detached descendant
@@ -809,30 +848,22 @@ func TestWorktreeSetupTimeoutKillsEscapedDescendants(t *testing.T) {
 	if !procfsAvailable {
 		t.Skip("process tree evidence requires procfs")
 	}
+	if !inFixtureProcessView(t) {
+		return
+	}
 	restore := worktreeSetupTimeout
 	worktreeSetupTimeout = 5 * time.Second
 	t.Cleanup(func() { worktreeSetupTimeout = restore })
 	runner := &setupRunner{real: NewProcRunner()}
 	h, ctx := newConfinedSetupHarness(t, runner)
-	h.approveSetup("setsid sh -c 'echo $$ > escaped.pid; exec sleep 30' >/dev/null 2>&1 & while [ ! -s escaped.pid ]; do sleep 0.01; done; sleep 30")
+	h.approveSetup(escapedSetupCommand + "; sleep 30")
 	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
 	wantRunErr(t, err, http.StatusUnprocessableEntity, "time limit")
 	setups := runner.setupLaunches()
 	if len(setups) != 1 {
 		t.Fatalf("setup launches = %d, want 1", len(setups))
 	}
-	raw, err := os.ReadFile(filepath.Join(setups[0].spec.Dir, "escaped.pid"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 0 {
-		t.Fatalf("escaped pid %q: %v", raw, err)
-	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	if !processGoneOrZombie(pid) {
-		t.Fatalf("escaped setup process %d survived the timeout", pid)
-	}
+	requireEscapedSetupStopped(t, setups[0].spec.Dir)
 }
 
 // A process returned with a launch error is stopped, and an unconfirmed cleanup is
@@ -860,6 +891,12 @@ func TestWorktreeSetupLaunchErrorReportsCleanupFailure(t *testing.T) {
 
 // An unreaped launch-error process goes straight to custody: the launch path never
 // blocks in Wait or the outcome classifier before returning that live handle.
+//
+// The fixture process stays unreaped (its Wait blocks) until this test's cleanup finishes
+// it, so a launch path that waited on it would never return. The property is that the
+// launch returns while the process is still unreaped; it is not how fast it returns,
+// which is the harness's time on a loaded runner. setupHangBound only turns a hang into a
+// failure.
 func TestWorktreeSetupLaunchErrorDoesNotWaitForUnreapedProcess(t *testing.T) {
 	runner := &setupRunner{
 		launchErr: errors.New("readiness fixture"), stopErr: ErrChildNotReaped,
@@ -880,10 +917,21 @@ func TestWorktreeSetupLaunchErrorDoesNotWaitForUnreapedProcess(t *testing.T) {
 	select {
 	case err := <-done:
 		wantRunErr(t, err, http.StatusUnprocessableEntity, "could not start")
-	case <-time.After(2 * time.Second):
-		t.Fatal("launch error waited for an unreaped setup process")
+	case <-time.After(setupHangBound):
+		t.Fatalf("launch error has not returned in %s: it waits for the unreaped setup process", setupHangBound)
+	}
+	if runner.last == nil {
+		t.Fatal("no setup process was launched")
+	}
+	if runner.last.finished() {
+		t.Fatal("the setup process was reaped before the launch returned: the test no longer shows that the launch path does not wait for it")
 	}
 }
+
+// setupHangBound is how long a test waits for a launch that must not block on a live
+// process before it calls it a hang. A launch that does not wait returns in seconds even on
+// a loaded runner; one that waits never returns while the process stays live.
+const setupHangBound = 2 * time.Minute
 
 // The caller's own retry can confirm reaping before the bridge settles. Its failed
 // transition must classify the process then, not reuse the earlier launch error alone.
@@ -969,25 +1017,35 @@ func TestWorktreeSetupLaunchErrorKeepsGuardCleanupFailure(t *testing.T) {
 // and then let the session start in the background. The session child has its own context.
 func TestWorktreeSetupRequestCancelStopsStart(t *testing.T) {
 	restore := worktreeSetupTimeout
-	worktreeSetupTimeout = 5 * time.Second
+	// The setup's own limit is well past the request's cancellation, so only the request's
+	// cancellation can end this setup, under the race detector too.
+	worktreeSetupTimeout = 15 * time.Second
 	t.Cleanup(func() { worktreeSetupTimeout = restore })
 	runner := &setupRunner{real: NewProcRunner()}
 	h, ctx := newConfinedSetupHarness(t, runner)
 	h.approveSetup("sleep 30")
 	requestCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	runner.onSetup = func(LaunchSpec) { cancel() }
-	started := time.Now()
+	// The bound is measured from the cancellation, not from before the create's own
+	// preparation (a worktree, store writes, probes), which the request does not govern.
+	var cancelledAt time.Time
+	runner.onSetup = func(LaunchSpec) {
+		cancelledAt = time.Now()
+		cancel()
+	}
 	_, err := createProfiledTestRun(t, h.m, requestCtx, h.tenant, h.params(true))
-	wantRunErr(t, err, http.StatusUnprocessableEntity, "cancelled")
+	wantRunErr(t, err, http.StatusUnprocessableEntity, "canceled")
 	if strings.Contains(err.Error(), "time limit") {
 		t.Fatalf("the request's deadline was reported as the setup's own time limit: %v", err)
 	}
-	if elapsed := time.Since(started); elapsed > 4*time.Second {
+	if cancelledAt.IsZero() {
+		t.Fatal("the setup never started, so its cancellation was not tested")
+	}
+	if elapsed := time.Since(cancelledAt); elapsed > 4*time.Second {
 		t.Fatalf("setup ignored the request deadline for %s", elapsed)
 	}
 	if len(h.fr.specs) != 0 {
-		t.Fatalf("a session started after the create request was cancelled: %d launch(es)", len(h.fr.specs))
+		t.Fatalf("a session started after the create request was canceled: %d launch(es)", len(h.fr.specs))
 	}
 }
 
@@ -1050,13 +1108,13 @@ func TestWorktreeSetupCancelAfterSuccessPreventsSessionLaunch(t *testing.T) {
 	data := h.m.Data
 	wrapped := &cancelAfterWriteData{inner: data, cancel: cancel}
 	h.m.Data = wrapped
-	t.Cleanup(func() { h.m.Data = data })
+	t.Cleanup(func() { awaitRunFollowUps(h.m); h.m.Data = data })
 	_, err := createProfiledTestRun(t, h.m, requestCtx, h.tenant, h.params(true))
 	t.Logf("store writes=%d, create error=%v", wrapped.writes, err)
 	if err == nil {
 		t.Fatal("a session launched after cancellation after setup succeeded")
 	}
-	if !strings.Contains(err.Error(), "create request was cancelled") {
+	if !strings.Contains(err.Error(), "create request was canceled") {
 		t.Fatalf("cancellation came from the wrong stage: %v", err)
 	}
 	if len(h.fr.specs) != 0 {

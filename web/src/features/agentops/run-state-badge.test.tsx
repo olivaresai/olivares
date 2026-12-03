@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { RunStateBadge } from './run-state-badge'
 import { runStateWord } from './run-state-word'
-import type { RunEventDTO } from './types'
+import type { RunEventDTO } from '@/lib/api/sessions/types'
 import './i18n'
 
 // A status is a solid dot plus a word (C2-DESIGN §3): the dot keeps the color the
@@ -25,6 +25,21 @@ describe('RunStateBadge', () => {
       expect(dot.className).not.toMatch(/animate|pulse/i)
     },
   )
+
+  // V10: a running run's dot is the one drawing of live work: the green dot with a
+  // static ring. A pending run's amber dot has none.
+  it('draws a running run with the static ring and a pending one without', () => {
+    const running = render(
+      <RunStateBadge run={{ state: 'running' }} />,
+    ).container
+    const dot = running.querySelector('[aria-hidden]') as HTMLElement
+    expect(dot).toHaveAttribute('data-ring', 'static')
+    expect(dot.className).toMatch(/shadow-\[0_0_0_3px/)
+    const pending = render(
+      <RunStateBadge run={{ state: 'pending' }} />,
+    ).container
+    expect(pending.querySelector('[data-ring]')).toBeNull()
+  })
 
   it('keeps the color the word carries', () => {
     const pending = render(

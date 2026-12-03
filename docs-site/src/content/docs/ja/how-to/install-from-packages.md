@@ -2,37 +2,30 @@
 title: パッケージからインストール
 description: >-
   硬化した Linux ホストで .deb、.rpm、.apk から Olivares AI をインストールする。信頼する前に
-  リリースを検証し、同梱の systemd ユニット、またはデフォルトの Alpine ではフォアグラウンド
-  で動かし、最初のソースを接続して、オンライン・固定版・完全エアギャップで
+  リリースを検証し、同梱の systemd ユニット、または Alpine では OpenRC
+  の下で動かし、最初のソースを接続して、オンライン・固定版・完全エアギャップで
   アップグレードする。
 draft: false
 ---
 
-次のリリースは <!-- release -->`0.9`<!-- /release --> で、GitHub ではまだ公開されていません。以下のコマンドは予定されている成果物を示します。公開まではソースからビルドし、公開後も使用前に各成果物を検証してください。観測した公開状況は <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release --> に記録されています。
+Olivares AI <!-- release -->`1.0.0`<!-- /release --> は `linux/amd64` と `linux/arm64` 向けの `.deb`・`.rpm`・`.apk` パッケージを公開しています。インストール前に署名付き `checksums.txt` で各パッケージを検証してください。
 
 :::note[公開されているパッケージ名]
-GitHub の Olivares <!-- release -->0.9<!-- /release --> リリースは `amd64` と `arm64` 向けの `.deb`、`.rpm`、`.apk` を公開し、
+GitHub の Olivares AI <!-- release -->1.0.0<!-- /release --> リリースは `amd64` と `arm64` 向けの `.deb`、`.rpm`、`.apk` を公開し、
 あわせて `checksums.txt`、`checksums.txt.sig`、`checksums.txt.pem` を置く。以下のコマンドは
 そのリリースのリテラルな `amd64` 名を使う。64 ビット ARM ホストでは `amd64` を `arm64` に
-置き換える。このガイドでは、それらの検証済みリリース成果物からインストールする。ソースツリー
-にあるリポジトリメタデータ生成器は、このガイドのインストール手順ではない。
+置き換える。
 
-**インストーラの認定。** CI が認定するのは検証済みの **シェルインストーラ** とそのサービス/doctor
-契約であり、`dpkg`、`rpm`、`apk` ではない。dispatch/pull request のマトリクスが、公開済み
-リリースに対して Debian stable、Ubuntu 24.04 LTS、Fedora、openSUSE Leap、Alpine の
-コンテナ userland とホスト型 macOS 14 ランナーでそれを実行し、公開リリースに到達できないときは
-dry-run をカバレッジに数えず「測定不能」として失敗する。このマトリクスはネイティブなパッケージ
-マネージャによるインストールを認定しない。このソースツリーから構築したパッケージのネイティブな
-ライフサイクル — インストール、起動、再起動、稼働中の OpenRC サービスのアップグレード、削除 —
-は使い捨ての Alpine ゲストでローカルに実行した。それはこのツリーの証拠であり、署名済み・
-ホスト済み・preproduction の認定ではない。それらは未了のままである。
+**インストーラーの認定。** リリースが公開されると、CI は検証済みのシェルインストーラー
+（`install.sh`）でそれをインストールし、Debian stable、Ubuntu 24.04 LTS、Fedora、openSUSE Leap、
+Alpine のコンテナユーザーランドと macOS 14 でサービスと doctor の確認を実行する。この認定は
+ネイティブのパッケージマネージャーによるインストールを保証しない。このガイドのように
+`apt`、`dnf`、`zypper`、`pacman`、`apk` でパッケージファイルをインストールすることは、その対象外である。
 
-**提案中のパッケージリポジトリ（稼働中のインストール面ではない）。** ソースツリーには決定的な
-apt、rpm-md、APK リポジトリ生成器、署名付きインデックスの検証器、クリーンクライアントの認定、
-レビュアーが承認するまで dispatch が不活性のままの段階的公開ワークフローがある。**稼働中の
-パッケージリポジトリ URL は存在しない**。委譲された DNS 名も、本番のリポジトリ署名鍵も
-プロビジョニングされていない。この提案のどれもパッケージマネージャのソースではない。引き続き
-以下の検証済みリリース成果物を使うこと。
+**パッケージリポジトリ。** `packages.olivares.ai` は Olivares AI リリースの apt と dnf の
+リポジトリで、ホストへの追加方法は第 6 節にある。
+リポジトリがまだ <!-- release -->`1.0.0`<!-- /release --> をホストに提供していない場合は、
+以下の検証済みリリース成果物からインストールする。
 :::
 
 これは、エンジンをコンテナではなくサービスとして動かしたい通常の Linux ホスト向けの経路である。
@@ -44,7 +37,7 @@ Debian/Ubuntu と RHEL/Fedora/SUSE のデフォルトは **systemd** である�
 
 ## 1. 信頼する前にリリースを検証する
 
-セキュリティ製品ではビルドパイプラインが信頼モデルの一部なので、ここではダウンロードを
+Olivares AI は自分のホスト上で動くので、ビルドパイプラインは信頼モデルの一部であり、ここではダウンロードを
 鵜呑みにするよう求めない。パッケージ、`checksums.txt`、署名を同じディレクトリに置き、
 検証器を **そのディレクトリから** 実行する。
 
@@ -76,22 +69,29 @@ Debian/Ubuntu と RHEL/Fedora/SUSE のデフォルトは **systemd** である�
 <!-- release -->
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i olivares_0.9_linux_amd64.deb
+sudo apt-get update
+sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
 
-# RHEL / Fedora / SUSE
-sudo rpm -Uvh olivares_0.9_linux_amd64.rpm
+# RHEL / AlmaLinux / Fedora (SUSE: sudo zypper install ./olivares_1.0.0_linux_amd64.rpm)
+# SELinux の targeted ポリシーを持つホストで rpm が必要とする SELinux ポリシーパッケージと一緒に
+sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+
+# Arch Linux（amd64 のみ。サービスは下記のとおり起動する）
+sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst
 
 # Alpine
-sudo apk add --allow-untrusted olivares_0.9_linux_amd64.apk
+sudo apk add --allow-untrusted olivares_1.0.0_linux_amd64.apk
 ```
 <!-- /release -->
+
+Arch Linux パッケージは `amd64` 向けにのみ公開され、Arch のリポジトリにも AUR にもない。同じバイナリと
+`/usr/lib/systemd/system/olivares.service` の systemd ユニットを含み、`/etc/olivares/olivares.env` がなければ
+同梱の例から作成し、`git` と `passt` に依存し、サービスを起動することはない。
 
 インストールは **システムユーザーとグループ `olivares` を作成する**（シェルは
 `/usr/sbin/nologin`、ホームは `/var/lib/olivares`）。`/var/lib/olivares` をそのユーザー所有の
 モード `0750` で作成し、`/etc/olivares` を作成する。systemd パッケージは `systemctl` が
-あるとき systemd を再読み込みする。OpenRC パッケージはサービスを有効化も起動もしない。
-**何も起動しない** —
-[パッケージがしないこと](#8-パッケージがしないこと) を参照。
+あるとき systemd を再読み込みする。稼働中の systemd ホストへの新規の `.deb` または `.rpm` のインストールは、サービスを有効化して起動もするため、すぐに応答し、別のマシンから開くアドレス、サーバーの認証局の SHA-256、そして 1 回限りのセットアップトークンを発行するコマンドを表示する。chroot、コンテナビルド、インストーラー、ユニットがマスクされている場合、そして OpenRC の `.apk`（サービスを有効化も起動もしない）では、何も起動しない。アップグレードは、稼働していたサービスをマイグレーション前のスナップショットの後に再起動し、停止していたものは停止のままにする。参照: [パッケージがしないこと](#8-パッケージがしないこと).
 
 ### エンジンを起動
 
@@ -109,30 +109,46 @@ sudo rc-service olivares start
 sudo rc-update add olivares default
 ```
 
-初回起動トークンは `/var/log/olivares.log` にある（syslogd が動いていれば `logread` にも）。
-`OLIVARES_EXTRA_ARGS` の追加フラグはグロブを無効にして空白で分割して付加される。入れ子の
+systemd パッケージでは、1 回限りのセットアップトークンはどのログにも journal にもない。自分の端末で root として `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` を実行して発行する。管理者がまだいない間は、同じコマンドで新しいトークンを発行できる。OpenRC では、初回起動がトークンを `/var/log/olivares.log`（root と `olivares` アカウントだけが読める 0640）に書く: `sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`。`OLIVARES_EXTRA_ARGS` の追加フラグはグロブを無効にして空白で分割して付加される。入れ子の
 引用は解釈されず、env ファイルはシェルとして評価されない。
 
-**以前に公開された Alpine** には `systemctl` がなく、その `.apk` に OpenRC ユニットはない。
-サービスユーザーとしてエンジンを起動する。初回起動トークンは stdout に印字される:
+### ホストのファイアウォールでポートを開ける
+
+サービスはすべてのインターフェースで待ち受けます。コンソールと API はポート 8443、コレクターが使う gRPC リスナーはポート 8444 です。パッケージはホストのファイアウォールに何も開けません。firewalld が動いているホスト（AlmaLinux、RHEL、Fedora の Server インストールの既定）では、ポートを開けるまで、別のマシンからコンソールに届きません。`.deb` と `.rpm` は `olivares` という名前の firewalld サービスを同梱します（`/usr/lib/firewalld/services/olivares.xml`、8443/tcp と 8444/tcp）。
 
 ```bash
-sudo -u olivares olivares serve --data-dir=/var/lib/olivares \
-  --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h
+sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
 ```
+
+ufw が動いているホストでは、`.deb` が「Olivares AI」というアプリケーションプロファイルを同梱します（`/etc/ufw/applications.d/olivares`、8443,8444/tcp）。
+
+```bash
+sudo ufw allow 'Olivares AI'
+```
+
+新規インストールのインストールメッセージは、firewalld または ufw が動いていて、どちらのポートも許可していない場合に、対応するコマンドを表示します。`olivares doctor` には `host-firewall` というチェックがあります（必須ではありません）。ホストのファイアウォールがポートを閉じたままにしていれば警告してコマンドを示し、root なしでファイアウォールを読めない場合は `unknown`（`sudo olivares doctor` を実行）、リスナーがループバックだけの場合は `not_applicable` を報告します。ブラウザーに必要なのは 8443 だけです。
 
 ## 3. 硬化した systemd ユニット
 
-同梱の systemd ユニットは、空の capability bounding set を持つ非特権ユーザー `olivares`
-としてエンジンを動かす。ambient も bounding も capability を持たず、
-`NoNewPrivileges=true` なので、起動したものが権限を得ることはない。その上に
+同梱の systemd ユニットは、コンソールが 443 のような 1024 未満のポートで待ち受けられるようにする
+1 つの capability（`olivares port set 443`）だけを持つ非特権ユーザー `olivares` としてエンジンを
+動かす（`CapabilityBoundingSet=CAP_NET_BIND_SERVICE` と
+`AmbientCapabilities=CAP_NET_BIND_SERVICE`）。エンジンは自身のリスナー用にそれを保持しつつ、起動時に
+引き継ぐ環境からは外すため、利用者のシェル、エージェントツール、`git` は capability を一切持たず、
+`NoNewPrivileges=true` により起動されたプロセスが新たに権限を得ることもない。その上に
 `ProtectSystem=full`（`/usr`、`/boot`、`/efi`、`/etc` は読み取り専用）、`PrivateDevices=true`、
-`ProtectClock=true`、`ProtectKernelTunables=true`、`ProtectKernelModules=true`、
-`ProtectKernelLogs=true`、`ProtectControlGroups=true`、`RestrictNamespaces=user net mnt`
-（セッションは専用のユーザー名前空間とネットワーク名前空間を持ち、フォルダーの Git フックと設定を読み取り専用に保つヘルパーは専用のマウント名前空間を持つ。その中では syscall フィルタが `mount` を許可する。それ以外の種類は拒否される）、
+`ProtectClock=true`、`ProtectKernelModules=true`、
+`ProtectControlGroups=true`、`ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`、`RestrictNamespaces=user net mnt pid ipc`
+（セッションは専用のユーザー名前空間とネットワーク名前空間を持ち、フォルダーの Git フックと設定を読み取り専用に保つヘルパーは専用のマウント名前空間を持つ。その中では syscall フィルタが `mount` を許可する。2 人以上のサーバーでは、各セッションはさらに専用の PID 名前空間と IPC 名前空間を持ち、自分のプロセスだけが見える。それ以外の種類は拒否される）、
 `RestrictSUIDSGID=true`、`RestrictRealtime=true`、`LockPersonality=true`、
-`SystemCallArchitectures=native`、`@privileged` と `@resources` をさらに落とす
-`@system-service` syscall フィルタ、`UMask=0027` を載せる。
+`SystemCallArchitectures=native`、`@privileged` と `@resources` を落としたうえで、セッションのヘルパーと本人のツールが必要とする呼び出しを名前で許可する
+`@system-service` syscall フィルタ（`capset`、`mount`、`setpriority`、`chown` 系と `setuid` 系、`setgroups`、`setrlimit`、`sched_setaffinity`、`ioprio_set`。capability を要する使い方はカーネルが引き続き拒否し、ユニットはその capability を決して付与しない）、`UMask=0027` を載せる。
+
+ユニットは `ProtectKernelTunables=` も `ProtectKernelLogs=` も設定しない。どちらも `/proc`
+のエントリを覆い、その場合カーネルはセッション専用の `/proc` を拒否するため、2 人以上の
+サーバーではセッションが起動しない。この 2 行が `/proc` の外で与えていたものは残る。`/sys/fs/bpf`、`/sys/kernel/debug`、`/sys/kernel/tracing`
+は読み取り専用のままで、ユニットには `/dev/kmsg` がなく、syscall フィルタに `syslog` はない。測定は
+[SECURITY.md](https://github.com/olivaresai/olivares/blob/main/SECURITY.md) にある。
 
 ユニットはホームディレクトリも一時ディレクトリも**隠さず**、実行可能メモリを許可する。
 `ProtectHome=false`、`PrivateTmp=false`、`MemoryDenyWriteExecute=false` を設定している。
@@ -145,17 +161,23 @@ sudo -u olivares olivares serve --data-dir=/var/lib/olivares \
 `MemoryDenyWriteExecute=false` である。Landlock のないカーネルでは、エンジンはセッションの
 起動を拒否し、`olivares doctor` がその原因を示す。
 
-26.10.0<!-- release-fixed --> はより厳しいユニットを出荷していた。データディレクトリ以外のファイルシステム全体を
-読み取り専用にし、ホームを隠し、専用の `/tmp` を持ち、書き込み可能な実行メモリを許さなかった。
-26.10.1<!-- release-fixed --> で上記の値に緩められた。これらの設定はドロップイン（`systemctl edit olivares`）で
-戻せる。その場合ホームや `/tmp` 配下のセッションフォルダーと JIT を使うツールは動かなくなり、
+ドロップイン（`systemctl edit olivares`）でユニットをより厳しくできる。
+
+```ini
+[Service]
+# ProtectSystem=strict: データディレクトリ以外のファイルシステム全体を読み取り専用にする
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryDenyWriteExecute=true
+```
+
+その場合ホームや `/tmp` 配下のセッションフォルダーと JIT を使うツールは動かなくなり、
 ファイルシステムを読み取り専用にすると、データディレクトリ外の各セッションフォルダーに
 専用の `ReadWritePaths=` 行が必要になる。
 
-デフォルトの Alpine では、**以前に公開された** `.apk` にこれらの systemd 指令は適用されない。
-そのペイロードの systemd ユニットが動いていないからだ。このソースから構築した `.apk` は代わりに
-OpenRC の下で動く。`olivares` アカウントを使い、初回起動トークンを `/var/log/olivares.log` に
-書き、systemd のサンドボックス指令は実装しない。
+Alpine ではこれらの systemd 指令は適用されない。`.apk` は OpenRC の下で動く。`olivares` アカウントを使い、
+初回起動トークンを `/var/log/olivares.log` に書き、systemd のサンドボックス指令は実装しない。
 
 **リスナーはデフォルトでネットワークからの接続を受け付ける** — HTTP（REST と埋め込み
 コンソール）は `--listen=:8443`、gRPC は `--grpc-listen=:8444`、デュアルスタックの
@@ -225,10 +247,10 @@ ReadWritePaths=/run/olivares-exec-tmp
 作らせる。
 
 同梱の systemd ユニットですでにサーブしているなら `quickstart` は実行しない —
-**初回起動セットアップトークンはジャーナルに印字される**:
+**ジャーナルにはセットアップトークンは表示されない**（root 以外のアカウントも読めるため）。root としてターミナルで発行すると、1 回だけ表示される:
 
 ```bash
-journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
 フォアグラウンドで `serve` を起動した場合（デフォルトの Alpine）、同じバナーは stdout に出る。
@@ -238,6 +260,23 @@ journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
 
 ワークステーションでサービスを入れずに見るなら、`olivares quickstart` がフォアグラウンドで
 同じことをする。既定からずらすなら `--listen`/`--grpc-listen`/`--data-dir` を使う。
+
+### サーバー上の CLI
+
+サービス自身のアカウントは `/var/lib/olivares` を所有しており、サインインは不要です。その
+コマンドはローカルオペレーターとしてエンジンに届き、`--server` でサーバー自身のアドレスを
+指定した場合も同じです。root やほかの管理者は一度サインインします。フラグなしの
+`olivares login` はパッケージのエンジンを見つけます。サーバーに名前とその証明書（サーバー
+自身の認証局または会社のもの。設定 › サーバーアドレス）が設定された後も、CLI はこのホスト上
+のエンジンに接続し、その名前で証明書を確認します。2 要素目を持つアカウントには認証アプリの
+コードが尋ねられます。スクリプトはそのコード、またはアカウントのリカバリーコードを
+`--totp-code-file`（`-` は標準入力を読みます）で渡します。
+
+```bash
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo olivares login
+olivares login --email it@example.com --password-file ./pw --totp-code-file -
+```
 
 ## 5. 最初のソース: pgAudit
 
@@ -290,9 +329,59 @@ systemd ユニットでは `sudo systemctl reload olivares` である。フォ�
 
 ## 6. アップグレード
 
+### パッケージリポジトリから（apt と dnf）
+
+リポジトリを追加したホストは、OS 自身の更新と一緒に Olivares AI の各リリースを受け取る。`apt` は
+すべてのパッケージのハッシュを含む署名付きリポジトリメタデータを検証し、`dnf` はそのメタデータと
+各パッケージの署名を検証する。リポジトリは apt 向けに `amd64` と `arm64`、dnf 向けに `x86_64` と
+`aarch64` を提供する。apt ではダウンロードするファイルがリポジトリを指定し署名鍵も含む。dnf では先に
+鍵を保存してから、それを参照するファイルをダウンロードする。
+
+```bash
+# Debian / Ubuntu（apt 2.4 以降）
+sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources
+sudo apt-get update && sudo apt-get install olivares
+
+# AlmaLinux / RHEL / Fedora
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+```
+
+**何を信頼するか。** 鍵はファイルと同じアドレスから取得するため、初回利用時にはホストが
+`packages.olivares.ai` を信頼することになる。下のフィンガープリントは、そのアドレスに依存しない唯一の
+確認手段である。インストール前に照合すること（`gpg` は 4 文字ずつの区切りで表示する）。
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
+# fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+```
+
+dnf では 2 つ目のコマンドが保存した鍵のフィンガープリントを表示し、初回インストールでその鍵を
+インポートする際に `dnf` がもう一度表示する。両方を上の値と照合し、その初回インストールには `-y` を
+付けないこと。dnf はインポートした鍵を rpm データベース（署名を検査するホスト上の全リポジトリに適用
+される）と `/var/cache/dnf` 配下に保持し、`dnf clean all` では消えない。インストールしたリポジトリ
+設定ファイルは保存済みの鍵ファイルを指しアドレスを含まないため、以降の `dnf upgrade`（`-y` の有無を
+問わず）や `dnf-automatic` がリポジトリに鍵を問い合わせることはなく、別の鍵で署名されたメタデータは
+拒否される。新しい鍵へ移行するときは、そのフィンガープリントを照合して自分でファイルを置き換える。
+その後は `sudo apt-get update && sudo apt-get install --only-upgrade olivares` と `sudo dnf upgrade`
+で最新リリースへ更新でき、`dnf-automatic` ならスケジュール実行できる。`apt-get upgrade` ではなく上の
+apt コマンドを使うこと。リリースが依存関係（1.0 以降の git など）を追加した際、`apt-get upgrade` は
+パッケージを保留して古い版のままにするためである。`unattended-upgrades` は許可したオリジンだけを
+対象にするため、ドロップインでアドレスを縛って Olivares AI を追加する。
+
+```text
+// /etc/apt/apt.conf.d/52olivares
+Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=packages.olivares.ai"; };
+```
+
 更新手段はホストごとに 1 つにする。パッケージまたはリポジトリからインストールしたホストは、
-そのパッケージマネージャ（`apt`、`dnf`、`apk`、または新しいパッケージ）で更新する。
+そのパッケージマネージャ（`apt`、`dnf`、`apk`、または新しいパッケージ）で更新する。次の節のとおり、
 `olivares upgrade` はパッケージが所有するバイナリの置き換えを拒否する。
+
+### パッケージインストールでの `olivares upgrade`
 
 どのパッケージインストールでも `/usr/bin/olivares` はパッケージマネージャが所有する
 （deb、rpm、apk、AUR）。そのファイルをその場で置き換えると、パッケージデータベースは
@@ -316,13 +405,13 @@ sudo olivares upgrade --check    # what would change, without changing anything
 
 - **`--endpoint`** — 既定ではなく、自分が制御する GitHub リポジトリから更新を取る。
   ミラーやフォークの逃げ道である。
-- **`--bundle`** — オフラインのインストールには Enterprise が必要です。Community は `--bundle --check` でバンドルを検証し、ライセンスの読み取りやインストールは行いません。
+- **`--bundle`** — オフラインのインストールには Olivares AI Enterprise が必要です。Olivares AI Community は `--bundle --check` でバンドルを検証し、ライセンスの読み取りやインストールは行いません。
 - **`--install-timer`** — 予定に従って更新を確認する **任意の systemd** タイマーとサービスを
   出力する。何も代わりに入れてくれない。
   [パッケージがしないこと](#8-パッケージがしないこと) を参照。systemd の生成器である。
   パッケージインストールでは拒否される。`/usr/bin/olivares` はパッケージマネージャーの管理下に
   あるため、`--install-timer` は終了コード 2 で終わり、unit を書き込まない。パッケージ
-  マネージャーで更新する（Olivares アプライアンスでは `systemctl start olivares-appliance-update.service`）。
+  マネージャーで更新する（Olivares AI アプライアンスでは `systemctl start olivares-appliance-update.service`）。
 
 ステージングと exec 探査は **インストールディレクトリ内、対象の隣 — `/tmp` ではない**
 で行われるので、[上で](#実行可能なスクラッチマウント) 述べた `noexec` マウントは
@@ -347,34 +436,29 @@ Preserve はパッケージ削除の方針である。設定、データ、ロ�
 systemd パッケージでは削除フックが `--preserve` を実行する。このソースから構築した OpenRC の
 `.apk` パッケージでは、フックはサービスが稼働中なら止め、一度も有効化されていなくても失敗せずに
 デフォルト runlevel の項目を外し、完全なマニフェストを `--plan` で検証し、apk にパッケージ所有
-ファイルの削除を任せる。以前に公開された Alpine パッケージは `--plan` での検証だけを行った。
-そのペイロードには止める OpenRC ユニットがなかったからだ。消去が意図であるときだけ、パッケージを外す前に `--purge` を実行する。
+ファイルの削除を任せる。消去が意図であるときだけ、パッケージを外す前に `--purge` を実行する。
 確認が必要で、索引されたパスだけを削除する。
 
 拠点の移動では、先に `olivares dr backup` を作り、先方をインストールしてそこで
 `olivares dr restore` を実行する。現行バンドルは `hmac-sha256-kek-v1` でマニフェストと
 KEK 下の各ペイロードを認証する。より新しいエンジンからのエクスポートは書き込み前に拒否される。
-別に認証された pre-v26.9 バンドルは明示的に `--allow-legacy-unsigned` が必要である。
+別に認証された、鍵付きマニフェスト署名のないバンドルは明示的に `--allow-legacy-unsigned` が必要である。
 [バックアップと復元のガイド](/ja/how-to/backup-and-restore/) が KEK の保管とインポート後の
 継続性証明を扱う。
 
 ## 8. パッケージがしないこと
 
-セキュリティ製品がここで曖昧ならインストールに値しないので、はっきり書く。
+ソフトウェアがここで曖昧ならインストールに値しないので、はっきり書く。
 
 - **リポジトリを追加しない。** `/etc/apt/sources.list.d`、`/etc/yum.repos.d`、
   `/etc/apk/repositories` には何も書かない。インストールしたのは 1 ファイルであり、
   入ったのもそのファイルだけである。アップグレードはあなたが起動する — 新しいパッケージで。
   `olivares upgrade` はパッケージが所有するバイナリの置き換えを拒否する。
-- **サービスを起動も有効化もしない。** systemd パッケージは `systemctl` があるとき systemd を
-  再読み込みし、`systemctl enable --now` を印字する。OpenRC パッケージは
-  `rc-service olivares start` を印字し、`rc-update add` はしない。起動はあなたの判断のままで
-  ある。稼働中の OpenRC サービスのアップグレードはそれを止め、ファイルを置き換え、再び起動する。
-  停止中のサービスは停止中のままである。
+- **サービスを起動するのは、稼働中の systemd ホストへの新規の `.deb` または `.rpm` のインストールだけである。** そこでは有効化して起動する。systemd が動いていない場所（chroot、コンテナビルド、インストーラー）、ユニットがマスクされている場合、そしてそれ以外のすべてのパッケージでは、何も起動せず `systemctl enable --now olivares` を印字する（OpenRC では `rc-service olivares start`。`rc-update add` はしない。Arch Linux のパッケージはサービスを有効化も起動もしない）。アップグレードは稼働していたサービスを再起動する。停止中のサービスは停止中のままである。
 - **ライセンスの検証は誰にも電話しない。有料分のダウンロードはする。** オープンビルドの
   ライセンス検証はオフライン Ed25519 であり、遠隔キルスイッチはなく、ライセンス鍵がその
-  ビルドを制限したり劣化させたりしない — AGPL ビルドがプラットフォーム全体である。
-  **必須テレメトリも、デフォルトのコントロールプレーン外向き通信もない。境界を越えるのは、
+  ビルドを制限したり劣化させたりしない。AGPL ビルドは Olivares AI Community である。
+  **必須テレメトリも、デフォルトの Olivares AI への外向き通信もない。境界を越えるのは、
   越えるよう設定したものだけである** — モデル API への呼び出し、配線した SIEM/webhook
   出力、プロビジョニングした外部埋め込みプロバイダ、コネクタがポーリングするソース
   （その `addr`、`base_url`、`endpoint`）を、設定した間隔で。

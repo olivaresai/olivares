@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -379,14 +379,14 @@ func TestReadyzCanceledProbeIsNotReportedAsAnEmptyEstate(t *testing.T) {
 
 	select {
 	case <-blocking.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the capability probe was never reached")
 	}
 	cancel()
 
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("readiness did not answer after its context was canceled")
 	}
 

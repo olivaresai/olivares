@@ -8,7 +8,7 @@ description: >-
 ---
 
 :::note[Edición]
-Las fuentes de directorio (LDAP, Okta/Entra e IdP de agentes/cargas), el ciclo de vida de identidades gestionadas y el servidor SCIM entrante requieren los complementos Business/Enterprise. Community conserva la ingestión genérica, el catálogo de recursos, los hallazgos de seguridad, el Access Map, el inventario de identidades, SSO con un IdP, roles y bindings locales, políticas y aprobaciones. Oculta los paneles y comandos CLI de pago; sus rutas API publicadas devuelven HTTP `501`. Activar un módulo no añade su implementación Business.
+El SSO con un proveedor OIDC o SAML, SCIM, las fuentes de directorio (LDAP, Okta/Entra e IdP de agentes/cargas) y el ciclo de vida de identidades gestionadas, que llenan el inventario de identidades, requieren Olivares AI Business. Leer el inventario de identidades sigue en todas las ediciones. El Access Map y los hallazgos de seguridad están en Olivares AI Engineer y Olivares AI Business. Olivares AI Community conserva la ingestión genérica, el catálogo de recursos, las cuentas, roles y bindings locales, políticas y aprobaciones. Oculta los paneles y comandos CLI de pago; sus rutas API publicadas devuelven HTTP `501`. Activar un módulo no añade su implementación Olivares AI Business.
 :::
 
 Esta página es el mapa de la consola. Enumera **todas las rutas que monta la aplicación**,
@@ -22,7 +22,7 @@ la edición y su licencia son una sección de Ajustes. Más empieza cerrado, y u
 sigue visible mientras estás en él o mientras algo te espera allí (Reglas con una aprobación
 pendiente). Cada pantalla está en un lugar, y la fila de enlaces sobre una pantalla enumera
 las demás pantallas de ese lugar. Un lugar aparece solo cuando tus permisos permiten al
-menos una de sus pantallas, y una pantalla Business solo en la edición Business. La barra
+menos una de sus pantallas, y una pantalla Olivares AI Business solo en la edición Olivares AI Business. La barra
 lateral se pliega a sus iconos y vuelve a abrirse; en una pantalla estrecha, la misma barra
 se abre como un panel desde el botón de menú. La barra superior contiene el título de la
 página, la búsqueda (⌘K o Ctrl+K), las notificaciones y el menú de la cuenta. La paleta de
@@ -73,10 +73,12 @@ las pantallas:
 Infraestructura, IA, Datos y contexto, Trabajo y comunicaciones, Automatización,
 Seguridad e identidad, Entrega, Supervisión, y Sistema y ajustes.
 
-<!-- BEGIN GENERATED olivares-console-routes — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-console-routes: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-La consola publica **68 rutas**. Todas figuran en las tablas siguientes, con el permiso que
+La consola publica **73 rutas**. Todas figuran en las tablas siguientes, con el permiso que
 requieren y la página de referencia que abre su enlace de ayuda dentro del producto.
+Una pantalla marcada como Engineer o Business pertenece a esa edición y a las superiores; una
+consola Community responde a su dirección nombrando la edición.
 
 ### Resumen
 
@@ -88,72 +90,73 @@ requieren y la página de referencia que abre su enlace de ayuda dentro del prod
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| Recursos configurados | `/estate` | Lo que has configurado y cómo dependen entre sí sus partes, incluidos los elementos de trabajo. | `sessions:run:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Recursos descubiertos | `/inventory` | Agentes, servidores MCP y modelos que han observado los conectores, y cuándo se vio cada uno por última vez. | `inventory:catalog:read` | [reference/modules/i-inventory](/es/reference/modules/i-inventory/) |
-| Espacio de trabajo | `/workspace` | Agentes, sesiones, recursos y actividad con scope de un espacio de trabajo | `tenant:read` | [reference/modules/xx-multi-tenancy](/es/reference/modules/xx-multi-tenancy/) |
+| Recursos configurados | `/estate` | Lo que has configurado y cómo dependen entre sí sus partes, incluidos los elementos de trabajo. | `tenant:admin` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Recursos descubiertos · **[Engineer](https://olivares.ai/pricing)** | `/inventory` | Agentes, servidores MCP y modelos que han observado los conectores, y cuándo se vio cada uno por última vez. | `inventory:catalog:read` | reference/modules/i-inventory (Olivares AI Engineer) |
+| Espacio de trabajo | `/workspace` | Agentes, sesiones, recursos y actividad con scope de un espacio de trabajo | `sessions:workspace:read` | [reference/modules/xx-multi-tenancy](/es/reference/modules/xx-multi-tenancy/) |
 
 ### IA
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| Herramientas de agentes | `/agent-tools` | Consulta las cuentas y claves de API con las que se ejecutan las sesiones; instalar las herramientas e iniciar su sesión es cosa de los administradores del despliegue | `sessions:account:read` | [how-to/add-a-provider](/es/how-to/add-a-provider/) |
+| Herramientas de agentes | `/agent-tools` | Consulta las cuentas con las que se ejecutan las sesiones; instalar las herramientas e iniciar su sesión es cosa de los administradores del despliegue | `sessions:account:read` | [how-to/add-a-provider](/es/how-to/add-a-provider/) |
 | Operar sesiones | `/agentops` | Inicia sesiones y sigue lo que hace cada una, también las que encuentra Olivares | `sessions:run:read` | [how-to/run-claude-code-with-olivares](/es/how-to/run-claude-code-with-olivares/) |
-| Operaciones de modelos | `/model-operations` | Modelos propios, admisión y despliegues | `models:registry:read` | [reference/modules/xxiii-model-operations](/es/reference/modules/xxiii-model-operations/) |
-| Modelos | `/models` | Modelos, enrutado y gobernanza | `models:catalog:read` | [reference/modules/x-models](/es/reference/modules/x-models/) |
-| Plataformas | `/platforms` | Superficies de despliegue, matriz de compliance y ciclo de vida de modelos por plataforma | `models:platforms:read` | [reference/modules/x-models](/es/reference/modules/x-models/) |
+| Operaciones de modelos · **[Engineer](https://olivares.ai/pricing)** | `/model-operations` | Modelos propios, admisión y despliegues | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
+| Modelos · **[Engineer](https://olivares.ai/pricing)** | `/models` | Modelos, enrutado y gobernanza | `models:catalog:read` | reference/modules/x-models (Olivares AI Engineer) |
+| Plataformas · **[Engineer](https://olivares.ai/pricing)** | `/platforms` | Superficies de despliegue, matriz de compliance y ciclo de vida de modelos por plataforma | `models:platforms:read` | reference/modules/x-models (Olivares AI Engineer) |
 | Cuentas de proveedor | `/provider-accounts` | Lista las cuentas de proveedor con nombre y adopta un perfil de proveedor existente como cuenta | `sessions:account:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
 | Vínculos de fuentes | `/provider-bindings` | Vincula fuentes configuradas a perfiles de proveedor | `sessions:profile-binding:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Perfiles de proveedor | `/provider-profiles` | Registra y administra los directorios de proveedor bajo los que se lanzan las sesiones, y lee su configuración bajo demanda | `sessions:profile:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Perfiles de proveedor | `/provider-profiles` | Registra y administra los directorios de proveedor bajo los que se lanzan las sesiones, y lee su configuración bajo demanda | `sessions:profile:write` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
 | Proveedores | `/providers` | Registra las claves de API y los endpoints con los que arrancan las sesiones; pruébalos, rótalos y revócalos | `sessions:provider:read` | [how-to/add-a-provider](/es/how-to/add-a-provider/) |
-| Límites de uso | `/rate-limits` | Inventario de límites de Anthropic (solo lectura) | `models:ratelimits:read` | [reference/modules/x-models](/es/reference/modules/x-models/) |
-| Alcance | `/reach` | Mira a qué destinos puede llegar cada herramienta y cuáles esperan aprobación. | `accessmap:graph:read` | [reference/modules/iii-access-map](/es/reference/modules/iii-access-map/) |
-| Sandbox | `/sandbox` | Pruebas aisladas de agentes y replay | `sandbox:run:read` | [reference/modules/xvii-sandbox](/es/reference/modules/xvii-sandbox/) |
+| Límites de uso · **[Engineer](https://olivares.ai/pricing)** | `/rate-limits` | Inventario de límites de Anthropic (solo lectura) | `models:ratelimits:read` | reference/modules/x-models (Olivares AI Engineer) |
+| Sandbox · **[Engineer](https://olivares.ai/pricing)** | `/sandbox` | Pruebas aisladas de agentes y replay | `sandbox:run:read` | reference/modules/xvii-sandbox (Olivares AI Engineer) |
 | Sesiones | `/sessions` | Inicia sesiones y sigue lo que hace cada una, también las que encuentra Olivares | `sessions:live:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Voz | `/voice` | Sesiones de voz y tiempo real | `voice:session:read` | [reference/modules/xvi-voice](/es/reference/modules/xvi-voice/) |
-| Plantillas de workspace | `/workspace-templates` | Snapshots reutilizables de configuración de sesión: hooks, settings, connectors y policies. | `sessions:template:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Voz · **[Engineer](https://olivares.ai/pricing)** | `/voice` | Sesiones de voz y tiempo real | `voice:session:read` | reference/modules/xvi-voice (Olivares AI Engineer) |
+| Plantillas de workspace · **[Engineer](https://olivares.ai/pricing)** | `/workspace-templates` | Snapshots reutilizables de configuración de sesión: hooks, settings, connectors y policies. | `sessions:template:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
 
 ### Datos y contexto
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| Artefactos de agente | `/agent-artifacts` | Skills, extensiones MCP y ficheros de instrucciones: registro, postura y BOM de cadena de suministro | `models:registry:read` | [reference/modules/xxiii-model-operations](/es/reference/modules/xxiii-model-operations/) |
-| MCP y skills | `/capabilities` | Gobierna servidores MCP, skills y herramientas | `capabilities:catalog:read` | [reference/modules/v-capabilities](/es/reference/modules/v-capabilities/) |
-| Catálogo | `/catalog` | Agentes y capacidades aprobados y curados | `catalog:entry:read` | [reference/modules/xiv-catalog](/es/reference/modules/xiv-catalog/) |
-| Conocimiento | `/knowledge` | Bases de conocimiento, RAG y linaje de datos | `knowledge:kb:read` | [reference/modules/viii-knowledge](/es/reference/modules/viii-knowledge/) |
+| Artefactos de agente · **[Engineer](https://olivares.ai/pricing)** | `/agent-artifacts` | Skills, extensiones MCP y ficheros de instrucciones: registro, postura y BOM de cadena de suministro | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
+| MCP y skills · **[Engineer](https://olivares.ai/pricing)** | `/capabilities` | Gobierna servidores MCP, skills y herramientas | `capabilities:catalog:read` | reference/modules/v-capabilities (Olivares AI Engineer) |
+| Catálogo · **[Business](https://olivares.ai/pricing)** | `/catalog` | Agentes y capacidades aprobados y curados | `catalog:entry:read` | reference/modules/xiv-catalog (Olivares AI Business) |
+| Conocimiento · **[Engineer](https://olivares.ai/pricing)** | `/knowledge` | Bases de conocimiento, RAG y linaje de datos | `knowledge:kb:read` | reference/modules/viii-knowledge (Olivares AI Engineer) |
 
 ### Trabajo y comunicaciones
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| Comunicaciones | `/communications` | Canales, avisos directos y bandeja personal del workspace seleccionado | `sessions:channel:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Administración de canales | `/communications/administration` | Administra canales: configuración e historial de concesiones | `sessions:channel:admin` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Traspasos | `/communications/handoffs` | Ofertas de responsabilidad de trabajo dirigidas a ti: lee el contexto y acepta o rechaza | `sessions:delivery:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Bandeja de comunicaciones | `/communications/inbox` | Mensajes dirigidos a ti: ábrelos y acusa recibo de cada uno | `sessions:delivery:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Nuevo canal | `/communications/new` | Crea un canal con concesiones iniciales explícitas | `sessions:channel:write` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Enlaces de protocolo | `/communications/protocol-bindings` | Compón y reconcilia enlaces gobernados A2A y MCP | `sessions:protocol-binding:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
-| Trabajo | `/work` | Trabajo compartido: unidades, dependencias, aceptación y decisiones | `sessions:work:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Comunicaciones · **[Engineer](https://olivares.ai/pricing)** | `/communications` | Mensajes entre personas y sesiones, y los canales que los transportan | `sessions:channel:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Administración de canales · **[Engineer](https://olivares.ai/pricing)** | `/communications/administration` | Gestiona los canales y su acceso; esto nunca te permite leer sus mensajes | `sessions:channel:admin` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Traspasos · **[Engineer](https://olivares.ai/pricing)** | `/communications/handoffs` | Trabajo que otros te ofrecen traspasar: léelo y después acepta o rechaza | `sessions:delivery:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Bandeja de comunicaciones · **[Engineer](https://olivares.ai/pricing)** | `/communications/inbox` | Mensajes enviados a ti: abre cada uno y acusa recibo | `sessions:delivery:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Nuevo canal · **[Engineer](https://olivares.ai/pricing)** | `/communications/new` | Crea un canal y elige quién puede usarlo | `sessions:channel:write` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Enlaces de protocolo · **[Engineer](https://olivares.ai/pricing)** | `/communications/protocol-bindings` | Conecta agentes con otros agentes y con servidores MCP, y comprueba si cada conexión funciona | `sessions:protocol-binding:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Cabina · **[Engineer](https://olivares.ai/pricing)** | `/sessions/cockpit` | Tus sesiones en marcha a la vez, primero las que te necesitan | `sessions:run:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
+| Trabajo · **[Engineer](https://olivares.ai/pricing)** | `/work` | Trabajo compartido: unidades, dependencias, aceptación y decisiones | `sessions:work:read` | [reference/modules/ii-sessions](/es/reference/modules/ii-sessions/) |
 
 ### Automatización
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| Alertas | `/alerting` | Enruta hallazgos a destinos e inspecciona entregas | `notify:route:read` | [reference/modules/xv-notify](/es/reference/modules/xv-notify/) |
-| Webhooks y eventos | `/eventing` | Suscripciones a webhooks salientes, su log de entregas y la cola de mensajes fallidos. | `eventing:subscription:read` | [reference/modules/eventing](/es/reference/modules/eventing/) |
+| Alertas · **[Engineer](https://olivares.ai/pricing)** | `/alerting` | Enruta hallazgos a destinos e inspecciona entregas | `notify:route:read` | reference/modules/xv-notify (Olivares AI Engineer) |
+| Webhooks y eventos · **[Engineer](https://olivares.ai/pricing)** | `/eventing` | Suscripciones a webhooks salientes, su log de entregas y la cola de mensajes fallidos. | `eventing:subscription:read` | reference/modules/eventing (Olivares AI Engineer) |
 
 ### Seguridad e identidad
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| Mapa de acceso | `/access-map` | Qué lee y escribe cada agente (R/RW) | `accessmap:graph:read` | [reference/modules/iii-access-map](/es/reference/modules/iii-access-map/) |
-| Exportación de políticas | `/agentcore-export` | Planifica, revisa y aplica la proyección de las reglas de gobierno de este tenant sobre AWS AgentCore como políticas Cedar; planificar no escribe nada | `governance:agentcore-export:admin` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
-| Política gestionada | `/claude-policy` | Policy gestionada, hooks, MCP, sandbox y policy-as-code | `governance:claude-policy:read` | [how-to/connectors/claude-code-hooks-pep](/es/how-to/connectors/claude-code-hooks-pep/) |
-| Identidad y acceso | `/identity` | SSO, SCIM y las identidades que usan tus agentes | `governance:identity:read` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
-| Proxy de inferencia | `/inference-proxy` | Compuertas del proxy, reglas DLP de egreso y aprobaciones de dispositivos | `inferenceproxy:config:read` | [reference/modules/inferenceproxy](/es/reference/modules/inferenceproxy/) |
-| Kill switch | `/killswitch` | Parada de emergencia, recuperación con doble control y contención guardiana | `governance:killswitch:read` | [how-to/cookbook/kill-switch-drill](/es/how-to/cookbook/kill-switch-drill/) |
+| Mapa de acceso · **[Engineer](https://olivares.ai/pricing)** | `/access-map` | Qué lee y escribe cada agente (R/RW) | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
+| Exportación de políticas · **[Business](https://olivares.ai/pricing)** | `/agentcore-export` | Planifica, revisa y aplica la proyección de las reglas de gobierno de este tenant sobre AWS AgentCore como políticas Cedar; planificar no escribe nada | `governance:agentcore-export:admin` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
+| Política gestionada · **[Engineer](https://olivares.ai/pricing)** | `/claude-policy` | Policy gestionada, hooks, MCP, sandbox y policy-as-code | `governance:claude-policy:read` | [how-to/connectors/claude-code-hooks-pep](/es/how-to/connectors/claude-code-hooks-pep/) |
+| Riesgo de los agentes | `/agent-risk` | Qué puede hacer cada agente, qué riesgo conlleva y qué se ha decidido al respecto. | `governance:agent-risk:read` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
+| Identidades | `/identities` | Las identidades, los grupos y las vinculaciones de agentes detrás de cada acción, mantenidos a mano o importados de un directorio. | `governance:identity:read` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
+| Personas | `/identity` | SSO, SCIM y las identidades que usan tus agentes | `user:read` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
+| Proxy de inferencia · **[Engineer](https://olivares.ai/pricing)** | `/inference-proxy` | Compuertas del proxy, reglas DLP de egreso y aprobaciones de dispositivos | `inferenceproxy:config:read` | reference/modules/inferenceproxy (Olivares AI Engineer) |
+| Kill switch | `/killswitch` | Parada de emergencia, recuperación por dos personas y contención guardiana | `governance:killswitch:admin` | [how-to/cookbook/kill-switch-drill](/es/how-to/cookbook/kill-switch-drill/) |
 | Permisos | `/permissions` | Identidad, roles y aprobaciones | `governance:identity:read` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
-| Políticas de rutinas | `/routine-policies` | Intervalos mínimos entre ejecuciones, topes de concurrencia, requisitos de aprobación y allowlists cron para rutinas de Claude Code. | `governance:routine:read` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
-| Seguridad | `/security` | Guardrails, forense y anomalías | `security:finding:read` | [reference/modules/ix-security](/es/reference/modules/ix-security/) |
-| Caja fuerte | `/vault` | Tus contraseñas, notas y códigos de autenticación | `tenant:read` | [reference/console](/es/reference/console/) |
+| Políticas de rutinas · **[Engineer](https://olivares.ai/pricing)** | `/routine-policies` | Intervalos mínimos entre ejecuciones, topes de concurrencia, requisitos de aprobación y allowlists cron para rutinas de Claude Code. | `governance:routine:read` | [reference/modules/vi-governance](/es/reference/modules/vi-governance/) |
+| Seguridad · **[Engineer](https://olivares.ai/pricing)** | `/security` | Guardrails, forense y anomalías | `security:finding:read` | reference/modules/ix-security (Olivares AI Engineer) |
 
 ### Entrega
 
@@ -165,29 +168,31 @@ requieren y la página de referencia que abre su enlace de ayuda dentro del prod
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| Adopción | `/adoption` | Productividad, aceptación y mix de modelos | `adoption:metrics:read` | [reference/modules/claudeadoption](/es/reference/modules/claudeadoption/) |
+| Adopción · **[Business](https://olivares.ai/pricing)** | `/adoption` | Productividad, aceptación y mix de modelos | `adoption:metrics:read` | reference/modules/claudeadoption (Olivares AI Business) |
 | Cadena de suministro | `/attestation` | Atestación de releases: SLSA, SBOM, VEX y Scorecard | `observability:attestation:read` | [how-to/verify-a-release](/es/how-to/verify-a-release/) |
-| Registro de auditoría | `/audit` | Ledger de evidencia con alteraciones detectables | `audit:read` | [reference/modules/ix-security](/es/reference/modules/ix-security/) |
-| Paneles | `/dashboards` | KPIs ejecutivos e informes | cualquier usuario autenticado | [reference/modules/xxi-executive-dashboards](/es/reference/modules/xxi-executive-dashboards/) |
-| Evals | `/evals` | Calidad, evals y regresión | `evals:run:read` | [reference/modules/xii-evals](/es/reference/modules/xii-evals/) |
-| Salud y SLA | `/health` | Disponibilidad y SLA de agentes y MCP | `health:status:read` | [reference/modules/xxii-health](/es/reference/modules/xxii-health/) |
-| Observabilidad | `/observability` | Salud de la ingesta por estándar y exploración de trazas | `health:status:read` | [reference/modules/observability](/es/reference/modules/observability/) |
-| Operaciones | `/operations` | El host, sus discos, las sesiones en vivo y su uso, durante 24 horas, 7 o 30 días. | `sessions:run:read` | [reference/console](/es/reference/console/) |
-| Retención | `/retention` | Cuánto tiempo se conserva cada clase de registro, el barrido que lo aplica y sus certificados sellados | `compliance:retention:read` | [reference/modules/xiii-compliance](/es/reference/modules/xiii-compliance/) |
-| Presupuestos | `/stored-budgets` | Consumo frente a cada límite guardado. La capacidad reservada cuenta para el límite. | `finops:budget:read` | [reference/modules/xi-finops](/es/reference/modules/xi-finops/) |
-| Uso | `/usage` | Los límites oficiales de 5 horas y semanales de cada cuenta, la más cercana primero, y los tokens y el coste de hoy. | `sessions:run:read` | [reference/console](/es/reference/console/) |
+| Registro de auditoría | `/audit` | Ledger de evidencia con alteraciones detectables | `audit:read` | reference/modules/ix-security (Olivares AI Engineer) |
+| Paneles · **[Business](https://olivares.ai/pricing)** | `/dashboards` | KPIs ejecutivos e informes | `tenant:admin` | reference/modules/xxi-executive-dashboards (Olivares AI Business) |
+| Evals · **[Engineer](https://olivares.ai/pricing)** | `/evals` | Calidad, evals y regresión | `evals:run:read` | reference/modules/xii-evals (Olivares AI Engineer) |
+| Salud y SLA · **[Engineer](https://olivares.ai/pricing)** | `/health` | Disponibilidad y SLA de agentes y MCP | `health:status:read` | reference/modules/xxii-health (Olivares AI Engineer) |
+| Observabilidad · **[Engineer](https://olivares.ai/pricing)** | `/observability` | Salud de la ingesta por estándar y exploración de trazas | `health:status:read` | reference/modules/observability (Olivares AI Engineer) |
+| Operaciones | `/operations` | El host, sus discos, las sesiones en vivo y su uso, durante 24 horas, 7 o 30 días. | `health:status:read` | [reference/console](/es/reference/console/) |
+| Alcance · **[Engineer](https://olivares.ai/pricing)** | `/reach` | Mira a qué destinos puede llegar cada herramienta y cuáles esperan aprobación. | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
+| Retención · **[Business](https://olivares.ai/pricing)** | `/retention` | Cuánto tiempo se conserva cada clase de registro, el barrido que lo aplica y sus certificados sellados | `compliance:retention:read` | reference/modules/xiii-compliance (Olivares AI Business) |
+| Presupuestos · **[Business](https://olivares.ai/pricing)** | `/stored-budgets` | Consumo frente a cada límite guardado. La capacidad reservada cuenta para el límite. | `finops:budget:read` | reference/modules/xi-finops (Olivares AI Business) |
+| Uso · **[Engineer](https://olivares.ai/pricing)** | `/usage` | Los límites oficiales de 5 horas y semanales de cada cuenta, la más cercana primero, y los tokens y el coste de hoy. | `sessions:account:read` | [reference/console](/es/reference/console/) |
 
 ### Sistema y ajustes
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| API Playground | `/api-playground` | Explora y prueba de forma interactiva la API del control plane | `tenant:admin` | [reference/modules/xix-api-manage-as-code](/es/reference/modules/xix-api-manage-as-code/) |
-| Copias de seguridad | `/backups` | Inicia, programa, descarga y restaura copias de seguridad, con una segunda confirmación en la vía destructiva. | `system:admin` | [how-to/backup-and-restore](/es/how-to/backup-and-restore/) |
+| API Playground | `/api-playground` | Explora y prueba de forma interactiva la API del servidor | `tenant:admin` | [reference/modules/xix-api-manage-as-code](/es/reference/modules/xix-api-manage-as-code/) |
+| Copias de seguridad | `/backups` | Copias de seguridad cifradas del servidor: crear, programar, descargar y restaurar | `system:admin` | [how-to/backup-and-restore](/es/how-to/backup-and-restore/) |
 | Administración | `/console` | Usuarios, SSO/IdP, workspaces, grupos de agentes, roles, secretos, conectores, claves API y la licencia de esta instalación | `tenant:admin` | [reference/modules/xx-multi-tenancy](/es/reference/modules/xx-multi-tenancy/) |
-| Diferencia de origen | `/console/sources/diff` | Compara una revisión base y una revisión head de un repositorio Git conectado, archivo por archivo | `system:admin` | [reference/console](/es/reference/console/) |
+| Diferencia de origen · **[Engineer](https://olivares.ai/pricing)** | `/console/sources/diff` | Compara una revisión base y una revisión head de un repositorio Git conectado, archivo por archivo | `system:admin` | [reference/console](/es/reference/console/) |
 | Registros | `/logs` | Flujo en vivo del log del motor, filtrado por nivel y módulo, con búsqueda y pausa. | `system:admin` | [how-to/troubleshooting](/es/how-to/troubleshooting/) |
 | Asistente de configuración | `/onboarding` | Configuración del despliegue paso a paso | `system:admin` | [start/quickstart](/es/start/quickstart/) |
 | Actualizaciones | `/updates` | La versión que ejecuta este motor, la versión firmada más reciente de su canal y una acción para instalarla | `system:admin` | [how-to/upgrade-and-rollback](/es/how-to/upgrade-and-rollback/) |
+| Caja fuerte | `/vault` | Tus contraseñas, notas y códigos de autenticación | `tenant:read` | [reference/console](/es/reference/console/) |
 
 ### Inicio de sesión, configuración y cuenta
 
@@ -196,13 +201,15 @@ sesión** se sirven antes de que exista una sesión; son las únicas rutas de co
 
 | Pantalla | Ruta | Qué es | Requiere | Referencia |
 |---|---|---|---|---|
-| Página de inicio | `/` | Abre tu página de inicio guardada, o Sesiones si no has guardado ninguna. | cualquier usuario autenticado | — |
-| Aceptar una invitación | `/accept-invite` | Destino de un enlace de invitación enviado por correo: la persona invitada define una contraseña y se une al workspace, sin sesión previa. | **sin inicio de sesión** | — |
-| Iniciar sesión | `/login` | Página de acceso con credenciales y token para una cuenta ya aprovisionada. | **sin inicio de sesión** | — |
-| Vincular un dispositivo | `/pair` | Destino de un enlace de vinculación de dispositivo de un solo uso: el nuevo dispositivo inicia sesión sin una sesión previa. | **sin inicio de sesión** | — |
-| Ajustes | `/settings` | Ajustes del espacio de trabajo y de la cuenta | cualquier usuario autenticado | — |
-| Configuración inicial | `/setup` | Página de una sola vez que convierte un despliegue nuevo en uno utilizable: consume el token de configuración y crea la primera cuenta owner. | **sin inicio de sesión** | — |
-| Estado público | `/status-page` | Salud de componentes para personas que no han iniciado sesión, actualizada automáticamente mientras la página permanece abierta. | **sin inicio de sesión** | — |
+| Página de inicio | `/` | Abre tu página de inicio guardada, o Sesiones si no has guardado ninguna. | cualquier usuario autenticado | ninguna |
+| Aceptar una invitación | `/accept-invite` | Destino de un enlace de invitación enviado por correo: la persona invitada define una contraseña y se une al workspace, sin sesión previa. | **sin inicio de sesión** | ninguna |
+| Elegir una contraseña nueva | `/choose-password` | Aquí una sesión que aún conserva una contraseña escrita por un administrador debe definir la suya antes que nada; hasta entonces el motor rechaza sus demás solicitudes. | **sin inicio de sesión** | ninguna |
+| Iniciar sesión | `/login` | Página de acceso con credenciales y token para una cuenta ya aprovisionada. | **sin inicio de sesión** | ninguna |
+| Vincular un dispositivo | `/pair` | Destino de un enlace de vinculación de dispositivo de un solo uso: el nuevo dispositivo inicia sesión sin una sesión previa. | **sin inicio de sesión** | ninguna |
+| Ajustes | `/settings` | Ajustes del espacio de trabajo y de la cuenta | cualquier usuario autenticado | ninguna |
+| Configuración inicial | `/setup` | Página de una sola vez que convierte un despliegue nuevo en uno utilizable: consume el token de configuración y crea la primera cuenta owner. | **sin inicio de sesión** | ninguna |
+| Estado público | `/status-page` | Salud de componentes para personas que no han iniciado sesión, actualizada automáticamente mientras la página permanece abierta. | **sin inicio de sesión** | ninguna |
+| Confiar en este servidor | `/trust` | Aquí una persona descarga la autoridad de certificación propia del servidor, compara su huella y sigue los pasos para su sistema, sin sesión previa. | **sin inicio de sesión** | ninguna |
 
 <!-- END GENERATED olivares-console-routes -->
 
@@ -215,5 +222,5 @@ rol](/es/start/paths-by-role/) o por las [guías prácticas](/es/how-to/self-hos
 Las pantallas cuyo backend funciona en deny-closed hasta que un operador lo aprovisiona
 aparecen aquí como cualquier otra: la ruta existe y el permiso es real. La
 [vista general de módulos](/es/reference/modules/overview/) registra qué módulo actúa y cuál
-está gateado, y [Honestidad y límites](/es/start/honesty-and-limits/) expone la regla general.
+está gateado, y [Límites](/es/start/honesty-and-limits/) expone la regla general.
 El listado de un directorio de área no es una lectura en vivo de capacidad o preparación.

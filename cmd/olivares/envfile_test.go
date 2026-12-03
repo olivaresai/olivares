@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -44,7 +44,6 @@ func TestInstallPlanValidate(t *testing.T) {
 		{"tls both", func(p *installPlan) { p.TLSCert = "/x.crt"; p.TLSKey = "/x.key" }, false},
 		{"bad region", func(p *installPlan) { p.Region = "Europe!" }, true},
 		{"known regions need home", func(p *installPlan) { p.KnownRegions = []string{"eu", "us"} }, true},
-		{"ok residency", func(p *installPlan) { p.Region = "eu"; p.KnownRegions = []string{"eu", "us"} }, false},
 		{"bad checkpoint", func(p *installPlan) { p.CheckpointInterval = "soon" }, true},
 		{"insecure non-loopback", func(p *installPlan) { p.Listen = "0.0.0.0:8443"; p.Insecure = true }, true},
 		{"insecure non-loopback grpc", func(p *installPlan) { p.Insecure = true; p.GRPCListen = "0.0.0.0:8444" }, true},

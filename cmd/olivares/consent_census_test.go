@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,13 +8,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -181,17 +182,25 @@ var censusAnchors = []string{
 
 // TestEveryCountedColumnHasAReader: every counted declaration is covered by
 // exactly one module the composition declares, and every declared module has a
-// step.
+// step. A build that declares a module it does not carry (a licensed build
+// without the add-on that holds its reader) has no step for it: that is allowed
+// when a contribution declares the module by its store's presence, or when the
+// census names it as its absent reader and the composition proves its declared
+// refusal.
 func TestEveryCountedColumnHasAReader(t *testing.T) {
 	onConsentEngines(t, func(t *testing.T, e *consentEstate) {
 		if e.eng.census == nil {
 			t.Fatal("the composed store exposes no census")
 		}
+		readiness := e.eng.census.CompositionReadiness()
+		if !readiness.Ready() {
+			assertEditionAbsenceProofReadiness(t, e, readiness)
+		}
 		coverage := map[string][]string{}
+		for _, name := range modulesWithoutAStep(e.eng.declared, readiness, censusContributions()) {
+			t.Errorf("declared module %s has no retirement step", name)
+		}
 		for _, m := range e.eng.declared {
-			if m.step == nil {
-				t.Errorf("declared module %s has no retirement step", m.name)
-			}
 			for _, c := range m.covers {
 				coverage[c] = append(coverage[c], m.name)
 			}
@@ -224,6 +233,65 @@ func TestEveryCountedColumnHasAReader(t *testing.T) {
 			}
 		}
 	})
+}
+
+// modulesWithoutAStep names the declared modules that have no retirement step
+// and no reason to lack one: a module the census names as an absent reader, or
+// one a contribution declares by its store's presence, has none.
+func modulesWithoutAStep(declared []declaredModule, r store.Readiness, contributions []store.CompositionContribution) []string {
+	byPresence := map[string]bool{}
+	for _, c := range contributions {
+		for _, p := range c.Presence {
+			byPresence[p.Module] = true
+		}
+	}
+	var missing []string
+	for _, m := range declared {
+		if m.step == nil && !censusNamesAbsentReader(r, m.name) && !byPresence[m.name] {
+			missing = append(missing, m.name)
+		}
+	}
+	return missing
+}
+
+// TestAModuleDeclaredByPresenceNeedsNoRetirementStep: a licensed build without
+// the add-on that holds a module's reader declares that module by its store's
+// presence, so its census opens ready and the retirement pump looks for the
+// store where it lives. That module needs no step; a module declared without a
+// presence or an absent-reader cause still does.
+func TestAModuleDeclaredByPresenceNeedsNoRetirementStep(t *testing.T) {
+	declared := []declaredModule{{name: "synthetic"}}
+	byPresence := []store.CompositionContribution{{Edition: "synthetic", Modules: []string{"synthetic"},
+		Presence: []store.OutsidePresence{{Module: "synthetic", SQLiteFile: "synthetic/synthetic.db", PostgresSchema: "olivares_synthetic"}}}}
+	bare := []store.CompositionContribution{{Edition: "synthetic", Modules: []string{"synthetic"}}}
+	absent := store.Readiness{Computed: true, Causes: []string{"synthetic: a module the synthetic edition declares registered no retirement reader"}}
+	for _, c := range []struct {
+		name          string
+		r             store.Readiness
+		contributions []store.CompositionContribution
+		want          []string
+	}{
+		{"declared by its store's presence", store.Readiness{Computed: true}, byPresence, nil},
+		{"named as an absent reader", absent, bare, nil},
+		{"declared with neither", store.Readiness{Computed: true}, bare, []string{"synthetic"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := modulesWithoutAStep(declared, c.r, c.contributions); !slices.Equal(got, c.want) {
+				t.Errorf("modules without a step = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// censusNamesAbsentReader reports whether the census is unready because the
+// composition declares module without carrying its retirement reader.
+func censusNamesAbsentReader(r store.Readiness, module string) bool {
+	for _, cause := range r.Causes {
+		if strings.HasPrefix(cause, module+": a module the ") && strings.HasSuffix(cause, " declares registered no retirement reader") {
+			return true
+		}
+	}
+	return false
 }
 
 // TestEveryCompositionIsReadyForAnAbsenceProof: the Community composition opens
@@ -293,6 +361,18 @@ func openCensus(t *testing.T, register func(store.ExtensionRegistry) error) stor
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	return st
+}
+
+// openCensusErr opens like openCensus and returns the error a refused declaration gives.
+func openCensusErr(t *testing.T, register func(store.ExtensionRegistry) error) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	st, err := coreengine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, register)
+	if err == nil {
+		_ = st.Close()
+	}
+	return err
 }
 
 // readerCensusDescriptors includes the stores declared outside the registry in
@@ -440,6 +520,38 @@ func TestAnEditionsContributionIsExpectedWhetherOrNotItIsLinked(t *testing.T) {
 			t.Errorf("an omitted module = %v, want unready naming it", r.Causes)
 		}
 	})
+	t.Run("a module declared by its store's presence needs no reader at boot", func(t *testing.T) {
+		// Its absence is proven, or its presence named, when the store is open (core/auth retirement.go).
+		byPresence := store.CompositionContribution{Edition: "synthetic", Modules: []string{"synthetic"},
+			Presence: []store.OutsidePresence{{Module: "synthetic", SQLiteFile: "synthetic/synthetic.db", PostgresSchema: "olivares_synthetic"}}}
+		if r := readiness(t, byPresence, nil); cause(r, "synthetic: a module the synthetic edition declares registered no retirement reader") {
+			t.Errorf("a module declared by presence = %v, want no missing-reader cause at boot", r.Causes)
+		}
+		for name, bad := range map[string]store.OutsidePresence{
+			"undeclared module": {Module: "other", SQLiteFile: "synthetic/synthetic.db"},
+			"no location":       {Module: "synthetic"},
+			"escaping path":     {Module: "synthetic", SQLiteFile: "../synthetic.db"},
+			"absolute path":     {Module: "synthetic", SQLiteFile: "/srv/synthetic.db"},
+			// The outside-stores directory itself is not a store's file.
+			"the directory":         {Module: "synthetic", SQLiteFile: "."},
+			"back to the directory": {Module: "synthetic", SQLiteFile: "synthetic/.."},
+			// The edition's own entry is one name of the data directory, holding the store's file.
+			"an entry that is a path":  {Module: "synthetic", SQLiteEntry: "synthetic/store", SQLiteFile: "synthetic.db"},
+			"an entry that escapes":    {Module: "synthetic", SQLiteEntry: "..", SQLiteFile: "synthetic.db"},
+			"the data directory":       {Module: "synthetic", SQLiteEntry: ".", SQLiteFile: "synthetic.db"},
+			"an entry with no file":    {Module: "synthetic", SQLiteEntry: "synthetic"},
+			"a file escaping an entry": {Module: "synthetic", SQLiteEntry: "synthetic", SQLiteFile: "../olivares.db"},
+		} {
+			c := byPresence
+			c.Presence = []store.OutsidePresence{bad}
+			err := openCensusErr(t, func(reg store.ExtensionRegistry) error {
+				return reg.(store.CompositionContributionRegistry).DeclareCompositionContribution(c)
+			})
+			if err == nil || !strings.Contains(err.Error(), "presence") {
+				t.Errorf("a presence with %s: open = %v, want refused naming the presence", name, err)
+			}
+		}
+	})
 	t.Run("an outside column with no declaration", func(t *testing.T) {
 		r := readiness(t, contribution(nil), leftover)
 		if r.Ready() || !cause(r, "synthetic.outside") {
@@ -466,8 +578,22 @@ func TestAnEditionsContributionIsExpectedWhetherOrNotItIsLinked(t *testing.T) {
 // TestARetirementWithoutADeclaredModulesStepIsIncomplete: a retirement pass
 // whose step list lacks the step of a module the composition declares records
 // the pass as incomplete, naming the module, and never retires the account.
+// A composition whose reader census is already incomplete for a reason of its
+// own (a build that declares a module it does not carry) names that reason on
+// every pass, so a missing step cannot be told apart there: it proves its
+// declared refusal and the case is left to the compositions that are ready.
 func TestARetirementWithoutADeclaredModulesStepIsIncomplete(t *testing.T) {
 	onConsentEngines(t, func(t *testing.T, e *consentEstate) {
+		if e.eng.census == nil {
+			t.Fatal("the composed store exposes no census")
+		}
+		if r := e.eng.census.CompositionReadiness(); !r.Ready() {
+			assertEditionAbsenceProofReadiness(t, e, r)
+			if t.Failed() {
+				t.Fatal("the composition did not prove its declared absence-proof refusal")
+			}
+			t.Skipf("a missing step cannot be told apart from this composition's incomplete reader census: %s", r.Cause())
+		}
 		user := e.onboard(e.tT, "missing-step@consent.test", "viewer")
 		e.deprovision(e.tT, user)
 		var partial []declaredModule
@@ -526,14 +652,20 @@ func noneReasons(d *model.ColumnDecl, seen map[*model.ColumnDecl]bool) []string 
 // TestEveryNoneCitesALineThatExists: every file:line a None declaration of the
 // composition cites resolves locally, except exact immutable citations whose
 // readers moved to Business. Those retain historical custody in
-// Community; this tree cannot prove the private readers still exist. Whether
+// Community; this tree cannot prove the private readers still exist. The licensed
+// build keeps that custody only for five citations into files its overlay replaces
+// (overlayReplacedCitations): a line of the version this tree carries may lie past the
+// end of the replacement. The same
+// holds for the readers of a stand-in's tables when this tree withholds their
+// module (withheldReaderCitation), and for the Business access-request reader this tree
+// withholds (withheldRequestReaderCitation). Whether
 // a reader shows what its reason says is the declaration audit's to judge.
 func TestEveryNoneCitesALineThatExists(t *testing.T) {
-	_, here, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate the test source")
+	// From the package directory the test runs in, not the path the binary was compiled at.
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
 	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(here), "..", ".."))
 	lineCounts := map[string][]int{}
 	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -566,11 +698,36 @@ func TestEveryNoneCitesALineThatExists(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("walk the repository: %v", err)
 	}
+	// The exported tree does not carry what the export leaves out. Here, in a tree with the
+	// manifest, the same walk is read as the export will read it (exportShips, the export's own
+	// selection), so the number of citations the export skips is known before it runs
+	// (exportedNoneCitationSkips).
+	exported := exportedTree()
+	var exportView map[string][]int
+	// Only the development tree predicts the Community export: a licensed build's tree is the
+	// assembled one, which the export refuses to select from (its top-level entries are not the
+	// export's), and its composed census holds the licensed modules' descriptors too, so the
+	// Community number does not describe it (the Business distribution).
+	if !exported && thisEdition.name == "community" {
+		shipped := exportShips(t)
+		exportView = make(map[string][]int, len(lineCounts))
+		for file, counts := range lineCounts {
+			if shipped[file] {
+				exportView[file] = counts
+			}
+		}
+	}
 	onConsentEngines(t, func(t *testing.T, e *consentEstate) {
 		if e.eng.census == nil {
 			t.Fatal("the composed store exposes no census")
 		}
-		checked := 0
+		standIns := standInSchemaPackages(t, root)
+		exempt := func(view map[string][]int, kind model.Kind, cited, moved string) bool {
+			return withheldReaderCitation(view, standIns, kind, cited) || withheldChannelCitation(view, kind, cited) ||
+				withheldRequestReaderCitation(view, kind, cited) ||
+				(moved != cited && withheldReaderCitation(view, standIns, kind, moved))
+		}
+		checked, skipped, predicted := 0, 0, 0
 		for _, d := range e.eng.census.CensusDescriptors() {
 			for _, f := range d.Fields {
 				for _, reason := range noneReasons(f.Principal, map[*model.ColumnDecl]bool{}) {
@@ -591,9 +748,23 @@ func TestEveryNoneCitesALineThatExists(t *testing.T) {
 								cited, last = "modules/notify/helpers.go", 281
 							}
 						}
+						// A reader that moved into withheld glue is withheld with it.
+						moved, _ := relocatedCitation(d.Kind, cited, first, last)
+						if exportView != nil && !exempt(exportView, d.Kind, cited, moved) && citedFileAbsent(exportView, cited, moved) {
+							predicted++
+						}
+						if exempt(lineCounts, d.Kind, cited, moved) {
+							continue
+						}
+						// Only the exported tree skips a cited file it does not carry, and says so.
+						if exported && citedFileAbsent(lineCounts, cited, moved) {
+							skipped++
+							t.Logf("%s.%s cites %s:%d, which the exported tree does not carry", d.Kind, f.Name, cited, last)
+							continue
+						}
 						checked++
 						if !localNoneCitationResolves(lineCounts, d.Kind, cited, first, last) &&
-							!(!orchestrationReadersLinked() && historicalOrchestrationNoneReason(d.Kind, reason)) &&
+							(orchestrationReadersLinked() || !historicalOrchestrationNoneReason(d.Kind, reason)) &&
 							!historicalBusinessNoneCitation(thisEdition.name == "community", d.Kind, reason, m[0]) {
 							t.Errorf("%s.%s cites %s:%d, which no file of this repository has", d.Kind, f.Name, cited, last)
 						}
@@ -604,7 +775,250 @@ func TestEveryNoneCitesALineThatExists(t *testing.T) {
 		if checked == 0 {
 			t.Fatal("no None citation was checked")
 		}
+		if exported {
+			t.Logf("%d None citation(s) name a file the exported tree does not carry", skipped)
+			if skipped > exportedNoneCitationSkips {
+				t.Errorf("the exported tree skips %d None citation(s); the manifest predicted at most %d (exportedNoneCitationSkips)", skipped, exportedNoneCitationSkips)
+			}
+		} else if exportView != nil && predicted != exportedNoneCitationSkips {
+			t.Errorf("the export will skip %d None citation(s) of files it withholds; exportedNoneCitationSkips says %d: set it to %d", predicted, exportedNoneCitationSkips, predicted)
+		}
 	})
+}
+
+// citedFileAbsent reports whether a citation names a file by its path, and the tree read in
+// view carries neither that file nor the one it moved to.
+func citedFileAbsent(view map[string][]int, cited, moved string) bool {
+	if !strings.Contains(cited, "/") {
+		return false
+	}
+	_, here := view[cited]
+	_, movedHere := view[moved]
+	return !here && !movedHere
+}
+
+// standInSchemaKind finds the kind namespaces a Community stand-in declares.
+var standInSchemaKind = regexp.MustCompile(`model\.Kind\s*=\s*"([a-z_]+)\.`)
+
+// standInSchemaPackages maps each kind namespace declared in modules/schema/<pkg>
+// to <pkg>, the module whose tables that Community package declares. It reads the
+// tree the test runs in.
+func standInSchemaPackages(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(root, "modules", "schema", "*", "*.go"))
+	if err != nil {
+		t.Fatalf("glob the schema stand-ins: %v", err)
+	}
+	out := map[string]string{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name) //nolint:gosec // a path under the repository root
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		for _, m := range standInSchemaKind.FindAllStringSubmatch(string(src), -1) {
+			out[m[1]] = filepath.Base(filepath.Dir(name))
+		}
+	}
+	return out
+}
+
+// withheldReaderCitation reports a citation whose reader this tree does not carry:
+// the kind's tables are declared by a stand-in of modules/<pkg>, the tree has no
+// file of modules/<pkg> (the Community export withholds it), and the citation is
+// bare, names modules/<pkg>, or names a composition-root file (cmd/olivares/) that this
+// tree does not carry either, the module's withheld glue. Where the module is present,
+// as in the development tree and in Business, every such citation is checked. A
+// citation that names any other path is always checked.
+func withheldReaderCitation(lineCounts map[string][]int, standIns map[string]string, kind model.Kind, cited string) bool {
+	namespace, _, _ := strings.Cut(string(kind), ".")
+	pkg, ok := standIns[namespace]
+	if !ok {
+		return false
+	}
+	module := "modules/" + pkg + "/"
+	_, carried := lineCounts[cited]
+	withheldGlue := strings.HasPrefix(cited, "cmd/olivares/") && !carried
+	if strings.Contains(cited, "/") && !strings.HasPrefix(cited, module) && !withheldGlue {
+		return false
+	}
+	for rel := range lineCounts {
+		if strings.HasPrefix(rel, module) {
+			return false
+		}
+	}
+	return true
+}
+
+// withheldChannelCitation reports a citation of a paid sessions service file this
+// tree does not carry: the kind is a sessions kind, the citation is bare or names
+// modules/sessions/, and its file is one of the channel services
+// (modules/sessions/communication*.go and workflow_communication*.go, EDITIONS K3)
+// in a tree with no modules/sessions/communication_state.go, one of the work-item
+// services (modules/sessions/work_*.go or runtime_work_launch.go, K2) in a tree
+// with no modules/sessions/work_state.go, the session template applicator
+// (modules/sessions/templateapply.go) in a tree that does not carry it, or
+// department standards (modules/sessions/department_standards.go, I8) in a tree
+// that does not carry it. The Community export withholds them; their tables stay
+// declared in schema.go, runtime_schema.go, communication_schema.go,
+// channel_schema.go, work_schema.go and workitem_schema.go. Where the services
+// are present, as in the development tree and in licensed builds, every such
+// citation is checked.
+func withheldChannelCitation(lineCounts map[string][]int, kind model.Kind, cited string) bool {
+	namespace, _, _ := strings.Cut(string(kind), ".")
+	if namespace != "sessions" {
+		return false
+	}
+	file := strings.TrimPrefix(cited, "modules/sessions/")
+	if strings.Contains(file, "/") {
+		return false
+	}
+	var carrier string
+	switch {
+	case strings.HasPrefix(file, "communication_") || strings.HasPrefix(file, "workflow_communication"):
+		carrier = "modules/sessions/communication_state.go"
+	case strings.HasPrefix(file, "work_") || file == "runtime_work_launch.go":
+		carrier = "modules/sessions/work_state.go"
+	case file == "templateapply.go":
+		carrier = "modules/sessions/templateapply.go"
+	case file == "department_standards.go":
+		carrier = "modules/sessions/department_standards.go"
+	default:
+		return false
+	}
+	_, carried := lineCounts[carrier]
+	return !carried
+}
+
+// withheldRequestReaderCitation reports a citation of the Business access-request reader
+// (modules/sourcescope/access_request_business.go, EDITIONS R23) in a tree that does not carry
+// it: the kind is a sourcescope kind and the citation is that file, bare or named by its path.
+// The Community export withholds the file; the tables it reads stay declared in
+// modules/sourcescope/schema.go, which the export carries. Where the file is present, as in the
+// development tree and in Business, every such citation is checked against its real length.
+// Any other file name, or any other kind, is always checked.
+func withheldRequestReaderCitation(lineCounts map[string][]int, kind model.Kind, cited string) bool {
+	namespace, _, _ := strings.Cut(string(kind), ".")
+	const reader = "modules/sourcescope/access_request_business.go"
+	if namespace != "sourcescope" || (cited != reader && cited != "access_request_business.go") {
+		return false
+	}
+	_, carried := lineCounts[reader]
+	return !carried
+}
+
+func TestWithheldRequestReaderCitationOnlyCoversTheAbsentBusinessReader(t *testing.T) {
+	absent := map[string][]int{"modules/sourcescope/schema.go": {900}, "modules/sourcescope/access_request.go": {42}}
+	present := map[string][]int{"modules/sourcescope/access_request_business.go": {481}}
+	for _, c := range []struct {
+		lines map[string][]int
+		kind  model.Kind
+		cited string
+		want  bool
+	}{
+		{absent, "sourcescope.posture_request", "access_request_business.go", true},
+		{absent, "sourcescope.posture_request", "modules/sourcescope/access_request_business.go", true},
+		{present, "sourcescope.posture_request", "access_request_business.go", false},
+		{absent, "sourcescope.posture_request", "access_request.go", false},
+		{absent, "sourcescope.posture_request", "access_request_busines.go", false},
+		{absent, "sourcescope.posture_request", "modules/consoleviews/access_request_business.go", false},
+		{absent, "governance.rule", "access_request_business.go", false},
+	} {
+		if got := withheldRequestReaderCitation(c.lines, c.kind, c.cited); got != c.want {
+			t.Errorf("withheldRequestReaderCitation(%s, %s) = %v, want %v", c.kind, c.cited, got, c.want)
+		}
+	}
+}
+
+func TestWithheldChannelCitationOnlyCoversAbsentChannelServices(t *testing.T) {
+	absent := map[string][]int{"modules/sessions/channel_schema.go": {1400}, "modules/sessions/runtime.go": {3000}}
+	present := map[string][]int{"modules/sessions/communication_state.go": {8500}}
+	workPresent := map[string][]int{"modules/sessions/work_state.go": {700}}
+	tplPresent := map[string][]int{"modules/sessions/templateapply.go": {420}}
+	deptPresent := map[string][]int{"modules/sessions/department_standards.go": {300}}
+	for _, c := range []struct {
+		lines map[string][]int
+		kind  model.Kind
+		cited string
+		want  bool
+	}{
+		{absent, "sessions.channel", "communication_state.go", true},
+		{absent, "sessions.handoff", "modules/sessions/communication_handoff_apply.go", true},
+		{absent, "sessions.channel", "workflow_communication_ack.go", true},
+		{absent, "sessions.channel", "runtime.go", false},
+		{absent, "sessions.channel", "cmd/olivares/communicationsealer.go", false},
+		{absent, "governance.rule", "communication_state.go", false},
+		{present, "sessions.channel", "communication_state.go", false},
+		{absent, "sessions.work_item", "work_state.go", true},
+		{absent, "sessions.work_event", "modules/sessions/work_outbox_policy.go", true},
+		{absent, "sessions.run", "runtime_work_launch.go", true},
+		{absent, "sessions.work_item", "workitem_schema.go", false},
+		{absent, "governance.rule", "work_state.go", false},
+		{absent, "governance.rule", "runtime_work_launch.go", false},
+		{workPresent, "sessions.work_item", "work_state.go", false},
+		{workPresent, "sessions.run", "runtime_work_launch.go", false},
+		{workPresent, "sessions.channel", "communication_state.go", true},
+		{present, "sessions.work_item", "work_mutation.go", true},
+		{absent, "sessions.template", "templateapply.go", true},
+		{absent, "sessions.template", "modules/sessions/templateapply.go", true},
+		{tplPresent, "sessions.template", "templateapply.go", false},
+		{absent, "governance.rule", "templateapply.go", false},
+		{absent, "sessions.run", "department_standards.go", true},
+		{absent, "sessions.run", "modules/sessions/department_standards.go", true},
+		{deptPresent, "sessions.run", "department_standards.go", false},
+		{absent, "governance.rule", "department_standards.go", false},
+	} {
+		if got := withheldChannelCitation(c.lines, c.kind, c.cited); got != c.want {
+			t.Errorf("withheldChannelCitation(%s, %s) = %v, want %v", c.kind, c.cited, got, c.want)
+		}
+	}
+}
+
+func TestWithheldReaderCitationOnlyCoversAnAbsentModule(t *testing.T) {
+	standIns := map[string]string{"adoption": "claudeadoption", "health": "health"}
+	absent := map[string][]int{"modules/schema/health/schema.go": {213}, "sdk/model/enums.go": {300}}
+	present := map[string][]int{"modules/health/ingest.go": {200}}
+	for _, c := range []struct {
+		lines map[string][]int
+		kind  model.Kind
+		cited string
+		want  bool
+	}{
+		{absent, "health.check", "ingest.go", true},
+		{absent, "health.check", "modules/health/helpers.go", true},
+		{absent, "adoption.metric", "aggregate.go", true},
+		{absent, "health.check", "sdk/model/enums.go", false},
+		{absent, "health.check", "modules/notify/helpers.go", false},
+		{present, "health.check", "ingest.go", false},
+		{absent, "governance.rule", "ingest.go", false},
+		{absent, "health.check", "cmd/olivares/healthglue.go", true},
+		{present, "health.check", "cmd/olivares/healthglue.go", false},
+		{absent, "governance.rule", "cmd/olivares/healthglue.go", false},
+		{map[string][]int{"modules/schema/health/schema.go": {213}, "cmd/olivares/wire.go": {900}}, "health.check", "cmd/olivares/wire.go", false},
+	} {
+		if got := withheldReaderCitation(c.lines, standIns, c.kind, c.cited); got != c.want {
+			t.Errorf("withheldReaderCitation(%s, %s) = %v, want %v", c.kind, c.cited, got, c.want)
+		}
+	}
+
+	// The replay step key is cited in sessionadapters.go, which Community carries, and
+	// now stands in sandbox_enterprise.go, which it does not: the relocated reader is
+	// withheld only while modules/sandbox is absent too.
+	moved, _ := relocatedCitation("sandbox.output", "cmd/olivares/sessionadapters.go", 206, 211)
+	if moved != "cmd/olivares/sandbox_enterprise.go" {
+		t.Fatalf("the replay step key relocates to %s", moved)
+	}
+	sandboxStandIn := map[string]string{"sandbox": "sandbox"}
+	community := map[string][]int{"modules/schema/sandbox/schema.go": {217}, "cmd/olivares/sessionadapters.go": {162}}
+	if !withheldReaderCitation(community, sandboxStandIn, "sandbox.output", moved) {
+		t.Error("the Community tree checks the replay step key in glue it does not carry")
+	}
+	licensed := map[string][]int{"modules/sandbox/runs.go": {500}, "cmd/olivares/sessionadapters.go": {162}}
+	if withheldReaderCitation(licensed, sandboxStandIn, "sandbox.output", moved) {
+		t.Error("a tree that carries the sandbox skips the replay step key")
+	}
 }
 
 // These exact immutable declarations accompanied the reader move to Business.
@@ -681,7 +1095,12 @@ func (censusBootFixture) RegisterSchema(reg store.ExtensionRegistry) error {
 
 func TestBootWarnsWhenRetirementCensusIsUnready(t *testing.T) {
 	prepareCompositionTestBoot(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	// The boot below opens a store and migrates every module; host load, not the product,
+	// decides how long that takes. A fixed 60 s ran out under -race on a loaded runner
+	// (race-full root-ak, and 5 of 5 alone on a CI host), so the context only guards a
+	// hang, ending at the test binary's deadline less the reserve.
+	testDeadline, hasDeadline := t.Deadline()
+	ctx, cancel := context.WithDeadline(context.Background(), eventuallyDeadline(time.Now(), testDeadline, hasDeadline))
 	defer cancel()
 	var logs bytes.Buffer
 	b := &bootState{cfg: bootConfig{
@@ -727,4 +1146,181 @@ func TestBootWarnsWhenRetirementCensusIsUnready(t *testing.T) {
 	if warnings != 1 {
 		t.Fatalf("got %d retirement census warnings, want exactly one", warnings)
 	}
+}
+
+// A declared module may lack a step only where the census names it as the
+// absent reader: another cause, or another module's, does not excuse it.
+func TestOnlyTheCensusNamingAModuleExcusesItsMissingStep(t *testing.T) {
+	r := store.Readiness{Computed: true, Causes: []string{
+		"session-cockpit: a module the enterprise edition declares registered no retirement reader",
+		"synthetic.outside: an outside column with no declaration",
+	}}
+	if !censusNamesAbsentReader(r, "session-cockpit") {
+		t.Error("the census names session-cockpit as its absent reader, and it is not excused")
+	}
+	for _, module := range []string{"eventing", "session", "synthetic"} {
+		if censusNamesAbsentReader(r, module) {
+			t.Errorf("%s is excused by a cause that does not name it as an absent reader", module)
+		}
+	}
+	if censusNamesAbsentReader(store.Readiness{Computed: true}, "session-cockpit") {
+		t.Error("a ready census excuses a missing step")
+	}
+}
+
+// The set the API is composed from answers whether a declared module's outside store is
+// present, with the census's own answer: boot binds it once the store is open and
+// before the API is composed, so an edition's erasure gate decides on the same proof.
+func TestTheComposedSetAsksWhetherADeclaredOutsideStoreIsPresent(t *testing.T) {
+	testDeadline, hasDeadline := t.Deadline()
+	ctx, cancel := context.WithDeadline(context.Background(), eventuallyDeadline(time.Now(), testDeadline, hasDeadline))
+	defer cancel()
+	prepareCompositionTestBoot(t)
+	previous := thisEdition
+	t.Cleanup(func() { thisEdition = previous })
+	where := store.OutsidePresence{Module: "outside-module", SQLiteFile: "outside/outside.db", PostgresSchema: "olivares_outside_module"}
+	thisEdition.censusContributions = func() []store.CompositionContribution {
+		return []store.CompositionContribution{{Edition: "synthetic", Modules: []string{"outside-module"},
+			Presence: []store.OutsidePresence{where}}}
+	}
+	dir := t.TempDir()
+	b := &bootState{cfg: bootConfig{DataDir: dir, Engine: "sqlite", DSN: ":memory:", Version: "test", NoIngest: true}}
+	t.Cleanup(func() {
+		b.unwind()
+		if b.st != nil {
+			_ = b.st.Close()
+		}
+	})
+	for _, phase := range []func(context.Context) error{b.configure, b.loadSigningCustody, b.buildRuntime, b.openStore, b.bindIdentityAndLeadership} {
+		if err := phase(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := b.set.outsideStorePresence
+	if ask == nil {
+		t.Fatal("boot bound no presence answer to the composed module set")
+	}
+	if present, err := ask(ctx, "outside-module"); err != nil || present {
+		t.Fatalf("a store never written = %v, %v; want absent", present, err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "outside-stores", "outside"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "outside-stores", "outside", "outside.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if present, err := ask(ctx, "outside-module"); err != nil || !present {
+		t.Fatalf("a store an earlier build wrote = %v, %v; want present", present, err)
+	}
+	if present, err := ask(ctx, "undeclared-module"); err == nil || present {
+		t.Errorf("a module declared without a presence = %v, %v; want an error", present, err)
+	}
+}
+
+// TestAPresenceInAnEditionEntryIsDeclaredOnlyWhereTheEditionProtectsIt: a declared store in the
+// edition's own entry of the data directory (store.OutsidePresence.SQLiteEntry) is declared only
+// when the edition keeps that entry as its server data, so no folder is registered over the store.
+func TestAPresenceInAnEditionEntryIsDeclaredOnlyWhereTheEditionProtectsIt(t *testing.T) {
+	saved := thisEdition.serverDataEntries
+	t.Cleanup(func() { thisEdition.serverDataEntries = saved })
+	c := store.CompositionContribution{Edition: "synthetic", Modules: []string{"synthetic"},
+		Presence: []store.OutsidePresence{{Module: "synthetic", SQLiteEntry: "synthetic-store", SQLiteFile: "synthetic.db"}}}
+	declare := func(reg store.ExtensionRegistry) error {
+		return declareCompositionReaders(reg, nil, []store.CompositionContribution{c})
+	}
+	thisEdition.serverDataEntries = []string{"another-entry"}
+	if err := openCensusErr(t, declare); err == nil || !strings.Contains(err.Error(), `"synthetic-store"`) {
+		t.Fatalf("an entry the edition does not protect: open = %v, want refused naming the entry", err)
+	}
+	thisEdition.serverDataEntries = []string{"another-entry", "synthetic-store"}
+	if err := openCensusErr(t, declare); err != nil {
+		t.Fatalf("an entry the edition protects: open = %v, want declared", err)
+	}
+}
+
+// TestOutsidePresenceIsReadWhereTheStoreLives: the composition's probe looks for a declared
+// outside store where it lives, a file under the data directory's outside-stores directory on
+// SQLite and a schema on PostgreSQL, and never answers absent when it cannot look. A file of the
+// same name anywhere else in the data directory is not the store.
+func TestOutsidePresenceIsReadWhereTheStoreLives(t *testing.T) {
+	ctx := context.Background()
+	t.Run("sqlite", func(t *testing.T) {
+		dir := t.TempDir()
+		probe := outsidePresenceProbe(dir, store.EngineSQLite, nil)
+		p := store.OutsidePresence{Module: "outside", SQLiteFile: "outside/outside.db", PostgresSchema: "olivares_outside"}
+		if present, err := probe(ctx, p); err != nil || present {
+			t.Fatalf("a store never written = %v, %v; want absent", present, err)
+		}
+		// The same relative path at the top of the data directory is not where the store lives.
+		if err := os.MkdirAll(filepath.Join(dir, "outside"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "outside", "outside.db"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if present, err := probe(ctx, p); err != nil || present {
+			t.Fatalf("a file outside the outside-stores directory = %v, %v; want absent", present, err)
+		}
+		if err := os.MkdirAll(filepath.Join(dir, "outside-stores", "outside"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "outside-stores", "outside", "outside.db"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if present, err := probe(ctx, p); err != nil || !present {
+			t.Fatalf("a store an earlier build wrote = %v, %v; want present", present, err)
+		}
+		if _, err := probe(ctx, store.OutsidePresence{Module: "outside", PostgresSchema: "olivares_outside"}); err == nil {
+			t.Error("a presence with no SQLite location answered on a SQLite core")
+		}
+		// A store that predates the outside-stores directory lives in the edition's own entry
+		// (SQLiteEntry): it is read there, and nowhere else.
+		inEntry := store.OutsidePresence{Module: "outside", SQLiteEntry: "edition-store", SQLiteFile: "edition-store.db"}
+		if present, err := probe(ctx, inEntry); err != nil || present {
+			t.Fatalf("a store in an entry never written = %v, %v; want absent", present, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "outside-stores", "edition-store.db"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if present, err := probe(ctx, inEntry); err != nil || present {
+			t.Fatalf("the file under outside-stores for a store in an entry = %v, %v; want absent", present, err)
+		}
+		if err := os.MkdirAll(filepath.Join(dir, "edition-store"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "edition-store", "edition-store.db"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if present, err := probe(ctx, inEntry); err != nil || !present {
+			t.Fatalf("a store in its entry = %v, %v; want present", present, err)
+		}
+	})
+	t.Run("postgres", func(t *testing.T) {
+		f := newPGSplitFixture(t, "presence", true)
+		st, err := coreengine.Open(ctx, store.Config{Engine: store.EnginePostgres, DSN: f.appDSN, OwnerDSN: f.ownerDSN, AdminDSN: f.adminDSN}, nil)
+		if err != nil {
+			t.Fatalf("open the PostgreSQL core: %v", err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		probe := outsidePresenceProbe("", store.EnginePostgres, st)
+		p := store.OutsidePresence{Module: "outside", SQLiteFile: "outside/outside.db", PostgresSchema: "olivares_presence_probe"}
+		if present, err := probe(ctx, p); err != nil || present {
+			t.Fatalf("a schema never created = %v, %v; want absent", present, err)
+		}
+		// Created by another role: this store's role holds no privilege on it, and still sees it.
+		db, err := sql.Open("pgx", roleDSNKeepUser(t, strings.TrimSpace(os.Getenv(pgProbeDSN)), f.db))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		if _, err := db.ExecContext(ctx, `CREATE SCHEMA olivares_presence_probe`); err != nil {
+			t.Fatal(err)
+		}
+		if present, err := probe(ctx, p); err != nil || !present {
+			t.Fatalf("a schema another role created = %v, %v; want present", present, err)
+		}
+		if _, err := probe(ctx, store.OutsidePresence{Module: "outside", SQLiteFile: "outside/outside.db"}); err == nil {
+			t.Error("a presence with no schema answered on a PostgreSQL core")
+		}
+	})
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,8 +7,12 @@
 package confine
 
 import (
-	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
+	"errors"
+	"io/fs"
+	"os"
 	"runtime"
+
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 )
 
 func probe() State {
@@ -22,3 +26,11 @@ func sessionPolicy(p Policy, _ string) coreconfine.Policy {
 
 // defaultWritable is empty: this build grants nothing by default.
 func defaultWritable() []string { return nil }
+
+// FindInFolder needs a held folder, which only a host that confines has (OpenDirectory).
+func FindInFolder(*os.File, string) (string, fs.FileInfo, error) {
+	return "", nil, errors.New(probe().Reason)
+}
+
+// systemReadOnly is empty: this build grants nothing by default.
+var systemReadOnly []string

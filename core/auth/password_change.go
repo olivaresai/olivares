@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,15 +7,35 @@ package auth
 import (
 	"context"
 	"errors"
+	"math"
+	"slices"
+	"time"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
 
 var (
-	ErrCurrentPasswordIncorrect = errors.New("The current password is incorrect.")
-	ErrNoLocalPassword          = errors.New("This account uses an identity provider. Change your password there.")
+	ErrCurrentPasswordIncorrect = errors.New("The current password is incorrect.")                                  //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
+	ErrNoLocalPassword          = errors.New("This account uses an identity provider. Change your password there.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
+	// ErrPasswordChangeRequired refuses every request but the change itself,
+	// sign-out and the caller's own identity while the account still holds a
+	// password someone else typed (model.User.PasswordChangeRequired).
+	ErrPasswordChangeRequired = errors.New("Choose your own password first.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
+	// ErrPasswordUnchanged refuses keeping the password someone else typed.
+	ErrPasswordUnchanged = errors.New("Choose a password different from the one you were given.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 )
+
+// RequireOwnPassword is the one check of ErrPasswordChangeRequired. Every
+// listener that admits a person's browser or token session calls it on the
+// principal it authenticated; only the REST routes that let the person choose
+// a password skip it (core/api passwordChangeAllows).
+func RequireOwnPassword(p Principal) error {
+	if p.PasswordChangeRequired {
+		return ErrPasswordChangeRequired
+	}
+	return nil
+}
 
 // verifyPasswordLoginTx keeps a password proof and session issuance in the
 // same User authority order as a password change. A proof of a retired hash
@@ -81,6 +101,9 @@ func (a *Authenticator) ChangeOwnPassword(ctx context.Context, actor Principal, 
 	if len(next) < MinPasswordLen {
 		return ErrWeakPassword
 	}
+	if user.PasswordChangeRequired && next == current {
+		return ErrPasswordUnchanged
+	}
 	hash, err := HashPassword(next)
 	if err != nil {
 		return err
@@ -101,6 +124,7 @@ func (a *Authenticator) ChangeOwnPassword(ctx context.Context, actor Principal, 
 			return err
 		}
 		live.PasswordHash = hash
+		live.PasswordChangeRequired = false
 		if _, err := as.Users().Update(ctx, live); err != nil {
 			return err
 		}
@@ -180,4 +204,62 @@ func passwordChangeUser(ctx context.Context, as store.AuthScope, actor Principal
 		}
 	}
 	return user, nil
+}
+
+type PasswordStatus struct {
+	LocalPassword bool       `json:"local_password"`
+	ChangedAt     *time.Time `json:"changed_at,omitempty"`
+}
+
+// OwnPasswordStatus reads the local credential of the person bound to the live
+// session. The time is the committed event which set the password. Historical
+// accounts without that evidence have no timestamp.
+func (a *Authenticator) OwnPasswordStatus(ctx context.Context, actor Principal) (PasswordStatus, error) {
+	ref, ok := actor.Ref()
+	if !ok || actor.Kind != KindUser {
+		return PasswordStatus{}, ErrUnauthenticated
+	}
+	var status PasswordStatus
+	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		user, err := passwordChangeUser(ctx, as, actor, ref)
+		if err != nil || user.PasswordHash == "" {
+			return err
+		}
+		status.LocalPassword = true
+		reader, ok := as.Audit().(store.FilteredReverseWalker)
+		if !ok {
+			return nil
+		}
+		// A redeemed invitation sets the first password and names the invite as
+		// its target. A later change or reset always names the person's account.
+		target := store.AuditFilter{TargetKind: "core.user", TargetID: user.ID.String()}
+		found := errors.New("found password activity")
+		for _, selection := range []struct {
+			filter  store.AuditFilter
+			actions []string
+		}{
+			{target, []string{"account.password.changed", "user.set_password"}},
+			{store.AuditFilter{Actor: "user:" + user.ID.String(), TargetKind: "core.user_invite"}, []string{"user.invite.accept"}},
+			{target, []string{"user.create", "user.bootstrap"}},
+		} {
+			filter := selection.filter
+			filter.ActionSuffixes = selection.actions
+			err := reader.WalkFilteredDesc(ctx, math.MaxInt64, filter, func(ev model.AuditEvent) error {
+				if !slices.Contains(selection.actions, ev.Action) {
+					return nil
+				}
+				when := ev.OccurredAt.Time()
+				status.ChangedAt = &when
+				return found
+			})
+			if errors.Is(err, found) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return status, err
 }

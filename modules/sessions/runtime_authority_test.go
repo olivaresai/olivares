@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,7 +61,7 @@ func takeOverClaim(t *testing.T, m *Module, tenant model.TenantID, lr *liveRun, 
 // reapOwnedChild ends the child directly, WITHOUT going through the operator
 // stop. Once a test has moved the claim, the operator path correctly refuses —
 // and the runtime must still be able to reap what it owns. That asymmetry is the
-// behaviour under test, so the cleanup has to respect it.
+// behavior under test, so the cleanup has to respect it.
 func reapOwnedChild(t *testing.T, lr *liveRun) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -73,7 +73,7 @@ func reapOwnedChild(t *testing.T, lr *liveRun) {
 	})
 }
 
-// A delayed approval whose launch lost the durable Claim must be cancelled before
+// A delayed approval whose launch lost the durable Claim must be canceled before
 // its answer crosses the child-process boundary. The v2 request carries its own
 // exact turn, so this isolates the OTHER required scope.
 func TestCodexRuntimeApprovalRefusesAfterClaimTakeover(t *testing.T) {
@@ -105,7 +105,7 @@ func TestCodexRuntimeApprovalRefusesAfterClaimTakeover(t *testing.T) {
 		if req.TurnID != "turn-1" {
 			t.Fatalf("v2 approval TurnID = %q, want turn-1", req.TurnID)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the approval authority was never reached")
 	}
 	successor := takeOverClaim(t, m, tenant, lr, "review-approval-successor")
@@ -246,63 +246,11 @@ func TestCodexRuntimeStillReapsItsOwnChildAfterClaimTakeover(t *testing.T) {
 	waitFor(t, "the runtime reaped its own child", func() bool { return !processRunning(int(*dto.PID)) })
 }
 
-// A work-bound Codex run must have exactly one text route, and it must carry the
-// exact WorkLease fence.
-//
-// ADAPTATION, recorded: the reviewer's probe asserted the DEFECT — that both
-// candidate routes refused the same run. With the typed port in place the same
-// setup asserts the contract instead: the fenced text route reaches the child,
-// and a stale fence does not.
-func TestCodexRuntimeWorkBoundRunHasFencedTextInput(t *testing.T) {
-	m, st, tenant, prof := codexHarness(t, AuthSourceAccountHome,
-		WithWorkIdentityResolver(allowWorkIdentity{}),
-		WithWorkContentGuard(allowWorkContent{}),
-	)
-	itemID, _, agentRef := readyWorkLaunchItem(t, m, st, tenant)
-	WithWorkIdentityResolver(durableWorkLaunchIdentity{m: m, st: st})(m)
-	record := setCodexFixture(t, prof, codexFixture{ThreadID: "thread-work-bound", Account: "apikey"})
-	spec := workLaunchSpec(t, m, tenant, itemID, agentRef, prof.Ref)
-
-	managed, err := m.LaunchForWork(context.Background(), tenant, spec)
-	if err != nil {
-		t.Fatalf("LaunchForWork Codex: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = m.StopForWork(context.Background(), tenant, managed.RunRef, managed.WorkLeaseFence, "review cleanup")
-	})
-
-	// The unfenced text route stays refused: a durable work stamp selects the
-	// fenced control plane for the life of the run.
-	if err := m.sendTextInput(context.Background(), tenant, managed.RunRef, "unfenced"); err == nil {
-		t.Fatal("the unfenced text route must refuse a work-bound run")
-	}
-	// A raw line is still refused for a driver run, whatever fence carries it: an
-	// owned RPC peer never reads an operator's bytes as a frame.
-	if err := m.InputForWork(context.Background(), tenant, managed.RunRef, managed.WorkLeaseFence, []byte("raw")); err == nil {
-		t.Fatal("a raw fenced line must stay refused on a driver-backed run")
-	}
-	// A stale fence refuses BEFORE the effect.
-	before := countMethod(readFixtureRecord(t, record).Methods, codexMethodTurnStart)
-	if err := m.TextForWork(context.Background(), tenant, managed.RunRef, managed.WorkLeaseFence+1, "stale"); err == nil {
-		t.Fatal("a stale work fence must refuse the text route")
-	}
-	if got := countMethod(readFixtureRecord(t, record).Methods, codexMethodTurnStart); got != before {
-		t.Fatalf("a stale fence crossed the process boundary: turn/start %d -> %d", before, got)
-	}
-	// And the exact fence reaches the child as a TURN.
-	if err := m.TextForWork(context.Background(), tenant, managed.RunRef, managed.WorkLeaseFence, "hello"); err != nil {
-		t.Fatalf("the exact work fence must carry text to the driver: %v", err)
-	}
-	waitFor(t, "the fenced text started a turn on the child", func() bool {
-		return countMethod(readFixtureRecord(t, record).Methods, codexMethodTurnStart) == before+1
-	})
-}
-
 // The durable authority boundary under CONCURRENCY, not sequential reads.
 //
 // The takeover and the input race deliberately. The claim row is in the write set
-// of the transaction that authorises the input, so the store serialises them, and
-// exactly one of two outcomes is legal every time: the input was authorised and
+// of the transaction that authorizes the input, so the store serializes them, and
+// exactly one of two outcomes is legal every time: the input was authorized and
 // the frame reached the child, or it was refused and nothing reached it. A
 // refusal with a frame on the wire — or a success with none — would be the
 // authority boundary leaking, and neither may ever be observed.

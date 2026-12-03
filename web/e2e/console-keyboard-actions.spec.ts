@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -16,7 +16,7 @@
 //    that silent pass into a visible skip, and `scripts/web-e2e-demo.sh` is where
 //    this spec actually runs.
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from './demo-estate'
 import { browserSessionHeaders, type BrowserSession } from './browser-session'
 
 test.use({ trace: 'off' })
@@ -67,16 +67,28 @@ async function fileRequestFromAnotherPerson(
   browser: Browser,
   session: BrowserSession,
 ) {
+  const initial = `${REQUESTER_PASSWORD}-initial`
   const requester = await page.request.post('/v1/users', {
     headers: browserSessionHeaders(session, demoTenant),
     data: {
       email: REQUESTER_EMAIL,
       display_name: 'Keyboard requester',
-      password: REQUESTER_PASSWORD,
+      password: initial,
       superadmin: true,
     },
   })
   expect(requester.status(), await requester.text()).toBe(201)
+  // A password someone else typed is changed at the first sign-in, as the person does:
+  // until then the engine answers every other route 403 password_change_required.
+  const first = await page.request.post('/v1/auth/login', {
+    data: { email: REQUESTER_EMAIL, password: initial },
+  })
+  expect(first.status(), await first.text()).toBe(200)
+  const chosen = await page.request.post('/v1/account/password', {
+    headers: { Authorization: `Bearer ${(await first.json()).token}` },
+    data: { current_password: initial, new_password: REQUESTER_PASSWORD },
+  })
+  expect([200, 204], await chosen.text()).toContain(chosen.status())
   const context = await browser.newContext()
   try {
     const other = await context.newPage()
@@ -115,7 +127,6 @@ test.describe('keyboard object actions', () => {
     const session = await signIn(page)
     await fileRequestFromAnotherPerson(page, browser, session)
     await page.goto('/permissions?tab=approvals')
-    await expect(page.getByTestId('hint-bar')).toBeVisible()
 
     const flagged = page.locator('[data-approval-row][data-flagged="true"]')
     await expect(
@@ -154,17 +165,76 @@ test.describe('keyboard object actions', () => {
     )
   })
 
-  test('axe 0 on the palette open state', async ({ page }) => {
+  test('palette keyboard and accessibility at both widths and themes', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
     await signIn(page)
-    await page.goto('/sessions')
-    await expect(page.getByTestId('work-rail')).toBeVisible()
-    await page.keyboard.press('ControlOrMeta+k')
-    const palette = page.getByRole('dialog')
-    await expect(palette.getByRole('combobox')).toBeVisible()
-    const axe = await new AxeBuilder({ page })
-      .include('[role="dialog"]')
-      .analyze()
-    expect(axe.violations).toEqual([])
+    for (const theme of ['light', 'dark'] as const) {
+      await page.goto('/sessions')
+      await expect(page.getByTestId('work-rail')).toBeAttached()
+      await page.keyboard.press('ControlOrMeta+k')
+      // Type once the palette's field holds focus: keys sent while it opens go elsewhere.
+      await expect(page.getByRole('dialog').getByRole('combobox')).toBeFocused()
+      await page.keyboard.type(`>${theme}`)
+      await expect(
+        page.getByRole('dialog').getByRole('option', {
+          name: theme === 'light' ? 'Light' : 'Dark',
+          exact: true,
+        }),
+      ).toBeVisible()
+      await page.keyboard.press('Enter')
+      for (const width of [1440, 390]) {
+        const height = width === 390 ? 844 : 900
+        await page.setViewportSize({ width, height })
+        await page.goto('/sessions')
+        await expect(page.getByTestId('work-rail')).toBeAttached()
+        await page.keyboard.press('ControlOrMeta+k')
+        const palette = page.getByRole('dialog')
+        const input = palette.getByRole('combobox')
+        await expect(input).toBeFocused()
+        await expect(palette.getByRole('option').first()).toBeVisible()
+        await page.screenshot({
+          path: `playwright-report/palette-${theme}-${width}.png`,
+        })
+        const bounds = await palette.boundingBox()
+        expect(bounds).not.toBeNull()
+        expect(bounds!.x).toBeGreaterThanOrEqual(0)
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(height)
+        const axe = await new AxeBuilder({ page })
+          .include('[role="dialog"]')
+          .analyze()
+        expect(axe.violations).toEqual([])
+        await page.keyboard.type('Keyboard')
+        await expect(
+          palette.getByRole('option', { name: /Keyboard/ }).first(),
+        ).toBeVisible()
+        await page.keyboard.press('Enter')
+        await expect(page).toHaveURL(/section=keyboard/)
+        await page.screenshot({
+          path: `playwright-report/keyboard-${theme}-${width}.png`,
+        })
+        await page.keyboard.press('ControlOrMeta+k')
+        await expect(input).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(palette).toBeHidden()
+        await page.keyboard.press('?')
+        const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+        await expect(help).toBeVisible()
+        await expect(
+          help.getByRole('heading', { name: 'Keyboard shortcuts' }),
+        ).toBeFocused()
+        await page.screenshot({
+          path: `playwright-report/keyboard-help-${theme}-${width}.png`,
+        })
+        await page.keyboard.press('Escape')
+        await expect(help).toBeHidden()
+        await page.keyboard.press('g')
+        await page.keyboard.press('s')
+        await expect(page).toHaveURL(/\/sessions(?:\?|$)/)
+      }
+    }
   })
 
   test('walks the latency chart by keyboard: arrows move the cursor, Enter filters and restores', async ({

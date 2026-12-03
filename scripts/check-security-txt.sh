@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -16,11 +16,11 @@
 #
 # Pure POSIX sh, no network. Wired into the REAL gate directly from .githooks/pre-push
 # and .github/workflows/mainline-ci.yml — NOT only the `lint:` aggregate target, which
-# nothing invokes (`lint:go` is red — and the cause is THE CODE, not the toolchain: medido el
-# 2026-08-07 con golangci-lint 2.12.2 compilado con go1.26.5 sobre los ONCE módulos de `go.work`,
-# **473 hallazgos en nueve de ellos**. La atribución vieja «golangci-lint lo mantiene rojo bajo
-# go1.26» era FALSA y tenía coste real: mientras la culpa fuese de la toolchain no había nada que
-# arreglar, y 473 hallazgos se leían como ruido esperado). A guard that does not run
+# nothing invokes (`lint:go` is red — and the cause is THE CODE, not the toolchain: measured on
+# 2026-08-07 with golangci-lint 2.12.2 built with go1.26.5 over the ELEVEN modules of `go.work`,
+# **473 findings in nine of them**. The old attribution «golangci-lint keeps it red under
+# go1.26» was FALSE and had a real cost: while the blame was on the toolchain there was nothing to
+# fix, and 473 findings were read as expected noise). A guard that does not run
 # is worth nothing; see the orphaned scripts/check-docs-honesty.sh for the trap.
 set -eu
 
@@ -65,40 +65,40 @@ CONTACT_EMAIL="security@olivares.ai"
 # measurement, and the verdict it produced was confident, wrong, and DELETED something that
 # worked. Both URIs stay declared and served.
 #
-# ⛔ 2026-08-19 — LA ENTRADA DE docs.olivares.ai SE RETIRA: EL NOMBRE YA NO EXISTE.
-# El párrafo de arriba dice, con razón para su fecha, que retirarla fue un error: se hizo con UNA
-# muestra desde una caja saturada y borró un Canonical que servía. Por eso lo que sigue no es otra
-# muestra suelta — es la medida CALIBRADA que aquella no tuvo, y el discriminante va explícito:
+# ⛔ 2026-08-19 — THE docs.olivares.ai ENTRY IS WITHDRAWN: THE NAME NO LONGER EXISTS.
+# The paragraph above says, rightly for its date, that withdrawing it was a mistake: it was done with ONE
+# sample from a saturated box and deleted a Canonical that was serving. That is why what follows is not another
+# loose sample — it is the CALIBRATED measurement that one lacked, and the discriminant is explicit:
 #
-#   1 · Control positivo sobre el MISMO instrumento. `getent hosts` resuelve olivares.ai
-#       (2a06:98c1:3120::5), alma.olivares.ai (2a06:98c1:3121::5) y licenses.olivares.ai en la misma
-#       corrida, y falla SÓLO en docs.olivares.ai. Si fuese el egreso de esta caja, fallarían los
-#       cuatro. Ésta es justo la calibración que faltaba en 2026-08-13.
-#   2 · Resolutor INDEPENDIENTE del local. Cloudflare DoH: docs.olivares.ai → Status 3 (NXDOMAIN),
-#       0 respuestas; olivares.ai → Status 0, 2 respuestas. NXDOMAIN no es «no contesta ahora»: es
-#       «el nombre no está publicado».
-#   3 · Cinco intentos HTTP, como exige este fichero: 5/5 000, y `socket.gethostbyname` levanta
+#   1 · Positive control on the SAME instrument. `getent hosts` resolves olivares.ai
+#       (2a06:98c1:3120::5), alma.olivares.ai (2a06:98c1:3121::5) and licenses.olivares.ai in the same
+#       run, and fails ONLY on docs.olivares.ai. If it were this box's egress, all four
+#       would fail. This is precisely the calibration that was missing on 2026-08-13.
+#   2 · A resolver INDEPENDENT of the local one. Cloudflare DoH: docs.olivares.ai → Status 3 (NXDOMAIN),
+#       0 answers; olivares.ai → Status 0, 2 answers. NXDOMAIN is not «it does not answer right now»: it is
+#       «the name is not published».
+#   3 · Five HTTP attempts, as this file demands: 5/5 000, and `socket.gethostbyname` raises
 #       gaierror -2.
 #
-# ⇒ El registro de 2026-08-13 era cierto: el subdominio existía y servía. Entre esa fecha y hoy
-# DEJÓ de existir. Un registro revisado sólo vale hasta su última revisión, que es exactamente lo
-# que este bloque lleva escrito desde el 08-13; hoy le toca a él.
+# ⇒ The record of 2026-08-13 was true: the subdomain existed and served. Between that date and today
+# it STOPPED existing. A reviewed record is only valid until its last review, which is exactly what
+# this block has had written since 08-13; today it is its turn.
 #
-# Y la dirección ya estaba decidida, así que esto aplica una decisión y no toma una — así se
-# decidió el 2026-08-01, citado en core/api/stability.go:54: «ahora mismo están en
+# And the direction was already decided, so this applies a decision and does not make one — that is how it was
+# decided on 2026-08-01, quoted in core/api/stability.go:54: «right now they are at
 # olivares.ai/docs …
-# [docs.olivares.ai] es irrelevante». El apex, medido hoy 5/5: 200 text/plain; charset=utf-8.
+# [docs.olivares.ai] is irrelevant». The apex, measured today 5/5: 200 text/plain; charset=utf-8.
 #
-# Lo que decía este hueco y HA DEJADO DE SER CIERTO: describía docs.olivares.ai como sostenido por
-# el Worker de marketing y el `Link` de estabilidad como apuntando a
-# docs.olivares.ai/reference/api-stability/ desde core/api/stability.go:52. Ese enlace ya no existe:
-# stabilityPolicyURL es hoy «https://olivares.ai/docs». La página Diátaxis sigue sin desplegarse.
+# What this gap said and HAS STOPPED BEING TRUE: it described docs.olivares.ai as held up by
+# the marketing Worker and the stability `Link` as pointing to
+# docs.olivares.ai/reference/api-stability/ from core/api/stability.go:52. That link no longer exists:
+# stabilityPolicyURL is today «https://olivares.ai/docs». The Diataxis page is still not deployed.
 #
 # Each line is: <uri> <ISO date it was last measured serving>. The gate refuses an entry older
 # than MAX_RECORD_AGE_DAYS, and `--probe` (network, never run by the hook) re-measures and prints
 # the lines to paste back, so "re-measure" never means "remember how".
 MAX_RECORD_AGE_DAYS=45
-SERVED_CANONICALS="https://olivares.ai/.well-known/security.txt 2026-10-04"
+SERVED_CANONICALS="https://olivares.ai/.well-known/security.txt 2026-11-27"
 
 fail() { echo "security-txt: FAIL — $1" >&2; exit 1; }
 

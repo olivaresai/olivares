@@ -5,7 +5,63 @@
   "forbidden": "Per vedere il contratto di attestazione serve il permesso compliance:read.",
   "disclaimer": {
     "body": "Questa build non è una release pubblicata.",
-    "declaredRef": "Riferimento dichiarato — AsOf {{date}}. Tratto alla lettera da docs/RELEASE-VERIFICATION.md, SECURITY.md, .goreleaser.yaml e dai workflow di release / scorecard / patch-velocity. Il motore non può osservare lo stato del repository né della CI, quindi questa metà non viene servita in tempo reale."
+    "declaredRef": "Pubblicato con ogni versione, aggiornato al {{date}}. Il server non può vedere il repository né la pipeline di rilascio, quindi questa parte non viene letta in tempo reale."
+  },
+  "supply": {
+    "notRead": "Non letto",
+    "figures": {
+      "components": "Componenti",
+      "componentsCaption": "Il motore, i suoi connettori, gli strumenti di sessione e i server MCP di questa organizzazione",
+      "signature": "Firma verificata",
+      "sbom": "Con SBOM",
+      "vulnerabilities": "Vulnerabilità",
+      "of": "{{n}} di {{total}}",
+      "scanned": "{{n}} di {{total}} analizzati; il resto non letto"
+    },
+    "table": {
+      "label": "Componenti di questa installazione",
+      "component": "Componente",
+      "version": "Versione",
+      "origin": "Origine",
+      "signature": "Firma",
+      "provenance": "Provenienza",
+      "sbom": "SBOM",
+      "vulnerabilities": "Vulnerabilità",
+      "provenanceAttested": "Attestata",
+      "sbomPackages": "{{format}}, {{count}} pacchetti"
+    },
+    "channel": {
+      "rehearsal": "Verificata con la chiave di prova",
+      "production": "Verificata con la chiave di rilascio"
+    },
+    "trustMissing": "Nulla di verificato: {{reason}}",
+    "severity": "Critica {{critical}} · Alta {{high}} · Media {{medium}} · Bassa {{low}} · Non classificata {{unknown}}",
+    "scannedAt": "{{scanner}}, {{at}}",
+    "kind": {
+      "engine": "Motore",
+      "connector": "Connettore",
+      "tool": "Strumento di sessione",
+      "mcp_server": "Server MCP"
+    },
+    "status": {
+      "verified_rehearsal": "Verificato (prova)",
+      "verified_production": "Verificato",
+      "not_read": "Non letto",
+      "not_verifiable": "Non verificabile",
+      "mismatch": "Non corrisponde"
+    },
+    "reason": {
+      "ok": "Verificato",
+      "unreadable": "Nessuna prova installata, o non leggibile",
+      "trust_unavailable": "Questa installazione non ha un'identità di rilascio fornita",
+      "invalid_record": "Il record non è valido",
+      "incomplete_evidence": "La prova è incompleta",
+      "unsupported": "Il formato del record non è supportato",
+      "signature_mismatch": "La firma o la chiave non corrispondono",
+      "identity_mismatch": "Il record riguarda un altro rilascio o componente",
+      "subject_mismatch": "L'eseguibile non è quello firmato dal record",
+      "document_mismatch": "Un documento non corrisponde al suo record"
+    }
   },
   "live": {
     "title": "Binario in esecuzione (misurato)",
@@ -17,11 +73,11 @@
       "commit": "Commit",
       "buildDate": "Data della build",
       "goVersion": "Versione di Go",
-      "platform": "OS / arch",
+      "platform": "Sistema operativo / architettura",
       "mainModule": "Modulo principale",
       "moduleSums": "Somme dei moduli",
       "vcsStamp": "Marca VCS",
-      "selfHash": "Self-SHA256",
+      "selfHash": "SHA256 proprio",
       "capturedAt": "Acquisito il",
       "releaseReason": "Stato della release",
       "signature": "Firma",
@@ -35,14 +91,23 @@
     "sumsAbsent": "nessuna somma di dipendenze registrata",
     "vcsAvailable": "Impostazioni VCS marcate dalla toolchain Go",
     "vcsUnavailable": "Nessuna marca VCS",
-    "selfHashHint": "Il self-SHA256 è un hash in streaming dell'eseguibile in esecuzione, calcolato una sola volta alla prima lettura. Confrontalo OFFLINE con un futuro checksums.txt firmato — il browser non verifica mai le firme, e un hash da solo prova l'identità, non la provenienza.",
+    "selfHashHint": "Il self-SHA256 è un hash dell'eseguibile in esecuzione, calcolato una sola volta alla prima lettura: identifica esattamente questi byte e non dimostra da dove provengono. Per verificare una release, usa «Verificalo tu stesso» più sotto; se hai installato dall'archivio che verifica, sha256sum del file olivares contenuto in quell'archivio dà lo stesso valore.",
     "published": "Pubblicata",
     "notPublished": "Non pubblicata",
-    "verifierAvailable": "Verificatore nativo compilato (core/secure/modelsign)",
+    "verifierAvailable": "Verificatore di firme integrato",
     "verifierUnavailable": "Nessun verificatore disponibile",
     "pipelineStatus": {
       "declared": "Dichiarata."
     }
+  },
+  "check": {
+    "title": "Verificalo tu stesso",
+    "description": "La stessa verifica da un terminale, senza passare dalla console.",
+    "download": "Dalla <release>pagina della release {{version}}</release>, scarica checksums.txt, checksums.txt.sig, checksums.txt.pem e l’archivio o il pacchetto che hai installato. Poi esegui questo comando nella loro cartella:",
+    "provenance": "Insieme all’archivio, scarica multiple.intoto.jsonl dalla <release>pagina della release {{version}}</release>, poi esegui questo comando nella loro cartella:",
+    "passes": "Se stampa «Verified OK» e poi OK accanto a ogni file, i file scaricati sono quelli che il workflow di release di Olivares AI ha firmato per {{version}}.",
+    "notRelease": "Questa build non è una release firmata, quindi non c’è una firma di release con cui verificarla.",
+    "business": "Olivares AI Business si verifica con le istruzioni del canale Business."
   },
   "status": {
     "declared": "Dichiarato",
@@ -61,12 +126,12 @@
     "sbom": "SBOM",
     "scorecard": "Scorecard",
     "remediation": "SLA di remediation",
-    "airgap": "Air-gap"
+    "airgap": "Isolamento dalla rete"
   },
   "artifacts": {
     "title": "Artefatti della release",
     "description": "Cosa viene distribuito con una release e come si stabilisce la fiducia in ogni artefatto. La firma senza chiavi (Fulcio/Rekor) e quella basata su chiavi (air-gap) sono entrambe di prima classe — nessuna delle due è canonica.",
-    "identityNote": "Identità di firma senza chiavi (dichiarata): emittente OIDC {{issuer}} · identità del certificato cosign {{regexp}}",
+    "identityNote": "Identità di firma senza chiavi (dichiarata): emittente OIDC {{issuer}} · identità del certificato cosign <identity />",
     "columns": {
       "artifact": "Artefatto",
       "producedBy": "Prodotto da",
@@ -105,8 +170,8 @@
         "carriedBy": "Riportato da"
       },
       "enforcement": {
-        "hard": "Hard",
-        "soft": "Soft"
+        "hard": "Rigido",
+        "soft": "Flessibile"
       }
     }
   },
@@ -128,7 +193,7 @@
   },
   "scorecard": {
     "title": "OpenSSF Scorecard",
-    "description": "I quattro controlli di supply chain più importanti per un prodotto di sicurezza self-hosted.",
+    "description": "I quattro controlli di supply chain più importanti per un server self-hosted.",
     "checksTitle": "Controlli monitorati",
     "schedule": "Pianificazione",
     "gauge": {

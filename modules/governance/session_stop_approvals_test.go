@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -80,7 +80,7 @@ func (d *sessionStopDecisionRaceData) Mutate(ctx context.Context, tenant model.T
 		return d.ModuleData.Mutate(ctx, tenant, fn)
 	}
 	var pending []model.Record
-	if err := d.ModuleData.View(ctx, tenant, func(sc store.Scope) error {
+	if err := d.View(ctx, tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext("governance.approval")
 		if err != nil {
 			return err
@@ -161,5 +161,33 @@ func TestSessionStopCancellationSurvivesCommittedDecisionRace(t *testing.T) {
 		if r.body["status"] != want {
 			t.Errorf("approval after decision race=%s, want %s", r.raw, want)
 		}
+	}
+}
+
+// A session whose engine died has its requests closed as a stop closes them, and the
+// count of those still waiting for a person comes back, so the engine can tell the agent
+// its request was cut. A closed request cannot be approved afterwards.
+func TestCutSessionApprovalsCountsTheRequestsStillWaiting(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "session-cut")
+	ctx := context.Background()
+	cut := h.engineSessionApproval(tenant, "github.write", "repository", "proof", "session-cut")
+	kept := h.engineSessionApproval(tenant, "github.write", "repository", "proof", "session-other")
+	n, err := h.gov.CutSessionApprovals(ctx, tenant, []string{"session-cut"}, "system", model.ActorSystem)
+	if err != nil || n != 1 {
+		t.Fatalf("cut = %d %v, want 1 request closed", n, err)
+	}
+	if r := h.do("GET", "/v1/m/governance/approvals/"+cut, admin, nil, tenantHdr(tenant)); r.body["status"] != "canceled" {
+		t.Fatalf("the cut request = %s, want canceled", r.raw)
+	}
+	if r := h.decide(admin, tenant, cut, "approve"); r.code != http.StatusConflict {
+		t.Fatalf("approving the cut request = %d %s, want 409", r.code, r.raw)
+	}
+	if r := h.do("GET", "/v1/m/governance/approvals/"+kept, admin, nil, tenantHdr(tenant)); r.body["status"] != "pending" {
+		t.Fatalf("another session's request changed: %s", r.raw)
+	}
+	if n, err = h.gov.CutSessionApprovals(ctx, tenant, []string{"session-cut"}, "system", model.ActorSystem); err != nil || n != 0 {
+		t.Fatalf("a second cut = %d %v, want nothing left waiting", n, err)
 	}
 }

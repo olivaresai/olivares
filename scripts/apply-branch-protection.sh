@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -224,28 +224,28 @@ echo "==> done. Manual / separate steps:"
 echo "    - enable GitHub Discussions (Settings > General > Features) — no stable API toggle"
 echo "    - install the DCO GitHub App (https://github.com/apps/dco) so the Signed-off-by check is required"
 echo "    - enable 'Require signed commits' ONLY if you adopt GPG/SSH signing org-wide (DCO is the default)"
-# ⛔ NO `gh pr checks` AQUI, Y LA DIFERENCIA PUEDE APAGAR LA PROTECCION. Medido el 2026-08-24
-# con el token de esta caja: `gh pr checks <PR>` imprime «no checks reported on the branch» y
-# sale con **rc=0**, mientras la API que hay debajo responde
+# ⛔ NOT `gh pr checks` HERE, AND THE DIFFERENCE CAN SWITCH THE PROTECTION OFF. Measured on 2026-08-24
+# with this box's token: `gh pr checks <PR>` prints «no checks reported on the branch» and
+# exits with **rc=0**, while the API underneath answers
 #     403 Resource not accessible by personal access token
-# — tambien para `main`, o sea que no es que la PR no tenga checks: es que el token no puede
-# leerlos. El instrumento traduce una PROHIBICION en una AUSENCIA, y encima con codigo de exito.
+# — also for `main`, so it is not that the PR has no checks: the token cannot
+# read them. The tool turns a PROHIBITION into an ABSENCE, and with a success code on top.
 #
-# Por que importa justo en este guion: el paso siguiente que recomendaba era «reconcile
-# --contexts si un job cambio de id». Un operador que lea «no hay contextos» concluye que TODOS
-# los declarados estan obsoletos y los quita — desactivando los checks requeridos de la rama
-# protegida a partir de una medida que nunca se hizo.
+# Why it matters in this very script: the next step it used to recommend was «reconcile
+# --contexts if a job changed its id». An operator who reads «there are no contexts» concludes that ALL
+# the declared ones are stale and removes them — switching off the required checks of the
+# protected branch from a measurement that was never taken.
 #
-# `actions/runs` si lee con este mismo token, y de ahi salen los nombres de job tal cual los
-# usa la proteccion.
-# ⛔ Y LA RECETA DE ABAJO NO PUEDE SER `?per_page=1`, que fue mi primera version y reintroducia
-# el MISMO dano que este bloque existe para evitar. Un contraste externo lo midio:
-#   · `actions/runs` sin filtro devuelve el ULTIMO run del repositorio, que puede ser de otro
-#     push, de otra PR o de UN SOLO workflow — o sea una lista de jobs INCOMPLETA;
-#   · `/jobs` PAGINA, asi que aun con el run correcto se pierden nombres a partir de 30;
-#   · y una lista incompleta leida como completa hace exactamente lo que temiamos: reconciliar
-#     `--contexts` borrando contextos validos de los workflows que no salieron.
-# Una medida parcial leida como total es peor que no medir, porque autoriza a actuar.
+# `actions/runs` is readable with this same token, and from it come the job names exactly as
+# the protection uses them.
+# ⛔ AND THE RECIPE BELOW CANNOT BE `?per_page=1`, which was my first version and reintroduced
+# the SAME harm this block exists to prevent. An external cross-check measured it:
+#   · `actions/runs` without a filter returns the LAST run of the repository, which may be from another
+#     push, another PR or from ONE SINGLE workflow — that is, an INCOMPLETE list of jobs;
+#   · `/jobs` PAGINATES, so even with the right run, names from 30 onward are lost;
+#   · and an incomplete list read as complete does exactly what we feared: reconciling
+#     `--contexts` by deleting valid contexts of the workflows that did not appear.
+# A partial measurement read as a total one is worse than not measuring, because it authorizes action.
 echo "    - VALIDATE against a real PR once CI has run. ⛔ NOT with 'gh pr checks': under a token"
 echo "      without checks:read it prints 'no checks reported' and exits 0 while the API says 403."
 echo "      Use the runs API, which distinguishes 'could not look' from 'nothing found' — but scope it"

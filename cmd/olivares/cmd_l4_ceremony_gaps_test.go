@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -66,6 +66,7 @@ var l4gSHA = regexp.MustCompile(`sha256 [0-9a-f]{12}`)
 // three lines moved from a flat sequence of Fprintln into a closure with an
 // error-returning branch, so a wrong early return there deletes them silently.
 func TestL4UpgradeInstalledTextPaneIsPinned(t *testing.T) {
+	publicChannelOnly(t)
 	t.Run("community", func(t *testing.T) {
 		got, errOut, artifact, err := l4InstalledPane(t, false, false)
 		wantRC(t, "upgrade (installed, text)", err, 0)
@@ -83,13 +84,13 @@ func TestL4UpgradeInstalledTextPaneIsPinned(t *testing.T) {
 func TestL4UpgradeEnterpriseFlagAddsItsLine(t *testing.T) {
 	dataDir := t.TempDir()
 	installDevLicense(t, dataDir)
-	f := newUpdFixture(t, "26.800", "26.600", buildStub(t, "26.800"))
-	target := writeTarget(t, buildStub(t, "26.700"))
+	f := newUpdFixture(t, "1.8.0", "1.6.0", buildStub(t, "1.8.0"))
+	target := writeTarget(t, buildStub(t, "1.7.0"))
 	out, err := runUpgradeCmd(t, "--enterprise", "--download-protocol", "legacy", "--token", "tkn",
 		"--endpoint", f.server.URL, "--pubkey", f.pubB64, "--data-dir", dataDir, "--target", target,
 		"--os", "linux", "--arch", "amd64", "--yes")
 	wantRC(t, "upgrade (installed, --enterprise, licensed route)", err, 0)
-	if got := runsVersion(t, target); !strings.Contains(got, "26.800") {
+	if got := runsVersion(t, target); !strings.Contains(got, "1.8.0") {
 		t.Fatalf("the target was not swapped: %s still reports %q", target, got)
 	}
 	const want = "      handover (single node) or a rolling restart (HA); see docs/UPGRADE-AND-ROLLBACK.md.\n" +
@@ -104,15 +105,15 @@ func l4InstalledHead(source string) string {
 	return "OTA key: --pubkey (fingerprint <FP>)\n" +
 		"source: " + source + "\n" +
 		"channel:   stable\n" +
-		"current:   26.0\n" +
-		"available: 26.800 (released <DATE>)\n" +
+		"current:   1.0.0\n" +
+		"available: 1.8.0 (released <DATE>)\n" +
 		"status:    upgrade available\n" +
-		"downloading 26.800 linux/amd64 ...\n"
+		"downloading 1.8.0 linux/amd64 ...\n"
 }
 
 // l4InstalledTail is the operator instruction after the swap, which is what a deletion
 // of the `next:` pair would silently remove.
-const l4InstalledTail = "\ninstalled: <TARGET> is now olivares 26.800 (commit t, built t, L4 witness)\n" +
+const l4InstalledTail = "\ninstalled: <TARGET> is now olivares 1.8.0 (commit t, built t, L4 witness)\n" +
 	"rollback: the previous binary is backed up at <TARGET>.bak-<EPOCH>-<RAND>; it does not open a store this release\n" +
 	"      has migrated, so take a DR bundle (olivares dr backup) before the restart and restore it\n" +
 	"      with that binary to revert (see docs/UPGRADE-AND-ROLLBACK.md, section 5).\n" +
@@ -124,9 +125,9 @@ const l4InstalledTail = "\ninstalled: <TARGET> is now olivares 26.800 (commit t,
 // offline air-gap install, a Business capability that only the Business build runs.
 func l4InstalledPane(t *testing.T, viaBundle, enterprise bool) (pane, errOut, artifact string, err error) {
 	t.Helper()
-	target := writeTarget(t, l4Script("26.0"))
+	target := writeTarget(t, l4Script("1.0.0"))
 	dataDir := t.TempDir()
-	b := l4Bundle(t, "26.800", nil, l4Script("26.800"))
+	b := l4Bundle(t, "1.8.0", nil, l4Script("1.8.0"))
 	args := []string{"upgrade", "--pubkey", b.pubB64, "--target", target,
 		"--data-dir", dataDir, "--os", "linux", "--arch", "amd64", "--yes"}
 	subs := [][2]string{{target, "<TARGET>"}, {b.dir, "<BUNDLE>"}}
@@ -144,7 +145,7 @@ func l4InstalledPane(t *testing.T, viaBundle, enterprise bool) (pane, errOut, ar
 	out, errOut, err := runLeafCLI(t, args...)
 	// The premise, asserted rather than assumed: the swap really happened, or the
 	// desenlace whose text is pinned was never reached.
-	if got := runsVersion(t, target); !strings.Contains(got, "26.800") {
+	if got := runsVersion(t, target); !strings.Contains(got, "1.8.0") {
 		t.Fatalf("the target was not swapped: %s still reports %q (err %v, stderr %q)", target, got, err, errOut)
 	}
 	// Order matters: the backup path CONTAINS the target path, so the target is
@@ -173,17 +174,17 @@ func TestL4SecurityCheckQuietDoesNotSilenceTheFeedArm(t *testing.T) {
 	// catalog is incomplete: no findings, no verdict, exit 8.
 	feed, pub := l4SignedFeed(t, l4Advisory("26.5.0.1"))
 	args := []string{"security", "check", "--feed", feed, "--pubkey", pub,
-		"--product-version", "26.600", "--quiet"}
+		"--product-version", "1.6.0", "--quiet"}
 
 	out, _, err := runLeafCLI(t, args...)
 	wantRC(t, "security check (quiet+unevaluable, text)", err, 8)
 	wantText(t, "security check (quiet+unevaluable)", l4Norm(out),
-		"olivares 26.600: CANNOT DETERMINE whether any advisory affects this version.\n"+
+		"olivares 1.6.0: CANNOT DETERMINE whether any advisory affects this version.\n"+
 			"  cause:   1 of the 1 advisory(ies) in this feed could not be evaluated, so\n"+
 			"           \"not affected\" would be a claim about advisories this build never\n"+
 			"           read:\n"+
 			"             - OLIVARES-L4-0001: \"introduced\":\"26.5.0.1\" is not a version this build can order: "+
-			"release: version \"26.5.0.1\" must be MAJOR.MINOR\n"+
+			"release: version \"26.5.0.1\" must be MAJOR.MINOR.PATCH\n"+
 			"  way out: this is a FEED problem, not a key problem — the signature verified.\n"+
 			"           Take it to the advisory publisher, or upgrade to a build that\n"+
 			"           understands these ranges.\n")
@@ -207,9 +208,9 @@ func TestL4SecurityCheckQuietDoesNotSilenceTheFeedArm(t *testing.T) {
 	// The contrafactual, so the assertions above cannot be satisfied by a --quiet
 	// that does nothing at all: on the UNAFFECTED desenlace of the same command,
 	// --quiet still silences BOTH panes.
-	clean, cleanPub := l4SignedFeed(t, l4Advisory("26.500"))
+	clean, cleanPub := l4SignedFeed(t, l4Advisory("1.5.0"))
 	silent, _, serr := runLeafCLI(t, "security", "check", "--feed", clean, "--pubkey", cleanPub,
-		"--product-version", "26.701", "--quiet")
+		"--product-version", "1.7.1", "--quiet")
 	wantRC(t, "security check (quiet+clean, text)", serr, 0)
 	wantText(t, "security check (quiet+clean)", silent, "")
 }
@@ -271,11 +272,12 @@ func TestL4VerifyManifestReportsTheBoundItActuallyUsed(t *testing.T) {
 // little as one that is always empty: the audit sink is broken in the first case
 // and writable in the second, and only the first may report a warning.
 func TestL4UpgradeForcedRollbackAuditFailureReachesBothPanes(t *testing.T) {
+	publicChannelOnly(t)
 	const warning = "rollback done but audit record failed: "
 
 	run := func(t *testing.T, breakAudit bool) (string, string, error) {
 		t.Helper()
-		target := writeTarget(t, l4Script("26.900"))
+		target := writeTarget(t, l4Script("1.9.0"))
 		dataDir := t.TempDir()
 		if breakAudit {
 			// A DIRECTORY where the append-only log belongs: os.OpenFile refuses it with
@@ -284,13 +286,13 @@ func TestL4UpgradeForcedRollbackAuditFailureReachesBothPanes(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		b := l4Bundle(t, "25.100", nil, l4Script("25.100"))
+		b := l4Bundle(t, "1.0.100", nil, l4Script("1.0.100"))
 		out, errOut, err := runLeafCLI(t, "-o", "json", "upgrade", "--endpoint", b.mirror(t),
 			"--pubkey", b.pubB64, "--target", target, "--data-dir", dataDir,
 			"--os", "linux", "--arch", "amd64", "--yes", "--force-rollback")
 		// The premise, asserted rather than assumed: the DOWNGRADE really happened, or
 		// the audit branch under test was never reached.
-		if got := runsVersion(t, target); !strings.Contains(got, "25.100") {
+		if got := runsVersion(t, target); !strings.Contains(got, "1.0.100") {
 			t.Fatalf("the target was not rolled back: %s still reports %q", target, got)
 		}
 		return out, errOut, err
@@ -323,7 +325,7 @@ func TestL4UpgradeForcedRollbackAuditFailureReachesBothPanes(t *testing.T) {
 	t.Run("a writable audit sink leaves the list empty", func(t *testing.T) {
 		out, errOut, err := run(t, false)
 		wantRC(t, "upgrade (forced rollback, audit written)", err, 0)
-		if !strings.Contains(errOut, "AUDIT: forced rollback 26.900 -> 25.100 recorded.") {
+		if !strings.Contains(errOut, "AUDIT: forced rollback 1.9.0 -> 1.0.100 recorded.") {
 			t.Fatalf("the audit record line is missing; stderr was:\n%s", errOut)
 		}
 		if strings.Contains(errOut, warning) {

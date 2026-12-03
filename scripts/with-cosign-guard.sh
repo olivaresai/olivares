@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -32,7 +32,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GUARD="$ROOT/scripts/cosign-guard.sh"
-GUARD_DIR="${OLIVARES_GUARD_DIR:-/workspace/.tools/bin-guard}"
+GUARD_DIR="${OLIVARES_GUARD_DIR:-${HOME:?HOME must be set}/.local/share/olivares/bin-guard}"
 
 [ "$#" -gt 0 ] || {
 	echo "usage: $0 <command> [args...]" >&2

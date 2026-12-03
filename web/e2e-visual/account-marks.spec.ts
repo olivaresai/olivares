@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 // An account's display name and accent where the console names the account: the AI tools
@@ -195,11 +195,11 @@ for (const width of [1280, 390]) {
         ).violations,
       ).toEqual([])
       await shot('sessions')
+      // New session is its key (`n`, outside a field) at every width: the rail that held a
+      // button for it is gone, and the phone bar's ＋ does the same.
       await page.goto('/sessions')
-      await page
-        .locator('#work-pane-rail')
-        .getByRole('button', { name: 'New session', exact: true })
-        .click()
+      await expect(page.locator('header[data-slot="topbar"]')).toBeVisible()
+      await page.keyboard.press('n')
       await page.getByRole('button', { name: /^Tool and account: / }).click()
       await expect(
         page

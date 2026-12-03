@@ -1,10 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -89,5 +94,53 @@ func TestLicenseSignRefusesInventedFeatureID(t *testing.T) {
 	}
 	if _, err := parseLicenseFeatures("enterprise"); err == nil {
 		t.Fatal("enterprise is not one of the four add-ons")
+	}
+}
+
+// Signing material can be supplied without entering the process argument list.
+func TestLicenseSignKeyFile(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := base64.StdEncoding.EncodeToString(priv)
+	path := filepath.Join(t.TempDir(), "signing.key")
+	if err := os.WriteFile(path, []byte(key+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{path, "-"} {
+		t.Run(source, func(t *testing.T) {
+			cmd := licenseSignCmd()
+			var out strings.Builder
+			cmd.SetOut(&out)
+			cmd.SetErr(&strings.Builder{})
+			cmd.SetIn(strings.NewReader(key + "\n"))
+			cmd.SetArgs([]string{"--licensee", "Example", "--key-file", source})
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := license.VerifyEnvelope(strings.TrimSpace(out.String()), pub); err != nil {
+				t.Fatalf("signing did not use the supplied key: %v", err)
+			}
+		})
+	}
+	for _, contents := range []string{"", "invalid"} {
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := licenseSignCmd()
+		cmd.SetOut(&strings.Builder{})
+		cmd.SetErr(&strings.Builder{})
+		cmd.SetArgs([]string{"--key-file", path})
+		if err := cmd.Execute(); err == nil {
+			t.Fatal("invalid key file fell back to a development signing key")
+		}
+	}
+	cmd := licenseSignCmd()
+	cmd.SetOut(&strings.Builder{})
+	cmd.SetErr(&strings.Builder{})
+	cmd.SetArgs([]string{"--key-file", path, "--key", "unused"})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("ambiguous signing keys accepted")
 	}
 }

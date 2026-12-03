@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package main
@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/printer"
@@ -380,269 +379,11 @@ func TestRealSpec(t *testing.T) {
 	}
 }
 
-func TestSessionsCommunicationTypedFamilyGeneration(t *testing.T) {
-	doc, err := loadUnion(
-		filepath.Join("..", "..", "web", "openapi", "openapi.json"),
-		filepath.Join("..", "..", "web", "openapi", "openapi.beta.json"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// ⛔ THE CENSUS IS AN EXPLICIT SET AND IT DOES NOT ABORT THE TEST.
-	//
-	// It used to be `if typed != 15 { t.Fatalf(...) }`, and that had two faults
-	// which the K3 administrative read model made visible at once. A bare NUMBER
-	// says nothing about WHICH operations are typed, so an operation could be
-	// swapped for another and the gate would still be green; and because it was
-	// FATAL and stood before them, the four language-specific nested-contract
-	// assertions below never ran once the family legitimately grew — the census
-	// failure hid every question that actually describes the generated code.
-	//
-	// So: name the operations, report a loss and an undeclared gain separately,
-	// and keep going. The test still fails — every mismatch is an Errorf — but it
-	// fails having checked the contracts too.
-	preexistingCommunicationOperations := []string{
-		"GET /v1/m/sessions/channels",
-		"POST /v1/m/sessions/channels",
-		"PATCH /v1/m/sessions/channels",
-		"GET /v1/m/sessions/channels/{id}",
-		"POST /v1/m/sessions/channels/{id}/grants",
-		"POST /v1/m/sessions/channels/{id}/grants/{grant_id}/revoke",
-		"POST /v1/m/sessions/messages/send",
-		"GET /v1/m/sessions/messages/{id}",
-		"GET /v1/m/sessions/deliveries/{id}",
-		"POST /v1/m/sessions/deliveries/{id}/ack",
-		"GET /v1/m/sessions/inbox",
-		"GET /v1/m/sessions/inbox/cursors/personal/{recipient}",
-		"PUT /v1/m/sessions/inbox/cursors/personal/{recipient}",
-		"POST /v1/m/sessions/handoffs",
-		"POST /v1/m/sessions/handoffs/{id}/responses",
-	}
-	// The incoming-handoff read surface added exactly these two.
-	handoffCommunicationOperations := []string{
-		"GET /v1/m/sessions/inbox/handoffs",
-		"GET /v1/m/sessions/deliveries/{id}/handoff",
-	}
-	// The K3 administrative read model added exactly these two.
-	administrativeCommunicationOperations := []string{
-		"GET /v1/m/sessions/channels/administration",
-		"GET /v1/m/sessions/channels/{id}/grants",
-	}
-	// ⛔ THE THREE GROUPS ARE NAMED SEPARATELY BECAUSE THEY ARRIVED SEPARATELY.
-	// The handoff pair and the administrative pair were developed and reviewed as
-	// independent increments and composed here. A single flat list would have let
-	// this composition resolve its merge by keeping one side's operations and
-	// dropping the other's while a count stayed plausible; naming the groups makes
-	// a dropped surface read as a LOSS of exactly two named operations.
-	censusGroups := []struct {
-		name       string
-		operations []string
-	}{
-		{"pre-existing", preexistingCommunicationOperations},
-		{"incoming-handoff", handoffCommunicationOperations},
-		{"administrative", administrativeCommunicationOperations},
-		{"decision-response", []string{"POST /v1/m/sessions/decision-requests/{id}/responses"}},
-	}
-	declared := map[string]bool{}
-	for _, group := range censusGroups {
-		for _, key := range group.operations {
-			if declared[key] {
-				t.Errorf("census declares %s in more than one group", key)
-			}
-			declared[key] = true
-		}
-	}
-	typedOperations := map[string]bool{}
-	for _, op := range doc.Operations {
-		// ⛔ THIS CENSUS IS THE COMMUNICATION FAMILY'S, so it filters by that family
-		// rather than by "is typed at all". A second typed family joined the same
-		// machinery (auth-capabilities-v1, censused just below), and counting it here
-		// would report a correct addition as a communication surface that grew — which
-		// is the opposite of what this census exists to detect.
-		if op.SDKFamily != sessionsCommunicationFamily {
-			continue
-		}
-		key := op.Method + " " + op.Path
-		if typedOperations[key] {
-			t.Errorf("typed communication operation %s is published twice", key)
-		}
-		typedOperations[key] = true
-		if !declared[key] {
-			t.Errorf("typed communication family gained an undeclared operation %s; "+
-				"add it to this census and to the nested-contract expectations below", key)
-		}
-		if len(op.ResponseSchema) == 0 || op.sessionsCommunicationResultType() == "" {
-			t.Errorf("%s %s lacks a concrete typed result", op.Method, op.Path)
-		}
-	}
-	for _, group := range censusGroups {
-		for _, key := range group.operations {
-			if !typedOperations[key] {
-				t.Errorf("typed communication family LOST %s operation %s", group.name, key)
-			}
-		}
-	}
-	if len(typedOperations) != len(declared) {
-		sizes := make([]string, 0, len(censusGroups))
-		for _, group := range censusGroups {
-			sizes = append(sizes, fmt.Sprintf("%d %s", len(group.operations), group.name))
-		}
-		t.Errorf("typed communication operation census = %d, want %d (%s)",
-			len(typedOperations), len(declared), strings.Join(sizes, " + "))
-	}
-	goSource, err := emitGo(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pythonSource := string(emitPython(doc))
-	typeScriptSource := string(emitTypeScript(doc))
-	javaSource := string(emitJava(doc))
-	assertSessionsCommunicationDTOContract(t, "Go", doc,
-		parseGoSessionsCommunicationTypes(t, string(goSource)))
-	assertSessionsCommunicationDTOContract(t, "Python", doc,
-		parsePythonSessionsCommunicationTypes(t, pythonSource))
-	assertSessionsCommunicationDTOContract(t, "TypeScript", doc,
-		parseTypeScriptSessionsCommunicationTypes(t, typeScriptSource))
-	assertSessionsCommunicationDTOContract(t, "Java", doc,
-		parseJavaSessionsCommunicationTypes(t, javaSource))
-	assertSessionsCommunicationInputContract(t, doc,
-		parseTypeScriptSessionsCommunicationTypes(t, typeScriptSource))
-
-	// The DTO comparison above is derived from the SAME document, so it would be
-	// vacuously green if the added operations disappeared from it. These
-	// expectations are written out by hand for exactly that reason: they name the
-	// nested contracts each composed increment introduced and the fields each one
-	// must carry, in every emitted language.
-	//
-	// Both increments are listed. The nested SHAPES are what a merge of two
-	// generator sources can silently lose: `items` and `handoff` resolve by
-	// PARENT in sessionsCommunicationNestedType, so keeping one side's rows and
-	// dropping the other's leaves the census at the right number while the
-	// dropped side's items collapse onto a reused type.
-	addedCommunicationContracts := map[string][]string{
-		"SessionsCommunicationDecisionRequestResponseBody": {
-			"transition", "response", "blocker_work_item_id",
-		},
-		"SessionsCommunicationDecisionRequestResponseBodyResponse": {
-			"choice_key", "reason",
-		},
-		"SessionsCommunicationDecisionRequestResponseResult": {
-			"command_id", "request_id", "response_id", "message_id", "work_item_id",
-			"work_decision_id", "event_id", "version", "etag", "state", "audit_seq",
-		},
-		"SessionsCommunicationChannelAdministrationPage": {
-			"items", "has_more", "continuation",
-		},
-		"SessionsCommunicationChannelAdministrationItem": {
-			"channel", "etag",
-		},
-		"SessionsCommunicationChannelGrantAdministrationPage": {
-			"channel", "etag", "observed_at", "items", "has_more", "continuation",
-		},
-		"SessionsCommunicationChannelGrantAdministrationItem": {
-			"grant", "temporal_state",
-		},
-		"SessionsCommunicationIncomingHandoffPage": {
-			"items", "has_more", "continuation",
-		},
-		"SessionsCommunicationIncomingHandoffSummary": {
-			"carrier", "deadline_elapsed", "handoff", "observed_at", "work_item",
-		},
-		"SessionsCommunicationIncomingHandoffReadResult": {
-			"carrier", "content", "deadline_elapsed", "handoff", "observed_at",
-			"offer_context", "terminal_reason", "work_item",
-		},
-		"SessionsCommunicationIncomingHandoffOffer": {
-			"ack_deadline", "created_at", "etag", "from", "id", "state",
-			"terminal_at", "terminal_code", "to", "version",
-		},
-		"SessionsCommunicationIncomingHandoffCarrier": {
-			"channel_id", "message_id", "delivery_id", "delivery_version",
-		},
-		"SessionsCommunicationIncomingHandoffWorkItem": {
-			"id", "presentation",
-		},
-	}
-	for language, parsed := range map[string]generatedSessionsCommunicationTypes{
-		"Go":         parseGoSessionsCommunicationTypes(t, string(goSource)),
-		"Python":     parsePythonSessionsCommunicationTypes(t, pythonSource),
-		"TypeScript": parseTypeScriptSessionsCommunicationTypes(t, typeScriptSource),
-		"Java":       parseJavaSessionsCommunicationTypes(t, javaSource),
-	} {
-		for name, fields := range addedCommunicationContracts {
-			generated, present := parsed[name]
-			if !present {
-				t.Errorf("%s generated layer lacks the added nested contract %s", language, name)
-				continue
-			}
-			for _, field := range fields {
-				if _, ok := generated[field]; !ok {
-					t.Errorf("%s %s lacks field %q", language, name, field)
-				}
-			}
-		}
-	}
-	for _, op := range doc.Operations {
-		if !op.sessionsCommunicationTyped() {
-			continue
-		}
-		result := op.sessionsCommunicationResultType()
-		methodContracts := map[string]struct {
-			source, method, resultMarker string
-		}{
-			"Go":         {string(goSource), "func (c *Client) " + op.goName() + "(", ") (" + result + ", error) {"},
-			"Python":     {pythonSource, "    def " + op.pyName() + "(", ") -> " + result + ":"},
-			"TypeScript": {typeScriptSource, "  " + op.tsName() + "(", "): Promise<" + result + "> {"},
-			"Java":       {javaSource, "    public " + result + " " + op.javaName() + "(", ""},
-		}
-		for language, contract := range methodContracts {
-			start := strings.Index(contract.source, contract.method)
-			if start < 0 {
-				t.Errorf("%s lacks generated method for %s %s", language, op.Method, op.Path)
-				continue
-			}
-			if contract.resultMarker != "" {
-				lineEnd := strings.Index(contract.source[start:], "\n")
-				if lineEnd < 0 || !strings.Contains(contract.source[start:start+lineEnd], contract.resultMarker) {
-					t.Errorf("%s method for %s %s does not return %s", language, op.Method, op.Path, result)
-				}
-			}
-		}
-	}
-
-	// These mutations prove the discriminator is tied to each marked operation
-	// and nested schema, rather than a global search for a name somewhere in the
-	// generated file. Each faulty candidate must be rejected independently.
-	mutations := []struct {
-		name, typeName, old, replacement string
-	}{
-		{"missing required body", "PostV1MSessionsChannelsInput",
-			"  body: SessionsCommunicationChannelCreateBody;\n", ""},
-		{"missing required header", "PatchV1MSessionsChannelsInput",
-			"  if_match: string;\n", ""},
-		{"optionalized required header", "PatchV1MSessionsChannelsInput",
-			"  if_match: string;\n", "  if_match?: string;\n"},
-		{"missing required query", "GetV1MSessionsInboxInput",
-			"  workspace_id: string;\n", ""},
-		{"missing nested result property", "SessionsCommunicationDeliveryView",
-			"  available_at: string;\n", ""},
-	}
-	for _, mutation := range mutations {
-		t.Run(mutation.name, func(t *testing.T) {
-			mutated := mutateTypeScriptInterface(t, typeScriptSource, mutation.typeName,
-				mutation.old, mutation.replacement)
-			actual := parseTypeScriptSessionsCommunicationTypes(t, mutated)
-			var err error
-			if strings.HasSuffix(mutation.typeName, "Input") {
-				err = compareSessionsCommunicationInputs(doc, actual)
-			} else {
-				err = compareSessionsCommunicationDTOs("TypeScript", doc, actual)
-			}
-			if err == nil {
-				t.Fatal("schema-aware discriminator accepted the mutated generated contract")
-			}
-		})
-	}
+// exportTree reports whether this is the Community export, which withholds the edition
+// manifest together with the whole documents.
+func exportTree() bool {
+	_, err := os.Stat(filepath.Join("..", "..", "ci", "edition-paths.tsv"))
+	return os.IsNotExist(err)
 }
 
 type generatedSessionsCommunicationField struct {
@@ -651,114 +392,6 @@ type generatedSessionsCommunicationField struct {
 }
 
 type generatedSessionsCommunicationTypes map[string]map[string]generatedSessionsCommunicationField
-
-func assertSessionsCommunicationDTOContract(
-	t *testing.T,
-	language string,
-	doc *Document,
-	actual generatedSessionsCommunicationTypes,
-) {
-	t.Helper()
-	if err := compareSessionsCommunicationDTOs(language, doc, actual); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func compareSessionsCommunicationDTOs(
-	language string,
-	doc *Document,
-	actual generatedSessionsCommunicationTypes,
-) error {
-	for _, object := range doc.sessionsCommunicationSchemas.Types {
-		got, ok := actual[object.Name]
-		if !ok {
-			return fmt.Errorf("%s generated layer lacks schema %s", language, object.Name)
-		}
-		want := make(map[string]generatedSessionsCommunicationField, len(object.Fields))
-		for _, field := range object.Fields {
-			var typ string
-			switch language {
-			case "Go":
-				typ = goSessionsCommunicationType(field.Type, field.Required)
-			case "Python":
-				typ = pythonSessionsCommunicationType(field.Type)
-			case "TypeScript":
-				typ = typeScriptSessionsCommunicationType(field.Type)
-			case "Java":
-				typ = javaSessionsCommunicationType(field.Type, field.Required)
-			default:
-				return fmt.Errorf("unknown language %q", language)
-			}
-			want[field.Name] = generatedSessionsCommunicationField{Type: typ, Required: field.Required}
-		}
-		if err := compareSessionsCommunicationFields(object.Name, want, got); err != nil {
-			return fmt.Errorf("%s: %w", language, err)
-		}
-	}
-	return nil
-}
-
-func assertSessionsCommunicationInputContract(
-	t *testing.T,
-	doc *Document,
-	actual generatedSessionsCommunicationTypes,
-) {
-	t.Helper()
-	if err := compareSessionsCommunicationInputs(doc, actual); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func compareSessionsCommunicationInputs(
-	doc *Document,
-	actual generatedSessionsCommunicationTypes,
-) error {
-	for _, op := range doc.Operations {
-		if !op.sessionsCommunicationTyped() || !op.sessionsCommunicationHasInput() {
-			continue
-		}
-		want := make(map[string]generatedSessionsCommunicationField, len(op.Parameters)+1)
-		if body := op.sessionsCommunicationBodyType(); body != "" {
-			want["body"] = generatedSessionsCommunicationField{Type: body, Required: op.BodyRequired}
-		}
-		for _, parameter := range op.Parameters {
-			typ := "string"
-			if parameter.Type == "integer" {
-				typ = "number"
-			}
-			want[paramIdent(parameter.Name)] = generatedSessionsCommunicationField{
-				Type: typ, Required: parameter.Required,
-			}
-		}
-		got, ok := actual[op.sessionsCommunicationInputType()]
-		if !ok {
-			return fmt.Errorf("TypeScript generated layer lacks operation input %s", op.sessionsCommunicationInputType())
-		}
-		if err := compareSessionsCommunicationFields(op.sessionsCommunicationInputType(), want, got); err != nil {
-			return fmt.Errorf("TypeScript: %w", err)
-		}
-	}
-	return nil
-}
-
-func compareSessionsCommunicationFields(
-	typeName string,
-	want, got map[string]generatedSessionsCommunicationField,
-) error {
-	if len(got) != len(want) {
-		return fmt.Errorf("%s fields = %d, want %d", typeName, len(got), len(want))
-	}
-	for name, expected := range want {
-		actual, ok := got[name]
-		if !ok {
-			return fmt.Errorf("%s lacks field %s", typeName, name)
-		}
-		if actual != expected {
-			return fmt.Errorf("%s.%s = %+v, want %+v", typeName, name, actual, expected)
-		}
-	}
-	return nil
-}
 
 // generatedTypedFamilyDTO reports whether a generated type name belongs to a typed SDK
 // family. The Go emitter writes its DTOs beside the untyped operation structs, so the
@@ -994,46 +627,27 @@ func parseJavaSessionsCommunicationTypes(t *testing.T, source string) generatedS
 	return out
 }
 
-func mutateTypeScriptInterface(t *testing.T, source, typeName, old, replacement string) string {
-	t.Helper()
-	startMarker := "export interface " + typeName + " {\n"
-	start := strings.Index(source, startMarker)
-	if start < 0 {
-		t.Fatalf("missing TypeScript interface %s", typeName)
-	}
-	endRelative := strings.Index(source[start:], "\n}\n")
-	if endRelative < 0 {
-		t.Fatalf("unterminated TypeScript interface %s", typeName)
-	}
-	end := start + endRelative + len("\n}\n")
-	section := source[start:end]
-	if strings.Count(section, old) != 1 {
-		t.Fatalf("%s mutation match count = %d, want 1", typeName, strings.Count(section, old))
-	}
-	return source[:start] + strings.Replace(section, old, replacement, 1) + source[end:]
-}
-
 // betaFixture is a minimal beta module-route document: one JSON route and one SSE
 // (raw) route, both beta, mirroring what buildModuleOpenAPI emits.
 const betaFixture = `{
   "openapi": "3.1.0",
   "info": {"title": "beta", "version": "v1", "x-stability-policy": "https://docs.olivares.invalid/reference/api-stability/"},
   "paths": {
-    "/v1/m/finops/spend": {"get": {"summary": "finops module route (requires finops:spend:read)",
-      "x-stability": "beta", "x-required-permission": "finops:spend:read"}},
-    "/v1/m/finops/recalculate": {"post": {"summary": "recalculate",
+    "/v1/m/sessions/runs": {"get": {"summary": "sessions module route (requires sessions:run:read)",
+      "x-stability": "beta", "x-required-permission": "sessions:run:read"}},
+    "/v1/m/governance/approvals/sweep": {"post": {"summary": "sweep",
       "x-stability": "beta", "x-olivares-request-body-disposition": "bodyless"}},
-    "/v1/m/evals/runs/{id}/stream": {"get": {"summary": "evals module route (requires evals:run:read)",
-      "x-stability": "beta", "x-required-permission": "evals:run:read",
+    "/v1/m/sessions/runs/{ref}/attach": {"get": {"summary": "sessions module route (requires sessions:output:read)",
+      "x-stability": "beta", "x-required-permission": "sessions:output:read",
       "responses": {"200": {"description": "OK", "content": {"text/event-stream": {"schema": {"type": "string"}}}}}}},
     "/v1/m/sessions/workspaces/{ref}/files/raw": {"put": {"summary": "sessions module route (requires sessions:workspace:write)",
       "x-stability": "beta", "x-required-permission": "sessions:workspace:write",
       "x-olivares-request-body-disposition": "schema-published",
       "requestBody": {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}}},
-    "/v1/m/knowledge/memory/import": {"post": {"summary": "memory import", "x-stability": "beta",
+    "/v1/m/test/ndjson": {"post": {"summary": "opaque NDJSON body", "x-stability": "beta",
       "x-olivares-request-body-disposition": "opaque-body",
       "requestBody": {"required": true, "content": {"application/x-ndjson": {"schema": {"type": "string"}}}}}},
-    "/v1/m/compliance/oscal/profiles": {"post": {"summary": "OSCAL import", "x-stability": "beta",
+    "/v1/m/test/opaque-json": {"post": {"summary": "opaque JSON body", "x-stability": "beta",
       "x-olivares-request-body-disposition": "opaque-body",
       "requestBody": {"required": true, "content": {"application/json": {"schema": {}}}}}},
     "/v1/m/test/optional": {"post": {"summary": "optional body", "x-stability": "beta",
@@ -1309,19 +923,19 @@ func TestGenerateUnion(t *testing.T) {
 	for _, want := range []string{
 		// A stable core op and a beta module op coexist in one client.
 		"func (c *Client) GetV1Widgets(ctx context.Context, opts ...RequestOption)",
-		"func (c *Client) GetV1MFinopsSpend(ctx context.Context, opts ...RequestOption)",
+		"func (c *Client) GetV1MSessionsRuns(ctx context.Context, opts ...RequestOption)",
 		"// Stability: beta.",
 		// The SSE module route is raw (bytes), not a JSON decoder.
-		"func (c *Client) GetV1MEvalsRunsByIDStream(ctx context.Context, id string, opts ...RequestOption) ([]byte, error)",
+		"func (c *Client) GetV1MSessionsRunsByRefAttach(ctx context.Context, ref string, opts ...RequestOption) ([]byte, error)",
 		// A raw REQUEST body (octet-stream) → []byte param + doReqRaw, never JSON.
 		"func (c *Client) PutV1MSessionsWorkspacesByRefFilesRaw(ctx context.Context, ref string, body []byte, opts ...RequestOption) (map[string]any, error)",
 		`return c.doReqRawWithType(ctx, "PUT", "/v1/m/sessions/workspaces/{ref}/files/raw",`,
 		`body, "application/octet-stream", opts...)`,
-		"func (c *Client) PostV1MKnowledgeMemoryImport(ctx context.Context, body []byte, opts ...RequestOption)",
-		`return c.doReqRawWithType(ctx, "POST", "/v1/m/knowledge/memory/import",`,
+		"func (c *Client) PostV1MTestNdjson(ctx context.Context, body []byte, opts ...RequestOption)",
+		`return c.doReqRawWithType(ctx, "POST", "/v1/m/test/ndjson",`,
 		`body, "application/x-ndjson", opts...)`,
-		"func (c *Client) PostV1MComplianceOscalProfiles(ctx context.Context, body []byte, opts ...RequestOption)",
-		`return c.doReqRawWithType(ctx, "POST", "/v1/m/compliance/oscal/profiles",`,
+		"func (c *Client) PostV1MTestOpaqueJSON(ctx context.Context, body []byte, opts ...RequestOption)",
+		`return c.doReqRawWithType(ctx, "POST", "/v1/m/test/opaque-json",`,
 		`body, "application/json", opts...)`,
 		"// The request body is optional; pass nil to omit it.",
 		"func (c *Client) PostV1MTestRequired(ctx context.Context, body any, opts ...RequestOption)",
@@ -1333,26 +947,26 @@ func TestGenerateUnion(t *testing.T) {
 		}
 	}
 	py := mustRead(t, filepath.Join(out, "python", "src", "olivares_client", "_operations.py"))
-	if !strings.Contains(py, "def get_v1_m_finops_spend(") || !strings.Contains(py, "Stability: beta.") {
+	if !strings.Contains(py, "def get_v1_m_sessions_runs(") || !strings.Contains(py, "Stability: beta.") {
 		t.Error("union Python missing beta module op or stability marker")
 	}
 	for _, want := range []string{
 		`body=body, raw_request_content_type="application/octet-stream",`,
 		`body=body, raw_request_content_type="application/x-ndjson",`,
 		`body=body, raw_request_content_type="application/json",`,
-		"def post_v1_m_compliance_oscal_profiles(self, body, *, tenant=None, headers=None, **query):",
+		"def post_v1_m_test_opaque_json(self, body, *, tenant=None, headers=None, **query):",
 		"def post_v1_m_test_optional(self, body=None, *, tenant=None, headers=None, **query):",
 		"def post_v1_m_test_required(self, body, *, tenant=None, headers=None, **query):",
 		`return self._do_json_required("POST", "/v1/m/test/required", "/v1/m/test/required", body=body, query=query, headers=headers, tenant=tenant)`,
 		`return self._do("POST", "/v1/m/test/optional", "/v1/m/test/optional", body=body, query=query, headers=headers, tenant=tenant)`,
-		"def post_v1_m_finops_recalculate(self, *, tenant=None, headers=None, **query):",
+		"def post_v1_m_governance_approvals_sweep(self, *, tenant=None, headers=None, **query):",
 	} {
 		if !strings.Contains(py, want) {
 			t.Errorf("union Python missing %q", want)
 		}
 	}
 	ts := mustRead(t, filepath.Join(out, "typescript", "src", "operations.gen.ts"))
-	if !strings.Contains(ts, "getV1MFinopsSpend(") || !strings.Contains(ts, "Stability: beta.") {
+	if !strings.Contains(ts, "getV1MSessionsRuns(") || !strings.Contains(ts, "Stability: beta.") {
 		t.Error("union TypeScript missing beta module op or stability marker")
 	}
 	if !strings.Contains(ts, "putV1MSessionsWorkspacesByRefFilesRaw(ref: string, body: Uint8Array") ||
@@ -1361,15 +975,15 @@ func TestGenerateUnion(t *testing.T) {
 		t.Error("union TypeScript missing raw-request (Uint8Array/doReqRaw) for files/raw")
 	}
 	for _, want := range []string{
-		"postV1MKnowledgeMemoryImport(body: Uint8Array, opts?: RequestOptions)",
+		"postV1MTestNdjson(body: Uint8Array, opts?: RequestOptions)",
 		`body, "application/x-ndjson", opts`,
-		"postV1MComplianceOscalProfiles(body: Uint8Array, opts?: RequestOptions)",
+		"postV1MTestOpaqueJson(body: Uint8Array, opts?: RequestOptions)",
 		`body, "application/json", opts`,
 		"postV1MTestOptional(body?: JsonInput, opts?: RequestOptions)",
 		"postV1MTestRequired(body: JsonInput, opts?: RequestOptions)",
 		`return this.doJsonRequired("POST", "/v1/m/test/required", "/v1/m/test/required", body, opts);`,
 		`return this.do("POST", "/v1/m/test/optional", "/v1/m/test/optional", body, opts);`,
-		"postV1MFinopsRecalculate(opts?: RequestOptions)",
+		"postV1MGovernanceApprovalsSweep(opts?: RequestOptions)",
 	} {
 		if !strings.Contains(ts, want) {
 			t.Errorf("union TypeScript missing %q", want)
@@ -1379,20 +993,20 @@ func TestGenerateUnion(t *testing.T) {
 	for _, want := range []string{
 		// A stable core op and a beta module op coexist in one client.
 		"public Map<String, Object> getV1Widgets() {",
-		"public Map<String, Object> getV1MFinopsSpend() {",
+		"public Map<String, Object> getV1MSessionsRuns() {",
 		"<p>Stability: beta.",
 		// The SSE module route is raw (bytes-as-String), not a JSON decoder.
-		"public String getV1MEvalsRunsByIdStream(String id, RequestOptions options) {",
-		`return doRaw("GET", "/v1/m/evals/runs/{id}/stream",`,
+		"public String getV1MSessionsRunsByRefAttach(String ref, RequestOptions options) {",
+		`return doRaw("GET", "/v1/m/sessions/runs/{ref}/attach",`,
 		// A raw REQUEST body (octet-stream) → byte[] param + doReqRaw, never JSON.
 		"public Map<String, Object> putV1MSessionsWorkspacesByRefFilesRaw(String ref, byte[] body, RequestOptions options) {",
 		`return doReqRawWithType("PUT", "/v1/m/sessions/workspaces/{ref}/files/raw",`,
 		`body, "application/octet-stream", options);`,
-		"public Map<String, Object> postV1MKnowledgeMemoryImport(byte[] body, RequestOptions options) {",
-		`return doReqRawWithType("POST", "/v1/m/knowledge/memory/import",`,
+		"public Map<String, Object> postV1MTestNdjson(byte[] body, RequestOptions options) {",
+		`return doReqRawWithType("POST", "/v1/m/test/ndjson",`,
 		`body, "application/x-ndjson", options);`,
-		"public Map<String, Object> postV1MComplianceOscalProfiles(byte[] body, RequestOptions options) {",
-		`return doReqRawWithType("POST", "/v1/m/compliance/oscal/profiles",`,
+		"public Map<String, Object> postV1MTestOpaqueJson(byte[] body, RequestOptions options) {",
+		`return doReqRawWithType("POST", "/v1/m/test/opaque-json",`,
 		`body, "application/json", options);`,
 		"The request body is optional; pass {@code null} to omit it.",
 		`return doJsonRequired("POST", "/v1/m/test/required", "/v1/m/test/required", body, options);`,
@@ -1410,11 +1024,11 @@ func TestUnionCrossSpecCollision(t *testing.T) {
 	stable := filepath.Join(t.TempDir(), "openapi.json")
 	beta := filepath.Join(t.TempDir(), "openapi.beta.json")
 	if err := os.WriteFile(stable, []byte(`{"openapi":"3.1.0","info":{"title":"t","version":"v1"},
-		"paths":{"/v1/m/finops/spend":{"get":{"summary":"a"}}}}`), 0o644); err != nil {
+		"paths":{"/v1/m/sessions/runs":{"get":{"summary":"a"}}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(beta, []byte(`{"openapi":"3.1.0","info":{"title":"b","version":"v1"},
-		"paths":{"/v1/m/finops/spend":{"get":{"summary":"b","x-stability":"beta"}}}}`), 0o644); err != nil {
+		"paths":{"/v1/m/sessions/runs":{"get":{"summary":"b","x-stability":"beta"}}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := loadUnion(stable, beta); err == nil || !strings.Contains(err.Error(), "collision across specs") {
@@ -1452,9 +1066,7 @@ func mustRead(t *testing.T, path string) string {
 }
 
 // TestAuthCapabilitiesTypedFamilyGeneration is the permanent guard for finding R5 of the
-// independent review of the first G1-A candidate
-// (`an internal design note (not shipped)`, SHA-256
-// 2e9875c2dcace018b43aea349dbbe82271deb9c730d04c3a40ed738878cf1ffa).
+// independent review of the first capability SDK candidate.
 //
 // ⛔ IT EXISTS BECAUSE GREEN GENERATION GATES SAID NOTHING. On the rejected candidate the
 // endpoint was published, the snapshot regenerated and `sdk:check` passed — and all four
@@ -1558,12 +1170,11 @@ func TestAuthCapabilitiesTypedFamilyGeneration(t *testing.T) {
 
 // ── F2/F4 regressions ────────────────────────────────────────────────────────────
 //
-// Permanent home of two defects found by the R2 independent review of the capability
-// SDK increment (`an internal design note (not shipped)
-// REPORT.md`, findings F2 and F4). Both were invisible to the existing suite: the
+// Permanent home of two defects found by the second independent review of the capability
+// SDK increment (findings F2 and F4). Both were invisible to the existing suite: the
 // generated artifacts reproduced byte-for-byte and every typed-contract assertion
 // passed while a recursive document killed the process and a stable operation shipped
-// labelled beta.
+// labeled beta.
 
 // capabilityCycleFixture writes a copy of the published document with ONE mutation, so
 // what the fixture proves is attributable to that mutation and nothing else.
@@ -1695,68 +1306,46 @@ func TestGeneratorAcyclicRepeatedReferencesStillGenerate(t *testing.T) {
 	}
 }
 
-// TestTypedEmittersPublishParsedStability covers F4 across BOTH typed families, because
-// the defect was a constant that was true for one family and false for the next.
 func TestTypedEmittersPublishParsedStability(t *testing.T) {
-	stable, err := load(filepath.Join("..", "..", "web", "openapi", "openapi.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	beta, err := load(filepath.Join("..", "..", "web", "openapi", "openapi.beta.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, probe := range []struct {
-		name, path string
-		doc        *Document
-		want       string
-	}{
-		{"capabilities stays stable", "/v1/auth/capabilities", stable, "stable"},
-		{"communication stays beta", "/v1/m/sessions/channels", beta, "beta"},
-	} {
-		t.Run(probe.name, func(t *testing.T) {
-			var operation *Operation
-			for index := range probe.doc.Operations {
-				if probe.doc.Operations[index].Path == probe.path &&
-					probe.doc.Operations[index].sessionsCommunicationTyped() {
-					operation = &probe.doc.Operations[index]
-					break
-				}
-			}
-			if operation == nil {
-				t.Fatalf("%s has no typed operation in this document", probe.path)
-			}
-			if operation.Stability != probe.want {
-				t.Fatalf("published x-stability = %q, want %q — the fixture, not the "+
-					"emitter, has moved", operation.Stability, probe.want)
-			}
-			emitted := string(emitTypeScript(probe.doc))
-			marker := operation.Method + " " + probe.path + " —"
-			start := strings.Index(emitted, marker)
-			if start < 0 {
-				t.Fatalf("the emitted client documents no %s", marker)
-			}
-			comment := emitted[start : start+strings.Index(emitted[start:], "*/")]
-			if !strings.Contains(comment, "Stability: "+probe.want+".") {
-				t.Errorf("the typed emitter relabels %s: source=%s, emitted comment=%q",
-					probe.path, probe.want, comment)
-			}
-		})
-	}
+	checkTypedStability(t, filepath.Join("..", "..", "web", "openapi", "openapi.json"),
+		"POST", "/v1/auth/capabilities", "stable")
 }
 
-func TestRegenerationPreservesPublishedCleanupAndHandoffCalls(t *testing.T) {
+func checkTypedStability(t *testing.T, file, method, path, want string) {
+	t.Helper()
+	doc, err := load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range doc.Operations {
+		if op.Method != method || op.Path != path || !op.sessionsCommunicationTyped() {
+			continue
+		}
+		if op.Stability != want {
+			t.Fatalf("%s %s x-stability = %q, want %q", method, path, op.Stability, want)
+		}
+		emitted := string(emitTypeScript(doc))
+		_, after, present := strings.Cut(emitted, method+" "+path+" —")
+		comment, _, end := strings.Cut(after, "*/")
+		if !present || !end || !strings.Contains(comment, "Stability: "+want+".") {
+			t.Errorf("%s %s emitted comment %q does not declare stability %q", method, path, comment, want)
+		}
+		return
+	}
+	t.Fatalf("%s lacks typed operation %s %s", file, method, path)
+}
+
+func TestRegenerationPreservesPublishedCleanupCalls(t *testing.T) {
 	out := t.TempDir()
 	if err := run(filepath.Join("..", "..", "web", "openapi", "openapi.json"),
 		filepath.Join("..", "..", "web", "openapi", "openapi.beta.json"), out); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ path, want string }{
-		{"go/operations.gen.go", "// Stability: beta.\nfunc (c *Client) PostV1MSessionsRunsByRefCleanup(ctx context.Context, ref string, opts ...RequestOption)"},
-		{"typescript/src/operations.gen.ts", "* Stability: beta.\n   */\n  postV1MSessionsRunsByRefCleanup(ref: string, opts?: RequestOptions)"},
+		{"go/operations.gen.go", "// Stability: stable.\nfunc (c *Client) PostV1MSessionsRunsByRefCleanup(ctx context.Context, ref string, opts ...RequestOption)"},
+		{"typescript/src/operations.gen.ts", "* Stability: stable.\n   */\n  postV1MSessionsRunsByRefCleanup(ref: string, opts?: RequestOptions)"},
 		{"java/src/main/java/ai/olivares/client/Client.java", "postV1MSessionsRunsByRefCleanup(String ref)"},
 		{"java/src/main/java/ai/olivares/client/Client.java", "postV1MSessionsRunsByRefCleanup(String ref, RequestOptions options)"},
-		{"java/src/main/java/ai/olivares/client/Client.java", "SessionsCommunicationHandoffContent(List<SessionsCommunicationContentReference> artifact_refs, String next_action, String risk, String summary)"},
 	} {
 		if !strings.Contains(mustRead(t, filepath.Join(out, filepath.FromSlash(tc.path))), tc.want) {
 			t.Errorf("%s lost published call %s", tc.path, tc.want)
@@ -1906,9 +1495,8 @@ func TestAuthCapabilitiesSchema2VocabularyIsPublished(t *testing.T) {
 
 // ── Java request-body documentation ──────────────────────────────────────────────
 //
-// Permanent guard for the inherited finding of the N3-A independent review
-// (`an internal design note (not shipped)`,
-// "Java required-body javadoc"): `Client.postV1AuthCapabilities` said its request body was
+// Permanent guard for the inherited finding of the generated-schema independent review
+// ("Java required-body javadoc"): `Client.postV1AuthCapabilities` said its request body was
 // optional and could be null, while OpenAPI declares it required, the generated input record
 // calls `Objects.requireNonNull(body, "body")` and the seam is `doJsonRequired`. The prose
 // was keyed on `bodyRequiredInSignature`, a SIGNATURE convention that is false for every
@@ -1992,20 +1580,24 @@ func TestJavaRequestBodyDocumentationMatchesTheEmittedSeam(t *testing.T) {
 	}
 	stableDocs := javaOperationDocs(string(emitJava(stable)))
 	assertJavaBodyDoc(t, stableDocs, "postV1AuthCapabilities", javaDocBodyTypedRequired)
-	beta, err := load(filepath.Join("..", "..", "web", "openapi", "openapi.beta.json"))
-	if err != nil {
-		t.Fatalf("committed beta snapshot does not load: %v", err)
-	}
-	betaDocs := javaOperationDocs(string(emitJava(beta)))
-	for _, op := range beta.Operations {
-		if !op.sessionsCommunicationTyped() {
-			continue
+	// The whole beta document carries every typed communication operation, the writes the
+	// Community document leaves out included. The Community export withholds it.
+	if !exportTree() {
+		beta, err := load(filepath.Join("..", "..", "web", "openapi", "whole", "openapi.beta.json"))
+		if err != nil {
+			t.Fatalf("committed whole beta document does not load: %v", err)
 		}
-		want := ""
-		if op.sessionsCommunicationBodyType() != "" {
-			want = javaDocBodyTypedRequired
+		betaDocs := javaOperationDocs(string(emitJava(beta)))
+		for _, op := range beta.Operations {
+			if !op.sessionsCommunicationTyped() {
+				continue
+			}
+			want := ""
+			if op.sessionsCommunicationBodyType() != "" {
+				want = javaDocBodyTypedRequired
+			}
+			assertJavaBodyDoc(t, betaDocs, op.javaName(), want)
 		}
-		assertJavaBodyDoc(t, betaDocs, op.javaName(), want)
 	}
 
 	// Half two: a synthetic union with one operation per body class. The stable half has no
@@ -2045,12 +1637,12 @@ func TestJavaRequestBodyDocumentationMatchesTheEmittedSeam(t *testing.T) {
 		"postV1ThingsByIdRotate":  javaDocBodyOptional,         // legacy verb inference, nothing declared
 		"postV1ThingsByIdArchive": "",                          // raw response: doRaw has no body slot
 		// beta, classified
-		"getV1MFinopsSpend":                     "",                      // no body
-		"postV1MFinopsRecalculate":              "",                      // bodyless disposition
-		"getV1MEvalsRunsByIdStream":             "",                      // raw response
+		"getV1MSessionsRuns":                    "",                      // no body
+		"postV1MGovernanceApprovalsSweep":       "",                      // bodyless disposition
+		"getV1MSessionsRunsByRefAttach":         "",                      // raw response
 		"putV1MSessionsWorkspacesByRefFilesRaw": javaDocBodyRawRequired,  // octet-stream, required
-		"postV1MKnowledgeMemoryImport":          javaDocBodyRawRequired,  // x-ndjson, required
-		"postV1MComplianceOscalProfiles":        javaDocBodyRawRequired,  // opaque JSON, required
+		"postV1MTestNdjson":                     javaDocBodyRawRequired,  // x-ndjson, required
+		"postV1MTestOpaqueJson":                 javaDocBodyRawRequired,  // opaque JSON, required
 		"postV1MTestRequired":                   javaDocBodyJSONRequired, // schema-published, required
 		"postV1MTestOptional":                   javaDocBodyOptional,     // schema-published, optional
 	}
@@ -2068,22 +1660,22 @@ func TestJavaRequestBodyDocumentationMatchesTheEmittedSeam(t *testing.T) {
 	}
 }
 
-// statementExportFixture is the statement export beside its JSON sibling: the same
-// resource, one segment apart, so the emitters are measured on DISCRIMINATION and not
-// on a document where everything happens to be raw.
-const statementExportFixture = `{
+// rawResponseFixture is a raw (non-JSON) read beside its JSON sibling: a Community
+// session's live attach stream and the session itself, one segment apart, so the emitters
+// are measured on DISCRIMINATION and not on a document where everything happens to be raw.
+const rawResponseFixture = `{
   "openapi": "3.1.0",
   "info": {"title": "beta", "version": "v1", "x-stability-policy": "https://docs.olivares.invalid/reference/api-stability/"},
   "paths": {
-    "/v1/m/finops/statements/{id}": {"get": {"summary": "finops module route (requires finops:spend:read)",
-      "x-stability": "beta", "x-required-permission": "finops:spend:read"}},
-    "/v1/m/finops/statements/{id}/export": {"get": {"summary": "finops module route (requires finops:spend:read)",
-      "x-stability": "beta", "x-required-permission": "finops:spend:read",
-      "responses": {"200": {"description": "OK (text/csv)", "content": {"text/csv": {"schema": {"type": "string"}}}}}}}
+    "/v1/m/sessions/runs/{ref}": {"get": {"summary": "sessions module route (requires sessions:run:read)",
+      "x-stability": "beta", "x-required-permission": "sessions:run:read"}},
+    "/v1/m/sessions/runs/{ref}/attach": {"get": {"summary": "sessions module route (requires sessions:output:read)",
+      "x-stability": "beta", "x-required-permission": "sessions:output:read",
+      "responses": {"200": {"description": "OK (text/event-stream)", "content": {"text/event-stream": {"schema": {"type": "string"}}}}}}}
   }
 }`
 
-// TestStatementExportCSVGeneratesRawSeams pins what a 200 declared `text/csv` must
+// TestRawResponseGeneratesRawSeams pins what a 200 with no application/json entry must
 // become in all four emitters: a raw signature ([]byte / bytes / string / String) and a
 // raw transport seam, never a JSON decoder.
 //
@@ -2092,10 +1684,11 @@ const statementExportFixture = `{
 // INPUT: the document declared this operation's 200 as a JSON object, so the correct
 // branch was never selected and four SDKs shipped a JSON decode over a CSV body. This
 // test pins the branch to the media type so a future document change cannot silently
-// move the operation back onto the JSON seam without a red test.
-func TestStatementExportCSVGeneratesRawSeams(t *testing.T) {
+// move the operation back onto the JSON seam without a red test. The fixture uses a route
+// the Community documents carry, so this test names no route placed above Community.
+func TestRawResponseGeneratesRawSeams(t *testing.T) {
 	beta := filepath.Join(t.TempDir(), "openapi.beta.json")
-	if err := os.WriteFile(beta, []byte(statementExportFixture), 0o644); err != nil {
+	if err := os.WriteFile(beta, []byte(rawResponseFixture), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
@@ -2103,7 +1696,7 @@ func TestStatementExportCSVGeneratesRawSeams(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const exportPath = `"/v1/m/finops/statements/{id}/export"`
+	const exportPath = `"/v1/m/sessions/runs/{ref}/attach"`
 	for _, emitter := range []struct {
 		lang     string
 		file     string
@@ -2116,37 +1709,37 @@ func TestStatementExportCSVGeneratesRawSeams(t *testing.T) {
 			lang: "Go", file: filepath.Join("go", "operations.gen.go"),
 			rawSeam: "c.doRaw(", jsonSeam: []string{"c.do(", "c.doJSONRequired("},
 			want: []string{
-				"func (c *Client) GetV1MFinopsStatementsByIDExport(ctx context.Context, id string, opts ...RequestOption) ([]byte, error)",
-				`return c.doRaw(ctx, "GET", "/v1/m/finops/statements/{id}/export", "/v1/m/finops/statements/"+pathEscape(id)+"/export", opts...)`,
+				"func (c *Client) GetV1MSessionsRunsByRefAttach(ctx context.Context, ref string, opts ...RequestOption) ([]byte, error)",
+				`return c.doRaw(ctx, "GET", "/v1/m/sessions/runs/{ref}/attach", "/v1/m/sessions/runs/"+pathEscape(ref)+"/attach", opts...)`,
 			},
-			sibling: `return c.do(ctx, "GET", "/v1/m/finops/statements/{id}", "/v1/m/finops/statements/"+pathEscape(id), nil, opts...)`,
+			sibling: `return c.do(ctx, "GET", "/v1/m/sessions/runs/{ref}", "/v1/m/sessions/runs/"+pathEscape(ref), nil, opts...)`,
 		},
 		{
 			lang: "Python", file: filepath.Join("python", "src", "olivares_client", "_operations.py"),
 			rawSeam: "self._do_raw(", jsonSeam: []string{"self._do(", "self._do_json_required("},
 			want: []string{
-				"def get_v1_m_finops_statements_by_id_export(self, id, *, tenant=None, headers=None, **query):",
-				`return self._do_raw("GET", "/v1/m/finops/statements/{id}/export", "/v1/m/finops/statements/" + quote(str(id), safe="") + "/export", query=query, headers=headers, tenant=tenant)`,
+				"def get_v1_m_sessions_runs_by_ref_attach(self, ref, *, tenant=None, headers=None, **query):",
+				`return self._do_raw("GET", "/v1/m/sessions/runs/{ref}/attach", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/attach", query=query, headers=headers, tenant=tenant)`,
 			},
-			sibling: `return self._do("GET", "/v1/m/finops/statements/{id}", "/v1/m/finops/statements/" + quote(str(id), safe=""), query=query, headers=headers, tenant=tenant)`,
+			sibling: `return self._do("GET", "/v1/m/sessions/runs/{ref}", "/v1/m/sessions/runs/" + quote(str(ref), safe=""), query=query, headers=headers, tenant=tenant)`,
 		},
 		{
 			lang: "TypeScript", file: filepath.Join("typescript", "src", "operations.gen.ts"),
 			rawSeam: "this.doRaw(", jsonSeam: []string{"this.do(", "this.doJsonRequired("},
 			want: []string{
-				"getV1MFinopsStatementsByIdExport(id: string, opts?: RequestOptions): Promise<string>",
-				"return this.doRaw(\"GET\", \"/v1/m/finops/statements/{id}/export\", `/v1/m/finops/statements/${encodeURIComponent(id)}/export`, opts);",
+				"getV1MSessionsRunsByRefAttach(ref: string, opts?: RequestOptions): Promise<string>",
+				"return this.doRaw(\"GET\", \"/v1/m/sessions/runs/{ref}/attach\", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attach`, opts);",
 			},
-			sibling: "return this.do(\"GET\", \"/v1/m/finops/statements/{id}\", `/v1/m/finops/statements/${encodeURIComponent(id)}`, undefined, opts);",
+			sibling: "return this.do(\"GET\", \"/v1/m/sessions/runs/{ref}\", `/v1/m/sessions/runs/${encodeURIComponent(ref)}`, undefined, opts);",
 		},
 		{
 			lang: "Java", file: filepath.Join("java", "src", "main", "java", "ai", "olivares", "client", "Client.java"),
 			rawSeam: "doRaw(", jsonSeam: []string{"doJson(", "doJsonRequired("},
 			want: []string{
-				"public String getV1MFinopsStatementsByIdExport(String id, RequestOptions options) {",
-				`return doRaw("GET", "/v1/m/finops/statements/{id}/export", "/v1/m/finops/statements/" + escapePath(id) + "/export", options);`,
+				"public String getV1MSessionsRunsByRefAttach(String ref, RequestOptions options) {",
+				`return doRaw("GET", "/v1/m/sessions/runs/{ref}/attach", "/v1/m/sessions/runs/" + escapePath(ref) + "/attach", options);`,
 			},
-			sibling: `return doJson("GET", "/v1/m/finops/statements/{id}", "/v1/m/finops/statements/" + escapePath(id), null, options);`,
+			sibling: `return doJson("GET", "/v1/m/sessions/runs/{ref}", "/v1/m/sessions/runs/" + escapePath(ref), null, options);`,
 		},
 	} {
 		t.Run(emitter.lang, func(t *testing.T) {

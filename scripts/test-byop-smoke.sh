@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -35,12 +35,15 @@ fixture() {
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FX_CAPTURE/engine.args"
 [ "${FX_HANG_ENGINE:-}" = 1 ] && exec sleep 300
+# `connector init <name>` writes cmd/<name with its dot as a dash>/main.go, whatever name the
+# smoke gives it.
+name=$3
 while [ "$#" -gt 0 ]; do
 	[ "$1" = --dir ] && dir=$2
 	shift
 done
-mkdir -p "$dir/cmd/acme-generated-fabworks"
-: >"$dir/cmd/acme-generated-fabworks/main.go"
+mkdir -p "$dir/cmd/${name//./-}"
+: >"$dir/cmd/${name//./-}/main.go"
 EOF
 	# go: records argv; `build -o X` leaves the engine at X; the subcommand named by FX_HANG_GO
 	# hangs, the one named by FX_KILL_GO dies by SIGKILL (what an OOM kill looks like).
@@ -94,7 +97,7 @@ case_built_engine() {
 	cp "$fx/engine.sh" "$fx/bin/olivares"
 	smoke "$fx" || return 1
 	grep -q '^smoke ok$' "$fx/out.log" || return 1
-	grep -q "^connector init acme.generated-fabworks .*--template content-source .*--sdk-path $fx/sdk\$" "$fx/engine.args" || return 1
+	grep -q "^connector init [a-z0-9-]*\.generated-fabworks .*--template content-source .*--sdk-path $fx/sdk\$" "$fx/engine.args" || return 1
 	! grep -q 'cmd/olivares' "$fx/go.args"
 }
 check "skeleton comes from bin/olivares, no go run/build of cmd/olivares, smoke ok" case_built_engine
@@ -109,7 +112,7 @@ case_builds_when_absent() {
 	grep -qx 'CGO_ENABLED=0' "$fx/go.cgo" || return 1
 	! grep -q '^run ./cmd' "$fx/go.args" || return 1
 	[ ! -e "$fx/bin/olivares" ] || return 1
-	grep -q '^connector init acme.generated-fabworks ' "$fx/engine.args"
+	grep -q '^connector init [a-z0-9-]*\.generated-fabworks ' "$fx/engine.args"
 }
 check "bin/olivares absent: built once outside bin/, then used" case_builds_when_absent
 
@@ -122,7 +125,7 @@ case_bin_override() {
 	smoke "$fx" OLIVARES_BIN="$fx/custom/olivares" || return 1
 	grep -q '^smoke ok$' "$fx/out.log" || return 1
 	! grep -q '^build .*cmd/olivares' "$fx/go.args" || return 1
-	grep -q '^connector init acme.generated-fabworks ' "$fx/engine.args"
+	grep -q '^connector init [a-z0-9-]*\.generated-fabworks ' "$fx/engine.args"
 }
 check "OLIVARES_BIN selects the engine and nothing is built" case_bin_override
 

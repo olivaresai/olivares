@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -60,7 +60,7 @@ func listenPorts(procfs string, root int, helper func(int) bool) ([]listenPort, 
 		held := session
 		// The tool is the topmost process that is not a helper: the root, or a
 		// helper's child (in the session's own network the root is the bridge).
-		if isHelper[pid] || pid == root || pid == tool || (isHelper[parent[pid]] && !(guarded && parent[pid] == root)) {
+		if isHelper[pid] || pid == root || pid == tool || (isHelper[parent[pid]] && (!guarded || parent[pid] != root)) {
 			held = excluded
 		}
 		dir := filepath.Join(procfs, strconv.Itoa(pid), "fd")
@@ -93,7 +93,7 @@ func listenPorts(procfs string, root int, helper func(int) bool) ([]listenPort, 
 		for lines.Scan() {
 			// sl local rem st queues tr retrnsmt uid timeout inode
 			fields := strings.Fields(lines.Text())
-			if len(fields) < 10 || fields[3] != "0A" || excluded[fields[9]] || !(ownNetwork || session[fields[9]]) {
+			if len(fields) < 10 || fields[3] != "0A" || excluded[fields[9]] || (!ownNetwork && !session[fields[9]]) {
 				continue
 			}
 			if p, ok := dialablePort(fields[1]); ok && !slices.ContainsFunc(out, func(o listenPort) bool { return o.Port == p.Port }) {

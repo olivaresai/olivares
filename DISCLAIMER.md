@@ -1,6 +1,6 @@
 # Disclaimer of Warranty and Limitation of Liability
 
-**Community editions of Olivares AI — the free software published in this repository under
+**Olivares AI Community editions of Olivares AI: the free software published in this repository under
 `AGPL-3.0-only` and `Apache-2.0`.**
 
 *Last updated: 2026-08-04.*
@@ -9,12 +9,12 @@
 
 **Read this first.** Olivares AI is free software. You pay nothing for it, and it comes with
 **absolutely no warranty of any kind**. Nobody who wrote it, contributed to it or made it
-available accepts liability for what happens when you run it — including **the loss or
+available accepts liability for what happens when you run it, including **the loss or
 corruption of your data** and **the interruption of your production systems**. This document
 states that in full, and it is deliberately broad.
 
 If you need warranties, a support commitment or a contractual counterparty, this free software
-is not the right instrument — see [Section 20](#20-if-you-need-warranties-support-or-a-contract).
+is not the right instrument. See [Section 20](#20-if-you-need-warranties-support-or-a-contract).
 
 ---
 
@@ -24,17 +24,8 @@ The software in this repository is published by **Francisco Olivares**, a natura
 resident in Spain, trading as **Olivares AI™** ("Olivares AI", "we", "us"). It is published
 together with contributions from other authors, who retain copyright in their own work.
 
-<!-- FACT, not drafting. The founder confirmed on 2026-08-04 that he is a NATURAL PERSON and
-     that he is NOT yet registered as a self-employed trader (no alta censal, no RETA); the
-     registration is planned before the commercial launch. An earlier draft of this line said
-     "an individual entrepreneur established in Spain", which asserts a registration that does
-     not exist yet — the same error this project already made once, in a document whose whole
-     purpose is to say who bears the liability. When the registration exists, this line and
-     the published legal notice change together, and not before. -->
-
-
 There is no other provider. No reseller, distributor, packager, mirror or platform that makes
-this software available to you is authorised to give any warranty on our behalf, and none is
+this software available to you is authorized to give any warranty on our behalf, and none is
 given here.
 
 ## 2. Which license applies to which file
@@ -51,7 +42,7 @@ Three regimes exist in this project and they are not interchangeable:
 |---|---|---|
 | Free software, strong copyleft | SPDX `AGPL-3.0-only` | [`LICENSE`](LICENSE) / [`LICENSES/AGPL-3.0-only.txt`](LICENSES/AGPL-3.0-only.txt), plus this document |
 | Free software, permissive | SPDX `Apache-2.0` | [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt), plus this document |
-| Commercial (not free software) | SPDX `LicenseRef-Olivares-Commercial` | The commercial agreement executed at purchase — **not** this document |
+| Commercial (not free software) | SPDX `LicenseRef-Olivares-Commercial` | The commercial agreement executed at purchase, **not** this document |
 
 **This document applies only to the first two.** It says nothing about commercial subscriptions,
 and it neither creates nor removes any term of a commercial agreement. Equally, no commercial
@@ -61,47 +52,47 @@ agreement changes anything you receive under the open licenses.
 
 The complete license texts travel with the software:
 
-- [`LICENSE`](LICENSE) — the GNU Affero General Public License, version 3, in full.
-- [`LICENSES/`](LICENSES/) — the canonical copy of every license text used in this repository,
+- [`LICENSE`](LICENSE): the GNU Affero General Public License, version 3, in full.
+- [`LICENSES/`](LICENSES/): the canonical copy of every license text used in this repository,
   per the [REUSE specification](https://reuse.software/).
-- [`NOTICE`](NOTICE) — the attribution notice required by Apache-2.0 section 4(d), the
+- [`NOTICE`](NOTICE): the attribution notice required by Apache-2.0 section 4(d), the
   third-party notices, and the pointer to this document.
 
 Read them. They are the grant; this document supplements it as set out in Section 6.
 
-## 4. No warranty — the licenses' own disclaimers
+## 4. No warranty: the licenses' own disclaimers
 
 Both open licenses already disclaim all warranties, and those disclaimers apply in full:
 
-- **AGPL-3.0-only, section 15 ("Disclaimer of Warranty")** —
+- **AGPL-3.0-only, section 15 ("Disclaimer of Warranty")**:
   `LICENSES/AGPL-3.0-only.txt`, lines 587–596: the Program is provided **"AS IS" without
   warranty of any kind**, express or implied, including the implied warranties of
   **merchantability and fitness for a particular purpose**; the **entire risk as to quality and
   performance is with you**; should the Program prove defective, **you** assume the cost of all
   necessary servicing, repair or correction.
-- **Apache-2.0, section 7 ("Disclaimer of Warranty")** — `LICENSES/Apache-2.0.txt`, lines
+- **Apache-2.0, section 7 ("Disclaimer of Warranty")**: `LICENSES/Apache-2.0.txt`, lines
   144–152: the Work is provided on an **"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
   KIND**, including any warranty or condition of **title, non-infringement, merchantability or
   fitness for a particular purpose**; **you are solely responsible** for determining the
   appropriateness of using or redistributing the Work.
 
-We do not restate those sections in our own words, because a paraphrase is not the licence. Read
+We do not restate those sections in our own words, because a paraphrase is not the license. Read
 them at the lines cited.
 
-## 5. No liability — the licenses' own limitations
+## 5. No liability: the licenses' own limitations
 
-- **AGPL-3.0-only, section 16 ("Limitation of Liability")** — `LICENSES/AGPL-3.0-only.txt`,
+- **AGPL-3.0-only, section 16 ("Limitation of Liability")**: `LICENSES/AGPL-3.0-only.txt`,
   lines 598–608: no copyright holder or other party who modifies or conveys the Program is
   liable to you for damages, including any general, special, incidental or consequential
-  damages arising out of the use or inability to use the Program — and section 16 names, at
+  damages arising out of the use or inability to use the Program, and section 16 names, at
   lines 603–605, **"LOSS OF DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU
-  OR THIRD PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER PROGRAMS"** — even if
+  OR THIRD PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER PROGRAMS"**, even if
   advised of the possibility of such damages.
-- **Apache-2.0, section 8 ("Limitation of Liability")** — `LICENSES/Apache-2.0.txt`, lines
+- **Apache-2.0, section 8 ("Limitation of Liability")**: `LICENSES/Apache-2.0.txt`, lines
   154–164: no Contributor is liable for direct, indirect, special, incidental or consequential
   damages of any character, including **loss of goodwill, work stoppage, computer failure or
   malfunction, or any and all other commercial damages or losses**.
-- **AGPL-3.0-only, section 17** — lines 610–617: if the disclaimer and limitation above cannot
+- **AGPL-3.0-only, section 17** (lines 610–617): if the disclaimer and limitation above cannot
   be given local legal effect on their own terms, reviewing courts are to apply local law that
   most closely approximates an absolute waiver of all civil liability in connection with the
   Program.
@@ -109,7 +100,7 @@ them at the lines cited.
 ## 6. Additional term under AGPL section 7(a)
 
 The AGPL's own section 7 expressly allows the copyright holders of material added to a covered
-work to supplement the licence with terms **"Disclaiming warranty or limiting liability
+work to supplement the license with terms **"Disclaiming warranty or limiting liability
 differently from the terms of sections 15 and 16 of this License"** (`LICENSES/AGPL-3.0-only.txt`,
 lines 349–354). This Section 6 is such a supplemental term. For the material licensed under
 Apache-2.0, this Section 6 is stated as a further disclaimer complementing sections 7 and 8 of
@@ -120,9 +111,9 @@ warranty, support, indemnity or additional liability within the meaning of Apach
 ### 6.1 What this term covers
 
 This supplemental term applies **only to the material of which Francisco Olivares is the
-copyright holder, or for which he has been authorised by the copyright holder** (for example,
+copyright holder, or for which he has been authorized by the copyright holder** (for example,
 through the Contributor License Agreement, [`CLA.md`](CLA.md)). It does **not** purport to
-supplement the licence of any third-party material — that material carries its own licence and
+supplement the license of any third-party material: that material carries its own license and
 its own disclaimers, and nothing here reaches it.
 
 ### 6.2 No warranty of any kind
@@ -134,7 +125,7 @@ dealing, usage or trade practice. Without limiting that, we expressly disclaim a
 
 - **merchantability**, satisfactory quality or acceptable quality;
 - **fitness for a particular purpose**, including any purpose you have described to us;
-- **non-infringement** of any patent, copyright, trade mark, trade secret or other right;
+- **non-infringement** of any patent, copyright, trademark, trade secret or other right;
 - **accuracy, completeness or correctness** of any output, report, score, mapping, inventory,
   finding, evidence package or recommendation the software produces;
 - **freedom from defects or errors**, and any promise that defects will be found or corrected;
@@ -144,8 +135,8 @@ dealing, usage or trade practice. Without limiting that, we expressly disclaim a
 - **compatibility** with any hardware, operating system, runtime, database, model provider,
   identity provider or other software, present or future.
 
-No advice or information, oral or written, obtained from us or from anyone else — in an issue
-tracker, a discussion, a chat channel, the documentation or the website — creates any warranty.
+No advice or information, oral or written, obtained from us or from anyone else (in an issue
+tracker, a discussion, a chat channel, the documentation or the website) creates any warranty.
 
 ### 6.3 No availability and no performance commitment
 
@@ -158,9 +149,9 @@ configuration, never a commitment to you.
 ### 6.4 Damages we are not liable for
 
 To the maximum extent permitted by applicable law, and subject to Section 15 below, **in no
-event** will Olivares AI — that is, Francisco Olivares, personally and in any capacity — or any
-contributor be liable to you or to anyone else, on any theory of liability — contract, tort
-(including negligence), strict liability, statute or otherwise — for any of the following, even
+event** will Olivares AI (that is, Francisco Olivares, personally and in any capacity) or any
+contributor be liable to you or to anyone else, on any theory of liability, whether contract, tort
+(including negligence), strict liability, statute or otherwise, for any of the following, even
 if the possibility was known or advised:
 
 - **loss of data**, deletion of data, or data being rendered inaccurate, incomplete,
@@ -195,18 +186,18 @@ assume the entire cost of all servicing, repair, correction, recovery and re-pro
 
 This is stated plainly, because it is the real risk of this product and not a formality:
 
-**Olivares AI is a control plane. It decides whether an action by an AI agent is allowed or
+**Olivares AI sits in the path of what AI agents do. It decides whether an action by an AI agent is allowed or
 blocked, and it records evidence about what happened.** That places it in the path of things you
 care about, and both directions of failure are real:
 
 - **A wrong or overly strict configuration can block legitimate work and interrupt production.**
-  Deny-closed behaviour is deliberate where it is wired: when the control plane cannot decide,
+  Deny-closed behavior is deliberate where it is wired: when the server cannot decide,
   it refuses. A misconfiguration, an unreachable dependency, an expired credential or a defect
   can therefore stop agents, pipelines, jobs or services from doing their work.
 - **A wrong or overly permissive configuration can let through exactly what you meant to stop.**
   A policy that does not match, a connector that is not wired, a collector that is silently
   failing, an unenforced seam, or a signal the software never received, all produce the same
-  visible result: no alert, no block, no finding — and an action you believed was prevented.
+  visible result: no alert, no block, no finding, and an action you believed was prevented.
 - **What the software does not observe, it cannot report.** Coverage and attribution carry
   explicit tiers, and an absence of findings is never proof that nothing happened.
 - **Evidence is derived from what the software was given.** Inventories, mappings, control
@@ -221,7 +212,7 @@ run it in, and for testing both directions of failure before you rely on it.
 - This software **does not make you compliant with anything**. It does not by itself satisfy,
   implement or enforce the GDPR, NIS2, DORA, the EU AI Act, SOC 2, ISO/IEC 27001, PCI DSS,
   HIPAA, the Cyber Resilience Act or any other legal, regulatory or contractual framework.
-  Compliance is achieved by your organisation, through your controls, your evidence and your
+  Compliance is achieved by your organization, through your controls, your evidence and your
   own assessments.
 - The compliance-oriented modules produce **drafts, mappings and registers derived from the
   facts you supply**. They are **not an audit, not an attestation, not a certification and not
@@ -237,26 +228,26 @@ run it in, and for testing both directions of failure before you rely on it.
 Running this software is an operational act with operational consequences. You are solely
 responsible for:
 
-- **your configuration** — policies, rules, thresholds, allowlists, deny rules, connectors,
+- **your configuration**: policies, rules, thresholds, allowlists, deny rules, connectors,
   collectors and every deployment parameter, in every environment;
-- **your credentials and keys** — generation, storage, rotation, revocation, and the blast
+- **your credentials and keys**: generation, storage, rotation, revocation, and the blast
   radius of every credential you give the software or the systems it reaches;
-- **your data** — its lawfulness, its accuracy, the rights you hold in it, its classification,
-  its minimisation and its retention;
+- **your data**: its lawfulness, its accuracy, the rights you hold in it, its classification,
+  its minimization and its retention;
 - **your backups and your ability to restore them**, tested, before you need them;
-- **testing before production** — including upgrades, migrations, policy changes and every
+- **testing before production**: including upgrades, migrations, policy changes and every
   change to the systems the software observes or controls;
 - **your threat model**, your network exposure, your hardening, your monitoring and your
   incident response;
 - **your legal and regulatory obligations**, including any obligation to inform, consult or
   obtain the agreement of workers' representatives, data subjects or supervisory authorities
   before deploying monitoring of any kind;
-- **your own users** — anyone you allow to use, or to be subject to, your deployment.
+- **your own users**: anyone you allow to use, or to be subject to, your deployment.
 
 ## 10. Third-party components
 
 Artifacts of this software contain components authored by third parties. **Each keeps its own
-licence, its own notices and its own warranty disclaimers**, and we do not relicense any of
+license, its own notices and its own warranty disclaimers**, and we do not relicense any of
 them. The third-party notices for a release accompany that release, and the components present
 in a given artifact are enumerated in that artifact's SBOM.
 
@@ -269,7 +260,7 @@ external system, all of which are governed by their own terms and operated by ot
 ## 11. Uses this software is not designed for
 
 This software is **general-purpose infrastructure software. It is not designed, built, tested or
-intended for high-risk uses** — meaning any environment in which a failure, a delay, an
+intended for high-risk uses**, meaning any environment in which a failure, a delay, an
 incorrect allow decision or an incorrect block decision could lead to **death, personal injury,
 or severe physical or environmental damage**. That includes, without limitation: life support
 and other medical devices or clinical decision systems; air traffic control, avionics and other
@@ -287,11 +278,11 @@ approvals that such an environment requires.
 ## 12. Export control and sanctions
 
 This software includes and uses **cryptography**. Its download, installation, use, export,
-re-export and transfer may be subject to export control, dual-use and sanctions laws —
+re-export and transfer may be subject to export control, dual-use and sanctions laws,
 including those of Spain, the European Union and other jurisdictions that may apply to you.
 
 **Complying with those laws is your responsibility.** You are responsible for determining
-whether any licence, authorisation or notification is required for your use or for any transfer
+whether any license, authorization or notification is required for your use or for any transfer
 you make, and for verifying that you, your users and your destinations are not subject to
 applicable restrictions. We make **no representation** as to the export classification of this
 software or of any artifact, and nothing here grants any permission that the applicable law
@@ -299,8 +290,8 @@ withholds.
 
 ## 13. Support, availability and security handling
 
-- **There is no support obligation.** Community channels — the public issue tracker and
-  discussions — are exactly that: voluntary, best-effort and provided by whoever chooses to
+- **There is no support obligation.** Olivares AI Community channels (the public issue tracker and
+  discussions) are exactly that: voluntary, best-effort and provided by whoever chooses to
   answer. There is no response objective, no resolution objective, no service-level commitment
   of any kind, and no obligation on anyone to reply, to reproduce, to triage, to fix, to
   backport or to release.
@@ -331,8 +322,8 @@ Apache-2.0 section 8 protects "any Contributor" (`LICENSES/Apache-2.0.txt`, line
 
 If **you** choose to offer a warranty, support, indemnity or any other liability obligation when
 you redistribute this software, you may do so **only on your own behalf and on your sole
-responsibility** — not on behalf of Olivares AI or of any contributor. For the Apache-2.0
-material, section 9 of that licence (lines 166–175) additionally requires you to indemnify,
+responsibility**, not on behalf of Olivares AI or of any contributor. For the Apache-2.0
+material, section 9 of that license (lines 166–175) additionally requires you to indemnify,
 defend and hold each Contributor harmless for the liability your acceptance creates.
 
 ## 15. What is NOT excluded
@@ -341,42 +332,33 @@ Nothing in this document excludes or limits any liability that cannot lawfully b
 limited. In particular, and without limiting that statement, **nothing here excludes or limits
 liability for**:
 
-- **fraud (*dolo*) or fraudulent misrepresentation** — under Spanish law, article 1102 of the
+- **fraud (*dolo*) or fraudulent misrepresentation**: under Spanish law, article 1102 of the
   Civil Code makes any advance waiver of the action arising from fraud void;
 - **wilful misconduct, or gross negligence where the applicable law does not permit its
   limitation**;
 - **death or personal injury caused by negligence**;
 - any other liability whose exclusion or limitation the applicable law does not permit.
 
-The free software is published for **organisations and professional users**. If, despite that,
+The free software is published for **organizations and professional users**. If, despite that,
 mandatory consumer-protection rights apply to you under the law of your habitual residence,
 **those rights prevail** over anything in this document to the extent of any conflict, and
 nothing here restricts, waives or diminishes them. The same applies to any other
 non-waivable statutory right, including rights of lawful interoperability, permitted
 decompilation, error correction and security research.
 
-## 16. Trade marks
+## 16. Trademarks
 
-**"Olivares AI"** is claimed as a trade mark of Francisco Olivares; an application has been
-filed and paid for and is pending grant. Until a registration is granted the mark is used with
-**™** and never with **®**. **"Olivares.AI"** and the project logos are used as unregistered
+**"Olivares AI"** is a registered European Union trademark of Francisco Olivares (EUTM
+019380363, word mark, classes 9 and 42, registered 2026-09-25). **"Olivares.AI"** and the project logos are used as unregistered
 signs of the same origin; no application is asserted for them here.
 
-<!-- Deliberately narrower than the earlier draft, which listed three marks under one sentence
-     saying "a registration has been applied for". What is on the record is ONE filing, for
-     the words "Olivares AI". Claiming an application that does not
-     exist is a misrepresentation in exactly the direction that hurts: it invites a challenge
-     and it is the kind of sentence a counterparty checks. The register entry itself is still
-     an UNKNOWN in F2 and stays one until the file number is exported from the filing. -->
-
-
-The software licenses govern the code, not the marks — with one precision this document states
+The software licenses govern the code, not the marks, with one precision this document states
 rather than hides: **Apache-2.0 section 6** (`LICENSES/Apache-2.0.txt`, lines 139–142) grants
-no trade mark permission *"except as required for reasonable and customary use in describing the
+no trademark permission *"except as required for reasonable and customary use in describing the
 origin of the Work and reproducing the content of the NOTICE file"*. **That excepted use is
-granted by the licence itself, and neither this document nor any Olivares AI policy restricts
-it.** AGPL-3.0-only grants no trade mark rights. Beyond what a software licence itself provides,
-use of the marks is governed by the project's trade mark policy.
+granted by the license itself, and neither this document nor any Olivares AI policy restricts
+it.** AGPL-3.0-only grants no trademark rights. Beyond what a software license itself provides,
+use of the marks is governed by the project's trademark policy.
 
 Nothing in this section limits truthful, nominative or descriptive use of the marks where the
 applicable law protects it.
@@ -398,14 +380,14 @@ accompanies it, and reachable from <https://olivares.ai>.
 **This is the clause that makes the rest of this document legitimate, and it is not
 decorative.** Nothing in this document limits, conditions, terminates, modifies or adds any
 requirement to any right you hold under **AGPL-3.0-only** or **Apache-2.0**, or to any right you
-hold under any third-party licence, or to any non-waivable statutory right. It grants you no
+hold under any third-party license, or to any non-waivable statutory right. It grants you no
 right and takes none away: it disclaims warranty and limits liability, and does nothing else.
 
 If any sentence of this document were read as imposing a further restriction on the exercise of
-the rights granted by AGPL-3.0-only — within the meaning of that licence's section 7, final
+the rights granted by AGPL-3.0-only, within the meaning of that license's section 7, final
 paragraphs (`LICENSES/AGPL-3.0-only.txt`, lines 376–384), and of its section 10, which states
 that "You may not impose any further restrictions on the exercise of the rights granted or
-affirmed under this License" (line 451, within section 10 beginning at line 434) — **that
+affirmed under this License" (line 451, within section 10 beginning at line 434), **that
 reading is rejected and that sentence is to be disregarded to the extent of the restriction**,
 without affecting the remainder.
 
@@ -418,13 +400,13 @@ Where a limitation cannot be given effect on its own terms, AGPL-3.0-only sectio
 to apply the local law that most closely approximates an absolute waiver of all civil liability.
 
 This document applies to the free software **as published**. It imposes no obligation on you and
-grants you no licence: it disclaims warranty and limits liability, and does nothing else. The
+grants you no license: it disclaims warranty and limits liability, and does nothing else. The
 software it accompanies is supplied at no charge, and **no warranty and no assumption of
 liability accompanies any copy of it in return for a fee**.
 
 ## 20. If you need warranties, support or a contract
 
-Then the free software, on its own, is not the right instrument — and no wording in a community
+Then the free software, on its own, is not the right instrument, and no wording in a community
 disclaimer will change that. Commercial terms exist, and they are a **different, separate
 contract** with its own warranty, support and liability provisions. See
 [`LICENSING.md`](LICENSING.md).
@@ -435,10 +417,10 @@ restricts the rights you hold under the open licenses**.
 
 ## 21. Where this notice is carried
 
-AGPL-3.0-only section 7 requires that additional terms be signalled **in the relevant source
+AGPL-3.0-only section 7 requires that additional terms be signaled **in the relevant source
 files** (`LICENSES/AGPL-3.0-only.txt`, lines 386–389): *"you must place, in the relevant source
 files, a statement of the additional terms that apply to those files, or a notice indicating where
-to find the applicable terms"*. The paragraph that follows closes the obvious escape — additional
+to find the applicable terms"*. The paragraph that follows closes the obvious escape: additional
 terms may be written as a separate document, and *"the above requirements apply either way"*
 (lines 391–393).
 
@@ -455,7 +437,7 @@ So both halves are done, and they are different things:
 
 [`NOTICE`](NOTICE), [`LICENSING.md`](LICENSING.md) and [`README.md`](README.md) also point here.
 That is useful and it is **not** what section 7 asks for: a pointer in three root documents is not
-a notice in the source files, and an earlier draft of this section claimed section 7 permitted it —
+a notice in the source files, and an earlier draft of this section claimed section 7 permitted it,
 citing, in support, the four lines that say otherwise. Placement is the whole of enforceability
 here: terms that are not validly added are not additional terms at all, and section 7's final
 paragraph lets a recipient strip a "further restriction" that arrives without them.

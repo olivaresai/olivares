@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -117,7 +117,7 @@ func TestResolve_RefusalSentenceNamesTheToolAndItsKey(t *testing.T) {
 	for driver, want := range map[string]string{
 		"claude":   "Claude Code is not signed in and Providers has nothing it can use. Sign it in under AI tools, or add an Anthropic key in Providers.",
 		"codex":    "Codex is not signed in and Providers has nothing it can use. Sign it in under AI tools, or add an OpenAI key in Providers.",
-		"grok":     "Grok Build is not signed in and Providers has nothing it can use. Sign it in under AI tools, or add an xAI key in Providers.",
+		"grok":     "Grok Build is not signed in. Sign it in under AI tools; no provider from Providers can be bound to it.",
 		"opencode": "OpenCode is not signed in and Providers has nothing it can use. Sign it in under AI tools, or add a key or a local model (Ollama) in Providers.",
 	} {
 		_, err := m.ResolveProfile(context.Background(), tenant, driver)
@@ -388,7 +388,7 @@ func TestResolve_PreviewAnswersTheSameAndWritesNothing(t *testing.T) {
 		t.Fatalf("signed-in preview = %+v %v, want own_login", got, err)
 	}
 	if _, err := m.PreviewProfile(context.Background(), tenant, "grok"); statusOf(err) != http.StatusConflict ||
-		!strings.Contains(err.Error(), "add an xAI key in Providers") {
+		!strings.Contains(err.Error(), "Sign it in under AI tools") || strings.Contains(err.Error(), "xAI key") {
 		t.Fatalf("grok preview = %v, want the refusal sentence", err)
 	}
 }

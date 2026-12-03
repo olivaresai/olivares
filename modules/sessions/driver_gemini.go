@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -91,7 +91,9 @@ func (geminiDriver) LaunchTerms() DriverLaunchTerms {
 
 func (geminiDriver) LaunchEnv(l DriverLaunch) []EnvVar {
 	env := []EnvVar{{Name: envGeminiNoRelaunch, Value: "true"}}
-	if l.BoundProvider.Kind != "" {
+	// A session held to its hosts, on a key or on its own sign-in (OwnNetwork), sends no
+	// telemetry: the proxy would only refuse it.
+	if l.BoundProvider.Kind != "" || l.OwnNetwork {
 		env = append(env, EnvVar{Name: "GEMINI_TELEMETRY_ENABLED", Value: "false"}, EnvVar{Name: "GEMINI_TELEMETRY_LOG_PROMPTS", Value: "false"})
 	}
 	return env

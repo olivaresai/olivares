@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { create } from 'zustand'
@@ -135,16 +135,27 @@ export function createStepUpOwner(queryClient: QueryClient): StepUpOwner {
 
 /** Capture at the start of an action. A new action and unmount retire its predecessor.
  * The hook owns cleanup; callers only keep the small owner/attempt interface.
+ *
+ * `outlivesUnmount`: the action, once begun, goes on after its form unmounts (a start the
+ * person pressed, whose session they then open from the list). Its owner still retires when
+ * the person, the organization or the sign-in changes, and when a new action begins; the
+ * caller retires it when the action settles. An owner captured after unmount retires at once
+ * either way.
  */
-export function useStepUpOwner() {
+export function useStepUpOwner(options?: { outlivesUnmount?: boolean }) {
   const queryClient = useQueryClient()
   const owner = useRef<StepUpOwner | null>(null)
   const mounted = useRef(false)
+  const outlivesUnmount = options?.outlivesUnmount === true
+  const outlives = useRef(outlivesUnmount)
+  useLayoutEffect(() => {
+    outlives.current = outlivesUnmount
+  }, [outlivesUnmount])
   useLayoutEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-      owner.current?.retire()
+      if (!outlives.current) owner.current?.retire()
     }
   }, [])
   return useCallback(() => {
@@ -156,8 +167,67 @@ export function useStepUpOwner() {
   }, [queryClient])
 }
 
+/** The acts the server's extra check can confirm, each named in the step-up's words
+ * («<act> needs …», identity:assurance.actions.<act>). Every place in this console that can
+ * ask for the step-up names one (step-up-acts.census.test.ts). */
+export const STEP_UP_ACTS = [
+  'identity',
+  'providers',
+  'stepUpPolicy',
+  'modules',
+  'signing',
+  'invitePerson',
+  'managePeople',
+  'changeRole',
+  'suspendPerson',
+  'disablePerson',
+  'resetFactor',
+  'resetPassword',
+  'endSessions',
+  'superadmin',
+  'manageAccess',
+  'sso',
+  'apiKeys',
+  'secrets',
+  'connectors',
+  'agents',
+  'agentTools',
+  'folders',
+  'terminal',
+  'backups',
+  'serverTrust',
+  'updates',
+  'supportBundle',
+  'license',
+  'alerting',
+  'catalog',
+  'policies',
+  'approvals',
+  'guardian',
+  'knowledge',
+  'publishing',
+  'skills',
+  'inferenceProxy',
+  'modelAccess',
+  'sandbox',
+  'sessions',
+  'settings',
+  'revisions',
+  'showPage',
+  'artifacts',
+  'eventing',
+  'budgets',
+  'incidents',
+  'models',
+  'security',
+  'admission',
+] as const
+export type StepUpAct = (typeof STEP_UP_ACTS)[number]
+
 export interface StepUpDemand {
-  action: string
+  /** The act being confirmed: a StepUpAct. A console built on this one may still name
+   * one of its own words in identity:assurance.actions. */
+  action: StepUpAct | (string & {})
   retry?: () => void
   owner: StepUpOwner
   /** Explicit operation opt-in, never inferred from shared action copy. */
@@ -197,6 +267,8 @@ export const useStepUpStore = create<StepUpState>((set, get) => {
       const request = get().request
       return request?.instance === instance && request.owner.current()
     },
+    // Only a demand whose form is reviewed again after a first enrollment drops its retry
+    // (Add connector's Save). Every other act keeps it across an in-dialog registration.
     dropRetry: (instance) => {
       if (!get().current(instance)) return
       resume = undefined

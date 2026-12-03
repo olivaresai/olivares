@@ -1,178 +1,179 @@
 ---
-title: Von null zu einem Read/Write-Zugriffsgraphen
+title: Von null zu Ihrer ersten Sitzung
 description: >-
-  Erstellen Sie das einzelne Binary, booten Sie es mit dem mitgelieferten
-  Demo-Estate und erreichen Sie einen befüllten Permitted-vs-Observed-Zugriffsgraphen
-  — die Kernidee des Produkts, vollständig, in wenigen Minuten.
+  Das einzelne Binary bauen, starten, die Konsole von einem anderen Rechner
+  öffnen, den ersten Administrator anlegen, eine Sitzung in einem Ordner
+  ausführen und das signierte Protokoll prüfen. Die Zugriffskarte, die
+  Olivares AI Engineer braucht, hat einen eigenen Abschnitt.
 ---
 
-import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components'
+import { Steps, Aside } from '@astrojs/starlight/components'
 
-Am Ende dieses Tutorials läuft Olivares AI lokal und Sie haben sein zentrales
-Artefakt erreicht: einen **Read/Write-Zugriffsgraphen** mit einem echten
-**Permitted-vs-Observed**-Drift-Ergebnis. Sie *lernen das Produkt kennen, indem
-Sie es arbeiten sehen* — dies ist ein Lernpfad, keine Produktionsinstallation
-(dafür siehe [Self-Hosting](/de/how-to/self-hosting/)).
+Am Ende dieses Tutorials läuft Olivares AI Community, der erste Administrator ist
+angelegt, eine Sitzung arbeitet in einem Ordner und das signierte Protokoll ist
+verifiziert. Sie lernen das Produkt, indem Sie es benutzen. Dies ist ein Lernpfad auf
+einem Rechner, keine Produktionsinstallation. Für diese siehe
+[Self-Hosting](/de/how-to/self-hosting/).
 
-Wir verwenden das mitgelieferte **Demo-Estate** (`--seed-demo`): eine kleine
-synthetische Menge an Agents, Identitäten und Ressourcen, die genau so durch den
-**echten** Event-Bus fließt, wie es ein Live-pgAudit- oder
-OpenTelemetry-Collector täte. Alles läuft auf `localhost`.
+Die Zugriffskarte braucht Olivares AI Engineer. Sie steht am Ende in
+[einem eigenen Abschnitt](#olivares-ai-engineer-die-zugriffskarte). Nichts davor nutzt sie.
 
-<Aside type="caution" title="Der Demo-Modus dient nur zum Lernen">
-`--seed-demo` provisioniert einen Demo-Administrator mit einem **öffentlichen
-Passwort aus dem Source-Tree** und synthetischen Daten, und es **verweigert den
-Start auf einer Nicht-Loopback-Adresse**. Verwenden Sie es niemals für eine echte
-Installation. Der echte First-Run-Pfad (ein einmaliges Setup-Token, keine
-Standard-Anmeldedaten, echte Sources) wird in
-[Self-Hosting](/de/how-to/self-hosting/) behandelt.
-</Aside>
+Dieses Tutorial setzt den [Schnellstart](/de/start/quickstart/) fort: Führen Sie in
+derselben Shell zuerst den Download aus dessen Schritt 2 und die Befehle aus dessen
+Schritt 7 aus. Sie speichern `olivares-ca.crt` und setzen `BASE`, `TOKEN` und `TENANT`,
+die die folgenden Befehle verwenden.
 
 ## Voraussetzungen
 
-- **Go 1.26+** (zum Erstellen des Binarys), oder Docker (siehe die
-  [Self-Hosting-Anleitung](/de/how-to/self-hosting/) für den Container-Pfad).
-- `curl` und `python3`, um aus der Shell mit der API zu sprechen.
+- **Go 1.26+** (zum Bauen des Binarys) oder Docker (den Container-Weg beschreibt die
+  [Self-Hosting-Anleitung](/de/how-to/self-hosting/)).
+- Ein Linux-Host. Ein nativer macOS-Server lehnt den Start einer Sitzung ab (HTTP 502,
+  `this server cannot confine sessions`); betreiben Sie den Server auf einem Mac in
+  Docker Desktop.
+- Ein zweiter Rechner im selben Netzwerk mit einem Browser.
+- `curl` und `python3`, um die API von der Shell aus anzusprechen.
 - Ein Checkout des Olivares-AI-Repositorys.
 
-## Bauen und booten
+## Bauen und starten
 
 <Steps>
 
-1. **Das einzelne Binary bauen.** Vom Repository-Root aus:
+1. **Das einzelne Binary bauen.** Im Wurzelverzeichnis des Repositorys:
 
    ```bash
    task setup    # install git hooks, commit tooling and web deps
    task build    # compile the static binary with the web embedded (go:embed)
+   ```
+
+   ```bash
    ./bin/olivares version
    ```
 
-   `task build` baut das Web-Bundle, die First-Party-Connector-Plugins und das
-   Binary und erzeugt ein eigenständiges Artefakt unter `./bin/olivares`.
+   `task build` baut das Web-Bundle, die First-Party-Connector-Plugins und das Binary
+   und erzeugt ein einziges eigenständiges Artefakt unter `./bin/olivares`.
 
    <Aside type="note">
-   Wenn Sie nur das Binary wollen und das Web-Bundle bereits gebaut haben, lautet
-   der Raw-Build `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares`
-   — der Store ist reines Go-SQLite (modernc), sodass keine C-Toolchain
-   erforderlich ist.
+   Wenn Sie nur das Binary brauchen und das Web-Bundle schon gebaut ist, lautet der
+   rohe Build `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares`.
+   Der Store ist reines Go-SQLite, also ist keine C-Toolchain nötig.
    </Aside>
 
-2. **Booten Sie es mit dem Demo-Estate** auf Loopback. Wählen Sie ein frisches
-   Datenverzeichnis, damit Sie sauber starten:
+2. **Den Server starten.** Er lauscht auf allen Schnittstellen, sodass Sie ihn von einem
+   anderen Rechner öffnen können:
 
    ```bash
-   DATA="$(mktemp -d)"
-   ./bin/olivares serve --insecure --seed-demo \
-     --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-     --data-dir "$DATA"
+   ./bin/olivares quickstart
    ```
 
-   Das `--insecure`-Flag liefert Klartext-HTTP auf Loopback aus (für ein lokales
-   Tutorial in Ordnung; TLS ist ansonsten standardmäßig aktiv). Beim Boot sehen
-   Sie ein **DEMO MODE**-Banner mit den Demo-Anmeldedaten:
-
-   ```
-   demo@olivares.local / olivares-demo-estate
-   ```
+   Der Befehl startet die Engine mit aktiviertem TLS, ohne Standard-Anmeldedaten und mit
+   einem einmaligen Setup-Token. Er gibt die Konsolenadresse als `Console (LAN)` und das
+   Token aus. Um die Konsole stattdessen auf diesem Rechner zu halten, fügen Sie
+   `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` hinzu.
 
 </Steps>
 
-## Den Zugriffsgraphen erreichen
-
-Lassen Sie den Server laufen und öffnen Sie ein zweites Terminal.
+## Die Konsole öffnen und den Administrator anlegen
 
 <Steps>
 
-1. **Melden Sie sich an** mit den Demo-Anmeldedaten, um ein Bearer-Token zu
-   erhalten:
+1. **Die Konsole von einem anderen Rechner öffnen.** Gehen Sie mit der Adresse aus
+   `Console (LAN)` auf `https://<host>:8443`. Der Browser warnt vor dem Zertifikat, weil
+   der Server es selbst erzeugt hat. Der Server bietet seine eigene Zertifizierungsstelle
+   unter `https://<host>:8443/v1/server/ca.crt` an: Laden Sie sie herunter und fügen Sie
+   sie dem Browser hinzu, um dem Server zu vertrauen. Die Seite
+   `https://<host>:8443/trust` nennt die Schritte für jedes System, sodass alle, die die
+   Konsole nutzen, das einmalig auf ihrem eigenen Computer tun können.
 
-   ```bash
-   BASE=http://127.0.0.1:8901
-   TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-     -H 'Content-Type: application/json' \
-     -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-   ```
-
-2. **Lösen Sie den Demo-Mandanten auf** (die Access-Map-Endpunkte sind
-   mandantenbezogen):
-
-   ```bash
-   TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-   ```
-
-3. **Rufen Sie den Read/Write-Graphen ab.** Dies ist Modul III — die Access Map:
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   Das Demo-Estate liefert ungefähr **20 Knoten und 13 Kanten** — Agents,
-   Identitäten, MCP-Server, Modelle, Provider und Ressourcen, wobei jede Kante als
-   Read oder Read-Write klassifiziert ist.
-
-4. **Rufen Sie den Permitted-vs-Observed-Drift ab:**
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/drift" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   Dies bringt die eingesäten **unerwarteten Zugriffe** zum Vorschein, zum
-   Beispiel:
-
-   - ein Agent, der `appdb.public.secrets` liest, ohne dass es ihm **jemals
-     gewährt** wurde (zugeordnet); und
-   - eine geteilte Pool-Identität, die `appdb.public.logs` schreibt (näherungsweise
-     Zuordnung).
-
-   <Aside type="tip" title="Es ist /drift, nicht /diff">
-   Das Permitted-vs-Observed-Ergebnis wird unter `/v1/m/accessmap/drift`
-   bereitgestellt. Es gibt keinen `/v1/m/accessmap/diff`-Endpunkt.
-   </Aside>
-
-5. **(Optional) Das gesamte eingesäte Inventar ansehen:**
-
-   ```bash
-   curl -sf "$BASE/v1/m/inventory/summary" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
+2. **Den ersten Administrator anlegen.** Geben Sie das einmalige Token, Ihre
+   E-Mail-Adresse und ein Passwort ein. Die Konsole meldet Sie an und öffnet
+   **Sitzungen**.
 
 </Steps>
 
-## In der Web-UI ansehen
+## Ihre erste Sitzung ausführen
 
-Die Web-UI ist **in dasselbe Binary eingebettet** und wird vom selben Origin
-ausgeliefert. Öffnen Sie bei weiterhin laufendem Demo-Server:
+<Steps>
 
+1. **Einen Anbieter hinzufügen.** Öffnen Sie **KI-Werkzeuge** und melden Sie ein
+   offizielles Werkzeug an, oder öffnen Sie **Werkzeuge**, wählen **Anbieter** und
+   drücken **API-Schlüssel hinzufügen**.
+
+2. **Eine Sitzung in einem Ordner starten.** Wählen Sie unter **Sitzungen**
+   **Neue Sitzung**, wählen Sie ein bereites Werkzeug und einen Ordner und drücken Sie
+   **Starten**. Senden Sie eine Nachricht und lesen Sie die Antwort.
+
+3. **Das Terminal verwenden.** Wählen Sie in der Sitzung **Terminal öffnen**. Jede
+   Sitzung hat ein echtes Terminal in ihrem Ordner, und **Neues Terminal** öffnet ein
+   weiteres.
+
+4. **Den Diff lesen und Git verwenden.** Öffnen Sie den Tab **Änderungen**, um zu sehen,
+   was die Sitzung geändert hat. Stagen Sie im Bereich **Git** die Änderungen, schreiben
+   Sie eine Commit-Nachricht und committen Sie.
+
+</Steps>
+
+## Das signierte Protokoll prüfen
+
+Öffnen Sie in der Konsole **Audit-Hauptbuch**, um das signierte Protokoll zu lesen. Um zu
+prüfen, dass es unversehrt ist, verifizieren Sie es auf der Kommandozeile. Auf einem
+neuen Server kann der Bericht melden, dass noch kein signierter Checkpoint existiert. Das
+ist keine Manipulation: Der Server schreibt Checkpoints nach einem Zeitplan.
+
+Auf dem Server:
+
+```bash
+./bin/olivares audit verify --tenant "$TENANT"
 ```
-http://127.0.0.1:8901
-```
 
-Melden Sie sich mit den Demo-Anmeldedaten an und öffnen Sie die Access-Map-Ansicht:
-Der Graph rendert dieselben Knoten und Kanten, wobei das Drift-Overlay die
-unerwarteten Zugriffe hervorhebt und die Dashboards das Estate zusammenfassen.
+Der [Schnellstart](/de/start/quickstart/#7-das-signierte-protokoll-prüfen) zeigt, wie Sie
+`$TENANT` und den Bericht lesen. Der Befehl liest das Datenverzeichnis, das
+`./bin/olivares quickstart` verwendet. Führen Sie ihn für einen Server, der aus der
+paketierten systemd-Unit gestartet wurde, als Benutzer `olivares` aus und fügen Sie
+`--data-dir /var/lib/olivares` hinzu.
 
-<Aside type="note" title="Was Sie gerade gesehen haben, ist das Rückgrat">
-*discover → R/RW-Graph → Permitted-vs-Observed-Diff → Inventar/Dashboards* ist der
-Kern-Flow des Produkts. Die Demo speiste synthetische Beobachtungen durch den
-echten Bus; eine echte Installation speist sie stattdessen durch Connectors —
-siehe [Eine Source verbinden](/de/how-to/connect-a-source/).
+## Olivares AI Engineer: die Zugriffskarte
+
+Die Zugriffskarte ist der Read/Write-Graph dessen, was Ihre Agenten erreichen, mit dem
+Permitted-vs-Observed-Drift darüber. Sie braucht Olivares AI Engineer.
+
+Ein Server mit Olivares AI Community lehnt jede Anfrage an die Zugriffskarte ab, auch
+lesende. Er antwortet mit `403` und dem Code `edition_required` und nennt
+Olivares AI Engineer.
+
+<Aside type="note" title="Was dieses Tutorial nicht zeigt">
+Die Prüfung dieser Seite, `scripts/check-docs-commands.py`, läuft auf einem Server mit
+Olivares AI Community. Sie belegt die Ablehnung und misst nichts auf einem Server mit
+Olivares AI Engineer, daher zeigt diese Seite keine Zahlen für den Graphen oder den Drift.
 </Aside>
 
-## Was hier *nicht* passiert (und was als Nächstes zu tun ist)
+Auf einem Server mit einer Lizenz für Olivares AI Engineer
+([Lizenz installieren](/de/how-to/install-a-license/)) ist die Zugriffskarte auf einem
+frischen Server aus. Schalten Sie als Administrator **Zugriffskarte** unter
+**Einstellungen > Module** ein und wählen Sie **Anwenden**. Die Änderung gilt sofort, und
+keine laufende Sitzung wird gestoppt. Lesen Sie dann die beiden Routen mit den
+Shell-Variablen aus dem Schnellstart:
 
-- Die Demo-Daten sind synthetisch und das Demo-Passwort ist öffentlich — dies ist
-  **kein** sicheres Deployment. Für ein echtes folgen Sie
-  [Self-Hosting](/de/how-to/self-hosting/): Es hat keine Standard-Anmeldedaten und
-  verwendet ein einmaliges Setup-Token.
-- Die oben verwendeten Modul-Endpunkte (`/v1/m/accessmap/*`, `/v1/m/inventory/*`)
-  sind erreichbar, aber **nicht** Teil des ausgelieferten OpenAPI-Dokuments — so
-  konzipiert; die [API-Referenz](/reference/api/) dokumentiert die zentrale
-  REST-Oberfläche.
-- Um zu verstehen, *warum* der Graph auf diese Weise aufgebaut ist (kooperative
-  Telemetrie gekreuzt mit nativem Store-Audit, eBPF als Backstop, MCP-Annotationen
-  als nicht vertrauenswürdig behandelt), lesen Sie die
+```bash
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+```
+
+<Aside type="tip" title="Es ist /drift, nicht /diff">
+Das Permitted-vs-Observed-Ergebnis wird unter `/v1/m/accessmap/drift` ausgeliefert. Es
+gibt keinen Endpunkt `/v1/m/accessmap/diff`.
+</Aside>
+
+Der Graph ist nur so vollständig wie die Quellen, die Sie anbinden. Siehe
+[Eine Quelle anbinden](/de/how-to/connect-a-source/) und die
+Referenz der Zugriffskarte (Olivares AI Engineer).
+
+## Wie es weitergeht
+
+- Als Dienst installieren: [Single Node (systemd)](/de/tutorials/getting-started/single-node/).
+- Für ein Team betreiben: [Self-Hosting](/de/how-to/self-hosting/).
+- Verstehen, wie der Graph entsteht (Olivares AI Engineer): die
   [Architekturübersicht](/de/explanation/architecture/overview/).

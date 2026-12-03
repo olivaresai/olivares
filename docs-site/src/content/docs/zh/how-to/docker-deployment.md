@@ -1,32 +1,35 @@
 ---
 title: 使用 Docker 部署
 description: >-
-  从 Docker Hub 拉取并验证镜像，然后用 Docker 在生产环境运行 control plane——
+  从 Docker Hub 拉取并验证镜像，然后用 Docker 在生产环境运行 Olivares AI——
   加固的单节点 SQLite、多租户 Postgres、定时 DR 备份、反向代理 TLS 终止、
   升级与 digest 固定。
 ---
 
-> 部署包通过 Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Business 提供的 `business-install.yaml`。隔离环境安装需要 Enterprise。
+> 部署包通过 Olivares AI Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Olivares AI Business 提供的 `business-install.yaml`。隔离环境安装需要 Olivares AI Enterprise。
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
 
-本指南面向用 Docker 将 Olivares AI control plane 投入生产的工程师与 SRE。
+本指南面向用 Docker 将 Olivares AI 投入生产的工程师与 SRE。
 整个产品是一个单镜像——引擎内嵌 web UI——因此单台主机即可运行
 SQLite 拓扑而无需任何外部依赖，在需要时通过 Postgres override 即可获得多租户拓扑。
-容器镜像基于 Debian 13 slim（含供智能体工具使用的 Node.js 24），并以非 root 用户运行。
+容器镜像基于 Olivares AI Server 所用的 AlmaLinux 10（含供智能体工具使用的 Node.js 24），并以非 root 用户运行。
+在 amd64 上镜像需要支持 x86-64-v2 的 CPU，约 2009 年以后的所有 64 位 Intel 和 AMD 处理器都支持；
+更早的处理器以及虚拟机的 qemu64 和 kvm64 CPU 型号不受支持，因此请为虚拟机指定主机的 CPU 型号或
+x86-64-v2。在不支持的 CPU 上启动时，容器会说明原因并停止。
 每条路径都保持相同的安全默认值：无默认凭据、一次性 setup token、默认开启 TLS，
 以及默认启用的 TLS。主机端口默认发布在所有网络接口上，因为这是一台服务器——请按下文有意识地加以限制。
 
 <!-- release -->
-:::note[Olivares 0.9]
-下一个版本是 `0.9`，其 GitHub 发行尚未发布。以下命令描述计划中的产物。发布前请从源码构建，发布后也应在使用前验证每个产物。观测到的发布状态记录在 `docs/releases/0.9-install-surfaces.json`。
+:::note[Olivares AI 1.0.0]
+Olivares AI `1.0.0` 容器镜像及其签名和校验证明已发布至 Docker Hub 与 GHCR。生产使用前请校验所拉取镜像的摘要（digest）。
 :::
 <!-- /release -->
 
 要从决策页的角度查看所有部署选项及其默认值，参见
-[自托管 control plane](/how-to/self-hosting/)。对于断网站点，参见
+[自托管 Olivares AI](/how-to/self-hosting/)。对于断网站点，参见
 [在 air-gapped 环境中安装](/how-to/air-gap-install/)；对于横向扩展，
 参见下文的 Kubernetes/Helm 路径。
 
@@ -36,7 +39,7 @@ SQLite 拓扑而无需任何外部依赖，在需要时通过 Postgres override 
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:0.9
+docker pull docker.io/olivaresai/olivares:1.0.0
 ```
 <!-- /release -->
 
@@ -44,11 +47,11 @@ docker pull docker.io/olivaresai/olivares:0.9
 用作备份和构建 registry。Docker Hub 对**匿名**拉取施加速率限制；ghcr.io 不对公共镜像的匿名拉取
 限速——因此当 CI 节点或大规模集群触及上限时，可以先 `docker login`，或改用 ghcr.io 坐标。
 Tag **不带前导 `v`**： <!-- release -->
-`:0.9`<!-- /release --> 固定一个版本，`:latest` 浮动，而 <!-- release -->`:0.9-fips`<!-- /release --> / <!-- release -->`:0.9-stig`<!-- /release -->
+`:1.0.0`<!-- /release --> 固定一个版本，`:latest` 浮动，而 <!-- release -->`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release -->
 是加固变体。基础 tag 和 `:latest` 是多架构的
 （`linux/amd64`、`linux/arm64`）；`fips`/`stig` 仅有 `amd64`。
 
-control plane 是一款安全产品，所以运行前先验证。签名是
+Olivares AI 运行在你自己的主机上，所以运行前先验证。签名是
 **无密钥（keyless，Sigstore）**的，针对项目的 GitHub Actions 身份，
 并且对任一 registry 工作方式相同——签名与证明（attestation）通过
 `cosign copy` 复制到 Docker Hub，因此 digest 相同：
@@ -56,14 +59,14 @@ control plane 是一款安全产品，所以运行前先验证。签名是
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:0.9")"
+DIGEST="$(crane digest "$IMAGE:1.0.0")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 <!-- /release -->
@@ -83,18 +86,22 @@ capabilities 的方式运行：
 
 <!-- release -->
 ```bash
-docker volume create olivares-data
-docker run --rm --entrypoint cat docker.io/olivaresai/olivares:0.9 \
-  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json
-apparmor=
+docker volume create olivares-data &&
+docker pull docker.io/olivaresai/olivares:1.0.0 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+cosign verify "$img" \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
+docker run --rm --entrypoint cat "$img" \
+  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
+apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat docker.io/olivaresai/olivares:0.9 /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
+    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
-fi
-
-docker run -d --name olivares \
+fi &&
+docker run -d --restart unless-stopped --name olivares \
   --hostname olivares \
   --user 65532:65532 \
   --read-only \
@@ -102,10 +109,13 @@ docker run -d --name olivares \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   --security-opt seccomp=olivares-sessions.json $apparmor \
+  --security-opt systempaths=unconfined \
+  --device /dev/net/tun \
   -v olivares-data:/var/lib/olivares \
+  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
   -p 8443:8443 \
   -p 8444:8444 \
-  docker.io/olivaresai/olivares:0.9 \
+  "$img" \
   serve \
     --listen=0.0.0.0:8443 \
     --grpc-listen=0.0.0.0:8444 \
@@ -114,6 +124,8 @@ docker run -d --name olivares \
 ```
 <!-- /release -->
 
+代码块用 cosign 验证你刚拉取的 digest，验证失败就停止（需要已安装 cosign）。随后它按该 digest 运行镜像，而不是按 tag。
+
 | 标志 | 原因 |
 |---|---|
 | `--user 65532:65532` | 以烘焙进镜像的非 root `nonroot` UID 运行 |
@@ -121,8 +133,11 @@ docker run -d --name olivares \
 | `--tmpfs /tmp` | 一个可写的临时 tmpfs，因 rootfs 只读而必需 |
 | `--cap-drop ALL` | 引擎不需要任何 Linux capabilities |
 | `--security-opt no-new-privileges` | 阻止通过 setuid 二进制提权 |
-| `--security-opt seccomp=olivares-sessions.json $apparmor` | 会话 seccomp 配置文件，由第一条命令从镜像读取：Docker 默认配置文件，加上会话用来隔离其工具的用户、网络和挂载命名空间（在 AppArmor 控制用户命名空间的主机上，如 Debian 13 和 Ubuntu 24.04 及更高版本，`$apparmor` 还会选择代码块加载的会话 AppArmor 配置文件） |
+| `--security-opt seccomp=olivares-sessions.json $apparmor` | 会话 seccomp 配置文件，由第一条命令从镜像读取：Docker 默认配置文件，加上会话用来隔离其工具的用户、网络、挂载、PID 和 IPC 命名空间（在 AppArmor 限制用户命名空间的主机上，如 Debian 13 和 Ubuntu 24.04 及更高版本，`$apparmor` 还会选择代码块加载的会话 AppArmor 配置文件） |
+| `--security-opt systempaths=unconfined` | 在有两人或更多人的服务器上，会话会挂载它自己的 `/proc`；只要 Docker 覆盖着容器 `/proc` 中的条目，内核就会拒绝该挂载。没有此选项，这样的会话不会启动，拒绝信息会指出该选项。Docker 不再覆盖的路径由会话 AppArmor 配置文件拒绝（[测量结果](https://github.com/olivaresai/olivares/blob/main/SECURITY.md)） |
+| `--device /dev/net/tun` | 会话通往你网络的路由所需的 TUN 设备（镜像中的 pasta 为每个会话提供独立网络）；没有它，会话只能通过其代理访问 HTTP 和 HTTPS，经 SSH 的 Git 或你网络中的数据库无法连通 |
 | `-v olivares-data:/var/lib/olivares` | 持久化数据目录（参见 [§5](#5-运维须知)） |
+| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` 是从其他机器打开的地址。在容器内，服务器只能看到容器自身的名称和地址，因此它的证书、它显示的地址和它的通行密钥都以此设置为准：`hostname -f` 给出本主机的完整名称，与软件包显示的名称相同。如果通过其他名称访问服务器，请填写该名称，以及第一个 `-p` 发布的端口。 |
 | `-p 8443:8443` | 向**所有主机接口**发布 HTTPS（REST + web UI） |
 | `-p 8444:8444` | 向所有主机接口发布 gRPC（摄取 / ControlPlane API） |
 
@@ -134,7 +149,7 @@ docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
 
 curl -fsS -k -X POST https://127.0.0.1:8443/v1/setup \
   -H 'Content-Type: application/json' \
-  -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+  -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 ```
 
 `-k` 接受引擎在首次启动时签发的自签名证书；请通过反向代理
@@ -147,6 +162,8 @@ curl -fsS -k -X POST https://127.0.0.1:8443/v1/setup \
 以及与上文相同的加固标志：
 
 ```bash
+grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+  printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
 docker compose -f deploy/compose/docker-compose.yml up -d
 
 # Where the console answers, and whether first setup is still pending:
@@ -163,7 +180,9 @@ docker compose -f deploy/compose/docker-compose.yml down
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-基础文件将镜像默认设为 `docker.io/olivaresai/olivares:latest`（Docker Hub）；
+`printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称，与软件包显示的名称相同。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
+
+基础文件将镜像默认设为 <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release -->（Docker Hub）；
 若要进行可验证的生产部署，请在 `deploy/compose/.env` 中将 `OLIVARES_IMAGE`
 设为一个 digest 固定的引用（参见 [§8](#8-生产环境按-digest-固定)）。
 数据持久化在 `olivares-data` 卷中。
@@ -329,7 +348,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. 生产环境按 digest 固定
 
-可变 tag（<!-- release -->`:0.9`<!-- /release -->、`:latest`）用于评估。在生产环境中，请固定你所验证的
+可变 tag（<!-- release -->`:1.0.0`<!-- /release -->、`:latest`）用于评估。在生产环境中，请固定你所验证的
 **digest**——digest 不可变，且正是你签字确认过的东西：
 
 ```bash
@@ -344,5 +363,5 @@ OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
 
 对于横向扩展和多节点，请使用 `./business-chart` 中的 Helm chart，
 并按 digest 固定已发布的镜像。该 chart 的 OCI 发布未经验证（`publication-unverified`：从未从本仓库发布过，registry 一侧无法观测）。
-源 chart 命令参见[自托管 control plane](/how-to/self-hosting/)，
+源 chart 命令参见[自托管 Olivares AI](/how-to/self-hosting/)，
 完全断网站点参见[在 air-gapped 环境中安装](/how-to/air-gap-install/)。

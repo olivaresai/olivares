@@ -1,30 +1,101 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package sqlstore
 
 import (
-	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
-
-	"github.com/olivaresai/olivares/core/internal/store/dialect"
-	"github.com/olivaresai/olivares/core/store"
+	"time"
 )
 
-// guardBootVariants owns the compiled receipt histories for a boot verification.
-// Migration verification continues to use the immutable fresh walk.
+// guardEditionEntry is the compiled edition graph and receipt histories of one manifest,
+// paired with the owned copy of that manifest they were compiled from. The cache keys by
+// manifestDigest, which hashes stored SpecSHA256 values rather than every struct field, so
+// reflect.DeepEqual against the owned copy verifies an exact match before serving an entry.
+type guardEditionEntry struct {
+	manifest guardManifest
+	boot     *guardBootVariants
+}
+
+// guardEditionCache holds the compiled non-admission edition graphs and memoized receipt
+// histories a process asks about. Both are pure functions of the manifest derived from the
+// binary's registry; nothing read from a database is cached, and entries are released after
+// guardAdmissionKeep of inactivity so a long-running process returns the memory once opens stop.
+type guardEditionCache struct {
+	keep     time.Duration
+	mu       sync.Mutex
+	byDigest map[[32]byte]guardEditionEntry
+	idle     *time.Timer
+}
+
+var guardEditionCompiled = &guardEditionCache{keep: guardAdmissionKeep}
+
+func (c *guardEditionCache) get(current guardManifest) (*guardBootVariants, error) {
+	digest, err := current.manifestDigest()
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	cached, ok := c.byDigest[digest]
+	c.touch()
+	c.mu.Unlock()
+	if ok && reflect.DeepEqual(cached.manifest, current) {
+		return cached.boot, nil
+	}
+	own := current
+	own.Specs = cloneGuardSpecs(current.Specs)
+	graph, err := buildGuardEditionGraphFor(own)
+	if err != nil {
+		return nil, err
+	}
+	entry := guardEditionEntry{manifest: own, boot: &guardBootVariants{
+		graph: graph, variantsByEpoch: make(map[int64][]guardBootstrapReceiptVariant),
+	}}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cached, ok := c.byDigest[digest]; ok {
+		if reflect.DeepEqual(cached.manifest, current) {
+			return cached.boot, nil
+		}
+		return entry.boot, nil
+	}
+	if c.byDigest == nil {
+		c.byDigest = make(map[[32]byte]guardEditionEntry)
+	}
+	c.byDigest[digest] = entry
+	c.touch()
+	return entry.boot, nil
+}
+
+func (c *guardEditionCache) touch() {
+	if c.idle == nil {
+		c.idle = time.AfterFunc(c.keep, c.release)
+		return
+	}
+	c.idle.Reset(c.keep)
+}
+
+func (c *guardEditionCache) release() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.byDigest)
+}
+
+// guardBootVariants owns the compiled receipt histories of one edition-history
+// verification, at boot and in migrations alike: each edition's variants are derived once.
 type guardBootVariants struct {
 	graph           guardEditionGraph
 	variantsByEpoch map[int64][]guardBootstrapReceiptVariant
+	baseByEpoch     map[int64][]guardBootstrapReceiptVariant
 	// admission walks the post-module graph, which also holds the completed
 	// Community predecessors of a Business census.
 	admission bool
-	// mu guards variantsByEpoch for a boot shared by concurrent opens.
+	// mu guards variantsByEpoch and baseByEpoch for a boot shared by concurrent opens.
 	mu sync.Mutex
 }
 
@@ -46,6 +117,221 @@ func (b *guardBootVariants) variants(epoch int64) ([]guardBootstrapReceiptVarian
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.derive(epoch)
+}
+
+func (b *guardBootVariants) baseVariants(epoch int64, node guardEditionNode) ([]guardBootstrapReceiptVariant, error) {
+	b.mu.Lock()
+	if b.baseByEpoch != nil {
+		if base, ok := b.baseByEpoch[epoch]; ok {
+			b.mu.Unlock()
+			return base, nil
+		}
+	}
+	b.mu.Unlock()
+
+	base, err := guardBootstrapVariantsAtNode(node)
+	if err != nil {
+		return nil, err
+	}
+	for i := range base {
+		base[i].Receipts = slices.Clip(base[i].Receipts)
+	}
+	base = slices.Clip(base)
+
+	b.mu.Lock()
+	if b.baseByEpoch == nil {
+		b.baseByEpoch = make(map[int64][]guardBootstrapReceiptVariant)
+	}
+	if cached, ok := b.baseByEpoch[epoch]; ok {
+		b.mu.Unlock()
+		return cached, nil
+	}
+	b.baseByEpoch[epoch] = base
+	b.mu.Unlock()
+	return base, nil
+}
+
+// classifyActual finds every compiled variant at epoch (or seal-eligible
+// predecessor) whose receipts match actual. When no variant matches, it falls
+// back to the full compiled expansion to report every variant difference.
+func (b *guardBootVariants) classifyActual(epoch int64, actual []guardReceipt) ([]guardBootstrapReceiptVariant, []string, error) {
+	matcher := b.newActualMatcher(actual)
+	matches, err := b.collectMatchingVariants(epoch, actual, matcher.forEpoch)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(matches) > 0 {
+		return matches, nil, nil
+	}
+	// Only expand every combinatorial variant when constructing an invalid-history diagnostic.
+	variants, err := b.variants(epoch)
+	if err != nil {
+		return nil, nil, err
+	}
+	differences := make([]string, 0, len(variants))
+	for _, variant := range variants {
+		differences = append(differences, fmt.Sprintf("%s/path-%s: %s",
+			variant.State, variant.Path, guardBootstrapReceiptSetDifference(actual, variant.Receipts)))
+	}
+	for _, parent := range b.parentEpochs(epoch) {
+		edge, eerr := b.edge(parent, epoch)
+		if eerr != nil {
+			return nil, nil, eerr
+		}
+		sources, serr := b.variants(parent)
+		if serr != nil {
+			return nil, nil, serr
+		}
+		for _, source := range sources {
+			if !guardEditionSealEligible(edge, source) {
+				continue
+			}
+			differences = append(differences, fmt.Sprintf("predecessor-%d/path-%s: %s",
+				parent, source.Path, guardBootstrapReceiptSetDifference(actual, source.Receipts)))
+		}
+	}
+	return nil, differences, nil
+}
+
+func (b *guardBootVariants) collectMatchingVariants(
+	epoch int64,
+	actual []guardReceipt,
+	fetch func(int64) ([]guardBootstrapReceiptVariant, error),
+) ([]guardBootstrapReceiptVariant, error) {
+	variants, err := fetch(epoch)
+	if err != nil {
+		return nil, err
+	}
+	var matches []guardBootstrapReceiptVariant
+	for _, variant := range variants {
+		if guardBootstrapReceiptSetDifference(actual, variant.Receipts) == "" {
+			matches = append(matches, variant)
+		}
+	}
+	for _, parent := range b.parentEpochs(epoch) {
+		edge, eerr := b.edge(parent, epoch)
+		if eerr != nil {
+			return nil, eerr
+		}
+		sources, serr := fetch(parent)
+		if serr != nil {
+			return nil, serr
+		}
+		for _, source := range sources {
+			if !guardEditionSealEligible(edge, source) {
+				continue
+			}
+			if guardBootstrapReceiptSetDifference(actual, source.Receipts) == "" {
+				source.State = guardEditionReceiptsPredecessor
+				matches = append(matches, source)
+			}
+		}
+	}
+	return matches, nil
+}
+
+type guardActualVariantMatcher struct {
+	boot      *guardBootVariants
+	actualIDs map[[32]byte]struct{}
+	maxLen    int
+	empty     [32]byte
+	memo      map[int64][]guardBootstrapReceiptVariant
+}
+
+func (b *guardBootVariants) newActualMatcher(actual []guardReceipt) *guardActualVariantMatcher {
+	actualIDs := make(map[[32]byte]struct{}, len(actual))
+	for i := range actual {
+		actualIDs[actual[i].ReceiptID] = struct{}{}
+	}
+	return &guardActualVariantMatcher{
+		boot:      b,
+		actualIDs: actualIDs,
+		maxLen:    len(actual),
+		memo:      make(map[int64][]guardBootstrapReceiptVariant),
+	}
+}
+
+func (m *guardActualVariantMatcher) allPresent(receipts []guardReceipt) bool {
+	if len(receipts) > m.maxLen {
+		return false
+	}
+	for i := range receipts {
+		if _, ok := m.actualIDs[receipts[i].ReceiptID]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (m *guardActualVariantMatcher) forEpoch(epoch int64) ([]guardBootstrapReceiptVariant, error) {
+	m.boot.mu.Lock()
+	if cached, ok := m.boot.variantsByEpoch[epoch]; ok {
+		m.boot.mu.Unlock()
+		return cached, nil
+	}
+	m.boot.mu.Unlock()
+
+	if len(m.memo) == 0 {
+		empty, err := emptyRetainedDigest()
+		if err != nil {
+			return nil, err
+		}
+		m.empty = empty
+	}
+	return m.derive(epoch)
+}
+
+func (m *guardActualVariantMatcher) derive(epoch int64) ([]guardBootstrapReceiptVariant, error) {
+	if variants, ok := m.memo[epoch]; ok {
+		return variants, nil
+	}
+	node, ok := m.boot.graph.node(epoch)
+	if !ok {
+		return nil, fmt.Errorf("%w: edition %d is not in this graph", ErrGuardManifestNoEdge, epoch)
+	}
+	base, err := m.boot.baseVariants(epoch, node)
+	if err != nil {
+		return nil, err
+	}
+	var variants []guardBootstrapReceiptVariant
+	for _, candidate := range base {
+		if m.allPresent(candidate.Receipts) {
+			variants = append(variants, candidate)
+		}
+	}
+	for _, parent := range m.boot.parentEpochs(epoch) {
+		edge, eerr := m.boot.edge(parent, epoch)
+		if eerr != nil {
+			return nil, eerr
+		}
+		sources, serr := m.derive(parent)
+		if serr != nil {
+			return nil, serr
+		}
+		for _, source := range sources {
+			if len(source.Receipts)+1 > m.maxLen || !guardEditionSealEligible(edge, source) {
+				continue
+			}
+			seal, sealErr := guardEditionTransitionSeal(edge, 0, m.empty, source.TerminalReceiptID)
+			if sealErr != nil {
+				return nil, sealErr
+			}
+			if _, ok := m.actualIDs[seal.ReceiptID]; !ok {
+				continue
+			}
+			variants = append(variants, guardBootstrapReceiptVariant{
+				State:             guardEditionReceiptsSealed,
+				Receipts:          append(append([]guardReceipt(nil), source.Receipts...), seal),
+				Path:              source.Path + guardEditionPath(">") + guardEditionPath(strconv.FormatInt(epoch, 10)),
+				CompletedV7:       true,
+				CompletedV9:       source.CompletedV9 || node.Membership.has(guardDeltaAccessEvidence),
+				TerminalReceiptID: seal.ReceiptID,
+				Epoch:             epoch,
+			})
+		}
+	}
+	m.memo[epoch] = variants
+	return variants, nil
 }
 
 func (b *guardBootVariants) derive(epoch int64) ([]guardBootstrapReceiptVariant, error) {
@@ -101,156 +387,4 @@ func (b *guardBootVariants) derive(epoch int64) ([]guardBootstrapReceiptVariant,
 	variants = slices.Clip(variants)
 	b.variantsByEpoch[epoch] = variants
 	return variants, nil
-}
-
-// classifyGuardBootReceiptVariant keeps the migration classifier's exact checks,
-// but shares the compiled variants between its current and predecessor walks.
-func classifyGuardBootReceiptVariant(
-	ctx context.Context,
-	q guardEditionQuerier,
-	dia dialect.Dialect,
-	current guardManifest,
-) (guardBootstrapReceiptVariant, []guardReceipt, error) {
-	actual, err := readGuardBootstrapReceiptHistory(ctx, q, dia)
-	if err != nil {
-		return guardBootstrapReceiptVariant{}, nil, err
-	}
-	accept := func(variant guardBootstrapReceiptVariant) (guardBootstrapReceiptVariant, []guardReceipt, error) {
-		if err := verifyGuardBootstrapReceiptClaims(actual, current.Format); err != nil {
-			return guardBootstrapReceiptVariant{}, nil, err
-		}
-		if err := verifyGuardReceiptRolloutChains(ctx, q, dia); err != nil {
-			return guardBootstrapReceiptVariant{}, nil, err
-		}
-		return variant, actual, nil
-	}
-	graph, err := guardEditionGraphFor(current)
-	if err != nil {
-		return guardBootstrapReceiptVariant{}, nil, err
-	}
-	boot := guardBootVariants{graph: graph, variantsByEpoch: make(map[int64][]guardBootstrapReceiptVariant)}
-	variants, err := boot.variants(current.CodeEpoch)
-	if err != nil {
-		return guardBootstrapReceiptVariant{}, nil, err
-	}
-	var differences []string
-	var matches []guardBootstrapReceiptVariant
-	for _, variant := range variants {
-		if diff := guardBootstrapReceiptSetDifference(actual, variant.Receipts); diff == "" {
-			matches = append(matches, variant)
-		} else {
-			differences = append(differences, fmt.Sprintf("%s/path-%s: %s", variant.State, variant.Path, diff))
-		}
-	}
-	// PREDECESSOR HISTORIES: the database is standing at one of the compiled parents and
-	// has not crossed the last edge. Every parent is enumerated and named, because with
-	// more than one of them "the predecessor" is not a fact.
-	for _, parent := range graph.parentEpochs(current.CodeEpoch) {
-		edge, eerr := graph.edge(parent, current.CodeEpoch)
-		if eerr != nil {
-			return guardBootstrapReceiptVariant{}, nil, eerr
-		}
-		sources, serr := boot.variants(parent)
-		if serr != nil {
-			return guardBootstrapReceiptVariant{}, nil, serr
-		}
-		for _, source := range sources {
-			if !guardEditionSealEligible(edge, source) {
-				continue
-			}
-			if diff := guardBootstrapReceiptSetDifference(actual, source.Receipts); diff == "" {
-				source.State = guardEditionReceiptsPredecessor
-				matches = append(matches, source)
-			} else {
-				differences = append(differences, fmt.Sprintf("predecessor-%d/path-%s: %s", parent, source.Path, diff))
-			}
-		}
-	}
-	switch len(matches) {
-	case 1:
-		return accept(matches[0])
-	case 0:
-		return guardBootstrapReceiptVariant{}, nil, fmt.Errorf("%w: bootstrap history is not an exact compiled current, predecessor, or transitioned variant (%s)",
-			ErrGuardBootstrapReceiptsInvalid, strings.Join(differences, "; "))
-	default:
-		names := make([]string, 0, len(matches))
-		for _, m := range matches {
-			names = append(names, fmt.Sprintf("%s/path-%s", m.State, m.Path))
-		}
-		return guardBootstrapReceiptVariant{}, nil, fmt.Errorf(
-			"%w: the bootstrap receipt history matches %d compiled variants (%s); an ambiguous history is not an authorisation",
-			ErrGuardManifestNoEdge, len(matches), strings.Join(names, ", "))
-	}
-}
-
-// verifyGuardBootEditionHistory is the boot selector. The migration selector in
-// guardplane.go stays immutable; both selectors still re-read every durable fact.
-func verifyGuardBootEditionHistory(
-	ctx context.Context,
-	q guardEditionQuerier,
-	dia dialect.Dialect,
-	current guardManifest,
-) (guardEditionHistory, error) {
-	if err := requireCompleteGuardCurrentEdition(current); err != nil {
-		return guardEditionHistory{}, err
-	}
-	graph, err := guardEditionGraphFor(current)
-	if err != nil {
-		return guardEditionHistory{}, err
-	}
-	if err := verifyGuardControlPlaneShape(ctx, q, dia); err != nil {
-		return guardEditionHistory{}, err
-	}
-	receiptVariant, _, err := classifyGuardBootReceiptVariant(ctx, q, dia, current)
-	if err != nil {
-		return guardEditionHistory{}, err
-	}
-	if err := verifyGuardControlPlaneCatalog(ctx, q, dia, current.Format); err != nil {
-		return guardEditionHistory{}, err
-	}
-	inventory, err := classifyGuardEditionInventory(ctx, q, dia, current)
-	if err != nil {
-		return guardEditionHistory{}, err
-	}
-	if len(graph.parentEpochs(current.CodeEpoch)) == 0 {
-		return guardEditionHistory{}, fmt.Errorf("%w: epoch %d has no compiled edition edge",
-			ErrGuardManifestNoEdge, current.CodeEpoch)
-	}
-	gateSelection, err := classifyGuardEditionGate(ctx, q, dia, current, graph, inventory.Revision, inventory.Retained)
-	if err != nil {
-		return guardEditionHistory{}, err
-	}
-	kind, err := correlateGuardEditionHistory(dia.Name(), receiptVariant.State, inventory.State, gateSelection.State)
-	if err != nil {
-		return guardEditionHistory{}, err
-	}
-	if receiptVariant.Path != inventory.Path {
-		return guardEditionHistory{}, fmt.Errorf("%w: receipt history follows lineage %s while inventory follows lineage %s; no transition writes that cross-product",
-			ErrGuardManifestNoEdge, receiptVariant.Path, inventory.Path)
-	}
-	// The three projections must also agree about WHICH compiled parent they stand on.
-	// Path equality already implies it for receipts and inventory; the gate is read from
-	// a different stream, so its parent is compared explicitly rather than assumed.
-	parentEpoch := inventory.ParentEpoch
-	if gateSelection.State == guardEditionGatePredecessor && gateSelection.ParentEpoch != parentEpoch {
-		return guardEditionHistory{}, fmt.Errorf("%w: the gate stream stands on edition %d while receipts and inventory stand on %d",
-			ErrGuardManifestNoEdge, gateSelection.ParentEpoch, parentEpoch)
-	}
-	if kind == guardEditionHistoryPredecessor && receiptVariant.CompletedV7 {
-		kind = guardEditionHistoryPredecessorV7
-	}
-	if dia.Name() == store.EnginePostgres &&
-		(kind == guardEditionHistoryPredecessor || kind == guardEditionHistoryPredecessorV7 ||
-			kind == guardEditionHistoryTransitioned) {
-		if err := verifyGuardHistoricalGatePath(ctx, q, dia, graph, parentEpoch,
-			receiptVariant.Path, inventory.Revision, inventory.Retained); err != nil {
-			return guardEditionHistory{}, err
-		}
-	}
-	return guardEditionHistory{
-		Kind: kind, Revision: inventory.Revision, Retained: inventory.Retained,
-		Gate: gateSelection.Gate, GateState: gateSelection.State,
-		Path: receiptVariant.Path, TerminalReceiptID: receiptVariant.TerminalReceiptID,
-		ParentEpoch: parentEpoch, CompletedV9: receiptVariant.CompletedV9,
-	}, nil
 }

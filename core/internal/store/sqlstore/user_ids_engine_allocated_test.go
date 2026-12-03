@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -70,8 +69,8 @@ func TestUserIDsAreEngineAllocatedAndUsersAreNeverDeleted(t *testing.T) {
 	}
 
 	t.Run("no production path writes a user row under a chosen id", func(t *testing.T) {
-		_, self, _, _ := runtime.Caller(0)
-		dir := filepath.Dir(self)
+		// The package directory the test runs in, not the path the binary was compiled at.
+		dir := "."
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -108,7 +107,7 @@ func TestUserIDsAreEngineAllocatedAndUsersAreNeverDeleted(t *testing.T) {
 				})
 				// The one engine-owned allocation: Users().Create picks the id itself
 				// and writes the account's authority row under the same id.
-				if usesUsers && withID && !(name == "userauthority_writer.go" && fn.Name.Name == "Create") {
+				if usesUsers && withID && (name != "userauthority_writer.go" || fn.Name.Name != "Create") {
 					t.Errorf("%s: %s writes a user row with a chosen id", name, fn.Name.Name)
 				}
 			}

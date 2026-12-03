@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,7 +22,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_AUDIT_ARCHIVE_*\n" +
 	"    Family prefix for the audit archive settings listed above.\n" +
 	"  OLIVARES_AUDIT_ARCHIVE_CONFIG\n" +
-	"    Path to the JSON settings for the Business Regulated Operations `s3archive` sink. Secret-bearing, so it is a file rather than a value.\n" +
+	"    Path to the JSON settings for the Olivares AI Business Regulated Operations `s3archive` sink. Secret-bearing, so it is a file rather than a value.\n" +
 	"  OLIVARES_AUDIT_ARCHIVE_DIR\n" +
 	"    Root directory for the `dir` archive sink.\n" +
 	"  OLIVARES_AUDIT_ARCHIVE_INTERVAL\n" +
@@ -32,17 +32,17 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_AUDIT_ARCHIVE_SEGMENT_EVENTS\n" +
 	"    How many events a sealed archive segment holds before the next one is started.\n" +
 	"  OLIVARES_AUDIT_ARCHIVE_SINK\n" +
-	"    Where sealed audit segments are archived: unset for off, `dir` for a local directory, `s3archive` for object storage in Business Regulated Operations.\n" +
+	"    Where sealed audit segments are archived: unset for off, `dir` for a local directory, `s3archive` for object storage in Olivares AI Business Regulated Operations.\n" +
 	"  OLIVARES_AUDIT_LEGALHOLD_INTERVAL\n" +
 	"    How often the long-horizon legal-hold sweep runs, as a Go duration.\n" +
 	"  OLIVARES_AUDIT_LEGALHOLD_RECONCILE\n" +
-	"    Boolean switch, not a file path, for the long-horizon legal-hold reconciler that places object-lock legal holds on the archived audit segments of tenants under an active legal hold. Read only by the Business edition (Regulated Operations), when the engine starts; a change takes effect after a restart. Only a value `strconv.ParseBool` accepts as true, such as `true` or `1`, turns it on; unset, false and unparsable values leave it off without an error. It also stays off unless the audit archive is configured on a sink that can place object-lock legal holds.\n" +
+	"    Boolean switch, not a file path, for the long-horizon legal-hold reconciler that places object-lock legal holds on the archived audit segments of tenants under an active legal hold. Read only by the Olivares AI Business edition (Regulated Operations), when the engine starts; a change takes effect after a restart. Only a value `strconv.ParseBool` accepts as true, such as `true` or `1`, turns it on; unset, false and unparsable values leave it off without an error. It also stays off unless the audit archive is configured on a sink that can place object-lock legal holds.\n" +
 	"  OLIVARES_AUDIT_META_BLINDING\n" +
 	"    Whether audit metadata commitments are written blinded, and how strictly that is required.\n" +
 	"  OLIVARES_AUDIT_SIGNING_KEY\n" +
-	"    Audit checkpoint signing key, inline. Prefer the file form so the key never sits in a process environment.\n" +
+	"    The Ed25519 key that signs every audit event, inline: a PKCS#8 PEM or the base64 of the 64-byte key. Prefer the file form so the key never sits in a process environment.\n" +
 	"  OLIVARES_AUDIT_SIGNING_KEY_FILE\n" +
-	"    Path to the audit checkpoint signing key. This is the operator-held form.\n" +
+	"    Path to the operator-held Ed25519 key that signs every audit event: a PKCS#8 PEM (`openssl genpkey -algorithm ed25519 -out <file>`) or the base64 of the 64-byte key, readable by the service account and not by others (0640 root:olivares or 0600 olivares). Keep a copy with the backups: a restore needs it.\n" +
 	"  OLIVARES_AUDIT_SIGNING_KEY_WRAPPED_FILE\n" +
 	"    Path to the audit signing key wrapped by a key management service, unwrapped at boot.\n" +
 	"  OLIVARES_AUDIT_SPOOL_MAX_BYTES\n" +
@@ -70,7 +70,9 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_CATALOG_SIGNING_KEY_WRAPPED_FILE\n" +
 	"    Path to the catalog signing key wrapped by a key management service.\n" +
 	"  OLIVARES_CIRCUIT_BREAKER_CONFIG\n" +
-	"    Boolean switch, not a file path despite the `_CONFIG` suffix, for the runtime circuit breaker; its per-tenant rules are not set here. Read only by the Business edition (AI Runtime Security), when the engine starts; a change takes effect after a restart. Unset or a `strconv.ParseBool` false value leaves the breaker off. A value that is not a boolean is logged as an error and also leaves it off. A true value turns it on when module data is available; otherwise a warning is logged and it stays off.\n" +
+	"    Boolean switch, not a file path despite the `_CONFIG` suffix, for the runtime circuit breaker; its per-tenant rules are not set here. Read only by the Olivares AI Business edition (AI Runtime Security), when the engine starts; a change takes effect after a restart. Unset or a `strconv.ParseBool` false value leaves the breaker off. A value that is not a boolean is logged as an error and also leaves it off. A true value turns it on when module data is available; otherwise a warning is logged and it stays off.\n" +
+	"  OLIVARES_CI_TRUST_CONFIG\n" +
+	"    Path to the JSON file of CI trust rules (at most 1 MiB, not writable by group or others) that lets a CI job exchange its platform's OIDC token for a short-lived token at POST /v1/auth/ci/token. Read only by Olivares AI Business (Identity & Scale), when the engine starts; a change takes effect after a restart. Unset leaves the route off; set but unusable, the exchange answers 503.\n" +
 	"  OLIVARES_CLAUDE_ADMIN_ACTUATOR_CONFIG\n" +
 	"    Path to the JSON configuration of the administrative actuator that applies changes at the model provider.\n" +
 	"  OLIVARES_CLAUDE_ADMIN_KEY\n" +
@@ -104,31 +106,39 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_CODEX_HOOK_URL\n" +
 	"    Base URL of the enforcement point the Codex hook client calls.\n" +
 	"  OLIVARES_COMMUNICATION_ACTIVATION\n" +
-	"    REQUESTED K3 communication activation (`on` or `off`; default off), parsed at boot by cmd/olivares/communicationcomposition.go. `on` binds the local outbox pump witness and enables the dual runtime credential posture before the first leadership election; whether a communication credential can actually be minted is decided per launch from the EFFECTIVE readiness conjunction (store proof, sealer, directory resolver, permissions, pump), never from this flag alone. `on` needs both keyring files below; when either is not declared, cannot be opened or does not load, boot continues with K3 OFF and the cause visible (composition log, pump lane verdict `custody_unavailable`, non-effective readiness) while core, K1 and K2 serve. Only an unrecognized value is a configuration error.\n" +
+	"    REQUESTED K3 communication activation (`on` or `off`; default off), read at boot only by Olivares AI Engineer and Olivares AI Business; a Community binary logs once that the variable is ignored. `on` binds the local outbox pump witness and enables the dual runtime credential posture before the first leadership election; whether a communication credential can actually be minted is decided per launch from the EFFECTIVE readiness conjunction (store proof, sealer, directory resolver, permissions, pump), never from this flag alone. `on` needs both keyring files below; when either is not declared, cannot be opened or does not load, boot continues with K3 OFF and the cause visible (composition log, pump lane verdict `custody_unavailable`, non-effective readiness) while core, K1 and K2 serve. Only an unrecognized value is a configuration error.\n" +
 	"  OLIVARES_COMMUNICATION_CONTENT_KEYRING_FILE\n" +
 	"    Path to the JSON keyring the communication content sealer loads at boot (cmd/olivares/boot.go). Secret-bearing, so it is a file rather than a value: sealed message bodies are verified against the keys it carries, and an engine started without it cannot open content sealed by a peer that had one.\n" +
 	"  OLIVARES_COMMUNICATION_CURSOR_KEYRING_FILE\n" +
-	"    Path to the JSON keyring (`olivares.communication-cursor-keyring.v1`) that signs and verifies inbox cursor navigation tokens, loaded at boot through the same custody mechanism as the content keyring (cmd/olivares/communicationcursorkeyring.go). Secret-bearing, so it is a file rather than a value; a rotated-out key marked `retired_at` keeps verifying for the token retention window and is dropped afterwards, and a restart never mints a fresh key.\n" +
+	"    Path to the JSON keyring (`olivares.communication-cursor-keyring.v1`) that signs and verifies inbox cursor navigation tokens, loaded at boot through the same custody mechanism as the content keyring. Read only by Olivares AI Engineer and Olivares AI Business; a Community binary logs once that the variable is ignored. Secret-bearing, so it is a file rather than a value; a rotated-out key marked `retired_at` keeps verifying for the token retention window and is dropped afterwards, and a restart never mints a fresh key.\n" +
 	"  OLIVARES_COMMUNICATION_TOKEN\n" +
 	"    The session's own communication credential, injected by the session launcher and read by message commands. Reserved on the launch path; operators must not supply it. Its value is always redacted.\n" +
 	"  OLIVARES_COMPUTER_USE_CONFIG\n" +
-	"    Path to the JSON policy file of the computer-use gate. Read only by the Business edition (AI Runtime Security). Unset leaves the gate off; a file that cannot be read or parsed makes it deny all computer use until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON policy file of the computer-use gate. Read only by the Olivares AI Business edition (AI Runtime Security). Unset leaves the gate off; a file that cannot be read or parsed makes it deny all computer use until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_CONFIG_STRICT\n" +
 	"    Set to `1` to make `olivares config effective` and `config validate` reject any unrecognized `OLIVARES_*` key.\n" +
+	"  OLIVARES_CONSOLE_APPROVED_PORT\n" +
+	"    Server image only, written by the root console-port step for the product service: the console port the step labeled and opened for this start. The engine serves it only when it matches the saved port; otherwise it keeps the port in force. Not an operator setting.\n" +
+	"  OLIVARES_CONSOLE_IN_FORCE\n" +
+	"    Server image only, written by the root console-port step: the console port that was labeled and open before this start, which the engine keeps serving when the requested port was refused. Not an operator setting.\n" +
+	"  OLIVARES_CONSOLE_PORT_OPERATION\n" +
+	"    Server image only, written by the root console-port step: the identifier of the port change it applied for this start, which the engine checks against the step's own unit before it serves a new port. Not an operator setting.\n" +
+	"  OLIVARES_CONSOLE_PORT_REFUSAL\n" +
+	"    Server image only, written by the root console-port step: why a requested console port was refused (base64), shown in Settings › Server address while the console keeps its port. Not an operator setting.\n" +
 	"  OLIVARES_CONTENT_FIREWALL_CONFIG\n" +
-	"    Path to the JSON policy file of the content firewall that inspects inference traffic in the inline proxy. Read only by the Business edition (AI Runtime Security). Unset leaves that inspection off; a file that cannot be read or parsed makes the firewall deny every request it inspects until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON policy file of the content firewall that inspects inference traffic in the inline proxy. Read only by the Olivares AI Business edition (AI Runtime Security). Unset leaves that inspection off; a file that cannot be read or parsed makes the firewall deny every request it inspects until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_CONTEXT_MAX_TOKENS\n" +
 	"    Upper bound on the context a governed session may assemble, in tokens.\n" +
 	"  OLIVARES_CONTEXT_STRATEGY\n" +
 	"    Which strategy assembles a governed session's context when the bound is reached.\n" +
 	"  OLIVARES_CREDENTIAL_MINTER_CONFIG\n" +
-	"    Path to the JSON configuration of the per-server upstream credential minter (RFC 8693 token exchange) of the MCP gateway. Secret-bearing, so it is a file rather than a value. Read by the Enterprise edition when the engine starts and builds the gateway for an upstream URL. Unset keeps the static upstream credential; a file that cannot be read or parsed denies every upstream credential until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON configuration of the per-server upstream credential minter (RFC 8693 token exchange) of the MCP gateway. Secret-bearing, so it is a file rather than a value. Under an Olivares AI Enterprise contract, the licensed engine reads this file at startup when it builds the gateway for an upstream URL. Unset keeps the static upstream credential; a file that cannot be read or parsed denies every upstream credential until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_DATA_DIR\n" +
 	"    Data directory used when `--data-dir` is not given: audit signing key, TLS material and, for SQLite, the store file.\n" +
 	"  OLIVARES_DB_MAX_CONNS\n" +
 	"    Upper bound on pooled database connections. Unset leaves the driver default.\n" +
 	"  OLIVARES_DECOY_CREDENTIALS_CONFIG\n" +
-	"    Path to the JSON file that turns on decoy credentials: credential-shaped files with random per-session values planted in a session home, and a high-severity finding when a tool call names one or a request carries its value. Read only by the Business edition (AI Runtime Security). The file may be `{}`; `stop_session` makes a touch deny the call and end the session. Unset leaves the control off; a file that cannot be read or parsed makes launches refuse to start until it is fixed and the engine is restarted.\n" +
+	"    Path to the JSON file that turns on decoy credentials: credential-shaped files with random per-session values planted in a session home, and a high-severity finding when a tool call names one or a request carries its value. Read only by the Olivares AI Business edition (AI Runtime Security). The file may be `{}`; `stop_session` makes a touch deny the call and end the session. Unset leaves the control off; a file that cannot be read or parsed makes launches refuse to start until it is fixed and the engine is restarted.\n" +
 	"  OLIVARES_DEPLOY_EXECUTOR_CONFIG\n" +
 	"    Path to the JSON configuration of the executor that applies deployment changes.\n" +
 	"  OLIVARES_DR_KEK_FILE\n" +
@@ -158,7 +168,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_DURABLE_BUS_CONFIG\n" +
 	"    Path to the JSON configuration of the durable bus, for at-least-once delivery across replicas.\n" +
 	"  OLIVARES_ELICITATION_MEDIATOR_CONFIG\n" +
-	"    Path to the JSON policy file of the MCP elicitation mediator. Read only by the Business edition (AI Runtime Security). Unset leaves mediation off; a file that cannot be read or parsed makes the mediator deny every elicitation until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON policy file of the MCP elicitation mediator. Read only by the Olivares AI Business edition (AI Runtime Security). Unset leaves mediation off; a file that cannot be read or parsed makes the mediator deny every elicitation until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_EMBEDDINGS_*\n" +
 	"    Family prefix from which the per-provider embeddings keys are built, by appending the provider name and then the setting.\n" +
 	"  OLIVARES_EMBEDDINGS_BASE_URL\n" +
@@ -254,9 +264,9 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_GUARDIAN_SWEEP_INTERVAL\n" +
 	"    How often the guardian sweep runs, as a Go duration. `0` disables it.\n" +
 	"  OLIVARES_HA_LEADER_GATE\n" +
-	"    Set to `1` to make background loops run only on the elected leader, so a multi-replica deployment does not run them twice. Business edition only: a Community binary with this set refuses to start and names Business.\n" +
+	"    Set to `1` to make background loops run only on the elected leader, so a multi-replica deployment does not run them twice. Olivares AI Business edition only: a Community binary with this set refuses to start and names Olivares AI Business.\n" +
 	"  OLIVARES_HA_LEADER_LABEL\n" +
-	"    Label this replica publishes when it holds leadership, so an operator can route to the leader. Business edition only: a Community binary with this set refuses to start and names Business.\n" +
+	"    Label this replica publishes when it holds leadership, so an operator can route to the leader. Olivares AI Business edition only: a Community binary with this set refuses to start and names Olivares AI Business.\n" +
 	"  OLIVARES_HITL_CONFIG\n" +
 	"    Path to the JSON configuration of the human-in-the-loop review path.\n" +
 	"  OLIVARES_HOOK_FIREWALL_CONFIG\n" +
@@ -277,8 +287,10 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Token the Claude Code hook client presents to the enforcement point.\n" +
 	"  OLIVARES_HOOK_PEP_URL\n" +
 	"    Base URL of the enforcement point the Claude Code hook client calls.\n" +
+	"  OLIVARES_IMAGE_PORT_HANDOFF\n" +
+	"    Server image only, set to `1` by the product unit's drop-in: the engine takes its console port from the root console-port step's approval instead of binding the saved port itself. Ignored in a container and outside the image.\n" +
 	"  OLIVARES_INCIDENTLOOP_CONFIG\n" +
-	"    Path to the JSON configuration of the incident close-the-loop subscriber. Read by the Business edition.\n" +
+	"    Path to the JSON configuration of the incident close-the-loop subscriber. Read by the Olivares AI Business edition.\n" +
 	"  OLIVARES_INFERENCE_PROXY_CONFIG\n" +
 	"    Path to the JSON configuration of the governed inference proxy.\n" +
 	"  OLIVARES_INGEST_TOKEN\n" +
@@ -288,7 +300,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_INVITE_MAIL_DESTINATION\n" +
 	"    Name of the email destination in the notification file, scoped to no tenant, that invitations are mailed through. Without it, and without a declared console address, invite mode is unavailable.\n" +
 	"  OLIVARES_KEY_CUSTODY\n" +
-	"    Business edition only. Custody posture required of the audit signing key: whether a raw on-disk key is accepted or a wrapped one is demanded. Community refuses to run with `byok` or `cmek`; unset is valid in every edition.\n" +
+	"    Olivares AI Business edition only. Custody posture required of the audit signing key: whether a raw on-disk key is accepted or a wrapped one is demanded. Community refuses to run with `byok` or `cmek`; unset is valid in every edition.\n" +
 	"  OLIVARES_KEY_WRAP*\n" +
 	"    Family stem naming the key management backend that wraps signing keys.\n" +
 	"  OLIVARES_KEY_WRAP_*\n" +
@@ -314,31 +326,31 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_KEY_WRAP_OLD\n" +
 	"    Previous key management backend during a rewrap migration, so keys wrapped by it can still be unwrapped.\n" +
 	"  OLIVARES_LEDGER_CUSTODY\n" +
-	"    Business edition only. Custody posture required of the ledger checkpoint signer, the ledger counterpart of the audit key posture. Community refuses to run with `hyok`; unset is valid in every edition.\n" +
+	"    Olivares AI Business edition only. Custody posture required of the ledger checkpoint signer, the ledger counterpart of the audit key posture. Community refuses to run with `hyok`; unset is valid in every edition.\n" +
 	"  OLIVARES_LEDGER_KMS_*\n" +
-	"    Business edition only. Family prefix from which the per-backend ledger signer keys are built.\n" +
+	"    Olivares AI Business edition only. Family prefix from which the per-backend ledger signer keys are built.\n" +
 	"  OLIVARES_LEDGER_KMS_AWS_KEY_ID\n" +
-	"    Business edition only. Key identifier in AWS KMS. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Key identifier in AWS KMS. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_AWS_REGION\n" +
-	"    Business edition only. Region of the AWS KMS key. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Region of the AWS KMS key. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_AWS_SIGNING_ALG\n" +
-	"    Business edition only. Signing algorithm requested from AWS KMS. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Signing algorithm requested from AWS KMS. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_AZURE_KEY_NAME\n" +
-	"    Business edition only. Key name in Azure Key Vault. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Key name in Azure Key Vault. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_AZURE_KEY_VERSION\n" +
-	"    Business edition only. Key version in Azure Key Vault. Unset uses the current version. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Key version in Azure Key Vault. Unset uses the current version. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_AZURE_TOKEN\n" +
-	"    Business edition only. Token used against Azure Key Vault. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Token used against Azure Key Vault. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_AZURE_VAULT_URL\n" +
-	"    Business edition only. Azure Key Vault URL. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Azure Key Vault URL. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_GCP_KEY\n" +
-	"    Business edition only. Fully qualified key version name in Google Cloud KMS. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Fully qualified key version name in Google Cloud KMS. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_GCP_TOKEN\n" +
-	"    Business edition only. Token used against Google Cloud KMS. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Token used against Google Cloud KMS. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_GCP_TOKEN_FILE\n" +
-	"    Business edition only. Path to the file holding the token used against Google Cloud KMS. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Path to the file holding the token used against Google Cloud KMS. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_SIGNER\n" +
-	"    Business edition only. Off-box checkpoint signer to use: which key management backend signs audit checkpoints instead of a local key. Community refuses to run with any value except unset, `on-box` or `ed25519`.\n" +
+	"    Olivares AI Business edition only. Off-box checkpoint signer to use: which key management backend signs audit checkpoints instead of a local key. Community refuses to run with any value except unset, `on-box` or `ed25519`.\n" +
 	"  OLIVARES_LICENSE\n" +
 	"    License document itself, inline, for deployments that cannot mount a file.\n" +
 	"  OLIVARES_LICENSE_PATH\n" +
@@ -350,7 +362,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_LOGIN_ENFORCEMENT\n" +
 	"    Break-glass switch, not a file path, for login enforcement (require-SSO and the login IP allow-list). Read by every build when the engine starts; a change takes effect after a restart. `off`, `0`, `false`, `no` or `disabled`, in any letter case and ignoring surrounding whitespace, selects the operator break-glass; unset or any other value leaves enforcement to the posture stored through the console. A build that links the enforcement component then stops enforcing that posture regardless of what is stored, and logs a warning. A build that does not link it records the same deliberate selection: the engine skips the startup refusal it would otherwise make when this deployment has enforcement history and a posture configured, and appends a durable operator-recovery event when the node is promoted.\n" +
 	"  OLIVARES_LOGIN_TRUSTED_PROXIES\n" +
-	"    Comma-separated IPv4/IPv6 proxy CIDRs trusted to supply X-Forwarded-For for the password-login throttle address only. Empty trusts none. The --login-trusted-proxies flag takes precedence, including an explicit empty value. Invalid CIDRs or empty list entries refuse startup. Read once at startup; policy, session and audit keep the transport peer. See docs/SECURITY-HARDENING.md for the 8192-byte and 64-entry request bounds.\n" +
+	"    Comma-separated IPv4/IPv6 proxy CIDRs trusted to supply X-Forwarded-For for the password-login throttle address, and X-Forwarded-Host and X-Forwarded-Proto for the address a request came to (passkey relying party, step-up default, same-origin check, links). Empty trusts none: those headers from any other peer are ignored. The --login-trusted-proxies flag takes precedence, including an explicit empty value. Invalid CIDRs or empty list entries refuse startup. Read once at startup; policy, session and audit keep the transport peer. See docs/SECURITY-HARDENING.md for the 8192-byte and 64-entry request bounds.\n" +
 	"  OLIVARES_LOG_LEVEL\n" +
 	"    Minimum log level the engine emits: `debug`, `info`, `warn` or `error`.\n" +
 	"  OLIVARES_MCP_TASK_KILLSWITCH_SWEEP\n" +
@@ -366,7 +378,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_NHI_ACTUATORS_CONFIG\n" +
 	"    Path to the JSON configuration of the actuators that act on non-human identities.\n" +
 	"  OLIVARES_NIS2INCIDENT_CONFIG\n" +
-	"    Path to the JSON configuration of NIS2 incident reporting. Read by the Business edition.\n" +
+	"    Path to the JSON configuration of NIS2 incident reporting. Read by the Olivares AI Business edition.\n" +
 	"  OLIVARES_NOTIFY_CONFIG\n" +
 	"    Path to the JSON list of notification destinations. Secret-bearing, so it stays out of the store.\n" +
 	"  OLIVARES_NOTIFY_DISPATCH_INTERVAL\n" +
@@ -384,17 +396,17 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_OLLAMA_CONTAINER_IMAGE\n" +
 	"    Image `olivares tool start ollama --container` runs through Podman or Docker, with the engine's models directory mounted at `/models`. On an AMD host with this unset, the ROCm build is used. Read at start; the value must be an image name, not an option. An NVIDIA GPU is given as `--gpus all`, which needs the NVIDIA container toolkit on the host (on Podman, its CDI spec from `nvidia-ctk cdi generate`); without it the start fails. Default: docker.io/ollama/ollama:latest.\n" +
 	"  OLIVARES_ONBOARDING_CONFIG\n" +
-	"    Path to the JSON configuration of the onboarding readiness assessor. Read by the Business edition each time `olivares enterprise readiness` runs, not when the engine starts. `{}` selects the standard profile. Unset, or a file that cannot be read or parsed, makes that command report that onboarding readiness is not configured.\n" +
+	"    Path to the JSON configuration of the onboarding readiness assessor. Read by the Olivares AI Business edition each time `olivares enterprise readiness` runs, not when the engine starts. `{}` selects the standard profile. Unset, or a file that cannot be read or parsed, makes that command report that onboarding readiness is not configured.\n" +
 	"  OLIVARES_ORCH_CADENCE_INTERVAL\n" +
-	"    How often the orchestration cadence loop runs, as a Go duration. `0` disables it. Read only by the Business edition; a Community binary refuses to serve while it is set.\n" +
+	"    How often the orchestration cadence loop runs, as a Go duration. `0` disables it. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set.\n" +
 	"  OLIVARES_ORCH_DISPATCH_CONFIG\n" +
 	"    Path to the JSON configuration for orchestration dispatch targets.\n" +
 	"  OLIVARES_ORCH_WORKFLOW_INTERVAL\n" +
-	"    How often the orchestration workflow loop advances waiting runs, as a Go duration. Read only by the Business edition; a Community binary refuses to serve while it is set. Default: 15s.\n" +
+	"    How often the orchestration workflow loop advances waiting runs, as a Go duration. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set. Default: 15s.\n" +
 	"  OLIVARES_ORCH_WORKFLOW_MAX\n" +
-	"    Upper bound on concurrently advancing workflow runs. Read only by the Business edition; a Community binary refuses to serve while it is set.\n" +
+	"    Upper bound on concurrently advancing workflow runs. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set.\n" +
 	"  OLIVARES_ORCH_WORKFLOW_STEPS_MAX\n" +
-	"    Upper bound on the steps one workflow run may take, which stops a loop from running forever. Read only by the Business edition; a Community binary refuses to serve while it is set.\n" +
+	"    Upper bound on the steps one workflow run may take, which stops a loop from running forever. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set.\n" +
 	"  OLIVARES_OTA_PUBKEY\n" +
 	"    Public key the engine verifies a downloaded update bundle against.\n" +
 	"  OLIVARES_OTEL_*\n" +
@@ -418,19 +430,19 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_PDF_RENDER_TIMEOUT\n" +
 	"    Maximum time one Chromium render of a PDF report may take, as a positive Go duration with units. Read by the reporting add-on for each render; a value that is not a positive duration is refused by name before Chromium is started. Raise it on slow hosts where a structural render does not fit the default. Default: 30s.\n" +
 	"  OLIVARES_PDP_CEDAR_FILE\n" +
-	"    Business edition only. Path to the Cedar policy file, for the `cedar` decision point.\n" +
+	"    Olivares AI Business edition only. Path to the Cedar policy file, for the `cedar` decision point.\n" +
 	"  OLIVARES_PDP_ENGINE\n" +
-	"    Business edition only. External policy decision point to add on top of the native engine: `cedar`, `opa` or `none`. Community refuses serving with `cedar`, `opa` or any other engine value; unset, blank or `none` is valid there.\n" +
+	"    Olivares AI Business edition only. External policy decision point to add on top of the native engine: `cedar`, `opa` or `none`. Community refuses serving with `cedar`, `opa` or any other engine value; unset, blank or `none` is valid there.\n" +
 	"  OLIVARES_PDP_OPA_PATH\n" +
-	"    Business edition only. Decision path queried under the Open Policy Agent endpoint.\n" +
+	"    Olivares AI Business edition only. Decision path queried under the Open Policy Agent endpoint.\n" +
 	"  OLIVARES_PDP_OPA_TOKEN\n" +
-	"    Business edition only. Bearer token for the Open Policy Agent endpoint.\n" +
+	"    Olivares AI Business edition only. Bearer token for the Open Policy Agent endpoint.\n" +
 	"  OLIVARES_PDP_OPA_URL\n" +
-	"    Business edition only. Base URL of the Open Policy Agent endpoint, for the `opa` decision point.\n" +
+	"    Olivares AI Business edition only. Base URL of the Open Policy Agent endpoint, for the `opa` decision point.\n" +
 	"  OLIVARES_PII_TOKENS_CONFIG\n" +
-	"    Path to the JSON configuration of the reversible PII token flow for session MCP tools. Read only by the Business edition (AI Runtime Security). Unset leaves tool arguments and results untouched; a file that cannot be read or parsed makes the engine refuse every token restore and withhold every session tool result until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON configuration of the reversible PII token flow for session MCP tools. Read only by the Olivares AI Business edition (AI Runtime Security). Unset leaves tool arguments and results untouched; a file that cannot be read or parsed makes the engine refuse every token restore and withhold every session tool result until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_PIV_CONFIG\n" +
-	"    Path to the JSON configuration for Business Identity & Scale smart-card privileged login. Community refuses serving with this setting; data backup remains available.\n" +
+	"    Path to the JSON configuration for Olivares AI Business Identity & Scale smart-card privileged login. Community refuses serving with this setting; data backup remains available.\n" +
 	"  OLIVARES_POLICY_MAX_STALENESS\n" +
 	"    How stale a cached policy decision may be before it is refused, as a Go duration.\n" +
 	"  OLIVARES_POLICY_SIGNING_KEY\n" +
@@ -440,27 +452,29 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_POLICY_SIGNING_KEY_WRAPPED_FILE\n" +
 	"    Path to the policy signing key wrapped by a key management service.\n" +
 	"  OLIVARES_PQC_POSTURE_CONFIG\n" +
-	"    Path to the JSON configuration of the post-quantum posture assessor. Read by the Business edition each time `olivares enterprise pqc-posture` runs, not when the engine starts. `{}` selects CNSA 2.0 with a 2033 target year. Unset, or a file that cannot be read or parsed, makes that command report that PQC posture is not configured.\n" +
+	"    Path to the JSON configuration of the post-quantum posture assessor. Read by the Olivares AI Business edition each time `olivares enterprise pqc-posture` runs, not when the engine starts. `{}` selects CNSA 2.0 with a 2033 target year. Unset, or a file that cannot be read or parsed, makes that command report that PQC posture is not configured.\n" +
 	"  OLIVARES_PUBLIC_URL\n" +
 	"    The address a browser reaches this console at, as scheme://host[:port]. It is what the startup panel prints and what the WebAuthn relying party is derived from, and it is independent of the listen address. The --public-url flag wins over this variable, and passing that flag empty clears it. Read at start-up only: a change takes a restart. Refused values are reported by field and failure class and are never echoed, and support bundles keep this value redacted.\n" +
 	"  OLIVARES_RATELIMIT_CONFIG\n" +
-	"    Path to the JSON rate-limit policy the engine applies to its own endpoints.\n" +
+	"    Path to the JSON rate-limit policy the engine applies to its own endpoints. Without it, each person of an organization writes up to 20 requests per second (bursts of 40) and reads up to 50 (bursts of 100), and the people of one organization together up to 1000 writes per second (bursts of 2000) and 2500 reads (bursts of 5000); the policy's tiers `default` and `organization` change them.\n" +
 	"  OLIVARES_RATELIMIT_STORE\n" +
 	"    Where rate-limit counters live, which decides whether limits are per replica or shared.\n" +
 	"  OLIVARES_RENDER_INSPECTOR_CONFIG\n" +
-	"    Path to the JSON policy file of the inspector for rendered MCP App content. Read only by the Business edition (AI Runtime Security). Unset leaves that inspection off; a file that cannot be read or parsed makes the inspector deny all rendered content until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON policy file of the inspector for rendered MCP App content. Read only by the Olivares AI Business edition (AI Runtime Security). Unset leaves that inspection off; a file that cannot be read or parsed makes the inspector deny all rendered content until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_REPORTING_CONFIG\n" +
-	"    Path to the JSON configuration of the reporting add-on. Read by the Business edition.\n" +
+	"    Path to the JSON configuration of the reporting add-on. Read by the Olivares AI Business edition.\n" +
 	"  OLIVARES_REPORTING_SCHEDULE_INTERVAL\n" +
 	"    How often scheduled reports are generated, as a Go duration.\n" +
 	"  OLIVARES_REPORT_CACHE_DIR\n" +
 	"    Directory where generated report artifacts are cached.\n" +
+	"  OLIVARES_REPORT_MAIL_DESTINATION\n" +
+	"    Name of the email destination in the notification file that scheduled reports are mailed through, as the schedule's tenant: the destination's tenants list applies. Read only by the Olivares AI Business edition. Without it, or without a declared console address, a schedule refuses recipients.\n" +
 	"  OLIVARES_RETENTION_GOVERNOR_CONFIG\n" +
-	"    Path to the JSON configuration of the regulatory retention-floor governor. Read only by the Business edition (Regulated Operations), when the engine starts. Unset enforces no retention floor; a file that cannot be read or parsed floors every retention class at 100 years until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON configuration of the regulatory retention-floor governor. Read only by the Olivares AI Business edition (Regulated Operations), when the engine starts. Unset enforces no retention floor; a file that cannot be read or parsed floors every retention class at 100 years until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_RETENTION_SWEEP_INTERVAL\n" +
-	"    How often the retention sweep deletes data past its retention window, as a Go duration. Read only by the Business edition; Community runs no sweep and ignores it.\n" +
+	"    How often the retention sweep deletes data past its retention window, as a Go duration. Read only by the Olivares AI Business edition; Community runs no sweep and ignores it.\n" +
 	"  OLIVARES_RTBF_DEPTH_CONFIG\n" +
-	"    Path to the JSON configuration of the RTBF crypto-shred coordinator. Read only by the Business edition (Regulated Operations), when the engine starts. Unset leaves open-core crypto-shredding unchanged; a file that cannot be read or parsed blocks every shred until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON configuration of the RTBF crypto-shred coordinator. Read only by the Olivares AI Business edition (Regulated Operations), when the engine starts. Unset leaves open-core crypto-shredding unchanged; a file that cannot be read or parsed blocks every shred until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_SAML_*\n" +
 	"    Family prefix for the SAML federation settings listed above.\n" +
 	"  OLIVARES_SAML_ACS_URL\n" +
@@ -524,19 +538,21 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_SECRET_STORE_KEY\n" +
 	"    Key that encrypts operator secrets held in the store.\n" +
 	"  OLIVARES_SERVERTOOL_EGRESS_CONFIG\n" +
-	"    Path to the JSON grants file of the egress gate for provider server tools (web search, web fetch, code execution) in the inline proxy. Read only by the Business edition (AI Runtime Security). Unset keeps those tools observe-only; a file that cannot be read or parsed denies every recognized egress server tool until the file is fixed and the engine is restarted.\n" +
+	"    Path to the JSON grants file of the egress gate for provider server tools (web search, web fetch, code execution) in the inline proxy. Read only by the Olivares AI Business edition (AI Runtime Security). Unset keeps those tools observe-only; a file that cannot be read or parsed denies every recognized egress server tool until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_SERVER_URL\n" +
 	"    Base URL of the engine the CLI talks to, when `--server` is not given.\n" +
 	"  OLIVARES_SESSIONS_AGENT_BOOTSTRAP_LISTEN\n" +
-	"    Listen address of the agent enrollment endpoint, as `host:port`: the server-only TLS endpoint where a node agent enrolls with a one-use token before it holds a certificate. Read at startup; empty, the default, means no listener. Read only by the Business edition; a Community binary refuses to serve while it is set.\n" +
+	"    Listen address of the agent enrollment endpoint, as `host:port`: the server-only TLS endpoint where a node agent enrolls with a one-use token before it holds a certificate. Read at startup; empty, the default, means no listener. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set.\n" +
 	"  OLIVARES_SESSIONS_AGENT_LINK_LISTEN\n" +
-	"    Listen address of the agent link, as `host:port`: the mutual-TLS endpoint an edition built on this tree serves for its node agents. Read at startup; empty, the default, means no listener. Read only by the Business edition; a Community binary refuses to serve while it is set.\n" +
+	"    Listen address of the agent link, as `host:port`: the mutual-TLS endpoint an edition built on this tree serves for its node agents. Read at startup; empty, the default, means no listener. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set.\n" +
 	"  OLIVARES_SESSIONS_MANAGED_STOP_ADMISSION_TIMEOUT\n" +
 	"    Maximum time to admit a managed Stop request, as a positive Go duration with units. Read at startup; invalid or nonpositive values prevent startup. This does not bound process teardown. Default: 10s.\n" +
 	"  OLIVARES_SESSIONS_SFTP_LISTEN\n" +
-	"    Address (`host:port`) on which the engine accepts SFTP and SCP to a folder. Unset, nothing listens and the console shows no Connect card. It needs the operating system's `sftp-server` (the `openssh-sftp-server` package) and Landlock; without them it stays off and says why in the log.\n" +
+	"    Address (`host:port`) on which the engine accepts SFTP and SCP to a folder. Unset, nothing listens and the console shows no Connect card. It needs the operating system's `sftp-server` (on Debian and Ubuntu the `openssh-sftp-server` package, which the Olivares package only suggests: install it with `sudo apt install --no-install-recommends openssh-sftp-server` so that it brings no SSH server; on the rpm family the `openssh-server` package, which you install yourself and which the Olivares package does not pull in) and Landlock; without them it stays off and says why in the log.\n" +
 	"  OLIVARES_SESSION_BUDGET_AVAILABILITY\n" +
 	"    Whether session budget enforcement is required, and what happens when the budget service cannot answer.\n" +
+	"  OLIVARES_SESSION_CONFINEMENT\n" +
+	"    Whether session launches require full process and filesystem confinement (`required`) even on a single-person server, refusing to start when a private PID and mount namespace cannot be built instead of falling back to the host process view. `auto` (or unset) uses a private process view wherever available and allows the single-person fallback only where a host cannot mount a private `/proc`. Default: auto.\n" +
 	"  OLIVARES_SESSION_CONTAINER_IMAGE\n" +
 	"    Image that container sessions (`isolation=container`) run in. It must hold what the tool shells out to, such as git and a shell, and run the host's tool program, which is mounted into it read-only. Default: localhost/olivares-session:latest.\n" +
 	"  OLIVARES_SESSION_CONTAINER_RUNTIME\n" +
@@ -548,13 +564,15 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_SESSION_MAX_PER_USER\n" +
 	"    Most sessions one person may have running at once; the next launch is refused with a 429 and one sentence. `0` sets no cap. Resuming a session counts as a launch. Default: 0.\n" +
 	"  OLIVARES_SESSION_MEMORY_MAX\n" +
-	"    Memory ceiling of each session, as systemd's `MemoryMax=` takes it: `8G`, `50%` of the host's memory, or `infinity`. A session that passes it, swap included, is killed alone while the engine and the other sessions keep running. It needs a user manager for the engine's user (the deb and rpm packages enable one for `olivares`; elsewhere `loginctl enable-linger <user>`) and a session confined by Landlock with a mount namespace of its own; a host that cannot give either starts the session without the ceiling and says why on the session. Default: 50%.\n" +
+	"    Memory ceiling of each session, as systemd's `MemoryMax=` takes it: `8G`, `50%` of the host's memory, or `infinity`. A session that passes it, swap included, is killed alone while the engine and the other sessions keep running. It needs a user manager for the engine's user (the deb and rpm packages enable one for `olivares`, and a user service installed with `--user` asks for one; elsewhere `sudo loginctl enable-linger <user>`) and a session confined by Landlock with a mount namespace of its own. The engine checks when it starts: a host that cannot give either starts sessions without the ceilings and says why, in the engine's log, on each session, in the console's security posture and in `olivares doctor` (session-ceilings), with the step that gives them. Default: 50%.\n" +
 	"  OLIVARES_SESSION_PEP_TOKEN_FILE\n" +
 	"    Path to the file holding the token the session enforcement point requires.\n" +
 	"  OLIVARES_SESSION_PEP_URL\n" +
 	"    Base URL of the policy enforcement point a governed agent session calls before acting.\n" +
 	"  OLIVARES_SESSION_RUNTIME_*\n" +
 	"    Family prefix for the session runtime settings listed above.\n" +
+	"  OLIVARES_SESSION_RUNTIME_ANTIGRAVITY_BIN\n" +
+	"    Pinned official Antigravity ACP (`agy_acp_server.par`) executable the session runtime may operate; unset, the Antigravity ACP build installed on this node is found when a session launches.\n" +
 	"  OLIVARES_SESSION_RUNTIME_BASE_URL\n" +
 	"    Base URL the launched session runtime calls back to.\n" +
 	"  OLIVARES_SESSION_RUNTIME_CLAUDE_BIN\n" +
@@ -584,7 +602,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_SESSION_WORKTREE_DIR\n" +
 	"    Directory that holds the git worktrees of sessions started with a new worktree; the default is session-worktrees in the data directory.\n" +
 	"  OLIVARES_SIEM_FORWARD_INTERVAL\n" +
-	"    How often signed ledger records are forwarded to the configured SIEM, as a Go duration. Read only by the Business edition; a Community binary refuses to serve while it is set.\n" +
+	"    How often signed ledger records are forwarded to the configured SIEM, as a Go duration. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set.\n" +
 	"  OLIVARES_SOURCES_CONFIG\n" +
 	"    Path to the JSON file that wires real observation sources and identity roster providers before the engine starts.\n" +
 	"  OLIVARES_SSO_PROTOCOL\n" +
@@ -598,13 +616,15 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_TENANT\n" +
 	"    Default tenant for CLI commands, when `--tenant` is not given.\n" +
 	"  OLIVARES_THREATINTEL_CONFIG\n" +
-	"    Path to the JSON configuration of threat-intelligence ingest. Read by the Business edition.\n" +
+	"    Path to the JSON configuration of threat-intelligence ingest. Read by the Olivares AI Business edition.\n" +
 	"  OLIVARES_THREATINTEL_SIGNING_KEY\n" +
 	"    Signing key for threat-intelligence bundles the engine publishes.\n" +
 	"  OLIVARES_TOKEN\n" +
 	"    API token the CLI authenticates with, when no token flag such as `--token-file` is given.\n" +
 	"  OLIVARES_TOOL_PIN_CONFIG\n" +
-	"    Path to the optional JSON configuration (`require_pin_approval`) of the MCP tool-pin store, which the Business edition runs whether or not this is set. Read when the engine starts. Unset keeps trust on first use; a file that cannot be read or parsed requires operator approval for unknown tools until the file is fixed and the engine is restarted.\n" +
+	"    Path to the optional JSON configuration (`require_pin_approval`) of the MCP tool-pin store, which the Olivares AI Business edition runs whether or not this is set. Read when the engine starts. Unset keeps trust on first use; a file that cannot be read or parsed requires operator approval for unknown tools until the file is fixed and the engine is restarted.\n" +
+	"  OLIVARES_TOOL_RELEASE_CHECK\n" +
+	"    Turns on the background check of each installed AI tool's newest release, which shows «Update to x» on the AI tools page. Off by default. On (`true` or `1`), a served, writable engine asks each installed tool's vendor release channel every 6 hours, starting at boot; nothing else is sent. Read when the engine starts.\n" +
 	"  OLIVARES_TOTP_SEED_KEY\n" +
 	"    Base64-encoded 32-byte key that seals TOTP seeds at rest. Set the same key on HA nodes; when unset, the engine creates a private totp-seed.key in its data directory.\n" +
 	"  OLIVARES_UPDATE_CHANNEL\n" +

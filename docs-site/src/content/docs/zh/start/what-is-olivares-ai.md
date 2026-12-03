@@ -1,30 +1,38 @@
 ---
 title: Olivares AI 是什么？
 description: >-
-  集成、管理并保护你所运行的 AI，从一台机器到整套基础设施 —— 唯一可信事实源：
-  Claude Code 处于最深层次，Codex 与 Grok Build 并列其旁。单一的自托管二进制文件，
-  为你的 AI 提供上下文、资源访问与受管会话，并为你提供运行它所需的权限、策略、预算与
-  审计证据，使其遍及你的基础设施。产品没有强制遥测，控制平面默认也不产生出站流量；
-  只有你明确配置为跨越边界的内容才会跨越你的边界，例如对你的模型 API 的调用和你接入的
-  SIEM/webhook 输出。
+  Olivares AI 在你运行的基础设施上集成、管理并保护你的团队所使用的 AI 工具：会话、资源、权限、
+  策略、预算与审计。Olivares AI Community、Olivares AI Engineer 与 Olivares AI Business 各自包含什么。
 ---
 
-Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在一台机器上，还是遍及整套
-基础设施；唯一可信事实源：Claude Code 处于最深层次，Codex 与 Grok Build 并列其旁，
-与它们互补而非竞争。随着你让越来越多的模型、agent、MCP 服务器和工具在真实、异构的
-基础设施上运转，两件事会同时变难：让 AI 真正发挥作用，以及让它处于可控之下。
-无论是一台自托管机器，还是一整套受监管的基础设施，情况都是如此；两者只有规模之别，
-并无性质之分。
+Olivares AI 在你运行的基础设施上集成、管理并保护你的团队所使用的 AI 工具，例如 Claude Code、
+Codex、Antigravity 和 OpenCode。它把这些工具的会话连接到资源与身份，并提供权限、策略、预算和
+审计证据。Go 二进制文件内含控制台。
 
-Olivares AI 两者兼顾。一方面，它给你的 AI 提供工作所需的东西——上下文、对正确资源的访问、受管会话。
-另一方面，它给你提供运行这一切所需的**细粒度权限、策略、预算与审计证据**：哪个模型和 agent 能触及什么、
-它们接触的数据、它们被允许执行什么、它们花费多少，以及你可以交给监管机构的证明。
+Olivares AI 没有强制遥测。由你的配置来选择模型 API 调用、SIEM 与 webhook 输出，以及任何外部
+embedding 提供方。这描述的是架构与配置，不是保证。
 
-一切都作为一个**单一的自托管二进制文件**运行在你自己的主机上。产品没有强制遥测，控制平面默认也不产生
-出站流量。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、你接入的 SIEM/webhook
-输出，以及你配置时使用的外部嵌入提供商。这是架构和你的配置所具有的属性；它是一项说明，**并非保证**。
+## 三个版本
 
-## 一项能力：读/写访问图
+任何版本都不限制人数。一份许可证同一时间只在一台服务器上生效。
+
+- **Olivares AI Community** 免费（AGPL-3.0）。它在你自己的服务器上运行官方 AI 工具，并让你在浏览器中
+  使用它们：会话、聊天、你自己的 provider、终端、文件、变更与 Git。会话由操作系统隔离，签名记录可用
+  `olivares audit verify` 验证。
+- **Olivares AI Engineer** 增加进阶用户或小团队所管理的内容：多会话驾驶舱、访问图、规则、技能、知识、
+  MCP 服务器、用量与限额、授予个人的文件夹、共享 provider，以及你的 agent 使用的密钥。
+- **Olivares AI Business** 增加企业所需的内容：每个人用组织的身份登录，并找到 IT 分配给本人或所在
+  部门的资源，另有对他人的监督、记录的导出与保留、合规以及机队。它的四个系列是由管理员开关的
+  开关。
+
+服务器上的许可证会开启 Engineer 或 Business（[安装许可证](/zh/how-to/install-a-license/)）。哪项
+能力属于哪个版本，只在仓库的 `docs/editions.md` 中写一次。本站每个描述付费能力的页面都会写明
+它所属的版本。
+
+## 访问图（Olivares AI Engineer）
+
+访问图属于 Olivares AI Engineer 和 Olivares AI Business。
+它是若干能力中的一项，并非产品的全部。
 
 在这些能力之中有**R/RW 访问图**。对于来源观察到的每个发起方（一个 agent、一个非人类身份、一个会话），它向该信号显示其触及的
 每个资源建立一条边，分类为 **read**、**write**、**read-write** 或 **unknown**，并标注：
@@ -43,16 +51,17 @@ Olivares AI 两者兼顾。一方面，它给你的 AI 提供工作所需的东�
 在某些存储上为 lossy（文档/向量），在另一些存储上则无法被动重建（例如 Redis、SQLite、D1）。在无法确定
 读写性质之处，mode 为 `unknown`——产品绝不捏造分类。
 
-## 一个平台，而非单一功能
+## 模块涵盖什么
 
-访问图只是众多能力之一。该产品是一个**模块化平台**（精神上类似 Grafana 或 Backstage）：一个引擎加上模块再加上
-connector，其设计使得任何模块都能在无需重构其余部分的情况下接入。它内置 **33 个模块**——清单与实时会话、
-R/RW 图、agent 编排（A2A，开发中）、MCP 与技能管理、身份与非人类身份、部署、知识与上下文、安全与 guardrail（护栏）、
-模型与提供商管理、成本/FinOps、evals 与测试沙箱、red-teaming、合规与证据、内部目录、输出集成与 SIEM 推送、
-voice/realtime，以及健康/SLA——再加上不计入这 33 个模块的平台能力（它自己的 API 与 manage-as-code、多租户、高管仪表盘）——涵盖 **136 项集成**（该数字由 `scripts/check-public-counts.sh` 从代码中测得）。
-少数能力在 provisioned 之前是 pre-v1 或 deny-closed 的接缝；文档会明确说明是哪些。
+33 个模块涵盖清单、会话、资源访问、编排（开发中）、MCP 与技能、身份、部署、知识、安全、模型与
+provider、成本、评测、沙箱、红队、合规、目录、输出集成、语音和健康。API 在每个版本中都属于引擎。
+Manage-as-code 与高管仪表盘属于 Olivares AI Business，一个部署中的多个组织属于 Olivares AI
+Enterprise（一份合同）。共有 136 项集成；这个数字并不说明每一项的成熟度。部分能力是局部实现、
+计划中或需要配置。
 
-Community 保留本地可观测性、已保存的设置和备份导出。SIEM/ITSM 推送、外部遥测传输和安全态势导出包含在 Business 基础版中。
+Olivares AI Community 涵盖会话与聊天、provider、文件、变更、Git、本地用户、备份与更新，以及签名记录。本地
+trace 与指标、webhook 和告警属于 Olivares AI Engineer。SIEM 与 ITSM 推送、态势导出、报告和合规
+属于 Olivares AI Business。
 
 完整列表参见[模块目录](/zh/reference/modules/overview/)，引擎与模块如何组合在一起参见
 [架构概览](/zh/explanation/architecture/overview/)。
@@ -63,7 +72,7 @@ Community 保留本地可观测性、已保存的设置和备份导出。SIEM/IT
 
 控制点是内联且 deny-closed 的。受管 Claude Code 会话安装调用引擎策略执行点（PEP）的工具调用 hook。引擎默认挂载这个 hook PEP。如果引擎停机或重启导致它无法访问，每个受治理工具调用都会被拒绝。请据此规划引擎可用性。内联推理代理、MCP tools/call 门控和 A2A 委派门控控制经由它们路由的流量；模型调用默认不经过推理代理。
 
-这也是它可自托管且对 air-gap（隔离网络）友好的原因：产品没有强制遥测，控制平面默认也不产生出站流量。
+这也是它可自托管且对 air-gap（隔离网络）友好的原因：产品没有强制遥测，默认也不向厂商发起出站调用。
 只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、你接入的 SIEM/webhook 输出，
 以及你配置时使用的外部嵌入提供商。Olivares AI 不在该列表中：供应商从不位于数据路径之上。只有在你
 主动向我们索取时才会联系我们——`olivares upgrade`，或按订阅下载商业模块及其更新——而绝不会作为
@@ -72,15 +81,14 @@ Community 保留本地可观测性、已保存的设置和备份导出。SIEM/IT
 
 ## 接下来去哪
 
-- **试用它：** [zero-to-graph 教程](/zh/tutorials/zero-to-graph/)会启动这个单一二进制文件，并到达一张已填充的
-  Permitted-vs-Observed 图。
+- **试用它：** [第一小时教程](/zh/tutorials/zero-to-graph/)会启动这个单一二进制文件，创建第一位管理员，
+  并在一个文件夹上运行一次会话。它的最后一节到达 Permitted-vs-Observed 图，这需要 Olivares AI Engineer。
 - **理解它：** [架构概览](/zh/explanation/architecture/overview/)与
   [安全与威胁模型](/zh/explanation/security/threat-model/)。
 - **运营它：** [自托管](/zh/how-to/self-hosting/)与
   [隔离网络安装](/zh/how-to/air-gap-install/)。
 
 :::note[状态]
-Olivares AI 处于 **pre-1.0**。这个单一二进制文件今天即可构建、启动并到达一张已填充的访问图
-（这一点由测试套件端到端地验证），但若干能力处于设计阶段或属于 post-v1。文档会明确区分现在已运行的与计划中的——
-参见[诚实度与限制](/zh/start/honesty-and-limits/)。
+若干能力仍处于设计阶段或在计划中。
+其状态请查看[局限](/zh/start/honesty-and-limits/)。
 :::

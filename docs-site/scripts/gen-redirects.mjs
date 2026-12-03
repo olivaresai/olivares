@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,13 +7,15 @@
 //
 //   npm run build && npm run redirects     then commit public/_redirects
 //
-// Every page offers a language picker (the locales), a version picker (the archived snapshots) and
-// hreflang alternates, whether or not the page exists there. This lists, from dist/, what the
+// Every page offers a language picker (the locales) and hreflang alternates, whether or not the
+// page exists there (and a version picker when ARCHIVED_SLUGS is not empty; it is empty at 1.0). This lists, from dist/, what the
 // pickers can offer that was never built, and sends each URL to the page that exists:
 //   · the locale roots /es … /zh answer 301 to /es/ … instead of the platform's 307;
 //   · the REST references (OPENAPI_BASES) exist only in English and only in the latest version,
 //     so one splat rule per locale/snapshot prefix covers their ~800 generated pages;
 //   · any other page a snapshot lacks goes to the same page in the same locale, else English.
+// The retired /2026-06/ snapshot is not in ARCHIVED_SLUGS any more, so nothing here covers it: its
+// exact and splat rules are written by hand in public/_redirects and test:redirects checks them.
 // The hand-written rules stay outside the two marker lines. The platform counts every rule after
 // the first wildcard rule as dynamic and ignores the rules past the 100th, so every exact rule goes
 // first (the hand-written ones above the block, this block's exact rules first) and every wildcard

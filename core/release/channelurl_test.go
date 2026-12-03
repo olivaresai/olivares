@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,49 +25,49 @@ func TestResolveChannelReleaseAssets(t *testing.T) {
 			endpoint:    "https://github.com/olivaresai/olivares",
 			wantTag:     "",
 			wantMani:    "https://github.com/olivaresai/olivares/releases/latest/download/stable-manifest.json",
-			wantArtifac: "https://github.com/olivaresai/olivares/releases/download/26.800/olivares_26.800_linux_amd64.tar.gz",
+			wantArtifac: "https://github.com/olivaresai/olivares/releases/download/1.8.0/olivares_1.8.0_linux_amd64.tar.gz",
 		},
 		{
 			name:        "a trailing slash changes nothing",
 			endpoint:    "https://github.com/olivaresai/olivares/",
 			wantTag:     "",
 			wantMani:    "https://github.com/olivaresai/olivares/releases/latest/download/stable-manifest.json",
-			wantArtifac: "https://github.com/olivaresai/olivares/releases/download/26.800/olivares_26.800_linux_amd64.tar.gz",
+			wantArtifac: "https://github.com/olivaresai/olivares/releases/download/1.8.0/olivares_1.8.0_linux_amd64.tar.gz",
 		},
 		{
 			name:        "an explicit latest-download base",
 			endpoint:    "https://github.com/olivaresai/olivares/releases/latest/download",
 			wantTag:     "",
 			wantMani:    "https://github.com/olivaresai/olivares/releases/latest/download/stable-manifest.json",
-			wantArtifac: "https://github.com/olivaresai/olivares/releases/download/26.800/olivares_26.800_linux_amd64.tar.gz",
+			wantArtifac: "https://github.com/olivaresai/olivares/releases/download/1.8.0/olivares_1.8.0_linux_amd64.tar.gz",
 		},
 		{
 			name:        "a release PAGE url pins that release",
 			endpoint:    "https://github.com/example-owner/example-rehearsal/releases/tag/v0.0.0-rehearsal.1",
 			wantTag:     "v0.0.0-rehearsal.1",
 			wantMani:    "https://github.com/example-owner/example-rehearsal/releases/download/v0.0.0-rehearsal.1/stable-manifest.json",
-			wantArtifac: "https://github.com/example-owner/example-rehearsal/releases/download/v0.0.0-rehearsal.1/olivares_26.800_linux_amd64.tar.gz",
+			wantArtifac: "https://github.com/example-owner/example-rehearsal/releases/download/v0.0.0-rehearsal.1/olivares_1.8.0_linux_amd64.tar.gz",
 		},
 		{
 			name:        "a release DOWNLOAD base pins that release",
 			endpoint:    "https://github.com/example-owner/example-rehearsal/releases/download/v0.0.0-rehearsal.1",
 			wantTag:     "v0.0.0-rehearsal.1",
 			wantMani:    "https://github.com/example-owner/example-rehearsal/releases/download/v0.0.0-rehearsal.1/stable-manifest.json",
-			wantArtifac: "https://github.com/example-owner/example-rehearsal/releases/download/v0.0.0-rehearsal.1/olivares_26.800_linux_amd64.tar.gz",
+			wantArtifac: "https://github.com/example-owner/example-rehearsal/releases/download/v0.0.0-rehearsal.1/olivares_1.8.0_linux_amd64.tar.gz",
 		},
 		{
 			name:        "the bare releases page means the latest release",
 			endpoint:    "https://github.com/olivaresai/olivares/releases",
 			wantTag:     "",
 			wantMani:    "https://github.com/olivaresai/olivares/releases/latest/download/stable-manifest.json",
-			wantArtifac: "https://github.com/olivaresai/olivares/releases/download/26.800/olivares_26.800_linux_amd64.tar.gz",
+			wantArtifac: "https://github.com/olivaresai/olivares/releases/download/1.8.0/olivares_1.8.0_linux_amd64.tar.gz",
 		},
 		{
 			name:        "a mirror serving the release shape from another host is accepted",
 			endpoint:    "https://mirror.example.test/olivaresai/olivares/releases/latest/download",
 			wantTag:     "",
 			wantMani:    "https://mirror.example.test/olivaresai/olivares/releases/latest/download/stable-manifest.json",
-			wantArtifac: "https://mirror.example.test/olivaresai/olivares/releases/download/26.800/olivares_26.800_linux_amd64.tar.gz",
+			wantArtifac: "https://mirror.example.test/olivaresai/olivares/releases/download/1.8.0/olivares_1.8.0_linux_amd64.tar.gz",
 		},
 	}
 	for _, c := range cases {
@@ -89,7 +89,7 @@ func TestResolveChannelReleaseAssets(t *testing.T) {
 			if got := l.SignatureURL(); got != c.wantMani+".sig" {
 				t.Fatalf("SignatureURL() = %q, want the manifest URL plus .sig", got)
 			}
-			got, err := l.ArtifactURL("26.800", "olivares_26.800_linux_amd64.tar.gz")
+			got, err := l.ArtifactURL("1.8.0", "olivares_1.8.0_linux_amd64.tar.gz")
 			if err != nil {
 				t.Fatalf("ArtifactURL: %v", err)
 			}
@@ -120,11 +120,11 @@ func TestResolveChannelDirectoryLayout(t *testing.T) {
 	if want := "https://updates.example.test/olivares/security/manifest.json"; l.ManifestURL() != want {
 		t.Fatalf("ManifestURL() = %q, want %q", l.ManifestURL(), want)
 	}
-	got, err := l.ArtifactURL("26.800", "olivares_26.800_linux_amd64.tar.gz")
+	got, err := l.ArtifactURL("1.8.0", "olivares_1.8.0_linux_amd64.tar.gz")
 	if err != nil {
 		t.Fatalf("ArtifactURL: %v", err)
 	}
-	if want := "https://updates.example.test/olivares/security/olivares_26.800_linux_amd64.tar.gz"; got != want {
+	if want := "https://updates.example.test/olivares/security/olivares_1.8.0_linux_amd64.tar.gz"; got != want {
 		t.Fatalf("ArtifactURL() = %q, want %q", got, want)
 	}
 }
@@ -159,7 +159,7 @@ func TestResolveChannelRefusals(t *testing.T) {
 	t.Run("an unknown channel is refused", func(t *testing.T) {
 		t.Parallel()
 		if _, err := ResolveChannel("https://github.com/olivaresai/olivares", "nightly"); err == nil {
-			t.Fatal("an unrecognised channel must be refused, not spliced into a URL")
+			t.Fatal("an unrecognized channel must be refused, not spliced into a URL")
 		}
 	})
 	t.Run("an empty channel defaults to stable", func(t *testing.T) {
@@ -183,7 +183,7 @@ func TestResolveChannelRefusals(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, name := range []string{"../etc/passwd", "a/b.tar.gz", `a\b.tar.gz`, ""} {
-				if _, err := l.ArtifactURL("26.800", name); err == nil {
+				if _, err := l.ArtifactURL("1.8.0", name); err == nil {
 					t.Fatalf("%s: artifact name %q must be refused", ep, name)
 				}
 			}
@@ -197,7 +197,7 @@ func TestResolveChannelRefusals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := l.ArtifactURL("", "olivares_26.800_linux_amd64.tar.gz"); err == nil {
+		if _, err := l.ArtifactURL("", "olivares_1.8.0_linux_amd64.tar.gz"); err == nil {
 			t.Fatal("an empty version must be refused, not turned into the tag \"v\"")
 		}
 		// A pinned endpoint does not need one — it already names the release.
@@ -213,13 +213,13 @@ func TestResolveChannelRefusals(t *testing.T) {
 		t.Parallel()
 		// `.` and `..` survive path.Base unchanged, so a name-equals-base test alone lets them
 		// through — and `..` spliced into a URL path is a traversal the SERVER resolves. A
-		// manifest is signed, not sanitised.
+		// manifest is signed, not sanitized.
 		l, err := ResolveChannel("https://github.com/o/r", ChannelStable)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range []string{".", ".."} {
-			if got, err := l.ArtifactURL("26.800", name); err == nil {
+			if got, err := l.ArtifactURL("1.8.0", name); err == nil {
 				t.Fatalf("artifact name %q must be refused; got %q", name, got)
 			}
 		}
@@ -240,18 +240,18 @@ func TestResolveChannelRefusals(t *testing.T) {
 			}
 		}
 		// NON-FIRING: a real version still resolves.
-		if _, err := l.ArtifactURL("26.800", "x.tar.gz"); err != nil {
+		if _, err := l.ArtifactURL("1.8.0", "x.tar.gz"); err != nil {
 			t.Fatalf("a stamped version must still resolve: %v", err)
 		}
 	})
 
 	t.Run("the trailing-dot form of github.com is still github.com", func(t *testing.T) {
 		t.Parallel()
-		// Same name to DNS. Missing it would send an unrecognised github.com shape into the
+		// Same name to DNS. Missing it would send an unrecognized github.com shape into the
 		// STATIC layout instead of into the refusal — the direction that hides a mistyped
 		// endpoint behind a transport error.
 		if _, err := ResolveChannel("https://github.com./olivaresai", ChannelStable); err == nil {
-			t.Fatal("github.com. with an unrecognised path must be refused, not treated as a static host")
+			t.Fatal("github.com. with an unrecognized path must be refused, not treated as a static host")
 		}
 		l, err := ResolveChannel("https://github.com./olivaresai/olivares", ChannelStable)
 		if err != nil {
@@ -342,7 +342,7 @@ func TestResolveChannelRefusals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, version := range []string{"1.0", "1.10", "2.0"} {
+		for _, version := range []string{"0.9", "1.0.0", "1.0.1", "1.10.0", "2.0.0"} {
 			got, err := l.ArtifactURL(version, "x.tar.gz")
 			if err != nil {
 				t.Fatal(err)

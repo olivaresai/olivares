@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package sessions
@@ -8,55 +8,55 @@ import (
 	"testing"
 )
 
-// ⛔ EL CONJUNTO DE PROVEEDORES ES ABIERTO, Y ESO HAY QUE PROBARLO, NO DEDUCIRLO DE UN COMENTARIO.
+// ⛔ THE SET OF PROVIDERS IS OPEN, AND THAT HAS TO BE TESTED, NOT DEDUCED FROM A COMMENT.
 //
-// `SessionBinding.Provider` es una cadena libre normalizada a minúsculas: no hay validación
-// contra una lista. La consecuencia buena es que un motor nuevo —Grok Build entró como TIER 1 el
-// 2026-08-17— no necesita tocar este módulo. La consecuencia peligrosa es que nada impide que dos
-// proveedores compartan una identidad si la clave estuviera mal formada.
+// `SessionBinding.Provider` is a free string normalized to lower case: there is no validation
+// against a list. The good consequence is that a new engine —Grok Build entered as TIER 1 on
+// 2026-08-17— does not need to touch this module. The dangerous consequence is that nothing
+// prevents two providers from sharing an identity if the key were malformed.
 //
-// Esta celda fija las dos mitades: que un TERCER proveedor resuelve, y que el MISMO id externo
-// bajo dos proveedores da DOS sesiones distintas. Si colisionaran, una sesión de Grok podría
-// resolver a la identidad de una de Codex — que es precisamente la colisión que este plano existe
-// para impedir.
+// This cell pins both halves: that a THIRD provider resolves, and that the SAME external id
+// under two providers yields TWO distinct sessions. If they collided, a Grok session could
+// resolve to the identity of a Codex one — which is precisely the collision this layer exists
+// to prevent.
 func TestIdentity_UnTercerProveedorResuelveYNoColisiona(t *testing.T) {
 	t.Parallel()
 
 	m, _, tenant, _ := newSess(t)
 	ctx := context.Background()
 
-	const mismoID = "id-compartido-entre-motores"
+	const sharedID = "id-shared-between-engines"
 
 	grok, err := m.ResolveSession(ctx, tenant, SessionBinding{
-		Provider: "grok", ExternalID: mismoID, Origin: OriginObserved, At: baseTime,
+		Provider: "grok", ExternalID: sharedID, Origin: OriginObserved, At: baseTime,
 	})
 	if err != nil {
-		t.Fatalf("un proveedor que este módulo no enumera tiene que resolver igual: %v", err)
+		t.Fatalf("a provider this module does not enumerate must still resolve: %v", err)
 	}
 	if grok == "" {
-		t.Fatal("resolvió a una sesión vacía")
+		t.Fatal("resolved to an empty session")
 	}
 
 	codex, err := m.ResolveSession(ctx, tenant, SessionBinding{
-		Provider: "codex", ExternalID: mismoID, Origin: OriginObserved, At: baseTime,
+		Provider: "codex", ExternalID: sharedID, Origin: OriginObserved, At: baseTime,
 	})
 	if err != nil {
 		t.Fatalf("resolve codex: %v", err)
 	}
 
 	if grok == codex {
-		t.Fatalf("el mismo id externo bajo DOS proveedores resolvió a la MISMA sesión (%q): "+
-			"una sesión de un motor podría secuestrar la identidad de otro", grok)
+		t.Fatalf("the same external id under TWO providers resolved to the SAME session (%q): "+
+			"a session of one engine could hijack the identity of another", grok)
 	}
 
-	// Y la normalización sigue siendo normalización, no un segundo proveedor: «Grok» es «grok».
-	otra, err := m.ResolveSession(ctx, tenant, SessionBinding{
-		Provider: "Grok", ExternalID: mismoID, Origin: OriginObserved, At: baseTime,
+	// And normalization is still just normalization, not a second provider: "Grok" is "grok".
+	other, err := m.ResolveSession(ctx, tenant, SessionBinding{
+		Provider: "Grok", ExternalID: sharedID, Origin: OriginObserved, At: baseTime,
 	})
 	if err != nil {
 		t.Fatalf("resolve Grok: %v", err)
 	}
-	if otra != grok {
-		t.Fatalf("«Grok» y «grok» dieron dos identidades (%q vs %q): la caja no es un proveedor", otra, grok)
+	if other != grok {
+		t.Fatalf("\"Grok\" and \"grok\" gave two identities (%q vs %q): letter case is not a provider", other, grok)
 	}
 }

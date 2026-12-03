@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -28,7 +29,7 @@ type stampFixture struct {
 func newStampFixture(t *testing.T) stampFixture {
 	t.Helper()
 	f := stampFixture{tmp: isolateTemp(t), dataDir: t.TempDir(), priv: newSigningKey(t)}
-	f.rel = signRelease(t, f.priv, "26.800", []byte("applied-binary-26.800"))
+	f.rel = signRelease(t, f.priv, "1.8.0", []byte("applied-binary-1.8.0"))
 	f.image = filepath.Join(t.TempDir(), "olivares")
 	if err := os.WriteFile(f.image, []byte("image-binary"), 0o755); err != nil {
 		t.Fatal(err)
@@ -41,7 +42,7 @@ func newStampFixture(t *testing.T) stampFixture {
 
 func (f stampFixture) run(t *testing.T) handOverRun {
 	t.Helper()
-	return runHandOver(t, f.dataDir, f.image, "26.700", f.rel.pub, nil)
+	return runHandOver(t, f.dataDir, f.image, "1.7.0", f.rel.pub, nil)
 }
 
 func (f stampFixture) slot() string { return appliedBinaryPath(f.dataDir) }
@@ -110,26 +111,55 @@ func TestHandOverRefusesAPlantedSlotWithForgedEvidence(t *testing.T) {
 }
 
 // A proof is about one manifest and one file as the filesystem knows it. Rewriting the binary in
-// place with its size and mtime put back (`cp -p` does that) changes its ctime, and a different
-// signed manifest is a different proof.
+// place with its size and mtime put back invalidates the proof once its ctime changes.
+// A different signed manifest is a different proof.
 func TestHandOverStampFollowsTheSlotAndTheManifest(t *testing.T) {
 	f := newStampFixture(t)
-	f.run(t)
+	if r := f.run(t); r.execed != f.slot() || r.warned != "" {
+		t.Fatalf("initial hand-over: exec = %q warned = %q", r.execed, r.warned)
+	}
+	if _, ok := rememberedBinary(f.dataDir, f.rel.manifest, f.slot()); !ok {
+		t.Fatal("initial hand-over did not leave a matching stamp")
+	}
 	fi, err := os.Stat(f.slot())
 	if err != nil {
 		t.Fatal(err)
 	}
 	tampered := bytes.Repeat([]byte("x"), len(f.rel.bin))
-	if err := os.WriteFile(f.slot(), tampered, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(f.slot(), time.Now(), fi.ModTime()); err != nil {
-		t.Fatal(err)
+	// Coarse filesystem timestamps can keep the same ctime for a same-tick write.
+	// Exercise ctime invalidation explicitly; same-tick acceptance is tracked in.
+	// Waiting alone does not update ctime, so repeat the write and restore mtime.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if err := os.WriteFile(f.slot(), tampered, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f.slot(), time.Now(), fi.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		rewritten, err := os.Stat(f.slot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rewritten.Sys().(*syscall.Stat_t).Ctim != fi.Sys().(*syscall.Stat_t).Ctim {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("rewriting the slot did not advance ctime: %s", fileIdentity(rewritten))
+		}
+		time.Sleep(time.Millisecond)
 	}
 	f.dropArtifacts(t)
 	recorded := f.rel
 	// Without the artifact the rewritten slot cannot be proved, and the old stamp must not vouch for it.
 	if r := f.run(t); r.execed != "" || !strings.Contains(r.warned, "artifact-") {
+		rewritten, err := os.Stat(f.slot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("stamped ctime=%+v identity=%s; rewritten ctime=%+v identity=%s",
+			fi.Sys().(*syscall.Stat_t).Ctim, fileIdentity(fi),
+			rewritten.Sys().(*syscall.Stat_t).Ctim, fileIdentity(rewritten))
 		t.Fatalf("a rewritten slot: exec = %q warned = %q, want it refused", r.execed, r.warned)
 	}
 	// Restore the evidence's artifact: the slot is healed from it, not run as it is.
@@ -144,7 +174,7 @@ func TestHandOverStampFollowsTheSlotAndTheManifest(t *testing.T) {
 	}
 
 	// Another signed manifest, whose artifact is not there, is not covered by the old proof.
-	other := signRelease(t, f.priv, "26.900", []byte("applied-binary-26.900"))
+	other := signRelease(t, f.priv, "1.9.0", []byte("applied-binary-1.9.0"))
 	if err := recordAppliedRelease(f.dataDir, other.manifest, other.sig, other.archive, other.bin); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +207,7 @@ func TestHandOverIgnoresAStampInTheDataDirectory(t *testing.T) {
 // prove: the artifact is not read, so a missing or damaged one is no news.
 func TestHandOverSameBuildNeedsNoUnpack(t *testing.T) {
 	f := newStampFixture(t)
-	same := signRelease(t, f.priv, "26.700", []byte("image-binary"))
+	same := signRelease(t, f.priv, "1.7.0", []byte("image-binary"))
 	if err := recordAppliedRelease(f.dataDir, same.manifest, same.sig, same.archive, same.bin); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +228,7 @@ func TestHandOverRefusesBadEvidenceEvenWithAProvenSlot(t *testing.T) {
 	}{
 		{"a tampered manifest", func(t *testing.T, f stampFixture) ed25519.PublicKey {
 			editEvidence(t, f.dataDir, func(ev *appliedEvidence) {
-				ev.Manifest = bytes.Replace(ev.Manifest, []byte("26.800"), []byte("26.900"), 1)
+				ev.Manifest = bytes.Replace(ev.Manifest, []byte("1.8.0"), []byte("1.9.0"), 1)
 			})
 			return f.rel.pub
 		}, "signature"},
@@ -217,7 +247,7 @@ func TestHandOverRefusesBadEvidenceEvenWithAProvenSlot(t *testing.T) {
 				t.Fatalf("setup hand-over: exec = %q warned = %q", r.execed, r.warned)
 			}
 			pub := tc.mutate(t, f)
-			r := runHandOver(t, f.dataDir, f.image, "26.700", pub, nil)
+			r := runHandOver(t, f.dataDir, f.image, "1.7.0", pub, nil)
 			if r.execed != "" || !strings.Contains(r.warned, tc.want) {
 				t.Fatalf("exec = %q warned = %q, want the image to run with a warning naming %q", r.execed, r.warned, tc.want)
 			}
@@ -288,6 +318,53 @@ func TestHandOverStampsTheFileItProved(t *testing.T) {
 	}
 }
 
+// Where timestamps are coarse, a rewrite within one clock tick of the proof keeps every field of the
+// slot's identity, the ctime too (observed in 122 of 200 runs on a CI runner on kernel 6.8). The test makes
+// that case certain instead of racing the clock: the slot gets other bytes of the same size and its
+// mtime back, and the stamp is recorded again for the identity the rewritten file has, which is the
+// stamp an unchanged ctime leaves behind. The stamp must still not vouch for bytes it did not prove.
+func TestHandOverRefusesASlotRewrittenWithinTheStampsClockTick(t *testing.T) {
+	f := newStampFixture(t)
+	if r := f.run(t); r.execed != f.slot() || r.warned != "" {
+		t.Fatalf("first hand-over: exec = %q warned = %q", r.execed, r.warned)
+	}
+	if names, _ := filepath.Glob(filepath.Join(f.tmp, "olivares-applied-*")); len(names) != 1 {
+		t.Fatalf("stamps = %v, want the one proof", names)
+	}
+	fi, err := os.Stat(f.slot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.slot(), bytes.Repeat([]byte("x"), len(f.rel.bin)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(f.slot(), time.Now(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	rewritten, err := os.Lstat(f.slot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The proof's manifest and digest, and the identity as the filesystem gives it now.
+	if err := rememberApplied(f.dataDir, f.rel.manifest, sha256hex(f.rel.bin), fileIdentity(rewritten)); err != nil {
+		t.Fatal(err)
+	}
+	f.dropArtifacts(t)
+	if r := f.run(t); r.execed != "" || !strings.Contains(r.warned, "artifact-") {
+		t.Fatalf("a slot rewritten within the stamp's tick: exec = %q warned = %q, want it refused", r.execed, r.warned)
+	}
+	// The artifact back: the slot is healed from it, not run as it is.
+	if err := recordAppliedRelease(f.dataDir, f.rel.manifest, f.rel.sig, f.rel.archive, f.rel.bin); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.run(t); r.execed != f.slot() {
+		t.Fatalf("after restoring the artifact: exec = %q warned = %q", r.execed, r.warned)
+	}
+	if got, _ := os.ReadFile(f.slot()); !bytes.Equal(got, f.rel.bin) {
+		t.Fatalf("the slot holds %q, want the artifact's binary", got)
+	}
+}
+
 // A stamp is trusted only if it is this user's alone: one that others can read or write could have
 // been made by anyone in the container.
 func TestHandOverIgnoresAStampOthersCanWrite(t *testing.T) {
@@ -346,7 +423,7 @@ func TestHandOverIsSilentWhenOtaIsNotADirectory(t *testing.T) {
 	if err := os.WriteFile(image, []byte("image-binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := runHandOver(t, dataDir, image, "26.700", newSigningKey(t).Public().(ed25519.PublicKey), nil)
+	r := runHandOver(t, dataDir, image, "1.7.0", newSigningKey(t).Public().(ed25519.PublicKey), nil)
 	if r.execed != "" || r.warned != "" || r.notice != "" {
 		t.Fatalf("exec = %q warned = %q notice = %q, want silence", r.execed, r.warned, r.notice)
 	}
@@ -355,7 +432,7 @@ func TestHandOverIsSilentWhenOtaIsNotADirectory(t *testing.T) {
 // What an upgrade writes and removes in ota/ must not be sent elsewhere by a link in its place.
 func TestRecordRefusesALinkedAppliedDirectory(t *testing.T) {
 	isolateTemp(t)
-	rel := signRelease(t, newSigningKey(t), "26.800", []byte("applied-binary-26.800"))
+	rel := signRelease(t, newSigningKey(t), "1.8.0", []byte("applied-binary-1.8.0"))
 	dataDir := t.TempDir()
 	elsewhere := t.TempDir()
 	if err := os.Symlink(elsewhere, filepath.Join(dataDir, "ota")); err != nil {

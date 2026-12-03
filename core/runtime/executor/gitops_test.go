@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -583,5 +583,18 @@ func TestGitOpsRetireThroughExecutor(t *testing.T) {
 	}
 	if !fr.gitopsCalled("push") {
 		t.Fatalf("retire must push the removal, calls=%v", fr.calls)
+	}
+}
+
+// TestGitOpsDefaultAuthorIsTheProductName holds: the commits the GitOps executor
+// pushes into an organization's repository carry the product's name as a person reads it.
+func TestGitOpsDefaultAuthorIsTheProductName(t *testing.T) {
+	gb := NewGitOpsBackend(GitOpsConfig{WorkdirRoot: "/tmp"})
+	if gb.cfg.AuthorName != "Olivares AI" {
+		t.Fatalf("default commit author %q, want %q", gb.cfg.AuthorName, "Olivares AI")
+	}
+	set := NewGitOpsBackend(GitOpsConfig{WorkdirRoot: "/tmp", AuthorName: "Platform Bot"})
+	if set.cfg.AuthorName != "Platform Bot" {
+		t.Fatalf("configured commit author %q, want it kept", set.cfg.AuthorName)
 	}
 }

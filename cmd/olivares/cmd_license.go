@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,7 +33,7 @@ func newLicenseCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "license",
-		Short:       "See, install and remove the license (Business)",
+		Short:       "See, install and remove the license that turns on Olivares AI Engineer or Olivares AI Business",
 		Long:        licenseLongFor(thisEdition.addOnsLinked),
 		Example: "  olivares license status --data-dir /var/lib/olivares\n" +
 			"  olivares license install ./customer.license --data-dir /var/lib/olivares\n" +
@@ -53,13 +53,12 @@ func licenseLongFor(business bool) string {
 	tail := "Verification is offline (Ed25519): no call-home and no network."
 	if !business {
 		return head + "Community needs no license: every feature of this build works without one. On a\n" +
-			"Business build the license decides which paid families can be turned on.\n" + tail
+			"Olivares AI Business build the license decides which paid families can be turned on.\n" + tail
 	}
-	return head + "On this Business build the license decides which paid families can be turned on:\n" +
-		"Regulated, AI Runtime Security, Compliance Packs and Identity & Scale. Enterprise-only\n" +
-		"modules also need the Enterprise plan. With no license, or once it has expired,\n" +
-		"turning them on is refused; turning a module off (teardown) always works. Community\n" +
-		"features never need a license.\n" + tail
+	return head + "A license for Olivares AI Business covers Regulated Operations, AI Runtime Security,\n" +
+		"Compliance Packs and Identity & Scale. A company can agree additional capabilities under an Olivares AI Enterprise contract.\n" +
+		"A current license is required to turn on a paid module.\n" +
+		"Turning a module off always works. Olivares AI Community needs no license.\n" + tail
 }
 
 // licenseInstallCmd persists a license into the data dir (the customer-side install). It is the offline half of the in-place edition system: it verifies the blob
@@ -79,9 +78,9 @@ func licenseInstallCmd() *cobra.Command {
 		Long: "install verifies a signed license against this deployment's license trust (the key embedded in this\n" +
 			"build plus <data-dir>/" + licenseTrustFileName + ", see `license trust`) and persists it to\n" +
 			"<data-dir>/" + licenseFileName + " (mode 0600) — the canonical at-rest license the engine reads by\n" +
-			"default. Pass a file path, or - to read the blob from stdin. In the Business build the license turns\n" +
+			"default. Pass a file path, or - to read the blob from stdin. In the Olivares AI Business build the license turns\n" +
 			"on the commercial capabilities its grants include (LICENSING.md); in the community build it is\n" +
-			"stored, ready for an in-place swap to the Business edition. It never caps user accounts: self-\n" +
+			"stored, ready for an in-place swap to the Olivares AI Business edition. It never caps user accounts: self-\n" +
 			"hosted users are unlimited in every tier. Apply to a RUNNING engine with no\n" +
 			"restart via `kill -HUP <pid>`, POST /v1/console/runtime/reload, or the console.\n\n" +
 			"Installing over an existing license REPLACES it, atomically, and says which one it replaced.\n" +
@@ -113,6 +112,9 @@ func licenseInstallCmd() *cobra.Command {
 				}
 				dir = resolved
 			}
+			if err := refuseDataDirWriter(cmd, dir); err != nil {
+				return err
+			}
 			kr, kerr := resolveLicenseKeyring(pubB64, dir)
 			if kerr != nil {
 				return fmt.Errorf("refusing to install: %w", withLicenseTrustAction(kerr))
@@ -141,32 +143,39 @@ func licenseInstallCmd() *cobra.Command {
 					"so this install would change nothing the engine reads — edit that source instead, or pass --force "+
 					"to stage the data-dir file anyway", kind, detail, licenseDataDirPath(dir))
 			}
-			// EnsureDataDir: this directory ends up holding the license next to the
-			// signing keys, so it carries its own VCS exclusion.
-			if err := secure.EnsureDataDir(dir); err != nil {
-				return err
-			}
+			// Root runs this as the 1.0 notes write it: what it writes is given to the
+			// account that owns the data directory, the engine's, or the engine could not
+			// read its license.
 			path := licenseDataDirPath(dir)
-			// What is being REPLACED, read before it is gone. An install over an
-			// existing license is a transition the operator cannot otherwise see, and
-			// "installed" printed over a license that was already there reads as a
-			// first install.
-			replaced := describeInstalledLicense(path, kr)
-			// writeKeyFile, not os.WriteFile: this command's own help promises mode
-			// 0600, and os.WriteFile applies its perm ONLY WHEN IT CREATES THE FILE —
-			// measured 2026-08-09 against the built binary, a target that already
-			// existed 0644 still read 0644 after this write, with the license in it.
-			// It is the trap this file diagnoses for keygen 200 lines below and never
-			// applied here. The force path also makes the replacement ATOMIC (temp
-			// file beside the target, fsync, rename), so a crash mid-install can no
-			// longer leave a truncated license where a valid one used to be — the
-			// failure mode that matters precisely because a renewal destroys the
-			// previous license to make room for the new one.
-			if err := writeKeyFile(path, []byte(blob+"\n"), 0o600, true, "the installed license"); err != nil {
-				return fmt.Errorf("write license: %w", err)
-			}
-			if err := notifyLicenseChanged(dir); err != nil {
-				return err
+			var replaced string
+			werr := writeIntoDataDir(cmd, dir, func() error {
+				// EnsureDataDir: this directory ends up holding the license next to the
+				// signing keys, so it carries its own VCS exclusion.
+				if err := secure.EnsureDataDir(dir); err != nil {
+					return err
+				}
+				// What is being REPLACED, read before it is gone. An install over an
+				// existing license is a transition the operator cannot otherwise see, and
+				// "installed" printed over a license that was already there reads as a
+				// first install.
+				replaced = describeInstalledLicense(path, kr)
+				// writeKeyFile, not os.WriteFile: this command's own help promises mode
+				// 0600, and os.WriteFile applies its perm ONLY WHEN IT CREATES THE FILE —
+				// measured 2026-08-09 against the built binary, a target that already
+				// existed 0644 still read 0644 after this write, with the license in it.
+				// It is the trap this file diagnoses for keygen 200 lines below and never
+				// applied here. The force path also makes the replacement ATOMIC (temp
+				// file beside the target, fsync, rename), so a crash mid-install can no
+				// longer leave a truncated license where a valid one used to be — the
+				// failure mode that matters precisely because a renewal destroys the
+				// previous license to make room for the new one.
+				if err := writeKeyFile(path, []byte(blob+"\n"), 0o600, true, "the installed license"); err != nil {
+					return fmt.Errorf("write license: %w", err)
+				}
+				return notifyLicenseChanged(dir)
+			})
+			if werr != nil {
+				return werr
 			}
 			now := time.Now().UTC()
 			status := lic.Status(now)
@@ -302,6 +311,9 @@ func licenseUninstallCmd() *cobra.Command {
 				}
 				dir = resolved
 			}
+			if err := refuseDataDirWriter(cmd, dir); err != nil {
+				return err
+			}
 			path := licenseDataDirPath(dir)
 			if kind, detail, present := licenseOverridePresent("", osGetenv); present {
 				return fmt.Errorf("refusing to uninstall: a %s license override (%s) is active and OUTRANKS %s, "+
@@ -325,10 +337,14 @@ func licenseUninstallCmd() *cobra.Command {
 			if err := confirmDestructive(cmd, yes, what+" (the deployment reverts to the community edition on the next reload)"); err != nil {
 				return err
 			}
-			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("remove license %q: %w", path, err)
-			}
-			if err := notifyLicenseChanged(dir); err != nil {
+			// The removal is signaled by a file the engine reads (public/license.changed):
+			// run by root, it is given to the engine's account like every other write.
+			if err := writeIntoDataDir(cmd, dir, func() error {
+				if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return fmt.Errorf("remove license %q: %w", path, err)
+				}
+				return notifyLicenseChanged(dir)
+			}); err != nil {
 				return err
 			}
 			report := map[string]any{"removed": true, "path": path}
@@ -444,7 +460,25 @@ func licenseStatusCmd() *cobra.Command {
 					if sw := licensedEditionSwitch(lic, license.Status(status), dir); sw != nil {
 						result["edition_switch"] = sw
 					}
+					if activation := licenseActivation(lic, status, dir); activation != "" {
+						result["activation"] = activation
+						result["activation_command"] = license.ActivationCommand
+					}
+					if renewal, warning, until := licenseRenewal(lic, status, dir); renewal != "" {
+						result["renewal"] = renewal
+						result["renewal_warning"] = warning
+						if until != nil {
+							result["instance_lease_until"] = until.UTC()
+						}
+					}
+					if by := licenseRenewedBy(lic, status, src, dir); by != "" {
+						result["renewed_by"] = by
+						result["renewal_note"] = license.RenewedByNote(by, lic.Term())
+					}
 				}
+			}
+			if message := licenseRenewalDiagnostic(newLicenseHolderWithTrust(kr, kerr, src, time.Now, nil)); message != "" {
+				result["message"] = message
 			}
 			// E2: honor -o instead of always printing JSON.
 			return renderReportOut(cmd, result)
@@ -487,7 +521,7 @@ func engineLicenseStatus(cmd *cobra.Command, flags *authClientFlags) (done bool,
 	}
 	// The engine this host runs keeps the offline document: its claims, trust report and
 	// edition switch live in this host's data directory, and the console answer has none of them.
-	if origin, _ := localEngineFor(); origin == resolved.Server {
+	if origin, _, _ := localEngineFor(); origin == resolved.Server {
 		return false, nil
 	}
 	// A server the caller named, or a saved sign-in that was signed out, has no credential: say so
@@ -946,24 +980,28 @@ func licenseKeygenCmd() *cobra.Command {
 }
 
 func licenseSignCmd() *cobra.Command {
-	var licensee, plan, supportTier, holder, expires, keyB64, featuresCSV string
+	var licensee, plan, supportTier, holder, expires, keyB64, keyFile, featuresCSV string
 	var maxUsers int
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "sign",
-		Short:       "Sign a license (requires --key in a release build; uses the dev key only in dev/test builds)",
+		Short:       "Sign a license (requires an explicit key in a release build; uses the dev key only in dev/test builds)",
 		Long: "sign creates an offline Ed25519-signed license blob from the supplied organization, plan,\n" +
 			"support, holder, seat, feature tags and expiry claims. Production release builds require an explicit private key.\n" +
 			"--features attests informational tags onto Claims.Features (never a gate; LICENSING.md).\n" +
 			"--max-users is attested for display only (B10): self-hosted users are unlimited in every tier,\n" +
 			"so leave it at 0 unless you are reproducing a historical blob.",
-		Example: "  olivares license sign --licensee 'Acme Ltd' --plan business --expires 2027-07-14T00:00:00Z --key \"$LICENSE_PRIVATE_KEY\"",
+		Example: "  olivares license sign --licensee 'Acme Ltd' --plan business --expires 2027-07-14T00:00:00Z --key-file ./license-signing.key",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			priv := license.DevPrivateKey()
+			signingKey, err := readSecretValue(cmd, keyB64, keyFile)
+			if err != nil {
+				return fmt.Errorf("read license signing key: %w", err)
+			}
 			switch {
-			case keyB64 != "":
-				p, err := license.DecodePrivateKey(keyB64)
+			case keyB64 != "" || cmd.Flags().Changed("key-file"):
+				p, err := license.DecodePrivateKey(signingKey)
 				if err != nil {
 					return err
 				}
@@ -971,7 +1009,7 @@ func licenseSignCmd() *cobra.Command {
 			case !license.HasDevKey:
 				// A release build ships no dev key; falling through would sign with a
 				// nil key and emit the cryptic "bad private key size 0". Fail clearly.
-				return fmt.Errorf("this is a release build: production signing requires --key <base64-private-key> (the dev key is not compiled in)")
+				return fmt.Errorf("this is a release build: production signing requires --key-file <path> (or - for stdin), or --key <base64-private-key> (the dev key is not compiled in)")
 			}
 			feats, ferr := parseLicenseFeatures(featuresCSV)
 			if ferr != nil {
@@ -990,21 +1028,27 @@ func licenseSignCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), blob)
-			if keyB64 != "" {
+			if keyB64 != "" || cmd.Flags().Changed("key-file") {
 				// Provenance reminder to STDERR (keeps a piped blob clean): the holder
 				// of the matching public key is what verifies this, not the dev key.
-				fmt.Fprintln(cmd.ErrOrStderr(), "signed with --key; verify with the matching public key: olivares license verify <blob> --pubkey <public_key>")
+				flag := "--key"
+				if cmd.Flags().Changed("key-file") {
+					flag = "--key-file"
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "signed with %s; verify with the matching public key: olivares license verify <blob> --pubkey <public_key>\n", flag)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&licensee, "licensee", "", "the organization the exception is granted to")
 	cmd.Flags().StringVar(&plan, "plan", "commercial", "plan label")
-	cmd.Flags().StringVar(&supportTier, "support-tier", "", "attested support relationship label for display only, e.g. business|enterprise (empty = none; never gates — SUPPORT.md)")
+	cmd.Flags().StringVar(&supportTier, "support-tier", "", "attested support relationship label for display only, e.g. business|enterprise (empty = none; never gates; see SUPPORT.md)")
 	cmd.Flags().StringVar(&holder, "holder", "", "opaque holder id")
-	cmd.Flags().StringVar(&expires, "expires", "", "expiry (RFC3339). Empty signs a blob with NO expiry, which the wire format still accepts but commercial entitlements are term-only — every real license gets a date")
+	cmd.Flags().StringVar(&expires, "expires", "", "expiry (RFC3339). Empty signs a blob with NO expiry, which the wire format still accepts but commercial entitlements are term-only, so every real license gets a date")
 	cmd.Flags().StringVar(&keyB64, "key", "", "base64 Ed25519 private key (default: dev key)")
-	cmd.Flags().IntVar(&maxUsers, "max-users", 0, "attested seat figure, DISPLAY-ONLY since B10 — no build caps users on it; leave 0 (unlimited), which is what every self-hosted tier gets")
+	cmd.Flags().StringVar(&keyFile, "key-file", "", "read the base64 Ed25519 private key from a file, or - for stdin")
+	cmd.MarkFlagsMutuallyExclusive("key", "key-file")
+	cmd.Flags().IntVar(&maxUsers, "max-users", 0, "attested seat figure, DISPLAY-ONLY since B10; no build caps users on it; leave 0 (unlimited), which is what every self-hosted tier gets")
 	cmd.Flags().StringVar(&featuresCSV, "features", "", "comma-separated add-on ids from the fused pricing canon (informational; never a gate)")
 	return cmd
 }
@@ -1056,20 +1100,30 @@ func parseLicenseFeatures(csv string) ([]string, error) {
 }
 
 func licenseVerifyCmd() *cobra.Command {
-	var pubB64, manifestPath, manifestSig, otaPub, dataDir string
+	var pubB64, manifestPath, manifestSig, otaPub, dataDir, licenseFile string
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
-		Use:         "verify <license-blob>",
+		Use:         "verify [license-blob|-]",
 		Short:       "Verify a license against a public key (default: embedded key), with profile/grace and optional CRL status",
 		Long: "verify authenticates a signed license blob with the embedded or supplied Ed25519 public key and\n" +
-			"prints its claims, profile, grace and current status. With --manifest it also evaluates the\n" +
-			"license CRL an OTA-signed channel manifest carries: the manifest signature MUST verify\n" +
+			"prints its claims, profile, grace and current status. Read the credential with --file <path>\n" +
+			"or pass - for standard input to keep it out of process arguments and shell history.\n" +
+			"With --manifest it also evaluates the license CRL an OTA-signed channel manifest carries:\n" +
+			"the manifest signature MUST verify\n" +
 			"against the OTA anchor, because an unsigned CRL is exactly the spoof the OTA key domain exists\n" +
 			"to stop. Without --manifest the CRL is honestly reported as unavailable — it only reaches\n" +
 			"deployments that pull updates or import offline bundles. Everything here is display-only:\n" +
 			"license status never gates the open binary (LICENSING.md).",
-		Example:      "  olivares license verify \"$LICENSE_BLOB\" --pubkey \"$LICENSE_PUBLIC_KEY\" --manifest ./stable-manifest.json",
-		Args:         cobra.ExactArgs(1),
+		Example: "  olivares license verify --file ./customer.license\n  olivares license verify - < ./customer.license",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("file") {
+				if licenseFile == "" {
+					return fmt.Errorf("--file requires a path or - for standard input")
+				}
+				return cobra.ExactArgs(0)(cmd, args)
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// --pubkey names one key; --data-dir adds that directory's administrative trust to the
@@ -1094,7 +1148,21 @@ func licenseVerifyCmd() *cobra.Command {
 				// "license: bad public key size 0" from Verify.
 				return fmt.Errorf("this build embeds no verification key (license-key=%s); pass --pubkey <base64-public-key> or --data-dir with a configured license trust", license.KeyOrigin())
 			}
-			lic, err := kr.Verify(strings.TrimSpace(args[0]), time.Now().UTC())
+			var blob string
+			if cmd.Flags().Changed("file") || args[0] == "-" {
+				source := licenseFile
+				if !cmd.Flags().Changed("file") {
+					source = args[0]
+				}
+				raw, err := readLicenseArg(cmd, source)
+				if err != nil {
+					return fmt.Errorf("read license: %w", err)
+				}
+				blob = string(raw)
+			} else {
+				blob = args[0]
+			}
+			lic, err := kr.Verify(strings.TrimSpace(blob), time.Now().UTC())
 			if err != nil {
 				return withLicenseTrustAction(err)
 			}
@@ -1113,6 +1181,7 @@ func licenseVerifyCmd() *cobra.Command {
 			return renderReportOut(cmd, result)
 		},
 	}
+	cmd.Flags().StringVar(&licenseFile, "file", "", "read the license credential from a file, or - for standard input")
 	cmd.Flags().StringVar(&pubB64, "pubkey", "", "base64 Ed25519 public key (default: embedded key)")
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", "also trust this data directory's administrative license trust (see 'license trust')")
 	cmd.Flags().StringVar(&manifestPath, "manifest", "", "OTA channel manifest to read the license CRL from (its signature must verify)")

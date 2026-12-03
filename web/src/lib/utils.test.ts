@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -79,9 +79,48 @@ describe('cn and the type scale', () => {
   })
 })
 
+const INGENIERIA = 'Ingeniería' // language-data: an accented Spanish name
+const CONTABILIDAD = 'Contabilidad y Fiscalía' // language-data: an accented Spanish name
+const SOCIETE = 'Société Générale' // language-data: an accented French name
+const NANDU = 'Ñandú' // language-data: a Spanish name with a tilde
+const LODZ = 'Łódź' // language-data: a Polish name
+
 describe('slugify', () => {
+  const ENGINE_SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/
   it('derives a DNS-safe label', () => {
     expect(slugify('  My New Workspace! ')).toBe('my-new-workspace')
     expect(slugify('a'.repeat(80))).toHaveLength(63)
+  })
+
+  it.each([
+    [INGENIERIA, 'ingenieria'],
+    [CONTABILIDAD, 'contabilidad-y-fiscalia'],
+    [SOCIETE, 'societe-generale'],
+    [NANDU, 'nandu'],
+    ['Außendienst', 'aussendienst'],
+    ['Øresund Æblegård', 'oresund-aeblegard'],
+    ['Œuvre Þing', 'oeuvre-thing'],
+    [LODZ, 'lodz'],
+    ['Đakovo Ðorđe', 'dakovo-dorde'],
+    ['Diyarbakır', 'diyarbakir'],
+    ['  Legal & Compliance!! ', 'legal-compliance'],
+    ['ＩＴ部', 'it'],
+    ['R&D 2027', 'r-d-2027'],
+  ])('folds %s to %s, a slug the engine takes', (name, slug) => {
+    expect(slugify(name)).toBe(slug)
+    expect(slug).toMatch(ENGINE_SLUG)
+  })
+
+  it.each(['経理部', 'Бухгалтерия', '영업', '— · —', ''])(
+    'suggests nothing for %j, which has no Latin letter or digit',
+    (name) => {
+      expect(slugify(name)).toBe('')
+    },
+  )
+
+  it('keeps to 63 characters and never ends in a hyphen', () => {
+    const slug = slugify(`${'a'.repeat(62)} b`)
+    expect(slug).toBe('a'.repeat(62))
+    expect(slug).toMatch(ENGINE_SLUG)
   })
 })

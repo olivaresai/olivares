@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // This file adds the CLIENT-SIDE minimum-cacheable check (FASE W gap #6): a prompt-cache
@@ -106,8 +106,8 @@ func hasCacheBreakpoint(req MessageRequest) bool {
 // is non-positive, or it already meets the minimum. The (unstable) numbers travel in the
 // title; the redacted hash carries the full context. at defaults to the client clock.
 func (inf *Inference) CacheMinimumSignal(modelID string, prefixTokens int64, sessionRef string, at time.Time) (model.FindingReport, bool) {
-	min, ok := MinCacheablePrefixTokens(modelID, inf.gateway)
-	if !ok || prefixTokens <= 0 || prefixTokens >= int64(min) {
+	minN, ok := MinCacheablePrefixTokens(modelID, inf.gateway)
+	if !ok || prefixTokens <= 0 || prefixTokens >= int64(minN) {
 		return model.FindingReport{}, false
 	}
 	if at.IsZero() {
@@ -118,10 +118,10 @@ func (inf *Inference) CacheMinimumSignal(modelID string, prefixTokens int64, ses
 		Severity:    model.SeverityInfo,
 		SubjectKind: subjectCacheMinimum,
 		SubjectRef:  refOrSession(sessionRef, modelID),
-		Title:       fmt.Sprintf("Prompt-cache breakpoint below the %d-token minimum for %s — will not cache", min, modelID),
+		Title:       fmt.Sprintf("Prompt-cache breakpoint below the %d-token minimum for %s — will not cache", minN, modelID),
 		DetailHash: redact.Hash(fmt.Sprintf(
 			"cacheable prefix=%d < minimum=%d tokens for model=%s gateway=%s; cache_control silently no-ops (no error) — full input billed uncached (verified %s)",
-			prefixTokens, min, modelID, inf.gateway, cacheMinimumAsOf)),
+			prefixTokens, minN, modelID, inf.gateway, cacheMinimumAsOf)),
 		OccurredAt: at,
 	}, true
 }

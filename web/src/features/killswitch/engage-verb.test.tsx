@@ -1,19 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // ⌘K "Stop all agents": the verb opens the stop-all confirmation and engages nothing by
 // itself.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { createTestQueryClient, renderWithProviders } from '@/test/intel'
+import { screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    can: (p: string) => p === 'governance:killswitch:admin',
-    activeTenant: 't1',
-  }),
-}))
 
 import { queryKeys } from '@/lib/api/query'
 import { liveCapabilityContext } from '@/lib/auth/capabilities'
@@ -25,7 +18,7 @@ import { killswitchApi } from './api'
 import { StopAllAction } from './engage-card'
 
 function client() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = createTestQueryClient()
   qc.setQueryData(queryKeys.whoami, {
     kind: 'user',
     user_id: 'u-1',
@@ -52,11 +45,13 @@ describe('the Stop all agents verb', () => {
     useCommandStore
       .getState()
       .setPendingAction('killswitch', 'engage', liveCapabilityContext(qc))
-    render(
-      <QueryClientProvider client={qc}>
-        <StopAllAction estateStopped={false} />
-      </QueryClientProvider>,
-    )
+    renderWithProviders(<StopAllAction estateStopped={false} />, {
+      queryClient: qc,
+      auth: {
+        can: (p: string) => p === 'governance:killswitch:admin',
+        activeTenant: 't1',
+      },
+    })
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/stop all agents\?/i)).toBeInTheDocument()
     expect(useCommandStore.getState().pendingAction).toBeNull()

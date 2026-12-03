@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -19,7 +19,7 @@
 import { describe, expect, it } from 'vitest'
 import openapi from '../../../openapi/openapi.json'
 import { exportFilename } from './export'
-import { EXPORT_FORMATS, type ExportFormat } from './types'
+import { EXPORT_FORMATS, SIEM_FORMATS, type ExportFormat } from './types'
 
 /** The engine-owned enum for the GET /v1/audit/export `format` parameter. */
 function engineFormats(): string[] {
@@ -49,25 +49,39 @@ describe('audit export formats', () => {
     expect([...EXPORT_FORMATS]).toEqual(engineFormats())
   })
 
-  it('saves the JSON formats as .ndjson and the line formats as .log', () => {
+  it('saves the JSON formats as .ndjson, the spreadsheet as .csv and the line formats as .log', () => {
     const ndjson: ExportFormat[] = [
       'otlp',
       'otlp_envelope',
       'otlp_log_record',
       'ocsf',
+      'json',
     ]
     const text: ExportFormat[] = ['cef', 'leef', 'syslog']
+    const spreadsheet: ExportFormat[] = ['csv']
     for (const f of ndjson) {
       expect(exportFilename(f)).toBe(`olivares-audit-${f}.ndjson`)
     }
     for (const f of text) {
       expect(exportFilename(f)).toBe(`olivares-audit-${f}.log`)
     }
+    for (const f of spreadsheet) {
+      expect(exportFilename(f)).toBe(`olivares-audit-${f}.csv`)
+    }
     // Cardinality in both directions: every engine format is classified into exactly
     // one of the two lists, and neither list names a format the engine does not
     // accept. The count alone would stay satisfied if a stale entry replaced a real
     // one, which is how a classifier drifts without failing.
-    expect([...ndjson, ...text].sort()).toEqual([...EXPORT_FORMATS].sort())
-    expect(ndjson.length + text.length).toBe(EXPORT_FORMATS.length)
+    const classified = [...ndjson, ...text, ...spreadsheet]
+    expect(classified.sort()).toEqual([...EXPORT_FORMATS].sort())
+    expect(classified.length).toBe(EXPORT_FORMATS.length)
+  })
+
+  it('offers the case export only the SIEM formats, never the two file formats of the pull export', () => {
+    expect([...SIEM_FORMATS]).toEqual(
+      engineFormats().slice(0, SIEM_FORMATS.length),
+    )
+    expect(SIEM_FORMATS).not.toContain('csv')
+    expect(SIEM_FORMATS).not.toContain('json')
   })
 })

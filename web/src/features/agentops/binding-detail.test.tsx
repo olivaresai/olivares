@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -50,7 +50,7 @@ const api = vi.hoisted(() => ({
   revokeBinding: vi.fn(),
   profileConfiguration: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })
@@ -61,7 +61,10 @@ vi.mock('@/features/console/api', () => ({
 }))
 
 import { BindingsTable } from './bindings-table'
-import type { ProviderBindingDTO, ProviderProfileDTO } from './types'
+import type {
+  ProviderBindingDTO,
+  ProviderProfileDTO,
+} from '@/lib/api/sessions/types'
 
 const homeA: ProviderProfileDTO = {
   profile_ref: 'ppf_a',
@@ -627,7 +630,12 @@ describe('Binding details — keyboard, labelling and the rest of the table', ()
     await user.click(screen.getByRole('button', { name: 'Revoke' }))
     const confirm = await screen.findByRole('dialog')
     await user.click(within(confirm).getByRole('button', { name: 'Revoke' }))
-    await waitFor(() => expect(api.revokeBinding).toHaveBeenCalledWith('psb_1'))
+    await waitFor(() =>
+      expect(api.revokeBinding).toHaveBeenCalledWith(
+        'psb_1',
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
   })
 
   it('a reader whose roles are profile-only sees no table and no Details, and asks nothing', async () => {

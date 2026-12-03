@@ -51,6 +51,7 @@
     "done": "Done",
     "ended": "Ended",
     "failed": "Failed",
+    "paused": "Paused",
     "cleaned": "Cleaned"
   },
   "transport": {
@@ -78,6 +79,14 @@
     "high": "High",
     "xhigh": "Extra high",
     "max": "Max"
+  },
+  "providerName": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "xai": "xAI",
+    "gemini": "Google",
+    "ollama": "Ollama",
+    "cursor": "Cursor"
   },
   "summary": {
     "total": "Total",
@@ -147,6 +156,7 @@
     "workspaceNone": "Default (My files)",
     "worktree": "Work in a new git worktree",
     "worktreeHint": "Starts a new branch in a worktree of its own, so sessions on one repository don't share files. The folder must be the repository's top folder.",
+    "editsUnavailable": "Edit files and run commands needs the built-in Edits and commands template, which you cannot see here, so this launch asks before every action.",
     "worktreeFrom": "Starts at",
     "sourceUrl": "GitHub issue or pull request",
     "sourceUrlHint": "Starts in a worktree on a branch named after it and sends its title and body as the first message. Needs a repository credential registered for this folder.",
@@ -170,7 +180,10 @@
     "profile": "Account",
     "profileNone": "Select an account",
     "profileNotOperable": "not enabled in this environment",
-    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and GROK_HOME belong to the profile: a launch that forwards any of them is refused here. Other names are still subject to the server's own validation.",
+    "toolOnKey": "{{key}} · {{tool}}",
+    "toolOwnLogin": "Default sign-in · {{tool}}",
+    "firstStartHint": "Its account is set up when the session starts.",
+    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and GROK_HOME belong to the account: a launch that forwards any of them is refused here. Other names are still subject to the server's own validation.",
     "identity": {
       "title": "Launch identity",
       "humanHint": "The session runs with your own access.",
@@ -178,17 +191,17 @@
       "required": "An orchestration profile requires an independently authenticated agent identity."
     },
     "blocked": {
-      "profilesForbidden": "Your role cannot read provider profiles, so no session can start here.",
-      "profilesFailed": "Provider profiles could not be read.",
-      "profilesLoading": "Reading provider profiles…",
-      "noProfile": "No provider profile yet. Add a provider first.",
+      "profilesForbidden": "Your role cannot read accounts, so no session can start here.",
+      "profilesFailed": "Accounts could not be read.",
+      "profilesLoading": "Reading accounts…",
+      "noProfile": "No account yet. Add a provider first.",
       "openProviders": "Open Providers",
-      "chooseProfile": "Choose a provider profile.",
+      "chooseProfile": "Choose an account.",
       "worktreeFolder": "Choose a repository folder for the worktree.",
       "chooseAgent": "Choose the admitted agent this session runs as, or run it as yourself.",
-      "envConflict": "Forward host env names a variable that belongs to the profile: remove it under Advanced options.",
+      "envConflict": "Forward host env names a variable that belongs to the account: remove it under Advanced options.",
       "templateRefused": "The template asks for terms this launch cannot enforce: choose another under Advanced options.",
-      "readinessFailed": "The profile's requirements could not be read."
+      "readinessFailed": "The account's requirements could not be read."
     }
   },
   "picker": {
@@ -210,6 +223,7 @@
     "defaultUnnamed": "{{tool}} default",
     "toolDefault": "Default (recommended)",
     "effortDefaultNamed": "Model default ({{effort}})",
+    "effortProfileDefault": "Profile default ({{effort}})",
     "effortNeedsModel": "Choose a model first: an effort is a level of a model."
   },
   "detail": {
@@ -242,7 +256,7 @@
     "lastActivity": "Last activity",
     "stopped": "Stopped",
     "none": "None",
-    "providerProfile": "Provider profile",
+    "providerProfile": "Account",
     "providerDriver": "Driver",
     "providerEnvironment": "Server",
     "liveRef": "Live row"
@@ -430,6 +444,7 @@
     "newFile": "New file",
     "refresh": "Refresh",
     "download": "Download",
+    "lineCount": "Lines: {{n}}",
     "source": "Source",
     "rendered": "Rendered",
     "htmlPreview": "HTML preview: {{name}}",
@@ -441,10 +456,25 @@
     "moreActions": "More actions",
     "delete": "Delete",
     "loadMore": "Load more",
+    "symlink": "Link",
+    "gitCode": {
+      "conflict": "In conflict",
+      "untracked": "Untracked",
+      "modified": "Modified",
+      "added": "Added",
+      "deleted": "Deleted",
+      "typeChanged": "Type changed",
+      "copied": "Copied",
+      "staged": "{{change}} (staged)",
+      "notStaged": "{{change}} (not staged)",
+      "split": "{{staged}} (staged); {{notStaged}} (not staged)"
+    },
     "empty": "This folder is empty.",
     "readOnlyWorkspace": "This workspace is read-only — edits are disabled.",
     "binary": "Binary file — preview not shown. Download to inspect.",
-    "truncated": "Read truncated at the size cap — download for the full file.",
+    "pdfPreview": "PDF preview: {{name}}",
+    "pdfFallback": "If the PDF does not show above, download the file to read it.",
+    "truncated": "Only part of this file was read: it is over this folder's read limit of {{limit}}, so it cannot be downloaded or edited here.",
     "sensitivity": "DLP",
     "sensitivityNone": "No sensitive content detected",
     "pickFile": "Select a file to view or edit.",
@@ -461,11 +491,21 @@
     "deleteRecursive": "Delete folder and all its contents (recursive)",
     "created": "Created",
     "saved": "Saved",
+    "stale": "This file changed on the server since you opened it. Your text is still here: copy it, or reload the server version.",
+    "staleReopen": "This file cannot be saved until it is opened again. Your text is still here: copy it, or reload the server version.",
+    "staleGone": "This file is no longer on the server. Your text is still here: copy it.",
+    "reopenToSave": "This file cannot be saved until it is opened again.",
+    "staleCopy": "Copy my text",
+    "staleReload": "Reload the server version",
+    "staleReloadTitle": "Reload the server version?",
+    "staleReloadBody": "Your edit is discarded and the file shows as it is on the server now.",
+    "staleDiscard": "Discard my edit",
     "moved": "Moved",
     "deletedFile": "Deleted",
     "sizeLabel": "Size",
     "modifiedLabel": "Modified",
     "create": "Create",
+    "exists": "<name /> already exists in this folder.",
     "upload": "Upload",
     "uploadLimit": "Up to {{size}} per file",
     "uploadReadOnly": "This folder is read-only, so files cannot be added.",
@@ -478,7 +518,19 @@
     "downloadFolder": "Download folder",
     "downloadFailed": "Download failed",
     "labeled": "DLP labels: {{classes}}",
-    "select": "Select {{name}}"
+    "select": "Select {{name}}",
+    "contentRestricted": "You can see this folder's files but not open them.",
+    "breadcrumbsAria": "File path",
+    "copyPath": "Copy path",
+    "pathCopied": "Path copied",
+    "toggleWrap": "Toggle word wrap",
+    "toggleDiff": "Toggle changes diff",
+    "chooseEditor": "Open in another editor",
+    "commentOnLine": "Comment on line",
+    "lineCommentLabel": "Comment for the active session",
+    "lineCommentPlaceholder": "Add a note about these lines for the agent…",
+    "addToComposer": "Add to composer",
+    "lineCommentAdded": "Added {{location}} to the composer."
   },
   "empty": {
     "title": "No Claude Code sessions",
@@ -608,7 +660,8 @@
       "userHome": "User home",
       "validatedOn": "Folders as checked and stored by server {{env}}.",
       "loading": "Reading configuration…",
-      "failed": "The configuration could not be read."
+      "failed": "The configuration could not be read.",
+      "ownerOnly": "Only the profile's owner and superadmins see its folders."
     },
     "bindings": {
       "title": "Source bindings",
@@ -853,7 +906,9 @@
       "retry": "Retry creation",
       "uncertain": "The request may have completed. Retry to recover its result, or check the account list before starting another request.",
       "dismiss": "Dismiss request",
-      "success": "Account {{name}} created. Sign in separately before launching."
+      "success": "Account {{name}} created. Sign in separately before launching.",
+      "owner": "Prepare for person (optional)",
+      "ownerHint": "User id in Business: prepares that person’s own sign-in in their private home for them to confirm once."
     },
     "metadata": {
       "edit": "Edit label and color",
@@ -877,25 +932,36 @@
         "slate": "Slate",
         "unknown": "Unknown saved color"
       }
+    },
+    "seat": {
+      "badge": "Needs seats",
+      "title": "One person's seat",
+      "body": "A subscription is one person's seat: the vendors forbid sharing it. Before the upgrade this one was also given to the people and groups below, and that was retired. Prepare a seat for each of them.",
+      "user": "Person {{ref}}",
+      "user_group": "Group {{ref}}",
+      "workspace": "Department {{ref}}",
+      "role": "Role {{ref}}",
+      "other": "{{tree}} {{ref}}",
+      "server": "Server {{ref}}"
     }
   },
   "readiness": {
     "title": "Local launch requirements",
-    "loading": "Checking the selected profile’s local requirements…",
+    "loading": "Checking the selected account’s local requirements…",
     "unavailable": "Requirements could not be read. This is not a launch decision.",
-    "forbidden": "Your role cannot read this profile’s requirements.",
-    "notFound": "This profile is not available in the current tenant. Previous results were discarded.",
+    "forbidden": "Your role cannot read this account’s requirements.",
+    "notFound": "This account is not available in the current tenant. Previous results were discarded.",
     "unauthenticated": "The session is no longer authenticated. Previous results were discarded.",
-    "conflict": "The profile changed during inspection. The observation was discarded.",
+    "conflict": "The account changed during inspection. The observation was discarded.",
     "reread": "Read requirements again",
     "rereading": "Reading…",
     "request": "Request launch",
     "requesting": "Requesting…",
     "requestHintReady": "Requesting a launch still runs every authorization, mint and process check. This is not proof the provider is signed in.",
     "requestHintUnknown": "Inspection is incomplete. You may still request a launch; the server will re-validate everything. This is not a ready verdict.",
-    "requestBlocked": "This profile cannot start a session here. Its requirements under Advanced options say why.",
+    "requestBlocked": "This account cannot start a session here. Its requirements under Advanced options say why.",
     "noWrite": "Your role cannot start sessions.",
-    "waitingPreview": "Reading the template before checking the profile…",
+    "waitingPreview": "Reading the template before checking the account…",
     "providerAuth": "Provider sign-in is not observed here. A valid home or binary is not an authenticated account.",
     "launchAuth": "Whether your role may start this session is checked when you submit.",
     "remoteControl": "Lifecycle only — conversation I/O stays with the provider; there is no bridged turn console.",
@@ -923,7 +989,7 @@
       "not_applicable": "does not apply"
     },
     "check": {
-      "profile": "Profile",
+      "profile": "Account",
       "local_environment": "This node",
       "driver": "Driver",
       "runner": "Runner",
@@ -934,12 +1000,12 @@
       "runtime_credentials": "Runtime credentials"
     },
     "code": {
-      "profile_active": "The profile is active.",
-      "profile_disabled": "The profile is disabled. Enabling it needs a role that can change profiles; a retired profile cannot be reactivated.",
-      "profile_retired": "The profile is retired and cannot be used for a new launch.",
-      "environment_local": "This profile belongs to this node.",
-      "other_environment": "This profile belongs to another server. Choose a profile on this server, or use the server that manages it. Sessions are never started on another server automatically.",
-      "environment_unavailable": "The server that manages this profile is not available here.",
+      "profile_active": "The account is active.",
+      "profile_disabled": "The account is disabled. Enabling it needs a role that can change accounts; a retired account cannot be reactivated.",
+      "profile_retired": "The account is retired and cannot be used for a new launch.",
+      "environment_local": "This account belongs to this node.",
+      "other_environment": "This account belongs to another server. Choose an account on this server, or use the server that manages it. Sessions are never started on another server automatically.",
+      "environment_unavailable": "The server that manages this account is not available here.",
       "driver_operable": "A driver path is registered on this runtime.",
       "driver_not_registered": "This driver is not registered on this runtime. For Codex set OLIVARES_SESSION_RUNTIME_CODEX_BIN; for Grok set OLIVARES_SESSION_RUNTIME_GROK_BIN.",
       "transport_unsupported": "This transport is not a contract of the selected driver.",
@@ -952,35 +1018,36 @@
       "program_missing": "The resolved program is not present. Configure the official CLI through the existing procedure; for Claude that may name OLIVARES_SESSION_RUNTIME_CLAUDE_BIN. Nothing is installed from this read.",
       "program_not_executable": "The resolved program is not executable for this identity.",
       "homes_resolved": "Registered homes resolve as directories.",
-      "home_unavailable": "A registered home is not available. Review the profile configuration if you have admin permission. Paths are not shown to an ordinary reader.",
+      "home_unavailable": "A registered home is not available. Review the account configuration if you have admin permission. Paths are not shown to an ordinary reader.",
       "home_changed": "A registered home is no longer the directory that was stored.",
-      "auth_source_account_home": "The authorized source is the profile’s own account home.",
+      "auth_source_account_home": "The authorized source is the account’s own account home.",
       "auth_source_managed_injection": "The authorized source is managed injection for this driver.",
       "auth_source_legacy_claude": "The authorized source is the historical Claude credential path.",
-      "auth_source_required": "This driver needs an explicit authentication source: account-home or managed injection. That choice is made on the profile, not from this inspection.",
+      "auth_source_required": "This driver needs an explicit authentication source: account-home or managed injection. That choice is made on the account, not from this inspection.",
       "managed_injection_not_applied_for_transport": "Managed injection is selected, but this transport does not apply it.",
       "claude_credential_source_configured": "The Claude inference credential source is configured.",
       "claude_credential_source_not_configured": "No credential for Claude Code here: sign it in with its own login on AI tools, or use an API key saved in Providers. A deployment with its own inference gateway sets OLIVARES_SESSION_RUNTIME_WIF or OLIVARES_SESSION_RUNTIME_TOKEN_FILE.",
       "provider_credential_adapter_configured": "This driver’s credential adapter is configured.",
       "provider_credential_adapter_not_configured": "This driver’s governed credential adapter is not configured. Do not reuse another provider’s bearer or fall back to account-home.",
       "credential_source_not_injected": "This combination does not inject an inference credential.",
-      "provider_record_bound": "This profile runs on an API key saved in Providers; that key is its credential.",
+      "provider_record_bound": "This account runs on an API key saved in Providers; that key is its credential.",
+      "provider_key_tool_unsupported": "This tool cannot run on a key from Providers: the key stays in the server, and the tool's requests do not go through it. Use the tool's own sign-in, or bind this key to another tool that runs on it.",
       "runtime_credentials_wired": "Work and K3 runtime credentials are configured.",
       "runtime_credentials_not_requested": "This composition does not request work/K3 runtime credentials.",
       "runtime_credential_wiring_incomplete": "Work/K3 runtime credential setup is incomplete. An operator reviews that composition; this read does not request commercial credentials.",
       "runtime_readiness_unavailable": "Work/K3 runtime readiness could not be observed.",
       "inspection_unavailable": "This requirement could not be inspected. Retry the read or ask for an environment review. Uncertainty is not “not installed”.",
-      "not_checked_in_this_environment": "This requirement was not checked on this node because the profile belongs elsewhere. That is not “homes missing”."
+      "not_checked_in_this_environment": "This requirement was not checked on this node because the account belongs elsewhere. That is not “homes missing”."
     },
     "remediation": {
-      "review_profile": "Review the profile, or register another.",
-      "select_local_profile": "Select a profile local to this node.",
-      "configure_execution_environment": "Use the environment that administers this profile.",
+      "review_profile": "Review the account, or register another.",
+      "select_local_profile": "Select an account local to this node.",
+      "configure_execution_environment": "Use the environment that administers this account.",
       "configure_provider_driver": "Configure the provider driver on this runtime.",
       "configure_session_runner": "Configure the session runner.",
       "configure_provider_program": "Configure the official provider CLI on this runtime.",
       "review_profile_homes": "Review the stored homes through the admin configuration read.",
-      "authorize_auth_source": "Authorize account-home or managed injection on the profile.",
+      "authorize_auth_source": "Authorize account-home or managed injection on the account.",
       "configure_claude_credential_source": "Sign Claude Code in on AI tools, or use an API key from Providers.",
       "configure_provider_credential_adapter": "Set up this tool’s credential adapter.",
       "review_runtime_credential_composition": "Review the work/K3 runtime credential composition.",
@@ -1002,8 +1069,9 @@
       "codex_app_server": "Codex app-server",
       "grok_acp": "Grok ACP",
       "opencode_acp": "OpenCode ACP",
-      "gemini_acp": "Gemini CLI ACP",
+      "gemini_acp": "Antigravity ACP",
       "cursor_acp": "Cursor CLI ACP",
+      "acp": "ACP (ACP Registry agent)",
       "unknown": "Unknown protocol"
     }
   },
@@ -1082,6 +1150,7 @@
     "shareOfWeek": "{{percent}}% of the week",
     "shareOfFiveHours": "{{percent}}% of 5 hours",
     "resets": "Resets {{when}}",
+    "windowResets": "{{window}} resets {{when}}",
     "unknown": "Usage unknown",
     "limit": {
       "fiveHour": "5-hour limit reached",
@@ -1090,6 +1159,31 @@
       "weekResets": "Weekly limit reached, resets {{time}}",
       "other": "Limit reached",
       "otherResets": "Limit reached, resets {{time}}"
+    },
+    "pace": {
+      "underPace": "Under pace",
+      "onTrack": "On track",
+      "aheadOfPace": "Ahead of pace",
+      "atLimit": "At limit"
     }
+  },
+  "fileSearch": {
+    "goToTitle": "Go to file",
+    "searchTitle": "Search in files",
+    "description": "Find a file in a folder and open it.",
+    "namePlaceholder": "Type part of a file name",
+    "contentPlaceholder": "Search the contents of this folder",
+    "folder": "Folder",
+    "results": "Results",
+    "nameHint": "Type part of a name to find a file.",
+    "contentHint": "Type a word or phrase to search inside files.",
+    "searching": "Searching…",
+    "empty": "Nothing matched “{{query}}”.",
+    "truncated": "Showing the first results",
+    "failed": "The search could not finish.",
+    "foldersFailed": "The folders could not be loaded.",
+    "noFolder": "No folder to search yet.",
+    "addFolder": "Add a folder",
+    "close": "close"
   }
 }

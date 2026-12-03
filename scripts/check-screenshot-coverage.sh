@@ -1,33 +1,33 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# check-screenshot-coverage.sh — cuántas rutas de la consola NO tienen captura publicada.
+# check-screenshot-coverage.sh — how many console routes have NO published capture.
 #
-# ⛔ POR QUÉ NO BASTA `check-screenshot-freshness.sh`, y no es un solape: son preguntas distintas y
-#    sólo una de ellas se estaba haciendo.
+# ⛔ WHY `check-screenshot-freshness.sh` IS NOT ENOUGH, and it is not an overlap: they are different questions and
+#    only one of them was being asked.
 #
-#      frescura  → «¿lo que TENEMOS está rancio?»   · hoy: 0 por detrás, verde
-#      cobertura → «¿FALTA algo?»                   · hoy: 40 de 52 rutas sin ninguna captura
+#      freshness → «is what we HAVE stale?»        · today: 0 behind, green
+#      coverage  → «is something MISSING?»         · today: 40 of 52 routes with no capture at all
 #
-#    Medido el 2026-08-18: el gate de frescura sale VERDE con 40 rutas sin captura, porque una ruta
-#    que no tiene captura **no está obsoleta: está ausente**, y un gate que recorre lo que existe no
-#    puede ver lo que falta. Es la misma clase que el trinquete de phone-home, que por construcción
-#    no detecta una divulgación AUSENTE porque busca frases prohibidas.
+#    Measured on 2026-08-18: the freshness gate comes out GREEN with 40 routes without a capture, because a route
+#    that has no capture **is not stale: it is absent**, and a gate that walks what exists cannot
+#    see what is missing. It is the same class as the phone-home ratchet, which by construction
+#    does not detect an ABSENT disclosure because it looks for forbidden phrases.
 #
-# ⭐ UN TECHO ES EL INSTRUMENTO CORRECTO AQUÍ, y conviene decir por qué, porque esta misma campaña
-#    RETIRÓ un techo de la frescura por oscilar. La diferencia es el mecanismo: una captura envejece
-#    SOLA, con cada commit de UI, así que su cuenta sube sin que nadie decida nada. Una ruta sin
-#    captura sólo aparece cuando **alguien añade una ruta**, que es un acto deliberado. No oscila.
+# ⭐ A CEILING IS THE RIGHT INSTRUMENT HERE, and it is worth saying why, because this same campaign
+#    WITHDREW a ceiling from freshness for oscillating. The difference is the mechanism: a capture ages
+#    BY ITSELF, with every UI commit, so its count rises without anyone deciding anything. A route without a
+#    capture only appears when **someone adds a route**, which is a deliberate act. It does not oscillate.
 #
-#    Prueba de que muerde: al añadir `/tenants` (C07-02) esta cuenta subió de 39 a 40, y este gate
-#    la habría cazado en el mismo push. Se declara, no se asume.
+#    Proof that it bites: when `/tenants` was added (C07-02) this count rose from 39 to 40, and this gate
+#    would have caught it in the same push. It is declared, not assumed.
 #
-# ⚠ LA RUTA MANDA, NO EL NOMBRE DE LA VISTA. Emparejar por el `id` del registro (`accessMap`) contra
-#    el fichero (`access-map-drift.png`) cruza dos convenciones y da un falso ausente: medido al
-#    escribirlo — un primer conteo por nombre dijo 29 sin captura y se equivocaba en las dos
-#    direcciones. Se empareja por el `path`, que es lo que el navegador visita.
+# ⚠ THE ROUTE RULES, NOT THE VIEW NAME. Matching the registry `id` (`accessMap`) against
+#    the file (`access-map-drift.png`) crosses two conventions and gives a false absence: measured
+#    when writing it: a first count by name said 29 without a capture and was wrong in both
+#    directions. It is matched by `path`, which is what the browser visits.
 #
 # WHAT COUNTS AS A CAPTURE (2026-10-13): the takes in the capture manifest (`take[].id`), not the
 # files under docs-site/public/console/. Counting files forced every take to be published for its
@@ -47,10 +47,13 @@ cd "$RAIZ" 2>/dev/null || {
 	exit 2
 }
 
-# The console's view entries: one features/<dir>/views.tsx per directory.
-REG="web/src/features/*/views.tsx"
+# The console's view entries: one features/<dir>/views.tsx per directory, or
+# edition-views.tsx for a folder placed above Community (registry.tsx collects both).
+REG="web/src/features/*/views.tsx web/src/features/*/edition-views.tsx"
 # shellcheck disable=SC2206 # the pattern is meant to expand
+shopt -s nullglob
 reg_files=($REG)
+shopt -u nullglob
 CAPS="docs-site/public/console"
 MANIFEST="$CAPS/manifest.json"
 TECHO="${OLIVARES_SCREENSHOT_UNCOVERED_MAX:-40}"
@@ -59,6 +62,8 @@ TECHO="${OLIVARES_SCREENSHOT_UNCOVERED_MAX:-40}"
 	echo "check-screenshot-coverage: ⛔ COULD NOT CHECK: missing $REG" >&2
 	exit 2
 }
+# In an Olivares AI Business build, extension-routes.ts carries the Olivares AI Business console routes.
+[ ! -f web/src/features/extension-routes.ts ] || reg_files+=(web/src/features/extension-routes.ts)
 [ -d "$CAPS" ] || {
 	echo "check-screenshot-coverage: ⛔ COULD NOT CHECK: missing $CAPS/" >&2
 	exit 2
@@ -69,29 +74,53 @@ TECHO="${OLIVARES_SCREENSHOT_UNCOVERED_MAX:-40}"
 	exit 2
 }
 
-# ⛔ EL DENOMINADOR ES LA UNION DE LAS DOS FUENTES, Y ANTES ERA SOLO UNA.
-# Este gate leia las rutas de `registry.tsx` (52) mientras `route-census.json` declara **58**.
-# Las SEIS que faltaban no eran rutas menores: `/login`, `/setup`, `/accept-invite`, `/settings`,
-# `/status-page` y `/session-viewer/$id` — el camino que recorre un cliente NUEVO antes de ver
-# nada mas. Medido el 2026-08-18: ninguna de las seis tiene captura, y el gate cantaba
-# «0 de 52 sin captura, techo 0», un pleno perfecto, porque no estaban en su cuenta.
+# ⛔ THE DENOMINATOR IS THE UNION OF THE TWO SOURCES, AND IT USED TO BE ONLY ONE.
+# This gate read the routes of `registry.tsx` (52) while `route-census.json` declares **58**.
+# The SIX that were missing were not minor routes: `/login`, `/setup`, `/accept-invite`, `/settings`,
+# `/status-page` and `/session-viewer/$id`, the path a NEW customer walks before seeing
+# anything else. Measured on 2026-08-18: none of the six has a capture, and the gate reported
+# «0 of 52 without a capture, ceiling 0», a perfect clean sweep, because they were not in its count.
 #
-# Un instrumento con un denominador mas corto que la realidad no es optimista: da por cubierto
-# lo que ni siquiera mira. Ahora se unen las dos fuentes, de modo que ninguna puede esconder una
-# ruta por si sola, y la deuda de seis queda DECLARADA en el techo en vez de invisible.
-CENSO="${OLIVARES_ROUTE_CENSUS:-web/src/features/route-census.json}"
-rutas_reg="$(grep -ohE "^[[:space:]]+path: '(/[A-Za-z0-9/_-]*)'," "${reg_files[@]}" 2>/dev/null |
+# An instrument with a denominator shorter than reality is not optimistic: it takes as covered
+# what it does not even look at. Now the two sources are joined, so that neither can hide a
+# route on its own, and the debt of six is DECLARED in the ceiling instead of invisible.
+CENSUS="${OLIVARES_ROUTE_CENSUS:-web/src/features/route-census.json}"
+registry_routes="$(grep -ohE '(^|[^A-Za-z0-9_])path: '\''(/[A-Za-z0-9/_$-]*)'\''' "${reg_files[@]}" 2>/dev/null |
 	sed -E "s/.*path: '([^']*)'.*/\1/")"
-rutas_censo=""
-if [ -r "$CENSO" ]; then
-	rutas_censo="$(sed -n 's/.*"\(\/[A-Za-z0-9/_$-]*\)".*/\1/p' "$CENSO" 2>/dev/null)"
+# business_paths in route-census.json are Olivares AI Business pages not mounted in Olivares AI Community
+# (matching registry.capture-coverage.test.ts and registry.route-conservation.test.ts); an Olivares AI Business
+# tree supplies its mounted pages through web/src/features/extension-routes.ts above.
+census_routes=""
+if [ -e "$CENSUS" ]; then
+	[ -r "$CENSUS" ] || {
+		echo "check-screenshot-coverage: ⛔ COULD NOT CHECK: cannot read $CENSUS." >&2
+		exit 2
+	}
+	census_routes="$(jq -r '
+		if type == "object" then
+			if (.paths | type) != "array" or ((.business_paths // []) | type) != "array" then
+				error("invalid census arrays")
+			else
+				(.paths - (.business_paths // []))[]
+			end
+		elif type == "array" then
+			.[]
+		elif type == "string" then
+			.
+		else
+			error("unexpected census")
+		end
+	' "$CENSUS" 2>/dev/null)" || {
+		echo "check-screenshot-coverage: ⛔ COULD NOT CHECK: cannot read $CENSUS." >&2
+		exit 2
+	}
 fi
-rutas="$(printf '%s\n%s\n' "$rutas_reg" "$rutas_censo" | grep -v '^$' | sort -u)"
-n_rutas="$(grep -c . <<<"$rutas" || true)"
-# CONTROL POSITIVO en las DOS fuentes: cero rutas o cero capturas no es un verde, es no haber
-# mirado. Un censo vacío aprueba cualquier cosa, que es el defecto que este gate viene a cerrar.
-if [ "${n_rutas:-0}" -lt 10 ]; then
-	echo "check-screenshot-coverage: ⛔ COULD NOT CHECK: registry yielded $n_rutas routes (<10)." >&2
+routes="$(printf '%s\n%s\n' "$registry_routes" "$census_routes" | grep -v '^$' | sort -u)"
+n_routes="$(grep -c . <<<"$routes" || true)"
+# POSITIVE CONTROL on BOTH sources: zero routes or zero captures is not a green, it is not having
+# looked. An empty census approves anything, which is the defect this gate comes to close.
+if [ "${n_routes:-0}" -lt 10 ]; then
+	echo "check-screenshot-coverage: ⛔ COULD NOT CHECK: registry yielded $n_routes routes (<10)." >&2
 	exit 2
 fi
 # Positive control: a manifest without takes is not a green, it is not having looked.
@@ -111,37 +140,37 @@ sin=""
 n_sin=0
 while IFS= read -r r; do
 	[ -n "$r" ] || continue
-	# ⛔ LOS SEGMENTOS PARAMETRICOS SE CAEN DEL SLUG, y sin esto una ruta parametrica NO PUEDE
-	# estar cubierta nunca. El arnes nombra el fichero por el `id` de la vista (`session-viewer`),
-	# porque una captura concreta usa UN id de sesion y publicar `session-viewer-01a01f52-….png`
-	# seria atar el nombre del artefacto publico al sembrado. El slug salia de la RUTA
-	# (`/session-viewer/$id` -> `session-viewer-$id`) y no casaba con ninguno de los dos lados:
-	# ni con el fichero, ni con la variante `^slug-` (donde ademas `$id` es literal, no ancla).
+	# ⛔ PARAMETRIC SEGMENTS DROP OUT OF THE SLUG, and without this a parametric route CAN NEVER
+	# be covered. The harness names the file by the view's `id` (`session-viewer`),
+	# because a concrete capture uses ONE session id and publishing `session-viewer-01a01f52-….png`
+	# would tie the name of the public artifact to the seeding. The slug came from the ROUTE
+	# (`/session-viewer/$id` -> `session-viewer-$id`) and matched neither side:
+	# neither the file, nor the `^slug-` variant (where moreover `$id` is literal, not an anchor).
 	#
-	# Medido el 2026-08-20 con las capturas ya publicadas: sin esta linea el gate decia «1 de 58 sin
-	# captura» nombrando `/session-viewer/$id` **con sus dos PNG delante**. Una captura de
-	# `/session-viewer/<un id>` ES la captura de `/session-viewer/$id`: la pantalla es la misma.
+	# Measured on 2026-08-20 with the captures already published: without this line the gate said «1 of 58 without a
+	# capture» naming `/session-viewer/$id` **with its two PNGs in front of it**. A capture of
+	# `/session-viewer/<an id>` IS the capture of `/session-viewer/$id`: the screen is the same.
 	slug="$(printf '%s' "$r" | sed -E 's#/\$[A-Za-z0-9_]+##g; s#^/##; s#/#-#g')"
 	[ -n "$slug" ] || slug="home"
-	# Cuenta como cubierta la captura de la ruta pelada Y la de un ESTADO suyo
-	# (`access-map-drift` cubre `/access-map`): una captura de estado sigue siendo esa pantalla.
-	# ⛔ HERE-STRING, NO TUBERÍA. `printf … | grep -q` mata al escritor con SIGPIPE en cuanto `grep`
-	#    encuentra y sale: con salida pequeña cabe en el buffer de 64 KiB y no se nota, y en cuanto
-	#    la lista crece devuelve **141 EN ÉXITO**. Es decir: pasa hasta que hay bastantes capturas,
-	#    que es justo cuando este gate empieza a servir para algo.
+	# A capture of the bare route AND that of one of its STATES counts as covered
+	# (`access-map-drift` covers `/access-map`): a state capture is still that screen.
+	# ⛔ HERE-STRING, NOT PIPE. `printf … | grep -q` kills the writer with SIGPIPE as soon as `grep`
+	#    finds and exits: with small output it fits in the 64 KiB buffer and goes unnoticed, and as soon as
+	#    the list grows it returns **141 ON SUCCESS**. That is: it passes until there are enough captures,
+	#    which is exactly when this gate starts to be useful.
 	#
-	#    Lo introduje yo hoy, en este mismo guion, y lo cazó `lint:sigpipe-booleans` — un trinquete
-	#    por FICHERO cuyo rechazo lo paga **el siguiente que empuje**, no quien lo introdujo.
+	#    I introduced it today, in this same script, and `lint:sigpipe-booleans` caught it: a
+	#    per-FILE ratchet whose rejection is paid by **the next person to push**, not by whoever introduced it.
 	if grep -qxF "$slug" <<<"$bases" || grep -qE "^${slug}-" <<<"$bases"; then
 		continue
 	fi
 	sin="$sin$r"$'\n'
 	n_sin=$((n_sin + 1))
 done <<EOF
-$rutas
+$routes
 EOF
 
-echo "check-screenshot-coverage: $n_sin of $n_rutas route(s) without screenshots (maximum $TECHO) · $n_caps takes in $MANIFEST"
+echo "check-screenshot-coverage: $n_sin of $n_routes route(s) without screenshots (maximum $TECHO) · $n_caps takes in $MANIFEST"
 if [ "$n_sin" -gt 0 ]; then
 	echo "  without screenshots:"
 	printf '%s' "$sin" | sed 's/^/    /'
@@ -166,9 +195,9 @@ if [ "$n_sin" -gt "$TECHO" ]; then
 	echo "check-screenshot-coverage: ⛔ INCREASE: $n_sin without screenshots, above maximum $TECHO." >&2
 	echo "  A new route without a screenshot is allowed when declared. Capture it, or" >&2
 	echo "  raise OLIVARES_SCREENSHOT_UNCOVERED_MAX in the Taskfile in this commit and name the route." >&2
-	# ⛔ CON EL TECHO EN 0 (desde 2026-08-20) ESTE MENSAJE ES LO PRIMERO QUE VE QUIEN AÑADE UNA RUTA,
-	# y hasta hoy decía «captúrala» sin decir CÓMO. Un trinquete que muerde sin dar el comando manda
-	# a quien lo encuentra a leerse el arnés entero, y la salida cómoda pasa a ser subir el techo.
+	# ⛔ WITH THE CEILING AT 0 (since 2026-08-20) THIS MESSAGE IS THE FIRST THING SEEN BY WHOEVER ADDS A ROUTE,
+	# and until today it said «capture it» without saying HOW. A ratchet that bites without giving the command sends
+	# whoever hits it off to read the whole harness, and the comfortable way out becomes raising the ceiling.
 	echo "Capture it in two steps:" >&2
 	echo "    1) add the route to VIEWS in web/e2e/docs-captures.spec.ts with its \`heading\`, the view's" >&2
 	echo "       actual h1. Without it, a loading-skeleton screenshot can pass file-existence checks" >&2

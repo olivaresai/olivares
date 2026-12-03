@@ -86,13 +86,17 @@ Was die Engine serverseitig durchsetzt — nichts davon ist Client-Konvention:
 
 Jede Entscheidung wird in derselben Transaktion mit dem realen Akteur an das
 Audit-Ledger angehängt — `GET /v1/m/governance/approvals/{id}/decisions` ist
-die unveränderliche Spur, und der [Pull-Export](/de/how-to/forward-audit-to-splunk/)
+die unveränderliche Spur, und der Pull-Export (Olivares AI Business)
 trägt sie in dein SIEM. Du kannst keine governte Änderung vornehmen, die das
 Ledger stillschweigend vergisst.
 
 ## Hinweise
 
-Bei unterstützten Codex-Berechtigungsanfragen gewährt **Für diese Sitzung genehmigen** die geprüfte Berechtigung für die aktuelle Sitzung. **Einmal genehmigen** behält sein einmaliges Verhalten bei. Dieselbe Wahl steht im Gespräch und in der Queue zur Verfügung. API-Clients können `{"decision":"approve","scope":"session"}` senden, wenn die Anfrage `session_scope_allowed: true` meldet. Andere Anfragen weisen diesen Geltungsbereich mit HTTP 400 ab und halten keine Entscheidung fest. Der Entscheidungsverlauf und das Audit-Ereignis behalten den Geltungsbereich; wenn mehrere Personen genehmigen müssen, hält eine einmalige Entscheidung die Freigabe einmalig.
+**Für diese Sitzung genehmigen** erlaubt denselben Befehl oder dasselbe Werkzeug mit demselben Zielpfad für diese Sitzung. Eine andere Aktion oder eine neue Sitzung fragt erneut. **Einmal genehmigen** bleibt einmalig. Die Berechtigungen stehen im Kontextbereich der Sitzung und können dort von einem Administrator widerrufen werden. Passende Genehmigungsrichtlinien erfordern jedes Mal eine Prüfung und blenden die Sitzungsoption aus.
+
+Bei Edit und Write muss auch die gesamte wirksame Werkzeugeingabe einschließlich des Inhalts übereinstimmen. Diese Berechtigungen haben kein eigenes Zeitlimit: Sie enden bei Widerruf, beim Stoppen der Sitzung oder beim Wechsel ihres Prozesses. MultiEdit bietet keine Sitzungsberechtigungen.
+
+Die API akzeptiert `{"decision":"approve","scope":"session"}` nur bei `session_scope_allowed: true`. Jede Entscheidung, Wiederverwendung und jeder Widerruf wird protokolliert. Der Anbieter erhält einmalige Antworten, damit Widerruf und aktuelle Richtlinien wirksam bleiben.
 
 - `escalate_in_seconds` benachrichtigt das SoD-Team, wenn eine Anfrage
   unentschieden liegen bleibt — nutze es für produktionskritische Aktionen.
@@ -104,4 +108,4 @@ Bei unterstützten Codex-Berechtigungsanfragen gewährt **Für diese Sitzung gen
 
 ## Editionen und Genehmigungen (0.1)
 
-Community behält die Genehmigungsengine, mindestens zwei verschiedene Personen für CRITICAL-Aktionen, die doppelte Kontrolle des Kill-Switch und Richtlinien, die für eine Aktion eine Prüfung verlangen. Genehmigungsrichtlinien, die die Risikostufe oder die Zahl der erforderlichen Genehmigungen ändern, und der Notfallzugriff per Break-glass gehören zur Business-Basis. Gespeicherte Richtlinien, die die Risikostufe oder die Zahl der Genehmigungen erhöhen, gelten weiter; gespeicherte Richtlinien zur Senkung und Notfallzugriffe bleiben lesbar und exportierbar, dürfen aber weder Community-Standardwerte senken noch Notfallzugriffe erlauben.
+Olivares AI Community behält die Genehmigungsengine, mindestens zwei verschiedene Personen für CRITICAL-Aktionen, die doppelte Kontrolle des Kill-Switch und Richtlinien, die für eine Aktion eine Prüfung verlangen. Genehmigungsrichtlinien, die die Risikostufe oder die Zahl der erforderlichen Genehmigungen ändern, und der Notfallzugriff per Break-glass gehören zur Olivares AI Business-Basis. Gespeicherte Richtlinien, die die Risikostufe oder die Zahl der Genehmigungen erhöhen, gelten weiter; gespeicherte Richtlinien zur Senkung und Notfallzugriffe bleiben lesbar und exportierbar, dürfen aber weder Olivares AI Community-Standardwerte senken noch Notfallzugriffe erlauben.

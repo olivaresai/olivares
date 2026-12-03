@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -31,7 +31,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { StatusBadge } from '@/components/data/badges'
 import { ApiError } from '@/lib/api/errors'
-import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
+import {
+  reportEditionRefusal,
+  useFailedActionReporter,
+} from '@/lib/hooks/use-privileged-mutation'
 import { useAuth } from '@/lib/auth/context'
 import { killswitchApi, killswitchKeys } from './api'
 import './i18n'
@@ -68,7 +71,7 @@ function ReenableBody({
   onClose: () => void
 }) {
   const { t } = useTranslation(['killswitch', 'common', 'errors'])
-  const report = useFailedActionReporter()
+  const report = useFailedActionReporter('guardian')
   const { activeTenant, principal } = useAuth()
   const queryClient = useQueryClient()
 
@@ -77,15 +80,19 @@ function ReenableBody({
   // dual-control progress instead of the request form.
   const [pending, setPending] = useState<ReenablePendingDTO | null>(null)
 
+  // The tenant travels with the variables, captured at the click: a request paused
+  // offline, or retried after a step-up, still lands in the tenant it was asked in,
+  // and refreshes that tenant's stops.
   const reenable = useMutation({
-    mutationFn: () =>
+    mutationFn: ({ tenant }: { tenant: string | null }) =>
       killswitchApi.reenable(
         stop.id,
         reason.trim() ? { reason: reason.trim() } : {},
+        { tenant },
       ),
-    onSuccess: async (res) => {
+    onSuccess: async (res, { tenant }) => {
       await queryClient.invalidateQueries({
-        queryKey: killswitchKeys.all(activeTenant),
+        queryKey: killswitchKeys.all(tenant),
       })
       if (isReenablePending(res)) {
         setPending(res)
@@ -96,18 +103,19 @@ function ReenableBody({
       })
       onClose()
     },
-    onError: (err) => {
-      // ⛔ ASEGURAMIENTO ANTES QUE ROL. `isForbidden` es SÓLO el status (lib/api/errors.ts:59)
-      // y un `step_up_required` lo satisface también, así que leerlo primero acusaba al
-      // operador de no tener un permiso que SÍ tiene, justo en el diálogo que reactiva un
-      // kill-switch. Aquí NO se delega la rama de rol como en sus dos hermanas: esta lleva
-      // `description: err.message`, que es el mensaje del motor explicando la salida, y
-      // `report` sólo pone la advertencia pelada. Perder ese texto sería cambiar un mensaje
-      // exacto por uno genérico, que es la otra forma de mentirle al operador.
+    onError: (err, vars) => {
+      // ⛔ ASSURANCE BEFORE ROLE. `isForbidden` is ONLY the status (lib/api/errors.ts:59)
+      // and a `step_up_required` satisfies it too, so reading it first accused the
+      // operator of lacking a permission they DO have, right in the dialog that re-enables a
+      // kill-switch. Here the role branch is NOT delegated as in its two siblings: this one carries
+      // `description: err.message`, which is the engine's message explaining the way out, and
+      // `report` only puts the bare warning. Losing that text would swap an exact message
+      // for a generic one, which is the other way of lying to the operator.
       if (err instanceof ApiError && err.isStepUpRequired) {
-        report(err, () => reenable.mutate())
+        report(err, () => reenable.mutate(vars))
         return
       }
+      if (reportEditionRefusal(err)) return
       if (err instanceof ApiError && err.isForbidden) {
         toast.warning(t('common:privileged.notAuthorizedToast'), {
           description: err.message,
@@ -174,7 +182,7 @@ function ReenableBody({
           </div>
           <Link
             to={'/permissions' as never}
-            className="text-body text-accent-text underline-offset-4 hover:underline"
+            className="text-body text-foreground underline underline-offset-4"
           >
             {t('reenable.goToApprovals')}
           </Link>
@@ -206,12 +214,13 @@ function ReenableBody({
           variant="secondary"
           onClick={onClose}
           disabled={reenable.isPending}
+          offlineOk
         >
           {t('common:actions.cancel')}
         </Button>
         <Button
           variant="primary"
-          onClick={() => reenable.mutate()}
+          onClick={() => reenable.mutate({ tenant: activeTenant })}
           disabled={reenable.isPending}
         >
           {reenable.isPending && <Spinner size="sm" aria-hidden />}

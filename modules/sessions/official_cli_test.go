@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,7 +38,7 @@ func TestOfficialCLI_ProcessCustodyIfPresent(t *testing.T) {
 			if err != nil {
 				t.Skipf("%s not on PATH; fake and PTY-peer conformance still ran", tc.bin)
 			}
-			verCtx, verCancel := context.WithTimeout(context.Background(), 8*time.Second)
+			verCtx, verCancel := context.WithTimeout(context.Background(), testHangBound)
 			defer verCancel()
 			out, verr := exec.CommandContext(verCtx, path, "--version").CombinedOutput()
 			if verr != nil {

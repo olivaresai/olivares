@@ -1,14 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
 import { ContextRing } from './context-ring'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 const api = vi.hoisted(() => ({ activity: vi.fn() }))
-vi.mock('@/features/agentops/api', async (original) => ({
-  ...(await original<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 vi.mock('@/lib/auth/context', () => ({

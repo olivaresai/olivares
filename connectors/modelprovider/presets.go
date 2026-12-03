@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package modelprovider
@@ -15,8 +15,9 @@ const (
 	KindOpenAICompatible = "openai_compatible"
 )
 
-// ServiceDeepSeek is the one governed service: its record serves governed
-// inference only and no native tool session (ResolveProviderCredential).
+// ServiceDeepSeek identifies the hosted DeepSeek OpenAI-compatible API: its record
+// serves both native tool sessions (OpenCode, Kimi Code, Qwen Code) and governed
+// inference (ResolveProviderCredential).
 const (
 	ServiceDeepSeek   = "deepseek"
 	DeepSeekBaseURL   = "https://api.deepseek.com"
@@ -56,6 +57,10 @@ type Preset struct {
 	// Governed rows register the governed inference service, which no tool
 	// session uses (NativeService); a picker of tool providers leaves them out.
 	Governed bool `json:"governed,omitempty"`
+	// Local rows register a self-hosted local OpenAI-compatible runtime (vLLM,
+	// llama.cpp, LM Studio) whose default loopback address is editable and whose
+	// API key is optional on local HTTP endpoints.
+	Local bool `json:"local,omitempty"`
 	// KeyCheckURL verifies the key when model discovery is public. It is probe
 	// policy, not a user-configurable credential endpoint.
 	KeyCheckURL string `json:"-"`
@@ -87,7 +92,7 @@ type PresetModels struct {
 // unless the vendor documents a separate choice.
 var presets = []Preset{
 	{
-		Ref: ServiceDeepSeek, Title: "DeepSeek", Monogram: "DS", Color: "#6780F6", Kind: KindOpenAICompatible, BaseURL: DeepSeekBaseURL, Auth: AuthBearer, Governed: true,
+		Ref: ServiceDeepSeek, Title: "DeepSeek", Monogram: "DS", Color: "#6780F6", Kind: KindOpenAICompatible, BaseURL: DeepSeekBaseURL, Auth: AuthBearer,
 		DocsURL: "https://api-docs.deepseek.com/",
 		KeyURL:  "https://platform.deepseek.com/api_keys",
 	},
@@ -149,6 +154,18 @@ var presets = []Preset{
 		ModelsURL: "https://opencode.ai/inference/v1/models", Auth: AuthBearer, Models: PresetModels{Default: "claude-haiku-5-5"},
 		DocsURL: "https://opencode.ai/v2/docs/console/harnesses/claude-code/",
 	},
+	{
+		Ref: "vllm", Title: "vLLM", Monogram: "VL", Color: "#4F8EF7", Kind: KindOpenAICompatible, BaseURL: "http://127.0.0.1:8000/v1", Auth: AuthBearer, Local: true,
+		DocsURL: "https://docs.vllm.ai/en/latest/serving/openai_compatible_server/",
+	},
+	{
+		Ref: "llamacpp", Title: "llama.cpp", Monogram: "LC", Color: "#D97745", Kind: KindOpenAICompatible, BaseURL: "http://127.0.0.1:8080/v1", Auth: AuthBearer, Local: true,
+		DocsURL: "https://github.com/ggml-org/llama.cpp/tree/master/tools/server",
+	},
+	{
+		Ref: "lmstudio", Title: "LM Studio", Monogram: "LM", Color: "#8D7AD9", Kind: KindOpenAICompatible, BaseURL: "http://127.0.0.1:1234/v1", Auth: AuthBearer, Local: true,
+		DocsURL: "https://lmstudio.ai/docs/developer/openai-compat",
+	},
 }
 
 // Presets returns the table, one row per vendor endpoint, in the order shown.
@@ -174,17 +191,17 @@ func LookupPreset(ref string) (Preset, bool) {
 	return presets[i], true
 }
 
-// LookupPresetByEndpoint returns the row of this kind whose documented base URL is
-// baseURL, trimmed of a trailing slash the way a record's own base_url is
+// LookupPresetByEndpoint returns the non-local vendor row of this kind whose documented
+// base URL is baseURL, trimmed of a trailing slash the way a record's own base_url is
 // (provider_record.go recordEndpoint). It tells a vendor's own preset address (a BYO
 // key record at exactly that address) from any other address of the same kind — a
-// local model server, a private gateway — which names no row here.
+// local model server, a private gateway — which names no vendor row here.
 func LookupPresetByEndpoint(kind, baseURL string) (Preset, bool) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
 		return Preset{}, false
 	}
-	i := slices.IndexFunc(presets, func(p Preset) bool { return p.Kind == kind && p.BaseURL == baseURL })
+	i := slices.IndexFunc(presets, func(p Preset) bool { return !p.Local && p.Kind == kind && p.BaseURL == baseURL })
 	if i < 0 {
 		return Preset{}, false
 	}

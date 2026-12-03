@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -92,7 +92,7 @@ func writeUninstallFixture(t *testing.T, root string) string {
 // the same offline filesystem view.
 func TestUninstallMigrationRoundTrip(t *testing.T) {
 	previous := version
-	version = "26.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = previous })
 	t.Setenv("OLIVARES_LICENSE", "")
 	t.Setenv("OLIVARES_LICENSE_PATH", "")
@@ -201,6 +201,7 @@ func TestUninstallMigrationRoundTrip(t *testing.T) {
 	deps := defaultDoctorDeps()
 	// No exec seam on the test host: the image answer is not what this flow measures.
 	deps.containerImage = nil
+	deps.reposDir = "" // the test host's repository files are not what this flow measures
 	accountUID := uint32(os.Getuid())
 	deps.stat = func(name string) (fs.FileInfo, error) {
 		info, err := os.Stat(mapPath(name))
@@ -761,6 +762,7 @@ func TestUpgradedCustomEstateSurvivesDoctorPlanPreservePurge(t *testing.T) {
 	deps := defaultDoctorDeps()
 	// No exec seam on the test host: the image answer is not what this flow measures.
 	deps.containerImage = nil
+	deps.reposDir = "" // the test host's repository files are not what this flow measures
 	accountUID := uint32(os.Getuid())
 	deps.stat = func(name string) (fs.FileInfo, error) {
 		info, err := os.Stat(mapPath(name))
@@ -956,7 +958,7 @@ var planColumns = []string{"ACTION", "ROLE", "PATH", "NOTE"}
 // the same decoding, an invalid byte included, which that function also counts
 // as one.
 //
-// Colour is off on this path — a Builder and a pipe are not terminals — so the
+// Color is off on this path — a Builder and a pipe are not terminals — so the
 // escape-sequence half of that contract cannot arise. If one ever did, the
 // columns would shift, the row would fail the rebuild below and be refused
 // rather than misread.

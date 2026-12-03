@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -474,9 +473,17 @@ func appendInventoryEvents(ctx context.Context, tx *sql.Tx, dia dialect.Dialect,
 	return nil
 }
 
+// guardManifestAdditionEvents is the inventory an edge writes: one activation per added
+// relation, then one per reshaped entry, which re-activates a carried key with the target's
+// guard. A reshape writes an event so the crossed edge is visible in the stream: without it
+// the inventory of a database that crossed DR would be the inventory of one that did not.
 func guardManifestAdditionEvents(edge guardManifestEdge, revision int64, retained [32]byte) []inventoryEvent {
-	events := make([]inventoryEvent, 0, len(edge.Additions))
-	for _, spec := range edge.Additions {
+	events := make([]inventoryEvent, 0, len(edge.Additions)+len(edge.Reshapes))
+	specs := append([]guardSpec(nil), edge.Additions...)
+	for _, reshape := range edge.Reshapes {
+		specs = append(specs, reshape.To)
+	}
+	for _, spec := range specs {
 		events = append(events, inventoryEvent{
 			Kind:                inventoryActivate,
 			Key:                 spec.Key,
@@ -518,7 +525,7 @@ const (
 
 	guardEditionInventoryCurrent     guardEditionInventoryState = "current-census"
 	guardEditionInventoryPredecessor guardEditionInventoryState = "predecessor-census"
-	guardEditionInventoryMixed       guardEditionInventoryState = "authorised-carry-forward"
+	guardEditionInventoryMixed       guardEditionInventoryState = "authorised-carry-forward" //nolint:misspell // stored value, kept for compatibility
 
 	guardEditionGateAbsent      guardEditionGateState = "absent"
 	guardEditionGateCurrent     guardEditionGateState = "current"
@@ -1029,13 +1036,13 @@ func appendGuardEditionTransitionRows(
 // the digests the manifest computes. That is what stops a gate being opened for THIS binary over
 // an inventory some OTHER binary activated.
 func verifyInventoryChain(ctx context.Context, q dialect.Querier, dia dialect.Dialect, manifest guardManifest) (int64, [32]byte, error) {
-	return verifyInventoryChainMode(ctx, q, dia, manifest, func(activations map[guardKey]inventoryEvent) error {
+	return verifyInventoryChainMode(ctx, q, dia, manifest, func(activations []inventoryEvent) error {
 		return verifyGuardActivationCensus(manifest, activations)
 	})
 }
 
 func verifyInventoryChainExact(ctx context.Context, q dialect.Querier, dia dialect.Dialect, manifest guardManifest) (int64, [32]byte, error) {
-	return verifyInventoryChainMode(ctx, q, dia, manifest, func(activations map[guardKey]inventoryEvent) error {
+	return verifyInventoryChainMode(ctx, q, dia, manifest, func(activations []inventoryEvent) error {
 		return verifyGuardActivationsExact(manifest, activations)
 	})
 }
@@ -1047,13 +1054,13 @@ func verifyInventoryChainExact(ctx context.Context, q dialect.Querier, dia diale
 type guardInventoryFold struct {
 	revision    int64
 	retained    [32]byte
-	activations map[guardKey]inventoryEvent
-	err         error // the chain's own failure; every census reports it
+	activations []inventoryEvent // in event order
+	err         error            // the chain's own failure; every census reports it
 }
 
 func foldGuardInventory(ctx context.Context, q dialect.Querier, dia dialect.Dialect, manifest guardManifest) guardInventoryFold {
 	var f guardInventoryFold
-	f.revision, f.retained, f.err = verifyInventoryChainMode(ctx, q, dia, manifest, func(activations map[guardKey]inventoryEvent) error {
+	f.revision, f.retained, f.err = verifyInventoryChainMode(ctx, q, dia, manifest, func(activations []inventoryEvent) error {
 		f.activations = activations
 		return nil
 	})
@@ -1079,7 +1086,7 @@ func verifyInventoryChainMode(
 	q dialect.Querier,
 	dia dialect.Dialect,
 	manifest guardManifest,
-	verifyCensus func(map[guardKey]inventoryEvent) error,
+	verifyCensus func([]inventoryEvent) error,
 ) (int64, [32]byte, error) {
 	rows, err := q.QueryContext(ctx, dia.Rebind(`SELECT
   event_sha256, event_ordinal, prev_event_sha256, kind,
@@ -1100,7 +1107,9 @@ FROM `+guardOnly(dia)+guardInventoryEventsTable+` ORDER BY event_ordinal`))
 	if err != nil {
 		return 0, [32]byte{}, err
 	}
-	activations := make(map[guardKey]inventoryEvent, len(manifest.Specs))
+	activations := make([]inventoryEvent, 0, len(manifest.Specs))
+	activated := make(map[guardKey]inventoryEvent, len(manifest.Specs))
+	reshaped := make(map[guardKey]bool, 1)
 	for rows.Next() {
 		var (
 			ev                           inventoryEvent
@@ -1182,13 +1191,26 @@ FROM `+guardOnly(dia)+guardInventoryEventsTable+` ORDER BY event_ordinal`))
 		}
 
 		// THE KIND IS INTERPRETED. Only `activate` has a fold in this edition.
+		//
+		// A key is activated once, with one exception: the DR edge re-activates the entry it
+		// reshapes with the target's guard, once. Which re-activation a history may carry,
+		// and where, is the lineage comparison's question; the fold only refuses what no
+		// compiled edge can write.
 		switch ev.Kind {
 		case inventoryActivate:
-			if prevEv, dup := activations[ev.Key]; dup {
-				return 0, [32]byte{}, fmt.Errorf("%w: %s is activated twice (events %d and %d)",
-					ErrGuardInventoryUnsupported, ev.Key, prevEv.EventOrdinal, ev.EventOrdinal)
+			if prevEv, dup := activated[ev.Key]; dup {
+				if !guardRelationReshapeable(ev.Key.Relation) || reshaped[ev.Key] {
+					return 0, [32]byte{}, fmt.Errorf("%w: %s is activated twice (events %d and %d)",
+						ErrGuardInventoryUnsupported, ev.Key, prevEv.EventOrdinal, ev.EventOrdinal)
+				}
+				if prevEv.SpecSHA256 == ev.SpecSHA256 {
+					return 0, [32]byte{}, fmt.Errorf("%w: %s is re-activated with the guard it already had (events %d and %d), which is no reshape",
+						ErrGuardInventoryUnsupported, ev.Key, prevEv.EventOrdinal, ev.EventOrdinal)
+				}
+				reshaped[ev.Key] = true
 			}
-			activations[ev.Key] = ev
+			activated[ev.Key] = ev
+			activations = append(activations, ev)
 		default:
 			return 0, [32]byte{}, fmt.Errorf("%w: event %d is a %q for %s, and this edition has no fold for that kind — accepting it would mean deciding what it means without implementing it",
 				ErrGuardInventoryUnsupported, ev.EventOrdinal, ev.Kind, ev.Key)
@@ -1217,7 +1239,7 @@ FROM `+guardOnly(dia)+guardInventoryEventsTable+` ORDER BY event_ordinal`))
 // chain can produce: a fresh bootstrap at this manifest's epoch, or one exact predecessor
 // history followed by this edge's complete delta. It never accepts an epoch independently
 // per entry; doing so would admit torn or hand-spliced mixtures no transition wrote.
-func verifyGuardActivationCensus(manifest guardManifest, activations map[guardKey]inventoryEvent) error {
+func verifyGuardActivationCensus(manifest guardManifest, activations []inventoryEvent) error {
 	lineages, err := guardEditionLineagesFor(manifest)
 	if err != nil {
 		return err
@@ -1231,7 +1253,7 @@ func verifyGuardActivationCensus(manifest guardManifest, activations map[guardKe
 		expected := guardActivationExpectationsForLineage(lineage)
 		if xerr := verifyGuardActivationExpectations(expected, activations); xerr == nil {
 			return nil
-		} else {
+		} else { //nolint:revive // indent-error-flow: migration code: the migration-immutability gate hashes its AST
 			differences = append(differences, fmt.Sprintf("path %s: %v", lineage.path(), xerr))
 			causes = append(causes, xerr)
 		}
@@ -1260,8 +1282,8 @@ func guardEditionLineagesFor(manifest guardManifest) ([]guardEditionLineage, err
 }
 
 // guardActivationExpectationsForLineage is the exact inventory a lineage writes: the
-// start edition's whole census in manifest order, then each crossed edge's additions in
-// the order the edges were crossed.
+// start edition's whole census in manifest order, then each crossed edge's additions
+// and reshapes (guardManifestAdditionEvents) in the order the edges were crossed.
 //
 // The ORDER is the discriminator. Two lineages between the same endpoints activate the
 // same relations, and only the sequence tells them apart — E2 -> E5 -> E6 records the
@@ -1277,11 +1299,14 @@ func guardActivationExpectationsForLineage(lineage guardEditionLineage) []guardA
 		for _, spec := range edge.Additions {
 			expected = append(expected, guardActivationExpectation{Spec: spec, Epoch: edge.To.CodeEpoch})
 		}
+		for _, reshape := range edge.Reshapes {
+			expected = append(expected, guardActivationExpectation{Spec: reshape.To, Epoch: edge.To.CodeEpoch})
+		}
 	}
 	return expected
 }
 
-func verifyGuardActivationsExact(manifest guardManifest, activations map[guardKey]inventoryEvent) error {
+func verifyGuardActivationsExact(manifest guardManifest, activations []inventoryEvent) error {
 	expected := make([]guardActivationExpectation, 0, len(manifest.Specs))
 	for _, spec := range manifest.Specs {
 		expected = append(expected, guardActivationExpectation{Spec: spec, Epoch: manifest.CodeEpoch})
@@ -1289,17 +1314,32 @@ func verifyGuardActivationsExact(manifest guardManifest, activations map[guardKe
 	return verifyGuardActivationExpectations(expected, activations)
 }
 
-func verifyGuardActivationExpectations(expected []guardActivationExpectation, activations map[guardKey]inventoryEvent) error {
-	declared := make(map[guardKey]bool, len(expected))
+// verifyGuardActivationExpectations compares the activations, in event order, with the
+// exact sequence a history writes. The comparison is POSITIONAL: event i+1 is expected[i],
+// which is the old per-key rule (every declared entry activated exactly once, at its own
+// ordinal, nothing extra) extended to the one key a reshape activates twice.
+func verifyGuardActivationExpectations(expected []guardActivationExpectation, activations []inventoryEvent) error {
 	for i, want := range expected {
 		key := want.Spec.Key
-		declared[key] = true
-		ev, ok := activations[key]
-		if !ok {
+		wantOrdinal := int64(i + 1)
+		if i >= len(activations) || activations[i].Key != key {
+			for j := i; j < len(activations); j++ {
+				if activations[j].Key == key {
+					return fmt.Errorf("%w: the activation of %s is event %d where this edition's exact census requires event %d",
+						ErrGuardInventoryUnsupported, key, activations[j].EventOrdinal, wantOrdinal)
+				}
+			}
+			for j := 0; j < i && j < len(activations); j++ {
+				if activations[j].Key == key {
+					return fmt.Errorf("%w: %s is activated at event %d and this history also requires its reshape at event %d, which the inventory does not hold",
+						ErrGuardInventoryUnsupported, key, activations[j].EventOrdinal, wantOrdinal)
+				}
+			}
 			return fmt.Errorf("%w: %s is declared by this edition but never activated in the inventory",
 				ErrGuardInventoryUnsupported, key)
 		}
-		if wantOrdinal := int64(i + 1); ev.EventOrdinal != wantOrdinal {
+		ev := activations[i]
+		if ev.EventOrdinal != wantOrdinal {
 			return fmt.Errorf("%w: the activation of %s is event %d where this edition's exact census requires event %d",
 				ErrGuardInventoryUnsupported, key, ev.EventOrdinal, wantOrdinal)
 		}
@@ -1327,16 +1367,16 @@ func verifyGuardActivationExpectations(expected []guardActivationExpectation, ac
 				ErrGuardInventoryUnsupported, spec.Key, ev.LegacyAllowedStates, spec.LegacyAllowedStates)
 		}
 	}
-	extra := make([]guardKey, 0)
-	for key := range activations {
-		if !declared[key] {
-			extra = append(extra, key)
+	if len(activations) > len(expected) {
+		extra := activations[len(expected)]
+		for _, want := range expected {
+			if want.Spec.Key == extra.Key {
+				return fmt.Errorf("%w: the inventory re-activates %s at event %d, a reshape this history does not cross",
+					ErrGuardInventoryUnsupported, extra.Key, extra.EventOrdinal)
+			}
 		}
-	}
-	if len(extra) > 0 {
-		sort.Slice(extra, func(i, j int) bool { return extra[i].less(extra[j]) })
 		return fmt.Errorf("%w: the inventory activates %s, which this edition does not declare; an activation it does not recognize means the inventory belongs to a different manifest",
-			ErrGuardInventoryUnsupported, extra[0])
+			ErrGuardInventoryUnsupported, extra.Key)
 	}
 	return nil
 }
@@ -1401,44 +1441,6 @@ func classifyRecordedEdition(m guardManifest, rec recordedEdition) error {
 		return fmt.Errorf("%w: the database records epoch %d (%s) and this binary declares epoch %d (%s); a larger epoch is not an authorisation, the binary must carry the exact edge",
 			ErrGuardManifestNoEdge, rec.CodeEpoch, hexDigest(rec.CodeSHA256), m.CodeEpoch, hexDigest(m.CodeSHA256))
 	}
-}
-
-// verifyGuardPredecessorReady proves the edge starts at a completed, still-attested
-// rollout. Merely finding an epoch-1 pending event is not authority to move past a
-// blocked or half-applied predecessor.
-func verifyGuardPredecessorReady(ctx context.Context, q dialect.Querier, dia dialect.Dialect, rec recordedEdition) error {
-	gate, err := foldGateEvents(ctx, q, dia, rec.RolloutID)
-	if err != nil {
-		return err
-	}
-	if !gate.Found {
-		return fmt.Errorf("%w: predecessor rollout %s is recorded but has no legible event stream",
-			ErrGuardManifestNoEdge, rec.RolloutID)
-	}
-	if gate.Format != rec.Format || gate.CodeEpoch != rec.CodeEpoch || gate.CodeSHA256 != rec.CodeSHA256 {
-		return fmt.Errorf("%w: predecessor rollout %s folds to edition %d/%d/%s, not its recorded %d/%d/%s",
-			ErrGuardManifestNoEdge, rec.RolloutID,
-			gate.Format, gate.CodeEpoch, hexDigest(gate.CodeSHA256),
-			rec.Format, rec.CodeEpoch, hexDigest(rec.CodeSHA256))
-	}
-	recomputed, err := guardRolloutID(gate.Format, gate.CodeEpoch, gate.CodeSHA256,
-		gate.RetainedRevision, gate.RetainedSHA256)
-	if err != nil {
-		return err
-	}
-	if recomputed != rec.RolloutID {
-		return fmt.Errorf("%w: predecessor event tuple identifies rollout %s, not the recorded %s",
-			ErrGuardManifestNoEdge, recomputed, rec.RolloutID)
-	}
-	if gate.Phase != gatePhaseReady || gate.Condition != gateConditionVerified {
-		return fmt.Errorf("%w: predecessor rollout %s is %s/%s; only ready/verified may cross an edition edge",
-			ErrGuardManifestNoEdge, rec.RolloutID, gate.Phase, gate.Condition)
-	}
-	if err := verifyGuardCheckpoint(ctx, q, dia, rec.RolloutID, gate); err != nil {
-		return fmt.Errorf("%w: predecessor rollout %s no longer matches its closing checkpoint: %v",
-			ErrGuardManifestNoEdge, rec.RolloutID, err)
-	}
-	return nil
 }
 
 type guardEditionQuerier interface {
@@ -1622,6 +1624,7 @@ func verifyGuardHistoricalCheckpoint(
 	manifest guardManifest,
 	rollout guardRolloutContext,
 	gate gateProjection,
+	superseded map[guardKey]guardSpec,
 ) error {
 	refuse := func(what string, err error) error {
 		if err == nil {
@@ -1645,6 +1648,28 @@ func verifyGuardHistoricalCheckpoint(
 	observed, err := projectGuardCatalogBatch(ctx, q, keys)
 	if err != nil {
 		return refuse("cannot project its final catalog", err)
+	}
+	// A GUARD A LATER RESHAPE REPLACED is no longer the object this rollout closed: the
+	// reshape edge, sealed by both manifest digests, rebound it to the function its target
+	// declares and kept its relation, its trigger and its state. It is judged on what the
+	// reshape installed, exactly and in ALWAYS, and only then on the definition this rollout
+	// closed; a guard that is neither the reshape's target nor this rollout's is refused.
+	for _, spec := range manifest.Specs {
+		now, replaced := superseded[spec.Key]
+		if !replaced {
+			continue
+		}
+		row := observed[spec.Key]
+		if canonical, diff := row.matchesCanonical(now); !canonical || row.EnableState != guardStateAlways {
+			detail := strings.Join(diff, "; ")
+			if detail == "" {
+				detail = fmt.Sprintf("enable state is %q, want %q", row.EnableState, guardStateAlways)
+			}
+			return refuse(fmt.Sprintf("closed %s, which a later reshape replaced, and the live guard is not the one that reshape installed: %s",
+				spec.Key, detail), nil)
+		}
+		row.Trigger, row.Function = spec.Definition.Trigger, spec.Definition.Function
+		observed[spec.Key] = row
 	}
 	plans, err := guardPlanFromEnumeration(manifest, gate.ExpectedUnits, gate.Units, observed)
 	if err != nil {
@@ -1794,7 +1819,7 @@ func classifyGuardEditionGate(
 		return guardEditionGateSelection{}, err
 	}
 	if state == guardEditionGatePredecessor {
-		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, edition, rollout, gate); err != nil {
+		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, edition, rollout, gate, nil); err != nil {
 			return guardEditionGateSelection{}, err
 		}
 	} else if err := verifyGuardCheckpoint(ctx, q, dia, rollout.RolloutID, gate); err != nil {
@@ -1864,7 +1889,8 @@ func verifyGuardEditionHistory(
 		(kind == guardEditionHistoryPredecessor || kind == guardEditionHistoryPredecessorV7 ||
 			kind == guardEditionHistoryTransitioned) {
 		if err := verifyGuardHistoricalGatePath(ctx, q, dia, graph, parentEpoch,
-			receiptVariant.Path, inventory.Revision, inventory.Retained); err != nil {
+			receiptVariant.Path, inventory.Revision, inventory.Retained,
+			kind == guardEditionHistoryTransitioned); err != nil {
 			return guardEditionHistory{}, err
 		}
 	}
@@ -1893,6 +1919,7 @@ func verifyGuardHistoricalGatePath(
 	path guardEditionPath,
 	revision int64,
 	retained [32]byte,
+	transitioned bool,
 ) error {
 	lineages, err := graph.lineagesEndingAt(standingOn)
 	if err != nil {
@@ -1930,6 +1957,20 @@ func verifyGuardHistoricalGatePath(
 		return fmt.Errorf("%w: no compiled lineage %s ends at edition %d",
 			ErrGuardManifestNoEdge, path, standingOn)
 	}
+	// The catalog stands on the parent, or on the current edition once the transition is
+	// recorded: then the edge into the current edition has run its reshapes too.
+	var tail []guardManifestEdge
+	if transitioned {
+		edges, eerr := graph.predecessorEdges(graph.Current)
+		if eerr != nil {
+			return eerr
+		}
+		for _, edge := range edges {
+			if edge.From.CodeEpoch == standingOn {
+				tail = append(tail, edge)
+			}
+		}
+	}
 	for i := len(selected.Nodes) - 1; i >= 0; i-- {
 		manifest := selected.Nodes[i].Manifest
 		rollout, rerr := guardBootstrapRollout(manifest, revision, retained)
@@ -1941,7 +1982,8 @@ func verifyGuardHistoricalGatePath(
 			return fmt.Errorf("%w: historical epoch-%d gate is absent or divergent: %v",
 				ErrGuardManifestNoEdge, manifest.CodeEpoch, gerr)
 		}
-		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, manifest, rollout, gate); err != nil {
+		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, manifest, rollout, gate,
+			guardLineageSuperseded(selected.Edges[i:], tail)); err != nil {
 			return err
 		}
 	}
@@ -2193,7 +2235,17 @@ func bootstrapReceiptFor(rollout guardRolloutContext, spec guardSpec, unitID str
 // guardEditionSealAttemptID names the one non-bootstrap act represented with the bootstrap
 // receipt kind. The edge is part of the identity: a 2->3 seal cannot be replayed as a 1->2
 // seal even when every other fixed metadata field is the same.
+//
+// A RESHAPE EDGE IS SEALED BY BOTH MANIFEST DIGESTS. An adding edge leaves every carried
+// entry byte-identical, so the seal's own code digest (the target's) and its predecessor
+// receipt bind it. A reshape changes a carried entry, so its seal names the predecessor's
+// digest as well as the target's, and a seal that names only the target, or another
+// predecessor, is not this edge's: no compiled history carries it, and the boot refuses it.
 func guardEditionSealAttemptID(edge guardManifestEdge) string {
+	if len(edge.Reshapes) != 0 {
+		return fmt.Sprintf("edition-%d-to-%d-reshape-%s-%s", edge.From.CodeEpoch, edge.To.CodeEpoch,
+			hexDigest(edge.From.CodeSHA256), hexDigest(edge.To.CodeSHA256))
+	}
 	return fmt.Sprintf("edition-%d-to-%d", edge.From.CodeEpoch, edge.To.CodeEpoch)
 }
 
@@ -2785,69 +2837,6 @@ func guardEditionSealEligible(edge guardManifestEdge, source guardBootstrapRecei
 	return source.CompletedV7
 }
 
-// guardBootstrapReceiptVariants enumerates complete receipt histories, never individual
-// receipt options. A later edge can therefore link its seal to the real terminal claim of
-// a fresh completion, direct completion, v9 completion or prior transition without
-// synthesizing an old bootstrap receipt that was not terminal on that path.
-//
-// The enumeration follows LINEAGES: one seal per crossed edge, in the order the edges
-// were crossed. Two lineages between the same endpoints therefore produce different
-// receipt sets, because each seal binds its own exact From/To pair and its predecessor's
-// terminal receipt id.
-func guardBootstrapReceiptVariants(current guardManifest) ([]guardBootstrapReceiptVariant, error) {
-	graph, err := guardEditionGraphFor(current)
-	if err != nil {
-		return nil, err
-	}
-	return guardBootstrapVariantsForNode(graph, current.CodeEpoch)
-}
-
-func guardBootstrapVariantsForNode(graph guardEditionGraph, epoch int64) ([]guardBootstrapReceiptVariant, error) {
-	node, ok := graph.node(epoch)
-	if !ok {
-		return nil, fmt.Errorf("%w: edition %d is not in this graph", ErrGuardManifestNoEdge, epoch)
-	}
-	variants, err := guardBootstrapVariantsAtNode(node)
-	if err != nil {
-		return nil, err
-	}
-	empty, err := emptyRetainedDigest()
-	if err != nil {
-		return nil, err
-	}
-	for _, parent := range graph.parentEpochs(epoch) {
-		edge, eerr := graph.edge(parent, epoch)
-		if eerr != nil {
-			return nil, eerr
-		}
-		sources, serr := guardBootstrapVariantsForNode(graph, parent)
-		if serr != nil {
-			return nil, serr
-		}
-		parentNode, _ := graph.node(parent)
-		for _, source := range sources {
-			if !guardEditionSealEligible(edge, source) {
-				continue
-			}
-			seal, sealErr := guardEditionTransitionSeal(edge, 0, empty, source.TerminalReceiptID)
-			if sealErr != nil {
-				return nil, sealErr
-			}
-			variants = append(variants, guardBootstrapReceiptVariant{
-				State:             guardEditionReceiptsSealed,
-				Receipts:          append(append([]guardReceipt(nil), source.Receipts...), seal),
-				Path:              source.Path + guardEditionPath(">") + guardEditionPath(strconv.FormatInt(epoch, 10)),
-				CompletedV7:       true,
-				CompletedV9:       source.CompletedV9 || node.Membership.has(guardDeltaAccessEvidence),
-				TerminalReceiptID: seal.ReceiptID,
-				Epoch:             epoch,
-			})
-			_ = parentNode
-		}
-	}
-	return variants, nil
-}
-
 func classifyGuardBootstrapReceiptVariant(
 	ctx context.Context,
 	q guardEditionQuerier,
@@ -2867,46 +2856,13 @@ func classifyGuardBootstrapReceiptVariant(
 		}
 		return variant, actual, nil
 	}
-	graph, err := guardEditionGraphFor(current)
+	boot, err := guardEditionCompiled.get(current)
 	if err != nil {
 		return guardBootstrapReceiptVariant{}, nil, err
 	}
-	variants, err := guardBootstrapVariantsForNode(graph, current.CodeEpoch)
+	matches, differences, err := boot.classifyActual(current.CodeEpoch, actual)
 	if err != nil {
 		return guardBootstrapReceiptVariant{}, nil, err
-	}
-	var differences []string
-	var matches []guardBootstrapReceiptVariant
-	for _, variant := range variants {
-		if diff := guardBootstrapReceiptSetDifference(actual, variant.Receipts); diff == "" {
-			matches = append(matches, variant)
-		} else {
-			differences = append(differences, fmt.Sprintf("%s/path-%s: %s", variant.State, variant.Path, diff))
-		}
-	}
-	// PREDECESSOR HISTORIES: the database is standing at one of the compiled parents and
-	// has not crossed the last edge. Every parent is enumerated and named, because with
-	// more than one of them "the predecessor" is not a fact.
-	for _, parent := range graph.parentEpochs(current.CodeEpoch) {
-		edge, eerr := graph.edge(parent, current.CodeEpoch)
-		if eerr != nil {
-			return guardBootstrapReceiptVariant{}, nil, eerr
-		}
-		sources, serr := guardBootstrapVariantsForNode(graph, parent)
-		if serr != nil {
-			return guardBootstrapReceiptVariant{}, nil, serr
-		}
-		for _, source := range sources {
-			if !guardEditionSealEligible(edge, source) {
-				continue
-			}
-			if diff := guardBootstrapReceiptSetDifference(actual, source.Receipts); diff == "" {
-				source.State = guardEditionReceiptsPredecessor
-				matches = append(matches, source)
-			} else {
-				differences = append(differences, fmt.Sprintf("predecessor-%d/path-%s: %s", parent, source.Path, diff))
-			}
-		}
 	}
 	switch len(matches) {
 	case 1:

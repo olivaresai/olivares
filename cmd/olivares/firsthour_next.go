@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -91,6 +91,7 @@ var topLevelNextCommands = map[string]string{
 	"auth":          "olivares auth status",
 	"capabilities":  "olivares capabilities servers ls",
 	"catalog":       "olivares catalog entries ls",
+	"certificate":   "olivares certificate show",
 	"claude-agents": "olivares claude-agents sessions events <session-id>",
 	"claude-policy": "olivares claude-policy validate <surface> --content-file <file>",
 	"codex":         "olivares codex managed-config",
@@ -107,6 +108,7 @@ var topLevelNextCommands = map[string]string{
 	"eventing":      "olivares eventing subscriptions ls",
 	"findings":      "olivares findings export",
 	"gitpublish":    "olivares gitpublish targets ls",
+	"port":          "olivares port show",
 	// `finops cost` is the INGEST group, and `cost` alone is a container that
 	// prints help and exits 0, measured on 2026-09-19 — which is what "runnable as
 	// printed" has to mean for an operator and not only
@@ -115,6 +117,7 @@ var topLevelNextCommands = map[string]string{
 	"finops":          "olivares finops spend summary",
 	"governance":      "olivares governance killswitch ls",
 	"grok":            "olivares grok managed-config",
+	"groups":          "olivares groups ls",
 	"health":          "olivares health checks ls",
 	"hookpep":         "olivares hookpep explain",
 	"host":            "olivares host status",
@@ -131,7 +134,7 @@ var topLevelNextCommands = map[string]string{
 	"models":          "olivares models ls",
 	"netfolder":       "olivares netfolder ls",
 	"notify":          "olivares notify destinations",
-	"observability":   "olivares observability ingestion-health",
+	"observability":   "olivares observability attestation",
 	"orchestration":   "olivares orchestration graph",
 	"policy":          "olivares policy replay --decision-id <decision-id>",
 	"provider":        "olivares provider ls",
@@ -205,15 +208,13 @@ func applyFirstHourNextCommands(root *cobra.Command) []string {
 		cmd.Annotations[nextCommandAnnotation] = next
 		found[path] = true
 	})
+	// A command this build withholds has no node to carry its next step; it is not missing.
 	var missing []string
-	for path := range firstHourNextCommands {
-		if !found[path] {
-			missing = append(missing, path)
-		}
-	}
-	for path := range topLevelNextCommands {
-		if !found[path] {
-			missing = append(missing, path)
+	for _, table := range []map[string]string{firstHourNextCommands, topLevelNextCommands} {
+		for path := range table {
+			if !found[path] && withheldUse(root, strings.Fields(path)) == "" {
+				missing = append(missing, path)
+			}
 		}
 	}
 	sort.Strings(missing)

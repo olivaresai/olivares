@@ -1,6 +1,10 @@
 {
   "schema": "race-groups/v1",
   "why": "race-full's workspace sweep ran every module in ONE step and died on the step ceiling at 75 min with 14 packages green and finops/governance unfinished. Splitting it into jobs makes each fit a 4-vCPU hosted runner, and makes a timeout name the group that caused it.",
+  "rotation": {
+    "runner_minutes": 480,
+    "reason": "The median race job lasted 61 minutes. Eight runner-hours admit roughly eight such jobs or six unmeasured groups at the 80-minute step ceiling. Subsequent runs use each group's observed cost."
+  },
   "step_ceiling_minutes": 80,
   "go_timeout_minutes": 70,
   "excluded": [
@@ -17,26 +21,30 @@
   "groups": [
     {
       "name": "core-hot",
-      "measured": "race-full 36808708564 (2026-10-01): 617 core/auth tests completed in 4195.97 s before the 70 min cutoff; 44 unfinished tests reserve at least 65.34 s each or their family maximum. Four prefix shards include 20% scheduling margin and 3 min startup margin, each estimated below 45 min.",
+      "measured": "race-full 44858860972 (2026-11-21, 8c264e71): core-hot#a finished in 37.7 min of job time; core-hot#b hit the 70-minute go timeout with 209 of its 221 tests done in 4167 s, 609 s of them TestAuthenticateLatencyB9 timing 2000 calls under -race. With that bench at 20 calls under -race, b measures 3675 s (61 min, 0.277 min a test): the four shards of 2026-10-01 (estimated 40.2 min) no longer hold their margin. Five shards at b's density hold about 169 tests, 46.8 min, plus 3 min startup.",
       "patterns": [
         "github.com/olivaresai/olivares/core/auth/..."
       ],
       "shards": [
         {
           "name": "a",
-          "minutes_est": 40.2
+          "minutes_est": 49.8
         },
         {
           "name": "b",
-          "minutes_est": 40.2
+          "minutes_est": 49.8
         },
         {
           "name": "c",
-          "minutes_est": 40.2
+          "minutes_est": 49.8
         },
         {
           "name": "d",
-          "minutes_est": 40.2
+          "minutes_est": 49.8
+        },
+        {
+          "name": "e",
+          "minutes_est": 49.8
         }
       ]
     },
@@ -66,45 +74,94 @@
     },
     {
       "name": "heavy-stores",
-      "measured": "core/internal/store/sqlstore was CUT at 70.0 min of Go on hosted run 35136307725 (2026-09-16, 4 vCPU) with modules/compliance (30.1 min) in the same job: 872 of 1074 top-level tests done, sequential (70 min of test time in 70 of wall clock). compliance moves to its own group; the store is split into three shards by prefix families (~29 min estimated each, 2.4x below the -timeout).",
+      "measured": "core/internal/store/sqlstore was CUT at 70.0 min of Go on hosted run 35136307725 (2026-09-16, 4 vCPU) with modules/compliance (30.1 min) in the same job: 872 of 1074 top-level tests done, sequential (70 min of test time in 70 of wall clock). compliance moves to its own group; the store is split into three shards by prefix families (~29 min estimated each, 2.4x below the -timeout). \u2014 RE-SPLIT 2026-11-15 from 3 to 8 shards for the worst case, until a completed sweep measures our runners. race-full 43276052259 (2026-11-12, two self-hosted runners beside a battery) cut all three shards at the 70-minute Go timeout with 250/473, 217/518 and 155/505 top-level tests done: against ci/go-test-seconds.json that is 4.0x, 5.2x and 6.0x the recorded non-race time. The normal factor, 1.9x, is the hosted run 35136307725 (2026-09-16), whose 70-minute cut at 872 of 1074 tests puts the whole near 86 minutes for what records about 46 minutes without -race. nonrace_minutes is each shard's recorded non-race time under the real assigner (scripts/lib/test_name_shard.py) on main 859e2014; minutes_est is that times the normal factor. At the worst factor the largest shard (e, 11.4 min) is 68.4 minutes, inside the 70-minute Go timeout; at the normal one 21.7, inside 35.",
       "patterns": [
         "github.com/olivaresai/olivares/core/internal/store/..."
       ],
       "shards": [
         {
           "name": "a",
-          "minutes_est": 29.2
+          "minutes_est": 17.5,
+          "nonrace_minutes": 9.2
         },
         {
           "name": "b",
-          "minutes_est": 29.2
+          "minutes_est": 16.0,
+          "nonrace_minutes": 8.4
         },
         {
           "name": "c",
-          "minutes_est": 29.2
+          "minutes_est": 14.2,
+          "nonrace_minutes": 7.5
+        },
+        {
+          "name": "d",
+          "minutes_est": 13.9,
+          "nonrace_minutes": 7.3
+        },
+        {
+          "name": "e",
+          "minutes_est": 21.7,
+          "nonrace_minutes": 11.4
+        },
+        {
+          "name": "f",
+          "minutes_est": 19.6,
+          "nonrace_minutes": 10.3
+        },
+        {
+          "name": "g",
+          "minutes_est": 15.4,
+          "nonrace_minutes": 8.1
+        },
+        {
+          "name": "h",
+          "minutes_est": 14.8,
+          "nonrace_minutes": 7.8
         }
-      ]
+      ],
+      "race_factor_normal": 1.9,
+      "race_factor_worst": 6.0
     },
     {
       "name": "modules-compliance",
       "measured": "modules/compliance: 30.1 min of Go time on the 4-vCPU hosted run 35136307725 (2026-09-16) while sharing its job with sqlstore, which was cut at 70; alone it sits at 0.43 of the 70.",
       "patterns": [
         "github.com/olivaresai/olivares/modules/compliance/..."
+      ],
+      "absent_when_unpublished": [
+        "github.com/olivaresai/olivares/modules/compliance/..."
       ]
     },
     {
       "name": "modules-mid",
-      "measured": "eventing 674 · evals 173 · audit 172 · catalog 171 · capabilities 130 · access-map 104 · deploy 103 · dr 93 · consoleviews 48 · suspension 40 = 1708 s together.",
+      "measured": "Measured in race-full on 2-CPU runners, two packages at a time: the former modules-mid reached the 80-minute step ceiling with eventing at 105 of 106 tests: its packages measured 8,620 s together. This half holds evals 1438 \u00b7 catalog 931 \u00b7 core/dr 860 (+ opgate 39) \u00b7 capabilities 606 \u00b7 core/audit 455 (+ kmssign 1) \u00b7 deploy 1 = 4,331 s; two packages at a time, about 40 min, plus 3 min startup.",
+      "absent_when_unpublished": [
+        "github.com/olivaresai/olivares/modules/capabilities/...",
+        "github.com/olivaresai/olivares/modules/catalog/...",
+        "github.com/olivaresai/olivares/modules/deploy/...",
+        "github.com/olivaresai/olivares/modules/evals/..."
+      ],
       "patterns": [
-        "github.com/olivaresai/olivares/modules/eventing/...",
         "github.com/olivaresai/olivares/modules/evals/...",
         "github.com/olivaresai/olivares/modules/catalog/...",
         "github.com/olivaresai/olivares/modules/capabilities/...",
-        "github.com/olivaresai/olivares/modules/access-map/...",
         "github.com/olivaresai/olivares/modules/deploy/...",
-        "github.com/olivaresai/olivares/modules/consoleviews/...",
         "github.com/olivaresai/olivares/core/audit/...",
-        "github.com/olivaresai/olivares/core/dr/...",
+        "github.com/olivaresai/olivares/core/dr/..."
+      ]
+    },
+    {
+      "name": "modules-mid-b",
+      "measured": "Measured in race-full on 2-CPU runners, two packages at a time: the other half of the former modules-mid: eventing 1701 (cut at 105 of 106 tests; the one left had just started) \u00b7 access-map 1685 \u00b7 consoleviews 610 \u00b7 core/suspension 293 = at least 4,289 s; two packages at a time, about 38 min, plus 3 min startup.",
+      "absent_when_unpublished": [
+        "github.com/olivaresai/olivares/modules/access-map/...",
+        "github.com/olivaresai/olivares/modules/eventing/..."
+      ],
+      "patterns": [
+        "github.com/olivaresai/olivares/modules/eventing/...",
+        "github.com/olivaresai/olivares/modules/access-map/...",
+        "github.com/olivaresai/olivares/modules/consoleviews/...",
         "github.com/olivaresai/olivares/core/suspension/..."
       ]
     },
@@ -124,7 +181,7 @@
     },
     {
       "name": "sdk-and-tools",
-      "measured": "UNMEASURED, and small: sdk, its plugin/scaffold, the operator, both clients, the Terraform provider and the cmd/olivares SUBpackages.",
+      "measured": "race-full 46893177223 (2026-12-02, self-hosted runner): cmd/olivares/internal/agenttoolsapi alone ran out Go's 70 min -timeout (4200 s, 286 of its 296 top-level tests started, serial: 2 call t.Parallel) and has its own group, cmd-agenttoolsapi; of the rest, inferencepep took 690 s and clients/generator 70 s, every other package under 20 s.",
       "patterns": [
         "github.com/olivaresai/olivares/sdk/...",
         "github.com/olivaresai/olivares/clients/...",
@@ -132,9 +189,33 @@
       ]
     },
     {
+      "name": "cmd-agenttoolsapi",
+      "measured": "race-full 46893177223 (2026-12-02, self-hosted runner, in sdk-and-tools): the package ran out Go's 70 min -timeout, 4200 s of test time for 286 of 296 top-level tests, run one after another (2 call t.Parallel). The time is the fixtures': each subtest costs 11-14 s under -race whatever it checks (179 tests at 10-20 s, median 11.9 s, slowest 117 s). Three shards by the generated assignment, each estimated from those seconds (the 10 not started at the median): a 22.5, b 24.4, c 25.6 min.",
+      "patterns": [
+        "github.com/olivaresai/olivares/cmd/olivares/internal/agenttoolsapi"
+      ],
+      "shards": [
+        {
+          "name": "a",
+          "minutes_est": 22.5
+        },
+        {
+          "name": "b",
+          "minutes_est": 24.4
+        },
+        {
+          "name": "c",
+          "minutes_est": 25.6
+        }
+      ]
+    },
+    {
       "name": "modules-finops",
       "measured": "race-full run 37124606369: 380 top-level tests completed in 4199.23 seconds before the unchanged 70-minute package timeout; the active TeamSummaryTrendZeroFilled test was only one second old. Three disjoint prefix turns cover all 407 tests. The 27 unfinished/unstarted tests use their file maximum or the measured 90th percentile (23.73 seconds) when the file has no completed test; estimates include 20% scheduling margin and 3 minutes startup and remain below 45 minutes. Verify actual durations on the next hosted run.",
       "patterns": [
+        "github.com/olivaresai/olivares/modules/finops/..."
+      ],
+      "absent_when_unpublished": [
         "github.com/olivaresai/olivares/modules/finops/..."
       ],
       "shards": [
@@ -154,24 +235,82 @@
     },
     {
       "name": "modules-governance",
-      "measured": "The other one that never finished in the single step. Its own job for the same measurement. — RE-MEASURED 2026-09-16 (hosted, 35136307725): 51.3 min of Go, 518 sequential tests (0.73 of the 70 -timeout). Two shards by prefix families, ~26 min each.",
+      "measured": "The other one that never finished in the single step. Its own job for the same measurement. \u2014 RE-MEASURED 2026-09-16 (hosted, 35136307725): 51.3 min of Go, 518 sequential tests (0.73 of the 70 -timeout). Two shards by prefix families, ~26 min each. \u2014 RE-SPLIT 2026-11-15 from 2 to 6 shards for the worst case, until a completed sweep measures our runners. race-full 43276052259 (2026-11-12, two self-hosted runners beside a battery) cut both shards at the 70-minute Go timeout with 306/379 and 179/336 top-level tests done: about 17x the recorded non-race time. The normal factor, 6.2x, is the hosted run 35136307725 (2026-09-16): 51.3 minutes for 518 tests that record about 8.3 minutes without -race. nonrace_minutes is each shard's recorded non-race time under the real assigner on main 859e2014; minutes_est is that times the normal factor. At the worst factor the largest shard (f, 2.5 min) is 43.0 minutes; at the normal one 15.5.",
       "patterns": [
         "github.com/olivaresai/olivares/modules/governance/..."
       ],
       "shards": [
         {
           "name": "a",
-          "minutes_est": 25.6
+          "minutes_est": 11.2,
+          "nonrace_minutes": 1.8
         },
         {
           "name": "b",
-          "minutes_est": 25.7
+          "minutes_est": 9.9,
+          "nonrace_minutes": 1.6
+        },
+        {
+          "name": "c",
+          "minutes_est": 11.2,
+          "nonrace_minutes": 1.8
+        },
+        {
+          "name": "d",
+          "minutes_est": 12.4,
+          "nonrace_minutes": 2.0
+        },
+        {
+          "name": "e",
+          "minutes_est": 9.9,
+          "nonrace_minutes": 1.6
+        },
+        {
+          "name": "f",
+          "minutes_est": 15.5,
+          "nonrace_minutes": 2.5
+        }
+      ],
+      "race_factor_normal": 6.2,
+      "race_factor_worst": 17.2
+    },
+    {
+      "name": "modules-models",
+      "measured": "The models package hit its 70-minute Go timeout while running parallel API, OpenAPI and reference tests. Race the package in four independent test-name shards, each retaining the full timeout.",
+      "absent_when_unpublished": [
+        "github.com/olivaresai/olivares/modules/models/..."
+      ],
+      "patterns": [
+        "github.com/olivaresai/olivares/modules/models/..."
+      ],
+      "shards": [
+        {
+          "name": "a"
+        },
+        {
+          "name": "b"
+        },
+        {
+          "name": "c"
+        },
+        {
+          "name": "d"
         }
       ]
     },
     {
       "name": "modules-rest-a",
       "measured": "NOT MEASURED separately: when modules-rest was split there were no per-package times (the log of a running job is not served by the API). It is split by COUNT, the only defensible criterion today, and half of the worst case is already a measurable improvement. Recalibrate with the .jsonl / logs of the first run that finishes.",
+      "absent_when_unpublished": [
+        "github.com/olivaresai/olivares/modules/claudeadoption/...",
+        "github.com/olivaresai/olivares/modules/health/...",
+        "github.com/olivaresai/olivares/modules/inferenceproxy/...",
+        "github.com/olivaresai/olivares/modules/inventory/...",
+        "github.com/olivaresai/olivares/modules/knowledge/...",
+        "github.com/olivaresai/olivares/modules/notify/...",
+        "github.com/olivaresai/olivares/modules/observability/...",
+        "github.com/olivaresai/olivares/modules/orchestration/..."
+      ],
       "patterns": [
         "github.com/olivaresai/olivares/modules/claudeadoption/...",
         "github.com/olivaresai/olivares/modules/example/...",
@@ -180,7 +319,6 @@
         "github.com/olivaresai/olivares/modules/inventory/...",
         "github.com/olivaresai/olivares/modules/knowledge/...",
         "github.com/olivaresai/olivares/modules/liveingest/...",
-        "github.com/olivaresai/olivares/modules/models/...",
         "github.com/olivaresai/olivares/modules/notify/...",
         "github.com/olivaresai/olivares/modules/observability/...",
         "github.com/olivaresai/olivares/modules/orchestration/..."
@@ -188,7 +326,7 @@
     },
     {
       "name": "modules-sessions",
-      "measured": "EXHAUSTED the 35 min of the Go `-timeout` inside modules-rest: 2,100 s measured. Its own job for the SAME measurement as finops and governance — not for size, but because it consumes the whole clock of its shard and drags along everything that shares the job. ⇒ CURE: `-parallel 8`. The package did not hang: it did not fit. 799 tests, 730 with t.Parallel(), and only TWO slots on the runner (GOMAXPROCS = the cgroup quota). 403 queued × ~6.5 s ÷ 2 = ~22 min, which are the 23 of the dump. The two tests seen running had been in for 1 s and 25 s: they were FINE. — RE-MEASURED 2026-09-16 (hosted 4 vCPU, race-full 35136307725, 80/70): BOTH halves exhausted the 70 min of Go (a: 379 of 631 top-level tests done, 225 min of test time in 70 of wall clock; b: 421 of 614, 266 min). It did not hang: it did not fit. Eight shards by prefix families, assigned by the model wall = sequential + parallel/P with P=7.4 calibrated on those two halves (-parallel 8): ~27 min estimated per shard, 2.6x below the -timeout. The planner that assigns these shards stays outside the published tree. — RE-MEASURED 2026-10-31 (hosted 4 vCPU, race-full of the 0.5 candidate export, -parallel 8): shards a, c and d were cut at the 70 min -timeout and b and f took 68-70 min of Go time; the package grew since 0.4 (slowest shard 69 min then). Per-test costs of that run fit wall = sequential + parallel/7.4 within 1.5 min on the seven complete shards (3342 top-level tests; cut tests at their elapsed lower bound, never-started ones at the parallel p90). 19 shards keep every predicted job, including 3.4 min of measured start-up, at or under 45 min (slowest 44.8).",
+      "measured": "EXHAUSTED the 35 min of the Go `-timeout` inside modules-rest: 2,100 s measured. Its own job for the SAME measurement as finops and governance \u2014 not for size, but because it consumes the whole clock of its shard and drags along everything that shares the job. \u21d2 CURE: `-parallel 8`. The package did not hang: it did not fit. 799 tests, 730 with t.Parallel(), and only TWO slots on the runner (GOMAXPROCS = the cgroup quota). 403 queued \u00d7 ~6.5 s \u00f7 2 = ~22 min, which are the 23 of the dump. The two tests seen running had been in for 1 s and 25 s: they were FINE. \u2014 RE-MEASURED 2026-09-16 (hosted 4 vCPU, race-full 35136307725, 80/70): BOTH halves exhausted the 70 min of Go (a: 379 of 631 top-level tests done, 225 min of test time in 70 of wall clock; b: 421 of 614, 266 min). It did not hang: it did not fit. Eight shards by prefix families, assigned by the model wall = sequential + parallel/P with P=7.4 calibrated on those two halves (-parallel 8): ~27 min estimated per shard, 2.6x below the -timeout. The planner that assigns these shards stays outside the published tree. \u2014 RE-MEASURED 2026-10-31 (hosted 4 vCPU, race-full of the 0.5 candidate export, -parallel 8): shards a, c and d were cut at the 70 min -timeout and b and f took 68-70 min of Go time; the package grew since 0.4 (slowest shard 69 min then). Per-test costs of that run fit wall = sequential + parallel/7.4 within 1.5 min on the seven complete shards (3342 top-level tests; cut tests at their elapsed lower bound, never-started ones at the parallel p90). 19 shards keep every predicted job, including 3.4 min of measured start-up, at or under 45 min (slowest 44.8).",
       "patterns": [
         "github.com/olivaresai/olivares/modules/sessions/..."
       ],
@@ -275,8 +413,33 @@
       "go_timeout_minutes": 70
     },
     {
+      "name": "modules-gitpublish-sourcescope",
+      "measured": "Measured in race-full on 2-CPU runners, two packages at a time: in modules-rest, gitpublish alone took 4,094 s of its 70-minute Go timeout (158 tests) and sourcescope was cut by the step ceiling at 124 of its 129 tests in 2,018 s (four parallel tests paused behind the serial one that had just started). Three shards by test name; the 78 sourcescope tests that never started are estimated at the run's p90 (30.5 s). Per shard: gitpublish 23.9 / 23.7 / 20.6 min, sourcescope 25.4 / 23.1 / 24.7 min, two at a time: the larger of the two plus 3 min startup.",
+      "absent_when_unpublished": [
+        "github.com/olivaresai/olivares/modules/sourcescope/..."
+      ],
+      "patterns": [
+        "github.com/olivaresai/olivares/modules/gitpublish/...",
+        "github.com/olivaresai/olivares/modules/sourcescope/..."
+      ],
+      "shards": [
+        {
+          "name": "a",
+          "minutes_est": 28.4
+        },
+        {
+          "name": "b",
+          "minutes_est": 26.7
+        },
+        {
+          "name": "c",
+          "minutes_est": 27.7
+        }
+      ]
+    },
+    {
       "name": "modules-rest",
-      "measured": "The rest of `modules` that has no group of its own, including whatever is added tomorrow. With finops, governance and half of modules-rest-a out, 10 packages remain here.",
+      "measured": "Measured in race-full on 2-CPU runners, two packages at a time: with gitpublish and sourcescope in their own group, what remains measured recording 713 \u00b7 voice 640 \u00b7 security 625 \u00b7 skills 471 \u00b7 sandbox 384 \u00b7 reporting 364 \u00b7 registry 37 \u00b7 redteam 24 \u00b7 siemforward 17 \u00b7 attestation, sessioncockpit, documents 4 = 3,279 s; two packages at a time, about 28 min, plus 3 min startup. It also holds whatever of modules has no group of its own.",
       "patterns": [
         "github.com/olivaresai/olivares/modules/..."
       ]
@@ -284,345 +447,306 @@
   ],
   "cloud_task_group": "sdk-and-tools",
   "root_package": "github.com/olivaresai/olivares/cmd/olivares",
+  "root_seconds": "ci/race-root-seconds.tsv",
   "root_step_ceiling_minutes": 80,
   "root_go_timeout_minutes": 70,
-  "root_shards_why": "Root test names are assigned across these shards by SHA-256 of the root package and full test name. Adding a test needs no list edit and moves no existing test. Shard clocks and parallelism remain declared here. Historical measurements justify changing the shard count, not a hand-written assignment. RE-MEASURED 2026-11-01 (hosted 4 vCPU, race-full 41335478990): root-i completed only 33 of 70 tests before the 80-minute step ceiling. The timing artifacts are no longer available; retained job-log completion timestamps cover 4080 tests across all 53 root shards, with the retry supplying root-i's missing tests. Replay charges consecutive top-level completion gaps (including compilation in the first gap), keeps the slower observation across attempts, and reserves another 17 minutes for a cold build on every new runner. 84 is the first shard count whose replay estimates stay below 60 minutes (slowest 58.9), leaving over 20 minutes below the unchanged 80-minute step ceiling. These are conservative replay estimates, not measured durations of the new shards; verify them on the next hosted sweep.",
+  "root_shards_why": "A root test that root_seconds measures is packed by its seconds, longest first onto the shard with the least time so far; any other (one added since) goes by SHA-256 of the root package and its name, so adding a test needs no list edit and moves no other test (scripts/lib/test_name_shard.py). The count and each minutes_est come from `scripts/race-root-seconds.py shards 30`: 30 minutes of measured tests per shard leaves room, within a 40-minute shard, for the tests added since and for a loaded runner; a single longer test gets a shard of its own. Regenerate root_seconds from a race-full's race-root-*.jsonl artifacts with `scripts/race-root-seconds.py measure`, then the shards. MEASURED in race-full on 2-CPU runners: the 84 hash shards ran 63 of the root's shards to 1,675 minutes, two of them past 40 (root-az, cut at Go's 70-minute timeout with 68 minutes of tests, and root-bj at 62); the 21 it did not reach were run the same way on a build host. Root tests run one after another: a shard's go time equals the sum of its tests' seconds.",
   "root_shards": [
     {
       "name": "root-a",
-      "minutes_est": 36.4
-    },
-    {
-      "name": "root-b",
-      "minutes_est": 43.0
-    },
-    {
-      "name": "root-c",
-      "minutes_est": 28.2
-    },
-    {
-      "name": "root-d",
-      "minutes_est": 25.8
-    },
-    {
-      "name": "root-e-communication",
-      "minutes_est": 39.7
-    },
-    {
-      "name": "root-e-rest",
-      "minutes_est": 41.0
-    },
-    {
-      "name": "root-f",
-      "minutes_est": 22.4
-    },
-    {
-      "name": "root-g",
-      "minutes_est": 36.8
-    },
-    {
-      "name": "root-h",
-      "minutes_est": 26.3
-    },
-    {
-      "name": "root-i",
-      "minutes_est": 32.4
-    },
-    {
-      "name": "root-j",
-      "minutes_est": 37.1
-    },
-    {
-      "name": "root-k",
-      "minutes_est": 27.3
-    },
-    {
-      "name": "root-l",
-      "minutes_est": 29.5
-    },
-    {
-      "name": "root-m",
-      "minutes_est": 43.5
-    },
-    {
-      "name": "root-n",
-      "minutes_est": 48.3
-    },
-    {
-      "name": "root-o",
-      "minutes_est": 27.2
-    },
-    {
-      "name": "root-p",
-      "minutes_est": 33.5
-    },
-    {
-      "name": "root-q",
-      "minutes_est": 39.2
-    },
-    {
-      "name": "root-r",
-      "minutes_est": 38.2
-    },
-    {
-      "name": "root-s",
-      "minutes_est": 34.8
-    },
-    {
-      "name": "root-t",
-      "minutes_est": 36.0
-    },
-    {
-      "name": "root-u",
-      "minutes_est": 35.4
-    },
-    {
-      "name": "root-v",
-      "minutes_est": 38.7
-    },
-    {
-      "name": "root-w",
-      "minutes_est": 29.5
-    },
-    {
-      "name": "root-x",
-      "minutes_est": 27.4
-    },
-    {
-      "name": "root-y",
-      "minutes_est": 47.0
-    },
-    {
-      "name": "root-z",
-      "minutes_est": 32.6
-    },
-    {
-      "name": "root-aa",
-      "minutes_est": 30.0
-    },
-    {
-      "name": "root-ab",
-      "minutes_est": 35.6
-    },
-    {
-      "name": "root-ac",
-      "minutes_est": 38.3
-    },
-    {
-      "name": "root-ad",
-      "minutes_est": 32.0
-    },
-    {
-      "name": "root-ae",
-      "minutes_est": 23.2
-    },
-    {
-      "name": "root-af",
-      "minutes_est": 24.3
-    },
-    {
-      "name": "root-ag",
-      "minutes_est": 41.6
-    },
-    {
-      "name": "root-ah",
-      "minutes_est": 31.9
-    },
-    {
-      "name": "root-ai",
-      "minutes_est": 24.3
-    },
-    {
-      "name": "root-aj",
-      "minutes_est": 36.0
-    },
-    {
-      "name": "root-ak",
-      "minutes_est": 41.3
-    },
-    {
-      "name": "root-al",
-      "minutes_est": 26.8
-    },
-    {
-      "name": "root-am",
-      "minutes_est": 35.7
-    },
-    {
-      "name": "root-an",
-      "minutes_est": 38.9
-    },
-    {
-      "name": "root-ao",
-      "minutes_est": 22.9
-    },
-    {
-      "name": "root-ap",
-      "minutes_est": 26.4
-    },
-    {
-      "name": "root-aq",
-      "minutes_est": 29.8
-    },
-    {
-      "name": "root-ar",
-      "minutes_est": 34.2
-    },
-    {
-      "name": "root-as",
-      "minutes_est": 34.9
-    },
-    {
-      "name": "root-at",
-      "minutes_est": 27.5
-    },
-    {
-      "name": "root-au",
-      "minutes_est": 41.5
-    },
-    {
-      "name": "root-av",
-      "minutes_est": 38.7
-    },
-    {
-      "name": "root-aw",
-      "minutes_est": 24.7
-    },
-    {
-      "name": "root-ax",
-      "minutes_est": 35.7
-    },
-    {
-      "name": "root-ay",
-      "minutes_est": 58.9
-    },
-    {
-      "name": "root-az",
-      "minutes_est": 58.0
-    },
-    {
-      "name": "root-ba",
-      "minutes_est": 34.4
-    },
-    {
-      "name": "root-bb",
-      "minutes_est": 21.2
-    },
-    {
-      "name": "root-bc",
-      "minutes_est": 34.3
-    },
-    {
-      "name": "root-bd",
-      "minutes_est": 22.2
-    },
-    {
-      "name": "root-be",
-      "minutes_est": 38.6
-    },
-    {
-      "name": "root-bf",
-      "minutes_est": 35.9
-    },
-    {
-      "name": "root-bg",
-      "minutes_est": 40.4
-    },
-    {
-      "name": "root-bh",
-      "minutes_est": 22.7
-    },
-    {
-      "name": "root-bi",
-      "minutes_est": 35.3
-    },
-    {
-      "name": "root-bj",
-      "minutes_est": 48.6
-    },
-    {
-      "name": "root-bk",
-      "minutes_est": 35.9
-    },
-    {
-      "name": "root-bl",
-      "minutes_est": 31.2
-    },
-    {
-      "name": "root-bm",
-      "minutes_est": 30.2
-    },
-    {
-      "name": "root-bn",
-      "minutes_est": 26.3
-    },
-    {
-      "name": "root-bo",
-      "minutes_est": 39.2
-    },
-    {
-      "name": "root-bp",
-      "minutes_est": 29.1
-    },
-    {
-      "name": "root-bq",
-      "minutes_est": 30.1
-    },
-    {
-      "name": "root-br",
-      "minutes_est": 28.3
-    },
-    {
-      "name": "root-bs",
       "minutes_est": 33.3
     },
     {
+      "name": "root-b",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-c",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-d",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-e",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-f",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-g",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-h",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-i",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-j",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-k",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-l",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-m",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-n",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-o",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-p",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-q",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-r",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-s",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-t",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-u",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-v",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-w",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-x",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-y",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-z",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-aa",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ab",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ac",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ad",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ae",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-af",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ag",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ah",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ai",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-aj",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ak",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-al",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-am",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-an",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ao",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ap",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-aq",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ar",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-as",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-at",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-au",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-av",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-aw",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ax",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ay",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-az",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-ba",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bb",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bc",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bd",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-be",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bf",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bg",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bh",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bi",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bj",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bk",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bl",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bm",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bn",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bo",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bp",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bq",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-br",
+      "minutes_est": 29.9
+    },
+    {
+      "name": "root-bs",
+      "minutes_est": 29.9
+    },
+    {
       "name": "root-bt",
-      "minutes_est": 33.6
+      "minutes_est": 29.9
     },
     {
       "name": "root-bu",
-      "minutes_est": 31.7
+      "minutes_est": 29.9
     },
     {
       "name": "root-bv",
-      "minutes_est": 24.3
-    },
-    {
-      "name": "root-bw",
-      "minutes_est": 40.0
-    },
-    {
-      "name": "root-bx",
-      "minutes_est": 28.6
-    },
-    {
-      "name": "root-by",
-      "minutes_est": 48.3
-    },
-    {
-      "name": "root-bz",
-      "minutes_est": 32.9
-    },
-    {
-      "name": "root-ca",
-      "minutes_est": 29.6
-    },
-    {
-      "name": "root-cb",
-      "minutes_est": 39.4
-    },
-    {
-      "name": "root-cc",
-      "minutes_est": 28.0
-    },
-    {
-      "name": "root-cd",
-      "minutes_est": 30.4
-    },
-    {
-      "name": "root-ce",
-      "minutes_est": 33.0
+      "minutes_est": 29.9
     }
   ],
   "max_shard_share": 0.3,
@@ -630,7 +754,7 @@
   "root_single_go_timeout_minutes": 130,
   "measured_run": {
     "provenance": "measured on a hosted run, 2026-08-31",
-    "note": "Durations of the `race this group` STEP, read with scripts/race-full-report.sh. modules-rest died at its ceiling (45.2 min of 45) and was split for that reason. ⛔ The provenance is cited WITHOUT repository or run id: this file SHIPS in the published tree, and a private repository name there is a leak — the export's leak gate stopped it, not a review. ⛔ And modules-sessions later moved to its own job: it exhausted the 35 min `-timeout` inside modules-rest (2,100 s). Its figure here is the CEILING it consumed, not its real duration — the real one is unknown because the clock cut it, and that is why it cannot be used for balancing yet.",
+    "note": "Durations of the `race this group` STEP, read with scripts/race-full-report.sh. modules-rest died at its ceiling (45.2 min of 45) and was split for that reason. \u26d4 The provenance is cited WITHOUT repository or run id: this file SHIPS in the published tree, and a private repository name there is a leak \u2014 the export's leak gate stopped it, not a review. \u26d4 And modules-sessions later moved to its own job: it exhausted the 35 min `-timeout` inside modules-rest (2,100 s). Its figure here is the CEILING it consumed, not its real duration \u2014 the real one is unknown because the clock cut it, and that is why it cannot be used for balancing yet.",
     "minutes": {
       "connectors": 4.4,
       "core-hot": 24.4,
@@ -652,10 +776,10 @@
     "compile_minutes_measured": 3.6
   },
   "default_parallel": 0,
-  "parallel_why": "⛔ `go test`'s `-parallel` inherits GOMAXPROCS, and since Go 1.25 GOMAXPROCS comes from the cgroup QUOTA, not from the visible CPUs. Measured on one development host: NumCPU 16, quota 6, GOMAXPROCS 6 — and the dump showed EXACTLY 6 parent tests running. On the runner TWO were running, so its effective quota is 2, not the advertised 4 vCPU. With 730 tests that call t.Parallel() and wait on timers and I/O, two slots turn a package of minutes into one that does not fit in 35. `parallel` decouples TEST concurrency from the CPU quota, which is the right thing when what the tests wait for is not CPU. 0 = do not pass the flag.",
+  "parallel_why": "\u26d4 `go test`'s `-parallel` inherits GOMAXPROCS, and since Go 1.25 GOMAXPROCS comes from the cgroup QUOTA, not from the visible CPUs. Measured on one development host: NumCPU 16, quota 6, GOMAXPROCS 6 \u2014 and the dump showed EXACTLY 6 parent tests running. On the runner TWO were running, so its effective quota is 2, not the advertised 4 vCPU. With 730 tests that call t.Parallel() and wait on timers and I/O, two slots turn a package of minutes into one that does not fit in 35. `parallel` decouples TEST concurrency from the CPU quota, which is the right thing when what the tests wait for is not CPU. 0 = do not pass the flag.",
   "measured_run_2026_09_16": {
     "provenance": "measured on a hosted 4-vCPU run of the v26.9.0 candidate export, 2026-09-16 (timing artifacts race-*-timings-*, read from the .jsonl per package)",
-    "note": "10 of 20 shards CONSUMED THEIR WHOLE CLOCK (35 min of Go -timeout, 42 for sessions) and were cut: core-hot (core/auth and core/api both at 35.0 unfinished; measured 22 min each on 2026-08-31), heavy-stores (sqlstore 35.0 unfinished, compliance 31.3), modules-governance (35.0 unfinished), modules-rest-a (knowledge 29.6 + models 25.0 finished, orchestration unfinished), modules-sessions a and b (42.0 unfinished each), root-a/root-e-rest/root-g (35.0 unfinished). The 10 that finished took 29 to 39 min of wall — root-f 34.3, root-b 33.7, root-e-communication 32.6 of Go time — i.e. everything sits at the edge of a budget measured 16 days earlier on a smaller tree. A budget must exceed the true duration; for the cut shards the true duration is UNKNOWN because the clock ended it, so 70/80 is the first honest re-measure (twice the exhausted clock), to be recalibrated from the next completed run. The same tree on the same runners in mainline-ci took 46 to 57 min per race partition and finished.",
+    "note": "10 of 20 shards CONSUMED THEIR WHOLE CLOCK (35 min of Go -timeout, 42 for sessions) and were cut: core-hot (core/auth and core/api both at 35.0 unfinished; measured 22 min each on 2026-08-31), heavy-stores (sqlstore 35.0 unfinished, compliance 31.3), modules-governance (35.0 unfinished), modules-rest-a (knowledge 29.6 + models 25.0 finished, orchestration unfinished), modules-sessions a and b (42.0 unfinished each), root-a/root-e-rest/root-g (35.0 unfinished). The 10 that finished took 29 to 39 min of wall \u2014 root-f 34.3, root-b 33.7, root-e-communication 32.6 of Go time \u2014 i.e. everything sits at the edge of a budget measured 16 days earlier on a smaller tree. A budget must exceed the true duration; for the cut shards the true duration is UNKNOWN because the clock ended it, so 70/80 is the first honest re-measure (twice the exhausted clock), to be recalibrated from the next completed run. The same tree on the same runners in mainline-ci took 46 to 57 min per race partition and finished.",
     "minutes_go_time": {
       "connectors": 3.5,
       "core-hot": ">35 (cut)",

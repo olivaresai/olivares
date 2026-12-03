@@ -3,12 +3,11 @@ title: "Das Sicherheitsmodell"
 description: "Die secure-by-design Posture hinter Olivares AI — warum read-first, minimal-data, deny-by-default und ein manipulationserkennbares Audit die tragenden Sicherheitsentscheidungen sind, nicht die Bedrohungsaufzählung."
 ---
 
-:::note[Business]
-Audit-Export (`GET /v1/audit/export`, `olivares audit export`), Ledger-Prüfung (`GET /v1/audit/verify`, `olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), Verzeichnisarchive und die Prüfung externer Archive erfordern Business. Community behält das signierte Ledger, dessen Lesezugriff und `olivares dr backup`; die entsprechenden Routen und Befehle liefern HTTP 501 oder Exit-Code 9. Audit-Weiterleitung und DDIL-Transfers mit Audit-Segmenten erfordern ebenfalls Business.
+:::note[Olivares AI Business]
+Audit-Export (`GET /v1/audit/export`, `olivares audit export`), Baumnachweise (`olivares audit tree verify`, `olivares audit tree prove`), Verzeichnisarchive und die Prüfung externer Archive erfordern Olivares AI Business. Jede Edition behält das signierte Ledger, dessen Lesezugriff, `olivares dr backup` und die Prüfung des eigenen Ledgers (`olivares audit verify`, `GET /v1/audit/verify`); in den anderen Editionen liefern die Olivares AI Business-Routen und -Befehle HTTP 501 oder Exit-Code 9. Audit-Weiterleitung und DDIL-Transfers mit Audit-Segmenten erfordern ebenfalls Olivares AI Business.
 :::
 
-Olivares AI ist ein Sicherheitsprodukt, das **innerhalb der eigenen Infrastruktur des
-Kunden** läuft und eine Karte dessen erstellt, was jeder AI-Agent erreichen kann. Das macht
+Olivares AI läuft **innerhalb der eigenen Infrastruktur des Kunden** und verwaltet die AI-Werkzeuge, die dessen Teams nutzen, mit der Access Map dessen, was jeder AI-Agent erreichen kann. Das macht
 es sowohl höchst sensibel als auch höchst wertvoll für einen Angreifer: Ein Defekt in diesem
 Produkt ist ein Breach des Estate des Kunden. Die Messlatte ist daher die höchste, und die
 Posture ist darauf ausgelegt, **von Anfang an einen Enterprise-Pentest und ein Audit zu
@@ -76,7 +75,7 @@ Dokument-/Vektor-Stores und **passiv nicht rekonstruierbar** bei anderen. Wo rea
 nicht bestimmt werden kann, wird die Kante als `unknown` markiert, und die Attribution kollabiert
 zu `approximate`, wenn ein geteiltes Service-Konto die Identität je Agent verbirgt. Das Produkt
 zeigt dies ehrlich an, statt Gewissheit zu fabrizieren — siehe
-[Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/).
+[Grenzen](/de/start/honesty-and-limits/).
 :::
 
 ## Opake, widerrufbare Tokens statt JWT
@@ -154,14 +153,14 @@ Enterprise-Auditor verlangt, und es ist das, was native Telemetrie nicht liefert
 
 :::note[Zwei Wege off-box: Pull und ein echter Push]
 Das verifizierbare Ledger erreicht ein SIEM auf zwei Wegen. Der **Pull**-Export
-(`GET /v1/audit/export`) erfordert Business und ist das Artefakt, das ein Betreiber
-archiviert. Ein **Push** erfordert ebenfalls Business und ist real, sobald er konfiguriert ist: ein
+(`GET /v1/audit/export`) erfordert Olivares AI Business und ist das Artefakt, das ein Betreiber
+archiviert. Ein **Push** erfordert ebenfalls Olivares AI Business und ist real, sobald er konfiguriert ist: ein
 `audit.recorded`-Eventing-Abonnement startet eine Ledger-Pumpe pro Tenant, die jeden
 versiegelten Datensatz **mindestens einmal** über den dauerhaften, SSRF-geschützten
 Transport mit Retry/Dead-Letter zustellt (`modules/siemforward/forwarder.go`,
 verdrahtet in `cmd/olivares/boot.go`). `NopForwarder` gilt, wenn kein Forwarding
 konfiguriert ist — er ist nicht die einzige existierende Implementierung. Das
-[Splunk-How-to](/de/how-to/forward-audit-to-splunk/) dokumentiert beide Pfade; die
+Splunk-How-to (Olivares AI Business) dokumentiert beide Pfade; die
 Signaturverifikation erfolgt off-box, gegen den öffentlichen Schlüssel.
 :::
 
@@ -202,7 +201,7 @@ einem Lizenzproblem stillschweigend degradiert, ist selbst eine Schwachstelle. D
 ## Self-hosted: Der Kunde bestimmt, was seinen Perimeter überschreitet
 
 Die stärkste strukturelle Eigenschaft des Designs ist: Es gibt **keine verpflichtende
-Telemetrie und standardmäßig keinen Egress der Control Plane**. Den Kundenperimeter
+Telemetrie und standardmäßig keine ausgehenden Aufrufe an den Anbieter**. Den Kundenperimeter
 überschreitet nur, was der Kunde dafür konfiguriert — Aufrufe an seine Modell-APIs, die von ihm
 eingerichteten SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls er einen
 bereitstellt. Olivares AI läuft auf den eigenen Hosts des Kunden; die Data
@@ -225,7 +224,7 @@ Die Architektur ist darauf gebaut, **auf** die Kontrollen **abzubilden**, nach d
 ISO 27001 und der EU AI Act suchen — Audit-Logging, Zugriffskontrolle, Integrität,
 Verschlüsselung, Change Management — sodass sie die Prüfung besteht, wenn die Zeit kommt. Die
 formale Zertifizierung ist ein späterer, separater Schritt; das Design ermöglicht sie, es
-behauptet sie nicht. Die Seite [Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/) ist der
+behauptet sie nicht. Die Seite [Grenzen](/de/start/honesty-and-limits/) ist der
 verbindliche Vertrag darüber, was heute gebaut ist versus designt.
 :::
 
@@ -237,8 +236,7 @@ Breach des Produkts überhaupt offenlegen könnte. Opake Tokens, keine Standard-
 deny-by-default RBAC und ein nur einschränkendes ABAC-Seam bedeuten, dass die Autorität klein,
 widerrufbar und unmöglich versehentlich zu erweitern ist. Das hash-chained, signierte, extern
 exportierte Ledger macht die Ehrlichkeit des Produkts **verifizierbar** statt nur versprochen.
-Und Self-Hosting bedeutet: keine verpflichtende Telemetrie und standardmäßig kein Egress der
-Control Plane. Den Kundenperimeter überschreitet nur, was der Kunde dafür konfiguriert — seine
+Und Self-Hosting bedeutet: keine verpflichtende Telemetrie und standardmäßig keine ausgehenden Aufrufe an den Anbieter. Den Kundenperimeter überschreitet nur, was der Kunde dafür konfiguriert — seine
 Modell-APIs, die von ihm eingerichteten SIEM-/Webhook-Ausgaben und ein externer
 Embedding-Anbieter, falls er einen bereitstellt. Die Posture ist das
 Sicherheitsargument; das [Bedrohungsmodell](/de/explanation/security/threat-model/) ist der Ort,

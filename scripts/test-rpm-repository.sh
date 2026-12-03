@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -111,9 +111,11 @@ PY
 
 # Parse each workflow with PyYAML, as the Actions runner will. A run block whose
 # text leaves its literal indentation is invalid YAML and the workflow cannot be
-# dispatched. Every step with uses: must name a 40-hex commit.
+# dispatched. Every step with uses: must name a 40-hex commit, or a composite
+# action of this repository (./.github/actions/<name>, which must exist there).
 check_workflows() {
-	python3 - "$@" <<'PY'
+	ROOT="$root" python3 - "$@" <<'PY'
+import os
 import re
 import sys
 from pathlib import Path
@@ -128,6 +130,17 @@ except ImportError:
 def refuse(message):
     print(f"test-rpm-repository: refused — {message}", file=sys.stderr)
     raise SystemExit(1)
+
+
+def pinned_or_local(uses):
+    uses = str(uses)
+    if re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", uses):
+        return True
+    local = re.fullmatch(r"\./\.github/actions/([A-Za-z0-9][A-Za-z0-9._-]*)", uses)
+    if local is None or local.group(1).endswith("."):
+        return False
+    action = Path(os.environ["ROOT"]) / ".github" / "actions" / local.group(1)
+    return (action / "action.yml").is_file() or (action / "action.yaml").is_file()
 
 
 for name in sys.argv[1:]:
@@ -147,8 +160,8 @@ for name in sys.argv[1:]:
             if not isinstance(step, dict):
                 refuse(f"{path.name} job {job_name} has a step that is not a mapping")
             uses = step.get("uses")
-            if uses is not None and not re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", str(uses)):
-                refuse(f"{path.name} step {step.get('name')} uses an action not pinned by commit")
+            if uses is not None and not pinned_or_local(uses):
+                refuse(f"{path.name} step {step.get('name')} uses an action that is neither pinned by commit nor in this repository's .github/actions")
             run = step.get("run")
             if run is not None and not isinstance(run, str):
                 refuse(f"{path.name} step {step.get('name')} run is not a string")
@@ -178,7 +191,7 @@ RELEASE_BASE_URL=https://github.com/olivaresai/olivares/releases/download
 # Asset versions and tags share the two-number identity.
 release_tag() {
 	local version="${1:-}"
-	[[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] || blind "release version must be MAJOR.MINOR"
+	[[ "$version" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || blind "release version must be MAJOR.MINOR.PATCH"
 	printf '%s\n' "$version"
 }
 
@@ -262,7 +275,7 @@ PY
 STUB_FINGERPRINT=0123456789ABCDEF0123456789ABCDEF01234567
 # The olivares package the fixture repositories hold, named for the release this tree builds.
 # release
-FIXTURE_RPM=olivares-0.9-1.x86_64.rpm
+FIXTURE_RPM=olivares-1.0.0-1.x86_64.rpm
 # /release
 
 # Stub gpg, rpm, rpmkeys, rpmsign and createrepo_c for the path tests. Every call
@@ -298,14 +311,14 @@ def sha256(data):
 
 
 def stub_nevra(file_name):
-    """NAME-VERSION-RELEASE.ARCH.rpm, or a release asset NAME_VERSION_linux_ARCH.rpm."""
+    """NAME-VERSION-RELEASE.ARCH.rpm, or a release asset NAME_VERSION_linux_ARCH.rpm (ARCH noarch too)."""
     match = re.fullmatch(r"(?P<name>.+)-(?P<ver>[^-]+)-(?P<rel>[^-]+)\.(?P<arch>[^.]+)\.rpm", file_name)
     if match is not None:
         return match["name"], match["ver"], match["rel"], match["arch"]
-    match = re.fullmatch(r"(?P<name>[a-z-]+)_(?P<ver>[0-9.]+)_linux_(?P<asset>amd64|arm64)\.rpm", file_name)
+    match = re.fullmatch(r"(?P<name>[a-z-]+)_(?P<ver>[0-9.]+)_linux_(?P<asset>amd64|arm64|noarch)\.rpm", file_name)
     if match is None:
         raise SystemExit(f"stub cannot name {file_name}")
-    return match["name"], match["ver"], "1", {"amd64": "x86_64", "arm64": "aarch64"}[match["asset"]]
+    return match["name"], match["ver"], "1", {"amd64": "x86_64", "arm64": "aarch64", "noarch": "noarch"}[match["asset"]]
 
 
 if tool == "gpg":
@@ -619,6 +632,10 @@ self_test() {
 	python3 -B "$root/scripts/test-rpm-payload-sign.py"
 	# shellcheck disable=SC1090
 	source "$client"
+	# The client is read here for its functions. Sourced, it must leave this script's EXIT trap,
+	# which shreds publish_rpm's work directory (the signer's GnuPG home) and stops the key agents.
+	[[ "$(trap -p EXIT)" == *"cleanup_key_anchors; cleanup_publish_work"* ]] ||
+		fail "sourcing the dnf client replaced this script's EXIT trap"
 	local rendered_dir rendered rc
 	rendered_dir=$(scratch_dir)
 	rendered="$rendered_dir/olivares.repo"
@@ -714,7 +731,7 @@ SH
 	rc=0
 	(
 		export PATH="$client_bin:$PATH" STUB_DOCKER_LOG="$client_bin/https.args"
-		bash "$client" --baseurl "$staged_url" --gpgkey "$client_bin/key.asc" --package olivares --version 26.900 \
+		bash "$client" --baseurl "$staged_url" --gpgkey "$client_bin/key.asc" --package olivares --version 1.9.0 \
 			--evidence-file "$client_bin/rpm.ok" --staging-id run-7-attempt-1
 	) >/dev/null 2>"$client_bin/https.err" || rc=$?
 	check_rc "the staged HTTPS client" 0 "$rc" "$client_bin/https.err"
@@ -722,11 +739,11 @@ SH
 	grep -qx "CLIENT_BASEURL=${staged_url}" "$client_bin/https.args" || fail "the client did not pass the staged baseurl"
 	grep -qx "${client_bin}/key.asc:/pinned/repository-key.asc:ro" "$client_bin/https.args" ||
 		fail "the client did not mount the pinned key read-only"
-	grep -qx 'CLIENT_VERSION=26.900' "$client_bin/https.args" || fail "the client did not pin the version"
+	grep -qx 'CLIENT_VERSION=1.9.0' "$client_bin/https.args" || fail "the client did not pin the version"
 	rc=0
 	(
 		export PATH="$client_bin:$PATH" STUB_DOCKER_LOG="$client_bin/failed.args" STUB_DOCKER_RC=1
-		bash "$client" --baseurl "$staged_url" --gpgkey "$client_bin/key.asc" --package olivares --version 26.900 \
+		bash "$client" --baseurl "$staged_url" --gpgkey "$client_bin/key.asc" --package olivares --version 1.9.0 \
 			--evidence-file "$client_bin/failed.ok" --staging-id run-7-attempt-1
 	) >/dev/null 2>&1 || rc=$?
 	[[ "$rc" -eq 1 && ! -e "$client_bin/failed.ok" ]] || fail "a failed client exited ${rc} or wrote evidence"
@@ -742,7 +759,7 @@ SH
 			[[ "$info_case" == missing-info ]] && export STUB_NO_REPO_INFO=1
 			# R4-n1: the output replaced by a symlink to a closed JSON elsewhere.
 			[[ "$info_case" == symlinked-info ]] && export STUB_REPO_INFO_SYMLINK="$client_bin/decoy-repo-info.json"
-			bash "$client" --baseurl "$staged_url" --gpgkey "$client_bin/key.asc" --package olivares --version 26.900 \
+			bash "$client" --baseurl "$staged_url" --gpgkey "$client_bin/key.asc" --package olivares --version 1.9.0 \
 				--evidence-file "$client_bin/$info_case.ok" --staging-id run-7-attempt-1
 		) >/dev/null 2>"$client_bin/$info_case.err" || rc=$?
 		[[ "$info_case" == missing-info ]] && want_rc=2
@@ -756,7 +773,7 @@ SH
 	rc=0
 	bash "$client" --check-repo-info "$client_bin/linked-repo-info.json" >/dev/null 2>&1 || rc=$?
 	[[ "$rc" -eq 1 ]] || fail "check_repo_info on a symlink exited ${rc}, want 1"
-	grep -A1 -x -- '--out-dir' "$client_bin/https.args" | grep -qx /client-out ||
+	grep -qx /client-out <(grep -A1 -x -- '--out-dir' "$client_bin/https.args") ||
 		fail "the client did not give the container its out dir"
 	printf 'test-rpm-repository: a symlinked repo-info.json is refused\n'
 	container_commands "$0" "$client" "$signer" "$renderer" all >"$client_bin/commands.out" ||
@@ -807,6 +824,30 @@ PY
 	[[ "$rc" -eq 1 ]] || fail "a workflow with a run line at column 1 exited ${rc}, want 1"
 	grep -q 'is not valid YAML' "$rendered_dir/column-one.err" || fail "column-1 workflow refusal was not named"
 	printf 'test-rpm-repository: column-1 run line refused\n'
+
+	# A composite action of this repository passes; an external action pinned by tag,
+	# a local path that leaves .github/actions, and a local action that does not exist
+	# are refused.
+	local uses_case uses_value uses_want uses_workflow
+	uses_workflow="$rendered_dir/uses-case.yml"
+	for uses_case in \
+		'./.github/actions/install-cosign|0' \
+		'actions/checkout@v4|1' \
+		'./.github/actions/../workflows|1' \
+		'./.github/actions/no-such-action|1' \
+		'./scripts|1'; do
+		uses_value=${uses_case%|*}
+		uses_want=${uses_case##*|}
+		printf 'jobs:\n  one:\n    steps:\n      - uses: %s\n      - run: echo ok\n' "$uses_value" >"$uses_workflow"
+		rc=0
+		check_workflows "$uses_workflow" >/dev/null 2>"$rendered_dir/uses-case.err" || rc=$?
+		[[ "$rc" -eq "$uses_want" ]] || fail "a step that uses ${uses_value} exited ${rc}, want ${uses_want}"
+		if [[ "$uses_want" -eq 1 ]]; then
+			grep -q 'neither pinned by commit nor in this repository' "$rendered_dir/uses-case.err" ||
+				fail "the refusal of ${uses_value} was not named"
+		fi
+	done
+	printf 'test-rpm-repository: local actions pass; unpinned and escaping actions refused\n'
 
 	local stub bin rc
 	stub=$(scratch_dir)
@@ -896,7 +937,7 @@ PY
 	fetched=$(scratch_dir)
 	write_stub_curl "$curl_bin"
 	local release_case release_version release_tag
-	for release_case in 26.900:26.900 26.1001:26.1001 26.1100:26.1100; do
+	for release_case in 1.9.0:1.9.0 1.10.1:1.10.1 1.11.0:1.11.0; do
 		release_version="${release_case%%:*}"
 		release_tag="${release_case#*:}"
 		: >"$curl_bin/calls.jsonl"
@@ -930,16 +971,16 @@ PY
 		rc=0
 		(
 			export STUB_CURL_MODE="$fetch_case" STUB_LOG="$curl_bin/calls.jsonl" PATH="$curl_bin:$PATH"
-			fetch_release 26.900 "$fetched/$fetch_case"
+			fetch_release 1.9.0 "$fetched/$fetch_case"
 		) >/dev/null 2>"$fetched/$fetch_case.err" || rc=$?
 		[[ "$rc" -eq 1 ]] || fail "release fetch ${fetch_case} exited ${rc}, want 1"
 	done
 	grep -q 'is zero bytes' "$fetched/empty.err" || fail "a zero-byte release asset was not named"
-	grep -q 'is zero bytes: olivares_26.900_linux_amd64.rpm' "$fetched/empty-rpm.err" ||
+	grep -q 'is zero bytes: olivares_1.9.0_linux_amd64.rpm' "$fetched/empty-rpm.err" ||
 		fail "a zero-byte rpm with a matching sha256 was not refused as zero bytes"
 	grep -q 'does not match published checksums.txt' "$fetched/mismatch.err" || fail "checksum mismatch was not named"
 	local bad_release
-	for bad_release in 1.0.1 26.10.2 26.1101.2 v1.0 1.0-rc.1; do
+	for bad_release in 0.9.1 26.10.2 1.11.1.2 v1.0 1.0.0-rc.1; do
 		: >"$curl_bin/calls.jsonl"
 		rc=0
 		(
@@ -977,11 +1018,11 @@ PY
 	listed=$(printf '%s\n' "${QUALIFY_CASES[@]}")
 	grep -qx $'foreign-key-rpm\trefused' <<<"$listed" || fail "the Fedora cases omit foreign-key-rpm"
 	grep -qx $'foreign-key-repomd\trefused' <<<"$listed" || fail "the Fedora cases omit foreign-key-repomd"
-	declare -f inside_qualify | grep -q 'with_foreign_key python3 "$signer"' ||
+	grep -q 'with_foreign_key python3 "$signer"' <<<"$(declare -f inside_qualify)" ||
 		fail "foreign-key-rpm does not sign with the foreign key"
-	declare -f inside_qualify | grep -q 'with_foreign_key python3 "$renderer" render' ||
+	grep -q 'with_foreign_key python3 "$renderer" render' <<<"$(declare -f inside_qualify)" ||
 		fail "foreign-key-repomd does not sign repomd with the foreign key"
-	declare -f qualify | grep -q '/foreign-keys:ro' || fail "the foreign key is not mounted read-only"
+	grep -q '/foreign-keys:ro' <<<"$(declare -f qualify)" || fail "the foreign key is not mounted read-only"
 	command -v gpg >/dev/null 2>&1 || blind "gpg is absent"
 	local anchors approved_fpr foreign_fpr
 	anchors=$(key_scratch_dir)
@@ -1078,7 +1119,7 @@ PY
 	good="$delivery/appliance"
 	mkdir -p "$good"
 	printf 'stub olivares\n' >"$good/$FIXTURE_RPM"
-	printf 'stub appliance base\n' >"$good/olivares-appliance-base-26.900-1.noarch.rpm"
+	printf 'stub appliance base\n' >"$good/olivares-appliance-base-1.9.0-1.noarch.rpm"
 	local appliance=(--expect-package olivares --expect-package olivares-appliance-base)
 	rc=0
 	run_with_stubs "$tools" "$keys" python3 "$renderer" render --repo "$good" "${appliance[@]}" \
@@ -1091,10 +1132,10 @@ import sys
 document = json.load(open(sys.argv[1], encoding="utf-8"))
 want_packages = [
     # release
-    ["olivares", "olivares-0.9-1.x86_64", "x86_64", "olivares-0.9-1.x86_64.rpm"],
+    ["olivares", "olivares-1.0.0-1.x86_64", "x86_64", "olivares-1.0.0-1.x86_64.rpm"],
     # /release
-    ["olivares-appliance-base", "olivares-appliance-base-26.900-1.noarch", "noarch",
-     "olivares-appliance-base-26.900-1.noarch.rpm"],
+    ["olivares-appliance-base", "olivares-appliance-base-1.9.0-1.noarch", "noarch",
+     "olivares-appliance-base-1.9.0-1.noarch.rpm"],
 ]
 ok = (
     list(document) == ["schema", "key_fingerprint", "repomd_sha256", "repomd_asc_sha256", "packages"]
@@ -1143,7 +1184,7 @@ PY
 	ln -s "$(command -v python3)" "$realbin/python3"
 	mkdir -p "$real"
 	printf 'stub olivares\n' >"$real/$FIXTURE_RPM"
-	printf 'stub appliance base\n' >"$real/olivares-appliance-base-26.900-1.noarch.rpm"
+	printf 'stub appliance base\n' >"$real/olivares-appliance-base-1.9.0-1.noarch.rpm"
 	rc=0
 	STUB_LOG="$tools/calls.jsonl" PATH="$realbin" OLIVARES_PACKAGE_REPO_TEST_ONLY=1 \
 		OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE="$anchors/approved/descriptor.json" \
@@ -1225,26 +1266,28 @@ PY
 	local publish_dir
 	publish_dir=$(scratch_dir)
 	mkdir -p "$publish_dir/assets"
-	write_fixture_rpm "$publish_dir/assets/olivares_26.900_linux_amd64.rpm"
-	write_fixture_rpm "$publish_dir/assets/olivares_26.900_linux_arm64.rpm"
-	(cd "$publish_dir/assets" && sha256sum olivares_26.900_linux_amd64.rpm olivares_26.900_linux_arm64.rpm >checksums.txt)
-	check_release_sha256 "$publish_dir/assets/checksums.txt" "$publish_dir/assets/olivares_26.900_linux_amd64.rpm" \
-		olivares_26.900_linux_amd64.rpm || fail "an authenticated release rpm was refused"
-	cp "$publish_dir/assets/olivares_26.900_linux_amd64.rpm" "$publish_dir/changed.rpm"
+	write_fixture_rpm "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm"
+	write_fixture_rpm "$publish_dir/assets/olivares_1.9.0_linux_arm64.rpm"
+	write_fixture_rpm "$publish_dir/assets/olivares-selinux_1.9.0_linux_noarch.rpm"
+	(cd "$publish_dir/assets" && sha256sum olivares_1.9.0_linux_amd64.rpm olivares_1.9.0_linux_arm64.rpm \
+		olivares-selinux_1.9.0_linux_noarch.rpm >checksums.txt)
+	check_release_sha256 "$publish_dir/assets/checksums.txt" "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm" \
+		olivares_1.9.0_linux_amd64.rpm || fail "an authenticated release rpm was refused"
+	cp "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm" "$publish_dir/changed.rpm"
 	printf 'x' >>"$publish_dir/changed.rpm"
 	rc=0
 	check_release_sha256 "$publish_dir/assets/checksums.txt" "$publish_dir/changed.rpm" \
-		olivares_26.900_linux_amd64.rpm 2>/dev/null || rc=$?
+		olivares_1.9.0_linux_amd64.rpm 2>/dev/null || rc=$?
 	[[ "$rc" -eq 1 ]] || fail "a release rpm that differs from checksums.txt exited ${rc}, want 1"
 	: >"$publish_dir/empty.rpm"
 	rc=0
 	check_release_sha256 "$publish_dir/assets/checksums.txt" "$publish_dir/empty.rpm" \
-		olivares_26.900_linux_amd64.rpm 2>/dev/null || rc=$?
+		olivares_1.9.0_linux_amd64.rpm 2>/dev/null || rc=$?
 	[[ "$rc" -eq 1 ]] || fail "a zero-byte release rpm exited ${rc}, want 1"
 	rc=0
 	(
 		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
-		fixture_publish_tree --assets "$publish_dir/assets" --version 26.900 --key-dir "$anchors/approved" \
+		fixture_publish_tree --assets "$publish_dir/assets" --version 1.9.0 --key-dir "$anchors/approved" \
 			--out "$publish_dir/tree"
 	) >/dev/null 2>"$publish_dir/tree.err" || rc=$?
 	check_rc "the fixture publish tree" 0 "$rc" "$publish_dir/tree.err"
@@ -1254,14 +1297,44 @@ PY
 			[[ -s "$publish_dir/tree/$channel/rpm/$arch_dir/delivery.json" &&
 				-s "$publish_dir/tree/$channel/rpm/$arch_dir/repodata/repomd.xml.asc" ]] ||
 				fail "the publish tree lacks ${channel}/rpm/${arch_dir} delivery.json or repomd.xml.asc"
+			# Each arch tree serves its olivares rpm and the noarch policy rpm, in one delivery.json.
+			python3 - "$publish_dir/tree/$channel/rpm/$arch_dir/delivery.json" "$arch_dir" <<'PY' ||
+import json
+import sys
+
+packages = json.load(open(sys.argv[1], encoding="utf-8"))["packages"]
+got = [(item["name"], item["arch"], item["file"]) for item in packages]
+want = [
+    ("olivares", sys.argv[2], f"olivares_1.9.0_linux_{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[sys.argv[2]] }.rpm"),
+    ("olivares-selinux", "noarch", "olivares-selinux_1.9.0_linux_noarch.rpm"),
+]
+if got != want:
+    print(f"{got} != {want}", file=sys.stderr)
+    raise SystemExit(1)
+PY
+				fail "the ${channel}/rpm/${arch_dir} delivery.json does not name olivares and olivares-selinux"
 		done
 	done
-	declare -f publish_rpm | grep -q -- '--network none --security-opt no-new-privileges' ||
+	# A release without its policy rpm is refused before anything is signed.
+	local no_policy
+	no_policy=$(scratch_dir)
+	cp "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm" "$publish_dir/assets/olivares_1.9.0_linux_arm64.rpm" "$no_policy/"
+	(cd "$no_policy" && sha256sum olivares_1.9.0_linux_amd64.rpm olivares_1.9.0_linux_arm64.rpm >checksums.txt)
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
+		fixture_publish_tree --assets "$no_policy" --version 1.9.0 --key-dir "$anchors/approved" \
+			--out "$publish_dir/no-policy-tree"
+	) >/dev/null 2>"$publish_dir/no-policy.err" || rc=$?
+	[[ "$rc" -ne 0 && ! -e "$publish_dir/no-policy-tree/stable" ]] ||
+		fail "a release without olivares-selinux published an rpm tree (exit ${rc})"
+	rm -rf -- "$no_policy"
+	grep -q -- '--network none --security-opt no-new-privileges' <<<"$(declare -f publish_rpm)" ||
 		fail "the publish container is not network-none"
-	declare -f publish_rpm | grep -q -- '"$image_id" bash /src/scripts/test-rpm-repository.sh --inside-publish-rpm' ||
+	grep -q -- '"$image_id" bash /src/scripts/test-rpm-repository.sh --inside-publish-rpm' <<<"$(declare -f publish_rpm)" ||
 		fail "the publish container does not run the tools image by ID"
-	declare -f publish_rpm | grep -q 'check_tool_identity "$image_id"' || fail "the publish path does not check tool NEVRAs"
-	if declare -f publish_rpm | grep -q 'OLIVARES_PACKAGE_REPO_TEST_ONLY=1'; then
+	grep -q 'check_tool_identity "$image_id"' <<<"$(declare -f publish_rpm)" || fail "the publish path does not check tool NEVRAs"
+	if grep -q 'OLIVARES_PACKAGE_REPO_TEST_ONLY=1' <<<"$(declare -f publish_rpm)"; then
 		fail "the publish path sets the test-only latch itself"
 	fi
 	printf 'test-rpm-repository: the publish path signs, renders and verifies both channels and arches\n'
@@ -1270,7 +1343,7 @@ PY
 	rc=0
 	(
 		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1 STUB_RPMKEYS_NOKEY_DB=pinned-rpmdb
-		fixture_publish_tree --assets "$publish_dir/assets" --version 26.900 --key-dir "$anchors/approved" \
+		fixture_publish_tree --assets "$publish_dir/assets" --version 1.9.0 --key-dir "$anchors/approved" \
 			--out "$publish_dir/nokey-tree"
 	) >/dev/null 2>"$publish_dir/nokey.err" || rc=$?
 	check_rc "a publish tree whose rpms do not verify with the pinned key" 1 "$rc" "$publish_dir/nokey.err"
@@ -1324,7 +1397,7 @@ SH
 				OLIVARES_PACKAGE_REPO_OPENPGP_PASSPHRASE_FILE="$publish_keys/passphrase"
 			[[ "$publish_case" == failed ]] && export STUB_PUBLISH_RUN_RC=1
 			unset GITHUB_STEP_SUMMARY
-			bash "$0" --publish-rpm --assets "$publish_dir/assets" --version 26.900 \
+			bash "$0" --publish-rpm --assets "$publish_dir/assets" --version 1.9.0 \
 				--public-key "$publish_keys/openpgp-public.asc" --out "$publish_dir/published-$publish_case" \
 				--work "$publish_bin/work-$publish_case"
 		) >/dev/null 2>"$publish_bin/publish-$publish_case.err" || rc=$?
@@ -1359,14 +1432,15 @@ PY
 
 	# Current patch and monthly versions pass both publish entry points unchanged.
 	local version_assets version_tree
-	for release_version in 26.1001 26.1100; do
+	for release_version in 1.10.1 1.11.0; do
 		version_assets="$publish_dir/assets-$release_version"
 		version_tree="$publish_dir/tree-$release_version"
 		mkdir -p "$version_assets"
 		write_fixture_rpm "$version_assets/olivares_${release_version}_linux_amd64.rpm"
 		write_fixture_rpm "$version_assets/olivares_${release_version}_linux_arm64.rpm"
+		write_fixture_rpm "$version_assets/olivares-selinux_${release_version}_linux_noarch.rpm"
 		(cd "$version_assets" && sha256sum "olivares_${release_version}_linux_amd64.rpm" \
-			"olivares_${release_version}_linux_arm64.rpm" >checksums.txt)
+			"olivares_${release_version}_linux_arm64.rpm" "olivares-selinux_${release_version}_linux_noarch.rpm" >checksums.txt)
 		rc=0
 		(
 			export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
@@ -1407,12 +1481,12 @@ PY
 	done
 	[[ "$(tool_names | tr '\n' ' ')" == "rpm rpm-sign createrepo_c dnf5 gnupg2 python3 python3-libs " ]] ||
 		fail "TOOL_NEVRAS does not name rpm, rpm-sign, createrepo_c, dnf5, gnupg2, python3 and python3-libs"
-	declare -f prepare_tools_image | grep -q 'install __TOOL_NEVRAS__' || fail "the tools image installs unpinned names"
-	declare -f prepare_tools_image | grep -q -- '--iidfile' || fail "the tools image ID is not recorded"
-	declare -f qualify | grep -q 'check_tool_identity "$image_id"' || fail "the tool identity is not checked"
-	declare -f qualify | grep -q '"$image_id" bash /src/scripts/test-rpm-repository.sh --inside-qualify' ||
+	grep -q 'install __TOOL_NEVRAS__' <<<"$(declare -f prepare_tools_image)" || fail "the tools image installs unpinned names"
+	grep -q -- '--iidfile' <<<"$(declare -f prepare_tools_image)" || fail "the tools image ID is not recorded"
+	grep -q 'check_tool_identity "$image_id"' <<<"$(declare -f qualify)" || fail "the tool identity is not checked"
+	grep -q '"$image_id" bash /src/scripts/test-rpm-repository.sh --inside-qualify' <<<"$(declare -f qualify)" ||
 		fail "the transaction does not run the image by its ID"
-	if declare -f qualify prepare_tools_image | grep -q -E -- '(^|[[:space:]])-t[[:space:]]|:local'; then
+	if grep -q -E -- '(^|[[:space:]])-t[[:space:]]|:local' <<<"$(declare -f qualify prepare_tools_image)"; then
 		fail "the tools image is tagged"
 	fi
 	local docker_bin identity
@@ -1772,8 +1846,8 @@ inside_qualify() {
 	mkdir -p "$unsigned"
 	cp -- "$rpm_file" "$unsigned/"
 	rpmsign --delsign "$unsigned"/*.rpm || true
-	if rpm -qp --qf '%{RSAHEADER:pgpsig}\n%{DSAHEADER:pgpsig}\n%{SIGPGP:pgpsig}\n%{SIGGPG:pgpsig}\n%{OPENPGP}\n' "$unsigned"/*.rpm |
-		grep -v -E '^\(none\)$|^$' | grep -q .; then
+	if grep -q . < <(rpm -qp --qf '%{RSAHEADER:pgpsig}\n%{DSAHEADER:pgpsig}\n%{SIGPGP:pgpsig}\n%{SIGGPG:pgpsig}\n%{OPENPGP}\n' "$unsigned"/*.rpm |
+		grep -v -E '^\(none\)$|^$'); then
 		fail "unsigned case still has a signature header"
 	fi
 	python3 "$renderer" render --repo "$unsigned"
@@ -1917,24 +1991,48 @@ PY
 	printf 'test-rpm-repository: Fedora 44 cases passed\n'
 }
 
-# The publisher's RPM path. The release rpms (checksums.txt already
-# authenticated by the caller) are checked again here, signed once per arch
-# with the repository key, and rendered into OUT/<channel>/rpm/<arch> for
-# stable and security: rpm-md, repomd.xml.asc and delivery.json, each verified
-# against the reviewed public key. Everything runs in the tools image, by ID,
+# The publisher's RPM path. The release rpms and the noarch policy rpm
+# (checksums.txt already authenticated by the caller) are checked again here,
+# each signed once with the repository key, and rendered into
+# OUT/<channel>/rpm/<arch> for stable and security, each tree serving that
+# arch's olivares rpm and olivares-selinux: rpm-md, repomd.xml.asc and
+# delivery.json, each verified against the reviewed public key. Everything runs in the tools image, by ID,
 # with TOOL_NEVRAS enforced, --network none, as the caller's uid. The key
 # policy is S3's: a production descriptor needs no latch, and
 # OLIVARES_PACKAGE_REPO_TEST_ONLY=1 is forwarded only when the caller set it.
 RPM_ARCHES=(amd64:x86_64 arm64:aarch64)
 RPM_CHANNELS=(stable security)
+# The product's SELinux policy package, served in every arch tree (package_repository_lib.POLICY_PACKAGE).
+POLICY_PACKAGE=olivares-selinux
+
+# policy_asset VERSION: the release file name of the policy package.
+policy_asset() {
+	printf '%s_%s_linux_noarch.rpm\n' "$POLICY_PACKAGE" "$1"
+}
+
+# use_inventory NAME: the rpm arches of package_repository_lib.INVENTORIES[NAME]. The candidate
+# inventory (a release candidate's amd64 rpm, for a private staging repository) is signed only
+# with a test key, so it requires the test latch.
+use_inventory() {
+	case "$1" in
+	release) RPM_ARCHES=(amd64:x86_64 arm64:aarch64) ;;
+	candidate)
+		[[ "${OLIVARES_PACKAGE_REPO_TEST_ONLY:-}" == 1 ]] ||
+			blind "the candidate inventory is signed only with a test key (OLIVARES_PACKAGE_REPO_TEST_ONLY)"
+		RPM_ARCHES=(amd64:x86_64)
+		;;
+	*) blind "unknown package inventory: $1" ;;
+	esac
+}
 
 publish_rpm() {
-	local assets="" version="" out="" public_key="" image="" work=""
+	local assets="" version="" out="" public_key="" image="" work="" inventory=release
 	# shellcheck disable=SC1090
 	source "$client"
 	image="$FEDORA_44_IMAGE"
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
+		--inventory) inventory="${2:-}"; shift 2 ;;
 		--assets) assets="${2:-}"; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
 		--out) out="${2:-}"; shift 2 ;;
@@ -1944,6 +2042,7 @@ publish_rpm() {
 		*) blind "unknown publish argument: $1" ;;
 		esac
 	done
+	use_inventory "$inventory"
 	release_tag "$version" >/dev/null || exit 2
 	[[ "$assets" == /* && -d "$assets" && -f "$assets/checksums.txt" ]] || blind "--assets must hold checksums.txt"
 	[[ "$out" == /* && ! -e "$out" && -d "$(dirname -- "$out")" ]] || blind "--out must be a new absolute path"
@@ -1967,8 +2066,8 @@ publish_rpm() {
 	fi
 	PUBLISH_WORK="$work"
 	mkdir -p "$work/input" "$work/out" "$work/tmp"
-	for pair in "${RPM_ARCHES[@]}"; do
-		asset="olivares_${version}_linux_${pair%%:*}.rpm"
+	for asset in $(for pair in "${RPM_ARCHES[@]}"; do printf 'olivares_%s_linux_%s.rpm\n' "$version" "${pair%%:*}"; done) \
+		"$(policy_asset "$version")"; do
 		check_release_sha256 "$assets/checksums.txt" "$assets/$asset" "$asset"
 		cp -- "$assets/$asset" "$work/input/"
 	done
@@ -2001,7 +2100,8 @@ publish_rpm() {
 		--user "$(id -u):$(id -g)" "${key_env[@]}" --env TMPDIR=/work/tmp \
 		--volume "${root}:/src:ro" --volume "${work}:/work" \
 		"$image_id" bash /src/scripts/test-rpm-repository.sh --inside-publish-rpm \
-		--input /work/input --out /work/out --public-key /keys/public.asc --version "$version"
+		--input /work/input --out /work/out --public-key /keys/public.asc --version "$version" \
+		--inventory "$inventory"
 	docker rmi "$image_id" >/dev/null 2>&1 || true
 	mv -- "$work/out" "$out"
 	cleanup_publish_work
@@ -2035,11 +2135,13 @@ PY
 }
 
 # Inside the tools image (or under the fixture's stub tools): sign each release
-# rpm once, then render and verify one rpm-md tree per channel and arch.
+# rpm and the policy rpm once, then render and verify one rpm-md tree per
+# channel and arch, serving that arch's rpm and the policy rpm.
 inside_publish_rpm() {
-	local input="" out="" public_key="" version=""
+	local input="" out="" public_key="" version="" inventory=release
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
+		--inventory) inventory="${2:-}"; shift 2 ;;
 		--input) input="${2:-}"; shift 2 ;;
 		--out) out="${2:-}"; shift 2 ;;
 		--public-key) public_key="${2:-}"; shift 2 ;;
@@ -2047,15 +2149,22 @@ inside_publish_rpm() {
 		*) blind "unknown inside publish argument: $1" ;;
 		esac
 	done
+	use_inventory "$inventory"
 	[[ -d "$input" && -d "$out" && -f "$public_key" ]] || blind "inside publish mounts are absent"
 	release_tag "$version" >/dev/null || exit 2
 	command -v python3 >/dev/null 2>&1 || blind "python3 is absent from the tools image; TOOL_NEVRAS pins it"
 	local fingerprint
 	fingerprint=$(python3 -c 'import json, os; print(json.load(open(os.environ["OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE"]))["openpgp_fingerprint"])') ||
 		blind "the key descriptor has no fingerprint"
-	local pair asset arch identity rc channel dir
-	local signed="$input/signed" served=()
+	local pair asset arch identity rc channel dir policy
+	local signed="$input/signed" served=() to_sign=()
 	mkdir -p "$signed"
+	policy=$(policy_asset "$version")
+	[[ -f "$input/$policy" ]] || blind "policy rpm is absent: ${policy}"
+	cp -- "$input/$policy" "$signed/$policy"
+	identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$policy") || blind "rpm cannot read ${policy}"
+	[[ "$identity" == "${POLICY_PACKAGE} "*" noarch" ]] || fail "${policy} is '${identity}', want '${POLICY_PACKAGE} VERSION noarch'"
+	to_sign+=(--rpm "$signed/$policy")
 	for pair in "${RPM_ARCHES[@]}"; do
 		asset="olivares_${version}_linux_${pair%%:*}.rpm"
 		arch="${pair##*:}"
@@ -2063,9 +2172,10 @@ inside_publish_rpm() {
 		cp -- "$input/$asset" "$signed/$asset"
 		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$asset") || blind "rpm cannot read ${asset}"
 		[[ "$identity" == "olivares ${version} ${arch}" ]] || fail "${asset} is '${identity}', want 'olivares ${version} ${arch}'"
+		to_sign+=(--rpm "$signed/$asset")
 	done
 	rc=0
-	python3 "$signer" --rpm "$signed/olivares_${version}_linux_amd64.rpm" --rpm "$signed/olivares_${version}_linux_arm64.rpm" || rc=$?
+	python3 "$signer" "${to_sign[@]}" || rc=$?
 	[[ "$rc" -eq 0 ]] || exit "$rc"
 	for channel in "${RPM_CHANNELS[@]}"; do
 		for pair in "${RPM_ARCHES[@]}"; do
@@ -2073,10 +2183,11 @@ inside_publish_rpm() {
 			dir="$out/$channel/rpm/${pair##*:}"
 			mkdir -p "$dir"
 			cp -- "$signed/$asset" "$dir/$asset"
-			python3 "$renderer" render --repo "$dir" --expect-package olivares
+			cp -- "$signed/$policy" "$dir/$policy"
+			python3 "$renderer" render --repo "$dir" --expect-package olivares --expect-package "$POLICY_PACKAGE"
 			python3 "$renderer" verify-delivery --repo "$dir" --fingerprint "$fingerprint" \
-				--public-key "$public_key" --expect-package olivares
-			served+=("$dir/$asset")
+				--public-key "$public_key" --expect-package olivares --expect-package "$POLICY_PACKAGE"
+			served+=("$dir/$asset" "$dir/$policy")
 		done
 	done
 	# R3-m1: every served rpm's header signature, checked with the reviewed
@@ -2088,9 +2199,10 @@ inside_publish_rpm() {
 # gpg, so the publisher batteries can hold a genuine S3 tree without a
 # container. It refuses to run without OLIVARES_PACKAGE_REPO_TEST_ONLY=1.
 fixture_publish_tree() {
-	local assets="" version="" key_dir="" out=""
+	local assets="" version="" key_dir="" out="" inventory=release
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
+		--inventory) inventory="${2:-}"; shift 2 ;;
 		--assets) assets="${2:-}"; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
 		--key-dir) key_dir="${2:-}"; shift 2 ;;
@@ -2099,6 +2211,7 @@ fixture_publish_tree() {
 		esac
 	done
 	[[ "${OLIVARES_PACKAGE_REPO_TEST_ONLY:-}" == 1 ]] || blind "the fixture tree requires OLIVARES_PACKAGE_REPO_TEST_ONLY=1"
+	use_inventory "$inventory"
 	[[ "$assets" == /* && "$key_dir" == /* && "$out" == /* && ! -e "$out" ]] || blind "fixture paths must be absolute and --out new"
 	local bin work pair tool
 	bin=$(scratch_dir)
@@ -2114,13 +2227,14 @@ fixture_publish_tree() {
 	for pair in "${RPM_ARCHES[@]}"; do
 		cp -- "$assets/olivares_${version}_linux_${pair%%:*}.rpm" "$work/input/"
 	done
+	cp -- "$assets/$(policy_asset "$version")" "$work/input/"
 	# A child process, so errexit holds inside it whatever the caller's context.
 	local rc=0
 	STUB_LOG="$bin/calls.jsonl" PATH="$bin" \
 		OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE="$key_dir/descriptor.json" \
 		OLIVARES_PACKAGE_REPO_OPENPGP_SECRET_KEY_FILE="$key_dir/openpgp-secret.asc" \
 		bash "$root/scripts/test-rpm-repository.sh" --inside-publish-rpm --input "$work/input" --out "$out" \
-		--public-key "$key_dir/openpgp-public.asc" --version "$version" || rc=$?
+		--public-key "$key_dir/openpgp-public.asc" --version "$version" --inventory "$inventory" || rc=$?
 	rm -rf -- "$bin" "$work"
 	return "$rc"
 }
@@ -2207,7 +2321,9 @@ main() {
 	-h | --help)
 		printf '%s\n' "usage: test-rpm-repository.sh --self-test | --fetch-release VERSION ABS_DIR | --qualify --rpm ABS" \
 			"       | --publish-rpm --assets ABS --version MAJOR.MINOR --public-key ABS --out ABS [--image DIGEST]" \
-			"       | --fixture-publish-tree --assets ABS --version MAJOR.MINOR --key-dir ABS --out ABS (test key only)"
+			"         [--inventory release|candidate]  (candidate: amd64 only, test key only)" \
+			"       | --fixture-publish-tree --assets ABS --version MAJOR.MINOR --key-dir ABS --out ABS (test key only)" \
+			"         [--inventory release|candidate]"
 		;;
 	*) blind "unknown command: $command" ;;
 	esac

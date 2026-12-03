@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,8 +20,8 @@ import (
 //
 // Two kinds of control live here. The CAUSAL ones mint a real witness through AuthorizeRoute
 // and change one lease coordinate at a time; nothing in those witnesses is typed by hand.
-// The FIXED-VECTOR ones compare the codec against digests computed by the assessment-owned
-// encoder (an internal design note (not shipped)) from the written
+// The FIXED-VECTOR ones compare the codec against digests computed by an independent
+// encoder from the written
 // specification in docs/design/route-evidence-digest-v2.md — never by asking this package for
 // its own answer. Those constants are permanent: a value that stops matching is a codec
 // change and needs a new format label, not a new constant.

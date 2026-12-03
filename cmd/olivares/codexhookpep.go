@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -163,13 +163,13 @@ func (d *codexHookDecider) Decide(ctx context.Context, req session.Request, bear
 	if tier != hookpep.TierFirm {
 		return codexDeny("no authenticated principal on a governed hook call (deny-closed)", ""), nil
 	}
-	// staticcheck QF1001 propone De Morgan aquí. NO se aplica, y la razón es de seguridad, no de
-	// gusto: esta guarda es deny-closed y la forma actual —una disyunción POSITIVA bajo una sola
-	// negación— refleja literalmente la política («hay que ser superadmin O miembro»). La forma
-	// `!A && !B` es equivalente hoy y pierde esa forma: quien añada una tercera condición mañana
-	// tiene que acordarse de negarla también. Cero cambio de comportamiento a cambio de un riesgo
-	// real en la comprobación de pertenencia.
-	//nolint:staticcheck // QF1001: la disyunción positiva refleja la política; ver arriba
+	// staticcheck QF1001 proposes De Morgan here. It is NOT applied, and the reason is security, not
+	// taste: this guard is deny-closed and the current form —a POSITIVE disjunction under a single
+	// negation— literally mirrors the policy («you must be superadmin OR a member»). The form
+	// `!A && !B` is equivalent today and loses that shape: whoever adds a third condition tomorrow
+	// has to remember to negate it too. Zero behavior change in exchange for a real risk
+	// in the membership check.
+	//nolint:staticcheck // QF1001: the positive disjunction mirrors the policy; see above
 	if !(principal.Superadmin || principal.IsMember(d.tenant)) {
 		return codexDeny("principal is not a member of this endpoint's tenant (deny-closed)", ""), nil
 	}
@@ -251,7 +251,7 @@ func (d *codexHookDecider) principalOf(ctx context.Context, bearer string) (auth
 		return auth.Principal{}, actorRef{}, hookpep.TierUnknown
 	}
 	p, err := d.authr.Authenticate(ctx, bearer)
-	if err != nil || p.IsPurposeRestricted() {
+	if err != nil || p.IsPurposeRestricted() || auth.RequireOwnPassword(p) != nil {
 		return auth.Principal{}, actorRef{}, hookpep.TierUnknown
 	}
 	actor, kind := codexActorOf(p)

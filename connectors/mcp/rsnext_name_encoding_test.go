@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -23,7 +23,7 @@ import (
 // Mcp-Param-* path already decoded; only this one did not.
 func TestMcpNameSentinelIsDecodedBeforeComparison(t *testing.T) {
 	t.Parallel()
-	const name = "café/informe анализ" // outside the header-safe set on purpose
+	const name = "café/report анализ" // language-data: outside the header-safe set on purpose
 	body := rsRequest{Method: "tools/call", Params: json.RawMessage(`{"name":"` + name + `"}`)}
 
 	enc := "=?base64?" + base64.StdEncoding.EncodeToString([]byte(name)) + "?="
@@ -68,7 +68,7 @@ func TestMcpNameSentinelIsDecodedBeforeComparison(t *testing.T) {
 // at this test was rejected by the toolset validator, and it is worth recording:
 // the decode matters for URIs and prompt names, not for tool names.
 func TestEncodedMcpNameSurvivesServeHTTP(t *testing.T) {
-	const uri = "file:///srv/informes/año 2026/resumen.txt"
+	const uri = "file:///srv/reports/año 2026/summary.txt" // language-data: non-ASCII resource URI fixture
 	token, jwks := mintAccessToken(t, "k1", rsResource, "resources:read", validExp())
 	up := &fakeUpstream{}
 	rs := newRSNext(t, jwks, up, &capturingAuditor{})

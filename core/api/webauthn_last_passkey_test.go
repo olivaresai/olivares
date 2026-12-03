@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,6 +41,7 @@ func TestDeletingTheLastPasskeyFollowsTheStepUpPolicy(t *testing.T) {
 			h := newHarness(t)
 			h.requireStepUp(policy)
 			token := h.adminLogin()
+			h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 			soft := newSoftAuthenticator(t)
 			registerOK(t, h, token, soft)
 			id := onlyPasskeyID(t, h, token)

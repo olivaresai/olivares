@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,7 +43,7 @@ var (
 	ErrNotTerminal = errors.New("olivares ui needs a terminal; use olivares status, " +
 		"olivares tool ls, or olivares session start <folder> instead")
 	// ErrTooSmall is the exact sentence of CLI-CONCEPT §3.
-	ErrTooSmall = errors.New("Make the terminal at least 80 x 24")
+	ErrTooSmall = errors.New("Make the terminal at least 80 x 24") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 )
 
 // Frame is one screen: a heading, a right-aligned label, the menu rows, a

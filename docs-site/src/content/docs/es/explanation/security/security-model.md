@@ -3,13 +3,11 @@ title: "El modelo de seguridad"
 description: "La postura secure-by-design detrás de Olivares AI — por qué read-first, datos mínimos, deny-by-default y una auditoría con alteraciones detectables son las decisiones de seguridad de fondo, no la enumeración de amenazas."
 ---
 
-:::note[Business]
-La exportación de auditoría (`GET /v1/audit/export`, `olivares audit export`), la verificación del registro (`GET /v1/audit/verify`, `olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), los archivos en directorios y la verificación de archivos externos requieren Business. Community conserva el registro firmado, su lectura y `olivares dr backup`; las rutas y los comandos de evidencias devuelven HTTP 501 o código de salida 9. El reenvío de auditoría y las transferencias DDIL con segmentos de auditoría también requieren Business.
+:::note[Olivares AI Business]
+La exportación de auditoría (`GET /v1/audit/export`, `olivares audit export`), las pruebas de árbol (`olivares audit tree verify`, `olivares audit tree prove`), los archivos en directorios y la verificación de archivos externos requieren Olivares AI Business. Todas las ediciones conservan el registro firmado, su lectura, `olivares dr backup` y la comprobación del propio registro (`olivares audit verify`, `GET /v1/audit/verify`); en las demás ediciones, las rutas y los comandos de Olivares AI Business devuelven HTTP 501 o código de salida 9. El reenvío de auditoría y las transferencias DDIL con segmentos de auditoría también requieren Olivares AI Business.
 :::
 
-Olivares AI es un producto de seguridad que corre **dentro de la propia
-infraestructura del cliente** y construye un mapa de lo que cada agente de IA puede
-alcanzar. Eso lo hace a la vez muy sensible y muy valioso para un atacante: un defecto
+Olivares AI corre **dentro de la propia infraestructura del cliente** y gestiona las herramientas de IA que usan sus equipos, con el mapa de acceso de lo que cada agente de IA puede alcanzar. Eso lo hace a la vez muy sensible y muy valioso para un atacante: un defecto
 en este producto es una brecha del estate del cliente. El listón es, por tanto, el más
 alto posible, y la postura está diseñada para **superar un pentest y una auditoría
 empresariales desde el principio** en lugar de endurecerse más tarde.
@@ -79,7 +77,7 @@ reconstruir pasivamente** en otros. Donde no puede determinarse lectura frente a
 escritura, la arista se marca como `unknown`, y la atribución colapsa a `approximate`
 cuando una cuenta de servicio compartida oculta la identidad por agente. El producto
 muestra esto con honestidad en lugar de fabricar certeza — consulta
-[honestidad y límites](/es/start/honesty-and-limits/).
+[Límites](/es/start/honesty-and-limits/).
 :::
 
 ## Tokens opacos y revocables frente a JWT
@@ -153,20 +151,20 @@ sistema **WORM/SIEM** que el cliente controla, en formatos estándar (`cef`, `le
 `syslog`, `otlp`, `otlp_envelope`, `otlp_log_record`, `ocsf`),
 portando número de secuencia, hash previo, hash y firma, y
 **nunca PII**. Una vez que una copia vive en almacenamiento inmutable fuera del
-producto, un atacante que comprometa el host de Olivares no puede volver a alcanzar y
+producto, un atacante que comprometa el host de Olivares AI no puede volver a alcanzar y
 reescribir lo que el SIEM ya guarda. Esa copia externa inmutable — y no la cadena en la
 caja por sí sola — es lo que pide un auditor empresarial, y es lo que la telemetría
 nativa no da.
 
 :::note[Dos caminos fuera de la caja: pull y un push real]
 El ledger verificable llega a un SIEM por dos vías. La exportación **pull**
-(`GET /v1/audit/export`) requiere Business y es el artefacto que un operador
-archiva. Un **push** también requiere Business y es real cuando se configura: una suscripción de eventing
+(`GET /v1/audit/export`) requiere Olivares AI Business y es el artefacto que un operador
+archiva. Un **push** también requiere Olivares AI Business y es real cuando se configura: una suscripción de eventing
 `audit.recorded` arranca una bomba de ledger por tenant que entrega cada registro
 sellado **al menos una vez** por el transporte duradero, con guardia SSRF, reintentos y
 dead-letter (`modules/siemforward/forwarder.go`, cableado en `cmd/olivares/boot.go`).
 `NopForwarder` es lo que aplica cuando no hay forwarding configurado — no es la única
-implementación que existe. El [how-to de Splunk](/es/how-to/forward-audit-to-splunk/)
+implementación que existe. El how-to de Splunk (Olivares AI Business)
 documenta ambas rutas; la verificación de firmas ocurre fuera de la caja, contra la
 clave pública.
 :::
@@ -207,8 +205,7 @@ la expiración de la suscripción, no inutilizando el motor en marcha.
 
 ## Autoalojado: el cliente decide qué cruza su perímetro
 
-La propiedad estructural más fuerte del diseño es que **no hay telemetría obligatoria ni
-egreso del plano de control de forma predeterminada**. Solo cruza el perímetro del cliente
+La propiedad estructural más fuerte del diseño es que **no hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada**. Solo cruza el perímetro del cliente
 lo que este configura para que lo cruce: llamadas a sus API de modelos, las salidas
 SIEM/webhook que conecta y un proveedor externo de embeddings si aprovisiona uno.
 Olivares AI corre en los propios hosts del cliente; el
@@ -231,7 +228,7 @@ La arquitectura está construida para **mapearse sobre** los controles que busca
 ISO 27001 y la EU AI Act — registro de auditoría, control de acceso, integridad,
 cifrado, gestión de cambios — de modo que supere la revisión cuando llegue el momento.
 La certificación formal es un paso posterior y separado; el diseño la habilita, no la
-reclama. La página de [honestidad y límites](/es/start/honesty-and-limits/) es el contrato
+reclama. La página de [Límites](/es/start/honesty-and-limits/) es el contrato
 vinculante sobre lo que está construido hoy frente a lo que está diseñado.
 :::
 
@@ -244,7 +241,7 @@ credenciales por defecto, el RBAC deny-by-default y una junta ABAC que solo rest
 hacen que la autoridad sea pequeña, revocable e imposible de ampliar por accidente. El
 ledger hash-chained, firmado y exportado externamente hace que la propia honestidad del
 producto sea **verificable** en lugar de meramente prometida. Y el autoalojamiento implica
-que no hay telemetría obligatoria ni egreso del plano de control de forma predeterminada.
+que no hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada.
 Solo cruza el perímetro del cliente lo que este configura para que lo cruce: sus API de
 modelos, las salidas SIEM/webhook que conecta y un proveedor externo de embeddings si
 aprovisiona uno. La postura es el argumento

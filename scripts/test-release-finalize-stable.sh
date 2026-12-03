@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -64,8 +64,8 @@ _olivares_git_env="${ROOT}/scripts/lib/git-env.sh"
 }
 unset _olivares_git_env
 
-TAG="26.1100"
-VERSION="26.1100"
+TAG="1.11.0"
+VERSION="1.11.0"
 TAG_REGEX="$(python3 -c 'import re, sys; print(re.escape(sys.argv[1]))' "$TAG")"
 REPO="olivaresai/olivares"
 REPO_ID="987654321"
@@ -80,13 +80,13 @@ blind() {
 
 # The default retains the full CI battery. Local release-format proof selects the
 # same real engine and adapters, bounded to monthly publication and reconciliation.
-# --first-stable runs the real finalizer with candidate 0.1 against every latest origin.
+# --first-stable runs the real finalizer with candidate 1.0.0 against every latest origin.
 case_mode="${1:-all}"
 case "$case_mode" in
 all | --monthly-delivery) ;;
 --first-stable)
-	TAG="0.1"
-	VERSION="0.1"
+	TAG="1.0.0"
+	VERSION="1.0.0"
 	TAG_REGEX="$(python3 -c 'import re, sys; print(re.escape(sys.argv[1]))' "$TAG")"
 	;;
 *) blind "usage: $0 [--monthly-delivery|--first-stable]" ;;
@@ -711,9 +711,10 @@ build_release_state() { # build_release_state [sign-key-name] [manifest-version]
 	printf '%s\n' "$COMMIT" >"$ASSETS/release-commit.txt"
 	build_context_bytes >"$ASSETS/release-build-context.json"
 	printf '#!/bin/sh\n# installer %s\n' "$VERSION" >"$ASSETS/olivares-install-${VERSION}.sh"
+	printf 'MZ-windows-setup %s\n' "$VERSION" >"$ASSETS/OlivaresAI-Setup-${VERSION}-x64.exe"
 
 	# checksums.txt covers exactly the members GoReleaser checksums: archives, packages,
-	# the commit evidence, the build context and the installer.
+	# the commit evidence, the build context, the installer and the Windows setup.
 	(
 		cd "$ASSETS" &&
 			sha256sum $(printf '%s\n' "${BASE_ARCHIVES[@]}" | LC_ALL=C sort) \
@@ -722,6 +723,7 @@ build_release_state() { # build_release_state [sign-key-name] [manifest-version]
 				olivares_${VERSION}_x86_64.apk olivares_${VERSION}_aarch64.apk \
 				olivares_${VERSION}_linux_amd64.pkg.tar.zst \
 				release-commit.txt release-build-context.json "olivares-install-${VERSION}.sh" \
+				"OlivaresAI-Setup-${VERSION}-x64.exe" \
 				>"$stage/checksums.txt"
 	) || return 1
 	cp "$stage/checksums.txt" "$ASSETS/checksums.txt"
@@ -779,7 +781,7 @@ build_release_state() { # build_release_state [sign-key-name] [manifest-version]
 		'{id:$id,tag_name:$tag,draft:true,prerelease:false,immutable:false,target_commitish:$tc}' \
 		>"$STATE/release.json"
 	jq -nc --argjson id "$RELEASE_ID" --arg tag "$TAG" '{id:$id,tag_name:$tag,draft:false}' >"$STATE/latest.json"
-	jq -nc '{id:42424241,tag_name:"26.800",draft:false,prerelease:false}' >"$STATE/origin.json"
+	jq -nc '{id:42424241,tag_name:"1.8.0",draft:false,prerelease:false}' >"$STATE/origin.json"
 	jq -nc --arg repo "$REPO" --argjson rid "$REPO_ID" --arg sha "$COMMIT" \
 		--argjson attempt "$RUN_ATTEMPT" --arg ev "$CTX_EVENT" \
 		'{repository:{full_name:$repo,id:$rid},path:".github/workflows/release.yml",
@@ -891,10 +893,11 @@ build_release_state || blind "could not build the nominal release fixture"
 check "no check row reads the status of its own label substitution" "the status is the condition's" $?
 
 # ============================================================================================
-# FIRST RELEASE · 0.1 may follow `latest` only when latest is a published retired tag, named
-# exactly in scripts/lib/retired-release-tags.txt. Every other origin stays refused, including
-# the spellings a partial match reads as 0.1 or as history (measured 2026-10-08: the fresh start
-# admitted any tag that was not MAJOR.MINOR).
+# FIRST RELEASE · 1.0.0 follows `latest` when latest is a published two-number release before it
+# (the public latest is one) or a published retired tag, named exactly in
+# scripts/lib/retired-release-tags.txt. Every other origin stays refused, including the spellings
+# a partial match reads as 1.0.0 or as history (measured 2026-10-08: the fresh start admitted any
+# tag that was not MAJOR.MINOR).
 # ============================================================================================
 if [ "$case_mode" = --first-stable ]; then
 	set_origin() {
@@ -908,12 +911,12 @@ if [ "$case_mode" = --first-stable ]; then
 		{ build_release_state && set_origin "$_origin"; } || blind "fixture"
 		run_finalizer
 		[ "$rc" -eq 0 ] && [ "$(patch_count)" -eq 1 ] && says "latest ${_origin} is a retired release"
-		check "0.1 follows the published retired tag $_origin" "the fresh start" $?
+		check "1.0.0 follows the published retired tag $_origin" "the fresh start" $?
 		[ "$rc" -eq 0 ] || show
 	done <"$ROOT/scripts/lib/retired-release-tags.txt"
 	[ "$_retired" -eq 4 ]
 	check "the retired list names the four published tags" "v26.8.0 v26.9.0 26.10.0 26.10.1" $?
-	for _origin in unknown "" 0.1-rc.1 0.1+meta 0.1.1 0.1.1.2 v2.0 26.11.0 99.1.0 \
+	for _origin in unknown "" 1.0.0-rc.1 1.0.0+meta 1.0 1.0.0.0 0.9.1 v2.0 26.11.0 99.1.0 \
 		26.10.2 26.9.0 v26.10.1 ' 26.10.1' $'garbage\n26.10.1' $'26.10.1\n'; do
 		# The label is expanded BEFORE the condition: a command substitution inside check's own
 		# arguments would reset $? to its own status and pass every row.
@@ -921,15 +924,21 @@ if [ "$case_mode" = --first-stable ]; then
 		{ build_release_state && set_origin "$_origin"; } || blind "fixture"
 		run_finalizer
 		[ "$rc" -eq 2 ] && [ "$(patch_count)" -eq 0 ] && says 'usable version'
-		check "0.1 refuses latest $_label" "unexpected origins stay blind" $?
+		check "1.0.0 refuses latest $_label" "unexpected origins stay blind" $?
 		[ "$rc" -eq 2 ] || show
 	done
-	{ build_release_state && set_origin "0.1"; } || blind "fixture"
+	# The public latest when 1.0.0 is cut is the last two-number release: an ordinary predecessor.
+	{ build_release_state && set_origin "0.9"; } || blind "fixture"
+	run_finalizer
+	[ "$rc" -eq 0 ] && [ "$(patch_count)" -eq 1 ] && says 'latest 0.9 precedes candidate 1.0.0'
+	check "1.0.0 follows the published two-number latest" "the first stable release ships over it" $?
+	[ "$rc" -eq 0 ] || show
+	{ build_release_state && set_origin "1.0.0"; } || blind "fixture"
 	run_finalizer
 	[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'not a strict successor'
-	check "0.1 cannot replace a latest 0.1" "the successor guard still applies" $?
+	check "1.0.0 cannot replace a latest 1.0.0" "the successor guard still applies" $?
 	# Causal: the former shape, a fresh start for ANY origin that is not MAJOR.MINOR,
-	# publishes 0.1 over an unknown latest. The exact list is what refuses it.
+	# publishes 1.0.0 over an unknown latest. The exact list is what refuses it.
 	restore_sut || blind "fixture"
 	sed -i 's/&& retired_tag "\$latest_tag"; then/\&\& ! [[ "$latest_tag" =~ ^[0-9]+\\.[0-9]+$ ]]; then/' "$SUT"
 	command grep -qF '&& ! [[ "$latest_tag" =~ ^[0-9]+\.[0-9]+$ ]]; then' "$SUT"
@@ -937,7 +946,7 @@ if [ "$case_mode" = --first-stable ]; then
 	{ build_release_state && set_origin "unknown"; } || blind "fixture"
 	run_finalizer
 	[ "$rc" -eq 0 ] && [ "$(patch_count)" -eq 1 ]
-	check "[mutant] that shape publishes 0.1 over an unknown latest" "the exact list is causal" $?
+	check "[mutant] that shape publishes 1.0.0 over an unknown latest" "the exact list is causal" $?
 	restore_sut || blind "fixture"
 	summarize
 	exit "$?"
@@ -995,7 +1004,7 @@ if [ "$case_mode" = --monthly-delivery ]; then
 	publish_fixture || blind "published monthly fixture"
 	run_finalizer
 	[ "$rc" -eq 0 ] && [ "$(patch_count)" -eq 0 ] && says 'PUBLICATION_ALREADY_COMPLETE'
-	check "published 26.1100 reconciles without a repeated effect" "monthly delivery" $?
+	check "published 1.11.0 reconciles without a repeated effect" "monthly delivery" $?
 	[ "$rc" -eq 0 ] || show
 	summarize
 	exit "$?"
@@ -1013,35 +1022,35 @@ check "an equal version cannot replace latest" "refused before publication" $?
 # A v prefix is refused with its own message (the reflexive mistake is pasting the old
 # shape); missing components, patch numbers and suffixes are refused.
 _saved_tag="$TAG"
-TAG="v1.0"
+TAG="v1.0.0"
 run_finalizer
 [ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'carries a v prefix'
 check "a v-prefixed candidate tag is refused with the correction message" "bare only" $?
-TAG="26"
+TAG="24"
 run_finalizer
-[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR'
-check "a candidate without a minor component is refused" "26" $?
-TAG="1.0.1"
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR.PATCH'
+check "a candidate without minor and patch components is refused" "24" $?
+TAG="1.0"
 run_finalizer
-[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR'
-check "a patch candidate tag is refused" "1.0.1" $?
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR.PATCH'
+check "a two-number candidate tag is refused" "1.0" $?
 TAG="26.10.2"
 run_finalizer
-[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR'
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR.PATCH'
 check "a retired CalVer candidate tag is refused" "26.10.2" $?
-TAG="1.0-rc.1"
+TAG="1.0.0-rc.1"
 run_finalizer
-[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR'
-check "a prerelease candidate tag is refused" "1.0-rc.1" $?
-TAG="1.0.0"
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR.PATCH'
+check "a prerelease candidate tag is refused" "1.0.0-rc.1" $?
+TAG="1.0.0.0"
 run_finalizer
-[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR'
-check "a zero-patch candidate tag is refused" "1.0.0" $?
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'must be bare MAJOR.MINOR.PATCH'
+check "a four-number candidate tag is refused" "1.0.0.0" $?
 TAG="$_saved_tag"
 
 
 # Order is numeric by component, including components too large for machine integers.
-for _origin in 26.1200 27.0 26.1101 26.9007199254742093 26.1200 27.0 26.1101 26.9007199254742093; do
+for _origin in 1.12.0 2.0.0 1.11.1 1.9007199254742093.0 1.12.0 2.0.0 1.11.1 1.9007199254742093.0; do
 	build_release_state || blind "fixture"
 	jq --arg tag "$_origin" '.tag_name = $tag' "$STATE/origin.json" >"$STATE/origin.next" &&
 		mv "$STATE/origin.next" "$STATE/origin.json"
@@ -1050,7 +1059,7 @@ for _origin in 26.1200 27.0 26.1101 26.9007199254742093 26.1200 27.0 26.1101 26.
 	check "latest $_origin prevents publishing an older candidate" "no pointer regression" $?
 done
 
-for _origin in 26.1000 26.1001 25.99 26.999 26.900; do
+for _origin in 1.10.0 1.10.1 0.9 1.9.9 1.9.0; do
 	build_release_state || blind "fixture"
 	jq --arg tag "$_origin" '.tag_name = $tag' "$STATE/origin.json" >"$STATE/origin.next" &&
 		mv "$STATE/origin.next" "$STATE/origin.json"
@@ -1173,10 +1182,10 @@ build_release_state || blind "fixture"
 OTHERV="$WORK/otherversion"
 rm -rf "$OTHERV"; mkdir -p "$OTHERV"
 for _a in "${BASE_ARCHIVES[@]}"; do
-	cp "$ASSETS/$_a" "$OTHERV/${_a/${VERSION}/26.800}" || blind "fixture"
+	cp "$ASSETS/$_a" "$OTHERV/${_a/${VERSION}/1.8.0}" || blind "fixture"
 done
 (cd "$OTHERV" && sha256sum ./*.tar.gz | sed 's#\./##' >checksums.txt) || blind "fixture"
-"$BIN" release manifest --dir "$OTHERV" --channel stable --version 26.800 \
+"$BIN" release manifest --dir "$OTHERV" --channel stable --version 1.8.0 \
 	--expires-in 2160h --out "$OTHERV/stable-manifest.json" >/dev/null 2>&1 || blind "fixture"
 "$BIN" release sign-manifest --manifest "$OTHERV/stable-manifest.json" \
 	--checksums "$OTHERV/checksums.txt" --sign-key "@$KEYS/ota.seed.b64" \
@@ -1696,8 +1705,16 @@ _idtotal="$(command grep -c -- '--certificate-identity-regexp' "$WORK/cosign.log
 _idderived="$(command grep -cF -- "--certificate-identity-regexp $PROD_ID" "$WORK/cosign.log.$n")" || _idderived=0
 [ "${_idtotal:-0}" -ge 3 ] && [ "$_idtotal" -eq "$_idderived" ]
 check "EVERY recorded cosign call carries that identity (${_idderived:-0}/${_idtotal:-0})" "argv, not exit code" $?
-command grep -q '^COSIGN verify-blob-attestation ' "$WORK/cosign.log.$n"
-check "and the DELEGATED attestation calls are among them" "not only the finalizer's own two" $?
+# The DELEGATED calls are the ones without `--certificate-github-workflow-repository`, which only
+# the finalizer's own two carry (section A). Since a release carries one SBOM and one OpenVEX and
+# no per-archive attestation bundle, scripts/verify-release.sh makes no verify-blob-attestation
+# call over such a set: its call is the signature over checksums.txt, made again from the download
+# directory, and that is the one that must carry the derived identity.
+_delegated="$(command grep -vF -- '--certificate-github-workflow-repository' "$WORK/cosign.log.$n" 2>/dev/null || true)"
+[ -n "$_delegated" ] &&
+	printf '%s\n' "$_delegated" | command grep -F -- 'COSIGN verify-blob ' |
+	command grep -F -- "--certificate-identity-regexp $PROD_ID" >/dev/null
+check "and the DELEGATED verification's own call is among them" "not only the finalizer's own two" $?
 command grep -qF -- "--source-uri github.com/${REPO}" "$WORK/slsa.log.$n" &&
 	command grep -qF -- "--source-tag ${TAG}" "$WORK/slsa.log.$n"
 check "slsa-verifier receives the derived source repository and tag" "the same identity" $?
@@ -1711,7 +1728,7 @@ check "a cosign that accepts only ANOTHER tag refuses" "cross-tag negative contr
 
 # THE OLD DEFAULT ITSELF. If any call still fell back to it, this row would publish.
 build_release_state || blind "fixture"
-run_finalizer COSIGN_EXPECT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$'
+run_finalizer COSIGN_EXPECT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
 [ "$rc" -ne 0 ] && [ "$(patch_count)" -eq 0 ]
 check "a cosign that accepts only the any-SemVer default refuses" "the fallback is gone" $?
 

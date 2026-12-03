@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Link } from '@tanstack/react-router'
@@ -21,8 +21,9 @@ import { killswitchApi, killswitchKeys } from '@/features/killswitch/api'
 import { useAuth } from '@/lib/auth/context'
 import { COST_VIEW } from '@/features/registry'
 import { useViewAccess } from '@/features/navigation/authorization'
+import { viewById } from '@/features/navigation/model'
 import { cn } from '@/lib/utils'
-import type { RunDTO } from './types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import './i18n'
 
 type Tone = 'ok' | 'warn' | 'danger' | 'muted'
@@ -48,6 +49,8 @@ export function GovernancePanel({
   const isRemote = run.transport === 'remote-control'
 
   const canKill = can('governance:killswitch:read')
+  // The stop's state is read on canKill; its page opens only for whom the page's gate lets in.
+  const killPage = viewById('killswitch')
   const ksQuery = useQuery({
     queryKey: killswitchKeys.state(activeTenant),
     queryFn: () => killswitchApi.state(),
@@ -131,7 +134,7 @@ export function GovernancePanel({
           label={t('gov.killSwitch')}
           tone={kill.tone}
           action={
-            canKill ? (
+            killPage && access.navigable(killPage) ? (
               <DeepLink to="/killswitch" label={t('gov.viewKillswitch')} />
             ) : undefined
           }
@@ -161,7 +164,7 @@ export function GovernancePanel({
               <button
                 type="button"
                 onClick={onViewEvidence}
-                className="inline-flex items-center gap-1 text-caption font-medium text-accent-text hover:underline"
+                className="inline-flex items-center gap-1 text-caption font-medium text-foreground underline underline-offset-2"
               >
                 <ScrollText className="size-3" />
                 {t('gov.viewEvidence')}
@@ -180,7 +183,7 @@ export function GovernancePanel({
              gateway/FinOps — so this is muted, never a health check we cannot prove. */
           tone="muted"
           action={
-            access.navigable(COST_VIEW) ? (
+            COST_VIEW && access.navigable(COST_VIEW) ? (
               <DeepLink
                 to={COST_VIEW.path}
                 label={t(`nav:items.${COST_VIEW.id}`)}
@@ -257,7 +260,7 @@ function DeepLink({ to, label }: { to: string; label: string }) {
   return (
     <Link
       to={to as never}
-      className="inline-flex items-center gap-1 text-caption font-medium text-accent-text hover:underline"
+      className="inline-flex items-center gap-1 text-caption font-medium text-foreground underline underline-offset-2"
     >
       <ExternalLink className="size-3" />
       {label}

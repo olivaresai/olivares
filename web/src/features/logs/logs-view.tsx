@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,6 +15,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Pause, Play, ScrollText, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { QueryErrorState } from '@/components/layout/query-error-state'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { currentLanguage } from '@/lib/i18n'
@@ -148,7 +150,7 @@ export function LogsView() {
   // --- filtered view (applies client-side level + search filters) -------------
   const displayed = useMemo(() => {
     let items = entries
-    // Level filter (client-side, when multiple levels selected or for consistency).
+    // Level filter (client-side, for consistency with the stream query).
     if (filters.levels.size > 0) {
       items = items.filter((e) => filters.levels.has(e.level))
     }
@@ -250,7 +252,21 @@ export function LogsView() {
 
       {/* Log stream */}
       <div ref={scrollContainerRef}>
-        <LogStream entries={displayed} autoScroll={autoScroll} />
+        {bufferQuery.isError && (
+          <QueryErrorState
+            error={bufferQuery.error}
+            retry={() => void bufferQuery.refetch()}
+          />
+        )}
+        {bufferQuery.isLoading && displayed.length === 0 ? (
+          <Skeleton
+            role="status"
+            aria-label={t('common:states.loading')}
+            className="h-32 w-full"
+          />
+        ) : !bufferQuery.isError || displayed.length > 0 ? (
+          <LogStream entries={displayed} autoScroll={autoScroll} />
+        ) : null}
       </div>
     </div>
   )

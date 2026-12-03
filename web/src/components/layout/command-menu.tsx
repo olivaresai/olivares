@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import '@/features/sessions/i18n'
@@ -7,6 +7,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Circle,
+  File,
+  FileSearch,
   LogOut,
   MessageSquare,
   Moon,
@@ -15,7 +17,7 @@ import {
   Sun,
   Columns2,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   CommandDialog,
@@ -25,6 +27,7 @@ import {
   CommandList,
 } from '@/components/ui/command'
 import { Kbd } from '@/components/ui/kbd'
+import { useOfflineGuard } from '@/components/ui/offline-actions'
 import {
   dispatchable,
   useCommandActionAuthority,
@@ -32,12 +35,12 @@ import {
 import { useViewAccess } from '@/features/navigation/authorization'
 import { agentToolsApi, agentToolsKeys } from '@/features/agent-tools/api'
 import { toolFacts } from '@/features/agent-tools/inventory'
-import { toolName } from '@/features/agentops/engine-tools'
+import { toolName } from '@/lib/api/sessions/engine-tools'
+import { WorkspaceSearchDialog } from '@/features/agentops/workspace-search'
 import { useProviderBoundary } from '@/features/providers/auth-boundary'
 import { settingsSearchEntries } from '@/features/settings/sections'
 import { useAuth } from '@/lib/auth/context'
 import { usePermissionWords } from '@/lib/auth/permission-words'
-import { useModuleOn } from '@/stores/modules'
 import {
   SEARCH_KIND_FEATURE,
   searchHitRoute,
@@ -61,13 +64,19 @@ import {
 import {
   KEYBINDINGS,
   NAV_LEADER,
-  NAV_SEQUENCES,
+  navSequences,
   PALETTE_RECENT_COMMANDS,
 } from '@/lib/keybindings/table'
-import { askApi, askKeys as askQueryKeys } from '@/features/ask/ask'
+import { keysFor, useKeybindings } from '@/lib/keybindings/effective'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { useAskStore } from '@/stores/ask'
 import { useCommandStore } from '@/stores/command'
+import { useModuleEnabled, useModuleOn } from '@/stores/modules'
 import { useObjectActionsStore } from '@/stores/object-actions'
+import {
+  useWorkspaceSearchStore,
+  type WorkspaceSearchMode,
+} from '@/stores/workspace-search'
 import { useThemeStore } from '@/stores/theme'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useStatusWord } from '@/features/sessions/session-status'
@@ -101,7 +110,7 @@ function matchQueryOf(query: string): { scope: PaletteScope; text: string } {
   return { scope, text: (scope === 'all' ? raw : raw.slice(1)).trim() }
 }
 
-/** Mark the first occurrence of the query. The mark is accent text, not a highlight fill. */
+/** Mark the first occurrence of the query. The mark is bold ink, not a highlight fill. */
 function markMatch(label: string, query: string): ReactNode {
   const needle = query.trim()
   if (!needle) return label
@@ -110,7 +119,7 @@ function markMatch(label: string, query: string): ReactNode {
   return (
     <>
       {label.slice(0, at)}
-      <mark className="bg-transparent font-semibold text-accent-text">
+      <mark className="bg-transparent font-semibold text-text">
         {label.slice(at, at + needle.length)}
       </mark>
       {label.slice(at + needle.length)}
@@ -173,25 +182,32 @@ export function CommandMenu() {
   }, [open])
 
   return (
-    <CommandDialog
-      open={open}
-      onOpenChange={setOpen}
-      title={t('common:commandPalette.placeholder')}
-      description={t('common:commandPalette.navigation')}
-      shouldFilter={false}
-      className="top-[88px] w-[min(660px,calc(100%-2rem))] max-w-none sm:top-[88px] sm:max-w-[660px]"
-      onCloseAutoFocus={(e) => {
-        const el = useCommandStore.getState().opener
-        if (el && el.isConnected) {
-          e.preventDefault()
-          el.focus()
-        }
-      }}
-    >
-      {/* The dialog unmounts its content when it closes, so the query and the search
+    <>
+      <CommandDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={t('common:commandPalette.placeholder')}
+        description={t('common:commandPalette.navigation')}
+        shouldFilter={false}
+        className="top-[88px] w-[min(640px,calc(100%-2rem))] max-w-none sm:top-[88px] sm:max-w-[640px]"
+        onCloseAutoFocus={(e) => {
+          if (useWorkspaceSearchStore.getState().open) {
+            e.preventDefault()
+            return
+          }
+          const el = useCommandStore.getState().opener
+          if (el && el.isConnected) {
+            e.preventDefault()
+            el.focus()
+          }
+        }}
+      >
+        {/* The dialog unmounts its content when it closes, so the query and the search
           state below start clean on every open without a reset effect. */}
-      <PaletteBody />
-    </CommandDialog>
+        <PaletteBody />
+      </CommandDialog>
+      <WorkspaceSearchDialog />
+    </>
   )
 }
 
@@ -211,18 +227,25 @@ function searchStrings(raw: unknown): Record<string, string> {
   return out
 }
 
+/** Ask Olivares is an edition's slot (features/edition-slots.ts): a console without it
+ * never has it on, and the palette offers no entry. The slot is fixed per build, so the
+ * hook is called the same way on every render. */
+const useAskEnabled: (tenant: string | null) => boolean =
+  EDITION_SLOTS.ask?.useEnabled ?? (() => false)
+
 function PaletteBody() {
   const { t } = useTranslation(['nav', 'common', 'auth'])
   const statusWord = useStatusWord()
   const permissionWords = usePermissionWords()
   const setOpen = useCommandStore((s) => s.setOpen)
-  // Ask is the models module's: its view is not read while that module is off.
-  const modelsOn = useModuleOn('models')
-  const askView = useQuery({
-    queryKey: askQueryKeys.view,
-    queryFn: ({ signal }) => askApi.view(signal),
-    enabled: modelsOn,
-  })
+  const sessionsOn = useModuleOn('sessions')
+  const { activeTenant, can, logout, isSuperadmin } = useAuth()
+  const askEnabled = useAskEnabled(activeTenant)
+  // A permission of a module placed above Community is asked only where that module runs
+  // (Ask Olivares is the models module's, EDITIONS): a console that serves no such module
+  // never asks for it.
+  const on = useModuleEnabled()
+  const may = (permission: string) => can(permission) && on(permission)
   const navigate = useNavigate()
   const location = useRouterState({ select: (state) => state.location })
   const routeSearch = searchStrings(location?.search)
@@ -236,7 +259,6 @@ function PaletteBody() {
         '[data-testid="work-rail"] [aria-selected="true"][data-address]',
       )
       ?.getAttribute('data-address')
-  const { activeTenant, can, logout, isSuperadmin } = useAuth()
   const { navigable, listed } = useViewAccess()
   // The verbs' own authority, which is NOT the view's (see features/navigation/command-actions).
   const { authorized: mayRun, capture } = useCommandActionAuthority()
@@ -247,9 +269,16 @@ function PaletteBody() {
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const { scope: paletteScope, text: matchQuery } = matchQueryOf(query)
+  // OPENED, NOT YET TYPED: the next step, not every verb the palette knows. The
+  // selected object's actions, starting work, then every place; themes, sign out,
+  // importing and a page's own verbs are one word away, or all of them under `>`.
+  const browsing = paletteScope === 'all' && matchQuery === ''
   // The selected object's actions, listed first by the palette when it opens with an
   // empty query. The surface that owns the object registers them here.
   const objectActions = useObjectActionsStore((s) => s.current)
+  // While the engine cannot be reached, an object action that writes is listed off, with
+  // the reason: the one place every surface's verbs reach the palette.
+  const offline = useOfflineGuard()
   const boundary = useProviderBoundary()
   // Freeze on opening, or on the first read if the palette opened before it arrived.
   // The whole list, not the visible window: a query must still find a session that
@@ -365,6 +394,9 @@ function PaletteBody() {
   const rooms = FEATURE_VIEWS.filter(
     (v: FeatureView) => !v.hideInNav && navigable(v),
   )
+  // The verbs follow the sidebar: a page placed above the edition held here offers none,
+  // even where its stored data still opens (a verb creates, and the engine refuses that).
+  const verbRooms = rooms.filter((v: FeatureView) => listed(v))
 
   // The shared index, narrowed to what THIS principal may open (the same projection the
   // sidebar filter uses), ranked by the query.
@@ -429,6 +461,28 @@ function PaletteBody() {
 
   const searchHits = searchQ.data?.results ?? []
 
+  // WHAT A SCREEN READER HEARS. The arrow keys read one row at a time and the empty row is
+  // only a disabled option, so nothing said that the list changed. Once the typing has
+  // paused and the search has answered, a polite status gives the number of rows (counted
+  // where they are drawn, so it is never a second opinion) or says there are none. The
+  // text is written to the status itself: it is a message to the reader, not state.
+  const listRef = useRef<HTMLElement | null>(null)
+  const statusRef = useRef<HTMLParagraphElement>(null)
+  const settled = debounced === query && !searchQ.isFetching
+  useEffect(() => {
+    const el = statusRef.current
+    if (!settled || !el) return
+    const n =
+      listRef.current?.querySelectorAll(
+        '[cmdk-item]:not([data-value="empty:none"])',
+      ).length ?? 0
+    const said =
+      n === 0
+        ? t('common:commandPalette.empty')
+        : t('common:commandPalette.resultsCount', { n })
+    if (el.textContent !== said) el.textContent = said
+  })
+
   /**
    * ONE ROW, AND THE NAME IS WHAT GETS THE WIDTH.
    *
@@ -451,7 +505,7 @@ function PaletteBody() {
    */
   const goKeys = (e: NavSearchEntry): string[] => {
     if (e.kind !== 'view') return []
-    const seq = NAV_SEQUENCES.find((s) => s.featureId === e.id)
+    const seq = navSequences().find((s) => s.featureId === e.id)
     if (!seq) return []
     return [NAV_LEADER.toUpperCase(), seq.key.toUpperCase()]
   }
@@ -489,31 +543,34 @@ function PaletteBody() {
   // A verb stays visible when this principal can open its page but cannot run it.
   // Hiding it made the refusal a blank list. The page gate stays: a verb for a page
   // this principal cannot open has nowhere to land. The write is its own check.
-  const refusal = (permission: string) => {
+  // `allowed` is the answer for a permission whose verb is `level` (read, write, admin): the
+  // refusal names that level, as permissionWords reads it from a permission's last segment.
+  const blocked = (allowed: boolean, level: string) => {
     if (!activeTenant) {
       return {
         reason: t('common:commandPalette.noTargetReason'),
         help: t('common:commandPalette.noTargetHelp'),
       }
     }
-    if (!can(permission)) {
+    if (!allowed) {
       return {
         reason: t('common:commandPalette.deniedReason', {
-          permission: permissionWords(permission),
+          permission: permissionWords(level),
         }),
         help: t('common:commandPalette.deniedHelp'),
       }
     }
     return null
   }
-  const actionItems = rooms
+  const refusal = (permission: string) => blocked(can(permission), permission)
+  const actionItems = verbRooms
     .filter((v) => v.commandActions?.length)
     .flatMap((v) =>
       (v.commandActions ?? []).map((action) => {
         const label = t(`nav:commandActions.${v.id}.${action.id}`, {
           defaultValue: '',
         })
-        if (!label || !shows(label)) return null
+        if (!label || browsing || !shows(label)) return null
         const blocked = refusal(action.permission)
         return (
           <CommandItem
@@ -570,7 +627,8 @@ function PaletteBody() {
    * have to invent the one field that must be chosen.
    */
   const importSessionLabel = t('sessions:import.title')
-  const showImportSession = shows(`${importSessionLabel} Claude Code`)
+  const showImportSession =
+    !browsing && shows(`${importSessionLabel} Claude Code`)
   const importBlocked =
     refusal('sessions:run:write') ||
     refusal('sessions:account:read') ||
@@ -579,26 +637,52 @@ function PaletteBody() {
   const showStartSession = shows(startSessionLabel)
   const startBlocked = refusal('sessions:run:write')
   const sessionsPath = viewById('sessions')?.path
-  const startKeys = chordKeys(
-    KEYBINDINGS.find((rule) => rule.command === 'session.new')?.keys ?? '',
-  ).map((part) => (part.length === 1 ? part.toUpperCase() : part))
+  // The keys a command fires on now: the person's own from Settings › Keyboard.
+  const bindings = useKeybindings()
+  const keysOf = (command: string) =>
+    chordKeys(keysFor(bindings, command)).map((part) =>
+      part.length === 1 ? part.toUpperCase() : part,
+    )
+  const startKeys = keysOf('session.new')
 
   const askLabel = t('common:commandPalette.ask')
   // With no model chosen by an administrator, Ask is off and the entry does not appear.
-  const showAsk = askView.data?.enabled === true && shows(askLabel)
-  const askBlocked = refusal('models:ask:write')
-  const askKeys = chordKeys(
-    KEYBINDINGS.find((rule) => rule.command === 'ask.open')?.keys ?? '',
-  ).map((part) => (part.length === 1 ? part.toUpperCase() : part))
+  const showAsk = askEnabled && shows(askLabel)
+  const askBlocked = blocked(may('models:ask:write'), 'write')
+  const askKeys = keysOf('ask.open')
+  const fileSearchBlocked = refusal('sessions:workspace:read')
+  const fileActionList: {
+    mode: WorkspaceSearchMode
+    command: string
+    label: string
+    Icon: typeof File
+  }[] = [
+    {
+      mode: 'name',
+      command: 'files.goTo',
+      label: t('common:keys.command.files.goTo'),
+      Icon: File,
+    },
+    {
+      mode: 'content',
+      command: 'files.search',
+      label: t('common:keys.command.files.search'),
+      Icon: FileSearch,
+    },
+  ]
+  const fileActions = sessionsOn
+    ? fileActionList.filter((action) => shows(action.label))
+    : []
+
   const lightLabel = t('common:theme.light')
   const darkLabel = t('common:theme.dark')
   const blackLabel = t('common:theme.black')
   const signOutLabel = t('auth:account.signOut')
   const themeLabel = t('common:theme.label')
-  const showLight = shows(`${themeLabel} ${lightLabel}`)
-  const showDark = shows(`${themeLabel} ${darkLabel}`)
-  const showBlack = shows(`${themeLabel} ${blackLabel}`)
-  const showSignOut = shows(signOutLabel)
+  const showLight = !browsing && shows(`${themeLabel} ${lightLabel}`)
+  const showDark = !browsing && shows(`${themeLabel} ${darkLabel}`)
+  const showBlack = !browsing && shows(`${themeLabel} ${blackLabel}`)
+  const showSignOut = !browsing && shows(signOutLabel)
   // Actions ARE the commands: they stay for `>` and leave for the people and sessions
   // scopes, which own the list.
   const anyAction =
@@ -608,6 +692,7 @@ function PaletteBody() {
       showStartSession ||
       showImportSession ||
       showAsk ||
+      fileActions.length > 0 ||
       showLight ||
       showDark ||
       showBlack ||
@@ -623,14 +708,14 @@ function PaletteBody() {
           const view = rooms.find((v) => v.id === featureId)
           return !!route && !(featureId && !view)
         })
-  // The selected object's actions lead the palette when it opens with an empty query;
-  // a typed query or a scope owns the list instead.
+  // Selected-object verbs are searchable commands as well as the opening shortcuts.
+  const matchingObjectActions =
+    paletteScope === 'all' || paletteScope === 'commands'
+      ? (objectActions?.actions.filter((action) => shows(action.label)) ?? [])
+      : []
   const objectSelection =
-    paletteScope === 'all' &&
-    query.trim() === '' &&
-    objectActions !== null &&
-    objectActions.actions.length > 0
-      ? objectActions
+    objectActions && matchingObjectActions.length > 0
+      ? { ...objectActions, actions: matchingObjectActions }
       : null
   const anyListed =
     objectSelection !== null ||
@@ -648,22 +733,22 @@ function PaletteBody() {
           placeholder={t('common:commandPalette.placeholder')}
           value={query}
           onValueChange={setQuery}
-          className={workspaceName ? 'pr-40' : 'pr-14'}
+          className={workspaceName ? 'pr-32' : undefined}
           leading={<EditionBadge compact />}
         />
         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center gap-2">
           {workspaceName ? (
-            <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-caption text-accent-text">
+            <span className="rounded-md bg-active px-1.5 py-0.5 text-caption text-text-2">
               {t('common:commandPalette.scope', { name: workspaceName })}
             </span>
           ) : null}
-          <Kbd>Esc</Kbd>
         </span>
       </div>
       <CommandList
         label={t('common:commandPalette.results')}
         // cmdk fixes its list to -1 after spreading props; make the results a Tab stop.
         ref={(node) => {
+          listRef.current = node
           if (node) node.tabIndex = 0
         }}
         onKeyDown={(e) => {
@@ -694,24 +779,38 @@ function PaletteBody() {
               name: objectSelection.label,
             })}
           >
-            {objectSelection.actions.map((action) => (
-              <CommandItem
-                key={`object:${action.id}`}
-                value={`object:${action.id} ${action.label}`}
-                data-testid={`palette-object-${action.id}`}
-                onSelect={() => {
-                  setOpen(false)
-                  action.run()
-                }}
-              >
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate" data-slot="palette-name">
-                    {action.label}
+            {objectSelection.actions.map((action) => {
+              const off = offline && !action.offlineOk ? offline : null
+              return (
+                <CommandItem
+                  key={`object:${action.id}`}
+                  value={`object:${action.id} ${action.label}`}
+                  data-testid={`palette-object-${action.id}`}
+                  disabled={off !== null}
+                  onSelect={() => {
+                    setOpen(false)
+                    action.run()
+                  }}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate" data-slot="palette-name">
+                      {action.label}
+                    </span>
+                    {off ? (
+                      <span
+                        className="truncate text-caption leading-4 text-muted-foreground"
+                        data-slot="palette-context"
+                      >
+                        {off.reason}
+                      </span>
+                    ) : null}
                   </span>
-                </span>
-                {action.shortcut ? <KeyHint keys={[action.shortcut]} /> : null}
-              </CommandItem>
-            ))}
+                  {action.command ? (
+                    <KeyHint keys={keysOf(action.command)} />
+                  ) : null}
+                </CommandItem>
+              )
+            })}
           </CommandGroup>
         ) : null}
 
@@ -727,9 +826,16 @@ function PaletteBody() {
                 }}
               >
                 <Play />
-                <span>{importSessionLabel}</span>
-                <span className="text-caption text-muted-foreground">
-                  Claude Code
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate" data-slot="palette-name">
+                    {markMatch(importSessionLabel, matchQuery)}
+                  </span>
+                  <span
+                    className="truncate text-caption leading-4 text-muted-foreground"
+                    data-slot="palette-context"
+                  >
+                    Claude Code
+                  </span>
                 </span>
               </CommandItem>
             ) : null}
@@ -788,6 +894,35 @@ function PaletteBody() {
                 <KeyHint keys={askKeys} />
               </CommandItem>
             ) : null}
+            {fileActions.map(({ mode, command, label, Icon }) => (
+              <CommandItem
+                key={command}
+                value={`${command} ${label}`}
+                disabled={fileSearchBlocked !== null}
+                onSelect={() => {
+                  if (fileSearchBlocked) return
+                  const opener = useCommandStore.getState().opener
+                  setOpen(false)
+                  useWorkspaceSearchStore.getState().show(mode, opener)
+                }}
+              >
+                <Icon />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate" data-slot="palette-name">
+                    {markMatch(label, matchQuery)}
+                  </span>
+                  {fileSearchBlocked ? (
+                    <span
+                      className="truncate text-caption leading-4 text-muted-foreground"
+                      data-slot="palette-context"
+                    >
+                      {`${fileSearchBlocked.reason} ${fileSearchBlocked.help}`}
+                    </span>
+                  ) : null}
+                </span>
+                <KeyHint keys={keysOf(command)} />
+              </CommandItem>
+            ))}
             {actionItems}
             {besideSessions.map((row) => (
               <CommandItem
@@ -807,7 +942,7 @@ function PaletteBody() {
                 }}
               >
                 <Columns2 aria-hidden="true" />
-                <span className="truncate">
+                <span className="min-w-0 flex-1 truncate">
                   {openBesideLabel} · {row.title ?? row.reference}
                 </span>
               </CommandItem>
@@ -877,6 +1012,12 @@ function PaletteBody() {
           </CommandGroup>
         ) : null}
 
+        {settingsHits.length > 0 ? (
+          <CommandGroup heading={t('common:commandPalette.settingsGroup')}>
+            {settingsHits.map(renderNav)}
+          </CommandGroup>
+        ) : null}
+
         {recentSessions.length > 0 ? (
           <CommandGroup heading={t('common:commandPalette.recentSessions')}>
             {recentSessions.map((row, index) => {
@@ -900,17 +1041,11 @@ function PaletteBody() {
                     </span>
                   </span>
                   {query === '' && index < PALETTE_RECENT_COMMANDS.length ? (
-                    <KeyHint keys={[String(index + 1)]} />
+                    <KeyHint keys={keysOf(PALETTE_RECENT_COMMANDS[index])} />
                   ) : null}
                 </CommandItem>
               )
             })}
-          </CommandGroup>
-        ) : null}
-
-        {settingsHits.length > 0 ? (
-          <CommandGroup heading={t('common:commandPalette.settingsGroup')}>
-            {settingsHits.map(renderNav)}
           </CommandGroup>
         ) : null}
 
@@ -972,6 +1107,12 @@ function PaletteBody() {
           </CommandGroup>
         ) : null}
       </CommandList>
+      <p
+        ref={statusRef}
+        role="status"
+        data-testid="palette-status"
+        className="sr-only"
+      />
       {searchQ.data?.truncated ? (
         <p className="px-3 py-1 text-caption text-muted-foreground">
           {t('common:commandPalette.searchTruncated')}
@@ -987,7 +1128,7 @@ function PaletteBody() {
       ) : null}
       <div
         data-slot="palette-footer"
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-2 text-caption text-muted-foreground"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line bg-frame/30 px-[18px] py-2.5 text-caption text-muted-foreground"
       >
         <span className="inline-flex items-center gap-1">
           <Kbd>↑</Kbd>
@@ -997,6 +1138,10 @@ function PaletteBody() {
         <span className="inline-flex items-center gap-1">
           <Kbd>↵</Kbd>
           {t('common:commandPalette.footerOpen')}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Kbd>Esc</Kbd>
+          {t('common:commandPalette.footerClose')}
         </span>
         <span className="ml-auto inline-flex items-center gap-1">
           <Kbd>&gt;</Kbd>

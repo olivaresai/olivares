@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ReactNode } from 'react'
@@ -10,9 +10,11 @@ import {
   useQuery,
 } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { agentOpsKeys } from '@/features/agentops/api'
-import type { RunDTO } from '@/features/agentops/types'
+import { agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { ApprovalDTO } from '@/features/governance/types'
+import { useClientSettings } from '@/features/settings/preferences'
+import { setKeyOverride } from '@/lib/keybindings/effective'
 import { ConversationApproval } from './conversation-approval'
 import './i18n'
 import '@/features/governance/i18n'
@@ -37,9 +39,8 @@ vi.mock('@/features/governance/api', async (importOriginal) => {
 })
 
 const agent = vi.hoisted(() => ({ getRun: vi.fn(), listRuns: vi.fn() }))
-vi.mock('@/features/agentops/api', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/sessions/api')>()
   return {
     ...actual,
     agentOpsApi: {
@@ -68,6 +69,10 @@ class FakeObserver {
 }
 
 const RUN: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: true,
+  reads_agent_transcripts: false,
   run_ref: 'run-a',
   name: 'Reconcile invoice export',
   transport: 'stream-json',
@@ -129,12 +134,16 @@ describe('ConversationApproval — the request, answered where it is read', () =
     const user = userEvent.setup()
     wrap(<ConversationApproval run={RUN} />)
     await user.click(
-      await screen.findByRole('button', { name: 'Approve for this session' }),
+      await screen.findByRole('button', { name: 'Allow for this session' }),
     )
-    expect(api.decide).toHaveBeenCalledWith(APPROVAL.id, {
-      decision: 'approve',
-      scope: 'session',
-    })
+    expect(api.decide).toHaveBeenCalledWith(
+      APPROVAL.id,
+      {
+        decision: 'approve',
+        scope: 'session',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    )
     expect(screen.getByRole('button', { name: 'Approving…' })).toBeDisabled()
   })
 
@@ -200,6 +209,47 @@ describe('ConversationApproval — the request, answered where it is read', () =
     },
   )
 
+  it('offers one filled accent action while it waits: Approve once', async () => {
+    wrap(<ConversationApproval run={RUN} />)
+    const card = await screen.findByRole('region', { name: 'Approval needed' })
+    await within(card).findByRole('button', { name: 'Approve once' })
+    const filled = within(card)
+      .getAllByRole('button')
+      .filter((b) => b.className.split(/\s+/).includes('bg-accent'))
+    expect(filled).toEqual([
+      within(card).getByRole('button', { name: 'Approve once' }),
+    ])
+  })
+
+  // The key is the person's own and it is said where it acts: announced on the button,
+  // drawn on it while the card has focus (a fine pointer only), never as a legend. Deny
+  // has no key in a conversation, so it announces none.
+  it('announces and shows the key that approves on the focused request', async () => {
+    useClientSettings.setState({ keyOverrides: {} })
+    wrap(<ConversationApproval run={RUN} />)
+    const approve = await screen.findByRole('button', { name: 'Approve once' })
+    const keys = approve.querySelector('[data-slot="command-keys"]')!
+    const caps = () =>
+      Array.from(keys.querySelectorAll('kbd'), (kbd) => kbd.textContent)
+    expect(approve).toHaveAttribute('aria-keyshortcuts', 'Alt+A')
+    expect(caps()).toEqual(['Alt', 'A'])
+    expect(keys).toHaveAttribute('aria-hidden', 'true')
+    expect(keys).toHaveClass(
+      'invisible',
+      'pointer-fine:group-focus-within/approval:visible',
+    )
+    expect(approve.closest('.group\\/approval')).toContainElement(
+      screen.getByRole('button', { name: 'Deny' }),
+    )
+    expect(screen.getByRole('button', { name: 'Deny' })).not.toHaveAttribute(
+      'aria-keyshortcuts',
+    )
+    act(() => void setKeyOverride('surface.approve|workSurface', 'Alt+y'))
+    expect(approve).toHaveAttribute('aria-keyshortcuts', 'Alt+Y')
+    expect(caps()).toEqual(['Alt', 'Y'])
+    useClientSettings.setState({ keyOverrides: {} })
+  })
+
   it('says when the reach is unknown', async () => {
     wrap(<ConversationApproval run={{ ...RUN, reaches: undefined }} />)
     expect(await screen.findByText('Not reported')).toBeInTheDocument()
@@ -212,7 +262,11 @@ describe('ConversationApproval — the request, answered where it is read', () =
     await user.click(
       await screen.findByRole('button', { name: 'Approve once' }),
     )
-    expect(api.decide).toHaveBeenCalledWith('apr-1', { decision: 'approve' })
+    expect(api.decide).toHaveBeenCalledWith(
+      'apr-1',
+      { decision: 'approve' },
+      expect.objectContaining({ tenant: 't1' }),
+    )
   })
 
   it('says a denied request was denied, never that it was approved', async () => {
@@ -225,7 +279,11 @@ describe('ConversationApproval — the request, answered where it is read', () =
     })
     api.getApproval.mockResolvedValue({ ...APPROVAL, status: 'rejected' })
     await user.click(within(dialog).getByRole('button', { name: 'Deny' }))
-    expect(api.decide).toHaveBeenCalledWith('apr-1', { decision: 'reject' })
+    expect(api.decide).toHaveBeenCalledWith(
+      'apr-1',
+      { decision: 'reject' },
+      expect.objectContaining({ tenant: 't1' }),
+    )
     const card = screen.getByRole('region', { name: 'Approval needed' })
     expect(await within(card).findByText('Denied')).toBeInTheDocument()
     expect(within(card).queryByText('Approved')).toBeNull()
@@ -252,9 +310,13 @@ describe('ConversationApproval — the request, answered where it is read', () =
     layer.remove()
     await user.keyboard('{Alt>}a{/Alt}')
     await waitFor(() =>
-      expect(api.decide).toHaveBeenCalledWith('apr-1', {
-        decision: 'approve',
-      }),
+      expect(api.decide).toHaveBeenCalledWith(
+        'apr-1',
+        {
+          decision: 'approve',
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
   })
 
@@ -288,11 +350,35 @@ describe('ConversationApproval — the request, answered where it is read', () =
     await user.click(screen.getByRole('textbox', { name: 'beside composer' }))
     await user.keyboard('{Alt>}a{/Alt}')
     await waitFor(() =>
-      expect(api.decide).toHaveBeenCalledWith('apr-2', {
-        decision: 'approve',
-      }),
+      expect(api.decide).toHaveBeenCalledWith(
+        'apr-2',
+        {
+          decision: 'approve',
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
     expect(api.decide).toHaveBeenCalledTimes(1)
+  })
+
+  // Ctrl+A in a field selects its words: whatever keys a person tries to give the
+  // request's approval in Settings › Keyboard, that one never approves.
+  it('never approves on Ctrl+A in a field, even after a person tried to give it those keys', async () => {
+    const user = userEvent.setup()
+    api.decide.mockResolvedValue({ ...APPROVAL, status: 'approved' })
+    setKeyOverride('surface.approve|workSurface', 'Mod+a')
+    wrap(
+      <>
+        <textarea aria-label="composer" />
+        <ConversationApproval run={RUN} />
+      </>,
+    )
+    await screen.findByRole('button', { name: 'Approve once' })
+    act(() => observed(1))
+    await user.click(screen.getByRole('textbox', { name: 'composer' }))
+    await user.keyboard('{Control>}a{/Control}')
+    expect(api.decide).not.toHaveBeenCalled()
+    useClientSettings.setState({ keyOverrides: {} })
   })
 
   it('says a person who already approved that it waits for another approver', async () => {
@@ -318,6 +404,16 @@ describe('ConversationApproval — the request, answered where it is read', () =
     expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
   })
 
+  it('offers the decision to the person whose own session asks, as the engine says', async () => {
+    auth.can = (p: string) => p !== 'governance:approval:admin'
+    api.getApproval.mockResolvedValue({ ...APPROVAL, may_decide: true })
+    wrap(<ConversationApproval run={RUN} />)
+    expect(
+      await screen.findByRole('button', { name: 'Approve once' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeInTheDocument()
+  })
+
   it('shows nothing for a run that waits on no request, or to a person who may not read it', () => {
     const { unmount } = wrap(
       <ConversationApproval
@@ -330,6 +426,18 @@ describe('ConversationApproval — the request, answered where it is read', () =
     wrap(<ConversationApproval run={RUN} />)
     expect(screen.queryByRole('region', { name: 'Approval needed' })).toBeNull()
     expect(api.getApproval).not.toHaveBeenCalled()
+  })
+
+  it('stands in the flow as an amber card on the card radius', async () => {
+    wrap(<ConversationApproval run={RUN} />)
+    const card = await screen.findByRole('region', { name: 'Approval needed' })
+    expect(card.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        'bg-warn-soft',
+        'border-warn/60',
+        'rounded-card',
+      ]),
+    )
   })
 })
 
@@ -392,4 +500,55 @@ it('a decided approval reads the run and the runs list again, so the waiting sta
     expect(screen.getByTestId('run-state')).toHaveTextContent('running'),
   )
   expect(screen.getByTestId('list-state')).toHaveTextContent('running')
+})
+
+it('renders an inline masked secret request card, seals secret_value on submit, and clears the input', async () => {
+  const user = userEvent.setup()
+  api.getApproval.mockResolvedValue({
+    ...APPROVAL,
+    action: 'session.request_secret',
+    subject_kind: 'session.secret_request',
+    reason: 'Needed to read private staging logs.',
+    review: {
+      tool: 'Request secret',
+      text: 'label: Staging API token',
+      secret_prompt: {
+        label: 'Staging API token',
+        placeholder: 'sk_live_...',
+        url: 'https://example.com/tokens',
+        delivery: 'secret_ref',
+      },
+    },
+  })
+  api.decide.mockResolvedValue({ ...APPROVAL, status: 'approved' })
+  wrap(<ConversationApproval run={RUN} />)
+
+  const input = (await screen.findByTestId(
+    'secret-request-input',
+  )) as HTMLInputElement
+  expect(input).toHaveAttribute('type', 'password')
+  expect(input).toHaveAttribute('placeholder', 'sk_live_...')
+  const link = screen.getByTestId('secret-request-url')
+  expect(link).toHaveAttribute('href', 'https://example.com/tokens')
+
+  // Toggle visibility on and back off.
+  await user.click(screen.getByRole('button', { name: 'Show value' }))
+  expect(input).toHaveAttribute('type', 'text')
+  await user.click(screen.getByRole('button', { name: 'Hide value' }))
+  expect(input).toHaveAttribute('type', 'password')
+
+  const submit = screen.getByTestId('secret-request-submit')
+  expect(submit).toBeDisabled()
+  await user.type(input, 'tok_SyntheticSecretValue_999')
+  expect(submit).toBeEnabled()
+  await user.click(submit)
+
+  await waitFor(() =>
+    expect(api.decide).toHaveBeenCalledWith(
+      'apr-1',
+      { decision: 'approve', secret_value: 'tok_SyntheticSecretValue_999' },
+      { tenant: 't1' },
+    ),
+  )
+  expect(input).toHaveValue('')
 })

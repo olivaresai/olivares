@@ -1,0 +1,11 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"user_message_chunk","messageId":"u1","content":{"type":"text","text":"Check the cart"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"The person wants the cart checked. "}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Read it, then run its tests."}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"plan","entries":[{"content":"Read the cart","priority":"high","status":"in_progress"},{"content":"Run the tests","priority":"high","status":"pending"}]}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"tool_call","toolCallId":"call_read","title":"ReadFile cart/total.go","kind":"read","status":"pending","rawInput":{"path":"/home/dev/shop/cart/total.go"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_read","status":"completed","content":[{"type":"content","content":{"type":"text","text":"package cart\n\nfunc Total(a, b int) int { return a }"}}]}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"tool_call","toolCallId":"call_run","title":"go test ./cart","kind":"execute","status":"pending","rawInput":{"command":"go test ./cart"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_run","status":"failed","rawOutput":{"stdout":"--- FAIL: TestTotal","exit_code":1}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"plan","entries":[{"content":"Read the cart","priority":"high","status":"completed"},{"content":"Run the tests","priority":"high","status":"completed"}]}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s6662","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"The total ignores b."}}}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}

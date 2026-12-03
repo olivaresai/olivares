@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,7 +40,8 @@ const (
 	// who registers one more browser means to replace one that is gone.
 	maxPushSubscriptions = 10
 
-	// pushDeliveryBudget bounds the delivery of one message to all of a person's devices.
+	// pushDeliveryBudget bounds one channel's delivery of one message: to all of a person's
+	// devices, or one mail.
 	pushDeliveryBudget = 30 * time.Second
 	// pushApprovalTTL is how long a push service keeps an approval request for a device that
 	// is off: a request older than this is one nobody is waiting to answer.
@@ -197,7 +198,7 @@ func (m *Module) handlePushSubscribe(w http.ResponseWriter, r *http.Request, mc 
 		return err
 	})
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
@@ -229,7 +230,7 @@ func (m *Module) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request, m
 		return nil
 	})
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -256,16 +257,26 @@ type pushPayload struct {
 	Tag string `json:"tag"`
 }
 
-func pushMessageFor(kind string, run model.Record) ([]byte, webpush.Options) {
-	ref := run.String(colRunRef)
+// noticeName is the person's own name for the run, cut to what a lock screen or a subject
+// line shows.
+func noticeName(run model.Record) string {
 	name := []rune(run.String(colRunName))
 	if len(name) > maxPushNameRunes {
 		name = name[:maxPushNameRunes]
 	}
+	return string(name)
+}
+
+// noticePath is the console path that opens the run, where an approval it waits for is
+// answered.
+func noticePath(run model.Record) string {
+	return "/sessions?session=" + url.QueryEscape("run:"+run.String(colRunRef)) + "&pane=narrative"
+}
+
+func pushMessageFor(kind string, run model.Record) ([]byte, webpush.Options) {
 	body, _ := json.Marshal(pushPayload{
-		Kind: kind, Name: string(name),
-		URL: "/sessions?session=" + url.QueryEscape("run:"+ref) + "&pane=narrative",
-		Tag: "run:" + ref,
+		Kind: kind, Name: noticeName(run), URL: noticePath(run),
+		Tag: "run:" + run.String(colRunRef),
 	})
 	if kind == pushApproval {
 		return body, webpush.Options{TTL: pushApprovalTTL, Urgency: webpush.UrgencyHigh}
@@ -273,30 +284,45 @@ func pushMessageFor(kind string, run model.Record) ([]byte, webpush.Options) {
 	return body, webpush.Options{TTL: pushEndedTTL, Urgency: webpush.UrgencyNormal}
 }
 
-// pushAttention tells the person who launched the run that it needs them or has ended. It
-// never blocks the run's own transition and never fails it: the push is a courtesy to a
-// closed tab, and the console still shows the state. Delivery runs on its own goroutine,
-// counted so Stop can wait for it.
+// pushAttention tells the person who launched the run that it needs them or has ended, on
+// their browsers and, when they chose it, by email. It never blocks the run's own
+// transition and never fails it: both are a courtesy to someone away from the console,
+// which still shows the state. Each channel runs on its own goroutine with its own budget,
+// counted so Stop can wait for it: a push service that hangs cannot use up the mail's time,
+// nor a slow mail server the push's.
 func (m *Module) pushAttention(tenant model.TenantID, run model.Record, kind string) {
-	sender := m.pushSender()
+	sender, mailer := m.pushSender(), m.sessionMailer()
 	owner := run.String(colRunLauncherUserID)
-	if sender == nil || owner == "" || m.Data == nil {
+	if (sender == nil && mailer == nil) || owner == "" || m.Data == nil {
 		return
 	}
-	body, opts := pushMessageFor(kind, run)
+	var channels []func(context.Context)
+	if sender != nil {
+		body, opts := pushMessageFor(kind, run)
+		channels = append(channels, func(ctx context.Context) {
+			m.deliverPush(ctx, sender, tenant, owner, kind, body, opts)
+		})
+	}
+	if mailer != nil {
+		channels = append(channels, func(ctx context.Context) {
+			m.deliverMail(ctx, mailer, tenant, owner, kind, run)
+		})
+	}
 	m.rt.mu.Lock()
 	if m.rt.pushStopped {
 		m.rt.mu.Unlock()
 		return
 	}
-	m.rt.pushWG.Add(1)
+	m.rt.pushWG.Add(len(channels))
 	m.rt.mu.Unlock()
-	go func() {
-		defer m.rt.pushWG.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), pushDeliveryBudget)
-		defer cancel()
-		m.deliverPush(ctx, sender, tenant, owner, kind, body, opts)
-	}()
+	for _, deliver := range channels {
+		go func() {
+			defer m.rt.pushWG.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), pushDeliveryBudget)
+			defer cancel()
+			deliver(ctx)
+		}()
+	}
 }
 
 // deliverPush sends one message to each of the owner's devices. A device the push service no

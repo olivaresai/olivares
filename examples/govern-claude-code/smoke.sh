@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -203,5 +203,5 @@ assert_eq "WebFetch updatedInput.url → mirror" \
 kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""
 
 echo
-echo "PASS — the control plane governed Claude Code tool-calls on the real binary:"
+echo "PASS: the Olivares AI server governed Claude Code tool-calls on the real binary:"
 echo "  deny-closed default · allowlisted read allowed · shell denied · external fetch rewritten."

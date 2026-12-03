@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -56,7 +57,12 @@ func newSessionHookCredentials(a *auth.Authenticator, st store.Store, m *session
 		if history, ok := stops[0].(interface {
 			SessionStopEpoch(context.Context, model.TenantID, string) (string, error)
 		}); ok {
-			stopEpoch = history.SessionStopEpoch
+			// The stop epoch is the engine's fence on its own credentials, read with the
+			// engine's authority wherever it is asked: the launch of a person confined to a
+			// department carries a Scope that cannot see the kill switches.
+			stopEpoch = func(ctx context.Context, tenant model.TenantID, agent string) (string, error) {
+				return history.SessionStopEpoch(api.DetachRequestContext(ctx), tenant, agent)
+			}
 		}
 	}
 	validate := func(ctx context.Context, scope auth.SessionScope) error {
@@ -69,7 +75,7 @@ func newSessionHookCredentials(a *auth.Authenticator, st store.Store, m *session
 				}
 			}
 		} else if len(stops) > 0 && stops[0] != nil {
-			state, err := stops[0].KillSwitchState(ctx, scope.TenantID)
+			state, err := stops[0].KillSwitchState(api.DetachRequestContext(ctx), scope.TenantID)
 			if err != nil {
 				return err
 			}
@@ -79,6 +85,19 @@ func newSessionHookCredentials(a *auth.Authenticator, st store.Store, m *session
 		}
 		if m == nil {
 			return auth.ErrUnauthenticated
+		}
+		// A scoped stop (person, group, provider, node: A9 row 9.2) refuses the
+		// session's next call at once; the sweep then reclaims its process.
+		if len(stops) > 0 && stops[0] != nil {
+			if dims, live := m.LiveStopDims(scope.TenantID, scope.RunRef); live && scopedStopSubject(dims) {
+				state, err := stops[0].KillSwitchState(api.DetachRequestContext(ctx), scope.TenantID)
+				if err != nil {
+					return err
+				}
+				if _, _, stopped := state.StoppedSubject(sessionStopSubject(dims)); stopped {
+					return auth.ErrUnauthenticated
+				}
+			}
 		}
 		lease, active, err := m.ActiveClaim(ctx, scope.TenantID, scope.SessionRef)
 		if err != nil || !active || lease.Fence != scope.Fence || lease.Holder != scope.Holder {
@@ -240,8 +259,20 @@ func (c *sessionHookCredentials) Authenticate(ctx context.Context, token string)
 	if strings.HasPrefix(token, sessionHookTokenPrefix) {
 		return c.SessionCredentials.Authenticate(ctx, token)
 	}
-	return c.authr.Authenticate(ctx, token)
+	p, err := c.authr.Authenticate(ctx, token)
+	if err == nil {
+		err = auth.RequireOwnPassword(p)
+	}
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	return p, nil
 }
 
 // ResolvesStopHistory reports whether resolving this credential already checks the live stop history.
 func (c *sessionHookCredentials) ResolvesStopHistory() bool { return c.stopEpoch != nil }
+
+// scopedStopSubject reports whether a session has a dimension a scoped stop can name.
+func scopedStopSubject(d sessions.StopDims) bool {
+	return d.OwnerRef != "" || len(d.GroupRefs) > 0 || len(d.ProviderRefs) > 0 || d.NodeRef != ""
+}

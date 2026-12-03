@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -37,6 +37,16 @@ else
   target_goos="${1:-$(go env GOOS)}"
   target_goarch="${2:-$(go env GOARCH)}"
 
+  flags="-s -w -buildid="
+  if [[ ${OLIVARES_BUILD_VERSION:-} == *-rc.* ]]; then
+    if [[ ! $OLIVARES_BUILD_VERSION =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ || ! ${OLIVARES_BUILD_COMMIT:-} =~ ^[0-9a-f]{40}$ ]]; then
+      echo "build-connectors: a candidate needs its exact release number and full source commit" >&2
+      exit 2
+    fi
+    symbol=github.com/olivaresai/olivares/sdk/plugin
+    flags+=" -X $symbol.candidateVersion=$OLIVARES_BUILD_VERSION -X $symbol.candidateCommit=$OLIVARES_BUILD_COMMIT"
+  fi
+
   bins_dir="cmd/olivares/firstparty/bins"
   mkdir -p "${bins_dir}"
   find "${bins_dir}" -type f ! -name PLACEHOLDER -delete
@@ -45,7 +55,7 @@ else
   # -s -w -buildid= keeps the (14x) embedded payload small and content-deterministic.
   build() {
     CGO_ENABLED=0 GOOS="${target_goos}" GOARCH="${target_goarch}" \
-      go build -trimpath -ldflags "-s -w -buildid=" -o "${bins_dir}/$1" "$2"
+      go build -trimpath -ldflags "$flags" -o "${bins_dir}/$1" "$2"
   }
 
 fi

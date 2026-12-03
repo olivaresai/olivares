@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -1192,7 +1192,7 @@ func deterministicPrincipalAuthoritySealFixture(t *testing.T) Principal {
 
 func TestPrincipalAuthoritySealGoldenCanonicalOrderAndValidShapeMutations(t *testing.T) {
 	baseline := deterministicPrincipalAuthoritySealFixture(t)
-	const wantGolden = "ad423749c2cabe7351374c26b2cb8294ae0164acadefa808f06976476ef65277"
+	const wantGolden = "4067650ec70103668a61039d6b5f6f69c72e0364fb9c8b84006b21053e572a81"
 	if got := hex.EncodeToString(baseline.evidence.seal[:]); got != wantGolden {
 		t.Fatalf("authority seal golden = %s, want %s", got, wantGolden)
 	}
@@ -1284,7 +1284,7 @@ func TestPrincipalAuthoritySealCoversStandingValues(t *testing.T) {
 		t.Fatalf("compute the standing authority seal: %v", err)
 	}
 	standing.evidence.seal = seal
-	const wantGolden = "56577cad7fcd32cd8235cc64532024e023e9d69b0b616bcea79f66eb5b4fda22"
+	const wantGolden = "f61508c24832079b4b5aa54683269cbd127ddab91545566ba60e0a45923c68eb"
 	if got := hex.EncodeToString(seal[:]); got != wantGolden {
 		t.Fatalf("standing authority seal golden = %s, want %s", got, wantGolden)
 	}
@@ -1313,17 +1313,19 @@ func TestPrincipalAuthoritySealCoversStandingValues(t *testing.T) {
 
 func TestPrincipalAuthoritySealProtocolInventoryAndSemanticCanonicalization(t *testing.T) {
 	wantPrincipalFields := []string{
-		"Kind", "UserID", "CredID", "Superadmin", "DisplayName", "Email", "AAL", "AMR",
+		// PasswordChangeRequired, like Email, is a hot-path gate read from the account
+		// on each request; the closed evidence shape carries it false and v6 encodes neither.
+		"Kind", "UserID", "CredID", "Superadmin", "DisplayName", "Email", "PasswordChangeRequired", "AAL", "AMR",
 		"AgentIdentity", "SessionIdentity", "SessionWorkspaceID", "SessionRunRef", "SessionFence",
 		"grants", "groups", "audiences", "actAs", "confined", "restricted", "askOrigin",
 		"localVia", "localSubject", "localMeta", "localSystem", "credentialRef", "sessionOrigin", "evidence",
 		// rightsStale is a per-request freshness mark (freshness.go), deliberately
 		// outside the seal preimage: it is derived each request, not standing authority.
-		"rightsStale", "excluded", "sessionScope", "floors",
+		"rightsStale", "excluded", "suspended", "sessionScope", "floors",
 	}
 	principalType := reflect.TypeOf(Principal{})
 	if principalType.NumField() != len(wantPrincipalFields) {
-		t.Fatalf("Principal field count = %d, want sealed v5 inventory %d; review and version the seal",
+		t.Fatalf("Principal field count = %d, want sealed v6 inventory %d; review and version the seal",
 			principalType.NumField(), len(wantPrincipalFields))
 	}
 	for i, want := range wantPrincipalFields {

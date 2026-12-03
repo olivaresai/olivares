@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,14 +39,26 @@ const DefaultSessionTTL = 12 * time.Hour
 // (and on login, writes) only the engine's auth partition. It is safe for
 // concurrent use.
 type Authenticator struct {
+	// memberRole answers whether this server may give the member role; nil
+	// refuses it (SetMemberRoleGate).
+	memberRole func() error
+
 	// stepUp caches the administrative step-up policy (stepup_policy.go) so
 	// every request can carry it without reading inside a store transaction.
 	stepUp stepUpCache
+	// passkeys caches, per account and relying party, whether the account holds
+	// a passkey proven there (stepup_default.go): the unsaved step-up default
+	// asks it without a store read on every administrative request.
+	passkeys passkeyCache
 
 	// ownerRenewal guards native credential rotation and live owner publication.
 	// Runtime callbacks never run under this lock.
 	ownerRenewal sync.RWMutex
 	ownerIssuers []*SessionCredentials
+
+	// tenantRecords counts the organization copies of failed and blocked sign-ins
+	// still being written (signin_record.go).
+	tenantRecords sync.WaitGroup
 
 	st         store.Store
 	clock      model.Clock
@@ -74,11 +87,16 @@ type Authenticator struct {
 	// built lazily so embedders that never run a ceremony pay nothing.
 	ceremonyOnce    sync.Once
 	ceremonyPending *ceremonyStore
+	// signInPending holds the in-flight passkey sign-in challenges
+	// (webauthn_signin.go): reached without a session, so it is bounded.
+	signInOnce    sync.Once
+	signInPending *ceremonyStore
 
 	// totpSealer seals the RFC 6238 second-factor seeds at rest (totp.go),
 	// set once at boot via WithTOTPSeedSealer. nil means enrolment and
 	// verification fail closed with ErrNoTOTPSealer — never a silent skip.
-	totpSealer TOTPSeedSealer
+	totpSealer     TOTPSeedSealer
+	totpFallbackFP fallbackFingerprint
 	// freshness is the optional rights-data freshness port (freshness.go), set
 	// once at boot via WithFreshnessSource. nil keeps behavior unchanged.
 	freshness FreshnessSource
@@ -89,6 +107,10 @@ type Authenticator struct {
 	// ceremonies (totp.go), built lazily like the WebAuthn ceremonies.
 	totpOnce    sync.Once
 	totpPending *totpPendingStore
+	// passwordProofs holds, per session, when it last proved the password
+	// (password_confirm.go), built lazily like the pending stores.
+	proofsOnce     sync.Once
+	passwordProofs *passwordProofStore
 
 	// seatPolicy is the retained seat seam (seatcap.go), set once at boot via
 	// WithSeatPolicy. Since B10 it is DISPLAY-ONLY: account creation is unlimited
@@ -128,9 +150,15 @@ type Authenticator struct {
 	// retirementWake wakes the retirement pump after an offboard (retirement.go).
 	// nil means no pump is running in this process; the record still waits for one.
 	retirementWake func()
+	// toReplace is asked right before a removal ends a person's reach, and its answer is
+	// kept on the tenant's leaver entry (to_replace.go). nil asks nothing.
+	toReplace func(ctx context.Context, tenant model.TenantID, user model.ID) (ToReplace, error)
 	// census is the composition census of the store as it opened, for a store
 	// wrapped in guards that hide it (retirement.go); nil reads it from st.
 	census store.CompositionCensus
+	// outsidePresence answers whether a declared outside store exists in this
+	// installation (UseOutsidePresence); nil leaves that presence unread.
+	outsidePresence store.OutsidePresenceProbe
 
 	// uses is when this process last tried to record each credential's use
 	// (recordTokenUse and recordSessionUse), and when it last dropped the
@@ -170,7 +198,16 @@ func NewAuthenticator(st store.Store, clock model.Clock) *Authenticator {
 // at most once per credentialUseInterval (per transport for sessions). Session
 // bookkeeping takes the directory-writer lock, bounded by a 100 ms context;
 // a failed bookkeeping write never refuses an authenticated credential.
-func (a *Authenticator) Authenticate(ctx context.Context, token string) (Principal, error) {
+func (a *Authenticator) Authenticate(ctx context.Context, token string) (_ Principal, err error) {
+	defer func() {
+		if err != nil && !errors.Is(err, ErrUnauthenticated) {
+			// Not read to its end, so not accepted, whoever asks. When that is because
+			// the request's caller went away, it is no refusal to report (abandoned.go).
+			DecisionNotMade(ctx)
+			return
+		}
+		decided(ctx) // accepted or refused: the credential was read to its end
+	}()
 	prefix, selector, secret, ok := ParseToken(token)
 	if !ok {
 		return Principal{}, ErrUnauthenticated
@@ -246,9 +283,13 @@ func (a *Authenticator) principalFromSession(ctx context.Context, as store.AuthS
 	if err != nil {
 		return Principal{}, err
 	}
+	if standing.suspendsSession(s, grants, u.IsSuperadmin) {
+		return Principal{}, ErrUnauthenticated
+	}
 	p = newPrincipal(KindUser, u.ID, s.ID, u.IsSuperadmin, u.DisplayName, grants, groups).
 		withConfinements(confined).withStanding(standing)
 	p.Email = u.Email
+	p.PasswordChangeRequired = u.PasswordChangeRequired
 	if !s.TenantScope.IsZero() {
 		p = p.withSessionScope(s.TenantScope)
 	}
@@ -569,15 +610,169 @@ func loadGrants(ctx context.Context, as store.AuthScope, userID model.ID, supera
 			g[grp.TargetTenantID] = mapped
 		}
 	}
+	if err := loadDepartmentSubjects(ctx, as, g, confined, cache, seen, &subjectGroups); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := loadFiledDepartmentSubjects(ctx, as, cache, &subjectGroups); err != nil {
+		return nil, nil, nil, err
+	}
 	return g, subjectGroups, confined, nil
 }
 
+// A DEPARTMENT IS ALSO A SUBJECT BY ITS OWN ID. A grant may name a department directly
+// (subject_kind "department", its workspace id), whether or not a group is filed in it: a
+// department made in the console has people placed in it by their membership and no group
+// at all. So the ids of the departments a person is in are carried among their group
+// subjects, beside the groups: each one becomes a Cedar principal parent as a group does
+// (the projection renders a department subject on that parent), and nothing else changes.
+// Department and group ids are both server-minted ids of one space, so neither names the
+// other. A person is in a department, and in every department above it, when their
+// membership is confined to it (loadDepartmentSubjects) or a group they are a subject of is
+// filed in it (loadFiledDepartmentSubjects); the organization (the tenant's default
+// workspace) is no department and is never carried.
+
+// addSubject carries id among the subjects of tenant once.
+func addSubject(out *map[model.TenantID][]string, tenant model.TenantID, id string) {
+	if *out == nil {
+		*out = map[model.TenantID][]string{}
+	}
+	if !slices.Contains((*out)[tenant], id) {
+		(*out)[tenant] = append((*out)[tenant], id)
+	}
+}
+
+// loadFiledDepartmentSubjects carries, for every group a person is a subject of that is filed
+// in a department, that department and every department above it. Without the auth view's
+// department-lineage capability it carries none: a department grant then reaches the person
+// only through a confinement, never wider.
+func loadFiledDepartmentSubjects(ctx context.Context, as store.AuthScope, cache map[model.ID]*model.UserGroup, out *map[model.TenantID][]string) error {
+	tree, ok := as.(store.AuthDepartmentLineageScope)
+	if !ok || len(*out) == 0 {
+		return nil
+	}
+	type place struct {
+		tenant    model.TenantID
+		workspace model.ID
+	}
+	var places []place
+	for tenant, ids := range *out {
+		for _, id := range ids {
+			grp, cached := cache[model.ID(id)]
+			if !cached || grp == nil || grp.WorkspaceID.IsZero() || grp.TargetTenantID != tenant {
+				continue
+			}
+			places = append(places, place{tenant, grp.WorkspaceID})
+		}
+	}
+	for _, at := range places {
+		lineage, err := tree.ReadDepartmentLineage(ctx, at.tenant, at.workspace)
+		if err != nil {
+			return err
+		}
+		for _, department := range lineage {
+			addSubject(out, at.tenant, department.String())
+		}
+	}
+	return nil
+}
+
+// loadDepartmentSubjects makes a person whose membership is confined to a department a
+// subject of the grants made to that department and to the departments above it.
+// A department is its workspace and the user groups filed in it (cmd/olivares reach.go), so
+// the groups filed in the department or in one of its ancestors, and the groups they nest
+// under, become the person's group subjects, exactly as a gated member's own groups do
+// (S256): each one is a Cedar Group:: principal parent, so a grant or a forbid on it applies.
+//
+// Grants reach down the department tree, never up or across: a group filed in a department
+// below the person's, or in a sibling, is not theirs. The organization (the tenant's default
+// workspace, which the department tree hangs from) is no department: a group placed there is
+// a subject of nobody through this walk. Only the subject relation is given; a
+// filed group's mapped role never raises the person's role, which stays their membership's.
+// The confinement itself is untouched: the person still acts only within their department,
+// and the tree is read on every authentication, so a move out of the department or a group
+// taken out of it ends the subjects on the next request.
+//
+// The department tree lives in the business tenant, so this needs the auth view's
+// department-lineage capability; without it a confined principal is not built at all
+// (failing closed), because building it without its department's forbids would widen it.
+func loadDepartmentSubjects(ctx context.Context, as store.AuthScope, roles map[model.TenantID]string, confined map[model.TenantID]model.ID, cache map[model.ID]*model.UserGroup, seen map[model.ID]bool, out *map[model.TenantID][]string) error {
+	if len(confined) == 0 {
+		return nil
+	}
+	tree, ok := as.(store.AuthDepartmentLineageScope)
+	if !ok {
+		return errDepartmentTreeUnavailable
+	}
+	for tenant, department := range confined {
+		if _, member := roles[tenant]; !member {
+			continue // the confinement of a membership that admits no role admits nothing
+		}
+		lineage, err := tree.ReadDepartmentLineage(ctx, tenant, department)
+		if err != nil {
+			return err
+		}
+		for _, place := range lineage {
+			// The department itself, by its id: a grant made to it reaches its people.
+			addSubject(out, tenant, place.String())
+			filed, err := drainList(ctx, as.Groups().List, byEq("workspace_id", place.String(), 0))
+			if err != nil {
+				return err
+			}
+			for i := range filed {
+				grp := &filed[i]
+				if grp.TargetTenantID != tenant {
+					continue // a place is a workspace of one tenant; a group of another is not filed in it
+				}
+				if _, cached := cache[grp.ID]; !cached {
+					cache[grp.ID] = grp
+				}
+				if _, err := loadGroupClosure(ctx, as, cache, grp, seen, out); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// errDepartmentTreeUnavailable: the auth view cannot read the department tree a confined
+// membership is resolved against.
+var errDepartmentTreeUnavailable = errors.New("auth: the department tree of a confined membership is unavailable")
+
 // accountStanding is what an account's tenant exclusions say about its
 // principal: the tenants it, or the session being resolved, is excluded from,
-// and the authorization epoch at which each tenant last retired it.
+// the tenants that suspended it, and the authorization epoch at which each
+// tenant last retired it.
 type accountStanding struct {
-	excluded map[model.TenantID]struct{}
-	floors   map[model.TenantID]int64
+	excluded  map[model.TenantID]struct{}
+	suspended map[model.TenantID]struct{}
+	floors    map[model.TenantID]int64
+}
+
+// suspendsSession reports whether the account's suspensions leave the sign-in
+// session nothing to authenticate to: a session scoped to a tenant
+// that suspended the account, or an account-scope session of a person every
+// tenant of whose (grants) suspended them. A person still admitted to another
+// tenant keeps the session there; the API edge refuses a request that names a
+// suspending tenant (Principal.SuspendedFrom). A superadmin's account session
+// keeps its system role and is refused only per tenant.
+func (s accountStanding) suspendsSession(session model.AuthSession, grants map[model.TenantID]string, superadmin bool) bool {
+	if len(s.suspended) == 0 {
+		return false
+	}
+	if !session.TenantScope.IsZero() {
+		_, suspended := s.suspended[session.TenantScope]
+		return suspended
+	}
+	if superadmin || len(grants) == 0 {
+		return false
+	}
+	for tenant := range grants {
+		if _, suspended := s.suspended[tenant]; !suspended {
+			return false
+		}
+	}
+	return true
 }
 
 // loadStanding reads the account's tenant exclusions. session is the session
@@ -613,6 +808,12 @@ func loadStanding(ctx context.Context, as store.AuthScope, userID, session model
 			if !session.IsZero() && x.SessionID == session {
 				exclude(x.TargetTenantID)
 			}
+		case model.ExclusionSuspend:
+			exclude(x.TargetTenantID)
+			if st.suspended == nil {
+				st.suspended = map[model.TenantID]struct{}{}
+			}
+			st.suspended[x.TargetTenantID] = struct{}{}
 		default:
 			exclude(x.TargetTenantID)
 		}
@@ -642,10 +843,10 @@ func currentTokenRole(ctx context.Context, as store.AuthScope, t model.APIToken)
 	if !ok {
 		return "", false, nil
 	}
-	if RoleRank(current) < RoleRank(t.Role) {
-		return current, true, nil
-	}
-	return t.Role, true, nil
+	// The lower of the two roles; a member and a viewer have none, which admits
+	// nothing rather than widening the token.
+	role := lowerRole(current, t.Role)
+	return role, role != "", nil
 }
 
 // directMembershipRole is the role a user holds directly in tenant, without any
@@ -667,13 +868,43 @@ func directMembershipRole(ctx context.Context, as store.AuthScope, userID model.
 // withTokenStanding applies the owner's standing to an ordinary token
 // principal: a token bound to a tenant that excludes its owner carries nothing
 // there, and the owner's floor in that tenant travels with it.
+//
+// A token bound to a tenant that has suspended its owner, or the person it acts
+// for, authenticates nothing (ErrUnauthenticated): the self-only routes ask for
+// no grant, so a token that only lost its grant would still answer them. The
+// token is kept, not revoked, so lifting the suspension gives it back as it was.
 func withTokenStanding(ctx context.Context, as store.AuthScope, p Principal, t model.APIToken) (Principal, error) {
-	if t.UserID.IsZero() || t.IsSuperadmin {
+	if t.IsSuperadmin {
+		// A superadmin token keeps the system role, as its holder's account session
+		// does, but carries the tenants that suspended the holder, so the API edge
+		// refuses it there (Principal.SuspendedFrom). Exclusions are not applied.
+		if t.UserID.IsZero() {
+			return p, nil
+		}
+		standing, err := loadStanding(ctx, as, t.UserID, "")
+		if err != nil {
+			return Principal{}, err
+		}
+		return p.withSuspensions(standing), nil
+	}
+	if !t.ActAsUserID.IsZero() && t.ActAsUserID != t.UserID {
+		subject, err := loadStanding(ctx, as, t.ActAsUserID, "")
+		if err != nil {
+			return Principal{}, err
+		}
+		if _, suspended := subject.suspended[t.BoundTenantID]; suspended {
+			return Principal{}, ErrUnauthenticated
+		}
+	}
+	if t.UserID.IsZero() {
 		return p, nil
 	}
 	standing, err := loadStanding(ctx, as, t.UserID, "")
 	if err != nil {
 		return Principal{}, err
+	}
+	if _, suspended := standing.suspended[t.BoundTenantID]; suspended {
+		return Principal{}, ErrUnauthenticated
 	}
 	return p.withStanding(standing), nil
 }
@@ -903,11 +1134,7 @@ func (a *Authenticator) LoginFrom(ctx context.Context, emailRaw, password, ip st
 		if found {
 			actor = "user:" + user.ID.String()
 		}
-		if aerr := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
-			return appendLoginFail(ctx, as, actor, ip)
-		}); aerr != nil {
-			a.log.Error("auth: recording failed login", "err", aerr)
-		}
+		a.recordLoginFailure(ctx, actor, ip)
 		outcome = loginFailed
 		return LoginResult{}, ErrInvalidCredentials
 	}
@@ -924,7 +1151,7 @@ func (a *Authenticator) LoginFrom(ctx context.Context, emailRaw, password, ip st
 		a.auditLoginBlocked(ctx, "user:"+user.ID.String(), attempt.ip, "sso_required")
 		return LoginResult{}, err
 	}
-	challenge, enrol, err := a.totpGate(ctx, user)
+	challenge, enroll, err := a.totpGate(ctx, user)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -938,7 +1165,7 @@ func (a *Authenticator) LoginFrom(ctx context.Context, emailRaw, password, ip st
 			return LoginResult{}, err
 		}
 		outcome = loginSucceeded
-		return LoginResult{MFAToken: pending, MFAEnrolmentRequired: enrol}, nil
+		return LoginResult{MFAToken: pending, MFAEnrolmentRequired: enroll}, nil
 	}
 
 	token, sess, err := a.mintSession(ctx, attempt, user, user.CustodyScope(), "auth.login", passwordLogin, nil, nil, func(as store.AuthScope) error {
@@ -963,7 +1190,7 @@ func (a *Authenticator) LoginFrom(ctx context.Context, emailRaw, password, ip st
 // scoped to it, and so does every sign-in through a tenant's identity provider.
 // The zero scope is an account-scope session.
 func (a *Authenticator) mintSession(ctx context.Context, attempt *loginAttempt, user model.User, scope model.TenantID, action string, method sessionLoginMethod, amrExtra []string, activate func(store.AuthScope) error, txVerify func(store.AuthScope) error) (string, model.AuthSession, error) {
-	if attempt == nil || (method != passwordLogin && method != federatedLogin && method != externalLogin) {
+	if attempt == nil || (method != passwordLogin && method != federatedLogin && method != externalLogin && method != passkeyLogin) {
 		return "", model.AuthSession{}, ErrInvalidCredentials
 	}
 	// Credential verification has finished. The password-policy decision
@@ -983,6 +1210,7 @@ func (a *Authenticator) mintSession(ctx context.Context, attempt *loginAttempt, 
 	var (
 		tok  string
 		sess model.AuthSession
+		orgs []model.TenantID
 	)
 	if err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// R5: for an absent component, the capability lock and the posture read come
@@ -1015,11 +1243,21 @@ func (a *Authenticator) mintSession(ctx context.Context, attempt *loginAttempt, 
 				return err
 			}
 		}
+		if orgs, err = signInOrganizations(ctx, as, user.ID, scope, s.ID); err != nil {
+			return err
+		}
 		tok, sess = t, s
 		return nil
 	}); err != nil {
 		return "", model.AuthSession{}, err
 	}
+	// The sign-in is in the record of each organization the session acts in
+	// (signin_record.go), with the person, the method and the session.
+	a.recordOnOrganizations(ctx, orgs, model.AuditDraft{
+		Actor: "user:" + user.ID.String(), ActorKind: model.ActorUser,
+		Action: action, TargetKind: "core.user", TargetID: user.ID,
+		Meta: map[string]any{"session": sess.ID.String(), "method": strings.Join(amr, " ")},
+	})
 	return tok, sess, nil
 }
 
@@ -1177,7 +1415,11 @@ func (a *Authenticator) RevokeSession(ctx context.Context, actor Principal, sess
 }
 
 func (a *Authenticator) revokeSession(ctx context.Context, actor Principal, sessionID model.ID, ownerOnly bool) error {
-	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
+	var (
+		ended model.AuditDraft
+		orgs  []model.TenantID
+	)
+	if err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		s, err := as.Sessions().Get(ctx, sessionID)
 		if err != nil {
 			return err
@@ -1201,19 +1443,52 @@ func (a *Authenticator) revokeSession(ctx context.Context, actor Principal, sess
 			draft.Action = "auth.session.end"
 			draft.Meta = map[string]any{"kind": cmp.Or(s.ClientKind, model.SessionClientUnknown)}
 		}
-		_, err = as.Audit().Append(ctx, draft)
+		if _, err = as.Audit().Append(ctx, draft); err != nil {
+			return err
+		}
+		// The sign-out is in the same organizations' record as the sign-in was.
+		ended = draft
+		orgs, err = signInOrganizations(ctx, as, s.UserID, s.TenantScope, s.ID)
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	a.recordOnOrganizations(ctx, orgs, ended)
+	return nil
+}
+
+// failedLoginWriteBound is the server's own bound on writing a failed sign-in's line.
+const failedLoginWriteBound = 5 * time.Second
+
+// recordLoginFailure writes a failed sign-in's ledger line whether or not its caller is
+// still there: a password that did not match is a decision that was made, and
+// its record does not depend on who waited for the answer. The write keeps the request's
+// values and drops its cancellation, under failedLoginWriteBound, as the authorization
+// history's flush does. A write that still fails is the server's, and says so at ERROR.
+func (a *Authenticator) recordLoginFailure(ctx context.Context, actor, ip string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failedLoginWriteBound)
+	defer cancel()
+	if err := a.st.AuthMutate(ctx, func(as store.AuthScope) error { return appendLoginFail(ctx, as, actor, ip) }); err != nil {
+		a.log.Error("auth: recording failed login", "err", err)
+		return
+	}
+	// A failure of an account the server knows is in its organizations' record; one of
+	// an unknown name ("anonymous") stays on the system chain (signin_record.go).
+	a.recordAccountActOnOrganizations(ctx, actor, loginFailDraft(actor, ip))
 }
 
 // appendLoginFail records a failed-login event and returns nil so the enclosing
 // AuthMutate commits it (a failure audit must persist, unlike a rolled-back read).
 func appendLoginFail(ctx context.Context, as store.AuthScope, actor, ip string) error {
-	_, err := as.Audit().Append(ctx, model.AuditDraft{
+	_, err := as.Audit().Append(ctx, loginFailDraft(actor, ip))
+	return err
+}
+
+func loginFailDraft(actor, ip string) model.AuditDraft {
+	return model.AuditDraft{
 		Actor: actor, ActorKind: model.ActorUser, Action: "auth.login.failed",
 		Meta: map[string]any{"ip": ip},
-	})
-	return err
+	}
 }
 
 // byEq builds a single-equality List query.

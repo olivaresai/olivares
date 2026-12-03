@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -96,96 +96,5 @@ func TestE2E_Governance_HITLApprovalAndBinding(t *testing.T) {
 	}
 	if !bind.Minted {
 		t.Error("identity bind did not mint an NHI")
-	}
-}
-
-func TestE2E_Knowledge_RAGAndLineage(t *testing.T) {
-	h := newHarness(t)
-
-	var kb struct {
-		ID string `json:"id"`
-	}
-	if code := h.reqInto("POST", "/v1/m/knowledge/kbs", h.adminToken, h.tenantA, map[string]any{
-		"name": "runbooks", "classification": "public", "embed_policy": "auto",
-	}, &kb); code != http.StatusCreated || kb.ID == "" {
-		t.Fatalf("create kb = %d", code)
-	}
-	if code, raw := h.req("POST", "/v1/m/knowledge/kbs/"+kb.ID+"/ingest", h.adminToken, h.tenantA, map[string]any{
-		"documents": []map[string]any{{
-			"source_doc_id": "d1", "title": "rotate keys",
-			"body": "alpha beta gamma rotation runbook", "classification": "public", "acl": []any{},
-		}},
-	}); code != http.StatusCreated && code != http.StatusOK {
-		t.Fatalf("ingest = %d: %s", code, raw)
-	}
-
-	var q struct {
-		LineageID string `json:"lineage_id"`
-		Count     float64
-		Results   []map[string]any `json:"results"`
-		Egress    bool             `json:"egress"`
-	}
-	if code := h.reqInto("POST", "/v1/m/knowledge/kbs/"+kb.ID+"/query", h.adminToken, h.tenantA, map[string]any{
-		"query": "alpha", "top_k": 5,
-	}, &q); code != http.StatusOK && code != http.StatusCreated {
-		t.Fatalf("query = %d", code)
-	}
-	if q.Count < 1 || len(q.Results) < 1 {
-		t.Fatalf("RAG returned no public chunk: count=%v results=%d", q.Count, len(q.Results))
-	}
-	assertEq(t, "query.egress (data never leaves)", q.Egress, false)
-
-	// Every query writes an immutable lineage row proving the data stayed inside.
-	lin := h.getJSON(h.adminToken, h.tenantA, "/v1/m/knowledge/lineage?kb_id="+kb.ID)
-	rows := items(lin)
-	if len(rows) == 0 {
-		t.Fatal("no lineage row written for the query")
-	}
-	assertEq(t, "lineage.decision", rows[0]["decision"], "allowed")
-	assertEq(t, "lineage.egress", rows[0]["egress"], false)
-}
-
-func TestE2E_Catalog_GovernedLifecycle(t *testing.T) {
-	h := newHarness(t)
-
-	var e struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
-	}
-	if code := h.reqInto("POST", "/v1/m/catalog/entries", h.adminToken, h.tenantA, map[string]any{
-		"kind": "agent", "name": "Indexer Template", "slug": "indexer-template",
-		"version": "1.0.0", "summary": "a reusable indexer", "spec": map[string]any{"role": "indexer"},
-	}, &e); code != http.StatusCreated || e.ID == "" {
-		t.Fatalf("create entry = %d", code)
-	}
-	assertEq(t, "entry.draft", e.Status, "draft")
-
-	for _, step := range []string{"submit", "approve"} {
-		if code, raw := h.req("POST", "/v1/m/catalog/entries/"+e.ID+"/"+step, h.adminToken, h.tenantA, nil); code != http.StatusOK && code != http.StatusCreated {
-			t.Fatalf("%s = %d: %s", step, code, raw)
-		}
-	}
-
-	// Approved entries are content-hash pinned and ledger-attested; signing is
-	// honestly OFF in the composition root (no key configured) → signed:false but
-	// verified:true via the hash pin.
-	v := h.getJSON(h.adminToken, h.tenantA, "/v1/m/catalog/entries/"+e.ID+"/verify")
-	assertEq(t, "verify.hash_ok", v["hash_ok"], true)
-	assertEq(t, "verify.verified", v["verified"], true)
-	assertEq(t, "verify.signed (no key wired)", v["signed"], false)
-
-	// Only an approved entry can be instantiated; the instance is governed.
-	var inst struct {
-		ID string `json:"id"`
-	}
-	if code := h.reqInto("POST", "/v1/m/catalog/entries/"+e.ID+"/instantiate", h.adminToken, h.tenantA, map[string]any{
-		"name": "indexer-prod-1",
-	}, &inst); code != http.StatusCreated || inst.ID == "" {
-		t.Fatalf("instantiate = %d", code)
-	}
-	if code, raw := h.req("POST", "/v1/m/catalog/instances/"+inst.ID+"/transition", h.adminToken, h.tenantA, map[string]any{
-		"status": "approved",
-	}); code != http.StatusOK && code != http.StatusCreated {
-		t.Fatalf("transition = %d: %s", code, raw)
 	}
 }

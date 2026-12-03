@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,7 +14,6 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/store"
 )
 
 func TestRetirementActiveLegalHoldBlocksUntilReleased(t *testing.T) {
@@ -55,26 +54,21 @@ func TestRetirementActiveLegalHoldBlocksUntilReleased(t *testing.T) {
 	})
 }
 
-// A fixture release changes only the existing hold lifecycle's recorded verdict;
-// release authorization and dual control remain covered by compliance's tests.
+// A fixture release changes only the existing hold lifecycle's recorded verdict, as the
+// release a Business engine approved leaves it in the store. It writes the row straight,
+// because the compliance module refuses every update of a hold that does not carry its own
+// approved release; release authorization and dual control remain covered by compliance's
+// tests.
 func (e *consentEstate) releaseSeededRetirementHold(id model.ID) {
 	e.t.Helper()
-	err := e.eng.store.Mutate(context.Background(), e.tT, func(sc store.Scope) error {
-		repo, err := sc.Ext("compliance.legal_hold")
-		if err != nil {
-			return err
+	table := e.registeredDescriptor("compliance.legal_hold").Table
+	now := model.NewTimestamp(time.Now()).String()
+	e.rawTenantExec(e.tT, func(postgres bool) string {
+		if postgres {
+			return "UPDATE " + table + " SET status = $1, updated_at = $2, version = version + 1 WHERE id = $3 AND status = 'active'"
 		}
-		rec, err := repo.Get(context.Background(), id)
-		if err != nil {
-			return err
-		}
-		rec["status"] = "released"
-		_, err = repo.Update(context.Background(), rec)
-		return err
-	})
-	if err != nil {
-		e.t.Fatal(err)
-	}
+		return "UPDATE " + table + " SET status = ?, updated_at = ?, version = version + 1 WHERE id = ? AND status = 'active'"
+	}, "released", now, id.String())
 }
 
 func TestDormantComplianceStillBlocksRetirementOnAnActiveHold(t *testing.T) {

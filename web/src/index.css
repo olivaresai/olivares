@@ -1,4 +1,4 @@
-/* SPDX-FileCopyrightText: 2026 Olivares.AI */
+/* SPDX-FileCopyrightText: 2026 Olivares AI */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 
 /*
@@ -9,15 +9,16 @@
  * ./styles/tokens.css — edit the .tokens.json sources and run `pnpm tokens`; never edit
  * ./styles/tokens.css by hand. The self-hosted faces are declared in ./styles/fonts.css.
  * Themes switch by the `.dark` class on <html> (applied before first paint by the
- * bootstrap in index.html); density and reduced motion switch by `data-density` and
- * `data-motion` on <html> (set by the preferences store). This file keeps only the
+ * bootstrap in index.html); density, font size, more contrast and reduced motion switch
+ * by `data-density`, `data-font-size`, `data-contrast` and `data-motion` on <html> (set by
+ * the preferences store). This file keeps only the
  * hand-authored base layer, keyframes and print rules.
  */
 @import 'tailwindcss';
 /* Generated design tokens (DTCG → Style Dictionary). DO NOT edit the output;
  * edit web/tokens/*.tokens.json and run `pnpm tokens` (CI: `pnpm tokens:check`). */
 @import './styles/tokens.css';
-/* Inter, Space Grotesk and JetBrains Mono 400/500, self-hosted (SIL OFL 1.1). */
+/* Adwaita Sans (variable) and Adwaita Mono 400/700, self-hosted (SIL OFL 1.1). */
 @import './styles/fonts.css';
 
 /* ⛔ THE DTCG SOURCES ARE NOT A TEMPLATE, AND TAILWIND WAS READING THEM AS ONE.
@@ -44,34 +45,38 @@
     border-color: var(--border);
   }
 
+  /* The font size of Settings › Appearance: a factor of the browser's own root size
+   * (`--font-scale`, 1 unless `data-font-size` asks for more). Every type step, spacing
+   * step and control is in rem, so the console grows as one and keeps its proportions. */
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    font-size: calc(var(--font-scale) * 100%);
   }
 
   body {
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    /* The body step of the ladder (14/20); the root stays 16px for rem math. */
+    /* The body step of the ladder (14/20); the root is the browser's size times the
+     * font scale, 16px by default, for rem math. */
     font-size: var(--text-body);
     line-height: var(--text-body--line-height);
-    /* Inter's open digits (ss01) and alternate one (cv01), as the website sets them. */
-    font-feature-settings:
-      'ss01' 1,
-      'cv01' 1;
+    /* Adwaita Sans as drawn: no feature switched on, and bold only from the variable
+     * face's real weights, while emphasis keeps the browser's slant (no italic face ships). */
+    font-feature-settings: normal;
+    font-synthesis-weight: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
-  /* Monospace carries ids/hashes/tokens everywhere — always a slashed zero. */
+  /* Ids, hashes and tokens are set in Adwaita Mono, with the zero it draws. */
   code,
   kbd,
   samp,
   pre {
     font-family: var(--font-mono);
-    font-feature-settings: 'zero' 1;
   }
 
   /* Machine text shows the characters it holds: no ligature draws >= as ≥, in a
@@ -84,16 +89,93 @@
     font-variant-ligatures: none;
   }
 
-  /* Focus: a ring, never a glow. Components opt out with `outline-none` and draw
-   * their own ring; native focusables (links, inputs) get this AA-visible outline. */
+  /* Focus: a 2 px ring in the focus tone, 2 px off the element, that keeps the widget's own
+   * shape, never a glow and never pulled inside (CONCEPT.md, Accessibility, 2.4.7: «2 px
+   * --focus outline with 2 px offset on every interactive element»). A component that hides
+   * the browser's outline (`outline-none`) takes it back with the `focus-ring` utility below,
+   * and a frame around a field with `focus-within-ring`; no component draws a ring of its own
+   * (src/styles/focus-ring.test.ts). */
   :focus-visible {
-    outline: 2px solid var(--ring);
+    outline: 2px solid var(--focus-tone, var(--focus));
     outline-offset: 2px;
-    border-radius: 2px;
   }
 
   ::selection {
-    background-color: color-mix(in oklab, var(--accent) 28%, transparent);
+    background-color: color-mix(in oklab, var(--text) 18%, transparent);
+  }
+
+  /* Tertiary text is for resting surfaces (A2). Where a hover, selection, soft or status-tint fill
+   * is painted it takes the secondary ink, which holds 4.5:1 on every stack of those fills. The rule
+   * matches the class that paints the fill, in three parts: a fill behind a variant (`hover:bg-muted`)
+   * in the state it is painted in, and a fill painted at rest as the first class or as a later one
+   * (`bg-muted/30`, never `hover:bg-muted`, which paints nothing at rest). !important because a
+   * trust-chrome surface (the approval card) re-declares every token on itself, unlayered. ONE rule:
+   * styles/tokens.test.ts pins its selector part by part, measures tertiary text on each stack with
+   * the ink it gives, and holds every fill spelling the console's components paint to it. */
+  :is(
+    [class*=':bg-hover'],
+    [class*=':bg-muted'],
+    [class*=':bg-active'],
+    [class*=':bg-accent-soft'],
+    [class*=':bg-bad-soft'],
+    [class*=':bg-danger-soft'],
+    [class*=':bg-warning-soft'],
+    [class*=':bg-pressed'],
+    [class*=':bg-[var(--pressed)]']
+  ):is(
+    :hover,
+    :active,
+    :focus-visible,
+    :disabled,
+    [data-highlighted],
+    [data-state='active'],
+    [data-state='open'],
+    [aria-pressed='true'],
+    [aria-current='page'],
+    [data-selected='true'],
+    [data-current]
+  ),
+  :is(
+    [class^='bg-hover'],
+    [class^='bg-muted'],
+    [class^='bg-active'],
+    [class^='bg-accent-soft'],
+    [class^='bg-ok-soft'],
+    [class^='bg-warn-soft'],
+    [class^='bg-bad-soft'],
+    [class^='bg-info-soft'],
+    [class^='bg-success-soft'],
+    [class^='bg-warning-soft'],
+    [class^='bg-danger-soft'],
+    [class^='bg-diff-'],
+    [class^='bg-success/'],
+    [class^='bg-warning/'],
+    [class^='bg-danger/'],
+    [class^='bg-warn/'],
+    [class^='bg-pressed'],
+    [class^='bg-[var(--pressed)]']
+  ),
+  :is(
+    [class*=' bg-hover'],
+    [class*=' bg-muted'],
+    [class*=' bg-active'],
+    [class*=' bg-accent-soft'],
+    [class*=' bg-ok-soft'],
+    [class*=' bg-warn-soft'],
+    [class*=' bg-bad-soft'],
+    [class*=' bg-info-soft'],
+    [class*=' bg-success-soft'],
+    [class*=' bg-warning-soft'],
+    [class*=' bg-danger-soft'],
+    [class*=' bg-diff-'],
+    [class*=' bg-success/'],
+    [class*=' bg-warning/'],
+    [class*=' bg-danger/'],
+    [class*=' bg-warn/'],
+    [class*=' bg-pressed'],
+    [class*=' bg-[var(--pressed)]']
+  ) {
+    --text-3: var(--text-2) !important;
   }
 
   /*selection/active state under Windows High Contrast (forced-colors).
@@ -161,17 +243,79 @@
   }
 }
 
-/* A calm mount-in (fade + small rise) for dashboard sections — sober, Linear/Grafana,
- * not decorative. Applied via `.animate-enter` and ONLY when motion is allowed, so a
- * reduced-motion user never sees a delayed invisible flash (the element just renders
- * at rest). Inline animation-delay on the elements gives a light stagger. */
+/* The one focus ring, as utilities for the components that hide the browser's
+ * outline: `focus-ring` on the focusable element itself, `focus-within-ring` on the frame of a
+ * field whose input sits inside it (the ring follows the keyboard, `:focus-visible`, never a
+ * pointer focus). Both draw exactly the global rule above. A surface whose ring needs another
+ * tone (an inverse toast, an invalid field) sets `--focus-tone`; the width and offset never change. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--focus-tone, var(--focus));
+    outline-offset: 2px;
+  }
+}
+@utility focus-within-ring {
+  &:has(:focus-visible) {
+    outline: 2px solid var(--focus-tone, var(--focus));
+    outline-offset: 2px;
+  }
+}
+
+/* `outline-none` also sets `--tw-outline-style: none`, which `focus-visible:outline-<n>` reads: the
+ * ring a component draws would resolve to none. Unlayered, this beats the utility, so the ring paints;
+ * an element with only `outline-none` keeps no outline, because its `outline-style: none` is its own. */
+:focus-visible {
+  --tw-outline-style: solid;
+}
+
+/* The one exception to the 2 px offset: a tab panel that fills its frame takes focus as a
+ * region, and its frame's edge is its own, so the ring sits 2 px inside it instead of being
+ * cut off. Unlayered, like the rule above, so it holds over the panel's focus-ring utility. */
+[role='tabpanel']:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The header bar is flat while a document page rests at its top: a hairline fades in over
+ * the first 20 px the page scrolls under it, tied to the scroll, so it ends where the scroll
+ * does (never a loop). A work page keeps the plain rule its panes need, and so does a browser
+ * without scroll-driven animations. */
+@supports (animation-timeline: scroll()) {
+  [data-slot='sheet']:has([data-slot='console-page']) > [data-slot='topbar'] {
+    border-bottom-color: transparent;
+  }
+  [data-slot='console-page']::before {
+    content: '';
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: 1px;
+    margin-bottom: -1px;
+    background: var(--line-strong);
+    opacity: 0;
+    animation: undershoot linear both;
+    animation-timeline: scroll(nearest);
+    animation-range: 0 20px;
+  }
+}
+@keyframes undershoot {
+  to {
+    opacity: 1;
+  }
+}
+
+/* A calm mount-in (a small rise) for dashboard sections — sober, Linear/Grafana,
+ * not decorative. Transform only, like `.feed-enter` below: a fade from opacity 0
+ * showed every word of the section below its contrast (4.5:1) until the fade ended,
+ * up to 450 ms with the stagger, and axe on /dashboards measured it. The text is at
+ * full ink from its first frame and only moves. Applied via `.animate-enter` and ONLY
+ * when motion is allowed, so a reduced-motion user sees the section at rest. Inline
+ * animation-delay on the elements gives a light stagger. */
 @keyframes enter {
   from {
-    opacity: 0;
     transform: translateY(var(--motion-shift));
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }
@@ -232,4 +376,90 @@
 }
 .react-flow__attribution.react-flow__attribution a {
   color: var(--muted-foreground);
+}
+
+/* THE WORK OF A TURN FOLDS, IT DOES NOT VANISH: when the reply begins, its steps close to one
+ * line and the reply moves up with them instead of jumping. Only where the browser can size a
+ * block to its content; elsewhere it opens and closes at once, as it did. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (interpolate-size: allow-keywords) {
+    .work-fold {
+      interpolate-size: allow-keywords;
+    }
+    .work-fold::details-content {
+      block-size: 0;
+      overflow-y: clip;
+      transition:
+        block-size 160ms ease-out,
+        content-visibility 160ms allow-discrete;
+    }
+    .work-fold[open]::details-content {
+      block-size: auto;
+    }
+    [data-motion='reduce'] .work-fold::details-content {
+      transition: none;
+    }
+  }
+}
+
+/* Calm reading ink for assistant body prose in the default dark theme: stays well above
+ * WCAG AA (4.5:1) and AAA (7:1) on both canvas and surface while letting headings, bold,
+ * links, and inline code stand out at full `--text` ink. High-contrast mode keeps `--text`. */
+.dark:not(.black):not([data-contrast='more']) .assistant-prose {
+  color: color-mix(in oklab, var(--text) 86%, var(--canvas));
+}
+.dark:not(.black):not([data-contrast='more'])
+  .assistant-prose
+  :is(h1, h2, h3, h4, h5, h6, strong, [data-slot='md-heading']) {
+  color: var(--text);
+}
+
+/* Subtle transform-only sheen on active live turn status ("Thinking...", "Running...",
+ * "Working"). Finite iteration count (no continuous repaint loop) and full opaque ink
+ * on the underlying text so WCAG contrast and reduced-motion preferences are preserved. */
+@keyframes live-status-sweep {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(220%);
+  }
+}
+.live-status-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-status-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 25%,
+      color-mix(in oklab, var(--text) 18%, transparent) 50%,
+      transparent 75%
+    );
+    transform: translateX(-120%);
+    animation: live-status-sweep 1.8s var(--ease-out) 2 both;
+  }
+  [data-motion='reduce'] .live-status-shimmer::after {
+    display: none;
+  }
+}
+
+/* Soft bottom fade mask for collapsed long user bubbles so truncation feels gentle
+ * without reducing ink opacity or failing WCAG contrast checks. */
+.user-message-clamped {
+  mask-image: linear-gradient(
+    to bottom,
+    var(--text) calc(100% - 1.75rem),
+    transparent
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    var(--text) calc(100% - 1.75rem),
+    transparent
+  );
 }

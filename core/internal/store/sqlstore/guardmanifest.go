@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/internal/store/dialect"
 )
 
 // guardmanifest.go is the BINARY'S half of the guard manifest: what this edition of the
@@ -68,7 +70,10 @@ const guardManifestFormat int64 = 1
 // Editions 8-16 add the independent evaluation and Git publication module deltas
 // over the current core/session shapes, preserving historical editions 1-7.
 // Editions 17-28 add Skills revisions over the same DA-bearing module shapes.
-const guardCodeEpoch int64 = 28
+// Editions 29-52 carry the recording frame guard (DR) over editions 5-28: the delta adds
+// no relation and reshapes the carried recording_frame entry (guardDefinitionFor), so a
+// census holding recording_frame and the access-evidence delta advances by 24.
+const guardCodeEpoch int64 = 52
 
 // The following constants are the complete relation delta authorized by the 1 -> 2 edge.
 //
@@ -486,6 +491,33 @@ func canonicalGuardDefinition() guardDefinition {
 // which is to say, edited.
 const guardBlockMutationBody = "\nBEGIN\n  RAISE EXCEPTION 'table is append-only';\nEND;\n"
 
+// recordingFrameGuardDefinition is the recording frame's guard from DR on: the same
+// relation and trigger forms, executing the frame guard function that admits a released
+// delete. Every field but the function's name and body is the canonical one, and so is
+// proconfig: the body qualifies every relation and operator instead of pinning a
+// search_path, because the manifest records only whether proconfig is NULL.
+func recordingFrameGuardDefinition() guardDefinition {
+	def := canonicalGuardDefinition()
+	def.Function.Name = dialect.RecordingFrameGuardFn
+	def.Function.Src = dialect.RecordingFrameGuardBody
+	return def
+}
+
+// guardDefinitionFor is the definition an edition declares for one relation's guard.
+//
+// It depends on the epoch for exactly one relation: recording_frame keeps the shared
+// block-mutation guard in every edition without DR and carries its own guard in every
+// edition with it. Every other relation, in every edition, is canonicalGuardDefinition,
+// so every manifest of editions 1-28 is byte-identical to what it was before DR existed.
+func guardDefinitionFor(table string, epoch int64) guardDefinition {
+	if table == dialect.RecordingFrameTable {
+		if membership, ok := guardEditionMembershipForEpoch(epoch); ok && membership.has(guardDeltaRecordingRelease) {
+			return recordingFrameGuardDefinition()
+		}
+	}
+	return canonicalGuardDefinition()
+}
+
 // buildGuardManifest derives this edition's manifest from the tables the registry
 // declares append-only.
 //
@@ -543,6 +575,10 @@ func guardManifestEpochForCensus(tables []string) (int64, error) {
 	// one whose absence decides the edition.
 	for i := len(guardEditionDeltaOrder) - 1; i >= 0; i-- {
 		d := guardEditionDeltaOrder[i]
+		if d == guardDeltaRecordingRelease {
+			// DR adds no relation; it is decided below, once DA is.
+			continue
+		}
 		if d == guardDeltaDirectory {
 			// See the note above: D2 completeness is requireCompleteGuardEdition's.
 			complete[d] = len(present[d]) > 0
@@ -555,6 +591,15 @@ func guardManifestEpochForCensus(tables []string) (int64, error) {
 			return 0, partialGuardEpochCensusError(d, present[d], required)
 		default:
 			complete[d] = true
+		}
+	}
+	// DR is carried by every census that holds recording_frame over the access-evidence
+	// delta: this build guards that relation with its own guard. A census without
+	// recording_frame (core alone) keeps its edition, and so does one before DA, which no
+	// current build produces.
+	for _, table := range tables {
+		if table == dialect.RecordingFrameTable && complete[guardDeltaAccessEvidence] {
+			complete[guardDeltaRecordingRelease] = true
 		}
 	}
 	if complete[guardDeltaProtocol] && !complete[guardDeltaCommunication] {
@@ -612,13 +657,11 @@ func buildGuardManifestAtEpoch(tables []string, epoch int64) (guardManifest, err
 		return guardManifest{}, fmt.Errorf("sqlstore: guard manifest declares code epoch %d, which is outside 1..%d",
 			m.CodeEpoch, guardEpochMax)
 	}
-	def := canonicalGuardDefinition()
-
 	seen := make(map[guardKey]bool, len(tables))
 	// One shared function, one footprint. The map is keyed by the function's IDENTITY and
 	// holds its DEFINITION digest, so two entries naming the same function with different
 	// bytes are refused rather than the second silently winning.
-	fnDigests := make(map[string][32]byte, 1)
+	fnDigests := make(map[string][32]byte, 2)
 
 	for _, table := range tables {
 		if strings.TrimSpace(table) == "" {
@@ -638,8 +681,9 @@ func buildGuardManifestAtEpoch(tables []string, epoch int64) (guardManifest, err
 			Producer: guardProducerEngine,
 			// The relation and trigger halves are per-entry only in their names, which
 			// live in Key; the structural fields are identical across the edition because
-			// one dialect emits them all.
-			Definition: def,
+			// one dialect emits them all. The function is the shared one except for the
+			// recording frame from DR on (guardDefinitionFor).
+			Definition: guardDefinitionFor(table, epoch),
 			// EVERY evidence guard of this edition wants ALWAYS. Certified on 15.18: a
 			// guard left at 'O' let a publisher UPDATE apply on a logical-replication
 			// subscriber with ZERO errors — the evidence mutated in silence — while 'A'
@@ -685,11 +729,21 @@ func buildGuardManifestAtEpoch(tables []string, epoch int64) (guardManifest, err
 }
 
 // guardManifestEdge is the only forward edition transition this binary can authorize.
-// Additions are sorted in target-manifest order.
+// Additions and Reshapes are sorted in target-manifest order.
 type guardManifestEdge struct {
 	From      guardManifest
 	To        guardManifest
 	Additions []guardSpec
+	// Reshapes is nonempty only on a DR edge: the carried entries whose guard the edge
+	// replaces, with both ends.
+	Reshapes []guardSpecReshape
+}
+
+// guardSpecReshape is one carried entry a reshape edge changes: the guard the predecessor
+// declares and the guard the target declares, for the same key.
+type guardSpecReshape struct {
+	From guardSpec
+	To   guardSpec
 }
 
 func (e guardManifestEdge) authorizes(format, epoch int64, digest [32]byte) bool {
@@ -740,7 +794,8 @@ func missingGuardTablesForEpoch(current guardManifest, epoch int64) []string {
 	}
 	var missing []string
 	for _, delta := range guardEditionDeltasOfEpoch(epoch) {
-		for _, table := range guardEditionDeltaTables(delta) {
+		tables := append(append([]string(nil), guardEditionDeltaTables(delta)...), guardEditionDeltaReshapedTables(delta)...)
+		for _, table := range tables {
 			if !present[table] {
 				missing = append(missing, table)
 			}

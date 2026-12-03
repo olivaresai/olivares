@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,7 +25,7 @@ func TestSessionViewSaysWhyTheToolRetriesOnce(t *testing.T) {
 	for attempt := 1; attempt <= 10; attempt++ {
 		v.render(retry(attempt, 401, "authentication_failed"))
 	}
-	want := "✗ Claude Code's provider refused its credential (HTTP 401). Replace the API key in AI tools › Providers, " +
+	want := "[fail] Claude Code's provider refused its credential (HTTP 401). Replace the API key in AI › Providers, " +
 		"or sign it in: olivares tool login claude\n"
 	if got := b.String(); got != want {
 		t.Fatalf("refused key =\n%q\nwant one line\n%q", got, want)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -36,32 +36,32 @@ import (
 // make different engines' decisions indistinguishable in the ledger, which
 // TestLedgerActionIsCodexNotClaude prevents.
 
-// hookFact es la vista NEUTRA de una llamada gobernada y su respuesta. Existe porque cada motor
-// tiene su propio paquete de sesión con sus propios tipos, y el núcleo de evidencia no puede
-// depender de ninguno de los dos sin arrastrar al otro.
+// hookFact is the NEUTRAL view of a governed call and its response. It exists because each engine
+// has its own session package with its own types, and the evidence core cannot
+// depend on either without dragging in the other.
 //
-// Los campos que un motor no tenga van vacíos, y eso es correcto: el hash es de longitud
-// prefijada, así que un campo ausente no puede confundirse con otro corrido.
+// Fields an engine does not have are left empty, and that is correct: the hash is length-
+// prefixed, so an absent field cannot be confused with another shifted one.
 type engineFact struct {
 	Event string
 	Tool  string
-	// Discriminator distingue dos llamadas del MISMO evento en la MISMA sesión, y va SÓLO en la
-	// clave de operación. Es el id de llamada del motor cuando lo hay, y el digest del payload
-	// cuando no — los eventos de ciclo de vida no traen id, y un fallback más pobre colapsaría
-	// todos los arranques de una sesión en una sola clave.
+	// Discriminator tells two calls of the SAME event in the SAME session apart, and goes ONLY in the
+	// operation key. It is the engine's call id when there is one, and the payload digest
+	// when there is not — lifecycle events carry no id, and a poorer fallback would collapse
+	// all the starts of a session into a single key.
 	Discriminator string
-	// CallID es el id de llamada CRUDO, sin el fallback, y va sólo en el hash de PETICIÓN.
+	// CallID is the RAW call id, without the fallback, and goes only in the REQUEST hash.
 	//
-	// ⛔ Son dos campos y no uno a propósito. El original usa el valor CON fallback para la
-	//    clave de operación y el valor SIN fallback para describir la petición, y confundirlos
-	//    cambia los digests de todos los eventos de ciclo de vida —los que no traen id— sin que
-	//    ninguna prueba de forma lo note: seguirían siendo hashes válidos, sólo que otros. Un
-	//    registro cuyos digests cambian de valor sin cambiar de significado rompe la detección
-	//    de rebind hacia atrás.
+	// ⛔ They are two fields and not one on purpose. The original uses the value WITH fallback for the
+	//    operation key and the value WITHOUT fallback to describe the request, and confusing them
+	//    changes the digests of all lifecycle events —the ones that carry no id— without
+	//    any shape test noticing: they would still be valid hashes, just different ones. A
+	//    record whose digests change value without changing meaning breaks backward
+	//    rebind detection.
 	CallID string
-	// ExternalSessionID es el id del motor, NO el sid resuelto. Va así a propósito: los merges
-	// de identidad son explícitos y auditados, y tras uno el mismo alias resuelve al GANADOR;
-	// clavar la clave en el sid daría dos ids a un mismo hecho a través de un merge.
+	// ExternalSessionID is the engine's id, NOT the resolved sid. It is so on purpose: identity merges
+	// are explicit and audited, and after one the same alias resolves to the WINNER;
+	// keying on the sid would give one fact two ids across a merge.
 	ExternalSessionID string
 	ResourceKind      string
 	ResourceRef       string
@@ -74,16 +74,16 @@ type engineFact struct {
 	PolicyVersion     string
 }
 
-// engineEvidenceBinding deriva el par {OperationID, EffectDigest}.
+// engineEvidenceBinding derives the {OperationID, EffectDigest} pair.
 //
-// OperationID identifica QUÉ acto gobernado es esto; EffectDigest describe QUÉ se hizo al
-// respecto. El almacén lo exige: la misma operación con otro efecto es un `ErrEvidenceRebind` y
-// no una segunda entrada silenciosa. Por eso el OperationID no lleva NINGUNA parte del resultado.
+// OperationID identifies WHICH governed act this is; EffectDigest describes WHAT was done about
+// it. The store demands it: the same operation with another effect is an `ErrEvidenceRebind` and
+// not a second silent entry. That is why the OperationID carries NO part of the outcome.
 //
-// El EffectDigest deliberadamente NO lleva el sid resuelto: ése es nuestro nombre interno de la
-// sesión y SE MUEVE cuando dos identidades se fusionan; un digest que se moviera con él haría que
-// el reintento de un ALLOW legítimo tras un merge se leyera como rebind, y la regla de
-// «allow sin recibo se degrada» fabricaría un DENY a partir de un evento de contabilidad.
+// The EffectDigest deliberately does NOT carry the resolved sid: that is our internal name for the
+// session and it MOVES when two identities merge; a digest that moved with it would make
+// the retry of a legitimate ALLOW after a merge read as a rebind, and the rule
+// «an allow without a receipt is downgraded» would manufacture a DENY out of an accounting event.
 func engineEvidenceBinding(p hookGovernanceProfile, tenant model.TenantID, f engineFact, actor actorRef, role string) sdk.EvidenceBinding {
 	alias := p.Provider + ":" + f.ExternalSessionID
 	op := engineHash(p.OperationDomain, tenant.String(), alias, f.Event, f.Discriminator, role)
@@ -100,9 +100,9 @@ func engineEvidenceBinding(p hookGovernanceProfile, tenant model.TenantID, f eng
 	}
 }
 
-// engineLedgerAction es el verbo del registro: «<raíz>.<veredicto>». La raíz va por motor para que
-// dos motores nunca escriban la misma acción. Un veredicto vacío se trata como DENY: no saber lo
-// que se decidió no puede registrarse como un permiso.
+// engineLedgerAction is the record's verb: «<root>.<verdict>». The root goes per engine so that
+// two engines never write the same action. An empty verdict is treated as DENY: not knowing
+// what was decided cannot be recorded as a permit.
 func engineLedgerAction(p hookGovernanceProfile, verdict, denyName string) string {
 	if verdict == "" {
 		verdict = denyName
@@ -110,7 +110,7 @@ func engineLedgerAction(p hookGovernanceProfile, verdict, denyName string) strin
 	return p.ActionRoot + "." + verdict
 }
 
-// engineHash lleva la longitud delante para que ("ab","c") y ("a","bc") no puedan producir el mismo
+// engineHash puts the length first so that ("ab","c") and ("a","bc") cannot produce the same
 // digest.
 func engineHash(parts ...string) string {
 	h := sha256.New()
@@ -120,9 +120,9 @@ func engineHash(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// engineClassifyStoreFault mapea un error de transacción sobre la taxonomía de fallos de evidencia.
-// Un error NO reconocido no es «sin fallo»: se clasifica como fallo de escritura, de modo que el
-// recibo rechace en vez de suponer que el registro está bien.
+// engineClassifyStoreFault maps a transaction error onto the evidence-fault taxonomy.
+// An UNRECOGNIZED error is not «no fault»: it is classified as a write fault, so that the
+// receipt rejects instead of assuming the record is fine.
 func engineClassifyStoreFault(err error) sdk.EvidenceFault {
 	switch {
 	case err == nil:

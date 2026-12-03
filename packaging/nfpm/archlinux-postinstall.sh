@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -91,6 +91,24 @@ if [ "$dir_uid" != "$olivares_uid" ]; then
   echo "error: data dir is not owned by olivares (dir=$dir_uid want=$olivares_uid)" >&2
   exit 1
 fi
+# The env file is not a file of the package: nFPM's .MTREE records no owner, so pacman
+# -Qkk, the check the install message names, compares every packaged file with
+# root:root, and the olivares group's id differs on every machine. The package ships the
+# example and this scriptlet makes the file when it is absent, as the APK's does. An
+# upgrade from a package that still owned it: pacman removed it, keeping an edited one
+# as olivares.env.pacsave, and that edited file is put back, never the example over it.
+olivares_env_saved=false
+if [ ! -e /etc/olivares/olivares.env ] && [ ! -L /etc/olivares/olivares.env ]; then
+  mkdir -p /etc/olivares
+  if [ "$#" -ge 2 ] && [ -f /etc/olivares/olivares.env.pacsave ] && [ ! -L /etc/olivares/olivares.env.pacsave ]; then
+    mv /etc/olivares/olivares.env.pacsave /etc/olivares/olivares.env ||
+      refuse env-file-restore-failed "cannot move /etc/olivares/olivares.env.pacsave back to /etc/olivares/olivares.env"
+    olivares_env_saved=true
+  else
+    ( umask 027; cp /usr/share/olivares/olivares.env.example /etc/olivares/olivares.env ) ||
+      refuse env-file-create-failed "cannot create /etc/olivares/olivares.env from /usr/share/olivares/olivares.env.example"
+  fi
+fi
 # The env file carries the listen, TLS and DSN flags: root:olivares, closed to other
 # users, as install-service.sh sets it and doctor requires. The package manager keeps an
 # operator-edited file on upgrade with its old mode (0644 in the 26.x packages): its content
@@ -167,13 +185,17 @@ Olivares AI upgraded from $2 to $1.
 The package does not restart the service. If it is running, restart it:
   sudo systemctl restart olivares
 EOF
+  if [ "$olivares_env_saved" = true ]; then
+    echo "Your edited /etc/olivares/olivares.env is in place again (pacman had saved it as olivares.env.pacsave)."
+  fi
 else
   cat <<'EOF'
 Olivares AI installed.
   1. Review /etc/olivares/olivares.env.
   2. Start it:   sudo systemctl enable --now olivares
-  3. First-boot setup token is printed to the journal:  journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+  3. One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 The package does not enable or start the service.
-Docs: https://github.com/olivaresai/olivares  ·  verify a release: scripts/verify-release.sh
+Docs: https://docs.olivares.ai  ·  verify a release: https://docs.olivares.ai/how-to/verify-a-release/
+  Check the installed files: sudo pacman -Qkk olivares
 EOF
 fi

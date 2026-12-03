@@ -1,7 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test, type Page } from '@playwright/test'
+// The engine's tool table (GET /v1/m/sessions/tools), held to the engine by
+// modules/sessions/tools_api_test.go.
+import engineTools from '../src/features/agentops/engine-tools.fixture.json' with { type: 'json' }
 
 const requested = '/settings?tab=profile&from=chunk-recovery'
 
@@ -29,6 +32,10 @@ async function failShell(page: Page, signedIn = false) {
             }
           : { status: 401, json: { error: { code: 'unauthorized' } } },
       )
+    } else if (path === '/v1/m/sessions/tools') {
+      // The signed-in shell paints only once it holds the engine's tool table
+      // (layout/app-layout.tsx): it is the shell's own read, not a decoration.
+      await route.fulfill({ json: engineTools })
     } else if (path === '/v1/auth/whoami') {
       await route.fulfill({
         json: {

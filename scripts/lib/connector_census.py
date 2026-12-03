@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Count connector capabilities separately from contract and helper libraries."""
@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 CONTRACT_LIB_DIRS = frozenset({
-    "contentsource", "datasourceacl", "identitysource", "internal", "modelprovider",
+    "contentsource", "identitysource", "internal", "modelprovider",
     "modelrouter", "redact", "secretref", "shared", "siemsink", "threatfeed",
     "vectorindex", "voice",
 })

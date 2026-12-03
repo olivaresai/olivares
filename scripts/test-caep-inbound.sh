@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,10 +14,22 @@ bad() { printf 'FAIL %s\n' "$1" >&2; fail=$((fail+1)); }
 
 stage() {
   rm -rf "$TMP/tree"
-  for path in core/auth/caep_events.go core/auth/caep_noenterprise.go core/api/handlers_identity_noenterprise.go cmd/olivares/caeptransmitgate.go; do
+  for path in core/auth/caep_events.go core/auth/caep_noenterprise.go core/api/handlers_identity_noenterprise.go; do
     mkdir -p "$TMP/tree/$(dirname "$path")"
     cp "$ROOT/$path" "$TMP/tree/$path"
   done
+  # export-closure: hub-only cmd/olivares/caeptransmitgate.go — licensed CAEP transmitter seam withheld from the Community export
+  if [ -f "$ROOT/cmd/olivares/caeptransmitgate.go" ]; then
+    mkdir -p "$TMP/tree/cmd/olivares"
+    cp "$ROOT/cmd/olivares/caeptransmitgate.go" "$TMP/tree/cmd/olivares/caeptransmitgate.go"
+  elif [ ! -f "$ROOT/.olivares-public-export" ]; then
+    echo "test-caep-inbound: missing cmd/olivares/caeptransmitgate.go outside curated public export" >&2
+    return 2
+  fi
+  if [ -f "$ROOT/cmd/olivares/edition_caeptransmit_noenterprise.go" ]; then
+    mkdir -p "$TMP/tree/cmd/olivares"
+    cp "$ROOT/cmd/olivares/edition_caeptransmit_noenterprise.go" "$TMP/tree/cmd/olivares/edition_caeptransmit_noenterprise.go"
+  fi
   mkdir -p "$TMP/tree/scripts"
   cp "$CHECK" "$TMP/tree/scripts/"
 }

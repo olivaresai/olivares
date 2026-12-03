@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -197,9 +197,9 @@ func TestCopyFilePreserveStagesUniquelyAndPreservesMode(t *testing.T) {
 // two surviving backups. Restore the seconds-only name in atomicSwap and this fails with
 // one backup where two are expected.
 func TestAtomicSwapKeepsBothBackupsWithinOneSecond(t *testing.T) {
-	v1 := buildStub(t, "26.700")
-	v2 := buildStub(t, "26.800")
-	v3 := buildStub(t, "26.900")
+	v1 := buildStub(t, "1.7.0")
+	v2 := buildStub(t, "1.8.0")
+	v3 := buildStub(t, "1.9.0")
 	target := writeTarget(t, v1)
 
 	b1, _, err := atomicSwap(target, v2)
@@ -218,10 +218,10 @@ func TestAtomicSwapKeepsBothBackupsWithinOneSecond(t *testing.T) {
 		t.Fatalf("two swaps must leave two backups; got %d: %v", len(all), all)
 	}
 	// And each backup must be the binary it replaced — the point of keeping them.
-	if got := runsVersionMode(t, b1); !strings.Contains(got, "26.700") {
+	if got := runsVersionMode(t, b1); !strings.Contains(got, "1.7.0") {
 		t.Errorf("the first backup should hold the binary the first swap replaced; it reports %q", got)
 	}
-	if got := runsVersionMode(t, b2); !strings.Contains(got, "26.800") {
+	if got := runsVersionMode(t, b2); !strings.Contains(got, "1.8.0") {
 		t.Errorf("the second backup should hold the binary the second swap replaced; it reports %q", got)
 	}
 }
@@ -231,9 +231,9 @@ func TestAtomicSwapKeepsBothBackupsWithinOneSecond(t *testing.T) {
 // if runUpgrade never called it. Here the lock is held from outside and the REAL command
 // is run.
 func TestUpgradeRefusesWhileAnotherAgentHoldsTheLock(t *testing.T) {
-	oldBin := buildStub(t, "26.700")
-	newBin := buildStub(t, "26.800")
-	f := newUpdFixture(t, "26.800", "", newBin)
+	oldBin := buildStub(t, "1.7.0")
+	newBin := buildStub(t, "1.8.0")
+	f := newUpdFixture(t, "1.8.0", "", newBin)
 	target := writeTarget(t, oldBin)
 
 	rel, err := lockUpgradeTarget(target)
@@ -251,7 +251,7 @@ func TestUpgradeRefusesWhileAnotherAgentHoldsTheLock(t *testing.T) {
 		t.Errorf("a busy target must exit Conflict (%d) so an unattended caller can tell it apart from a real failure; got %d (%v)", exitcode.Conflict, got, err)
 	}
 	// Nothing was installed and nothing was backed up.
-	if got := runsVersion(t, target); !strings.Contains(got, "26.700") {
+	if got := runsVersion(t, target); !strings.Contains(got, "1.7.0") {
 		t.Errorf("the target must be untouched; it reports %q\noutput:\n%s", got, out)
 	}
 	if b, _ := filepath.Glob(target + ".bak-*"); len(b) != 0 {
@@ -342,11 +342,11 @@ func TestRefuseIfTargetMovedBothDirections(t *testing.T) {
 // from under it while the download is in flight. It proves the check is WIRED, not merely
 // present, which is the difference the house rule is about.
 func TestUpgradeRefusesWhenTheTargetIsReplacedMidDownload(t *testing.T) {
-	oldBin := buildStub(t, "26.700")
-	newBin := buildStub(t, "26.800")
-	intruder := buildStub(t, "26.600")
+	oldBin := buildStub(t, "1.7.0")
+	newBin := buildStub(t, "1.8.0")
+	intruder := buildStub(t, "1.6.0")
 
-	f := newUpdFixture(t, "26.800", "", newBin)
+	f := newUpdFixture(t, "1.8.0", "", newBin)
 	target := writeTarget(t, oldBin)
 
 	// The interposition: something else replaces the binary between the reading the
@@ -384,7 +384,7 @@ func TestUpgradeRefusesWhenTheTargetIsReplacedMidDownload(t *testing.T) {
 	}
 	// AND IT MUST NOT HAVE SWAPPED. A refusal that still installed is worse than no
 	// refusal, because the message says the opposite of what happened.
-	if got := runsVersion(t, target); !strings.Contains(got, "26.600") {
+	if got := runsVersion(t, target); !strings.Contains(got, "1.6.0") {
 		t.Errorf("the intruder's binary must still be in place, untouched by the refusal; target reports %q", got)
 	}
 	// No backup was taken either: the swap never started.
@@ -397,10 +397,10 @@ func TestUpgradeRefusesWhenTheTargetIsReplacedMidDownload(t *testing.T) {
 // end-to-end case: the same command, the same fixture, no interposition. Without it, a
 // pre-swap check that refused every upgrade would pass the test above.
 func TestUpgradeStillInstallsWhenNothingTouchesTheTarget(t *testing.T) {
-	oldBin := buildStub(t, "26.700")
-	newBin := buildStub(t, "26.800")
+	oldBin := buildStub(t, "1.7.0")
+	newBin := buildStub(t, "1.8.0")
 
-	f := newUpdFixture(t, "26.800", "", newBin)
+	f := newUpdFixture(t, "1.8.0", "", newBin)
 	target := writeTarget(t, oldBin)
 
 	out, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,
@@ -408,7 +408,7 @@ func TestUpgradeStillInstallsWhenNothingTouchesTheTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an undisturbed upgrade must still install: %v\noutput:\n%s", err, out)
 	}
-	if got := runsVersion(t, target); !strings.Contains(got, "26.800") {
+	if got := runsVersion(t, target); !strings.Contains(got, "1.8.0") {
 		t.Fatalf("the new binary should be installed; target reports %q", got)
 	}
 	// Exactly one backup, and it must be the previous binary — the property the unique
@@ -417,7 +417,7 @@ func TestUpgradeStillInstallsWhenNothingTouchesTheTarget(t *testing.T) {
 	if len(b) != 1 {
 		t.Fatalf("expected exactly one backup, got %v", b)
 	}
-	if got := runsVersion(t, b[0]); !strings.Contains(got, "26.700") {
+	if got := runsVersion(t, b[0]); !strings.Contains(got, "1.7.0") {
 		t.Errorf("the backup must be the binary that was replaced; it reports %q", got)
 	}
 	// The lock was released, so a subsequent run is not locked out by our own leftover.

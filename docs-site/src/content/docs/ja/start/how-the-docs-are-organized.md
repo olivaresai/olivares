@@ -19,8 +19,8 @@ Diátaxis は、技術文書が 4 つの異なるニーズに応えること、�
 
 何がどこにあるかの簡単なマップ:
 
-- **チュートリアル** — 学習パス: [ゼロから read/write アクセスグラフまで](/ja/tutorials/zero-to-graph/)、
-  および実際のシナリオごとの入門 —
+- **チュートリアル**（学習パス: [ゼロから最初のセッションまで](/ja/tutorials/zero-to-graph/)、
+  および実際のシナリオごとの入門）
   [シングルノード](/ja/tutorials/getting-started/single-node/)、
   [Docker Compose](/ja/tutorials/getting-started/docker-compose/)、
   [Kubernetes](/ja/tutorials/getting-started/kubernetes/)、
@@ -31,11 +31,11 @@ Diátaxis は、技術文書が 4 つの異なるニーズに応えること、�
   [トラブルシューティング](/ja/how-to/troubleshooting/)）、
   [コネクタ別ガイド](/ja/how-to/connectors/pgaudit/)（pgAudit、CloudTrail、eBPF、
   Claude Code、MCP、アイデンティティ）、そしてガバナンスレシピの
-  [クックブック](/ja/how-to/cookbook/deny-closed-policies/)（deny-closed ポリシー、予算、承認、
-  ドリフトトリアージ、kill switch、SIEM プッシュ）。
-- **リファレンス** — [REST API](/reference/api/)（製品自身の OpenAPI 3.1 コントラクトから
+  [クックブック](/ja/how-to/cookbook/deny-closed-policies/)（deny-closed ポリシー、承認、kill switch。
+  ドリフトトリアージは Olivares AI Engineer、予算と SIEM プッシュは Olivares AI Business に含まれます）。
+- **リファレンス**: [REST API](/reference/api/)（製品自身の OpenAPI 3.1 コントラクトから
   レンダリング）、[API 安定性ポリシー](/ja/reference/api-stability/)、
-  [イベントバス](/ja/reference/events/)（AsyncAPI 3.0 コントラクト）、
+  イベントバス (Olivares AI Engineer)（AsyncAPI 3.0 コントラクト）、
   [モジュールカタログ](/ja/reference/modules/overview/)、
   [CLI](/ja/reference/cli/) と[構成](/ja/reference/configuration/)。
 - **解説** — [アーキテクチャ](/ja/explanation/architecture/overview/)、
@@ -51,8 +51,8 @@ Diátaxis は、技術文書が 4 つの異なるニーズに応えること、�
 - **バージョン管理。** ドキュメントはバージョン管理されています。新しい製品バージョンが
   出荷されると、前のバージョンのドキュメントは保存されます。バージョンセレクターは上部バーに
   あります。
-- **限界について誠実。** 機能が設計段階、v1 以降、または単に未構築の場合、ドキュメントは
-  はっきりそう述べます。[誠実さと限界](/ja/start/honesty-and-limits/)を参照してください。
+- **限界を明示。** 機能が設計段階、v1 以降、または単に未構築の場合、ドキュメントは
+  はっきりそう述べます。[限界](/ja/start/honesty-and-limits/)を参照してください。
   チュートリアルとハウツーのコマンドは**書かれたとおりに実行できる**ことを意図しています。
 - **言語。** 正規のドキュメントは英語です。スペイン語、簡体字中国語、ロシア語、日本語、
   ドイツ語、フランス語の翻訳が利用可能です（機械翻訳であり、英語が正典です。まだ翻訳されて

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -7,7 +7,7 @@
 # A visible command must appear in commandGroups, each help group must name an existing
 # command, and config_registry.go must register every environment key this package reads.
 #
-# `cmd_s438_test.go` already had `TestEveryVisibleCommandIsGrouped` (“visible command %q
+# `cmd_exitcode_completion_test.go` already had `TestEveryVisibleCommandIsGrouped` (“visible command %q
 # has no help group — add it to commandGroups”); `commandgroups_test.go` checked the
 # reverse direction. Still, visible `grok-hook` reached main without a group on
 # 2026-08-19. Like the wired but unoffered `connectors/grok`, those tests ran only in
@@ -36,13 +36,13 @@ PRUEBAS="TestEveryVisibleCommandIsGrouped|TestCadaGrupoDeAyudaNombraUnComandoQue
 output="$(go test -run "$PRUEBAS" -count=1 -v . 2>&1)"
 rc=$?
 
-# ── El control positivo, ANTES de mirar el rc ────────────────────────────────────────────
-# Cada prueba, por su nombre. Un `-run` que no casa nada, un paquete que no compila con el filtro
-# puesto, o una prueba renombrada salen todos por aquí y NUNCA por 0.
+# ── The positive control, BEFORE looking at the rc ────────────────────────────────────────
+# Each test, by name. A `-run` that matches nothing, a package that does not compile with the filter
+# applied, or a renamed test all come out through here and NEVER through 0.
 #
-# La comprobación va con here-string y no con tubería: bajo `pipefail`, `printf | grep -q` devuelve
-# **141 EN ÉXITO** porque `grep -q` cierra su entrada al primer acierto y `printf` recibe SIGPIPE.
-# El caso que ACIERTA se leería como fallo. Es la trampa que `lint:sigpipe-booleans` vigila.
+# The check uses a here-string and not a pipe: under `pipefail`, `printf | grep -q` returns
+# **141 ON SUCCESS** because `grep -q` closes its input at the first hit and `printf` receives SIGPIPE.
+# The case that SUCCEEDS would be read as a failure. It is the trap that `lint:sigpipe-booleans` watches.
 missing_inputs=""
 for t in TestEveryVisibleCommandIsGrouped TestCadaGrupoDeAyudaNombraUnComandoQueExiste TestConfigRegistryCoversEveryEnvKeyThisPackageReads; do
 	grep -qE "^(--- )?(PASS|FAIL): +${t}\b" <<<"$output" || missing_inputs="${missing_inputs} ${t}"

@@ -1,46 +1,34 @@
-# Views the capture run leaves out: their published image stays as it is until the view passes the shutter
-# checks (no error, no empty page, no raw markdown or placeholder, no release number, no date, no harness name;
-# web/e2e/capture-target.ts). Dates are masked before the shot, then checked. The demo dataset
-# (scripts/seed-demo-dataset.py) fills what an API seeder can; what is left needs a connector, a credential, an
-# edition or a product fix, and each line says which.
-# Format: <view id> <#issue that owns the retake> <why, in a few words>
-# The owner is the issue whose scope covers the cause: the demo dataset, the sessions fixes, or the capture
-# harness itself. scripts/test-docs-captures-held.sh checks the format, that the view exists, that it is
-# published in both themes or in neither, and that no two published captures share their bytes.
-# Delete the line when the retake lands.
+# Each capture hold records the view and UTC date | decision maker | reason.
+# The release run prints each decision and requires a current take for every reference.
 
-communications-protocol-bindings #1965 a live binding requires reconciliation against a reachable peer; the offline draft specification is UNKNOWN and proves no live instance
-stored-budgets #1850 FinOps is a Business capability: the Community build serves this page empty
-compliance #1850 frameworks are a Business capability: no evidence package is sealed on Community
-agentcore-export #1850 AgentCore export is not configured for the demo tenant, so no plan is computed
-git-publication #1850 a publication target needs an approved Git host connector and a credential
-provider-bindings #1850 a source binding needs an applied source revision from a running connector source
-eventing #1850 the engine resolves a webhook destination when a subscription is authored, so an offline demo creates none; the compatibility error no longer shows on a fresh install
-voice #1850 a voice session needs a voice-capable provider that the offline demo lacks
-sandbox #1850 scenario runs need a sandbox executor that the demo estate does not provide
-console-bindings #1850 needs a chosen source and posture requests that the dataset does not create
-sourceDiff #1897 a comparison is read live from a running GitHub or GitLab source: the offline demo has none, so the page shows its blank form and "A source is required"
-models #1897 the Anthropic and OpenAI model lists need a provider team key and the vendor API: the offline demo's reads fail, so the page shows "team key could not be read" and Failed rows
-rate-limits #1850 shows only provider-unavailable panels: the Admin API connector is not wired
-dashboards #2265 retake after #2268: the Active agents card now counts the Working set the Sessions view lists; eight one-event adoption sessions still read working until #2272; judged on the 1440px capture
-session-viewer #1843 published image predates #1784/#1785; needs a real signed-in vendor session, not the demo runtime
-permissions #1966 passes the shutter checks; the repeated "This request does not include what will run." note is fixed in #2269 (shown once, only where a command is expected), so the retake waits for the next capture run
-setup #1844 the first-boot hint prints raw backticks around its commands
-sessions #1843 published image predates #1784/#1785; needs a real signed-in vendor session, not the demo runtime
-agentops #2265 retake after #2268: the seed names ten sessions of three engines and the adoption plane adds eight untitled ones, not 48, which read working until #2272; judged on the 1440px capture
-workspace #2668 the Billing workspace is seeded, but the scope-switcher pick leaves the capture on "No workspace selected": the view needs the selection to stick before it is published
-communications #2668 #2668 the Billing workspace is seeded now, so the All workspaces switcher exists; the retake needs a capture run, not yet taken
-communications-inbox #2668 #2668 the Billing workspace is seeded now, so the All workspaces switcher exists; the retake needs a capture run, not yet taken
-communications-administration #2668 #2668 the Billing workspace is seeded now, so the All workspaces switcher exists; the retake needs a capture run, not yet taken
-communications-handoffs #2668 #2668 the Billing workspace is seeded now, so the All workspaces switcher exists; the retake needs a capture run, not yet taken
-capabilities #1897 the MCP servers tab cannot be seeded through the API (POST 405), so the page shows its empty state
-vault #1897 no seeder writes vault entries, so the page shows its empty state
-retention #1897 no seeder writes a retention schedule, so the page shows No schedule
-model-operations #1897 no seeder writes model operations data, so the first tab shows its empty state
-claude-policy #2672 fleet managed settings are a Business capability: the Community build skips the policy seed
-adoption #1897 no seeder writes the adoption data the view needs, so the page shows its empty state
-adoption-overview #1897 the live telemetry card has no tool table: the dataset writes no per-tool telemetry
-killswitch #1897 the six seeded stops show the role=alert banner, which the shutter reads as an error
-access-map #2915 on a fresh estate the access map is empty: no session produces the access it draws
-access-map-drift #2915 the drift overlay has no drift to draw on the demo estate, so its element is not found
-video-05-edge-honesty #2915 the access map graph is not drawn on the demo estate, so the element the shot frames is not found
+communications-protocol-bindings 2026-10-13 | Fran Olivares | a live binding requires reconciliation against a reachable peer; the offline draft specification is UNKNOWN and proves no live instance
+stored-budgets 2026-10-12 | Fran Olivares | FinOps requires Olivares AI Business. The page is empty in Olivares AI Community
+compliance 2026-10-12 | Fran Olivares | Compliance frameworks require Olivares AI Business. Olivares AI Community does not seal an evidence package
+agentcore-export 2026-10-12 | Fran Olivares | AgentCore export is not configured for the demo tenant, so no plan is computed
+git-publication 2026-10-12 | Fran Olivares | a publication target needs an approved Git host connector and a credential
+provider-bindings 2026-10-12 | Fran Olivares | a source binding needs an applied source revision from a running connector source
+eventing 2026-10-13 | Fran Olivares | the engine resolves a webhook destination when a subscription is authored, so an offline demo creates none; the compatibility error no longer shows on a fresh install
+voice 2026-10-12 | Fran Olivares | a voice session needs a voice-capable provider that the offline demo lacks
+sandbox 2026-10-12 | Fran Olivares | scenario runs need a sandbox executor that the demo estate does not provide
+console-bindings 2026-10-12 | Fran Olivares | needs a chosen source and posture requests that the dataset does not create
+sourceDiff 2026-11-02 | Fran Olivares | a comparison is read live from a running GitHub or GitLab source: the offline demo has none, so the page shows its blank form and "A source is required"
+models 2026-11-02 | Fran Olivares | the Anthropic and OpenAI model lists need a provider team key and the vendor API: the offline demo's reads fail, so the page shows "team key could not be read" and Failed rows
+rate-limits 2026-10-12 | Fran Olivares | shows only provider-unavailable panels: the Admin API connector is not wired
+dashboards 2026-10-16 | Fran Olivares | the Active agents card now counts the Working set the Sessions view lists; eight one-event adoption sessions still read working in the recorded estate; judged on the 1440px capture
+session-viewer 2026-10-12 | Fran Olivares | published image needs a real signed-in vendor session, not the demo runtime
+permissions 2026-10-16 | Fran Olivares | passes the shutter checks; the repeated "This request does not include what will run." note is shown once where a command is expected, so the retake waits for the next capture run
+setup 2026-10-12 | Fran Olivares | the first-boot hint prints raw backticks around its commands
+agentops 2026-10-16 | Fran Olivares | The 1440px capture shows ten named sessions across three engines and eight untitled sessions marked as working. The view needs consistent session data
+workspace 2026-11-04 | Fran Olivares | the Billing workspace is seeded, but the scope-switcher pick leaves the capture on "No workspace selected": the view needs the selection to stick before it is published
+communications 2026-11-04 | Fran Olivares | the Billing workspace is seeded now, so the All workspaces switcher exists; the retake needs a capture run, not yet taken
+communications-inbox 2026-11-04 | Fran Olivares | the Billing workspace is seeded now, so the All workspaces switcher exists; the retake needs a capture run, not yet taken
+communications-administration 2026-11-04 | Fran Olivares | the Billing workspace is seeded now, so the All workspaces switcher exists; the retake needs a capture run, not yet taken
+communications-handoffs 2026-11-04 | Fran Olivares | the Billing workspace is seeded now, so the All workspaces switcher exists; the retake needs a capture run, not yet taken
+vault 2026-10-30 | Fran Olivares | no seeder writes vault entries, so the page shows its empty state
+retention 2026-10-30 | Fran Olivares | no seeder writes a retention schedule, so the page shows No schedule
+model-operations 2026-10-30 | Fran Olivares | no seeder writes model operations data, so the first tab shows its empty state
+adoption 2026-10-30 | Fran Olivares | no seeder writes the adoption data the view needs, so the page shows its empty state
+adoption-overview 2026-10-30 | Fran Olivares | the live telemetry card has no tool table: the dataset writes no per-tool telemetry
+access-map 2026-10-30 | Fran Olivares | on a fresh estate the access map is empty: no session produces the access it draws
+access-map-drift 2026-10-30 | Fran Olivares | the drift overlay has no drift to draw on the demo estate, so its element is not found
+video-05-edge-honesty 2026-10-30 | Fran Olivares | the access map graph is not drawn on the demo estate, so the element the shot frames is not found

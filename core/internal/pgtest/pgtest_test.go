@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -248,7 +248,7 @@ func TestParseDSNNeverLeaksThePassword(t *testing.T) {
 	// A bare % is an invalid URL escape, which is what makes url.Parse fail.
 	dsn := "postgres://postgres:" + secret + "%ZZ@localhost:5432/olivares?sslmode=disable"
 
-	if _, err := url.Parse(dsn); err == nil || !strings.Contains(err.Error(), secret) {
+	if _, err := url.Parse(dsn); err == nil || !strings.Contains(err.Error(), secret) { //nolint:staticcheck // SA1007: the invalid escape is the input under test: url.Parse must fail on it and leak
 		t.Fatalf("precondition: url.Parse must leak the password, else this test proves nothing (err=%v)", err)
 	}
 	_, err := parseDSN(dsn)
@@ -305,7 +305,7 @@ func TestDSNsRedact(t *testing.T) {
 		Admin:     "postgres://olv_tx_x:adminpw@h/olv_t_deadbeef",
 		Superuser: "postgres://postgres:superpw@h/olv_t_deadbeef",
 	}
-	for _, rendered := range []string{fmt.Sprintf("%v", d), fmt.Sprintf("%+v", d), fmt.Sprintf("%#v", d), fmt.Sprintf("%s", d)} {
+	for _, rendered := range []string{fmt.Sprintf("%v", d), fmt.Sprintf("%+v", d), fmt.Sprintf("%#v", d), d.String()} {
 		for _, secret := range []string{"apppw", "adminpw", "superpw"} {
 			if strings.Contains(rendered, secret) {
 				t.Errorf("rendering leaked %q: %s", secret, rendered)
@@ -358,7 +358,7 @@ func TestAppRoleMismatchRefuses(t *testing.T) {
 //
 // That version read the four-server matrix DSN as "this run is a certified leg" and refused a run
 // that carried it without a declaration. The same variable turns on the LOCAL matrix mode that
-// guardmajormatrix_pg_test.go's header documents and that this lane's own resumption brief hands
+// guardmajormatrix_pg_test.go's header documents and that the documented local setup hands
 // out complete, so the refusal broke a versioned workflow — measured, failing in 0.00s under
 // exactly the documented environment.
 //
@@ -386,7 +386,7 @@ func TestTheMajorClaimIsWhatWasDeclaredAndNothingElse(t *testing.T) {
 // TestTheDocumentedLocalMatrixModeStillWorks is the regression for what the first version broke.
 //
 // The four-server DSN alone, with a superuser DSN and no declaration, is the environment the
-// matrix test's header and this lane's resumption brief both publish. It must reach a server, not
+// matrix test's header and the documented local setup both publish. It must reach a server, not
 // a refusal. Asserting it here rather than in sqlstore keeps the property next to the code that
 // decides it.
 func TestTheDocumentedLocalMatrixModeStillWorks(t *testing.T) {
@@ -626,7 +626,7 @@ func TestLockSharedRoleExcludesAConcurrentProvisioner(t *testing.T) {
 		t.Fatal("another session took the provisioning lock while LockSharedRole held it: the two are not on the same key, so a test mutating the cluster-global role still races every package's Provision")
 	}
 
-	// AND THE RELEASE. Bounded retry rather than one shot, for the same reason: another lane
+	// AND THE RELEASE. Bounded retry rather than one shot, for the same reason: another test run
 	// may grab the lock in the instant after ours frees it, and that is correct behavior, not
 	// a leak. A leak is different in kind — it never frees — so a window this wide separates
 	// them: under any real workload the lock is idle between provisions many times over 30 s,

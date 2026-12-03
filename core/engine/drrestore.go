@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,7 +64,7 @@ type RestoreEnrolmentWitness = sqlstore.RestoreEnrolmentWitness
 // other than the control itself. On an empty destination it leaves a database that
 // carries the control and nothing else.
 //
-// Like Open, this adds no behaviour of its own; it is the visibility seam for the
+// Like Open, this adds no behavior of its own; it is the visibility seam for the
 // internal implementation so a composition root outside /core can install a
 // pending control without reaching into an internal package.
 func InstallPendingRestoreControl(ctx context.Context, cfg store.Config, spec PendingRestoreSpec) (RestoreControlReport, error) {
@@ -87,7 +87,7 @@ func ReadRestoreControl(ctx context.Context, cfg store.Config) (RestoreControlRe
 // between a refusal and an ordinary boot.
 //
 // The witness is a closed value with no field that can loosen anything: Open's own
-// behaviour is exactly OpenWithRestoreWitness with the zero witness, and passing a
+// behavior is exactly OpenWithRestoreWitness with the zero witness, and passing a
 // witness can only turn an absent control into a refusal or add a custody
 // comparison. It is never a bypass, and there is deliberately no counterpart that
 // suppresses the fence.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -80,6 +80,13 @@ func lineageWorkspaceTreeGuardsRecorded(ctx context.Context, tx *sql.Tx, dia dia
 // lineageGuardObjectsRecorded is the guard edition the tracker names: what a boot
 // must find installed.
 func lineageGuardObjectsRecorded(ctx context.Context, tx *sql.Tx, dia dialect.Dialect) ([]lineageSQLObject, error) {
+	definer, err := lineageGuardVersionRecorded(ctx, tx, dia, lineageDefinerPathGuardVersion, lineageDefinerPathGuardName)
+	if err != nil {
+		return nil, err
+	}
+	if definer {
+		return lineageDefinerPathGuardObjects(dia), nil
+	}
 	recorded, err := lineageWorkspaceTreeGuardsRecorded(ctx, tx, dia)
 	if err != nil {
 		return nil, err
@@ -206,7 +213,11 @@ func reconcileLineageGuardsForWorkspaceTree(ctx context.Context, db dialect.Exec
 	if !ready {
 		return lineageUnavailable("edition 2 guards are not ready", nil)
 	}
-	objects := lineageWorkspaceTreeGuardObjects(dia)
+	// Edition 2 or, once recorded, edition 3 (lineage_definer_path.go).
+	objects, err := lineageGuardObjectsRecorded(ctx, tx, dia)
+	if err != nil {
+		return err
+	}
 	for _, object := range objects {
 		present, err := verifyLineageGuard(ctx, tx, dia, object)
 		if err != nil || !present {

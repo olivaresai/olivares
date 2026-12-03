@@ -2,9 +2,9 @@
 title: "Mit Prometheus überwachen (SLOs, Metriken, Alerts)"
 description: >-
   Scrapen Sie das /metrics der Engine, übernehmen Sie die veröffentlichten
-  SLO-Ziele und laden Sie die mitgelieferten Burn-Rate-Alert-Regeln — dieselben
+  SLO-Ziele und laden Sie die mitgelieferten Burn-Rate-Alert-Regeln: dieselben
   SLIs, auf die sich die Runbooks des Produkts selbst stützen, mit den
-  Single-Writer-Zahlen ehrlich benannt.
+  Single-Writer-Zahlen so benannt, wie sie sind.
 ---
 
 Die Engine stellt auf dem HTTP-Listener drei operative Endpunkte bereit, alle
@@ -12,8 +12,8 @@ probe-freundlich:
 
 | Endpunkt | Auth | Zweck |
 |---|---|---|
-| `/livez` | keine | Prozess-Liveness — **keine Abhängigkeitsprüfungen**, sodass ein Store-Ausfall nie eine Neustart-Schleife auslöst |
-| `/readyz` | keine | Readiness — Store-Ping (und HA-Leadership): `200 {"status":"ok","store":"up","leader":true,…}`, `503 {"status":"unavailable","store":"down"}`, oder `503 {"status":"standby",…,"leader":false}` auf einem HA-Standby |
+| `/livez` | keine | Prozess-Liveness: **keine Abhängigkeitsprüfungen**, sodass ein Store-Ausfall nie eine Neustart-Schleife auslöst |
+| `/readyz` | keine | Readiness, Store-Ping (und HA-Leadership): `200 {"status":"ok","store":"up","leader":true,…}`, `503 {"status":"unavailable","store":"down"}`, oder `503 {"status":"standby",…,"leader":false}` auf einem HA-Standby |
 | `/metrics` | keine | Prometheus-Exposition. Bewusst unauthentifiziert: trägt operative Reihen, niemals Tenant-Daten |
 
 Die Erreichbarkeit von `/readyz` **ist** der Verfügbarkeits-SLI.
@@ -25,20 +25,20 @@ die tragenden:
 
 | Reihe | Was sie Ihnen sagt |
 |---|---|
-| `olivares_store_up` | der Store beantwortet einen Ping — das Erste, was jedes Runbook prüft |
+| `olivares_store_up` | der Store beantwortet einen Ping: das Erste, was jedes Runbook prüft |
 | `olivares_http_requests_total{code}` | Request-Erfolgs-SLI (`code!~"5.."`) |
 | `olivares_http_request_duration_seconds` | API-Latenz (p99-Ziel unten) |
-| `olivares_ingest_duration_seconds` | **der Backpressure-SLI** — die Ingest-p99 steigt, wenn ein Subscriber sättigt |
+| `olivares_ingest_duration_seconds` | **der Backpressure-SLI**: Die Ingest-p99 steigt, wenn ein Subscriber sättigt |
 | `olivares_ingest_observations_total` / `olivares_ingest_rejected_total` | Ingest-Durchsatz und Ablehnungen |
 | `olivares_eventbus_queue_depth` / `_queue_capacity` (pro Subscriber) | welches Modul der langsame Konsument ist |
 | `olivares_eventbus_publish_blocked_total` | Backpressure-Ereignisse (der Bus blockiert; er verwirft nicht) |
-| `olivares_eventbus_bridge_*` | NATS-Bridge-Gesundheit, wenn der verteilte Bus aktiv ist — `_connected`, `_pending_messages`, `_dropped_total` (Cross-Node-Zustellung ist at-most-once; Drops werden gezählt, niemals verschwiegen) |
-| `olivares_audit_checkpoint_age_seconds` | Aktualität des Manipulationsnachweises — alarmieren, wenn sie das 2-fache des Checkpoint-Intervalls überschreitet |
+| `olivares_eventbus_bridge_*` | NATS-Bridge-Gesundheit, wenn der verteilte Bus aktiv ist: `_connected`, `_pending_messages`, `_dropped_total` (Cross-Node-Zustellung ist at-most-once; Drops werden gezählt, niemals verschwiegen) |
+| `olivares_audit_checkpoint_age_seconds` | Aktualität des Manipulationsnachweises: alarmieren, wenn sie das 2-fache des Checkpoint-Intervalls überschreitet |
 | `olivares_auth_login_attempts_total{outcome}` | Login-Erfolg / -Fehlschlag / -Sperre / -Abbruch |
 | `olivares_http_ratelimit_decisions_total{decision}` | Rate-Limit-Druck |
 | `olivares_grpc_requests_total` / `olivares_grpc_request_duration_seconds` | die Collector→Core-Ingest-Plane |
 
-## SLO-Ziele (veröffentlicht, ehrlich)
+## SLO-Ziele (veröffentlicht)
 
 Betriebsziele für Single-Node- und HA-Bereitstellungen, keine gemessenen Ergebnisse
 der Topologie oder Kundenzusagen. Bevor Sie die Zielerreichung behaupten, qualifizieren
@@ -93,6 +93,6 @@ wird neben den Regeln ausgeliefert (`deploy/monitoring/status-page.gatus.yaml`).
 
 ## Wenn ein Alert auslöst
 
-Symptom-für-Symptom-Diagnose — Store down, Ingest-p99 hoch, Bus gesättigt,
-Checkpoint veraltet — steht auf der [Troubleshooting-Seite](/de/how-to/troubleshooting/),
+Symptom-für-Symptom-Diagnose (Store down, Ingest-p99 hoch, Bus gesättigt,
+Checkpoint veraltet) steht auf der [Troubleshooting-Seite](/de/how-to/troubleshooting/),
 destilliert aus denselben Runbooks, auf die sich die Alert-Annotationen beziehen.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,7 +29,11 @@ func TestRequestDerivedRootDotRegistrationAndStepUp(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t) // No RP pin or declared public URL.
+			if tc.headers != nil {
+				h.trustProxies("10.0.0.0/8") // forwarded by the operator's proxy
+			}
 			token := h.adminLogin()
+			h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 			soft := newSoftAuthenticator(t)
 			undottedOrigin := strings.Replace(tc.origin, "example.com.", "example.com", 1)
 
@@ -84,7 +88,9 @@ func TestRequestDerivedRootDotRegistrationAndStepUp(t *testing.T) {
 
 func TestRequestDerivedInvalidRelyingPartyRefusesEveryLeg(t *testing.T) {
 	h := newHarness(t)
+	h.trustProxies("10.0.0.0/8") // the host below is forwarded by the operator's proxy
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	for _, host := range []string{"olivares", "10.1.2.3", "[::1]", "example.com..", "my_host.example.com", "-bad.example.com"} {
 		t.Run(host, func(t *testing.T) {
 			for _, tc := range []struct {
@@ -120,9 +126,12 @@ func TestRequestDerivedInvalidRelyingPartyRefusesEveryLeg(t *testing.T) {
 func TestAnUnusableRelyingPartyIsAnHonest503(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	// A single-label host. The verifier compiled into this build refuses it —
 	// that is a property of the library, not of the specification, and the
 	// message says so rather than blaming the standard.
+	// The proxy passes the same single-label name in Host and X-Forwarded-Host.
+	h.trustProxies("10.0.0.0/8")
 	hdr := map[string]string{"Host": "olivares", "X-Forwarded-Host": "olivares"}
 	for _, path := range []string{
 		"/v1/auth/webauthn/register/options",
@@ -165,6 +174,7 @@ func TestAnUnusableRelyingPartyIsAnHonest503(t *testing.T) {
 func TestARefusedCeremonyIsNotAnUnusableRelyingParty(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	soft := newSoftAuthenticator(t)
 	registerOK(t, h, token, soft)
 
@@ -202,6 +212,7 @@ func TestARefusedCeremonyIsNotAnUnusableRelyingParty(t *testing.T) {
 func TestADeclaredUnusableAddressRefusesEveryLegRatherThanDerivingOne(t *testing.T) {
 	h := newHarnessOpts(t, func(o *api.Options) { o.WebAuthnUnusable = true })
 	token := h.adminLogin()
+	h.confirmPassword(token) // a passkey set up in this session counts for it with the password proven
 	for _, c := range []struct {
 		path string
 		body any

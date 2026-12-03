@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -614,7 +614,7 @@ var planColumns = []string{"ACTION", "ROLE", "PATH", "NOTE"}
 // the same decoding, an invalid byte included, which that function also counts
 // as one.
 //
-// Colour is off on this path — a Builder and a pipe are not terminals — so the
+// Color is off on this path — a Builder and a pipe are not terminals — so the
 // escape-sequence half of that contract cannot arise. If one ever did, the
 // columns would shift, the row would fail the rebuild below and be refused
 // rather than misread.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,9 +38,9 @@ func TestSubjectExcludedInAgreesWithSubjectExcluded(t *testing.T) {
 				if _, err := auth.SubjectExcludedIn(ctx, as, tenant, ""); err == nil {
 					t.Error("empty user accepted by the transaction port")
 				}
-				cancelled, cancel := context.WithCancel(ctx)
+				canceled, cancel := context.WithCancel(ctx)
 				cancel()
-				if _, err := auth.SubjectExcludedIn(cancelled, as, tenant, user); !errors.Is(err, context.Canceled) {
+				if _, err := auth.SubjectExcludedIn(canceled, as, tenant, user); !errors.Is(err, context.Canceled) {
 					t.Errorf("canceled transactional read=%v", err)
 				}
 				return nil

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -53,33 +53,54 @@ fail() {
   echo "release-smoke: FAIL — $*" >&2
   exit 1
 }
-nopuedo() {
+cannot_look() {
   echo "release-smoke: COULD NOT LOOK — $*" >&2
   exit 2
 }
 
-[ -e "${bin}" ] || nopuedo "the path does not exist: ${bin}"
-[ -f "${bin}" ] || nopuedo "not a regular file: ${bin}"
-[ -x "${bin}" ] || chmod +x "${bin}" 2>/dev/null || nopuedo "cannot make it executable (read-only or noexec mount?): ${bin}"
+[ -e "${bin}" ] || cannot_look "the path does not exist: ${bin}"
+[ -f "${bin}" ] || cannot_look "not a regular file: ${bin}"
+[ -x "${bin}" ] || chmod +x "${bin}" 2>/dev/null || cannot_look "cannot make it executable (read-only or noexec mount?): ${bin}"
 echo "release-smoke: artifact under test: ${bin}"
+
+# --- 0. no test-only build tag -------------------------------------------------
+# olivares_testabi lets a test cap the Landlock ABI from OLIVARES_TEST_LANDLOCK_ABI; the release
+# build never sets it (goreleaser-build-wrapper.sh refuses it). The artifact's build stamp names
+# its tags, and an artifact built with it would hold the variable's name.
+# A file that is not a Go executable has no stamp to name the tag: Go says so in its own words, and
+# the steps below judge it (it will not execute: 2; it runs without a stamp: 1). Any other failure
+# (no go, a file it cannot read) could not look.
+if ! buildinfo="$(go version -m "${bin}" 2>&1)"; then
+  case "${buildinfo}" in
+  *": not a Go executable" | *": unrecognized file format") buildinfo="" ;;
+  *) cannot_look "go version -m could not read the build stamp of ${bin}: ${buildinfo}" ;;
+  esac
+fi
+if grep -q 'olivares_testabi' <<<"${buildinfo}"; then
+  fail "the artifact was built with the test-only build tag olivares_testabi"
+fi
+if grep -aq 'OLIVARES_TEST_LANDLOCK_ABI' "${bin}"; then
+  fail "the artifact holds the test-only variable OLIVARES_TEST_LANDLOCK_ABI"
+fi
+echo "release-smoke: no test-only build tag"
 
 # Runs the artifact and separates "it would not run at all" (126/127: wrong arch, noexec
 # mount, missing loader) from "it ran and answered wrong". The first is the box, not the
 # build; calling it a finding is how a mount option gets to veto a release.
-corre() {
+run_capture() {
   local _o _r
   set +e; _o="$("$@" 2>&1)"; _r=$?; set -e
-  SALIDA="$_o"; RC=$_r
+  OUTPUT="$_o"; RC=$_r
   case "$_r" in 126|127)
-    nopuedo "the artifact will not execute on this box (rc=$_r): $_o" ;;
+    cannot_look "the artifact will not execute on this box (rc=$_r): $_o" ;;
   esac
   return 0
 }
 
 # --- 1. traceable build metadata ---------------------------------------------
-corre "${bin}" version
-[ "$RC" = 0 ] || fail "\`version\` exited rc=$RC: ${SALIDA}"
-version_out="$SALIDA"
+run_capture "${bin}" version
+[ "$RC" = 0 ] || fail "\`version\` exited rc=$RC: ${OUTPUT}"
+version_out="$OUTPUT"
 echo "  version: ${version_out}"
 case "${version_out}" in
 *"olivares dev "*"(commit none, built unknown"*) fail "binary is UNSTAMPED: ${version_out}" ;;
@@ -109,9 +130,9 @@ unknown | "") fail "build date not stamped: ${version_out}" ;;
 *) fail "build date is not a date: ${version_out}" ;;
 esac
 # cobra --version must exist and agree (root.Version wiring).
-corre "${bin}" --version
-[ "$RC" = 0 ] || fail "\`--version\` exited rc=$RC: ${SALIDA}"
-flag_out="$SALIDA"
+run_capture "${bin}" --version
+[ "$RC" = 0 ] || fail "\`--version\` exited rc=$RC: ${OUTPUT}"
+flag_out="$OUTPUT"
 case "${flag_out}" in *"olivares version"*) : ;; *) fail "--version flag not wired: ${flag_out}" ;; esac
 echo "  OK: version/commit/date stamped; --version wired"
 
@@ -128,20 +149,20 @@ echo "  OK: required plugins embedded and extract-verified (${REQUIRED_PLUGINS})
 scratch="${repo_root}/.release-smoke-tmp"
 mkdir -p "${scratch}"
 trap 'rm -rf "${scratch}"' EXIT
-# ⛔ Si la REFERENCIA no se puede construir, no hay con que comparar. Antes, `set -e`
-# mataba aqui con el rc de `go build` y la corrida se leia como «el arbol diverge»: un
-# hallazgo inventado a partir de una caja sin toolchain o sin red.
+# If the REFERENCE cannot be built, there is nothing to compare against. Previously, `set -e`
+# exited here with the `go build` status, making the run look like «the tree diverges»:
+# a finding invented from a machine without a toolchain or network access.
 set +e
 CGO_ENABLED=0 go build -trimpath -tags release -o "${scratch}/olivares-ref" ./cmd/olivares 2>"${scratch}/build.err"
 _rcbuild=$?
 set -e
-[ "$_rcbuild" = 0 ] || nopuedo "cannot build the reference to compare the command tree against (rc=$_rcbuild): $(tail -3 "${scratch}/build.err" 2>/dev/null | tr '\n' ' ')"
-corre "${bin}" commands
-[ "$RC" = 0 ] || fail "\`commands\` exited rc=$RC on the artifact: ${SALIDA}"
-printf '%s\n' "$SALIDA" >"${scratch}/tree-artifact.txt"
-corre "${scratch}/olivares-ref" commands
-[ "$RC" = 0 ] || nopuedo "the reference binary does not answer \`commands\` (rc=$RC): ${SALIDA}"
-printf '%s\n' "$SALIDA" >"${scratch}/tree-source.txt"
+[ "$_rcbuild" = 0 ] || cannot_look "cannot build the reference to compare the command tree against (rc=$_rcbuild): $(tail -3 "${scratch}/build.err" 2>/dev/null | tr '\n' ' ')"
+run_capture "${bin}" commands
+[ "$RC" = 0 ] || fail "\`commands\` exited rc=$RC on the artifact: ${OUTPUT}"
+printf '%s\n' "$OUTPUT" >"${scratch}/tree-artifact.txt"
+run_capture "${scratch}/olivares-ref" commands
+[ "$RC" = 0 ] || cannot_look "the reference binary does not answer \`commands\` (rc=$RC): ${OUTPUT}"
+printf '%s\n' "$OUTPUT" >"${scratch}/tree-source.txt"
 if ! diff -u "${scratch}/tree-source.txt" "${scratch}/tree-artifact.txt"; then
   fail "the artifact's command tree diverges from newRootCmd() at this commit (stale binary?)"
 fi

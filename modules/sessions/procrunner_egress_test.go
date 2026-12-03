@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,10 +26,12 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	codexsession "github.com/olivaresai/olivares/connectors/codex/session"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
-	"golang.org/x/sys/unix"
+	"github.com/olivaresai/olivares/modules/sessions/internal/unixsock"
 )
 
 func hostUnixSocketFixture(t *testing.T) net.Listener {
@@ -377,7 +379,9 @@ func TestProcRunnerNetworkTLSBoundProvider(t *testing.T) {
 }
 
 // The boundary's own reason reaches the run's failure instead of the generic
-// "launch failed" text, so an operator can act on it.
+// "launch failed" text, so an operator can act on it. The reason here is a TMPDIR too long
+// for the relay's socket on a host with no /proc to reach it by a shorter path (the seam
+// takes the route away): with /proc, such a TMPDIR starts the session.
 func TestProcRunnerNetworkFailureKeepsItsReason(t *testing.T) {
 	folder := t.TempDir()
 	long := filepath.Join(t.TempDir(), strings.Repeat("d", 100))
@@ -385,12 +389,18 @@ func TestProcRunnerNetworkFailureKeepsItsReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMPDIR", long)
+	restore := unixsock.ProcFDRoute
+	unixsock.ProcFDRoute = func() bool { return false }
+	t.Cleanup(func() { unixsock.ProcFDRoute = restore })
 	_, err := NewProcRunner().Launch(context.Background(), LaunchSpec{
 		Program: "/bin/true", Dir: folder, Confinement: &confine.Policy{ReadWrite: []string{folder}}, ConfinementRequired: true,
 		NetworkPolicy: &egress.Policy{Providers: []string{"http://127.0.0.1:11434"}},
 	})
-	if msg := launchFailedErr("tool process launch", err).msg; !strings.Contains(msg, "Unix socket limit") {
-		t.Fatalf("network boundary reason lost: %q (from %v)", msg, err)
+	msg := launchFailedErr("tool process launch", err).msg
+	for _, want := range []string{"network boundary", "over the 107-byte limit for a unix socket", "no /proc", "Set TMPDIR for the engine to a shorter directory"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("network boundary reason lost: %q (from %v), want it to say %q", msg, err, want)
+		}
 	}
 }
 

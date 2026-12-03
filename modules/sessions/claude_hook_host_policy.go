@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,7 +27,7 @@ func CheckClaudeHookHostPolicy() error {
 }
 
 // claudeManagedSettingsDir is the directory Claude Code reads its managed (policy-tier)
-// settings from: the system one. The pinned Claude Code 2.1.288 does not honour
+// settings from: the system one. The pinned Claude Code 2.1.288 does not honor
 // CLAUDE_CODE_MANAGED_SETTINGS_PATH (review 071 traced it to an empty override), so neither does
 // this check. A variable only so tests can move it.
 var claudeManagedSettingsDir = func() string {

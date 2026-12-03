@@ -1,16 +1,13 @@
 ---
 title: Документация Olivares AI
 description: >-
-  Документация продукта Olivares AI — интегрируйте, управляйте и защищайте ИИ, который
-  вы запускаете, от одной машины до всей инфраструктуры. Один источник истины: Claude
-  Code на самом глубоком уровне, Codex и Grok Build рядом. Self-hosted: видьте, что делает
-  ваш ИИ, решайте, что ему позволено, и доказывайте это.
+  Установите Olivares AI, запускайте ИИ-инструменты и сессии, подключайте ресурсы и задавайте права и бюджеты в собственной инфраструктуре.
 template: splash
 hero:
-  tagline: "Интегрируйте, управляйте и защищайте ИИ, который вы запускаете, — на одной машине или во всей инфраструктуре. Self-hosted, один источник истины: Claude Code на самом глубоком уровне, Codex и Grok Build рядом. Честно о своих ограничениях."
+  tagline: "Запускайте ИИ-инструменты и сессии в собственной инфраструктуре."
   actions:
     - text: Начать отсюда
-      link: /start/what-is-olivares-ai/
+      link: /ru/start/what-is-olivares-ai/
       icon: right-arrow
       variant: primary
     - text: Найти свой путь
@@ -21,62 +18,51 @@ hero:
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components'
 
-Эта документация организована по фреймворку [Diátaxis](https://diataxis.fr/start-here/)
-— четыре режима, каждый отвечает на свою потребность. Выберите тот, который
-соответствует тому, что вы пытаетесь сделать.
+Начните с руководства для начинающих, следуйте инструкции для задачи или найдите интерфейс в справочнике.
 
-[Поддерживаемые инструменты и рецепты сеансов](/reference/supported-tools/) (English).
+[Поддерживаемые инструменты и рецепты сессий](/ru/reference/supported-tools/).
 
 <CardGrid>
   <LinkCard
-    title="Учебники"
+    title="Обучение"
     href="/ru/tutorials/zero-to-graph/"
-    description="Ориентированы на обучение. Запустите единый бинарник и шаг за шагом дойдите до заполненного графа доступа чтения/записи."
+    description="Запустите бинарный файл, создайте первого администратора и запустите первую сессию."
   />
   <LinkCard
-    title="Практические руководства"
+    title="Инструкции"
     href="/ru/how-to/self-hosting/"
-    description="Ориентированы на задачи. Подключите источник, разверните self-hosted, установите в air-gapped-режиме, проверьте релиз, перешлите аудит в Splunk."
+    description="Подключите источник, разверните сервер, проверьте релиз или передайте аудит в Splunk."
   />
   <LinkCard
     title="Справочник"
     href="/ru/reference/"
-    description="Ориентирован на информацию. REST API, шина событий (AsyncAPI), модули, CLI и конфигурация."
+    description="REST API, шина событий (AsyncAPI), модули, CLI и конфигурация."
   />
   <LinkCard
     title="Объяснения"
     href="/ru/explanation/"
-    description="Ориентированы на понимание. Архитектура, граф доступа, модель безопасности и угроз, лицензирование."
+    description="Архитектура, граф доступа, безопасность, модель угроз и лицензирование."
   />
 </CardGrid>
 
 ## Что это?
 
-Olivares AI **интегрирует, управляет и защищает ИИ, который вы запускаете** — на одной
-машине или во всей инфраструктуре, один источник истины: Claude Code на самом глубоком
-уровне, Codex и Grok Build рядом, дополняя их, а не конкурируя с ними. Единый
-self-hosted-бинарник даёт вашему ИИ контекст, доступ к ресурсам и управляемые сессии,
-которые нужны ему для реальной работы, и даёт вам гранулярные разрешения,
-политики, бюджеты и аудиторские доказательства, чтобы управлять всем этим — моделями,
-агентами, MCP-серверами, стоящими за ними идентичностями и данными, которых они касаются —
-по всей вашей инфраструктуре. Он по-прежнему показывает вам карту доступа чтения/записи
-того, до чего может дотянуться каждый из них, и расхождение между *Permitted* и
-*Observed*; всё **self-hosted**, без обязательной телеметрии и без исходящего трафика
-управляющей плоскости по умолчанию. За ваш периметр выходит только то, что **вы** настроили
-для передачи наружу: обращения к API ваших моделей, подключённые вами выходы SIEM/webhook
-и внешний поставщик эмбеддингов, если вы его настроили. Мы также честно говорим о том, что
-работает сегодня, а что находится в pre-v1-стадии.
+Olivares AI запускает ИИ-инструменты, такие как Claude Code, Codex и Grok Build, с общими сессиями, доступом к
+ресурсам, правами, политиками, бюджетами и доказательствами аудита. Бинарный файл включает консоль и работает в
+вашей собственной инфраструктуре. Карта доступа сравнивает разрешённый доступ с наблюдаемыми чтениями и записями.
+
+У Olivares AI нет обязательной телеметрии. Ваша конфигурация выбирает вызовы API моделей, вывод в SIEM и вебхуки
+и любого внешнего поставщика эмбеддингов. Некоторые возможности реализованы частично или запланированы; проверьте
+их документированные ограничения.
 
 <CardGrid>
-  <Card title="Честность по замыслу" icon="approve-check">
-    Мы документируем, что работает сегодня и что находится в pre-v1-стадии. Команды из
-    учебников протестированы; там, где контракт ещё чего-то не покрывает, документация
-    об этом говорит. См.
-    [Честность и ограничения](/ru/start/honesty-and-limits/).
+  <Card title="Ограничения" icon="approve-check">
+    Прежде чем пользоваться возможностью, проверьте её состояние и ограничения. См.
+    [Ограничения](/ru/start/honesty-and-limits/).
   </Card>
   <Card title="Open core" icon="open-book">
     Продукт (движок, модули, веб) распространяется под AGPL-3.0-only; SDK и коннекторы —
-    под Apache-2.0; модули Business и Enterprise коммерческие. См.
+    под Apache-2.0; для Olivares AI Engineer и Olivares AI Business нужна коммерческая лицензия. См.
     [Open core и лицензирование](/ru/explanation/open-core-and-licensing/).
   </Card>
 </CardGrid>
@@ -88,7 +74,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1680" height="1050" />
   <img src="/overview/01-hero-now-light.webp" alt="Сейчас: одобрения, которые ждут вас, и что запустит каждое из них, недавние сессии ваших инструментов, расходы и лимиты использования каждой учётной записи." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Сейчас</strong> — одобрения, которые ждут вас, и что запустит каждое из них, недавние сессии ваших инструментов, расходы и лимиты использования каждой учётной записи.</figcaption>
+<figcaption><strong>Сейчас</strong> (Olivares AI Community, лимиты использования — из Olivares AI Engineer) — одобрения, которые ждут вас, и что запустит каждое из них, недавние сессии ваших инструментов, расходы и лимиты использования каждой учётной записи.</figcaption>
 </figure>
 
 <figure>
@@ -96,7 +82,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/02-cockpit-dark.webp" width="1680" height="1050" />
   <img src="/overview/02-cockpit-light.webp" alt="Кокпит: что сейчас делает каждый агент во всех рабочих пространствах: стоимость, лимиты использования по учётным записям, машины на связи, одобрения, которые можно принять на месте, и что изменилось сегодня." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Кокпит</strong> — что сейчас делает каждый агент во всех рабочих пространствах: стоимость, лимиты использования по учётным записям, машины на связи, одобрения, которые можно принять на месте, и что изменилось сегодня.</figcaption>
+<figcaption><strong>Кокпит</strong> (Olivares AI Engineer) — что сейчас делает каждый агент во всех рабочих пространствах: стоимость, лимиты использования по учётным записям, машины на связи, одобрения, которые можно принять на месте, и что изменилось сегодня.</figcaption>
 </figure>
 
 <figure>
@@ -104,7 +90,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1680" height="1050" />
   <img src="/overview/03-session-light.webp" alt="Сессия: идущая сессия: разговор рядом с лимитами использования, контекстом, агентами, фоновыми задачами, планом и изменёнными файлами." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Сессия</strong> — идущая сессия: разговор рядом с лимитами использования, контекстом, агентами, фоновыми задачами, планом и изменёнными файлами.</figcaption>
+<figcaption><strong>Сессия</strong> (Olivares AI Community, лимиты использования — из Olivares AI Engineer) — идущая сессия: разговор рядом с лимитами использования, контекстом, агентами, фоновыми задачами, планом и изменёнными файлами.</figcaption>
 </figure>
 
 <figure>
@@ -112,15 +98,15 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1680" height="1050" />
   <img src="/overview/04-ai-tools-light.webp" alt="ИИ-инструменты: какие инструменты установлены, учётные записи, вошедшие в каждый из них, с их тарифом, и одно действие, чтобы войти в учётную запись, которой это ещё нужно." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>ИИ-инструменты</strong> — какие инструменты установлены, учётные записи, вошедшие в каждый из них, с их тарифом, и одно действие, чтобы войти в учётную запись, которой это ещё нужно.</figcaption>
+<figcaption><strong>ИИ-инструменты</strong> (Olivares AI Community) — какие инструменты установлены, учётные записи, вошедшие в каждый из них, с их тарифом, и одно действие, чтобы войти в учётную запись, которой это ещё нужно.</figcaption>
 </figure>
 
 <figure>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="/overview/05-connect-account-dark.webp" width="1680" height="1050" />
-  <img src="/overview/05-connect-account-light.webp" alt="Вход в инструмент: Claude Code входит через собственную страницу входа: откройте её, вставьте показанный код или выполните тот же шаг в терминале. Olivares никогда не видит пароль." width="1680" height="1050" decoding="async" loading="lazy" />
+  <img src="/overview/05-connect-account-light.webp" alt="Вход в инструмент: Claude Code входит через собственную страницу входа: откройте её, вставьте показанный код или выполните тот же шаг в терминале. Olivares AI никогда не видит пароль." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Вход в инструмент</strong> — Claude Code входит через собственную страницу входа: откройте её, вставьте показанный код или выполните тот же шаг в терминале. Olivares никогда не видит пароль.</figcaption>
+<figcaption><strong>Вход в инструмент</strong> (Olivares AI Community) — Claude Code входит через собственную страницу входа: откройте её, вставьте показанный код или выполните тот же шаг в терминале. Olivares AI никогда не видит пароль.</figcaption>
 </figure>
 
 <figure>
@@ -128,7 +114,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/06-identity-dark.webp" width="1680" height="1050" />
   <img src="/overview/06-identity-light.webp" alt="Идентификация и доступ: источники пользователей, через которые выполняется вход, каждый пользователь с его группами и ролью, и группы, сопоставленные ролям." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Идентификация и доступ</strong> — источники пользователей, через которые выполняется вход, каждый пользователь с его группами и ролью, и группы, сопоставленные ролям.</figcaption>
+<figcaption><strong>Идентификация и доступ</strong> (Olivares AI Business для источников пользователей и сопоставления групп; локальные пользователи есть во всех редакциях) — источники пользователей, через которые выполняется вход, каждый пользователь с его группами и ролью, и группы, сопоставленные ролям.</figcaption>
 </figure>
 
 <figure>
@@ -136,7 +122,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/07-permissions-dark.webp" width="1680" height="1050" />
   <img src="/overview/07-permissions-light.webp" alt="Разрешения: что может делать каждая роль, и включённые политики с их правилами." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Разрешения</strong> — что может делать каждая роль, и включённые политики с их правилами.</figcaption>
+<figcaption><strong>Разрешения</strong> (роли — в Olivares AI Community, регулярные политики — в Olivares AI Engineer, пользовательские политики — в Olivares AI Business) — что может делать каждая роль, и включённые политики с их правилами.</figcaption>
 </figure>
 
 <figure>
@@ -144,7 +130,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/08-access-map-dark.webp" width="1680" height="1050" />
   <img src="/overview/08-access-map-light.webp" alt="Карта доступа: что каждый агент читает и записывает в сравнении с тем, что ему разрешено; единственная неразрешённая запись отмечена для проверки." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Карта доступа</strong> — что каждый агент читает и записывает в сравнении с тем, что ему разрешено; единственная неразрешённая запись отмечена для проверки.</figcaption>
+<figcaption><strong>Карта доступа</strong> (Olivares AI Engineer) — что каждый агент читает и записывает в сравнении с тем, что ему разрешено; единственная неразрешённая запись отмечена для проверки.</figcaption>
 </figure>
 
 <figure>
@@ -152,7 +138,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/09-budgets-finops-dark.webp" width="1680" height="1050" />
   <img src="/overview/09-budgets-finops-light.webp" alt="Бюджеты и расходы: расходы за месяц, по дням и по инструментам, и бюджеты, которые предупреждают, замедляют или блокируют; один из них превышен." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Бюджеты и расходы</strong> — расходы за месяц, по дням и по инструментам, и бюджеты, которые предупреждают, замедляют или блокируют; один из них превышен.</figcaption>
+<figcaption><strong>Бюджеты и расходы</strong> (Olivares AI Business; собственные лимиты и сохранённые бюджеты — Olivares AI Engineer) — расходы за месяц, по дням и по инструментам, и бюджеты, которые предупреждают, замедляют или блокируют; один из них превышен.</figcaption>
 </figure>
 
 <figure>
@@ -160,7 +146,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/10-audit-dark.webp" width="1680" height="1050" />
   <img src="/overview/10-audit-light.webp" alt="Аудит: подписанные записи об одобрениях, разрешённых и запрещённых вызовах инструментов, входах и изменениях политик." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Аудит</strong> — подписанные записи об одобрениях, разрешённых и запрещённых вызовах инструментов, входах и изменениях политик.</figcaption>
+<figcaption><strong>Аудит</strong> (Olivares AI Community; экспорт журнала — Olivares AI Business) — подписанные записи об одобрениях, разрешённых и запрещённых вызовах инструментов, входах и изменениях политик.</figcaption>
 </figure>
 
 <figure>
@@ -168,7 +154,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/11-integrations-dark.webp" width="1680" height="1050" />
   <img src="/overview/11-integrations-light.webp" alt="Интеграции: подключённые MCP-серверы с режимом доступа, разрешёнными инструментами и учётными записями, которые их используют, а также коннекторы доказательств, оповещений и событий." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Интеграции</strong> — подключённые MCP-серверы с режимом доступа, разрешёнными инструментами и учётными записями, которые их используют, а также коннекторы доказательств, оповещений и событий.</figcaption>
+<figcaption><strong>Интеграции</strong> (Olivares AI Engineer) — подключённые MCP-серверы с режимом доступа, разрешёнными инструментами и учётными записями, которые их используют, а также коннекторы доказательств, оповещений и событий.</figcaption>
 </figure>
 
 <figure>
@@ -176,7 +162,7 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/12-executive-overview-dark.webp" width="1680" height="1050" />
   <img src="/overview/12-executive-overview-light.webp" alt="Обзор для руководства: расходы и сессии за 30 дней, расходы по инструментам, где работают агенты, доказательства соответствия и риск по агентам." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Обзор для руководства</strong> — расходы и сессии за 30 дней, расходы по инструментам, где работают агенты, доказательства соответствия и риск по агентам.</figcaption>
+<figcaption><strong>Обзор для руководства</strong> (Olivares AI Business) — расходы и сессии за 30 дней, расходы по инструментам, где работают агенты, доказательства соответствия и риск по агентам.</figcaption>
 </figure>
 
 <figure>
@@ -184,7 +170,15 @@ self-hosted-бинарник даёт вашему ИИ контекст, дос
   <source media="(prefers-color-scheme: dark)" srcset="/overview/13-cockpit-parallel-dark.webp" width="1680" height="1050" />
   <img src="/overview/13-cockpit-parallel-light.webp" alt="Параллельные сессии: шесть живых сессий рядом, каждая в своей ветке worktree, с последним выводом, изменёнными файлами, стоимостью и лимитом использования; одна ждёт вашего одобрения." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Параллельные сессии</strong> — шесть живых сессий рядом, каждая в своей ветке worktree, с последним выводом, изменёнными файлами, стоимостью и лимитом использования; одна ждёт вашего одобрения.</figcaption>
+<figcaption><strong>Параллельные сессии</strong> (Olivares AI Engineer) — шесть живых сессий рядом, каждая в своей ветке worktree, с последним выводом, изменёнными файлами, стоимостью и лимитом использования; одна ждёт вашего одобрения.</figcaption>
+</figure>
+
+<figure>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/overview/14-agents-lineage-dark.webp" width="1680" height="1050" />
+  <img src="/overview/14-agents-lineage-light.webp" alt="Агенты сессии: агенты сессии одним деревом: от сессии к запущенным ею субагентам и к тем, кого запустили они, с состоянием, длительностью, вызовами инструментов и токенами выбранного агента." width="1680" height="1050" decoding="async" loading="lazy" />
+</picture>
+<figcaption><strong>Агенты сессии</strong> (Olivares AI Community) — агенты сессии одним деревом: от сессии к запущенным ею субагентам и к тем, кого запустили они, с состоянием, длительностью, вызовами инструментов и токенами выбранного агента.</figcaption>
 </figure>
 
 {/* GALERIA-CONSOLA:FIN */}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -34,6 +34,9 @@ import "github.com/olivaresai/olivares/core/auth"
 //   - getBrowserSession / migrateBrowserSession — the signed-in user's own
 //     cookie session, from the same origin (browser_session.go); pure session
 //     plumbing like refreshToken.
+//   - exchangeToken — any authenticated caller (tokenExchangeRoute); the authority
+//     to down-scope comes from the subject token, which can only yield a lesser
+//     token (handlers_tokenexchange.go), so no permission of the caller decides it.
 //
 // The four token operations ARE annotated with the tenant-path permission
 // (handlers_core.go: superadmin passes outright, everyone else needs
@@ -42,17 +45,43 @@ import "github.com/olivaresai/olivares/core/auth"
 // for.
 var corePermissions = map[string]string{
 	"getMCPGateway": "tenant:admin", "addMCPGatewayServer": "tenant:admin", "updateMCPGatewayServer": "tenant:admin", "removeMCPGatewayServer": "tenant:admin", "testMCPGatewayServer": "tenant:admin", "setMCPGatewaySessionTools": "tenant:admin",
-	"getTOTPPolicy": "system:admin",
-	"setTOTPPolicy": "system:admin",
+	// What a subject reaches (reach.go: reachView asks user:read for anyone but the
+	// person themselves, who reads their own without it).
+	"getReach": "user:read",
+	// Every installed component and its signed evidence (server.go: tenantRoute
+	// observability:attestation:read).
+	"listAttestationComponents": "observability:attestation:read",
+	// The edition summary (edition_summary.go: systemRoute system:admin).
+	"getEditionSummary": "system:admin",
+	// AuthZEN search (server.go: authzenRoute azKindSearch, tenantRoute authz:read).
+	"searchAuthzenSubjects":  string(auth.PermAuthzRead),
+	"searchAuthzenResources": string(auth.PermAuthzRead),
+	"getTOTPPolicy":          "system:admin",
+	"setTOTPPolicy":          "system:admin",
 	// Administrative step-up policy (handlers_stepup_policy.go: authzSystem system:admin).
-	"getConsoleExposure": "system:admin",
-	"setConsoleExposure": "system:admin",
-	"getStepUpPolicy":    "system:admin",
-	"setStepUpPolicy":    "system:admin",
-	"getUserTOTPStatus":  "membership:read",
-	"resetUserTOTP":      string(auth.PermAuthenticatorWrite),
+	"getConsoleExposure":          "system:admin",
+	"setConsoleExposure":          "system:admin",
+	"getServerAddress":            "system:admin",
+	"getHostAdminState":           "system:admin",
+	"createHostAdmin":             "system:admin",
+	"setServerAddress":            "system:admin",
+	"setServerPort":               "system:admin",
+	"replaceServerCA":             "system:admin",
+	"getServerCertificate":        "system:admin",
+	"uploadServerCertificate":     "system:admin",
+	"revertServerCertificate":     "system:admin",
+	"getServerACME":               "system:admin",
+	"saveServerACME":              "system:admin",
+	"removeServerACME":            "system:admin",
+	"retireServerACMELegacyToken": "system:admin",
+	"getStepUpPolicy":             "system:admin",
+	"setStepUpPolicy":             "system:admin",
+	"getUserTOTPStatus":           "membership:read",
+	"resetUserTOTP":               string(auth.PermAuthenticatorWrite),
 	// Deployment tracing choices (server.go: systemRoute("system:admin"); the PUT
 	// additionally requires the configured step-up inside the handler).
+	"getInvitationSettings":   "system:admin",
+	"saveInvitationSettings":  "system:admin",
 	"getSessionIdleSettings":  "system:admin",
 	"saveSessionIdleSettings": "system:admin",
 	"getTracingSettings":      "system:admin",
@@ -69,21 +98,35 @@ var corePermissions = map[string]string{
 	// Audit ledger (handlers_audit.go).
 	"listAuditEvents":       "audit:read",
 	"listRecentAuditEvents": "audit:read",
+	"countAuditBlocks":      "audit:read",
 	"verifyAuditChain":      "audit:read",
+	"getSecurityPosture":    "audit:read",
 	"exportAuditLedger":     "audit:read",
 	"getAuditPubkey":        "audit:read",
 	"listSystemAuditEvents": "system:admin",
 
 	// Users + memberships (handlers_core.go, handlers_members.go).
-	"listUsers":          "user:read",
-	"listSuperadmins":    "user:read",
-	"listMembers":        "user:read",
-	"removeMember":       "user:write",
-	"createUser":         "user:write",
-	"disableSuperadmin":  "user:write",
-	"enableSuperadmin":   "user:write",
-	"deleteUserSessions": "user:write",
-	"grantMembership":    "membership:write",
+	"listUsers":           "user:read",
+	"listSuperadmins":     "user:read",
+	"listMembers":         "user:read",
+	"removeMember":        "user:write",
+	"resetMemberPassword": "user:write",
+	"memberToReplace":     "user:write",
+	"getDefaultRole":      "membership:read",
+	"setDefaultRole":      "membership:write",
+	"createUser":          "user:write",
+	"disableSuperadmin":   "user:write",
+	"enableSuperadmin":    "user:write",
+	"deleteUserSessions":  "user:write",
+	"grantMembership":     "membership:write",
+
+	// Business seams: groups of the operator's own and member suspension (handlers_groups.go, handlers_members.go).
+	"createGroup":       "membership:write",
+	"deleteGroup":       "membership:write",
+	"addGroupMember":    "membership:write",
+	"removeGroupMember": "membership:write",
+	"suspendMember":     "user:write",
+	"reactivateMember":  "user:write",
 
 	// Tokens (handlers_core.go; tenant path, see the doc comment above).
 	"listTokens":  "token:read",
@@ -138,7 +181,10 @@ var corePermissions = map[string]string{
 	"getSSOConfig":         "system:admin",
 	"putSSOConfig":         "system:admin",
 	"deleteSSOConfig":      "system:admin",
+	"releaseRequireSSO":    "system:admin",
 	"testSSOConfig":        "system:admin",
+	"listSSOClaims":        "system:admin",
+	"listTenantSSOClaims":  "tenant:admin",
 
 	// Notification destinations (handlers_notify_destinations.go).
 	"listNotifyDestinations":  "system:admin",
@@ -171,6 +217,7 @@ var corePermissions = map[string]string{
 	"previewActivation":      "system:admin",
 	"applyActivation":        "system:admin",
 	"triggerBackup":          "system:admin",
+	"recordCLIBackup":        "system:admin",
 	"listBackups":            "system:admin",
 	"getBackup":              "system:admin",
 	"deleteBackup":           "system:admin",
@@ -183,7 +230,6 @@ var corePermissions = map[string]string{
 	"approveRestore":         "system:admin",
 	"getDRSchedule":          "system:admin",
 	"putDRSchedule":          "system:admin",
-	"authorizeStorageIntent": "system:admin",
 	"getLogBuffer":           "system:admin",
 	"streamLogs":             "system:admin",
 	"getModuleSelection":     "system:admin",
@@ -206,45 +252,6 @@ var corePermissions = map[string]string{
 	"putTenantSSOIdP":        "system:admin",
 	"deleteTenantSSOIdP":     "system:admin",
 	"testTenantSSOIdP":       "system:admin",
-}
-
-// corePermissionExempt are the secured operations deliberately left without an
-// annotation (see the doc comment on corePermissions). openapi_perm_test.go
-// enforces that every secured operation is in exactly one of the two sets, so
-// a new core route cannot land unannotated by accident.
-// TOTP self-service authenticates a session or a primary-verified pending token.
-var corePermissionExempt = map[string]bool{
-	"enrolTOTP": true, "activateTOTP": true, "getTOTPStatus": true, "removeTOTP": true,
-	"logout":               true,
-	"listAuthSessions":     true,
-	"createSessionPairing": true,
-	"deleteAuthSession":    true,
-	"refreshToken":         true,
-	"whoami":               true,
-	"searchConsole":        true,
-	"authCapabilities":     true,
-	// The subject completes its own native proof; administration was authorized separately.
-	"completeOSAccountBinding": true,
-	// The signed-in user's own browser session (browser_session.go).
-	"getBrowserSession":     true,
-	"migrateBrowserSession": true,
-	// The signed-in human's own password change (handlers_account_password.go): it
-	// gates on the session being human plus the CURRENT password, never on a
-	// permission, so no single value here would be the handler's real check.
-	"changeOwnPassword": true,
-	// The signed-in session proves itself with a second factor (WebAuthn assertion or PIV certificate):
-	// sessionRoute/authenticatedRoute gate it, never a permission.
-	"webauthnRegisterOptions":     true,
-	"webauthnRegister":            true,
-	"webauthnAuthenticateOptions": true,
-	"webauthnAuthenticate":        true,
-	"listWebAuthnCredentials":     true,
-	"renameWebAuthnCredential":    true,
-	"deleteWebAuthnCredential":    true,
-	"getPIVStatus":                true,
-	"elevatePIV":                  true,
-	// Any authenticated operator can report a failed view; the engine decides whether telemetry is on.
-	"reportConsoleError": true,
 }
 
 // stampCorePermissions walks the built paths object and stamps

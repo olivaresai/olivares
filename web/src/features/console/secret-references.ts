@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,10 +8,10 @@
 // roster and the MCP gateway already persist, plus the vault names a session run
 // records (modules/sessions/session_secret_env.go).
 
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { runLabel } from '@/features/sessions/provenance'
 import { looksLikeCredential } from '@/lib/credentials'
 import type { SourceRosterEntry } from './api'
-import type { MCPServer } from './mcp-gateway-api'
 
 /** The schemes the engine resolves (core/secret/resolver.go knownSchemes): the
  * store, its `db` alias, and the external backends. */
@@ -94,7 +94,7 @@ export interface SecretUsage {
 /** Every reference the given rosters hold, keyed by the secret it names. */
 export function collectSecretUsage(input: {
   sources?: readonly SourceRosterEntry[]
-  mcpServers?: readonly MCPServer[]
+  references?: readonly { value?: string; use: SecretUse }[]
   runs?: readonly RunDTO[]
 }): SecretUsage {
   const store = new Map<string, SecretUse[]>()
@@ -115,24 +115,19 @@ export function collectSecretUsage(input: {
     for (const value of Object.values(source.config ?? {}))
       addRef(value, { kind: 'source', label: source.name, id: source.name })
   }
-  for (const server of input.mcpServers ?? []) {
-    const use: SecretUse = { kind: 'mcp', label: server.name, id: server.id }
-    addRef(server.credential_ref, use)
-    for (const value of Object.values(server.env_secret_refs ?? {}))
-      addRef(value, use)
-  }
+  for (const ref of input.references ?? []) addRef(ref.value, ref.use)
   for (const run of input.runs ?? []) {
     // A run records vault NAMES (env/… and credential/…), not references.
     for (const ref of run.secret_env ?? [])
       add(store, ref.secret, {
         kind: 'session',
-        label: run.name || run.run_ref,
+        label: runLabel(run),
         id: run.run_ref,
       })
     for (const name of run.credentials ?? [])
       add(store, `credential/${name}`, {
         kind: 'session',
-        label: run.name || run.run_ref,
+        label: runLabel(run),
         id: run.run_ref,
       })
   }

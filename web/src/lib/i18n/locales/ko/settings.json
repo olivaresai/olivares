@@ -11,33 +11,35 @@
     "policy": "관리자 추가 인증",
     "unverified": "외부 접근 가능 여부는 확인되지 않았습니다.",
     "hint": "이 정보는 로컬 정보입니다. 공개 URL이나 로컬 주소가 있어도 이 네트워크 밖의 휴대전화에서 콘솔에 접근할 수 있다는 뜻은 아닙니다.",
-    "guard": "공개 접근을 활성화하기 전에 관리자 추가 인증에서 인증 앱 코드 또는 패스키를 활성화하세요.",
-    "saved": "콘솔 접근 설정이 업데이트되었습니다.",
     "managed": "관리되는 공개 접근이 등록되어 있습니다.",
     "unmanaged": "관리되는 공개 접근이 등록되어 있지 않습니다.",
-    "urlHint": "tailnet 또는 이름이 지정된 터널의 주소를 사용하세요. 관리되는 공개 URL을 삭제하려면 비워 두세요.",
-    "unchanged": "저장하려면 공개 URL을 수정하세요.",
     "tunnelHint": "비공개 접근에는 tailnet 클라이언트를, 공개 접근에는 이름이 지정된 Cloudflare Tunnel을 사용하세요. 터널에는 WAN 인바운드 포트가 필요하지 않습니다.",
     "notSet": "설정되지 않음"
   },
   "title": "설정",
   "restoreAll": "모든 기본값 복원",
+  "restoreAllConfirm": {
+    "title": "모든 기본값을 복원하시겠습니까?",
+    "description": "테마, 글자 크기, 대비, 밀도, 움직임, 언어, 시간, 시작 페이지, 세션, 알림 및 편집기 설정이 기본값으로 돌아갑니다. 키보드에서 변경한 키도 원래대로 돌아갑니다."
+  },
   "search": "설정 검색",
   "changedReset": "변경됨 · 재설정",
   "noMatches": "일치하는 설정이 없습니다.",
   "groups": {
     "you": "나",
-    "work": "작업",
-    "installation": "이 설치"
+    "installation": "이 설치",
+    "admin": "시스템 관리"
   },
   "nav": {
     "general": "일반",
+    "accounts": "내 계정",
     "keyboard": "키보드",
     "aiTools": "AI 도구",
     "workspaces": "Workspace",
     "deploy": "배포 및 업데이트",
     "signIn": "로그인",
-    "setup": "설정",
+    "serverAddress": "서버 주소",
+    "setup": "초기 설정",
     "edition": "에디션",
     "modules": "모듈",
     "about": "정보",
@@ -47,14 +49,32 @@
     "sessionIdle": "세션 메모리",
     "updates": "업데이트",
     "permissions": "권한",
+    "archive": "보관함",
     "newSessions": "새 세션",
-    "notifications": "알림"
+    "notifications": "알림",
+    "dictation": "받아쓰기"
   },
   "general": {
     "title": "일반",
     "scope": "내 기본 설정입니다. 이 설치의 모든 Workspace에 적용됩니다.",
+    "groups": {
+      "appearance": "모양",
+      "language": "언어 및 지역",
+      "start": "콘솔을 열 때",
+      "sessions": "세션",
+      "editor": "코드 편집기"
+    },
     "theme": "테마",
     "themeHint": "라이트, 다크 또는 블랙을 선택하지 않으면 시스템 설정을 따릅니다.",
+    "fontSize": "글자 크기",
+    "fontSizeHint": "콘솔 전체의 글자와 화면 요소를 크게 합니다.",
+    "fontSizes": {
+      "default": "기본",
+      "large": "크게",
+      "larger": "더 크게"
+    },
+    "contrast": "대비 높이기",
+    "contrastHint": "모든 테마에서 글자를 더 진하게, 테두리를 더 뚜렷하게, 선을 잘 보이게 합니다.",
     "density": "밀도",
     "densityHint": "촘촘하게는 더 많은 행을 표시하고, 여유 있게는 읽기 쉽습니다.",
     "language": "언어",
@@ -65,14 +85,20 @@
     "clock12": "12시간제",
     "startPage": "시작 페이지",
     "startPageHint": "로그인할 때 열리는 페이지입니다. 기본값: 세션.",
-    "confirmStop": "세션 중지 전 확인",
-    "confirmStopHint": "작업 중인 세션을 중지로 끝내기 전에 한 번 확인합니다.",
+    "confirmStop": "세션 종료 전 확인",
+    "confirmStopHint": "‘세션 종료’로 세션을 닫기 전에 한 번 확인합니다.",
     "editor": "파일 링크용 편집기",
     "editorHint": "이 컴퓨터에서 ‘열기’ 링크가 실행하는 편집기입니다. 기본값: VS Code.",
     "editorSsh": "편집기용 SSH 호스트",
     "editorSshHint": "다른 컴퓨터에 있는 세션 폴더에 편집기가 접속하는 방법으로, user@host 또는 user@host:port 형식입니다. 비워 두면 이 콘솔이 제공되는 주소를 사용하며, 이 컴퓨터라면 SSH를 쓰지 않습니다.",
     "reduceMotion": "동작 줄이기",
-    "reduceMotionHint": "움직임을 페이드로 대체합니다. 시스템이 요청하면 켜집니다."
+    "reduceMotionHint": "움직임을 페이드로 대체합니다. 시스템이 요청하면 켜집니다.",
+    "sendKey": "보내기 키",
+    "sendKeyHint": "세션에서 메시지를 보내는 키입니다. 두 번째를 선택하면 Enter는 줄바꿈이 됩니다.",
+    "sendWhileRunning": "도구가 작업하는 동안",
+    "sendWhileRunningHint": "턴이 진행되는 동안 보내기 키가 하는 일입니다. Enter로 보낼 때는 Ctrl+Enter가 다른 쪽을 합니다.",
+    "sendQueue": "대기시키기",
+    "sendSteer": "턴에 끼워 보내기"
   },
   "sessionNotifications": {
     "title": "세션 알림",
@@ -84,38 +110,78 @@
     "finished": "턴이 완료되었습니다.",
     "ended": "세션이 종료되었습니다.",
     "failed": "세션이 오류와 함께 중지되었습니다.",
+    "inApp": {
+      "needsYou": "{{name}}에서 확인이 필요합니다",
+      "finished": "{{name}}의 턴이 완료되었습니다",
+      "failed": "{{name}}이(가) 오류와 함께 중지되었습니다"
+    },
+    "open": "열기",
     "pushOn": "탭을 닫아도 이 기기로 알림이 도착합니다.",
     "pushUnavailable": "탭이 열려 있는 동안만 알립니다. 이 기기를 푸시에 등록하지 못했습니다.",
     "installHint": "알림을 받으려면 앱을 홈 화면에 추가해야 합니다. 공유를 누른 다음 ‘홈 화면에 추가’를 선택하세요."
   },
   "keyboard": {
     "title": "키보드",
-    "scope": "이 설치가 응답하는 키입니다. 모든 사용자에게 동일합니다."
+    "scope": "콘솔이 응답하는 키입니다. 행의 새 키를 눌러 변경하십시오. 변경한 키는 모든 브라우저에서 사용됩니다.",
+    "change": "변경",
+    "changeLabel": "{{command}} 키 변경",
+    "record": "{{command}}에 사용할 새 키를 누르십시오",
+    "recordHint": "키를 누르세요. Escape는 취소, Backspace는 기본값으로 되돌립니다.",
+    "recording": "{{command}}: 새 키를 누르세요.",
+    "recorded": "{{command}}: {{keys}}.",
+    "cancelled": "{{command}}: 키가 변경되지 않았습니다.",
+    "browserKeeps": "{{keys}}은(는) 브라우저가 사용하므로 콘솔에 전달되지 않습니다. 다른 키를 누르십시오.",
+    "resetLabel": "{{command}} 키 재설정",
+    "resetAll": "모든 키 재설정",
+    "resetDone": "{{command}}: 기본 키로 되돌렸습니다.",
+    "allReset": "모든 행이 기본 키로 돌아갔습니다."
   },
   "edition": {
-    "scope": "이 빌드의 에디션, 라이선스 및 Business가 추가하는 항목입니다.",
+    "scope": "이 빌드의 에디션, 라이선스 및 Olivares AI Engineer와 Olivares AI Business가 추가하는 항목입니다.",
     "label": "에디션",
     "unknown": "이 엔진에서 보고되지 않음",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 계약)"
     },
-    "businessAdds": "Business 추가 항목",
+    "engineerAdds": "Olivares AI Engineer 추가 항목",
+    "businessAdds": "Olivares AI Business 추가 항목",
+    "familiesTitle": "라이선스로 활성화되는 항목",
+    "familiesNote": "이 빌드는 Community이며 라이선스 내용과 관계없이 Community로 유지됩니다. 이 제품군은 Olivares AI Business에서 실행됩니다.",
+    "familyNotIn": "라이선스에 포함되지 않음",
+    "familyIn": "라이선스에 포함됨. Olivares AI Business에서 실행됩니다",
+    "families": {
+      "regulated": "Regulated Operations",
+      "ai-runtime-security": "AI Runtime Security",
+      "compliance-packs": "Compliance Packs",
+      "identity-scale": "Identity & Scale"
+    },
     "summary": {
-      "Session cockpit and fleet deployment.": "세션 콕핏과 플릿 배포.",
+      "The cockpit, with many sessions side by side, work items and channels.": "콕핏: 여러 세션을 나란히 보며 작업 항목과 채널을 다룹니다.",
+      "The access map and the inventory of agents, models, MCP servers and tools.": "액세스 맵과 에이전트, 모델, MCP 서버, 도구의 인벤토리.",
+      "Guardrails, data-loss prevention, security findings and managed policy files.": "가드레일, 데이터 유출 방지, 보안 결과, 관리되는 정책 파일.",
+      "Skills, knowledge, agent memory and MCP servers managed for sessions.": "스킬, 지식, 에이전트 메모리, 세션용으로 관리되는 MCP 서버.",
+      "Usage and limits, shared providers, folders granted to people and secrets that agents use.": "사용량과 한도, 공유 프로바이더, 사람에게 부여된 폴더, 에이전트가 사용하는 시크릿.",
+      "Evals, sandbox, webhooks and alerting.": "평가, 샌드박스, 웹훅, 알림.",
+      "Commercial license and signed release channel.": "상용 라이선스와 서명된 릴리스 채널.",
+      "Fleet deployment.": "플릿 배포.",
       "Live session sharing with named, expiring guest access and owner-approved message proposals.": "이름이 지정되고 만료되는 게스트 액세스와 소유자가 승인하는 메시지 제안을 갖춘 실시간 세션 공유.",
       "Directories and several identity providers, departments and delegated administration.": "디렉터리와 여러 ID 프로바이더, 부서, 위임 관리.",
       "Compliance and reporting, regulated records.": "규정 준수와 보고, 규제 대상 기록.",
       "Deeper runtime inspection and key management.": "더 깊은 런타임 검사와 키 관리.",
-      "Integrations with enterprise systems, commercial license and support.": "엔터프라이즈 시스템과의 통합, 상용 라이선스 및 지원.",
-      "Enterprise includes everything in Business, plus terms agreed in a contract and the capabilities that depend on them.": "Enterprise는 Business의 모든 기능에 더해 계약으로 합의한 조건과 그에 따른 기능을 포함합니다."
+      "Integrations with enterprise systems and business-hours email support.": "엔터프라이즈 시스템과의 통합 및 업무 시간 이메일 지원.",
+      "With Olivares AI Enterprise, a company agrees by contract on the capabilities and service it needs on top of Olivares AI Business.": "Olivares AI Enterprise에서는 기업이 Olivares AI Business에 추가할 기능과 서비스를 계약으로 정합니다."
     },
     "badge": {
-      "business": "Business",
-      "enterprise": "Enterprise",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 계약)",
+      "engineerShort": "Eng",
       "businessShort": "Biz",
-      "enterpriseShort": "Ent",
-      "accessibleName": "{{edition}} 에디션",
+      "enterpriseShort": "Biz",
+      "accessibleName": "{{edition}}",
       "show": "에디션 배지 표시",
       "loadError": "배지 기본 설정을 불러오지 못했습니다.",
       "saveError": "배지 기본 설정을 저장하지 못했습니다. 다시 시도하십시오."
@@ -123,7 +189,7 @@
   },
   "about": {
     "title": "정보",
-    "scope": "이 설치 및 로그인한 사용자에 대한 정보.",
+    "scope": "이 설치, 로그인한 사람, 함께 제공되는 소프트웨어.",
     "version": "버전",
     "engine": "저장소 엔진",
     "edition": "에디션",
@@ -135,25 +201,65 @@
     "actor": "주체 ID",
     "role": "이 조직에서의 역할",
     "memberships": "조직",
-    "email": "이메일"
+    "email": "이메일",
+    "built": "{{date}}에 빌드 · {{platform}}",
+    "channel": "업데이트 채널",
+    "origin": "출처 증명",
+    "originHint": "실행 중인 이 바이너리가 스스로 보고하는 내용과 출처 릴리스를 검증하는 방법.",
+    "originOpen": "출처 증명 확인",
+    "thirdParty": "타사 소프트웨어",
+    "noticeLink": "{{name}}의 {{license}}",
+    "notices": {
+      "console": {
+        "name": "콘솔 패키지",
+        "what": "이 콘솔에 포함된 오픈 소스 패키지와 각 라이선스.",
+        "license": "패키지 고지"
+      },
+      "fonts": {
+        "name": "Adwaita Sans 및 Adwaita Mono",
+        "what": "콘솔의 서체.",
+        "license": "SIL OFL 1.1"
+      },
+      "lobeIcons": {
+        "name": "Lobe Icons",
+        "what": "AI 도구와 제공업체의 마크.",
+        "license": "MIT"
+      },
+      "acpRegistry": {
+        "name": "ACP Registry",
+        "what": "Kimi Code의 마크.",
+        "license": "Apache 2.0"
+      },
+      "simpleIcons": {
+        "name": "Simple Icons",
+        "what": "GitHub와 GitLab의 마크.",
+        "license": "CC0 1.0"
+      },
+      "whisper": {
+        "name": "Whisper",
+        "what": "받아쓰기의 음성 모델.",
+        "license": "MIT"
+      }
+    }
   },
   "stopConfirm": {
-    "title": "이 세션을 중지하시겠습니까?",
-    "description": "중지는 아직 작업 중인 세션을 끝냅니다.",
-    "confirm": "세션 중지"
+    "title": "이 세션을 종료하시겠습니까?",
+    "description": "아직 작업 중이어도 세션이 닫힙니다.",
+    "confirm": "세션 종료"
   },
   "modules": {
+    "dataRetained": "모듈을 꺼도 데이터는 유지됩니다.",
+    "editionNote": "에디션 태그가 붙은 모듈은 해당 에디션에 포함되므로 이 서버에서는 켤 수 없습니다. 이미 켜진 모듈은 계속 끌 수 있습니다.",
     "title": "모듈",
-    "description": "이 설치에서 실행하는 Olivares의 부분을 켜거나 끕니다. 적용하면 변경 사항을 반영하기 위해 엔진이 한 번 다시 시작되며, 이 재시작은 실행 중인 세션을 중지합니다.",
+    "description": "이 설치에서 실행하는 Olivares의 부분을 켜거나 끕니다. 실행 중인 세션은 중지되지 않으며, 변경마다 즉시 적용되는지 다음 시작 시 적용되는지 표시합니다.",
     "apply_other": "{{count}}개 변경 적용",
     "applied": "모듈 선택이 저장되었습니다.",
+    "appliedNow": "적용했습니다. 중지된 세션은 없습니다.",
+    "appliesNow": "즉시 적용",
+    "appliesAtNextStart": "다음 시작 시 적용",
+    "savedForNextStart": "저장했습니다. 다음에 엔진이 시작될 때 적용됩니다. 실행 중인 세션은 중지되지 않았습니다.",
+    "notSaved": "모듈 선택을 저장할 수 없습니다. 변경된 것은 없습니다.",
     "restarting": "엔진을 다시 시작하는 중…",
-    "restartWarning": {
-      "title": "엔진을 다시 시작하시겠습니까?",
-      "stop_other": "실행 중인 세션 {{count}}개가 중지됩니다. 재시작 후 각 세션을 다시 시작할 수 있습니다.",
-      "unknown": "실행 중인 모든 세션이 중지됩니다. 재시작 후 각 세션을 다시 시작할 수 있습니다.",
-      "confirm": "다시 시작하고 적용"
-    },
     "pending_other": "{{count}}개 변경이 적용을 기다리고 있습니다.",
     "unavailable": "이 엔진에서는 모듈을 선택할 수 없습니다.",
     "loadFailed": "모듈 목록을 읽지 못했습니다. 다시 시도하십시오.",
@@ -163,10 +269,10 @@
       "addOn": "추가 기능",
       "keptOn": "켜진 상태 유지",
       "on": "켜짐",
-      "off": "꺼짐",
+      "off": "비활성화됨",
       "needsRestart": "재시작 필요",
       "willTurnOn": "적용 후 켜짐",
-      "willTurnOff": "적용 후 꺼짐"
+      "willTurnOff": "적용 후 비활성화됨"
     },
     "names": {
       "accessmap": "액세스 맵",
@@ -263,7 +369,7 @@
     "turnOn": "{{name}} 켜기",
     "activatedBy": "{{addons}}에 의해 활성화됩니다. 해당 추가 기능이 활성화되어 있는 동안 켜진 상태로 유지됩니다.",
     "turnOnPlain": "켜기",
-    "alsoTurnsOn": "이 항목을 켜면 {{names}}도 켜지고 엔진이 다시 시작됩니다.",
+    "alsoTurnsOn": "이 항목을 켜면 {{names}}도 켜집니다.",
     "openModules": "모듈 열기",
     "askAdmin": "관리자에게 켜 달라고 요청하십시오.",
     "notSetUp": "이 설치에서는 아직 설정되지 않았습니다.",
@@ -299,6 +405,8 @@
   },
   "tracing": {
     "description": "트레이스와 메트릭을 수집기로 내보냅니다. 변경 사항은 엔진을 다시 시작하지 않고 적용됩니다.",
+    "export": "내보내기",
+    "advanced": "고급",
     "enabled": "트레이싱 활성화",
     "endpoint": "수집기 엔드포인트",
     "protocol": "프로토콜",
@@ -311,30 +419,76 @@
     "inactive": "트레이싱이 꺼져 있습니다.",
     "apply": "적용",
     "saved": "트레이싱 설정이 저장되었습니다.",
-    "businessRequired": "SIEM 전달 및 외부 텔레메트리 내보내기에는 Business가 필요합니다. 저장된 설정은 유지되며 Community는 이를 전송하지 않습니다."
+    "businessRequired": "SIEM 전달 및 외부 텔레메트리 내보내기에는 Olivares AI Business가 필요합니다. 저장된 설정은 유지되며 Olivares AI Community는 이를 전송하지 않습니다."
   },
   "signIn": {
     "methods": "로그인 방법",
+    "ssoName": "싱글 사인온",
+    "available": "사용 가능",
+    "required": "필수",
+    "blocked": "차단됨",
+    "notSetUp": "설정 안 됨",
+    "sessionGroup": "세션",
     "password": "비밀번호",
     "sso": "싱글 사인온: {{providers}}",
     "noSso": "로그인 페이지에서 사용할 수 있는 싱글 사인온 프로바이더가 없습니다.",
     "manageSso": "ID 프로바이더 관리",
     "session": "세션 수명",
     "hours_other": "{{count}}시간",
+    "passkeys": "패스키",
+    "passkeysHint": "본인의 패스키: 로그인과 관리 작업 확인에 가장 안전한 방법입니다.",
+    "passkeysNone": "없음",
+    "managePasskeys": "패스키 관리",
+    "oneTimeCodes": "일회용 코드",
+    "oneTimeCodesHint": "본인 인증 앱의 코드로, 비밀번호 다음의 두 번째 요소입니다.",
+    "manageOneTimeCodes": "일회용 코드 관리",
+    "on": "켜짐",
+    "off": "꺼짐",
+    "requireSso": "싱글 사인온 필수",
+    "notInForce": "적용 안 됨",
+    "allowList": "네트워크 허용 목록",
+    "allowListHint": "로그인은 이 주소 범위에서만 허용됩니다. 관리자도 마찬가지입니다.",
+    "noRestriction": "제한 없음",
+    "passkeysCount_other": "{{count}}개 등록됨",
+    "allowListCount_other": "범위 {{count}}개",
     "sessionHint": "엔진이 로그인 시 이 수명을 설정하고 세션이 갱신될 때 연장합니다. 구성할 수 없습니다.",
+    "passwordChanged": "{{age}} 변경됨",
+    "passwordAgeUnknown": "비밀번호 변경 날짜를 확인할 수 없습니다",
+    "changePassword": "변경",
     "passwordAvailable": "로컬 비밀번호 로그인을 사용할 수 있습니다.",
     "passwordBlocked": "싱글 사인온이 필요합니다. 로컬 비밀번호 로그인이 차단됩니다.",
     "ssoNotEnforced": "싱글 사인온이 요청되었지만 이 빌드는 해당 정책을 강제하지 않습니다. 로그아웃하기 전에 ID 프로바이더 설정을 확인하십시오.",
+    "ssoUntested": "싱글 사인온이 필수이지만 현재 설정으로 ID 프로바이더를 통해 로그인한 사람이 아직 없어 비밀번호 로그인이 계속 허용됩니다. 조직 계정으로 ID 프로바이더를 통해 한 번 로그인하면 이 요구 사항이 적용됩니다.",
     "passwordManaged": "조직 관리자가 비밀번호 로그인을 관리합니다.",
     "ssoInactive": "싱글 사인온이 요청되었지만 해당 ID 프로바이더가 비활성 상태입니다. 이 요구 사항은 비밀번호 로그인을 차단하지 않습니다."
+  },
+  "invitations": {
+    "group": "초대",
+    "days": "초대 유효 기간(일)",
+    "hint": "1~30일입니다. 변경하기 전에는 7일입니다. 저장한 뒤에 보내거나 다시 보낸 초대에 적용되며, 이미 보낸 초대는 기한이 그대로입니다.",
+    "saved": "초대 설정을 저장했습니다."
   },
   "sessionIdle": {
     "minutes": "유휴 후 중지(분)",
     "description": "기본값은 꺼짐입니다. 더 이상 열려 있지 않은 완료된 세션을 중지하여 메모리를 확보합니다. 재개하면 폴더와 대화가 유지됩니다.",
     "hint": "끄려면 0, 또는 6–10080분을 사용하십시오. 유휴 기간은 출력이 없는 상태로 5분이 지나면 시작됩니다. 승인 대기, 실행 중인 하위 프로세스 또는 피어, 새 메시지가 있는 세션은 계속 실행됩니다.",
-    "saved": "세션 메모리 설정이 저장되었습니다."
+    "saved": "세션 메모리 설정이 저장되었습니다.",
+    "group": "유휴 시 중지",
+    "stop": "유휴 세션 중지"
   },
   "updates": {
+    "releaseVersion": "{{version}} 사용 가능",
+    "runningVersion": "버전 {{version}}",
+    "published": "게시일",
+    "notReported": "보고되지 않음",
+    "signature": "릴리스 서명",
+    "signatureVerified": "서명됨",
+    "how": {
+      "title": "업데이트 방법",
+      "backup": "실행 중인 버전으로 백업을 만들고 검증하세요.",
+      "install": "업데이트를 승인하세요. 엔진이 서명된 릴리스를 검증하고 설치한 뒤 다시 시작합니다. 실행 중인 세션은 중지됩니다.",
+      "verify": "다시 로그인하여 실행 중인 버전을 확인하고 세션을 재개하세요."
+    },
     "title": "업데이트",
     "description": "이 엔진이 실행하는 버전, 채널의 최신 서명된 릴리스 및 이를 설치하는 단일 작업입니다. 엔진이 릴리스를 검증하고 바이너리를 교체한 뒤 한 번 다시 시작합니다. 이 재시작은 실행 중인 세션을 중지합니다.",
     "check": "다시 확인",
@@ -348,7 +502,8 @@
     "status": {
       "available": "업데이트 사용 가능",
       "current": "최신 상태",
-      "unchecked": "업데이트를 확인하지 못함"
+      "unchecked": "업데이트를 확인하지 못함",
+      "notChecked": "아직 확인하지 않음"
     },
     "security": "보안 릴리스",
     "release": "릴리스",
@@ -356,7 +511,7 @@
     "channel": "채널",
     "newest": "최신 릴리스",
     "advisories": "수정 사항",
-    "notes": "릴리스 노트",
+    "notes": "새로운 기능",
     "confirm": {
       "title": "{{version}}(으)로 업데이트하시겠습니까?",
       "stop_other": "실행 중인 세션 {{count}}개가 중지됩니다. 재시작 후 각 세션을 다시 시작할 수 있습니다.",
@@ -372,16 +527,42 @@
     "switchTitle": "{{edition}}(으)로 전환",
     "switched": "전환이 설치되었습니다.",
     "terminal": "서버의 터미널에서도 같은 작업을 할 수 있습니다",
-    "orTerminal": "또는 서버의 터미널에서"
+    "orTerminal": "또는 서버의 터미널에서",
+    "backup": {
+      "prompt": "업데이트 전에 현재 버전으로 백업을 만들고 검증하세요. 롤백은 이전 버전에서 해당 백업을 복원하며, 이후의 쓰기는 손실됩니다.",
+      "create": "백업 만들기",
+      "rollback": "롤백 지침"
+    },
+    "rollback": "되돌리려면 먼저 만든 백업을 이전 버전에서 복원하세요. Olivares AI 어플라이언스에서는 이 명령이 마지막 업데이트 이전의 데이터와 패키지로 되돌립니다:",
+    "checkedAt": "확인 {{time}}",
+    "precheck": {
+      "title": "이 업데이트 전에",
+      "clear": "설치 전에 고칠 문제를 찾지 못했습니다."
+    },
+    "connect": {
+      "title": "다운로드 토큰 또는 서버 연결",
+      "tokenLabel": "다운로드 토큰",
+      "tokenHelp": "licenses.olivares.ai에서 받은 다운로드 토큰을 붙여넣으면 바로 실행할 수 있는 전환 명령이 생성됩니다. 토큰은 이 탭에만 유지되며 저장되지 않습니다.",
+      "tokenPlaceholder": "다운로드 토큰 붙여넣기",
+      "tokenCommand": "다운로드 토큰으로 실행",
+      "connectSummary": "또는 이 서버를 한 번 연결하기(olivares license connect)",
+      "businessId": "비즈니스 ID",
+      "holderId": "보유자 ID",
+      "licenseId": "라이선스 ID",
+      "connectCommand": "이 서버 연결",
+      "recheck": "연결 상태 확인"
+    }
   },
   "permissions": {
-    "description": "에이전트가 세션에서 할 수 있는 일과 이를 위해 각 도구에 전달되는 내용입니다. 같은 이름을 새 세션 양식과 olivares session start --permission에서 쓸 수 있습니다.",
+    "description": "에이전트가 세션에서 할 수 있는 일과 이를 위해 각 도구에 전달되는 내용입니다.",
+    "cli": "같은 이름을 새 세션 양식과 olivares session start --permission에서 쓸 수 있습니다.",
     "caption": "각 권한이 각 도구에 전달하는 내용",
     "permission": "권한",
-    "what": "동작",
     "default": "기본값",
     "asksInstead": "자동 모드 없음: {{name}}처럼 묻습니다",
-    "note": "Claude Code 이외의 도구는 도구가 요청하는 승인마다 Olivares가 권한에 따라 응답합니다. 표 칸의 도구 고유 'ask'는 사용자에게 묻는다는 뜻이 아닙니다."
+    "note": "Claude Code 이외의 도구는 도구가 요청하는 승인마다 Olivares가 권한에 따라 응답합니다. 표 칸의 도구 고유 'ask'는 사용자에게 묻는다는 뜻이 아닙니다.",
+    "chooseLabel": "기본 권한",
+    "chooseHint": "세션을 시작할 때 에이전트가 할 수 있는 일을 고르세요. 새 세션 양식이 이 권한으로 시작하며 거기서 바꿀 수도 있습니다. 폴더 자체의 권한이 먼저 적용됩니다."
   },
   "newSessions": {
     "tool": "기본 도구",
@@ -389,6 +570,9 @@
     "model": "기본 모델",
     "effort": "기본 노력",
     "folder": "기본 폴더",
+    "permission": "기본 권한",
+    "worktree": "새 브랜치에서 작업",
+    "worktreeHint": "등록된 폴더에서 세션마다 자체 worktree를 만들어 두 세션이 같은 파일을 편집하지 않게 합니다.",
     "automatic": "자동",
     "unavailable": "더 이상 사용할 수 없음",
     "reset": "{{name}} 초기화",
@@ -399,10 +583,46 @@
   "notificationEvents": {
     "needsYou": "확인 필요",
     "finished": "완료",
-    "failed": "실패"
+    "failed": "실패",
+    "console": "콘솔",
+    "browser": "브라우저",
+    "choice": "{{event}} — {{channel}}",
+    "table": "이벤트 및 채널별 알림 설정",
+    "event": "이벤트",
+    "email": "이메일",
+    "emailTo": "이메일은 {{address}}(으)로 갑니다.",
+    "emailUnavailable": "이메일을 쓰려면 이 서버의 메일 설정이 필요합니다. 관리자가 설정합니다.",
+    "emailNoAddress": "계정에 보낼 이메일 주소가 없습니다.",
+    "emailFailed": "이 서버가 이메일을 보내는지 확인하지 못했습니다."
+  },
+  "quietHours": {
+    "title": "방해 금지 시간",
+    "description": "방해 금지 시간에는 브라우저 알림과 이메일을 보내지 않습니다. 콘솔에는 각 알림이 표시와 함께 계속 나타납니다. 방해 금지 시간은 이 조직에서만 적용됩니다.",
+    "from": "시작",
+    "to": "종료",
+    "days": "요일",
+    "timeZone": "시간대",
+    "held": "방해 금지 시간: 브라우저나 이메일로 보내지 않았습니다.",
+    "saveFailed": "방해 금지 시간을 저장하지 못했습니다. 다시 시도하세요.",
+    "unavailable": "방해 금지 시간에는 저장된 인터페이스 설정이 필요하지만 이 서버에서는 꺼져 있습니다."
   },
   "aliases": {
+    "general": "모양, 글자 크기, 대비",
     "edition": "라이선스",
-    "signIn": "로그인 및 보안"
+    "signIn": "로그인 및 보안",
+    "serverAddress": "공개 URL",
+    "archive": "보관된 세션"
+  },
+  "archive": {
+    "description": "보관한 세션입니다. 복원하면 세션 목록으로 돌아가고, 삭제하면 완전히 지워집니다.",
+    "empty": "보관된 항목이 없습니다. 세션 목록의 메뉴에서 세션을 보관할 수 있습니다.",
+    "loading": "보관함을 불러오는 중…",
+    "noRead": "보관함을 보려면 세션 읽기 권한이 필요합니다.",
+    "archivedAt": "{{when}}에 보관됨",
+    "restore": "복원",
+    "restoreNamed": "{{name}} 복원",
+    "delete": "삭제…",
+    "deleteNamed": "{{name}} 삭제",
+    "more": "더 보기"
   }
 }

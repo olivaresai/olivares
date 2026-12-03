@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+# ufw's application profile of the engine's two listeners (cmd/olivares/binddefaults.go), installed by the deb as
+# /etc/ufw/applications.d/olivares. It opens nothing: IT admits it with `ufw allow 'Olivares AI'`.
+[Olivares AI]
+title=Olivares AI
+description=The Olivares AI product console and API (8443/tcp) and its gRPC API (8444/tcp).
+ports=8443,8444/tcp

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -211,34 +211,32 @@ func (m *Module) communicationCredentialRequest(
 // identity and proves that the operated run alias resolves to that same SID. A
 // NULL identity workspace means the tenant default, matching the established
 // SessionWorkParticipant rule. Filesystem workspace_ref never participates.
+// The records are the engine's own, read with its authority (readLaunchRecords):
+// a person confined to a department reads none of them through their own Scope.
 func (m *Module) communicationWorkspace(
 	ctx context.Context,
 	tenant model.TenantID,
 	runRef, sid string,
 ) (model.ID, error) {
-	if m.Data == nil {
-		return "", &runErr{http.StatusServiceUnavailable, "session identity is not available"}
-	}
-	var workspaceID model.ID
-	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
-		var err error
-		workspaceID, err = communicationWorkspaceWithin(ctx, sc, runRef, sid)
-		return err
-	})
+	records, err := m.readLaunchRecords(ctx, tenant, runRef, sid)
 	if err != nil {
-		return "", denyClosedErr("communication credential workspace is not provable", err)
+		return "", err
 	}
-	if !validRuntimeUUIDv7(workspaceID.String()) {
-		return "", forbiddenErr("communication credential workspace is invalid (fail-closed)")
-	}
-	return workspaceID, nil
+	return records.workspace, nil
 }
 
+// communicationWorkspaceWithin is communicationWorkspace inside sc. In a launch's save,
+// whose context carries the launch's own records (withLaunchRecords), it re-reads exactly
+// those rows by id and proves every link unchanged; elsewhere it finds them by their
+// natural keys in sc.
 func communicationWorkspaceWithin(
 	ctx context.Context,
 	sc store.Scope,
 	runRef, sid string,
 ) (model.ID, error) {
+	if records, marked := launchRecordsFor(ctx, runRef, sid); marked {
+		return records.workspaceWithin(ctx, sc)
+	}
 	alias, found, err := findAlias(ctx, sc, ProviderOperated, runRef)
 	if err != nil {
 		return "", err
@@ -471,7 +469,7 @@ func (m *Module) revokeCommunicationSessionCredential(
 // the second left a caller holding store.ErrConflict, because the loser's
 // compare-and-swap matched zero rows once the winner committed. The same probe on
 // SQLite produced ZERO conflicts in twenty-four racers in both runs, since its
-// single writer serialises the two transactions and the second caller simply reads
+// single writer serializes the two transactions and the second caller simply reads
 // the revoked row. The engine difference is the whole defect: on Postgres a
 // COMPLETED revocation reached StopForWork as `work_stop_ambiguous`, and that false
 // ambiguity was written to the work journal (CI run 35004444187, cmd/olivares
@@ -797,9 +795,17 @@ func (m *Module) persistResumeRuntimeCredentials(
 	if m.rt.CommunicationCredentialsEnabled && !credentials.complete(m.now()) {
 		return &runErr{http.StatusServiceUnavailable, "complete dual runtime credentials are required before launch"}
 	}
-	return m.authorizedMutate(ctx, tenant, lease, func(sc store.Scope) error {
+	// The save re-reads the resume's own session records by id (launch_records.go).
+	save := ctx
+	if !credentials.communication.ID.IsZero() {
+		var err error
+		if save, err = m.withLaunchRecords(ctx, tenant, runRef, lease.SID); err != nil {
+			return err
+		}
+	}
+	return m.authorizedMutate(save, tenant, lease, func(sc store.Scope) error {
 		if err := validateRuntimeCredentialStampWithin(
-			ctx, sc, tenant, runRef, agentRef, lease, credentials,
+			save, sc, tenant, runRef, agentRef, lease, credentials,
 		); err != nil {
 			return err
 		}
@@ -846,7 +852,15 @@ func (m *Module) stampResumeClaimReservation(
 	lease Lease,
 	launchID model.ID,
 ) error {
-	return m.authorizedMutate(ctx, tenant, lease, func(sc store.Scope) error {
+	// The reservation re-reads the resume's own session records by id (launch_records.go).
+	save := ctx
+	if m.rt.CommunicationCredentialsEnabled {
+		var err error
+		if save, err = m.withLaunchRecords(ctx, tenant, runRef, lease.SID); err != nil {
+			return err
+		}
+	}
+	return m.authorizedMutate(save, tenant, lease, func(sc store.Scope) error {
 		repo, err := sc.Ext(runKind)
 		if err != nil {
 			return err
@@ -862,7 +876,7 @@ func (m *Module) stampResumeClaimReservation(
 			return err
 		}
 		if m.rt.CommunicationCredentialsEnabled {
-			workspaceID, err := communicationWorkspaceWithin(ctx, sc, runRef, lease.SID)
+			workspaceID, err := communicationWorkspaceWithin(save, sc, runRef, lease.SID)
 			if err != nil {
 				return err
 			}
@@ -950,23 +964,30 @@ func (m *Module) startRuntimeCredentialHeartbeat(lr *liveRun) {
 	lr.credentialHeartbeatCancel = cancel
 	lr.mu.Unlock()
 	go func() {
-		ticker := time.NewTicker(m.rt.credentialHeartbeatInterval)
-		defer ticker.Stop()
+		interval := m.rt.credentialHeartbeatInterval
+		timer := time.NewTimer(interval)
+		defer timer.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-timer.C:
 				// Work-only launches also wait silently for input. Their Claim
 				// must remain live without stdout; a lost generation cannot be
 				// renewed or left as an apparently usable supervised child.
+				checked := true
 				if !m.rt.CommunicationCredentialsEnabled {
 					if err := m.assertRunAuthority(ctx, lr); err != nil {
-						m.terminateForRuntimeCredentialFailure(lr, "runtime Claim heartbeat failed")
-						return
+						if !m.renewalFailed(lr, "runtime Claim heartbeat failed", err) {
+							return
+						}
+						checked = false
 					}
 				}
-				m.renewLaunchClaim(ctx, lr)
+				if checked {
+					m.renewLaunchClaim(ctx, lr)
+				}
+				timer.Reset(m.nextRenewal(lr, interval))
 			}
 		}
 	}()
@@ -1000,16 +1021,15 @@ func (m *Module) renewDualRuntimeCredentials(ctx context.Context, lr *liveRun) {
 	}()
 
 	if err := m.assertRuntimeIncarnation(ctx, lr.tenant, lr.runRef, lr.launchID); err != nil {
-		m.terminateForRuntimeCredentialFailure(lr, "runtime incarnation lost")
+		m.renewalFailed(lr, "runtime incarnation lost", err)
 		return
 	}
-	if _, err := m.Heartbeat(
-		ctx, lr.tenant, lr.claim.SID, lr.claim.Holder, lr.claim.Fence, 0,
-	); err != nil {
-		m.warnf("sessions: launch Claim heartbeat failed; stopping process", "run_ref", lr.runRef)
-		m.terminateForRuntimeCredentialFailure(lr, "runtime Claim heartbeat failed")
+	lease, err := m.Heartbeat(ctx, lr.tenant, lr.claim.SID, lr.claim.Holder, lr.claim.Fence, 0)
+	if err != nil {
+		m.renewalFailed(lr, "runtime Claim heartbeat failed", err)
 		return
 	}
+	m.leaseRenewed(lr, lease)
 
 	snapshot := snapshotLiveRuntimeCredentials(lr)
 	now := m.now()
@@ -1115,6 +1135,16 @@ func (m *Module) terminateForRuntimeAccessFailure(lr *liveRun, reason string, ac
 // scan could see a terminal row with no handles and incorrectly admit a leader
 // while the old process was still alive.
 func (m *Module) recoverLocalRuntimeProcess(ctx context.Context, lr *liveRun) error {
+	// A recovery stop is a requested stop. Once Stop succeeds, the bridge observes the
+	// exit and finalize races the reconcile below for the row; marked as requested, it
+	// records the same stopped state and reason instead of failing the run on the stop's
+	// signal exit, so whichever writes first, the row ends stopped.
+	lr.mu.Lock()
+	lr.stopRequested = true
+	if lr.stopReason == "" {
+		lr.stopReason = orphanedDetail
+	}
+	lr.mu.Unlock()
 	lr.stopDeadline()
 	m.stopRuntimeCredentialHeartbeat(lr)
 	stopErr := secretSafeCredentialError(
@@ -1124,6 +1154,14 @@ func (m *Module) recoverLocalRuntimeProcess(ctx context.Context, lr *liveRun) er
 	// Revocation is independent of Stop success and always follows the attempt.
 	revokeErr := m.revokeLiveRuntimeCredentials(ctx, lr)
 	if stopErr == nil {
+		// The stopped child's exit now reaches finalize, which settles the row. Wait for
+		// it, bounded as a stop waits (stopLiveEffect), so the caller reconciles what
+		// finalize left instead of racing it for the terminal state.
+		select {
+		case <-lr.finalizedCh:
+		case <-ctx.Done():
+		case <-time.After(2 * m.rt.waitDelay):
+		}
 		lr.cancel()
 		m.rt.dropLive(lr.tenant, lr.runRef)
 	}

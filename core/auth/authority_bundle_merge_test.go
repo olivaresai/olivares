@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -66,6 +66,17 @@ func requireMergeRefused(t *testing.T, a, b store.AuthoritySnapshotBundle) {
 		}
 		if out.Facts != nil || out.UserAuthorities != nil {
 			t.Fatalf("refused merge returned a non-empty bundle: %+v", out)
+		}
+	}
+}
+
+// requireMergeOverBudget is a refusal of the result's size, in both orders.
+func requireMergeOverBudget(t *testing.T, a, b store.AuthoritySnapshotBundle) {
+	t.Helper()
+	requireMergeRefused(t, a, b)
+	for _, pair := range [][2]store.AuthoritySnapshotBundle{{a, b}, {b, a}} {
+		if _, err := auth.MergeAuthoritySnapshotBundles(pair[0], pair[1]); !errors.Is(err, auth.ErrAuthorityBundleBudget) {
+			t.Fatalf("merge returned %v, want ErrAuthorityBundleBudget", err)
 		}
 	}
 }
@@ -170,6 +181,12 @@ func TestMergeAuthoritySnapshotBundlesRefusesContradictoryFacts(t *testing.T) {
 			requireMergeRefused(t,
 				store.AuthoritySnapshotBundle{Facts: []store.AuthorizationFactRef{filler, tc.base}},
 				store.AuthoritySnapshotBundle{Facts: []store.AuthorizationFactRef{tc.diff}})
+			// A contradiction is never a matter of size.
+			if _, err := auth.MergeAuthoritySnapshotBundles(
+				store.AuthoritySnapshotBundle{Facts: []store.AuthorizationFactRef{filler, tc.base}},
+				store.AuthoritySnapshotBundle{Facts: []store.AuthorizationFactRef{tc.diff}}); errors.Is(err, auth.ErrAuthorityBundleBudget) {
+				t.Fatalf("a contradiction was refused as over budget: %v", err)
+			}
 			// Inside one input.
 			requireMergeRefused(t,
 				store.AuthoritySnapshotBundle{Facts: []store.AuthorizationFactRef{tc.base, filler, tc.diff}},
@@ -296,17 +313,17 @@ func TestMergeAuthoritySnapshotBundlesOutputBudgets(t *testing.T) {
 		sortedMergeFacts(append(slices.Clone(lo), hi...)), mergeUsers(0, 64))
 
 	// One distinct fact past 64, from either direction.
-	requireMergeRefused(t,
+	requireMergeOverBudget(t,
 		store.AuthoritySnapshotBundle{Facts: mergeFacts(t, 0, 64)},
 		store.AuthoritySnapshotBundle{Facts: mergeFacts(t, 64, 1)})
-	requireMergeRefused(t,
+	requireMergeOverBudget(t,
 		store.AuthoritySnapshotBundle{Facts: mergeFacts(t, 0, 33)},
 		store.AuthoritySnapshotBundle{Facts: mergeFacts(t, 33, 32)})
 	// One distinct User past 64.
-	requireMergeRefused(t,
+	requireMergeOverBudget(t,
 		store.AuthoritySnapshotBundle{Facts: one, UserAuthorities: mergeUsers(0, 64)},
 		store.AuthoritySnapshotBundle{Facts: one, UserAuthorities: mergeUsers(64, 1)})
-	requireMergeRefused(t,
+	requireMergeOverBudget(t,
 		store.AuthoritySnapshotBundle{Facts: one, UserAuthorities: mergeUsers(0, 40)},
 		store.AuthoritySnapshotBundle{Facts: one, UserAuthorities: mergeUsers(40, 25)})
 }

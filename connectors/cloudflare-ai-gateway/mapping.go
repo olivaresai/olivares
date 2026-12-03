@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package cfaigateway
@@ -9,8 +9,6 @@ import (
 	"github.com/olivaresai/olivares/connectors/internal/redact"
 	"github.com/olivaresai/olivares/sdk/model"
 )
-
-const signalCFAIGateway model.SignalSource = "cloudflare_ai_gateway"
 
 // GatewayCFAIGateway is the deployment-surface tag stamped on every CostSample:
 // the call was served THROUGH the Cloudflare AI Gateway.

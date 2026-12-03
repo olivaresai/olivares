@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -249,7 +249,7 @@ func TestWalkPagesStopsWhenTheContextIsCancelled(t *testing.T) {
 			return nil
 		})
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("error = %v, want %v: a cancelled walk stops before its next page", err, context.Canceled)
+			t.Fatalf("error = %v, want %v: a canceled walk stops before its next page", err, context.Canceled)
 		}
 		if visits != 1 || len(cursors) != 1 {
 			t.Fatalf("visits = %d, list calls = %d; want 1 and 1", visits, len(cursors))

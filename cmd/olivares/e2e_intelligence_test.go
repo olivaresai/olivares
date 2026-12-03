@@ -1,11 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
-// Intelligence layer (modules XII, XIII, XVII, XVIII): evals, sandbox, compliance
-// and red-team. The suite asserts the HONEST outcome of each — including the
+// Intelligence layer (modules XII, XIII, XVIII): evals, compliance and red-team. Evals (XII)
+// and the sandbox (XVII) are licensed-only: the evals run below is asserted in the licensed
+// build, and the sandbox's is in sandbox_enterprise_e2e_test.go. The suite asserts the HONEST outcome of each — including the
 // seams that are deny-closed/degraded by design in the composition root (the
 // offline red-team sandbox), which must report degraded, never a faked pass.
 
@@ -16,6 +17,16 @@ import (
 
 func TestE2E_Evals_DeterministicScorerCompletes(t *testing.T) {
 	h := newHarness(t)
+	// A Community binary does not carry the evals module (EDITIONS R16): its
+	// namespace serves no suite and runs nothing.
+	if !carriesWithheldModules() {
+		for _, path := range []string{"/v1/m/evals/suites", "/v1/m/evals/runs"} {
+			if code, raw := h.req("POST", path, h.adminToken, h.tenantA, map[string]any{"name": "greeting"}); code < http.StatusBadRequest {
+				t.Errorf("POST %s in Community = %d %s; want the evals namespace to serve nothing", path, code, raw)
+			}
+		}
+		return
+	}
 
 	var suite struct {
 		ID string `json:"id"`
@@ -42,36 +53,6 @@ func TestE2E_Evals_DeterministicScorerCompletes(t *testing.T) {
 	assertEq(t, "eval.status", run.Status, "completed")
 	if run.Passed < 1 {
 		t.Errorf("eval passed = %v, want >=1 (contains scorer, deterministic)", run.Passed)
-	}
-}
-
-func TestE2E_Sandbox_IsolatedDeterministicRun(t *testing.T) {
-	h := newHarness(t)
-
-	var scn struct {
-		ID string `json:"id"`
-	}
-	if code := h.reqInto("POST", "/v1/m/sandbox/scenarios", h.adminToken, h.tenantA, map[string]any{
-		"name": "ping-pong", "subject_kind": "agent",
-		"steps": []map[string]any{{"key": "s1", "input": "ping"}},
-		"mocks": []map[string]any{{"resource": "ping", "response": "pong"}},
-	}, &scn); code != http.StatusCreated || scn.ID == "" {
-		t.Fatalf("create scenario = %d", code)
-	}
-	var run struct {
-		Runner    string  `json:"runner"`
-		Isolated  bool    `json:"isolated"`
-		Destroyed bool    `json:"destroyed"`
-		StepsOK   float64 `json:"steps_ok"`
-	}
-	if code := h.reqInto("POST", "/v1/m/sandbox/scenarios/"+scn.ID+"/run", h.adminToken, h.tenantA, map[string]any{}, &run); code != http.StatusCreated && code != http.StatusOK {
-		t.Fatalf("run scenario = %d", code)
-	}
-	assertEq(t, "sandbox.runner", run.Runner, "inproc-mock")
-	assertEq(t, "sandbox.isolated", run.Isolated, true)
-	assertEq(t, "sandbox.destroyed", run.Destroyed, true)
-	if run.StepsOK < 1 {
-		t.Errorf("sandbox steps_ok = %v, want >=1", run.StepsOK)
 	}
 }
 

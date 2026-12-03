@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Battery for check-overlay-live-facts.sh. Both firing directions, hermetic.
@@ -10,10 +10,10 @@
 # seria publicar codigo comercial en el arbol abierto — el defecto que `check-license-
 # boundary.sh` existe para impedir. Los fixtures reproducen las FORMAS que el lector juzga.
 #
-# ⇒ Y por eso la corrida contra los BLOBS REALES no desaparece: vive en la evidencia del
-#   encargo (an internal design note (not shipped)), con los mismos mutantes
-#   aplicados a los blobs reales de `origin/main`, sus SHA y sus codigos de salida. Una
-#   bateria hermetica prueba el LECTOR; aquella prueba que el lector lee bien el sujeto.
+# ⇒ And that is why the run against the REAL BLOBS does not disappear: it lives in the
+#   evidence of the original change, with the same mutants applied to the real blobs of
+#   `origin/main`, their SHAs and their exit codes. A hermetic battery tests the READER; that
+#   one tests that the reader reads the subject correctly.
 #
 # Republish uses ordinary commits, a local bare origin and the official
 # `scripts/fetch-overlay-seal.sh`. Seals are not handwritten. The five token-census
@@ -96,7 +96,7 @@ func (h *LegalHoldOverride) EvaluateOverride(_ context.Context, holdID string, r
 EOF
 
 	cat >"$ent/cmd-overlay/olivares/durablebus_enterprise.go" <<'EOF'
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //go:build enterprise && addon_ids
@@ -122,7 +122,7 @@ func durableLicensed(licenseFile, dataDir string, getenv func(string) string) bo
 EOF
 
 	cat >"$ent/cmd-overlay/olivares/addonpacks_enterprise.go" <<'EOF'
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //go:build enterprise
@@ -296,7 +296,7 @@ const CRLObservationGrace = 14 * 24 * time.Hour
 EOF
 
 	cat >"$ent/cmd-overlay/olivares/wire_enterprise_addon_cp.go" <<'EOF'
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //go:build enterprise && addon_cp
@@ -313,7 +313,7 @@ func newAIMSPackager() compliance.AIMSPackager {
 EOF
 
 	cat >"$ent/cmd-overlay/olivares/wire_enterprise_noaddon_cp.go" <<'EOF'
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //go:build enterprise && !addon_cp
@@ -331,7 +331,7 @@ EOF
 # with the verifying holder, shared clock, observed-revocation gate and purchase composition.
 write_current_durable() { # write_current_durable <file>
 	cat >"$1" <<'EOF'
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //go:build enterprise && addon_ids
@@ -392,9 +392,9 @@ stage() {
 	cp "$CHECK" "$TMP/tree/scripts/check-overlay-live-facts.sh"
 	cp "$SEALLIB" "$TMP/tree/scripts/lib/overlay-seal.sh"
 	cp "$ROOT/scripts/lib/git-env.sh" "$TMP/tree/scripts/lib/git-env.sh"
-	# ⛔ Y DESDE LT1, LA LIB DE MEDICION Y SU IMPLEMENTACION: el lector hace `source` de
-	# scripts/lib/overlay-measurement.sh e invoca scripts/overlay-measure.py. Sin las dos muere
-	# en el `source` y esta bateria mediria un fallo de MONTAJE creyendo medir su sujeto.
+	# ⛔ AND SINCE LT1, THE MEASUREMENT LIB AND ITS IMPLEMENTATION: the reader `source`s
+	# scripts/lib/overlay-measurement.sh and invokes scripts/overlay-measure.py. Without both it dies
+	# at the `source` and this battery would measure a SETUP failure believing it measured its subject.
 	cp "$ROOT/scripts/lib/overlay-measurement.sh" "$TMP/tree/scripts/lib/overlay-measurement.sh"
 	cp "$ROOT/scripts/overlay-measure.py" "$TMP/tree/scripts/overlay-measure.py"
 	cp "$ROOT/scripts/lib/overlay-facts.py" "$TMP/tree/scripts/lib/overlay-facts.py"
@@ -409,7 +409,7 @@ stage() {
   ]
 }
 EOF
-	cat >"$TMP/tree/design/OVERLAY-LIVE-FACTS-fixture.md" <<'EOF'
+	cat >"$TMP/tree/design/overlay-live-facts-fixture.md" <<'EOF'
 # fixture contract doc
 It does not close the panel, a release or a certification.
 It links the historical record kept by the 2026-08-20 actas.
@@ -511,12 +511,12 @@ json.dump({
 PY
 }
 
-# Commitea lo que haya en el arbol del overlay, mueve `origin/main`, re-sella y re-pina el acta.
+# Commits whatever is in the overlay tree, moves `origin/main`, re-seals and re-pins the record.
 #
-# ⚠ EL `add` VA ACOTADO A LAS DOS RUTAS DE FUENTE, y no es estetica: el gitlink `public` no
-# tiene directorio en este arbol, asi que `git status` lo da por BORRADO y un `add -A` a secas
-# lo commitea como tal. Con eso el `ls-tree … public` del lector no encontraba nada y la etapa
-# de no-disparo salia 2 en vez de 0 — un fixture roto leyendose como «no he podido mirar».
+# ⚠ THE `add` IS BOUNDED TO THE TWO SOURCE PATHS, and it is not aesthetics: the `public` gitlink has no
+# directory in this tree, so `git status` shows it as DELETED and a bare `add -A`
+# commits it as such. With that the reader's `ls-tree … public` found nothing and the
+# no-trigger stage exited 2 instead of 0: a broken fixture read as «could not look».
 republish() {
 	if [ -n "$($GIT -C "$TMP/ent" status --porcelain -- enterprise cmd-overlay)" ]; then
 		$GIT -C "$TMP/ent" add -A -- enterprise cmd-overlay
@@ -610,7 +610,7 @@ run() {
 		OLIVARES_ACT_ID="$ACT" \
 		OLIVARES_OVERLAY_SEAL="$TMP/seal" \
 		OLIVARES_OVERLAY_LIVE_FACTS_JSON="design/overlay-live-facts-fixture.json" \
-		OLIVARES_OVERLAY_LIVE_FACTS_DOC="design/OVERLAY-LIVE-FACTS-fixture.md" \
+		OLIVARES_OVERLAY_LIVE_FACTS_DOC="design/overlay-live-facts-fixture.md" \
 		bash "$TMP/tree/scripts/check-overlay-live-facts.sh" >"$TMP/out" 2>"$TMP/err" || rc=$?
 	echo "$rc" >"$TMP/rc"
 	return 0
@@ -798,19 +798,19 @@ expect 1 "firing: KindWired is not 'in every artifact'"
 
 # ── 17 · THE REPLACED SAME-SHA ORACLE, IN ITS THREE SURVIVING ANSWERS ─────────────────────
 #
-# ⛔ ESTA SECCION DECIA «un pin rancio es un hallazgo que el re-medidor puede curar», y probaba
-# UNA sola cosa: que un `overlay_main_sha` distinto del vivo daba 1. ESE oraculo ERA el
-# acoplamiento que LT1 retira — obligaba a reescribir diez campos versionados en siete actas
-# cada vez que el overlay avanzaba sin que cambiara nada de lo que este contrato juzga. No se
-# borra: se PARTE en las tres preguntas que sí discriminan, y las tres se miden aqui.
+# ⛔ THIS SECTION SAID «a stale pin is a finding that the re-measurer can cure», and proved
+# ONE thing only: that an `overlay_main_sha` different from the live one gave 1. THAT oracle WAS THE
+# coupling that LT1 removes: it forced rewriting ten versioned fields in seven records
+# every time the overlay advanced without changing anything that this contract judges. It is not
+# deleted: it is SPLIT into the three questions that do discriminate, and all three are measured here.
 #
-#   (a) la linea base es un ANCESTRO del main capturado y las propiedades siguen ciertas -> 0,
-#       y los bytes del acta no se tocan. Esta es LA REFORMA, y se mide con un hijo de ARBOL
-#       IDENTICO, que es el caso exacto que costaba las reescrituras;
-#   (b) la linea base es un commit REAL sin historia compartida (force-push que conserva el
-#       contenido) -> 1, con la razon nombrada;
-#   (c) la linea base no es ni siquiera un objeto de este almacen -> 2, «no he podido mirar»,
-#       porque no se ha podido validar el registro contra nada. NUNCA 0.
+#   (a) the baseline is an ANCESTOR of the captured main and the properties are still true -> 0,
+#       and the record's bytes are not touched. This is THE REFORM, and it is measured with a child of
+#       IDENTICAL TREE, which is the exact case that cost the rewrites;
+#   (b) the baseline is a REAL commit with no shared history (a force-push that keeps the
+#       content) -> 1, with the reason named;
+#   (c) the baseline is not even an object of this store -> 2, «could not look»,
+#       because the record could not be validated against anything. NEVER 0.
 stage
 _parent="$($GIT -C "$TMP/ent" rev-parse HEAD)"
 _child="$(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t \
@@ -908,7 +908,7 @@ rc=0
 OLIVARES_ROOT="$TMP/tree" OLIVARES_ENT_DIR="" OLIVARES_ACT_ID="$ACT" \
 	OLIVARES_OVERLAY_SEAL="$TMP/seal" \
 	OLIVARES_OVERLAY_LIVE_FACTS_JSON="design/overlay-live-facts-fixture.json" \
-	OLIVARES_OVERLAY_LIVE_FACTS_DOC="design/OVERLAY-LIVE-FACTS-fixture.md" \
+	OLIVARES_OVERLAY_LIVE_FACTS_DOC="design/overlay-live-facts-fixture.md" \
 	bash "$TMP/tree/scripts/check-overlay-live-facts.sh" >"$TMP/out" 2>"$TMP/err" || rc=$?
 echo "$rc" >"$TMP/rc"
 expect 2 "LOOK: no overlay named is 'could not look', never CLEAN"
@@ -1230,7 +1230,7 @@ OLIVARES_ROOT="$TMP/tree" \
 	OLIVARES_ACT_ID="$ACT" \
 	OLIVARES_OVERLAY_SEAL="$TMP/seal" \
 	OLIVARES_OVERLAY_LIVE_FACTS_JSON="design/overlay-live-facts-fixture.json" \
-	OLIVARES_OVERLAY_LIVE_FACTS_DOC="design/OVERLAY-LIVE-FACTS-fixture.md" \
+	OLIVARES_OVERLAY_LIVE_FACTS_DOC="design/overlay-live-facts-fixture.md" \
 	GIT_DIR="$DECOY_GIT" \
 	GIT_WORK_TREE="$DECOY" \
 	GIT_INDEX_FILE="$DECOY_INDEX" \
@@ -1252,17 +1252,17 @@ case "$(cat "$TMP/out")$(cat "$TMP/err")" in
 *) ok "isolation: CLEAN output does not name the decoy SHA" ;;
 esac
 
-# ⛔ EL CONTROL CAUSAL MUTA LOS **DOS** SITIOS DE AISLAMIENTO, Y ESO ES UNA CORRECCION CON SU
-# MEDIDA. Hasta LT1 el aislamiento vivia SOLO en este lector, asi que quitarselo era quitar la
-# propiedad. Desde LT1 el Modulo (`scripts/lib/overlay-measurement.sh`) carga `git-env.sh`
-# ANTES de su primera operacion git (F9), asi que el lector puede perder el suyo y el Modulo
-# restablece el aislamiento antes de cualquier lectura de los dos almacenes: mutar solo el
-# lector dejo de ser causal. Y no fallo en silencio — fallo INTERMITENTEMENTE, que es peor:
-# medido dos veces seguidas sobre el MISMO arbol, `63 passed, 2 failed` y luego `65 passed, 0
-# failed`. Un control que a veces mata y a veces no, no es un control.
+# ⛔ THE CAUSAL CONTROL MUTATES **BOTH** ISOLATION SITES, AND THAT IS A CORRECTION WITH ITS
+# MEASUREMENT. Until LT1 the isolation lived ONLY in this reader, so removing it was removing
+# the property. Since LT1 the Module (`scripts/lib/overlay-measurement.sh`) loads `git-env.sh`
+# BEFORE its first git operation (F9), so the reader can lose its own and the Module
+# restores the isolation before any read of the two stores: mutating only the
+# reader stopped being causal. And it did not fail silently: it failed INTERMITTENTLY, which is worse:
+# measured twice in a row on the SAME tree, `63 passed, 2 failed` and then `65 passed, 0
+# failed`. A control that sometimes kills and sometimes does not is not a control.
 #
-# ⇒ Se muta LA PROPIEDAD, que hoy son dos sitios. El mutante debe fallar SIEMPRE: sin ninguno
-#   de los dos, el primer `rev-parse` de dos almacenes lee el SEÑUELO y la captura se cae.
+# ⇒ THE PROPERTY is mutated, which today is two sites. The mutant must ALWAYS fail: without either
+#   of the two, the first `rev-parse` of two stores reads the DECOY and the capture falls over.
 MUT="$TMP/check-overlay-live-facts.mutant.sh"
 MUTLIB="$TMP/tree/scripts/lib/overlay-measurement.sh"
 cp "$MUTLIB" "$MUTLIB.orig"
@@ -1286,7 +1286,7 @@ OLIVARES_ROOT="$TMP/tree" \
 	OLIVARES_ACT_ID="$ACT" \
 	OLIVARES_OVERLAY_SEAL="$TMP/seal" \
 	OLIVARES_OVERLAY_LIVE_FACTS_JSON="design/overlay-live-facts-fixture.json" \
-	OLIVARES_OVERLAY_LIVE_FACTS_DOC="design/OVERLAY-LIVE-FACTS-fixture.md" \
+	OLIVARES_OVERLAY_LIVE_FACTS_DOC="design/overlay-live-facts-fixture.md" \
 	GIT_DIR="$DECOY_GIT" \
 	GIT_WORK_TREE="$DECOY" \
 	GIT_INDEX_FILE="$DECOY_INDEX" \

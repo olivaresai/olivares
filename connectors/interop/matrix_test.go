@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package interop
@@ -290,7 +290,7 @@ func isTestName(name string) bool {
 		return true
 	}
 	r := rune(rest[0])
-	return !(r >= 'a' && r <= 'z')
+	return r < 'a' || r > 'z'
 }
 
 // isTestSignature reports whether the function has EXACTLY Go's runnable test signature

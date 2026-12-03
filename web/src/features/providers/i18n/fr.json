@@ -2,17 +2,13 @@
   "deepSummary": "{{model}} : outils {{tools}} · streaming {{streaming}} · utilisation {{usage}} · contexte {{context}} (serveur)",
   "title": "Fournisseurs",
   "subtitle": "Une clé de fournisseur cloud ou un point de terminaison de modèles locaux utilisé par les outils de vos agents.",
+  "assignOff": "Un fournisseur ici n’atteint que ses administrateurs tant qu’il n’est pas affecté. Pour l’affecter, activez « Source binding » dans Paramètres › Modules.",
   "nav": "Fournisseurs",
   "rowMenu": "Actions de ligne pour {{name}}",
   "empty": {
     "title": "Aucun fournisseur enregistré pour l'instant",
     "description": "Connectez Anthropic, OpenAI ou xAI avec une clé d’API, ou ajoutez Ollama local sans clé, puis testez la connexion.",
     "action": "Ajoutez votre premier fournisseur"
-  },
-  "emptyFiltered": {
-    "title": "Aucun fournisseur ne correspond à ce filtre",
-    "description": "Retirez le filtre pour voir tous les fournisseurs enregistrés.",
-    "action": "Tout afficher"
   },
   "forbidden": {
     "title": "Vous ne pouvez pas lire les fournisseurs de ce locataire",
@@ -22,9 +18,16 @@
     "name": "Nom",
     "kind": "Type",
     "key": "Clé",
+    "lastRotated": "Dernière rotation",
+    "usedBy": "Utilisée par",
+    "usedByUnread": "Impossible de lire quels profils utilisent chaque clé.",
+    "usedByPartial": "Certains profils n’ont pas été lus : une clé peut servir à plus de profils qu’affiché.",
     "state": "État",
     "connection": "Connexion",
-    "actions": "Actions"
+    "actions": "Actions",
+    "spend": "Dépenses, 30 jours",
+    "spendUnread": "Ce que chaque clé a dépensé n’a pas pu être lu.",
+    "spendOwn": "Vos dépenses, 30 jours"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -37,14 +40,15 @@
   "kindHints": {
     "anthropic": "Claude Code. Injecte ANTHROPIC_API_KEY.",
     "openai": "Codex. Injecte OPENAI_API_KEY.",
-    "xai": "Grok. Injecte XAI_API_KEY.",
-    "gemini": "Gemini CLI avec l’API officielle de Google. Utilise une clé d’API Gemini.",
+    "xai": "OpenCode. Grok Build fonctionne uniquement avec sa propre connexion, pas avec une clé de Fournisseurs.",
+    "gemini": "Antigravity avec l’API officielle de Google. Utilise une clé d’API Gemini.",
     "openai_compatible": "Tout point de terminaison de forme OpenAI. Injecte OPENAI_API_KEY et OPENAI_BASE_URL ; le point de terminaison est obligatoire.",
     "ollama": "Modèles locaux pour OpenCode. Sans clé d’API. Utilisez le point de terminaison natif Ollama ; le test lit les métadonnées des modèles."
   },
   "states": {
     "active": "Actif",
-    "revoked": "Révoqué"
+    "revoked": "Révoqué",
+    "disabled": "Désactivé"
   },
   "probe": {
     "never": "Non testé",
@@ -58,6 +62,7 @@
     "models": "{{n}} modèles",
     "latency": "{{ms}} ms",
     "at": "Testé {{when}}",
+    "cause": "Cause : {{detail}}",
     "local": {
       "neverHint": "Ce point de terminaison n’a pas été testé. Son enregistrement ne prouve pas qu’il fonctionne.",
       "okHint": "Le point de terminaison local a répondu et listé ses modèles.",
@@ -70,7 +75,11 @@
     "testing": "Test en cours…",
     "rotate": "Changer la clé",
     "revoke": "Révoquer",
-    "details": "Détails"
+    "details": "Détails",
+    "disable": "Désactiver",
+    "enable": "Activer",
+    "assignProvider": "Qui peut utiliser ce fournisseur",
+    "assign": "Affecter {{tool}}"
   },
   "create": {
     "title": "Ajouter un fournisseur",
@@ -79,7 +88,7 @@
     "kindPlaceholder": "Choisissez un fournisseur",
     "name": "Nom",
     "nameHint": "Votre propre nom pour cet identifiant. C'est ce qu'affiche un sélecteur.",
-    "namePlaceholder": "Anthropic (production)",
+    "namePlaceholder": "Anthropic (en production)",
     "baseURL": "Point de terminaison",
     "baseURLHint": "Laissez vide pour le point de terminaison officiel du fournisseur. Doit être en https.",
     "baseURLLocalHint": "Laissez vide pour le point de terminaison officiel du fournisseur. Sinon https, ou http simple sur une adresse de bouclage ou de réseau privé.",
@@ -91,10 +100,9 @@
     "submitting": "Scellement…",
     "cancel": "Annuler",
     "success": "Fournisseur ajouté.",
-    "testNext": "Tester la connexion maintenant",
     "registering": "Enregistrement…",
     "localNameHint": "Votre nom pour ce point de terminaison. Il apparaît dans le sélecteur.",
-    "advanced": "Advanced: custom endpoint",
+    "advanced": "Avancé : point de terminaison personnalisé",
     "missingFields": "Renseignez les champs manquants : {{fields}}.",
     "requiredEndpointHint": "Saisissez le point de terminaison du service : https, ou http simple sur une adresse de bouclage ou de réseau privé.",
     "worksWith": "Fonctionne avec {{tools}}",
@@ -121,33 +129,28 @@
   },
   "detail": {
     "title": "Fournisseur",
-    "reference": "Référence",
     "endpoint": "Point de terminaison",
     "officialEndpoint": "Le point de terminaison officiel du fournisseur",
-    "created": "Enregistré",
-    "revoked": "Révoqué",
-    "models": "Modèles listés par le dernier test",
-    "noModels": "Pas encore de liste de modèles. Testez la connexion.",
     "close": "Fermer"
   },
-  "vaultUnavailable": {
-    "title": "Ce déploiement ne peut pas stocker un identifiant de fournisseur",
-    "description": "Aucun coffre scellé n'est configuré, donc le moteur refuse de stocker une clé plutôt que d'en stocker une qu'il ne peut pas protéger. Une personne administratrice doit configurer le scelleur de secrets."
-  },
   "truncation": {
-    "label": "{{n}} fournisseurs affichés ; il y en a d’autres",
+    "label_one": "{{count}} fournisseur affiché ; il y en a d’autres",
+    "label_many": "{{count}} fournisseurs affichés ; il y en a d’autres",
+    "label_other": "{{count}} fournisseurs affichés ; il y en a d’autres",
     "hint": "Cette liste est une page. Affinez-la, ou utilisez `olivares provider ls` pour l’ensemble complet."
   },
   "bind": {
-    "title": "Associer un profil",
-    "description": "Les prochains lancements du profil choisi utilisent {{name}}. Les sessions en cours conservent leur fournisseur.",
-    "profile": "Profil",
-    "choose": "Choisir un profil compatible",
-    "empty": "Aucun profil actif compatible. Créez-en un dans Profils fournisseur.",
-    "more": "Charger plus de profils",
-    "unavailable": "Les autorisations ou un profil actif compatible sont indisponibles.",
-    "loadError": "Impossible de charger les profils.",
-    "success": "Fournisseur associé au profil."
+    "title": "Utiliser avec un compte",
+    "description": "Les nouvelles sessions du compte choisi utilisent {{name}}. Les sessions en cours conservent leur fournisseur.",
+    "profile": "Compte",
+    "choose": "Sélectionner un compte",
+    "empty": "Aucun compte d’un outil qui utilise {{name}} pour l’instant. Démarrez une session avec cette clé : le compte de l’outil est configuré au démarrage de la session.",
+    "startSession": "Démarrer une session",
+    "openTools": "Ouvrir Outils d’IA",
+    "more": "Charger plus de comptes",
+    "unavailable": "Votre rôle ne peut pas modifier les comptes ici, ou le compte n’utilise plus cette clé.",
+    "loadError": "Les comptes n’ont pas pu être lus.",
+    "success": "Le compte utilise désormais cette clé."
   },
   "defaultModel": {
     "title": "Modèle par défaut",
@@ -171,5 +174,77 @@
   "section": {
     "title": "Clés d’API",
     "add": "Ajouter une clé d’API"
+  },
+  "stateChange": {
+    "disabled": "Fournisseur désactivé. Les profils liés refusent les nouveaux lancements jusqu’à sa réactivation.",
+    "active": "Fournisseur activé."
+  },
+  "keyReferences": {
+    "title": "Références de clés de fournisseur",
+    "description": "Références gouvernées vers les clés d'API et les espaces de travail des fournisseurs. Seul un indice masqué est stocké — jamais la valeur du secret.",
+    "new": "Ajouter une référence",
+    "empty": "Aucune référence de clé",
+    "emptyHint": "Une référence de clé pointe vers un identifiant détenu par le moteur, jamais vers le secret lui-même. Elle n’est pas nécessaire pour appeler un modèle : ajoutez la clé elle-même comme clé d’API.",
+    "maskedOnly": "Référence uniquement — la valeur du secret n'est jamais stockée ni affichée.",
+    "columns": {
+      "name": "Nom",
+      "provider": "Fournisseur",
+      "kind": "Type",
+      "extId": "Identifiant externe",
+      "hint": "Indice masqué",
+      "owner": "Propriétaire",
+      "status": "Statut",
+      "created": "Création"
+    },
+    "kind": {
+      "api_key": "Clé d'API",
+      "workspace": "Espace de travail"
+    },
+    "dialog": {
+      "title": "Ajouter une référence",
+      "name": "Nom",
+      "provider": "Fournisseur",
+      "kind": "Type de référence",
+      "extId": "Identifiant externe",
+      "extIdHint": "L'identifiant de la clé/de l'espace de travail chez le fournisseur (par ex. apikey_01). Pas le secret.",
+      "owner": "Propriétaire",
+      "noSecretNote": "Ce formulaire n'accepte jamais de secret. Olivares ne stocke qu'une référence et un indice masqué.",
+      "create": "Ajouter la référence",
+      "created": "Référence de clé ajoutée"
+    },
+    "truncated": "{{n}} clés chargées ; il y en a d'autres",
+    "truncatedHint": "Il y a plus de références de clés fournisseur que celles affichées ; cette page prend des lignes par id. Une clé absente ici ne démontre pas qu'aucun identifiant n'existe pour ce fournisseur. Le tri du tableau ne porte que sur ce qui est chargé.",
+    "tableEmpty": {
+      "title": "Aucune référence de clé de fournisseur ajoutée",
+      "description": "Ajoutez une référence de clé d’API ou d’espace de travail à partir de son identifiant chez le fournisseur ; la console n’accepte ni ne stocke la valeur du secret."
+    }
+  },
+  "spend": {
+    "notReported": "Non communiqué",
+    "none": "Aucune session",
+    "ownNone": "Aucune de vous"
+  },
+  "organization": {
+    "choice": "Clé de l'organisation",
+    "choiceHint": "N'appartient à personne : seuls les administrateurs y accèdent jusqu'à ce que vous la partagiez avec tous ou l'attribuiez. Non cochée, la clé n'est qu'à vous.",
+    "share": "Partager avec tous",
+    "unshare": "Arrêter le partage",
+    "sharedDone": "Partagée avec tout le monde sur le serveur",
+    "unsharedDone": "N'est plus partagée",
+    "badge": "De l’organisation",
+    "departmentBadge": "Du département",
+    "sharedBadge": "Partagé",
+    "departmentChoice": "Fournisseur du département",
+    "departmentChoiceHint": "Sans propriétaire unique : seuls les administrateurs et le support le gèrent jusqu’à son partage ou son attribution à un département."
+  },
+  "ownerless": {
+    "note": "Dans Olivares AI Community, une clé de fournisseur sans propriétaire n'est utilisée que par les administrateurs ; chaque personne ajoute ici son propre fournisseur, et Olivares AI Engineer partage une clé avec tout le monde.",
+    "lapsed": "La licence de ce serveur a expiré : une clé de fournisseur sans propriétaire n'est utilisée que par les administrateurs ; chaque personne ajoute ici son propre fournisseur, et Olivares AI Engineer partage de nouveau une clé avec tout le monde dès le renouvellement de la licence.",
+    "unlicensed": "Aucune licence n'est installée sur ce serveur : une clé de fournisseur sans propriétaire n'est utilisée que par les administrateurs ; chaque personne ajoute ici son propre fournisseur. Une licence Olivares AI Engineer partage une clé avec tout le monde.",
+    "invalid": "La licence de ce serveur n'est pas valide : une clé de fournisseur sans propriétaire n'est utilisée que par les administrateurs ; chaque personne ajoute ici son propre fournisseur. Une licence Olivares AI Engineer valide partage une clé avec tout le monde."
+  },
+  "signInElsewhere": {
+    "text": "Vous préférez vous connecter avec votre abonnement Claude, Antigravity, ChatGPT ou Grok ?",
+    "link": "Connectez-vous dans Outils d’IA"
   }
 }

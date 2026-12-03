@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -28,8 +28,14 @@ import {
 } from '@/components/layout/topbar-search'
 import type { AuditEventDTO } from '@/lib/api/types'
 
-// Hours are painted in local time; the test reads them in UTC.
-process.env.TZ = 'UTC'
+// The strip paints the operator's hours, in the zone localTimeZone() names (the browser's).
+// The tests name that zone themselves, so no verdict depends on the zone the process runs in
+// (a worker thread cannot change it: assigning process.env.TZ there does nothing).
+const zone = vi.hoisted(() => ({ current: 'UTC' }))
+vi.mock('@/features/settings/preferences', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/settings/preferences')>()),
+  localTimeZone: () => zone.current,
+}))
 
 vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -146,6 +152,7 @@ const MATCHING = [launchedA, launchedB, stoppedA, asked]
 const NOW = new Date('2026-10-20T16:42:31Z')
 
 beforeEach(() => {
+  zone.current = 'UTC'
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   for (const fn of Object.values(api)) fn.mockReset()
@@ -186,14 +193,49 @@ afterEach(() => {
 })
 
 /** The entry sentences in the order the list paints them. */
-function sentences() {
-  return within(screen.getByRole('list', { name: 'Ledger entries' }))
+function sentences(
+  container: HTMLElement = screen.getByRole('list', {
+    name: 'Ledger entries',
+  }),
+) {
+  return within(container)
     .getAllByRole('button')
     .filter((b) => b.dataset.slot === 'entry')
     .map((b) => b.textContent)
 }
 
 describe('the Ledger query', () => {
+  it('starts filtered reads at the newest match and follows the descending cursor', async () => {
+    window.history.replaceState(null, '', '/audit?action=sessions.')
+    api.list
+      .mockResolvedValueOnce({
+        items: [stoppedA],
+        has_more: true,
+        next_from: 42,
+      })
+      .mockResolvedValue({ items: [launchedA], has_more: false })
+    wrap(<AuditView />)
+    await waitFor(() =>
+      expect(api.list).toHaveBeenCalledWith({
+        from: 0,
+        order: 'desc',
+        limit: 100,
+        action: 'sessions.',
+      }),
+    )
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Load more' }),
+    )
+    await waitFor(() =>
+      expect(api.list).toHaveBeenLastCalledWith({
+        from: 42,
+        order: 'desc',
+        limit: 100,
+        action: 'sessions.',
+      }),
+    )
+  })
+
   it('keeps the word an IME Enter commits, and reads nothing yet', async () => {
     wrap(<AuditView />)
     const query = await screen.findByRole('textbox', { name: 'Ledger query' })
@@ -262,7 +304,8 @@ describe('the Ledger query', () => {
     await user.type(query, 'person:marc action:sessions. since:7d{Enter}')
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         actor: MARC,
         action: 'sessions.',
@@ -277,7 +320,8 @@ describe('the Ledger query', () => {
     // All seven API filters at once. Both routes are held to the one request, so a
     // filter lost on both sides (a key missing from FILTER_KEYS) fails too.
     const request = {
-      from: 1,
+      from: 0,
+      order: 'desc',
       limit: 100,
       actor: MARC,
       action: 'sessions.',
@@ -314,10 +358,14 @@ describe('the Ledger query', () => {
     wrap(<AuditView />)
     const user = userEvent.setup()
     const query = await screen.findByRole('textbox', { name: 'Ledger query' })
-    await user.type(
-      query,
-      'person:marc action:sessions. kind:sessions.run target:run-a since:7d until:2026-10-20T16:00:00Z launched{Enter}',
+    // The query is read on Enter; before it, the field holds text. The whole query goes in
+    // as one paste: typed key by key it redrew the whole Ledger a hundred times, and a
+    // stalled runner turned that into a timeout.
+    await user.click(query)
+    await user.paste(
+      'person:marc action:sessions. kind:sessions.run target:run-a since:7d until:2026-10-20T16:00:00Z launched',
     )
+    await user.keyboard('{Enter}')
     await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(request))
   })
 
@@ -330,7 +378,8 @@ describe('the Ledger query', () => {
     const days = wrap(<AuditView />)
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         since: '2026-10-19T00:00:00.000Z',
         until: '2026-10-21T00:00:00.000Z',
@@ -370,7 +419,8 @@ describe('the Ledger query', () => {
     )
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         since: '2026-10-13T16:42:00.000Z',
       }),
@@ -391,7 +441,8 @@ describe('the Ledger query', () => {
     await user.click(add[0]!)
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         actor: MARC,
       }),
@@ -405,7 +456,8 @@ describe('the Ledger query', () => {
     await user.type(query, 'tool:codex folder:/srv/app{Enter}')
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         tool: 'codex',
         folder: '/srv/app',
@@ -641,16 +693,54 @@ describe('the Ledger entries', () => {
     )
   })
 
-  it('lists every entry newest first when grouping is off', async () => {
+  // Every entry is a table: time, actor, action, resource, decision, rule, entry.
+  it('lists every entry newest first, as a table, when grouping is off', async () => {
     wrap(<AuditView />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('radio', { name: 'Every entry' }))
-    expect(sentences()).toEqual([
+    const table = await screen.findByRole('table', { name: 'Ledger entries' })
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual([
+      'Time',
+      'Actor',
+      'Action',
+      'Resource',
+      'Decision',
+      'Rule',
+      'Entry',
+    ])
+    expect(sentences(table)).toEqual([
       expect.stringMatching(/Approval requested/),
       expect.stringMatching(/Session stop requested/),
       expect.stringMatching(/Session started/),
       expect.stringMatching(/Session started/),
     ])
+  })
+
+  it('shows the decision and the rule the engine names for an entry', async () => {
+    api.list.mockResolvedValue({
+      items: [
+        { ...asked, decision: 'approve' },
+        { ...launchedA, rule: 'No shell in production' },
+      ],
+      has_more: false,
+    })
+    wrap(<AuditView />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('radio', { name: 'Every entry' }))
+    const table = await screen.findByRole('table', { name: 'Ledger entries' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    const cells = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole('cell')
+        .map((c) => c.textContent)
+    expect(cells(rows[0])[4]).toBe('approve')
+    expect(cells(rows[0])[5]).toBe('—')
+    expect(cells(rows[1])[4]).toBe('—')
+    expect(cells(rows[1])[5]).toBe('No shell in production')
   })
 
   it('marks the requests that need a person with words, not an orange edge', async () => {
@@ -694,21 +784,45 @@ describe('the Ledger entries', () => {
 })
 
 describe('the Ledger histogram', () => {
-  it('filters to the hour of a bar', async () => {
+  // The loaded entries are at 15:10Z, 15:50Z, 16:20Z and 16:30Z. A bar is an hour of the
+  // operator's clock: labelled in that zone, and a click asks for exactly that hour. In a
+  // half-hour zone the operator's hour is not a UTC hour: 21:00 in Kolkata is 15:30Z-16:30Z,
+  // so it holds 15:50Z and 16:20Z, not the two entries of the UTC hour 15:00.
+  it.each([
+    { zone: 'UTC', bar: /15:00, 2 entries/, since: '15:00', until: '16:00' },
+    {
+      zone: 'Europe/Madrid',
+      bar: /17:00, 2 entries/,
+      since: '15:00',
+      until: '16:00',
+    },
+    {
+      zone: 'America/New_York',
+      bar: /11:00, 2 entries/,
+      since: '15:00',
+      until: '16:00',
+    },
+    {
+      zone: 'Asia/Kolkata',
+      bar: /21:00, 2 entries/,
+      since: '15:30',
+      until: '16:30',
+    },
+  ])('filters to the hour of a bar, in $zone', async (c) => {
+    zone.current = c.zone
     wrap(<AuditView />)
     const user = userEvent.setup()
     const strip = await screen.findByRole('group', {
       name: /Entries per hour/,
     })
-    await user.click(
-      await within(strip).findByRole('button', { name: /15:00.*2 entries/ }),
-    )
+    await user.click(await within(strip).findByRole('button', { name: c.bar }))
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
-        since: '2026-10-20T15:00:00.000Z',
-        until: '2026-10-20T16:00:00.000Z',
+        since: `2026-10-20T${c.since}:00.000Z`,
+        until: `2026-10-20T${c.until}:00.000Z`,
       }),
     )
     // The window now ends at that hour, and the strip's end says so instead of "Now".
@@ -751,6 +865,49 @@ describe('the Ledger histogram', () => {
     wrap(<AuditView />)
     const strip = await screen.findByRole('group', { name: /Entries per hour/ })
     expect(within(strip).getAllByRole('button').length).toBeGreaterThan(0)
+  })
+
+  // The night a zone falls back, its repeated hour is two hours of the operator's clock that
+  // read the same: two bars of one hour each, never one bar of two hours whose click would
+  // filter both.
+  it.each([
+    {
+      zone: 'Europe/Madrid',
+      first: '2026-10-25T00:00:00.000Z',
+      reads: '02:00',
+    },
+    {
+      zone: 'America/New_York',
+      first: '2026-11-01T05:00:00.000Z',
+      reads: '01:00',
+    },
+  ])('draws the repeated hour of a DST night as two bars, in $zone', (c) => {
+    const at = (ms: number) =>
+      ({ occurred_at: new Date(ms).toISOString() }) as unknown as AuditEventDTO
+    const first = new Date(c.first).getTime()
+    const HOUR = 3_600_000
+    const { unit, buckets } = bucketsOf(
+      [at(first + HOUR / 2), at(first + HOUR + HOUR / 2)],
+      new Date(first - 2 * HOUR),
+      new Date(first + 3 * HOUR),
+      c.zone,
+    )
+    expect(unit).toBe('hour')
+    for (const b of buckets)
+      expect(b.end.getTime() - b.start.getTime()).toBe(HOUR)
+    const repeated = buckets.filter(
+      (b) =>
+        new Intl.DateTimeFormat('en-US', {
+          timeZone: c.zone,
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+        }).format(b.start) === c.reads,
+    )
+    expect(repeated.map((b) => [b.start.toISOString(), b.count])).toEqual([
+      [new Date(first).toISOString(), 1],
+      [new Date(first + HOUR).toISOString(), 1],
+    ])
   })
 
   it('starts a window of years at the oldest entry loaded, not at its first week', () => {
@@ -836,6 +993,41 @@ describe('the Ledger rows', () => {
       ]),
     )
   })
+
+  it('reads a Community action by what happened and an unknown one by its record name', async () => {
+    api.list.mockResolvedValue({
+      items: [
+        entry(49, {
+          action: 'governance.killswitch.reenable',
+          target_kind: 'governance.killswitch',
+          target_id: 'ks-1',
+        }),
+        entry(50, {
+          action: 'hook.tool.allow',
+          target_kind: 'claude.tool.use',
+          target_id: 'toolu_1',
+        }),
+        entry(51, {
+          action: 'gitpublish.push.settled',
+          target_kind: 'gitpublish.intent',
+          target_id: 'intent-1',
+        }),
+        // An action a later release adds: no label yet, so its name, made readable.
+        entry(52, { action: 'future.thing.happened' }),
+      ],
+      has_more: false,
+    })
+    wrap(<AuditView />)
+    await screen.findByRole('list', { name: 'Ledger entries' })
+    await waitFor(() =>
+      expect([...sentences()].sort()).toEqual([
+        'Future thing happened by Marc Vidal',
+        'Hook: tool call allowed by Marc Vidal',
+        'Kill switch lifted by Marc Vidal',
+        'Push: outcome recorded by Marc Vidal',
+      ]),
+    )
+  })
 })
 
 describe('the Ledger entry', () => {
@@ -899,7 +1091,8 @@ describe('the Ledger entry', () => {
     )
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         actor: MARC,
       }),
@@ -972,5 +1165,52 @@ describe('the Ledger, when a read fails', () => {
     expect(
       await screen.findAllByRole('button', { name: /Session started/ }),
     ).not.toHaveLength(0)
+  })
+})
+
+// What the capture review of /audit asked: no internal counter or count of hidden
+// records, a search field that says Search rather than a query grammar, and a row
+// that reads actor, action, target and time.
+describe('the ledger reads as a person reads it', () => {
+  const internal = entry(45, {
+    action: 'sessions.transcript.read',
+    occurred_at: '2026-10-20T16:40:00Z',
+  })
+
+  it('shows no internal counter, a plain search and rows of actor, action, target and time', async () => {
+    api.list.mockResolvedValue({
+      items: [internal, ...MATCHING],
+      has_more: true,
+      next_from: 40,
+    })
+    wrap(<AuditView />)
+    const list = await screen.findByRole('list', { name: 'Ledger entries' })
+    await waitFor(() =>
+      expect(sentences()[0]).toMatch(/Approval requested by Marc Vidal/),
+    )
+
+    const query = screen.getByRole('textbox', { name: 'Ledger query' })
+    expect(query).toHaveAttribute('placeholder', 'Search')
+    const page = document.body.textContent ?? ''
+    expect(page).not.toMatch(/Internal records hidden/i)
+    expect(page).not.toMatch(
+      /entries loaded|more to load|· \d+ (sessions?|people|person)\b/i,
+    )
+    // The fold is a plain switch: it names no count of what it hides.
+    expect(
+      screen.getByRole('button', { name: 'Show internal records' }),
+    ).toBeVisible()
+
+    const row = within(list)
+      .getAllByRole('button')
+      .find((b) => /Approval requested by Marc Vidal/.test(b.textContent!))!
+      .closest('li')!
+    expect(row.querySelector('time')).not.toBeNull()
+    expect(
+      within(row).getByRole('button', { name: /^Add person:Marc Vidal/ }),
+    ).toBeVisible()
+    expect(
+      within(row).getByRole('button', { name: /^Add target:/ }),
+    ).toBeVisible()
   })
 })

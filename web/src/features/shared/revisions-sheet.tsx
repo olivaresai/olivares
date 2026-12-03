@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -20,6 +20,8 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
+import type { TenantRequestOptions } from '@/lib/api/client'
+import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { cn } from '@/lib/utils'
 import { RelTime } from './rel-time'
@@ -80,8 +82,13 @@ export interface RevisionsSheetProps<TSnapshot, TEntity> {
   listRevisions: (
     params?: RevisionListParams,
   ) => Promise<RevisionsResponse<TSnapshot>>
-  restoreRevision: (revisionId: string) => Promise<TEntity>
-  invalidateKeys: QueryKey[]
+  /** Restores one revision in the tenant of the click, which the sheet passes as `request`. */
+  restoreRevision: (
+    revisionId: string,
+    request: TenantRequestOptions,
+  ) => Promise<TEntity>
+  /** The keys a restore refreshes; a function gets the tenant the restore was asked in. */
+  invalidateKeys: QueryKey[] | ((tenant: string | null) => QueryKey[])
   canWrite: boolean
   /** Deleted entities are evidence-only: their delete revision cannot resurrect them. */
   entityDeleted?: boolean
@@ -189,9 +196,23 @@ export function RevisionsSheet<TSnapshot, TEntity>({
     })
   }
 
-  const restore = usePrivilegedMutation<string, TEntity>({
-    mutationFn: (revisionId) => restoreRevision(revisionId),
-    invalidateKeys: [...invalidateKeys, queryKey],
+  const { activeTenant } = useAuth()
+  // The tenant travels with the variables, captured at the click: a restore retried
+  // after a step-up, or resumed after a tenant switch, still lands in the tenant it
+  // was asked in, and refreshes that tenant's keys.
+  const restore = usePrivilegedMutation<
+    { revisionId: string; tenant: string | null },
+    TEntity
+  >({
+    stepUpAction: 'revisions',
+    mutationFn: ({ revisionId, tenant }) =>
+      restoreRevision(revisionId, { tenant }),
+    invalidateKeys: (_data, { tenant }) => [
+      ...(typeof invalidateKeys === 'function'
+        ? invalidateKeys(tenant)
+        : invalidateKeys),
+      queryKey,
+    ],
     successMessage: labels.restoreSuccess,
     onDone: () => setRestoreTarget(null),
   })
@@ -223,6 +244,7 @@ export function RevisionsSheet<TSnapshot, TEntity>({
             />
           ) : revisions.length === 0 ? (
             <EmptyState
+              size="panel"
               description={labels.emptyHint}
               icon={<History />}
               title={labels.empty}
@@ -244,7 +266,7 @@ export function RevisionsSheet<TSnapshot, TEntity>({
                       key={revision.id}
                       className={cn(
                         'flex flex-wrap items-center gap-3 rounded-lg border bg-surface p-3',
-                        checked ? 'border-accent-line' : 'border-border',
+                        checked ? 'border-line-strong' : 'border-border',
                       )}
                     >
                       <Checkbox
@@ -327,7 +349,11 @@ export function RevisionsSheet<TSnapshot, TEntity>({
         confirmLabel={labels.restoreConfirm}
         pending={restore.isPending}
         onConfirm={() => {
-          if (restoreTarget) restore.mutate(restoreTarget.id)
+          if (restoreTarget)
+            restore.mutate({
+              revisionId: restoreTarget.id,
+              tenant: activeTenant,
+            })
         }}
       />
     </Sheet>

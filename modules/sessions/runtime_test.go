@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,6 +41,8 @@ type fakeProc struct {
 	stopLeavesLive bool
 	// waitErr is returned by Wait, as a process whose outcome cannot be collected.
 	waitErr error
+	// sendErr is returned by Send before anything is recorded, as a stdin that refuses.
+	sendErr error
 }
 
 func (p *fakeProc) Send(_ context.Context, line []byte) error {
@@ -48,6 +50,9 @@ func (p *fakeProc) Send(_ context.Context, line []byte) error {
 	defer p.mu.Unlock()
 	if p.done {
 		return errors.New("closed")
+	}
+	if p.sendErr != nil {
+		return p.sendErr
 	}
 	p.sent = append(p.sent, append([]byte(nil), line...))
 	return nil
@@ -68,6 +73,13 @@ func (p *fakeProc) PID() int { return 4242 }
 
 func (p *fakeProc) WorktreeSetupCleanup() (failed, known bool) {
 	return p.guardCleanupFailed, true
+}
+
+// finished reports whether the process has exited (finish ran), as a reaped child has.
+func (p *fakeProc) finished() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.done
 }
 
 func (p *fakeProc) finish(code int) {
@@ -95,6 +107,10 @@ type fakeRunner struct {
 	mu        sync.Mutex
 	procs     []*fakeProc
 	specs     []LaunchSpec
+
+	// laterSendErr is the Send error of every process launched after the first, as a
+	// resumed child whose stdin refuses what the engine sends it.
+	laterSendErr error
 }
 
 func (r *fakeRunner) Launch(_ context.Context, spec LaunchSpec) (Process, error) {
@@ -110,6 +126,9 @@ func (r *fakeRunner) Launch(_ context.Context, spec LaunchSpec) (Process, error)
 		p.out <- OutputFrame{Stream: streamStdout, Data: []byte(`{"type":"system","subtype":"init","session_id":"` + r.initSID + `"}`)}
 	}
 	r.mu.Lock()
+	if len(r.procs) > 0 {
+		p.sendErr = r.laterSendErr
+	}
 	r.procs = append(r.procs, p)
 	r.mu.Unlock()
 	return p, nil
@@ -148,7 +167,7 @@ func staticCred() CredentialSource {
 func stopModuleAtCleanup(t *testing.T, m *Module) {
 	t.Helper()
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
 		defer cancel()
 		// Failure-path tests assert their own compensation errors. Cleanup is
 		// best-effort and only guarantees that still-registered runs are stopped.
@@ -160,16 +179,37 @@ func stopModuleAtCleanup(t *testing.T, m *Module) {
 // real SQLite store + a business tenant (the live_test newSess pattern + options).
 func newRuntimeHarness(t *testing.T, opts ...Option) (*Module, store.Store, model.TenantID, *testClock) {
 	t.Helper()
+	return newRuntimeHarnessAt(t, ":memory:", opts...)
+}
+
+// confinedAsBoot confines every child as the product's boot confines it (cmd/olivares
+// sessionruntime.go: sessions.WithConfinement over the engine's own paths). The session's network
+// boundary refuses a child the confinement helper did not start, so a harness composed without it
+// measured the harness, not the engine. The protected directory stands for the engine data
+// directory. required is false: a host that cannot confine runs the child unconfined, as before.
+// A test that proves an unconfined or refusing node passes its own WithConfinement after this
+// one (WithConfinement(nil, false) for a node with none), and the later option wins.
+func confinedAsBoot(t *testing.T) Option {
+	t.Helper()
+	return WithConfinement([]string{t.TempDir()}, false)
+}
+
+// newRuntimeHarnessAt is newRuntimeHarness over the SQLite database at dsn: a file, for a
+// test that reads afterwards what the engine left on disk.
+func newRuntimeHarnessAt(t *testing.T, dsn string, opts ...Option) (*Module, store.Store, model.TenantID, *testClock) {
+	t.Helper()
 	clk := &testClock{now: baseTime}
 	// every harnessed module gets a session-workspace root, because a run
 	// with no registered workspace is DENY-CLOSED without one — the alternative
 	// being the engine's own working directory, which is the defect that option
 	// removes. It is PREPENDED, so a test that wants another root (or wants to
 	// clear it and prove the refusal) still wins with its own option.
-	base := []Option{WithClock(clk), WithSessionWorkspaceRoot(t.TempDir())}
+	base := []Option{WithClock(clk), WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t)}
 	m := New(append(base, opts...)...)
+	// No session test resolves a real name: its proxy pins its destinations here.
+	m.egressResolver = &testEgressResolver{}
 	ctx := context.Background()
-	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}, m.RegisterSchema)
+	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: dsn, Debug: true}, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -186,6 +226,9 @@ func newRuntimeHarness(t *testing.T, opts ...Option) (*Module, store.Store, mode
 		t.Fatalf("tenant: %v", err)
 	}
 	m.UseData(api.NewModuleData(st))
+	// These fixtures are a one-person server: a login nobody owns stays usable there. The
+	// tests of the owner policy with several people build their own harness.
+	m.ActiveUserCount = func(context.Context, int) (int, bool, error) { return 1, false, nil }
 	bindStoreStanding(m, st)
 	stopModuleAtCleanup(t, m)
 	return m, st, tenant, clk
@@ -224,6 +267,11 @@ func createProfiledTestRun(t *testing.T, m *Module, ctx context.Context, tenant 
 	return m.createRun(ctx, tenant, p)
 }
 
+// awaitRunFollowUps returns once the follow-up work of m's runs has ended (followWG): a
+// test that swaps m.Data after a run launched or settled calls it first, or that work
+// still reads the store it replaces.
+func awaitRunFollowUps(m *Module) { m.rt.followWG.Wait() }
+
 // registerTestWorkspace registers a workspace rooted at root and returns its ref, so
 // a lifecycle test can launch against a GOVERNED workspace (formalized ref→path:
 // a launch's workspace_ref must be a registered workspace, no longer a literal dir).
@@ -240,7 +288,7 @@ func registerTestWorkspace(t *testing.T, m *Module, tenant model.TenantID, root 
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
@@ -619,7 +667,7 @@ func TestRuntime_OrphanReconciledOnStop(t *testing.T) {
 		_ = lr.proc.Stop(context.Background())
 		select {
 		case <-lr.finalizedCh:
-		case <-time.After(3 * time.Second):
+		case <-time.After(testHangBound):
 			t.Error("dropped orphan process did not finalize")
 		}
 	})

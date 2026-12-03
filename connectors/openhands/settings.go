@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package openhands
@@ -169,11 +169,6 @@ func (c config) effectiveSandboxType() string {
 // credential exposure finding — the key should be in env vars or a secret store).
 func (c config) hasAPIKeyInConfig() bool {
 	return c.getString("llm.api_key") != ""
-}
-
-// hasAPIKeyInEnv reports whether LLM_API_KEY or OPENAI_API_KEY is set.
-func (c config) hasAPIKeyInEnv() bool {
-	return c.envAPIKey
 }
 
 // effectiveMaxIterations returns the resolved max_iterations: env override > TOML.

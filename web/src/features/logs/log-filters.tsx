@@ -1,38 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Log Viewer filter bar — level toggle chips (multi-select), module text input,
-// free-text search input, and a clear button. All state is managed by the parent
-// (controlled components). The level chips are sent to the SSE stream as query
-// params; the search input is client-side only.
+// Log Viewer filter bar — the level switch (Segmented: All or one level), module
+// text input, free-text search input, and a clear button. All state is managed by
+// the parent (controlled components). The chosen level is sent to the SSE stream
+// as a query param; the search input is client-side only.
 import { Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { cn } from '@/lib/utils'
+import { Segmented } from '@/components/ui/segmented'
 import type { LogFilters, LogLevel } from './types'
 
 const LEVELS: LogLevel[] = ['DEBUG', 'INFO', 'WARN', 'ERROR']
-
-const LEVEL_COLORS: Record<LogLevel, { active: string; inactive: string }> = {
-  DEBUG: {
-    active: 'bg-muted text-muted-foreground border-border-strong',
-    inactive: 'text-muted-foreground/60 border-border',
-  },
-  INFO: {
-    active: 'bg-info-soft text-info border-info-line',
-    inactive: 'text-muted-foreground/60 border-border',
-  },
-  WARN: {
-    active: 'bg-warning-soft text-warning border-warning-line',
-    inactive: 'text-muted-foreground/60 border-border',
-  },
-  ERROR: {
-    active: 'bg-danger-soft text-danger border-danger-line',
-    inactive: 'text-muted-foreground/60 border-border',
-  },
-}
 
 export interface LogFiltersBarProps {
   filters: LogFilters
@@ -41,43 +22,34 @@ export interface LogFiltersBarProps {
 
 export function LogFiltersBar({ filters, onChange }: LogFiltersBarProps) {
   const { t } = useTranslation('logs')
-  const toggleLevel = (level: LogLevel) => {
-    const next = new Set(filters.levels)
-    if (next.has(level)) next.delete(level)
-    else next.add(level)
-    onChange({ ...filters, levels: next })
-  }
+  // One level or all of them: the switch holds one choice.
+  const [only] = filters.levels
+  const chosen: LogLevel | 'ALL' =
+    filters.levels.size === 1 && only ? only : 'ALL'
+  const choose = (value: LogLevel | 'ALL') =>
+    onChange({
+      ...filters,
+      levels: new Set(value === 'ALL' ? [] : [value]),
+    })
 
   const hasFilters =
     filters.levels.size > 0 || filters.module !== '' || filters.search !== ''
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {/* Level toggle chips */}
-      <div className="flex items-center gap-1">
-        {LEVELS.map((level) => {
-          const active = filters.levels.size === 0 || filters.levels.has(level)
-          const colors = LEVEL_COLORS[level]
-          return (
-            <button
-              key={level}
-              type="button"
-              onClick={() => toggleLevel(level)}
-              className={cn(
-                'rounded-sm border px-1.5 py-0.5 text-caption font-medium transition-colors',
-                'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background outline-none',
-                active ? colors.active : colors.inactive,
-              )}
-              aria-pressed={active}
-              aria-label={t('filters.levelAria', {
-                level: t(`levels.${level}`),
-              })}
-            >
-              {t(`levels.${level}`)}
-            </button>
-          )
-        })}
-      </div>
+      <Segmented
+        size="sm"
+        aria-label={t('filters.level')}
+        value={chosen}
+        onValueChange={choose}
+        options={[
+          { value: 'ALL' as const, label: t('filters.levelAll') },
+          ...LEVELS.map((level) => ({
+            value: level,
+            label: t(`levels.${level}`),
+          })),
+        ]}
+      />
 
       {/* Module filter */}
       <Input

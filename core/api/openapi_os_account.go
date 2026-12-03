@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,6 +25,7 @@ func addOSAccountContract(paths, schemas map[string]any) {
 		for _, status := range []string{"400", "401", "403", "404", "409", "429", "503"} {
 			responses[status] = oas.JSONRespSchema("Request refused", ref("Error"))
 		}
+		responses["408"] = oas.JSONRespSchema(requestAbandonedDescription, ref("Error"))
 		op := oas.Obj("operationId", operation, "summary", summary, "description", summary, "tags", []any{"auth"}, "security", oaBearer(), "x-stability", "stable", "responses", responses)
 		if permission != "" {
 			op["x-required-permission"] = permission

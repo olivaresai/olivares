@@ -1,14 +1,10 @@
 {
-  "title": "身份",
+  "title": "人员",
   "subtitle": "谁可以登录、可以做什么，以及如何证明身份。",
   "ownSignInOnly": "你可以在此设置自己的登录因素。此页面的其余内容由组织管理员更改。",
   "sections": "身份分区",
   "tabs": {
-    "federation": "单点登录",
-    "inventory": "身份清单",
-    "mcp": "MCP 认证",
-    "login": "特权登录",
-    "totp": "TOTP 因子"
+    "federation": "单点登录"
   },
   "seam": {
     "badge": "后端待接入",
@@ -17,6 +13,10 @@
   "assurance": {
     "address": {
       "addressTitle": "此地址无法使用通行密钥。",
+      "fullNameBody": "通行密钥需要此服务器的完整名称：请打开",
+      "renewBody": "通行密钥需要此服务器的完整名称 {{origin}}，而此服务器的证书颁发机构尚未涵盖它。管理员需在“设置 › 服务器地址”中替换一次证书颁发机构；之后，每台设备都需从信任页面重新信任该服务器。",
+      "renewAction": "设置 › 服务器地址",
+      "trustPage": "信任此服务器",
       "ipBody": "通行密钥的依赖方必须是本部署的验证器接受的域名，而 IP 地址不是。请通过主机名访问此控制台，才能注册或使用通行密钥。",
       "nameBody": "通行密钥的依赖方必须是本部署的验证器接受的域名，而此主机名不是：它需要包含点号，并且只能使用 ASCII 字母、数字和连字符。",
       "insecureTitle": "此页面不是安全上下文。",
@@ -37,10 +37,55 @@
       "identity": "管理身份",
       "providers": "注册或吊销提供商凭据",
       "generic": "此操作",
-      "console": "管理连接器",
+      "console": "此管理操作",
       "stepUpPolicy": "更改管理操作的额外校验",
       "modules": "开启或关闭模块",
-      "signing": "开启或关闭报告签名"
+      "signing": "开启或关闭报告签名",
+      "invitePerson": "邀请成员",
+      "managePeople": "更改成员和邀请",
+      "changeRole": "更改成员的角色",
+      "suspendPerson": "暂停成员",
+      "disablePerson": "停用成员的账户",
+      "resetFactor": "重置成员的身份验证器",
+      "resetPassword": "重置成员的密码",
+      "endSessions": "结束成员的登录",
+      "superadmin": "更改超级管理员",
+      "manageAccess": "更改角色和访问权限",
+      "sso": "更改单点登录",
+      "apiKeys": "管理 API 密钥",
+      "secrets": "更改密钥",
+      "connectors": "管理连接器",
+      "agents": "管理智能体",
+      "agentTools": "安装或更改 AI 工具",
+      "folders": "更改文件夹",
+      "terminal": "打开终端",
+      "backups": "备份或恢复服务器",
+      "serverTrust": "更改服务器的地址或证书",
+      "updates": "更新服务器",
+      "supportBundle": "生成支持包",
+      "license": "更改许可证",
+      "alerting": "更改告警",
+      "catalog": "更改目录",
+      "policies": "更改策略",
+      "approvals": "处理请求或审批",
+      "guardian": "停止或审查会话",
+      "knowledge": "更改知识",
+      "publishing": "发布更改",
+      "skills": "安装或更改技能",
+      "inferenceProxy": "更改推理代理",
+      "modelAccess": "更改模型访问权限",
+      "sandbox": "更改沙箱",
+      "sessions": "更改会话",
+      "settings": "更改组织的设置",
+      "revisions": "恢复早期版本",
+      "showPage": "显示此页面",
+      "artifacts": "更改智能体产物",
+      "eventing": "更改事件路由",
+      "budgets": "更改预算",
+      "incidents": "处理事件",
+      "models": "更改模型",
+      "security": "处理安全案例",
+      "admission": "准入模型或工具"
     },
     "aal": {
       "aal1": "标准登录",
@@ -63,10 +108,24 @@
     "cancelHint": "关闭将取消此操作。已发送的注册或认证请求仍可能完成。",
     "registrationUnknownElsewhere": "无法确认注册结果。通行密钥可能已保存。请关闭此对话框并检查你的通行密钥，然后再开始新的注册。",
     "code": {
-      "title": "使用验证器代码登录",
-      "body": "{{action}} 需要在此部署上使用验证器代码登录。请重新登录并输入你的验证器代码。",
-      "signInAgain": "重新登录"
-    }
+      "title": "输入身份验证器代码",
+      "body": "在此服务器上，{{action}}需要身份验证器应用中的代码。输入它当前显示的代码后，操作将继续。",
+      "label": "应用中的代码或恢复代码",
+      "confirm": "确认",
+      "wrong": "该代码未被接受。请输入应用当前显示的代码，或一个未使用的恢复代码。",
+      "locked": "被拒绝的代码过多。请等待几分钟后重试。",
+      "failed": "无法验证该代码。操作尚未继续，请重试。",
+      "setupTitle": "设置身份验证器应用",
+      "setupBody": "在此服务器上，{{action}}需要身份验证器应用中的代码，而你的账户尚未设置。请在此处设置，之后操作将继续。",
+      "setupStart": "设置身份验证器应用",
+      "continue": "我已保存，继续",
+      "setupPassword": "请先确认你的密码：在此设置的身份验证器随后将用于此操作。"
+    },
+    "needsPassword": "此通行密钥是在你登录后设置的，确认密码后才会生效。请在下方输入密码，然后再次进行验证。",
+    "passwordConfirmed": "密码已确认。请使用通行密钥验证以继续。",
+    "passwordLabel": "你的密码",
+    "passwordConfirm": "确认密码",
+    "passwordWrong": "密码不正确。"
   },
   "references": {
     "note": "本面板所遵循的标准。面板进行观测与验证；它不声称获得认证。",
@@ -97,9 +156,9 @@
   },
   "sso": {
     "title": "单点登录（OIDC / SAML）",
-    "description": "单点登录由超级管理员在“身份提供商”中设置。本面板校验精确的重定向 URI 并显示连接状态。",
+    "description": "单点登录由超级管理员设置。本面板校验精确的重定向 URI 并显示连接状态。",
     "notConfigured": "未配置",
-    "notConfiguredHint": "未配置任何身份提供商，因此联合身份请求返回 501。超级管理员可在“身份提供商”中设置。",
+    "notConfiguredHint": "未配置任何身份提供商，因此没有人通过单点登录进行登录。",
     "seamWhat": "SSO 连接状态摘要",
     "protocol": "协议",
     "state": "连接",
@@ -110,14 +169,13 @@
     "redirectCheckHint": "粘贴在您的身份提供商中配置的重定向/ACS URI。它必须与上方的值完全一致（RFC 9700）。",
     "redirectMatch": "完全匹配——此重定向 URI 有效。",
     "redirectMismatch": "不完全匹配。IdP 必须逐字符使用上方的重定向 URI。",
-    "configure": "打开“身份提供商”",
     "testLogin": "发起一次测试登录"
   },
   "scim": {
     "title": "SCIM 2.0 预配",
     "description": "用户与组的入站预配。以只读方式呈现服务提供商状态、已同步的用户以及离职证据。",
     "seamWhat": "SCIM 服务提供商配置",
-    "businessOnly": "入站 SCIM 服务器需要 Business。要将某人移出组织，请使用“人员”。",
+    "businessOnly": "入站 SCIM 服务器需要 Olivares AI Business。要将某人移出组织，请使用“人员”。",
     "patch": "PATCH",
     "filter": "筛选",
     "filterMax": "支持（最多 {{n}}）",
@@ -141,7 +199,11 @@
       "state": "状态",
       "externalId": "外部 ID",
       "lastModified": "最后修改时间"
-    }
+    },
+    "baseUrl": "SCIM 基础 URL",
+    "issue": "为您的身份提供商签发令牌",
+    "issueHint": "绑定到此组织、具有 SCIM 写入用户和组所需的管理员角色的令牌。它只显示一次：请将它与基础 URL 一起粘贴到您身份提供商的 SCIM 设置中。",
+    "issueFailed": "无法签发令牌。"
   },
   "roster": {
     "label": "非人类与人类身份",
@@ -165,7 +227,8 @@
       "principalType": "按人员或工具筛选",
       "kind": "按类别筛选",
       "all": "全部"
-    }
+    },
+    "loadedOnly": "搜索仅涵盖已加载的行；请继续加载更多。"
   },
   "empty": {
     "nhiRoster": {
@@ -228,14 +291,7 @@
       "totp": "此部署中的管理操作需要使用身份验证器应用的验证码登录。",
       "passkey": "此部署中的管理操作需要通行密钥。"
     },
-    "passkeyTitle": "注册通行密钥",
-    "passkeyDescription": "注册硬件安全密钥或平台认证器（WebAuthn / FIDO2），用于抗钓鱼的特权登录。",
-    "registerPasskey": "注册通行密钥",
-    "registering": "请跟随您的认证器操作……",
     "passkeySeamWhat": "WebAuthn 通行密钥注册",
-    "registered": "通行密钥已注册。",
-    "unsupported": "此浏览器不支持 WebAuthn。",
-    "registerFailed": "注册未完成。",
     "ocsp": {
       "good": "良好",
       "revoked": "已吊销",
@@ -268,8 +324,7 @@
       "delete": "删除",
       "deleteTitle": "删除通行密钥",
       "deleteBody": "删除通行密钥 \"{{name}}\"？此操作不可撤销。您需要另一个已注册的通行密钥才能继续使用通行密钥登录。",
-      "deleted": "通行密钥已删除。",
-      "lastCredential": "无法删除您唯一的通行密钥。请先注册另一个。"
+      "deleted": "通行密钥已删除。"
     }
   },
   "sessions": {
@@ -344,7 +399,10 @@
   },
   "stepUpPolicy": {
     "title": "管理操作的额外验证",
-    "description": "默认关闭。开启后，在用户、身份提供商、密钥或工具安装等管理更改之前，要求输入验证器代码或使用通行密钥。",
+    "description": "选择用户及其角色、身份提供商、密钥或工具安装等管理更改以及打开终端在登录后还要求什么：不再要求、验证器代码或通行密钥。",
+    "defaultNote": "尚未选择。在你做出选择之前，角色更改、移除成员、邀请、添加或删除通行密钥和此设置会要求管理员使用在此地址可用的通行密钥；其他操作不再要求任何内容。这只是确认，而非屏障：只有选择“通行密钥”才能阻止被盗或无人看管的会话。选择一个选项后，它将适用于所有管理员和所有更改。",
+    "defaultAsksYou": "你有一个在此处可用的通行密钥，因此会要求你使用它。",
+    "defaultSkipsYou": "你没有在此处可用的通行密钥，因此不会要求你。",
     "options": {
       "none": "关闭",
       "totp": "验证器代码",

@@ -1,6 +1,6 @@
 # Client SDKs
 
-First-party clients for the Olivares AI control plane REST API (the published
+First-party clients for the Olivares AI server REST API (the published
 `/v1` contract), plus the OpenAPI→SDK pipeline that generates their operation
 layers. Everything under this directory is **Apache-2.0** and never links the
 AGPL engine (enforced by `scripts/check-boundary.sh`).
@@ -16,12 +16,13 @@ AGPL engine (enforced by `scripts/check-boundary.sh`).
 ## How the pipeline works
 
 Two published OpenAPI documents are the input: `web/openapi/openapi.json` (the
-**stable** core contract, from `core/api/openapi.go`) and
+**stable** contract: the core from `core/api/openapi.go` and the module operations
+that are stable, from `core/api/stable_module_operations.go`) and
 `web/openapi/openapi.beta.json` (the **beta** module routes `/v1/m/<ns>/…`,
 reflected from the routes the modules register). The SDKs cover the
 **union**: each generated method keeps its tier, and beta operations carry a
-`Stability: beta` annotation, so an integrator sees the tier in their IDE — a
-beta route is never folded silently into the stable surface. The generator is
+`Stability: beta` annotation, so an integrator sees the tier in their IDE. A
+beta route is never folded silently into the stable surface. The module operations the core journeys use (session runs, workspaces, provider profiles, provider accounts, providers and usage (Olivares AI Engineer), tool installs and sign-in, approvals and publishing) are stable and are in `openapi.json`; every other module route under `/v1/m/` stays beta and is promoted to stable one prefix at a time (`core/api/stable_module_operations.go`). The generator is
 deterministic and hermetic; regeneration and drift-checking are ordinary tasks:
 
 ```
@@ -29,14 +30,15 @@ task sdk:generate   # openapi:dump → regenerate the four operation layers
 task sdk:check      # fail if committed generated code is stale vs the spec
 task sdk:test:python
 task sdk:test:ts
+task sdk:test:packages  # build from exported source and exercise installed clients
 task sdk:test:java
 ```
 
-The Go SDK and the generator are workspace modules — `task build:go` /
+The Go SDK and the generator are workspace modules: `task build:go` /
 `task test` (the green gate) build and race-test them, and `task sdk:check`
 (in the gate + CI) regenerates ALL four operation layers from the spec and
 fails on drift. The Python, TypeScript and Java SDK tests are the three manual
-tasks above — they need their language toolchain (Python 3, Node/pnpm, a
+tasks above. They need their language toolchain (Python 3, Node/pnpm, a
 JDK 17+ and Maven respectively), which the Go gate does not, so they run
 out-of-band. The generator emits every target as text and never invokes a
 foreign toolchain, so the codegen + drift gate stay hermetic and JDK-free.
@@ -45,15 +47,15 @@ foreign toolchain, so the codegen + drift gate stay hermetic and JDK-free.
 
 Each SDK is two layers:
 
-- a **hand-written core** — auth (opaque `olvs_`/`olvk_` bearer tokens),
+- a **hand-written core**: auth (opaque `olvs_`/`olvk_` bearer tokens),
   tenancy (`X-Olivares-Tenant`), the single error envelope, cursor pagination
   (`items`/`cursor`/`has_more`), Retry-After-aware retries (429 always, 503
-  for GET, and NEVER for `commit_outcome_unknown` on any method — that code
+  for GET, and NEVER for `commit_outcome_unknown` on any method: that code
   means the engine issued a write and never learned whether the database
   applied it, so an automatic retry can produce a second durable effect), and
   the stability policy's deprecation signal (RFC 9745
   `Deprecation` / RFC 8594 `Sunset` headers surfaced once per endpoint);
-- a **generated operation layer** — one method per published operation, with
+- a **generated operation layer**: one method per published operation, with
   generic JSON values even when the contract publishes a request schema, exact
   media types for raw request bytes, and language-native deprecation markers
   generated from the spec.
@@ -65,8 +67,8 @@ its four-argument constructor when the optional `branch` and `sha` are omitted.
 
 ## Versioning
 
-Each SDK embeds `API_VERSION` (the contract major it was generated from) and
-`SPEC_HASH` (the snapshot it was generated against). SDK packages are
-versioned independently (pre-1.0 today); from GA on their MAJOR tracks the API
-major. The governing commitment is the public stability policy:
-<https://olivares.ai/docs>.
+Release 1.0 supplies all four SDKs as source under `clients/`. The Go,
+Python, TypeScript and Java clients start at 1.0.0 because their major follows
+the published `v1` API contract. The spec hash identifies the API snapshots
+used to generate the operation layer. The public stability policy governs
+the API. <https://olivares.ai/docs>.

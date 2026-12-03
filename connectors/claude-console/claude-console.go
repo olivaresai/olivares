@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package claudeconsole is the Olivares AI governance connector for the Anthropic
@@ -57,15 +57,15 @@ const (
 	defaultMaxPages         = 50
 	defaultPageLimit        = "100"
 
-	usersPath      = "/v1/organizations/users"
-	invitesPath    = "/v1/organizations/invites"
-	workspacesPath = "/v1/organizations/workspaces"
+	usersPath      = "/v1/organizations/users"      //nolint:unused // used by enterprise overlay source-overlay/connectors/claude-console/claude-console_business.go
+	invitesPath    = "/v1/organizations/invites"    //nolint:unused // used by enterprise overlay source-overlay/connectors/claude-console/claude-console_business.go
+	workspacesPath = "/v1/organizations/workspaces" //nolint:unused // used by enterprise overlay source-overlay/connectors/claude-console/claude-console_business.go
 
 	// RBAC groups + custom roles are the Claude Enterprise user-management beta
 	// surface (VERIFIED 2026-07-20 against platform.claude.com). They ride the same
 	// Admin API but require ceUserMgmtBeta and use opaque-cursor pagination.
-	rbacGroupsPath = "/v1/organizations/rbac_groups"
-	rbacRolesPath  = "/v1/organizations/rbac_roles"
+	rbacGroupsPath = "/v1/organizations/rbac_groups" //nolint:unused // used by enterprise overlay source-overlay/connectors/claude-console/claude-console_business.go
+	rbacRolesPath  = "/v1/organizations/rbac_roles"  //nolint:unused // used by enterprise overlay source-overlay/connectors/claude-console/claude-console_business.go
 
 	// ceUserMgmtBeta is the anthropic-beta header value that gates the RBAC
 	// groups/custom-roles endpoints (Claude Enterprise). Requests without it 404

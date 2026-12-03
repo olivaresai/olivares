@@ -1,17 +1,21 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api_test
 
 import (
+	"context"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // --- local helpers ---------------------------------------------------------------
@@ -408,5 +412,308 @@ func TestAuthZenSearchPagination(t *testing.T) {
 	}
 	if len(seen) != 5 {
 		t.Errorf("paged through %d distinct agents, want 5", len(seen))
+	}
+}
+
+func TestAuthZenTenantSubjectResolution(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			source := harnessStoreSource{open: defaultHarnessStore}
+			if backend == "postgres" {
+				source = harnessStoreSource{borrowed: openFirstBootPostgres(t, true)}
+			}
+			h := newHarnessOptsFromStoreSource(t, source, nil)
+			admin := h.adminLogin()
+			home := h.createOrg(admin, "authzen-home")
+			away := h.createOrg(admin, "authzen-away")
+			localID, caller := h.authzMember(admin, "editor@home.test", "editorsecret1", auth.RoleEditor, home)
+			foreignID, _ := h.authzMember(admin, "reader@away.test", "readersecret1", auth.RoleViewer, away)
+			h.mkAgent(admin, home, "local-agent")
+			h.mutateUser(model.ID(localID), func(u *model.User) { u.ExternalID = "directory-home" })
+			h.mutateUser(model.ID(foreignID), func(u *model.User) { u.ExternalID = "directory-away" })
+			principal := func(credential string) auth.Principal {
+				p, err := h.authr.Authenticate(context.Background(), credential)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			tokenID := func(tenant model.TenantID) string {
+				reply := h.do("POST", "/v1/tokens", admin, map[string]any{"name": "pipeline", "tenant": tenant.String(), "role": auth.RoleEditor}, nil)
+				if reply.code != http.StatusCreated {
+					t.Fatalf("issue scoped credential: status %d", reply.code)
+				}
+				return principal(reply.body["token"].(string)).CredID.String()
+			}
+			localToken, foreignToken := tokenID(home), tokenID(away)
+			trace := &subjectLookupStore{Store: h.st}
+			resolver := auth.NewAuthenticator(trace, nil)
+			requester := principal(caller)
+			for _, tt := range []struct {
+				kind, local, foreign, missing string
+				lookup                        auth.PrincipalKind
+				path                          []string
+			}{
+				{"user", localID, foreignID, model.NewID().String(), auth.KindUser, []string{"id"}},
+				{"user", "editor@home.test", "reader@away.test", "absent@away.test", auth.KindUser, []string{"email"}},
+				{"mcp_client", "directory-home", "directory-away", "directory-absent", auth.KindUser, []string{"external_id", "email"}},
+				{"token", localToken, foreignToken, model.NewID().String(), auth.KindToken, []string{"tenant token IDs"}},
+				{"service_account", localToken, foreignToken, model.NewID().String(), auth.KindToken, []string{"tenant token IDs"}},
+			} {
+				for _, ref := range []string{tt.foreign, tt.missing} {
+					trace.columns = nil
+					_, found, err := resolver.TenantEvaluationPrincipal(context.Background(), home, requester, tt.lookup, ref, tt.kind == "mcp_client", auth.AAL1)
+					if err != nil || found || !reflect.DeepEqual(trace.columns, tt.path) {
+						t.Fatalf("%s tenant miss lookup path %v, found=%v err=%v", tt.kind, trace.columns, found, err)
+					}
+				}
+				for _, path := range []string{"/access/v1/evaluation", "/access/v1/evaluations", "/access/v1/search/action", "/access/v1/search/resource"} {
+					ask := func(ref string) resp {
+						body := evalBody(ref, "agent:read")
+						body["subject"] = map[string]any{"type": tt.kind, "id": ref}
+						if path == "/access/v1/evaluations" {
+							body = map[string]any{"evaluations": []any{body}}
+						}
+						return h.do("POST", path, caller, body, tenantHdr(home))
+					}
+					foreign, missing, local := ask(tt.foreign), ask(tt.missing), ask(tt.local)
+					if missing.code != http.StatusOK || foreign.code != missing.code || foreign.raw != missing.raw {
+						t.Fatalf("%s %s subject misses differed: %d %s / %d %s", path, tt.kind, foreign.code, foreign.raw, missing.code, missing.raw)
+					}
+					if local.code != http.StatusOK || local.raw == missing.raw {
+						t.Fatalf("%s did not resolve local %s: %d %s", path, tt.kind, local.code, local.raw)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A scoped miss must end before any global user or standing is fetched. Trace
+// the real store calls instead of comparing elapsed time on two database engines.
+type subjectLookupStore struct {
+	store.Store
+	columns []string
+}
+type subjectLookupScope struct {
+	store.AuthScope
+	trace *subjectLookupStore
+}
+
+func (s *subjectLookupStore) AuthView(ctx context.Context, f func(store.AuthScope) error) error {
+	return s.Store.AuthView(ctx, func(as store.AuthScope) error { return f(subjectLookupScope{as, s}) })
+}
+func (s subjectLookupScope) EvaluationUserID(ctx context.Context, tenant model.TenantID, self model.ID, column, value string) (model.ID, bool, error) {
+	s.trace.columns = append(s.trace.columns, column)
+	return s.AuthScope.(interface {
+		EvaluationUserID(context.Context, model.TenantID, model.ID, string, string) (model.ID, bool, error)
+	}).EvaluationUserID(ctx, tenant, self, column, value)
+}
+func (s subjectLookupScope) Users() store.MutableRepository[model.User] {
+	s.trace.columns = append(s.trace.columns, "users")
+	return s.AuthScope.Users()
+}
+
+func (s subjectLookupScope) EvaluationTokenID(ctx context.Context, tenant model.TenantID, id model.ID) (bool, error) {
+	s.trace.columns = append(s.trace.columns, "tenant token IDs")
+	return s.AuthScope.(interface {
+		EvaluationTokenID(context.Context, model.TenantID, model.ID) (bool, error)
+	}).EvaluationTokenID(ctx, tenant, id)
+}
+func (s subjectLookupScope) Tokens() store.Repository[model.APIToken] {
+	s.trace.columns = append(s.trace.columns, "tokens")
+	return s.AuthScope.Tokens()
+}
+
+// An account-wide principal is resolvable inside a tenant it is not a member of
+// only when it is the caller itself, with its account-wide role intact. Every other
+// account-wide administrator, an excluded or session-scoped caller asking about
+// itself, and a member suspended or deactivated in this tenant answer exactly as a
+// subject that does not exist.
+func TestAuthZenAccountWideSubjectResolution(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := context.Background()
+			source := harnessStoreSource{open: defaultHarnessStore}
+			if backend == "postgres" {
+				source = harnessStoreSource{borrowed: openFirstBootPostgres(t, true)}
+			}
+			h := newHarnessOptsFromStoreSource(t, source, nil)
+			admin := h.adminLogin()
+			home := h.createOrg(admin, "authzen-wide-home")
+			away := h.createOrg(admin, "authzen-wide-away")
+			principal := func(credential string) auth.Principal {
+				t.Helper()
+				p, err := h.authr.Authenticate(ctx, credential)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			root := principal(admin)
+			if !root.Superadmin || !root.SessionScope().IsZero() {
+				t.Fatalf("fixture: the deployment administrator's sign-in is not an account-wide superadmin")
+			}
+			issue := func(name string) (string, auth.Principal) {
+				t.Helper()
+				secret, _, err := h.authr.IssueToken(ctx, root, auth.TokenSpec{Name: name, Superadmin: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return secret, principal(secret)
+			}
+			rootToken, rootTokenP := issue("ops")
+			_, otherTokenP := issue("ops-other")
+			otherSuperID, _ := h.authzMember(admin, "other-root@away.test", "otherrootpass1", auth.RoleViewer, away)
+			h.mutateUser(model.ID(otherSuperID), func(u *model.User) { u.IsSuperadmin = true })
+			excludedID, excludedSession := h.authzMember(admin, "excluded-root@away.test", "excludedroot1", auth.RoleViewer, away)
+			h.mutateUser(model.ID(excludedID), func(u *model.User) { u.IsSuperadmin = true })
+			if err := h.st.AuthMutate(ctx, func(as store.AuthScope) error {
+				_, err := as.TenantExclusions().Create(ctx, model.TenantExclusion{UserID: model.ID(excludedID), TargetTenantID: home, Kind: model.ExclusionOffboard})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			excluded := principal(excludedSession)
+			if !excluded.Superadmin || !excluded.ExcludedFrom(home) || !excluded.SessionScope().IsZero() {
+				t.Fatalf("fixture: the excluded caller is not an account-wide superadmin excluded from home")
+			}
+			scopedCredential, err := auth.NewCredential(auth.PrefixScopedSession)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.st.AuthMutate(ctx, func(as store.AuthScope) error {
+				_, err := as.Sessions().Create(ctx, model.AuthSession{
+					UserID: root.UserID, Selector: scopedCredential.Selector, SecretHash: scopedCredential.SecretHash,
+					ExpiresAt: model.NewTimestamp(time.Now().Add(time.Hour)), TenantScope: home,
+				})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			scoped := principal(scopedCredential.Token)
+			if scoped.UserID != root.UserID || scoped.SessionScope() != home {
+				t.Fatalf("fixture: the scoped session is not the deployment administrator confined to home")
+			}
+			_, caller := h.authzMember(admin, "editor@wide-home.test", "editorsecret1", auth.RoleEditor, home)
+			suspendedID, _ := h.authzMember(admin, "suspended@wide-home.test", "suspendedpass1", auth.RoleViewer, home)
+			suspendIn(t, h, model.ID(suspendedID), home)
+			inactiveID, _ := h.authzMember(admin, "inactive@wide-home.test", "inactivepass1", auth.RoleViewer, home)
+			h.mutateUser(model.ID(inactiveID), func(u *model.User) { u.Status = model.StatusInactive })
+			h.mkAgent(admin, home, "wide-agent")
+
+			trace := &subjectLookupStore{Store: h.st}
+			resolver := auth.NewAuthenticator(trace, nil)
+			resolve := func(who auth.Principal, kind auth.PrincipalKind, ref string) (auth.Principal, bool, []string) {
+				t.Helper()
+				trace.columns = nil
+				out, found, err := resolver.TenantEvaluationPrincipal(ctx, home, who, kind, ref, false, auth.AAL1)
+				if err != nil {
+					t.Fatalf("resolve %s: %v", ref, err)
+				}
+				return out, found, trace.columns
+			}
+			routes := []string{"/access/v1/evaluation", "/access/v1/evaluations", "/access/v1/search/action", "/access/v1/search/resource"}
+			ask := func(path, credential, kind, ref string) resp {
+				body := evalBody(ref, "agent:read")
+				body["subject"] = map[string]any{"type": kind, "id": ref}
+				if path == "/access/v1/evaluations" {
+					body = map[string]any{"evaluations": []any{body}}
+				}
+				return h.do("POST", path, credential, body, tenantHdr(home))
+			}
+			missingRef := func(kind string) string {
+				if kind == "user" {
+					return "absent@wide-home.test"
+				}
+				return model.NewID().String()
+			}
+			answersAsMissing := func(what, credential, kind, ref string) {
+				t.Helper()
+				for _, path := range routes {
+					got, missing := ask(path, credential, kind, ref), ask(path, credential, kind, missingRef(kind))
+					if got.code != missing.code || got.raw != missing.raw {
+						t.Fatalf("%s on %s: %d %s, want the missing subject's %d %s", what, path, got.code, got.raw, missing.code, missing.raw)
+					}
+				}
+			}
+			resolvesForItself := func(what, credential, kind, ref string) {
+				t.Helper()
+				for _, path := range routes {
+					got, missing := ask(path, credential, kind, ref), ask(path, credential, kind, missingRef(kind))
+					if got.code != http.StatusOK || missing.code != http.StatusOK || got.raw == missing.raw {
+						t.Fatalf("%s on %s was not resolved: %d %s / missing %d %s", what, path, got.code, got.raw, missing.code, missing.raw)
+					}
+				}
+			}
+
+			// (a) The account-wide caller evaluates itself in a tenant it does not belong to.
+			for _, ref := range []string{root.UserID.String(), "root@x.io"} {
+				if out, found, _ := resolve(root, auth.KindUser, ref); !found || out.UserID != root.UserID {
+					t.Fatalf("superadmin self %s: found=%v user=%s", ref, found, out.UserID)
+				}
+				resolvesForItself("superadmin self "+ref, admin, "user", ref)
+			}
+			if out, found, _ := resolve(rootTokenP, auth.KindToken, rootTokenP.CredID.String()); !found || out.CredID != rootTokenP.CredID {
+				t.Fatalf("superadmin token self: found=%v cred=%s", found, out.CredID)
+			}
+			for _, kind := range []string{"token", "service_account"} {
+				resolvesForItself("superadmin token self as "+kind, rootToken, kind, rootTokenP.CredID.String())
+			}
+
+			// (b) Another account-wide administrator with no membership is a miss,
+			// ended by the scoped lookup before any user or credential is loaded.
+			for _, tt := range []struct {
+				who        auth.Principal
+				credential string
+				kind       string
+				lookup     auth.PrincipalKind
+				ref        string
+				path       []string
+			}{
+				{root, admin, "user", auth.KindUser, otherSuperID, []string{"id"}},
+				{root, admin, "user", auth.KindUser, "other-root@away.test", []string{"email"}},
+				{root, admin, "token", auth.KindToken, otherTokenP.CredID.String(), []string{"tenant token IDs"}},
+				{root, admin, "token", auth.KindToken, rootTokenP.CredID.String(), []string{"tenant token IDs"}},
+				{rootTokenP, rootToken, "service_account", auth.KindToken, otherTokenP.CredID.String(), []string{"tenant token IDs"}},
+				{rootTokenP, rootToken, "user", auth.KindUser, otherSuperID, []string{"id"}},
+			} {
+				if _, found, path := resolve(tt.who, tt.lookup, tt.ref); found || !reflect.DeepEqual(path, tt.path) {
+					t.Fatalf("other account-wide %s %s: found=%v lookup path %v, want %v", tt.kind, tt.ref, found, path, tt.path)
+				}
+				answersAsMissing("other account-wide "+tt.kind+" "+tt.ref, tt.credential, tt.kind, tt.ref)
+			}
+
+			// (c) A superadmin excluded from this tenant, and (d) a session confined to
+			// it, do not get the account-wide self branch: they miss on themselves.
+			for _, tt := range []struct {
+				what       string
+				who        auth.Principal
+				credential string
+				ref        string
+			}{
+				{"excluded superadmin", excluded, excludedSession, excludedID},
+				{"session-scoped superadmin", scoped, scopedCredential.Token, root.UserID.String()},
+			} {
+				if _, found, path := resolve(tt.who, auth.KindUser, tt.ref); found || !reflect.DeepEqual(path, []string{"id"}) {
+					t.Fatalf("%s self: found=%v lookup path %v, want [id]", tt.what, found, path)
+				}
+				answersAsMissing(tt.what+" self", tt.credential, "user", tt.ref)
+			}
+
+			// A member suspended in this tenant and a deactivated member answer as missing.
+			if _, found, _ := resolve(principal(caller), auth.KindUser, suspendedID); found {
+				t.Fatalf("suspended member resolved")
+			}
+			if _, found, path := resolve(principal(caller), auth.KindUser, inactiveID); found || !reflect.DeepEqual(path, []string{"id"}) {
+				t.Fatalf("inactive member: found=%v lookup path %v, want [id]", found, path)
+			}
+			for _, tt := range []struct{ what, ref string }{
+				{"suspended member", suspendedID}, {"suspended member by email", "suspended@wide-home.test"},
+				{"inactive member", inactiveID}, {"inactive member by email", "inactive@wide-home.test"},
+			} {
+				answersAsMissing(tt.what, caller, "user", tt.ref)
+			}
+		})
 	}
 }

@@ -2,10 +2,10 @@
 title: 构建并发布一个连接器
 description: >-
   使用公开的 Apache-2.0 连接器 SDK 来脚手架、实现、测试、签名并分发一个第三方
-  连接器——并以拒绝关闭的签名准入将其接入控制平面。
+  连接器——并以拒绝关闭的签名准入将其接入服务器。
 ---
 
-本指南带你从零开始，做出一个运维方可以接入控制平面的**已签名第三方连接器**。
+本指南带你从零开始，做出一个运维方可以接入服务器的**已签名第三方连接器**。
 连接器 SDK 采用 Apache-2.0 许可，且不从 AGPL 引擎导入任何东西，因此你的连接器
 是**你的**代码、采用**你的**许可、构建在**你的**仓库中。
 
@@ -30,9 +30,9 @@ SDK 契约（`Descriptor/Open/Gather/Close`、传输线协议、插件握手）�
 
 ```sh
 # from the repository checkout root
-go run ./cmd/olivares connector init acme.widget-audit \
+go run ./cmd/olivares connector init larkspur.widget-audit \
   --dir ~/olivares-connector-widget \
-  --module github.com/acme/olivares-connector-widget \
+  --module github.com/larkspur/olivares-connector-widget \
   --template access-edge-source \
   --plugin \
   --sdk-path "$PWD/sdk"
@@ -57,8 +57,8 @@ go run ./cmd/olivares connector init acme.widget-audit \
 # from the repository checkout root
 go run ./sdk/scaffold/cmd/olivares-connector-new \
   -dir ~/olivares-connector-widget \
-  -name acme.widget-audit \
-  -module github.com/acme/olivares-connector-widget \
+  -name larkspur.widget-audit \
+  -module github.com/larkspur/olivares-connector-widget \
   -kind source -plugin \
   -sdk-path "$PWD/sdk"
 ```
@@ -93,11 +93,11 @@ go test ./...
 ## 3. 打包并签名
 
 构建插件二进制，固定其摘要，并附加一个作为 **Sigstore 捆绑包**的供应链证明。
-控制平面会验证 SLSA 溯源或 SBOM 证明（SPDX / CycloneDX 谓词）——用你自己的密钥
+服务器会验证 SLSA 溯源或 SBOM 证明（SPDX / CycloneDX 谓词）——用你自己的密钥
 签名（此处所示）或用你的 CI 身份无密钥签名：
 
 ```sh
-go build -trimpath -o widget-audit ./cmd/acme-widget-audit
+go build -trimpath -o widget-audit ./cmd/larkspur-widget-audit
 sha256sum widget-audit
 
 # keyed (the dev loop: trust your own public key)
@@ -125,7 +125,7 @@ cosign attest-blob --key cosign.key \
 ```json
 {
   "connector_trust": {
-    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…acme's cosign.pub…\n-----END PUBLIC KEY-----\n"],
+    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…larkspur's cosign.pub…\n-----END PUBLIC KEY-----\n"],
     "allowed_predicates": ["https://slsa.dev/provenance/v1"]
   },
   "sources": [
@@ -166,7 +166,7 @@ SAN 身份和 OIDC 颁发者）；只有 `trusted_keys` 被替换。上面的裸
 - **产品内认证** —— 你的用户把你的连接器策划为一个目录条目（类别 `connector`，
   模块 XIV），并针对你发布的摘要记录一个已验证的溯源/SBOM 准入裁决
   （`POST /entries/{id}/admit`）；在 `require_signed` 开启时，审批对该裁决是
-  拒绝关闭的。见 [模块 XIV](/zh/reference/modules/xiv-catalog/)。
+  拒绝关闭的。见 模块 XIV (Olivares AI Business)。
 - **已验证连接器索引** —— 提交你的连接器以列入
   [已验证连接器](/zh/reference/verified-connectors/)：维护者会重新验证你的
   发布物（边界、签名、溯源、最小数据审查）并将其列出。该索引记录的是验证；

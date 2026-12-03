@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -166,13 +166,40 @@ func WithExternalPDP(pdp auth.PolicyEvaluator) Option {
 	return func(m *Module) { m.pdp = pdp }
 }
 
-// WithBusinessApprovals wires the Business build's licence gate for approval policies
+// WithBusinessApprovals wires the Business build's license gate for approval policies
 // beyond the Community line (a tier or approval count different from the action's default,
-// a change class, a change record): authoring or saving an enabled one asks it, and its
-// error answers 403 addon_requires_license. nil asks nothing, as in Community, which refuses
-// those policies with 501 before any gate.
+// a change class, a change record): authoring or changing one asks it, including an inactive draft.
+// Disabling a stored policy without changing it needs no license. Community refuses
+// advanced authoring with 501 before consulting a commercial gate.
 func WithBusinessApprovals(gate func() error) Option {
 	return func(m *Module) { m.businessApprovals = gate }
+}
+
+// WithScopedStops wires the license gate for a kill-switch stop scoped to a person, a group,
+// a provider or a node (ent row 9.2). Such a stop acts on sessions other people started,
+// which is oversight of others (EDITIONS.md O1, Business): the composition root passes the same
+// gate that steering another person's session asks (editionPorts.steerOthers). nil, as in
+// Community, refuses those scopes with 403 edition_required naming Business; the stop of every
+// session (S7) and of one agent stay in every edition, and a stop already stored stays listed
+// and can be re-enabled in every build.
+func WithScopedStops(gate func() error) Option {
+	return func(m *Module) { m.scopedStops = gate }
+}
+
+// WithGrantEdition wires the running edition that decides what POST /rbac/grants authors:
+// Engineer grants a folder to a person, Business adds the rest. An approval with
+// a chosen grant window asks it too (Business). nil is the Community build, which
+// authors neither.
+func WithGrantEdition(edition func() string) Option {
+	return func(m *Module) { m.grantEdition = edition }
+}
+
+// WithMemberRole wires the server's gate for giving the member role (the authenticator's
+// SetMemberRoleGate). A grant of that role, or a custom role based on it, is authored only
+// when it answers nil, and is refused with its answer otherwise (501 role_unavailable
+// without it), like every other path that gives the role.
+func WithMemberRole(gate func() error) Option {
+	return func(m *Module) { m.memberRole = gate }
 }
 
 // WithAgentAutonomySource wires a richer agent-autonomy signal for the
@@ -192,6 +219,9 @@ type Module struct {
 	policyResolver   store.PolicyResolver
 	policyKinds      map[string]PolicyKindAuthoring
 	approvalCapacity func(context.Context, model.TenantID) (int64, error)
+	// grantReuseWindow is how long after its decision the ship gate reuses an approved
+	// grant (UseGrantReuseWindow); nil or zero leaves spendable_until unset.
+	grantReuseWindow func(model.TenantID) time.Duration
 	log              *slog.Logger
 	data             api.ModuleData
 	host             sdk.Host
@@ -217,15 +247,40 @@ type Module struct {
 	// `live_activation: "deferred"` could not be pinned by any test.
 	reloadGrantsFn func(context.Context, model.TenantID) error
 
+	// folderGrantCheck answers whether a folder may be granted (UseFolderGrantCheck).
+	folderGrantCheck FolderGrantCheck
+
 	mu        sync.Mutex
 	cancel    func() // bus unsubscribe (the lifecycle finding-driven trigger)
 	providers []RosterBinding
 	// NHI lifecycle: the governed HITL gate (deny-closed default) and the
 	// per-(tenant,source) write-capable actuators the composition root wires.
 	lifecycleGate LifecycleGate
-	// businessApprovals is the licence gate for approval policies beyond the Community line.
+	// businessApprovals is the license gate for approval policies beyond the Community line.
 	businessApprovals func() error
-	actuators         map[model.TenantID]map[string]identitysource.LifecycleActuator
+	// scopedStops is the license gate for a stop scoped to a person, a group, a provider or a
+	// node (WithScopedStops); nil refuses them, as in Community.
+	scopedStops func() error
+	// grantEdition is the running edition the grant route and an approval's chosen
+	// grant window are authored at; nil is Community.
+	grantEdition func() string
+	// memberRole answers whether this server gives the member role; nil gives it nowhere.
+	memberRole func() error
+	// sessionSecretVariable says why a variable is not one a secret may set, and
+	// sessionSecretRevoked runs after a grant on a secret that agents use is removed
+	// (session_secrets.go). nil checks the name's shape only, and runs nothing.
+	sessionSecretVariable func(env string) string
+	sessionSecretAddress  func(ctx context.Context, address string) string
+	sessionSecretStored   func(ctx context.Context, tenant model.TenantID, secret string) (bool, error)
+	sessionSecretRevoked  func(ctx context.Context, tenant model.TenantID, secret string)
+	// sessionSecretGroup says whether a group id names a directory group of the tenant;
+	// nil refuses every grant to a group (session_secrets.go).
+	sessionSecretGroup func(ctx context.Context, tenant model.TenantID, group model.ID) (bool, error)
+	// secretRequestCapture seals a secret submitted on a session.request_secret approval
+	// directly into the engine's SecretStore before the decision commits; governance never
+	// stores or audits the secret value.
+	secretRequestCapture SecretRequestCapture
+	actuators            map[model.TenantID]map[string]identitysource.LifecycleActuator
 	// break-glass mandatory session recording (deny-closed default).
 	recordingGate RecordingGate
 	// per-agent autonomy signal for the risk-tier heuristic. Without it
@@ -235,8 +290,7 @@ type Module struct {
 	// optional AgentCore Cedar exporter. Nil/empty means the export route
 	// is inert and returns an honest 501; cmd wires it only when the operator
 	// provisions per-tenant write credentials and governance gates.
-	agentCoreExports   map[model.TenantID]agentCoreExportTarget
-	agentCoreProviders []AgentCoreExportProvider
+	agentCoreExportState //nolint:unused // used by modules/governance/agentcoreexport.go (//go:build enterprise)
 
 	// standing is the standing port of the fenced writers that run outside a
 	// request (fence.go). Nil refuses every such write that names an account.
@@ -313,7 +367,21 @@ func (m *Module) UseData(d api.ModuleData) {
 	m.eval.data = d
 	// The scoped-grant engine resolves each request's lineage through this same
 	// least-privilege, tenant-scoped handle (read-only View on the authorization path).
-	m.grants.resolver = &scopeResolver{data: d}
+	m.grants.resolver = &scopeResolver{data: engineAuthorityView{d}}
+}
+
+// SecretRequestCapture seals a single-line secret submitted on a session.request_secret
+// approval directly into the engine's encrypted SecretStore. The governance module clears
+// the value immediately after capture and never stores, audits, or logs it.
+type SecretRequestCapture func(ctx context.Context, tenant model.TenantID, decider auth.Principal, approvalID, value string) error
+
+// UseSecretRequestCapture wires the composition-root handler that seals interactive
+// session secret submissions into the encrypted SecretStore. Nil refuses approvals on
+// session.request_secret requests with 503.
+func (m *Module) UseSecretRequestCapture(fn SecretRequestCapture) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.secretRequestCapture = fn
 }
 
 // UseRosterProviders wires the identity GraphProviders the composition root built
@@ -436,6 +504,7 @@ func (m *Module) Permissions() []auth.Permission {
 		permApprovalRead, permApprovalWrite, permApprovalAdmin,
 		permBreakGlassRead, permBreakGlassUse, permBreakGlassAdmin,
 		permVaultRead, permVaultWrite,
+		permSessionSecretRead, permSessionSecretAdmin,
 		permNHIRead, permNHIWrite, permNHIAdmin,
 		permKillSwitchRead, permKillSwitchAdmin,
 		permGuardianRead, permGuardianAdmin,
@@ -486,10 +555,12 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 
 	// C — Cedar/OPA policy-as-code authoring over the PDP. validate/explain/
 	// dry-run are no-effect reads; publish is a privileged, deny-closed activation that
-	// recomposes the live evaluator. Mounts under /v1/m/governance/pdp/.
+	// recomposes the live evaluator. Mounts under /v1/m/governance/pdp/. explain and
+	// dry-run may test as a named person, which discloses that person's standing, so
+	// the route declares the policy administration their handler enforces.
 	reg.Handle("POST", "/pdp/validate", permPolicyRead, m.handlePdpValidate)
-	reg.Handle("POST", "/pdp/explain", permPolicyRead, m.handlePdpExplain)
-	reg.Handle("POST", "/pdp/dry-run", permPolicyRead, m.handlePdpDryRun)
+	reg.Handle("POST", "/pdp/explain", permPolicyAdmin, m.handlePdpExplain)
+	reg.Handle("POST", "/pdp/dry-run", permPolicyAdmin, m.handlePdpDryRun)
 	reg.Handle("GET", "/pdp/versions", permPolicyRead, m.handlePdpVersions)
 	// One revision WITH its content (?engine=), and what the store currently selects.
 	// Read tier: both only reflect what /pdp/versions already lists.
@@ -507,11 +578,26 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/decisions/{id}/reconstruct", permPolicyRead, m.handleReconstructDecision)
 
 	// Subsystem D — human-in-the-loop approvals + the immutable decision trail.
-	reg.Handle("GET", "/approvals", permApprovalRead, m.handleListApprovals)
+	// The person who launched a session reads and decides its asks without a governance
+	// permission: the member door admits any role in the tenant, and
+	// the handlers keep a caller without governance:approval:read to those asks. A forbid
+	// on governance:approval:read closes the door for that person on all three routes
+	// (ruling (b)); the decision route still publishes governance:approval:write.
+	// The three member routes are written out with literal methods and patterns, so the
+	// route census (scripts/openapi-op-descriptions) can enumerate them. The decision
+	// handler admits governance:approval:admin, or the person who launched the session
+	// that asks (launcherOwnDecision).
+	if door, hasDoor := reg.(api.MemberRouteRegistrar); hasDoor {
+		door.HandleMember("GET", "/approvals", permApprovalRead, permApprovalRead, m.handleListApprovals)
+		door.HandleMember("GET", "/approvals/{id}", permApprovalRead, permApprovalRead, m.handleGetApproval)
+		door.HandleMember("POST", "/approvals/{id}/decisions", permApprovalWrite, permApprovalRead, m.handleDecide)
+	} else {
+		reg.Handle("GET", "/approvals", permApprovalRead, m.handleListApprovals)
+		reg.Handle("GET", "/approvals/{id}", permApprovalRead, m.handleGetApproval)
+		reg.Handle("POST", "/approvals/{id}/decisions", permApprovalWrite, m.handleDecide)
+	}
 	reg.Handle("POST", "/approvals", permApprovalWrite, m.handleCreateApproval)
-	reg.Handle("GET", "/approvals/{id}", permApprovalRead, m.handleGetApproval)
 	reg.Handle("GET", "/approvals/{id}/decisions", permApprovalRead, m.handleListDecisions)
-	reg.Handle("POST", "/approvals/{id}/decisions", permApprovalAdmin, m.handleDecide)
 	reg.Handle("POST", "/approvals/{id}/cancel", permApprovalWrite, m.handleCancel)
 	// (F-02): single-use SPEND of an approved request. Write-tier (the
 	// bridge's editor service token) — like break-glass consume, it records a use,
@@ -564,13 +650,15 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("POST", "/killswitch/{id}/review", permKillSwitchAdmin, m.handleReviewKillSwitch)
 	reg.Handle("GET", "/killswitch/{id}/evidence", permKillSwitchAdmin, m.handleKillSwitchEvidence)
 
-	// Subsystem H — guardian-agent rules: operator-authored semi-autonomous
-	// containment over the finding rail, deny-closed, per-rule HITL (guardian.go).
-	reg.Handle("GET", "/guardian/rules", permGuardianRead, m.handleListGuardianRules)
-	reg.Handle("POST", "/guardian/rules", permGuardianAdmin, m.handleCreateGuardianRule)
-	reg.Handle("PUT", "/guardian/rules/{id}", permGuardianAdmin, m.handleUpdateGuardianRule)
-	reg.Handle("DELETE", "/guardian/rules/{id}", permGuardianAdmin, m.handleDeleteGuardianRule)
-	reg.Handle("GET", "/guardian/actions", permGuardianRead, m.handleListGuardianActions)
+	// Subsystem H — guardian-agent rules are AI runtime security (EDITIONS R27, Business):
+	// the R27 add-on mounts their five routes, in the licensed build that carries it
+	// (guardianRoutes, guardian_store.go). Every other build mounts them with the refusal
+	// (guardian_refusal.go).
+	if guardianRoutes != nil {
+		guardianRoutes(m, reg)
+	} else {
+		m.guardianRefusalRoutes(reg)
+	}
 
 	// Subsystem I — scoped administration: custom roles, permission-groups and
 	// scoped-admin grants, projected to the engine with a per-scope delegation
@@ -579,9 +667,9 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/rbac/catalog", permRBACRead, m.handleRBACCatalog)
 	m.registerScopedGrantReads(reg)
 	reg.Handle("GET", "/rbac/roles", permRBACRead, m.handleListCustomRoles)
-	reg.Handle("POST", "/rbac/roles", permRBACAdmin, m.handleCreateCustomRole)
+	reg.Handle("POST", "/rbac/roles", permRBACAdmin, m.gateMemberBase(m.handleCreateCustomRole))
 	reg.Handle("GET", "/rbac/roles/{name}", permRBACRead, m.handleGetCustomRole)
-	reg.Handle("PUT", "/rbac/roles/{name}", permRBACAdmin, m.handleUpdateCustomRole)
+	reg.Handle("PUT", "/rbac/roles/{name}", permRBACAdmin, m.gateMemberBase(m.handleUpdateCustomRole))
 	reg.Handle("DELETE", "/rbac/roles/{name}", permRBACAdmin, m.handleDeleteCustomRole)
 	reg.Handle("GET", "/rbac/permission-groups", permRBACRead, m.handleListPermGroups)
 	reg.Handle("POST", "/rbac/permission-groups", permRBACAdmin, m.handleCreatePermGroup)
@@ -596,6 +684,10 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/rbac/inheritance-filters/{id}", permRBACRead, m.handleGetInheritanceFilter)
 	reg.Handle("DELETE", "/rbac/inheritance-filters/{id}", permRBACAdmin, m.handleRemoveInheritanceFilter)
 
+	// Secrets that agents use, granted to people, groups and departments: the
+	// grant is a scoped grant anchored at the secret itself (session_secrets.go).
+	m.registerSessionSecretRoutes(reg)
+
 	// Subsystem J — per-agent risk/autonomy tier: heuristic classification
 	// from observed signals, operator override, human review. The effective tier
 	// scales controls across the governance layer (guardian floors, policy filters).
@@ -606,13 +698,9 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("POST", "/agent-risk-profiles/{id}/review", permAgentRiskAdmin, m.handleReviewAgentRisk)
 
 	// Subsystem K — routine governance policies: operator-authored cadence,
-	// concurrency and approval controls for Claude Code Routines (routines.go).
-	reg.Handle("GET", "/routine-policies", permRoutineRead, m.handleListRoutinePolicies)
-	reg.Handle("GET", "/routine-policies/posture", permRoutineRead, m.handleRoutinePosture)
-	reg.Handle("POST", "/routine-policies", permRoutineAdmin, m.handleCreateRoutinePolicy)
-	reg.Handle("GET", "/routine-policies/{id}", permRoutineRead, m.handleGetRoutinePolicy)
-	reg.Handle("PUT", "/routine-policies/{id}", permRoutineAdmin, m.handleUpdateRoutinePolicy)
-	reg.Handle("DELETE", "/routine-policies/{id}", permRoutineAdmin, m.handleDeleteRoutinePolicy)
+	// concurrency and approval controls for Claude Code Routines (routines.go). Only the
+	// build that carries them registers their routes (EDITIONS R6).
+	m.registerRoutinePolicyRoutes(reg)
 
 	// Subsystem L — governed AgentCore Cedar export. Admin-tier because it
 	// projects local governance into a remote policy engine and apply is a
@@ -652,4 +740,16 @@ func (m *Module) warnf(msg string, args ...any) {
 // the module uses the existing tenant-wide policies.
 func WithPolicyResolver(r store.PolicyResolver) Option {
 	return func(m *Module) { m.policyResolver = r }
+}
+
+// FolderGrantCheck answers why a grant on folder (a folder resource's id) may not be
+// authored, or "" when it may. The composition root wires the sessions module's answer.
+type FolderGrantCheck func(ctx context.Context, tenant model.TenantID, folder string) (string, error)
+
+// UseFolderGrantCheck wires the folder check every folder grant asks before it is written.
+// Safe to call before Start; nil asks nothing, as a composition without folders does.
+func (m *Module) UseFolderGrantCheck(check FolderGrantCheck) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.folderGrantCheck = check
 }

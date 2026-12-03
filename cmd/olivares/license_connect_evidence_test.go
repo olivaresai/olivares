@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,7 +10,7 @@ package main
 // --owner-approval) needs the current purchase credential given explicitly, by file or stdin; a
 // recorded request or completion is repeated with its exact bytes and never reads evidence again;
 // the proof-of-possession paths need no evidence; and a lost connect request is reported with its own
-// method (an internal design note (not shipped)).
+// method.
 
 import (
 	"bytes"

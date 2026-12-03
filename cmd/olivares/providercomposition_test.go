@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
@@ -23,10 +28,6 @@ import (
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/event"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
-	"net/http/httptest"
-	"path/filepath"
-	"testing"
-	"time"
 )
 
 type compositionSource struct {
@@ -186,7 +187,7 @@ func TestProviderCompositionTwoSourceInstancesAdmissionAndAPI(t *testing.T) {
 				select {
 				case e := <-capture.got:
 					return e
-				case <-time.After(5 * time.Second):
+				case <-time.After(testHangBound):
 					t.Fatal("source event not delivered")
 				}
 				return event.Event{}

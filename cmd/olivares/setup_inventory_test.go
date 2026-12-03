@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,11 +41,12 @@ func TestSetupProvisionInstallsTheTenantInventory(t *testing.T) {
 	}
 	id := hex.EncodeToString(suffix[:])
 	db, app, owner, admin := "olv_setup_"+id, "olv_setup_app_"+id, "olv_setup_owner_"+id, "olv_setup_admin_"+id
+	keys := setupKeyFixtures(t)
 	answers := []string{
 		"3", u.Hostname(), u.Port(), db, "disable",
 		app, "setup-app-fixture", owner, "setup-owner-fixture", admin, "setup-admin-fixture",
 		"y", maintenance,
-		"", "", "", "/tls.crt", "/tls.key", "/ca.crt", "/audit.key", "",
+		"", "", "", keys.cert, keys.key, keys.ca, keys.audit, "",
 	}
 	p, out := scriptedPrompter(answers)
 	if _, err := buildPlanInteractive(dummyCmd(), p, t.TempDir()); err != nil || p.err != nil {
@@ -86,7 +87,8 @@ func TestSetupInventoryFirstStartChild(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = eng.Close() })
 	_, info, raw := doDemoViewJSON(t, eng.api.Handler(), http.MethodGet, "/v1/server-info", "", "", nil)
-	if _, listed := info["jobs_not_running"]; listed {
+	jobs, _ := info["jobs_not_running"].([]any)
+	if left := withoutEditionJobs(t, jobs); len(left) != 0 {
 		t.Fatalf("server-info after setup lists jobs not running: %s", raw)
 	}
 	if err := eng.signer.CheckpointAll(ctx, eng.store); err != nil {

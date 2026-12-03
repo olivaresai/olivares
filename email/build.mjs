@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -253,7 +253,7 @@ function tsLiteral(v) {
 
 function emitWorker(ids) {
   const head = [
-    '// SPDX-FileCopyrightText: 2026 Olivares.AI',
+    '// SPDX-FileCopyrightText: 2026 Olivares AI',
     '// SPDX-License-Identifier: LicenseRef-Olivares-Commercial',
     '',
     '/**',
@@ -281,10 +281,13 @@ function emitWorker(ids) {
     '}',
     '',
     'export interface EmailStrings {',
+    '  /** The {{LICENSE_SERIAL}} value when the signed key names no serial: unknown, said so. */',
+    '  readonly serialUnknown: string;',
     '  /** Complete sentence: the licence has no end date. */',
     '  readonly statusPerpetual: string;',
     '  /** Complete sentence carrying a {{DATE}} marker the caller substitutes. */',
     '  readonly statusUntil: string;',
+    '  readonly statusPaidThrough: string;',
     '}',
     '',
     '/**',
@@ -325,8 +328,10 @@ function emitWorkerLocale(bundle, ids, locale) {
   return `${JSON.stringify({
     templates: Object.fromEntries(ids.map((id) => [id, bundle.templates[locale][id]])),
     strings: {
+      serialUnknown: bundle.strings[locale].serialUnknown,
       statusPerpetual: bundle.strings[locale].statusPerpetual,
       statusUntil: bundle.strings[locale].statusUntil,
+      statusPaidThrough: bundle.strings[locale].statusPaidThrough,
     },
   }, null, 2)}\n`
 }

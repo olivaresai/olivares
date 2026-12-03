@@ -18,10 +18,6 @@
   "graph": {
     "empty": "No relationships to show",
     "emptyHint": "Nothing matches the current filters yet.",
-    "mobileTitle": "Graph needs a wider screen",
-    "mobileHint": "Open this view on a larger display for the interactive map.",
-    "fit": "Fit to view",
-    "minimap": "Minimap",
     "controls": {
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
@@ -43,8 +39,7 @@
   },
   "names": {
     "untitledSession": "Untitled session",
-    "unknownUser": "Unknown user",
-    "unknownWorkspace": "Unknown workspace"
+    "unknownUser": "Unknown user"
   },
   "openInEditor": "Open in {{editor}}",
   "headDiff": {
@@ -55,5 +50,21 @@
     "same": "No differences from HEAD.",
     "view": "View",
     "unavailable": "Could not compare with HEAD."
+  },
+  "diff": {
+    "layout": "Diff layout",
+    "unified": "Unified",
+    "split": "Split",
+    "wrap": "Wrap lines",
+    "whitespace": "Ignore whitespace",
+    "maximize": "Maximize",
+    "restore": "Restore size",
+    "reviewed": "Reviewed",
+    "reviewedFull": "Too many reviewed marks to keep. Clear one before marking another.",
+    "working": "Working tree",
+    "branch": "Branch"
+  },
+  "folders": {
+    "distinct": "{{folder}} · {{detail}}"
   }
 }

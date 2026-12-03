@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,6 +30,15 @@ const policyArg = "--policy-v1"
 // rather than ignore a JSON field it does not understand after an upgrade.
 const offlinePolicyArg = "--offline-policy-v1"
 
+// noUnixSocketsArg, after the mount layer and before the policy (DenyUnixSockets), has the helper
+// start the program unable to make a unix socket. A helper that predates it refuses the argument,
+// never ignores it.
+const noUnixSocketsArg = "--no-unix-sockets-v1"
+
+// maxHelperFD bounds the descriptor numbers a payload names: the engine passes a handful
+// after the caller's own, and the kernel truncates a larger number to another descriptor.
+const maxHelperFD = 1024
+
 // Policy grants only the paths and devices explicitly supplied by a caller.
 // Sealed paths cannot overlap any writable grant; Protect paths are carved out
 // of directory grants. Limits is optional and never supplied by the mechanism.
@@ -42,7 +51,10 @@ const offlinePolicyArg = "--offline-policy-v1"
 // itself would give every right back.
 type Policy struct {
 	// Offline denies sockets, namespace entry and descriptor theft in the child.
-	Offline                                                      bool `json:",omitempty"`
+	Offline bool `json:",omitempty"`
+	// NoUnixSockets leaves the child unable to make a unix socket (DenyUnixSockets). The helper
+	// sets it from its own argument; a payload never carries it.
+	NoUnixSockets                                                bool `json:"-"`
 	ReadWrite, ReadOnly, Protect, Sealed, NoDelete, KeepWritable []string
 	// ReadFiles are files the child may read, each one a regular file of its own that the caller
 	// already checked (ReadFileOf). Unlike a ReadOnly path, which may be a folder or a link, each is
@@ -51,11 +63,45 @@ type Policy struct {
 	ReadFiles []ReadFile
 	// SealedFiles are borrowed canonical directory handles; the caller closes them after launch.
 	SealedFiles []*os.File `json:"-"`
-	Devices     []Device
-	Limits      *Limits
+	// SealedByMounts says the caller binds every Sealed path and SealedFiles directory read-only in
+	// the child's mount namespace (Mounts.ReadOnly), which keeps their files from truncation where
+	// Landlock cannot (ABI 1 and 2). The helper does not take it on trust: where the child starts,
+	// after its mounts, each must be on a read-only mount, or the child is not started.
+	SealedByMounts bool `json:",omitempty"`
+	// SealedFileTrees are the Sealed paths whose files the caller binds one by one
+	// (Mounts.ReadOnlyFiles) rather than whole: a session's own skills trees, which the engine
+	// wrote before the launch. Each must then have every regular file on a read-only mount.
+	SealedFileTrees []string `json:",omitempty"`
+	Devices         []Device
+	Limits          *Limits
 	// Ready is an optional inherited launch handshake. It receives a positive
 	// marker only after confinement is installed, then closes on successful exec.
 	Ready *os.File `json:"-"`
+	// Folder is the child's working folder, a borrowed directory handle the caller holds
+	// since it judged the folder, named by its canonical path. Where ReadWrite, NoDelete or
+	// ReadOnly names that path, the grant is made through the handle, never by resolving
+	// the name again, and the program starts in the held folder. The caller closes it after
+	// launch.
+	Folder *os.File `json:"-"`
+	// ExecDomain is the SELinux domain the program's exec enters under the Olivares Server policy:
+	// TerminalDomain for a person's shell. Empty leaves the exec to the policy's own transitions, and
+	// a domain the helper may not name is refused. Off that policy it changes nothing.
+	ExecDomain string `json:",omitempty"`
+	// Guarded are paths the mount layer binds read-only, and Pinned are directories it binds
+	// onto themselves so that they cannot be moved away, that lie inside Folder or inside one
+	// of JudgedDirs (WrapMounts records them). The layer places its mounts by name, while the
+	// program's folder and the judged directories are reached by what they are. So once the
+	// helper holds such a directory, each of these, named from it with no link, must be what
+	// the layer makes of it: read-only there, or the root of a mount of its own. Otherwise
+	// the program is not started.
+	Guarded []string `json:",omitempty"`
+	Pinned  []string `json:",omitempty"`
+	// JudgedDirs are directories the caller judged, each by the path where it really is and
+	// the identity it had then (ReadFileOf). A ReadWrite or ReadOnly path that is one of them
+	// is opened again when the grant is made, with no link in any of its names, and granted
+	// through that descriptor only when it is still that directory; otherwise the launch is
+	// refused. Without this a named path is granted where its name leads at that moment.
+	JudgedDirs []ReadFile `json:",omitempty"`
 }
 
 // ReadFile is a file the caller checked: the path where it really is, and the device and inode it
@@ -106,7 +152,9 @@ type request struct {
 	Policy  Policy
 	Program string
 	Handles []directoryHandle `json:",omitempty"`
-	// ReadyFD is the descriptor the helper inherits Policy.Ready on, after the sealed handles.
+	// Folder is the descriptor the helper inherits Policy.Folder on, after the sealed handles.
+	Folder *directoryHandle `json:",omitempty"`
+	// ReadyFD is the descriptor the helper inherits Policy.Ready on, after the other handles.
 	ReadyFD int `json:",omitempty"`
 }
 
@@ -122,8 +170,8 @@ func IsExplicitPolicy(args []string) bool {
 }
 
 // IsWrapped reports whether Wrap replaced cmd's executable with the helper. A mount layer
-// WrapMounts put in front of the policy (the user manager hidden from a plugin) is looked
-// through: the arguments that follow it are Wrap's.
+// WrapMounts put in front of the policy (the user manager hidden from a plugin), and the socket
+// filter DenyUnixSockets put after it, are looked through: the arguments that follow are Wrap's.
 func IsWrapped(cmd *exec.Cmd) bool {
 	if len(cmd.Args) < 3 || cmd.Args[1] != HelperArg {
 		return false
@@ -132,7 +180,45 @@ func IsWrapped(cmd *exec.Cmd) bool {
 	if args[0] == mountsArg && len(args) > 2 {
 		args = args[2:]
 	}
+	args, _ = ConsumeNoUnixSockets(args)
 	return IsExplicitPolicy(args)
+}
+
+// DenyUnixSockets makes cmd, a confinement helper command (Wrap's, or one the session helper
+// runs), start its program unable to make a unix socket: socket(2) and socketpair(2) for AF_UNIX
+// are refused with EPERM, and so are io_uring, which makes sockets without either call, and
+// pidfd_getfd, which takes one from another process. Landlock does not govern connect(2) to a
+// socket at a path, so a child that needs none is kept from every one this way. The argument goes
+// after a mount layer, which the first stage holding the capability consumes, and before the
+// policy. A child in a network boundary needs none of it: the boundary's filter refuses more.
+func DenyUnixSockets(cmd *exec.Cmd) error {
+	if cmd == nil || len(cmd.Args) < 3 || cmd.Args[1] != HelperArg {
+		return errors.New("confine: a socket filter applies to the confinement helper command")
+	}
+	at := 2
+	if cmd.Args[2] == mountsArg && len(cmd.Args) > 4 {
+		at = 4
+	}
+	if cmd.Args[at] == noUnixSocketsArg {
+		return nil
+	}
+	cmd.Args = append(append(slices.Clone(cmd.Args[:at]), noUnixSocketsArg), cmd.Args[at:]...)
+	return nil
+}
+
+// ConsumeNoUnixSockets takes DenyUnixSockets's argument from the front of a helper's arguments,
+// once its mount layer is consumed, and reports whether it was there.
+func ConsumeNoUnixSockets(args []string) ([]string, bool) {
+	if len(args) > 0 && args[0] == noUnixSocketsArg {
+		return args[1:], true
+	}
+	return args, false
+}
+
+// WithNoUnixSockets is args with DenyUnixSockets's argument in front: a stage that consumed it
+// hands it on to the explicit policy's helper (RunHelperWithReady).
+func WithNoUnixSockets(args []string) []string {
+	return append([]string{noUnixSocketsArg}, args...)
 }
 
 // Wrap preserves the caller's environment, directory, streams, cancellation
@@ -155,11 +241,17 @@ func Wrap(cmd *exec.Cmd, p Policy) (State, error) {
 		return state, fmt.Errorf("confine: locate the engine binary: %w", err)
 	}
 	req := request{Policy: p, Program: cmd.Path}
-	for i, file := range p.SealedFiles {
-		req.Handles = append(req.Handles, directoryHandle{FD: 3 + len(cmd.ExtraFiles) + i, Path: file.Name()})
+	next := 3 + len(cmd.ExtraFiles)
+	for _, file := range p.SealedFiles {
+		req.Handles = append(req.Handles, directoryHandle{FD: next, Path: file.Name()})
+		next++
+	}
+	if p.Folder != nil {
+		req.Folder = &directoryHandle{FD: next, Path: p.Folder.Name()}
+		next++
 	}
 	if p.Ready != nil {
-		req.ReadyFD = 3 + len(cmd.ExtraFiles) + len(p.SealedFiles)
+		req.ReadyFD = next
 	}
 	payload, err := json.Marshal(req)
 	if err != nil {
@@ -172,6 +264,9 @@ func Wrap(cmd *exec.Cmd, p Policy) (State, error) {
 	argv := append([]string{self, HelperArg, marker, string(payload), "--"}, cmd.Args...)
 	cmd.Path, cmd.Args = self, argv
 	cmd.ExtraFiles = append(cmd.ExtraFiles, p.SealedFiles...)
+	if p.Folder != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, p.Folder)
+	}
 	if p.Ready != nil {
 		cmd.ExtraFiles = append(cmd.ExtraFiles, p.Ready)
 	}
@@ -189,10 +284,14 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 	if IsMountsProbe(args) {
 		return RunMountsProbe(args)
 	}
+	if IsProcessViewProbe(args) {
+		return RunProcessViewProbe()
+	}
 	var req request
 	// A plugin jail's mount layer (the engine user's user manager hidden from it) comes
 	// before the policy, as in the session helper; arguments without one come back as they were.
 	args, err := ConsumeMounts(args)
+	args, noUnixSockets := ConsumeNoUnixSockets(args)
 	switch {
 	case err != nil:
 	case len(args) < 4 || !IsExplicitPolicy(args) || args[2] != "--":
@@ -202,16 +301,35 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 			if args[0] == offlinePolicyArg {
 				req.Policy.Offline = true
 			}
-			if ready == nil && req.ReadyFD >= 3 {
-				ready = os.NewFile(uintptr(req.ReadyFD), "confine-ready")
+			req.Policy.NoUnixSockets = noUnixSockets
+			if req.ReadyFD > maxHelperFD {
+				err = errors.New("invalid ready descriptor")
+			} else if req.ReadyFD >= 3 {
+				adopted := os.NewFile(uintptr(req.ReadyFD), "confine-ready")
+				if ready == nil {
+					ready = adopted
+				} else {
+					// The stage in front (the network supervisor) gave its own ready, the
+					// one Exec marks close-on-exec: the payload's would reach the program,
+					// which could forge "ready" on the caller's handshake. Closed, the
+					// caller reads the end of its pipe as a refusal.
+					_ = adopted.Close()
+				}
 			}
 			req.Policy.Ready = ready
 			for _, handle := range req.Handles {
-				if handle.FD < 3 {
+				if handle.FD < 3 || handle.FD > maxHelperFD {
 					err = errors.New("invalid sealed directory handle")
 					break
 				}
 				req.Policy.SealedFiles = append(req.Policy.SealedFiles, os.NewFile(uintptr(handle.FD), handle.Path))
+			}
+			if err == nil && req.Folder != nil {
+				if req.Folder.FD < 3 || req.Folder.FD > maxHelperFD {
+					err = errors.New("invalid working folder handle")
+				} else {
+					req.Policy.Folder = os.NewFile(uintptr(req.Folder.FD), req.Folder.Path)
+				}
 			}
 			if err == nil {
 				err = Exec(req.Policy, req.Program, args[3:])
@@ -238,9 +356,15 @@ func Exec(p Policy, program string, argv []string) error {
 }
 
 func (p Policy) validate() error {
-	readFiles := make([]string, 0, len(p.ReadFiles))
+	if p.ExecDomain != "" && !slices.Contains(helperDomains, p.ExecDomain) {
+		return fmt.Errorf("confine: %q is not a domain the helper may enter", p.ExecDomain)
+	}
+	readFiles := make([]string, 0, len(p.ReadFiles)+len(p.JudgedDirs))
 	for _, file := range p.ReadFiles {
 		readFiles = append(readFiles, file.Path)
+	}
+	for _, dir := range p.JudgedDirs {
+		readFiles = append(readFiles, dir.Path)
 	}
 	for _, group := range [][]string{p.ReadWrite, p.ReadOnly, readFiles, p.Protect, p.Sealed, p.NoDelete, p.KeepWritable} {
 		for _, path := range group {
@@ -260,6 +384,11 @@ func (p Policy) validate() error {
 	}
 	if p.Limits != nil && (p.Limits.Nice < 0 || p.Limits.Nice > 19) {
 		return errors.New("confine: nice increment must be between 0 and 19")
+	}
+	if p.Folder != nil {
+		if err := ValidateFolderHandle(p.Folder); err != nil {
+			return err
+		}
 	}
 	sealedPaths := append([]string{}, p.Sealed...)
 	for _, file := range p.SealedFiles {
@@ -299,9 +428,42 @@ func (p Policy) validate() error {
 	return nil
 }
 
+// HostLimitError is a refusal because this host cannot give a child the confinement it needs. Its
+// text is fixed, names the cause and holds nothing of the launch, so a person may be shown it.
+type HostLimitError struct{ Msg string }
+
+func (e *HostLimitError) Error() string { return e.Msg }
+
 func (p Policy) validateHeldABI(state State) error {
-	if len(p.SealedFiles) > 0 && (state.Mode != ModeLandlock || state.ABI < 3) {
-		return errors.New("confine: this kernel cannot block truncation of existing files in read-only folders; use a kernel with Landlock ABI 3 or later, or remove the extra read-only folders")
+	if len(p.SealedFiles) > 0 && (state.Mode != ModeLandlock || state.ABI < 3) && (state.Mode != ModeLandlock || !p.SealedByMounts) {
+		return &HostLimitError{"this kernel's Landlock cannot block truncation of existing files in read-only folders, and they are not bound read-only for the session; use a kernel with Landlock ABI 3 or later (Linux 6.2), allow unprivileged user and mount namespaces for the engine, or remove the extra read-only folders"}
+	}
+	return nil
+}
+
+// validateHeldMounted is validateHeldABI where the child starts, after its mounts: where Landlock
+// cannot block truncation and the caller binds the sealed paths read-only (SealedByMounts), each
+// Sealed path and each SealedFiles directory must be on a read-only mount, the handle's own
+// directory, or the child is not started.
+func (p Policy) validateHeldMounted(state State) error {
+	if !p.SealedByMounts || state.Mode != ModeLandlock || state.ABI >= 3 {
+		return p.validateHeldABI(state)
+	}
+	for _, path := range p.Sealed {
+		kept := ReadOnlyMounted(path)
+		if slices.Contains(p.SealedFileTrees, path) {
+			kept = SealedKept(path)
+		}
+		if !kept {
+			return &HostLimitError{"the read-only path " + path + " is not bound read-only for the session, and this kernel's Landlock cannot block truncation of its files"}
+		}
+	}
+	for _, file := range p.SealedFiles {
+		held, err := file.Stat()
+		named, nerr := os.Stat(file.Name())
+		if err != nil || nerr != nil || !os.SameFile(held, named) || !ReadOnlyMounted(file.Name()) {
+			return &HostLimitError{"the read-only folder " + file.Name() + " is not bound read-only for the session, and this kernel's Landlock cannot block truncation of its files"}
+		}
 	}
 	return nil
 }
@@ -319,6 +481,22 @@ func contains(dir, path string) bool {
 
 // OpenDirectory holds a canonical directory without following symlinks.
 func OpenDirectory(path string) (*os.File, error) { return openDirectory(path) }
+
+// ValidateFolderHandle checks a held working folder (Policy.Folder): a directory that is
+// still where its name says, so the grant made through it is the folder that was judged.
+func ValidateFolderHandle(file *os.File) error {
+	if file == nil || !filepath.IsAbs(file.Name()) {
+		return errors.New("confine: the working folder needs an absolute named handle")
+	}
+	info, err := file.Stat()
+	if err != nil || !info.IsDir() {
+		return errors.New("confine: the held working folder is unavailable")
+	}
+	if directoryHandleUnchanged(file) != nil {
+		return errors.New("confine: the working folder moved since it was checked; the session was not started")
+	}
+	return nil
+}
 
 // ValidateDirectoryHandle checks the held object, without reopening its pathname.
 func ValidateDirectoryHandle(file *os.File) error {

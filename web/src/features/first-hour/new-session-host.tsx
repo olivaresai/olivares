@@ -1,13 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { sessionTools } from './api'
-import { NewSessionDialog } from './first-hour'
 import { useNewSessionDialog } from './new-session-store'
 
 // Loaded once it is first asked for, not with the shell.
+const NewSessionDialog = lazy(() =>
+  import('./first-hour').then((m) => ({
+    default: m.NewSessionDialog,
+  })),
+)
 const RunCreateDialog = lazy(() =>
   import('@/features/agentops/run-create-dialog').then((m) => ({
     default: m.RunCreateDialog,
@@ -50,19 +54,25 @@ export function NewSessionHost() {
     })
   }, [search, navigate])
   const open = useNewSessionDialog((s) => s.open)
+  const [dialogLoaded, setDialogLoaded] = useState(open)
+  if (open && !dialogLoaded) setDialogLoaded(true)
   const setOpen = useNewSessionDialog((s) => s.setOpen)
   const advance = useNewSessionDialog((s) => s.advance)
   const advanced = useNewSessionDialog((s) => s.advanced)
   const closeAdvanced = useNewSessionDialog((s) => s.closeAdvanced)
   return (
     <>
-      <NewSessionDialog
-        key={JSON.stringify(draft)}
-        open={open}
-        initialDraft={draft ?? undefined}
-        onOpenChange={setOpen}
-        onAdvanced={advance}
-      />
+      {dialogLoaded && (
+        <Suspense fallback={null}>
+          <NewSessionDialog
+            key={JSON.stringify(draft)}
+            open={open}
+            initialDraft={draft ?? undefined}
+            onOpenChange={setOpen}
+            onAdvanced={advance}
+          />
+        </Suspense>
+      )}
       {advanced && (
         <Suspense fallback={null}>
           <RunCreateDialog
@@ -71,7 +81,9 @@ export function NewSessionHost() {
               advanced.message,
               advanced.workspaceRef,
               advanced.templateId,
+              String(advanced.worktree),
               advanced.worktreeFrom,
+              advanced.permission,
               advanced.driver,
               advanced.profileRef,
               advanced.model,
@@ -79,6 +91,7 @@ export function NewSessionHost() {
               String(advanced.fastMode),
               advanced.serviceTier,
               advanced.runOn,
+              JSON.stringify(advanced.fromCheckpoint),
             ]
               .map((part) => part ?? '')
               .join('\n')}
@@ -87,7 +100,10 @@ export function NewSessionHost() {
             initialMessage={advanced.message}
             initialWorkspaceRef={advanced.workspaceRef}
             initialTemplateId={advanced.templateId}
+            initialWorktree={advanced.worktree}
             initialWorktreeFrom={advanced.worktreeFrom}
+            initialPermission={advanced.permission}
+            initialFromCheckpoint={advanced.fromCheckpoint}
             initialDriver={advanced.driver}
             initialProfileRef={advanced.profileRef}
             initialModel={advanced.model}

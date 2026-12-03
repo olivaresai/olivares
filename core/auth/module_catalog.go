@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -59,19 +59,19 @@ type moduleCatalog struct {
 
 // clone returns a deep copy of the snapshot; the nil receiver clones to an empty one.
 //
-// ⛔ EXISTE PARA QUE UN CAMPO NUEVO NO PUEDA OLVIDARLO UN ESCRITOR, y esa es la avería que
-// corrige, no una preferencia de estilo. `actions` se añadió a esta estructura y **sólo**
-// `RegisterModuleActions` aprendió a copiarlo: `RegisterModulePermissions` seguía construyendo su
-// snapshot con `perms` y `kinds` a mano, así que **el siguiente registro de permisos borraba
-// TODAS las acciones ya declaradas**.
+// ⛔ IT EXISTS SO THAT A NEW FIELD CANNOT BE FORGOTTEN BY A WRITER, and that is the breakage it
+// fixes, not a style preference. `actions` was added to this struct and **only**
+// `RegisterModuleActions` learned to copy it: `RegisterModulePermissions` kept building its
+// snapshot with `perms` and `kinds` by hand, so **the next permission registration erased
+// ALL the already declared actions**.
 //
-// ⛔ Y EL DAÑO NO FUE EL BORRADO: FUE QUE UN TESTIGO PASÓ POR LA RAZÓN EQUIVOCADA. El caso
-// escrito para separar «acción propia» de «acción de otro» rechazaba la ajena porque el registro
-// de permisos del prestatario ya había borrado al prestamista — o sea, medía **pérdida de estado**
-// creyendo medir **pertenencia**, que es la distinción que ese caso existe para hacer.
+// ⛔ AND THE DAMAGE WAS NOT THE ERASURE: IT WAS THAT A WITNESS PASSED FOR THE WRONG REASON. The case
+// written to separate «own action» from «another's action» rejected the foreign one because the registry
+// of the borrower's permissions had already erased the lender — that is, it measured **state loss**
+// believing it measured **membership**, which is the distinction that case exists to make.
 //
-// Dos escritores copiando campo a campo son una lista que deriva; un clon es una lista que no
-// puede. Un campo nuevo entra aquí y los dos lo heredan.
+// Two writers copying field by field are a list that drifts; a clone is a list that cannot.
+// A new field goes in here and both inherit it.
 func (c *moduleCatalog) clone() *moduleCatalog {
 	next := &moduleCatalog{
 		perms:   map[Permission]struct{}{},
@@ -299,6 +299,11 @@ func IsVerb(v string) bool {
 // may be delegated at tenant scope, without making IAM writes grantable.
 var tenantGrantablePerms = map[Permission]struct{}{
 	PermAuthenticatorWrite: {}, "audit:read": {}, "authz:read": {}, "accessgraph:read": {},
+	// The organization's member directory (GET /v1/members and the people pickers), for a
+	// person who supports the others without administering them: the helpdesk finds whom
+	// it resets, prepares a vendor sign-in for or stops a session of (EDITIONS P5, P11).
+	// Read only: no IAM write becomes grantable with it.
+	"user:read": {},
 }
 
 // TenantGrantablePermissions returns the exact non-tree core catalog.

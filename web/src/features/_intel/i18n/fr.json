@@ -61,10 +61,8 @@
     "architectural": "Architectural"
   },
   "hash": {
-    "fingerprint": "Empreinte",
     "hint": "Une empreinte à sens unique : jamais une charge utile (données minimales).",
-    "copy": "Copier la valeur complète",
-    "copied": "Copié"
+    "copy": "Copier la valeur complète"
   },
   "notices": {
     "truncated": "Données partielles",
@@ -72,22 +70,13 @@
     "truncatedBrief": "plafond d’analyse atteint",
     "seam": "Pas encore connecté",
     "seamBody": "Contrat déclaré : le {{what}} n’est pas encore connecté au backend, ce qui affiche donc la structure déclarée et non des données en direct.",
-    "minimalData": "Agrégats et métadonnées uniquement : aucune invite, sortie ni secret.",
-    "declared": "Référence déclarée",
-    "noConnector": "Aucun connecteur : absent, et non nul.",
     "listTruncated": "{{n}} lignes chargées ; il y en a d'autres",
     "listTruncatedHint": "Le moteur a renvoyé une seule page, et non l’ensemble complet. Le total NE PEUT PAS être déduit des lignes chargées, et il se peut que des lignes non affichées existent.",
     "listTruncatedBrief": "une page chargée ; il y en a d’autres"
   },
   "badges": {
     "signed": "Signé",
-    "linked": "Chaîne de traçabilité",
-    "governed": "Gouverné",
-    "ungoverned": "Non gouverné",
-    "approximate": "Approximatif",
-    "attributed": "Attribué",
-    "isolated": "Isolé",
-    "destroyed": "Détruit"
+    "linked": "Chaîne de traçabilité"
   },
   "timeline": {
     "title": "Chronologie reconstituée",
@@ -96,9 +85,7 @@
     "seq": "séq"
   },
   "consumption": {
-    "projected": "projeté {{pct}}",
-    "label": "Consommation du budget",
-    "valueText": "{{consumed}} consommé, {{projected}} prévu"
+    "projected": "projeté {{pct}}"
   },
   "disclaimers": {
     "aimsPack": "Projet de dossier de préparation à la certification ISO/IEC 42001:2023 fondé sur l'évaluation actuelle d'Olivares AI et le contexte fourni par l'opérateur. Tous les documents sont des projets ; une personne compétente doit les examiner avant leur soumission à un organisme de certification, un auditeur ou un acheteur. Ce dossier ne fournit ni certification, ni assurance de conformité, ni conseil juridique. La certification nécessite un organisme accrédité (ISO/IEC 42006:2025). L'état des contrôles reflète les éléments probants actuels du tenant ; les lacunes restent non comblées.",

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,6 +37,32 @@ func TestChildTempDirIsPrivateAndTheSweepEmptiesTheRoot(t *testing.T) {
 	info, err := os.Stat(dir)
 	if err != nil || filepath.Dir(dir) != root || info.Mode().Perm() != 0o700 {
 		t.Fatalf("child dir %s (%v, %v), want a 0700 directory under %s", dir, info, err, root)
+	}
+}
+
+// The root is the process's: an engine that ends puts back the root it replaced, so a child the process starts after it
+// (another engine's, a probe's) never makes its directory in a data directory that may be going away, and a release
+// after a later engine set its own root leaves that one in place.
+func TestTheReleaseOfAChildTempRootPutsBackTheOneItReplaced(t *testing.T) {
+	t.Cleanup(func() { UseChildTempRoot("") })
+	first, second := filepath.Join(t.TempDir(), "tool-tmp"), filepath.Join(t.TempDir(), "tool-tmp")
+	UseChildTempRoot("")
+	releaseFirst := UseChildTempRoot(first)
+	releaseSecond := UseChildTempRoot(second)
+	releaseSecond()
+	if got := childRoot(); got != first {
+		t.Fatalf("after the second root's release the root is %q, want the first one back (%q)", got, first)
+	}
+	releaseFirst()
+	if got := childRoot(); got != "" {
+		t.Fatalf("after both releases the root is %q, want none", got)
+	}
+	releaseFirst = UseChildTempRoot(first)
+	UseChildTempRoot(second)
+	releaseFirst()
+	releaseFirst()
+	if got := childRoot(); got != second {
+		t.Fatalf("a release after a later root was set changed the root to %q, want the later one (%q)", got, second)
 	}
 }
 
@@ -85,5 +111,91 @@ func TestTheSweepRemovesOnlyTheChildTempDirsItMade(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(root, kept)); err != nil {
 			t.Errorf("the sweep removed %s, which ChildTempDir never makes: %v", kept, err)
 		}
+	}
+}
+
+// The sweep removes a person's temporary directory under either name it has had, p-<decimal> and an
+// engine's of 2026-11-16, p-<32 hex digits>-<decimal>, and keeps every other p- folder.
+func TestTheSweepRemovesThePersonTempDirsOfBothNames(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tool-tmp")
+	UseChildTempRoot(root)
+	t.Cleanup(func() { UseChildTempRoot("") })
+	legacy := "p-" + strings.Repeat("ab", 16) + "-77"
+	for _, d := range []string{"p-1234", legacy, "p-x", "p-ABABABABABABABABABABABABABABABAB-1", "p-abab-1"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = SweepChildTemp()
+	for _, gone := range []string{"p-1234", legacy} {
+		if _, err := os.Lstat(filepath.Join(root, gone)); !os.IsNotExist(err) {
+			t.Errorf("the person temporary directory %s survives the sweep: %v", gone, err)
+		}
+	}
+	for _, kept := range []string{"p-x", "p-ABABABABABABABABABABABABABABABAB-1", "p-abab-1"} {
+		if _, err := os.Lstat(filepath.Join(root, kept)); err != nil {
+			t.Errorf("the sweep removed %s, which PersonTempDir never makes: %v", kept, err)
+		}
+	}
+}
+
+// When no explicit child temporary root is configured (a test or bare library use),
+// ChildTempDir and PersonTempDir create a dedicated 0700 subdirectory of os.TempDir()
+// rather than placing s-*/p-* directly in os.TempDir(). That keeps privateTemp's tmpfs
+// cover on filepath.Dir(TMPDIR) from hiding sibling fixtures in os.TempDir(), while still
+// grouping all confined children's temp directories under one covered root and keeping
+// HoldChildTemp returning ErrNoChildTempRoot.
+func TestChildTempDirUsesDedicatedSubdirWhenRootUnset(t *testing.T) {
+	UseChildTempRoot("")
+	customBase := t.TempDir()
+	t.Setenv("TMPDIR", customBase)
+
+	dir1, err := ChildTempDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { RemoveChildTemp(dir1) })
+	dir2, err := ChildTempDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { RemoveChildTemp(dir2) })
+
+	parent1 := filepath.Dir(dir1)
+	parent2 := filepath.Dir(dir2)
+	if parent1 == customBase {
+		t.Fatalf("ChildTempDir placed %s directly in os.TempDir() %s; want a dedicated subdirectory", dir1, customBase)
+	}
+	if filepath.Dir(parent1) != customBase {
+		t.Fatalf("dedicated child temp parent %s is not directly under os.TempDir() %s", parent1, customBase)
+	}
+	if parent1 != parent2 {
+		t.Fatalf("two ChildTempDir calls used different parents %s and %s; want one shared covered root", parent1, parent2)
+	}
+	info, err := os.Stat(parent1)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("dedicated parent %s (%v, %v), want 0700 directory", parent1, info, err)
+	}
+
+	pdir, release, err := PersonTempDir("person-unset-root-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	if filepath.Dir(pdir) != parent1 {
+		t.Fatalf("PersonTempDir parent = %s, want %s", filepath.Dir(pdir), parent1)
+	}
+	if err := HoldChildTemp(); err != ErrNoChildTempRoot {
+		t.Fatalf("HoldChildTemp() with unset root = %v, want ErrNoChildTempRoot", err)
+	}
+
+	release()
+	RemoveChildTemp(dir2)
+	if _, err := os.Stat(parent1); err != nil {
+		t.Fatalf("dedicated parent %s was removed while %s still lived in it: %v", parent1, dir1, err)
+	}
+	RemoveChildTemp(dir1)
+	if entries, err := os.ReadDir(customBase); err != nil || len(entries) != 0 {
+		t.Fatalf("after removing last child temp dir, %s holds %d entries (%v, err=%v); want 0", customBase, len(entries), entries, err)
 	}
 }

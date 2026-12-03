@@ -1,14 +1,67 @@
 {
   "recent": {
     "title": "近期工作",
-    "description": "此部署观测到的最近五个会话。",
     "openAll": "全部会话",
     "emptyTitle": "还没有会话",
     "emptyDescription": "您启动的每个会话都会显示在这里。",
     "emptyAction": "启动会话",
     "unavailableTitle": "无法加载近期工作",
     "unavailableDescription": "会话读取没有响应。上方的数字不受影响。",
-    "untitled": "未命名会话"
+    "untitled": "未命名会话",
+    "pull": "PR #{{number}}",
+    "pullBare": "拉取请求",
+    "pullOpen": "打开拉取请求"
+  },
+  "accounts": {
+    "title": "你的账户",
+    "loading": "正在读取你的账户…",
+    "none": "你还没有自己的 {{tool}} 账户。你启动的会话使用你自己的账户，其他人无法使用。",
+    "confined": "你的成员资格仅限于 {{department}}；提供商账户由管理员提供。",
+    "yourDepartment": "你的部门",
+    "create": "创建我的账户",
+    "createFailed": "无法创建你的账户。",
+    "createExists": "你已经有自己的 {{tool}} 账户，因此无法再新建一个。如果无法使用它，请联系管理员。",
+    "createForbidden": "你的角色不允许你新建自己的账户。请联系管理员。",
+    "createNotAssigned": "{{tool}} 未分配给你，因此无法为它新建你自己的账户。请联系部门管理员。",
+    "createUnavailable": "此服务器上不提供自己的账户。",
+    "signInWaits": "未登录。此服务器尚不支持登录你自己的账户。",
+    "signInNotAssigned": "{{tool}} 未分配给你，因此无法登录你在该工具上的账户。请联系部门管理员。",
+    "signedIn": "已登录为 {{identity}}",
+    "signOut": "退出登录",
+    "signingOut": "正在退出登录…",
+    "settings": "设置",
+    "settingsFor": "{{tool}} 设置",
+    "signOutBusy": "此账户上仍有会话在运行。已要求其停止：会话结束后请再次退出登录。",
+    "signOutFailed": "无法退出此账户。请重试。",
+    "cannotIsolate": "此服务器无法将你的登录与其他人的登录隔离，因此拒绝登录。管理员可运行 olivares doctor（会话隔离检查）来修复。",
+    "disabled": "已被管理员停用。",
+    "retired": "已停用。点击“创建我的账户”可新建一个你自己的账户。",
+    "limit": "{{label}}：已使用 {{percent}}%",
+    "unavailableTitle": "无法读取你的账户",
+    "unavailableDescription": "在读取之前，无法知道你是否有自己的账户。",
+    "expired": "你的登录已结束或已过期。请重新登录。",
+    "notSignedIn": "未登录。",
+    "otherTools": "你的其他工具",
+    "signInTool": "登录 {{tool}}",
+    "signInFirst": "请先登录你自己的账户：你启动的会话使用该账户。",
+    "signInFirstGo": "前往你的账户",
+    "theirAccounts": "此人的账户",
+    "theirSignOutFailed": "无法退出此账户。请重试。",
+    "connectAnother": "连接其他工具",
+    "signInShort": "登录"
+  },
+  "folders": {
+    "title": "您的文件夹",
+    "start": "开始",
+    "startIn": "在 {{folder}} 中开始",
+    "canWork": "可以工作",
+    "readOnly": "只读",
+    "showAll": "显示全部文件夹（{{total}}）",
+    "loading": "正在加载您的文件夹",
+    "emptyTitle": "您还没有文件夹",
+    "emptyDescription": "管理员授予您某个文件夹的访问权限后，它会显示在这里。",
+    "unavailableTitle": "无法加载您的文件夹",
+    "unavailableDescription": "下方的会话不受影响。"
   },
   "empty": {
     "title": "暂无可显示内容",
@@ -66,8 +119,63 @@
   },
   "overview": {
     "running": "运行中",
+    "greetingMorning": "早上好，{{name}}",
+    "greetingAfternoon": "下午好，{{name}}",
+    "greetingEvening": "晚上好，{{name}}",
+    "greetingMorningAlone": "早上好",
+    "greetingAfternoonAlone": "下午好",
+    "greetingEveningAlone": "晚上好",
+    "sentence": "需要你处理的事，以及正在自行推进的事。",
     "recent": "近期",
     "wantsToRun": "{{session}} 想要运行",
-    "approvals": "批准：{{required}} 个中的 {{approved}} 个"
+    "approvals": "批准：{{required}} 个中的 {{approved}} 个",
+    "finishedToday": "今日完成",
+    "today": "今天"
+  },
+  "today": {
+    "sessions": "会话",
+    "cost": "费用",
+    "approvals": "待处理的批准",
+    "blocks": "已拦截的调用",
+    "failed": "失败"
+  },
+  "limits": {
+    "title": "账户限额"
+  },
+  "needs": {
+    "reply": "回复",
+    "replyTo": "回复 {{title}}",
+    "send": "发送"
+  },
+  "admin": {
+    "title": "你的组织",
+    "license": {
+      "label": "许可证",
+      "noLicense": "无许可证",
+      "none": "在 设置 › 版本 中添加许可证后，Business 页面即可打开。",
+      "valid": "有效",
+      "validUntil": "有效期至 {{date}}",
+      "expiring": "将于 {{date}} 到期",
+      "grace": "宽限期至 {{date}}",
+      "expired": "已于 {{date}} 到期",
+      "invalid": "无效：原因见 设置 › 版本。"
+    },
+    "people": {
+      "label": "人员",
+      "caption": "此组织的成员",
+      "none": "还没有成员：从“人员”邀请。",
+      "error": "无法读取成员列表。"
+    },
+    "sessions": {
+      "label": "会话",
+      "caption": "正在运行",
+      "error": "无法读取会话。"
+    },
+    "spend": {
+      "label": "支出",
+      "caption": "今天会话的支出",
+      "unknown": "今天的费用暂时未知。",
+      "error": "无法读取支出。"
+    }
   }
 }

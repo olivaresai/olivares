@@ -2,17 +2,13 @@
   "deepSummary": "{{model}}：工具 {{tools}} · 流式传输 {{streaming}} · 用量 {{usage}} · 上下文 {{context}}（服务器）",
   "title": "提供商",
   "subtitle": "智能体工具使用的云服务凭据或本地模型端点。",
+  "assignOff": "此处的提供商在分配之前只有其管理员可以使用。要分配它，请在“设置 › 模块”中开启“Source binding”。",
   "nav": "提供商",
   "rowMenu": "{{name}} 的行操作",
   "empty": {
     "title": "尚未注册任何提供商",
     "description": "使用 API 密钥连接 Anthropic、OpenAI 或 xAI，或添加无需密钥的本地 Ollama 端点，然后测试连接。",
     "action": "添加你的第一个提供商"
-  },
-  "emptyFiltered": {
-    "title": "没有提供商符合此筛选条件",
-    "description": "清除筛选条件即可查看所有已注册的提供商。",
-    "action": "显示全部"
   },
   "forbidden": {
     "title": "你无权读取此租户的提供商",
@@ -22,9 +18,16 @@
     "name": "名称",
     "kind": "类型",
     "key": "密钥",
+    "lastRotated": "上次轮换",
+    "usedBy": "使用者",
+    "usedByUnread": "无法读取使用各密钥的配置文件。",
+    "usedByPartial": "部分配置文件未读取：某个密钥的使用者可能多于所示。",
     "state": "状态",
     "connection": "连接",
-    "actions": "操作"
+    "actions": "操作",
+    "spend": "支出（30 天）",
+    "spendUnread": "无法读取每个密钥的支出。",
+    "spendOwn": "您的支出（30 天）"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -37,14 +40,15 @@
   "kindHints": {
     "anthropic": "Claude Code。注入 ANTHROPIC_API_KEY。",
     "openai": "Codex。注入 OPENAI_API_KEY。",
-    "xai": "Grok。注入 XAI_API_KEY。",
-    "gemini": "Gemini CLI 使用 Google 官方 API 地址和 Gemini API 密钥。",
+    "xai": "OpenCode。Grok Build 只使用自己的登录运行，不使用“提供商”中的密钥。",
+    "gemini": "Antigravity 使用 Google 官方 API 地址和 Gemini API 密钥。",
     "openai_compatible": "任何 OpenAI 形态的端点。注入 OPENAI_API_KEY 和 OPENAI_BASE_URL；端点为必填。",
     "ollama": "用于 OpenCode 的本地模型。无需 API 密钥。请使用 Ollama 原生端点；测试读取模型元数据。"
   },
   "states": {
     "active": "有效",
-    "revoked": "已吊销"
+    "revoked": "已吊销",
+    "disabled": "已禁用"
   },
   "probe": {
     "never": "未测试",
@@ -58,6 +62,7 @@
     "models": "{{n}} 个模型",
     "latency": "{{ms}} 毫秒",
     "at": "测试于 {{when}}",
+    "cause": "原因：{{detail}}",
     "local": {
       "neverHint": "此端点尚未测试。注册并不能证明它可以正常工作。",
       "okHint": "本地端点已响应并列出了模型。",
@@ -70,7 +75,11 @@
     "testing": "测试中…",
     "rotate": "更换密钥",
     "revoke": "吊销",
-    "details": "详情"
+    "details": "详情",
+    "disable": "禁用",
+    "enable": "启用",
+    "assignProvider": "谁可以使用此提供商",
+    "assign": "分配 {{tool}}"
   },
   "create": {
     "title": "添加提供商",
@@ -91,7 +100,6 @@
     "submitting": "封存中…",
     "cancel": "取消",
     "success": "已添加提供商。",
-    "testNext": "立即测试连接",
     "registering": "正在注册…",
     "localNameHint": "此端点的显示名称，将显示在选择器中。",
     "advanced": "高级：自定义端点",
@@ -121,33 +129,26 @@
   },
   "detail": {
     "title": "提供商",
-    "reference": "引用",
     "endpoint": "端点",
     "officialEndpoint": "提供商的官方端点",
-    "created": "注册于",
-    "revoked": "吊销于",
-    "models": "最近一次测试列出的模型",
-    "noModels": "尚无模型列表。请测试连接。",
     "close": "关闭"
   },
-  "vaultUnavailable": {
-    "title": "此部署无法保存提供商凭据",
-    "description": "没有接入封存式凭据保管库，因此引擎拒绝保存密钥，而不是保存一份它无法保护的密钥。需要管理员配置机密封存器。"
-  },
   "truncation": {
-    "label": "正在显示 {{n}} 个提供商；还有更多",
+    "label_other": "正在显示 {{count}} 个提供商；还有更多",
     "hint": "此列表只是一页。请缩小范围，或使用 `olivares provider ls` 获取完整集合。"
   },
   "bind": {
-    "title": "绑定配置档",
-    "description": "所选配置档的下次启动将使用 {{name}}。现有会话保留当前提供商。",
-    "profile": "配置档",
-    "choose": "选择兼容的配置档",
-    "empty": "没有兼容的活动配置档。请在提供商配置档页面创建。",
-    "more": "加载更多配置档",
-    "unavailable": "缺少配置档权限或兼容的活动配置档。",
-    "loadError": "无法加载配置档。",
-    "success": "提供商已绑定到配置档。"
+    "title": "用于账户",
+    "description": "所选账户的新会话将使用 {{name}}。正在运行的会话保留其提供商。",
+    "profile": "账户",
+    "choose": "选择账户",
+    "empty": "还没有使用 {{name}} 的工具账户。请用此密钥启动会话：工具的账户会在会话启动时设置。",
+    "startSession": "启动会话",
+    "openTools": "打开 AI 工具",
+    "more": "加载更多账户",
+    "unavailable": "你的角色无法在此更改账户，或该账户已不再使用此密钥。",
+    "loadError": "无法读取账户。",
+    "success": "该账户现在使用此密钥。"
   },
   "defaultModel": {
     "title": "默认模型",
@@ -171,5 +172,77 @@
   "section": {
     "title": "API 密钥",
     "add": "添加 API 密钥"
+  },
+  "stateChange": {
+    "disabled": "提供商已禁用。在重新启用之前，绑定的配置文件将拒绝新的启动。",
+    "active": "提供商已启用。"
+  },
+  "keyReferences": {
+    "title": "提供商密钥引用",
+    "description": "对提供商 API 密钥和工作区的受治理引用。仅存储经掩码处理的提示——绝不存储密钥值。",
+    "new": "添加引用",
+    "empty": "暂无密钥引用",
+    "emptyHint": "密钥引用指向引擎保管的凭据，而不是密钥本身。调用模型并不需要它：请将密钥本身添加为 API 密钥。",
+    "maskedOnly": "仅为引用——密钥值从不存储或展示。",
+    "columns": {
+      "name": "名称",
+      "provider": "提供商",
+      "kind": "类型",
+      "extId": "外部 id",
+      "hint": "掩码提示",
+      "owner": "所有者",
+      "status": "状态",
+      "created": "创建时间"
+    },
+    "kind": {
+      "api_key": "API 密钥",
+      "workspace": "工作区"
+    },
+    "dialog": {
+      "title": "添加引用",
+      "name": "名称",
+      "provider": "提供商",
+      "kind": "引用类型",
+      "extId": "外部 id",
+      "extIdHint": "提供商处的密钥/工作区 id（例如 apikey_01）。并非密钥本身。",
+      "owner": "所有者",
+      "noSecretNote": "此表单从不接受密钥。Olivares 仅存储一个引用和一个掩码提示。",
+      "create": "添加引用",
+      "created": "密钥引用已添加"
+    },
+    "truncated": "已加载 {{n}} 个密钥；还有更多",
+    "truncatedHint": "提供商密钥引用多于此处所示；本页按行 id 取数。密钥未列在此处，并不能证明该提供商没有凭据。 表格的排序仅作用于已加载的内容。",
+    "tableEmpty": {
+      "title": "尚未添加提供商密钥引用",
+      "description": "按提供商标识符添加 API 密钥或工作区引用；控制台绝不接受或存储凭据值。"
+    }
+  },
+  "spend": {
+    "notReported": "未报告",
+    "none": "没有会话",
+    "ownNone": "您没有会话"
+  },
+  "organization": {
+    "choice": "组织密钥",
+    "choiceHint": "不属于任何个人：在你与所有人共享或分配之前，只有管理员可以使用。不勾选时，密钥仅归你所有。",
+    "share": "与所有人共享",
+    "unshare": "停止共享",
+    "sharedDone": "已与服务器上的所有人共享",
+    "unsharedDone": "已停止共享",
+    "badge": "组织的",
+    "departmentBadge": "部门的",
+    "sharedBadge": "已共享",
+    "departmentChoice": "部门提供商",
+    "departmentChoiceHint": "无单一所有者：在向所有人共享或分配给部门之前，由管理员和服务台角色管理。"
+  },
+  "ownerless": {
+    "note": "在 Olivares AI Community 中，没有所有者的提供商密钥仅供管理员使用；每个人在这里添加自己的提供商，Olivares AI Engineer 可与所有人共享一个密钥。",
+    "lapsed": "此服务器的许可证已失效：没有所有者的提供商密钥仅供管理员使用；每个人在这里添加自己的提供商，续订许可证后 Olivares AI Engineer 会再次与所有人共享一个密钥。",
+    "unlicensed": "此服务器未安装许可证：没有所有者的提供商密钥仅供管理员使用；每个人在这里添加自己的提供商。有了 Olivares AI Engineer 的许可证，即可与所有人共享一个密钥。",
+    "invalid": "此服务器的许可证无效：没有所有者的提供商密钥仅供管理员使用；每个人在这里添加自己的提供商。有了有效的 Olivares AI Engineer 许可证，即可与所有人共享一个密钥。"
+  },
+  "signInElsewhere": {
+    "text": "想改用你的 Claude、Antigravity、ChatGPT 或 Grok 订阅登录？",
+    "link": "在 AI 工具中登录"
   }
 }

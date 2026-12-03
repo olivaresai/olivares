@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,7 +10,7 @@
 //    says why), and it launches a session of its own through the fixture profile that
 //    `scripts/lib/session-conversation-fixture.sh` registers, so it deletes nothing
 //    another spec reads. It runs after the other session specs in `scripts/web-e2e-demo.sh` for the same reason.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { sessionToken } from './live-session'
@@ -79,12 +79,18 @@ async function launch(page: Page, name: string): Promise<string> {
   const runRef = run.run_ref as string
   // The console keys a launched session's row by the managed live row the engine
   // proves for it, and by the run until then (provenance.ts): learn that row.
+  // A launch starts a real, confined process: on a shared build host that takes longer than
+  // expect.poll's 5 s default (measured on the Business tree). How fast a launch is
+  // has its own measure (session-launch-speed.spec.ts); here the row only has to exist.
   await expect
-    .poll(async () => {
-      const got = await api('GET', `runs/${runRef}`)
-      if (got.live_ref) liveRefs.set(runRef, got.live_ref as string)
-      return !!got.live_ref || ['failed', 'stopped'].includes(got.state)
-    })
+    .poll(
+      async () => {
+        const got = await api('GET', `runs/${runRef}`)
+        if (got.live_ref) liveRefs.set(runRef, got.live_ref as string)
+        return !!got.live_ref || ['failed', 'stopped'].includes(got.state)
+      },
+      { message: `the engine proves a live row for ${name}`, timeout: 30_000 },
+    )
     .toBe(true)
   return runRef
 }
@@ -106,6 +112,18 @@ const linkOf = async (page: Page, runRef: string) =>
     (await rowOf(page, runRef).getAttribute('data-address')) ?? '',
   )}`
 
+/**
+ * Finished sessions are hidden until the foot's Show finished is chosen ( V12). A spec
+ * that acts on a stopped run chooses it first, as a person would; the choice is kept, so a
+ * second call after a reload finds it already on.
+ */
+async function showFinished(page: Page) {
+  const box = page.getByTestId('rail-footer').getByRole('checkbox', {
+    name: 'Show finished',
+  })
+  if (!(await box.isChecked())) await box.click()
+}
+
 /** The three ways to a row's menu: a right-click, the row's ⋯, the keyboard. */
 type Opener = 'right-click' | 'more' | 'keyboard'
 
@@ -120,6 +138,9 @@ async function openRowMenu(page: Page, runRef: string, how: Opener) {
       .click()
   }
   if (how === 'keyboard') {
+    // A keyboard's person has no pointer over the menu: the mouse an earlier opener left where
+    // the menu opens again would hover Regenerate title open, and its submenu take the keys.
+    await page.mouse.move(0, 0)
     await row.focus()
     await page.keyboard.press('Shift+F10')
   }
@@ -145,7 +166,7 @@ async function choose(
         }),
       )
       .toBe('menu')
-    await page.keyboard.type(typed)
+    if (typed) await page.keyboard.type(typed)
     // The typeahead moves focus a moment after the last letter: Enter goes to the item
     // it reached, as a person's would.
     await expect(page.getByRole('menuitem', { name })).toBeFocused()
@@ -290,6 +311,7 @@ test.describe('a session row has one actions menu', () => {
       .poll(async () => (await api('GET', `runs/${runRef}`)).state)
       .toBe('stopped')
     await page.reload()
+    await showFinished(page)
     await rowOf(page, runRef).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Delete…' }).click()
     await page
@@ -331,7 +353,10 @@ test.describe('a session row has one actions menu', () => {
       await expect(rowOf(page, ref)).toBeVisible()
 
       await openRowMenu(page, ref, how)
-      await choose(page, how, 'Rename…', 'Ren')
+      // Rename… is the menu's first item, where a menu opened from the keyboard puts focus:
+      // Enter takes it. Typing «Ren» walks through Regenerate title, and a loaded host can let
+      // the typeahead's one-second window lapse between two keys.
+      await choose(page, how, 'Rename…', '')
       const field = page
         .getByRole('dialog')
         .getByRole('textbox', { name: 'Name' })
@@ -404,6 +429,7 @@ test.describe('a session row has one actions menu', () => {
         .toBe('stopped')
     }
     await page.reload()
+    await showFinished(page)
     for (const [i, how] of openers.entries()) {
       await openRowMenu(page, refs[i], how)
       await choose(page, how, 'Delete…', 'Del')
@@ -437,13 +463,11 @@ test.describe('a session row has one actions menu', () => {
       )
     await page.goto('/sessions')
     await openWorkingFold(page)
-    // OPENING A SESSION MARKS IT READ, and a reload opens the one the address names. Keep
-    // another session open, so the sessions under test are never the one a reload reads.
-    await page
-      .getByTestId('work-rail')
-      .getByText('conversation-fixture')
-      .first()
-      .click()
+    // OPENING A SESSION MARKS IT READ, and a reload opens the one the address names. Since
+    // the shell foundation (c4fb84d2) the list is a page of its own: a session opens in its
+    // place, and `/sessions` names none, so a reload here reads none of the sessions under
+    // test.
+    await expect(page).toHaveURL(/\/sessions$/)
     const snoozed = page.getByRole('button', { name: /^Snoozed\s*\d+$/ })
 
     for (const [i, how] of openers.entries()) {
@@ -495,6 +519,9 @@ test.describe('a session row has one actions menu', () => {
       ])
       await page.reload()
       await openWorkingFold(page)
+      // A session marked done is a finished one, out of the list until Show finished is
+      // chosen, as a person would choose it to take the mark back.
+      await showFinished(page)
       await openRowMenu(page, ref, how)
       await expect(
         page.getByRole('menuitem', { name: 'Mark not done' }),

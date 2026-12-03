@@ -21,9 +21,9 @@ Produktfunktionen:
 
 Eine schnelle Übersicht, wo die Dinge liegen:
 
-- **Tutorials** — die Lernpfade: [von Null zu einem
-  Read/Write-Zugriffsgraphen](/de/tutorials/zero-to-graph/) und der Einstieg pro
-  realem Szenario — [Single Node](/de/tutorials/getting-started/single-node/),
+- **Tutorials** (die Lernpfade: [von null zur ersten
+  Sitzung](/de/tutorials/zero-to-graph/) und der Einstieg pro
+  realem Szenario) [Single Node](/de/tutorials/getting-started/single-node/),
   [Docker Compose](/de/tutorials/getting-started/docker-compose/),
   [Kubernetes](/de/tutorials/getting-started/kubernetes/),
   [air-gapped](/de/tutorials/getting-started/air-gapped/).
@@ -34,11 +34,11 @@ Eine schnelle Übersicht, wo die Dinge liegen:
   [Guides pro Connector](/de/how-to/connectors/pgaudit/) (pgAudit, CloudTrail,
   eBPF, Claude Code, MCP, Identität) und das
   [Cookbook](/de/how-to/cookbook/deny-closed-policies/) der Governance-Rezepte
-  (Deny-closed-Policies, Budgets, Genehmigungen, Drift-Triage, der Kill Switch,
-  SIEM-Push).
-- **Referenz** — die [REST-API](/reference/api/) (gerendert aus dem eigenen
+  (Deny-closed-Policies, Genehmigungen und der Kill Switch; Drift-Triage gehört
+  zu Olivares AI Engineer; Budgets und SIEM-Push gehören zu Olivares AI Business).
+- **Referenz**: die [REST-API](/reference/api/) (gerendert aus dem eigenen
   OpenAPI-3.1-Vertrag des Produkts), die [API-Stabilitätsrichtlinie](/de/reference/api-stability/),
-  der [Event-Bus](/de/reference/events/) (ein AsyncAPI-3.0-Vertrag), der
+  der Event-Bus (Olivares AI Engineer) (ein AsyncAPI-3.0-Vertrag), der
   [Modulkatalog](/de/reference/modules/overview/), die [CLI](/de/reference/cli/) und die
   [Konfiguration](/de/reference/configuration/).
 - **Erläuterung** — die [Architektur](/de/explanation/architecture/overview/), das
@@ -55,9 +55,9 @@ Eine schnelle Übersicht, wo die Dinge liegen:
 - **Versioniert.** Die Dokumentation ist versioniert: Wenn eine neue
   Produktversion erscheint, wird die Dokumentation der vorherigen bewahrt. Der
   Versionsumschalter befindet sich in der oberen Leiste.
-- **Ehrlich über Grenzen.** Wo eine Fähigkeit im Design-Stadium, post-v1 oder
+- **Klartext zu Grenzen.** Wo eine Fähigkeit im Design-Stadium, post-v1 oder
   schlicht noch nicht gebaut ist, sagen die Docs das unverblümt. Siehe
-  [Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/). Tutorial- und
+  [Grenzen](/de/start/honesty-and-limits/). Tutorial- und
   How-to-Befehle sind so gemeint, dass sie **wie geschrieben ausgeführt** werden.
 - **Sprachen.** Die kanonische Dokumentation ist auf Englisch; Übersetzungen sind
   in Spanisch, Vereinfachtem Chinesisch, Russisch, Japanisch, Deutsch und

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package ssf is the Olivares AI receiver for the OpenID Shared Signals Framework
@@ -245,7 +245,7 @@ func (s *Source) verifySET(ctx context.Context, token string) (setToken, error) 
 	if token == "" {
 		return setToken{}, fmt.Errorf("ssf: empty SET")
 	}
-	jws, err := jose.ParseSigned(token, ssfAllowedAlgs)
+	jws, err := jose.ParseSignedCompact(token, ssfAllowedAlgs)
 	if err != nil {
 		return setToken{}, fmt.Errorf("ssf: parse SET: %w", err)
 	}

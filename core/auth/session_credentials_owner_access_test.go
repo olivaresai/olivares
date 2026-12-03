@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -122,7 +122,7 @@ func TestSessionOwnerAccessCheckRetainsExpiredBindingAfterMintCleanup(t *testing
 		t.Fatal(err)
 	}
 	clock.advance(25 * time.Hour)
-	current, err := issuer.Mint(t.Context(), launcher, f.scopes[1])
+	_, err = issuer.Mint(t.Context(), launcher, f.scopes[1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestSessionOwnerAccessCheckRetainsExpiredBindingAfterMintCleanup(t *testing
 	}
 	// Expiry requests teardown, but revoking bearer authority must retain the
 	// exact owner binding even when a later mint prunes expired credentials.
-	current, err = issuer.Mint(t.Context(), launcher, f.scopes[1])
+	current, err := issuer.Mint(t.Context(), launcher, f.scopes[1])
 	if err != nil {
 		t.Fatal(err)
 	}

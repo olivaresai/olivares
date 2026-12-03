@@ -1,27 +1,27 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: Apache-2.0
 -->
 
 # Backstage interop
 
-> **Deprecated.** Olivares does not use these packages. They keep working in this release series; their removal will be announced in the release notes beforehand. They are not qualified for production installation.
+> **Deprecated.** Olivares AI does not use these packages. They keep working in this release series; their removal will be announced in the release notes beforehand. They are not qualified for production installation.
 
 `@olivaresai/backstage-plugin-catalog-backend-module-olivares` makes the Olivares
-AI control plane a first-class citizen of a customer's Backstage developer portal.
+AI server a first-class citizen of a customer's Backstage developer portal.
 It contains two source artifacts:
 
-1. **An entity provider** that publishes the Olivares estate **into** the Backstage
-   Software Catalog — Olivares agents become `Component`s, governance identities
+1. **An entity provider** that publishes the Olivares AI estate **into** the Backstage
+   Software Catalog. Olivares AI agents become `Component`s, governance identities
    become `Resource`s, and the estate becomes a `System`.
 2. **A scaffolder Template** ("Register an agent with Olivares governance") that
    scaffolds a `catalog-info.yaml` for a new agent and registers it in the catalog.
 
-Both are **read-first / declarative** from Olivares' point of view. The provider
-reads the control-plane inventory over its read-only REST surface and supplies
+Both are **read-first / declarative** from the Olivares AI point of view. The provider
+reads the server inventory over its read-only REST surface and supplies
 catalog entities; the template scaffolds a file in the developer's own repository.
-Neither mutates Backstage configuration, and neither mutates the Olivares estate —
-creating or acting on an agent in the control plane is a governed, human-in-the-loop
+Neither mutates Backstage configuration, and neither mutates the Olivares AI estate.
+Creating or acting on an agent in the server is a governed, human-in-the-loop
 action (module VII), out of scope here.
 
 > **Release status:** this directory is a source scaffold, not a published or
@@ -29,7 +29,7 @@ action (module VII), out of scope here.
 > the package builds are not yet green. The package-name snippets below describe
 > the intended Backstage integration after a local packaging pass.
 
-## The Olivares × Backstage integration (three packages)
+## The Olivares AI × Backstage integration (three packages)
 
 This directory contains the full integration source for the developer portal the platform
 buyer already lives in. The three packages are intended to compose after packaging; choose
@@ -37,21 +37,21 @@ the ones you need. They share the one `olivares.*` config block:
 
 | Package | Role | What it does |
 | --- | --- | --- |
-| `…catalog-backend-module-olivares` (this dir) | catalog backend module | Publishes the Olivares estate **into** the Software Catalog (agents → Components, identities → Resources), plus the scaffolder Template. |
-| [`…olivares-backend`](./plugin-backend) (`plugin-backend/`) | backend plugin | A **read-only portal proxy** at `/api/olivares` that requires an authenticated Backstage user and forwards reads under a configured control-plane service token — the browser never sees that token. |
-| [`…olivares`](./plugin-frontend) (`plugin-frontend/`) | frontend plugin | A **native in-portal UI**: inventory, live sessions, and the R/RW access-map + drift, plus an entity tab/card — rendering the control plane's data, not an iframe. |
+| `…catalog-backend-module-olivares` (this dir) | catalog backend module | Publishes the Olivares AI estate **into** the Software Catalog (agents → Components, identities → Resources), plus the scaffolder Template. |
+| [`…olivares-backend`](./plugin-backend) (`plugin-backend/`) | backend plugin | A **read-only portal proxy** at `/api/olivares` that requires an authenticated Backstage user and forwards reads under a configured server service token. The browser never sees that token. |
+| [`…olivares`](./plugin-frontend) (`plugin-frontend/`) | frontend plugin | A **native in-portal UI**: inventory, live sessions, and the R/RW access-map + drift, plus an entity tab/card. It renders the server's data, not an iframe. |
 
-The catalog module answers *"what Olivares agents exist?"* in the catalog; the
+The catalog module answers *"what Olivares AI agents exist?"* in the catalog; the
 frontend + backend answer *"what are they doing and what can they touch?"* live
 in the portal. The proxy authenticates the portal user, but the configured service
-token — not the individual portal identity — determines control-plane authorization
+token, not the individual portal identity, determines server authorization
 and audit attribution. All three packages are read-first; manage-as-code is a later
 milestone.
 
-## 1. Configure the control-plane connection (`app-config.yaml`)
+## 1. Configure the server connection (`app-config.yaml`)
 
 The provider reads its connection from the `olivares.*` config block. The token is
-read from an **environment placeholder** — never inline the literal.
+read from an **environment placeholder**. Never inline the literal.
 
 ```yaml
 # app-config.yaml
@@ -66,8 +66,8 @@ olivares:
 
 The provider calls only the documented **read-only** endpoints:
 
-- `GET /v1/agents` — the agent roster (`{ id, name, kind, status, external_id }`).
-- `GET /v1/m/governance/identities` — the governance identity roster.
+- `GET /v1/agents`: the agent roster (`{ id, name, kind, status, external_id }`).
+- `GET /v1/m/governance/identities`: the governance identity roster.
 
 ## 2. Wire the entity provider (new backend system)
 
@@ -91,7 +91,7 @@ backend.start();
 
 Internally the module obtains the `catalogProcessingExtensionPoint` and calls
 `addEntityProvider`, giving the provider a `SchedulerServiceTaskRunner` so the
-catalog drives the refresh cadence — the provider never owns its own timer. On each
+catalog drives the refresh cadence. The provider never owns its own timer. On each
 run it reads the inventory and reconciles its catalog bucket with a **full**
 mutation (`connection.applyMutation({ type: 'full', … })`): a full inventory
 snapshot is a complete reconciliation, so entities that disappear upstream are
@@ -119,7 +119,7 @@ for what the published entities look like.
 
 ## Minimal data
 
-The provider maps only structural identity already exposed by the control plane: an
+The provider maps only structural identity already exposed by the server: an
 agent's name, kind, status and optional stable `external_id`, plus an identity's name.
 The bearer token is sent solely as an `Authorization` header and is never copied into
 an entity; prompt/tool payloads and secrets are not emitted. Names and external IDs can

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -25,7 +25,9 @@
 // front of the operator, and it is the only authority this component consults for
 // that question.
 import { useTranslation } from 'react-i18next'
+import { AppLink } from '@/components/ui/app-link'
 import { CaveatNotice } from '@/features/_intel'
+import { useServerInfo } from '@/lib/hooks/use-server-info'
 import { isWebAuthnSupported } from './webauthn'
 // Rendered from chunks that never import the identity view, so it registers the
 // namespace it translates with rather than trusting its caller.
@@ -51,6 +53,9 @@ export interface ConsoleLocation {
   hostname: string
   protocol: string
   port: string
+  /** The page's path and query, so a link to another address opens the same page. */
+  pathname?: string
+  search?: string
 }
 
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
@@ -205,10 +210,69 @@ export function passkeyAddressProblem(
  * this module cannot claim an address is unusable without seeing one, and the
  * engine verifies the origin, the relying party and the step-up regardless.
  */
-export function addressCannotBeRelyingParty(): boolean {
+export function addressCannotBeRelyingParty(passkeyOrigin?: string): boolean {
   const loc = currentLocation()
   if (!loc) return false
-  return !classifyConsoleHost(loc.hostname).relyingParty
+  return (
+    !classifyConsoleHost(loc.hostname).relyingParty ||
+    outsidePasskeyOrigin(loc, passkeyOrigin)
+  )
+}
+
+/**
+ * outsidePasskeyOrigin — is this console on another of the server's addresses
+ * than the one where its passkeys work? server-info names that origin
+ * (`passkey_origin`) when the deployment declares it: the appliance declares
+ * <host>.local while its banner also prints the LAN address and the bare host
+ * name answers on the LAN. A browser runs a ceremony only for a relying party
+ * that is its own origin's host or a parent of it, so anywhere else the click
+ * would be refused by the browser, with nothing on the wire.
+ */
+export function outsidePasskeyOrigin(
+  loc: ConsoleLocation,
+  passkeyOrigin?: string,
+): boolean {
+  if (!passkeyOrigin) return false
+  let rpHost: string
+  try {
+    rpHost = new URL(passkeyOrigin).hostname.replace(/\.$/, '').toLowerCase()
+  } catch {
+    return false
+  }
+  const host = loc.hostname.replace(/\.$/, '').toLowerCase()
+  return host !== rpHost && !host.endsWith(`.${rpHost}`)
+}
+
+/**
+ * authorityCovers — does the server's own authority vouch for the host of
+ * `origin`? `limitedTo` is server-info `ca_limited_to`: the names a limited
+ * authority permits (a name covers itself and the names under it). Absent for an
+ * authority from before the limit, or another authority's certificate: those are
+ * not this notice's to judge, so they count as covering.
+ */
+export function authorityCovers(
+  limitedTo: readonly string[] | undefined,
+  origin: string,
+): boolean {
+  if (!limitedTo) return true
+  let host: string
+  try {
+    host = new URL(origin).hostname.replace(/\.$/, '').toLowerCase()
+  } catch {
+    return true
+  }
+  return limitedTo.some((name) => {
+    const n = name.replace(/\.$/, '').toLowerCase()
+    return host === n || host.endsWith(`.${n}`)
+  })
+}
+
+/** The same page at the address where passkeys work: its origin, this path. */
+export function atPasskeyOrigin(
+  loc: ConsoleLocation,
+  passkeyOrigin: string,
+): string {
+  return `${passkeyOrigin.replace(/\/$/, '')}${loc.pathname ?? ''}${loc.search ?? ''}`
 }
 
 /**
@@ -234,7 +298,13 @@ function currentLocation(): ConsoleLocation | null {
   if (typeof window === 'undefined' || !window.location) return null
   try {
     const url = new URL(window.location.href)
-    return { hostname: url.hostname, protocol: url.protocol, port: url.port }
+    return {
+      hostname: url.hostname,
+      protocol: url.protocol,
+      port: url.port,
+      pathname: url.pathname,
+      search: url.search,
+    }
   } catch {
     return null
   }
@@ -248,7 +318,12 @@ function currentLocation(): ConsoleLocation | null {
 export function PasskeyAddressNotice({
   id,
   className,
+  onlyElsewhere = false,
 }: {
+  /** Say only where this server's passkeys work, when that is another of its
+   *  addresses (the setup page): the other address problems belong to the screens
+   *  where a passkey is about to be used. */
+  onlyElsewhere?: boolean
   /** Put on the text, so a control this notice explains can point at it with
    *  aria-describedby. The explanation a sighted operator reads above the
    *  button is then the same one a screen reader announces with it. */
@@ -256,8 +331,75 @@ export function PasskeyAddressNotice({
   className?: string
 }) {
   const { t } = useTranslation('identity')
+  const serverInfo = useServerInfo().data
+  const passkeyOrigin = serverInfo?.passkey_origin
   const loc = currentLocation()
   if (!loc) return null
+  // The server's own authority was made before that name was its address and does not cover it:
+  // browsers warn there until an administrator replaces the authority once (never on its own),
+  // and each device then trusts the server again from the trust page. Said plainly, with both.
+  if (
+    passkeyOrigin &&
+    !authorityCovers(serverInfo?.ca_limited_to, passkeyOrigin)
+  ) {
+    return (
+      <CaveatNotice tone="warning" className={className}>
+        <span
+          id={id}
+          className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"
+          data-testid="passkey-address-notice"
+        >
+          <strong className="font-medium text-foreground">
+            {t('assurance.address.addressTitle')}
+          </strong>
+          <span>
+            {t('assurance.address.renewBody', { origin: passkeyOrigin })}
+          </span>
+          <AppLink
+            href="/settings?section=serverAddress"
+            className="underline underline-offset-2"
+            data-testid="passkey-address-renew"
+          >
+            {t('assurance.address.renewAction')}
+          </AppLink>
+          <AppLink
+            href="/trust"
+            className="underline underline-offset-2"
+            data-testid="passkey-address-trust"
+          >
+            {t('assurance.address.trustPage')}
+          </AppLink>
+        </span>
+      </CaveatNotice>
+    )
+  }
+  // The server names where its passkeys work and this is another of its addresses:
+  // the remedy is that address, whatever this host is, so say it and link to it.
+  if (outsidePasskeyOrigin(loc, passkeyOrigin) && passkeyOrigin) {
+    const target = atPasskeyOrigin(loc, passkeyOrigin)
+    return (
+      <CaveatNotice tone="warning" className={className}>
+        <span
+          id={id}
+          className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"
+          data-testid="passkey-address-notice"
+        >
+          <strong className="font-medium text-foreground">
+            {t('assurance.address.addressTitle')}
+          </strong>
+          <span>{t('assurance.address.fullNameBody')}</span>
+          <a
+            href={target}
+            className="font-mono underline underline-offset-2"
+            data-testid="passkey-address-full-name"
+          >
+            {passkeyOrigin}
+          </a>
+        </span>
+      </CaveatNotice>
+    )
+  }
+  if (onlyElsewhere) return null
   const problem = passkeyAddressProblem(loc, {
     secureContext:
       typeof window !== 'undefined' && window.isSecureContext === true,

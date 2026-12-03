@@ -44,10 +44,8 @@ Olivares AI は **SOC 2 レポートも、ISO/IEC 27001 や 42001 の認証も�
   への条項ごとのクロスウォーク。
 - **エージェントセーフティケース** —— 正直な残存リスクの列を備えた、将来を見据えた CAE スタイルの
   構造化された論証テンプレート。
-- **単一ベンダーリスク** —— 存続性に関する懸念に構造的に答えます。AGPL core は完全な governance
-  platform であり、upsell のために内部で制限された機能はありません（小さな追加商用ラインは別に
-  build され非公開で配布され、open binary には含まれません —— open core から差し引くのではなく、
-  上に機能を追加するものです）。その open binary で license key は attestation 専用かつ offline であり、
+- **単一ベンダーリスク** —— 存続性に関する懸念に構造的に答えます。AGPL build である Olivares AI Community は基本エディションで、それだけで動作します。Olivares AI Engineer と Olivares AI Business は別に
+  build され非公開で配布され、open binary には含まれません。open binary はそれらの機能に対し、エディション名を示す 1 行で応答します。その open binary で license key は attestation 専用かつ offline であり、
   何も有効化しません。build は再現可能で provenance-attested であるため、継続性はベンダーの存続に依存しません。
 
 ## 私たちを信頼せずに検証できること
@@ -75,8 +73,8 @@ Olivares AI は **SOC 2 レポートも、ISO/IEC 27001 や 42001 の認証も�
 
 ## サポートとアクセシビリティ
 
-- Business には、営業時間内のベストエフォートのメールサポートが含まれ、応答目標はありません。
-  Enterprise では、契約で合意した法的拘束力のない初回応答目標が加わります。
+- Olivares AI Business には、営業時間内のベストエフォートのメールサポートが含まれ、応答目標はありません。
+  Olivares AI Enterprise では、契約で合意した法的拘束力のない初回応答目標が加わります。
   サポートモデルとエスカレーション経路は `SUPPORT.md` と
   [現在のオファー](https://olivares.ai/pricing) に掲載されています。
   現在、エスカレーション先は一人です。
@@ -95,6 +93,6 @@ Olivares AI は **SOC 2 レポートも、ISO/IEC 27001 や 42001 の認証も�
 - [セキュリティモデル](/ja/explanation/security/security-model/) —— プラットフォームが
   自身をどう防御するか。
 - [脅威モデル](/ja/explanation/security/threat-model/) —— 敵対者とトラスト境界。
-- [正直さと限界](/ja/start/honesty-and-limits/) —— 製品全体で、今日稼働しているものと
+- [限界](/ja/start/honesty-and-limits/) —— 製品全体で、今日稼働しているものと
   計画されているもの。
 - [トラストセンター](https://olivares.ai/trust) — 公開サプライチェーン検証とコンプライアンスステータス。

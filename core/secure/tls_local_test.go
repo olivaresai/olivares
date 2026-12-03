@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -60,9 +60,12 @@ func TestGeneratedTLSCertVerifiesEveryConsoleLANAddress(t *testing.T) {
 	}
 }
 
-func TestLocalTLSRenewalKeepsCAAndClientTrust(t *testing.T) {
+// An install from before the CA was limited to its server's names keeps its CA across address changes:
+// nobody is made to trust again on their own (the limited CA's rules are in tls_constraints_test.go).
+func TestLocalTLSRenewalKeepsAnOlderCAAndClientTrust(t *testing.T) {
 	dir := t.TempDir()
 	cert, key := filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	writeUnlimitedLocalCA(t, cert+".ca", key+".ca")
 	dns := []string{"localhost", "server.example"}
 	first := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1"), net.ParseIP("192.168.1.20")}
 	if _, _, err := ensureTLSCert(cert, key, dns, first); err != nil {

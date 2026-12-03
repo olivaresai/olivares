@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -95,7 +96,7 @@ func (m *Module) moveRun(ctx context.Context, tenant model.TenantID, runRef, tar
 	if err := m.refuseSecretBearing(ctx, tenant, rec, "moved"); err != nil {
 		return runDTO{}, err
 	}
-	if err := m.provenSourceHome(ctx, tenant, src); err != nil {
+	if err := m.provenSourceHome(ctx, tenant, rec, src); err != nil {
 		return runDTO{}, err
 	}
 	// The target gets every check a launch under it gets: active, this environment,
@@ -105,11 +106,20 @@ func (m *Module) moveRun(ctx context.Context, tenant model.TenantID, runRef, tar
 	if err != nil {
 		return runDTO{}, err
 	}
+	target, err := m.GetProfile(ctx, tenant, targetRef)
+	if err != nil {
+		return runDTO{}, err
+	}
 	if dst.ProfileID == src.ProfileID {
 		return runDTO{}, conflictErr("the session already runs under this profile")
 	}
 	if dst.Driver != src.Driver {
 		return runDTO{}, conflictErr("the target profile belongs to another tool; use a handoff to continue in it")
+	}
+	// The session stays its launcher's: on a shared target profile it moves into the
+	// launcher's own home for it (shared_profile_home.go).
+	if dst, err = m.sessionHomes(tenant, target, dst, runHomeOwner(rec)); err != nil {
+		return runDTO{}, err
 	}
 
 	var carried claudeStateCopy
@@ -138,7 +148,13 @@ func (m *Module) moveRun(ctx context.Context, tenant model.TenantID, runRef, tar
 			return nil
 		},
 		// The limit was the old account's; the next turn finds out about the new one.
-		mutate: func(cur model.Record) { setProfileSnapshot(cur, &dst); cur[colRunUsageLimit] = nil },
+		mutate: func(cur model.Record) {
+			setProfileSnapshot(cur, &dst)
+			// The session now runs on the target's login: whose own it is moves with it.
+			setOrNull(cur, colRunProfileOwnerRef, target.OwnerRef)
+			cur[colRunUsageLimit] = nil
+			cur[colRunTurnFailed] = nil
+		},
 		within: func(ctx context.Context, sc store.Scope, _ model.Record) error {
 			return retargetManagedLive(ctx, sc, runRef, dst.ProfileID)
 		},
@@ -166,9 +182,11 @@ func (m *Module) refuseSecretBearing(ctx context.Context, tenant model.TenantID,
 
 // givenSecrets reports whether the run was given vault secrets, a repository
 // credential or a managed credential. A value that cannot be decoded counts as given.
+// A binding the row keeps for a grant on the launcher is not one: no value was opened for
+// it and nothing the session printed can hold it (session_secret_grants.go).
 func givenSecrets(rec model.Record) bool {
 	secrets, err := decodeSecretEnv(rec.String(colRunSecretEnv))
-	return err != nil || len(secrets) != 0 || rec.String(colRunGitRead) != "" || rec.String(colRunCredentials) != ""
+	return err != nil || len(ungrantedSecretEnv(secrets)) != 0 || rec.String(colRunGitRead) != "" || rec.String(colRunCredentials) != ""
 }
 
 // refuseGivenSecrets refuses a session that was given vault secrets, a repository
@@ -176,7 +194,7 @@ func givenSecrets(rec model.Record) bool {
 // session printed, and a read token expires, so these are refused live or not.
 func refuseGivenSecrets(rec model.Record, did string) error {
 	if givenSecrets(rec) {
-		return conflictErr("this session was given vault secrets, a repository credential or a managed credential; " +
+		return conflictErr("this session was given secrets that agents use, a repository credential or a managed credential; " +
 			"what it printed cannot be proven free of them, so it is not " + did + " to another account or tool")
 	}
 	return nil
@@ -186,7 +204,7 @@ func refuseGivenSecrets(rec model.Record, did string) error {
 // profile registered on THIS node, before the engine reads a conversation from it.
 // The run row alone is not proof of a path. A disabled or retired profile is still
 // a valid source: leaving a profile is a reason to move or hand off.
-func (m *Module) provenSourceHome(ctx context.Context, tenant model.TenantID, src ProviderHomeSnapshot) error {
+func (m *Module) provenSourceHome(ctx context.Context, tenant model.TenantID, rec model.Record, src ProviderHomeSnapshot) error {
 	env, err := m.localEnvironment()
 	if err != nil {
 		return err
@@ -198,9 +216,12 @@ func (m *Module) provenSourceHome(ctx context.Context, tenant model.TenantID, sr
 	if err != nil {
 		return err
 	}
-	if profile.ConfigHome != src.ConfigHome || profile.UserHome != src.UserHome ||
-		profile.Driver != src.Driver || profile.EnvironmentRef != src.EnvironmentRef {
+	// The profile's own homes, or on a shared profile the run's launcher's own for it
+	// (shared_profile_home.go); a run stored on a shared profile's one home is not read.
+	if err := m.provenRunHomes(tenant, profile, src, runHomeOwner(rec)); errors.Is(err, errUnprovenRunHome) {
 		return &runErr{http.StatusConflict, "the run's persisted home does not match its profile; refusing to read from an unproven home"}
+	} else if err != nil {
+		return err
 	}
 	return revalidateHome("config_home", src.ConfigHome)
 }

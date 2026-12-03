@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -48,7 +48,7 @@ export function ConsumptionBar({
       ? 'bg-danger'
       : tone === 'warning'
         ? 'bg-warning'
-        : 'bg-accent-text'
+        : 'bg-text-2'
   // Project marker, clamped into the visible track (its true value shows as a label).
   const markerLeft =
     projectedPct !== undefined

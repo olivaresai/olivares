@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,6 +30,10 @@ import (
 
 // Runs the real CLI through the production runner with a synthetic provider.
 // Neither the caller's home nor any vendor account is exposed to the child.
+//
+// The session holds a token where Claude Code reads its key, ANTHROPIC_API_KEY or, on a
+// bearer preset, ANTHROPIC_AUTH_TOKEN; the session proxy puts the record's key in its place.
+// The provider must receive the key and never the token.
 func TestRealClaudeBoundNetworkNamespace(t *testing.T) {
 	bin := os.Getenv("OLIVARES_TEST_CLAUDE_BIN")
 	if bin == "" {
@@ -39,10 +43,20 @@ func TestRealClaudeBoundNetworkNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for name, in := range map[string]CreateProviderRecordInput{
+		"x-api-key": anthropicInput("Anthropic"),
+		"bearer": {Kind: ProviderKindAnthropic, DisplayName: "OpenRouter", Service: "openrouter-anthropic",
+			BaseURL: "https://openrouter.ai/api", APIKey: testProviderKey},
+	} {
+		t.Run(name, func(t *testing.T) { realClaudeBoundTurn(t, bin, in) })
+	}
+}
+
+func realClaudeBoundTurn(t *testing.T, bin string, in CreateProviderRecordInput) {
 	runner := &fakeRunner{}
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(&countingCredentialSource{}), WithProviderSecretVault(newFakeVault()))
 	m.UseExecutionEnvironmentRef(testEnvRef)
-	rec := mustCreateRecord(t, m, tenant, anthropicInput("Anthropic"))
+	rec := mustCreateRecord(t, m, tenant, in)
 	configHome, userHome, _, _ := twoHomes(t)
 	prof := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: providerDriverClaude, ConfigHome: configHome, UserHome: userHome,
 		DisplayName: "bound", AuthSource: AuthSourceManagedInjection, ProviderRecordRef: rec.Ref})
@@ -60,7 +74,7 @@ func TestRealClaudeBoundNetworkNamespace(t *testing.T) {
 	}
 	spec.Program, spec.Dir, spec.BoundProvider.Endpoint = bin, t.TempDir(), endpoint
 	spec.NetworkPolicy.Providers = []string{endpoint}
-	spec.Confinement = &confine.Policy{ReadWrite: []string{spec.Dir, configHome, userHome}, ReadOnly: []string{filepath.Dir(bin)}}
+	spec.Confinement = &confine.Policy{ReadWrite: []string{spec.Dir, configHome, userHome}, ReadOnly: append([]string{filepath.Dir(bin)}, testToolReadDirs()...)}
 	spec.ConfinementRequired = true
 	for i := range spec.Env {
 		if spec.Env[i].Name == "ANTHROPIC_BASE_URL" {
@@ -94,6 +108,9 @@ func TestRealClaudeBoundNetworkNamespace(t *testing.T) {
 			if json.Unmarshal(frame.Data, &event) == nil && event.Type == "result" {
 				if event.IsError || endpoint == provider.url && provider.count() == 0 {
 					t.Fatal("real CLI did not use the bound provider")
+				}
+				if withKey, withToken := provider.credentials(); endpoint == provider.url && (withKey == 0 || withToken != 0) {
+					t.Fatalf("the provider received the key %d times and a session token %d times, want the key only", withKey, withToken)
 				}
 				if endpoint == provider.url {
 					t.Logf("real Claude completed a turn through the namespace; bound requests=%d", provider.count())
@@ -132,6 +149,9 @@ func TestRealClaudeTLSBoundNetworkNamespace(t *testing.T) {
 	}
 	if provider.count() == 0 {
 		t.Fatal("bound TLS provider received no request")
+	}
+	if withKey, withToken := provider.credentials(); withKey == 0 || withToken != 0 {
+		t.Fatalf("the provider received the key %d times and a session token %d times, want the key only", withKey, withToken)
 	}
 	t.Logf("real Claude completed verified TLS through the namespace; bound requests=%d", provider.count())
 }
@@ -176,6 +196,9 @@ func TestRealClaudeKeySessionReachesNoOtherHost(t *testing.T) {
 	runRealClaude(t, bin, spec, down, sid, proxy, direct)
 	runRealClaude(t, bin, spec, down, "", proxy, direct)
 	t.Logf("bound endpoint answered %d requests; proxied %v; direct %v", up.count(), proxy.hosts(), direct)
+	if withKey, _ := up.credentials(); withKey != 0 {
+		t.Errorf("with no session proxy in its path, Claude Code sent the record's key %d times: it must hold only its token", withKey)
+	}
 	for host, n := range proxy.hosts() {
 		t.Errorf("%d request(s) to %s, a host other than the bound endpoint", n, host)
 	}
@@ -295,9 +318,17 @@ func runRealClaude(t *testing.T, bin string, spec LaunchSpec, endpoint, sid stri
 
 // fakeAnthropic is a loopback Anthropic Messages API that answers "hi".
 type fakeAnthropic struct {
-	url string
-	mu  sync.Mutex
-	n   int
+	url                string
+	mu                 sync.Mutex
+	n                  int
+	withKey, withToken int
+}
+
+// credentials is how many requests carried the record's key, and how many a session token.
+func (f *fakeAnthropic) credentials() (withKey, withToken int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.withKey, f.withToken
 }
 
 func newFakeAnthropic(t *testing.T) *fakeAnthropic {
@@ -310,6 +341,13 @@ func newFakeAnthropic(t *testing.T) *fakeAnthropic {
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.n++
+		for _, c := range []string{r.Header.Get("X-Api-Key"), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")} {
+			if c == testProviderKey {
+				f.withKey++
+			} else if strings.HasPrefix(c, sessionTokenPrefix) {
+				f.withToken++
+			}
+		}
 		f.mu.Unlock()
 		if !strings.HasPrefix(r.URL.Path, "/v1/messages") || strings.HasPrefix(r.URL.Path, "/v1/messages/count_tokens") {
 			w.Header().Set("Content-Type", "application/json")

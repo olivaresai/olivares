@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,14 +12,17 @@
 // file that is over its count AND on a file that is under it (lower the number).
 //
 // This file drives the rule with `RuleTester` (what it flags and what it leaves alone) and pins
-// the baseline file (sorted, real files, positive counts). Whether ESLint resolves the rule for
-// the product's files is a todo at the end: see the note there.
+// the baseline file (sorted, real files, positive counts). The last block asks ESLint itself how it
+// resolves the rule for the product's files, the primitives and the tests. That the baseline only falls
+// across commits is scripts/check-primitive-restyle-ratchet.sh, which compares it with the merge base.
 /// <reference types="node" />
 import { existsSync, readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ESLint, RuleTester, type Rule } from 'eslint'
+import tseslint from 'typescript-eslint'
 import { describe, expect, it, vi } from 'vitest'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 
 // vitest runs with cwd = web/.
 const WEB = process.cwd()
@@ -341,9 +344,20 @@ describe('the baseline of sites that already restyle a primitive', () => {
       expect(Number.isInteger(n) && n > 0, `${file}: ${n}`).toBe(true)
   })
 
+  // A row may name a file this tree does not hold: the Community export withholds the edition
+  // folders and the paid files of Community folders (the AgentCore export of governance is
+  // Business), and keeps this baseline whole, so the rows stay for the trees that hold them
+  // (and the ratchet below lints only the files that are here). A tree that holds the edition
+  // folders holds every one, so a row whose file is gone fails there.
+  const withheldHere = (file: string) =>
+    !HOLDS_EDITION_FOLDERS && !existsSync(resolve(WEB, file))
+
   it('names files that exist, are not tests and are not primitives themselves', () => {
     for (const file of files) {
-      expect(existsSync(resolve(WEB, file)), file).toBe(true)
+      if (!existsSync(resolve(WEB, file))) {
+        expect(withheldHere(file), file).toBe(true)
+        continue
+      }
       expect(file, file).toMatch(/^src\/.+\.tsx$/)
       expect(file, file).not.toMatch(/\.test\.tsx$/)
       expect(file, file).not.toMatch(/^src\/components\/ui\//)
@@ -351,7 +365,7 @@ describe('the baseline of sites that already restyle a primitive', () => {
   })
 
   it('names files that still import a primitive, so a row cannot outlive its cause', () => {
-    for (const file of files)
+    for (const file of files.filter((f) => existsSync(resolve(WEB, f))))
       expect(readFileSync(resolve(WEB, file), 'utf8'), file).toMatch(
         /from '@\/components\/ui\//,
       )
@@ -362,15 +376,23 @@ describe('the baseline of sites that already restyle a primitive', () => {
 // code (a row deleted, a count lowered, fifty new sites) and every test above would stay green:
 // the rule is run in memory, under a plugin name of its own, over every component that is not a
 // primitive or a test, with the committed baseline, and it must report nothing.
+//
+// Only this rule runs, on the product files only. `overrideConfigFile: true` keeps ESLint from
+// loading eslint.config.js: with it, every one of the ~1280 .tsx files (tests and primitives
+// included) also went through the repository's whole rule set (React Compiler rules among
+// them) only for those results to be filtered out, and the test took 110 s alone and timed out
+// at 240 s on a loaded host. This rule needs only the parse of the ~620 product files.
 describe('the rule against the real tree and the committed baseline', () => {
   it('reports nothing: every count in the baseline is exact', async () => {
     const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'))
     const eslint = new ESLint({
       cwd: WEB,
+      overrideConfigFile: true,
+      ignorePatterns: ['src/components/ui/**', 'src/**/*.test.tsx'],
       overrideConfig: [
         {
-          files: ['src/**/*.{ts,tsx}'],
-          ignores: ['src/components/ui/**', 'src/**/*.test.{ts,tsx}'],
+          files: ['src/**/*.tsx'],
+          languageOptions: { parser: tseslint.parser },
           plugins: { prv: { rules: { 'no-primitive-restyle': rule } } },
           rules: { 'prv/no-primitive-restyle': ['error', { baseline }] },
         },
@@ -378,6 +400,15 @@ describe('the rule against the real tree and the committed baseline', () => {
     })
     const results = await eslint.lintFiles(['src/**/*.tsx'])
     expect(results.length).toBeGreaterThan(400)
+    // A file that does not parse reports a fatal message with no ruleId: without this the
+    // filter below would drop it and the test would pass having checked nothing.
+    expect(
+      results.flatMap((r) =>
+        r.messages
+          .filter((m) => m.fatal)
+          .map((m) => `${relative(WEB, r.filePath)}:${m.line} ${m.message}`),
+      ),
+    ).toEqual([])
     const reports = results.flatMap((r) =>
       r.messages
         .filter((m) => m.ruleId === 'prv/no-primitive-restyle')
@@ -387,15 +418,41 @@ describe('the rule against the real tree and the committed baseline', () => {
   }, 240_000)
 })
 
-// ponytail: the rule is not registered in eslint.config.js yet. That file is write-protected
-// for the worker that wrote the rule (the config-protection hook refuses any edit to it), so
-// registering it is the one step left for whoever may touch the config. When it lands, replace
-// this todo with the two checks below, which ask ESLint itself how it resolves the rule:
-//   - an error with `{ baseline }` (the committed file) for src/components/layout/app-layout.tsx;
-//   - off for src/components/ui/button.tsx and its tests;
-// using `new ESLint({ cwd: WEB }).calculateConfigForFile(file)`.
+// Whether ESLint itself resolves the rule for this repository's files, asked of the real config
+// (`calculateConfigForFile`), so a change to eslint.config.js that unregisters it, widens it to the
+// primitives or the tests, or hands it another baseline than the committed file is red here.
 describe('the rule as ESLint resolves it for this repository', () => {
-  it.todo(
-    'is an error on the product files with the committed baseline, and off for the primitives and the tests (blocked: eslint.config.js is write-protected for this worker)',
-  )
+  const eslint = new ESLint({ cwd: WEB })
+  const entry = async (file: string) => {
+    const config = (await eslint.calculateConfigForFile(
+      resolve(WEB, file),
+    )) as {
+      rules?: Record<string, unknown>
+    }
+    return config.rules?.['olivares/no-primitive-restyle'] as
+      [number | string, { baseline?: Record<string, number> }?] | undefined
+  }
+  const isOn = (e: Awaited<ReturnType<typeof entry>>) =>
+    Array.isArray(e) && (e[0] === 2 || e[0] === 'error')
+
+  it('is an error on the product files with the committed baseline', async () => {
+    const committed = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'))
+    for (const file of [
+      'src/components/layout/app-layout.tsx',
+      'src/app/pages/login.tsx',
+    ]) {
+      const e = await entry(file)
+      expect(isOn(e), file).toBe(true)
+      expect(e?.[1]?.baseline, file).toEqual(committed)
+    }
+  })
+
+  it('is off for the primitives and the tests', async () => {
+    for (const file of [
+      'src/components/ui/button.tsx',
+      'src/components/ui/button.test.tsx',
+      'src/components/layout/sidebar.test.tsx',
+    ])
+      expect(isOn(await entry(file)), file).toBe(false)
+  })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -102,7 +102,7 @@ func TestDRJobBroker_SubscribeReceivesUpdates(t *testing.T) {
 		if got.Phase != "snapshot" {
 			t.Errorf("phase = %q, want %q", got.Phase, "snapshot")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for update")
 	}
 }
@@ -139,7 +139,7 @@ func TestDRJobBroker_IsolatesByJobID(t *testing.T) {
 		if got.ID != "job1" {
 			t.Errorf("got ID = %q, want job1", got.ID)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for job1 update")
 	}
 

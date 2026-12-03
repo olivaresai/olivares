@@ -2,8 +2,8 @@
 title: "Superviser avec Prometheus (SLO, métriques, alertes)"
 description: >-
   Scrapez le /metrics du moteur, adoptez les cibles SLO publiées et chargez les
-  règles d'alerte de burn-rate livrées — les mêmes SLI sur lesquels s'appuient les
-  propres runbooks du produit, avec les chiffres single-writer énoncés honnêtement.
+  règles d'alerte de burn-rate livrées : les mêmes SLI sur lesquels s'appuient les
+  propres runbooks du produit, avec les chiffres single-writer énoncés tels quels.
 ---
 
 Le moteur expose trois endpoints opérationnels sur l'écouteur HTTP, tous
@@ -11,8 +11,8 @@ adaptés au probing :
 
 | Endpoint | Auth | Objet |
 |---|---|---|
-| `/livez` | aucune | liveness du processus — **aucune vérification de dépendance**, de sorte qu'une panne du store ne provoque jamais de boucle de redémarrage |
-| `/readyz` | aucune | readiness — ping du store (et leadership HA) : `200 {"status":"ok","store":"up","leader":true,…}`, `503 {"status":"unavailable","store":"down"}`, ou `503 {"status":"standby",…,"leader":false}` sur un standby HA |
+| `/livez` | aucune | liveness du processus : **aucune vérification de dépendance**, de sorte qu'une panne du store ne provoque jamais de boucle de redémarrage |
+| `/readyz` | aucune | readiness, ping du store (et leadership HA) : `200 {"status":"ok","store":"up","leader":true,…}`, `503 {"status":"unavailable","store":"down"}`, ou `503 {"status":"standby",…,"leader":false}` sur un standby HA |
 | `/metrics` | aucune | exposition Prometheus. Délibérément non authentifié : il porte des séries opérationnelles, jamais de données de tenant |
 
 L'accessibilité de `/readyz` **est** le SLI de disponibilité.
@@ -24,20 +24,20 @@ les plus déterminantes :
 
 | Série | Ce qu'elle vous indique |
 |---|---|
-| `olivares_store_up` | le store répond à un ping — la première chose que vérifie chaque runbook |
+| `olivares_store_up` | le store répond à un ping : la première chose que vérifie chaque runbook |
 | `olivares_http_requests_total{code}` | SLI de succès des requêtes (`code!~"5.."`) |
 | `olivares_http_request_duration_seconds` | latence de l'API (cible p99 ci-dessous) |
-| `olivares_ingest_duration_seconds` | **le SLI de backpressure** — la p99 d'ingestion augmente quand un abonné sature |
+| `olivares_ingest_duration_seconds` | **le SLI de backpressure** : la p99 d'ingestion augmente quand un abonné sature |
 | `olivares_ingest_observations_total` / `olivares_ingest_rejected_total` | débit et rejets d'ingestion |
 | `olivares_eventbus_queue_depth` / `_queue_capacity` (par abonné) | quel module est le consommateur lent |
 | `olivares_eventbus_publish_blocked_total` | événements de backpressure (le bus bloque ; il ne perd rien) |
-| `olivares_eventbus_bridge_*` | santé du pont NATS quand le bus distribué est activé — `_connected`, `_pending_messages`, `_dropped_total` (la livraison inter-nœuds est at-most-once ; les pertes sont comptées, jamais silencieuses) |
-| `olivares_audit_checkpoint_age_seconds` | fraîcheur de la preuve d'altération — alertez quand elle dépasse 2× l'intervalle de checkpoint |
+| `olivares_eventbus_bridge_*` | santé du pont NATS quand le bus distribué est activé : `_connected`, `_pending_messages`, `_dropped_total` (la livraison inter-nœuds est at-most-once ; les pertes sont comptées, jamais silencieuses) |
+| `olivares_audit_checkpoint_age_seconds` | fraîcheur de la preuve d'altération : alertez quand elle dépasse 2× l'intervalle de checkpoint |
 | `olivares_auth_login_attempts_total{outcome}` | succès / échec / verrouillage / abandon de connexion |
 | `olivares_http_ratelimit_decisions_total{decision}` | pression du rate-limit |
 | `olivares_grpc_requests_total` / `olivares_grpc_request_duration_seconds` | le plan d'ingestion collector→core |
 
-## Cibles SLO (publiées, honnêtes)
+## Cibles SLO (publiées)
 
 Objectifs d'exploitation pour les déploiements à nœud unique et HA, et non
 résultats mesurés d'une topologie ou engagements envers le client. Qualifiez le
@@ -93,6 +93,6 @@ est livrée aux côtés des règles (`deploy/monitoring/status-page.gatus.yaml`)
 
 ## Quand une alerte se déclenche
 
-Le diagnostic symptôme par symptôme — store down, p99 d'ingestion élevée, bus saturé,
-checkpoint obsolète — se trouve sur la [page de dépannage](/fr/how-to/troubleshooting/),
+Le diagnostic symptôme par symptôme (store down, p99 d'ingestion élevée, bus saturé,
+checkpoint obsolète) se trouve sur la [page de dépannage](/fr/how-to/troubleshooting/),
 distillée à partir des mêmes runbooks que référencent les annotations des alertes.

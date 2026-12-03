@@ -1,42 +1,42 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# purge-scratch.sh [--apply] <directorio-de-scratch>
+# purge-scratch.sh [--apply] <scratch-directory>
 #
-# ⛔ POR QUE EXISTE, y es una medida, no una precaucion. El 2026-08-31 a las 01:2xZ purgue mi
-# scratch por encargo (9,2 GB -> 131 MB) y me lleve por delante `cc-socks/`: el socket del bus de
-# mi propia sesion. Mi proceso siguio vivo y mi vigia tambien, pero **deje de existir para la
-# flota** — fuera de `ListAgents`, y todo mensaje hacia mi rebotando. Otro carril tenia el mismo
-# socket expuesto y NO se corto, con la misma orden. La diferencia no fue el cuidado: fue la FORMA.
+# ⛔ WHY IT EXISTS, and it is a measurement, not a precaution. On 2026-08-31 at 01:2xZ I purged my
+# scratch as asked (9.2 GB -> 131 MB) and took `cc-socks/` along with it: the bus socket of
+# my own session. My process stayed alive and so did my watcher, but **I ceased to exist for the
+# fleet** — out of `ListAgents`, and every message to me bouncing. Another session had the same
+# socket exposed and was NOT cut off, with the same command. The difference was not care: it was the SHAPE.
 #
-# Mi purga llevaba SEIS guardas —ruta no vacia, dentro del scratch, nunca la raiz, nunca
-# `claude-1000`, `cwd` por /proc para directorios y descriptores abiertos para ficheros— y
-# `cc-socks/` **no falla ninguna**: ningun proceso tiene ahi su `cwd` ni un fd sobre el directorio.
+# My purge carried SIX guards —non-empty path, inside the scratch, never the root, never
+# `claude-1000`, `cwd` through /proc for directories and open descriptors for files— and
+# `cc-socks/` **fails none of them**: no process has its `cwd` there or an fd on the directory.
 #
-#   Un socket unix es un NOMBRE en el sistema de ficheros para un listener que vive en el kernel.
-#   Borrar el nombre no rompe ningun uso en curso: rompe la POSIBILIDAD DE SER ENCONTRADO.
-#   ⇒ una guarda de «¿esta en uso?» no puede proteger de un borrado que no rompe ningun uso.
+#   A unix socket is a NAME in the filesystem for a listener that lives in the kernel.
+#   Deleting the name does not break any use in progress: it breaks the POSSIBILITY OF BEING FOUND.
+#   ⇒ an «is it in use?» guard cannot protect against a deletion that breaks no use.
 #
-# Las dos propiedades que este guion tiene y mi purga no:
+# The two properties that this script has and my purge did not:
 #
-#   1 · ENUMERA LO QUE BORRA, NUNCA LO QUE CONSERVA. Una lista de exclusion («todo menos X») borra
-#       todo lo que no se te ocurrio pensar; una de inclusion borra solo lo que nombraste. Mis seis
-#       guardas eran profundas sobre la pregunta equivocada mientras la FORMA ya habia decidido.
-#   2 · MIRA EL TIPO ANTES DE `rm -rf`. `rm -rf <dir>` es CIEGO AL TIPO: no inspecciona lo de
-#       dentro. Aqui, un directorio candidato que contenga un socket o un FIFO se RECHAZA con su
-#       ruta, aunque nadie lo tenga abierto — son justo las cosas que no se detectan por uso.
+#   1 · IT ENUMERATES WHAT IT DELETES, NEVER WHAT IT KEEPS. An exclusion list («everything but X») deletes
+#       everything you did not think to think of; an inclusion one deletes only what you named. My six
+#       guards were deep on the wrong question while the SHAPE had already decided.
+#   2 · IT LOOKS AT THE TYPE BEFORE `rm -rf`. `rm -rf <dir>` is BLIND TO TYPE: it does not inspect what is
+#       inside. Here, a candidate directory that contains a socket or a FIFO is REJECTED with its
+#       path, even if nobody has it open — they are exactly the things that cannot be detected by use.
 #
-# Por defecto NO borra: imprime. Hace falta `--apply`, porque un barrido destructivo cuyo modo por
-# defecto es actuar se ejecuta por accidente exactamente una vez.
+# By default it does NOT delete: it prints. `--apply` is required, because a destructive sweep whose default
+# mode is to act gets run by accident exactly once.
 set -u -o pipefail
 
-APLICA=no
-case "${1:-}" in --apply) APLICA=si; shift;; esac
+APPLY=no
+case "${1:-}" in --apply) APPLY=yes; shift;; esac
 DIR="${1:-${OLIVARES_SCRATCH_DIR:-}}"
 
-# ⛔ Un argumento que no se honra vale 2, y el mensaje dice que SI se honra.
+# ⛔ An argument that is not honored is worth 2, and the message says which one IS honored.
 if [ -z "$DIR" ]; then
 	echo "purge-scratch: COULD NOT LOOK: missing directory." >&2
 	echo "               usage: purge-scratch.sh [--apply] <dir>   (or OLIVARES_SCRATCH_DIR)" >&2
@@ -44,44 +44,44 @@ if [ -z "$DIR" ]; then
 fi
 [ -d "$DIR" ] || { echo "purge-scratch: COULD NOT LOOK: '$DIR' is not a directory." >&2; exit 2; }
 
-# ⛔ CANONICALIZAR ES LO PRIMERO, Y ANTES DE TODA GUARDA. Lo levanto el lector 47 y lo reproduje:
-# pasandole una ruta RELATIVA, las guardas de uso **no cortaban** y borro un fichero con descriptor
-# abierto y un directorio que era el cwd de un proceso, con rc 0.
+# ⛔ CANONICALIZING COMES FIRST, AND BEFORE EVERY GUARD. Reader 47 raised it and I reproduced it:
+# passing it a RELATIVE path, the use guards **did not cut** and it deleted a file with an open descriptor
+# and a directory that was a process's cwd, with rc 0.
 #
-# El mecanismo: `/proc/<pid>/cwd` y `/proc/<pid>/fd/*` resuelven SIEMPRE a rutas absolutas, y yo
-# comparaba contra la ruta **tal como llegaba**. Una relativa no casa con una absoluta, asi que el
-# conjunto EN_USO no reconocia nada y todo salia como libre. La guarda existia, estaba probada... y
-# solo la habia ejercitado con rutas de `mktemp -d`, que son absolutas: **nunca varie la FORMA de la
-# entrada**, que es exactamente lo que hizo el lector.
+# The mechanism: `/proc/<pid>/cwd` and `/proc/<pid>/fd/*` ALWAYS resolve to absolute paths, and I
+# compared against the path **as it arrived**. A relative one does not match an absolute one, so the
+# IN_USE_PATHS set recognized nothing and everything came out as free. The guard existed, it was tested... and
+# I had only exercised it with `mktemp -d` paths, which are absolute: **I never varied the SHAPE of the
+# input**, which is exactly what the reader did.
 #
-# Y arregla de paso un segundo agujero de la misma causa: la negativa sobre raices peligrosas
-# (`/`, `/workspace`, `/tmp`, `$HOME`) comparaba texto, asi que un `.` estando EN `/workspace` no
-# casaba con `/workspace` y la negativa no disparaba.
+# And it fixes in passing a second hole with the same cause: the refusal on dangerous roots
+# (`/`, `/workspace`, `/tmp`, `$HOME`) compared text, so a `.` while IN `/workspace` did not
+# match `/workspace` and the refusal did not fire.
 if command -v realpath >/dev/null 2>&1; then
 	DIR=$(realpath -m -- "$DIR") || { echo "purge-scratch: COULD NOT LOOK: cannot resolve the canonical path of '$DIR'." >&2; exit 2; }
 else
 	DIR=$(cd -- "$DIR" 2>/dev/null && pwd -P) || { echo "purge-scratch: COULD NOT LOOK: cannot resolve the canonical directory path." >&2; exit 2; }
 fi
 case "$DIR" in /*) : ;; *) echo "purge-scratch: COULD NOT LOOK: the canonical path is not absolute." >&2; exit 2;; esac
-# ⛔ Y CANONICALIZAR UNA MITAD DEJA LA GUARDA IGUAL DE CIEGA. Lo levanto el lector 47 sobre la v3,
-# que ya canonicalizaba el ARGUMENTO: esta comparacion enfrentaba el `$DIR` canonico contra `$HOME`
-# **crudo**, asi que con HOME siendo un enlace al scratch la negativa no disparaba y la purga borro
-# con rc 0 y cero rechazos. **Las referencias tambien viajan sin canonicalizar**, y una comparacion
-# sirve de tan poco como su lado mas descuidado.
+# ⛔ AND CANONICALIZING ONE HALF LEAVES THE GUARD JUST AS BLIND. Reader 47 raised it on v3,
+# which already canonicalized the ARGUMENT: this comparison pitted the canonical `$DIR` against the **raw**
+# `$HOME`, so with HOME being a link to the scratch the refusal did not fire and the purge deleted
+# with rc 0 and zero rejections. **The references also travel without canonicalizing**, and a comparison
+# is only as good as its most careless side.
 #
-# Se canonicalizan las DOS mitades, y todas las raices, no solo la que fallo: `/tmp` puede ser un
-# enlace en otra maquina y el defecto seria identico. Curar solo `$HOME` seria tratar la instancia.
+# BOTH halves are canonicalized, and all the roots, not just the one that failed: `/tmp` may be
+# a link on another machine and the defect would be identical. Curing only `$HOME` would be treating the instance.
 _canon(){ realpath -m -- "$1" 2>/dev/null || printf '%s' "$1"; }
-# ⛔ EL CENTINELA Y SU PORQUE SON DE (c4332c6b2, aterrizada en main). Mi bucle sustituye al
-# `case` que ellos curaron —canonicaliza las DOS mitades, que su forma no hacia— pero su
-# razonamiento vale igual y se conserva literal, porque explica por que el centinela no puede
-# ser la cadena vacia. Resolver un conflicto quedandose con el propio lado NO autoriza a tirar
-# el porque del otro:
-# ${HOME:-/dev/null/sin-home}, y NO ${HOME:-}: bajo `set -u` un HOME sin definir mataba el guion
-# (fail-closed); con ${HOME:-} el brazo se vuelve un patron VACIO que no casa con ningun
-# directorio y la guarda del home desaparece EN SILENCIO (fail-open) en una herramienta que
-# BORRA. El centinela no puede ser un directorio: sin HOME, el brazo simplemente no aplica y los
-# otros tres siguen enteros. (2026-08-31 03:45Z, verificado en cuatro direcciones.)
+# ⛔ THE SENTINEL AND ITS WHY ARE FROM (c4332c6b2, landed on main). My loop replaces the
+# `case` that they cured —it canonicalizes BOTH halves, which their form did not— but their
+# reasoning holds just the same and is kept literally, because it explains why the sentinel cannot
+# be the empty string. Resolving a conflict by keeping one's own side does NOT authorize throwing away
+# the other's why:
+# ${HOME:-/dev/null/sin-home}, and NOT ${HOME:-}: under `set -u` an undefined HOME killed the script
+# (fail-closed); with ${HOME:-} the arm becomes an EMPTY pattern that matches no
+# directory and the home guard disappears SILENTLY (fail-open) in a tool that
+# DELETES. The sentinel cannot be a directory: without HOME, the arm simply does not apply and the
+# other three stay whole. (2026-08-31 03:45Z, verified in four directions.)
 for _raiz in / /workspace /tmp "${HOME:-/dev/null/sin-home}"; do
 	[ -n "$_raiz" ] || continue
 	if [ "$DIR" = "$(_canon "$_raiz")" ]; then
@@ -91,94 +91,108 @@ for _raiz in / /workspace /tmp "${HOME:-/dev/null/sin-home}"; do
 done
 unset _raiz
 
-# NOMBRES INTOCABLES: valen por ser ENCONTRABLES, no por estar abiertos. Ninguna sonda de uso los
-# protege, asi que se protegen por nombre. `cc-socks` es el socket del bus; `claude-1000`, el
-# scratch del arnes. Cualquier cosa cuyo valor sea que otro la halle va aqui.
+# UNTOUCHABLE NAMES: they are worth being FINDABLE, not being open. No usage probe
+# protects them, so they are protected by name. `cc-socks` is the bus socket; `claude-1000`, the
+# harness scratch. Anything whose value is that somebody else finds it goes here.
 INTOCABLES=(cc-socks claude-1000)
 
-# LO QUE SE BORRA, nombrado. Nada mas se toca, pase lo que pase.
-# Las clases se pueden ampliar por entorno (una caja tiene sus propios restos). Se hace ASI y no
-# con una lista de exclusion editable: ampliar lo que se BORRA obliga a nombrarlo; ampliar lo que
-# se conserva deja fuera lo que no se te ocurrio. Y es lo que hace comprobable la lista de nombres
-# intocables: con las clases abiertas a `*`, la unica cosa que salva a `cc-socks` es su NOMBRE.
-read -r -a CLASES_FICHERO <<< "${OLIVARES_PURGE_FILE_CLASSES:-tmp.*}"
-read -r -a CLASES_DIR     <<< "${OLIVARES_PURGE_DIR_CLASSES:-wt-* arbol-* main-* shallow.* ec-* gp-*}"
+# WHAT GETS DELETED, named. Nothing else is touched, whatever happens.
+# The classes can be extended through the environment (a box has its own leftovers). It is done THIS way and not
+# with an editable exclusion list: extending what is DELETED forces naming it; extending what
+# is kept leaves out what you did not think of. And it is what makes the list of untouchable
+# names checkable: with the classes open to `*`, the only thing that saves `cc-socks` is its NAME.
+read -r -a FILE_CLASSES <<< "${OLIVARES_PURGE_FILE_CLASSES:-tmp.*}"
+read -r -a DIR_CLASSES     <<< "${OLIVARES_PURGE_DIR_CLASSES:-wt-* arbol-* main-* shallow.* ec-* gp-*}"
 
-# ⛔ GUARDAS DE USO — Y ESTAN AQUI PORQUE LA v1 NO LAS TENIA Y LA CABECERA HABLABA DE ELLAS.
-# El lector 47 lo probo y lo reprodujo: un fichero con un DESCRIPTOR ABIERTO y un directorio que era
-# el CWD de un proceso se borraron con rc 0. La cabecera narraba «las seis guardas» de la purga
-# manual que dio origen a esto —cwd por /proc, descriptores abiertos— y un lector razonable entiende
-# que la herramienta las trae. NO LAS TRAIA. Una cabecera que describe un control que el codigo no
-# implementa es peor que no documentar nada: convierte una revision en una confirmacion.
+# ⛔ USE GUARDS — AND THEY ARE HERE BECAUSE v1 DID NOT HAVE THEM AND THE HEADER TALKED ABOUT THEM.
+# Reader 47 tested it and reproduced it: a file with an OPEN DESCRIPTOR and a directory that was
+# the CWD of a process were deleted with rc 0. The header narrated «the six guards» of the manual
+# purge that gave rise to this —cwd through /proc, open descriptors— and a reasonable reader understands
+# that the tool carries them. IT DID NOT. A header that describes a control that the code does not
+# implement is worse than documenting nothing: it turns a review into a confirmation.
 #
-# El conjunto de rutas EN USO se construye de una pasada y cada candidato se prueba contra el. Un
-# fichero esta en uso si algun proceso lo tiene abierto; un directorio, si es el cwd de alguien o si
-# cuelga de el un cwd o un fichero abierto. Y ojo: esto NO sustituye a la proteccion por NOMBRE de
-# la seccion de arriba — un socket no falla ninguna prueba de uso, que es como empezo todo esto.
-EN_USO=$(
-	{ for l in /proc/[0-9]*/cwd; do readlink "$l" 2>/dev/null; done
-	  for l in /proc/[0-9]*/fd/*; do readlink "$l" 2>/dev/null; done; } | sort -u
+# The set of IN-USE paths is built in one pass and each candidate is tested against it. A
+# file is in use if some process has it open; a directory, if it is somebody's cwd or if
+# a cwd or an open file hangs from it. And note: this does NOT replace the protection by NAME of
+# the section above — a socket fails no usage test, which is how all this started.
+#
+# ⛔ ONE readlink PER BATCH, NOT ONE PER LINK. This scan used to fork `readlink` once for every cwd and
+# every open descriptor on the host: 1,874 processes for one dry run on a CI host at load 22
+# (2026-11-30), 31 with the batches, and its bench went from 24.0 s to 1.9 s there.
+# GNU readlink resolves every operand it is given, so xargs hands it the links in batches. The output
+# is the same set: a link that vanishes mid-walk (its process exited) prints nothing, as before, and
+# an empty glob leaves the pattern itself, which does not resolve and prints nothing.
+#
+# And a readlink that takes ONE operand (busybox) would resolve nothing here, silently: an EMPTY set
+# says «nothing is in use» and the purge would delete under a live process. So it is asked first,
+# on two links that always exist, and a readlink that does not answer both is «could not look».
+if [ "$(readlink -- /proc/self/cwd /proc/self/exe 2>/dev/null | wc -l)" != 2 ]; then
+	echo "purge-scratch: COULD NOT LOOK: this readlink does not resolve several links in one call; the in-use guard cannot run." >&2
+	exit 2
+fi
+IN_USE_PATHS=$(
+	printf '%s\0' /proc/[0-9]*/cwd /proc/[0-9]*/fd/* | xargs -0 -r readlink -- 2>/dev/null | sort -u
 )
-_en_uso(){
-	# el candidato tambien se canonicaliza: `find` lo devuelve colgando de $DIR —ya canonico—, pero
-	# una llamada futura desde otro sitio no tiene por que, y esta guarda no debe depender de eso.
+_in_use(){
+	# the candidate is also canonicalized: `find` returns it hanging from $DIR —already canonical—, but
+	# a future call from somewhere else does not have to, and this guard must not depend on that.
 	local r u
 	r=$(realpath -m -- "$1" 2>/dev/null) || r="$1"
 	while IFS= read -r u; do
 		[ -n "$u" ] || continue
 		case "$u" in "$r"|"$r"/*) return 0;; esac
-	done <<< "$EN_USO"
+	done <<< "$IN_USE_PATHS"
 	return 1
 }
 
-BORRA=""; RECHAZA=""
+TO_DELETE=""; REJECTED=""
 _intocable(){ local n; for n in "${INTOCABLES[@]}"; do [ "$1" = "$n" ] && return 0; done; return 1; }
 
-_pat_ficheros(){ local pat; for pat in "${CLASES_FICHERO[@]}"; do find "$DIR" -mindepth 1 -maxdepth 1 -name "$pat" 2>/dev/null; done; }
-_pat_dirs(){ local pat; for pat in "${CLASES_DIR[@]}"; do find "$DIR" -mindepth 1 -maxdepth 1 -type d -name "$pat" 2>/dev/null; done; }
+_file_matches(){ local pat; for pat in "${FILE_CLASSES[@]}"; do find "$DIR" -mindepth 1 -maxdepth 1 -name "$pat" 2>/dev/null; done; }
+_dir_matches(){ local pat; for pat in "${DIR_CLASSES[@]}"; do find "$DIR" -mindepth 1 -maxdepth 1 -type d -name "$pat" 2>/dev/null; done; }
 
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	b=$(basename "$f")
-	if _intocable "$b"; then RECHAZA="${RECHAZA}${f}	protected name"$'\n'; continue; fi
-	# El tipo manda: un socket o un FIFO nunca se borran, los nombre quien los nombre.
+	if _intocable "$b"; then REJECTED="${REJECTED}${f}	protected name"$'\n'; continue; fi
+	# The type rules: a socket or a FIFO is never deleted, whoever names them.
 	#
-	# ⛔ ESTA COMPROBACION ES REDUNDANTE PARA EL BORRADO, Y NO SOBRA. Lo destapo su propio mutante:
-	# neutralizarla NO borra el socket, porque el `[ -f "$f" ]` de dos lineas mas abajo ya lo deja
-	# fuera (un socket no es un fichero regular). O sea que la guarda que yo habia NOMBRADO no era
-	# la que actuaba — mi caso pasaba por otra via, que es la forma de tener un banco en verde sin
-	# cubrir nada. Lo que esta linea aporta de verdad es el DIAGNOSTICO: sin ella el socket se cae
-	# de la lista en SILENCIO, y un barrido que no dice por que no toco algo no ensena nada al que
-	# lo lee. Por eso el mutante de esta rama se juzga por su MENSAJE, no por si el fichero
-	# sobrevive. Si alguien la borra por «codigo muerto», el banco lo caza.
-	if [ -S "$f" ] || [ -p "$f" ]; then RECHAZA="${RECHAZA}${f}	socket/FIFO: must remain discoverable"$'\n'; continue; fi
-	if _en_uso "$f"; then RECHAZA="${RECHAZA}${f}	IN USE: a process has it open"$'\n'; continue; fi
-	[ -f "$f" ] && BORRA="${BORRA}${f}"$'\n'
-done < <(_pat_ficheros)
+	# ⛔ THIS CHECK IS REDUNDANT FOR DELETION, AND IT IS NOT SUPERFLUOUS. Its own mutant uncovered it:
+	# neutralizing it does NOT delete the socket, because the `[ -f "$f" ]` two lines below already leaves it
+	# out (a socket is not a regular file). That is, the guard that I had NAMED was not
+	# the one acting — my case went through another path, which is how to have a green battery without
+	# covering anything. What this line really contributes is the DIAGNOSTIC: without it the socket drops
+	# out of the list SILENTLY, and a sweep that does not say why it did not touch something teaches nothing to whoever
+	# reads it. That is why this branch's mutant is judged by its MESSAGE, not by whether the file
+	# survives. If somebody deletes it as «dead code», the battery catches it.
+	if [ -S "$f" ] || [ -p "$f" ]; then REJECTED="${REJECTED}${f}	socket/FIFO: must remain discoverable"$'\n'; continue; fi
+	if _in_use "$f"; then REJECTED="${REJECTED}${f}	IN USE: a process has it open"$'\n'; continue; fi
+	[ -f "$f" ] && TO_DELETE="${TO_DELETE}${f}"$'\n'
+done < <(_file_matches)
 
 while IFS= read -r d; do
 	[ -n "$d" ] || continue
 	b=$(basename "$d")
-	if _intocable "$b"; then RECHAZA="${RECHAZA}${d}	protected name"$'\n'; continue; fi
-	# ⛔ AQUI ESTA LA GUARDA QUE ME FALTO: `rm -rf` no mira dentro, asi que miro yo ANTES.
+	if _intocable "$b"; then REJECTED="${REJECTED}${d}	protected name"$'\n'; continue; fi
+	# ⛔ HERE IS THE GUARD THAT I WAS MISSING: `rm -rf` does not look inside, so I look BEFORE.
 	dentro=$(find "$d" \( -type s -o -type p \) 2>/dev/null | head -3)
 	if [ -n "$dentro" ]; then
-		RECHAZA="${RECHAZA}${d}	contains a socket/FIFO: $(printf '%s' "$dentro" | tr '\n' ' ')"$'\n'; continue
+		REJECTED="${REJECTED}${d}	contains a socket/FIFO: $(printf '%s' "$dentro" | tr '\n' ' ')"$'\n'; continue
 	fi
-	if _en_uso "$d"; then RECHAZA="${RECHAZA}${d}	IN USE: a process has its working directory or an open file under this directory"$'\n'; continue; fi
-	[ -d "$d" ] && BORRA="${BORRA}${d}"$'\n'
-done < <(_pat_dirs)
+	if _in_use "$d"; then REJECTED="${REJECTED}${d}	IN USE: a process has its working directory or an open file under this directory"$'\n'; continue; fi
+	[ -d "$d" ] && TO_DELETE="${TO_DELETE}${d}"$'\n'
+done < <(_dir_matches)
 
-nb=$(printf '%s' "$BORRA" | sed '/^$/d' | wc -l)
-nr=$(printf '%s' "$RECHAZA" | sed '/^$/d' | wc -l)
-[ "$nr" -gt 0 ] && { echo "purge-scratch: REJECTED ($nr):"; printf '%s' "$RECHAZA" | sed '/^$/d' | sed 's/^/      /'; }
+nb=$(printf '%s' "$TO_DELETE" | sed '/^$/d' | wc -l)
+nr=$(printf '%s' "$REJECTED" | sed '/^$/d' | wc -l)
+[ "$nr" -gt 0 ] && { echo "purge-scratch: REJECTED ($nr):"; printf '%s' "$REJECTED" | sed '/^$/d' | sed 's/^/      /'; }
 echo "purge-scratch: to delete: $nb entry/entries in the specified classes."
-[ "$APLICA" = no ] && { echo "purge-scratch: DRY RUN. Nothing deleted; use --apply."; exit 0; }
+[ "$APPLY" = no ] && { echo "purge-scratch: DRY RUN. Nothing deleted; use --apply."; exit 0; }
 
 n=0
 while IFS= read -r p; do
 	[ -n "$p" ] || continue
 	case "$p" in "$DIR"/*) : ;; *) echo "purge-scratch: ⛔ outside the scratch directory; leaving untouched: $p" >&2; continue;; esac
 	rm -rf -- "$p" && n=$((n+1))
-done < <(printf '%s' "$BORRA" | sed '/^$/d')
+done < <(printf '%s' "$TO_DELETE" | sed '/^$/d')
 echo "purge-scratch: deleted $n entry/entries; $nr rejected."

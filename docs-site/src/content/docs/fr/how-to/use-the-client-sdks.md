@@ -1,13 +1,13 @@
 ---
 title: "Utiliser les SDK clients (Go, Java, Python, TypeScript)"
 description: >-
-  Appelez l'API REST du control plane avec les clients Go, Java, Python et
+  Appelez l'API REST du serveur avec les clients Go, Java, Python et
   TypeScript de première partie — authentification par jeton opaque, tenancy,
   pagination, comportement de retry et signalement de dépréciation gérés pour
   vous.
 ---
 
-Le control plane fournit quatre **SDK clients de première partie** pour son contrat REST publié
+Le serveur fournit quatre **SDK clients de première partie** pour son contrat REST publié
 (`/v1`), générés à partir du même document OpenAPI que le moteur sert et que la
 [référence de l'API](/reference/api/) rend :
 
@@ -20,7 +20,7 @@ Le control plane fournit quatre **SDK clients de première partie** pour son con
 
 :::note[Statut de distribution]
 Les SDK vivent dans le dépôt du produit sous `clients/` et sont versionnés avec lui.
-Cette page n’affirme pas que les clients d’Olivares <!-- release -->0.9<!-- /release --> sont sur pkg.go.dev, Maven Central,
+Cette page n’affirme pas que les clients d’Olivares AI <!-- release -->1.0.0<!-- /release --> sont sur pkg.go.dev, Maven Central,
 PyPI ou npm. Consommez-les depuis le dépôt (chemin de module Go ci-dessus,
 `mvn -f clients/java install`, `pip install ./clients/python`,
 `npm install ./clients/typescript`) sauf si vous avez vous-même vérifié un
@@ -133,5 +133,5 @@ ce que les SDK touchent est la
 
 - [Stabilité, versionnage, dépréciation & retrait de l'API](/fr/reference/api-stability/)
 - [Référence de l'API REST](/reference/api/)
-- [Gérer le control plane en tant que code](/fr/how-to/manage-as-code/) — le provider Terraform,
+- Gérer le serveur en tant que code (Olivares AI Business) — le provider Terraform,
   pour une gestion déclarative plutôt que des appels programmatiques.

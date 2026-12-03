@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,7 @@
 // the flagged one) written as the engine's own reads: the runs and live rows Estate lists,
 // each session's timeline events from an hour ago on, and the pending approvals in the
 // queue's order. The swimlane's model test and its view test read this one event log.
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { ApprovalDTO } from '@/features/governance/types'
 import type { LiveDTO, TimelineDTO } from '@/features/sessions/types'
 
@@ -28,6 +28,9 @@ export function run(
   state: string,
   extra: Partial<RunDTO> = {},
 ): RunDTO {
+  // The engine reads the records of Claude Code and Codex, and the subagent transcripts
+  // of Claude Code only: the two flags follow the tool the run names.
+  const tool = extra.provider_driver
   return {
     run_ref: ref,
     name: ref,
@@ -35,16 +38,20 @@ export function run(
     permission_mode: 'default',
     isolation: 'native',
     state,
+    process_state: '',
     last_event_seq: 1,
     pep_provisioned: true,
     record_io: true,
     critical: false,
+    peers: [],
+    reads_conversation: tool === 'claude' || tool === 'codex',
+    reads_agent_transcripts: tool === 'claude',
     started_at: iso(at('15:30')),
     live_ref: `L-${ref}`,
     canonical_sid: `osn_${ref}`,
     provider_profile_ref: `prof-${ref}`,
     ...extra,
-  } as RunDTO
+  }
 }
 
 export function live(ref: string, cc: string, last: string): LiveDTO {

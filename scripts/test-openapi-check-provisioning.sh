@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # a repository gate / openapi:check — test provisioning and the named guard.
@@ -19,7 +20,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TF="$ROOT/Taskfile.yml"
 WF="$ROOT/.github/workflows/mainline-ci.yml"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/openapi-prov.XXXXXX") || { echo "could not create the workspace"; exit 2; }
-trap 'rm -rf "$WORK"' EXIT
+d=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf "$WORK"; rm -rf -- "${d:-}"' EXIT
 
 pass=0; fail=0
 ok(){ printf 'ok    %s\n' "$1"; pass=$((pass+1)); }
@@ -30,15 +32,15 @@ command -v python3 >/dev/null 2>&1 || cannot "without python3, cannot read YAML"
 PEEK="$ROOT/scripts/lib/ci-yaml-peek.py"
 [ -r "$PEEK" ] || cannot "missing scripts/lib/ci-yaml-peek.py, required to read these YAML files"
 python3 "$ROOT/scripts/test-ci-yaml-peek.py" || cannot "CI reader regression suite failed"
-# ⛔ SIN PyYAML A PROPOSITO. Este guion corre como paso de mainline-ci, y ese job vive en un
-# runner AUTOALOJADO (hetzner/srv17), no en una imagen de GitHub. Medido el 2026-08-30 sobre el
-# arbol entero: de todos los `run:` de todos los workflows, UNO usa python y solo importa
-# stdlib. Nada demuestra que PyYAML se alcance alli, y un gate nuevo que lo diera por hecho
-# seria la misma clase de dependencia de entorno sin medir que este claim cura un piso arriba.
+# ⛔ WITHOUT PyYAML ON PURPOSE. This script runs as a mainline-ci step, and that job lives on a
+# SELF-HOSTED runner (hetzner/srv17), not on a GitHub image. Measured on 2026-08-30 over the
+# whole tree: of all the `run:` of all the workflows, ONE uses python and only imports
+# stdlib. Nothing shows that PyYAML is reachable there, and a new gate that took it for granted
+# would be the same class of unmeasured environment dependency that this claim cures one floor up.
 
-# ---------------------------------------------------------------- extractores (del YAML)
+# ---------------------------------------------------------------- extractors (from the YAML)
 
-# Imprime el bloque shell de la guarda de web:codegen. rc 3 = no esta (lo usan los mutantes).
+# Prints the shell block of the web:codegen guard. rc 3 = it is not there (the mutants use it).
 guard_block() {
   python3 "$PEEK" task-cmd "$1" web:codegen 'node_modules/.bin'
 }
@@ -51,7 +53,7 @@ step_jobs() {
   python3 "$PEEK" step-jobs "$1" "$2"
 }
 
-# Arbol de mentira con los binarios que se le pidan en web/node_modules/.bin.
+# Fake tree with the binaries asked for in web/node_modules/.bin.
 fake_tree() {
   local d; d=$(mktemp -d "$WORK/tree.XXXXXX") || return 1
   mkdir -p "$d/web/node_modules/.bin" || return 1
@@ -63,7 +65,7 @@ fake_tree() {
   printf '%s' "$d"
 }
 
-# ---------------------------------------------------------------- 1. la guarda, EJECUTADA
+# ---------------------------------------------------------------- 1. the guard, EXECUTED
 
 G="$WORK/guard.sh"
 if ! guard_block "$TF" > "$G" 2>"$WORK/g.err"; then
@@ -105,7 +107,7 @@ if [ "$rc" = 1 ] && command grep -q 'prettier' "$WORK/out.txt" \
   ok "with openapi-typescript present and prettier missing, names ONLY prettier"
 else no "does not distinguish which of the two is missing (rc $rc): $(head -1 "$WORK/out.txt")"; fi
 
-# ---------------------------------------------------------------- 2. las dos `if:` del workflow
+# ---------------------------------------------------------------- 2. the two `if:` of the workflow
 
 IF_PROV=$(step_if "$WF" openapi-web-deps) || cannot "cannot find step openapi-web-deps"
 IF_CONS=$(step_if "$WF" openapi-check)   || cannot "cannot find step openapi-check"
@@ -143,9 +145,9 @@ else
   no "OpenAPI consumers lack openapi-web-deps in their own job:$orphan"
 fi
 
-# ---------------------------------------------------------------- 3. mutantes
+# ---------------------------------------------------------------- 3. mutants
 
-mut_check() { # <etiqueta> <fichero-mutado> <TF|WF>
+mut_check() { # <label> <mutated-file> <TF|WF>
   local label=$1 f=$2 kind=$3 out
   if [ "$kind" = TF ]; then
     out=$(guard_block "$f" 2>/dev/null); local grc=$?
@@ -166,7 +168,7 @@ mut_check() { # <etiqueta> <fichero-mutado> <TF|WF>
 
 M_TF="$WORK/mut-Taskfile.yml"; M_WF="$WORK/mut-mainline.yml"
 
-# M1 — se borra la guarda del Taskfile.
+# M1 — the Taskfile guard is deleted.
 python3 - "$TF" "$M_TF" <<'PY'
 import sys
 s = open(sys.argv[1], encoding='utf-8').read()
@@ -188,12 +190,19 @@ PY
 G_KEEP=$G; G="$WORK/mut-guard-mudo.sh"
 guard_block "$M_TF" > "$G" 2>/dev/null || cannot "cannot extract the M2 mutated guard"
 rc=$(run_guard "$T_NONE")
-if [ "$rc" = 1 ] && [ ! -s "$WORK/out.txt" ]; then
+if [ "$rc" = 1 ] && ! command grep -qE 'openapi-typescript|prettier' "$WORK/out.txt"; then
   ok "M2: a SILENT blocking guard is distinguishable (fails without naming) — the test requires it above"
 else no "M2: cannot distinguish a silent guard from one that names the cause (rc $rc)"; fi
+# M2b — the same mutant on a host whose shell warns on stderr (a runner with a locale it does not have prints
+# «bash: warning: setlocale: LC_ALL: cannot change locale» before anything else). Silence is not the property: the
+# mutant must simply not NAME the missing tool, and a warning that names nothing must not turn this case red.
+rc=$(LC_ALL=zz_ZZ.UTF-8 run_guard "$T_NONE")
+if [ "$rc" = 1 ] && ! command grep -qE 'openapi-typescript|prettier' "$WORK/out.txt"; then
+  ok "M2b: a silent blocking guard stays distinguishable when the shell warns on stderr"
+else no "M2b: cannot distinguish a silent guard on a host whose shell warns on stderr (rc $rc)"; fi
 G=$G_KEEP
 
-# M3 — el proveedor se queda sin `if:` (el estado de ayer).
+# M3 — the provider is left without an `if:` (yesterday's state).
 python3 - "$WF" "$M_WF" <<'PY' || cannot "M3 did not remove exactly one guard per provider"
 import sys
 lines = open(sys.argv[1], encoding='utf-8').read().splitlines(keepends=True)
@@ -225,7 +234,7 @@ print(f'M3 removed {len(remove)} guards from {copies} provider copies')
 PY
 if mut_check "M3 provider without a guard" "$M_WF" WF; then ok "M3: mutant detected"; else no "M3 SURVIVES"; fi
 
-# M4 — el consumidor vuelve al predicado de vuln-gate (el defecto exacto que se cura).
+# M4 — the consumer goes back to vuln-gate's predicate (the exact defect being cured).
 python3 - "$WF" "$M_WF" <<'PY' || cannot "M4 did not change every consumer guard"
 import sys
 lines = open(sys.argv[1], encoding='utf-8').read().splitlines(keepends=True)
@@ -258,10 +267,10 @@ print(f'M4 changed {copies} consumer guards')
 PY
 if mut_check "M4 consumer with the vuln-gate predicate" "$M_WF" WF; then ok "M4: mutant detected"; else no "M4 SURVIVES"; fi
 
-# CONTROL — se muta EL GUION, no el sujeto: si la bateria mira un fichero que no tiene el paso,
-# tiene que decir NO HE PODIDO MIRAR (rc 3 del extractor), no dar por buena la ausencia.
-printf 'jobs:\n  control-plane:\n    steps:\n      - name: nada\n' > "$WORK/vacio.yml"
-step_if "$WORK/vacio.yml" openapi-check >/dev/null 2>&1
+# CONTROL — THE SCRIPT is mutated, not the subject: if the battery looks at a file that does not have the step,
+# it has to say COULD NOT LOOK (the extractor's rc 3), not accept the absence as good.
+printf 'jobs:\n  control-plane:\n    steps:\n      - name: nothing\n' > "$WORK/empty.yml"
+step_if "$WORK/empty.yml" openapi-check >/dev/null 2>&1
 if [ $? -eq 3 ]; then ok "CONTROL: on a workflow without the step, the extractor reports inability to inspect"
 else no "CONTROL: missing step is interpreted as something other than 'cannot inspect'"; fi
 

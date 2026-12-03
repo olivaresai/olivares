@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package siemwire names the SIEM wire formats and the subset each Olivares
@@ -79,6 +79,9 @@ const (
 	TokenOCSF FormatToken = "ocsf"
 	// TokenASIM is a Microsoft Sentinel ASIM AgentEvent JSON row per event.
 	TokenASIM FormatToken = "asim"
+	// TokenCSV is a spreadsheet file of the ledger, one row per event under one header
+	// row. It is a file format of the ledger's pull export only, never a SIEM dialect.
+	TokenCSV FormatToken = "csv"
 )
 
 // Canonical resolves the catalog's alias: TokenOTLPEnvelope maps to TokenOTLP;
@@ -153,6 +156,22 @@ func LedgerExportFormats() FormatSet {
 		tokens: []FormatToken{
 			TokenCEF, TokenLEEF, TokenSyslog, TokenOTLP, TokenOTLPEnvelope,
 			TokenOTLPLogRecord, TokenOCSF,
+		},
+		def: TokenCEF,
+	}
+}
+
+// LedgerPullExportFormats is the ledger's pull export (GET /v1/audit/export): the ledger's
+// own formats, then the two file formats an auditor opens without a SIEM, csv (one row per
+// event under one header row) and json (one JSON object per line). They are on this
+// surface only: a push destination, an eventing sink or a connector is never offered a
+// format it does not render, and the ledger set above is unchanged.
+func LedgerPullExportFormats() FormatSet {
+	return FormatSet{
+		surface: "ledger pull export",
+		tokens: []FormatToken{
+			TokenCEF, TokenLEEF, TokenSyslog, TokenOTLP, TokenOTLPEnvelope,
+			TokenOTLPLogRecord, TokenOCSF, TokenCSV, TokenJSON,
 		},
 		def: TokenCEF,
 	}

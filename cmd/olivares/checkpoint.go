@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,6 +32,9 @@ type checkpointer struct {
 	log      *slog.Logger
 	stopCh   chan struct{}
 	doneCh   chan struct{}
+	// cancelTick ends a periodic checkpoint still running when stop is called, so stop's own
+	// bound holds the whole of it (nil when the scheduler is disabled).
+	cancelTick context.CancelFunc
 
 	// lastSuccess is the wall-clock unixnano of the last successful
 	// CheckpointAll on THIS node — the source of the checkpoint_age SLI
@@ -74,7 +77,9 @@ func startCheckpointer(signer *audit.Signer, st store.Store, interval time.Durat
 		return c
 	}
 	log.Info("audit checkpoint scheduler started", "interval", interval.String())
-	go c.loop()
+	tickCtx, cancel := context.WithCancel(context.Background())
+	c.cancelTick = cancel
+	go c.loop(tickCtx)
 	return c
 }
 
@@ -90,7 +95,7 @@ func (c *checkpointer) writeAge(w io.Writer) {
 	fmt.Fprintf(w, "# HELP olivares_audit_checkpoint_age_seconds Seconds since this node's last successful signed audit checkpoint over every tenant chain. Emitted only by the active leader after its first checkpoint.\n# TYPE olivares_audit_checkpoint_age_seconds gauge\nolivares_audit_checkpoint_age_seconds %.3f\n", age)
 }
 
-func (c *checkpointer) loop() {
+func (c *checkpointer) loop(ctx context.Context) {
 	defer close(c.doneCh)
 	t := time.NewTicker(c.interval)
 	defer t.Stop()
@@ -99,7 +104,7 @@ func (c *checkpointer) loop() {
 		case <-c.stopCh:
 			return
 		case <-t.C:
-			c.once(context.Background())
+			_ = c.once(ctx) // once logs its own failure; the next tick retries
 		}
 	}
 }
@@ -113,14 +118,19 @@ func (c *checkpointer) loop() {
 // per-node checkpointer starts at boot and gates here each tick, so a promoted
 // standby begins checkpointing automatically the moment it becomes leader, and a
 // leader stepping down stops.
-func (c *checkpointer) once(ctx context.Context) {
+func (c *checkpointer) once(ctx context.Context) error {
 	if !c.store.Leader().Active() {
 		c.log.Debug("audit checkpoint skipped: this node is a standby, not the active writer")
-		return
+		return nil
 	}
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := c.signer.CheckpointAll(cctx, c.store); err != nil {
+		if ctx.Err() != nil {
+			// Canceled by stop (or cut by stop's bound): not a failure of the anchor. stop says
+			// what happened, once.
+			return err
+		}
 		if c.mFailures != nil {
 			c.mFailures.Inc()
 		}
@@ -129,21 +139,42 @@ func (c *checkpointer) once(ctx context.Context) {
 		} else {
 			c.log.Warn("audit checkpoint failed", "err", err)
 		}
-		return
+		return err
 	}
 	c.skips.listed(c.log, "audit checkpoint")
 	c.lastSuccess.Store(time.Now().UnixNano())
 	c.log.Debug("audit checkpoint written for all tenants")
+	return nil
 }
+
+// finalCheckpointBound bounds stop: the periodic checkpoint it may interrupt and the final one it
+// writes. Cut short, nothing is lost: each tenant's checkpoint is its own transaction (Custody),
+// so a cut commits the tenants done and leaves no partial row; the tip stays signed by the last
+// periodic checkpoint and the next start anchors it again. It is part of serve's stop, which a
+// container runtime's or systemd's stop grace must hold (compose_stop_grace_test.go).
+const finalCheckpointBound = 10 * time.Second
 
 // stop halts the ticker and writes a FINAL checkpoint so the chain tip is signed
 // at graceful shutdown. It is called (via defer) BEFORE the store closes, with a
 // fresh context because the serve context is already canceled by then.
+//
+// ctx bounds all of it (serve passes finalCheckpointBound): a periodic checkpoint still running is
+// canceled, and the final one ends with ctx. When ctx ends first the shutdown goes on, with a
+// warning: the next start anchors the tip.
 func (c *checkpointer) stop(ctx context.Context) {
 	if c.interval <= 0 {
 		return
 	}
+	c.cancelTick()
 	close(c.stopCh)
-	<-c.doneCh
-	c.once(ctx) // final anchor over the tip before the store closes
+	select {
+	case <-c.doneCh:
+	case <-ctx.Done():
+		// The canceled periodic checkpoint did not return within the bound: no final one.
+		c.log.Warn("final audit checkpoint not written in time; the next start anchors the tip", "err", ctx.Err())
+		return
+	}
+	if err := c.once(ctx); err != nil && ctx.Err() != nil {
+		c.log.Warn("final audit checkpoint not written in time; the next start anchors the tip", "err", err)
+	}
 }

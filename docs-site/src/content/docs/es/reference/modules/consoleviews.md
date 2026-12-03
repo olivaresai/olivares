@@ -7,6 +7,8 @@ description: >-
   y sus límites honestos.
 ---
 
+**Edición:** todas las ediciones, desde Olivares AI Community.
+
 El módulo `consoleviews` ofrece a la consola **vistas guardadas**: una instantánea con nombre
 del estado de una vista — los mismos filtros, intervalos de tiempo y ámbitos que la consola
 codifica en la URL — almacenada **en el servidor por tenant**, para que una investigación como

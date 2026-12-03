@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,11 +6,14 @@
 // presentation, so a fixed node/edge/row set produces a stable, screenshot-able
 // render of every view (including the access-map R/RW graph — the marketing asset)
 // without depending on a populated engine. Served via Playwright route mocks.
+import type { ToolReadinessDTO } from '../src/lib/api/sessions/types'
+import type { ModelServerStatus } from '../src/features/agent-tools/api'
+import type { HostStatus } from '../src/features/operations/api'
 import type {
-  EgressCompatReport,
-  EgressPolicyStatus,
-} from '../src/features/eventing/types'
-import type { ToolReadinessDTO } from '../src/features/agentops/types'
+  ComponentEvidence,
+  EvidenceComponent,
+} from '../src/features/attestation/types'
+import type { SecurityPosture } from '../src/features/posture/api'
 // The engine's tool table (GET /v1/m/sessions/tools), held to the engine by
 // modules/sessions/tools_api_test.go.
 import engineTools from '../src/features/agentops/engine-tools.fixture.json' with { type: 'json' }
@@ -30,13 +33,167 @@ export const toolsReadiness: { tools: ToolReadinessDTO[] } = {
   })),
 }
 
+// These reads are objects, not the generic list envelope used by the fallback.
+export const modelServers: { servers: ModelServerStatus[] } = { servers: [] }
+
+// GET /v1/security/posture (the posture card of the security overview) is an object, not
+// the list envelope: a fresh Community node, confined to its folder, signing people in with
+// a password, its ledger holding and no block today.
+export const securityPosture: SecurityPosture = {
+  confinement: {
+    default: 'native',
+    available: ['native'],
+    folder: { mode: 'landlock', abi: 4, reason: '' },
+    launches_refused: false,
+    ceilings: { state: 'applied', reason: '' },
+  },
+  sign_in: {
+    sso_configured: false,
+    sso_required: false,
+    sso_required_saved: false,
+    admin_step_up: 'none',
+    admin_step_up_default: true,
+    admin_step_up_asks: 'none',
+  },
+  audit: {
+    ok: true,
+    chain_ok: true,
+    checked: 7,
+    checkpoint_status: 'pending',
+    checkpoints: 0,
+    latest_attested_seq: 0,
+  },
+  enforcement: {
+    points: [
+      { id: 'claude_code_hook', state: 'on', blocks_today: 0 },
+      { id: 'codex_hook', state: 'on', blocks_today: 0 },
+      { id: 'grok_hook', state: 'on', blocks_today: 0 },
+      { id: 'inference_proxy', state: 'not_in_edition', edition: 'engineer' },
+      { id: 'mcp_gate', state: 'on', blocks_today: 0 },
+      { id: 'a2a_gate', state: 'not_in_edition', edition: 'business' },
+    ],
+    points_on: 4,
+    blocks_today: 0,
+    uncounted_points: [],
+    since: '2026-11-03T00:00:00Z',
+    recent_blocks: [],
+  },
+}
+
+export const hostStatus: HostStatus = {
+  collected_at: '2026-11-03T10:00:00Z',
+  cpu_percent: 12,
+  load: { one: 0.42, five: 0.5, fifteen: 0.4 },
+  memory: {
+    total_bytes: 17179869184,
+    used_bytes: 6442450944,
+    available_bytes: 10737418240,
+  },
+  swap: { total_bytes: 0, used_bytes: 0 },
+  filesystems: [],
+  history: [],
+  session_folders: {
+    root: '/var/lib/olivares/sessions',
+    measured_at: '2026-11-03T10:00:00Z',
+    total_bytes: 0,
+    folders: [],
+    truncated: false,
+  },
+}
+
 export const serverInfo = {
   version: '0.1.0-dev',
   engine: 'olivares',
+  // The suite shoots every view, and many are placed above Community. It runs in the licensed
+  // source tree only (console-browser.yml is withheld from the Community export), so the server
+  // is the licensed build (`edition`, a build fact) with a Business license in effect
+  // (`licensed_edition` and a valid status), as the console reads them
+  // (features/console/commercial-edition.ts): without them every Engineer and Business view is
+  // its edition note. A spec about Community answers with communityServerInfo.
+  edition: 'enterprise',
+  licensed_edition: 'business',
   setup_required: false,
-  license: { status: 'active', licensee: 'Demo Org' },
+  license: { status: 'valid', licensee: 'Demo Org' },
   // The communication plane is ready, so the five communication pages render themselves
   // rather than the module-off notice the console shows without this field.
+  communication_ready: true,
+}
+
+/** GET /v1/console/license: the license `serverInfo` says is in effect (LicenseStatusDTO). */
+export const licenseStatus = {
+  edition: 'enterprise',
+  licensed_edition: 'business',
+  hot_apply: true,
+  status: 'valid',
+  source: 'data-dir',
+  managed_externally: false,
+  licensee: 'Demo Org',
+  plan: 'business',
+  support_profile: 'business',
+  issued_at: '2026-10-01T00:00:00Z',
+  expires_at: '2027-10-01T00:00:00Z',
+}
+
+/** GET /v1/m/reporting/overview: the period's figures the executive overview carries
+ * (ReportingOverview; `blocks_by_action` is always a list). */
+export const reportingOverview = {
+  since: '2026-10-01T00:00:00Z',
+  until: '2026-10-31T00:00:00Z',
+  active_users: 12,
+  blocks: 3,
+  blocks_by_action: [{ action: 'claude.tool.use', count: 3 }],
+  truncated: false,
+}
+
+/** GET /v1/console/activation on the licensed build (ActivationStatus in the OpenAPI document:
+ * `addons` and `presets` are always lists): nothing staged, nothing to restart. Without it the
+ * permissive `{items: []}` answer had no `addons`, and Settings › Edition crashed on it. */
+export const activationStatus = {
+  edition: 'enterprise',
+  restart_required: false,
+  addons: [],
+  presets: [],
+  families: [],
+}
+
+/** GET /v1/console/modules (ModuleSelection: `modules` is always a list): no module changed here,
+ * no session running. Settings › Edition and Modules read it; `{items: []}` crashed them. */
+export const moduleSelection = { modules: [], running_sessions: 0 }
+
+/** The tenant's ledger on a fresh install: nothing recorded yet. Every audit list answer carries
+ * `head_seq` (0 here), and GET /v1/audit/verify (AuditVerifyResponse) finds the chain intact with
+ * no link to walk and no checkpoint signed yet (`pending`, not a failure). The permissive
+ * `{items: []}` answer had no `chain`, and the Ledger's Verify control crashed on it. */
+export const auditList = { items: [], has_more: false, head_seq: 0 }
+export const auditRecent = { items: [], head_seq: 0 }
+export const auditVerify = {
+  ok: true,
+  chain: { ok: true, checked: 0, break_at: 0, reason: '' },
+  checkpoints: {
+    ok: false,
+    status: 'pending',
+    count: 0,
+    latest_attested_seq: 0,
+    first_bad_seq: 0,
+    reason: 'no-checkpoints',
+  },
+}
+
+/** GET /v1/console/edition/summary under a Business license: no module on this node needs an
+ * edition above it (EditionSummary in the OpenAPI document; `needs` is always a list). */
+export const editionSummary = { edition: 'business', needs: [] }
+
+/** GET /v1/m/sessions/runs/{ref}/changes of a session that changed nothing yet (RunChangesDTO:
+ * `files` is always a list). */
+export const runChanges = { folder: '', files: [], truncated: false }
+
+/** The same server as a Community build: no license, and nothing placed above Community. */
+export const communityServerInfo = {
+  version: '0.1.0-dev',
+  engine: 'olivares',
+  edition: 'community',
+  setup_required: false,
+  license: { status: 'none' },
   communication_ready: true,
 }
 
@@ -52,14 +209,14 @@ export const consoleExposure = {
   managed_public: false,
 }
 
-// ⛔ SIN ESTE FIXTURE EL ARNÉS SE DESAUTENTICA SOLO, y lo hace EN SILENCIO — medido el 2026-08-18.
-//    El mock devuelve `{items: [], has_more: false}` a toda ruta `/v1/**` sin fixture. Para un
-//    listado eso es una lista vacía y se ve; para `/v1/auth/refresh` es una respuesta SIN `token`, y
-//    la consola hace `setSession({token: res.token, …})` con `undefined`. Resultado: `localStorage`
-//    queda en `{"state":{}}`, `status` pasa a `anonymous` y **toda ruta autenticada redirige a
-//    `/login`**. Se midieron 56 de 58 rutas renderizando «Sign in» con el gate en VERDE.
-//    (La razón por la que se llamaba a refresh en el arranque era un desborde de 32 bits en
-//    `setTimeout`, ya arreglado en `lib/auth/context.tsx`; este fixture es la segunda capa.)
+// ⛔ WITHOUT THIS FIXTURE THE HARNESS DEAUTHENTICATES ITSELF, and it does so SILENTLY — measured on 2026-08-18.
+//    The mock returns `{items: [], has_more: false}` to every `/v1/**` route without a fixture. For a
+//    listing that is an empty list and it shows; for `/v1/auth/refresh` it is a response WITHOUT `token`, and
+//    the console does `setSession({token: res.token, …})` with `undefined`. Result: `localStorage`
+//    ends up as `{"state":{}}`, `status` becomes `anonymous` and **every authenticated route redirects to
+//    `/login`**. 56 of 58 routes were measured rendering «Sign in» with the gate GREEN.
+//    (The reason refresh was called at startup was a 32-bit overflow in
+//    `setTimeout`, already fixed in `lib/auth/context.tsx`; this fixture is the second layer.)
 export const refresh = {
   token: 'olvs_demo',
   session_id: 's1',
@@ -738,13 +895,13 @@ export const finopsSummary = {
     bucket('nightly-reporter', 3_780_000_000),
   ],
   truncated: false,
-  /** ⚠ ESTE BLOQUE FALTABA, y el caso vale más que el arreglo: `finopsSummary` YA ESTABA
-   *  cableada a `/spend/summary` —la ruta TENÍA fixture— y aun así `/finops` caía al error
-   *  boundary leyendo `cache.uncached_input_tokens` de `undefined`. **Una fixture presente puede
-   *  ser una fixture incompleta**, y desde fuera las dos se ven igual: la ruta está en la tabla.
-   *  Las otras diez se cerraron añadiendo fixtures AUSENTES; ésta no habría cedido a ese método.
-   *  Valores tal cual los devolvió el motor sembrado: esa estimación de demo no usa caché, así
-   *  que el panel pinta 0 %. Es un estado real del contrato, no un hueco. */
+  /** ⚠ THIS BLOCK WAS MISSING, and the case is worth more than the fix: `finopsSummary` WAS ALREADY
+   *  wired to `/spend/summary` (the route HAD a fixture) and even so `/finops` fell into the error
+   *  boundary reading `cache.uncached_input_tokens` of `undefined`. **A present fixture can
+   *  be an incomplete fixture**, and from the outside the two look the same: the route is in the table.
+   *  The other ten were closed by adding ABSENT fixtures; this one would not have yielded to that method.
+   *  Values exactly as the seeded engine returned them: that demo estimate does not use cache, so
+   *  the panel draws 0 %. It is a real state of the contract, not a gap. */
   cache: {
     uncached_input_tokens: 227200,
     cache_read_tokens: 0,
@@ -1068,6 +1225,27 @@ export const consoleWorkspaces = {
   ],
 }
 
+/** GET /v1/m/sessions/connections (Olivares AI Business): the engine always sends `connections`, an
+ * empty list at least (modules/sessions/connections_openapi.go). One database held by the
+ * default department, so axe measures the painted table and its holders. */
+export const governedConnections = {
+  connections: [
+    {
+      name: 'warehouse',
+      kind: 'database',
+      target: 'postgres://warehouse.internal:5432/analytics',
+      credential_ref: 'store:connection/t-demo/warehouse',
+      description: 'Read replica of the analytics warehouse',
+      enabled: true,
+      grants: [{ workspace_id: 'w-default', workspace: 'default' }],
+      subjects: [],
+      created_at: '2026-10-02T09:00:00Z',
+      created_by: 'u-admin',
+      updated_at: '2026-10-02T09:00:00Z',
+    },
+  ],
+}
+
 // A COMPLETE RosterMemberDTO (console/api.ts): the roster row renders
 // `members.statuses.${status}`, so a fixture missing `status` makes the harness
 // print `members.statuses.undefined` — a defect of the fixture, not of the console.
@@ -1097,21 +1275,21 @@ export const consoleConnectors = {
 export const policyDistribution = { scopes: [], surface: 'managed-settings' }
 
 /** Map a request URL path to its fixture JSON (or null to let it 404). */
-/** ⛔ EL ESTADO DEL KILL-SWITCH ES UN OBJETO, NO UNA LISTA — y ésa es toda la avería.
+/** ⛔ THE KILL-SWITCH STATE IS AN OBJECT, NOT A LIST — and that is the whole defect.
  *
- *  El mock de rutas responde `{ items: [], has_more: false }` a lo que no tiene fixture, así que un
- *  listado sin cubrir renderiza vacío y aguanta. `GET /v1/m/sessions/killswitch/state` devuelve
- *  `KillSwitchStateDTO` —`{ estate_stopped, active[] }`, `types.ts:72`—, así que la vista leía
- *  `estate_stopped` de un objeto que no lo tiene, y `/killswitch` caía al error boundary: su
- *  accesibilidad NO se medía, en la pantalla del PARO DE EMERGENCIA.
+ *  The route mock answers `{ items: [], has_more: false }` to whatever has no fixture, so an
+ *  uncovered listing renders empty and holds up. `GET /v1/m/sessions/killswitch/state` returns
+ *  `KillSwitchStateDTO` (`{ estate_stopped, active[] }`, `types.ts:72`), so the view read
+ *  `estate_stopped` from an object that does not have it, and `/killswitch` fell into the error boundary: its
+ *  accessibility was NOT measured, on the EMERGENCY STOP screen.
  *
- *  Se declara PARADO=false con la lista vacía: es el estado normal, y es el que la copy del gate
- *  describe cuando dice «Kill switch = Clear — no active stop». */
+ *  It is declared STOPPED=false with the empty list: it is the normal state, and it is the one the gate's copy
+ *  describes when it says «Kill switch = Clear — no active stop». */
 export const killswitchState = { estate_stopped: false, active: [] }
 
-/** Las cuatro rutas cuyo ÚNICO endpoint de objeto las tumbaba. Misma avería que el kill-switch:
- *  el mock devuelve `{items: []}` a lo no cubierto, y una vista que espera un objeto con campos lee
- *  `undefined` y cae al error boundary. Cada forma sale de su `types.ts`, no de la imaginación. */
+/** The four routes whose ONLY object endpoint knocked them down. Same defect as the kill-switch:
+ *  the mock returns `{items: []}` to what is not covered, and a view that expects an object with fields reads
+ *  `undefined` and falls into the error boundary. Each shape comes from its `types.ts`, not from imagination. */
 export const eventingEvents = { items: [], next_seq: 0, has_more: false }
 export const modelsCatalog = {
   models: [],
@@ -1143,8 +1321,10 @@ export const eventingTypes = { event_types: [] }
 // `egress-policy` and `/compat` are served here since the pre-push batch. Integration brought
 // the typed definitions from main, and the maintainer added both route entries,
 // which the definition union alone did not supply. (`sol/truncation-honesty`, created
-// at 12:34 that day) added better fixtures typed against `EgressPolicyStatus` from
-// `features/eventing/types`, including `classified_mode`, `generation`, and the digest reason.
+// at 12:34 that day) added better fixtures shaped as `EgressPolicyStatus` and
+// `EgressCompatReport` (features/eventing/types), including `classified_mode`, `generation`,
+// and the digest reason. They are plain objects here: the Community export withholds that
+// folder, and this file ships with it.
 // The earlier fixtures were untyped objects. Declaring both versions was a content conflict,
 // confirmed by `merge-tree`: the same names in the same file. The three fixtures not covered
 // by that PR remain here.
@@ -1176,13 +1356,13 @@ export const recordingsNotice = {
   schema: 'olivares.recordings.notice/v1',
 }
 
-/** ⛔ ESTAS FIXTURES NO ESTÁN ESCRITAS A MANO: son la RESPUESTA REAL de un motor sembrado
- *  (`olivares serve --insecure --seed-demo`), capturada con `curl` el 2026-08-18 y pegada tal cual.
+/** ⛔ THESE FIXTURES ARE NOT HAND-WRITTEN: they are the REAL RESPONSE of a seeded engine
+ *  (`olivares serve --insecure --seed-demo`), captured with `curl` on 2026-08-18 and pasted as is.
  *
- *  El motivo es el de siempre en este repositorio: `RunningBinaryAttestation` anida cuatro niveles
- *  —`binary.module_sums`, `binary.vcs_stamp`, `release`, `pipeline`— y una forma escrita de memoria
- *  se equivoca en un campo, la vista lee `undefined` y vuelve a caer al error boundary… con la
- *  fixture puesta, que es peor que sin ella porque parece cubierto. Copiar del motor no admite ese
+ *  The reason is the usual one in this repository: `RunningBinaryAttestation` nests four levels
+ *  (`binary.module_sums`, `binary.vcs_stamp`, `release`, `pipeline`) and a shape written from memory
+ *  gets a field wrong, the view reads `undefined` and falls into the error boundary again… with the
+ *  fixture in place, which is worse than without it because it looks covered. Copying from the engine does not admit that
  *  error.
  */
 export const attestationRunning = {
@@ -1245,6 +1425,119 @@ export const attestationRunning = {
     note: 'release pipeline exists in the source tree and runs only on a pushed v* tag. The running process cannot observe repository or CI state, so it cannot say whether that has ever happened.',
   },
   captured_at: '2026-08-18T04:14:14.563233683Z',
+}
+
+// GET /v1/attestation/components for a rehearsal installation: the engine's own composition
+// (cmd/olivares/componentevidence.go), with the trust and verdicts its verifier gives
+// (core/api/attestation_components.go, core/release/installed_evidence.go). It is not a capture:
+// a seeded demo engine has no provisioned release identity, so it answers every row
+// trust_unavailable and the verified figures and columns would go unrendered. It is typed as the
+// generated contract, so a field the engine does not send, or one it requires and this lacks,
+// fails tsc. The engine and its two embedded connectors verify with the rehearsal key; a session
+// tool, installed or not, has no installed evidence and reads as not read, as does an MCP server
+// (a registry entry, never matched to an evidence directory).
+const rehearsalRelease = {
+  edition: 'enterprise',
+  version: '1.0.0-rc.1',
+  source_commit: '4f9c2e1d7a3b6c8e0f5a9d2b7c4e1f8a3d6b9c0e',
+  core_commit: '4f9c2e1d7a3b6c8e0f5a9d2b7c4e1f8a3d6b9c0e',
+  platform: 'linux/amd64',
+  channel: 'rehearsal' as const,
+}
+
+const verifiedComponent = (
+  id: string,
+  kind: 'engine' | 'connector',
+  name: string,
+  subject: string,
+  packages: number,
+  severity: {
+    critical: number
+    high: number
+    medium: number
+    low: number
+    unknown: number
+  },
+): EvidenceComponent => ({
+  id,
+  kind,
+  name,
+  version: rehearsalRelease.version,
+  status: 'verified_rehearsal',
+  reason: 'ok',
+  observations: {
+    component_version: rehearsalRelease.version,
+    origin: 'https://github.com/olivaresai/olivares',
+    release: rehearsalRelease,
+    subject_sha256: subject,
+    builder:
+      'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/v1.0.0-rc.1',
+    invocation:
+      'https://github.com/olivaresai/olivares/actions/runs/19471028344/attempts/1',
+    sbom_format: 'SPDX-2.3',
+    sbom_packages: packages,
+    scanner: 'govulncheck',
+    scanner_version: 'v1.1.4',
+    scanned_at: '2026-11-16T09:12:44Z',
+    database: 'https://vuln.go.dev',
+    database_revision: '2026-11-15T21:04:10Z',
+    severity,
+  },
+})
+
+const toolVersions: Record<string, string> = {
+  claude: '2.1.300',
+  codex: '0.162.4',
+}
+
+export const attestationComponents: ComponentEvidence = {
+  trust: { established: true, release: rehearsalRelease },
+  components: [
+    verifiedComponent(
+      'olivares',
+      'engine',
+      'Olivares AI',
+      '9f0879be6327594e8210890f93e69235546c05afae407ce8337bfcf75c35fe13',
+      214,
+      { critical: 0, high: 1, medium: 2, low: 0, unknown: 1 },
+    ),
+    verifiedComponent(
+      'claude-source',
+      'connector',
+      'claude-source',
+      '3c1d5e7f9a2b4c6d8e0f1a3b5c7d9e2f4a6b8c0d1e3f5a7b9c2d4e6f8a0b1c3d',
+      37,
+      { critical: 0, high: 0, medium: 0, low: 1, unknown: 0 },
+    ),
+    verifiedComponent(
+      'kafka-source',
+      'connector',
+      'kafka-source',
+      'e8a6c4b2d0f9e7c5a3b1d9f7e5c3a1b9d7f5e3c1a9b7d5f3e1c9a7b5d3f1e9c7',
+      52,
+      { critical: 0, high: 0, medium: 1, low: 0, unknown: 0 },
+    ),
+    ...engineTools.tools
+      .filter((tool) => tool.session)
+      .map((tool): EvidenceComponent => ({
+        id: tool.key,
+        kind: 'tool',
+        name: tool.name,
+        ...(toolVersions[tool.key] ? { version: toolVersions[tool.key] } : {}),
+        status: 'not_read',
+        reason: 'unreadable',
+        observations: null,
+      })),
+    {
+      id: '0193a6f2-7c41-7d0e-9b58-3f2a6c1e8d47',
+      kind: 'mcp_server',
+      name: 'github',
+      status: 'not_read',
+      reason: 'unreadable',
+      observations: null,
+    },
+  ],
+  read_at: '2026-11-18T12:00:00Z',
 }
 
 export const notifyDestinations = {
@@ -1427,15 +1720,15 @@ export const governanceGroups = {
   has_more: false,
 }
 
-/** ⚠ El motor contesta 501 `piv_not_configured` aquí y el mock SIEMPRE responde 200: un 501 no se
- *  puede reproducir con este arnés. Se sirve la forma honesta de lo que un navegador SIN mTLS
- *  produce —ningún certificado presentado—, que es un estado real del contrato, no uno inventado. */
+/** ⚠ The engine answers 501 `piv_not_configured` here and the mock ALWAYS answers 200: a 501 cannot
+ *  be reproduced with this harness. The honest shape is served of what a browser WITHOUT mTLS
+ *  produces (no certificate presented), which is a real state of the contract, not an invented one. */
 export const pivStatus = { presented: false }
 
 /** REAL, capturada de `GET /v1/m/compliance/frameworks` en un motor sembrado.
- *  Los 26 marcos van ENTEROS a propósito: la vista busca marcos concretos por `id`, así que una
- *  lista recortada devolvería `undefined` de un `find()` y volvería a caer — con la fixture
- *  puesta, que es peor que sin ella porque la tabla la contaría como cubierta. */
+ *  The 26 frameworks go WHOLE on purpose: the view looks up concrete frameworks by `id`, so a
+ *  trimmed list would return `undefined` from a `find()` and fall again, with the fixture
+ *  in place, which is worse than without it because the table would count it as covered. */
 export const complianceFrameworks = {
   disclaimer:
     'Technical control-status mapping derived from observed platform evidence. NOT a certification and NOT legal advice (docs/08 \u00a79).',
@@ -1898,15 +2191,15 @@ export const scimServiceProviderConfig = {
 }
 
 /** REAL, capturada de `GET /v1/m/compliance/frameworks/eu_ai_act/status`. Es un objeto
- *  `{ assessment, disclaimer }`, no una lista: la vista lee `res.assessment.framework` sin
- *  guardar, así que el envoltorio genérico `{ items: [] }` la tumbaba.
+ *  `{ assessment, disclaimer }`, not a list: the view reads `res.assessment.framework` without
+ *  guarding, so the generic `{ items: [] }` wrapper knocked it down.
  *
- *  ⚠ Y ESTA RESPUESTA ES POR MARCO, así que servirla igual para los 26 sería una fixture que
- *  CONTESTA LO MISMO PARA CUALQUIER ENTRADA — la familia de defectos que más cara nos ha salido.
- *  `frameworkStatusFor()` reescribe `framework` con el id que viene en la ruta, de modo que la
- *  vista nunca pinta «EU AI Act» sobre una petición de NIS2. Lo que NO se reescribe son los
- *  controles: son los del marco capturado, y el arnés mide estructura y contraste, no contenido
- *  normativo. Dicho aquí para que nadie lea esta fixture como cobertura de los 26. */
+ *  ⚠ AND THIS RESPONSE IS PER FRAMEWORK, so serving it the same for all 26 would be a fixture that
+ *  ANSWERS THE SAME FOR ANY INPUT, the family of defects that has cost us the most.
+ *  `frameworkStatusFor()` rewrites `framework` with the id that comes in the route, so that the
+ *  view never draws «EU AI Act» over a NIS2 request. What is NOT rewritten are the
+ *  controls: they are those of the captured framework, and the harness measures structure and contrast, not normative
+ *  content. Said here so that nobody reads this fixture as coverage of the 26. */
 export const frameworkStatus = {
   assessment: {
     framework: 'eu_ai_act',
@@ -1931,7 +2224,7 @@ export const frameworkStatus = {
         criterion:
           'Evidence that each agent/system is risk-classified and screened so that prohibited-practice (unacceptable-risk) categories are flagged and blocked, with an inventory mapping every system to its tier.',
         status: 'partial',
-        note: 'The adopted Digital Omnibus amending act, pending OJ publication, adds a NEW prohibited practice (NCII/CSAM generation) with its own compliance date \u2014 see the linked calendar milestones.',
+        note: 'Regulation (EU) 2026/1744 adds NEW prohibited practices (Art 5(1)(ba) and (bb): non-consensual intimate imagery and CSAM generation) with their own application date \u2014 see the linked calendar milestones.',
         capabilities: [
           {
             key: 'risk_classification',
@@ -1962,7 +2255,7 @@ export const frameworkStatus = {
         criterion:
           'Each agent/system carries a recorded EU-AI-Act tier classification (incl. Annex III high-risk determination) maintained in an inventory.',
         status: 'partial',
-        note: 'High-risk application timing is re-baselined by the adopted Digital Omnibus amending act, pending OJ publication: the in-force dates stand until publication \u2014 both sets live in the regulatory calendar, never as prose here.',
+        note: 'High-risk application timing follows Art 113(c) as amended by Regulation (EU) 2026/1744 (Annex III and Annex I dates): both live in the regulatory calendar, never as prose here.',
         capabilities: [
           {
             key: 'risk_classification',
@@ -2352,7 +2645,7 @@ export const frameworkStatus = {
         criterion:
           'Evidence that systems subject to Art. 50 disclosure are identified via risk classification and recorded in inventory.',
         status: 'partial',
-        note: 'The platform evidences inventory/classification of in-scope systems; the substantive Art. 50 duties (end-user AI-interaction notices and synthetic-content watermarking) are not implemented and remain a gap. Application timing under the adopted Digital Omnibus amending act, pending OJ publication, lives in the linked calendar milestones.',
+        note: 'The platform evidences inventory/classification of in-scope systems; the substantive Art. 50 duties (end-user AI-interaction notices and synthetic-content watermarking) are not implemented and remain a gap. Application timing, including the marking grace period set by Regulation (EU) 2026/1744, lives in the linked calendar milestones.',
         capabilities: [
           {
             key: 'risk_classification',
@@ -2517,6 +2810,22 @@ export function fixtureFor(pathname: string): unknown | null {
   // array at least); /agent-tools maps the first and /workspace filters the second, so the
   // catch-all `{ items: [] }` renders the error boundary. Held kinds: axe measures a painted table.
   if (pathname === '/v1/m/agenttools/pins') return { pins: [] }
+  if (pathname === '/v1/m/agenttools/model-servers') return modelServers
+  if (pathname === '/v1/system/host') return hostStatus
+  // The ledger's standing notice and the Verify chain dialog (features/audit) read the
+  // engine's verdict, which always holds `chain` and `checkpoints`
+  // (handlers_audit_export_community.go); the catch-all `{ items: [] }` has neither, so
+  // /audit and /areas/observation rendered the error boundary. A verified chain with an
+  // attested checkpoint: axe measures the notice as painted.
+  if (pathname === '/v1/audit/verify') return auditVerify
+  // The overview's period tiles (features/executive) read GET /v1/m/reporting/overview,
+  // which always sends `blocks_by_action` (an empty list at least, modules/reporting
+  // overview.go); the catch-all has none, so /dashboards rendered the error boundary.
+  if (pathname === '/v1/m/reporting/overview') return reportingOverview
+  // Security › Posture (features/posture) reads GET /v1/security/posture, which always sends
+  // `sign_in` and `audit` (core/api/handlers_security_posture.go); the catch-all has neither,
+  // so /security rendered the error boundary.
+  if (pathname === '/v1/security/posture') return securityPosture
   const contents = /^\/v1\/workspaces\/([^/]+)\/contents$/.exec(pathname)
   if (contents)
     return {
@@ -2526,6 +2835,9 @@ export function fixtureFor(pathname: string): unknown | null {
         { kind: 'core.user_group', count: 1, capped: false },
       ],
     }
+  // Administration › Connections on the Business license reads `connections.length`; the
+  // catch-all `{ items: [] }` has no `connections`, so /connections rendered the error boundary.
+  if (pathname === '/v1/m/sessions/connections') return governedConnections
   if (pathname === '/v1/m/sessions/tools') return engineTools
   if (pathname === '/v1/m/sessions/provider-profiles/readiness')
     return toolsReadiness
@@ -2558,7 +2870,7 @@ export function fixtureFor(pathname: string): unknown | null {
     return complianceFrameworks
   if (pathname.endsWith('/v1/scim/v2/ServiceProviderConfig'))
     return scimServiceProviderConfig
-  // Antes que `/frameworks`, que es prefijo de esta ruta.
+  // Before `/frameworks`, which is a prefix of this route.
   const st = /\/v1\/m\/compliance\/frameworks\/([^/]+)\/status$/.exec(pathname)
   if (st) return frameworkStatusFor(st[1])
   // Executive dashboard sources (check the specific spend sub-paths before /spend).
@@ -2594,12 +2906,22 @@ export function fixtureFor(pathname: string): unknown | null {
   if (pathname.endsWith('/v1/m/orchestration/graph')) return orchestrationGraph
   if (pathname.endsWith('/v1/m/observability/attestation'))
     return attestationRunning
+  if (pathname.endsWith('/v1/attestation/components'))
+    return attestationComponents
   if (pathname.endsWith('/v1/m/notify/destinations')) return notifyDestinations
   if (pathname.endsWith('/v1/m/adoption/summary')) return adoptionSummaryReal
   if (pathname.endsWith('/v1/m/adoption/trend')) return adoptionTrend
   if (pathname.endsWith('/v1/m/identity/sso')) return identitySsoReal
-  if (pathname === '/v1/server-info')
-    return { ...serverInfo, edition: 'community' }
+  if (pathname === '/v1/server-info') return serverInfo
+  if (pathname === '/v1/console/edition/summary') return editionSummary
+  if (pathname === '/v1/console/activation') return activationStatus
+  if (pathname === '/v1/console/modules') return moduleSelection
+  if (pathname === '/v1/audit' || pathname === '/v1/audit/system')
+    return auditList
+  if (pathname === '/v1/audit/recent') return auditRecent
+  if (pathname === '/v1/console/license') return licenseStatus
+  if (/^\/v1\/m\/sessions\/runs\/[^/]+\/changes$/.test(pathname))
+    return runChanges
   if (pathname.endsWith('/v1/auth/whoami')) return whoami
   if (pathname.endsWith('/v1/auth/refresh')) return refresh
   if (pathname.endsWith('/v1/m/accessmap/graph')) return accessGraph
@@ -2654,7 +2976,7 @@ export const eventingEgressPolicy = {
     intact: true,
     unparsable: 0,
   },
-} satisfies EgressPolicyStatus
+}
 
 export const eventingEgressCompat = {
   seeded: true,
@@ -2666,4 +2988,4 @@ export const eventingEgressCompat = {
   unparsed: 0,
   authorities: [],
   still_needed: 0,
-} satisfies EgressCompatReport
+}

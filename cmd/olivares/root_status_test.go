@@ -1,23 +1,18 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
-
-	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
 func TestBareOlivaresWithNothingInstalledSaysToStart(t *testing.T) {
@@ -178,130 +173,6 @@ func TestAuditLsShowsRecentEventsNewestFirstWithoutReads(t *testing.T) {
 	}
 	if len(queries) != 2 || !strings.Contains(queries[1], "exclude_action=audit.read") || !strings.Contains(queries[1], "from=15") {
 		t.Fatalf("queries = %v, want a window before head 30 without audit.read", queries)
-	}
-}
-
-func TestABusinessFeatureIsOneSentenceWithItsOwnExitCode(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotImplemented)
-		_, _ = w.Write([]byte(`{"error":{"code":"not_implemented","message":"MCP tool pinning requires the enterprise add-on"}}`))
-	}))
-	defer srv.Close()
-	_, _, err := execSessionCLI(t, nil, append([]string{"mcp", "pins", "ls"}, sessionCreds(srv.URL)...)...)
-	if exitcode.From(err) != exitcode.Edition || err.Error() != "MCP tool pinning is a Business feature: "+pricingURL {
-		t.Fatalf("err = %v (exit %d), want the edition sentence and exit 9", err, exitcode.From(err))
-	}
-	root := newRootCmd()
-	pins, _, _ := root.Find([]string{"mcp", "pins"})
-	if pins == nil || pins.Name() != "pins" || pins.Hidden == thisEdition.addOnsLinked {
-		t.Fatalf("mcp pins must stay invocable and be hidden exactly when this build lacks the add-ons")
-	}
-}
-
-// TestSeatUtilizationSendsWhatTheRouteNeeds keeps provider selection and explicit
-// date ranges available without changing the published no-flag invocation.
-func TestSeatUtilizationSendsWhatTheRouteNeeds(t *testing.T) {
-	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.URL.RawQuery
-		_ = json.NewEncoder(w).Encode(map[string]any{"provider": "anthropic", "days": []any{}})
-	}))
-	defer srv.Close()
-	if _, _, err := execSessionCLI(t, nil, append([]string{"finops", "seats", "utilization", "--provider", "anthropic"}, sessionCreds(srv.URL)...)...); err != nil {
-		t.Fatalf("utilization: %v", err)
-	}
-	if !strings.Contains(got, "provider=anthropic") || !strings.Contains(got, "from=") || !strings.Contains(got, "to=") {
-		t.Fatalf("query = %q, want provider, from and to", got)
-	}
-	for _, tc := range []struct {
-		flags []string
-		query string
-	}{
-		{[]string{"--provider", "anthropic", "--from", "2026-09-01", "--to", "2026-09-30"}, "from=2026-09-01&provider=anthropic&to=2026-09-30"},
-		{[]string{"--from", "2026-09-01", "--to", "2026-09-30"}, "from=2026-09-01&to=2026-09-30"},
-	} {
-		got = ""
-		args := append([]string{"finops", "seats", "utilization"}, tc.flags...)
-		if _, _, err := execRoot(t, withConnect(srv.URL, args...)...); err != nil {
-			t.Fatalf("utilization %v: %v", tc.flags, err)
-		}
-		if got != tc.query {
-			t.Fatalf("utilization %v: query %q, want %q", tc.flags, got, tc.query)
-		}
-	}
-}
-
-// TestSeatUtilizationPublishedInvocation preserves 26.10.0's query-free GET
-// and lets the server's response determine the exit, without requiring new flags.
-func TestSeatUtilizationPublishedInvocation(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		status, exit int
-		body         string
-	}{
-		{"report", http.StatusOK, exitcode.OK, `{"provider":"anthropic","days":[]}`},
-		{"server refusal", http.StatusBadRequest, exitcode.Usage, `{"error":{"message":"provider required"}}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			prepareModelstackCLITest(t)
-			var requests []string
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				requests = append(requests, r.Method+" "+r.RequestURI)
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte(tc.body))
-			}))
-			defer srv.Close()
-			root := newRootCmd()
-			var stdout bytes.Buffer
-			root.SetOut(&stdout)
-			root.SetErr(io.Discard)
-			root.SetArgs(withConnect(srv.URL, "finops", "seats", "utilization"))
-			code, err := classifyOutcome(root.ExecuteC())
-			if len(requests) != 1 || requests[0] != "GET /v1/m/finops/seats/utilization" {
-				t.Fatalf("published invocation sent %v, want one query-free GET (exit %d, err %v)", requests, code, err)
-			}
-			if code != tc.exit {
-				t.Fatalf("exit %d, want published exit %d (err %v)", code, tc.exit, err)
-			}
-			if tc.exit == exitcode.OK && stdout.Len() == 0 {
-				t.Fatal("successful report printed no output")
-			}
-			if tc.exit != exitcode.OK && (err == nil || stdout.Len() != 0) {
-				t.Fatalf("server refusal: err %v, stdout %q; want an error and empty stdout", err, stdout.String())
-			}
-		})
-	}
-}
-
-// TestSeatUtilizationDefaultsAreComputedWhenItRuns: the CLI reference is generated from
-// `--help` and must be byte-stable. --from and --to defaulted to dates computed when the
-// command was built, so the page changed every day (check-cli-ref-docs, 2026-10-01).
-// The flags now default to empty in --help and the range is computed when it runs.
-func TestSeatUtilizationDefaultsAreComputedWhenItRuns(t *testing.T) {
-	root := newRootCmd()
-	cmd, _, err := root.Find([]string{"finops", "seats", "utilization"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"from", "to"} {
-		if f := cmd.Flags().Lookup(name); f == nil || f.DefValue != "" {
-			t.Fatalf("--%s declares a default of %q; a date in --help changes every day", name, f.DefValue)
-		}
-	}
-	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.URL.RawQuery
-		_ = json.NewEncoder(w).Encode(map[string]any{"provider": "anthropic", "days": []any{}})
-	}))
-	defer srv.Close()
-	if _, _, err := execSessionCLI(t, nil, append([]string{"finops", "seats", "utilization", "--provider", "anthropic"}, sessionCreds(srv.URL)...)...); err != nil {
-		t.Fatalf("utilization: %v", err)
-	}
-	today := time.Now().UTC()
-	want := "from=" + today.AddDate(0, 0, -29).Format("2006-01-02") + "&provider=anthropic&to=" + today.Format("2006-01-02")
-	if got != want {
-		t.Fatalf("query = %q, want %q", got, want)
 	}
 }
 

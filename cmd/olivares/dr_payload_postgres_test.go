@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,7 +21,7 @@ import (
 
 func TestDRBackupExcludesExactCoordinationInventory(t *testing.T) {
 	previous := version
-	version = "26.1001"
+	version = "1.10.1"
 	t.Cleanup(func() { version = previous })
 	src := newPGSplitFixture(t, "drw_payload", true)
 	dst := newPGSplitFixture(t, "drw_payload_dst", true)

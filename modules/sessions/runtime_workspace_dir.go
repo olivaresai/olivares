@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -171,13 +171,13 @@ func validateSessionWorkspaceRoot(root string, owner dirOwnerFunc) (string, erro
 	// The last component is not a link (refused above), so this resolves the
 	// components ABOVE it. A root that cannot be resolved is refused: an
 	// unresolvable path cannot be compared against anything.
-	real, err := filepath.EvalSymlinks(clean)
+	realPath, err := filepath.EvalSymlinks(clean)
 	if err != nil {
 		return "", &runErr{http.StatusServiceUnavailable,
 			"session workspace root " + clean + " could not be resolved to a real path on this node; " +
 				"name a directory whose path this service account can resolve"}
 	}
-	return real, nil
+	return realPath, nil
 }
 
 // canonicalRootOfAMissingDir resolves the existing ancestors of a root that has
@@ -424,8 +424,8 @@ func canonicalSpellingsOf(dir string) []string {
 		return nil
 	}
 	out := []string{clean}
-	if real, err := filepath.EvalSymlinks(clean); err == nil && real != clean {
-		out = append(out, real)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil && resolved != clean {
+		out = append(out, resolved)
 	}
 	return out
 }
@@ -452,7 +452,7 @@ func canonicalSpellingsOf(dir string) []string {
 // under a byte-ordering collation, which is a property of the deployment and not
 // of this code, and LIKE reads `_` and `%` — both legal in a directory name — as
 // wildcards. Neither can PROVE absence, and absence is the only answer that
-// authorises a recursive removal. So the rows are walked and compared here, up
+// authorizes a recursive removal. So the rows are walked and compared here, up
 // to a stated bound, and past that bound the answer is "not proven".
 //
 // Every registration counts, including a disabled one: a disabled workspace is
@@ -551,6 +551,8 @@ func (m *Module) removeOwnRunWorkspaceDir(ctx context.Context, tenant model.Tena
 	if !rec.Bool(colRunWorkspaceDirOwned) {
 		return runWorkspaceDirRelease{outcome: purgeNoneOfOurs}
 	}
+	// The session's own terminals end with its folder (terminal_run.go).
+	m.terminals.closeFolder(tenant, runTerminalKey(rec.String(colRunRef)), "folder_removed")
 	dir := rec.String(colRunWorkspacePath)
 	if len(canonicalSpellingsOf(dir)) == 0 {
 		// A row that claims a directory of this module's own has to name an absolute

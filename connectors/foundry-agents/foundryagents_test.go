@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package foundryagents
@@ -163,7 +163,7 @@ func setupFullARM(d *stubDoer) {
 	d.on(http.MethodGet, "/applications/appDisabled/agentDeployments", d.fixture("deployments_empty.json"))
 }
 
-func setupDataPlane(d *stubDoer) {
+func setupDataPlane(d *stubDoer) { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	d.on(http.MethodGet, "/api/projects/projA/agents", d.fixture("agents_data_page1.json"))
 	d.on(http.MethodGet, "/api/projects/projA/agents", d.fixture("agents_data_page2.json"))
 	d.on(http.MethodGet, "/api/projects/projB/agents", d.fixture("agents_value.json"))
@@ -244,11 +244,11 @@ func (s *findingSink) Emit(_ context.Context, obs model.Observation) error {
 	return nil
 }
 
-type sinkFunc func(context.Context, model.Observation) error
+type sinkFunc func(context.Context, model.Observation) error //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 
-func (f sinkFunc) Emit(ctx context.Context, obs model.Observation) error { return f(ctx, obs) }
+func (f sinkFunc) Emit(ctx context.Context, obs model.Observation) error { return f(ctx, obs) } //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 
-func assertTokenPosts(t *testing.T, d *stubDoer) {
+func assertTokenPosts(t *testing.T, d *stubDoer) { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	t.Helper()
 	var posts []recordedRequest
 	for _, c := range d.calls {
@@ -282,7 +282,7 @@ func assertTokenPosts(t *testing.T, d *stubDoer) {
 	}
 }
 
-func assertNoSecretOnGET(t *testing.T, d *stubDoer, secret string) {
+func assertNoSecretOnGET(t *testing.T, d *stubDoer, secret string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	t.Helper()
 	for _, c := range d.calls {
 		if c.Method != http.MethodGet {
@@ -294,7 +294,7 @@ func assertNoSecretOnGET(t *testing.T, d *stubDoer, secret string) {
 	}
 }
 
-func assertSawURL(t *testing.T, d *stubDoer, sub string) {
+func assertSawURL(t *testing.T, d *stubDoer, sub string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	t.Helper()
 	for _, c := range d.calls {
 		if strings.Contains(c.URL, sub) {
@@ -304,7 +304,7 @@ func assertSawURL(t *testing.T, d *stubDoer, sub string) {
 	t.Fatalf("did not see URL containing %q; calls=%+v", sub, d.calls)
 }
 
-func mustIdentity(t *testing.T, g identitysource.Graph, ref string) identitysource.Identity {
+func mustIdentity(t *testing.T, g identitysource.Graph, ref string) identitysource.Identity { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	t.Helper()
 	id, ok := g.FindIdentity(ref)
 	if !ok {
@@ -313,7 +313,7 @@ func mustIdentity(t *testing.T, g identitysource.Graph, ref string) identitysour
 	return id
 }
 
-func assertMembership(t *testing.T, g identitysource.Graph, memberRef, collectionRef string) {
+func assertMembership(t *testing.T, g identitysource.Graph, memberRef, collectionRef string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	t.Helper()
 	for _, m := range g.Memberships {
 		if m.MemberRef == memberRef && m.CollectionRef == collectionRef &&
@@ -324,7 +324,7 @@ func assertMembership(t *testing.T, g identitysource.Graph, memberRef, collectio
 	t.Fatalf("membership %q -> %q missing: %+v", memberRef, collectionRef, g.Memberships)
 }
 
-func assertNoGraphSecret(t *testing.T, g identitysource.Graph, secrets ...string) {
+func assertNoGraphSecret(t *testing.T, g identitysource.Graph, secrets ...string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	t.Helper()
 	var fields []string
 	for _, id := range g.Identities {
@@ -351,7 +351,7 @@ func assertNoGraphSecret(t *testing.T, g identitysource.Graph, secrets ...string
 	}
 }
 
-func countKind(g identitysource.Graph, kind string) int {
+func countKind(g identitysource.Graph, kind string) int { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	var n int
 	for _, id := range g.Identities {
 		if id.Kind == kind {
@@ -361,7 +361,7 @@ func countKind(g identitysource.Graph, kind string) int {
 	return n
 }
 
-func graphSequence(g identitysource.Graph) []string {
+func graphSequence(g identitysource.Graph) []string { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	out := []string{"source:" + string(g.Source)}
 	for _, c := range g.Collections {
 		out = append(out, "collection:"+c.Ref+":"+c.DisplayName)
@@ -375,7 +375,7 @@ func graphSequence(g identitysource.Graph) []string {
 	return out
 }
 
-func findingSequence(rows []model.FindingReport) []string {
+func findingSequence(rows []model.FindingReport) []string { //nolint:unused // used by enterprise overlay source-overlay/connectors/foundry-agents/foundryagents_business_test.go
 	out := make([]string, 0, len(rows))
 	for _, f := range rows {
 		out = append(out, f.Kind+":"+f.SubjectRef+":"+f.DetailHash)

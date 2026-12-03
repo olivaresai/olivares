@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -17,14 +17,14 @@
 set -uo pipefail
 SUT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-conflict-markers.sh"
 PASS=0; FAIL=0
-# ⛔ AISLAMIENTO DE ENTORNO GIT — OBLIGATORIO, y aquí no es higiene: SIN ESTO ESTA BATERÍA SE
-# AUTOENVENENA EL GATE. Medido el 2026-08-15 desde un worktree ENLAZADO, que es como corren todas
-# las sesiones paralelas: git exporta `GIT_DIR` a sus hooks, `repo()` deja de operar sobre el
-# repositorio de pruebas, `git commit` no tiene nada que hacer, su prosa se antepone a la ruta que
-# la función IMPRIME, y el `mkdir` siguiente crea un directorio dentro del árbol REAL con el
-# fixture (marcadores incluidos) dentro. `check-conflict-markers.sh`, que corre justo después en
-# el mismo `lint:conflict-markers`, lo encuentra y da DIRTY. Reproducido en los dos sentidos:
-# con la librería, cero residuo; sin ella, residuo y rc=1.
+# ⛔ GIT ENVIRONMENT ISOLATION — MANDATORY, and here it is not hygiene: WITHOUT IT THIS BATTERY
+# POISONS ITS OWN GATE. Measured on 2026-08-15 from a LINKED worktree, which is how every
+# concurrent checkout runs: git exports `GIT_DIR` to its hooks, `repo()` stops operating on the
+# test repository, `git commit` has nothing to do, its prose is prepended to the path that
+# the function PRINTS, and the following `mkdir` creates a directory inside the REAL tree with the
+# fixture (markers included) inside it. `check-conflict-markers.sh`, which runs right afterwards in
+# the same `lint:conflict-markers`, finds it and reports DIRTY. Reproduced both ways:
+# with the library, zero residue; without it, residue and rc=1.
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -156,8 +156,8 @@ else
 fi
 
 # --- CASES 9-10. THE THIRD ANSWER. Every one of these was a green in some earlier instrument.
-mkdir -p "$WORK/not-a-repo"   # un directorio REAL que no es repositorio: sin esto el gate muere
-                              # antes en el cd y el caso mide otra cosa
+mkdir -p "$WORK/not-a-repo"   # a REAL directory that is not a repository: without this the gate dies
+                              # earlier at the cd and the case measures something else
 run "$WORK/not-a-repo" 2 "a real directory that is not a repository is COULD NOT LOOK" "not the top level"
 d="$(repo subdir)" || exit 2; mkdir -p "$d/sub"
 run "$d/sub" 2 "a SUBDIRECTORY of a repo is refused, not silently graded" "not the top level"
@@ -168,7 +168,7 @@ run "$d/sub" 2 "a SUBDIRECTORY of a repo is refused, not silently graded" "not t
 # rejection, yet all 15 cases still passed with “CLEAN — 0 file(s) examined”, rc 0.
 # No case used an empty repository. Create one directly: repo() deliberately commits
 # a README and cannot supply the missing condition.
-d="$WORK/censo-vacio"; mkdir -p "$d"
+d="$WORK/empty-census"; mkdir -p "$d"
 git init -q -b main "$d" >/dev/null 2>&1 || { printf 'FIXTURE: git init failed\n' >&2; exit 2; }
 [ "$(git -C "$d" ls-files | wc -l)" -eq 0 ] || { printf 'FIXTURE: the empty repo is not empty\n' >&2; exit 2; }
 run "$d" 2 "an EMPTY census is UNVERIFIED, not a clean tree" "census that stopped working"

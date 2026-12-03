@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -35,16 +35,17 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="${OLIVARES_BIN:-$ROOT/bin/olivares}"
 PORT="${SMOKE_PORT:-8961}"
 GRPC_PORT="$((PORT + 1))"
-# ⛔ EL TRAP SE ARMA ANTES DEL PRIMER TEMPORAL (the reviewer, A-02). Estaba DESPUES en los cuatro, y
-#    un fallo entre el `mktemp` y el `trap` —medido con rc 7— dejaba los cuatro temporales
-#    vivos, sin dueño y sin nadie que los borrara. La funcion de limpieza tolera que sus
-#    variables aun no existan (todas se leen con `${VAR:-}`), asi que armarla temprano no
-#    cuesta nada y cierra la ventana entera.
+# ⛔ THE TRAP IS ARMED BEFORE THE FIRST TEMPORARY (the reviewer, A-02). It used to come AFTER in all four, and
+#    a failure between the `mktemp` and the `trap` —measured with rc 7— left all four temporaries
+#    alive, ownerless and with nobody to delete them. The cleanup function tolerates its
+#    variables not existing yet (all are read with `${VAR:-}`), so arming it early
+#    costs nothing and closes the whole window.
 cleanup() {
   [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
   [ -n "$PID" ] && wait "$PID" 2>/dev/null || true
   rm -rf "$WORK" "${BINDIR:-}" ${EXEC_TMP:+"$EXEC_TMP"}
 }
+WORK= BINDIR=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT
 
 WORK="$(mktemp -d)"
@@ -69,22 +70,22 @@ EXECDIR="$(pick_execdir)" || { echo "FAIL: no exec-able dir for the fake claude 
 BINDIR="$(mktemp -d "$EXECDIR/olivares-agentops-bin.XXXXXX")"
 
 
-# ⛔ ESTO VA DESPUES DEL `trap`, y no es orden estetico (the reviewer, A-02). El scratch se crea
-#    aqui; si se creara ANTES de que la limpieza este armada, cualquier fallo en el setup
-#    intermedio —otro `mktemp`, un `curl`— lo dejaria colgado sin dueño. La ventana era de
-#    18 a 41 lineas segun el guion. Ahora no hay ventana.
-# ⛔ EL MOTOR EXTRAE SUS PLUGINS A `$TMPDIR` Y LOS EJECUTA (`cmd/olivares/boot.go:1423`), y en estos
-#    contenedores `/tmp` esta montado noexec, asi que el `fork/exec` falla con el bit puesto y la
-#    fuente se rechaza en la recarga. Se SONDEA un directorio que ejecute —no se deduce de la ruta—
-#    y se le pasa al motor. Si ninguno ejecuta se DICE, porque el silencio aqui se lee como «no
-#    hacia falta». Detalle y alcance honesto, en la cabecera de la libreria.
+# ⛔ THIS GOES AFTER THE `trap`, and it is not aesthetic ordering (the reviewer, A-02). The scratch is created
+#    here; if it were created BEFORE the cleanup is armed, any failure in the intermediate
+#    setup —another `mktemp`, a `curl`— would leave it dangling ownerless. The window was
+#    18 to 41 lines depending on the script. Now there is no window.
+# ⛔ THE ENGINE EXTRACTS ITS PLUGINS TO `$TMPDIR` AND EXECUTES THEM (`cmd/olivares/boot.go:1423`), and in these
+#    containers `/tmp` is mounted noexec, so the `fork/exec` fails with the bit set and the
+#    source is rejected on reload. We PROBE for a directory that executes —it is not deduced from the path—
+#    and pass it to the engine. If none executes we SAY so, because silence here reads as «it
+#    was not needed». Detail and honest scope are in the library header.
 # shellcheck source=/dev/null
 . "$ROOT/scripts/lib/exec-tmpdir.sh"
-# ⛔ SE REHUSA, NO SE AVISA (the reviewer, A-01). La version anterior imprimia el aviso, vaciaba
-#    `EXEC_TMP` y ARRANCABA IGUAL con `/tmp`: es decir, el seguro no aseguraba nada — el motor
-#    volvia a extraer sus plugins donde no puede ejecutarlos y la fuente se rechazaba en la
-#    recarga, en silencio y deny-closed, que es exactamente el fallo que este guion existe para
-#    cerrar. Un control que avisa y sigue no es un control: es un comentario con `echo`.
+# ⛔ IT REFUSES, IT DOES NOT WARN (the reviewer, A-01). The previous version printed the warning, emptied
+#    `EXEC_TMP` and STARTED ANYWAY with `/tmp`: that is, the safeguard secured nothing — the
+#    engine went back to extracting its plugins where it cannot execute them and the source was rejected on
+#    reload, silently and deny-closed, which is exactly the failure this script exists to
+#    close. A control that warns and carries on is not a control: it is a comment with `echo`.
 EXEC_TMP="$(olivares_exec_tmpdir)" || {
   echo "$(basename "$0"): ⛔ CANNOT START: no temporary directory allows EXECUTION." >&2
   echo "   The engine extracts its connector plugins to \$TMPDIR and LAUNCHES them" >&2

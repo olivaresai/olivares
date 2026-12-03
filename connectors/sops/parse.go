@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package sops
@@ -147,7 +147,7 @@ func parseEncrypted(data []byte) (recips []recipient, ok bool) {
 
 // splitList splits a comma/newline-separated recipient string (age/pgp in
 // .sops.yaml) into trimmed, non-empty entries.
-func splitList(s string) []string {
+func splitList(s string) []string { //nolint:unused // used by enterprise overlay source-overlay/connectors/sops/parse_business.go
 	fields := strings.FieldsFunc(s, func(r rune) bool {
 		return r == ',' || r == '\n' || r == '\r'
 	})

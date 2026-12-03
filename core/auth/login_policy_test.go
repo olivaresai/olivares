@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -190,6 +190,7 @@ func TestFederationPosture_StoredNormalizedAndResolved(t *testing.T) {
 	in.RequireSSO = true
 	in.NetworkAllowCIDRs = []string{"10.0.0.0/8", "  192.168.0.0/16  ", ""}
 	mustPut(t, svc, auth.GlobalFederationScope, in)
+	signInThrough(t, svc) // a provider backs require-SSO once somebody signed in through it
 
 	p, err := svc.Posture(ctx)
 	if err != nil {

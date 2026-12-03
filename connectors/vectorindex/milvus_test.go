@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package vectorindex
@@ -79,20 +79,20 @@ func TestMilvusRankHonorsCandidateSetAndMapsScores(t *testing.T) {
 func TestMilvusRankUpsertsOnlyMissing(t *testing.T) {
 	var upsertedCount int
 	m, _ := newMilvus(t, func(method, path string, body map[string]any) (int, any) {
-		switch {
-		case path == "/v2/vectordb/collections/create":
+		switch path {
+		case "/v2/vectordb/collections/create":
 			return http.StatusOK, map[string]any{"code": 65535, "message": "collection already exists"}
-		case path == "/v2/vectordb/entities/get":
+		case "/v2/vectordb/entities/get":
 			return http.StatusOK, map[string]any{
 				"code": 0,
 				"data": []any{map[string]any{"id": "a"}},
 			}
-		case path == "/v2/vectordb/entities/upsert":
+		case "/v2/vectordb/entities/upsert":
 			if data, ok := body["data"].([]any); ok {
 				upsertedCount = len(data)
 			}
 			return http.StatusOK, map[string]any{"code": 0}
-		case path == "/v2/vectordb/entities/search":
+		case "/v2/vectordb/entities/search":
 			return http.StatusOK, map[string]any{
 				"code": 0,
 				"data": []any{map[string]any{"id": "a", "distance": 1.0}},
@@ -114,14 +114,14 @@ func TestMilvusRankUpsertsOnlyMissing(t *testing.T) {
 
 func TestMilvusDenyClosedOnBackendError(t *testing.T) {
 	m, _ := newMilvus(t, func(method, path string, _ map[string]any) (int, any) {
-		switch {
-		case path == "/v2/vectordb/collections/create":
+		switch path {
+		case "/v2/vectordb/collections/create":
 			return http.StatusOK, map[string]any{"code": 0}
-		case path == "/v2/vectordb/entities/get":
+		case "/v2/vectordb/entities/get":
 			return http.StatusOK, map[string]any{"code": 0, "data": []any{}}
-		case path == "/v2/vectordb/entities/upsert":
+		case "/v2/vectordb/entities/upsert":
 			return http.StatusOK, map[string]any{"code": 0}
-		case path == "/v2/vectordb/entities/search":
+		case "/v2/vectordb/entities/search":
 			return http.StatusOK, map[string]any{"code": 1, "message": "internal error"}
 		}
 		return 200, nil

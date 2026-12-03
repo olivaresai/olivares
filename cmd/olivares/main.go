@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,8 +6,9 @@
 // embedded web console and store in one artifact. It exposes `quickstart`
 // (guided secure first run), `serve` (REST + gRPC, TLS-on-by-default),
 // `license`, `audit`, `dr` (disaster-recovery backup/restore) and `version`
-// subcommands (plus a hidden web-asset diagnostic). Beta: APIs and the module
-// surface may still change before v1.
+// subcommands (plus a hidden web-asset diagnostic). The stable core contract does not
+// change within a major version; the module routes (/v1/m/) and the commands over them
+// may (docs-site reference/api-stability).
 package main
 
 import (
@@ -23,10 +24,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/release"
 	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/webui"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -52,6 +55,12 @@ func main() {
 			os.Exit(coreconfine.RunHelper(os.Args[2:]))
 		}
 		os.Exit(sessions.RunConfinementHelper(os.Args[2:]))
+	}
+	// A DNS provider that reads its credentials only from the environment or a default chain
+	// is built in this binary re-executed as the DNS-01 helper (core/secure/acme_helper.go),
+	// with an environment the engine wrote whole; it never reaches the CLI.
+	if len(os.Args) == 2 && os.Args[1] == secure.DNS01HelperArg {
+		os.Exit(secure.RunDNS01Helper())
 	}
 	handOverIfApplied()
 	os.Exit(runMain())
@@ -130,9 +139,10 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "olivares",
-		Short:       "Olivares AI — self-hosted engine for enterprise AI",
-		Long: "olivares runs and governs AI coding agents (Claude Code, Codex, Grok Build, OpenCode, Gemini CLI)\n" +
-			"on your own server: one binary for the engine, its console and this CLI.\n" +
+		Short:       "Olivares AI: self-hosted engine for enterprise AI",
+		Long: "olivares runs and manages the official AI tools (Claude Code, Codex, Antigravity, Grok Build,\n" +
+			"OpenCode, Cursor CLI and others) on your own server: one binary for the engine, its console and\n" +
+			"this CLI.\n" +
 			"Run `olivares` alone to see this installation's state and the next step.\n" +
 			"Exit codes: olivares help exit-codes\n" +
 			"Environment reference: olivares config --help",
@@ -153,7 +163,18 @@ func newRootCmd() *cobra.Command {
 	// Exit contract: a flag-parse failure is a USAGE error — carry the
 	// code so scripts can distinguish a typo from a real failure. Cobra prints
 	// the usage hint itself; the wrapper only classifies.
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		// A command this build withholds has no node, so its flags reach the group above it:
+		// its use is answered with its refusal, whatever flags it carries.
+		if path := withheldUse(cmd, cmd.Flags().Args()); path != "" {
+			return withheldCommandRefusal(path)
+		}
+		// A flag before the command words stops the command that knows none of them before it
+		// reads the words: the root for a withheld group, the group for a withheld subcommand
+		// («olivares --tenant t security drill»). The words are read from the root's invocation.
+		if path := withheldUseOfInvocation(cmd.Root()); path != "" {
+			return withheldCommandRefusal(path)
+		}
 		return exitcode.New(exitcode.Usage, err)
 	})
 	// The trailing note is not padding. Cobra renders `(default "text")` off this flag's
@@ -168,30 +189,33 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().VarP(&outputFlagValue{value: "text"}, "output", "o",
 		"global output format: text or json (report commands keep json unless -o is given)")
 	_ = root.RegisterFlagCompletionFunc("output", completeOutput)
-	root.AddCommand(newFilesCmd(), newUICmd(), newQuickstartCmd(), newFirstBootCmd(), newSetupCmd(), newConfigCmd(), newHostCmd(), newAuthCmd(), newDBCmd(), newMigrateCmd(), newVersionCmd(), newStatusCmd(), newReadyzCmd(), newDoctorCmd(), newWebUIFilesCmd(), newServeCmd(), newCollectorCmd(), newLicenseCmd(), newUpgradeCmd(), newUninstallCmd(), newReleaseCmd(), newAuditCmd(), newDDILCmd(), newDRCmd(), newOpenAPICmd(), newClaudeHookCmd(), newCodexHookCmd(), newGrokHookCmd(), newHookPEPCmd(), newKeysCmd(), newEvalsCmd(), newAgentCmd(), newSessionCmd(), newAskCmd(), newToolCmd(), newAuthLoginCmd(), newAuthLogoutCmd(), newProviderCmd(), newWorkCmd(), newMessageCmd(), newCodexCmd(), newGrokCmd(), newMCPCmd(), newThreatIntelCmd(), newHooksCmd(), newSecretsCmd(), newVaultCmd(), newSourcesCmd(), newConnectorCmd(), newSuperadminCmd(), newAdminCmd(), newEventingCmd(), newSecurityCmd(), newFindingsCmd(), newComplianceCmd(), newSupportCmd(), newCompletionCmd(root), newManCmd(), newCommandsCmd(), newFirstPartyBinsCmd(), newExtractCmd(), newPlaceInstallManifestCmd(), newTokensCmd(), newUsersCmd(), newMembersCmd(), newTenantsCmd(), newWorkspacesCmd(), newNetfolderCmd(), newGovernanceCmd(), newPolicyCmd(), newCapabilitiesCmd())
+	addCommands(root, newFilesCmd(), newUICmd(), newQuickstartCmd(), newFirstBootCmd(), newSetupCmd(), newConfigCmd(), newHostCmd(), newCertificateCmd(), newPortCmd(), newAuthCmd(), newDBCmd(), newMigrateCmd(), newVersionCmd(), newStatusCmd(), newReadyzCmd(), newDoctorCmd(), newWebUIFilesCmd(), newServeCmd(), withheldCommand("collector"), newLicenseCmd(), newUpgradeCmd(), newUninstallCmd(), newReleaseCmd(), newAuditCmd(), newDDILCmd(), newDRCmd(), newOpenAPICmd(), newClaudeHookCmd(), newCodexHookCmd(), newGrokHookCmd(), newHookPEPCmd(), newKeysCmd(), withheldCommand("evals"), newAgentCmd(), newSessionCmd(), withheldCommand("ask"), newToolCmd(), newAuthLoginCmd(), newAuthLogoutCmd(), newProviderCmd(), withheldCommand("work"), withheldCommand("message"), withheldCommand("codex"), withheldCommand("grok"), withheldCommand("mcp"), withheldCommand("threatintel"), newHooksCmd(), newSecretsCmd(), newVaultCmd(), newSourcesCmd(), newConnectorCmd(), newSuperadminCmd(), newAdminCmd(), withheldCommand("eventing"), newSecurityCmd(), withheldCommand("findings"), withheldCommand("compliance"), newSupportCmd(), newCompletionCmd(root), newManCmd(), newCommandsCmd(), newFirstPartyBinsCmd(), newExtractCmd(), newPlaceInstallManifestCmd(), newCPUFloorCmd(), newTokensCmd(), newUsersCmd(), newMembersCmd(), withheldCommand("groups"), newTenantsCmd(), newWorkspacesCmd(), withheldCommand("netfolder"), newGovernanceCmd(), newPolicyCmd(), withheldCommand("capabilities"))
+	for _, build := range optionalRootCommands {
+		root.AddCommand(build())
+	}
 	root.AddCommand(newAccountCmd(), newModulesCmd())
 	// The observe-and-report lane: one top-level command per module namespace it
 	// covers, named after the namespace so `olivares <ns>` and /v1/m/<ns>/ are the
 	// same word. Their shared transport is cmd_observeplane.go.
-	root.AddCommand(newReportingCmd(), newNotifyCmd(), newHealthCmd(), newAccessMapCmd(),
-		newObservabilityCmd(), newConsoleViewsCmd(), newAdoptionCmd(), newIdentityCmd(),
-		newInventoryCmd())
-	// The model stack (C08-02 lot 1): the model estate and its governance, the
+	addCommands(root, withheldCommand("reporting"), withheldCommand("notify"), withheldCommand("health"), withheldCommand("accessmap"),
+		newObservabilityCmd(), newConsoleViewsCmd(), withheldCommand("adoption"), newIdentityCmd(),
+		withheldCommand("inventory"))
+	// The model stack: the model estate and its governance, the
 	// gateway in front of it, and what it costs.
-	root.AddCommand(newModelsCmd(), newInferenceProxyCmd(), newFinOpsCmd())
-	// The governed-data lane (C09 lot 2): the corpus, who may reach it, and the
+	addCommands(root, withheldCommand("models"), withheldCommand("inference-proxy"), withheldCommand("finops"))
+	// The governed-data group: the corpus, who may reach it, and the
 	// admission gate the connectors and MCP servers carrying it pass through.
-	root.AddCommand(newKnowledgeCmd(), newSourceScopeCmd(), newCatalogCmd(), newSkillsCmd(), newWikiCmd())
-	// The git publication lane (J10-S3): the /v1/m/gitpublish routes as
+	addCommands(root, withheldCommand("knowledge"), withheldCommand("sourcescope"), withheldCommand("catalog"), withheldCommand("skills"), withheldCommand("wiki"))
+	// The git publication group: the /v1/m/gitpublish routes as
 	// scriptable verbs — targets, the three effects, and the intents that
 	// follow them.
 	root.AddCommand(newGitpublishCmd())
-	// The agent-execution plane (C09 lot 3): everything that runs an agent or
+	// The agent-execution plane: everything that runs an agent or
 	// governs its execution — how it is orchestrated, where it is tried out, what
 	// is recorded of it, how it is deployed, how it is attacked on purpose, how it
 	// speaks, and the Claude-managed policy and sessions behind it.
-	root.AddCommand(newOrchestrationCmd(), newSandboxCmd(), newRecordingCmd(), newDeployCmd(),
-		newRedteamCmd(), newVoiceCmd(), newClaudePolicyCmd(), newClaudeAgentsCmd())
+	addCommands(root, newOrchestrationCmd(), withheldCommand("sandbox"), withheldCommand("recording"), withheldCommand("deploy"),
+		withheldCommand("redteam"), withheldCommand("voice"), withheldCommand("claude-policy"), newClaudeAgentsCmd())
 	// Enterprise-only top-level commands (`enterprise enable/disable/status/promote`).
 	// The default (AGPL) build adds none — it has no rootCommands port, so the
 	// community binary never links the activation writer;
@@ -206,6 +230,8 @@ func newRootCmd() *cobra.Command {
 	// 0 — `olivares agent typo` was indistinguishable from success to `set -e`.
 	enforceSubcommandContract(root)
 	enforcePositiveLimits(root)
+	// Every secret-bearing flag keeps its argv form and says once that it leaks.
+	enforceSecretArgvNotices(root)
 	// After the stubs exist, so every RunE (theirs included) answers a Business
 	// capability the same way.
 	installEditionAnswers(root)
@@ -219,31 +245,27 @@ func newRootCmd() *cobra.Command {
 
 // commandGroups maps every VISIBLE top-level command to its help group:
 // with ~30 commands a flat "Available Commands" list buries the daily verbs.
-// cmd_help_completeness_test enforces the map stays total, so a new visible
-// command cannot land ungrouped.
+// TestEveryVisibleCommandIsGrouped enforces the map stays total, so a new visible
+// command cannot land ungrouped, and TestCadaGrupoDeAyudaNombraUnComandoQueExiste that
+// every key is a command this build registers. The commands the Community export
+// withholds (edition_withheld_cmds.go) take their group where their files are: a
+// file withheld with them adds it, as cmd_reach.go adds reach's.
 var commandGroups = map[string]string{
 	"files": "manage",
-	// The stable CLI of 26.10.1 (ARCH TARGET §11: setup/auth, users and workspaces, tools,
-	// accounts, sessions, approvals, policies, MCP servers, audit, license), then running the
-	// engine. Everything else works and may still change: it is listed as beta. Nothing here
-	// is removed; a command that is internal or does not work yet is hidden instead.
+	// Start here and Manage hold the commands over the stable contract (setup/auth, users and
+	// workspaces, tools, accounts, sessions, approvals, policies, MCP servers, audit, license,
+	// publishing), then running the engine. The commands over the other module routes, which the
+	// API stability contract lets change within the major version, are listed under Modules,
+	// whose group keeps the ID "beta": the licensed build places its own commands by that ID.
+	// Nothing here is removed; a command that is internal is hidden instead.
 	"account": "manage",
 	"modules": "manage",
-	"skills":  "beta",
-	"wiki":    "start",
-	"ask":     "start",
 	"ui":      "start", "quickstart": "start", "login": "start", "tool": "start", "session": "start", "status": "start", "doctor": "start",
-	"auth": "manage", "logout": "manage", "users": "manage", "members": "manage", "tenants": "manage", "workspaces": "manage", "tokens": "manage", "provider": "manage", "mcp": "manage", "audit": "manage", "license": "manage", "agent": "manage",
-	"serve": "engine", "setup": "engine", "config": "engine", "db": "engine", "migrate": "engine", "first-boot": "engine", "readyz": "engine", "keys": "engine", "dr": "engine", "support": "engine", "upgrade": "engine", "uninstall": "engine", "version": "engine", "completion": "engine", "superadmin": "engine", "admin": "engine", "openapi": "engine", "netfolder": "engine", "host": "engine",
-	"connector": "beta", "collector": "beta", "codex": "beta", "grok": "beta", "eventing": "beta", "sources": "beta",
-	"secrets": "beta", "work": "beta", "message": "beta", "hookpep": "beta", "claude-hook": "beta", "codex-hook": "beta",
-	"grok-hook": "beta", "hooks": "beta", "evals": "beta", "ddil": "beta", "compliance": "beta", "models": "beta",
-	"inference-proxy": "beta", "finops": "beta", "security": "beta", "findings": "beta", "threatintel": "beta", "orchestration": "beta",
-	"sandbox": "beta", "deploy": "beta", "recording": "beta", "voice": "beta", "claude-policy": "beta", "claude-agents": "beta",
-	"redteam": "beta", "reporting": "beta", "health": "beta", "observability": "beta", "adoption": "beta", "inventory": "beta",
-	"consoleviews": "beta", "accessmap": "beta", "identity": "beta", "notify": "beta", "knowledge": "beta",
-	"sourcescope": "beta", "catalog": "beta", "governance": "beta", "policy": "beta", "capabilities": "beta",
-	"gitpublish": "beta", "vault": "beta",
+	"auth": "manage", "gitpublish": "manage", "logout": "manage", "users": "manage", "members": "manage", "tenants": "manage", "workspaces": "manage", "tokens": "manage", "provider": "manage", "audit": "manage", "license": "manage", "agent": "manage",
+	"serve": "engine", "setup": "engine", "config": "engine", "db": "engine", "migrate": "engine", "first-boot": "engine", "readyz": "engine", "keys": "engine", "dr": "engine", "support": "engine", "upgrade": "engine", "uninstall": "engine", "version": "engine", "completion": "engine", "superadmin": "engine", "admin": "engine", "openapi": "engine", "host": "engine", "certificate": "engine", "port": "engine",
+	"connector": "beta", "sources": "beta", "secrets": "beta", "hookpep": "beta", "claude-hook": "beta", "codex-hook": "beta",
+	"grok-hook": "beta", "hooks": "beta", "ddil": "beta", "security": "beta", "orchestration": "beta", "claude-agents": "beta",
+	"observability": "beta", "consoleviews": "beta", "identity": "beta", "governance": "beta", "policy": "beta", "vault": "beta",
 }
 
 // addOnOnlyCommands are the top-level groups whose every verb answers
@@ -318,7 +340,9 @@ func groupRootCommands(root *cobra.Command) {
 		&cobra.Group{ID: "start", Title: "Start here:"},
 		&cobra.Group{ID: "manage", Title: "Manage:"},
 		&cobra.Group{ID: "engine", Title: "Run the engine:"},
-		&cobra.Group{ID: "beta", Title: "Beta (works; may change before it is stable):"},
+		// The ID stays "beta" (the licensed build's commands name it); the title says what the API
+		// stability contract says of these commands: their module routes may change.
+		&cobra.Group{ID: "beta", Title: "Modules (their options may still change):"},
 	)
 	root.SetHelpCommandGroupID("engine")
 	for _, c := range root.Commands() {
@@ -349,9 +373,11 @@ func newExitCodesTopic() *cobra.Command {
 			"     that merely has optional capabilities unconfigured exits 0 and\n" +
 			"     names them; `security check` on an affected version)\n" +
 			"  8  indeterminate — the answer could not be established (`security\n" +
-			"     check` on a build that declares no version). NOT a clean result:\n" +
-			"     treat it as unanswered, not as safe\n" +
-			"  9  a Business feature that this build or this engine does not have\n" +
+			"     check` on a build that declares no version; `audit verify\n" +
+			"     --strict` on a ledger no signed checkpoint attests yet). NOT a\n" +
+			"     clean result: treat it as unanswered, not as safe\n" +
+			"  9  a feature of Olivares AI Engineer or Olivares AI Business that this build\n" +
+			"     or its license does not include\n" +
 			" 10  session --wait: turn or session failed\n" +
 			" 11  session --wait: waiting for approval\n" +
 			" 12  session --wait: run timed out\n" +
@@ -369,7 +395,8 @@ func newVersionCmd() *cobra.Command {
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "version",
 		Short:       "Print the olivares version, build metadata and FIPS 140-3 mode",
-		Long: "version prints the binary's semantic version, its edition (Community or Business; a Business\n" +
+		Long: "version prints the binary's semantic version, its build (Olivares AI Community, or Olivares AI Business\n" +
+			"for the licensed build that an Olivares AI Engineer or Olivares AI Business license activates; the licensed\n" +
 			"build adds this host's license state, as the offline `license status` reports it), git commit,\n" +
 			"build date, OS/arch and Go runtime, its FIPS 140-3 mode (self-reported, not a validation claim), and the origins +\n" +
 			"fingerprints of the independent license and OTA verification keys compiled into it.",
@@ -397,8 +424,9 @@ func newVersionCmd() *cobra.Command {
 			if fp := release.KeyFingerprint(); fp != "" {
 				otaKey += "/" + fp
 			}
+			build := runningBuildInfo()
 			info := versionOutput{
-				Version: version, Commit: commit, Date: date, OS: runtime.GOOS, Arch: runtime.GOARCH,
+				Version: version, Commit: build.Commit, Date: build.Date, OS: build.OS, Arch: build.Arch,
 				Go: runtime.Version(), FIPS: fips, Module: fips140.Version(), LicenseKey: licKey, OTAKey: otaKey,
 				Edition: thisEdition.name,
 			}
@@ -417,6 +445,12 @@ func newVersionCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// runningBuildInfo is shared by CLI version and the live server-info projection.
+// It reports stamped identity and platform, never release-signature verification.
+func runningBuildInfo() *api.BuildInfo {
+	return &api.BuildInfo{Commit: commit, Date: date, OS: runtime.GOOS, Arch: runtime.GOARCH}
 }
 
 type versionOutput struct {

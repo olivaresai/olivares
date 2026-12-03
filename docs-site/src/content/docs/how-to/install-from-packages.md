@@ -2,41 +2,30 @@
 title: Install from a package
 description: >-
   Install Olivares AI from the .deb, .rpm or .apk on a hardened Linux host: verify the
-  release before you trust it, run it under the packaged systemd unit or, on default
-  Alpine, in the foreground, take your first source, and upgrade — online, pinned, or fully
+  release before you trust it, run it under the packaged systemd unit or, on Alpine,
+  under OpenRC, take your first source, and upgrade: online, pinned, or fully
   air-gapped.
 draft: false
 ---
 
-The next release is <!-- release -->`0.9`<!-- /release -->; its GitHub release is not published yet. The commands below describe the planned artifacts. Build from source until publication, then verify each artifact before use. See <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release --> for the observed publication state.
+Olivares AI <!-- release -->`1.0.0`<!-- /release --> ships `.deb`, `.rpm`, and `.apk` packages for `linux/amd64` and `linux/arm64`. Verify each package against the signed `checksums.txt` manifest before installing it.
 
 :::note[Published package names]
-The Olivares <!-- release -->0.9<!-- /release --> GitHub release publishes `.deb`, `.rpm` and `.apk` assets for both `amd64`
+The Olivares AI <!-- release -->1.0.0<!-- /release --> GitHub release publishes `.deb`, `.rpm` and `.apk` assets for both `amd64`
 and `arm64`, with `checksums.txt`, `checksums.txt.sig` and `checksums.txt.pem`. The
 commands below use the literal `amd64` names from that release; replace `amd64` with
-`arm64` on a 64-bit ARM host. Install from those verified release assets. Repository
-metadata producers in a source tree are not installation instructions for this guide.
+`arm64` on a 64-bit ARM host.
 
-**Installer qualification.** What CI qualifies is the verified **shell installer** and
-its service/doctor contract, not `dpkg`, `rpm` or `apk`: the matrix
-runs in Debian stable, Ubuntu 24.04 LTS,
-Fedora, openSUSE Leap and Alpine container userlands and on a hosted macOS 14 runner,
-using an unsigned archive built from the PR head on pull requests. On release
-publication or manual dispatch it also verifies and installs the published tag,
-and fails as unmeasurable when that release cannot be reached rather than counting
-a dry-run as coverage. That matrix does not certify native package-manager installation.
-The native package lifecycle of packages built from this source — install, start, restart,
-upgrade of a running OpenRC service and removal — has been exercised locally in a
-disposable Alpine guest; that is evidence for this tree, not a signed, hosted or
-preproduction qualification, which remains pending.
+**Installer qualification.** When a release is published, CI installs it with the verified
+shell installer (`install.sh`) and runs its service and doctor checks in Debian stable,
+Ubuntu 24.04 LTS, Fedora, openSUSE Leap and Alpine container userlands and on macOS 14.
+That qualification does not certify native package-manager installation: installing a
+package file with `apt`, `dnf`, `zypper`, `pacman` or `apk`, as this guide does, is not part of it.
 
-**Proposed package repositories (not a live install surface).** The source tree
-contains deterministic apt, rpm-md and APK repository producers, a signed-index verifier,
-a clean-client qualification and a staged publication workflow whose dispatch stays inert
-until a reviewer approves it. **No package-repository URL is live**, no DNS name is
-delegated and no production repository-signing key is provisioned. Until the first
-publication, keep using the verified release assets below; the
-[apt and dnf commands](#from-the-package-repository-apt-and-dnf) apply from that publication on.
+**The package repository.** `packages.olivares.ai` is the apt and dnf repository for Olivares AI
+releases, and [Upgrading](#from-the-package-repository-apt-and-dnf) shows how to add it to a host.
+If the repository does not offer <!-- release -->`1.0.0`<!-- /release --> to your host yet,
+install from the verified release assets below.
 :::
 
 This is the path for a normal Linux host where you want the engine as a service, not in a
@@ -47,7 +36,7 @@ which this page links back to at the upgrade step.
 
 ## 1. Verify the release before you trust it
 
-For a security product the build pipeline is part of the trust model, so nothing here asks
+Because Olivares AI runs on your hosts, the build pipeline is part of the trust model, so nothing here asks
 you to take the download on faith. Put the package, `checksums.txt` and the signature in one
 directory and run the verifier **from that directory**:
 
@@ -71,8 +60,8 @@ image instead is [Verify what you downloaded](/how-to/verify-a-release/).
 
 The three package formats carry the binary at `/usr/bin/olivares`, a commented
 environment file at `/etc/olivares/olivares.env` (marked `config|noreplace`, so your edits
-survive an upgrade), the data directory `/var/lib/olivares`, and the licence texts —
-`LICENSE`, `NOTICE`, `LICENSING.md`, `DISCLAIMER.md` — under `/usr/share/doc/olivares/`.
+survive an upgrade), the data directory `/var/lib/olivares`, and the license texts (
+`LICENSE`, `NOTICE`, `LICENSING.md`, `DISCLAIMER.md`) under `/usr/share/doc/olivares/`.
 `.deb` and `.rpm` ship the hardened **systemd** unit at
 `/usr/lib/systemd/system/olivares.service`. The `.apk` puts an executable **OpenRC** unit at
 `/etc/init.d/olivares`, with an explicit `package-init` stamp so hooks do not guess from host
@@ -82,25 +71,42 @@ survive an upgrade), the data directory `/var/lib/olivares`, and the licence tex
 <!-- release -->
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i olivares_0.9_linux_amd64.deb
+sudo apt-get update
+sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
 
-# RHEL / Fedora / SUSE
-sudo rpm -Uvh olivares_0.9_linux_amd64.rpm
+# RHEL / AlmaLinux / Fedora (SUSE: sudo zypper install ./olivares_1.0.0_linux_amd64.rpm)
+# With the SELinux policy package the rpm requires on a host with SELinux's targeted policy
+sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+
+# Arch Linux (amd64 only; start the service as shown below)
+sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst
 
 # Alpine
-sudo apk add --allow-untrusted olivares_0.9_linux_amd64.apk
+sudo apk add --allow-untrusted olivares_1.0.0_linux_amd64.apk
 ```
 <!-- /release -->
+
+The Arch Linux package is published for `amd64` only and is not in the Arch repositories or on the AUR. It
+carries the same binary and the systemd unit at `/usr/lib/systemd/system/olivares.service`, creates
+`/etc/olivares/olivares.env` from the example it ships when there is none, depends on `git` and `passt`, and
+never starts the service.
 
 Installing **creates the system user and group `olivares`** (with `/usr/sbin/nologin` as
 its shell and `/var/lib/olivares` as its home), creates `/var/lib/olivares` mode `0750`
 owned by that user, and creates `/etc/olivares`. systemd packages reload systemd when
-`systemctl` is present; OpenRC packages do not enable or start the service. It does
-**not** start anything — see [what the package does not do](#8-what-the-package-does-not-do).
+`systemctl` is present. A new `.deb` or `.rpm` install on a running systemd host also enables
+and starts the service, so it answers at once, and prints the address to open from another
+machine, the SHA-256 of the server's certificate authority and the command that mints the one-time
+setup token. It starts nothing in a chroot, a container build or an installer, where the unit is
+masked, or on an OpenRC `.apk`, which never enables or starts the service. An upgrade restarts a service
+that was running, after a pre-migration snapshot, and leaves a stopped one stopped. See also
+[what the package does not do](#8-what-the-package-does-not-do).
 
 ### Start the engine
 
-On Debian/Ubuntu and RHEL/Fedora/SUSE:
+On Debian/Ubuntu and RHEL/Fedora/SUSE, a new install on a running systemd host has already started
+the service: `systemctl status olivares` shows it. Where the package did not start it (the cases above),
+and on Arch Linux, whose package never enables or starts the service:
 
 ```bash
 sudo systemctl enable --now olivares
@@ -114,32 +120,66 @@ sudo rc-service olivares start
 sudo rc-update add olivares default
 ```
 
-The first-boot token is in `/var/log/olivares.log` (and `logread` if syslogd is
-running). Extra flags in
+On a systemd package the one-time setup token is in no log and not in the journal: mint it on
+your terminal, as root, with `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`.
+The same command mints a new one while no administrator exists. On OpenRC, the first start writes the token
+to `/var/log/olivares.log`, which only root and the `olivares` account read (0640):
+`sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`. Extra flags in
 `OLIVARES_EXTRA_ARGS` are appended with globbing disabled and split on spaces;
 nested quoting is not interpreted, and the env file is not sourced as shell.
 
-On the **previously published Alpine** package, `systemctl` is absent and that `.apk` has no OpenRC
-unit. Start the engine as the service user; the first-boot token is printed on stdout:
+### Open the ports on a host firewall
+
+The service listens on every interface: port 8443 for the console and the API, and port 8444 for the gRPC
+listener that collectors use. The package opens nothing in a host firewall. On a host that runs firewalld,
+the default of an AlmaLinux, RHEL and Fedora Server install, the console stays unreachable from another
+machine until you open the ports. The `.deb` and `.rpm` ship a firewalld service named `olivares`
+(`/usr/lib/firewalld/services/olivares.xml`, 8443/tcp and 8444/tcp):
 
 ```bash
-sudo -u olivares olivares serve --data-dir=/var/lib/olivares \
-  --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h
+sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
 ```
+
+On a host that runs ufw, the `.deb` ships an application profile named «Olivares AI»
+(`/etc/ufw/applications.d/olivares`, 8443,8444/tcp):
+
+```bash
+sudo ufw allow 'Olivares AI'
+```
+
+The install message of a new install prints the matching command when firewalld or ufw is running and
+admits neither. `olivares doctor` has a check named `host-firewall` (not required): it warns when the host
+firewall keeps the ports closed and gives the command, reports `unknown` when it cannot read the
+firewall without root (run `sudo olivares doctor`), and is `not_applicable` when the listeners are on
+loopback only. Browsers need only 8443.
 
 ## 3. The hardened systemd unit
 
-The packaged systemd unit runs the engine as the unprivileged `olivares` user with an empty
-capability bounding set — it holds no capabilities at all, ambient or bounding — and
-`NoNewPrivileges=true`, so nothing it launches can gain any. On top of that it carries
+The packaged systemd unit runs the engine as the unprivileged `olivares` user with one
+capability, the one that lets the console listen on a port below 1024 such as 443
+(`olivares port set 443`): `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` and
+`AmbientCapabilities=CAP_NET_BIND_SERVICE`. The engine keeps it for its own listeners and
+takes it out of what it passes on when it starts, so a person's shell, an agent tool or git
+holds no capability at all, and `NoNewPrivileges=true` keeps anything it launches from
+gaining one. On top of that it carries
 `ProtectSystem=full` (`/usr`, `/boot`, `/efi` and `/etc` are read-only),
-`PrivateDevices=true`, `ProtectClock=true`, `ProtectKernelTunables=true`,
-`ProtectKernelModules=true`, `ProtectKernelLogs=true`, `ProtectControlGroups=true`,
-`RestrictNamespaces=user net mnt` (a session gets its own user and network namespace, and
+`PrivateDevices=true`, `ProtectClock=true`, `ProtectKernelModules=true`,
+`ProtectControlGroups=true`, `ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`,
+`RestrictNamespaces=user net mnt pid ipc` (a session gets its own user and network namespace,
 the helper that keeps a folder's Git hooks and configuration read-only gets its own mount
-namespace, where the syscall filter allows `mount`; every other namespace type is denied), `RestrictSUIDSGID=true`, `RestrictRealtime=true`,
+namespace, where the syscall filter allows `mount`, and on a server of two or more people
+every session also gets its own PID and IPC namespace, where it sees only its own processes;
+every other namespace type is denied), `RestrictSUIDSGID=true`, `RestrictRealtime=true`,
 `LockPersonality=true`, `SystemCallArchitectures=native`, a `@system-service` syscall
-filter that additionally drops `@privileged` and `@resources`, and `UMask=0027`.
+filter that drops `@privileged` and `@resources` and then admits by name what the session helper and a person's own tools need (`capset`, `mount`, `setpriority`, the `chown` and `setuid` families, `setgroups`, `setrlimit`, `sched_setaffinity` and `ioprio_set`; the kernel still refuses each use that needs a capability, which the engine never passes on), and `UMask=0027`.
+
+The unit sets neither `ProtectKernelTunables=` nor `ProtectKernelLogs=`. Each of them covers
+entries of `/proc`, and the kernel then refuses a session a `/proc` of its own, so no session
+starts on a server of two or more people. What the two lines gave outside `/proc` stays:
+`/sys/fs/bpf`, `/sys/kernel/debug` and `/sys/kernel/tracing` stay read-only, the unit has no
+`/dev/kmsg`, and its syscall filter has no `syslog`.
+[SECURITY.md](https://github.com/olivaresai/olivares/blob/main/SECURITY.md) has the
+measurement.
 
 The unit does **not** hide home or temporary directories, and it allows executable memory:
 it sets `ProtectHome=false`, `PrivateTmp=false` and `MemoryDenyWriteExecute=false`. The
@@ -152,26 +192,32 @@ or the engine account's own credentials. Node/V8 agent and MCP runtimes need exe
 JIT memory, which is why `MemoryDenyWriteExecute=false`. On a kernel without Landlock the
 engine refuses to start sessions; `olivares doctor` names the cause.
 
-26.10.0<!-- release-fixed --> shipped a stricter unit: the whole file system read-only except the data directory,
-homes hidden, a private `/tmp` and no writable executable memory. 26.10.1<!-- release-fixed --> relaxed it to the
-values above. You can add any of those settings back in a drop-in (`systemctl edit
-olivares`). Session folders under homes or `/tmp` and JIT-based tools then stop working, and
+A drop-in (`systemctl edit olivares`) can make the unit stricter:
+
+```ini
+[Service]
+# ProtectSystem=strict: the whole file system read-only except the data directory
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryDenyWriteExecute=true
+```
+
+Session folders under homes or `/tmp` and JIT-based tools then stop working, and
 with a read-only file system every session folder outside the data directory needs its own
 `ReadWritePaths=` line.
 
-On default Alpine those systemd directives do not apply to a **previously published**
-`.apk`, because that payload's systemd unit is not running. `.apk` packages built from
-this source run under OpenRC instead: they use the `olivares` account, write the
-first-boot token to `/var/log/olivares.log`, and do not implement systemd
-sandbox directives.
+On Alpine those systemd directives do not apply: the `.apk` runs under OpenRC. It uses
+the `olivares` account, writes the first-boot token to `/var/log/olivares.log`, and does
+not implement systemd sandbox directives.
 
-**The listeners accept connections from the network by default** — `--listen=:8443` for
+**The listeners accept connections from the network by default**: `--listen=:8443` for
 HTTP (REST plus the embedded console) and `--grpc-listen=:8444` for gRPC, the dual-stack
 wildcard. This is a server, and what protects it is TLS on, no default credentials and a
 single-use setup token. Restrict it deliberately with
 `OLIVARES_EXTRA_ARGS=--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444` in
-`/etc/olivares/olivares.env` — those flags are appended after the unit's own and the later
-flag wins — and front the result with your own TLS termination for a certificate browsers
+`/etc/olivares/olivares.env` (those flags are appended after the unit's own and the later
+flag wins) and front the result with your own TLS termination for a certificate browsers
 trust. For IPv6 loopback use `--listen=[::1]:8443`.
 
 ### Executable scratch mount
@@ -235,10 +281,13 @@ default credentials; it points you at the embedded console to create your first
 administrator with a **one-time token**.
 
 Running under the packaged systemd unit you are already serving, so you do not run
-`quickstart` — **the first-boot setup token is printed to the journal**:
+`quickstart`. The engine's output there is the journal, which other accounts than root can
+read (the `adm` and `wheel` groups), so **the journal never shows the setup token**: its
+first-start panel names the command that mints one. Run it as root, on your terminal; it prints
+the token once:
 
 ```bash
-journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
 If you started `serve` in the foreground (default Alpine), the same banner is on stdout.
@@ -249,6 +298,23 @@ first start), present that token, and create the administrator. The token is sin
 On a workstation, to look around without installing a service, `olivares quickstart` does
 the same thing in the foreground with `--listen`/`--grpc-listen`/`--data-dir` if you need
 to move it off the defaults.
+
+### The CLI on the server
+
+The service's own account owns `/var/lib/olivares` and needs no sign-in: its commands reach
+the engine as the local operator, also with `--server` naming the server's own address.
+Root and the other administrators sign in once; `olivares login` with no flags finds the
+packaged engine. After the server has a name and a certificate for it (the server's own
+authority or the company's, set in Settings › Server address), the CLI still dials the
+engine on this host and checks the certificate as that name. An account with a second
+factor is asked for its authenticator code; a script passes it, or one of the account's
+recovery codes, with `--totp-code-file` (`-` reads standard input).
+
+```bash
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo olivares login
+olivares login --email it@example.com --password-file ./pw --totp-code-file -
+```
 
 ## 5. Your first source: pgAudit
 
@@ -287,24 +353,24 @@ Three things the command line above is not padding:
   to; without it the command refuses rather than guessing an owner for your audit data.
 - **`--actor` and `--reason` are required by `set`, and only by `set`.** A privileged offline
   operation has to record who did it and why. `validate` needs neither, because it writes
-  nothing — the asymmetry is the point.
+  nothing: the asymmetry is the point.
 - **`format` defaults to `csvlog` and `follow` to `true`**, so a standard pgAudit deployment
   needs neither.
 
 Applying prints what changed, field by field, and tells you how to make a **running** engine
-pick it up without a restart — `POST /v1/console/runtime/reload`, or a `SIGHUP`. Under the
+pick it up without a restart: `POST /v1/console/runtime/reload`, or a `SIGHUP`. Under the
 packaged systemd unit that is `sudo systemctl reload olivares`. If you started `serve` in
 the foreground, send `SIGHUP` to that process.
 
 The service user needs read access to that log file; on most distributions that means adding
-`olivares` to the `adm` or `postgres` group — a deliberate grant you make, not something the
+`olivares` to the `adm` or `postgres` group: a deliberate grant you make, not something the
 package does for you.
 
 ## 6. Upgrading
 
 ### From the package repository (apt and dnf)
 
-A host that adds the repository takes each Olivares release with the operating system's own
+A host that adds the repository takes each Olivares AI release with the operating system's own
 updates. `apt` verifies the signed repository metadata, which carries the hash of every package;
 `dnf` verifies that metadata and the signature of each package. The repository carries `amd64`
 and `arm64` for apt and `x86_64` and `aarch64` for dnf. For apt the file you download names the
@@ -340,14 +406,16 @@ every repository on the host that checks signatures, and under `/var/cache/dnf`;
 does not remove them. The repository file you installed names the stored key file and no address,
 so a later `dnf upgrade`, with or without `-y`, and `dnf-automatic` never ask the repository for a
 key: metadata signed by another key is refused. To move to a new key, compare its fingerprint and
-replace that file yourself. After that, `sudo apt-get update && sudo apt-get upgrade` and
-`sudo dnf upgrade` move the host to the newest release, and `dnf-automatic` does it on a schedule.
-`unattended-upgrades` takes only the origins you allow; add Olivares, bound to its address, with a
+replace that file yourself. After that, `sudo apt-get update && sudo apt-get install --only-upgrade olivares`
+and `sudo dnf upgrade` move the host to the newest release, and `dnf-automatic` does it on a schedule.
+Use that apt command, not `apt-get upgrade`: when a release adds a dependency (git, since 1.0),
+`apt-get upgrade` keeps it back and the host stays on the old version.
+`unattended-upgrades` takes only the origins you allow; add Olivares AI, bound to its address, with a
 drop-in:
 
 ```text
 // /etc/apt/apt.conf.d/52olivares
-Unattended-Upgrade::Origins-Pattern { "origin=Olivares.AI,suite=stable,site=packages.olivares.ai"; };
+Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=packages.olivares.ai"; };
 ```
 
 Use one updater per host. A host installed from a package or from the repository updates with
@@ -376,18 +444,18 @@ that file.
 
 Three flags matter to `--check` and to a `--target` run:
 
-- **`--endpoint`** — take updates from a GitHub repository you control rather than the
+- **`--endpoint`**: take updates from a GitHub repository you control rather than the
   default. This is the escape hatch for a mirror or a fork.
-- **`--bundle`** — Offline installation requires Enterprise. Community verifies a bundle with `--bundle --check` without reading a license or installing it.
-- **`--install-timer`** — emit an **opt-in systemd** timer and service that check for updates
+- **`--bundle`**: Offline installation requires Olivares AI Enterprise. Olivares AI Community verifies a bundle with `--bundle --check` without reading a license or installing it.
+- **`--install-timer`**: emit an **opt-in systemd** timer and service that check for updates
   on a schedule. Nothing installs this for you; see
   [what the package does not do](#8-what-the-package-does-not-do). It is a systemd generator.
   On a package install it refuses: `/usr/bin/olivares` belongs to the package manager, so
-  `--install-timer` exits 2 and writes no unit. Upgrade with the package manager (on the Olivares
+  `--install-timer` exits 2 and writes no unit. Upgrade with the package manager (on the Olivares AI
   appliance, `systemctl start olivares-appliance-update.service`).
 
 Note that the staging and the exec-probe happen **in the install directory, next to the
-target — not in `/tmp`**, so the `noexec` mount discussed [above](#executable-scratch-mount)
+target, not in `/tmp`**, so the `noexec` mount discussed [above](#executable-scratch-mount)
 does not break an upgrade. A `noexec` mount on the **install** directory is a different
 matter and makes the installed version unmeasurable; that case, the release channels, staged
 rollout and rolling back are [Upgrade and roll back](/how-to/upgrade-and-rollback/).
@@ -408,42 +476,42 @@ Preserve is the package-removal policy: it retains configuration, data, logs, ke
 their service identity. On systemd packages the removal hook runs `--preserve`. On OpenRC
 `.apk` packages built from this source the hook stops the service if it is active, removes
 the default runlevel entry without failing if it was never enabled, validates the complete
-manifest with `--plan`, and lets apk remove package-owned files. Previously published Alpine
-packages validated with `--plan` only, because that payload had no OpenRC unit to stop.
+manifest with `--plan`, and lets apk remove package-owned files.
 Run `--purge` before removing the package only when erasure is the intent. It requires
 confirmation and deletes only indexed paths.
 
-For an estate move, create an `olivares dr backup` first, install the destination and run
+For an estate move, create a backup first with `sudo olivares dr backup` (the data directory belongs to the service account), install the destination and run
 `olivares dr restore` there. Current bundles use `hmac-sha256-kek-v1` to authenticate the
 manifest and every payload under your KEK. A newer-engine export is refused before writes;
-a separately authenticated pre-v26.9 bundle needs `--allow-legacy-unsigned` explicitly.
+a separately authenticated bundle without the keyed manifest signature needs `--allow-legacy-unsigned` explicitly.
 The [backup and restore guide](/how-to/backup-and-restore/) covers KEK custody and the
 post-import continuity proof.
 
 ## 8. What the package does not do
 
-Stated plainly, because a security product that is vague here does not deserve the install:
+Stated plainly, because software that is vague here does not deserve the install:
 
 - **It does not add a repository.** Nothing is written to `/etc/apt/sources.list.d`,
   `/etc/yum.repos.d` or `/etc/apk/repositories`. You installed one file; only that file was
   installed. Upgrades are yours to trigger: by a new package, or by adding the
   [package repository](#from-the-package-repository-apt-and-dnf) yourself;
   `olivares upgrade` refuses to replace a package-owned binary.
-- **It does not start or enable the service.** systemd packages reload systemd when
-  `systemctl` is present and print `systemctl enable --now`. OpenRC packages print
-  `rc-service olivares start` and do not `rc-update add`. Starting remains your decision.
-  An upgrade of an already-running OpenRC service stops it, replaces files, and starts it
-  again; an inactive service stays inactive.
-- **Verifying a licence never calls anyone. Downloading what you paid for does.** Licence
+- **It starts the service only on a new `.deb` or `.rpm` install on a running systemd host.**
+  There it enables and starts the service. Where systemd is not running (a chroot, a container
+  build, an installer), where the unit is masked, and on every other package, it starts nothing and
+  prints `systemctl enable --now olivares` (`rc-service olivares start` on OpenRC, which it does not
+  `rc-update add`; the Arch Linux package never enables or starts the service). An upgrade restarts a service that was
+  running; an inactive service stays inactive.
+- **Verifying a license never calls anyone. Downloading what you paid for does.** License
   validation in the open build is offline Ed25519, there is no remote kill switch, and no
-  licence key gates or degrades that build — the AGPL build is the whole platform.
-  There is **no mandatory telemetry and no control-plane egress by default: what crosses
-  your perimeter is what you configure to cross it** — calls to your model APIs, the
+  license key gates or degrades that build. The AGPL build is Olivares AI Community.
+  There is **no mandatory telemetry and no outbound calls to Olivares AI by default: what crosses
+  your perimeter is what you configure to cross it**: calls to your model APIs, the
   SIEM/webhook outputs you wire, an external embedding provider if you provision one, and
   any source a connector polls (its `addr`, `base_url` or `endpoint`) at the interval you set.
-- **But `olivares upgrade` does make a network call, deliberately, when you run it** —
+- **But `olivares upgrade` does make a network call, deliberately, when you run it**,
   that is the point of an update check, and `--check` shows you the plan before anything
-  moves. The honest form of the promise is: *verifying a licence never calls anyone;
+  moves. The promise is: *verifying a license never calls anyone;
   downloading what you paid for does.* Use `--bundle` if you want the update path to make
   no call either.
 - **It opens a port to the network.** The unit binds every interface until you restrict
@@ -451,9 +519,9 @@ Stated plainly, because a security product that is vague here does not deserve t
 
 ## See also
 
-- [Verify what you downloaded](/how-to/verify-a-release/) — the full verification path
-- [Upgrade and roll back](/how-to/upgrade-and-rollback/) — channels, staged rollout, rollback
-- [Harden a deployment](/how-to/security-hardening/) — beyond what the unit already does
+- [Verify what you downloaded](/how-to/verify-a-release/): the full verification path
+- [Upgrade and roll back](/how-to/upgrade-and-rollback/): channels, staged rollout, rollback
+- [Harden a deployment](/how-to/security-hardening/): beyond what the unit already does
 - [Install in an air-gapped environment](/how-to/air-gap-install/)
 - [Deploy with Docker](/how-to/docker-deployment/)
 - [Connect a source](/how-to/connect-a-source/)

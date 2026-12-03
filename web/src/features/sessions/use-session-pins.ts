@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,8 +9,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useOfflineGuard } from '@/components/ui/offline-actions'
 import { toast } from '@/components/ui/toaster'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { sessionsApi, sessionsKeys } from './api'
@@ -144,6 +145,7 @@ export function useSessionPins(
   const { principal, activeTenant } = useAuth()
   const qc = useQueryClient()
   const offerUndo = useOfferUndo()
+  const offline = useOfflineGuard()
   const pinned = useMemo(() => pinnedKeys(sessions), [sessions])
 
   // ⛔ PINS KEPT IN THIS BROWSER BEFORE THE ENGINE KEPT THEM MOVE ONCE (, linux rule
@@ -196,7 +198,15 @@ export function useSessionPins(
 
   const change = useMutation({
     // Returns what it unpinned (runs oldest pin first, and an observed session's live ref): an unpin is undone, a pin is its own undo.
-    mutationFn: async (session: UnifiedSession) => {
+    // The tenant is a variable captured at the click: a toggle paused offline
+    // and resumed after a tenant switch lands in the tenant it was asked in.
+    mutationFn: async ({
+      session,
+      tenant,
+    }: {
+      session: UnifiedSession
+      tenant: string | null
+    }) => {
       const pinnedRuns = session.runs
         .filter((run) => run.pinned === true)
         .sort((a, b) => (a.pinned_at ?? '').localeCompare(b.pinned_at ?? ''))
@@ -204,21 +214,23 @@ export function useSessionPins(
       const livePinned = liveRef !== undefined && session.live?.pinned === true
       if (pinnedRuns.length > 0 || livePinned) {
         await Promise.all([
-          ...pinnedRuns.map((run) => agentOpsApi.unpin(run.run_ref)),
-          ...(livePinned ? [sessionsApi.unpinLive(liveRef)] : []),
+          ...pinnedRuns.map((run) =>
+            agentOpsApi.unpin(run.run_ref, { tenant }),
+          ),
+          ...(livePinned ? [sessionsApi.unpinLive(liveRef, { tenant })] : []),
         ])
         return { runs: pinnedRuns, liveRef: livePinned ? liveRef : undefined }
       }
       // The primary run among those still listed: a released run cannot be pinned. A
       // session with no run is pinned on its live row.
       const run = primaryRun(session.runs.filter((r) => r.state !== 'cleaned'))
-      if (run) await agentOpsApi.pin(run.run_ref)
-      else if (liveRef) await sessionsApi.pinLive(liveRef)
+      if (run) await agentOpsApi.pin(run.run_ref, { tenant })
+      else if (liveRef) await sessionsApi.pinLive(liveRef, { tenant })
       return { runs: [], liveRef: undefined }
     },
     // ponytail: Undo pins the runs again, so the session returns as the newest pin, not at its old
     // place among the others; the engine stamps the moment itself. Upgrade when pin accepts one.
-    onSuccess: ({ runs, liveRef }, session) => {
+    onSuccess: ({ runs, liveRef }, { session, tenant }) => {
       if (runs.length === 0 && !liveRef) return
       offerUndo({
         message: t('undo.unpinned', {
@@ -231,17 +243,21 @@ export function useSessionPins(
         })),
         restore: async () => {
           // One after the other, so the pins keep the order they had among themselves.
-          for (const run of runs) await agentOpsApi.pin(run.run_ref)
-          if (liveRef) await sessionsApi.pinLive(liveRef)
+          for (const run of runs) await agentOpsApi.pin(run.run_ref, { tenant })
+          if (liveRef) await sessionsApi.pinLive(liveRef, { tenant })
         },
+        // The Undo's safety read and its refresh stay in the tenant the toggle was
+        // asked in: a resumed toggle's render may be another tenant's.
+        tenant,
       })
     },
     onError: (err) =>
       toast.error(err instanceof ApiError ? err.message : t('rail.pinFailed')),
-    // Success or not, the engine's answer is the truth: re-read it.
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
-      void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
+    // Success or not, the engine's answer is the truth: re-read it, in the
+    // tenant the toggle was asked in (a resumed toggle's render may be another's).
+    onSettled: (_data, _err, { tenant }) => {
+      void qc.invalidateQueries({ queryKey: agentOpsKeys.all(tenant) })
+      void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
     },
   })
 
@@ -249,6 +265,9 @@ export function useSessionPins(
   const toggle = useCallback(
     (address: string, given?: UnifiedSession) => {
       if (isPending) return
+      // The rail's key, the menus and the palette all pin through here: refused while the
+      // engine cannot be reached, never queued for the reconnect.
+      if (offline) return offline.refuse()
       const session = given ?? sessions.find((s) => addressOf(s) === address)
       // The control is only offered where this holds, so reaching here is a defect:
       // say so rather than do nothing.
@@ -256,9 +275,9 @@ export function useSessionPins(
         toast.error(t('rail.pinFailed'))
         return
       }
-      mutate(session)
+      mutate({ session, tenant: activeTenant })
     },
-    [sessions, mutate, isPending, t],
+    [sessions, mutate, isPending, t, activeTenant, offline],
   )
 
   return { pinned, toggle }

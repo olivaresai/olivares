@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -9,6 +9,7 @@ import {
   type Page,
   type APIResponse,
 } from '@playwright/test'
+import { openStartComposer } from './session-launch-form'
 
 /** This oracle owns one uniquely named run through a test-scoped teardown.
  * the maintainer's launcher separately owns the engine/browser processes. No failed read
@@ -488,20 +489,15 @@ function readinessResponse(page: Page) {
  * armed before the dialog mounts so it cannot be missed. */
 async function openDialog(page: Page) {
   await page.goto('/agentops')
-  // The page's own button: on a phone the header one is hidden and the visible one is
-  // the empty list's (the phone bar's opens the global New session form instead).
-  const trigger = page
-    .getByRole('main')
-    .getByRole('button', { name: 'New session', exact: true })
-    .filter({ visible: true })
-    .first()
-  await expect(trigger).toBeVisible()
-  await trigger.click()
-  // New session focuses the start composer; its folder pill's More options opens the
-  // launch dialog, and focus comes back to the composer's text when it closes.
+  // The page's own New session, not the phone bar's (which opens the global New
+  // session form); an empty list already is the start composer, with none above it.
+  await openStartComposer(page, page.getByRole('main'))
+  // The folder pill's More options opens the launch dialog, and focus comes back to
+  // the composer's text when it closes.
   const composer = page.getByRole('textbox', {
     name: 'First message (optional)',
   })
+  await composer.focus()
   await expect(composer).toBeFocused()
   await page.getByRole('button', { name: /^Folder: / }).click()
   const preselected = readinessResponse(page)

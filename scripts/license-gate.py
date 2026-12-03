@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Check a build's third-party Go licenses and optionally generate its NOTICE.
 
@@ -15,7 +15,33 @@ import sys
 import tempfile
 
 # The same policy applies to both editions. Unknown licenses fail closed.
-ALLOWED = {'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Apache-2.0', 'MPL-2.0'}
+ALLOWED = {'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Apache-2.0', 'MPL-2.0', 'UPL-1.0'}
+
+# IDENTIFIED are licenses a person read in a module's own license file because the scanner could not
+# classify it. Each holds for that module at that version only, and only while the file is byte for
+# byte the one that was read (its SHA-256): a new version or a changed file is checked again as usual.
+IDENTIFIED = {
+    # VegaDNS v0.3.0's LICENSE is the short Apache-2.0 notice ("Licensed under the Apache License,
+    # Version 2.0"), not the full license text, so the scanner reports it as Unknown.
+    ('github.com/nrdcg/vegadns', 'v0.3.0'):
+        ('Apache-2.0', 'fb991a18b3db2e41456e4a28b74054cc9b1aac51afeb5c5128f0426ce50aeb44'),
+}
+
+
+def identified_license(module: dict) -> tuple[str, Path] | None:
+    """The license IDENTIFIED records for this module at this version, with its license file, when the
+    file is byte for byte the one a person read; None otherwise."""
+    known = IDENTIFIED.get((module.get('Path'), module.get('Version')))
+    directory = module.get('Replace', module).get('Dir')
+    if not known or not directory:
+        return None
+    import hashlib
+    license_path = Path(directory) / 'LICENSE'
+    try:
+        digest = hashlib.sha256(license_path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+    return (known[0], license_path) if digest == known[1] else None
 
 
 def check_license(name: str, license_name: str) -> None:
@@ -141,6 +167,8 @@ def main() -> None:
             # go.work modules are first-party; they must also be source in this tree.
             Path(module['Dir']).resolve().relative_to(Path.cwd().resolve())
             continue
+        if license_name == 'Unknown' and (found := identified_license(module)):
+            license_name, license_file = found[0], str(found[1])
         check_license(name, license_name)
         if license_name == 'MPL-2.0':
             check_mpl(module)

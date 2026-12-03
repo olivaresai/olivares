@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,6 +45,7 @@ func TestUsersTOTPShowsFactorStatus(t *testing.T) {
 }
 
 func TestUsersTOTPResetRequiresYesAndPosts(t *testing.T) {
+	t.Run("UsersResetPasswordPostsTheTemporaryPasswordFromAFileOrStdin", usersResetPasswordPostsTheTemporaryPasswordFromAFileOrStdin)
 	const token = "olvk_totp-reset"
 	var gotPath, gotMethod string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

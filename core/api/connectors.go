@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,7 +73,8 @@ type ConnectorOnboarding interface {
 	// raw connector error (which can embed a resolved credential).
 	TestConnector(ctx context.Context, actor auth.Principal, in ConnectorOnboardInput) error
 	// PutConnector seals each inline secret value into the secret store (under a
-	// deterministic onboarding-owned name), rewrites the source config to carry only
+	// deterministic onboarding-owned name: `source/<name>/<field>`, or `git-host/<name>`
+	// for the publication credential of a Git-host row), rewrites the source config to carry only
 	// the resulting `store:<name>` references, then persists the reference-only source
 	// definition and applies it to the running engine (the PutSource path). A
 	// blank secret field keeps the stored value; a value that is already a reference
@@ -82,8 +83,8 @@ type ConnectorOnboarding interface {
 	// DeleteConnector removes the source definition and stops it in the running
 	// engine (the DeleteSource path), then deletes the onboarding-OWNED sealed
 	// secrets it created (best-effort; an operator-supplied or external reference is
-	// left untouched — only auto-owned `store:source/<name>/<field>` secrets are
-	// removed).
+	// left untouched — only auto-owned `store:source/<name>/<field>` secrets, and a
+	// publication row's `store:git-host/<name>`, are removed).
 	DeleteConnector(ctx context.Context, actor auth.Principal, name string) (SourceApplyResult, error)
 }
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -178,6 +178,12 @@ func (s *Server) coreSearchKinds() []SearchKind {
 			Search:     s.searchUsers,
 		},
 		{
+			// The same read permission as GET /v1/groups (handleListGroups).
+			Kind:       "group",
+			Permission: "membership:read",
+			Search:     s.searchGroups,
+		},
+		{
 			// Configured ingestion sources are a deployment-wide superadmin
 			// surface: same system:admin gate as /v1/console/sources.
 			Kind:       "connector",
@@ -247,6 +253,27 @@ func (s *Server) searchUsers(ctx context.Context, mc ModuleContext, q string, li
 		}
 		out = append(out, SearchResult{
 			Kind: "user", ID: m.User.ID.String(), Name: name, Detail: m.Role,
+		})
+	}
+	sortSearchResults(out)
+	return capSearchResults(out, limit), nil
+}
+
+func (s *Server) searchGroups(ctx context.Context, mc ModuleContext, q string, limit int) ([]SearchResult, error) {
+	// The names GET /v1/groups lists to the same caller: every group of the tenant, a
+	// workspace-confined caller included (the list withholds only places and rosters,
+	// which a result never carries). Detail is the directory that provisioned it.
+	groups, err := s.authr.SCIMListGroups(ctx, mc.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	var out []SearchResult
+	for _, g := range groups {
+		if !strings.Contains(strings.ToLower(g.Group.DisplayName), q) {
+			continue
+		}
+		out = append(out, SearchResult{
+			Kind: "group", ID: g.Group.ID.String(), Name: g.Group.DisplayName, Detail: g.Group.ProvisionedBy,
 		})
 	}
 	sortSearchResults(out)

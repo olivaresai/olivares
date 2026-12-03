@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Named, offline native-version qualification with the real pinned release tools."""
@@ -8,6 +8,7 @@ import gzip
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _spec = spec_from_file_location('native_builder', ROOT / 'scripts/build-native-release-packages.py')
 builder = module_from_spec(_spec)
 _spec.loader.exec_module(builder)
-VERSIONS = ('1.0', '1.1', '1.9', '1.10', '1.299', '2.0')
+VERSIONS = ('1.0.0', '1.0.1', '1.1.0', '1.9.0', '1.10.0', '1.299.0', '2.0.0')
 
 
 def numeric_segments(version):
@@ -31,6 +32,59 @@ def numeric_segments(version):
     # numerically, then segment count (rpm-version(7)); APK compares successive
     # numeric tokens (apk-tools src/version.c). No general SemVer emulation here.
     return tuple(int(part) for part in version.split('.'))
+
+
+# The installed release fixture, 0.9, as the package before ed562565 was: it depended on apparmor only.
+INSTALLED_FIXTURE_DEPENDS = ('apparmor',)
+# The upgrade the user is told to run (docs-site how-to/install-from-packages.md): the test runs exactly that command.
+UPGRADE_DOC = ROOT / 'docs-site/src/content/docs/how-to/install-from-packages.md'
+
+
+def documented_apt_upgrade():
+    """The apt-get arguments of the documented repository upgrade («sudo apt-get update && sudo apt-get ...»)."""
+    text = ' '.join(UPGRADE_DOC.read_text(encoding='utf-8').split())
+    # The repository upgrade sentence («After that, `sudo apt-get update && sudo apt-get ...`»), not the setup steps.
+    match = re.search(r'After that, `sudo apt-get update && sudo apt-get ([^`]+)`', text)
+    if not match:
+        raise AssertionError(f'{UPGRADE_DOC} gives no «After that, `sudo apt-get update && sudo apt-get ...`» upgrade')
+    return match.group(1).split()
+
+
+def candidate_dependencies(package):
+    """(name, version) of what a .deb depends on (Pre-Depends and Depends; the first of each alternative), each at a
+    version its constraint admits."""
+    out = []
+    for field in ('Pre-Depends', 'Depends'):
+        value = subprocess.run(['dpkg-deb', '-f', str(package), field], capture_output=True, text=True, check=True).stdout.strip()
+        for group in filter(None, (g.strip() for g in value.split(','))):
+            first = group.split('|')[0].strip()
+            name = first.split('(')[0].split(':')[0].strip()
+            version = '999'
+            if '(' in first:
+                op, wanted = first.split('(', 1)[1].rstrip(')').split()
+                version = wanted if op in ('=', '>=', '<=') else (wanted + '.1' if op == '>>' else '0')
+            out.append((name, version))
+    return out
+
+
+def dependency_fixture(package, state):
+    """The installed release's dependencies as installed (status stanzas), and every other dependency of the candidate
+    as a real package in the isolated repository (Packages stanzas), the way the archive would offer it."""
+    status, offered = [], []
+    for name, version in candidate_dependencies(package):
+        if name in INSTALLED_FIXTURE_DEPENDS:
+            status.append(f'Package: {name}\nStatus: install ok installed\nArchitecture: all\nVersion: {version}\n'
+                          f'Description: dependency of the installed release fixture\n\n')
+            continue
+        root = state / f'dep-{name}'
+        (root / 'DEBIAN').mkdir(parents=True)
+        (root / 'DEBIAN' / 'control').write_text(f'Package: {name}\nVersion: {version}\nArchitecture: all\n'
+                                                 f'Maintainer: Olivares AI <dev@example.invalid>\nDescription: archive stand-in\n')
+        deb = state / f'{name}_{version.replace(":", "%3a")}_all.deb'
+        subprocess.run(['dpkg-deb', '--root-owner-group', '-b', str(root), str(deb)], check=True, capture_output=True)
+        control = subprocess.check_output(['dpkg-deb', '-f', str(deb)], text=True)
+        offered.append(control + f'Filename: {deb.name}\nSize: {deb.stat().st_size}\nSHA256: {packages.digest_file(deb)}\n\n')
+    return ''.join(status), ''.join(offered)
 
 
 def apt_upgrade_offer(package, version, parent):
@@ -43,8 +97,14 @@ def apt_upgrade_offer(package, version, parent):
     env = dict(os.environ, APT_CONFIG=str(state / 'apt.conf'), LC_ALL='C')
     shutil.copyfile(package, state / package.name)
     control = subprocess.check_output(['dpkg-deb', '-f', str(package)], text=True)
-    (state / 'Packages').write_text(control + f'Filename: {package.name}\nSize: {package.stat().st_size}\nSHA256: {packages.digest_file(package)}\n\n')
-    (state / 'status').write_text('Package: olivares\nStatus: install ok installed\nArchitecture: amd64\nVersion: 0.9\nDescription: installed release fixture\n\n')
+    # The installed host is the installed release with its own dependencies; a dependency the candidate adds (git since
+    # ed562565) is offered by the repository, as the archive offers it, and the documented upgrade must install it.
+    installed, offered = dependency_fixture(package, state)
+    (state / 'Packages').write_text(control + f'Filename: {package.name}\nSize: {package.stat().st_size}\nSHA256: {packages.digest_file(package)}\n\n'
+                                    + offered)
+    installed_depends = ', '.join(INSTALLED_FIXTURE_DEPENDS)
+    (state / 'status').write_text(f'Package: olivares\nStatus: install ok installed\nArchitecture: amd64\nVersion: 0.9\n'
+                                  f'Depends: {installed_depends}\nDescription: installed release fixture\n\n' + installed)
     (state / 'sources.list').write_text(f'deb [trusted=yes] file:{state} ./\n')
     options = ['-o', f'Dir::State={state}', '-o', f'Dir::State::status={state / "status"}',
                '-o', f'Dir::Cache={state}', '-o', f'Dir::Etc::sourcelist={state / "sources.list"}',
@@ -58,10 +118,12 @@ def apt_upgrade_offer(package, version, parent):
     policy = subprocess.check_output(['apt-cache', *options, 'policy', 'olivares'], env=env, text=True)
     if 'Installed: 0.9' not in policy or f'Candidate: {version}' not in policy:
         raise AssertionError(policy)
-    upgrade = subprocess.check_output(['apt-get', *options, '-s', '--no-install-recommends', 'upgrade'], env=env, text=True)
+    # Exactly the documented command, simulated (-s): a release that brings a new dependency must be taken, not kept back.
+    documented = documented_apt_upgrade()
+    upgrade = subprocess.check_output(['apt-get', *options, '-s', '-y', *documented], env=env, text=True)
     if f'Inst olivares [0.9] ({version} ' not in upgrade:
-        raise AssertionError(upgrade)
-    print(f'APT isolated repository: installed 0.9 -> candidate {version}; upgrade simulation offers the actual package')
+        raise AssertionError(f'the documented upgrade «apt-get {" ".join(documented)}» does not take {version}:\n{upgrade}')
+    print(f'APT isolated repository: installed 0.9 -> candidate {version}; «apt-get {" ".join(documented)}» takes it')
 
 
 def arch_tar(path):
@@ -91,11 +153,16 @@ def tar_owner(member):
 
 def payload_mode_owner(path, name):
     """Mode and owner name of NAME in a built package's payload, read from its own headers."""
+    return payload_mode_owner_group(path, name)[:2]
+
+
+def payload_mode_owner_group(path, name):
+    """Mode, owner name and group name of NAME in a built .deb or .rpm payload, read from its own headers."""
     if path.suffix == '.deb':
         data = subprocess.check_output(['dpkg-deb', '--fsys-tarfile', str(path)])
         with tarfile.open(fileobj=io.BytesIO(data)) as bundle:
             member = bundle.getmember('.' + name)
-            return member.mode & 0o7777, tar_owner(member)
+            return member.mode & 0o7777, tar_owner(member), member.gname or str(member.gid)
     if path.suffix == '.rpm':
         data = path.read_bytes()
         _, signature_end = packages._parse_rpm_header(data, 96)
@@ -104,10 +171,10 @@ def payload_mode_owner(path, name):
         dirs, bases, indexes = listed(1118), listed(1117), listed(1116)
         files = [dirs[i] + base for i, base in zip(indexes, bases)]
         at = files.index(name)
-        return listed(1030)[at] & 0o7777, listed(1039)[at]
+        return listed(1030)[at] & 0o7777, listed(1039)[at], listed(1040)[at]
     with arch_tar(path) as bundle:
         member = bundle.getmember(name.lstrip('/'))
-        return member.mode & 0o7777, tar_owner(member)
+        return member.mode & 0o7777, tar_owner(member), member.gname or str(member.gid)
 
 
 # The builder runs the archive's own binary for the man pages and completions.
@@ -124,10 +191,37 @@ ZSH = {'.deb': '/usr/share/zsh/vendor-completions/_olivares', '.rpm': '/usr/shar
        '.apk': '/usr/share/zsh/site-functions/_olivares'}
 
 
-def release_fixture(dist):
+def policy_package(dist, version='1.11.0', name='olivares-selinux'):
+    """A noarch rpm standing for the product's policy package, where scripts/build-selinux-package.sh writes it."""
+    nfpm = subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-nfpm.sh'), '--dest',
+        os.environ.get('OLIVARES_NFPM_DIR', str(Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'olivares/nfpm'))],
+        text=True).strip()
+    module = dist / '.policy-fixture.pp.bz2'
+    module.write_bytes(b'BZh9fixture')
+    config = dist / '.policy-fixture.json'
+    config.write_text(json.dumps({'name': name, 'arch': 'all', 'platform': 'linux', 'version': '1.0.0', 'release': '49.el10',
+                                  'maintainer': 'Olivares.AI <enterprise@olivares.ai>', 'description': 'fixture',
+                                  'license': 'AGPL-3.0-only', 'contents': [{'src': str(module),
+                                  'dst': '/usr/share/selinux/packages/targeted/olivares.pp.bz2'}]}))
+    target = dist / f'olivares-selinux_{version}_linux_noarch.rpm'
+    subprocess.run([nfpm, 'package', '--config', str(config), '--packager', 'rpm', '--target', str(target)], check=True,
+                   capture_output=True)
+    module.unlink()
+    config.unlink()
+    return target
+
+
+def products(paths):
+    """The product's own native packages of a build: the policy package beside them has its own spec and checks."""
+    return [path for path in paths if not path.name.startswith('olivares-selinux_')]
+
+
+def release_fixture(dist, policy=True):
+    if policy:
+        policy_package(dist)
     rows = []
     for arch in ('amd64', 'arm64'):
-        archive = dist / f'olivares_26.1100_linux_{arch}.tar.gz'
+        archive = dist / f'olivares_1.11.0_linux_{arch}.tar.gz'
         with tarfile.open(archive, 'w:gz') as bundle:
             engine = tarfile.TarInfo('olivares')
             engine.size, engine.mode = len(FIXTURE_ENGINE), 0o755
@@ -140,13 +234,44 @@ def release_fixture(dist):
     (dist / 'checksums.txt').write_text(''.join(rows))
 
 
+
+def builder_canon() -> str:
+    return subprocess.check_output(['sh', str(ROOT / 'scripts/build-ldflags.sh'), '--version'], text=True).strip()
+
+
+def native_fixture(project: Path):
+    """A one-file Go project with a release-shaped GoReleaser config: (project, goreleaser, nfpm)."""
+    (project / 'go.mod').write_text('module example.invalid/nativefixture\ngo 1.26\n')
+    (project / 'main.go').write_text('package main\nimport ("fmt";"os")\nvar version="dev"\nfunc main(){if len(os.Args)==3&&os.Args[1]=="__man"{_=os.WriteFile(os.Args[2]+"/olivares.1",[]byte(".TH OLIVARES 1\\n"),0o644);return};fmt.Println("olivares "+version)}\n')
+    for command in (['git', 'init', '-q'], ['git', 'add', '.'],
+        ['git', '-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false', '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '--no-verify', '-m', 'test: native fixture'],
+        ['git', 'remote', 'add', 'origin', 'https://example.invalid/olivares/olivares.git']):
+        subprocess.run(command, cwd=project, check=True)
+    goreleaser = subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-goreleaser.sh'), '--dest', str(project / 'tools')], text=True).strip()
+    nfpm = subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-nfpm.sh'), '--dest', str(project / 'tools')], text=True).strip()
+    (project / 'NOTICE').write_text('Generated dependency attribution\n')
+    return project, goreleaser, nfpm
+
+
+def goreleaser_snapshot(project: Path, goreleaser: str, version: str) -> Path:
+    config = {'version': 2, 'project_name': 'olivares', 'snapshot': {'version_template': version},
+        'checksum': {'name_template': 'checksums.txt', 'algorithm': 'sha256'},
+        'builds': [{'id': 'base', 'main': '.', 'binary': 'olivares', 'env': ['CGO_ENABLED=0'],
+            'ldflags': ['-X main.version={{ .Version }}'], 'goos': ['linux'], 'goarch': ['amd64', 'arm64']}],
+        'archives': [{'ids': ['base'], 'formats': ['tar.gz'], 'files': ['NOTICE'], 'name_template': 'olivares_{{ .Version }}_{{ .Os }}_{{ .Arch }}'}]}
+    (project / '.goreleaser.yaml').write_text(json.dumps(config))
+    env = dict(os.environ, GOWORK='off', GORELEASER_CURRENT_TAG=version)
+    subprocess.run([goreleaser, 'release', '--snapshot', '--clean', '--parallelism', '2',
+        '--skip=before,publish,sign,sbom,docker,validate,homebrew,ko,nix,scoop,snapcraft,winget,aur,announce,notarize,chocolatey,flatpak,makeself,mcp,srpm'], cwd=project, env=env, check=True)
+    return project / 'dist'
+
 class NativeReleaseVersions(unittest.TestCase):
     def test_rpm_requires_its_scriptlet_interpreter(self) -> None:
         with tempfile.TemporaryDirectory(prefix='native-rpm-shell-', dir=os.environ.get('TMPDIR')) as tmp:
             dist = Path(tmp)
             release_fixture(dist)
-            paths = builder.build(ROOT, dist, '26.1100', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
-            for path in paths:
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            for path in products(paths):
                 if path.suffix != '.rpm':
                     continue
                 data = path.read_bytes()
@@ -154,13 +279,56 @@ class NativeReleaseVersions(unittest.TestCase):
                 tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
                 self.assertIn('/bin/sh', tags.get(1049, []), f'{path.name}: RPM may run %post before bash is installed')
 
+    def test_the_release_lists_the_products_policy_package_beside_it(self) -> None:
+        # The rpm requires olivares-selinux on a host with the targeted policy, so the release carries that package:
+        # built from appliance/selinux/olivares-selinux.spec in the pinned almalinux:10 builder, named for the
+        # release and listed in the signed checksums with the other native assets.
+        with tempfile.TemporaryDirectory(prefix='native-policy-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            policy = dist / 'olivares-selinux_1.11.0_linux_noarch.rpm'
+            self.assertEqual(len(paths), 8)
+            self.assertIn(policy, paths)
+            self.assertEqual(packages.read_checksum_rows(dist / 'checksums.txt').get(policy.name), packages.digest_file(policy))
+
+    def test_a_release_without_the_policy_package_or_with_another_is_refused(self) -> None:
+        for label, name in (('absent', None), ('another package', 'olivares-appliance-selinux')):
+            with self.subTest(label), tempfile.TemporaryDirectory(prefix='native-policy-', dir=os.environ.get('TMPDIR')) as tmp:
+                dist = Path(tmp)
+                release_fixture(dist, policy=False)
+                if name:
+                    policy_package(dist, name=name)
+                before = (dist / 'checksums.txt').read_bytes()
+                with self.assertRaisesRegex(ValueError, 'olivares-selinux'):
+                    builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+                self.assertEqual((dist / 'checksums.txt').read_bytes(), before, 'a refused build changes no checksum')
+
+    def test_rpm_requires_the_selinux_module_on_a_selinux_host(self) -> None:
+        # On AlmaLinux with SELinux enforcing, the engine, its session helpers and a person's tools
+        # ran as unconfined_service_t and /usr/bin/olivares was bin_t: the rpm shipped no policy.
+        # On a host with the targeted policy the rpm pulls the product's policy module package
+        # (olivares-selinux: the engine, sessions, terminal, tools and data, nothing of the host).
+        with tempfile.TemporaryDirectory(prefix='native-rpm-selinux-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            rpms = [path for path in products(paths) if path.suffix == '.rpm']
+            self.assertTrue(rpms)
+            for path in rpms:
+                data = path.read_bytes()
+                _, signature_end = packages._parse_rpm_header(data, 96)
+                tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
+                self.assertIn('(olivares-selinux if selinux-policy-targeted)', tags.get(1049, []),
+                              f'{path.name}: no policy module on a SELinux host')
+
     def test_deb_ships_engine_userns_profile_only(self) -> None:
         profile_path = '/usr/share/olivares/apparmor/usr.bin.olivares'
         with tempfile.TemporaryDirectory(prefix='native-apparmor-', dir=os.environ.get('TMPDIR')) as tmp:
             dist = Path(tmp)
             release_fixture(dist)
-            paths = builder.build(ROOT, dist, '26.1100', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
-            for path in paths:
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            for path in products(paths):
                 if path.suffix == '.deb':
                     extracted = dist / path.stem
                     subprocess.run(['dpkg-deb', '-x', str(path), str(extracted)], check=True)
@@ -204,11 +372,11 @@ class NativeReleaseVersions(unittest.TestCase):
             dist = project / 'dist'
             dist.mkdir()
             release_fixture(dist)
-            builder.build(project, dist, '26.1100', 1790812800,
+            builder.build(project, dist, '1.11.0', 1790812800,
                           project / 'packaging/nfpm/packages.json', False)
             for arch in ('amd64', 'arm64'):
                 extracted = project / arch
-                subprocess.run(['dpkg-deb', '-x', str(dist / f'olivares_26.1100_linux_{arch}.deb'),
+                subprocess.run(['dpkg-deb', '-x', str(dist / f'olivares_1.11.0_linux_{arch}.deb'),
                                 str(extracted)], check=True)
                 installed = extracted / 'usr/lib/systemd/system/olivares.service'
                 self.assertEqual(installed.read_bytes(), expected)
@@ -220,15 +388,15 @@ class NativeReleaseVersions(unittest.TestCase):
                 # the deb, the apk and the Arch package.
                 hook = '/usr/libexec/olivares-container-hook'
                 self.assertFalse((extracted / hook.lstrip('/')).exists())
-                self.assertEqual(payload_mode_owner(dist / f'olivares_26.1100_linux_{arch}.rpm', hook), (0o755, 'root'))
+                self.assertEqual(payload_mode_owner(dist / f'olivares_1.11.0_linux_{arch}.rpm', hook), (0o755, 'root'))
                 if arch == 'amd64':  # the Arch package is built for amd64 only
-                    with arch_tar(dist / 'olivares_26.1100_linux_amd64.pkg.tar.zst') as bundle:
+                    with arch_tar(dist / 'olivares_1.11.0_linux_amd64.pkg.tar.zst') as bundle:
                         self.assertNotIn(hook.lstrip('/'), bundle.getnames())
             self.assertIn(b'RestartSec=5s', (project / 'packaging/systemd/olivares.service').read_bytes())
             before = {path.name: packages.digest_file(path) for path in dist.iterdir()}
             template.write_text(template.read_text() + '@UNRENDERED@\n')
             with self.assertRaises(subprocess.CalledProcessError):
-                builder.build(project, dist, '26.1100', 1790812800,
+                builder.build(project, dist, '1.11.0', 1790812800,
                               project / 'packaging/nfpm/packages.json', False)
             self.assertEqual(before, {path.name: packages.digest_file(path) for path in dist.iterdir()})
 
@@ -239,21 +407,98 @@ class NativeReleaseVersions(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='native-env-', dir=os.environ.get('TMPDIR')) as tmp:
             dist = Path(tmp)
             release_fixture(dist)
-            paths = builder.build(ROOT, dist, '26.1100', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
             got = {path.name: payload_mode_owner(path, '/etc/olivares/olivares.env')
-                   for path in paths if path.suffix != '.apk'}
-            want = ['olivares_26.1100_linux_amd64.deb', 'olivares_26.1100_linux_amd64.pkg.tar.zst',
-                    'olivares_26.1100_linux_amd64.rpm', 'olivares_26.1100_linux_arm64.deb',
-                    'olivares_26.1100_linux_arm64.rpm']
+                   for path in products(paths) if path.suffix in ('.deb', '.rpm')}
+            want = ['olivares_1.11.0_linux_amd64.deb', 'olivares_1.11.0_linux_amd64.rpm',
+                    'olivares_1.11.0_linux_arm64.deb', 'olivares_1.11.0_linux_arm64.rpm']
             self.maxDiff = None
             self.assertEqual(got, {name: (0o640, 'root') for name in want})
+            # The Arch package carries the example only: nFPM's .MTREE records no owner, so pacman -Qkk, the check
+            # its install message names, would compare a packaged env file with root:root while the scriptlet gives
+            # it to the olivares group, whose id differs on every machine. Its post_install makes the file.
+            arch = [path for path in products(paths) if path.name.endswith('.pkg.tar.zst')]
+            self.assertEqual([path.name for path in arch], ['olivares_1.11.0_linux_amd64.pkg.tar.zst'])
+            with arch_tar(arch[0]) as bundle:
+                names = set(bundle.getnames())
+            self.assertNotIn('etc/olivares/olivares.env', names)
+            self.assertIn('usr/share/olivares/olivares.env.example', names)
+
+    def test_deb_and_rpm_declare_the_owners_their_postinstall_gives(self) -> None:
+        # The install message offers `sudo rpm -V olivares` (and `sudo dpkg --verify olivares`) as the check
+        # of the installed files. rpm compares each file with what the package declares, and postinstall.sh gives
+        # the data directory to the service account (olivares:olivares 0750) and the env file to its group
+        # (root:olivares 0640): declared root:root, every clean install was reported as altered and the check
+        # exited 1. preinstall.sh creates the accounts before the files are unpacked, so the owners apply.
+        with tempfile.TemporaryDirectory(prefix='native-owner-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            declared = {'/etc/olivares/olivares.env': (0o640, 'root', 'olivares'),
+                        '/var/lib/olivares': (0o750, 'olivares', 'olivares')}
+            got = {(path.name, name): payload_mode_owner_group(path, name)
+                   for path in products(paths) if path.suffix in ('.deb', '.rpm') for name in declared}
+            want = {(f'olivares_1.11.0_linux_{arch}.{fmt}', name): owner
+                    for arch in ('amd64', 'arm64') for fmt in ('deb', 'rpm') for name, owner in declared.items()}
+            self.maxDiff = None
+            self.assertEqual(got, want)
+        postinstall = (ROOT / 'packaging/nfpm/postinstall.sh').read_text(encoding='utf-8')
+        for line in ('chmod 0750 /var/lib/olivares', 'chown "$olivares_uid:$olivares_gid" /var/lib/olivares',
+                     'chown "root:$olivares_gid" /etc/olivares/olivares.env'):
+            self.assertIn(line, postinstall, 'the declared owners must be the ones postinstall.sh gives')
+
+    def test_deb_and_rpm_ship_the_host_firewall_definitions(self) -> None:
+        # A default RHEL/AlmaLinux server runs firewalld, and an Ubuntu one may run ufw: the console is reached from
+        # other machines only once IT opens its ports. The packages declare them (firewalld's olivares service, ufw's
+        # «Olivares AI» application profile) and open nothing themselves.
+        with tempfile.TemporaryDirectory(prefix='native-fw-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            got = {}
+            for path in paths:
+                # The product's packages declare the ports; the policy package beside them (olivares-selinux) does not.
+                if path.suffix not in ('.deb', '.rpm') or not path.name.startswith('olivares_'):
+                    continue
+                got[(path.name, 'firewalld')] = payload_mode_owner(path, '/usr/lib/firewalld/services/olivares.xml')
+                if path.suffix == '.deb':
+                    got[(path.name, 'ufw')] = payload_mode_owner(path, '/etc/ufw/applications.d/olivares')
+            want = {}
+            for name in ('olivares_1.11.0_linux_amd64.deb', 'olivares_1.11.0_linux_amd64.rpm',
+                         'olivares_1.11.0_linux_arm64.deb', 'olivares_1.11.0_linux_arm64.rpm'):
+                want[(name, 'firewalld')] = (0o644, 'root')
+                if name.endswith('.deb'):
+                    want[(name, 'ufw')] = (0o644, 'root')
+            self.maxDiff = None
+            self.assertEqual(got, want)
+
+    def test_the_firewall_definitions_are_exactly_the_engine_listeners(self) -> None:
+        import configparser
+        import xml.etree.ElementTree as ET
+        binds = (ROOT / 'cmd/olivares/binddefaults.go').read_text()
+        listeners = sorted(re.findall(r'default(?:HTTP|GRPC)Listen\s*=\s*":(\d+)"', binds))
+        self.assertEqual(len(listeners), 2, binds)
+        service = ET.parse(ROOT / 'packaging/firewalld/olivares.xml').getroot()
+        self.assertEqual(service.tag, 'service')
+        self.assertEqual(sorted((p.get('port'), p.get('protocol')) for p in service.iter('port')),
+                         [(port, 'tcp') for port in listeners])
+        # The bytes olivares-appliance-base shipped at this path up to 1.0-rc.1: an rpm transaction that upgrades only one
+        # of the two packages on a Server then finds the same file in both, which rpm shares instead of refusing as a
+        # conflict, and the file never goes missing while the base package lets it go.
+        import hashlib
+        self.assertEqual(hashlib.sha256((ROOT / 'packaging/firewalld/olivares.xml').read_bytes()).hexdigest(),
+                         'af9afe3e520dd4e4cf4cefc83a4acdf18146ae83ea7cf08d06cd55aed30a51bc')
+        profile = configparser.ConfigParser(interpolation=None)
+        profile.read(ROOT / 'packaging/ufw/olivares')
+        self.assertEqual(profile.sections(), ['Olivares AI'])
+        self.assertEqual(profile['Olivares AI']['ports'], '%s/tcp' % ','.join(listeners))
 
     def test_deb_rpm_apk_ship_man_pages_and_completions(self) -> None:
         with tempfile.TemporaryDirectory(prefix='native-docs-', dir=os.environ.get('TMPDIR')) as tmp:
             dist = Path(tmp)
             release_fixture(dist)
-            paths = builder.build(ROOT, dist, '26.1100', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
-            for path in paths:
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            for path in products(paths):
                 if path.suffix == '.deb':
                     extracted = dist / path.stem
                     subprocess.run(['dpkg-deb', '-x', str(path), str(extracted)], check=True)
@@ -273,8 +518,33 @@ class NativeReleaseVersions(unittest.TestCase):
     def test_producer_shapes_and_historical_zero(self):
         for version in VERSIONS:
             self.assertTrue(builder.valid_version(version, False), version)
-        for version in ('1.0.1', '26.10.2', 'v1.0', '1.0-rc.1', '1.0.0'):
+        for version in ('1.0', '26.10.2', 'v1.0.0', '1.0.0-rc.1', '1.0.0.0'):
             self.assertFalse(builder.valid_version(version, False), version)
+
+    # A release candidate is MAJOR.MINOR-rc.N (owner of the release, 2026-11-17 08:10Z): N from 1, no leading zero.
+    # Only the candidate build admits it; a release never does (above).
+    def test_candidate_shapes(self):
+        for version in ('1.0.0-rc.1', '1.0.0-rc.2', '1.0.0-rc.10', '2.1.0-rc.3') + VERSIONS:
+            self.assertTrue(builder.valid_version(version, False, candidate=True), version)
+        for version in ('1.0.0-rc.0', '1.0.0-rc.01', '1.0.0-rc1', '1.0-rc.1', '1.0.0-RC.1', '1.0.0-rc.1-SNAPSHOT-abc1234', 'v1.0.0-rc.1'):
+            self.assertFalse(builder.valid_version(version, False, candidate=True), version)
+
+    def test_the_build_stamp_admits_a_candidate_of_the_release_version_only(self):
+        canon = builder_canon()
+        for version, code in ((canon, 0), (f'{canon}-rc.1', 0), (f'{canon}-rc.12', 0), (f'{canon}-rc.0', 2),
+                              (f'{canon}-rc.01', 2), (f'{canon}-rc1', 2), (f'{canon}.0-rc.1', 2), ('9.9.0-rc.1', 2)):
+            with self.subTest(version=version):
+                got = subprocess.run(['sh', str(ROOT / 'scripts/build-ldflags.sh'), '--check-version', version],
+                                     capture_output=True, text=True).returncode
+                self.assertEqual(got, code)
+
+    def test_candidate_package_versions_sort_before_their_release(self):
+        # The packages of candidate N carry MAJOR.MINOR~rc.N: N < N+1 < the release, in dpkg and RPM.
+        for left, right in (('1.0.0~rc.1', '1.0.0~rc.2'), ('1.0.0~rc.9', '1.0.0~rc.10'), ('1.0.0~rc.10', '1.0.0')):
+            subprocess.run(['dpkg', '--compare-versions', left, 'lt', right], check=True)
+            if shutil.which('rpm'):
+                result = subprocess.check_output(['rpm', '--eval', f'%{{lua:print(rpm.vercmp("{left}", "{right}"))}}'], text=True)
+                self.assertLess(int(result.strip()), 0)
 
     def test_native_upgrade_order(self):
         for left, right in zip(VERSIONS, VERSIONS[1:]):
@@ -287,6 +557,28 @@ class NativeReleaseVersions(unittest.TestCase):
                 self.assertEqual(subprocess.check_output(['apk', 'version', '-t', left, right], text=True).strip(), '<')
         print('native comparators: dpkg real; RPM/APK real when installed, otherwise documented numeric-token domain')
 
+    def test_real_candidate_packages_carry_their_rc(self):
+        with tempfile.TemporaryDirectory(prefix='native-candidate-', dir=os.environ.get('TMPDIR')) as tmp:
+            project, goreleaser, nfpm = native_fixture(Path(tmp))
+            debs = {}
+            for version in ('1.0.0-rc.1', '1.0.0-rc.2'):
+                dist = goreleaser_snapshot(project, goreleaser, version)
+                policy_package(dist, version)
+                with patch.dict(os.environ, OLIVARES_NFPM=nfpm):
+                    paths = builder.build(ROOT, dist, version, 1790812800, ROOT / 'packaging/nfpm/packages.json', False,
+                                          candidate=True)
+                self.assertEqual(len(paths), 8)
+                deb = dist / f'olivares_{version}_linux_amd64.deb'
+                rpm = dist / f'olivares_{version}_linux_amd64.rpm'
+                self.assertIn(deb, paths)
+                self.assertIn(rpm, paths)
+                field = subprocess.check_output(['dpkg-deb', '-f', str(deb), 'Version'], text=True).strip()
+                self.assertEqual(field, version.replace('-rc.', '~rc.'), deb.name)
+                debs[version] = field
+            subprocess.run(['dpkg', '--compare-versions', debs['1.0.0-rc.1'], 'lt', debs['1.0.0-rc.2']], check=True)
+            subprocess.run(['dpkg', '--compare-versions', debs['1.0.0-rc.2'], 'lt', '1.0.0'], check=True)
+            print('candidate packages: 1.0.0~rc.1 < 1.0.0~rc.2 < 1.0.0, file names keep 1.0.0-rc.N')
+
     def test_real_two_number_package_metadata_and_reproducibility(self):
         with tempfile.TemporaryDirectory(prefix='native-version-', dir=os.environ.get('TMPDIR')) as tmp:
             project = Path(tmp)
@@ -298,7 +590,7 @@ class NativeReleaseVersions(unittest.TestCase):
                 subprocess.run(command, cwd=project, check=True)
             goreleaser = subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-goreleaser.sh'), '--dest', str(project / 'tools')], text=True).strip()
             (project / 'NOTICE').write_text('Generated dependency attribution\n')
-            for version in ('1.0', '1.1'):
+            for version in ('1.0.0', '1.1.0'):
                 config = {'version': 2, 'project_name': 'olivares', 'snapshot': {'version_template': version},
                     'checksum': {'name_template': 'checksums.txt', 'algorithm': 'sha256'},
                     'builds': [{'id': 'base', 'main': '.', 'binary': 'olivares', 'env': ['CGO_ENABLED=0'],
@@ -310,11 +602,14 @@ class NativeReleaseVersions(unittest.TestCase):
                 subprocess.run([goreleaser, 'release', '--snapshot', '--clean', '--parallelism', '2',
                     '--skip=before,publish,sign,sbom,docker,validate,homebrew,ko,nix,scoop,snapcraft,winget,aur,announce,notarize,chocolatey,flatpak,makeself,mcp,srpm'], cwd=project, env=env, check=True)
                 dist = project / 'dist'
+                policy_package(dist, version)
                 nfpm = subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-nfpm.sh'), '--dest', str(project / 'tools')], text=True).strip()
                 with patch.dict(os.environ, OLIVARES_NFPM=nfpm):
                     paths = builder.build(ROOT, dist, version, 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
-                self.assertEqual(len(paths), 7)
+                self.assertEqual(len(paths), 8)
                 for path in paths:
+                    if path.name.startswith('olivares-selinux_'):
+                        continue  # the policy package keeps its own version (appliance/selinux/olivares-selinux.spec)
                     if path.name.endswith('.pkg.tar.zst'):
                         got = arch_version(path)
                     else:
@@ -324,15 +619,46 @@ class NativeReleaseVersions(unittest.TestCase):
                             'sha256': packages.digest_file(path), 'size': path.stat().st_size})
                         got = packages._base_version(obj)
                     self.assertEqual(got, version, path.name)
-                self.assertEqual(len(packages.load_release_packages(dist / 'checksums.txt', dist, version)), 6)
+                # Six product packages and the noarch policy package each rpm-md tree serves beside its rpm.
+                released = packages.load_release_packages(dist / 'checksums.txt', dist, version)
+                self.assertEqual(sorted(p.source_name for p in released if p.arch == 'noarch'),
+                                 [f'olivares-selinux_{version}_linux_noarch.rpm'])
+                self.assertEqual(len(released), 7)
                 apt_upgrade_offer(dist / f'olivares_{version}_linux_amd64.deb', version, project)
                 hashes = {p.name: packages.digest_file(p) for p in paths}
                 with patch.dict(os.environ, OLIVARES_NFPM=nfpm):
                     repeated = builder.build(ROOT, dist, version, 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
                 self.assertEqual(hashes, {p.name: packages.digest_file(p) for p in repeated})
-                print(f'{version}: all seven native metadata values exact; strict repository reader accepts six; reproducible bytes')
+                print(f'{version}: all seven native metadata values exact and the policy package listed; strict repository reader accepts seven; reproducible bytes')
                 for left in ('0.9', '0.99'):
                     subprocess.run(['dpkg', '--compare-versions', left, 'lt', version], check=True)
+
+
+class IsolatedAptFixture(unittest.TestCase):
+    def test_installed_dependencies_are_installed_and_new_ones_offered(self):
+        # 2026-11-19, in review: the installed release (0.9) depended on apparmor; git came with ed562565. The fixture
+        # installs only the installed release's dependencies and offers git in the repository, as the archive does.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'pkg'
+            (root / 'DEBIAN').mkdir(parents=True)
+            (root / 'DEBIAN' / 'control').write_text(
+                'Package: olivares\nVersion: 1.0\nArchitecture: amd64\nMaintainer: Olivares AI <dev@example.invalid>\n'
+                'Depends: apparmor, git (>= 1:2.0) | git-core\nDescription: fixture\n')
+            deb = Path(tmp) / 'olivares.deb'
+            subprocess.run(['dpkg-deb', '--root-owner-group', '-b', str(root), str(deb)], check=True, capture_output=True)
+            state = Path(tmp) / 'state'
+            state.mkdir()
+            installed, offered = dependency_fixture(deb, state)
+        self.assertEqual([l for l in installed.splitlines() if l.startswith('Package: ')], ['Package: apparmor'])
+        self.assertIn('Package: git\n', offered)
+        self.assertIn('Version: 1:2.0\n', offered)
+
+    def test_the_documented_upgrade_is_one_command_that_takes_new_dependencies(self):
+        # `apt-get upgrade` keeps back a release that brings a new dependency; every page gives the same command.
+        args = documented_apt_upgrade()
+        self.assertEqual(args, ['install', '--only-upgrade', 'olivares'])
+        guide = (ROOT / 'docs/UPGRADE-AND-ROLLBACK.md').read_text(encoding='utf-8')
+        self.assertIn('sudo apt-get install --only-upgrade olivares', guide)
 
 
 if __name__ == '__main__':

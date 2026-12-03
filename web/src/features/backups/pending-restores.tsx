@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,6 +12,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { UserCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
@@ -42,6 +43,14 @@ export function PendingRestores() {
 
   return (
     <>
+      {/* A failed read never hides a restore that waits for its approver. */}
+      {pendingQ.error && !pendingQ.data && (
+        <QueryErrorState
+          error={pendingQ.error}
+          retry={() => void pendingQ.refetch()}
+          title={t('pending.loadFailed')}
+        />
+      )}
       {items.length > 0 && (
         <div className="mb-5 rounded-lg border border-warning-line bg-warning-soft p-4">
           <div className="mb-3 flex items-center gap-2">
@@ -104,6 +113,7 @@ function ApproveDialog({
   const [jobId, setJobId] = useState<string | null>(null)
 
   const approveMutation = usePrivilegedMutation({
+    stepUpAction: 'backups',
     mutationFn: () =>
       drApi.approveRestore(pending.upload_id, {
         request_id: pending.request_id,
@@ -166,7 +176,7 @@ function ApproveDialog({
           )}
 
           <DialogFooter>
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" onClick={onClose} offlineOk>
               {jobId ? t('actions.close') : t('actions.cancel')}
             </Button>
             {!jobId && (

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,6 +61,7 @@ func observedClaude(t *testing.T, padding int) (*hostToolObserver, string) {
 	if err != nil || len(inv.Installed) != 1 {
 		t.Fatalf("inventory: %+v %v", inv, err)
 	}
+	settleToolRelease(t, inv.Installed[0].ReleaseDir)
 	return newHostToolObserverAt(f.root, nil, filepath.Join(t.TempDir(), "empty-home"), ""), inv.Installed[0].Executable
 }
 

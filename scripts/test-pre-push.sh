@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # test-pre-push.sh — .githooks/pre-push on a throwaway repository with two bare remotes and a
@@ -69,7 +69,7 @@ cp "$ROOT/.githooks/pre-push" .githooks/
 mkdir -p "$R/scripts"
 cat >"$R/scripts/hub-leg.sh" <<'EOF'
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 exec task "$1"
 EOF
@@ -77,7 +77,7 @@ cp "$ROOT/scripts/check-spdx.sh" "$ROOT/scripts/changed-go-packages.sh" scripts/
 cp "$ROOT/scripts/check-web-bundle-freshness.sh" scripts/
 cp "$ROOT/scripts/lib/git-env.sh" scripts/lib/
 cp "$ROOT/.gitleaks.toml" .
-gohdr='// SPDX-FileCopyrightText: 2026 Olivares.AI\n// SPDX-License-Identifier: AGPL-3.0-only\n\n'
+gohdr='// SPDX-FileCopyrightText: 2026 Olivares AI\n// SPDX-License-Identifier: AGPL-3.0-only\n\n'
 printf 'go 1.26\n\nuse ./core\n' >go.work
 printf 'module example.invalid/core\n\ngo 1.26\n' >core/go.mod
 printf "${gohdr}package core\n\nfunc A() int { return 1 }\n" >core/a.go
@@ -92,7 +92,7 @@ for r in origin other; do
 	git push -q "$r" main
 done
 
-good() { printf '#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Olivares.AI\n# SPDX-License-Identifier: AGPL-3.0-only\n' >"$1"; }
+good() { printf '#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Olivares AI\n# SPDX-License-Identifier: AGPL-3.0-only\n' >"$1"; }
 bad() { printf '#!/bin/sh\necho no header\n' >"$1"; }
 commit() { git add -A && git commit -qm "$1" && git rev-parse HEAD; }
 zero=0000000000000000000000000000000000000000
@@ -192,7 +192,7 @@ check "a failing boundary check refuses the push" "$(PRE_PUSH_TEST_TASK_RC=1 pus
 # newest commit the remote holds may be this branch's own earlier push of a migration that is
 # still editable. Here a stub records the base it is handed and answers PRE_PUSH_TEST_MIG_RC.
 git switch -qc migrationsStub "$base"
-printf '#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Olivares.AI\n# SPDX-License-Identifier: AGPL-3.0-only\n' >scripts/check-migrations.sh
+printf '#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Olivares AI\n# SPDX-License-Identifier: AGPL-3.0-only\n' >scripts/check-migrations.sh
 printf 'printf "migrations base=%%s\\n" "$OLIVARES_MIGRATION_BASE" >>"$PRE_PUSH_TEST_CALLS"\n' >>scripts/check-migrations.sh
 printf 'exit "${PRE_PUSH_TEST_MIG_RC:-0}"\n' >>scripts/check-migrations.sh
 stub="$(commit stub)"
@@ -208,7 +208,7 @@ check "a red migration verdict refuses the push" "$(PRE_PUSH_TEST_MIG_RC=1 push 
 # carries no Go change, so the gate is the only leg that can run.
 git switch -qc migrationsSql "$stub"
 mkdir -p modules/x/migrations/sqlite
-printf -- '-- SPDX-FileCopyrightText: 2026 Olivares.AI\n-- SPDX-License-Identifier: AGPL-3.0-only\nCREATE TABLE x (id TEXT);\n' \
+printf -- '-- SPDX-FileCopyrightText: 2026 Olivares AI\n-- SPDX-License-Identifier: AGPL-3.0-only\nCREATE TABLE x (id TEXT);\n' \
 	>modules/x/migrations/sqlite/0001_x.sql
 sql="$(commit sql)"
 check "a migration file alone runs the gate" "$(push origin "$sql" "$zero")/$(calls)" \
@@ -221,7 +221,7 @@ check "a Go change in a tree without the gate is reported, not graded" \
 # own script; a stub records the argument count and the arguments the hook hands it and answers
 # PRE_PUSH_TEST_SAST_RC. gosec is a shim on PATH, so the hook's probe finds it.
 git switch -qc sastStub "$base"
-printf '#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Olivares.AI\n# SPDX-License-Identifier: AGPL-3.0-only\ncase "${1:-}" in --packages) ;; esac\n' >scripts/sast.sh
+printf '#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Olivares AI\n# SPDX-License-Identifier: AGPL-3.0-only\ncase "${1:-}" in --packages) ;; esac\n' >scripts/sast.sh
 printf 'printf "sast n=%%s %%s\\n" "$#" "$*" >>"$PRE_PUSH_TEST_CALLS"\nexit "${PRE_PUSH_TEST_SAST_RC:-0}"\n' >>scripts/sast.sh
 sast_stub="$(commit sast-stub)"
 check "a push without Go changes does not run the SAST gate" \
@@ -256,7 +256,7 @@ check "a push of only test-only and generated-only packages does not run the SAS
 	"$(push origin "$sast_nothing" "$sast_go")/$(calls)" "0/task lint:boundary,go vet ./core/gen ./core/tonly,task lint:commit-identity"
 # A script that merely mentions the flag does not take it: an older one would scan whole modules.
 git switch -qc sastOld "$base"
-printf '#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Olivares.AI\n# SPDX-License-Identifier: AGPL-3.0-only\n# --packages is not supported here\n' >scripts/sast.sh
+printf '#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Olivares AI\n# SPDX-License-Identifier: AGPL-3.0-only\n# --packages is not supported here\n' >scripts/sast.sh
 printf "${gohdr}package core\n\nvar B = A() + 6\n" >core/b.go
 sast_old="$(commit sast-old)"
 check "a gate that only mentions --packages is reported, not run" \

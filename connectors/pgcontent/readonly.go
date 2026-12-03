@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package pgcontent
@@ -106,27 +106,6 @@ func (sc *sourceConfig) rowSource() string {
 // mapping column, including the body).
 func (sc *sourceConfig) projection() string {
 	return quoteList(sc.selectColumns())
-}
-
-// refProjection is the light column list List/DeltaList select — only what a DocRef
-// needs (key + title + updated-at) — so paging a large table never buffers every
-// row's body; Fetch pulls the full row lazily.
-func (sc *sourceConfig) refProjection() string {
-	seen := map[string]bool{}
-	var cols []string
-	add := func(cs ...string) {
-		for _, c := range cs {
-			if c == "" || seen[c] {
-				continue
-			}
-			seen[c] = true
-			cols = append(cols, c)
-		}
-	}
-	add(sc.keyColumns...)
-	add(sc.titleColumn)
-	add(sc.updatedAtCol)
-	return quoteList(cols)
 }
 
 // quoteList double-quotes each validated identifier and joins them.

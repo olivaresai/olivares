@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,11 +37,11 @@ import (
 // refusals are about the INVOCATION — a missing credential, an unreadable
 // --data, an unconfirmed destructive verb — and each of them can only ever
 // REFUSE. None can approve anything the engine would not.
+//
+// The builders are every edition's: `olivares policy` manages review policies through them in
+// Community (EDITIONS R2). Each module's own commands name its namespace (modelsAPIBase,
+// finopsAPIBase, inferenceProxyAPIBase) where they are defined.
 const (
-	modelsAPIBase         = "/v1/m/models"
-	finopsAPIBase         = "/v1/m/finops"
-	inferenceProxyAPIBase = "/v1/m/inferenceproxy"
-
 	// maxModelstackResponseSize bounds a response the CLI will hold in memory.
 	// It is larger than the 1 MiB the MCP client uses because three routes in
 	// this lot are EXPORTS whose whole purpose is bulk: GET /spend/export,

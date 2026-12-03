@@ -1,7 +1,7 @@
 ---
 title: "Mit Docker Compose loslegen"
 description: >-
-  Betreiben Sie die Control Plane mit dem mitgelieferten Compose-Stack:
+  Betreiben Sie Olivares AI mit dem mitgelieferten Compose-Stack:
   standardmäßig gehärtetes Single-Node-SQLite, ein Postgres-Multi-Tenant-Override
   und ein verschlüsseltes Disaster-Recovery-Backup-Profil — First-Boot-Setup-Token
   inklusive.
@@ -15,7 +15,7 @@ Das Repository liefert einen Compose-Stack unter `deploy/compose/`: ein gehärte
 Single-Node-Deployment (eingebettetes SQLite, null externe Abhängigkeiten) plus zwei
 Overlays — ein **Postgres-Multi-Tenant**-Override und ein
 **Disaster-Recovery-Backup**-Profil. Dieses Tutorial führt Sie von `up -d` zu einer
-konfigurierten Control Plane mit Backups.
+konfigurierten Server mit Backups.
 
 Der Container umhüllt das **gleiche einzelne Binary** wie jede andere Installation;
 nur das Packaging unterscheidet sich. Die untenstehenden Befehle sind die eigenen
@@ -25,8 +25,8 @@ Erststart-Ablauf, den sie steuern, ist derselbe, der im
 das Binary verifiziert wird.
 
 {/* release */}
-<Aside type="caution" title="Olivares 0.9">
-Das nächste Release ist `0.9`; es ist noch nicht auf GitHub veröffentlicht. Die folgenden Befehle beschreiben die geplanten Artefakte. Bauen Sie bis zur Veröffentlichung aus dem Quellcode und prüfen Sie danach jedes Artefakt vor der Verwendung. Der beobachtete Veröffentlichungsstand steht in `docs/releases/0.9-install-surfaces.json`.
+<Aside type="note" title="Olivares AI 1.0.0">
+Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `1.0.0` vor dem Produktiveinsatz.
 </Aside>
 {/* /release */}
 
@@ -36,11 +36,15 @@ Das nächste Release ist `0.9`; es ist noch nicht auf GitHub veröffentlicht. Di
 
 1. Starten Sie ihn:
 
-   Wenn AppArmor auf dem Host die Erstellung von Benutzer-Namespaces kontrolliert, führe vor dem Start auf dem Host des Docker-Daemons die Schritte unter "Session confinement on AppArmor hosts" in `deploy/compose/README.md` aus.
+   Wenn AppArmor auf dem Host die Erstellung von Benutzer-Namespaces beschränkt, führe vor dem Start auf dem Host des Docker-Daemons die Schritte unter "Session confinement on AppArmor hosts" in `deploy/compose/README.md` aus.
 
    ```bash
+   grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+     printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
+
+   Die `printf`-Zeile trägt die Adresse, die von anderen Rechnern aus geöffnet wird, einmalig in `deploy/compose/.env` ein: den vollständigen Namen dieses Hosts aus `hostname -f`, denselben, den die Pakete ausgeben. Im Container sieht der Server nur den eigenen Namen des Containers; sein Zertifikat, die Adresse, die er ausgibt, und seine Passkeys richten sich daher nach `OLIVARES_PUBLIC_URL`. Wird der Server unter einem anderen Namen erreicht, ändern Sie diese Zeile in `deploy/compose/.env` vor `up`.
 
    Was Sie erhalten, by design:
 
@@ -72,7 +76,7 @@ Das nächste Release ist `0.9`; es ist noch nicht auf GitHub veröffentlicht. Di
    ```bash
    curl -ksf -X POST https://localhost:8443/v1/setup \
      -H 'Content-Type: application/json' \
-     -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+     -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
    ```
 
 </Steps>

@@ -1,6 +1,10 @@
 {
   "title": "Permissions",
   "subtitle": "Les demandes qui attendent la décision d'une personne, les règles qui autorisent ou refusent des actions, et qui peut agir.",
+  "pages": {
+    "identities": "Les identités, groupes et liaisons d’agents derrière chaque action, tenus à la main ou remplis depuis un annuaire.",
+    "agentRisk": "Ce que chaque agent peut faire, le risque qu’il porte et ce qui a été décidé à son sujet."
+  },
   "tabs": {
     "approvals": "Approbations",
     "policies": "Politiques",
@@ -118,10 +122,7 @@
     "title": "File d’approbation",
     "caption": "Les demandes qui attendent une décision. Chaque approbation, rejet et annulation est enregistré.",
     "search": "Rechercher des demandes…",
-    "age": "Ancienneté",
     "expires": "Expire",
-    "escalates": "Escalade",
-    "reason": "Motif",
     "progressOf": "{{approved}} sur {{required}}",
     "rejectedCount": "{{count}} rejet",
     "rejectedCount_one": "{{count}} rejet",
@@ -129,7 +130,6 @@
     "rejectedCount_other": "{{count}} rejets",
     "escalatedBadge": "Escaladé",
     "escalatedHint": "Cette demande a dépassé sa fenêtre d’escalade et a été escaladée.",
-    "noSubject": "Aucun sujet",
     "filterStatus": "Statut",
     "statusAll": "Tous les statuts",
     "runSweep": "Traiter les demandes en retard",
@@ -140,11 +140,15 @@
     "emptyPendingHint": "La file est vide — rien n’attend de décision.",
     "approve": "Approuver",
     "cancel": "Annuler",
-    "viewDetail": "Voir le détail",
     "actorHint": "Identifiant d’acteur d’audit — jamais une adresse e-mail. L’identité est résolue depuis l’annuaire, et non affichée ici.",
     "expiredAt": "Expirée {{time}}",
     "approveOnce": "Approuver une fois",
     "approveForSession": "Approuver pour cette session",
+    "lastsFor": "L'approbation dure",
+    "allowances": "Autorisations de cette session",
+    "revokeAllowance": "Révoquer",
+    "sessionPolicy": "La politique exige un examen de chaque demande.",
+    "allowancesError": "Impossible de lire ou modifier les autorisations de la session.",
     "approving": "Approbation…",
     "deny": "Rejeter",
     "noMatch": "Aucune demande ne correspond à la recherche",
@@ -155,7 +159,9 @@
     "approved": "Approuvé",
     "rejected": "Rejeté",
     "canceled": "Annulé",
-    "expired": "Expiré"
+    "expired": "Expiré",
+    "approvedNotUsed": "Approuvé, non utilisé",
+    "approvedUsed": "Approuvé, utilisé"
   },
   "decide": {
     "rejectTitle": "Rejeter cette demande ?",
@@ -166,7 +172,6 @@
     "notePlaceholder": "Pourquoi vous approuvez ou rejetez (facultatif)…",
     "approved": "Décision consignée — approuvée",
     "rejected": "Décision consignée — rejetée",
-    "sodHint": "Vous ne pouvez pas décider d’une demande que vous avez ouverte, et un jeton sans utilisateur stable ne peut pas décider.",
     "notPending": "Cette demande n’attend plus de décision."
   },
   "cancel": {
@@ -196,10 +201,11 @@
     "reasonHint": "Contexte pour les relecteurs (facultatif).",
     "requiredApprovals": "Approbations requises",
     "requiredApprovalsHint": "Ignoré si une politique d’approbation correspondante s’applique — la politique fait autorité.",
-    "expiresInSeconds": "Expire dans (secondes)",
-    "escalateInSeconds": "Escalade dans (secondes)",
     "submit": "Soumettre la demande",
-    "created": "Demande d’approbation ouverte"
+    "created": "Demande d’approbation ouverte",
+    "expiresIn": "Expire dans",
+    "escalateIn": "Escalade dans",
+    "subjectFold": "À quoi cela s'applique (facultatif)"
   },
   "detail": {
     "title": "Demande d’approbation",
@@ -216,6 +222,7 @@
     "expiresAt": "Expire",
     "escalateAt": "Escalade",
     "decidedAt": "Décidé",
+    "grantExpiresAt": "Approuvée jusqu'au",
     "reason": "Motif",
     "trail": "Piste de décision",
     "trailCaption": "Le registre immuable, en ajout seul, de qui a décidé quoi et quand. En lecture seule — il ne peut jamais être modifié ni supprimé.",
@@ -225,11 +232,14 @@
     "decisionApproveForSession": "Approuvé pour cette session",
     "decisionReject": "Rejeté",
     "reenableNeedsAdmins": "Deux autres comptes administrateur doivent approuver. Créez-les dans Identité et accès, ou avec `olivares users create`.",
-    "openIdentity": "Ouvrir Identité",
+    "openPeople": "Ouvrir Personnes",
     "cannotDecideOwn": "Vous ne pouvez pas approuver votre propre demande. Un autre administrateur doit décider.",
-    "requesterCannotApprove": "La personne qui a fait la demande ne peut pas l’approuver elle-même.",
+    "ownRequest": "Vous ne pouvez pas approuver votre propre demande.",
     "launchedBy": "Lancée par",
-    "decidedByYou": "Vous avez approuvé cette demande. Elle attend une autre approbation."
+    "decidedByYou": "Vous avez approuvé cette demande. Elle attend une autre approbation.",
+    "whoDecides": "Qui peut décider : {{names}}.",
+    "nobodyDecides": "Personne d’autre ne peut décider de cette demande.",
+    "someoneWithRights": "quelqu’un ayant le droit d’approuver"
   },
   "policies": {
     "title": "Politiques",
@@ -239,7 +249,24 @@
     "kind": "Type",
     "enabled": "Activée",
     "rules": "Règles",
-    "newPolicy": "Nouvelle politique",
+    "newRule": "Nouvelle règle",
+    "roles": {
+      "title": "Rôles",
+      "role": "Rôle",
+      "can": "Ce qu’il peut faire",
+      "people": "Personnes",
+      "kind": "Type",
+      "builtIn": "Intégré",
+      "custom": "Personnalisé",
+      "from": "Basé sur {{role}}",
+      "empty": "Les rôles intégrés apparaissent ici, chacun avec ce qu’il peut faire.",
+      "does": {
+        "owner": "Toutes les permissions au sein du locataire",
+        "admin": "Ce qui précède, plus l'IAM du locataire — utilisateurs, appartenances, tokens, paramètres",
+        "editor": "Ce qui précède, plus écrire les données opérationnelles",
+        "viewer": "Lire les données opérationnelles et la piste d'audit"
+      }
+    },
     "empty": "Aucune politique",
     "emptyHint": "Rédigez une règle de refus ABAC ou un seuil d’approbation pour gouverner les actions correspondantes.",
     "kindAbac": "ABAC",
@@ -249,7 +276,10 @@
     "ruleCount_many": "{{count}} de règles",
     "ruleCount_other": "{{count}} règles",
     "enabledYes": "Activée",
-    "enabledNo": "Désactivée"
+    "enabledNo": "Désactivée",
+    "customPolicies": "Politiques personnalisées",
+    "newApproval": "Nouveau seuil d’approbation",
+    "foldNote": "Les règles de refus s’écrivent ci-dessous, comme politiques personnalisées. Les règles déjà enregistrées ici continuent de s’appliquer et restent modifiables ici."
   },
   "policyEditor": {
     "createTitle": "Nouvelle politique",
@@ -278,23 +308,20 @@
     "denyImplicit": "Refus (implicite)",
     "requiredApprovals": "Approbations requises",
     "requiredApprovalsHint": "De 0 à 64. Vide ou 0 utilise la valeur par défaut du moteur, qui peut être plus élevée pour les actions critiques.",
-    "expiresInSeconds": "Expire dans (secondes)",
-    "expiresInSecondsHint": "0–31536000 (0 = jamais).",
-    "escalateInSeconds": "Escalade dans (secondes)",
-    "escalateInSecondsHint": "0–31536000 (0 = jamais).",
     "countError": "Saisissez un nombre entier de 0 à {{max}}.",
     "matchAction": "Action à faire correspondre",
     "matchActionHint": "Vide = correspond à toute action.",
     "matchSubjectKind": "Type de sujet à faire correspondre",
     "matchSubjectKindHint": "Vide = correspond à tout type de sujet.",
-    "needsBusiness": "Un niveau de risque ou un nombre d'approbations différent de la valeur par défaut de l'action nécessite Business. Désactivez cette politique pour la conserver enregistrée.",
     "create": "Créer la politique",
     "save": "Enregistrer les modifications",
     "confirmCreateBody": "Une politique ABAC activée restreint davantage l’accès immédiatement ; une politique d’approbation activée commence à exiger des approbations humaines pour les actions correspondantes. Prend effet immédiatement.",
     "confirmUpdateBody": "Si elle est activée, la modification prend effet immédiatement sur le chemin d’autorisation / le flux d’approbation. Le type de politique ne peut pas être modifié.",
     "created": "Politique créée",
     "updated": "Politique mise à jour",
-    "credentialWarning": "Cela ressemble à une valeur d’identifiants. Les règles de politique ne portent que des références et des sélecteurs — jamais un secret."
+    "credentialWarning": "Cela ressemble à une valeur d’identifiants. Les règles de politique ne portent que des références et des sélecteurs — jamais un secret.",
+    "expiresIn": "Expire dans",
+    "escalateIn": "Escalade dans"
   },
   "policyRemove": {
     "title": "Supprimer cette politique ?",
@@ -305,19 +332,8 @@
   "identities": {
     "title": "Identités",
     "caption": "Le registre d’identités réconcilié — qui et quoi existe dans le parc. Les métadonnées sont filtrées par liste d’autorisation côté backend ; seuls les champs sûrs subsistent.",
-    "search": "Rechercher des identités…",
-    "name": "Nom",
-    "ref": "Référence",
-    "kind": "Type",
-    "source": "Source",
-    "principalType": "Type",
-    "state": "État",
-    "enabled": "Activée",
-    "disabled": "Désactivée",
     "resync": "Resynchroniser le registre",
     "empty": "Aucune identité",
-    "emptyHint": "Les identités apparaissent ici une fois qu’une source d’annuaire est réconciliée pour ce locataire.",
-    "principalTypeHuman": "Humain",
     "principalTypeNhi": "Non humaine",
     "principalTypeUnknown": "Inconnu"
   },
@@ -337,11 +353,8 @@
     "notFound": "Ce groupe n’existe pas.",
     "title": "Membres du groupe",
     "subtitle": "Membres de « {{group}} ».",
-    "direct": "Direct",
     "transitive": "Transitif",
     "transitiveHint": "Le mode transitif parcourt les collections imbriquées jusqu’aux identités terminales et affiche le chemin d’imbrication.",
-    "memberRef": "Membre",
-    "memberKind": "Type",
     "via": "via",
     "kindIdentity": "Identité",
     "kindCollection": "Collection",
@@ -361,7 +374,6 @@
     "sharedHint": "Cette identité est liée à plus d’un agent — l’attribution par agent est repliée.",
     "unbind": "Délier",
     "empty": "Aucune liaison d’agent",
-    "emptyHint": "Liez un agent à une identité pour attribuer ses actions dans la carte des accès.",
     "agentCount": "{{count}} agent",
     "agentCount_one": "{{count}} agent",
     "agentCount_many": "{{count}} d’agents",
@@ -378,33 +390,6 @@
     "body": "La carte des accès cessera d’attribuer l’activité de l’agent à son identité. Cette opération est idempotente.",
     "confirm": "Délier",
     "done": "Agent délié"
-  },
-  "caveat": {
-    "deny": "Une règle de refus ne peut que retirer un accès. Elle ne donne jamais à quelqu'un plus que ce que son rôle permet.",
-    "enforcement": "Une règle activée est vérifiée ; une règle désactivée est conservée et n'est pas vérifiée."
-  },
-  "computerUse": {
-    "title": "Gouvernance computer-use",
-    "description": "Gouvernance des appels d’outil computer-use de Claude. Le PEP audite chaque action proposée (clic, saisie, capture d’écran, défilement) et applique une politique deny-closed.",
-    "actionAudit": "Action computer-use proposée : {{action}}",
-    "denied": "Computer-use refusé par la politique",
-    "sensitiveInput": "Le texte saisi par computer-use contient du contenu sensible (classes DLP détectées)",
-    "responseBlocked": "Réponse retenue : le texte saisi par computer-use contient du contenu sensible",
-    "honesty": "L’application est verified-deployed uniquement au proxy. Un ANTHROPIC_BASE_URL personnalisé le contourne. Les outils computer-use sont côté client : le modèle propose, le client exécute."
-  },
-  "projects": {
-    "title": "Gouvernance des projets Claude",
-    "description": "Inventaire des projets de l’organisation Anthropic, des membres et des clés d’API de projet via l’API Admin.",
-    "inventoried": "Projet inventorié : {{name}}",
-    "archived": "Le projet est archivé : {{name}}",
-    "forbiddenName": "Le nom du projet correspond à un modèle interdit : {{name}}",
-    "staleProject": "Le projet dépasse la limite archive-after-days ({{days}} jours) : {{name}}",
-    "missingOrgId": "Le connecteur de projets a une clé d’API mais aucun organization_id configuré — l’inventaire des projets est désactivé",
-    "coverageGaps": "Les fichiers de connaissances, les instructions personnalisées et les artefacts ne sont pas disponibles via l’API Admin.",
-    "artifactCreated": "Événement de cycle de vie d’artefact : créé",
-    "artifactShared": "Événement de cycle de vie d’artefact : partagé",
-    "artifactArchived": "Événement de cycle de vie d’artefact : archivé",
-    "retentionViolation": "Artefact partagé sans archivage préalable (politique : require_archive_on_share)"
   },
   "agentRisk": {
     "caption": "Niveau de risque et d’autonomie par agent à partir des signaux observés. Le niveau effectif est celui appliqué par l’enforcement : la dérogation de l’opérateur si elle est définie, sinon la suggestion heuristique.",
@@ -479,7 +464,7 @@
     "subtitle": "Planchers de cadence, plafonds de concurrence, exigences d’approbation, listes de cron autorisés et environnements bloqués pour les routines Claude Code. Les politiques qui se recouvrent se composent en gardant toujours la plus restrictive.",
     "search": "Rechercher des politiques de routines…",
     "newPolicy": "Nouvelle politique",
-    "enforcementCaption": "Ces contrôles s’appliquent à la déclaration d’une routine puis à chaque déclenchement. Une politique désactivée est conservée mais ne s’applique à rien.",
+    "enforcementCaption": "Ces règles s’appliquent à la déclaration d’une routine puis à chaque déclenchement. Une politique désactivée est conservée mais ne s’applique à rien.",
     "enabledYes": "Activée",
     "enabledNo": "Désactivée",
     "approvalYes": "Exigée",
@@ -489,13 +474,13 @@
     "secondsValue": "{{seconds}} s",
     "cols": {
       "name": "Politique",
-      "scope": "Portée",
+      "scope": "S’applique à",
       "enabled": "État",
-      "floor": "Plancher de cadence",
-      "cap": "Plafond d’actives",
+      "floor": "Intervalle minimal",
+      "cap": "Concurrence",
       "approval": "Approbation",
       "cron": "Liste de cron autorisés",
-      "envs": "Environnements bloqués"
+      "envs": "Environnements"
     },
     "scope": {
       "tenant": "Organisation",
@@ -509,9 +494,9 @@
       },
       "envs": {
         "unset": "Aucune liste de blocage définie",
-        "empty": "Liste de blocage vide (ne bloque rien)"
+        "empty": "Liste de blocage vide (ne bloque rien)",
+        "listed": "Bloqués : {{list}}"
       },
-      "emptyCaveat": "Une liste vide est aussi la façon dont s’affiche une valeur stockée illisible : il peut donc s’agir d’une colonne illisible et non d’un choix de l’opérateur.",
       "unreadable": "Illisible — la valeur stockée n’a pas pu être analysée",
       "unreadableCaveat": "Le moteur n’a pas pu analyser cette colonne stockée. L’application refuse purement et simplement une telle politique : elle refuse par défaut au lieu d’autoriser quoi que ce soit."
     },
@@ -523,12 +508,12 @@
       "defaultWorkspace": "Par défaut de l’organisation",
       "noUser": "Aucun propriétaire",
       "resolve": "Résoudre",
-      "indeterminate": "Cette résolution est indéterminée sur l’axe {{axis}}. L’application refuse par défaut ici : c’est un refus, pas une absence de contrôles.",
+      "indeterminate": "Cette résolution est indéterminée sur l’axe {{axis}}. L’application refuse par défaut ici : c’est un refus, pas une absence de règles.",
       "floor": "Plancher de cadence",
       "approval": "Approbation",
       "cron": "Liste de cron autorisés",
       "envs": "Environnements bloqués",
-      "cap": "{{scope}} · max {{max}}",
+      "cap": "{{scope}} · maximum {{max}}",
       "origin": "Composée à partir de :",
       "none": "Aucune politique activée ne régit cette portée.",
       "failed": "Les règles en vigueur n’ont pas pu être lues",
@@ -537,13 +522,19 @@
       "unknownUser": "propriétaire inconnu",
       "unknownUserAxis": "Propriétaire inconnu",
       "supersededByIndeterminate": "Les valeurs ci-dessous sont ce qui a été composé jusque-là. Ce n’est PAS le résultat : une résolution indéterminée est refusée purement et simplement, quoi qu’elles indiquent.",
-      "noneIndeterminate": "Olivares n'a pas pu déterminer quelles politiques s'appliquent à cette portée, donc la recherche a été REFUSÉE — ce n'est pas la même chose qu'une absence de contrôles ici."
+      "noneIndeterminate": "Olivares n'a pas pu déterminer quelles politiques s'appliquent à cette portée, donc la recherche a été REFUSÉE — ce n'est pas la même chose qu'une absence de règles ici."
     },
     "remove": {
       "title": "Supprimer la politique de routines",
       "body": "« {{name}} » cessera de s’appliquer. Les routines qu’elle contraignait ne relèveront plus que des politiques restantes.",
       "confirm": "Supprimer la politique",
       "done": "Politique de routines supprimée"
+    },
+    "blocked": {
+      "title": "Exécutions bloquées récentes",
+      "none": "Aucune exécution n’a été bloquée.",
+      "noAccess": "Les exécutions bloquées sont conservées dans le journal d’audit, que votre rôle ne peut pas lire.",
+      "failed": "Les exécutions bloquées n’ont pas pu être lues."
     },
     "editor": {
       "newTitle": "Nouvelle politique de routines",
@@ -552,11 +543,13 @@
       "editDescription": "Le nom et la portée sont immuables : ils constituent l’identité de cette politique pour l’opérateur.",
       "name": "Nom",
       "nameRequired": "Un nom de politique est requis.",
+      "nameRequiredFix": "Donnez à la politique un nom court pour qu’on puisse la retrouver.",
       "nameImmutable": "Immuable après la création.",
       "scopeKind": "Portée",
       "scopeImmutable": "Immuable après la création.",
       "scopeRef": "Référence de portée",
       "scopeRefRequired": "Une politique d’espace de travail ou d’utilisateur exige sa référence.",
+      "scopeRefRequiredFix": "Saisissez l’ID de l’espace de travail ou de l’utilisateur concerné.",
       "tenantScopeRef": "Une politique à l’échelle de l’organisation ne doit porter aucune référence.",
       "enabled": "Politique activée",
       "floorToggle": "Appliquer un plancher de cadence",
@@ -567,6 +560,7 @@
       "maxActive": "Plafond de routines actives",
       "maxActiveHint": "0 signifie aucun plafond. Les plafonds de portées différentes contraignent des populations différentes et ne sont pas fusionnés.",
       "capRange": "Le plafond doit être 0 ou un entier positif.",
+      "capRangeFix": "Saisissez 0 pour aucun plafond, ou un nombre entier supérieur à 0.",
       "requireApproval": "Exiger une approbation pour activer",
       "cronLabel": "Liste de cron autorisés",
       "cronListed": "Uniquement ces motifs cron",
@@ -581,7 +575,9 @@
       "keepUnreadable": "Laisser la valeur illisible telle quelle",
       "unreadableWarning": "La valeur stockée n’a pas pu être analysée, donc cette politique refuse par défaut actuellement. Écrire une liste ici RÉPARE la colonne et supprime ce refus — ne choisissez une autre option que si c’est votre intention.",
       "cronEntriesRequired": "Indiquez au moins un motif cron, ou choisissez la liste d’autorisation vide pour refuser délibérément tous les cron.",
-      "envsEntriesRequired": "Indiquez au moins un environnement, ou choisissez la liste de blocage vide — qui ne bloque rien."
+      "cronEntriesRequiredFix": "Ajoutez un motif par ligne, par exemple 0 * * * *.",
+      "envsEntriesRequired": "Indiquez au moins un environnement, ou choisissez la liste de blocage vide — qui ne bloque rien.",
+      "envsEntriesRequiredFix": "Ajoutez un nom d’environnement par ligne."
     }
   },
   "empty": {
@@ -597,10 +593,6 @@
       "title": "Aucun groupe pour l’instant",
       "description": "Les groupes apparaissent ici lorsqu’une source d’annuaire les signale."
     },
-    "identity": {
-      "title": "Aucune identité pour l’instant",
-      "description": "Les identités apparaissent ici lorsque des agents accèdent à des ressources ou lorsque vous associez un agent à une identité."
-    },
     "policies": {
       "title": "Aucune règle pour l'instant",
       "description": "Ajoutez une règle de refus ou un seuil d’approbation. Chaque politique s’applique dès son enregistrement."
@@ -609,61 +601,6 @@
       "title": "Aucune politique de routines rédigée",
       "description": "Créez une politique de routines pour définir des planchers de cadence, des plafonds de concurrence, des exigences d’approbation, des listes de cron autorisés ou des environnements bloqués."
     }
-  },
-  "agentcoreExport": {
-    "caption": "Projette les règles de gouvernance de ce locataire sur un moteur de politiques AWS AgentCore sous forme de politiques Cedar. La planification est une simulation qui n'écrit rien ; l'application écrit le plan que vous avez examiné et est soumise à l'approbation de la gouvernance.",
-    "planTitle": "Planifier l'export",
-    "modeLabel": "Mode d'application",
-    "modeDefault": "Valeur par défaut du locataire (telle que configurée sur l'hôte)",
-    "modeActive": "ACTIVE — les politiques exportées sont appliquées",
-    "modeLogOnly": "LOG_ONLY — les décisions sont journalisées, pas appliquées",
-    "modeTenantConfigured": "le mode configuré pour ce locataire",
-    "modeHint": "Le mode fait partie de ce que l'application écrit : un plan n'est donc valable que pour le mode avec lequel il a été calculé. Le changer ici écarte le plan affiché.",
-    "computePlan": "Calculer le plan",
-    "replan": "Recalculer le plan",
-    "planFailed": "Le plan n'a pas pu être calculé.",
-    "planChangedTitle": "Le plan a changé — rien n'a été appliqué.",
-    "planChangedBody": "Avant d'écrire, le moteur a replanifié et obtenu un résultat différent : le plan que vous avez examiné ne décrit donc plus ce qui se produirait. Recalculez le plan et examinez-le avant de l'appliquer.",
-    "emptyTitle": "Aucun plan calculé pour l'instant",
-    "emptyBody": "Calculez un plan pour voir exactement quelles politiques AgentCore seraient créées, mises à jour ou supprimées. Rien n'est écrit tant que vous n'appliquez pas un plan que vous avez examiné.",
-    "diffTitle": "Plan examiné",
-    "applyAction": "Appliquer ce plan",
-    "creates": "À créer : {{n}}",
-    "updates": "À mettre à jour : {{n}}",
-    "deletes": "À supprimer : {{n}}",
-    "unchanged": "Inchangées : {{n}}",
-    "unmanaged": "Non gérées ici : {{n}}",
-    "planHash": "Empreinte du plan : {{hash}}",
-    "noChanges": "Ce plan ne modifie en rien le moteur de politiques distant.",
-    "op": {
-      "create": "Créer",
-      "update": "Mettre à jour",
-      "delete": "Supprimer"
-    },
-    "modeChange": "Application : {{from}} → {{to}}",
-    "unsupportedTitle": "Règles qui n'ont pas pu être exportées : {{n}}",
-    "unsupportedBody": "Ces règles ne font PAS partie de cet export et n'atteindront pas AgentCore. Appliquer le plan ne les transfère pas.",
-    "confirmTitle": "Appliquer cet export à AgentCore ?",
-    "confirmMode": "Ceci sera appliqué en mode d'application {{mode}}.",
-    "confirmCounts": "À créer : {{creates}}. À mettre à jour : {{updates}}. À supprimer : {{deletes}}.",
-    "confirmEngine": "Moteur de politiques : {{engine}}",
-    "confirmHash": "Empreinte du plan : {{hash}}",
-    "confirmApply": "Appliquer l'export",
-    "pendingTitle": "En attente d'approbation — rien n'a été écrit",
-    "pendingBody": "La gouvernance n'a pas approuvé cet export : aucune politique n'a donc été écrite dans AgentCore. Ce n'est ni une réussite ni un échec.",
-    "approvalRef": "Référence d'approbation : {{ref}}",
-    "pendingRetry": "Le plan examiné est inchangé et reste affiché : appliquez-le de nouveau une fois l'approbation accordée.",
-    "appliedTitle": "Export appliqué",
-    "appliedCount": "Écritures de politiques : {{n}}",
-    "partialTitle": "Certaines écritures de politiques ont échoué",
-    "partialCount": "Échecs : {{failed}} sur {{total}}",
-    "partialBody": "L'export a été approuvé et exécuté, mais certaines écritures n'ont pas abouti. Le moteur distant a changé : recalculez le plan pour voir ce qu'il reste.",
-    "applyFailed": "L'export n'a pas pu être appliqué.",
-    "notWiredTitle": "L'export AgentCore n'est pas configuré dans ce déploiement",
-    "notWiredBody": "Un administrateur l’active dans la configuration du serveur.",
-    "deniedTitle": "Le moteur a refusé cet export",
-    "pageTitle": "Export AgentCore",
-    "emptyAction": "Calculer le premier plan"
   },
   "preview": {
     "title": "Ce qui sera exécuté",
@@ -674,6 +611,14 @@
     "askedByForSession": "{{name}} pour une nouvelle session",
     "askedByThroughSession": "{{name}} depuis sa session",
     "tool": "Outil",
+    "touches": "Concerne",
+    "changeClass": {
+      "docs_only": "Documentation uniquement",
+      "code": "Code",
+      "sensitive": "Fichiers sensibles"
+    },
+    "lapses": "<when />, puis personne ne peut l’approuver et elle ne s’exécute pas.",
+    "lapsed": "Expirée <when /> : personne ne peut l’approuver et elle ne s’exécute pas.",
     "willRun": "Ce qui sera exécuté",
     "noReview": "Cette demande n’indique pas ce qui sera exécuté.",
     "commandUnknown": "Commande pas encore affichée pour cet outil",
@@ -698,11 +643,13 @@
     },
     "matchedUnknown": "Règle appliquée : une règle qui n’a pas pu être lue",
     "reachIncomplete": "d’autres éléments illisibles",
+    "reachServerNetwork": "Réseau : le réseau de ce serveur",
     "rule": {
       "default": "Aucune règle, la valeur par défaut s'applique",
       "unreadable": "Une règle que vous ne pouvez pas lire",
       "unknown": "Une règle qui n'a pas pu être lue"
-    }
+    },
+    "securityWarning": "Avertissement de sécurité de l’outil"
   },
   "list": {
     "loadedOnly": "La recherche ne couvre que les lignes déjà chargées ; chargez-en davantage pour continuer."
@@ -710,30 +657,20 @@
   "queue": {
     "needsYou": "Vous attend"
   },
-  "vaults": {
-    "heading": "Coffres partagés",
-    "name": "Nom du coffre",
-    "create": "Créer le coffre",
-    "created": "Coffre créé",
-    "empty": "Aucun coffre partagé pour l’instant.",
-    "shares": "Partages",
-    "sharesFor": "Partages de {{name}}",
-    "noShares": "Pas encore partagé avec personne.",
-    "sharedWith": "Partagé avec",
-    "subjectKind": "Type",
-    "role": "Rôle",
-    "share": "Partager",
-    "shared": "Coffre partagé",
-    "revoke": "Révoquer",
-    "revoked": "Partage révoqué",
-    "kind": {
-      "user": "Utilisateur",
-      "group": "Groupe"
-    },
-    "roles": {
-      "viewer": "Lecteur",
-      "editor": "Éditeur",
-      "owner": "Propriétaire"
-    }
+  "durations": {
+    "none": "Sans limite",
+    "h1": "1 heure",
+    "h4": "4 heures",
+    "h8": "8 heures",
+    "h24": "24 heures",
+    "d7": "7 jours",
+    "d30": "30 jours",
+    "seconds": "{{value}} secondes"
+  },
+  "decidedToday": {
+    "title": "Décidées aujourd'hui",
+    "empty": "Rien n'a été décidé aujourd'hui.",
+    "by": "par {{names}}",
+    "more": "Les {{shown}} plus récentes sont affichées. D'autres ont été décidées aujourd'hui."
   }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -34,6 +34,8 @@
 #
 #   scripts/check-openapi-op-descriptions.sh              check the published documents against the code
 #   scripts/check-openapi-op-descriptions.sh --write      regenerate core/api/openapi_op_descriptions.gen.go
+#                                                        and, in the dev tree, the licensed table
+#                                                        core/api/openapi_op_descriptions_enterprise.gen.go
 #   scripts/check-openapi-op-descriptions.sh --missing    list the operations that still need a catalog row
 #   scripts/check-openapi-op-descriptions.sh --list       print the composed roster (key, source, description);
 #                                                        exits 1, not 0, when any operation has none
@@ -65,19 +67,19 @@ if ! command -v go >/dev/null 2>&1; then
 	exit 2
 fi
 
-# ⛔ AQUI DECIA «The caller points TMPDIR at a repo-local directory precisely because /tmp is
-#    noexec here», Y NO HABIA LLAMADOR. Este guion no lo invocaba NINGUNA tarea del Taskfile ni
-#    ninguna pata del hook: estaba escrito, commiteado y muerto. Un requisito que vive en un
-#    comentario es una suposicion sobre un llamador que puede no existir — y aqui no existia, asi
-#    que el gate NO PODIA PASAR NUNCA en el contenedor de desarrollo: corrido a mano daba
+# ⛔ HERE IT SAID «The caller points TMPDIR at a repo-local directory precisely because /tmp is
+#    noexec here», AND THERE WAS NO CALLER. No task of the Taskfile and no
+#    leg of the hook invoked this script: it was written, committed and dead. A requirement that lives in a
+#    comment is an assumption about a caller that may not exist, and here it did not exist, so
+#    the gate COULD NEVER PASS in the development container: run by hand it gave
 #    `exit 2 … the shell could not execute it (exit 126)`.
 #
-# ⛔ Y LA TAREA TAMPOCO DEBE IMPONER EL SCRATCH, que era el arreglo comodo. Lo fija la doctrina
-#    que este repositorio ya escribio en `Taskfile.yml` (test:cli-walk): fijar TMPDIR desde la
-#    tarea «rechaza en un checkout de CI read-only, y ANULA un TMPDIR bueno que el runner pudiera
-#    aportar». Asi que el scratch SE ELIGE, no se recibe: se prueba $TMPDIR, luego un directorio
-#    repo-local ignorado, luego /var/tmp, y gana el primero que sea escribible Y EJECUTABLE —
-#    que es lo que este gate necesita, porque compila un binario y lo ejecuta.
+# ⛔ AND THE TASK MUST NOT IMPOSE THE SCRATCH EITHER, which was the convenient fix. The doctrine
+#    that this repository already wrote in `Taskfile.yml` (test:cli-walk) sets it: fixing TMPDIR from the
+#    task «refuses in a read-only CI checkout, and OVERRIDES a good TMPDIR that the runner might
+#    supply». So the scratch is CHOSEN, not received: $TMPDIR is tried, then an ignored
+#    repo-local directory, then /var/tmp, and the first one that is writable AND EXECUTABLE wins,
+#    which is what this gate needs, because it compiles a binary and runs it.
 elige_scratch() {
 	local base d
 	for base in "${TMPDIR:-}" "$ROOT/.openapi-op-tmp" /var/tmp; do
@@ -115,6 +117,18 @@ build_err="$(cd "$SRC" && GOWORK=off go build -o "$BIN" . 2>&1)" || {
 # Business tree holds both editions of the same method side by side, and the tags say which
 # one is meant (the gate reads the tags it is given; `--list` shows what they select).
 tags=(-tags "${OLIVARES_BUILD_TAGS:-}")
+
+# The gate's own tests run where it is built. They read this tree as the Community binary does
+# (no build tags), so the check of the committed documents runs them: built alone, two of their
+# expectations drifted from the product and no job saw it. A failing test is a finding (exit 1).
+if [ -z "${1:-}" ] && [ -z "${OLIVARES_BUILD_TAGS:-}" ]; then
+	test_out="$(cd "$SRC" && GOWORK=off go test -count=1 ./... 2>&1)" || {
+		echo "check-openapi-op-descriptions: the gate's own tests FAIL (scripts/openapi-op-descriptions):" >&2
+		printf '%s\n' "$test_out" | tail -n 40 | sed 's/^/    /' >&2
+		exit 1
+	}
+fi
+
 case "${1:-}" in
 --self-test) "$BIN" --self-test ;;
 --write) "$BIN" -root "$ROOT" "${tags[@]}" -write ;;

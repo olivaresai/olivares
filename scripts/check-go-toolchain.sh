@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -233,7 +233,7 @@ for m in $STANDALONE; do
 	m="${m#./}"; m="${m%/}" # the use list is read without ./ or a trailing slash; so is this one
 	# An absent module (the public export has no cloud/) is the gate's decision, not this one's.
 	[ -f "$m/go.mod" ] || continue
-	printf '%s\n' "$USED" | grep -qxF "$m" || continue # outside the workspace: rule 3 covers it
+	grep -qxF "$m" <<<"$USED" || continue # outside the workspace: rule 3 covers it
 	ALONE=$((ALONE + 1))
 	agv=$(grep -m1 -E '^go[[:space:]]+[0-9]' "$m/go.mod" | awk '{print $2}')
 	if [ -n "$agv" ] && ! ver_le "$WS_GO" "$agv"; then
@@ -250,17 +250,17 @@ done
 # Rules 1-3 are about go.mod files. They were all CLEAN on 2026-08-15 while the release workflow
 # built the shipped binary with go1.26.5, because a `go.work` bump moves what `go build` demands and
 # moves NOTHING about the image the builder runs in. Measured that day, after the workspace went to
-# ⛔ LAS TRES FORMAS DE `FROM golang:`, Y LA QUE FALTABA ERA LA QUE ESCONDÍA EL DEFECTO.
-# Hasta el 2026-08-27 este extractor pedía TRES componentes (`X.Y.Z`). `cloud/control-plane/
-# Dockerfile` llevaba `FROM golang:1.25-alpine` — dos — sobre un módulo que declara
-# `go 1.26.6`, y no casaba: no se contaba, no se comparaba, y el veredicto decía «5 builder
-# pin(s) … all equal to 1.26.6» con este fichero fuera de los cinco. La guarda fail-closed
-# de abajo tampoco lo veía, porque es de TODO o NADA: con cuatro pines legibles y uno
-# invisible, sigue verde. Un gate dice lo que su MECANISMO DE DESCUBRIMIENTO alcanza, y el
-# de éste alcanzaba una sola grafía de tres. Ahora ve las tres, y las dos nuevas son
-# hallazgo por construcción: una etiqueta de dos componentes FLOTA (sigue el último parche
-# de su serie sin que nadie lo decida) y una no numérica (`golang:alpine`, `golang:latest`)
-# no es un pin en absoluto. Mutantes: `scripts/test-go-toolchain.sh`.
+# ⛔ THE THREE FORMS OF `FROM golang:`, AND THE MISSING ONE WAS THE ONE HIDING THE DEFECT.
+# Until 2026-08-27 this extractor required THREE components (`X.Y.Z`). `cloud/control-plane/
+# Dockerfile` carried `FROM golang:1.25-alpine` — two — over a module that declares
+# `go 1.26.6`, and it did not match: it was not counted, not compared, and the verdict said «5 builder
+# pin(s) … all equal to 1.26.6» with this file outside the five. The fail-closed guard
+# below did not see it either, because it is ALL or NOTHING: with four readable pins and one
+# invisible, it stays green. A gate says what its DISCOVERY MECHANISM reaches, and this
+# one's reached only one spelling of three. Now it sees all three, and the two new ones are a
+# finding by construction: a two-component tag FLOATS (it follows the latest patch
+# of its series without anyone deciding) and a non-numeric one (`golang:alpine`, `golang:latest`)
+# is not a pin at all. Mutants: `scripts/test-go-toolchain.sh`.
 #
 # 1.26.6: four Dockerfiles on `golang:1.26.5-bookworm`, the devcontainer on 1.26.4, and three
 # workflows — release.yml among them — carrying `GO_VERSION: "1.26.5"` by hand while SEVENTEEN other

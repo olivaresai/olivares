@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,9 +9,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/olivaresai/olivares/core/internal/store/dialect"
 	"github.com/olivaresai/olivares/core/store"
-	"strings"
 )
 
 // Post-module admission extends the closed graph with a completed Community
@@ -81,12 +82,12 @@ func guardAdmissionTransitionInTx(
 }
 
 func guardAdmissionVerifyInventoryChain(ctx context.Context, q dialect.Querier, dia dialect.Dialect, manifest guardManifest) (int64, [32]byte, error) {
-	return verifyInventoryChainMode(ctx, q, dia, manifest, func(activations map[guardKey]inventoryEvent) error {
+	return verifyInventoryChainMode(ctx, q, dia, manifest, func(activations []inventoryEvent) error {
 		return guardAdmissionVerifyActivations(manifest, activations)
 	})
 }
 
-func guardAdmissionVerifyActivations(manifest guardManifest, activations map[guardKey]inventoryEvent) error {
+func guardAdmissionVerifyActivations(manifest guardManifest, activations []inventoryEvent) error {
 	lineages, err := guardAdmissionLineagesFor(manifest)
 	if err != nil {
 		return err
@@ -97,7 +98,7 @@ func guardAdmissionVerifyActivations(manifest guardManifest, activations map[gua
 		expected := guardAdmissionActivations(lineage)
 		if xerr := verifyGuardActivationExpectations(expected, activations); xerr == nil {
 			return nil
-		} else {
+		} else { //nolint:revive // indent-error-flow: migration code: the migration-immutability gate hashes its AST
 			differences = append(differences, fmt.Sprintf("path %s: %v", lineage.path(), xerr))
 			causes = append(causes, xerr)
 		}
@@ -323,7 +324,7 @@ func guardAdmissionClassifyGate(
 		return guardEditionGateSelection{}, err
 	}
 	if state == guardEditionGatePredecessor {
-		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, edition, rollout, gate); err != nil {
+		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, edition, rollout, gate, nil); err != nil {
 			return guardEditionGateSelection{}, err
 		}
 	} else if err := verifyGuardCheckpoint(ctx, q, dia, rollout.RolloutID, gate); err != nil {
@@ -346,7 +347,7 @@ func guardAdmissionVerifyHistory(
 		return guardEditionHistory{}, err
 	}
 	if _, commercial := graph.nodes[-current.CodeEpoch]; !commercial {
-		return verifyGuardBootEditionHistory(ctx, q, dia, current)
+		return verifyGuardEditionHistory(ctx, q, dia, current)
 	}
 	if err := verifyGuardControlPlaneShape(ctx, q, dia); err != nil {
 		return guardEditionHistory{}, err
@@ -390,7 +391,8 @@ func guardAdmissionVerifyHistory(
 		(kind == guardEditionHistoryPredecessor || kind == guardEditionHistoryPredecessorV7 ||
 			kind == guardEditionHistoryTransitioned) {
 		if err := guardAdmissionVerifyHistoricalGates(ctx, q, dia, graph, parentEpoch,
-			receiptVariant.Path, inventory.Revision, inventory.Retained); err != nil {
+			receiptVariant.Path, inventory.Revision, inventory.Retained,
+			kind == guardEditionHistoryTransitioned); err != nil {
 			return guardEditionHistory{}, err
 		}
 	}
@@ -411,6 +413,7 @@ func guardAdmissionVerifyHistoricalGates(
 	path guardEditionPath,
 	revision int64,
 	retained [32]byte,
+	transitioned bool,
 ) error {
 	lineages, err := guardAdmissionLineagesEndingAt(graph, standingOn)
 	if err != nil {
@@ -446,6 +449,20 @@ func guardAdmissionVerifyHistoricalGates(
 		return fmt.Errorf("%w: no compiled lineage %s ends at edition %d",
 			ErrGuardManifestNoEdge, path, standingOn)
 	}
+	// The catalog stands on the parent, or on the current edition once the transition is
+	// recorded: then the edge into the current edition has run its reshapes too.
+	var tail []guardManifestEdge
+	if transitioned {
+		edges, eerr := guardAdmissionPredecessorEdges(graph, graph.Current)
+		if eerr != nil {
+			return eerr
+		}
+		for _, edge := range edges {
+			if guardAdmissionEdgeSource(edge) == standingOn {
+				tail = append(tail, edge)
+			}
+		}
+	}
 	for i := len(selected.Nodes) - 1; i >= 0; i-- {
 		manifest := selected.Nodes[i].Manifest
 		rollout, rerr := guardBootstrapRollout(manifest, revision, retained)
@@ -457,7 +474,8 @@ func guardAdmissionVerifyHistoricalGates(
 			return fmt.Errorf("%w: historical epoch-%d gate is absent or divergent: %v",
 				ErrGuardManifestNoEdge, manifest.CodeEpoch, gerr)
 		}
-		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, manifest, rollout, gate); err != nil {
+		if err := verifyGuardHistoricalCheckpoint(ctx, q, dia, manifest, rollout, gate,
+			guardLineageSuperseded(selected.Edges[i:], tail)); err != nil {
 			return err
 		}
 	}
@@ -604,40 +622,9 @@ func guardAdmissionClassifyReceipts(
 	if err != nil {
 		return guardBootstrapReceiptVariant{}, nil, err
 	}
-	graph := boot.graph
-	variants, err := boot.variants(current.CodeEpoch)
+	matches, differences, err := boot.classifyActual(current.CodeEpoch, actual)
 	if err != nil {
 		return guardBootstrapReceiptVariant{}, nil, err
-	}
-	var differences []string
-	var matches []guardBootstrapReceiptVariant
-	for _, variant := range variants {
-		if diff := guardBootstrapReceiptSetDifference(actual, variant.Receipts); diff == "" {
-			matches = append(matches, variant)
-		} else {
-			differences = append(differences, fmt.Sprintf("%s/path-%s: %s", variant.State, variant.Path, diff))
-		}
-	}
-	for _, parent := range guardAdmissionParentEpochs(graph, current.CodeEpoch) {
-		edge, eerr := guardAdmissionEdge(graph, parent, current.CodeEpoch)
-		if eerr != nil {
-			return guardBootstrapReceiptVariant{}, nil, eerr
-		}
-		sources, serr := boot.variants(parent)
-		if serr != nil {
-			return guardBootstrapReceiptVariant{}, nil, serr
-		}
-		for _, source := range sources {
-			if !guardEditionSealEligible(edge, source) {
-				continue
-			}
-			if diff := guardBootstrapReceiptSetDifference(actual, source.Receipts); diff == "" {
-				source.State = guardEditionReceiptsPredecessor
-				matches = append(matches, source)
-			} else {
-				differences = append(differences, fmt.Sprintf("predecessor-%d/path-%s: %s", parent, source.Path, diff))
-			}
-		}
 	}
 	switch len(matches) {
 	case 1:

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,11 +15,11 @@ import (
 // The shape is the protocol's, not a guess: the pinned 1.0.13 binary declares
 // `RequestPermissionRequest`, `PermissionOption` (`optionId`, `name`, `kind`),
 // `RequestPermissionResponse` with a single `outcome`, the internally-tagged
-// `RequestPermissionOutcome` with its `selected` and `cancelled` arms, and the
+// `RequestPermissionOutcome` with its `selected` arm and its cancellation arm, and the
 // four option kinds `allow_once`, `allow_always`, `reject_once`,
 // `reject_always`. What has NOT been observed is which options an AUTHENTICATED
 // Grok actually offers for a given tool call — so nothing here assumes a
-// catalogue. Every decision is taken over the options the agent SENT.
+// catalog. Every decision is taken over the options the agent SENT.
 //
 // ⛔ THE DIFFERENCE FROM THE CODEX CODECS, AND IT IS THE WHOLE FILE. Codex has
 // six method-specific answer vocabularies, and the driver knows all six because
@@ -127,7 +127,7 @@ func (s *grokSession) onServerRequest(id json.RawMessage, method string, params 
 	// arrived" a fact rather than a guess made later by a goroutine that may have
 	// been descheduled.
 	session, turn := s.sessionID, s.promptID
-	// And WHETHER THAT TURN WAS ALREADY CANCELLING, read in the SAME critical
+	// And WHETHER THAT TURN WAS ALREADY CANCELING, read in the SAME critical
 	// section that registers the request. Registration and cancellation take this
 	// one mutex, so the two possible orders both end covered and neither leaves a
 	// gap: if the request registers first, `cancelPendingApprovals` finds it in
@@ -138,7 +138,7 @@ func (s *grokSession) onServerRequest(id json.RawMessage, method string, params 
 	// It is captured rather than re-read later because the fact has to OUTLIVE the
 	// state it was read from. `clearTurn` releases `cancelledTurn` when the turn's
 	// own correlated result comes back, so a goroutine that asked afterwards would
-	// be told "not cancelling" about a request that arrived while it was — the
+	// be told "not canceling" about a request that arrived while it was — the
 	// window widening with exactly the descheduling this capture exists to survive.
 	cancellingAtArrival := turn != "" && s.cancelledTurn == turn
 	s.mu.Unlock()
@@ -150,7 +150,7 @@ func (s *grokSession) onServerRequest(id json.RawMessage, method string, params 
 // selection the agent itself offered.
 //
 // The order of the checks is the contract: decode, then the conversation, then a
-// NON-EMPTY active turn, then a turn that was ALREADY CANCELLING WHEN THIS
+// NON-EMPTY active turn, then a turn that was ALREADY CANCELING WHEN THIS
 // REQUEST ARRIVED, then a request THE CANCELLATION HAS ALREADY ANSWERED — all of
 // them before the deadline is opened or the authority is consulted — then the
 // authority, then, after the authority has spent whatever time it needs,
@@ -205,10 +205,10 @@ func (s *grokSession) resolveServerRequest(req *acpServerRequest, key string, ra
 	//
 	// The refusal is the agent's own one-shot rejection when it offered one: the
 	// agent gets a decided answer instead of a stall, and it is never
-	// `reject_always`, because a cancelled turn is not where a standing decision
+	// `reject_always`, because a canceled turn is not where a standing decision
 	// gets recorded.
 	if cancellingAtArrival {
-		s.warn("sessions: a provider permission arrived on a turn that was already being cancelled; refusing it without consulting the authority",
+		s.warn("sessions: a provider permission arrived on a turn that was already being canceled; refusing it without consulting the authority",
 			"run_ref", s.cfg.RunRef, "method", req.method)
 		s.refuse(req, params.Options)
 		return
@@ -226,7 +226,7 @@ func (s *grokSession) resolveServerRequest(req *acpServerRequest, key string, ra
 	// guarantee: `answer` stores the claim inside the once, before the reply is
 	// written, so the two orders are total and both are defined. A claim that
 	// precedes this load refuses without asking. A load that precedes the claim
-	// ADMITS the request, and an admitted request keeps exactly the behaviour it
+	// ADMITS the request, and an admitted request keeps exactly the behavior it
 	// had: it may finish with the authority, and its late decision still cannot
 	// grant, because the turn is re-checked below and the reply is written once.
 	// What no flag can promise is WHEN the callback itself starts — a request
@@ -283,7 +283,7 @@ func (s *grokSession) resolveServerRequest(req *acpServerRequest, key string, ra
 		s.refuse(req, params.Options)
 		return
 	}
-	// ⛔ AND THE TURN MUST NOT HAVE BEEN CANCELLED WHILE THE AUTHORITY WAS THINKING.
+	// ⛔ AND THE TURN MUST NOT HAVE BEEN CANCELED WHILE THE AUTHORITY WAS THINKING.
 	// `session/cancel` is a NOTIFICATION: it ends nothing, so between the interrupt
 	// and the prompt's own correlated result the turn is still active and still
 	// occupied — which is correct, and is exactly why the active-turn check below
@@ -300,9 +300,9 @@ func (s *grokSession) resolveServerRequest(req *acpServerRequest, key string, ra
 	//
 	// The refusal is the agent's OWN one-shot rejection when it offered one, and the
 	// protocol's cancellation when it did not. It never becomes `reject_always`: a
-	// cancelled turn is not the place a standing decision gets recorded.
+	// canceled turn is not the place a standing decision gets recorded.
 	if s.turnCancelled(turn) {
-		s.warn("sessions: a provider permission's turn was cancelled while the authority decided; refusing it",
+		s.warn("sessions: a provider permission's turn was canceled while the authority decided; refusing it",
 			"run_ref", s.cfg.RunRef, "method", req.method)
 		s.refuse(req, params.Options)
 		return

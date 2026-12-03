@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,5 +39,22 @@ describe('AT fixtures for the arrays the views map and filter', () => {
     } | null
 
     expect(Array.isArray(pins?.pins)).toBe(true)
+  })
+
+  // /connections opens Administration › Connections, which on the walk's Business license
+  // reads `connections.length`; the engine always sends the list (an empty one at least).
+  it('⛔ answers the governed connections read with the connections array and a held one', async () => {
+    const { fixtureFor } = await load()
+
+    const list = fixtureFor('/v1/m/sessions/connections') as {
+      connections?: { name: string; grants: unknown[]; subjects: unknown[] }[]
+    } | null
+
+    expect(Array.isArray(list?.connections)).toBe(true)
+    expect(list?.connections?.length).toBeGreaterThan(0)
+    for (const row of list?.connections ?? []) {
+      expect(Array.isArray(row.grants)).toBe(true)
+      expect(Array.isArray(row.subjects)).toBe(true)
+    }
   })
 })

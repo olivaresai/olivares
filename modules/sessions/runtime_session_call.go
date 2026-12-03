@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -106,22 +106,34 @@ func (lr *liveRun) beginSessionTurn(ctx context.Context) error {
 // the next authorized user input. Driver completions cancel only their own id,
 // so a concurrently starting successor turn cannot lose its calls.
 func (m *Module) endSessionCalls(lr *liveRun, turn string) error {
-	return m.cancelSessionCalls(lr, turn, true)
+	return m.endSessionCallsContext(context.Background(), lr, turn)
+}
+
+func (m *Module) endSessionCallsContext(ctx context.Context, lr *liveRun, turn string) error {
+	return m.cancelSessionCallsContext(ctx, lr, turn, true)
 }
 
 func (m *Module) cancelSessionCalls(lr *liveRun, turn string, closeAdmission bool) error {
+	return m.cancelSessionCallsContext(context.Background(), lr, turn, closeAdmission)
+}
+
+func (m *Module) cancelSessionCallsContext(ctx context.Context, lr *liveRun, turn string, closeAdmission bool) error {
 	lr.mu.Lock()
 	if closeAdmission {
 		lr.sessionCallsEnded = true
 	}
 	calls := slices.Clone(lr.sessionCalls)
 	lr.mu.Unlock()
-	return cancelCalls(calls, turn)
+	return cancelCallsContext(ctx, calls, turn)
 }
 
 // cancelCalls cancels the calls of turn ("" for all of them) and waits for their
 // owners to close them.
 func cancelCalls(calls []*runtimeSessionCall, turn string) error {
+	return cancelCallsContext(context.Background(), calls, turn)
+}
+
+func cancelCallsContext(parent context.Context, calls []*runtimeSessionCall, turn string) error {
 	waiting := calls[:0]
 	for _, call := range calls {
 		if turn == "" || call.turn == turn {
@@ -132,7 +144,7 @@ func cancelCalls(calls []*runtimeSessionCall, turn string) error {
 	if len(waiting) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
 	for _, call := range waiting {
 		select {
@@ -177,6 +189,12 @@ func (m *Module) finishSessionCalls(lr *liveRun, turn string) {
 // asks its conversation for the active turn), so the state is read from the run's turns
 // and not from whether its process is alive. A session that never finished a turn is
 // not waiting yet: it is starting, and only the idle window (deriveRunState) idles it.
+// The engine's own resume (resumedAtRest) is not starting either: no person asked for
+// it, its turns ended before the old process did, and it waits for its person until an
+// input starts the next. A cut turn's continuation, the kept queue or a usage-reset
+// message is such an input (after a restart the session read Working with
+// nothing at work). That holds with no stored conversation too: a session that never
+// got a reply starts again with no input, and nothing is at work on it until one.
 //
 // Every doubt falls on the side of working, the old behavior: a turn the plane did not
 // see start (a Claude turn that began by itself shows as output after the last result)
@@ -193,9 +211,9 @@ func (lr *liveRun) waitingForInputLocked() bool {
 		return true
 	}
 	if lr.session != nil {
-		return lr.driverTurnEnded && lr.session.ActiveTurn() == ""
+		return (lr.driverTurnEnded || lr.resumedAtRest && !lr.driverInputStarted) && lr.session.ActiveTurn() == ""
 	}
-	return lr.claudeTurnsEnded > 0 && lr.claudePendingTurns == 0 && !lr.claudeOutputOpen
+	return (lr.claudeTurnsEnded > 0 || lr.resumedAtRest) && lr.claudePendingTurns == 0 && !lr.claudeOutputOpen
 }
 
 func (lr *liveRun) setTurnInterrupted(interrupted bool) (previous bool) {

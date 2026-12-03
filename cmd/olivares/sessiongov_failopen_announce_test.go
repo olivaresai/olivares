@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,12 +6,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
 
-	"github.com/olivaresai/olivares/modules/finops"
-	"github.com/olivaresai/olivares/modules/knowledge"
+	coreadmission "github.com/olivaresai/olivares/core/admission"
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -22,9 +25,21 @@ import (
 //
 // finops and knowledge run here: since 71b4989b a control whose module is not enabled is
 // "off (module not enabled)" and has no read-error posture to warn about, so a fixture
-// without them would leave the warning nothing to name.
+// without them would leave the warning nothing to name. The FinOps module is Olivares AI
+// Business's and a Community build has none, so the fixture composes one that only answers
+// the composition: the announcement reads that it runs, never what it decides.
 func announceFixture() moduleSet {
-	return moduleSet{sessions: sessions.New(), finops: finops.New(), knowledge: knowledge.New()}
+	return moduleSet{sessions: sessions.New(), finops: composedFinops{}, knowledgeWiring: announceKnowledgeWiring()}
+}
+
+// composedFinops stands for a composed FinOps module in a fixture that never asks it.
+type composedFinops struct{ budgetChecker }
+
+func (composedFinops) APINamespace() string           { return "finops" }
+func (composedFinops) APIRoutes(api.RouteRegistrar)   {}
+func (composedFinops) Permissions() []auth.Permission { return nil }
+func (composedFinops) SessionBudgets(context.Context, model.TenantID, []coreadmission.SessionBudgetSubject) (map[string]coreadmission.SessionBudget, error) {
+	return nil, nil
 }
 
 // A FAIL-OPEN POSTURE IS NOT PART OF "WIRED" (2026-08-06).

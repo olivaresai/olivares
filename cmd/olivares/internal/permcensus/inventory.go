@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -170,7 +170,19 @@ func Build(modules []api.Module) *Inventory {
 			info.Permissions = append(info.Permissions, string(p))
 			add(string(p), "module:"+ns)
 		}
-		m.APIRoutes(recordingRegistrar{out: &info.Routes, namespace: ns})
+		var mounted []Route
+		m.APIRoutes(recordingRegistrar{out: &mounted, namespace: ns})
+		for _, rt := range mounted {
+			concrete := WildcardOperations(m, rt.Method, rt.Pattern)
+			if len(concrete) == 0 {
+				info.Routes = append(info.Routes, rt)
+				continue
+			}
+			for _, pattern := range concrete {
+				rt.Pattern = pattern
+				info.Routes = append(info.Routes, rt)
+			}
+		}
 		for _, rt := range info.Routes {
 			add(rt.Perm, "route:"+ns)
 		}
@@ -190,4 +202,27 @@ func Build(modules []api.Module) *Inventory {
 		sort.Strings(d.Forms)
 	}
 	return inv
+}
+
+// WildcardOperations returns the concrete patterns a module documents below one of its
+// wildcard mounts (api.ModuleWildcardDocumenter), each suffix joined to the mount's fixed
+// prefix as the published document joins them (core/api openapi_modules.go). The census
+// records those operations, each with the mount's permission and surface, in place of the
+// wildcard. It returns nil for a route that is not a wildcard mount or that its module does
+// not document.
+func WildcardOperations(m api.Module, method, pattern string) []string {
+	doc, ok := m.(api.ModuleWildcardDocumenter)
+	if !ok || !strings.HasSuffix(pattern, "/*") {
+		return nil
+	}
+	suffixes := doc.OpenAPIWildcardSuffixes(method, pattern)
+	if len(suffixes) == 0 {
+		return nil
+	}
+	prefix := strings.TrimSuffix(pattern, "*")
+	concrete := make([]string, len(suffixes))
+	for i, suffix := range suffixes {
+		concrete[i] = prefix + suffix
+	}
+	return concrete
 }

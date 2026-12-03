@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -16,6 +16,7 @@
 // should never pay for them.
 import { lazy, Suspense } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
+import type { StepUpAct } from '@/stores/step-up'
 
 // See step-up-host.tsx: `step_up_required` always means AAL3
 // (core/auth/assurance.go:25-28) and the envelope carries no `required_aal`.
@@ -32,8 +33,8 @@ export function StepUpRequiredState({
   onElevated,
   className,
 }: {
-  /** i18n key fragment naming the gated read (identity:assurance.actions.*). */
-  action: string
+  /** The gated read, named in the step-up's words (identity:assurance.actions.*). */
+  action: StepUpAct | (string & {})
   /** Re-run the refused read once the backend has elevated the session. */
   onElevated?: () => void
   className?: string
@@ -47,13 +48,13 @@ export function StepUpRequiredState({
   // announcing the required step-up. The `sol max` review of caught it. Fixing the state
   // here covers every consumer.
   return (
-    // `aria-atomic="false"`: `role="status"` es atómico por defecto, así que CADA cambio de
-    // estado del panel —el botón pasando a «verificando», los tres role="alert" que puede
-    // insertar (features/identity/assurance.tsx:169-185)— hacía que la cola polite releyera
-    // el panel ENTERO. Con `false` se anuncia lo que cambia. RESIDUO DECLARADO, y lo declaro
-    // porque no lo he podido medir: sigue habiendo un `role="alert"` (assertive) anidado
-    // dentro de una región polite, y qué pronuncia cada pareja navegador+lector no lo sé sin
-    // un lector real. El contraste `sol max` tampoco pudo mirarlo y lo marcó SUSPECT.
+    // `aria-atomic="false"`: `role="status"` is atomic by default, so EVERY change of
+    // the panel's state —the button switching to «verifying», the three role="alert"s it can
+    // insert (features/identity/assurance.tsx:169-185)— made the polite queue re-read
+    // the WHOLE panel. With `false` only what changes is announced. DECLARED RESIDUE, and I declare it
+    // because I could not measure it: there is still a `role="alert"` (assertive) nested
+    // inside a polite region, and what each browser+reader pairing pronounces I do not know without
+    // a real reader. The `sol max` cross-check could not look at it either and marked it SUSPECT.
     <div role="status" aria-live="polite" aria-atomic="false">
       <Suspense fallback={<Skeleton className="h-48 w-full" />}>
         <StepUpPanel
@@ -62,6 +63,7 @@ export function StepUpRequiredState({
           // the level that counted was below AAL3.
           currentAal={1}
           action={action}
+          allowEnrollment
           className={className}
           onElevated={onElevated}
         />

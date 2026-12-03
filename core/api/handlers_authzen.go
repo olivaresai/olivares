@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -245,7 +245,7 @@ func (s *Server) handleAuthzenEvaluation(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	cache := authzenSubjectCache{}
-	dec := s.authzenDecide(r.Context(), tenant, in.Subject, in.Action, in.Resource, in.Context, auth.AAL1, cache)
+	dec := s.authzenDecide(r.Context(), mc.Principal, tenant, in.Subject, in.Action, in.Resource, in.Context, auth.AAL1, cache)
 	writeJSON(w, http.StatusOK, dec)
 }
 
@@ -296,7 +296,7 @@ func (s *Server) handleAuthzenEvaluations(w http.ResponseWriter, r *http.Request
 		if subj == nil || act == nil || res == nil {
 			dec = azDecision{Decision: false, Context: azContext{"reason": "each evaluation needs subject, action and resource (from the item or a top-level default)"}}
 		} else {
-			dec = s.authzenDecide(r.Context(), tenant, *subj, *act, *res, c, auth.AAL1, cache)
+			dec = s.authzenDecide(r.Context(), mc.Principal, tenant, *subj, *act, *res, c, auth.AAL1, cache)
 		}
 		out = append(out, dec)
 		if sem == semDenyFirst && !dec.Decision {
@@ -439,7 +439,7 @@ func (s *Server) handleAuthzenSearchResource(w http.ResponseWriter, r *http.Requ
 	kind := strings.TrimSpace(in.Resource.Type)
 	aal := authzenAAL(in.Context, auth.AAL3)
 
-	p, resolved, err := s.resolveAuthzenSubject(r.Context(), *in.Subject, aal)
+	p, resolved, err := s.resolveTenantAuthzenSubject(r.Context(), mc.Principal, tenant, *in.Subject, aal)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
@@ -508,7 +508,7 @@ func (s *Server) handleAuthzenSearchAction(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	aal := authzenAAL(in.Context, auth.AAL3)
-	p, resolved, err := s.resolveAuthzenSubject(r.Context(), *in.Subject, aal)
+	p, resolved, err := s.resolveTenantAuthzenSubject(r.Context(), mc.Principal, tenant, *in.Subject, aal)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
@@ -548,13 +548,13 @@ type authzenResolved struct {
 // decision as an AuthZEN result. A missing/invalid action, an unresolvable subject,
 // or a resolution error all default CLOSED with an explanatory context.reason — the
 // engine's own fail-closed posture, surfaced honestly rather than as a 5xx.
-func (s *Server) authzenDecide(ctx context.Context, tenant model.TenantID, subj azSubject, act azAction, res azResource, c azContext, defaultAAL int, cache authzenSubjectCache) azDecision {
+func (s *Server) authzenDecide(ctx context.Context, caller auth.Principal, tenant model.TenantID, subj azSubject, act azAction, res azResource, c azContext, defaultAAL int, cache authzenSubjectCache) azDecision {
 	perm, ok := authzenPermission(act)
 	if !ok {
 		return azDecision{Decision: false, Context: azContext{"reason": "missing or invalid action.name (expected an Olivares permission, e.g. \"agent:read\")"}}
 	}
 	aal := authzenAAL(c, defaultAAL)
-	p, resolved := s.resolveSubjectCached(ctx, cache, subj, aal)
+	p, resolved := s.resolveSubjectCached(ctx, caller, tenant, cache, subj, aal)
 	if !resolved {
 		// Deny-closed for an absent/unsupported subject AND for a (logged) store error:
 		// the wording does not claim "not found" so it stays honest in the error case.
@@ -579,12 +579,12 @@ func (s *Server) authorizeAndRetain(ctx context.Context, req auth.Request) auth.
 	return d
 }
 
-func (s *Server) resolveSubjectCached(ctx context.Context, cache authzenSubjectCache, subj azSubject, aal int) (auth.Principal, bool) {
+func (s *Server) resolveSubjectCached(ctx context.Context, caller auth.Principal, tenant model.TenantID, cache authzenSubjectCache, subj azSubject, aal int) (auth.Principal, bool) {
 	key := subj.Type + "\x00" + subj.ID + "\x00" + strconv.Itoa(aal)
 	if e, hit := cache[key]; hit {
 		return e.p, e.ok
 	}
-	p, ok, err := s.resolveAuthzenSubject(ctx, subj, aal)
+	p, ok, err := s.resolveTenantAuthzenSubject(ctx, caller, tenant, subj, aal)
 	if err != nil {
 		if s.log != nil {
 			s.log.Warn("authzen: subject resolution error (deny-closed)", "err", err)
@@ -595,36 +595,15 @@ func (s *Server) resolveSubjectCached(ctx context.Context, cache authzenSubjectC
 	return p, ok
 }
 
-// resolveAuthzenSubject maps an AuthZEN subject to a real, store-resolved principal.
-// type user → PrincipalForUser (by id or email); type mcp_client → PrincipalForExternalID
-// first, then PrincipalForUser as fallback (COAZ — the subject.id is the IdP's
-// external_id or email); type token/api_token/service_account → PrincipalForToken.
-// An unknown type or empty id resolves to nothing (deny-closed).
-func (s *Server) resolveAuthzenSubject(ctx context.Context, subj azSubject, aal int) (auth.Principal, bool, error) {
+// Resolve only subjects visible in the request tenant. A missing subject and one
+// belonging to a different tenant go through the same scoped lookup.
+func (s *Server) resolveTenantAuthzenSubject(ctx context.Context, caller auth.Principal, tenant model.TenantID, subj azSubject, aal int) (auth.Principal, bool, error) {
 	kind, ok := authzenKind(subj.Type)
-	if !ok || strings.TrimSpace(subj.ID) == "" {
+	ref := strings.TrimSpace(subj.ID)
+	if !ok || ref == "" {
 		return auth.Principal{}, false, nil
 	}
-	switch kind {
-	case auth.KindUser:
-		subjID := strings.TrimSpace(subj.ID)
-		if strings.ToLower(strings.TrimSpace(subj.Type)) == auth.COAZSubjectMCPClient {
-			p, found, err := s.authr.PrincipalForExternalID(ctx, subjID, aal)
-			if err != nil {
-				return auth.Principal{}, false, err
-			}
-			if found {
-				return p, true, nil
-			}
-		}
-		return s.authr.PrincipalForUser(ctx, subjID, aal)
-	default: // KindToken
-		id, err := model.ParseID(strings.TrimSpace(subj.ID))
-		if err != nil || id.IsZero() {
-			return auth.Principal{}, false, nil
-		}
-		return s.authr.PrincipalForToken(ctx, id)
-	}
+	return s.authr.TenantEvaluationPrincipal(ctx, tenant, caller, kind, ref, strings.EqualFold(strings.TrimSpace(subj.Type), auth.COAZSubjectMCPClient), aal)
 }
 
 // authzenResourcePage reads one keyset page of candidate resource IDs of `kind`,
@@ -662,6 +641,12 @@ func (s *Server) authzenResourcePage(ctx context.Context, tenant model.TenantID,
 				return e
 			}
 			for _, x := range rows {
+				// The anchor of a secret that agents use is not a resource a role reaches:
+				// the secret is a person's only through a grant anchored at it, asked in the
+				// secret's own routes. The search does not list it.
+				if auth.IsSessionSecretAnchor(x.Kind, x.URI) {
+					continue
+				}
 				ids = append(ids, x.ID)
 			}
 		case "agent":

@@ -1,11 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { viewById } from '@/features/navigation/model'
-import { ErrorState } from '@/components/ui/error-state'
+import { errorDetail } from '@/components/ui/error-state'
+import { StateBlock } from '@/components/ui/state-block'
 import {
   createBoundaryErrorId,
   isChunkLoadError,
@@ -47,13 +48,15 @@ export function RouteErrorPage({
           : 'flex min-h-svh items-center justify-center bg-background p-6'
       }
     >
-      <ErrorState
+      <StateBlock
+        state="error"
         heading
         title={t('boundary.title')}
         description={t('boundary.description')}
-        retry={retry}
+        onRetry={retry}
         goToNow={() => navigate({ to: viewById('home')!.path })}
         errorId={errorId}
+        detail={errorDetail(error)}
       />
     </Container>
   )

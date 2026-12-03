@@ -1,10 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // A SESSION ROW'S ACTIONS MENU: rename, pin, unread, snooze, done, archive, copy its
 // link, id or transcript, delete. The rail opens it (`work-rail.tsx`: right-click, `⋯`, Shift+F10);
 // this file says what is in it and does it, against the engine's own routes.
+//
+// ⛔ ONE LIST OF VERBS. The menu draws `verbs(session, pin)` and the command palette lists
+//    the same list for the session in front (`useSessionVerbsInPalette`), so the palette
+//    can never offer a verb the menu leaves out, or word it differently.
 //
 // ⛔ THE MENU NAMES ONLY WHAT WILL WORK. An item the person's role cannot do is left out,
 //    and an item the session's state refuses (Delete on a running session) is shown
@@ -19,6 +23,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
   ArchiveRestore,
+  FileDown,
   Link,
   Pencil,
   Pin,
@@ -26,9 +31,23 @@ import {
   ScrollText,
   Sparkles,
   SquareAsterisk,
+  SquareTerminal,
   Trash2,
+  type LucideIcon,
 } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import {
+  ownFolderOf,
+  TERMINAL_PERMISSION,
+  useTerminalDrawer,
+} from './terminal-drawer'
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
@@ -50,14 +69,19 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Kbd } from '@/components/ui/kbd'
+import { CommandKeys } from '@/components/layout/command-keys'
+import { useOfflineGuard } from '@/components/ui/offline-actions'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { toolName } from '@/features/agentops/engine-tools'
-import type { RunDTO } from '@/features/agentops/types'
+import { copyPendingText } from '@/components/ui/use-copy'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { toolName } from '@/lib/api/sessions/engine-tools'
+import { readsNativeRecord } from '@/features/agentops/provider-contract'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { downloadBlob } from '@/lib/api/download'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
+import { useObjectActionsStore } from '@/stores/object-actions'
 import {
   TITLE_STYLES,
   usePreferencesStore,
@@ -107,17 +131,45 @@ export interface MenuPin {
   onTogglePin: (() => void) | null
 }
 
+/** One verb of a session, as the menu draws it and the palette lists it. */
+export interface SessionVerb {
+  id:
+    | 'rename'
+    | 'pin'
+    | 'archive'
+    | 'terminal'
+    | 'copyLink'
+    | 'copyId'
+    | 'copyTranscript'
+    | 'exportMarkdown'
+    | 'delete'
+  /** Where the menu draws it: the title style follows `name`, the marks follow `pin`. */
+  group: 'name' | 'pin' | 'keep' | 'copy' | 'remove'
+  label: string
+  icon: LucideIcon
+  /** The keybinding command that does the same, drawn as the person's own keys. */
+  command?: string
+  /** Shown, not run: what the session's state refuses, in words. */
+  disabledReason?: string
+  danger?: boolean
+  /** It only reads or copies: it stays on while the engine cannot be reached. */
+  offlineOk?: boolean
+  run: () => void
+}
+
 /**
- * The menu of a session row: `items(session, pin)` for the open menu, and `dialogs`
- * rendered once beside the list.
+ * The menu of a session row: `items(session, pin)` for the open menu, `verbs(session,
+ * pin)` for the palette, and `dialogs` rendered once beside whatever shows the session.
  */
 export function useSessionMenu(
   grants: Grants,
-  /** Where focus goes when a dialog opened from a row's menu closes: that row. A dialog
-   * with no trigger has nowhere to give focus back, and it would land on the page. */
-  returnFocus?: (address: string) => void,
+  /** Where focus goes when a dialog opened from a row's menu closes: that row. It says
+   * whether it found one; when it did not (a thread with no list beside it), the dialog
+   * gives focus back to what had it before it opened. */
+  returnFocus?: (address: string) => boolean | void,
 ): {
   items: (session: UnifiedSession, pin: MenuPin) => ReactNode
+  verbs: (session: UnifiedSession, pin: MenuPin) => SessionVerb[]
   dialogs: ReactNode
 } {
   const { t } = useTranslation('sessions')
@@ -129,6 +181,7 @@ export function useSessionMenu(
   const setTitleStyle = usePreferencesStore((s) => s.setTitleStyle)
   // The person's own unread, snooze and done: the hook the thread header's menu sends them with.
   const marks = useSessionMarks()
+  const offline = useOfflineGuard()
 
   const invalidate = () =>
     Promise.all([
@@ -147,9 +200,17 @@ export function useSessionMenu(
   const onErr = (err: unknown) =>
     toast.error(err instanceof ApiError ? err.message : t('card.actionFailed'))
 
+  // Every verb here carries the tenant it was asked in, as the archive does.
   const rename = useMutation({
-    mutationFn: ({ run, name }: { run: RunDTO; name: string }) =>
-      agentOpsApi.rename(run.run_ref, name),
+    mutationFn: ({
+      run,
+      name,
+      tenant,
+    }: {
+      run: RunDTO
+      name: string
+      tenant: string | null
+    }) => agentOpsApi.rename(run.run_ref, name, { tenant }),
     onSuccess: () => {
       setDialog(null)
       void invalidate()
@@ -157,8 +218,15 @@ export function useSessionMenu(
     onError: onErr,
   })
   const retitle = useMutation({
-    mutationFn: ({ run, style }: { run: RunDTO; style: TitleStyle }) =>
-      agentOpsApi.generateTitle(run.run_ref, { style }),
+    mutationFn: ({
+      run,
+      style,
+      tenant,
+    }: {
+      run: RunDTO
+      style: TitleStyle
+      tenant: string | null
+    }) => agentOpsApi.generateTitle(run.run_ref, { style }, { tenant }),
     onSuccess: () => void invalidate(),
     onError: onErr,
   })
@@ -175,8 +243,8 @@ export function useSessionMenu(
       tenant: string | null
     }) =>
       on
-        ? agentOpsApi.archive(run.run_ref, tenant)
-        : agentOpsApi.unarchive(run.run_ref, tenant),
+        ? agentOpsApi.archive(run.run_ref, { tenant })
+        : agentOpsApi.unarchive(run.run_ref, { tenant }),
     onSuccess: (archived, { run, on, address, name, tenant }) => {
       // AN ARCHIVE IS UNDONE, NOT CONFIRMED: the notice offers Undo for a few seconds (and
       // Ctrl+Z in the rail takes it), and a switch of organization meanwhile does not send
@@ -192,7 +260,7 @@ export function useSessionMenu(
                 now.archived_at === archived.archived_at,
             },
           ],
-          restore: () => agentOpsApi.unarchive(run.run_ref, tenant),
+          restore: () => agentOpsApi.unarchive(run.run_ref, { tenant }),
           tenant,
           then: () => refocus(address),
         })
@@ -203,31 +271,10 @@ export function useSessionMenu(
   })
 
   const copy = (read: Promise<Copied>) => {
-    // THE CLICK'S PERMISSION TO WRITE LASTS A MOMENT, and a transcript is read page by
-    // page: Safari and Firefox refuse a write that comes after the reads. A ClipboardItem
-    // given the read's promise is written inside the click and filled when it resolves.
-    let written: Promise<Copied>
-    try {
-      written =
-        typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write
-          ? navigator.clipboard
-              .write([
-                new ClipboardItem({
-                  'text/plain': read.then(
-                    (c) => new Blob([c.text], { type: 'text/plain' }),
-                  ),
-                }),
-              ])
-              .then(() => read)
-          : read.then(async (c) => {
-              await navigator.clipboard.writeText(c.text)
-              return c
-            })
-    } catch (err: unknown) {
-      // A browser that throws while building the write still gets its reason said.
-      written = Promise.reject(err)
-    }
-    void written
+    // A transcript is read page by page, after the click's moment to write has passed:
+    // copyPendingText writes inside the click and fills the copy when the read resolves.
+    void copyPendingText(read.then((c) => c.text))
+      .then(() => read)
       .then((c) => {
         toast.success(
           c.unreadable > 0
@@ -239,42 +286,190 @@ export function useSessionMenu(
       // A refused read reaches here as the clipboard's own error: the read's reason is
       // the one to say. An insecure context or a denied permission is said too, because
       // the value is not on screen to select instead.
-      .catch(async (err: unknown) => {
-        const cause = await read.then(
-          () => err,
-          (readErr: unknown) => readErr,
+      .catch((err: unknown) => void say(read, err))
+  }
+
+  const say = async (read: Promise<Copied>, err: unknown) => {
+    const cause = await read.then(
+      () => err,
+      (readErr: unknown) => readErr,
+    )
+    toast.error(
+      cause instanceof CopyRefused
+        ? t(cause.key)
+        : cause instanceof ApiError
+          ? cause.message
+          : t('rowActions.copyFailed'),
+    )
+  }
+
+  /** The text as a file the browser saves: the same read as Copy, written to a .md file
+   * through the console's one download helper. */
+  const save = (read: Promise<Copied>, name: string) => {
+    void read
+      .then((c) => {
+        downloadBlob(
+          new Blob([c.text], { type: 'text/markdown' }),
+          `${name.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 60) || 'session'}.md`,
         )
-        toast.error(
-          cause instanceof CopyRefused
-            ? t(cause.key)
-            : cause instanceof ApiError
-              ? cause.message
-              : t('rowActions.copyFailed'),
-        )
+        if (c.unreadable > 0)
+          toast.warning(t('rowActions.copiedPartial', { n: c.unreadable }))
+        if (c.clipped > 0) toast.warning(t('rowActions.clipped'))
       })
+      .catch((err: unknown) => void say(read, err))
   }
 
   const text = (value: string): Promise<Copied> =>
     Promise.resolve({ text: value, unreadable: 0, clipped: 0 })
 
-  const items = (session: UnifiedSession, pin: MenuPin) => {
+  const transcript = (run: RunDTO, forFile = false) =>
+    transcriptText(
+      run,
+      t('rowActions.you'),
+      run.provider_driver
+        ? toolName(run.provider_driver)
+        : t('rowActions.assistant'),
+      undefined,
+      forFile,
+    )
+
+  const verbs = (session: UnifiedSession, pin: MenuPin): SessionVerb[] => {
     const run = primaryRun(session.runs)
     const deletable = run ? isDeletableRun(run) : false
+    const list: SessionVerb[] = []
+    if (run && grants.runWrite)
+      list.push({
+        id: 'rename',
+        group: 'name',
+        label: t('rowActions.rename'),
+        icon: Pencil,
+        run: () =>
+          setDialog({ kind: 'rename', run, address: addressOf(session) }),
+      })
+    if (pin.onTogglePin)
+      list.push({
+        id: 'pin',
+        group: 'pin',
+        label: pin.pinned ? t('rail.unpin') : t('rail.pin'),
+        icon: pin.pinned ? PinOff : Pin,
+        command: 'rail.pin',
+        run: pin.onTogglePin,
+      })
+    if (run && grants.runWrite)
+      list.push({
+        id: 'archive',
+        group: 'keep',
+        label: run.archived_at
+          ? t('rowActions.unarchive')
+          : t('rowActions.archive'),
+        icon: run.archived_at ? ArchiveRestore : Archive,
+        run: () =>
+          archive.mutate({
+            run,
+            on: !run.archived_at,
+            address: addressOf(session),
+            name: sessionTitle(session, t('untitled')),
+            tenant: activeTenant,
+          }),
+      })
+    // The session's terminal, in its folder or in the folder of its own: the drawer under
+    // the conversation, as Ctrl+J opens it (EDITIONS T1). The palette lists it as well.
+    if (
+      run &&
+      (run.workspace_ref || ownFolderOf(run)) &&
+      can(TERMINAL_PERMISSION)
+    )
+      list.push({
+        id: 'terminal',
+        group: 'keep',
+        label: t('rowActions.openTerminal'),
+        icon: SquareTerminal,
+        command: 'surface.terminal',
+        run: () => useTerminalDrawer.getState().setOpen(run.run_ref, true),
+      })
+    list.push(
+      {
+        id: 'copyLink',
+        group: 'copy',
+        label: t('rowActions.copyLink'),
+        icon: Link,
+        offlineOk: true,
+        run: () => copy(text(sessionLink(session))),
+      },
+      {
+        id: 'copyId',
+        group: 'copy',
+        label: t('rowActions.copyId'),
+        icon: SquareAsterisk,
+        // The id the CLI and the API take: the run's. A session with no run has
+        // only its observed reference.
+        offlineOk: true,
+        run: () => copy(text(run?.run_ref ?? sessionReference(session))),
+      },
+    )
+    if (
+      run &&
+      grants.runRead &&
+      can('sessions:output:read') &&
+      readsNativeRecord(run)
+    )
+      list.push(
+        {
+          id: 'copyTranscript',
+          group: 'copy',
+          label: t('rowActions.copyTranscript'),
+          icon: ScrollText,
+          offlineOk: true,
+          run: () => copy(transcript(run)),
+        },
+        {
+          id: 'exportMarkdown',
+          group: 'copy',
+          label: t('rowActions.exportMarkdown'),
+          icon: FileDown,
+          offlineOk: true,
+          run: () => save(transcript(run, true), run.name || run.run_ref),
+        },
+      )
+    if (run && grants.runAdmin)
+      list.push({
+        id: 'delete',
+        group: 'remove',
+        label: t('rowActions.delete'),
+        icon: Trash2,
+        danger: true,
+        disabledReason: deletable ? undefined : t('rowActions.stopFirst'),
+        run: () =>
+          setDialog({ kind: 'delete', run, address: addressOf(session) }),
+      })
+    // ⛔ A VERB THAT WRITES IS REFUSED HERE, NOT IN WHAT DRAWS IT, while the engine cannot
+    //    be reached: the menu, the palette and any later caller run the same
+    //    `run`, so none of them can send (or queue for the reconnect) what the line says is off.
+    return offline
+      ? list.map((verb) =>
+          verb.offlineOk ? verb : { ...verb, run: offline.refuse },
+        )
+      : list
+  }
+
+  const items = (session: UnifiedSession, pin: MenuPin) => {
+    const run = primaryRun(session.runs)
+    const list = verbs(session, pin)
+    const draw = (group: SessionVerb['group']) =>
+      list
+        .filter((verb) => verb.group === group)
+        .map((verb) => <VerbItem key={verb.id} verb={verb} />)
+    const removals = draw('remove')
     return (
       <>
-        {run && grants.runWrite ? (
-          <DropdownMenuItem
-            onSelect={() =>
-              setDialog({ kind: 'rename', run, address: addressOf(session) })
-            }
-          >
-            <Pencil />
-            {t('rowActions.rename')}
-          </DropdownMenuItem>
-        ) : null}
-        {run && grants.runWrite && can('sessions:output:read') ? (
+        {draw('name')}
+        {run &&
+        grants.runWrite &&
+        can('sessions:output:read') &&
+        readsNativeRecord(run) ? (
           // The title is cut from the conversation, so the engine asks for the output
-          // permission as well as the write one; the item is left out without both.
+          // permission as well as the write one; the item is left out without both, and
+          // for a tool whose messages the engine does not read (readsNativeRecord).
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <Sparkles />
@@ -290,7 +485,7 @@ export function useSessionMenu(
                     // and choosing it again is how a person asks for another go.
                     onSelect={() => {
                       setTitleStyle(style)
-                      retitle.mutate({ run, style })
+                      retitle.mutate({ run, style, tenant: activeTenant })
                     }}
                   >
                     {t(TITLE_STYLE_LABEL[style])}
@@ -300,88 +495,20 @@ export function useSessionMenu(
             </DropdownMenuSubContent>
           </DropdownMenuSub>
         ) : null}
-        {pin.onTogglePin ? (
-          <DropdownMenuItem onSelect={pin.onTogglePin}>
-            {pin.pinned ? <PinOff /> : <Pin />}
-            {pin.pinned ? t('rail.unpin') : t('rail.pin')}
-            <span className="ml-auto pl-3">
-              <Kbd>p</Kbd>
-            </span>
-          </DropdownMenuItem>
-        ) : null}
+        {draw('pin')}
         {grants.runRead ? (
           <SessionMarkItems session={session} marks={marks} />
         ) : null}
-        {run && grants.runWrite ? (
-          <DropdownMenuItem
-            onSelect={() =>
-              archive.mutate({
-                run,
-                on: !run.archived_at,
-                address: addressOf(session),
-                name: sessionTitle(session, t('untitled')),
-                tenant: activeTenant,
-              })
-            }
-          >
-            {run.archived_at ? <ArchiveRestore /> : <Archive />}
-            {run.archived_at
-              ? t('rowActions.unarchive')
-              : t('rowActions.archive')}
-          </DropdownMenuItem>
-        ) : null}
+        {draw('keep')}
         {run && (grants.runWrite || pin.onTogglePin) ? (
           <DropdownMenuSeparator />
         ) : null}
-        <DropdownMenuItem onSelect={() => copy(text(sessionLink(session)))}>
-          <Link />
-          {t('rowActions.copyLink')}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          // The id the CLI and the API take: the run's. A session with no run has
-          // only its observed reference.
-          onSelect={() => copy(text(run?.run_ref ?? sessionReference(session)))}
-        >
-          <SquareAsterisk />
-          {t('rowActions.copyId')}
-        </DropdownMenuItem>
-        {run && grants.runRead ? (
-          <DropdownMenuItem
-            onSelect={() =>
-              copy(
-                transcriptText(
-                  run,
-                  t('rowActions.you'),
-                  run.provider_driver
-                    ? toolName(run.provider_driver)
-                    : t('rowActions.assistant'),
-                ),
-              )
-            }
-          >
-            <ScrollText />
-            {t('rowActions.copyTranscript')}
-          </DropdownMenuItem>
-        ) : null}
-        {run && grants.runAdmin ? (
-          <>
+        {draw('copy')}
+        {removals.length > 0 ? (
+          <Fragment>
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={!deletable}
-              onSelect={() =>
-                setDialog({ kind: 'delete', run, address: addressOf(session) })
-              }
-              className="text-bad"
-            >
-              <Trash2 />
-              {t('rowActions.delete')}
-              {deletable ? null : (
-                <span className="ml-auto pl-3 text-caption text-text-3">
-                  {t('rowActions.stopFirst')}
-                </span>
-              )}
-            </DropdownMenuItem>
-          </>
+            {removals}
+          </Fragment>
         ) : null}
       </>
     )
@@ -389,8 +516,8 @@ export function useSessionMenu(
 
   const onCloseAutoFocus = (e: Event) => {
     if (!dialog || !returnFocus) return
+    if (returnFocus(dialog.address) === false) return
     e.preventDefault()
-    returnFocus(dialog.address)
   }
   const dialogs = (
     <>
@@ -401,7 +528,9 @@ export function useSessionMenu(
           pending={rename.isPending}
           onOpenChange={(open) => !open && setDialog(null)}
           onCloseAutoFocus={onCloseAutoFocus}
-          onSubmit={(name) => rename.mutate({ run: dialog.run, name })}
+          onSubmit={(name) =>
+            rename.mutate({ run: dialog.run, name, tenant: activeTenant })
+          }
         />
       ) : null}
       {dialog?.kind === 'delete' ? (
@@ -417,7 +546,82 @@ export function useSessionMenu(
     </>
   )
 
-  return { items, dialogs }
+  return { items, verbs, dialogs }
+}
+
+/** One verb as a menu item: its icon and words, the person's own keys, and the reason
+ * the session's state refuses it, the way the engine would. */
+function VerbItem({ verb }: { verb: SessionVerb }) {
+  const Icon = verb.icon
+  return (
+    <DropdownMenuItem
+      disabled={verb.disabledReason !== undefined}
+      offlineOk={verb.offlineOk}
+      onSelect={verb.run}
+      className={verb.danger ? 'text-bad' : undefined}
+    >
+      <Icon />
+      {verb.label}
+      {verb.command ? <CommandKeys command={verb.command} /> : null}
+      {verb.disabledReason ? (
+        <span className="ml-auto pl-3 text-caption text-text-3">
+          {verb.disabledReason}
+        </span>
+      ) : null}
+    </DropdownMenuItem>
+  )
+}
+
+/**
+ * THE SESSION IN FRONT IS THE PALETTE'S OBJECT. While a session is open (or selected in
+ * the list), the palette opens on its verbs: the menu's own list, less what its state
+ * refuses, under the session's title. Nothing is offered that the menu would not
+ * offer, so the palette asks the engine for nothing the person may not do.
+ */
+export function useSessionVerbsInPalette(
+  verbs: (session: UnifiedSession, pin: MenuPin) => SessionVerb[],
+  session: UnifiedSession | null,
+  pin: MenuPin,
+) {
+  const { t } = useTranslation('sessions')
+  // The verbs run as the menu would run them now: a renewed tenant or a moved pin
+  // reaches an entry chosen from a palette that was opened before it.
+  const latest = useRef({ verbs, pin })
+  useEffect(() => {
+    latest.current = { verbs, pin }
+  })
+  const label = session ? sessionTitle(session, t('untitled')) : ''
+  const signature = session
+    ? verbs(session, pin)
+        .filter((verb) => verb.disabledReason === undefined)
+        .map((verb) => `${verb.id}:${verb.label}`)
+        .join('|')
+    : ''
+  useEffect(() => {
+    if (!session || !signature) return
+    const now = () =>
+      latest.current
+        .verbs(session, latest.current.pin)
+        .filter((verb) => verb.disabledReason === undefined)
+    const selection = {
+      label,
+      actions: now().map((verb) => ({
+        id: verb.id,
+        label: verb.label,
+        command: verb.command,
+        offlineOk: verb.offlineOk,
+        run: () =>
+          now()
+            .find((v) => v.id === verb.id)
+            ?.run(),
+      })),
+    }
+    useObjectActionsStore.getState().set(selection)
+    return () => {
+      if (useObjectActionsStore.getState().current === selection)
+        useObjectActionsStore.getState().set(null)
+    }
+  }, [session, label, signature])
 }
 
 /** The name, edited in place; empty gives the session back its derived name. */
@@ -463,6 +667,7 @@ function RenameSessionDialog({
               variant="secondary"
               onClick={() => onOpenChange(false)}
               disabled={pending}
+              offlineOk
             >
               {t('rowActions.cancel')}
             </Button>

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -185,19 +185,19 @@ func TestRevHeadIsAudited(t *testing.T) {
 	count := func(action string) int { return len(acctAuditsOf(t, m, tenant, action)) }
 
 	repo := committedRepo(t, "SECRET token")
-	labelled := register(repo, "label")
-	r := get(labelled, "secret.txt", "HEAD")
+	labeled := register(repo, "label")
+	r := get(labeled, "secret.txt", "HEAD")
 	if hits, _ := r.body["sensitivity"].([]any); r.code != http.StatusOK || len(hits) == 0 {
-		t.Fatalf("labelled HEAD read = %d %s, want 200 with the class found", r.code, r.raw)
+		t.Fatalf("labeled HEAD read = %d %s, want 200 with the class found", r.code, r.raw)
 	}
 	events := acctAuditsOf(t, m, tenant, "sessions.workspace.read-head")
 	if len(events) != 1 || !strings.Contains(fmt.Sprint(events[0].meta), "secret.txt") || strings.Contains(fmt.Sprint(events[0].meta), "SECRET token") {
 		t.Fatalf("read-head audit = %v, want one entry naming the path and never the content", events)
 	}
-	if r := get(labelled, "new.txt", "HEAD"); r.code != http.StatusNotFound || count("sessions.workspace.read-head") != 1 {
+	if r := get(labeled, "new.txt", "HEAD"); r.code != http.StatusNotFound || count("sessions.workspace.read-head") != 1 {
 		t.Fatalf("a 404 must leave no audit: %d %s, %d entries", r.code, r.raw, count("sessions.workspace.read-head"))
 	}
-	if r := get(labelled, "secret.txt", ""); r.code != http.StatusOK || count("sessions.workspace.read") != 1 || count("sessions.workspace.read-head") != 1 {
+	if r := get(labeled, "secret.txt", ""); r.code != http.StatusOK || count("sessions.workspace.read") != 1 || count("sessions.workspace.read-head") != 1 {
 		t.Fatalf("the ordinary read keeps its own audit: %d, read=%d read-head=%d", r.code, count("sessions.workspace.read"), count("sessions.workspace.read-head"))
 	}
 

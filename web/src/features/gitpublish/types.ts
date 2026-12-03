@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,6 +6,8 @@
 // module's DTOs in routes.go field for field. Three records of one intent are kept apart on
 // the wire and here: what was REQUESTED, what the host was last OBSERVED to hold, and
 // whether the host ACKNOWLEDGED our request. None of them implies the others.
+import type { ApprovalDTO } from '@/features/governance/types'
+import type { paths } from '@/lib/api/openapi.gen'
 
 /** GET /targets, GET /targets/{id}. The binding ids are present only for a caller who
  * holds target administration on the target; the list never carries them. */
@@ -14,12 +16,49 @@ export interface PublicationTarget {
   workspace_id: string
   /** Read-only host kind resolved from the approved credential binding. Absent when
    * the binding cannot be resolved, or an older engine supplies no host metadata. */
-  host?: 'github' | 'gitlab' | 'git'
+  host?: 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'git'
   credential_binding_id?: string
   repository_binding_id?: string
+  /** Read-only name of the approved repository: owner/name on a forge, or the path of a
+   * plain Git remote. Absent when the binding is no longer approved, or an older engine
+   * does not name it. */
+  repository?: string
   push_prefix: string
   merge_bases: string[]
   version: number
+  /** The workspace_ref of the registered folder whose own remote this target is: its
+   * registrar sets the remote on the folder, and no administrator writes the target. */
+  folder_ref?: string
+}
+
+/** GET /bindings?workspace_id=: a credential binding approved for the workspace (a roster
+ * row an administrator approved, by its name and host kind), with the repository bindings
+ * a target may pair with it. The ids are what a target create takes; no secret, endpoint or
+ * path is ever on the wire. */
+export type ApprovedBindingsResponse =
+  paths['/v1/m/gitpublish/bindings']['get']['responses'][200]['content']['application/json']
+export type ApprovedBinding = ApprovedBindingsResponse['items'][number]
+
+/** One open pull request of a target's repository, as GET /targets/{id}/pull-requests
+ * reads it from the host now, whoever opened it. `url` is its page on the host, built by
+ * the engine from the approved binding. */
+export interface HostPullRequest {
+  number: number
+  title: string
+  state: 'open' | 'draft'
+  url?: string
+  head_ref: string
+  base_ref: string
+  /** When the host last updated it; absent when the host does not say. */
+  updated_at?: string
+}
+
+/** GET /targets/{id}/pull-requests: newest update first; has_more says the host has more
+ * open pull requests than the engine read. A host failure is a refusal, never an empty
+ * list. */
+export interface HostPullRequestList {
+  items: HostPullRequest[]
+  has_more: boolean
 }
 
 /** POST /targets. The engine decodes strictly: any other field is field_not_accepted. */
@@ -115,7 +154,16 @@ export interface PublicationIntent {
   authorized_by?: string
   dispatch_deadline?: string
   release_failure?: string
+  /** The run of the session this publication came from. An engine that does not send it
+   * names the session only for an approved proposal, below. */
+  session_run?: string
+  /** The session's approved request this intent carries out, and that approval. */
+  proposal?: { session_run: string; approval_id: string }
 }
+
+/** An approval a publication waits on, as the approvals list returns it. `consumed` is the
+ * engine's: set once the approval's one use was spent, whether or not anything went out. */
+export type HeldApproval = ApprovalDTO & { consumed?: boolean }
 
 /** One appended host read, dispatcher outcome or refusal. */
 export interface PublicationObservation {

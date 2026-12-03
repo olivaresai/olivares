@@ -1,4 +1,4 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Route evidence digest v2: exact public format and compatibility contract
@@ -110,7 +110,7 @@ deliberately change, and the audit store commits the metadata normally.
   or claimed v1 decoder exists. Persisted chat attempts remain distinct by their existing
   attempt identity; `inferenceEvidenceWriter.Append` does not demonstrate global
   idempotent-rebind enforcement and this codec claims none.
-- **Enterprise.** Digest-named Enterprise slots have no verified producer from this witness and
+- **Olivares AI Enterprise.** Digest-named Olivares AI Enterprise slots have no verified producer from this witness and
   are neither reinterpreted nor modified.
 - **Unchanged behavior.** Canonical issuance, freshness, the question digest, the SQL barriers,
   credentials, policy and store behavior are unchanged. No evidence-window validation or

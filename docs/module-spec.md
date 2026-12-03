@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
@@ -38,7 +38,7 @@ clearing their selection does not stop them. Session-cockpit is an edition slot
 outside that list: the profile does not disable it when the edition registers it,
 and does not create it when the edition omits it.
 
-In Community, that slot registers an availability descriptor and declares only
+In Olivares AI Community, that slot registers an availability descriptor and declares only
 `session-cockpit:availability:read`. It registers no HTTP operation, including
 `GET /v1/m/session-cockpit/availability`, which returns 404 by absence after setup.
 It owns no stored data or console entry. It is outside the selectable catalog,
@@ -62,6 +62,17 @@ module's live data, and events that need its consumer. In particular:
 - `liveingest` does not require `voice`: nothing in production publishes voice
   telemetry through it (the voice module is its own producer), so an upgrade
   that keeps liveingest on does not start voice or finops.
+- `voice` does not require `finops`: a voice open is checked against the
+  budgets while finops runs, and is not budgeted when it does not (FinOps is
+  Olivares AI Business's), so voice runs on an Olivares AI Engineer server.
+- `models` and `inferenceproxy` do not require `finops` either: a routing
+  resolve and a proxied model call are checked against the budgets and spend
+  limits while finops runs, and are not budgeted when it does not; while it
+  does not, the inference proxy's spend-limit endpoints refuse with 503. Both
+  modules run on an Olivares AI Engineer server with no Business module.
+- No module requires a module of a higher edition
+  (`TestNoModuleRequiresAModuleOfAHigherEdition`, `core/modulespec`): turning
+  a module on never runs a module its edition does not hold.
 
 Optional integrations and erasure of retained data are not activation dependencies.
 For example, compliance's erasure registry must work on dormant modules' data and
@@ -78,7 +89,9 @@ and expects the same routes back.
 dependencies from production imports of another module package and from
 literals naming another module's registered kinds. It fails unless each owner is
 active with its consumer through the kernel or the `requires` closure. The
-optional reads above are listed in that test with their reason.
+optional reads above are listed in that test with their reason. Code a licensed
+build adds to the tree lists its own optional reads beside that code (`editionOptionalReads`),
+held the same way.
 
 ## Readers and maintenance
 
@@ -89,11 +102,12 @@ The existing readers now derive their lists from this table:
 | `cmd/olivares/wire.go` | Default instances and registration order, via `modules/registry.Build` |
 | `moduleCatalog` | Selectable namespaces, kernel, requirements and fresh-install defaults |
 | `published26100ModuleSelection` | Frozen upgrade selection (`published_26100`) |
-| `tools/permsdump` | Community default instances; Business native composition through `openapi --permission-inventory`. Both use the shared permission inventory producer. |
+| `tools/permsdump` | Olivares AI Community default instances; Olivares AI Business native composition through `openapi --permission-inventory`. Both use the shared permission inventory producer. |
 | `communityCensusModules` | Declared account-retirement participants and their order |
 | `core/runtime` | Existing delivery-class keys and policy |
 | `check-public-counts.sh`, `ai-state.sh` and `gen-release-diagrams.mjs` | Unique selectable implementation packages |
 | `web/src/stores/modules.ts` | The module each console view follows, from the generated `web/src/features/module-spec.gen.ts` |
+| `web/src/features/registry.tsx` | The edition and `reads_below` of each console view of a module with a `title`, from the same generated file |
 
 Boot, the schema manifest, database directory activation, OpenAPI and server-info
 continue to consume the resulting module instances. Configured instances retain
@@ -115,9 +129,9 @@ A console view is registered by its own directory: `web/src/features/<dir>/views
 exports `VIEWS`, the entries of the views whose page lives there (id, path,
 navigation, icon, permission, a `lazy()` element from the same directory and an
 `order`, its place in registry order). `web/src/features/registry.tsx` collects every
-such file; nothing else is edited to add a route. A page docs/editions.md places in Business
-lives in `features/<dir>/business-views.tsx` instead (same `VIEWS`): Community never registers it. A module's new console view is
-also added to its row's `console_entries`; the console tests refuse a Community view
+such file; nothing else is edited to add a route. A page docs/editions.md places in Olivares AI Business
+lives in `features/<dir>/business-views.tsx` instead (same `VIEWS`): Olivares AI Community never registers it. A module's new console view is
+also added to its row's `console_entries`; the console tests refuse an Olivares AI Community view
 of a built-in module that no row names. A view no row names (an edition view) follows
 its permission's first segment. A constructor requiring an existing instance declares
 `constructor_inputs`; its referenced row must come first. Configured adapters

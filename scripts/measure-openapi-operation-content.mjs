@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import process from 'node:process'
 
 const DEFAULT_SPEC = 'web/openapi/openapi.beta.json'
+const STABLE_SPEC = 'web/openapi/openapi.json'
 const DISPOSITION_EXTENSION = 'x-olivares-request-body-disposition'
 const DISPOSITIONS = [
   'schema-published',
@@ -404,6 +405,24 @@ function parseDocument(path) {
   }
 }
 
+// The module operations the journeys use are published in the stable document, not the
+// beta one. With no spec named the meter measures every module operation wherever it is published:
+// the beta document plus the /v1/m/ paths of the stable one.
+function withStableModuleOperations(beta, stable) {
+  if (!isObject(beta) || !isObject(beta.paths) || !isObject(stable) || !isObject(stable.paths)) {
+    return beta
+  }
+  const paths = { ...beta.paths }
+  for (const [path, item] of Object.entries(stable.paths)) {
+    if (!path.startsWith('/v1/m/')) continue
+    if (hasOwn(paths, path)) {
+      throw cannotLook(`${path} is published in both documents`)
+    }
+    paths[path] = item
+  }
+  return { ...beta, paths }
+}
+
 function percentageText(value) {
   return value === null ? 'n/a' : `${value}%`
 }
@@ -473,11 +492,17 @@ function main(argv) {
     throw cannotLook('more than one spec path was supplied')
   }
   const path = paths[0] ?? DEFAULT_SPEC
-  const measurement = measureDocument(parseDocument(path))
+  let document = parseDocument(path)
+  let measured = path
+  if (paths.length === 0) {
+    document = withStableModuleOperations(document, parseDocument(STABLE_SPEC))
+    measured = `${DEFAULT_SPEC} + the /v1/m/ paths of ${STABLE_SPEC}`
+  }
+  const measurement = measureDocument(document)
   if (args.has('--json')) {
-    console.log(JSON.stringify({ file: path, ...measurement }, null, 2))
+    console.log(JSON.stringify({ file: measured, ...measurement }, null, 2))
   } else {
-    printHuman(path, measurement, args.has('--by-feature'))
+    printHuman(measured, measurement, args.has('--by-feature'))
   }
   for (const finding of measurement.findings) {
     console.error(`measure-openapi-operation-content: FINDING — ${finding}`)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -188,4 +188,25 @@ func TestListenReusePortAllowsSecondBind(t *testing.T) {
 	}
 	defer func() { _ = b.Close() }()
 	fmt.Fprintf(io.Discard, "%v %v", a.Addr(), b.Addr())
+}
+
+func TestImageConsolePortVerdictAfterAHelperRestart(t *testing.T) {
+	const id = "1123456789abcdef0123456789abcdef "
+	for _, tc := range []struct {
+		state           string
+		final, approved bool
+	}{
+		{"9556 preparing", false, false},
+		{"9556 committed", true, true},
+		{"8443 committed", true, false},
+		{"8443 refused cG9ydCBidXN5", true, false},
+		{"9556 refused cG9ydCBidXN5", false, false},
+		{"9557 committed", false, false},
+		{"9556 committed extraneous", false, false},
+	} {
+		final, err := effectivePortVerdict(id+tc.state, 9556, 8443)
+		if final != tc.final || (final && err == nil) != tc.approved {
+			t.Errorf("%s: final=%v, err=%v", tc.state, final, err)
+		}
+	}
 }

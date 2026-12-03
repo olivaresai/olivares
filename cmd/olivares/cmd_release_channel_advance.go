@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -98,7 +98,7 @@ func newReleaseVerifyChannelAdvanceCmd() *cobra.Command {
 			"read (NOT a clean result — treat it as unanswered).",
 		// ⛔ THE EXAMPLE IS A PLACEHOLDER, NOT A REAL REPOSITORY, and that is not style. This
 		// string is `--help` output: it SHIPS, and a value ships verbatim where a comment is
-		// scrubbed. Naming a private organisation here would put
+		// scrubbed. Naming a private organization here would put
 		// a private org in front of every reader of the public binary. The export gate caught
 		// exactly this line on 2026-08-27.
 		Example: "  # before publishing the draft for 1.1\n" +

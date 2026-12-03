@@ -1,71 +1,101 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"context"
+	"io"
+	"log/slog"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/olivaresai/olivares/core/runtime"
 )
 
-// C2 item 1: boot schedules only the job-table entries whose module the
-// profile runs. A dormant module's closure never fires; a core job (empty
-// module) always does; the zero profile runs everything.
-func TestScheduleModuleJobsGatesByProfile(t *testing.T) {
+// jobTable is a job table whose entries each register one periodic job and count its passes.
+func jobTable(rt *runtime.Runtime, modules map[string]string) ([]moduleJob, map[string]*atomic.Int64) {
+	passes := map[string]*atomic.Int64{}
+	var jobs []moduleJob
+	for name, module := range modules {
+		passes[name] = new(atomic.Int64)
+		jobs = append(jobs, moduleJob{module, name, func() {
+			_ = rt.SchedulePeriodic(name, 5*time.Millisecond, false, func(context.Context) error {
+				passes[name].Add(1)
+				return nil
+			})
+		}})
+	}
+	return jobs, passes
+}
+
+func startQuiet(t *testing.T) *runtime.Runtime {
+	t.Helper()
+	return runtime.New(runtime.Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+}
+
+func waitPasses(t *testing.T, n *atomic.Int64, want int64, what string) {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for n.Load() < want {
+		select {
+		case <-deadline:
+			t.Fatalf("%s ran %d times, want at least %d", what, n.Load(), want)
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+}
+
+// C2 item 1: boot schedules every job-table entry, and a job of a module runs only
+// while the live profile runs that module. A core job (empty module) always runs;
+// turning the module on later starts its job with no restart.
+func TestScheduleModuleJobsRunsAJobOnlyWhileItsModuleRuns(t *testing.T) {
 	profile, err := resolveModuleProfile([]string{"eventing"})
 	if err != nil {
 		t.Fatalf("resolveModuleProfile: %v", err)
 	}
-	ran := map[string]int{}
-	jobs := []moduleJob{
-		{"", "core-job", func() { ran["core-job"]++ }},
-		{"eventing", "eventing-dispatch", func() { ran["eventing-dispatch"]++ }},
-		{"notify", "notify-dispatch", func() { ran["notify-dispatch"]++ }},
-		{"orchestration", "orchestration-cadence", func() { ran["orchestration-cadence"]++ }},
+	live := newLiveModuleProfile(profile)
+	rt := startQuiet(t)
+	jobs, passes := jobTable(rt, map[string]string{"core-job": "", "eventing-dispatch": "eventing", "notify-dispatch": "notify"})
+	scheduleModuleJobs(rt, live, jobs)
+	if err := rt.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
 	}
-	scheduleModuleJobs(profile, jobs)
-	for _, name := range []string{"core-job", "eventing-dispatch"} {
-		if ran[name] != 1 {
-			t.Fatalf("%s ran %d times under a profile that runs it, want 1", name, ran[name])
-		}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = rt.Stop(ctx)
+	}()
+	waitPasses(t, passes["core-job"], 3, "the core job")
+	waitPasses(t, passes["eventing-dispatch"], 3, "a job of a module the profile runs")
+	if n := passes["notify-dispatch"].Load(); n != 0 {
+		t.Fatalf("the notify job ran %d times while notify is off, want 0", n)
 	}
-	for _, name := range []string{"notify-dispatch", "orchestration-cadence"} {
-		if ran[name] != 0 {
-			t.Fatalf("%s ran under a profile that does not select its module", name)
-		}
+
+	on, err := resolveModuleProfile([]string{"eventing", "notify"})
+	if err != nil {
+		t.Fatal(err)
 	}
+	live.p.Store(&on)
+	waitPasses(t, passes["notify-dispatch"], 1, "the notify job after notify was turned on")
 }
 
+// The zero profile (an engine composed without one) runs every module, so every job runs.
 func TestScheduleModuleJobsZeroProfileRunsEverything(t *testing.T) {
-	ran := 0
-	scheduleModuleJobs(moduleProfile{}, []moduleJob{
-		{"", "core-job", func() { ran++ }},
-		{"eventing", "eventing-dispatch", func() { ran++ }},
-		{"notify", "notify-dispatch", func() { ran++ }},
-	})
-	if ran != 3 {
-		t.Fatalf("the zero profile must run every entry, ran %d of 3", ran)
+	rt := startQuiet(t)
+	jobs, passes := jobTable(rt, map[string]string{"core-job": "", "eventing-dispatch": "eventing", "notify-dispatch": "notify"})
+	scheduleModuleJobs(rt, newLiveModuleProfile(moduleProfile{}), jobs)
+	if err := rt.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
 	}
-}
-
-// --- C2 items 2-6 predicates and throttles -----------------------------------
-
-func TestDeployDriftRegistrationEnabledBothWays(t *testing.T) {
-	withDeploy, err := resolveModuleProfile([]string{"deploy"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !deployDriftRegistrationEnabled(withDeploy, &deployDriftLoop{}) {
-		t.Fatal("a profile running deploy must register the drift loop")
-	}
-	withoutDeploy, err := resolveModuleProfile([]string{"eventing"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if deployDriftRegistrationEnabled(withoutDeploy, &deployDriftLoop{}) {
-		t.Fatal("a profile without deploy must not register the drift loop")
-	}
-	if deployDriftRegistrationEnabled(withDeploy, nil) {
-		t.Fatal("nil loop never registers")
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = rt.Stop(ctx)
+	}()
+	for name, n := range passes {
+		waitPasses(t, n, 1, name)
 	}
 }

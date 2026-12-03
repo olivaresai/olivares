@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -47,9 +47,15 @@ func TestHonestSeamRefusalsKeepAnActionableMessage(t *testing.T) {
 	}{
 		{auth.ErrSSONotConfigured, http.StatusNotImplemented, "sso_not_configured", "SSO is not configured"},
 		{auth.ErrNoFederationSealer, http.StatusServiceUnavailable, "sso_unavailable", "no secret sealer"},
+		// A write refused because this server's store key is not the key in effect
+		//: the sentence the refused start and `olivares doctor` say.
+		{auth.ErrSecretStoreKeyMismatch, http.StatusServiceUnavailable, "secret_store_key_mismatch", "secret store key does not match the key in effect for this store"},
 		// A Business connector asked of a Community build: the one status and sentence for
 		// "Business capability", even when the composition root wraps the sentinel.
 		{fmt.Errorf("%w: the \"kmip\" connector is a Business capability", ErrConnectorUnavailable), http.StatusNotImplemented, "connector_unavailable", "Business"},
+		// A module change the running engine cannot take while sessions run: saved, and
+		// the person learns when it applies and that nothing stopped.
+		{fmt.Errorf("%w: sessions run", ErrModulesRestartUnavailable), http.StatusServiceUnavailable, "modules_restart_unavailable", "applies the next time the engine starts"},
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()

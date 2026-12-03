@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,6 +40,10 @@ type harness struct {
 	// (the only way to drive the post-bootstrap failure path of /v1/setup).
 	setupTok     string
 	setupTokFile *secure.SetupToken
+	// keepTypedMark leaves the "choose your own password" mark that POST
+	// /v1/users sets on a person created with a password; the other fixtures
+	// act as a person who already chose theirs.
+	keepTypedMark bool
 }
 
 // requirePasskeyStepUp turns on the strictest administrative step-up policy
@@ -241,6 +245,18 @@ func (h *harness) elevate(token string) {
 	}
 }
 
+// trustProxies declares the networks whose forwarded address headers the server
+// honors (--login-trusted-proxies), as an operator behind a reverse proxy does.
+// The harness's own requests come from 10.0.0.1, httptest's from 192.0.2.1.
+func (h *harness) trustProxies(cidrs string) {
+	h.t.Helper()
+	trust, err := auth.ParseTrustedLoginProxies(cidrs)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.authr.SetTrustedLoginProxies(trust)
+}
+
 type resp struct {
 	code int
 	body map[string]any
@@ -266,12 +282,23 @@ func (h *harness) do(method, path, token string, body any, hdr map[string]string
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	for k, v := range hdr {
+		if http.CanonicalHeaderKey(k) == "Host" {
+			req.Host = v
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	rec := httptest.NewRecorder()
 	h.srv.Handler().ServeHTTP(rec, req)
 	out := resp{code: rec.Code, raw: rec.Body.String(), hdr: rec.Header()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
+	if method == "POST" && path == "/v1/users" && out.code == http.StatusCreated && !h.keepTypedMark {
+		// Fixtures act as a person who already chose their own password; the
+		// tests of the forced change set keepTypedMark.
+		if id, _ := out.body["id"].(string); id != "" {
+			h.mutateUser(model.ID(id), func(u *model.User) { u.PasswordChangeRequired = false })
+		}
+	}
 	return out
 }
 
@@ -620,7 +647,7 @@ func TestAuditEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := h.do("GET", "/v1/audit/verify", admin, nil, tenantHdr(tenant))
-	if r.code != auditExportStatus {
+	if r.code != http.StatusOK {
 		t.Fatalf("verify = %d %s", r.code, r.raw)
 	}
 	if r.code == http.StatusOK {

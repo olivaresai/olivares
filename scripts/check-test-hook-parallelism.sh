@@ -1,78 +1,81 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# check-test-hook-parallelism.sh — envoltorio del gate. La regla vive en scripts/hookpar (go/ast).
+# check-test-hook-parallelism.sh — wrapper for the gate. The rule lives in scripts/hookpar (go/ast).
 #
-# ⛔ POR QUÉ, Y NO ES HIGIENE: un test que asigna una VARIABLE DE PAQUETE dentro de un ámbito
-# paralelo no controla quién la dispara. Si otro test del mismo paquete corre a la vez y alcanza
-# ese punto, escribe en la variable del primero, y su aserción juzga entonces el gasto, el commit
-# o el reloj DE OTRO TEST. Un número ajeno se parece exactamente a uno propio.
+# ⛔ WHY, AND IT IS NOT HYGIENE: a test that assigns a PACKAGE VARIABLE inside a parallel scope
+# does not control who fires it. If another test of the same package runs at the same time and reaches
+# that point, it writes to the first one's variable, and its assertion then judges the spend, the commit
+# or the clock OF ANOTHER TEST. Someone else's number looks exactly like your own.
 #
-# ⛔ POR QUÉ ESTO YA NO ES AWK, y se decidió midiendo, no por gusto.
+# ⛔ WHY THIS IS NO LONGER AWK, and it was decided by measuring, not by taste.
 #
-# La implementación anterior reconstruía el léxico de Go a mano. Recibió TRES arreglos correctos
-# seguidos —comentario de línea, bloque /* */, cadena raw multilínea— y cada uno cerró su caso sin
-# cerrar la CLASE, porque los tres eran el mismo error: reimplementar un analizador. Y quedaban dos
-# aproximaciones estructurales:
+# The previous implementation rebuilt Go's lexical grammar by hand. It received THREE correct fixes
+# in a row —line comment, /* */ block, multiline raw string— and each one closed its case without
+# closing the CLASS, because all three were the same mistake: reimplementing a parser. And two
+# structural approximations remained:
 #
-#   ÁMBITO PARALELO por SANGRÍA. Guardaba la indentación mínima a la que había visto un
-#   `t.Parallel()` y marcaba las asignaciones a sangría >=. **Falso negativo MEDIDO el 2026-08-25**:
+#   PARALLEL SCOPE by INDENTATION. It kept the minimum indentation at which it had seen a
+#   `t.Parallel()` and flagged assignments at an indentation >=. **False negative MEASURED on 2026-08-25**:
 #
 #       if testing.Short() {
-#           t.Parallel()          <- sangria 2
+#           t.Parallel()          <- indent 2
 #       }
-#       ganchoObservado = "x"     <- sangria 1  =>  sang < sang_par  =>  NO lo marcaba
+#       observedHook = "x"        <- indent 1  =>  indent < indent_par  =>  did NOT flag it
 #
-#   El test SÍ es paralelo a partir de esa llamada. Viejo rc=0, nuevo rc=1. Está fijado como
-#   caso de regresión en scripts/hookpar/main_test.go.
+#   The test IS parallel from that call on. Old rc=0, new rc=1. It is pinned as a
+#   regression case in scripts/hookpar/main_test.go.
 #
-#   VARIABLE DE PAQUETE por RESTA. Recogía las declaradas con `:=` en la función y restaba, lo que
-#   confunde una local de un bloque interior, un parámetro y un named return. Ahora la pertenencia
-#   sale de las declaraciones reales del paquete y `=` frente a `:=` es un TOKEN.
+#   PACKAGE VARIABLE by SUBTRACTION. It collected those declared with `:=` in the function and subtracted, which
+#   confuses a local of an inner block, a parameter and a named return. Now membership
+#   comes from the package's real declarations and `=` versus `:=` is a TOKEN.
 #
-# Medido el mismo día sobre el árbol entero: los dos gates coinciden (300 paquetes, 1873 ficheros
-# de test, 0 hallazgos) y el nuevo tarda **4 s contra 23 s**.
+# Measured the same day over the whole tree: the two gates agree (300 packages, 1873 test
+# files, 0 findings) and the new one takes **4 s against 23 s**.
 #
-# Tres respuestas: 0 limpio · 1 hallazgo · 2 NO HE PODIDO MIRAR. Un árbol sin Go pasa y es correcto;
-# lo que NO puede hacer es pasar sin haber podido leerlo.
+# Three answers: 0 clean · 1 finding · 2 COULD NOT CHECK. A tree without Go passes and that is correct;
+# what it CANNOT do is pass without having been able to read it.
 set -euo pipefail
 
 cannot() { echo "check-test-hook-parallelism: ⛔ COULD NOT CHECK: $*" >&2; exit 2; }
 
-# ⛔ EL SUJETO Y LA HERRAMIENTA SON DOS RAÍCES DISTINTAS, y confundirlas fue un defecto real de
-# la primera versión de este envoltorio: `OLIVARES_ROOT` es lo que la BATERÍA apunta a un árbol de
-# fixtures, así que buscar ahí el analizador lo hacía «no he podido mirar» en cada caso. La fuente
-# se resuelve SIEMPRE desde la ubicación de este guion; el sujeto, desde `OLIVARES_ROOT`.
-AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || cannot "cannot resolve the script location"
-# El sujeto se acepta de TRES formas, y el orden importa: argumento posicional (es como lo llama
-# scripts/test-test-hook-parallelism.sh, y omitirlo hizo que sus veinte casos midieran el repo real
-# en vez del fixture — veinte verdes que no probaban nada), luego OLIVARES_ROOT, luego yo mismo.
-RAIZ="${1:-${OLIVARES_ROOT:-$AQUI}}"
-[ -d "$RAIZ" ] || cannot "missing input tree $RAIZ"
+# ⛔ THE SUBJECT AND THE TOOL ARE TWO DIFFERENT ROOTS, and confusing them was a real defect of
+# the first version of this wrapper: `OLIVARES_ROOT` is what the BATTERY points at a tree of
+# fixtures, so looking there for the analyzer made it «could not check» in every case. The source
+# is ALWAYS resolved from the location of this script; the subject, from `OLIVARES_ROOT`.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || cannot "cannot resolve the script location"
+# The subject is accepted in THREE forms, and the order matters: positional argument (it is how
+# scripts/test-test-hook-parallelism.sh calls it, and omitting it made its twenty cases measure the real repo
+# instead of the fixture — twenty greens that proved nothing), then OLIVARES_ROOT, then myself.
+SUBJECT_ROOT="${1:-${OLIVARES_ROOT:-$HERE}}"
+[ -d "$SUBJECT_ROOT" ] || cannot "missing input tree $SUBJECT_ROOT"
 
 command -v go >/dev/null || cannot "no Go toolchain available for the analyzer"
-FUENTE="$AQUI/scripts/hookpar"
-[ -r "$FUENTE/go.mod" ] && [ -r "$FUENTE/main.go" ] || cannot "missing analyzer under scripts/hookpar"
+SRC_DIR="$HERE/scripts/hookpar"
+[ -r "$SRC_DIR/go.mod" ] && [ -r "$SRC_DIR/main.go" ] || cannot "missing analyzer under scripts/hookpar"
 
-_tmp_base="${TMPDIR:-/workspace/.olivares-tmptest}"
-mkdir -p "$_tmp_base" || cannot "cannot create $_tmp_base"
+# The analyzer is built and then run: its binary goes to the shared executable directory beside the repository
+# (scripts/lib/exec-tmpdir.sh), never /tmp (noexec in the development container) or a path of one host's layout.
+# shellcheck source=lib/exec-tmpdir.sh
+. "$HERE/scripts/lib/exec-tmpdir.sh"
+_tmp_base="$(olivares_exec_tmpdir "$(dirname "$HERE")")" || cannot "no executable temporary directory outside the repository (set OLIVARES_EXEC_TMPDIR)"
 _bin="$(mktemp "$_tmp_base/hookpar.XXXXXX")" || cannot "cannot reserve a path for the binary"
 trap 'rm -f "$_bin"' EXIT
 
 # GOWORK=off keeps this standard-library-only helper independent of workspace dependencies.
-if ! (cd "$FUENTE" || exit 2; GOWORK=off go build -o "$_bin" .); then
+if ! (cd "$SRC_DIR" || exit 2; GOWORK=off go build -o "$_bin" .); then
 	cannot "cannot build the analyzer"
 fi
 
 rc=0
-salida="$("$_bin" -raiz "$RAIZ" 2>&1)" || rc=$?
-printf '%s\n' "$salida" >&2
+output="$("$_bin" -raiz "$SUBJECT_ROOT" 2>&1)" || rc=$?
+printf '%s\n' "$output" >&2
 case "$rc" in
 0)
-	# La palabra «limpio» va a propósito: es el patrón que busca la batería, y cambiarla
-	# habría roto veinte casos de cobertura léxica heredada sin que nada lo dijera.
+	# The word «CLEAN» is deliberate: it is the pattern the battery looks for, and changing it
+	# would have broken twenty inherited lexical-coverage cases without anything saying so.
 	echo "check-test-hook-parallelism: CLEAN — no package-variable assignments in parallel scopes."
 	exit 0
 	;;

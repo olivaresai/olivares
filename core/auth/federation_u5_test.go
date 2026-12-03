@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,7 +43,7 @@ func TestFederationU5_DomainRoutingPlumbing(t *testing.T) {
 	ctx, actor := context.Background(), fedTestActor()
 	tenant := model.NewTenantID()
 
-	mustPutIdP(t, svc, auth.GlobalFederationScope, "default", oidcInput("global", true))
+	mustPutIDP(t, svc, auth.GlobalFederationScope, "default", oidcInput("global", true))
 	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "corp", oidcDomains("idp-corp", true, "corp.com")); err != nil {
 		t.Fatalf("put corp: %v", err)
 	}
@@ -70,15 +70,15 @@ func TestFederationU5_DomainGlobalUniqueness(t *testing.T) {
 	ctx, actor := context.Background(), fedTestActor()
 	tA, tB := model.NewTenantID(), model.NewTenantID()
 
-	mustPutIdP(t, svc, tA, "corp", oidcDomains("idp-a", false, "corp.com"))
+	mustPutIDP(t, svc, tA, "corp", oidcDomains("idp-a", false, "corp.com"))
 	// Another config (different scope) claiming the same domain → refused.
 	if _, err := svc.PutConfigIdP(ctx, actor, tB, "corp", oidcDomains("idp-b", false, "corp.com")); !errors.Is(err, auth.ErrDomainClaimed) {
 		t.Fatalf("duplicate domain err = %v, want ErrDomainClaimed", err)
 	}
 	// Editing the SAME config, keeping its own domain → allowed (self-exclusion).
-	mustPutIdP(t, svc, tA, "corp", oidcDomains("idp-a2", false, "corp.com"))
+	mustPutIDP(t, svc, tA, "corp", oidcDomains("idp-a2", false, "corp.com"))
 	// A different domain → allowed.
-	mustPutIdP(t, svc, tB, "corp", oidcDomains("idp-b", false, "corp.co.uk"))
+	mustPutIDP(t, svc, tB, "corp", oidcDomains("idp-b", false, "corp.co.uk"))
 	// Case/whitespace can't defeat uniqueness: "Corp.COM " normalizes to the taken domain.
 	if _, err := svc.PutConfigIdP(ctx, actor, tB, "eu", oidcDomains("idp-c", false, "Corp.COM ")); !errors.Is(err, auth.ErrDomainClaimed) {
 		t.Fatalf("case/space variant err = %v, want ErrDomainClaimed", err)
@@ -95,8 +95,8 @@ func TestFederationU5_RelaxedPerScopeRule(t *testing.T) {
 	tenant := model.NewTenantID()
 
 	seedConfig(t, st, tenant, "default", "idp-default")                           // domainless fallback, as stored
-	mustPutIdP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.com")) // domain-bearing, active OK
-	mustPutIdP(t, svc, tenant, "eu", oidcDomains("idp-eu", true, "corp.eu"))      // another domain-bearing active OK
+	mustPutIDP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.com")) // domain-bearing, active OK
+	mustPutIDP(t, svc, tenant, "eu", oidcDomains("idp-eu", true, "corp.eu"))      // another domain-bearing active OK
 	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "backup", oidcInput("idp-backup", true)); !errors.Is(err, auth.ErrScopeActiveIdPExists) {
 		t.Fatalf("2nd domainless active err = %v, want ErrScopeActiveIdPExists", err)
 	}
@@ -129,10 +129,10 @@ func TestFederationU5_ResolveSurfacesScimAuthoritative(t *testing.T) {
 	svc := u4Svc(t, fedTestMultiIDP{})
 	tenant := model.NewTenantID()
 	// The scope's "default" is NOT SCIM-authoritative; the "corp" IdP IS.
-	mustPutIdP(t, svc, tenant, "default", oidcDomains("idp-default", true, "default.example"))
+	mustPutIDP(t, svc, tenant, "default", oidcDomains("idp-default", true, "default.example"))
 	corp := oidcDomains("idp-corp", true, "corp.com")
 	corp.SCIMAuthoritative = true
-	mustPutIdP(t, svc, tenant, "corp", corp)
+	mustPutIDP(t, svc, tenant, "corp", corp)
 
 	_, rDefault := svc.ResolveByAlias(context.Background(), tenant, "default")
 	if rDefault.SCIMAuthoritative {

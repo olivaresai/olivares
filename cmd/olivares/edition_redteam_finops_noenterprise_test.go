@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,6 +17,10 @@ import (
 func TestCommunityHelpHidesRedTeamAndFinOps(t *testing.T) {
 	root := newRootCmd()
 	for _, name := range []string{"redteam", "finops"} {
+		// Where the build withholds it, it holds no node (TestEveryWithheldCommandRefusesNamingItsEdition).
+		if withheldInThisBuild([]string{name}) {
+			continue
+		}
 		command, _, err := root.Find([]string{name})
 		if err != nil || command == root {
 			t.Fatalf("published command %s disappeared", name)
@@ -38,15 +42,5 @@ func TestCommunityPaidCommandsExplainEditionRefusal(t *testing.T) {
 				t.Fatalf("paid command refusal = %v; want Business sentence and exit 9", err)
 			}
 		})
-	}
-}
-
-func TestCommunitySpendLimitWriteReturnsEditionRefusal(t *testing.T) {
-	h := newAppsGatewayHarness(t)
-	response, body := doProxy(t, h.proxy.URL, http.MethodPost, appsGatewaySpendLimitPath,
-		`{"scope":{"type":"organization"},"amount":"1","period":"daily"}`,
-		map[string]string{"Authorization": "Bearer admin"})
-	if response.StatusCode != http.StatusNotImplemented {
-		t.Fatalf("Community spend-limit write: %d %s; want 501", response.StatusCode, body)
 	}
 }

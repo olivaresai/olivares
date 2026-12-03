@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -70,7 +70,7 @@ func nonLoopbackIPv4(t *testing.T) string {
 	return ""
 }
 
-func runHookIn(t *testing.T, selinux func() (bool, string, error), endpoint string) (error, string) {
+func runHookIn(t *testing.T, selinux func() (bool, string, error), endpoint string) (string, error) {
 	t.Helper()
 	restore := hookSELinuxContext
 	hookSELinuxContext = selinux
@@ -82,7 +82,7 @@ func runHookIn(t *testing.T, selinux func() (bool, string, error), endpoint stri
 	cmd.SetIn(strings.NewReader(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"true"}}`))
 	cmd.SetArgs([]string{"--endpoint", endpoint, "--token", "fixture-token", "--tenant", "fixture-tenant", "--timeout", "3s"})
 	err := cmd.Execute()
-	return err, out.String()
+	return out.String(), err
 }
 
 func inDomain(domain string) func() (bool, string, error) {
@@ -93,7 +93,7 @@ func TestClaudeHookInTheHookDomainRefusesARemoteEndpointWithoutConnecting(t *tes
 	for _, domain := range []string{"olivares_hook_t", "olivares_container_hook_t"} {
 		t.Run(domain, func(t *testing.T) {
 			endpoint, hits := countingPEP(t, nonLoopbackIPv4(t))
-			err, out := runHookIn(t, inDomain(domain), endpoint)
+			out, err := runHookIn(t, inDomain(domain), endpoint)
 			if n := hits.Load(); n != 0 {
 				t.Fatalf("from %s the hook client connected to %s (%d request(s)); it must refuse an endpoint off loopback before dialing", domain, endpoint, n)
 			}
@@ -109,7 +109,7 @@ func TestClaudeHookDoesNotFollowARedirectOffLoopback(t *testing.T) {
 		t.Run(domain, func(t *testing.T) {
 			remote, remoteHits := countingPEP(t, nonLoopbackIPv4(t))
 			endpoint, firstHits := redirectingPEP(t, remote)
-			err, out := runHookIn(t, inDomain(domain), endpoint)
+			out, err := runHookIn(t, inDomain(domain), endpoint)
 			if remoteHits.Load() != 0 || firstHits.Load() != 1 || !strings.Contains(out, `"permissionDecision":"deny"`) {
 				t.Fatalf("a loopback redirect must be denied without reaching a remote PEP: first hops %d, remote hops %d, err %v, stdout %q", firstHits.Load(), remoteHits.Load(), err, out)
 			}
@@ -119,7 +119,7 @@ func TestClaudeHookDoesNotFollowARedirectOffLoopback(t *testing.T) {
 
 func TestClaudeHookInTheHookDomainDeniesWhenItsContextCannotBeRead(t *testing.T) {
 	endpoint, hits := countingPEP(t, "127.0.0.1")
-	err, _ := runHookIn(t, func() (bool, string, error) { return true, "", errors.New("permission denied") }, endpoint)
+	_, err := runHookIn(t, func() (bool, string, error) { return true, "", errors.New("permission denied") }, endpoint)
 	if hits.Load() != 0 || exitcode.From(err) != 2 {
 		t.Fatalf("SELinux enabled and the context unreadable must deny closed (exit 2) without dialing; exit %d, requests %d", exitcode.From(err), hits.Load())
 	}
@@ -138,7 +138,7 @@ func TestClaudeHookKeepsItsEndpointOutsideTheHookDomain(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			endpoint, hits := countingPEP(t, c.host)
-			err, _ := runHookIn(t, c.selinux, endpoint)
+			_, err := runHookIn(t, c.selinux, endpoint)
 			if hits.Load() < 1 || err != nil {
 				t.Fatalf("the hook client must still ask %s (requests %d, err %v)", endpoint, hits.Load(), err)
 			}

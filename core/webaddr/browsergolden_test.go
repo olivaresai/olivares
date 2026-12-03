@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -120,7 +120,7 @@ var differentialCorpus = []struct {
 	{in: "https://0xffffffffffffffffffff"}, {in: "https://panel.0x10000000000000000"},
 	{in: "https://panel.example.0x1ffffffffffffffff"}, {in: "https://a.18446744073709551616"},
 	{in: "https://panel.99999999999999999999"},
-	// The non-numeric SUFFIX rows: the neighbour that decides is inside the same
+	// The non-numeric SUFFIX rows: the neighbor that decides is inside the same
 	// label, after the digits that overflow. These kill a parser that stops
 	// scanning at the first overflow — it would refuse what a browser accepts.
 	{in: "https://panel.0xfffffffffffffffffffzz"}, {in: "https://panel.0xzz"},

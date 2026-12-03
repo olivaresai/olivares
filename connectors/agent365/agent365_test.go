@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package agent365
@@ -69,7 +69,7 @@ func (d *stubDoer) on(method, match, body string) *stubDoer {
 	return d
 }
 
-func (d *stubDoer) onStatus(method, match string, status int, body string) *stubDoer {
+func (d *stubDoer) onStatus(method, match string, status int, body string) *stubDoer { //nolint:unused // used by enterprise overlay source-overlay/connectors/agent365/agent365_business_test.go
 	key := method + " " + match
 	d.routes[key] = append(d.routes[key], route{status: status, body: body})
 	return d
@@ -124,9 +124,9 @@ func (d *stubDoer) Do(req *http.Request) (*http.Response, error) {
 const testToken = "eyJdelegated.supersecret.token"
 
 const (
-	testTokenURL     = "https://login.test.local/tenant/oauth2/v2.0/token"
-	testClientSecret = "client-secret-supersecret"
-	mintedToken      = "minted-agent365-token"
+	testTokenURL     = "https://login.test.local/tenant/oauth2/v2.0/token" //nolint:unused // used by enterprise overlay source-overlay/connectors/agent365/agent365_business_test.go
+	testClientSecret = "client-secret-supersecret"                         //nolint:unused // used by enterprise overlay source-overlay/connectors/agent365/agent365_business_test.go
+	mintedToken      = "minted-agent365-token"                             //nolint:unused // used by enterprise overlay source-overlay/connectors/agent365/agent365_business_test.go
 )
 
 func openSource(t *testing.T, d *stubDoer, settings map[string]string) *Source {
@@ -140,7 +140,7 @@ func openSource(t *testing.T, d *stubDoer, settings map[string]string) *Source {
 }
 
 // sawPath reports whether any recorded request URL contained sub.
-func sawPath(d *stubDoer, sub string) bool {
+func sawPath(d *stubDoer, sub string) bool { //nolint:unused // used by enterprise overlay source-overlay/connectors/agent365/agent365_business_test.go
 	for _, c := range d.calls {
 		if strings.Contains(c.URL, sub) {
 			return true
@@ -151,7 +151,7 @@ func sawPath(d *stubDoer, sub string) bool {
 
 // assertNoSecret walks every string field of the Graph and fails if any secret
 // appears, proving the connector carries only registry metadata.
-func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) {
+func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/agent365/agent365_business_test.go
 	t.Helper()
 	var fields []string
 	for _, id := range g.Identities {
@@ -314,6 +314,6 @@ func (s *collectSink) findings(t *testing.T) []model.FindingReport {
 }
 
 // sinkFunc adapts a func to sdk.Sink for no-emit assertions.
-type sinkFunc func() error
+type sinkFunc func() error //nolint:unused // used by enterprise overlay source-overlay/connectors/agent365/agent365_business_test.go
 
-func (f sinkFunc) Emit(context.Context, model.Observation) error { return f() }
+func (f sinkFunc) Emit(context.Context, model.Observation) error { return f() } //nolint:unused // used by enterprise overlay source-overlay/connectors/agent365/agent365_business_test.go

@@ -1,16 +1,56 @@
 {
   "edition": {
     "viewPolicy": "Voir la politique",
-    "editingRequiresBusiness": "La modification des politiques, rôles et autorisations personnalisés nécessite Business.",
+    "editingRequiresBusiness": "La modification des politiques, rôles et autorisations personnalisés nécessite Olivares AI Business.",
     "disablePolicy": "Désactiver la politique",
-    "disablePolicyDescription": "La politique rédigée cesse de s’appliquer. Son historique et les autres politiques appliquées sont conservés."
+    "disablePolicyDescription": "La politique rédigée cesse de s’appliquer. Son historique et les autres politiques appliquées sont conservés.",
+    "note": {
+      "contractName": "Olivares AI Enterprise (sur contrat)",
+      "line": "{{capability}} fait partie de {{edition}}. Ajoutez une licence dans <0>Paramètres > Édition</0> ou consultez <1>{{destination}}</1>.",
+      "lineUnnamed": "Ceci fait partie de {{edition}}. Ajoutez une licence dans <0>Paramètres > Édition</0> ou consultez <1>{{destination}}</1>.",
+      "lineAsk": "{{capability}} fait partie de {{edition}}. Demandez à un administrateur.",
+      "lineUnnamedAsk": "Ceci fait partie de {{edition}}. Demandez à un administrateur.",
+      "notActivated": "Cette licence est valide mais n’est pas activée sur ce serveur. Activez-la ici avec :",
+      "notActivatedAsk": "Cette licence est valide mais n’est pas activée sur ce serveur. Demandez à un administrateur.",
+      "readsBelow": "Ce qui est déjà enregistré reste lisible et exportable.",
+      "tag": "Fait partie de {{edition}}"
+    },
+    "capabilities": {
+      "connections": "Enregistrer des connexions et les accorder",
+      "skills": "Compétences",
+      "sso": "Authentification unique",
+      "approvalTiers": "Modifier le niveau de risque ou le nombre d'approbations d'une action",
+      "groupRoles": "Accorder des rôles à des groupes",
+      "evals": "Évaluations",
+      "session-templates": "Gabarits",
+      "session-secrets": "Accorder un secret utilisé par les agents",
+      "session-secret-groups": "Accorder un secret à un groupe ou à un département",
+      "eventing": "Webhooks",
+      "notify": "Alertes",
+      "claude-policy": "Politique gérée",
+      "session-cockpit": "Le cockpit",
+      "work-items": "Partager le travail entre sessions",
+      "agent-groups": "Groupes d'agents",
+      "usage-of-others": "L'utilisation des autres personnes",
+      "spend-limits-for-others": "Une limite de dépenses pour une autre personne",
+      "reach-read": "Voir ce qu’une personne atteint",
+      "reach-read-departments": "Voir ce qu’un groupe ou un service atteint",
+      "reach-connections-vaults": "Voir les connexions et les coffres-forts partagés qu’une personne atteint",
+      "reach-connections": "Voir les connexions qu’une personne atteint",
+      "reach-vaults": "Voir les coffres-forts partagés qu’une personne atteint",
+      "usage": "L'utilisation et les limites",
+      "identity-binding": "Lier un agent à une identité",
+      "guardian-rules": "Le confinement automatique par règles de gardien",
+      "identity-inventory": "Resynchroniser le registre",
+      "agentcore-export": "Export AgentCore"
+    }
   },
   "errors": {
-    "generic": "Une erreur s'est produite"
+    "generic": "Une erreur s'est produite",
+    "incomplete": "La liste n’a pas pu être complétée."
   },
   "app": {
-    "name": "Olivares AI",
-    "tagline": "Plan de contrôle"
+    "name": "Olivares AI"
   },
   "actions": {
     "save": "Enregistrer",
@@ -89,6 +129,7 @@
   "commandPalette": {
     "placeholder": "Rechercher ou accéder à…",
     "empty": "Aucune correspondance.",
+    "resultsCount": "Résultats : {{n}}",
     "navigation": "Navigation",
     "actions": "Actions",
     "startSession": "Démarrer une session",
@@ -101,25 +142,18 @@
     "noTargetReason": "Nécessite une organisation dans laquelle l’exécuter.",
     "noTargetHelp": "Sélectionnez une organisation, puis réessayez.",
     "goTo": "Aller à",
-    "recentSessions": "Sessions récentes",
+    "recentSessions": "Sessions",
     "settingsGroup": "Paramètres",
     "scope": "dans {{name}}",
     "footerMove": "déplacer",
     "footerOpen": "ouvrir",
+    "footerClose": "fermer",
     "footerCommands": "commandes seulement",
     "objectActions": "Pour {{name}}",
     "footerPeople": "personnes",
     "footerSessions": "sessions",
     "peopleHint": "Saisissez un nom.",
     "ask": "Demander à Olivares…"
-  },
-  "hintBar": {
-    "move": "déplacer",
-    "open": "ouvrir",
-    "approve": "approuver",
-    "deny": "refuser",
-    "launcher": "lanceur",
-    "command": "commandes"
   },
   "permissionWords": {
     "read": "un accès en lecture",
@@ -176,10 +210,22 @@
     "required": "Ce champ est obligatoire.",
     "email": "Saisissez une adresse e-mail valide."
   },
+  "fix": {
+    "required": "Renseignez-le pour continuer.",
+    "email": "Utilisez la forme nom@exemple.com.",
+    "json": "Vérifiez les virgules, les guillemets et les accolades, puis réessayez.",
+    "shorten": "Raccourcissez-le, puis réessayez.",
+    "wholeNumber": "Saisissez uniquement des chiffres, sans espaces ni virgules.",
+    "rejected": "Rien n’a été enregistré. Corrigez la saisie et réessayez ; si l’échec persiste, contactez un administrateur.",
+    "notDone": "Rien n’a été modifié. Réessayez ; si l’échec persiste, contactez un administrateur.",
+    "pickOther": "Choisissez un autre nom.",
+    "reference": "Copiez la valeur depuis la page qui l’affiche au lieu de la saisir.",
+    "secretInVault": "Enregistrez le secret dans le coffre-fort et indiquez ici sa référence."
+  },
   "a11y": {
     "skipToContent": "Aller au contenu",
     "mainNavigation": "Navigation principale",
-    "graphControls": "Contrôles du graphe",
+    "graphControls": "Navigation du graphe",
     "graphMinimap": "Mini-carte du graphe",
     "pageActions": "Actions de la page"
   },
@@ -192,11 +238,11 @@
     "notAuthorizedToast": "Non autorisé — votre rôle ne permet pas d’effectuer cette action.",
     "tenantChangedToast": "L’organisation a changé pendant la vérification — l’action n’a pas été reprise. Revenez-y et réessayez.",
     "stepUp": {
-      "title": "Cette action requiert une session élevée",
-      "description": "Votre rôle l’autorise ; le niveau d’assurance de cette session a expiré. Effectuez l’élévation ci-dessous et l’action reprend. Si vous fermez, elle reste refusée.",
+      "title": "Ce serveur demande sa vérification supplémentaire",
+      "description": "Votre rôle le permet ; ce serveur demande d'abord sa vérification supplémentaire. Terminez-la ci-dessous et l'action se poursuit. Fermer laisse l'action non faite.",
       "busyToast": "Une autre élévation est déjà ouverte. Terminez-la, puis réessayez cette action.",
       "abandonedToast": "Cette action a été fermée avant la fin de l'élévation ; elle n'a donc pas été reprise. Relancez-la.",
-      "descriptionNoResume": "Votre rôle l'autorise ; le niveau de sécurité de cette session a expiré. Terminez l'élévation, puis relancez l'action. Fermer la laisse refusée."
+      "descriptionNoResume": "Votre rôle le permet ; ce serveur demande d'abord sa vérification supplémentaire. Terminez-la ci-dessous, puis relancez l'action. Fermer laisse l'action non faite."
     },
     "working": "En cours…"
   },
@@ -208,7 +254,7 @@
   },
   "untrusted": {
     "label": "Non vérifié",
-    "hint": "Auto-déclaré par la capacité — un signal seulement. Le plan de contrôle ne le vérifie pas et ne l’applique jamais."
+    "hint": "Auto-déclaré par la capacité — un signal seulement. Le serveur ne le vérifie pas et ne l’applique jamais."
   },
   "risk": {
     "low": "Risque faible",
@@ -218,6 +264,7 @@
   "notifications": {
     "title": "Activité récente",
     "empty": "Aucune activité récente.",
+    "auditOnly": "L’activité récente est affichée aux personnes autorisées à lire le registre d’audit.",
     "viewAll": "Tout voir dans le registre d’audit",
     "events": {
       "auditCheckpoint": "Point de contrôle d’audit créé",
@@ -275,13 +322,14 @@
       "policyUpdated_you": "Vous avez mis à jour une politique",
       "policyDeleted_you": "Vous avez supprimé une politique"
     },
+    "unread": "Non lu",
+    "markAllRead": "Tout marquer comme lu",
     "actors": {
       "you": "Vous",
       "member": "Un membre",
       "token": "Un jeton d’API",
       "system": "Olivares"
-    },
-    "includeInternal": "Inclure les enregistrements internes"
+    }
   },
   "passphrase": {
     "tooShort": "La phrase secrète doit comporter au moins {{min}} caractères",
@@ -299,13 +347,25 @@
     "general": "Général",
     "navigation": "Aller à",
     "openPalette": "Ouvrir la palette de commandes",
-    "showHelp": "Afficher cette aide"
+    "showHelp": "Afficher cette aide",
+    "changeKeys": "Modifier les touches"
   },
   "keys": {
+    "refused": {
+      "unknownRow": "Cette commande n’a pas de touches à modifier.",
+      "notAChord": "Appuyez sur une touche, seule ou avec {{mod}}, Alt ou Shift.",
+      "needsModifier": "Maintenez {{mod}} ou Alt avec la touche : ici, une seule touche pourrait agir pendant la saisie ou trancher une demande.",
+      "needsAltOrShift": "Maintenez Alt, ou {{mod}} et Shift, avec la touche : {{keys}} sert aussi pendant la saisie, et ici il trancherait une demande.",
+      "taken": "{{keys}} sert déjà à {{command}}. Choisissez d’autres touches ou modifiez d’abord cette commande.",
+      "leader": "{{keys}} suivie d’une lettre ouvre une page de « Aller à ». Choisissez d’autres touches.",
+      "tooLarge": "Vos paramètres enregistrés sont pleins. Réinitialisez une touche modifiée ou retirez un script ajouté, puis réessayez."
+    },
     "group": {
       "general": "Général",
       "launcher": "Démarrer une session",
-      "surface": "La surface de travail"
+      "surface": "La surface de travail",
+      "lists": "Listes",
+      "approvals": "Approbations"
     },
     "command": {
       "palette": {
@@ -323,15 +383,19 @@
       "launcher": {
         "focus": "Aller au lanceur",
         "start": "Démarrer la session",
-        "startBackground": "La démarrer et rester ici"
+        "startBackground": "La démarrer et rester ici",
+        "stash": "Mettre le brouillon de côté ou le rétablir"
       },
       "surface": {
         "openBeside": "Ouvrir à côté",
         "closeBeside": "Fermer la session à côté",
         "focusBeside": "Déplacer le focus entre les sessions",
+        "nextSession": "Ouvrir la session suivante",
+        "previousSession": "Ouvrir la session précédente",
         "nextPane": "Volet suivant",
         "previousPane": "Volet précédent",
         "approve": "Approuver une fois la demande de la conversation",
+        "cite": "Citer les mots sélectionnés dans le champ de message",
         "terminal": "Terminal",
         "changes": "Modifications",
         "preview": "Aperçu",
@@ -372,6 +436,24 @@
       },
       "ask": {
         "open": "Demander à Olivares"
+      },
+      "shell.sidebar": "Basculer la barre latérale",
+      "shell.panel": "Basculer le panneau latéral",
+      "terminal": {
+        "new": "Nouveau terminal",
+        "close": "Fermer le terminal",
+        "previous": "Terminal précédent",
+        "next": "Terminal suivant",
+        "search": "Rechercher dans le terminal",
+        "links": "Ouvrir un lien à l’écran",
+        "copy": "Copier la sélection",
+        "selectAll": "Sélectionner toute la sortie",
+        "scrollTop": "Aller au début",
+        "scrollBottom": "Aller à la fin"
+      },
+      "files": {
+        "goTo": "Aller au fichier",
+        "search": "Rechercher dans les fichiers"
       }
     },
     "when": {
@@ -379,15 +461,23 @@
       "outsideList": "hors d’une liste",
       "launcherFocused": "dans le champ du lanceur",
       "workSurface": "sur l’écran des sessions",
+      "sourceDiff": "dans la comparaison de source",
       "sessionHistory": "quand une session précédente est disponible",
       "paletteRecent": "dans les résultats de la palette avec une recherche vide",
       "approvalQueue": "dans la file des approbations",
-      "accessMap": "sur la carte des accès"
+      "accessMap": "sur la carte des accès",
+      "terminalFocused": "dans un terminal",
+      "replySelection": "avec des mots sélectionnés dans une réponse",
+      "fileSearch": "avec accès aux fichiers"
     },
     "precedence": "Quand deux lignes partagent les mêmes touches, la dernière applicable l’emporte.",
     "problems_one": "{{count}} raccourci n’a pas pu être lu et ne se déclenche pas : {{commands}}",
     "problems_other": "{{count}} raccourcis n’ont pas pu être lus et ne se déclenchent pas : {{commands}}",
-    "problems_many": "{{count}} raccourcis n’ont pas pu être lus et ne se déclenchent pas : {{commands}}"
+    "problems_many": "{{count}} raccourcis n’ont pas pu être lus et ne se déclenchent pas : {{commands}}",
+    "name": {
+      "enter": "Entrée",
+      "ctrl": "Ctrl"
+    }
   },
   "ui": {
     "status": {
@@ -440,9 +530,17 @@
     "copy": {
       "message": "Copier le message",
       "code": "Copier le code",
+      "detail": "Copier le détail",
       "copied": "Copié",
       "failed": "Copie impossible. Sélectionnez le texte et copiez-le.",
       "value": "Copier {{value}}"
+    },
+    "technicalDetails": "Détails techniques",
+    "ruleForm": {
+      "appliesTo": "S’applique à",
+      "when": "Quand",
+      "then": "Alors",
+      "reads": "Se lit :"
     }
   },
   "resize": {
@@ -450,5 +548,8 @@
   },
   "panes": {
     "saveFailed": "Impossible d'enregistrer la largeur du panneau. Elle ne vaut que pour cette visite."
+  },
+  "duration": {
+    "unitOf": "{{name}} : unité"
   }
 }

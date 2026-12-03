@@ -6,7 +6,7 @@ description: >-
   ドリル —— そして、あなたの証跡が生き残るかどうかを決める二つの鍵。
 ---
 
-コントロールプレーンのバックアップは、多くのものより難しい仕事を担います。すなわち、
+Olivares AI のバックアップは、多くのものより難しい仕事を担います。すなわち、
 その**改ざん検知可能な台帳が証明可能なほど無傷な状態**で戻ってこなければなりません。
 `olivares dr` はこの要件を中心に構築されています —— すべてのバンドルはテナントごとの
 チェーンの先端を記録し、リストアは**復元された台帳が連続性安全でない場合に非ゼロで失敗**します。
@@ -16,22 +16,27 @@ description: >-
 KMS からの生の 32 バイト鍵（`--kek-key-file`）—— の下で暗号化されます。ちょうど一つが必須です。
 監査署名鍵とカタログ署名鍵は、バンドル内に**封緘されて**移動します。
 
-**登録済みの DR 復元制御は、26.10 では PostgreSQL 15、16、17、18 をサポートします**（15.19、16.15、17.11、18.6 で測定）。その他のメジャーバージョンは `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)` というエラーで拒否されます。`<major>` は検出されたサーバーのメジャーバージョンです。制御が修復されることはありません。既存環境を新しいメジャーバージョンにアップグレードした後、そのバージョンのカタログと権限に合致しない制御は拒否されます。
+**登録済みの DR 復元制御は PostgreSQL 15、16、17、18 をサポートします**（15.19、16.15、17.11、18.6 で測定）。その他のメジャーバージョンは `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)` というエラーで拒否されます。`<major>` は検出されたサーバーのメジャーバージョンです。制御が修復されることはありません。既存環境を新しいメジャーバージョンにアップグレードした後、そのバージョンのカタログと権限に合致しない制御は拒否されます。
 
 ## バックアップ
 
 **SQLite**（シングルノード）—— `serve` の実行中でも安全です（スナップショットは
 `VACUUM INTO` を使用し、WAL が並行読み取りを許可します）。
 
+パッケージでインストールした場合、データディレクトリとその鍵はサービスアカウント `olivares` の所有です。後述の復元と同じように、バックアップも `sudo` で実行し、存在するディレクトリに書き込みます。root 所有で、他のユーザーには閉じたディレクトリを一度だけ作成します。
+
 ```bash
-olivares dr backup \
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
   --data-dir /var/lib/olivares --engine sqlite \
-  --out /backups/olivares-dr-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
+  --out /var/backups/olivares/olivares-dr-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
   --passphrase-file <your-dr-passphrase-file>
 ```
 
+出力ディレクトリがない場合、コマンドはそのディレクトリ名を示して知らせます。データディレクトリのファイルが読めない場合は、そのファイル名を示して `sudo` を求めます。
+
 **Postgres** —— 同じコマンドで駆動される一貫した `pg_dump --format=custom`
-（`--engine postgres --dsn … --admin-dsn …`）、または `--snapshot-file` で事前に作成した
+（下記）、または `--snapshot-file` で事前に作成した
 ダンプを渡すこともできます。ダンプを直接実行する場合は **`--admin-dsn` が必須です**。
 `pg_dump` は `row_security=off` を維持するため、アプリケーションロールでは
 `FORCE ROW LEVEL SECURITY` が設定されたテーブルに対して**中断**します。したがって
@@ -40,6 +45,24 @@ olivares dr backup \
 コンパニオンバンドルを生成し、これがあなたの WAL アーカイブ PITR セットアップ
 （`deploy/postgres/backup/pitr-setup.md`）と組み合わさります。ラッパースクリプト
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` は同じフローをパッケージ化します。
+
+postgres-prod のインストールでは、`olivares setup` がサービス用に
+`/etc/olivares/secrets` に書き込んだ接続を使い、root で実行します。
+
+```bash
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
+  --data-dir /var/lib/olivares --engine postgres \
+  --dsn file:/etc/olivares/secrets/app.dsn \
+  --owner-dsn file:/etc/olivares/secrets/owner.dsn \
+  --admin-dsn file:/etc/olivares/secrets/admin.dsn \
+  --out /var/backups/olivares/olivares-pg-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
+  --passphrase-file <your-dr-passphrase-file>
+```
+
+`--owner-dsn` は、postgres-prod がアプリケーションロールと分けている所有者ロール
+です。バックアップはこのロールでスキーマの確認を行い、指定がなければ拒否します。
+省略するのは単一ロールのデータベースの場合だけです。
 
 知っておく価値のある二つの正直さのスイッチ:
 
@@ -51,7 +74,21 @@ olivares dr backup \
   ダンプ自体は正しく、admin ロールを必要とするのはマニフェストのテナント横断インベントリです。
   （`pg_dump` を*直接*実行するのは別のケースで、上記のとおり最初の時点で拒否されます。）
 
-**スケジューリング:** Compose スタックは
+**スケジューリング:** すべてのインストール環境は初回起動時から自動的にバックアップを行います。保存済みのスケジュールがない場合、エンジンは毎日 02:00 UTC のバックアップ（30 日間保持）、毎週日曜 03:00 UTC のリストアテスト、および 24 時間の RPO 目標を保存します。バンドルはデータディレクトリ内の `backups/` に書き出され、`OLIVARES_DR_PASSPHRASE_FILE` で独自のパスフレーズファイルを指定しない限り、同じ場所に生成される鍵 `dr-recovery.key` で封印されます。スケジュールの変更や無効化はコンソールの「バックアップ」ページで行えます。空にした場合を含め、保存済みのスケジュールがアップグレードで上書きされることはありません。このスケジュールが初めて保存される時点で `backups/` に既存のバンドルがある環境では、それらはすべて保持され、保持期間の設定を行うまで自動削除は有効になりません。バンドルは稼働データと空き容量を共有するため、大規模な環境ではディスク残量に注意してください。`olivares dr status` はスケジュール、直近のバックアップとリストアテストを表示し、すべてのコピーがデータディスク上にある場合はその旨を通知します。
+
+```bash
+olivares dr status
+```
+
+`olivares dr status` は稼働中のエンジンと通信するため、保存済みのサインイン情報（スクリプトでは `--server` / `OLIVARES_SERVER_URL`）を使用します。サーバー上では `olivares login` で一度サインインするか（[サーバー上の CLI](/ja/how-to/install-from-packages/) を参照）、サインインせずにサービスアカウントとして実行します。
+
+```bash
+sudo -u olivares olivares dr status
+```
+
+これらのコピーと鍵はデータと同じディスクを共有しているため、ディスク障害時には 3 つすべてが失われます。「バックアップ」ページでオフサイト保存先を追加するか（または `olivares dr push` でバンドルを転送し）、リカバリ鍵をホスト外に保管してください。スケジュール作成されたバンドルを手動で検証する場合は、`olivares dr verify` に `--passphrase-file /var/lib/olivares/dr-recovery.key` を渡します。
+
+独自の実行間隔や保存先を使う場合、Compose スタックは
 [バックアッププロファイル](/ja/tutorials/getting-started/docker-compose/#3-暗号化された-dr-バックアップbackup-プロファイル)を、
 Helm チャートは
 [CronJob](/ja/tutorials/getting-started/kubernetes/#4-スケジュールされた暗号化バックアップ)を
@@ -80,11 +117,11 @@ cron のティアでは、RPO の目標は cron の間隔です。`dr drill` は
 データベースとロールの両方を削除します。確認は次のコマンドで実行します:
 
 ```bash
-olivares dr verify --in /backups/olivares-dr-<ts>.drbundle \
+sudo olivares dr verify --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
   --passphrase-file <your-dr-passphrase-file>
 
-# Postgres: a maintenance DSN of a server where databases and roles may be created
-olivares dr verify --in /backups/olivares-pg-<ts>.drbundle \
+# Postgres: a superuser maintenance DSN of the server (the role olivares setup uses)
+sudo olivares dr verify --in /var/backups/olivares/olivares-pg-<ts>.drbundle \
   --passphrase-file <your-dr-passphrase-file> \
   --scratch-dsn file:/run/secrets/scratch.dsn
 ```
@@ -97,11 +134,65 @@ DSN は `file:` または `env:` の参照で指定し、インラインの認�
 
 ## リストア
 
+まず同じリリースをそのマシンにインストールします（パッケージから、または
+Olivares AI Server として）。パッケージはインストール直後にサービスを起動するため、
+マシンにはすでに新しい空のサーバーがあります。リストアはそれを置き換えます。そのためには
+`--force` と、誰がなぜリストアするのかの宣言（`--operator` と `--reason`）が必要で、
+宣言は復元された台帳に記録されます。ファイルを置き換えている間はエンジンを動かしては
+いけません。停止し、リストアし、それから起動してください。データディレクトリに対して
+エンジンが応答している間、リストアは実行を拒否し、何も変更しません。
+
+**SQLite:**
+
 ```bash
-olivares dr restore --in /backups/olivares-dr-<ts>.drbundle \
+sudo systemctl stop olivares
+sudo olivares dr restore --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
   --data-dir /var/lib/olivares --engine sqlite \
-  --passphrase-file <your-dr-passphrase-file>
+  --passphrase-file <your-dr-passphrase-file> \
+  --force --operator "<your name>" --reason "<why>"
+sudo systemctl start olivares
 ```
+
+**PostgreSQL:** まず最初のマシンと同様に、postgres-prod プロファイルで
+`sudo olivares setup` を実行し、このマシンにデータベース、ロール、その接続
+ファイルを用意します。そのうえで同じ手順に、それらの接続とデータベースの
+スーパーユーザーの接続を渡します。
+
+```bash
+sudo systemctl stop olivares
+sudo olivares dr restore --in /var/backups/olivares/olivares-pg-<ts>.drbundle \
+  --data-dir /var/lib/olivares --engine postgres \
+  --dsn file:/etc/olivares/secrets/app.dsn \
+  --owner-dsn file:/etc/olivares/secrets/owner.dsn \
+  --admin-dsn file:/etc/olivares/secrets/admin.dsn \
+  --superuser-dsn file:<dba-dsn-file> \
+  --passphrase-file <your-dr-passphrase-file> \
+  --force --operator "<your name>" --reason "<why>"
+sudo systemctl start olivares
+```
+
+`--superuser-dsn` には、root だけが読めるファイルを指定します。中身は
+Olivares AI のデータベースそのものへの PostgreSQL スーパーユーザー接続で、setup
+が尋ねたスーパーユーザー接続の末尾を `/postgres` から `/olivares` に変えたもの
+です。リストアはこれを、setup がインストールしたテナントインベントリを復元する
+ためだけに使います。これは Olivares AI のロールでは作り直せません。リストアの
+検証が終わったらファイルを削除してください。単一ロールのデータベースでは
+`--owner-dsn` を省略します。
+
+PostgreSQL 18 では、リストアの前にサーバーの `postgresql.conf` で
+`max_locks_per_transaction = 256` を設定し、PostgreSQL を再起動してください。
+新しいサーバーのデータを置き換えると、すべてのテーブルを 1 つのトランザクションで
+削除して作り直すため、18 の既定のロックテーブルでは足りません（15、16、17 は変更
+不要です）。設定しないと、リストアは全体として失敗し、何も変更せず、その設定名を
+示します。
+
+バンドルとそのパスフレーズは root のものなので、リストアは root で実行します。
+サービスは自身のアカウント `olivares` で動き、データディレクトリの所有者もこの
+アカウントです。リストアがそこに書き込むファイルはすべて、エンジンが与えるのと同じ
+モードでこのアカウントに引き渡されるため、サービスはそれ以上何もしなくても復元された
+ファイルで起動します。以前から root が所有していたものは、その所有者のままです。
+`--force` を使うと、以前のストアと鍵は復元されたものの隣に `*.pre-restore-*` として
+残ります。確認が済んだら削除してください。
 
 リストアのシーケンスは意図的なものです。まず署名鍵（上書きに対してフェイルクローズ ——
 `--force` が明示的なオーバーライドです）、次にストアのスナップショット、そして
@@ -112,6 +203,65 @@ olivares dr restore --in /backups/olivares-dr-<ts>.drbundle \
 （[トラブルシューティング § 台帳](/ja/how-to/troubleshooting/#ledger-が検証に失敗する)）。
 
 Postgres では、既に estate を持つデータベースへのリストアは、それを宣言しない限り拒否されます。宣言するには `--operator` と `--reason`（復元された台帳に記録されます）と `--force` を指定します。その後、バックアップのオブジェクトが単一のトランザクションでデータベースの既存オブジェクトを置き換えるため、古い estate は全体が置き換えられるか、まったく置き換えられないかのどちらかになります。何かに触れる前に、データベースの `pg_dump` を（ここでは必須の `--admin-dsn` 経由で）保存します。これは以前の署名鍵の隣に置かれ、署名鍵は `*.pre-restore-*` として残ります。確認が済んだら、それらを削除してください。
+
+## コンテナーで
+
+README のとおり `docker run` で起動したサーバーは、データを `olivares-data` ボリュームに
+保持し、イメージ自身のユーザー（UID 65532）で動作します。同じイメージの使い捨てコンテナーを
+そのボリュームで実行してバックアップとリストアを行い、すべてのファイルがそのユーザーとして
+書き込まれるようにします。パスフレーズとバンドルは、そのユーザーが所有するホストの
+ディレクトリに置きます。
+
+サーバーで一度だけ:
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/olivares-dr /srv/olivares-backups
+sudo sh -c 'umask 077; openssl rand -base64 32 > /srv/olivares-dr/passphrase'
+sudo chown 65532:65532 /srv/olivares-dr/passphrase
+```
+
+サーバーを動かしたまま、バックアップして検証します:
+
+```bash
+img=$(docker inspect --format '{{.Image}}' olivares)
+docker run --rm -v olivares-data:/var/lib/olivares \
+  -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups \
+  --entrypoint olivares "$img" dr backup --data-dir /var/lib/olivares --engine sqlite \
+  --out /backups/olivares-dr.drbundle --passphrase-file /dr/passphrase
+docker run --rm -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro \
+  --entrypoint olivares "$img" dr verify --in /backups/olivares-dr.drbundle \
+  --passphrase-file /dr/passphrase
+```
+
+`/srv/olivares-backups/olivares-dr.drbundle` をサーバーの外へコピーし、
+`/srv/olivares-dr/passphrase` はそれとは別に保管します。
+
+2 台目のマシンにリストアするには、そこで README のとおりサーバーを起動します（自身の
+`olivares-data` ボリューム上の、新しい空のサーバー）。バンドルとパスフレーズをそこへ
+コピーし、そのサーバーのユーザーが読める場所に置きます:
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/olivares-dr /srv/olivares-backups
+sudo install -m 0600 -o 65532 -g 65532 olivares-dr.drbundle /srv/olivares-backups/
+sudo install -m 0600 -o 65532 -g 65532 passphrase /srv/olivares-dr/
+```
+
+次にサーバーを停止し、そのボリュームにリストアしてから、再び起動します。リストアは新しい
+空のサーバーを置き換えるため、`--force` と宣言（`--operator`、`--reason`）が必要です:
+
+```bash
+img=$(docker inspect --format '{{.Image}}' olivares)
+docker stop olivares
+docker run --rm -v olivares-data:/var/lib/olivares \
+  -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro \
+  --entrypoint olivares "$img" dr restore --in /backups/olivares-dr.drbundle \
+  --data-dir /var/lib/olivares --engine sqlite --passphrase-file /dr/passphrase \
+  --force --operator "<your name>" --reason "<why>"
+docker start olivares
+```
+
+Compose スタックには専用の
+[バックアッププロファイル](/ja/tutorials/getting-started/docker-compose/#3-暗号化された-dr-バックアップbackup-プロファイル)があります。
 
 ## すべてを決める二つの鍵
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -137,7 +137,7 @@ func seal(root string) error {
 	if len(m.problems) > 0 {
 		return fmt.Errorf("fixture is not describable: %s — %s", m.problems[0].key, m.problems[0].why)
 	}
-	if err := os.WriteFile(filepath.Join(root, generatedRel), []byte(renderGenerated(m)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, generatedRel), []byte(renderGenerated(m, communityFile)), 0o644); err != nil {
 		return err
 	}
 	for _, rel := range []string{stableSpecRel, betaSpecRel} {

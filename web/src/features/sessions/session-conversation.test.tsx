@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { readFileSync } from 'node:fs'
@@ -15,10 +15,25 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTestQueryClient } from '@/test/intel'
+import { queryKeys } from '@/lib/api/query'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 import { ApiError } from '@/lib/api/errors'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import type { RunDTO } from '@/features/agentops/types'
+import { OfflineActionsContext } from '@/components/ui/offline-actions'
+import { toast } from '@/components/ui/toaster'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
+import { viewById } from '@/features/navigation/model'
+import { readDraftCitations, clearDraftCitations } from './citations'
 import { SessionConversation } from './session-conversation'
+import { OpenAgentContext } from './open-agent'
+import { OpenSessionContext } from './session-link-chip'
+import {
+  forgetOpenRowsForTests,
+  isRowOpen,
+  openScope,
+} from './conversation-open'
 import { sentPlace, sentTurnsPartition, useSentTurns } from './sent-turns'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
@@ -42,15 +57,28 @@ const onFrameRef = vi.hoisted(() => ({
 const onHistoryRef = vi.hoisted(() => ({
   current: null as ((lines: string[]) => void) | null,
 }))
+const onDeltaRef = vi.hoisted(() => ({
+  current: null as
+    | ((
+        f: { seq: number; stream: string; line: string; at?: string } | null,
+      ) => void)
+    | null,
+}))
 const messageRights = vi.hoisted(() => ({ writable: true }))
+// The one permission a case takes away, named by the view that asks for it.
+const deniedRight = vi.hoisted(() => ({ value: '' }))
 
 vi.mock('@/features/agentops/attach', () => ({
   useRunAttach: (opts: {
     onFrame: (f: { seq: number; stream: string; line: string }) => void
     onHistory?: (lines: string[]) => void
+    onDelta?: (
+      f: { seq: number; stream: string; line: string; at?: string } | null,
+    ) => void
   }) => {
     onFrameRef.current = opts.onFrame
     onHistoryRef.current = opts.onHistory ?? null
+    onDeltaRef.current = opts.onDelta ?? null
     return {
       status: attachStatus.value,
       ended: false,
@@ -60,16 +88,66 @@ vi.mock('@/features/agentops/attach', () => ({
   },
 }))
 
+// Edit from here as a stand-in, only where a case names the turn it continues with: its
+// one button continues at once with the words «w» and that turn. Every other case gets the
+// real dialog.
+const editStandIn = vi.hoisted(() => ({
+  from: undefined as { run: string; turn: number } | undefined,
+}))
+vi.mock('./edit-from-here', async (orig) => {
+  const { createElement } = await import('react')
+  const real = await orig<typeof import('./edit-from-here')>()
+  return {
+    ...real,
+    EditFromHere: (props: Parameters<typeof real.EditFromHere>[0]) =>
+      editStandIn.from
+        ? createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: () => props.onContinue('w', editStandIn.from),
+            },
+            'Continue as the stand-in',
+          )
+        : createElement(real.EditFromHere, props),
+  }
+})
+
+// The speaker control on a reply is an edition slot (features/edition-slots.ts), filled by
+// the Read aloud folder, which the Community console does not hold. This file holds where
+// the reply puts whatever fills the slot, so it fills the slot with a stand-in in every
+// tree; the real control is held by features/read-aloud.
+vi.mock('@/features/edition-slots', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/edition-slots')>()
+  return {
+    ...actual,
+    EDITION_SLOTS: {
+      ...actual.EDITION_SLOTS,
+      ReadAloud: ({ markdown }: { markdown: () => string }) => (
+        <button type="button" data-testid="read-aloud" data-said={markdown()}>
+          Read aloud
+        </button>
+      ),
+    },
+  }
+})
+
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
     can: (permission: string) =>
-      permission !== 'sessions:run:write' || messageRights.writable,
+      permission !== deniedRight.value &&
+      (permission !== 'sessions:run:write' || messageRights.writable),
     activeTenant: 'demo',
     principal: { kind: 'user', actor: 'alice', user_id: 'alice' },
   }),
 }))
 
 const run: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run_1',
   name: 'session',
   authz_workspace_id: 'default-workspace',
@@ -86,18 +164,36 @@ const run: RunDTO = {
 let lastClient: QueryClient | null = null
 const qcIdle = () => lastClient?.isFetching() === 0
 
-function wrap(overrides: Partial<RunDTO> = {}) {
-  const qc = (lastClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  }))
+function wrap(
+  overrides: Partial<RunDTO> = {},
+  props: Partial<Parameters<typeof SessionConversation>[0]> = {},
+) {
+  const qc = (lastClient = createTestQueryClient())
   return render(
     <QueryClientProvider client={qc}>
       <SessionConversation
         run={{ ...run, ...overrides }}
         composerId="work-composer-input"
+        {...props}
       />
     </QueryClientProvider>,
   )
+}
+
+/** The person's turn as a right-aligned muted bubble. */
+function expectMutedBlock(el: HTMLElement) {
+  const cls = el.className.split(/\s+/)
+  expect(cls).toEqual(
+    expect.arrayContaining([
+      'bg-muted',
+      'rounded-2xl',
+      'ml-auto',
+      'w-fit',
+      'max-w-[80%]',
+    ]),
+  )
+  for (const raised of ['bg-surface', 'shadow-[var(--shadow-card)]'])
+    expect(cls).not.toContain(raised)
 }
 
 function push(line: string, seq = 1, at?: string) {
@@ -106,9 +202,13 @@ function push(line: string, seq = 1, at?: string) {
 
 beforeEach(() => {
   messageRights.writable = true
+  deniedRight.value = ''
+  editStandIn.from = undefined
   attachStatus.value = 'open'
   onFrameRef.current = null
-  useSentTurns.setState({ byRun: {}, seen: {}, said: {}, discarded: false })
+  useSentTurns.setState({ byRun: {}, seen: {}, said: {} })
+  window.sessionStorage.clear()
+  forgetOpenRowsForTests()
 })
 
 describe('SessionConversation', () => {
@@ -121,7 +221,11 @@ describe('SessionConversation', () => {
       } as Awaited<ReturnType<typeof agentOpsApi.activity>>)
       .mockImplementation(() => new Promise(() => {}))
     try {
-      wrap({ provider_driver: 'claude' })
+      wrap({
+        provider_driver: 'claude',
+        reads_conversation: true,
+        reads_agent_transcripts: true,
+      })
       await screen.findByText('Previous owner task')
       act(() => {
         lastClient!.clear()
@@ -149,7 +253,11 @@ describe('SessionConversation', () => {
           todos: [],
         } as unknown as Awaited<ReturnType<typeof agentOpsApi.activity>>)
       try {
-        wrap({ provider_driver: 'claude' })
+        wrap({
+          provider_driver: 'claude',
+          reads_conversation: true,
+          reads_agent_transcripts: true,
+        })
         act(() =>
           push(
             JSON.stringify({
@@ -194,7 +302,11 @@ describe('SessionConversation', () => {
         todos: [{ content: 'Read the code', status: 'pending' }],
       } as Awaited<ReturnType<typeof agentOpsApi.activity>>)
       try {
-        wrap({ provider_driver })
+        wrap({
+          provider_driver,
+          reads_conversation: true,
+          reads_agent_transcripts: provider_driver === 'claude',
+        })
         expect(
           await screen.findByTestId('conversation-card-todos'),
         ).toHaveTextContent('Read the code')
@@ -303,6 +415,78 @@ describe('SessionConversation', () => {
     wrap({ state: 'failed', reason: 'provider temporarily unavailable' })
     expect(screen.getByText('No messages yet.')).toBeInTheDocument()
   })
+  it('asks an idle session with no turn yet for its first message through the composer, not the thread', async () => {
+    const onFirstMessage = vi.fn()
+    wrap({ state: 'idle' }, { onFirstMessage })
+    await waitFor(() =>
+      expect(onFirstMessage).toHaveBeenLastCalledWith('run_1', true),
+    )
+    // The words are the composer's placeholder (work-composer.tsx); the thread says nothing.
+    expect(screen.queryByText('Write the first message')).toBeNull()
+    expect(screen.queryByText('Waiting for the session…')).toBeNull()
+  })
+  it('tells a person who cannot write that there are no messages yet, as the composer draws no field for them', () => {
+    messageRights.writable = false
+    wrap({ state: 'idle' })
+    expect(screen.getByText('No messages yet.')).toBeInTheDocument()
+    expect(screen.queryByText('Write the first message')).toBeNull()
+  })
+  it('keeps the first-message words in the thread where no composer is drawn', () => {
+    wrap({ state: 'idle' }, { composerId: undefined })
+    expect(screen.getByText('Write the first message')).toBeInTheDocument()
+  })
+  it('stops asking for the first message once the session is working', async () => {
+    const onFirstMessage = vi.fn()
+    wrap({ state: 'running' }, { onFirstMessage })
+    await screen.findByText('Waiting for the session…')
+    expect(onFirstMessage).not.toHaveBeenCalledWith('run_1', true)
+  })
+  describe('the first message box', () => {
+    // The work surface's message box, as the composer draws it for this session.
+    const box = () => {
+      const field = document.createElement('textarea')
+      field.id = 'work-composer-input'
+      field.dataset.sessionDraftKey = sessionDraftKey(
+        'demo',
+        { kind: 'user', actor: 'alice', user_id: 'alice' },
+        'run_1',
+      )!
+      document.body.append(field)
+      return field
+    }
+    afterEach(() => document.getElementById('work-composer-input')?.remove())
+
+    it('takes the keyboard when the session waits for its first message', async () => {
+      const field = box()
+      wrap({ state: 'idle' })
+      await waitFor(() => expect(field).toHaveFocus())
+    })
+
+    it('leaves the keyboard where the person has it', async () => {
+      const field = box()
+      const row = document.createElement('button')
+      document.body.append(row)
+      row.focus()
+      try {
+        const onFirstMessage = vi.fn()
+        wrap({ state: 'idle' }, { onFirstMessage })
+        await waitFor(() =>
+          expect(onFirstMessage).toHaveBeenLastCalledWith('run_1', true),
+        )
+        expect(row).toHaveFocus()
+        expect(field).not.toHaveFocus()
+      } finally {
+        row.remove()
+      }
+    })
+
+    it('does not take the keyboard while turns are on their way', async () => {
+      const field = box()
+      wrap({ state: 'running' })
+      await screen.findByText('Waiting for the session…')
+      expect(field).not.toHaveFocus()
+    })
+  })
   it('does not ask for a sentence after a host isolation refusal', () => {
     attachStatus.value = 'closed'
     wrap({
@@ -384,6 +568,15 @@ describe('SessionConversation', () => {
     expect(screen.queryByText('initial CLI prompt')).not.toBeInTheDocument()
     expect(screen.queryByText('earlier console prompt')).not.toBeInTheDocument()
   })
+  // The Messages toggle reads the conversation's own width (message-navigator.tsx): it
+  // floats in the corner only where the conversation leaves a margin beside its column.
+  it('is the container the Messages toggle measures, not the window', async () => {
+    wrap()
+    const conversation = await screen.findByTestId('session-conversation')
+    expect(conversation.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['group/conv', '@container/conv', 'relative']),
+    )
+  })
   it('renders an assistant message and a collapsed tool row, never the raw wire', async () => {
     wrap()
     await screen.findByTestId('session-conversation')
@@ -424,7 +617,7 @@ describe('SessionConversation', () => {
     expect(items.some((el) => el.getAttribute('data-kind') === 'tool')).toBe(
       true,
     )
-    expect(screen.getByText('Read')).toBeInTheDocument()
+    expect(screen.getByTitle('Read')).toHaveTextContent('Reading')
     expect(screen.queryByText(/tool_use/)).toBeNull()
     // The call reads as what it acts on, never as its JSON.
     expect(screen.queryByText(/file_path/)).toBeNull()
@@ -457,10 +650,12 @@ describe('SessionConversation', () => {
         1,
       )
     })
-    await screen.findByText('Read')
+    await screen.findByTitle('Read')
     const row = screen
       .getAllByTestId('conversation-item')
       .find((el) => el.getAttribute('data-kind') === 'tool')!
+    // An opened call shows its arguments: open it as a person would.
+    await userEvent.setup().click(row.querySelector('summary')!)
     const shown = Array.from(row.querySelectorAll('[data-slot="path-text"]'))
     // The row and the arguments, each the whole path as its hover.
     expect(shown).toHaveLength(2)
@@ -609,7 +804,7 @@ describe('SessionConversation', () => {
         1,
       )
     })
-    const row = (await screen.findByText('Bash')).closest('details')!
+    const row = (await screen.findByTitle('Bash')).closest('details')!
     expect(row.textContent).not.toContain('{"command"')
     await user.click(row.querySelector('summary')!)
     const full = row.querySelector('[data-slot="tool-command"]')
@@ -669,11 +864,11 @@ describe('SessionConversation', () => {
 
   // A frame the console does not read is no row of the narrative: it is counted, with its
   // raw text, under Details › Technical details.
-  it('paints no unknown frame and reports the unknown frames to Details', async () => {
+  // a frame this console does not read is never dropped: a quiet row, closed,
+  // that opens to its raw content, and still reported to Details.
+  it('keeps unknown frames as one quiet closed row and reports them to Details', async () => {
     const onUnknownFrames = vi.fn()
-    const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
+    const qc = createTestQueryClient()
     render(
       <QueryClientProvider client={qc}>
         <SessionConversation run={run} onUnknownFrames={onUnknownFrames} />
@@ -688,7 +883,9 @@ describe('SessionConversation', () => {
       expect(onUnknownFrames).toHaveBeenLastCalledWith(frames),
     )
     expect(screen.queryAllByTestId('conversation-item')).toHaveLength(0)
-    expect(screen.queryByText(/mystery/)).toBeNull()
+    const fold = screen.getByTestId('conversation-work')
+    expect(fold.hasAttribute('open')).toBe(false)
+    expect(fold.querySelector('summary')).toHaveTextContent('3 other records')
   })
 
   // The working folder is the Context pane's line (`session-overview.test.tsx`): the
@@ -696,12 +893,7 @@ describe('SessionConversation', () => {
   // frame names, for a session that recorded none.
   it('draws no folder line and reports the folder the init frame names', async () => {
     const onFolder = vi.fn()
-    const qc = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false },
-        mutations: { retry: false },
-      },
-    })
+    const qc = createTestQueryClient()
     render(
       <QueryClientProvider client={qc}>
         <SessionConversation run={run} onFolder={onFolder} />
@@ -728,9 +920,7 @@ describe('SessionConversation', () => {
   // thread: a new conversation opens with the person's own message.
   it('opens a new conversation with no start-up rows', async () => {
     const onFolder = vi.fn()
-    const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
+    const qc = createTestQueryClient()
     render(
       <QueryClientProvider client={qc}>
         <SessionConversation run={run} onFolder={onFolder} />
@@ -764,12 +954,7 @@ describe('SessionConversation', () => {
 
   it('inspects a row by handing the raw frame to the caller', async () => {
     const onInspect = vi.fn()
-    const qc = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false },
-        mutations: { retry: false },
-      },
-    })
+    const qc = createTestQueryClient()
     render(
       <QueryClientProvider client={qc}>
         <SessionConversation run={run} onInspect={onInspect} />
@@ -787,7 +972,11 @@ describe('SessionConversation', () => {
         }),
       )
     })
-    await userEvent.click(await screen.findByText('OK'))
+    const words = await screen.findByText('OK')
+    // A click on the words reads them; Inspect is the way in.
+    await userEvent.click(words)
+    expect(onInspect).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: /inspect/i }))
     expect(onInspect).toHaveBeenCalled()
     expect(onInspect.mock.calls[0][0].raw[0]).toContain('"type":"assistant"')
   })
@@ -864,7 +1053,7 @@ describe('SessionConversation', () => {
     expect(screen.queryByText(/api retry/i)).toBeNull()
   })
 
-  it('counts the retries of any other provider failure, with its status', async () => {
+  it('tells a provider failure in plain words with the retry count and what to do', async () => {
     wrap()
     await screen.findByTestId('session-conversation')
     act(() => {
@@ -880,8 +1069,11 @@ describe('SessionConversation', () => {
         )
     })
     expect(
-      await screen.findByText('Retrying (2): server_error (529)'),
+      await screen.findByText(
+        'The provider returned an error (529). Retrying, attempt 2. If it keeps failing, check the provider or its endpoint under Providers.',
+      ),
     ).toBeInTheDocument()
+    expect(screen.queryByText(/server_error/)).toBeNull()
   })
 
   // acceptance: 18 "Unrecognised frame" rows for one stderr dump; the failure read as quiet.
@@ -950,26 +1142,6 @@ describe('SessionConversation', () => {
     expect(screen.queryByText('Waiting for the session…')).toBeNull()
   })
 
-  // #500: a launch waiting for an approval holds its first message until the session runs.
-  it('shows a first message held for the approval, then the same message sent, once', async () => {
-    useSentTurns.getState().note(sentTurnsPartition(), 'run_1', {
-      text: 'Say hi.',
-      waiting: true,
-    })
-    wrap()
-    expect(await screen.findByText('Say hi.')).toBeInTheDocument()
-    expect(screen.getByText('Sent when the session is ready.')).toHaveClass(
-      'text-muted-foreground',
-    )
-    act(() => {
-      useSentTurns
-        .getState()
-        .note(sentTurnsPartition(), 'run_1', { text: 'Say hi.' })
-    })
-    expect(screen.getAllByTestId('conversation-sent')).toHaveLength(1)
-    expect(screen.queryByText('Sent when the session is ready.')).toBeNull()
-  })
-
   // review on 3cf9f18a: a sign-out leaves no person's words behind.
   it('forgets the first message when the sign-in changes', async () => {
     useSentTurns
@@ -986,32 +1158,6 @@ describe('SessionConversation', () => {
     })
     expect(screen.queryByText('Say hi.')).toBeNull()
     expect(useSentTurns.getState().byRun).toEqual({})
-  })
-
-  //: a held first message a session change dropped says so, with none of its words.
-  it('says a held first message was not sent after a session change, once, with none of its words', async () => {
-    useSentTurns.getState().note(sentTurnsPartition(), 'run_1', {
-      text: 'Say hi.',
-      waiting: true,
-    })
-    wrap()
-    expect(await screen.findByText('Say hi.')).toBeInTheDocument()
-    act(() => {
-      useSessionStore.setState({ sessionId: 'another-session' })
-    })
-    expect(
-      await screen.findByText(
-        'A message typed before the session changed was not sent. Type it again.',
-      ),
-    ).toBeInTheDocument()
-    expect(screen.queryByText('Say hi.')).toBeNull()
-    expect(document.body.textContent).not.toContain('Say hi.')
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
-    expect(
-      screen.queryByText(
-        'A message typed before the session changed was not sent. Type it again.',
-      ),
-    ).toBeNull()
   })
 
   it('shows a sent first message once: until the tool shows it, then as the tool does', async () => {
@@ -1152,6 +1298,172 @@ describe('SessionConversation', () => {
     expect(rows[0]).toBe(row)
   })
 
+  describe("a notice's Continue", () => {
+    const line = 'example.com:443 is now approved; try again'
+    const words = 'Olivares approved example.com:443 for this session.'
+    const notice = (extra: object = { continue: line }) =>
+      JSON.stringify({
+        type: 'olivares_notice',
+        code: 'destination_approved',
+        message: words,
+        ...extra,
+      })
+    // A Claude Code session takes a message as its user frame.
+    const asSent = (text: string) =>
+      JSON.stringify({ type: 'user', message: { role: 'user', content: text } })
+
+    it('sends the line the notice carries as the person, exactly and once', async () => {
+      let accept!: (value: { accepted: boolean }) => void
+      const sending = new Promise<{ accepted: boolean }>((resolve) => {
+        accept = resolve
+      })
+      const input = vi.spyOn(agentOpsApi, 'input').mockReturnValue(sending)
+      try {
+        const userEv = userEvent.setup()
+        wrap()
+        await screen.findByTestId('session-conversation')
+        act(() => push(notice(), 1))
+        const row = (await screen.findByText(words)).closest('li')!
+        // The act says what it sends before it sends it.
+        const go = within(row).getByRole('button', { name: 'Continue' })
+        expect(go).toHaveAccessibleDescription(line)
+        await userEv.dblClick(go)
+        await waitFor(() => expect(input).toHaveBeenCalledTimes(1))
+        expect(input).toHaveBeenCalledWith('run_1', asSent(line), undefined, {
+          tenant: 'demo',
+        })
+        // While it is on its way the act is disabled; once sent, it is gone.
+        await waitFor(() => expect(go).toBeDisabled())
+        await act(async () => accept({ accepted: true }))
+        await waitFor(() =>
+          expect(
+            within(row).queryByRole('button', { name: 'Continue' }),
+          ).toBeNull(),
+        )
+        expect(input).toHaveBeenCalledTimes(1)
+      } finally {
+        input.mockRestore()
+      }
+    })
+
+    it("shows a refused send as the composer's refusal, and offers it again", async () => {
+      const input = vi
+        .spyOn(agentOpsApi, 'input')
+        .mockRejectedValue(new Error('The session is not running.'))
+      const refused = vi.spyOn(toast, 'error').mockReturnValue(0)
+      try {
+        const userEv = userEvent.setup()
+        wrap()
+        await screen.findByTestId('session-conversation')
+        act(() => push(notice(), 1))
+        const go = await screen.findByRole('button', { name: 'Continue' })
+        await userEv.click(go)
+        await waitFor(() =>
+          expect(refused).toHaveBeenCalledWith('The session is not running.'),
+        )
+        expect(go).toBeEnabled()
+      } finally {
+        input.mockRestore()
+        refused.mockRestore()
+      }
+    })
+
+    it('shows and sends the line as text, never as markup', async () => {
+      const raw = '<b>try</b> **again** [here](javascript:alert(1))'
+      const input = vi
+        .spyOn(agentOpsApi, 'input')
+        .mockResolvedValue({ accepted: true })
+      try {
+        const userEv = userEvent.setup()
+        wrap()
+        await screen.findByTestId('session-conversation')
+        act(() => push(notice({ continue: raw }), 1))
+        const go = await screen.findByRole('button', { name: 'Continue' })
+        const said = document.getElementById(
+          go.getAttribute('aria-describedby') ?? '',
+        )!
+        expect(said.textContent).toBe(raw)
+        expect(said.children).toHaveLength(0)
+        await userEv.click(go)
+        await waitFor(() =>
+          expect(input).toHaveBeenCalledWith('run_1', asSent(raw), undefined, {
+            tenant: 'demo',
+          }),
+        )
+      } finally {
+        input.mockRestore()
+      }
+    })
+
+    it('offers no Continue to a person who cannot write to the session', async () => {
+      messageRights.writable = false
+      wrap()
+      await screen.findByTestId('session-conversation')
+      act(() => push(notice(), 1))
+      await screen.findByText(words)
+      expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+    })
+
+    it('draws a notice without a line exactly as before: its words, no act', async () => {
+      wrap()
+      await screen.findByTestId('session-conversation')
+      act(() => {
+        push(notice({ continue: undefined }), 1)
+        push(notice({ continue: '  ' }), 2)
+      })
+      const rows = await screen.findAllByText(words)
+      expect(rows).toHaveLength(2)
+      for (const said of rows) {
+        const row = said.closest('li')!
+        expect(row.textContent).toBe(said.textContent)
+        expect(within(row).queryByRole('button')).toBeNull()
+      }
+    })
+
+    it('offers no Continue on a notice the person has written after', async () => {
+      wrap()
+      await screen.findByTestId('session-conversation')
+      act(() => {
+        push(notice(), 1)
+        push(asSent('do it another way'), 2)
+      })
+      await screen.findByText('do it another way')
+      expect(screen.getByText(words)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+    })
+
+    it("gives the session's message box the keyboard once the line is sent", async () => {
+      // The work surface's message box, as the composer draws it for this session.
+      const field = document.createElement('textarea')
+      field.id = 'work-composer-input'
+      field.dataset.sessionDraftKey = sessionDraftKey(
+        'demo',
+        { kind: 'user', actor: 'alice', user_id: 'alice' },
+        'run_1',
+      )!
+      document.body.append(field)
+      const input = vi
+        .spyOn(agentOpsApi, 'input')
+        .mockResolvedValue({ accepted: true })
+      try {
+        const userEv = userEvent.setup()
+        wrap()
+        await screen.findByTestId('session-conversation')
+        act(() => push(notice(), 1))
+        await userEv.click(
+          await screen.findByRole('button', { name: 'Continue' }),
+        )
+        await waitFor(() =>
+          expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull(),
+        )
+        expect(field).toHaveFocus()
+      } finally {
+        input.mockRestore()
+        field.remove()
+      }
+    })
+  })
+
   // A Codex session read "Protocol frames: N" between every turn: handshakes, replies and
   // lifecycle notifications drew a row that told nothing.
   it('draws no row for protocol bookkeeping, and still shows a protocol error', async () => {
@@ -1248,15 +1560,15 @@ describe('SessionConversation — the thread reads as a thread', () => {
       .getAllByTestId('conversation-item')
       .filter((el) => el.getAttribute('data-kind') === kind)
 
-  it('keeps the column to 760 px, centered', async () => {
+  it('keeps the column to 780 px, centered, as the composer is', async () => {
     wrap()
     const log = await screen.findByRole('log')
     const column = log.firstElementChild as HTMLElement
-    expect(column.className).toContain('max-w-[760px]')
+    expect(column.className).toContain('max-w-[780px]')
     expect(column.className).toContain('mx-auto')
   })
 
-  it("paints the person's turn as a muted block of the column's width, with no YOU label", async () => {
+  it("paints the person's turn as a right-aligned muted bubble, with no YOU label", async () => {
     wrap()
     await screen.findByTestId('session-conversation')
     act(() => push(user('What does calc.py do?'), 1))
@@ -1266,18 +1578,18 @@ describe('SessionConversation — the thread reads as a thread', () => {
       return found
     })
     expect(turn).toHaveTextContent('What does calc.py do?')
-    const cls = turn.className.split(/\s+/)
-    expect(cls).toEqual(
-      expect.arrayContaining([
-        'bg-muted',
-        'w-full',
-        'rounded-[12px]',
-        'px-4',
-        'py-3',
-      ]),
-    )
+    expectMutedBlock(turn)
     expect(screen.queryByText('You')).toBeNull()
     expect(screen.queryByText('YOU')).toBeNull()
+  })
+
+  it('paints a sent message that the tool has not shown yet as the same muted block', async () => {
+    useSentTurns
+      .getState()
+      .note(sentTurnsPartition(), 'run_1', { text: 'Say hi.' })
+    wrap()
+    const sent = await screen.findByTestId('conversation-sent')
+    expectMutedBlock(sent.querySelector('p') as HTMLElement)
   })
 
   it('paints the assistant as plain 15/24 text: no bubble, no ASSISTANT label', async () => {
@@ -1311,9 +1623,38 @@ describe('SessionConversation — the thread reads as a thread', () => {
     const summary = row.querySelector('summary') as HTMLElement
     expect(summary.className).toContain('text-caption')
     expect(summary).toHaveTextContent('Read')
+    expect(summary.querySelector('[title="Read"]')).not.toBeNull()
+    // The verb in bold, its object quieter beside it.
+    expect(summary.querySelector('[title="Read"]')!.className).toContain(
+      'font-bold',
+    )
     const target = summary.querySelector('.font-mono') as HTMLElement
     expect(target).toHaveTextContent('calc.py')
     expect(summary.querySelector('svg.lucide-check')).not.toBeNull()
+  })
+
+  it('cuts a long command to one line on its row and keeps it whole inside the row', async () => {
+    wrap()
+    await screen.findByTestId('session-conversation')
+    const command = `make test ${'ARGS=--verbose '.repeat(10)}`.trim()
+    act(() => {
+      push(toolUse('t1', 'Bash', { command }), 1)
+      push(toolResult('t1'), 2)
+    })
+    const [row] = await waitFor(() => {
+      const found = item('tool')
+      expect(found).toHaveLength(1)
+      return found
+    })
+    const target = row.querySelector('summary .font-mono') as HTMLElement
+    expect(target.textContent).toMatch(/…$/)
+    expect(target.textContent!.length).toBeLessThanOrEqual(96)
+    expect(target).toHaveAttribute('title', command)
+    // Whole inside the row once it is opened.
+    await userEvent.setup().click(row.querySelector('summary')!)
+    expect(row.querySelector('[data-slot="tool-command"]')!.textContent).toBe(
+      command,
+    )
   })
 
   it('folds the calls between two replies into one closed row that keeps them one click away', async () => {
@@ -1334,6 +1675,91 @@ describe('SessionConversation — the thread reads as a thread', () => {
     expect(fold.hasAttribute('open')).toBe(true)
   })
 
+  // the conversation keeps, per session, the rows a person opened.
+  it('opens again after a reload the rows a person opened', async () => {
+    const userEv = userEvent.setup()
+    const frames = () =>
+      act(() => {
+        push(toolUse('t1', 'Read', { file_path: 'f1.py' }), 1)
+        push(toolResult('t1'), 2)
+        push(toolUse('t2', 'Read', { file_path: 'f2.py' }), 3)
+        push(toolResult('t2'), 4)
+      })
+    const first = wrap()
+    frames()
+    const fold = await screen.findByTestId('conversation-work')
+    await userEv.click(fold.querySelector('summary') as HTMLElement)
+    const [, second] = item('tool')
+    await userEv.click(second!.querySelector('summary') as HTMLElement)
+    first.unmount()
+    forgetOpenRowsForTests()
+    wrap()
+    frames()
+    const again = await screen.findByTestId('conversation-work')
+    await waitFor(() => expect(again.hasAttribute('open')).toBe(true))
+    const [one, two] = item('tool')
+    expect(one!.hasAttribute('open')).toBe(false)
+    expect(two!.hasAttribute('open')).toBe(true)
+  })
+
+  it('shows each kind of work by its own glyph before the words: a thought, Git, the shell, an edit with its lines, the web and an MCP tool', async () => {
+    wrap()
+    await screen.findByTestId('session-conversation')
+    act(() => {
+      push(user('Fix the rounding'), 1)
+      push(
+        JSON.stringify({
+          type: 'assistant',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: 'The service rounds first.' },
+            ],
+          },
+        }),
+        2,
+      )
+      push(toolUse('g1', 'Bash', { command: 'git status --short' }), 3)
+      push(toolResult('g1'), 4)
+      push(toolUse('b1', 'Bash', { command: 'make test' }), 5)
+      push(toolResult('b1'), 6)
+      push(
+        toolUse('e1', 'Edit', {
+          file_path: 'src/cart.ts',
+          old_string: 'b',
+          new_string: 'c\nd',
+        }),
+        7,
+      )
+      push(toolResult('e1'), 8)
+      push(toolUse('w1', 'WebFetch', { url: 'https://example.com' }), 9)
+      push(toolResult('w1'), 10)
+      push(toolUse('m1', 'mcp__github__get_issue', { number: 4 }), 11)
+      push(toolResult('m1'), 12)
+      push(assistant('Fixed.'), 13)
+    })
+    const fold = await screen.findByTestId('conversation-work')
+    const glyphs = fold.querySelector('summary [data-slot="work-glyphs"]')!
+    expect(
+      [...glyphs.querySelectorAll('[data-glyph]')].map((g) =>
+        g.getAttribute('data-glyph'),
+      ),
+    ).toEqual(['thought', 'command', 'git', 'edit', 'web', 'mcp'])
+    const edit = glyphs.querySelector('[data-glyph="edit"]')!
+    expect(edit.querySelector('[data-added]')).toHaveAttribute(
+      'data-added',
+      '+2',
+    )
+    expect(edit.querySelector('[data-removed]')).toHaveAttribute(
+      'data-removed',
+      '−1',
+    )
+    // Each glyph is a Lucide drawing, no emoji and no text of its own.
+    for (const g of glyphs.querySelectorAll('[data-glyph]'))
+      expect(g.querySelector('svg')).not.toBeNull()
+    expect(glyphs.textContent).toBe('')
+  })
+
   it('folds a single call too: the reply is not cut by a lone tool row', async () => {
     wrap()
     await screen.findByTestId('session-conversation')
@@ -1348,7 +1774,7 @@ describe('SessionConversation — the thread reads as a thread', () => {
     expect(screen.getAllByTestId('conversation-work')).toHaveLength(1)
   })
 
-  it('folds a finished turn with two commands into one line: what it did and how long', async () => {
+  it('keeps the work of a finished turn where it happened, above the reply it led to', async () => {
     const userEv = userEvent.setup()
     wrap()
     await screen.findByTestId('session-conversation')
@@ -1370,23 +1796,172 @@ describe('SessionConversation — the thread reads as a thread', () => {
           usage: { input_tokens: 12, output_tokens: 18 },
         }),
         8,
+        '2026-12-02T17:08:00Z',
       )
     })
-    const line = await screen.findByRole('button', {
-      name: 'Ran 2 commands · 43s',
+    const folds = await screen.findAllByTestId('conversation-work')
+    expect(folds.map((f) => f.querySelector('summary')!.textContent)).toEqual([
+      'Ran 1 command',
+      'Worked for 43s · Ran 1 command',
+    ])
+    // In the order it happened: work, words, work, words. Nothing moves to the end.
+    const order = [
+      folds[0]!,
+      screen.getByText('One more run.'),
+      folds[1]!,
+      screen.getByText('Both pass.'),
+      item('result')[0]!,
+    ]
+    order.reduce((before, after) => {
+      expect(before.compareDocumentPosition(after)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      )
+      return after
     })
-    expect(line).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByTestId('conversation-work')).toBeNull()
-    expect(screen.queryByText(/Worked for/)).toBeNull()
-    const opened = document.getElementById(
-      line.getAttribute('aria-controls') ?? '',
-    ) as HTMLElement
-    expect(opened).not.toBeVisible()
+    // A quiet line, no card: its glyphs are drawn, not written, and have no boxes.
+    const line = folds[1]!.querySelector('summary')!
+    expect(line.className).not.toMatch(
+      /(^| )(border|bg-surface|rounded-card)( |$)/,
+    )
+    const glyphs = line.querySelector('[data-slot="work-glyphs"]')!
+    expect(glyphs).toHaveAttribute('aria-hidden')
+    expect(glyphs.textContent).toBe('')
+    expect(glyphs.querySelector('[data-glyph="command"]')).not.toBeNull()
+    expect(folds[1]!.hasAttribute('open')).toBe(false)
     await userEv.click(line)
-    expect(line).toHaveAttribute('aria-expanded', 'true')
-    expect(opened).toBeVisible()
-    expect(within(opened).getByText('12 in · 18 out')).toBeVisible()
-    expect(within(opened).getAllByTestId('conversation-item')).toHaveLength(2)
+    expect(folds[1]!.hasAttribute('open')).toBe(true)
+    expect(within(folds[1]!).getAllByTestId('conversation-item')).toHaveLength(
+      1,
+    )
+    // WHEN IT ENDED IS IN THE FOOT OF THE REPLY, with Copy: no row of its own, no chevron.
+    const meta = item('result')[0]!
+    const reply = screen.getByText('Both pass.').closest('li')!
+    expect(reply).toContainElement(meta)
+    expect(meta.parentElement).toContainElement(
+      within(reply).getByRole('button', { name: 'Copy message' }),
+    )
+    const when = meta.querySelector(':scope > button') as HTMLElement
+    expect(when.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-02T17:08:00Z',
+    )
+    expect(when.querySelector('svg')).toBeNull()
+    expect(when).toHaveAttribute('aria-expanded', 'false')
+    await userEv.click(when)
+    expect(within(meta).getByText('43s · 12 in · 18 out')).toBeVisible()
+  })
+
+  it("opens a folded turn's work where the page's own find matched it", async () => {
+    wrap()
+    await screen.findByTestId('session-conversation')
+    act(() => {
+      push(user('Run the tests'), 1)
+      push(toolUse('t1', 'Bash', { command: 'make test' }), 2)
+      push(toolResult('t1'), 3)
+      push(assistant('They pass.'), 4)
+      push(
+        JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: 'They pass.',
+          duration_ms: 4000,
+        }),
+        5,
+      )
+    })
+    const fold = (await screen.findByTestId(
+      'conversation-work',
+    )) as HTMLDetailsElement
+    expect(fold.open).toBe(false)
+    // Folded, its calls are in the page: the browser opens the <details> it matched in.
+    expect(within(fold).getByTitle('Bash')).toBeInTheDocument()
+    // The browser opens the block itself, and says so; the page follows it.
+    fold.open = true
+    fireEvent(fold, new Event('toggle'))
+    await waitFor(() =>
+      expect(
+        isRowOpen(
+          openScope(useTenantStore.getState().activeTenant, run.run_ref),
+          'work-tool-t1',
+        ),
+      ).toBe(true),
+    )
+    expect(fold.open).toBe(true)
+  })
+
+  // Screenshot 2 of 2026-12-02: a background subagent ended after its turn, Claude Code took
+  // the conversation up by itself, and the thread showed a lone «17:11 >» under the answer.
+  it('says what a turn answers to when background work started it', async () => {
+    const userEv = userEvent.setup()
+    wrap()
+    await screen.findByTestId('session-conversation')
+    const system = (subtype: string, rest: object) =>
+      JSON.stringify({ type: 'system', subtype, ...rest })
+    const done = (n: number, ms: number) =>
+      JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'ok',
+        duration_ms: ms,
+        uuid: `r${n}`,
+      })
+    act(() => {
+      push(user('Ask a subagent'), 1)
+      push(
+        toolUse('ag1', 'Agent', {
+          description: 'Run ls and pwd',
+          subagent_type: 'general-purpose',
+        }),
+        2,
+      )
+      push(
+        system('task_started', {
+          task_id: 'k1',
+          tool_use_id: 'ag1',
+          is_backgrounded: true,
+        }),
+        3,
+      )
+      push(toolResult('ag1'), 4)
+      push(assistant('It is running.'), 5)
+      push(done(1, 2000), 6)
+      push(
+        system('task_updated', {
+          task_id: 'k1',
+          patch: { status: 'completed' },
+        }),
+        7,
+      )
+      push(
+        system('task_notification', {
+          task_id: 'k1',
+          tool_use_id: 'ag1',
+          status: 'completed',
+          summary: 'both ran',
+        }),
+        8,
+      )
+      push(system('init', { session_id: 's', model: 'claude-haiku-5-5' }), 9)
+      push(system('status', { status: 'requesting' }), 10)
+      push(assistant('The subagent finished.'), 11)
+      push(done(2, 4000), 12, '2026-12-02T17:11:00Z')
+    })
+    const folds = await screen.findAllByTestId('conversation-work')
+    expect(folds.map((f) => f.querySelector('summary')!.textContent)).toEqual([
+      'Worked for 2s · Ran 1 agent',
+      'Worked for 4s · 1 agent finished',
+    ])
+    const answer = screen.getByText('The subagent finished.')
+    expect(folds[1]!.compareDocumentPosition(answer)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(answer.closest('li')).toContainElement(item('result')[1]!)
+    await userEv.click(folds[1]!.querySelector('summary')!)
+    expect(
+      within(folds[1]!).getByTestId('conversation-agent'),
+    ).toHaveTextContent('Run ls and pwd')
   })
 
   it("prices a turn by what it added to Claude Code's running total, in cents", async () => {
@@ -1422,6 +1997,39 @@ describe('SessionConversation — the thread reads as a thread', () => {
     expect(dividers[2]).toHaveTextContent('<$0.01')
   })
 
+  it('keeps turn cost when Usage does not open for the person', async () => {
+    // U1 includes this session cost even without access to the Engineer Usage page.
+    // A tree without that page (features/usage) opens it for nobody: nothing to deny.
+    if (HOLDS_EDITION_FOLDERS)
+      deniedRight.value = viewById('usage')!.permission!
+    const userEv = userEvent.setup()
+    wrap()
+    await screen.findByTestId('session-conversation')
+    act(() =>
+      push(
+        JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: 'done',
+          duration_ms: 8000,
+          total_cost_usd: 0.24,
+          usage: { input_tokens: 9, output_tokens: 921 },
+        }),
+        1,
+      ),
+    )
+    const [divider] = await waitFor(() => {
+      const found = item('result')
+      expect(found).toHaveLength(1)
+      return found
+    })
+    await userEv.click(divider!.querySelector('button') as HTMLElement)
+    expect(within(divider!).getByText(/921 out/)).toHaveTextContent(
+      '8s · 9 in · 921 out · $0.24',
+    )
+  })
+
   it('says "Answered" when no tool ran and no duration is known', async () => {
     wrap()
     await screen.findByTestId('session-conversation')
@@ -1442,6 +2050,349 @@ describe('SessionConversation — the thread reads as a thread', () => {
       return found
     })
     expect(divider.querySelector('button')).toHaveTextContent(/^Answered$/)
+  })
+
+  it('says when a plain answer came, not how long the engine took, and offers one branch', async () => {
+    const userEv = userEvent.setup()
+    wrap()
+    await screen.findByTestId('session-conversation')
+    act(() =>
+      push(
+        JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: 'done',
+          duration_ms: 75,
+        }),
+        1,
+        '2026-11-02T10:05:00Z',
+      ),
+    )
+    const [divider] = await waitFor(() => {
+      const found = item('result')
+      expect(found).toHaveLength(1)
+      return found
+    })
+    const line = divider.querySelector('button') as HTMLElement
+    expect(line).not.toHaveTextContent('75ms')
+    // It answered nothing a reply could tell: the line is words, never a lone time.
+    expect(line).toHaveTextContent(/^Answered ·/)
+    expect(line.querySelector('svg')).toBeNull()
+    expect(line.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-11-02T10:05:00Z',
+    )
+    expect(
+      within(divider.closest('li')!).getByRole('button', {
+        name: 'Fork from here',
+      }),
+    ).toBeInTheDocument()
+    // The engine's timing is one click away, in the details.
+    expect(within(divider).getByText('75ms')).not.toBeVisible()
+    await userEv.click(line)
+    expect(within(divider).getByText('75ms')).toBeVisible()
+  })
+
+  // EDIT FROM HERE IS THE FORK AT A SENT MESSAGE: the new session's first input is the
+  // conversation before the message, then the edited words, as Fork from here carries it.
+  describe('edit from here', () => {
+    const done = JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'done',
+      duration_ms: 75,
+    })
+    const editTo = async (
+      message: HTMLElement,
+      words: string,
+      choice?: string,
+    ) => {
+      const userEv = userEvent.setup()
+      await userEv.click(
+        within(message.closest('li')!).getByRole('button', {
+          name: 'Edit from here',
+        }),
+      )
+      const field = await screen.findByRole('textbox', { name: 'Message' })
+      await userEv.clear(field)
+      await userEv.type(field, words)
+      if (choice)
+        await userEv.click(await screen.findByRole('radio', { name: choice }))
+      await userEv.click(screen.getByRole('button', { name: 'Continue' }))
+    }
+    beforeEach(() => {
+      useNewSessionDialog.setState({ advanced: null })
+      vi.spyOn(agentOpsApi, 'runCheckpoints').mockResolvedValue({
+        available: false,
+        turns: [],
+        files: [],
+        truncated: false,
+      })
+    })
+    afterEach(() => vi.mocked(agentOpsApi.runCheckpoints).mockRestore())
+
+    it("is offered on the person's own messages only", async () => {
+      wrap()
+      await screen.findByTestId('session-conversation')
+      act(() => {
+        push(user('add a readme'), 1)
+        push(assistant('Added README.md.'), 2)
+        push(done, 3)
+      })
+      const [sent] = await waitFor(() => {
+        const found = item('operator')
+        expect(found).toHaveLength(1)
+        return found
+      })
+      expect(
+        within(sent!.closest('li')!).getByRole('button', {
+          name: 'Edit from here',
+        }),
+      ).toBeInTheDocument()
+      const [reply] = item('assistant')
+      expect(
+        within(reply!.closest('li')!).queryByRole('button', {
+          name: 'Edit from here',
+        }),
+      ).toBeNull()
+    })
+
+    // The fork reads the turns before the message (GET /runs/{ref}/messages), which the engine
+    // registers under sessions:output:read. The control asked for sessions:run:output, a string the
+    // engine declares nowhere, so it was hidden from everyone.
+    it('is not offered to a person who may not read the session output', async () => {
+      deniedRight.value = 'sessions:output:read'
+      wrap()
+      await screen.findByTestId('session-conversation')
+      act(() => {
+        push(user('add a readme'), 1)
+        push(assistant('Added README.md.'), 2)
+        push(done, 3)
+      })
+      const [sent] = await waitFor(() => {
+        const found = item('operator')
+        expect(found).toHaveLength(1)
+        return found
+      })
+      expect(
+        within(sent!.closest('li')!).queryByRole('button', {
+          name: 'Edit from here',
+        }),
+      ).toBeNull()
+    })
+
+    it('forks with the turns before the message, then exactly the edited words', async () => {
+      wrap()
+      await screen.findByTestId('session-conversation')
+      act(() => {
+        push(user('add a readme'), 1)
+        push(assistant('Added README.md.'), 2)
+        push(done, 3)
+        push(user('fix the typo'), 4)
+        push(assistant('Fixed the typo.'), 5)
+        push(done, 6)
+      })
+      const sent = await waitFor(() => {
+        const found = item('operator')
+        expect(found).toHaveLength(2)
+        return found
+      })
+      await editTo(sent[1]!, 'fix the typo in the title')
+      const first = useNewSessionDialog.getState().advanced?.message ?? ''
+      const cut = first.lastIndexOf('\n\n')
+      expect(first.slice(cut + 2)).toBe('fix the typo in the title')
+      const context = first.slice(0, cut)
+      expect(context).toMatch(/^Context from session run_1 through turn /)
+      expect(context).toContain('[operator]\nadd a readme')
+      expect(context).toContain('[assistant]\nAdded README.md.')
+      expect(context).not.toContain('typo')
+    })
+
+    it('says so before editing when the fork cannot carry the turns before it', async () => {
+      const userEv = userEvent.setup()
+      const refused = vi.spyOn(toast, 'error').mockReturnValue(0)
+      try {
+        wrap()
+        await screen.findByTestId('session-conversation')
+        act(() => {
+          push(user('add a readme'), 1)
+          // More than a new session's first message can carry.
+          push(assistant('x'.repeat(300 * 1024)), 2)
+          push(done, 3)
+          push(user('fix the typo'), 4)
+        })
+        const sent = await waitFor(() => {
+          const found = item('operator')
+          expect(found).toHaveLength(2)
+          return found
+        })
+        await userEv.click(
+          within(sent[1]!.closest('li')!).getByRole('button', {
+            name: 'Edit from here',
+          }),
+        )
+        expect(refused).toHaveBeenCalledWith(
+          'Could not read complete context. Load earlier messages or choose a smaller turn, then try again.',
+        )
+        // Nothing to lose: no edit was started, and the folder was not touched.
+        expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
+        expect(agentOpsApi.runCheckpoints).not.toHaveBeenCalled()
+      } finally {
+        refused.mockRestore()
+      }
+    })
+
+    it('forks from the first message with exactly the edited words', async () => {
+      wrap()
+      await screen.findByTestId('session-conversation')
+      act(() => {
+        push(user('add a readme'), 1)
+        push(assistant('Added README.md.'), 2)
+        push(done, 3)
+      })
+      const [sent] = await waitFor(() => {
+        const found = item('operator')
+        expect(found).toHaveLength(1)
+        return found
+      })
+      await editTo(sent!, 'add a readme to the root')
+      expect(useNewSessionDialog.getState().advanced).toMatchObject({
+        open: true,
+        message: 'add a readme to the root',
+      })
+    })
+
+    it('puts no file back at any step: not on Continue, not when New session closes', async () => {
+      const rewind = vi.spyOn(agentOpsApi, 'rewindRun')
+      try {
+        // A session in a worktree of its own: the new one starts on the registered folder.
+        wrap({ workspace_ref: 'ws_1', worktree_branch: 'olivares/run_1' })
+        await screen.findByTestId('session-conversation')
+        act(() => {
+          push(user('add a readme'), 1)
+          push(assistant('Added README.md.'), 2)
+          push(done, 3)
+        })
+        const [sent] = await waitFor(() => {
+          const found = item('operator')
+          expect(found).toHaveLength(1)
+          return found
+        })
+        await editTo(sent!, 'add a readme to the root')
+        expect(useNewSessionDialog.getState().advanced).toMatchObject({
+          open: true,
+          workspaceRef: 'ws_1',
+          message: 'add a readme to the root',
+        })
+        // The folder as it is now: New session is asked for no message's files.
+        expect(
+          useNewSessionDialog.getState().advanced?.fromCheckpoint,
+        ).toBeUndefined()
+        act(() => useNewSessionDialog.getState().closeAdvanced())
+        expect(rewind).not.toHaveBeenCalled()
+      } finally {
+        rewind.mockRestore()
+      }
+    })
+
+    // THE HAND-OFF: the turn the dialog names goes to New session as it came, beside the
+    // edited words and the session's own folder.
+    it('hands New session the turn the dialog names, with the edited words', async () => {
+      editStandIn.from = { run: 'run_1', turn: 2 }
+      const userEv = userEvent.setup()
+      wrap({
+        workspace_ref: 'ws_1',
+        worktree_branch: 'olivares/run_1',
+        acts_for: { kind: 'user', user_id: 'alice' },
+      })
+      await screen.findByTestId('session-conversation')
+      act(() => {
+        push(user('add a readme'), 1)
+        push(done, 2)
+        push(user('fix the typo'), 3)
+        push(done, 4)
+      })
+      const sent = await waitFor(() => {
+        const found = item('operator')
+        expect(found).toHaveLength(2)
+        return found
+      })
+      await userEv.click(
+        within(sent[1]!.closest('li')!).getByRole('button', {
+          name: 'Edit from here',
+        }),
+      )
+      await userEv.click(
+        screen.getByRole('button', { name: 'Continue as the stand-in' }),
+      )
+      const advanced = useNewSessionDialog.getState().advanced
+      expect(advanced?.open).toBe(true)
+      expect(advanced?.workspaceRef).toBe('ws_1')
+      expect(advanced?.fromCheckpoint?.run).toBe('run_1')
+      expect(advanced?.fromCheckpoint?.turn).toBe(2)
+      const message = advanced?.message ?? ''
+      expect(message.slice(message.lastIndexOf('\n\n') + 2)).toBe('w')
+    })
+
+    // TODAY A MESSAGE'S FILES ARE NEVER OFFERED: the engine names the turn a message began
+    // by the id of its accepted input, on the turn and on the message, and no message
+    // carries one yet. A kept turn with the message's very words names nothing.
+    it('offers only the fork with the edited words while no message carries an input id', async () => {
+      vi.mocked(agentOpsApi.runCheckpoints).mockResolvedValue({
+        available: true,
+        turns: [
+          {
+            seq: 1,
+            prompt: 'fix the typo',
+            clipped: false,
+            at: '2026-11-02T10:00:00Z',
+            open: false,
+            files: [],
+            truncated: false,
+            input_id: 'in_1',
+          },
+        ],
+        files: [],
+        truncated: false,
+      })
+      const userEv = userEvent.setup()
+      wrap({
+        workspace_ref: 'ws_1',
+        worktree_branch: 'olivares/run_1',
+        acts_for: { kind: 'user', user_id: 'alice' },
+      })
+      await screen.findByTestId('session-conversation')
+      act(() => {
+        push(user('fix the typo'), 1)
+        push(done, 2)
+      })
+      const [sent] = await waitFor(() => {
+        const found = item('operator')
+        expect(found).toHaveLength(1)
+        return found
+      })
+      await userEv.click(
+        within(sent!.closest('li')!).getByRole('button', {
+          name: 'Edit from here',
+        }),
+      )
+      expect(
+        await screen.findByText(
+          'The files of this message were not kept, so the new session can only start from the folder as it is now.',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('radio')).toBeNull()
+      expect(agentOpsApi.runCheckpoints).not.toHaveBeenCalled()
+      const field = screen.getByRole('textbox', { name: 'Message' })
+      await userEv.clear(field)
+      await userEv.type(field, 'fix the title')
+      await userEv.click(screen.getByRole('button', { name: 'Continue' }))
+      const advanced = useNewSessionDialog.getState().advanced
+      expect(advanced?.message?.endsWith('fix the title')).toBe(true)
+      expect(advanced?.fromCheckpoint).toBeUndefined()
+    })
   })
 
   it.each([
@@ -1602,12 +2553,7 @@ describe('SessionConversation — the assistant reply is rendered markdown', () 
       message: { role: 'assistant', content: [{ type: 'text', text }] },
     })
   const reply = async (text: string, onInspect?: (item: unknown) => void) => {
-    const qc = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false },
-        mutations: { retry: false },
-      },
-    })
+    const qc = createTestQueryClient()
     render(
       <QueryClientProvider client={qc}>
         <SessionConversation run={run} onInspect={onInspect} />
@@ -1753,39 +2699,50 @@ describe('SessionConversation — the assistant reply is rendered markdown', () 
     expect(screen.getAllByTestId('conversation-item')).toHaveLength(1)
   })
 
-  it('does not open the inspector while its words are selected, nor on a double click', async () => {
-    const onInspect = vi.fn()
-    const row = await reply('Pick **this** word', onInspect)
-    const words = row.querySelector('p')!
-    window.getSelection()!.selectAllChildren(words)
-    fireEvent.click(words)
-    expect(onInspect).not.toHaveBeenCalled()
-    window.getSelection()!.removeAllRanges()
-    fireEvent.click(words, { detail: 2 })
-    expect(onInspect).not.toHaveBeenCalled()
-    // a selection somewhere else on the page is not this reply's
-    const elsewhere = document.createElement('p')
-    elsewhere.textContent = 'elsewhere'
-    document.body.append(elsewhere)
-    window.getSelection()!.selectAllChildren(elsewhere)
-    fireEvent.click(words, { detail: 1 })
-    expect(onInspect).toHaveBeenCalledTimes(1)
-    elsewhere.remove()
-    window.getSelection()!.removeAllRanges()
-  })
-
-  it('still opens the inspector from the reply, but not from a link inside it', async () => {
+  it('leaves the words to be read and selected: a click on them opens and marks nothing', async () => {
     const onInspect = vi.fn()
     const row = await reply(
       'Read [**the docs**](https://example.com/a) first.',
       onInspect,
     )
-    // the click lands on the bold text inside the link, not on the anchor itself
     await userEvent.click(within(row).getByText('the docs'))
-    expect(onInspect).not.toHaveBeenCalled()
     await userEvent.click(within(row).getByText(/first\./))
-    expect(onInspect).toHaveBeenCalledTimes(1)
-    expect(onInspect.mock.calls[0]![0]).toMatchObject({ kind: 'assistant' })
+    await userEvent.dblClick(within(row).getByText(/first\./))
+    expect(onInspect).not.toHaveBeenCalled()
+  })
+
+  // A click on a reply put a solid grey box over all of it.
+  it('marks the reply the inspector shows with a line beside it, never a fill over the words', async () => {
+    const qc = createTestQueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionConversation
+          run={run}
+          selectedId="assistant-u1"
+          onInspect={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+    act(() =>
+      push(
+        JSON.stringify({
+          type: 'assistant',
+          uuid: 'u1',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'A' }],
+          },
+        }),
+      ),
+    )
+    const shown = (await screen.findByText('A')).closest('[data-item-id]')!
+    const classes = shown.className.split(/\s+/)
+    expect(classes).not.toContain('bg-active')
+    expect(classes).toEqual(
+      expect.arrayContaining(['relative', 'before:absolute', 'before:w-0.5']),
+    )
+    // The line is drawn beside the words: nothing moves when it comes.
+    expect(shown.className).not.toMatch(/(^| )(-?m[sl]-|p[sl]-|border)/)
   })
 
   it('keeps the inspector one keystroke away without a pointer', async () => {
@@ -1807,7 +2764,7 @@ describe('SessionConversation and the Activity tab', () => {
   it('asks for a fresh activity read once per burst of frames', async () => {
     vi.useFakeTimers()
     try {
-      const qc = new QueryClient()
+      const qc = createTestQueryClient()
       const invalidate = vi.spyOn(qc, 'invalidateQueries')
       render(
         <QueryClientProvider client={qc}>
@@ -1917,7 +2874,10 @@ describe('SessionConversation — the message navigator', () => {
     for (const row of rows) expect(row).toHaveAttribute('data-item-id')
     expect(rows[1]).toHaveAttribute('data-kind', 'assistant')
     expect(rows[2]!.closest('li')).not.toHaveClass('ring-2')
-    expect(screen.getByRole('status')).toHaveTextContent('Jumped to message 1.')
+    expect(screen.getByText('Jumped to message 1.')).toHaveAttribute(
+      'role',
+      'status',
+    )
     expect(asked).toHaveBeenCalledWith(
       'run_1',
       { order: 'desc', limit: 200 },
@@ -1925,9 +2885,9 @@ describe('SessionConversation — the message navigator', () => {
     )
   })
 
-  // The bar and the notices it carries read in the same 760 px column as the thread, the
+  // The bar and the notices it carries read in the same 780 px column as the thread, the
   // way the composer does, not across the whole pane.
-  it('keeps the message bar inside the 760 px conversation column', async () => {
+  it('keeps the message bar inside the 780 px conversation column', async () => {
     vi.spyOn(agentOpsApi, 'messages').mockResolvedValue({
       driver: 'claude',
       transcript: 'read',
@@ -1945,7 +2905,7 @@ describe('SessionConversation — the message navigator', () => {
       )
     })
     const bar = await screen.findByTestId('message-bar')
-    expect(bar).toHaveClass('mx-auto', 'w-full', 'max-w-[760px]')
+    expect(bar).toHaveClass('mx-auto', 'w-full', 'max-w-[780px]')
   })
 
   it('draws nothing when the session has no messages the engine can read', async () => {
@@ -1973,7 +2933,11 @@ describe('SessionConversation — the message navigator', () => {
       total: 0,
       items: [],
     })
-    wrap({ provider_driver: 'opencode' })
+    wrap({
+      provider_driver: 'opencode',
+      reads_conversation: false,
+      reads_agent_transcripts: false,
+    })
     await waitFor(() => expect(qcIdle()).toBe(true))
     expect(asked).not.toHaveBeenCalled()
     expect(screen.queryByTestId('message-bar')).not.toBeInTheDocument()
@@ -1988,7 +2952,11 @@ describe('SessionConversation — the message navigator', () => {
       total: 0,
       items: [],
     })
-    wrap({ provider_driver: undefined })
+    wrap({
+      provider_driver: undefined,
+      reads_conversation: false,
+      reads_agent_transcripts: false,
+    })
     await waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
   })
 
@@ -2001,7 +2969,11 @@ describe('SessionConversation — the message navigator', () => {
         total: 1,
         items: [message(1, 'fix the failing test')],
       })
-      wrap({ provider_driver })
+      wrap({
+        provider_driver,
+        reads_conversation: true,
+        reads_agent_transcripts: provider_driver === 'claude',
+      })
       await waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
       // The rail marks messages the conversation shows.
       act(() =>
@@ -2057,7 +3029,7 @@ describe('SessionConversation — the model in use', () => {
 
   it('names each turn after its model and tells a change in the conversation, with its time', () => {
     const onModel = vi.fn()
-    const qc = new QueryClient()
+    const qc = createTestQueryClient()
     render(
       <QueryClientProvider client={qc}>
         {/* the session page always passes onInspect (work-surface.tsx) */}
@@ -2292,13 +3264,14 @@ describe('SessionConversation — copying a message', () => {
     },
   })
 
-  it('quotes only selected reply words into this session draft without replacing a comment', async () => {
+  it('quotes only selected reply words into a structured citation chip without altering typed draft text', async () => {
     const key = sessionDraftKey(
       'demo',
       { kind: 'user', actor: 'alice', user_id: 'alice' },
       'run_1',
     )!
     writeSessionDraft(key, 'Please explain this part.')
+    clearDraftCitations(key)
     wrap()
     act(() => push(answered))
     const word = await screen.findByText('One')
@@ -2307,9 +3280,61 @@ describe('SessionConversation — copying a message', () => {
     window.getSelection()!.removeAllRanges()
     window.getSelection()!.addRange(range)
     fireEvent.click(screen.getByRole('button', { name: 'Quote reply' }))
-    expect(readSessionDraft(key)).toBe('Please explain this part.\n\n> One\n\n')
+    expect(readSessionDraft(key)).toBe('Please explain this part.')
+    expect(readDraftCitations(key)).toHaveLength(1)
+    expect(readDraftCitations(key)[0]!.citation.text).toBe('One')
     window.getSelection()!.removeAllRanges()
     writeSessionDraft(key, '')
+    clearDraftCitations(key)
+  })
+
+  it('cites a selected passage: a toolbar by the selection adds a structured citation chip', async () => {
+    const key = sessionDraftKey(
+      'demo',
+      { kind: 'user', actor: 'alice', user_id: 'alice' },
+      'run_1',
+    )!
+    writeSessionDraft(key, '')
+    clearDraftCitations(key)
+    wrap()
+    act(() => push(answered))
+    const range = document.createRange()
+    range.selectNodeContents(await screen.findByText('One'))
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Cite in composer' }),
+    )
+    expect(readSessionDraft(key)).toBe('')
+    expect(readDraftCitations(key)).toHaveLength(1)
+    expect(readDraftCitations(key)[0]!.citation).toMatchObject({
+      version: 1,
+      text: 'One',
+    })
+    window.getSelection()!.removeAllRanges()
+    clearDraftCitations(key)
+  })
+
+  it('offers no citing toolbar for words outside a reply', async () => {
+    wrap()
+    act(() => {
+      push(asked, 1)
+      push(answered, 2)
+    })
+    const range = document.createRange()
+    range.selectNodeContents(await screen.findByText('Look up the readme'))
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    expect(
+      screen.queryByRole('button', { name: 'Cite in composer' }),
+    ).not.toBeInTheDocument()
+    window.getSelection()!.removeAllRanges()
   })
 
   it('does not quote a selection from outside the reply', async () => {
@@ -2319,6 +3344,7 @@ describe('SessionConversation — copying a message', () => {
       'run_1',
     )!
     writeSessionDraft(key, '')
+    clearDraftCitations(key)
     wrap()
     act(() => {
       push(asked, 1)
@@ -2329,11 +3355,13 @@ describe('SessionConversation — copying a message', () => {
     window.getSelection()!.removeAllRanges()
     window.getSelection()!.addRange(range)
     fireEvent.click(screen.getByRole('button', { name: 'Quote reply' }))
-    expect(readSessionDraft(key)).toBe(
-      '> Two things:\n> \n> - One thing\n> \n> make test\n\n',
+    expect(readSessionDraft(key)).toBe('')
+    expect(readDraftCitations(key)).toHaveLength(1)
+    expect(readDraftCitations(key)[0]!.citation.text).toBe(
+      'Two things:\n\n- One thing\n\nmake test',
     )
     window.getSelection()!.removeAllRanges()
-    writeSessionDraft(key, '')
+    clearDraftCitations(key)
   })
 
   it('gives a reply one copy, not one per paragraph, and shows an earlier reply’s actions only on hover or focus', async () => {
@@ -2375,8 +3403,15 @@ describe('SessionConversation — copying a message', () => {
       push(asked, 1)
       push(answered, 2)
     })
-    for (const words of ['Look up the readme', 'One', 'make test'])
+    for (const words of ['Look up the readme', 'One'])
       expect((await screen.findByText(words)).closest('button')).toBeNull()
+    // A coloured code block splits its words into spans: the block is still no button.
+    const block = (
+      await screen.findAllByText(
+        (_, el) => el?.tagName === 'CODE' && el.textContent === 'make test',
+      )
+    )[0]!
+    expect(block.closest('button')).toBeNull()
   })
 
   it('offers no Copy for a message without words, and paints no reply without words', async () => {
@@ -2457,10 +3492,10 @@ describe('SessionConversation — copying a message, review', () => {
     ).not.toHaveClass('sr-only')
   })
 
-  it('opens the inspector from a message by click and by keyboard', async () => {
+  it('opens the inspector from a message by its button, never by a click on its words', async () => {
     const onInspect = vi.fn()
     const user = userEvent.setup()
-    const qc = new QueryClient()
+    const qc = createTestQueryClient()
     render(
       <QueryClientProvider client={qc}>
         <SessionConversation run={run} onInspect={onInspect} />
@@ -2468,7 +3503,7 @@ describe('SessionConversation — copying a message, review', () => {
     )
     act(() => push(asked, 1))
     await user.click(await screen.findByText('Look up the readme'))
-    expect(onInspect).toHaveBeenCalledTimes(1)
+    expect(onInspect).not.toHaveBeenCalled()
     const row = screen
       .getAllByTestId('conversation-item')
       .find((el) => el.getAttribute('data-kind') === 'operator')!
@@ -2478,7 +3513,7 @@ describe('SessionConversation — copying a message, review', () => {
       .getByRole('button', { name: /inspect/i })
       .focus()
     await user.keyboard('{Enter}')
-    expect(onInspect).toHaveBeenCalledTimes(2)
+    expect(onInspect).toHaveBeenCalledTimes(1)
   })
 
   it('copies a message the console sent before the tool shows it', async () => {
@@ -2549,17 +3584,22 @@ describe('SessionConversation — the work folds, one live line, nested subagent
     wrap()
     await screen.findByTestId('session-conversation')
     pushReal()
-    const line = await screen.findByRole('button', {
-      name: /^Ran 3 commands, edited 1 file · 1 failed · 1m 37s$/,
-    })
-    expect(line).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByTestId('conversation-work')).toBeNull()
-    const turn = line.closest('[data-kind="result"]') as HTMLElement
+    const fold = await screen.findByTestId('conversation-work')
+    expect(fold.querySelector('summary')).toHaveTextContent(
+      /^Worked for 1m 37s · Ran 3 commands, edited 1 file · 1 failed$/,
+    )
+    expect(fold).not.toHaveAttribute('open')
     const kinds = screen
       .getAllByTestId('conversation-item')
-      .filter((el) => el === turn || !turn.contains(el))
+      .filter((el) => !fold.contains(el))
       .map((el) => el.getAttribute('data-kind'))
     expect(kinds).toEqual(['operator', 'assistant', 'result'])
+    // Above the reply, not under it.
+    expect(
+      fold.compareDocumentPosition(
+        document.querySelector('[data-kind="assistant"]')!,
+      ),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     for (const noise of [
       /task (started|progress|updated|notification)/,
       /background tasks/,
@@ -2592,9 +3632,7 @@ describe('SessionConversation — the work folds, one live line, nested subagent
     wrap()
     await screen.findByTestId('session-conversation')
     pushReal()
-    const work = (await screen.findAllByTestId('conversation-item')).find(
-      (el) => el.getAttribute('data-kind') === 'result',
-    ) as HTMLElement
+    const work = await screen.findByTestId('conversation-work')
     const failed = within(work)
       .getAllByTestId('conversation-item')
       .find((el) => el.textContent?.includes('&& false')) as HTMLElement
@@ -2606,19 +3644,21 @@ describe('SessionConversation — the work folds, one live line, nested subagent
     wrap()
     await screen.findByTestId('session-conversation')
     pushReal()
-    const work = (await screen.findAllByTestId('conversation-item')).find(
-      (el) => el.getAttribute('data-kind') === 'result',
-    ) as HTMLElement
+    const work = await screen.findByTestId('conversation-work')
     const edit = within(work)
       .getAllByTestId('conversation-item')
-      .find((el) =>
-        el.querySelector('summary')?.textContent?.startsWith('Edit'),
-      )
+      .find((el) => el.querySelector('summary')?.textContent?.endsWith('+3−2'))
     expect(edit?.querySelector('summary')).toHaveTextContent(
-      /^Editnotes\.txt\+3−2$/,
+      /^Edited notes\.txt\+3−2$/,
     )
+    // Inside the tool group the row above already names the file and its +N −M: the
+    // excerpt is its lines only, on the mono step's 20 px line.
     const excerpt = within(work).getAllByTestId('conversation-diff')[1]
     expect(excerpt?.textContent).toBe('alpha-beta-gamma+delta+zeta+eta')
+    expect(excerpt?.className.split(/\s+/)).toContain('text-mono')
+    // A well, as code is: recessed, with no outline.
+    expect(excerpt?.className).toContain('bg-[var(--well)]')
+    expect(excerpt?.className).not.toContain('border-line')
   })
 
   it('shows one live line while a call runs, with its elapsed time, and no heartbeat rows', async () => {
@@ -2630,7 +3670,12 @@ describe('SessionConversation — the work folds, one live line, nested subagent
         push(REAL[i]!, i + 1, new Date().toISOString())
     })
     const live = await screen.findByTestId('conversation-live')
-    expect(live).toHaveTextContent(/^Running 1 shell command · 30s$/)
+    expect(live).toHaveTextContent(/^Running .+ · 30s$/)
+    // V10: the line of live work wears the same green dot with the static ring.
+    expect(live.querySelector('[data-slot="status-dot"]')).toHaveAttribute(
+      'data-ring',
+      'static',
+    )
     // Outside a pane with its composer (the session sheet is a dialog whose Escape closes
     // it) no Escape hint is offered.
     expect(live).not.toHaveTextContent('Esc')
@@ -2761,7 +3806,7 @@ describe('SessionConversation — the work row in its other states', () => {
     const interrupt = vi
       .spyOn(agentOpsApi, 'interrupt')
       .mockResolvedValue(undefined as never)
-    const qc = new QueryClient()
+    const qc = createTestQueryClient()
     render(
       <QueryClientProvider client={qc}>
         <section data-focused="true">
@@ -2778,9 +3823,9 @@ describe('SessionConversation — the work row in its other states', () => {
     // Nothing runs yet: Escape is the composer's own.
     fireEvent.keyDown(composer, { key: 'Escape' })
     act(() => push(use('t1', 'Bash', { command: 'make test' }), 1))
-    expect(await screen.findByTestId('conversation-live')).toHaveTextContent(
-      'Esc to interrupt',
-    )
+    const live = await screen.findByTestId('conversation-live')
+    expect(live).toHaveTextContent('Esc twice to interrupt')
+    expect(live.querySelector('[data-slot="status-dot"]')).not.toBeNull()
     // Another pane's field, and an Escape a control already took, interrupt nothing.
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'other pane' }), {
       key: 'Escape',
@@ -2790,9 +3835,95 @@ describe('SessionConversation — the work row in its other states', () => {
     })
     fireEvent.keyDown(composer, { key: 'Escape' })
     expect(interrupt).not.toHaveBeenCalled()
+    // One Escape only arms it; the second, soon after, interrupts.
+    fireEvent.keyDown(composer, { key: 'Escape' })
+    expect(interrupt).not.toHaveBeenCalled()
     fireEvent.keyDown(composer, { key: 'Escape' })
     await waitFor(() => expect(interrupt).toHaveBeenCalledTimes(1))
     interrupt.mockRestore()
+  })
+
+  it('interrupts nothing on a double Escape while the engine is offline', async () => {
+    const interrupt = vi
+      .spyOn(agentOpsApi, 'interrupt')
+      .mockResolvedValue(undefined as never)
+    const qc = createTestQueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <OfflineActionsContext.Provider
+          value={{ reason: 'Off while offline', lineId: 'offline-line' }}
+        >
+          <section data-focused="true">
+            <SessionConversation run={run} />
+            <textarea aria-label="composer" />
+          </section>
+        </OfflineActionsContext.Provider>
+      </QueryClientProvider>,
+    )
+    await screen.findByTestId('session-conversation')
+    const composer = screen.getByRole('textbox', { name: 'composer' })
+    act(() => push(use('t1', 'Bash', { command: 'make test' }), 1))
+    await screen.findByTestId('conversation-live')
+    fireEvent.keyDown(composer, { key: 'Escape' })
+    fireEvent.keyDown(composer, { key: 'Escape' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(interrupt).not.toHaveBeenCalled()
+    interrupt.mockRestore()
+  })
+
+  it('stops saying the turn works at its result even when the tool never shows the sent message', async () => {
+    useSentTurns
+      .getState()
+      .note(sentTurnsPartition(), 'run_1', { text: 'Say hi.' })
+    const qc = createTestQueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <section data-focused="true">
+          <SessionConversation run={run} />
+        </section>
+      </QueryClientProvider>,
+    )
+    const working = await screen.findByTestId('conversation-working')
+    expect(working.querySelector('[data-slot="status-dot"]')).toHaveAttribute(
+      'data-ring',
+      'static',
+    )
+    act(() => push(JSON.stringify({ type: 'result', subtype: 'success' }), 1))
+    await waitFor(() =>
+      expect(screen.queryByTestId('conversation-working')).toBeNull(),
+    )
+  })
+
+  it('says the turn is working from a sent message until its result', async () => {
+    const qc = createTestQueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <section data-focused="true">
+          <SessionConversation run={run} />
+          <textarea aria-label="composer" />
+        </section>
+      </QueryClientProvider>,
+    )
+    await screen.findByTestId('session-conversation')
+    expect(screen.queryByTestId('conversation-working')).toBeNull()
+    act(() =>
+      push(
+        JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'hello' },
+        }),
+        1,
+      ),
+    )
+    const line = await screen.findByTestId('conversation-working')
+    expect(line).toHaveTextContent('Working')
+    expect(line).toHaveTextContent('Esc twice to interrupt')
+    // The state in words, with its dot.
+    expect(line.querySelector('[data-slot="status-dot"]')).not.toBeNull()
+    act(() => push(JSON.stringify({ type: 'result', subtype: 'success' }), 2))
+    await waitFor(() =>
+      expect(screen.queryByTestId('conversation-working')).toBeNull(),
+    )
   })
 
   it('names files only when it knows them, and a tool it cannot class as a tool', async () => {
@@ -2852,6 +3983,33 @@ describe('SessionConversation — the work row in its other states', () => {
     await waitFor(() => expect(summary()).toHaveTextContent(/1 failed$/))
     expect(screen.queryByTestId('conversation-diff')).toBeNull()
     expect(screen.queryByText('+1')).toBeNull()
+  })
+
+  // V32: a tool call is a row with its +N −M, and the mini diff under it is at most six
+  // lines however long the edit is. A proof test: the cap is built (EXCERPT_LINES) and was
+  // only held by a six-line fixture.
+  it('shows a long edit with its whole +N −M and a mini diff of at most six lines', async () => {
+    wrap()
+    await screen.findByTestId('session-conversation')
+    const lines = (n: number, word: string) =>
+      Array.from({ length: n }, (_, i) => `${word} ${i}`).join('\n')
+    act(() => {
+      push(
+        use('e1', 'Edit', {
+          file_path: 'a.ts',
+          old_string: lines(20, 'old'),
+          new_string: lines(30, 'new'),
+        }),
+        1,
+      )
+      push(answer('e1'), 2)
+    })
+    const excerpt = await screen.findByTestId('conversation-diff')
+    expect(excerpt.children.length).toBeGreaterThan(0)
+    expect(excerpt.children.length).toBeLessThanOrEqual(6)
+    expect(
+      screen.getByTestId('conversation-item').querySelector('summary'),
+    ).toHaveTextContent(/\+30−20$/)
   })
 
   it('says a background command runs in the background until its task ends', async () => {
@@ -3043,12 +4201,455 @@ describe('SessionConversation — it follows what grows at its end', () => {
     })
     log.scrollTop = 100
     fireEvent.scroll(log)
-    await userEv.click(screen.getByRole('button', { name: 'Jump to latest' }))
+    await userEv.click(
+      await screen.findByRole('button', { name: 'Jump to latest' }),
+    )
     expect(log.scrollTop).toBe(1000)
     expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull()
     // Following again, what grows at the end is followed.
     grow(log, 1400)
     act(() => resized?.())
     expect(log.scrollTop).toBe(1400)
+  })
+})
+
+describe('SessionConversation — reading a reply aloud', () => {
+  const asked = JSON.stringify({
+    type: 'user',
+    message: { role: 'user', content: 'Look up the readme' },
+  })
+  const answered = JSON.stringify({
+    type: 'assistant',
+    parent_tool_use_id: null,
+    message: {
+      content: [{ type: 'text', text: 'Two things:\n\n- **One** thing' }],
+    },
+  })
+
+  // An Engineer license on the licensed build, or a Community engine.
+  function wrapAt(licensed: 'community' | 'engineer') {
+    const qc = (lastClient = createTestQueryClient())
+    qc.setQueryData(queryKeys.serverInfo, {
+      edition: licensed === 'engineer' ? 'enterprise' : 'community',
+      licensed_edition: licensed,
+    })
+    return render(
+      <QueryClientProvider client={qc}>
+        <SessionConversation run={run} composerId="work-composer-input" />
+      </QueryClientProvider>,
+    )
+  }
+
+  it('offers it on an assistant reply, with the reply as written, and on no other message', async () => {
+    wrapAt('engineer')
+    act(() => {
+      push(asked, 1)
+      push(answered, 2)
+    })
+    const read = await screen.findByTestId('read-aloud')
+    expect(screen.getAllByTestId('read-aloud')).toHaveLength(1)
+    expect(read).toHaveAttribute('data-said', 'Two things:\n\n- **One** thing')
+    const reply = read.closest('li')!
+    expect(within(reply).getByText('Two things:')).toBeInTheDocument()
+  })
+
+  it('does not offer it on a Community engine, even in a console that holds it', async () => {
+    wrapAt('community')
+    act(() => {
+      push(asked, 1)
+      push(answered, 2)
+    })
+    expect(await screen.findByText('Two things:')).toBeInTheDocument()
+    expect(screen.queryByTestId('read-aloud')).not.toBeInTheDocument()
+  })
+})
+
+describe('SessionConversation — visual craft V3–V7', () => {
+  it('renders inline SessionLinkChip for session links and bare osn_ refs with SPA click and hover preview (V3)', async () => {
+    const user = userEvent.setup()
+    const opened: string[] = []
+    const qc = (lastClient = createTestQueryClient())
+    const childRun: RunDTO = {
+      ...run,
+      run_ref: 'run_child_v3',
+      canonical_sid: 'osn_child_v3',
+      name: 'Fix OAuth redirect',
+      title: 'Fix OAuth redirect',
+      provider_driver: 'claude',
+      model_override: 'claude-sonnet-4-6',
+      state: 'completed',
+      started_at: '2026-12-01T18:00:00Z',
+      stopped_at: '2026-12-01T18:01:15Z',
+      reason: 'Patched callback validation and added regression tests.',
+    }
+    qc.setQueryDefaults(agentOpsKeys.runs('demo'), { gcTime: Infinity })
+    qc.setQueryData(agentOpsKeys.runs('demo'), { items: [run, childRun] })
+
+    render(
+      <QueryClientProvider client={qc}>
+        <OpenSessionContext.Provider value={(ref) => opened.push(ref)}>
+          <SessionConversation run={run} composerId="work-composer-input" />
+        </OpenSessionContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    act(() => {
+      push(
+        JSON.stringify({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: {
+            content: [
+              {
+                type: 'text',
+                text: 'Handed off to [OAuth worker](/sessions?session=osn_child_v3) and tracked as osn_child_v3.',
+              },
+            ],
+          },
+        }),
+        1,
+      )
+    })
+
+    const chips = await screen.findAllByTestId('session-link-chip')
+    expect(chips).toHaveLength(2)
+    expect(chips[0]).toHaveTextContent('OAuth worker')
+    expect(chips[1]).toHaveTextContent('Fix OAuth redirect')
+    expect(chips[0]).not.toHaveAttribute('target', '_blank')
+
+    await user.click(chips[0]!)
+    expect(opened).toHaveLength(1)
+    expect(opened[0]).toMatch(/osn_child_v3|run_child_v3/)
+
+    await user.hover(chips[1]!)
+    const preview = await screen.findByTestId('session-preview-popover')
+    expect(preview).toHaveTextContent('Fix OAuth redirect')
+    expect(preview).toHaveTextContent(/claude[- ]sonnet[- ]4\.6/i)
+    expect(preview).toHaveTextContent(
+      'Patched callback validation and added regression tests.',
+    )
+  })
+
+  it('renders chronological inline DelegatedChildCard and live WaitingOnSubagentsBar with Details and Stop (V4)', async () => {
+    const user = userEvent.setup()
+    const openedAgents: string[] = []
+    const openedSessions: string[] = []
+    const stopSpy = vi
+      .spyOn(agentOpsApi, 'stop')
+      .mockResolvedValue({} as Awaited<ReturnType<typeof agentOpsApi.stop>>)
+    const qc = (lastClient = createTestQueryClient())
+
+    const finishedChild = {
+      ...run,
+      run_ref: 'run_sub_done',
+      canonical_sid: 'osn_sub_done',
+      parent_run_ref: run.run_ref,
+      name: 'Audit SQL queries',
+      title: 'Audit SQL queries',
+      provider_driver: 'codex',
+      state: 'completed',
+      started_at: '2026-12-01T18:01:00Z',
+      stopped_at: '2026-12-01T18:02:00Z',
+    } as RunDTO
+    const runningChild = {
+      ...run,
+      run_ref: 'run_sub_live',
+      canonical_sid: 'osn_sub_live',
+      parent_run_ref: run.run_ref,
+      name: 'Run Playwright suite',
+      title: 'Run Playwright suite',
+      provider_driver: 'claude',
+      state: 'running',
+      started_at: '2026-12-01T18:03:00Z',
+    } as RunDTO
+    qc.setQueryDefaults(agentOpsKeys.runs('demo'), { gcTime: Infinity })
+    qc.setQueryData(agentOpsKeys.runs('demo'), {
+      items: [run, finishedChild, runningChild],
+    })
+
+    try {
+      render(
+        <QueryClientProvider client={qc}>
+          <OpenSessionContext.Provider
+            value={(ref) => openedSessions.push(ref)}
+          >
+            <OpenAgentContext.Provider value={(id) => openedAgents.push(id)}>
+              <SessionConversation run={run} composerId="work-composer-input" />
+            </OpenAgentContext.Provider>
+          </OpenSessionContext.Provider>
+        </QueryClientProvider>,
+      )
+
+      const cards = await screen.findAllByTestId('delegated-child-card')
+      expect(cards).toHaveLength(2)
+      expect(cards[0]).toHaveTextContent('Audit SQL queries')
+      expect(cards[0]).toHaveTextContent(/Finished/)
+      await user.click(cards[0]!)
+      expect(openedSessions).toHaveLength(1)
+      expect(openedSessions[0]).toMatch(/osn_sub_done|run_sub_done/)
+
+      const bar = await screen.findByTestId('waiting-on-subagents')
+      expect(bar).toHaveTextContent('Waiting on 1 subagent')
+      expect(bar).toHaveTextContent('Run Playwright suite')
+
+      await user.click(within(bar).getByRole('button', { name: 'Details' }))
+      expect(openedAgents).toEqual([''])
+
+      await user.click(within(bar).getByRole('button', { name: 'Stop' }))
+      await waitFor(() =>
+        expect(stopSpy).toHaveBeenCalledWith(
+          'run_sub_live',
+          undefined,
+          expect.objectContaining({ tenant: 'demo' }),
+        ),
+      )
+    } finally {
+      stopSpy.mockRestore()
+    }
+  })
+
+  it('shows queued and unread counts in the floating Jump to latest pill (V5)', async () => {
+    const user = userEvent.setup()
+    wrap()
+    const qc = lastClient!
+    qc.setQueryDefaults(agentOpsKeys.runQueue('demo', run.run_ref), {
+      gcTime: Infinity,
+    })
+    act(() => {
+      qc.setQueryData(agentOpsKeys.runQueue('demo', run.run_ref), {
+        items: [{ id: 'q1' }, { id: 'q2' }],
+      })
+    })
+    act(() => {
+      push(
+        JSON.stringify({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: { content: [{ type: 'text', text: 'First reply' }] },
+        }),
+        1,
+      )
+    })
+    const log = screen.getByRole('log')
+    Object.defineProperty(log, 'scrollHeight', {
+      value: 1000,
+      configurable: true,
+    })
+    Object.defineProperty(log, 'clientHeight', {
+      value: 300,
+      configurable: true,
+    })
+    log.scrollTop = 100
+    fireEvent.scroll(log)
+
+    const pill = await screen.findByTestId('jump-to-latest')
+    expect(pill).toHaveTextContent('Jump to latest')
+    expect(within(pill).getByTestId('scroll-pill-queued')).toHaveTextContent(
+      '2 queued',
+    )
+    expect(within(pill).queryByTestId('scroll-pill-new')).toBeNull()
+
+    // New turn arrives while scrolled up (distinct from the coalesced first assistant block).
+    act(() => {
+      push(
+        JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'Follow-up prompt' },
+        }),
+        2,
+      )
+    })
+    expect(
+      await within(pill).findByTestId('scroll-pill-new'),
+    ).toHaveTextContent('1 new')
+
+    await user.click(pill)
+    expect(screen.queryByTestId('jump-to-latest')).toBeNull()
+  })
+
+  it('renders scheduled and PR-watch triggers as collapsible pills and aligns turn timestamps (V6 + V7)', async () => {
+    const user = userEvent.setup()
+    wrap()
+    act(() => {
+      push(
+        JSON.stringify({
+          type: 'user',
+          message: {
+            role: 'user',
+            content:
+              '<scheduled_session_turn task="Nightly smoke">\nRun smoke checks now.\n</scheduled_session_turn>',
+          },
+        }),
+        1,
+        '2026-12-01T18:00:00Z',
+      )
+      push(
+        JSON.stringify({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 't1',
+                name: 'Bash',
+                input: { command: 'make smoke' },
+              },
+            ],
+          },
+        }),
+        2,
+        '2026-12-01T18:00:05Z',
+      )
+      push(
+        JSON.stringify({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              { type: 'tool_result', tool_use_id: 't1', content: 'ok' },
+            ],
+          },
+        }),
+        3,
+        '2026-12-01T18:00:10Z',
+      )
+      push(
+        JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          duration_ms: 15_000,
+        }),
+        4,
+        '2026-12-01T18:00:15Z',
+      )
+      push(
+        JSON.stringify({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: {
+            content: [{ type: 'text', text: 'All smoke checks passed.' }],
+          },
+        }),
+        5,
+        '2026-12-01T18:00:16Z',
+      )
+    })
+
+    // V6: Automated trigger renders collapsed by default, then expands on click.
+    const triggerPill = await screen.findByTestId('trigger-pill')
+    expect(triggerPill).toHaveAttribute('data-trigger-kind', 'automation')
+    expect(triggerPill).toHaveAttribute('aria-expanded', 'false')
+    expect(triggerPill).toHaveTextContent('Automation')
+    expect(triggerPill).toHaveTextContent('Nightly smoke')
+    expect(screen.queryByTestId('trigger-body')).toBeNull()
+
+    await user.click(triggerPill)
+    expect(triggerPill).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByTestId('trigger-body')).toHaveTextContent(
+      'Run smoke checks now.',
+    )
+
+    // V6: TurnRow shows right-aligned timestamp beside turn activity button.
+    const turnRow = document.querySelector('[data-slot="turn-timestamp"]')
+    expect(turnRow).not.toBeNull()
+    expect(turnRow?.tagName).toBe('TIME')
+
+    // V7: Message action buttons (Quote, Fork, Edit) use Radix Tooltip, never native title=.
+    const quoteBtn = screen.getByRole('button', { name: 'Quote reply' })
+    expect(quoteBtn).not.toHaveAttribute('title')
+    const copyBtns = screen.getAllByRole('button', { name: 'Copy message' })
+    expect(copyBtns.length).toBeGreaterThanOrEqual(1)
+    for (const btn of copyBtns) {
+      expect(btn).not.toHaveAttribute('title')
+    }
+    // Edit button (when offered) must also never use native title=.
+    for (const btn of screen.queryAllByRole('button', {
+      name: 'Edit from here',
+    })) {
+      expect(btn).not.toHaveAttribute('title')
+    }
+  })
+
+  it('deduplicates stacked live status rows during thinking and hides message actions while streaming', async () => {
+    wrap()
+    act(() => {
+      push(
+        JSON.stringify({
+          type: 'user',
+          message: { role: 'user', content: 'check files' },
+        }),
+        1,
+        '2026-12-02T16:08:01Z',
+      )
+    })
+    // Before thinking arrives, WorkingLine is shown.
+    expect(await screen.findByTestId('conversation-working')).toBeVisible()
+    // When live thinking delta arrives, WorkRow shows Thinking... and WorkingLine is suppressed.
+    act(() => {
+      onDeltaRef.current?.({
+        seq: 0,
+        stream: 'stdout',
+        at: '2026-12-02T16:08:02Z',
+        line: JSON.stringify({
+          type: 'stream_event',
+          event: {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'thinking_delta', thinking: 'Checking directory' },
+          },
+        }),
+      })
+    })
+    expect(await screen.findByTestId('thought-live')).toHaveTextContent(
+      'Checking directory',
+    )
+    expect(screen.queryByTestId('conversation-working')).toBeNull()
+
+    // While streaming an assistant reply delta, Copy/Quote actions stay hidden.
+    act(() => {
+      onDeltaRef.current?.({
+        seq: 0,
+        stream: 'stdout',
+        at: '2026-12-02T16:08:04Z',
+        line: JSON.stringify({
+          type: 'stream_event',
+          event: {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text: 'Partial streaming reply' },
+          },
+        }),
+      })
+    })
+    const streaming = await screen.findByText('Partial streaming reply')
+    const streamingRow = streaming.closest('li')!
+    expect(
+      within(streamingRow).queryByRole('button', { name: 'Copy message' }),
+    ).toBeNull()
+    expect(
+      within(streamingRow).queryByRole('button', { name: 'Quote reply' }),
+    ).toBeNull()
+
+    // Once the final assistant frame arrives and delta clears, Copy/Quote appear.
+    act(() => {
+      onDeltaRef.current?.(null)
+      push(
+        JSON.stringify({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: {
+            content: [{ type: 'text', text: 'Final settled reply' }],
+          },
+        }),
+        2,
+        '2026-12-02T16:08:05Z',
+      )
+    })
+    const finalText = await screen.findByText('Final settled reply')
+    const finalRow = finalText.closest('li')!
+    expect(
+      within(finalRow).getByRole('button', { name: 'Copy message' }),
+    ).toBeInTheDocument()
   })
 })

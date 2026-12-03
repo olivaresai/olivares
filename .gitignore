@@ -53,7 +53,7 @@ olivares-data/
 # have TMPDIR set — measured: exit 126, "permission denied" on a file whose exec bit is on.
 # Trap-removed, but gitignored so a teardown leftover cannot slip into a commit.
 /.error-mappers-tmp/
-# truncated-list gate scratch (`task lint:list-page-discarded`): builds its AST helper,
+# truncated-list gate scratch (scripts/check-list-page-discarded.sh): builds its AST helper,
 # and /tmp is noexec in the dev container so the binary cannot live there. Trap-cleaned.
 /.list-page-discarded-tmp/
 /.cli-walk-tmp/
@@ -153,6 +153,7 @@ olivares-data/
 # Playwright run artifacts (web e2e + docs captures) — regenerated per run,
 # never committed; the curated docs captures live in docs-site/src/assets/console/.
 /web/playwright-report/
+/web/dist/
 /web/test-results/
 
 # commerce-lint build output (commercial/commerce-lint is its own Go module)
@@ -240,3 +241,6 @@ anchoridt.*
 
 # Generated edition notices for release packaging.
 /.license-notices/
+
+# integration-check.sh (heavy-job skill) stages each run here: history packs and plans, never committed
+/.integration-check/

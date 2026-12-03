@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -261,6 +261,48 @@ BEGIN
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
     JOIN pg_catalog.pg_namespace fn ON fn.oid = p.pronamespace
+   WHERE p.proname IN (` + fenceBlockFnLiteral + `, ` + fenceFrameGuardFnLiteral + `)
+     AND fn.oid = c.relnamespace
+     AND t.tgname LIKE ` + fenceGuardNamePattern + `
+     AND NOT t.tgisinternal
+     AND t.tgenabled IN ('D', 'R');
+  IF weakened > 0 THEN
+    RAISE EXCEPTION 'olivares: refusing to leave % append-only guard(s) disabled or replica-only', weakened
+      USING ERRCODE = 'raise_exception';
+  END IF;
+END;
+`
+
+// GuardEventFencePreviousHandlerBody is the handler body every fence installed before the
+// recording frame guard carries: byte for byte the body above, except that its end leg
+// watches only the shared block-mutation function. It is an ACCEPTED OLDER VERSION, not
+// drift: a deployment that applied the fence before this build keeps booting with it. Its
+// end leg does not see a disabled or replica-only recording frame guard, so while it is
+// installed the recording purge stays off and every release names the superuser step that
+// installs the current fence (sqlstore/guardeventfence.go).
+const GuardEventFencePreviousHandlerBody = `
+DECLARE
+  dropped record;
+  weakened integer;
+BEGIN
+  IF TG_EVENT = 'sql_drop' THEN
+    FOR dropped IN SELECT object_type, schema_name, object_identity, address_names
+                     FROM pg_catalog.pg_event_trigger_dropped_objects() LOOP
+      IF dropped.object_type = 'trigger'
+         AND (dropped.object_identity LIKE ` + fenceGuardIdentityPattern + `
+              OR dropped.address_names[array_length(dropped.address_names, 1)] LIKE ` + fenceGuardNamePattern + `) THEN
+        RAISE EXCEPTION 'olivares: refusing to drop the append-only guard %', dropped.object_identity
+          USING ERRCODE = 'raise_exception';
+      END IF;
+    END LOOP;
+    RETURN;
+  END IF;
+  SELECT count(*) INTO weakened
+    FROM pg_catalog.pg_trigger t
+    JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+    JOIN pg_catalog.pg_namespace fn ON fn.oid = p.pronamespace
    WHERE p.proname = ` + fenceBlockFnLiteral + `
      AND fn.oid = c.relnamespace
      AND t.tgname LIKE ` + fenceGuardNamePattern + `
@@ -278,6 +320,7 @@ END;
 // verification can compare against.
 const (
 	fenceBlockFnLiteral       = `'` + blockMutationFn + `'`
+	fenceFrameGuardFnLiteral  = `'` + RecordingFrameGuardFn + `'`
 	fenceGuardIdentityPattern = `'%\_immutable on %'`
 	// fenceGuardNamePattern narrows the end leg, and the measurement that forced it is a
 	// REFUSAL THIS FENCE HAD NO BUSINESS MAKING: without it, any disabled trigger calling an

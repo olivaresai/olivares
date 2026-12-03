@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -42,7 +42,7 @@ type ReplyEvent struct {
 	ReplayExpiresAt time.Time `json:"-"`
 }
 
-func projectMessageReplyEvent(raw json.RawMessage, sender string) (ReplyEvent, error) {
+func projectMessageReplyEvent(raw json.RawMessage, sender string) (ReplyEvent, error) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 	var message rpcResult
 	if err := json.Unmarshal(raw, &message); err != nil {
 		return ReplyEvent{}, fmt.Errorf("a2a: decode reply Message: %w", err)
@@ -62,7 +62,7 @@ func projectMessageReplyEvent(raw json.RawMessage, sender string) (ReplyEvent, e
 	}, nil
 }
 
-func projectArtifactReplyEvent(raw json.RawMessage, sender string) (ReplyEvent, error) {
+func projectArtifactReplyEvent(raw json.RawMessage, sender string) (ReplyEvent, error) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 	var update struct {
 		TaskID    string `json:"taskId"`
 		ContextID string `json:"contextId"`
@@ -94,7 +94,7 @@ func projectArtifactReplyEvent(raw json.RawMessage, sender string) (ReplyEvent, 
 	}, nil
 }
 
-func canonicalReplyDigest(raw json.RawMessage) (string, error) {
+func canonicalReplyDigest(raw json.RawMessage) (string, error) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()

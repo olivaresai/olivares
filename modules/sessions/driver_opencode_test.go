@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,7 +73,7 @@ func (p *openCodePeer) next() map[string]any {
 	select {
 	case f := <-p.frames:
 		return f
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		p.t.Fatal("timed out waiting for the driver to send a frame")
 		return nil
 	}
@@ -141,12 +141,6 @@ func (p *openCodePeer) sentLines() [][]byte {
 	out := make([][]byte, len(p.lines))
 	copy(out, p.lines)
 	return out
-}
-
-func (p *openCodePeer) blockWrites() {
-	p.mu.Lock()
-	p.blockSend = true
-	p.mu.Unlock()
 }
 
 func openCodeInitializeResult() map[string]any {
@@ -225,19 +219,16 @@ func (p *openCodePeer) answerHandshakeWith(sessionID string, init, newResult any
 		p.t.Fatalf("first request = %q, want initialize", method)
 	}
 	p.reply(id, init)
-	for {
-		id, method, _ = p.nextRequest()
-		switch method {
-		case "authenticate":
-			p.t.Fatal("OpenCode must not call authenticate")
-		case acpMethodSessionNew:
-			p.reply(id, newResult)
-		case openCodeMethodSetConfigOption:
-			p.t.Fatalf("unexpected set_config_option during a default handshake")
-		default:
-			p.t.Fatalf("unexpected handshake request %q", method)
-		}
-		break
+	id, method, _ = p.nextRequest()
+	switch method {
+	case "authenticate":
+		p.t.Fatal("OpenCode must not call authenticate")
+	case acpMethodSessionNew:
+		p.reply(id, newResult)
+	case openCodeMethodSetConfigOption:
+		p.t.Fatalf("unexpected set_config_option during a default handshake")
+	default:
+		p.t.Fatalf("unexpected handshake request %q", method)
 	}
 	res := <-done
 	return res.hs, res.err

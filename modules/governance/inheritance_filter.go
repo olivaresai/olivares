@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,8 +38,8 @@ import (
 // never touch because their class must be a scope-tree kind.
 
 const (
-	inheritanceFilterKind  model.Kind = "governance.inheritance_filter"
-	inheritanceFilterTable            = "governance_inheritance_filter" // 29 chars
+	inheritanceFilterKind  = model.Kind("governance.inheritance_filter")
+	inheritanceFilterTable = "governance_inheritance_filter" // 29 chars
 )
 
 type inheritanceFilterDTO struct {

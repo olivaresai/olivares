@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/olivaresai/olivares/core/auth"
 	coreegress "github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -62,9 +61,10 @@ import (
 // another host (a CDN) is refused by a confined session's proxy. An unconfined
 // session (account login, unmeasured tool) keeps the host network: another profile
 // can reach the host but holds no token. As with git_read, an engine killed
-// before a launch ends leaves that launch's 0600 file under run/<run_ref>.
+// before a launch ends leaves that launch's 0600 file under run/<run_ref> until
+// its next start, which removes it before any session is restored.
 // Upgrade trigger: a pip/cargo registry need, container sessions with
-// registries, a measured CDN host list, or a startup sweep of run/.
+// registries, or a measured CDN host list.
 
 // colPPSessionPrograms and colPPSessionRegistries are the declarations, JSON arrays,
 // NULL when the profile declares none.
@@ -250,7 +250,7 @@ func normalizeSessionRegistries(in []SessionRegistry) (string, bool, error) {
 		}
 		scopes[r.Scope] = true
 		if r.Secret != "" {
-			if !strings.HasPrefix(r.Secret, secretEnvPrefix) || len(r.Secret) == len(secretEnvPrefix) || auth.ValidateSecretName(r.Secret) != "" {
+			if !sessionSecretName(r.Secret) {
 				return "", false, badRequest(fmt.Sprintf("session_registries: %q is not a session secret (names begin with %s)", r.Secret, secretEnvPrefix))
 			}
 			secrets = true
@@ -295,6 +295,13 @@ func decodeProfilePackages(rec model.Record) (programs []string, registries []Se
 	}
 	if raw := rec.String(colPPSessionRegistries); raw != "" {
 		ok = json.Unmarshal([]byte(raw), &registries) == nil && ok
+		// A row written outside the API is checked as a declaration is: a token named
+		// outside the session secrets would be opened for the session as written.
+		for _, r := range registries {
+			if r.Secret != "" && !sessionSecretName(r.Secret) {
+				ok = false
+			}
+		}
 	}
 	if raw := rec.String(colPPSessionEgressHosts); raw != "" {
 		ok = json.Unmarshal([]byte(raw), &egressHosts) == nil && ok
@@ -361,11 +368,11 @@ func (m *Module) configureProfilePackages(ctx, runCtx context.Context, tenant mo
 }
 
 // applyProfileEgressHosts grants the declared hosts to a confined session's
-// network, as the registry hosts are: https on 443 and ssh on 22 for each. An
-// unconfined session (account login, unmeasured tool) has no boundary to widen
-// and keeps the host network.
+// network, as the registry hosts are: https on 443 and ssh on 22 for each. A
+// session held to no host (an unmeasured tool, egress.Policy.Open) has no list to
+// widen: it reaches them on the organization's network as they are.
 func applyProfileEgressHosts(p *CreateRunParams, spec *LaunchSpec) {
-	if len(p.profileEgressHosts) == 0 || spec.NetworkPolicy == nil {
+	if len(p.profileEgressHosts) == 0 || spec.NetworkPolicy == nil || spec.NetworkPolicy.Open {
 		return
 	}
 	for _, host := range p.profileEgressHosts {
@@ -471,7 +478,7 @@ func (m *Module) applyProfileRegistries(ctx, runCtx context.Context, tenant mode
 		return &runErr{http.StatusServiceUnavailable,
 			"the provider profile declares package registries, and this node has no data directory to write their configuration (the launch is denied)"}
 	}
-	tokens, err := m.resolveSecretEnv(ctx, tenant, registryTokenRefs(p.profileRegistries))
+	tokens, err := m.resolveSecretEnv(ctx, tenant, registryTokenRefs(p.profileRegistries), launchSecretUse(p, runRef))
 	if err != nil {
 		return err
 	}
@@ -512,7 +519,8 @@ func (m *Module) applyProfileRegistries(ctx, runCtx context.Context, tenant mode
 	})
 	setLaunchEnv(spec, envNPMGlobalConfig, path)
 	spec.AllowRead(path)
-	if spec.NetworkPolicy != nil {
+	if spec.NetworkPolicy != nil && !spec.NetworkPolicy.Open {
+		// A session held to no host reaches its registries on the organization's network.
 		for _, r := range p.profileRegistries {
 			spec.NetworkPolicy.Providers = append(spec.NetworkPolicy.Providers, r.URL)
 		}

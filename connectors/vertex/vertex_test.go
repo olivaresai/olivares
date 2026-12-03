@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package vertex
@@ -97,10 +97,10 @@ func newServer(t *testing.T) *recordingServer {
 // else a GA stable model.
 func (rs *recordingServer) publisherModel(w http.ResponseWriter, path string) {
 	id := path[strings.LastIndex(path, "/")+1:]
-	switch {
-	case id == "claude-3-5-haiku":
+	switch id {
+	case "claude-3-5-haiku":
 		http.Error(w, "not found", http.StatusNotFound)
-	case id == "gemini-2.0-flash":
+	case "gemini-2.0-flash":
 		_, _ = w.Write([]byte(`{"name":"publishers/google/models/gemini-2.0-flash","versionId":"001","launchStage":"DEPRECATED","versionState":"PUBLISHER_MODEL_VERSION_STATE_DEPRECATED"}`))
 	default:
 		_, _ = w.Write([]byte(`{"name":"` + path + `","versionId":"001","launchStage":"GA","versionState":"PUBLISHER_MODEL_VERSION_STATE_STABLE"}`))

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,7 +25,7 @@ import (
 // or session can be named. A tenant's provider ends only sessions confined to that
 // tenant. It returns how many sessions it ended; one audit record per person names
 // the provider.
-func (a *Authenticator) EndIdPSessions(ctx context.Context, scope model.TenantID, alias string, tok LogoutToken) (int, error) {
+func (a *Authenticator) EndIdPSessions(ctx context.Context, scope model.TenantID, alias string, tok LogoutToken) (int, error) { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling the rest of this API uses (PutConfigIdP, ResolvedIdP)
 	if tok.Subject == "" && tok.SessionID == "" {
 		return 0, ErrInvalidLogoutToken
 	}

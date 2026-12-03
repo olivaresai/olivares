@@ -1,6 +1,6 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -53,7 +53,7 @@ func TestCommunityDirectoryRosterUnavailable(t *testing.T) {
 
 func TestCommunityLifecycleActuatorConfigurationRequiresBusiness(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lifecycle.json")
-	if err := os.WriteFile(path, []byte(`{"tenants":[{"tenant":"existing-business-tenant","vault_token":"labelled-test-stand-in"}]}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"tenants":[{"tenant":"existing-business-tenant","vault_token":"labeled-test-stand-in"}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("OLIVARES_NHI_ACTUATORS_CONFIG", path)
@@ -97,7 +97,7 @@ func TestCommunityStoredDirectoryConfigAllowsOfflineBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	nhiPath := filepath.Join(dir, "lifecycle.json")
-	if err := os.WriteFile(nhiPath, []byte(`{"tenants":[{"tenant":"existing-business-tenant","vault_token":"labelled-test-stand-in"}]}`), 0600); err != nil {
+	if err := os.WriteFile(nhiPath, []byte(`{"tenants":[{"tenant":"existing-business-tenant","vault_token":"labeled-test-stand-in"}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("OLIVARES_SOURCES_CONFIG", sourcePath)

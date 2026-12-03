@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,16 +16,23 @@ import (
 	"context"
 
 	"github.com/olivaresai/olivares/core/internal/store/sqlstore"
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// ErrCoreSchemaVersionAhead and ErrCoreSchemaVersionUnrecognized are Open's refusals of a
-// store whose core schema this binary does not know (a newer release migrated it). The
-// store is untouched; only a binary that knows that schema can open it.
+// ErrCoreSchemaVersionAhead, ErrCoreSchemaVersionUnrecognized and
+// ErrModuleSchemaVersionAhead are Open's refusals of a store whose core or module schema
+// this binary does not know (a newer release migrated it). The store is untouched; only a
+// binary that knows that schema can open it.
 var (
 	ErrCoreSchemaVersionAhead        = sqlstore.ErrCoreSchemaVersionAhead
 	ErrCoreSchemaVersionUnrecognized = sqlstore.ErrCoreSchemaVersionUnrecognized
+	ErrModuleSchemaVersionAhead      = sqlstore.ErrModuleSchemaVersionAhead
 )
+
+// ErrGuardManifestNoEdge is Open's refusal of a store another edition wrote: its guard history
+// or module census is one this binary declares no transition from. The store is untouched.
+var ErrGuardManifestNoEdge = sqlstore.ErrGuardManifestNoEdge
 
 // Open constructs a Store for cfg, fanning each module's schema out through
 // register at construction time (the S02 §7 / schema seam: it runs once,
@@ -61,6 +68,22 @@ type AuthReader interface {
 // OpenAuthReader opens an existing store without migrations or leader election.
 func OpenAuthReader(ctx context.Context, cfg store.Config) (AuthReader, error) {
 	reader, err := sqlstore.OpenAuthReader(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return reader, nil
+}
+
+// ExtensionReader inspects a module registry on an existing installation. Tenant
+// reads use the offline pool and cannot write, migrate, or acquire leadership.
+type ExtensionReader interface {
+	AuthReader
+	View(context.Context, model.TenantID, func(store.Scope) error) error
+	ListOrgsVisible(context.Context) ([]model.Org, bool, error)
+}
+
+func OpenExtensionReader(ctx context.Context, cfg store.Config, projection model.EntityDescriptor) (ExtensionReader, error) {
+	reader, err := sqlstore.OpenExtensionReader(ctx, cfg, projection)
 	if err != nil {
 		return nil, err
 	}

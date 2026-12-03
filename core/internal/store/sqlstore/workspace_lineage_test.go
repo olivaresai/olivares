@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -108,6 +108,8 @@ func regressWorkspaceGuards(t *testing.T, cfg store.Config, keepTracker, drift b
 			t.Fatalf("%s: %v", statement, err)
 		}
 	}
+	// Core v8's database predates edition 3 too (lineage_definer_path.go).
+	regressDefinerPath(t, cfg, false, false)
 	for _, object := range lineageGuardObjectsFor(dia, lineageRelationsEdition1()) {
 		if object.table != lineageWorkspaceRelation {
 			continue

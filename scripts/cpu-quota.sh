@@ -1,36 +1,36 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# cpu-quota.sh — cuántas CPU tenemos DE VERDAD, que no es lo que dice `nproc`.
+# cpu-quota.sh — how many CPUs we REALLY have, which is not what `nproc` says.
 #
-# ⛔ POR QUÉ EXISTE. `nproc` lee la afinidad del proceso, no la cuota del cgroup. En esta caja dice
-#    **16** y la cuota es **4,0** (`cpu.max` = 400000/100000). Eso no es un detalle de presentación:
+# ⛔ WHY IT EXISTS. `nproc` reads the process affinity, not the cgroup quota. On this box it says
+#    **16** and the quota is **4.0** (`cpu.max` = 400000/100000). That is not a presentation detail:
 #
-#    · `with-pg-env.sh` acotaba su paralelismo de paquetes con `nproc` bajo el comentario «nunca más
-#      CPUs de las que hay». Con nproc=16 esa cota NO MUERDE: lo único que acotaba era la memoria.
-#      Salía bien por casualidad (14 GiB / 4 GiB = 3 ≤ 4), y en una caja con más memoria y la misma
-#      cuota habría pedido más paralelismo que núcleos sin que nadie lo viera.
-#    · `time-fast-lints.sh` imprime «load X on N cpu(s) — cite these WITH the numbers below», y el
-#      canon las cita. Con el divisor equivocado, una carga de 9,4 se lee como 0,59x de la caja
-#      cuando es **2,35x de sobrecarga**. Las duraciones publicadas no quedan invalidadas —llevan
-#      sus condiciones, que es lo que se pide— pero su LECTURA se invierte: los 41m45s del 25-08 no
-#      eran un pesimista raro, eran la carga normal de cuatro pushes en una caja de 4 CPU.
+#    · `with-pg-env.sh` bounded its package parallelism with `nproc` under the comment «never more
+#      CPUs than there are». With nproc=16 that bound DOES NOT BITE: the only thing bounding it was memory.
+#      It came out right by chance (14 GiB / 4 GiB = 3 ≤ 4), and on a box with more memory and the same
+#      quota it would have asked for more parallelism than cores without anyone seeing it.
+#    · `time-fast-lints.sh` prints «load X on N cpu(s) — cite these WITH the numbers below», and the
+#      canon cites them. With the wrong divisor, a load of 9.4 reads as 0.59x of the box
+#      when it is **2.35x overloaded**. The published durations are not invalidated —they carry
+#      their conditions, which is what is asked— but their READING is inverted: the 41m45s of 08-25
+#      were not a rare pessimist, they were the normal load of four pushes on a 4-CPU box.
 #
-# Uso:  cpus="$(bash scripts/cpu-quota.sh)"     # imprime un entero >= 1
+# Usage:  cpus="$(bash scripts/cpu-quota.sh)"     # prints an integer >= 1
 #
-# ORDEN DE FUENTES, de la más específica a la más general:
-#   1. cgroup v2  /sys/fs/cgroup/cpu.max        → "<cuota> <periodo>"  o  "max <periodo>"
-#   2. cgroup v1  cpu.cfs_quota_us / cpu.cfs_period_us  (quota -1 = sin límite)
-#   3. nproc                                     ← último recurso, y sólo cuando NO hay cuota
+# ORDER OF SOURCES, from the most specific to the most general:
+#   1. cgroup v2  /sys/fs/cgroup/cpu.max        → "<quota> <period>"  or  "max <period>"
+#   2. cgroup v1  cpu.cfs_quota_us / cpu.cfs_period_us  (quota -1 = no limit)
+#   3. nproc                                     ← last resort, and only when there is NO quota
 #
-# El redondeo es HACIA ARRIBA a propósito: con cuota 2,5 hay dos núcleos completos y medio más, y
-# quedarse en 2 desaprovecha; pasarse a 3 sólo cuesta contención marginal. Lo que no se hace nunca
-# es redondear a 0: el mínimo es 1.
+# Rounding is UPWARD on purpose: with a quota of 2.5 there are two whole cores and a half more, and
+# staying at 2 wastes capacity; going up to 3 only costs marginal contention. What is never done
+# is rounding to 0: the minimum is 1.
 set -uo pipefail
 
-_cq_ceil_div() { # $1/$2 hacia arriba, en enteros
+_cq_ceil_div() { # $1/$2 rounded up, in integers
 	local n="$1" d="$2"
 	[ "$d" -gt 0 ] 2>/dev/null || { printf '1'; return; }
 	printf '%s' $(( (n + d - 1) / d ))
@@ -44,7 +44,7 @@ cpu_quota() {
 		read -r quota period < /sys/fs/cgroup/cpu.max 2>/dev/null || true
 		if [ "${quota:-max}" != "max" ] && [ -n "${period:-}" ]; then
 			case "$quota$period" in
-			*[!0-9]*) ;; # basura: cae al siguiente
+			*[!0-9]*) ;; # garbage: falls through to the next
 			*)
 				v="$(_cq_ceil_div "$quota" "$period")"
 				[ "${v:-0}" -ge 1 ] 2>/dev/null && { printf '%s' "$v"; return 0; }
@@ -63,7 +63,7 @@ cpu_quota() {
 		fi
 	fi
 
-	# 3 · sin cuota: la afinidad ES la respuesta correcta
+	# 3 · no quota: the affinity IS the correct answer
 	v="$(nproc 2>/dev/null || echo 1)"
 	case "$v" in
 	'' | *[!0-9]*) v=1 ;;
@@ -72,7 +72,7 @@ cpu_quota() {
 	printf '%s' "$v"
 }
 
-# Ejecutado directamente: imprime el número. Sourceado: sólo define la función.
+# Run directly: prints the number. Sourced: only defines the function.
 case "${0##*/}" in
 cpu-quota.sh) cpu_quota; printf '\n' ;;
 esac

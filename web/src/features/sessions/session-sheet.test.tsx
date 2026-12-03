@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -16,7 +16,7 @@ import {
   waitFor,
   within,
 } from '@/test/intel'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useClientSettings } from '@/features/settings/preferences'
 import { mergeSessions } from './provenance'
 import type { SessionResolution } from './use-session-resolution'
@@ -63,8 +63,8 @@ vi.mock('@/features/agentops/attach', () => ({
     return { status: 'open', ended: false, ioUnavailable: null, retry: vi.fn() }
   },
 }))
-vi.mock('@/features/agentops/api', async (orig) => ({
-  ...(await orig<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
     stop,
     resume: vi.fn(),
@@ -215,15 +215,19 @@ describe('SessionSheet', () => {
     )
   })
 
-  it('asks before Stop, and stops on the confirmation', async () => {
+  it('asks before End session, and ends on the confirmation', async () => {
     const user = userEvent.setup()
     renderIntel(<SessionSheet address="run:run_1" onClose={vi.fn()} />)
-    await user.click(within(sheet()).getByRole('button', { name: 'Stop' }))
+    await user.click(
+      within(sheet()).getByRole('button', { name: 'End session' }),
+    )
     expect(stop).not.toHaveBeenCalled()
     await user.click(
-      await screen.findByRole('button', { name: 'Stop the session' }),
+      await screen.findByRole('button', { name: 'End the session' }),
     )
-    await waitFor(() => expect(stop).toHaveBeenCalledWith('run_1', undefined))
+    await waitFor(() =>
+      expect(stop).toHaveBeenCalledWith('run_1', undefined, { tenant: 'demo' }),
+    )
   })
 
   it('opens the full page by the same address', () => {
@@ -253,7 +257,9 @@ describe('SessionSheet', () => {
     }
     renderIntel(<SessionSheet address="run:run_1" onClose={vi.fn()} />)
     expect(within(sheet()).queryByRole('log')).toBeNull()
-    expect(within(sheet()).queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(
+      within(sheet()).queryByRole('button', { name: 'End session' }),
+    ).toBeNull()
     expect(
       within(sheet()).getByText('Sessions not authorized'),
     ).toBeInTheDocument()

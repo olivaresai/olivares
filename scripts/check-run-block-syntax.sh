@@ -1,56 +1,56 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md
 #
-# check-run-block-syntax.sh — a repository gate. Que el shell de cada bloque `run:` de un workflow PARSEE.
+# check-run-block-syntax.sh — a repository gate. That the shell of every `run:` block of a workflow PARSES.
 #
-# ⛔ POR QUE EXISTE, y es un defecto que ya costo una corrida entera el 2026-08-29. El job
-#    `hook-only-legs` murio en su PRIMER estreno real (run 33284926144, paso 6) con **exit 2 y NI
-#    UNA LINEA de salida**: un `if … else …` sin su `fi`. Bash sale 2 ante un error de sintaxis y no
-#    imprime nada del guion, asi que el log ensena el script y despues «Process completed with exit
-#    code 2». El job midio 1 de 14 pasos.
+# ⛔ WHY IT EXISTS, and it is a defect that already cost a whole run on 2026-08-29. The job
+#    `hook-only-legs` died on its FIRST real debut (run 33284926144, step 6) with **exit 2 and NOT
+#    A SINGLE LINE of output**: an `if … else …` without its `fi`. Bash exits 2 on a syntax error and
+#    prints nothing of the script, so the log shows the script and then «Process completed with exit
+#    code 2». The job measured 1 of 14 steps.
 #
-# ⛔ Y LO QUE LO HACE UNA CLASE, no un descuido: **NADA en este arbol podia verlo**. `lint:actions`
-#    corre actionlint, que valida el WORKFLOW —sintaxis YAML, expresiones, contextos, acciones— y
-#    **no parsea el shell de dentro de `run:`**. Se cito ese gate como testigo del paso en commit
-#    tras commit y estuvo verde todos ellos. Un gate dice lo que su MECANISMO DE DESCUBRIMIENTO
-#    alcanza, y aqui el mecanismo no llegaba.
+# ⛔ AND WHAT MAKES IT A CLASS, not an oversight: **NOTHING in this tree could see it**. `lint:actions`
+#    runs actionlint, which validates the WORKFLOW —YAML syntax, expressions, contexts, actions— and
+#    **does not parse the shell inside `run:`**. That gate was cited as the witness of the step commit
+#    after commit and was green in all of them. A gate says what its DISCOVERY MECHANISM
+#    reaches, and here the mechanism did not reach.
 #
-#    Sin esto, un error de sintaxis en un `run:` **solo se descubre cuando ese job corre** — que
-#    para `release.yml` es el dia del release, y para `drills-nightly.yml` la madrugada siguiente.
-#    Barrido del arbol el 2026-08-29: 273 bloques analizables, 0 rotos. Cuesta menos de un segundo.
+#    Without this, a syntax error in a `run:` **is only discovered when that job runs** — which
+#    for `release.yml` is release day, and for `drills-nightly.yml` the following small hours.
+#    Sweep of the tree on 2026-08-29: 273 analyzable blocks, 0 broken. It costs less than a second.
 #
-# ⛔ LIMITE DECLARADO, y es el precio de poder mirar: las expresiones `${{ … }}` de GitHub NO son
-#    shell. Antes de parsear se sustituyen por un TOKEN NEUTRO (`GHEXPR`), asi que este gate
-#    comprueba la sintaxis del bloque **con las expresiones ya resueltas a una palabra**. No ve
-#    errores que dependan del VALOR que GitHub inyecte —una expresion que expanda a comillas
-#    desbalanceadas sigue siendo invisible— y lo dice en vez de fingir que mira eso tambien.
+# ⛔ DECLARED LIMIT, and it is the price of being able to look: GitHub's `${{ … }}` expressions are NOT
+#    shell. Before parsing they are replaced by a NEUTRAL TOKEN (`GHEXPR`), so this gate
+#    checks the syntax of the block **with the expressions already resolved to a word**. It does not see
+#    errors that depend on the VALUE that GitHub injects —an expression that expands to
+#    unbalanced quotes is still invisible— and says so instead of pretending to look at that too.
 #
-# ⛔ SEGUNDO LIMITE: solo se juzgan los bloques cuyo shell es `bash` o `sh`. Un paso con
-#    `shell: pwsh`, `python` o `node` se CUENTA y se declara omitido: bash no puede opinar de su
-#    sintaxis, y llamarlo «limpio» seria certificar lo que no se mira.
+# ⛔ SECOND LIMIT: only blocks whose shell is `bash` or `sh` are judged. A step with
+#    `shell: pwsh`, `python` or `node` is COUNTED and declared skipped: bash cannot opine on its
+#    syntax, and calling it «clean» would be certifying what is not looked at.
 #
-# Salidas: 0 = todos parsean · 1 = alguno NO parsea (se nombra fichero, job, paso e id) · 2 = NO HE
-#          PODIDO MIRAR (sin python3, sin PyYAML, un workflow ilegible, cero bloques analizables).
+# Exits: 0 = all parse · 1 = some do NOT parse (file, job, step and id are named) · 2 = COULD NOT
+#          LOOK (no python3, no PyYAML, an unreadable workflow, zero analyzable blocks).
 set -uo pipefail
 LC_ALL=C
 export LC_ALL
 
-# ⛔ UN ARGUMENTO QUE NO SE HONRA SALE 2, Y NO ES PEDANTERIA: ES LA CLASE QUE ESTE GATE VIGILA.
+# ⛔ AN ARGUMENT THAT IS NOT HONORED EXITS 2, AND IT IS NOT PEDANTRY: IT IS THE CLASS THIS GATE WATCHES.
 #
-# Medido el 2026-08-30 sobre mi propio uso: llame a este guion con `"$W/.github/workflows"` como
-# argumento, esperando medir el arbol extraido de `origin/main`. El guion IGNORABA el posicional,
-# midio el arbol de MI worktree —que si llevaba la cura— y contesto **rc=0 con total conviccion**
-# sobre un sujeto que no era el que le habia nombrado. Estuve a un mensaje de publicar «main ya no
-# esta roto», que era falso: `bash -n` sobre el bloque de main da 2.
+# Measured on 2026-08-30 on my own use: I called this script with `"$W/.github/workflows"` as an
+# argument, expecting to measure the tree extracted from `origin/main`. The script IGNORED the positional,
+# measured the tree of MY worktree —which did carry the cure— and answered **rc=0 with total conviction**
+# about a subject that was not the one I had named. I was one message away from publishing «main is no longer
+# broken», which was false: `bash -n` over main's block gives 2.
 #
-# El universo equivocado no produce un error: produce un CERO CONVINCENTE, que es exactamente lo
-# que este gate existe para cortar un piso mas abajo. Tercera herramienta de la misma noche con la
-# misma forma (`check-md-links.py` toma raices y acepta ficheros; un `pgrep -f` de r26).
+# The wrong universe does not produce an error: it produces a CONVINCING ZERO, which is exactly what
+# this gate exists to cut off one floor down. Third tool of the same night with the same
+# shape (`check-md-links.py` takes roots and accepts files; a `pgrep -f` of r26).
 #
-# ⇒ La raiz se fija con OLIVARES_ROOT y el directorio con OLIVARES_RUNBLOCK_WFDIR. Cualquier
-# argumento posicional es una intencion que este guion NO puede cumplir, y callarla seria mentir.
+# ⇒ The root is set with OLIVARES_ROOT and the directory with OLIVARES_RUNBLOCK_WFDIR. Any
+# positional argument is an intention that this script CANNOT fulfill, and keeping quiet about it would be lying.
 if [ "$#" -gt 0 ]; then
 	echo "check-run-block-syntax: received $# arguments; expected no arguments or --self-test" >&2
 	echo "  Set the root with OLIVARES_ROOT and the workflow directory with OLIVARES_RUNBLOCK_WFDIR." >&2
@@ -58,9 +58,9 @@ if [ "$#" -gt 0 ]; then
 	exit 2
 fi
 
-RAIZ="${OLIVARES_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || echo "")}"
-[ -n "$RAIZ" ] || { echo "check-run-block-syntax: ⛔ COULD NOT CHECK: outside a repository." >&2; exit 2; }
-cd "$RAIZ" || { echo "check-run-block-syntax: ⛔ COULD NOT CHECK: cannot enter $RAIZ." >&2; exit 2; }
+ROOT="${OLIVARES_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || echo "")}"
+[ -n "$ROOT" ] || { echo "check-run-block-syntax: ⛔ COULD NOT CHECK: outside a repository." >&2; exit 2; }
+cd "$ROOT" || { echo "check-run-block-syntax: ⛔ COULD NOT CHECK: cannot enter $ROOT." >&2; exit 2; }
 WFDIR="${OLIVARES_RUNBLOCK_WFDIR:-.github/workflows}"
 MIN="${OLIVARES_RUNBLOCK_MIN:-50}"
 command -v python3 >/dev/null 2>&1 || { echo "check-run-block-syntax: ⛔ COULD NOT CHECK: python3 is not installed." >&2; exit 2; }
@@ -69,7 +69,7 @@ command -v python3 >/dev/null 2>&1 || { echo "check-run-block-syntax: ⛔ COULD 
 python3 - "$WFDIR" "$MIN" <<'PY'
 import glob, os, re, subprocess, sys, tempfile
 
-wfdir, minimo = sys.argv[1], int(sys.argv[2])
+wfdir, minimum = sys.argv[1], int(sys.argv[2])
 def cannot(m):
     print(f"check-run-block-syntax: ⛔ COULD NOT CHECK: {m}", file=sys.stderr); sys.exit(2)
 try:
@@ -78,21 +78,21 @@ except Exception:
     cannot("cannot import yaml to read the workflows")
 
 EXPR = re.compile(r"\$\{\{.*?\}\}", re.S)
-ficheros = sorted(glob.glob(os.path.join(wfdir, "*.yml")) + glob.glob(os.path.join(wfdir, "*.yaml")))
-if not ficheros:
+wf_files = sorted(glob.glob(os.path.join(wfdir, "*.yml")) + glob.glob(os.path.join(wfdir, "*.yaml")))
+if not wf_files:
     cannot(f"no workflows in {wfdir}")
 
-analizados = 0
-omitidos = []
-malos = []
-for f in ficheros:
+analyzed = 0
+skipped = []
+broken = []
+for f in wf_files:
     try:
         doc = yaml.safe_load(open(f, encoding="utf-8"))
     except Exception as e:
         cannot(f"{f} cannot be parsed as YAML: {e}")
     if not isinstance(doc, dict):
         continue
-    # el shell por defecto puede venir del workflow o del job; el del paso manda sobre los dos
+    # the default shell may come from the workflow or the job; the one on the step takes precedence over both
     wf_shell = (((doc.get("defaults") or {}).get("run") or {}).get("shell"))
     for jn, j in (doc.get("jobs") or {}).items():
         if not isinstance(j, dict):
@@ -102,37 +102,37 @@ for f in ficheros:
             if not isinstance(s, dict) or "run" not in s:
                 continue
             shell = (s.get("shell") or job_shell or "bash").split()[0]
-            quien = f"{os.path.basename(f)} · {jn} · step {i} ({s.get('id') or s.get('name') or '<unnamed>'})"
+            who = f"{os.path.basename(f)} · {jn} · step {i} ({s.get('id') or s.get('name') or '<unnamed>'})"
             if shell not in ("bash", "sh"):
-                omitidos.append(f"{quien} — shell: {shell}")
+                skipped.append(f"{who} — shell: {shell}")
                 continue
-            cuerpo = EXPR.sub("GHEXPR", str(s["run"]))
-            analizados += 1
+            body = EXPR.sub("GHEXPR", str(s["run"]))
+            analyzed += 1
             with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as t:
-                t.write(cuerpo); ruta = t.name
-            r = subprocess.run([shell, "-n", ruta], capture_output=True, text=True)
-            os.unlink(ruta)
+                t.write(body); tmp_path = t.name
+            r = subprocess.run([shell, "-n", tmp_path], capture_output=True, text=True)
+            os.unlink(tmp_path)
             if r.returncode != 0:
                 err = (r.stderr.strip().splitlines() or ["<no message>"])[-1]
-                err = err.replace(ruta, "<block>")
-                malos.append(f"{quien}\n      {err}")
+                err = err.replace(tmp_path, "<block>")
+                broken.append(f"{who}\n      {err}")
 
-# CONTROL POSITIVO. Con cero bloques analizados, «todos parsean» seria cierto y vacio a la vez —
-# el mismo cero que en este arbol ya ha disfrazado dos censos rotos. Un conjunto vacio no aprueba.
-if analizados < minimo:
-    cannot(f"only {analizados} inspectable block(s) (minimum {minimo}); extraction is not matching")
+# POSITIVE CONTROL. With zero blocks analyzed, «all parse» would be true and empty at once —
+# the same zero that in this tree has already disguised two broken censuses. An empty set does not approve.
+if analyzed < minimum:
+    cannot(f"only {analyzed} inspectable block(s) (minimum {minimum}); extraction is not matching")
 
-if malos:
-    print(f"check-run-block-syntax: ⛔ {len(malos)} `run:` block(s) do not parse:", file=sys.stderr)
-    for m in malos:
+if broken:
+    print(f"check-run-block-syntax: ⛔ {len(broken)} `run:` block(s) do not parse:", file=sys.stderr)
+    for m in broken:
         print(f"    {m}", file=sys.stderr)
     print("  Bash exits 2 on a syntax error without printing the script's output. CI shows a failed", file=sys.stderr)
     print("  step with no diagnostic, stopping the job. This check catches it in under one second;", file=sys.stderr)
     print("  otherwise it appears only when the job runs, which for release.yml is release day.", file=sys.stderr)
     sys.exit(1)
 
-extra = f" · {len(omitidos)} skipped for a non-Bash shell" if omitidos else ""
-print(f"check-run-block-syntax: {analizados} `run:` block(s) parse{extra} (${{{{ }}}} expressions replaced with a token)")
-for o in omitidos:
+extra = f" · {len(skipped)} skipped for a non-Bash shell" if skipped else ""
+print(f"check-run-block-syntax: {analyzed} `run:` block(s) parse{extra} (${{{{ }}}} expressions replaced with a token)")
+for o in skipped:
     print(f"  skipped: {o}")
 PY

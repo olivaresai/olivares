@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,7 +11,10 @@ import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime, formatShortDateTime } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
+import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { StatusBadge } from '@/components/data/badges'
+import { StatusChip } from '@/components/ui/status-chip'
+import { TrustChrome } from '@/components/ui/trust-chrome'
 import { cn } from '@/lib/utils'
 import { RelTimeLabel } from '@/features/shared'
 import {
@@ -51,26 +54,36 @@ export function ApprovalQueue({
         ...items.filter((a) => a.id !== flaggedId),
       ]
     : items
+  // The shared boxed list ( V1): one group on the card surface, hairlines between rows
+  // only, and the request that waits for this person on the needs-you tint, which its
+  // flag says in words too.
   return (
-    <ul
-      aria-label={t('approvals.title')}
-      data-list-keys
-      data-trust-chrome=""
-      tabIndex={-1}
-      onKeyDown={moveRowFocus}
-      className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface text-foreground outline-none"
-    >
-      {ordered.map((a) => (
-        <li key={a.id} className="border-b border-line last:border-b-0">
-          <QueueRow
-            approval={a}
-            flagged={a.id === flaggedId}
-            selected={a.id === selectedId}
-            onSelect={() => onSelect(a.id)}
-          />
-        </li>
-      ))}
-    </ul>
+    <TrustChrome>
+      <BoxedList
+        role="list"
+        aria-label={t('approvals.title')}
+        data-list-keys
+        tabIndex={-1}
+        onKeyDown={moveRowFocus}
+        className="flex flex-col outline-none"
+      >
+        {ordered.map((a) => (
+          <BoxedListRow
+            key={a.id}
+            role="listitem"
+            flush
+            attention={a.id === flaggedId}
+          >
+            <QueueRow
+              approval={a}
+              flagged={a.id === flaggedId}
+              selected={a.id === selectedId}
+              onSelect={() => onSelect(a.id)}
+            />
+          </BoxedListRow>
+        ))}
+      </BoxedList>
+    </TrustChrome>
   )
 }
 
@@ -85,7 +98,7 @@ const ROW_STEP: Readonly<Record<string, number>> = {
 
 /** `j`/`k` and the arrows walk the rows; Enter on one opens it, as its click does. From
  * the list itself (the shell focuses it for a `j` from the page) the open row takes focus. */
-function moveRowFocus(e: KeyboardEvent<HTMLUListElement>) {
+function moveRowFocus(e: KeyboardEvent<HTMLDivElement>) {
   const step = ROW_STEP[e.key]
   if (!step || e.metaKey || e.ctrlKey || e.altKey) return
   const rows = Array.from(
@@ -126,26 +139,46 @@ function QueueRow({
       onClick={onSelect}
       className={cn(
         'flex w-full min-w-0 flex-col gap-1.5 px-3 py-2.5 text-left outline-none transition-colors',
-        'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset',
+        'focus-ring',
         selected ? 'bg-active' : 'hover:bg-hover',
       )}
     >
       {flagged ? <span className="sr-only">{t('queue.needsYou')}</span> : null}
-      <span className="flex min-w-0 items-baseline gap-2 text-caption text-text-2">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-2 text-caption text-text-2">
         <span className="min-w-0 truncate font-medium text-foreground">
           <AskedByName approval={approval} />
         </span>
-        <span className="ml-auto shrink-0 font-mono tabular-nums">
-          {t('approvals.progressOf', {
-            approved: approval.approve_count,
-            required: approval.required_approvals,
-          })}
+        <span className="ml-auto flex shrink-0 items-baseline gap-2">
+          <RiskTag tier={approval.risk_tier} />
+          {approval.created_at ? (
+            <RelTimeLabel ts={approval.created_at} />
+          ) : null}
+          <span className="font-mono tabular-nums">
+            {t('approvals.progressOf', {
+              approved: approval.approve_count,
+              required: approval.required_approvals,
+            })}
+          </span>
         </span>
       </span>
       <ApprovalRequestCell approval={approval} className="w-full max-w-full" />
       <ApprovalWhy approval={approval} reaches={session.reaches} />
       <RowState approval={approval} />
     </button>
+  )
+}
+
+/** The risk tier the engine derived for the request, in words; critical and high carry
+ * their tone. */
+function RiskTag({ tier }: { tier?: string }) {
+  const { t } = useTranslation('governance')
+  if (!tier) return null
+  const variant =
+    tier === 'critical' ? 'danger' : tier === 'high' ? 'warning' : 'neutral'
+  return (
+    <Badge variant={variant}>
+      {t(`agentRisk.tier.${tier}`, { defaultValue: tier })}
+    </Badge>
   )
 }
 
@@ -159,7 +192,7 @@ function RowState({ approval }: { approval: ApprovalDTO }) {
   if (pending && !approval.escalated && !approval.expires_at) return null
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-caption text-text-2">
-      {pending ? null : <StatusBadge status={approval.status} />}
+      {pending ? null : <ApprovalStatusWord approval={approval} />}
       {approval.reject_count > 0 ? (
         <span className="text-danger">
           {t('approvals.rejectedCount', { count: approval.reject_count })}
@@ -182,5 +215,20 @@ function RowState({ approval }: { approval: ApprovalDTO }) {
         </span>
       ) : null}
     </span>
+  )
+}
+
+/** The state of a request, as the engine reads it. An approved one also says whether its
+ * grant was spent (`consumed`): that is all the console knows of its use. */
+export function ApprovalStatusWord({ approval }: { approval: ApprovalDTO }) {
+  const { t } = useTranslation('governance')
+  if (approval.status !== 'approved')
+    return <StatusBadge status={approval.status} />
+  return (
+    <StatusChip tone="ok">
+      {approval.consumed
+        ? t('status.approvedUsed')
+        : t('status.approvedNotUsed')}
+    </StatusChip>
   )
 }

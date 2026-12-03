@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -361,6 +361,8 @@ func TestProfileRegistries_TheAPIAsksForTenantAdministration(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "registries")
+	access := toolForPeople(t, h, tenant, "claude", admin)
+	m.rt.ProfileAccess = access
 	body := map[string]any{"driver": "claude", "config_home": t.TempDir(), "user_home": t.TempDir(),
 		"session_registries": []map[string]string{{"kind": "npm", "url": acmeRegistry.URL, "scope": "@acme", "secret": "env/npm-acme"}},
 		"session_programs":   []string{"rea"}}
@@ -369,6 +371,7 @@ func TestProfileRegistries_TheAPIAsksForTenantAdministration(t *testing.T) {
 		t.Fatalf("create by a tenant administrator = %d %s", created.code, created.raw)
 	}
 	ref := created.body["profile_ref"].(string)
+	m.rt.ProfileAccess = access.withProfiles(ref)
 	m.WorkAuthorizer = nil
 	patched := h.doJSON(http.MethodPatch, "/v1/m/sessions/provider-profiles/"+ref, admin,
 		map[string]any{"session_registries": body["session_registries"]}, tenantHdr(tenant))

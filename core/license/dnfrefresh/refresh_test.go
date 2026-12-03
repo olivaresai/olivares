@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -184,7 +184,7 @@ func TestReasonRevokedIsRefusedAndEndsTheOperation(t *testing.T) {
 }
 
 // TestPendingDnfRefreshDoesNotBlockAnotherConnectOperation: a pending dnf-refresh is replaced by
-// bind, licence refresh, rotate, recover, reactivate, delete and by apt-refresh. A repeat of
+// bind, license refresh, rotate, recover, reactivate, delete and by apt-refresh. A repeat of
 // dnf-refresh is not replaced. A pending operation that is not a download refresh is not replaced.
 func TestPendingDnfRefreshDoesNotBlockAnotherConnectOperation(t *testing.T) {
 	for _, next := range []string{"bind", "refresh", "rotate", "recover", "reactivate", "delete", connectv1.OpAptRefresh} {

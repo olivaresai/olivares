@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -634,19 +634,19 @@ func TestRetireUserPostgresSplitOwnerAdminAttestationOnReopen(t *testing.T) {
 		}
 	})
 
-	// ⛔ ESTE SUBTEST EXISTE PORQUE ELEGIR EL CONTRATO A ABRE UN PUNTO CIEGO, y el
-	// contraste que adjudicó A lo nombró antes de que se reescribiera nada.
+	// ⛔ THIS SUBTEST EXISTS BECAUSE CHOOSING CONTRACT A OPENS A BLIND SPOT, and the
+	// contrast that adjudicated A named it before anything was rewritten.
 	//
-	// Con A, un AdminDSN cuya identidad de base ha sido refutada hace fallar Open, así
-	// que el subtest de abajo deja de llegar a RetireUser — y con ello deja de ejercitar
-	// la RE-ATESTACIÓN EN VIVO de identidad que RetireUser hace antes de mutar. El
-	// subtest de deriva de al lado no lo cubre: prueba un cambio de ROL, no un pool
-	// AJENO conservando el rol fijado, que es una combinación distinta.
+	// With A, an AdminDSN whose base identity has been refuted makes Open fail, so
+	// the subtest below no longer reaches RetireUser — and with that it stops exercising
+	// the LIVE identity RE-ATTESTATION that RetireUser performs before mutating. The
+	// neighboring drift subtest does not cover it: it tests a change of ROLE, not a FOREIGN
+	// pool keeping the pinned role, which is a different combination.
 	//
-	// Adelantar una negativa es barato; perder el caso que la negativa ya no alcanza no
-	// lo es. Este test cubre exactamente ese hueco: el pool vivo se reencamina a OTRA
-	// base MANTENIENDO el rol fijado, de modo que la postura de rol sigue siendo
-	// correcta y lo único falso es la identidad de la base.
+	// Advancing a refusal is cheap; losing the case that the refusal no longer reaches
+	// is not. This test covers exactly that gap: the live pool is rerouted to ANOTHER
+	// database KEEPING the pinned role, so that the role posture stays
+	// correct and the only false thing is the database's identity.
 	t.Run("live foreign database with the pinned role is refused before mutation", func(t *testing.T) {
 		primary := newDirectoryRetirementPostgresHarness(t)
 		foreign := newDirectoryRetirementPostgresHarness(t)
@@ -727,33 +727,31 @@ func TestRetireUserPostgresSplitOwnerAdminAttestationOnReopen(t *testing.T) {
 		}
 	})
 
-	// ⛔ ACTA — ESTE SUBTEST CAMBIÓ DE PUNTO, NO DE PROPIEDAD.
+	// ⛔ RECORD — THIS SUBTEST CHANGED ITS POINT, NOT ITS PROPERTY.
 	//
-	// Antes exigía que el reopen con un AdminDSN ajeno TUVIERA ÉXITO y que el refuso
-	// tipado llegara en RetireUser. Contrastado con Codex sol max el 2026-08-20
-	// (an internal audit), gana el
-	// contrato contrario, y no por recuento de tests:
+	// It used to require that the reopen with a foreign AdminDSN SUCCEED and that the
+	// typed refusal arrive at RetireUser. Weighed against an independent review, the
+	// opposite contract wins, and not by counting tests:
 	//
-	//   · La spec decidida concede el testigo incompleto SÓLO a "sin AdminDSN" y exige
-	//     rollback total ante cualquier fallo del reconciliador
-	//     (an internal design note (not shipped):184-193).
-	//   · Un AdminDSN cuya identidad de base ha sido REFUTADA no es evidencia ausente:
-	//     es configuración demostrada falsa. El reto compara nombre de base y exclusión
-	//     mutua de un advisory lock, así que hay prueba, no duda.
-	//   · Y degradar un pool ya probado ajeno CONSERVÁNDOLO dentro del store deja que
-	//     otros consumidores lo usen sin repetir la prueba de identidad. Eso es el
-	//     defecto, y es de seguridad.
+	//   · The decided specification grants the incomplete witness ONLY to "no AdminDSN" and
+	//     requires a full rollback on any reconciler failure.
+	//   · An AdminDSN whose database identity has been REFUTED is not absent evidence:
+	//     it is configuration shown to be false. The challenge compares the database name
+	//     and the mutual exclusion of an advisory lock, so there is proof, not doubt.
+	//   · And downgrading an already-proven foreign pool while KEEPING it inside the store
+	//     lets other consumers use it without repeating the identity proof. That is the
+	//     defect, and it is a security one.
 	//
-	// LA PROPIEDAD QUE ESTE SUBTEST FIJABA SE CONSERVA ENTERA: que un AdminDSN ajeno no
-	// mute nada. Sólo cambia dónde se observa el refuso, y la no-mutación se comprueba
-	// reabriendo después con el admin correcto — que además prueba que la base quedó
-	// utilizable, cosa que la versión anterior no comprobaba.
+	// THE PROPERTY THIS SUBTEST PINNED IS KEPT WHOLE: a foreign AdminDSN mutates nothing.
+	// Only where the refusal is observed changes, and the non-mutation is checked by
+	// reopening afterwards with the correct admin — which also proves the database stayed
+	// usable, something the earlier version did not check.
 	//
-	// Y EL PUNTO CIEGO QUE ESTE CAMBIO ABRE YA ESTÁ CUBIERTO, deliberadamente antes de
-	// tocar esta línea: al no llegar a RetireUser, este caso deja de ejercitar la
-	// re-atestación EN VIVO de identidad. La cubre el subtest
-	// "live foreign database with the pinned role is refused before mutation" de más
-	// arriba, escrito primero y verificado por mutación.
+	// AND THE BLIND SPOT THIS CHANGE OPENS IS ALREADY COVERED, deliberately before this
+	// line was touched: because it no longer reaches RetireUser, this case stops
+	// exercising the LIVE identity re-attestation. The subtest
+	// "live foreign database with the pinned role is refused before mutation" above covers
+	// it; it was written first and verified by mutation.
 	t.Run("foreign database is refused at reopen after enforcement", func(t *testing.T) {
 		primary := newDirectoryRetirementPostgresHarness(t)
 		foreign := newDirectoryRetirementPostgresHarness(t)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -53,6 +53,7 @@
 // bearing rather than incidental: it derives the first-boot specs by grepping for a
 // spec that fills `locator('#token')` (web-e2e.sh:169-173). A pristine engine is the
 // only way the empty states below are the real thing instead of a leftover.
+import { journeyShellLink } from './browser-session'
 import { consoleTenant, readConsolePreferences } from './console-preferences'
 import {
   expect,
@@ -291,11 +292,7 @@ test('live tab surfaces, Settings, and five parent compositions reach engine eff
 
     // Setup signs the new administrator in and opens the work surface (pages/setup.tsx).
     await page.waitForURL('**/sessions')
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Main navigation', exact: true })
-        .getByRole('link', { name: 'Settings', exact: true }),
-    ).toBeVisible()
+    await expect(journeyShellLink(page)).toBeVisible()
   })
 
   // Compliance is a Business page (docs/editions.md): a Community build answers its address with
@@ -440,7 +437,7 @@ test('live tab surfaces, Settings, and five parent compositions reach engine eff
     const sweep = page.getByRole('dialog')
     await expect(sweep).toBeVisible()
     await expect(
-      sweep.getByText(/No schedule currently authorises destruction/i),
+      sweep.getByText(/No schedule currently authorizes destruction/i),
     ).toBeVisible()
     await expect(
       sweep.getByText(/A legal hold always beats a purge/i),
@@ -1200,7 +1197,9 @@ test('live tab surfaces, Settings, and five parent compositions reach engine eff
 
     await exerciseTrigger('language', [
       'English',
+      // language-data-begin: the Spanish endonym of the language option
       'Español',
+      // language-data-end
       '中文',
       '日本語',
       'Deutsch',
@@ -1318,7 +1317,9 @@ test('live tab surfaces, Settings, and five parent compositions reach engine eff
     }
 
     for (const [code, label] of [
+      // language-data-begin: the Spanish endonym of the language option
       ['es', 'Español'],
+      // language-data-end
       ['zh', '中文'],
       ['ja', '日本語'],
       ['de', 'Deutsch'],

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -52,6 +52,13 @@ func validPrefix(p string) bool {
 // bindings selects the approved credential and repository bindings of tg in
 // its workspace and checks the repository is inside the credential's owners.
 func (m *Module) bindings(ctx context.Context, tenant model.TenantID, workspace model.ID, cbID, rbID string) (CredentialBinding, RepositoryBinding, *Error) {
+	return m.resolveBindings(ctx, tenant, workspace, cbID, rbID, m.opts.Custody.RepositoryBinding)
+}
+
+// resolveBindings is bindings with the repository resolved by repository: the
+// custody's own, or its read that creates no server repository.
+func (m *Module) resolveBindings(ctx context.Context, tenant model.TenantID, workspace model.ID, cbID, rbID string,
+	repository func(context.Context, model.TenantID, model.ID, string) (RepositoryBinding, error)) (CredentialBinding, RepositoryBinding, *Error) {
 	cb, err := m.opts.Custody.CredentialBinding(ctx, tenant, workspace, cbID)
 	if err != nil {
 		if errors.Is(err, ErrBindingNotApproved) {
@@ -59,7 +66,7 @@ func (m *Module) bindings(ctx context.Context, tenant model.TenantID, workspace 
 		}
 		return cb, RepositoryBinding{}, errUnavailable
 	}
-	rb, err := m.opts.Custody.RepositoryBinding(ctx, tenant, workspace, rbID)
+	rb, err := repository(ctx, tenant, workspace, rbID)
 	if err != nil {
 		if errors.Is(err, ErrBindingNotApproved) {
 			return cb, rb, refuse("binding_not_approved", http.StatusUnprocessableEntity)
@@ -114,6 +121,10 @@ func (m *Module) CreateTarget(ctx context.Context, c Caller, in TargetInput) (Ta
 	}
 	if in.Workspace.IsZero() || in.CredentialBinding == "" || in.RepositoryBinding == "" || !validTargetFields(in.PushPrefix, in.MergeBases) {
 		return Target{}, errInvalid
+	}
+	// A folder's binding is its registrar's: only the folder's own target names it.
+	if strings.HasPrefix(in.CredentialBinding, FolderBindingPrefix) || strings.HasPrefix(in.RepositoryBinding, FolderBindingPrefix) {
+		return Target{}, errFolderTarget
 	}
 	if prefixOverlapsBase(in.PushPrefix, in.MergeBases) {
 		return Target{}, refuse("push_prefix_overlaps_base", http.StatusUnprocessableEntity)
@@ -181,6 +192,10 @@ func (m *Module) UpdateTarget(ctx context.Context, c Caller, id model.ID, up Tar
 	adm, e := m.admitTarget(actx, c, cur.ID, cur.Workspace)
 	if e != nil {
 		return Target{}, e
+	}
+	// A folder's target follows the folder's remote, which its registrar sets.
+	if !cur.Folder.IsZero() || strings.HasPrefix(up.CredentialBinding, FolderBindingPrefix) || strings.HasPrefix(up.RepositoryBinding, FolderBindingPrefix) {
+		return Target{}, errFolderTarget
 	}
 	cbID, rbID := cur.CredentialBinding, cur.RepositoryBinding
 	if up.CredentialBinding != "" {
@@ -300,6 +315,27 @@ func (m *Module) ReviewRules(ctx context.Context, tenant model.TenantID, credent
 		out = append(out, m.targetReviewRules(ctx, tenant, tg)...)
 	}
 	return out, nil
+}
+
+// WorkspaceTargets lists the tenant's targets in workspace. No route serves it
+// and it takes no caller: the composition root uses it to grant a confined
+// session of that workspace its approved push remotes.
+func (m *Module) WorkspaceTargets(ctx context.Context, tenant model.TenantID, workspace model.ID) ([]Target, error) {
+	if !m.wired() {
+		return nil, errUnavailable
+	}
+	var targets []Target
+	err := m.data.View(ctx, tenant, func(sc store.Scope) error {
+		recs, err := listAll(ctx, sc, kindTarget, eq("workspace_id", workspace.String()))
+		for _, rec := range recs {
+			targets = append(targets, targetFrom(rec))
+		}
+		return err
+	})
+	if err != nil {
+		return nil, storeError(err)
+	}
+	return targets, nil
 }
 
 func (m *Module) targetReviewRules(ctx context.Context, tenant model.TenantID, tg Target) []ReviewRule {

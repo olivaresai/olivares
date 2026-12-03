@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,11 +25,18 @@ type stubUpdateService struct {
 	status  api.UpdateStatusDTO
 	applyAs auth.Principal
 	applied int
+	checks  int
 	err     error
 }
 
 func (s *stubUpdateService) UpdateStatus(context.Context) (api.UpdateStatusDTO, error) {
+	s.checks++
 	return s.status, s.err
+}
+
+// UpdateBaseline is what the engine knows without asking the channel.
+func (s *stubUpdateService) UpdateBaseline(context.Context) api.UpdateStatusDTO {
+	return api.UpdateStatusDTO{Edition: s.status.Edition, Version: s.status.Version, RunningSessions: s.status.RunningSessions}
 }
 
 func (s *stubUpdateService) ApplyUpdate(_ context.Context, actor auth.Principal) (api.UpdateStatusDTO, error) {
@@ -69,7 +76,7 @@ func TestUpdatesWithoutServiceAnswer501(t *testing.T) {
 func TestUpdatesStatusReportsTheCheckedRelease(t *testing.T) {
 	svc := &stubUpdateService{status: availableUpdate()}
 	h := newHarnessOpts(t, func(o *api.Options) { o.Updates = svc })
-	r := h.do("GET", "/v1/console/updates", h.adminLogin(), nil, nil)
+	r := h.do("GET", "/v1/console/updates?check=true", h.adminLogin(), nil, nil)
 	if r.code != http.StatusOK {
 		t.Fatalf("GET /v1/console/updates = %d %s", r.code, r.raw)
 	}
@@ -172,5 +179,50 @@ func TestUpdatesApplyOutlastsTheServersWriteTimeout(t *testing.T) {
 	// one), so the reply has no window of its own: only the API's stall bound, armed for the write.
 	if until := time.Until(rec.deadline); until <= 0 || until > time.Minute {
 		t.Fatalf("write deadline is %v away, want the stall bound armed for the reply (0, 1m]", until)
+	}
+}
+
+// TestUpdatesReadAsksTheChannelOnlyWhenAsked: opening the Updates page reads what the
+// engine already knows and asks the release channel nothing; ?check=true asks it, and
+// the next plain read answers with that check and when it ran.
+func TestUpdatesReadAsksTheChannelOnlyWhenAsked(t *testing.T) {
+	status := availableUpdate()
+	status.Warnings = []string{"folder refused at every use (organization acme, folder /srv/old): it lies outside the data directory"}
+	svc := &stubUpdateService{status: status}
+	h := newHarnessOpts(t, func(o *api.Options) { o.Updates = svc })
+	admin := h.adminLogin()
+
+	first := h.do("GET", "/v1/console/updates", admin, nil, nil)
+	if first.code != http.StatusOK || svc.checks != 0 {
+		t.Fatalf("plain read = %d %s with %d channel checks, want 200 and none", first.code, first.raw, svc.checks)
+	}
+	if first.body["version"] != "0.2" || first.body["running_sessions"] != float64(2) {
+		t.Fatalf("plain read before any check = %s, want the running version and sessions", first.raw)
+	}
+	for _, unchecked := range []string{"available", "checked_at", "notes", "warnings"} {
+		if _, has := first.body[unchecked]; has {
+			t.Fatalf("plain read before any check names %q: %s", unchecked, first.raw)
+		}
+	}
+
+	checked := h.do("GET", "/v1/console/updates?check=true", admin, nil, nil)
+	if checked.code != http.StatusOK || svc.checks != 1 || checked.body["available"] != "0.3" {
+		t.Fatalf("check = %d %s with %d checks, want 200, one check and the newest release", checked.code, checked.raw, svc.checks)
+	}
+	at, _ := checked.body["checked_at"].(string)
+	if at == "" {
+		t.Fatalf("the check says no checked_at: %s", checked.raw)
+	}
+
+	again := h.do("GET", "/v1/console/updates", admin, nil, nil)
+	if svc.checks != 1 || again.body["available"] != "0.3" || again.body["checked_at"] != at {
+		t.Fatalf("plain read after a check = %s with %d checks, want the last check (%s) and no new one", again.raw, svc.checks, at)
+	}
+	// The pre-upgrade check's findings travel with the check that produced them.
+	for _, read := range []resp{checked, again} {
+		warnings, _ := read.body["warnings"].([]any)
+		if len(warnings) != 1 || warnings[0] != status.Warnings[0] {
+			t.Fatalf("read = %s, want the check's one pre-upgrade warning", read.raw)
+		}
 	}
 }

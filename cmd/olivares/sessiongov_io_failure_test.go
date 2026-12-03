@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -162,7 +162,7 @@ func TestCriticalRun_IOAppendFailureIsVisible(t *testing.T) {
 			fault.fail.Store(true)
 			rec := newSessionIORecorder(fault, nil)
 			sessions.WithRecorder(rec)(s.eng.sessionsMod)
-			// Production CRITICAL classification/recording; approval is a labelled stand-in.
+			// Production CRITICAL classification/recording; approval is a labeled stand-in.
 			sessions.WithLaunchGate(&sessionLaunchGate{bridge: &fakeOpener{status: nbApproved}, pep: s.eng.hookCredentials().provisioner()})(s.eng.sessionsMod)
 			ws := s.do("POST", "/v1/m/sessions/workspaces", map[string]any{"root_path": s.folder, "name": "folder"}, http.StatusCreated)
 			profile := s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{"driver": "claude", "config_home": s.home, "user_home": s.home, "auth_source": "provider_account_home", "display_name": "stub"}, http.StatusCreated)

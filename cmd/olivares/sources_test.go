@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,7 +20,6 @@ import (
 	claudecompliancePkg "github.com/olivaresai/olivares/connectors/claude-compliance"
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/core/runtime"
-	"github.com/olivaresai/olivares/modules/knowledge"
 	"github.com/olivaresai/olivares/sdk"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
@@ -60,6 +59,8 @@ func TestWireSourcesWarnsWhenEmpty(t *testing.T) {
 }
 
 // spireExport is a minimal valid `spire-server entry show -output json` fixture.
+//
+//nolint:unused // used by enterprise overlay cmd-overlay/olivares/identitysources_enterprise_test.go
 const spireExport = `{
   "entries": [
     {
@@ -538,9 +539,12 @@ func TestKnowledgeContentOptionsOpensConfiguredSources(t *testing.T) {
 	if len(pending) != 3 {
 		t.Fatalf("knowledgeContentSources collected %d sources, want 3 (all named+known-kind); log = %q", len(pending), buf.String())
 	}
-	km := knowledge.New()
+	km := stubKnowledgeSourceRegistry{}
 	d := &deferredSecretWiring{content: pending, knowledge: km}
 	d.openAll(context.Background(), nil, log)
+	if len(km) != 1 || km["corp-drive"] == nil {
+		t.Fatalf("openAll registered %v, want only corp-drive", km)
+	}
 	out := buf.String()
 	if !logHasLine(out, "wired document source", "name=corp-drive", "kind=gdrive") {
 		t.Errorf("the openable gdrive source was not wired; log = %q", out)

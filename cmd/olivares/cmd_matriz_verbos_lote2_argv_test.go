@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,10 +41,10 @@ import (
 //	                codex-hook sits outside the table)
 //	ddil            its useful subverbs want a server AND a signing key; --help alone would
 //	                credit the verb without exercising anything, and that is gaming the counter
-var lote2VerbArgv = []struct {
-	name string
-	argv func(tmp string) []string
-}{
+//
+// A test file the Community export withholds with its command adds that command's rows in its
+// init (cmd_capabilities_lane_rows_test.go).
+var lote2VerbArgv = []lote2Verb{
 	// Pure generation, no network, no filesystem: these must SUCCEED, and the sibling test
 	// below asserts they actually emit a script rather than an empty string.
 	{"completion bash", func(string) []string { return []string{"completion", "bash"} }},
@@ -52,21 +52,6 @@ var lote2VerbArgv = []struct {
 	{"completion fish", func(string) []string { return []string{"completion", "fish"} }},
 
 	// Network-bound: complete argv, unreachable port.
-	{"capabilities skills", func(string) []string {
-		return []string{"capabilities", "skills",
-			"--server", "https://127.0.0.1:9", "--token", "t",
-			"--tenant", "00000000-0000-0000-0000-000000000000"}
-	}},
-	{"capabilities tools", func(string) []string {
-		return []string{"capabilities", "tools",
-			"--server", "https://127.0.0.1:9", "--token", "t",
-			"--tenant", "00000000-0000-0000-0000-000000000000"}
-	}},
-	{"evals gate", func(string) []string {
-		return []string{"evals", "gate",
-			"--server", "https://127.0.0.1:9", "--token", "t",
-			"--tenant", "00000000-0000-0000-0000-000000000000"}
-	}},
 	{"support bundle", func(tmp string) []string {
 		return []string{"support", "bundle",
 			"--out", filepath.Join(tmp, "support.tar.gz"),
@@ -136,19 +121,20 @@ func TestCompletionActuallyEmitsAScript(t *testing.T) {
 	}
 }
 
+// lote2Verb is one row of lote2VerbArgv.
+type lote2Verb struct {
+	name string
+	argv func(tmp string) []string
+}
+
 // TestLote2RefusesAnUnknownSubverb is the CALIBRATION: if the table above passed because
 // runCLI swallows everything, this would pass too — and it must not.
 //
 // It asserts the REFUSAL and, without flags, that the message names the unknown COMMAND.
 // With flags cobra stops parsing subcommands at the unknown word and blames the first flag
 // the parent does not own, so pinning the wording there would make this witness fail for a
-// reason it is not about (measured on the table before it, same behaviour).
+// reason it is not about (measured on the table before it, same behavior).
 func TestLote2RefusesAnUnknownSubverb(t *testing.T) {
-	if _, err := runCLI(t, "capabilities", "teleport"); err == nil {
-		t.Fatal("an unknown capabilities subverb must be refused, not accepted")
-	} else if !strings.Contains(err.Error(), "unknown command") {
-		t.Fatalf("without flags the refusal must name the unknown COMMAND, got: %v", err)
-	}
 	if _, err := runCLI(t, "completion", "klingon"); err == nil {
 		t.Fatal("completion must refuse a shell it cannot generate")
 	}

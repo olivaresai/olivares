@@ -5,7 +5,14 @@
     "grok": "Grok Build",
     "opencode": "OpenCode",
     "gemini-cli": "Gemini CLI",
-    "cursor": "Cursor CLI"
+    "cursor": "Cursor CLI",
+    "antigravity": "Antigravity",
+    "mistral-vibe": "Mistral Vibe",
+    "muse-code": "Muse Code",
+    "qwen-code": "Qwen Code",
+    "kimi-code": "Kimi Code",
+    "glm-agent": "GLM Agent",
+    "github-copilot": "GitHub Copilot"
   },
   "status": {
     "installed": "Instalada",
@@ -13,6 +20,7 @@
     "signedIn": "Sessão iniciada",
     "signedInAs": "Sessão iniciada como {{account}}",
     "notSignedIn": "Sessão não iniciada",
+    "checking": "A verificar a sessão…",
     "usesKey": "Usa a sua chave de API: {{name}}",
     "usesLocal": "Usa o servidor de modelos local: {{name}}",
     "keyRefused": "A chave de API {{name}} foi recusada. Substitua-a em Fornecedores.",
@@ -20,6 +28,7 @@
   },
   "actions": {
     "install": "Instalar",
+    "installTool": "Instalar {{tool}}",
     "installing": "A instalar…",
     "retry": "Tentar de novo",
     "cancel": "Cancelar",
@@ -50,15 +59,25 @@
     "methods": {
       "opencode": "OpenCode Zen e modelos gratuitos (chave de API)",
       "opencode-go": "OpenCode Go (chave de API)",
-      "chatgpt-headless": "ChatGPT Pro/Plus (headless)"
-    }
+      "chatgpt-headless": "ChatGPT Pro/Plus (sem interface gráfica)",
+      "oauth-personal": "Conta Google",
+      "oauth-business": "Gemini Enterprise (conta da organização)",
+      "agent-platform": "Vertex AI (projeto do Google Cloud)"
+    },
+    "gcpProjectLabel": "ID do projeto do Google Cloud",
+    "gcpProjectHint": "Obrigatório para Gemini Enterprise e Vertex AI.",
+    "gcpLocationLabel": "Região do Google Cloud",
+    "gcpLocationHint": "Opcional, como global ou us-central1.",
+    "redirectUrlLabel": "Endereço de retorno do navegador",
+    "redirectUrlHint": "Depois de conceder o acesso no Google, o navegador abre um endereço localhost que pode não carregar no seu computador. Copie o endereço completo da barra do navegador e cole-o aqui."
   },
   "errors": {
     "status": "Não foi possível ler o estado da ferramenta.",
     "install": "A instalação não terminou: {{error}}",
     "signIn": "O início de sessão não foi concluído. Inicie-o de novo.",
     "start": "A sessão não arrancou: {{error}}",
-    "needsApproval": "Executar comandos sem perguntar precisa da aprovação de uma segunda pessoa nesta implementação. Comece antes só com edições:"
+    "needsApproval": "Executar comandos sem perguntar precisa da aprovação de uma segunda pessoa nesta implementação. Comece antes só com edições:",
+    "readsFolderOnly": "Pode ler esta pasta, mas não alterá-la. Inicie em «Só de leitura»:"
   },
   "steps": {
     "install": {
@@ -70,8 +89,7 @@
     },
     "signIn": {
       "title": "Iniciar sessão",
-      "body": "Use a sua subscrição do Claude ou do ChatGPT. A sessão iniciada fica neste servidor, onde a ferramenta a guarda.",
-      "waiting": "Instale primeiro uma ferramenta."
+      "body": "Use a sua subscrição do Claude ou do ChatGPT. A sessão iniciada fica neste servidor, onde a ferramenta a guarda."
     },
     "start": {
       "title": "Iniciar uma sessão",
@@ -79,38 +97,71 @@
     },
     "progress": "{{done}} de 3 concluídos"
   },
+  "workStart": {
+    "title": "Em que vamos trabalhar?",
+    "body": "Escolha uma pasta ou comece sem nenhuma."
+  },
   "start": {
     "tool": "Ferramenta",
     "notReady": "{{tool}} ainda não pode arrancar.",
     "folder": "Pasta",
     "folderHint": "Uma pasta neste servidor.",
+    "folderHintGiven": "O caminho de uma pasta já registada neste servidor. As novas são registadas por um administrador.",
     "folderChoose": "Escolha uma pasta",
     "folderNew": "Uma pasta nova para esta sessão",
     "folderTyped": "Outra pasta…",
     "readingFolder": "A ler a pasta da última sessão…",
     "prompt": "Primeira mensagem (opcional)",
     "promptPlaceholder": "O que deve fazer primeiro?",
+    "documents": "Documentos",
+    "attachDocument": "Anexar documento",
+    "removeDocument": "Remover {{name}}",
+    "savingDocument": "A guardar {{name}} na pasta ({{n}} de {{total}})…",
+    "documentFailed": "{{name}} não foi guardado na pasta ({{reason}}).",
+    "documentsNeedFolder": "Pode anexar documentos ao trabalho numa das suas pastas, no checkout atual.",
+    "documentsMessage": "Documentos que anexei, guardados na pasta:",
+    "documentsAdded": "Adicionado à sua primeira mensagem:",
+    "documentsKept": "Já na pasta: {{paths}}.",
+    "documentsReadOnly": "Esta pasta é só de leitura: pode anexar documentos ao trabalho numa pasta em que a sessão possa escrever.",
+    "documentsWaiting": "Iniciar aguarda os documentos anexados: escolha uma pasta que os possa receber, ou remova-os.",
+    "documentWaiting": "{{size}} · em espera",
+    "documentsNeedWords": "Escreva algumas palavras sobre o que fazer com os documentos: a sessão recebe o nome do que escrever.",
+    "moreHeldDocuments": "Inicie aqui para manter os documentos anexados, ou remova-os para abrir mais opções.",
+    "moreHeldFolder": "Inicie aqui para manter a pasta que escreveu, ou escolha-a na lista de pastas para abrir mais opções.",
+    "documentTooLarge": "{{name}} excede o limite desta pasta de {{size}} por ficheiro e não foi anexado.",
+    "documentAttachedTwice": "{{name}} já está anexado.",
     "more": "Mais opções",
     "permission": "O que o agente pode fazer",
     "start": "Iniciar",
     "starting": "A iniciar…",
+    "startSession": "Iniciar a sessão",
     "needTool": "Instale primeiro uma ferramenta e inicie sessão nela.",
     "dialogTitle": "Nova sessão",
     "dialogDescription": "Escolha uma ferramenta e diga o que fazer.",
+    "keyToStart": "<key/> para iniciar",
     "advanced": "Opções de arranque avançadas",
     "secrets": "Segredos como variáveis de ambiente",
-    "secretsHint": "A sessão lê cada segredo do cofre escolhido a partir da variável que indicar. O valor nunca é mostrado, registado nem escrito na pasta.",
+    "secretsHint": "Os agentes usam-no; ninguém o lê. A sessão recebe cada segredo escolhido na variável que indicar. O valor nunca é mostrado, registado nem escrito na pasta.",
     "secretsNone": "Ainda não há segredos de sessão. Adicione um com um nome que comece por env/.",
     "secretUse": "Dar {{name}} a esta sessão",
     "secretVariable": "Variável para {{name}}",
     "secretsManage": "Gerir segredos de sessão",
+    "grantsHint": "Disponível em sessões do Claude Code, Codex, OpenCode ou Antigravity com um fornecedor que os seus administradores adicionaram, e do Claude Code, Codex, OpenCode ou Cursor CLI com o seu próprio início de sessão. As outras ferramentas não o recebem.",
+    "grantsVariable": "Variável de {{name}}",
+    "grantsAddress": "Endereço onde {{name}} é usado",
+    "grantsNoAddress": "{{name}} não pode ser concedido enquanto não tiver o endereço HTTPS onde é usado.",
+    "grantsRegister": "Permitir concedê-lo",
+    "grantsPerson": "Pessoa a quem conceder {{name}}",
+    "grantsChoose": "Escolha uma pessoa",
+    "grantsAdd": "Conceder",
     "credentials": "Credenciais geridas (Business)",
-    "credentialsHint": "A sessão usa cada credencial escolhida através de um auxiliar que o motor executa; o valor selado nunca lhe chega. Requer a Olivares Business.",
+    "credentialsHint": "Os agentes usam-no; ninguém o lê. A sessão usa cada credencial escolhida através de um auxiliar que o motor executa; o valor selado nunca lhe chega. Requer a Olivares AI Business.",
     "credentialsNone": "Ainda não há credenciais geridas. Adicione uma com um nome que comece por credential/.",
     "credentialUse": "Dar {{name}} a esta sessão",
     "credentialsManage": "Gerir credenciais geridas",
     "listUnavailable": "O motor não respondeu à lista de segredos. Por agora não é possível escolher nada.",
     "openTools": "Abrir ferramentas de IA",
+    "askAdmin": "Peça a um administrador que a prepare.",
     "model": "Modelo",
     "providerDefault": "Predefinição ({{model}})",
     "nativeDefault": "Predefinição de {{tool}}",
@@ -123,14 +174,24 @@
     "profileNeedsKey": "Precisa de uma chave",
     "foldersUnreadable": "Não foi possível ler as pastas registadas. Escreva o caminho de uma pasta neste servidor.",
     "folderPermission": "Arranca como {{name}}, a predefinição desta pasta.",
-    "autoAsks": "{{tool}} não tem modo automático: vai perguntar antes de cada ação."
+    "autoAsks": "{{tool}} não tem modo automático: vai perguntar antes de cada ação.",
+    "worktreeCheckout": "Checkout atual",
+    "worktreeNew": "Novo worktree",
+    "worktreeFrom": "Começar em",
+    "worktreeFromHint": "Ramo ou commit (opcional)",
+    "worktreeNewHint": "A sessão trabalha num ramo próprio, numa pasta separada. O checkout fica como está.",
+    "worktreeLegend": "Cópia de trabalho",
+    "personalPermission": "Arranca como {{name}}, a sua predefinição.",
+    "acpRegistry": "Registo ACP"
   },
   "composer": {
     "toolPill": "Ferramenta e conta: {{value}}",
     "modelPill": "Modelo: {{value}}",
-    "effortPill": "Esforço: {{value}}",
+    "modelEffortPill": "Modelo: {{model}}, esforço {{effort}}",
     "folderPill": "Pasta: {{value}}",
-    "moreOptions": "Mais opções"
+    "moreOptions": "Mais opções",
+    "accessPill": "O que o agente pode fazer: {{value}}",
+    "worktreePill": "Cópia de trabalho: {{value}}"
   },
   "lists": {
     "foldersTruncated": "Pastas registadas: {{count}} carregadas; existem mais.",
@@ -144,6 +205,14 @@
     "auto": "Automático",
     "full": "Total"
   },
+  "permissionShort": {
+    "editsOnly": "Edições",
+    "editsAndCommands": "Editar e executar",
+    "readOnly": "Só leitura",
+    "ask": "Perguntar",
+    "auto": "Automático",
+    "full": "Total"
+  },
   "next": {
     "title": "A seguir, quando precisar",
     "invite": "Convidar pessoas",
@@ -153,6 +222,14 @@
     "budgets": "Definir orçamentos",
     "cli": "Usar a linha de comandos olivares",
     "cliHint": "Neste servidor, o comando olivares já está instalado. A partir de outro computador, instale-o com:"
+  },
+  "passkeyOffer": {
+    "body": "Da próxima vez, inicie sessão com uma chave de acesso: a sua impressão digital, o rosto ou o bloqueio do ecrã em vez de uma palavra-passe.",
+    "add": "Adicionar uma chave de acesso",
+    "notNow": "Agora não",
+    "added": "Chave de acesso adicionada. Utilize-a para iniciar sessão da próxima vez.",
+    "failed": "A chave de acesso não foi adicionada. Tente novamente ou adicione uma mais tarde nas Definições.",
+    "unknown": "Não foi possível confirmar a chave de acesso. Pode ter sido adicionada: veja nas Definições antes de adicionar outra."
   },
   "permissionSummary": {
     "readOnly": "Lê e planeia. Qualquer alteração é recusada.",
@@ -165,6 +242,13 @@
   "bring": {
     "title": "Traga as suas pastas",
     "body": "Pastas em que as suas ferramentas já trabalharam, lidas dos registos próprios das ferramentas sobre caminhos de projetos e datas. Nada é registado até confirmar.",
+    "offer_one": "{{count}} pasta em que as suas ferramentas já trabalharam.",
+    "offer_many": "{{count}} pastas em que as suas ferramentas já trabalharam.",
+    "offer_other": "{{count}} pastas em que as suas ferramentas já trabalharam.",
+    "review": "Rever",
+    "conversationsOffer_one": "{{count}} conversa recente que as suas ferramentas já tinham.",
+    "conversationsOffer_many": "{{count}} conversas recentes que as suas ferramentas já tinham.",
+    "conversationsOffer_other": "{{count}} conversas recentes que as suas ferramentas já tinham.",
     "error": "Não foi possível procurar as pastas das suas ferramentas.",
     "unreadable": "Não foi possível ler os registos de {{tool}}. Adicione as pastas manualmente.",
     "cols": {
@@ -185,5 +269,12 @@
     "failed": "Não foi possível registar.",
     "toast": "Registadas: {{n}}",
     "result": "Registadas: {{imported}}. Ignoradas: {{skipped}}."
+  },
+  "engineKey": {
+    "offer": "Este servidor tem uma chave para {{tool}} em {{variable}}.",
+    "use": "Usar esta chave nas minhas sessões",
+    "done": "{{tool}} funciona agora na sua própria conta, com a chave do servidor.",
+    "perPerson": "Neste servidor, cada pessoa inicia sessão com a sua própria conta.",
+    "yourAccounts": "As suas contas"
   }
 }

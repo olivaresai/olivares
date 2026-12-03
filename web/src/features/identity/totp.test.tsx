@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -26,8 +26,13 @@ vi.mock('./api', async (importOriginal) => ({
   totpApi: api,
 }))
 
+import i18n from '@/lib/i18n'
+import { formatDateTime } from '@/lib/format'
 import { TOTPTab } from './totp'
 import './i18n'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const enrolmentDTO = {
   secret: 'JBSWY3DPEHPK3PXP',
@@ -129,4 +134,32 @@ describe('TOTP factor tab', () => {
     ).not.toBeInTheDocument()
     expect(api.policy).not.toHaveBeenCalled()
   })
+})
+
+it('formats activation time in the chosen language', async () => {
+  const activatedAt = '2026-07-14T16:35:00Z'
+  // A language switch fetches that language's auth dictionary, which this tab does not use:
+  // the date follows the language alone. The fetch answers empty here, so the test reads
+  // nothing from the tree (src/test/disk-reads.ts).
+  const online = globalThis.fetch
+  const dictionaries = vi.spyOn(globalThis, 'fetch')
+  dictionaries.mockImplementation((input, init) => {
+    if (!/\/(i18n|locales)\//.test(String(input))) return online(input, init)
+    return Promise.resolve(new Response('{}'))
+  })
+  await i18n.changeLanguage('de')
+  try {
+    api.status.mockResolvedValue({
+      enrolled: true,
+      activated_at: activatedAt,
+      recovery_codes_remaining: 3,
+    })
+    renderTab()
+    expect(
+      await screen.findByText(formatDateTime(activatedAt, 'de')),
+    ).toBeInTheDocument()
+  } finally {
+    await i18n.changeLanguage('en')
+    dictionaries.mockRestore()
+  }
 })

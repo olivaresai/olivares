@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -12,20 +12,20 @@ import (
 	"time"
 )
 
-// hookclient.go es el lado del PROCESO: lee el payload que Grok manda por stdin, lo reenvía al
-// PEP gobernado y devuelve qué escribir y con qué código salir.
+// hookclient.go is the PROCESS side: it reads the payload that Grok sends on stdin, forwards it to the
+// governed PEP and returns what to write and with which exit code.
 //
-// Es DENY-CLOSED de punta a punta. Endpoint sin fijar, inalcanzable, no-2xx, cuerpo ilegible —
-// cada uno emite una negativa que este paquete renderiza él mismo, en la forma que ESE evento
-// honra. Un plano de control caído tiene que bloquear al agente, no volverse invisible.
+// It is DENY-CLOSED end to end. Endpoint unset, unreachable, non-2xx, unreadable body —
+// each one emits a refusal that this package renders itself, in the form THAT event
+// honors. A downed control plane has to block the agent, not become invisible.
 //
-// ⛔ Y AQUÍ SE CIERRA EL CONTRATO QUE EL PEP ABRIÓ. El PEP contesta un `Response` con el
-//    veredicto y NO el cuerpo renderizado, porque `Render` está hecho para el proceso y su
-//    salida para un deny no expresable es indistinguible de un allow. El renderizado ocurre
-//    aquí, que es donde hay un stdout y un código de salida de verdad. Cada lado hace lo suyo y
-//    ninguno adivina lo del otro.
+// ⛔ AND HERE IS CLOSED THE CONTRACT THAT THE PEP OPENED. The PEP answers a `Response` with the
+//    verdict and NOT the rendered body, because `Render` is made for the process and its
+//    output for an inexpressible deny is indistinguishable from an allow. Rendering happens
+//    here, which is where there is a real stdout and exit code. Each side does its own thing and
+//    neither guesses the other's.
 
-// ClientConfig es la configuración del comando de hook, que pone el entorno.
+// ClientConfig is the configuration of the hook command, which the environment supplies.
 type ClientConfig struct {
 	Endpoint string
 	Token    string
@@ -35,31 +35,31 @@ type ClientConfig struct {
 	Account  string
 	Timeout  time.Duration
 	Client   *http.Client
-	// Env es la segunda vía para el nombre del evento. Va explícita y no se lee del proceso:
-	// un paquete que consulta el entorno por su cuenta no se puede probar sin ensuciarlo.
+	// Env is the second route for the event name. It is passed explicitly and not read from the process:
+	// a package that queries the environment on its own cannot be tested without polluting it.
 	Env func(string) string
 }
 
-// ClientResult es lo que el proceso llamante debe hacer: escribir Stdout, escribir Stderr y
-// salir con ExitCode. Se DEVUELVE en vez de ejecutarse para que el camino entero sea probable
-// sin una frontera de proceso.
+// ClientResult is what the calling process must do: write Stdout, write Stderr and
+// exit with ExitCode. It is RETURNED instead of executed so that the whole path is testable
+// without a process boundary.
 type ClientResult struct {
 	Stdout   []byte
 	Stderr   string
 	ExitCode int
 }
 
-// RunClient lee el payload, lo reenvía y devuelve qué emitir. NUNCA devuelve error: no hay
-// ningún modo de fallo en el que la respuesta correcta sea no escribir nada, porque un stdout
-// vacío el agente lo lee como «sin objeción».
+// RunClient reads the payload, forwards it and returns what to emit. It NEVER returns an error: there is
+// no failure mode in which the right answer is to write nothing, because an empty stdout
+// is read by the agent as «no objection».
 func RunClient(ctx context.Context, in io.Reader, cfg ClientConfig) ClientResult {
 	body, _ := io.ReadAll(io.LimitReader(in, maxHookBody))
 
-	// ⛔ EL EVENTO SE RECUPERA POR LAS DOS VÍAS, y ésta es la diferencia con el hermano de
-	//    Codex. Un cuerpo truncado —la malformación que produce un stdin cortado— no parsea, y
-	//    sin el evento la negativa se emitiría en la forma más estricta por no saber cuál es.
-	//    Grok pone `GROK_HOOK_EVENT` en el entorno ADEMÁS del cuerpo: dos canales que no se
-	//    corrompen el uno al otro.
+	// ⛔ THE EVENT IS RECOVERED THROUGH BOTH ROUTES, and this is the difference from Codex's
+	//    sibling. A truncated body —the malformation a cut-off stdin produces— does not parse, and
+	//    without the event the refusal would be emitted in the strictest form for not knowing which it is.
+	//    Grok sets `GROK_HOOK_EVENT` in the environment IN ADDITION to the body: two channels that do not
+	//    corrupt each other.
 	event := RecoverEvent(body, cfg.Env)
 
 	denyLocal := func(reason string) ClientResult {
@@ -109,9 +109,9 @@ func RunClient(ctx context.Context, in io.Reader, cfg ClientConfig) ClientResult
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return denyLocal("the governance-plane response is not a verdict (deny-closed)")
 	}
-	// ⛔ UN VEREDICTO QUE NO ES NI ALLOW NI DENY ES UN DENY. Un valor desconocido en este campo
-	//    no puede degradar a permiso: sería exactamente la puerta que un plano de control roto
-	//    abriría sin que nadie lo notase.
+	// ⛔ A VERDICT THAT IS NEITHER ALLOW NOR DENY IS A DENY. An unknown value in this field
+	//    cannot degrade into a permit: it would be exactly the door that a broken control plane would
+	//    open without anyone noticing.
 	switch env.Verdict {
 	case "allow":
 		return render(eventoDe(env, event), VerdictAllow, "")
@@ -122,8 +122,8 @@ func RunClient(ctx context.Context, in io.Reader, cfg ClientConfig) ClientResult
 	}
 }
 
-// eventoDe prefiere el evento que devuelve el PEP: él pudo recuperarlo por el entorno de SU lado
-// cuando este proceso no lo tenía. Cae al local sólo si el sobre no lo trae.
+// eventoDe prefers the event the PEP returns: it could recover it from the environment on ITS side
+// when this process did not have it. It falls back to the local one only if the envelope does not carry it.
 func eventoDe(env Response, local string) string {
 	if env.Event != "" {
 		return env.Event
@@ -131,15 +131,15 @@ func eventoDe(env Response, local string) string {
 	return local
 }
 
-// render traduce un veredicto a lo que el proceso debe emitir.
+// render translates a verdict into what the process must emit.
 //
-// ⛔ EL DENY NO EXPRESABLE NO SE PIERDE. `Render` devuelve `expressed=false` cuando el agente no
+// ⛔ THE INEXPRESSIBLE DENY IS NOT LOST. `Render` returns `expressed=false` when the agent does not
 //
-//	honra un deny en ese evento, y entonces lo correcto hacia el AGENTE es salir 0 con el cuerpo
-//	vacío: emitir un 2 que ignora no impide nada y además deja en el registro la ilusión de que
-//	sí. Pero la razón va a **stderr** igualmente, porque el operador que lee el log del agente
-//	tiene que poder ver que hubo una negativa aunque no pudiera aplicarse. Callarla sería
-//	convertir «no pude impedirlo» en «no pasó nada».
+//	honor a deny on that event, and then the right thing toward the AGENT is to exit 0 with an empty
+//	body: emitting a 2 that it ignores prevents nothing and also leaves in the record the illusion that
+//	it did. But the reason goes to **stderr** all the same, because the operator who reads the agent's log
+//	has to be able to see that there was a refusal even if it could not be applied. Staying silent would
+//	turn «I could not prevent it» into «nothing happened».
 func render(event string, v Verdict, reason string) ClientResult {
 	stdout, code, expressed := Render(event, v, reason)
 	res := ClientResult{Stdout: stdout, ExitCode: code}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -58,7 +58,7 @@ if [ "$sub" = "release" ] && [ "${1:-}" = "manifest" ]; then
 		*) shift ;;
 		esac
 	done
-	[[ "$ver" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "fake: manifest version must be MAJOR.MINOR" >&2; exit 2; }
+	[[ "$ver" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "fake: manifest version must be MAJOR.MINOR.PATCH" >&2; exit 2; }
 	[ -n "$out" ] || { echo "fake: no --out" >&2; exit 1; }
 	mkdir -p "$(dirname "$out")"
 	printf '{"channel":"stable","version":"%s"}\n' "$ver" > "$out"
@@ -69,14 +69,14 @@ if [ "$sub" = "release" ] && [ "${1:-}" = "manifest" ]; then
 	exit 0
 fi
 
-# `license install` es parte del contrato que el walker usa en la pata enterprise, así que el falso
-# lo habla: sin esto, el caso de transporte moría en la instalación y no llegaba a medir lo que
-# quiere medir. Acepta cualquier fichero legible; lo que ese caso ejercita es el TRANSPORTE.
+# `license install` is part of the contract the walker uses in the enterprise leg, so the fake
+# speaks it: without this, the transport case died at the installation and never got to measure what it
+# wants to measure. It accepts any readable file; what that case exercises is the TRANSPORT.
 if [ "$sub" = "license" ] && [ "${1:-}" = "install" ]; then
-	# ⛔ Y DEJA CONSTANCIA EN SU `--data-dir`, que es lo que le faltaba: sin eso el falso decía
-	# «no license installed» AUNQUE se acabara de instalar, así que la mitad positiva de la pata
-	# enterprise no podía salir verde con este banco y la batería no podía ejercerla. El cliente de
-	# verdad guarda la licencia ahí; el falso guarda una marca, que es lo que el walker observa.
+	# ⛔ AND IT LEAVES A RECORD IN ITS `--data-dir`, which is what it was missing: without that the fake said
+	# «no license installed» EVEN IF one had just been installed, so the positive half of the enterprise
+	# leg could not come out green with this battery and the battery could not exercise it. The real client
+	# stores the licence there; the fake stores a marker, which is what the walker observes.
 	fdd=""
 	while [ $# -gt 0 ]; do
 		case "$1" in --data-dir) fdd="$2"; shift 2 ;; *) shift ;; esac
@@ -95,7 +95,7 @@ if [ "$sub" = "upgrade" ]; then
 		--pubkey) pubkey="$2"; shift 2 ;;
 		--data-dir) ddir="$2"; shift 2 ;;
 		--current-version)
-			[[ "$2" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "fake: current version must be MAJOR.MINOR" >&2; exit 2; }
+			[[ "$2" =~ ^(0\.(0|[1-9][0-9]*)|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]] || { echo "fake: current version must be 0.MINOR or MAJOR.MINOR.PATCH" >&2; exit 2; }
 			shift 2 ;;
 		--check|--token) [ "$1" = "--check" ] && shift || shift 2 ;;
 		*) shift ;;
@@ -105,9 +105,9 @@ if [ "$sub" = "upgrade" ]; then
 		if [ "$MUT" = "enterprise-open" ]; then
 			echo "check OK: manifest verifies"; exit 0
 		fi
-		# El falso sabe simular un endpoint caído, porque el walker tiene que distinguir «no pude
-		# mirar» de «el canal está roto» también en esta pata. Se pide por sentinela y no por puerto:
-		# la lección del mutante live.
+		# The fake knows how to simulate a downed endpoint, because the walker has to distinguish «could not
+		# look» from «the channel is broken» in this leg too. It is requested by sentinel and not by port:
+		# the lesson of the live mutant.
 		if [ -n "${OLIVARES_FAKE_DEAD_ENDPOINT:-}" ] && [ "${OLIVARES_FAKE_DEAD_ENDPOINT}" = "$base" ]; then
 			echo "Error: fetch manifest: dial tcp 127.0.0.1:1: connect: connection refused" >&2
 			exit 1
@@ -116,18 +116,18 @@ if [ "$sub" = "upgrade" ]; then
 			echo "Error: no license installed: run \`olivares license install <file>\` first" >&2
 			exit 1
 		fi
-		# Con licencia instalada el falso hace lo que hace el cliente: pedir el manifiesto del canal
-		# a su endpoint y verificar su firma. Cae al camino común de abajo a propósito, para que la
-		# pata enterprise se mida con el MISMO código que la community y no con una rama piadosa.
+		# With a licence installed the fake does what the client does: ask for the channel's manifest
+		# at its endpoint and verify its signature. It falls through to the common path below on purpose, so that the
+		# enterprise leg is measured with the SAME code as the community one and not with a lenient branch.
 	fi
-	# El mutante LIVE contesta ANTES de mirar nada: un cliente roto en producción acepta sin
-	# comprobar, y si se ejecutara después del `curl` moriría por el transporte en vez de por su
-	# propia permisividad — que es justo el defecto que la pata `channel-live` tiene que cazar.
-	# ⛔ SENTINELA EXPLÍCITO, NO UN RANGO DE PUERTOS. La primera versión discriminaba con
-	# `:8[0-9][0-9][0-9][0-9]*/` creyendo reconocer «el puerto alto del banco hermético», y ese patrón
-	# sólo casa 80000-89999: puertos imposibles en TCP. O sea que el mutante también aceptaba en el
-	# banco, y la batería no lo veía porque sólo lo ejercía con `--only channel-live`. Lo cazó el
-	# contraste externo: «no cumple la afirmación de romper exactamente una cosa».
+	# The LIVE mutant answers BEFORE looking at anything: a client broken in production accepts without
+	# checking, and if it ran after the `curl` it would die of the transport instead of its
+	# own permissiveness — which is exactly the defect the `channel-live` leg has to catch.
+	# ⛔ EXPLICIT SENTINEL, NOT A PORT RANGE. The first version discriminated with
+	# `:8[0-9][0-9][0-9][0-9]*/` believing it recognized «the high port of the hermetic bench», and that pattern
+	# only matches 80000-89999: impossible TCP ports. So the mutant also accepted on the
+	# bench, and the battery did not see it because it only exercised it with `--only channel-live`. It was caught by the
+	# external contrast: «it does not meet the claim of breaking exactly one thing».
 	if [ "$MUT" = "live-accepts-anything" ] && [ "${OLIVARES_FAKE_LIVE_SENTINEL:-}" = "$base" ]; then
 		echo "check OK: manifest verifies"; exit 0; fi
 	murl="${base%/}/stable/manifest.json"
@@ -155,10 +155,10 @@ echo "fake: unsupported: $sub $*" >&2
 exit 64
 FAKE
 chmod +x "$T/fake-olivares"
-# ⛔ UN `TMPDIR` NOEXEC ES «NO HE PODIDO MIRAR», NO NUEVE FALLOS. En este contenedor `/tmp` está
-# montado noexec: el `chmod` funciona, el fichero NO se puede ejecutar, y el guion bajo prueba lo
-# rechazaba como «no ejecutable» — la batería salía 1 con 9 de 11 casos rojos por una propiedad del
-# MONTAJE, no del sujeto. Lo destapó el contraste externo corriéndola con el TMPDIR por defecto.
+# ⛔ A noexec `TMPDIR` IS «COULD NOT LOOK», NOT NINE FAILURES. In this container `/tmp` is
+# mounted noexec: the `chmod` works, the file CANNOT be executed, and the script under test
+# rejected it as «not executable» — the battery exited 1 with 9 of 11 cases red because of a property of the
+# MOUNT, not of the subject. The external contrast uncovered it by running it with the default TMPDIR.
 "$T/fake-olivares" version >/dev/null 2>&1 || {
 	echo "test-verify-business-chain: COULD NOT CHECK: cannot EXECUTE files under ${TMPDIR:-/tmp} (mounted noexec?); export an executable TMPDIR" >&2
 	exit 2; }
@@ -207,7 +207,7 @@ check() { # name, expected-rc, actual-rc, output, must-contain
 	echo "ok   · $name"
 }
 
-# ── CONTROL POSITIVO: a faithful client must come out CLEAN ─────────────────────────────
+# ── POSITIVE CONTROL: a faithful client must come out CLEAN ─────────────────────────────
 # Without this every mutant below could be passing for the wrong reason (a walker that always
 # says "finding" catches every mutant and is worthless).
 out="$(run_walker none)"; rc=$?
@@ -231,26 +231,26 @@ rm -f "$T/pinned.key"
 out="$(OLIVARES_FAKE_MUTANT=enterprise-open bash "$SUT" --binary "$T/olivares" --only enterprise-denyclosed 2>&1)"; rc=$?
 check "mutant enterprise-open: an enterprise upgrade WITHOUT a licence is caught" 1 "$rc" "$out" "enterprise-denyclosed"
 
-# ── EL MUTANTE QUE EL CONTRASTE ECHÓ EN FALTA, y es el que cierra el verde falso más caro ──
-# `accept-live-with-random-key`: un cliente correcto en el canal hermético que, en la pata LIVE,
-# devuelve 0 pase lo que pase. Antes sobrevivía a toda la batería porque los cuatro mutantes de canal
-# se ejercen con `--only channel-hermetic` y nadie ejercía `channel-live`. Muere bajo la aserción
-# `channel-live/unkeyed-rc0-is-a-finding`: con una clave ACUÑADA AL AZAR, un rc=0 no puede ser un pass.
+# ── THE MUTANT THE CONTRAST MISSED, and it is the one that closes the most expensive false green ──
+# `accept-live-with-random-key`: a client that is correct on the hermetic channel and, in the LIVE leg,
+# returns 0 no matter what. It used to survive the whole battery because the four channel mutants
+# are exercised with `--only channel-hermetic` and nobody exercised `channel-live`. It dies under the assertion
+# `channel-live/unkeyed-rc0-is-a-finding`: with a key MINTED AT RANDOM, an rc=0 cannot be a pass.
 rm -f "$T/pinned.key"
 out="$(OLIVARES_FAKE_MUTANT=live-accepts-anything OLIVARES_FAKE_LIVE_SENTINEL="http://127.0.0.1:1/" \
 	bash "$SUT" --binary "$T/olivares" --live --only channel-live --endpoint "http://127.0.0.1:1/" 2>&1)"; rc=$?
 check "mutant accept-live-with-random-key: a client that returns 0 in the LIVE leg under a random key is caught" 1 "$rc" "$out" "unkeyed-rc0-is-a-finding"
 
-# Y el control que faltaba: ese mutante debe dejar INTACTA la pata hermética. Sin él, «rompe
-# exactamente una cosa» era una afirmación del rótulo y no una propiedad medida.
+# And the control that was missing: that mutant must leave the hermetic leg INTACT. Without it, «it breaks
+# exactly one thing» was a claim of the label and not a measured property.
 rm -f "$T/pinned.key"
 out="$(OLIVARES_FAKE_MUTANT=live-accepts-anything OLIVARES_FAKE_LIVE_SENTINEL="http://127.0.0.1:1/" \
 	bash "$SUT" --binary "$T/olivares" --only channel-hermetic 2>&1)"; rc=$?
 check "and the same mutant does NOT affect the hermetic leg: it remains clean" 0 "$rc" "$out" "4 check(s)"
 
-# Y su no-disparo, que es la mitad que impide que la guarda de arriba sea «rechaza siempre»: un
-# cliente honesto contra un endpoint muerto NO puede salir 0, y eso tiene que leerse como hallazgo
-# de canal, nunca como el mutante de arriba.
+# And its no-fire, which is the half that stops the guard above from being «always rejects»: an honest
+# client against a dead endpoint CANNOT exit 0, and that has to be read as a channel finding,
+# never as the mutant above.
 rm -f "$T/pinned.key"
 out="$(bash "$SUT" --binary "$T/olivares" --live --only channel-live --endpoint "http://127.0.0.1:1/" 2>&1)"; rc=$?
 cases=$((cases + 1))
@@ -262,33 +262,33 @@ else
 	fails=$((fails + 1))
 fi
 
-# ── #13 · una opción truncada tiene que REHUSAR, no girar para siempre ────────────────────
+# ── #13 · a truncated option has to REFUSE, not spin forever ──────────────────────────────
 out="$(timeout 10s bash "$SUT" --binary 2>&1)"; rc=$?
 check "a value-taking option with no value exits 2 instead of looping" 2 "$rc" "$out" "needs a value"
 
-# ── #1 · UNA MITAD SIN MEDIR DENTRO DE UNA PATA SELECCIONADA TAMBIÉN ES rc=2 ────────────
-# El contraste lo reprodujo: `--only enterprise-client` contra un endpoint muerto imprimía «NO HE
-# PODIDO MIRAR» y salía 0, porque el retorno de `--only` iba por encima del de parcialidad. El
-# fichero de licencia y el de token existen a propósito: lo que debe fallar aquí es el transporte,
-# no la precondición.
-printf 'no-es-una-licencia\n' > "$T/fake.license"
-printf 'no-es-un-token\n' > "$T/fake.token"
+# ── #1 · AN UNMEASURED HALF INSIDE A SELECTED LEG IS ALSO rc=2 ──────────────────────────
+# The contrast reproduced it: `--only enterprise-client` against a dead endpoint printed «COULD NOT
+# LOOK» and exited 0, because the `--only` return sat above the partiality one. The
+# licence file and the token file exist on purpose: what has to fail here is the transport,
+# not the precondition.
+printf 'not-a-license\n' > "$T/fake.license"
+printf 'not-a-token\n' > "$T/fake.token"
 out="$(OLIVARES_FAKE_DEAD_ENDPOINT="http://127.0.0.1:1" bash "$SUT" --binary "$T/olivares" --live \
 	--only enterprise-client --enterprise-endpoint "http://127.0.0.1:1" --license "$T/fake.license" \
 	--download-token "$T/fake.token" 2>&1)"; rc=$?
 check "a selected leg with one half unmeasured exits 2, not 0" 2 "$rc" "$out" "PARTIAL"
 
-# ── EL TERCER CONTROL NEGATIVO: UNA CREDENCIAL REVOCADA ─────────────────────────────────
-# El encargo pide tres controles negativos y el guion tenia dos: sin derecho no hay bytes, y un
-# manifiesto manipulado se rehusa. Faltaba «licencia revocada -> rechazo», que NO es lo mismo que un
-# token inventado: una credencial revocada FUE valida, y ahi es donde viven la cache que no expira,
-# el registro que no se re-consulta y la firma que sigue verificando.
+# ── THE THIRD NEGATIVE CONTROL: A REVOKED CREDENTIAL ────────────────────────────────────
+# The brief asks for three negative controls and the script had two: no entitlement means no bytes, and a
+# tampered manifest is refused. «Revoked licence -> refusal» was missing, which is NOT the same as an
+# invented token: a revoked credential WAS valid, and that is where the cache that does not expire,
+# the registry that is not re-queried and the signature that still verifies live.
 #
-# Por eso estos casos traen una puerta de descarga hostil de verdad, en vez de solo un endpoint
-# muerto: es la primera vez que la mitad POSITIVA de la pata enterprise se ejerce en el banco.
+# That is why these cases bring a truly hostile download gate, instead of just a dead endpoint:
+# it is the first time the POSITIVE half of the enterprise leg is exercised in the battery.
 rm -f "$T/pinned.key"
-printf 'token-del-comprador\n' > "$T/good.token"
-printf 'token-reembolsado\n'  > "$T/revoked.token"
+printf 'buyer-token\n' > "$T/good.token"
+printf 'refunded-token\n'  > "$T/revoked.token"
 cat > "$T/gate.py" <<'GATE'
 import hashlib, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -299,8 +299,8 @@ REVOKED = os.environ["GATE_REVOKED"]
 MODE = os.environ.get("GATE_MODE", "honest")
 ARTIFACT = b"x" * 4096
 MANIFEST = b'{"channel":"stable","version":"29.12"}'
-# El cliente falso hace `body="$(curl ...)"` y luego `printf '%s\n' "$body" | sha256sum`, o sea que
-# firma el cuerpo MAS un salto de linea. La firma se calcula igual o la verificacion no casaria.
+# The fake client does `body="$(curl ...)"` and then `printf '%s\n' "$body" | sha256sum`, so it
+# signs the body PLUS a newline. The signature is computed the same way or the verification would not match.
 SIG = hashlib.sha256(MANIFEST + b"\n").hexdigest().encode()
 
 class Gate(BaseHTTPRequestHandler):
@@ -337,7 +337,7 @@ GATE
 gate_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 GATE_PID=""
 start_gate() { # $1 = honest | serves-revoked
-	GATE_GOOD="token-del-comprador" GATE_REVOKED="token-reembolsado" GATE_MODE="$1" \
+	GATE_GOOD="buyer-token" GATE_REVOKED="refunded-token" GATE_MODE="$1" \
 		python3 "$T/gate.py" "$gate_port" >/dev/null 2>&1 &
 	GATE_PID=$!
 	local i=0
@@ -360,12 +360,12 @@ if ! start_gate honest; then
 	echo "FAIL - the fake gate did not start on port ${gate_port}: these three cases were not measured"
 	fails=$((fails + 1)); cases=$((cases + 3))
 else
-	# CONTROL POSITIVO de la pata entera: con una puerta honesta y las cuatro credenciales, la pata
-	# enterprise pasa. Sin el, los dos casos de abajo los aprobaria una pata que siempre falla.
+	# POSITIVE CONTROL of the whole leg: with an honest gate and all four credentials, the enterprise
+	# leg passes. Without it, the two cases below would be approved by a leg that always fails.
 	out="$(run_client_leg --revoked-token "$T/revoked.token")"; rc=$?
 	check "honest gate: the entire enterprise leg passes (installs, serves the buyer, rejects others)" 0 "$rc" "$out" "enterprise-client/revoked"
 
-	# EL MUTANTE: la MISMA puerta, cambiando UNA cosa - sigue sirviendo a la credencial revocada.
+	# THE MUTANT: the SAME gate, changing ONE thing - it keeps serving the revoked credential.
 	stop_gate
 	if ! start_gate serves-revoked; then
 		echo "FAIL - the mutant gate did not start: the decisive case was not measured"
@@ -376,8 +376,8 @@ else
 	fi
 	stop_gate
 
-	# Y SIN LA OPCION, NO SE HA MEDIDO: rc=2 y con nombre, jamas un verde que se apunte un control
-	# que nadie ejercio.
+	# AND WITHOUT THE OPTION, IT HAS NOT BEEN MEASURED: rc=2 and named, never a green that claims a control
+	# nobody exercised.
 	if start_gate honest; then
 		out="$(run_client_leg)"; rc=$?
 		check "without --revoked-token: the unmeasured revocation control returns rc=2, not a pass" 2 "$rc" "$out" "enterprise-client/revoked"
@@ -388,26 +388,26 @@ else
 	fi
 fi
 
-# ── LA AYUDA NOMBRA LO QUE EL GUION MIDE, Y ESO SE COMPRUEBA ───────────────────────────
-# Dos veces se ha roto la ayuda de este walker por el mismo motivo y por extremos opuestos: primero
-# no nombraba `--download-token`, sin el cual su pata enterprise no puede salir verde; despues su
-# corte era un NUMERO DE LINEA (`6,52p`) y al crecer la cabecera dejo fuera la lista de patas. Un
-# numero de linea envejece con el fichero que describe, asi que la ayuda ahora termina donde empieza
-# el codigo — y este caso lo comprueba derivando las dos listas del propio guion en vez de copiarlas.
+# ── THE HELP NAMES WHAT THE SCRIPT MEASURES, AND THAT IS CHECKED ───────────────────────
+# This walker's help has been broken twice for the same reason and from opposite ends: first it
+# did not name `--download-token`, without which its enterprise leg cannot come out green; then its
+# cut was a LINE NUMBER (`6,52p`) and when the header grew it left out the list of legs. A
+# line number ages with the file it describes, so the help now ends where the code starts
+# — and this case checks it by deriving the two lists from the script itself instead of copying them.
 out="$(bash "$SUT" --help 2>&1)"; rc=$?
 cases=$((cases + 1))
 help_missing=""
 for _leg in channel-hermetic channel-live enterprise-denyclosed enterprise-gate enterprise-client; do
 	grep -q -- "$_leg" <<<"$out" || help_missing="$help_missing $_leg"
 done
-# Las opciones con valor salen del propio parser del guion: si manana alguien anade una y no la
-# documenta, este caso lo dice sin que nadie mantenga una segunda lista.
+# The options with values come out of the script's own parser: if tomorrow someone adds one and does not
+# document it, this case says so without anyone maintaining a second list.
 while read -r _opt; do
 	grep -q -- "$_opt" <<<"$out" || help_missing="$help_missing $_opt"
 done < <(grep -oE '^[[:space:]]*--[a-z-]+\) need_value' "$SUT" | grep -oE '\-\-[a-z-]+')
-# ⛔ Y LA DERIVACION TIENE QUE DEVOLVER ALGO. Un `grep` que deja de casar convierte este caso en un
-# verde vacio: comprobaria cero opciones y diria «la ayuda las nombra todas». Me paso al escribirlo
-# —el ancla era `^\t` y no casaba nada—, asi que la ausencia de opciones es un fallo, no un pase.
+# ⛔ AND THE DERIVATION HAS TO RETURN SOMETHING. A `grep` that stops matching turns this case into an
+# empty green: it would check zero options and say «the help names them all». It happened to me while writing it
+# —the anchor was `^\t` and matched nothing—, so the absence of options is a failure, not a pass.
 if [ "$(grep -cE '^[[:space:]]*--[a-z-]+\) need_value' "$SUT")" -lt 5 ]; then
 	help_missing="$help_missing (option derivation did not find the parser: empty case)"
 fi
@@ -419,13 +419,13 @@ else
 	echo "ok   - help names the five legs and all value-taking parser options"
 fi
 
-# ── UN HALLAZGO NO SE ENTIERRA BAJO UNA CEGUERA POSTERIOR ───────────────────────────────
-# Tres ramas de transporte de `enterprise-gate` y una de `channel-live` salian del guion entero con
-# `exit 2`. Si una pata anterior ya habia encontrado algo, esa salida convertia la corrida en «no he
-# podido mirar» — un veredicto MAS SUAVE sobre algo que ya estaba medido. Aqui el cliente miente
-# (acepta cualquier canal, o sea HALLAZGO en la pata hermetica) y ademas el endpoint enterprise esta
-# muerto (ceguera posterior): el veredicto tiene que ser 1, y el resumen tiene que decir las dos
-# cosas.
+# ── A FINDING IS NOT BURIED UNDER A LATER BLINDNESS ───────────────────────────────────
+# Three transport branches of `enterprise-gate` and one of `channel-live` left the whole script with
+# `exit 2`. If an earlier leg had already found something, that exit turned the run into «could not
+# look» — a SOFTER verdict on something that was already measured. Here the client lies
+# (accepts any channel, that is a FINDING in the hermetic leg) and in addition the enterprise endpoint is
+# dead (later blindness): the verdict has to be 1, and the summary has to say both
+# things.
 rm -f "$T/pinned.key"
 out="$(OLIVARES_FAKE_MUTANT=accept-anything bash "$SUT" --binary "$T/olivares" --live \
 	--enterprise-endpoint "http://127.0.0.1:1" 2>&1)"; rc=$?

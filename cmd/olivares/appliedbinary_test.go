@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -144,8 +144,8 @@ func editEvidence(t *testing.T, dataDir string, f func(*appliedEvidence)) {
 
 func TestHandOverToApplied(t *testing.T) {
 	priv := newSigningKey(t)
-	imageBin := []byte("image-binary-26.700")
-	newer := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+	imageBin := []byte("image-binary-1.7.0")
+	newer := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 
 	setup := func(t *testing.T, rel appliedRelease) (dataDir, image string) {
 		t.Helper()
@@ -163,7 +163,7 @@ func TestHandOverToApplied(t *testing.T) {
 
 	t.Run("a newer applied release is verified, written to the volume and started", func(t *testing.T) {
 		dataDir, image := setup(t, newer)
-		r := runHandOver(t, dataDir, image, "26.700", newer.pub, nil)
+		r := runHandOver(t, dataDir, image, "1.7.0", newer.pub, nil)
 		slot := appliedBinaryPath(dataDir)
 		if r.err != nil || r.execed != slot {
 			t.Fatalf("exec = %q err = %v warned = %q, want a hand-over to %s", r.execed, r.err, r.warned, slot)
@@ -182,30 +182,30 @@ func TestHandOverToApplied(t *testing.T) {
 		if err := os.WriteFile(slot, []byte("planted"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		r := runHandOver(t, dataDir, image, "26.700", newer.pub, nil)
+		r := runHandOver(t, dataDir, image, "1.7.0", newer.pub, nil)
 		if got, _ := os.ReadFile(slot); r.execed != slot || !bytes.Equal(got, newer.bin) {
 			t.Fatalf("exec = %q, volume binary = %q: the planted file must be replaced by the verified one", r.execed, got)
 		}
 	})
 
 	t.Run("an image newer than the applied release keeps running", func(t *testing.T) {
-		old := signRelease(t, priv, "26.600", []byte("applied-binary-26.600"))
+		old := signRelease(t, priv, "1.6.0", []byte("applied-binary-1.6.0"))
 		dataDir, image := setup(t, old)
-		r := runHandOver(t, dataDir, image, "26.700", old.pub, nil)
-		if r.execed != "" || !strings.Contains(r.notice, "26.600") {
+		r := runHandOver(t, dataDir, image, "1.7.0", old.pub, nil)
+		if r.execed != "" || !strings.Contains(r.notice, "1.6.0") {
 			t.Fatalf("exec = %q notice = %q, want the image to run and say why", r.execed, r.notice)
 		}
 	})
 
 	t.Run("the same version hands over only when the build differs", func(t *testing.T) {
-		same := signRelease(t, priv, "26.700", imageBin)
+		same := signRelease(t, priv, "1.7.0", imageBin)
 		dataDir, image := setup(t, same)
-		if r := runHandOver(t, dataDir, image, "26.700", same.pub, nil); r.execed != "" {
+		if r := runHandOver(t, dataDir, image, "1.7.0", same.pub, nil); r.execed != "" {
 			t.Fatalf("handed over to a copy of the image's own build: %q", r.execed)
 		}
-		other := signRelease(t, priv, "26.700", []byte("business-build-26.700"))
+		other := signRelease(t, priv, "1.7.0", []byte("business-build-1.7.0"))
 		dataDir, image = setup(t, other)
-		if r := runHandOver(t, dataDir, image, "26.700", other.pub, nil); r.execed != appliedBinaryPath(dataDir) {
+		if r := runHandOver(t, dataDir, image, "1.7.0", other.pub, nil); r.execed != appliedBinaryPath(dataDir) {
 			t.Fatalf("exec = %q (warned %q): a different build of the same version is the edition swap and must run", r.execed, r.warned)
 		}
 	})
@@ -216,7 +216,7 @@ func TestHandOverToApplied(t *testing.T) {
 		if err := os.WriteFile(image, imageBin, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if r := runHandOver(t, dataDir, image, "26.700", newer.pub, nil); r.execed != "" || r.warned != "" {
+		if r := runHandOver(t, dataDir, image, "1.7.0", newer.pub, nil); r.execed != "" || r.warned != "" {
 			t.Fatalf("empty volume: exec = %q warned = %q", r.execed, r.warned)
 		}
 		dataDir, _ = setup(t, newer)
@@ -224,7 +224,7 @@ func TestHandOverToApplied(t *testing.T) {
 		if err := os.WriteFile(slot, newer.bin, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if r := runHandOver(t, dataDir, slot, "26.800", newer.pub, nil); r.execed != "" || r.warned != "" {
+		if r := runHandOver(t, dataDir, slot, "1.8.0", newer.pub, nil); r.execed != "" || r.warned != "" {
 			t.Fatalf("running as the applied binary: exec = %q warned = %q (an exec loop)", r.execed, r.warned)
 		}
 	})
@@ -248,7 +248,7 @@ func TestHandOverToApplied(t *testing.T) {
 		}, "SHA-256"},
 		{"a tampered manifest", func(t *testing.T, d string) ed25519.PublicKey {
 			editEvidence(t, d, func(ev *appliedEvidence) {
-				ev.Manifest = bytes.Replace(ev.Manifest, []byte("26.800"), []byte("26.900"), 1)
+				ev.Manifest = bytes.Replace(ev.Manifest, []byte("1.8.0"), []byte("1.9.0"), 1)
 			})
 			return newer.pub
 		}, "signature"},
@@ -276,14 +276,14 @@ func TestHandOverToApplied(t *testing.T) {
 		}, "artifact-"},
 		{"a build with no OTA key", func(t *testing.T, d string) ed25519.PublicKey { return nil }, "no OTA key"},
 		{"evidence signed for another platform", func(t *testing.T, d string) ed25519.PublicKey {
-			other := signArchive(t, priv, "26.800", newer.archive, "plan9", "arm")
+			other := signArchive(t, priv, "1.8.0", newer.archive, "plan9", "arm")
 			if err := recordAppliedRelease(d, other.manifest, other.sig, other.archive, newer.bin); err != nil {
 				t.Fatal(err)
 			}
 			return other.pub
 		}, "has no"},
 		{"a signed archive that holds no binary", func(t *testing.T, d string) ed25519.PublicKey {
-			other := signArchive(t, priv, "26.800", tarGzWithoutBinary(t), runtime.GOOS, runtime.GOARCH)
+			other := signArchive(t, priv, "1.8.0", tarGzWithoutBinary(t), runtime.GOOS, runtime.GOARCH)
 			if err := recordAppliedRelease(d, other.manifest, other.sig, other.archive, newer.bin); err != nil {
 				t.Fatal(err)
 			}
@@ -312,7 +312,7 @@ func TestHandOverToApplied(t *testing.T) {
 		t.Run("refuses "+tc.name+" and runs the image", func(t *testing.T) {
 			dataDir, image := setup(t, newer)
 			pub := tc.mutate(t, dataDir)
-			r := runHandOver(t, dataDir, image, "26.700", pub, nil)
+			r := runHandOver(t, dataDir, image, "1.7.0", pub, nil)
 			if r.execed != "" || r.err != nil || !strings.Contains(r.warned, tc.want) {
 				t.Fatalf("exec = %q err = %v warned = %q, want the image to run with a warning naming %q", r.execed, r.err, r.warned, tc.want)
 			}
@@ -332,7 +332,7 @@ func TestHandOverToApplied(t *testing.T) {
 		if err := os.Symlink(decoy, slot); err != nil {
 			t.Fatal(err)
 		}
-		r := runHandOver(t, dataDir, image, "26.700", newer.pub, nil)
+		r := runHandOver(t, dataDir, image, "1.7.0", newer.pub, nil)
 		if fi, err := os.Lstat(slot); err != nil || !fi.Mode().IsRegular() || r.execed != slot || r.err != nil {
 			t.Fatalf("slot = %v %v, exec = %q err = %v: the link must be replaced by a regular file", fi, err, r.execed, r.err)
 		}
@@ -347,7 +347,7 @@ func TestHandOverToApplied(t *testing.T) {
 		if err := os.WriteFile(slot, newer.bin, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		r := runHandOver(t, dataDir, image, "26.700", newer.pub, nil)
+		r := runHandOver(t, dataDir, image, "1.7.0", newer.pub, nil)
 		if fi, err := os.Stat(slot); err != nil || fi.Mode().Perm()&0o100 == 0 || r.execed != slot {
 			t.Fatalf("slot = %v %v, exec = %q: a binary the owner cannot execute must be rewritten", fi, err, r.execed)
 		}
@@ -359,9 +359,9 @@ func TestHandOverToApplied(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(slot, "x"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		r := runHandOver(t, dataDir, image, "26.700", newer.pub, nil)
+		r := runHandOver(t, dataDir, image, "1.7.0", newer.pub, nil)
 		if r.err == nil || r.execed != "" || !strings.Contains(r.err.Error(), "could not be written") {
-			t.Fatalf("exec = %q err = %v, want the failure to prepare 26.800", r.execed, r.err)
+			t.Fatalf("exec = %q err = %v, want the failure to prepare 1.8.0", r.execed, r.err)
 		}
 	})
 
@@ -371,14 +371,14 @@ func TestHandOverToApplied(t *testing.T) {
 		if err := os.WriteFile(candidate, []byte("candidate"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if r := runHandOver(t, dataDir, candidate, "26.700", newer.pub, nil); r.execed != "" || r.warned != "" {
+		if r := runHandOver(t, dataDir, candidate, "1.7.0", newer.pub, nil); r.execed != "" || r.warned != "" {
 			t.Fatalf("exec = %q warned = %q: the candidate's self-check must run the candidate", r.execed, r.warned)
 		}
 	})
 
 	t.Run("a second release replaces the first and its artifact", func(t *testing.T) {
 		dataDir, _ := setup(t, newer)
-		third := signRelease(t, priv, "26.900", []byte("applied-binary-26.900"))
+		third := signRelease(t, priv, "1.9.0", []byte("applied-binary-1.9.0"))
 		if err := recordAppliedRelease(dataDir, third.manifest, third.sig, third.archive, third.bin); err != nil {
 			t.Fatal(err)
 		}
@@ -393,7 +393,7 @@ func TestHandOverToApplied(t *testing.T) {
 
 	t.Run("a failed write of release.json leaves the previous release verifiable", func(t *testing.T) {
 		dataDir, _ := setup(t, newer)
-		third := signRelease(t, priv, "26.900", []byte("applied-binary-26.900"))
+		third := signRelease(t, priv, "1.9.0", []byte("applied-binary-1.9.0"))
 		// A directory where release.json must be renamed to makes the second write fail.
 		p := filepath.Join(dataDir, "ota", "release.json")
 		prev, _ := os.ReadFile(p)
@@ -428,9 +428,9 @@ func TestHandOverToApplied(t *testing.T) {
 
 	t.Run("a verified release that cannot start is an error, not a silent downgrade", func(t *testing.T) {
 		dataDir, image := setup(t, newer)
-		r := runHandOver(t, dataDir, image, "26.700", newer.pub, errors.New("exec format error"))
-		if r.err == nil || !strings.Contains(r.err.Error(), "26.800") {
-			t.Fatalf("err = %v, want the failure to start 26.800", r.err)
+		r := runHandOver(t, dataDir, image, "1.7.0", newer.pub, errors.New("exec format error"))
+		if r.err == nil || !strings.Contains(r.err.Error(), "1.8.0") {
+			t.Fatalf("err = %v, want the failure to start 1.8.0", r.err)
 		}
 	})
 }
@@ -440,7 +440,7 @@ func TestHandOverToApplied(t *testing.T) {
 // binary the stored evidence verifies to and that release is at least as new as the image.
 func TestAppliedProbeTarget(t *testing.T) {
 	priv := newSigningKey(t)
-	rel := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+	rel := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 
 	cases := []struct {
 		name     string
@@ -449,19 +449,19 @@ func TestAppliedProbeTarget(t *testing.T) {
 		prepare  func(t *testing.T, dataDir string)
 		wantSlot bool
 	}{
-		{"a verified slot at least as new as the image", "26.700", rel.pub, nil, true},
-		{"a verified slot at the image's own version", "26.800", rel.pub, nil, true},
-		{"a slot that is not the verified binary was planted", "26.700", rel.pub, func(t *testing.T, dataDir string) {
+		{"a verified slot at least as new as the image", "1.7.0", rel.pub, nil, true},
+		{"a verified slot at the image's own version", "1.8.0", rel.pub, nil, true},
+		{"a slot that is not the verified binary was planted", "1.7.0", rel.pub, func(t *testing.T, dataDir string) {
 			if err := os.WriteFile(appliedBinaryPath(dataDir), []byte("planted"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}, false},
-		{"a slot without the exec bit is not the verified binary", "26.700", rel.pub, func(t *testing.T, dataDir string) {
+		{"a slot without the exec bit is not the verified binary", "1.7.0", rel.pub, func(t *testing.T, dataDir string) {
 			if err := os.Chmod(appliedBinaryPath(dataDir), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}, false},
-		{"a symlink to the verified bytes is not the slot", "26.700", rel.pub, func(t *testing.T, dataDir string) {
+		{"a symlink to the verified bytes is not the slot", "1.7.0", rel.pub, func(t *testing.T, dataDir string) {
 			slot := appliedBinaryPath(dataDir)
 			elsewhere := filepath.Join(t.TempDir(), "copy")
 			if err := os.Rename(slot, elsewhere); err != nil {
@@ -471,15 +471,15 @@ func TestAppliedProbeTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, false},
-		{"a missing slot has nothing to probe", "26.700", rel.pub, func(t *testing.T, dataDir string) {
+		{"a missing slot has nothing to probe", "1.7.0", rel.pub, func(t *testing.T, dataDir string) {
 			if err := os.Remove(appliedBinaryPath(dataDir)); err != nil {
 				t.Fatal(err)
 			}
 		}, false},
-		{"a release older than the image is stale", "26.900", rel.pub, nil, false},
+		{"a release older than the image is stale", "1.9.0", rel.pub, nil, false},
 		{"an image with no version ignores the volume, as the hand-over does", "dev", rel.pub, nil, false},
-		{"evidence another key signed is not trusted", "26.700", newSigningKey(t).Public().(ed25519.PublicKey), nil, false},
-		{"no evidence at all", "26.700", rel.pub, func(t *testing.T, dataDir string) {
+		{"evidence another key signed is not trusted", "1.7.0", newSigningKey(t).Public().(ed25519.PublicKey), nil, false},
+		{"no evidence at all", "1.7.0", rel.pub, func(t *testing.T, dataDir string) {
 			if err := os.Remove(filepath.Join(dataDir, "ota", "release.json")); err != nil {
 				t.Fatal(err)
 			}
@@ -520,7 +520,7 @@ func TestAppliedProbeTarget(t *testing.T) {
 func TestHandOverHealsAPlantedSlot(t *testing.T) {
 	isolateTemp(t)
 	priv := newSigningKey(t)
-	rel := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+	rel := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 	dataDir := t.TempDir()
 	image := filepath.Join(t.TempDir(), "olivares")
 	if err := os.WriteFile(image, []byte("image-binary"), 0o755); err != nil {
@@ -533,7 +533,7 @@ func TestHandOverHealsAPlantedSlot(t *testing.T) {
 	if err := os.WriteFile(slot, []byte("planted"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := runHandOver(t, dataDir, image, "26.700", rel.pub, nil)
+	r := runHandOver(t, dataDir, image, "1.7.0", rel.pub, nil)
 	fi, _ := os.Stat(slot)
 	if got, _ := os.ReadFile(slot); r.execed != slot || !bytes.Equal(got, rel.bin) || fi.Mode().Perm() != 0o755 {
 		t.Fatalf("exec = %q, slot = %q %v: the planted file must be replaced by the verified binary, mode 0755", r.execed, got, fi.Mode())
@@ -545,7 +545,7 @@ func TestHandOverHealsAPlantedSlot(t *testing.T) {
 func TestHandOverRefusesADigestThatIsNotTheArtifacts(t *testing.T) {
 	isolateTemp(t)
 	priv := newSigningKey(t)
-	rel := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+	rel := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 	dataDir := t.TempDir()
 	image := filepath.Join(t.TempDir(), "olivares")
 	if err := os.WriteFile(image, []byte("image-binary"), 0o755); err != nil {
@@ -555,7 +555,7 @@ func TestHandOverRefusesADigestThatIsNotTheArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	editEvidence(t, dataDir, func(ev *appliedEvidence) { ev.BinarySHA256 = sha256hex([]byte("another binary")) })
-	r := runHandOver(t, dataDir, image, "26.700", rel.pub, nil)
+	r := runHandOver(t, dataDir, image, "1.7.0", rel.pub, nil)
 	if r.execed != "" || !strings.Contains(r.warned, "recorded") {
 		t.Fatalf("exec = %q warned = %q, want the release ignored for a digest that is not the artifact's", r.execed, r.warned)
 	}
@@ -571,7 +571,8 @@ func TestHandOverOrdersVersionsNumerically(t *testing.T) {
 	}{
 		{"0.10", "0.9", true},
 		{"0.9", "0.10", false},
-		{"1.0", "0.10", true},
+		{"1.0.0", "0.10", true},
+		{"1.0.1", "1.0.0", true},
 	} {
 		t.Run(tc.applied+" over "+tc.image, func(t *testing.T) {
 			rel := signRelease(t, priv, tc.applied, []byte("applied-binary-"+tc.applied))
@@ -596,7 +597,7 @@ func TestHandOverOrdersVersionsNumerically(t *testing.T) {
 func TestHandOverNewerImageReadsNoArtifact(t *testing.T) {
 	isolateTemp(t)
 	priv := newSigningKey(t)
-	old := signRelease(t, priv, "26.600", []byte("applied-binary-26.600"))
+	old := signRelease(t, priv, "1.6.0", []byte("applied-binary-1.6.0"))
 	dataDir := t.TempDir()
 	image := filepath.Join(t.TempDir(), "olivares")
 	if err := os.WriteFile(image, []byte("image-binary"), 0o755); err != nil {
@@ -611,8 +612,8 @@ func TestHandOverNewerImageReadsNoArtifact(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r := runHandOver(t, dataDir, image, "26.700", old.pub, nil)
-	if r.execed != "" || r.warned != "" || !strings.Contains(r.notice, "26.600") {
+	r := runHandOver(t, dataDir, image, "1.7.0", old.pub, nil)
+	if r.execed != "" || r.warned != "" || !strings.Contains(r.notice, "1.6.0") {
 		t.Fatalf("exec = %q warned = %q notice = %q, want the image to run with the newer-image notice only", r.execed, r.warned, r.notice)
 	}
 }
@@ -622,7 +623,7 @@ func TestHandOverNewerImageReadsNoArtifact(t *testing.T) {
 func TestHandOver(t *testing.T) {
 	isolateTemp(t)
 	priv := newSigningKey(t)
-	rel := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+	rel := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 	dataDir := t.TempDir()
 	image := filepath.Join(t.TempDir(), "olivares")
 	if err := os.WriteFile(image, []byte("image-binary"), 0o755); err != nil {
@@ -646,25 +647,25 @@ func TestHandOver(t *testing.T) {
 	}
 
 	t.Run("the engine starts the applied release and says so", func(t *testing.T) {
-		code, out, execed := run(t, "26.700", "serve", nil)
-		if code != 0 || execed != slot || !strings.Contains(out, "starting the applied release 26.800") {
+		code, out, execed := run(t, "1.7.0", "serve", nil)
+		if code != 0 || execed != slot || !strings.Contains(out, "starting the applied release 1.8.0") {
 			t.Fatalf("code = %d exec = %q stderr = %q", code, execed, out)
 		}
 	})
 	t.Run("a command hands over silently", func(t *testing.T) {
-		code, out, execed := run(t, "26.700", "version", nil)
+		code, out, execed := run(t, "1.7.0", "version", nil)
 		if code != 0 || execed != slot || out != "" {
 			t.Fatalf("code = %d exec = %q stderr = %q, want a silent hand-over", code, execed, out)
 		}
 	})
 	t.Run("a release the engine cannot start stops the engine", func(t *testing.T) {
-		code, out, _ := run(t, "26.700", "serve", errors.New("exec format error"))
+		code, out, _ := run(t, "1.7.0", "serve", errors.New("exec format error"))
 		if code != 1 || !strings.Contains(out, "could not be started") {
 			t.Fatalf("code = %d stderr = %q, want exit 1 naming the failure", code, out)
 		}
 	})
 	t.Run("the same fault does not stop any other command", func(t *testing.T) {
-		code, out, _ := run(t, "26.700", "version", errors.New("exec format error"))
+		code, out, _ := run(t, "1.7.0", "version", errors.New("exec format error"))
 		if code != 0 || !strings.Contains(out, "could not be started") {
 			t.Fatalf("code = %d stderr = %q, want the command to run on with the failure reported", code, out)
 		}
@@ -698,11 +699,101 @@ func TestHandOver(t *testing.T) {
 			}
 		}
 	})
+	t.Run("the installation's trust is installed by the image's binary, without the data volume", func(t *testing.T) {
+		// `olivares release install-trust` runs as root in a one-off container of the image to fill the
+		// trust volume: it reads no data directory, so neither the engine's private console.json nor a
+		// release applied in the volume stops it or takes its place, also through the image's entry point.
+		// Only that command line: one that merely carries the two words further on is guarded as before.
+		unreadable := t.TempDir()
+		state := filepath.Join(unreadable, consoleStateFile)
+		if err := os.WriteFile(state, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(state, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(state) })
+		trust := []string{"release", "install-trust", "--receipt", "/run/t/installed-release.json",
+			"--signature", "/run/t/installed-release.sig", "--pin", "/run/t/installed-release.pin.json"}
+		bin := "/usr/local/bin/olivares"
+		entry := []string{bin, "__cpu-floor", "x86-64-v2", containerInit, "--", bin}
+		join := func(parts ...[]string) []string {
+			var out []string
+			for _, p := range parts {
+				out = append(out, p...)
+			}
+			return out
+		}
+		runs := [][]string{
+			join([]string{bin}, trust),
+			join([]string{bin, "-o", "json"}, trust),
+			join([]string{bin, "-ojson"}, trust),
+			join([]string{bin, "--output=json"}, trust),
+			join(entry, trust),
+			join(entry, []string{"--output", "json"}, trust),
+			join([]string{"olivares", "__cpu-floor", "x86-64-v2", containerInit, "--", image}, trust),
+		}
+		guarded := [][]string{
+			join([]string{bin, "session", "start"}, trust),
+			join([]string{bin, "help"}, trust),
+			join([]string{bin, "--config", "/etc/x.yml"}, trust),
+			join([]string{bin, "--"}, trust),
+			join([]string{bin, "-o"}, trust),
+			join([]string{bin, "release", "status", "install-trust"}),
+			join([]string{bin, "__cpu-floor", "x86-64-v2", "/bin/sh", "-c", "id", "--"}, trust),
+			join([]string{bin, "__cpu-floor", "x86-64-v2", containerInit, "--", "/bin/sh"}, trust),
+			join([]string{bin, "__cpu-floor", "x86-64-v2", "/bin/sh", "--", bin}, trust),
+			join([]string{bin, "__cpu-floor", "-x", containerInit, "--", bin}, trust),
+			join([]string{bin, "__cpu-floor", "x86-64-v2", containerInit, bin}, trust),
+			join([]string{bin, "__cpu-floor", "x86-64-v2", containerInit, "--", bin, "session", "start"}, trust),
+		}
+		for _, args := range runs {
+			if !installsTrust(args, image) {
+				t.Errorf("%q runs release install-trust", args)
+			}
+		}
+		for _, args := range guarded {
+			if installsTrust(args, image) {
+				t.Errorf("%q is not release install-trust: it must be guarded", args)
+			}
+		}
+		for _, dir := range []string{unreadable, dataDir} {
+			t.Setenv("OLIVARES_DATA_DIR", dir)
+			for _, args := range runs {
+				var out bytes.Buffer
+				code := handOver(args, image, rel.pub, &out, func(p string) error {
+					t.Errorf("%v: handed over to %q", args, p)
+					return nil
+				})
+				if code != 0 || out.Len() != 0 {
+					t.Errorf("%v with data directory %s: code = %d stderr = %q, want the image's binary to run it", args, dir, code, out.String())
+				}
+			}
+		}
+		// The guarded command lines still meet the volume: refused where this user cannot read it, and the
+		// applied release read where it can (this test binary carries no version, so it says so).
+		for _, args := range guarded {
+			if os.Geteuid() != 0 {
+				t.Setenv("OLIVARES_DATA_DIR", unreadable)
+				var out bytes.Buffer
+				if code := handOver(args, image, rel.pub, &out, func(string) error { return nil }); code != 1 ||
+					!strings.Contains(out.String(), "it belongs to another user") {
+					t.Errorf("%v: code = %d stderr = %q, want the refusal of a volume it cannot read", args, code, out.String())
+				}
+			}
+			t.Setenv("OLIVARES_DATA_DIR", dataDir)
+			var out bytes.Buffer
+			handOver(args, image, rel.pub, &out, func(string) error { return nil })
+			if !strings.Contains(out.String(), "applied release") {
+				t.Errorf("%v: stderr = %q, want the applied release read as for any command", args, out.String())
+			}
+		}
+	})
 	t.Run("a newer image says so to the engine only", func(t *testing.T) {
-		if _, out, execed := run(t, "26.900", "serve", nil); execed != "" || !strings.Contains(out, "newer than the applied release") {
+		if _, out, execed := run(t, "1.9.0", "serve", nil); execed != "" || !strings.Contains(out, "newer than the applied release") {
 			t.Fatalf("serve: exec = %q stderr = %q", execed, out)
 		}
-		if _, out, execed := run(t, "26.900", "version", nil); execed != "" || out != "" {
+		if _, out, execed := run(t, "1.9.0", "version", nil); execed != "" || out != "" {
 			t.Fatalf("version: exec = %q stderr = %q, want silence", execed, out)
 		}
 	})
@@ -723,7 +814,7 @@ func TestHandOver(t *testing.T) {
 func TestHandOverRelativeDataDirDoesNotLoop(t *testing.T) {
 	isolateTemp(t)
 	priv := newSigningKey(t)
-	rel := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+	rel := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 	base := t.TempDir()
 	dataDir := filepath.Join(base, "data")
 	if err := recordAppliedRelease(dataDir, rel.manifest, rel.sig, rel.archive, rel.bin); err != nil {
@@ -735,7 +826,7 @@ func TestHandOverRelativeDataDirDoesNotLoop(t *testing.T) {
 	}
 	t.Chdir(base)
 	old := version
-	version = "26.700" // stamped older than the manifest, as a binary can be: only the guard stops it
+	version = "1.7.0" // stamped older than the manifest, as a binary can be: only the guard stops it
 	t.Cleanup(func() { version = old })
 	var out bytes.Buffer
 	code := handOver([]string{slot, "serve", "--data-dir", "data"}, slot, rel.pub, &out, func(p string) error {
@@ -756,13 +847,13 @@ func TestAppliedNote(t *testing.T) {
 		pub                      ed25519.PublicKey
 		imageVer, appliedVer, in string
 	}{
-		{"a release verified with another key is not started", other, "26.700", "26.800", "not the key embedded"},
-		{"an image with no version runs itself", embedded, "dev", "26.800", "carries no version"},
-		{"a release older than the image is not started", embedded, "26.900", "26.800", "older than the image (26.900)"},
+		{"a release verified with another key is not started", other, "1.7.0", "1.8.0", "not the key embedded"},
+		{"an image with no version runs itself", embedded, "dev", "1.8.0", "carries no version"},
+		{"a release older than the image is not started", embedded, "1.9.0", "1.8.0", "older than the image (1.9.0)"},
 		{"ordered as numbers, 0.9 is older than 0.10", embedded, "0.10", "0.9", "older than the image (0.10)"},
-		{"a release newer than the image is kept", embedded, "26.700", "26.800", "kept:"},
-		{"the same version is kept", embedded, "26.800", "26.800", "kept:"},
-		{"the applied binary cannot order itself against an image it cannot see", embedded, "", "26.100", "kept:"},
+		{"a release newer than the image is kept", embedded, "1.7.0", "1.8.0", "kept:"},
+		{"the same version is kept", embedded, "1.8.0", "1.8.0", "kept:"},
+		{"the applied binary cannot order itself against an image it cannot see", embedded, "", "1.100.0", "kept:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := appliedNote(tc.pub, embedded, tc.imageVer, tc.appliedVer, "/data/ota/olivares", "--pubkey")
@@ -819,7 +910,7 @@ func TestHandOverRefusesOversizedEvidence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateTemp(t)
 			priv := newSigningKey(t)
-			rel := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+			rel := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 			dataDir := t.TempDir()
 			image := filepath.Join(t.TempDir(), "olivares")
 			if err := os.WriteFile(image, []byte("image-binary"), 0o755); err != nil {
@@ -831,7 +922,7 @@ func TestHandOverRefusesOversizedEvidence(t *testing.T) {
 			if err := os.Truncate(tc.path(dataDir), tc.size); err != nil { // sparse: no disk or memory is spent
 				t.Fatal(err)
 			}
-			r := runHandOver(t, dataDir, image, "26.700", rel.pub, nil)
+			r := runHandOver(t, dataDir, image, "1.7.0", rel.pub, nil)
 			if r.execed != "" || !strings.Contains(r.warned, "larger than") {
 				t.Fatalf("exec = %q warned = %q, want the oversized %s refused unread", r.execed, r.warned, tc.name)
 			}
@@ -844,7 +935,7 @@ func TestHandOverRefusesOversizedEvidence(t *testing.T) {
 func TestHandOverSymlinkedDataDirDoesNotLoop(t *testing.T) {
 	isolateTemp(t)
 	priv := newSigningKey(t)
-	rel := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+	rel := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 	real := filepath.Join(t.TempDir(), "real")
 	if err := recordAppliedRelease(real, rel.manifest, rel.sig, rel.archive, rel.bin); err != nil {
 		t.Fatal(err)
@@ -858,7 +949,7 @@ func TestHandOverSymlinkedDataDirDoesNotLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := version
-	version = "26.700" // older than the manifest, as a binary can be: only the guard stops it
+	version = "1.7.0" // older than the manifest, as a binary can be: only the guard stops it
 	t.Cleanup(func() { version = old })
 	var out bytes.Buffer
 	code := handOver([]string{slot, "serve", "--data-dir", link}, slot, rel.pub, &out, func(p string) error {

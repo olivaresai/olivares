@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 // Community passkey management and generic additional-login panel slots.
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fingerprint, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SectionCard } from '@/features/_intel'
 import { Badge } from '@/components/ui/badge'
@@ -31,7 +31,17 @@ import {
   usePrivilegedMutation,
 } from '@/lib/hooks/use-privileged-mutation'
 import { ApiError } from '@/lib/api/errors'
-import { identityApi, identityKeys, isContractPending } from './api'
+import {
+  identityApi,
+  identityKeys,
+  isContractPending,
+  isRelyingPartyUnusable,
+} from './api'
+import {
+  addressCannotBeRelyingParty,
+  PasskeyAddressNotice,
+} from './passkey-address'
+import { useServerInfo } from '@/lib/hooks/use-server-info'
 import type { WebAuthnCredentialItem } from './types'
 import {
   AAL,
@@ -40,17 +50,19 @@ import {
   useAssurance,
   useStepUpSatisfied,
 } from './assurance'
-import { ContractPendingNotice } from './components'
+import { IdentitySeamNotice } from './components'
 import { AuthorityReferences } from './references'
 import {
   canEnrollPasskey,
   enrollPasskey,
+  passkeyNeedsPassword,
   RegistrationOutcomeUnknown,
 } from './enroll-passkey'
 import { useStepUpOwner } from '@/stores/step-up'
 import { useResumeGuard } from '@/lib/hooks/use-resume-guard'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { useOfferedPanels } from '@/features/panels'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 import { defaultPasskeyName } from './passkey-name'
 
@@ -131,6 +143,13 @@ export function PasskeysManagementSection() {
 
   const [registerOpen, setRegisterOpen] = useState(false)
   const [renaming, setRenaming] = useState<WebAuthnCredentialItem | null>(null)
+  // THE STEP-UP'S POLICY, HERE TOO. At an address that cannot hold a passkey (an IP
+  // address, a bare host name), or another of the server's addresses than the one it
+  // declares, the browser refuses the ceremony before any request: the panel says
+  // where passkeys work and does not offer the click that cannot succeed.
+  const passkeyOrigin = useServerInfo().data?.passkey_origin
+  const addressUnusable = addressCannotBeRelyingParty(passkeyOrigin)
+  const addressNoticeId = useId()
   const [deleting, setDeleting] = useState<WebAuthnCredentialItem | null>(null)
 
   const credentialsQuery = useQuery({
@@ -140,6 +159,7 @@ export function PasskeysManagementSection() {
   })
 
   const deleteMutation = usePrivilegedMutation<string, void>({
+    stepUpAction: 'identity',
     mutationFn: (id) => identityApi.webauthnDelete(id),
     invalidateKeys: () => [identityKeys.webauthnCredentials(activeTenant)],
     successMessage: t('login.passkeys.deleted'),
@@ -172,7 +192,7 @@ export function PasskeysManagementSection() {
         description={t('login.passkeys.description')}
       >
         <div className="mt-3">
-          <ContractPendingNotice what={t('login.passkeySeamWhat')} />
+          <IdentitySeamNotice what={t('login.passkeySeamWhat')} />
         </div>
       </SectionCard>
     )
@@ -201,8 +221,13 @@ export function PasskeysManagementSection() {
       title={t('login.passkeys.title')}
       description={t('login.passkeys.description')}
     >
+      <PasskeyAddressNotice id={addressNoticeId} className="mt-3" />
       <div className="mt-3 flex justify-end">
-        <Button onClick={() => setRegisterOpen(true)}>
+        <Button
+          onClick={() => setRegisterOpen(true)}
+          disabled={addressUnusable}
+          aria-describedby={addressUnusable ? addressNoticeId : undefined}
+        >
           <Plus className="size-4" aria-hidden />
           {t('login.passkeys.register')}
         </Button>
@@ -219,7 +244,10 @@ export function PasskeysManagementSection() {
           icon={<Fingerprint />}
         />
       ) : (
-        <div className="mt-3 overflow-hidden rounded-lg border border-border">
+        <XScroll
+          className="mt-3 rounded-lg border border-border"
+          accessibleLabel={t('login.passkeys.title')}
+        >
           <StaticTable>
             <thead>
               <tr>
@@ -273,7 +301,7 @@ export function PasskeysManagementSection() {
               ))}
             </tbody>
           </StaticTable>
-        </div>
+        </XScroll>
       )}
 
       {/* Register dialog */}
@@ -333,6 +361,11 @@ function RegisterPasskeyForm({
 }) {
   const { t } = useTranslation(['identity', 'common'])
   const [name, setName] = useState('')
+  // A first passkey signs in on its own: a session that used no factor registers it
+  // with the password proven, sent from here.
+  const { principal } = useAuth()
+  const needsPassword = passkeyNeedsPassword(principal?.amr)
+  const [password, setPassword] = useState('')
   // An empty name is the device's: nothing here is required that has a default.
   const fallbackName = defaultPasskeyName(t)
   const [pending, setPending] = useState(false)
@@ -340,8 +373,9 @@ function RegisterPasskeyForm({
   const captureOwner = useStepUpOwner()
   const guardResume = useResumeGuard()
   const [failure, setFailure] = useState<
-    'unknown' | 'sessionExpired' | 'pending' | null
+    'unknown' | 'sessionExpired' | 'pending' | 'address' | null
   >(null)
+  const passkeyOrigin = useServerInfo().data?.passkey_origin
 
   async function handleRegister() {
     if (pending || failure === 'unknown' || failure === 'sessionExpired') return
@@ -354,8 +388,13 @@ function RegisterPasskeyForm({
     setPending(true)
     setFailure(null)
     try {
-      await enrollPasskey(name.trim() || fallbackName, attempt)
+      await enrollPasskey(
+        name.trim() || fallbackName,
+        attempt,
+        needsPassword ? password : undefined,
+      )
       attempt.dispatchGuard()
+      setPassword('')
       onRegistered()
     } catch (err) {
       if (!attempt.current()) return
@@ -369,10 +408,17 @@ function RegisterPasskeyForm({
         )
         return
       }
+      if (err instanceof ApiError && err.status === 400 && needsPassword) {
+        toast.error(t('assurance.passwordWrong'))
+        return
+      }
       if (err instanceof RegistrationOutcomeUnknown) setFailure('unknown')
       else if (err instanceof ApiError && err.isUnauthenticated)
         setFailure('sessionExpired')
       else if (isContractPending(err)) setFailure('pending')
+      // The engine cannot make a relying party of this address: a configuration
+      // state with a place to go, never «your browser may not support WebAuthn».
+      else if (isRelyingPartyUnusable(err)) setFailure('address')
       else toast.error(t('login.passkeys.registerFailed'))
     } finally {
       if (attempt.current()) setPending(false)
@@ -389,7 +435,20 @@ function RegisterPasskeyForm({
         {t('login.passkeys.registerHint')}
       </p>
       {failure === 'pending' && (
-        <ContractPendingNotice what={t('assurance.seamWhat')} />
+        <IdentitySeamNotice what={t('assurance.seamWhat')} />
+      )}
+      {failure === 'address' && (
+        <div role="alert" className="flex flex-col gap-2">
+          {/* Where passkeys work, when the server names it or the host says why not;
+           *  else the deployment's own state, as the step-up words it. */}
+          {addressCannotBeRelyingParty(passkeyOrigin) ? (
+            <PasskeyAddressNotice />
+          ) : (
+            <p className="text-body text-warning">
+              {t('assurance.relyingPartyUnusable')}
+            </p>
+          )}
+        </div>
       )}
       {(failure === 'unknown' || failure === 'sessionExpired') && (
         <p role="alert" className="text-body text-warning">
@@ -411,16 +470,32 @@ function RegisterPasskeyForm({
             placeholder={fallbackName}
           />
         </label>
+        {needsPassword && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-body font-medium">
+              {t('assurance.passwordLabel')}
+            </span>
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        )}
       </div>
       <DialogFooter>
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose} offlineOk>
           {t('common:actions.cancel')}
         </Button>
         <Button
           variant="primary"
           onClick={() => void handleRegister()}
           disabled={
-            pending || failure === 'unknown' || failure === 'sessionExpired'
+            pending ||
+            failure === 'unknown' ||
+            failure === 'sessionExpired' ||
+            (needsPassword && !password)
           }
         >
           {pending && <Spinner size="sm" aria-hidden />}
@@ -480,7 +555,7 @@ function RenamePasskeyForm({
         </label>
       </div>
       <DialogFooter>
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose} offlineOk>
           {t('common:actions.cancel')}
         </Button>
         <Button

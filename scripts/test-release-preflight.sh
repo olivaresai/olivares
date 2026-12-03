@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -43,25 +43,25 @@ check() {
 LIC="$(head -c 32 /dev/urandom | base64 -w0)" || exit 1
 OTA="$(head -c 32 /dev/urandom | base64 -w0)" || exit 1
 
-# §C.4.8 ahora comprueba IDENTIDAD, no sólo forma (scripts/check-release-anchor-identity.sh). Las
-# anclas de esta batería son aleatorias por diseño, así que se le da su propia tabla revisada de
-# juguete: la batería sigue midiendo el preflight y NO se le desactiva el gate — desactivarlo aquí
-# dejaría sin cubrir justo la ruta de producción que el gate existe para proteger.
-# ⛔ DENTRO DE $WORK, y sin `trap` propio: la línea 28 ya instala `trap cleanup EXIT HUP INT TERM`,
-# y un segundo `trap ... EXIT` NO se encadena — SUSTITUYE al primero. Mi primera versión ponía uno y
-# dejaba de correr `cleanup`, o sea filtraba el directorio de trabajo entero en cada pasada. La
-# batería seguía en 40/40 porque ninguna aserción mira la limpieza: verde por otra vía. Colgando de
-# $WORK, el `cleanup` que ya existe se lo lleva.
+# §C.4.8 now checks IDENTITY as well as shape (scripts/check-release-anchor-identity.sh).
+# This suite's anchors are deliberately random, so it gets its own reviewed test table:
+# the suite still measures the preflight with the gate enabled. Disabling it here would
+# leave the very production route the gate protects uncovered.
+# Keep it INSIDE $WORK, without its own `trap`: line 28 already installs `trap cleanup EXIT HUP INT TERM`,
+# and a second `trap ... EXIT` REPLACES the first rather than chaining. The first version added one
+# and stopped running `cleanup`, leaking the entire working directory on each run.
+# The suite still passed 40/40 because no assertion checks cleanup. Inside $WORK,
+# the existing `cleanup` removes it.
 PFTBL="$WORK/pf-anchors.md"
 {
 	printf '| Release | Domain | Public key (base64-std) | SHA-256 fingerprint | `version` prefix |\n'
 	printf '|---|---|---|---|---|\n'
-	printf '| 1.0 | license | `%s` | x | x |\n' "$LIC"
-	printf '| 1.0 | OTA | `%s` | x | x |\n' "$OTA"
+	printf '| 1.0.0 | license | `%s` | x | x |\n' "$LIC"
+	printf '| 1.0.0 | OTA | `%s` | x | x |\n' "$OTA"
 } >"$PFTBL"
-# ⛔ Y VAN DENTRO DE LA TUPLA `PROD`, no exportadas: run_pf lanza el preflight con `env -i`, que
-# borra el entorno entero. Exportarlas parece funcionar y no llega nada — medido aquí mismo: cinco
-# casos de producción en rojo con la tabla puesta y sin usar.
+# Place them INSIDE THE `PROD` TUPLE, without exporting them: run_pf invokes the preflight with
+# `env -i`, clearing the entire environment. Exporting them looks correct but passes nothing —
+# measured here: five production cases failed with the table present but unused.
 SHA="0123456789abcdef0123456789abcdef01234567"
 
 PROD=(
@@ -71,7 +71,7 @@ PROD=(
 	SOURCE_REPOSITORY_URL=https://github.com/olivaresai/olivares
 	MIRROR_IMAGE_REPO=docker.io/olivaresai/olivares
 	HOMEBREW_TAP_REPO=olivaresai/homebrew-tap
-	RELEASE_TAG=1.0
+	RELEASE_TAG=1.0.0
 	COSIGN_MODE=keyless
 	COSIGN_TLOG_UPLOAD=true
 	PUBLISH_LATEST=true
@@ -80,8 +80,8 @@ PROD=(
 	PUBLISH_OTA_STABLE=true
 	RUN_SLSA=true
 	GITHUB_REPOSITORY=olivaresai/olivares
-	GITHUB_REF=refs/tags/1.0
-	GITHUB_REF_NAME=1.0
+	GITHUB_REF=refs/tags/1.0.0
+	GITHUB_REF_NAME=1.0.0
 	GITHUB_REF_TYPE=tag
 	GITHUB_SHA="$SHA"
 	OLIVARES_LICENSE_PUBKEY="$LIC"
@@ -105,7 +105,7 @@ REH=(
 	OLIVARES_REHEARSAL_EXPECTED_REPO="$REH_ID"
 	OLIVARES_REHEARSAL_EXPECTED_OCI="ghcr.io/$REH_ID"
 	OLIVARES_REHEARSAL_EXPECTED_SOURCE="https://github.com/$REH_ID"
-	RELEASE_TAG=1.0
+	RELEASE_TAG=1.0.0
 	COSIGN_MODE=key
 	COSIGN_TLOG_UPLOAD=false
 	PUBLISH_LATEST=false
@@ -115,8 +115,8 @@ REH=(
 	RUN_SLSA=true
 	ACKNOWLEDGE_PUBLIC_SLSA_LOG=true
 	GITHUB_REPOSITORY="$REH_ID"
-	GITHUB_REF=refs/tags/1.0
-	GITHUB_REF_NAME=1.0
+	GITHUB_REF=refs/tags/1.0.0
+	GITHUB_REF_NAME=1.0.0
 	GITHUB_REF_TYPE=tag
 	GITHUB_SHA="$SHA"
 )
@@ -137,8 +137,8 @@ PRE=(
 	OLIVARES_PREPROD_EXPECTED_REPO="$PRE_ID"
 	OLIVARES_PREPROD_EXPECTED_OCI="ghcr.io/$PRE_ID"
 	OLIVARES_PREPROD_EXPECTED_SOURCE="https://github.com/$PRE_ID"
-	# The REAL tag grammar: a preprod act rehearses 1.0 itself (order 36).
-	RELEASE_TAG=1.0
+	# The REAL tag grammar: a preprod act rehearses 1.0.0 itself (order 36).
+	RELEASE_TAG=1.0.0
 	COSIGN_MODE=keyless
 	COSIGN_TLOG_UPLOAD=true
 	PUBLISH_LATEST=true
@@ -151,8 +151,8 @@ PRE=(
 	OLIVARES_OTA_PUBKEY="$OTA"
 	HOMEBREW_PREPROD_TAP_GITHUB_TOKEN=preprod-scoped-fixture-token
 	GITHUB_REPOSITORY="$PRE_ID"
-	GITHUB_REF=refs/tags/1.0
-	GITHUB_REF_NAME=1.0
+	GITHUB_REF=refs/tags/1.0.0
+	GITHUB_REF_NAME=1.0.0
 	GITHUB_REF_TYPE=tag
 	GITHUB_SHA="$SHA"
 )
@@ -192,8 +192,8 @@ grep -qx 'release_github_repo=olivaresai/olivares' "$out" &&
 	grep -qx 'release_github_owner=olivaresai' "$out" &&
 	grep -qx 'release_github_name=olivares' "$out"
 check "production outputs are exactly the reviewed tuple" "owner/name/oci/source" $?
-grep -qx 'release_version=1.0' "$out" && grep -qx 'release_tag=1.0' "$out"
-check "the tag is MAJOR.MINOR and the version output equals it" "1.0" $?
+grep -qx 'release_version=1.0.0' "$out" && grep -qx 'release_tag=1.0.0' "$out"
+check "the tag is MAJOR.MINOR.PATCH and the version output equals it" "1.0.0" $?
 grep -qx 'publish_latest=true' "$out" && grep -qx 'publish_dockerhub=auto' "$out" &&
 	grep -qx 'cosign_mode=keyless' "$out" && grep -qx 'run_slsa=true' "$out"
 check "production switches pass through validated" "latest/dockerhub/cosign/slsa" $?
@@ -238,11 +238,11 @@ run_pf prod GITHUB_REF_TYPE=branch
 [ "$rc" -ne 0 ]
 check "a branch ref is rejected" "ref_type" $?
 
-run_pf prod GITHUB_REF=refs/tags/26.801
+run_pf prod GITHUB_REF=refs/tags/1.8.1
 [ "$rc" -ne 0 ]
 check "ref and declared tag must be the same tag ref" "mismatch" $?
 
-for bad_tag in 1.0.1 26.10.2 v1.0 1.0-rc.1 v0.0.0-rehearsal.1; do
+for bad_tag in 1.0 26.10.2 v1.0.0 1.0.0-rc.1 v0.0.0-rehearsal.1; do
 	run_pf reh RELEASE_TAG="$bad_tag" GITHUB_REF="refs/tags/$bad_tag" GITHUB_REF_NAME="$bad_tag"
 	[ "$rc" -ne 0 ] && grep -q 'rehearsal tag contract' "$err" && [ ! -s "$out" ]
 	check "rehearsal refuses invalid version $bad_tag before outputs" "tag grammar" $?
@@ -254,19 +254,19 @@ check "the retired rehearsal tag is rejected in production" "tag grammar" $?
 
 # The PINNED prerelease policy (P2-03): deny-closed until widens the signing
 # identity. If this case ever needs to change, the identity regexps change WITH it.
-run_pf prod RELEASE_TAG=1.0-rc.1 GITHUB_REF=refs/tags/1.0-rc.1 GITHUB_REF_NAME=1.0-rc.1
+run_pf prod RELEASE_TAG=1.0.0-rc.1 GITHUB_REF=refs/tags/1.0.0-rc.1 GITHUB_REF_NAME=1.0.0-rc.1
 [ "$rc" -ne 0 ] && grep -q 'production tag contract' "$err"
 check "a prerelease tag is rejected in production (policy pinned)" "deny-closed" $?
 
-# Production and preproduction share the two-number contract.
+# Production and preproduction share the three-number contract.
 for profile in prod pre; do
- for tag in v1.0 1.0.1 26.10.2 1.0-rc.1 1; do
+ for tag in v1.0.0 1.0 26.10.2 1.0.0-rc.1 1; do
   run_pf "$profile" RELEASE_TAG="$tag" GITHUB_REF="refs/tags/$tag" GITHUB_REF_NAME="$tag"
   [ "$rc" -ne 0 ]
-  check "$profile rejects $tag" "MAJOR.MINOR only" $?
+  check "$profile rejects $tag" "MAJOR.MINOR.PATCH only" $?
  done
 done
-for tag in 1.0 1.10 1.299 2.0 26.13; do
+for tag in 1.0.0 1.0.1 1.10.0 1.299.0 2.0.0 24.13.0; do
  printf '| %s | license | `%s` | x | x |\n| %s | OTA | `%s` | x | x |\n' "$tag" "$LIC" "$tag" "$OTA" >>"$PFTBL"
  run_pf prod RELEASE_TAG="$tag" GITHUB_REF="refs/tags/$tag" GITHUB_REF_NAME="$tag"
  [ "$rc" -eq 0 ]
@@ -377,7 +377,7 @@ grep -q "release_github_repo=$PRE_ID" "$out" &&
 	grep -q "mirror_image_repo=ghcr.io/$PRE_ID/mirror" "$out" &&
 	grep -q "homebrew_tap_owner=${PRE_ID%%/*}" "$out" &&
 	grep -q 'homebrew_tap_name=homebrew-preprod' "$out" &&
-	grep -q 'release_version=1.0' "$out"
+	grep -q 'release_version=1.0.0' "$out"
 check "preprod outputs carry every rehearsal destination and the real version" "release/oci/mirror/tap" $?
 
 # DENY-CLOSED: without the injection there is no name to fall back to.
@@ -412,12 +412,12 @@ run_pf pre GITHUB_REPOSITORY=someone-else/other
 [ "$rc" -ne 0 ] && grep -q 'but the preprod profile targets' "$err"
 check "a preprod run whose repository is not the declared destination refuses (§C.4.2)" "self only" $?
 
-# ⛔ LA RUTA DE FIRMA ES LA MISMA QUE EN PRODUCCIÓN, Y ESO SE PRUEBA. Ensayar con otra ruta
-# de firma no ensaya la ruta: en modo clave `release.yml` no tiene material de clave con que
-# firmar, `promote-latest` verificaría keyless lo firmado con clave, y goreleaser no emitiría
-# el `.pem` que la fase 2 exige por fichero — el acto entero moriría. Estos dos casos impiden
-# que alguien "suavice" preprod a modo clave creyendo que evita una fuga que SLSA produce de
-# todas formas.
+# THE SIGNING ROUTE IS THE SAME AS PRODUCTION, AND THIS IS TESTED. Rehearsing a different
+# signing route does not exercise it: in key mode `release.yml` has no key material to sign with,
+# `promote-latest` would verify keylessly what was signed with a key, and goreleaser would not emit
+# the per-file `.pem` required by phase 2. The entire ceremony would fail. These two cases
+# prevent switching preprod to key mode in the mistaken belief that it prevents a disclosure
+# that SLSA produces anyway.
 run_pf pre COSIGN_MODE=key
 [ "$rc" -ne 0 ] && grep -q "COSIGN_MODE must be 'keyless'" "$err"
 check "preprod REFUSES key mode (it would break the very act it rehearses)" "keyless only" $?
@@ -455,13 +455,13 @@ run_pf pre OLIVARES_OTA_PUBKEY=
 [ "$rc" -ne 0 ] && grep -q 'preprod requires BOTH anchor variables' "$err"
 check "preprod with no OTA anchor refuses (§C.4.8)" "anchors required" $?
 
-# ⛔ EL CASO QUE PRUEBA LA TRAMPA DEL TERNARIO DE ACTIONS (release.yml, bloque `profile`).
-# Cuando el repositorio declara el perfil preprod pero olvida una expectativa, la variable
-# llega vacía y el ternario `cond && vars.X || 'olivaresai/olivares'` devuelve el LITERAL DE
-# PRODUCCIÓN como destino declarado. Este caso reproduce exactamente esa forma —perfil
-# preprod, expectativas vacías, destino de producción declarado— y exige que muera deny-closed
-# ANTES de que §C.4.6 o cualquier otra cosa tenga que salvarlo. Sin esta prueba, la afirmación
-# "el preflight lo caza" sería una promesa hecha en un fichero sobre el comportamiento de otro.
+# THE CASE THAT TESTS THE ACTIONS TERNARY TRAP (release.yml, `profile` block).
+# When the repository declares preprod but omits an expectation, the variable arrives
+# empty and `cond && vars.X || 'olivaresai/olivares'` returns the PRODUCTION LITERAL
+# as the declared destination. This case reproduces that exact shape: preprod profile,
+# empty expectations, and declared production destination. It must fail closed BEFORE
+# §C.4.6 or anything else has to catch it. Without this test, the claim that the preflight
+# catches it would be a promise in one file about another file's behavior.
 run_pf pre OLIVARES_PREPROD_EXPECTED_REPO= OLIVARES_PREPROD_EXPECTED_OCI= OLIVARES_PREPROD_EXPECTED_SOURCE= \
 	RELEASE_GITHUB_REPO=olivaresai/olivares OCI_IMAGE_REPO=ghcr.io/olivaresai/olivares \
 	SOURCE_REPOSITORY_URL=https://github.com/olivaresai/olivares

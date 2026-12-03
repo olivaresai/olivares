@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -250,14 +250,27 @@ export interface CreateApprovalRequest {
 /** One approval request — the APPROVAL QUEUE row. */
 export interface ApprovalDTO {
   id: string
-  /** The native provider method accepts a grant bounded to this session. */
+  /** The engine permits a session allowance for this exact action and target. */
   session_scope_allowed?: boolean
   /** The session the request belongs to (canonical id), when the engine names one. */
   session_ref?: string
   /** What will run, as the engine stored it for review (PEP; native drivers via N1):
    * the tool and the reviewed text, masked secrets as [secret <name>]. Shown verbatim;
    * absent on an engine that does not expose it yet. */
-  review?: { tool?: string; text?: string }
+  review?: {
+    tool?: string
+    text?: string
+    security_warning?: string
+    options?: { id: string; label: string }[]
+    selected_option?: string
+    /** Non-secret prompt metadata for an inline olivares_request_secret card. */
+    secret_prompt?: {
+      label: string
+      placeholder?: string
+      url?: string
+      delivery: 'secret_ref' | 'file' | (string & {})
+    }
+  }
   /** WHAT class of thing the action targets. */
   subject_kind?: string
   /** WHICH specific subject (opaque ref). */
@@ -270,6 +283,8 @@ export interface ApprovalDTO {
   launched_by?: string
   /** EFFECTIVE status: pending|approved|rejected|canceled|expired. */
   status: ApprovalStatus
+  /** The risk tier the engine derives at read: low, medium, high or critical. */
+  risk_tier?: string
   required_approvals: number
   approve_count: number
   reject_count: number
@@ -284,12 +299,34 @@ export interface ApprovalDTO {
   escalated: boolean
   /** Terminal-decision timestamp string. */
   decided_at?: string
+  /** When an approved grant ends, as its approvers chose (Business); from then it reads
+   * expired. Absent when nobody chose one. */
+  grant_expires_at?: string
   /** When the request was made (RFC 3339); absent from an engine that does not send it. */
   created_at?: string
   /** The server's answer for THIS reader: they may record a decision on the request now.
    * False on a resolved request; it does not promise the decision succeeds (a step-up or
    * a policy can still refuse it), so the decision route decides. */
   may_decide?: boolean
+  /** The people who may still decide an open request, never its requester and never
+   * anyone who decided it. Absent where the server cannot say (a reader who may not read
+   * people, a resolved request): absent is unknown, empty is nobody else. */
+  deciders?: { user_id: string; display_name?: string }[]
+  /** Who decided a resolved request, in the order they decided: on a decided-since
+   * read only. Empty when no person decided it (canceled, or expired). */
+  decided_by?: {
+    user_id: string
+    display_name?: string
+    decision: DecisionVerb | (string & {})
+    decided_at?: string
+  }[]
+  /** Set once the approved grant was spent by the caller it was for. */
+  consumed?: boolean
+  /** What the publication this request is for touches, where an approval policy asked:
+   * the class of the change and the paths that decided it (the sensitive ones, the code,
+   * or every file of a documentation-only change). Absent on any other request. */
+  change_class?: 'docs_only' | 'code' | 'sensitive' | (string & {})
+  change_paths?: string[]
 }
 
 /** A decision verb. */
@@ -301,8 +338,16 @@ export interface DecisionInput {
   decision: DecisionVerb
   /** Only for approval of a supported provider permission; omission is one use. */
   scope?: 'session'
+  /** Selected option id when approving a multi-choice provider interaction prompt. */
+  option_id?: string
+  /** Single-line secret sealed directly into the encrypted SecretStore on a
+   * session.request_secret approval; never persisted in governance or audit records. */
+  secret_value?: string
   /** Decider's note / reason (<=4096). */
   note?: string
+  /** On an approval, how long the grant lasts from this decision, in seconds (Business).
+   * The engine never lets it outlast the request's own window. */
+  expires_in_seconds?: number
 }
 
 /** One immutable, append-only decision (item of GET /approvals/{id}/decisions). */
@@ -432,17 +477,17 @@ export interface AgentRiskSignals {
   high_severity_findings?: number
   critical_severity_findings?: number
   /**
-   * ⛔ EL BARRIDO NO SIEMPRE TERMINA. Lo emite **`modules/governance/agentrisk.go`** —que es el
-   * endpoint de ESTA pantalla, no el `risk.go` de compliance, que es otro DTO con la misma
-   * semántica—: `:101-105` declara la bandera, `:204` la pone (`edgeTrunc || findTrunc`) y `:273`
-   * la mete en el mapa de señales (`signalsJSON["truncated"] = true`). «A truncated scan may have
-   * missed a critical finding», así que la clasificación es FAIL-SAFE y **nunca baja de `high`**
+   * ⛔ THE SCAN DOES NOT ALWAYS FINISH. It is emitted by **`modules/governance/agentrisk.go`** —which is the
+   * endpoint of THIS screen, not compliance's `risk.go`, which is another DTO with the same
+   * semantics—: `:101-105` declares the flag, `:204` sets it (`edgeTrunc || findTrunc`) and `:273`
+   * puts it in the signals map (`signalsJSON["truncated"] = true`). «A truncated scan may have
+   * missed a critical finding», so the classification is FAIL-SAFE and **never goes below `high`**
    * (`:145-148`).
    *
-   * ⇒ Un nivel `high` puesto POR EL TRUNCADO y uno puesto por un hallazgo crítico observado son
-   * la misma etiqueta y **piden acciones opuestas**: repetir la clasificación con más presupuesto,
-   * o investigar al agente. Sin este campo la consola no podía distinguirlos, y el operador veía
-   * «riesgo alto» con CERO hallazgos y ninguna explicación.
+   * ⇒ A `high` level set BY THE TRUNCATION and one set by an observed critical finding are
+   * the same label and **call for opposite actions**: repeat the classification with more budget,
+   * or investigate the agent. Without this field the console could not tell them apart, and the operator saw
+   * «high risk» with ZERO findings and no explanation.
    */
   truncated?: boolean
   scheduled?: boolean
@@ -711,161 +756,21 @@ export interface UpdateRoutinePolicyInput {
   blocked_environments?: string[] | null
 }
 
-/* -------------------------------------------------------------------------- */
-/* AgentCore Cedar export (engine · console)                        */
-/* -------------------------------------------------------------------------- */
-
-/**
- * ⛔ THE TWO RESPONSES ON THIS SURFACE DO NOT SHARE A NAMING CONVENTION, and the
- * mismatch is silent: `plan` marshals `agentcore.ExportPlan` DIRECTLY
- * (agentcoreexport.go:159 `writeJSON(w, 200, plan)`), and that struct carries NO
- * json tags (exportplan.go:24-34), so Go emits the Go field names verbatim —
- * `PlanHash`, `EngineID`, `Creates`. `apply` and `pending` go through hand-written
- * DTOs that DO have tags (agentcoreexport.go:105-122), so they are snake_case —
- * `plan_hash`, `approval_ref`.
+/** The body of `POST /v1/m/governance/agents` (`agentidentity.go:32`).
  *
- * Measured, not inferred, by marshalling both on 2026-08-11:
- *   PLAN    {"PlanHash":"H","EngineID":"E","Tenant":"T","Creates":[…],"Updates":null,…}
- *   APPLY   {"plan_hash":"H","results":[{"name":…,"op":…,"status":…,"error":…}]}
- *   PENDING {"status":"pending","approval_ref":"ref","plan_hash":"H"}
- *
- * Writing `plan_hash` for the PLAN response is the defect this comment exists to
- * prevent: it reads `undefined`, the console then posts an empty hash, and the
- * engine 400s — the operator sees "plan_hash is required" for a plan they are
- * looking at. Mirror each half as the engine actually emits it.
- *
- * The slices are `null`, not `[]`, when empty: ExportPlan has no `omitempty` and
- * a nil Go slice marshals to `null`. Every consumer must treat them as nullable.
- */
-export type AgentCoreEnforcementMode = 'ACTIVE' | 'LOG_ONLY'
-
-/** The operator's mode choice. `default` sends NO field, so the engine keeps the
- *  tenant's configured mode (agentcoreexport.go:224-227). */
-export type AgentCoreModeChoice = 'default' | AgentCoreEnforcementMode
-
-export type AgentCoreExportOp = 'create' | 'update' | 'delete'
-
-/** agentcore.PlannedChange (exportplan.go:37-46) — PascalCase on the wire. */
-export interface AgentCorePlannedChange {
-  Op: AgentCoreExportOp
-  Name: string
-  PolicyID: string
-  Statement: string
-  Description: string
-  EnforcementMode: string
-  /** The mode the REMOTE policy carries today; "" for a create. */
-  RemoteEnforcementMode: string
-  RemoteFingerprint: string
-}
-
-/** agentcore.ExportItem (export.go:61-74) — PascalCase on the wire. */
-export interface AgentCoreExportItem {
-  Kind: string
-  Tenant: string
-  SubjectKind: string
-  SubjectRef: string
-  ScopeKind: string
-  Workspace: string
-  Effect: string
-  Perms: string[] | null
-  Models: string[] | null
-  Sources: string[] | null
-  Surfaces: string[] | null
-  Access: string
-}
-
-/**
- * agentcore.UnsupportedItem (export.go:110-115). The engine's own words:
- * "It is never silently dropped." An Olivares row that could not be projected
- * onto AgentCore is NOT part of the export, so a console that hides this bucket
- * tells the operator their policy reached AWS when it did not.
- */
-export interface AgentCoreUnsupportedItem {
-  Item: AgentCoreExportItem
-  Reason: string
-}
-
-/** agentcore.ExportPlan (exportplan.go:24-34) — PascalCase, nullable slices. */
-export interface AgentCoreExportPlan {
-  PlanHash: string
-  EngineID: string
-  Tenant: string
-  Creates: AgentCorePlannedChange[] | null
-  Updates: AgentCorePlannedChange[] | null
-  Deletes: AgentCorePlannedChange[] | null
-  /** Names already in the desired state remotely. */
-  Unchanged: string[] | null
-  /** Remote policies this export does not own and will not touch. */
-  Unmanaged: string[] | null
-  Unsupported: AgentCoreUnsupportedItem[] | null
-}
-
-/** agentCoreExportResultDTO (agentcoreexport.go:116-122) — snake_case. */
-export interface AgentCoreExportResultDTO {
-  name: string
-  op: AgentCoreExportOp
-  status: string
-  status_reasons?: string[]
-  /** Set ONLY for the items that failed. Its presence is the failure signal —
-   *  the HTTP status is 200 either way (agentcoreexport.go:204-208). */
-  error?: string
-}
-
-/** agentCoreExportApplyDTO (agentcoreexport.go:111-114) — snake_case. */
-export interface AgentCoreExportApplyDTO {
-  plan_hash: string
-  results: AgentCoreExportResultDTO[] | null
-}
-
-/** agentCoreExportPendingDTO (agentcoreexport.go:105-109) — snake_case, 202. */
-export interface AgentCoreExportPendingDTO {
-  status: string
-  approval_ref: string
-  plan_hash: string
-}
-
-/** Body of POST /agentcore-export/apply (agentCoreExportApplyBody, :100-103). */
-export interface AgentCoreExportApplyInput {
-  plan_hash: string
-  enforcement_mode?: AgentCoreEnforcementMode
-}
-
-/**
- * ⛔ THE APPLY ROUTE HAS THREE 2xx OUTCOMES AND ONLY ONE OF THEM IS "IT WORKED".
- * The status alone does not separate them, so neither does `http.post`, which
- * discards it — hence `postWithMeta` and this union (the shape console/api.ts
- * already uses for the sourcescope 200-vs-202 pair, bindingApplyResult:1025).
- *
- *  - `applied` — 200 and EVERY result carries no `error`.
- *  - `partial` — 200 and at least one result carries an `error`. The engine
- *    attempts the remaining writes after a failure and still answers 200
- *    (exporter.go:383-386 returns the results WITH an ExportApplyError, which
- *    agentcoreexport.go:204-208 renders as 200). Reporting this as success would
- *    tell an operator that Cedar policies reached AWS when some did not.
- *  - `pending` — 202: the governance gate has NOT approved the write yet. It is
- *    neither a success nor a failure, and painting it as either is the lost
- *    third response this repository pays for most often.
- */
-export type AgentCoreApplyOutcome =
-  | { kind: 'applied'; planHash: string; results: AgentCoreExportResultDTO[] }
-  | { kind: 'partial'; planHash: string; results: AgentCoreExportResultDTO[] }
-  | { kind: 'pending'; planHash: string; approvalRef: string; status: string }
-
-/** El cuerpo de `POST /v1/m/governance/agents` (`agentidentity.go:32`).
- *
- *  ⛔ `sponsor_ref` es OBLIGATORIO y deny-closed —«a sponsor is mandatory for agent
- *  identities»—, y el motor además exige que ese patrocinador (a) esté en el roster y
- *  (b) sea una identidad HUMANA. Un formulario que lo trate como opcional no relaja nada:
- *  sólo mueve el rechazo al servidor y se lo enseña al operador como un error. */
+ *  ⛔ `sponsor_ref` is MANDATORY and deny-closed —«a sponsor is mandatory for agent
+ *  identities»—, and the engine also demands that this sponsor (a) be in the roster and
+ *  (b) be a HUMAN identity. A form that treats it as optional relaxes nothing:
+ *  it only moves the rejection to the server and shows it to the operator as an error. */
 export interface AgentRegistrationInput {
   identity_ref: string
   sponsor_ref: string
   source?: string
-  /** low | medium | high | critical. Opcional; el motor lo pasa a minúsculas. */
+  /** low | medium | high | critical. Optional; the engine lowercases it. */
   criticality?: string
 }
 
-/** Las cuatro criticidades que el motor acepta (`validRiskTier`). */
+/** The four criticalities the engine accepts (`validRiskTier`). */
 export const AGENT_CRITICALITIES = [
   'low',
   'medium',
@@ -873,45 +778,45 @@ export const AGENT_CRITICALITIES = [
   'critical',
 ] as const
 
-/** El resultado de registrar.
+/** The result of registering.
  *
- *  ⛔ EL MOTOR NO DEVUELVE CUERPO: contesta **201** si creó una fila nueva y **200** si
- *  PROMOVIÓ una identidad que ya existía (`WriteHeader`, sin JSON). La distinción viaja sólo
- *  en el código, así que la llamada usa `postWithMeta` — leer el cuerpo daría `undefined` y
- *  decir «creado» ante una promoción sería mentir sobre lo que pasó. */
+ *  ⛔ THE ENGINE RETURNS NO BODY: it answers **201** if it created a new row and **200** if it
+ *  PROMOTED an identity that already existed (`WriteHeader`, no JSON). The distinction travels only
+ *  in the code, so the call uses `postWithMeta` — reading the body would give `undefined` and
+ *  saying «created» on a promotion would lie about what happened. */
 export interface AgentRegistrationOutcome {
   promoted: boolean
 }
 
-/** Un estándar emergente de identidad de agente, del registro «design-toward»
+/** An emerging agent-identity standard, from the «design-toward» registry
  *  (`modules/governance/emerging.go`).
  *
- *  ⛔ CADA CAMPO ESTÁ AQUÍ PARA NO PROMETER DE MÁS. `seam` nombra dónde encajaría en ESTE
- *  código —no dónde está—, y `caveat` es la nota de honestidad que dice por qué se rastrea y
- *  no se implementa. Una pantalla que muestre `name` y `status` sin `caveat` convierte un
- *  registro de seguimiento en un catálogo de soporte. */
+ *  ⛔ EACH FIELD IS HERE SO AS NOT TO OVER-PROMISE. `seam` names where it would fit in THIS
+ *  code —not where it is— and `caveat` is the honesty note that says why it is tracked and
+ *  not implemented. A screen that shows `name` and `status` without `caveat` turns a
+ *  tracking registry into a support catalog. */
 export interface EmergingStandard {
   key: string
   name: string
   body: string
   spec: string
-  /** La revisión verificada al documentarla. SE MUEVE: por eso viaja junto a `verified_at`. */
+  /** The revision verified when documenting it. IT MOVES: that is why it travels together with `verified_at`. */
   revision: string
   status: string
-  /** El punto de integración FUTURO en este código. Nombrado, no cableado. */
+  /** The FUTURE integration point in this code. Named, not wired. */
   seam: string
-  /** Por qué está rastreado y no implementado. Se muestra siempre. */
+  /** Why it is tracked and not implemented. Always shown. */
   caveat: string
   verified_at: string
-  /** URL de la fuente primaria. */
+  /** URL of the primary source. */
   authority: string
 }
 
-/** La respuesta de `GET /v1/m/governance/emerging-identity-standards`.
+/** The response of `GET /v1/m/governance/emerging-identity-standards`.
  *
- *  `verified_at` es DELIBERADAMENTE GRUESO (mes, no día): el motor lo dice en su propio
- *  comentario — «el asunto es que las revisiones se mueven». Se muestra tal cual, sin
- *  formatearlo como una fecha exacta que no es. */
+ *  `verified_at` is DELIBERATELY COARSE (month, not day): the engine says so in its own
+ *  comment — «the point is that revisions move». It is shown as is, without
+ *  formatting it as an exact date that it is not. */
 export interface EmergingStandardsResponse {
   standards: EmergingStandard[]
   verified_at: string
@@ -930,7 +835,7 @@ export interface SharedVaultInput {
   name: string
 }
 
-export type VaultSubjectKind = 'user' | 'group'
+export type VaultSubjectKind = 'user' | 'group' | 'department'
 export type VaultRole = 'viewer' | 'editor' | 'owner'
 
 /** Who a vault is shared with: the body of a revoke (`DELETE .../shares`). */
@@ -945,3 +850,31 @@ export interface VaultShareDTO extends VaultShareRef {
 }
 
 export type VaultShareInput = VaultShareRef & { role: VaultRole }
+
+/** Who a secret that agents use is granted to: the body of a grant and of its removal
+ * (`PUT` and `DELETE /v1/m/governance/session-secrets/{id}/grants`). A group is Business. */
+export interface SessionSecretSubject {
+  /** A person, a group, or a department by its own id (Olivares AI Business). */
+  subject_kind: 'user' | 'group' | 'department'
+  subject_ref: string
+}
+
+/** A secret that agents use (`/v1/m/governance/session-secrets`): its name in the
+ * organization's store, the variable it declares and the one HTTPS address where it is
+ * used (`""` when it has none: it cannot be granted). Never a value. Only an administrator
+ * of these secrets is sent `grants`. */
+export interface SessionSecretDTO {
+  id: string
+  secret: string
+  env: string
+  host: string
+  grants?: SessionSecretSubject[]
+}
+
+/** The body of a registration (`PUT /v1/m/governance/session-secrets`). `host` is
+ * `https://<host>` or `https://<host>:<port>`; a registration with none is refused. */
+export interface SessionSecretInput {
+  secret: string
+  env: string
+  host: string
+}

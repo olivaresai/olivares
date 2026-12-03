@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"time"
@@ -71,7 +72,16 @@ func ensureAppendOnlyScopeTable(ctx context.Context, ownerDB dialect.Execer, dia
 	if dia.Name() != store.EnginePostgres {
 		return nil
 	}
-	return migrate.Apply(ctx, ownerDB, dia, "schema_migrations_appendonly_scope", []migrate.Migration{{
+	return migrate.ApplyBatch(ctx, ownerDB, dia, "schema_migrations_appendonly_scope", []migrate.Migration{{
+		Version: 1, Name: "appendonly_scope", Stmts: []string{appendOnlyScopeDDL},
+	}})
+}
+
+func ensureAppendOnlyScopeTableTx(ctx context.Context, tx *sql.Tx, dia dialect.Dialect) error {
+	if dia.Name() != store.EnginePostgres {
+		return nil
+	}
+	return migrate.ApplyTx(ctx, tx, dia, "schema_migrations_appendonly_scope", []migrate.Migration{{
 		Version: 1, Name: "appendonly_scope", Stmts: []string{appendOnlyScopeDDL},
 	}})
 }
@@ -117,7 +127,7 @@ func readAppendOnlyScopeInventory(ctx context.Context, db dialect.Querier, dia d
 //
 // It runs on the OWNER pool because it writes, and inside the migration lock because that
 // is the only place a boot may.
-func admitToAppendOnlyScope(ctx context.Context, ownerDB dialect.Execer, dia dialect.Dialect, discovered []string) error {
+func admitToAppendOnlyScope(ctx context.Context, ownerDB dialect.Querier, dia dialect.Dialect, discovered []string) error {
 	if dia.Name() != store.EnginePostgres {
 		return nil
 	}

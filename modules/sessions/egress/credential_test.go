@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -58,7 +58,7 @@ func proxyClient(t *testing.T, p *proxy) *http.Client {
 	}
 	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy"}), TLSClientConfig: &tls.Config{RootCAs: roots},
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+			return dialSessionProxy(ctx, p.socket, p.key)
 		}}
 	t.Cleanup(transport.CloseIdleConnections)
 	return &http.Client{Transport: transport, Timeout: 5 * time.Second}
@@ -277,7 +277,7 @@ func TestRefusalIsReportedAgainUntilItIsKept(t *testing.T) {
 		return nil
 	}, told: map[Refusal]bool{}}
 	for i := 0; i < 4; i++ {
-		g.refuse("api.example", "X-Api-Key")
+		g.refuse("api.example", "X-Api-Key", false)
 	}
 	if calls != 2 {
 		t.Fatalf("reported %d times, want 2 (one lost, one kept)", calls)

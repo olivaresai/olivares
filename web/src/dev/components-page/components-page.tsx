@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -47,7 +47,7 @@ export type PageView = 'states' | 'primitives'
 
 const noop = () => undefined
 
-function Card({
+function StateCard({
   id,
   icon,
   name,
@@ -89,16 +89,16 @@ const STALE_GLYPHS: Status[] = ['working', 'needs-you', 'done']
 
 function StatesBoard({ d }: { d: DemoText }) {
   return (
-    <div className="grid grid-cols-1 gap-3 min-[761px]:grid-cols-2 min-[1101px]:grid-cols-4">
-      <Card
+    <div className="grid grid-cols-1 gap-3 min-[761px]:grid-cols-2 min-[1181px]:grid-cols-4">
+      <StateCard
         id="s1"
         icon={<RunningRing />}
         name={d.names.loading}
         code="loading"
       >
         <StateBlock state="loading" label={d.loadingLabel} />
-      </Card>
-      <Card id="s2" icon={<Rows3 />} name={d.names.empty} code="empty">
+      </StateCard>
+      <StateCard id="s2" icon={<Rows3 />} name={d.names.empty} code="empty">
         <StateBlock
           state="empty"
           className="flex-1"
@@ -112,8 +112,13 @@ function StatesBoard({ d }: { d: DemoText }) {
             </Button>
           }
         />
-      </Card>
-      <Card id="s3" icon={<Filter />} name={d.names.filtered} code="filtered">
+      </StateCard>
+      <StateCard
+        id="s3"
+        icon={<Filter />}
+        name={d.names.filtered}
+        code="filtered"
+      >
         <StateBlock
           state="filtered"
           className="flex-1"
@@ -122,8 +127,8 @@ function StatesBoard({ d }: { d: DemoText }) {
           hiddenCount={12}
           onClear={noop}
         />
-      </Card>
-      <Card
+      </StateCard>
+      <StateCard
         id="s4"
         icon={<CircleX className="text-bad" />}
         name={d.names.error}
@@ -137,8 +142,8 @@ function StatesBoard({ d }: { d: DemoText }) {
           onRetry={noop}
           onOpenDiagnostics={noop}
         />
-      </Card>
-      <Card
+      </StateCard>
+      <StateCard
         id="s5"
         icon={<Clock className="text-warn" />}
         name={d.names.stale}
@@ -163,8 +168,13 @@ function StatesBoard({ d }: { d: DemoText }) {
             ))}
           </ul>
         </StateBlock>
-      </Card>
-      <Card id="s6" icon={<Lock />} name={d.names.disabled} code="disabled">
+      </StateCard>
+      <StateCard
+        id="s6"
+        icon={<Lock />}
+        name={d.names.disabled}
+        code="disabled"
+      >
         <StateBlock
           state="disabled"
           reason={d.deployReason}
@@ -184,8 +194,13 @@ function StatesBoard({ d }: { d: DemoText }) {
             {d.startSession}
           </Button>
         </StateBlock>
-      </Card>
-      <Card id="s7" icon={<Ban />} name={d.names.noAccess} code="no-access">
+      </StateCard>
+      <StateCard
+        id="s7"
+        icon={<Ban />}
+        name={d.names.noAccess}
+        code="no-access"
+      >
         <StateBlock
           state="no-access"
           className="flex-1"
@@ -196,8 +211,8 @@ function StatesBoard({ d }: { d: DemoText }) {
             </Button>
           }
         />
-      </Card>
-      <Card
+      </StateCard>
+      <StateCard
         id="s8"
         icon={<CircleHelp className="text-info" />}
         name={d.names.unknown}
@@ -211,7 +226,7 @@ function StatesBoard({ d }: { d: DemoText }) {
           retryLabel={d.startAgain}
           onRetry={noop}
         />
-      </Card>
+      </StateCard>
     </div>
   )
 }

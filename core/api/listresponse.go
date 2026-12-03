@@ -1,10 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
-import "encoding/json"
+import "github.com/olivaresai/olivares/core/model"
 
 // The list envelope is the ONE shape every collection endpoint returns — the
 // engine's own routes and every module's /v1/m/<ns>/ routes alike. It lives here,
@@ -34,17 +34,7 @@ import "encoding/json"
 // It deliberately implements only MarshalJSON: DECODING null into a nil slice is
 // correct and lossless, so a client of this package (and every test that decodes
 // a response into the envelope) keeps working unchanged.
-type JSONArray[T any] []T
-
-// MarshalJSON renders the array, substituting [] for a nil slice.
-func (a JSONArray[T]) MarshalJSON() ([]byte, error) {
-	if a == nil {
-		return []byte("[]"), nil
-	}
-	// The conversion to []T is what stops this from recursing: the plain slice
-	// type carries no MarshalJSON method.
-	return json.Marshal([]T(a))
-}
+type JSONArray[T any] = model.JSONArray[T]
 
 // ListResponse is the paginated envelope every list endpoint returns. Items is a
 // JSONArray, so an empty page is `{"items":[],"has_more":false}` — never

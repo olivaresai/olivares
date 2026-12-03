@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -224,7 +224,7 @@ func previewHandoff(cmd *cobra.Command, cfg *agentClientConfig, base string, run
 // readSummaryFile reads the reviewed summary from a file or standard input, bounded
 // to what the engine accepts so the refusal is the CLI's own sentence.
 func readSummaryFile(cmd *cobra.Command, file string) (string, error) {
-	var r io.Reader = cmd.InOrStdin()
+	var r = cmd.InOrStdin()
 	if file != "-" {
 		f, err := os.Open(file)
 		if err != nil {

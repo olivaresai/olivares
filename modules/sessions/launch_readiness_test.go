@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -142,6 +142,77 @@ func scanNames(t *testing.T, db *sql.DB, query string) []string {
 
 // --- HTTP fixture -------------------------------------------------------------
 
+// readinessSeatAccess assigns unowned subscription seats in readiness fixtures to the single
+// fixture viewer in the fixture tenant (EDITIONS S6, P2, P5), without setting owner_ref (so the
+// administrator still administers, disables and retires the profile) and without touching the
+// database. Every other profile, and the tools, are assigned to the viewer and the administrator
+// (tools, main's fixtureToolAssignment): under the default-deny of what nobody was given, an
+// organization profile nobody was assigned is its administrators' alone, and a vendor sign-in is
+// never shared to stand in for an assignment.
+type readinessSeatAccess struct {
+	mu       sync.Mutex
+	tenant   model.TenantID
+	viewerID model.ID
+	seats    map[string]bool
+	tools    fixtureToolAssignment
+}
+
+// assignProfile gives the viewer and the administrator a profile that is not a seat.
+func (a *readinessSeatAccess) assignProfile(ref string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tools = a.tools.withProfiles(ref)
+}
+
+func (a *readinessSeatAccess) toolAssignment() fixtureToolAssignment {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.tools
+}
+
+func (a *readinessSeatAccess) AssignedTool(ctx context.Context, tenant model.TenantID, principal auth.Principal, driver string) (bool, error) {
+	return a.toolAssignment().AssignedTool(ctx, tenant, principal, driver)
+}
+
+func (a *readinessSeatAccess) assign(ref string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.seats == nil {
+		a.seats = map[string]bool{}
+	}
+	a.seats[ref] = true
+}
+
+func (a *readinessSeatAccess) MayUse(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef, driver string) (bool, error) {
+	a.mu.Lock()
+	seat := a.seats[profileRef]
+	a.mu.Unlock()
+	if !seat {
+		return a.toolAssignment().MayUse(ctx, tenant, principal, profileRef, driver)
+	}
+	return tenant == a.tenant && (principal.UserID == a.viewerID || superadminUser(principal)), nil
+}
+
+func (a *readinessSeatAccess) Limited(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef, driver string) (bool, error) {
+	a.mu.Lock()
+	seat := a.seats[profileRef]
+	a.mu.Unlock()
+	if seat {
+		return true, nil
+	}
+	return a.toolAssignment().Limited(ctx, tenant, principal, profileRef, driver)
+}
+
+func (a *readinessSeatAccess) Assigned(ctx context.Context, tenant model.TenantID, principal auth.Principal, profileRef string) (bool, error) {
+	a.mu.Lock()
+	seat := a.seats[profileRef]
+	a.mu.Unlock()
+	if seat {
+		return tenant == a.tenant && principal.UserID == a.viewerID, nil
+	}
+	return a.toolAssignment().Assigned(ctx, tenant, principal, profileRef)
+}
+
 // readinessFixture is a real api.Server with the sessions module mounted on a
 // real engine, plus the two principals the permission table needs.
 type readinessFixture struct {
@@ -153,6 +224,7 @@ type readinessFixture struct {
 	viewer string
 	tenant model.TenantID
 	other  model.TenantID
+	seats  *readinessSeatAccess
 }
 
 // newReadinessFixture opens the given engine, mounts the module and bootstraps
@@ -197,10 +269,29 @@ func newReadinessFixture(t *testing.T, be readinessEngine, m *Module) *readiness
 	// A VIEWER holds sessions:profile:read and NOT sessions:run:write: exactly the
 	// principal that must be able to read the requirements and unable to launch.
 	f.viewer = h.viewerToken(f.admin, f.tenant, "reader@acme.com")
+	if m.rt.ProfileAccess == nil {
+		authr := auth.NewAuthenticator(st, nil)
+		vp, err := authr.Authenticate(ctx, f.viewer)
+		if err != nil {
+			t.Fatalf("authenticate viewer: %v", err)
+		}
+		// The viewer inspects readiness for the tools configured for this case.
+		tools := toolForPeople(t, h, f.tenant, "claude", f.viewer, f.admin)
+		for driver := range m.rt.driverPrograms {
+			if driver != "claude" {
+				tools.drivers = append(tools.drivers, driver)
+			}
+		}
+		f.seats = &readinessSeatAccess{tenant: f.tenant, viewerID: vp.UserID, tools: tools}
+		m.rt.ProfileAccess = f.seats
+	}
 	return f
 }
 
-// createProfile registers a profile over HTTP, the way the console does.
+// createProfile registers a profile over HTTP, the way the console does. This server has
+// two people (the administrator and the viewer), and a vendor's own sign-in is a one-person
+// subscription seat (EDITIONS S6, P5), so an account-home profile is assigned as the viewer's
+// single seat while keeping owner_ref empty so the administrator can also manage it.
 func (f *readinessFixture) createProfile(driver, configHome, userHome, authSource string) string {
 	f.t.Helper()
 	body := map[string]any{
@@ -218,7 +309,23 @@ func (f *readinessFixture) createProfile(driver, configHome, userHome, authSourc
 	if ref == "" {
 		f.t.Fatalf("create %s profile returned no ref: %s", driver, r.raw)
 	}
+	switch {
+	case f.seats == nil:
+	case authSource == AuthSourceAccountHome:
+		f.shareAccountLogin(ref)
+	default:
+		f.seats.assignProfile(ref)
+	}
 	return ref
+}
+
+// shareAccountLogin assigns an unowned account-home subscription seat to the single fixture
+// viewer (EDITIONS S6, P5) without mutating the stored profile row.
+func (f *readinessFixture) shareAccountLogin(ref string) {
+	f.t.Helper()
+	if f.seats != nil {
+		f.seats.assign(ref)
+	}
 }
 
 // operable reads the LEGACY flag of the profile DTO, unchanged by this work.

@@ -1,9 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package olivares
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -127,6 +128,22 @@ func TestRawRequestPreservesDeclaredContentType(t *testing.T) {
 	want := []string{"application/x-ndjson", "application/octet-stream", ""}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("Content-Type headers = %q, want %q", got, want)
+	}
+}
+
+// The workspace file write takes its precondition as a header (If-Match).
+func TestHeaderOptionReachesTheRawFileWrite(t *testing.T) {
+	var got string
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("If-Match")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	if _, err := c.PutV1MSessionsWorkspacesByRefFilesRaw(context.Background(), "ws", []byte("x"),
+		Query("path", "a.txt"), Header("If-Match", `"1-2-abc"`)); err != nil {
+		t.Fatal(err)
+	}
+	if got != `"1-2-abc"` {
+		t.Fatalf("If-Match = %q", got)
 	}
 }
 
@@ -401,44 +418,44 @@ func TestNewRejectsBadEndpoint(t *testing.T) {
 	}
 }
 
-// statementExportCSV is a faithful answer from GET /v1/m/finops/statements/{id}/export:
-// the handler's nine columns and one line. The 9007199254740993 is 2^53+1 — it is the
-// oracle, not filler. Any consumer that routed this value through a JSON number and an
-// IEEE double would hand back 9007199254740992.
-const statementExportCSV = "cost_center_code,cost_center_name,model,provider,agent,input_tokens,output_tokens,cost_micro_usd,sample_count\n" +
+// outputFileCSV is a CSV file a run wrote, as GET /v1/m/sessions/runs/{ref}/outputs/file
+// serves it: the file's bytes. The 9007199254740993 is 2^53+1 — it is the oracle, not
+// filler. Any consumer that routed this value through a JSON number and an IEEE double
+// would hand back 9007199254740992.
+const outputFileCSV = "cost_center_code,cost_center_name,model,provider,agent,input_tokens,output_tokens,cost_micro_usd,sample_count\n" +
 	"ENG-01,Engineering,claude-opus-5,anthropic,,100,50,9007199254740993,1\n"
 
-// TestStatementExportOperationConsumesCSV drives the GENERATED operation against a
-// server that answers what the real handler answers.
+// TestRawOperationConsumesCSV drives a GENERATED raw operation against a server that
+// answers what the real handler answers.
 //
-// ⛔ THE DEFECT THIS CLOSES. While the document declared this 200 an application/json
+// ⛔ THE DEFECT THIS CLOSES. While a document declared a CSV 200 an application/json
 // object, the generator emitted `map[string]any` + c.do, so this exact response died in
 // json.Unmarshal with bad_response — a valid 200 that no generated Go client could read.
 // The test is on the OPERATION, not on doRaw: the transport seam was always correct, and
 // exercising it directly would have stayed green through the whole defect.
-func TestStatementExportOperationConsumesCSV(t *testing.T) {
+func TestRawOperationConsumesCSV(t *testing.T) {
 	var got *http.Request
 	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Clone(context.Background())
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="chargeback_ENG-01_2026-06-01.csv"`)
-		_, _ = io.WriteString(w, statementExportCSV)
+		w.Header().Set("Content-Disposition", `attachment; filename="usage.csv"`)
+		_, _ = io.WriteString(w, outputFileCSV)
 	}))
 
-	body, err := c.GetV1MFinopsStatementsByIDExport(context.Background(), "01a084d5-988c-7e46-b396-5cff04bf2793")
+	body, err := c.GetV1MSessionsRunsByRefOutputsFile(context.Background(), "01a084d5-988c-7e46-b396-5cff04bf2793")
 	if err != nil {
-		t.Fatalf("generated statement export operation failed on a valid CSV 200: %v", err)
+		t.Fatalf("generated output file operation failed on a valid CSV 200: %v", err)
 	}
-	if string(body) != statementExportCSV {
+	if string(body) != outputFileCSV {
 		t.Errorf("body = %q, want the CSV byte-for-byte", body)
 	}
 	if !strings.Contains(string(body), "9007199254740993") {
 		t.Errorf("the exact micro-USD integer did not survive: %q", body)
 	}
-	if got.URL.Path != "/v1/m/finops/statements/01a084d5-988c-7e46-b396-5cff04bf2793/export" {
-		t.Errorf("path = %q, want the id interpolated into the export route", got.URL.Path)
+	if got.URL.Path != "/v1/m/sessions/runs/01a084d5-988c-7e46-b396-5cff04bf2793/outputs/file" {
+		t.Errorf("path = %q, want the run reference interpolated into the route", got.URL.Path)
 	}
-	// A CSV-only route must not demand JSON: the server does not negotiate.
+	// A raw route must not demand JSON: the server does not negotiate.
 	if accept := got.Header.Get("Accept"); accept == "application/json" {
 		t.Errorf("Accept = %q, want no JSON demand on a raw operation", accept)
 	}
@@ -476,46 +493,50 @@ func commitOutcomeUnknownHandler(calls *atomic.Int32) http.Handler {
 // The 503-GET retry that exists for the HA handoff is preserved by
 // TestOther503GETStillRetried: this is one named exception, not a policy change.
 func TestCommitOutcomeUnknownIsNeverRetried(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		call func(c *Client) error
-	}{
-		{name: "GET", call: func(c *Client) error {
-			_, err := c.GetV1MSessionsChannelsByIDGrants(context.Background(),
-				"01a084d5-988c-7e46-b396-5cff04bf2793",
-				GetV1MSessionsChannelsByIDGrantsInput{WorkspaceID: "01a084d5-988c-7e46-b396-5cff04bf2794"})
-			return err
-		}},
-		{name: "POST", call: func(c *Client) error {
-			_, err := c.PostV1Agents(context.Background(), map[string]any{"name": "a"})
-			return err
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var calls atomic.Int32
-			c, slept := newTestClient(t, commitOutcomeUnknownHandler(&calls))
-			err := tc.call(c)
-			var ae *APIError
-			if !errors.As(err, &ae) {
-				t.Fatalf("err = %v, want *APIError", err)
-			}
-			if ae.Status != http.StatusServiceUnavailable || ae.Code != "commit_outcome_unknown" {
-				t.Errorf("APIError = %+v, want status 503 code commit_outcome_unknown", ae)
-			}
-			if calls.Load() != 1 {
-				t.Errorf("requests = %d, want exactly 1: retrying an undetermined commit can produce a second durable effect for one intention",
-					calls.Load())
-			}
-			if len(*slept) != 0 {
-				t.Errorf("slept = %v, want none: there is no interval on which this is safe to repeat", *slept)
-			}
-		})
-	}
+	checkUnknownCommit(t, "GET", func(c *Client) error {
+		_, err := c.GetV1Agents(context.Background())
+		return err
+	})
+	checkUnknownCommit(t, "POST", func(c *Client) error {
+		_, err := c.PostV1Agents(context.Background(), map[string]any{"name": "a"})
+		return err
+	})
+}
+
+func checkUnknownCommit(t *testing.T, name string, call func(*Client) error) {
+	t.Helper()
+	t.Run(name, func(t *testing.T) {
+		var calls atomic.Int32
+		c, slept := newTestClient(t, commitOutcomeUnknownHandler(&calls))
+		err := call(c)
+		var ae *APIError
+		if !errors.As(err, &ae) {
+			t.Fatalf("err = %v, want *APIError", err)
+		}
+		if ae.Status != http.StatusServiceUnavailable || ae.Code != "commit_outcome_unknown" {
+			t.Errorf("APIError = %+v, want status 503 code commit_outcome_unknown", ae)
+		}
+		if calls.Load() != 1 {
+			t.Errorf("requests = %d, want exactly 1: retrying an undetermined commit can produce a second durable effect for one intention",
+				calls.Load())
+		}
+		if len(*slept) != 0 {
+			t.Errorf("slept = %v, want none: there is no interval on which this is safe to repeat", *slept)
+		}
+	})
 }
 
 // TestOther503GETStillRetried is the preservation positive: the retry policy the
 // SDK has always had is untouched for every other 503 code.
 func TestOther503GETStillRetried(t *testing.T) {
+	checkOther503Retry(t, func(c *Client) error {
+		_, err := c.GetV1Agents(context.Background())
+		return err
+	})
+}
+
+func checkOther503Retry(t *testing.T, call func(*Client) error) {
+	t.Helper()
 	var calls atomic.Int32
 	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
@@ -524,9 +545,7 @@ func TestOther503GETStillRetried(t *testing.T) {
 		_, _ = io.WriteString(w,
 			`{"code":"evidence_unavailable","error":{"code":"evidence_unavailable","message":"evidence_unavailable"},"verdict":"NO_HE_PODIDO_MIRAR"}`+"\n")
 	}), WithMaxRetries(2))
-	if _, err := c.GetV1MSessionsChannelsByIDGrants(context.Background(),
-		"01a084d5-988c-7e46-b396-5cff04bf2793",
-		GetV1MSessionsChannelsByIDGrantsInput{WorkspaceID: "01a084d5-988c-7e46-b396-5cff04bf2794"}); err == nil {
+	if err := call(c); err == nil {
 		t.Fatal("a 503 GET that never recovers must still surface an error")
 	}
 	if calls.Load() != 3 {
@@ -588,5 +607,30 @@ func TestCleanupBodyCall(t *testing.T) {
 	}
 	if strings.Join(tenants, "|") != "requested-tenant|default-tenant" {
 		t.Fatalf("tenants = %q", tenants)
+	}
+}
+
+// TestRunOutputDownloadOperationReturnsTheBytes drives the GENERATED operation against a
+// server that answers what the real handler answers: a binary attachment, which no JSON
+// decoding can read. The bytes are not valid UTF-8 on purpose.
+func TestRunOutputDownloadOperationReturnsTheBytes(t *testing.T) {
+	want := []byte("PK\x03\x04\x00\xff\xfe\x80 informe")
+	var got *http.Request
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Clone(context.Background())
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename=informe.xlsx`)
+		_, _ = w.Write(want)
+	}))
+
+	body, err := c.GetV1MSessionsRunsByRefOutputsFile(context.Background(), "run-1", Query("path", "out/informe.xlsx"))
+	if err != nil {
+		t.Fatalf("generated output download failed on a valid binary 200: %v", err)
+	}
+	if !bytes.Equal(body, want) {
+		t.Errorf("body = %q, want the bytes unchanged", body)
+	}
+	if got.URL.Path != "/v1/m/sessions/runs/run-1/outputs/file" || got.URL.Query().Get("path") != "out/informe.xlsx" {
+		t.Errorf("request = %s, want the run's outputs/file route with ?path=", got.URL)
 	}
 }

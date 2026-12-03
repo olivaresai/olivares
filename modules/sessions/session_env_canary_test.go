@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -99,11 +99,12 @@ func TestSessionChildEnvCarriesNoEngineSecret(t *testing.T) {
 func launchAndDumpChildEnv(t *testing.T, envAllow []string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
-	out := filepath.Join(dir, "child-env")
 	script := filepath.Join(dir, "fixture-claude.sh")
+	// The child writes its dump in its own working folder: a confined child, as the product
+	// starts every one, may write there and not in a temporary directory of the test.
 	body := "#!/bin/sh\n" +
 		"trap 'exit 0' TERM\n" +
-		"env > '" + out + "'\n" +
+		"env > child-env\n" +
 		"printf '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-env\"}\\n'\n" +
 		"while IFS= read -r line; do :; done\n" +
 		"exit 0\n"
@@ -124,11 +125,13 @@ func launchAndDumpChildEnv(t *testing.T, envAllow []string) (string, error) {
 		}
 		return "", err
 	}
+	var out string
 	waitFor(t, "fixture init capture", func() bool {
 		d, err := m.getRun(ctx, tenant, dto.RunRef)
 		if err != nil {
 			t.Fatalf("getRun: %v", err)
 		}
+		out = filepath.Join(d.WorkspacePath, "child-env")
 		return d.ClaudeSessionID == "sess-env"
 	})
 	defer func() {

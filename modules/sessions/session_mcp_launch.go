@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -24,6 +25,14 @@ type SessionMCPLaunchSource interface {
 	ConfigureSessionMCP(context.Context, model.TenantID, string, string, *LaunchSpec) (func(), error)
 }
 
+// SessionToolsNotifier tells the session MCP client of live run runRef in tenant that the
+// session's tool list changed (MCP notifications/tools/list_changed), so the client lists
+// its tools again without a new session. It never blocks; the engine's session MCP
+// endpoint implements it.
+type SessionToolsNotifier interface {
+	NotifyToolsChanged(tenant model.TenantID, runRef string)
+}
+
 // sessionMCPServerName is the name the one session MCP server goes by in a tool.
 // A tool that qualifies MCP tool names with their server (Gemini CLI: mcp_<server>_<tool>)
 // shows it in every call to one of ours.
@@ -32,14 +41,22 @@ const sessionMCPServerName = "olivares"
 // sessionMCPOverACP names the drivers whose session MCP server travels in ACP
 // session setup, as the one HTTP server openCodeSessionMCP builds.
 func sessionMCPOverACP(driver string) bool {
-	return driver == providerDriverOpenCode || driver == providerDriverGemini || driver == providerDriverGrok
+	// Cursor CLI is not here: its ACP session/new has not been measured with an account
+	// carrying the Olivares session MCP, so it receives none until it is.
+	if driver == providerDriverOpenCode || driver == providerDriverGemini || driver == providerDriverGrok ||
+		driver == providerDriverAntigravity {
+		return true
+	}
+	// An ACP Registry agent on the generic driver whose row declares it measured HTTP MCP.
+	f, ok := driverfacts.Lookup(driver)
+	return ok && f.Registry != "" && f.Session && f.ACP.SessionMCP
 }
 
 // SessionMCPDriver says whether ConfigureSessionMCP connects the session MCP
 // endpoint for driver at all. A caller that gates on a driver asks here, so there
 // is one list of the tools that receive it.
 func SessionMCPDriver(driver string) bool {
-	return driver == providerDriverClaude || driver == providerDriverCodex || sessionMCPOverACP(driver)
+	return driver == providerDriverClaude || driver == providerDriverCodex || driver == "mistral-vibe" || sessionMCPOverACP(driver)
 }
 
 // ConfigureSessionMCP writes only public connection settings under run/runRef.
@@ -84,7 +101,7 @@ func ConfigureSessionMCP(spec *LaunchSpec, driver, dataDir, runRef, endpoint, to
 		spec.SessionMCPURL, spec.SessionMCPTokenEnv = endpoint, tokenEnv
 		return noop, nil
 	}
-	if driver != providerDriverClaude && driver != providerDriverCodex {
+	if driver != providerDriverClaude && driver != providerDriverCodex && driver != "mistral-vibe" {
 		return noop, nil
 	}
 	dir := filepath.Join(dataDir, "run", runRef)
@@ -93,9 +110,13 @@ func ConfigureSessionMCP(spec *LaunchSpec, driver, dataDir, runRef, endpoint, to
 	}
 	var raw []byte
 	suffix := "json"
-	if driver == "claude" {
+	switch driver {
+	case providerDriverClaude:
 		raw, _ = json.Marshal(map[string]any{"mcpServers": map[string]any{"olivares": map[string]any{"type": "http", "url": endpoint, "headers": map[string]string{"Authorization": "Bearer ${" + tokenEnv + "}"}}}})
-	} else {
+	case "mistral-vibe":
+		suffix = "toml"
+		raw = []byte("[[mcp_servers]]\nname = \"olivares\"\ntransport = \"streamable-http\"\nurl = " + strconv.Quote(endpoint) + "\napi_key_env = " + strconv.Quote(tokenEnv) + "\n")
+	default:
 		suffix = "toml"
 		raw = []byte("[mcp_servers.olivares]\nurl = " + strconv.Quote(endpoint) + "\nbearer_token_env_var = " + strconv.Quote(tokenEnv) + "\n")
 	}
@@ -114,13 +135,16 @@ func ConfigureSessionMCP(spec *LaunchSpec, driver, dataDir, runRef, endpoint, to
 		cleanup()
 		return noop, errors.New("session MCP configuration could not be written")
 	}
-	if spec.RunOn != "" && driver == providerDriverClaude {
+	if spec.RunOn != "" && (driver == providerDriverClaude || driver == "mistral-vibe") {
 		spec.LaunchFiles = append(spec.LaunchFiles, LaunchFile{Path: path, Data: raw, Mode: 0o600})
 	}
 	spec.AllowRead(path)
-	if driver == "claude" {
+	switch driver {
+	case providerDriverClaude:
 		spec.Args = append(spec.Args, "--mcp-config", path, "--strict-mcp-config")
-	} else {
+	case "mistral-vibe":
+		spec.Env = append(spec.Env, EnvVar{Name: "VIBE_MCP_CONFIG", Value: path})
+	default:
 		spec.Args = append([]string{"-c", "mcp_servers.olivares.url=" + strconv.Quote(endpoint), "-c", "mcp_servers.olivares.bearer_token_env_var=" + strconv.Quote(tokenEnv)}, spec.Args...)
 	}
 	return cleanup, nil

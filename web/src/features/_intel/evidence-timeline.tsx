@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -61,7 +61,7 @@ export function EvidenceTimeline({
           >
             {/* rail */}
             <div className="flex flex-col items-center">
-              <span className="mt-1 size-2.5 shrink-0 rounded-full border-2 border-accent-text bg-background" />
+              <span className="mt-1 size-2.5 shrink-0 rounded-full border-2 border-text-2 bg-background" />
               {!last ? <span className="w-px flex-1 bg-border" /> : null}
             </div>
             {/* content */}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -466,6 +465,15 @@ func TestFreshBootstrapRefusesAPrecreatedManagedObject(t *testing.T) {
 					"CREATE TABLE review_unrelated (value TEXT NOT NULL)",
 					"INSERT INTO review_unrelated (value) VALUES ('preserve-me')",
 					"CREATE INDEX federation_configs_scope_uniq ON review_unrelated(value)")
+			},
+		},
+		{
+			name: "a foreign index wearing the name core v36 creates",
+			seed: func(t *testing.T, db *sql.DB, dia dialect.Dialect) {
+				seedStatements(t, db,
+					"CREATE TABLE review_unrelated (value TEXT NOT NULL)",
+					"INSERT INTO review_unrelated (value) VALUES ('preserve-me')",
+					"CREATE INDEX "+dialect.AuditEventsTable+"_action_occurred_idx ON review_unrelated(value)")
 			},
 		},
 	} {
@@ -1158,6 +1166,9 @@ func TestManagedObjectInventoryReadsEveryStatementThisBuildRenders(t *testing.T)
 					if _, ok := set.lookup(managedClassIndex, "federation_configs_scope_uniq", ""); !ok {
 						t.Fatal("the historical index core v4 drops is not in the managed set")
 					}
+					if _, ok := set.lookup(managedClassIndex, dialect.AuditEventsTable+"_action_occurred_idx", ""); !ok {
+						t.Fatal("the audit action-occurred index core v36 creates is not in the managed set")
+					}
 					if _, ok := set.lookup(managedClassRelation, coreTrackingTable, ""); !ok {
 						t.Fatal("the core tracker is not in the managed set")
 					}
@@ -1214,9 +1225,8 @@ func TestManagedStatementObjectsRefusesWhatItCannotName(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------------------
-// The R2 corrections: intended outcomes for the six findings the independent review measured.
-// The reviewer's own probes, retained unchanged in
-// an internal design note (not shipped), assert the
+// The review corrections: intended outcomes for the six findings the independent review measured.
+// The reviewer's own probes, retained unchanged, assert the
 // DEFECT and therefore go red against this tree. These are their positive counterparts.
 // ---------------------------------------------------------------------------------------
 
@@ -1707,15 +1717,16 @@ func TestFreshBootstrapInventoryReadsTheRepositoryModuleMigrations(t *testing.T)
 }
 
 // repositoryRootForModuleFiles walks up from this package to the repository root, and returns ""
-// when the modules tree is not there. It is located from the SOURCE path rather than the working
-// directory so the control does not depend on how the test was invoked.
+// when the modules tree is not there. It starts from the package directory the test runs in: go
+// test and the shards' prebuilt test binaries both run there, and the path a binary was compiled
+// at need not exist on the runner that runs it.
 func repositoryRootForModuleFiles(t *testing.T) string {
 	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate this source file")
+	// The package directory the test runs in, not the path the binary was compiled at.
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
 	}
-	dir := filepath.Dir(file)
 	for i := 0; i < 8; i++ {
 		if _, err := os.Stat(filepath.Join(dir, "modules", "eventing", "migrations")); err == nil {
 			return dir

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -133,13 +133,16 @@ describe('SavedViewsMenu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
 
     await waitFor(() =>
-      expect(api.create).toHaveBeenCalledWith({
-        feature_id: 'audit',
-        name: 'Hunt',
-        description: 'Denied agents',
-        params: { actor: 'user:alice' },
-        shared: false,
-      }),
+      expect(api.create).toHaveBeenCalledWith(
+        {
+          feature_id: 'audit',
+          name: 'Hunt',
+          description: 'Denied agents',
+          params: { actor: 'user:alice' },
+          shared: false,
+        },
+        { tenant: 't1' },
+      ),
     )
   })
 
@@ -185,7 +188,9 @@ describe('SavedViewsMenu', () => {
     ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Delete view' }))
 
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('view-mine'))
+    await waitFor(() =>
+      expect(api.delete).toHaveBeenCalledWith('view-mine', { tenant: 't1' }),
+    )
   })
 
   // Q4-F2: delete-any is the server's `Superadmin || ((admin|owner) && !confined)`

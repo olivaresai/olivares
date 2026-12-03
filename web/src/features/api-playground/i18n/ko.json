@@ -36,6 +36,9 @@
     "enterPathParam": "{{name}} 입력",
     "headerNamePlaceholder": "헤더 이름",
     "headerValuePlaceholder": "값",
+    "headerNameAria": "헤더 이름",
+    "headerValueAria": "헤더 값",
+    "headerValueOfAria": "{{name}}의 값",
     "curlCommand": "curl",
     "removeHeaderAria": "{{header}} 헤더 제거",
     "addHeaderAria": "사용자 지정 헤더 추가",
@@ -45,11 +48,6 @@
     "empty": "엔드포인트를 선택하고 요청을 보내십시오",
     "statusError": "ERR",
     "duration": "{{duration}} ms",
-    "size": {
-      "bytes": "{{value}} B",
-      "kilobytes": "{{value}} KB",
-      "megabytes": "{{value}} MB"
-    },
     "headersCount": "헤더({{count}})",
     "bodyAria": "응답 본문"
   },
@@ -57,12 +55,6 @@
     "recentCount": "최근({{count}})",
     "clearAria": "요청 기록 지우기",
     "statusError": "ERR",
-    "duration": "{{duration}}ms",
-    "relative": {
-      "justNow": "방금",
-      "minutes": "{{count}}분 전",
-      "hours": "{{count}}시간 전",
-      "days": "{{count}}일 전"
-    }
+    "duration": "{{duration}}ms"
   }
 }

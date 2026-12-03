@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -30,9 +31,9 @@ type OllamaPull struct {
 	Total     int64    `json:"total"`
 	Error     string   `json:"error,omitempty"`
 	started   time.Time
-	// cancel ends the download's request to Ollama; cancelled says a person asked for it.
-	cancel    context.CancelFunc
-	cancelled bool
+	// cancel ends the download's request to Ollama; canceled says a person asked for it.
+	cancel   context.CancelFunc
+	canceled bool
 	// completed says Ollama already downloaded the model; only provider synchronization remains.
 	completed bool
 }
@@ -114,7 +115,7 @@ func (m *Module) handleOllamaModelRemove(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		if m.readOnly {
-			fail(w, 409, "read_only", "This control plane cannot remove models.")
+			fail(w, 409, "read_only", "This server cannot remove models.")
 			return
 		}
 		m.mu.Lock()
@@ -191,7 +192,7 @@ func (m *Module) handleOllamaPullCancel(w http.ResponseWriter, r *http.Request, 
 			if p.State == "running" && !p.completed {
 				// Answer with the end state now; the worker finds the same state when its
 				// stream closes.
-				p.cancelled, p.State, p.Error = true, "failed", "Download cancelled."
+				p.canceled, p.State, p.Error = true, "failed", "Download cancelled." //nolint:misspell // text the console matches, a contract
 				p.cancel()
 			}
 			m.mu.Unlock()
@@ -209,8 +210,8 @@ func (m *Module) runOllamaPull(ctx context.Context, id model.ID, name string) {
 	finish := func(state, msg string) {
 		m.mu.Lock()
 		if p, ok := m.ollama.pulls[id]; ok {
-			if p.cancelled && !p.completed {
-				state, msg = "failed", "Download cancelled."
+			if p.canceled && !p.completed {
+				state, msg = "failed", "Download cancelled." //nolint:misspell // text the console matches, a contract
 			}
 			p.State, p.Error = state, msg
 			p.cancel()

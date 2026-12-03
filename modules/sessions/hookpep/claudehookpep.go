@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	oteltrace "go.opentelemetry.io/otel/trace"
+
 	"github.com/olivaresai/olivares/connectors/claude"
 	claudeapi "github.com/olivaresai/olivares/connectors/claude-api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -33,7 +35,6 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/sdk"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
-	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 // Config is the operator provisioning for the governed hooks PEP: a per-tenant
@@ -355,7 +356,12 @@ type Decider struct {
 	// nil ⇒ no scoped overlay (behavior unchanged). It never widens a disposition.
 	Scoped auth.ScopedAuthorizer
 	// Authz is the engine authorizer that admitted the launch. Nil denies a session tool-call.
-	Authz       *auth.Authorizer
+	Authz *auth.Authorizer
+	// BearerFrom answers whether a request that presents a session bearer comes from that
+	// bearer's own session (sessions.Module.RequestFromRun): the hook decision routes refuse it
+	// with 403 otherwise. The engine sets it; nil, in a test of the decision alone, checks
+	// nothing.
+	BearerFrom  func(r *http.Request, tenant model.TenantID, runRef string) error
 	Bridge      effectgate.Bridge // legacy external-hook compatibility
 	Approvals   *governance.EngineApprovals
 	NHIEnforcer NHIEnforcer     // nil ⇒ no NHI-lifecycle deny gate
@@ -795,6 +801,10 @@ func (d *Decider) decide(ctx context.Context, in claude.HookDecisionInput, princ
 		disp = bashPathScan(rt.policy, in, "" /*root intentionally empty: unresolved traversal asks*/, disp)
 	}
 
+	// An authored or invariant review requirement cannot become a standing
+	// session grant merely because the launch preset also asks for review.
+	disp.perRequestReview = disp.decision == claude.DecisionAsk
+
 	// The person's launch preset can only restrict the tenant disposition. It is
 	// bound to the engine's credential, never supplied by the hook payload.
 	if authErr == nil && principal.SessionIdentity != "" {
@@ -992,7 +1002,7 @@ func (d *Decider) anchorDecision(ctx context.Context, tenant model.TenantID, in 
 	binding := hookEvidenceBinding(tenant, attemptID, phase, ph, hookEffectiveResultDigest(res))
 	anchorCtx := ctx
 	if decision != claude.DecisionAllow {
-		// A cancelled tool-call is still a governed denial. Its evidence must
+		// A canceled tool-call is still a governed denial. Its evidence must
 		// survive the helper disconnect, with a bounded store operation.
 		var cancel context.CancelFunc
 		anchorCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), ReanchorTimeout)
@@ -1520,10 +1530,11 @@ func projectHookScopedRequest(p auth.Principal, tenant model.TenantID, in claude
 
 // hookDisposition is the policy verdict before HITL/PDP refinement.
 type hookDisposition struct {
-	decision string // allow | ask | deny
-	reason   string
-	rewrite  map[string]any
-	block    bool
+	perRequestReview bool
+	decision         string // allow | ask | deny
+	reason           string
+	rewrite          map[string]any
+	block            bool
 	// class is the deny/ask PROVENANCE: ClassPolicy for an AUTHORED business rule
 	// (shadowable in observe), ClassInvariant for a deny-closed fallback (unknown/malformed
 	// rule, empty default, unresolved path, Bash tokenization ambiguity). Its zero value is

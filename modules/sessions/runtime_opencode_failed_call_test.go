@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -36,7 +36,7 @@ func TestOpenCodeRuntimeEndsATurnWhoseModelCallFailed(t *testing.T) {
 	if err := m.sendTextInput(ctx, tenant, dto.RunRef, "go"); err != nil {
 		t.Fatalf("input: %v", err)
 	}
-	waitFor(t, "the failed turn cancelled at the tool", func() bool {
+	waitFor(t, "the failed turn canceled at the tool", func() bool {
 		return slices.Contains(readOpenCodeFixtureRecord(t, record).Methods, acpMethodSessionCancel)
 	})
 	lr, ok := m.rt.getLive(tenant, dto.RunRef)
@@ -98,7 +98,7 @@ func TestOpenCodeRuntimeLeavesATurnThatRecoversFromAFailedCall(t *testing.T) {
 	waitFor(t, "the answered turn", func() bool { return countACPUpdates(lr, "agent_message_chunk", "after a retry") == 1 })
 	time.Sleep(openCodeFailedCallGrace + 500*time.Millisecond)
 	if slices.Contains(readOpenCodeFixtureRecord(t, record).Methods, acpMethodSessionCancel) {
-		t.Fatal("a turn that went on was cancelled")
+		t.Fatal("a turn that went on was canceled")
 	}
 	for _, f := range lr.ring.readFrom(0).frames {
 		if strings.Contains(string(f.Data), "olivares_notice") {
@@ -128,7 +128,7 @@ func TestOpenCodeRuntimeStopsATurnWhoseRetryFailsAgain(t *testing.T) {
 	if err := m.sendTextInput(ctx, tenant, dto.RunRef, "go"); err != nil {
 		t.Fatalf("input: %v", err)
 	}
-	waitFor(t, "the turn cancelled after its second failure", func() bool {
+	waitFor(t, "the turn canceled after its second failure", func() bool {
 		return slices.Contains(readOpenCodeFixtureRecord(t, record).Methods, acpMethodSessionCancel)
 	})
 	lr, ok := m.rt.getLive(tenant, dto.RunRef)
@@ -138,7 +138,7 @@ func TestOpenCodeRuntimeStopsATurnWhoseRetryFailsAgain(t *testing.T) {
 	waitFor(t, "the second failure's notice", func() bool {
 		for _, f := range lr.ring.readFrom(0).frames {
 			if strings.Contains(string(f.Data), "olivares_notice") && strings.Contains(string(f.Data), "Free usage limit reached.") &&
-				strings.Contains(string(f.Data), "Olivares cancelled the turn") {
+				strings.Contains(string(f.Data), "Olivares canceled the turn") {
 				return true
 			}
 		}

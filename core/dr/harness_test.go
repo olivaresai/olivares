@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,7 +9,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
-	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -156,11 +155,4 @@ func openRestored(t *testing.T, dbPath string, priv ed25519.PrivateKey) *estate 
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	return &estate{st: st, signer: signer, priv: priv, dbPath: dbPath, keyB64: keyFileBytes(priv)}
-}
-
-func mustWrite(t *testing.T, path string, b []byte) {
-	t.Helper()
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
 }

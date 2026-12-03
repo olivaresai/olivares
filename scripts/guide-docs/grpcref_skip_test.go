@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,17 +10,17 @@ import (
 	"testing"
 )
 
-// TestFindGRPCFilesSkipsThrowawayExportCopies fija el control que faltaba cuando este gate
-// acusó al árbol por copias de sí mismo.
+// TestFindGRPCFilesSkipsThrowawayExportCopies pins the control that was missing when this gate
+// accused the tree of copies of itself.
 //
-// Medido el 2026-08-21: `lint:export --check` deja su árbol en `.export-tmp/tmp.XXXX/public/`
-// y no siempre lo limpia — se encontraron 117 MB de una corrida anterior. `findGRPCFiles` no
-// lo saltaba, así que el gate reportó «2 difference(s) between the tree and the published
-// guides» nombrando `.export-tmp/.../api_grpc.pb.go`. El árbol estaba limpio; lo sucio era el
-// residuo. Un gate que mide una copia de usar y tirar acusa al contenido equivocado.
+// Measured on 2026-08-21: `lint:export --check` leaves its tree in `.export-tmp/tmp.XXXX/public/`
+// and does not always clean it up — 117 MB from a previous run were found. `findGRPCFiles` did not
+// skip it, so the gate reported «2 difference(s) between the tree and the published
+// guides» naming `.export-tmp/.../api_grpc.pb.go`. The tree was clean; what was dirty was the
+// residue. A gate that measures a throwaway copy accuses the wrong content.
 //
-// El test cubre las DOS direcciones a propósito: que el residuo se salte NO puede valer como
-// coartada para dejar de ver el fichero real que hay debajo.
+// The test covers BOTH directions on purpose: skipping the residue CANNOT serve as an
+// alibi for no longer seeing the real file underneath.
 func TestFindGRPCFilesSkipsThrowawayExportCopies(t *testing.T) {
 	root := t.TempDir()
 
@@ -32,11 +32,11 @@ func TestFindGRPCFilesSkipsThrowawayExportCopies(t *testing.T) {
 		t.Fatalf("write real: %v", err)
 	}
 
-	copia := filepath.Join(root, ".export-tmp", "tmp.ABC123", "public", "core", "api", "genpb", "apiv1")
-	if err := os.MkdirAll(copia, 0o755); err != nil {
+	exportCopy := filepath.Join(root, ".export-tmp", "tmp.ABC123", "public", "core", "api", "genpb", "apiv1")
+	if err := os.MkdirAll(exportCopy, 0o755); err != nil {
 		t.Fatalf("mkdir copy: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(copia, "api_grpc.pb.go"), []byte("package apiv1\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(exportCopy, "api_grpc.pb.go"), []byte("package apiv1\n"), 0o644); err != nil {
 		t.Fatalf("write copy: %v", err)
 	}
 
@@ -45,16 +45,16 @@ func TestFindGRPCFilesSkipsThrowawayExportCopies(t *testing.T) {
 		t.Fatalf("findGRPCFiles: %v", err)
 	}
 
-	quiero := "core/api/genpb/apiv1/api_grpc.pb.go"
-	if len(got) != 1 || got[0] != quiero {
+	want := "core/api/genpb/apiv1/api_grpc.pb.go"
+	if len(got) != 1 || got[0] != want {
 		t.Fatalf("walk returned %v; wanted exactly [%s] — neither .export-tmp residue\n"+
-			"nor, in the opposite direction, a walk that also skipped the real file", got, quiero)
+			"nor, in the opposite direction, a walk that also skipped the real file", got, want)
 	}
 }
 
-// TestFindGRPCFilesStillWalksWithoutResidue es el control negativo del anterior: sin
-// `.export-tmp` delante, el mismo árbol devuelve el mismo fichero. Sin él, un `findGRPCFiles`
-// que devolviera siempre una lista vacía pasaría el test de arriba.
+// TestFindGRPCFilesStillWalksWithoutResidue is the negative control of the previous one: without
+// `.export-tmp` in front, the same tree returns the same file. Without it, a `findGRPCFiles`
+// that always returned an empty list would pass the test above.
 func TestFindGRPCFilesStillWalksWithoutResidue(t *testing.T) {
 	root := t.TempDir()
 	real := filepath.Join(root, "sdk", "plugin", "genpb", "olivaresv1")
@@ -69,8 +69,8 @@ func TestFindGRPCFilesStillWalksWithoutResidue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("findGRPCFiles: %v", err)
 	}
-	quiero := "sdk/plugin/genpb/olivaresv1/v1_grpc.pb.go"
-	if len(got) != 1 || got[0] != quiero {
-		t.Fatalf("walk returned %v; wanted [%s]", got, quiero)
+	want := "sdk/plugin/genpb/olivaresv1/v1_grpc.pb.go"
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("walk returned %v; wanted [%s]", got, want)
 	}
 }

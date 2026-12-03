@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,9 +7,11 @@ package api_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -38,9 +40,11 @@ func TestSecretsGlobalScopeRefusesSessionEnvWrites(t *testing.T) {
 			}
 			errBody := got.body["error"].(map[string]any)
 			message, _ := errBody["message"].(string)
-			if errBody["code"] != "bad_request" || !strings.Contains(message, "New session > More options > Manage session secrets") ||
-				!strings.Contains(message, "scope=tenant") {
-				t.Fatalf("refusal must name the tenant store: %s", got.raw)
+			// The console place that holds session secrets (the Secret store of env/ names on
+			// Administration › Secrets), never an API parameter a person in the console cannot use.
+			if errBody["code"] != "bad_request" || !strings.Contains(message, "Administration › Secrets") ||
+				!strings.Contains(message, "New secret") || strings.Contains(message, "scope=") {
+				t.Fatalf("refusal must name the console place of the session secrets: %s", got.raw)
 			}
 			if strings.Contains(got.raw, "fixture-session-value") {
 				t.Fatal("refusal leaked the value")
@@ -263,6 +267,15 @@ func TestSecretsTenantScopeHoldsSessionEnvSecrets(t *testing.T) {
 	if got := h.do("PUT", path, admin, map[string]any{"name": "sessions/provider/x", "value": "v-0123456789"}, tenantHdr(tenant)); got.code != 400 {
 		t.Fatalf("provider namespace put=%d, want 400", got.code)
 	}
+	for _, bad := range []string{"env/", "env/env/BILLING_API_TOKEN", " \t env/env/x \n"} {
+		got := h.do("PUT", path, admin, map[string]any{"name": bad, "value": "fixture-double-env-value"}, tenantHdr(tenant))
+		if got.code != http.StatusBadRequest {
+			t.Fatalf("PUT %q = %d %s, want 400", bad, got.code, got.raw)
+		}
+		if strings.Contains(got.raw, "fixture-double-env-value") {
+			t.Fatal("refusal leaked the value")
+		}
+	}
 	listed := h.do("GET", path, admin, nil, tenantHdr(tenant))
 	items, _ := listed.body["secrets"].([]any)
 	if listed.code != 200 || len(items) != 1 || items[0].(map[string]any)["name"] != "env/github" {
@@ -270,5 +283,56 @@ func TestSecretsTenantScopeHoldsSessionEnvSecrets(t *testing.T) {
 	}
 	if _, leaked := items[0].(map[string]any)["value"]; leaked {
 		t.Fatal("secret value returned")
+	}
+}
+
+// The secrets list says when a secret's value was last opened and by what (the
+// engine resolving a store: reference), never the value; a secret nobody opened
+// since the engine started carries neither field, and removing a secret forgets
+// its use.
+func TestSecretsListSaysWhenAndByWhatASecretWasLastUsed(t *testing.T) {
+	var svc *auth.SecretStore
+	h := newHarnessOpts(t, func(o *api.Options) {
+		svc = auth.NewSecretStore(o.Store, fakeSealer{})
+		o.SecretStore = svc
+	})
+	admin := h.adminLogin()
+	ctx := context.Background()
+	actor := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), Superadmin: true}
+	if _, err := svc.Put(ctx, actor, auth.GlobalSecretScope, "gdrive/token", "fixture-used-value", ""); err != nil {
+		t.Fatal(err)
+	}
+	only := func() map[string]any {
+		t.Helper()
+		r := h.do("GET", "/v1/console/secrets", admin, nil, nil)
+		items, _ := r.body["secrets"].([]any)
+		if r.code != http.StatusOK || len(items) != 1 {
+			t.Fatalf("list = %d %s", r.code, r.raw)
+		}
+		if strings.Contains(r.raw, "fixture-used-value") {
+			t.Fatal("the list leaked the value")
+		}
+		return items[0].(map[string]any)
+	}
+	if item := only(); item["used_by"] != nil || item["last_used_at"] != nil {
+		t.Fatalf("an unused secret says it was used: %v", item)
+	}
+	before := time.Now().UTC().Add(-time.Second)
+	if _, err := svc.Resolve(ctx, auth.GlobalSecretScope, "gdrive/token"); err != nil {
+		t.Fatal(err)
+	}
+	item := only()
+	at, err := time.Parse(time.RFC3339Nano, fmt.Sprint(item["last_used_at"]))
+	if item["used_by"] != "engine" || err != nil || at.Before(before) {
+		t.Fatalf("after a resolve the list says used_by=%v last_used_at=%v (%v)", item["used_by"], item["last_used_at"], err)
+	}
+	if err := svc.Delete(ctx, actor, auth.GlobalSecretScope, "gdrive/token"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Put(ctx, actor, auth.GlobalSecretScope, "gdrive/token", "fixture-used-value", ""); err != nil {
+		t.Fatal(err)
+	}
+	if item := only(); item["used_by"] != nil || item["last_used_at"] != nil {
+		t.Fatalf("a secret made again after a delete keeps the old one's use: %v", item)
 	}
 }

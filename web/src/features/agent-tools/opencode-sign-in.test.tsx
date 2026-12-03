@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -78,7 +78,7 @@ vi.mock('@/features/agentops/session-launch', async (orig) => ({
   launchSession: launch,
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { readinessOf } from '@/features/first-hour/readiness.fixture'
 import { useTenantStore } from '@/stores/tenant'
 import { StartSessionForm } from '@/features/first-hour/first-hour'
@@ -126,7 +126,9 @@ it('offers OpenCode its own ChatGPT sign-in and relays the link and the code', a
     await within(card).findByText('Account · not signed in'),
   ).toBeInTheDocument()
   await userEvent.click(within(card).getByRole('button', { name: /^Sign in/ }))
-  const dialog = await screen.findByRole('dialog', { name: /Sign in OpenCode/ })
+  const dialog = await screen.findByRole('dialog', {
+    name: /Sign in to OpenCode/,
+  })
   await waitFor(() =>
     expect(signIn.start).toHaveBeenCalledWith('opencode', 'tenant-a'),
   )
@@ -198,7 +200,9 @@ it("offers OpenCode's own key first and hands the typed key to the tool", async 
   await userEvent.click(
     await within(card).findByRole('button', { name: /^Sign in/ }),
   )
-  const dialog = await screen.findByRole('dialog', { name: /Sign in OpenCode/ })
+  const dialog = await screen.findByRole('dialog', {
+    name: /Sign in to OpenCode/,
+  })
   const choices = await within(dialog).findAllByRole('radio')
   expect(choices.map((c) => c.getAttribute('value'))).toEqual([
     'opencode',
@@ -258,7 +262,9 @@ it('clears the typed key when the tool refuses it', async () => {
   await userEvent.click(
     await within(card).findByRole('button', { name: /^Sign in/ }),
   )
-  const dialog = await screen.findByRole('dialog', { name: /Sign in OpenCode/ })
+  const dialog = await screen.findByRole('dialog', {
+    name: /Sign in to OpenCode/,
+  })
   await userEvent.click(
     await within(dialog).findByRole('button', { name: 'Continue' }),
   )
@@ -286,7 +292,9 @@ it('still offers the ChatGPT device method as a further choice', async () => {
   await userEvent.click(
     await within(card).findByRole('button', { name: /^Sign in/ }),
   )
-  const dialog = await screen.findByRole('dialog', { name: /Sign in OpenCode/ })
+  const dialog = await screen.findByRole('dialog', {
+    name: /Sign in to OpenCode/,
+  })
   await userEvent.click(
     await within(dialog).findByRole('radio', { name: /ChatGPT/ }),
   )

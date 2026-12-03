@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -40,7 +40,8 @@ unset _olivares_git_env
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GATE="$ROOT/scripts/check-cosign-pins.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/olivares-cosign-pins.XXXXXX")"
-cleanup() { rm -rf "$WORK"; }
+cleanup() { rm -rf "$WORK"; rm -rf -- "${CASE_DIR:-}"; }
+CASE_DIR=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT HUP INT TERM
 
 SHA="6f9f17788090df1f26f669e9d70d6ae9567deba6"

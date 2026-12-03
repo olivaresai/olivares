@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package googleadk
@@ -97,11 +97,11 @@ func (af *appFacts) markTruncated(dim string) { af.truncated[dim] = struct{}{} }
 // addSetCapped adds key to a set, capped at cap distinct entries. It returns false
 // only when a NEW key is dropped because the cap is already reached (an existing key
 // is always a no-op success).
-func addSetCapped(m map[string]struct{}, key string, cap int) bool {
+func addSetCapped(m map[string]struct{}, key string, limit int) bool {
 	if _, ok := m[key]; ok {
 		return true
 	}
-	if len(m) >= cap {
+	if len(m) >= limit {
 		return false
 	}
 	m[key] = struct{}{}
@@ -111,12 +111,12 @@ func addSetCapped(m map[string]struct{}, key string, cap int) bool {
 // addCountCapped increments a counter map, capped at cap distinct keys. An existing
 // key is always incremented; a NEW key past the cap is dropped and returns false so
 // the counter (and the edge it drives) never grows without bound.
-func addCountCapped(m map[string]int, key string, cap int) bool {
+func addCountCapped(m map[string]int, key string, limit int) bool {
 	if _, ok := m[key]; ok {
 		m[key]++
 		return true
 	}
-	if len(m) >= cap {
+	if len(m) >= limit {
 		return false
 	}
 	m[key]++

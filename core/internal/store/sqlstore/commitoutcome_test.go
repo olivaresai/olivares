@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -864,7 +864,7 @@ const (
 )
 
 // commitOutcomeObservePoll retries a bounded observation until it answers true or
-// the window closes. Each call carries its own deadline and is cancelled when it
+// the window closes. Each call carries its own deadline and is canceled when it
 // returns, so a stalled server leaves no in-flight query behind.
 func commitOutcomeObservePoll(
 	t *testing.T, window time.Duration, step func(context.Context) (bool, error),
@@ -938,7 +938,7 @@ func commitOutcomeWaitForSettlement(t *testing.T, owner *sql.DB, pid int) {
 //     first observation was still live — which proves nothing about release.
 //     With one connection, an ordinary query can only succeed if the stalled
 //     call really gave its connection back.
-//   - the identified backend is observed to have SETTLED. Cancelling a Go call
+//   - the identified backend is observed to have SETTLED. Canceling a Go call
 //     is not the same event as the server ending the statement, and only the
 //     second one makes the connection reusable.
 //
@@ -1037,5 +1037,59 @@ func TestCommitOutcomeStalledObservationIsBoundedPostgres(t *testing.T) {
 		})
 	if !restored {
 		t.Fatal("the one-connection pool never answered an ordinary observation after the stall: the bounded call did not release its connection")
+	}
+}
+
+// TestMutateCommitAfterItsContextEndedNamesTheCancellation: a Mutate whose context
+// ends after its callback and before its COMMIT is answered with a cancellation in both
+// orders of the race inside database/sql, and never as an unknown outcome: the COMMIT was
+// never sent. When database/sql's own goroutine rolled the transaction back first, Commit
+// answers sql.ErrTxDone, which names no cancellation; the store adds the context's error.
+func TestMutateCommitAfterItsContextEndedNamesTheCancellation(t *testing.T) {
+	st := openSQLiteTest(t, nil)
+	tenant := provisionTenant(t, st, "mutate-context-ended")
+	t.Cleanup(func() { mutateBeforeCommitTestHook = nil })
+	for _, tc := range []struct {
+		name string
+		// rolledBack waits, before the COMMIT, until database/sql has rolled the
+		// transaction back; otherwise the context ends at the end of the callback.
+		rolledBack bool
+	}{
+		{"the context ended before the last check", false},
+		{"database/sql rolled the transaction back before the COMMIT", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			mutateBeforeCommitTestHook = nil
+			if tc.rolledBack {
+				mutateBeforeCommitTestHook = func(tx *sql.Tx) {
+					cancel()
+					deadline := time.Now().Add(time.Minute)
+					var one int
+					for !errors.Is(tx.QueryRowContext(context.Background(), "SELECT 1").Scan(&one), sql.ErrTxDone) {
+						if time.Now().After(deadline) {
+							t.Fatal("database/sql never rolled back the transaction whose context ended")
+						}
+						time.Sleep(5 * time.Millisecond)
+					}
+				}
+			}
+			err := st.Mutate(ctx, tenant, func(store.Scope) error {
+				if !tc.rolledBack {
+					cancel()
+				}
+				return nil
+			})
+			if tc.rolledBack && !errors.Is(err, sql.ErrTxDone) {
+				t.Fatalf("the race was not reproduced: err = %v, want sql.ErrTxDone in the chain", err)
+			}
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v, want context.Canceled in the chain", err)
+			}
+			if errors.Is(err, store.ErrCommitOutcomeUnknown) {
+				t.Errorf("err = %v: a COMMIT that was never sent is not an unknown outcome", err)
+			}
+		})
 	}
 }

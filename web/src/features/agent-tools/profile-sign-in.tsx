@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { CodeLine } from '@/components/ui/code-line'
+import { KvList, KvRow } from '@/components/ui/kv'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -19,8 +20,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { AccountSignIn } from '@/features/agentops/provider-account-signin'
-import type { ProviderAccountDTO } from '@/features/agentops/types'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { SignIn } from '@/features/first-hour/first-hour'
 import {
@@ -32,6 +34,7 @@ import {
 import type { ProviderRecordDTO } from '@/features/providers/types'
 import { firstHourKeys, type SignInTool } from '@/features/first-hour/api'
 import { useAuth } from '@/lib/auth/context'
+import { useOwnAccount } from './own-account'
 import { PHONE_SHEET } from './phone-sheet'
 import './i18n'
 
@@ -169,8 +172,13 @@ export function ProfileSignInPanel({
   const gemini = driver === 'gemini-cli'
   const keyKind = useKeyKind(driver as SignInTool, account?.account_ref)
   const keyFirst = gemini && keyKind !== undefined
+  const own = useOwnAccount(account)
   return (
     <div className="flex flex-col gap-4">
+      {/* Where this login is kept: the profile's own folder on this server. */}
+      <KvList>
+        <KvRow label={t('profiles.home')}>{t(homeWords(account))}</KvRow>
+      </KvList>
       {gemini ? (
         <p className="text-body text-text-2">{t('signIn.geminiAccounts')}</p>
       ) : null}
@@ -190,6 +198,7 @@ export function ProfileSignInPanel({
           onSignedIn={onSignedIn}
           quiet
           explainRefusal
+          own={own}
         />
       ) : tenant ? (
         <SignIn
@@ -215,6 +224,16 @@ export function ProfileSignInPanel({
       />
     </div>
   )
+}
+
+/** Where a profile's login is kept, in the words of its sheet: the default
+ * login's folder, the tool's existing folder it adopted, or its own folder made
+ * by Olivares. */
+export function homeWords(account?: ProviderAccountDTO) {
+  if (!account) return 'profiles.homeDefault'
+  return account.home_mode === 'adopted'
+    ? 'profiles.homeAdopted'
+    : 'profiles.homeManaged'
 }
 
 /** Sign in again, or for the first time, from a row. Closes when the tool is signed in. */
@@ -253,7 +272,11 @@ export function ProfileSignInDialog({
     >
       <DialogContent className={PHONE_SHEET}>
         <DialogHeader>
-          <DialogTitle>{t('signIn.title', { name })}</DialogTitle>
+          <DialogTitle>
+            {account
+              ? t('signIn.title', { tool: toolName(driver), name })
+              : t('signIn.titleDefault', { tool: toolName(driver) })}
+          </DialogTitle>
           <DialogDescription>{t('signIn.description')}</DialogDescription>
         </DialogHeader>
         <ProfileSignInPanel

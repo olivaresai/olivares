@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,6 +15,14 @@ import (
 func PlatformV2For(driver string, host Platform) (PlatformV2, string, error) {
 	if host.OS != "linux" {
 		return PlatformV2{}, "", refuse(KindUnsupportedPlatform, "%s is published by some vendors but this installer verifies and installs Linux amd64/arm64 in this increment; macOS and Windows remain release work", host.OS)
+	}
+	if registryDriver(driver) {
+		// The ACP Registry's platform words; a build the snapshot lacks is not installable.
+		vendor, ok := registryPlatforms[host.Arch]
+		if _, _, built := registryBuild(driver, vendor); !ok || !built {
+			return PlatformV2{}, "", refuse(KindUnsupportedPlatform, "the ACP Registry has no %s build of %s for this server", host.Arch, driver)
+		}
+		return PlatformV2{OS: "linux", Arch: host.Arch}, vendor, nil
 	}
 	switch driver {
 	case DriverOpenCode:
@@ -86,7 +94,7 @@ func validateRequestV2(req RequestV2) error {
 	if req.Driver == "" {
 		return refuse(KindInvalidRequest, "a driver is required")
 	}
-	if req.Driver != DriverCodex && req.Driver != DriverGrok && req.Driver != DriverOpenCode && req.Driver != DriverOllama && req.Driver != DriverGemini && req.Driver != DriverCursor {
+	if req.Driver != DriverCodex && req.Driver != DriverGrok && req.Driver != DriverOpenCode && req.Driver != DriverOllama && req.Driver != DriverGemini && req.Driver != DriverCursor && !registryDriver(req.Driver) {
 		return refuse(KindUnsupportedProvider, "driver %q is not a v2 installer", req.Driver)
 	}
 	if !filepath.IsAbs(req.DestRoot) || filepath.Clean(req.DestRoot) != req.DestRoot || req.DestRoot == string(filepath.Separator) {

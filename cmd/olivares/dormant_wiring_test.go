@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -118,6 +118,7 @@ func bootStubSessionEngine(t *testing.T, dormant bool, selectModules ...string) 
 		if code != status {
 			t.Fatalf("%s %s = %d, want %d: %s", method, path, code, status, raw)
 		}
+		chosenOwnPasswordAfter(t, eng.store, method, path, code, []byte(raw))
 		return result
 	}
 	setup, _, err := eng.setupTok.Ensure()
@@ -142,7 +143,7 @@ func TestDormantModulesLeaveTheirInterfacesNil(t *testing.T) {
 	if cp := contextPolicyOf(nil); cp != nil {
 		t.Errorf("context policy of a dormant knowledge = %#v, want nil", cp)
 	}
-	if rec := sessionRecorderOf(nil); rec != nil {
+	if rec := sessionRecorderOf(nil, nil); rec != nil {
 		t.Errorf("route recorder of a dormant recording = %#v, want nil", rec)
 	}
 	// The eventing work sink is a struct, not a nil module: with eventing dormant it
@@ -162,9 +163,8 @@ func TestDormantModulesLeaveTheirInterfacesNil(t *testing.T) {
 	if newEventingPump(func(string) string { return "" }, nil, nil, discardLogger()) != nil ||
 		newOrchCadencePump(func(string) string { return "" }, nil, nil, discardLogger()) != nil ||
 		newOrchWorkflowPump(func(string) string { return "" }, nil, nil, discardLogger()) != nil ||
-		newRetentionSweepLoop(func(string) string { return "" }, nil, nil, discardLogger()) != nil ||
-		newNotifyPump(func(string) string { return "" }, nil, nil, discardLogger()) != nil ||
-		newLedgerForwardPump(func(string) string { return "" }, nil, nil, discardLogger()) != nil ||
+		(withheldModules{}).notifyOutboxPump(func(string) string { return "" }, nil, discardLogger()) != nil ||
+		(withheldModules{}).ledgerForwardPump(func(string) string { return "" }, nil, discardLogger()) != nil ||
 		newAdmissionReconciler(nil, nil, discardLogger()) != nil {
 		t.Error("a job constructor scheduled work for a dormant module")
 	}

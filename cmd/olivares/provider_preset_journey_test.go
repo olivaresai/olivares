@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -85,7 +85,7 @@ func TestProviderPresetClaudeTurnWithoutModel(t *testing.T) {
 			turn := make(chan string, 1)
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if req.Header.Get("Authorization") != "Bearer "+presetFixtureKey || req.Header.Get("x-api-key") != "" {
-					http.Error(w, "wrong auth", 401)
+					http.Error(w, "wrong auth", http.StatusUnauthorized)
 					return
 				}
 				switch {
@@ -211,7 +211,7 @@ exec cat >/dev/null
 			}
 			select {
 			case <-turn:
-			case <-time.After(time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("no Messages request")
 			}
 		})

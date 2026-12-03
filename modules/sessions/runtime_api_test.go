@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -225,11 +225,11 @@ func TestRuntimeAPIApprovalWaitRestoresAuthenticatedLauncher(t *testing.T) {
 		if err != nil {
 			t.Fatalf("approved launch lost the authenticated launcher: %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("approved launch did not reach credential provisioning")
 	}
 	ref := response.body["run_ref"].(string)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for time.Now().Before(deadline) {
 		response = h.do("GET", "/v1/m/sessions/runs/"+ref, admin, tenantHdr(tenant))
 		if response.body["state"] == stateRunning && launchCount(runner) == 1 {
@@ -313,7 +313,7 @@ func TestRuntimeAPIApprovalWaitOutlivesRequest(t *testing.T) {
 		t.Fatalf("unapproved run has process or credential: %s", result.raw)
 	}
 	gate.approved.Store(true)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for time.Now().Before(deadline) {
 		result = h.do("GET", "/v1/m/sessions/runs/"+ref, admin, tenantHdr(tenant))
 		if result.code == http.StatusOK && result.body["state"] == "running" {
@@ -378,7 +378,7 @@ func TestRuntimeAPIApprovalTerminalDecisionNeverLaunches(t *testing.T) {
 			if status == "expired" {
 				want = stateExpired
 			}
-			deadline := time.Now().Add(3 * time.Second)
+			deadline := time.Now().Add(testHangBound)
 			for time.Now().Before(deadline) {
 				response = h.do("GET", "/v1/m/sessions/runs/"+ref, admin, tenantHdr(tenant))
 				if response.body["state"] == want {
@@ -417,7 +417,7 @@ func TestRuntimeAPIApprovalWaitRechecksRevokedCredential(t *testing.T) {
 	login := h.doJSON("POST", "/v1/auth/login", "", map[string]any{"email": "root@x.io", "password": "supersecret1"}, nil)
 	fresh := login.body["token"].(string)
 	gate.approved.Store(true)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for time.Now().Before(deadline) {
 		response = h.do("GET", "/v1/m/sessions/runs/"+ref, fresh, tenantHdr(tenant))
 		if response.body["state"] == stateDeclined {
@@ -470,7 +470,7 @@ func TestImportManagedClaudeConversation(t *testing.T) {
 		t.Fatalf("import did not resume: %v", spec.Args)
 	}
 	ref := imported.body["run_ref"].(string)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		alias, found, err := m.LookupScopedAlias(context.Background(), tenant, profile, providerDriverClaude, "existing-conversation")
 		if err != nil {

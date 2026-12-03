@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -81,6 +81,9 @@ new_box() {
 	mkdir -p "$box/bin" "$box/state" "$box/run" "$box/hooks" "$box/usr/lib/olivares" "$box/usr/bin" \
 		"$box/var/lib/olivares" "$box/etc/olivares" "$box/var/log" "$box/usr/share/olivares"
 	chmod 0755 "$box" "$box/var" "$box/var/lib"
+	# The package ships the env file's example; the scriptlet makes the file from it.
+	printf '# Olivares AI service environment (example)\n' >"$box/usr/share/olivares/olivares.env.example"
+	chmod 0644 "$box/usr/share/olivares/olivares.env.example"
 	: >"$box/calls"
 	ln -s /proc "$box/proc"
 	printf 'disabled\n' >"$box/state/enabled"
@@ -403,6 +406,60 @@ elif [[ "$(stat -c %a "$box/victim-env")" != 644 ]] || grep -qE "^ch(own|mod) .*
 	not_ok "$case_id: root changed the link's target"
 else ok "$case_id: the victim untouched"; fi
 
+# The env file is not a file of the package (pacman -Qkk compares every packaged file with
+# root:root, and the olivares group's id differs per machine): the scriptlet makes it from the
+# example when it is absent, and an upgrade from a package that still owned it puts back the
+# edited file pacman saved as olivares.env.pacsave.
+P=$E.pacsave
+case_id="C5 post_install with no env file makes it from the example, 0640 root:olivares"
+new_box c5; installed
+run post_install 26.10.0-1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+elif [[ ! -f "$box/$E" || -L "$box/$E" ]]; then not_ok "$case_id: no env file"
+elif [[ "$(stat -c %a "$box/$E")" != 640 ]]; then not_ok "$case_id: mode $(stat -c %a "$box/$E"), want 640"
+elif ! grep -qx "chown root:$(id -g) $box/$E" "$box/calls"; then not_ok "$case_id: the file was not given to root:olivares"
+elif ! cmp -s "$box/$E" "$box/usr/share/olivares/olivares.env.example"; then not_ok "$case_id: not the example's content"
+else ok "$case_id"; fi
+
+case_id="C6 post_upgrade from a package that owned the env file puts back the edited one pacman saved"
+new_box c6; installed
+printf 'OLIVARES_EXTRA_ARGS=--listen=127.0.0.1:8443\n# operator edit\n' >"$box/$P"; chmod 0640 "$box/$P"
+run post_upgrade 26.10.1-1 26.10.0-1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+elif ! grep -qx '# operator edit' "$box/$E" 2>/dev/null; then not_ok "$case_id: the operator's file is not in place"
+elif [[ -e "$box/$P" ]]; then not_ok "$case_id: the .pacsave is still there"
+elif [[ "$(stat -c %a "$box/$E")" != 640 ]] || ! grep -qx "chown root:$(id -g) $box/$E" "$box/calls"; then
+	not_ok "$case_id: the file is not 0640 root:olivares"
+elif ! grep -Fq "Your edited $box/$E is in place again" "$last_out.stdout"; then not_ok "$case_id: the notice does not say so"
+else ok "$case_id"; fi
+
+case_id="C7 post_install never takes a .pacsave left by an earlier removal"
+new_box c7; installed
+printf '# an old removal\n' >"$box/$P"
+run post_install 26.10.0-1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+elif ! cmp -s "$box/$E" "$box/usr/share/olivares/olivares.env.example"; then not_ok "$case_id: the env file is not the example"
+elif ! grep -qx '# an old removal' "$box/$P"; then not_ok "$case_id: the .pacsave was touched"
+else ok "$case_id"; fi
+
+case_id="C8 post_upgrade keeps an env file that is there and leaves a .pacsave alone"
+new_box c8; installed
+printf '# current\n' >"$box/$E"; chmod 0640 "$box/$E"; printf '# saved\n' >"$box/$P"
+run post_upgrade 26.10.1-1 26.10.0-1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+elif ! grep -qx '# current' "$box/$E" || ! grep -qx '# saved' "$box/$P"; then not_ok "$case_id: a file was replaced"
+else ok "$case_id"; fi
+
+case_id="C9 a link at the .pacsave name is not moved into place"
+new_box c9; installed
+printf 'victim\n' >"$box/victim-env"; ln -s "$box/victim-env" "$box/$P"
+run post_upgrade 26.10.1-1 26.10.0-1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(err)"
+elif [[ -L "$box/$E" ]] || ! cmp -s "$box/$E" "$box/usr/share/olivares/olivares.env.example"; then
+	not_ok "$case_id: the link was taken as the env file"
+elif [[ ! -L "$box/$P" ]] || [[ "$(cat "$box/victim-env")" != victim ]]; then not_ok "$case_id: the link or its victim changed"
+else ok "$case_id"; fi
+
 # --- R: the readers --------------------------------------------------------------------------
 # reader_case ID HOW FORMAT: seed an install, damage the record HOW, remove the package.
 reader_case() {
@@ -456,7 +513,7 @@ stop_case() {
 		not_ok "$id: the engine's keep table reached package-removal stdout"
 	elif ! grep -Fq "package manager will remove binary $box/usr/bin/olivares and unit $box/usr/lib/systemd/system/olivares.service" "$last_out.stdout"; then
 		not_ok "$id: package-owned binary/unit removal is not disclosed"
-	elif ! grep -Fq "config $box/etc/olivares/olivares.env follows pacman package-manager policy" "$last_out.stdout"; then
+	elif ! grep -Fq "config $box/etc/olivares/olivares.env is kept: it is the operator's, not a file of the package" "$last_out.stdout"; then
 		not_ok "$id: config policy is not disclosed"
 	elif ! grep -Fq "data $box/var/lib/olivares, keys and service account are preserved" "$last_out.stdout"; then
 		not_ok "$id: retained data/keys/account are not disclosed"
@@ -473,7 +530,7 @@ stop_case() {
 	elif [[ "$stop" == ok ]] && grep -Fq 'could not be stopped' "$last_out.stderr"; then
 		not_ok "$id: a stop that worked was reported as failed: $(err)"
 	elif [[ "$stop" == fails ]] && { ! grep -Fq 'could not be stopped' "$last_out.stderr" ||
-		! grep -F 'could not be stopped' "$last_out.stderr" | grep -Fq "Can't operate" ||
+		! grep -Fq "Can't operate" <(grep -F 'could not be stopped' "$last_out.stderr") ||
 		! grep -Fq 'stop it yourself' "$last_out.stderr"; }; then
 		not_ok "$id: the failed stop is not named with its reason: $(err)"
 	else ok "$id: the cause is named truthfully"; fi

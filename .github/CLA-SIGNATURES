@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # One record per GitHub login, added by a maintainer after receiving the signed PDF.
 # Format: <github-login> <YYYY-MM-DD> <CLA version>

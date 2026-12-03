@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -95,7 +95,7 @@ func newUninstallCmd() *cobra.Command {
 					"manifest owns data directory %q, not requested %q", m.DataDir, logicalDataDir))
 			}
 			if purge {
-				if err := confirmDestructive(cmd, yes, "purge the Olivares installation, data, logs and keys at "+m.DataDir); err != nil {
+				if err := confirmDestructive(cmd, yes, "purge the Olivares AI installation, data, logs and keys at "+m.DataDir); err != nil {
 					return err
 				}
 			}

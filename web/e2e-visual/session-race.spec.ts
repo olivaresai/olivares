@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test } from '@playwright/test'
@@ -89,11 +89,18 @@ test('compare racing sessions at desktop and phone widths', async ({
     ).toBeVisible()
     const choices = page.getByTestId('race-choice')
     await expect(choices).toHaveCount(2)
-    for (const choice of await choices.all())
+    // A changed file opens in its own dialog, a modal: each is read there, then closed. Each
+    // racing session wrote its own greeting.
+    const greetings = ['Hello, everyone', 'Welcome, everyone']
+    for (const [index, choice] of (await choices.all()).entries()) {
       await choice.getByRole('button', { name: 'greeting.txt' }).click()
-    await expect(
-      page.getByText('Hello, everyone', { exact: false }).first(),
-    ).toBeVisible()
+      const file = page.getByRole('dialog', { name: 'greeting.txt' })
+      await expect(
+        file.getByText(greetings[index], { exact: false }).first(),
+      ).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(file).toBeHidden()
+    }
     // File clicks may scroll the console's internal pane. Capture the screen
     // from its heading, rather than the last control the fixture clicked.
     await page.evaluate(() => {

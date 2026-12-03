@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -55,7 +55,11 @@ func newFakeApprovals(t *testing.T) *fakeApprovals {
 			} else {
 				f.status = "rejected"
 			}
-			_ = json.NewEncoder(w).Encode(approval(approves))
+			out := approval(approves)
+			if body["expires_in_seconds"] != nil {
+				out["grant_expires_at"] = "2026-11-16T07:00:00Z"
+			}
+			_ = json.NewEncoder(w).Encode(out)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -83,6 +87,26 @@ func TestApprovalsApproveShowsTheRequestThenRecordsTheDecision(t *testing.T) {
 	}
 	if len(f.decisions) != 1 || f.decisions[0]["decision"] != "approve" || f.decisions[0]["note"] != "checked the folder" {
 		t.Fatalf("decisions sent = %v", f.decisions)
+	}
+}
+
+// TestApprovalsApproveForATimeSendsTheWindowAndSaysWhenItEnds: --expires-in is how long
+// the grant lasts, sent in the seconds the engine takes; the result says when it ends.
+// Reject has no such flag: a refusal has nothing to time-box.
+func TestApprovalsApproveForATimeSendsTheWindowAndSaysWhenItEnds(t *testing.T) {
+	f := newFakeApprovals(t)
+	out, errb, err := execRoot(t, observeArgs(f.URL, "governance", "approvals", "approve", "apr-1", "--expires-in", "4h", "--yes", "-o", "text")...)
+	if err != nil {
+		t.Fatalf("approve --expires-in 4h: %v\n%s", err, errb)
+	}
+	if len(f.decisions) != 1 || f.decisions[0]["expires_in_seconds"] != float64(14400) {
+		t.Fatalf("decisions sent = %v, want expires_in_seconds 14400", f.decisions)
+	}
+	if !strings.Contains(out, "The request is approved until 2026-11-16T07:00:00Z.") {
+		t.Fatalf("the result does not say when the grant ends:\n%s", out)
+	}
+	if _, _, err := execRoot(t, observeArgs(f.URL, "governance", "approvals", "reject", "apr-1", "--expires-in", "4h", "--yes")...); err == nil {
+		t.Fatal("reject took --expires-in")
 	}
 }
 
@@ -127,5 +151,20 @@ func TestApprovalsDecideSaysWhenNothingIsPending(t *testing.T) {
 	}
 	if strings.Contains(out, "REASON") || len(f.decisions) != 0 {
 		t.Fatalf("a decided request was shown or voted on: out=%q decisions=%v", out, f.decisions)
+	}
+}
+
+// TestApprovalsApproveRefusesAWindowThatIsNotWholeSeconds: the engine takes whole seconds,
+// and zero means no window. 500ms used to be sent as 0, which widened the grant to the
+// request's own window; 1.5s used to be cut to 1. Both, and a negative window, are refused
+// before anything is read or sent.
+func TestApprovalsApproveRefusesAWindowThatIsNotWholeSeconds(t *testing.T) {
+	for _, window := range []string{"500ms", "1500ms", "-1h"} {
+		f := newFakeApprovals(t)
+		_, _, err := execRoot(t, observeArgs(f.URL, "governance", "approvals", "approve", "apr-1", "--expires-in", window, "--yes")...)
+		if exitcode.From(err) != exitcode.Usage || err == nil ||
+			err.Error() != "--expires-in must be a whole number of seconds, at least 1s (for example 4h)." || len(f.decisions) != 0 {
+			t.Fatalf("--expires-in %s: err = %v (exit %d), decisions = %v", window, err, exitcode.From(err), f.decisions)
+		}
 	}
 }

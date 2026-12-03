@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,7 +10,7 @@
 // a missing-but-honest value never reads as "$0".
 
 import { useClientSettings } from '@/features/settings/preferences'
-import { currentLanguage } from './i18n'
+import { currentLanguage, localeTag } from './i18n'
 
 /** Display hour cycle. Records and exports do not call this. */
 function displayHourCycle(): 'h12' | 'h23' {
@@ -38,7 +38,7 @@ export function formatMicroUsd(
   const signDisplay = opts.signDisplay ? ('exceptZero' as const) : undefined
 
   if (opts.compact && abs >= 10_000) {
-    return new Intl.NumberFormat(locale, {
+    return new Intl.NumberFormat(localeTag(locale), {
       style: 'currency',
       currency: 'USD',
       notation: 'compact',
@@ -52,7 +52,7 @@ export function formatMicroUsd(
   if (abs > 0 && abs < 0.01) maximumFractionDigits = 6
   else if (abs < 1) maximumFractionDigits = 4
 
-  return new Intl.NumberFormat(locale, {
+  return new Intl.NumberFormat(localeTag(locale), {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: 2,
@@ -67,7 +67,7 @@ export function formatTokens(
   locale: string = currentLanguage(),
 ): string {
   if (isNil(n) || Number.isNaN(n)) return DASH
-  return new Intl.NumberFormat(locale, {
+  return new Intl.NumberFormat(localeTag(locale), {
     notation: Math.abs(n) >= 100_000 ? 'compact' : 'standard',
     maximumFractionDigits: 1,
   }).format(n)
@@ -89,7 +89,7 @@ export function formatBytes(
     u++
   }
   const digits = u === 0 ? 0 : v < 10 ? 1 : 0
-  return `${new Intl.NumberFormat(locale, {
+  return `${new Intl.NumberFormat(localeTag(locale), {
     minimumFractionDigits: 0,
     maximumFractionDigits: digits,
   }).format(v)} ${units[u]}`
@@ -101,7 +101,9 @@ export function formatInt(
   locale: string = currentLanguage(),
 ): string {
   if (isNil(n) || Number.isNaN(n)) return DASH
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n)
+  return new Intl.NumberFormat(localeTag(locale), {
+    maximumFractionDigits: 0,
+  }).format(n)
 }
 
 /** A value that is ALREADY a percentage (e.g. `consumed_pct: 60` → "60%"). */
@@ -111,7 +113,7 @@ export function formatPercent(
 ): string {
   if (isNil(pct) || Number.isNaN(pct)) return DASH
   const digits = opts.digits ?? (Math.abs(pct) < 10 ? 1 : 0)
-  return `${new Intl.NumberFormat(opts.locale ?? currentLanguage(), {
+  return `${new Intl.NumberFormat(localeTag(opts.locale ?? currentLanguage()), {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   }).format(pct)}%`
@@ -139,13 +141,16 @@ export function formatScore(
 export function formatDateTime(
   iso: string | null | undefined,
   locale: string = currentLanguage(),
+  options: Intl.DateTimeFormatOptions = {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  },
 ): string {
   if (!iso) return DASH
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return DASH
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+  return new Intl.DateTimeFormat(localeTag(locale), {
+    ...options,
     hourCycle: displayHourCycle(),
   }).format(d)
 }
@@ -163,7 +168,10 @@ export function formatTimeOfDay(
   const key = `${locale}|${hourCycle}`
   let format = TIME_OF_DAY.get(key)
   if (!format) {
-    format = new Intl.DateTimeFormat(locale, { timeStyle: 'short', hourCycle })
+    format = new Intl.DateTimeFormat(localeTag(locale), {
+      timeStyle: 'short',
+      hourCycle,
+    })
     TIME_OF_DAY.set(key, format)
   }
   return format.format(ms)
@@ -181,12 +189,12 @@ export function formatShortDateTime(
   if (Number.isNaN(d.getTime())) return DASH
   const hourCycle = displayHourCycle()
   if (d.toDateString() === now.toDateString())
-    return new Intl.DateTimeFormat(locale, {
+    return new Intl.DateTimeFormat(localeTag(locale), {
       timeStyle: 'short',
       hourCycle,
     }).format(d)
   if (d.getFullYear() === now.getFullYear())
-    return new Intl.DateTimeFormat(locale, {
+    return new Intl.DateTimeFormat(localeTag(locale), {
       month: 'short',
       day: 'numeric',
       hour: 'numeric',
@@ -204,7 +212,9 @@ export function formatDate(
   if (!iso) return DASH
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return DASH
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(d)
+  return new Intl.DateTimeFormat(localeTag(locale), {
+    dateStyle: 'medium',
+  }).format(d)
 }
 
 /** A `YYYY-MM-DD` trend bucket key → a short axis label ("Jun 1"). */
@@ -215,7 +225,7 @@ export function formatDayKey(
   if (!key) return DASH
   const d = new Date(`${key}T00:00:00Z`)
   if (Number.isNaN(d.getTime())) return key
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(localeTag(locale), {
     month: 'short',
     day: 'numeric',
     timeZone: 'UTC',
@@ -233,7 +243,7 @@ export function formatCalendarDate(
   if (!date) return DASH
   const d = new Date(date.includes('T') ? date : `${date}T00:00:00Z`)
   if (Number.isNaN(d.getTime())) return date
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(localeTag(locale), {
     dateStyle: 'medium',
     timeZone: 'UTC',
   }).format(d)
@@ -260,7 +270,9 @@ export function formatRelativeTime(
   if (!iso) return DASH
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return DASH
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const rtf = new Intl.RelativeTimeFormat(localeTag(locale), {
+    numeric: 'auto',
+  })
   let duration = (d.getTime() - Date.now()) / 1000
   for (const division of RELATIVE_DIVISIONS) {
     if (Math.abs(duration) < division.amount) {
@@ -269,6 +281,25 @@ export function formatRelativeTime(
     duration /= division.amount
   }
   return DASH
+}
+
+const RANGE_DAYS: Record<string, number> = { '7d': 7, '30d': 30, '90d': 90 }
+
+/** A dashboard range id (`7d`, `30d`, `90d`, `mtd`) → the RFC3339 instant it starts at:
+ * whole days back from `now`, or the first of the month (UTC) for month to date. An
+ * unknown id reads as thirty days. `now` is for tests. */
+export function sinceForRange(
+  rangeId: string,
+  now: number = Date.now(),
+): string {
+  if (rangeId === 'mtd') {
+    const d = new Date(now)
+    return new Date(
+      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1),
+    ).toISOString()
+  }
+  const days = RANGE_DAYS[rangeId] ?? 30
+  return new Date(now - days * 86_400_000).toISOString()
 }
 
 /**
@@ -319,4 +350,15 @@ export function humanize(s: string | null | undefined): string {
   if (!s) return DASH
   const spaced = s.replace(/[_-]+/g, ' ').trim()
   return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+/** A turn's USD cost rounded to cents; preserve a positive sub-cent amount. */
+export function formatTurnCost(usd: number): string {
+  const cents = new Intl.NumberFormat(currentLanguage(), {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  return usd > 0 && usd < 0.005 ? `<${cents.format(0.01)}` : cents.format(usd)
 }

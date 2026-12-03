@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,8 +29,10 @@ import (
 // no NIST/FIPS conformance is claimed (target standards only, docs/SECURITY-HARDENING.md).
 //
 // Fail-closed invariants:
-//   - both ceremonies require an AUTHENTICATED session principal — there is no
-//     anonymous/discoverable path, so options never leak whether a user exists;
+//   - registration and step-up require an AUTHENTICATED session principal; the
+//     one anonymous ceremony, the passkey sign-in (webauthn_signin.go), is
+//     discoverable: its options name no account, so they never leak whether a
+//     user or a credential exists;
 //   - a challenge is single-use and expires (anti-replay): it is consumed on
 //     the FIRST finish attempt and re-begin is required after any failure;
 //   - no valid ceremony -> no elevation, and the AAL claim is never inflated;
@@ -86,16 +88,26 @@ type WebAuthnRP struct {
 
 // newWebAuthn builds the verifier for one relying party. User verification is
 // REQUIRED on both ceremonies (the AAL3 target demands it; finish re-checks the
-// flag), attestation conveyance is requested as direct (verified when provided;
-// "none" responses still register — the attestation record is persisted either
-// way), and challenge expiry is enforced server-side.
+// flag), attestation conveyance is "none" (a person's passkey needs no proof of
+// the authenticator's model, and asking for one makes Firefox put a privacy
+// question to every person; a statement the authenticator gives anyway is still
+// verified and its format persisted), and challenge expiry is enforced
+// server-side.
 func newWebAuthn(rp WebAuthnRP) (*webauthn.WebAuthn, error) {
 	return webauthn.New(&webauthn.Config{
-		RPID:                   rp.ID,
-		RPDisplayName:          rp.DisplayName,
-		RPOrigins:              rp.Origins,
-		AttestationPreference:  protocol.PreferDirectAttestation,
-		AuthenticatorSelection: protocol.AuthenticatorSelection{UserVerification: protocol.VerificationRequired},
+		RPID:                  rp.ID,
+		RPDisplayName:         rp.DisplayName,
+		RPOrigins:             rp.Origins,
+		AttestationPreference: protocol.PreferNoAttestation,
+		// A passkey is discoverable where the authenticator can make it so: the
+		// sign-in ceremony names no account (BeginWebAuthnSignIn), so only a
+		// discoverable credential can answer it. "preferred", not "required":
+		// a security key without room for one still registers, and still serves
+		// the step-up, whose options list the account's credentials.
+		AuthenticatorSelection: protocol.AuthenticatorSelection{
+			UserVerification: protocol.VerificationRequired,
+			ResidentKey:      protocol.ResidentKeyRequirementPreferred,
+		},
 		Timeouts: webauthn.TimeoutsConfig{
 			Login:        webauthn.TimeoutConfig{Enforce: true, Timeout: webauthnCeremonyTTL, TimeoutUVD: webauthnCeremonyTTL},
 			Registration: webauthn.TimeoutConfig{Enforce: true, Timeout: webauthnCeremonyTTL, TimeoutUVD: webauthnCeremonyTTL},
@@ -132,12 +144,20 @@ type ceremonyStore struct {
 	mu  sync.Mutex
 	m   map[string]ceremonyEntry
 	now func() time.Time
+	// max bounds the pending ceremonies the store holds at once (0: no bound).
+	// The sign-in store is reached without a session, so it is bounded.
+	max int
+	// perOwner bounds the pending ceremonies one owner holds at once (0: no
+	// bound), so one owner cannot take the whole of max from everyone else.
+	perOwner int
 }
 
 type ceremonyEntry struct {
 	osAccount *osAccountCeremony
 	session   webauthn.SessionData
 	expires   time.Time
+	// owner is who began the ceremony, for the perOwner bound ("" for none).
+	owner string
 }
 
 func newCeremonyStore(now func() time.Time) *ceremonyStore {
@@ -151,23 +171,52 @@ func ceremonyKey(kind ceremonyKind, credID model.ID) string {
 // put stores a pending ceremony, replacing any prior one for the same key (a
 // re-begin invalidates the previous challenge) and sweeping expired entries.
 func (c *ceremonyStore) put(kind ceremonyKind, credID model.ID, s webauthn.SessionData) {
+	c.putKey(ceremonyKey(kind, credID), s)
+}
+
+// putKey stores a pending ceremony under key, and reports false, storing
+// nothing, when the store already holds its bound of live ceremonies.
+func (c *ceremonyStore) putKey(key string, s webauthn.SessionData) bool {
+	return c.putOwned(key, "", s)
+}
+
+// putOwned stores a pending ceremony under key for owner, and reports false,
+// storing nothing, when the store already holds its bound of live ceremonies or
+// owner already holds its share of them.
+func (c *ceremonyStore) putOwned(key, owner string, s webauthn.SessionData) bool {
 	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	held := 0
 	for k, e := range c.m {
 		if now.After(e.expires) {
 			delete(c.m, k)
+			continue
+		}
+		if owner != "" && e.owner == owner && k != key {
+			held++
 		}
 	}
-	c.m[ceremonyKey(kind, credID)] = ceremonyEntry{session: s, expires: now.Add(webauthnCeremonyTTL)}
+	if c.perOwner > 0 && owner != "" && held >= c.perOwner {
+		return false
+	}
+	if _, replaces := c.m[key]; !replaces && c.max > 0 && len(c.m) >= c.max {
+		return false
+	}
+	c.m[key] = ceremonyEntry{session: s, expires: now.Add(webauthnCeremonyTTL), owner: owner}
+	return true
 }
 
 // take consumes a pending ceremony: it is removed BEFORE verification, so a
 // challenge can be attempted exactly once (anti-replay).
 func (c *ceremonyStore) take(kind ceremonyKind, credID model.ID) (webauthn.SessionData, bool) {
+	return c.takeKey(ceremonyKey(kind, credID))
+}
+
+// takeKey consumes the pending ceremony stored under k.
+func (c *ceremonyStore) takeKey(k string) (webauthn.SessionData, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	k := ceremonyKey(kind, credID)
 	e, ok := c.m[k]
 	if !ok {
 		return webauthn.SessionData{}, false
@@ -225,7 +274,7 @@ func loadWebAuthnUser(ctx context.Context, as store.AuthScope, userID model.ID) 
 		}
 		return waUser{}, nil, err
 	}
-	if u.Status != model.StatusActive {
+	if u.Status != model.StatusActive || u.DeletedAt != nil {
 		return waUser{}, nil, ErrUnauthenticated
 	}
 	rows, _, err := as.WebAuthnCredentials().List(ctx, byEq("user_id", userID.String(), 1000))
@@ -251,9 +300,9 @@ func loadWebAuthnUser(ctx context.Context, as store.AuthScope, userID model.ID) 
 // will provide): once a user HAS a credential, adding another requires a fresh
 // AAL3 session — so a stolen AAL1 password session cannot bind the attacker's
 // own key next to the legitimate one and self-elevate. The FIRST credential
-// necessarily bootstraps from AAL1 (there is nothing to step up with yet);
-// that residual window closes the moment the user enrolls, and the
-// registration is ledgered either way.
+// bootstraps from a password session, and only with the password proven in it
+// (firstFactorRefused): a first passkey signs in on its own, so a stolen session
+// that has used no factor cannot bind one. The registration is ledgered either way.
 func (a *Authenticator) BeginWebAuthnRegistration(ctx context.Context, actor Principal, rp WebAuthnRP) (*protocol.CredentialCreation, error) {
 	if actor.Kind != KindUser || actor.CredID.IsZero() {
 		return nil, ErrUnauthenticated
@@ -273,9 +322,20 @@ func (a *Authenticator) BeginWebAuthnRegistration(ctx context.Context, actor Pri
 	if err := mayChangeAuthenticators(actor, wu.user); err != nil {
 		return nil, err
 	}
-	if len(rows) > 0 && !a.stepUpSatisfied(ctx, actor) {
-		a.auditStepUpFailure(ctx, actor, "webauthn", "registration_step_up")
-		return nil, ErrStepUpRequired
+	if len(rows) > 0 {
+		if err := a.passkeyChangeRefused(ctx, actor, rp.ID); err != nil {
+			if errors.Is(err, ErrStepUpRequired) {
+				a.auditStepUpFailure(ctx, actor, "webauthn", "registration_step_up")
+			}
+			return nil, err
+		}
+	} else if err := a.firstFactorRefused(ctx, actor); err != nil {
+		// The first passkey signs in on its own: a session that has used no factor
+		// registers it only with the password proven (password_confirm.go).
+		if errors.Is(err, ErrPasswordConfirmationRequired) {
+			a.auditStepUpFailure(ctx, actor, "webauthn", "registration_password")
+		}
+		return nil, err
 	}
 	exclude := make([]protocol.CredentialDescriptor, 0, len(rows))
 	for _, row := range rows {
@@ -343,7 +403,8 @@ func (a *Authenticator) FinishWebAuthnRegistration(ctx context.Context, actor Pr
 		return fmt.Errorf("auth: webauthn credential encode: %w", err)
 	}
 	credID := base64.RawURLEncoding.EncodeToString(cred.ID)
-	steppedUp := a.stepUpSatisfied(ctx, actor)
+	stepUpRefusal := a.passkeyChangeRefused(ctx, actor, rp.ID) // read before the transaction: it may read the store
+	defer a.forgetPasskeys(actor.UserID)
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// Re-check the binding rule INSIDE the write transaction: the begin-leg
 		// check raced any concurrent first-credential registration.
@@ -380,11 +441,13 @@ func (a *Authenticator) FinishWebAuthnRegistration(ctx context.Context, actor Pr
 		if err != nil {
 			return err
 		}
-		if len(existing) > 0 && !steppedUp {
-			return ErrStepUpRequired
+		if len(existing) > 0 && stepUpRefusal != nil {
+			return stepUpRefusal
 		}
 		row, err := as.WebAuthnCredentials().Create(ctx, model.WebAuthnCredential{
 			UserID: actor.UserID, CredentialID: credID, Credential: blob, Name: name,
+			// The ceremony just completed at this relying party.
+			RPID: rp.ID,
 		})
 		if err != nil {
 			return err // duplicate credential id -> store.ErrConflict
@@ -457,8 +520,17 @@ func (a *Authenticator) FinishWebAuthnStepUp(ctx context.Context, actor Principa
 		return model.AuthSession{}, ErrWebAuthnVerification
 	}
 	var wu waUser
+	var rows []model.WebAuthnCredential
+	var signedIn model.AuthSession
 	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
-		wu, _, err = loadWebAuthnUser(ctx, as, actor.UserID)
+		wu, rows, err = loadWebAuthnUser(ctx, as, actor.UserID)
+		if err != nil {
+			return err
+		}
+		signedIn, err = as.Sessions().Get(ctx, actor.CredID)
+		if errors.Is(err, store.ErrNotFound) {
+			return ErrUnauthenticated
+		}
 		return err
 	}); err != nil {
 		return model.AuthSession{}, err
@@ -472,9 +544,10 @@ func (a *Authenticator) FinishWebAuthnStepUp(ctx context.Context, actor Principa
 	// Persist the post-assertion credential state FIRST (updated sign count,
 	// flags, clone warning) so a clone signal survives even when elevation is
 	// refused right after.
-	if err := a.persistWebAuthnCredential(ctx, cred); err != nil {
+	if err := a.persistWebAuthnCredential(ctx, cred, rp.ID); err != nil {
 		return model.AuthSession{}, err
 	}
+	a.forgetPasskeys(actor.UserID)
 	if cred.Authenticator.CloneWarning {
 		// The assertion's sign count regressed: two physical authenticators may
 		// share this credential. The signature was otherwise valid — refuse the
@@ -486,16 +559,28 @@ func (a *Authenticator) FinishWebAuthnStepUp(ctx context.Context, actor Principa
 		a.auditStepUpFailure(ctx, actor, "webauthn", "user_verification")
 		return model.AuthSession{}, ErrWebAuthnVerification
 	}
+	// A passkey registered after this session signed in counts for it only once the
+	// session proves the password (password_confirm.go): a stolen password-only session
+	// that registered a first passkey of its own is not elevated by it.
+	used := base64.RawURLEncoding.EncodeToString(cred.ID)
+	for _, row := range rows {
+		if row.CredentialID == used && a.factorNeedsPassword(signedIn, row.CreatedAt.Time()) {
+			a.auditStepUpFailure(ctx, actor, "webauthn", "password_confirmation")
+			return model.AuthSession{}, ErrPasswordConfirmationRequired
+		}
+	}
 	return a.elevateSessionAt(ctx, actor, "webauthn", AAL3, authenticatedAt)
 }
 
 // persistWebAuthnCredential writes the library's post-assertion credential state
-// back to the matching row (sign count, flags, clone warning). The row is
+// back to the matching row (sign count, flags, clone warning) and records rpID,
+// the relying party the assertion was verified at, as where the passkey works.
+// The row is
 // re-read INSIDE the write transaction so a concurrent valid assertion (two
 // sessions of one user) cannot fail a ceremony on a stale-version CAS; the
 // stored sign count is kept monotonic — the slower of two assertions never
 // regresses the counter the faster one advanced.
-func (a *Authenticator) persistWebAuthnCredential(ctx context.Context, cred *webauthn.Credential) error {
+func (a *Authenticator) persistWebAuthnCredential(ctx context.Context, cred *webauthn.Credential, rpID string) error {
 	credID := base64.RawURLEncoding.EncodeToString(cred.ID)
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		rows, _, err := as.WebAuthnCredentials().List(ctx, byEq("credential_id", credID, 1))
@@ -516,6 +601,7 @@ func (a *Authenticator) persistWebAuthnCredential(ctx context.Context, cred *web
 			return fmt.Errorf("auth: webauthn credential encode: %w", err)
 		}
 		row.Credential = blob
+		row.RPID = rpID
 		_, err = as.WebAuthnCredentials().Update(ctx, row)
 		return err
 	})
@@ -542,14 +628,19 @@ func (a *Authenticator) ListWebAuthnCredentials(ctx context.Context, actor Princ
 // who could delete the victim's keys would reopen the first-credential
 // bootstrap and bind their own. A user whose only key is lost recovers through
 // the host (`olivares admin recover`, RecoverPasskeys), not through the password session.
-func (a *Authenticator) DeleteWebAuthnCredential(ctx context.Context, actor Principal, id model.ID) error {
+// rpID is the relying party of the address the request came to ("" when it
+// cannot be one), for passkeyChangeSatisfied.
+func (a *Authenticator) DeleteWebAuthnCredential(ctx context.Context, actor Principal, id model.ID, rpID string) error {
 	if actor.Kind != KindUser || actor.CredID.IsZero() {
 		return ErrUnauthenticated
 	}
+	defer a.forgetPasskeys(actor.UserID)
 	ctx = a.withStepUpPolicy(ctx)
-	if !StepUpSatisfied(ctx, actor) {
-		a.auditStepUpFailure(ctx, actor, "webauthn", "unregister_step_up")
-		return ErrStepUpRequired
+	if err := a.passkeyChangeRefused(ctx, actor, rpID); err != nil {
+		if errors.Is(err, ErrStepUpRequired) {
+			a.auditStepUpFailure(ctx, actor, "webauthn", "unregister_step_up")
+		}
+		return err
 	}
 	passkeyRequired := StepUpPolicyFrom(ctx) == StepUpPasskey
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
@@ -603,6 +694,7 @@ type PasskeyRecovery struct {
 // password or the API tokens, whose active IDs it reports. The person then signs in
 // with their password and registers a first passkey through the AAL1 bootstrap.
 func (a *Authenticator) RecoverPasskeys(ctx context.Context, actor Principal, id model.ID) (PasskeyRecovery, error) {
+	defer a.forgetPasskeys(id)
 	var out PasskeyRecovery
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		out = PasskeyRecovery{}

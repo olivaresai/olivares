@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -10,11 +10,14 @@
 set -euo pipefail
 LC_ALL=C
 export LC_ALL
+# shellcheck source=lib/private-origin.sh
+. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/private-origin.sh"
 
 family=""
 image=""
 repository=""
 repository_url=""
+private_origin=""
 assets=""
 version=""
 evidence_file=""
@@ -22,7 +25,9 @@ staging_id=""
 inside=0
 
 usage() {
-	printf '%s\n' 'usage: package-repository-client-ci.sh --family apt|rpm|apk --image IMAGE (--repository ABS|--repository-url HTTPS) --assets ABS --version MAJOR.MINOR [--evidence-file ABS --staging-id run-N-attempt-N]'
+	printf '%s\n' 'usage: package-repository-client-ci.sh --family apt|rpm|apk --image IMAGE (--repository ABS|--repository-url HTTPS) --assets ABS --version MAJOR.MINOR [--evidence-file ABS --staging-id run-N-attempt-N]' \
+		'       package-repository-client-ci.sh --family apt --image IMAGE --private-origin http(s)://PRIVATE-ADDRESS[:PORT] --assets ABS --version MAJOR.MINOR' \
+		'  --private-origin: a test-key staging repository on a 10/8, 172.16/12, 192.168/16, 127/8 or [fd00::/8] address (scripts/lib/private-origin.sh); never published, no evidence'
 }
 
 while [[ "$#" -gt 0 ]]; do
@@ -31,6 +36,7 @@ while [[ "$#" -gt 0 ]]; do
 	--image) image="${2:-}"; shift 2 ;;
 	--repository) repository="${2:-}"; shift 2 ;;
 	--repository-url) repository_url="${2:-}"; shift 2 ;;
+	--private-origin) private_origin="${2-}"; private_origin_set=1; shift 2 ;;
 	--assets) assets="${2:-}"; shift 2 ;;
 	--version) version="${2:-}"; shift 2 ;;
 	--evidence-file) evidence_file="${2:-}"; shift 2 ;;
@@ -42,7 +48,7 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 case "$family" in apt | rpm | apk) ;; *) usage >&2; exit 2 ;; esac
-[[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] || { usage >&2; exit 2; }
+[[ "$version" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { usage >&2; exit 2; }
 
 fail() { printf 'package-repository-client: FINDING — %s\n' "$*" >&2; exit 1; }
 blind() { printf 'package-repository-client: COULD NOT LOOK — %s\n' "$*" >&2; exit 2; }
@@ -56,7 +62,16 @@ fi
 
 if [[ "$inside" -eq 0 ]]; then
 	[[ -n "$image" ]] || blind '--image is required'
-	if [[ -n "$repository_url" ]]; then
+	if [[ -n "${private_origin_set:-}" ]]; then
+		# A private staging repository: opt-in, apt only (the rpm repository is checked by
+		# dnf-repository-client.sh, and a candidate tree has no apk), never with evidence.
+		[[ "$family" == apt ]] || blind '--private-origin serves a candidate tree: apt here, rpm through dnf-repository-client.sh, no apk'
+		[[ -z "$repository" && -z "$repository_url" ]] || blind '--private-origin excludes --repository and --repository-url'
+		[[ -z "$evidence_file" && -z "$staging_id" ]] || blind 'a private staging repository writes no publication evidence'
+		private_origin_ok "$private_origin" || \
+			blind '--private-origin must be http(s)://ADDRESS[:PORT] on 10/8, 172.16/12, 192.168/16, 127/8 or [fd00::/8]'
+		repository_url="$private_origin"
+	elif [[ -n "$repository_url" ]]; then
 		[[ -z "$repository" ]] || blind 'choose one of --repository or --repository-url'
 		[[ "$repository_url" =~ ^https://packages[.]olivares[.]ai(/staging/run-[0-9]+-attempt-[0-9]+)?$ ]] || \
 			blind '--repository-url must be the reviewed canonical or staging HTTPS origin'
@@ -77,7 +92,9 @@ if [[ "$inside" -eq 0 ]]; then
 		--env CLIENT_VERSION="$version" \
 		--volume "$assets:/release:ro" \
 		--volume "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd):/tracked-scripts:ro")
-	if [[ -n "$repository_url" ]]; then
+	if [[ -n "$private_origin" ]]; then
+		docker_args+=(--env CLIENT_REPOSITORY_URL="$repository_url" --env CLIENT_PRIVATE_ORIGIN="$private_origin")
+	elif [[ -n "$repository_url" ]]; then
 		docker_args+=(--env CLIENT_REPOSITORY_URL="$repository_url")
 	else
 		docker_args+=(--volume "$repository:/repository:ro")
@@ -95,7 +112,11 @@ fi
 
 [[ "$repository" == "" && "$assets" == "" && "$image" == "" && "$evidence_file" == "" && "$staging_id" == "" ]] || blind 'internal client received host paths'
 repository_url="${CLIENT_REPOSITORY_URL:-}"
-if [[ -n "$repository_url" ]]; then
+private_origin="${CLIENT_PRIVATE_ORIGIN:-}"
+curl_proto='=https'
+if [[ -n "$private_origin" && "$repository_url" == "$private_origin" && "$family" == apt ]] && private_origin_ok "$private_origin"; then
+	curl_proto='=http,https'
+elif [[ -n "$repository_url" ]]; then
 	[[ "$repository_url" =~ ^https://packages[.]olivares[.]ai(/staging/run-[0-9]+-attempt-[0-9]+)?$ ]] || blind 'internal remote origin is outside the reviewed domain'
 else
 	[[ -d /repository/stable ]] || blind 'clean client repository mount is absent'
@@ -112,15 +133,29 @@ one_file() {
 	printf '%s\n' "${found[0]}"
 }
 
+fetch_key() {
+	local proto="$1" url="$2" dest="$3"
+	local hdr="$work/.fetch-key-headers" rc=0
+	rm -f "$hdr"
+	curl --fail --silent --show-error --proto "$proto" -D "$hdr" "$url" -o "$dest" || rc=$?
+	if [[ "$rc" -ne 0 ]]; then
+		printf 'package-repository-client: HTTP fetch failed (curl rc=%s) for %s\n' "$rc" "$url" >&2
+		grep -iE '^(HTTP/|server:|cf-mitigated:|cf-ray:|content-type:|location:)' "$hdr" >&2 || true
+		rm -f "$hdr"
+		return "$rc"
+	fi
+	rm -f "$hdr"
+}
+
 case "$family" in
 apt)
 	command -v apt-get >/dev/null 2>&1 || blind 'apt-get is absent in the apt client'
 	if [[ -n "$repository_url" ]]; then
 		apt-get -o Acquire::Languages=none update
 		apt-get -y install ca-certificates curl
-		curl --fail --silent --show-error --proto '=https' \
+		fetch_key "$curl_proto" \
 			"$repository_url/keys/olivares-package-repository.asc" \
-			-o /usr/share/keyrings/olivares-package-repository.asc
+			/usr/share/keyrings/olivares-package-repository.asc
 		apt_origin="$repository_url/stable/apt"
 	else
 		cp /repository/keys/olivares-package-repository.asc /usr/share/keyrings/olivares-package-repository.asc
@@ -166,8 +201,8 @@ apk)
 	if [[ -n "$repository_url" ]]; then
 		apk add --no-cache ca-certificates curl
 		key=/etc/apk/keys/olivares-packages-apk.rsa.pub
-		curl --fail --silent --show-error --proto '=https' \
-			"$repository_url/keys/olivares-packages-apk.rsa.pub" -o "$key"
+		fetch_key '=https' \
+			"$repository_url/keys/olivares-packages-apk.rsa.pub" "$key"
 		apk_origin="$repository_url/stable/apk"
 	else
 		key="$(find /repository/keys -maxdepth 1 -type f -name '*.rsa.pub' -print)"

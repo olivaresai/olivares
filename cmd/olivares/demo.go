@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -324,43 +324,6 @@ func seedDemoKnowledge(ctx context.Context, sc store.Scope, now time.Time) error
 			"result_count": int64(0), "occurred_at": occurredAt,
 		}); err != nil {
 			return fmt.Errorf("create demo knowledge lineage: %w", err)
-		}
-	}
-	return nil
-}
-
-func seedDemoEvals(ctx context.Context, sc store.Scope, now time.Time) error {
-	suiteSpec, runSpecs := seed.Evals()
-	suiteRepo, err := sc.Ext(model.Kind("evals.suite"))
-	if err != nil {
-		return fmt.Errorf("open demo eval suites: %w", err)
-	}
-	suite, err := suiteRepo.Create(ctx, model.Record{
-		"name": suiteSpec.Name, "description": suiteSpec.Description, "subject_kind": suiteSpec.SubjectKind,
-		"scorer": suiteSpec.Scorer, "criterion": suiteSpec.Criterion,
-		"pass_threshold": suiteSpec.PassThreshold, "regression_threshold": suiteSpec.RegressionThreshold,
-		"judge_model": "", "suite_version": suiteSpec.SuiteVersion, "status": "active",
-	})
-	if err != nil {
-		return fmt.Errorf("create demo eval suite: %w", err)
-	}
-
-	runRepo, err := sc.Ext(model.Kind("evals.run"))
-	if err != nil {
-		return fmt.Errorf("open demo eval runs: %w", err)
-	}
-	for _, run := range runSpecs {
-		at := model.NewTimestamp(now.Add(-time.Duration(run.AgeMinutes) * time.Minute)).String()
-		if _, err := runRepo.Create(ctx, model.Record{
-			"suite_ref": suite.String(model.ColID), "suite_version": suiteSpec.SuiteVersion,
-			"subject_kind": suiteSpec.SubjectKind, "subject_ref": run.SubjectRef,
-			"model_ref": "", "prompt_variant": "", "scorer": suiteSpec.Scorer, "status": run.Status,
-			"total": run.Total, "passed": run.Passed, "failed": run.Failed,
-			"errors": run.Errors, "skipped": run.Skipped, "score": run.Score, "pass_rate": run.PassRate,
-			"baseline_ref": nil, "regressed": false, "drift": float64(0),
-			"started_at": at, "finished_at": at, "launched_by": seed.SourceName,
-		}); err != nil {
-			return fmt.Errorf("create demo eval run: %w", err)
 		}
 	}
 	return nil

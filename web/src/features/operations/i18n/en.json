@@ -7,10 +7,22 @@
     "7d": "7 days",
     "30d": "30 days"
   },
+  "adminOnly": "Server administrators can see this server's host, disks and backups. Ask one of them if you need to.",
+  "status": {
+    "heading": "Components",
+    "healthy": "Everything is working.",
+    "healthyConfigured": "Everything that is configured is working. Not configured: {{list}}.",
+    "attention": "Needs attention: {{list}}."
+  },
   "host": {
     "heading": "Host",
     "keeps24": "The host keeps 24 hours of history, so its charts show the last 24 hours.",
     "unavailable": "Host metrics are not available on this host. Only Linux reports them.",
+    "verdict": {
+      "fine": "The host has enough disk and memory.",
+      "disk": "The disk that holds your data is {{pct}} full.",
+      "memory": "Memory is {{pct}} in use."
+    },
     "noHistory": "The host has not recorded a sample yet.",
     "noFilesystems": "No filesystem reported its size.",
     "noFolders": "No session folders.",
@@ -80,5 +92,62 @@
   },
   "usage": {
     "heading": "Usage"
+  },
+  "statusPage": {
+    "title": "Olivares AI — Status",
+    "subtitle": "Current operational status of all components.",
+    "unavailable": "Status information is currently unavailable.",
+    "lastUpdated": "Last updated: {{time}}",
+    "overall": {
+      "operational": "All Systems Operational",
+      "not_configured": "Operational — optional capabilities not configured",
+      "degraded": "Partial System Outage",
+      "outage": "Major System Outage"
+    },
+    "component": {
+      "api": "API",
+      "knowledge": "Knowledge retrieval",
+      "store": "Database",
+      "connectors": "Connectors",
+      "ingest": "Data Ingestion",
+      "audit_spool": "Audit spool"
+    },
+    "status": {
+      "operational": "Operational",
+      "not_configured": "Not configured",
+      "degraded": "Degraded",
+      "outage": "Outage"
+    },
+    "refresh": "Refresh"
+  },
+  "figures": {
+    "live": "Live sessions",
+    "liveCaption": "Running or waiting for you now",
+    "load": "Load · 1 min",
+    "loadCaption": "5 min {{five}} · 15 min {{fifteen}}",
+    "memory": "Memory used",
+    "of": "of {{total}}",
+    "disk": "Disk free",
+    "diskCaption": "of {{total}} on {{mount}}",
+    "backup": "Last backup",
+    "noBackup": "None yet",
+    "noBackupCaption": "No backup has run on this server",
+    "backupOld": "Older than your backup goal",
+    "update": "Update",
+    "updateAvailable": "{{version}} available",
+    "updateSecurity": "Fixes a security advisory",
+    "upToDate": "Up to date",
+    "updateChecked": "Checked {{time}}",
+    "availability": "Availability",
+    "windowHours": "Over the last {{count}} h",
+    "windowMinutes": "Over the last {{count}} min",
+    "requestsPerMinute": "Requests per minute",
+    "requestsCaption": "Last 5 minutes",
+    "jobQueue": "Job queue",
+    "jobQueueCaption": "Events waiting for their handlers"
+  },
+  "chartEmpty": {
+    "title": "Nothing to draw yet",
+    "description": "This chart fills in as soon as the server has a value to show in it."
   }
 }

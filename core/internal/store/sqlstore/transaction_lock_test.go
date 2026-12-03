@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -708,7 +708,7 @@ func exerciseAuthorityLeaseFenceK2K3Order(
 	// Mutate; under -race on a contended runner that alone can spend a 10 s deadline, and
 	// the failure then lands on the handoff select rather than on the order under test.
 	// Same class and same remedy as 01f81b8e81, 4859cc43f3 and this file's own 346bce0c8a:
-	// setup on an unbounded context, the budget starts at the behaviour.
+	// setup on an unbounded context, the budget starts at the behavior.
 	setupCtx := context.Background()
 	tenant := provisionTenant(t, st, "authority-order-"+name)
 	deadline := model.NewTimestamp(time.Now().UTC().Add(time.Hour))
@@ -1243,7 +1243,7 @@ func TestPostgresLegacyMutateSerializesBeforeTransactionKeys(t *testing.T) {
 // before callback entry, legacy authority work can overlap, and System mutation
 // remains excluded by L0.
 func TestPostgresSelectiveCoordinationSerializesMatchingKeys(t *testing.T) {
-	// Fixture on an unbounded context, budget on the behaviour: the isolated database, the
+	// Fixture on an unbounded context, budget on the behavior: the isolated database, the
 	// Open with the compiled migration plan and the tenant provision are not what the 15 s
 	// deadline is sampling, and under -race on a contended runner they were spending it.
 	// Same class and remedy as 01f81b8e81 / 4859cc43f3 / 346bce0c8a.
@@ -1348,14 +1348,14 @@ func TestPostgresSelectiveCoordinationSerializesMatchingKeys(t *testing.T) {
 	cancelledDone := make(chan error, 1)
 	go func() {
 		cancelledDone <- selective.MutateCoordination(cancelCtx, tenant, heldPlan, func(store.CoordinationMutationScope) error {
-			return errors.New("cancelled matching callback entered")
+			return errors.New("canceled matching callback entered")
 		})
 	}()
 	time.Sleep(100 * time.Millisecond)
 	cancelWaiter()
 	if err := <-cancelledDone; !errors.Is(err, context.Canceled) {
 		release()
-		t.Fatalf("cancelled matching waiter = %v, want context.Canceled", err)
+		t.Fatalf("canceled matching waiter = %v, want context.Canceled", err)
 	}
 
 	matchingEntered := make(chan struct{})
@@ -1406,7 +1406,7 @@ func TestPostgresSelectiveCoordinationSerializesMatchingKeys(t *testing.T) {
 		t.Fatalf("System mutation after release: %v", err)
 	}
 
-	// The cancelled waiter left no transaction/key residue.
+	// The canceled waiter left no transaction/key residue.
 	if err := selective.MutateCoordination(ctx, tenant, heldPlan, func(store.CoordinationMutationScope) error {
 		return nil
 	}); err != nil {

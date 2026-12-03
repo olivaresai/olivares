@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -95,7 +95,7 @@ func TestNativeConversationRejectsDescriptorsAndForeignSender(t *testing.T) {
 }
 
 func TestNativeAccountRefusalDisposesRequestSecret(t *testing.T) {
-	for _, check := range []func(context.Context, string, []byte) (Result, error){CheckRepair, CheckAccount} {
+	for _, check := range []func(context.Context, string, []byte) (Result, error){CheckAccount} {
 		secret := []byte("fixture-password")
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -175,7 +175,8 @@ func TestNativePeerDifferentUID(t *testing.T) {
 	}
 	address := &net.UnixAddr{Name: os.Getenv("IDC_NATIVE_SOCKET"), Net: "unix"}
 	var conn *net.UnixConn
-	if mode == "server" {
+	switch mode {
+	case "server":
 		listener, e := net.ListenUnix("unix", address)
 		if e != nil {
 			t.Fatal(e)
@@ -188,12 +189,12 @@ func TestNativePeerDifferentUID(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-	} else if mode == "client" {
+	case "client":
 		conn, err = net.DialUnix("unix", nil, address)
 		if err != nil {
 			t.Fatal(err)
 		}
-	} else {
+	default:
 		t.Fatal("unexpected native fixture role")
 	}
 	defer conn.Close()

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,10 +19,13 @@ import (
 // hardware ceremony (AAL3) asks StepUpSatisfied instead, and the deployment
 // administrator decides what that means:
 //
-//   - StepUpNone (the default): the administrator acts at the strength they
-//     signed in with (password, plus TOTP when enrolled). Authentication, RBAC,
-//     tenant isolation and the audit ledger are unchanged; only the extra
-//     ceremony is gone.
+//   - StepUpNone: the administrator acts at the strength they signed in with
+//     (password, plus TOTP when enrolled). Authentication, RBAC, tenant
+//     isolation and the audit ledger are unchanged; only the extra ceremony is
+//     gone. A server whose operator never saved a policy reads as StepUpNone at
+//     every gate except the administrative actions of release gate J2, which
+//     ask an administrator holding a passkey usable here for it
+//     (stepup_default.go, AdminChangeStepUp).
 //   - StepUpTOTP: the session must have been signed in with a TOTP code, or
 //     carry a fresh passkey/PIV step-up.
 //   - StepUpPasskey: the session must carry a fresh passkey/PIV step-up (AAL3),
@@ -52,6 +55,11 @@ var ErrStepUpPasskeyMissing = errors.New("auth: add a passkey to your account be
 // signed in with a TOTP code (no lockout: the caller proves the factor works).
 var ErrStepUpTOTPUnproven = errors.New("auth: sign in with your authenticator code before requiring it")
 
+// StepUpTOTPRequiredMessage is the refusal's text under the totp policy: what a
+// CLI or API client prints. The console draws the in-place step-up instead.
+const StepUpTOTPRequiredMessage = "auth: step-up required: this deployment asks for an authenticator code before administrative changes; " +
+	"give your code to this session's step-up check (POST /v1/auth/totp/step-up), then repeat the action; no new sign-in is needed"
+
 // stepUpError is ErrStepUpRequired with the remedy the deployment's policy asks
 // for; errors.Is(err, ErrStepUpRequired) holds, so it maps to step_up_required.
 type stepUpError struct{ msg string }
@@ -60,10 +68,12 @@ func (e *stepUpError) Error() string        { return e.msg }
 func (e *stepUpError) Is(target error) bool { return target == ErrStepUpRequired }
 
 // StepUpRequiredFor is the step-up refusal for policy: an authenticator code for
-// totp, a passkey or PIV step-up otherwise.
+// totp, a passkey or PIV step-up otherwise. The check is met in place, by the
+// session that was refused, so the message never sends the caller to sign in
+// again: it names the step-up call and says to repeat the action.
 func StepUpRequiredFor(policy string) error {
 	if policy == StepUpTOTP {
-		return &stepUpError{"auth: step-up required: this deployment asks for an authenticator code before administrative changes; sign in again with your code"}
+		return &stepUpError{StepUpTOTPRequiredMessage}
 	}
 	return ErrStepUpRequired
 }
@@ -110,45 +120,74 @@ func WithStepUpSource(ctx context.Context, src StepUpSource) context.Context {
 // StepUpPolicyFrom reads the policy attached to ctx. Without a source, or when
 // it cannot be read, it reports StepUpPasskey: the strict answer.
 func StepUpPolicyFrom(ctx context.Context) string {
+	policy, _ := stepUpPolicy(ctx)
+	return policy
+}
+
+// stepUpPolicy is StepUpPolicyFrom, and whether the strict answer it gave stands in
+// for a policy that could not be read.
+func stepUpPolicy(ctx context.Context) (policy string, unread bool) {
 	src, _ := ctx.Value(stepUpSourceKey{}).(StepUpSource)
 	if src == nil {
-		return StepUpPasskey
+		return StepUpPasskey, false
 	}
 	policy, err := src(ctx)
 	if err != nil || !ValidStepUpPolicy(policy) {
-		return StepUpPasskey
+		return StepUpPasskey, err != nil
 	}
-	return policy
+	return policy, false
 }
 
 // StepUpSatisfied is the one predicate behind every administrative step-up
 // gate (core handlers, sealed route floors, core/auth credential changes and
 // module gates). A token or delegated handle (AAL 0) never satisfies it, and
 // neither does a session whose rights data the freshness port reports stale.
+//
+// Its answer is a decision of the request, and it files it as every decision does
+// (abandoned.go): made, from memory or from a policy that was read, whatever an earlier
+// decision of the request was left as; or not made, when the strict answer stands in for
+// a policy that could not be read.
 func StepUpSatisfied(ctx context.Context, p Principal) bool {
+	satisfied, unread := stepUpAnswer(ctx, p)
+	if unread {
+		// Still not satisfied. When the read failed because the caller went away, the
+		// gate's refusal is not one to report or record.
+		DecisionNotMade(ctx)
+	} else {
+		decided(ctx)
+	}
+	return satisfied
+}
+
+// stepUpAnswer is StepUpSatisfied's answer, and whether it is the strict one standing in
+// for a policy that could not be read.
+func stepUpAnswer(ctx context.Context, p Principal) (satisfied, unread bool) {
 	if p.Kind != KindUser || p.AAL < AAL1 || p.rightsStale {
-		return false
+		return false, false
 	}
 	if p.AAL >= AAL3 {
-		return true
+		return true, false
 	}
-	switch StepUpPolicyFrom(ctx) {
+	policy, unread := stepUpPolicy(ctx)
+	switch policy {
 	case StepUpNone:
-		return true
+		return true, false
 	case StepUpTOTP:
 		return slices.Contains(p.AMR, "totp") ||
-			(p.AAL == AAL2 && slices.Contains(p.AMR, "sso") && slices.Contains(p.AMR, "mfa"))
+			(p.AAL == AAL2 && slices.Contains(p.AMR, "sso") && slices.Contains(p.AMR, "mfa")), false
 	default:
-		return false
+		return false, unread
 	}
 }
 
-// stepUpSatisfied is StepUpSatisfied for the authenticator's own credential
-// changes. A caller whose context carries no policy (a direct service call)
-// gets the stored one, never a silently strict or lenient default. Call it
-// outside a store transaction: the policy read is its own view.
-func (a *Authenticator) stepUpSatisfied(ctx context.Context, actor Principal) bool {
-	return StepUpSatisfied(a.withStepUpPolicy(ctx), actor)
+// stepUpRefused is stepUpSatisfied as an error: nil when actor passes the gate, else
+// ErrStepUpRequired, or ErrStepUpPolicyUnavailable when the policy could not be read.
+func (a *Authenticator) stepUpRefused(ctx context.Context, actor Principal) error {
+	ctx = a.withStepUpPolicy(ctx)
+	if StepUpSatisfied(ctx, actor) {
+		return nil
+	}
+	return stepUpOrUnavailable(ctx, actor, ErrStepUpRequired)
 }
 
 // withStepUpPolicy attaches the stored policy to a ctx that carries none, so a
@@ -189,43 +228,72 @@ func stepUpRank(policy string) int {
 }
 
 type stepUpCache struct {
-	mu     sync.Mutex
-	policy string
-	at     time.Time
+	mu sync.Mutex
+	// read says saved holds a store answer: the saved policy, "" when the
+	// operator never saved one.
+	read  bool
+	saved string
+	at    time.Time
 }
 
 // CurrentStepUp answers the policy for a request: from a cache at most
 // stepUpCacheTTL old, read from the store otherwise. Callers resolve it before
 // opening any store transaction (the authenticate middleware does), because the
-// read is its own view and SQLite serializes it behind an open writer.
+// read is its own view and SQLite serializes it behind an open writer. No saved
+// policy answers StepUpNone, as AdminStepUp does.
 func (a *Authenticator) CurrentStepUp(ctx context.Context) (string, error) {
-	a.stepUp.mu.Lock()
-	defer a.stepUp.mu.Unlock()
-	if a.stepUp.policy != "" && time.Since(a.stepUp.at) < stepUpCacheTTL {
-		return a.stepUp.policy, nil
-	}
-	policy, err := a.AdminStepUp(ctx)
+	saved, err := a.savedStepUp(ctx)
 	if err != nil {
 		return "", err
 	}
-	a.stepUp.policy, a.stepUp.at = policy, time.Now()
-	return policy, nil
+	if saved == "" {
+		return StepUpNone, nil
+	}
+	return saved, nil
+}
+
+// savedStepUp is the policy the operator saved, "" when none was ever saved,
+// from the same cache CurrentStepUp reads.
+func (a *Authenticator) savedStepUp(ctx context.Context) (string, error) {
+	a.stepUp.mu.Lock()
+	defer a.stepUp.mu.Unlock()
+	if a.stepUp.read && time.Since(a.stepUp.at) < stepUpCacheTTL {
+		return a.stepUp.saved, nil
+	}
+	saved, err := a.readSavedStepUp(ctx)
+	if err != nil {
+		return "", err
+	}
+	a.stepUp.read, a.stepUp.saved, a.stepUp.at = true, saved, time.Now()
+	return saved, nil
 }
 
 // ReloadStepUp drops the cached policy so the next request reads the store, for
 // a change written outside SetAdminStepUp (a restore, a direct store write).
 func (a *Authenticator) ReloadStepUp() {
 	a.stepUp.mu.Lock()
-	a.stepUp.policy = ""
+	a.stepUp.read, a.stepUp.saved = false, ""
 	a.stepUp.mu.Unlock()
 }
 
 // AdminStepUp reads the deployment's policy. An absent row, or a row that never
-// set it, is StepUpNone.
+// set it, is StepUpNone: what every gate but the administrative actions of
+// release gate J2 asks while no policy is saved (AdminChangeStepUp).
 func (a *Authenticator) AdminStepUp(ctx context.Context) (string, error) {
-	policy := StepUpNone
+	saved, err := a.readSavedStepUp(ctx)
+	if saved == "" {
+		saved = StepUpNone
+	}
+	return saved, err
+}
+
+// readSavedStepUp reads the saved policy from the store, "" when none was ever
+// saved (an absent row, or a row that never set it).
+func (a *Authenticator) readSavedStepUp(ctx context.Context) (string, error) {
+	policy := ""
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
-		rows, _, err := as.AuthPolicy().List(ctx, model.Query{Filters: []model.Filter{}})
+		// The policy singleton is its first row in id order, the one every writer updates.
+		rows, _, err := as.AuthPolicy().List(ctx, model.Query{Limit: 1})
 		if err != nil {
 			return err
 		}
@@ -237,7 +305,16 @@ func (a *Authenticator) AdminStepUp(ctx context.Context) (string, error) {
 	return policy, err
 }
 
-// SetAdminStepUp changes the deployment's policy and ledgers the change. Turning
+// SetAdminStepUp is SetAdminStepUpAt from an address that cannot be a relying
+// party: no passkey is usable there, so while no policy is saved the current
+// level is StepUpNone.
+func (a *Authenticator) SetAdminStepUp(ctx context.Context, actor Principal, policy string) error {
+	return a.SetAdminStepUpAt(ctx, actor, policy, "")
+}
+
+// SetAdminStepUpAt changes the deployment's policy and ledgers the change. While
+// no policy is saved, the current level is the unsaved default as it applies to
+// the caller at the relying party rpID (AdminChangeStepUp). Turning
 // it off, or lowering it, needs a session that meets the current level
 // (StepUpSatisfied), so a session below the policy cannot remove it and then act
 // unprotected; a lost passkey recovers on the host (olivares admin recover).
@@ -247,12 +324,17 @@ func (a *Authenticator) AdminStepUp(ctx context.Context) (string, error) {
 // fresh passkey/PIV step-up on this session (which also proves this console
 // address can use passkeys). Raise or lower is decided against the stored level
 // inside the write, so a concurrent change cannot turn a raise into a "lower".
-func (a *Authenticator) SetAdminStepUp(ctx context.Context, actor Principal, policy string) error {
+func (a *Authenticator) SetAdminStepUpAt(ctx context.Context, actor Principal, policy, rpID string) error {
 	if actor.Kind != KindUser || actor.CredID.IsZero() || actor.UserID.IsZero() {
 		return ErrUnauthenticated
 	}
 	if !ValidStepUpPolicy(policy) {
 		return ErrStepUpPolicyInvalid
+	}
+	// What the unsaved default asks of the caller here, read before the write.
+	byDefault, err := a.adminChangeAsks(ctx, actor, rpID)
+	if err != nil {
+		return err
 	}
 	// The passkey enrolment read is its own view, so it is taken before the write.
 	enrolled := false
@@ -262,7 +344,7 @@ func (a *Authenticator) SetAdminStepUp(ctx context.Context, actor Principal, pol
 			return err
 		}
 	}
-	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
+	err = a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		if err := LockDeploymentSettings(ctx, as); err != nil {
 			return err
 		}
@@ -275,13 +357,14 @@ func (a *Authenticator) SetAdminStepUp(ctx context.Context, actor Principal, pol
 				return ErrExposureNeedsStepUp
 			}
 		}
-		rows, _, err := as.AuthPolicy().List(ctx, model.Query{Filters: []model.Filter{}})
+		// The policy singleton is its first row in id order, the one every writer updates.
+		rows, _, err := as.AuthPolicy().List(ctx, model.Query{Limit: 1})
 		if err != nil {
 			return err
 		}
-		previous := StepUpNone
+		previous, previousDefault := byDefault, true
 		if len(rows) > 0 && ValidStepUpPolicy(rows[0].AdminStepUp) {
-			previous = rows[0].AdminStepUp
+			previous, previousDefault = rows[0].AdminStepUp, false
 		}
 		if stepUpRank(policy) < stepUpRank(previous) &&
 			!StepUpSatisfied(WithStepUpSource(ctx, func(context.Context) (string, error) { return previous, nil }), actor) {
@@ -289,8 +372,9 @@ func (a *Authenticator) SetAdminStepUp(ctx context.Context, actor Principal, pol
 		}
 		if stepUpRank(policy) > stepUpRank(previous) {
 			if policy == StepUpTOTP {
+				// One factor per account (the totp_credentials_account_uniq index): a page of one holds it.
 				factors, _, err := as.TOTPCredentials().List(ctx, model.Query{
-					Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: actor.UserID.String()}},
+					Filters: []model.Filter{{Column: "account_id", Op: model.OpEq, Value: actor.UserID.String()}}, Limit: 1,
 				})
 				if err != nil {
 					return err
@@ -324,14 +408,14 @@ func (a *Authenticator) SetAdminStepUp(ctx context.Context, actor Principal, pol
 		_, err = as.Audit().Append(ctx, model.AuditDraft{
 			Actor: actor.Actor(), ActorKind: actor.ActorKind(),
 			Action: "auth.stepup.policy", TargetKind: "core.auth_policy",
-			Meta: map[string]any{"admin_step_up": policy, "previous": previous},
+			Meta: map[string]any{"admin_step_up": policy, "previous": previous, "previous_default": previousDefault},
 		})
 		return err
 	})
 	switch {
 	case err == nil:
 		a.stepUp.mu.Lock()
-		a.stepUp.policy, a.stepUp.at = policy, time.Now()
+		a.stepUp.read, a.stepUp.saved, a.stepUp.at = true, policy, time.Now()
 		a.stepUp.mu.Unlock()
 	case errors.Is(err, ErrStepUpRequired):
 		a.auditStepUpFailure(ctx, actor, "step_up_policy", "lower_step_up")

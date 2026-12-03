@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -12,7 +12,7 @@ REPO="olivaresai/olivares"
 GITHUB="${OLIVARES_GITHUB_URL:-https://github.com}"
 API="${OLIVARES_GITHUB_API_URL:-https://api.github.com}"
 # Release signatures name the exact bare MAJOR.MINOR tag.
-DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$'
+DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
 CERT_IDENTITY_REGEXP="${OLIVARES_CERT_IDENTITY:-$DEFAULT_CERT_IDENTITY}"
 CERT_OIDC_ISSUER="${OLIVARES_CERT_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
 # cosign is the verifier and is never optional. Without cosign on PATH the bootstrap fetches
@@ -39,7 +39,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # A release version is already its tag. Never normalize an invalid input.
 release_tag() {
   case "$1" in ''|*[!0-9.]*) err "invalid release version: $1" ;; esac
-  printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+$' || err "invalid release version: $1"
+  printf '%s\n' "$1" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' || err "invalid release version: $1"
   printf '%s' "$1"
 }
 usage() {
@@ -189,7 +189,7 @@ else
   tag="$(release_tag "$tag")"
 fi
 case "$tag" in ''|*[!0-9.]*) err "invalid release version: $tag" ;; esac
-printf '%s\n' "$tag" | grep -Eq '^[0-9]+\.[0-9]+$' ||
+printf '%s\n' "$tag" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' ||
   err "invalid or unresolved release version: $tag"
 
 os="${OLIVARES_OS:-$(uname -s | tr '[:upper:]' '[:lower:]')}"

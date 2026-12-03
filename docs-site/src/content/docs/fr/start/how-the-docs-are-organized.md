@@ -21,9 +21,9 @@ les docs pires pour tout le monde. Le haut de la barre latérale est donc
 
 Une carte rapide de l'emplacement des choses :
 
-- **Tutoriels** — les parcours d'apprentissage : [de zéro à un graphe d'accès
-  en lecture/écriture](/fr/tutorials/zero-to-graph/), et la prise en main par
-  scénario réel — [nœud unique](/fr/tutorials/getting-started/single-node/),
+- **Tutoriels** (les parcours d'apprentissage : [de zéro à votre première
+  session](/fr/tutorials/zero-to-graph/), et la prise en main par
+  scénario réel) [nœud unique](/fr/tutorials/getting-started/single-node/),
   [Docker Compose](/fr/tutorials/getting-started/docker-compose/),
   [Kubernetes](/fr/tutorials/getting-started/kubernetes/),
   [air-gapped](/fr/tutorials/getting-started/air-gapped/).
@@ -35,12 +35,12 @@ Une carte rapide de l'emplacement des choses :
   [guides par connecteur](/fr/how-to/connectors/pgaudit/) (pgAudit, CloudTrail,
   eBPF, Claude Code, MCP, identité), et le
   [cookbook](/fr/how-to/cookbook/deny-closed-policies/) de recettes de gouvernance
-  (politiques deny-closed, budgets, approbations, triage de dérive, le kill
-  switch, push SIEM).
-- **Référence** — l'[API REST](/reference/api/) (rendue à partir du contrat
+  (politiques deny-closed, approbations et le kill switch ; le triage de dérive fait
+  partie d'Olivares AI Engineer ; les budgets et le push SIEM font partie d'Olivares AI Business).
+- **Référence** : l'[API REST](/reference/api/) (rendue à partir du contrat
   OpenAPI 3.1 du produit lui-même), la
   [politique de stabilité de l'API](/fr/reference/api-stability/), le
-  [bus d'événements](/fr/reference/events/) (un contrat AsyncAPI 3.0), le
+  bus d'événements (Olivares AI Engineer) (un contrat AsyncAPI 3.0), le
   [catalogue des modules](/fr/reference/modules/overview/), la
   [CLI](/fr/reference/cli/) et la [configuration](/fr/reference/configuration/).
 - **Explication** — l'[architecture](/fr/explanation/architecture/overview/), le
@@ -57,9 +57,9 @@ Une carte rapide de l'emplacement des choses :
 - **Versionnée.** La documentation est versionnée : lorsqu'une nouvelle version
   du produit est livrée, les docs de la précédente sont préservées. Le sélecteur
   de version se trouve dans la barre du haut.
-- **Honnête sur les limites.** Là où une capacité est au stade de conception,
+- **Clair sur les limites.** Là où une capacité est au stade de conception,
   post-v1, ou simplement pas encore construite, les docs le disent clairement.
-  Voir [Honnêteté et limites](/fr/start/honesty-and-limits/). Les commandes des
+  Voir [Limites](/fr/start/honesty-and-limits/). Les commandes des
   tutoriels et des guides pratiques sont faites pour être **exécutées telles
   qu'écrites**.
 - **Langues.** La documentation canonique est en anglais ; des traductions sont

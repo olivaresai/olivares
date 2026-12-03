@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,6 +18,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -179,19 +180,24 @@ func TestBrowserSessionSSORedirect(t *testing.T) {
 	}
 }
 
+// TestBrowserSessionCookieTokenExchange: a cookie caller down-scopes its session without the
+// bearer reaching JavaScript. A token for another resource is a scoped credential by token
+// exchange, so the server holds an Olivares AI Enterprise contract here.
 func TestBrowserSessionCookieTokenExchange(t *testing.T) {
-	h := newHarness(t)
+	h := newEditionHarness(t, license.EditionEnterprise)
 	admin := h.adminLogin()
 	principal, err := h.authr.Authenticate(context.Background(), admin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	password := strings.Repeat("s", 12)
-	if _, err := h.authr.CreateUser(context.Background(), principal, auth.NewUser{
+	cookieEditor, err := h.authr.CreateUser(context.Background(), principal, auth.NewUser{
 		Email: "cookie-editor@example.test", Password: password, Tenant: principal.Tenants()[0], Role: auth.RoleEditor,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
+	h.mutateUser(cookieEditor.ID, func(u *model.User) { u.PasswordChangeRequired = false })
 	legacy, _, err := h.authr.Login(context.Background(), "cookie-editor@example.test", password, "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
@@ -214,6 +220,79 @@ func TestBrowserSessionCookieTokenExchange(t *testing.T) {
 	h.srv.Handler().ServeHTTP(recorder, request)
 	if recorder.Code != 200 {
 		t.Fatalf("cookie exchange status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// TestBrowserSessionCookieAgentLaunchEdition sends the console's own exchange when it launches a
+// session as a registered agent (web/src/features/agentops/launch-agent-api.ts): the cookie
+// session as the subject, the agent as requested_actor and the console's origin as the
+// resource. Olivares AI Business holds it (EDITIONS.md M5); below Business it answers 403
+// edition_required naming Business, so the console says which edition launches as an agent.
+func TestBrowserSessionCookieAgentLaunchEdition(t *testing.T) {
+	for _, tc := range []struct {
+		edition string
+		want    int
+	}{
+		{license.EditionCommunity, http.StatusForbidden},
+		{license.EditionEngineer, http.StatusForbidden},
+		{license.EditionBusiness, http.StatusOK},
+		{license.EditionEnterprise, http.StatusOK},
+	} {
+		t.Run(tc.edition, func(t *testing.T) {
+			h := newEditionHarness(t, tc.edition)
+			h.authr.SetAgentLifecycleChecker(registeredAgent{})
+			admin := h.adminLogin()
+			principal, err := h.authr.Authenticate(context.Background(), admin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			password := strings.Repeat("s", 12)
+			sponsor, err := h.authr.CreateUser(context.Background(), principal, auth.NewUser{
+				Email: "sponsor@example.test", Password: password, Tenant: principal.Tenants()[0], Role: auth.RoleEditor,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.mutateUser(sponsor.ID, func(u *model.User) { u.PasswordChangeRequired = false })
+			legacy, _, err := h.authr.Login(context.Background(), "sponsor@example.test", password, "127.0.0.1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := h.do("POST", "/v1/auth/browser-session", legacy, nil, map[string]string{"X-Olivares-Session": "cookie"})
+			if r.code != 200 {
+				t.Fatalf("migration status = %d", r.code)
+			}
+			cookie := (&http.Response{Header: r.hdr}).Cookies()[0]
+			form := url.Values{
+				"grant_type": {auth.GrantTypeTokenExchange}, "subject_token": {"browser-session"},
+				"subject_token_type": {auth.TokenTypeAccessToken}, "requested_actor": {launchAgent},
+				"resource": {"http://example.com"}, "scope": {"write"}, "name": {"Console agent session launch"},
+			}
+			request := httptest.NewRequest("POST", "/v1/auth/token-exchange", strings.NewReader(form.Encode()))
+			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			request.Header.Set("Origin", "http://example.com")
+			request.Header.Set("X-CSRF-Token", r.body["csrf_token"].(string))
+			request.AddCookie(cookie)
+			recorder := httptest.NewRecorder()
+			h.srv.Handler().ServeHTTP(recorder, request)
+			if recorder.Code != tc.want {
+				t.Fatalf("the console's agent launch exchange at %s = %d: %s, want %d", tc.edition, recorder.Code, recorder.Body.String(), tc.want)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == http.StatusOK {
+				if token, _ := body["access_token"].(string); token == "" || body["token_type"] != "Bearer" {
+					t.Errorf("the launch exchange answered %v, want a bearer token", body)
+				}
+				return
+			}
+			if body["error"] != "edition_required" || body["edition"] != license.EditionBusiness ||
+				body["error_description"] != "Launching a session as a registered agent is part of Olivares AI Business." {
+				t.Errorf("the refusal at %s = %v, want edition_required naming Olivares AI Business", tc.edition, body)
+			}
+		})
 	}
 }
 
@@ -349,11 +428,11 @@ func TestBrowserSessionTOTPCompletion(t *testing.T) {
 	}
 	cookie := (&http.Response{Header: migrated.hdr}).Cookies()[0]
 	hdr := map[string]string{"Cookie": cookie.String(), "X-CSRF-Token": migrated.body["csrf_token"].(string)}
-	enrol := h.do("POST", "/v1/auth/totp/enrol", "", map[string]any{}, hdr)
-	if enrol.code != 200 {
-		t.Fatalf("cookie enrolment status = %d", enrol.code)
+	enroll := h.do("POST", "/v1/auth/totp/enrol", "", map[string]any{}, hdr) //nolint:misspell // API route, a user contract
+	if enroll.code != 200 {
+		t.Fatalf("cookie enrolment status = %d", enroll.code)
 	}
-	secret := enrol.body["secret"].(string)
+	secret := enroll.body["secret"].(string)
 	activated := h.do("POST", "/v1/auth/totp/activate", "", map[string]any{"code": apiTOTPCode(t, secret, time.Now())}, hdr)
 	if activated.code != 200 {
 		t.Fatalf("cookie activation status = %d", activated.code)
@@ -390,11 +469,11 @@ func TestBrowserSessionRequiredTOTPEnrolment(t *testing.T) {
 		t.Fatalf("pending browser enrolment status = %d", login.code)
 	}
 	pending := login.body["mfa_token"]
-	enrol := h.do("POST", "/v1/auth/totp/enrol", "", map[string]any{"mfa_token": pending}, browser)
-	if enrol.code != 200 {
-		t.Fatalf("pending enrolment with expired cookie = %d", enrol.code)
+	enroll := h.do("POST", "/v1/auth/totp/enrol", "", map[string]any{"mfa_token": pending}, browser) //nolint:misspell // API route, a user contract
+	if enroll.code != 200 {
+		t.Fatalf("pending enrolment with expired cookie = %d", enroll.code)
 	}
-	activate := h.do("POST", "/v1/auth/totp/activate", "", map[string]any{"mfa_token": pending, "code": apiTOTPCode(t, enrol.body["secret"].(string), time.Now())}, browser)
+	activate := h.do("POST", "/v1/auth/totp/activate", "", map[string]any{"mfa_token": pending, "code": apiTOTPCode(t, enroll.body["secret"].(string), time.Now())}, browser)
 	if activate.code != 200 || activate.body["csrf_token"] == nil || activate.body["token"] != nil {
 		t.Fatalf("pending cookie activation status = %d", activate.code)
 	}

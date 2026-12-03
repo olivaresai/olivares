@@ -1,31 +1,32 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 //
-// otlp.go — el receptor OTLP/HTTP de Codex (AGT-02).
+// otlp.go — the Codex OTLP/HTTP receiver.
 //
-// ⛔ POR QUÉ EXISTE Y POR QUÉ SÓLO HTTP. El censo de AGT-02 dejó el receptor OTLP como «el único
+// ⛔ WHY IT EXISTS AND WHY HTTP ONLY. The Codex coverage census left the OTLP receiver as "the only
 //
-//	hueco de peso» del lado Codex, y arrastra dos más: sin él el watchdog no puede armarse
-//	(`connectors/claude/watchdog.go:93` exige `otelSeen && hookSeen`) y GenAI semconv no tiene
-//	dónde aterrizar.
+//	significant gap" on the Codex side, and it drags two more along: without it the watchdog cannot
+//	be armed (`connectors/claude/watchdog.go:93` requires `otelSeen && hookSeen`) and GenAI semconv
+//	has nowhere to land.
 //
-// ⭐ Y NO SE CONSTRUYE CONTRA LA DOCUMENTACIÓN: el contrato del cable está MEDIDO EN VIVO contra
+// ⭐ AND IT IS NOT BUILT AGAINST THE DOCUMENTATION: the wire contract is MEASURED LIVE against
 //
-//	`codex-cli 0.147.0` (`an internal design note (not shipped)` §2026-08-18), con una sonda
-//	que volcaba los bytes sin parsearlos y un control positivo antes de creerse nada:
+//	`codex-cli 0.147.0`, with a probe that dumped the bytes without parsing them and a positive
+//	control before anything was believed:
 //
-//	  · POST a **`/`**, NO a `/v1/logs`. El endpoint autorizado se usa TAL CUAL, así que un
-//	    colector que sólo sirva la ruta canónica de OTLP no recibe nada — y ésa es exactamente la
-//	    clase de fallo que se ve como «el agente no emite» en vez de como «no escucho donde habla».
+//	  · POST to **`/`**, NOT to `/v1/logs`. The authorized endpoint is used AS IS, so a
+//	    collector that only serves the canonical OTLP path receives nothing — and that is exactly
+//	    the kind of failure that looks like "the agent does not emit" instead of "I am not
+//	    listening where it speaks".
 //	  · `Content-Type: application/x-protobuf`.
 //	  · `service.name = codex_exec`, `service.version = 0.147.0`.
-//	  · Sólo LOGS: la marca `codex_otel.log_only` viaja en el registro.
+//	  · LOGS only: the `codex_otel.log_only` marker travels in the record.
 //
-// ⚠ RECIBE Y GUARDA; NO EMITE. Este conector es de PULL —`Gather` tira de APIs— y un receptor es
+// ⚠ IT RECEIVES AND STORES; IT DOES NOT EMIT. This connector is PULL (`Gather` pulls from APIs)
 //
-//	PUSH. Mezclar los dos ciclos aquí obligaría a sostener un `sdk.Sink` fuera de su llamada, que
-//	es donde nacen las fugas de contexto. Lo recibido se acumula y `Gather` lo drena: el contrato
-//	del conector no cambia.
+//	and a receiver is PUSH. Mixing the two cycles here would force holding an `sdk.Sink` beyond its
+//	call, which is where context leaks are born. What is received accumulates and `Gather` drains
+//	it: the connector's contract does not change.
 package codex
 
 import (
@@ -45,15 +46,15 @@ import (
 	"github.com/olivaresai/olivares/connectors/internal/otlptime"
 )
 
-// Límite de cuerpo. Un receptor sin tope es un vector de agotamiento de memoria en un puerto que,
-// como el de Claude, va SIN autenticar en loopback.
+// Body limit. A receiver with no cap is a memory-exhaustion vector on a port that,
+// like Claude's, goes UNAUTHENTICATED on loopback.
 const maxOTLPBody = 4 << 20 // 4 MiB
 
-// otlpEvent es un registro recibido, reducido a lo que este conector sabe usar hoy.
+// otlpEvent is a received record, reduced to what this connector knows how to use today.
 //
-// ⚠ Deliberadamente NO guarda el cuerpo del log. Lo medido incluye `codex.user_prompt`, y el texto
-// de un prompt es contenido del cliente: capturarlo por defecto convertiría un receptor de
-// telemetría en una superficie de exfiltración. Se guarda el NOMBRE del evento y la atribución.
+// ⚠ Deliberately does NOT keep the log body. What was measured includes `codex.user_prompt`, and the text
+// of a prompt is customer content: capturing it by default would turn a telemetry receiver
+// into an exfiltration surface. The event NAME and the attribution are kept.
 type otlpEvent struct {
 	Name      string
 	Service   string
@@ -62,11 +63,11 @@ type otlpEvent struct {
 	SessionID string
 }
 
-// otlpReceiver acumula lo recibido hasta que Gather lo drena.
+// otlpReceiver accumulates what is received until Gather drains it.
 type otlpReceiver struct {
 	mu     sync.Mutex
 	events []otlpEvent
-	// tope de retención: si nadie drena, se descartan los MÁS VIEJOS y se cuenta cuántos.
+	// retention cap: if nobody drains, the OLDEST are discarded and how many is counted.
 	max      int
 	dropped  int
 	now      func() time.Time
@@ -75,9 +76,9 @@ type otlpReceiver struct {
 	pathOnly string
 }
 
-func newOTLPReceiver(path string, max int, now func() time.Time) *otlpReceiver {
-	if max <= 0 {
-		max = 10000
+func newOTLPReceiver(path string, limit int, now func() time.Time) *otlpReceiver {
+	if limit <= 0 {
+		limit = 10000
 	}
 	if now == nil {
 		now = time.Now
@@ -85,19 +86,19 @@ func newOTLPReceiver(path string, max int, now func() time.Time) *otlpReceiver {
 	if path == "" {
 		path = "/"
 	}
-	return &otlpReceiver{max: max, now: now, pathOnly: path}
+	return &otlpReceiver{max: limit, now: now, pathOnly: path}
 }
 
-// ServeHTTP acepta el export de logs. Contesta 200 con un cuerpo de respuesta VACÍO de OTLP, que es
-// lo que el exportador espera; un 404 en la ruta equivocada haría que el agente reintente para
-// siempre sin que nadie lo note.
+// ServeHTTP accepts the logs export. It answers 200 with an EMPTY OTLP response body, which is
+// what the exporter expects; a 404 on the wrong path would make the agent retry forever
+// without anyone noticing.
 func (r *otlpReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	// ⛔ La ruta se compara EXACTA contra la configurada. Aceptar cualquiera parece cómodo y borra
-	//    la señal de que el exportador cambió de sitio — que es justo el hecho que hubo que medir.
+	// ⛔ The path is compared EXACTLY against the configured one. Accepting any looks convenient and erases
+	//    the signal that the exporter moved — which is precisely the fact that had to be measured.
 	if req.URL.Path != r.pathOnly {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -113,8 +114,8 @@ func (r *otlpReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	var export collogspb.ExportLogsServiceRequest
 	if err := proto.Unmarshal(body, &export); err != nil {
-		// ⚠ Un cuerpo ilegible NO es un 200. Aceptarlo en silencio dejaría el receptor «verde» sin
-		//    haber recibido nada, que es la forma de fallo que este trabajo entero viene evitando.
+		// ⚠ An unreadable body is NOT a 200. Accepting it silently would leave the receiver «green» without
+		//    having received anything, which is the failure shape this whole piece of work keeps avoiding.
 		http.Error(w, "malformed OTLP protobuf", http.StatusBadRequest)
 		return
 	}
@@ -147,8 +148,8 @@ func (r *otlpReceiver) ingest(export *collogspb.ExportLogsServiceRequest) {
 					SessionID: attrString(rec.GetAttributes(), "session.id"),
 				}
 				if len(r.events) >= r.max {
-					// Se descarta el más VIEJO y se cuenta: un receptor que se queda mudo al
-					// llenarse miente por omisión.
+					// The OLDEST is discarded and counted: a receiver that goes mute when
+					// full lies by omission.
 					r.events = r.events[1:]
 					r.dropped++
 				}
@@ -158,7 +159,7 @@ func (r *otlpReceiver) ingest(export *collogspb.ExportLogsServiceRequest) {
 	}
 }
 
-// drain devuelve lo acumulado y cuántos se descartaron, y deja el buffer vacío.
+// drain returns what was accumulated and how many were discarded, and leaves the buffer empty.
 func (r *otlpReceiver) drain() ([]otlpEvent, int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -167,7 +168,7 @@ func (r *otlpReceiver) drain() ([]otlpEvent, int) {
 	return evs, dropped
 }
 
-// serve arranca el servidor sobre el listener ya admitido en Open.
+// serve starts the server on the listener already admitted in Open.
 func (r *otlpReceiver) serve(lis net.Listener) {
 	r.lis = lis
 	mux := http.NewServeMux()

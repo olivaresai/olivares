@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -16,13 +16,13 @@ func assertLicenseNotification(t *testing.T, dir string, previous os.FileInfo) o
 	path := filepath.Join(dir, "public", "license.changed")
 	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatalf("licence change did not publish its notification: %v", err)
+		t.Fatalf("license change did not publish its notification: %v", err)
 	}
 	if info.Size() != 0 {
-		t.Fatal("notification must contain no licence material")
+		t.Fatal("notification must contain no license material")
 	}
 	if previous != nil && os.SameFile(previous, info) {
-		t.Fatal("licence change did not replace the notification")
+		t.Fatal("license change did not replace the notification")
 	}
 	return info
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package openidfed resolves OpenID Federation 1.0 trust chains and tags a
@@ -221,7 +221,7 @@ func (r *Resolver) selfVerify(jwtStr, entity string) (entityStatement, error) {
 // verify checks an Entity Statement's signature against keys (asymmetric-only) and
 // validates its expiry, returning the decoded statement.
 func (r *Resolver) verify(jwtStr string, keys *jose.JSONWebKeySet) (entityStatement, error) {
-	jws, err := jose.ParseSigned(jwtStr, fedAllowedAlgs)
+	jws, err := jose.ParseSignedCompact(jwtStr, fedAllowedAlgs)
 	if err != nil {
 		return entityStatement{}, fmt.Errorf("openidfed: parse statement: %w", err)
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { ScrollText } from 'lucide-react'
@@ -154,11 +154,13 @@ export function ConfirmDialog({
         )}
 
         <DialogFooter>
+          {/* Cancel is flat beside the one confirm (a dialog's answers, direction A2). */}
           <Button
-            variant="secondary"
+            variant="ghost"
             onClick={() => onOpenChange(false)}
             disabled={pending}
             aria-describedby={pending ? pendingId : undefined}
+            offlineOk
           >
             {cancelLabel ?? t('actions.cancel')}
           </Button>

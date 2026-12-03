@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,9 +11,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stripe/smokescreen/pkg/smokescreen"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/event"
 )
@@ -36,10 +38,28 @@ const (
 type Module struct {
 	*Dependencies
 	engineDependencies bool
-	wikiSkills         func(context.Context, api.ModuleContext, skills.Target) (skills.Assignment, error)
+	wikiSkills         func(context.Context, api.ModuleContext, skillset.Target) (skillset.Assignment, error)
+	// folderGuard says which folders a stored grant guards (UseFolderGuard); nil guards none.
+	folderGuard FolderGuard
+	// ownerNames reads the names of the people who own folders (UseOwnerNames); nil names none.
+	ownerNames OwnerNames
+	// peopleWhoLeft reads which owners of folders left the organization (UsePeopleWhoLeft);
+	// nil lists no other person's home.
+	peopleWhoLeft PeopleWhoLeft
+
+	// WorkspacePageView may decorate a page after authorization and pagination.
+	WorkspacePageView func(context.Context, api.ModuleContext, WorkspacePage) (any, error)
 
 	publishObservation func(context.Context, event.Event) error
 	log                *slog.Logger
+
+	// egressResolver is nil outside tests: it answers each session proxy's one lookup of its
+	// destinations (egress.Policy.Resolver), so that no test's verdict depends on the host's DNS.
+	egressResolver smokescreen.Resolver
+
+	// engineKeyFault is nil outside tests: a test makes one step of the engine key
+	// adoption fail ("bind", "audit") to prove what a failure leaves (engine_key_offer.go).
+	engineKeyFault func(step string) error
 
 	clock  model.Clock
 	broker *broker
@@ -52,7 +72,12 @@ type Module struct {
 	workOutboxNudge atomic.Value // func()
 	// workOutboxInserts counts the work-outbox rows communication transactions insert. A mutation that
 	// saw it move wakes the pump after it commits, never at the insert (communication_tx.go).
-	workOutboxInserts atomic.Uint64
+	workOutboxInserts atomic.Uint64 //nolint:unused // used by modules/sessions/communication_tx.go (//go:build enterprise)
+
+	// rawWrites serializes the raw file writes of one path and keys their versions (workspace_precondition.go).
+	rawWrites rawWriteLedger
+	// useRefused paces the ledger entries of refused folder uses (workspace_use_refused.go).
+	useRefused useRefusedLedger
 
 	// rt is the OPERATE runtime (governed Claude Code session lifecycle):
 	// the deny-closed launch seams and the in-memory registry of live processes.
@@ -60,7 +85,10 @@ type Module struct {
 	// previews are the open browser previews of session ports (preview.go).
 	previews previewGrants
 	// terminals are the open shells of the console's terminal (terminal.go).
-	terminals       terminalHub
+	terminals terminalHub
+	// processView ends the children that see the host's processes once a second person
+	// joins (process_view_watch.go).
+	processView     processViewWatch
 	profileCatalogs profileCatalogCache
 	// sftpCfg is the SFTP and SCP access to a folder, off unless WithSFTP named an address;
 	// sftp is the running listener, nil while it is off or could not start (sftp.go).
@@ -68,7 +96,7 @@ type Module struct {
 	sftp    atomic.Pointer[sftpService]
 	// protocolBindingSpecValidators are server-owned K5 capability witnesses,
 	// keyed by protocol. Browser/CLI input is never trusted as validation.
-	protocolBindingSpecValidators map[BindingProtocol][]ProtocolBindingSpecValidator
+	protocolBindingSpecValidators map[BindingProtocol][]ProtocolBindingSpecValidator //nolint:unused // used by modules/sessions/communication_binding_spec_validation.go (//go:build enterprise)
 	// accountsRoot is the directory this node creates provider account homes
 	// under, late-bound by the composition root (provider_account_home.go).
 	// Empty is deny-closed: the home-creation verb refuses and names the missing
@@ -83,6 +111,9 @@ type Module struct {
 	// (<data-dir>/tool-logins, ToolLoginHome). Empty refuses an own-login profile
 	// that names no homes; the engine user's own home is never used.
 	toolLoginsRoot string
+	// managedToolRoot is where this server installs the official tools
+	// (<data-dir>/tools, WithManagedToolRoot); "" offers none in a person's terminal.
+	managedToolRoot string
 	// managedStopAdmissionTimeout is the configured T
 	// (WithManagedStopAdmissionTimeout); zero selects the module default.
 	managedStopAdmissionTimeout time.Duration
@@ -173,17 +204,32 @@ func (m *Module) Start(ctx context.Context) error {
 		return err
 	}
 	m.reportOptionalDependencies()
+	// Before anything below restores a session: what a killed engine's runs left on disk.
+	m.sweepRunFiles()
 
 	m.rt.mu.Lock()
 	m.rt.approvalWorkersStopped = false
+	m.rt.followStopped = false
 	m.rt.mu.Unlock()
 	m.terminals.reopen()
+	m.restoreTerminals()
 	m.startSFTP()
 	if m.Data == nil && m.log != nil {
 		m.log.Warn("sessions: started without a data handle; live operation will not persist")
 	}
 	m.startStopSweep()
+	m.nameRefusedFolders(ctx)
+	// A restore that put the data directory elsewhere: the homes the store names move with it,
+	// before any run is stopped, resumed, retired or moved (restored_homes.go).
+	m.relocateRestoredHomes(ctx)
+	// Before the engine's own recovery reads a run as one it died with and resumes it.
+	m.stopRestoredRuns(ctx)
 	m.stopOrphanedRuns(ctx)
+	// Before any run is resumed: what sessions left in a shared provider profile's one
+	// home goes where no session is granted (shared_profile_home.go).
+	m.retireSharedProfileHomes(ctx)
+	// And a subscription seat assigned to several people stays with one person or nobody.
+	m.retireSharedSeats(ctx)
 	m.RecoverWaitingLaunchesForAllTenants(ctx)
 	return nil
 }
@@ -233,11 +279,42 @@ func (m *Module) Stop(ctx context.Context) error {
 		m.terminals.closeAll("shutdown")
 		m.stopSFTP()
 		stopErr := m.stopAllRuns(ctx)
+		m.awaitRunFollowUps(ctx)
 		m.broker.close()
 		return stopErr
 	}
 	m.broker.close()
 	return nil
+}
+
+// startRunFollowUp runs fn off the caller's path while Stop has not begun joining follow-up work.
+func (m *Module) startRunFollowUp(fn func()) {
+	m.rt.mu.Lock()
+	if m.rt.followStopped {
+		m.rt.mu.Unlock()
+		return
+	}
+	m.rt.followWG.Add(1)
+	m.rt.mu.Unlock()
+	go func() {
+		defer m.rt.followWG.Done()
+		fn()
+	}()
+}
+
+// awaitRunFollowUps stops new tracked follow-up work and waits, within ctx, for work already in
+// flight (followWG). It runs once every run is stopped: an engine stop settles a run without a
+// report, and a stopped run's context ends the queue's send.
+func (m *Module) awaitRunFollowUps(ctx context.Context) {
+	m.rt.mu.Lock()
+	m.rt.followStopped = true
+	m.rt.mu.Unlock()
+	done := make(chan struct{})
+	go func() { m.rt.followWG.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 // onEvent dispatches a delivered observation to the live-state updaters.

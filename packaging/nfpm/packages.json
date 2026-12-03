@@ -67,6 +67,31 @@
           "src": "packaging/systemd/olivares.service"
         },
         {
+          "dst": "/usr/lib/firewalld/services/olivares.xml",
+          "file_info": {
+            "mode": 420
+          },
+          "packager": "deb",
+          "src": "packaging/firewalld/olivares.xml"
+        },
+        {
+          "dst": "/usr/lib/firewalld/services/olivares.xml",
+          "file_info": {
+            "mode": 420
+          },
+          "packager": "rpm",
+          "src": "packaging/firewalld/olivares.xml"
+        },
+        {
+          "dst": "/etc/ufw/applications.d/olivares",
+          "file_info": {
+            "mode": 420
+          },
+          "packager": "deb",
+          "src": "packaging/ufw/olivares",
+          "type": "config"
+        },
+        {
           "dst": "/usr/lib/olivares/package-init",
           "packager": "deb",
           "src": "packaging/nfpm/package-init-systemd.txt"
@@ -97,7 +122,9 @@
         {
           "dst": "/etc/olivares/olivares.env",
           "file_info": {
-            "mode": 416
+            "group": "olivares",
+            "mode": 416,
+            "owner": "root"
           },
           "packager": "deb",
           "src": "packaging/olivares.env.example",
@@ -106,7 +133,9 @@
         {
           "dst": "/etc/olivares/olivares.env",
           "file_info": {
-            "mode": 416
+            "group": "olivares",
+            "mode": 416,
+            "owner": "root"
           },
           "packager": "rpm",
           "src": "packaging/olivares.env.example",
@@ -120,7 +149,9 @@
         {
           "dst": "/var/lib/olivares",
           "file_info": {
-            "mode": 488
+            "group": "olivares",
+            "mode": 488,
+            "owner": "olivares"
           },
           "packager": "deb",
           "type": "dir"
@@ -128,13 +159,15 @@
         {
           "dst": "/var/lib/olivares",
           "file_info": {
-            "mode": 488
+            "group": "olivares",
+            "mode": 488,
+            "owner": "olivares"
           },
           "packager": "rpm",
           "type": "dir"
         }
       ],
-      "description": "Ground truth for enterprise AI — open, self-hosted AI governance control plane.\nDiscover the agents on your infrastructure, map what they can touch (the read/write\naccess map), surface least-privilege drift, and prove it — without standing in the\ndata path. Single static binary, embedded console, SQLite or Postgres.",
+      "description": "Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser.",
       "formats": [
         "deb",
         "rpm",
@@ -147,7 +180,7 @@
         "olivares-ports"
       ],
       "license": "AGPL-3.0-only",
-      "maintainer": "Olivares.AI <enterprise@olivares.ai>",
+      "maintainer": "Olivares AI <enterprise@olivares.ai>",
       "package_name": "olivares",
       "priority": "optional",
       "scripts": {
@@ -158,27 +191,56 @@
       "overrides": {
         "deb": {
           "depends": [
-            "apparmor"
-          ]
+            "apparmor",
+            "git",
+            "slirp4netns | passt"
+          ],
+          "recommends": [
+            "htop"
+          ],
+          "suggests": [
+            "openssh-sftp-server"
+          ],
+          "scripts": {
+            "preinstall": "packaging/nfpm/preinstall.sh"
+          }
         },
         "rpm": {
+          "scripts": {
+            "preinstall": "packaging/nfpm/preinstall.sh"
+          },
           "depends": [
             "/bin/sh",
             "gawk",
             "shadow-utils",
             "coreutils",
             "sed",
-            "grep"
+            "grep",
+            "git",
+            "(passt or slirp4netns)",
+            "(olivares-selinux if selinux-policy-targeted)"
+          ],
+          "recommends": [
+            "htop"
+          ],
+          "suggests": [
+            "openssh-server"
+          ]
+        },
+        "apk": {
+          "depends": [
+            "git",
+            "passt"
           ]
         }
       },
       "section": "utils",
-      "vendor": "Olivares.AI",
+      "vendor": "Olivares AI",
       "version_schema": "none"
     },
     {
       "archlinux": {
-        "packager": "Olivares.AI <enterprise@olivares.ai>",
+        "packager": "Olivares AI <enterprise@olivares.ai>",
         "scripts": {
           "postupgrade": "packaging/nfpm/archlinux-postinstall.sh"
         }
@@ -238,15 +300,15 @@
           "src": "packaging/nfpm/package-init-systemd.txt"
         },
         {
-          "dst": "/etc/olivares/olivares.env",
-          "file_info": {
-            "mode": 416
-          },
-          "src": "packaging/olivares.env.example",
-          "type": "config|noreplace"
+          "dst": "/usr/share/olivares/olivares.env.example",
+          "src": "packaging/olivares.env.example"
         }
       ],
-      "description": "Ground truth for enterprise AI — open, self-hosted AI governance control plane.\nDiscover the agents on your infrastructure, map what they can touch (the read/write\naccess map), surface least-privilege drift, and prove it — without standing in the\ndata path. Single static binary, embedded console, SQLite or Postgres.",
+      "depends": [
+        "git",
+        "passt"
+      ],
+      "description": "Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser.",
       "formats": [
         "archlinux"
       ],
@@ -256,14 +318,14 @@
         "olivares"
       ],
       "license": "AGPL-3.0-only",
-      "maintainer": "Olivares.AI <enterprise@olivares.ai>",
+      "maintainer": "Olivares AI <enterprise@olivares.ai>",
       "package_name": "olivares",
       "scripts": {
         "postinstall": "packaging/nfpm/archlinux-postinstall.sh",
         "postremove": "packaging/nfpm/archlinux-postremove.sh",
         "preremove": "packaging/nfpm/archlinux-preremove.sh"
       },
-      "vendor": "Olivares.AI",
+      "vendor": "Olivares AI",
       "version_schema": "none"
     }
   ]

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,8 +9,8 @@ import { useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/lib/auth/context'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { useAuthBoundary } from './auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import {
   effortChoices,
   findModel,
@@ -18,8 +18,13 @@ import {
   startModel,
 } from './model-catalog'
 import { modelName } from './model-name'
-import { toolName } from './engine-tools'
-import type { ProfileModelCatalogDTO, ProfileModelDTO } from './types'
+import { launchedByAnother } from './run-state-word'
+import { toolName } from '@/lib/api/sessions/engine-tools'
+import type {
+  ProfileModelCatalogDTO,
+  ProfileModelDTO,
+  RunDTO,
+} from '@/lib/api/sessions/types'
 import './i18n'
 
 /** The engine caches a catalog for two minutes; asking again sooner only repeats it. */
@@ -40,12 +45,22 @@ export interface ModelChoices {
   start: ProfileModelDTO | undefined
   /** The effort levels of that model, or null while no model is known. */
   efforts: string[] | null
+  /** The effort a session runs at with no effort chosen: the profile's default, else the
+   * one the tool says the start model runs at; undefined when neither says. */
+  defaultEffort: string | undefined
+  /** True when defaultEffort is the profile's default. */
+  effortFromProfile: boolean
+  /** The profile's default model, "" when it declares none or it is left out. */
+  profileModel: string
 }
 
 /**
  * The profile's catalog and what follows from the current choice. `fallbackModel` is the
  * model a launch uses when none is picked and the catalog does not say (a key's saved
- * default); the catalog's own default wins over it.
+ * default); the catalog's own default wins over it. The profile's own defaults for its new
+ * sessions (`profile_default_model`, `profile_default_effort`, read with the catalog) win
+ * over both, as they do at launch; `profileDefaults: false` leaves them out, for a
+ * session already running and for the picker that sets them.
  */
 export function useModelChoices({
   profileRef,
@@ -54,6 +69,7 @@ export function useModelChoices({
   enabled,
   fallbackModel = '',
   beforeFirstProfile = false,
+  profileDefaults = true,
 }: {
   profileRef: string
   driver: string
@@ -62,6 +78,8 @@ export function useModelChoices({
   fallbackModel?: string
   /** Release catalog for a launch that has no profile or tested key models yet. */
   beforeFirstProfile?: boolean
+  /** False for a session already running and for the picker that sets the defaults. */
+  profileDefaults?: boolean
 }): ModelChoices {
   const { activeTenant, can } = useAuth()
   const boundary = useAuthBoundary()
@@ -99,12 +117,26 @@ export function useModelChoices({
     : status === 'fresh'
       ? answer
       : undefined
-  const start = startModel(catalog, model || fallbackModel)
+  const own = profileDefaults && !shipped ? answer : undefined
+  const start = startModel(
+    catalog,
+    model || own?.profile_default_model || fallbackModel,
+  )
   const efforts =
     shipped && findModel(catalog, start?.id ?? '')
       ? (start?.effort_levels ?? null)
       : effortChoices(driver, start)
-  return { status, catalog, start, efforts }
+  const effortFromProfile = !!own?.profile_default_effort
+  const defaultEffort = own?.profile_default_effort || start?.default_effort
+  return {
+    status,
+    catalog,
+    start,
+    efforts,
+    defaultEffort,
+    effortFromProfile,
+    profileModel: own?.profile_default_model ?? '',
+  }
 }
 
 export function modelLabel(m: ProfileModelDTO): string {
@@ -163,4 +195,21 @@ export function useModelName(
   })
   const models = choices.catalog?.models
   return useCallback((id: string) => modelName(id, models), [models])
+}
+
+/**
+ * useModelName for a run, by its profile (else `profileRef`, a session's own when it has no
+ * run). Another person's session runs on their own login, whose catalog is theirs (the engine
+ * answers 404, readsContent): its model is said by its id, and nothing is asked.
+ */
+export function useRunModelName(
+  run: Pick<RunDTO, 'provider_profile_ref' | 'acts_for'> | undefined,
+  profileRef?: string,
+): (id: string) => string {
+  const { principal } = useAuth()
+  return useModelName(
+    launchedByAnother(run, principal?.user_id)
+      ? undefined
+      : (run?.provider_profile_ref ?? profileRef),
+  )
 }

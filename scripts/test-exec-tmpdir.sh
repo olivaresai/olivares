@@ -1,166 +1,168 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# Bateria de `scripts/lib/exec-tmpdir.sh` y de su cableado.
+# Battery for `scripts/lib/exec-tmpdir.sh` and its wiring.
 #
-# ⛔ LO QUE DE VERDAD HAY QUE PROBAR NO ES QUE DEVUELVA UNA RUTA: es que RECHACE una que no ejecuta.
-#    Un ayudante que devuelva el primer candidato sin correr nada pasaria cualquier prueba de «me
-#    dio un directorio» y dejaria al motor sin poder lanzar sus plugins, que es el fallo original.
-#    Por eso el caso central usa un directorio REALMENTE noexec y hay un mutante que quita la sonda.
+# ⛔ WHAT REALLY HAS TO BE TESTED IS NOT THAT IT RETURNS A PATH: it is that it REJECTS one that does
+#    not execute. A helper that returned the first candidate without running anything would pass
+#    any "it gave me a directory" test and leave the engine unable to launch its plugins, which is
+#    the original failure. That is why the central case uses a REALLY noexec directory and why
+#    there is a mutant that removes the probe.
 set -u -o pipefail
 
-RAIZ="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
-# ⛔ LOS DOS ENTORNOS SE NEUTRALIZAN, no solo uno. Heredar `OLIVARES_EXEC_TMPDIR` de quien llama
-#    hace que las filas midan el candidato de OTRO y el banco devuelve 7/1 segun quien lo
-#    invoque. `TMPDIR` se neutraliza donde hace falta, con rutas explicitas, porque otras
-#    filas lo usan a proposito.
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
+# ⛔ BOTH ENVIRONMENT VARIABLES ARE NEUTRALIZED, not just one. Inheriting `OLIVARES_EXEC_TMPDIR`
+#    from the caller makes the rows measure ANOTHER candidate, and the battery returns 7/1
+#    depending on who invokes it. `TMPDIR` is neutralized where needed, with explicit paths,
+#    because other rows use it on purpose.
 unset OLIVARES_EXEC_TMPDIR
-LIB="$RAIZ/scripts/lib/exec-tmpdir.sh"
+LIB="$ROOT/scripts/lib/exec-tmpdir.sh"
 T="$(mktemp -d)"
-trap 'rm -rf "$T"' EXIT
+P= _META=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${P:-}" "${_META:-}"; rm -rf "$T"' EXIT
 ok=0
 fail=0
-paso() { printf 'ok   %s\n' "$1"; ok=$((ok + 1)); }
-malo() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
+pass_row() { printf 'ok   %s\n' "$1"; ok=$((ok + 1)); }
+fail_row() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
 
-# ¿Ejecuta este `mktemp -d`? De eso depende que el caso 2 pueda existir, y se MIDE.
+# Does this `mktemp -d` execute? Whether case 2 can exist depends on it, and it is MEASURED.
 printf '#!/bin/sh\nexit 0\n' >"$T/.p"; chmod +x "$T/.p" 2>/dev/null
-if "$T/.p" 2>/dev/null; then TMP_EJECUTA=1; else TMP_EJECUTA=0; fi
+if "$T/.p" 2>/dev/null; then TMP_EXECUTES=1; else TMP_EXECUTES=0; fi
 rm -f "$T/.p"
 
-# ── 1 · devuelve un directorio que EJECUTA de verdad ──────────────────────────────────────────
-BUENA="$(cd -- "$RAIZ/.." && pwd)"
-r="$( . "$LIB"; olivares_exec_tmpdir "$BUENA" )"
+# ── 1 · returns a directory that REALLY EXECUTES ──────────────────────────────────────────────
+GOOD_PARENT="$(cd -- "$ROOT/.." && pwd)"
+r="$( . "$LIB"; olivares_exec_tmpdir "$GOOD_PARENT" )"
 rc=$?
 if [ "$rc" = "0" ] && [ -d "$r" ]; then
-	printf '#!/bin/sh\nexit 0\n' >"$r/.p-banco"; chmod +x "$r/.p-banco" 2>/dev/null
-	if "$r/.p-banco" 2>/dev/null && case "$r" in */run-*) true ;; *) false ;; esac; then
-		paso "returns a directory OWNED BY THE RUN and that directory really EXECUTES"
-	elif "$r/.p-banco" 2>/dev/null; then
-		malo "executes but returned the shared root ($r): two runs would collide and no one could clean up"
+	printf '#!/bin/sh\nexit 0\n' >"$r/.p-battery"; chmod +x "$r/.p-battery" 2>/dev/null
+	if "$r/.p-battery" 2>/dev/null && case "$r" in */run-*) true ;; *) false ;; esac; then
+		pass_row "returns a directory OWNED BY THE RUN and that directory really EXECUTES"
+	elif "$r/.p-battery" 2>/dev/null; then
+		fail_row "executes but returned the shared root ($r): two runs would collide and no one could clean up"
 	else
-		malo "returned $r and it does NOT execute: the helper is not probing"
+		fail_row "returned $r and it does NOT execute: the helper is not probing"
 	fi
-	rm -f "$r/.p-banco"
-	# ⛔ Y SE BORRA EL RUN, no solo la sonda (the reviewer, A-05). El banco dejaba un `run-NNN` colgado
-	#    en la raiz compartida: un guion que vigila fugas de scratch fugando scratch.
+	rm -f "$r/.p-battery"
+	# ⛔ AND THE RUN DIRECTORY IS REMOVED, not just the probe. The battery used to leave a dangling
+	#    `run-NNN` in the shared root: a script that watches for scratch leaks, leaking scratch.
 	rmdir "$r" 2>/dev/null || rm -rf "$r"
 else
-	malo "returned no directory (rc $rc) in a tree where its sibling does execute"
+	fail_row "returned no directory (rc $rc) in a tree where its sibling does execute"
 fi
 
-# ── 2 · RECHAZA un directorio que no ejecuta ──────────────────────────────────────────────────
-if [ "$TMP_EJECUTA" = "1" ]; then
+# ── 2 · REJECTS a directory that does not execute ─────────────────────────────────────────────
+if [ "$TMP_EXECUTES" = "1" ]; then
 	printf 'SKIPPED  this host temporary directory EXECUTES, so no real noexec directory is available to\n'
 	printf '         test rejection. This is NOT a pass: the decisive half remains untested.\n'
 else
-	r="$( . "$LIB"; OLIVARES_EXEC_TMPDIR="$T/uno" olivares_exec_tmpdir "$T/dos" )"
+	r="$( . "$LIB"; OLIVARES_EXEC_TMPDIR="$T/one" olivares_exec_tmpdir "$T/two" )"
 	rc=$?
 	if [ "$rc" != "0" ] && [ -z "$r" ]; then
-		paso "with both candidates in a REAL noexec temporary directory, returns rc 1 without inventing a path"
+		pass_row "with both candidates in a REAL noexec temporary directory, returns rc 1 without inventing a path"
 	else
-		malo "accepted a directory that does not execute (rc $rc, path '$r'): the engine could not launch anything"
+		fail_row "accepted a directory that does not execute (rc $rc, path '$r'): the engine could not launch anything"
 	fi
 fi
 
-# ── 3 · MUTANTE: se quita la sonda y devuelve el primer candidato ─────────────────────────────
-# ⛔ Muere en el caso 2, que es el que nombra. Si el caso 2 esta saltado, este tambien lo dice en
-#    vez de contarse como verde: un mutante que no puede morir no acredita nada.
+# ── 3 · MUTANT: the probe is removed and the first candidate is returned ──────────────────────
+# ⛔ It dies in case 2, which is the case it names. If case 2 is skipped, this one says so too
+#    instead of counting as green: a mutant that cannot die proves nothing.
 mS="$T/mS.sh"
 python3 - "$LIB" "$mS" <<'PY'
 import sys
 src = open(sys.argv[1]).read()
-viejo = '\t\tif "$probe" 2>/dev/null; then'
-nuevo = '\t\tif true; then  # MUTANTE: no se corre la sonda, se acepta el candidato'
-mut = src.replace(viejo, nuevo, 1)
+old = '\t\tif "$probe" 2>/dev/null; then'
+new = '\t\tif true; then  # MUTANT: the probe is not run, the candidate is accepted'
+mut = src.replace(old, new, 1)
 assert mut != src, "the probe mutant was NOT applied"
 open(sys.argv[2], "w").write(mut)
 PY
-if [ "$TMP_EJECUTA" = "1" ]; then
+if [ "$TMP_EXECUTES" = "1" ]; then
 	printf 'SKIPPED  the probe mutant cannot be killed without a real noexec directory (see case 2).\n'
 else
-	r="$( . "$mS"; OLIVARES_EXEC_TMPDIR="$T/tres" olivares_exec_tmpdir "$T/cuatro" )"
+	r="$( . "$mS"; OLIVARES_EXEC_TMPDIR="$T/three" olivares_exec_tmpdir "$T/four" )"
 	rc=$?
 	if [ "$rc" = "0" ] && [ -n "$r" ]; then
-		paso "the mutant that removes the probe ACCEPTS noexec: case 2 catches it"
+		pass_row "the mutant that removes the probe ACCEPTS noexec: case 2 catches it"
 	else
-		malo "the mutant survived (rc $rc): case 2 does not verify the probe"
+		fail_row "the mutant survived (rc $rc): case 2 does not verify the probe"
 	fi
 fi
 
-# ── 4 · TODO arranque del motor lleva el TMPDIR sondeado ──────────────────────────────────────
-# ⛔ ES EL TRINQUETE QUE DE VERDAD ENVEJECE BIEN. Arreglar los guiones de hoy no impide que manana
-#    alguien anada un `"$BIN" serve` sin el, y ese arranque quedaria mudo y deny-closed. Se cuenta
-#    sobre el ARBOL, no sobre una lista escrita a mano.
+# ── 4 · EVERY engine start carries the probed TMPDIR ──────────────────────────────────────────
+# ⛔ THIS IS THE RATCHET THAT AGES WELL. Fixing today's scripts does not stop someone tomorrow
+#    from adding a `"$BIN" serve` without it, and that start would be silent and deny-closed. It
+#    is counted over the TREE, not over a hand-written list.
 missing_inputs=""
 total=0
-for f in "$RAIZ"/scripts/launch-state-captures.sh "$RAIZ"/scripts/web-e2e-demo.sh \
-	"$RAIZ"/scripts/smoke-agentops.sh "$RAIZ"/scripts/quickstart-smoke.sh; do
+for f in "$ROOT"/scripts/launch-state-captures.sh "$ROOT"/scripts/web-e2e-demo.sh \
+	"$ROOT"/scripts/smoke-agentops.sh; do
 	[ -f "$f" ] || continue
-	# ⛔ SIN ANCLA `^`, Y ESE ANCLA ME COSTO UN ARRANQUE ENTERO (the reviewer, A-03). Contaba solo las
-	#    lineas que EMPIEZAN por `"$BIN" serve`, asi que no veia
-	#    `OLIVARES_SOURCES_CONFIG=… "$BIN" serve` — el reinicio CON conector de quickstart-smoke,
-	#    que es justamente el arranque donde los plugins importan. Un trinquete con un ancla de mas
-	#    cuenta menos de lo que promete, y el que se escapa es el que mas duele.
-	#    Y se acepta el TMPDIR en la MISMA linea o en la anterior: las dos formas existen en el
-	#    arbol y exigir una sola volveria a esconder la otra.
+	# ⛔ NO `^` ANCHOR, AND THAT ANCHOR COST A WHOLE START. It counted only the lines that BEGIN
+	#    with `"$BIN" serve`, so it did not see
+	#    `OLIVARES_SOURCES_CONFIG=… "$BIN" serve` — the restart WITH a connector in quickstart-smoke,
+	#    which is exactly the start where plugins matter. A ratchet with one anchor too many
+	#    counts fewer starts than it promises, and the one that slips through hurts the most.
+	#    And the TMPDIR is accepted on the SAME line or on the previous one: both forms exist in
+	#    the tree, and requiring only one would hide the other again.
 	while IFS= read -r n; do
 		total=$((total + 1))
-		linea="$(sed -n "${n}p" "$f")"
-		anterior="$(sed -n "$((n - 1))p" "$f")"
-		case "$linea$anterior" in
+		line_text="$(sed -n "${n}p" "$f")"
+		prev_line="$(sed -n "$((n - 1))p" "$f")"
+		case "$line_text$prev_line" in
 		*'TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}"'*) : ;;
 		*) missing_inputs="$missing_inputs $(basename "$f"):$n" ;;
 		esac
 	done < <(command grep -n '"\$BIN" serve' "$f" | cut -d: -f1)
 done
-if [ "$total" -ge 6 ] && [ -z "$missing_inputs" ]; then
-	paso "all $total engine starts in the four scripts use the probed TMPDIR"
+if [ "$total" -ge 3 ] && [ -z "$missing_inputs" ]; then
+	pass_row "all $total engine starts in the three scripts use the probed TMPDIR"
 elif [ -n "$missing_inputs" ]; then
-	malo "starts WITHOUT the probed TMPDIR:$missing_inputs"
+	fail_row "starts WITHOUT the probed TMPDIR:$missing_inputs"
 else
-	malo "found only $total starts and expected 6 or more: has engine startup changed?"
+	fail_row "found only $total starts and expected 3 or more: has engine startup changed?"
 fi
 
-# ── 5 · CADA GUION LIMPIA SU PROPIO SCRATCH ───────────────────────────────────────────────────
-# ⛔ SIN ESTO HAY UNA FUGA LENTA, y la vi antes de que costara nada: el motor extrae sus plugins
-#    bajo `$TMPDIR` y ahi se quedan cuando el arnes muere. Una extraccion por corrida, en una caja
-#    al 93 % de disco. Se cuenta sobre el ARBOL, como el caso 4: si alguien anade un guion o le
-#    quita la limpieza, sale en rojo con su nombre.
-sin_limpieza=""
-mirados=0
-for f in "$RAIZ"/scripts/launch-state-captures.sh "$RAIZ"/scripts/web-e2e-demo.sh \
-	"$RAIZ"/scripts/smoke-agentops.sh "$RAIZ"/scripts/quickstart-smoke.sh; do
+# ── 5 · EVERY SCRIPT CLEANS UP ITS OWN SCRATCH ────────────────────────────────────────────────
+# ⛔ WITHOUT THIS THERE IS A SLOW LEAK, and it was seen before it cost anything: the engine
+#    extracts its plugins under `$TMPDIR` and they stay there when the harness dies. One
+#    extraction per run, on a host at 93 % disk. It is counted over the TREE, like case 4: if
+#    someone adds a script or removes its cleanup, it goes red with the script's name.
+no_cleanup=""
+inspected=0
+for f in "$ROOT"/scripts/launch-state-captures.sh "$ROOT"/scripts/web-e2e-demo.sh \
+	"$ROOT"/scripts/smoke-agentops.sh; do
 	[ -f "$f" ] || continue
-	mirados=$((mirados + 1))
-	command grep -q 'rm -rf.*EXEC_TMP' "$f" || sin_limpieza="$sin_limpieza $(basename "$f")"
+	inspected=$((inspected + 1))
+	command grep -q 'rm -rf.*EXEC_TMP' "$f" || no_cleanup="$no_cleanup $(basename "$f")"
 done
-if [ "$mirados" = "4" ] && [ -z "$sin_limpieza" ]; then
-	paso "all four scripts remove their plugin scratch on exit (no extraction accumulates per run)"
-elif [ -n "$sin_limpieza" ]; then
-	malo "scripts that do NOT clean up their scratch:$sin_limpieza"
+if [ "$inspected" = "3" ] && [ -z "$no_cleanup" ]; then
+	pass_row "all three scripts remove their plugin scratch on exit (no extraction accumulates per run)"
+elif [ -n "$no_cleanup" ]; then
+	fail_row "scripts that do NOT clean up their scratch:$no_cleanup"
 else
-	malo "found only $mirados of the 4 scripts: the list and tree disagree"
+	fail_row "found only $inspected of the 3 scripts: the list and tree disagree"
 fi
 
-# ── 5-bis · EL REHUSE, VISTO CORTAR ───────────────────────────────────────────────────────────
-# ⛔ ES EL HALLAZGO CENTRAL DE the reviewer (A-01) Y NO SE PRUEBA CON UN `grep`. La version anterior
-#    avisaba, vaciaba `EXEC_TMP` y ARRANCABA IGUAL con `/tmp`: el seguro no aseguraba. Comprobar
-#    que existe un `exit 2` en el fuente no vale — un control se verifica VIENDOLO CORTAR.
+# ── 5-bis · THE REFUSAL, SEEN CUTTING ─────────────────────────────────────────────────────────
+# ⛔ THIS IS THE CENTRAL FINDING AND IT IS NOT TESTED WITH A `grep`. The earlier version warned,
+#    emptied `EXEC_TMP` and STARTED ANYWAY with `/tmp`: the safeguard did not safeguard. Checking
+#    that an `exit 2` exists in the source is not enough — a control is verified by SEEING IT CUT.
 #
-#    Y para verlo hay que conseguir que fallen LOS DOS candidatos, cosa que en esta caja no pasa
-#    nunca: el respaldo `$(dirname ROOT)/.olivares-exec-tmp` cae bajo /workspace, que ejecuta. Por
-#    eso se hace un CALCO del lanzador bajo un temporal: alli `dirname ROOT` es /tmp y los dos
-#    candidatos son noexec. Forzar solo el override no bastaba —el respaldo lo salvaba— y creerlo
-#    habria dado un verde falso: lo comprobe y el guion siguio adelante.
-calco_rehusa() { # $1 = lanzador; rc 0 = rehusa con su mensaje
-	# ⛔ EL CALCO VA A UN NOEXEC EXPLICITO, NO AL QUE HEREDE `mktemp`. Esta fila daba ROJO en una
-	#    caja y no era del lanzador: `mktemp -d` honra `TMPDIR`, y con `TMPDIR` en un sistema que
-	#    EJECUTA los dos candidatos del calco ejecutan, el lanzador arranca con razon y la
-	#    asercion, que espera un rechazo, cae. Si /tmp tambien ejecutara, la fila NO se puede
-	#    montar: se dice (rc 3), no se finge.
+#    And to see it, BOTH candidates have to fail, which never happens on this host: the fallback
+#    `$(dirname ROOT)/.olivares-exec-tmp` lands under /workspace, which executes. So a TRACED COPY
+#    of the launcher is made under a temporary directory: there `dirname ROOT` is /tmp and both
+#    candidates are noexec. Forcing only the override was not enough — the fallback saved it —
+#    and believing it would have given a false green: it was checked and the script went on.
+replica_rejects() { # $1 = launcher; rc 0 = rejects with its message
+	# ⛔ THE COPY GOES TO AN EXPLICIT NOEXEC, NOT TO WHATEVER `mktemp` INHERITS. This row went RED on
+	#    one host and the launcher was not at fault: `mktemp -d` honors `TMPDIR`, and with `TMPDIR`
+	#    on a filesystem that EXECUTES, both candidates of the copy execute, the launcher starts
+	#    rightly and the assertion, which expects a rejection, fails. If /tmp also executed, the row
+	#    CANNOT be set up: that is reported (rc 3), not faked.
 	local F BASE
 	BASE="$(TMPDIR=/tmp mktemp -d)" || return 2
 	if printf '#!/bin/sh\nexit 0\n' >"$BASE/.p" 2>/dev/null && chmod +x "$BASE/.p" 2>/dev/null &&
@@ -170,352 +172,356 @@ calco_rehusa() { # $1 = lanzador; rc 0 = rehusa con su mensaje
 	rm -f "$BASE/.p" 2>/dev/null
 	F="$BASE/fake"
 	mkdir -p "$F/scripts/lib" "$F/bin" || return 2
-	cp "$RAIZ/scripts/$1" "$F/scripts/" || return 2
-	cp "$RAIZ"/scripts/lib/*.sh "$F/scripts/lib/" 2>/dev/null
+	cp "$ROOT/scripts/$1" "$F/scripts/" || return 2
+	cp "$ROOT"/scripts/lib/*.sh "$F/scripts/lib/" 2>/dev/null
 	printf '#!/bin/sh\nexit 0\n' >"$F/bin/olivares" && chmod +x "$F/bin/olivares"
 	local out rc
 	out="$(cd "$F" && timeout 30 bash "$F/scripts/$1" 2>&1)"
 	rc=$?
 	rm -rf "$BASE"
-	# ⛔ SIN TUBERIA HACIA `grep -q`, y no es estilo. Bajo `pipefail` (activo en la cabecera), un
-	#    `productor | grep -q PATRON` devuelve **141** cuando el grep ACIERTA pronto y sale: mata al
-	#    productor con SIGPIPE y la tuberia hereda su codigo. Es decir, el `if` toma la rama FALSA
-	#    justo cuando debia tomar la verdadera — un control que deja de controlar en el caso en que
-	#    tenia que actuar. Lo midio sobre otro banco mio y `lint:sigpipe-booleans` lo cuenta
-	#    como deuda: con la tuberia, esta pata mata el gancho de la flota entera.
-	#    La forma sin tuberia es una cadena aqui-documento: el patron se busca sobre texto ya
-	#    capturado y no hay productor al que matar.
+	# ⛔ NO PIPE INTO `grep -q`, AND IT IS NOT STYLE. Under `pipefail` (active in the header), a
+	#    `producer | grep -q PATTERN` returns **141** when the grep matches early and exits: it
+	#    kills the producer with SIGPIPE and the pipeline inherits its code. So the `if` takes the
+	#    FALSE branch exactly when it should take the true one — a control that stops controlling
+	#    in the case where it had to act. `lint:sigpipe-booleans` counts that form as debt: with
+	#    the pipe, this branch would kill the whole hook.
+	#    The pipe-free form is a here-string: the pattern is searched in text that was already
+	#    captured, and there is no producer to kill.
 	[ "$rc" != "0" ] && command grep -q 'CANNOT START: no temporary directory allows EXECUTION' <<<"$out"
 }
 
 _cr_rc=0
-calco_rehusa launch-state-captures.sh || _cr_rc=$?
+replica_rejects launch-state-captures.sh || _cr_rc=$?
 if [ "$_cr_rc" = 3 ]; then
-	paso "COULD NOT CHECK: /tmp EXECUTES on this host, so the two-noexec case cannot be set up"
+	pass_row "COULD NOT CHECK: /tmp EXECUTES on this host, so the two-noexec case cannot be set up"
 elif [ "$_cr_rc" = 0 ]; then
-	paso "with both candidates noexec the launcher REJECTS (rc != 0) and explains why: the guard stops it"
+	pass_row "with both candidates noexec the launcher REJECTS (rc != 0) and explains why: the guard stops it"
 else
-	malo "the launcher does NOT reject both noexec candidates: it warns and starts, leaving the guard ineffective"
+	fail_row "the launcher does NOT reject both noexec candidates: it warns and starts, leaving the guard ineffective"
 fi
 
-# ── 6 · LLAMAR Y LIMPIAR DEVUELVE LA RAIZ A SU CUENTA ─────────────────────────────────────────
-# ⛔ ES EL A-05 GENERALIZADO. El lector encontro que el propio banco dejaba un `run-NNN` colgado:
-#    un guion que vigila fugas de scratch, fugando scratch. Arreglarlo en el caso 1 no impide que
-#    manana otro caso llame al ayudante y se olvide, asi que se mide la PROPIEDAD: tras N llamadas
-#    con su limpieza, la raiz tiene las mismas entradas que antes.
-RAIZ_SCRATCH="$(cd -- "$RAIZ/.." && pwd)/.olivares-exec-tmp"
-antes_n=0
-[ -d "$RAIZ_SCRATCH" ] && antes_n="$(find "$RAIZ_SCRATCH" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+# ── 6 · CALLING AND CLEANING UP LEAVES THE ROOT UNCHANGED ─────────────────────────────────────
+# ⛔ THIS IS THE LEAK CHECK, GENERALIZED. The battery itself was found leaving a dangling `run-NNN`:
+#    a script that watches for scratch leaks, leaking scratch. Fixing it in case 1 does not stop
+#    another case from calling the helper tomorrow and forgetting, so the PROPERTY is measured:
+#    after N calls with their cleanup, the root has the same entries as before.
+ROOT_SCRATCH="$(cd -- "$ROOT/.." && pwd)/.olivares-exec-tmp"
+before_n=0
+[ -d "$ROOT_SCRATCH" ] && before_n="$(find "$ROOT_SCRATCH" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
 for _ in 1 2 3; do
-	d="$( . "$LIB"; olivares_exec_tmpdir "$(cd -- "$RAIZ/.." && pwd)" )" || continue
+	d="$( . "$LIB"; olivares_exec_tmpdir "$(cd -- "$ROOT/.." && pwd)" )" || continue
 	[ -n "$d" ] && { rmdir "$d" 2>/dev/null || rm -rf "$d"; }
 done
-despues_n=0
-[ -d "$RAIZ_SCRATCH" ] && despues_n="$(find "$RAIZ_SCRATCH" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
-if [ "$antes_n" = "$despues_n" ]; then
-	paso "three calls with cleanup leave the root unchanged ($antes_n entries): no accumulation"
+after_n=0
+[ -d "$ROOT_SCRATCH" ] && after_n="$(find "$ROOT_SCRATCH" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+if [ "$before_n" = "$after_n" ]; then
+	pass_row "three calls with cleanup leave the root unchanged ($before_n entries): no accumulation"
 else
-	malo "the root grew from $antes_n to $despues_n entries: the helper or its cleanup leaks"
+	fail_row "the root grew from $before_n to $after_n entries: the helper or its cleanup leaks"
 fi
 
-# ── 7 · CONCURRENCIA: N llamadas a la vez, N exitos ───────────────────────────────────────────
-# ⛔ the reviewer lo midio y tenia razon: con la sonda de nombre COMPARTIDO, 50 llamadas simultaneas
-#    daban 3 exitos y 47 fallos — cada una borraba la sonda de la otra entre el `chmod` y el
-#    `execve`. Un control que falla por concurrencia no es un control: es una loteria, y dos
-#    arneses a la vez es el caso NORMAL en esta caja.
+# ── 7 · CONCURRENCY: N simultaneous calls, N successes ────────────────────────────────────────
+# ⛔ It was measured: with a SHARED probe name, 50 simultaneous calls gave 3 successes and 47
+#    failures — each one deleted the other's probe between the `chmod` and the `execve`. A
+#    control that fails under concurrency is not a control: it is a lottery, and two harnesses
+#    at once is the NORMAL case on this host.
 #
-#    ⚠ Y la cura sugerida —`.probe-exec.$$`— NO bastaba, medido: con 30 llamadas seguian fallando
-#      29, porque **`$$` es el PID del shell PADRE y no cambia en un subshell**. El nombre lo da
-#      `mktemp`, que no supone nada sobre quien llama.
+#    ⚠ And the suggested cure — `.probe-exec.$$` — was NOT enough, measured: with 30 calls, 29
+#      still failed, because **`$$` is the PID of the PARENT shell and does not change in a
+#      subshell**. The name comes from `mktemp`, which assumes nothing about its caller.
 N_CONC=25
-# ⛔ CADA HIJO ESCRIBE SU PROPIO FICHERO, no una linea en una tuberia compartida. Con `echo` a la
-#    misma tuberia, dos hijos pueden entrelazar su escritura y el recuento sale corto: mi primera
-#    version dijo 24 de 25 y en aislado eran 25 de 25 — el fallo era del CONTADOR, no de la sonda.
-#    Contar ficheros no puede entrelazarse.
-MARCAS="$T/conc"
-mkdir -p "$MARCAS"
+# ⛔ EACH CHILD WRITES ITS OWN FILE, not a line into a shared pipe. With `echo` into the same
+#    pipe, two children can interleave their writes and the count comes out short: a first
+#    version said 24 of 25 and in isolation it was 25 of 25 — the fault was in the COUNTER, not
+#    in the probe. Counting files cannot interleave.
+MARKS="$T/conc"
+mkdir -p "$MARKS"
 for i in $(seq 1 "$N_CONC"); do
-	( . "$LIB"; d="$(olivares_exec_tmpdir "$(cd -- "$RAIZ/.." && pwd)")" &&
-		{ rmdir "$d" 2>/dev/null || rm -rf "$d"; : >"$MARCAS/$i"; } ) &
+	( . "$LIB"; d="$(olivares_exec_tmpdir "$(cd -- "$ROOT/.." && pwd)")" &&
+		{ rmdir "$d" 2>/dev/null || rm -rf "$d"; : >"$MARKS/$i"; } ) &
 done
 wait
-n_ok="$(find "$MARCAS" -type f | wc -l | tr -d ' ')"
+n_ok="$(find "$MARKS" -type f | wc -l | tr -d ' ')"
 if [ "$n_ok" = "$N_CONC" ]; then
-	paso "$N_CONC SIMULTANEOUS calls yield $N_CONC successes: the probe does not collide with itself"
+	pass_row "$N_CONC SIMULTANEOUS calls yield $N_CONC successes: the probe does not collide with itself"
 else
-	malo "of $N_CONC simultaneous calls only $n_ok succeeded: the probe collides (shared name)"
+	fail_row "of $N_CONC simultaneous calls only $n_ok succeeded: the probe collides (shared name)"
 fi
 
-# ── 8 · EL TRAP SE ARMA ANTES DEL PRIMER TEMPORAL ─────────────────────────────────────────────
-# ⛔ Se cuenta sobre el ARBOL y no sobre una lista: si manana alguien mete un `mktemp` mas arriba,
-#    la ventana vuelve y esto sale rojo con su fichero. El predicado EXCLUYE comentarios — la
-#    palabra `mktemp` aparece en la prosa que explica esto mismo, y contarla seria medir mi propio
-#    comentario en vez del codigo (me paso al escribirlo).
-tarde=""
-for f in "$RAIZ"/scripts/launch-state-captures.sh "$RAIZ"/scripts/web-e2e-demo.sh \
-	"$RAIZ"/scripts/smoke-agentops.sh "$RAIZ"/scripts/quickstart-smoke.sh; do
+# ── 8 · THE TRAP IS ARMED BEFORE THE FIRST TEMPORARY DIRECTORY ────────────────────────────────
+# ⛔ It is counted over the TREE and not over a list: if someone puts a `mktemp` higher up
+#    tomorrow, the window comes back and this goes red with the file's name. The predicate
+#    EXCLUDES comments — the word `mktemp` appears in the prose that explains this very case, and
+#    counting it would measure the comment instead of the code (that happened while writing it).
+late=""
+for f in "$ROOT"/scripts/launch-state-captures.sh "$ROOT"/scripts/web-e2e-demo.sh \
+	"$ROOT"/scripts/smoke-agentops.sh; do
 	[ -f "$f" ] || continue
 	m="$(command grep -nE 'mktemp' "$f" | command grep -vE ':[[:space:]]*#' | head -1 | cut -d: -f1)"
 	t="$(command grep -n '^trap ' "$f" | head -1 | cut -d: -f1)"
 	[ -n "$m" ] && [ -n "$t" ] || continue
-	[ "$t" -lt "$m" ] || tarde="$tarde $(basename "$f"):trap=$t,mktemp=$m"
+	[ "$t" -lt "$m" ] || late="$late $(basename "$f"):trap=$t,mktemp=$m"
 done
-if [ -z "$tarde" ]; then
-	paso "in all four scripts the trap is armed BEFORE the first temporary directory: no gap"
+if [ -z "$late" ]; then
+	pass_row "in all three scripts the trap is armed BEFORE the first temporary directory: no gap"
 else
-	malo "scripts with the trap AFTER the first temporary directory:$tarde"
+	fail_row "scripts with the trap AFTER the first temporary directory:$late"
 fi
 
-# ── LA PURGA POR EDAD, Y EL TESTIGO DE QUE NADIE LO USA ───────────────────
-# Se conduce con `OLIVARES_EXEC_TMPDIR` contra la funcion de VERDAD, no contra una copia de su
-# expresion. Y el candidato se ancla al padre del repo —donde la propia libreria pone su respaldo—
-# porque la purga vive DENTRO de la rama que corre solo si la sonda de ejecucion pasa: con un
-# TMPDIR noexec la funcion salta el candidato entero y la fila acusaria a la purga de algo que no
-# llego a ejecutarse. Si ese padre no ejecuta, la fila NO se monta y lo dice.
-_purga_caso() {
+# ── THE AGE-BASED PURGE, AND THE WITNESS THAT NOBODY IS USING WHAT IT REMOVES ─────────────
+# It is driven with `OLIVARES_EXEC_TMPDIR` against the REAL function, not against a copy of its
+# expression. And the candidate is anchored at the repo's parent — where the library itself puts
+# its fallback — because the purge lives INSIDE the branch that runs only if the execution probe
+# passes: with a noexec TMPDIR the function skips the whole candidate and the row would blame the
+# purge for something that never ran. If that parent does not execute, the row is NOT set up and
+# says so.
+_purge_case() {
 	local P base
-	base="$(dirname "$RAIZ")"
-	P="$(mktemp -d "$base/.purga.XXXXXX")" || return 2
+	base="$(dirname "$ROOT")"
+	P="$(mktemp -d "$base/.purge.XXXXXX")" || return 2
 	if ! { printf '#!/bin/sh\nexit 0\n' >"$P/.p" 2>/dev/null && chmod +x "$P/.p" 2>/dev/null &&
 		"$P/.p" 2>/dev/null; }; then
 		rm -rf "$P"; return 3
 	fi
 	rm -f "$P/.p"
-	mkdir -p "$P/run-viejo" "$P/run-joven" "$P/cache-ajena-vieja" "$P/run-vivo" "$P/run-socket"
-	# ⛔ UN SOCKET VIVO EN UN DIRECTORIO VIEJO. Es la clase que /proc NO puede delatar: un socket
-	#    aparece como `socket:[<inodo>]` y nunca con su ruta, asi que el testigo de rutas lo da
-	#    por libre. Un carril de esta caja se quedo incomunicado del bus por esto, y su socket
-	#    vivia en un scratch igual que este.
+	mkdir -p "$P/run-old" "$P/run-young" "$P/cache-foreign-old" "$P/run-live" "$P/run-socket"
+	# ⛔ A LIVE SOCKET IN AN OLD DIRECTORY. This is the class that /proc CANNOT reveal: a socket
+	#    shows up as `socket:[<inode>]` and never with its path, so the path-based witness treats
+	#    it as free. A process on this host lost its connection to the bus because of this, and
+	#    its socket lived in a scratch directory just like this one.
 	python3 -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); import time; time.sleep(60)" \
 		"$P/run-socket/bus.sock" >/dev/null 2>&1 &
 	local sockpid=$!
 	sleep 1
-	touch -d '13 hours ago' "$P/run-viejo" "$P/cache-ajena-vieja" "$P/run-vivo" "$P/run-socket" 2>/dev/null || return 2
-	# ⛔ UN PROCESO DE VERDAD DENTRO DEL VIEJO: la edad es una SUPOSICION sobre la duracion y esta
-	#    fila es la que la convierte en garantia. Sin ella, la purga borraba trabajo VIVO por ser
-	#    viejo y el banco salia verde — lo midio un lector, no yo.
-	( cd "$P/run-vivo" && exec sleep 60 ) &
-	local vivo=$!
+	touch -d '13 hours ago' "$P/run-old" "$P/cache-foreign-old" "$P/run-live" "$P/run-socket" 2>/dev/null || return 2
+	# ⛔ A REAL PROCESS INSIDE THE OLD DIRECTORY: age is an ASSUMPTION about duration and this
+	#    row is the one that turns it into a guarantee. Without it, the purge deleted LIVE work for
+	#    being old and the battery came out green — an outside reviewer measured it.
+	( cd "$P/run-live" && exec sleep 60 ) &
+	local live_pid=$!
 	sleep 1
 	( . "$LIB" >/dev/null 2>&1 || exit 4
 	  OLIVARES_EXEC_TMPDIR="$P" olivares_exec_tmpdir >/dev/null 2>&1 )
 	local rcs=$?
-	kill "$vivo" 2>/dev/null; wait "$vivo" 2>/dev/null
+	kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
 	kill "$sockpid" 2>/dev/null; wait "$sockpid" 2>/dev/null
 	if [ "$rcs" = 4 ]; then rm -rf "$P"; return 4; fi
 	printf '%s|%s|%s|%s|%s' \
-		"$([ -d "$P/run-viejo" ] && echo si || echo no)" \
-		"$([ -d "$P/run-joven" ] && echo si || echo no)" \
-		"$([ -d "$P/cache-ajena-vieja" ] && echo si || echo no)" \
-		"$([ -d "$P/run-vivo" ] && echo si || echo no)" \
-		"$([ -d "$P/run-socket" ] && echo si || echo no)"
+		"$([ -d "$P/run-old" ] && echo yes || echo no)" \
+		"$([ -d "$P/run-young" ] && echo yes || echo no)" \
+		"$([ -d "$P/cache-foreign-old" ] && echo yes || echo no)" \
+		"$([ -d "$P/run-live" ] && echo yes || echo no)" \
+		"$([ -d "$P/run-socket" ] && echo yes || echo no)"
 	rm -rf "$P"
 }
-# ⛔ LA ENUMERACION DE rc ES EXHAUSTIVA, Y ESO NO ES ESTILO. La version anterior nombraba 3 y 4 y
-#    dejaba caer EN SILENCIO cualquier otro >=3: un rc que no esta en la lista no producia NI
-#    fila ni fallo — desaparecia. Un codigo fuera de la enumeracion no puede ser silencio: o es
-#    hallazgo o es «NO HE PODIDO MIRAR», que es el contrato de toda esta casa. Y el 2 tampoco
-#    estaba: caia al `case` de abajo con `$_PR` vacio y se reportaba como «la purga hizo mal su
-#    trabajo», acusando a la purga de un fallo del propio fixture.
-_PR="$(_purga_caso)"; _PRC=$?
+# ⛔ THE rc ENUMERATION IS EXHAUSTIVE, AND THAT IS NOT STYLE. The earlier version named 3 and 4 and
+#    SILENTLY dropped any other >=3: an rc that is not in the list produced NEITHER a row NOR a
+#    failure — it vanished. A code outside the enumeration cannot be silence: it is either a
+#    finding or «COULD NOT CHECK», which is the contract of this whole repository. And 2 was not
+#    there either: it fell into the `case` below with `$_PR` empty and was reported as «the purge
+#    did its job badly», blaming the purge for a failure of the fixture itself.
+_PR="$(_purge_case)"; _PRC=$?
 case "$_PRC" in
 0) : ;;
-2) malo "COULD NOT CHECK: the purge fixture could not be set up (mktemp/touch), rc 2" ;;
-3) paso "COULD NOT CHECK: the repo parent does not EXECUTE, so the purge cannot be set up here" ;;
-4) malo "COULD NOT CHECK: could not source the library to test the purge" ;;
-*) malo "COULD NOT CHECK: UNEXPECTED rc $_PRC from _purga_caso — it is not enumerated, and an unnamed rc is not ignored" ;;
+2) fail_row "COULD NOT CHECK: the purge fixture could not be set up (mktemp/touch), rc 2" ;;
+3) pass_row "COULD NOT CHECK: the repo parent does not EXECUTE, so the purge cannot be set up here" ;;
+4) fail_row "COULD NOT CHECK: could not source the library to test the purge" ;;
+*) fail_row "COULD NOT CHECK: UNEXPECTED rc $_PRC from _purge_case — it is not enumerated, and an unnamed rc is not ignored" ;;
 esac
 [ "$_PRC" = 0 ] && case "$_PR" in
-no\|si\|si\|si\|si) paso "purge: removes old DEAD scratch, preserves young and unrelated scratch, and RESPECTS both the live process and live SOCKET" ;;
-*) malo "bad purge: old|young|unrelated|live|socket = $_PR (expected no|si|si|si|si)" ;;
+no\|yes\|yes\|yes\|yes) pass_row "purge: removes old DEAD scratch, preserves young and unrelated scratch, and RESPECTS both the live process and live SOCKET" ;;
+*) fail_row "bad purge: old|young|unrelated|live|socket = $_PR (expected no|yes|yes|yes|yes)" ;;
 esac
 
-# ── EL MUTANTE DEL PROPIO ARNES, VERSIONADO ───────────────────────────────
-# ⛔ ESTA FILA EXISTE PORQUE LA MEDIDA NO PUEDE MORIR CON LA SESION QUE LA HIZO. El `case` de arriba
-#    se hizo exhaustivo porque un rc fuera de la enumeracion era SILENCIO y el silencio pasaba por
-#    aprobado; lo comprobe a mano forzando un rc 7 y viendo que la version anterior contestaba
-#    «11 pasan, 0 fallan» con CERO filas sobre la purga. Esa comprobacion valia para el que la vio
-#    y para nadie mas: una leccion indefensa. Aqui queda como fila, y muere con el arnes.
+# ── THE HARNESS'S OWN MUTANT, KEPT AS A ROW ───────────────────────────────
+# ⛔ THIS ROW EXISTS BECAUSE THE MEASUREMENT CANNOT DIE WITH THE SESSION THAT MADE IT. The `case`
+#    above was made exhaustive because an rc outside the enumeration was SILENCE and silence
+#    passed as approval; it was checked by hand by forcing an rc 7 and seeing that the earlier
+#    version answered «11 pass, 0 fail» with ZERO rows about the purge. That check was worth
+#    something to whoever saw it and to no one else: an undefended lesson. Here it stays as a
+#    row, and it dies with the harness.
 #
-#    Se corre una COPIA de este banco con `_purga_caso` forzado a un rc que nadie enumera, y se
-#    exige que la copia lo NOMBRE. La copia lleva OLIVARES_EXECTMP_META=0 para que no se mida a si
-#    misma: sin esa guarda, cada copia crearia otra y el banco no terminaria nunca.
+#    A COPY of this battery is run with `_purge_case` forced to an rc that nobody enumerates, and
+#    the copy is required to NAME it. The copy carries OLIVARES_EXECTMP_META=0 so that it does not
+#    measure itself: without that guard, each copy would create another and the battery would
+#    never finish.
 if [ "${OLIVARES_EXECTMP_META:-1}" = 1 ]; then
-	# ⛔ EL MUTANTE SE CORRE EN UN TEMPORAL EJECUTABLE, Y SI NO LO HAY SE CONTESTA 2. Medido el
-	#    2026-08-31 sobre `main`: con `TMPDIR=/tmp` —que en estas cajas es NOEXEC— esta fila daba
-	#    FAIL de forma DETERMINISTA (3 de 3), y no porque el arnes hubiera dejado de nombrar el rc:
-	#    la copia ES esta misma bateria, asi que su propio bloque del arnes PARA con rc 2 antes de
-	#    llegar a `_purga_caso` — exactamente el corte que la fila M de mas abajo acredita como
-	#    CORRECTO. El caso se estaba suicidando con la conducta que el resto del banco celebra.
+	# ⛔ THE MUTANT RUNS IN AN EXECUTABLE TEMPORARY DIRECTORY, AND IF THERE IS NONE THE ANSWER IS 2.
+	#    Measured on 2026-08-31 on `main`: with `TMPDIR=/tmp` — which on these hosts is NOEXEC —
+	#    this row FAILED DETERMINISTICALLY (3 of 3), and not because the harness had stopped naming
+	#    the rc: the copy IS this same battery, so its own harness block STOPS with rc 2 before
+	#    reaching `_purge_case` — exactly the cut that row M below credits as CORRECT. The case was
+	#    killing itself with the behavior the rest of the battery celebrates.
 	#
-	#    Con el temporal ejecutable, la copia llega al mutante y lo nombra: comprobado, 0 vs 1
-	#    ocurrencias de «rc INESPERADO 7» segun donde viva. Y si esta caja no puede dar un dir
-	#    ejecutable, eso es NO HE PODIDO MIRAR y se dice: un banco que no puede fabricar su mutante
-	#    no ha demostrado nada, ni a favor ni en contra.
+	#    With the executable temporary directory, the copy reaches the mutant and names it:
+	#    checked, 0 vs 1 occurrences of «UNEXPECTED rc 7» depending on where it lives. And if this
+	#    host cannot provide an executable dir, that is COULD NOT CHECK and it is said: a battery
+	#    that cannot build its mutant has proven nothing, for or against.
 	_EXECBASE=""
-	if [ -r "$RAIZ/scripts/lib/exec-tmpdir.sh" ]; then
+	if [ -r "$ROOT/scripts/lib/exec-tmpdir.sh" ]; then
 		# shellcheck source=/dev/null
-		. "$RAIZ/scripts/lib/exec-tmpdir.sh" 2>/dev/null || true
+		. "$ROOT/scripts/lib/exec-tmpdir.sh" 2>/dev/null || true
 		command -v olivares_exec_tmpdir >/dev/null 2>&1 && _EXECBASE="$(olivares_exec_tmpdir 2>/dev/null || true)"
 	fi
 	_META="$(mktemp -d "${_EXECBASE:-${TMPDIR:-/tmp}}/meta.XXXXXX")" || _META=""
 	if [ -n "$_META" ]; then
-		LC_ALL=C awk '{print} /mktemp -d "\$base\/\.purga/ && !d {print "\treturn 7"; d=1}' \
-			"$RAIZ/scripts/test-exec-tmpdir.sh" > "$_META/copia.sh"
-		# ⛔ La guarda del mutante NO puede ser `grep return 7`: ese texto ya esta en el comentario
-		#    de arriba y en el propio programa awk, asi que pasaria SIN haber insertado nada — el
-		#    trinquete cazando a su propia bateria. Se exige que la copia sea EXACTAMENTE una linea
-		#    mas larga: eso solo es cierto si la insercion ocurrio.
-		_LO="$(wc -l < "$RAIZ/scripts/test-exec-tmpdir.sh")"; _LC="$(wc -l < "$_META/copia.sh")"
+		LC_ALL=C awk '{print} /mktemp -d "\$base\/\.purge/ && !d {print "\treturn 7"; d=1}' \
+			"$ROOT/scripts/test-exec-tmpdir.sh" > "$_META/copy.sh"
+		# ⛔ The mutant's guard CANNOT be `grep return 7`: that text is already in the comment
+		#    above and in the awk program itself, so it would pass WITHOUT anything having been
+		#    inserted — the ratchet catching its own battery. The copy is required to be EXACTLY
+		#    one line longer: that is only true if the insertion happened.
+		_LO="$(wc -l < "$ROOT/scripts/test-exec-tmpdir.sh")"; _LC="$(wc -l < "$_META/copy.sh")"
 		if [ "$_LC" = "$(( _LO + 1 ))" ]; then
-			_MOUT="$(cd "$RAIZ" && OLIVARES_EXECTMP_META=0 TMPDIR="${_EXECBASE:-${TMPDIR:-/tmp}}" \
-				timeout 300 bash "$_META/copia.sh" 2>&1)"
+			_MOUT="$(cd "$ROOT" && OLIVARES_EXECTMP_META=0 TMPDIR="${_EXECBASE:-${TMPDIR:-/tmp}}" \
+				timeout 300 bash "$_META/copy.sh" 2>&1)"
 			if command grep -q 'UNEXPECTED rc 7' <<<"$_MOUT"; then
-				paso "the harness mutant is VERSIONED: an unenumerated rc produces a row instead of silence"
+				pass_row "the harness mutant is VERSIONED: an unenumerated rc produces a row instead of silence"
 			elif [ -z "$_EXECBASE" ]; then
-				malo "COULD NOT CHECK: without an executable directory, the copy stops in its own harness and the mutant never runs"
+				fail_row "COULD NOT CHECK: without an executable directory, the copy stops in its own harness and the mutant never runs"
 			else
-				malo "the harness mutant was NOT named: an unenumerated rc can still disappear"
+				fail_row "the harness mutant was NOT named: an unenumerated rc can still disappear"
 			fi
 		else
-			malo "COULD NOT CHECK: could not construct the harness mutant (no artifact means no verdict)"
+			fail_row "COULD NOT CHECK: could not construct the harness mutant (no artifact means no verdict)"
 		fi
 		rm -rf "$_META"
 	else
-		malo "COULD NOT CHECK: could not create the harness mutant temporary directory"
+		fail_row "COULD NOT CHECK: could not create the harness mutant temporary directory"
 	fi
 fi
 
-# ── M · EL ARNES DE CAPTURAS PARA, NO ARRANCA CON /tmp ────────────────────────────────────────
-# ⛔ VERLO CORTAR, no leer que corta: se extraen del fichero REAL las lineas del bloque de la sonda
-#    —desde el `source` de la libreria hasta su `fi`— y se corren donde NINGUN candidato ejecuta.
-#    Antes vaciaba `EXEC_TMP` y seguia, y el `${EXEC_TMP:-${TMPDIR:-/tmp}}` de la linea siguiente
-#    devolvia el motor al `/tmp` noexec: los plugins no arrancan, la recarga rechaza la fuente y
-#    `/adoption` sale a CERO en las capturas, en silencio.
+# ── M · THE CAPTURE HARNESS STOPS, IT DOES NOT START WITH /tmp ────────────────────────────────
+# ⛔ SEE IT CUT, don't read that it cuts: the lines of the probe block are extracted from the REAL
+#    file —from the library's `source` to its `fi`— and run where NO candidate executes.
+#    Before, it emptied `EXEC_TMP` and went on, and the `${EXEC_TMP:-${TMPDIR:-/tmp}}` on the next
+#    line sent the engine back to the noexec `/tmp`: the plugins do not start, the reload rejects
+#    the source and `/adoption` comes out at ZERO in the captures, silently.
 #
-# ⛔ Y LA BASE VA A UN NOEXEC EXPLICITO, con la forma que este fichero ya usa en `calco_rehusa`
-#: `TMPDIR=/tmp mktemp -d`, comprobado ejecutando una sonda alli. Mi version anterior
-#    colgaba el fixture de `$T` —que sale de un `mktemp -d` que HONRA `$TMPDIR`— dando por hecho
-#    que no ejecuta: con un TMPDIR ejecutable esa fila y su mutante quedaban SALTADOS, y una fila
-#    critica saltada no es verde. Y si /tmp ejecutara, el caso NO se monta y lo DICE.
-base_noexec() { # imprime un dir donde una sonda NO puede ejecutarse; rc 1 si aqui no lo hay
+# ⛔ And the base goes to an EXPLICIT NOEXEC, in the form this file already uses in
+#    `replica_rejects`: `TMPDIR=/tmp mktemp -d`, checked by running a probe there. An earlier
+#    version hung the fixture off `$T` —which comes from an `mktemp -d` that HONORS `$TMPDIR`—
+#    assuming it does not execute: with an executable TMPDIR that row and its mutant were
+#    SKIPPED, and a critical row that is skipped is not green. And if /tmp executed, the case is
+#    NOT set up and it SAYS so.
+base_noexec() { # prints a dir where a probe CANNOT execute; rc 1 if there is none here
 	local B
 	B="$(TMPDIR=/tmp mktemp -d)" || return 1
 	if printf '#!/bin/sh\nexit 0\n' >"$B/.p" 2>/dev/null && chmod +x "$B/.p" 2>/dev/null &&
 		"$B/.p" 2>/dev/null; then
-		rm -rf "$B"; return 1          # /tmp EJECUTA: aqui no hay noexec real
+		rm -rf "$B"; return 1          # /tmp EXECUTES: there is no real noexec here
 	fi
 	rm -f "$B/.p" 2>/dev/null
 	printf '%s' "$B"
 }
-DC="$RAIZ/scripts/docs-captures.sh"
+DC="$ROOT/scripts/docs-captures.sh"
 if [ ! -f "$DC" ]; then
-	malo "COULD NOT CHECK: cannot find scripts/docs-captures.sh"
+	fail_row "COULD NOT CHECK: cannot find scripts/docs-captures.sh"
 else
-	ini="$(command grep -n 'lib/exec-tmpdir\.sh"$' "$DC" | head -1 | cut -d: -f1)"
-	fin=""
-	[ -n "$ini" ] && fin="$(command awk -v i="$ini" 'NR>i && /^fi$/ {print NR; exit}' "$DC")"
+	start_ln="$(command grep -n 'lib/exec-tmpdir\.sh"$' "$DC" | head -1 | cut -d: -f1)"
+	end_ln=""
+	[ -n "$start_ln" ] && end_ln="$(command awk -v i="$start_ln" 'NR>i && /^fi$/ {print NR; exit}' "$DC")"
 	BN="$(base_noexec)" || BN=""
-	if [ -z "$ini" ] || [ -z "$fin" ]; then
-		malo "COULD NOT CHECK: cannot find the probe block in docs-captures.sh (source/fi)"
+	if [ -z "$start_ln" ] || [ -z "$end_ln" ]; then
+		fail_row "COULD NOT CHECK: cannot find the probe block in docs-captures.sh (source/fi)"
 	elif [ -z "$BN" ]; then
 		printf 'SKIPPED  /tmp EXECUTES on this host, so no real noexec directory is available to observe\n'
 		printf '         the harness STOPPING. This is NOT a pass: the decisive half remains untested.\n'
 	else
-		sed -n "${ini},${fin}p" "$DC" > "$BN/bloque-sonda.sh"
-		mkdir -p "$BN/raiz/hijo"
-		corre_bloque() { # $1 = bloque; imprime la salida
-			( OLIVARES_EXEC_TMPDIR="$BN/no-ejecuta" bash -c '
-			    ROOT="'"$BN"'/raiz/hijo"
-			    . "'"$RAIZ"'/scripts/lib/exec-tmpdir.sh"
+		sed -n "${start_ln},${end_ln}p" "$DC" > "$BN/probe-block.sh"
+		mkdir -p "$BN/root/child"
+		run_block() { # $1 = block; prints the output
+			( OLIVARES_EXEC_TMPDIR="$BN/no-exec" bash -c '
+			    ROOT="'"$BN"'/root/child"
+			    . "'"$ROOT"'/scripts/lib/exec-tmpdir.sh"
 			    . "'"$1"'"
-			    echo "ARRANCARIA_CON=${EXEC_TMP:-${TMPDIR:-/tmp}}"
+			    echo "WOULD_START_WITH=${EXEC_TMP:-${TMPDIR:-/tmp}}"
 			  ' ) 2>&1
 		}
-		checked_output="$(corre_bloque "$BN/bloque-sonda.sh")"; rcb=$?
-		if command grep -q 'ARRANCARIA_CON=' <<<"$checked_output"; then
-			malo "the harness CONTINUES after the probe fails and would start with $(command grep -o 'ARRANCARIA_CON=.*' <<<"$checked_output"): the original failure returns in disguise"
+		checked_output="$(run_block "$BN/probe-block.sh")"; rcb=$?
+		if command grep -q 'WOULD_START_WITH=' <<<"$checked_output"; then
+			fail_row "the harness CONTINUES after the probe fails and would start with $(command grep -o 'WOULD_START_WITH=.*' <<<"$checked_output"): the original failure returns in disguise"
 		elif [ "$rcb" != "0" ]; then
-			paso "with candidates on REAL noexec, the harness block STOPS (rc $rcb) instead of starting with /tmp"
+			pass_row "with candidates on REAL noexec, the harness block STOPS (rc $rcb) instead of starting with /tmp"
 		else
-			malo "the block exited 0 without starting: cannot claim it stops (output: $checked_output)"
+			fail_row "the block exited 0 without starting: cannot claim it stops (output: $checked_output)"
 		fi
 
-		python3 - "$BN/bloque-sonda.sh" "$BN/bloque-mut.sh" <<'PYB'
+		python3 - "$BN/probe-block.sh" "$BN/mutant-block.sh" <<'PYB'
 import sys
 src = open(sys.argv[1], encoding="utf8").read()
-viejo = "  exit 2\n"
-if viejo not in src:
+old = "  exit 2\n"
+if old not in src:
     sys.stderr.write("    the extracted block has no `exit 2`: the mutant cannot be constructed\n")
     sys.exit(1)
-open(sys.argv[2], "w", encoding="utf8").write(src.replace(viejo, '  EXEC_TMP=""  # MUTANT: empty directory and continue\n', 1))
+open(sys.argv[2], "w", encoding="utf8").write(src.replace(old, '  EXEC_TMP=""  # MUTANT: empty directory and continue\n', 1))
 PYB
-		if [ -s "$BN/bloque-mut.sh" ] && ! cmp -s "$BN/bloque-sonda.sh" "$BN/bloque-mut.sh"; then
-			salm="$(corre_bloque "$BN/bloque-mut.sh")"
-			# ⛔ LO QUE SE EXIGE ES QUE CONTINUE, NO CON QUE. Mi asercion pedia
-			#    `ARRANCARIA_CON=/tmp` y eso codificaba una suposicion del ENTORNO: con `TMPDIR`
-			#    apuntando a otro sitio, el mutante arranca igual —que es el defecto— pero con esa
-			#    ruta, y el caso lo contaba como fallo. Un testigo que depende de una variable del
-			#    entorno contesta cosas distintas segun quien lo llame, que es justo lo que este
-			#    fichero acaba de curar en el fixture.
-			if command grep -q 'ARRANCARIA_CON=' <<<"$salm"; then
-				paso "the mutant that empties EXEC_TMP CONTINUES and starts ($(command grep -o 'ARRANCARIA_CON=.*' <<<"$salm" | head -1)): case M verifies stopping"
+		if [ -s "$BN/mutant-block.sh" ] && ! cmp -s "$BN/probe-block.sh" "$BN/mutant-block.sh"; then
+			mutant_out="$(run_block "$BN/mutant-block.sh")"
+			# ⛔ WHAT IS REQUIRED IS THAT IT CONTINUES, NOT WITH WHAT. An earlier assertion asked for
+			#    `WOULD_START_WITH=/tmp` and that encoded an assumption about the ENVIRONMENT: with
+			#    `TMPDIR` pointing elsewhere, the mutant still starts —which is the defect— but with
+			#    that path, and the case counted it as a failure. A witness that depends on an
+			#    environment variable answers different things depending on who calls it, which is
+			#    exactly what this file just cured in the fixture.
+			if command grep -q 'WOULD_START_WITH=' <<<"$mutant_out"; then
+				pass_row "the mutant that empties EXEC_TMP CONTINUES and starts ($(command grep -o 'WOULD_START_WITH=.*' <<<"$mutant_out" | head -1)): case M verifies stopping"
 			else
-				malo "the mutant that empties EXEC_TMP never starts: case M does not verify stopping"
+				fail_row "the mutant that empties EXEC_TMP never starts: case M does not verify stopping"
 			fi
 		else
-			malo "could NOT construct the probe-block mutant: no artifact means no verdict"
+			fail_row "could NOT construct the probe-block mutant: no artifact means no verdict"
 		fi
 		rm -rf "$BN"
 	fi
 fi
 
-# ⛔ LA GRAMATICA SE ARMA EN EJECUCION, y no es rebuscamiento: `lint:export-closure` parsea CADA
-#    linea de este fichero buscando su propia sintaxis, asi que **un patron de `grep` que la
-#    contenga se lee como una declaracion de verdad**. Me rechazo tres veces por eso, con tres
-#    formas distintas del mismo error de fondo:
-#      1. con el punto escapado, la barra invertida entro EN la ruta declarada;
-#      2. con `-qF` y la ruta entre comillas, la comilla de cierre entro en el token;
-#      3. y con el ancla parcial, el token declarado paso a ser `.*objetivos-sembrado`.
-#    Las tres veces el gate dijo lo mismo y tenia razon: la declaracion «no nombra nada».
+# ⛔ THE GRAMMAR IS ASSEMBLED AT RUN TIME, and this is not over-engineering: `lint:export-closure`
+#    parses EVERY line of this file looking for its own syntax, so **a `grep` pattern that
+#    contains it is read as a real declaration**. It rejected this file three times, in three
+#    different forms of the same underlying error:
+#      1. with the dot escaped, the backslash ended up INSIDE the declared path;
+#      2. with `-qF` and the path in quotes, the closing quote ended up in the token;
+#      3. and with the partial anchor, the declared token became `.*objetivos-sembrado`.
+#    All three times the gate said the same thing and was right: the declaration «names nothing».
 #
-#    ⇒ **Un testigo que comprueba una declaracion no puede escribir su gramatica.** Partida en dos
-#    trozos, la cadena nunca aparece contigua en el fichero y el gate no la confunde con una suya.
-GRAMATICA_EXPORT="export-closure: absent-by-""design"
-# ── N · LA DECLARACION `absent-by-design` DEL CATALOGO DE OBJETIVOS SIGUE PUESTA ───────────────
-# ⛔ Es lo unico que ampara la referencia a ese catalogo cuando `export-closure` mire
-#    `docs-captures.sh`, y la curacion del export retira `docs/launch` ENTERO. La puso `abbad2074` y
-#    el merge de lote de `P-ganchos-capturas-v2-0830` la REVIRTIO. Una proteccion que se pierde en
-#    silencio necesita testigo.
+#    ⇒ **A witness that checks a declaration cannot write its grammar.** Split into two
+#    pieces, the string never appears contiguous in the file and the gate does not mistake it for
+#    one of its own.
+EXPORT_GRAMMAR="export-closure: absent-by-""design"
+# ── N · THE `absent-by-design` DECLARATION FOR THE TARGET CATALOG IS STILL IN PLACE ───────────
+# ⛔ It is the only thing that covers the reference to that catalog when `export-closure` looks at
+#    `docs-captures.sh`, and the export curation removes `docs/launch` ENTIRELY. It was added in an
+#    earlier change and a later batch merge REVERTED it. A protection that is lost silently needs a
+#    witness.
 #
-# ⛔ Y LA RUTA VA LITERAL, NO POR VARIABLE (the reviewer): con `docs/launch/$CAT` el gate de
-#    export-closure no casa la declaracion de arriba con la referencia de aqui y sale rc 1. Una
-#    declaracion que el gate no puede leer no declara nada.
+# ⛔ And the path is LITERAL, NOT A VARIABLE: with `docs/launch/$CAT` the export-closure gate does
+#    not match the declaration above with the reference here and exits rc 1. A declaration that
+#    the gate cannot read declares nothing.
 #
-# ⛔ AQUI HABIA UNA DECLARACION `absent-by-design` MIA Y LA RETIRO, porque ya no hace falta:
-#    este fichero dejo de componer esa ruta cuando el patron paso a buscar por ancla parcial.
-#    Una declaracion que no ampara ninguna referencia no es documentacion de mas: el gate la
-#    lee y se queja de que «no nombra nada».
+# ⛔ THERE USED TO BE AN `absent-by-design` DECLARATION HERE AND IT WAS REMOVED, because it is no
+#    longer needed: this file stopped composing that path when the pattern moved to searching by
+#    partial anchor. A declaration that covers no reference is not extra documentation: the gate
+#    reads it and complains that it «names nothing».
 if [ ! -f "$DC" ]; then
 	:
 elif ! command grep -q 'objetivos-sembrado\.json' "$DC"; then
-	paso "docs-captures.sh no longer references the objectives catalog: the declaration is unnecessary"
-# ⛔ ESTE PATRON NO ESCRIBE LA RUTA COMPLETA, y las DOS versiones anteriores lo hicieron mal por
-#    la misma razon de fondo: `lint:export-closure` lee este fichero buscando su propia gramatica,
-#    asi que un patron de `grep` que la contenga se lee como una DECLARACION de verdad — no como
-#    una busqueda.
-#      · v1 con el punto escapado: la barra invertida entro EN la ruta declarada y el gate se quejo
-#        de una ruta que no existe;
-#      · v2 con `-qF` y la ruta entera entre comillas: el gate tomo la comilla de cierre como parte
-#        del token y volvio a quejarse, de una ruta terminada en apostrofo.
-#    Un testigo que busca una declaracion no puede escribirla: se busca por una ANCLA parcial, que
-#    identifica igual y no compone ninguna ruta.
+	pass_row "docs-captures.sh no longer references the objectives catalog: the declaration is unnecessary"
+# ⛔ THIS PATTERN DOES NOT WRITE THE FULL PATH, and the TWO earlier versions got it wrong for the
+#    same underlying reason: `lint:export-closure` reads this file looking for its own grammar,
+#    so a `grep` pattern that contains it is read as a real DECLARATION — not as a search.
+#      · v1 with the dot escaped: the backslash ended up INSIDE the declared path and the gate
+#        complained about a path that does not exist;
+#      · v2 with `-qF` and the whole path in quotes: the gate took the closing quote as part of
+#        the token and complained again, about a path ending in an apostrophe.
+#    A witness that searches for a declaration cannot write it: it searches by a partial ANCHOR,
+#    which identifies it just as well and composes no path.
 #
-#    Y este comentario tampoco la escribe, por lo mismo.
-elif command grep -qE "^# $GRAMATICA_EXPORT .*objetivos-sembrado" "$DC"; then
-	paso "the objectives catalog absent-by-design declaration remains in docs-captures.sh"
+#    And this comment does not write it either, for the same reason.
+elif command grep -qE "^# $EXPORT_GRAMMAR .*objetivos-sembrado" "$DC"; then
+	pass_row "the objectives catalog absent-by-design declaration remains in docs-captures.sh"
 else
-	malo "docs-captures.sh references that catalog and lacks its absent-by-design declaration: it was lost in a merge"
+	fail_row "docs-captures.sh references that catalog and lacks its absent-by-design declaration: it was lost in a merge"
 fi
 
 

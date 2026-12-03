@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,75 +7,53 @@
 // engine restarts itself on the new binary), wait for the engine to come back and read the
 // result. One mechanism: the licensed switch is the same apply, on a different release.
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { waitForEngineRestart } from '@/features/console/engine-restart'
 import { http, queryKeys } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
+import type { components } from '@/lib/api/openapi.gen'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 
 /** The one next step from a Community build to the licensed build, for this installation (core/api/updates.go). */
-export interface EditionSwitchStep {
-  /** The edition the license entitles; Business and Enterprise are one licensed build. */
-  to: 'business' | 'enterprise'
-  install: 'binary' | 'container' | 'package' | 'kubernetes'
-  /** The exact command for this installation; absent where the manifest does it. */
-  command?: string
-  then: string
-  /** The engine's apply takes the step itself, so the console offers a button. */
-  console_action: boolean
-}
+export type EditionSwitchStep = NonNullable<
+  components['schemas']['EngineUpdate']['edition_switch']
+>
 
 /** GET /v1/console/updates and POST /v1/console/updates/apply (core/api/updates.go). */
-export interface EngineUpdate {
-  edition: string
-  /** The version the engine runs now; after an apply it stays the old one until the engine restarts. */
-  version: string
-  channel?: string
-  /** The newest release in the channel, when the check reached it. */
-  available?: string
-  update_available: boolean
-  released_at?: string
-  notes?: string
-  security?: boolean
-  advisories?: string[]
-  /** Why the channel could not be checked, in the words `olivares upgrade` uses. */
-  check_error?: string
-  /** A newer binary than the running one is already installed; the engine runs the old version until it restarts. */
-  restart_required?: boolean
-  restarting?: boolean
-  /** Sessions the engine runs now; the restart that applies an update stops them. */
-  running_sessions: number
-  /** Present on a Community build with a live Business or Enterprise license. */
-  edition_switch?: EditionSwitchStep
-}
+export type EngineUpdate = components['schemas']['EngineUpdate']
 
 export const updatesApi = {
-  get: () => http.get<EngineUpdate>('/v1/console/updates'),
+  /** A plain read asks the release channel nothing; `check` asks it now. */
+  get: (params?: { check: true }) =>
+    http.get<EngineUpdate>(
+      '/v1/console/updates',
+      params?.check ? { query: { check: 'true' } } : undefined,
+    ),
   apply: () => http.post<EngineUpdate>('/v1/console/updates/apply', {}),
 }
 
 export const updatesKey = ['settings', 'updates'] as const
 
 /** What the engine answers as: its version and its edition. A switch changes only the edition. */
-interface EngineIdentity {
-  version?: string
-  edition?: string
-}
+type ServerInfo = components['schemas']['ServerInfo']
 
-async function engineIdentity(): Promise<EngineIdentity> {
+async function engineIdentity(): Promise<ServerInfo | null> {
   try {
-    return await http.get<EngineIdentity>('/v1/server-info', {
+    return await http.get<ServerInfo>('/v1/server-info', {
       anonymous: true,
     })
   } catch {
-    return {}
+    return null
   }
 }
 
 /** The engine is back when it answers as something other than what it was: a new version, or the licensed edition. */
-function changedFrom(from: EngineIdentity, now: EngineIdentity): boolean {
-  if (now.version === undefined) return false
+function changedFrom(
+  from: { version?: string; edition?: string },
+  now: ServerInfo | null,
+): boolean {
+  if (!now || now.version === undefined) return false
   return now.version !== from.version || now.edition !== from.edition
 }
 
@@ -101,10 +79,22 @@ export function useEngineUpdate() {
     retry: false,
     refetchOnWindowFocus: false,
   })
+  // The one act that asks the release channel: opening the page never does.
   const [phase, setPhase] = useState<UpdatePhase>('idle')
   const [refusal, setRefusal] = useState<string | null>(null)
+  const check = useMutation({
+    mutationFn: () => updatesApi.get({ check: true }),
+    onSuccess: (status) => queryClient.setQueryData(updatesKey, status),
+    // A check that fails is told where an apply's refusal is; the status shown stays the
+    // last one read. The engine's answer says why; a request that never arrived says
+    // only that the status could not be read.
+    onError: (err) =>
+      setRefusal(
+        err instanceof ApiError ? err.message : t('updates.loadFailed'),
+      ),
+  })
 
-  const waitForNewEngine = (from: EngineIdentity) => {
+  const waitForNewEngine = (from: { version?: string; edition?: string }) => {
     setPhase('waiting')
     void waitForEngineRestart({
       probe: async () => changedFrom(from, await engineIdentity()),
@@ -152,10 +142,11 @@ export function useEngineUpdate() {
 
   return {
     query,
+    check,
     apply,
     phase,
     refusal,
     clearRefusal: () => setRefusal(null),
-    busy: apply.isPending || phase === 'waiting',
+    busy: apply.isPending || check.isPending || phase === 'waiting',
   }
 }

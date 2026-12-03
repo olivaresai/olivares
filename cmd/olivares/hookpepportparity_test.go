@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,11 +38,11 @@ func TestEachHookHelpNamesItsOwnPEPPort(t *testing.T) {
 			port := portFromListenConst(t, tc.serverFile, tc.listenVar)
 			help, err := os.ReadFile(tc.helpFile)
 			if err != nil {
-				t.Fatalf("NO HE PODIDO MIRAR: read %s: %v", tc.helpFile, err)
+				t.Fatalf("COULD NOT CHECK: read %s: %v", tc.helpFile, err)
 			}
 			line := lineContaining(string(help), tc.envVar)
 			if line == "" {
-				t.Fatalf("NO HE PODIDO MIRAR: %s does not document %s, so this test has no subject",
+				t.Fatalf("COULD NOT CHECK: %s does not document %s, so this test has no subject",
 					tc.helpFile, tc.envVar)
 			}
 			if port == "0" {
@@ -71,19 +71,19 @@ func portFromListenConst(t *testing.T, file, constName string) string {
 	t.Helper()
 	src, err := os.ReadFile(file)
 	if err != nil {
-		t.Fatalf("NO HE PODIDO MIRAR: read %s: %v", file, err)
+		t.Fatalf("COULD NOT CHECK: read %s: %v", file, err)
 	}
 	line := lineContaining(string(src), constName+" = ")
 	if line == "" {
-		t.Fatalf("NO HE PODIDO MIRAR: %s does not declare %s", file, constName)
+		t.Fatalf("COULD NOT CHECK: %s does not declare %s", file, constName)
 	}
 	_, after, ok := strings.Cut(line, "127.0.0.1:")
 	if !ok {
-		t.Fatalf("NO HE PODIDO MIRAR: %s is not a 127.0.0.1:<port> literal: %q", constName, line)
+		t.Fatalf("COULD NOT CHECK: %s is not a 127.0.0.1:<port> literal: %q", constName, line)
 	}
 	port, _, _ := strings.Cut(after, `"`)
 	if port == "" {
-		t.Fatalf("NO HE PODIDO MIRAR: empty port in %s", constName)
+		t.Fatalf("COULD NOT CHECK: empty port in %s", constName)
 	}
 	return port
 }

@@ -10,7 +10,8 @@
     "entryCount": "{{value}} entradas"
   },
   "filters": {
-    "levelAria": "Filtrar registos {{level}}",
+    "level": "Nível",
+    "levelAll": "Todos",
     "modulePlaceholder": "Módulo...",
     "moduleAria": "Filtrar por módulo",
     "searchPlaceholder": "Pesquisar...",
@@ -24,7 +25,13 @@
     "empty": "Nenhuma entrada de registo para apresentar.",
     "emptyHint": "As linhas de registo do motor aparecem aqui à medida que são escritas. Alargue o filtro, ou baixe o nível, para ver mais.",
     "ariaLabel": "Fluxo de registos",
-    "attrsAriaLabel": "Atributos estruturados do registo"
+    "attrsAriaLabel": "Atributos estruturados do registo",
+    "columns": {
+      "time": "Hora",
+      "level": "Nível",
+      "component": "Componente",
+      "message": "Mensagem"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "Depuração",
+    "INFO": "Informação",
+    "WARN": "Aviso",
+    "ERROR": "Erro"
   },
   "subtitle": "Acompanhamento em direto do fluxo de registos do motor, combinado com o buffer que este mantém."
 }

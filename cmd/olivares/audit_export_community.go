@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //go:build !enterprise
@@ -6,9 +6,10 @@
 package main
 
 import (
+	"github.com/spf13/cobra"
+
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/audit"
-	"github.com/spf13/cobra"
 )
 
 func runAuditExport(*cobra.Command, string, string, string, string, string) error {

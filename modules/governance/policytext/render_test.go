@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,7 +41,7 @@ func TestCedarStrEscapesQuoteAndBackslash(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"", `""`},
 		{`a"b\c`, `"a\"b\\c"`},
-		{"café\n\t", "\"café\n\t\""},
+		{"caf\u00e9\n\t", "\"caf\u00e9\n\t\""}, // \u00e9 is a deliberate non-ASCII sample
 	}
 	for _, tt := range tests {
 		if got := policytext.Str(tt.in); got != tt.want {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -16,10 +16,22 @@
 // indentation, so Tab/Shift+Tab move focus out — no keyboard trap (WCAG 2.1.2).
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { type Diagnostic, linter, lintGutter } from '@codemirror/lint'
-import { Compartment, EditorState, Annotation } from '@codemirror/state'
 import {
+  Annotation,
+  Compartment,
+  EditorState,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  type Extension,
+} from '@codemirror/state'
+import {
+  Decoration,
+  type DecorationSet,
   EditorView,
+  GutterMarker,
   drawSelection,
+  gutter,
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
@@ -43,8 +55,25 @@ export interface CodeDiagnostic {
   message: string
 }
 
+/** A 1-based line or inclusive line range picked via the gutter `+` comment button. */
+export interface CodeLineCommentRange {
+  startLine: number
+  endLine: number
+  snippet: string
+}
+
 export interface CodeEditorProps {
   value: string
+  /** Select and reveal this one-based start line (and optional inclusive `endLine` range). */
+  line?: number
+  /** Optional inclusive one-based end line highlighted together with `line`. */
+  endLine?: number
+  /** Soft-wrap long lines (default true). */
+  lineWrapping?: boolean
+  /** When provided in read-only mode, adds a gutter `+` button on each line to comment on that line/range. */
+  onLineComment?: (range: CodeLineCommentRange) => void
+  /** Localized prefix for each gutter `+` button's accessible label (e.g. "Comment on line"). */
+  lineCommentLabel?: string
   onChange?: (value: string) => void
   language: CodeLanguage
   /** Read-only view (history viewer, dry-run preview). Default false. */
@@ -74,6 +103,124 @@ export interface CodeEditorProps {
  *  them back through onChange (avoids an update loop). */
 const External = Annotation.define<boolean>()
 
+const setHighlightRange = StateEffect.define<{
+  startLine: number
+  endLine: number
+} | null>()
+
+const highlightedRangeDeco = Decoration.line({
+  attributes: {
+    class: 'cm-highlighted-range',
+    'data-highlighted-line': 'true',
+  },
+})
+
+const highlightRangeField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none
+  },
+  update(decos, tr) {
+    let next = tr.docChanged ? decos.map(tr.changes) : decos
+    for (const effect of tr.effects) {
+      if (effect.is(setHighlightRange)) {
+        const range = effect.value
+        if (!range) {
+          next = Decoration.none
+        } else {
+          const builder = new RangeSetBuilder<Decoration>()
+          const max = tr.state.doc.lines
+          const fromLine = Math.max(
+            1,
+            Math.min(Math.floor(range.startLine), max),
+          )
+          const toLine = Math.max(
+            fromLine,
+            Math.min(Math.floor(range.endLine), max),
+          )
+          for (let n = fromLine; n <= toLine; n++) {
+            const lineInfo = tr.state.doc.line(n)
+            builder.add(lineInfo.from, lineInfo.from, highlightedRangeDeco)
+          }
+          next = builder.finish()
+        }
+      }
+    }
+    return next
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
+
+class LineCommentMarker extends GutterMarker {
+  private readonly lineNumber: number
+  private readonly labelPrefix: string
+  private readonly onTrigger: (lineNumber: number) => void
+
+  constructor(
+    lineNumber: number,
+    labelPrefix: string,
+    onTrigger: (lineNumber: number) => void,
+  ) {
+    super()
+    this.lineNumber = lineNumber
+    this.labelPrefix = labelPrefix
+    this.onTrigger = onTrigger
+  }
+
+  eq(other: GutterMarker): boolean {
+    return (
+      other instanceof LineCommentMarker &&
+      other.lineNumber === this.lineNumber &&
+      other.labelPrefix === this.labelPrefix
+    )
+  }
+
+  toDOM(): HTMLElement {
+    // Pure DOM construction (zero innerHTML) so CSP L3 + Trusted Types stay intact.
+    // CodeMirror marks `.cm-gutters` with `aria-hidden="true"`; keep the pointer `+`
+    // control non-tabbable (`tabIndex = -1`) so WCAG 4.1.2 (`aria-hidden-focus`) stays
+    // clean while FileViewer exposes the keyboard-accessible toolbar trigger.
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.tabIndex = -1
+    btn.className = 'cm-comment-gutter-btn focus-ring'
+    btn.textContent = '+'
+    btn.setAttribute('data-testid', 'code-gutter-comment')
+    btn.setAttribute('data-line', String(this.lineNumber))
+    btn.setAttribute(
+      'aria-label',
+      `${this.labelPrefix} ${this.lineNumber}`.trim(),
+    )
+    btn.addEventListener('mousedown', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+    })
+    btn.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      this.onTrigger(this.lineNumber)
+    })
+    return btn
+  }
+}
+
+function buildCommentGutter(
+  enabled: boolean,
+  labelPrefix: string,
+  onTrigger: (view: EditorView, lineNumber: number) => void,
+): Extension {
+  if (!enabled) return []
+  return gutter({
+    class: 'cm-comment-gutter',
+    lineMarker(view, lineBlock) {
+      const lineInfo = view.state.doc.lineAt(lineBlock.from)
+      return new LineCommentMarker(lineInfo.number, labelPrefix, (num) =>
+        onTrigger(view, num),
+      )
+    },
+    initialSpacer: () => new LineCommentMarker(1, labelPrefix, () => {}),
+  })
+}
+
 function toCmDiagnostics(
   items: CodeDiagnostic[],
   docLength: number,
@@ -90,6 +237,11 @@ function toCmDiagnostics(
 
 export function CodeEditor({
   value,
+  line,
+  endLine,
+  lineWrapping = true,
+  onLineComment,
+  lineCommentLabel = 'Comment on line',
   onChange,
   language,
   readOnly = false,
@@ -106,18 +258,45 @@ export function CodeEditor({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
+  const onLineCommentRef = useRef(onLineComment)
   useEffect(() => {
     onChangeRef.current = onChange
   }, [onChange])
+  useEffect(() => {
+    onLineCommentRef.current = onLineComment
+  }, [onLineComment])
 
   // Compartments let us reconfigure pieces without tearing down the view.
   const languageComp = useRef(new Compartment())
   const readOnlyComp = useRef(new Compartment())
   const lintComp = useRef(new Compartment())
+  const wrapComp = useRef(new Compartment())
+  const commentGutterComp = useRef(new Compartment())
   const fallbackId = useId()
   const editorId = id ?? fallbackId
 
-  // Mount once. (value/readOnly/language sync via effects below.)
+  const triggerLineComment = useRef((view: EditorView, clickedLine: number) => {
+    const handler = onLineCommentRef.current
+    if (!handler) return
+    const doc = view.state.doc
+    let startLine = clickedLine
+    let stopLine = clickedLine
+    const sel = view.state.selection.main
+    if (!sel.empty) {
+      const selStart = doc.lineAt(sel.from).number
+      const selEnd = doc.lineAt(Math.max(sel.from, sel.to - 1)).number
+      if (clickedLine >= selStart && clickedLine <= selEnd) {
+        startLine = selStart
+        stopLine = selEnd
+      }
+    }
+    const fromOffset = doc.line(startLine).from
+    const toOffset = doc.line(stopLine).to
+    const snippet = doc.sliceString(fromOffset, toOffset)
+    handler({ startLine, endLine: stopLine, snippet })
+  })
+
+  // Mount once. (value/readOnly/language/wrap/gutter sync via effects below.)
   useEffect(() => {
     if (!hostRef.current || viewRef.current) return
     const lintExts = []
@@ -138,9 +317,17 @@ export function CodeEditor({
     const state = EditorState.create({
       doc: value,
       extensions: [
+        commentGutterComp.current.of(
+          buildCommentGutter(
+            Boolean(readOnly && onLineComment),
+            lineCommentLabel,
+            triggerLineComment.current,
+          ),
+        ),
         lineNumbers(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
+        highlightRangeField,
         drawSelection(),
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -164,7 +351,7 @@ export function CodeEditor({
             onChangeRef.current?.(update.state.doc.toString())
           }
         }),
-        EditorView.lineWrapping,
+        wrapComp.current.of(lineWrapping ? EditorView.lineWrapping : []),
       ],
     })
     viewRef.current = new EditorView({ state, parent: hostRef.current })
@@ -190,6 +377,30 @@ export function CodeEditor({
   }, [value])
 
   useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    if (!line || !Number.isFinite(line)) {
+      view.dispatch({ effects: setHighlightRange.of(null) })
+      return
+    }
+    const maxLines = view.state.doc.lines
+    const startNum = Math.max(1, Math.min(Math.floor(line), maxLines))
+    const endNum =
+      endLine && Number.isFinite(endLine) && endLine > startNum
+        ? Math.max(startNum, Math.min(Math.floor(endLine), maxLines))
+        : startNum
+    const startLineObj = view.state.doc.line(startNum)
+    const endLineObj = view.state.doc.line(endNum)
+    view.dispatch({
+      selection: { anchor: startLineObj.from, head: endLineObj.to },
+      effects: [
+        setHighlightRange.of({ startLine: startNum, endLine: endNum }),
+        EditorView.scrollIntoView(startLineObj.from, { y: 'center' }),
+      ],
+    })
+  }, [line, endLine, value])
+
+  useEffect(() => {
     viewRef.current?.dispatch({
       effects: languageComp.current.reconfigure(languageExtension(language)),
     })
@@ -203,6 +414,27 @@ export function CodeEditor({
       ]),
     })
   }, [readOnly])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: wrapComp.current.reconfigure(
+        lineWrapping ? EditorView.lineWrapping : [],
+      ),
+    })
+  }, [lineWrapping])
+
+  const hasCommentHandler = Boolean(readOnly && onLineComment)
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: commentGutterComp.current.reconfigure(
+        buildCommentGutter(
+          hasCommentHandler,
+          lineCommentLabel,
+          triggerLineComment.current,
+        ),
+      ),
+    })
+  }, [hasCommentHandler, lineCommentLabel])
 
   // Reconfigure the lint stack when its inputs change.
   useEffect(() => {
@@ -237,7 +469,7 @@ export function CodeEditor({
         // a read-only viewer is a container and keeps the hairline edge.
         'overflow-auto rounded-md border bg-surface',
         readOnly ? 'border-border-strong bg-muted/40' : 'border-ctl-border',
-        'focus-within:border-ring focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-1 focus-within:ring-offset-background',
+        'focus-within:border-ring focus-within-ring',
         invalid && 'border-danger ring-1 ring-danger',
         className,
       )}

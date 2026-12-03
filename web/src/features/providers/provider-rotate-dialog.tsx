@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useState, type FormEvent } from 'react'
@@ -97,6 +97,7 @@ export function ProviderRotateDialog({
             label={t('create.apiKey')}
             description={t('create.apiKeyHint')}
             error={error}
+            fix={t('common:fix.rejected')}
           >
             <Input
               type="password"
@@ -114,6 +115,7 @@ export function ProviderRotateDialog({
               variant="secondary"
               onClick={() => onOpenChange(false)}
               disabled={rotate.isPending}
+              offlineOk
             >
               {t('create.cancel')}
             </Button>

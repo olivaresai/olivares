@@ -1,5 +1,5 @@
 ---
-title: gRPC 参考——服务、方法和消息类型
+title: gRPC 参考：服务、方法和消息类型
 description: >-
   Olivares AI 引擎和插件宿主注册的每个 RPC，包括流式形态、请求和响应消息，
   以及传输所用的完整方法字符串。由服务器自己的注册表生成。
@@ -7,10 +7,10 @@ description: >-
 
 Olivares AI 在两个位置使用 gRPC，方向彼此相反：
 
-- **引擎的控制平面 API**（`olivares.api.v1.ControlPlane`）——REST 表面的一个小型
+- **引擎自身的 API**（`olivares.api.v1.ControlPlane`）：REST 表面的一个小型
   镜像，供偏好类型化 stub 的调用方使用。[API 参考](/reference/api/)中的 REST
   契约仍是二者中更广泛的契约。
-- **插件传输契约**（`olivares.sdk.v1.*`）——每个进程外连接器使用的版本化
+- **插件传输契约**（`olivares.sdk.v1.*`）：每个进程外连接器使用的版本化
   契约。当你使用 Go 以外的语言[构建连接器](/zh/how-to/build-a-connector/)时，
   要实现的就是这个契约。（冻结的传输契约上存在一对模块服务，但它已被弃用，
   且从未被提供；模块只在进程内运行。）
@@ -33,18 +33,18 @@ Olivares AI 在两个位置使用 gRPC，方向彼此相反：
 `grpc.health.v1.Health` 服务（`Check`、`List`、`Watch`）在同一 listener 上提供，
 不要求主体，因为探针或 service mesh 必须能够到达每个 pod 上的它，就像 kubelet
 到达 `/livez` 一样。没有 bearer token 会使请求保持匿名，而提供了无效 token 则会
-被拒绝。控制平面服务通过引擎的 gRPC listener 访问；插件服务通过 go-plugin broker
+被拒绝。`olivares.api.v1.ControlPlane` 服务通过引擎的 gRPC listener 访问；插件服务通过 go-plugin broker
 调用（宿主内连接器），或由远程采集器通过双向 TLS 的 gRPC 调用。请使用
 [配置参考](/zh/reference/configuration/)中的 `OLIVARES_*` 变量配置 listener。
 
-<!-- BEGIN GENERATED olivares-grpc-reference — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-grpc-reference: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-引擎和插件宿主在 **7 个服务**中注册 **29 个 RPC**。下表读取自服务器交给 gRPC 的
+引擎和插件宿主在 **7 个服务**中注册 **33 个 RPC**。下表读取自服务器交给 gRPC 的
 生成注册表，因此这里列出的方法就是客户端能够调用的方法。
 
 ### `olivares.api.v1.ControlPlane`
 
-定义于 `apiv1/api.proto`；5 个 RPC。
+定义于 `apiv1/api.proto`；9 个 RPC。
 
 | 方法 | 完整方法 | 类型 | 请求 | 响应 | 用途 |
 |---|---|---|---|---|---|
@@ -52,6 +52,10 @@ Olivares AI 在两个位置使用 gRPC，方向彼此相反：
 | `GetAgent` | `/olivares.api.v1.ControlPlane/GetAgent` | unary | `GetAgentRequest` | `Agent` | 按标识符返回一个 Agent，字段与 REST 清单端点提供的相同。 |
 | `GetServerInfo` | `/olivares.api.v1.ControlPlane/GetServerInfo` | unary | `Empty` | `ServerInfo` | 报告版本、版本类型和就绪情况。它是此服务上唯一不需要认证主体的方法。 |
 | `ListAgents` | `/olivares.api.v1.ControlPlane/ListAgents` | unary | `ListAgentsRequest` | `ListAgentsResponse` | 逐页列出调用主体可见的 Agent。 |
+| `ListFolders` | `/olivares.api.v1.ControlPlane/ListFolders` | unary | `ListFoldersRequest` | `ListFoldersResponse` | 逐页列出调用主体可见的、登记在服务器上的文件夹，与“新建会话”提供的一致。 |
+| `RegisterFolder` | `/olivares.api.v1.ControlPlane/RegisterFolder` | unary | `RegisterFolderRequest` | `Folder` | 为服务器上的人员登记服务器的一个文件夹并返回它；包含服务器自身数据、他人文件夹或指向它们的链接的路径会像 REST 一样被拒绝。 |
+| `RemoveFolder` | `/olivares.api.v1.ControlPlane/RemoveFolder` | unary | `RemoveFolderRequest` | `RemoveFolderResponse` | 移除文件夹的登记；不会触碰服务器上的任何文件。 |
+| `RenameFolder` | `/olivares.api.v1.ControlPlane/RenameFolder` | unary | `RenameFolderRequest` | `Folder` | 为已登记的文件夹设置人员看到的名称；其路径和文件保持不变，个人自己的文件夹保留其名称。 |
 | `VerifyAudit` | `/olivares.api.v1.ControlPlane/VerifyAudit` | unary | `VerifyAuditRequest` | `VerifyAuditResponse` | 重新验证某一范围内的审计链，并报告哈希是否仍然相连，包括检查点状态。 |
 
 ### `olivares.sdk.v1.ContentSourceService`
@@ -127,7 +131,7 @@ Olivares AI 在两个位置使用 gRPC，方向彼此相反：
 表格给出了每个请求和响应消息的名称；它们的字段声明在各服务旁列出的 `.proto`
 文件中。这些文件随仓库发布，也是生成 stub 的来源。阅读前有两条惯例值得了解：
 
-- **词汇字段是字符串，不是封闭 enum**——访问模式、信号来源、置信度、严重性和
+- **词汇字段是字符串，不是封闭 enum**：访问模式、信号来源、置信度、严重性和
   事件类型。第三方连接器无需等待 SDK 发布，即可引入自己的信号来源。
 - **Payload 形态是封闭的。** `Observation` 或 `Event` 的 payload 是已知消息类型的
   `oneof`，另加一个供模块定义事件 payload 使用的 JSON fallback。无法识别的 payload
@@ -136,6 +140,6 @@ Olivares AI 在两个位置使用 gRPC，方向彼此相反：
 ## 生成客户端
 
 `.proto` 文件就是契约。插件契约请让所用语言的 protobuf 工具链指向
-`sdk/plugin/proto/olivaresv1/v1.proto`；控制平面镜像则指向
+`sdk/plugin/proto/olivaresv1/v1.proto`；引擎 API 镜像则指向
 `core/api/proto/apiv1/api.proto`。Go 和 TypeScript 的现成客户端在
 [使用客户端 SDK](/zh/how-to/use-the-client-sdks/)中说明。

@@ -57,7 +57,7 @@
       "$value": "#5a3d17"
     },
     "accent-strong": {
-      "$description": "El OSCURO conserva exactamente lo que heredaba: `derived` solo se carga en el bloque claro, asi que al fijar el claro a un hex explicito el oscuro se habria quedado SIN definicion — un token invalido en el tema que hoy esta en CERO bloqueantes. Esto no ajusta el oscuro: lo conserva.",
+      "$description": "DARK keeps exactly what it inherited: `derived` is only loaded in the light block, so pinning light to an explicit hex would have left dark with NO definition — an invalid token in the theme that today stands at ZERO blockers. This does not adjust dark: it preserves it.",
       "$value": "color-mix(in oklab, var(--accent) 85%, var(--surface))"
     },
     "success": {
@@ -68,7 +68,7 @@
     },
     "danger": {
       "$value": "#f7928b",
-      "$description": "Danger as TEXT on dark surfaces. #f38881 -> #f7928b el 2026-08-29: axe midio 4.42 sobre --danger-soft en el badge de /dashboards (at:gate, run 33263227272), por debajo del 4.5 de AA. Y no basta con mirar el par token-contra-token: ese calculo da 4.561 y PASA — el render pierde ~0.14, asi que la medida que manda es la de axe sobre la pagina. Aclararlo sube TODAS las parejas y no puede bajar ninguna: en tema oscuro un primer plano mas claro solo gana contraste contra superficies oscuras (soft 4.561->4.978, surface 5.491->5.992, background 6.054->6.607, elevated 4.802->5.240). --danger nunca es fondo: el relleno es --danger-solid, que no se toca."
+      "$description": "Danger as TEXT on dark surfaces. #f38881 -> #f7928b on 2026-08-29: axe measured 4.42 on --danger-soft in the /dashboards badge (at:gate, run 33263227272), below the AA 4.5. And comparing the token pair against each other is not enough: that calculation gives 4.561 and PASSES — the render loses ~0.14, so the measure that rules is axe on the page. Lightening it raises ALL the pairs and cannot lower any: in the dark theme a lighter foreground only gains contrast against dark surfaces (soft 4.561->4.978, surface 5.491->5.992, background 6.054->6.607, elevated 4.802->5.240). --danger is never a background: the fill is --danger-solid, which is not touched."
     },
     "info": {
       "$value": "#6fb6e6"

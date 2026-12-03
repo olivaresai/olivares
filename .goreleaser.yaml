@@ -1,9 +1,9 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # GoReleaser — the single source of truth for how an Olivares AI release is built,
 # bill-of-materialed, checksummed and SIGNED (docs/SECURITY-HARDENING.md, docs/SECURITY-HARDENING.md).
-# For a security product the build pipeline IS part of the trust model.
+# The build pipeline is part of the trust model.
 #
 # What this produces for every tagged release:
 #   - A reproducible-leaning static binary (CGO off, -trimpath, build id stripped,
@@ -11,7 +11,7 @@
 #   - tar.gz archives bundling LICENSE / NOTICE / SECURITY.md / README.
 #   - A SHA-256 checksums.txt over every artifact.
 #   - An SPDX SBOM per archive (syft).
-#   - A Debian 13, non-root agent runtime image (Dockerfile.release).
+#   - An AlmaLinux 10, non-root agent runtime image (Dockerfile.release).
 #   - cosign signatures (keyless / Sigstore by default) over the checksums file AND
 #     the container image, with the certificate + transparency log entry (Rekor).
 #
@@ -93,7 +93,9 @@ before:
     # single binary ships the cockpit. (core/internal/webui/dist is build.outDir.)
     - bash scripts/build-web.sh
     - go mod download
-    - go install github.com/google/go-licenses/v2@v2.0.1
+    - go -C connectors mod download
+    # A tool, not a workspace module: GOWORK=off keeps go.work out of its resolution.
+    - env GOWORK=off go install github.com/google/go-licenses/v2@v2.0.1
     - python3 scripts/license-gate.py --tags release --target linux/amd64 --target linux/arm64 --target darwin/amd64 --target darwin/arm64 --notice .license-notices/NOTICE-community
 
 builds:
@@ -310,18 +312,19 @@ homebrew_casks:
     repository:
       owner: "{{ .Env.HOMEBREW_TAP_OWNER }}"
       name: "{{ .Env.HOMEBREW_TAP_NAME }}"
-      # ⛔ LA FORMA LITERAL `{{ .Env.VAR }}` ES OBLIGATORIA AQUI, y no es estilo.
-      # El validador de goreleaser para campos `token:` exige esa forma exacta; el equivalente
-      # semantico `{{ index .Env "VAR" }}` lo rechaza. Y la validacion corre SOLO en la fase
-      # publish, que ningun ensayo ejercita: `--snapshot` la salta y ningun intento de release
-      # anterior habia llegado tan lejos. Por eso el defecto sobrevivio a todo.
+      # ⛔ THE LITERAL FORM `{{ .Env.VAR }}` IS MANDATORY HERE, and it is not style.
+      # GoReleaser's validator for `token:` fields requires that exact form; the semantically
+      # equivalent `{{ index .Env "VAR" }}` is rejected. And validation runs ONLY in the publish
+      # phase, which no rehearsal exercises: `--snapshot` skips it and no earlier release attempt
+      # had got that far. That is why the defect survived everything.
       #
-      # Medido en produccion el 2026-09-01: el release murio en «homebrew cask» AL FINAL, con las
-      # cuatro imagenes docker ya construidas, los binarios, los .deb/.rpm/.apk, los SBOMs y los
-      # checksums FIRMADOS y subidos. Todo el trabajo hecho y tirado por la forma de una plantilla.
+      # Measured in production on 2026-09-01: the release died at "homebrew cask" AT THE END, with
+      # all four docker images already built, the binaries, the .deb/.rpm/.apk packages, the SBOMs
+      # and the checksums SIGNED and uploaded. All the work done and thrown away over the shape of
+      # a template.
       #
-      # ⚠ El `index .Env` de `skip_upload` mas abajo NO es un campo token y se queda: alli la
-      # forma no esta restringida. Cambiar los dos seria copiar la cura sin su razon.
+      # ⚠ The `index .Env` in `skip_upload` below is NOT a token field and stays: there the form
+      # is not restricted. Changing both would copy the cure without its reason.
       token: '{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}'
     # Self-gating, now mode-aware (§C.2): PUBLISH_HOMEBREW is a REQUIRED profile value.
     #   auto  — production: publish ONLY when the tap token is set, so a release never
@@ -333,7 +336,7 @@ homebrew_casks:
     # `.Env.PUBLISH_HOMEBREW` renders with missingkey=error: an unclassified caller fails.
     skip_upload: '{{ if eq .Env.PUBLISH_HOMEBREW "true" }}false{{ else if and (eq .Env.PUBLISH_HOMEBREW "auto") (index .Env "HOMEBREW_TAP_GITHUB_TOKEN") }}false{{ else }}true{{ end }}'
     homepage: https://olivares.ai
-    description: Ground truth for enterprise AI — self-hosted AI governance control plane
+    description: "Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser."
     caveats: |
       Listens on every interface by default: TLS on, no default credentials, and the
       engine prints a one-time setup token on first boot. To keep it on this machine:
@@ -374,8 +377,8 @@ dockers:
       - "{{ .Env.OCI_IMAGE_REPO }}:{{ .Version }}-amd64"
     build_flag_templates:
       - "--platform=linux/amd64"
-      # A fresh apt layer every release: a self-hosted runner's Docker cache would
-      # otherwise ship the `apt-get upgrade` of an earlier build, before a Debian security update.
+      # A fresh dnf layer every release: a self-hosted runner's Docker cache would
+      # otherwise ship the `dnf upgrade` of an earlier build, before an AlmaLinux security update.
       - "--no-cache"
       - "--label=org.opencontainers.image.title={{ .ProjectName }}"
       - "--label=org.opencontainers.image.version={{ .Version }}"
@@ -413,8 +416,8 @@ dockers:
       - "{{ .Env.OCI_IMAGE_REPO }}:{{ .Version }}-arm64"
     build_flag_templates:
       - "--platform=linux/arm64"
-      # A fresh apt layer every release: a self-hosted runner's Docker cache would
-      # otherwise ship the `apt-get upgrade` of an earlier build, before a Debian security update.
+      # A fresh dnf layer every release: a self-hosted runner's Docker cache would
+      # otherwise ship the `dnf upgrade` of an earlier build, before an AlmaLinux security update.
       - "--no-cache"
       - "--label=org.opencontainers.image.title={{ .ProjectName }}"
       - "--label=org.opencontainers.image.version={{ .Version }}"

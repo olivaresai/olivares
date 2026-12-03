@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,7 +17,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -199,7 +198,7 @@ func trustedSocket(path string) bool {
 	if !ok || st.Uid != 0 {
 		return false
 	}
-	group, err := user.LookupGroup("olivares-appliance")
+	group, err := user.LookupGroup("olivares")
 	if err != nil {
 		return false
 	}
@@ -300,7 +299,6 @@ func unitMainPID(ctx context.Context, unit string) (uint32, error) {
 
 func callerService(ctx context.Context, p heldPeer) (string, error) {
 	for _, role := range []struct{ account, unit, binary, service string }{
-		{"olivares-portal", "olivares-portal", "/usr/libexec/olivares/olivares-portal", RepairService},
 		{"olivares", "olivares", "/usr/bin/olivares", AccountService},
 	} {
 		account, err := user.Lookup(role.account)
@@ -354,11 +352,7 @@ func check(ctx context.Context, service, login string, password []byte) (result 
 		return Result{}, ErrRefused
 	}
 	var ready [1]byte
-	wantService := byte(1)
-	if service == AccountService {
-		wantService = 2
-	}
-	if readAuthenticated(c, ready[:], &worker) != nil || ready[0] != wantService || !nativeUnit(ctx, worker, "olivares-portal-pam", WorkerPath, true) {
+	if readAuthenticated(c, ready[:], &worker) != nil || ready[0] != 2 || !nativeUnit(ctx, worker, "olivares-native-pam", WorkerPath, true) {
 		return Result{}, ErrRefused
 	}
 	var header [4]byte
@@ -370,7 +364,7 @@ func check(ctx context.Context, service, login string, password []byte) (result 
 		}
 	}
 	var reply [5]byte
-	if readAuthenticated(c, reply[:], &worker) != nil || !nativeUnit(ctx, worker, "olivares-portal-pam", WorkerPath, true) || ctx.Err() != nil || reply[0] > 3 || reply[0] == 2 {
+	if readAuthenticated(c, reply[:], &worker) != nil || !nativeUnit(ctx, worker, "olivares-native-pam", WorkerPath, true) || ctx.Err() != nil || reply[0] > 3 || reply[0] == 2 {
 		return Result{}, ErrRefused
 	}
 	if _, err := c.Write([]byte{1}); err != nil {
@@ -409,11 +403,7 @@ func ServeWorker(ctx context.Context, c *net.UnixConn, cancel context.CancelFunc
 	if readAuthenticated(c, hello[:], &p) != nil || string(hello[:]) != "OPM1" {
 		return ErrRefused
 	}
-	ready := byte(1)
-	if service == AccountService {
-		ready = 2
-	}
-	if _, err := c.Write([]byte{ready}); err != nil {
+	if _, err := c.Write([]byte{2}); err != nil {
 		return ErrRefused
 	}
 	var header [4]byte
@@ -436,12 +426,6 @@ func ServeWorker(ctx context.Context, c *net.UnixConn, cancel context.CancelFunc
 	uid, err := LocalAccount(login)
 	if err != nil || (service == AccountService && uid == 0) {
 		return ErrRefused
-	}
-	if service == RepairService {
-		groups, err := LocalGroups(login)
-		if err != nil || !slices.Contains(groups, AdministratorsGroup) {
-			return ErrRefused
-		}
 	}
 	ack := make(chan error, 1)
 	go func() {
@@ -467,12 +451,6 @@ func ServeWorker(ctx context.Context, c *net.UnixConn, cancel context.CancelFunc
 	currentService, peerErr := callerService(ctx, p)
 	if err != nil || after != uid || peerErr != nil || currentService != service {
 		return ErrRefused
-	}
-	if service == RepairService {
-		groups, err := LocalGroups(login)
-		if err != nil || !slices.Contains(groups, AdministratorsGroup) {
-			return ErrRefused
-		}
 	}
 	var reply [5]byte
 	if result.Authenticated {

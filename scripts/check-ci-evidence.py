@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Check artifact consumers before allowing evidence uploads to be non-blocking."""
 
@@ -15,17 +15,43 @@ DELIVERABLES = {
     ('docs-site-artifact.yml', 'docs-site-dist-${{ github.sha }}'),
     ('appliance-image.yml', 'appliance-image-artifacts-${{ github.run_id }}-${{ github.run_attempt }}'),
     ('security-feed.yml', 'security-feed'),
+    # The producer receipt that candidate-upgrade.sh and the install gate authenticate in a LATER run.
+    ('release-candidate.yml', 'community-inventory-${{ needs.build.outputs.tag }}'),
+    # The battery's record: which commit every shard checked and how each ended, read after the run without trusting its
+    # title; a battery without it has no proof, so its upload blocks.
+    ('merge-gate-check.yml', 'battery-record-${{ github.run_attempt }}'),
+    # The verified rows of a race run, which race-ledger.yml reads in a LATER run a person dispatches to append them
+    # to the race ledger: without the upload nothing can reach the ledger, so it blocks.
+    ('race-full.yml', 'race-rows-${{ github.run_id }}-${{ github.run_attempt }}'),
+}
+# Downloaded in the same job by the planted-failure leg only, to prove the uploaded copy holds none of the
+# secrets file's values; that leg fails by itself when the upload is missing, so the upload stays evidence.
+READ_BACK_BY_THE_PLANTED_FAILURE = {
+    ('console-first-use.yml', 'console-first-use-${{ github.run_id }}-${{ matrix.run }}'),
+}
+# Restored by later jobs through needs.<job>.outputs.attempt, which is this run's attempt, so the
+# consumer's download name never matches the upload name text: the restore is a gate input.
+RESTORED_BY_NEEDS = {
+    ('merge-gate-check.yml', 'community-tree-${{ github.run_id }}-${{ github.run_attempt }}'),
+    ('merge-gate-check.yml', 'community-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}'),
+    ('pr-check.yml', 'dev-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}'),
+    ('pr-check.yml', 'community-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}'),
 }
 PRESERVE = './.github/actions/ci-evidence'
+# What restores an artifact in a later job: the pinned action itself, or the composite that calls it once per runner host
+# with the same name and path inputs.
+DOWNLOADERS = ('actions/download-artifact@', './.github/actions/download-artifact-cached')
 VEHICLE = 'python3 ci-evidence-vehicle/.github/actions/ci-evidence/preserve.py'
 
 
 def required_upload(workflow: dict, filename: str, name: str) -> bool:
-    if (filename, name) in DELIVERABLES:
+    if (filename, name) in READ_BACK_BY_THE_PLANTED_FAILURE:
+        return False
+    if (filename, name) in DELIVERABLES or (filename, name) in RESTORED_BY_NEEDS:
         return True
     for job in workflow['jobs'].values():
         for step in job.get('steps', []):
-            if not step.get('uses', '').startswith('actions/download-artifact@'):
+            if not step.get('uses', '').startswith(DOWNLOADERS):
                 continue
             inputs = step.get('with', {})
             target = inputs.get('name')
@@ -34,6 +60,9 @@ def required_upload(workflow: dict, filename: str, name: str) -> bool:
                 if match:
                     target = workflow['jobs'][match[1]]['outputs'][match[2]]
                 if target == name:
+                    return True
+                if target and '${{' in target and fnmatch.fnmatchcase(name, re.sub(r'\$\{\{.*?\}\}', '*', target)):
+                    # gate-${{ matrix.route }} restores gate-deb, gate-rpm and gate-container
                     return True
             elif fnmatch.fnmatchcase(name, inputs.get('pattern', '*')):
                 return True

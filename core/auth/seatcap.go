@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,8 +21,7 @@ import (
 // behaving). Deleting the seam is NOT the same as removing the limit; only the
 // limit was removed.
 //
-// See an internal design note (not shipped) (`self_hosted.users: unlimited`) and
-// an internal design note (not shipped) §B10.
+// The commercial canon states it as `self_hosted.users: unlimited`.
 var ErrUserCapRequiresEnterprise = errors.New("auth: user_cap_requires_enterprise: retired, no edition caps user accounts")
 
 // CommunitySeatLimit is the active-user limit of the default (AGPL/community)
@@ -49,14 +48,13 @@ var ErrUserCapRequiresEnterprise = errors.New("auth: user_cap_requires_enterpris
 const CommunitySeatLimit = 0
 
 // SeatPolicy is the retained seat seam. It reports the active-user entitlement a
-// build wants to ADVERTISE; it does NOT gate anything. Since B10 no seat figure
+// build wants to ADVERTISE; it does NOT gate anything. No seat figure
 // is enforced at runtime by this binary in any edition — enforceSeatCapTx is an
 // unconditional no-op — so a policy is display/attestation plumbing only.
 //
 // The 10-user cap of the Cloud service is NOT this: it belongs to the cloud
 // control plane and is applied per tenant there, never by the seat policy of the
-// engine binary (PRICING-CANON.md, `modules_hold`: "`seats` NO es payload: es PLAN
-// CONTROL").
+// engine binary: `seats` controls the plan rather than the payload.
 //
 // A nil policy (a library embedder, or a test that constructs the Authenticator
 // directly) means UNLIMITED, as does a policy reporting ok=false or a limit <= 0.
@@ -122,25 +120,26 @@ func (a *Authenticator) SeatLimit() (limit int, ok bool) {
 // EXAMINED. There is no index on users.status (see the descriptor in
 // core/internal/store/sqlstore/authcatalog.go), so an estate with many INACTIVE
 // accounts can still make the engine walk a long way to find max+1 active ones. The
-// read is superadmin-only and infrequent, which is why that is acceptable rather
-// than fixed here; it is a display bound, never an entitlement.
+// display read is infrequent; sessions requests only two rows for its legacy
+// account policy. A cap reports uncertainty, never permission to share a login.
 //
-// It is pure telemetry: since B10 nothing compares this count against a limit.
-func (a *Authenticator) ActiveUserCount(ctx context.Context, max int) (count int, capped bool, err error) {
-	if max <= 0 {
-		max = 100000 // a generous display bound; "capped" tells the UI to show "N+"
+// Sessions also uses a bound of one to restrict legacy shared tool logins on
+// multi-person servers. This count never limits how many people can join.
+func (a *Authenticator) ActiveUserCount(ctx context.Context, limit int) (count int, capped bool, err error) {
+	if limit <= 0 {
+		limit = 100000 // a generous display bound; "capped" tells the UI to show "N+"
 	}
 	err = a.st.AuthView(ctx, func(as store.AuthScope) error {
 		// Read one past the bound so we can tell "exactly max" from "more than max".
 		users, _, lerr := as.Users().List(ctx, model.Query{
 			Filters: []model.Filter{{Column: "status", Op: model.OpEq, Value: string(model.StatusActive)}},
-			Limit:   max + 1,
+			Limit:   limit + 1,
 		})
 		if lerr != nil {
 			return lerr
 		}
-		if len(users) > max {
-			count, capped = max, true
+		if len(users) > limit {
+			count, capped = limit, true
 		} else {
 			count = len(users)
 		}
@@ -152,13 +151,13 @@ func (a *Authenticator) ActiveUserCount(ctx context.Context, max int) (count int
 	return count, capped, nil
 }
 
-// enforceSeatCapTx is the retained account-creation seam, and since B10 it is an
+// enforceSeatCapTx is the retained account-creation seam, and it is an
 // UNCONDITIONAL NO-OP: it always returns nil, reads nothing, and can refuse
 // nothing. Self-hosted user accounts are unlimited in every tier and under every
 // commercial state — no license, a valid license, an expired one — so the binary
 // must never count seats to decide whether an account may exist
-// (an internal design note (not shipped): "el seam `seats` queda como no-op de compatibilidad;
-// MaxUsers=0; JAMÁS gate runtime").
+// (the commercial canon: the `seats` seam stays as a compatibility no-op;
+// MaxUsers=0; never a runtime gate).
 //
 // Why keep it rather than delete it and its call sites (CreateUser,
 // OnboardMember)? Because the removal is of the LIMIT, not of the seam: the

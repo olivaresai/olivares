@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 // Crawls every built HTML page, extracts <a href>, and resolves each internal
 // link to a real file under dist/. External (http/https/mailto/tel), protocol-
 // relative and pure-anchor links are skipped. (DOC-01/DOC-02 honesty: no dead
-// links in the Diátaxis tree.)
+// links in the Diataxis tree.)
 
 import { readdir, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'

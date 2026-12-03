@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,9 +11,10 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/core/internal/store/dialect"
+	"github.com/olivaresai/olivares/core/store"
 )
 
-const directoryInventoryOwner = "olivares_directory_inventory_owner"
+const directoryInventoryOwner = store.DirectoryInventoryOwnerRole
 const directoryInventoryFunction = "olivares_directory_inventory_v1"
 const postgresDirectoryInventoryBody = `
   SELECT inventory.object_kind, inventory.id, inventory.tenant_id, inventory.version
@@ -37,7 +38,7 @@ const postgresDirectoryInventoryBody = `
 const postgresDirectoryInventoryDDL = `CREATE FUNCTION public.olivares_directory_inventory_v1()
 RETURNS TABLE(object_kind text, id text, tenant_id text, version bigint)
 LANGUAGE sql STABLE SECURITY DEFINER PARALLEL RESTRICTED
-SET search_path = pg_catalog
+SET search_path = pg_catalog, pg_temp
 AS $inventory$` + postgresDirectoryInventoryBody + `$inventory$`
 
 // verifyPostgresAuthorityFunction compares the compiled definition, full
@@ -85,10 +86,14 @@ func verifyPostgresAuthorityFunctionDefinition(ctx context.Context, q rowQuerier
 	if diff := guardFunctionDiff(want, form); len(diff) != 0 {
 		return true, directoryUnavailable(fmt.Sprintf("authority function %s definition drift: %v", name, diff), nil)
 	}
+	configs, err := authorityFunctionConfigs(ctx, q, name, inventory, retention)
+	if err != nil {
+		return true, err
+	}
 	var signature bool
 	// The projection established the single expected overload.
 	err = q.QueryRowContext(ctx, `SELECT
- p.proowner = o.oid AND p.proconfig = ARRAY['search_path=pg_catalog']::text[]
+ p.proowner = o.oid AND p.proconfig::text = ANY($5::text[])
  AND CASE WHEN $3 THEN
    p.proargtypes::text = '' AND p.proallargtypes = ARRAY['text'::regtype,'text'::regtype,'text'::regtype,'int8'::regtype]::oid[]
    AND p.proargmodes = ARRAY['t','t','t','t']::"char"[]
@@ -98,7 +103,7 @@ func verifyPostgresAuthorityFunctionDefinition(ctx context.Context, q rowQuerier
    AND p.proargnames = ARRAY['target_user']::text[] END
  FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
  CROSS JOIN pg_catalog.pg_roles o
- WHERE n.nspname='public' AND p.proname=$1 AND o.rolname=$2`, name, owner, inventory, retention).Scan(&signature)
+ WHERE n.nspname='public' AND p.proname=$1 AND o.rolname=$2`, name, owner, inventory, retention, configs).Scan(&signature)
 	if err != nil {
 		return true, directoryUnavailable("attest authority function signature/ACL", err)
 	}
@@ -308,6 +313,14 @@ func installDirectoryInventoryTx(ctx context.Context, tx *sql.Tx, roles guardRol
 	if _, present, err := projectGuardFunction(ctx, tx, dialect.EngineSchema, directoryInventoryFunction); err != nil {
 		return err
 	} else if present {
+		if _, err := verifyPostgresDirectoryInventory(ctx, tx, roles); err != nil {
+			return err
+		}
+		// An inventory installed with the earlier search path is verified exactly above, then
+		// moves to pg_temp last on its search path; only the SET clause changes.
+		if _, err := tx.ExecContext(ctx, "ALTER FUNCTION public.olivares_directory_inventory_v1() SET search_path = pg_catalog, pg_temp"); err != nil {
+			return err
+		}
 		_, err := verifyPostgresDirectoryInventory(ctx, tx, roles)
 		return err
 	}

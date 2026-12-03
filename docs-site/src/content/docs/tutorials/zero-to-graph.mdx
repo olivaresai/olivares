@@ -1,47 +1,49 @@
 ---
-title: From zero to a read/write access graph
+title: From zero to your first session
 description: >-
-  Build the single binary, boot it with the bundled demo estate, and reach a
-  populated Permitted-vs-Observed access graph — the product's core idea, end to
-  end, in a few minutes.
+  Build the single binary, start it, open the console from another machine,
+  create the first administrator, run a session on a folder and check the signed
+  record. The access map, which needs Olivares AI Engineer, has its own section.
 ---
 
-import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components'
+import { Steps, Aside } from '@astrojs/starlight/components'
 
-By the end of this tutorial you will have Olivares AI running
-locally and will have reached its central artifact: a **read/write access graph**
-with a real **Permitted-vs-Observed** drift result. You will *learn the product by
-seeing it work* — this is a learning path, not a production install (for that, see
-[self-hosting](/how-to/self-hosting/)).
+By the end of this tutorial you have Olivares AI Community running, the first
+administrator created, one session working on a folder, and the signed record
+verified. You learn the product by using it. This is a learning path on one
+machine, not a production install. For that, see [self-hosting](/how-to/self-hosting/).
 
-We use the bundled **demo estate** (`--seed-demo`): a small synthetic set of agents,
-identities and resources that flows through the **real** event bus exactly as a live
-pgAudit or OpenTelemetry collector would. Everything runs on `localhost`.
+The access map needs Olivares AI Engineer. It is in
+[its own section](#olivares-ai-engineer-the-access-map) at the end. Nothing
+before it uses it. {/* olv-edition: accessmap=engineer */}
 
-<Aside type="caution" title="Demo mode is for learning only">
-`--seed-demo` provisions a demo administrator with a **public, source-tree
-password** and synthetic data, and it **refuses to start on a non-loopback
-address**. Never use it for a real install. The genuine first-run path (a one-time
-setup token, no default credentials, real sources) is covered in
-[self-hosting](/how-to/self-hosting/).
-</Aside>
+This tutorial continues from the [quickstart](/start/quickstart/): in the same
+shell, run the download of its step 2 and the commands of its step 7 first. They save
+`olivares-ca.crt` and set `BASE`, `TOKEN` and `TENANT`, which the commands below use.
 
 ## Prerequisites
 
 - **Go 1.26+** (to build the binary), or Docker (see the
   [self-hosting how-to](/how-to/self-hosting/) for the container path).
+- A Linux host. A native macOS server refuses to start a session (HTTP 502,
+  `this server cannot confine sessions`); on a Mac, run the server in Docker Desktop.
+- A second machine on the same network with a browser.
 - `curl` and `python3` to talk to the API from the shell.
 - A checkout of the Olivares AI repository.
 
-## Build and boot
+## Build and start
 
 <Steps>
 
 1. **Build the single binary.** From the repository root:
 
+   {/* olv-check: skip: builds from source with task; the check runs the binary built from this tree as ./bin/olivares */}
    ```bash
    task setup    # install git hooks, commit tooling and web deps
    task build    # compile the static binary with the web embedded (go:embed)
+   ```
+
+   ```bash
    ./bin/olivares version
    ```
 
@@ -50,118 +52,125 @@ setup token, no default credentials, real sources) is covered in
 
    <Aside type="note">
    If you only want the binary and have the web bundle already built, the raw
-   build is `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares`
-   — the store is pure-Go SQLite (modernc), so no C toolchain is required.
+   build is `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares`.
+   The store is pure-Go SQLite, so no C toolchain is required.
    </Aside>
 
-2. **Boot it with the demo estate** on loopback. Pick a fresh data directory so you
-   start clean:
+2. **Start the server.** It listens on every interface, so you can open it from
+   another machine:
 
+   {/* olv-check: skip: the check keeps the server the quickstart started on these ports; this is the same command */}
    ```bash
-   DATA="$(mktemp -d)"
-   ./bin/olivares serve --insecure --seed-demo \
-     --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-     --data-dir "$DATA"
+   ./bin/olivares quickstart
    ```
 
-   The `--insecure` flag serves plaintext HTTP on loopback (fine for a local
-   tutorial; TLS is on by default otherwise). On boot you will see a **DEMO MODE**
-   banner with the demo credentials:
-
-   ```
-   demo@olivares.local / olivares-demo-estate
-   ```
+   The command starts the engine with TLS on, no default credentials and a
+   single-use setup token. It prints the console address as `Console (LAN)` and
+   the token. To keep the console on this machine instead, add
+   `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444`.
 
 </Steps>
 
-## Reach the access graph
-
-Leave the server running and open a second terminal.
+## Open the console and create the administrator
 
 <Steps>
 
-1. **Log in** with the demo credentials to get a bearer token:
+1. **Open the console from another machine.** Go to `https://<host>:8443` with
+   the address from `Console (LAN)`. The browser warns about the certificate,
+   because the server made it for itself. The server offers its own certificate
+   authority at `https://<host>:8443/v1/server/ca.crt`: download it and add it to
+   the browser to trust the server. The page `https://<host>:8443/trust` gives
+   the steps for each system, so everyone who uses the console can do it once on
+   their own computer.
 
-   ```bash
-   BASE=http://127.0.0.1:8901
-   TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-     -H 'Content-Type: application/json' \
-     -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-   ```
-
-2. **Resolve the demo tenant** (the access-map endpoints are tenant-scoped):
-
-   ```bash
-   TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-   ```
-
-3. **Fetch the read/write graph.** This is module III — the access map:
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   The demo estate returns roughly **20 nodes and 13 edges** — agents, identities,
-   MCP servers, models, providers and resources, with each edge classified read or
-   read-write.
-
-4. **Fetch the Permitted-vs-Observed drift:**
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/drift" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   This surfaces the seeded **unexpected accesses**, for example:
-
-   - an agent reading `appdb.public.secrets` it was **never granted** (attributed); and
-   - a shared pool identity writing `appdb.public.logs` (approximate attribution).
-
-   <Aside type="tip" title="It is /drift, not /diff">
-   The Permitted-vs-Observed result is served at `/v1/m/accessmap/drift`. There is no
-   `/v1/m/accessmap/diff` endpoint.
-   </Aside>
-
-5. **(Optional) See the whole seeded inventory:**
-
-   ```bash
-   curl -sf "$BASE/v1/m/inventory/summary" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
+2. **Create the first administrator.** Enter the one-time token, your email and a
+   password. The console signs you in and opens **Sessions**.
 
 </Steps>
 
-## See it in the web UI
+## Run your first session
 
-The web UI is **embedded in the same binary** and served from the same origin. With
-the demo server still running, open:
+<Steps>
 
+1. **Add a provider.** Open **AI tools** and sign an official tool in, or open
+   **Tools**, choose **Providers** and press **Add an API key**.
+
+2. **Start a session on a folder.** On **Sessions**, choose **New session**,
+   choose a ready tool and a folder, and press **Start**. Send a message and read
+   the reply.
+
+3. **Use the terminal.** Choose **Open terminal** in the session. Each session has
+   a real terminal in its folder, and **New terminal** opens another.
+
+4. **Read the diff and use Git.** Open the **Changes** tab to see what the
+   session changed. In the **Git** section, stage the changes, write a commit
+   message and commit.
+
+</Steps>
+
+## Check the signed record
+
+Open **Audit ledger** in the console to read the signed record. To check that it
+is intact, verify it from the command line. On
+a new server the report can say that no signed checkpoint exists yet. That is not
+tampering: the server writes checkpoints on a schedule.
+
+On the server:
+
+```bash
+./bin/olivares audit verify --tenant "$TENANT"
 ```
-http://127.0.0.1:8901
-```
 
-Log in with the demo credentials and open the access-map view: the graph renders the
-same nodes and edges, with the drift overlay highlighting the unexpected accesses and
-the dashboards summarizing the estate.
+The [quickstart](/start/quickstart/#7-check-the-signed-record) shows how to read
+`$TENANT` and the report. The command reads the data directory that
+`./bin/olivares quickstart` uses. For a server started from the packaged systemd
+unit, run it as the `olivares` user and add `--data-dir /var/lib/olivares`.
 
-<Aside type="note" title="What you just saw is the spine">
-*discover → R/RW graph → Permitted-vs-Observed diff → inventory/dashboards* is the
-product's core flow. The demo fed synthetic observations through the real bus; a
-real install feeds it through connectors instead — see
-[connect a source](/how-to/connect-a-source/).
+## Olivares AI Engineer: the access map
+
+The access map is the read/write graph of what your agents reach, with the
+Permitted-vs-Observed drift on top of it. It needs Olivares AI Engineer.
+{/* olv-edition: accessmap=engineer */}
+
+An Olivares AI Community server refuses every access map request, reads included. It answers
+`403` with the code `edition_required` and names Olivares AI Engineer.
+{/* olv-edition: accessmap=engineer */}
+
+<Aside type="note" title="What this tutorial does not show">
+The check of this page, `scripts/check-docs-commands.py`, runs on an Olivares AI Community
+server. It proves the refusal and measures nothing on an Olivares AI Engineer server, so
+this page prints no counts for the graph or the drift.
 </Aside>
 
-## What is *not* happening here (and what to do next)
+On a server with an Olivares AI Engineer license ([install a license](/how-to/install-a-license/)),
+the access map is off on a fresh server. As an administrator, turn on **Access map**
+in **Settings > Modules** and choose **Apply**. The change applies at once and no
+running session stops. Then read the two routes with the shell variables from the
+quickstart:
 
-- The demo data is synthetic and the demo password is public — this is **not** a
-  secure deployment. For a real one, follow [self-hosting](/how-to/self-hosting/):
-  it has no default credentials and uses a one-time setup token.
-- The module endpoints used above (`/v1/m/accessmap/*`, `/v1/m/inventory/*`) are
-  reachable but are **not** part of the served OpenAPI document by design; the
-  [API reference](/reference/api/) documents the core REST surface.
-- To understand *why* the graph is built this way (cooperative telemetry crossed
-  with native store audit, eBPF as a backstop, MCP annotations treated as
-  untrusted), read the [architecture overview](/explanation/architecture/overview/).
+{/* olv-edition: accessmap=engineer */}
+{/* olv-check: expect: edition_required */}
+```bash
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+```
+
+<Aside type="tip" title="It is /drift, not /diff">
+The Permitted-vs-Observed result is served at `/v1/m/accessmap/drift`. There is no
+`/v1/m/accessmap/diff` endpoint.
+</Aside>
+
+The graph is only as complete as the sources you connect. See
+[connect a source](/how-to/connect-a-source/) and the
+access map reference (Olivares AI Engineer).
+
+## What to do next
+
+- Install it as a service: [single node (systemd)](/tutorials/getting-started/single-node/).
+- Run it for a team: [self-hosting](/how-to/self-hosting/).
+- Understand how the graph is built (Olivares AI Engineer): the
+  [architecture overview](/explanation/architecture/overview/).

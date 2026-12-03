@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,7 @@ import (
 	"sync"
 
 	goplugin "github.com/hashicorp/go-plugin"
+
 	"github.com/olivaresai/olivares/cmd/olivares/firstparty"
 	"github.com/olivaresai/olivares/connectors/email"
 	"github.com/olivaresai/olivares/connectors/slack"
@@ -28,7 +29,6 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/runtime"
 	"github.com/olivaresai/olivares/core/secret"
-	"github.com/olivaresai/olivares/modules/notify"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -106,6 +106,14 @@ type connectorDispatcher struct {
 	// slow/hung destination can never block a reload of another destination.
 	mu    sync.RWMutex
 	conns map[string]sdk.OutputConnector
+	// paid names the open destinations whose connector is a Business SIEM or ITSM output
+	// (siemPushOutputKinds), recorded with the connector at every open, swap and removal.
+	// The notify outbox holds their notifications while the license refuses SIEM push.
+	paid map[string]struct{}
+	// addon maps the open destinations whose connector a commercial add-on provides to that
+	// add-on and its license question (the outputConnectorLicence edition port), recorded
+	// the same way. The notify outbox holds their notifications while that add-on refuses.
+	addon map[string]addonLicence
 	// ext tracks the live EXTERNAL (plugin) destinations by name — their go-plugin
 	// client (for reload/teardown) and admitted fingerprint (for change detection).
 	// In-process and first-party kinds are NOT in ext (they are not live-reloadable).
@@ -169,13 +177,22 @@ type extDest struct {
 // CloudEvents egress whose broker dependency tree (franz-go, go-amqp, SigV4) must
 // never link into the engine; the subprocess boundary is the same deps/SBOM
 // isolation the source plugins use (ARCHITECTURE.md).
+// siemPushOutputKinds are the output connector kinds the licensed build provides for SIEM
+// and ITSM push (EDITIONS row A5, the siem-push add-on): its outputConnector port builds
+// them. A destination of one of them is paid work, so it sends only while the live license
+// holds SIEM push. teamsbot and s3archive belong to other add-ons, so they ask their own
+// add-on's license instead (the outputConnectorLicence edition port).
+var siemPushOutputKinds = map[string]bool{
+	"siem": true, "syslog": true, "splunkhec": true, "otlplog": true, "chronicle": true,
+	"datadog": true, "elastic": true, "snmp": true, "filelog": true, "servicenow": true,
+	"jira": true, "linear": true, "pagerduty": true, "opsgenie": true,
+}
+
 var outputPluginForKind = map[string]string{
 	"kafka":      "kafka-output",
 	"amqp":       "amqp-output",
 	"cloudqueue": "cloudqueue-output",
 }
-
-var _ notify.Dispatcher = (*connectorDispatcher)(nil)
 
 // newConnectorDispatcher records the provisioned destinations; it does NOT open
 // them (openAll does, once the secret resolver and store exist). With no specs the
@@ -365,8 +382,61 @@ func (d *connectorDispatcher) openAll(ctx context.Context, r *secret.Resolver, l
 			log.Warn(skipped, "name", spec.Name, "kind", spec.Kind)
 			continue
 		}
-		d.put(spec.Name, conn, fp)
+		d.mu.Lock()
+		d.conns[spec.Name] = conn
+		d.resolvedFP[spec.Name] = fp
+		d.markPaidLocked(spec.Name, spec.Kind)
+		d.mu.Unlock()
 	}
+}
+
+// addonLicence is the add-on that provides a destination and the question that asks its
+// live license.
+type addonLicence struct {
+	name        string
+	licenseGate func() error
+}
+
+// markPaidLocked records whether the in-process destination name, just opened with kind,
+// is paid (siemPushOutputKinds), and which add-on provides it, if any. The caller holds d.mu
+// for writing.
+func (d *connectorDispatcher) markPaidLocked(name, kind string) {
+	delete(d.addon, name)
+	if port := thisEdition.outputConnectorLicence; port != nil {
+		if addon, licenseGate := port(kind); addon != "" {
+			if d.addon == nil {
+				d.addon = map[string]addonLicence{}
+			}
+			d.addon[name] = addonLicence{name: addon, licenseGate: licenseGate}
+		}
+	}
+	if !siemPushOutputKinds[kind] {
+		delete(d.paid, name)
+		return
+	}
+	if d.paid == nil {
+		d.paid = map[string]struct{}{}
+	}
+	d.paid[name] = struct{}{}
+}
+
+// paidDestination reports whether the open destination name is a Business SIEM or ITSM
+// output: the notify module's paid-destination question (WithPaidDestinations).
+func (d *connectorDispatcher) paidDestination(name string) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	_, paid := d.paid[name]
+	return paid
+}
+
+// addonDestination answers the add-on that provides the open destination name ("" for
+// none) and its license question: the notify module's add-on question
+// (WithAddonDestinations).
+func (d *connectorDispatcher) addonDestination(name string) (string, func() error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	a := d.addon[name]
+	return a.name, a.licenseGate
 }
 
 // openInProcessDestination builds, resolves and opens one in-process destination. A
@@ -378,7 +448,7 @@ func openInProcessDestination(ctx context.Context, spec notifyDestinationSpec, r
 	if err != nil {
 		var business businessOutputKindError
 		if errors.As(err, &business) {
-			return nil, "", "notify: destination connector kind is a Business capability; skipped"
+			return nil, "", "notify: destination connector kind is an Olivares AI Business capability; skipped"
 		}
 		return nil, "", "notify: destination has unknown connector kind; skipped"
 	}
@@ -411,6 +481,7 @@ func (d *connectorDispatcher) setStored(specs []notifyDestinationSpec, log *slog
 		}
 		d.stored = append(d.stored, s)
 		d.consoleOwned[s.Name] = struct{}{}
+		d.setTenantScope(s, log)
 	}
 }
 
@@ -449,8 +520,9 @@ func (d *connectorDispatcher) notConsoleOwnedLocked(name string) bool {
 // applyStored opens a console-defined destination in the running engine and swaps it
 // in for the connector of the same name, if any. The new connector is fully opened
 // BEFORE the swap, so a destination that fails to open leaves the old one serving;
-// the old connector is closed after. A console destination is addressable by every
-// tenant, like an operator-file destination that declares no tenants.
+// the old connector is closed after. Its tenant scope is published with the swap, as the
+// operator file's is: a destination that declares no tenants is addressable by every
+// tenant.
 func (d *connectorDispatcher) applyStored(ctx context.Context, spec notifyDestinationSpec, r *secret.Resolver, log *slog.Logger) error {
 	conn, fp, skipped := openInProcessDestination(ctx, spec, r, buildConsoleConnector)
 	if skipped != "" {
@@ -466,7 +538,9 @@ func (d *connectorDispatcher) applyStored(ctx context.Context, spec notifyDestin
 	old := d.conns[spec.Name]
 	d.conns[spec.Name] = conn
 	d.resolvedFP[spec.Name] = fp
+	d.markPaidLocked(spec.Name, spec.Kind)
 	d.consoleOwned[spec.Name] = struct{}{}
+	d.setTenantScope(spec, log)
 	d.mu.Unlock()
 	if old != nil {
 		_ = old.Close(ctx)
@@ -485,7 +559,11 @@ func (d *connectorDispatcher) removeStored(ctx context.Context, name string) {
 	old := d.conns[name]
 	delete(d.conns, name)
 	delete(d.resolvedFP, name)
+	delete(d.paid, name)
+	delete(d.addon, name)
 	delete(d.consoleOwned, name)
+	// The scope goes with the destination, so a later one of that name starts from its own.
+	delete(d.tenantScope, name)
 	d.mu.Unlock()
 	if old != nil {
 		_ = old.Close(ctx)
@@ -564,7 +642,7 @@ func (d *connectorDispatcher) Destinations() []string {
 }
 
 // Deliver resolves the destination name to its opened connector and delivers the
-// notification, or returns notify.ErrUnknownDestination so the module records the
+// notification, or returns errUnknownDestination so the module records the
 // misconfiguration. The read lock is held ONLY across the map lookup, never across
 // Notify: a slow or hung destination must never block a concurrent reload.
 // A destination swapped by a reload the instant after this lookup delivers on the
@@ -581,7 +659,7 @@ func (d *connectorDispatcher) Deliver(ctx context.Context, tenant model.TenantID
 	// let a route author enumerate another tenant's destination names by watching
 	// which error came back, and the name is the thing worth protecting here.
 	if !ok || !allowed {
-		return notify.ErrUnknownDestination
+		return errUnknownDestination
 	}
 	return conn.Notify(ctx, n)
 }
@@ -640,7 +718,7 @@ func (d *connectorDispatcher) DeliverSystem(ctx context.Context, destination, re
 	conn, ok := d.conns[destination]
 	d.mu.RUnlock()
 	if !ok {
-		return notify.ErrUnknownDestination
+		return errUnknownDestination
 	}
 	fields := make(map[string]string, len(n.Fields)+1)
 	for k, v := range n.Fields {
@@ -728,10 +806,10 @@ func buildOutputConnector(kind string) (sdk.OutputConnector, error) {
 		}
 		switch kind {
 		case "siem", "syslog", "splunkhec", "otlplog", "chronicle", "datadog", "elastic", "snmp", "filelog", "servicenow", "jira", "pagerduty", "opsgenie", "teamsbot":
-			return nil, businessOutputKindError(fmt.Sprintf("output connector %q requires Business", kind))
+			return nil, businessOutputKindError(fmt.Sprintf("output connector %q requires Olivares AI Business", kind))
 		}
 		if kind == "s3archive" {
-			return nil, businessOutputKindError("s3archive requires Business Regulated Operations")
+			return nil, businessOutputKindError("s3archive requires Olivares AI Business Regulated Operations")
 		}
 		return nil, fmt.Errorf("unknown output connector kind %q", kind)
 	}

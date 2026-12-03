@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -260,6 +260,15 @@ func TestEndpointRules(t *testing.T) {
 	if err := ValidateEndpoint("https://api.github.com", nil); err != nil {
 		t.Fatal(err)
 	}
+	// An approved server on its own port, as a LAN forge listens (Forgejo: 3000).
+	if err := ValidateEndpoint("https://git.lan.example:3000", []string{"git.lan.example"}); err != nil {
+		t.Fatalf("an allowlisted host on its own port refused: %v", err)
+	}
+	for _, p := range []string{"0", "65536", "99999"} {
+		if err := ValidateEndpoint("https://git.lan.example:"+p, []string{"git.lan.example"}); !errors.Is(err, ErrEndpoint) {
+			t.Fatalf("port %s = %v, want ErrEndpoint", p, err)
+		}
+	}
 	c := NewHTTPClient(5 * time.Second)
 	if c.CheckRedirect == nil || c.CheckRedirect(&http.Request{}, nil) == nil {
 		t.Fatal("the adapter client must refuse every redirect")
@@ -503,5 +512,61 @@ func TestReviewRuleIsWhatTheIdentityCannotBypass(t *testing.T) {
 	var plain Host = &struct{ Host }{&PlainGit{}}
 	if _, err := ReadReviewRule(context.Background(), plain, tok, "main"); !errors.Is(err, ErrNotSupported) {
 		t.Fatalf("a host without a rule API = %v, want ErrNotSupported", err)
+	}
+}
+
+// A registered folder's remote carries the token of an account, not a GitHub App:
+// the token binding reads the repository, refuses a token that cannot push
+// for an effect that writes, pushes with the same token and is never revoked.
+func TestGitHubTokenBindingChecksTheRepositoryAndKeepsTheToken(t *testing.T) {
+	const pat = "github_pat_SENTINEL_folder_remote"
+	push := true
+	fake := newFake(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+pat {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/widgets":
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": "widgets", "permissions": map[string]any{"push": push}})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	g, err := NewGitHub(GitHubConfig{APIBase: "https://api.github.com", Token: NewSecret(pat), Owner: "acme", Repo: "widgets"}, fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := g.Mint(context.Background(), EffectPush)
+	if err != nil || tok.secret.Reveal() != pat || len(tok.Repositories) != 1 {
+		t.Fatalf("Mint = %v, %v", tok, err)
+	}
+	url, scheme, header := g.PushTarget(tok)
+	if url != "https://github.com/acme/widgets.git" || scheme != "https" || !strings.HasPrefix(header.Reveal(), "Authorization: Basic ") {
+		t.Fatalf("push target = %s %s", url, scheme)
+	}
+	if err := g.Release(context.Background(), tok); err != nil {
+		t.Fatalf("Release of a token binding: %v", err)
+	}
+	for _, req := range fake.requests() {
+		if req.Method == http.MethodDelete {
+			t.Fatal("a token binding's token was revoked")
+		}
+	}
+	push = false
+	if _, err := g.Mint(context.Background(), EffectPullRequest); !errors.Is(err, ErrCredentialRefused) {
+		t.Fatalf("a token that cannot push, for a pull request = %v, want ErrCredentialRefused", err)
+	}
+	if _, err := g.Mint(context.Background(), EffectRead); err != nil {
+		t.Fatalf("a read with a token that cannot push: %v", err)
+	}
+	for _, cfg := range []GitHubConfig{
+		{APIBase: "https://api.github.com", Owner: "acme", Repo: "widgets"},
+		{APIBase: "https://api.github.com", Token: NewSecret(pat), AppID: "1", InstallationID: "2", Key: NewSecret("k"), Owner: "acme", Repo: "widgets"},
+	} {
+		if _, err := NewGitHub(cfg, fake); err == nil {
+			t.Fatalf("NewGitHub accepted a binding with neither or both credentials: %+v", cfg)
+		}
 	}
 }

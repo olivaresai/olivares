@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -400,5 +400,51 @@ func TestConfinedGenericRepoPreservesDistinctProjectorExactly(t *testing.T) {
 				t.Fatalf("forced lineage predicates = %d over %+v", forced, seen.Filters)
 			}
 		})
+	}
+}
+
+type workspaceConnUseAuditCapabilityTestLog struct {
+	workspaceAuditCapabilityTestLog
+	seenWorkspace *model.ID
+	seenQuery     *ConnectionUseQuery
+}
+
+func (l workspaceConnUseAuditCapabilityTestLog) ReadWorkspaceConnectionUses(
+	_ context.Context,
+	workspace model.ID,
+	q ConnectionUseQuery,
+) (ConnectionUsePage, error) {
+	if l.seenWorkspace != nil {
+		*l.seenWorkspace = workspace
+	}
+	if l.seenQuery != nil {
+		*l.seenQuery = q
+	}
+	return ConnectionUsePage{Items: []ConnectionUseEvent{{Seq: 1, Connection: "billing-api", RunRef: "run-1"}}}, nil
+}
+
+func TestConfinedAuditLogPreservesConnectionUseReaderAndBindsWorkspace(t *testing.T) {
+	workspace := model.NewID()
+	if _, ok := confineAuditLog(workspaceAuditCapabilityTestLog{}, workspace).(ConnectionUseReader); ok {
+		t.Fatal("confined audit fabricated ConnectionUseReader capability")
+	}
+	var gotWS model.ID
+	var gotQ ConnectionUseQuery
+	confined := confineAuditLog(workspaceConnUseAuditCapabilityTestLog{
+		seenWorkspace: &gotWS, seenQuery: &gotQ,
+	}, workspace)
+	if _, ok := confined.(WorkspaceConnectionUseReader); ok {
+		t.Fatal("confined audit exposed WorkspaceConnectionUseReader directly")
+	}
+	reader, ok := confined.(ConnectionUseReader)
+	if !ok {
+		t.Fatal("confined audit lost ConnectionUseReader capability")
+	}
+	page, err := reader.ReadConnectionUses(context.Background(), ConnectionUseQuery{Limit: 25})
+	if err != nil {
+		t.Fatalf("ReadConnectionUses: %v", err)
+	}
+	if gotWS != workspace || gotQ.Limit != 25 || len(page.Items) != 1 {
+		t.Fatalf("gotWS=%s gotQ=%+v page=%+v", gotWS, gotQ, page)
 	}
 }

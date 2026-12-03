@@ -1,13 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/button'
+import type { ComboboxOption } from '@/components/ui/combobox'
 import { ListTruncationBadge } from '@/features/_intel'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { RunStateBadge } from '@/features/agentops/run-state-badge'
-import type { RunDTO } from '@/features/agentops/types'
-import { isLiveRun, LIVE_RUN_STATES } from '@/features/sessions/provenance'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import {
+  isLiveRun,
+  LIVE_RUN_STATES,
+  runLabel,
+} from '@/features/sessions/provenance'
 import { RelTime } from '@/features/shared/rel-time'
 import { useAuth } from '@/lib/auth/context'
 import './i18n'
@@ -57,9 +63,9 @@ export function pollMs(since: number | null, runs: RunDTO[]): number {
   return since !== null && runs.some(isLiveRun) ? FLIP_POLL_MS : CALM_POLL_MS
 }
 
-/** The live session list of the kill-switch screen. */
-export function LiveRunsSection({ active }: { active: KillSwitchDTO[] }) {
-  const { t } = useTranslation('killswitch')
+/** The live and, while the estate is stopped, the ended runs: one read for the session
+ *  list and the agent picker of the single-agent stop. */
+export function useKillswitchRuns(active: KillSwitchDTO[], enabled: boolean) {
   const { activeTenant } = useAuth()
   const since = estateSince(active)
   const states: string[] =
@@ -82,12 +88,44 @@ export function LiveRunsSection({ active }: { active: KillSwitchDTO[] }) {
         has_more: reads.some((r) => r.has_more),
       }
     },
+    enabled,
     // When the estate stop lands the key gains the ended read: keep the rows on screen
     // until it answers, never another tenant's (the tenant is the key's second part).
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === activeTenant ? previous : undefined,
     refetchInterval: (query) => pollMs(since, query.state.data?.items ?? []),
   })
+  return { runs, since }
+}
+
+export type KillswitchRuns = ReturnType<typeof useKillswitchRuns>
+
+/** The agents of the live runs, one option each, named by their ref and their
+ *  sessions. A run a person started has no agent_ref and no agent to stop. */
+export function runningAgents(runs: RunDTO[]): ComboboxOption[] {
+  const names = new Map<string, string[]>()
+  for (const run of runs) {
+    const ref = run.agent_ref?.trim()
+    if (!ref || !isLiveRun(run)) continue
+    names.set(ref, [...(names.get(ref) ?? []), runLabel(run)])
+  }
+  return [...names].map(([ref, labels]) => ({
+    value: ref,
+    label: `${ref} · ${labels.join(', ')}`,
+    keywords: labels,
+  }))
+}
+
+/** The live session list of the kill-switch screen. With `onStopAgent` (the reader may
+ *  stop), a live session an agent runs offers Stop, which opens that agent's stop. */
+export function LiveRunsSection({
+  live: { runs, since },
+  onStopAgent,
+}: {
+  live: KillswitchRuns
+  onStopAgent?: (agentRef: string) => void
+}) {
+  const { t } = useTranslation('killswitch')
   const rows = watchedRuns(runs.data?.items ?? [], since)
   const live = rows.filter(isLiveRun).length
   // "Nothing is running" is said only when every read answered in full.
@@ -137,11 +175,9 @@ export function LiveRunsSection({ active }: { active: KillSwitchDTO[] }) {
             >
               <span
                 className="min-w-0 truncate"
-                title={run.name || run.run_ref}
+                title={`${runLabel(run)} · ${run.run_ref}`}
               >
-                {run.name || (
-                  <span className="font-mono text-caption">{run.run_ref}</span>
-                )}
+                {runLabel(run)}
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 <RelTime
@@ -149,6 +185,16 @@ export function LiveRunsSection({ active }: { active: KillSwitchDTO[] }) {
                   className="whitespace-nowrap text-caption text-muted-foreground"
                 />
                 <RunStateBadge run={run} />
+                {onStopAgent && run.agent_ref?.trim() && isLiveRun(run) ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t('runs.stopLabel', { name: runLabel(run) })}
+                    onClick={() => onStopAgent(run.agent_ref?.trim() ?? '')}
+                  >
+                    {t('runs.stop')}
+                  </Button>
+                ) : null}
               </span>
             </li>
           ))}

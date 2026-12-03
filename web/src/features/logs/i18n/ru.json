@@ -10,7 +10,8 @@
     "entryCount": "{{value}} записей"
   },
   "filters": {
-    "levelAria": "Фильтровать логи {{level}}",
+    "level": "Уровень",
+    "levelAll": "Все",
     "modulePlaceholder": "Модуль...",
     "moduleAria": "Фильтровать по модулю",
     "searchPlaceholder": "Поиск...",
@@ -24,7 +25,13 @@
     "empty": "Нет записей лога для отображения.",
     "emptyHint": "Строки журнала движка появляются здесь по мере их записи. Расширьте фильтр или понизьте уровень, чтобы увидеть больше.",
     "ariaLabel": "Поток логов",
-    "attrsAriaLabel": "Структурированные атрибуты журнала"
+    "attrsAriaLabel": "Структурированные атрибуты журнала",
+    "columns": {
+      "time": "Время",
+      "level": "Уровень",
+      "component": "Компонент",
+      "message": "Сообщение"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "Отладка",
+    "INFO": "Инфо",
+    "WARN": "Предупреждение",
+    "ERROR": "Ошибка"
   },
   "subtitle": "Живой поток журнала движка, объединённый с удерживаемым буфером."
 }

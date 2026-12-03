@@ -1,10 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package store
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/olivaresai/olivares/core/model"
+)
 
 // Sentinel errors returned by the store. Callers match them with errors.Is.
 // Strings are lowercase and unpunctuated per the project's lint rules.
@@ -310,3 +314,25 @@ var (
 	ErrPostgresUpgradePrivilegePreflight = errors.New(
 		"postgres upgrade effective-privilege preflight failed")
 )
+
+// ErrDispositionHeld is the public refusal shared by destructive store paths.
+var ErrDispositionHeld = errors.New("disposition refused")
+
+// HeldError carries internal identifiers separately from safe public wording.
+// Only a caller authorized to read the particular hold may render its ID.
+type HeldError struct {
+	ReadPermission string
+	HoldID         model.ID
+	Tenant         model.TenantID
+	Kind           model.Kind
+	Target         model.ID
+}
+
+func (*HeldError) Error() string { return ErrDispositionHeld.Error() }
+func (*HeldError) Unwrap() error { return ErrDispositionHeld }
+
+func HeldDisposition(err error) (*HeldError, bool) {
+	var held *HeldError
+	ok := errors.As(err, &held)
+	return held, ok
+}

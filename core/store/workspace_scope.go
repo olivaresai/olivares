@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,7 +43,21 @@ import (
 // The returned Scope is valid only for the lifetime of raw (i.e. inside the
 // View/Mutate callback it came from), exactly like the Scope it wraps.
 func ConfineWorkspace(ctx context.Context, raw Scope, workspaceID model.ID) (Scope, error) {
-	confined, err := confineWorkspace(ctx, raw, workspaceID)
+	return ConfineWorkspaceFor(ctx, raw, workspaceID, "")
+}
+
+// ConfineWorkspaceFor is ConfineWorkspace for a request made BY one person,
+// owner, the account id of the confined caller (zero for a caller who is not a
+// person). It adds exactly one admission: an entity that declares no workspace
+// lineage but declares an OWNER lineage (model.OwnerLineageSpec) is served
+// own-rows-only — List and Get see only the rows whose owner column names owner,
+// and a write must name owner (a record naming nobody or someone else is refused).
+// A person placed in a department keeps their own saved views, their own tool
+// account and the requests of the sessions they launched, and nobody else's.
+// With a zero owner, and for every entity that declares neither lineage, it is
+// ConfineWorkspace exactly.
+func ConfineWorkspaceFor(ctx context.Context, raw Scope, workspaceID, owner model.ID) (Scope, error) {
+	confined, err := confineWorkspace(ctx, raw, workspaceID, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +68,13 @@ func ConfineWorkspace(ctx context.Context, raw Scope, workspaceID model.ID) (Sco
 	return forwardWorkspaceAuthorityPorts(confined, raw)
 }
 
-func confineWorkspace(ctx context.Context, raw Scope, workspaceID model.ID) (Scope, error) {
+func confineWorkspace(ctx context.Context, raw Scope, workspaceID, owner model.ID) (Scope, error) {
+	return confineWorkspaceWith(ctx, raw, workspaceID, owner, ConfinedReads{})
+}
+
+// confineWorkspaceWith is confineWorkspace with what the allowlist of a confined person's
+// reads needs about them (workspace_confined_reads.go).
+func confineWorkspaceWith(ctx context.Context, raw Scope, workspaceID, owner model.ID, reads ConfinedReads) (Scope, error) {
 	if raw == nil {
 		return nil, errors.New("store: confine workspace on a nil scope")
 	}
@@ -76,6 +96,11 @@ func confineWorkspace(ctx context.Context, raw Scope, workspaceID model.ID) (Sco
 				"%w: scope is confined to workspace %s, not %s",
 				ErrWorkspaceConfinement, got, workspaceID,
 			)
+		}
+		// The owner is never retargeted either. A scope confined without one stays
+		// without one: it admits fewer rows, never more.
+		if got := existing.confinedOwner(); !got.IsZero() && !owner.IsZero() && got != owner {
+			return nil, fmt.Errorf("%w: scope is confined for another owner", ErrWorkspaceConfinement)
 		}
 		return raw, nil
 	}
@@ -99,6 +124,8 @@ func confineWorkspace(ctx context.Context, raw Scope, workspaceID model.ID) (Sco
 			slug:      ws.Slug,
 			defaultID: def.ID,
 		},
+		owner: owner,
+		reads: reads,
 	}
 	// Preserve each optional transaction capability exactly. A raw Scope without
 	// one must remain non-assertable, while a SQL Scope must not lose one merely
@@ -394,9 +421,9 @@ func (b workspaceBoundary) owns(spec model.WorkspaceLineageSpec, raw string) (in
 		// and a query that quietly returns fewer rows reads like "there is nothing there".
 		//
 		// The two live cases deliberately do not share a lineage declaration:
-		//   modules/sessions/work_schema.go  work items -> WorkspaceUnsetHidden
-		//   modules/sessions/identity.go     sessions.identity -> WorkspaceUnsetMeansDefault,
-		//                                    and WorkspaceConfinedReadOnly
+		//   modules/sessions/workitem_schema.go  work items -> WorkspaceUnsetHidden
+		//   modules/sessions/identity.go         sessions.identity -> WorkspaceUnsetMeansDefault,
+		//                                        and WorkspaceConfinedReadOnly
 		// The K2 participant resolver reads identity.workspace_id explicitly and maps an
 		// unset value to the tenant's default workspace; the declaration says the same. A work item with no workspace is
 		// instead invisible. Declaring a new lineage by copying the neighboring table's
@@ -463,6 +490,13 @@ var _ Scope = (*workspaceConfinedScope)(nil)
 type workspaceConfinedScope struct {
 	raw Scope
 	b   workspaceBoundary
+	// owner is the confined caller's account id, or zero: the one person whose
+	// rows an owner-declaring entity admits (ConfineWorkspaceFor).
+	owner model.ID
+	// reads and folders are the allowlist of what a confined person reads beyond the
+	// department (workspace_confined_reads.go).
+	reads   ConfinedReads
+	folders confinedFolders
 }
 
 // workspaceConfinement is deliberately private to this package. It makes the
@@ -471,9 +505,12 @@ type workspaceConfinedScope struct {
 // marker is promoted without exposing raw.
 type workspaceConfinement interface {
 	confinedWorkspaceID() model.ID
+	confinedOwner() model.ID
 }
 
 func (s *workspaceConfinedScope) confinedWorkspaceID() model.ID { return s.b.id }
+
+func (s *workspaceConfinedScope) confinedOwner() model.ID { return s.owner }
 
 // confinedBoundary gives the single final port attachment the resolved
 // boundary it must install on a bounded reader. It is private and promoted
@@ -917,7 +954,8 @@ func (s *workspaceConfinedScope) Resources() ResourceRepo {
 			workspaceOf: func(v model.Resource) model.ID { return v.WorkspaceID },
 			idOf:        func(v model.Resource) model.ID { return v.ID },
 		},
-		b: s.b,
+		b:       s.b,
+		granted: s.grantedFolder,
 	}
 }
 
@@ -935,8 +973,11 @@ var agentLineage = model.WorkspaceLineageSpec{
 // workspace does not carry a workspace_id, it IS the node. A confined caller
 // sees exactly its own, so a federated search or a picker cannot enumerate the
 // names and ids of the tenant's other workspaces.
+//
+// The one other workspace it reads is the one a launch's own session identity names, by id,
+// in the launch's save (entry 3, workspace_confined_reads.go).
 func (s *workspaceConfinedScope) Workspaces() WorkspaceRepo {
-	return confinedSelfRepo{raw: s.raw.Workspaces(), b: s.b}
+	return confinedSelfRepo{raw: s.raw.Workspaces(), b: s.b, launch: s.reads.Launch.Workspace}
 }
 
 // DefaultWorkspace answers only when the caller IS confined to the default
@@ -1043,17 +1084,40 @@ func (s *workspaceConfinedScope) Ext(kind model.Kind) (GenericRepo, error) {
 	if err != nil {
 		return nil, err
 	}
+	rest, refusal := s.confinedExt(kind, raw)
+	// A launch's own session records (entry 3) answer a Get of their id on top of the
+	// kind's own rule (workspace_confined_reads.go).
+	if launch, marked := s.launchRecord(kind, raw, rest, refusal); marked {
+		return launch, nil
+	}
+	return rest, refusal
+}
+
+// confinedExt is the confined repository of kind over raw, or its refusal.
+func (s *workspaceConfinedScope) confinedExt(kind model.Kind, raw GenericRepo) (GenericRepo, error) {
+	// The allowlist of what a confined person reads beyond the department comes first:
+	// its entries declare no lineage (workspace_confined_reads.go).
+	if allowed, listed := s.confinedRead(kind, raw); listed {
+		return allowed, nil
+	}
 	desc := raw.Descriptor()
 	spec := desc.WorkspaceLineage
+	var owner *ownerBoundary
 	if !spec.Declared() {
-		return nil, denied(string(kind))
+		// A person's own data has no workspace; it is admitted own-rows-only, and
+		// only for a caller who is a person (ConfineWorkspaceFor).
+		admitted, ok := ownerBoundaryFor(desc.OwnerLineage, s.owner)
+		if !ok {
+			return nil, denied(string(kind))
+		}
+		owner = &admitted
 	}
 	if desc.WorkspaceConfinedReadOnly {
 		// Selected before any writable wrapper exists, so no write, stamped write
 		// or row lock can be promoted (workspace_readonly_repo.go).
 		return newConfinedReadOnlyGenericRepo(raw, s.b, desc), nil
 	}
-	confined := confinedGenericRepo{raw: raw, b: s.b, spec: spec}
+	confined := confinedGenericRepo{raw: raw, b: s.b, spec: spec, owner: owner}
 	stamped, hasStamped := raw.(TransactionStampedGenericRepo)
 	locker, hasLocker := raw.(RowLocker[model.Record])
 	// DistinctProjector is preserved exactly like the two capabilities above: a

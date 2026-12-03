@@ -2,22 +2,22 @@
 title: Threat model (STRIDE / DFD)
 description: >-
   The published threat model: assets, trust boundaries, a data-flow diagram, and
-  the principal STRIDE threat and mitigation per component. Defensive by design —
+  the principal STRIDE threat and mitigation per component. Defensive by design:
   posture and mitigations, never an attack map.
 ---
 
 import { Aside } from '@astrojs/starlight/components'
 
-Olivares AI is a security product that runs on your own hosts and builds a map of
+Olivares AI runs on your own hosts and builds a map of
 what every agent can touch. That makes a vendor flaw equivalent to a customer
-breach — so the product is designed to pass an enterprise pentest from day one, and
+breach, so the product is designed to pass an enterprise pentest from day one, and
 the threat model is published, not hidden.
 
 <Aside type="caution" title="This is a defensive document">
 This page describes **trust boundaries and mitigations**. It deliberately does **not**
 expose the contents of any estate's access graph, the internal authorization
 identifiers, on-disk secret names, or anything that could be reframed as an attack
-guide. The product ships **no offensive features** — it is not a command-and-control
+guide. The product ships **no offensive features**: it is not a command-and-control
 framework and it does not scan anyone else's credentials. That line is intentional
 and kept explicit.
 </Aside>
@@ -40,15 +40,15 @@ evidence.
   unreachable denies every governed tool call. The inline inference proxy, MCP
   tools/call gate and A2A delegation gate apply to traffic routed through them;
   session model calls do not use the inference proxy by default.
-- **Minimal data.** The graph stores **relations** — origin → resource, read/write,
-  source, confidence, timestamp — **never** payloads, SQL bodies, secrets or PII.
+- **Minimal data.** The graph stores **relations** (origin → resource, read/write,
+  source, confidence, timestamp) **never** payloads, SQL bodies, secrets or PII.
   *What is not stored cannot leak.*
 - **Self-hosted = no vendor in the data path.** There is no mandatory telemetry and no
-  control-plane egress by default, and the vendor is outside the observation and enforcement paths. The vendor
-  is reached only when you ask it for something — `olivares upgrade`, or a subscription download
-  of commercial modules and their updates — never as a side effect of running, and
+  outbound calls to Olivares AI by default, and Olivares AI is outside the observation and enforcement paths. The vendor
+  is reached only when you ask it for something (`olivares upgrade`, or a subscription download
+  of commercial modules and their updates) never as a side effect of running, and
   `olivares upgrade --endpoint` points even that at a mirror the customer runs. What crosses the
-  customer's perimeter is what the customer configures to cross it — calls to their model
+  customer's perimeter is what the customer configures to cross it: calls to their model
   APIs, the SIEM/webhook outputs they wire, an external embedding provider if they
   provision one. Those are third parties the customer chose; the claim above is about
   **this** vendor, and does not extend to them.
@@ -57,15 +57,15 @@ evidence.
 
 | Asset | Why it is sensitive |
 |---|---|
-| **The access graph** | A map of what each agent can touch. **The single most sensitive asset** — it is governed accordingly (see mitigations). |
+| **The access graph** | A map of what each agent can touch. **The single most sensitive asset**: it is governed accordingly (see mitigations). |
 | **The collector's host access** | It reads logs/OTEL/eBPF on production hosts; a compromise would be a pivot. |
 | **The evidence / audit ledger** | If silently altered, the product would lie. Integrity is everything. |
 | **License keys** | Forgery would bypass the commercial gate. |
 | **Panel credentials** | Access means seeing the customer's entire agent estate. |
 
 Because the access graph is the most sensitive asset, **viewing it is a privileged
-action** — granted from the *editor* role upward, **never** to the lowest *viewer*
-role — **scoped to the tenant**, and **every read is audited**. Defense in layers:
+action** (granted from the *editor* role upward, **never** to the lowest *viewer*
+role) **scoped to the tenant**, and **every read is audited**. Defense in layers:
 privilege, tenant isolation, and self-audit.
 
 ## Trust boundaries and data flow
@@ -78,7 +78,7 @@ There are **four trust boundaries**:
 4. `core → store`
 
 ```text
-  CUSTOMER INFRASTRUCTURE                         CONTROL PLANE (self-hosted or managed)
+  CUSTOMER INFRASTRUCTURE                         SERVER (self-hosted or managed)
   ┌─ Collectors (edge) ───────────────┐           ┌─ Engine (Go) ───────────────────────────┐
   │ • OTLP receiver (agents)          │           │ Ingest + event bus                       │
   │ • MCP / skills introspection      │ ──mTLS──▶  │ Connector SDK · Module runtime           │
@@ -96,7 +96,7 @@ There are **four trust boundaries**:
 The data-plane (collectors) **always** runs on customer infrastructure. Collectors
 **push** to the core; they expose **no inbound listener**.
 
-## STRIDE — principal threat and mitigation per component
+## STRIDE: principal threat and mitigation per component
 
 The model records the **principal** threat(s) for each component and the mitigation
 that addresses it (not an exhaustive grid).
@@ -112,26 +112,26 @@ that addresses it (not an exhaustive grid).
 
 ## What this model does *not* protect against
 
-Being honest about the edges of the model is part of the model:
+Stating the edges of the model is part of the model:
 
 - **A host root / database superuser** can alter the local ledger on disk. The
   hash-chain makes pre-checkpoint rewrites cryptographically *detectable*, but the
   real anti-tamper control is **exporting the ledger to an external WORM/SIEM** copy
   the local operator cannot reach. Enable it.
-- **At-rest encryption of the store is the operator's responsibility** — the product
+- **At-rest encryption of the store is the operator's responsibility**: the product
   redacts/hashes sensitive values, but the deployment provides disk/FS/TDE
   encryption.
 - **Coverage of the access map is tiered** (clean on audited stores, lossy on some,
   impossible to reconstruct passively on others). An absent edge is not proof that an
-  access did not happen — read [Honesty & limits](/start/honesty-and-limits/).
+  access did not happen: read [Limits](/start/honesty-and-limits/).
 - **A compromised collector host** is a serious event; the collector runs read-only
   with minimal privileges and no inbound listener to shrink that blast radius, but
-  host compromise is outside what the control plane alone can prevent.
+  host compromise is outside what Olivares AI alone can prevent.
 
 ## Related
 
-- [Security model](/explanation/security/security-model/) — the posture and the
+- [Security model](/explanation/security/security-model/): the posture and the
   *why* behind these mitigations.
-- [Verify what you downloaded](/how-to/verify-a-release/) — supply-chain integrity.
-- [Architecture overview](/explanation/architecture/overview/) — the components in
+- [Verify what you downloaded](/how-to/verify-a-release/): supply-chain integrity.
+- [Architecture overview](/explanation/architecture/overview/): the components in
   the DFD, in depth.

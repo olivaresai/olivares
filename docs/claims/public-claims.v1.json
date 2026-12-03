@@ -1,14 +1,14 @@
 {
   "schemaVersion": "public-claims/v1",
-  "measuredAt": "2026-11-04",
+  "measuredAt": "2026-12-03",
   "measurement": {
-    "auditReportTitle": "Current capability source review, 2026-11-04",
-    "auditReportSha256": "6ab006e8e8b30e7853b9ebe35ba1ccc854046dfe703b8910fc633c66cdf31042",
+    "auditReportTitle": "Current capability source review, 2026-12-03",
+    "auditReportSha256": "34e873e0795df9d9da10bedf6fc8dfbdc18a14246a6caebb8e2efbd7ecd24feb",
     "auditor": "Olivares AI Community documentation source review",
     "refs": {
-      "hub": "85d7e17e4feec062cbb85b50077e82aefed3394f",
-      "web": "b627d1b01a353a63b8274486f601ef30254b90ef",
-      "enterprise": "c662fbc086a0aa951e2e47fa33f8e10a47dad81f"
+      "hub": "d48d8b2309d83c83448de24fb1f895dde354d3d6",
+      "web": "5928cbc07e974689647ffe89feef988720e9d21a",
+      "enterprise": "2a2ff3903a2fc47392d4c0c01131470cc4250f39"
     }
   },
   "jobs": [
@@ -71,26 +71,27 @@
         "implementation": "HUB modules/sessions",
         "publication": "WEB /product"
       },
-      "boundedProposition": "Observe current action, model, tokens, cost and an ordered event timeline for a session. Governed work-item APIs and the handoff offer and response APIs exist and have defined component tests, which were not executed for this measurement; neither is claim-accepted. The session record keeps a goal field that no inspected writer sets, so a goal is normally absent.",
+      "boundedProposition": "Observe current action, model, tokens, cost and an ordered event timeline for a session. The session record keeps a goal field that no inspected writer sets, so a goal is normally absent. Work items with their dependencies, acceptance criteria, leases and decisions, and handoffs between sessions, are Engineer capabilities. Olivares AI Community does not carry their code and answers every route of them with 403 edition_required naming Engineer.",
       "conditions": [
         "The session schema records current action, model, tokens, cost and event/timeline data.",
         "A goal is shown only when a stored record carries one; no inspected connector or module writes it.",
-        "Governed work-item routes have separate read, write and admin permissions. Work items, dependencies, acceptance criteria, events, leases, decisions and administrative event replay are separate surfaces; the work stream observes their events.",
-        "Handoff offer and response routes stay off until communication readiness holds. An offer and a response each execute in one transaction that locks the bound work item and its single work lease, refuses a work item from another workspace lineage, and is idempotent against a stored command receipt. Owner cancellation and deadline expiry exist as transaction code with component tests; no route or worker reaches them in Community."
+        "A live answer carries cost on every readable session for a caller admitted finops:spend:read, which the built-in roles give to administrators and owners. A caller without finops:spend:read who holds provider-account read (built-in viewer, editor, administrator and owner roles) sees cost only on their own runs and never on other people's sessions; a member without either permission sees no cost field, their own sessions included. A caller who does not oversee other people reads only the live rows and timelines of their own runs.",
+        "Work items, dependencies, acceptance criteria, events, leases, decisions, the work stream, channels, the inbox and handoffs are placed in Olivares AI Engineer. The Community build mounts each of these routes, reads included, as a 403 edition_required answer naming Engineer, and holds no work-item or handoff behavior. What an Engineer license stored stays in the store."
       ],
       "unpromoted": [
-        "An accepted task-progress journey: current live-session fields and the work-item APIs are separate source inventories; this measurement does not establish a combined task-progress invariant.",
-        "Claim-level acceptance: the work-item and handoff behavior below is source and component-test inventory, not an executed claim-acceptance run.",
-        "Workflow-driven work tasks and handoffs: orchestration is a Business capability, and Community composes no workflow caller."
+        "An accepted task-progress journey: the live-session fields and the Engineer work-item APIs are separate source inventories; this measurement does not establish a combined task-progress invariant.",
+        "Claim-level acceptance: the live-session behavior and the Community refusal of work items and handoffs are source and component-test inventory, not an executed claim-acceptance run.",
+        "Workflow-driven work tasks and handoffs: orchestration is a Business capability, and Community composes no workflow caller.",
+        "The behavior of work items and handoffs in a build that carries Engineer: it is not reviewed here as Community source. Its handoff transaction code changed only by a build tag since the earlier review; owner cancellation has no route and the deadline service constructor is private and unwired."
       ],
       "controlRoutes": [
-        "modules/sessions/schema.go@b8f1f3c60e8d4e07db5ca39c7b695279b1c611c0",
-        "modules/sessions/live.go@ecdc9200b4221506d6be7e923c7d88fa344aa2fe",
-        "modules/sessions/api.go@694bf13f3005c7528cb06be85457b2812f0717a8",
-        "modules/sessions/work_api.go@0e480f3744e9d9dd3af3040afd31671996a4cd19",
-        "modules/sessions/communication_api.go@0767d2e0444d889c64ed756762fb49b3fb7dee13",
-        "modules/sessions/communication_handoff_apply.go@55b371727566a5f91cdd0495a4c3478310a02427",
-        "modules/sessions/communication_handoff_service.go@6a3926dd7f96ebd99062e443f5fd11c71997d9b5"
+        "modules/sessions/schema.go@56fe2a5dbc07a2f6523e70c357ac5c7d7d92fa52",
+        "modules/sessions/live.go@ae14e2c77da19418b0c995a7e4db46cade6636a1",
+        "modules/sessions/api.go@d84e10ffcba790087fb2fff0f147663c2dc998ac",
+        "modules/sessions/run_money.go@4428cafb9160184cb3292aed86c250336e0951e9",
+        "modules/sessions/workitems_noenterprise.go@baf7fb3d8b9f4feed1b01eb66091fc0761d12824",
+        "modules/sessions/channels_noenterprise.go@a464e606459bde76cde615a52a3b5eaf29571076",
+        "core/api/edition_routes.go@667ad20ae7a463f7ffaa1402a8ef67f0db43e81a"
       ],
       "surfaces": [
         {
@@ -107,8 +108,9 @@
         "job": "claim-sessions-work",
         "tests": [
           "modules/sessions/live_test.go",
-          "modules/sessions/communication_handoff_service_test.go",
-          "modules/sessions/work_api_test.go"
+          "modules/sessions/workitems_noenterprise_test.go",
+          "modules/sessions/channels_noenterprise_test.go",
+          "cmd/olivares/work_items_edition_noenterprise_test.go"
         ],
         "testsAreAcceptance": false,
         "evidence": null,
@@ -116,7 +118,7 @@
       },
       "gaps": [
         "The live-operation component test covers ingestion and observable state. It does not bind the published sentence to a user journey, and it was not executed for this measurement.",
-        "Owner cancellation has no route and the deadline expiry worker is not wired, so neither runs in a Community engine; their component tests call the transaction directly."
+        "The Community refusal of work items and handoffs has component tests; none was executed for this measurement."
       ]
     },
     {
@@ -129,11 +131,11 @@
         "implementation": "HUB modules/orchestration (Community refusal seams)",
         "publication": "WEB /product"
       },
-      "boundedProposition": "Orchestration and A2A delegation are Business capabilities. Community keeps the orchestration route contracts and the stored orchestration data. Every orchestration route is registered with its declared permission and answers 501 naming Business. The orchestration command answers its help and otherwise exits with the edition code. A2A delegation, inbound A2A and A2A push are refused before any request reaches a peer.",
+      "boundedProposition": "Orchestration and A2A delegation are Business capabilities. Olivares AI Community does not carry the orchestration module. It keeps the orchestration tables, the stored orchestration data and the account-retirement step over them. Every call under the orchestration route namespace from a signed-in caller answers 501 naming Business. The orchestration command answers its help and otherwise exits with the edition code. A2A delegation, inbound A2A and A2A push are refused before any request reaches a peer.",
       "conditions": [
-        "Every orchestration route answers 501 with an unavailable code and a sentence naming Business; no route handler reads or writes orchestration data.",
-        "Community runs no scheduling, cadence scan or workflow advance: those hooks do nothing and no background pump is constructed. A Community server also refuses to start when an orchestration cadence or workflow setting is present, even one that would turn the loop off.",
-        "Stored orchestration declarations, runs and relations keep their schema, remain readable through store export and still count in account retirement; no Community route creates or edits them.",
+        "Every call under /v1/m/orchestration/ from a signed-in caller answers 501 with the code orchestration_unavailable and a sentence naming Business; a caller who is not signed in is refused with 401. The Community build mounts no orchestration route and declares no orchestration permission, and nothing reads or writes orchestration data.",
+        "The Community build constructs no orchestration module. It runs no scheduling, cadence scan or workflow advance, and constructs no background pump. A Community server also refuses to start when an orchestration cadence or workflow setting is present, even one that would turn the loop off.",
+        "Stored orchestration declarations, runs and relations keep their tables and still count in account retirement; no Community route reads, creates or edits them.",
         "The orchestration command is hidden from Community help; asking for its help answers and exits zero, and any other argument exits with the edition code.",
         "Community A2A send, delegation, task, inbound and push operations return a Business refusal; a configured inbound A2A server or push receiver is logged and not mounted.",
         "The orchestration and session modules do not depend on each other."
@@ -143,13 +145,16 @@
         "Claim-level acceptance for the public sentence at its route."
       ],
       "controlRoutes": [
-        "modules/orchestration/community.go@18c3a8792882907b9371cc28398a0f9d89cbaaeb",
-        "modules/orchestration/api.go@7064305b2986566193ce137461bf1b7f50aafed5",
-        "cmd/olivares/orchestration_community.go@a4e6dbe6b3eacdb1cc36e5c7ed1d6a0669df2a3a",
-        "cmd/olivares/a2agateway_community.go@c39e076ce7f57025a796f6157116411674008114",
-        "cmd/olivares/mcpgateway.go@274e40ea0f7ffbb131e184820041f1392e07fb7c",
-        "connectors/a2a/delegation_community.go@d214057e1f045d472d219d000761c8825a9d0ee0",
-        "cmd/olivares/wire.go@22b56addc92d07a7ce6dbdddb4cb376a9ea00e97"
+        "cmd/olivares/edition_orchestration_cmd.go@a1feac58ba476b80d688af7cb92d8054fa969561",
+        "cmd/olivares/wire_orchestration_noenterprise.go@e0e5b3d2099357d7f60099f4772e55455b985424",
+        "modules/registry/placeholder.go@f472ecbb0edc1844da3d8f25ed0baa22fc9cb179",
+        "modules/schema/orchestration/schema.go@983e198c0cc0a04366a3fa80605c4c3b9b170718",
+        "modules/schema/orchestration/retirement.go@da5f85a36e5f4da7e24411ed7cbaa3e83481bbdb",
+        "core/modulespec/modules.json@59d2115f3ddfe4dea1de85582b31f746d212d141",
+        "cmd/olivares/edition_a2agateway_community.go@fc5c9451b14de5476a459c13dae01100fd63980e",
+        "cmd/olivares/mcpgateway.go@ef4377547d6293ef94e4ba86304663b84395ffbd",
+        "connectors/a2a/delegation_community.go@3dfce4011268669ed37db985fbd64e2393e0846c",
+        "cmd/olivares/wire.go@ffe0d17c41901005e85b17e95253f4358a1d0ad8"
       ],
       "surfaces": [
         {
@@ -165,9 +170,8 @@
       "acceptance": {
         "job": "claim-agent-coordination",
         "tests": [
-          "modules/orchestration/community_test.go",
-          "modules/orchestration/stored_export_test.go",
-          "cmd/olivares/orchestration_community_test.go",
+          "cmd/olivares/edition_orchestration_noenterprise_test.go",
+          "cmd/olivares/edition_orchestration_community_test.go",
           "connectors/a2a/community_test.go"
         ],
         "testsAreAcceptance": false,
@@ -175,7 +179,8 @@
         "mutation": null
       },
       "gaps": [
-        "Component tests cover route refusal, stored export, command refusal and deny-closed delegation; this review did not execute them, and no test covers the gateway refusal for inbound A2A and push. None binds the public sentence to a route, conditions, exact refs, a mutant or retained evidence.",
+        "Component tests cover the route refusal, the command refusal and deny-closed delegation; this review did not execute them, and no test covers the gateway refusal for inbound A2A and push. None binds the public sentence to a route, conditions, exact refs, a mutant or retained evidence.",
+        "Whether a Community build still exports the stored orchestration tables is unknown: the stored-export test lives in modules/orchestration, which the Community build does not carry.",
         "The A2A connector's package documentation still describes delegation, emission and push files that the Community source does not contain."
       ]
     },
@@ -189,8 +194,9 @@
         "implementation": "HUB modules/sandbox, core/runtime/sandboxrt",
         "publication": "WEB /product"
       },
-      "boundedProposition": "Run operator-authored mock scenarios and session replays in the in-process mock runner by default, or in a configured gVisor or Firecracker backend. The composition root constructs those backends only when configuration declares them; when backends are configured, runs use the first one that passes its preflight check, and every run is refused when none passes, instead of falling back to the in-process runner. Each run records the runner that executed it and the isolation that runner declares; the in-process mock runner declares isolation by construction, not operating-system isolation.",
+      "boundedProposition": "The simulation sandbox is an Engineer capability. Olivares AI Community does not carry the sandbox module and answers every route of it with 403 edition_required naming Engineer, so it runs no mock scenario and no replay. In a build that carries the sandbox: Run operator-authored mock scenarios and session replays in the in-process mock runner by default, or in a configured gVisor or Firecracker backend. The composition root constructs those backends only when configuration declares them; when backends are configured, runs use the first one that passes its preflight check, and every run is refused when none passes, instead of falling back to the in-process runner. Each run records the runner that executed it and the isolation that runner declares; the in-process mock runner declares isolation by construction, not operating-system isolation.",
       "conditions": [
+        "The Community build mounts no sandbox route. Every verb under the sandbox namespace answers 403 edition_required naming Engineer; what an Engineer license stored stays in the store.",
         "Default behavior is operator-authored mock scenario execution in the built-in in-process runner.",
         "Operating-system isolation applies only when an isolation backend is configured and passes its preflight check. With no backend configured, scenario runs and replays use the in-process mock runner, which does not provide it.",
         "Ordered replay depends on an ordered history source."
@@ -198,19 +204,25 @@
       "unpromoted": [
         "Real-agent execution: neither the mock runner nor the configured backends run an agent; both resolve scenario steps against the scenario's mocks.",
         "Accepted journeys for local synthetic-data generation and the console scenario lifecycle. The local generator expands bounded templates; this is not model-generated synthetic data.",
-        "Attested OS isolation: this source review supplies no executed backend attestation. Backend construction and preflight code are source inventory only. Preflight checks that the backend binary runs, and for Firecracker that hardware virtualization is present; it does not exercise isolation."
+        "Attested OS isolation: this source review supplies no executed backend attestation. Backend construction and preflight code are source inventory only. Preflight checks that the backend binary runs, and for Firecracker that hardware virtualization is present; it does not exercise isolation.",
+        "Container-based sandbox machines: the licensed build wires container sandbox machines when a container runtime is available; neither that runtime path nor its isolation is qualified by this source review."
       ],
       "controlRoutes": [
-        "modules/sandbox/ports.go@0fee867db6c06915e870a6a9ca576de9a69db5ef",
-        "modules/sandbox/sandbox.go@35b4da87694a01d8be10e395c7bcfc940fb4bc35",
-        "modules/sandbox/runs.go@589a35a5c5e26ff9fbcdcac54dd9a8462cbb4d34",
-        "modules/sandbox/synthetic.go@0fe30503400d3052126905b42b0d6feacc40ae45",
-        "core/runtime/sandboxrt/engine.go@6d7753f330fb0bc58c6972002d1b6e2f51971a7f",
-        "core/runtime/sandboxrt/gvisor.go@cb7d5877b4bb831b3a2c0d55313ba81281b7754c",
-        "core/runtime/sandboxrt/firecracker.go@ebb656ef9be483bf763bf84fd9eac9907c8e351d",
-        "cmd/olivares/sandboxrt.go@233862f6d6883a9e999202098fd4967b633113a9",
-        "cmd/olivares/sandboxrt_load.go@5eb0ca1d998d4b2b23b0c8bab5be60bb73e1b192",
-        "cmd/olivares/wire.go@22b56addc92d07a7ce6dbdddb4cb376a9ea00e97"
+        "modules/sandbox/ports.go@f2c8d98074c9c016631bbb181b931ab00eac9b40",
+        "modules/sandbox/sandbox.go@055e1e061501a6599cd214254b1d5e50c8b808af",
+        "modules/sandbox/runs.go@2cef6ec28254ed428d77f91bbc3bd2a542f417aa",
+        "modules/sandbox/synthetic.go@35f31d206105ff9ee1e4ec587e5c01a10e26bb82",
+        "core/runtime/sandboxrt/engine.go@4bfd701f6ea4cde1aae7984dfec1a19aadea31b4",
+        "core/runtime/sandboxrt/gvisor.go@fb6a4b41ee22eb800aac49f905a437d8a636bf98",
+        "core/runtime/sandboxrt/firecracker.go@209e1eb1fb623edbd45afa9294c122dc34e6dfd1",
+        "cmd/olivares/sandboxrt.go@ab7bd9a9c268e2b8c7e6466470e70f0355a58706",
+        "cmd/olivares/sandboxrt_load.go@b500cba536edd452205e7d7a859ed10f0e60bd5f",
+        "cmd/olivares/wire.go@ffe0d17c41901005e85b17e95253f4358a1d0ad8",
+        "cmd/olivares/sandbox_enterprise.go@6aa1c5b6d8238b3a11bc35a07ed562d59e772368",
+        "core/modulespec/modules.json@59d2115f3ddfe4dea1de85582b31f746d212d141",
+        "modules/schema/sandbox/schema.go@4c0296642965af43a1079cb2a84c7e1d5026c5bd",
+        "modules/registry/placeholder.go@f472ecbb0edc1844da3d8f25ed0baa22fc9cb179",
+        "cmd/olivares/wire_withheld_noenterprise.go@e14000726919a5d97ef5fa9e1b2cfd180897b7c0"
       ],
       "surfaces": [
         {
@@ -230,7 +242,9 @@
           "modules/sandbox/synthetic_test.go",
           "core/runtime/sandboxrt/engine_test.go",
           "core/runtime/sandboxrt/backends_test.go",
-          "cmd/olivares/sandboxrt_test.go"
+          "cmd/olivares/sandboxrt_test.go",
+          "cmd/olivares/edition_engineer_rows_noenterprise_test.go",
+          "cmd/olivares/sandbox_enterprise_test.go"
         ],
         "testsAreAcceptance": false,
         "evidence": null,
@@ -251,35 +265,37 @@
         "implementation": "HUB modules/models, connectors/modelrouter",
         "publication": "WEB /product"
       },
-      "boundedProposition": "Define cost, latency, capability or pinned policies and resolve an ordered fallback chain. POST /routing-policies/{id}/execute requires the models:routing:admin permission and is deny-closed when execution is not configured. A policy without an execution profile uses the Claude Messages executor, which serves only Anthropic targets and tries the chain in order. A policy with an execution profile selects a separate Chat text port on the same route that serves only the pinned target, composed only under explicit development activation with a profile registry and readiness checks.",
+      "boundedProposition": "In Olivares AI Engineer and Business, define cost, latency, capability or pinned policies and resolve an ordered fallback chain. POST /routing-policies/{id}/execute requires the models:routing:admin permission and is deny-closed when execution is not configured. A policy without an execution profile uses the Claude Messages executor, which serves only Anthropic targets and tries the chain in order. A policy with an execution profile selects a separate Chat text port on the same route that serves only the pinned target, composed only under explicit development activation with a profile registry and readiness checks. Olivares AI Community does not carry the models module: it serves only GET /v1/m/models/keys for masked provider-key governance references and answers every other route under /v1/m/models/ with 403 edition_required naming Engineer.",
       "conditions": [
         "Policy resolution produces an ordered candidate chain.",
         "The module always resolves a route and acts only through one of two deny-closed ports: the routing executor, composed only when an inference credential is configured, and the separate Chat port, composed only under the development activation. Until one is composed, routing resolves without any provider call.",
-        "The unprofiled executor speaks Claude Messages, directly or through a configured gateway base URL, and refuses a non-Anthropic target. The profiled Chat text port requires OLIVARES_MODEL_GATEWAY_CHAT_MODE=development_precheck and a profile registry; otherwise, or until its dependencies are bound, profiled execution returns 503, and an unknown mode value stops startup. Neither branch establishes a universal provider or model matrix.",
-        "The operation applies its admission, stop, model-governance, scope and model-access checks before execution. The unprofiled branch then consults the composed FinOps admission gate; in Community it enforces only budgets already stored, while the FinOps module is on, because Community cannot create or change a budget. The development Chat branch runs its separate ordered content and routing budget precheck; in Community its content stage is the core data-loss check without the Business deep inspector. Its declared assurance is a non-atomic, fail-open development precheck, not a qualified hard monetary cap."
+        "The unprofiled executor speaks Claude Messages, directly or through a configured gateway base URL, and refuses a non-Anthropic target. The profiled Chat text port supports the generic Chat text adapter and the DeepSeek text adapter and requires OLIVARES_MODEL_GATEWAY_CHAT_MODE=development_precheck and a profile registry; otherwise, or until its dependencies are bound, profiled execution returns 503, and an unknown mode value stops startup in a build carrying the models module (in Community, setting development_precheck logs a warning naming Engineer and is ignored). Neither branch establishes a universal provider or model matrix.",
+        "The operation applies its admission, stop, model-governance, scope and model-access checks before execution. The unprofiled branch then consults the composed FinOps admission gate while the FinOps module runs; when FinOps does not run, model-route resolves are admitted without a budget check, because FinOps is Olivares AI Business. The development Chat branch runs its separate ordered content and routing budget precheck; in a build without the Business deep inspector its content stage is the core data-loss check. Its declared assurance is a non-atomic, fail-open development precheck, not a qualified hard monetary cap."
       ],
       "unpromoted": [
         "A universal provider or model matrix: the Claude Messages protocol establishes one configured route, not a matrix, and this record does not assert that no other product generation path exists.",
         "Centralized key custody: provider key fields are references.",
         "Execution from the console as an accepted journey: the routing panel calls the execute API after explicit confirmation for models:routing:admin users. This source review did not execute that journey.",
-        "Budget authoring and deep content inspection on this path: both are Business capabilities, and Community only keeps enforcing stored budgets."
+        "Budget authoring and deep content inspection on this path: both are Business capabilities, and model-route budget admission runs only while the Business FinOps module runs."
       ],
       "controlRoutes": [
-        "modules/models/api.go@c7e655f11a079c2ce453284c325e8bebbfe7ab16",
-        "modules/models/routing.go@cff992f4224f59e6de8a84c26b932679f882196a",
-        "modules/models/execute.go@b05c9b1b60113950a999057e2ac90135358eeb53",
-        "modules/models/models.go@34928bc51b83ae42fc91a6ff4cdf86302e30ccce",
-        "modules/models/keys.go@b4fcbf5b8a6dafb2b30f1b5c1059707f5c50086b",
-        "connectors/modelrouter/router.go@1db9c3aa6e5b5a375216787af4a1da36f9ffd5e6",
-        "cmd/olivares/modelsactuate.go@09e200acec51bf47fad0583ddde625c49d894564",
-        "cmd/olivares/wire.go@22b56addc92d07a7ce6dbdddb4cb376a9ea00e97",
-        "modules/models/guardedtext.go@d08e740899a311ca105f6f2bb911f78e20daadda",
-        "cmd/olivares/modelsguardedtext.go@1010346692ef6e2da052845fa77303613ed0bc17",
-        "web/src/features/models/models-view.tsx@25aed22adb45510bf9f77e767c31a29016c833b6",
-        "web/src/features/models/api.ts@eef88f747152aeb32c2e78bc930acf892d65a833",
-        "modules/models/executionprofile.go@266f741297dd386b64fe73f1efac6b7db8b56c00",
-        "cmd/olivares/modelsgatewayprofiles.go@24a794e66a1bb11926775a939aca83acd324ba92",
-        "cmd/olivares/budgetgate.go@8aafae8af725c75abf188044708168bacbafca0f"
+        "modules/models/api.go@99bf578fbeb0a5e9e4199dee0909414424e7ebea",
+        "modules/models/routing.go@057b73fe39c786c2b91d3c9568879e51d43469fc",
+        "modules/models/execute.go@a76b44a20d2ee9e8beae733777097be7b7d06ed9",
+        "modules/models/models.go@ca9d823d119da5c6b39e899601cae8ff65d5f91c",
+        "modules/models/keys.go@9f091ef294427b391bb86e131e916f9b7b076687",
+        "connectors/modelrouter/router.go@4f4cc0cdb08a14e4ff5ce3f7601e494061edcee5",
+        "cmd/olivares/modelsactuate.go@74024998fa5e4c8ad4b4800ee8dec5b3089ab2b6",
+        "cmd/olivares/wire.go@ffe0d17c41901005e85b17e95253f4358a1d0ad8",
+        "modules/models/guardedtext.go@3708aed0c039868041d5f9008042409a95702c8f",
+        "cmd/olivares/modelsguardedtext.go@03a17eac0d2b3c3bfe96d9e92c404b68bc03f37a",
+        "web/src/features/models/models-view.tsx@53614b607310be3f998c208758f3a33930f22f29",
+        "web/src/features/models/api.ts@cf44663117b0199bd56b99f1cbc1d34ec0dd1d65",
+        "modules/models/executionprofile.go@2649f075adc20994c1442d863a965446a779d232",
+        "cmd/olivares/modelsgatewayprofiles.go@c3c9374431fd35ba17d96524903f7bf1566812a9",
+        "cmd/olivares/budgetgate.go@86d8b6e662497b5977c65b7402e4e1bd05f5012d",
+        "cmd/olivares/wire_models_noenterprise.go@0ce6f8c782d3ab4c7f9e529c493e69470d9dfe4a",
+        "modules/registry/constructors.gen.go@154106deb975725ad0f92ba1ed511c177f31acc7"
       ],
       "surfaces": [
         {
@@ -321,26 +337,28 @@
         "publication": "WEB /why-enterprise",
         "externalApplication": "Host or fleet administrator"
       },
-      "boundedProposition": "Render managed settings locally, validate and preview a policy document for the managed file of Claude Code, Codex, Grok Build, OpenCode or Gemini CLI without writing any host, or serve one configured settings document from the gateway for authenticated pull. Fleet publishing, the signed artifact, attested check-in and drift are Business; Community answers those routes with 501 and names Business. Per-host application is external and never assumed.",
+      "boundedProposition": "In Olivares AI Engineer and Business, render managed settings locally, validate and preview a policy document for the managed file of Claude Code, Codex, Grok Build, OpenCode or Antigravity (gemini-cli-settings surface) without writing any host, or serve one configured settings document from the gateway for authenticated pull. Olivares AI Community renders only the local PEP-hook file and does not carry managed policy authoring: every route under /v1/m/claude-policy, fleet reads included, answers 403 edition_required naming Engineer. Fleet publishing, the signed artifact, attested check-in and drift are Business. Per-host application is external and never assumed.",
       "conditions": [
         "The managed-settings connector declares a modeling-only boundary.",
-        "The CLI renders settings locally and labels that operation local.",
+        "The CLI renders the local PEP hook managed-settings file and labels that operation local; in a Community build, the Engineer policy flags (--no-hook, --otel-endpoint, --gateway-base-url) are hidden from help and refused with the edition exit code naming Olivares AI Engineer.",
         "Validate and dry-run write no host; without an observed-config source, dry-run says the effect was not diffed.",
-        "The Apps gateway serves one configured document to an authenticated bearer. A bearer that cannot be checked because the credential store is unreadable is answered 503, not 401."
+        "The Apps gateway serves one configured document to an authenticated bearer, and runs only with the inference proxy listener, which stays closed below Olivares AI Engineer. A bearer that cannot be checked because the credential store is unreadable is answered 503, not 401. A suspended account is answered 401, and an account that must change its password is answered 403."
       ],
       "unpromoted": [
         "Fleet rollout and rollback.",
-        "Per-host application: nothing in Community proves that an endpoint applied the settings.",
-        "Department instruction files: assigning instructions to a department is a Business capability, and this review did not establish a Community path to them."
+        "Per-host application: nothing in this source proves that an endpoint applied the settings.",
+        "Department instruction files: assigning instructions to a department is a Business capability, and this review did not establish a Community path to them.",
+        "Managed settings per department and the effective-settings read: both are Business capabilities and are not claimed."
       ],
       "controlRoutes": [
-        "connectors/managedsettings/delivery.go@0fced3eb80b48ef46788fb9aa6e491f1857c6834",
-        "cmd/olivares/cmd_managedsettings.go@50273781fb8bd388d3c048c391cf6c46fe457f27",
-        "cmd/olivares/cmd_agent.go@99c058862acaee917af883b2f3412610850bd978",
-        "cmd/olivares/cmd_claudepolicy.go@4ed7e1a12a4b142aa0f7f4707441140d9387dba8",
-        "modules/governance/claudepolicy.go@86132afb6099960474e3ae990118f39ccaf3d98d",
-        "modules/governance/claudepolicy_fleet_noenterprise.go@c1d270e2fd02ec38f8b1e46183ba26f615399616",
-        "cmd/olivares/appsgateway.go@fdcc77ec566f99d380d97d63c722e8cf4245339b"
+        "connectors/managedsettings/delivery.go@91af98a1f8cd6162173bc017b456ef709cda1523",
+        "cmd/olivares/cmd_managedsettings.go@b2db7abb5ab5eacb3fde77b665fe3e5c794c7c9d",
+        "cmd/olivares/cmd_agent.go@c95c27c5f786682df156dcf7a33af336cbf1a6fe",
+        "cmd/olivares/cmd_claudepolicy.go@042026886bdd4cb20cd4653c8d2550d40c54dfe8",
+        "modules/governance/claudepolicy.go@488105e4c76bb0d7b99e796d6e5f02845ca068e2",
+        "modules/governance/claudepolicy_fleet_noenterprise.go@9256208c49ef0bd6ae8c837f51df2a65292f3ced",
+        "cmd/olivares/appsgateway.go@aea59b58833e9d0187bf284fc50dc18c1bdd2c13",
+        "modules/governance/policy_console.go@e8d857d4562b81cd9464330821250ef91328e44f"
       ],
       "surfaces": [
         {
@@ -362,7 +380,8 @@
         "mutation": null
       },
       "gaps": [
-        "Defined tests describe local render, validate and dry-run, the Business refusal of fleet routes, and single-document gateway behavior, not host application; none was executed for this measurement. Until a real managed host adapter is covered by defined tests, copy must name render, preview and pull, never rollout."
+        "Defined tests describe local render, validate and dry-run, single-document gateway behavior, and development-tree fleet refusals, not host application; modules/governance/claudepolicy_community_test.go is placed in Engineer and does not ship in the Community export tree, and none of the tests was executed for this measurement. Until a real managed host adapter is covered by defined tests, copy must name render, preview and pull, never rollout.",
+        "The local PEP-hook render command (olivares agent managed-settings) runs in a Community build for the PEP hook while hiding and refusing the Engineer policy flags (--no-hook, --otel-endpoint, --gateway-base-url) with the edition exit code; full managed-policy authoring is placed in Olivares AI Engineer."
       ]
     },
     {
@@ -375,22 +394,23 @@
         "implementation": "HUB modules/access-map",
         "publication": "WEB /roadmap"
       },
-      "boundedProposition": "Build a read and write access inventory over observed and permitted access edges, with per-edge attribution tiers, drift and attack-path queries, each read audited. Historical replay and authority acceptance are separate and unmeasured here.",
+      "boundedProposition": "In Olivares AI Engineer and Business, build a read and write access inventory over observed and permitted access edges, with per-edge attribution tiers, drift and attack-path queries, each read audited. Olivares AI Community does not carry the access map and answers its routes with 403 edition_required naming Engineer. Historical replay and authority acceptance are separate and unmeasured here.",
       "conditions": [
-        "The access-map module exposes graph, neighbor, drift and attack-path queries. Its access-evidence reads are internal and publish no route.",
-        "Observed and permitted (declared grant) flags are distinct inputs, and drift reports unexpected accesses and unused grants separately."
+        "The access-map module exposes graph, neighbor, drift and attack-path queries. Its access-evidence reads are internal and publish no route. The graph, neighbor and attack-path reads need the administrator role; the drift read needs the editor role.",
+        "Observed and permitted (declared grant) flags are distinct inputs, and drift reports unexpected accesses and unused grants separately.",
+        "The access map is Olivares AI Engineer. The Community build holds its route namespace only."
       ],
       "unpromoted": [
         "Historical reconstruction and authority acceptance.",
         "Claim-level acceptance for the published roadmap sentence."
       ],
       "controlRoutes": [
-        "modules/access-map/module.go@fa76953fe00566b32afeb48495d2209727bf2f47",
-        "modules/access-map/api.go@caff7afb1adc585ae2e8efbd201d1cd907312610",
-        "modules/access-map/query.go@ecdaf63dd0249f4b27452765182d94ba664e9e60",
-        "modules/access-map/attackpath.go@37295a5a1ca6eb98da5a0ac60cba853ea59c557f",
-        "modules/access-map/reactor.go@d5498a8c52bc1e4fe439ac5bbc842bac0831b859",
-        "modules/access-map/evidence.go@55c3a4b73c3630daf8246d87d98e97c9ea499867"
+        "modules/access-map/module.go@be8ec001721c15c4ecd3268554ae48958e020e26",
+        "modules/access-map/api.go@9cd1619b85760341333e21437bd0901e5724562e",
+        "modules/access-map/query.go@d67fc45e938db4556d30b99ec76b72b4f0d89d84",
+        "modules/access-map/attackpath.go@d379aaa4111d68ef7637ada33aa304c101fc0949",
+        "modules/access-map/reactor.go@bd92364fe2c2dd445e1699ead612b01b3c849d43",
+        "modules/access-map/evidence.go@0011a980537baeb910cb6f01a8207132c72e18f5"
       ],
       "surfaces": [
         {
@@ -435,13 +455,14 @@
       "unpromoted": [
         "A ratified composition with managed-settings-delivery: the overlap is plausible and is not asserted here.",
         "Host-side policy constraints beyond the hook path.",
-        "Break-glass emergency access and agent identity federation."
+        "Break-glass emergency access and agent identity federation.",
+        "Stops scoped to one person, group, provider or node: these are Business, and the hook decision reads only the estate and agent stops."
       ],
       "controlRoutes": [
-        "cmd/olivares/claudehookpep.go@d82cec851869a2c3f01ac9c682200d730f0e4c28",
-        "modules/sessions/hookpep/claudehookpep.go@4306ff4d596aa035f53a4e633afa9e4b10136ffe",
-        "modules/governance/killswitch.go@0c3bd3405e647028f629085cfb83f8f6e5f4c037",
-        "modules/governance/approval_service.go@29c1cfc7ec5da6608a197b8bfa7a9d6da6dfaffb"
+        "cmd/olivares/claudehookpep.go@22221509f3c6a4f631d3d7eaea14ec6064712a39",
+        "modules/sessions/hookpep/claudehookpep.go@366be90574b71994e2add01b92d85a399713282e",
+        "modules/governance/killswitch.go@f906c1571ad3261e4197cc08c44c799ceb4d6355",
+        "modules/governance/approval_service.go@9085f678b1481cd596fca8b563bbaa22bb9acbe7"
       ],
       "surfaces": [
         {
@@ -477,21 +498,22 @@
         "implementation": "HUB modules/catalog",
         "publication": "WEB /roadmap"
       },
-      "boundedProposition": "Admit and sign MCP server, connector and model entries through a governed catalog, with admission-boundary component test sources. Approval requires a verified admission only for a tenant whose admission policy requires signing; without that policy, admission is recorded in observe mode. Provisioning an approved entry onto infrastructure is Business. Interoperability with every external server is not asserted.",
+      "boundedProposition": "In Olivares AI Business, admit and sign MCP server, connector and model entries through a governed catalog, with admission-boundary component test sources. Approval requires a verified admission only for a tenant whose admission policy requires signing; without that policy, admission is recorded in observe mode. Provisioning an approved entry onto infrastructure is Business. Olivares AI Community and Engineer do not carry the catalog. Interoperability with every external server is not asserted.",
       "conditions": [
         "Catalog admission covers MCP, connector and model entries in the measured sources.",
-        "Signing is a catalog-owned surface when a catalog signing key is configured. Catalog activation forwards to deployment, which Community refuses and names Business.",
-        "The per-tenant admission policy is absent by default, which is observe mode: an entry can then be approved without a verified admission."
+        "Signing is a catalog-owned surface when a catalog signing key is configured. Catalog activation forwards to deployment, which is Business. A build that does not carry the catalog refuses it and names Business; deployment answers 501 and names Business.",
+        "The per-tenant admission policy is absent by default, which is observe mode: an entry can then be approved without a verified admission.",
+        "The catalog is Olivares AI Business. The Community command for the catalog refuses, names Business and sends no request."
       ],
       "unpromoted": [
         "All-server interoperability and an executed version matrix against real counterparts."
       ],
       "controlRoutes": [
-        "modules/catalog/mcpadmission.go@9e6fa5105a13d00529bcd04fd3baae56060d2084",
-        "modules/catalog/entries.go@d225bc2dbf83ba0b4d773a068f1ee5e8cd5eb9c6",
-        "modules/catalog/sign.go@f4efdd45476f7746f1e3839ec16787ba9ffc5312",
-        "cmd/olivares/catalogdeploy.go@94795bf7dd8ac9752d8efe05d260645f31112112",
-        "modules/deploy/routes_noenterprise.go@984779366f2841dbedc0869129118cc2b3c38e9a"
+        "modules/catalog/mcpadmission.go@052ba7071222bcadde9f350d28acd007d55cb4dc",
+        "modules/catalog/entries.go@688169639fe927902e0496719d2bbf708246b94f",
+        "modules/catalog/sign.go@290db141afcca9f5efc7b04b8ac8b5f1916b7f66",
+        "cmd/olivares/catalogdeploy.go@b8f3d3beb0beec0147d49b85346b1685ca06c4a9",
+        "modules/deploy/routes_noenterprise.go@87192cc648693fbcaa47eb603b65a2376371450c"
       ],
       "surfaces": [
         {
@@ -519,20 +541,21 @@
     {
       "id": "roadmap-finops-cost-controls",
       "auditRef": "C6",
-      "title": "FinOps controls that can act",
+      "title": "FinOps limits that can act",
       "state": "implemented_unaccepted",
       "components": [],
       "owner": {
         "implementation": "HUB modules/finops, cmd/olivares budget gates",
         "publication": "WEB /roadmap"
       },
-      "boundedProposition": "Apply FinOps admission at composed production gates. In Community these gates enforce budgets stored before 1.0 while the FinOps module is on; Community can list and remove those budgets and refuses to create or change one. Reserve denies when the ledger cannot establish admission; enforcing exhausted budgets deny. The configured inference proxy reserves an estimate before forwarding, then commits observed cost or releases the hold. Legacy CheckBudget keeps its fail-open read-error behavior, and no composed gate calls it.",
+      "boundedProposition": "In a licensed build carrying FinOps, apply FinOps admission at composed production gates. Olivares AI Community does not carry the FinOps module: it keeps the FinOps tables, answers every route under /v1/m/finops/ with 501 naming Business, and wires no budget gate on session launches or MCP tasks. In the licensed build, Reserve denies when the ledger cannot establish admission; enforcing exhausted budgets deny. Per-person spend limits are Engineer and bind on session launch and the inference proxy whether or not FinOps runs; pooled budgets and group or organization limits are Business and bind while FinOps runs. The configured inference proxy reserves an estimate before forwarding, then commits observed cost or releases the hold. Legacy CheckBudget keeps its fail-open read-error behavior, and no composed gate calls it.",
       "conditions": [
-        "The in-process voice, evals, model-route, durable MCP task and session-launch gates call Reserve with the deny-on-unreachable posture. Their zero estimate evaluates admission without creating a monetary hold; an unbound evals gate allows until composition binds FinOps. Orchestration is a Business capability, and Community composes no orchestration budget gate.",
-        "The inference proxy is off on a new install. Once it is on, its budget gate is on by default and reserves a real estimate before forwarding. Finalization commits measured spend or releases the hold; settlement errors after the effect are logged and the hold expires, rather than undoing the completed effect.",
+        "The Community build constructs no FinOps module and opens no inference proxy listener. Every route under /v1/m/finops/ answers 501 naming Business through the registry placeholder while keeping the FinOps tables; session launches and MCP tasks run without a budget gate in Community.",
+        "In the licensed build, the session-launch gate and the MCP task gate call Reserve with the deny-on-unreachable posture; model routing, voice, evals and orchestration gates are compiled only in the licensed build and ask FinOps while FinOps runs. Their zero estimate evaluates admission without creating a monetary hold; an unbound evals gate allows until composition binds FinOps.",
+        "The inference proxy is an Engineer capability: a server below Engineer opens no proxy listener. The inference proxy is off on a new install. Once it is on, its budget gate is on by default and reserves a real estimate before forwarding. Finalization commits measured spend or releases the hold; settlement errors after the effect are logged and the hold expires, rather than undoing the completed effect.",
         "Legacy CheckBudget may return allow with a read error. Session-launch availability is configured separately: unset or invalid is fail-closed, only an explicit fail-open setting lets a launch proceed when the ledger is unreachable, and a definitive cap always denies. Reserve itself still uses the deny posture. The development Chat route declares a non-atomic, fail-open precheck assurance, not a qualified hard cap.",
         "Gate decisions carry provider-neutral references and money-free refusal reasons. Internal reservations and inference settlement carry the estimate and actual cost.",
-        "In Community, creating or updating a budget or a spend limit is refused with a Business edition answer; listing, reading and deleting a stored budget stay available."
+        "Per-person spend limits are Engineer and bind on session launch and the inference proxy whether or not FinOps runs. Pooled budgets, group budgets and organization limits are Business and bind only while FinOps runs."
       ],
       "unpromoted": [
         "A universal hard-cap guarantee across every actuation path, including configured session availability and development Chat execution.",
@@ -540,18 +563,21 @@
         "Budget authoring and team and project spend analysis: Business capabilities, not reviewed here."
       ],
       "controlRoutes": [
-        "cmd/olivares/budgetgate.go@8aafae8af725c75abf188044708168bacbafca0f",
-        "modules/finops/reservation.go@8204b4fa2e7e7a72bc4c7f356fe2b08b655e7d94",
-        "modules/finops/admission.go@e330ef7f5a5756e72f5d73bbffba17c6a27f99ee",
-        "modules/finops/admission_settle.go@7e59dfa5bb90d6e707117c1bcb2cd32c3bf4417e",
-        "modules/finops/budgets.go@08a3482caf117eeab6a36ca58aec51abbd539879",
-        "modules/finops/edition_noenterprise.go@28beaef4428a101037001a2f35d033aa44e4b3af",
-        "modules/finops/api.go@a158f1047746228d003115641b8e7fd551afa0ff",
-        "cmd/olivares/wire.go@22b56addc92d07a7ce6dbdddb4cb376a9ea00e97",
-        "cmd/olivares/internal/inferencepep/inferenceproxy.go@05e8fcb6135184131ff958c7b69a072ee66dcdf3",
-        "cmd/olivares/sessiongov.go@5d94e55ed13d7e53d903d3d6bb09d5a074dde056",
-        "cmd/olivares/mcpgateway.go@274e40ea0f7ffbb131e184820041f1392e07fb7c",
-        "cmd/olivares/modelsguardedtext.go@1010346692ef6e2da052845fa77303613ed0bc17"
+        "cmd/olivares/budgetgate.go@86d8b6e662497b5977c65b7402e4e1bd05f5012d",
+        "modules/finops/reservation.go@ebfb7f34a14eb8dafe0f896fe4367373b38cf8d0",
+        "modules/finops/admission.go@ca7bb3ae784d65911b85e7ee0ded0f151d9626d8",
+        "modules/finops/admission_settle.go@8e2c55cf28c52d9a9f3b1e87f5ecc2c565235e94",
+        "modules/finops/budgets.go@5265c1ee44c990049f1261c4f78ff8af39ed1cfb",
+        "modules/finops/edition_noenterprise.go@ddc3754a25d896ca0f96b2b25f44fdfca796ba5c",
+        "modules/finops/api.go@ed8e8a939e5fc618fa6ab5e3c061bdfb4b77031e",
+        "cmd/olivares/wire.go@ffe0d17c41901005e85b17e95253f4358a1d0ad8",
+        "cmd/olivares/internal/inferencepep/inferenceproxy.go@4131f1c05e93b1e1f32a735b53edc3508d1db81a",
+        "cmd/olivares/sessiongov.go@8302c46c4684812e9a8249fe59a9f78bd0d84fc6",
+        "cmd/olivares/mcpgateway.go@ef4377547d6293ef94e4ba86304663b84395ffbd",
+        "cmd/olivares/modelsguardedtext.go@03a17eac0d2b3c3bfe96d9e92c404b68bc03f37a",
+        "cmd/olivares/wire_finops_noenterprise.go@163c8bd4bec10838137ffe524dfaed658d622405",
+        "cmd/olivares/wire_inferenceproxy_noenterprise.go@ed9423fe4b65e1cabbf179504e89d14c5d77123f",
+        "modules/registry/constructors.gen.go@154106deb975725ad0f92ba1ed511c177f31acc7"
       ],
       "surfaces": [
         {
@@ -577,7 +603,7 @@
         "mutation": null
       },
       "gaps": [
-        "The composed Reserve and inference commit/release paths and the Community authoring refusal exist at the measured source. This source review supplies no executed claim-level reservation/settlement acceptance artifact."
+        "The composed Reserve and inference commit/release paths and the Community FinOps placeholder exist at the measured source. The FinOps module and the model-route, voice, evals and orchestration gates compile only in the licensed build. This source review supplies no executed claim-level reservation/settlement acceptance artifact."
       ]
     },
     {
@@ -590,19 +616,22 @@
         "implementation": "HUB modules/compliance",
         "publication": "WEB /roadmap"
       },
-      "boundedProposition": "Read and export, as JSON or CSV, the compliance evidence packages already stored; each package read and export is audited. Framework mapping, assessment, sealing and OSCAL export are Business and answer 501 in Community. Mapping to a framework is not certification against it.",
+      "boundedProposition": "Compliance is an Olivares AI Business capability. Olivares AI Community does not carry the compliance module: it keeps the compliance tables, enforces stored legal holds and replays erasure tombstones on restore, and answers every route under /v1/m/compliance/ with 501 business_required naming Olivares AI Business. In a build carrying the compliance module, read and export, as JSON or CSV, the compliance evidence packages already stored; each package read and export is audited, while framework mapping, assessment, sealing and OSCAL export are Business and answer 501 without the enterprise overlay. Mapping to a framework is not certification against it.",
       "conditions": [
-        "Stored evidence reads and exports are owned by the compliance module in the measured sources. Mapping to a framework is not certification.",
-        "Community holds no framework catalog and refuses framework views, sealing and OSCAL export, naming Business."
+        "The compliance module is placed in Olivares AI Business and withheld from the Community build. A Community server registers the compliance tables through the registry placeholder, answers /v1/m/compliance/ with 501 business_required naming Olivares AI Business, enforces stored legal holds and erasure tombstones through the shared compliance schema helpers, and warns on start about stored purge schedules without running a sweep.",
+        "In a build carrying the compliance module, stored evidence reads and JSON or CSV exports are audited. Without the enterprise overlay, framework views, assessment, sealing and OSCAL export answer 501 naming Business. Mapping to a framework is not certification."
       ],
       "unpromoted": [
         "Certification or conformance against any named framework.",
-        "Historical reconstruction with integrity, provenance, completeness and semantic replay separated."
+        "Historical reconstruction with integrity, provenance, completeness and semantic replay separated.",
+        "Business framework assessment, sealing, OSCAL export and retention sweeps: Business capabilities, not reviewed here."
       ],
       "controlRoutes": [
-        "modules/compliance/evidence.go@507a30277f312e6000381cc1af7fa5043955608a",
-        "modules/compliance/views_noenterprise.go@837f7503be76aef75934387efe565e6b29fad5d5",
-        "modules/compliance/compliance.go@6f9971e6bc07da0d2dd4c1ebf92809abf7c88457"
+        "modules/compliance/evidence.go@85dc414fe69f376a049d101e0ad1f75b80a65103",
+        "modules/compliance/views_noenterprise.go@d7ec22dd706e53e533c06ef010fce08d9f73e6c7",
+        "modules/compliance/compliance.go@8d77acc19e5024a9aeac2ffce22aa0492dc72753",
+        "cmd/olivares/wire_compliance_noenterprise.go@c07d9feae94b3ad957f430a2d84325779c5dcb87",
+        "modules/registry/constructors.gen.go@154106deb975725ad0f92ba1ed511c177f31acc7"
       ],
       "surfaces": [
         {
@@ -629,7 +658,7 @@
     {
       "id": "roadmap-kill-switch",
       "auditRef": "C6",
-      "title": "Kill-switch deny gate with dual control",
+      "title": "Kill-switch deny gate that needs two people",
       "state": "implemented_unaccepted",
       "components": [],
       "owner": {
@@ -638,25 +667,28 @@
       },
       "boundedProposition": "Stop agent activity through governed stop gates. On each surface the operator configures, the hook enforcement point, the inference proxy, the MCP gateway forward and the session launch gate refuse when stop state cannot be read. An estate-wide stop also cancels the pending approvals that sessions filed for their own work. Lifting a stop takes a fresh approval by two distinct people, which an approval policy cannot lower. The circuit breaker is a Business runtime-security capability: Community links no breaker, so its gate never denies, and a Community server refuses to start with the breaker switched on.",
       "conditions": [
-        "The enforcement points fail closed on a stop-state read error; event delivery instead parks non-governance deliveries so approvals and findings still flow.",
+        "The enforcement points fail closed on a stop-state read error; event delivery instead parks non-governance deliveries so approvals and findings still flow. The emergency stop and its two-person re-enable are in every edition. The inference proxy, which also enforces it, opens from Engineer.",
         "Re-enable is a two-step request: the first call opens a critical approval, and the stop lifts only once at least two distinct human approvers are re-counted in the same transaction that spends the approval; an unreviewed prior incident of the same scope blocks a further re-enable and leaves the approval unspent, and there is no break-glass path around it.",
-        "An estate-wide stop cancels every pending approval a session filed for its own work, and keeps the pending approvals of governance actions: non-human identity credentials, security posture and compliance attestations. An agent-scoped stop cancels only the actuation approvals of that agent.",
+        "An estate-wide stop cancels every pending approval a session filed for its own work, and keeps the pending approvals of governance actions: non-human identity credentials, security posture and compliance attestations. An agent-scoped stop cancels only the actuation approvals of that agent. A stop scoped to one person, group, provider or node is a Business capability: a Community server refuses it with 403 edition_required naming Business, and such a stop cancels no approval.",
         "The olivares governance killswitch commands report and list stop state and are read-only. The Security screen of olivares ui can engage an estate-wide stop behind a reason and a typed word; re-enable and review are separate governed API calls."
       ],
       "unpromoted": [
         "Claim-level acceptance of the stop and two-person re-enable journey: tests present in source are not an execution receipt.",
         "Circuit-breaker behavior with a Business engine, including its read-error posture, is not reviewed here.",
-        "Host-wide enforcement: a surface that is not configured consults no stop state."
+        "Host-wide enforcement: a surface that is not configured consults no stop state.",
+        "Stops scoped to a person, group, provider or node: Business, not reviewed here."
       ],
       "controlRoutes": [
-        "cmd/olivares/killswitchgate.go@908d6628115e0f7d6538286b8c2646167aaa99b1",
-        "modules/sessions/hookpep/claudehookpep.go@4306ff4d596aa035f53a4e633afa9e4b10136ffe",
-        "modules/governance/killswitch.go@0c3bd3405e647028f629085cfb83f8f6e5f4c037",
-        "cmd/olivares/wire.go@22b56addc92d07a7ce6dbdddb4cb376a9ea00e97",
-        "cmd/olivares/sessiongov.go@5d94e55ed13d7e53d903d3d6bb09d5a074dde056",
-        "cmd/olivares/internal/inferencepep/inferenceproxy.go@05e8fcb6135184131ff958c7b69a072ee66dcdf3",
-        "cmd/olivares/cmd_governance.go@24670761475c90522bf9719923b1c3e05c6b52c7",
-        "cmd/olivares/cmd_ui_security.go@9b835daa924249b3249384dd37f1638ab9e78152"
+        "cmd/olivares/killswitchgate.go@5f51cd9aff2865b42372df195b9eb670bc26572b",
+        "modules/sessions/hookpep/claudehookpep.go@366be90574b71994e2add01b92d85a399713282e",
+        "modules/governance/killswitch.go@f906c1571ad3261e4197cc08c44c799ceb4d6355",
+        "cmd/olivares/wire.go@ffe0d17c41901005e85b17e95253f4358a1d0ad8",
+        "cmd/olivares/sessiongov.go@8302c46c4684812e9a8249fe59a9f78bd0d84fc6",
+        "cmd/olivares/internal/inferencepep/inferenceproxy.go@4131f1c05e93b1e1f32a735b53edc3508d1db81a",
+        "cmd/olivares/cmd_governance.go@56b3d13ed7d2d23880e0178d5f1b1134b9a0e13b",
+        "cmd/olivares/cmd_ui_security.go@8293002b2e99a2b2b092894996ac48d637bbf08f",
+        "cmd/olivares/wire_circuitbreaker_noenterprise.go@7a1632bee6960882add17f20c9355604652997e3",
+        "cmd/olivares/wire_noenterprise.go@a10b27f978a52e12e968ff33690f9b8ab7c9457a"
       ],
       "surfaces": [
         {
@@ -683,14 +715,14 @@
     {
       "id": "roadmap-self-hosted",
       "auditRef": "C6",
-      "title": "Self-hosted control plane",
+      "title": "Self-hosted server",
       "state": "implemented_unaccepted",
       "components": [],
       "owner": {
         "implementation": "cmd/olivares",
         "publication": "WEB /roadmap"
       },
-      "boundedProposition": "Run the Community control plane on infrastructure the operator owns. Kubernetes fleet management requires Business. The supported deployment and recovery matrix is not qualified by code inventory.",
+      "boundedProposition": "Run Olivares AI Community on infrastructure the operator owns. Kubernetes fleet management requires Business. The supported deployment and recovery matrix is not qualified by code inventory.",
       "conditions": [
         "A self-hosted boot and licensing path exists in the command tree, and the license is persisted and displayed without gating Community features. A Community server refuses to serve when its environment or activation manifest configures a Business capability, or when that manifest exists and cannot be read. The Community source holds no Kubernetes operator or Helm chart; they are distributed with Business."
       ],
@@ -699,8 +731,10 @@
         "Any qualified deployment or recovery matrix."
       ],
       "controlRoutes": [
-        "cmd/olivares/boot.go@9767018b618c8b11bd1a739cb7055797c26e90b1",
-        "cmd/olivares/license_service.go@015184ab70b9524325d0fa580916d287bf282c22"
+        "cmd/olivares/boot.go@7b96e4238c635970bfe44eba07b0b2cd72e91d8f",
+        "cmd/olivares/license_service.go@41f9eee695537ee3de152b15df2e81e2b37212c8",
+        "cmd/olivares/wire.go@ffe0d17c41901005e85b17e95253f4358a1d0ad8",
+        "cmd/olivares/custody.go@859598c07545bae82fd3b10637f7432efa8a15c3"
       ],
       "surfaces": [
         {

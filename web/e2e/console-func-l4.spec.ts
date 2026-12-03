@@ -1,16 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { readConsolePreferences } from './console-preferences'
 import { Buffer } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from './demo-estate'
 import {
   browserSessionHeaders,
   journeyShellLink,
   type BrowserSession,
 } from './browser-session'
 import { assertSessionAccepted } from './live-session'
+import { businessPlacement, expectBusinessAnswer } from './served-edition'
 
 // Functional tranche L4 runs against the same disposable, genuinely seeded engine as
 // demo-graph.spec.ts. Responses are observed, never fulfilled by Playwright.
@@ -74,27 +75,47 @@ async function loginDemo(page: Page): Promise<BrowserSession> {
   return body
 }
 
+/**
+ * The demo estate's identities, as this build has them. The access map materializes the three
+ * from the seeded observations, and it is Engineer's (EDITIONS M1). The identity inventory is
+ * read in every edition (M4), but nothing in Community fills it: its fill is a directory's
+ * (Business) and no route writes an identity by hand. So a build that serves the map has the
+ * three, and a Community build without that license answers the read with an empty roster.
+ */
 async function waitForDemoRoster(
   page: Page,
   session: BrowserSession,
-): Promise<void> {
+): Promise<string[]> {
+  const map = await page.request.get('/v1/m/accessmap/graph?limit=1', {
+    headers: authHeaders(session),
+  })
+  const mapped = map.status() === 200
+  if (!mapped) {
+    expect(map.status(), await map.text()).toBe(403)
+    expect(
+      ((await map.json()) as { error?: { code?: string } }).error?.code,
+    ).toBe('edition_required')
+  }
+  const expected = mapped ? ['app_role', 'etl_role', 'svc_pool'] : []
   await expect
     .poll(
       async () => {
         const response = await page.request.get('/v1/m/governance/identities', {
           headers: authHeaders(session),
         })
-        if (!response.ok()) return []
+        if (!response.ok()) return `HTTP ${response.status()}`
         const body = (await response.json()) as ListBody<IdentityItem>
         return body.items.map((item) => item.ref).sort()
       },
       {
-        message:
-          'the real demo source must materialize its three stable identities',
+        message: mapped
+          ? 'the real demo source must materialize its three stable identities'
+          : 'a build without the access map reads an empty identity inventory',
         timeout: 15_000,
       },
     )
-    .toEqual(['app_role', 'etl_role', 'svc_pool'])
+    .toEqual(expected)
+  return expected
 }
 
 async function expectGridCardinality(
@@ -118,6 +139,40 @@ async function expectGridCardinality(
       .locator(`[id="${statusId}"]`)
       .getByText(emptyTitle, { exact: true }),
   ).toBeVisible()
+}
+
+/** From the roster's shared service account to its place on the access map, as a person walks it. */
+async function walkPoolToTheMap(page: Page, grid: Locator): Promise<void> {
+  const rosterSearch = page.getByPlaceholder('Search identities…')
+  await rosterSearch.fill('svc_pool')
+  const poolRow = grid.getByRole('row').filter({ hasText: 'svc_pool' })
+  await expect(poolRow).toHaveCount(1)
+  await expectGridCardinality(grid, 1, 'No identities found')
+  await poolRow.click()
+  await expect(page.getByRole('dialog')).toContainText('svc_pool')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await poolRow.click()
+  const graphRead = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      response.request().method() === 'GET' &&
+      url.pathname === '/v1/m/accessmap/graph'
+    )
+  })
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'View in access map' })
+    .click()
+  expect((await graphRead).status()).toBe(200)
+  await page.waitForURL('**/access-map?focus=svc_pool')
+  expect([...new URL(page.url()).searchParams.entries()]).toEqual([
+    ['focus', 'svc_pool'],
+  ])
+  await expect(page.getByLabel('Search origin, resource, tool…')).toHaveValue(
+    'svc_pool',
+  )
 }
 
 test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
@@ -146,7 +201,7 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     )
   })
 
-  test('identity tabs, redirect checker, inventory and passkey draft have real effects', async ({
+  test('sign-in sections, redirect checker, inventory and passkey draft have real effects', async ({
     page,
   }) => {
     const session = await loginDemo(page)
@@ -160,44 +215,67 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     })
     expect([200, 501]).toContain(identity.status())
     if (edition === 'community') expect(identity.status()).toBe(200)
-    await waitForDemoRoster(page, session)
+    const demoIdentities = await waitForDemoRoster(page, session)
 
-    const ssoRead = page.waitForResponse((response) => {
-      const url = new URL(response.url())
-      return (
-        response.request().method() === 'GET' &&
-        url.pathname === '/v1/m/identity/sso'
+    // Single sign-on is a section of Settings › Sign-in (People is one page), and it is
+    // Olivares AI Business's (EDITIONS I4): a build that serves it reads the provider and
+    // checks a redirect URI; any other names the edition there and reads nothing.
+    const business =
+      (await businessPlacement(page.request, authHeaders(session))) ===
+      'licensed'
+    let ssoGets = 0
+    const countSso = (request: { method(): string; url(): string }) => {
+      if (
+        request.method() === 'GET' &&
+        new URL(request.url()).pathname === '/v1/m/identity/sso'
       )
-    })
-    await page.goto('/identity?tab=federation')
-    const ssoResponse = await ssoRead
-    expect(ssoResponse.status()).toBe(200)
-    const sso = (await ssoResponse.json()) as { redirect_uri?: string }
-    expect(sso.redirect_uri).toBeTruthy()
-
-    const redirect = page.getByLabel('Check your IdP redirect URI')
-    await redirect.fill(`${sso.redirect_uri}/wrong`)
-    await expect(redirect).toHaveAttribute('aria-invalid', 'true')
-    await expect(
-      page.getByRole('status').filter({ hasText: 'Does not match exactly.' }),
-    ).toBeVisible()
-    await redirect.fill(sso.redirect_uri!)
-    await expect(redirect).toHaveAttribute('aria-invalid', 'false')
-    await expect(
-      page.getByRole('status').filter({ hasText: 'Exact match' }),
-    ).toBeVisible()
-
-    const selectTab = async (name: string, key: string): Promise<void> => {
-      const trigger = page.getByRole('tab', { name, exact: true })
-      await trigger.click()
-      await expect(trigger).toHaveAttribute('aria-selected', 'true')
-      await expect
-        .poll(() => new URL(page.url()).searchParams.get('tab'))
-        .toBe(key)
-      const panelId = await trigger.getAttribute('aria-controls')
-      expect(panelId).toBeTruthy()
-      await expect(page.locator(`[id="${panelId}"]`)).toBeVisible()
+        ssoGets += 1
     }
+    page.on('request', countSso)
+    const ssoRead = business
+      ? page.waitForResponse((response) => {
+          const url = new URL(response.url())
+          return (
+            response.request().method() === 'GET' &&
+            url.pathname === '/v1/m/identity/sso'
+          )
+        })
+      : null
+    await page.goto('/settings?section=signIn#single-sign-on')
+    if (ssoRead) {
+      const ssoResponse = await ssoRead
+      expect(ssoResponse.status()).toBe(200)
+      const sso = (await ssoResponse.json()) as { redirect_uri?: string }
+      expect(sso.redirect_uri).toBeTruthy()
+
+      const redirect = page.getByLabel('Check your IdP redirect URI')
+      await redirect.fill(`${sso.redirect_uri}/wrong`)
+      await expect(redirect).toHaveAttribute('aria-invalid', 'true')
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Does not match exactly.' }),
+      ).toBeVisible()
+      await redirect.fill(sso.redirect_uri!)
+      await expect(redirect).toHaveAttribute('aria-invalid', 'false')
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Exact match' }),
+      ).toBeVisible()
+    } else {
+      await expect(
+        page
+          .locator('#single-sign-on')
+          .getByText(/is part of Olivares AI Business\./)
+          .first(),
+      ).toBeVisible()
+      // The page's reads are done (nothing of it is still loading): a read of single
+      // sign-on would have been asked by now.
+      await expect(
+        page.locator('#main-content [aria-busy="true"]'),
+      ).toHaveCount(0)
+      expect(ssoGets, 'a build without single sign-on never asks for it').toBe(
+        0,
+      )
+    }
+    page.off('request', countSso)
 
     const rosterRead = page.waitForResponse((response) => {
       const url = new URL(response.url())
@@ -206,64 +284,34 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
         url.pathname === '/v1/m/governance/identities'
       )
     })
-    await selectTab('Identity inventory', 'inventory')
+    // The identity inventory is Security › Identities' roster.
+    await page.goto('/identities')
     const rosterResponse = await rosterRead
     expect(rosterResponse.status()).toBe(200)
     const roster = (await rosterResponse.json()) as ListBody<IdentityItem>
-    expect(roster.items.map((item) => item.ref).sort()).toEqual([
-      'app_role',
-      'etl_role',
-      'svc_pool',
-    ])
+    expect(roster.items.map((item) => item.ref).sort()).toEqual(demoIdentities)
     const grid = page.getByRole('grid', {
       name: 'Non-human and human identities',
     })
-    await expectGridCardinality(
-      grid,
-      roster.items.length,
-      'No identities found',
-    )
+    // An unfiltered empty roster says so in its own words; the filtered one below says
+    // none matched.
+    await expectGridCardinality(grid, roster.items.length, 'No identities yet')
+    // Without the access map nothing reaches an identity's place on it: the roster is empty,
+    // and the walk from an identity to the map below belongs to the builds that fill it.
+    if (demoIdentities.length > 0) await walkPoolToTheMap(page, grid)
 
-    const rosterSearch = page.getByPlaceholder('Search identities…')
-    await rosterSearch.fill('svc_pool')
-    const poolRow = grid.getByRole('row').filter({ hasText: 'svc_pool' })
-    await expect(poolRow).toHaveCount(1)
-    await expectGridCardinality(grid, 1, 'No identities found')
-    await poolRow.click()
-    await expect(page.getByRole('dialog')).toContainText('svc_pool')
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Close' })
-      .click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-
-    await poolRow.click()
-    const graphRead = page.waitForResponse((response) => {
-      const url = new URL(response.url())
-      return (
-        response.request().method() === 'GET' &&
-        url.pathname === '/v1/m/accessmap/graph'
-      )
-    })
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: 'View in access map' })
-      .click()
-    expect((await graphRead).status()).toBe(200)
-    await page.waitForURL('**/access-map?focus=svc_pool')
-    expect([...new URL(page.url()).searchParams.entries()]).toEqual([
-      ['focus', 'svc_pool'],
-    ])
-    await expect(page.getByLabel('Search origin, resource, tool…')).toHaveValue(
-      'svc_pool',
-    )
-
-    await page.goto('/identity?tab=inventory')
-    await selectTab('Single sign-on', 'federation')
+    await page.goto('/settings?section=signIn#single-sign-on')
+    // The section's heading; a build that serves single sign-on also draws its set-up.
     await expect(
-      page.getByRole('heading', { name: 'Single sign-on (OIDC / SAML)' }),
+      page.getByRole('heading', { name: 'Single sign-on', exact: true }),
     ).toBeVisible()
+    if (business)
+      await expect(
+        page.getByRole('heading', { name: 'Single sign-on (OIDC / SAML)' }),
+      ).toBeVisible()
 
+    // People is one page: a Community build draws no tab strip on it.
+    await page.goto('/identity')
     if (edition === 'community') {
       for (const name of [
         'NHI lifecycle',
@@ -276,41 +324,73 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
       }
     }
 
-    const mcpRead = page.waitForResponse((response) => {
-      const url = new URL(response.url())
-      return (
-        response.request().method() === 'GET' &&
-        url.pathname === '/v1/m/security/findings' &&
-        url.searchParams.get('kind') === 'mcp_auth'
-      )
-    })
-    await selectTab('MCP auth', 'mcp')
-    const mcpResponse = await mcpRead
-    expect(mcpResponse.status()).toBe(200)
-    const mcpFindings = (await mcpResponse.json()) as ListBody<{ id: string }>
-    await expect(
-      page.getByRole('heading', {
-        name: 'MCP authorization',
-        exact: true,
-      }),
-    ).toBeVisible()
-    if (mcpFindings.items.length === 0) {
-      await expect(
-        page.getByText('No MCP authorization findings', { exact: true }),
-      ).toBeVisible()
+    // Tool sign-in sits beside the MCP servers. Its MCP authorization findings are the
+    // security module's (R5, Engineer): a Community console draws no panel for them and asks
+    // the engine nothing (identity-mcp-auth.tsx, through its edition slot).
+    if (edition === 'community') {
+      let mcpGets = 0
+      const countMcp = (request: { method(): string; url(): string }) => {
+        const url = new URL(request.url())
+        if (
+          request.method() === 'GET' &&
+          url.pathname === '/v1/m/security/findings'
+        )
+          mcpGets += 1
+      }
+      page.on('request', countMcp)
+      try {
+        await page.goto('/capabilities?tab=servers#tool-sign-in')
+        await expect(page.locator('#main-content')).toBeVisible()
+        // The page's reads are done (nothing of it is still loading): a read of the
+        // findings would have been asked by now.
+        await expect(
+          page.locator('#main-content [aria-busy="true"]'),
+        ).toHaveCount(0)
+        expect(mcpGets).toBe(0)
+        await expect(
+          page.getByRole('heading', { name: 'MCP authorization', exact: true }),
+        ).toHaveCount(0)
+      } finally {
+        page.off('request', countMcp)
+      }
     } else {
+      const mcpRead = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.request().method() === 'GET' &&
+          url.pathname === '/v1/m/security/findings' &&
+          url.searchParams.get('kind') === 'mcp_auth'
+        )
+      })
+      await page.goto('/capabilities?tab=servers#tool-sign-in')
+      const mcpResponse = await mcpRead
+      expect(mcpResponse.status()).toBe(200)
+      const mcpFindings: ListBody<{ id: string }> = await mcpResponse.json()
       await expect(
-        page
-          .getByRole('list', { name: 'MCP authorization' })
-          .getByRole('listitem'),
-      ).toHaveCount(mcpFindings.items.length)
+        page.getByRole('heading', {
+          name: 'MCP authorization',
+          exact: true,
+        }),
+      ).toBeVisible()
+      if (mcpFindings.items.length === 0) {
+        await expect(
+          page.getByText('No MCP authorization findings', { exact: true }),
+        ).toBeVisible()
+      } else {
+        await expect(
+          page
+            .getByRole('list', { name: 'MCP authorization' })
+            .getByRole('listitem'),
+        ).toHaveCount(mcpFindings.items.length)
+      }
     }
 
     const credentialsRead = page.waitForResponse((response) => {
       const url = new URL(response.url())
       return url.pathname === '/v1/auth/webauthn/credentials'
     })
-    await selectTab('Privileged login', 'login')
+    // Privileged login is a section of Settings › Sign-in.
+    await page.goto('/settings?section=signIn#privileged-login')
     expect((await credentialsRead).status()).toBe(200)
     await expect(
       page.getByRole('heading', { name: 'Session assurance' }),
@@ -335,7 +415,13 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     const register = registerDialog.getByRole('button', {
       name: 'Register passkey',
     })
-    // An empty draft uses the device name; cancelling must still send no registration.
+    // A session signed in with a password alone registers a passkey only with that password
+    // proven (core/auth/password_confirm.go): the dialog asks for it, and Register waits for it.
+    const passwordBox = registerDialog.getByLabel('Your password')
+    await expect(passwordBox).toBeVisible()
+    await expect(register).toBeDisabled()
+    await passwordBox.fill(DEMO_PASSWORD)
+    // An empty name is the device's; cancelling must still send no registration.
     await expect(register).toBeEnabled()
     await registerDialog.getByLabel('Passkey name').fill('L4 disposable key')
     await expect(register).toBeEnabled()
@@ -352,7 +438,7 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     page,
   }) => {
     const session = await loginDemo(page)
-    await waitForDemoRoster(page, session)
+    const demoIdentities = await waitForDemoRoster(page, session)
 
     let failedGets = 0
     await page.route('**/v1/m/governance/identities**', async (route) => {
@@ -369,7 +455,7 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
       }
       await route.continue()
     })
-    await page.goto('/identity?tab=inventory')
+    await page.goto('/identities')
     const alert = page.getByRole('alert')
     await expect(alert).toBeVisible()
     const recovered = page.waitForResponse((response) => {
@@ -378,9 +464,13 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     })
     await alert.getByRole('button', { name: 'Retry' }).click()
     expect((await recovered).status()).toBe(200)
-    await expect(
-      page.getByRole('grid', { name: 'Non-human and human identities' }),
-    ).toContainText('svc_pool')
+    const grid = page.getByRole('grid', {
+      name: 'Non-human and human identities',
+    })
+    // Live data after the retry: the three identities where the build fills the inventory,
+    // its empty state where nothing does.
+    if (demoIdentities.length > 0) await expect(grid).toContainText('svc_pool')
+    else await expectGridCardinality(grid, 0, 'No identities yet')
     expect(failedGets).toBe(1)
     await page.unroute('**/v1/m/governance/identities**')
   })
@@ -406,7 +496,9 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     )
 
     await page.locator('#language').click()
+    // language-data-begin: the Spanish endonym of the language option
     await page.getByRole('option', { name: 'Español', exact: true }).click()
+    // language-data-end
     await expect(page.locator('html')).toHaveAttribute('lang', 'es')
     await expect(
       page.getByRole('heading', { name: 'General', exact: true }),
@@ -425,16 +517,28 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     await page.screenshot({ path: 'playwright-report/l4-settings-es-dark.png' })
   })
 
-  test('recording is a Business feature: Community refuses every route with business_required', async ({
+  test('recording is a Business feature: Community refuses it with business_required, Business serves its notice', async ({
     page,
   }) => {
     const session = await loginDemo(page)
-    const refused = await page.request.get('/v1/m/recording/notice', {
-      headers: authHeaders(session),
+    const headers = authHeaders(session)
+    const placement = await businessPlacement(page.request, headers)
+    const notice = await page.request.get('/v1/m/recording/notice', {
+      headers,
     })
-    expect(refused.status()).toBe(501)
-    const body = (await refused.json()) as { error?: { code?: string } }
-    expect(body.error?.code).toBe('business_required')
+    await expectBusinessAnswer(notice, placement)
+    if (placement === 'licensed') {
+      // The notice a person reads before a recorded session: what is recorded, and how
+      // consent is asked. Break-glass access is recorded whatever the policy says.
+      const body = (await notice.json()) as {
+        recorded_namespaces?: unknown
+        breakglass_always?: boolean
+        consent_mode?: string
+      }
+      expect(Array.isArray(body.recorded_namespaces)).toBe(true)
+      expect(body.breakglass_always).toBe(true)
+      expect(['notice', 'required']).toContain(body.consent_mode)
+    }
   })
 
   test('audit filters, evidence controls and export reflect the live ledger', async ({
@@ -442,12 +546,14 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
   }) => {
     const session = await loginDemo(page)
 
-    // Generate a tenant event through a real self-audited module read.
-    const ssoRead = page.waitForResponse((response) => {
-      return new URL(response.url()).pathname === '/v1/m/identity/sso'
+    // Generate a tenant event through a real self-audited module read: the directory groups',
+    // which every edition serves and records (governance.group.list). That entry is the
+    // witness below: the newest entry of the ledger is whatever the engine recorded last
+    // (an authorization decision, on today's engine), not something this case made.
+    const audited = await page.request.get('/v1/m/governance/groups', {
+      headers: authHeaders(session),
     })
-    await page.goto('/identity?tab=federation')
-    expect((await ssoRead).status()).toBe(200)
+    expect(audited.status(), await audited.text()).toBe(200)
 
     const initialRead = page.waitForResponse((response) => {
       const url = new URL(response.url())
@@ -462,7 +568,10 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     expect(initialResponse.status()).toBe(200)
     const initial = (await initialResponse.json()) as ListBody<AuditItem>
     expect(initial.items.length).toBeGreaterThan(0)
-    const witness = initial.items[0]!
+    const witness = initial.items.find(
+      (item) => item.action === 'governance.group.list',
+    )!
+    expect(witness, 'the read this case made is in the ledger').toBeDefined()
     const displayedInt = new Intl.NumberFormat(
       (await page.locator('html').getAttribute('lang')) ?? 'en',
       { maximumFractionDigits: 0 },
@@ -617,9 +726,10 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     })
     expect(info.status()).toBe(200)
     const { edition } = (await info.json()) as { edition: string }
+    // Verifying the record is every edition's (EDITIONS A2): the tenant ledger offers it.
     await expect(
       page.getByRole('button', { name: 'Verify chain' }),
-    ).toHaveCount(edition === 'community' ? 0 : 1)
+    ).toHaveCount(1)
 
     // Opening an entry projects the already-read DTO: its next entry is in the window
     // the list read, so the entry costs no read of its own.
@@ -774,11 +884,12 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
       .toBe(false)
     await expect(witnessRow).toHaveCount(1)
 
-    // A key the API has no filter for is refused out loud and asks nothing.
-    await query.fill('tool:codex')
+    // A key the API has no filter for is refused out loud and asks nothing. (`tool:` and
+    // `folder:` became filters, df30db73f8: `status:` is the parser's own example.)
+    await query.fill('status:done')
     await query.press('Enter')
     await expect(page.getByRole('alert')).toContainText(
-      'tool:codex is not a ledger filter',
+      'status:done is not a ledger filter',
     )
     await query.fill('')
 
@@ -786,12 +897,15 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
       await expect(
         page.getByRole('button', { name: 'Export', exact: true }),
       ).toHaveCount(0)
-      for (const route of ['/v1/audit/verify', '/v1/audit/export']) {
-        const refused = await page.request.get(route, {
-          headers: authHeaders(session),
-        })
-        expect(refused.status()).toBe(501)
-      }
+      // The export is Business's; verifying the record is every edition's (A2).
+      const exported = await page.request.get('/v1/audit/export', {
+        headers: authHeaders(session),
+      })
+      expect(exported.status()).toBe(501)
+      const verified = await page.request.get('/v1/audit/verify', {
+        headers: authHeaders(session),
+      })
+      expect(verified.status()).toBe(200)
       await page.screenshot({
         path: 'playwright-report/l4-audit-community.png',
       })

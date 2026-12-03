@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -20,14 +20,14 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { currentControlFence } from '@/features/agentops/work-fence'
 import {
   profileLabel,
   type HandoffRunResult,
   type RunDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { governanceKeys } from '@/features/governance/api'
 import { useAuth } from '@/lib/auth/context'
@@ -119,15 +119,21 @@ export function MoveSessionDialog({
   const move = useMutation({
     // A session that is still running (one a limit stopped answering) is stopped first:
     // the engine moves only a stopped session.
-    mutationFn: async () => {
+    // `tenant` is the one the move was confirmed in: the stop and the move go
+    // there.
+    mutationFn: async (tenant: string | null) => {
       if (isLiveRun(run)) {
-        await agentOpsApi.stop(run.run_ref, await currentControlFence(run))
+        await agentOpsApi.stop(
+          run.run_ref,
+          await currentControlFence(run, { tenant }),
+          { tenant },
+        )
         void qc.invalidateQueries({
           queryKey: governanceKeys.approvals(activeTenant),
         })
         stopped.current = true
       }
-      return agentOpsApi.move(run.run_ref, chosen)
+      return agentOpsApi.move(run.run_ref, chosen, { tenant })
     },
     onSuccess: () => {
       toast.success(
@@ -146,11 +152,12 @@ export function MoveSessionDialog({
   const handoff = useMutation({
     // The text on screen is what is sent: the engine would regenerate it otherwise,
     // and a person who read one version would start from another.
-    mutationFn: () =>
-      agentOpsApi.handoff(run.run_ref, {
-        provider_profile_ref: chosen,
-        summary,
-      }),
+    mutationFn: (tenant: string | null) =>
+      agentOpsApi.handoff(
+        run.run_ref,
+        { provider_profile_ref: chosen, summary },
+        { tenant },
+      ),
     onSuccess: (started) => {
       void qc.invalidateQueries({
         queryKey: governanceKeys.approvals(activeTenant),
@@ -230,7 +237,11 @@ export function MoveSessionDialog({
         summaryEmpty
       }
       pending={pending}
-      onConfirm={() => (mode === 'move' ? move.mutate() : handoff.mutate())}
+      onConfirm={() =>
+        mode === 'move'
+          ? move.mutate(activeTenant)
+          : handoff.mutate(activeTenant)
+      }
     >
       <div className="flex flex-col gap-3">
         {movable && (

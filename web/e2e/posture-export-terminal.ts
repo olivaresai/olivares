@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { readFileSync } from 'node:fs'
@@ -6,24 +6,24 @@ import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 
 /**
- * El oráculo terminal de una exportación de postura, extraído de la escena `posture-export` de
- * `docs-captures.spec.ts` para poder probarlo. Un único helper compartido por escena y banco.
+ * The terminal oracle of a posture export, extracted from the `posture-export` scene of
+ * `docs-captures.spec.ts` so it can be tested. A single helper shared by scene and bench.
  *
- * Los tres finales NO son intercambiables: el éxito deja continuar, el fallo levanta un error que
- * lo nombra y la ausencia de terminal levanta otro. Ninguno es «hacer la foto de todos modos».
+ * The three endings are NOT interchangeable: success lets the run continue, failure raises an error that
+ * names it, and the absence of a terminal raises another. None of them is "take the photo anyway".
  *
- * Límite: es el oráculo de ESPERA de una captura. No prueba el export del producto —ni su API, ni
- * el fichero descargado, ni la minimización de datos—; sólo distingue esos tres finales.
+ * Limit: it is the WAIT oracle of a capture. It does not test the product's export —not its API, nor
+ * the downloaded file, nor data minimization—; it only tells those three endings apart.
  */
 
-/** Los dos terminales, leídos de la traducción EN vigente y no copiados a mano. */
-export type MensajesExport = { readonly done: string; readonly failed: string }
+/** The two terminals, read from the current EN translation and not copied by hand. */
+export type ExportMessages = { readonly done: string; readonly failed: string }
 
-function mensajesEN(): MensajesExport {
-  const ruta = fileURLToPath(
+function messagesEN(): ExportMessages {
+  const path = fileURLToPath(
     new URL('../src/features/posture-export/i18n/en.json', import.meta.url),
   )
-  const json = JSON.parse(readFileSync(ruta, 'utf8')) as {
+  const json = JSON.parse(readFileSync(path, 'utf8')) as {
     export?: { done?: unknown; failed?: unknown }
   }
   const done = json.export?.done
@@ -35,72 +35,72 @@ function mensajesEN(): MensajesExport {
     !failed
   )
     throw new Error(
-      `posture-export: ${ruta} no trae \`export.done\` y \`export.failed\` como cadenas; ` +
-        'sin los dos literales del producto este oráculo no puede distinguir éxito de fallo.',
+      `posture-export: ${path} does not carry \`export.done\` and \`export.failed\` as strings; ` +
+        'without the two product literals this oracle cannot tell success from failure.',
     )
-  // Si un terminal contuviera al otro, una sonda por texto los confundiría. Comprobarlo aquí lo
-  // dice al arrancar y no en la foto.
+  // If one terminal contained the other, a text probe would confuse them. Checking it here
+  // says so at startup and not in the photo.
   if (done.includes(failed) || failed.includes(done))
     throw new Error(
-      `posture-export: los dos terminales EN no son distinguibles por texto ` +
-        `(«${done}» / «${failed}»): uno contiene al otro.`,
+      `posture-export: the two EN terminals cannot be told apart by text ` +
+        `(«${done}» / «${failed}»): one contains the other.`,
     )
   return { done, failed }
 }
 
-export const mensajesExportacion = mensajesEN
+export const exportMessages = messagesEN
 
-/** Plazo por defecto: el mismo que la escena de captura usaba antes de extraer este helper. */
-export const PLAZO_TERMINAL_MS = 15_000
+/** Default timeout: the same one the capture scene used before this helper was extracted. */
+export const TERMINAL_TIMEOUT_MS = 15_000
 
 /**
- * Espera a que la exportación llegue a un estado TERMINAL y sólo vuelve si fue un ÉXITO.
+ * Waits for the export to reach a TERMINAL state and only returns if it was a SUCCESS.
  *
- * @throws si aparece el terminal de fallo, o si en `plazoMs` no aparece ninguno de los dos.
+ * @throws if the failure terminal appears, or if neither of the two appears within `timeoutMs`.
  */
 export async function esperarExportacionDePostura(
   page: Page,
-  opciones: { plazoMs?: number } = {},
+  options: { timeoutMs?: number } = {},
 ): Promise<void> {
-  const plazoMs = opciones.plazoMs ?? PLAZO_TERMINAL_MS
-  const { done, failed } = mensajesExportacion()
-  const exito = page.getByText(done, { exact: true })
-  const fallo = page.getByText(failed, { exact: true })
+  const timeoutMs = options.timeoutMs ?? TERMINAL_TIMEOUT_MS
+  const { done, failed } = exportMessages()
+  const success = page.getByText(done, { exact: true })
+  const failure = page.getByText(failed, { exact: true })
 
   try {
-    // `or` espera a los dos a la vez: el primero que aparezca decide, sin agotar el plazo del
-    // éxito antes de mirar el fallo.
-    await exito
-      .or(fallo)
+    // `or` waits for both at once: whichever appears first decides, without exhausting the
+    // success timeout before looking at the failure.
+    await success
+      .or(failure)
       .first()
-      .waitFor({ state: 'visible', timeout: plazoMs })
+      .waitFor({ state: 'visible', timeout: timeoutMs })
   } catch {
     throw new Error(
-      `posture-export: en ${plazoMs} ms la exportación no llegó a NINGÚN estado terminal ` +
-        `(ni «${done}» ni «${failed}»). No se captura un estado intermedio: una foto tomada ` +
-        'aquí enseñaría la pantalla a medio exportar como si fuese el resultado.',
+      `posture-export: within ${timeoutMs} ms the export reached NO terminal state ` +
+        `(neither «${done}» nor «${failed}»). An intermediate state is not captured: a photo taken ` +
+        'here would show the half-exported screen as if it were the result.',
     )
   }
 
-  if (await fallo.first().isVisible()) {
-    // El producto pone el mensaje del error en la descripción del toast (`posture-export-view.tsx`,
-    // `onError`); si está, viaja en el error en vez de reconstruirse desde una traza.
-    const tarjeta = page
+  if (await failure.first().isVisible()) {
+    // The product puts the error message in the toast description (`posture-export-view.tsx`,
+    // `onError`); if it is there, it travels in the error instead of being rebuilt from a trace.
+    const card = page
       .locator('[data-sonner-toast]')
       .filter({ hasText: failed })
       .first()
-    const desc = tarjeta.locator('[data-description]')
-    const detalle =
+    const desc = card.locator('[data-description]')
+    const detail =
       (await desc.count()) > 0 ? (await desc.first().innerText()).trim() : ''
     throw new Error(
-      `posture-export: la exportación FALLÓ («${failed}»)${detalle ? ` — ${detalle}` : ''}. ` +
-        'Un fallo NO se fotografía como éxito: la escena documenta una exportación lograda.',
+      `posture-export: the export FAILED («${failed}»)${detail ? ` — ${detail}` : ''}. ` +
+        'A failure is NOT photographed as a success: the scene documents a successful export.',
     )
   }
 
-  if (!(await exito.first().isVisible()))
+  if (!(await success.first().isVisible()))
     throw new Error(
-      `posture-export: se observó un terminal que no es ni «${done}» ni «${failed}» visible al ` +
-        'comprobarlo. No se sigue a la captura sin el éxito a la vista.',
+      `posture-export: a terminal was observed that is neither «${done}» nor «${failed}» visible at ` +
+        'check time. The capture does not continue without the success in view.',
     )
 }

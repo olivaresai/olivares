@@ -1,13 +1,13 @@
--- SPDX-FileCopyrightText: 2026 Olivares.AI
+-- SPDX-FileCopyrightText: 2026 Olivares AI
 -- SPDX-License-Identifier: AGPL-3.0-only
 -- Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 --
--- Provision the Olivares control-plane application role for Postgres.
+-- Provision the Olivares AI server's application role for Postgres.
 --
 -- WHY THIS MATTERS (docs/SECURITY-HARDENING.md): the access-graph is the most sensitive asset
 -- and a cross-tenant leak is "a customer breach". Tenant isolation on Postgres is
 -- enforced by FORCE ROW LEVEL SECURITY. Postgres SILENTLY bypasses ALL row-level
--- security for a SUPERUSER or a role with BYPASSRLS. If the control plane connects
+-- security for a SUPERUSER or a role with BYPASSRLS. If the server connects
 -- as such a role, the FORCE-RLS backstop is INERT and only the application-layer
 -- `tenant_id = ?` predicate separates tenants. The engine therefore REFUSES to
 -- start against a superuser/BYPASSRLS role unless `--allow-privileged-db-role` is
@@ -26,7 +26,7 @@
 --   psql "postgres://postgres@db:5432/postgres" -v ON_ERROR_STOP=1 \
 --        -v app_password="$OLIVARES_DB_PASSWORD" -f 01-app-role.sql
 --
--- Then point the control plane DSN at this role:
+-- Then point the server's DSN at this role:
 --   olivares serve --engine postgres \
 --     --dsn "postgres://olivares_app:$OLIVARES_DB_PASSWORD@db:5432/olivares?sslmode=verify-full"
 --

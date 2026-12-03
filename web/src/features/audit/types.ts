@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,23 +6,21 @@
 // (AuditEventDTO, AuditVerifyResponse, AuditPubkeyResponse) live in lib/api/types
 // because the ledger is a CORE surface (/v1/audit), not a /v1/m module; this file
 // only adds the small UI vocabulary the view owns.
+import type { AuditExportQuery } from '@/lib/api/download'
+import type { paths } from '@/lib/api/openapi.gen'
 
-/** The ledger export formats the engine streams (core/audit Format). cef/leef/
- * syslog are line text; otlp (a postable export request), its exact alias
- * otlp_envelope, the bare otlp_log_record projection and ocsf are NDJSON
- * object-per-line. Mirrors audit.Formats() — the engine derives every list from
- * the sdk/siemwire catalog, so keep this in the same order if it gains a
- * format (the export-format test pins it against the OpenAPI snapshot). */
-export type ExportFormat =
-  | 'cef'
-  | 'leef'
-  | 'syslog'
-  | 'otlp'
-  | 'otlp_envelope'
-  | 'otlp_log_record'
-  | 'ocsf'
+/** The formats of GET /v1/audit/export (core/audit PullFormats()): the SIEM formats
+ * (cef, leef, syslog, otlp, otlp_envelope, otlp_log_record, ocsf), then the two file
+ * formats of the pull export alone, csv (a spreadsheet, one row per event) and json
+ * (NDJSON, the ledger record with its integrity fields). */
+export type ExportFormat = NonNullable<AuditExportOptions['format']>
 
-export const EXPORT_FORMATS: readonly ExportFormat[] = [
+/** The SIEM formats of the engine's registry (core/audit Formats()), which the case
+ * export and every push destination share: the export's formats but the two file
+ * formats. cef/leef/syslog are line text; otlp (a postable export request), its exact
+ * alias otlp_envelope, the bare otlp_log_record projection and ocsf are NDJSON
+ * object-per-line. Keep the engine's order. */
+export const SIEM_FORMATS: readonly ExportFormat[] = [
   'cef',
   'leef',
   'syslog',
@@ -32,27 +30,19 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = [
   'ocsf',
 ] as const
 
-/** Which chain the explorer is reading: the active tenant's ledger, or the
- * system-tenant auth-partition chain (superadmin only; list-read only — the
- * engine exposes no verify/export route for it). */
-export type LedgerScope = 'tenant' | 'system'
+/** Every format of the export, as the export-format test pins it against the contract. */
+export const EXPORT_FORMATS: readonly ExportFormat[] = [
+  ...SIEM_FORMATS,
+  'csv',
+  'json',
+] as const
 
-/** Server-side audit filters shared by list and export. Empty values are omitted
- * before reaching either endpoint. */
-export interface AuditFilters {
-  since?: string
-  until?: string
-  actor?: string
-  action?: string
-  target_kind?: string
-  target_id?: string
-  tool?: string
-  folder?: string
-  q?: string
-}
+/** Server-side audit filters of the tenant ledger list (GET /v1/audit): empty values are
+ * omitted before reaching it. */
+export type AuditFilters = NonNullable<
+  paths['/v1/audit']['get']['parameters']['query']
+>
 
-/** Options accepted by the streamed tenant-ledger export. */
-export interface AuditExportOptions extends AuditFilters {
-  from?: number
-  to?: number
-}
+/** What the streamed tenant-ledger export accepts: its format, its range and the same
+ * filters as the list. */
+export type AuditExportOptions = AuditExportQuery

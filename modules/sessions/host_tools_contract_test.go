@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -83,7 +83,7 @@ func schemaRequired(t *testing.T, schema map[string]any) []string {
 // emits makes a generated client's non-optional field nil at runtime; a key the
 // handler emits and the document omits makes the console re-derive it from prose.
 // The response here is produced by the real handler through the real fixture, not
-// by marshalling a struct literal.
+// by marshaling a struct literal.
 func TestLaunchHostToolsPublishedKeysAreTheRealResponseKeys(t *testing.T) {
 	t.Parallel()
 	f, _, _ := newHostToolsFixture(t, sqliteReadinessEngine(t), nil)
@@ -261,7 +261,7 @@ func TestLaunchHostToolsReusesTheTypedProfileChangedConflict(t *testing.T) {
 	if got := enumStrings(t, code); !slices.Equal(got, []string{codeProfileChanged}) {
 		t.Fatalf("the 409 code enum is %v, want exactly [%s]", got, codeProfileChanged)
 	}
-	for _, status := range []string{"200", "400", "401", "403", "404", "409", "429", "503"} {
+	for _, status := range []string{"200", "400", "401", "403", "404", "408", "409", "429", "503"} {
 		if _, ok := responses[status]; !ok {
 			t.Fatalf("the document omits the %s this read can answer", status)
 		}

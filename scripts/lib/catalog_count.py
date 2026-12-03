@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Measure the private catalog only in an assembled Business source tree."""
 import json
@@ -19,7 +19,11 @@ def catalog_count(root=Path(".")):
         return len(frameworks)
     if artifact.exists():
         raise ValueError("private compliance catalog leaked into the Community tree")
-    if not (root / "modules/compliance/views_noenterprise.go").is_file():
+    # The Community export withholds the compliance module (Olivares AI Business) whole: nothing to count. A tree
+    # that holds the module without its catalog must hold its Community boundary.
+    # export-closure: absent-by-design modules/compliance/views_noenterprise.go — read only where the tree carries the module; the export withholds it
+    module = root / "modules/compliance"
+    if module.is_dir() and not (module / "views_noenterprise.go").is_file():
         raise ValueError("compliance edition boundary is missing")
     return None
 

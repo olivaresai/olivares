@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -127,7 +127,8 @@ type Runtime struct {
 	srcIndex map[string]*sourceReg // REGISTRATION name → source reg, for O(1) live lookup
 	outputs  []*outputReg
 	modules  []*moduleReg
-	jobs     []*jobReg          // engine-owned periodic jobs (e.g. roster SyncRoster)
+	jobs     []*jobReg // engine-owned periodic jobs (e.g. roster SyncRoster)
+	jobGate  func(name string) bool
 	clients  []*goplugin.Client // out-of-process plugin clients to Kill on Stop
 	// pluginCleanupByClient releases per-plugin confinement resources (e.g. the cgroup
 	// dir plugjail allocated) after the plugin's client is killed. Keyed by client so a
@@ -494,6 +495,36 @@ func (r *Runtime) SchedulePeriodic(name string, interval time.Duration, runImmed
 	}
 	r.jobs = append(r.jobs, &jobReg{name: name, interval: interval, immediate: runImmediately, fn: job})
 	return nil
+}
+
+// SetJobGate makes every periodic job ask active(name) before each pass and skip
+// the pass while it says no. A job of a module that is off is scheduled at boot all
+// the same, so it starts running the moment the module is turned on, without a
+// restart. Without a gate every job runs.
+func (r *Runtime) SetJobGate(active func(name string) bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.jobGate = active
+}
+
+// JobNames are the periodic jobs registered so far, in registration order.
+func (r *Runtime) JobNames() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	names := make([]string, len(r.jobs))
+	for i, j := range r.jobs {
+		names[i] = j.name
+	}
+	return names
+}
+
+// JobActive reports whether the periodic job named name runs its next pass: the
+// job gate's answer, or true without a gate.
+func (r *Runtime) JobActive(name string) bool {
+	r.mu.Lock()
+	gate := r.jobGate
+	r.mu.Unlock()
+	return gate == nil || gate(name)
 }
 
 // Ingest lifts one observation PUSHED by a remote collector onto the event bus,

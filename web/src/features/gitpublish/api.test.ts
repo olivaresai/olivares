@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -23,7 +23,9 @@ beforeEach(() => {
   captured = []
   configureApiClient({
     getToken: () => 'olvs_test',
-    getTenant: () => 'tenant-1',
+    // The session is in the tenant the write names: a write naming another tenant than the session's
+    // is refused, never sent (lib/api/tenant-stamp.ts).
+    getTenant: () => 'tenant-2',
     onUnauthorized: () => {},
   })
   vi.stubGlobal(

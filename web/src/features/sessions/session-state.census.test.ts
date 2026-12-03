@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { existsSync, readFileSync } from 'node:fs'
@@ -7,12 +7,14 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 const src = resolve(__dirname, '../..')
-const readers = [
-  ['components/layout/session-rail-model.ts', 'sessionRow'],
-  ['features/sessions/session-groups.ts', 'groupOf'],
-  ['features/sessions/session-state-dot.tsx', 'StateDot'],
-  ['features/sessions/session-state-word.tsx', 'StateWord'],
-  ['features/sessions/session-state-badge.tsx', 'SessionStateBadge'],
+// Each reader imports the classifier once and calls it once per projection it exports:
+// session-groups projects a session's section, its table group and whether it finished.
+const readers: [string, string, number][] = [
+  ['components/layout/session-rail-model.ts', 'sessionRow', 1],
+  ['features/sessions/session-groups.ts', 'groupOf', 3],
+  ['features/sessions/session-state-dot.tsx', 'StateDot', 1],
+  ['features/sessions/session-state-word.tsx', 'StateWord', 1],
+  ['features/sessions/session-state-badge.tsx', 'SessionStateBadge', 1],
 ]
 
 // A raw engine state read in any spelling: x.state, x['state'] or { state } = x.
@@ -32,8 +34,8 @@ function readsRawState(node: ts.Node): boolean {
 
 describe('session display state has one classifier', () => {
   it.each(readers)(
-    '%s imports and calls the classifier once',
-    (path, renderer) => {
+    '%s imports the classifier once and calls it per projection (%s, %i)',
+    (path, renderer, projections) => {
       const file = ts.createSourceFile(
         path,
         readFileSync(resolve(src, path), 'utf8'),
@@ -74,7 +76,7 @@ describe('session display state has one classifier', () => {
       visit(file)
       expect({ imports, calls, independent }, renderer).toEqual({
         imports: 1,
-        calls: 1,
+        calls: projections,
         independent: [],
       })
     },

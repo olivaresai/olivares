@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -60,7 +60,7 @@ func TestAdoptedInheritedVariablesAndHomeConfigIgnored(t *testing.T) {
 	if err := os.WriteFile(hostileCfg, []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The engine-owned home is supposed to be empty; defence in depth must hold if it is not.
+	// The engine-owned home is supposed to be empty; defense in depth must hold if it is not.
 	if err := os.WriteFile(filepath.Join(f.x.home, ".gitconfig"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}

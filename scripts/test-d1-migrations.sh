@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -254,7 +254,7 @@ runbase "$d" 1 "one good add does not excuse a below-max sibling in the same cha
 # run while the gate printed CLEAN. Each is pinned here in the direction that matters.
 d=$(mkrepo_gap)
 git -C "$d" branch -q -D published-base 2>/dev/null
-printf 'CREATE TABLE IF NOT EXISTS solo (id TEXT);\n' > "$d/migrations/0016_ok.sql"
+printf 'CREATE TABLE IF NOT EXISTS single (id TEXT);\n' > "$d/migrations/0016_ok.sql"
 git -C "$d" add -A >/dev/null 2>&1; git -C "$d" commit -q -m add --no-verify >/dev/null 2>&1
 out=$(cd "$d" && bash "$SUT" --dir migrations --base no/such/ref 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then
@@ -299,12 +299,12 @@ else
 	FAIL=$((FAIL + 1)); printf 'FAIL %-60s got rc=%d want rc=2\n' "a MISSING directory is COULD NOT LOOK" "$rc"
 fi
 
-# ⛔ LA TERCERA RESPUESTA. En el arbol PUBLICADO `commercial/` se cura fuera entero, asi que
-# el sujeto por defecto no esta AUSENTE POR ERROR: la pata no tiene sujeto y nunca lo tendra.
-# Un rc=2 es correcto como «no he mirado» y es RUIDO como veredicto — en el CI publico tumba
-# el job por una ausencia deliberada. Los tres casos van juntos: el verde solo significa algo
-# si el mutante que cambia la clasificacion devuelve el 2, y si apuntar la pata a otro sitio
-# lo sigue devolviendo tambien.
+# ⛔ THE THIRD ANSWER. In the PUBLISHED tree `commercial/` is cured out entirely, so
+# the default subject is not ABSENT BY ERROR: the leg has no subject and never will.
+# An rc=2 is correct as «not looked at» and is NOISE as a verdict — in the public CI it fails
+# the job over a deliberate absence. The three cases go together: the green only means something
+# if the mutant that changes the classification returns 2, and if pointing the leg somewhere else
+# still returns it too.
 PUB="$(mkdir_d)"
 mkdir -p "$PUB/scripts"
 cp "$HERE/hub-leg.sh" "$PUB/scripts/hub-leg.sh"
@@ -320,8 +320,8 @@ else
 	printf '     %s\n' "$out"
 fi
 
-# MUTANTE: el MISMO arbol deja de ser publico en cuanto aparece un camino hub-only. Si el rc
-# siguiera en 0, la excepcion seria un comodin en vez de una respuesta acotada.
+# MUTANT: the SAME tree stops being public as soon as a hub-only path appears. If the rc
+# stayed at 0, the exception would be a wildcard instead of a bounded answer.
 mkdir -p "$PUB/design"
 out=$( cd "$PUB" && bash scripts/check-d1-migrations.sh 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then
@@ -332,8 +332,8 @@ else
 fi
 rmdir "$PUB/design"
 
-# Y la excepcion es SOLO para el sujeto POR DEFECTO, tambien dentro del export.
-out=$( cd "$PUB" && bash scripts/check-d1-migrations.sh --dir no-existe 2>&1 ); rc=$?
+# And the exception is ONLY for the DEFAULT subject, also inside the export.
+out=$( cd "$PUB" && bash scripts/check-d1-migrations.sh --dir no-such-dir 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then
 	PASS=$((PASS + 1)); printf 'ok   %-60s rc=%d\n' "in the export, an unrelated --dir still returns 2" "$rc"
 else

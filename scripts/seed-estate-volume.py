@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Populate declared demo surfaces to their target row counts through the public API.
@@ -33,17 +33,17 @@ import urllib.request
 # tests copy this script into temporary mutant trees. If absent, refuse with rc 2
 # instead of running without the redaction needed to prevent token disclosure.
 def _busca_lib():
-    # ⛔ EL OVERRIDE EXPLICITO VA PRIMERO. Lo tenia detras del directorio del guion, y eso hacia
-    #    INERTE a `OLIVARES_LIB_DIR`: el banco preparaba una libreria mutada, la exportaba, y el
-    #    guion seguia cargando la real — el mutante «sobrevivia» sin haberse aplicado nunca. Un
-    #    override que no gana no es un override.
-    candidatos = [os.environ.get("OLIVARES_LIB_DIR", ""),
+    # ⛔ THE EXPLICIT OVERRIDE GOES FIRST. It used to be behind the script's directory, and that made
+    #    `OLIVARES_LIB_DIR` INERT: the battery prepared a mutated library, exported it, and the
+    #    script kept loading the real one — the mutant «survived» without ever having been applied. An
+    #    override that does not win is not an override.
+    candidates = [os.environ.get("OLIVARES_LIB_DIR", ""),
                   os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")]
     raiz = os.getcwd()
     for _ in range(6):
-        candidatos.append(os.path.join(raiz, "scripts", "lib"))
+        candidates.append(os.path.join(raiz, "scripts", "lib"))
         raiz = os.path.dirname(raiz) or "/"
-    for c in candidatos:
+    for c in candidates:
         if c and os.path.isfile(os.path.join(c, "redaccion.py")):
             return c
     return None
@@ -57,7 +57,8 @@ if _lib is None:
     sys.exit(2)
 sys.path.insert(0, _lib)
 from redaccion import Redactor, abre, instala_excepthook  # noqa: E402
-from demo_edition import edition_of, keeps_action, keeps_surface  # noqa: E402
+from demo_edition import (edition_of, edition_refusal, keeps_action, keeps_surface,  # noqa: E402
+                          module_above, module_placements)
 
 redacta = Redactor()
 
@@ -65,18 +66,18 @@ RC_LIMPIO, RC_POR_DEBAJO, RC_UNAVAILABLE = 0, 1, 2
 
 
 def di(*partes):
-    """La UNICA salida por stdout. Redacta antes de imprimir, siempre."""
+    """The ONLY stdout output. It redacts before printing, always."""
     print(redacta(" ".join(str(x) for x in partes)))
 
-OBJETIVOS_POR_DEFECTO = "docs/launch/objetivos-sembrado.json"
-PREFIJO_POR_DEFECTO = "demo-vol"
+DEFAULT_TARGETS = "docs/launch/objetivos-sembrado.json"
+DEFAULT_PREFIX = "demo-vol"
 
 # ── Guardian de secretos ──────────────────────────────────────────────────────────────────────
-# Mismo criterio que `verify-seed-payloads.py`, y por la misma razon medida: la primera version de
-# aquel comparaba `k.lower()` contra un conjunto que solo tenia `apikey`, asi que `apiToken` pasaba
-# limpio. Las claves se normalizan a alfanumericos; las formas se enumeran y se NOMBRAN, porque un
-# guardian que no dice que forma le corto no se puede depurar.
-CLAVES_DE_VALOR_SECRETO = {
+# Same criterion as `verify-seed-payloads.py`, and for the same measured reason: the first version of
+# that one compared `k.lower()` against a set that only had `apikey`, so `apiToken` passed
+# clean. Keys are normalized to alphanumerics; the shapes are enumerated and NAMED, because a
+# guard that does not say which shape cut it cannot be debugged.
+SECRET_VALUE_KEYS = {
     "password", "passphrase", "secret", "clientsecret", "apikey", "apitoken", "token",
     "authtoken", "accesstoken", "refreshtoken", "bearer", "privatekey", "credential",
     "credentials", "sessionkey", "signingkey", "webhooksecret",
@@ -97,26 +98,26 @@ def _clave_normalizada(k: str) -> str:
     return "".join(c for c in str(k).lower() if c.isalnum())
 
 
-def huele_a_secreto(nodo, ruta="cuerpo"):
-    """Devuelve (motivo, donde) si el cuerpo lleva un VALOR secreto; si no, (None, None).
+def smells_like_secret(nodo, ruta="cuerpo"):
+    """Returns (reason, where) if the body carries a secret VALUE; otherwise (None, None).
 
-    ⛔ La excepcion es estrecha y esta nombrada: `secret_refs[].ref` es el NOMBRE de una variable
-       de entorno, no su valor, y ese es justamente el patron que queremos ensenar en la captura.
-       Se exime la clave `ref` cuando su hermana `ref_kind` dice `env`, y NADA MAS.
+    ⛔ The exception is narrow and named: `secret_refs[].ref` is the NAME of an environment
+       variable, not its value, and that is precisely the pattern that we want to teach in the capture.
+       The key `ref` is exempted when its sibling `ref_kind` says `env`, and NOTHING ELSE.
     """
     if isinstance(nodo, dict):
-        exenta = "ref" if str(nodo.get("ref_kind", "")).lower() == "env" else None
+        exempt = "ref" if str(nodo.get("ref_kind", "")).lower() == "env" else None
         for k, v in nodo.items():
-            if k == exenta:
+            if k == exempt:
                 continue
-            if isinstance(v, str) and _clave_normalizada(k) in CLAVES_DE_VALOR_SECRETO:
+            if isinstance(v, str) and _clave_normalizada(k) in SECRET_VALUE_KEYS:
                 return (f"key `{k}` contains a VALUE, not a locator", f"{ruta}.{k}")
-            m, d = huele_a_secreto(v, f"{ruta}.{k}")
+            m, d = smells_like_secret(v, f"{ruta}.{k}")
             if m:
                 return m, d
     elif isinstance(nodo, list):
         for i, v in enumerate(nodo):
-            m, d = huele_a_secreto(v, f"{ruta}[{i}]")
+            m, d = smells_like_secret(v, f"{ruta}[{i}]")
             if m:
                 return m, d
     elif isinstance(nodo, str):
@@ -128,41 +129,47 @@ def huele_a_secreto(nodo, ruta="cuerpo"):
 
 # ── El motor ──────────────────────────────────────────────────────────────────────────────────
 class Motor:
-    """Cliente minimo. Toda respuesta que no sepa leer es un 2, nunca un 0."""
+    """Minimal client. Any response it cannot read is a 2, never a 0."""
 
     def __init__(self, base, token, tenant):
         self.base = base.rstrip("/")
         self.token = token
         self.tenant = tenant
-        # El guion SI conoce su token: declararlo es lo que tapa un cuerpo ajeno que lo refleje,
-        # sin depender de que el token tenga forma de nada conocido.
+        self.ultima = (0, "")
+        # The script DOES know its token: declaring it is what covers a foreign body that reflects it,
+        # without depending on the token having the shape of anything known.
         redacta.recuerda(token, tenant)
         redacta.recuerda_url(base)
 
     def _pide(self, ruta, cuerpo=None, metodo="GET"):
-        # ⛔ EL `Request` SE CONSTRUYE DENTRO DEL `try` (the reviewer, A-05), y es la MISMA clase que ya
-        #    pago la adopcion en su v6: fuera, un `Request` sobre una URL malformada lanza
-        #    `ValueError: unknown url type: <la URL entera>` que NADIE captura, sale por el
-        #    traceback y **evita la frontera** — `di`/`salir` redactan lo que pasa por ellas, y una
-        #    excepcion no capturada no pasa por ninguna. La redaccion mas cuidada del mundo no tapa
-        #    lo que sale por un camino que no cruza.
+        # ⛔ THE `Request` IS BUILT INSIDE THE `try` (the reviewer, A-05), and it is the SAME class that
+        #    the adoption seeder already paid for in its v6: outside, a `Request` over a malformed URL raises
+        #    `ValueError: unknown url type: <the whole URL>` which NOBODY catches, comes out through the
+        #    traceback and **bypasses the boundary** — `di`/`salir` redact what passes through them, and an
+        #    uncaught exception passes through neither. The most careful redaction in the world does not cover
+        #    what leaves through a path it does not cross.
         datos = json.dumps(cuerpo).encode() if cuerpo is not None else None
+        self.ultima = (0, "")
         try:
             pet = urllib.request.Request(self.base + ruta, data=datos, method=metodo)
             pet.add_header("Authorization", "Bearer " + self.token)
             pet.add_header("X-Olivares-Tenant", self.tenant)
             if datos is not None:
                 pet.add_header("Content-Type", "application/json")
-            # `abre` en vez de `urlopen`: no sigue 30x. Ver la razon medida en la libreria.
+            # `abre` instead of `urlopen`: it does not follow 30x. See the measured reason in the library.
             with abre(pet, timeout=60) as r:
+                self.ultima = (r.status, "")
                 return r.status, r.read().decode()
         except urllib.error.HTTPError as e:
-            return e.code, redacta(e.read().decode())[:300]
-        except Exception as e:  # red caida, DNS, TLS: no he podido mirar
+            cuerpo = redacta(e.read().decode())[:300]
+            # The last refusal, kept so a caller can tell «not in this edition» from a failure.
+            self.ultima = (e.code, cuerpo)
+            return e.code, cuerpo
+        except Exception as e:  # network down, DNS, TLS: I could not look
             return 0, redacta(f"{type(e).__name__}: {e}")[:300]
 
     def listar(self, ruta, bajo):
-        """(filas, None) o (None, motivo). Una lista que no se puede leer NO es una lista vacia."""
+        """(rows, None) or (None, reason). A list that cannot be read is NOT an empty list."""
         st, cuerpo = self._pide(ruta)
         if st != 200:
             return None, f"GET {ruta} -> {st} {redacta(cuerpo)[:120]}"
@@ -170,13 +177,13 @@ class Motor:
             d = json.loads(cuerpo)
         except Exception:
             return None, f"GET {ruta} -> 200 with a non-JSON body"
-        filas = d.get(bajo)
-        if not isinstance(filas, list):
+        rows = d.get(bajo)
+        if not isinstance(rows, list):
             return None, f"GET {ruta} -> 200 but `{bajo}` is not a list (keys: {sorted(d)[:6]})"
-        return filas, None
+        return rows, None
 
     def crear(self, ruta, cuerpo):
-        motivo, donde = huele_a_secreto(cuerpo)
+        motivo, donde = smells_like_secret(cuerpo)
         if motivo:
             raise Secreto(f"{ruta}: {motivo} at {donde}")
         st, resp = self._pide(ruta, cuerpo, "POST")
@@ -184,96 +191,96 @@ class Motor:
 
 
 class Secreto(Exception):
-    """Un valor secreto a punto de salir por el cable. Aborta la corrida entera con rc 2."""
+    """A secret value about to leave over the wire. It aborts the whole run with rc 2."""
 
 
-# ── Los generadores ───────────────────────────────────────────────────────────────────────────
-# Cada superficie declara el CAMPO que lleva su marcador y una fabrica `(marca, i, ctx) -> cuerpo`.
-# El conocimiento de los payloads sale de `verify-seed-payloads.py`, que los acredito UNO A UNO
-# contra motor vivo (18 declarados / 18 ejercidos). Aqui solo se repiten con variedad.
+# ── The generators ───────────────────────────────────────────────────────────────────────────
+# Each surface declares the FIELD that carries its marker and a factory `(marker, i, ctx) -> body`.
+# The knowledge of the payloads comes from `verify-seed-payloads.py`, which credited them ONE BY ONE
+# against a live engine (18 declared / 18 exercised). Here they are only repeated with variety.
 #
-# ⛔ EL ORDEN IMPORTA Y NO ES ESTETICO: `health` y `killswitch` cuelgan de un SUJETO distinto cada
-#    una — medido el 2026-08-30, un segundo check sobre el mismo agente da 409 conflict — asi que
-#    `agents` va primero y las dos consumen los agentes que aquel dejo.
-SUFIJOS = ["invoice auditor", "PR reviewer", "incident triage", "contract reader", "SOC analyst",
+# ⛔ THE ORDER MATTERS AND IT IS NOT AESTHETIC: `health` and `killswitch` each hang from a different
+#    SUBJECT — measured on 2026-08-30, a second check on the same agent gives 409 conflict — so
+#    `agents` goes first and the two consume the agents that it left.
+SUFFIXES = ["invoice auditor", "PR reviewer", "incident triage", "contract reader", "SOC analyst",
            "release notes", "data mapper", "cost watcher", "on-call summarizer", "docs linter",
            "schema migrator", "access reviewer", "log summarizer", "risk scorer"]
-ENTORNOS = ["production", "staging", "canary"]
+ENVIRONMENTS = ["production", "staging", "canary"]
 SEVERIDADES = ["high", "critical", "medium"]
 
 
-def _cuerpo_agents(marca, i, ctx):
-    return {"name": f"Claude Code — {SUFIJOS[i % len(SUFIJOS)]}", "kind": "claude_code",
+def _body_agents(marca, i, ctx):
+    return {"name": f"Claude Code — {SUFFIXES[i % len(SUFFIXES)]}", "kind": "claude_code",
             "external_id": marca}
 
 
-def _cuerpo_alerting(marca, i, ctx):
+def _body_alerting(marca, i, ctx):
     return {"name": marca, "destination": "siem", "min_severity": SEVERIDADES[i % 3]}
 
 
-def _cuerpo_guardian(marca, i, ctx):
+def _body_guardian(marca, i, ctx):
     acciones = ["stop_agent", "quarantine_nhi", "stop_estate"]
-    clases = ["prompt_injection", "secret_exfiltration", "tool_abuse"]
+    classes = ["prompt_injection", "secret_exfiltration", "tool_abuse"]
     return {"name": marca, "action": acciones[i % 3], "mode": "approval",
-            "match_kinds": clases[i % 3], "min_severity": SEVERIDADES[i % 3],
-            "note": f"Contain a {clases[i % 3].replace('_', ' ')} finding before it spreads."}
+            "match_kinds": classes[i % 3], "min_severity": SEVERIDADES[i % 3],
+            "note": f"Contain a {classes[i % 3].replace('_', ' ')} finding before it spreads."}
 
 
-def _cuerpo_routine(marca, i, ctx):
+def _body_routine(marca, i, ctx):
     return {"name": marca, "scope_kind": "tenant", "max_cadence_seconds": 300 * (i + 1),
             "max_active_routines": 5 + i, "require_approval": bool(i % 2)}
 
 
-def _cuerpo_artifacts(marca, i, ctx):
-    # ⛔ Conjunto CERRADO por el motor, y no es el que supuse: `prompt` y `tool` dan 400. Medido
-    #    el 2026-08-30: «artifact_class must be skill, mcpb_extension, mcp_app_template or agents_md».
-    clases = ["skill", "mcpb_extension", "mcp_app_template", "agents_md"]
-    return {"artifact_class": clases[i % 4], "name": marca, "version": f"1.{i}.0"}
+def _body_artifacts(marca, i, ctx):
+    # ⛔ A set CLOSED by the engine, and it is not the one I assumed: `prompt` and `tool` give 400. Measured
+    #    on 2026-08-30: «artifact_class must be skill, mcpb_extension, mcp_app_template or agents_md».
+    classes = ["skill", "mcpb_extension", "mcp_app_template", "agents_md"]
+    return {"artifact_class": classes[i % 4], "name": marca, "version": f"1.{i}.0"}
 
 
-def _cuerpo_bindings(marca, i, ctx):
-    fuentes = ["mcp.github", "mcp.slack", "mcp.jira", "mcp.postgres", "mcp.s3", "mcp.gdrive",
+def _body_bindings(marca, i, ctx):
+    sources = ["mcp.github", "mcp.slack", "mcp.jira", "mcp.postgres", "mcp.s3", "mcp.gdrive",
                "mcp.confluence", "mcp.pagerduty"]
-    return {"source_type": "mcp", "source_ref": f"{fuentes[i % len(fuentes)]}#{marca}",
+    return {"source_type": "mcp", "source_ref": f"{sources[i % len(sources)]}#{marca}",
             "scope_tree": "workspace", "scope_ref": ctx["workspace_slug"],
             # `forbid`, no `deny`: medido, «effect must be allow or forbid».
             "effect": "allow" if i % 3 else "forbid", "enabled": True,
             "note": "Reviewer reaches this source under the workspace scope."}
 
 
-def _cuerpo_capabilities(marca, i, ctx):
-    # ⛔ `secret_refs` viaja con un LOCALIZADOR (`ref_kind: env` + el NOMBRE de la variable) y
-    #    jamas con un valor. Es justo el patron que la captura tiene que ensenar.
+def _body_capabilities(marca, i, ctx):
+    # ⛔ `secret_refs` travels with a LOCATOR (`ref_kind: env` + the NAME of the variable) and
+    #    never with a value. It is precisely the pattern that the capture has to teach.
     return {"server_ref": marca, "transport": ["stdio", "http"][i % 2], "enabled": True,
             "secret_refs": [{"name": f"MCP_TOKEN_{i}", "ref_kind": "env",
                              "ref": f"MCP_TOKEN_{i}", "hint": "provisioned by the platform"}],
             "note": "Managed MCP server; the platform injects the credential at start."}
 
 
-def _cuerpo_redteam(marca, i, ctx):
-    # Un objetivo por AGENTE: el motor da 409 «a target for this agent_ref already exists».
+def _body_redteam(marca, i, ctx):
+    # One target per AGENT: the engine gives 409 «a target for this agent_ref already exists».
     return {"agent_ref": ctx["libres"]["redteam"].pop(0), "name": marca}
 
 
-def _cuerpo_knowledge(marca, i, ctx):
-    clases = ["internal", "confidential", "public"]
-    return {"name": marca, "classification": clases[i % 3], "residency_region": "global",
+def _body_knowledge(marca, i, ctx):
+    classes = ["internal", "confidential", "public"]
+    return {"name": marca, "classification": classes[i % 3], "residency_region": "global",
             "embed_policy": "auto"}
 
 
-def _cuerpo_deploy(marca, i, ctx):
-    # ⛔ `target` TIENE UN TOPE DE 39 CARACTERES y el motor lo rechaza diciendo otra cosa: «target
-    #    and source_ref must not contain a credential». Medido el 2026-08-30 con frontera exacta
-    #    (39 pasa, 40 corta) y con control de forma: un segmento unico de 39 pasa, y 17 segmentos
-    #    de dos caracteres que suman 56 cortan. No es una heuristica de credenciales, es longitud.
-    destino = f"k8s://{ENTORNOS[i % 3][:4]}-euw1/agents"
+def _body_deploy(marca, i, ctx):
+    # ⛔ `target` HAS A CAP OF 39 CHARACTERS and the engine rejects it saying something else: «target
+    #    and source_ref must not contain a credential». Measured on 2026-08-30 with an exact boundary
+    #    (39 passes, 40 cuts) and with a shape control: a single 39-character segment passes, and 17 segments
+    #    of two characters that add up to 56 cut. It is not a credential heuristic, it is length.
+    destino = f"k8s://{ENVIRONMENTS[i % 3][:4]}-euw1/agents"
     assert len(destino) < 40, destino
     return {"subject_kind": "agent", "subject_ref": ctx["agentes"][i % len(ctx["agentes"])],
-            "name": marca, "environment": ENTORNOS[i % 3], "target": destino,
+            "name": marca, "environment": ENVIRONMENTS[i % 3], "target": destino,
             "spec": {"image": f"ghcr.io/acme/agent:{1 + i}.0", "replicas": 1 + (i % 3)}}
 
 
-def _cuerpo_approvals(marca, i, ctx):
+def _body_approvals(marca, i, ctx):
     # A Community estate holds no approval for a Business action (scripts/lib/demo_edition.py).
     acciones = [a for a in ["deploy.promote", "policy.publish", "killswitch.release"]
                 if keeps_action(ctx.get("edition"), a)]
@@ -281,19 +288,19 @@ def _cuerpo_approvals(marca, i, ctx):
             "reason": "Promote a governed path; needs a second pair of eyes."}
 
 
-def _cuerpo_health(marca, i, ctx):
-    # Un check por SUJETO: el motor da 409 sobre un agente que ya tiene uno.
+def _body_health(marca, i, ctx):
+    # One check per SUBJECT: the engine gives 409 on an agent that already has one.
     return {"name": marca, "subject_kind": "agent", "subject_ref": ctx["libres"]["health"].pop(0),
             "expected_interval_seconds": 900 * (1 + i % 4)}
 
 
-# ⛔ LA RAZON VARIA POR INDICE, Y NO ES ADORNO. Aqui habia UNA cadena constante, asi que
-#    /security salia con SEIS filas «Kill switch ENGAGED» identicas — palabra por palabra.
-#    Una captura asi no ensena que el producto registre POR QUE se corto cada agente: ensena
-#    un bucle. Lo marco the planner revisando las 142 el 2026-08-31.
-#    Son razones de gobierno plausibles y distintas entre si; el numero de sujetos lo pone el
-#    llamador, y la lista cicla si pide mas de las que hay.
-_RAZONES_KILLSWITCH = [
+# ⛔ THE REASON VARIES BY INDEX, AND IT IS NOT DECORATION. There used to be ONE constant string here, so
+#    /security came out with SIX identical «Kill switch ENGAGED» rows — word for word.
+#    A capture like that does not teach that the product records WHY each agent was cut: it teaches
+#    a loop. the planner flagged it reviewing the 142 on 2026-08-31.
+#    They are plausible governance reasons, distinct from each other; the number of subjects is set by the
+#    caller, and the list cycles if it asks for more than there are.
+_KILLSWITCH_REASONS = [
     "Suspected prompt-injection via an untrusted PR body.",
     "Egress to an unapproved model endpoint during a governed session.",
     "Budget ceiling exceeded three times inside the rolling window.",
@@ -303,43 +310,43 @@ _RAZONES_KILLSWITCH = [
 ]
 
 
-def _cuerpo_killswitch(marca, i, ctx):
+def _body_killswitch(marca, i, ctx):
     return {"scope_kind": "agent", "scope_ref": ctx["libres"]["killswitch"].pop(0),
-            "reason": _RAZONES_KILLSWITCH[i % len(_RAZONES_KILLSWITCH)]}
+            "reason": _KILLSWITCH_REASONS[i % len(_KILLSWITCH_REASONS)]}
 
 
-# ⛔ EL CUARTO CAMPO ES EL MODO DEL MARCADOR, Y EXISTE POR UN DEFECTO QUE ME ENCONTRE YO
-#    releyendo esto. La version anterior guardaba solo `(campo, ruta, fabrica)` y el bucle
-#    preguntaba `if marca in usadas`, con `usadas` construida por IGUALDAD EXACTA sobre ese campo.
-#    Medido: esa comprobacion estaba MUERTA en 2 de 13 superficies —`console-bindings` guarda
-#    `mcp.github#<marca>` y `killswitch` guarda el ID DE UN AGENTE en `scope_ref`—, asi que en
-#    ellas nunca podia reconocer una fila propia.
+# ⛔ THE FOURTH FIELD IS THE MARKER'S MODE, AND IT EXISTS BECAUSE OF A DEFECT THAT I FOUND MYSELF
+#    rereading this. The previous version stored only `(field, path, factory)` and the loop
+#    asked `if marker in used`, with `used` built by EXACT EQUALITY on that field.
+#    Measured: that check was DEAD in 2 of 13 surfaces —`console-bindings` stores
+#    `mcp.github#<marker>` and `killswitch` stores the ID OF AN AGENT in `scope_ref`—, so in
+#    them it could never recognize its own row.
 #
-#    Y lo mas util del hallazgo es como se me escapo la primera vez: mi sonda pregunto si la marca
-#    estaba CONTENIDA en el valor y el guion pregunta si es IGUAL. Dos predicados distintos, un
-#    falso verde. Por eso el modo se DECLARA y una guarda lo comprueba: `igual` la marca es el
-#    valor entero; `contiene` va dentro de un valor mas largo; `sujeto` la fila no lleva marca
-#    porque su unicidad la da el sujeto, y ahi la idempotencia es la lista de sujetos libres.
+#    And the most useful part of the finding is how it slipped past me the first time: my probe asked whether the marker
+#    was CONTAINED in the value and the script asks whether it is EQUAL. Two different predicates, one
+#    false green. That is why the mode is DECLARED and a guard checks it: `igual` the marker is the
+#    whole value; `contiene` goes inside a longer value; `sujeto` the row carries no marker
+#    because its uniqueness comes from the subject, and there idempotency is the list of free subjects.
 GENERADORES = {
-    "agents":           ("external_id", "/v1/agents", _cuerpo_agents, "igual"),
-    "alerting":         ("name", "/v1/m/notify/routes", _cuerpo_alerting, "igual"),
-    "guardian-rules":   ("name", "/v1/m/governance/guardian/rules", _cuerpo_guardian, "igual"),
-    "routine-policies": ("name", "/v1/m/governance/routine-policies", _cuerpo_routine, "igual"),
-    "agent-artifacts":  ("name", "/v1/m/models/agent-artifacts", _cuerpo_artifacts, "igual"),
-    "console-bindings": ("source_ref", "/v1/m/sourcescope/bindings", _cuerpo_bindings, "contiene"),
-    "capabilities":     ("server_ref", "/v1/m/capabilities/configs", _cuerpo_capabilities, "igual"),
-    "redteam":          ("name", "/v1/m/redteam/targets", _cuerpo_redteam, "igual"),
-    "knowledge":        ("name", "/v1/m/knowledge/kbs", _cuerpo_knowledge, "igual"),
-    "deploy":           ("name", "/v1/m/deploy/definitions", _cuerpo_deploy, "igual"),
-    "approvals":        ("subject_ref", "/v1/m/governance/approvals", _cuerpo_approvals, "igual"),
-    "health":           ("name", "/v1/m/health/checks", _cuerpo_health, "igual"),
-    "killswitch":       ("scope_ref", "/v1/m/governance/killswitch", _cuerpo_killswitch, "sujeto"),
+    "agents":           ("external_id", "/v1/agents", _body_agents, "igual"),
+    "alerting":         ("name", "/v1/m/notify/routes", _body_alerting, "igual"),
+    "guardian-rules":   ("name", "/v1/m/governance/guardian/rules", _body_guardian, "igual"),
+    "routine-policies": ("name", "/v1/m/governance/routine-policies", _body_routine, "igual"),
+    "agent-artifacts":  ("name", "/v1/m/models/agent-artifacts", _body_artifacts, "igual"),
+    "console-bindings": ("source_ref", "/v1/m/sourcescope/bindings", _body_bindings, "contiene"),
+    "capabilities":     ("server_ref", "/v1/m/capabilities/configs", _body_capabilities, "igual"),
+    "redteam":          ("name", "/v1/m/redteam/targets", _body_redteam, "igual"),
+    "knowledge":        ("name", "/v1/m/knowledge/kbs", _body_knowledge, "igual"),
+    "deploy":           ("name", "/v1/m/deploy/definitions", _body_deploy, "igual"),
+    "approvals":        ("subject_ref", "/v1/m/governance/approvals", _body_approvals, "igual"),
+    "health":           ("name", "/v1/m/health/checks", _body_health, "igual"),
+    "killswitch":       ("scope_ref", "/v1/m/governance/killswitch", _body_killswitch, "sujeto"),
 }
 MODOS = ("igual", "contiene", "sujeto")
 
 
-def marca_reconocible(modo, marca, valores):
-    """¿Reconoce el guion una fila PROPIA entre `valores`? Un modo desconocido dice que NO."""
+def marker_recognized(modo, marca, valores):
+    """Does the script recognize one of its OWN rows among `valores`? An unknown mode says NO."""
     if modo == "igual":
         return marca in valores
     if modo == "contiene":
@@ -348,40 +355,40 @@ def marca_reconocible(modo, marca, valores):
 
 
 def comprueba_marcadores():
-    """Guarda estructural: cada generador tiene que cumplir el modo que DECLARA.
+    """Structural guard: each generator has to fulfil the mode that it DECLARES.
 
-    Es lo que impide que el defecto vuelva. Un cambio en un generador que deje de poner la marca
-    en su campo —o que la envuelva— rompe aqui, con nombre, en vez de dejar muerta una comprobacion
-    de idempotencia que nadie mira.
+    It is what keeps the defect from coming back. A change in a generator that stops putting the marker
+    in its field —or that wraps it— breaks here, by name, instead of leaving dead an idempotency
+    check that nobody looks at.
     """
-    testigo = "MARCA-TESTIGO"
+    witness = "MARCA-TESTIGO"
     ctx = {"workspace_slug": "ws", "agentes": [f"ag-{i}" for i in range(40)],
-           "libres": {k: [f"ag-{i}" for i in range(40)] for k in SUJETO_UNICO}}
+           "libres": {k: [f"ag-{i}" for i in range(40)] for k in SINGLE_SUBJECT}}
     malas = []
     for sid in ORDEN:
         campo, _ruta, fabrica, modo = GENERADORES[sid]
         if modo not in MODOS:
             malas.append(f"`{sid}` declares an unknown mode: {modo!r}")
             continue
-        valor = str(fabrica(testigo, 0, ctx).get(campo, "<MISSING>"))
-        if modo == "igual" and valor != testigo:
-            malas.append(f"`{sid}` declares `igual` and its `{campo}` field contains {valor[:40]!r}")
-        elif modo == "contiene" and testigo not in valor:
-            malas.append(f"`{sid}` declares `contiene` and its `{campo}` field contains {valor[:40]!r}")
-        elif modo == "sujeto" and testigo in valor:
+        value = str(fabrica(witness, 0, ctx).get(campo, "<MISSING>"))
+        if modo == "igual" and value != witness:
+            malas.append(f"`{sid}` declares `igual` and its `{campo}` field contains {value[:40]!r}")
+        elif modo == "contiene" and witness not in value:
+            malas.append(f"`{sid}` declares `contiene` and its `{campo}` field contains {value[:40]!r}")
+        elif modo == "sujeto" and witness in value:
             malas.append(f"`{sid}` declares `sujeto` but DOES contain the marker in `{campo}`")
     return malas
-# El orden de siembra: los que fabrican sujetos, antes que los que los consumen.
+# The seeding order: those that fabricate subjects, before those that consume them.
 ORDEN = ["agents", "alerting", "guardian-rules", "routine-policies", "agent-artifacts",
          "console-bindings", "capabilities", "knowledge", "approvals", "deploy", "redteam",
          "health", "killswitch"]
 
-# ⛔ TRES SUPERFICIES CUELGAN DE UN SUJETO UNICO, y el motor lo impone con 409: una sola fila por
-#    agente. No es una peculiaridad de una, son tres y con el campo distinto cada una, asi que se
-#    declara aqui en vez de repetirse en el bucle. Se descubrio por una corrida REAL: `redteam`
-#    se quedaba en 1 de 6 creando CERO y sin decir por que, porque el bucle trataba el 409 como
-#    «ya estaba» y seguia girando. Un 409 repetido no es exito: es un sujeto agotado.
-SUJETO_UNICO = {"health": "subject_ref", "killswitch": "scope_ref", "redteam": "agent_ref"}
+# ⛔ THREE SURFACES HANG FROM A SINGLE SUBJECT, and the engine enforces it with 409: a single row per
+#    agent. It is not a peculiarity of one, there are three and each with a different field, so it is
+#    declared here instead of being repeated in the loop. It was discovered by a REAL run: `redteam`
+#    stayed at 1 of 6 creating ZERO and saying nothing about why, because the loop treated the 409 as
+#    «it was already there» and kept spinning. A repeated 409 is not success: it is an exhausted subject.
+SINGLE_SUBJECT = {"health": "subject_ref", "killswitch": "scope_ref", "redteam": "agent_ref"}
 
 
 def salir(rc, msg):
@@ -391,7 +398,7 @@ def salir(rc, msg):
 
 
 def carga_objetivos(ruta):
-    """(declaradas, no_sembrables, None) o (None, None, motivo). Fail-CLOSED en las dos direcciones."""
+    """(declared, not_seedable, None) or (None, None, reason). Fail-CLOSED in both directions."""
     try:
         with open(ruta, encoding="utf-8") as f:
             d = json.load(f)
@@ -410,9 +417,9 @@ def carga_objetivos(ruta):
         if not isinstance(s["objetivo"], int) or s["objetivo"] < 1:
             return None, None, f"`{s['id']}` declares a target that is not a positive integer"
         decl[s["id"]] = s
-    # ⛔ LAS DOS DIRECCIONES, y la segunda es la que un mutante rompe sin que se note: una
-    #    superficie con generador y SIN declarar se sembraria sin objetivo y sin aparecer en el
-    #    reparto — es decir, trabajo invisible que nadie podria auditar.
+    # ⛔ BOTH DIRECTIONS, and the second is the one that a mutant breaks without it being noticed: a
+    #    surface with a generator and NOT declared would be seeded with no target and without appearing in the
+    #    breakdown — that is, invisible work that nobody could audit.
     missing_generators = sorted(set(decl) - set(GENERADORES))
     if missing_generators:
         return None, None, f"declared in `{ruta}` with NO generator in the script: {missing_generators}"
@@ -423,16 +430,16 @@ def carga_objetivos(ruta):
 
 
 def main(argv):
-    # ⛔ La frontera cubre TAMBIEN lo que salga por una excepcion no capturada. Se instala aqui y no
-    #    en el import: un banco que importe este guion como modulo no debe heredar el hook.
+    # ⛔ The boundary ALSO covers what comes out through an uncaught exception. It is installed here and not
+    #    at import: a battery that imports this script as a module must not inherit the hook.
     instala_excepthook(redacta, "seed-estate-volume")
     p = argparse.ArgumentParser(description="Fill the demo estate to each surface target.")
     p.add_argument("base")
     p.add_argument("token", help="bearer token, or - to read OLIVARES_TOKEN")
     p.add_argument("tenant")
     p.add_argument("--workspace", default="billing")
-    p.add_argument("--objetivos", default=OBJETIVOS_POR_DEFECTO)
-    p.add_argument("--prefijo", default=PREFIJO_POR_DEFECTO)
+    p.add_argument("--objetivos", default=DEFAULT_TARGETS)
+    p.add_argument("--prefijo", default=DEFAULT_PREFIX)
     p.add_argument("--solo-medir", action="store_true",
                    help="count and distribute WITHOUT sending a POST (no side effects)")
     a = p.parse_args(argv[1:])
@@ -441,7 +448,7 @@ def main(argv):
         if not a.token:
             p.error("OLIVARES_TOKEN is required when token is -")
 
-    decl, no_sembrables, motivo = carga_objetivos(a.objetivos)
+    decl, not_seedable, motivo = carga_objetivos(a.objetivos)
     if motivo:
         return salir(RC_UNAVAILABLE, motivo)
     malas = comprueba_marcadores()
@@ -450,111 +457,132 @@ def main(argv):
                                        "so its idempotency check would be ineffective: "
                                        + "; ".join(malas))
     di(f"seed-estate-volume: targets from `{a.objetivos}` · {len(decl)} surfaces "
-          f"declared · {len(no_sembrables)} cannot be seeded through the API")
+          f"declared · {len(not_seedable)} cannot be seeded through the API")
 
     m = Motor(a.base, a.token, a.tenant)
-    st_info, cuerpo_info = m._pide("/v1/server-info")
+    info_status, info_body = m._pide("/v1/server-info")
     try:
-        edicion = edition_of(st_info, json.loads(cuerpo_info) if st_info == 200 else None)
+        edicion = edition_of(info_status, json.loads(info_body) if info_status == 200 else None)
     except ValueError as e:
-        return salir(RC_UNAVAILABLE, f"{e}: {redacta(cuerpo_info)[:120]}")
+        return salir(RC_UNAVAILABLE, f"{e}: {redacta(info_body)[:120]}")
     di(f"seed-estate-volume: edition {edicion}")
+    try:
+        PLACEMENTS = module_placements(os.path.join(os.path.dirname(_lib), "..", "core", "modulespec", "modules.json"))
+    except (OSError, ValueError, KeyError):
+        PLACEMENTS = {}  # no placement file: nothing is skipped, a module that is off stays an error
     ctx = {"workspace_slug": a.workspace, "agentes": [], "libres": {}, "edition": edicion}
 
-    filas, mal = m.listar("/v1/agents", "items")
-    if mal:
+    rows, bad = m.listar("/v1/agents", "items")
+    if bad:
         return salir(RC_UNAVAILABLE, f"cannot list agents, the basis of four other "
-                                       f"surfaces: {mal}")
+                                       f"surfaces: {bad}")
 
-    reparto, creados_total, fallos = [], 0, []
-    # ⛔ SE ITERA SOBRE LO DECLARADO, no sobre ORDEN a secas, y esto es la cura de A-04
-    #    (the reviewer sobre `fc3394154`). Antes, `decl[sid]` con una superficie sin declarar reventaba
-    #    en `KeyError` — y el banco daba por bueno a su mutante porque aceptaba CUALQUIER rc≠2. Un
-    #    mutante acreditado por el rc de un crash no acredita la guarda: acredita que el guion se
-    #    rompe. Saltando en silencio, retirar la guarda produce el defecto DE VERDAD —la superficie
-    #    se siembra fuera del reparto o no se siembra— y eso si se puede exigir por su diagnostico.
+    breakdown, created_total, fallos = [], 0, []
+    # ⛔ WE ITERATE OVER WHAT IS DECLARED, not over plain ORDEN, and this is the cure for A-04
+    #    (the reviewer on `fc3394154`). Before, `decl[sid]` with an undeclared surface blew up
+    #    with `KeyError` — and the battery took its mutant as good because it accepted ANY rc≠2. A
+    #    mutant credited by the rc of a crash does not credit the guard: it credits that the script
+    #    breaks. By skipping in silence, removing the guard produces the REAL defect —the surface
+    #    is seeded outside the breakdown or is not seeded— and that CAN be demanded through its diagnostic.
     for sid in [x for x in ORDEN if x in decl]:
         s = decl[sid]
         if not keeps_surface(edicion, sid):
             di(f"seed-estate-volume: `{sid}` is a Business surface; this edition holds none")
             continue
         campo, ruta, fabrica, modo = GENERADORES[sid]
-        filas, mal = m.listar(s["listar"], s["bajo"])
-        if mal:
-            return salir(RC_UNAVAILABLE, f"`{sid}`: {mal}")
-        antes = len(filas)
+        rows, bad = m.listar(s["listar"], s["bajo"])
+        # Only Community skips a refusal; a paid edition serves the surface, so its refusal stays an error.
+        if bad and edicion == "community" and edition_refusal(*m.ultima):
+            # The estate is the edition it runs on (scripts/lib/demo_edition.py): not in this edition.
+            di(f"seed-estate-volume: `{sid}` skipped, not in this edition ({edition_refusal(*m.ultima)})")
+            continue
+        if bad and edicion == "community":
+            off = module_above(edicion, s["listar"], *m.ultima, PLACEMENTS)
+            if off:
+                # The run selects only the modules its build carries: this one is placed above Community.
+                di(f"seed-estate-volume: `{sid}` skipped, not in this edition (the {off} module is placed above Community)")
+                continue
+        if bad:
+            return salir(RC_UNAVAILABLE, f"`{sid}`: {bad}")
+        antes = len(rows)
         objetivo = s["objetivo"]
         missing_inputs = max(0, objetivo - antes)
 
-        ags, mal_ag = m.listar("/v1/agents", "items")
-        if mal_ag:
-            return salir(RC_UNAVAILABLE, f"`{sid}` depends on agents, which cannot be listed: {mal_ag}")
+        ags, bad_agent = m.listar("/v1/agents", "items")
+        if bad_agent:
+            return salir(RC_UNAVAILABLE, f"`{sid}` depends on agents, which cannot be listed: {bad_agent}")
         ctx["agentes"] = [x["id"] for x in ags]
-        if sid in SUJETO_UNICO:
-            campo_sujeto = SUJETO_UNICO[sid]
-            usados = {f.get(campo_sujeto) for f in filas}
-            libres = [x for x in ctx["agentes"] if x not in usados]
-            ctx["libres"][sid] = list(libres)
-            if missing_inputs > len(libres):
-                fallos.append(f"`{sid}` depends on a UNIQUE subject (`{campo_sujeto}`): target "
-                              f"{objetivo}, currently {antes}, and only {len(libres)} agents remain without "
+        if sid in SINGLE_SUBJECT:
+            subject_field = SINGLE_SUBJECT[sid]
+            used_set = {f.get(subject_field) for f in rows}
+            free_subjects = [x for x in ctx["agentes"] if x not in used_set]
+            ctx["libres"][sid] = list(free_subjects)
+            if missing_inputs > len(free_subjects):
+                fallos.append(f"`{sid}` depends on a UNIQUE subject (`{subject_field}`): target "
+                              f"{objetivo}, currently {antes}, and only {len(free_subjects)} agents remain without "
                               f"one; seed more agents before increasing it")
-                missing_inputs = len(libres)
+                missing_inputs = len(free_subjects)
         elif sid == "deploy" and not ctx["agentes"]:
             return salir(RC_UNAVAILABLE, "`deploy` depends on an agent, but none exists")
 
-        creados, conflictos, ultimo = 0, 0, ""
+        created, conflictos, last, fuera = 0, 0, "", None
         if not a.solo_medir:
-            usadas = {str(f.get(campo, "")) for f in filas}
+            used = {str(f.get(campo, "")) for f in rows}
             i = 0
-            while creados < missing_inputs and i < missing_inputs + objetivo + 50:
+            while created < missing_inputs and i < missing_inputs + objetivo + 50:
                 marca = f"{a.prefijo}-{sid}-{i:02d}"
                 i += 1
-                if marca_reconocible(modo, marca, usadas):
-                    continue  # ya la sembre en una corrida anterior: se completa, no se duplica
+                if marker_recognized(modo, marca, used):
+                    continue  # I already seeded it in an earlier run: it is completed, not duplicated
                 try:
-                    st, resp = m.crear(ruta, fabrica(marca, creados, ctx))
+                    st, resp = m.crear(ruta, fabrica(marca, created, ctx))
                 except Secreto as e:
                     return salir(RC_UNAVAILABLE, f"secret guard: {e}")
                 except IndexError:
-                    fallos.append(f"`{sid}`: no free subjects remain at row {creados + 1}")
+                    fallos.append(f"`{sid}`: no free subjects remain at row {created + 1}")
                     break
                 if st in (200, 201):
-                    creados += 1
+                    created += 1
+                elif edicion == "community" and edition_refusal(st, resp):
+                    fuera = edition_refusal(st, resp)
+                    break
                 elif st == 409:
-                    # ⛔ NO se traga: se cuenta y se NOMBRA si al final falta gente. La primera
-                    #    version hacia `continue` a secas y una superficie podia quedarse en 1 de
-                    #    6 creando cero SIN UNA SOLA LINEA que dijera por que.
+                    # ⛔ It is NOT swallowed: it is counted and NAMED if in the end rows are missing. The first
+                    #    version did a plain `continue` and a surface could stay at 1 of
+                    #    6 creating zero WITHOUT A SINGLE LINE saying why.
                     conflictos += 1
-                    ultimo = redacta(resp)[:110]
+                    last = redacta(resp)[:110]
                     continue
                 else:
                     fallos.append(f"`{sid}`: POST {ruta} -> {st} {redacta(resp)[:110]}")
                     break
-            if creados < missing_inputs and conflictos and not any(f.startswith(f"`{sid}`") for f in fallos):
-                fallos.append(f"`{sid}`: {conflictos} HTTP 409 conflicts and only {creados} of {missing_inputs} "
-                              f"rows created — the server rejects duplicates: {ultimo}")
+            if created < missing_inputs and conflictos and not any(f.startswith(f"`{sid}`") for f in fallos):
+                fallos.append(f"`{sid}`: {conflictos} HTTP 409 conflicts and only {created} of {missing_inputs} "
+                              f"rows created — the server rejects duplicates: {last}")
 
-        despues_filas, mal = m.listar(s["listar"], s["bajo"])
-        if mal:
-            return salir(RC_UNAVAILABLE, f"`{sid}`: could not reread after seeding: {mal}")
-        despues = len(despues_filas)
-        creados_total += creados
-        reparto.append((sid, antes, creados, despues, objetivo))
+        if fuera:
+            di(f"seed-estate-volume: `{sid}` skipped, not in this edition ({fuera})")
+            continue
+        after_rows, bad = m.listar(s["listar"], s["bajo"])
+        if bad:
+            return salir(RC_UNAVAILABLE, f"`{sid}`: could not reread after seeding: {bad}")
+        after = len(after_rows)
+        created_total += created
+        breakdown.append((sid, antes, created, after, objetivo))
 
     di()
     di(f"  {'SURFACE':18s} {'BEFORE':>6s} {'CREATED':>8s} {'AFTER':>8s} {'TARGET':>9s}  VERDICT")
     debajo = []
-    for sid, antes, creados, despues, objetivo in reparto:
-        v = "ok" if despues >= objetivo else "⛔ BELOW TARGET"
-        if despues < objetivo:
-            debajo.append((sid, despues, objetivo))
-        di(f"  {sid:18s} {antes:6d} {creados:8d} {despues:8d} {objetivo:9d}  {v}")
-    di(f"\n  {creados_total} rows created in this run"
+    for sid, antes, created, after, objetivo in breakdown:
+        v = "ok" if after >= objetivo else "⛔ BELOW TARGET"
+        if after < objetivo:
+            debajo.append((sid, after, objetivo))
+        di(f"  {sid:18s} {antes:6d} {created:8d} {after:8d} {objetivo:9d}  {v}")
+    di(f"\n  {created_total} rows created in this run"
        + ("  (--solo-medir mode: zero POSTs)" if a.solo_medir else ""))
     for f in fallos:
         di(f"  ⚠ {f}")
-    for ns in no_sembrables:
+    for ns in not_seedable:
         di(f"  ⓘ `{ns.get('id')}` cannot be seeded through the API ({ns.get('ruta')}): {ns.get('evidencia', '')[:100]}")
 
     if debajo:

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -125,6 +126,7 @@ type activityFold struct {
 	agentIDs  map[string]int // the id the tool gave an agent -> index in dto.Agents
 	todoIDs   map[string]int // the id the tool gave a task-list item -> index in dto.Todos
 	calls     map[string]activityCall
+	used      map[string]struct{} // every call of a subagent's own transcript, by id
 }
 
 // activityCall is a tool call whose result has not been read yet.
@@ -158,6 +160,7 @@ func newActivityFold(sidechain bool, redact *secretRedactor) *activityFold {
 		sidechain: sidechain, redact: redact,
 		agents: map[string]int{}, tasks: map[string]int{}, files: map[string]int{},
 		taskIDs: map[string]int{}, agentIDs: map[string]int{}, todoIDs: map[string]int{}, calls: map[string]activityCall{},
+		used: map[string]struct{}{},
 	}
 }
 
@@ -282,6 +285,11 @@ func (f *activityFold) toolUse(b activityBlock, at string) {
 		f.dto.Unreadable++
 	}
 	f.calls[b.ID] = activityCall{name: b.Name, input: in, raw: b.Input}
+	if f.sidechain {
+		// What a subagent did, for an agent whose result counts nothing (agentTree).
+		f.used[b.ID] = struct{}{}
+		f.dto.toolCalls = int64(len(f.used))
+	}
 	switch b.Name {
 	case "Agent", "Task":
 		if _, seen := f.agents[b.ID]; seen {
@@ -393,7 +401,9 @@ func (f *activityFold) toolResult(b activityBlock, raw json.RawMessage, at strin
 			a.Background = true
 			return
 		}
-		a.EndedAt, a.Summary = at, clip(blockText(res.Content), activitySummaryMax)
+		// A subagent's own transcript keeps the result of a call it made without its
+		// structure: the answer is then the result's text.
+		a.EndedAt, a.Summary = at, clip(cmpOr(blockText(res.Content), blockText(b.Content)), activitySummaryMax)
 		a.State = activityCompleted
 		if s := notificationState(res.Status); s != "" {
 			a.State = s
@@ -422,7 +432,7 @@ func (f *activityFold) toolResult(b activityBlock, raw json.RawMessage, at strin
 		if id == "" {
 			id = call.input.ShellID
 		}
-		f.end(id, "", activityStopped, "", at)
+		f.end(activityEnd{taskID: id, state: activityStopped, at: at})
 	case "TodoWrite":
 		// Claude Code's legacy models send their whole list each call.
 		if call.input.Todos != nil {
@@ -597,28 +607,50 @@ func (f *activityFold) notifications(text, at string) {
 	}
 	for _, m := range taskNotificationPattern.FindAllStringSubmatch(text, -1) {
 		if state := notificationState(tagValue(m[1], "status")); state != "" {
-			f.end(tagValue(m[1], "task-id"), tagValue(m[1], "tool-use-id"), state, tagValue(m[1], "summary"), at)
+			// The usage is the block's last part: what the agent answered comes before it and
+			// may hold any text.
+			usage := m[1][max(0, strings.LastIndex(m[1], "<usage>")):]
+			uses, _ := strconv.ParseInt(tagValue(tagValue(usage, "usage"), "tool_uses"), 10, 64)
+			f.end(activityEnd{
+				taskID: tagValue(m[1], "task-id"), toolUseID: tagValue(m[1], "tool-use-id"),
+				state: state, summary: tagValue(m[1], "summary"), at: at, toolUses: uses,
+			})
 		}
 	}
 }
 
 // end closes the task or agent a notification or a stop names, by its call or by
 // the id the tool gave it. An item that already ended keeps how it ended.
-func (f *activityFold) end(taskID, toolUseID, state, summary, at string) {
-	summary = clip(summary, activitySummaryMax)
-	if i, ok := lookup(f.tasks, toolUseID, f.taskIDs, taskID); ok {
+func (f *activityFold) end(e activityEnd) {
+	e.summary = clip(e.summary, activitySummaryMax)
+	if i, ok := lookup(f.tasks, e.toolUseID, f.taskIDs, e.taskID); ok {
 		t := &f.dto.Tasks[i]
 		if t.State == activityRunning || t.State == activityScheduled {
-			t.State, t.EndedAt, t.Summary = state, at, cmpOr(summary, t.Summary)
+			t.State, t.EndedAt, t.Summary = e.state, e.at, cmpOr(e.summary, t.Summary)
 		}
 		return
 	}
-	if i, ok := lookup(f.agents, toolUseID, f.agentIDs, taskID); ok {
-		a := &f.dto.Agents[i]
-		if a.State == activityRunning {
-			a.State, a.EndedAt, a.Summary = state, at, cmpOr(summary, a.Summary)
-		}
+	if !f.endAgent(e) && (e.taskID != "" || e.toolUseID != "") {
+		// An id this fold does not know yet may be an agent named only by its launch
+		// meta: agentTree applies it again once every transcript is read.
+		f.dto.unmatchedEnds = append(f.dto.unmatchedEnds, e)
 	}
+}
+
+// endAgent closes the agent an end names, if this fold knows it.
+func (f *activityFold) endAgent(e activityEnd) bool {
+	i, ok := lookup(f.agents, e.toolUseID, f.agentIDs, e.taskID)
+	if !ok {
+		return false
+	}
+	a := &f.dto.Agents[i]
+	// The result of an agent launched to run on its own counts nothing: its end does. An
+	// agent the person resumed ends again, with the count of all it did.
+	a.ToolUses = max(a.ToolUses, e.toolUses)
+	if a.State == activityRunning {
+		a.State, a.EndedAt, a.Summary = e.state, e.at, cmpOr(e.summary, a.Summary)
+	}
+	return true
 }
 
 func lookup(byCall map[string]int, callID string, byID map[string]int, id string) (int, bool) {
@@ -675,7 +707,7 @@ func notificationState(status string) string {
 	case "", "running", "started", "in_progress":
 		return ""
 	}
-	// Killed, stopped, cancelled, timed out: it ended without completing.
+	// Killed, stopped, canceled, timed out: it ended without completing.
 	return activityStopped
 }
 

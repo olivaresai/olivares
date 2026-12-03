@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -638,7 +638,7 @@ func validateAuthorityUsers(
 	sort.Slice(canonical, func(i, j int) bool {
 		return canonical[i].String() < canonical[j].String()
 	})
-	users := newTypedRepo(ts.repo(userDescriptor), userCodec)
+	users := newTypedRepo(ts.repo(userDescriptorV31), userCodec)
 	for _, id := range canonical {
 		rec, tombstoneFound, err := ts.readOneDirectoryRecord(
 			ctx,

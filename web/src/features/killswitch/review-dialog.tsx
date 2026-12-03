@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -64,11 +64,18 @@ function ReviewForm({
   // before a dialog can answer, so the refusal becomes this dialog's own error and the
   // engine's sentence is shown here (a step-up still goes to the hook).
   const [refused, setRefused] = useState('')
-  const review = usePrivilegedMutation<string, KillSwitchDTO>({
-    mutationFn: async (n) => {
+  // The tenant travels with the variables, captured at the click: a review paused
+  // offline, or resumed after a step-up, still lands in the tenant it was asked in,
+  // and refreshes that tenant's stops.
+  const review = usePrivilegedMutation<
+    { note: string; tenant: string | null },
+    KillSwitchDTO
+  >({
+    stepUpAction: 'guardian',
+    mutationFn: async ({ note: n, tenant }) => {
       setRefused('')
       try {
-        return await killswitchApi.review(stop.id, { note: n })
+        return await killswitchApi.review(stop.id, { note: n }, { tenant })
       } catch (err) {
         if (
           err instanceof ApiError &&
@@ -85,7 +92,7 @@ function ReviewForm({
       setRefused(err.message)
       return true
     },
-    invalidateKeys: () => [killswitchKeys.all(activeTenant)],
+    invalidateKeys: (_data, { tenant }) => [killswitchKeys.all(tenant)],
     successMessage: t('review.done'),
     onDone: onClose,
   })
@@ -129,12 +136,15 @@ function ReviewForm({
           variant="secondary"
           onClick={onClose}
           disabled={review.isPending}
+          offlineOk
         >
           {t('common:actions.cancel')}
         </Button>
         <Button
           variant="primary"
-          onClick={() => review.mutate(note.trim())}
+          onClick={() =>
+            review.mutate({ note: note.trim(), tenant: activeTenant })
+          }
           disabled={!valid || review.isPending}
         >
           {review.isPending && <Spinner size="sm" aria-hidden />}

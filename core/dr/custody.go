@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,6 +29,17 @@ const (
 	EventingSecretKeyEnv  = "OLIVARES_EVENTING_SECRET_KEY"
 )
 
+// SecretStoreNextKeyFile holds the key `olivares keys rotate-store` seals the
+// stored secrets under before it becomes SecretStoreKeyFile. It is in the data dir
+// only while a rotation runs, or after one was interrupted. The name ends in ".key"
+// so every rule that treats a *.key file as key material covers it.
+const SecretStoreNextKeyFile = "secret-store-next.key"
+
+// ErrStoreKeyRotationInterrupted means the data dir holds SecretStoreNextKeyFile:
+// until `olivares keys rotate-store` finishes or abandons that rotation, which of
+// the two keys opens the stored secrets is not known from the files.
+var ErrStoreKeyRotationInterrupted = errors.New("a rotation of the secret store's key was interrupted")
+
 // ErasureReplayMarker is the data-dir file a restore leaves before it replaces the
 // store. The restore, or else the next serve boot before it opens the service,
 // applies the erasure tombstones again and removes it (docs/DR-RUNBOOK.md).
@@ -37,6 +48,16 @@ const ErasureReplayMarker = "erasure-replay.pending"
 // MarkErasureReplay leaves ErasureReplayMarker in dataDir.
 func MarkErasureReplay(dataDir string) error {
 	return os.WriteFile(filepath.Join(dataDir, ErasureReplayMarker), nil, 0o600)
+}
+
+// RestoredSessionsMarker is the data-dir file a restore leaves beside ErasureReplayMarker:
+// the next serving start stops the sessions the restore brought back instead of resuming
+// them by itself (they come back stopped, and their owners resume them), and removes it.
+const RestoredSessionsMarker = "restored-sessions.pending"
+
+// MarkRestoredSessions leaves RestoredSessionsMarker in dataDir.
+func MarkRestoredSessions(dataDir string) error {
+	return os.WriteFile(filepath.Join(dataDir, RestoredSessionsMarker), nil, 0o600)
 }
 
 // SealerKeyFiles identifies the data-directory sealers and their environment overrides.
@@ -58,8 +79,17 @@ func decodeSealerKey(path string, b []byte) ([]byte, error) {
 
 // SealerKeyInEffect is the key serve seals and opens with for a sealer: its
 // variable when set, otherwise the file in dir; from names which. It mints
-// nothing, so a nil key with no error means there is none yet.
+// nothing, so a nil key with no error means there is none yet. While the data dir
+// holds SecretStoreNextKeyFile no key of the secret store is in effect: the answer
+// is ErrStoreKeyRotationInterrupted and from names that file, so a backup taken
+// then vouches for no store key and a restore names it.
 func SealerKeyInEffect(dir, name, env string, getenv func(string) string) (key []byte, from string, err error) {
+	if name == SecretStoreKeyFile {
+		next := filepath.Join(dir, SecretStoreNextKeyFile)
+		if _, lerr := os.Lstat(next); lerr == nil {
+			return nil, next, ErrStoreKeyRotationInterrupted
+		}
+	}
 	if v := strings.TrimSpace(getenv(env)); v != "" {
 		key, err = decodeSealerKey(env, []byte(v))
 		return key, env, err
@@ -130,6 +160,8 @@ func RestoreCustodyNote(verdict string, m *Manifest, dataDir string, same bool, 
 		var why string
 		var readErr *fs.PathError
 		switch {
+		case errors.Is(err, ErrStoreKeyRotationInterrupted):
+			why = from + " is left from an interrupted rotation of the store's key: run `olivares keys rotate-store` to finish it, or with --abandon to return to the key in effect before it"
 		case errors.As(err, &readErr):
 			why = from + " cannot be read: " + readErr.Err.Error()
 		case err != nil:
@@ -141,6 +173,10 @@ func RestoreCustodyNote(verdict string, m *Manifest, dataDir string, same bool, 
 		case recorded:
 			if !hmac.Equal([]byte(SealerKeyProbe(key, k.Name)), []byte(probe)) {
 				why = from + " is not the source's key"
+				if k.Name == SecretStoreKeyFile {
+					// The one sealer key IT can change (`olivares keys rotate-store`).
+					why += " (a backup taken before a rotation of the store's key opens only with the key in effect before it, and one taken after it only with the new key)"
+				}
 			}
 		case len(m.SealerProbes) > 0:
 			why = "the backup recorded no probe for it"

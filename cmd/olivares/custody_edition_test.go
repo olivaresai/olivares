@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -107,6 +107,8 @@ func TestCommunityServeRefusesBusinessCustody(t *testing.T) {
 
 // Offline commands that boot an engine (dr, audit) are refused too: like a CMEK
 // installation, the setting is unset or the Business build runs, and the data stays.
+// The read-only boot of `dr backup` and `dr verify` (drReadBoot) answers as `audit
+// verify` does: exit 9 naming the setting, before a key is read or the snapshot opened.
 func TestCommunityOfflineBootRefusesBusinessCustody(t *testing.T) {
 	dir := t.TempDir()
 	_, err := bootCustody(t, "community", false, dir, map[string]string{envLedgerCustody: "hyok"})
@@ -116,6 +118,64 @@ func TestCommunityOfflineBootRefusesBusinessCustody(t *testing.T) {
 	if entries, rerr := os.ReadDir(dir); rerr != nil || len(entries) != 0 {
 		t.Errorf("the refused boot touched the data directory: %v (err %v)", entries, rerr)
 	}
+	key := operatorAuditKey(t)
+	for _, tc := range []struct {
+		name    string
+		env     map[string]string
+		mention string
+	}{
+		{"dr read: byok assertion", map[string]string{envAuditKey: key, envKeyCustody: "byok"}, envKeyCustody},
+		{"dr read: hyok assertion", map[string]string{envLedgerCustody: "hyok"}, envLedgerCustody},
+		{"dr read: aws-kms signer", map[string]string{envLedgerSigner: "aws-kms", "OLIVARES_LEDGER_KMS_AWS_REGION": custodyMarkerRegion}, envLedgerSigner},
+		{"dr read: unsupported signer", map[string]string{envLedgerSigner: custodyMarkerSigner}, envLedgerSigner},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asEdition(t, "community")
+			clearOlivaresEnv(t)
+			for name, value := range tc.env {
+				t.Setenv(name, value)
+			}
+			dir := t.TempDir()
+			snapshot := filepath.Join(dir, "olivares.db")
+			eng, err := drReadBoot(context.Background(), dir, snapshot)
+			if eng != nil {
+				_ = eng.Close()
+				t.Fatal("a refused dr read returned an engine")
+			}
+			if err == nil || exitcode.From(err) != exitcode.Edition {
+				t.Fatalf("drReadBoot = %v (exit %d), want an Edition refusal", err, exitcode.From(err))
+			}
+			msg := err.Error()
+			for _, want := range []string{tc.mention, "Business", pricingURL} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("refusal %q does not name %q", msg, want)
+				}
+			}
+			for _, leak := range []string{key, custodyMarkerRegion, custodyMarkerSigner} {
+				if strings.Contains(msg, leak) {
+					t.Errorf("refusal %q carries the operator value %q", msg, leak)
+				}
+			}
+			if entries, rerr := os.ReadDir(dir); rerr != nil || len(entries) != 0 {
+				t.Errorf("the refused dr read touched the data directory: %v (err %v)", entries, rerr)
+			}
+		})
+	}
+	// Without a Business setting the dr read goes on to the keys: whatever it answers for
+	// an empty directory, it is not the edition refusal.
+	t.Run("dr read: no Business custody", func(t *testing.T) {
+		asEdition(t, "community")
+		clearOlivaresEnv(t)
+		t.Setenv(envLedgerSigner, "on-box")
+		dir := t.TempDir()
+		eng, err := drReadBoot(context.Background(), dir, filepath.Join(dir, "olivares.db"))
+		if eng != nil {
+			_ = eng.Close()
+		}
+		if exitcode.From(err) == exitcode.Edition {
+			t.Fatalf("drReadBoot refused a Community posture with the edition code: %v", err)
+		}
+	})
 }
 
 // The default stays open: no assertion, the on-box signer spellings, and an operator
@@ -140,9 +200,9 @@ func TestCommunityServeStartsWithoutBusinessCustody(t *testing.T) {
 	}
 }
 
-// Read-only verification (audit verify, tree, dr) builds the off-box signer through
-// buildCheckpointKey, so a ledger signed off-box stays checkable in Community. The
-// refusal lives in boot, which is where checkpoints are signed, not in this builder.
+// buildCheckpointKey itself stays edition-neutral: it builds the off-box signer when
+// asked. The Community refusal lives in the boots that reach it (boot, auditVerifyBoot
+// and drReadBoot), which refuse an off-box signer with exit 9 before calling it.
 func TestCommunityVerificationStillBuildsOffBoxSigner(t *testing.T) {
 	asEdition(t, "community")
 	clearOlivaresEnv(t)
@@ -190,7 +250,7 @@ func TestCommunityKeyTransitionAnswersBusiness(t *testing.T) {
 	asEdition(t, "community")
 	clearOlivaresEnv(t)
 	absent := filepath.Join(t.TempDir(), "must-stay-absent")
-	want := "Key transition is a Business feature: " + pricingURL
+	want := "Key transition is part of Olivares AI Business: " + pricingURL
 	_, _, err := execRootOwnProcess(t, "audit", "key-transition", "--yes", "--data-dir", absent)
 	if err == nil || err.Error() != want || exitcode.From(err) != exitcode.Edition {
 		t.Fatalf("key-transition = %v (exit %d), want %q with exit %d", err, exitcode.From(err), want, exitcode.Edition)
@@ -251,7 +311,7 @@ func TestCommunityAuditVerifyRefusedBeforeOffBoxSigner(t *testing.T) {
 	asEdition(t, "community")
 	clearOlivaresEnv(t)
 	t.Setenv(envLedgerSigner, "aws-kms")
-	_, _, err := execRootOwnProcess(t, "audit", "verify", "--data-dir", filepath.Join(t.TempDir(), "absent"))
+	_, _, err := execRootOwnProcess(t, "audit", "verify", "--data-dir", filepath.Join(t.TempDir(), "absent"), "--tenant", "00000000-0000-0000-0000-000000000001")
 	if err == nil || exitcode.From(err) != exitcode.Edition {
 		t.Fatalf("verify = %v, want edition refusal", err)
 	}

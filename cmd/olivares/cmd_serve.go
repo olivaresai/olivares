@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/secure"
+	"github.com/olivaresai/olivares/core/serverhandover"
 	"github.com/olivaresai/olivares/core/webaddr"
 	"github.com/olivaresai/olivares/core/webui"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -67,6 +69,10 @@ type serveOptions struct {
 	// bindListener acquires each serve-family listener; nil means bindServeListener.
 	// Private and test-only: no flag sets it and it selects no alternate transport.
 	bindListener serveListenerBind
+	// consoleDefaultPort is the port --listen may name and still leave the port to the
+	// saved setting; 0 means defaultConsolePort. Private and test-only: a test cannot
+	// hold 8443.
+	consoleDefaultPort int
 	// quiet holds the engine's own log back to errors for THIS run (quickstart's
 	// --quiet). It changes the level and nothing else: the format is one format
 	// (enginelog.go), because a flag that also changed the shape of every line is
@@ -87,7 +93,7 @@ func newServeCmd() *cobra.Command {
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "serve",
 		Short:       "Run the engine (REST + gRPC + embedded console), TLS-on-by-default",
-		Long: "serve starts the Olivares engine: REST API, embedded web console, gRPC ingest,\n" +
+		Long: "serve starts the Olivares AI engine: REST API, embedded web console, gRPC ingest,\n" +
 			"configured modules and source connectors. It uses TLS by default, opens the selected SQLite\n" +
 			"or Postgres store, and prints one-time setup guidance on a first boot. It binds every\n" +
 			"interface (:8443 and :8444) — this is a server; bind 127.0.0.1 to restrict it to this host.",
@@ -127,7 +133,7 @@ func newServeCmd() *cobra.Command {
 			return runEngine(cmd.Context(), cmd.OutOrStdout(), opts, announce)
 		},
 	}
-	cmd.Flags().StringVar(&opts.listen, "listen", defaultHTTPListen, "HTTP (REST + web) listen address. The default "+defaultHTTPListen+" is EVERY interface (0.0.0.0 and, where the kernel has IPv6, ::) — this is a server. Bind 127.0.0.1:8443 to restrict it to this host")
+	cmd.Flags().StringVar(&opts.listen, "listen", defaultHTTPListen, "HTTP (REST + web) listen address. The default "+defaultHTTPListen+" is EVERY interface (0.0.0.0 and, where the kernel has IPv6, ::); this is a server. Bind 127.0.0.1:8443 to restrict it to this host")
 	cmd.Flags().StringVar(&opts.publicURL, "public-url", "", publicURLFlagHelp)
 	cmd.Flags().StringVar(&opts.loginProxies.value, "login-trusted-proxies", "", loginTrustedProxiesFlagHelp)
 	cmd.Flags().StringVar(&opts.grpcListen, "grpc-listen", defaultGRPCListen, "gRPC listen address. The default "+defaultGRPCListen+" is EVERY interface, like --listen; bind 127.0.0.1:8444 to restrict it")
@@ -150,7 +156,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.allowPrivilegedDBRole, "allow-privileged-db-role", false, "allow connecting Postgres as a superuser/BYPASSRLS role (DANGEROUS: disables the row-level-security tenant backstop; single-tenant/dev only)")
 	cmd.Flags().BoolVar(&opts.seedDemo, "seed-demo", false, "load a SYNTHETIC sample estate for demos/E2E (fabricated data; use a throwaway data-dir)")
 	cmd.Flags().DurationVar(&opts.checkpointInterval, "checkpoint-interval", time.Hour, "how often to write a signed audit checkpoint over every tenant chain (0 disables; tamper-evidence anchor, docs/SECURITY-HARDENING.md §5)")
-	cmd.Flags().BoolVar(&opts.reusePort, "reuse-port", false, "bind listeners with SO_REUSEPORT so a NEW instance can hold the same ports while this one drains — enables a zero-downtime restart/upgrade handover on a single node (Linux/BSD; docs/UPGRADE-AND-ROLLBACK.md)")
+	cmd.Flags().BoolVar(&opts.reusePort, "reuse-port", false, "bind listeners with SO_REUSEPORT so a NEW instance can hold the same ports while this one drains; it enables a zero-downtime restart/upgrade handover on a single node (Linux/BSD; docs/UPGRADE-AND-ROLLBACK.md)")
 	return cmd
 }
 
@@ -190,6 +196,11 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		}
 	}
 	log := installEngineLogger(logOutput, osGetenv, quiet)
+	// The deb and rpm unit gives the engine CAP_NET_BIND_SERVICE for a console port below
+	// 1024; it stays the engine's own and reaches nothing the engine starts.
+	if err := keepCapabilitiesToSelf(); err != nil {
+		return err
+	}
 	loginProxies, err := opts.loginProxies.resolve(osGetenv)
 	if err != nil {
 		return err
@@ -212,8 +223,6 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if !publicAddr.IsZero() {
 		log.Info("console: public address declared", "source", publicSource.String(), "url", publicAddr.Origin)
 	}
-	consoleAddr := resolveConsoleAddress(publicAddr, opts.listen, opts.insecure)
-
 	// Trust-domain collision is a BUILD defect only the artifact can reveal: a direct
 	// -ldflags build bypasses scripts/check-release-pubkey.sh, so surface it on every
 	// boot of a long-lived server, not just from `version`.
@@ -272,6 +281,13 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	} else {
 		upgradeSnapshotRequest = installedPackageSnapshotRequest()
 	}
+	// Every start of the engine comes through here (serve, the service unit, a
+	// restart, which re-executes serve, quickstart, a standby node). Beside a
+	// half-done rotation of the store's key it does not start: it refuses before
+	// boot opens the store or writes anything in the data directory.
+	if err := refuseStartBesideStoreKeyRotation(opts.dataDir); err != nil {
+		return err
+	}
 	// The engine may ask to restart itself (a license activation): that cancels
 	// this context, the servers drain exactly as on a signal, and runEngine
 	// returns errSelfRestart once the engine is closed (main re-executes).
@@ -281,7 +297,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	eng, err := boot(ctx, bootConfig{
 		Restart:                restart,
 		upgradeSnapshotRequest: upgradeSnapshotRequest,
-		DataDir:                opts.dataDir, Engine: opts.engine, DSN: opts.dsn, AdminDSN: opts.adminDSN, OwnerDSN: opts.ownerDSN, LicenseFile: opts.lic,
+		DataDir:                opts.dataDir, Engine: opts.engine, DSN: opts.dsn, AdminDSN: opts.adminDSN, OwnerDSN: opts.ownerDSN, LicenseFile: opts.lic, TLSKey: opts.tlsKey,
 		Version: version, Logger: log, DemoSeed: opts.seedDemo,
 		AllowPrivilegedDBRole: opts.allowPrivilegedDBRole,
 		Region:                opts.region, KnownRegions: opts.knownRegions,
@@ -298,7 +314,15 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if err != nil {
 		return err
 	}
-	defer func() { _ = eng.Close() }()
+	// Close waits for the engine's loops and its runtime to stop (runtimeStopBound). What it
+	// reports (what did not stop, by name, and any error closing the edition's resources or the
+	// store) is logged at ERROR here, and the process exits next with the code it already had (a
+	// Close error does not change serve's exit code).
+	defer func() {
+		if err := eng.Close(); err != nil {
+			log.Error("engine: close reported errors; the process exits next", "err", err)
+		}
+	}()
 	// An install that already has its organization (a restart, an upgrade) gets the
 	// data directory owner's CLI credential now; a fresh one gets it when setup ends.
 	if err := ensureLocalOperatorToken(ctx, eng.authr, eng.store, eng.dataDir); err != nil {
@@ -325,7 +349,11 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if opts.checkpointInterval > 0 {
 		eng.jobsNotRunning.coverageJob(eng.estateEnumerable, api.JobAuditCheckpoints, log)
 	}
-	defer cp.stop(context.Background())
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), finalCheckpointBound)
+		defer cancel()
+		cp.stop(stopCtx)
+	}()
 
 	tlsCert, tlsKey := opts.tlsCert, opts.tlsKey
 	if tlsCert == "" {
@@ -338,7 +366,8 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// Ensure TLS material ONCE, up front, before any listener accepts — so
 	// both HTTP and gRPC use the same cert and neither falls back to plaintext.
 	if !opts.insecure {
-		created, fp, terr := secure.EnsureTLSCertForHost(tlsCert, tlsKey, publicAddr.Host, opts.tlsCert != "" || opts.tlsKey != "")
+		// The address boot resolved: the flag, the environment, or the one saved in Settings.
+		created, fp, terr := secure.EnsureTLSCertForHost(tlsCert, tlsKey, eng.managedPublicAddr.Host, opts.tlsCert != "" || opts.tlsKey != "")
 		if terr != nil {
 			return terr
 		}
@@ -359,6 +388,14 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		if terr != nil {
 			return terr
 		}
+		if rtDir := runtimeDiscoveryDir(eng.dataDir); rtDir != "" {
+			rtCert := filepath.Join(rtDir, tlsCertFile)
+			if absOrSame(rtCert) != absOrSame(tlsCert) && absOrSame(rtCert) != absOrSame(tlsKey) {
+				if perr := tlsLoader.AddPublicCertificate(rtCert); perr != nil {
+					log.Warn("could not publish the runtime TLS certificate for local CLI discovery; the engine is unaffected", "err", perr)
+				}
+			}
+		}
 		registerTLSCertificateExpiry(eng.metrics, tlsLoader, true)
 		warnTLSCertificateExpiry(log, tlsLoader, time.Now())
 		// server-info names the pin the start line logs, from the certificate served now.
@@ -367,8 +404,78 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 			pin, _ := loader.Pin()
 			return pin
 		})
+		eng.api.SetLocalCA(loader.LocalCA)
+		eng.api.SetLocalCAScope(loader.LocalCAScope)
+		// Where passkeys work while no address is declared (a package install before setup): this
+		// machine's own name, which server-info names when the served certificate carries it, so
+		// /setup reached by IP sends the first administrator there.
+		eng.api.SetMachinePasskeyName(secure.MachinePasskeyName())
+		// The names this server serves that its kept authority does not permit (a new DHCP address):
+		// the authority is never replaced on its own, and these make an administrator's replacement
+		// available and are what the console names.
+		eng.api.SetLocalCAUncovered(loader.LocalCAUncovered)
+		if opts.tlsCert == "" && opts.tlsKey == "" {
+			// A replacement of the authority because the address changed (an administrator's save, audited
+			// then, or one an earlier version made on its own, audited here once) is what the console says
+			// for as long as that authority is the one served.
+			if err := recordCARotation(ctx, eng.store, log, tlsCert); err != nil {
+				log.Warn("could not audit the replacement of the local certificate authority", "err", err)
+			}
+			eng.api.SetLocalCARotation(func() (time.Time, bool) {
+				r, ok := secure.ReadCARotation(tlsCert)
+				return r.At, ok
+			})
+		}
+		// Replacing an older, unlimited authority is an administrator's act (POST /v1/server/ca/replace);
+		// the pair the operator named with --tls-cert and --tls-key has none to replace.
+		operatorPair := opts.tlsCert != "" || opts.tlsKey != ""
+		eng.api.SetLocalCAReplacer(func() error {
+			if operatorPair {
+				return api.ErrCAReplaceUnavailable
+			}
+			return secure.RetireLocalCA(tlsCert, tlsKey)
+		})
+		// Saving a server address the server's own authority does not cover makes the new authority
+		// the confirmation announces, at that save and never at a start; the operator's pair has none.
+		eng.api.SetLocalCAAddressCover(func(host string) (secure.CAReplacement, bool, error) {
+			if operatorPair {
+				return secure.CAReplacement{}, false, nil
+			}
+			return secure.CoverHostWithNewLocalCA(tlsCert, tlsKey, host)
+		})
+		// The company's own certificate (Settings › Server address): an upload is written to the same
+		// files and the loader serves it at the next handshake, with no restart. The address it must
+		// name is the one this engine runs on.
+		eng.api.SetServerCertificate(api.TLSFilesCertificateControl(loader, tlsCert, tlsKey,
+			func() string { return eng.managedPublicAddr.Host }, operatorPair))
+		// The certificate the server obtains and renews by itself (ACME DNS-01): same files, so the
+		// loader serves it at the next handshake. The pair the operator named is theirs to change.
+		if !operatorPair && eng.secretStore != nil {
+			acme := newServerACME(tlsCert, tlsKey, func() string { return eng.managedPublicAddr.Host }, eng.secretStore, loader.Load, eng.store, log)
+			eng.api.SetServerACME(acme.control())
+			go acme.run(ctx)
+		}
+		if caPEM, caFP, ok := loader.LocalCA(); ok {
+			eng.caFingerprint = caFP
+			eng.caFingerprintSHA1 = secure.SHA1Fingerprint(caPEM)
+			log.Info("browsers trust this server once they install its local CA from the /trust page; compare this fingerprint",
+				"ca_fingerprint_sha256", caFP)
+		}
 	}
 
+	// On a Server image the ledger records who opened and closed a Cockpit session on the host (hostsessions.go).
+	// It writes the store, so like the SIGHUP reload it ends when the drain begins and serve waits for it.
+	ledgerCtx, stopLedger := context.WithCancel(ctx)
+	defer stopLedger()
+	ledgerDone := startCockpitSessionLedger(ledgerCtx, eng.store, log)
+
+	// The console's port: the saved one unless --listen names another than the default.
+	portPlan, err := planConsolePort(ctx, eng, opts.listen, opts.consoleDefaultPort)
+	if err != nil {
+		return err
+	}
+	opts.listen = portPlan.listen()
+	consoleAddr := resolveConsoleAddress(publicAddr, opts.listen, opts.insecure)
 	httpSrv := eng.api.NewHTTPServer(opts.listen)
 	// Serve the embedded web UI on the SAME origin as the API, with SPA
 	// fallback to index.html for client-side routes. The static surface is
@@ -445,10 +552,10 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		return err
 	}
 
-	// AGT-04: la misma superficie para Grok Build, en su PROPIO socket. Separada por la misma
-	// razón que la de Codex y una más, medida contra el fuente de xAI: el valor del evento viaja
-	// en snake_case y el veto sólo existe en `pre_tool_use`, así que una respuesta en la forma de
-	// otro motor se ignoraría en silencio. nil cuando no está configurado.
+	// AGT-04: the same surface for Grok Build, on its OWN socket. Kept apart for the same reason
+	// as Codex's and one more, measured against xAI's source: the event value travels in
+	// snake_case and the veto exists only in `pre_tool_use`, so an answer shaped for another
+	// engine would be ignored silently. nil when it is not configured.
 	grokPEPSrv, err := buildGrokHookPEPServer(eng, eng.sessionsMod, log)
 	if err != nil {
 		return err
@@ -462,10 +569,22 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// managed-settings cannot reach for non-Claude-Code (raw SDK/curl) callers. It
 	// DELIBERATELY interposes in the data-path (the inverse of read-first), so it is
 	// opt-in and per-tenant fail-closed by default. nil when unset.
-	proxySrv, err := buildClaudeMessagesProxyServer(eng, log, consoleAddr.URL())
-	if err != nil {
-		return err
+	// The proxy is Olivares AI Engineer (modules.json inferenceproxy): it listens only when the
+	// running edition includes it, and stops when the license that included it lapses.
+	var proxySrv *http.Server
+	if inferenceProxyIncluded(inferenceProxyEdition(eng)) {
+		if proxySrv, err = buildClaudeMessagesProxyServer(eng, log, consoleAddr.URL()); err != nil {
+			return err
+		}
+	} else {
+		refuseInferenceProxyBelowEdition(eng, log)
 	}
+	var proxyLapsed atomic.Bool
+	eng.api.SetEnforcementPoints(func() []api.EnforcementPoint {
+		return enforcementPoints(eng.api.RunningEdition(), eng.gatewayMounted,
+			agentHookMounts{claude: hookPEPSrv != nil, codex: codexPEPSrv != nil, grok: grokPEPSrv != nil},
+			proxySrv != nil && !proxyLapsed.Load())
+	})
 
 	// One registry supplies the active listener order, security setup and collision check.
 	specs := serveListenerRegistry(opts, httpSrv, hitlSrv, voiceWebhookSrv, gatewaySrv,
@@ -502,10 +621,101 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if bind == nil {
 		bind = bindServeListener
 	}
+	// Hold the previous listener until PID 1 reports the root helper committed.
+	// The helper will not remove its rules before it sees this process's new socket.
+	var previousListener net.Listener
+	if portPlan.image && portPlan.approved != portPlan.previous {
+		previousListener, err = bind(ctx, withListenPort(portPlan.deployment, portPlan.previous), opts.reusePort)
+		if err != nil {
+			return fmt.Errorf("hold previous console port %d: %w", portPlan.previous, err)
+		}
+		defer func() {
+			if previousListener != nil {
+				_ = previousListener.Close()
+			}
+		}()
+	}
 	owned, err := acquireServeListeners(ctx, bind, specs, opts.reusePort, log)
+	// A saved port this start cannot listen on (taken since it was saved, or the same as
+	// another listener's) never leaves the server unreachable: it serves the deployment's
+	// port and says why in Settings › Server address and the log.
+	portError := portPlan.refusal
+	fallback := portPlan.deployment
+	if portPlan.image {
+		fallback = withListenPort(portPlan.deployment, portPlan.previous)
+	}
+	if err != nil && opts.listen != fallback {
+		portError = fmt.Sprintf("Port %d could not be used at this start (%v), so the server serves on port %d. Choose another port, or free that one and restart.",
+			portPlan.saved, err, listenPortOf(fallback))
+		log.Error("console: the saved port could not be used", "saved_port", portPlan.saved, "listen", fallback, "err", err)
+		opts.listen = fallback
+		httpSrv.Addr = opts.listen
+		specs = serveListenerRegistry(opts, httpSrv, hitlSrv, voiceWebhookSrv, gatewaySrv,
+			codexPEPSrv, grokPEPSrv, hookPEPSrv, proxySrv)
+		fallbackBind := bind
+		if previousListener != nil {
+			fallbackBind = func(ctx context.Context, addr string, reuse bool) (net.Listener, error) {
+				if addr == fallback && previousListener != nil {
+					lis := previousListener
+					previousListener = nil
+					return lis, nil
+				}
+				return bind(ctx, addr, reuse)
+			}
+		}
+		owned, err = acquireServeListeners(ctx, fallbackBind, specs, opts.reusePort, log)
+	}
 	if err != nil {
 		return err
 	}
+	if previousListener != nil {
+		wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		manager, verdict := serverhandover.OpenImagePortManager(wait)
+		if verdict == nil {
+			verdict = manager.WaitForImagePort(wait, portPlan.approved, portPlan.previous)
+			manager.Close()
+		}
+		cancel()
+		if verdict != nil {
+			_ = owned.listeners[0].Close()
+			owned.listeners[0] = newCloseOnceListener(previousListener)
+			opts.listen = fallback
+			httpSrv.Addr = fallback
+			portError = fmt.Sprintf("Port %d was refused: %v. The console keeps port %d.", portPlan.approved, verdict, portPlan.previous)
+		} else {
+			_ = previousListener.Close()
+		}
+		previousListener = nil
+	}
+	servedPort := 0
+	if tcp, ok := owned.listeners[0].Addr().(*net.TCPAddr); ok {
+		servedPort = tcp.Port
+	}
+	if portPlan.image && portPlan.followsPort && portError == "" {
+		moved, err := eng.authr.ConfirmImageConsolePort(ctx, portPlan.saved, servedPort, listenPortOf(portPlan.deployment))
+		if err != nil {
+			return withCloseErrors(err, owned.closeAll())
+		}
+		if moved && publicSource == publicAddrUnset {
+			// Boot builds invitations, passkey origins and the API from one
+			// address. Apply the confirmed origin before accepting a request.
+			if err := owned.closeAll(); err != nil {
+				return err
+			}
+			return &selfRestartError{reason: "apply the confirmed console origin",
+				env: []string{fmt.Sprintf("OLIVARES_CONSOLE_IN_FORCE=%d", servedPort)}}
+		}
+	}
+	control := &api.ListenPortControl{
+		Port: servedPort, DefaultPort: listenPortOf(portPlan.deployment), SetByDeployment: portPlan.fixed, SetBy: portPlan.fixedBy, StartError: portError,
+		Probe: func(port int) error { return probeListenPort(portPlan.deployment, port) },
+	}
+	if portPlan.image {
+		control.RefusedPort = orDefaultPort(portPlan.saved)
+		control.Probe = func(port int) error { return serverhandover.CheckImageConsolePort("/proc/self/net", port) }
+		control.Saved = func(port int) error { return writeSavedConsolePort(eng.dataDir, orDefaultPort(port)) }
+	}
+	eng.api.SetListenPort(control)
 	if err := ctx.Err(); err != nil {
 		return withCloseErrors(fmt.Errorf("serve startup canceled after binding, before the announcement: %w", err), owned.closeAll())
 	}
@@ -525,9 +735,12 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// relying party. The announcement runs only once every listener is held, so a
 	// bind failure can no longer follow a freshly minted setup token. A token that
 	// may have been partly delivered is kept: the pending-setup banner is the recovery.
+	// Built again from the address and the port this start serves: a saved port moves it.
+	declared := publicAddr
 	if eng.managedPublicAddr.Origin != "" {
-		consoleAddr = resolveConsoleAddress(eng.managedPublicAddr, opts.listen, opts.insecure)
+		declared = eng.managedPublicAddr
 	}
+	consoleAddr = resolveConsoleAddress(declared, opts.listen, opts.insecure)
 	resolved := consoleAddr.withPlan(eng.webAuthn)
 	if err := runAnnouncement(ctx, out, eng, resolved, announce); err != nil {
 		return withCloseErrors(err, owned.closeAll())
@@ -548,6 +761,11 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if err := writeConsoleState(eng.dataDir, state); err != nil {
 		log.Warn("could not record the console address for `olivares first-boot`; the engine is unaffected", "err", err)
 	}
+	if rtDir := runtimeDiscoveryDir(eng.dataDir); rtDir != "" {
+		if err := writePublicConsoleState(rtDir, state); err != nil {
+			log.Warn("could not record the runtime console address for local CLI discovery; the engine is unaffected", "err", err)
+		}
+	}
 	// A callback may cancel and still return nil. This is an observation before
 	// launch, not an atomic stop/admission barrier.
 	if err := ctx.Err(); err != nil {
@@ -558,6 +776,12 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	go serveHTTP(httpSrv, owned.listeners[0], opts.insecure, log, errCh)
 	go serveGRPC(grpcSrv, owned.listeners[1], errCh)
 	for i, srv := range auxHTTP {
+		if srv == proxySrv {
+			go serveEditionListener(srv, owned.listeners[2+i], opts.insecure, log, errCh, &proxyLapsed)
+			go watchInferenceProxyEdition(ctx, srv, func() bool { return inferenceProxyIncluded(inferenceProxyEdition(eng)) },
+				inferenceProxyEditionInterval, &proxyLapsed, log)
+			continue
+		}
 		go serveHTTP(srv, owned.listeners[2+i], opts.insecure || (srv == hookPEPSrv && hostIsLoopback(srv.Addr)), log, errCh)
 	}
 
@@ -567,7 +791,22 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// SIGHUP (a file-based `license install` + SIGHUP hot-applies, no restart). It
 	// runs until the engine context is canceled and is OFF the SIGINT/SIGTERM
 	// shutdown path (a reload must never stop serving).
-	go watchReloadSignal(ctx, eng, log)
+	// The reload reads the store, so it ends when the drain begins, and serve waits for it, and
+	// for the MCP gateway's task sweep, until the drain's own deadline (waitServeLoops): no time
+	// of their own in the stop.
+	reloadCtx, stopReload := context.WithCancel(ctx)
+	defer stopReload()
+	reloadDone := make(chan struct{})
+	go func() {
+		defer close(reloadDone)
+		watchReloadSignal(reloadCtx, eng, log)
+	}()
+	var drainDeadline time.Time
+	onDrain := func(deadline time.Time) {
+		drainDeadline = deadline
+		stopReload()
+		stopLedger()
+	}
 	// re-evaluate the live license on a ticker so the operator gets a WARN at
 	// the moment it expires (the degradation half is observability; the seat policy
 	// already enforces the expiry per call). OFF the shutdown path.
@@ -580,15 +819,21 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		auxServers = thisEdition.agentServers(editionAgentDepsFrom(eng, tlsLoader, os.Getenv, log))
 	}
 	serveEditionAuxServers(ctx, auxServers, log, errCh)
-	defer shutdownEditionAuxServers(context.Background(), auxServers, log)
-
-	stopAuthority := startApplianceAuthority(ctx, eng)
-	defer stopAuthority()
+	defer func() {
+		auxCtx, cancel := context.WithTimeout(context.Background(), editionAuxShutdownBound)
+		defer cancel()
+		shutdownEditionAuxServers(auxCtx, auxServers, log)
+	}()
 
 	// Owner fallback after the unchanged DS1 drain: a Serve goroutine that never
 	// entered still holds its listener. It runs before the checkpointer and store
 	// close. Closed sockets are not a goroutine join.
-	shutdownErr := waitAndShutdown(ctx, httpSrv, grpcSrv, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv, errCh, log)
+	shutdownErr := waitAndShutdownFrom(ctx, httpSrv, grpcSrv, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv, errCh, log, onDrain)
+	stopReload()
+	stopLedger()
+	waitServeLoops(drainDeadline, log, serveLoop{"the SIGHUP reload", reloadDone},
+		serveLoop{"the MCP gateway's task kill-switch sweep", eng.mcpTaskSweepDone},
+		serveLoop{"the Cockpit session ledger", ledgerDone})
 	if err := withCloseErrors(shutdownErr, owned.closeAll()); err != nil {
 		return err
 	}
@@ -755,8 +1000,8 @@ func announceSetup(ctx context.Context, out io.Writer, eng *engine, addr console
 	// space to stay anchored. The moment the address advice broke the line there,
 	// fourteen pages stopped matching a quotation whose last character nobody can
 	// see. The sentence ends at its full stop; the joiner is chosen below.
-	transport := "The console serves HTTPS with a self-signed certificate on first boot — your\n" +
-		"browser will warn once; that is expected."
+	transport := "The console serves HTTPS with this server's own certificate on first boot. Trust\n" +
+		"it once from /trust in your browser instead of clicking through the warning."
 	join := " "
 	if insecure {
 		transport = "--insecure is ON: TLS is OFF and the console is served over PLAIN HTTP.\n" +
@@ -772,19 +1017,50 @@ func announceSetup(ctx context.Context, out io.Writer, eng *engine, addr console
 	// -A<n>` commands count lines from the header to `Token:`, so the advice must
 	// go after Token, not before it.
 	transport = withAddressAdvice(transport, join, addr.Advice)
+	// The same secret as the Token line, in a link the console reads once and scrubs:
+	// a URL fragment never reaches an access log or a Referer.
+	links := fmt.Sprintf("  Setup:    %s/setup#token=%s\n", baseURL, token)
+	trust := ""
+	if eng.caFingerprint != "" {
+		trust = fmt.Sprintf("  Trust:    %s/trust\n  SHA-256:  %s\n  SHA-1:    %s\n", baseURL, eng.caFingerprint, eng.caFingerprintSHA1)
+	}
+	links += trust
+	// THE TOKEN IS A SECRET, AND THE JOURNAL IS A LOG. Under systemd this output is the
+	// journal, which the adm and wheel groups read through systemd's journal ACL (and which
+	// rsyslog copies on): printed there, the token would let any of them create the first
+	// administrator. So there it is withheld, and the panel names the command that mints one
+	// on a terminal, which only root, or the engine's own account, can run (first-boot
+	// --new-token). The Token line stays where it was, so every capture of the panel still
+	// finds it.
+	if created && journalStream(out) {
+		fmt.Fprintf(out, "\n=== FIRST-BOOT SETUP ===\n"+
+			"No accounts exist yet. Open the console and create the first administrator\n"+
+			"with a one-time token — setup also creates your first organization and\n"+
+			"makes that administrator its owner:\n\n"+
+			"  Console:  %s\n"+
+			"  Token:    not printed here: this output is the system journal, which other\n"+
+			"            accounts than root can read. Mint it on this host, on a terminal:\n"+
+			"            %s\n"+
+			"%s\n"+
+			"%s"+
+			"The token is shown ONCE and is single-use.\n"+
+			"========================\n\n", baseURL, newSetupTokenCommand(eng.dataDir), trust, transport)
+		return nil
+	}
 	if created {
 		fmt.Fprintf(out, "\n=== FIRST-BOOT SETUP ===\n"+
 			"No accounts exist yet. Open the console and create the first administrator\n"+
 			"with this one-time token — setup also creates your first organization and\n"+
 			"makes that administrator its owner:\n\n"+
 			"  Console:  %s\n"+
-			"  Token:    %s\n\n"+
+			"  Token:    %s\n"+
+			"%s\n"+
 			"%s"+
 			"The token is shown ONCE and is\n"+
 			"single-use. Prefer the API? POST /v1/setup {\"token\":\"…\",\"email\":\"…\",\n"+
 			"\"password\":\"…\"} — add \"organization\":\"…\" to name it (default: \"Default\n"+
 			"Organization\"). The reply carries the new organization's tenant_id.\n"+
-			"========================\n\n", baseURL, token, transport)
+			"========================\n\n", baseURL, token, links, transport)
 	} else {
 		// A restart BEFORE setup was completed. `created` is false and the plaintext
 		// is unrecoverable by design (only a hash is stored), so this branch used not
@@ -793,6 +1069,18 @@ func announceSetup(ctx context.Context, out io.Writer, eng *engine, addr console
 		// on /status and 409 setup_required elsewhere — but somebody running `serve`
 		// in a terminal never sees that, and silence is the one thing an unfinished
 		// setup must not be.
+		if journalStream(out) {
+			fmt.Fprintf(out, "\n=== SETUP STILL PENDING ===\n"+
+				"No accounts exist yet, and the one-time setup token for this data directory was\n"+
+				"issued on an earlier boot. It is stored as a hash and CANNOT be shown again.\n\n"+
+				"  Console:  %s\n\n"+
+				"Complete setup with the token you were given. If it is lost, mint a fresh one on\n"+
+				"this host, on a terminal (the journal never shows a token):\n\n"+
+				"  %s\n"+
+				"===========================\n\n",
+				baseURL, newSetupTokenCommand(eng.dataDir))
+			return nil
+		}
 		fmt.Fprintf(out, "\n=== SETUP STILL PENDING ===\n"+
 			"No accounts exist yet, and the one-time setup token for this data directory was\n"+
 			"issued on an earlier boot. It is stored as a hash and CANNOT be shown again.\n\n"+
@@ -805,6 +1093,22 @@ func announceSetup(ctx context.Context, out io.Writer, eng *engine, addr console
 			baseURL, filepath.Join(eng.dataDir, "setup.token"))
 	}
 	return nil
+}
+
+// newSetupTokenCommand is the command that mints a replacement setup token for dataDir and prints
+// it once on the terminal that runs it. Only root, or the engine's own account, can run it
+// (first-boot --new-token writes setup.token in the data directory, as the engine's account). A
+// service of the system manager names sudo; a person's own unit runs it as that person.
+func newSetupTokenCommand(dataDir string) string {
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "olivares"
+	}
+	cmd := shellQuote(exe) + " first-boot --new-token --data-dir " + shellQuote(dataDir)
+	if os.Getppid() == 1 {
+		cmd = "sudo " + cmd
+	}
+	return cmd
 }
 
 // pinAdvice is the sentence that turns two printed digests into an action, and it is
@@ -981,17 +1285,51 @@ func buildHITLReceiverServer(eng *engine, tlsCert, tlsKey string, insecure bool,
 	return srv, nil
 }
 
-// shutdownDrainBudget bounds the drain of the HTTP servers at stop. A container
+// serveLoop is work serve runs beside its listeners that reads the store, and the channel that
+// closes when it has ended (nil: it never ran).
+type serveLoop struct {
+	name string
+	done <-chan struct{}
+}
+
+// waitServeLoops waits for each loop until the drain's own deadline (zero: the drain never
+// began, so no wait): these waits take no time of their own in the stop. A loop still running
+// then is logged at WARN by name; the engine's Close comes next.
+func waitServeLoops(deadline time.Time, log *slog.Logger, loops ...serveLoop) {
+	if deadline.IsZero() {
+		deadline = time.Now()
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	for _, l := range loops {
+		if l.done == nil {
+			continue
+		}
+		if err := waitStopped(ctx, l.name, l.done); err != nil {
+			log.Warn("serve: a loop that reads the store did not stop by the drain's deadline; the engine closes next", "err", err)
+		}
+	}
+}
+
+// shutdownDrainBudget bounds the drain of the HTTP and gRPC servers at stop. A container
 // runtime must give the engine more than this before it kills it: the sessions,
 // their credentials and the store are closed only after the drain.
 const shutdownDrainBudget = 20 * time.Second
 
 // waitAndShutdown blocks until a signal, a canceled context or a fatal listener
-// error, then drains the HTTP server(s) it was given and gracefully stops gRPC.
+// error, then drains the HTTP server(s) it was given and gracefully stops gRPC, all
+// within shutdownDrainBudget.
 // It owns transports only: closing the engine and its store belongs to its caller.
 // A fatal listener error does NOT skip that drain — the wrapped cause is retained,
 // the same sequence runs, and that cause is returned once the sequence completes.
 func waitAndShutdown(ctx context.Context, httpSrv *http.Server, grpcSrv *grpc.Server, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv *http.Server, errCh <-chan error, log *slog.Logger) error {
+	return waitAndShutdownFrom(ctx, httpSrv, grpcSrv, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv, errCh, log, nil)
+}
+
+// waitAndShutdownFrom is waitAndShutdown that, when the drain begins and before any listener
+// drains, calls onDrain (when set) with the drain's deadline, on this goroutine: serve's own
+// loops are then stopped and waited for until that same deadline.
+func waitAndShutdownFrom(ctx context.Context, httpSrv *http.Server, grpcSrv *grpc.Server, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv *http.Server, errCh <-chan error, log *slog.Logger, onDrain func(deadline time.Time)) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
@@ -1016,6 +1354,10 @@ func waitAndShutdown(ctx context.Context, httpSrv *http.Server, grpcSrv *grpc.Se
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownDrainBudget)
 	defer cancel()
+	if onDrain != nil {
+		deadline, _ := shutdownCtx.Deadline()
+		onDrain(deadline)
+	}
 	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 		log.Warn("http shutdown", "err", err)
 	}
@@ -1039,11 +1381,11 @@ func waitAndShutdown(ctx context.Context, httpSrv *http.Server, grpcSrv *grpc.Se
 			log.Warn("codex hook PEP shutdown", "err", err)
 		}
 	}
-	// ⚠ SÉPTIMO servidor auxiliar con trato IDÉNTICO —comprobar nil, apagar, avisar con su
-	// etiqueta— y séptima vez que añadir un motor cuesta seis ediciones repartidas por este
-	// fichero. La forma que lo cerraría es un variádico de {servidor, etiqueta}; no lo hago aquí
-	// porque cambiar el orden de apagado mientras se añade una función es exactamente cómo se
-	// cuela un fallo que nadie atribuye al refactor. Queda dicho para quien lo aborde.
+	// ⚠ SEVENTH auxiliary server handled IDENTICALLY (check nil, shut down, warn with its label),
+	// and the seventh time adding an engine costs six edits spread across this file. A variadic
+	// of {server, label} would close it; it is not done here because changing the shutdown order
+	// while adding a feature is exactly how a failure slips in that nobody blames on the
+	// refactor. Noted for whoever takes it on.
 	if grokPEPSrv != nil {
 		if err := grokPEPSrv.Shutdown(shutdownCtx); err != nil {
 			log.Warn("grok hook PEP shutdown", "err", err)
@@ -1059,7 +1401,22 @@ func waitAndShutdown(ctx context.Context, httpSrv *http.Server, grpcSrv *grpc.Se
 			log.Warn("inference-proxy shutdown", "err", err)
 		}
 	}
-	grpcSrv.GracefulStop()
+	// GracefulStop waits for every open RPC, and a collector never closes its ingest
+	// stream (IngestService.Push) on its own: it gets what is left of the budget,
+	// then Stop ends what is still open, so the caller still closes the sessions
+	// and the store before a runtime's kill.
+	stopped := make(chan struct{})
+	go func() {
+		grpcSrv.GracefulStop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-shutdownCtx.Done():
+		log.Warn("grpc graceful stop exceeded the drain budget; stopping open streams", "budget", shutdownDrainBudget)
+		grpcSrv.Stop()
+		<-stopped
+	}
 	return fatalErr
 }
 

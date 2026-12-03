@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,8 +30,16 @@ var semanticFormatCommands = [][]string{
 // must never carry the deprecation wording.
 func TestSemanticFormatFlagIsNotDeprecated(t *testing.T) {
 	root := newRootCmd()
+	checked := 0
 	for _, path := range semanticFormatCommands {
 		name := strings.Join(path, " ")
+		// A build that withholds the command holds no node for it (edition_withheld_cmds.go: security
+		// findings are Engineer), so it has no flag to keep; TestEveryWithheldCommandRefusesNamingItsEdition
+		// holds its refusal.
+		if withheldInThisBuild(path) {
+			continue
+		}
+		checked++
 		cmd, _, err := root.Find(path)
 		if err != nil || cmd == nil {
 			t.Fatalf("cannot resolve %q: %v", name, err)
@@ -48,6 +56,10 @@ func TestSemanticFormatFlagIsNotDeprecated(t *testing.T) {
 			t.Errorf("%q --format is wired to the deprecated output alias, so it can no longer "+
 				"select an export format", name)
 		}
+	}
+	// `audit export` is in every edition: a run that checked nothing proved nothing.
+	if checked == 0 {
+		t.Fatal("no semantic --format command is carried by this build")
 	}
 }
 

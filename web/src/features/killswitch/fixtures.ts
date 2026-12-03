@@ -1,17 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Deterministic kill-switch fixtures shaped exactly like the DTOs
-// (modules/governance/{killswitch,guardian}.go). They encode the lifecycle the
+// (modules/governance/killswitch.go). They encode the lifecycle the
 // tests assert: an active operator estate stop, an active guardian agent stop, a
 // re-enabled-but-unreviewed stop (post-review due), a reviewed (closed) one, and
 // the 202 pending_approval envelope of a re-enable mid-quorum. No field ever
 // carries a secret or an email — actors are audit handles.
 import type {
   EvidencePack,
-  GuardianActionDTO,
-  GuardianRuleDTO,
   KillSwitchDTO,
   KillSwitchStateDTO,
   ReenablePendingDTO,
@@ -93,65 +91,11 @@ export const reenablePendingFixture: ReenablePendingDTO = {
     approve_count: 1,
     reject_count: 0,
     reason: 're-enable estate kill switch ks-estate-1',
+    risk_tier: 'critical',
     escalated: false,
   },
   stop: { ...estateStopFixture, reenable_approval: 'apr-77' },
 }
-
-export const guardianRulesFixture: GuardianRuleDTO[] = [
-  {
-    id: 'gr-1',
-    name: 'contain-exfil',
-    enabled: true,
-    match_kinds: 'data_exfil_attempt,credential_leak',
-    min_severity: 'high',
-    action: 'stop_agent',
-    mode: 'auto',
-    created_by: 'user:u-1',
-    note: 'Stop the agent on confirmed exfil findings.',
-  },
-  {
-    id: 'gr-2',
-    name: 'estate-circuit-breaker',
-    enabled: false,
-    min_severity: 'critical',
-    action: 'stop_estate',
-    mode: 'approval',
-    created_by: 'user:u-1',
-  },
-]
-
-export const guardianActionsFixture: GuardianActionDTO[] = [
-  {
-    id: 'ga-1',
-    rule_id: 'gr-1',
-    rule_name: 'contain-exfil',
-    finding_kind: 'data_exfil_attempt',
-    finding_ref: 'a1b2c3',
-    finding_severity: 'critical',
-    target_kind: 'agent',
-    target_ref: 'support-triage',
-    action: 'stop_agent',
-    mode: 'auto',
-    status: 'executed',
-    killswitch_id: 'ks-agent-1',
-    detail: 'kill switch engaged',
-    executed_at: '2026-06-11T10:30:00Z',
-  },
-  {
-    id: 'ga-2',
-    rule_id: 'gr-2',
-    rule_name: 'estate-circuit-breaker',
-    finding_kind: 'anomalous_spend',
-    finding_ref: 'd4e5f6',
-    finding_severity: 'critical',
-    target_kind: 'estate',
-    action: 'stop_estate',
-    mode: 'approval',
-    status: 'pending',
-    approval_id: 'apr-90',
-  },
-]
 
 export const evidencePackFixture: EvidencePack = {
   generated_at: '2026-06-11T16:00:00Z',
@@ -172,8 +116,21 @@ export const evidencePackFixture: EvidencePack = {
   ],
   timeline: [],
   findings: [],
-  rollback: { deploy_operations_in_window: [], non_reversible_domains: [] },
-  integrity: { anchor_seq: 4100, chain_verified: true, canonical_meta: true },
+  rollback: {
+    deploy_operations_in_window: [],
+    how_to: 'Re-apply the prior revision once containment is lifted.',
+    non_reversible_domains: [],
+  },
+  integrity: {
+    anchor_seq: 4100,
+    head_seq: 4300,
+    head_hash: '6f1ed002ab5595859014ebf0951522d9',
+    chain_verified: true,
+    chain_checked: 201,
+    canonical_meta: true,
+    timeline_truncated: false,
+    findings_truncated: false,
+  },
   pack_sha256:
     '6f1ed002ab5595859014ebf0951522d9a6f1ed002ab5595859014ebf0951522d',
 }

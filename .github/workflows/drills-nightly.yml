@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Executes backup restoration, quickstart, console, advisory and point-in-time recovery drills, preserving each failure.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Drills-nightly. The DR and PSIRT runbooks are only trustworthy if their
@@ -20,7 +21,8 @@ name: drills-nightly
 
 on:
   schedule:
-    - cron: "0 4 * * *" # nightly, 04:00 UTC
+    - cron: "0 4 * * 1-6"
+    - cron: "0 4 * * 0" # Sunday also exercises real profile egress
   workflow_dispatch:
 
 permissions:
@@ -32,10 +34,10 @@ jobs:
     # repository changes only at a release, so a schedule there re-tests unchanged code
     # (manual `gh workflow run <file>` always works).
     if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # 20 -> 40: el paseo de consola añade un build de Go, la instalación de chromium y 55
-    # pantallas contra un motor vivo. Un límite que corta a mitad no da «hallazgos», da un
-    # nocturno rojo que nadie sabe leer.
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    # 20 -> 40: the console walk adds a Go build, the chromium install and 55
+    # screens against a live engine. A limit that cuts mid-run does not give «findings», it gives a
+    # red nightly that nobody knows how to read.
     timeout-minutes: 40
     permissions:
       contents: read
@@ -48,9 +50,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -65,11 +67,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
       - name: install go-task (pinned)
@@ -94,15 +96,17 @@ jobs:
             echo "failed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # ⛔ THE QUICKSTART IS A DRILL TOO, AND ITS CLAIM WAS THE UNTRUE ONE.
-      # The seven READMEs we publish say "CI walks the same path: `task smoke:quickstart` boots
-      # this demo estate against the real binary and asserts its access-map and drift counts".
-      # It was wired into mainline-ci — which is `on: workflow_dispatch` and nothing else, so a
-      # human has to press a button for it to happen. That is not what "CI walks the same path"
-      # says to a reader, and this file's own header names exactly that defect for the other two
-      # drills: "green in local dev and nowhere else".
+      # ⛔ THE QUICKSTART IS A DRILL TOO.
+      # The READMEs we publish say that CI walks the same path as the Quickstart. The check is the
+      # pages' own commands: `task smoke:quickstart` extracts every command block of the
+      # Quickstart and the two first-hour tutorials and runs exactly those characters, in order,
+      # on a fresh install of the binary. It asserts no graph or drift counts.
       #
-      # A nightly is the honest cadence: the numbers are asserted every day without spending a
+      # It was wired into mainline-ci, which is `on: workflow_dispatch` and nothing else, so a
+      # human has to press a button for it to happen. This file's own header names that defect
+      # for the other two drills: "green in local dev and nowhere else".
+      #
+      # A nightly is the cadence that fits: the pages are run every day without spending a
       # runner on every push, which is why mainline-ci is dispatch-only in the first place.
       - name: quickstart contract drill (task smoke:quickstart)
         id: quickstart
@@ -114,32 +118,32 @@ jobs:
             echo "failed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # ⛔ EL PASEO DE CONSOLA NO TENÍA LLAMANTE (C15-P9), y es el ÚNICO instrumento del
-      # repositorio que abre un navegador de verdad contra un motor de verdad. `test:web` corre
-      # la consola contra mocks y `web:check` sólo prueba que el bundle commiteado casa con sus
-      # fuentes: un cliente TIPADO llamando a un endpoint que el motor NUNCA registra es
-      # invisible para los dos —la consola pregunta, el motor contesta 404, y todo el unitario
-      # sigue verde porque el mock contestó—. Sin llamante, ese hueco lo cubría que alguien se
-      # acordara.
+      # ⛔ THE CONSOLE WALK HAD NO CALLER (C15-P9), and it is the ONLY instrument in the
+      # repository that opens a real browser against a real engine. `test:web` runs
+      # the console against mocks and `web:check` only proves that the committed bundle matches its
+      # sources: a TYPED client calling an endpoint that the engine NEVER registers is
+      # invisible to both (the console asks, the engine answers 404, and the whole unit suite
+      # stays green because the mock answered). Without a caller, that gap was covered by someone
+      # remembering.
       #
-      # Un nocturno es la cadencia honesta, por lo mismo que el quickstart: necesita un motor
-      # arrancado y un navegador, y no cabe en un lint rápido.
+      # A nightly is the honest cadence, for the same reason as the quickstart: it needs a started
+      # engine and a browser, and does not fit in a quick lint.
       #
-      # ⚠ LA SECUENCIA DE ABAJO ESTÁ TRANSCRITA DE UNA CORRIDA REAL, no compuesta a partir de la
-      # documentación: el 2026-08-18 se arrancó el binario en 127.0.0.1:18080, se tomó el token
-      # de un solo uso de su propia salida y se pasearon **55 pantallas con 0 hallazgos**. Un
-      # trabajo de CI que nadie ha visto correr es exactamente lo que esta jornada ha estado
-      # corrigiendo en otros sitios.
+      # ⚠ THE SEQUENCE BELOW IS TRANSCRIBED FROM A REAL RUN, not composed from the
+      # documentation: on 2026-08-18 the binary was started on 127.0.0.1:18080, the single-use
+      # token was taken from its own output and **55 screens were walked with 0 findings**. A
+      # CI job that nobody has seen run is exactly what this working day has been
+      # fixing elsewhere.
       #
-      # ⛔ `task -x`, NO `task`: medido el 2026-08-07, `task` a secas aplasta TODO código de
-      # fallo a 201, lo que funde «encontré defectos» (1) con «no he podido mirar» (2) — la única
-      # distinción para la que este instrumento existe. Con `-x` pasan 1→1 y 2→2, y por eso el
-      # veredicto de abajo separa los dos.
+      # ⛔ `task -x`, NOT `task`: measured on 2026-08-07, a bare `task` flattens EVERY failure code
+      # to 201, which merges «I found defects» (1) with «I could not look» (2), the only
+      # distinction this instrument exists for. With `-x` they pass 1→1 and 2→2, and that is why the
+      # verdict below separates the two.
       - name: console walk against a live engine (task -x console:walk)
-        # ⚠ SIN MEDIDA: este workflow sale `skipped` en las cinco ultimas corridas, asi que no hay
-        # duracion de la que leerlo. Se guarda el paso que MAS puede colgarse —el unico que conduce un
-        # navegador contra un motor vivo— y el numero se declara como cota, no como medida. Cuando
-        # corra de verdad, releelo con `task ci:timeout-headroom --fetch` y ajustalo.
+        # ⚠ UNMEASURED: this workflow came out `skipped` in the last five runs, so there is no
+        # duration to read it from. The step that can hang MOST is kept (the only one that drives a
+        # browser against a live engine) and the number is declared as a bound, not as a measurement. When it
+        # really runs, reread it with `bash scripts/check-test-timeout-headroom.sh --fetch` and adjust it.
         timeout-minutes: 20
         id: walk
         run: |
@@ -198,8 +202,8 @@ jobs:
               rc=2
             fi
           fi
-          # 0 limpio · 1 hallazgos · 2 no he podido mirar. Los dos últimos abren incidencia: un
-          # paseo que no pudo mirar NO es un paseo limpio, y ésa es la razón de usar `-x`.
+          # 0 clean · 1 findings · 2 could not look. The last two open an incident: a
+          # walk that could not look is NOT a clean walk, and that is the reason for using `-x`.
           if [ "$rc" -eq 0 ]; then
             echo "failed=false" >> "$GITHUB_OUTPUT"
           else
@@ -276,10 +280,10 @@ jobs:
             open_or_update "security" "PSIRT advisory-pipeline drill (task security:drill, PSIRT-RUNBOOK.md §7)" "$RUNNER_TEMP/drill-security.log"
           fi
           if [ "${QUICKSTART_FAILED}" = "true" ]; then
-            open_or_update "quickstart" "Quickstart contract drill (task smoke:quickstart, the numbers the seven READMEs publish)" "$RUNNER_TEMP/drill-quickstart.log"
+            open_or_update "quickstart" "Quickstart contract drill (task smoke:quickstart: the commands of the Quickstart and first-hour pages)" "$RUNNER_TEMP/drill-quickstart.log"
           fi
           if [ "${WALK_FAILED}" = "true" ]; then
-            open_or_update "console-walk" "Console walk against a live engine (task -x console:walk, 55 screens)" "$RUNNER_TEMP/drill-console-walk.log"
+            open_or_update "console-walk" "Console walk against a live engine (task -x console:walk: every route of the console's own navigation)" "$RUNNER_TEMP/drill-console-walk.log"
           fi
 
       # Keep the run RED when any drill failed, after the issue is filed.
@@ -289,6 +293,39 @@ jobs:
           echo "::error::a nightly drill failed — see the tracking issue(s)"
           exit 1
 
+  profile-egress:
+    # A real profile launch requires a user namespace. Only run trusted main on this runner.
+    if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event.schedule == '0 4 * * 0'))
+    runs-on: main-suite-userns
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.work
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+      - name: Check the real profile network and profile-scoped npm access
+        timeout-minutes: 15
+        env:
+          OLIVARES_TEST_REQUIRE_CONFINEMENT: '1'
+          OLIVARES_TEST_EGRESS_ENFORCE: '1'
+          OLIVARES_TEST_REAL_EGRESS_HOSTS: '1'
+          OLIVARES_TEST_REAL_NPM: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/exec"
+          export TMPDIR="$RUNNER_TEMP/exec" GOTMPDIR="$RUNNER_TEMP/exec"
+          report="$RUNNER_TEMP/profile-egress.jsonl"
+          go test -count=1 -json -tags olivares_testabi ./modules/sessions -run '^TestRealProfile(SessionsReachTheInternetWhateverHostsTheyDeclare|RegistryReachesOnlyItsProfile)$' | tee "$report"
+          for test in TestRealProfileSessionsReachTheInternetWhateverHostsTheyDeclare TestRealProfileRegistryReachesOnlyItsProfile; do
+            jq -se --arg test "$test" 'any(.[]; .Test == $test and .Action == "pass")' "$report"
+          done
+
   # Point-in-time recovery on every supported PostgreSQL major (docs/DR-RUNBOOK.md
   # §6-7). The PITR path (WAL archiving, pg_basebackup, recovery to an instant, then
   # `dr restore` of the companion) is the near-zero-RPO tier the runbook promises, and
@@ -296,17 +333,17 @@ jobs:
   # server binaries, so this job installs them and starts no service container.
   pitr:
     if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
-    runs-on: ${{ vars.CI_RUNNER_DB || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
     # Bound, not measured: four majors, each an initdb, a seeded estate, a base backup,
-    # a WAL replay and two engine boots. Re-read it from a real run.
-    timeout-minutes: 60
+    # a WAL replay and two engine boots, plus the streaming replica and unrelated-cluster DR cells.
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
       - name: install go-task (pinned)
@@ -325,21 +362,28 @@ jobs:
       # Self-hosted runners have no PostgreSQL 15-18 under /usr/lib/postgresql and no sudo to add them.
       # The helper unpacks the pinned PGDG packages into this job's scratch (the bsdtar pattern) and
       # prints the two lines the drill needs; they reach the next step through $GITHUB_ENV.
+      # The scratch is a directory this step creates, never a fixed name under $RUNNER_TEMP: the runner's
+      # cleanup of _temp can stop part way, and run 46757514348 then found the previous job's half-removed
+      # pitr-pg/root (no 15/bin/initdb left) and refused it as an existing root.
       - name: provide the PostgreSQL 15-18 server binaries (self-hosted)
         if: runner.environment != 'github-hosted'
         run: |
           set -euo pipefail
-          bash scripts/ensure-pitr-pg-binaries.sh --dest "$RUNNER_TEMP/pitr-pg" >> "$GITHUB_ENV"
+          dest="$(mktemp -d "$RUNNER_TEMP/pitr-pg.XXXXXX")"
+          bash scripts/ensure-pitr-pg-binaries.sh --dest "$dest" >> "$GITHUB_ENV"
       - name: point-in-time recovery drill (task dr:pitr)
         # The four tests ran in about 8 minutes on one build host; the step bound keeps
         # the job's failure reporter alive if one wedges.
         timeout-minutes: 50
         run: task dr:pitr
+      - name: DR replica, standby and unrelated-cluster refusal drill
+        timeout-minutes: 15
+        run: bash scripts/ci-dr-pg-replica-drill.sh
 
   report-pitr-failure:
     needs: pitr
     if: always() && needs.pitr.result == 'failure' && github.event_name == 'schedule' && vars.CI_NIGHTLIES == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LIGHT || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     timeout-minutes: 5
     permissions:
       issues: write

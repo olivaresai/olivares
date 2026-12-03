@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -67,7 +67,7 @@ func (g *ingestService) Push(stream olv1.IngestService_PushServer) error {
 		if !ok {
 			_, t, aerr := g.s.grpcAuthorize(ctx, auth.PermIngestWrite, ref)
 			if aerr != nil {
-				return grpcError(aerr)
+				return grpcErrorFor(ctx, aerr)
 			}
 			tenant = t
 			authorized[ref] = t
@@ -75,12 +75,16 @@ func (g *ingestService) Push(stream olv1.IngestService_PushServer) error {
 		obs, derr := sdkplugin.ObservationFromPB(env.GetObservation())
 		if derr != nil {
 			g.s.mIngestRej.Inc() // OBS-06: rejected after authorize (decode failure)
-			return status.Error(codes.InvalidArgument, "ingest: "+derr.Error())
+			// The decoder's text is the SDK's, not a sentence chosen for the caller.
+			if g.s.log != nil {
+				g.s.log.Debug("api: ingest observation refused", "err", derr)
+			}
+			return status.Error(codes.InvalidArgument, "ingest: the observation could not be decoded")
 		}
 		start := time.Now()
 		if ierr := g.pub.Ingest(ctx, tenant.String(), env.GetSource(), obs); ierr != nil {
 			g.s.mIngestRej.Inc() // OBS-06: rejected after authorize (publish/backpressure failure)
-			return grpcError(ierr)
+			return grpcErrorFor(ctx, ierr)
 		}
 		g.s.mIngestDur.Observe(time.Since(start).Seconds()) // OBS-06: ingest-latency SLI (rises under backpressure)
 		g.s.mIngestObs.Inc(string(obs.ObservationType()))   // OBS-06: ingest throughput by kind

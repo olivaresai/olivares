@@ -4,4 +4,4 @@
 // whose contract the generated code targets.
 module github.com/olivaresai/olivares/sdk/scaffold
 
-go 1.26.5
+go 1.26.6

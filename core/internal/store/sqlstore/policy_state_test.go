@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -800,10 +800,8 @@ func TestPolicyRepositoryExposesEveryCapability(t *testing.T) {
 	st := openSQLiteTest(t, nil)
 	tenant := provisionTenant(t, st, "policy-capabilities")
 	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		// sc.Policies() is typed store.Repository[model.Policy]: the compiler keeps that part.
 		repo := sc.Policies()
-		if _, ok := repo.(store.Repository[model.Policy]); !ok {
-			t.Fatal("policy repository lost Repository[Policy]")
-		}
 		if _, ok := repo.(store.RowLocker[model.Policy]); !ok {
 			t.Fatal("policy repository lost RowLocker[Policy]")
 		}

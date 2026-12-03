@@ -2,8 +2,8 @@
 title: "Monitor with Prometheus (SLOs, metrics, alerts)"
 description: >-
   Scrape the engine's /metrics, adopt the published SLO targets, and load the
-  shipped burn-rate alert rules — the same SLIs the product's own runbooks
-  key on, with the single-writer numbers stated honestly.
+  shipped burn-rate alert rules: the same SLIs the product's own runbooks
+  key on, with the single-writer numbers stated as they are.
 ---
 
 The engine exposes three operational endpoints on the HTTP listener, all
@@ -11,8 +11,8 @@ probe-friendly:
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `/livez` | none | process liveness — **no dependency checks**, so a store outage never causes a restart loop |
-| `/readyz` | none | readiness — store ping (and HA leadership): `200 {"status":"ok","store":"up","leader":true,…}`, `503 {"status":"unavailable","store":"down"}`, or `503 {"status":"standby",…,"leader":false}` on an HA standby |
+| `/livez` | none | process liveness: **no dependency checks**, so a store outage never causes a restart loop |
+| `/readyz` | none | readiness, store ping (and HA leadership): `200 {"status":"ok","store":"up","leader":true,…}`, `503 {"status":"unavailable","store":"down"}`, or `503 {"status":"standby",…,"leader":false}` on an HA standby |
 | `/metrics` | none | Prometheus exposition. Deliberately unauthenticated: it carries operational series, never tenant data |
 
 `/readyz` reachability **is** the availability SLI.
@@ -24,20 +24,20 @@ the load-bearing ones:
 
 | Series | What it tells you |
 |---|---|
-| `olivares_store_up` | the store answers a ping — the first thing every runbook checks |
+| `olivares_store_up` | the store answers a ping: the first thing every runbook checks |
 | `olivares_http_requests_total{code}` | request-success SLI (`code!~"5.."`) |
 | `olivares_http_request_duration_seconds` | API latency (p99 target below) |
-| `olivares_ingest_duration_seconds` | **the backpressure SLI** — ingest p99 rises when a subscriber saturates |
+| `olivares_ingest_duration_seconds` | **the backpressure SLI**: ingest p99 rises when a subscriber saturates |
 | `olivares_ingest_observations_total` / `olivares_ingest_rejected_total` | ingest throughput and rejections |
 | `olivares_eventbus_queue_depth` / `_queue_capacity` (per subscriber) | which module is the slow consumer |
 | `olivares_eventbus_publish_blocked_total` | backpressure events (the bus blocks; it does not drop) |
-| `olivares_eventbus_bridge_*` | NATS bridge health when the distributed bus is on — `_connected`, `_pending_messages`, `_dropped_total` (cross-node delivery is at-most-once; drops are counted, never silent) |
-| `olivares_audit_checkpoint_age_seconds` | tamper-evidence freshness — alert when it exceeds 2× the checkpoint interval |
+| `olivares_eventbus_bridge_*` | NATS bridge health when the distributed bus is on: `_connected`, `_pending_messages`, `_dropped_total` (cross-node delivery is at-most-once; drops are counted, never silent) |
+| `olivares_audit_checkpoint_age_seconds` | tamper-evidence freshness: alert when it exceeds 2× the checkpoint interval |
 | `olivares_auth_login_attempts_total{outcome}` | login success / failure / lockout / abandoned |
 | `olivares_http_ratelimit_decisions_total{decision}` | rate-limit pressure |
 | `olivares_grpc_requests_total` / `olivares_grpc_request_duration_seconds` | the collector→core ingest plane |
 
-## SLO targets (published, honest)
+## SLO targets (published)
 
 Operating targets for single-node and HA deployments, not measured topology
 outcomes or customer commitments. Qualify the exact deployment and workload before
@@ -90,6 +90,6 @@ probe ships alongside the rules (`deploy/monitoring/status-page.gatus.yaml`).
 
 ## When an alert fires
 
-Symptom-by-symptom diagnosis — store down, ingest p99 high, bus saturated,
-checkpoint stale — is the [troubleshooting page](/how-to/troubleshooting/),
+Symptom-by-symptom diagnosis (store down, ingest p99 high, bus saturated,
+checkpoint stale) is the [troubleshooting page](/how-to/troubleshooting/),
 distilled from the same runbooks the alert annotations reference.

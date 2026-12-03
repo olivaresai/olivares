@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -319,7 +319,17 @@ func (s *Server) handleHealthSummary(w http.ResponseWriter, r *http.Request, mc 
 		}
 	}
 
+	installation := s.requests.figures(s.clock.Now().Time())
+	if s.busStats != nil {
+		queued := 0
+		for _, sub := range s.busStats.BusStats().Subscribers {
+			queued += sub.Depth
+		}
+		installation.QueuedEvents = &queued
+	}
+
 	writeJSON(w, http.StatusOK, healthSummaryDTO{
+		Installation:         installation,
 		Healthy:              healthy,
 		Ready:                ready,
 		StoreEngine:          string(s.st.Engine()),

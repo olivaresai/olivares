@@ -1,22 +1,36 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // A SESSION ROW'S ACTIONS: what each item does, against the engine's routes.
 // How the menu opens (right-click, `⋯`, Shift+F10) is `work-rail.test.tsx`'s.
+import { onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { labelNodes } from '@/test/node-text'
+import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { setKeyOverride } from '@/lib/keybindings/effective'
+import { useClientSettings } from '@/features/settings/preferences'
 import { usePreferencesStore } from '@/stores/preferences'
 import { renderIntel } from '@/test/intel'
 import { mergeSessions, type Grants, type UnifiedSession } from './provenance'
 import { useSessionMenu } from './session-menu'
+import { useTerminalDrawer } from './terminal-drawer'
 import type { LiveDTO } from './types'
 import './i18n'
 import '@/features/agentops/i18n'
@@ -51,8 +65,8 @@ const ops = vi.hoisted(() => ({
   markDone: vi.fn(),
   unmarkDone: vi.fn(),
 }))
-vi.mock('@/features/agentops/api', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/api/sessions/api')>()
   return {
     ...real,
     agentOpsApi: { ...(real.agentOpsApi as object), ...ops },
@@ -68,6 +82,10 @@ const ALL: Grants = {
 
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'stopped',
+    peers: [],
+    reads_conversation: true,
+    reads_agent_transcripts: true,
     run_ref: 'run-a',
     name: 'nightly',
     transport: 'stream-json',
@@ -160,6 +178,7 @@ beforeEach(() => {
   auth.activeTenant = 'tnt-demo'
   auth.can = () => true
   usePreferencesStore.setState({ titleStyle: 'sentence' })
+  useClientSettings.setState({ keyOverrides: {} })
 })
 
 // `userEvent.setup()` puts its own clipboard on `navigator`: what was copied is read there.
@@ -174,7 +193,7 @@ describe('the session menu — what a row can do', () => {
     expect(
       within(menu)
         .getAllByRole('menuitem')
-        .map((el) => el.textContent?.replace(/p$/, '')),
+        .map((el) => el.textContent?.replace(/P$/, '')),
     ).toEqual([
       'Rename…',
       'Regenerate title',
@@ -188,6 +207,7 @@ describe('the session menu — what a row can do', () => {
       'Copy link',
       'Copy session id',
       'Copy transcript',
+      'Export as Markdown',
       'Delete…',
     ])
   })
@@ -195,7 +215,7 @@ describe('the session menu — what a row can do', () => {
   it('sends the person’s own marks from the row, the thread header’s way', async () => {
     const fresh = await openMenu({ session: launched() })
     await fresh.user.click(item(fresh.menu, 'Mark unread'))
-    expect(ops.markUnread).toHaveBeenCalledWith('run-a')
+    expect(ops.markUnread).toHaveBeenCalledWith('run-a', { tenant: 'tnt-demo' })
     fresh.unmount()
 
     // The engine answers a snooze with the mark it set; the Undo notice reads it.
@@ -206,12 +226,14 @@ describe('the session menu — what a row can do', () => {
     })
     const day = await openMenu({ session: launched() })
     await day.user.click(item(day.menu, 'Snooze for 1 day'))
-    expect(ops.snooze).toHaveBeenCalledWith('run-a', expect.any(String))
+    expect(ops.snooze).toHaveBeenCalledWith('run-a', expect.any(String), {
+      tenant: 'tnt-demo',
+    })
     day.unmount()
 
     const done = await openMenu({ session: launched() })
     await done.user.click(item(done.menu, 'Mark done'))
-    expect(ops.markDone).toHaveBeenCalledWith('run-a')
+    expect(ops.markDone).toHaveBeenCalledWith('run-a', { tenant: 'tnt-demo' })
     done.unmount()
 
     // A session already marked offers the way back from each mark.
@@ -237,7 +259,7 @@ describe('the session menu — what a row can do', () => {
     ])
       expect(offered).not.toContain(gone)
     await marked.user.click(item(marked.menu, 'Mark read'))
-    expect(ops.markRead).toHaveBeenCalledWith('run-a')
+    expect(ops.markRead).toHaveBeenCalledWith('run-a', { tenant: 'tnt-demo' })
   })
 
   it('offers only the copies for a session Olivares observes and did not start', async () => {
@@ -282,6 +304,40 @@ describe('the session menu — what a row can do', () => {
   })
 })
 
+// The terminal is a verb of the session: the menu and the palette, which lists the session's
+// verbs, open it (EDITIONS T1), for a session in a registered folder and for one in a folder
+// of its own («A new folder for this session»).
+describe('the session menu — the terminal', () => {
+  afterEach(() => useTerminalDrawer.getState().setOpen('run-a', false))
+
+  it('opens the terminal of a session in a folder of its own', async () => {
+    const { user, menu } = await openMenu({
+      session: launched({
+        state: 'running',
+        workspace_path: '/var/lib/olivares/session-workspaces/run-a',
+      }),
+    })
+    await user.click(item(menu, /^Open terminal/))
+    expect(useTerminalDrawer.getState().open['run-a']).toBe(true)
+  })
+
+  it('offers it for a session in a registered folder, and not without the terminal right', async () => {
+    const inFolder = launched({
+      state: 'running',
+      workspace_ref: 'ws-demo',
+      workspace_path: '/srv/work/demo',
+    })
+    const first = await openMenu({ session: inFolder })
+    expect(item(first.menu, /^Open terminal/)).toBeInTheDocument()
+    first.unmount()
+    auth.can = (permission: string) => permission !== 'sessions:terminal:write'
+    const { menu } = await openMenu({ session: inFolder })
+    expect(
+      within(menu).queryByRole('menuitem', { name: /^Open terminal/ }),
+    ).toBeNull()
+  })
+})
+
 describe('the session menu — rename', () => {
   it('stores the new name on the server', async () => {
     ops.rename.mockResolvedValue(run({ name: 'release prep' }))
@@ -293,7 +349,9 @@ describe('the session menu — rename', () => {
     await user.clear(field)
     await user.type(field, '  release prep {Enter}')
     await waitFor(() =>
-      expect(ops.rename).toHaveBeenCalledWith('run-a', 'release prep'),
+      expect(ops.rename).toHaveBeenCalledWith('run-a', 'release prep', {
+        tenant: 'tnt-demo',
+      }),
     )
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
@@ -312,6 +370,37 @@ describe('the session menu — rename', () => {
     )
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
+
+  // A rename paused offline goes to the tenant it was saved in: the tenant travels in
+  // the mutation's variables, not in the closure react-query refreshes on a render.
+  it('keeps the tenant a paused rename was saved in across a switch', async () => {
+    ops.rename.mockResolvedValue(run({ name: 'release prep' }))
+    const user = userEvent.setup()
+    const session = launched()
+    const view = renderIntel(<Harness session={session} />)
+    await user.click(screen.getByRole('button', { name: 'Actions' }))
+    await user.click(item(screen.getByRole('menu'), 'Rename…'))
+    const dialog = await screen.findByRole('dialog')
+    const field = within(dialog).getByRole('textbox', { name: 'Name' })
+    await user.clear(field)
+    onlineManager.setOnline(false)
+    try {
+      await user.type(field, 'release prep{Enter}')
+      expect(ops.rename).not.toHaveBeenCalled()
+
+      auth.activeTenant = 'tnt-other'
+      view.rerender(<Harness session={session} />)
+      act(() => onlineManager.setOnline(true))
+
+      await waitFor(() =>
+        expect(ops.rename).toHaveBeenCalledWith('run-a', 'release prep', {
+          tenant: 'tnt-demo',
+        }),
+      )
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
 })
 
 describe('the session menu — regenerate title', () => {
@@ -325,9 +414,13 @@ describe('the session menu — regenerate title', () => {
     ).toBeChecked()
     await chooseTitleStyle(user, 'Short')
     await waitFor(() =>
-      expect(ops.generateTitle).toHaveBeenCalledWith('run-a', {
-        style: 'short',
-      }),
+      expect(ops.generateTitle).toHaveBeenCalledWith(
+        'run-a',
+        {
+          style: 'short',
+        },
+        { tenant: 'tnt-demo' },
+      ),
     )
     expect(usePreferencesStore.getState().titleStyle).toBe('short')
   })
@@ -339,9 +432,13 @@ describe('the session menu — regenerate title', () => {
     await user.click(item(menu, 'Regenerate title'))
     await chooseTitleStyle(user, 'Long')
     await waitFor(() =>
-      expect(ops.generateTitle).toHaveBeenCalledWith('run-a', {
-        style: 'long',
-      }),
+      expect(ops.generateTitle).toHaveBeenCalledWith(
+        'run-a',
+        {
+          style: 'long',
+        },
+        { tenant: 'tnt-demo' },
+      ),
     )
   })
 
@@ -358,6 +455,34 @@ describe('the session menu — regenerate title', () => {
         'this session has no message with words',
       ),
     )
+  })
+
+  it('is left out for a session whose tool keeps its record another way', async () => {
+    // The engine reads the first message from Claude Code's and Codex's own records
+    // only; for an OpenCode session the item could only fail.
+    const opencode = await openMenu({
+      session: launched({
+        provider_driver: 'opencode',
+        reads_conversation: false,
+        reads_agent_transcripts: false,
+      }),
+    })
+    expect(
+      within(opencode.menu).queryByRole('menuitem', {
+        name: 'Regenerate title',
+      }),
+    ).toBeNull()
+    opencode.unmount()
+    const codex = await openMenu({
+      session: launched({
+        provider_driver: 'codex',
+        reads_conversation: true,
+        reads_agent_transcripts: false,
+      }),
+    })
+    expect(
+      within(codex.menu).getByRole('menuitem', { name: 'Regenerate title' }),
+    ).toBeInTheDocument()
   })
 
   it('is left out without the write permission or without the output permission', async () => {
@@ -394,12 +519,28 @@ describe('the session menu — pin and archive', () => {
     expect(onTogglePin).toHaveBeenCalledTimes(1)
   })
 
+  // The key beside Pin is the one that pins now: the person's own from Settings › Keyboard.
+  it("shows the person's own key beside a menu item after they change it", async () => {
+    const { menu } = await openMenu({
+      session: launched(),
+      onTogglePin: vi.fn(),
+    })
+    const keys = () =>
+      Array.from(
+        item(menu, /^Pin/).querySelectorAll('kbd'),
+        (kbd) => kbd.textContent,
+      )
+    expect(keys()).toEqual(['P'])
+    act(() => void setKeyOverride('rail.pin|railFocused', 'Alt+p'))
+    expect(keys()).toEqual(['Alt', 'P'])
+  })
+
   it('archives a session, and brings an archived one back', async () => {
     ops.archive.mockResolvedValue(run({ archived_at: '2026-10-21T12:00:00Z' }))
     const first = await openMenu({ session: launched() })
     await first.user.click(item(first.menu, 'Archive'))
     await waitFor(() =>
-      expect(ops.archive).toHaveBeenCalledWith('run-a', 'tnt-demo'),
+      expect(ops.archive).toHaveBeenCalledWith('run-a', { tenant: 'tnt-demo' }),
     )
     await waitFor(() =>
       expect(toasts.success).toHaveBeenCalledWith(
@@ -415,7 +556,9 @@ describe('the session menu — pin and archive', () => {
     })
     await second.user.click(item(second.menu, 'Unarchive'))
     await waitFor(() =>
-      expect(ops.unarchive).toHaveBeenCalledWith('run-a', 'tnt-demo'),
+      expect(ops.unarchive).toHaveBeenCalledWith('run-a', {
+        tenant: 'tnt-demo',
+      }),
     )
   })
 
@@ -430,7 +573,7 @@ describe('the session menu — pin and archive', () => {
     await waitFor(() => expect(toasts.success).toHaveBeenCalled())
     const [, options] = toasts.success.mock.calls.at(-1) as [
       string,
-      { duration: number; action: { label: string; onClick: () => void } },
+      { duration: number; action: { label: ReactNode; onClick: () => void } },
     ]
     return options
   }
@@ -438,14 +581,20 @@ describe('the session menu — pin and archive', () => {
   it('offers Undo on the archive for 5 seconds, and Undo brings it back', async () => {
     const options = await archiveAndGetUndo()
     expect(options.duration).toBe(5000)
-    expect(options.action.label).toBe('Undo')
+    const label = labelNodes(options.action.label)
+    // The first child is exactly «Undo», and the keys that do the same follow it.
+    expect(label.firstChild?.textContent).toBe('Undo')
+    expect(label.firstElementChild).toHaveAttribute('data-slot', 'command-keys')
+    expect(label.childNodes).toHaveLength(2)
     ops.getRun.mockResolvedValue(run({ archived_at: ARCHIVED }))
     // The notice outlives a switch of organization: Undo still brings back the session it
     // archived, in the organization it lives in.
     auth.activeTenant = 'tnt-other'
     options.action.onClick()
     await waitFor(() =>
-      expect(ops.unarchive).toHaveBeenCalledWith('run-a', 'tnt-demo'),
+      expect(ops.unarchive).toHaveBeenCalledWith('run-a', {
+        tenant: 'tnt-demo',
+      }),
     )
     expect(ops.getRun).toHaveBeenCalledWith('run-a', { tenant: 'tnt-demo' })
   })
@@ -713,6 +862,45 @@ describe('the session menu — copy', () => {
     )
     expect(await copied()).toBe('')
   })
+
+  it('exports the transcript as a Markdown file, each message under its heading', async () => {
+    ops.messages.mockResolvedValue({
+      driver: 'claude',
+      transcript: 'read',
+      total: 2,
+      items: [
+        { id: 1, role: 'user', first_line: 'hi', text: 'hi' },
+        { id: 2, role: 'assistant', first_line: 'ok', text: 'ok' },
+      ],
+    })
+    const files: Blob[] = []
+    const made = vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => {
+      files.push(file as Blob)
+      return 'blob:export'
+    })
+    const revoked = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {})
+    onTestFinished(() => {
+      made.mockRestore()
+      revoked.mockRestore()
+    })
+    let savedAs = ''
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        savedAs = this.download
+      })
+    const { user, menu } = await openMenu({ session: launched() })
+    await user.click(item(menu, 'Export as Markdown'))
+    await waitFor(() => expect(savedAs).toBe('nightly.md'))
+    expect(files).toHaveLength(1)
+    expect(files[0]!.type).toBe('text/markdown')
+    expect(await files[0]!.text()).toBe(
+      '## You\n\nhi\n\n## Claude Code\n\nok\n',
+    )
+    click.mockRestore()
+  })
 })
 
 describe('the session menu — delete', () => {
@@ -724,8 +912,14 @@ describe('the session menu — delete', () => {
     const dialog = await screen.findByRole('dialog')
     expect(ops.deleteRun).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
-    await waitFor(() => expect(ops.deleteRun).toHaveBeenCalledWith('run-a'))
-    expect(ops.cleanup).toHaveBeenCalledWith('run-a', false)
+    await waitFor(() =>
+      expect(ops.deleteRun).toHaveBeenCalledWith('run-a', {
+        tenant: 'tnt-demo',
+      }),
+    )
+    expect(ops.cleanup).toHaveBeenCalledWith('run-a', false, {
+      tenant: 'tnt-demo',
+    })
   })
 
   it('retries only the delete when the cleanup before it went through', async () => {
@@ -754,5 +948,38 @@ describe('the session menu — delete', () => {
     const del = item(menu, /Delete/)
     expect(del).toHaveAttribute('aria-disabled', 'true')
     expect(del).toHaveTextContent('Stop it first')
+  })
+})
+
+describe('conversation verbs offered by the palette and menu', () => {
+  it('withholds unsupported transcript and title actions', async () => {
+    const { menu } = await openMenu({
+      session: launched({
+        provider_driver: 'opencode',
+        reads_conversation: false,
+        reads_agent_transcripts: false,
+      }),
+    })
+    for (const name of [
+      'Copy transcript',
+      'Export as Markdown',
+      'Regenerate title',
+    ]) {
+      expect(within(menu).queryByRole('menuitem', { name })).toBeNull()
+    }
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Rename…' }),
+    ).toBeVisible()
+  })
+
+  it('withholds transcript actions without output permission', async () => {
+    auth.can = (permission) => permission !== 'sessions:output:read'
+    const { menu } = await openMenu({ session: launched() })
+    expect(
+      within(menu).queryByRole('menuitem', { name: 'Copy transcript' }),
+    ).toBeNull()
+    expect(
+      within(menu).queryByRole('menuitem', { name: 'Export as Markdown' }),
+    ).toBeNull()
   })
 })

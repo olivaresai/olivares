@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -119,7 +119,7 @@ func TestProfileAuthority_StaleBridgeCannotPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	runBefore := runRecord(t, st, tenant, dto.RunRef)
-	ch, unsubscribe := m.broker.subscribeTo(tenant, "", before.String(model.ColID))
+	ch, unsubscribe := m.broker.subscribeTo(tenant, "", before.String(model.ColID), "")
 	defer unsubscribe()
 	m.onStdout(ctx, old, []byte(`{"type":"assistant"}`), m.now().Add(10*time.Minute))
 	var after model.Record

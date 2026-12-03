@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package azureactivity
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -236,19 +235,4 @@ func (s *Source) queryResourceGraph(ctx context.Context, subs []string, consume 
 		return "complete", "exhausted", nil
 	}
 	return "partial", "page_limit", errors.New("azure-activity: inventory page limit")
-}
-
-// sortEdges orders edges by resource kind, resource ref, then origin ref for a
-// deterministic emit order, so golden tests are stable regardless of API page or
-// map iteration ordering.
-func sortEdges(edges []model.EdgeObservation) {
-	sort.SliceStable(edges, func(i, j int) bool {
-		if edges[i].ResourceKind != edges[j].ResourceKind {
-			return edges[i].ResourceKind < edges[j].ResourceKind
-		}
-		if edges[i].ResourceRef != edges[j].ResourceRef {
-			return edges[i].ResourceRef < edges[j].ResourceRef
-		}
-		return edges[i].OriginRef < edges[j].OriginRef
-	})
 }

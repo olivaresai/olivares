@@ -1,21 +1,33 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { renderWithProviders } from '@/test/intel'
+import type { Whoami } from '@/lib/api/types'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ApprovalDTO } from './types'
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
 )
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    activeTenant: 't1',
-    can: () => true,
-    principal: { actor: 'user:reviewer', kind: 'user' },
+
+/** What server-info says of the edition; undefined until a test sets it. */
+const serverInfo = vi.hoisted(() => ({
+  data: undefined as
+    | undefined
+    | {
+        edition: string
+        licensed_edition: string
+        license: { status: string }
+        version: string
+      },
+}))
+vi.mock('@/lib/hooks/use-server-info', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/hooks/use-server-info')>()),
+  useServerInfo: () => ({
+    isSuccess: serverInfo.data !== undefined,
+    data: serverInfo.data,
   }),
 }))
 
@@ -31,17 +43,26 @@ vi.mock('./api', async (importOriginal) => {
 })
 
 import { ApprovalDetailPanel } from './approval-detail'
+import { OfflineActionsContext } from '@/components/ui/offline-actions'
+import { useObjectActionsStore } from '@/stores/object-actions'
+import { useClientSettings } from '@/features/settings/preferences'
+import { setKeyOverride } from '@/lib/keybindings/effective'
 
-function wrap(ui: ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
+const AUTH = {
+  activeTenant: 't1',
+  can: () => true,
+  principal: { actor: 'user:reviewer', kind: 'user' } as Whoami,
 }
 
 /** The queue's row opens the panel; the engine's read of the same request follows. */
-function openPanel(approval: ApprovalDTO) {
+function openPanel(
+  approval: ApprovalDTO,
+  can: (permission: string) => boolean = AUTH.can,
+) {
   api.getApproval.mockResolvedValue(approval)
-  return wrap(
+  return renderWithProviders(
     <ApprovalDetailPanel approvalId={approval.id} approval={approval} />,
+    { auth: { ...AUTH, can } },
   )
 }
 
@@ -65,6 +86,7 @@ const toolApproval: ApprovalDTO = {
 }
 
 beforeEach(() => {
+  serverInfo.data = undefined
   for (const fn of Object.values(api)) fn.mockReset()
   api.listDecisions.mockResolvedValue({ items: [], has_more: false })
 })
@@ -75,20 +97,88 @@ describe('ApprovalDetailPanel — the reason a reviewer approves', () => {
     api.decide.mockReturnValue(new Promise(() => {}))
     openPanel({ ...toolApproval, session_scope_allowed: true })
     await user.click(
-      await screen.findByRole('button', { name: 'Approve for this session' }),
+      await screen.findByRole('button', { name: 'Allow for this session' }),
     )
-    expect(api.decide).toHaveBeenCalledWith(toolApproval.id, {
-      decision: 'approve',
-      scope: 'session',
-    })
+    expect(api.decide).toHaveBeenCalledWith(
+      toolApproval.id,
+      {
+        decision: 'approve',
+        scope: 'session',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    )
     expect(screen.getByRole('button', { name: 'Approving…' })).toBeDisabled()
+  })
+
+  // A key hint sits where the key acts: A and D decide the open request, so the two
+  // buttons they press draw them. The names stay the buttons' words.
+  it('draws A on Approve once and D on Deny, the keys that press them', async () => {
+    openPanel(toolApproval)
+    const approve = await screen.findByRole('button', { name: 'Approve once' })
+    const deny = screen.getByRole('button', { name: 'Deny' })
+    expect(
+      within(approve).getByText('A', { selector: 'kbd' }),
+    ).toBeInTheDocument()
+    expect(within(deny).getByText('D', { selector: 'kbd' })).toBeInTheDocument()
+  })
+
+  // The buttons announce the keys that press them: a person's own, once edited.
+  it("announces the keys that press Approve once and Deny, a person's own after an edit", async () => {
+    openPanel(toolApproval)
+    const approve = await screen.findByRole('button', { name: 'Approve once' })
+    const deny = screen.getByRole('button', { name: 'Deny' })
+    expect(approve).toHaveAttribute('aria-keyshortcuts', 'A')
+    expect(deny).toHaveAttribute('aria-keyshortcuts', 'D')
+    act(() => {
+      setKeyOverride('approvals.approve|approvalQueue', 'Alt+y')
+      setKeyOverride('approvals.deny|approvalQueue', 'Mod+Shift+x')
+    })
+    expect(approve).toHaveAttribute('aria-keyshortcuts', 'Alt+Y')
+    expect(deny).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Control+Shift+X Meta+Shift+X',
+    )
+    useClientSettings.setState({ keyOverrides: {} })
+  })
+
+  // The A key and the palette approve through the same verb as the button, so
+  // while the engine cannot be reached none of them sends the decision; back online, A does.
+  it('approves nothing from the key or the palette while the engine cannot be reached', async () => {
+    const user = userEvent.setup()
+    api.getApproval.mockResolvedValue(toolApproval)
+    api.decide.mockReturnValue(new Promise(() => {}))
+    // One client across the rerender: renderWithProviders' wrapper keeps it.
+    const panel = (offline: boolean) => (
+      <OfflineActionsContext.Provider
+        value={offline ? { reason: 'Off.', lineId: 'l' } : null}
+      >
+        <ApprovalDetailPanel
+          approvalId={toolApproval.id}
+          approval={toolApproval}
+        />
+      </OfflineActionsContext.Provider>
+    )
+    const { rerender } = renderWithProviders(panel(true), { auth: AUTH })
+    await screen.findByRole('button', { name: 'Approve once' })
+    await user.keyboard('a')
+    act(() =>
+      useObjectActionsStore
+        .getState()
+        .current!.actions.find((action) => action.id === 'approve')!
+        .run(),
+    )
+    expect(api.decide).not.toHaveBeenCalled()
+
+    rerender(panel(false))
+    await user.keyboard('a')
+    expect(api.decide).toHaveBeenCalledTimes(1)
   })
 
   it('does not offer session approval on an ordinary request', async () => {
     openPanel(toolApproval)
     await screen.findByRole('button', { name: 'Approve once' })
     expect(
-      screen.queryByRole('button', { name: 'Approve for this session' }),
+      screen.queryByRole('button', { name: 'Allow for this session' }),
     ).toBeNull()
   })
 
@@ -193,7 +283,7 @@ describe('ApprovalDetailPanel — the requester of an estate re-enable', () => {
     expect(
       await screen.findByText(/Two other admin accounts must approve this/),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open Identity' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Open People' })).toHaveAttribute(
       'href',
       '/identity',
     )
@@ -218,5 +308,73 @@ describe('ApprovalDetailPanel — the requester of an estate re-enable', () => {
     expect(
       screen.queryByText(/Two other admin accounts must approve this/),
     ).toBeNull()
+  })
+})
+
+describe('ApprovalDetailPanel — how long an approval lasts', () => {
+  it('lets a Business approver choose 4 hours from a menu, sent in seconds', async () => {
+    const user = userEvent.setup()
+    serverInfo.data = {
+      edition: 'business',
+      licensed_edition: 'business',
+      license: { status: 'valid' },
+      version: 'v',
+    }
+    api.decide.mockReturnValue(new Promise(() => {}))
+    openPanel(toolApproval, (permission) =>
+      ['governance:approval:read', 'governance:approval:admin'].includes(
+        permission,
+      ),
+    )
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Approval lasts' }),
+    )
+    await user.click(screen.getByRole('option', { name: '4 hours' }))
+    await user.click(screen.getByRole('button', { name: 'Approve once' }))
+    expect(api.decide).toHaveBeenCalledWith(
+      toolApproval.id,
+      { decision: 'approve', expires_in_seconds: 14400 },
+      expect.objectContaining({ tenant: 't1' }),
+    )
+  })
+
+  it('offers no window below Business, and approves as before', async () => {
+    const user = userEvent.setup()
+    api.decide.mockReturnValue(new Promise(() => {}))
+    openPanel(toolApproval)
+    await user.click(
+      await screen.findByRole('button', { name: 'Approve once' }),
+    )
+    expect(
+      screen.queryByRole('combobox', { name: 'Approval lasts' }),
+    ).not.toBeInTheDocument()
+    expect(api.decide).toHaveBeenCalledWith(
+      toolApproval.id,
+      { decision: 'approve' },
+      expect.objectContaining({ tenant: 't1' }),
+    )
+  })
+})
+
+describe('ApprovalDetailPanel — until when an approval lasts', () => {
+  it('says until when an approved request lasts, as the CLI does', async () => {
+    const { formatDateTime } = await import('@/lib/format')
+    openPanel({
+      ...toolApproval,
+      status: 'approved',
+      approve_count: 1,
+      decided_at: '2026-11-16T03:00:00Z',
+      grant_expires_at: '2026-11-16T07:00:00Z',
+    })
+    expect(await screen.findByText('Approved until')).toBeInTheDocument()
+    expect(
+      screen.getByText(formatDateTime('2026-11-16T07:00:00Z')),
+    ).toBeInTheDocument()
+  })
+
+  it('says nothing of an end when nobody chose one', async () => {
+    openPanel({ ...toolApproval, status: 'approved', approve_count: 1 })
+    await screen.findAllByText(/approved/i)
+    expect(screen.queryByText('Approved until')).not.toBeInTheDocument()
   })
 })

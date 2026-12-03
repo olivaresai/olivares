@@ -1,6 +1,10 @@
 {
   "title": "権限",
   "subtitle": "人の判断を待つリクエスト、アクションを許可または拒否するルール、そして誰が操作できるか。",
+  "pages": {
+    "identities": "各操作の背後にあるアイデンティティ、グループ、エージェントのバインディング。手作業で管理するか、ディレクトリから取り込みます。",
+    "agentRisk": "各エージェントにできること、伴うリスク、そのエージェントについて決定された内容。"
+  },
   "tabs": {
     "approvals": "承認",
     "policies": "ポリシー",
@@ -118,16 +122,12 @@
     "title": "承認キュー",
     "caption": "判断を待っているリクエストです。承認・却下・キャンセルはすべて記録されます。",
     "search": "要求を検索…",
-    "age": "経過時間",
     "expires": "有効期限",
-    "escalates": "エスカレーション",
-    "reason": "理由",
     "progressOf": "{{required}} 件中 {{approved}} 件",
     "rejectedCount": "却下 {{count}} 件",
     "rejectedCount_other": "却下 {{count}} 件",
     "escalatedBadge": "エスカレーション済み",
     "escalatedHint": "この要求はエスカレーションの期限を過ぎたため、エスカレーションされました。",
-    "noSubject": "サブジェクトなし",
     "filterStatus": "ステータス",
     "statusAll": "すべてのステータス",
     "runSweep": "期限切れのリクエストを処理",
@@ -138,11 +138,15 @@
     "emptyPendingHint": "キューは空です。決定を待っているものはありません。",
     "approve": "承認",
     "cancel": "キャンセル",
-    "viewDetail": "詳細を表示",
     "actorHint": "監査アクターのハンドルであり、メールアドレスではありません。アイデンティティはディレクトリから解決され、ここには表示されません。",
     "expiredAt": "期限切れ {{time}}",
     "approveOnce": "今回だけ承認",
     "approveForSession": "このセッション中は承認",
+    "lastsFor": "承認の有効期間",
+    "allowances": "このセッションの許可",
+    "revokeAllowance": "取り消す",
+    "sessionPolicy": "ポリシーにより毎回のリクエスト確認が必要です。",
+    "allowancesError": "セッションの許可を読み取りまたは更新できませんでした。",
     "approving": "承認中…",
     "deny": "却下",
     "noMatch": "検索に一致するリクエストはありません",
@@ -153,7 +157,9 @@
     "approved": "承認済み",
     "rejected": "却下",
     "canceled": "キャンセル済み",
-    "expired": "期限切れ"
+    "expired": "期限切れ",
+    "approvedNotUsed": "承認済み、未使用",
+    "approvedUsed": "承認済み、使用済み"
   },
   "decide": {
     "rejectTitle": "この要求を却下しますか？",
@@ -164,7 +170,6 @@
     "notePlaceholder": "承認または却下する理由（任意）…",
     "approved": "決定を記録しました — 承認",
     "rejected": "決定を記録しました — 却下",
-    "sodHint": "自分が開いた要求に対して決定することはできず、安定したユーザーを持たないトークンでは決定できません。",
     "notPending": "このリクエストはもう判断を待っていません。"
   },
   "cancel": {
@@ -194,10 +199,11 @@
     "reasonHint": "レビュー担当者向けのコンテキスト（任意）。",
     "requiredApprovals": "必要な承認数",
     "requiredApprovalsHint": "一致する承認ポリシーが適用される場合は無視されます。ポリシーが優先されます。",
-    "expiresInSeconds": "有効期限（秒）",
-    "escalateInSeconds": "エスカレーションまで（秒）",
     "submit": "要求を送信",
-    "created": "承認要求を開きました"
+    "created": "承認要求を開きました",
+    "expiresIn": "有効期限",
+    "escalateIn": "エスカレーションまで",
+    "subjectFold": "対象（任意）"
   },
   "detail": {
     "title": "承認要求",
@@ -214,6 +220,7 @@
     "expiresAt": "有効期限",
     "escalateAt": "エスカレーション",
     "decidedAt": "決定日時",
+    "grantExpiresAt": "承認の期限",
     "reason": "理由",
     "trail": "決定証跡",
     "trailCaption": "誰が、いつ、何を決定したかを記録した、改ざん不可能な追記専用の記録です。読み取り専用であり、編集や削除は一切できません。",
@@ -223,11 +230,14 @@
     "decisionApproveForSession": "このセッション中は承認済み",
     "decisionReject": "却下",
     "reenableNeedsAdmins": "ほかの管理者アカウント 2 つの承認が必要です。「アイデンティティとアクセス」または `olivares users create` で作成してください。",
-    "openIdentity": "「アイデンティティ」を開く",
+    "openPeople": "「ユーザー」を開く",
     "cannotDecideOwn": "自分のリクエストは承認できません。別の管理者が判断する必要があります。",
-    "requesterCannotApprove": "リクエストした本人は、そのリクエストを承認できません。",
+    "ownRequest": "自分のリクエストは承認できません。",
     "launchedBy": "起動したユーザー",
-    "decidedByYou": "このリクエストは承認済みです。別の承認者を待っています。"
+    "decidedByYou": "このリクエストは承認済みです。別の承認者を待っています。",
+    "whoDecides": "判断できる人: {{names}}。",
+    "nobodyDecides": "このリクエストを判断できる人はほかにいません。",
+    "someoneWithRights": "承認権限を持つ人"
   },
   "policies": {
     "title": "ポリシー",
@@ -237,7 +247,24 @@
     "kind": "種類",
     "enabled": "有効",
     "rules": "ルール",
-    "newPolicy": "新規ポリシー",
+    "newRule": "新しいルール",
+    "roles": {
+      "title": "ロール",
+      "role": "ロール",
+      "can": "できること",
+      "people": "人数",
+      "kind": "種類",
+      "builtIn": "組み込み",
+      "custom": "カスタム",
+      "from": "{{role}}がベース",
+      "empty": "組み込みのロールと、それぞれにできることがここに表示されます。",
+      "does": {
+        "owner": "テナント内のすべての権限",
+        "admin": "上記に加え、テナント IAM ── ユーザー、メンバーシップ、トークン、設定",
+        "editor": "上記に加え、運用データの書き込み",
+        "viewer": "運用データと監査証跡を読む"
+      }
+    },
     "empty": "ポリシーはありません",
     "emptyHint": "一致するアクションを統制するために、ABAC 拒否ルールまたは承認しきい値を作成してください。",
     "kindAbac": "ABAC",
@@ -245,7 +272,10 @@
     "ruleCount": "ルール {{count}} 件",
     "ruleCount_other": "ルール {{count}} 件",
     "enabledYes": "有効",
-    "enabledNo": "無効"
+    "enabledNo": "無効",
+    "customPolicies": "カスタムポリシー",
+    "newApproval": "新しい承認しきい値",
+    "foldNote": "拒否ルールは下のカスタムポリシーとして記述します。ここに保存済みのルールは引き続き適用され、ここで編集できます。"
   },
   "policyEditor": {
     "createTitle": "新規ポリシー",
@@ -274,23 +304,20 @@
     "denyImplicit": "拒否（暗黙）",
     "requiredApprovals": "必要な承認数",
     "requiredApprovalsHint": "0〜64。空欄または 0 はエンジンの既定値を使います。重要なアクションでは既定値が高くなる場合があります。",
-    "expiresInSeconds": "有効期限（秒）",
-    "expiresInSecondsHint": "0〜31536000（0 = 期限なし）。",
-    "escalateInSeconds": "エスカレーションまで（秒）",
-    "escalateInSecondsHint": "0〜31536000（0 = エスカレーションなし）。",
     "countError": "0〜{{max}} の整数を入力してください。",
     "matchAction": "一致するアクション",
     "matchActionHint": "空欄 = 任意のアクションに一致。",
     "matchSubjectKind": "一致するサブジェクトの種類",
     "matchSubjectKindHint": "空欄 = 任意のサブジェクトの種類に一致。",
-    "needsBusiness": "リスクレベルまたは承認数をアクションの既定値から変更するには Business が必要です。このポリシーを無効にすると、保存したまま残せます。",
     "create": "ポリシーを作成",
     "save": "変更を保存",
     "confirmCreateBody": "有効な ABAC ポリシーは直ちにアクセスをさらに制限します。有効な承認ポリシーは、一致するアクションに対して人による承認を要求し始めます。直ちに有効になります。",
     "confirmUpdateBody": "有効な場合、変更は認可パス／承認フローに直ちに反映されます。ポリシーの種類は変更できません。",
     "created": "ポリシーを作成しました",
     "updated": "ポリシーを更新しました",
-    "credentialWarning": "これはクレデンシャルの値のように見えます。ポリシールールが保持するのは参照とセレクターのみであり、シークレットを含めることはできません。"
+    "credentialWarning": "これはクレデンシャルの値のように見えます。ポリシールールが保持するのは参照とセレクターのみであり、シークレットを含めることはできません。",
+    "expiresIn": "有効期限",
+    "escalateIn": "エスカレーションまで"
   },
   "policyRemove": {
     "title": "このポリシーを削除しますか？",
@@ -301,19 +328,8 @@
   "identities": {
     "title": "アイデンティティ",
     "caption": "調整済みのアイデンティティ名簿です。エステートに存在する人とものを示します。メタデータはバックエンドによって許可リスト化されており、安全なフィールドのみが残ります。",
-    "search": "アイデンティティを検索…",
-    "name": "名前",
-    "ref": "参照",
-    "kind": "種類",
-    "source": "ソース",
-    "principalType": "種別",
-    "state": "状態",
-    "enabled": "有効",
-    "disabled": "無効",
     "resync": "名簿を再同期",
     "empty": "アイデンティティはありません",
-    "emptyHint": "このテナントについてディレクトリソースが調整されると、アイデンティティがここに表示されます。",
-    "principalTypeHuman": "人間",
     "principalTypeNhi": "非人間",
     "principalTypeUnknown": "不明"
   },
@@ -333,11 +349,8 @@
     "notFound": "このグループは存在しません。",
     "title": "グループメンバー",
     "subtitle": "「{{group}}」のメンバー。",
-    "direct": "直接",
     "transitive": "推移的",
     "transitiveHint": "推移的では、ネストされたコレクションをリーフのアイデンティティまでたどり、ネストのパスを表示します。",
-    "memberRef": "メンバー",
-    "memberKind": "種類",
     "via": "経由",
     "kindIdentity": "アイデンティティ",
     "kindCollection": "コレクション",
@@ -357,7 +370,6 @@
     "sharedHint": "このアイデンティティは複数のエージェントにバインドされており、エージェントごとの帰属は集約されています。",
     "unbind": "バインド解除",
     "empty": "エージェントのバインディングはありません",
-    "emptyHint": "アクセスマップでアクションを帰属させるために、エージェントをアイデンティティにバインドしてください。",
     "agentCount": "エージェント {{count}} 件",
     "agentCount_other": "エージェント {{count}} 件"
   },
@@ -372,33 +384,6 @@
     "body": "アクセスマップはエージェントの活動をそのアイデンティティに帰属させなくなります。この操作はべき等です。",
     "confirm": "バインド解除",
     "done": "エージェントのバインドを解除しました"
-  },
-  "caveat": {
-    "deny": "拒否ルールはアクセスを取り除くことしかできません。ロールが許可する以上の権限を誰かに与えることはありません。",
-    "enforcement": "有効なルールは確認され、無効なルールは保存されたまま確認されません。"
-  },
-  "computerUse": {
-    "title": "コンピュータ使用ガバナンス",
-    "description": "Claudeのcomputer-useツール呼び出しのガバナンス。PEPは各提案されたアクション（クリック、入力、スクリーンショット、スクロール）を監査し、deny-closedポリシーを適用します。",
-    "actionAudit": "computer-useアクション提案：{{action}}",
-    "denied": "computer-useがポリシーにより拒否されました",
-    "sensitiveInput": "computer-useの入力テキストに機密コンテンツが含まれています（DLPクラス検出）",
-    "responseBlocked": "レスポンス保留：computer-useの入力テキストに機密コンテンツが含まれています",
-    "honesty": "実施はプロキシでのみverified-deployedです。カスタムANTHROPIC_BASE_URLはこれを回避します。computer-useツールはクライアント側です：モデルが提案し、クライアントが実行します。"
-  },
-  "projects": {
-    "title": "Claudeプロジェクトガバナンス",
-    "description": "Admin APIを通じたAnthropicの組織プロジェクト、メンバーシップ、プロジェクトスコープのAPIキーのインベントリ。",
-    "inventoried": "プロジェクトインベントリ済み：{{name}}",
-    "archived": "プロジェクトはアーカイブ済み：{{name}}",
-    "forbiddenName": "プロジェクト名が禁止パターンに一致：{{name}}",
-    "staleProject": "プロジェクトがarchive-after-days制限を超過（{{days}}日）：{{name}}",
-    "missingOrgId": "プロジェクトコネクタにAPIキーはありますがorganization_idが未設定です — プロジェクトインベントリは無効です",
-    "coverageGaps": "ナレッジファイル、カスタムインストラクション、アーティファクトはAdmin APIでは利用できません。",
-    "artifactCreated": "アーティファクトライフサイクルイベント：作成",
-    "artifactShared": "アーティファクトライフサイクルイベント：共有",
-    "artifactArchived": "アーティファクトライフサイクルイベント：アーカイブ",
-    "retentionViolation": "事前アーカイブなしにアーティファクトが共有されました（ポリシー：require_archive_on_share）"
   },
   "agentRisk": {
     "caption": "観測されたシグナルに基づくエージェントごとのリスク・自律性ティア。実効ティアはエンフォースメントが参照するもので、設定されていればオペレーターのオーバーライド、なければヒューリスティックの提案です。",
@@ -438,7 +423,7 @@
       "resources": "リソース: {{value}}",
       "autonomous": "自律",
       "scheduled": "スケジュール",
-      "truncated": "scan truncated — counts are a floor"
+      "truncated": "スキャンは途中で終了しました。件数は下限値です"
     },
     "classifyButton": "エージェントを分類",
     "classify": {
@@ -473,7 +458,7 @@
     "subtitle": "Claude Code ルーチンの実行間隔の下限、同時実行数の上限、承認要件、cron 許可リスト、ブロックする環境を定めます。重なるポリシーは常に最も厳しいものが優先される形で合成されます。",
     "search": "ルーチンポリシーを検索…",
     "newPolicy": "新しいポリシー",
-    "enforcementCaption": "これらの制御はルーチンの宣言時と、毎回の発火時に適用されます。無効なポリシーは保存されますが、何にも適用されません。",
+    "enforcementCaption": "これらのルールはルーチンの宣言時と、毎回の発火時に適用されます。無効なポリシーは保存されますが、何にも適用されません。",
     "enabledYes": "有効",
     "enabledNo": "無効",
     "approvalYes": "必須",
@@ -483,13 +468,13 @@
     "secondsValue": "{{seconds}} 秒",
     "cols": {
       "name": "ポリシー",
-      "scope": "スコープ",
+      "scope": "適用先",
       "enabled": "状態",
-      "floor": "実行間隔の下限",
-      "cap": "アクティブ上限",
+      "floor": "最小間隔",
+      "cap": "同時実行数",
       "approval": "承認",
       "cron": "cron 許可リスト",
-      "envs": "ブロックされた環境"
+      "envs": "環境"
     },
     "scope": {
       "tenant": "組織",
@@ -503,9 +488,9 @@
       },
       "envs": {
         "unset": "ブロックリスト未設定",
-        "empty": "空のブロックリスト（何もブロックしない）"
+        "empty": "空のブロックリスト（何もブロックしない）",
+        "listed": "ブロック: {{list}}"
       },
-      "emptyCaveat": "空のリストは、読み取れなかった保存値の表示でもあります。つまり運用者が記述したものではなく、読めない列である可能性があります。",
       "unreadable": "読み取り不能 — 保存値を解釈できませんでした",
       "unreadableCaveat": "エンジンはこの保存列を解析できませんでした。適用側はそのようなポリシーを丸ごと拒否します。つまり何かを許可するのではなく、既定で拒否します。"
     },
@@ -517,7 +502,7 @@
       "defaultWorkspace": "組織の既定",
       "noUser": "所有者なし",
       "resolve": "解決",
-      "indeterminate": "この解決は {{axis}} 軸で不確定です。ここでは適用側が既定で拒否します。制御がないのではなく、拒否です。",
+      "indeterminate": "この解決は {{axis}} 軸で不確定です。ここでは適用側が既定で拒否します。ルールがないのではなく、拒否です。",
       "floor": "実行間隔の下限",
       "approval": "承認",
       "cron": "cron 許可リスト",
@@ -531,13 +516,19 @@
       "unknownUser": "所有者不明",
       "unknownUserAxis": "所有者不明",
       "supersededByIndeterminate": "下の値はそこまでに合成されたものです。結果ではありません。不確定な解決は、そこに何が出ていても丸ごと拒否されます。",
-      "noneIndeterminate": "このスコープにどのポリシーが適用されるかを Olivares が判断できなかったため、照会は拒否されました。ここに制御が適用されていないという意味ではありません。"
+      "noneIndeterminate": "このスコープにどのポリシーが適用されるかを Olivares が判断できなかったため、照会は拒否されました。ここにルールが適用されていないという意味ではありません。"
     },
     "remove": {
       "title": "ルーチンポリシーを削除",
       "body": "「{{name}}」は適用されなくなります。制限されていたルーチンは、残りのポリシーのみの対象になります。",
       "confirm": "ポリシーを削除",
       "done": "ルーチンポリシーを削除しました"
+    },
+    "blocked": {
+      "title": "最近ブロックされた実行",
+      "none": "ブロックされた実行はありません。",
+      "noAccess": "ブロックされた実行は監査台帳に記録されていますが、あなたのロールでは読めません。",
+      "failed": "ブロックされた実行を読み込めませんでした。"
     },
     "editor": {
       "newTitle": "新しいルーチンポリシー",
@@ -546,11 +537,13 @@
       "editDescription": "名前とスコープは変更できません。運用者から見たこのポリシーの同一性だからです。",
       "name": "名前",
       "nameRequired": "ポリシー名が必要です。",
+      "nameRequiredFix": "見つけやすいように、ポリシーに短い名前を付けてください。",
       "nameImmutable": "作成後は変更できません。",
       "scopeKind": "スコープ",
       "scopeImmutable": "作成後は変更できません。",
       "scopeRef": "スコープ参照",
       "scopeRefRequired": "ワークスペースまたはユーザースコープのポリシーには参照が必要です。",
+      "scopeRefRequiredFix": "適用先のワークスペースまたはユーザーの ID を入力してください。",
       "tenantScopeRef": "組織スコープのポリシーに参照を付けてはいけません。",
       "enabled": "ポリシーを有効にする",
       "floorToggle": "実行間隔の下限を適用する",
@@ -561,6 +554,7 @@
       "maxActive": "アクティブルーチンの上限",
       "maxActiveHint": "0 は上限なしです。スコープが異なる上限は異なる対象を制約するため、統合されません。",
       "capRange": "上限は 0 または正の整数でなければなりません。",
+      "capRangeFix": "上限なしなら 0、そうでなければ 0 より大きい整数を入力してください。",
       "requireApproval": "有効化に承認を必要にする",
       "cronLabel": "cron 許可リスト",
       "cronListed": "これらの cron パターンのみ",
@@ -575,7 +569,9 @@
       "keepUnreadable": "読み取り不能な値をそのままにする",
       "unreadableWarning": "保存値を解釈できなかったため、このポリシーは現在すべて拒否しています。ここにリストを書くと列が修復され、その拒否が解除されます。意図している場合にのみ他の選択肢を選んでください。",
       "cronEntriesRequired": "cron パターンを少なくとも 1 つ指定するか、意図的にすべての cron を拒否するなら空の許可リストを選んでください。",
-      "envsEntriesRequired": "環境を少なくとも 1 つ指定するか、空のブロックリストを選んでください（何もブロックしません）。"
+      "cronEntriesRequiredFix": "1 行に 1 つパターンを追加してください。例：0 * * * *。",
+      "envsEntriesRequired": "環境を少なくとも 1 つ指定するか、空のブロックリストを選んでください（何もブロックしません）。",
+      "envsEntriesRequiredFix": "1 行に 1 つ環境名を追加してください。"
     }
   },
   "empty": {
@@ -591,10 +587,6 @@
       "title": "グループはまだありません",
       "description": "ディレクトリソースがグループを報告すると、ここに表示されます。"
     },
-    "identity": {
-      "title": "ID はまだありません",
-      "description": "エージェントがリソースにアクセスするか、エージェントを ID に紐付けると、ここに表示されます。"
-    },
     "policies": {
       "title": "ルールはまだありません",
       "description": "拒否ルールまたは承認しきい値を追加してください。ポリシーは保存した時点で適用されます。"
@@ -603,61 +595,6 @@
       "title": "ルーチンポリシーはまだ作成されていません",
       "description": "ルーチンポリシーを作成して、実行間隔の下限、同時実行数の上限、承認要件、cron 許可リスト、またはブロックする環境を設定してください。"
     }
-  },
-  "agentcoreExport": {
-    "caption": "このテナントのガバナンス ルールを Cedar ポリシーとして AWS AgentCore のポリシー エンジンに射影します。プランは何も書き込まないドライランです。適用は確認済みのプランを書き込み、ガバナンスの承認が必要です。",
-    "planTitle": "エクスポートをプランする",
-    "modeLabel": "適用モード",
-    "modeDefault": "テナントの既定値 (ホストでの設定に従う)",
-    "modeActive": "ACTIVE — エクスポートしたポリシーを適用します",
-    "modeLogOnly": "LOG_ONLY — 判定は記録しますが、適用しません",
-    "modeTenantConfigured": "このテナントに設定されたモード",
-    "modeHint": "モードは適用時に書き込まれる内容の一部です。したがってプランは、それを計算したときのモードでのみ有効です。ここで変更すると、画面上のプランは破棄されます。",
-    "computePlan": "プランを計算",
-    "replan": "プランを再計算",
-    "planFailed": "プランを計算できませんでした。",
-    "planChangedTitle": "プランが変わりました — 何も適用していません。",
-    "planChangedBody": "書き込みの前にエンジンが再度プランを計算したところ、結果が異なりました。確認済みのプランは、もはや実際に起きることを表していません。プランを計算し直し、確認してから適用してください。",
-    "emptyTitle": "まだプランを計算していません",
-    "emptyBody": "プランを計算すると、どの AgentCore ポリシーが作成・更新・削除されるかを正確に確認できます。確認済みのプランを適用するまで、何も書き込まれません。",
-    "diffTitle": "確認済みのプラン",
-    "applyAction": "このプランを適用",
-    "creates": "作成: {{n}}",
-    "updates": "更新: {{n}}",
-    "deletes": "削除: {{n}}",
-    "unchanged": "変更なし: {{n}}",
-    "unmanaged": "ここでは管理しない: {{n}}",
-    "planHash": "プラン ハッシュ: {{hash}}",
-    "noChanges": "このプランはリモートのポリシー エンジンを変更しません。",
-    "op": {
-      "create": "作成",
-      "update": "更新",
-      "delete": "削除"
-    },
-    "modeChange": "適用: {{from}} → {{to}}",
-    "unsupportedTitle": "エクスポートできなかったルール: {{n}}",
-    "unsupportedBody": "これらのルールはこのエクスポートに含まれておらず、AgentCore には届きません。プランを適用しても引き継がれません。",
-    "confirmTitle": "このエクスポートを AgentCore に適用しますか?",
-    "confirmMode": "適用モード {{mode}} で適用します。",
-    "confirmCounts": "作成: {{creates}}。更新: {{updates}}。削除: {{deletes}}。",
-    "confirmEngine": "ポリシー エンジン: {{engine}}",
-    "confirmHash": "プラン ハッシュ: {{hash}}",
-    "confirmApply": "エクスポートを適用",
-    "pendingTitle": "承認待ち — まだ何も書き込んでいません",
-    "pendingBody": "ガバナンスがこのエクスポートを承認していないため、AgentCore にはポリシーが書き込まれていません。これは成功でも失敗でもありません。",
-    "approvalRef": "承認リファレンス: {{ref}}",
-    "pendingRetry": "確認済みのプランは変わらず画面に残ります。承認され次第、もう一度適用してください。",
-    "appliedTitle": "エクスポートを適用しました",
-    "appliedCount": "ポリシーの書き込み: {{n}}",
-    "partialTitle": "一部のポリシーの書き込みに失敗しました",
-    "partialCount": "失敗: {{total}} 件中 {{failed}} 件",
-    "partialBody": "エクスポートは承認され実行されましたが、一部の書き込みが成功しませんでした。リモートのエンジンは変化しているため、プランを計算し直して残りを確認してください。",
-    "applyFailed": "エクスポートを適用できませんでした。",
-    "notWiredTitle": "このデプロイでは AgentCore エクスポートが構成されていません",
-    "notWiredBody": "管理者がサーバー設定で有効にします。",
-    "deniedTitle": "エンジンがこのエクスポートを拒否しました",
-    "pageTitle": "AgentCore エクスポート",
-    "emptyAction": "最初のプランを計算"
   },
   "preview": {
     "title": "実行される内容",
@@ -668,6 +605,14 @@
     "askedByForSession": "{{name}}（新しいセッション）",
     "askedByThroughSession": "{{name}}（実行中のセッション）",
     "tool": "ツール",
+    "touches": "対象",
+    "changeClass": {
+      "docs_only": "ドキュメントのみ",
+      "code": "コード",
+      "sensitive": "機密ファイル"
+    },
+    "lapses": "<when />に期限切れになります。その後は誰も承認できず、実行されません。",
+    "lapsed": "<when />に期限切れになりました。誰も承認できず、実行されません。",
     "willRun": "実行される内容",
     "noReview": "このリクエストには実行される内容が含まれていません。",
     "commandUnknown": "このツールではまだコマンドが表示されません",
@@ -692,11 +637,13 @@
     },
     "matchedUnknown": "該当ルール: 読み取れなかったルール",
     "reachIncomplete": "読み取れなかった項目あり",
+    "reachServerNetwork": "ネットワーク: このサーバーのネットワーク",
     "rule": {
       "default": "ルールなし（既定が適用されます）",
       "unreadable": "閲覧できないルール",
       "unknown": "読み込めなかったルール"
-    }
+    },
+    "securityWarning": "ツールからのセキュリティ警告"
   },
   "list": {
     "loadedOnly": "検索は読み込み済みの行のみが対象です。続きを読み込んでください。"
@@ -704,30 +651,20 @@
   "queue": {
     "needsYou": "あなたの判断待ち"
   },
-  "vaults": {
-    "heading": "共有ボルト",
-    "name": "ボルト名",
-    "create": "ボルトを作成",
-    "created": "ボルトを作成しました",
-    "empty": "共有ボルトはまだありません。",
-    "shares": "共有",
-    "sharesFor": "{{name}} の共有",
-    "noShares": "まだ誰とも共有していません。",
-    "sharedWith": "共有先",
-    "subjectKind": "種類",
-    "role": "権限",
-    "share": "共有",
-    "shared": "ボルトを共有しました",
-    "revoke": "取り消す",
-    "revoked": "共有を取り消しました",
-    "kind": {
-      "user": "ユーザー",
-      "group": "グループ"
-    },
-    "roles": {
-      "viewer": "閲覧者",
-      "editor": "編集者",
-      "owner": "所有者"
-    }
+  "durations": {
+    "none": "無期限",
+    "h1": "1時間",
+    "h4": "4時間",
+    "h8": "8時間",
+    "h24": "24時間",
+    "d7": "7日間",
+    "d30": "30日間",
+    "seconds": "{{value}} 秒"
+  },
+  "decidedToday": {
+    "title": "今日の決定",
+    "empty": "今日はまだ何も決定されていません。",
+    "by": "決定者: {{names}}",
+    "more": "最新の{{shown}}件を表示しています。今日はほかにも決定されています。"
   }
 }

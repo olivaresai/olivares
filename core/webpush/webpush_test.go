@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -263,7 +263,7 @@ func TestSendDeliversAnEncryptedVAPIDRequest(t *testing.T) {
 		t.Fatalf("the service received %q, which does not decrypt to the message", got)
 	}
 	if bytes.Contains(svc.body, []byte("finished")) {
-		t.Fatal("the message travelled in clear")
+		t.Fatal("the message traveled in clear")
 	}
 }
 

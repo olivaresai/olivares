@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -34,7 +34,9 @@ cleanup() {
   for path in "${TEMP_PATHS[@]:-}"; do
     [ -n "$path" ] && rm -rf "$path"
   done
+  rm -rf -- "${build_dir:-}" "${selftest_dir:-}" "${decoded_key:-}" "${tamper_dir:-}"
 }
+build_dir= selftest_dir= decoded_key= tamper_dir=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT
 
 need_value() {
@@ -133,10 +135,10 @@ if [ -z "$PUBKEY" ]; then
 fi
 
 echo "==> generating signed security-advisory feed ..."
-# ⛔ EL ANCLA VA EN LA FIRMA, NO SOLO EN LA VERIFICACION POSTERIOR. Una clave publica Ed25519 y un
-# seed miden los dos 32 bytes: sin declarar contra que clave debe verificar el receptor, el
-# productor acepta la mitad publica como seed y firma con un par derivado. Por eso la resolucion
-# de PUBKEY sube por delante de esta llamada, donde antes iba detras.
+# ⛔ THE ANCHOR GOES IN THE SIGNATURE, NOT ONLY IN THE LATER VERIFICATION. An Ed25519 public key and a
+# seed are both 32 bytes: without declaring against which key the receiver must verify, the
+# producer accepts the public half as a seed and signs with a derived pair. That is why the resolution
+# of PUBKEY goes ahead of this call, where before it went behind.
 "$OLIVARES" security advisories \
   --in "$DRAFT" \
   --out "$feed" \

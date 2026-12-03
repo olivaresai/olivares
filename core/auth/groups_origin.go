@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,6 +30,14 @@ import (
 
 // GroupProvisionerOperator is the origin of a group the console manages.
 const GroupProvisionerOperator = "operator"
+
+// GroupProvisionerSignIn is the origin of a group an administrator made for the
+// organization's identity provider (CreateIdentityProviderGroup): a named provisioner like
+// any other, whose writer is the sign-in. A sign-in through the tenant's provider places the
+// people it asserts in such a group and, when the provider was asked for groups, takes out
+// those it no longer asserts (reconcileAssertedGroups). The operator manages its MappedRole,
+// and an administrator removes it (DeleteLocalGroup).
+const GroupProvisionerSignIn = "sign-in"
 
 // The two boundaries the writers surface. They are distinct on purpose: a
 // read-only group (someone else owns it) and an adoption refusal (this row is
@@ -82,21 +90,6 @@ func mayWriteGroupOrigin(origin, writer string) bool {
 		return writer == "" || writer == GroupProvisionerOperator
 	}
 	return origin == writer
-}
-
-// mayAdoptGroupOrigin reports whether writer may move a group from origin
-// `from` to `to`. Only an UNCLAIMED row can be claimed (from == ""), and only
-// by the writer doing the claiming; a claimed row never changes hands — not to
-// another provisioner, not back to IdP-managed (clearing an origin is the
-// provisioner deleting the group instead).
-func mayAdoptGroupOrigin(from, to, writer string) bool {
-	if err := ValidateGroupProvisioner(to); err != nil {
-		return false
-	}
-	if from == to {
-		return true // a no-op rewrite is not an adoption
-	}
-	return from == "" && to == writer
 }
 
 // QualifyGroupExternalID qualifies a connector's external group id with an

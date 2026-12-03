@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # 0022 §5 exit 1 remasured. Published 0016/0018 win. No 0022 CREATE.
@@ -14,7 +14,9 @@ ROOT="${OLIVARES_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$ROOT" || cannot "cannot enter $ROOT"
 
 JSON="${OLIVARES_C0022R_JSON:-design/c0022-exit1-remeasure-20260820.json}"
+# language-data-begin: name of a private design record, which is kept in Spanish
 DOC="${OLIVARES_C0022R_DOC:-design/VEREDICTO-0022-SALIDA-1-2026-08-20.md}"
+# language-data-end
 M16="${OLIVARES_C0022R_M16:-commercial/license-worker/migrations/0016_dodo_cohort_barrier.sql}"
 M18="${OLIVARES_C0022R_M18:-commercial/license-worker/migrations/0018_dodo_atomic_issuance.sql}"
 MIGDIR="${OLIVARES_C0022R_MIGDIR:-commercial/license-worker/migrations}"

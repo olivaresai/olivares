@@ -1,10 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package store
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // LeaderElector arbitrates which node, in an active-passive HA cluster sharing
 // one Postgres, is the single active writer (OPS-1). The
@@ -108,3 +111,9 @@ type EpochFencer interface {
 	// not emit a fencing-sensitive effect right now.
 	FencedEpoch(ctx context.Context) (uint64, error)
 }
+
+// ResignOnCloseBound bounds the leadership resignation a store's Close makes: it releases the
+// advisory lock so a standby takes over at once. Past it, Close goes on and reports the
+// resignation's error; the lock then ends with the process. It is part of serve's stop, which a
+// container runtime's or systemd's stop grace must hold.
+const ResignOnCloseBound = 5 * time.Second

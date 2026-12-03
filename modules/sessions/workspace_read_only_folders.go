@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,24 +26,24 @@ func (m *Module) normalizeWorkspaceReadOnlyFolders(paths []string) ([]string, er
 		if !filepath.IsAbs(path) || strings.ContainsRune(path, '\x00') {
 			return nil, badRequest("read_only_folders entries must be absolute folder paths")
 		}
-		real, err := filepath.EvalSymlinks(path)
+		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			return nil, badRequest(fmt.Sprintf("The read-only folder %s is unavailable on this server.", path))
 		}
-		if err := m.checkWorkspaceReadOnlyFolder(real); err != nil {
+		if err := m.checkWorkspaceReadOnlyFolder(resolved); err != nil {
 			return nil, err
 		}
-		if !slices.Contains(out, real) {
-			out = append(out, real)
+		if !slices.Contains(out, resolved) {
+			out = append(out, resolved)
 		}
 	}
 	return out, nil
 }
 
 func (m *Module) checkWorkspaceReadOnlyFolder(path string) error {
-	real, err := filepath.EvalSymlinks(path)
+	resolved, err := filepath.EvalSymlinks(path)
 	info, statErr := os.Stat(path)
-	if err != nil || statErr != nil || !info.IsDir() || real != path {
+	if err != nil || statErr != nil || !info.IsDir() || resolved != path {
 		return badRequest(fmt.Sprintf("The read-only folder %s is unavailable or has changed on this server.", path))
 	}
 	for _, protected := range m.rt.confineProtect {
@@ -88,8 +88,20 @@ type workspaceSettingChange struct {
 // hash commits to the new value, so a refused request changes and records nothing.
 // The DLP event also names the new and the previous mode: a downgrade must be
 // readable in the ledger.
-func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref string, folders *[]string, dlpMode, defaultPermission *string, mayRunUnrestricted bool, dataClass *string, backup *bool, retentionDays *int64, actor, actorKind string, checkHostPaths func([]string) error) (workspaceDTO, error) {
+func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref string, name *string, folders *[]string, dlpMode, defaultPermission *string, mayRunUnrestricted bool, dataClass *string, backup *bool, retentionDays *int64, actor, actorKind string, checkHostPaths func([]string) error) (workspaceDTO, error) {
 	var changes []workspaceSettingChange
+	var named string
+	if name != nil {
+		var err error
+		if named, err = validFolderName(*name); err != nil {
+			return workspaceDTO{}, err
+		}
+		raw, err := json.Marshal(map[string]string{colWsName: named})
+		if err != nil {
+			return workspaceDTO{}, err
+		}
+		changes = append(changes, workspaceSettingChange{colWsName, named, raw})
+	}
 	if retentionDays != nil {
 		if *retentionDays < 0 || *retentionDays > maxRetentionDays {
 			return workspaceDTO{}, badRequest(fmt.Sprintf("retention_days must be between 0 (none) and %d", maxRetentionDays))
@@ -168,13 +180,28 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 		if err != nil {
 			return err
 		}
-		previous := map[string]any{colWsDLPMode: rec.String(colWsDLPMode), colWsDefaultPermission: rec.String(colWsDefaultPermission), colWsDataClass: rec.String(colWsDataClass), colWsBackup: rec.IsNull(colWsBackup) || rec.Bool(colWsBackup), colWsRetentionDays: rec.Int(colWsRetentionDays)}
+		if name != nil && rec.String(colWsPersonalRoot) != "" {
+			return errPersonalFolderName
+		}
+		previous := map[string]any{colWsName: rec.String(colWsName), colWsDLPMode: rec.String(colWsDLPMode), colWsDefaultPermission: rec.String(colWsDefaultPermission), colWsDataClass: rec.String(colWsDataClass), colWsBackup: rec.IsNull(colWsBackup) || rec.Bool(colWsBackup), colWsRetentionDays: rec.Int(colWsRetentionDays)}
 		for _, change := range changes {
 			rec[change.column] = change.value
 		}
 		updated, err := repo.Update(ctx, rec)
 		if err != nil {
 			return err
+		}
+		if name != nil {
+			// The folder's Resource carries the same name: grants, the access map and the
+			// record name the folder by it.
+			resource, err := sc.Resources().Get(ctx, model.ID(rec.String(model.ColID)))
+			if err != nil {
+				return err
+			}
+			resource.Name = named
+			if _, err := sc.Resources().Update(ctx, resource); err != nil {
+				return err
+			}
 		}
 		for _, change := range changes {
 			event := wsMutationInput{
@@ -192,4 +219,29 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 		return err
 	})
 	return out, err
+}
+
+// maxFolderName bounds a folder's name, as a provider's name is bounded.
+const maxFolderName = 200
+
+// errPersonalFolderName refuses a new name for a person's own folder: it is every person's
+// «My files», made by the engine, and an administrator renaming it would rename what that
+// person finds as their own.
+var errPersonalFolderName = &runErr{http.StatusConflict, "A person's own folder keeps its name, My files. Rename a folder registered on the server instead."}
+
+// validFolderName is the one check of a folder's new name: required, bounded, printable.
+func validFolderName(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", badRequest("Give the folder a name.")
+	}
+	if len(s) > maxFolderName {
+		return "", badRequest(fmt.Sprintf("A folder's name has at most %d characters.", maxFolderName))
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return "", badRequest("A folder's name cannot hold a control character.")
+		}
+	}
+	return s, nil
 }

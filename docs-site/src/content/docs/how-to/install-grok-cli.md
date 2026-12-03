@@ -1,7 +1,7 @@
 ---
 title: Install the Grok CLI
 description: >-
-  Install or verify the official Grok Build CLI with Olivares, record the
+  Install or verify the official Grok Build CLI with Olivares AI, record the
   probe, author managed requirements, and launch or stop a governed session.
 ---
 
@@ -18,7 +18,7 @@ olivares agent tool list -o json
 ```
 
 **Ask for the channel the origin publishes.** The Grok origin publishes
-`stable`. It answers HTTP 404 for `latest`, and Olivares then refuses with
+`stable`. It answers HTTP 404 for `latest`, and Olivares AI then refuses with
 `version_unknown` and prints the URL and the status. Channel names belong to
 the vendor.
 
@@ -26,11 +26,11 @@ The receipt records the version, the measured digest, the `--version` probe,
 and the verification class. Probe is not authentication. Presence of
 `~/.grok/config.toml` is reported as file presence only.
 
-**Verification class (honest):** Grok origin-install is `none-origin-only`.
-Olivares fetches from the official HTTPS origin, places `bin/grok`, and probes
+**Verification class:** Grok origin-install is `none-origin-only`.
+Olivares AI fetches from the official HTTPS origin, places `bin/grok`, and probes
 `--version`. That is **not** a publisher signature. The receipt says so.
 
-macOS and Windows are not offered in this increment.
+Linux on amd64 and arm64 is offered. macOS and Windows are not offered in this increment.
 
 ## 2. Managed configuration
 
@@ -75,7 +75,7 @@ Each step of a Grok Build session, measured on the engine with the official CLI
 | Step | What to know |
 | --- | --- |
 | Install | `olivares tool install grok` takes the `stable` channel from the official origin. The check is origin-only, as above. |
-| Bind | Grok Build runs only on an xAI key. Leave the endpoint empty for `https://api.x.ai/v1`. A custom `base_url` is used as given, so it ends in `/v1`. Plain HTTP is accepted only at a loopback or private-network address, for a local xAI-compatible server. |
+| Bind | Grok Build runs only on its own sign-in. It cannot run on a key from Providers: the key stays in the server, and Grok Build's requests do not go through the server. Use OpenCode with an `xai` key at xAI's own address, or sign Grok Build in under **AI tools**. In this release no tool runs on an `xai` key with a custom `base_url`. |
 | Start | On Linux, the ask, read-only, edits-only and edits-and-commands presets run Grok's own sandbox, which needs bubblewrap (`bwrap`). Without it the start is refused before anything runs, and the message names the package. The official container image does not ship bubblewrap, so install bubblewrap on the engine's host to start Grok Build sessions. |
 | Answer, stop, resume | A resumed session continues the same conversation. |
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -10,18 +10,47 @@ import {
   type UseMutateFunction,
   type UseMutateAsyncFunction,
 } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef } from 'react'
+import { createElement, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  EditionLine,
+  editionRefusal,
+  type EditionRefusal,
+} from '@/components/ui/edition-note'
 import { toast } from '@/components/ui/toaster'
 import { ApiError } from '@/lib/api/errors'
+import { remedyText } from '@/lib/api/remedy'
+import { useAuth } from '@/lib/auth/context'
 import {
   useStepUpOwner,
   useStepUpStore,
+  type StepUpAct,
   type StepUpDemand,
   type StepUpOwner,
   type StepUpAttempt,
 } from '@/stores/step-up'
 import { useResumeGuard } from './use-resume-guard'
+
+/** The edition line in a toast, for whoever reads it: the license tab's own gate decides
+ * whether its second sentence offers a license or asks for an administrator. */
+function EditionToast({ refusal }: { refusal: EditionRefusal }) {
+  const { isSuperadmin } = useAuth()
+  return createElement(EditionLine, { refusal, canAddLicense: isSuperadmin })
+}
+
+/**
+ * Says a failed write's edition refusal as the reporter does: the one edition line, calm,
+ * naming the edition whole; an add-on refusal that names no edition keeps the engine's
+ * sentence, which names the add-on and says reads and exports are unaffected. Returns
+ * whether it was one, so a write outside the reporter keeps its own words for the rest.
+ */
+export function reportEditionRefusal(err: unknown): boolean {
+  const refusal = editionRefusal(err)
+  if (!refusal) return false
+  if (refusal.edition) toast.info(createElement(EditionToast, { refusal }))
+  else toast.warning(refusal.message)
+  return true
+}
 
 /** The message a failed request carries, or undefined when it carries none. */
 export function failureText(err: unknown): string | undefined {
@@ -33,7 +62,8 @@ export function failureText(err: unknown): string | undefined {
  * Hand-rolled callers capture at reporting; usePrivilegedMutation captures at dispatch.
  */
 export function useFailedActionReporter(
-  stepUpAction?: string,
+  /** The act a step-up would confirm, named in its words (STEP_UP_ACTS). */
+  stepUpAction?: StepUpAct | (string & {}),
   enrollment?: StepUpDemand['enrollment'],
 ) {
   const { t } = useTranslation(['common', 'errors'])
@@ -68,21 +98,16 @@ export function useFailedActionReporter(
         })
         return
       }
-      // A lapsed add-on is not a role refusal: the server's sentence names the
-      // add-on and says reads and exports are unaffected.
-      if (
-        err instanceof ApiError &&
-        err.isForbidden &&
-        err.code === 'addon_requires_license'
-      ) {
-        toast.warning(err.message)
-        return
-      }
+      // An edition matter is not a role refusal.
+      if (reportEditionRefusal(err)) return
       if (err instanceof ApiError && err.isForbidden) {
         toast.warning(t('common:privileged.notAuthorizedToast'))
         return
       }
-      const description = failureText(err)
+      // The failure's own words, then what to do next where the engine names it.
+      const description =
+        [failureText(err), remedyText(err, t)].filter(Boolean).join(' ') ||
+        undefined
       toast.error(
         t('errors:generic'),
         description ? { description } : undefined,
@@ -104,7 +129,9 @@ export interface PrivilegedMutationOptions<TVars, TData> {
    *  connection test that came back refused). Defaults to success. */
   successIntent?: (data: TData, vars: TVars) => 'success' | 'warning'
   onDone?: (data: TData, vars: TVars) => void
-  stepUpAction?: string
+  /** The act a step-up would confirm, named in its words (STEP_UP_ACTS): every privileged
+   * write of this console names one (step-up-acts.census.test.ts). */
+  stepUpAction?: StepUpAct | (string & {})
   /** Add Connector owns an inline demand in its existing dialog. No other console
    * action opts into enrollment merely by sharing its translated action name. */
   stepUpEnrollment?: StepUpDemand['enrollment']
@@ -199,12 +226,14 @@ export function usePrivilegedMutation<TVars = void, TData = unknown>(
         if (!execution.attempt.current()) return
         const { vars, context } = execution
         const isStepUp = err instanceof ApiError && err.isStepUpRequired
+        // Every 403 is the reporter's, an edition refusal as much as a role refusal:
+        // a feature's own words cannot replace either.
         if (
           !isStepUp &&
           err instanceof ApiError &&
-          (err.isForbidden || err.isUnauthenticated)
+          (err.isForbiddenOrEdition || err.isUnauthenticated)
         ) {
-          if (err.isForbidden) report(err, undefined, context.owner)
+          if (err.isForbiddenOrEdition) report(err, undefined, context.owner)
           else toast.warning(t('common:privileged.notAuthorizedToast'))
           return
         }

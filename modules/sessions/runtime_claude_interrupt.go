@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,10 +26,15 @@ var claudeInterruptWait = 10 * time.Second
 // one. Like DriverSession.Interrupt, the bool reports whether the request may have
 // reached the child: false only when nothing was written.
 func (m *Module) interruptClaudeTurn(ctx context.Context, lr *liveRun) (bool, error) {
+	markInterruptStage(ctx, "authorization")
 	if err := m.assertRunAuthority(ctx, lr); err != nil {
 		return false, err
 	}
-	callErr := m.endSessionCalls(lr, "")
+	markInterruptStage(ctx, "call_cancellation")
+	callErr := m.endSessionCallsContext(ctx, lr, "")
+	if ctx.Err() != nil {
+		return false, errors.Join(callErr, ctx.Err())
+	}
 	id := "olv-interrupt-" + string(model.NewID())
 	line, err := json.Marshal(map[string]any{
 		"type":       "control_request",
@@ -39,19 +44,30 @@ func (m *Module) interruptClaudeTurn(ctx context.Context, lr *liveRun) (bool, er
 	if err != nil {
 		return false, err
 	}
+	durableTurn := lr.durableTurn(false)
 	cursor := lr.ring.cursorNow()
 	// Read the turn count after the authority and call-cancellation waits: a queued
 	// successor can start during them, and the frame then interrupts that turn.
 	lr.mu.Lock()
 	turnAtInterrupt := lr.claudeTurnsEnded
 	lr.mu.Unlock()
+	markInterruptStage(ctx, "provider_frame")
 	if err := lr.proc.Send(ctx, line); err != nil {
-		m.warnf("session interrupt not delivered", "run_ref", lr.runRef)
-		return true, &runErr{http.StatusBadGateway, "the interrupt could not be written to the session; it may still be running its turn"}
+		if ctx.Value(interruptOperationKey{}) == nil {
+			m.warnf("session interrupt not delivered", "run_ref", lr.runRef)
+		}
+		return true, errors.Join(err, &runErr{http.StatusBadGateway, "the interrupt could not be written to the session; it may still be running its turn"})
 	}
-	err = errors.Join(callErr, m.awaitClaudeControlResponse(ctx, lr.ring, cursor, id))
-	if err == nil {
+	markInterruptStage(ctx, "confirmation")
+	responseErr := m.awaitClaudeControlResponse(ctx, lr.ring, cursor, id)
+	err = errors.Join(callErr, responseErr)
+	if responseErr == nil {
 		lr.confirmTurnInterrupted(turnAtInterrupt)
+		settleErr := m.finishInterruptedTurn(ctx, lr, durableTurn)
+		err = errors.Join(callErr, settleErr)
+		if settleErr == nil && callErr != nil {
+			markInterruptStage(ctx, "call_cancellation")
+		}
 	}
 	return true, err
 }

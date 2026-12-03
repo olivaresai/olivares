@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,7 +62,7 @@ func testFederationSettingsUpgradePreservesLegacyProvider(t *testing.T, engine s
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, column := range []string{"display_name", "assurance_mapping"} {
+	for _, column := range []string{"display_name", "assurance_mapping", "default_role"} {
 		if _, err := db.ExecContext(ctx, "ALTER TABLE federation_configs DROP COLUMN "+column); err != nil {
 			_ = db.Close()
 			t.Fatal(err)
@@ -82,7 +82,7 @@ func testFederationSettingsUpgradePreservesLegacyProvider(t *testing.T, engine s
 	t.Cleanup(func() { _ = st.Close() })
 	if err := st.AuthView(ctx, func(as store.AuthScope) error {
 		cfg, err := as.FederationConfigs().Get(ctx, id)
-		if err == nil && (cfg.AssuranceMapping != nil || cfg.DisplayName != "" || cfg.TargetTenantID != model.SystemTenantID || cfg.Protocol != "oidc" || cfg.Status != model.StatusActive || cfg.OIDCClientID != "legacy-client" || cfg.OIDCIssuer != "https://idp.example" || cfg.OIDCClientSecretSealed != "sealed-fixture") {
+		if err == nil && (cfg.AssuranceMapping != nil || cfg.DisplayName != "" || cfg.DefaultRole != "" || cfg.TargetTenantID != model.SystemTenantID || cfg.Protocol != "oidc" || cfg.Status != model.StatusActive || cfg.OIDCClientID != "legacy-client" || cfg.OIDCIssuer != "https://idp.example" || cfg.OIDCClientSecretSealed != "sealed-fixture") {
 			t.Fatalf("upgrade changed the legacy provider: %+v", cfg)
 		}
 		return err

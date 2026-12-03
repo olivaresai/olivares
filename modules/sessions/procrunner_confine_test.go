@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,9 +20,7 @@ import (
 // own TMPDIR, cannot read the engine's sealing key, and its TMPDIR is removed
 // when it exits.
 func TestProcRunnerConfinedChildCannotReadTheEngineKey(t *testing.T) {
-	if s := confine.Probe(); s.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + s.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	root := t.TempDir()
 	data, folder, bin := filepath.Join(root, "data"), filepath.Join(root, "folder"), filepath.Join(root, "bin")
 	for _, d := range []string{data, folder, bin} {
@@ -140,9 +138,7 @@ func TestSessionConfinementDoesNotOpenTheEngineUsersHome(t *testing.T) {
 // write to the folder for the whole process tree, whatever the tool's own settings
 // say. The other presets keep the folder writable.
 func TestReadOnlyPresetSessionCannotWriteItsFolder(t *testing.T) {
-	if s := confine.Probe(); s.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + s.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	root := t.TempDir()
 	data, folder, bin := filepath.Join(root, "data"), filepath.Join(root, "folder"), filepath.Join(root, "bin")
 	for _, d := range []string{data, folder, bin} {
@@ -240,9 +236,7 @@ func TestReadOnlySessionRequiresConfinementBeforeSpawn(t *testing.T) {
 // nor a child it starts can write the folder. A home that does not overlap keeps
 // its writes: the tool still keeps its account state.
 func TestReadOnlyFolderIsNotWidenedByAnOverlappingProfileHome(t *testing.T) {
-	if s := confine.Probe(); s.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + s.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	for _, tc := range []struct {
 		name  string
 		homes func(root, folder string) ProviderHomeSnapshot
@@ -305,9 +299,7 @@ func TestReadOnlyFolderIsNotWidenedByAnOverlappingProfileHome(t *testing.T) {
 // anything starts: nothing is written in the folder. A read-only folder
 // elsewhere still launches (TestReadOnlyPresetSessionCannotWriteItsFolder).
 func TestReadOnlyFolderIsNotReopenedByRunnerOrDeviceGrants(t *testing.T) {
-	if s := confine.Probe(); s.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + s.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	for _, tc := range []string{"runner temporary directory inside the folder", "folder under shared memory"} {
 		t.Run(tc, func(t *testing.T) {
 			root := t.TempDir()
@@ -371,7 +363,7 @@ func TestProcRunnerScratchHomeIsTheDirectoryNamedHOME(t *testing.T) {
 				existed = err == nil && info.IsDir()
 				return nil
 			}}
-		_, env, _, release, err := (&procRunner{}).command(t.Context(), spec)
+		_, env, _, release, err := (&procRunner{}).command(t.Context(), &spec)
 		if err != nil {
 			t.Fatalf("command: %v", err)
 		}
@@ -385,7 +377,7 @@ func TestProcRunnerScratchHomeIsTheDirectoryNamedHOME(t *testing.T) {
 		spec := LaunchSpec{Program: "/bin/true", Dir: t.TempDir(), Confinement: policy(),
 			Env:         []EnvVar{{Name: envUserHome, Value: t.TempDir()}},
 			ScratchHome: func(string) error { called = true; return nil }}
-		_, _, _, release, err := (&procRunner{}).command(t.Context(), spec)
+		_, _, _, release, err := (&procRunner{}).command(t.Context(), &spec)
 		if err != nil {
 			t.Fatalf("command: %v", err)
 		}
@@ -398,7 +390,7 @@ func TestProcRunnerScratchHomeIsTheDirectoryNamedHOME(t *testing.T) {
 		var offered string
 		spec := LaunchSpec{Program: "/bin/true", Dir: t.TempDir(), Confinement: policy(),
 			ScratchHome: func(home string) error { offered = home; return errors.New("no decoys, no session") }}
-		cmd, _, _, release, err := (&procRunner{}).command(t.Context(), spec)
+		cmd, _, _, release, err := (&procRunner{}).command(t.Context(), &spec)
 		if err == nil || cmd != nil || release != nil {
 			t.Fatalf("command = %v, %v, %v; want the hook's refusal and nothing to start", cmd, release != nil, err)
 		}
@@ -406,4 +398,86 @@ func TestProcRunnerScratchHomeIsTheDirectoryNamedHOME(t *testing.T) {
 			t.Fatalf("the private directory of a refused launch was left behind: %v", statErr)
 		}
 	})
+}
+
+// Use the session launch spec and runner, not the file API: the kernel must
+// refuse writes even when the tool's own permission mode allows commands.
+func TestSessionReadOnlyWorkspaceConfinesWrites(t *testing.T) {
+	confine.RequireLandlock(t, 0)
+	for _, tc := range []struct {
+		name, mode string
+		wired      bool
+	}{
+		{"read-only", mountRO, true},
+		{"read-write control", mountRW, true},
+		{"read-only without confinement", mountRO, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			folder := t.TempDir()
+			keep := filepath.Join(folder, "keep.txt")
+			if err := os.WriteFile(keep, []byte("keep\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// The harness confines as the boot does; the unwired case says so itself.
+			opts := []Option{WithConfinement(nil, false)}
+			if tc.wired {
+				opts = []Option{WithConfinement([]string{t.TempDir()}, false)}
+			}
+			m, _, tenant, _ := newRuntimeHarness(t, opts...)
+			ws := mkWorkspace(t, m, tenant, CreateWorkspaceParams{RootPath: folder, MountMode: tc.mode})
+			resolved, err := m.resolveLaunchWorkspace(t.Context(), tenant, ws.WorkspaceRef)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(resolved.close)
+			// An overlapping profile home must not reopen the folder's write rights.
+			spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, PermissionMode: "bypassPermissions", ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude, ConfigHome: folder}}, childDecision{ws: resolved})
+			spec.Program, spec.Args = "/bin/sh", []string{"-c", `
+cat keep.txt || exit 10
+if touch escrito-en-sesion.txt; then echo touch=allowed; else echo touch=denied; fi
+if echo changed >> keep.txt; then echo append=allowed; else echo append=denied; fi
+`}
+			proc, err := NewProcRunner().Launch(t.Context(), spec)
+			if !tc.wired && err != nil {
+				if !strings.Contains(err.Error(), "no session confinement policy") {
+					t.Fatalf("unexpected launch refusal: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			for frame := range proc.Output() {
+				out.Write(frame.Data)
+				out.WriteByte('\n')
+			}
+			if code, err := proc.Wait(); err != nil || code != 0 {
+				t.Fatalf("exit=%d err=%v output=%s", code, err, out.String())
+			}
+			if !tc.wired {
+				t.Fatalf("read-only workspace launched without confinement: %s", out.String())
+			}
+			state, _ := confinementOf(proc)
+			if state.Mode != confine.ModeLandlock {
+				t.Fatalf("confinement=%v, want Landlock", state)
+			}
+			want, content := "denied", "keep\n"
+			if tc.mode == mountRW {
+				want, content = "allowed", "keep\nchanged\n"
+			}
+			for _, operation := range []string{"touch", "append"} {
+				if !strings.Contains(out.String(), operation+"="+want) {
+					t.Errorf("%s was not %s: %s", operation, want, out.String())
+				}
+			}
+			if _, err := os.Stat(filepath.Join(folder, "escrito-en-sesion.txt")); tc.mode == mountRO && !os.IsNotExist(err) || tc.mode == mountRW && err != nil {
+				t.Errorf("created file stat=%v for mount_mode=%s", err, tc.mode)
+			}
+			if b, err := os.ReadFile(keep); err != nil || string(b) != content {
+				t.Errorf("keep.txt=%q err=%v, want %q", b, err, content)
+			}
+			t.Logf("%s: %s", state.Mode, out.String())
+		})
+	}
 }

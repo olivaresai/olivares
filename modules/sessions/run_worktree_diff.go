@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -50,6 +52,13 @@ type worktreeDiffFile struct {
 	Path string `json:"path"`
 	// Status is added, modified or deleted, from the base to the branch tip.
 	Status string `json:"status"`
+	// Added and Removed are the lines git counts for the file between the two trees;
+	// both are absent for a binary file.
+	Added   *int `json:"added,omitempty"`
+	Removed *int `json:"removed,omitempty"`
+	// Blob is the file's git blob id on the newer side (the branch tip, or the later
+	// snapshot): a file whose id is unchanged did not change again. Absent for a deleted file.
+	Blob string `json:"blob,omitempty"`
 }
 
 type runWorktreeDiffDTO struct {
@@ -59,6 +68,10 @@ type runWorktreeDiffDTO struct {
 	Base  string             `json:"base"`
 	Head  string             `json:"head"`
 	Files []worktreeDiffFile `json:"files"`
+	// WorkingTree is true for a session that works in its Git folder itself, with no
+	// worktree of its own: Base is the folder's HEAD, Head is empty and the files are
+	// what the working tree changed against HEAD, untracked files included.
+	WorkingTree bool `json:"working_tree,omitempty"`
 	// Truncated is true when the branch changed more paths than are listed.
 	Truncated bool `json:"truncated"`
 }
@@ -81,6 +94,9 @@ type worktreeCompare struct {
 	ws         *resolvedWorkspace
 	branch     string
 	base, head string
+	// git runs the compare's git commands in the repository of the folder ws holds; the
+	// caller closes ws when it has answered.
+	git folderGit
 }
 
 func (c worktreeCompare) repo() string { return c.ws.rootReal }
@@ -90,6 +106,11 @@ func (c worktreeCompare) inScope(p string) bool {
 	return underAllowedSubpath(c.ws.rootReal, c.ws.allowSubpaths, filepath.Join(c.ws.rootReal, filepath.FromSlash(p)))
 }
 
+// errNoOwnWorktree is the answer for a session with no worktree of its own, which the
+// diff routes then answer from its Git folder (folderDiff); a session that does not run
+// Git natively keeps it.
+var errNoOwnWorktree = &runErr{http.StatusNotFound, "this session has no worktree of its own to compare"}
+
 func (m *Module) worktreeDiffRange(ctx context.Context, tenant model.TenantID, runRef string) (worktreeCompare, error) {
 	rec, err := m.loadRun(ctx, tenant, runRef)
 	if err != nil {
@@ -97,12 +118,28 @@ func (m *Module) worktreeDiffRange(ctx context.Context, tenant model.TenantID, r
 	}
 	branch := rec.String(colRunWorktreeBranch)
 	if branch == "" {
-		return worktreeCompare{}, &runErr{http.StatusNotFound, "this session has no worktree of its own to compare"}
+		return worktreeCompare{}, errNoOwnWorktree
 	}
 	ws, err := m.resolveWorkspace(ctx, tenant, rec.String(colWorkspaceRef))
 	if err != nil {
 		return worktreeCompare{}, err
 	}
+	// The compare reads the repository's history with git, in the folder that was judged:
+	// ws stays held until the caller has answered, and is released here on a refusal.
+	cmp, err := compareWorktree(ctx, ws, branch)
+	if err != nil {
+		ws.close()
+	}
+	return cmp, err
+}
+
+// compareWorktree is worktreeDiffRange once the folder is resolved and held.
+func compareWorktree(ctx context.Context, ws *resolvedWorkspace, branch string) (worktreeCompare, error) {
+	git, err := ws.heldGit(false)
+	if err != nil {
+		return worktreeCompare{}, err
+	}
+	ctx = git.in(ctx)
 	repo := ws.rootReal
 
 	headOut, code, stderr, err := gitRun(ctx, repo, "rev-parse", "--verify", "--quiet", "--end-of-options", "refs/heads/"+branch+"^{commit}")
@@ -128,7 +165,7 @@ func (m *Module) worktreeDiffRange(ctx context.Context, tenant model.TenantID, r
 	if !validGitObjectID(head) || !validGitObjectID(base) {
 		return worktreeCompare{}, conflictErr("git did not name the commits of branch " + branch)
 	}
-	return worktreeCompare{ws: ws, branch: branch, base: base, head: head}, nil
+	return worktreeCompare{ws: ws, branch: branch, base: base, head: head, git: git}, nil
 }
 
 // worktreeStatusWord maps git's one-letter change status. A type change is a
@@ -147,32 +184,106 @@ func worktreeStatusWord(letter string) string {
 // the workspace's current commit. Nothing is executed in the session's folder.
 func (m *Module) handleRunWorktreeDiff(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	cmp, err := m.worktreeDiffRange(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
-	if err != nil {
-		writeRunErr(w, err)
+	if errors.Is(err, errNoOwnWorktree) {
+		dto, ferr := m.folderDiff(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+		if ferr != nil {
+			writeRunErr(w, r, ferr)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
 		return
 	}
-	out, code, stderr, err := gitRun(r.Context(), cmp.repo(), "diff-tree", "-r", "-z", "--name-status", "--no-renames", cmp.base, cmp.head)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
+		return
+	}
+	defer cmp.ws.close()
+	ctx := cmp.git.in(r.Context())
+	out, code, stderr, err := gitRun(ctx, cmp.repo(), "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", cmp.base, cmp.head)
+	if err != nil {
+		writeRunErr(w, r, err)
 		return
 	}
 	if code != 0 {
-		writeRunErr(w, conflictErr("git could not list the changes of branch "+cmp.branch+": "+gitMessage(stderr)))
+		writeRunErr(w, r, conflictErr("git could not list the changes of branch "+cmp.branch+": "+gitMessage(stderr)))
 		return
 	}
 	dto := runWorktreeDiffDTO{Branch: cmp.branch, Base: cmp.base, Head: cmp.head}
-	dto.Files, dto.Truncated = worktreeDiffFiles(out, cmp.inScope)
+	dto.Files, dto.Truncated = worktreeDiffFiles(out, cmp.inScope, worktreeGitOutputLimit)
+	if err := worktreeLineCounts(ctx, cmp.repo(), cmp.base, cmp.head, dto.Files); err != nil {
+		writeRunErr(w, r, conflictErr("git could not count the changed lines of branch "+cmp.branch+": "+err.Error()))
+		return
+	}
 	writeJSON(w, http.StatusOK, dto)
 }
 
-// worktreeDiffFiles reads what `diff-tree -r -z --name-status` printed: status NUL path
-// NUL, repeated, the paths keep accepts. Output past the cap of gitRun is cut, so a
-// listing that fills it is incomplete, says so, and drops the record the cut may have
-// split; so does one with more than worktreeDiffMaxFiles paths.
-func worktreeDiffFiles(out string, keep func(path string) bool) (files []worktreeDiffFile, truncated bool) {
+// worktreeLineCounts sets on files, by path, the lines `diff-tree --numstat` counts
+// between the trees a and b: added TAB removed TAB path NUL, repeated, with - for both
+// counts of a binary file, which keeps neither.
+//
+// ponytail: numstat output past the cap of gitRun is cut, and the files whose record
+// was cut keep no counts, as a binary file does. Upgrade trigger: a listing that counts
+// fewer files than it lists; then read numstat for the listed paths only.
+func worktreeLineCounts(ctx context.Context, repo, a, b string, files []worktreeDiffFile) error {
+	if len(files) == 0 {
+		return nil
+	}
+	out, err := gitOK(ctx, repo, "diff-tree", "-r", "-z", "--numstat", "--no-renames", a, b)
+	if err != nil {
+		return err
+	}
+	return applyLineCounts(out, files, worktreeGitOutputLimit)
+}
+
+// applyLineCounts sets the counts git's `--numstat -z` output gives on files, by path.
+// Empty output counts nothing: in a working tree whose only changes are untracked files,
+// git has no tracked line to count. limit is the cap out was read under (see
+// worktreeDiffFiles).
+func applyLineCounts(out string, files []worktreeDiffFile, limit int) error {
+	if out == "" {
+		return nil
+	}
+	records := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	if limit > 0 && len(out) >= limit {
+		records = records[:len(records)-1]
+	}
+	type count struct{ added, removed int }
+	counts := make(map[string]count, len(records))
+	for _, rec := range records {
+		added, rest, ok1 := strings.Cut(rec, "\t")
+		removed, file, ok2 := strings.Cut(rest, "\t")
+		if !ok1 || !ok2 {
+			return errors.New("git printed a line count it does not document: " + strconv.Quote(rec))
+		}
+		if added == "-" && removed == "-" {
+			continue
+		}
+		na, errA := strconv.Atoi(added)
+		nr, errR := strconv.Atoi(removed)
+		if errA != nil || errR != nil || na < 0 || nr < 0 {
+			return errors.New("git printed a line count it does not document: " + strconv.Quote(rec))
+		}
+		counts[file] = count{na, nr}
+	}
+	for i := range files {
+		if c, ok := counts[files[i].Path]; ok {
+			files[i].Added, files[i].Removed = &c.added, &c.removed
+		}
+	}
+	return nil
+}
+
+// worktreeDiffFiles reads what `diff-tree -r -z --raw --no-abbrev` printed: ":old-mode
+// new-mode old-id new-id status" NUL path NUL, repeated, the paths keep accepts. limit is
+// the cap the caller read out under: output that fills it was cut, so the listing is
+// incomplete, says so, and drops the record the cut may have split; so does one with more
+// than worktreeDiffMaxFiles paths. A caller whose git call fails past its cap instead of
+// cutting (the folder diff's confined git, sessionGitOutputLimit) passes 0, and nothing it
+// reads is taken for a cut.
+func worktreeDiffFiles(out string, keep func(path string) bool, limit int) (files []worktreeDiffFile, truncated bool) {
 	files = []worktreeDiffFile{}
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
-	if len(out) >= worktreeGitOutputLimit {
+	if limit > 0 && len(out) >= limit {
 		truncated = true
 		if len(fields) > 0 {
 			fields = fields[:len(fields)-1]
@@ -185,7 +296,15 @@ func worktreeDiffFiles(out string, keep func(path string) bool) (files []worktre
 		if len(files) == worktreeDiffMaxFiles {
 			return files, true
 		}
-		files = append(files, worktreeDiffFile{Path: fields[i+1], Status: worktreeStatusWord(fields[i])})
+		meta := strings.Fields(fields[i])
+		if len(meta) != 5 {
+			continue
+		}
+		file := worktreeDiffFile{Path: fields[i+1], Status: worktreeStatusWord(meta[4])}
+		if strings.Trim(meta[3], "0") != "" {
+			file.Blob = meta[3]
+		}
+		files = append(files, file)
 	}
 	return files, truncated
 }
@@ -265,24 +384,40 @@ func (m *Module) handleRunWorktreeDiffFile(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	cmp, err := m.worktreeDiffRange(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
-	if err != nil {
-		writeRunErr(w, err)
+	if errors.Is(err, errNoOwnWorktree) {
+		dto, ferr := m.folderDiffFile(r.Context(), mc, chi.URLParam(r, "ref"), file)
+		if ferr != nil {
+			writeRunErr(w, r, ferr)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
 		return
 	}
+	if err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	defer cmp.ws.close()
+	// Both sides are what files of the registered folder's repository hold.
+	if err := m.readsRunFolder(r.Context(), mc, cmp.ws); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	ctx := cmp.git.in(r.Context())
 	// Outside the workspace's allowed subpaths a path is not there, as it is not for the
 	// workspace's own file read.
 	if !cmp.inScope(file) {
 		writeJSON(w, http.StatusNotFound, errorBody("no such file at the base or at the branch tip"))
 		return
 	}
-	original, hadBase, binBase, cutBase, err := worktreeBlobAt(r.Context(), cmp.repo(), cmp.base, file, cmp.ws.maxReadBytes)
+	original, hadBase, binBase, cutBase, err := worktreeBlobAt(ctx, cmp.repo(), cmp.base, file, cmp.ws.maxReadBytes)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	modified, hasHead, binHead, cutHead, err := worktreeBlobAt(r.Context(), cmp.repo(), cmp.head, file, cmp.ws.maxReadBytes)
+	modified, hasHead, binHead, cutHead, err := worktreeBlobAt(ctx, cmp.repo(), cmp.head, file, cmp.ws.maxReadBytes)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	status := "modified"
@@ -309,7 +444,7 @@ func (m *Module) handleRunWorktreeDiffFile(w http.ResponseWriter, r *http.Reques
 	if denyOld || denyNew || (binary && cmp.ws.dlpMode == dlpDeny) {
 		audit.op = "read-denied"
 		m.auditWorkspaceRead(r.Context(), mc.Tenant, audit)
-		writeRunErr(w, forbiddenErr("read denied by workspace DLP policy"+classSuffix(classes)))
+		writeRunErr(w, r, forbiddenErr("read denied by workspace DLP policy"+classSuffix(classes)))
 		return
 	}
 	audit.op = "read-diff"

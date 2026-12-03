@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,7 +28,7 @@ func TestSessionIssuanceCensus(t *testing.T) {
 	// exercise the latter's one minting site as well.
 	covered := map[string][]string{
 		"auth/authenticator.go:LoginFrom->mintSession":                      {"TestLoginPolicy_NetworkBlocksPasswordLogin", "TestLoginPolicy_RequireSSOBlocksPasswordOnly", "TestLoginPolicy_NilIsNoOp"},
-		"auth/federation_login.go:CompleteSSO->mintSession":                 {"TestLoginPolicy_NetworkBlocksSSOCompletion", "TestLoginPolicy_RequireSSONeverBlocksSSOCompletion"},
+		"auth/federation_login.go:completeSSO->mintSession":                 {"TestLoginPolicy_NetworkBlocksSSOCompletion", "TestLoginPolicy_RequireSSONeverBlocksSSOCompletion"},
 		"auth/onboarding.go:AcceptInvite->mintSession":                      {"TestInviteLoginPolicyRefusal", "TestInviteLoginPolicyAllowedAndNil", "TestInviteLoginPolicyRevalidatesStoredUser"},
 		"auth/authenticator.go:mintSession->mintSessionTx":                  {"TestInviteLoginPolicyRefusal", "TestLoginPolicy_RequireSSONeverBlocksSSOCompletion"},
 		"auth/authenticator.go:mintSessionTx->AuthSession":                  {"TestInviteLoginPolicyRefusal", "TestInviteLoginPolicyAllowedAndNil"},
@@ -46,6 +46,9 @@ func TestSessionIssuanceCensus(t *testing.T) {
 		"auth/totp.go:CompleteTOTPLogin->mintSession":           {"TestTOTPLoginJourney", "TestTOTPThrottleLocksOut", "TestTOTPPolicyRequiresAdministrators"},
 		"auth/totp.go:CompleteExternalLogin->mintSession":       {"TestTOTPContinuationDirectMintWithoutFactor", "TestTOTPContinuationRefusesWithdrawnSource"},
 		"auth/totp.go:FinishTOTPEnrolmentForLogin->mintSession": {"TestTOTPPolicyRequiresAdministrators"},
+		// The passkey sign-in mints after the assertion verified, under the same
+		// login policy as the password.
+		"auth/webauthn_signin.go:FinishWebAuthnSignIn->mintSession": {"TestLoginPolicy_NetworkBlocksPasskeySignIn", "TestLoginPolicy_RequireSSOBlocksPasskeySignIn", "TestPasskeySignInOpensAPasskeySession"},
 		// Pairing links are non-authenticating pending rows; acceptance is
 		// serialized and revalidates source standing and login policy.
 		"auth/session_pairing.go:CreateSessionPairing->Sessions.Create":                    {"TestSessionPairingOneTimeNamedAndRevocable", "TestSessionPairingRefusesExpiredRevokedAndWithdrawnSources"},

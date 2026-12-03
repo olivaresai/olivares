@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -93,6 +93,7 @@ func (s *Server) initMetrics(reg *metrics.Registry) {
 func (s *Server) recordRequest(method string, status int, dur time.Duration) {
 	s.mReqTotal.Inc(method, strconv.Itoa(status))
 	s.mReqDur.Observe(dur.Seconds(), method)
+	s.requests.add(s.clock.Now().Time(), status >= 500)
 }
 
 // handleMetrics serves the Prometheus text exposition (format version 0.0.4). It is
@@ -104,7 +105,11 @@ func (s *Server) recordRequest(method string, status int, dur time.Duration) {
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	w.Header().Set("Content-Type", metrics.ContentType)
 	w.WriteHeader(http.StatusOK)
-	s.metrics.WritePrometheus(w)
+	if err := s.metrics.WritePrometheus(w); err != nil {
+		// The status line is sent: the scraper sees a cut exposition and the next scrape
+		// starts over. The cause is the connection, so it is logged at debug.
+		s.log.Debug("metrics: the exposition was not fully written", "err", err)
+	}
 }
 
 // handleLivez is the liveness probe: if the process can answer, it is alive. It runs

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
@@ -41,6 +41,11 @@ describe('StatusBadge', () => {
     )
     expect(container.firstChild).not.toHaveClass('border', 'bg-success-soft')
   })
+
+  it('says a «needs you» status in bold warm ink, as the state word does', () => {
+    const { container } = render(<StatusBadge status="needs-you" />)
+    expect(container.firstChild).toHaveClass('font-bold', 'text-warn')
+  })
 })
 
 describe('AccessModeBadge', () => {
@@ -49,10 +54,11 @@ describe('AccessModeBadge', () => {
     expect(screen.getByText('Read')).toBeInTheDocument()
   })
 
-  it('labels a read/write edge (the copper/write accent)', () => {
+  it('labels a read/write edge (the strong neutral badge, never orange)', () => {
     const { container } = render(<AccessModeBadge mode="readwrite" />)
     expect(screen.getByText('Read/Write')).toBeInTheDocument()
-    // Write carries the brand/accent fill.
-    expect(container.firstChild).toHaveClass('bg-accent-soft')
+    // Write is the neutral strong fill: orange is not a badge color ( V15).
+    expect(container.firstChild).toHaveClass('bg-active')
+    expect(container.firstChild).not.toHaveClass('bg-accent-soft')
   })
 })

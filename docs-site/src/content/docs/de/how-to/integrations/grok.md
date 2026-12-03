@@ -1,7 +1,7 @@
 ---
 title: Grok Build integrieren
 description: >-
-  Grok Build in die Governance-Control-Plane einbinden: den Connector, den
+  Grok Build unter die Olivares-AI-Governance stellen: den Connector, den
   governed Hook und die Anzeige in der Konsole im laufenden Betrieb.
 ---
 
@@ -38,7 +38,7 @@ offiziellen Grok-Konto wird dort nicht behauptet.
 Geben Sie für diese Quelle keinen xAI-Key ein. Sie hat kein Secret-Feld und führt keine
 Inference-API-Aufrufe aus.
 
-1. Öffnen Sie die **Control console** (`/console`) und wählen Sie den Tab **Connectors**.
+1. Öffnen Sie **Administration** (`/console`) und wählen Sie den Tab **Connectors**.
 2. Fügen Sie eine Quelle vom Typ `grok` mit dem Namen `grok-demo` — oder einem stabilen
    Hostnamen —, dem Tenant, einem Batch-Intervall und aktiviertem Status hinzu. `60` Sekunden
    machen Haltungsänderungen in einem Pilotbetrieb sichtbar, ohne lokale Dateizugriffe in eine
@@ -76,13 +76,13 @@ den Netzwerkzugriff gemäß der dokumentierten Linux-Garantie. Derselbe Wert in
 können die Konfiguration beeinflussen, während `requirements.toml` die einschränkende Ebene ist.
 
 Um MCP einzuschränken, deklarieren Sie in `requirements.toml` nur die Tabellen
-`[mcp_servers.<nombre-aprobado>]`, welche die Flotte verwenden darf. Olivares inventarisiert die
+`[mcp_servers.<nombre-aprobado>]`, welche die Flotte verwenden darf. Olivares AI inventarisiert die
 Namen, nicht die Befehle, URLs oder Zugangsdaten in diesen Tabellen. Eine fehlende Datei, eine
 nicht lesbare Datei und eine vorhandene Datei ohne `[mcp_servers]` erzeugen unterschiedliche
 Zustände; „nicht gemessen“ wird nie als „keine“ angezeigt.
 
 Grok kann aus Kompatibilitätsgründen auch `/etc/claude-code/managed-settings.json` lesen. Setzen
-Sie `managed_settings_path` nur, wenn Olivares diese Oberfläche messen soll. Verwenden Sie einen
+Sie `managed_settings_path` nur, wenn Olivares AI diese Oberfläche messen soll. Verwenden Sie einen
 Claude-Hook nicht ungeprüft wieder: Grok-Payloads verwenden camelCase-Schlüssel und
 snake_case-Events und benötigen `olivares grok-hook`.
 
@@ -91,7 +91,7 @@ snake_case-Events und benötigen `olivares grok-hook`.
 Installieren Sie `olivares grok-hook` über den nativen Discovery-Mechanismus der bereitgestellten
 Grok-Version: entweder über eine Settings-JSON-Datei, aus der Grok den Schlüssel `hooks` liest,
 oder über eine `*.json`-Datei in einem Hook-Verzeichnis wie `~/.grok/hooks/`. Grok lädt diese
-Dateien nach Namen. Olivares definiert den vollständigen Authoring-Wrapper nicht, und dieser Baum
+Dateien nach Namen. Olivares AI definiert den vollständigen Authoring-Wrapper nicht, und dieser Baum
 enthält ihn nicht; verwenden Sie das Schema der installierten Version und setzen Sie den Befehl
 exakt auf:
 
@@ -99,7 +99,7 @@ exakt auf:
 olivares grok-hook
 ```
 
-Der PEP wird gemountet, wenn `OLIVARES_GROK_HOOK_PEP_CONFIG` beim Start von Olivares auf eine
+Der PEP wird gemountet, wenn `OLIVARES_GROK_HOOK_PEP_CONFIG` beim Start von Olivares AI auf eine
 gültige Konfiguration verweist:
 
 ```json
@@ -132,8 +132,8 @@ Die Erfassung reduziert Traces auf Zuordnung, Span-Namen und `session_id`; Inhal
 gespeichert. In dieser Version gibt der nächste Poll ein aggregiertes Finding mit Span-, Session-
 und Drop-Zahlen aus. Verwenden Sie den Hook für Timeline und Tool-bezogene Kontrolle.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up-Authentifizierung erforderlich — AAL3 (Hardware, phishing-resistent)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up-Authentifizierung erforderlich — AAL3 (Hardware, phishing-resistent)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
 
 ## CLI-Nutzung
 
@@ -228,11 +228,11 @@ Der Exit-Code ist `2`, was Grok für `pre_tool_use` als Veto interpretiert. Bei 
 eine Ablehnung aufgezeichnet, kann die Aktion aber nicht verhindern; der Client meldet dies auf
 stderr, statt Enforcement zu behaupten.
 
-## Control Console
+## Konsole
 
 | Ort | Anzeige | Betriebseinschränkung |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | `grok`-Roster, konfigurierte Pfade, Intervall, Modus sowie Test/Save/Reload-Aktionen. | Der Test öffnet und schließt den Connector; er liest die TOML-Dateien nicht. |
+| **Administration > Connectors** (`/console`) | `grok`-Roster, konfigurierte Pfade, Intervall, Modus sowie Test/Save/Reload-Aktionen. | Der Test öffnet und schließt den Connector; er liest die TOML-Dateien nicht. |
 | **Health > Connectors** (`/health`) | Quellenstatus, Meldung, Trend und letzter Poll. | Prozesszustand beweist nicht, dass eine fehlende Datei unter Governance steht. |
 | **Observability > Ingestion** (`/observability`) | Von `olivares.grok` ausgegebene Findings, erster/letzter Datensatz und bei Aktivierung aggregierte OTLP-Aktivität. | Prozessweite Zähler seit dem Start; sie werden zurückgesetzt und sind nicht Tenant-spezifisch. |
 | **Security** (`/security`) | Beobachtetes und durchgesetztes Sandbox-Profil, MCP-Namen, Vorhandensein/Gültigkeit der Anforderungen, Managed-Settings-Kompatibilität und deaktivierte Hook-Namen. | „Nicht lesbar“ bleibt unbekannt und wird nicht zu abwesend. |
@@ -244,8 +244,8 @@ die xAI API nicht, und der OTLP-Receiver verwirft Inhalte.
 
 <img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Standardbasierte Erfassungszustände und Hauptbuch-korrelierte Trace-Detailanalyse. Die Kennzahlen gelten engine-weit (prozessglobal), nicht pro Mandant; Standards sind auf die Versionen und Reifegrade festgelegt, die die zuständigen Gremien deklarieren.">
 <img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Standardbasierte Erfassungszustände und Hauptbuch-korrelierte Trace-Detailanalyse. Die Kennzahlen gelten engine-weit (prozessglobal), nicht pro Mandant; Standards sind auf die Versionen und Reifegrade festgelegt, die die zuständigen Gremien deklarieren.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch — sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch — sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
 
 ## Produktionseinsatz
 
@@ -253,7 +253,7 @@ die xAI API nicht, und der OTLP-Receiver verwirft Inhalte.
   Sie jeden Host. Abwesenheit wird zu einem verwertbaren Finding und nicht zu einem grünen Standard.
 - **MCP-Kontrolle:** Vergleichen Sie benutzerdefinierte Namen mit den vom Administrator fixierten
   Namen. Die Variable `GROK_CONFIG` kann keine sensiblen Tabellen wie MCP, Authentifizierung oder
-  Egress hinzufügen; dieser Schutz stammt von Grok, und Olivares meldet ihn, ohne ihn zu duplizieren.
+  Egress hinzufügen; dieser Schutz stammt von Grok, und Olivares AI meldet ihn, ohne ihn zu duplizieren.
 - **Hook-Canary:** Beginnen Sie mit einem harmlosen Tool und bestätigen Sie Event, Entscheidung und
   Wirkung. Überwachen Sie anschließend `disabled-hooks` kontinuierlich, da die Kontrolle per Name
   verschwinden kann.
@@ -269,12 +269,12 @@ die xAI API nicht, und der OTLP-Receiver verwirft Inhalte.
 | Oberfläche | Tatsächliches Verhalten |
 |---|---|
 | `grok`-Quelle | **Beobachtet, schreibgeschützt.** Liest Dateien und gibt Findings aus; ändert Grok Build nicht und ruft xAI nicht auf. |
-| `/etc/grok/requirements.toml` | **Setzt im Agent** die eingeschränkten Sandbox- und MCP-Werte durch. Olivares verifiziert Vorhandensein und deklarierte Wirkung. |
+| `/etc/grok/requirements.toml` | **Setzt im Agent** die eingeschränkten Sandbox- und MCP-Werte durch. Olivares AI verifiziert Vorhandensein und deklarierte Wirkung. |
 | `~/.grok/config.toml` | **Beobachtete Präferenz.** Für sich allein keine administrative Policy. |
 | `olivares grok-hook` bei `pre_tool_use` | **Kann das Tool verhindern**, wenn der Befehl läuft und mit `2` beendet wird. Der Client lehnt nach dem deny-closed-Prinzip ab, wenn der PEP fehlt oder fehlschlägt. |
 | Andere Grok-Events | **Beobachtet.** Die Ablehnung bleibt als Evidenz erhalten, aber das Event bietet kein entsprechendes Veto. |
 | Timeout, Absturz oder ein Hook, der nie läuft | **Der Agent schlägt offen fehl.** Grok fährt fort; das interne fail-closed-Verhalten von `olivares grok-hook` greift nur, wenn der Prozess aufgerufen wird. |
-| `~/.grok/disabled-hooks` | **Kann sogar einen verwalteten Hook deaktivieren.** Olivares erkennt dies im Nachhinein, aber keine Anforderungsebene verhindert es. |
+| `~/.grok/disabled-hooks` | **Kann sogar einen verwalteten Hook deaktivieren.** Olivares AI erkennt dies im Nachhinein, aber keine Anforderungsebene verhindert es. |
 | OTLP-Receiver | **Beobachtet Aggregate.** Authentifiziert nicht, speichert keine Inhalte und ersetzt nicht die Hook-Timeline. |
 
 Eine Bereitstellung darf nicht allein deshalb als „enforced“ bezeichnet werden, weil die Sandbox

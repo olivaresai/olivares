@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -32,7 +33,7 @@ func TestTitleFromMessage(t *testing.T) {
 		{"skips a code block", "```go\nfmt.Println()\n```\nwhy does this panic", "", "why does this panic"},
 		{"skips blank lines", "\n\n  \nHello there", "", "Hello there"},
 		{"one space between words", "deploy\t the   api", "", "deploy the api"},
-		{"drops invisible characters", "deploy​ prod‮ now", "", "deploy prod now"},
+		{"drops invisible characters", "deploy\u200b prod\u202e now", "", "deploy prod now"},
 		{"version dots stay", "Upgrade to v1.2 today", "", "Upgrade to v1.2 today"},
 		{"short cuts at a word", "Refactor the authentication middleware to use the new session store", titleStyleShort, "Refactor the authentication…"},
 		{"normal cuts at a word", "Refactor the authentication middleware to use the new session store today please", titleStyleSentence, "Refactor the authentication middleware to use the new…"},
@@ -105,9 +106,10 @@ func TestRunTitleIsCutFromTheFirstMessage(t *testing.T) {
 			t.Fatalf("generate %v = %d %s, want 400", body, r.code, r.raw)
 		}
 	}
+	// A viewer does not reach another person's session: the act answers as its read (404).
 	viewer := f.h.viewerToken(f.admin, f.tenant, "v@title.io")
-	if r := f.h.doJSON("POST", path, viewer, map[string]any{}, f.hdr); r.code != http.StatusForbidden {
-		t.Fatalf("viewer generate = %d %s, want 403", r.code, r.raw)
+	if r := f.h.doJSON("POST", path, viewer, map[string]any{}, f.hdr); r.code != http.StatusNotFound {
+		t.Fatalf("viewer generate = %d %s, want 404", r.code, r.raw)
 	}
 	if r := f.h.doJSON("POST", "/v1/m/sessions/runs/run-absent/title", f.admin, map[string]any{}, f.hdr); r.code != http.StatusNotFound {
 		t.Fatalf("generate on an absent run = %d %s, want 404", r.code, r.raw)
@@ -215,12 +217,17 @@ func TestRunTitleRefusesWithoutOutputPermission(t *testing.T) {
 
 // The title is the person's own first words, so a run read shows it only to a caller who
 // may read the conversation it was cut from: the detail and each list row, decided for
-// that run. A viewer reads the run row (run:read) but not its output, and gets no title.
+// that run. Its launcher reads it when their role holds the output read; a launcher whose role
+// does not (a viewer reads the run row, run:read, but not its output) gets no title, and nor
+// does an administrator under Business oversight (COURSE's refusal row: a session's content is
+// its launcher's; EDITIONS O1's «see» is withdrawn pending an amendment of EDITIONS.md).
 func TestRunTitleIsShownOnlyToReadersOfTheOutput(t *testing.T) {
 	f := messagesFixture(t, titleTranscript)
 	if r := f.h.doJSON("POST", "/v1/m/sessions/runs/"+f.runRef+"/title", f.admin, map[string]any{}, f.hdr); r.code != http.StatusOK {
 		t.Fatalf("generate = %d %s", r.code, r.raw)
 	}
+	f.h.m.rt.SteerOthers = steerOthersLicensed
+	editor := f.h.userToken(f.admin, f.tenant, "e@title.io", auth.RoleEditor)
 	viewer := f.h.viewerToken(f.admin, f.tenant, "v@title.io")
 	rows := func(who string) []any {
 		t.Helper()
@@ -231,17 +238,26 @@ func TestRunTitleIsShownOnlyToReadersOfTheOutput(t *testing.T) {
 		}
 		return items
 	}
-	for who, want := range map[string]bool{f.admin: true, viewer: false} {
-		detail := f.h.do("GET", "/v1/m/sessions/runs/"+f.runRef, who, f.hdr)
+	for _, c := range []struct {
+		name             string
+		launcher, reader string
+		want             bool
+	}{
+		{"the launcher, whose role reads the output", editor, editor, true},
+		{"an administrator overseeing the launcher's run", editor, f.admin, false},
+		{"a launcher whose role does not read the output", viewer, viewer, false},
+	} {
+		launchedBy(t, f.h, f.tenant, c.launcher, f.runRef)
+		detail := f.h.do("GET", "/v1/m/sessions/runs/"+f.runRef, c.reader, f.hdr)
 		if detail.code != http.StatusOK {
-			t.Fatalf("detail = %d %s", detail.code, detail.raw)
+			t.Fatalf("%s: detail = %d %s", c.name, detail.code, detail.raw)
 		}
-		if _, got := detail.body["title"]; got != want {
-			t.Fatalf("detail carries title = %v, want %v: %s", got, want, detail.raw)
+		if _, got := detail.body["title"]; got != c.want {
+			t.Fatalf("%s: detail carries title = %v, want %v: %s", c.name, got, c.want, detail.raw)
 		}
-		for _, row := range rows(who) {
-			if _, got := row.(map[string]any)["title"]; got != want {
-				t.Fatalf("list row carries title = %v, want %v: %v", got, want, row)
+		for _, row := range rows(c.reader) {
+			if _, got := row.(map[string]any)["title"]; got != c.want {
+				t.Fatalf("%s: list row carries title = %v, want %v: %v", c.name, got, c.want, row)
 			}
 		}
 	}

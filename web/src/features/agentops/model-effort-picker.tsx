@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -45,11 +45,13 @@ import {
   type CatalogStatus,
   type ModelChoices,
 } from './model-choices'
-import { groupModels } from './model-catalog'
+import { findModel, groupModels } from './model-catalog'
 import { useModelFavorites } from './model-favorites'
-import { toolName } from './engine-tools'
+import { applyPreferences, useModelPreferences } from './model-preferences'
+import { useWithheldModels } from './model-withheld'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { ToolMark } from './tool-mark'
-import type { ProfileModelDTO } from './types'
+import type { ProfileModelDTO } from '@/lib/api/sessions/types'
 import './i18n'
 
 /** cmdk trims item values, so a sentinel cannot be told by its whitespace; these are
@@ -99,7 +101,13 @@ export function ModelList({
   const { t } = useTranslation('agentops')
   const { favorites, toggle } = useModelFavorites(driver)
   const [query, setQuery] = useState('')
-  const models = choices.catalog?.models ?? []
+  const { prefs } = useModelPreferences(choices.catalog?.profile_ref)
+  // What an administrator withheld from everyone is not offered, whatever the person's own list.
+  const { refs: withheld } = useWithheldModels()
+  // What the tool lists, and what the person wants offered from it: the tool's default is
+  // named from the first, so a model hidden from the list is still the default it is.
+  const listed = choices.catalog?.models ?? []
+  const models = applyPreferences(listed, prefs, false, withheld)
   const groups = groupModels(
     matching(
       models.filter((m) => !isToolDefault(m)),
@@ -107,9 +115,14 @@ export function ModelList({
     ),
     favorites,
   )
-  const defaultModel =
-    models.find((m) => m.id === choices.catalog?.default_model) ??
-    models.find((m) => m.is_default)
+  // "Default" is what a session with no model picked starts on: the profile's default
+  // when it declares one, else the tool's.
+  const defaultModel = choices.profileModel
+    ? (findModel(choices.catalog, choices.profileModel) ?? {
+        id: choices.profileModel,
+      })
+    : (listed.find((m) => m.id === choices.catalog?.default_model) ??
+      listed.find((m) => m.is_default))
   const typed = query.trim()
   const offerTyped =
     typed !== '' &&
@@ -139,7 +152,7 @@ export function ModelList({
             </span>
           ) : null}
           {m.is_new ? (
-            <span className="shrink-0 rounded-sm bg-accent-soft px-1 text-caption text-accent-soft-foreground">
+            <span className="shrink-0 rounded-sm bg-muted px-1 text-caption text-foreground">
               {t('picker.new')}
             </span>
           ) : null}
@@ -159,14 +172,11 @@ export function ModelList({
               model: modelLabel(m),
             })}
             onClick={() => toggle(m.id)}
-            className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-ring"
           >
             <Star
               aria-hidden="true"
-              className={cn(
-                'size-4',
-                starred && 'fill-current text-accent-text',
-              )}
+              className={cn('size-4', starred && 'fill-current text-text')}
             />
           </button>
         ) : null}
@@ -256,13 +266,16 @@ export function EffortSelect({
   value,
   onChange,
   defaultEffort,
+  profileDefault = false,
   label,
 }: {
   efforts: string[] | null
   value: string
   onChange: (effort: string) => void
-  /** The effort the tool says the model starts on, when it says. */
+  /** The effort the session runs at with none chosen, when it is known. */
   defaultEffort?: string
+  /** True when that effort is the profile's default, not the model's own. */
+  profileDefault?: boolean
   label: string
 }) {
   const { t } = useTranslation('agentops')
@@ -284,7 +297,12 @@ export function EffortSelect({
       <SelectContent>
         <SelectItem value={EFFORT_DEFAULT}>
           {defaultEffort
-            ? t('picker.effortDefaultNamed', { effort: name(defaultEffort) })
+            ? t(
+                profileDefault
+                  ? 'picker.effortProfileDefault'
+                  : 'picker.effortDefaultNamed',
+                { effort: name(defaultEffort) },
+              )
             : t('create.effortDefault')}
         </SelectItem>
         {(efforts ?? []).map((e) => (
@@ -310,6 +328,7 @@ export function ModelEffortFields({
   enabled,
   fallbackModel = '',
   withModel = true,
+  profileDefaults = true,
 }: {
   profileRef: string
   driver: string
@@ -321,6 +340,8 @@ export function ModelEffortFields({
   /** False when another control already chooses the model (a key's tested models):
    * only the effort of the model the session starts on is shown. */
   withModel?: boolean
+  /** False where "the default" is the tool's own, not the profile's (useModelChoices). */
+  profileDefaults?: boolean
 }) {
   const { t } = useTranslation('agentops')
   const choices = useModelChoices({
@@ -329,6 +350,7 @@ export function ModelEffortFields({
     model,
     enabled,
     fallbackModel,
+    profileDefaults,
   })
   const listId = useId()
   const [open, setOpen] = useState(false)
@@ -351,7 +373,7 @@ export function ModelEffortFields({
                 aria-controls={open ? listId : undefined}
                 aria-label={t('create.model')}
                 title={trigger}
-                className="flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-ctl-border bg-surface px-2.5 text-left text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background [&_svg]:size-4 [&_svg]:shrink-0"
+                className="flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-ctl-border bg-surface px-2.5 text-left text-body text-foreground outline-none [&_svg]:size-4 [&_svg]:shrink-0 focus-ring"
               >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <ToolMark driver={driver} />
@@ -402,7 +424,8 @@ export function ModelEffortFields({
           efforts={choices.efforts}
           value={effort}
           onChange={(next) => onChange({ model, effort: next })}
-          defaultEffort={choices.start?.default_effort}
+          defaultEffort={choices.defaultEffort}
+          profileDefault={choices.effortFromProfile}
         />
       </Field>
     </div>

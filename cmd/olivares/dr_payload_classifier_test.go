@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -49,7 +49,7 @@ func TestDRBackupRefusesSQLiteCoordinationRelation(t *testing.T) {
 
 func TestDRRestoreClassifiesAuthenticatedAndLegacyPayloadBeforeEffects(t *testing.T) {
 	previous := version
-	version = "26.1001"
+	version = "1.10.1"
 	t.Cleanup(func() { version = previous })
 	src, dst := t.TempDir(), t.TempDir()
 	seedDataDir(t, src)
@@ -185,7 +185,7 @@ func TestDRBackupClassifiesSuppliedSnapshotBeforeDialing(t *testing.T) {
 
 func TestDRSQLitePayloadKeepsDeclarationAndExcludesSidecars(t *testing.T) {
 	previous := version
-	version = "26.1001"
+	version = "1.10.1"
 	t.Cleanup(func() { version = previous })
 	src := t.TempDir()
 	seedDataDir(t, src)
@@ -418,7 +418,7 @@ func TestDRPayloadClassifierRejectsChangesDuringListing(t *testing.T) {
 
 func TestDRInPlaceRestoreRefusesChangedClassifiedPayload(t *testing.T) {
 	previous := version
-	version = "26.1001"
+	version = "1.10.1"
 	t.Cleanup(func() { version = previous })
 	src, dst := t.TempDir(), t.TempDir()
 	seedDataDir(t, src)
@@ -488,7 +488,7 @@ func TestDRPayloadListingCopyKeepsMetadataBound(t *testing.T) {
 
 func TestDRPayloadClassifierBoundsAndReapsListing(t *testing.T) {
 	for _, oversized := range []bool{false, true} {
-		t.Run(map[bool]string{false: "cancelled", true: "oversized"}[oversized], func(t *testing.T) {
+		t.Run(map[bool]string{false: "canceled", true: "oversized"}[oversized], func(t *testing.T) {
 			dir := t.TempDir()
 			pidFile := filepath.Join(dir, "pid")
 			bin := filepath.Join(dir, "pg_restore")
@@ -500,10 +500,15 @@ func TestDRPayloadClassifierBoundsAndReapsListing(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("DRW_LIST_PID", pidFile)
+			// The classifier opens the archive itself and hands it to pg_restore on its standard input.
+			archive := filepath.Join(dir, "unused-fixture-archive")
+			if err := os.WriteFile(archive, []byte("fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 			defer cancel()
 			start := time.Now()
-			err := classifyPGArchive(ctx, bin, filepath.Join(dir, "unused-fixture-path"), nil)
+			err := classifyPGArchive(ctx, bin, archive, nil)
 			if err == nil || strings.Contains(err.Error(), "fixture-secret") {
 				t.Fatalf("listing refusal leaked metadata/stderr or succeeded: %v", err)
 			}

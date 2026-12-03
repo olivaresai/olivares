@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package driverfacts
 import (
 	"io/fs"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -19,7 +20,7 @@ func TestBindingKeepsEndpointRestrictions(t *testing.T) {
 		{"claude", "openai", "", false},
 		{"codex", "openai_compatible", "https://gateway.example", true},
 		{"codex", "ollama", "http://127.0.0.1:11434", true},
-		{"grok", "xai", "", true},
+		{"grok", "xai", "", false}, // Grok Build runs on no key from Providers in 0.10
 		{"opencode", "anthropic", "", true},
 		{"opencode", "openai", "https://api.openai.com/v1", false},
 		{"opencode", "xai", "https://gateway.example", false},
@@ -151,8 +152,36 @@ func TestOnlyMeasuredToolsAreEgressEnforced(t *testing.T) {
 			measured = append(measured, f.Key)
 		}
 	}
-	if !slices.Equal(measured, []string{"claude", "codex", "opencode", "gemini-cli", "cursor"}) {
-		t.Fatalf("egress-measured tools = %v, want [claude codex opencode gemini-cli cursor]", measured)
+	want := []string{"claude", "codex", "opencode", "gemini-cli", "cursor", "antigravity", "qwen-code", "mistral-vibe", "kimi-code", "glm-agent"}
+	if !slices.Equal(measured, want) {
+		t.Fatalf("egress-measured tools = %v, want %v", measured, want)
+	}
+}
+
+func TestAntigravityHasASessionDriverSignInMethodsAndVertexEndpoints(t *testing.T) {
+	facts, ok := Lookup("antigravity")
+	if !ok || !facts.Session || facts.Program != "agy_acp_server.par" || facts.ConfigDir != ".gemini" ||
+		facts.ConfigHomeEnv != AntigravityConfigHomeEnv || facts.RuntimeBinEnv != AntigravityRuntimeBinEnv {
+		t.Fatalf("antigravity must declare its session driver and GEMINI_HOME: %+v", facts)
+	}
+	if facts.Installer != InstallRegistry || facts.SignIn != SignInPaste || !facts.CanBind("gemini", "") || facts.CanBind("gemini", "https://gateway.example") {
+		t.Fatalf("antigravity must declare its registry installer, sign-in and vendor Gemini key: %+v", facts)
+	}
+	methods := facts.LoginMethodList()
+	if len(methods) != 3 || !methods[0].Default || methods[0].ID != "oauth-personal" || methods[1].Default || methods[2].Default {
+		t.Fatalf("antigravity login methods = %+v, want oauth-personal default only", methods)
+	}
+	if len(facts.SessionHosts) != 0 {
+		t.Fatalf("antigravity SessionHosts = %v, want empty until a signed-in turn is measured behind the proxy", facts.SessionHosts)
+	}
+	if got, err := VertexEndpointForLocation("us-central1"); err != nil || got != "https://us-central1-aiplatform.googleapis.com" {
+		t.Fatalf("VertexEndpointForLocation(us-central1) = %q, %v", got, err)
+	}
+	if got, err := VertexEndpointForLocation("global"); err != nil || got != "https://aiplatform.googleapis.com" {
+		t.Fatalf("VertexEndpointForLocation(global) = %q, %v", got, err)
+	}
+	if _, err := VertexEndpointForLocation("../evil.example.com"); err == nil {
+		t.Fatal("VertexEndpointForLocation accepted path traversal")
 	}
 }
 
@@ -181,7 +210,8 @@ func TestSessionToolsDeclareTheirEnvironment(t *testing.T) {
 func TestDocumentedSessionSkillsFolders(t *testing.T) {
 	want := map[string]string{
 		"claude": ".claude/skills", "codex": ".agents/skills", "grok": ".agents/skills",
-		"gemini-cli": ".agents/skills", "opencode": ".opencode/skills", "cursor": "", "ollama": "",
+		"gemini-cli": ".agents/skills", "opencode": ".opencode/skills", "cursor": "", "antigravity": ".gemini/skills",
+		"qwen-code": ".agents/skills", "ollama": "",
 	}
 	for _, facts := range All() {
 		if facts.SkillsDir != want[facts.Key] {
@@ -189,6 +219,57 @@ func TestDocumentedSessionSkillsFolders(t *testing.T) {
 		}
 		if facts.SkillsDir != "" && !fs.ValidPath(facts.SkillsDir) {
 			t.Errorf("%s skills folder must be relative to the private HOME", facts.Key)
+		}
+	}
+}
+
+// Every tool a session can run on says which of its releases this engine release supports,
+// so an installed release outside that range is said in AI tools, in the sessions' tool
+// table and in the CLI (Compatibility): the floor this release was measured on is inside it.
+func TestEverySessionToolSaysWhichReleasesThisReleaseSupports(t *testing.T) {
+	for _, facts := range All() {
+		if !facts.Session {
+			continue
+		}
+		if facts.SupportedFrom == "" {
+			t.Errorf("%s runs sessions and declares no supported release", facts.Key)
+			continue
+		}
+		if state, note := facts.Compatibility(facts.SupportedFrom); state != CompatSupported || note != "" {
+			t.Errorf("%s: its own floor %s is %q (%q), want supported", facts.Key, facts.SupportedFrom, state, note)
+		}
+	}
+}
+
+// Cursor CLI numbers its releases by date and commit (2026.10.22-27dcf5f, months and days
+// with a leading zero). A release older than the one this engine was measured on is outside
+// what it supports and says so; a later one is inside, whatever its commit. A version that
+// is not a dated release gives no state: nothing is claimed about it.
+func TestCursorCLIDatedReleasesAreHeldToTheReleaseThisEngineWasMeasuredOn(t *testing.T) {
+	facts, ok := Lookup("cursor")
+	if !ok {
+		t.Fatal("Cursor CLI is missing")
+	}
+	for _, version := range []string{"2026.10.22-27dcf5f", "2026.10.22-0000000", "2026.11.03-0a1b2c3", "2027.01.05-ffffffffff"} {
+		if state, note := facts.Compatibility(version); state != CompatSupported || note != "" {
+			t.Errorf("Cursor CLI %s is %q (%q), want supported", version, state, note)
+		}
+	}
+	for _, version := range []string{"2026.10.21-27dcf5f", "2026.09.30-abcdef1", "2025.12.31-1234567"} {
+		state, note := facts.Compatibility(version)
+		if state != CompatUnsupported {
+			t.Errorf("Cursor CLI %s is %q, want unsupported", version, state)
+			continue
+		}
+		for _, want := range []string{"Cursor CLI " + version, facts.SupportedFrom, "and later", "Install a supported version from AI tools."} {
+			if !strings.Contains(note, want) {
+				t.Errorf("Cursor CLI %s: note %q does not say %q", version, note, want)
+			}
+		}
+	}
+	for _, version := range []string{"", "dev", "2026.13.01-abcdef1", "2026.10.32-abcdef1", "2026.10.22-XYZ", "1.2.3"} {
+		if state, note := facts.Compatibility(version); state != "" || note != "" {
+			t.Errorf("Cursor CLI %q is %q (%q), want no state", version, state, note)
 		}
 	}
 }

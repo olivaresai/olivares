@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -43,6 +44,10 @@ import (
 // their own witnesses and their own confirmation story rather than riding in behind a list.
 const governanceNS = "governance"
 
+// governanceGuardianCmd builds `olivares governance guardian`: the R27 add-on (AI Runtime
+// Security) sets it in the licensed build that carries it; it is nil in every other build.
+var governanceGuardianCmd func(*authClientFlags) *cobra.Command
+
 func newGovernanceCmd() *cobra.Command {
 	flags := &authClientFlags{}
 	root := &cobra.Command{
@@ -57,7 +62,13 @@ func newGovernanceCmd() *cobra.Command {
 	}
 	flags.addPersistent(root)
 	root.AddCommand(governanceKillSwitchCmd(flags), governanceBreakGlassCmd(flags), governancePdpCmd(flags), governanceRBACCmd(flags), governanceNHICmd(flags),
-		governanceApprovalsCmd(flags), governanceGuardianCmd(flags))
+		governanceApprovalsCmd(flags))
+	// Guardian loops are AI runtime security (EDITIONS R27): the R27 add-on adds `guardian`.
+	if governanceGuardianCmd != nil {
+		if guardian := governanceGuardianCmd(flags); guardian != nil {
+			root.AddCommand(guardian)
+		}
+	}
 	return root
 }
 
@@ -223,9 +234,9 @@ func killSwitchTable(rows []cliKillSwitch) termrender.Table {
 	return t
 }
 
-// governanceStatusRole colours a lifecycle status cell. An engaged kill switch and
+// governanceStatusRole colors a lifecycle status cell. An engaged kill switch and
 // an active break-glass grant are WARN and not FAIL: they are controls working as
-// designed, and colouring a working control red teaches an operator to ignore red.
+// designed, and coloring a working control red teaches an operator to ignore red.
 func governanceStatusRole(status string) termrender.Role {
 	switch status {
 	case "engaged", "active", "pending":
@@ -271,8 +282,9 @@ func governanceApprovalsCmd(flags *authClientFlags) *cobra.Command {
 // the engine may ask for a recent stronger sign-in (step-up).
 func governanceApprovalsDecideCmd(flags *authClientFlags, decision string) *cobra.Command {
 	var (
-		note string
-		yes  bool
+		note      string
+		yes       bool
+		expiresIn time.Duration
 	)
 	verb, done := "Approve", "Approved"
 	if decision == "reject" {
@@ -288,6 +300,11 @@ func governanceApprovalsDecideCmd(flags *authClientFlags, decision string) *cobr
 		Example: "  olivares governance approvals " + decision + " 01890000-0000-7000-8000-000000000001 --note \"checked the folder\"",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// The engine takes whole seconds and reads 0 as no window: a sub-second or
+			// fractional value would be sent as a wider grant than the one asked for.
+			if expiresIn != 0 && (expiresIn < time.Second || expiresIn%time.Second != 0) {
+				return sentence(exitcode.Usage, "--expires-in must be a whole number of seconds, at least 1s (for example 4h).")
+			}
 			a, err := governancePendingApproval(cmd, flags, args[0])
 			if err != nil {
 				return err
@@ -306,7 +323,7 @@ func governanceApprovalsDecideCmd(flags *authClientFlags, decision string) *cobr
 			if err := confirmDestructive(cmd, yes, what); err != nil {
 				return err
 			}
-			res, after, err := governanceApprovalDecide(cmd, flags, args[0], decision, note)
+			res, after, err := governanceApprovalDecide(cmd, flags, args[0], decision, note, expiresIn)
 			if err != nil {
 				return err
 			}
@@ -319,6 +336,10 @@ func governanceApprovalsDecideCmd(flags *authClientFlags, decision string) *cobr
 		},
 	}
 	cmd.Flags().StringVar(&note, "note", "", "why you decided (kept with your vote)")
+	if decision == "approve" {
+		cmd.Flags().DurationVar(&expiresIn, "expires-in", 0,
+			"how long the approval lasts, e.g. 4h (Olivares AI Business); never longer than the request asked for")
+	}
 	addYesFlag(cmd, &yes)
 	return cmd
 }
@@ -348,11 +369,15 @@ func governancePendingApproval(cmd *cobra.Command, flags *authClientFlags, id st
 	return a, nil
 }
 
-// governanceApprovalDecide records one vote ("approve" or "reject") with its note.
-func governanceApprovalDecide(cmd *cobra.Command, flags *authClientFlags, id, decision, note string) (observeResult, cliApproval, error) {
+// governanceApprovalDecide records one vote ("approve" or "reject") with its note and,
+// on an approval, how long the grant lasts (zero: as long as the request allows).
+func governanceApprovalDecide(cmd *cobra.Command, flags *authClientFlags, id, decision, note string, expiresIn time.Duration) (observeResult, cliApproval, error) {
+	body := map[string]any{"decision": decision, "note": note}
+	if expiresIn != 0 {
+		body["expires_in_seconds"] = int64(expiresIn / time.Second)
+	}
 	res, err := observeCall{flags: flags, ns: governanceNS, method: http.MethodPost,
-		path: "/approvals/" + url.PathEscape(id) + "/decisions",
-		body: map[string]any{"decision": decision, "note": note}}.do(cmd)
+		path: "/approvals/" + url.PathEscape(id) + "/decisions", body: body}.do(cmd)
 	if err != nil {
 		return res, cliApproval{}, err
 	}
@@ -363,6 +388,9 @@ func governanceApprovalDecide(cmd *cobra.Command, flags *authClientFlags, id, de
 // approvalOutcome is the sentence that says where a request stands after a vote.
 func approvalOutcome(done string, after cliApproval) string {
 	standing := "The request is " + termSafe(after.Status) + "."
+	if after.Status == "approved" && after.GrantExpiresAt != "" {
+		standing = "The request is approved until " + termSafe(after.GrantExpiresAt) + "."
+	}
 	if after.Status == "pending" {
 		standing = fmt.Sprintf("It needs %d more approval(s).", after.RequiredApprovals-after.ApproveCount)
 	}
@@ -413,6 +441,7 @@ type cliApproval struct {
 	ApproveCount      int64  `json:"approve_count"`
 	RejectCount       int64  `json:"reject_count"`
 	ExpiresAt         string `json:"expires_at,omitempty"`
+	GrantExpiresAt    string `json:"grant_expires_at,omitempty"`
 	Escalated         bool   `json:"escalated"`
 	Reason            string `json:"reason,omitempty"`
 	// Review is what a tool call will run, as the engine proved it. The reason of a call
@@ -420,10 +449,20 @@ type cliApproval struct {
 	Review *cliApprovalReview `json:"review,omitempty"`
 }
 
+// cliApprovalReviewOption mirrors governance.ApprovalReviewOption.
+type cliApprovalReviewOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
 // cliApprovalReview mirrors governance.ApprovalReview.
 type cliApprovalReview struct {
-	Tool string `json:"tool"`
-	Text string `json:"text"`
+	Tool            string                    `json:"tool"`
+	Text            string                    `json:"text"`
+	SecurityWarning string                    `json:"security_warning,omitempty"`
+	Question        string                    `json:"question,omitempty"`
+	Options         []cliApprovalReviewOption `json:"options,omitempty"`
+	SelectedOption  string                    `json:"selected_option,omitempty"`
 }
 
 type cliApprovalList struct {
@@ -647,181 +686,4 @@ func writeApprovalTable(out io.Writer, rows []cliApproval) error {
 	}
 	renderTo(out).Table(t)
 	return nil
-}
-
-// `governance guardian` — the automatic arm of the plane: rules that turn a finding into an
-// action without a human in the loop. Reading it answers the question the other three cannot:
-// what did the system decide BY ITSELF, and under which rule.
-//
-// Read-only. Creating, editing or deleting a rule changes what the plane will do unattended from
-// that moment on — the one class of change that has no business riding in behind a listing.
-func governanceGuardianCmd(flags *authClientFlags) *cobra.Command {
-	cmd := &cobra.Command{
-		Annotations: map[string]string{"changes_data": "read"},
-		Use:         "guardian",
-		Short:       "The rules that act on findings without a human, and what they have done",
-		Example:     "  olivares governance guardian rules",
-		Long: "Guardian turns a finding into an action — an approval, a kill switch — under a rule and\n" +
-			"a mode. `rules` is what it is allowed to do; `actions` is what it actually did.",
-	}
-	cmd.AddCommand(governanceGuardianRulesCmd(flags), governanceGuardianActionsCmd(flags))
-	return cmd
-}
-
-// cliGuardianRule mirrors modules/governance/guardian.go guardianRuleDTO.
-type cliGuardianRule struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Enabled     bool   `json:"enabled"`
-	MatchKinds  string `json:"match_kinds,omitempty"`
-	MinSeverity string `json:"min_severity"`
-	Action      string `json:"action"`
-	Mode        string `json:"mode"`
-	AgentTier   string `json:"agent_tier,omitempty"`
-	CreatedBy   string `json:"created_by,omitempty"`
-	Note        string `json:"note,omitempty"`
-}
-
-type cliGuardianRuleList struct {
-	Items   []cliGuardianRule `json:"items"`
-	Cursor  string            `json:"cursor,omitempty"`
-	HasMore bool              `json:"has_more,omitempty"`
-}
-
-// cliGuardianAction mirrors guardianActionDTO: one thing the plane did on its own.
-type cliGuardianAction struct {
-	RuleName     string `json:"rule_name"`
-	FindingKind  string `json:"finding_kind"`
-	Severity     string `json:"finding_severity"`
-	TargetKind   string `json:"target_kind"`
-	TargetRef    string `json:"target_ref,omitempty"`
-	Action       string `json:"action"`
-	Mode         string `json:"mode"`
-	Status       string `json:"status"`
-	ApprovalID   string `json:"approval_id,omitempty"`
-	KillswitchID string `json:"killswitch_id,omitempty"`
-	ExecutedAt   string `json:"executed_at,omitempty"`
-}
-
-type cliGuardianActionList struct {
-	Items   []cliGuardianAction `json:"items"`
-	Cursor  string              `json:"cursor,omitempty"`
-	HasMore bool                `json:"has_more,omitempty"`
-}
-
-func governanceGuardianRulesCmd(flags *authClientFlags) *cobra.Command {
-	page := &observePageFlags{}
-	cmd := &cobra.Command{
-		Annotations: map[string]string{"changes_data": "read"},
-		Use:         "rules",
-		Short:       "List the guardian rules and whether each is armed",
-		Long: "List what guardian is allowed to do on its own: which finding kinds each rule matches,\n" +
-			"from which severity, what it then does, and in which mode. `enabled` is the difference\n" +
-			"between a rule that is written down and a rule that will fire.",
-		Example: "  olivares governance guardian rules\n  olivares governance guardian rules -o json",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			q := url.Values{}
-			// handleListGuardianRules calls listQuery, so both flags are honored. It reads no
-			// other filter — there is no --enabled, because the engine offers none and a flag
-			// the engine drops is worse than a missing one.
-			if err := page.apply(q); err != nil {
-				return err
-			}
-			res, err := observeCall{
-				flags: flags, ns: governanceNS, method: http.MethodGet, path: "/guardian/rules", query: q,
-			}.do(cmd)
-			if err != nil {
-				return err
-			}
-			var list cliGuardianRuleList
-			if err := res.decode(&list); err != nil {
-				return err
-			}
-			return renderOut(cmd, func(out io.Writer) error {
-				if len(list.Items) == 0 {
-					_, err := fmt.Fprintln(out, "no guardian rules")
-					return err
-				}
-				t := termrender.Table{
-					Header: []string{"id", "name", "armed", "matches", "min severity", "action", "mode", "tier"},
-				}
-				for _, r := range list.Items {
-					t.Rows = append(t.Rows, []string{
-						observeCell(r.ID), observeCell(r.Name), observeBool(r.Enabled, "yes", "no"),
-						observeCell(r.MatchKinds), observeCell(r.MinSeverity), observeCell(r.Action),
-						observeCell(r.Mode), observeCell(r.AgentTier),
-					})
-				}
-				renderTo(out).Table(t)
-				return observeTruncationNote(out, observePage{Cursor: list.Cursor, HasMore: list.HasMore}, cmd.CommandPath())
-			}, observeJSON(res.raw))
-		},
-	}
-	addObservePageFlags(cmd, page)
-	return cmd
-}
-
-func governanceGuardianActionsCmd(flags *authClientFlags) *cobra.Command {
-	var status string
-	page := &observePageFlags{}
-	cmd := &cobra.Command{
-		Annotations: map[string]string{"changes_data": "read"},
-		Use:         "actions",
-		Short:       "What guardian actually did, rule by rule",
-		Long: "List the actions guardian took on its own: which finding triggered which rule, what it\n" +
-			"did to what, and whether that produced an approval or a kill switch. This is the only\n" +
-			"place the unattended decisions of the plane are visible as a list.",
-		Example: "  olivares governance guardian actions --status executed\n" +
-			"  olivares governance guardian actions --limit 50 -o json",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			q := url.Values{}
-			if status != "" {
-				q.Set("status", status)
-			}
-			if err := page.apply(q); err != nil {
-				return err
-			}
-			res, err := observeCall{
-				flags: flags, ns: governanceNS, method: http.MethodGet, path: "/guardian/actions", query: q,
-			}.do(cmd)
-			if err != nil {
-				return err
-			}
-			var list cliGuardianActionList
-			if err := res.decode(&list); err != nil {
-				return err
-			}
-			return renderOut(cmd, func(out io.Writer) error {
-				if len(list.Items) == 0 {
-					_, err := fmt.Fprintln(out, "guardian has taken no action")
-					return err
-				}
-				t := termrender.Table{
-					Header: []string{"rule", "finding", "severity", "target", "action", "mode", "status", "approval", "killswitch", "at"},
-				}
-				for _, a := range list.Items {
-					target := a.TargetRef
-					if target == "" {
-						target = a.TargetKind
-					}
-					t.Rows = append(t.Rows, []string{
-						observeCell(a.RuleName), observeCell(a.FindingKind), observeCell(a.Severity),
-						observeCell(target), observeCell(a.Action), observeCell(a.Mode),
-						observeCell(a.Status), observeCell(a.ApprovalID), observeCell(a.KillswitchID),
-						observeCell(a.ExecutedAt),
-					})
-				}
-				renderTo(out).Table(t)
-				if false {
-					_ = t
-				}
-				return observeTruncationNote(out, observePage{Cursor: list.Cursor, HasMore: list.HasMore}, cmd.CommandPath())
-			}, observeJSON(res.raw))
-		},
-	}
-	cmd.Flags().StringVar(&status, "status", "", "only actions in this status (e.g. executed)")
-	addObservePageFlags(cmd, page)
-	return cmd
 }

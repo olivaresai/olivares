@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -102,13 +102,15 @@ func TestNewExternalPDPSelection(t *testing.T) {
 	if _, ok := pdp.(*CedarEvaluator); !ok {
 		t.Errorf("cedar engine must build a *CedarEvaluator, got %T", pdp)
 	}
-	// opa => an OPAEvaluator.
+	// opa => the Open Policy Agent adapter where this build carries it (opa.go; its type is
+	// checked in opa_pdp_test.go), else the refusal and no evaluator.
 	pdp, err = NewExternalPDP(PDPConfig{Engine: PDPOPA, OPABaseURL: "http://opa:8181", OPADecisionPath: "authz/allow"})
-	if err != nil || pdp == nil {
+	if newOPAEvaluator == nil {
+		if !errors.Is(err, errOPANotInBuild) || pdp != nil {
+			t.Fatalf("opa engine without the adapter => %v, %v; want nil and errOPANotInBuild", pdp, err)
+		}
+	} else if err != nil || pdp == nil {
 		t.Fatalf("opa engine => %v, %v", pdp, err)
-	}
-	if _, ok := pdp.(*OPAEvaluator); !ok {
-		t.Errorf("opa engine must build an *OPAEvaluator, got %T", pdp)
 	}
 	// unknown => error.
 	if _, err := NewExternalPDP(PDPConfig{Engine: "fancy"}); err == nil {

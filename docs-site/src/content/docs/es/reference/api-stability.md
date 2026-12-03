@@ -8,45 +8,49 @@ description: >-
 ---
 
 Esta página es el **contrato de estabilidad** para todo lo que programa contra el
-control plane. Establece qué es estable, cómo se señaliza un cambio incompatible y
+servidor. Establece qué es estable, cómo se señaliza un cambio incompatible y
 cuánto tiempo sigue funcionando una superficie deprecada. La aplicación reside en el
 código, no en la prosa: la tabla de deprecaciones, las cabeceras de respuesta, los
 marcadores OpenAPI y las comprobaciones de ventana de más abajo se derivan todos de una única
 declaración en código (`core/api/stability.go`), y una retirada programada antes
 de lo que permite la política **rompe la build**.
 
-:::note[Estado pre-1.0]
-Olivares AI es pre-1.0 (consulta [Honestidad y límites](/es/start/honesty-and-limits/)).
-Los mecanismos de señalización de esta página ya están en vivo; las **ventanas mínimas
-de soporte vinculan a partir de la release 1.0/GA**. Hasta entonces la superficie publicada
-se mantiene estable en la práctica, pero las ventanas formales de más abajo son el compromiso
-que podrás exigirnos a partir de GA.
+:::note[Ventanas de soporte]
+Los mecanismos de señalización de esta página están en vivo, y las **ventanas mínimas de soporte
+de más abajo vinculan desde 1.0<!-- release-fixed -->**, la primera release de Olivares AI. Lo que sigue en fase de diseño o
+planificado está en [Límites](/es/start/honesty-and-limits/).
 :::
 
 ## Superficies cubiertas y niveles
 
+La tabla recoge las operaciones que ofrece tu edición. En Olivares AI Community, consulta los documentos OpenAPI estable y beta de esa edición.
+
 | Superficie | Versionada por | Nivel hoy |
 |---|---|---|
-| Contrato core REST — las rutas del [documento OpenAPI servido](/reference/api/) | URL major (`/v1/…`) | **stable** |
+| Contrato core REST — las rutas del [documento OpenAPI servido](/reference/api/), entre ellas las operaciones de módulo estables que se listan abajo | URL major (`/v1/…`) | **stable** |
 | Espejo gRPC — `ControlPlane` en el paquete proto `olivares.api.v1` | major del paquete proto | **stable** (espejo congelado) |
 | Ingesta en vivo / wire de conectores — paquete proto `olivares.sdk.v1` | major del paquete proto + `ProtocolVersion` del plugin | **stable** (congelado) |
 | SDK de conectores (Go) — módulos `sdk`, `sdk/plugin` (superficie de autoría) | semver de módulo — tags `sdk/v*`, `sdk/plugin/v*` desde la primera release pública | **stable v1** (contrato Go; fila wire de arriba) |
-| [Contrato del bus de eventos](/es/reference/events/) (AsyncAPI 3.0) — sus tipos de evento son también lo que la plataforma de eventos entrega a las [suscripciones de webhook externas](/es/reference/events/#suscripciones-externas-plataforma-de-eventing); las rutas de gestión de suscripciones son rutas de módulo (`/v1/m/eventing/`, fuera de contrato), pero cada **tipo de evento** lleva su propio nivel de estabilidad desde el catálogo en código | `info.version` (`1.0.0-preview`) | **beta** (documento); niveles por tipo para los tipos de evento |
+| Contrato del bus de eventos (Olivares AI Engineer) (AsyncAPI 3.0) — sus tipos de evento son también lo que la plataforma de eventos entrega a las suscripciones de webhook externas (Olivares AI Engineer); las rutas de gestión de suscripciones son rutas de módulo (`/v1/m/eventing/`, en el documento beta de abajo), pero cada **tipo de evento** lleva su propio nivel de estabilidad desde el catálogo en código | `info.version` (`1.0.0-preview`) | **beta** (documento); niveles por tipo para los tipos de evento |
+| Rutas de módulo que usan los journeys de 1.0<!-- release-fixed --> — `/v1/m/sessions/runs`, `/workspaces`, `/provider-profiles`, `/provider-accounts`, `/providers`; `/v1/m/agenttools/installs`, `/sign-in`; `/v1/m/governance/approvals`; `/v1/m/gitpublish` — en el [documento OpenAPI servido](/reference/api/) | URL major (`/v1/`); reflejadas a partir de las rutas que registran los módulos | **stable** |
+| Cualquier otra ruta de módulo — `/v1/m/<ns>/…` — en el [documento beta de rutas de módulo](/reference/api-beta/) | URL major (`/v1/`); reflejadas a partir de las rutas que registran los módulos | **beta** |
 | Proveedor de Terraform | su propio semver (tags `terraform-provider-v*`) | **stable**, el MAJOR sigue a la API v1 |
-| SDK de cliente (Go / Java / Python / TypeScript) | su propio semver; el MAJOR sigue al major de la API desde GA | **beta** (paquetes pre-1.0) |
-| Cualquier cosa no listada — rutas de módulo `/v1/m/<ns>/`, SCIM, federación, internos | — | **out of contract** |
+| SDK de cliente (Go / Java / Python / TypeScript) | su propio semver; el MAJOR sigue al major de la API desde GA | **beta** (paquetes 0.x) |
+| Cualquier cosa no listada — SCIM, federación, internos | — | **out of contract** |
 
 **Niveles.** Una superficie *stable* no cambia de forma incompatible dentro de su versión
 major; eliminarla o cambiarla requiere el proceso de deprecación de más abajo. Una
 superficie *beta* todavía puede cambiar de forma, pero recibe la misma señalización y una
-ventana más corta. Una superficie *out-of-contract* (en particular las rutas de módulo que
-están deliberadamente fuera del documento OpenAPI — consulta la
-[visión general de la referencia](/es/reference/)) no lleva promesa de compatibilidad; sus
-contratos viven en las interfaces tipadas que se distribuyen con el producto.
+ventana más corta — las rutas de módulo (`/v1/m/<ns>/…`) que no son stable se publican como un
+[documento beta](/reference/api-beta/) aparte, separado del contrato stable para que la superficie
+stable siga siendo identificable. Una superficie *out-of-contract* (SCIM, federación, internos) no lleva
+promesa de compatibilidad; sus contratos viven en las interfaces tipadas que se distribuyen con el producto.
 
-Cada operación del documento OpenAPI lleva un marcador `x-stability` legible por
-máquina, y el propio documento enlaza esta página en
-`info.x-stability-policy`.
+:::caution[Rutas de módulo en 1.0]
+La garantía de compatibilidad de 1.0<!-- release-fixed --> y los plazos de retirada que figuran más abajo se aplican a las operaciones de módulo del documento OpenAPI estable. Las operaciones del documento beta pueden cambiar durante la serie 1.x. Para esas operaciones, usa la consola que viene con el servidor.
+:::
+
+Cada operación de **ambos** documentos OpenAPI lleva un marcador `x-stability` legible por máquina — `stable` en el [contrato stable](/reference/api/), `beta` en el [documento de rutas de módulo](/reference/api-beta/) — y cada documento enlaza esta página en `info.x-stability-policy`.
 
 ## Qué cuenta como cambio incompatible
 
@@ -133,7 +137,7 @@ wire están congelados y `buf breaking` rechaza de plano las ediciones incompati
 
 - **Proveedor de Terraform** — emite un WARN de `tflog` (método, endpoint, fechas,
   guía) una vez por método y ruta de petición únicos por ejecución cuando una respuesta
-  del control plane lleva una señal de deprecación (una ruta parametrizada deprecada
+  del servidor lleva una señal de deprecación (una ruta parametrizada deprecada
   avisa una vez por cada recurso que toca), y envía un `User-Agent` versionado para que
   el uso de cliente deprecado sea atribuible en el servidor.
 - **SDK de Go** — aflora un `DeprecationNotice` una vez por endpoint (por defecto: un
@@ -151,7 +155,7 @@ wire están congelados y `buf breaking` rechaza de plano las ediciones incompati
 - [Uso de los SDK de cliente](/es/how-to/use-the-client-sdks/)
 - [Construir y distribuir un conector](/es/how-to/build-a-connector/) — el contrato y el ciclo
   de vida del SDK de conectores
-- [Gestionar como código (Terraform)](/es/how-to/manage-as-code/)
+- Gestionar como código (Terraform) (Olivares AI Business)
 - [Módulo XIX — API propia + gestión como código](/es/reference/modules/xix-api-manage-as-code/)
-- [Bus de eventos (AsyncAPI 3.0)](/es/reference/events/)
-- [Honestidad y límites](/es/start/honesty-and-limits/)
+- Bus de eventos (AsyncAPI 3.0) (Olivares AI Engineer)
+- [Límites](/es/start/honesty-and-limits/)

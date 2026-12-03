@@ -1,51 +1,57 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// launch-states.spec.ts — las capturas que la copy de lanzamiento referencia y NO existían.
+// launch-states.spec.ts — the captures the launch copy references that did NOT exist.
 //
-// ⛔ POR QUÉ HACE FALTA OTRO ARNÉS, y está escrito en `docs/launch/assets/README.md`:
-//    `docs-captures.spec.ts` captura RUTAS —navega y dispara—, y estas son ESTADOS. «El diálogo de
-//    creación con los campos rellenos» y «el kill-switch ENGAGED con la sesión rechazada» no son
-//    sitios a los que se navegue: son sitios a los que se LLEGA, con pasos. Medido el 2026-08-17:
-//    la copy referenciaba 12 rutas de imagen inexistentes en 18 referencias.
+// ⛔ WHY ANOTHER HARNESS IS NEEDED, and it is written in `docs/launch/assets/README.md`:
+//    `docs-captures.spec.ts` captures ROUTES —it navigates and fires—, and these are STATES. «The
+//    creation dialog with the fields filled in» and «the kill-switch ENGAGED with the session
+//    rejected» are not places you navigate to: they are places you ARRIVE at, with steps. Measured on
+//    2026-08-17: the copy referenced 12 nonexistent image paths in 18 references.
 //
-// ⚠ LA REGLA QUE OBEDECE la escribió `reddit-pack.md` y es correcta: «Images must be real, hosted
-//   captures — not placeholders». Así que aquí una captura entra sólo cuando **sostiene lo que su
-//   texto alternativo afirma**. Y por eso NO se usa el atajo evidente: `/agentops` monta el mismo
-//   componente y los mismos datos que `/sessions` —sólo cambian el `<h1>`, el subtítulo y el
-//   resaltado del menú—, así que una foto de `/agentops` no es una foto de «operar una sesión».
+// ⚠ THE RULE IT OBEYS was written by `reddit-pack.md` and is correct: «Images must be real, hosted
+//   captures — not placeholders». So here a capture gets in only when it **supports what its alt
+//   text claims**. And that is why the obvious shortcut is NOT used: `/agentops` mounts the same
+//   component and the same data as `/sessions` —only the `<h1>`, the subtitle and the menu
+//   highlight change—, so a photo of `/agentops` is not a photo of «operating a session».
 //
-// ⛔ ORDEN, Y NO ES ESTILO: las tres últimas MUTAN el estate sembrado (envían una línea a una
-//    sesión, activan el kill-switch). El motor se siembra una vez por corrida, así que si fueran
-//    antes cambiarían lo que ven las demás. Van al final y en este orden, tal y como el README lo
-//    dejó escrito.
+// ⛔ ORDER, AND IT IS NOT STYLE: the last three MUTATE the seeded estate (they send a line to a
+//    session, they engage the kill-switch). The engine is seeded once per run, so if they went
+//    earlier they would change what the others see. They go last and in this order, just as the
+//    README left it written.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
-// La raíz que el test REGISTRA y luego COMPRUEBA. Una sola fuente: si divergen, el test pasa
-// verde comprobando una ruta que nadie registró.
+// The root the test REGISTERS and then CHECKS. A single source: if they diverge, the test passes
+// green checking a path nobody registered.
 const wsRoot = process.env.WS_ROOT ?? '/workspace'
 const DEMO_EMAIL = 'demo@olivares.local'
 const DEMO_PASSWORD = 'olivares-demo-estate'
 
-/** Las capturas van al ÁRBOL, no a `playwright-report`: su consumidor es la copy de
- *  `docs/launch/`, que las referencia por ruta relativa.
+/** The captures go to the TREE, not to `playwright-report`: their consumer is the copy in
+ *  `docs/launch/`, which references them by relative path.
  *
- *  ⚠ Se resuelve desde el cwd —Playwright corre desde `web/`, igual que el arnés hermano— y NO
- *  desde `__dirname`, que en ESM no existe: el primer intento reventó ahí y Playwright lo reportó
- *  como «No tests found», que es un mensaje que NO dice lo que pasó. La comprobación de abajo evita
- *  que un cwd distinto escriba las capturas en un sitio que nadie lee. */
-const DESTINO = path.resolve(process.cwd(), '..', 'docs', 'launch', 'assets')
-const EVIDENCIA = path.resolve(
+ *  ⚠ It is resolved from the cwd —Playwright runs from `web/`, like the sibling harness— and NOT
+ *  from `__dirname`, which does not exist in ESM: the first attempt blew up there and Playwright
+ *  reported it as «No tests found», a message that does NOT say what happened. The check below
+ *  prevents a different cwd from writing the captures to a place nobody reads. */
+const DESTINATION = path.resolve(
+  process.cwd(),
+  '..',
+  'docs',
+  'launch',
+  'assets',
+)
+const EVIDENCE_DIR = path.resolve(
   process.cwd(),
   'playwright-report',
   'launch-states',
 )
 
-async function entrar(page: import('@playwright/test').Page) {
+async function signIn(page: import('@playwright/test').Page) {
   await page.addInitScript(
     ([tenant]) => {
       localStorage.setItem(
@@ -77,37 +83,37 @@ async function entrar(page: import('@playwright/test').Page) {
   })
 }
 
-/** Dispara y deja constancia de QUÉ se fotografió, no sólo de que se fotografió algo.
+/** Fires and records WHAT was photographed, not merely that something was photographed.
  *
- * ⛔ La aserción va ANTES del disparo y sobre el contenido que el estado promete. Un arnés que sólo
- *    comprueba «hay algún encabezado» publicó una foto de «Page not found» como producto — pasó en
- *    este repositorio el 2026-08-17 y es la razón de que esta función exija un testigo. */
-async function tomar(
+ * ⛔ The assertion goes BEFORE the shot and on the content the state promises. A harness that only
+ *    checks «there is some heading» published a photo of «Page not found» as product — it happened
+ *    in this repository on 2026-08-17 and is the reason this function demands a witness. */
+async function capture(
   page: import('@playwright/test').Page,
-  nombre: string,
-  testigo: RegExp,
+  name: string,
+  witness: RegExp,
 ) {
-  if (!existsSync(DESTINO)) mkdirSync(DESTINO, { recursive: true })
-  const cuerpo = (await page.locator('body').innerText()).slice(0, 20_000)
+  if (!existsSync(DESTINATION)) mkdirSync(DESTINATION, { recursive: true })
+  const body = (await page.locator('body').innerText()).slice(0, 20_000)
   expect(
-    cuerpo,
-    `${nombre}: la pantalla no muestra lo que esta captura afirma (${testigo})`,
-  ).toMatch(testigo)
-  expect(cuerpo, `${nombre}: se fotografió la página de ERROR`).not.toMatch(
+    body,
+    `${name}: the screen does not show what this capture claims (${witness})`,
+  ).toMatch(witness)
+  expect(body, `${name}: the ERROR page was photographed`).not.toMatch(
     /page not found|something went wrong/i,
   )
-  await page.screenshot({ path: path.join(DESTINO, `${nombre}.png`) })
-  // La evidencia NO va junto a las capturas: `docs/launch/assets/` es material publicado y su
-  // README enumera lo que hay. Un `.json` colado ahí sería un fichero que nadie declara.
-  if (!existsSync(EVIDENCIA)) mkdirSync(EVIDENCIA, { recursive: true })
+  await page.screenshot({ path: path.join(DESTINATION, `${name}.png`) })
+  // The evidence does NOT go next to the captures: `docs/launch/assets/` is published material and its
+  // README lists what is there. A `.json` slipped in there would be a file nobody declares.
+  if (!existsSync(EVIDENCE_DIR)) mkdirSync(EVIDENCE_DIR, { recursive: true })
   writeFileSync(
-    path.join(EVIDENCIA, `${nombre}.evidence.json`),
+    path.join(EVIDENCE_DIR, `${name}.evidence.json`),
     JSON.stringify(
       {
-        nombre,
-        testigo: String(testigo),
+        nombre: name,
+        testigo: String(witness),
         viewport: '1440x900',
-        destino: DESTINO,
+        destino: DESTINATION,
       },
       null,
       2,
@@ -120,40 +126,40 @@ test.setTimeout(120_000)
 test.describe.configure({ mode: 'serial' })
 
 test.describe('Launch-copy STATES over real seeded data', () => {
-  // ── Grupo que MUTA el estate. Va al final y en este orden, como el README exige: el motor se
-  //    siembra una vez por corrida, así que lanzar una sesión o activar el kill-switch cambia lo
-  //    que verían las capturas anteriores.
+  // ── Group that MUTATES the estate. It goes last and in this order, as the README demands: the engine is
+  //    seeded once per run, so launching a session or engaging the kill-switch changes what
+  //    the earlier captures would see.
 
   test.skip(
     !demoTenant,
     'DEMO_TENANT not set — run via scripts/launch-state-captures.sh',
   )
 
-  /** ⛔ AQUÍ IBAN `agentops-governance.png` y `agentops-governance-panel.png`, Y SE RETIRARON TRAS
-   *  MIRARLAS. La captura salía correcta y honesta —la tarjeta de una sesión DESCUBIERTA, con
-   *  «Observe only» y el motivo escrito: «Unavailable: no process: Olivares did not launch this
-   *  session»— pero **no es lo que su copy afirma**.
+  /** ⛔ `agentops-governance.png` AND `agentops-governance-panel.png` WERE HERE, AND WERE WITHDRAWN AFTER
+   *  LOOKING AT THEM. The capture came out correct and honest —the card of a DISCOVERED session, with
+   *  «Observe only» and the reason written out: «Unavailable: no process: Olivares did not launch this
+   *  session»— but **it is not what its copy claims**.
    *
-   *  `video-demo-script.md:85` dice que la imagen muestra el panel **«Governance posture»** y
-   *  enumera sus filas: *Inline PEP (tool-calls)*, *Kill switch = «Clear — no active stop»*,
+   *  `video-demo-script.md:85` says the image shows the **«Governance posture»** panel and
+   *  lists its rows: *Inline PEP (tool-calls)*, *Kill switch = «Clear — no active stop»*,
    *  *Human approval*, *Recording = «On — bridged I/O anchored as signed ledger evidence»*,
-   *  *Budget*. Lo que se ve es la pestaña **Details** con «Engine: Not declared · Posture: Not
-   *  declared», y la tarjeta sólo ofrece dos pestañas —Overview y Details—: **una sesión
-   *  descubierta no tiene pestaña de Governance**, y es correcto que no la tenga.
+   *  *Budget*. What is seen is the **Details** tab with «Engine: Not declared · Posture: Not
+   *  declared», and the card only offers two tabs —Overview and Details—: **a discovered
+   *  session has no Governance tab**, and it is correct that it has none.
    *
-   *  ⇒ El panel pertenece a una sesión que Olivares LANZÓ. O sea: estas dos capturas pertenecen al
-   *  grupo que MUTA el estate (crear y lanzar una sesión), no al de las que sólo navegan. El README
-   *  las listaba como «abrir el panel», y abrir no basta.
+   *  ⇒ The panel belongs to a session that Olivares LAUNCHED. That is: these two captures belong to the
+   *  group that MUTATES the estate (create and launch a session), not to the one that only navigates. The README
+   *  listed them as «open the panel», and opening is not enough.
    *
-   *  Publicarlas igualmente habría sido exactamente el placeholder que `reddit-pack.md` prohíbe:
-   *  *«Images must be real, hosted captures — not placeholders»*. Son reales, y aun así no valen,
-   *  porque la regla no es «que sea de verdad» sino «que sostenga lo que su texto afirma».
+   *  Publishing them anyway would have been exactly the placeholder `reddit-pack.md` forbids:
+   *  *«Images must be real, hosted captures — not placeholders»*. They are real, and still no good,
+   *  because the rule is not «be real» but «support what its text claims».
    */
 
-  test('agentops-create — el diálogo de creación con los campos puestos', async ({
+  test('agentops-create — the creation dialog with the fields filled in', async ({
     page,
   }) => {
-    await entrar(page)
+    await signIn(page)
     await page.goto('/agentops')
     // ⛔ THERE ARE TWO «New session» BUTTONS NOW, AND THE GUIDE PHOTOGRAPHS THE PAGE'S.
     //    The work surface carries its own as the empty-state action of its context pane
@@ -171,39 +177,39 @@ test.describe('Launch-copy STATES over real seeded data', () => {
         'xpath=//button[not(ancestor::*[@data-testid="work-surface"])][normalize-space(.)="New session"]',
       )
       .click()
-    // El diálogo se espera por su CONTENIDO, no por un `waitForTimeout`: un sleep fijo fotografía
-    // el spinner en una caja lenta, que es exactamente lo que pasó en el primer intento de este
-    // arnés — el testigo casaba con la miga de pan y la captura salió con el cargador girando.
+    // The dialog is awaited by its CONTENT, not by a `waitForTimeout`: a fixed sleep photographs
+    // the spinner on a slow box, which is exactly what happened on this harness's first attempt
+    // — the witness matched the breadcrumb and the capture came out with the loader spinning.
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 15_000 })
     await page.waitForTimeout(600)
-    await tomar(page, 'agentops-create', /effort|model|workspace/i)
+    await capture(page, 'agentops-create', /effort|model|workspace/i)
   })
 
-  /** El navegador de ficheros de un workspace GOBERNADO — `video-demo-script.md:87`.
+  /** The file browser of a GOVERNED workspace — `video-demo-script.md:87`.
    *
-   * ⚠ REGISTRA UN WORKSPACE SI NO HAY NINGUNO, y por eso va antes del kill-switch y después de las
-   *   que sólo navegan. El estate sembrado trae workspaces de TENANT (los del conmutador de arriba),
-   *   que son otra cosa: éstos son **directorios del host** que una sesión monta, y el navegador de
-   *   ficheros cuelga de ellos. Si el sembrado ya trae uno, no se toca nada.
+   * ⚠ IT REGISTERS A WORKSPACE IF THERE IS NONE, and that is why it goes before the kill-switch and after the
+   *   ones that only navigate. The seeded estate brings TENANT workspaces (the ones in the switcher above),
+   *   which are something else: these are **host directories** that a session mounts, and the file
+   *   browser hangs off them. If the seed already brings one, nothing is touched.
    *
-   * ⛔ La raíz que se registra es el propio árbol del repositorio, en una instancia DESECHABLE
-   *   (`mktemp -d` para los datos): da un árbol de ficheros realista sin inventar contenido, y el
-   *   propio producto dice que la API de ficheros **enjaula** todo acceso a esa raíz.
+   * ⛔ The root that gets registered is the repository tree itself, in a DISPOSABLE instance
+   *   (`mktemp -d` for the data): it gives a realistic file tree without inventing content, and the
+   *   product itself says the files API **jails** all access to that root.
    */
-  test('agentops-workspace — el navegador de ficheros de un workspace', async ({
+  test('agentops-workspace — the file browser of a workspace', async ({
     page,
   }) => {
-    await entrar(page)
+    await signIn(page)
     await page.goto('/agentops')
     await page.getByTestId('sessions-list-menu').click()
     await page.getByRole('menuitem', { name: /^Workspaces$/i }).click()
-    // ⚠ La pestaña NO pinta un encabezado propio: «Workspaces» sólo existe como rótulo de la
-    //    pestaña, así que esperar un `heading` con ese nombre falla aunque el panel esté delante —
-    //    medido, con la captura del fallo. Se espera por el SUBTÍTULO del panel, que además dice lo
-    //    que estos workspaces son y no se confunde con los del conmutador de tenant.
+    // ⚠ The tab does NOT paint a heading of its own: «Workspaces» only exists as the tab
+    //    label, so waiting for a `heading` with that name fails even with the panel in front —
+    //    measured, with the failure capture. It waits for the panel's SUBTITLE, which also says what
+    //    these workspaces are and is not confused with the ones in the tenant switcher.
     await expect(
       page.getByText(/Host directories a session works in/i),
-      'la pestaña Workspaces no abrió su panel',
+      'the Workspaces tab did not open its panel',
     ).toBeVisible({ timeout: 15_000 })
 
     // ⛔ IT REGISTERS ITS OWN ROOT WHENEVER ITS OWN ROOT IS NOT THERE, not only when the
@@ -216,29 +222,29 @@ test.describe('Launch-copy STATES over real seeded data', () => {
     //    So the condition is the presence of THIS test's workspace, and the browser is opened
     //    from ITS row. That is what the constant above already promised: the root is captured
     //    and checked against, rather than assumed to be the only one.
-    const yaRegistrado = await page
+    const alreadyRegistered = await page
       .getByRole('row')
       .filter({ hasText: 'olivares-repo' })
       .count()
-    if (yaRegistrado === 0) {
+    if (alreadyRegistered === 0) {
       await page.getByRole('button', { name: /Register workspace/i }).click()
       await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10_000 })
       const dlg = page.getByRole('dialog')
       await dlg.getByLabel(/^Name$/i).fill('olivares-repo')
-      // ⛔ LA RAÍZ SE CAPTURA EN UNA CONSTANTE Y SE COMPRUEBA CONTRA ELLA. Hasta el 2026-08-18 la
-      //    aserción de más abajo llevaba escrita a mano la ruta del worktree de sesión de quien
-      //    escribió el test, que (1) no coincidía con lo que ESTE test registra —así que comprobaba
-      //    otra cosa— y (2) es una ruta interna con un token de sesión: `lint:export` la reportó
-      //    como fuga y rechazó el push. Derivarla arregla las dos: deja de mentir y deja de filtrar.
+      // ⛔ THE ROOT IS CAPTURED IN A CONSTANT AND CHECKED AGAINST IT. Until 2026-08-18 the
+      //    assertion further down had hand-written the session worktree path of whoever
+      //    wrote the test, which (1) did not match what THIS test registers —so it checked
+      //    something else— and (2) is an internal path with a session token: `lint:export` reported it
+      //    as a leak and rejected the push. Deriving it fixes both: it stops lying and stops leaking.
       await dlg.getByLabel(/Root path/i).fill(wsRoot)
-      // ⚠ El botón del DIÁLOGO se llama «Register»; «Register workspace» es el que lo ABRE. Con el
-      //    nombre largo el `click` esperó los 120 s del test con el formulario relleno delante —
-      //    visto en la captura del fallo, que es más rápido que deducirlo del selector.
-      // El aviso se lee EN EL MOMENTO: un toast dura segundos y para cuando falla una aserción
-      // posterior ya no está, así que el motivo real se pierde y sólo queda un timeout.
-      const avisos: string[] = []
+      // ⚠ The DIALOG's button is named «Register»; «Register workspace» is the one that OPENS it. With the
+      //    long name the `click` waited out the test's 120 s with the filled-in form in front —
+      //    seen in the failure capture, which is faster than deducing it from the selector.
+      // The notice is read AT THE MOMENT: a toast lasts seconds and by the time a later assertion
+      // fails it is gone, so the real reason is lost and only a timeout remains.
+      const notices: string[] = []
       page.on('console', (m) => {
-        if (m.type() === 'error') avisos.push(m.text().slice(0, 200))
+        if (m.type() === 'error') notices.push(m.text().slice(0, 200))
       })
       await dlg.getByRole('button', { name: /^Register$/i }).click()
       const toast = await page
@@ -247,62 +253,60 @@ test.describe('Launch-copy STATES over real seeded data', () => {
         .innerText()
         .catch(() => '')
       await expect(page.getByRole('dialog')).toBeHidden({ timeout: 20_000 })
-      // ⛔ SE COMPRUEBA QUE QUEDÓ REGISTRADO, y no que el diálogo se cerró. Cerrarse es lo que hace
-      //    también cuando la llamada falla, y sin esta aserción el test agotaba sus 120 s esperando
-      //    un botón «Browse files» que no iba a existir — un timeout no dice POR QUÉ. El mensaje
-      //    lleva el cuerpo de la pantalla para que el motivo salga en el fallo.
-      const trasRegistrar = await page.locator('body').innerText()
+      // ⛔ IT CHECKS THAT IT GOT REGISTERED, and not that the dialog closed. Closing is also what it does
+      //    when the call fails, and without this assertion the test burned its 120 s waiting for
+      //    a «Browse files» button that was never going to exist — a timeout does not say WHY. The message
+      //    carries the screen body so the reason shows up in the failure.
+      const afterRegister = await page.locator('body').innerText()
       expect(
-        trasRegistrar,
-        `el workspace no quedó registrado.\n  aviso en pantalla: ${toast || '(ninguno)'}\n` +
-          `  errores de consola: ${avisos.slice(0, 3).join(' | ') || '(ninguno)'}`,
+        afterRegister,
+        `the workspace did not get registered.\n  notice on screen: ${toast || '(none)'}\n` +
+          `  console errors: ${notices.slice(0, 3).join(' | ') || '(none)'}`,
       ).toMatch(/olivares-repo/)
     }
 
-    // ⛔ El testigo NO es «existe el botón Browse files»: es que el navegador haya CARGADO. Un
-    //    botón visible sólo prueba que hay una fila; la captura afirma un árbol de ficheros.
+    // ⛔ The witness is NOT «the Browse files button exists»: it is that the browser has LOADED. A
+    //    visible button only proves there is a row; the capture claims a file tree.
     await page
       .getByRole('row')
       .filter({ hasText: 'olivares-repo' })
       .getByRole('button', { name: /Browse files/i })
       .click()
-    // ⚠ El testigo NO es la palabra «Files»: el panel se titula con el NOMBRE del workspace, no con
-    //    esa etiqueta —visto en la captura del fallo—. Lo que demuestra que el navegador cargó es
-    //    que enseñe la RAÍZ registrada y al menos una entrada del árbol; un título no prueba que
-    //    haya listado nada.
+    // ⚠ The witness is NOT the word «Files»: the panel is titled with the workspace NAME, not with
+    //    that label —seen in the failure capture—. What proves the browser loaded is
+    //    that it shows the registered ROOT and at least one entry of the tree; a title does not prove it
+    //    listed anything.
     await expect(
       page.getByText(wsRoot).first(),
-      'el navegador no muestra la raíz registrada',
+      'the browser does not show the registered root',
     ).toBeVisible({ timeout: 20_000 })
     await expect(
       page.getByText('.github').first(),
-      'el navegador abrió sin listar el árbol',
+      'the browser opened without listing the tree',
     ).toBeVisible({ timeout: 20_000 })
     await page.waitForTimeout(900)
-    await tomar(page, 'agentops-workspace', /olivares-repo/)
+    await capture(page, 'agentops-workspace', /olivares-repo/)
   })
 
-  /** El kill-switch ENGAGED, que es la única del grupo que muta y **no** exige lanzar una sesión.
+  /** The kill-switch ENGAGED, the only one in the group that mutates and does **not** require launching a session.
    *
-   * ⚠ SEPARADA A PROPÓSITO de las otras tres. La nota de abajo las mete a las cuatro en el mismo
-   *   saco —«exigen una sesión que Olivares haya lanzado»— y eso es cierto para el panel de
-   *   gobierno, la E/S en vivo y la sesión operada; **no** para ésta: el paro de emergencia se
-   *   activa a nivel de estate y no necesita que nadie haya lanzado nada.
+   * ⚠ SEPARATED ON PURPOSE from the other three. The note below lumps all four together
+   *   —«they require a session that Olivares launched»— and that is true for the governance
+   *   panel, the live I/O and the operated session; **not** for this one: the emergency stop is
+   *   engaged at estate level and needs nobody to have launched anything.
    *
-   * ⛔ Y por eso el testigo es exigente: `video-demo-script.md:86` afirma **«Kill-switch engaged —
-   *   session frozen»**, que son DOS cosas. Esta captura se guarda sólo si la pantalla sostiene el
-   *   paro activo; si además sostiene lo de la sesión congelada se juzga mirándola, no aquí. El
-   *   arnés no puede decidir si una copy sobre-afirma: puede impedir que se publique una foto que
-   *   no muestra lo que dice.
+   * ⛔ And that is why the witness is demanding: `video-demo-script.md:86` claims **«Kill-switch engaged —
+   *   session frozen»**, which is TWO things. This capture is kept only if the screen supports the
+   *   active stop; whether it also supports the frozen session is judged by looking at it, not here. The
+   *   harness cannot decide whether a copy over-claims: it can prevent a photo that
+   *   does not show what it says from being published.
    *
-   * ⚠ MUTA, y va la última del fichero. El motor se siembra una vez por corrida (`mktemp -d` en el
-   *   lanzador, así que el estate es desechable), pero un paro activo cambia lo que verían las
-   *   capturas anteriores si ésta fuese antes.
+   * ⚠ IT MUTATES, and goes last in the file. The engine is seeded once per run (`mktemp -d` in the
+   *   launcher, so the estate is disposable), but an active stop changes what the earlier
+   *   captures would see if this one went first.
    */
-  test('agentops-killswitch — el paro de emergencia ACTIVO', async ({
-    page,
-  }) => {
-    await entrar(page)
+  test('agentops-killswitch — the emergency stop ENGAGED', async ({ page }) => {
+    await signIn(page)
     await page.goto('/killswitch')
     await expect(
       page.getByRole('heading', { name: /^Kill switch$/ }),
@@ -310,62 +314,51 @@ test.describe('Launch-copy STATES over real seeded data', () => {
       timeout: 15_000,
     })
     await page.getByRole('button', { name: /^Stop all agents$/ }).click()
-    // ⛔ HAY UN DIÁLOGO DE CONFIRMACIÓN, y saltárselo fue el primer defecto de este test: la captura
-    //    salió mostrando «Stop the entire estate?» con Cancel/Engage — el paro NO activado, con la
-    //    página de detrás diciendo todavía «No active stops».
-    const dialogo = page.getByRole('dialog')
-    await expect(dialogo).toBeVisible({ timeout: 10_000 })
-    // El motivo es opcional, pero quien audite la captura la entiende mejor con uno.
-    await dialogo
+    // ⛔ THERE IS A CONFIRMATION DIALOG, and skipping it was this test's first defect: the capture
+    //    came out showing «Stop the entire estate?» with Cancel/Engage — the stop NOT engaged, with the
+    //    page behind it still saying «No active stops».
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible({ timeout: 10_000 })
+    // The reason is optional, but whoever audits the capture understands it better with one.
+    await dialog
       .getByRole('textbox')
       .fill(
         'Launch documentation capture — synthetic demo estate, disposable data dir.',
       )
-    await dialogo.getByRole('button', { name: /^Stop all agents$/ }).click()
+    await dialog.getByRole('button', { name: /^Stop all agents$/ }).click()
     await expect(page.getByRole('dialog')).toBeHidden({ timeout: 20_000 })
 
-    // ⛔⛔ Y EL TESTIGO NO PUEDE SER LA PALABRA «engaged», que es como pasó la primera versión: el
-    //     diálogo la contiene al DESCRIBIR lo que va a ocurrir («Re-enabling requires approval…»).
-    //     Un testigo satisfecho por el texto que EXPLICA el estado, en vez de por el estado, es la
-    //     misma clase de defecto que este arnés existe para no cometer — y aquí lo cometí yo.
+    // ⛔⛔ AND THE WITNESS CANNOT BE THE WORD «engaged», which is how the first version passed: the
+    //     dialog contains it while DESCRIBING what is about to happen («Re-enabling requires approval…»).
+    //     A witness satisfied by the text that EXPLAINS the state, instead of by the state, is the
+    //     same class of defect this harness exists not to commit — and here I committed it.
     //
-    //     La evidencia va en las DOS direcciones: la frase de sano tiene que DESAPARECER y la fila
-    //     del paro persistido tiene que APARECER. Una sola de las dos la satisface una pantalla a
-    //     medio cargar.
+    //     The evidence goes in BOTH directions: the healthy phrase has to DISAPPEAR and the row
+    //     of the persisted stop has to APPEAR. Only one of the two is satisfied by a half-loaded
+    //     screen.
     await expect(
       page.getByText(/no active stops/i),
-      'la página sigue diciendo «No active stops»: el paro no llegó a activarse',
+      'the page still says «No active stops»: the stop never got engaged',
     ).toBeHidden({ timeout: 20_000 })
     await expect(
       page.getByText(/estate-wide/i).first(),
-      'no aparece la fila del paro persistido con su ámbito',
+      'the row of the persisted stop with its scope does not appear',
     ).toBeVisible({ timeout: 20_000 })
     await page.waitForTimeout(800)
-    const cuerpoKS = await page.locator('body').innerText()
+    const ksBody = await page.locator('body').innerText()
     expect(
-      cuerpoKS,
-      'el cuerpo aún contiene «No active stops» al disparar',
+      ksBody,
+      'the body still contains «No active stops» at capture time',
     ).not.toMatch(/no active stops/i)
-    await tomar(page, 'agentops-killswitch', /estate-wide/i)
+    await capture(page, 'agentops-killswitch', /estate-wide/i)
   })
 
-  /** ⛔ EL GRUPO QUE MUTA NO ENTRA EN ESTE ARNÉS TODAVÍA, y lo que sigue es lo MEDIDO, no lo
-   *  supuesto (2026-08-18).
-   *
-   *  Se intentó: abrir **New session**, rellenar el nombre y pulsar **Create & launch**. El diálogo
-   *  se cerró y la vista volvió a la lista — y ahí se acabó lo que puedo afirmar. Tras el clic, la
-   *  tabla contó **0 filas** (antes había 7), «demo-launch» no aparecía, el único aviso decía
-   *  «Loaded», y una espera posterior **agotó los 120 s del test con la página cerrada**.
-   *
-   *  ⚠ Lo que NO sé, y por eso no lo escribo como causa: si el motor llegó a arrancar un proceso
-   *  `claude` de verdad. `claude` **sí está** en el PATH de esta caja
-   *  (`/home/claude/.local/bin/claude`), así que es posible; el `trap` del lanzador mató el motor al
-   *  salir y no quedó ningún proceso suelto, comprobado.
-   *
-   *  ⇒ La consecuencia sí es clara: las cuatro capturas que faltan —el panel de gobierno de una
-   *  sesión LANZADA, la E/S en vivo, la sesión operada y el kill-switch ENGAGED— **exigen una sesión
-   *  que Olivares haya lanzado**, y lanzarla desde un arnés de capturas significa **arrancar un
-   *  agente real**. Eso no es un paso más: es una decisión con coste y efectos secundarios, y no la
-   *  tomo yo dentro de un guion que sólo debía fotografiar.
+  /**
+   * The launch journey is not part of this screenshot harness. In the observed
+   * run, Create & launch closed the dialog, but the session did not appear and
+   * the test timed out. The provider CLI was available on PATH, so the run did
+   * not establish whether it started. The launcher stopped the engine on exit.
+   * Capturing a running session requires a separate journey that explicitly
+   * starts an agent and accounts for provider usage and cleanup.
    */
 })

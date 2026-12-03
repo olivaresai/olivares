@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -141,17 +143,24 @@ func readCedarMutationInputs(ctx context.Context, sc store.Scope) (cedarMutation
 }
 
 func compileProspectiveCedar(authored string, inputs cedarMutationInputs) error {
-	if _, err := compileGrantSet(mergeCedarSources(mergeCedarSources(authored, inputs.managedForEvaluation), inputs.adopted)); err != nil {
-		return validationError("cedar policy would not compile in the active authored+managed+adopted union: " + err.Error())
+	_, err := prospectiveCedarSet(authored, inputs)
+	return err
+}
+
+// prospectiveCedarSet compiles the authored+managed+adopted union a mutation would enforce.
+func prospectiveCedarSet(authored string, inputs cedarMutationInputs) (*grantSet, error) {
+	set, err := compileGrantSet(mergeCedarSources(mergeCedarSources(authored, inputs.managedForEvaluation), inputs.adopted))
+	if err != nil {
+		return nil, validationError("cedar policy would not compile in the active authored+managed+adopted union: " + err.Error())
 	}
-	return nil
+	return set, nil
 }
 
 // cedarExpectedState constructs the durable identity a Cedar writer committed. The
 // compiled grantSet itself is intentionally absent: runtime comparison needs the exact
 // authority inputs (generation, selection, union digest and full freshness tuple), not a
 // mutable/textual approximation.
-func (m *Module) cedarExpectedState(
+func (m *Module) cedarExpectedState( //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 	authored string,
 	authoredRevision int64,
 	inputs cedarMutationInputs,
@@ -188,20 +197,20 @@ func sameCedarAuthorityState(left, right scopedTenantState) bool {
 		left.available == right.available && left.freshnessValid == right.freshnessValid
 }
 
-type cedarLiveState string
+type cedarLiveState string //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 
 const (
-	cedarLiveApplied     cedarLiveState = "applied"
-	cedarLiveNewer       cedarLiveState = "newer"
-	cedarLiveUnavailable cedarLiveState = "unavailable"
-	cedarLiveMismatch    cedarLiveState = "mismatch"
-	cedarLiveReloadError cedarLiveState = "reload_error"
+	cedarLiveApplied     cedarLiveState = "applied"      //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
+	cedarLiveNewer       cedarLiveState = "newer"        //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
+	cedarLiveUnavailable cedarLiveState = "unavailable"  //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
+	cedarLiveMismatch    cedarLiveState = "mismatch"     //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
+	cedarLiveReloadError cedarLiveState = "reload_error" //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 )
 
 // deferredCedarLiveState turns a failed confirmation into the closed audit/status
 // vocabulary. The error itself remains only a local log field: it is not durable
 // authorization evidence and is never copied into audit metadata.
-func deferredCedarLiveState(outcome cedarLiveState, cause error) cedarLiveState {
+func deferredCedarLiveState(outcome cedarLiveState, cause error) cedarLiveState { //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 	if cause != nil {
 		return cedarLiveReloadError
 	}
@@ -231,7 +240,7 @@ func sameCedarRuntimeCapture(
 // the runtime operation token stayed unchanged and BOTH captures exactly match the
 // committed state. `reload == nil` is insufficient: another writer may commit/reload G+1
 // between any two steps, and returning applied for G would be a fabricated claim.
-func (m *Module) confirmCommittedCedarLive(
+func (m *Module) confirmCommittedCedarLive( //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 	ctx context.Context,
 	tenant model.TenantID,
 	expected scopedTenantState,
@@ -398,6 +407,16 @@ type pdpEngineSourceBody struct {
 	Engine string `json:"engine"`
 	Source string `json:"source"`
 	Note   string `json:"note,omitempty"`
+	// Tests, when present, replaces the tenant's stored policy tests (Cedar publish only).
+	Tests *[]pdpPolicyTest `json:"tests,omitempty"`
+}
+
+// pdpPolicyTest is one expectation an administrator writes about the policy: this
+// request is allowed, or denied. A publish that breaks one is refused with its name.
+type pdpPolicyTest struct {
+	Name    string            `json:"name"`
+	Request pdpExampleRequest `json:"request"`
+	Expect  string            `json:"expect"` // allow | deny
 }
 
 type pdpRequestBody struct {
@@ -415,6 +434,9 @@ type pdpExampleRequest struct {
 	Principal struct {
 		Kind string `json:"kind"`
 		ID   string `json:"id,omitempty"`
+		// Person, when present, tests as that person (user id or email): the engine uses
+		// their stored role and groups in this tenant instead of an anonymous example.
+		Person string `json:"person,omitempty"`
 	} `json:"principal"`
 	Permission string `json:"permission"`
 	Tenant     string `json:"tenant,omitempty"`
@@ -565,6 +587,8 @@ type pdpActivePolicy struct {
 	Managed     pdpActiveSurface `json:"managed"`
 	Adopted     pdpActiveSurface `json:"adopted"`
 	UnionSHA256 string           `json:"union_sha256,omitempty"`
+	// Tests are the administrator's stored policy tests every Cedar publish must keep.
+	Tests []pdpPolicyTest `json:"tests,omitempty"`
 	// LiveActivation is applied|deferred|not_applicable|no_policy — the publish
 	// vocabulary plus no_policy, which only a READ can be in (a publish always has
 	// a revision). It is the SAME vocabulary the
@@ -625,13 +649,26 @@ func buildAuthRequest(in pdpExampleRequest, fallback model.TenantID) auth.Reques
 	}
 }
 
+// readPolicyTests returns the tenant's stored policy tests and their stored form.
+func readPolicyTests(ctx context.Context, sc store.Scope) ([]pdpPolicyTest, string, error) {
+	content, _, found, err := latestActiveSelection(ctx, sc, surfaceCedarTests)
+	if err != nil || !found {
+		return nil, "", err
+	}
+	var tests []pdpPolicyTest
+	if err := json.Unmarshal([]byte(content), &tests); err != nil {
+		return nil, "", fmt.Errorf("governance: stored policy tests: %w", err)
+	}
+	return tests, content, nil
+}
+
 // --- handlers ----------------------------------------------------------------
 
 // handlePdpValidate compiles a source WITHOUT loading it into the live evaluator. For
 // Cedar it reuses NewCedarEvaluator (which fails LOUD on invalid source); for OPA it
 // runs a structural Rego pre-check (authoritative compilation is the OPA sidecar's).
 // It NEVER publishes.
-func (m *Module) handlePdpValidate(w http.ResponseWriter, r *http.Request, _ api.ModuleContext) {
+func (m *Module) handlePdpValidate(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var in pdpEngineSourceBody
 	if !decodeJSON(w, r, &in) {
 		return
@@ -640,6 +677,19 @@ func (m *Module) handlePdpValidate(w http.ResponseWriter, r *http.Request, _ api
 	if !ok {
 		writeJSON(w, http.StatusBadRequest, errorBody("engine must be cedar or opa"))
 		return
+	}
+	if engine == surfaceCedar {
+		resolved, err := m.resolveGroupNames(r.Context(), mc.Tenant, in.Source)
+		var refusal groupNameRefusal
+		if errors.As(err, &refusal) && refusal.status == http.StatusBadRequest {
+			writeJSON(w, http.StatusOK, pdpValidateResult{Diagnostics: []pdpDiag{{Message: refusal.message, Severity: "error"}}})
+			return
+		}
+		if err != nil {
+			writeGroupNameError(w, err)
+			return
+		}
+		in.Source = resolved
 	}
 	diags := compileDiagnostics(engine, in.Source)
 	// Same predicate the publish gate applies (handlePdpPublish): warnings do not
@@ -724,7 +774,23 @@ func (m *Module) pdpEvaluateCandidate(w http.ResponseWriter, r *http.Request, mc
 		writeJSON(w, http.StatusBadRequest, errorBody("engine must be cedar or opa"))
 		return
 	}
+	if engine == surfaceCedar {
+		resolved, err := m.resolveGroupNames(r.Context(), mc.Tenant, in.Source)
+		if err != nil {
+			writeGroupNameError(w, err)
+			return
+		}
+		in.Source = resolved
+	}
 	req := buildAuthRequest(in.Request, mc.Tenant)
+	if person := strings.TrimSpace(in.Request.Principal.Person); person != "" {
+		subject, err := m.policyTestPerson(r.Context(), mc, person)
+		if err != nil {
+			writePolicyTestPersonError(w, err)
+			return
+		}
+		req.Principal, req.Tenant = subject, mc.Tenant
+	}
 	if engine == surfaceOPA {
 		// The authored Rego is not deployed to the sidecar, so a CANDIDATE cannot be
 		// evaluated in-process. Be honest: the PDP layer imposes no restriction here
@@ -761,6 +827,62 @@ func (m *Module) pdpEvaluateCandidate(w http.ResponseWriter, r *http.Request, mc
 			{Rule: "operator forbid rules (restriction)", Effect: "forbid", Matched: effect == auth.EffectForbid},
 		},
 	})
+}
+
+// policyTestPersonRefusal is why a policy test cannot run as the person it names.
+type policyTestPersonRefusal struct {
+	status  int
+	message string
+}
+
+func (e policyTestPersonRefusal) Error() string { return e.message }
+
+// mayNamePolicyTestPeople reports whether the caller may see the person a stored policy
+// test names: the standing policyTestPerson requires to test as one.
+func mayNamePolicyTestPeople(ctx context.Context, mc api.ModuleContext) bool {
+	if !mc.Admits(ctx, permPolicyAdmin, auth.ResourceFor(permPolicyAdmin)) {
+		return false
+	}
+	_, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant)
+	return !confined
+}
+
+// policyTestPerson builds the principal of a named person from the store, exactly as
+// their login would (roles and gated groups, the store's only notion of them). It
+// discloses that person's standing, so it takes the policy administrator's permission
+// and refuses a workspace-confined administrator, like the effective-rights read. A
+// person the store does not know and one with no membership here answer alike; a
+// platform superadmin with no membership here is such a person, so the test never tells
+// a tenant's administrator that an address belongs to a superadmin.
+func (m *Module) policyTestPerson(ctx context.Context, mc api.ModuleContext, ref string) (auth.Principal, error) {
+	if !mc.Admits(ctx, permPolicyAdmin, auth.ResourceFor(permPolicyAdmin)) {
+		return auth.Principal{}, policyTestPersonRefusal{http.StatusForbidden, "testing a policy as a named person requires policy administration"}
+	}
+	if _, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant); confined {
+		return auth.Principal{}, policyTestPersonRefusal{http.StatusForbidden, "testing a policy as a named person spans the whole tenant"}
+	}
+	if m.approvalAuthenticator == nil {
+		return auth.Principal{}, policyTestPersonRefusal{http.StatusServiceUnavailable, "this deployment cannot look up people for a policy test"}
+	}
+	subject, found, err := m.approvalAuthenticator.PrincipalForUser(ctx, ref, auth.AAL1)
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	if !found || !subject.IsMember(mc.Tenant) {
+		return auth.Principal{}, policyTestPersonRefusal{http.StatusNotFound, "no such person in this organization"}
+	}
+	return subject, nil
+}
+
+// writePolicyTestPersonError answers a refusal with its status and any other failure
+// as a store error.
+func writePolicyTestPersonError(w http.ResponseWriter, err error) {
+	var refusal policyTestPersonRefusal
+	if errors.As(err, &refusal) {
+		writeJSON(w, refusal.status, errorBody(refusal.message))
+		return
+	}
+	writeStoreError(w, err)
 }
 
 // grantEffectReason frames a dry-run grant decision in the three-valued terms so
@@ -933,11 +1055,19 @@ func (m *Module) handlePdpActive(w http.ResponseWriter, r *http.Request, mc api.
 			out.Adopted = pdpActiveSurface{Present: true, Revision: selection.adopted, SHA256: contentDigest(cedarSnapshot.adopted)}
 		}
 		out.UnionSHA256 = cedarSnapshot.state.unionDigest
-		return nil
+		out.Tests, _, e = readPolicyTests(r.Context(), sc)
+		return e
 	})
 	if err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	// This is a read-tier route: a test keeps its request and expectation, and the
+	// person it names stays with whoever may test as that person.
+	if !mayNamePolicyTestPeople(r.Context(), mc) {
+		for i := range out.Tests {
+			out.Tests[i].Request.Principal.Person = ""
+		}
 	}
 	var liveAfter scopedTenantState
 	var liveAfterLoaded bool
@@ -1122,10 +1252,10 @@ func (m *Module) handlePdpTests(w http.ResponseWriter, r *http.Request, mc api.M
 // deferredActivationNote states only the measured fact: the exact committed Cedar
 // snapshot is not confirmed on this process. It deliberately does NOT claim a previous
 // policy is enforcing — an unavailable sentinel or a newer generation makes that unknown.
-const deferredActivationNote = "committed and selected in the store, but this process did not confirm the exact committed Cedar snapshot as live. The runtime state is recorded as deferred; there is no HTTP endpoint that reloads the PDP on demand."
+const deferredActivationNote = "committed and selected in the store, but this process did not confirm the exact committed Cedar snapshot as live. The runtime state is recorded as deferred; there is no HTTP endpoint that reloads the PDP on demand." //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 
 // reloadGrants swaps the live grant engine, honoring the test seam.
-func (m *Module) reloadGrants(ctx context.Context, tenant model.TenantID) error {
+func (m *Module) reloadGrants(ctx context.Context, tenant model.TenantID) error { //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 	if m.reloadGrantsFn != nil {
 		return m.reloadGrantsFn(ctx, tenant)
 	}
@@ -1136,7 +1266,7 @@ func (m *Module) reloadGrants(ctx context.Context, tenant model.TenantID) error 
 // a condition of `applied`: reload happens only after the authority transaction commits.
 // Its closed state enum records why the exact committed snapshot was not confirmed without
 // treating an error string or an assumed previous policy as authorization evidence.
-func (m *Module) auditActivationDeferred(
+func (m *Module) auditActivationDeferred( //nolint:unused // reached only from modules/governance/pdp_disable.go (//go:build enterprise)
 	ctx context.Context,
 	mc api.ModuleContext,
 	engine string,

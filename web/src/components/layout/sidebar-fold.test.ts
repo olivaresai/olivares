@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,9 +22,13 @@ describe('filter folding', () => {
   })
 
   it('makes Latin diacritics optional — the reason it exists', () => {
+    // language-data-begin: accented samples the diacritic folding is tested with
     expect(fold('Sesión')).toBe('sesion')
+    // language-data-end
     expect(fold('Prüfung')).toBe('prufung')
+    // language-data-begin: accented samples the diacritic folding is tested with
     expect(fold('Identités')).toBe('identites')
+    // language-data-end
     expect(fold('Zustände')).toBe('zustande')
   })
 
@@ -48,7 +52,9 @@ describe('filter folding', () => {
   })
 
   it('is idempotent, so a folded needle still matches a folded haystack', () => {
+    // language-data-begin: accented samples the diacritic folding is tested with
     for (const s of ['Sesión', 'Задачи', 'が', '智能体', 'Prüfung'])
+      // language-data-end
       expect(fold(fold(s))).toBe(fold(s))
   })
 
@@ -63,7 +69,9 @@ describe('filter folding', () => {
       'Sitzungen',
       'Identitäten',
       'Zustände', // de
+      // language-data-begin: accented samples the diacritic folding is tested with
       'Identités',
+      // language-data-end
       'Modèles',
       'Règles',
       'Tâches', // fr

@@ -1,17 +1,21 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // The session-start line is the first thing a session thread shows. It named itself in
 // English in every console language ("Session started · claude-opus-5 · 4 tools", FILM3
 // review 2026-10-16), because the frame mapper built the sentence. The mapper now keeps
 // the facts (model, tool count) and the sentence comes from the sessions catalog.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import i18n, { LANGUAGE_CODES } from '@/lib/i18n'
 import './i18n'
 import { mapConversationFrames } from './conversation-frames'
 import { systemText } from './conversation-text'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const init = (tools: string[]) =>
   JSON.stringify({
@@ -48,6 +52,20 @@ describe('session-start line', () => {
     },
   )
 
+  // dev row 7.5a: the start of a session on this server's network says so.
+  it("says this server's network where the session's launch has it, and only there", () => {
+    const [item] = mapConversationFrames([init(['Bash'])])
+    const en = i18n.getFixedT('en')
+    expect(systemText(en, item!, undefined, undefined, true)).toBe(
+      "Session started · Claude Opus 5 · 1 tool · Network: this server's network",
+    )
+    expect(systemText(en, item!)).not.toContain('Network')
+    const frenchNetwork = 'Réseau : le réseau de ce serveur' // language-data: the French catalog's sentence under test
+    expect(
+      systemText(i18n.getFixedT('fr'), item!, undefined, undefined, true),
+    ).toContain(frenchNetwork)
+  })
+
   it('says nothing about tools when the frame lists none', () => {
     const withTools = startLine('de', ['Bash', 'Read'])
     expect(withTools.split(' · ')).toHaveLength(3)
@@ -74,7 +92,8 @@ describe('the limit that stopped the turn', () => {
       utilization: 0.93,
       resetsAt,
     })
-    const time = new Date(resetsAt * 1000).toLocaleString(undefined, {
+    const time = new Date(resetsAt * 1000).toLocaleString('en', {
+      hourCycle: 'h23',
       weekday: 'short',
       hour: '2-digit',
       minute: '2-digit',
@@ -82,6 +101,34 @@ describe('the limit that stopped the turn', () => {
     expect(systemText(i18n.getFixedT('en'), item, now)).toBe(
       `Claude Code reached its weekly limit (93% used); it resets ${time}`,
     )
+  })
+
+  it('uses the chosen language for the reset weekday', async () => {
+    const resetsAt = Date.parse('2026-10-26T03:00:00Z') / 1000
+    // A language switch fetches that language's auth dictionary, which this test does
+    // not use. It answers empty, so the test reads nothing from the tree
+    // (src/test/disk-reads.ts).
+    const online = globalThis.fetch
+    const dictionaries = vi.spyOn(globalThis, 'fetch')
+    dictionaries.mockImplementation((input, init) => {
+      if (!/\/(i18n|locales)\//.test(String(input))) return online(input, init)
+      return Promise.resolve(new Response('{}'))
+    })
+    try {
+      await i18n.changeLanguage('ja')
+      const time = new Intl.DateTimeFormat('ja', {
+        weekday: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).format(new Date(resetsAt * 1000))
+      expect(
+        systemText(i18n.getFixedT('en'), stop({ resetsAt }), now),
+      ).toContain(time)
+    } finally {
+      await i18n.changeLanguage('en')
+      dictionaries.mockRestore()
+    }
   })
 
   it('says only the time when it resets today, and nothing it does not know', () => {
@@ -97,10 +144,15 @@ describe('the limit that stopped the turn', () => {
     // Today, wherever the test runs, is the time alone; another day adds the weekday.
     expect(line).toContain(
       today.toLocaleString(
-        undefined,
+        'en',
         sameDay
-          ? { hour: '2-digit', minute: '2-digit' }
-          : { weekday: 'short', hour: '2-digit', minute: '2-digit' },
+          ? { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }
+          : {
+              hourCycle: 'h23',
+              weekday: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            },
       ),
     )
     expect(systemText(i18n.getFixedT('en'), stop({}), now)).toBe(

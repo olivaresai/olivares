@@ -8,10 +8,6 @@
   "graph": {
     "empty": "暂无可显示的关系",
     "emptyHint": "尚无内容匹配当前筛选条件。",
-    "mobileTitle": "图谱需要更宽的屏幕",
-    "mobileHint": "请在更大的显示屏上打开此视图以使用交互式映射。",
-    "fit": "适应视图",
-    "minimap": "缩略图",
     "controls": {
       "zoomIn": "放大",
       "zoomOut": "缩小",
@@ -41,8 +37,7 @@
   },
   "names": {
     "untitledSession": "未命名会话",
-    "unknownUser": "未知用户",
-    "unknownWorkspace": "未知工作区"
+    "unknownUser": "未知用户"
   },
   "openInEditor": "在 {{editor}} 中打开",
   "headDiff": {
@@ -53,5 +48,21 @@
     "same": "与 HEAD 没有差异。",
     "view": "视图",
     "unavailable": "无法与 HEAD 比较。"
+  },
+  "diff": {
+    "layout": "差异视图",
+    "unified": "统一",
+    "split": "并排",
+    "wrap": "自动换行",
+    "whitespace": "忽略空白更改",
+    "maximize": "最大化",
+    "restore": "恢复大小",
+    "reviewed": "已审阅",
+    "reviewedFull": "已审阅标记过多，无法保存。请先取消一个再标记其他文件。",
+    "working": "工作树",
+    "branch": "分支"
+  },
+  "folders": {
+    "distinct": "{{folder}}（{{detail}}）"
   }
 }

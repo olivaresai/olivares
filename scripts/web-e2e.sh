@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -166,24 +166,24 @@ boot_engine() {
   boot_engine_at "$BIN" "$1" "$2" "$PIDFILE"
 }
 
-# ⛔ ESPECIFICACIONES QUE PERTENECEN A OTRO RUNNER. No se excluyen por gusto: se ejecutaban aqui y
-# se saltaban enteras por falta de `DEMO_TENANT`, que este guion no siembra. Resultado medido el
-# 2026-08-19: «7 passed, 124 skipped» con rc=0 — un verde sobre el 5 % de lo que el recuento
-# sugiere, y el 95 % restante saltado por pertenecer a otro flujo, no por estar cubierto.
+# ⛔ SPECS THAT BELONG TO ANOTHER RUNNER. They are not excluded on a whim: they used to run here and
+# were skipped wholesale for lack of `DEMO_TENANT`, which this script does not seed. Measured on
+# 2026-08-19: «7 passed, 124 skipped» with rc=0 — a green over 5 % of what the count
+# suggests, with the other 95 % skipped because it belongs to another flow, not because it is covered.
 #
-# El numero no era falso; era ILEGIBLE, que en un veredicto es igual de malo.
+# The number was not false; it was UNREADABLE, which in a verdict is just as bad.
 #
-# Y la lista NO puede pudrirse en silencio: si una de estas deja de existir, este guion PARA. Una
-# exclusion que nombra un fichero inexistente excluye nada y nadie se entera.
-OTROS_RUNNERS=(
+# And the list must NOT rot silently: if one of these stops existing, this script STOPS. An
+# exclusion that names a nonexistent file excludes nothing and nobody notices.
+OTHER_RUNNERS=(
   "e2e/console-first-use.spec.ts" # scripts/console-first-use.sh — fresh engine and tool double
-  "e2e/console-func-l4.spec.ts" # scripts/web-e2e-demo.sh — estate demo + lote funcional vivo
-  "e2e/demo-graph.spec.ts"      # scripts/web-e2e-demo.sh — grafo y deriva sobre estate demo
-  "e2e/docs-captures.spec.ts"   # scripts/docs-captures.sh — siembra el estate y captura
-  "e2e/launch-states.spec.ts"   # scripts/launch-state-captures.sh — MUTA el estate, va al final
-  "e2e/console-keyboard-actions.spec.ts" # scripts/web-e2e-demo.sh — acciones de teclado sobre estate demo
+  "e2e/console-func-l4.spec.ts" # scripts/web-e2e-demo.sh — demo estate + live functional batch
+  "e2e/demo-graph.spec.ts"      # scripts/web-e2e-demo.sh — graph and drift on the demo estate
+  "e2e/docs-captures.spec.ts"   # scripts/docs-captures.sh — seeds the estate and captures
+  "e2e/launch-states.spec.ts"   # scripts/launch-state-captures.sh — MUTATES the estate, goes last
+  "e2e/console-keyboard-actions.spec.ts" # scripts/web-e2e-demo.sh — keyboard actions on the demo estate
 )
-for _o in "${OTROS_RUNNERS[@]}"; do
+for _o in "${OTHER_RUNNERS[@]}"; do
   [ -f "$ROOT/web/$_o" ] || { echo "web-e2e: COULD NOT LOOK: the exclusion names $_o, which does not exist" >&2; exit 2; }
 done
 
@@ -191,7 +191,7 @@ done
 FIRSTBOOT=()
 while IFS= read -r spec; do
   [ -z "${E2E_FIRSTBOOT_SPEC:-}" ] || [ "$spec" = "$E2E_FIRSTBOOT_SPEC" ] || continue
-  for other in "${OTROS_RUNNERS[@]}"; do [ "$spec" = "$other" ] && continue 2; done
+  for other in "${OTHER_RUNNERS[@]}"; do [ "$spec" = "$other" ] && continue 2; done
   FIRSTBOOT+=("$spec")
 done < <(cd "$ROOT/web" && grep -lE "locator\('#token'\)" e2e/*.spec.ts 2>/dev/null | sort)
 
@@ -206,19 +206,29 @@ SHARED=()
 while IFS= read -r spec; do
   keep=1
   for fb in "${FIRSTBOOT[@]}"; do [ "$spec" = "$fb" ] && keep=0; done
-  for ot in "${OTROS_RUNNERS[@]}"; do [ "$spec" = "$ot" ] && keep=0; done
+  for ot in "${OTHER_RUNNERS[@]}"; do [ "$spec" = "$ot" ] && keep=0; done
   [ "$keep" -eq 1 ] && SHARED+=("$spec")
 done < <(cd "$ROOT/web" && ls e2e/*.spec.ts | sort)
-echo "==> ${#OTROS_RUNNERS[@]} spec(s) excluded because they have their own runner: ${OTROS_RUNNERS[*]}"
+echo "==> ${#OTHER_RUNNERS[@]} spec(s) excluded because they have their own runner: ${OTHER_RUNNERS[*]}"
 
 echo "==> ${#FIRSTBOOT[@]} first-boot spec(s), each on its own virgin engine; ${#SHARED[@]} shared"
 cd "$ROOT/web"
 rc=0
 next_port="$PORT"
 
+# A first-boot spec that signs a person's own account in through the vendor's login asks for
+# the vendor stand-in with the line «e2e-engine: vendor-login-standin»: its engine runs
+# web/e2e/fixtures/vendor-login-standin.sh in Claude Code's place, the one seam, and everything
+# else stays the engine's own.
+STANDIN="$ROOT/web/e2e/fixtures/vendor-login-standin.sh"
 for spec in "${FIRSTBOOT[@]}"; do
   echo "==> [$spec] booting a virgin engine on 127.0.0.1:$next_port"
-  token="$(boot_engine "$next_port" "$WORK/$(basename "$spec" .spec.ts)")"
+  if grep -q 'e2e-engine: vendor-login-standin' "$spec"; then
+    [ -x "$STANDIN" ] || { echo "web-e2e: COULD NOT LOOK: $spec asks for the vendor stand-in and $STANDIN is not executable" >&2; exit 2; }
+    token="$(OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$STANDIN" boot_engine "$next_port" "$WORK/$(basename "$spec" .spec.ts)")"
+  else
+    token="$(boot_engine "$next_port" "$WORK/$(basename "$spec" .spec.ts)")"
+  fi
   PLAYWRIGHT_BASE_URL="http://127.0.0.1:$next_port" PLAYWRIGHT_SETUP_TOKEN="$token" \
     pnpm exec playwright test "$spec" || rc=1
   next_port="$((next_port + 2))"

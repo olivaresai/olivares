@@ -1,4 +1,4 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Integrate Grok Build with Olivares AI
@@ -19,21 +19,21 @@ Preventive tool control uses `olivares grok-hook` and a separate local PEP.
 - Olivares AI and Grok Build installed on the same host, or the Grok configuration paths mounted
   read-only on the connector host.
 - The UUID of the tenant to which the posture will be attributed.
-- Permission for the Olivares service account to read `~/.grok/config.toml`,
+- Permission for the Olivares AI service account to read `~/.grok/config.toml`,
   `/etc/grok/requirements.toml`, `~/.grok/disabled-hooks`, and, when configured, the compatible
   `managed-settings.json`.
 - A superadmin account with AAL3 elevation if the source is created from the console.
 
 Do not enter an xAI key for this source. It has no secret field and makes no inference API calls.
 
-1. Open **Control console** (`/console`) and select the **Connectors** tab.
-2. Add a source of type `grok` with the name `grok-demo`—or a stable host name—the tenant, a batch
+1. Open **Administration** (`/console`) and select the **Connectors** tab.
+2. Add a source of type `grok` with the name `grok-demo`, or a stable host name, the tenant, a batch
    interval, and enabled status. `60` seconds provides visible posture changes during a pilot
    without turning local file reads into a continuous loop.
 3. Save the source, select **Test**, and reload the roster. The row confirms the roster entry; the
    first subsequent `Gather` is what reads the files and emits findings.
 
-[CAPTURA: creation of `grok-demo` in Control console > Connectors, with type `grok`, interval 60, local paths, and enabled status; light and dark variants of the seeded estate.]
+[CAPTURA: creation of `grok-demo` in Administration > Connectors, with type `grok`, interval 60, local paths, and enabled status; light and dark variants of the seeded estate.]
 
 ## Configure Grok Build
 
@@ -62,13 +62,13 @@ command-line options and the environment can affect the configuration, whereas
 `requirements.toml` is the constraining layer.
 
 To restrict MCP, declare in `requirements.toml` only the
-`[mcp_servers.<nombre-aprobado>]` tables that the fleet may use. Olivares inventories the names,
+`[mcp_servers.<nombre-aprobado>]` tables that the fleet may use. Olivares AI inventories the names,
 not the commands, URLs, or credentials in those tables. A missing file, an unreadable file, and a
 present file without `[mcp_servers]` produce different states; “not measured” is never displayed
 as “none.”
 
 Grok can also read `/etc/claude-code/managed-settings.json` for compatibility. Set
-`managed_settings_path` only when Olivares should measure that surface. Do not reuse a Claude hook
+`managed_settings_path` only when Olivares AI should measure that surface. Do not reuse a Claude hook
 without verification: Grok payloads use `camelCase` keys and `snake_case` events, and require
 `olivares grok-hook`.
 
@@ -76,7 +76,7 @@ without verification: Grok payloads use `camelCase` keys and `snake_case` events
 
 Install `olivares grok-hook` through the native discovery mechanism of the deployed Grok version:
 either a settings JSON file from which Grok consumes the `hooks` key, or a `*.json` file in a hook
-directory such as `~/.grok/hooks/`. Grok loads these files by name. Olivares does not define the
+directory such as `~/.grok/hooks/`. Grok loads these files by name. Olivares AI does not define the
 complete authoring wrapper, and this tree does not retain it; use the schema for the installed
 version and set the command exactly to:
 
@@ -85,7 +85,7 @@ olivares grok-hook
 ```
 
 The PEP is mounted when `OLIVARES_GROK_HOOK_PEP_CONFIG` points to a valid configuration as
-Olivares starts:
+Olivares AI starts:
 
 ```json
 {
@@ -209,11 +209,11 @@ The exit code is `2`, which Grok interprets as a veto for `pre_tool_use`. For ot
 denial is recorded but cannot prevent the action; the client reports this on stderr instead of
 claiming enforcement.
 
-## Control console
+## Console
 
 | Location | What it shows | Operational limitation |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | `grok` roster, configured paths, interval, mode, and Test/Save/Reload actions. | The test opens and closes the connector; it does not read the TOML files. |
+| **Administration > Connectors** (`/console`) | `grok` roster, configured paths, interval, mode, and Test/Save/Reload actions. | The test opens and closes the connector; it does not read the TOML files. |
 | **Health > Connectors** (`/health`) | Source status, message, trend, and latest poll. | Process health does not prove that a missing file is governed. |
 | **Observability > Ingestion** (`/observability`) | Findings emitted by `olivares.grok`, first/last record, and, when enabled, aggregate OTLP activity. | Process-wide counters since startup; they reset and are not tenant-specific. |
 | **Security** (`/security`) | Observed and enforced sandbox profile, MCP names, requirement presence/validity, managed-settings compatibility, and disabled hook names. | “Unreadable” remains unknown rather than becoming absent. |
@@ -231,11 +231,11 @@ the OTLP receiver discards content.
   host. Absence becomes an actionable finding, not a green default.
 - **MCP control:** Compare user-declared names with those fixed by the administrator. The
   `GROK_CONFIG` variable cannot add sensitive tables such as MCP, authentication, or egress; that
-  protection comes from Grok, and Olivares reports it without duplicating it.
+  protection comes from Grok, and Olivares AI reports it without duplicating it.
 - **Hook canary:** Start with a harmless tool and confirm the event, decision, and effect. Then
   monitor `disabled-hooks` continuously because the control can disappear by name.
 - **Shared endpoints:** Configure absolute paths to the actual `HOME` of the account that runs
-  Grok. The Olivares service's `~` can resolve to another user and produce an accurate measurement
+  Grok. The Olivares AI service's `~` can resolve to another user and produce an accurate measurement
   of the wrong host profile.
 - **Minimal telemetry:** Enable OTLP only when the aggregate signal is required, and reserve a
   dedicated local socket. For preventive governance, prioritize reliable hook execution.
@@ -245,12 +245,12 @@ the OTLP receiver discards content.
 | Surface | Actual behavior |
 |---|---|
 | `grok` source | **Observed, read-only.** Reads files and emits findings; does not modify Grok Build or call xAI. |
-| `/etc/grok/requirements.toml` | **Enforces in the agent** the constrained sandbox and MCP values. Olivares verifies its presence and declared effect. |
+| `/etc/grok/requirements.toml` | **Enforces in the agent** the constrained sandbox and MCP values. Olivares AI verifies its presence and declared effect. |
 | `~/.grok/config.toml` | **Observed preference.** Not an administrative policy by itself. |
 | `olivares grok-hook` on `pre_tool_use` | **Can prevent the tool** when the command runs and exits with `2`. The client denies closed when the PEP is missing or fails. |
 | Other Grok events | **Observed.** The denial remains as evidence, but the event has no equivalent veto. |
 | Timeout, crash, or a hook that never runs | **Agent fails open.** Grok continues; the internal fail-closed behavior of `olivares grok-hook` applies only when the process is invoked. |
-| `~/.grok/disabled-hooks` | **Can disable even a managed hook.** Olivares detects this afterward, but no requirements layer prevents it. |
+| `~/.grok/disabled-hooks` | **Can disable even a managed hook.** Olivares AI detects this afterward, but no requirements layer prevents it. |
 | OTLP receiver | **Observes aggregates.** Does not authenticate, retain content, or replace the hook timeline. |
 
 A deployment must not be declared “enforced” merely because the sandbox is fixed. Completion
